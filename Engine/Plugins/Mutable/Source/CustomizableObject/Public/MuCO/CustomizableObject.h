@@ -23,7 +23,6 @@ class UCustomizableObject;
 class UEdGraph;
 class USkeletalMesh;
 class UCustomizableObjectPrivate;
-class UCustomizableObjectBulk;
 struct FFrame;
 struct FStreamableHandle;
 template <typename FuncType> class TFunctionRef;
@@ -34,8 +33,6 @@ CUSTOMIZABLEOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogMutable, Log, All);
 
 DECLARE_MULTICAST_DELEGATE(FPostCompileDelegate)
 
-
-CUSTOMIZABLEOBJECT_API extern TAutoConsoleVariable<bool> CVarMutableUseBulkData;
 
 CUSTOMIZABLEOBJECT_API extern TAutoConsoleVariable<bool> CVarMutableAsyncCook;
 
@@ -561,10 +558,6 @@ public:
 	CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate* GetPrivate();
 	
 private:
-	/** BulkData that stores all in-game resources used by Mutable when generating instances.
-	  * Only valid in packaged builds */
-	UPROPERTY()
-	TObjectPtr<UCustomizableObjectBulk> BulkData;
 
 	UPROPERTY()
 	TObjectPtr<UCustomizableObjectPrivate> Private;

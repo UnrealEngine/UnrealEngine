@@ -1115,15 +1115,6 @@ namespace UE::Mutable::Private
 		const ITargetPlatform& TargetPlatform,
 		TArray<FFile>& OutBulkDataFiles);
 
-	/** Generate the list of BulkData files with a soft restriction to the size of the files.
-	 */
-	void CUSTOMIZABLEOBJECT_API GenerateBulkDataFilesListWithSizeLimit(
-		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
-		FModelStreamableBulkData& ModelStreamableBulkData,
-		const ITargetPlatform* TargetPlatform,
-		uint64 TargetBulkDataFileBytes,
-		TArray<FFile>& OutBulkDataFiles);
-
 	/** Compute the number of files and sizes the BulkData will be split into and update
 	 * the streamable's FileIds and Offsets.
 	 */
@@ -1412,37 +1403,6 @@ public:
 	
 	CUSTOMIZABLEOBJECT_API void InitCookData(UObject& InCustomizableObject);
 #endif
-};
-
-
-UCLASS(MinimalAPI, config = Engine)
-class UCustomizableObjectBulk : public UObject
-{
-public:
-	GENERATED_BODY()
-
-	//~ Begin UObject Interface
-	CUSTOMIZABLEOBJECT_API virtual void PostLoad() override;
-	//~ End UObject Interface
-
-	/**  */
-	const FString& GetBulkFilePrefix() const { return BulkFilePrefix; }
-
-	CUSTOMIZABLEOBJECT_API TUniquePtr<IAsyncReadFileHandle> OpenFileAsyncRead(uint32 FileId, uint32 Flags) const;
-
-#if WITH_EDITOR
-
-	//~ Begin UObject Interface
-	CUSTOMIZABLEOBJECT_API virtual void CookAdditionalFilesOverride(const TCHAR*, const ITargetPlatform*, TFunctionRef<void(const TCHAR*, void*, int64)>) override;
-	//~ End UObject Interface
-#endif
-
-#if WITH_EDITOR
-private:
-#endif
-
-	/** Prefix to locate bulkfiles for loading, using the file ids in each FMutableStreamableBlock. */
-	FString BulkFilePrefix;
 };
 
 
@@ -1815,9 +1775,6 @@ public:
 	CUSTOMIZABLEOBJECT_API void PostCompile();
 #endif
 
-	/** Returns a pointer to the BulkData subobject, only valid in packaged builds. */
-	CUSTOMIZABLEOBJECT_API const UCustomizableObjectBulk* GetStreamableBulkData() const;
-
 	CUSTOMIZABLEOBJECT_API UCustomizableObject* GetPublic() const;
 
 #if WITH_EDITOR
@@ -1999,10 +1956,6 @@ public:
 	UPROPERTY()
 	int32 OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
 
-	/** High limit of the size in bytes of the packaged data when cooking this object.
-	 * This limit is before any pak or filesystem compression. This limit will be broken if a single piece of data is bigger because data is not fragmented for packaging purposes.	*/
-	UPROPERTY()
-	uint64 PackagedDataBytesLimit = 256 * 1024 * 1024;
 	
 	/** High (inclusive) limit of the size in bytes of a data block to be included into the compiled object directly instead of stored in a streamable file. */
 	UPROPERTY()

@@ -66,7 +66,7 @@ namespace UE::Mutable::Private
 		UE_API void SetImageCompressionQuality(int32 Quality);
 
         //! 
-        UE_API void SetDataPackingStrategy( int32 MinTextureResidentMipCount, uint64 EmbeddedDataBytesLimit, uint64 PackagedDataBytesLimit);
+        UE_API void SetDataPackingStrategy( int32 MinTextureResidentMipCount, uint64 EmbeddedDataBytesLimit);
 
 		/** If enabled it will make sure that the object is compile to generate smaller mips of the images. */
 		UE_API void SetEnableProgressiveImages(bool bEnabled);

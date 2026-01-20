@@ -25,13 +25,6 @@ struct FCompilationOptions
 	// From 0 to UE_MUTABLE_MAX_OPTIMIZATION
 	int32 OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
 
-	/** High limit of the size in bytes of the packaged data when cooking this object.
-	 * This limit is before any pak or filesystem compression. This limit will be broken if a single piece of data is bigger because data is not fragmented for packaging purposes.
-	 *
-	 * This option does not modify the DDC Key.
-	 */
-	uint64 PackagedDataBytesLimit = 256 * 1024 * 1024;
-
 	/** High (inclusive) limit of the size in bytes of a data block to be included into the compiled object directly instead of stored in a streamable file.
 	 *
 	 * This option does not modify the DDC Key.
@@ -97,12 +90,6 @@ struct FCompilationOptions
 	
 	/** Stores the only option of an Int Param that should be compiled. */
 	TMap<FString, FString> ParamNamesToSelectedOptions;
-
-	/** Used to know if the object will be using FByteBulkData.
-	 *
-	 * This option does not modify the DDC Key. 
-	 */
-	bool bUseBulkData = false;
 };
 
 

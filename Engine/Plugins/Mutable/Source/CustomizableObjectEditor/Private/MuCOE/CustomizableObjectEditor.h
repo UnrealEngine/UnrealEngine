@@ -214,7 +214,6 @@ private:
 	TSharedPtr<STextComboBox> CompileTextureCompressionCombo;
 	TArray< TSharedPtr<FString> > CompileTextureCompressionStrings;
 	TSharedPtr<SNumericDropDown<float>> EmbeddedDataLimitCombo;
-	TSharedPtr<SNumericDropDown<float>> PackagedDataLimitCombo;
 
 	void OnChangeCompileOptimizationLevel(TSharedPtr<FString> NewSelection, ESelectInfo::Type);
 	void OnChangeCompileTextureCompressionType(TSharedPtr<FString> NewSelection, ESelectInfo::Type);

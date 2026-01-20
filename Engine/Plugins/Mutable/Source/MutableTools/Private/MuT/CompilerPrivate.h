@@ -34,7 +34,6 @@ namespace UE::Mutable::Private
         FModelOptimizationOptions OptimisationOptions;
 
 		uint64 EmbeddedDataBytesLimit = 1024;
-		uint64 PackagedDataBytesLimit = 1024*1024*64;
 
 		// \TODO: Unused?
 		int32 MinTextureResidentMipCount = 3;

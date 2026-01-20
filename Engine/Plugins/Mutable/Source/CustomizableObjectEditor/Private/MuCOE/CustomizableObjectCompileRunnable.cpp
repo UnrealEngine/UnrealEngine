@@ -309,7 +309,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	);
 
 	const int32 MinResidentMips = UTexture::GetStaticMinTextureResidentMipCount();
-	CompilerOptions->SetDataPackingStrategy( MinResidentMips, Options.EmbeddedDataBytesLimit, Options.PackagedDataBytesLimit );
+	CompilerOptions->SetDataPackingStrategy( MinResidentMips, Options.EmbeddedDataBytesLimit );
 
 	// We always compile for progressive image generation.
 	CompilerOptions->SetEnableProgressiveImages(true);
@@ -489,16 +489,8 @@ void FCustomizableObjectSaveDDRunnable::CachePlatformData()
 	// Cache ModelStreamables
 	{
 		// Generate list of files and update streamable blocks ids and offsets
-		if (Options.bUseBulkData)
-		{
-			UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(CustomizableObjectId, PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), MAX_uint8, 
+		UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(CustomizableObjectId, PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), MAX_uint8, 
 				Options.bIsCooking, false, *Options.TargetPlatform, PlatformData->BulkDataFiles);
-		}
-		else
-		{
-			const uint64 PackageDataBytesLimit = Options.bIsCooking ? Options.PackagedDataBytesLimit : MAX_uint64;
-			UE::Mutable::Private::GenerateBulkDataFilesListWithSizeLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), Options.TargetPlatform, PackageDataBytesLimit, PlatformData->BulkDataFiles);
-		}
 	}
 
 	// Cache Model and Model Roms

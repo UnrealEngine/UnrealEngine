@@ -61,22 +61,6 @@ DEFINE_LOG_CATEGORY(LogMutable);
 
 #if WITH_EDITOR
 
-TAutoConsoleVariable<int32> CVarPackagedDataBytesLimitOverride(
-	TEXT("mutable.PackagedDataBytesLimitOverride"),
-	-1,
-	TEXT("Defines the value to be used as 'PackagedDataBytesLimitOverride' for the compilation of all COs.\n")
-	TEXT(" <0 : Use value defined in the CO\n")
-	TEXT(" >=0  : Use this value instead\n"));
-
-
-TAutoConsoleVariable<bool> CVarMutableUseBulkData(
-	TEXT("Mutable.UseBulkData"),
-	true,
-	TEXT("Switch between .utoc/.ucas (FBulkData) and .mut files (CookAdditionalFiles).\n")
-	TEXT("True - Use FBulkData to store streamable data.\n")
-	TEXT("False - Use Mut files to store streamable data\n"));
-
-
 TAutoConsoleVariable<bool> CVarMutableAsyncCook(
 	TEXT("Mutable.CookAsync"),
 	true,
@@ -86,29 +70,6 @@ TAutoConsoleVariable<bool> CVarMutableAsyncCook(
 #endif
 
 static const FString s_EmptyString;
-
-#if WITH_EDITORONLY_DATA
-
-namespace UE::Mutable::Private
-{
-
-template <typename T>
-T* MoveOldObjectAndCreateNew(UClass* Class, UObject* InOuter)
-{
-	FName ObjectFName = Class->GetFName();
-	FString ObjectNameStr = ObjectFName.ToString();
-	UObject* Existing = FindObject<UAssetUserData>(InOuter, *ObjectNameStr);
-	if (Existing)
-	{
-		// Move the old object out of the way
-		Existing->Rename(nullptr /* Rename will pick a free name*/, GetTransientPackage(), REN_DontCreateRedirectors);
-	}
-	return NewObject<T>(InOuter, Class, *ObjectNameStr);
-}
-
-}
-
-#endif
 
 //-------------------------------------------------------------------------------------------------
 
@@ -189,50 +150,37 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			TObjectPtr<UModelResources> ModelResources = GetPrivate()->GetModelResources(true);
 			ModelResources->Rename(nullptr, this, REN_DontCreateRedirectors);
 
-			const bool bUseBulkData = CVarMutableUseBulkData.GetValueOnAnyThread();
-			if (bUseBulkData)
-			{
-				UE::Mutable::Private::FMutableCachedPlatformData& CachedPlatformData = *GetPrivate()->CachedPlatformsData.Find(TargetPlatform->PlatformName());
-				TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = GetPrivate()->GetModelStreamableBulkData(true);
+			UE::Mutable::Private::FMutableCachedPlatformData& CachedPlatformData = *GetPrivate()->CachedPlatformsData.Find(TargetPlatform->PlatformName());
+			TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = GetPrivate()->GetModelStreamableBulkData(true);
 
-				const int32 NumBulkDataFiles = CachedPlatformData.BulkDataFiles.Num();
+			const int32 NumBulkDataFiles = CachedPlatformData.BulkDataFiles.Num();
 
-				ModelStreamableBulkData->StreamableBulkData.SetNum(NumBulkDataFiles);
+			ModelStreamableBulkData->StreamableBulkData.SetNum(NumBulkDataFiles);
 
-				const auto WriteBulkData = [ModelStreamableBulkData](UE::Mutable::Private::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
-					{
-						MUTABLE_CPUPROFILER_SCOPE(WriteBulkData);
-
-						FByteBulkData& ByteBulkData = ModelStreamableBulkData->StreamableBulkData[FileIndex];
-
-						// BulkData file to store the file to. CookedIndex 0 is used as a default for backwards compatibility, +1 to skip it.
-						ByteBulkData.SetCookedIndex(FBulkDataCookedIndex((File.Id % MAX_uint8) + 1));
-
-						ByteBulkData.Lock(LOCK_READ_WRITE);
-						uint8* Ptr = (uint8*)ByteBulkData.Realloc(FileBulkData.Num());
-						FMemory::Memcpy(Ptr, FileBulkData.GetData(), FileBulkData.Num());
-						ByteBulkData.Unlock();
-
-						uint32 BulkDataFlags = BULKDATA_PayloadInSeparateFile | BULKDATA_Force_NOT_InlinePayload;
-						if (File.Flags == uint16(EMutableFileFlags::HighRes))
-						{
-							BulkDataFlags |= BULKDATA_OptionalPayload;
-						}
-						ByteBulkData.SetBulkDataFlags(BulkDataFlags);
-					};
-
-				bool bDropData = true;
-				UE::Mutable::Private::SerializeBulkDataFiles(CachedPlatformData, CachedPlatformData.BulkDataFiles, WriteBulkData, bDropData);
-			}
-			else 
-			{
-				// Create an export object to manage the streamable data
-				if (!BulkData)
+			const auto WriteBulkData = [ModelStreamableBulkData](UE::Mutable::Private::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
 				{
-					BulkData = UE::Mutable::Private::MoveOldObjectAndCreateNew<UCustomizableObjectBulk>(UCustomizableObjectBulk::StaticClass(), this);
-				}
-				BulkData->Mark(OBJECTMARK_TagExp);
-			}
+					MUTABLE_CPUPROFILER_SCOPE(WriteBulkData);
+
+					FByteBulkData& ByteBulkData = ModelStreamableBulkData->StreamableBulkData[FileIndex];
+
+					// BulkData file to store the file to. CookedIndex 0 is used as a default for backwards compatibility, +1 to skip it.
+					ByteBulkData.SetCookedIndex(FBulkDataCookedIndex((File.Id % MAX_uint8) + 1));
+
+					ByteBulkData.Lock(LOCK_READ_WRITE);
+					uint8* Ptr = (uint8*)ByteBulkData.Realloc(FileBulkData.Num());
+					FMemory::Memcpy(Ptr, FileBulkData.GetData(), FileBulkData.Num());
+					ByteBulkData.Unlock();
+
+					uint32 BulkDataFlags = BULKDATA_PayloadInSeparateFile | BULKDATA_Force_NOT_InlinePayload;
+					if (File.Flags == uint16(EMutableFileFlags::HighRes))
+					{
+						BulkDataFlags |= BULKDATA_OptionalPayload;
+					}
+					ByteBulkData.SetBulkDataFlags(BulkDataFlags);
+				};
+
+			bool bDropData = true;
+			UE::Mutable::Private::SerializeBulkDataFiles(CachedPlatformData, CachedPlatformData.BulkDataFiles, WriteBulkData, bDropData);
 		}
 		else
 		{
@@ -396,7 +344,6 @@ void UCustomizableObjectPrivate::BackwardsCompatibleFixup(int32 CustomizableObje
 		OptimizationLevel = GetPublic()->CompileOptions_DEPRECATED.OptimizationLevel;
 		TextureCompression = GetPublic()->CompileOptions_DEPRECATED.TextureCompression;
 		EmbeddedDataBytesLimit = GetPublic()->CompileOptions_DEPRECATED.EmbeddedDataBytesLimit;
-		PackagedDataBytesLimit = GetPublic()->CompileOptions_DEPRECATED.PackagedDataBytesLimit;
 	}
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::NewComponentOptions)
@@ -1102,12 +1049,6 @@ void UCustomizableObjectPrivate::PostCompile()
 	PostCompileDelegate.Broadcast();
 }
 #endif
-
-
-const UCustomizableObjectBulk* UCustomizableObjectPrivate::GetStreamableBulkData() const
-{
-	return GetPublic()->BulkData;
-}
 
 
 UCustomizableObject* UCustomizableObjectPrivate::GetPublic() const
@@ -2438,20 +2379,7 @@ FCompilationOptions UCustomizableObjectPrivate::GetCompileOptions() const
 	FCompilationOptions Options;
 	Options.TextureCompression = TextureCompression;
 	Options.OptimizationLevel = OptimizationLevel;
-
 	Options.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-
-	const int32 TargetBulkDataFileBytesOverride = CVarPackagedDataBytesLimitOverride.GetValueOnAnyThread();
-	if ( TargetBulkDataFileBytesOverride >= 0)
-	{
-		Options.PackagedDataBytesLimit = TargetBulkDataFileBytesOverride;
-		UE_LOG(LogMutable,Display, TEXT("Ignoring CO PackagedDataBytesLimit value in favour of overriding CVar value : mutable.PackagedDataBytesLimitOverride %llu"), Options.PackagedDataBytesLimit);
-	}
-	else
-	{
-		Options.PackagedDataBytesLimit =  PackagedDataBytesLimit;
-	}
-
 	Options.EmbeddedDataBytesLimit = EmbeddedDataBytesLimit;
 	Options.CustomizableObjectNumBoneInfluences = ICustomizableObjectModule::Get().GetNumBoneInfluences();
 	Options.bRealTimeMorphTargetsEnabled = IsRealTimeMorphTargetsEnabled();
@@ -2874,93 +2802,6 @@ namespace UE::Mutable::Private
 		GenerateBulkDataFilesList(Model, ModelStreamableBulkData, true /* bUseRomTypeAndFlagsToFilter */, CreateFileList, OutBulkDataFiles);
 	}
 	
-
-	void GenerateBulkDataFilesListWithSizeLimit(
-		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
-		FModelStreamableBulkData& ModelStreamableBulkData,
-		const ITargetPlatform* TargetPlatform,
-		uint64 TargetBulkDataFileBytes,
-		TArray<FFile>& OutBulkDataFiles)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(GenerateBulkDataFilesListWithSizeLimit);
-
-		if (!Model)
-		{
-			return;
-		}
-
-		const uint64 MaxChunkSize = UCustomizableObjectSystem::GetInstance()->GetMaxChunkSizeForPlatform(TargetPlatform);
-		TargetBulkDataFileBytes = FMath::Min(TargetBulkDataFileBytes, MaxChunkSize);
-
-		// Unlimited number of files, limited file size. Add blocks to the file if the size limit won't be surpassed. Add at least one block to each file. 
-		const auto CreateFileList = [TargetBulkDataFileBytes](const FFileCategoryID& CategoryID, const FClassifyNode& Node, TArray<FFile>& OutBulkDataFiles)
-			{
-				// Temp: Group by order in the array
-				for (int32 BlockIndex = 0; BlockIndex < Node.Blocks.Num(); )
-				{
-					FFile File;
-					File.DataType = CategoryID.DataType;
-					File.ResourceType = CategoryID.ResourceType;
-					File.Flags = CategoryID.Flags;
-
-					uint64 FileSize = 0;
-					uint32 FileId = uint32(CategoryID.DataType);
-
-					while (BlockIndex < Node.Blocks.Num())
-					{
-						const FBlock& CurrentBlock = Node.Blocks[BlockIndex];
-
-						if (FileSize > 0 &&
-							FileSize + CurrentBlock.Size > TargetBulkDataFileBytes &&
-							TargetBulkDataFileBytes > 0)
-						{
-							break;
-						}
-
-						// Block added to file. Set offset and increase file size.
-						FileSize += CurrentBlock.Size;
-
-						// Generate cumulative id for this file
-						FileId = HashCombine(FileId, CurrentBlock.Id);
-
-						// Add the block to the current file
-						File.Blocks.Add(CurrentBlock);
-
-						// Next block
-						++BlockIndex;
-					}
-
-					const int32 NumFiles = OutBulkDataFiles.Num();
-
-					// Ensure the FileId is unique
-					bool bUnique = false;
-					while (!bUnique)
-					{
-						bUnique = true;
-						for (int32 PreviousFileIndex = 0; PreviousFileIndex < NumFiles; ++PreviousFileIndex)
-						{
-							if (OutBulkDataFiles[PreviousFileIndex].Id == FileId)
-							{
-								bUnique = false;
-								++FileId;
-								break;
-							}
-						}
-					}
-
-					// Set it to the editor-only file descriptor
-					File.Id = FileId;
-
-					OutBulkDataFiles.Add(MoveTemp(File));
-				}
-			};
-
-		// TODO: Temp. Remove after unifying generated output files code between editor an package. UE-222777
-		const bool bUseRomTypeAndFlagsToFilter = TargetPlatform->RequiresCookedData();
-
-		GenerateBulkDataFilesList(Model, ModelStreamableBulkData, bUseRomTypeAndFlagsToFilter, CreateFileList, OutBulkDataFiles);
-	}
-
 
 	void GenerateBulkDataFilesList(
 		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
@@ -3506,82 +3347,6 @@ void UCustomizableObjectPrivate::LogMemory()
 }
 
 
-#endif // WITH_EDITOR
-
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-void UCustomizableObjectBulk::PostLoad()
-{
-	UObject::PostLoad();
-
-	const FString OutermostName = GetOutermost()->GetName();
-	FString PackageFilename = FPackageName::LongPackageNameToFilename(OutermostName);
-	FPaths::MakeStandardFilename(PackageFilename);
-	BulkFilePrefix = PackageFilename;
-}
-
-TUniquePtr<IAsyncReadFileHandle> UCustomizableObjectBulk::OpenFileAsyncRead(uint32 FileId, uint32 Flags) const
-{
-	check(IsInGameThread());
-
-	FString FilePath = FString::Printf(TEXT("%s-%08x.mut"), *BulkFilePrefix, FileId);
-	if (Flags == uint16(EMutableFileFlags::HighRes))
-	{
-		FilePath += TEXT(".high");
-	}
-
-	IAsyncReadFileHandle* Result = FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath);
-	
-	// Result being null does not mean the file does not exist. A request has to be made. Let the callee deal with it.
-	//UE_CLOG(!Result, LogMutable, Warning, TEXT("CustomizableObjectBulkData: Failed to open file [%s]."), *FilePath);
-
-	return TUniquePtr<IAsyncReadFileHandle>(Result);
-}
-
-#if WITH_EDITOR
-
-void UCustomizableObjectBulk::CookAdditionalFilesOverride(const TCHAR* PackageFilename,
-	const ITargetPlatform* TargetPlatform,
-	TFunctionRef<void(const TCHAR* Filename, void* Data, int64 Size)> WriteAdditionalFile)
-{
-	// Don't save streamed data on server builds since it won't be used anyway.
-	if (TargetPlatform->IsServerOnly())
-	{
-		return;
-	}
-
-	UCustomizableObject* CustomizableObject = CastChecked<UCustomizableObject>(GetOutermostObject());
-
-	UE::Mutable::Private::FMutableCachedPlatformData* PlatformData = CustomizableObject->GetPrivate()->CachedPlatformsData.Find(TargetPlatform->PlatformName());
-	if (!PlatformData)
-	{
-		UE_LOG(LogMutable, Warning, TEXT("CookAdditionalFilesOverride: Customizable Object [%s] is missing [%s] platform data."),
-			*CustomizableObject->GetName(),
-			*TargetPlatform->PlatformName());
-
-		return;
-	}
-
-	const FString CookedBulkFileName = FString::Printf(TEXT("%s/%s"), *FPaths::GetPath(PackageFilename), *CustomizableObject->GetName());
-
-	const auto WriteFile = [WriteAdditionalFile, CookedBulkFileName](UE::Mutable::Private::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
-		{
-			FString FileName = CookedBulkFileName + FString::Printf(TEXT("-%08x.mut"), File.Id);
-
-			if (File.Flags == uint16(EMutableFileFlags::HighRes))
-			{
-				// We can do something different here for high-res data.
-				// For example: change the file name. We also need to detect it when generating the file name for loading.
-				FileName += TEXT(".high");
-			}
-
-			WriteAdditionalFile(*FileName, FileBulkData.GetData(), FileBulkData.Num());
-		};
-
-	bool bDropData = true;
-	UE::Mutable::Private::SerializeBulkDataFiles(*PlatformData, PlatformData->BulkDataFiles, WriteFile, bDropData);
-}
 #endif // WITH_EDITOR
 
 

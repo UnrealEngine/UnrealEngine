@@ -81,46 +81,32 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 		}
 	}
 
+	const TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
+
+	// There's no need to prepare the object for streaming if there's no data to stream (Dataless COs).
+	if (!ModelStreamableBulkData || ModelStreamableBulkData->ModelStreamables.IsEmpty()) //-V1051
+	{
+		return true;
+	}
+
+	const TSharedPtr<const UE::Mutable::Private::FModel>& Model = CustomizableObject->GetPrivate()->GetModel();
+
 	// Is the object already prepared for streaming?
 	bool bAlreadyStreaming = Objects.FindByPredicate(
-		[CustomizableObject](const FObjectData& d)
-		{ return d.Model.Pin().Get() == CustomizableObject->GetPrivate()->GetModel().Get(); })
+		[Model](const FObjectData& d)
+		{ return d.Model.Pin().Get() == Model.Get(); })
 		!=
 		nullptr;
 
 	if (!bAlreadyStreaming)
 	{
 		FObjectData NewData;
-		NewData.Model = TWeakPtr<const UE::Mutable::Private::FModel>(CustomizableObject->GetPrivate()->GetModel());
-
-		const TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
+		NewData.Model = TWeakPtr<const UE::Mutable::Private::FModel>(Model);
 		NewData.ModelStreamableBulkData = TWeakPtr<FModelStreamableBulkData>(ModelStreamableBulkData);
-
-		if (!ModelStreamableBulkData || ModelStreamableBulkData->ModelStreamables.IsEmpty()) //-V1051
-		{
-			UE_LOG(LogMutable, Warning, TEXT("Streaming: Customizable Object %s has no data to stream."), *CustomizableObject->GetName());
-
-#if !WITH_EDITOR
-			check(false);
-#endif
-			return false;
-		}
 
 #if WITH_EDITOR
 		FString FullFileName = CustomizableObject->GetPrivate()->GetCompiledDataFileName(nullptr, true);
 		NewData.BulkFilePrefix = *FullFileName + GetDataTypeExtension(UE::Mutable::Private::EStreamableDataType::Model);
-#else
-		if (ModelStreamableBulkData->StreamableBulkData.IsEmpty())
-		{
-			const UCustomizableObjectBulk* BulkData = CustomizableObject->GetPrivate()->GetStreamableBulkData();
-			if (!BulkData)
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Streaming: Customizable Object %s is missing the BulkData export."), *CustomizableObject->GetName());
-				return false;
-			}
-
-			NewData.BulkFilePrefix = BulkData->GetBulkFilePrefix();
-		}
 #endif
 		Objects.Add(MoveTemp(NewData));
 	}
@@ -251,7 +237,8 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::F
 		return false;
 	}
 
-	if (PinnedModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId))
+#if !WITH_EDITOR
+	if (ensure(PinnedModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId)))
 	{	
 		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_Bulk)
 
@@ -260,21 +247,21 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::F
 	}
 	else
 	{
-#if WITH_EDITOR
-		if (PinnedModelStreamableBulkData->bIsStoredInDDC)
-		{
-			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_DDC)
-			return true;
-		}
-		else
+		return false;
+	}
+#else
+	if (PinnedModelStreamableBulkData->bIsStoredInDDC)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_DDC)
+		return true;
+	}
+	else
+	{
+		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_File)
+		const FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
+		return FPlatformFileManager::Get().GetPlatformFile().FileExists(*FilePath);
+	}
 #endif
-		{
-			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_File)
-
-			const FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
-			return FPlatformFileManager::Get().GetPlatformFile().FileExists(*FilePath);
-		}
-	}	
 }
 
 
@@ -327,7 +314,8 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 
 	FOperationID Result = ++LastOperationID;
 
-	if (PinnedModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId))
+#if !WITH_EDITOR
+	if (ensure(PinnedModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId)))
 	{
 		FByteBulkData& BulkData = PinnedModelStreamableBulkData->StreamableBulkData[Block->FileId];
 
@@ -352,105 +340,100 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 	}
 	else
 	{
-#if WITH_EDITOR
-		if (PinnedModelStreamableBulkData->bIsStoredInDDC)
+		return INDEX_NONE;
+	}
+#else
+	if (PinnedModelStreamableBulkData->bIsStoredInDDC)
+	{
+		using namespace UE::DerivedData;
+
+		UE::FSharedString SharedName = UE::FSharedString(TEXT("UnrealMutableModelBulkReader"));
+
+		FCacheGetValueRequest Request;
+		Request.Name = SharedName;
+		Request.Key = PinnedModelStreamableBulkData->DDCKey;
+		Request.Key.Hash = PinnedModelStreamableBulkData->DDCValues[Block->FileId];
+		Request.Policy = PinnedModelStreamableBulkData->DDCDefaultPolicy;
+		
+		FReadRequest ReadRequest;
+		ReadRequest.DDCReadRequest = MakeShared<FDDCReadRequest>();
+		GetCache().GetValue(MakeArrayView(&Request,1), ReadRequest.DDCReadRequest->RequestOwner,
+			[Request = ReadRequest.DDCReadRequest, CompletionCallbackCapture = *CompletionCallback, Block, Buffer, Size](FCacheGetValueResponse&& Response)
 		{
-			using namespace UE::DerivedData;
+			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::OpenReadFile_DDC_Callback);
+			bool bSuccess = Response.Status == EStatus::Ok;
 
-			UE::FSharedString SharedName = UE::FSharedString(TEXT("UnrealMutableModelBulkReader"));
-
-			FCacheGetValueRequest Request;
-			Request.Name = SharedName;
-			Request.Key = PinnedModelStreamableBulkData->DDCKey;
-			Request.Key.Hash = PinnedModelStreamableBulkData->DDCValues[Block->FileId];
-			Request.Policy = PinnedModelStreamableBulkData->DDCDefaultPolicy;
-			
-			FReadRequest ReadRequest;
-			ReadRequest.DDCReadRequest = MakeShared<FDDCReadRequest>();
-			GetCache().GetValue(MakeArrayView(&Request,1), ReadRequest.DDCReadRequest->RequestOwner,
-				[Request = ReadRequest.DDCReadRequest, CompletionCallbackCapture = *CompletionCallback, Block, Buffer, Size](FCacheGetValueResponse&& Response)
+			if (bSuccess)
 			{
-				MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::OpenReadFile_DDC_Callback);
-				bool bSuccess = Response.Status == EStatus::Ok;
-
-				if (bSuccess)
+				const FCompressedBuffer& CompressedBuffer = Response.Value.GetData();
+				if (ensure(!CompressedBuffer.IsNull()))
 				{
-					const FCompressedBuffer& CompressedBuffer = Response.Value.GetData();
-					if (ensure(!CompressedBuffer.IsNull()))
+					if (Size == CompressedBuffer.GetRawSize())
 					{
-						if (Size == CompressedBuffer.GetRawSize())
-						{
-							bSuccess = CompressedBuffer.TryDecompressTo(MakeMemoryView(Buffer, Size));
-						}
-						else if (Block->Offset + Size <= CompressedBuffer.GetRawSize())
-						{
-							FCompressedBufferReader BufferReader(CompressedBuffer);
-							bSuccess = BufferReader.TryDecompressTo(MakeMemoryView(Buffer, Size), Block->Offset);
-						}
-						else 
-						{
-							bSuccess = false;
-						}
+						bSuccess = CompressedBuffer.TryDecompressTo(MakeMemoryView(Buffer, Size));
+					}
+					else if (Block->Offset + Size <= CompressedBuffer.GetRawSize())
+					{
+						FCompressedBufferReader BufferReader(CompressedBuffer);
+						bSuccess = BufferReader.TryDecompressTo(MakeMemoryView(Buffer, Size), Block->Offset);
+					}
+					else 
+					{
+						bSuccess = false;
 					}
 				}
-
-				Request->bSuccess = bSuccess;
-				CompletionCallbackCapture(bSuccess);
-			});
-
-			ObjectData->CurrentReadRequests.Add(Result, ReadRequest);
-		}
-		else
-#endif
-		{
-
-			int32 BulkDataOffsetInFile = 0;
-
-#if WITH_EDITOR
-			BulkDataOffsetInFile = sizeof(MutableCompiledDataStreamHeader);
-#endif
-
-			FReadRequest ReadRequest;
-
-			if (CompletionCallback)
-			{
-				ReadRequest.FileCallback = MakeShared<TFunction<void(bool, IAsyncReadRequest*)>>([CompletionCallbackCapture = *CompletionCallback](bool bWasCancelled, IAsyncReadRequest*) -> void
-					{
-						CompletionCallbackCapture(!bWasCancelled);
-					});
 			}
 
-			TSharedPtr<IAsyncReadFileHandle> FileHandle;
-			{
-				FScopeLock Lock(&FileHandlesCritical);
+			Request->bSuccess = bSuccess;
+			CompletionCallbackCapture(bSuccess);
+		});
 
-				TSharedPtr<IAsyncReadFileHandle>& Found = ObjectData->ReadFileHandles.FindOrAdd(Block->FileId);
+		ObjectData->CurrentReadRequests.Add(Result, ReadRequest);
+	}
+	else
+	{
+		FReadRequest ReadRequest;
+
+		if (CompletionCallback)
+		{
+			ReadRequest.FileCallback = MakeShared<TFunction<void(bool, IAsyncReadRequest*)>>([CompletionCallbackCapture = *CompletionCallback](bool bWasCancelled, IAsyncReadRequest*) -> void
+				{
+					CompletionCallbackCapture(!bWasCancelled);
+				});
+		}
+
+		TSharedPtr<IAsyncReadFileHandle> FileHandle;
+		{
+			FScopeLock Lock(&FileHandlesCritical);
+
+			TSharedPtr<IAsyncReadFileHandle>& Found = ObjectData->ReadFileHandles.FindOrAdd(Block->FileId);
+			if (!Found)
+			{
+				FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
+				Found = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
+
 				if (!Found)
 				{
-					FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
-					Found = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
-
-					if (!Found)
-					{
-						UE_LOG(LogMutable, Error, TEXT("Failed to create AsyncReadFileHandle. File Path [%s]."), *FilePath);
-						check(false);
-						return -1;
-					}
+					UE_LOG(LogMutable, Error, TEXT("Failed to create AsyncReadFileHandle. File Path [%s]."), *FilePath);
+					check(false);
+					return -1;
 				}
-
-				FileHandle = Found;
 			}
 
-			ReadRequest.FileReadRequest = MakeShareable(FileHandle->ReadRequest(
-				BulkDataOffsetInFile + Block->Offset,
-				Size,
-				(EAsyncIOPriorityAndFlags)StreamPriority,
-				ReadRequest.FileCallback.Get(),
-				reinterpret_cast<uint8*>(Buffer)));
-
-			ObjectData->CurrentReadRequests.Add(Result, ReadRequest);
+			FileHandle = Found;
 		}
+
+		ReadRequest.FileReadRequest = MakeShareable(FileHandle->ReadRequest(
+			sizeof(MutableCompiledDataStreamHeader) + Block->Offset,
+			Size,
+			(EAsyncIOPriorityAndFlags)StreamPriority,
+			ReadRequest.FileCallback.Get(),
+			reinterpret_cast<uint8*>(Buffer)));
+
+		ObjectData->CurrentReadRequests.Add(Result, ReadRequest);
 	}
+#endif
+	
 
 	INC_DWORD_STAT(STAT_MutableStreamingOps);
 

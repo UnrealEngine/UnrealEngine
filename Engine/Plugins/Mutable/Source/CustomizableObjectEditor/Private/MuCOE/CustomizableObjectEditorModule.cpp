@@ -1297,7 +1297,6 @@ void FCustomizableObjectEditorModule::BeginCacheForCookedPlatformData(UCustomiza
 	CompileRequest->Options.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION; // Force max optimization when packaging.
 	CompileRequest->Options.TextureCompression = ECustomizableObjectTextureCompression::HighQuality;
 	CompileRequest->Options.bIsCooking = true;
-	CompileRequest->Options.bUseBulkData = CVarMutableUseBulkData.GetValueOnAnyThread();
 	CompileRequest->Options.TargetPlatform = TargetPlatform;
 
 	if (CVarMutableDerivedDataCacheUsage.GetValueOnAnyThread())
