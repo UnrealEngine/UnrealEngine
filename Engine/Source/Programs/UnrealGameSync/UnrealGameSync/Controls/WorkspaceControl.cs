@@ -6705,7 +6705,6 @@ namespace UnrealGameSync
 					bool UsingPreCompiledExecutables = GetSelectedArchiveChannels(GetArchiveChannels()).Any(channel => channel.Type == IArchiveChannel.EditorArchiveType) 
 					                                || GetSelectedProjectOverrideArchiveChannels(GetArchiveChannels()).Any(channel => channel.Type == IArchiveChannel.EditorArchiveType);
 
-
 					int RequirementCount = step.Requires.Count;
 					if (!UsingPreCompiledExecutables)
 					{
