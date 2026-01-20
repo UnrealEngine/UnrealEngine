@@ -3,7 +3,6 @@
 #pragma once
 
 #include "UObject/SoftObjectPath.h"
-#include "IO/PackageId.h"
 
 /**
  * Helper class to map between an original package and an instance of it (including world partition cells).
@@ -39,7 +38,7 @@ public:
 	/** Remap the package name from the import table to its instanced counterpart, otherwise return the name unmodified. */
 	FName RemapPackage(const FName& PackageName, bool* bWasFoundPtr = nullptr) const
 	{
-		if (const FName* RemappedName = InstancedPackageMapping.Find(FPackageId::FromName(PackageName)))
+		if (const FName* RemappedName = InstancedPackageMapping.Find(PackageName))
 		{
 			if (bWasFoundPtr)
 			{
@@ -53,24 +52,7 @@ public:
 		}
 		return PackageName;
 	}
-
-	FPackageId RemapPackageId(const FPackageId& PackageId, bool* bWasFoundPtr = nullptr) const
-	{
-		if (const FName* RemappedName = InstancedPackageMapping.Find(PackageId))
-		{
-			if (bWasFoundPtr)
-			{
-				*bWasFoundPtr = true;
-			}
-			return FPackageId::FromName(*RemappedName);
-		}
-		if (bWasFoundPtr)
-		{
-			*bWasFoundPtr = false;
-		}
-		return PackageId;
-	}
-
+	
 	/** Add a mapping from a package name to a new package name. There should be no separators (. or :) in these strings. */
 	COREUOBJECT_API void AddPackageMapping(FName Original, FName Instanced);
 
@@ -90,7 +72,7 @@ private:
 	 * Key=Original and Value=Instanced when InstanceMappingDirection==OriginalToInstanced
 	 * Key=Instanced and Value=Original when InstanceMappingDirection==InstancedToOriginal
 	 */
-	TMap<FPackageId, FName> InstancedPackageMapping;
+	TMap<FName, FName> InstancedPackageMapping;
 
 	/**
 	 * In which direction has this mapping been built?
@@ -157,7 +139,6 @@ public:
 
 	/** Remap the package name from the import table to its instanced counterpart, otherwise return the name unmodified. */
 	COREUOBJECT_API FName RemapPackage(const FName& PackageName) const;
-	COREUOBJECT_API FPackageId RemapPackageId(const FPackageId& PackageId) const;
 
 	/**
 	 * Remap the top level asset part of the path name to its instanced counterpart, otherwise return the name unmodified. 
