@@ -16,6 +16,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPropertyEditorPermissionList, Log, All);
 
 /** Struct, OwnerName */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FPermissionListUpdated, TSoftObjectPtr<const UStruct>, FName);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FIsEnabledForPackage, const UPackage*);
 DECLARE_DELEGATE_RetVal_OneParam(TOptional<bool>, FCustomDetailTreeNodePermissionDelegate, TSharedRef<FDetailTreeNode> DetailTreeNode);
 
 /**
@@ -175,10 +176,16 @@ public:
 	bool ShouldShowMenuEntries() const { return bShouldShowMenuEntries; }
 	/** Turn on or off menu entries to modify the PermissionList from a Details View */
 	void SetShouldShowMenuEntries(bool bShow) { bShouldShowMenuEntries = bShow; }
+	/** Set the delegate that is called in IsEnabledForPackage */
+	void SetIsEnabledForPackageDelegate(const FIsEnabledForPackage& InIsEnabledForPackage ) { IsEnabledForPackageDelegate = InIsEnabledForPackage; }
+	/** A special call to disable the filter for a specific blueprint, if the IsEnabledForPackageDelegate is set and returns false */
+	UE_API bool IsEnabledForPackage(const UPackage* Package) const;
 
 private:
 	FPropertyEditorPermissionList() = default;
 	~FPropertyEditorPermissionList() = default;
+
+	FIsEnabledForPackage IsEnabledForPackageDelegate;
 
 	/** Whether SDetailSingleItemRow should add menu items to add/remove properties to/from the PermissionList */
 	bool bShouldShowMenuEntries = false;

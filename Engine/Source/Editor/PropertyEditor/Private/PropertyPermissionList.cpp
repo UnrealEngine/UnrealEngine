@@ -458,6 +458,11 @@ FPropertyEditorPermissionList& FPropertyEditorPermissionList::Get()
 	return PermissionList;
 }
 
+bool FPropertyEditorPermissionList::IsEnabledForPackage(const UPackage* Package) const
+{
+	return !IsEnabledForPackageDelegate.IsBound() || IsEnabledForPackageDelegate.Execute(Package);
+}
+
 FHiddenPropertyPermissionList& FHiddenPropertyPermissionList::Get()
 {
 	static FHiddenPropertyPermissionList PermissionList;
