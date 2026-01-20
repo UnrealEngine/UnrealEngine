@@ -690,11 +690,19 @@ struct FNetDriverReplicationSystemConfig
 	uint32 MaxNetObjectGroupCount = 0;
 
 	/** 
+	 * Sets the minimum amount of connected clients before we start executing NetConnection::Tick in parallel.
+	 * This limits the overhead of kicking off parallel tasks when concurrency gains would be limited.
+	 * Default is to wait for 2 connections.
+	 */
+	UPROPERTY()
+	int32 MinConnectionsForParallelTick = 2;
+
+	/** 
 	*   When true, allow subsystems to run parallel workloads, such as the PollAndCopy step running several asynchronous tasks to speed up game thread execution time.
 	*   Only supported when bIsServer = true and bAllowObjectReplication = true
 	*/
 	UPROPERTY()
-	bool bAllowParallelTasks = false;	
+	bool bAllowParallelTasks = false;
 };
 
 //
@@ -1116,10 +1124,10 @@ public:
 	/** Change the NetDriver's NetDriverName. This will also reinit packet simulation settings so that settings can be qualified to a specific driver. */
 	void SetNetDriverName(FName NewNetDriverNamed);
 
-	/** Set the NetDriver's NetDriverDefintion. */
+	/** Set the NetDriver's NetDriverDefinition. */
 	void SetNetDriverDefinition(FName NewNetDriverDefinition);
 
-	/** Get the NetDriver's NetDriverDefintion. */
+	/** Get the NetDriver's NetDriverDefinition. */
 	FName GetNetDriverDefinition() const { return NetDriverDefinition; }
 
 	/** Callback after the engine created the NetDriver and set our name for the first time */

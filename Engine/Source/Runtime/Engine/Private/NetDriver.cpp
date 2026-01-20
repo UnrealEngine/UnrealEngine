@@ -1257,8 +1257,14 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 		ProcessLocalServerPackets();
 	}
 
-	// Server UNetConnection::Tick can be run in parallel if running Iris and this NetDriver supports it
-	if (IsServer() && bIsUsingParallelNetTick && ReplicationSystem && ReplicationSystemConfigServer.bAllowParallelTasks && UE::Net::Private::bAllowParallelNetTickAtRuntime)
+	// Check if this NetDriver is allowed to execute UNetConnection::Tick via multithread tasks
+	bool bCanRunClientTickInParallel = 
+		IsServer() && bIsUsingParallelNetTick && ReplicationSystem && ReplicationSystemConfigServer.bAllowParallelTasks && UE::Net::Private::bAllowParallelNetTickAtRuntime;
+
+	// Do we have enough connections to run in multithread
+	bCanRunClientTickInParallel = bCanRunClientTickInParallel && (ClientConnections.Num() >= ReplicationSystemConfigServer.MinConnectionsForParallelTick);
+
+	if (bCanRunClientTickInParallel)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_NetDriver_TickClientConnections)
 
@@ -1293,6 +1299,8 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 	}
 	else
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NetDriver_TickClientConnections)
+
 		for (UNetConnection* Connection : ClientConnections)
 		{
 			Connection->Tick(DeltaSeconds);
