@@ -79,19 +79,28 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 	
 	FMassEntityManager& EntityManager = PhaseManager->GetEntityManagerRef();
 
-	bIsDuringMassProcessing = true;
+	bIsDuringMassProcessing = true;	
 
 	if (bRunInParallelMode && PhaseManager->IsPaused() == false)
 	{
 		bool bWorkRequested = false;
 		if (PhaseProcessor->IsEmpty() == false)
 		{
+			ObserversLockPtr = EntityManager.GetOrMakeObserversLock().ToSharedPtr();
 			FMassProcessingContext Context(EntityManager, DeltaTime);
-			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, MoveTemp(Context), [this, DeltaTime]()
+
+			auto OnProcessingDone = [this, DeltaTime]()
 				{
 					OnParallelExecutionDone(DeltaTime);
-				}
-				, CurrentThread);
+				};
+
+			auto OnPreCommandFlush = [this]()
+				{
+					ObserversLockPtr = nullptr;
+				};
+
+			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, MoveTemp(Context), 
+				OnProcessingDone, CurrentThread, OnPreCommandFlush);
 
 			if (PipelineCompletionEvent.IsValid())
 			{
@@ -101,6 +110,7 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 		}
 		if (bWorkRequested == false)
 		{
+			ObserversLockPtr = nullptr;
 			OnParallelExecutionDone(DeltaTime);
 		}
 	}
@@ -108,25 +118,29 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 	{
 		if (PhaseManager->IsPaused() == false)
 		{
+			ObserversLockPtr = EntityManager.GetOrMakeObserversLock().ToSharedPtr();
 			// note that it's important to create the processing context in this scope
 			// so that it wraps up its destruction before we call OnPhaseEnd, which in turn will cause
 			// the main EntityManager's command buffer to flush
 			FMassProcessingContext Context(EntityManager, DeltaTime);
 			UE::Mass::Executor::Run(*PhaseProcessor, Context);
+
 		}
 
+		bIsDuringMassProcessing = false;
+		ObserversLockPtr = nullptr;
 		{
 			LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
 			OnPhaseEnd.Broadcast(DeltaTime);
 		}
 		PhaseManager->OnPhaseEnd(*this);
-		bIsDuringMassProcessing = false;
 	}
 }
 
 void FMassProcessingPhase::OnParallelExecutionDone(const float DeltaTime)
 {
 	bIsDuringMassProcessing = false;
+	ObserversLockPtr = nullptr;
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
 		OnPhaseEnd.Broadcast(DeltaTime);

@@ -95,6 +95,8 @@ protected:
 private:
 	FMassProcessingPhaseManager* PhaseManager = nullptr;
 	std::atomic<bool> bIsDuringMassProcessing = false;
+	TSharedPtr<FMassObserverManager::FObserverLock> ObserversLockPtr;
+
 	bool bRunInParallelMode = true;
 	uint8 SupportedTickTypes = 0;
 };
