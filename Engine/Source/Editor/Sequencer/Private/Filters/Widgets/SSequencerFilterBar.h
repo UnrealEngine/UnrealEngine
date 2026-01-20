@@ -68,10 +68,6 @@ public:
 
 	void CreateAddCustomTextFilterWindowFromSearch(const FText& InSearchText);
 
-	void OnOpenTextExpressionHelp();
-
-	void SaveCurrentFilterSetAsCustomTextFilter();
-
 	TWeakPtr<SSequencerSearchBox> GetSearchBox() const;
 
 	// Set the state of the filter bar. Muted means that the filters are muted, but the context menu is still enabled and accessible.
@@ -92,7 +88,12 @@ protected:
 	void OnEnableAllGroupFilters(bool bEnableAll);
 	void OnNodeGroupFilterClicked(UMovieSceneNodeGroup* NodeGroup);
 
+	/** Refreshes the displayed filters based on the filter change. */
 	void OnFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter);
+	/** Updates the mute state in response to the owning FSequencerTrackFilter changing mute state. */
+	void OnMuteStateChanged(bool bNewIsMuted);
+	/** Updates the search text */
+	void OnTextFilterChanged();
 
 	void CreateFilterWidgetsFromConfig();
 

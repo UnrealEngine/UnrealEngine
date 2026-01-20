@@ -27,7 +27,7 @@ enum class EFilterBarLayout : uint8;
 
 namespace UE::Sequencer
 {
-	class IOutlinerExtension;
+class IOutlinerExtension;
 }
 
 enum class ESequencerFilterChange : uint8
@@ -54,8 +54,6 @@ public:
 	void BindCommands();
 
 	TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> CreateTextFilter();
-
-	TSharedRef<SSequencerFilterBar> GenerateWidget(const TSharedPtr<SSequencerSearchBox>& InSearchBox, const EFilterBarLayout InLayout);
 
 	virtual bool AreFiltersMuted() const override;
 	virtual void MuteFilters(const bool bInMute) override;
@@ -144,6 +142,7 @@ public:
 
 	virtual const FTextFilterExpressionEvaluator& GetTextFilterExpressionEvaluator() const override;
 	virtual TArray<TSharedRef<ISequencerTextFilterExpressionContext>> GetTextFilterExpressionContexts() const override;
+	virtual FString GenerateTextFilterStringFromEnabledFilters() const override;
 
 	//~ End ISequencerTrackFilters
 
@@ -228,8 +227,6 @@ public:
 
 	const FSequencerFilterData& FilterNodes();
 
-	FString GenerateTextFilterStringFromEnabledFilters() const;
-
 	bool ShouldUpdateOnTrackValueChanged() const;
 
 	TSharedRef<SFilterBarIsolateHideShow> MakeIsolateHideShowPanel();
@@ -245,15 +242,14 @@ public:
 	virtual void SetToHorizontalLayout() override;
 	virtual void ToggleFilterBarLayout() override;
 
-	/** Attempts to get the filter bar widget from the Sequencer widget */
-	TSharedPtr<SSequencerFilterBar> GetWidget() const;
-
 	bool IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const;
 	bool IsFilterSupported(const FString& InFilterName) const;
 
 	virtual FOnFilterBarStateChanged& OnStateChanged() override { return StateChangedEvent; }
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
-
+	virtual FSimpleMulticastDelegate& OnTextFilterTextChanged() override { return OnTextFilterTextChangedEvent; }
+	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() override { return OnMuteFiltersChangedEvent; }
+	
 	virtual void OpenTextExpressionHelp() override;
 	virtual void SaveCurrentFilterSetAsCustomTextFilter() override;
 	virtual void CreateNewTextFilter() override;
@@ -303,10 +299,15 @@ protected:
 	FSequencerFiltersChanged FiltersChangedEvent;
 	FOnFilterBarStateChanged StateChangedEvent;
 	FSimpleMulticastDelegate RequestUpdateEvent;
+	FSimpleMulticastDelegate OnTextFilterTextChangedEvent;
+	FMuteStateChangedDelegate OnMuteFiltersChangedEvent;
 
 private:
 	static int32 InstanceCount;
 
 	/** Do not call directly! Should only be called by FilterNodes(). */
 	bool FilterNodesRecursive(const bool bInHasActiveFilter, const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode);
+	
+	/** Invoked when the text filter changes. */
+	void HandleTextFilterChanged();
 };

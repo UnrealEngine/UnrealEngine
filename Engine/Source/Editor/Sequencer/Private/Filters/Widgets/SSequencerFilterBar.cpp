@@ -86,6 +86,8 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 	CreateFilterWidgetsFromConfig();
 
 	InFilterBar->OnFiltersChanged().AddSP(this, &SSequencerFilterBar::OnFiltersChanged);
+	InFilterBar->OnMuteFiltersChanged().AddSP(this, &SSequencerFilterBar::OnMuteStateChanged);
+	InFilterBar->OnTextFilterTextChanged().AddSP(this, &SSequencerFilterBar::OnTextFilterChanged);
 }
 
 FReply SSequencerFilterBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -485,6 +487,22 @@ void SSequencerFilterBar::OnFiltersChanged(const ESequencerFilterChange InChange
 	};
 }
 
+void SSequencerFilterBar::OnMuteStateChanged(bool bNewIsMuted)
+{
+	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
+	{
+		SetMuted(bNewIsMuted);
+	}
+}
+
+void SSequencerFilterBar::OnTextFilterChanged()
+{
+	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
+	{
+		SetTextFilterString(FilterBar->GetTextFilterString());
+	}
+}
+
 void SSequencerFilterBar::CreateAddCustomTextFilterWindowFromSearch(const FText& InSearchText)
 {
 	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
@@ -496,39 +514,6 @@ void SSequencerFilterBar::CreateAddCustomTextFilterWindowFromSearch(const FText&
 	FCustomTextFilterData CustomTextFilterData;
 	CustomTextFilterData.FilterLabel = LOCTEXT("NewFilterName", "New Filter Name");
 	CustomTextFilterData.FilterString = InSearchText;
-
-	SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(FilterBar.ToSharedRef(), MoveTemp(CustomTextFilterData));
-}
-
-void SSequencerFilterBar::OnOpenTextExpressionHelp()
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	FFilterExpressionHelpDialogConfig Config;
-	Config.IdentifierName = TEXT("SequencerCustomTextFilterHelp");
-	Config.DialogTitle = LOCTEXT("SequencerCustomTextFilterHelp", "Sequencer Custom Text Filter Help");
-	Config.TextFilterExpressionContexts = FilterBar->GetTextFilterExpressionContexts();
-
-	SFilterExpressionHelpDialog::Open(MoveTemp(Config));
-}
-void SSequencerFilterBar::SaveCurrentFilterSetAsCustomTextFilter()
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	FCustomTextFilterData CustomTextFilterData;
-	CustomTextFilterData.FilterString = FText::FromString(FilterBar->GenerateTextFilterStringFromEnabledFilters());
-	if (CustomTextFilterData.FilterLabel.IsEmpty())
-	{
-		CustomTextFilterData.FilterLabel = LOCTEXT("NewFilterName", "New Filter Name");
-	}
 
 	SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(FilterBar.ToSharedRef(), MoveTemp(CustomTextFilterData));
 }

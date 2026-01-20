@@ -16,6 +16,7 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "Filters/Utils/FilterViewUtils.h"
 
 #define LOCTEXT_NAMESPACE "SequencerTrackFilterMenu"
 
@@ -313,13 +314,27 @@ void FSequencerTrackFilterMenu::FillCustomTextFiltersMenu(UToolMenu* const InMen
 		LOCTEXT("TextExpressionHelp", "Text Expression Help"),
 		LOCTEXT("TextExpressionHelpToolTip", "Opens the help dialog for the advanced search syntax text expressions"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Help")),
-		FUIAction(FExecuteAction::CreateSP(this, &FSequencerTrackFilterMenu::OnOpenTextExpressionHelp)));
+		FUIAction(FExecuteAction::CreateLambda([WeakFilterBar = FilterBar.ToWeakPtr()]
+			{
+				if (const TSharedPtr<FSequencerFilterBar> FilterBarPin = WeakFilterBar.Pin())
+				{
+					UE::Sequencer::OpenDialog_TextExpressionHelp(FilterBarPin.ToSharedRef());
+				}
+			}))
+		);
 
 	CustomTextOptionsSection.AddMenuEntry(TEXT("SaveCurrentAsNewTextFilter"),
 		LOCTEXT("SaveCurrentAsNewTextFilter", "Save Current as New Filter"),
 		LOCTEXT("SaveCurrentAsNewTextFilterToolTip", "Saves the enabled and active set of common filters as a custom text filter"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SaveAs")),
-		FUIAction(FExecuteAction::CreateSP(this, &FSequencerTrackFilterMenu::SaveCurrentFilterSetAsCustomTextFilter)));
+		FUIAction(FExecuteAction::CreateLambda([WeakFilterBar = FilterBar.ToWeakPtr()]
+			{
+				if (const TSharedPtr<FSequencerFilterBar> FilterBarPin = WeakFilterBar.Pin())
+				{
+					UE::Sequencer::OpenDialog_SaveCurrentFilterSetAsCustomTextFilter(FilterBarPin.ToSharedRef());
+				}
+			}))
+		);
 
 	CustomTextOptionsSection.AddMenuEntry(TEXT("CreateNewTextFilter"),
 		LOCTEXT("CreateNewTextFilter", "Create New Filter"),
@@ -740,40 +755,6 @@ void FSequencerTrackFilterMenu::OpenNodeGroupsManager()
 	}
 
 	SequencerWidget->OpenNodeGroupsManager();
-}
-
-void FSequencerTrackFilterMenu::OnOpenTextExpressionHelp()
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<SSequencerFilterBar> FilterBarWidget = FilterBar->GetWidget();
-	if (!FilterBarWidget.IsValid())
-	{
-		return;
-	}
-
-	FilterBarWidget->OnOpenTextExpressionHelp();
-}
-
-void FSequencerTrackFilterMenu::SaveCurrentFilterSetAsCustomTextFilter()
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<SSequencerFilterBar> FilterBarWidget = FilterBar->GetWidget();
-	if (!FilterBarWidget.IsValid())
-	{
-		return;
-	}
-
-	FilterBarWidget->SaveCurrentFilterSetAsCustomTextFilter();
 }
 
 void FSequencerTrackFilterMenu::CreateNewTextFilter()

@@ -18,7 +18,8 @@ class ISequencerFilterBar : public TSharedFromThis<ISequencerFilterBar>
 {
 public:
 	DECLARE_EVENT_TwoParams(ISequencerFilterBar, FOnFilterBarStateChanged, const bool /*InIsVisible*/, const EFilterBarLayout /*InNewLayout*/);
-
+	DECLARE_MULTICAST_DELEGATE_OneParam(FMuteStateChangedDelegate, bool /* bNewIsMuted */);
+	
 	virtual ~ISequencerFilterBar() = default;
 
 	virtual FName GetIdentifier() const = 0;
@@ -70,6 +71,11 @@ public:
 
 	virtual const FTextFilterExpressionEvaluator& GetTextFilterExpressionEvaluator() const = 0;
 	virtual TArray<TSharedRef<ISequencerTextFilterExpressionContext>> GetTextFilterExpressionContexts() const = 0;
+	/** 
+	 * @return The current filter state exported as string, such that it can be saved in a config and reapplied again.
+	 * @see FSequencerFilterBarConfig::GetCustomTextFilters, FSequencerTrackFilter_CustomText 
+	 */
+	virtual FString GenerateTextFilterStringFromEnabledFilters() const = 0;
 
 	virtual void OpenTextExpressionHelp() = 0;
 	virtual void SaveCurrentFilterSetAsCustomTextFilter() = 0;
@@ -80,6 +86,12 @@ public:
 
 	/** Event called to request that the subscribe update its view since the filters state has changed */
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() = 0;
+	
+	/** Event called when the search text has changed. */
+	virtual FSimpleMulticastDelegate& OnTextFilterTextChanged() = 0;
+	
+	/** Event called when the mute state of the filters has changed. */
+	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() = 0;
 
 	virtual bool ShouldShowFilterBarWidget() const = 0;
 

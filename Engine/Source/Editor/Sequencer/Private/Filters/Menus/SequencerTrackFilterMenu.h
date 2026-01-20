@@ -65,9 +65,6 @@ protected:
 
 	void OpenNodeGroupsManager();
 
-	void OnOpenTextExpressionHelp();
-
-	void SaveCurrentFilterSetAsCustomTextFilter();
 	void CreateNewTextFilter();
 
 private:

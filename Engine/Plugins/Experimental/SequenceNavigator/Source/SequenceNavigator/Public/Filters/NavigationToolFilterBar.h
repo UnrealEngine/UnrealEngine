@@ -70,6 +70,8 @@ public:
 	FNavigationToolFiltersChanged& OnFiltersChanged() { return FiltersChangedEvent; }
 	virtual FOnFilterBarStateChanged& OnStateChanged() override { return StateChangedEvent; }
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
+	virtual FSimpleMulticastDelegate& OnTextFilterTextChanged() override { return TextFilterTextChangedEvent; }
+	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() override { return MuteFiltersChangedEvent; }
 
 	TSharedRef<FNavigationToolFilter_Text> GetTextFilter() const;
 	FText GetFilterErrorText() const;
@@ -116,6 +118,7 @@ public:
 
 	virtual const FTextFilterExpressionEvaluator& GetTextFilterExpressionEvaluator() const override;
 	virtual TArray<TSharedRef<ISequencerTextFilterExpressionContext>> GetTextFilterExpressionContexts() const override;
+	virtual FString GenerateTextFilterStringFromEnabledFilters() const override;
 
 	//~ End ISequencerFilterBar
 
@@ -181,8 +184,6 @@ public:
 	/** Misc Functions */
 
 	const FNavigationToolFilterData& FilterNodes();
-
-	FString GenerateTextFilterStringFromEnabledFilters() const;
 
 	bool ShouldUpdateOnTrackValueChanged() const;
 
@@ -255,6 +256,8 @@ protected:
 	FNavigationToolFiltersChanged FiltersChangedEvent;
 	FOnFilterBarStateChanged StateChangedEvent;
 	FSimpleMulticastDelegate RequestUpdateEvent;
+	FSimpleMulticastDelegate TextFilterTextChangedEvent;
+	FMuteStateChangedDelegate MuteFiltersChangedEvent;
 
 private:
 	static int32 InstanceCount;
@@ -270,6 +273,8 @@ private:
 	bool TryCreateCustomTextFilter(const FCustomTextFilterData& InNewFilterData, const FString& InOldFilterName, const bool bInApply, FText& OutErrorText);
 	bool TryModifyCustomTextFilter(const FCustomTextFilterData& InNewFilterData, const FString& InOldFilterName, FText& OutErrorText);
 	bool TryDeleteCustomTextFilter(const FString& InFilterName, FText& OutErrorText);
+	
+	void HandleTextFilterChanged();
 };
 
 } // namespace UE::SequenceNavigator

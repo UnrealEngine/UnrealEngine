@@ -1397,7 +1397,10 @@ TSharedRef<SWidget> SSequencer::ConstructSearchAndFilterRow()
 			.OnSaveSearchClicked(this, &SSequencer::OnOutlinerSearchSaved);
 	}
 
-	FilterBarWidget = FilterBar->GenerateWidget(SearchBox, GetFilterBarLayout());
+	FilterBarWidget = SNew(SSequencerFilterBar, FilterBar.ToSharedRef())
+		.FilterBarLayout(GetFilterBarLayout())
+		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
+		.FilterSearchBox(SearchBox);
 
 	if (!FilterComboButtonWidget.IsValid())
 	{
