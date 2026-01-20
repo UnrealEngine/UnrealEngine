@@ -107,6 +107,7 @@ public:
 
 	//~ Begin UObject interface
 	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext RegistryTagsContext) const override;
 #if WITH_EDITORONLY_DATA

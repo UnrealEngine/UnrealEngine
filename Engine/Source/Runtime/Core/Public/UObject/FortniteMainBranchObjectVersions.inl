@@ -748,5 +748,8 @@ FORTNITE_MAIN_VERSION(VerseRepairDataWithMinusZeroValue, 244)
 // Add new enum property to composite (plugin) UCompositePassColorKeyer to control keying settings
 FORTNITE_MAIN_VERSION(CompositePassKeyerSource, 245)
 
+// OpenColorIO library update to v2.5.1 which transitions from ACES 1.3 to ACES 2.0 defaults
+FORTNITE_MAIN_VERSION(OpenColorIOv251, 246)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
