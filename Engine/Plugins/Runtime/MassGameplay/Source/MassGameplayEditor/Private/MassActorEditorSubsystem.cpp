@@ -14,7 +14,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassActorEditorSubsystem)
 void UMassActorEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	UMassEntityEditorSubsystem* MassEditorEditorSubsystem = Collection.InitializeDependency<UMassEntityEditorSubsystem>();
+	UMassEntityEditorSubsystem* MassEditorEditorSubsystem = UMassEntityEditorSubsystem::Get();
 	check(MassEditorEditorSubsystem);
 	TSharedRef<FMassEntityManager> MassEntityManager = MassEditorEditorSubsystem->GetMutableEntityManager();
 	ActorManager = MakeShareable(new FMassActorManager(MassEntityManager));

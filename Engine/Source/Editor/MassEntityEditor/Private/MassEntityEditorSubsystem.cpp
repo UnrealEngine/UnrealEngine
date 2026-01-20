@@ -4,6 +4,7 @@
 #include "MassEntityManager.h"
 #include "MassEntitySettings.h"
 #include "TickableEditorObject.h"
+#include "Engine/Engine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityEditorSubsystem)
 
@@ -87,6 +88,11 @@ UMassEntityEditorSubsystem::~UMassEntityEditorSubsystem()
 	}
 }
 
+UMassEntityEditorSubsystem* UMassEntityEditorSubsystem::Get()
+{
+	return GEngine ? GEngine->GetEngineSubsystem<UMassEntityEditorSubsystem>() : nullptr;
+}
+
 void UMassEntityEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
@@ -107,6 +113,15 @@ void UMassEntityEditorSubsystem::Deinitialize()
 {
 	StopAndCleanUp();
 	Super::Deinitialize();
+}
+
+bool UMassEntityEditorSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+#if WITH_EDITOR
+	return true;
+#else
+	return false;
+#endif
 }
 
 void UMassEntityEditorSubsystem::InitializeMassInternals()

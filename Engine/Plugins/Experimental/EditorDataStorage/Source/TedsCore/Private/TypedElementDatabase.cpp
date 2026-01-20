@@ -144,8 +144,7 @@ void UEditorDataStorage::Initialize()
 {
 	using namespace UE::Editor::DataStorage;
 
-	check(GEditor);
-	UMassEntityEditorSubsystem* Mass = GEditor->GetEditorSubsystem<UMassEntityEditorSubsystem>();
+	UMassEntityEditorSubsystem* Mass = UMassEntityEditorSubsystem::Get();
 	check(Mass);
 	OnPreMassTickHandle = Mass->GetOnPreTickDelegate().AddUObject(this, &UEditorDataStorage::OnPreMassTick);
 	OnPostMassTickHandle = Mass->GetOnPostTickDelegate().AddUObject(this, &UEditorDataStorage::OnPostMassTick);
@@ -1648,7 +1647,7 @@ void UEditorDataStorage::FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase 
 
 void UEditorDataStorage::Reset()
 {
-	if (UMassEntityEditorSubsystem* Mass = GEditor->GetEditorSubsystem<UMassEntityEditorSubsystem>())
+	if (UMassEntityEditorSubsystem* Mass = UMassEntityEditorSubsystem::Get())
 	{
 		Mass->GetOnPostTickDelegate().Remove(OnPostMassTickHandle);
 		Mass->GetOnPreTickDelegate().Remove(OnPreMassTickHandle);
