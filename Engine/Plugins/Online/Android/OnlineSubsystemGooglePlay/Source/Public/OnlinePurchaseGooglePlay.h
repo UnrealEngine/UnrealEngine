@@ -125,6 +125,9 @@ public:
 
 	static bool IsSubscriptionProductId(const FString& ProductId);
 private:
+
+	/** Returns true if the Billing Client is connected and ready */
+	bool IsBillingClientConnected();
 	
 	/**
 	 * Info used to cache and track orders in progress.

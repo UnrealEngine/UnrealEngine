@@ -255,22 +255,22 @@ public:
 	virtual ~IOnlinePurchase() = default;
 
 	/**
-	 * Determine if user is allowed to purchase from store 
+	 * Determine if user is allowed to purchase on this platform from a policy or permission perspective
 	 *
 	 * @param UserId user initiating the request
 	 *
-	 * @return true if user can make a purchase
+	 * @return true if user is allowed to make a purchase
 	 */
 	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId) = 0;
 
 	/**
-	 * Determine if user is allowed to purchase from store
+	 * Determine if user is allowed to purchase from store on this platform from a policy or permission perspective
 	 *
 	 * @param UserId user initiating the request
 	 * 
-	 * @param Error an error result indicating why the the user isn't allowed when relevant and avaialable.
+	 * @param Error an error result indicating why the the user isn't allowed when relevant and available.
 	 *
-	 * @return true if user can make a purchase
+	 * @return true if user is allowed to make a purchase
 	 */
 	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error) = 0;
 

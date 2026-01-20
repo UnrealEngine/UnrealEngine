@@ -221,16 +221,21 @@ bool FOnlinePurchaseGooglePlay::IsSubscriptionProductId(const FString& ProductId
 
 bool FOnlinePurchaseGooglePlay::IsAllowedToPurchase(const FUniqueNetId& UserId)
 {
-	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::IsAllowedToPurchase"));
-	extern bool AndroidThunkCpp_Iap_IsAllowedToMakePurchases();
-	return AndroidThunkCpp_Iap_IsAllowedToMakePurchases();
+	return true;
 }
 
 bool FOnlinePurchaseGooglePlay::IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error)
 {
-	bool bResult = IsAllowedToPurchase(UserId);
-	Error =  FOnlineError(bResult ? EOnlineErrorResult::Success : EOnlineErrorResult::Unknown) ;
-	return bResult;
+	Error =  FOnlineError(EOnlineErrorResult::Success);
+	return true;
+}
+
+bool FOnlinePurchaseGooglePlay::IsBillingClientConnected()
+{
+	extern bool AndroidThunkCpp_Iap_IsAllowedToMakePurchases();
+	bool bIsBillingClientConnected = AndroidThunkCpp_Iap_IsAllowedToMakePurchases();
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::IsBillingClientConnected: %d"), bIsBillingClientConnected);
+	return bIsBillingClientConnected;
 }
 
 void FOnlinePurchaseGooglePlay::Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseCheckoutComplete& Delegate)
@@ -240,13 +245,13 @@ void FOnlinePurchaseGooglePlay::Checkout(const FUniqueNetId& UserId, const FPurc
 
 	if (InProgressTransaction != nullptr)
 	{
-		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("Previous purchase finished without notification"));			
+		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("Previous purchase finished without notification"));
 		InProgressTransaction.Reset();
 	}
 
 	TSharedPtr<FOnlinePurchaseInProgressTransaction> RequestedTransaction = MakeShared<FOnlinePurchaseInProgressTransaction>(CheckoutRequest, UserId, EPurchaseTransactionState::NotStarted, Delegate);
 
-	if (IsAllowedToPurchase(UserId))
+	if (IsBillingClientConnected())
 	{
 		int32 NumOffers = CheckoutRequest.PurchaseOffers.Num();
 		if (NumOffers > 0)
@@ -268,6 +273,7 @@ void FOnlinePurchaseGooglePlay::Checkout(const FUniqueNetId& UserId, const FPurc
 			else
 			{
 				UE_LOG_ONLINE_PURCHASE(Display, TEXT("Failed to create a transaction."));
+				ErrorMessage = NSLOCTEXT("GooglePlayPurchase", "ErrorFailedToBeginPurchase", "Failed to checkout, failed to begin the purchase.");
 				RequestedTransaction->PurchaseInfo.TransactionState = EPurchaseTransactionState::Failed;
 			}
 		}
@@ -279,7 +285,7 @@ void FOnlinePurchaseGooglePlay::Checkout(const FUniqueNetId& UserId, const FPurc
 	}
 	else
 	{
-		ErrorMessage = NSLOCTEXT("GooglePlayPurchase", "ErrorPurchaseNotAllowed", "Failed to checkout, user not allowed to purchase.");
+		ErrorMessage = NSLOCTEXT("GooglePlayPurchase", "ErrorBillingClientNotConnected", "Failed to checkout, the billing client is not connected.");
 		RequestedTransaction->PurchaseInfo.TransactionState = EPurchaseTransactionState::Failed;
 	}
 
