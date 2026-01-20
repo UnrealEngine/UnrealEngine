@@ -724,7 +724,7 @@ bool FStateTreeCompiler::CreateParameters()
 	}
 	else
 	{
-		StateTree->Parameters.Reset();
+		StateTree->Parameters = EditorData->GetRootParametersPropertyBag();
 		StateTree->GlobalParameters = nullptr;
 		StateTree->GlobalParametersStructType = nullptr;
 	}
