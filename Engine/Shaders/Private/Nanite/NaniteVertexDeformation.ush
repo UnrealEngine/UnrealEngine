@@ -43,9 +43,6 @@ struct FNanitePostDeformVertex
 	// Post-deformed tangent basis of the vertex
 	FNaniteTangentBasis TangentBasis;
 
-	// Normalized distance along the spline (spline meshes only)
-	half SplineDist;
-
 	// Vertex color
 	float4 Color;
 
@@ -69,7 +66,6 @@ FNanitePostDeformVertex DeformLocalNaniteVoxelVertex(FReconstructedVoxelData Vox
 	FNanitePostDeformVertex Output;
 	Output.VertIndex						= Input.VertIndex;
 	Output.TangentBasis						= MakeTangentBasis(Input.RawAttributeData);
-	Output.SplineDist						= 0.0f;
 	Output.PointLocal						= VoxelData.LocalPosition;
 	Output.Position							= VoxelData.PostDeformPosition;
 	Output.PrevPosition						= VoxelData.PrevPostDeformPosition;
@@ -94,7 +90,6 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 	FNanitePostDeformVertex Output;
 	Output.VertIndex			= Input.VertIndex;
 	Output.TangentBasis			= MakeTangentBasis(Input.RawAttributeData);
-	Output.SplineDist			= 0.0f;
 	Output.PointLocal			= Input.Position;
 	Output.Position				= Input.Position;
 	Output.PrevPosition			= Input.PrevPosition;
@@ -156,7 +151,7 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 		// Deform the local position and tangent basis along the spline
 		// NOTE: Storing off the spline distance for use later when calculating tangent frame.
 		FSplineMeshShaderParams SplineMeshParams = SplineMeshLoadParamsFromInstancePayload(InstanceData);
-		Output.SplineDist = SplineMeshDeformLocalPosNormalTangent(
+		SplineMeshDeformLocalPosNormalTangent(
 			SplineMeshParams,
 			Output.Position,
 			Output.TangentBasis.TangentZ,

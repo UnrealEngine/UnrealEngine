@@ -208,16 +208,6 @@ half3x3 CalcVertexTangentToLocal(FPrimitiveSceneData PrimitiveData, FInstanceSce
 		TangentToLocal = GetTangentBasis(Vert.TangentBasis.TangentZ);
 	}
 
-#if USE_SPLINEDEFORM
-	BRANCH
-	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SPLINE_MESH) != 0 &&
-		(InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HAS_PAYLOAD_EXTENSION) != 0)
-	{
-		FSplineMeshShaderParams SplineMeshParams = SplineMeshLoadParamsFromInstancePayload(InstanceData);
-		TangentToLocal = mul(TangentToLocal, SplineMeshCalcSliceRot(SplineMeshParams, Vert.SplineDist));
-	}
-#endif
-
 	return TangentToLocal;
 }
 
@@ -433,7 +423,6 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 
 			OutVerts[i].VertIndex			= InVerts[i].VertIndex;
 			OutVerts[i].Color				= InVerts[i].Color;
-			OutVerts[i].SplineDist			= InVerts[i].SplineDist;
 			OutVerts[i].NormalClip			= mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
 			OutVerts[i].TangentBasis		= InVerts[i].TangentBasis;
 			OutVerts[i].PointLocal			= InVerts[i].PointLocal;
@@ -478,7 +467,6 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 
 			OutVerts[i].VertIndex			= InVerts[i].VertIndex;
 			OutVerts[i].Color				= InVerts[i].Color;
-			OutVerts[i].SplineDist			= InVerts[i].SplineDist;
 			OutVerts[i].NormalClip			= mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
 			OutVerts[i].TangentBasis		= InVerts[i].TangentBasis;
 			OutVerts[i].PointLocal			= InVerts[i].PointLocal;
@@ -564,7 +552,6 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 	Vert.Color				= InVert.Color;
 	Vert.TangentBasis		= InVert.TangentBasis;
 	Vert.PointLocal			= InVert.PointLocal;
-	Vert.SplineDist			= InVert.SplineDist;
 
 	const float3 NormalWorld = mul(float4(InVert.TangentBasis.TangentZ, 0), Transforms.LocalToTranslatedWorld).xyz;
 	Vert.NormalClip = mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
@@ -691,7 +678,6 @@ FNaniteTransformedVert WaveReadLaneAt(FNaniteTransformedVert Vert, uint SrcIndex
 	Result.PointWorld			= WaveReadLaneAt( Vert.PointWorld,			SrcIndex );
 	Result.PointWorld_NoOffset	= WaveReadLaneAt( Vert.PointWorld_NoOffset,	SrcIndex );
 	Result.PointClip			= WaveReadLaneAt( Vert.PointClip,			SrcIndex );
-	Result.SplineDist			= WaveReadLaneAt( Vert.SplineDist,			SrcIndex );
 	Result.TangentBasis			= WaveReadLaneAt( Vert.TangentBasis,		SrcIndex );
 	Result.NormalClip			= WaveReadLaneAt( Vert.NormalClip,			SrcIndex );
 	Result.Color				= WaveReadLaneAt( Vert.Color,				SrcIndex );
