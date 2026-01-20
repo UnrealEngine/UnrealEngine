@@ -19,6 +19,7 @@
 #include "TextureResource.h"
 #include "RenderUtils.h"
 #include "Materials/SubstrateTranslatorCommon.h"
+#include "MaterialDomain.h"
 
 #if WITH_EDITOR
 
@@ -736,6 +737,9 @@ void FEmitter::CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domai
 		return;
 	}
 
+	//static const UEnum* MaterialDomainEnum = StaticEnum<EMaterialDomain>();
+	//check(MaterialDomainEnum);
+
 	// Report the error message.
 	FString ErrorMessage = TEXT("Expression does not support material domain '");
 	ErrorMessage += StaticEnum<EMaterialDomain>()->GetValueAsString(BaseMaterial->MaterialDomain);
@@ -1347,7 +1351,7 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 	FPreshaderParameter Prototype = MakePrototype<FPreshaderParameter>(Type);
 	Prototype.SourceParameter = SourceParameter;
 	Prototype.Opcode = Opcode;
-	Prototype.TextureIndex = MaterialInterface->GetReferencedTextures().Find(SourceParameterTexture);
+	Prototype.TextureIndex = MaterialInterface->GetDefaultTextureIdx(SourceParameterTexture);
 	Prototype.Payload = MoveTemp(Payload);
 	return EmitPrototype(*this, Prototype);
 }

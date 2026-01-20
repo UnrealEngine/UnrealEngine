@@ -54,7 +54,6 @@ class UMaterialInstance;
 struct FDebugShaderTypeInfo;
 struct FMaterialParameterInfo;
 struct FMaterialResourceLocOnDisk;
-class FMaterialCachedData;
 struct FMaterialCachedExpressionData;
 struct FMaterialCachedExpressionEditorOnlyData;
 #if WITH_EDITOR
@@ -399,6 +398,10 @@ protected:
 	UPROPERTY()
 	TArray<FMaterialTextureInfo> TextureStreamingData;
 
+	/** Default Textures. At runtime, based on cook output, if ShouldStripUnusedDefaultTextures returns true. */
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> ReferencedDefaultTextures;
+
 	/** Array of user data stored with the asset */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = Material)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
@@ -460,6 +463,12 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = ImportSettings)
 	TObjectPtr<class UAssetImportData> AssetImportData;
 	
+protected:
+#if WITH_EDITOR
+		/** Material resources being cached for cooking. */
+		TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
+#endif
+
 private:
 	/** Unique ID for this material, used for caching during distributed lighting */
 	UPROPERTY()
@@ -535,6 +544,17 @@ public:
 	virtual void GetMaterialInheritanceChain(FMaterialInheritanceChain& OutChain) const PURE_VIRTUAL(UMaterialInterface::GetMaterialInheritanceChain, return;);
 
 	ENGINE_API virtual const FMaterialCachedExpressionData& GetCachedExpressionData(TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) const;
+
+#if WITH_EDITOR
+	/** @return The Index at which the given texture is present in the editor only Default Textures array. */
+	ENGINE_API int32 GetDefaultTextureIdx(UObject* InTexture) const;
+
+	/** @return Whether the given texture is present in the editor only Default Textures. */
+	ENGINE_API bool ContainsDefaultTexture(UObject* InTexture) const;
+
+	/** @return The array of default textures present in editor. */
+	ENGINE_API const TArray<TObjectPtr<UObject>>& GetDefaultTextures() const;
+#endif
 
 	ENGINE_API bool IsUsingNewHLSLGenerator() const;
 	ENGINE_API bool IsUsingNewTranslatorPrototype() const;
@@ -621,6 +641,9 @@ public:
 	ENGINE_API virtual void GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel) const final;
 	ENGINE_API virtual void GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const;
 
+	/** Returns the textures which are used by the Uniform Expressions of the given Material Resource. */
+	ENGINE_API virtual void GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices = nullptr, bool bIncludeTextureCollections = false, bool bAllowOverrides = false) const;
+
 	/**
 	 * Override a specific texture (transient)
 	 *
@@ -688,6 +711,12 @@ public:
 	UE_DEPRECATED(5.7, "Please use GetMaterialResource with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	virtual const FMaterialResource* GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num) const final { return NULL; }
 	virtual const FMaterialResource* GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num) const { return NULL; }
+
+	/**
+	 * Get the Material Resources created by the given Material, restricted to the given Quality Range and Shader Platform Range
+	 * @return - The appropriate FMaterialResources, if any exist
+	 */
+	static TArray<const FMaterialResource*, TInlineAllocator<4>> GetMaterialResources(const UMaterialInterface* InMaterial, const FInt32Range InQualityLevelRange, const FInt32Range InShaderPlatformRange);
 
 	/**
 	 * Get the material layers stack
@@ -822,8 +851,10 @@ public:
 	ENGINE_API virtual void GetReferencedTexturesAndOverrides(TSet<const UTexture*>& InOutTextures) const;
 #endif // WITH_EDITOR
 
-	/** Get textures referenced by expressions, including nested functions. */
 	ENGINE_API TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const;
+
+	/** @return The default texture relevant to the given Idx. At runtime, if ShouldStripUnusedDefaultTextures returns true, these are present based the compilation output. */
+	virtual TObjectPtr<UObject> GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) PURE_VIRTUAL(UMaterialInterface::GetDefaultTextureAtIdx, return nullptr;);
 
 	ENGINE_API TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const;
 
@@ -1356,6 +1387,12 @@ public:
 
 	/** Filter out ShadingModels field to a shader platform settings */
 	ENGINE_API static void FilterOutPlatformShadingModels(EShaderPlatform Platform, FMaterialShadingModelField& ShadingModels);
+
+	/** Helper function for building a Range from a given Quality Level */
+	static FInt32Range BuildQualityLevelRange(TOptional<EMaterialQualityLevel::Type> InQualityLevel);
+
+	/** Helper function for building a Range from a given Shader Platform */
+	static FInt32Range BuildShaderPlatformRange(TOptional<EShaderPlatform> InShaderPlatform);
 	
 #if WITH_EDITOR
 	TUniquePtr<FMaterialInsights> MaterialInsight;
@@ -1379,6 +1416,20 @@ protected:
 
 	/** Bitfield to track which usage flags have triggered warnings so that we only warn once per usage. */
 	uint32 UsageFlagWarnings = 0;
+
+#if WITH_EDITOR
+	/* returns whether unused default textures should be removed during the cooking process. */
+	static bool ShouldStripUnusedDefaultTextures();
+
+	/* returns whether valid compilation output exists. Outputs all default textures used by the material, based on the compilation output. */
+	virtual bool TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures) PURE_VIRTUAL(UMaterialInterface::TryGetUsedTexturesInCookCache, return false;);
+	
+	/** @return All FMaterialResources created during the cooking process. */
+	TArray<const FMaterialResource*, TInlineAllocator<4>> GetCookedCacheMaterialResources() const;
+
+	/** Removes all unused default textures based on the Cook Shader Compilation output. */
+	void StripUnusedDefaultTextures(const bool bInKeepProjectPrivateTextures);
+#endif
 
 private:
 	/** Bitfield to track game thread dispatch of usage flag checks. */

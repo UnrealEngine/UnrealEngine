@@ -191,6 +191,9 @@ void FMaterialInstanceCachedData::InitializeForConstant(const FMaterialLayersFun
 
 void UMaterialInstanceConstant::UpdateCachedData()
 {
+	// Always use base material textures in Editor, unless we have Layers
+	ReferencedDefaultTextures.Empty();
+
 	// Don't need to rebuild cached data if it was serialized
 	if (!bLoadedCachedData)
 	{
@@ -225,11 +228,13 @@ void UMaterialInstanceConstant::UpdateCachedData()
 
 			FMaterialLayersFunctions MaterialLayers;
 			LocalStaticParameters.GetMaterialLayers(MaterialLayers);
-			
+
 			FMaterialCachedExpressionContext Context;
 			Context.LayerOverrides = &MaterialLayers;
 			LocalCachedExpressionData.Reset(new FMaterialCachedExpressionData());
 			LocalCachedExpressionData->UpdateForExpressions(Context, BaseMaterial->GetExpressions(), GlobalParameter, INDEX_NONE);
+
+			ReferencedDefaultTextures = LocalCachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
 		}
 
 		CachedExpressionData = MoveTemp(LocalCachedExpressionData);
@@ -238,7 +243,9 @@ void UMaterialInstanceConstant::UpdateCachedData()
 			EditorOnlyData->CachedExpressionData = CachedExpressionData->EditorOnlyData;
 		}
 
+#if WITH_EDITOR
 		FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
+#endif
 	}
 }
 
