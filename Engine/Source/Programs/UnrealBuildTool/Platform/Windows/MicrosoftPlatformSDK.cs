@@ -889,6 +889,12 @@ namespace UnrealBuildTool
 								FindVisualStudioToolChains(ExperimentalBaseDir, null, WindowsCompilerChannel.Experimental, ToolChains, IsAutoSdk: true, Logger);
 							}
 						}
+
+						// Additionally allow msvc toolchains from older versions of Visual Studio
+						if (Compiler == WindowsCompiler.VisualStudio2026)
+						{
+							ToolChains.AddRange(FindToolChainInstallations(WindowsCompiler.VisualStudio2022, Logger));
+						}
 					}
 					else
 					{
