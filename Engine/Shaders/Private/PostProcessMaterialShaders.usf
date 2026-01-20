@@ -586,7 +586,7 @@ void MainPS(
 	FullSceneColor.rgb = sqrt(FullSceneColor.rgb);
 #endif
 
-#if !MATERIALBLENDING_MODULATE
+#if !MATERIALBLENDING_MODULATE && !POST_PROCESS_DISABLE_PRE_EXPOSURE_SCALE
 	FullSceneColor.xyz *= View.PreExposure;
 #endif
 #endif
