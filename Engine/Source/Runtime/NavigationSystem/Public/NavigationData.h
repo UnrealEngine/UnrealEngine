@@ -622,6 +622,7 @@ private:
 	NAVIGATIONSYSTEM_API void UnregisterAndCleanUp();
 
 public:
+	NAVIGATIONSYSTEM_API void DestroyActor();
 	NAVIGATIONSYSTEM_API virtual void CleanUpAndMarkPendingKill();
 
 	inline bool IsRegistered() const { return bRegistered; }

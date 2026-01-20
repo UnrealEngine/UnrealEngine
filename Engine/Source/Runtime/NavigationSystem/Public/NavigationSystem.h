@@ -1269,6 +1269,8 @@ protected:
 	UPROPERTY(transient)
 	TObjectPtr<UNavigationObjectRepository> Repository = nullptr;
 
+	TArray<TWeakObjectPtr<ANavigationData>> NavigationDataToRemove;
+
 	// async queries
 	FCriticalSection NavDataRegistrationSection;
 
@@ -1311,10 +1313,14 @@ protected:
 
 	/** delegate handler for PostLoadMap event */
 	NAVIGATIONSYSTEM_API void OnPostLoadMap(UWorld* LoadedWorld);
+	
 #if WITH_EDITOR
+	void OnMapOpened(const FString& Filename, bool bAsTemplate);
+	
 	/** delegate handler for ActorMoved events */
 	NAVIGATIONSYSTEM_API void OnActorMoved(AActor* Actor);
-#endif
+#endif // WITH_EDITOR
+
 	/** delegate handler called when navigation is dirtied*/
 	NAVIGATIONSYSTEM_API void OnNavigationDirtied(const FBox& Bounds);
 

@@ -547,6 +547,21 @@ void ANavigationData::ApplyWorldOffset(const FVector& InOffset, bool bWorldShift
 	// do nothing, will be handled by NavigationSystem
 }
 
+void ANavigationData::DestroyActor()
+{
+	UWorld* World = GetWorld();
+	if (World && World->IsEditorWorld() && !World->IsPlayInEditor())
+	{
+		// Editor-aware destroy (notifies editor, handles actors)
+		World->EditorDestroyActor(this, /*bShouldModifyLevel*/true);
+	}
+	else if (World)
+	{
+		// Runtime destroy
+		Destroy(/*bNetForce*/false, /*bShouldModifyLevel*/false);
+	}
+}
+
 void ANavigationData::CleanUpAndMarkPendingKill()
 {
 	CleanUp();
