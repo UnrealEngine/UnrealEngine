@@ -4262,8 +4262,21 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
 	}
 }
 
+extern int32 GRayTracingSBTImmediateRelease;
+
 void FScene::ReleaseUnusedPersistentSBTs()
 {
+	// When immediate release is enabled, it is no longer the responsibility of this function to release SBTs.
+	if (GRayTracingSBTImmediateRelease)
+	{
+		RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = false;
+		RayTracingPersistentSBTState.PathTracingSBT.bUsedThisFrame = false;
+		RayTracingPersistentSBTState.LumenSBT.bUsedThisFrame = false;
+		RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = false;
+
+		return;
+	}
+
 	// This function is called at the end of frame, after all viewfamilies being rendered
 	// had a chance to mark used SBTs as such.
 

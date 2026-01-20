@@ -254,6 +254,16 @@ static TAutoConsoleVariable<int32> CVarRayTracingAsyncBuild(
 	ECVF_RenderThreadSafe
 );
 
+int32 GRayTracingSBTImmediateRelease = 1;
+static FAutoConsoleVariableRef CVarRayTracingSBTImmediateRelease(
+	TEXT("r.RayTracing.SBT.ImmediateRelease"),
+	GRayTracingSBTImmediateRelease,
+	TEXT("When enabled, SBTs are released immediately when not needed by the current ViewFamily\n")
+	TEXT(" 0: SBTs are kept alive for re-use during the same frame and can improve performance of multi-viewfamily scenarios\n")
+	TEXT(" 1: SBTs are released immediately when not needed by current ViewFamily"),
+	ECVF_RenderThreadSafe
+);
+
 static int32 GRayTracingMultiGpuTLASMask = 0;
 static FAutoConsoleVariableRef CVarRayTracingMultiGpuTLASMask(
 	TEXT("r.RayTracing.MultiGpuMaskTLAS"),
@@ -751,8 +761,21 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 				SBT->ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
 			}
 
-			// Material SBT release handled by ReleaseUnusedRayTracingSBTs
+			// Material SBT release handled by ReleaseUnusedRayTracingSBTs if GRayTracingSBTImmediateRelease is 0.
 			SBT->bUsedThisFrame = true;
+		}
+		else if (GRayTracingSBTImmediateRelease)
+		{
+			FScene::FRayTracingPersistentSBTState::FTrackedSBT& SBT = 
+				bIsPathTracing ? 
+				(Scene->RayTracingPersistentSBTState.PathTracingSBT) 
+				: (Scene->RayTracingPersistentSBTState.MaterialSBT);
+
+			if (SBT.ID != INDEX_NONE)
+			{
+				Scene->RayTracingSBT.ReleasePersistentSBT(SBT.ID);
+				SBT.Reset();
+			}
 		}
 	}
 
@@ -807,8 +830,13 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 				Scene->RayTracingPersistentSBTState.LumenSBT.ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
 			}
 
-			// Lumen SBT release handled by ReleaseUnusedRayTracingSBTs
+			// Lumen SBT release handled by ReleaseUnusedRayTracingSBTs if GRayTracingSBTImmediateRelease is 0.
 			Scene->RayTracingPersistentSBTState.LumenSBT.bUsedThisFrame = true;
+		}
+		else if (GRayTracingSBTImmediateRelease && (Scene->RayTracingPersistentSBTState.LumenSBT.ID != INDEX_NONE))
+		{
+			Scene->RayTracingSBT.ReleasePersistentSBT(Scene->RayTracingPersistentSBTState.LumenSBT.ID);
+			Scene->RayTracingPersistentSBTState.LumenSBT.Reset();
 		}
 	}
 
@@ -820,10 +848,15 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 			Scene->RayTracingPersistentSBTState.InlineSBT.ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::Inline);
 		}
 
-		// Inline SBT release handled by ReleaseUnusedRayTracingSBTs
+		// Inline SBT release handled by ReleaseUnusedRayTracingSBTs if GRayTracingSBTImmediateRelease is 0.
 		Scene->RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = true;
 
 		EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline);
+	}
+	else if (GRayTracingSBTImmediateRelease && Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE)
+	{
+		Scene->RayTracingSBT.ReleasePersistentSBT(Scene->RayTracingPersistentSBTState.InlineSBT.ID);
+		Scene->RayTracingPersistentSBTState.InlineSBT.Reset();
 	}
 
 	if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
@@ -846,14 +879,16 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 						View.MaterialRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(SBT->ID);
 
 						// Cache the PipelineState in Scene if View has one, so other ViewFamilies can reuse it
-						if (View.MaterialRayTracingData.PipelineState)
+						if (!GRayTracingSBTImmediateRelease)
 						{
-							SBT->LastValidPipelineState = View.MaterialRayTracingData.PipelineState;
-						}
-						// Use cached PipelineState as fallback if View doesn't have one
-						else if (SBT->LastValidPipelineState)
-						{
-							View.MaterialRayTracingData.PipelineState = SBT->LastValidPipelineState;
+							if (View.MaterialRayTracingData.PipelineState)
+							{
+								SBT->LastValidPipelineState = View.MaterialRayTracingData.PipelineState;
+							}
+							else if (SBT->LastValidPipelineState)
+							{
+								View.MaterialRayTracingData.PipelineState = SBT->LastValidPipelineState;
+							}
 						}
 					}
 					else
@@ -866,14 +901,16 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 						View.LumenRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(Scene->RayTracingPersistentSBTState.LumenSBT.ID);
 
 						// Cache the PipelineState in Scene if View has one, so other ViewFamilies can reuse it
-						if (View.LumenRayTracingData.PipelineState)
+						if (!GRayTracingSBTImmediateRelease)
 						{
-							Scene->RayTracingPersistentSBTState.LumenSBT.LastValidPipelineState = View.LumenRayTracingData.PipelineState;
-						}
-						// Use cached PipelineState as fallback if View doesn't have one
-						else if (Scene->RayTracingPersistentSBTState.LumenSBT.LastValidPipelineState)
-						{
-							View.LumenRayTracingData.PipelineState = Scene->RayTracingPersistentSBTState.LumenSBT.LastValidPipelineState;
+							if (View.LumenRayTracingData.PipelineState)
+							{
+								Scene->RayTracingPersistentSBTState.LumenSBT.LastValidPipelineState = View.LumenRayTracingData.PipelineState;
+							}
+							else if (Scene->RayTracingPersistentSBTState.LumenSBT.LastValidPipelineState)
+							{
+								View.LumenRayTracingData.PipelineState = Scene->RayTracingPersistentSBTState.LumenSBT.LastValidPipelineState;
+							}
 						}
 					}
 					else
