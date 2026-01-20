@@ -12,7 +12,7 @@
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>false</EmbedUntrackedSources>
     <Configurations>Debug;Release;Analyze</Configurations>
-    <NoWarn>$(NoWarn);1701;1702;NU3003</NoWarn>
+    <NoWarn>$(NoWarn);NU3003</NoWarn>
     <RunAnalyzersDuringBuild>False</RunAnalyzersDuringBuild>
   </PropertyGroup>
 
@@ -207,7 +207,7 @@
       <FilesToDelete Include="$(PublishDir)**/oo2core*winuwp*.dll" />
     </ItemGroup>
     <Delete Files="@(FilesToDelete)">
-      <Output TaskParameter="DeletedFiles" ItemName="DeletedList"/>
+      <Output TaskParameter="DeletedFiles" ItemName="DeletedList" />
     </Delete>
     <Message Text="Deleted files:%0A@(DeletedList->'  %(Identity)','%0A')" Importance="high" />
   </Target>

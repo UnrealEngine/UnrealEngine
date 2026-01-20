@@ -4,7 +4,7 @@
     <!-- This needs to be explictly declared as a library again to build. -->
     <OutputType>Library</OutputType>
     <DebugType>pdbonly</DebugType>
-    <NoWarn>$(NoWarn);1701;1702;1591</NoWarn>
+    <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
