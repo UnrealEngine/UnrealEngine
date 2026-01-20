@@ -50,7 +50,6 @@ public:
 	};
 	EStatus Present(FVulkanQueue* PresentQueue, FVulkanSemaphore* BackBufferRenderingDoneSemaphore);
 
-	void RenderThreadPacing();
 	inline int8 DoesLockToVsync() { return LockToVsync; }
 
 	inline VkSurfaceTransformFlagBitsKHR GetCachedSurfaceTransform() const { return PreTransform; }

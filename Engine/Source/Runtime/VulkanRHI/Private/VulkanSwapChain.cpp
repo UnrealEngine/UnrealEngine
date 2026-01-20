@@ -46,15 +46,6 @@ static FAutoConsoleVariableRef CVarCpuWaitForFence(
 	ECVF_RenderThreadSafe
 );
 
-//disabled by default in swapchain creation if the extension frame pacer is available
-int32 GVulkanCPURenderThreadFramePacer = 1;
-static FAutoConsoleVariableRef CVarVulkanCPURenderThreadFramePacer(
-	TEXT("r.Vulkan.CPURenderthreadFramePacer"),
-	GVulkanCPURenderThreadFramePacer,
-	TEXT("Whether to enable the simple Render thread CPU Framepacer for Vulkan"),
-	ECVF_RenderThreadSafe
-);
-
 int32 GVulkanCPURHIFramePacer = 1;
 static FAutoConsoleVariableRef CVarVulkanCPURHIFramePacer(
 	TEXT("r.Vulkan.CPURHIThreadFramePacer"),
@@ -769,53 +760,6 @@ int32 FVulkanSwapChain::AcquireImageIndex(FVulkanSemaphore** OutSemaphore)
 	}
 #endif
 	return CurrentImageIndex;
-}
-
-void FVulkanSwapChain::RenderThreadPacing()
-{
-	check(IsInRenderingThread());
-	const int32 SyncInterval = (LockToVsync || GVulkanForcePacingWithoutVSync) ? RHIGetSyncInterval() : 0;
-
-	//very naive CPU side frame pacer.
-	if (GVulkanCPURenderThreadFramePacer && SyncInterval > 0)
-	{
-		double NowCPUTime = FPlatformTime::Seconds();
-		double DeltaCPUPresentTimeMS = (NowCPUTime - RTPacingPreviousFrameCPUTime) * 1000.0;
-
-
-		double TargetIntervalWithEpsilonMS = (double)SyncInterval * (1.0 / 60.0) * 1000.0;
-		const double IntervalThresholdMS = TargetIntervalWithEpsilonMS * 0.1;
-
-		RTPacingSampledDeltaTimeMS += DeltaCPUPresentTimeMS; RTPacingSampleCount++;
-
-		double SampledDeltaMS = (RTPacingSampledDeltaTimeMS / (double)RTPacingSampleCount) + IntervalThresholdMS;
-
-		if (RTPacingSampleCount > 1000)
-		{
-			RTPacingSampledDeltaTimeMS = SampledDeltaMS;
-			RTPacingSampleCount = 1;
-		}
-
-		if (SampledDeltaMS < (TargetIntervalWithEpsilonMS))
-		{
-			FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUPresent);
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_StallForEmulatedSyncInterval);
-
-			FPlatformProcess::SleepNoStats((TargetIntervalWithEpsilonMS - SampledDeltaMS) * 0.001f);
-			if (GPrintVulkanVsyncDebug)
-			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("CPU RT delta: %f, TargetWEps: %f, sleepTime: %f "), SampledDeltaMS, TargetIntervalWithEpsilonMS, TargetIntervalWithEpsilonMS - DeltaCPUPresentTimeMS);
-			}
-		}
-		else
-		{
-			if (GPrintVulkanVsyncDebug)
-			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("CPU RT delta: %f"), DeltaCPUPresentTimeMS);
-			}
-		}
-		RTPacingPreviousFrameCPUTime = NowCPUTime;
-	}
 }
 
 FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, FVulkanSemaphore* BackBufferRenderingDoneSemaphore)

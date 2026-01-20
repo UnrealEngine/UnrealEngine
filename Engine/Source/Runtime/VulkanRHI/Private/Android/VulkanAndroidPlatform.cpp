@@ -58,7 +58,6 @@ namespace AndroidVulkan
 #endif // #if USE_ANDROID_VULKAN_SWAPPY
 
 // From VulklanSwapChain.cpp
-extern int32 GVulkanCPURenderThreadFramePacer;
 extern int32 GPrintVulkanVsyncDebug;
 
 int32 GVulkanExtensionFramePacer = 1;
@@ -978,7 +977,6 @@ VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(FVulkanPlatformWindowContext
 				UE_LOG(LogVulkanRHI, Log, TEXT("SwappyVk_initAndGetRefreshCycleDuration: %ull"), RefreshDuration);
 			}
 
-			GVulkanCPURenderThreadFramePacer = 0;
 			GVulkanExtensionFramePacer = 0;
 		}
 		else
@@ -987,7 +985,6 @@ VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(FVulkanPlatformWindowContext
 		if (GVulkanExtensionFramePacer && FVulkanAndroidPlatform::bHasGoogleDisplayTiming)
 		{
 			GDTimingFramePacer = MakeUnique<FGDTimingFramePacer>(Device, *Swapchain);
-			GVulkanCPURenderThreadFramePacer = 0;
 		}
 #else
 		{}

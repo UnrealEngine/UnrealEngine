@@ -932,11 +932,6 @@ FTextureRHIRef FVulkanDynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* Viewpor
 	check(ViewportRHI);
 	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
 
-	if (Viewport->SwapChain)
-	{
-		Viewport->SwapChain->RenderThreadPacing();
-	}
-
 	return Viewport->GetBackBuffer(RHICmdList);
 }
 
