@@ -5,6 +5,7 @@
 #include "ResonanceAudioReverb.h"
 
 #include "AudioDeviceManager.h"
+#include "AudioMixerDevice.h"
 #include "ResonanceAudioCommon.h"
 #include "ResonanceAudioModule.h"
 #include "ResonanceAudioSettings.h"
@@ -38,8 +39,7 @@ namespace ResonanceAudio
 	FResonanceAudioReverb::~FResonanceAudioReverb()
 	{
 		ReverbPluginPreset = nullptr;
-
-		if (ReverbSubmixPtr)
+		if (!Audio::GRemoveSubmixesFromRoot && ReverbSubmixPtr)
 		{
 			ReverbSubmixPtr->SetParentSubmix(nullptr, false /* bModifyAssets */);
 			ReverbSubmixPtr->RemoveFromRoot();
@@ -215,7 +215,12 @@ namespace ResonanceAudio
 			}
 
 			ReverbSubmixPtr = NewObject<USoundSubmix>();
-			ReverbSubmixPtr->AddToRoot();
+			// This AddToRoot is redundant since we AddToRoot in the LoadSoundSubmix stack in the AudioMixerDevice.
+			// LoadSoundSubmix gets called immediately after this function in FMixerDevice::LoadPluginSoundSubmixes.
+			if (!Audio::GRemoveSubmixesFromRoot)
+			{
+				ReverbSubmixPtr->AddToRoot();
+			}
 			ReverbSubmixPtr->bMuteWhenBackgrounded = true;
 
 			if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())

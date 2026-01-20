@@ -35,6 +35,8 @@ enum class ERequiredSubmixes : uint8
 
 namespace Audio
 {
+	AUDIOMIXER_API extern int32 GRemoveSubmixesFromRoot;
+	
 	// Audio Namespace Forward Declarations
 	class FMixerSourceManager;
 	class FMixerSourceVoice;

@@ -234,11 +234,17 @@ public:
 		return false; 
 	}
 	
+	ENGINE_API void IncrementLoadRefCount();
+	ENGINE_API void DecrementLoadRefCount();
+	
 protected:
 	//~ Begin UObject Interface.
 	ENGINE_API virtual FString GetDesc() override;
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual void PostLoad() override;
+	
+private:
+	std::atomic<int32> RefCount{ 0 };
 
 public:
 

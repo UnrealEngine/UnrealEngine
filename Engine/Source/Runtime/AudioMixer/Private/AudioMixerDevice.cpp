@@ -160,6 +160,14 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
 
 namespace Audio
 {
+	int32 GRemoveSubmixesFromRoot = 1;
+	FAutoConsoleVariableRef CVarRemoveSubmixesFromRoot(
+		TEXT("au.RemoveSubmixesFromRoot"),
+		GRemoveSubmixesFromRoot,
+		TEXT("Submixes that are registered will use a ref counter. When unregistering, the ref counter is decremented. When no longer referenced, the submixes are removed from root.\n")
+		TEXT("1: Submixes are removed from root when no longer referenced. 0: Submixes remain rooted."),
+		ECVF_Default);
+	
 	void FSubmixMap::Add(const FSubmixMap::FObjectId InObjectId, FMixerSubmixPtr InMixerSubmix)
 	{
 		if (DisableSubmixMutationLockCVar)
@@ -238,7 +246,6 @@ namespace Audio
 		SubmixMap.GenerateKeyArray(Keys);
 		return TSet<FObjectId>(Keys);
 	}
-
 
 	static FAutoConsoleCommand DumpSubmixCmd(
 		TEXT("au.submix.drawgraph"),
@@ -1432,7 +1439,12 @@ namespace Audio
 			LLM_SCOPE(ELLMTag::AudioMixerPlugins);
 			USoundSubmix* ReverbPluginSubmix = ReverbPluginInterface->LoadSubmix();
 			check(ReverbPluginSubmix);
-			ReverbPluginSubmix->AddToRoot();
+			
+			// This AddToRoot is redundant since we AddToRoot in the LoadSoundSubmix stack
+			if (!GRemoveSubmixesFromRoot)
+			{
+				ReverbPluginSubmix->AddToRoot();
+			}
 
 			LoadSoundSubmix(*ReverbPluginSubmix);
 			InitSoundfieldAndEndpointDataForSubmix(*ReverbPluginSubmix, GetSubmixInstance(ReverbPluginSubmix).Pin(), false);
@@ -2258,7 +2270,14 @@ namespace Audio
 		FMixerSubmixPtr MixerSubmix = GetSubmixInstance(&InSoundSubmix).Pin();
 		if (!MixerSubmix.IsValid())
 		{
-			InSoundSubmix.AddToRoot();
+			if (GRemoveSubmixesFromRoot)
+			{
+				InSoundSubmix.IncrementLoadRefCount();
+			}
+			else
+			{
+				InSoundSubmix.AddToRoot();
+			}
 
 			MixerSubmix = MakeShared<FMixerSubmix, ESPMode::ThreadSafe>(this);
 			Submixes.Add(InSoundSubmix.GetUniqueID(), MixerSubmix);
@@ -2377,7 +2396,13 @@ namespace Audio
 			ExternalEndpointSubmixes.Remove(MixerSubmix);
 		}
 
-		Submixes.Remove(InSoundSubmix.GetUniqueID());
+		const int32 RemoveCount = Submixes.Remove(InSoundSubmix.GetUniqueID());
+		
+		if (GRemoveSubmixesFromRoot && RemoveCount > 0)
+		{
+			USoundSubmixBase& MutableSubmix = const_cast<USoundSubmixBase&>(InSoundSubmix);
+			MutableSubmix.DecrementLoadRefCount();
+		}
 	}
 
 	FMixerSubmixPtr FMixerDevice::FindSubmixInstanceByObjectId(uint32 InObjectId)

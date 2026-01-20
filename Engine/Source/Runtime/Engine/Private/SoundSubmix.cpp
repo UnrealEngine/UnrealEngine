@@ -422,6 +422,24 @@ FAudioDevice* USoundSubmix::GetAudioDeviceFrom(const UObject* WorldContextObject
 	return nullptr;
 }
 
+void USoundSubmixBase::IncrementLoadRefCount()
+{
+	const int32 OldRefCount = RefCount.fetch_add(1, std::memory_order_relaxed);
+	if (OldRefCount == 0)
+	{
+		AddToRoot();
+	}
+}
+
+void USoundSubmixBase::DecrementLoadRefCount()
+{
+	const int32 OldRefCount = RefCount.fetch_sub(1, std::memory_order_relaxed);
+	if (OldRefCount == 1 && IsRooted())
+	{
+		RemoveFromRoot();
+	}
+}
+
 FString USoundSubmixBase::GetDesc()
 {
 	return FString("Sound Submix");
