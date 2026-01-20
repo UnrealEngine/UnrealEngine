@@ -57,7 +57,6 @@ void CompileD3DShader(
 	const FShaderCompilerInput& Input,
 	const FShaderPreprocessOutput& InPreprocessOutput,
 	FShaderCompilerOutput& Output,
-	const FString& WorkingDirectory,
 	ED3DShaderModel ShaderModel);
 
 /**

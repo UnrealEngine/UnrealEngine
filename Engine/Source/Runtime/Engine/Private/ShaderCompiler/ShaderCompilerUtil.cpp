@@ -23,14 +23,13 @@ void FShaderCompileUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob& J
 
 	check(!Job.bFinalized);
 
-	FString WorkingDir = FPlatformProcess::ShaderDir();
 	static ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
 	auto* SingleJob = Job.GetSingleShaderJob();
 	const TArray<const IShaderFormat*> ShaderFormats = TPM.GetShaderFormats();
 	if (SingleJob)
 	{
 		const FName Format = (SingleJob->Input.ShaderFormat != NAME_None) ? SingleJob->Input.ShaderFormat : LegacyShaderPlatformToShaderFormat(EShaderPlatform(SingleJob->Input.Target.Platform));
-		CompileShader(ShaderFormats, *SingleJob, WorkingDir);
+		CompileShader(ShaderFormats, *SingleJob);
 	}
 	else
 	{
@@ -54,7 +53,7 @@ void FShaderCompileUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob& J
 			}
 		}
 
-		CompileShaderPipeline(ShaderFormats, PipelineJob, WorkingDir);
+		CompileShaderPipeline(ShaderFormats, PipelineJob);
 	}
 
 	Job.bFinalized = true;

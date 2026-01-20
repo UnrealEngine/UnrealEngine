@@ -21,8 +21,7 @@ extern void ModifyVulkanCompilerInput(FShaderCompilerInput& Input);
 extern void CompileVulkanShader(
 	const FShaderCompilerInput& Input,
 	const FShaderPreprocessOutput& InPreprocessOutput,
-	FShaderCompilerOutput& Output,
-	const FString& WorkingDirectory);
+	FShaderCompilerOutput& Output);
 
 static const FGuid UE_SHADER_VULKAN_ES3_1_VER = FGuid("B84F72C8-3ECD-411E-993C-D7C7CEE26F28");
 static const FGuid UE_SHADER_VULKAN_SM5_VER = FGuid("0715D8EE-9907-4A25-93AD-A3902C8E069A");
@@ -87,9 +86,9 @@ public:
 		ModifyVulkanCompilerInput(Input);
 	}
 
-	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output,const FString& WorkingDirectory) const override
+	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output) const override
 	{
-		CompileVulkanShader(Input, PreprocessOutput, Output, WorkingDirectory);
+		CompileVulkanShader(Input, PreprocessOutput, Output);
 	}
 
 	virtual const TCHAR* GetPlatformIncludeDirectory() const

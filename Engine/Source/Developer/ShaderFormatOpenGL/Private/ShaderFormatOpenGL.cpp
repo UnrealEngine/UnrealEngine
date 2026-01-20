@@ -23,7 +23,6 @@ extern void CompileOpenGLShader(
 	const FShaderCompilerInput& Input,
 	const FShaderPreprocessOutput& InPreprocessOutput,
 	FShaderCompilerOutput& Output,
-	const FString& WorkingDirectory,
 	GLSLVersion Version);
 
 /** Version for shader format, this becomes part of the DDC key. */
@@ -116,10 +115,10 @@ public:
 		}
 	}
 
-	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output, const FString& WorkingDirectory) const override
+	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output) const override
 	{
 		CheckFormat(Input.ShaderFormat);
-		CompileOpenGLShader(Input, PreprocessOutput, Output, WorkingDirectory, TranslateFormatNameToEnum(Input.ShaderFormat));		
+		CompileOpenGLShader(Input, PreprocessOutput, Output, TranslateFormatNameToEnum(Input.ShaderFormat));
 	}
 
 	virtual const TCHAR* GetPlatformIncludeDirectory() const override

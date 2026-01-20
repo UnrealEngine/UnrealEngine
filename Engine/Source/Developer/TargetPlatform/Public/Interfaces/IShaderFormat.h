@@ -133,10 +133,9 @@ public:
 	 * Compile the specified preprocessed shader.
 	 */
 	virtual void CompilePreprocessedShader(
-		const FShaderCompilerInput& Input, 
-		const FShaderPreprocessOutput& PreprocessOutput, 
-		FShaderCompilerOutput& Output, 
-		const FString& WorkingDirectory) const {}
+		const FShaderCompilerInput& Input,
+		const FShaderPreprocessOutput& PreprocessOutput,
+		FShaderCompilerOutput& Output) const {}
 
 	/**
 	 * Compile the specified preprocessed shaders; only called if the call to RequiresSecondaryCompile given the first preprocess 
@@ -146,12 +145,11 @@ public:
 	 * require secondary compilation and is used by the RHI to differentiate packed shader code from single shaders)
 	 */
 	virtual void CompilePreprocessedShader(
-		const FShaderCompilerInput& Input, 
-		const FShaderPreprocessOutput& PrimaryPreprocessOutput, 
-		const FShaderPreprocessOutput& SecondaryPreprocessOutput, 
-		FShaderCompilerOutput& PrimaryOutput, 
-		FShaderCompilerOutput& SecondaryOutput,
-		const FString& WorkingDirectory) const {}
+		const FShaderCompilerInput& Input,
+		const FShaderPreprocessOutput& PrimaryPreprocessOutput,
+		const FShaderPreprocessOutput& SecondaryPreprocessOutput,
+		FShaderCompilerOutput& PrimaryOutput,
+		FShaderCompilerOutput& SecondaryOutput) const {}
 
 	/**
 	 * Predicate which should return true if a second preprocess & compilation is required given the initial preprocess output.

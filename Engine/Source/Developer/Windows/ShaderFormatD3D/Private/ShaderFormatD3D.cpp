@@ -186,13 +186,12 @@ public:
 	virtual void CompilePreprocessedShader(
 		const FShaderCompilerInput& Input, 
 		const FShaderPreprocessOutput& PreprocessOutput, 
-		FShaderCompilerOutput& Output,
-		const FString& WorkingDirectory) const
+		FShaderCompilerOutput& Output) const
 	{
 		// Fill in ShaderDiagnosticDatas into the output result before calling CompileD3DShader as it will use and serialize its content
 		Output.ShaderDiagnosticDatas = PreprocessOutput.GetDiagnosticDatas();
 
-		CompileD3DShader(Input, PreprocessOutput, Output, WorkingDirectory, DetermineShaderModel(Input));
+		CompileD3DShader(Input, PreprocessOutput, Output, DetermineShaderModel(Input));
 	}
 
 	static void AddShaderTargetDefines(FShaderCompilerInput& Input, uint32 ShaderTargetMajor, uint32 ShaderTargetMinor)

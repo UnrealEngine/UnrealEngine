@@ -30,7 +30,6 @@ bool CompileVectorVMShader(
 	const FShaderCompilerInput& Input,
 	const FShaderPreprocessOutput& PreprocessOutput,
 	FVectorVMCompilationOutput& VMCompilationOutput,
-	const FString& WorkingDirectory,
 	bool bSkipBackendOptimizations)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VectorVM_Compiler_CompileShader_VectorVM);
@@ -117,10 +116,10 @@ bool CompileVectorVMShader(
 	return bResult;
 }
 
-bool CompileVectorVMShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output, const FString& WorkingDirectory)
+bool CompileVectorVMShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output)
 {
 	FVectorVMCompilationOutput CompilationOutput;
-	bool bResult = CompileVectorVMShader(Input, PreprocessOutput, CompilationOutput, WorkingDirectory, Input.Environment.CompilerFlags.Contains(CFLAG_SkipOptimizations));
+	bool bResult = CompileVectorVMShader(Input, PreprocessOutput, CompilationOutput, Input.Environment.CompilerFlags.Contains(CFLAG_SkipOptimizations));
 	
 	if (bResult)
 	{
@@ -137,7 +136,6 @@ bool CompileVectorVMShader(const FShaderCompilerInput& Input, const FShaderPrepr
 
 bool TestCompileVectorVMShader(
 	const FShaderCompilerInput& Input,
-	const FString& WorkingDirectory,
 	FVectorVMCompilationOutput& VMCompilationOutput,
 	bool bSkipBackendOptimizations)
 {
@@ -156,5 +154,5 @@ bool TestCompileVectorVMShader(
 		return false;
 	}
 
-	return CompileVectorVMShader(Input, PreprocessOutput, VMCompilationOutput, WorkingDirectory, bSkipBackendOptimizations);
+	return CompileVectorVMShader(Input, PreprocessOutput, VMCompilationOutput, bSkipBackendOptimizations);
 }

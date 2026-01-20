@@ -803,7 +803,7 @@ private:
 				}
 
 				// Process the job.
-				CompileShader(GetShaderFormats(), Job, WorkingDirectory, &GNumProcessedJobs);
+				CompileShader(GetShaderFormats(), Job, &GNumProcessedJobs);
 				if (bIsDebugCompile)
 				{
 					// if we're in debug compile mode and we have a single job, skip the pipeline job section below so
@@ -864,7 +864,7 @@ private:
 					}
 				}
 
-				CompileShaderPipeline(GetShaderFormats(), &PipelineJob, WorkingDirectory, &GNumProcessedJobs);
+				CompileShaderPipeline(GetShaderFormats(), &PipelineJob, &GNumProcessedJobs);
 			}
 		}
 	}

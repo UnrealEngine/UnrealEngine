@@ -153,8 +153,7 @@ public:
 	virtual void CompilePreprocessedShader(
 		const FShaderCompilerInput& Input,
 		const FShaderPreprocessOutput& PreprocessOutput,
-		FShaderCompilerOutput& Output,
-		const FString& WorkingDirectory) const override final
+		FShaderCompilerOutput& Output) const override final
 	{
 		CheckShaderFormat(Input.ShaderFormat);
 		CompileMetalShader(Input, PreprocessOutput, Output);

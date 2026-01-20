@@ -3045,10 +3045,9 @@ static bool CompileToGlslWithShaderConductor(
  * @param Input - The input shader code and environment.
  * @param PreprocessOutput - The output of the shader preprocessing phase (see above)
  * @param Output - Contains shader compilation results upon return.
- * @param WorkingDirectory - (unused, part of IShaderFormat API)
  * @param Version - Target GLSL version for this compilation
  */
-void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& InPreprocessOutput, FShaderCompilerOutput& Output, const FString& WorkingDirectory, GLSLVersion Version)
+void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& InPreprocessOutput, FShaderCompilerOutput& Output, GLSLVersion Version)
 {
 	FString EntryPointName = Input.EntryPointName;
 	FString PreprocessedSource(InPreprocessOutput.GetSourceViewWide());

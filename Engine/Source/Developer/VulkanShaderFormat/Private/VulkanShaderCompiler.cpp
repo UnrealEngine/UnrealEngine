@@ -288,7 +288,7 @@ struct FVulkanShaderParameterParserPlatformConfiguration : public FShaderParamet
 	TMap<FStringView, FStringView>& ReplacedGlobals;
 };
 
-void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& InPreprocessOutput, FShaderCompilerOutput& Output, const class FString& WorkingDirectory)
+void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& InPreprocessOutput, FShaderCompilerOutput& Output)
 {
 	check(IsVulkanShaderFormat(Input.ShaderFormat));
 

@@ -17,8 +17,7 @@
 extern bool CompileVectorVMShader(
 	const FShaderCompilerInput& Input,
 	const FShaderPreprocessOutput& PreprocessOutput,
-	FShaderCompilerOutput& Output,
-	const FString& WorkingDirectory);
+	FShaderCompilerOutput& Output);
 
 static FName NAME_VVM_1_0(TEXT("VVM_1_0"));
 static const FGuid UE_SHADER_VECTORVM_VER = FGuid("51C3EC95-421E-43B1-8AA9-61B6D4EDC1BF");
@@ -76,10 +75,10 @@ public:
 		Input.Environment.CompilerFlags.Add(CFLAG_DisableSourceStripping);
 	}
 
-	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output, const FString& WorkingDirectory) const override
+	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output) const override
 	{
 		CheckFormat(Input.ShaderFormat);
-		CompileVectorVMShader(Input, PreprocessOutput, Output, WorkingDirectory);
+		CompileVectorVMShader(Input, PreprocessOutput, Output);
 	}
 
 	virtual const TCHAR* GetPlatformIncludeDirectory() const

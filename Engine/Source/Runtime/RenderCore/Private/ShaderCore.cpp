@@ -1947,7 +1947,7 @@ public:
 		return true;
 	}
 
-	static void InvokeCompile(const IShaderFormat* Compiler, FShaderCompileJob& Job, const FString& WorkingDirectory, FString& OutExceptionMsg, FString& OutExceptionCallstack)
+	static void InvokeCompile(const IShaderFormat* Compiler, FShaderCompileJob& Job, FString& OutExceptionMsg, FString& OutExceptionCallstack)
 	{
 #if PLATFORM_WINDOWS
 		__try
@@ -1960,11 +1960,11 @@ public:
 			{
 				check(Job.SecondaryPreprocessOutput.IsValid());
 				Job.SecondaryPreprocessOutput->DecompressCode();
-				Compiler->CompilePreprocessedShader(Job.Input, Job.PreprocessOutput, *Job.SecondaryPreprocessOutput, Job.Output, *Job.SecondaryOutput, WorkingDirectory);
+				Compiler->CompilePreprocessedShader(Job.Input, Job.PreprocessOutput, *Job.SecondaryPreprocessOutput, Job.Output, *Job.SecondaryOutput);
 			}
 			else
 			{
-				Compiler->CompilePreprocessedShader(Job.Input, Job.PreprocessOutput, Job.Output, WorkingDirectory);
+				Compiler->CompilePreprocessedShader(Job.Input, Job.PreprocessOutput, Job.Output);
 			}
 		}
 #if PLATFORM_WINDOWS
@@ -1975,7 +1975,7 @@ public:
 #endif
 	}
 
-	static void CompileShaderInternal(const IShaderFormat* Compiler, FShaderCompileJob& Job, const FString& WorkingDirectory, FString& OutExceptionMsg, FString& OutExceptionCallstack, int32* CompileCount)
+	static void CompileShaderInternal(const IShaderFormat* Compiler, FShaderCompileJob& Job, FString& OutExceptionMsg, FString& OutExceptionCallstack, int32* CompileCount)
 	{
 		double TimeStart = FPlatformTime::Seconds();
 
@@ -1992,7 +1992,7 @@ public:
 		{
 			Job.SecondaryOutput = MakeUnique<FShaderCompilerOutput>();
 		}
-		InvokeCompile(Compiler, Job, WorkingDirectory, OutExceptionMsg, OutExceptionCallstack);
+		InvokeCompile(Compiler, Job, OutExceptionMsg, OutExceptionCallstack);
 		if (Job.SecondaryOutput.IsValid())
 		{
 			Job.Output.bSucceeded = Job.Output.bSucceeded && Job.SecondaryOutput->bSucceeded;
@@ -2079,16 +2079,16 @@ bool PreprocessShader(FShaderCommonCompileJob* Job)
 	return false;
 }
 
-void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompilerInput& Input, FShaderCompilerOutput& Output, const FString& WorkingDirectory, int32* CompileCount)
+static void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompilerInput& Input, FShaderCompilerOutput& Output, int32* CompileCount)
 {
 	FShaderCompileJob TempJob;
 	TempJob.Input = Input;
 	
-	CompileShader(ShaderFormats, TempJob, WorkingDirectory, CompileCount);
+	CompileShader(ShaderFormats, TempJob, CompileCount);
 	Output = TempJob.Output;
 }
 
-void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompileJob& Job, const FString& WorkingDirectory, int32* CompileCount)
+void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompileJob& Job, int32* CompileCount)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CompileShader);
 
@@ -2104,7 +2104,7 @@ void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCom
 	}
 	FString ExceptionMsg;
 	FString ExceptionCallstack;
-	FInternalShaderCompilerFunctions::CompileShaderInternal(Compiler, Job, WorkingDirectory, ExceptionMsg, ExceptionCallstack, CompileCount);
+	FInternalShaderCompilerFunctions::CompileShaderInternal(Compiler, Job, ExceptionMsg, ExceptionCallstack, CompileCount);
 	if (!Job.Output.bSucceeded && (!ExceptionMsg.IsEmpty() || !ExceptionCallstack.IsEmpty()))
 	{
 		Job.Output.AddErrorf(
@@ -2118,7 +2118,7 @@ void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCom
 }
 
 // Compiles all shader pipeline stage jobs and returns true if all succeeded.
-static bool CompileShaderPipelineStages(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, const FString& WorkingDirectory, int32* CompileCount, bool* bOutInterpolatorRemovalFailed = nullptr)
+static bool CompileShaderPipelineStages(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, int32* CompileCount, bool* bOutInterpolatorRemovalFailed = nullptr)
 {
 	FShaderCompileJob* CurrentJob = nullptr;
 	for (int32 Index = 0; Index < PipelineJob->StageJobs.Num(); ++Index)
@@ -2142,7 +2142,7 @@ static bool CompileShaderPipelineStages(const TArray<const IShaderFormat*>& Shad
 		}
 
 		// Compile the shader directly through the platform dll (directly from the shader dir as the working directory)
-		CompileShader(ShaderFormats, *CurrentJob, WorkingDirectory, CompileCount);
+		CompileShader(ShaderFormats, *CurrentJob, CompileCount);
 
 		CurrentJob->bSucceeded = CurrentJob->Output.bSucceeded;
 		if (!CurrentJob->Output.bSucceeded)
@@ -2192,7 +2192,7 @@ static void ResetShaderCompilerOutputWithRetainedErrors(FShaderCompilerOutput& O
 	Output.bInterpolatorRemovalFailed = bInterpolatorRemovalFailed;
 }
 
-void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, const FString& WorkingDirectory, int32* CompileCount)
+void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, int32* CompileCount)
 {
 	checkf(PipelineJob->StageJobs.Num() > 0, TEXT("Pipeline %s has zero jobs!"), PipelineJob->Key.ShaderPipeline->GetName());
 
@@ -2201,7 +2201,7 @@ void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FS
 	if (bEnableRemovingUnused)
 	{
 		bool bInterpolatorRemovalFailed = false;
-		if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, WorkingDirectory, CompileCount, &bInterpolatorRemovalFailed))
+		if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, CompileCount, &bInterpolatorRemovalFailed))
 		{
 			return;
 		}
@@ -2227,7 +2227,7 @@ void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FS
 				}
 			);
 
-			if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, WorkingDirectory, CompileCount))
+			if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, CompileCount))
 			{
 				return;
 			}
@@ -2235,7 +2235,7 @@ void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FS
 	}
 	else
 	{
-		if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, WorkingDirectory, CompileCount))
+		if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, CompileCount))
 		{
 			return;
 		}
