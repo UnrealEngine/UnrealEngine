@@ -19,24 +19,24 @@ namespace EpicGames.OIDC
 
 	internal class TokenStoreState
 	{
+		/// <summary>
+		/// Legacy format - encrypted refresh tokens only (kept for backwards compatibility when reading)
+		/// </summary>
 		public Dictionary<string, string> Providers { get; set; } = new Dictionary<string, string>();
-		public string Key { get; set; }
+
+		/// <summary>
+		/// New format - encrypted JSON containing both refresh and access tokens
+		/// </summary>
+		public Dictionary<string, string> ProvidersV2 { get; set; } = new Dictionary<string, string>();
+
+		public string Key { get; set; } = string.Empty;
 
 		[JsonConstructor]
-		public TokenStoreState(string key, Dictionary<string, string> providers)
+		public TokenStoreState(string? key = null, Dictionary<string, string>? providers = null, Dictionary<string, string>? providersV2 = null)
 		{
-			Key = key;
-			Providers = providers;
-		}
-
-		public TokenStoreState(byte[] key, Dictionary<string, byte[]> providers)
-		{
-			Key = Convert.ToBase64String(key);
-
-			foreach (KeyValuePair<string, byte[]> pair in providers)
-			{
-				Providers[pair.Key] = Convert.ToBase64String(pair.Value);
-			}
+			Key = key ?? string.Empty;
+			Providers = providers ?? new Dictionary<string, string>();
+			ProvidersV2 = providersV2 ?? new Dictionary<string, string>();
 		}
 	}
 
@@ -45,56 +45,66 @@ namespace EpicGames.OIDC
 	/// </summary>
 	public class FilesystemTokenStore : ITokenStore, IDisposable
 	{
-		private readonly Dictionary<string, byte[]> _providerToRefreshToken;
+		private readonly Dictionary<string, byte[]> _providerData = new Dictionary<string, byte[]>();
 		private readonly List<string> _dirtyProviders = new List<string>();
 		private readonly SymmetricAlgorithm _crypt = Aes.Create();
+		private readonly FileInfo? _storePath;
 
-		public FilesystemTokenStore()
+		public FilesystemTokenStore() : this(null)
 		{
-			_providerToRefreshToken = ReadStoreFromDisk();
 		}
 
-		private static FileInfo GetStorePath()
+		internal FilesystemTokenStore(FileInfo? storePath)
+		{
+			_storePath = storePath;
+
+			// Load V2 provider data from disk
+			TokenStoreState? state = ReadStateFromDisk();
+			if (state != null)
+			{
+				if (!string.IsNullOrEmpty(state.Key))
+				{
+					_crypt.IV = Convert.FromBase64String(state.Key);
+				}
+
+				foreach ((string key, string value) in state.ProvidersV2)
+				{
+					_providerData[key] = Convert.FromBase64String(value);
+				}
+			}
+		}
+
+		private static FileInfo GetDefaultStorePath()
 		{
 			return new FileInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic", "UnrealEngine", "Common", "OidcToken", "tokenStore.dat"));
 		}
 
-		private Dictionary<string, byte[]> ReadStoreFromDisk()
+		private FileInfo GetStorePath() => _storePath ?? GetDefaultStorePath();
+
+		private TokenStoreState? ReadStateFromDisk()
 		{
 			FileInfo fi = GetStorePath();
+			fi.Refresh(); // Refresh cached metadata in case file was created after FileInfo was instantiated
 			if (!fi.Exists)
 			{
-				// if we have no store on disk then we just initialize it to empty
-				return new Dictionary<string, byte[]>();
+				return null;
 			}
 
 			using FileStream fs = fi.OpenRead();
-			TokenStoreState? state;
 			try
 			{
-				state = JsonSerializer.Deserialize(fs, TokenStoreStateContext.Default.TokenStoreState);
+				return JsonSerializer.Deserialize(fs, TokenStoreStateContext.Default.TokenStoreState);
 			}
 			catch (JsonException)
 			{
-				state = null;
+				return null;
 			}
-
-			if (state == null)
-			{
-				// if we fail to deserialize the state just drop it, will mean users will need to login again
-				return new Dictionary<string, byte[]>();
-			}
-			Dictionary<string, byte[]> providers = new Dictionary<string, byte[]>();
-
-			foreach ((string key, string value) in state.Providers)
-			{
-				providers[key] = Convert.FromBase64String(value);
-			}
-
-			_crypt.IV = Convert.FromBase64String(state.Key);
-
-			return providers;
 		}
+
+		/// <summary>
+		/// Reads the raw state from disk for test verification.
+		/// </summary>
+		internal TokenStoreState? ReadRawState() => ReadStateFromDisk();
 
 		private void SaveStoreToDisk()
 		{
@@ -107,25 +117,38 @@ namespace EpicGames.OIDC
 
 			lock (_dirtyProviders)
 			{
-				// no providers have changed, do not touch the state file
 				if (_dirtyProviders.Count == 0)
 				{
 					return;
 				}
 
-				// read back the state of all providers but only overwrite the state of the ones we have actually got new state for (are dirty)
-				Dictionary<string, byte[]> providers = ReadStoreFromDisk();
+				// Read back the existing state from disk
+				TokenStoreState? existingState = ReadStateFromDisk();
 
+				// Build new state, preserving legacy Providers (we don't modify them)
+				TokenStoreState newState = new TokenStoreState(Convert.ToBase64String(_crypt.IV));
+				if (existingState != null)
+				{
+					// Preserve legacy Providers as-is
+					newState.Providers = existingState.Providers;
+					// Start with existing ProvidersV2
+					foreach ((string key, string value) in existingState.ProvidersV2)
+					{
+						newState.ProvidersV2[key] = value;
+					}
+				}
+
+				// Merge in our dirty changes to ProvidersV2
 				foreach (string providerId in _dirtyProviders)
 				{
-					providers[providerId] = _providerToRefreshToken[providerId];
+					newState.ProvidersV2[providerId] = Convert.ToBase64String(_providerData[providerId]);
 				}
 
 				string tempFile = Path.GetTempFileName();
 				{
 					using FileStream fs = new FileStream(tempFile, FileMode.Create, FileAccess.Write);
 					using Utf8JsonWriter writer = new Utf8JsonWriter(fs);
-					JsonSerializer.Serialize<TokenStoreState>(writer, new TokenStoreState(_crypt.IV, providers), TokenStoreStateContext.Default.TokenStoreState);
+					JsonSerializer.Serialize<TokenStoreState>(writer, newState, TokenStoreStateContext.Default.TokenStoreState);
 				}
 
 				File.Move(tempFile, fi.FullName, true);
@@ -133,34 +156,118 @@ namespace EpicGames.OIDC
 			}
 		}
 
+		private string? TryDecryptData(byte[] encryptedData)
+		{
+			try
+			{
+				ICryptoTransform decryptor = _crypt.CreateDecryptor(GetSeed(), _crypt.IV);
+				byte[] decrypted = decryptor.TransformFinalBlock(encryptedData, 0, encryptedData.Length);
+				return Encoding.Unicode.GetString(decrypted);
+			}
+			catch (CryptographicException)
+			{
+				return null;
+			}
+		}
+
+		private ProviderTokenData? TryGetProviderData(string oidcProvider)
+		{
+			// Try V2 format first (in-memory)
+			if (_providerData.TryGetValue(oidcProvider, out byte[]? encryptedData))
+			{
+				string? json = TryDecryptData(encryptedData);
+				if (json != null)
+				{
+					try
+					{
+						return JsonSerializer.Deserialize(json, ProviderTokenDataContext.Default.ProviderTokenData);
+					}
+					catch (JsonException)
+					{
+						// Fall through to legacy
+					}
+				}
+			}
+
+			// Fall back to legacy format from disk (refresh token only)
+			TokenStoreState? state = ReadStateFromDisk();
+			if (state != null && state.Providers.TryGetValue(oidcProvider, out string? legacyBase64))
+			{
+				byte[] legacyEncrypted = Convert.FromBase64String(legacyBase64);
+				string? refreshToken = TryDecryptData(legacyEncrypted);
+				if (refreshToken != null)
+				{
+					return new ProviderTokenData { RefreshToken = refreshToken };
+				}
+			}
+
+			return null;
+		}
+
+		private void SetProviderData(string providerIdentifier, ProviderTokenData tokenData)
+		{
+			string json = JsonSerializer.Serialize(tokenData, ProviderTokenDataContext.Default.ProviderTokenData);
+			byte[] bytes = Encoding.Unicode.GetBytes(json);
+#pragma warning disable CA5401
+			ICryptoTransform encryptor = _crypt.CreateEncryptor(GetSeed(), _crypt.IV);
+#pragma warning restore CA5401
+			byte[] encrypted = encryptor.TransformFinalBlock(bytes, 0, bytes.Length);
+
+			_providerData[providerIdentifier] = encrypted;
+
+			lock (_dirtyProviders)
+			{
+				if (!_dirtyProviders.Contains(providerIdentifier))
+				{
+					_dirtyProviders.Add(providerIdentifier);
+				}
+			}
+		}
+
 		public bool TryGetRefreshToken(string oidcProvider, out string refreshToken)
 		{
-			if (!_providerToRefreshToken.TryGetValue(oidcProvider, out byte[]? encryptedToken))
+			ProviderTokenData? data = TryGetProviderData(oidcProvider);
+			if (data == null || string.IsNullOrEmpty(data.RefreshToken))
 			{
 				refreshToken = "";
 				return false;
 			}
 
-			ICryptoTransform decryptor = _crypt.CreateDecryptor(GetSeed(), _crypt.IV);
-			byte[] bytes = decryptor.TransformFinalBlock(encryptedToken, 0, encryptedToken.Length);
-			refreshToken = Encoding.Unicode.GetString(bytes);
+			refreshToken = data.RefreshToken;
 			return true;
 		}
 
 		public void AddRefreshToken(string providerIdentifier, string refreshToken)
 		{
-			byte[] bytes = Encoding.Unicode.GetBytes(refreshToken);
-#pragma warning disable CA5401 // Do not use CreateEncryptor with non-default IV
-			ICryptoTransform encryptor = _crypt.CreateEncryptor(GetSeed(), _crypt.IV);
-#pragma warning restore CA5401 // Do not use CreateEncryptor with non-default IV
+			ProviderTokenData? existing = TryGetProviderData(providerIdentifier);
+			ProviderTokenData tokenData = existing ?? new ProviderTokenData();
+			tokenData.RefreshToken = refreshToken;
+			SetProviderData(providerIdentifier, tokenData);
+		}
 
-			byte[] encryptedToken = encryptor.TransformFinalBlock(bytes, 0, bytes.Length);
-			_providerToRefreshToken[providerIdentifier] = encryptedToken;
+		public bool TryGetAccessToken(string oidcProvider, out string accessToken, out DateTimeOffset expiry)
+		{
+			accessToken = "";
+			expiry = DateTimeOffset.MinValue;
 
-			lock (_dirtyProviders)
+			ProviderTokenData? data = TryGetProviderData(oidcProvider);
+			if (data == null || string.IsNullOrEmpty(data.AccessToken) || data.AccessTokenExpireTime == null)
 			{
-				_dirtyProviders.Add(providerIdentifier);
+				return false;
 			}
+
+			accessToken = data.AccessToken;
+			expiry = DateTimeOffset.FromUnixTimeSeconds(data.AccessTokenExpireTime.Value);
+			return true;
+		}
+
+		public void AddAccessToken(string providerIdentifier, string accessToken, DateTimeOffset expiry)
+		{
+			ProviderTokenData? existing = TryGetProviderData(providerIdentifier);
+			ProviderTokenData tokenData = existing ?? new ProviderTokenData();
+			tokenData.AccessToken = accessToken;
+			tokenData.AccessTokenExpireTime = expiry.ToUnixTimeSeconds();
+			SetProviderData(providerIdentifier, tokenData);
 		}
 
 		public void Save()
@@ -168,7 +275,7 @@ namespace EpicGames.OIDC
 			SaveStoreToDisk();
 		}
 
-		static byte[] GetSeed()
+		internal static byte[] GetSeed()
 		{
 			return new byte[]
 			{

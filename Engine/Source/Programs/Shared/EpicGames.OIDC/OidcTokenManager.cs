@@ -33,6 +33,10 @@ namespace EpicGames.OIDC
 
 		public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default);
 
+		public Task<OidcTokenInfo> GetAccessToken(string providerIdentifier, GetAccessTokenOptions options, CancellationToken cancellationToken = default);
+
+		public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, GetAccessTokenOptions options, CancellationToken cancellationToken = default);
+
 		public OidcStatus GetStatusForProvider(string providerIdentifier);
 	}
 
@@ -157,6 +161,18 @@ namespace EpicGames.OIDC
 		}
 
 		/// <inheritdoc/>
+		public Task<OidcTokenInfo> GetAccessToken(string providerIdentifier, GetAccessTokenOptions options, CancellationToken cancellationToken = default)
+		{
+			return _tokenClients[providerIdentifier].GetAccessTokenAsync(options, cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, GetAccessTokenOptions options, CancellationToken cancellationToken = default)
+		{
+			return _tokenClients[providerIdentifier].TryGetAccessTokenAsync(options, cancellationToken);
+		}
+
+		/// <inheritdoc/>
 		public OidcStatus GetStatusForProvider(string providerIdentifier)
 		{
 			return _tokenClients[providerIdentifier].GetStatus();
@@ -219,6 +235,19 @@ namespace EpicGames.OIDC
 
 			return currentTime <= TokenExpiry;
 		}
+	}
+
+	/// <summary>
+	/// Options for retrieving access tokens
+	/// </summary>
+	public class GetAccessTokenOptions
+	{
+		/// <summary>
+		/// Whether to use disk cache for access tokens.
+		/// When enabled, access tokens are persisted to disk and reused across process restarts if still valid.
+		/// Default is false for backwards compatibility.
+		/// </summary>
+		public bool UseCache { get; set; } = false;
 	}
 
 	/// <summary>
@@ -409,6 +438,7 @@ namespace EpicGames.OIDC
 		private readonly Uri _authorityUri;
 		private readonly string _clientId;
 		private readonly string _scopes;
+		private readonly TimeSpan _tokenValidityBuffer = TimeSpan.FromMinutes(10);
 
 		private string? _refreshToken;
 		private string? _accessToken;
@@ -836,13 +866,43 @@ namespace EpicGames.OIDC
 			return await TryGetAccessTokenAsync(cancellationToken) ?? throw new NotLoggedInException();
 		}
 
-		public async Task<OidcTokenInfo?> TryGetAccessTokenAsync(CancellationToken cancellationToken)
+		public async Task<OidcTokenInfo> GetAccessTokenAsync(GetAccessTokenOptions options, CancellationToken cancellationToken)
+		{
+			return await TryGetAccessTokenAsync(options, cancellationToken) ?? throw new NotLoggedInException();
+		}
+
+		public Task<OidcTokenInfo?> TryGetAccessTokenAsync(CancellationToken cancellationToken)
+		{
+			return TryGetAccessTokenAsync(new GetAccessTokenOptions(), cancellationToken);
+		}
+
+		public async Task<OidcTokenInfo?> TryGetAccessTokenAsync(GetAccessTokenOptions options, CancellationToken cancellationToken)
 		{
 			if (String.IsNullOrEmpty(_refreshToken))
 			{
 				throw new NotLoggedInException();
 			}
 
+			// If caching is enabled, try to load from disk cache first
+			if (options.UseCache && _tokenStore.TryGetAccessToken(_name, out string? cachedAccessToken, out DateTimeOffset cachedExpiry))
+			{
+				OidcTokenInfo cachedInfo = new()
+				{
+					RefreshToken = _refreshToken,
+					AccessToken = cachedAccessToken,
+					TokenExpiry = cachedExpiry
+				};
+
+				// Ensure token is valid for at least another few minutes
+				if (cachedInfo.IsValid(DateTime.Now - _tokenValidityBuffer))
+				{
+					_accessToken = cachedAccessToken;
+					_tokenExpiry = cachedExpiry;
+					return cachedInfo;
+				}
+			}
+
+			// Check in-memory cache
 			OidcTokenInfo tokenInfo = new()
 			{
 				RefreshToken = _refreshToken,
@@ -850,13 +910,22 @@ namespace EpicGames.OIDC
 				TokenExpiry = _tokenExpiry
 			};
 
-			// Ensure token is valid for at least another two minutes
-			if (tokenInfo.IsValid(DateTime.Now.AddMinutes(-2)))
+			// Ensure token is valid for at least another few minutes
+			if (tokenInfo.IsValid(DateTime.Now - _tokenValidityBuffer))
 			{
 				return tokenInfo;
 			}
 
-			return await TryDoRefreshTokenAsync(_refreshToken, cancellationToken);
+			OidcTokenInfo? refreshedInfo = await TryDoRefreshTokenAsync(_refreshToken, cancellationToken);
+
+			// If caching is enabled and refresh succeeded, save to disk cache
+			if (options.UseCache && refreshedInfo != null && !String.IsNullOrEmpty(refreshedInfo.AccessToken))
+			{
+				_tokenStore.AddAccessToken(_name, refreshedInfo.AccessToken, refreshedInfo.TokenExpiry);
+				_tokenStore.Save();
+			}
+
+			return refreshedInfo;
 		}
 
 		public OidcStatus GetStatus()

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OidcToken.csproj" />
+    <ProjectReference Include="..\..\Shared\EpicGames.OIDC\EpicGames.OIDC.csproj" />
   </ItemGroup>
 
   <ItemGroup>
