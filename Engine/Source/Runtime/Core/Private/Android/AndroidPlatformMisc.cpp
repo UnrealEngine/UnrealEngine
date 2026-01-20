@@ -736,6 +736,11 @@ const TCHAR* FAndroidMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferC
 	return OutBuffer;
 }
 
+uint32 FAndroidMisc::GetLastError()
+{
+	return (uint32)errno;
+}
+
 EAppReturnType::Type FAndroidMisc::MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption )
 {
 #if USE_ANDROID_JNI
