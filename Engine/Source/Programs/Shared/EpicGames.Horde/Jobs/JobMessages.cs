@@ -1285,6 +1285,11 @@ namespace EpicGames.Horde.Jobs
 		public DateTimeOffset? ReadyTime { get; set; }
 
 		/// <summary>
+		/// Human-readable names of lease outcome reasons (only populated when batch has an error)
+		/// </summary>
+		public List<string>? LeaseOutcomeReasons { get; set; }
+
+		/// <summary>
 		/// Steps within this run
 		/// </summary>
 		public List<GetJobStepResponse> Steps { get; set; } = new List<GetJobStepResponse>();
