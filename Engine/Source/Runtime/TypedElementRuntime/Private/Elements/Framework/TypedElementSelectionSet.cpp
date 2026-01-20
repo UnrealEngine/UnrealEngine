@@ -5,6 +5,7 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/TypedElementUtil.h"
 #include "Elements/Interfaces/TypedElementHierarchyInterface.h"
+#include "HAL/IConsoleManager.h"
 
 #include "Misc/ITransaction.h"
 #include "Serialization/ObjectReader.h"
@@ -16,6 +17,17 @@
 #if WITH_EDITORONLY_DATA
 #include "Serialization/TextReferenceCollector.h"
 #endif //WITH_EDITORONLY_DATA
+
+namespace TypedElementSelectionSetLocals
+{
+	bool bResolveElementGetSelectionElementFirst = true;
+	
+	FAutoConsoleVariableRef CVarResolveElementGetSelectionElementFirst(
+		TEXT("TypedElements.SelectionSet.ResolveElementGetSelectionElementFirst"),
+		bResolveElementGetSelectionElementFirst,
+		TEXT("If true UTypedElementSelectionSet::GetSelectionElement will allow the element "
+			"to provide a selection element before running any customizations."));
+}
 
 void FTypedElementSelectionCustomization::GetNormalizedElements(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListConstRef InSelectionSet, const FTypedElementSelectionNormalizationOptions& InNormalizationOptions, FTypedElementListRef OutNormalizedElements)
 {
@@ -410,7 +422,19 @@ FName UTypedElementSelectionSet::GetNameForTedsIntegration() const
 
 FTypedElementHandle UTypedElementSelectionSet::GetSelectionElement(const FTypedElementHandle& InElementHandle, const ETypedElementSelectionMethod InSelectionMethod) const
 {
-	FTypedElementSelectionSetElement SelectionSetElement = ResolveSelectionSetElement(InElementHandle);
+	FTypedElementHandle HandleToUse = InElementHandle;
+	
+	// Give the element interface a chance to remap to a different element first. This allows proxy elements to
+	//  map to their backing element and then have the backing element be used for any selection customization.
+	if (TypedElementSelectionSetLocals::bResolveElementGetSelectionElementFirst)
+	{
+		if (const TTypedElement<ITypedElementSelectionInterface> ElementSelectionInterface = GetElementList()->GetElement<ITypedElementSelectionInterface>(InElementHandle))
+		{
+			HandleToUse = ElementSelectionInterface.GetSelectionElement(GetElementList(), InSelectionMethod);
+		}
+	}
+
+	FTypedElementSelectionSetElement SelectionSetElement = ResolveSelectionSetElement(HandleToUse);
 	return SelectionSetElement ? SelectionSetElement.GetSelectionElement(InSelectionMethod) : FTypedElementHandle();
 }
 
