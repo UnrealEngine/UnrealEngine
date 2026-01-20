@@ -46,7 +46,7 @@ bool AreInstancedObjectsIdentical( UObject* ObjectA, UObject* ObjectB, uint32 Po
 			return ObjectA == Other.ObjectA && ObjectB == Other.ObjectB && PortFlags == Other.PortFlags;
 		}
 	};
-	static TArray<FRecursionCheck> RecursionCheck;
+	static thread_local TArray<FRecursionCheck> RecursionCheck;
 	FRecursionCheck Test;
 	Test.ObjectA = ObjectA;
 	Test.ObjectB = ObjectB;
