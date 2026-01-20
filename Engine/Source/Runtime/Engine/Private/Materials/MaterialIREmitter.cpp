@@ -737,9 +737,6 @@ void FEmitter::CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domai
 		return;
 	}
 
-	//static const UEnum* MaterialDomainEnum = StaticEnum<EMaterialDomain>();
-	//check(MaterialDomainEnum);
-
 	// Report the error message.
 	FString ErrorMessage = TEXT("Expression does not support material domain '");
 	ErrorMessage += StaticEnum<EMaterialDomain>()->GetValueAsString(BaseMaterial->MaterialDomain);
