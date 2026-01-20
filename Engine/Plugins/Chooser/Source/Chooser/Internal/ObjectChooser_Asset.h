@@ -39,7 +39,7 @@ struct FSoftAssetChooser : public FObjectChooserBase
 	virtual UObject* GetReferencedObject() const override { return Asset.LoadSynchronous(); }
 #endif
 	
-	UPROPERTY(EditAnywhere, Category = "Parameters")
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (GetAssetFilter="ResultAssetFilter"))
 	TSoftObjectPtr<UObject> Asset;
 };
 
