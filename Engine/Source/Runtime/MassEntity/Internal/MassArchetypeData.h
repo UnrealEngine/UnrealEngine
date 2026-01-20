@@ -327,11 +327,15 @@ public:
 	 * @param Entity is the entity to set the data of all fragments
 	 * @param FragmentSources are the fragments to copy the data from
 	 */
-	void SetFragmentsData(const FMassEntityHandle Entity, TArrayView<const FInstancedStruct> FragmentSources);
+	template<typename TStruct>
+	void SetFragmentsData(const FMassEntityHandle Entity, TConstArrayView<TStruct> FragmentSources);
 
-	/** For all entities indicated by EntityCollection the function sets the value of fragment of type
-	 *  FragmentSource.GetScriptStruct to the value represented by FragmentSource.GetMemory */
-	void SetFragmentData(FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const FInstancedStruct& FragmentSource);
+	/**
+	 * For all entities indicated by EntityCollection the function sets the value of fragment of type
+	 *  FragmentSource.GetScriptStruct to the value represented by FragmentSource.GetMemory
+	 */
+	template<typename TStruct>
+	void SetFragmentData(FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const TStruct& FragmentSource);
 
 	/** Returns conversion from given Requirements to archetype's fragment indices */
 	void GetRequirementsFragmentMapping(TConstArrayView<FMassFragmentRequirementDescription> Requirements, FMassFragmentIndicesMapping& OutFragmentIndices) const;
@@ -569,4 +573,49 @@ inline const FMassElementBitSet& FMassArchetypeData::GetCompositionBitSet() cons
 inline FMassArchetypeCompositionDescriptor FMassArchetypeData::GetCompositionDescriptor() const
 {
 	return FMassArchetypeCompositionDescriptor(CompositionBitSet);
+}
+
+template<typename TStruct>
+void FMassArchetypeData::SetFragmentsData(const FMassEntityHandle Entity, TConstArrayView<TStruct> FragmentSources)
+{
+	FMassRawEntityInChunkData InternalIndex = MakeEntityHandle(Entity);
+
+	for (const TStruct& Instance : FragmentSources)
+	{
+		const UScriptStruct* FragmentType = Instance.GetScriptStruct();
+		check(FragmentType);
+		const int32 FragmentIndex = FragmentIndexMap.FindChecked(FragmentType);
+		void* FragmentMemory = GetFragmentData(FragmentIndex, InternalIndex);
+		FragmentType->CopyScriptStruct(FragmentMemory, Instance.GetMemory());
+	}
+}
+
+template<typename TStruct>
+void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const TStruct& FragmentSource)
+{
+	check(FragmentSource.IsValid());
+	const UScriptStruct* FragmentType = FragmentSource.GetScriptStruct();
+	check(FragmentType);
+	const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType);
+	if (LIKELY(FragmentIndex))
+	{
+		const int32 FragmentTypeSize = FragmentType->GetStructureSize();
+		const uint8* FragmentSourceMemory = FragmentSource.GetMemory();
+		check(FragmentSourceMemory);
+	
+		for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
+		{
+			uint8* FragmentMemory = (uint8*)FragmentConfigs[*FragmentIndex].GetFragmentData(Chunks[ChunkIterator->ChunkIndex].GetRawMemory(), ChunkIterator->SubchunkStart);
+			for (int i = ChunkIterator->Length; i; --i, FragmentMemory += FragmentTypeSize)
+			{
+				FragmentType->CopyScriptStruct(FragmentMemory, FragmentSourceMemory);
+			}
+		}
+	}
+	else
+	{
+		UE_LOG(LogMass, Warning
+			, TEXT("Attempting to set value of fragment of type %s, while it's not part of the archetype's composition")
+			, *FragmentType->GetName());
+	}
 }

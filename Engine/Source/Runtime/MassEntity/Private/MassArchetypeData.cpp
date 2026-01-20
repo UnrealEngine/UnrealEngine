@@ -443,49 +443,6 @@ void FMassArchetypeData::SetSharedFragmentsData(const FMassEntityHandle Entity, 
 	}
 }
 
-void FMassArchetypeData::SetFragmentsData(const FMassEntityHandle Entity, TArrayView<const FInstancedStruct> FragmentInstances)
-{
-	FMassRawEntityInChunkData InternalIndex = MakeEntityHandle(Entity);
-
-	for (const FInstancedStruct& Instance : FragmentInstances)
-	{
-		const UScriptStruct* FragmentType = Instance.GetScriptStruct();
-		check(FragmentType);
-		const int32 FragmentIndex = FragmentIndexMap.FindChecked(FragmentType);
-		void* FragmentMemory = GetFragmentData(FragmentIndex, InternalIndex);
-		FragmentType->CopyScriptStruct(FragmentMemory, Instance.GetMemory());
-	}
-}
-
-void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const FInstancedStruct& FragmentSource)
-{
-	check(FragmentSource.IsValid());
-	const UScriptStruct* FragmentType = FragmentSource.GetScriptStruct();
-	check(FragmentType);
-	const int32* FragmentIndex = FragmentIndexMap.Find(FragmentType);
-	if (LIKELY(FragmentIndex))
-	{
-		const int32 FragmentTypeSize = FragmentType->GetStructureSize();
-		const uint8* FragmentSourceMemory = FragmentSource.GetMemory();
-		check(FragmentSourceMemory);
-	
-		for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
-		{
-			uint8* FragmentMemory = (uint8*)FragmentConfigs[*FragmentIndex].GetFragmentData(Chunks[ChunkIterator->ChunkIndex].GetRawMemory(), ChunkIterator->SubchunkStart);
-			for (int i = ChunkIterator->Length; i; --i, FragmentMemory += FragmentTypeSize)
-			{
-				FragmentType->CopyScriptStruct(FragmentMemory, FragmentSourceMemory);
-			}
-		}
-	}
-	else
-	{
-		UE_LOG(LogMass, Warning
-			, TEXT("Attempting to set value of fragment of type %s, while it's not part of the archetype's composition")
-			, *FragmentType->GetName());
-	}
-}
-
 void FMassArchetypeData::MoveEntityToAnotherArchetype(const FMassEntityHandle Entity, FMassArchetypeData& NewArchetype, const FMassArchetypeSharedFragmentValues* SharedFragmentValuesOverride)
 {
 	check(&NewArchetype != this);
