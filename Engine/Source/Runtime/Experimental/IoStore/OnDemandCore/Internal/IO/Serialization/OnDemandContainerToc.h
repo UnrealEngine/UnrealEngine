@@ -94,6 +94,14 @@ struct FOnDemandTocFooter
 static_assert(sizeof(FOnDemandTocFooter) == 16);
 
 ////////////////////////////////////////////////////////////////////////////////
+enum class FOnDemandTocStorageType : uint8
+{
+	Invalid = 0,
+	Memory,
+	MemoryMapped
+};
+
+////////////////////////////////////////////////////////////////////////////////
 class FOnDemandTocStorage
 {
 	struct FMappedFileStorage
@@ -118,8 +126,9 @@ public:
 
 	UE_API FOnDemandTocStorage& operator=(FOnDemandTocStorage&&);
 
-	UE_API FMemoryView GetView() const;
-	bool IsEmpty() const { return HeaderData.GetSize() == 0; }
+	UE_API FMemoryView				GetView() const;
+	UE_API FOnDemandTocStorageType	StorageType() const;
+	bool							IsEmpty() const { return HeaderData.GetSize() == 0; }
 
 private:
 	FOnDemandTocStorage(const FOnDemandTocStorage&) = delete;

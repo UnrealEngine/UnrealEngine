@@ -80,6 +80,20 @@ FMemoryView FOnDemandTocStorage::GetView() const
 	return FMemoryView();
 }
 
+FOnDemandTocStorageType FOnDemandTocStorage::StorageType() const
+{
+	if (ContainerData.IsType<FMappedFileStorage>())
+	{
+		return FOnDemandTocStorageType::MemoryMapped;
+	}
+	else if (ContainerData.IsType<FMemoryStorage>())
+	{
+		return FOnDemandTocStorageType::Memory;
+	}
+
+	return FOnDemandTocStorageType::Invalid;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandTocWriter::FImpl
 {
