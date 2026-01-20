@@ -97,7 +97,7 @@ namespace UE::Audio::Insights
 		void AssignNodeOrderRecursive(TSharedPtr<ISignalFlowNode> OutNode, const int32 Depth, int32& OutNodeProcessingOrder);
 		void SortNodeInputs(TSharedPtr<ISignalFlowNode> OutNode);
 		TreeDepthPair GetOriginTreeDepthForNode(const TSharedPtr<ISignalFlowNode>& Node) const;
-		void GetMinTreeDepthAndTimestamps(const TArray<FSignalFlowEntryKey>& NodeKeys, TreeDepthPair& OutMinTreeDepth, double& OutMinTimestamp) const;
+		void GetMinTimestampRecursive(const TArray<FSignalFlowEntryKey>& NodeKeys, double& OutMinTimestamp) const;
 
 		void FixUnassignedNodeOrders();
 		void SortNodeOrder();
