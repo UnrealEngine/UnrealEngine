@@ -414,7 +414,7 @@ namespace EpicGames.Horde
 			{
 				try
 				{
-					result = await oidcTokenManager.TryGetAccessToken(oidcProvider, cancellationToken);
+					result = await oidcTokenManager.TryGetAccessToken(oidcProvider, new GetAccessTokenOptions() { UseCache = true }, cancellationToken);
 				}
 				catch (Exception ex)
 				{
