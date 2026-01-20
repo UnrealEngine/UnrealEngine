@@ -81,26 +81,27 @@ UAutomatedPerfTestControllerBase::UAutomatedPerfTestControllerBase(const FObject
 	TestDatetime = FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S"));
 }
 
-FString UAutomatedPerfTestControllerBase::GetTestName()
+FString UAutomatedPerfTestControllerBase::GetTestName() const
 {
 	return TestID;
 }
 
-FString UAutomatedPerfTestControllerBase::GetDeviceProfile()
+FString UAutomatedPerfTestControllerBase::GetDeviceProfile() const
 {
 	return DeviceProfileOverride.IsEmpty() ? UDeviceProfileManager::Get().GetActiveDeviceProfileName() : DeviceProfileOverride;  
 }
 
-FString UAutomatedPerfTestControllerBase::GetTestID()
+FString UAutomatedPerfTestControllerBase::GetTestID() const
 {
 	const TArray<FString> TestCaseIDElements = {FApp::GetBuildVersion(),
 										  FPlatformProperties::PlatformName(),
 										  TestDatetime,
-								          *GetDeviceProfile(),
-								          *GetTestName()};
+								          GetDeviceProfile(),
+								          GetTestName(),
+										  GetPerfTestTypeID()};
 
 	// TODO make this format definable in project settings, similar to how MovieRenderQueue does it for renders
-	// construct a unique ID of the form BuildVersion_PlatformName_YYYYMMDD-HHMMSS_DeviceProfile_TestName
+	// construct a unique ID of the form BuildVersion_PlatformName_YYYYMMDD-HHMMSS_DeviceProfile_TestName_TestTypeID
 	FString TestCaseID = FString::Join(TestCaseIDElements, TEXT("_"));
 
 	return TestCaseID;
@@ -129,6 +130,11 @@ bool UAutomatedPerfTestControllerBase::RequestsCSVProfiler() const
 bool UAutomatedPerfTestControllerBase::RequestsFPSChart() const
 {
 	return bRequestsFPSChart;
+}
+
+FString UAutomatedPerfTestControllerBase::GetPerfTestTypeID() const
+{
+	return TEXT("");
 }
 
 bool UAutomatedPerfTestControllerBase::RequestsVideoCapture() const

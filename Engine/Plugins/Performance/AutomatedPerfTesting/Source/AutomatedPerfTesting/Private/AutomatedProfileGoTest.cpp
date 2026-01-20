@@ -89,9 +89,9 @@ void UAutomatedProfileGoTest::OnInit()
 	Super::OnInit();
 }
 
-FString UAutomatedProfileGoTest::GetTestID()
+FString UAutomatedProfileGoTest::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_ProfileGo";
+	return TEXT("ProfileGo");
 }
 
 void UAutomatedProfileGoTest::SetupTest()

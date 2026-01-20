@@ -48,7 +48,7 @@ class UAutomatedReplayPerfTest : public UAutomatedPerfTestControllerBase
 
 public:
 	// ~Begin UAutomatedPerfTestControllerBase Interface
-	UE_API virtual FString GetTestID() override;
+	UE_API virtual FString GetPerfTestTypeID() const override;
 	UE_API virtual void SetupTest() override;
 
 	UFUNCTION()

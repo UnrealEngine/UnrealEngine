@@ -88,9 +88,13 @@ public:
 public:
 	UE_API UAutomatedPerfTestControllerBase(const FObjectInitializer& ObjectInitializer);
 
-	UE_API FString GetTestName();
-	UE_API FString GetDeviceProfile();
-	UE_API virtual FString GetTestID();
+	UE_API FString GetTestName() const;
+	UE_API FString GetDeviceProfile() const;
+	UE_API FString GetTestID() const;
+
+	// Unique identifier for the class type provided to output artifact generation.
+	UE_API virtual FString GetPerfTestTypeID() const;
+
 	UE_API FString GetOverallRegionName();
 	UE_API FString GetTraceChannels();
 	

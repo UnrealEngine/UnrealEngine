@@ -31,7 +31,7 @@ public:
 	UE_API UAutomatedProfileGoTest(const FObjectInitializer& ObjectInitializer);
 
 	UE_API virtual void OnInit() override;
-	UE_API virtual FString GetTestID() override;
+	UE_API virtual FString GetPerfTestTypeID() const override;
 	UE_API virtual void SetupTest() override;
 	UE_API virtual void OnTick(float TimeDelta) override;
 

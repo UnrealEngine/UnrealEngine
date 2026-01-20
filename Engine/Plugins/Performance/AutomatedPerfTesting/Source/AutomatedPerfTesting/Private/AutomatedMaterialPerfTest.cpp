@@ -128,9 +128,9 @@ void UAutomatedMaterialPerfTest::RunTest()
 	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedMaterialPerfTest::SetUpNextMaterial, 1.0, false, Settings->WarmUpTime);
 }
 
-FString UAutomatedMaterialPerfTest::GetTestID()
+FString UAutomatedMaterialPerfTest::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_Materials";
+	return TEXT("Materials");
 }
 
 bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)

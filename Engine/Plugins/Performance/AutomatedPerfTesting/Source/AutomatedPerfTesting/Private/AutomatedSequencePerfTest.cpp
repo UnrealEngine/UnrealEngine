@@ -268,9 +268,9 @@ void UAutomatedSequencePerfTest::OnCameraCut(UCameraComponent* CameraComponent)
 	}
 }
 
-FString UAutomatedSequencePerfTest::GetTestID()
+FString UAutomatedSequencePerfTest::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_Sequence";
+	return TEXT("Sequence");
 }
 
 FString UAutomatedSequencePerfTest::GetCameraCutID()

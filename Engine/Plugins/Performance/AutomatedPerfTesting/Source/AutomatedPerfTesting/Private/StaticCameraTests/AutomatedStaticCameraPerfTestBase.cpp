@@ -96,9 +96,9 @@ void UAutomatedStaticCameraPerfTestBase::RunTest()
 	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedStaticCameraPerfTestBase::SetUpNextCamera, 1.0, false, Settings->WarmUpTime);
 }
 
-FString UAutomatedStaticCameraPerfTestBase::GetTestID()
+FString UAutomatedStaticCameraPerfTestBase::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_StaticCamera";
+	return TEXT("StaticCamera");
 }
 
 FString UAutomatedStaticCameraPerfTestBase::GetCSVFilename()

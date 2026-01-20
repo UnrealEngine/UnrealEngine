@@ -47,9 +47,9 @@ bool UAutomatedReplayPerfTestProjectSettings::GetReplayPathFromName(FName TestNa
 	return false;
 }
 
-FString UAutomatedReplayPerfTest::GetTestID()
+FString UAutomatedReplayPerfTest::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_Replay";
+	return TEXT("Replay");
 }
 
 void UAutomatedReplayPerfTest::SetupTest()
