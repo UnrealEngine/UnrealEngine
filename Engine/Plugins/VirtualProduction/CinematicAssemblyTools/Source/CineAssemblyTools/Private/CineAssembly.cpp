@@ -9,6 +9,7 @@
 #include "LevelSequenceShotMetaDataLibrary.h"
 #include "MovieScene.h"
 #include "MovieSceneFolder.h"
+#include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "Sections/MovieSceneSubSection.h"
@@ -223,25 +224,20 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 
 			for (UMovieSceneSection* Section : SubAssemblyTrack->GetAllSections())
 			{
-				if (UMovieSceneSubSection* SchemaSubSection = Cast<UMovieSceneSubSection>(Section))
+				if (UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section))
 				{
-					// Duplicate the SubSection from the SubAssemblyTrack and add it to the new normal SubTrack
-					UMovieSceneSubSection* DuplicateSection = DuplicateObject(SchemaSubSection, SubTrack);
-					SubTrack->AddSection(*DuplicateSection);
+					// Create a new SubSection, with the relevant properties copied from the SubAssemblySection, and add it to the new SubTrack
+					UMovieSceneSubSection* NewSubSection = NewObject<UMovieSceneSubSection>(SubTrack, NAME_None, SubAssemblySection->GetFlags(), SubAssemblySection);
+					SubTrack->AddSection(*NewSubSection);
 
-					// Check if the SubSequence in this SubSection should be added as a new sequence or as a reference, by checking its owner.
-					// A new SubSequence will be owned by the Schema. A reference would be refer to an asset that is owned by its UPackage. 
-					UMovieSceneSequence* SubSequence = SchemaSubSection->GetSequence();
-					if (SubSequence && SubSequence->GetTypedOuter<UCineAssemblySchema>())
+					if (SubAssemblySection->IsTemplateSection())
 					{
-						// Create a new SubAssembly asset and set it as the SubSection's sequence (replacing the assembly template from the Schema).
-						UCineAssembly* AssemblyTemplate = Cast<UCineAssembly>(SubSequence);
-						UCineAssembly* NewSubAssembly = CreateSubAssemblyFromTemplate(AssemblyTemplate);
-
+						// Create a new SubAssembly using the assembly template specified by the SubAssemblySection
+						UCineAssembly* NewSubAssembly = CreateSubAssemblyFromTemplate(SubAssemblySection->NewSequenceName.ToString(), SubAssemblySection->GetAssemblyTemplate());
 						if (NewSubAssembly)
 						{
-							DuplicateSection->SetSequence(NewSubAssembly);
-							SubAssemblies.Add(DuplicateSection);
+							NewSubSection->SetSequence(NewSubAssembly);
+							SubAssemblies.Add(NewSubSection);
 						}
 					}
 				}
@@ -294,25 +290,43 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 }
 
 #if WITH_EDITOR
-UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UCineAssembly* AssemblyTemplate)
+UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(const FString& SubAssemblyName, UObject* TemplateObject)
 {
-	if (!AssemblyTemplate)
+	// The new SubAssembly begins are a transient object so that it can be configured before it is named and given a package.
+	// This allows us to set its metadata first before trying to resolve any tokens which might appear in the SubAssemblyName.
+	UCineAssembly* SubAssembly = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Public | RF_Standalone | RF_Transactional);
+
+	// Initialize the new SubAssembly using the TemplateObject
+	if (UCineAssemblySchema* SchemaTemplate = Cast<UCineAssemblySchema>(TemplateObject))
 	{
-		return nullptr;
+		SubAssembly->Initialize();
+		SubAssembly->SetSchema(SchemaTemplate);
+	}
+	else if (ULevelSequence* SequenceTemplate = Cast<ULevelSequence>(TemplateObject))
+	{
+		SubAssembly->InitializeFromTemplate(SequenceTemplate);
+	}
+	else
+	{
+		SubAssembly->Initialize();
 	}
 
-	// Resolve any tokens found in the name of the SubAssembly name before attempting to create it 
-	FTemplateString SubAssemblyName = AssemblyTemplate->AssemblyName;
-	SubAssemblyName.Resolved = UCineAssemblyNamingTokens::GetResolvedText(SubAssemblyName.Template, AssemblyTemplate);
+	SubAssembly->Level = Level;
+	SubAssembly->ParentAssembly = this;
+	SubAssembly->Production = Production;
+	SubAssembly->ProductionName = ProductionName;
 
-	const FString SubAssemblyFilename = FPaths::GetBaseFilename(SubAssemblyName.Resolved.ToString());
+	// Evaluate the name of the assembly
+	SubAssembly->AssemblyName.Template = SubAssemblyName;
+	SubAssembly->AssemblyName.Resolved = UCineAssemblyNamingTokens::GetResolvedText(SubAssembly->AssemblyName.Template, SubAssembly);
 
-	if (SubAssemblyFilename.IsEmpty())
+	// If the assembly name is empty or invalid, assign it a valid default name
+	if (SubAssembly->AssemblyName.Resolved.IsEmpty() || FName(*SubAssembly->AssemblyName.Resolved.ToString()).IsNone())
 	{
-		return nullptr;
+		SubAssembly->AssemblyName.Resolved = LOCTEXT("NewCineAssemblyName", "NewCineAssembly");
+		SubAssembly->AssemblyName.Template = SubAssembly->AssemblyName.Resolved.ToString();
 	}
 
-	// Before creating each subassembly, sanity check that each one will actually have a unique name (in case there are duplicates in the schema description)
 	FString AssemblyPath;
 	FString AssemblyRootFolder;
 	GetAssetPathAndRootFolder(AssemblyPath, AssemblyRootFolder);
@@ -320,34 +334,19 @@ UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UCineAssembly* Assem
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 	FString UniquePackageName;
 	FString UniqueAssetName;
-	AssetTools.CreateUniqueAssetName(AssemblyRootFolder / SubAssemblyName.Resolved.ToString(), TEXT(""), UniquePackageName, UniqueAssetName);
+	AssetTools.CreateUniqueAssetName(AssemblyRootFolder / SubAssembly->AssemblyName.Resolved.ToString(), TEXT(""), UniquePackageName, UniqueAssetName);
 
-	// Create a new Package and CineAssembly object for the new SubAssembly
-	UPackage* SubAssemblyPackage = CreatePackage(*UniquePackageName);
+	// Now, we can create a real package for it and rename it
+	UPackage* Package = CreatePackage(*UniquePackageName);
+	SubAssembly->Rename(*UniqueAssetName, Package);
 
-	const EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional;
-	UCineAssembly* SubAssembly = NewObject<UCineAssembly>(SubAssemblyPackage, UCineAssembly::StaticClass(), FName(*UniqueAssetName), Flags);
+	SubAssembly->CreateSubAssemblies();
 
-	if (SubAssembly)
-	{
-		SubAssembly->AssemblyName = SubAssemblyName;
-		SubAssembly->InitializeFromTemplate(AssemblyTemplate);
+	// Notify the asset registry about the new assembly
+	FAssetRegistryModule::AssetCreated(SubAssembly);
 
-		SubAssembly->Level = Level;
-		SubAssembly->ParentAssembly = this;
-		SubAssembly->Production = Production;
-		SubAssembly->ProductionName = ProductionName;
-
-		SubAssembly->CreateSubAssemblies();
-
-		ULevelSequenceShotMetaDataLibrary::SetIsSubSequence(SubAssembly, true);
-
-		// Notify the asset registry about the new subassembly
-		FAssetRegistryModule::AssetCreated(SubAssembly);
-
-		// Mark the package dirty
-		SubAssemblyPackage->MarkPackageDirty();
-	}
+	// Mark the package dirty
+	Package->MarkPackageDirty();
 
 	return SubAssembly;
 }
@@ -397,14 +396,7 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 	// Reset the assembly's name based on the schema template
 	if (BaseSchema)
 	{
-		if (!BaseSchema->DefaultAssemblyName.IsEmpty())
-		{
-			AssemblyName.Template = BaseSchema->DefaultAssemblyName;
-		}
-		else
-		{
-			AssemblyName.Template = TEXT("New") + BaseSchema->SchemaName;
-		}
+		AssemblyName.Template = BaseSchema->GetDefaultAssemblyName();
 	}
 	else
 	{
