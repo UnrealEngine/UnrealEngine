@@ -267,7 +267,14 @@ namespace PCGComputeHelpers
 
 	FString GetPrefixedDataLabel(const FString& InLabel)
 	{
-		return FString::Format(TEXT("{0}:{1}"), { PCGComputeConstants::DataLabelTagPrefix, InLabel });
+		FString PrefixedLabel;
+		GetPrefixedDataLabel(InLabel, PrefixedLabel);
+		return PrefixedLabel;
+	}
+
+	void GetPrefixedDataLabel(const FString& InLabel, FString& OutPrefixedLabel)
+	{
+		OutPrefixedLabel = FString::Format(TEXT("{0}:{1}"), { PCGComputeConstants::DataLabelTagPrefix, InLabel });
 	}
 
 	FString GetDataLabelResolverName(FName InPinLabel)

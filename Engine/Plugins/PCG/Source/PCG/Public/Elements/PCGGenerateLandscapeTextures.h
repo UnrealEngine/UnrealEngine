@@ -82,15 +82,14 @@ public:
 	/** Output a single texture 2D array data rather than a texture 2D data for each slice. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bOutputTextureArray = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin=1))
+	int32 NumLandscapeComponentsGeneratedPerFrame = 1;
 };
 
 struct FPCGGenerateLandscapeTexturesContext : public FPCGContext
 {
 public:
-	~FPCGGenerateLandscapeTexturesContext();
-
-	FLandscapeGrassWeightExporter* LandscapeGrassWeightExporter = nullptr;
-
 	/** Output height texture data. */
 	TObjectPtr<UPCGTextureData> HeightTextureData;
 
@@ -99,9 +98,16 @@ public:
 	TObjectPtr<UPCGTexture2DArrayData> GrassMapTextureArrayData;
 	bool bCreatedOutputGrassTextures = false;
 
+	struct FOutputTextureData
+	{
+		// Initialized and consumed on render thread during render thread, then read on game thread after all rendering is complete.
+		TRefCountPtr<IPooledRenderTarget> HeightMapHandle;
+		TRefCountPtr<IPooledRenderTarget> GrassMapHandle;
+		bool bRenderingComplete = false;
+	};
+
 	/** Exported result textures. */
-	TRefCountPtr<IPooledRenderTarget> HeightHandle = nullptr;
-	TRefCountPtr<IPooledRenderTarget> GrassMapHandle = nullptr;
+	TSharedPtr<FOutputTextureData, ESPMode::ThreadSafe> OutputTextureData;
 
 	/** The grass types passed to the grass exporter. Each of these grass types is present on at least one of the landscape components. */
 	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypesToExport;
@@ -115,8 +121,13 @@ public:
 	TWeakObjectPtr<ALandscape> Landscape;
 	TArray<TWeakObjectPtr<ULandscapeComponent>> LandscapeComponents;
 
+	double LandscapeScaleZ = 1.0;
+	double LandscapeRootZ = 0.0;
+
 	/** World-space bounds containing all of the landscape components given to the grass weight exporter. */
 	FBox TotalLandscapeComponentBounds = FBox(EForceInit::ForceInit);
+
+	FBox GenerationBounds = FBox(EForceInit::ForceInit);
 
 	/** Extent (side length) of each landscape component. */
 	double LandscapeComponentExtent = 0.0;
@@ -136,9 +147,13 @@ public:
 	/** True when grass map generation has been scheduled on the render thread. */
 	bool bGenerationScheduled = false;
 
+	int32 NumGenerationPassesScheduled = 0;
+
 	double TexelSizeWorld = 0.0;
 
 	FTransform OutputTextureTransform;
+
+	FIntPoint OutputResolution = FIntPoint::ZeroValue;
 
 	TObjectPtr<UTexture> BlackTexture;
 
@@ -155,6 +170,12 @@ public:
 	TArray<TTuple<TWeakObjectPtr<ULandscapeGrassType>, int32>> SelectedGrassTypes;
 	UE_DEPRECATED(5.8, "No longer used")
 	TArray<TObjectPtr<ULandscapeGrassType>> GlobalGrassTypes;
+	UE_DEPRECATED(5.8, "No longer used")
+	FLandscapeGrassWeightExporter* LandscapeGrassWeightExporter = nullptr;
+	UE_DEPRECATED(5.8, "Replaced with FOutputTextureData")
+	TRefCountPtr<IPooledRenderTarget> HeightHandle = nullptr;
+	UE_DEPRECATED(5.8, "Replaced with FOutputTextureData")
+	TRefCountPtr<IPooledRenderTarget> GrassMapHandle = nullptr;
 };
 
 class FPCGGenerateLandscapeTexturesElement : public IPCGElement

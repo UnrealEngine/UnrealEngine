@@ -141,6 +141,7 @@ namespace PCGComputeHelpers
 
 	/** Produces the data label prefixed with PCGComputeConstants::DataLabelTagPrefix. */
 	FString GetPrefixedDataLabel(const FString& InLabel);
+	void GetPrefixedDataLabel(const FString& InLabel, FString& OutPrefixedLabel);
 
 	/** Produces the data interface name of a data label resolver. */
 	FString GetDataLabelResolverName(FName InPinLabel);

@@ -61,7 +61,7 @@ private:
 		TConstArrayView<int32> InHeightMips, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags);
 
 public:
-	virtual ~FLandscapeGrassWeightExporter_RenderThread();
+	LANDSCAPE_API virtual ~FLandscapeGrassWeightExporter_RenderThread();
 
 	const FIntPoint& GetTargetSize() const { return TargetSize; }
 
