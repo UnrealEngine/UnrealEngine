@@ -111,6 +111,12 @@ bool AWorldPartitionHLOD::IsStandalone() const
 
 const FGuid& AWorldPartitionHLOD::GetStandaloneHLODGuid() const
 {
+#if WITH_EDITOR
+	if (IsStandalone())
+	{
+		return GetActorInstanceGuid();
+	}
+#endif
 	return StandaloneHLODGuid;
 }
 
@@ -358,6 +364,11 @@ void AWorldPartitionHLOD::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			}
 		}
 	});
+
+	if (ObjectSaveContext.IsCooking() && IsStandalone())
+	{
+		StandaloneHLODGuid = GetActorInstanceGuid();
+	}
 }
 #endif
 

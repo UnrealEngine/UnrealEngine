@@ -275,6 +275,8 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 		TArray<FString> Packages;
 		FPackageName::FindPackagesInDirectory(Packages, FolderPath);
 
+		TMap<int32, FActorContainerID> HLODIndexToContainer;
+
 		for (const FString& Package : Packages)
 		{
 			if (!Package.Contains(LevelPackagePrefix))
@@ -343,6 +345,21 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 			HLODActor->RegisterAllComponents();
 
 			StandaloneHLODActors.FindOrAdd(InStandaloneHLODActorParams.Guid).Add(HLODActor);
+
+			HLODIndexToContainer.Add(HLODIndex, HLODActor->GetLevelInstanceID().GetContainerID());
+		}
+
+		// Create a mapping from HLOD container to container with child HLOD actors
+		// e.g. container with HLOD1 actors maps to the container with HLOD0 actors
+		HLODIndexToContainer.KeySort(TLess<int32>());
+		const FActorContainerID* ChildContainer = nullptr;
+		for (const TPair<int32, FActorContainerID>& Entry : HLODIndexToContainer)
+		{
+			if (ChildContainer)
+			{
+				HLODContainerToChildHLODActorsContainer.Add(Entry.Value, *ChildContainer);
+			}
+			ChildContainer = &Entry.Value;
 		}
 	}
 }
@@ -410,5 +427,15 @@ bool UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPacka
 	OutPackagePrefix = FString::Printf(TEXT("%s_HLOD"), *SourceShortPackageName);
 
 	return true;
+}
+
+bool UWorldPartitionStandaloneHLODSubsystem::GetChildHLODActorsContainer(const FActorContainerID& InContainerID, FActorContainerID& OutChildContainerID) const
+{
+	if (const FActorContainerID* ChildContainerID = HLODContainerToChildHLODActorsContainer.Find(InContainerID))
+	{
+		OutChildContainerID = *ChildContainerID;
+		return true;
+	}
+	return false;
 }
 #endif

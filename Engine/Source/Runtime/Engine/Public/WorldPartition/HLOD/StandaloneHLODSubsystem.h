@@ -49,6 +49,8 @@ public:
 
 	static ENGINE_API bool GetStandaloneHLODFolderPathAndPackagePrefix(const FString& InWorldPackageName, FString& OutFolderPath, FString& OutPackagePrefix);
 
+	ENGINE_API bool GetChildHLODActorsContainer(const FActorContainerID& InContainerID, FActorContainerID& OutChildContainerID) const;
+
 private:
 	void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);
 	void OnWorldPartitionUninitialized(UWorldPartition* InWorldPartition);
@@ -63,6 +65,7 @@ private:
 	void OnLevelAddedToWorld(ULevel* Level, UWorld* World);
 
 	TMap<FGuid, TArray<AWorldPartitionStandaloneHLOD*>> StandaloneHLODActors;
+	TMap<FActorContainerID, FActorContainerID> HLODContainerToChildHLODActorsContainer;
 
 	TMap<FName, TMap<int32, FName>> CachedHLODSetups;
 	bool bRefreshCachedHLODSetups;
