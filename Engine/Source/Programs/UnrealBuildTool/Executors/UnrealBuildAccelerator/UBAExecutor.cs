@@ -255,6 +255,30 @@ namespace UnrealBuildTool
 				}
 			}
 
+			List<Task> coordinatorInitTasks = new();
+			if (!UBAConfig.bDisableRemote)
+			{
+				uint statusUpdateCounter = 10;
+				foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
+				{
+					uint statusUpdateIndex = statusUpdateCounter;
+					coordinatorInitTasks.Add(coordinator.InitAsync(this, (sr, sc, st, t, sl) => UpdateStatus(statusUpdateIndex + sr, sc, st, t, sl), _cancellationSource.Token));
+					statusUpdateCounter += 10;
+				}
+
+				if (!UBAConfig.bForceNoCache)
+				{
+					foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
+					{
+						UnrealBuildAcceleratorCacheConfig? cacheConfig = coordinator.RequestCacheServer(_cancellationSource.Token);
+						if (cacheConfig != null)
+						{
+							cacheConfigs.Add(cacheConfig);
+						}
+					}
+				}
+			}
+
 			DirectoryReference.CreateDirectory(_rootDirRef);
 
 			FileReference ubaTraceFile;
@@ -342,30 +366,6 @@ namespace UnrealBuildTool
 					using TraceTaskScope s = new(_trace, "LoadCasTable", "");
 					_storageServer.PreloadCasTable();
 				});
-			}
-
-			List<Task> coordinatorInitTasks = new();
-			if (!UBAConfig.bDisableRemote)
-			{
-				uint statusUpdateCounter = 10;
-				foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
-				{
-					uint statusUpdateIndex = statusUpdateCounter;
-					coordinatorInitTasks.Add(coordinator.InitAsync(this, (sr, sc, st, t, sl) => UpdateStatus(statusUpdateIndex + sr, sc, st, t, sl), _cancellationSource.Token));
-					statusUpdateCounter += 10;
-				}
-
-				if (!UBAConfig.bForceNoCache)
-				{
-					foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
-					{
-						UnrealBuildAcceleratorCacheConfig? cacheConfig = coordinator.RequestCacheServer(_cancellationSource.Token);
-						if (cacheConfig != null)
-						{
-							cacheConfigs.Add(cacheConfig);
-						}
-					}
-				}
 			}
 
 			if (cacheConfigs.Count > 0)
