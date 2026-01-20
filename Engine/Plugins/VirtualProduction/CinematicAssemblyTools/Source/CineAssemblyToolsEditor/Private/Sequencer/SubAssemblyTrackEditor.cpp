@@ -54,6 +54,61 @@ bool FSubAssemblyTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) 
 	return false;
 }
 
+bool FSubAssemblyTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid)
+{
+	// If the dropped asset is a Schema, it can only be added as a template
+	if (Asset->IsA(UCineAssemblySchema::StaticClass()))
+	{
+		OnDroppedAsTemplate(Asset);
+		return true;
+	}
+
+	// Otherwise, check that the dropped asset is a valid Sequence that is supported by this track editor
+	UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(Asset);
+	if (!Sequence)
+	{
+		return false;
+	}
+
+	if (!SupportsSequence(Sequence))
+	{
+		return false;
+	}
+
+	if (!CanHandleAssetAdded(Sequence))
+	{
+		return false;
+	}
+
+	// Build and display a menu to let the user choose between adding the dropped sequence as a reference, or as a template for a new sequence
+	constexpr bool bShouldCloseAfterMenuSelection = true;
+	FMenuBuilder MenuBuilder(bShouldCloseAfterMenuSelection, nullptr);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("OnDroppedNewSequence", "Add New Sequence"),
+		LOCTEXT("OnDroppedNewSequenceTooltip", "Add a new Subsequence using the dropped Sequence as the base"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateRaw(this, &FSubAssemblyTrackEditor::OnDroppedAsTemplate, Asset))
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("OnDroppedReference", "Add Reference to Sequence"),
+		LOCTEXT("OnDroppedReferenceTooltip", "Add a reference to the dropped Sequence"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateRaw(this, &FSubAssemblyTrackEditor::OnDroppedAsReference, Sequence))
+	);
+
+	// Open the menu where at the user's current mouse position
+	UE::Slate::FDeprecateVector2DParameter MousePosition = FSlateApplication::Get().GetCursorPos();
+	FWidgetPath WidgetPath = FSlateApplication::Get().LocateWindowUnderMouse(MousePosition, FSlateApplication::Get().GetInteractiveTopLevelWindows(), false, 0);
+	if (WidgetPath.IsValid() && WidgetPath.Widgets.Num() > 0)
+	{
+		FSlateApplication::Get().PushMenu(WidgetPath.GetLastWidget(), WidgetPath, MenuBuilder.MakeWidget(), MousePosition, FPopupTransitionEffect::ContextMenu);
+	}
+
+	return true;
+}
+
 TSharedRef<ISequencerSection> FSubAssemblyTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
 	UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(&SectionObject);
@@ -249,6 +304,22 @@ void FSubAssemblyTrackEditor::OnAssetEnterPressedAsReference(const TArray<FAsset
 	{
 		OnAssetSelectedAsReference(AssetData[0], Track);
 	}
+}
+
+void FSubAssemblyTrackEditor::OnDroppedAsTemplate(UObject* Asset)
+{
+	UMovieScene* FocusedMovieScene = GetFocusedMovieScene();
+	UMovieSceneSubAssemblyTrack* NewTrack = Cast<UMovieSceneSubAssemblyTrack>(FindOrCreateSubTrack(FocusedMovieScene, nullptr));
+
+	AddNewSequenceToTrack(NewTrack, Asset);
+}
+
+void FSubAssemblyTrackEditor::OnDroppedAsReference(UMovieSceneSequence* Sequence)
+{
+	UMovieScene* FocusedMovieScene = GetFocusedMovieScene();
+	UMovieSceneSubAssemblyTrack* NewTrack = Cast<UMovieSceneSubAssemblyTrack>(FindOrCreateSubTrack(FocusedMovieScene, nullptr));
+
+	FSubTrackEditor::AddSequenceToTrack(Sequence, NewTrack);
 }
 
 #undef LOCTEXT_NAMESPACE

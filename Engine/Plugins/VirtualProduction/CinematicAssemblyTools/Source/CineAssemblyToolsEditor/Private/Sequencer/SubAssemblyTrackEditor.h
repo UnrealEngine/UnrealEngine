@@ -25,6 +25,7 @@ public:
 	//~ Begin ISequencerTrackEditor interface
 	virtual TSubclassOf<UMovieSceneSubTrack> GetSubTrackClass() const override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
+	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
 	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	//~ End ISequencerTrackEditor interface
@@ -56,4 +57,10 @@ private:
 
 	/** Creates and adds a new sequence to the input Track, then finds the newly created SubAssemblySection and assigns the input TemplateObject to it */
 	void AddNewSequenceToTrack(UMovieSceneSubAssemblyTrack* Track, UObject* TemplateObject);
+
+	/** Callback when an asset is dropped and handled by this track editor to be added as a template for a new sequence */
+	void OnDroppedAsTemplate(UObject* Asset);
+
+	/** Callback when an asset is dropped and handled by this track editor to be added as a reference */
+	void OnDroppedAsReference(UMovieSceneSequence* Sequence);
 };
