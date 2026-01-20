@@ -22,7 +22,16 @@ UNDIMediaSource::UNDIMediaSource()
 	, MaxNumVideoFrameBuffer(8)
 	, bLogDropFrame(true)
 	, bEncodeTimecodeInTexel(false)
-{	
+{
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bOverrideSourceEncoding_DEPRECATED = false;
+	OverrideSourceEncoding_DEPRECATED = EMediaIOCoreSourceEncoding::sRGB;
+	bOverrideSourceColorSpace_DEPRECATED = false;
+	OverrideSourceColorSpace_DEPRECATED = ETextureColorSpace::TCS_sRGB;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
 	AssignDefaultConfiguration();
 }
 
