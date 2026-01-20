@@ -138,7 +138,11 @@ void UUAFRigVMAsset::CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigV
 
 	const FAnimNextRigVMFunctionData& Function = FunctionData[InHandle.FunctionIndex];
 	const int32 NumArgs = Function.ArgIndices.Num();
-	check(InArgs.GetNumPropertiesInBag() == NumArgs);
+
+	if (!ensure(InArgs.GetNumPropertiesInBag() == NumArgs))
+	{
+		return;
+	}
 
 	const UPropertyBag* PropertyBag = InArgs.GetPropertyBagStruct();
 	if (PropertyBag)
