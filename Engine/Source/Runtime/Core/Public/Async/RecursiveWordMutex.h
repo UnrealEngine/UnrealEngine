@@ -22,6 +22,10 @@ namespace UE
 class FRecursiveWordMutex final
 {
 public:
+	[[nodiscard]] inline bool IsLocked() const
+	{
+		return Mutex.IsLocked();
+	}
 	[[nodiscard]] UE_API bool TryLock();
 	UE_API void Lock();
 	UE_API void Unlock();

@@ -25,6 +25,11 @@ public:
 	FWordMutex(const FWordMutex&) = delete;
 	FWordMutex& operator=(const FWordMutex&) = delete;
 
+	[[nodiscard]] inline bool IsLocked() const
+	{
+		return !!(State.load(std::memory_order_relaxed) & IsLockedFlag);
+	}
+
 	[[nodiscard]] inline bool TryLock()
 	{
 		UPTRINT Expected = 0;
