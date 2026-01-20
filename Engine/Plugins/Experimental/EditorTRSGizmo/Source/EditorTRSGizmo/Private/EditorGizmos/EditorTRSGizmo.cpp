@@ -4,6 +4,7 @@
 
 #include "AnimationCoreLibrary.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
+#include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "BaseGizmos/AxisSources.h"
 #include "BaseGizmos/GizmoElementGroup.h"
@@ -11,7 +12,6 @@
 #include "BaseGizmos/GizmoMath.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseGizmos/GizmoUtil.h"
-#include "BaseGizmos/StateTargets.h"
 #include "BaseGizmos/ViewBasedTransformAdjusters.h"
 #include "Behaviors/SingleClickAndDragBehavior.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
@@ -31,22 +31,20 @@
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorInteractiveToolsFrameworkStyle.h"
 #include "EditorModeManager.h"
-#include "EditorToolDataVisualizer.h"
 #include "EditorTRSSettings.h"
+#include "EditorViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GizmoElementRotateAxisSet.h"
 #include "GizmoElementScaleAxis.h"
 #include "GizmoElementScaleGroup.h"
 #include "GizmoElementTranslateGroup.h"
-#include "GlobalRenderResources.h"
 #include "Intersection/IntersectionUtil.h"
 #include "Materials/Material.h"
 #include "Math/UnitConversion.h"
 #include "Misc/AxisDisplayInfo.h"
+#include "SGizmoCursor.h"
 #include "SceneQueries/SceneSnappingManager.h"
 #include "Selection.h"
-#include "SGizmoCursor.h"
-#include "ToolDataVisualizer.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Tools/AssetEditorContextInterface.h"
 #include "TransformGizmoEditorSettings.h"
@@ -1196,6 +1194,15 @@ void UEditorTRSGizmo::SetupBehaviors()
 	MouseBehavior->bBeginDragIfClickTargetNotHit = false;
 	MouseBehavior->Initialize(this);
 	MouseBehavior->SetDefaultPriority(FInputCapturePriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY));
+	MouseBehavior->SetUsesUnboundedCursor(
+		TAttribute<bool>::CreateLambda(
+			[this]()
+			{
+				return CameraFollowsMovement();
+			}
+		)
+	);
+
 	AddInputBehavior(MouseBehavior);
 
 	// Listen to selection changes, so we can interrupt interaction if nothing is selected
@@ -1460,6 +1467,14 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		}
 	};
 	AddInputBehavior(IndirectClickDragBehavior);
+
+	// Shift + Drag camera movement
+	{
+		UKeyAsModifierInputBehavior* KeyAsModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
+		// Cast required to avoid inheritance ambiguity
+		KeyAsModifierInputBehavior->Initialize(static_cast<IHoverBehaviorTarget*>(this), UE::Editor::ViewportInteractions::ShiftKeyMod, FInputDeviceState::IsShiftKeyDown);
+		AddInputBehavior(KeyAsModifierInputBehavior);
+	}
 }
 
 void UEditorTRSGizmo::SetupMaterials()
@@ -1647,7 +1662,11 @@ void UEditorTRSGizmo::UpdateCursor(const EGizmoElementInteractionState InState, 
 		}
 		else
 		{
-			if (const TSharedPtr<SWidget> CursorWidget = GetCursorWidget(InHitPartId);
+			if (CameraFollowsMovement())
+			{
+				CursorAPI->SetCursorOverride(EMouseCursor::None);
+			}
+			else if (const TSharedPtr<SWidget> CursorWidget = GetCursorWidget(InHitPartId);
 				CursorWidget.IsValid())
 			{
 				CursorAPI->SetCursorOverrideWidget(CursorWidget.ToSharedRef());
@@ -1660,7 +1679,7 @@ void UEditorTRSGizmo::UpdateCursor(const EGizmoElementInteractionState InState, 
 			else
 			{
 				constexpr EMouseCursor::Type DefaultHoverCursor = EMouseCursor::CardinalCross;
-				constexpr EMouseCursor::Type DefaultInteractionCursor = EMouseCursor::GrabHand;
+				constexpr EMouseCursor::Type DefaultInteractionCursor = EMouseCursor::GrabHandClosed;
 
 				EMouseCursor::Type CursorType = bInInteraction ? DefaultInteractionCursor : DefaultHoverCursor;
 
@@ -3615,6 +3634,120 @@ ETransformGizmoPartIdentifier UEditorTRSGizmo::GetPartForAxisList(const EAxisLis
 	return ETransformGizmoPartIdentifier::Default;
 }
 
+void UEditorTRSGizmo::InitializeScreenSpaceTranslate(const FInputDeviceRay& InPressPos)
+{
+	InteractionScreenCurrPos = InPressPos.ScreenPosition;
+	StartRotation = CurrentRotation = GetActiveTransform().GetRotation();
+	bInInteraction = true;
+	SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
+}
+
+void UEditorTRSGizmo::ApplyScreenSpaceTranslate(const FInputDeviceRay& InDragPos)
+{
+	const FVector2D PreviousScreenPos = InteractionScreenCurrPos;
+	const FVector2D DragDir = InDragPos.ScreenPosition - PreviousScreenPos;
+ 
+	FVector2D XAxisDir = FVector2D::ZeroVector;
+	FVector2D YAxisDir = FVector2D::ZeroVector;
+	FVector2D ZAxisDir = FVector2D::ZeroVector;
+ 
+	const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), true);
+ 
+	if (Interaction.TranslateInteraction.Direction.IsSet())
+	{
+		FVector2D ScreenDirectionToUse = Interaction.TranslateInteraction.Direction.GetValue() * FVector2D(1,- 1);
+		XAxisDir = ScreenDirectionToUse;
+		YAxisDir = ScreenDirectionToUse;
+		ZAxisDir = ScreenDirectionToUse;
+	}
+	else
+	{
+		XAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::XAxisVector, CurrentTransform);
+		YAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::YAxisVector, CurrentTransform);
+		ZAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
+	}
+ 
+	FVector Delta((GetInteractionAxisList() & EAxisList::X) || GetInteractionAxisList() == EAxisList::Screen ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
+				  (GetInteractionAxisList() & EAxisList::Y) || GetInteractionAxisList() == EAxisList::Screen ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
+				  (GetInteractionAxisList() & EAxisList::Z) || GetInteractionAxisList() == EAxisList::Screen ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
+ 
+	Delta = CurrentRotation * Delta;
+ 
+	FTransform CurrentTransformCopy = GetActiveTransform();
+	CurrentTransformCopy.AddToTranslation(Delta);
+ 
+	SnapTranslate(Delta, GetInteractionAxisList(), InDragPos.WorldRay);
+ 
+	ApplyTranslateDelta(Delta);
+ 
+	if (CameraFollowsMovement())
+	{
+		if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+		{
+			EditorViewportClient->TranslateViewportCamera(Delta);
+		}
+
+	}
+
+	InteractionScreenCurrPos = Delta.IsNearlyZero() ? PreviousScreenPos : InDragPos.ScreenPosition;
+}
+
+void UEditorTRSGizmo::ResetDragTranslate(const FInputDeviceRay& DragPos)
+{
+	if (CameraFollowsMovement())
+	{
+		// In case camera should follow movement, but indirect manipulation is still off, re-init is required
+		if (!bIndirectManipulation)
+		{
+			InitializeScreenSpaceTranslate(DragPos);
+			bIndirectManipulation = true;
+		}
+	}
+	else
+	{
+		using namespace UE::Editor::InteractiveToolsFramework::Internal;
+		// Switching from Camera Shift + Drag to direct drag
+		bIndirectManipulation = false;
+
+		if (IsAxisPlanar(GetInteractionAxisList()) || LastHitPart == ETransformGizmoPartIdentifier::TranslateScreenSpace)
+		{
+			// Planar Translate logic (used by ScreenSpace translate as well)
+			OnClickReleaseTranslatePlanar(DragPos);
+			OnClickPressTranslatePlanar(DragPos);
+		}
+		else if (IsAxisSingular(GetInteractionAxisList()))
+		{
+			// Axis Translate logic
+			OnClickReleaseTranslateAxis(DragPos);
+			OnClickPressAxis(DragPos);
+		}
+	}
+}
+
+bool UEditorTRSGizmo::CameraFollowsMovement() const
+{
+	return bCameraFollowsMovement && bInInteraction && CurrentMode == EGizmoTransformMode::Translate;
+}
+
+FEditorViewportClient* UEditorTRSGizmo::GetEditorViewportClient() const
+{
+	if (const UInteractiveGizmoManager* const GizmoManager = GetGizmoManager())
+	{
+		if (const UContextObjectStore* const ContextObjectStore = GizmoManager->GetContextObjectStore())
+		{
+			if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = ContextObjectStore->GetTypedOuter<UEditorInteractiveToolsContext>())
+			{
+				if (const FEditorModeTools* const ModeManager = InteractiveToolsContext->GetParentEditorModeManager())
+				{
+					return ModeManager->GetFocusedViewportClient();
+				}
+			}
+		}
+	}
+
+	return nullptr;
+}
+
 int32 UEditorTRSGizmo::GetTranslateAxisIndexForPart(const ETransformGizmoPartIdentifier InPartId)
 {
 	static const TArray TranslateIDs({
@@ -4414,6 +4547,12 @@ void UEditorTRSGizmo::OnDragStart(const FInputDeviceRay& InDragPos)
 
 void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& InReleasePos, bool bInIsDragOperation)
 {
+	// If leaving a drag in which camera used to follow movement, reset mouse cursor position
+	if (CameraFollowsMovement())
+	{
+		RestoreCursorPosition();
+	}
+
 	const int HitPartIndex = static_cast<int>(LastHitPart);
 	check(HitPartIndex < OnClickReleaseFunctions.Num());
 
@@ -4428,6 +4567,7 @@ void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& InReleasePos, bool b
 	bOnlyUpdatePivot = false;
 
 	UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart, true);
+
 
 	if (HitTarget && LastHitPart != ETransformGizmoPartIdentifier::Default)
 	{
@@ -4487,6 +4627,36 @@ void UEditorTRSGizmo::OnForceEndCapture()
 	OnTerminateSingleClickAndDragSequence();
 }
 
+void UEditorTRSGizmo::OnUpdateModifierState(int ModifierID, bool bIsOn)
+{
+	if (ModifierID == UE::Editor::ViewportInteractions::ShiftKeyMod)
+	{
+		bResetDragTranslate = true;
+
+		// Execution order might be messed up if we have pending drag functions
+		PendingDragFunction.Reset();
+
+		bCameraFollowsMovement = bIsOn;
+
+		UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart);
+
+		if (bInInteraction)
+		{
+			// Camera follows starting: cache cursor position
+			if (bCameraFollowsMovement)
+			{
+				CacheCursorPosition();
+			}
+
+			// Camera follows ends: restore cursor position
+			if (!bCameraFollowsMovement && CurrentMode == EGizmoTransformMode::Translate)
+			{
+				RestoreCursorPosition();
+			}
+		}
+	}
+}
+
 void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& ReleasePos)
 {
 	ensureMsgf(false, TEXT("OnClickRelease without a boolean argument is a member of IClickDragBehaviorTarget. It should not be used as this class uses ISingleClickAndDragBehaviorTarget instead."));
@@ -4531,6 +4701,12 @@ void UEditorTRSGizmo::BeginTransformEditSequence()
 	CurrentTransform = StartTransform;
 
 	UE_LOG(LogTransformGizmo, Verbose, TEXT("StartTransform.Scale: %.1f"), StartTransform.GetScale3D().X);
+
+	// Camera follows starting: cache cursor position
+	if (bCameraFollowsMovement)
+	{
+		CacheCursorPosition();
+	}
 }
 
 void UEditorTRSGizmo::EndTransformEditSequence()
@@ -4604,12 +4780,10 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	InteractionScreenObjectPos2D = GizmoViewContext->WorldToPixel(InteractionPlanarOrigin);
 
 	// indirect manipulation uses a 2D approach instead as there's no guarantee to intersect a plane
-	if (bIndirectManipulation)
+	// When using shift + drag we also use indirect manipulation
+	if (bIndirectManipulation || CameraFollowsMovement())
 	{
-		InteractionScreenCurrPos = PressPos.ScreenPosition;
-		StartRotation = CurrentRotation = GetActiveTransform().GetRotation();
-		bInInteraction = true;
-		SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
+		InitializeScreenSpaceTranslate(PressPos);
 	}
 	else
 	{
@@ -4825,6 +4999,26 @@ FTransform UEditorTRSGizmo::GetActiveTransform() const
 	return FTransform();
 }
 
+void UEditorTRSGizmo::CacheCursorPosition()
+{
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	{
+		CachedCursorPosition.X = EditorViewportClient->Viewport->GetMouseX();
+		CachedCursorPosition.Y = EditorViewportClient->Viewport->GetMouseY();
+	}
+}
+
+void UEditorTRSGizmo::RestoreCursorPosition() const
+{
+	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	{
+		if (FViewport* const Viewport = EditorViewportClient->Viewport)
+		{
+			Viewport->SetMouse(CachedCursorPosition.X, CachedCursorPosition.Y);
+		}
+	}
+}
+
 EToolContextCoordinateSystem UEditorTRSGizmo::GetCurrentPartCoordinateSystem() const
 {
 	// Add exceptions here to the general rule of using the gizmo coordinate system
@@ -4840,45 +5034,16 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragTranslateAxisName);
 
-	// indirect manipulation uses a 2D projection approach instead of plane intersection
+	// Drag Translate needs to be reset (e.g. Camera Shift + Drag on/off while dragging)
+	if (bResetDragTranslate)
+	{
+		ResetDragTranslate(DragPos);
+		bResetDragTranslate = false;
+	}
+
 	if (bIndirectManipulation)
 	{
-		const FVector2D PreviousScreenPos = InteractionScreenCurrPos;
-		const FVector2D DragDir = DragPos.ScreenPosition - PreviousScreenPos;
-
-		FVector2D XAxisDir = FVector2D::ZeroVector;
-		FVector2D YAxisDir = FVector2D::ZeroVector;
-		FVector2D ZAxisDir = FVector2D::ZeroVector;
-
-		const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), true);
-
-		if (Interaction.TranslateInteraction.Direction.IsSet())
-		{
-			FVector2D ScreenDirectionToUse = Interaction.TranslateInteraction.Direction.GetValue() * FVector2D(1,- 1);
-			XAxisDir = ScreenDirectionToUse;
-			YAxisDir = ScreenDirectionToUse;
-			ZAxisDir = ScreenDirectionToUse;
-		}
-		else
-		{
-			XAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::XAxisVector, CurrentTransform);
-			YAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::YAxisVector, CurrentTransform);
-			ZAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
-		}
-
-		FVector Delta((GetInteractionAxisList() == EAxisList::X) ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
-					  (GetInteractionAxisList() == EAxisList::Y) ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
-					  (GetInteractionAxisList() == EAxisList::Z) ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
-		Delta = CurrentRotation * Delta;
-
-		FTransform CurrentTransformCopy = GetActiveTransform();
-		CurrentTransformCopy.AddToTranslation(Delta);
-
-		SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
-
-		ApplyTranslateDelta(Delta);
-
-		InteractionScreenCurrPos = Delta.IsNearlyZero() ? PreviousScreenPos : DragPos.ScreenPosition;
+		ApplyScreenSpaceTranslate(DragPos);
 	}
 	else
 	{
@@ -4898,18 +5063,7 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 			CurrentTransformCopy.AddToTranslation(Delta);
 
 			SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
-
-			const FTransform CameraTransform(GizmoViewContext->GetViewMatrix());
-			const FVector DeltaBeforeCameraMove = CameraTransform.InverseTransformPosition(Delta);
-
 			ApplyTranslateDelta(Delta);
-
-			const FTransform NewCameraTr(GizmoViewContext->GetViewMatrix());
-			const FVector DeltaAfterCameraMove = NewCameraTr.InverseTransformPosition(Delta);
-			// Compute DeltaCam: this is used to compensate for potential camera movement which might happen during ApplyTranslateDelta.
-			// Should be zero vector for most drag operations.
-			const FVector DeltaCam = DeltaAfterCameraMove - DeltaBeforeCameraMove;
-			Delta += DeltaCam;
 
 			// Re-use Delta here, as it's already been applied (so any invalid value returned here has no effect)
 			FVector TranslateDeltaFromStart = InteractionPlanarCurrPoint - InteractionPlanarStartPoint;
@@ -4951,12 +5105,20 @@ void UEditorTRSGizmo::OnClickReleaseTranslateAxis(const FInputDeviceRay& InRelea
 		}
     }
 
+	bIndirectManipulation = false;
 	bInInteraction = false;
 }
 
 void UEditorTRSGizmo::OnClickPressTranslatePlanar(const FInputDeviceRay& PressPos)
 {
-	OnClickPressPlanar(PressPos);
+	if (CameraFollowsMovement())
+	{
+		InitializeScreenSpaceTranslate(PressPos);
+	}
+	else
+	{
+		OnClickPressPlanar(PressPos);
+	}
 
 	if (TranslateGroupElement)
 	{
@@ -4968,44 +5130,52 @@ void UEditorTRSGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragTranslatePlanarName);
 
-	FVector::FReal HitDepth;
-	if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
+	// Drag Translate needs to be reset (e.g. Camera Shift + Drag on/off while dragging)
+	if (bResetDragTranslate)
 	{
-		const FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
-		FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
+		ResetDragTranslate(DragPos);
+		bResetDragTranslate = false;
+	}
 
-		FTransform CurrentTransformCopy = GetActiveTransform();
-		CurrentTransformCopy.AddToTranslation(Delta);
-
-		SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
-
-		const FTransform CameraTransform(GizmoViewContext->GetViewMatrix());
-		const FVector DeltaBeforeCameraMove = CameraTransform.InverseTransformPosition(Delta);
-
-		ApplyTranslateDelta(Delta);
-
-		const FTransform NewCameraTr(GizmoViewContext->GetViewMatrix());
-		const FVector DeltaAfterCameraMove = NewCameraTr.InverseTransformPosition(Delta);
-		// Compute DeltaCam: this is used to compensate for potential camera movement which might happen during ApplyTranslateDelta.
-		// Should be zero vector for most drag operations.
-		const FVector DeltaCam = DeltaAfterCameraMove - DeltaBeforeCameraMove;
-		Delta += DeltaCam;
-
-		// Update cached transform
-		CurrentTransform = GetActiveTransform();
-
-		if (TranslateGroupElement)
+	if (bIndirectManipulation)
+	{
+		ApplyScreenSpaceTranslate(DragPos);
+	}
+	else
+	{
+		FVector::FReal HitDepth;
+		if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
 		{
-			UpdateTranslateDelta();
-		}
+			const FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
+			FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
 
-		InteractionPlanarCurrPoint += Delta;
+			FTransform CurrentTransformCopy = GetActiveTransform();
+			CurrentTransformCopy.AddToTranslation(Delta);
 
-		// Update Debug
-		if (GizmoLocals::DoDebugDraw())
-		{
-			DebugData.InteractionCurrent.SetLocation(InteractionPlanarCurrPoint);
+			SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
+			ApplyTranslateDelta(Delta);
+
+			// Update cached transform
+			CurrentTransform = GetActiveTransform();
+
+			if (TranslateGroupElement)
+			{
+				UpdateTranslateDelta();
+			}
+
+			InteractionPlanarCurrPoint += Delta;
+
+			// Update Debug
+			if (GizmoLocals::DoDebugDraw())
+			{
+				DebugData.InteractionCurrent.SetLocation(InteractionPlanarCurrPoint);
+			}
 		}
+	}
+
+	if (TranslateGroupElement)
+	{
+		UpdateTranslateDelta();
 	}
 }
 
@@ -5026,6 +5196,7 @@ void UEditorTRSGizmo::OnClickReleaseTranslatePlanar(const FInputDeviceRay& InRel
 		}
 	}
 
+	bIndirectManipulation = false;
 	bInInteraction = false;
 }
 
@@ -5044,7 +5215,14 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceTranslate(const FInputDeviceRay& Pr
 		BeginTranslateDelta();
 	}
 
-	OnClickPressPlanar(PressPos);
+	if (CameraFollowsMovement())
+	{
+		InitializeScreenSpaceTranslate(PressPos);
+	}
+	else
+	{
+		OnClickPressPlanar(PressPos);
+	}
 }
 
 void UEditorTRSGizmo::OnClickDragScreenSpaceTranslate(const FInputDeviceRay& DragPos)
@@ -5076,6 +5254,7 @@ void UEditorTRSGizmo::OnClickReleaseScreenSpaceTranslate(const FInputDeviceRay& 
 		}
 	}
 
+	bIndirectManipulation = false;
 	bInInteraction = false;
 }
 

@@ -78,8 +78,6 @@ public:
 	 */
 	bool bIsMouseLooking;
 
-	/**
-	 * Can be used by Editor Viewport Client in case camera needs to move together with gizmo dragged selection (e.g. see FLevelEditorViewportClient::InputWidgetDelta)
-	 */
+	UE_DEPRECATED(5.8, "FEditorViewportClient::TranslateViewportCamera can be used to translate the camera when needed.")
 	bool bCameraFollowsGizmo;
 };

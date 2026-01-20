@@ -1699,6 +1699,11 @@ public:
 		return ViewportNavigationHelper;
 	}
 
+	/**
+	 * Translates the viewport camera by the specified amount.
+	 */
+	UNREALED_API void TranslateViewportCamera(const FVector& InTranslation);
+
 protected:
 	/** Invalidates the viewport widget (if valid) to register its active timer */
 	UNREALED_API void InvalidateViewportWidget();
