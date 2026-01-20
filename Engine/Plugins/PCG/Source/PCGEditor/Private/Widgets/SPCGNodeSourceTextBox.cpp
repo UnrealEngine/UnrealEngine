@@ -436,7 +436,7 @@ void SPCGNodeSourceTextBox::OnToggleComment() const
 	{
 		// Automatically go to the next line if there is no selection
 		int32 LineIndex = CursorLocation.GetLineIndex() + 1;
-		if (LineIndex < Text->GetTextLineCount())
+		if (LineIndex < const_cast<const SMultiLineEditableText*>(Text.Get())->GetTextLineCount())
 		{
 			FString Line;
 			Text->GetTextLine(LineIndex, Line);

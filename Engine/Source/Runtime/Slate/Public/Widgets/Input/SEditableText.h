@@ -19,13 +19,13 @@
 #include "Framework/Text/TextLayout.h"
 #include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Widgets/Text/ISlateEditableTextWidget.h"
+#include "Widgets/Text/SlateEditableTextLayout.h"
 
 class FActiveTimerHandle;
 class FArrangedChildren;
 class FChildren;
 class FPaintArgs;
 class FPlainTextLayoutMarshaller;
-class FSlateEditableTextLayout;
 class FSlateWindowElementList;
 class IBreakIterator;
 struct FTextLocation;
@@ -34,11 +34,18 @@ enum class ETextShapingMethod : uint8;
 
 DECLARE_DELEGATE_TwoParams(FOnCursorMovedWithSelection, const FTextLocation&, const FTextSelection&);
 
+template <>
+struct TWidgetTypeTraits<class SEditableText>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Editable text widget
  */
 class SEditableText : public SWidget, public ISlateEditableTextWidget
 {
+	SLATE_DECLARE_WIDGET_API(SEditableText, SWidget, SLATE_API)
 public:
 	SLATE_BEGIN_ARGS( SEditableText )
 		: _Text()
@@ -203,9 +210,6 @@ public:
 	/** Constructor */
 	SLATE_API SEditableText();
 
-	/** Destructor */
-	SLATE_API ~SEditableText();
-
 	/**
 	 * Construct this widget
 	 *
@@ -218,7 +222,7 @@ public:
 	 *
 	 * @param  InNewText  The new text
 	 */
-	SLATE_API void SetText( const TAttribute< FText >& InNewText );
+	SLATE_API void SetText(TAttribute<FText> InNewText);
 	
 	/**
 	 * Returns the text string
@@ -238,47 +242,50 @@ public:
 	SLATE_API bool SetEditableText(const FText& InNewText);
 
 	/** See the HintText attribute */
-	SLATE_API void SetHintText( const TAttribute< FText >& InHintText );
+	SLATE_API void SetHintText(TAttribute<FText> InHintText);
 	
 	/** Get the text that appears when there is no text in the text box */
 	SLATE_API FText GetHintText() const;
 	
 	/** Sets the hint text opacity */
-	SLATE_API void SetHintTextOpacity(const TAttribute<float>& InHintTextOpacity);
+	SLATE_API void SetHintTextOpacity(TAttribute<float> InHintTextOpacity);
 	
 	/** Get the hint text opacity */
 	SLATE_API float GetHintTextOpacity() const;
 
 	/** Set the text that is currently being searched for (if any) */
-	SLATE_API void SetSearchText(const TAttribute<FText>& InSearchText);
+	SLATE_API void SetSearchText(TAttribute<FText> InSearchText);
 
 	/** Get the text that is currently being searched for (if any) */
 	SLATE_API FText GetSearchText() const;
 
 	/** See the IsReadOnly attribute */
-	SLATE_API void SetIsReadOnly( TAttribute< bool > InIsReadOnly );
+	SLATE_API void SetIsReadOnly(TAttribute<bool> InIsReadOnly);
 	
 	/** See the IsPassword attribute */
-	SLATE_API void SetIsPassword( TAttribute< bool > InIsPassword );
+	SLATE_API void SetIsPassword(TAttribute<bool> InIsPassword);
 	
 	/** See the ColorAndOpacity attribute */
 	SLATE_API void SetColorAndOpacity(TAttribute<FSlateColor> Color);
 
+	/** See the BackgroundImageSelected attribute */
+	SLATE_API void SetBackgroundImageSelected(TAttribute<const FSlateBrush*> InBackgroundImageSelected);
+
 	/** See the AllowContextMenu attribute */
-	SLATE_API void SetAllowContextMenu(const TAttribute< bool >& InAllowContextMenu);
+	SLATE_API void SetAllowContextMenu(TAttribute<bool> InAllowContextMenu);
 
 	/** See the EnableIntegratedKeyboard attribute */
-	SLATE_API void SetEnableIntegratedKeyboard(const TAttribute< bool >& InEnableIntegratedKeyboard);
+	SLATE_API void SetEnableIntegratedKeyboard(TAttribute<bool> InEnableIntegratedKeyboard);
 
 	/** Set the VirtualKeyboardDismissAction attribute */
-	SLATE_API void SetVirtualKeyboardDismissAction(TAttribute< EVirtualKeyboardDismissAction > InVirtualKeyboardDismissAction);
+	SLATE_API void SetVirtualKeyboardDismissAction(TAttribute<EVirtualKeyboardDismissAction> InVirtualKeyboardDismissAction);
 
 	/**
 	 * Sets the font used to draw the text
 	 *
 	 * @param  InNewFont	The new font to use
 	 */
-	SLATE_API void SetFont(const TAttribute< FSlateFontInfo >& InNewFont);
+	SLATE_API void SetFont(TAttribute<FSlateFontInfo> InNewFont);
 
 	/** Gets the font used to draw the text. */
 	SLATE_API FSlateFontInfo GetFont() const;
@@ -286,7 +293,7 @@ public:
 	/**
 	 * Sets the text style used to draw the text
 	 *
-	 * @param  NewTextStyle	The new text style to use
+	 * @param  InNewTextStyle	The new text style to use
 	 */
 	SLATE_API void SetTextStyle( const FEditableTextStyle& InNewTextStyle );
 
@@ -303,52 +310,53 @@ public:
 	 *
 	 * @param  InMinDesiredWidth	The minimum width
 	 */
-	SLATE_API void SetMinDesiredWidth(const TAttribute<float>& InMinDesiredWidth);
+	SLATE_API void SetMinDesiredWidth(TAttribute<float> InMinDesiredWidth);
 
 	/**
 	 * Workaround as we loose focus when the auto completion closes.
 	 *
 	 * @param  InIsCaretMovedWhenGainFocus	Workaround
 	 */
-	SLATE_API void SetIsCaretMovedWhenGainFocus(const TAttribute<bool>& InIsCaretMovedWhenGainFocus);
+	SLATE_API void SetIsCaretMovedWhenGainFocus(TAttribute<bool> InIsCaretMovedWhenGainFocus);
 
 	/**
 	 * Sets whether to select all text when the user clicks to give focus on the widget
 	 *
 	 * @param  InSelectAllTextWhenFocused	Select all text when the user clicks?
 	 */
-	SLATE_API void SetSelectAllTextWhenFocused(const TAttribute<bool>& InSelectAllTextWhenFocused);
+	SLATE_API void SetSelectAllTextWhenFocused(TAttribute<bool> InSelectAllTextWhenFocused);
 
 	/**
 	 * Sets whether to allow the user to back out of changes when they press the escape key
 	 *
 	 * @param  InRevertTextOnEscape			Allow the user to back out of changes?
 	 */
-	SLATE_API void SetRevertTextOnEscape(const TAttribute<bool>& InRevertTextOnEscape);
+	SLATE_API void SetRevertTextOnEscape(TAttribute<bool> InRevertTextOnEscape);
 
 	/**
 	 * Sets whether to clear keyboard focus when pressing enter to commit changes
 	 *
 	 * @param  InClearKeyboardFocusOnCommit		Clear keyboard focus when pressing enter?
 	 */
-	SLATE_API void SetClearKeyboardFocusOnCommit(const TAttribute<bool>& InClearKeyboardFocusOnCommit);
+	SLATE_API void SetClearKeyboardFocusOnCommit(TAttribute<bool> InClearKeyboardFocusOnCommit);
 
 	/**
 	 * Sets whether to select all text when pressing enter to commit changes
 	 *
 	 * @param  InSelectAllTextOnCommit		Select all text when pressing enter?
 	 */
-	SLATE_API void SetSelectAllTextOnCommit(const TAttribute<bool>& InSelectAllTextOnCommit);
+	SLATE_API void SetSelectAllTextOnCommit(TAttribute<bool> InSelectAllTextOnCommit);
 
 	/**
 	 * Sets whether to select word on the mouse double click
 	 *
 	 * @param  InSelectWordOnMouseDoubleClick		Select word on the mouse double click
 	 */
-	SLATE_API void SetSelectWordOnMouseDoubleClick(const TAttribute<bool>& InSelectWordOnMouseDoubleClick);
+	SLATE_API void SetSelectWordOnMouseDoubleClick(TAttribute<bool> InSelectWordOnMouseDoubleClick);
 
 	/** See Justification attribute */
-	SLATE_API void SetJustification(const TAttribute<ETextJustify::Type>& InJustification);
+	SLATE_API void SetJustification(TAttribute<ETextJustify::Type> InJustification);
+
 	/**
 	 * Sets the OnKeyCharHandler to provide first chance handling of the OnKeyChar event
 	 *
@@ -356,7 +364,7 @@ public:
 	 */
 	void SetOnKeyCharHandler(FOnKeyChar InOnKeyCharHandler)
 	{
-		OnKeyCharHandler = InOnKeyCharHandler;
+		OnKeyCharHandler = MoveTemp(InOnKeyCharHandler);
 	}
 
 	/**
@@ -366,7 +374,7 @@ public:
 	 */
 	void SetOnKeyDownHandler(FOnKeyDown InOnKeyDownHandler)
 	{
-		OnKeyDownHandler = InOnKeyDownHandler;
+		OnKeyDownHandler = MoveTemp(InOnKeyDownHandler);
 	}
 
 	/** See TextShapingMethod attribute */
@@ -376,7 +384,7 @@ public:
 	SLATE_API void SetTextFlowDirection(const TOptional<ETextFlowDirection>& InTextFlowDirection);
 
 	/** Sets the overflow policy for this text block */
-	SLATE_API void SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy);
+	SLATE_API void SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy);
 
 	/** Sets the paint policy to use for text if the font faces are still async loading. */
 	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
@@ -443,7 +451,7 @@ protected:
 	SLATE_API virtual FReply OnMouseMove( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
 	SLATE_API virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
 	SLATE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
-	SLATE_API virtual const FSlateBrush* GetFocusBrush() const;
+	SLATE_API virtual const FSlateBrush* GetFocusBrush() const override;
 	SLATE_API virtual bool IsInteractable() const override;
 	SLATE_API virtual bool ComputeVolatility() const override;
 #if WITH_ACCESSIBILITY
@@ -487,31 +495,75 @@ protected:
 	SLATE_API virtual void OnTextChanged(const FText& InText) override;
 	SLATE_API virtual void OnTextCommitted(const FText& InText, const ETextCommit::Type InTextAction) override;
 	SLATE_API virtual void OnCursorMoved(const FTextLocation& InLocation) override;
-	SLATE_API virtual float UpdateAndClampHorizontalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisiblityOverride) override;
-	SLATE_API virtual float UpdateAndClampVerticalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisiblityOverride) override;
+	SLATE_API virtual float UpdateAndClampHorizontalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisibilityOverride) override;
+	SLATE_API virtual float UpdateAndClampVerticalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisibilityOverride) override;
 	//~ End ISlateEditableTextWidget Interface
+
+protected:
+	SLATE_API ETextJustify::Type GetJustification() const;
+
+	TSlateAttributeRef<FSlateFontInfo> GetFontOverrideAttribute() const
+	{
+		return TSlateAttributeRef<FSlateFontInfo>{SharedThis(this), FontOverrideAttribute};
+	}
+
+	SLATE_API FSlateColor GetColorAndOpacity() const;
+	TSlateAttributeRef<FSlateColor> GetColorAndOpacityAttribute() const
+	{
+		return TSlateAttributeRef<FSlateColor>{SharedThis(this), ColorAndOpacityAttribute};
+	}
+
+	SLATE_API const FSlateBrush* GetBackgroundImageSelected() const;
+	TSlateAttributeRef<const FSlateBrush*> GetBackgroundImageSelectedAttribute() const
+	{
+		return TSlateAttributeRef<const FSlateBrush*>{SharedThis(this), BackgroundImageSelectedAttribute};
+	}
+
+	TSlateAttributeRef<bool> GetIsPasswordAttribute() const
+	{
+		return TSlateAttributeRef<bool>{SharedThis(this), bIsPasswordAttribute};
+	}
+
+	SLATE_API float GetMinDesiredWidth() const;
+	TSlateAttributeRef<float> GetMinDesiredWidthAttribute() const
+	{
+		return TSlateAttributeRef<float>{SharedThis(this), MinDesiredWidthAttribute};
+	}
 
 protected:
 	/** Text marshaller used by the editable text layout */
 	TSharedPtr<FPlainTextLayoutMarshaller> PlainTextMarshaller;
 
+#if WITH_EDITORONLY_DATA
 	/** The text layout that deals with the editable text */
+	UE_DEPRECATED(5.8, "Use SlateEditableTextLayout, this variable will never be set.")
 	TUniquePtr<FSlateEditableTextLayout> EditableTextLayout;
+#endif
+	/** The text layout that deals with the editable text */
+	FSlateEditableTextLayout SlateEditableTextLayout;
 
+#if WITH_EDITORONLY_DATA
 	/** The font used to draw the text */
-	TAttribute<FSlateFontInfo> Font;
+	UE_DEPRECATED(5.8, "Use SetFont / GetFont / GetFontOverrideAttribute")
+	TSlateDeprecatedTAttribute<FSlateFontInfo> Font;
 
 	/** Text color and opacity */
-	TAttribute<FSlateColor> ColorAndOpacity;
+	UE_DEPRECATED(5.8, "Use SetColorAndOpacity / GetColorAndOpacity / GetColorAndOpacityAttribute")
+	TSlateDeprecatedTAttribute<FSlateColor> ColorAndOpacity;
 
 	/** Background image for the selected text */
-	TAttribute<const FSlateBrush*> BackgroundImageSelected;
+	UE_DEPRECATED(5.8, "Use SetBackgroundImageSelected / GetBackgroundImageSelected / GetBackgroundImageSelectedAttribute")
+	TSlateDeprecatedTAttribute<const FSlateBrush*> BackgroundImageSelected;
+#endif
 
 	/** Sets whether this text box can actually be modified interactively by the user */
 	TAttribute<bool> bIsReadOnly;
 
+#if WITH_EDITORONLY_DATA
 	/** Sets whether this text box is for storing a password */
-	TAttribute<bool> bIsPassword;
+	UE_DEPRECATED(5.8, "Use SetIsPassword / IsTextPassword / GetIsPasswordAttribute")
+	TSlateDeprecatedTAttribute<bool> bIsPassword;
+#endif
 
 	/** Workaround as we loose focus when the auto completion closes. */
 	TAttribute<bool> bIsCaretMovedWhenGainFocus;
@@ -555,8 +607,11 @@ protected:
 	/** Called whenever the user's selection and/or cursor position of the text has changed. */
 	FOnCursorMovedWithSelection OnCursorMovedWithSelectionCallback;
 
+#if WITH_EDITORONLY_DATA
 	/** Prevents the editable text from being smaller than desired in certain cases (e.g. when it is empty) */
-	TAttribute<float> MinDesiredWidth;
+	UE_DEPRECATED(5.8, "Use SetMinDesiredWidth / GetMinDesiredWidth / GetMinDesiredWidthAttribute")
+	TSlateDeprecatedTAttribute<float> MinDesiredWidth;
+#endif
 
 	/** Menu extender for right-click context menu */
 	TSharedPtr<FExtender> MenuExtender;
@@ -576,12 +631,31 @@ protected:
 	/** The type of virtual keyboard to use for editing this text on mobile */
 	TAttribute<EKeyboardType> VirtualKeyboardType;
 
-	/** Additional options used by the virtual keyboard summoned by this widget */
-	FVirtualKeyboardOptions VirtualKeyboardOptions;
-
 	/** The type of event that will trigger the display of the virtual keyboard */
 	TAttribute<EVirtualKeyboardTrigger> VirtualKeyboardTrigger;
 
 	/** The message action to take when the virtual keyboard is dismissed by the user */
 	TAttribute<EVirtualKeyboardDismissAction> VirtualKeyboardDismissAction;
+
+	/** Additional options used by the virtual keyboard summoned by this widget */
+	FVirtualKeyboardOptions VirtualKeyboardOptions;
+
+private:
+	/** The font used to draw the text */
+	TSlateAttribute<FSlateFontInfo> FontOverrideAttribute;
+	bool bIsFontOverrideAttrSet = false;
+
+	/** Text color and opacity */
+	TSlateAttribute<FSlateColor> ColorAndOpacityAttribute;
+	bool bIsColorAndOpacityAttrSet = false;
+
+	/** Background image for the selected text */
+	TSlateAttribute<const FSlateBrush*> BackgroundImageSelectedAttribute;
+	bool bIsBackgroundImageSelectedAttrSet = false;
+
+	/** Sets whether this text box is for storing a password */
+	TSlateAttribute<bool> bIsPasswordAttribute;
+
+	/** Prevents the editable text from being smaller than desired in certain cases (e.g. when it is empty) */
+	TSlateAttribute<float> MinDesiredWidthAttribute;
 };

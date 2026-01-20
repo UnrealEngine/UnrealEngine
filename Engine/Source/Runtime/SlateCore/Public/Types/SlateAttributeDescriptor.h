@@ -13,6 +13,9 @@
 #include "UObject/NameTypes.h"
 #include "Widgets/InvalidateWidgetReason.h"
 #include "Templates/Identity.h"
+#include "Traits/FunctionParameterType.h"
+#include "Traits/MemberPtrOuter.h"
+#include "Traits/RemoveMemberPtr.h"
 
 #include <type_traits>
 
@@ -22,6 +25,17 @@ class SWidget;
 namespace SlateAttributePrivate
 {
 	enum class ESlateAttributeType : uint8;
+
+	/**
+	 * Find the offset of a member in its class based on a Pointer to Member variable
+	 */
+	template <typename InClassType, typename InMemberType>
+	std::size_t OffsetOfPointerToMember(InMemberType InClassType::* Member)
+	{
+		const InClassType* Object = reinterpret_cast<const InClassType*>(alignof(InClassType));
+		return reinterpret_cast<std::size_t>(&(Object->*Member))
+			- reinterpret_cast<std::size_t>(Object);;
+	}
 }
 
 
@@ -71,6 +85,12 @@ public:
 		{
 		}
 
+		explicit FInvalidateWidgetReasonAttribute(FGetter InGetter)
+			: Reason(EInvalidateWidgetReason::None)
+			, Getter(MoveTemp(InGetter))
+		{
+		}
+
 		bool IsBound() const
 		{
 			return Getter.IsBound();
@@ -86,8 +106,118 @@ public:
 		FGetter Getter;
 	};
 
+	/**
+	 * Adjusted version of FInvalidateWidgetReasonAttribute for Nested Attributes.
+	 * The only difference is the signature of the getter, as we need to pass the PointerToAttributeOwner for a nested attribute
+	 */
+	template<typename PointerToAttributeOwnerType>
+	struct TInvalidateWidgetReasonNestedAttribute : FInvalidateWidgetReasonAttribute
+	{
+		static_assert(std::is_member_pointer_v<PointerToAttributeOwnerType>, "PointerToAttributeOwnerType needs to be a Pointer to Member."); \
+		using WidgetType = TMemberPtrOuter_T<PointerToAttributeOwnerType>;
+		using AttributeOwnerType = TRemoveMemberPtr_T<PointerToAttributeOwnerType>;
+
+		// using "not checked" delegate to disable race detection. This delegate is used in a static (FSlateWidgetClassData) and will be destructed after the tls array used in the race detection code (which will result in a use after free).
+		using FNestedGetter = TDelegate<EInvalidateWidgetReason(const SWidget&, const AttributeOwnerType&), FNotThreadSafeNotCheckedDelegateUserPolicy>;
+		using FNestedGetterTyped = TDelegate<EInvalidateWidgetReason(const WidgetType&, const AttributeOwnerType&), FNotThreadSafeNotCheckedDelegateUserPolicy>;
+
+
+		TInvalidateWidgetReasonNestedAttribute(const TInvalidateWidgetReasonNestedAttribute&) = default;
+		TInvalidateWidgetReasonNestedAttribute(TInvalidateWidgetReasonNestedAttribute&&) = default;
+		TInvalidateWidgetReasonNestedAttribute& operator=(const TInvalidateWidgetReasonNestedAttribute&) = default;
+		TInvalidateWidgetReasonNestedAttribute& operator=(TInvalidateWidgetReasonNestedAttribute&&) = default;
+
+		/** Default constructor. */
+		using FInvalidateWidgetReasonAttribute::FInvalidateWidgetReasonAttribute;
+
+		explicit TInvalidateWidgetReasonNestedAttribute(PointerToAttributeOwnerType InPointerToAttributeOwner, EInvalidateWidgetReason InReason)
+			: FInvalidateWidgetReasonAttribute(InReason)
+		{
+		}
+
+		template<typename... PayloadTypes>
+		explicit TInvalidateWidgetReasonNestedAttribute(PointerToAttributeOwnerType InPointerToAttributeOwner, TIdentity_T<typename FNestedGetter::template TFuncPtr<PayloadTypes...>> InFuncPtr, PayloadTypes&&... InputPayload)
+			: FInvalidateWidgetReasonAttribute(
+				FGetter::CreateStatic(
+					InvalidateWidgetReasonConverter,
+					FNestedGetter::CreateStatic(InFuncPtr, Forward<PayloadTypes>(InputPayload)...),
+					InPointerToAttributeOwner
+				))
+		{
+		}
+
+		template<typename... PayloadTypes, typename U = std::enable_if<!std::is_same_v<WidgetType, SWidget>>::type>
+		explicit TInvalidateWidgetReasonNestedAttribute(PointerToAttributeOwnerType InPointerToAttributeOwner, TIdentity_T<typename FNestedGetterTyped::template TFuncPtr<PayloadTypes...>> InFuncPtr, PayloadTypes&&... InputPayload)
+			: FInvalidateWidgetReasonAttribute(
+				FGetter::CreateStatic(
+					InvalidateWidgetReasonConverter,
+					FNestedGetterTyped::CreateStatic(InFuncPtr, Forward<PayloadTypes>(InputPayload)...),
+					InPointerToAttributeOwner
+				))
+		{
+		}
+
+		template<typename LambdaType, typename... PayloadTypes>
+		explicit TInvalidateWidgetReasonNestedAttribute(PointerToAttributeOwnerType InPointerToAttributeOwner, LambdaType&& InCallable, PayloadTypes&&... InputPayload)
+			: FInvalidateWidgetReasonAttribute(
+				CreateNestedGetterLambda(InPointerToAttributeOwner, Forward<LambdaType>(InCallable), Forward<PayloadTypes>(InputPayload)...)
+			)
+		{
+		}
+
+	private:
+		template<typename LambdaType, typename... PayloadTypes>
+		FGetter CreateNestedGetterLambda(PointerToAttributeOwnerType InPointerToAttributeOwner, LambdaType&& InCallable, PayloadTypes&&... InputPayload)
+		{
+			using LambdaOperatorType = decltype(&LambdaType::operator());
+			static_assert(std::is_same_v<TFunctionParameterType_T<TRemoveMemberPtr_T<LambdaOperatorType>, 1>, const AttributeOwnerType&>, "The second argument of the lambda needs to be 'const AttributeOwnerType&'");
+
+			if constexpr (std::is_same_v<TFunctionParameterType_T<TRemoveMemberPtr_T<LambdaOperatorType>, 0>, const SWidget&>)
+			{
+				return FGetter::CreateStatic(
+					InvalidateWidgetReasonConverter,
+					FNestedGetter::CreateLambda(Forward<LambdaType>(InCallable), Forward<PayloadTypes>(InputPayload)...),
+					InPointerToAttributeOwner
+				);
+			}
+			else
+			{
+				static_assert(std::is_same_v<TFunctionParameterType_T<TRemoveMemberPtr_T<LambdaOperatorType>, 0>, const WidgetType&>, "The first argument of the lambda needs to be either 'const SWidget&' or 'const WidgetType&'");
+				return FGetter::CreateStatic(
+					InvalidateWidgetReasonTypedConverter,
+					FNestedGetterTyped::CreateLambda(Forward<LambdaType>(InCallable), Forward<PayloadTypes>(InputPayload)...),
+					InPointerToAttributeOwner
+				);
+			}
+		}
+
+		static EInvalidateWidgetReason InvalidateWidgetReasonConverter(const SWidget& Widget, FNestedGetter Getter, PointerToAttributeOwnerType InPointerToAttributeOwner)
+		{
+			return Getter.Execute(Widget, static_cast<const WidgetType&>(Widget).*InPointerToAttributeOwner);
+		}
+		static EInvalidateWidgetReason InvalidateWidgetReasonTypedConverter(const SWidget& Widget, FNestedGetterTyped Getter, PointerToAttributeOwnerType InPointerToAttributeOwner)
+		{
+			return Getter.Execute(static_cast<const WidgetType&>(Widget), static_cast<const WidgetType&>(Widget).*InPointerToAttributeOwner);
+		}
+	};
+
 	// using "not checked" delegate to disable race detection. This delegate is used in a static (FSlateWidgetClassData) and will be destructed after the tls array used in the race detection code (which will result in a use after free).
 	using FAttributeValueChangedDelegate = TDelegate<void(SWidget&), FNotThreadSafeNotCheckedDelegateUserPolicy>;
+
+	/**
+	 * A delegate similar to FAttributeValueChangedDelegate but for nested attributes.
+	 * The main difference is that a reference to the object owning the nested attribute is also passed as an argument.
+	 */
+	template<typename PointerToAttributeOwnerType>
+	using TNestedAttributeValueChangedDelegate = TDelegate<void(SWidget&, TRemoveMemberPtr_T<PointerToAttributeOwnerType>&), FNotThreadSafeNotCheckedDelegateUserPolicy>;
+	/**
+	 * A delegate similar to FAttributeValueChangedDelegate but for nested attributes.
+	 * The main difference is that a reference to the object owning the nested attribute is also passed as an argument.
+	 * This templated version already converts the owning widget to the right type.
+	 */
+	template<typename PointerToAttributeOwnerType>
+	using TNestedAttributeValueChangedDelegateTyped = TDelegate<void(TMemberPtrOuter_T<PointerToAttributeOwnerType>&, TRemoveMemberPtr_T<PointerToAttributeOwnerType>&), FNotThreadSafeNotCheckedDelegateUserPolicy>;
+
 
 	/** */
 	enum class ECallbackOverrideType
@@ -303,8 +433,124 @@ public:
 			int32 AttributeIndex;
 		};
 
+		/**
+		 * Adjusted version of FAttributeEntry for Nested Attributes.
+		 * The only difference is the signature of OnValueChanged, as we need to pass the PointerToAttributeOwner for a nested attribute
+		 */
+		template<typename PointerToAttributeOwnerType>
+		struct TNestedAttributeEntry
+		{
+			static_assert(std::is_member_pointer_v<PointerToAttributeOwnerType>, "PointerToAttributeOwnerType needs to be a Pointer to Member."); \
+			using WidgetType = TMemberPtrOuter_T<PointerToAttributeOwnerType>;
+			using AttributeOwnerType = TRemoveMemberPtr_T<PointerToAttributeOwnerType>;
+
+			TNestedAttributeEntry(FAttributeEntry&& InEntry, PointerToAttributeOwnerType InPointerToAttributeOwner)
+				: Entry(MoveTemp(InEntry))
+				, PointerToAttributeOwner(InPointerToAttributeOwner)
+			{
+			}
+
+			/**
+			 * Update the attribute after the prerequisite.
+			 * The order is guaranteed but other attributes may be updated in between.
+			 * No order is guaranteed if the prerequisite or this property is updated manually.
+			 */
+			TNestedAttributeEntry& UpdatePrerequisite(FName Prerequisite)
+			{
+				Entry.UpdatePrerequisite(Prerequisite);
+				return *this;
+			}
+
+			/**
+			 * The attribute affect the visibility of the widget.
+			 * We only update the attributes that can change the visibility of the widget when the widget is collapsed.
+			 * Attributes that affect visibility must have the Visibility attribute as a Prerequisite or the Visibility attribute must have it as a Prerequisite.
+			 */
+			TNestedAttributeEntry& AffectVisibility()
+			{
+				Entry.AffectVisibility();
+				return *this;
+			}
+
+			/**
+			 * Notified when the attribute value changed.
+			 * It's preferable that you delay any action to the Tick or Paint function.
+			 * You are not allowed to make changes that would affect the SWidget ChildOrder or its Visibility.
+			 * It will not be called when the SWidget is in its construction phase.
+			 * @see SWidget::IsConstructed
+			 */
+			TNestedAttributeEntry& OnValueChanged(TNestedAttributeValueChangedDelegate<PointerToAttributeOwnerType> Callback)
+			{
+				if (Callback.IsBound())
+				{
+					Entry.OnValueChanged(FAttributeValueChangedDelegate::CreateStatic(OnValueChangedConverter, MoveTemp(Callback), PointerToAttributeOwner));
+				}
+				return *this;
+			}
+			TNestedAttributeEntry& OnValueChanged(TNestedAttributeValueChangedDelegateTyped<PointerToAttributeOwnerType> Callback)
+			{
+				if (Callback.IsBound())
+				{
+					Entry.OnValueChanged(FAttributeValueChangedDelegate::CreateStatic(OnValueChangedConverter, MoveTemp(Callback), PointerToAttributeOwner));
+				}
+				return *this;
+			}
+
+			template<typename... VarTypes>
+			TNestedAttributeEntry& OnValueChanged_Static(TIdentity_T<typename TNestedAttributeValueChangedDelegate<PointerToAttributeOwnerType>::template TFuncPtr<VarTypes...>> InFunc, VarTypes... Vars)
+			{
+				return OnValueChanged(TNestedAttributeValueChangedDelegate<PointerToAttributeOwnerType>::CreateStatic(InFunc, Vars...));
+			}
+			template<typename... VarTypes, typename U = std::enable_if<!std::is_same_v<WidgetType, SWidget>>::type>
+			TNestedAttributeEntry& OnValueChanged_Static(TIdentity_T<typename TNestedAttributeValueChangedDelegateTyped<PointerToAttributeOwnerType>::template TFuncPtr<VarTypes...>> InFunc, VarTypes... Vars)
+			{
+				return OnValueChanged(TNestedAttributeValueChangedDelegateTyped<PointerToAttributeOwnerType>::CreateStatic(InFunc, Vars...));
+			}
+			template<typename LambdaType>
+			TNestedAttributeEntry& OnValueChanged_Lambda(LambdaType&& InFunctor)
+			{
+				using LambdaOperatorType = decltype(&LambdaType::operator());
+				static_assert(std::is_same_v<TFunctionParameterType_T<TRemoveMemberPtr_T<LambdaOperatorType>, 1>, AttributeOwnerType&>, "The second argument of the lambda needs to be 'AttributeOwnerType&'");
+
+				if constexpr (std::is_same_v<TFunctionParameterType_T<TRemoveMemberPtr_T<LambdaOperatorType>, 0>, SWidget&>)
+				{
+					return OnValueChanged(TNestedAttributeValueChangedDelegate<PointerToAttributeOwnerType>::CreateLambda(MoveTemp(InFunctor)));
+				}
+				else
+				{
+					static_assert(std::is_same_v<TFunctionParameterType_T<TRemoveMemberPtr_T<LambdaOperatorType>, 0>, WidgetType&>, "The first argument of the lambda needs to be either 'SWidget&' or 'WidgetType&'");
+					return OnValueChanged(TNestedAttributeValueChangedDelegateTyped<PointerToAttributeOwnerType>::CreateLambda(MoveTemp(InFunctor)));
+				}
+			}
+
+		private:
+			static void OnValueChangedConverter(SWidget& Widget, TNestedAttributeValueChangedDelegate<PointerToAttributeOwnerType> InCallback, PointerToAttributeOwnerType InPointerToAttributeOwner)
+			{
+				InCallback.ExecuteIfBound(Widget, static_cast<WidgetType&>(Widget).*InPointerToAttributeOwner);
+			}
+			static void OnValueChangedConverter(SWidget& Widget, TNestedAttributeValueChangedDelegateTyped<PointerToAttributeOwnerType> InCallback, PointerToAttributeOwnerType InPointerToAttributeOwner)
+			{
+				InCallback.ExecuteIfBound(static_cast<WidgetType&>(Widget), static_cast<WidgetType&>(Widget).*InPointerToAttributeOwner);
+			}
+
+		private:
+			FAttributeEntry Entry;
+			PointerToAttributeOwnerType PointerToAttributeOwner;
+		};
+
 		SLATECORE_API FAttributeEntry AddMemberAttribute(FName AttributeName, OffsetType Offset, const FInvalidateWidgetReasonAttribute& ReasonGetter);
 		SLATECORE_API FAttributeEntry AddMemberAttribute(FName AttributeName, OffsetType Offset, FInvalidateWidgetReasonAttribute&& ReasonGetter);
+
+		template<typename PointerToAttributeOwnerType>
+		TNestedAttributeEntry<PointerToAttributeOwnerType> AddNestedMemberAttribute(PointerToAttributeOwnerType InPointerToAttributeOwner, FName AttributeName, OffsetType Offset, const FInvalidateWidgetReasonAttribute& ReasonGetter)
+		{
+			return TNestedAttributeEntry<PointerToAttributeOwnerType>(AddMemberAttribute(AttributeName, Offset, ReasonGetter), InPointerToAttributeOwner);
+		}
+		template<typename PointerToAttributeOwnerType>
+		TNestedAttributeEntry<PointerToAttributeOwnerType> AddNestedMemberAttribute(PointerToAttributeOwnerType InPointerToAttributeOwner, FName AttributeName, OffsetType Offset, FInvalidateWidgetReasonAttribute&& ReasonGetter)
+		{
+			return TNestedAttributeEntry<PointerToAttributeOwnerType>(AddMemberAttribute(AttributeName, Offset, MoveTemp(ReasonGetter)), InPointerToAttributeOwner);
+		}
 
 		SLATECORE_API FContainerInitializer AddContainer(FName ContainerName, OffsetType Offset);
 
@@ -387,6 +633,29 @@ private:
 
 #define SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(_Initializer, _Property, _Reason) \
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(_Initializer, GET_MEMBER_NAME_CHECKED(PrivateThisType, _Property), _Property, _Reason)
+
+/**
+ * Add a TSlateAttribute nested inside a member of the widget to the descriptor.
+ * @param _Initializer The FSlateAttributeInitializer from the PrivateRegisterAttributes function.
+ * @param _PointerToAttributeOwner	The Pointer to Member of the widget property owning _Property.
+ *									The widget's type is referred below to 'WidgetType' and the member type (owning the property) is referred to 'AttributeOwnerType'
+ * @param _Property The TSlateAttribute property
+ * @param _Reason The EInvalidationWidgetReason or a static function/lambda that takes (const SWidget&, const AttributeOwnerType&) or (const WidgetType&, const AttributeOwnerType&) as arguments, and that returns the invalidation reason.
+ */
+#define SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(_Initializer, _Name, _PointerToAttributeOwner, _Property, _Reason) \
+		static_assert(std::is_member_pointer_v<decltype(_PointerToAttributeOwner)>, "The _PointerToAttributeOwner variable needs to be a Pointer to Member."); \
+		{ \
+			using __AttributeOwnerType = TRemoveMemberPtr_T<decltype(_PointerToAttributeOwner)>; \
+			static_assert(decltype(__AttributeOwnerType::_Property)::template IsNestedAttributeValid<decltype(_PointerToAttributeOwner), decltype(&__AttributeOwnerType::_Property)>(), "_PointerToAttributeOwner needs to be defined inside a widget, and _Property needs to be defined inside _PointerToAttributeOwner"); \
+			static_assert(decltype(__AttributeOwnerType::_Property)::AttributeType == SlateAttributePrivate::ESlateAttributeType::Member, "The SlateProperty is not a TSlateNestedAttribute. Use SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION"); \
+			static_assert(!decltype(__AttributeOwnerType::_Property)::HasDefinedInvalidationReason, "When implementing the SLATE_DECLARE_WIDGET pattern, use TSlateAttribute without the invalidation reason."); \
+			using __ReasonType = decltype(_Reason); \
+			static_assert(!std::is_same_v<__ReasonType, EInvalidateWidgetReason> || FSlateAttributeBase::IsInvalidateWidgetReasonSupported(_Reason), "The invalidation is not supported by the SlateAttribute system."); \
+		}\
+		_Initializer.AddNestedMemberAttribute(_PointerToAttributeOwner, _Name, SlateAttributePrivate::OffsetOfPointerToMember(_PointerToAttributeOwner) + STRUCT_OFFSET(TRemoveMemberPtr_T<decltype(_PointerToAttributeOwner)>, _Property), FSlateAttributeDescriptor::TInvalidateWidgetReasonNestedAttribute{_PointerToAttributeOwner, _Reason})
+
+#define SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(_Initializer, _PointerToAttributeOwner, _Property, _Reason) \
+	SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(_Initializer, GET_MEMBER_NAME_CHECKED(TRemoveMemberPtr_T<decltype(_PointerToAttributeOwner)>, _Property), _PointerToAttributeOwner, _Property, _Reason)
 
 #define SLATE_ADD_PANELCHILDREN_DEFINITION_WITH_NAME(_Initializer, _Name, _Container) \
 		_Initializer.AddContainer(_Name, STRUCT_OFFSET(PrivateThisType, _Container))

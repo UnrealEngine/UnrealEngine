@@ -277,4 +277,5 @@ struct TSlateDeprecatedTAttribute
 #include "Types/Attributes/SlateAttributeContained.inl"
 #include "Types/Attributes/SlateAttributeManaged.inl"
 #include "Types/Attributes/SlateAttributeMember.inl"
+#include "Types/Attributes/SlateAttributeNestedMember.inl"
 // IWYU pragma: end_exports
