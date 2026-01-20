@@ -11,23 +11,44 @@
 #include "TraitInterfaces/IUpdate.h"
 #include "StrafeWarpingTrait.generated.h"
 
+UENUM(BlueprintType)
+enum class EStrafeWarpingFootMode : uint8
+{
+	DoBasicIK,
+	SetIKBoneOnly,
+};
+
 // Small structure to define a simple IK setup for legs
 USTRUCT()
 struct FStrafeWarpFootData
 {
 	GENERATED_BODY()
 
+	// Used for basic IK performed on the node itself
+	// Only required if EStrafeWarpingFootMode is set to `DoBasicIK`
 	// e.g. the thigh bone
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FName LegRoot;
 
+	// Used for basic IK performed on the node itself
+	// Only required if EStrafeWarpingFootMode is set to `DoBasicIK`
 	// e.g. the knee bone
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FName LegMid;
 
+	// This bone is required in all modes
 	// e.g. the foot bone
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FName LegTip;
+
+	// Set this bone to the IK target (in character space)
+	// Can be invalid
+	UPROPERTY(EditAnywhere, Category=Settings)
+	FName IKTargetBone;
+
+	// Used for pole vector calculation. Should be the side of the knee in its local space
+	UPROPERTY(EditAnywhere, Category=Settings)
+	FVector JointSideVector = FVector::ZAxisVector;
 };
 
 USTRUCT(meta = (DisplayName = "Strafe Warping"))
@@ -111,6 +132,9 @@ struct FStrafeWarpingTraitSharedData : public FAnimNextTraitSharedData
 
 	UPROPERTY(EditAnywhere, Category=Settings, meta=(DisplayName="IK Foot Bones"), meta=(Inline, Hidden))
 	TArray<FStrafeWarpFootData> FootData;
+
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(Inline))
+	EStrafeWarpingFootMode FootMode = EStrafeWarpingFootMode::DoBasicIK;
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
