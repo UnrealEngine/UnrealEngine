@@ -323,13 +323,9 @@ namespace UnrealBuildTool
 					using (Timeline.ScopeEvent("Apply XmlConfig"))
 					using (GlobalTracer.Instance.BuildSpan("XmlConfig.ReadConfigFiles()").StartActive())
 					{
-						string XmlConfigMutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex_XmlConfig", FileReference.FromString(Assembly.GetExecutingAssembly().Location));
-						using (GlobalSingleInstanceMutex XmlConfigMutex = new GlobalSingleInstanceMutex(XmlConfigMutexName, true))
-						{
-							FileReference? XmlConfigCache = Arguments.GetFileReferenceOrDefault("-XmlConfigCache=", null);
-							Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFile, false);
-							XmlConfig.ReadConfigFiles(XmlConfigCache, ProjectFile?.Directory, Logger);
-						}
+						FileReference? XmlConfigCache = Arguments.GetFileReferenceOrDefault("-XmlConfigCache=", null);
+						Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFile, false);
+						XmlConfig.ReadConfigFiles(XmlConfigCache, ProjectFile?.Directory, Logger);
 					}
 
 					XmlConfig.ApplyTo(Options);

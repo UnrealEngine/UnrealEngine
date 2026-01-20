@@ -73,6 +73,9 @@ namespace UnrealBuildTool
 		/// <param name="logger">Logger for output</param>
 		public static void ReadConfigFiles(FileReference? overrideCacheFile, DirectoryReference? projectRootDirectory, ILogger logger)
 		{
+			string XmlConfigMutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex_XmlConfig", Unreal.EngineDirectory);
+			using GlobalSingleInstanceMutex XmlConfigMutex = new GlobalSingleInstanceMutex(XmlConfigMutexName, true);
+
 			// Find all the configurable types
 			List<Type> configTypes = FindConfigurableTypes();
 
