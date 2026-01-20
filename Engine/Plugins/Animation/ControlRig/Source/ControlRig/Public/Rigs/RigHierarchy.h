@@ -5439,14 +5439,19 @@ private:
 #endif
 
 	mutable TArray<int32> PoseVersionPerElement;
-	inline int32& GetPoseVersion(int32 InIndex) const
+	inline int32 GetPoseVersion(int32 InIndex) const
 	{
-		if(!PoseVersionPerElement.IsValidIndex(InIndex))
+		if (InIndex > INDEX_NONE)
 		{
-			PoseVersionPerElement.SetNumZeroed(InIndex + 1);
+			if(!PoseVersionPerElement.IsValidIndex(InIndex))
+			{
+				PoseVersionPerElement.SetNumZeroed(InIndex + 1);
+			}
+			return PoseVersionPerElement[InIndex];
 		}
-		return PoseVersionPerElement[InIndex];
+		return INDEX_NONE;
 	}
+	
 	inline void IncrementPoseVersion(int32 InIndex) const
 	{
 		// don't do anything if the pose version array is empty

@@ -2998,7 +2998,7 @@ int32 URigHierarchy::GetPoseVersion(const FRigElementKey& InKey) const
 
 int32 URigHierarchy::GetPoseVersion(const FRigTransformElement* InTransformElement) const
 {
-	return InTransformElement ? GetPoseVersion(InTransformElement->Index) : INDEX_NONE;
+	return InTransformElement && InTransformElement->Index > INDEX_NONE ? GetPoseVersion(InTransformElement->Index) : INDEX_NONE;
 }
 
 FEdGraphPinType URigHierarchy::GetControlPinType(FRigControlElement* InControlElement) const
