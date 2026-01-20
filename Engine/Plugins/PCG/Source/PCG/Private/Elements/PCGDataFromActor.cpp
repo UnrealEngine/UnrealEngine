@@ -381,7 +381,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 			BoundsCheck = [Settings, Bounds, ExecutionSource](const AActor* OtherActor) -> bool
 			{
 				const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, Cast<UPCGComponent>(ExecutionSource)) : FBox(EForceInit::ForceInit);
-				return Bounds.Intersect(OtherActorBounds);
+				return OtherActorBounds.IsValid && Bounds.IsValid && Bounds.Intersect(OtherActorBounds);
 			};
 		}
 
