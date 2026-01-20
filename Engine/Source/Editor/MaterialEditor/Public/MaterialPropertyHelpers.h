@@ -209,6 +209,7 @@ public:
 	static	UE_API FText GetParameterExpressionDescription(UDEditorParameterValue* Parameter, UObject* MaterialEditorInstance);
 	
 	static UE_API FText GetParameterTooltip(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance);
+	static UE_API FText GetParameterTooltip(UDEditorParameterValue* Parameter, UMaterial* Material);
 
 	UE_DEPRECATED(5.8, "Please use the fully typed method instead.")
 	static UE_API FText GetParameterTooltip(UDEditorParameterValue* Parameter, UObject* MaterialEditorInstance);

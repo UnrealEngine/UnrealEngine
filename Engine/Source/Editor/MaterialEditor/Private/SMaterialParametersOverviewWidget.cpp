@@ -96,6 +96,8 @@ void SMaterialParametersOverviewTreeItem::Construct(const FArguments& InArgs, co
 		LeftSideWidget = NodeWidgets.NameWidget.ToSharedRef();
 		RightSideWidget = NodeWidgets.ValueWidget.ToSharedRef();
 
+		LeftSideWidget->SetToolTipText(FMaterialPropertyHelpers::GetParameterTooltip(StackParameterData->Parameter, MaterialEditorInstance->PreviewMaterial));
+
 		RightSidePadding = FMargin(12.0f, 0.0f, 2.0f, 0.0f);	// Match DetailWidgetConstants::RightRowPadding
 	}
 // END PROPERTY
