@@ -2,14 +2,14 @@
 
 #pragma once
 
-#include "Extension/BuildCookRunLaunchExtension.h"
+#include "Extension/BuildCookRunCommandExtension.h"
 
 
 class SCustomLaunchMapListView;
 class SCustomLaunchCultureListView;
 
 
-class FAdvancedCookLaunchExtensionInstance : public ProjectLauncher::FBuildCookRunLaunchExtensionInstance
+class FAdvancedCookLaunchExtensionInstance : public ProjectLauncher::FBuildCookRunCommandExtensionInstance
 {
 public:
 	FAdvancedCookLaunchExtensionInstance( FArgs& InArgs );
@@ -76,7 +76,7 @@ protected:
 };
 
 
-class FAdvancedCookLaunchExtension : public ProjectLauncher::FBuildCookRunLaunchExtension
+class FAdvancedCookLaunchExtension : public ProjectLauncher::FBuildCookRunCommandExtension
 {
 public:
 	virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs ) override;

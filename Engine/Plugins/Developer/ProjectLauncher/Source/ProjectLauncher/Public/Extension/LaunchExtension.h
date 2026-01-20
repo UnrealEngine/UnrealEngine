@@ -431,7 +431,7 @@ namespace ProjectLauncher
 		/**
 		 * Attempt to cast this launch extension to an BuildCookRun launch extension
 		 */
-		virtual class FBuildCookRunLaunchExtension* AsBuildCookRunLaunchExtension() { return nullptr; }
+		virtual class FBuildCookRunCommandExtension* AsBuildCookRunCommandExtension() { return nullptr; }
 
 		/**
 		 * Instantiate all compatible extensions

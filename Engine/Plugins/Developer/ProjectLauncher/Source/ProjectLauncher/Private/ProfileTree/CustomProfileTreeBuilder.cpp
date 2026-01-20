@@ -3,7 +3,7 @@
 #include "ProfileTree/CustomProfileTreeBuilder.h"
 #include "Model/ProjectLauncherModel.h"
 #include "Extension/LaunchExtension.h"
-#include "Extension/BuildCookRunLaunchExtension.h"
+#include "Extension/BuildCookRunCommandExtension.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomProfileTreeBuilder"

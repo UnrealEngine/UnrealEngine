@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Extension/BuildCookRunLaunchExtension.h"
+#include "Extension/BuildCookRunCommandExtension.h"
 #include "Model/ProjectLauncherModel.h"
 #include "Styling/ProjectLauncherStyle.h"
 
-#define LOCTEXT_NAMESPACE "FBuildCookRunLaunchExtensionInstance"
+#define LOCTEXT_NAMESPACE "FBuildCookRunCommandExtensionInstance"
 
 
 namespace ProjectLauncher
@@ -54,22 +54,22 @@ namespace ProjectLauncher
 
 
 
-	FBuildCookRunLaunchExtensionInstance::FBuildCookRunLaunchExtensionInstance( FArgs& InArgs )
+	FBuildCookRunCommandExtensionInstance::FBuildCookRunCommandExtensionInstance( FArgs& InArgs )
 		: FLaunchExtensionInstance(InArgs)
 	{
-		GetProfile()->OnUATCommandAdded().AddRaw( this, &FBuildCookRunLaunchExtensionInstance::OnUATCommandAdded);
-		GetProfile()->OnUATCommandRemoved().AddRaw( this, &FBuildCookRunLaunchExtensionInstance::OnUATCommandRemoved);
+		GetProfile()->OnUATCommandAdded().AddRaw( this, &FBuildCookRunCommandExtensionInstance::OnUATCommandAdded);
+		GetProfile()->OnUATCommandRemoved().AddRaw( this, &FBuildCookRunCommandExtensionInstance::OnUATCommandRemoved);
 
 	}
 
-	FBuildCookRunLaunchExtensionInstance::~FBuildCookRunLaunchExtensionInstance()
+	FBuildCookRunCommandExtensionInstance::~FBuildCookRunCommandExtensionInstance()
 	{
 		BuildCookRunExtensions.Reset();
 		GetProfile()->OnUATCommandAdded().RemoveAll(this );
 		GetProfile()->OnUATCommandRemoved().RemoveAll(this );
 	}
 
-	void FBuildCookRunLaunchExtensionInstance::InternalInitialize()
+	void FBuildCookRunCommandExtensionInstance::InternalInitialize()
 	{
 		FLaunchExtensionInstance::InternalInitialize();
 
@@ -84,7 +84,7 @@ namespace ProjectLauncher
 		}
 	}
 
-	void FBuildCookRunLaunchExtensionInstance::CustomizeTree( FLaunchProfileTreeData& ProfileTreeData )
+	void FBuildCookRunCommandExtensionInstance::CustomizeTree( FLaunchProfileTreeData& ProfileTreeData )
 	{
 		FLaunchExtensionInstance::CustomizeTree(ProfileTreeData);
 
@@ -97,17 +97,17 @@ namespace ProjectLauncher
 		}
 	}
 
-	FString FBuildCookRunLaunchExtensionInstance::GetConfigKeyName( const TCHAR* Name, const ILauncherProfileBuildCookRunRef& BuildCookRun) const
+	FString FBuildCookRunCommandExtensionInstance::GetConfigKeyName( const TCHAR* Name, const ILauncherProfileBuildCookRunRef& BuildCookRun) const
 	{
 		return FString::Printf(TEXT("%s.%s"), BuildCookRun->GetInternalName(), Name);
 	}
 
-	bool FBuildCookRunLaunchExtensionInstance::HasActiveBuildCookRunExtension() const
+	bool FBuildCookRunCommandExtensionInstance::HasActiveBuildCookRunExtension() const
 	{
 		return (BuildCookRunExtensions.Num() > 0);
 	}
 
-	TSharedRef<FBuildCookRunExtension> FBuildCookRunLaunchExtensionInstance::CreateBuildCookRunExtension( const FBuildCookRunExtension::FArgs& InArgs )
+	TSharedRef<FBuildCookRunExtension> FBuildCookRunCommandExtensionInstance::CreateBuildCookRunExtension( const FBuildCookRunExtension::FArgs& InArgs )
 	{
 		checkNoEntry();
 		TSharedPtr<FBuildCookRunExtension> Invalid;
@@ -115,7 +115,7 @@ namespace ProjectLauncher
 
 	}
 	
-	TSharedRef<FBuildCookRunExtension> FBuildCookRunLaunchExtensionInstance::CreateBuildCookRunExtensionInternal( const ILauncherProfileBuildCookRunRef& InBuildCookRun )
+	TSharedRef<FBuildCookRunExtension> FBuildCookRunCommandExtensionInstance::CreateBuildCookRunExtensionInternal( const ILauncherProfileBuildCookRunRef& InBuildCookRun )
 	{
 		TSharedRef<FBuildCookRunExtension>* ExistingInstancePtr = BuildCookRunExtensions.Find(InBuildCookRun.ToSharedPtr());
 		if (ExistingInstancePtr != nullptr)
@@ -141,7 +141,7 @@ namespace ProjectLauncher
 		return NewInstance;
 	}
 
-	void FBuildCookRunLaunchExtensionInstance::CustomizeBuildCookRunExtensionMenu( FMenuBuilder& InMenuBuilder, const ILauncherProfileBuildCookRunRef& InBuildCookRun )
+	void FBuildCookRunCommandExtensionInstance::CustomizeBuildCookRunExtensionMenu( FMenuBuilder& InMenuBuilder, const ILauncherProfileBuildCookRunRef& InBuildCookRun )
 	{
 		auto IsEnabled = [this, InBuildCookRun]()
 		{
@@ -192,19 +192,19 @@ namespace ProjectLauncher
 			EUserInterfaceActionType::Check);
 	}
 
-	bool FBuildCookRunLaunchExtensionInstance::IsBuildCookRunExtensionEnabledByDefault( const ILauncherProfileBuildCookRunRef& InBuildCookRun ) const
+	bool FBuildCookRunCommandExtensionInstance::IsBuildCookRunExtensionEnabledByDefault( const ILauncherProfileBuildCookRunRef& InBuildCookRun ) const
 	{
 		return false;
 	}
 
-	bool FBuildCookRunLaunchExtensionInstance::CanToggleBuildCookRunExtension( const ILauncherProfileBuildCookRunRef& InBuildCookRun, bool bWantToEnable ) const
+	bool FBuildCookRunCommandExtensionInstance::CanToggleBuildCookRunExtension( const ILauncherProfileBuildCookRunRef& InBuildCookRun, bool bWantToEnable ) const
 	{
 		return true;
 	}
 
 
 
-	void FBuildCookRunLaunchExtensionInstance::OnUATCommandAdded( const ILauncherProfileUATCommandRef& UATCommand )
+	void FBuildCookRunCommandExtensionInstance::OnUATCommandAdded( const ILauncherProfileUATCommandRef& UATCommand )
 	{
 		ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun();
 		if (BuildCookRun.IsValid())
@@ -217,7 +217,7 @@ namespace ProjectLauncher
 		}
 	}
 
-	void FBuildCookRunLaunchExtensionInstance::OnUATCommandRemoved(const ILauncherProfileUATCommandRef& UATCommand)
+	void FBuildCookRunCommandExtensionInstance::OnUATCommandRemoved(const ILauncherProfileUATCommandRef& UATCommand)
 	{
 		ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun();
 		if (BuildCookRun.IsValid())
@@ -230,7 +230,7 @@ namespace ProjectLauncher
 		}
 	}
 
-	bool FBuildCookRunLaunchExtensionInstance::CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine )
+	bool FBuildCookRunCommandExtensionInstance::CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine )
 	{
 		bool bResult = FLaunchExtensionInstance::CustomizeUATCommandLine(InUATCommand, InOutCommandLine);
 
@@ -244,7 +244,7 @@ namespace ProjectLauncher
 		return bResult;
 	}
 
-	void FBuildCookRunLaunchExtensionInstance::OnPropertyChanged() 
+	void FBuildCookRunCommandExtensionInstance::OnPropertyChanged() 
 	{
 		for (const TTuple<ILauncherProfileUATCommandPtr,TSharedRef<FBuildCookRunExtension>>& Pair : BuildCookRunExtensions)
 		{

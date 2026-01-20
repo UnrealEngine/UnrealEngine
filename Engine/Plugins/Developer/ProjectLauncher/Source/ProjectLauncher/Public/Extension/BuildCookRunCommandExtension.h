@@ -9,7 +9,7 @@
 namespace ProjectLauncher
 {
 	/**
-	 * Base for a launch extension for am ILauncherProfileBuildCookRun
+	 * Base for a launch extension for an ILauncherProfileBuildCookRun
 	 */
 	class FBuildCookRunExtension : public TSharedFromThis<FBuildCookRunExtension>
 	{
@@ -151,12 +151,12 @@ namespace ProjectLauncher
 
 
 
-	class FBuildCookRunLaunchExtensionInstance : public FLaunchExtensionInstance, public IBuildCookRunExtensionFactory
+	class FBuildCookRunCommandExtensionInstance : public FLaunchExtensionInstance, public IBuildCookRunExtensionFactory
 	{
 	public:
 
-		UE_API FBuildCookRunLaunchExtensionInstance( FArgs& InArgs);
-		UE_API virtual ~FBuildCookRunLaunchExtensionInstance();
+		UE_API FBuildCookRunCommandExtensionInstance( FArgs& InArgs);
+		UE_API virtual ~FBuildCookRunCommandExtensionInstance();
 
 		UE_API virtual void InternalInitialize() override;
 
@@ -202,11 +202,11 @@ namespace ProjectLauncher
 
 
 
-	class FBuildCookRunLaunchExtension : public FLaunchExtension
+	class FBuildCookRunCommandExtension : public FLaunchExtension
 	{
 	public:
 		virtual bool IsAlwaysCreated( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const override { return true; }
-		virtual class FBuildCookRunLaunchExtension* AsBuildCookRunLaunchExtension() override { return this; }
+		virtual class FBuildCookRunCommandExtension* AsBuildCookRunCommandExtension() override { return this; }
 	};
 
 

@@ -14,7 +14,7 @@
 
 
 FDeprecatedPropertiesLaunchExtensionInstance::FDeprecatedPropertiesLaunchExtensionInstance( FArgs& InArgs ) 
-	: ProjectLauncher::FBuildCookRunLaunchExtensionInstance(InArgs)
+	: ProjectLauncher::FBuildCookRunCommandExtensionInstance(InArgs)
 	, Owner(StaticCastSharedRef<FDeprecatedPropertiesLaunchExtension>(InArgs.Extension))
 {
 }

@@ -15,7 +15,7 @@
 
 
 FAdvancedCookLaunchExtensionInstance::FAdvancedCookLaunchExtensionInstance( FArgs& InArgs ) 
-	: ProjectLauncher::FBuildCookRunLaunchExtensionInstance(InArgs)
+	: ProjectLauncher::FBuildCookRunCommandExtensionInstance(InArgs)
 	, Owner(StaticCastSharedRef<FAdvancedCookLaunchExtension>(InArgs.Extension))
 {
 }

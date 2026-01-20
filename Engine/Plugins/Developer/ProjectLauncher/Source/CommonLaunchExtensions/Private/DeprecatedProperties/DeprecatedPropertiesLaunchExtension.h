@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "Extension/BuildCookRunLaunchExtension.h"
+#include "Extension/BuildCookRunCommandExtension.h"
 
 
-class FDeprecatedPropertiesLaunchExtensionInstance : public ProjectLauncher::FBuildCookRunLaunchExtensionInstance
+class FDeprecatedPropertiesLaunchExtensionInstance : public ProjectLauncher::FBuildCookRunCommandExtensionInstance
 {
 public:
 	FDeprecatedPropertiesLaunchExtensionInstance( FArgs& InArgs );
@@ -28,7 +28,7 @@ protected:
 };
 
 
-class FDeprecatedPropertiesLaunchExtension : public ProjectLauncher::FBuildCookRunLaunchExtension
+class FDeprecatedPropertiesLaunchExtension : public ProjectLauncher::FBuildCookRunCommandExtension
 {
 public:
 	virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs ) override;

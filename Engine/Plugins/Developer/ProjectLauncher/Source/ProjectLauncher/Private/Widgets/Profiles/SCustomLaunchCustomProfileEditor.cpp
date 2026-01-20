@@ -6,7 +6,7 @@
 #include "Styling/StyleColors.h"
 #include "Styling/ProjectLauncherStyle.h"
 #include "Extension/LaunchExtension.h"
-#include "Extension/BuildCookRunLaunchExtension.h"
+#include "Extension/BuildCookRunCommandExtension.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SlateOptMacros.h"
