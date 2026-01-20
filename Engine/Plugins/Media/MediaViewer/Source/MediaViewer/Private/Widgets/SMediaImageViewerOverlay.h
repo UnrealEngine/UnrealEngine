@@ -71,6 +71,9 @@ public:
 	/** Scales the image to fit the viewer. */
 	void ScaleToFit(bool bInUseTransformLock);
 
+	/** Either mirror this viewer or all viewers if transforms are locked. */
+	void Try_Mirror(EMediaImageMirrorPlane InPlane);
+
 	//~ Begin SWidget
 	virtual FCursorReply OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const override;
 	virtual FReply OnKeyDown(const FGeometry& InMyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -164,7 +167,7 @@ protected:
 	void CopyTransform();
 
 	/** Interact with the image viewer's mirror settings. */
-	void Try_Mirror(EMediaImageMirrorPlane InPlane);
+	ECheckBoxState GetMirroredState(EMediaImageMirrorPlane InPlane) const;
 	void Mirror(EMediaImageMirrorPlane InPlane);
 
 	/** Interact with the image viewer's mip level. */

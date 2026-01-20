@@ -507,17 +507,23 @@ void SMediaImageViewerOverlay::BindCommands()
 
 	CommandList->MapAction(
 		Commands.MirrorHorizonal,
-		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Horizontal)
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Horizontal),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::GetMirroredState, EMediaImageMirrorPlane::Horizontal)
 	);
 
 	CommandList->MapAction(
 		Commands.MirrorVertical,
-		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Vertical)
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Vertical),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::GetMirroredState, EMediaImageMirrorPlane::Vertical)
 	);
 
 	CommandList->MapAction(
 		Commands.MirrorDepth,
-		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Depth)
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Depth),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::GetMirroredState, EMediaImageMirrorPlane::Depth)
 	);
 
 	CommandList->MapAction(Commands.CopyColor, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::CopyColor));
@@ -1014,6 +1020,18 @@ void SMediaImageViewerOverlay::Try_Mirror(EMediaImageMirrorPlane InPlane)
 	}
 }
 
+ECheckBoxState SMediaImageViewerOverlay::GetMirroredState(EMediaImageMirrorPlane InPlane) const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		return ImageViewer->IsMirrored(InPlane)
+			? ECheckBoxState::Checked
+			: ECheckBoxState::Unchecked;
+	}
+
+	return ECheckBoxState::Undetermined;
+}
+
 void SMediaImageViewerOverlay::Mirror(EMediaImageMirrorPlane InPlane)
 {
 	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
@@ -1128,17 +1146,25 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateMenu()
 
 	FMenuBuilder MenuBuilder(true, CommandList, nullptr, false, &FAppStyle::Get(), false);
 
-	MenuBuilder.BeginSection(TEXT("Image"), LOCTEXT("Image", "Image"));
+	if (GetImageViewer() != FNullImageViewer::GetNullImageViewer())
 	{
-		MenuBuilder.AddMenuEntry(Commands.ResetTransform);
-		MenuBuilder.AddMenuEntry(Commands.CopyTransform);
-		MenuBuilder.AddMenuEntry(Commands.AddToLibrary);
-		MenuBuilder.AddSeparator();
-		MenuBuilder.AddMenuEntry(Commands.ToggleMipOverride);
-		MenuBuilder.AddMenuEntry(Commands.IncreaseMipLevel);
-		MenuBuilder.AddMenuEntry(Commands.DecreaseMipLevel);
+		MenuBuilder.BeginSection(TEXT("Image"), LOCTEXT("Image", "Image"));
+		{
+			MenuBuilder.AddMenuEntry(Commands.ResetTransform);
+			MenuBuilder.AddMenuEntry(Commands.CopyTransform);
+			MenuBuilder.AddMenuEntry(Commands.AddToLibrary);
+			MenuBuilder.AddSeparator();
+			MenuBuilder.AddMenuEntry(Commands.ToggleMipOverride);
+			MenuBuilder.AddMenuEntry(Commands.IncreaseMipLevel);
+			MenuBuilder.AddMenuEntry(Commands.DecreaseMipLevel);
+			MenuBuilder.AddSeparator();
+			MenuBuilder.AddMenuEntry(Commands.MirrorHorizonal);
+			MenuBuilder.AddMenuEntry(Commands.MirrorVertical);
+			// This is disabled until 3D image viewers are added.
+			//MenuBuilder.AddMenuEntry(Commands.MirrorDepth);
+		}
+		MenuBuilder.EndSection();
 	}
-	MenuBuilder.EndSection();
 
 	MenuBuilder.BeginSection(TEXT("Media Viewer"), LOCTEXT("MediaViewer", "Media Viewer"));
 	{

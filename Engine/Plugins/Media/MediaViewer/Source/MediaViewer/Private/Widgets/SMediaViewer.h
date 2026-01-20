@@ -276,6 +276,9 @@ protected:
 	void OnPackageDeleted(UPackage* InPackage);
 
 	void OnAssetsDeleted(const TArray<UObject*>& InAssets);
+
+	/** Forwards the mirror bind to the first valid viewer. */
+	void Mirror(EMediaImageMirrorPlane InPlane);
 };
 
 } // UE::MediaViewer::Private

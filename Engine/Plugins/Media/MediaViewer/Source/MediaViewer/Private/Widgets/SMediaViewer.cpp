@@ -27,6 +27,7 @@
 #include "MediaViewerUtils.h"
 #include "Misc/MessageDialog.h"
 #include "PackageTools.h"
+#include "Sidebar/ISidebarDrawerContent.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "TextureResource.h"
@@ -47,6 +48,55 @@
 
 namespace UE::MediaViewer::Private
 {
+
+static const FLazyName DrawerId = "Library";
+
+class FLibraryDrawerConfig : public ISidebarDrawerContent
+{
+public:
+	FLibraryDrawerConfig(TSharedRef<SMediaViewerLibraryPrivate> InLibraryWidget)
+		: LibraryWidget(InLibraryWidget)
+	{
+	}
+
+	virtual FName GetUniqueId() const override
+	{
+		return DrawerId;
+	}
+
+	virtual FName GetSectionId() const
+	{
+		return DrawerId;
+	}
+
+	virtual FText GetSectionDisplayText() const
+	{
+		return LOCTEXT("Library", "Library");
+	}
+
+	virtual bool ShouldShowSection() const
+	{
+		return true;
+	}
+
+	virtual TOptional<float> GetSectionFillHeight() const
+	{
+		return 1.f;
+	}
+
+	virtual int32 GetSortOrder() const
+	{
+		return 0;
+	}
+
+	virtual TSharedRef<SWidget> CreateContentWidget()
+	{
+		return LibraryWidget;
+	}
+
+private:
+	TSharedRef<SMediaViewerLibraryPrivate> LibraryWidget;
+};
 
 const FSlateColorBrush SMediaViewer::BackgroundColorBrush(FLinearColor::Black);
 
@@ -144,17 +194,15 @@ void SMediaViewer::Construct(const FArguments& InArgs, const TSharedRef<SMediaVi
 
 	SidebarContainer->RebuildSidebar(Sidebar, SidebarState);
 
-	const FName DrawerId = "Library";
-
 	FSidebarDrawerConfig LibraryDrawerConfig;
 	LibraryDrawerConfig.UniqueId = DrawerId;
 	LibraryDrawerConfig.ButtonText = LOCTEXT("Library", "Library");
 	LibraryDrawerConfig.ToolTipText = LOCTEXT("LibraryTooltip", "Open the Library side bar.");
 	LibraryDrawerConfig.Icon = FAppStyle::GetBrush("Icons.FolderOpen");
-	LibraryDrawerConfig.InitialState = SidebarState.FindOrAddDrawerState(DrawerId);
-	LibraryDrawerConfig.OverrideContentWidget = Library;
+	LibraryDrawerConfig.InitialState = SidebarState.FindOrAddDrawerState(DrawerId.Resolve());
 
 	Sidebar->RegisterDrawer(MoveTemp(LibraryDrawerConfig));
+	Sidebar->RegisterDrawerSection(DrawerId, MakeShared<FLibraryDrawerConfig>(Library.ToSharedRef()));
 
 	ChildSlot
 	[
@@ -249,6 +297,21 @@ void SMediaViewer::BindCommands()
 	);
 
 	CommandList->MapAction(Commands.OpenNewTab, FExecuteAction::CreateSP(this, &SMediaViewer::OpenNewTab));
+
+	CommandList->MapAction(
+		Commands.MirrorHorizonal,
+		FExecuteAction::CreateSP(this, &SMediaViewer::Mirror, EMediaImageMirrorPlane::Horizontal)
+	);
+
+	CommandList->MapAction(
+		Commands.MirrorVertical,
+		FExecuteAction::CreateSP(this, &SMediaViewer::Mirror, EMediaImageMirrorPlane::Vertical)
+	);
+
+	CommandList->MapAction(
+		Commands.MirrorDepth,
+		FExecuteAction::CreateSP(this, &SMediaViewer::Mirror, EMediaImageMirrorPlane::Depth)
+	);
 
 	auto BindBookmark = [this](const TSharedPtr<FUICommandInfo>& InOpenCommand, const TSharedPtr<FUICommandInfo>& InSaveCommand, int32 InIndex)
 		{
@@ -1445,6 +1508,20 @@ void SMediaViewer::OnAssetsDeleted(const TArray<UObject*>& InAssets)
 	for (UObject* Asset : InAssets)
 	{
 		OnOwnerCleanup(Asset);
+	}
+}
+
+void SMediaViewer::Mirror(EMediaImageMirrorPlane InPlane)
+{
+	const FGuid& NullImageId = FNullImageViewer::GetNullImageViewer()->GetInfo().Id;
+
+	for (int32 Index = 0; Index < static_cast<int32>(EMediaImageViewerPosition::COUNT); ++Index)
+	{
+		if (TSharedPtr<SMediaImageViewerOverlay> Overlay = GetOverlay(static_cast<EMediaImageViewerPosition>(Index)))
+		{
+			Overlay->Try_Mirror(InPlane);
+			break;
+		}
 	}
 }
 
