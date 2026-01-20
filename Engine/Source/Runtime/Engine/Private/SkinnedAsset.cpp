@@ -141,10 +141,9 @@ void USkinnedAsset::PostLoad()
 		EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 
 		AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
-		const int64 RequiredMemory = 1024ull * 1024ull * CVarMemoryForSkinnedAssetCompile.GetValueOnAnyThread();
 		if (!HasAnyDependenciesCompiling())
 		{
-			AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkinnedAsset"));
+			AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, GetRequiredMemoryForCompile(), TEXT("SkinnedAsset"));
 		}
 		
 		if (HasCompileDependencies())
@@ -259,6 +258,12 @@ bool USkinnedAsset::IsCompiling() const
 {
 	return AsyncTask != nullptr || AccessedProperties.load(std::memory_order_relaxed) != 0;
 }
+
+int64 USkinnedAsset::GetRequiredMemoryForCompile() const
+{
+	return 1024ull * 1024ull * CVarMemoryForSkinnedAssetCompile.GetValueOnAnyThread();
+}
+
 #endif // WITH_EDITOR
 
 void USkinnedAsset::UpdateUVChannelData(bool bRebuildAll)

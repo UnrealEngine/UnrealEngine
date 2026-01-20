@@ -314,7 +314,8 @@ void FSkinnedAssetCompilingManager::SchedulePendingCompilations()
 		SkinnedAsset->AsyncTask->StartBackgroundTask(
 			GetThreadPool(),
 			GetBasePriority(SkinnedAsset),
-			EQueuedWorkFlags::DoNotRunInsideBusyWait
+			EQueuedWorkFlags::DoNotRunInsideBusyWait,
+			SkinnedAsset->GetRequiredMemoryForCompile()
 		);
 	}
 
