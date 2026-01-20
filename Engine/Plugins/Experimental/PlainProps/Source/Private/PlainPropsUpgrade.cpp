@@ -91,17 +91,15 @@ static FParameterIdSet GetDeclaredOrder(const FStructDeclaration& Decl)
 }
 
 template<class IndexerT, typename IdT>
-IndexerT& GetIndexer(TMap<IdT, IndexerT>& Map, IdT Id, const IDeclarations& Declarations)
+IndexerT& GetIndexer(TMap<IdT, TUniquePtr<IndexerT>>& Map, IdT Id, const IDeclarations& Declarations)
 {
-	if (IndexerT* Out = Map.Find(Id))
+	TUniquePtr<IndexerT>& Out = Map.FindOrAdd(Id);
+	if (!Out)
 	{
-		return *Out;
+		const auto Decl = Declarations.Find(Id);
+		Out.Reset(Decl ? new IndexerT(GetDeclaredOrder(*Decl)) : new IndexerT);
 	}
-	else if (const auto Decl = Declarations.Find(Id))
-	{
-		return Map.Emplace(Id, GetDeclaredOrder(*Decl));
-	}
-	return Map.Emplace(Id);
+	return *Out;
 }
 
 FEnumeratorIndexer& FLooseIndexers::Get(FEnumId Id) { return GetIndexer(/* in-out */ Enums, Id, Declarations); }

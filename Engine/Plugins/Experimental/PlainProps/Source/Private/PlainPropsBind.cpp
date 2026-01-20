@@ -504,13 +504,10 @@ static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TCon
 	FMemory::Memcpy(Ptr->MemberNames, Info.MemberNames.GetData(), Info.MemberNames.NumBytes());
 	FMemory::Memcpy(const_cast<FInnerId*>(Ptr->GetInnerIds()), InnerIds.GetData(), InnerIds.NumBytes());
 	FMemberType* TypeIt = const_cast<FMemberType*>(Ptr->GetTypes());
-	for (FMemberBindType BindType : MakeArrayView(Binding.Members, Binding.NumMembers))
+	checkSlow(TypeIt + Num == Ptr->GetInnerRangeTypes() && Binding.Members + Num == Binding.GetInnerRangeTypes()); // Loop assumes inner range types follow member types
+	for (FMemberBindType BindType : MakeArrayView(Binding.Members, Binding.NumMembers + Binding.NumInnerRanges))
 	{
 		*TypeIt++ = ToMemberType(BindType);
-	}
-	for (FRangeBinding Range : MakeArrayView(Binding.GetRangeBindings(), Binding.NumInnerRanges))
-	{
-		*TypeIt++ = FMemberType(Range.GetSizeType());
 	}
 
 	// Make smart pointer

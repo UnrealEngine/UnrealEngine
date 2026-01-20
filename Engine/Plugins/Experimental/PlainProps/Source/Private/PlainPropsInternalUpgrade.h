@@ -58,9 +58,9 @@ public:
 //	void						Drop(FDeclId Id)										{ Structs.Remove(Id); }
 
 private:
-	TMap<FDeclId, FParameterIndexer>	Structs;
-	TMap<FEnumId, FEnumeratorIndexer>	Enums;
-	const IDeclarations&				Declarations;
+	TMap<FDeclId, TUniquePtr<FParameterIndexer>>	Structs;
+	TMap<FEnumId, TUniquePtr<FEnumeratorIndexer>>	Enums;
+	const IDeclarations&							Declarations;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
