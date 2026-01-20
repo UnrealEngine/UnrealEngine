@@ -23,7 +23,7 @@ UCompositeSceneCapture2DComponent::UCompositeSceneCapture2DComponent(const FObje
 	CaptureSource = ESceneCaptureSource::SCS_FinalColorHDR;
 	bUseRayTracingIfEnabled = true;
 	bMainViewFamily = true;
-	bMainViewResolution = true;
+	bMainViewResolution = false;
 	bMainViewCamera = true;
 	// Inherit main view camera post-process settings to match main view DoF for example.
 	bInheritMainViewCameraPostProcessSettings = true;
