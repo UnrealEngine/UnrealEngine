@@ -7,6 +7,7 @@
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
+#include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerUtils.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
@@ -710,6 +711,21 @@ int32 AWorldDataLayers::RemoveDataLayers(const TArray<UDataLayerInstance*>& InDa
 			DataLayerInstance->Modify();
 			DataLayerInstance->OnRemovedFromWorldDataLayers();
 			UsedDataLayerInstances.Remove(DataLayerInstance);
+			if (DataLayerInstance->IsA<UDeprecatedDataLayerInstance>())
+			{
+				DeprecatedDataLayerNameToDataLayerInstance.Remove(DataLayerInstance->GetDataLayerFName());
+			}
+			else if (!DeprecatedDataLayerNameToDataLayerInstance.IsEmpty())
+			{
+				for (TMap<FName, TWeakObjectPtr<UDataLayerInstance>>::TIterator It = DeprecatedDataLayerNameToDataLayerInstance.CreateIterator(); It; ++It)
+				{
+					if (It.Value().Get() == DataLayerInstance)
+					{
+						It.RemoveCurrent();
+						break;
+					}
+				}
+			}
 			if (DataLayerInstance->IsPackageExternal())
 			{
 				DataLayerInstance->MarkAsGarbage();
@@ -984,6 +1000,13 @@ const UDataLayerInstance* AWorldDataLayers::GetDataLayerInstance(const FName& In
 		return *FoundDataLayerInstance;
 	}
 #endif
+
+#if DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
+	if (TWeakObjectPtr<UDataLayerInstance> const* FoundDataLayerInstance = DeprecatedDataLayerNameToDataLayerInstance.Find(InDataLayerInstanceName))
+	{
+		return FoundDataLayerInstance->Get();
+	}
+#endif // DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
 
 	return nullptr;
 }
@@ -1500,6 +1523,80 @@ bool AWorldDataLayers::IsEditorOnly() const
 }
 
 #endif
+
+//~ Begin Deprecated
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+const UDataLayerInstance* AWorldDataLayers::GetDataLayerFromLabel(const FName& InDataLayerLabel) const
+{
+	const FString DataLayerLabelSanitized = *FDataLayerUtils::GetSanitizedDataLayerShortName(InDataLayerLabel.ToString());
+	const UDataLayerInstance* FoundDataLayerInstance = nullptr;
+	ForEachDataLayerInstance([&DataLayerLabelSanitized, &FoundDataLayerInstance](UDataLayerInstance* DataLayerInstance)
+	{
+		if (DataLayerInstance->GetDataLayerShortName() == DataLayerLabelSanitized)
+		{
+			FoundDataLayerInstance = DataLayerInstance;
+			return false;
+		}
+		return true;
+	});
+
+	return FoundDataLayerInstance;
+}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+const UDataLayerInstance* AWorldDataLayers::GetDataLayerInstance(const FActorDataLayer& InActorDataLayer) const
+{
+	return GetDataLayerInstance(InActorDataLayer.Name);
+}
+
+TArray<FName> AWorldDataLayers::GetDataLayerInstanceNames(const TArray<FActorDataLayer>& InActorDataLayers) const
+{
+#if DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
+	TArray<FName> OutDataLayerNames;
+	OutDataLayerNames.Reserve(InActorDataLayers.Num());
+
+	for (const FActorDataLayer& ActorDataLayer : InActorDataLayers)
+	{
+		const UDataLayerInstance* DataLayerInstance = GetDataLayerInstance(ActorDataLayer.Name);
+		if (DataLayerInstance != nullptr)
+		{
+			OutDataLayerNames.Add(DataLayerInstance->GetDataLayerFName());
+		}
+	}
+
+	return OutDataLayerNames;
+#else 
+	static_assert(0, "AWorldDataLayers::GetDataLayerInstanceNames function is deprecated and needs to be deleted.");
+	return TArray<FName>();
+#endif
+}
+
+TArray<const UDataLayerInstance*> AWorldDataLayers::GetDataLayerInstances(const TArray<FActorDataLayer>& InActorDataLayers) const
+{
+#if DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
+	TArray<const UDataLayerInstance*> OutDataLayerInstances;
+	OutDataLayerInstances.Reserve(InActorDataLayers.Num());
+
+	for (const FActorDataLayer& ActorDataLayer : InActorDataLayers)
+	{
+		const UDataLayerInstance* DataLayerInstance = GetDataLayerInstance(ActorDataLayer.Name);
+		if (DataLayerInstance != nullptr)
+		{
+			OutDataLayerInstances.Add(DataLayerInstance);
+		}
+	}
+
+	return OutDataLayerInstances;
+#else 
+	static_assert(0, "AWorldDataLayers::GetDataLayerInstances function is deprecated and needs to be deleted.");
+	return TArray<const UDataLayerInstance*>();
+#endif
+}
+
+//~ End Deprecated
 
 FWorldDataLayersEffectiveStates::FWorldDataLayersEffectiveStates()
 	: UpdateEpoch(0)

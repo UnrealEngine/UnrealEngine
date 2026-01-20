@@ -348,10 +348,7 @@ public:
 	ENGINE_API FBox GetRuntimeBounds() const;
 
 	inline const FGuid& GetParentActor() const { return ParentActor; }
-
-	UE_DEPRECATED(5.8, "Actors no longer contain data layers without assets")
-	inline bool IsUsingDataLayerAsset() const { return true; }
-
+	inline bool IsUsingDataLayerAsset() const { return bIsUsingDataLayerAsset; }
 	inline void AddProperty(FName PropertyName, FName PropertyValue = NAME_None) { Properties.AddProperty(PropertyName, PropertyValue); }
 	inline bool GetProperty(FName PropertyName, FName* PropertyValue) const { return Properties.GetProperty(PropertyName, PropertyValue); }
 	inline bool HasProperty(FName PropertyName) const { return Properties.HasProperty(PropertyName); }
@@ -602,7 +599,7 @@ protected:
 	bool							bActorIsMainWorldOnly;
 	bool							bActorIsHLODRelevant;
 	bool							bActorIsListedInSceneOutliner;
-	bool							bIsUsingDataLayerAsset; // No longer used, but serialized manually and needed if we ever load old data. Treat as a UPROPERTY in terms of deprecation.
+	bool							bIsUsingDataLayerAsset; // Used to know if DataLayers array represents DataLayers Asset paths or the FNames of the deprecated version of Data Layers
 	FSoftObjectPath					HLODLayer;
 	TArray<FName>					DataLayers;
 	FSoftObjectPath					ExternalDataLayerAsset;

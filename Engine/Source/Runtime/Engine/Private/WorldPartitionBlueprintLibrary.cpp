@@ -44,11 +44,13 @@ FActorDesc::FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc)
 	bIsSpatiallyLoaded = InActorDesc.GetIsSpatiallyLoaded();
 	bActorIsEditorOnly = InActorDesc.GetActorIsEditorOnly();
 	ActorPackage = InActorDesc.GetActorPackage();
-
-	DataLayerAssets.Reserve(InActorDesc.GetDataLayers().Num());
-	for (FName DataLayerAssetPath : InActorDesc.GetDataLayers())
+	if (InActorDesc.IsUsingDataLayerAsset())
 	{
-		DataLayerAssets.Add(FSoftObjectPath(DataLayerAssetPath.ToString()));
+		DataLayerAssets.Reserve(InActorDesc.GetDataLayers().Num());
+		for (FName DataLayerAssetPath : InActorDesc.GetDataLayers())
+		{
+			DataLayerAssets.Add(FSoftObjectPath(DataLayerAssetPath.ToString()));
+		}
 	}
 	
 	ActorPath = *InActorDesc.GetActorSoftPath().ToString();

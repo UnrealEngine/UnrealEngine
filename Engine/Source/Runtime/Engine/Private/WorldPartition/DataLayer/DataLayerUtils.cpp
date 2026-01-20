@@ -25,38 +25,68 @@ bool FDataLayerUtils::ForEachDataLayerInstance(const UDataLayerManager* InDataLa
 		return true;
 	}
 	
-	if (InDataLayerManager && InDataLayerManager->CanResolveDataLayers())
+	// DataLayers not using DataLayer Assets represent DataLayerInstanceNames
+	if (!InActorDesc->IsUsingDataLayerAsset())
 	{
-		if (const UDataLayerInstance* ExternalDataLayerInstance = InDataLayerManager->GetDataLayerInstanceFromAssetName(ActorDescExternalDataLayer))
+		if (InDataLayerManager && InDataLayerManager->CanResolveDataLayers())
 		{
-			Callback(ExternalDataLayerInstance, nullptr, true);
-		}
-		for (const FName& DataLayerAssetPath : ActorDescNonExternalDataLayers)
-		{
-			if (const UDataLayerInstance* DataLayerInstance = InDataLayerManager->GetDataLayerInstanceFromAssetName(DataLayerAssetPath))
+			for (const FName& DataLayerInstanceName : ActorDescNonExternalDataLayers)
 			{
-				Callback(DataLayerInstance, nullptr, false);
+				if (const UDataLayerInstance* DataLayerInstance = InDataLayerManager->GetDataLayerInstance(DataLayerInstanceName))
+				{
+					Callback(DataLayerInstance, nullptr, false);
+				}
 			}
+			return true;
 		}
-		return true;
+		// Fallback on FWorldDataLayersActorDesc
+		else if (!InWorldDataLayersActorDescs.IsEmpty() && AreWorldDataLayersActorDescsSane(InWorldDataLayersActorDescs))
+		{
+			for (const FName& DataLayerInstanceName : ActorDescNonExternalDataLayers)
+			{
+				if (const FDataLayerInstanceDesc* DataLayerInstanceDesc = GetDataLayerInstanceDescFromInstanceName(InWorldDataLayersActorDescs, DataLayerInstanceName))
+				{
+					Callback(nullptr, DataLayerInstanceDesc, false);
+				}
+			}
+			return true;
+		}
 	}
-	// Fallback on FWorldDataLayersActorDesc
-	else if (!InWorldDataLayersActorDescs.IsEmpty() && AreWorldDataLayersActorDescsSane(InWorldDataLayersActorDescs))
+	// ActorDesc DataLayers represents DataLayer Asset Paths
+	else
 	{
-		if (const FDataLayerInstanceDesc* ExternalDataLayerInstanceDesc = GetDataLayerInstanceDescFromAssetPath(InWorldDataLayersActorDescs, ActorDescExternalDataLayer))
+		if (InDataLayerManager && InDataLayerManager->CanResolveDataLayers())
 		{
-			Callback(nullptr, ExternalDataLayerInstanceDesc, true);
-		}
-		for (const FName& DataLayerAssetPath : ActorDescNonExternalDataLayers)
-		{
-			if (const FDataLayerInstanceDesc* DataLayerInstanceDesc = GetDataLayerInstanceDescFromAssetPath(InWorldDataLayersActorDescs, DataLayerAssetPath))
+			if (const UDataLayerInstance* ExternalDataLayerInstance = InDataLayerManager->GetDataLayerInstanceFromAssetName(ActorDescExternalDataLayer))
 			{
-				Callback(nullptr, DataLayerInstanceDesc, false);
+				Callback(ExternalDataLayerInstance, nullptr, true);
 			}
+			for (const FName& DataLayerAssetPath : ActorDescNonExternalDataLayers)
+			{
+				if (const UDataLayerInstance* DataLayerInstance = InDataLayerManager->GetDataLayerInstanceFromAssetName(DataLayerAssetPath))
+				{
+					Callback(DataLayerInstance, nullptr, false);
+				}
+			}
+			return true;
 		}
-		return true;
+		// Fallback on FWorldDataLayersActorDesc
+		else if (!InWorldDataLayersActorDescs.IsEmpty() && AreWorldDataLayersActorDescsSane(InWorldDataLayersActorDescs))
+		{
+			if (const FDataLayerInstanceDesc* ExternalDataLayerInstanceDesc = GetDataLayerInstanceDescFromAssetPath(InWorldDataLayersActorDescs, ActorDescExternalDataLayer))
+			{
+				Callback(nullptr, ExternalDataLayerInstanceDesc, true);
+			}
+			for (const FName& DataLayerAssetPath : ActorDescNonExternalDataLayers)
+			{
+				if (const FDataLayerInstanceDesc* DataLayerInstanceDesc = GetDataLayerInstanceDescFromAssetPath(InWorldDataLayersActorDescs, DataLayerAssetPath))
+				{
+					Callback(nullptr, DataLayerInstanceDesc, false);
+				}
+			}
+			return true;
+		}
 	}
-
 	return false;
 }
 

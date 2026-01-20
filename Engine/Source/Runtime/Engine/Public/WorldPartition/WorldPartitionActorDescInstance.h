@@ -50,8 +50,7 @@ public:
 	ENGINE_API virtual bool IsRuntimeRelevant() const;
 	ENGINE_API virtual bool IsEditorRelevant() const;
 
-	UE_DEPRECATED(5.8, "Actors no longer contain data layers without assets")
-	virtual bool IsUsingDataLayerAsset() const { return true; }
+	virtual bool IsUsingDataLayerAsset() const { return ActorDesc->IsUsingDataLayerAsset(); }
 	virtual TArray<FName> GetDataLayers() const { return ActorDesc->GetDataLayers(); }
 
 	virtual bool GetActorIsHLODRelevant() const { return ActorDesc->GetActorIsHLODRelevant(); }
