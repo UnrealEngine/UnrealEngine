@@ -116,6 +116,15 @@ void FChaosVDRecordingControls::OnGenerateTargetSessionSelectorInternal(FMenuBui
 	MenuBuilder.EndSection();
 }
 
+FString FChaosVDRecordingControls::GetSaveDirPath() const
+{
+	if (const TSharedPtr<UE::TraceBasedDebuggers::FTraceSessionsManager>& TraceSessionsManager = FChaosVDModule::Get().GetTraceSessionsManager())
+	{
+		return TraceSessionsManager->GetSaveDirPath();
+	}
+	return TEXT("");
+}
+
 int32 FChaosVDRecordingControls::GetMaxConnectionRetriesInternal() const
 {
 	if (const UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())

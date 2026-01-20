@@ -27,6 +27,8 @@ struct FDebuggerRecordingControls : TraceBasedDebuggers::FRecordingControls
 protected:
 	TSharedPtr<TraceBasedDebuggers::FSessionInfo> GetLocalSessionInfo() const;
 
+	virtual void AddToMenuInternal(FToolMenuSection& InSection) override;
+	virtual FString GetSaveDirPath() const override;
 	virtual bool ConnectToLiveSession_RelayInternal(const FGuid& InSessionId) override;
 	virtual bool ConnectToLiveSession_DirectInternal(const FGuid& InSessionId) override;
 	virtual bool IsRecordingAvailableForSessionInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const override;

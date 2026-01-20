@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RewindDebugger.h"
 
@@ -1821,7 +1821,7 @@ void FRewindDebugger::RegisterToolBar()
 		Commands.ClearAnalysis,
 		FText(),
 		TAttribute<FText>(),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete")));
+		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.ClearAnalysis")));
 
 	Section.AddSeparator(NAME_None);
 

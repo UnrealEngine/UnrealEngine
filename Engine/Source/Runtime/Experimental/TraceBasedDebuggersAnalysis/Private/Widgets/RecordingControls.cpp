@@ -771,7 +771,9 @@ void FRecordingControls::AddToMenu(const FName ExistingMenu)
 		{
 			const TSharedRef<SWidget> StartRecordingButton = SNew(SBox).Padding(4.0f, 0.0f)
 				[
-					RecordingControls->GenerateToggleRecordingStateButton(LOCTEXT("RecordButtonDesc", "Starts a recording for the current session, saving it directly to file"))
+					RecordingControls->GenerateToggleRecordingStateButton(
+						FText::Format(LOCTEXT("RecordButtonDesc", "Starts a recording and analysis for the current session, saving it directly to '{0}'")
+							, FText::FromString(RecordingControls->GetSaveDirPath())))
 				];
 			const TSharedRef<SWidget> SessionsDropdown = SNew(SBox).Padding(4.0f, 0.0f)
 				[

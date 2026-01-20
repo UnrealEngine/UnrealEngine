@@ -62,9 +62,12 @@ protected:
 	virtual void AddToMenuInternal(FToolMenuSection& InSection)
 	{
 	}
+
 	virtual void OnGenerateTargetSessionSelectorInternal(FMenuBuilder& InMenuBuilder)
 	{
 	}
+
+	virtual FString GetSaveDirPath() const = 0;
 
 	UE_API virtual int32 GetMaxConnectionRetriesInternal() const;
 	UE_API ETraceTransportMode GetTransportMode(EBuildTargetType InBuildTarget) const;

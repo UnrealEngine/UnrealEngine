@@ -4,9 +4,12 @@
 
 #include "RewindDebugger.h"
 #include "RewindDebuggerEngineEditorBridge.h"
+#include "RewindDebuggerModule.h"
 #include "RewindDebuggerRemoteSessionsHandler.h"
 #include "RewindDebuggerStyle.h"
 #include "SessionInfo.h"
+
+#define LOCTEXT_NAMESPACE "RewindDebuggerRecordingControls"
 
 namespace UE::RewindDebugger
 {
@@ -56,6 +59,58 @@ TSharedPtr<TraceBasedDebuggers::FSessionInfo> FDebuggerRecordingControls::GetLoc
 	}
 
 	return LocalSessionInfo;
+}
+
+void FDebuggerRecordingControls::AddToMenuInternal(FToolMenuSection& InSection)
+{
+	InSection.AddEntry(FToolMenuEntry::InitToolBarButton("Open Folder",
+		FUIAction(
+			FExecuteAction::CreateSPLambda(this,
+				[this]()
+				{
+					FPlatformProcess::ExploreFolder(*GetSaveDirPath());
+				}
+			),
+			FCanExecuteAction()
+		),
+		FText::GetEmpty(),
+		LOCTEXT("OpenRecordingsFolderTooltip", "Open trace analysis recordings folder"),
+		FSlateIcon(FRewindDebuggerStyle::Get().GetStyleSetName(), "RewindDebugger.OpenRecordingDirectory")
+	));
+
+	InSection.AddEntry(FToolMenuEntry::InitToolBarButton("Delete all old recordings",
+		FUIAction(
+			FExecuteAction::CreateSPLambda(this,
+				[this]()
+				{
+					const FString Dir = GetSaveDirPath();
+					if (Dir.Len() > 0)
+					{
+						TArray<FString> Files;
+						IFileManager::Get().FindFiles(Files, *Dir, TEXT(".utrace"));
+						for (const FString& File : Files)
+						{
+							const FString FullPath = FString::Printf(TEXT("%s/%s"), *Dir, *File);
+							IFileManager::Get().Delete(*FullPath);
+						}
+					}
+				}
+			),
+			FCanExecuteAction()
+		),
+		FText::GetEmpty(),
+		LOCTEXT("DeleteAllRecordingsTooltip", "Delete all old trace analysis files"),
+		FSlateIcon(FRewindDebuggerStyle::Get().GetStyleSetName(), "RewindDebugger.DeleteOldTraces")
+	));
+}
+
+FString FDebuggerRecordingControls::GetSaveDirPath() const
+{
+	if (const TSharedPtr<TraceBasedDebuggers::FTraceSessionsManager> TraceSessionsManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+	{
+		return TraceSessionsManager->GetSaveDirPath();
+	}
+	return TEXT("");
 }
 
 bool FDebuggerRecordingControls::CanStartRecordingLocalSession() const
@@ -159,3 +214,5 @@ const TraceBasedDebuggers::FTraceSessionDescriptor& FDebuggerRecordingControls::
 }
 
 } // UE::RewindDebugger
+
+#undef LOCTEXT_NAMESPACE

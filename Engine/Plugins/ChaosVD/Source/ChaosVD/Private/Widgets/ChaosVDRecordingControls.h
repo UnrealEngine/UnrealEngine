@@ -31,6 +31,7 @@ protected:
 	//~ Begin FRecordingControls interface
 	virtual void AddToMenuInternal(FToolMenuSection& InSection) override;
 	virtual void OnGenerateTargetSessionSelectorInternal(FMenuBuilder& InMenuBuilder) override;
+	virtual FString GetSaveDirPath() const override;
 
 	virtual int32 GetMaxConnectionRetriesInternal() const override;
 	virtual UE::TraceBasedDebuggers::ETraceTransportMode GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget) const override;
