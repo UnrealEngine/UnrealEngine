@@ -252,11 +252,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 protected:
 	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
 
+	UE_DEPRECATED(5.8, "Implement version with FToolbarBuilder parameter instead")
+	PCGEDITOR_API virtual void RegisterToolbarInternal(FToolMenuSection& PCGSection) const {}
+
 	/** Register PCG specific toolbar for the editor */
-	PCGEDITOR_API virtual void RegisterToolbarInternal(FToolMenuSection& PCGSection) const;
+	PCGEDITOR_API virtual void RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const;
+
+	UE_DEPRECATED(5.8, "Use version with FToolBarBuilder parameter instead")
+	PCGEDITOR_API void RegisterToolbarButton(FToolMenuSection& Section, EPCGToolbarButtons Button) const {}
 
 	/** Register PCG default editor toolbar button */
-	PCGEDITOR_API void RegisterToolbarButton(FToolMenuSection& Section, EPCGToolbarButtons Button) const;
+	PCGEDITOR_API void RegisterToolbarButton(FToolBarBuilder& ToolbarBuilder, EPCGToolbarButtons Button) const;
 
 	/** Bind commands to delegates */
 	PCGEDITOR_API virtual void BindCommands();
@@ -305,7 +311,7 @@ protected:
 
 private:
 	/** Register PCG specific toolbar for the editor */
-	void RegisterToolbar() const;
+	void RegisterToolbar(FToolBarBuilder& InToolbarBuilder) const;
 	
 	/** Bring up the find tab */
 	void OnFind();

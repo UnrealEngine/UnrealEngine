@@ -41,7 +41,7 @@ protected:
 	virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const override;
 	virtual TSharedRef<FTabManager::FLayout> GetDefaultLayout() const override;
 	virtual bool IsPanelAvailable(const FName PanelID) const override;
-	virtual void RegisterToolbarInternal(FToolMenuSection& PCGSection) const override;
+	virtual void RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const override;
 	virtual void BindCommands() override;
 	virtual void OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection) override;
 	// ~End FPCGEditor interface

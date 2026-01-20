@@ -136,6 +136,14 @@ FPCGEditorDefaultMode::FPCGEditorDefaultMode(TSharedPtr<FPCGEditor> InPCGEditor)
 
 		TabFactories.RegisterFactory(Info.CreateFactory.Execute());
 	}
+
+	ToolbarExtender = MakeShared<FExtender>();
+	ToolbarExtender->AddToolBarExtension(
+		"Asset",
+		EExtensionHook::After,
+		InPCGEditor->GetToolkitCommands(),
+		FToolBarExtensionDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::RegisterToolbar)
+	);
 }
 
 FName FPCGEditorDefaultMode::StaticName()

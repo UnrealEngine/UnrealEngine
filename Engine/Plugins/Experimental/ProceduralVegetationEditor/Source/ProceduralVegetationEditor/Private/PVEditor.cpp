@@ -272,17 +272,15 @@ bool FPVEditor::IsPanelAvailable(const FName PanelID) const
 	return SupportedIDs.Contains(PanelID);
 }
 
-void FPVEditor::RegisterToolbarInternal(FToolMenuSection& PCGSection) const
+void FPVEditor::RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const
 {
-	RegisterToolbarButton(PCGSection, EPCGToolbarButtons::Find);
-	RegisterToolbarButton(PCGSection, EPCGToolbarButtons::ForceRegen);
+	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::Find);
+	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::ForceRegen);
 	
 	const FPVEditorCommands& Commands = FPVEditorCommands::Get();
-	PCGSection.AddEntry(FToolMenuEntry::InitToolBarButton(
-			Commands.Export,
-			TAttribute<FText>(),
-			TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Toolbar.Export")));
+
+	ToolbarBuilder.AddToolBarButton(Commands.Export, NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Toolbar.Export"));
 }
 
 void FPVEditor::BindCommands()
