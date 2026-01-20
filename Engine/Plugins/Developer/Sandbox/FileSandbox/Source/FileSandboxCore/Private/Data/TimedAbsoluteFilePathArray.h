@@ -18,7 +18,7 @@ struct FFileSandboxCore_TimedAbsoluteFilePathArray
 	bool AreTimestampsValid() const { return Files.Num() == Timestamps.Num(); }
 
 	/** @return Whether the path was added, i.e. was not already present. */
-	bool Add(const FString& InPath, const FDateTime& InTimestamp = FDateTime::Now())
+	bool Add(const FString& InPath, const FDateTime& InTimestamp = FDateTime::UtcNow())
 	{
 		const int32 NumBefore = Files.Num();
 		const FString Path = FPaths::ConvertRelativePathToFull(InPath);

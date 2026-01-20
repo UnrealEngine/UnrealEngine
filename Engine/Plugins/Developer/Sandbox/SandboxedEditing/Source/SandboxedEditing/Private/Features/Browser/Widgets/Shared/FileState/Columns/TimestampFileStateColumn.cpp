@@ -16,7 +16,9 @@ namespace TimestampDetail
 {
 static FText FormatRelativeTime(const FDateTime& EventTime, const FDateTime* CurrTime = nullptr)
 {
-	FTimespan TimeSpan = (CurrTime ? *CurrTime : FDateTime::Now()) - EventTime;
+	FDateTime BaseTime = CurrTime ? *CurrTime : FDateTime::UtcNow();
+
+	FTimespan TimeSpan = BaseTime - EventTime;
 	int32 Days = TimeSpan.GetDays();
 	int32 Hours = TimeSpan.GetHours();
 
