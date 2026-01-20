@@ -738,7 +738,7 @@ void UNetworkPhysicsComponent::GetLifetimeReplicatedProps(TArray< FLifetimePrope
 	ReplicatedParamsRemote.bIsPushBased = true;
 
 	FDoRepLifetimeParams ReplicatedParamsAll;
-	ReplicatedParamsAll.Condition = COND_None;
+	ReplicatedParamsAll.Condition = COND_Custom;
 	ReplicatedParamsAll.RepNotifyCondition = REPNOTIFY_Always;
 	ReplicatedParamsAll.bIsPushBased = true;
 
