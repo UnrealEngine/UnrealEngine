@@ -96,6 +96,9 @@ struct FJiraParameters
 
 	UPROPERTY()
 	FString PreflightField;
+
+	UPROPERTY()
+	FString JiraField;
 	
 	UPROPERTY()
 	FString StreamField;

@@ -101,7 +101,7 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 				.IsEnabled_Lambda([this]
 					{
-						return bAreFieldsValid && !ModelInterface->IsBlockingOperationRunning() && ModelInterface->HasSubmitToolTag() && ModelInterface->IsIntegrationRequired();
+						return ModelInterface->GetState() != ESubmitToolAppState::Finished && bAreFieldsValid && !ModelInterface->IsBlockingOperationRunning() && ModelInterface->HasSubmitToolTag() && ModelInterface->IsIntegrationRequired();
 					})
 				.OnClicked(this, &SIntegrationWidget::OnRequestIntegrationClicked)
 			]

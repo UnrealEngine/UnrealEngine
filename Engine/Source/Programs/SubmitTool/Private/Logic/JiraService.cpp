@@ -479,6 +479,21 @@ void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJs
 		}
 	}
 
+	if (!Definition.JiraField.IsEmpty())
+	{
+		const FTag* JiraTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTagOfType(TEXT("JiraIssue"));
+		if (JiraTag != nullptr && JiraTag->GetValues().Num() > 0)
+		{
+			TArray<FString> URLs;
+			for (const FString& TagValue : JiraTag->GetValues())
+			{
+				URLs.Add(FString::Format(TEXT("https://{0}/browse/{1}"), { Definition.ServerAddress, TagValue }));
+			}
+
+			RequestFieldValuesJson->SetStringField(Definition.JiraField, FString::Join(URLs, TEXT("\n")));
+		}
+	}
+
 	FString Requestor = FConfiguration::Substitute(TEXT("$(USER)"));
 	TSharedPtr<FUserData> LocalUserData = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUserDataFromCache(Requestor);
 	if (LocalUserData.IsValid())
