@@ -159,6 +159,10 @@ void FD3D12BindlessDescriptorAllocator::Init()
 		};
 
 		SamplerAllocator = new FRHIHeapDescriptorAllocator(D3D12DescriptorTypeMaskFromHeapType(ERHIDescriptorHeapType::Sampler), NumSamplerDescriptors, SamplerStats);
+
+		// Add the types to the global groups
+		GRHIGlobals.DescriptorTypeGroups.Emplace(ResourceAllocator->GetTypeMask());
+		GRHIGlobals.DescriptorTypeGroups.Emplace(SamplerAllocator->GetTypeMask());
 	}
 }
 

@@ -194,6 +194,10 @@ void FMetalBindlessDescriptorManager::Init()
 	
 	StandardResources.Init(RHICmdList, GBindlessResourceDescriptorHeapSize);
 	SamplerResources.Init(RHICmdList, GBindlessSamplerDescriptorHeapSize);
+
+	// Add the types to the global groups
+	GRHIGlobals.DescriptorTypeGroups.Emplace(StandardResources.GetTypeMask());
+	GRHIGlobals.DescriptorTypeGroups.Emplace(SamplerResources.GetTypeMask());
 	
 	bIsSupported = true;
 }

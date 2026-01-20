@@ -685,6 +685,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Whether dynamic (bindless) resources are supported */
 	bool bSupportsBindless = false;
 
+	/** Array of descriptor type masks showing which descriptor types can be allocated together. */
+	TArray<ERHIDescriptorTypeMask> DescriptorTypeGroups;
+
 	struct FReservedResources
 	{
 		/**

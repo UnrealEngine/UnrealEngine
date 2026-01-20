@@ -563,6 +563,9 @@ void FVulkanBindlessDescriptorManager::Init()
 				OutBufferBindingInfo.usage = BufferUsageFlags;
 			}
 
+			// Add the types to the global groups
+			GRHIGlobals.DescriptorTypeGroups.Emplace(InOutState.Allocator->GetTypeMask());
+
 			return IsSamplerSet ? 0u : DescriptorBufferSize;
 		};
 
