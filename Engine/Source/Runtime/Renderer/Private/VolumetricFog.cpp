@@ -1037,6 +1037,7 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 	class FMegaLights					: SHADER_PERMUTATION_BOOL("USE_MEGA_LIGHTS");
 	class FLightSoftFading				: SHADER_PERMUTATION_BOOL("USE_LIGHT_SOFT_FADING");
 	class FSuperSampling				: SHADER_PERMUTATION_BOOL("USE_SUPER_SAMPLING");
+	class FUbershader					: SHADER_PERMUTATION_BOOL("UBERSHADER");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FTemporalReprojection,
@@ -1047,7 +1048,8 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 		FSampleLightFunctionAtlas,
 		FMegaLights,
 		FLightSoftFading,
-		FSuperSampling>;
+		FSuperSampling,
+		FUbershader>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -1096,6 +1098,15 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MobileHasDirectionalLight)
 		SHADER_PARAMETER(uint32, DirectionalApplyLightFunctionFromAtlas)
 		SHADER_PARAMETER(uint32, DirectionalLightFunctionAtlasLightIndex)
+		SHADER_PARAMETER(uint32, bUseTemporalReprojection)
+		SHADER_PARAMETER(uint32, bDistanceFieldSkyOcclusion)
+		SHADER_PARAMETER(uint32, bLumenGI)
+		SHADER_PARAMETER(uint32, bVirtualShadowMap)
+		SHADER_PARAMETER(uint32, bUseRaytracedShadowsVolume)
+		SHADER_PARAMETER(uint32, bUseLightFunctionAtlas)
+		SHADER_PARAMETER(uint32, bUseMegaLights)
+		SHADER_PARAMETER(uint32, bUseLightSoftFading)
+		SHADER_PARAMETER(uint32, bUseSuperSampling)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static FIntVector GetGroupSize()
@@ -1123,13 +1134,6 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform ShaderPlatform)
 	{
-		if (IsMobileVolumetricFog(FStaticShaderPlatform(ShaderPlatform)))
-		{
-			PermutationVector.Set<FDistanceFieldSkyOcclusion>(false);
-			PermutationVector.Set<FTemporalReprojection>(false);
-			PermutationVector.Set<FSampleLightFunctionAtlas>(false);
-			PermutationVector.Set<FMegaLights>(false);
-		}
 
 		if (!FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(ShaderPlatform))
 		{
@@ -1156,12 +1160,65 @@ class FVolumetricFogLightScatteringCS : public FGlobalShader
 			PermutationVector.Set<FVirtualShadowMap>(false);
 		}
 
+		if (PermutationVector.Get< FUbershader>())
+		{
+			PermutationVector.Set<FTemporalReprojection>(true);
+			PermutationVector.Set<FDistanceFieldSkyOcclusion>(true);
+			PermutationVector.Set<FLumenGI>(FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(ShaderPlatform));
+			PermutationVector.Set<FVirtualShadowMap>(true);
+			PermutationVector.Set<FRaytracedShadowsVolume>(true);
+			PermutationVector.Set<FSampleLightFunctionAtlas>(true);
+			PermutationVector.Set<FMegaLights>(true);
+			PermutationVector.Set<FLightSoftFading>(true);
+			PermutationVector.Set<FSuperSampling>(true);
+		}
+
+		if (IsMobileVolumetricFog(FStaticShaderPlatform(ShaderPlatform)))
+		{
+			PermutationVector.Set<FDistanceFieldSkyOcclusion>(false);
+			PermutationVector.Set<FTemporalReprojection>(false);
+			PermutationVector.Set<FSampleLightFunctionAtlas>(false);
+			PermutationVector.Set<FMegaLights>(false);
+			PermutationVector.Set<FRaytracedShadowsVolume>(false);
+			PermutationVector.Set<FVirtualShadowMap>(false);
+		}
 		return PermutationVector;
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FUbershader>())
+		{
+			const bool bLumenGI = FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(Parameters.Platform) ? PermutationVector.Get<FLumenGI>() : PermutationVector.Get<FLumenGI>() == 0;
+			if (IsMobileVolumetricFog(FStaticShaderPlatform(Parameters.Platform)))
+			{
+				return 
+					bLumenGI &&
+					PermutationVector.Get<FTemporalReprojection>()==0 &&
+					PermutationVector.Get<FDistanceFieldSkyOcclusion>()==0 &&
+					PermutationVector.Get<FVirtualShadowMap>()==0 &&
+					PermutationVector.Get<FRaytracedShadowsVolume>()==0 &&
+					PermutationVector.Get<FSampleLightFunctionAtlas>()==0 &&
+					PermutationVector.Get<FMegaLights>()==0 &&
+					PermutationVector.Get<FLightSoftFading>() &&
+					PermutationVector.Get<FSuperSampling>();
+			}
+			else
+			{
+				return 
+					bLumenGI &&
+					PermutationVector.Get<FTemporalReprojection>() &&
+					PermutationVector.Get<FDistanceFieldSkyOcclusion>() &&
+					PermutationVector.Get<FVirtualShadowMap>() &&
+					PermutationVector.Get<FRaytracedShadowsVolume>() &&
+					PermutationVector.Get<FSampleLightFunctionAtlas>() &&
+					PermutationVector.Get<FMegaLights>() &&
+					PermutationVector.Get<FLightSoftFading>() &&
+					PermutationVector.Get<FSuperSampling>();
+			}
+		}
+		
 		if (RemapPermutation(PermutationVector, Parameters.Platform) != PermutationVector)
 		{
 			return false;
@@ -1618,6 +1675,11 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 #if RHI_RAYTRACING		
 		RenderRaytracedDirectionalShadowVolume(GraphBuilder, View, *Scene, IntegrationData, RaytracedShadowsVolume);
 #endif
+		const bool bUseRaytracedShadowsVolume = RaytracedShadowsVolume != nullptr;
+		if (!bUseRaytracedShadowsVolume)
+		{
+			RaytracedShadowsVolume = VolumetricBlackDummyTexture;
+		}
 
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::InitialiseVolume");
@@ -1710,6 +1772,10 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			PassParameters->MegaLightsVolume = View.GetMegaLightsVolume().Texture;
 			PassParameters->RWLightScattering = IntegrationData.LightScatteringUAV;
 			PassParameters->VirtualShadowMapSamplingParameters = VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, ViewIndex);
+			if (!PassParameters->MegaLightsVolume)
+			{
+				PassParameters->MegaLightsVolume = VolumetricBlackDummyTexture;
+			}
 
 			FDistanceFieldAOParameters AOParameterData(Scene->DefaultMaxDistanceFieldOcclusionDistance);
 			if (Scene->SkyLight
@@ -1798,8 +1864,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			PassParameters->CloudShadowmapFarDepthKm = CloudShadowmap_FarDepthKm;
 			PassParameters->CloudShadowmapStrength = CloudShadowmap_Strength;
 			PassParameters->CloudShadowmapTranslatedWorldToLightClipMatrix = CloudWorldToLightClipShadowMatrix;
-
-			PassParameters->RaytracedShadowsVolume = RaytracedShadowsVolume ? GraphBuilder.CreateSRV(RaytracedShadowsVolume) : nullptr;
+			PassParameters->RaytracedShadowsVolume = GraphBuilder.CreateSRV(RaytracedShadowsVolume);
 
 			PassParameters->LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 			if (LightsToInject.DirectionalLightFunction && bUseLightFunctionAtlasEnabledAndSupported)
@@ -1816,7 +1881,6 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			const bool bUseLumenGI = View.GetLumenTranslucencyGIVolume().Texture0 != nullptr && FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(View.GetShaderPlatform());
 			const bool bUseMegaLights = View.GetMegaLightsVolume().Texture != nullptr && MegaLights::IsEnabled(ViewFamily);
 			const bool bUseGlobalDistanceField = UseGlobalDistanceField() && Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0;
-			const bool bUseRaytracedShadowsVolume = RaytracedShadowsVolume != nullptr;
 
 			const bool bUseDistanceFieldSkyOcclusion =
 				ViewFamily.EngineShowFlags.AmbientOcclusion
@@ -1832,20 +1896,40 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 				&& !IsMobileVolumetricFog(View.GetShaderPlatform());
 
 			const int32 SuperSampleCount = FVolumetricFogLightScatteringCS::GetSuperSampleCount(GVolumetricFogHistoryMissSupersampleCount);
-			check(PassParameters->VolumetricFogParameters.HistoryMissSuperSampleCount == SuperSampleCount)
+			check(PassParameters->VolumetricFogParameters.HistoryMissSuperSampleCount == SuperSampleCount);
+
+			// Ubershader "dynamic-if" parameters
+			PassParameters->bUseTemporalReprojection = bUseTemporalReprojection;
+			PassParameters->bDistanceFieldSkyOcclusion = bUseDistanceFieldSkyOcclusion;
+			PassParameters->bLumenGI = bUseLumenGI;
+			PassParameters->bVirtualShadowMap = VirtualShadowMapArray.IsAllocated();
+			PassParameters->bUseRaytracedShadowsVolume = bUseRaytracedShadowsVolume;
+			PassParameters->bUseLightFunctionAtlas = bUseLightFunctionAtlasEnabledAndSupported;
+			PassParameters->bUseMegaLights = bUseMegaLights;
+			PassParameters->bUseLightSoftFading = GetVolumetricFogLightSoftFading() > 0.0f;
+			PassParameters->bUseSuperSampling = SuperSampleCount > 1;
 
 			FVolumetricFogLightScatteringCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set< FVolumetricFogLightScatteringCS::FTemporalReprojection >(bUseTemporalReprojection);
-			PermutationVector.Set< FVolumetricFogLightScatteringCS::FDistanceFieldSkyOcclusion >(bUseDistanceFieldSkyOcclusion);
-			PermutationVector.Set< FVolumetricFogLightScatteringCS::FSuperSampling>(SuperSampleCount > 1);
-			PermutationVector.Set< FVolumetricFogLightScatteringCS::FLumenGI >(bUseLumenGI);
-			PermutationVector.Set< FVolumetricFogLightScatteringCS::FVirtualShadowMap >(VirtualShadowMapArray.IsAllocated() );
-			PermutationVector.Set< FVolumetricFogLightScatteringCS::FRaytracedShadowsVolume >(bUseRaytracedShadowsVolume);
-			PermutationVector.Set< FVolumetricFogLightScatteringCS::FSampleLightFunctionAtlas >(bUseLightFunctionAtlasEnabledAndSupported);
-			PermutationVector.Set< FVolumetricFogLightScatteringCS::FMegaLights>(bUseMegaLights);
-			PermutationVector.Set< FVolumetricFogLightScatteringCS::FLightSoftFading >(GetVolumetricFogLightSoftFading() > 0.0f);
+			PermutationVector.Set< FVolumetricFogLightScatteringCS::FTemporalReprojection >(PassParameters->bUseTemporalReprojection > 0);
+			PermutationVector.Set< FVolumetricFogLightScatteringCS::FDistanceFieldSkyOcclusion >(PassParameters->bDistanceFieldSkyOcclusion > 0);
+			PermutationVector.Set< FVolumetricFogLightScatteringCS::FSuperSampling>(PassParameters->bUseSuperSampling > 0);
+			PermutationVector.Set< FVolumetricFogLightScatteringCS::FLumenGI >(PassParameters->bLumenGI > 0);
+			PermutationVector.Set< FVolumetricFogLightScatteringCS::FVirtualShadowMap >(PassParameters->bVirtualShadowMap > 0);
+			PermutationVector.Set< FVolumetricFogLightScatteringCS::FRaytracedShadowsVolume >(PassParameters->bUseRaytracedShadowsVolume > 0);
+			PermutationVector.Set< FVolumetricFogLightScatteringCS::FSampleLightFunctionAtlas >(PassParameters->bUseLightFunctionAtlas > 0);
+			PermutationVector.Set< FVolumetricFogLightScatteringCS::FMegaLights>(PassParameters->bUseMegaLights > 0);
+			PermutationVector.Set< FVolumetricFogLightScatteringCS::FLightSoftFading >(PassParameters->bUseLightSoftFading > 0);
 
+			PermutationVector = FVolumetricFogLightScatteringCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
 			auto ComputeShader = View.ShaderMap->GetShader< FVolumetricFogLightScatteringCS >(PermutationVector);
+
+			// Ubershader default parameters and feature dynamic branching
+			if (!PrecachePSO(FComputePipelineStateInitializer(ComputeShader.GetComputeShader())))
+			{
+				PermutationVector.Set< FVolumetricFogLightScatteringCS::FUbershader >(true);
+				PermutationVector = FVolumetricFogLightScatteringCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
+				ComputeShader = View.ShaderMap->GetShader< FVolumetricFogLightScatteringCS >( PermutationVector );
+			}
 			ClearUnusedGraphResources(ComputeShader, PassParameters);
 
 			GraphBuilder.AddPass(
