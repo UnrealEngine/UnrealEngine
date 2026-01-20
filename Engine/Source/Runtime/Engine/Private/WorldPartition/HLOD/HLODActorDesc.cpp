@@ -206,6 +206,7 @@ bool FHLODActorDesc::EqualsUnbuilt(const FHLODActorDesc& Other) const
 		bIsSpatiallyLoaded == Other.bIsSpatiallyLoaded &&
 		bActorIsRuntimeOnly == Other.bActorIsRuntimeOnly &&
 		bActorIsMainWorldOnly == Other.bActorIsMainWorldOnly &&
+		bIsUsingDataLayerAsset == Other.bIsUsingDataLayerAsset &&
 		HLODLayer == Other.HLODLayer &&
 		ContentBundleGuid == Other.ContentBundleGuid &&
 		ComponentDescs == Other.ComponentDescs &&

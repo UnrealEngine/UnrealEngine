@@ -1097,13 +1097,9 @@ protected:
 	UPROPERTY(BluePrintReadOnly, AdvancedDisplay, Category=Actor, TextExportTransient, NonTransactional)
 	FGuid ContentBundleGuid;
 
-#if WITH_EDITORONLY_DATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.8, "Use DataLayerAssets instead.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use DataLayerAssets instead."))
+	/** DataLayers the actor belongs to.*/
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = DataLayers)
 	TArray<FActorDataLayer> DataLayers;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITORONLY_DATA
 
 	/** DataLayers assets the actor belongs to.*/
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = DataLayers, meta=(DisableLevelInstancePropertyOverride))
@@ -1486,9 +1482,7 @@ public:
 	ENGINE_API void FixupDataLayers(bool bRevertChangesOnLockedDataLayer = false);
 	static const FName GetDataLayerAssetsPropertyName() { return GET_MEMBER_NAME_CHECKED(AActor, DataLayerAssets); }
 	static const FName GetExternalDataLayerAssetPropertyName() { return GET_MEMBER_NAME_CHECKED(AActor, ExternalDataLayerAsset); }
-
-	UE_DEPRECATED(5.8, "FActorDataLayer is no longer in use.")
-	static const FName GetDataLayerPropertyName() { return FName(); }
+	static const FName GetDataLayerPropertyName() { return GET_MEMBER_NAME_CHECKED(AActor, DataLayers); }
 
 	ENGINE_API TArray<const UDataLayerAsset*> GetDataLayerAssets(bool bIncludeExternalDataLayerAsset = true) const;
 	ENGINE_API bool HasExternalContent() const;
@@ -1496,12 +1490,36 @@ public:
 	virtual bool ActorTypeSupportsDataLayer() const { return true; }
 	virtual bool ActorTypeSupportsExternalDataLayer() const { return true; }
 
-	// This getter is kept solely to enable UDataLayerToAssetCommandlet for conversions of old data
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(all, "Convert DataLayer using UDataLayerToAssetCommandlet and use GetDataLayerAssets() instead")
-	TArray<FActorDataLayer> const& GetActorDataLayers() const { return DataLayers; }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	//~ Begin Deprecated
 
+	UE_DEPRECATED(5.3, "Use AActor::SupportsDataLayerType(TSubclassOf<UDataLayerInstance>) instead.")
+	ENGINE_API bool SupportsDataLayer() const;
+
+	UE_DEPRECATED(5.3, "Use UDataLayerInstance::AddActor(AActor*) instead.")
+	bool AddDataLayer(const UDataLayerAsset* DataLayerAsset) { return false; }
+
+	UE_DEPRECATED(5.3, "Use UDataLayerInstance::RemoveDataLayer(AActor*) instead.")
+	bool RemoveDataLayer(const UDataLayerAsset* DataLayerAsset) { return false; }
+
+	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use AddDataLayer(UDataLayerAsset*)")
+	ENGINE_API bool AddDataLayer(const FActorDataLayer& ActorDataLayer);
+
+	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use RemoveDataLayer(UDataLayerAsset*)")
+	ENGINE_API bool RemoveDataLayer(const FActorDataLayer& ActorDataLayer);
+
+	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use ContainsDataLayer(const UDataLayerAsset*)")
+	ENGINE_API bool ContainsDataLayer(const FActorDataLayer& ActorDataLayer) const;
+
+	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use GetDataLayerAssets() instead")
+	TArray<FActorDataLayer> const& GetActorDataLayers() const { return DataLayers; }
+
+	UE_DEPRECATED(5.1, "Use GetDataLayerInstances() with no parameters instead")
+	TArray<const UDataLayerInstance*> GetDataLayerInstances(const AWorldDataLayers* WorldDataLayers) const { return TArray<const UDataLayerInstance*>(); }
+
+	UE_DEPRECATED(5.1, "Use HasDataLayers() instead")
+	bool HasValidDataLayers() const { return HasDataLayers(); }
+
+	//~ End Deprecated
 #endif
 
 	ENGINE_API TArray<const UDataLayerInstance*> GetDataLayerInstances() const;

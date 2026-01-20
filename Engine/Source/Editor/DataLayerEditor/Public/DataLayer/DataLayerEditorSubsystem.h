@@ -25,6 +25,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "WorldPartition/WorldPartitionHandle.h"
+#include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "LevelEditorDragDropHandler.h"
@@ -58,7 +59,7 @@ struct FDataLayerCreationParameters
 
 	UE_API FDataLayerCreationParameters();
 
-	// Required if bIsPrivate is false. Will assign the asset to the created instance.
+	// Required. Will assign the asset to the created instance.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data Layer")
 	TObjectPtr<UDataLayerAsset> DataLayerAsset;
 
@@ -67,7 +68,7 @@ struct FDataLayerCreationParameters
 	TObjectPtr<AWorldDataLayers> WorldDataLayers;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data Layer")
-	bool bIsPrivate; 
+	bool bIsPrivate;
 };
 
 UCLASS()
@@ -83,7 +84,7 @@ public:
 	TArray<TSoftObjectPtr<const UDataLayerAsset>> DataLayerAssets;
 };
 
-UCLASS(BlueprintType, MinimalAPI)
+UCLASS(MinimalAPI)
 class UDataLayerEditorSubsystem final : public UEditorSubsystem, public IActorEditorContextClient, public FTickableGameObject
 {
 	GENERATED_BODY()
@@ -170,9 +171,14 @@ public:
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Operations on an individual actor.
 
-	UE_DEPRECATED(all, "Use IsActorValidForDataLayerInstances instead.")
-	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Use IsActorValidForDataLayerInstances instead."))
-	bool IsActorValidForDataLayer(AActor* Actor) { return false; }
+	/**
+	 *	Checks to see if the specified actor is in an appropriate state to interact with DataLayers
+	 *
+	 *	@param	Actor	The actor to validate
+	 */
+	UE_DEPRECATED(5.4, "Use IsActorValidForDataLayerInstances instead.")
+	UFUNCTION(BlueprintCallable, Category = DataLayers)
+	UE_API bool IsActorValidForDataLayer(AActor* Actor);
 
 	/**
 	 *	Checks to see if the specified actor is in an appropriate state to interact with DataLayers
@@ -730,22 +736,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Use ToggleDataLayersIsLoadedInEditor instead"))
 	bool ToggleDataLayersIsDynamicallyLoadedInEditor(const TArray<UDEPRECATED_DataLayer*>& DataLayers, const bool bIsFromUserChange) { return false; }
 	
-	UE_DEPRECATED(all, "Use GetDataLayerInstance instead")
-	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Use GetDataLayerInstance instead"))
-	UDataLayerInstance* GetDataLayer(const struct FActorDataLayer& ActorDataLayer) const { return nullptr; }
-
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_DEPRECATED(all, "Use GetDataLayerInstance instead")
-	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Use GetDataLayerInstance instead"))
-	UDataLayerInstance* GetDataLayerFromLabel(const FName& DataLayerLabel) const { return nullptr; }
+	UE_DEPRECATED(5.1, "Use GetDataLayerInstance instead")
+	UFUNCTION(BlueprintCallable, Category = DataLayers)
+	UE_API UDataLayerInstance* GetDataLayer(const FActorDataLayer& ActorDataLayer) const;
 
-	UE_DEPRECATED(all, "Renaming is not permitted anymore")
-	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Renaming is not permitted anymore"))
-	bool RenameDataLayer(UDataLayerInstance* DataLayer, const FName& NewDataLayerLabel) { return false; }
+	UE_DEPRECATED(5.1, "Use GetDataLayerInstance instead")
+	UFUNCTION(BlueprintCallable, Category = DataLayers)
+	UE_API UDataLayerInstance* GetDataLayerFromLabel(const FName& DataLayerLabel) const;
 
-	UE_DEPRECATED(all, "Use CreateDataLayerInstance with FDataLayerCreationParameters instead")
-	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "Use CreateDataLayerInstance with FDataLayerCreationParameters instead"))
+	UE_DEPRECATED(5.1, "Renaming is not permitted anymore")
+	UFUNCTION(BlueprintCallable, Category = DataLayers)
+	UE_API bool RenameDataLayer(UDataLayerInstance* DataLayer, const FName& NewDataLayerLabel);
+
+	UE_DEPRECATED(5.1, "Use CreateDataLayerInstance with FDataLayerCreationParameters instead")
+	UFUNCTION(BlueprintCallable, Category = DataLayers)
 	UDataLayerInstance* CreateDataLayer(UDataLayerInstance* ParentDataLayer = nullptr) { return nullptr; }
 
 	//~ End Deprecated

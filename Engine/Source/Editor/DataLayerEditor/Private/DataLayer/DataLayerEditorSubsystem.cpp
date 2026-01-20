@@ -60,6 +60,7 @@
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #include "WorldPartition/DataLayer/DataLayerUtils.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
@@ -878,6 +879,13 @@ void UDataLayerEditorSubsystem::PostUndoRedo()
 // Operations on an individual actor.
 //
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+bool UDataLayerEditorSubsystem::IsActorValidForDataLayer(AActor* Actor)
+{
+	// This is for backward compatibility
+	TSet<TSubclassOf<UDataLayerInstance>> DataLayerInstanceClasses({ UDataLayerInstance::StaticClass() });
+	return IsActorValidForDataLayerForClasses(Actor, DataLayerInstanceClasses);
+}
+
 bool UDataLayerEditorSubsystem::IsActorValidForDataLayerInstances(AActor* Actor, const TArray<UDataLayerInstance*>& DataLayerInstances)
 {
 	TSet<TSubclassOf<UDataLayerInstance>> DataLayerInstanceClasses;
@@ -1789,12 +1797,12 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 
 	if (AWorldDataLayers* WorldDataLayers = Parameters.WorldDataLayers != nullptr ? Parameters.WorldDataLayers.Get() : (GetWorld() ? GetWorld()->GetWorldDataLayers() : nullptr))
 	{
-		if (Parameters.bIsPrivate || !Parameters.DataLayerAsset)
+		if (Parameters.bIsPrivate)
 		{
-			ensureMsgf(Parameters.bIsPrivate, TEXT("When a DataLayerAsset is not provided, bIsPrivate should be set to true for clarity"));
 			NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstancePrivate>(WorldDataLayers);
 		}
-		else
+		// Don't create an instance if no valid asset is provided
+		else if (Parameters.DataLayerAsset)
 		{
 			if (UExternalDataLayerAsset* ExternalDataLayerAsset = Cast<UExternalDataLayerAsset>(Parameters.DataLayerAsset))
 			{
@@ -1839,6 +1847,10 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 			{
 				NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstanceWithAsset>(WorldDataLayers, Parameters.DataLayerAsset);
 			}
+		}
+		else
+		{
+			NewDataLayerInstance = CreateDataLayerInstance<UDeprecatedDataLayerInstance>(WorldDataLayers);
 		}
 	}
 
@@ -2169,5 +2181,42 @@ bool UDataLayerEditorSubsystem::ApplyActorEditorContextDataLayersToActors(const 
 	}
 	return bSuccess;
 }
+
+//~ Begin Deprecated
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+bool UDataLayerEditorSubsystem::RenameDataLayer(UDataLayerInstance* DataLayerInstance, const FName& InDataLayerLabel)
+{
+	if (DataLayerInstance->SupportRelabeling())
+	{
+		if (DataLayerInstance->RelabelDataLayer(InDataLayerLabel))
+		{
+			BroadcastDataLayerChanged(EDataLayerAction::Rename, DataLayerInstance, "DataLayerLabel");
+			return true;
+		}	
+	}
+
+	return false;
+}
+
+UDataLayerInstance* UDataLayerEditorSubsystem::GetDataLayerFromLabel(const FName& DataLayerLabel) const
+{
+	if (AWorldDataLayers* WorldDataLayers = GetWorld()->GetWorldDataLayers())
+	{
+		const UDataLayerInstance* DataLayerInstance = WorldDataLayers->GetDataLayerFromLabel(DataLayerLabel);
+		return const_cast<UDataLayerInstance*>(DataLayerInstance);
+	}
+	return nullptr;
+}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+UDataLayerInstance* UDataLayerEditorSubsystem::GetDataLayer(const FActorDataLayer& ActorDataLayer) const
+{
+	return GetDataLayerInstance(ActorDataLayer.Name);
+}
+
+//~ End Deprecated
 
 #undef LOCTEXT_NAMESPACE

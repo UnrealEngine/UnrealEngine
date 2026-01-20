@@ -5,6 +5,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHandle.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
+#include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerEditorContext.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
@@ -113,14 +114,8 @@ public:
 	template<class T>
 	TArray<const UDataLayerInstance*> GetDataLayerInstances(const TArray<T>& InDataLayerIdentifiers) const;
 
-#if WITH_EDITOR
 	template<class T>
 	TArray<FName> GetDataLayerInstanceNames(const TArray<T>& InDataLayerIdentifiers) const;
-#else
-	template<class T>
-	UE_DEPRECATED(5.8, "This method is Tool-only since the removal of FActorDataLayer.")
-	TArray<FName> GetDataLayerInstanceNames(const TArray<T>& InDataLayerIdentifiers) const { return {}; }
-#endif // WITH_EDITOR
 
 	ENGINE_API void ForEachDataLayerInstance(TFunctionRef<bool(UDataLayerInstance*)> Func);
 	ENGINE_API void ForEachDataLayerInstance(TFunctionRef<bool(UDataLayerInstance*)> Func) const;
@@ -268,9 +263,7 @@ TArray<const UDataLayerInstance*> UDataLayerManager::GetDataLayerInstances(const
 	AWorldDataLayers* WorldDataLayers = GetWorldDataLayers();
 	return WorldDataLayers ? WorldDataLayers->GetDataLayerInstances(InDataLayerIdentifiers) : EmptyArray;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-#if WITH_EDITOR
 template<class T>
 TArray<FName> UDataLayerManager::GetDataLayerInstanceNames(const TArray<T>& InDataLayerIdentifiers) const
 {
@@ -278,4 +271,4 @@ TArray<FName> UDataLayerManager::GetDataLayerInstanceNames(const TArray<T>& InDa
 	AWorldDataLayers* WorldDataLayers = GetWorldDataLayers();
 	return WorldDataLayers ? WorldDataLayers->GetDataLayerInstanceNames(InDataLayerIdentifiers) : EmptyArray;
 }
-#endif // WITH_EDITOR
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
