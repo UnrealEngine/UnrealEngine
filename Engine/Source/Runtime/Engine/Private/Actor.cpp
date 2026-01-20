@@ -7139,10 +7139,6 @@ TArray<const UDataLayerInstance*> AActor::GetDataLayerInstancesInternal(bool bUs
 		if (UDataLayerManager* DataLayerManager = bUseLevelContext ? UDataLayerManager::GetDataLayerManager(this) : UDataLayerManager::GetDataLayerManager(GetWorld()))
 		{
 			DataLayerInstances += DataLayerManager->GetDataLayerInstances(GetDataLayerAssets());
-
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			DataLayerInstances += DataLayerManager->GetDataLayerInstances(DataLayers);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		if (bIncludeParentDataLayers)

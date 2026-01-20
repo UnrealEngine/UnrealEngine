@@ -13,7 +13,7 @@
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
-#include "WorldPartition/DataLayer/ActorDataLayer.h"
+#include "WorldPartition/DataLayer/Deprecated/DeprecatedDataLayer.h"
 
 #include "WorldPartitionDataLayerToAssetCommandLet.generated.h"
 
@@ -104,7 +104,10 @@ public:
 	UDataLayerConversionInfo* GetDataLayerConversionInfo(const UDeprecatedDataLayerInstance* DataLayer) const;
 	UDataLayerConversionInfo* GetDataLayerConversionInfo(const UDataLayerAsset* DataLayerAsset) const;
 	UDataLayerConversionInfo* GetDataLayerConversionInfo(const UDataLayerInstanceWithAsset* DataLayerInstance) const;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UDataLayerConversionInfo* GetDataLayerConversionInfo(const FActorDataLayer& ActorDataLayer) const;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UDataLayerConversionInfo* StoreExistingDataLayer(FAssetData& AssetData);
 	UDataLayerConversionInfo* StoreDataLayerAssetConversion(const UDeprecatedDataLayerInstance* DataLayerToConvert, UDataLayerAsset* NewDataLayerAsset);
