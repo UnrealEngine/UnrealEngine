@@ -229,18 +229,13 @@ namespace UE::Mass
 				return BufferedNotifications[CreationHandle];
 			}
 
-			FTransactionallySafeCriticalSection& GetNotificationLock()
-			{
-				return NotificationLock;
-			}
-			
 		private:
 			UE_API explicit FObserverLock(FMassObserverManager& ObserverManager);
 
 			int32 GetOrCreateCreationNotification()
 			{
-				UE::TScopeLock ScopeLock(NotificationLock);
-
+				UE_CHECK_OWNER_THREADID();
+				//if (CreationNotificationIndex.compare_exchange_weak(LocalCreationNotificationIndex, BufferedNotifications.Num()))
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
@@ -251,8 +246,7 @@ namespace UE::Mass
 
 			bool ReleaseCreationNotification(FCreationNotificationHandle CreationHandle)
 			{
-				UE::TScopeLock ScopeLock(NotificationLock);
-
+				UE_CHECK_OWNER_THREADID();
 				checkf(BufferedNotifications.IsValidIndex(CreationHandle), TEXT("Given CreationHandle doesn't match stored notifications"));
 
 				int32 CreationHandleOpIndex = CreationHandle;
@@ -268,8 +262,7 @@ namespace UE::Mass
 
 			int32 AddCreatedEntity(FMassEntityHandle CreatedEntity)
 			{
-				UE::TScopeLock ScopeLock(NotificationLock);
-
+				UE_CHECK_OWNER_THREADID();
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
@@ -285,8 +278,7 @@ namespace UE::Mass
 
 			int32 AddCreatedEntities(const TConstArrayView<FMassEntityHandle> InCreatedEntities)
 			{
-				UE::TScopeLock ScopeLock(NotificationLock);
-
+				UE_CHECK_OWNER_THREADID();
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
@@ -302,8 +294,7 @@ namespace UE::Mass
 
 			int32 AddCreatedEntities(const TConstArrayView<FMassEntityHandle> InCreatedEntities, FMassArchetypeEntityCollection&& InEntityCollection)
 			{
-				UE::TScopeLock ScopeLock(NotificationLock);
-
+				UE_CHECK_OWNER_THREADID();
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
@@ -321,8 +312,7 @@ namespace UE::Mass
 			template<typename T> requires std::is_same_v<typename TDecay<T>::Type, FMassArchetypeEntityCollection>
 			int32 AddCreatedEntitiesCollection(T&& InEntityCollection)
 			{
-				UE::TScopeLock ScopeLock(NotificationLock);
-
+				UE_CHECK_OWNER_THREADID();
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
@@ -339,8 +329,6 @@ namespace UE::Mass
 			template<typename TEntities>
 			void AddNotification(const EMassObservedOperation OperationType, TEntities&& Entities, FMassElementBitSet&& OverlapBitSet)
 			{
-				UE::TScopeLock ScopeLock(NotificationLock);
-
 				if (BufferedNotifications.Num()
 					&& BufferedNotifications.Last().Type == OperationType
 					&& FBufferedNotification::AreCompositionsEqual(BufferedNotifications.Last().CompositionChange, OverlapBitSet))
@@ -375,7 +363,6 @@ namespace UE::Mass
 	#if WITH_MASSENTITY_DEBUG
 			uint32 LockSerialNumber = 0;
 	#endif // WITH_MASSENTITY_DEBUG
-			FTransactionallySafeCriticalSection NotificationLock;
 		};
 
 		/**

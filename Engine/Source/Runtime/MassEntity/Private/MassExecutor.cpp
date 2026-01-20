@@ -109,10 +109,9 @@ void RunProcessorsView(TArrayView<UMassProcessor* const> Processors, FProcessing
 
 struct FMassExecutorDoneTask
 {
-	FMassExecutorDoneTask(FMassExecutionContext&& InExecutionContext, TFunction<void()> InOnDoneNotification, TFunction<void()> InOnPreCommandFlushNotification, const FString& InDebugName, ENamedThreads::Type InDesiredThread)
+	FMassExecutorDoneTask(FMassExecutionContext&& InExecutionContext, TFunction<void()> InOnDoneNotification, const FString& InDebugName, ENamedThreads::Type InDesiredThread)
 		: ExecutionContext(InExecutionContext)
 		, OnDoneNotification(InOnDoneNotification)
-		, OnPreCommandFlushNotification(InOnPreCommandFlushNotification)
 		, DebugName(InDebugName)
 		, DesiredThread(InDesiredThread)
 	{
@@ -141,20 +140,14 @@ struct FMassExecutorDoneTask
 		}
 
 		UE_LOG(LogMass, Verbose, TEXT("MassExecutor %s tasks DONE"), *DebugName);
-
-		if (OnPreCommandFlushNotification)
-		{
-			OnPreCommandFlushNotification();
-		}
-		
 		ExecutionContext.SetFlushDeferredCommands(true);
 		ExecutionContext.FlushDeferred();
+
 		OnDoneNotification();
 	}
 private:
 	FMassExecutionContext ExecutionContext;
 	TFunction<void()> OnDoneNotification;
-	TFunction<void()> OnPreCommandFlushNotification;
 	FString DebugName;
 	ENamedThreads::Type DesiredThread;
 };
@@ -162,10 +155,9 @@ private:
 struct FMassExecutorDispatchTask
 {
 	FMassExecutorDispatchTask(const FMassExecutionContext& InExecutionContext, const TSharedPtr<FMassEntityManager>& InEntityManager, UMassProcessor& InProcessor
-		, TFunction<void()> InOnDoneNotification, TFunction<void()> InOnPreCommandFlushNotification, const FString& InDebugName, ENamedThreads::Type InDesiredEndTaskThread)
+		, TFunction<void()> InOnDoneNotification, const FString& InDebugName, ENamedThreads::Type InDesiredEndTaskThread)
 		: ExecutionContext(InExecutionContext)
 		, OnDoneNotification(InOnDoneNotification)
-		, OnPreCommandFlushNotification(InOnPreCommandFlushNotification)
 		, DebugName(InDebugName)
 		, EntityManager(InEntityManager)
 		, Processor(InProcessor)
@@ -190,7 +182,7 @@ struct FMassExecutorDispatchTask
 			const FGraphEventArray Prerequisites = { CompletionEvent };
 
 			CompletionEvent = TGraphTask<FMassExecutorDoneTask>::CreateTask(&Prerequisites)
-				.ConstructAndDispatchWhenReady(MoveTemp(ExecutionContextThread), OnDoneNotification, OnPreCommandFlushNotification, Processor.GetName(), DesiredEndTaskThread);
+				.ConstructAndDispatchWhenReady(MoveTemp(ExecutionContextThread), OnDoneNotification, Processor.GetName(), DesiredEndTaskThread);
 		}
 
 		if (CompletionEvent.IsValid())
@@ -201,18 +193,15 @@ struct FMassExecutorDispatchTask
 private:
 	FMassExecutionContext ExecutionContext;
 	TFunction<void()> OnDoneNotification;
-	TFunction<void()> OnPreCommandFlushNotification;
 	FString DebugName;
 	TSharedPtr<FMassEntityManager> EntityManager;
 	UMassProcessor& Processor;
 	ENamedThreads::Type DesiredEndTaskThread;
 };
 
-FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification)
+FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassExecutor_RunParallel);
-
-	TSharedPtr<FMassEntityManager> EntityManager = ProcessingContext.EntityManager;
 
 	// We need to transfer ProcessingContext's ExecutionContext - otherwise ProcessingContext's destructor will attempt
 	// flushing stored commands. 
@@ -222,8 +211,9 @@ FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContex
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Dispatch Processors")
 		FGraphEventArray Prerequisites;
+		TSharedPtr<FMassEntityManager> EntityManager = ProcessingContext.EntityManager;
 		DispatchEvent  = TGraphTask<FMassExecutorDispatchTask>::CreateTask(&Prerequisites)
-			.ConstructAndDispatchWhenReady(ExecutionContext, EntityManager, Processor, OnDoneNotification, OnPreCommandFlushNotification, Processor.GetName(), CurrentThread);
+			.ConstructAndDispatchWhenReady(ExecutionContext, EntityManager, Processor, OnDoneNotification, Processor.GetName(), CurrentThread);
 	}
 
 	return DispatchEvent;
@@ -236,7 +226,7 @@ inline FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessin
 		, ENamedThreads::Type CurrentThread)
 {
 	FProcessingContext LocalContext = ProcessingContext;
-	return TriggerParallelTasks(Processor, MoveTemp(LocalContext), OnDoneNotification, CurrentThread);
+	return TriggerParallelTasks(Processor, MoveTemp(ProcessingContext), OnDoneNotification, CurrentThread);
 }
 
 } // namespace UE::Mass::Executor

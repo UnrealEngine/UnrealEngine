@@ -226,12 +226,12 @@ protected:
 
 	/**
 	 * Never access directly, use GetOrMakeObserverLock or GetOrMakeCreationContext instead.
-	 * The Mass Processing Phase synchronously creates a lock before dispatching parallel mass tasks
-	 * Lock should be thread-safe for creation, fetching, and adding items.
+	 * Note: current lock is single-threaded. There's a path towards making it multithreaded, we'll work on it once we have a use-case
 	 */
 	TWeakPtr<FObserverLock> ActiveObserverLock;
 	int32 LocksCount = 0;
 	TWeakPtr<FCreationContext> ActiveCreationContext;
+
 
 	FMassElementBitSet ObservedElements[static_cast<uint8>(EMassObservedOperation::MAX)];
 
