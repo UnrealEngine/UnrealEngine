@@ -1410,7 +1410,7 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 	{
 		Set("EditorPreferences.TabIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Preferences", Icon16x16));
 		Set("SystemWideCommands.OpenEditorPreferences", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Preferences", Icon16x16));
-		Set("SystemWideCommands.OpenKeyboardShortcuts", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Preferences", Icon16x16));
+		Set("SystemWideCommands.OpenKeyboardShortcuts", new IMAGE_BRUSH_SVG("Starship/Common/ViewportControls", Icon16x16));
 	}
 
 	// Project settings
