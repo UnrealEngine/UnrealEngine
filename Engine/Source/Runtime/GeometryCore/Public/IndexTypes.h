@@ -220,6 +220,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return (A == Value) || (B == Value) || (C == Value);
 	}
 
+	// Sort the indices from lowest to highest
+	void Sort()
+	{
+		if (A > B)
+		{
+			Swap(A, B);
+		}
+		if (B > C)
+		{
+			Swap(B, C);
+			if (A > B)
+			{
+				Swap(A, B);
+			}
+		}
+	}
+
 	/** @return offset triplet, with the OffsetIndicesBy value added to each index */
 	[[nodiscard]] FIndex3i GetOffsetBy(int32 OffsetIndicesBy) const
 	{
