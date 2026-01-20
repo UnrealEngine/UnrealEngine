@@ -1536,6 +1536,7 @@ void USkeletalMeshComponent::SetAllMotorsAngularPositionDrive(bool bEnableSwingD
 		}
 
 		Constraints[i]->SetOrientationDriveTwistAndSwing(bEnableTwistDrive, bEnableSwingDrive);
+		Constraints[i]->SetOrientationDriveSLERP(bEnableTwistDrive || bEnableSwingDrive);
 	}
 }
 
@@ -1553,10 +1554,12 @@ void USkeletalMeshComponent::SetNamedMotorsAngularPositionDrive(bool bEnableSwin
 		if( BoneNames.Contains(Instance->GetChildBoneName()) )
 		{
 			Constraints[i]->SetOrientationDriveTwistAndSwing(bEnableTwistDrive, bEnableSwingDrive);
+			Constraints[i]->SetOrientationDriveSLERP(bEnableTwistDrive || bEnableSwingDrive);
 		}
 		else if( bSetOtherBodiesToComplement )
 		{
 			Constraints[i]->SetOrientationDriveTwistAndSwing(!bEnableTwistDrive, !bEnableSwingDrive);
+			Constraints[i]->SetOrientationDriveSLERP(!(bEnableTwistDrive || bEnableSwingDrive));
 		}
 	}
 }
@@ -1575,10 +1578,12 @@ void USkeletalMeshComponent::SetNamedMotorsAngularVelocityDrive(bool bEnableSwin
 		if( BoneNames.Contains(Instance->GetChildBoneName()) )
 		{
 			Constraints[i]->SetAngularVelocityDriveTwistAndSwing(bEnableTwistDrive, bEnableSwingDrive);
+			Constraints[i]->SetAngularVelocityDriveSLERP(bEnableTwistDrive || bEnableSwingDrive);
 		}
 		else if( bSetOtherBodiesToComplement )
 		{
 			Constraints[i]->SetAngularVelocityDriveTwistAndSwing(!bEnableTwistDrive, !bEnableSwingDrive);
+			Constraints[i]->SetAngularVelocityDriveSLERP(!(bEnableTwistDrive || bEnableSwingDrive));
 		}
 	}
 }
@@ -1603,6 +1608,7 @@ void USkeletalMeshComponent::SetAllMotorsAngularVelocityDrive(bool bEnableSwingD
 		}
 
 		Constraints[i]->SetAngularVelocityDriveTwistAndSwing(bEnableTwistDrive, bEnableSwingDrive);
+		Constraints[i]->SetAngularVelocityDriveSLERP(bEnableTwistDrive || bEnableSwingDrive);
 	}
 }
 
