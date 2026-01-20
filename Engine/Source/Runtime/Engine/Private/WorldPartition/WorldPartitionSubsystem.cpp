@@ -49,11 +49,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionSubsystem)
 
-
 DECLARE_CYCLE_STAT(TEXT("Update Streaming State"), STAT_WorldPartitionUpdateStreamingState, STATGROUP_WorldPartition);
 DECLARE_CYCLE_STAT(TEXT("Update Streaming State (External)"), STAT_WorldPartitionUpdateStreamingStateExternal, STATGROUP_WorldPartition);
 CSV_DEFINE_CATEGORY(WorldPartition, (!UE_BUILD_SHIPPING));
-
 
 extern int32 GBlockOnSlowStreaming;
 static const FName NAME_WorldPartitionRuntimeHash("WorldPartitionRuntimeHash");
@@ -392,7 +390,7 @@ TMap<FActorContainerID, TSet<FGuid>> UWorldPartitionSubsystem::GetFilteredActors
 		const TMap<FSoftObjectPath, FWorldPartitionActorFilter::FDataLayerFilter>& DataLayerFilters = DataLayerFiltersPerContainer.FindChecked(InContainerID);
 		for (FActorDescList::TConstIterator<> ActorDescIt(InContainer); ActorDescIt; ++ActorDescIt)
 		{
-			if (ActorDescIt->GetDataLayers().Num() > 0)
+			if (ActorDescIt->GetDataLayers().Num() > 0 && ActorDescIt->IsUsingDataLayerAsset())
 			{
 				bool bExcluded = false;
 				for (FName DataLayerName : ActorDescIt->GetDataLayers())
@@ -1044,7 +1042,6 @@ void UWorldPartitionSubsystem::UpdateStreamingSources()
 	}
 
 	StreamingSourcesHash = 0;
-
 	const double CurrentTime = World->GetTimeSeconds();
 	for (FWorldPartitionStreamingSource& StreamingSource : StreamingSources)
 	{
@@ -1059,8 +1056,6 @@ void UWorldPartitionSubsystem::UpdateStreamingSources()
 		StreamingSource.UpdateHash();
 		// Build hash for all streaming sources
 		StreamingSourcesHash = HashCombine(StreamingSourcesHash, StreamingSource.GetHash());
-
-
 	}
 
 	// Cleanup StreamingSourcesVelocity

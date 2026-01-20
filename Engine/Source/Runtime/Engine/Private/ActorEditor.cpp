@@ -26,6 +26,7 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "WorldPartition/DataLayer/IDataLayerEditorModule.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
+#include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
@@ -1850,6 +1851,7 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 
 	if (!SupportsDataLayerType(UDataLayerInstance::StaticClass()))
 	{
+		DataLayers.Empty();
 		DataLayerAssets.Empty();
 	}
 
@@ -1858,7 +1860,7 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 		ExternalDataLayerAsset = nullptr;
 	}
 
-	if (DataLayerAssets.IsEmpty())
+	if (DataLayers.IsEmpty() && DataLayerAssets.IsEmpty())
 	{
 		return;
 	}
@@ -1939,6 +1941,7 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	auto CleanupDataLayers = [this, DataLayerManager](auto& DataLayerArray)
 	{
 		using ArrayType = typename TRemoveReference<decltype(DataLayerArray)>::Type;
@@ -1968,6 +1971,8 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 		DataLayerAssets.Empty(CleanedUpDataLayers.Num());
 		Algo::Transform(CleanedUpDataLayers, DataLayerAssets, [](const UDataLayerAsset* DataLayerAsset) { return TSoftObjectPtr<UDataLayerAsset>(const_cast<UDataLayerAsset*>(DataLayerAsset)); });
 	}
+	CleanupDataLayers(DataLayers);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool AActor::IsPropertyChangedAffectingDataLayers(FPropertyChangedEvent& PropertyChangedEvent) const
@@ -2091,11 +2096,26 @@ bool AActor::CanAddDataLayer(const UDataLayerInstance* InDataLayerInstance, FTex
 	}
 	else
 	{
-		if (OutReason)
+		if (const UDeprecatedDataLayerInstance* DataLayerInstance = Cast<UDeprecatedDataLayerInstance>(InDataLayerInstance))
 		{
-			*OutReason = LOCTEXT("CantAddDataLayerInvalidDataLayerAsset", "Invalid data layer asset.");
+			if (DataLayers.Contains(DataLayerInstance->GetActorDataLayer()))
+			{
+				if (OutReason)
+				{
+					*OutReason = LOCTEXT("CantAddDataLayerActorAlreadyAssignedToDataLayer", "Actor is already assigned to this data layer.");
+				}
+				return false;
+			}
+			return true;
 		}
-		return false;
+		else
+		{
+			if (OutReason)
+			{
+				*OutReason = LOCTEXT("CantAddDataLayerInvalidDataLayerAsset", "Invalid data layer asset.");
+			}
+			return false;
+		}
 	}
 
 	return true;
@@ -2146,6 +2166,43 @@ bool FAssignActorDataLayer::RemoveDataLayerAsset(AActor* InActor, const UDataLay
 
 	return false;
 }
+
+//~ Begin Deprecated
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+bool AActor::AddDataLayer(const FActorDataLayer& ActorDataLayer)
+{
+	if (SupportsDataLayerType(UDataLayerInstance::StaticClass()) && !DataLayers.Contains(ActorDataLayer))
+	{
+		Modify();
+		DataLayers.Add(ActorDataLayer);
+		return true;
+	}
+
+	return false;
+}
+
+bool AActor::RemoveDataLayer(const FActorDataLayer& ActorDataLayer)
+{
+	if (DataLayers.Contains(ActorDataLayer))
+	{
+		Modify();
+		DataLayers.Remove(ActorDataLayer);
+		return true;
+	}
+
+	return false;
+}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool AActor::ContainsDataLayer(const FActorDataLayer& ActorDataLayer) const
+{
+	return DataLayers.Contains(ActorDataLayer);
+}
+
+//~ End Deprecated
 
 // DataLayers (end)
 //---------------------------------------------------------------------------

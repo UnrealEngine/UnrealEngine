@@ -154,24 +154,47 @@ void FWorldPartitionActorDesc::Init(const AActor* InActor)
 	
 	// DataLayers
 	{
-		DataLayers.Empty();
+		TArray<FName> LocalDataLayerAssetPaths;
+		TArray<FName> LocalDataLayerInstanceNames;
 
-		// Possible there is no World Partition for regular OFPA levels that haven't been converted to support Data Layers
 		if (UWorldPartition* ActorWorldPartition = FWorldPartitionHelpers::GetWorldPartition(InActor))
 		{
 			// Force load Data Layer Assets (SoftObjectPtrs) to make sure desc remains in sync with the actor
 			InActor->ForceLoadDataLayerAssets();
 			const bool bIncludeExternalDataLayerAsset = false;
 			TArray<const UDataLayerAsset*> DataLayerAssets = InActor->GetDataLayerAssets(bIncludeExternalDataLayerAsset);
-			DataLayers.Reserve(DataLayerAssets.Num());
-			// Init DataLayers persistent info
+			LocalDataLayerAssetPaths.Reserve(DataLayerAssets.Num());
 			for (const UDataLayerAsset* DataLayerAsset : DataLayerAssets)
 			{
 				if (DataLayerAsset)
 				{
-					DataLayers.Add(*DataLayerAsset->GetPathName());
+					LocalDataLayerAssetPaths.Add(*DataLayerAsset->GetPathName());
 				}
 			}
+			
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// If the deprected ActorDataLayers is empty, consider the ActorDesc to be is using DataLayerAssets (with an empty array)
+			bIsUsingDataLayerAsset = (LocalDataLayerAssetPaths.Num() > 0) || (InActor->GetActorDataLayers().IsEmpty());
+			if (!bIsUsingDataLayerAsset)
+			{
+				// Use Actor's DataLayerManager since the fixup is relative to this level
+				const UDataLayerManager* DataLayerManager = ActorWorldPartition->GetDataLayerManager();
+				if (ensure(DataLayerManager))
+				{
+					// Pass Actor Level when resolving the DataLayerInstance as FWorldPartitionActorDesc always represents the state of the actor local to its outer level
+					LocalDataLayerInstanceNames = DataLayerManager->GetDataLayerInstanceNames(InActor->GetActorDataLayers());
+				}
+			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			// Init DataLayers persistent info
+			DataLayers = bIsUsingDataLayerAsset ? MoveTemp(LocalDataLayerAssetPaths) : MoveTemp(LocalDataLayerInstanceNames);
+		}
+		else
+		{
+			// Possible there is no World Partition for regular OFPA levels that haven't been converted to support Data Layers
+			bIsUsingDataLayerAsset = true;
+			DataLayers.Empty();
 		}
 
 		// Initialize ExternalDataLayerAsset
@@ -396,6 +419,7 @@ bool FWorldPartitionActorDesc::Equals(const FWorldPartitionActorDesc* Other) con
 		bActorIsMainWorldOnly == Other->bActorIsMainWorldOnly &&
 		bActorIsHLODRelevant == Other->bActorIsHLODRelevant &&
 		bActorIsListedInSceneOutliner == Other->bActorIsListedInSceneOutliner &&
+		bIsUsingDataLayerAsset == Other->bIsUsingDataLayerAsset &&
 		HLODLayer == Other->HLODLayer &&
 		FolderPath == Other->FolderPath &&
 		FolderGuid == Other->FolderGuid &&
@@ -501,7 +525,7 @@ TArray<FName> FWorldPartitionActorDesc::GetDataLayers(bool bIncludeExternalDataL
 
 FName FWorldPartitionActorDesc::GetExternalDataLayer() const
 {
-	const bool bHasExternalDataLayerAsset = ExternalDataLayerAsset.IsValid();
+	const bool bHasExternalDataLayerAsset = bIsUsingDataLayerAsset && ExternalDataLayerAsset.IsValid();
 	return bHasExternalDataLayerAsset ? FName(ExternalDataLayerAsset.GetAssetPath().ToString()) : NAME_None;
 }
 
@@ -791,7 +815,6 @@ void FWorldPartitionActorDesc::Serialize(FArchive& Ar)
 
 	if (Ar.CustomVer(FFortniteSeasonBranchObjectVersion::GUID) >= FFortniteSeasonBranchObjectVersion::WorldPartitionActorDescSerializeDataLayerAssets)
 	{
-		// Keep loading this value even though it is not used anymore, in case we ever need it for conversions
 		Ar << TDeltaSerialize<bool>(bIsUsingDataLayerAsset);
 	}
 
@@ -882,7 +905,7 @@ void FWorldPartitionActorDesc::Serialize(FArchive& Ar)
 	}
 
 	// Fixup redirected data layer asset paths
-	if (Ar.IsLoading())
+	if (Ar.IsLoading() && bIsUsingDataLayerAsset)
 	{
 		for (FName& DataLayer : DataLayers)
 		{

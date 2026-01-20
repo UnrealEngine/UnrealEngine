@@ -74,7 +74,6 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::GetDataLayerConver
 	return Entry != nullptr ? Entry->Get() : nullptr;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::GetDataLayerConversionInfo(const FActorDataLayer& ActorDataLayer) const
 {
 	const TObjectPtr<UDataLayerConversionInfo>* Entry = DataLayerConversionInfo.FindByPredicate([&ActorDataLayer](const TObjectPtr<UDataLayerConversionInfo>& Other)
@@ -84,7 +83,6 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::GetDataLayerConver
 	
 	return Entry != nullptr ? Entry->Get() : nullptr;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreExistingDataLayer(FAssetData& AssetData)
 {
@@ -614,9 +612,7 @@ bool UDataLayerToAssetCommandlet::CreateDataLayerInstances(TStrongObjectPtr<UDat
 			CommandletContext->StoreDataLayerInstanceConversion(ConvertingInfo->DataLayerAsset, DataLayerInstance);
 		}
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		WorldDataLayers->DeprecatedDataLayerNameToDataLayerInstance.Add(ConvertingInfo->DataLayerToConvert->GetDataLayerFName(), ConvertingInfo->DataLayerInstance);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	uint32 ErrorCount = 0;
