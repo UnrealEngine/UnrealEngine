@@ -87,7 +87,6 @@ bool FNiagaraEmitterViewModel::Initialize(const FVersionedNiagaraEmitter& InEmit
 	SetSimulation(InSimulation);
 	SummaryViewHierarchyViewModel->Initialize(AsShared());
 	SummaryViewHierarchyViewModel->OnHierarchyChanged().AddSP(this, &FNiagaraEmitterViewModel::OnSummaryViewHierarchyChanged);
-	SummaryViewHierarchyViewModel->OnHierarchyPropertiesChanged().AddSP(this, &FNiagaraEmitterViewModel::OnSummaryViewHierarchyChanged);
 	GetEditorData().OnSummaryViewStateChanged().AddSP(this, &FNiagaraEmitterViewModel::UpdateSelectionOnSummaryViewStateChanged);
 	return true;
 }
@@ -96,7 +95,6 @@ void FNiagaraEmitterViewModel::Reset()
 {
 	SetEmitter(FVersionedNiagaraEmitter());
 	SummaryViewHierarchyViewModel->OnHierarchyChanged().RemoveAll(this);
-	SummaryViewHierarchyViewModel->OnHierarchyPropertiesChanged().RemoveAll(this);
 	SetSimulation(nullptr);
 }
 
@@ -623,7 +621,7 @@ void FNiagaraEmitterViewModel::OnEmitterPropertiesChanged()
 	}
 }
 
-void FNiagaraEmitterViewModel::OnSummaryViewHierarchyChanged()
+void FNiagaraEmitterViewModel::OnSummaryViewHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload)
 {
 	GetEditorData().OnPersistentDataChanged().Broadcast();
 }

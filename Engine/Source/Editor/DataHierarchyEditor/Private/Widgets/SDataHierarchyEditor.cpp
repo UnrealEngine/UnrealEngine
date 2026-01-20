@@ -539,7 +539,6 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 	HierarchyViewModel->OnRefreshHierarchyView().BindSP(this, &SDataHierarchyEditor::RefreshHierarchyView);
 	HierarchyViewModel->OnRefreshSectionsView().BindSP(this, &SDataHierarchyEditor::RefreshSectionsView);
 	HierarchyViewModel->OnHierarchySectionActivated().BindSP(this, &SDataHierarchyEditor::OnHierarchySectionActivated);
-	HierarchyViewModel->OnHierarchyElementChanged().BindSP(this, &SDataHierarchyEditor::OnHierarchyElementChanged);
 
 	BindToHierarchyRootViewModel();
 	
@@ -855,7 +854,6 @@ SDataHierarchyEditor::~SDataHierarchyEditor()
 		HierarchyViewModel->OnRefreshHierarchyView().Unbind();
 		HierarchyViewModel->OnRefreshSectionsView().Unbind();
 		HierarchyViewModel->OnHierarchySectionActivated().Unbind();
-		HierarchyViewModel->OnHierarchyElementChanged().Unbind();
 
 		UnbindFromHierarchyRootViewModel();
 
@@ -1462,54 +1460,6 @@ bool SDataHierarchyEditor::CanNavigateToMatchingHierarchyElementFromSelectedSour
 	return false;
 }
 
-void SDataHierarchyEditor::OnHierarchyElementChanged(TInstancedStruct<FHierarchyElementChangedPayload> Payload)
-{
-	if(Payload.IsValid())
-	{
-		if(Payload.GetScriptStruct() == FHierarchyElementChangedPayload_AddedElement::StaticStruct())
-		{
-			TSharedPtr<FHierarchyElementViewModel> AddedElementViewModel = Payload.GetMutablePtr<FHierarchyElementChangedPayload_AddedElement>()->AddedElementViewModel.Pin();
-			
-			// when a new item is created (opposed to dragged & dropped from source view, i.e. only categories so far)
-			// we make sure to request a tree refresh, select the row, and request a pending rename since the widget will created a frame later
-			if(AddedElementViewModel->GetData()->IsA<UHierarchyItem>() || AddedElementViewModel->GetData()->IsA<UHierarchyCategory>())
-			{
-				HierarchyTreeView->RequestTreeRefresh();
-				NavigateToHierarchyElement(AddedElementViewModel);
-			}
-			else if(AddedElementViewModel->GetData()->IsA<UHierarchySection>())
-			{
-				RefreshSectionsView();
-				HierarchyViewModel->SetActiveHierarchySection(StaticCastSharedPtr<FHierarchySectionViewModel>(AddedElementViewModel));
-			}
-
-			AddedElementViewModel->RequestRenamePending();
-		}
-
-		if(Payload.GetScriptStruct() == FHierarchyElementChangedPayload_DeletedElement::StaticStruct())
-		{
-			TSharedPtr<FHierarchyElementViewModel> DeletedElementViewModel = Payload.GetMutablePtr<FHierarchyElementChangedPayload_DeletedElement>()->DeletedElementViewModel.Pin();
-			
-			// when a new item is created (opposed to dragged & dropped from source view, i.e. only categories so far)
-			// we make sure to request a tree refresh, select the row, and request a pending rename since the widget will created a frame later
-			if(DeletedElementViewModel->GetData()->IsA<UHierarchyItem>() || DeletedElementViewModel->GetData()->IsA<UHierarchyCategory>())
-			{
-				HierarchyTreeView->RequestTreeRefresh();
-				NavigateToHierarchyElement(DeletedElementViewModel);
-			}
-			else if(DeletedElementViewModel->GetData()->IsA<UHierarchySection>())
-			{
-				RefreshSectionsView();
-
-				if(HierarchyViewModel->GetActiveHierarchySectionViewModel() == DeletedElementViewModel)
-				{
-					HierarchyViewModel->SetActiveHierarchySection(HierarchyViewModel->GetDefaultHierarchySectionViewModel());
-				}
-			}
-		}
-	}
-}
-
 void SDataHierarchyEditor::OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section)
 {
 	// We forward nullptr in case this is the 'All' default section. We determine this by checking its data for validity.
@@ -2014,8 +1964,8 @@ void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& Propert
 {
 	const UObject* EditedObject = PropertyChangedEvent.GetObjectBeingEdited(0);
 
+	TSharedPtr<FHierarchyElementViewModel> MatchingViewModel;
 	// We look for the view model corresponding to the edited object.
-	// The object doesn't have to be a hierarchy element, since view models can provide external elements for editing. 
 	if(EditedObject->IsA<UHierarchySection>())
 	{
 		if(SourceRootViewModel.IsValid())
@@ -2027,7 +1977,7 @@ void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& Propert
 			
 			if(FoundSourceSectionViewModel)
 			{
-				(*FoundSourceSectionViewModel)->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+				MatchingViewModel = *FoundSourceSectionViewModel;
 			}
 		}
 
@@ -2038,26 +1988,37 @@ void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& Propert
 
 		if(FoundHierarchySectionViewModel)
 		{
-			(*FoundHierarchySectionViewModel)->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+			MatchingViewModel = *FoundHierarchySectionViewModel;
 		}
 	}
-	else if(EditedObject->IsA<UHierarchyElement>())
+	// The object doesn't have to be a hierarchy element, since view models can provide external elements for editing.
+	else
 	{
 		if(SourceRootViewModel.IsValid())
 		{
-			if(TSharedPtr<FHierarchyElementViewModel> FoundSourceViewModel = SourceRootViewModel->FindViewModelForChild(Cast<UHierarchyElement>(PropertyChangedEvent.GetObjectBeingEdited(0)), true))
+			if(TSharedPtr<FHierarchyElementViewModel> FoundSourceViewModel = SourceRootViewModel->FindViewModelForObject(PropertyChangedEvent.GetObjectBeingEdited(0), true))
 			{
-				FoundSourceViewModel->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+				MatchingViewModel = FoundSourceViewModel;
 			}
 		}
 		
-		if(TSharedPtr<FHierarchyElementViewModel> FoundHierarchyViewModel = HierarchyViewModel->GetHierarchyRootViewModel()->FindViewModelForChild(Cast<UHierarchyElement>(PropertyChangedEvent.GetObjectBeingEdited(0)), true))
+		if(TSharedPtr<FHierarchyElementViewModel> FoundHierarchyViewModel = HierarchyViewModel->GetHierarchyRootViewModel()->FindViewModelForObject(PropertyChangedEvent.GetObjectBeingEdited(0), true))
 		{
-			FoundHierarchyViewModel->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+			MatchingViewModel = FoundHierarchyViewModel;
 		}
 	}
 	
-	HierarchyViewModel->OnHierarchyPropertiesChanged().Broadcast();
+	if (MatchingViewModel.IsValid())
+	{
+		MatchingViewModel->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+		
+		TInstancedStruct<FHierarchyChangedPayload_ElementPropertyChanged> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementPropertyChanged>::Make();
+		Payload.GetMutable<FHierarchyChangedPayload_ElementPropertyChanged>().ElementViewModel = MatchingViewModel;
+		Payload.GetMutable<FHierarchyChangedPayload_ElementPropertyChanged>().PropertyChangedEvent = &PropertyChangedEvent;
+		Payload.GetMutable<FHierarchyChangedPayload_ElementPropertyChanged>().PropertyThatChanged = PropertyThatChanged;
+
+		HierarchyViewModel->OnHierarchyChanged(Payload);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -30,6 +30,8 @@ public:
 	UE_API virtual ~SNiagaraScriptInputPreviewPanel() override;
 	
 	UE_API void Refresh();
+	void RefreshOnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload) { Refresh(); }
+	
 	UE_API void SetupDelegates();
 	UE_API void RemoveDelegates();
 private:

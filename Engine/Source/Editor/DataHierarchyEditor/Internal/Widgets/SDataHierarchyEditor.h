@@ -161,7 +161,6 @@ private:
 	UE_API void NavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
 	UE_API bool CanNavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
 	
-	UE_API void OnHierarchyElementChanged(TInstancedStruct<FHierarchyElementChangedPayload> Payload);
 	UE_API void OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
 	UE_API void OnSourceSectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
 	UE_API void OnHierarchySectionAdded(TSharedPtr<FHierarchySectionViewModel> AddedSection);
