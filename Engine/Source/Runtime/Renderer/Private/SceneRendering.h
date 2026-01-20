@@ -2945,6 +2945,11 @@ protected:
 	void RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager);
 	void RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, uint32 ViewIndex, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager);
 
+	void RenderDistortion(FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		FRDGTextureRef SceneColorTexture,
+		FRDGTextureRef SceneDepthTexture);
+
 	void RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, FViewInfo& View, const FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager);
 	bool HasStereoMotionVectorRenderTargets(const FSceneTextures& SceneTextures);
 

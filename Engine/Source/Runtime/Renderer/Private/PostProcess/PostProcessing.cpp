@@ -2824,7 +2824,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		bool bUseTAA = View.AntiAliasingMethod == AAM_TemporalAA;
 		ensure(View.AntiAliasingMethod != AAM_TSR);
 
-		bool bUseDistortion = IsMobileDistortionActive(View);
+		bool bUseDistortion = IsMobileDistortionActive(View) && !IsMobileDistortionBeforeTranslucency();
 
 		bool bUseSeparateTranslucency = IsMobileSeparateTranslucencyActive(View);
 

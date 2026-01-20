@@ -14,6 +14,7 @@
 #include "ScenePrivate.h"
 #include "ScreenPass.h"
 #include "MeshPassProcessor.inl"
+#include "MobileDistortionPass.h"
 #include "Substrate/Substrate.h"
 #include "ScreenRendering.h"
 #include "PostProcess/TemporalAA.h"
@@ -21,7 +22,7 @@
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "BlueNoise.h"
 
-DECLARE_GPU_DRAWCALL_STAT(Distortion);
+DEFINE_GPU_DRAWCALL_STAT(Distortion);
 
 static TAutoConsoleVariable<int32> CVarDisableDistortion(
 	TEXT("r.DisableDistortion"),
@@ -1185,24 +1186,29 @@ FMeshPassProcessor* CreateDistortionPassProcessor(ERHIFeatureLevel::Type Feature
 
 FMeshPassProcessor* CreateMobileDistortionPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	FMeshPassProcessorRenderState DistortionPassState;
-
-	// We don't have depth, render all pixels, pixel shader will sample SceneDepth from SceneColor.A and discard if occluded
-	DistortionPassState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
-
-	if (GetSubstrateEnabledUseRoughRefraction())
+	if (IsMobileDistortionBeforeTranslucency())
 	{
-		DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-															CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-															CW_RED,  BO_Min, BF_One, BF_One, BO_Min, BF_One, BF_One>::GetRHI());
+		return CreateDistortionPassProcessor(FeatureLevel, Scene, InViewIfDynamicMeshCommand, InDrawListContext);
 	}
 	else
 	{
-		// additive blending of offsets
-		DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
-	}
+		FMeshPassProcessorRenderState DistortionPassState;
+		// We don't have depth, render all pixels, pixel shader will sample SceneDepth from SceneColor.A and discard if occluded
+		DistortionPassState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
 
-	return new FDistortionMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, DistortionPassState, DistortionPassState, InDrawListContext);
+		if (GetSubstrateEnabledUseRoughRefraction())
+		{
+			DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+				CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+				CW_RED, BO_Min, BF_One, BF_One, BO_Min, BF_One, BF_One>::GetRHI());
+		}
+		else
+		{
+			// additive blending of offsets
+			DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
+		}
+		return new FDistortionMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, DistortionPassState, DistortionPassState, InDrawListContext);
+	}
 }
 
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(DistortionPass, CreateDistortionPassProcessor, EShadingPath::Deferred, EMeshPass::Distortion, EMeshPassFlags::MainView);

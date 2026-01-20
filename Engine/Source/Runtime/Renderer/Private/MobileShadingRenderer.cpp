@@ -84,6 +84,7 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DistanceFieldLightingShared.h"
 #include "DepthCopy.h"
+#include "DistortionRendering.h"
 #include "SingleLayerWaterRendering.h"
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
 #include "HighResScreenshot.h"
@@ -2884,7 +2885,11 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 				});
 		}
 
-
+		if (IsMobileDistortionBeforeTranslucency())
+		{
+			RenderDistortion(GraphBuilder, View, SceneTextures.Color.Target, SceneTextures.Depth.Target);
+		}
+			
 		if (bShouldRenderSingleLayerWater 
 			&& View.bHasSingleLayerWaterMaterial
 			&& HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass]))

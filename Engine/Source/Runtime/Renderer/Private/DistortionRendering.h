@@ -13,6 +13,8 @@
 class FPrimitiveSceneProxy;
 struct FMeshPassProcessorRenderState;
 
+DECLARE_GPU_DRAWCALL_STAT_EXTERN(Distortion);
+
 extern void SetupDistortionParams(FVector4f& DistortionParams, const FViewInfo& View);
 
 class FDistortionMeshProcessor : public FSceneRenderingAllocatorObject<FDistortionMeshProcessor>, public FMeshPassProcessor
