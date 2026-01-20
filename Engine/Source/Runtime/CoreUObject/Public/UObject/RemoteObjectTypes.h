@@ -34,6 +34,7 @@ namespace UE::RemoteObject::Handle
 	};
 }
 
+constexpr inline int32 REMOTE_OBJECT_RESERVED_BIT_SIZE = 2;
 constexpr inline int32 REMOTE_OBJECT_SERVER_ID_BIT_SIZE = 10;
 constexpr inline int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 52;
 
@@ -226,12 +227,14 @@ private:
 	{
 		struct
 		{
-			uint64 Reserved : 2;  /* Reserved for static flag in NetGUID and FRemoteObjectHandle */
+			uint64 Reserved : REMOTE_OBJECT_RESERVED_BIT_SIZE;  /* Reserved for static flag in NetGUID and FRemoteObjectHandle */
 			uint64 SerialNumber : REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE;
 			uint64 ServerId : REMOTE_OBJECT_SERVER_ID_BIT_SIZE;
 		};
 		uint64 Id = 0;
 	};
+
+	static_assert((REMOTE_OBJECT_RESERVED_BIT_SIZE + REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE + REMOTE_OBJECT_SERVER_ID_BIT_SIZE) <= (sizeof(Id) * 8), "FRemoteObjectId component bit sizes must fit within the Id member");
 
 	inline int64 GetComparableValue() const
 	{
