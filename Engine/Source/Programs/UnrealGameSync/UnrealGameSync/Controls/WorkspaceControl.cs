@@ -5320,7 +5320,7 @@ namespace UnrealGameSync
 
 		private void UpdateSelectedArchivesLabel()
 		{
-			string text = "PCB: None";
+			string text = "PCB: Compile locally";
 
 			IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
 
@@ -5332,7 +5332,7 @@ namespace UnrealGameSync
 
 			if (_projectSettings.ArchivesDeactivated)
 			{
-				text = "PCB: Deactivated (project)";
+				text = "PCB: Compile locally (project)";
 			}
 			else
 			{
@@ -6702,7 +6702,10 @@ namespace UnrealGameSync
 				{
 					HashSet<Guid> stepSet = new HashSet<Guid> { step.UniqueId };
 					
-					bool UsingPreCompiledExecutables = GetSelectedArchiveChannels(GetArchiveChannels()).Any(channel => channel.Type == IArchiveChannel.EditorArchiveType);
+					bool UsingPreCompiledExecutables = GetSelectedArchiveChannels(GetArchiveChannels()).Any(channel => channel.Type == IArchiveChannel.EditorArchiveType) 
+					                                || GetSelectedProjectOverrideArchiveChannels(GetArchiveChannels()).Any(channel => channel.Type == IArchiveChannel.EditorArchiveType);
+
+
 					int RequirementCount = step.Requires.Count;
 					if (!UsingPreCompiledExecutables)
 					{
@@ -6832,7 +6835,38 @@ namespace UnrealGameSync
 			}
 		}
 
-		private bool ShouldSyncPrecompiledEditor => !ProjectInfo.IsUEFNProject && _settings.Archives.Any(x => x.Enabled && x.Type == IArchiveChannel.EditorArchiveType) && GetArchiveChannels().Any(x => x.Type == "Editor");
+		private bool ShouldSyncPrecompiledEditor => ShouldSyncPrecompiledEditor_Impl();
+
+		private bool ShouldSyncPrecompiledEditor_Impl()
+		{
+			if (ProjectInfo.IsUEFNProject)
+			{
+				return false;
+			}
+
+			IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
+			if (channels.Any(x => x.Type == "Editor"))
+			{
+				if (_projectSettings.ArchivesDeactivated)
+				{
+					return false;
+				}
+
+				List<IArchiveChannel> overrides = GetSelectedProjectOverrideArchiveChannels(channels);
+				if (overrides.Any(x => x.Type == IArchiveChannel.EditorArchiveType))
+				{
+					return true;
+				}
+
+				List<IArchiveChannel> globals = GetSelectedArchiveChannels(channels);
+				if (globals.Any(x => x.Type == IArchiveChannel.EditorArchiveType))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
 
 		public BuildConfig GetEditorBuildConfig()
 		{
