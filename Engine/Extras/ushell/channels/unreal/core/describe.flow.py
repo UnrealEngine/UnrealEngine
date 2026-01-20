@@ -1,6 +1,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import flow.describe
+import sys
 
 #-------------------------------------------------------------------------------
 fzf = flow.describe.Tool()
@@ -194,7 +195,10 @@ sln_generate.source("cmds/sln.py", "Generate")
 sln_generate.invoke("sln", "generate")
 
 sln_open = flow.describe.Command()
-sln_open.source("cmds/sln.py", "Open")
+if sys.platform == "darwin":
+    sln_open.source("cmds/sln.py", "OpenXcode")
+else:
+    sln_open.source("cmds/sln.py", "Open")
 sln_open.invoke("sln", "open")
 
 sln_10x = flow.describe.Command()

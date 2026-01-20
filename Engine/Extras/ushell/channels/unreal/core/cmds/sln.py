@@ -6,6 +6,7 @@ import unreal
 import unrealcmd
 import slnutils
 import subprocess
+import sys
 from pathlib import Path
 
 UPROJ_OPT_STR = "Prefer opening active project's .uproject ('--uproj=no' to disable,"
@@ -63,18 +64,24 @@ class _Base(unrealcmd.MultiPlatformCmd):
 
     def _get_sln_path(self):
         ue_context = self.get_unreal_context()
-
         primary_name = self._get_primary_name()
-        base_name = primary_name + ".sln"
 
-        sln_path = None
+        candidates = []
+        def gather(candidate_dir):
+            for ext in (".slnx", ".sln"):
+                candidates.append(candidate_dir / (primary_name + ext))
+
         if project := ue_context.get_project():
-            sln_path = project.get_dir() / base_name
-        if sln_path is None or not sln_path.is_file():
-            engine = ue_context.get_engine()
-            sln_path = engine.get_dir().parent / base_name
+            gather(project.get_dir())
 
-        return sln_path
+        engine = ue_context.get_engine()
+        gather(engine.get_dir().parent)
+
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+
+        return candidates[-1]
 
     def _get_uproject_path(self):
         ue_context = self.get_unreal_context()
@@ -495,4 +502,45 @@ class OpenRider(_Base):
             return True
         except Exception as e:
             print("!! Failed launching Rider:", str(e))
+            return False
+
+class OpenXcode(_Base):
+    """ Opens a workspace in Xcode. """
+    platform = unrealcmd.Arg("Mac", "Platform to open (default = Mac)")
+
+    platform_to_workspace = {
+        "mac": "UE5 (Mac).xcworkspace",
+        "ios": "UE5 (IOS).xcworkspace",
+        "tvos":"UE5 (TVOS).xcworkspace",
+        "visionos": "UE5 (VisionOS).xcworkspace"
+    }
+
+    def main(self):
+        if sys.platform != "darwin":
+            self.print_error("Opening a solution in Xcode is only supported on Mac")
+            return False
+
+        self.print_info("Opening workspace in Xcode")
+
+        platform = self.args.platform.lower()
+        if platform not in self.platform_to_workspace:
+            self.print_error("Unsupported platform")
+            return False
+
+        workspace_name = self.platform_to_workspace[platform]
+        workspace_path = self.get_unreal_context().get_branch().get_dir() / Path(workspace_name)
+
+        print("Path:", workspace_path)
+        if not os.path.isdir(workspace_path):
+            self.print_error("Workspace dir not found")
+            return False
+
+        run_args = ("open", workspace_path)
+
+        try:
+            print("Launching Xcode:", *run_args)
+            proc = subprocess.Popen(run_args)
+            return True
+        except Exception as e:
+            print("!! Failed launching Xcode:", str(e))
             return False

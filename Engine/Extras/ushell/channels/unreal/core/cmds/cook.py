@@ -98,10 +98,15 @@ class _Cook(unrealcmd.MultiPlatformCmd):
         variant = unreal.Variant.DEBUG if self.args.debug else unreal.Variant.DEVELOPMENT
         build = target.get_build(variant=variant)
         if not build:
-            self.print_error(f"No {variant.name.lower()} editor build found")
+            self.print_error(f"No {variant.name.lower()} editor build found (check .target receipt in Binaries/)")
             return False
 
-        cmd = str(build.get_binary_path())
+        cmd = build.get_binary_path()
+        if cmd is None:
+            self.print_error(f"Unable to get 'Launch' path from .target receipt in Binaries/")
+            return False
+
+        cmd = str(cmd)
         if not cmd.endswith("-Cmd.exe"):
             cmd = cmd.replace(".exe", "-Cmd.exe")
 

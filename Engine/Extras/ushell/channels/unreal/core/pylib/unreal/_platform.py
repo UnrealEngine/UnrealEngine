@@ -17,6 +17,8 @@ def _optional_api(func):
 
 #-------------------------------------------------------------------------------
 class Platform(object):
+    json_version_key = "MainVersion"
+
     @staticmethod
     def get_host():
         if sys.platform == "linux":  return "Linux"
@@ -74,7 +76,7 @@ class Platform(object):
     def get_unreal_context(self):
         return self._context
 
-    def _get_version_json(self, *, key="MainVersion", use_autosdk=True):
+    def _get_version_json(self, *, key=None, use_autosdk=True):
         def conform_json(inp):
             # As the time of writing the SDK.json files have trailing commas
             # and C-style comments. So we'll try and conform it
@@ -92,6 +94,9 @@ class Platform(object):
 
                 ret += sep + line
             return ret
+
+        # Nothing like a good bit of unstructuring.
+        key = key or self.json_version_key
 
         def read_sdk_json(path):
             if not path.is_file():
@@ -118,8 +123,16 @@ class Platform(object):
                 return version
 
             # ...or traverse up the platform forest
-            if next_path := sdk_info.get("ParentSDKFile", None):
-                return read_sdk_json(path.parent / next_path)
+            for upward_key in ("ParentSDKFile", "IncludeSDKFile"):
+                if not (next_path := sdk_info.get(upward_key, None)):
+                    continue
+
+                if next_path.startswith("$(EngineDir)"):
+                    engine_dir = self._context.get_engine().get_dir()
+                    next_path = engine_dir / next_path[13:]
+                else:
+                    next_path = path.parent / next_path
+                return read_sdk_json(next_path)
 
         name = self.get_config_name()
         engine_dir = self._context.get_engine().get_dir()
