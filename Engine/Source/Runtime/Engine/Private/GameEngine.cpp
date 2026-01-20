@@ -409,8 +409,8 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 
 		if (bUseWorkAreaForWindowed && WindowMode == EWindowMode::Windowed)
 		{
-			MaxResolutionX = (Info.WorkArea.Right - Info.WorkArea.Left) - (Info.DisplayRect.Right - Info.DisplayRect.Left) + MonitorWidth;
-			MaxResolutionY = (Info.WorkArea.Bottom - Info.WorkArea.Top) - (Info.DisplayRect.Bottom - Info.DisplayRect.Top) + MonitorHeight;
+			MaxResolutionX = Info.WorkArea.Right - Info.WorkArea.Left;
+			MaxResolutionY = Info.WorkArea.Bottom - Info.WorkArea.Top;
 		}
 		else
 		{

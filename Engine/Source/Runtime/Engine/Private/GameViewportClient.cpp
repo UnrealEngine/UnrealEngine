@@ -3999,16 +3999,25 @@ bool UGameViewportClient::HandleToggleFullscreenCommand()
 			const FDisplayMetrics& DisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
 			if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
 			{
-				const FMonitorInfo& Info = DisplayMetrics.MonitorInfo[MonitorIndex];
-				ResolutionX = Info.MaxResolution.X;
-				ResolutionY = Info.MaxResolution.Y;
-				if ((ResolutionX == 0) || (ResolutionY == 0))
+				const FMonitorInfo& Monitor = DisplayMetrics.MonitorInfo[MonitorIndex];
+				if (FullScreenMode == EWindowMode::Fullscreen)
 				{
-					ResolutionX = Info.NativeWidth;
-					ResolutionY = Info.NativeHeight;
+					ResolutionX = Monitor.MaxResolution.X;
+					ResolutionY = Monitor.MaxResolution.Y;
+					if ((ResolutionX == 0) || (ResolutionY == 0))
+					{
+						ResolutionX = Monitor.NativeWidth;
+						ResolutionY = Monitor.NativeHeight;
+					}
+				}
+				else
+				{
+					const FPlatformRect& DisplayRect = Monitor.DisplayRect;
+					ResolutionX = DisplayRect.Right - DisplayRect.Left;
+					ResolutionY = DisplayRect.Bottom - DisplayRect.Top;
 				}
 
-				UserSettings->SetDisplayProperties(Info.ID, MonitorIndex);
+				UserSettings->SetDisplayProperties(Monitor.ID, MonitorIndex);
 			}
 
 			// Ensure that our desired screen size will fit on the display

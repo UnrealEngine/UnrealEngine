@@ -140,15 +140,7 @@ void ULyraSettingValueDiscrete_Resolution::InitializeResolutions()
 		FIntPoint MaxResolution;
 		if (Monitor)
 		{
-			int32 MonitorWidth = Monitor->MaxResolution.X;
-			int32 MonitorHeight = Monitor->MaxResolution.Y;
-			if ((MonitorWidth == 0) || (MonitorHeight == 0))
-			{
-				MonitorWidth = Monitor->NativeWidth;
-				MonitorHeight = Monitor->NativeHeight;
-			}
-			MaxResolution = FIntPoint((Monitor->WorkArea.Right - Monitor->WorkArea.Left) - (Monitor->DisplayRect.Right - Monitor->DisplayRect.Left) + MonitorWidth,
-				(Monitor->WorkArea.Bottom - Monitor->WorkArea.Top) - (Monitor->DisplayRect.Bottom - Monitor->DisplayRect.Top) + MonitorHeight);
+			MaxResolution = FIntPoint(Monitor->WorkArea.Right - Monitor->WorkArea.Left, Monitor->WorkArea.Bottom - Monitor->WorkArea.Top);
 		}
 		else
 		{
@@ -195,13 +187,9 @@ void ULyraSettingValueDiscrete_Resolution::InitializeResolutions()
 		TSharedRef<FScreenResolutionEntry> Entry = MakeShared<FScreenResolutionEntry>();
 		if (Monitor)
 		{
-			Entry->Width = Monitor->MaxResolution.X;
-			Entry->Height = Monitor->MaxResolution.Y;
-			if (Entry->Width == 0 || Entry->Height == 0)
-			{
-				Entry->Width = Monitor->NativeWidth;
-				Entry->Height = Monitor->NativeHeight;
-			}
+			const FPlatformRect& DisplayRect = Monitor->DisplayRect;
+			Entry->Width = DisplayRect.Right - DisplayRect.Left;
+			Entry->Height = DisplayRect.Bottom - DisplayRect.Top;
 		}
 		else
 		{
