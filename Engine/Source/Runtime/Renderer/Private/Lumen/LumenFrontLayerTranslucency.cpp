@@ -13,6 +13,7 @@
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenTracingUtils.h"
 #include "Lumen/RayTracedTranslucency.h"
+#include "TextureFallbacksRDG.h"
 
 // Whether to enable Front Layer Translucency reflections from scalability
 int32 GLumenFrontLayerTranslucencyReflectionsEnabled = 0;
@@ -523,6 +524,11 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			{
 				RenderFrontLayerTranslucencyGBuffer(GraphBuilder, *this, View, SceneTextures, Out);
 			}
+
+			View.FrontLayerTranslucency.Normal = Out.Normal;
+			View.FrontLayerTranslucency.SceneDepth = Out.SceneDepth;
+
+			View.FrontLayerTranslucency.RelativeDepthThreshold = CVarLumenFrontLayerDepthThreshold.GetValueOnRenderThread();
 		}
 	}
 	return Out;
@@ -561,10 +567,29 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 			LumenReflectionsConfig,
 			ERDGPassFlags::Compute);
 
-		View.LumenFrontLayerTranslucency.bEnabled = true;
-		View.LumenFrontLayerTranslucency.RelativeDepthThreshold = CVarLumenFrontLayerDepthThreshold.GetValueOnRenderThread();
-		View.LumenFrontLayerTranslucency.Radiance = ReflectionTexture;
-		View.LumenFrontLayerTranslucency.Normal = FrontLayerTranslucencyData.Normal;
-		View.LumenFrontLayerTranslucency.SceneDepth = FrontLayerTranslucencyData.SceneDepth;
+		View.FrontLayerTranslucency.bEnabled = true;
+		View.FrontLayerTranslucency.Radiance = ReflectionTexture;
+
+		extern float GetLumenReflectionSpecularScale();
+		extern float GetLumenReflectionContrast();
+		View.FrontLayerTranslucency.SpecularScale = GetLumenReflectionSpecularScale();
+		View.FrontLayerTranslucency.Contrast = GetLumenReflectionContrast();
 	}
+}
+
+FFrontLayerTranslucencyParameters GetFrontLayerTranslucencyParameters(
+	FRDGBuilder& GraphBuilder,
+	const FFrontLayerTranslucency& FrontLayerTranslucency
+)
+{
+	FFrontLayerTranslucencyParameters Parameters;
+	Parameters.Enabled = FrontLayerTranslucency.bEnabled ? 1 : 0;
+	Parameters.RelativeDepthThreshold = FrontLayerTranslucency.RelativeDepthThreshold;
+	Parameters.Radiance = OrBlack2DArrayIfNull(GraphBuilder, FrontLayerTranslucency.Radiance);
+	Parameters.Normal = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.Normal);
+	Parameters.SceneDepth = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.SceneDepth);
+	Parameters.SpecularScale = FrontLayerTranslucency.SpecularScale;
+	Parameters.Contrast = FrontLayerTranslucency.Contrast;
+
+	return Parameters;
 }

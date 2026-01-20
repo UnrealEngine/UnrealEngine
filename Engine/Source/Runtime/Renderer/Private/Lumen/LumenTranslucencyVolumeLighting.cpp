@@ -324,8 +324,7 @@ float GetLumenReflectionSpecularScale();
 float GetLumenReflectionContrast();
 FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
 	FRDGBuilder& GraphBuilder, 
-	const FLumenTranslucencyGIVolume& LumenTranslucencyGIVolume,
-	const FLumenFrontLayerTranslucency& LumenFrontLayerTranslucency)
+	const FLumenTranslucencyGIVolume& LumenTranslucencyGIVolume)
 {
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
@@ -349,14 +348,6 @@ FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
 	{
 		Parameters.RadianceCacheInterpolationParameters.ProbeWorldOffset = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(FVector4f)), PF_A32B32G32R32F);
 	}
-
-	Parameters.FrontLayerTranslucencyReflectionParameters.Enabled = LumenFrontLayerTranslucency.bEnabled ? 1 : 0;
-	Parameters.FrontLayerTranslucencyReflectionParameters.RelativeDepthThreshold = LumenFrontLayerTranslucency.RelativeDepthThreshold;
-	Parameters.FrontLayerTranslucencyReflectionParameters.Radiance = OrBlack2DArrayIfNull(GraphBuilder, LumenFrontLayerTranslucency.Radiance);
-	Parameters.FrontLayerTranslucencyReflectionParameters.Normal = OrBlack2DIfNull(GraphBuilder, LumenFrontLayerTranslucency.Normal);
-	Parameters.FrontLayerTranslucencyReflectionParameters.SceneDepth = OrBlack2DIfNull(GraphBuilder, LumenFrontLayerTranslucency.SceneDepth);
-	Parameters.FrontLayerTranslucencyReflectionParameters.SpecularScale = GetLumenReflectionSpecularScale();
-	Parameters.FrontLayerTranslucencyReflectionParameters.Contrast = GetLumenReflectionContrast();
 
 	Parameters.TranslucencyGIVolume0            = LumenTranslucencyGIVolume.Texture0        ? LumenTranslucencyGIVolume.Texture0        : SystemTextures.VolumetricBlack;
 	Parameters.TranslucencyGIVolume1            = LumenTranslucencyGIVolume.Texture1        ? LumenTranslucencyGIVolume.Texture1        : SystemTextures.VolumetricBlack;

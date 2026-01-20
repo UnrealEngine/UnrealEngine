@@ -133,10 +133,12 @@
 
 #if MATERIALBLENDING_ANY_TRANSLUCENT
 #define LumenGIVolumeStruct TranslucentBasePass
-#define FrontLayerTranslucencyReflectionsStruct TranslucentBasePass
 // Reroute for LumenRadianceCacheInterpolation.ush
 #define RadianceCacheInterpolation TranslucentBasePass
 #include "Lumen/LumenTranslucencyVolumeShared.ush"
+
+#define FrontLayerTranslucencyStruct TranslucentBasePass
+#include "FrontLayerTranslucencyShared.ush"
 
 #define bIsTranslucentHoldoutPass (TranslucentBasePass.TranslucencyPass == 1)
 #else

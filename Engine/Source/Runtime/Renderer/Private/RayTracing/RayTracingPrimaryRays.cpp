@@ -165,7 +165,7 @@ void RenderRayTracingPrimaryRaysView(
 	PassParameters->LightGridPacked = View.RayTracingLightGridUniformBuffer;
 
 	auto* LumenUniforms = GraphBuilder.AllocParameters<FLumenTranslucencyLightingUniforms>();
-	LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume(), View.LumenFrontLayerTranslucency);
+	LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume());
 	PassParameters->LumenGIVolumeStruct = GraphBuilder.CreateUniformBuffer(LumenUniforms);
 
 	PassParameters->SceneTextures = SceneTextureParameters;

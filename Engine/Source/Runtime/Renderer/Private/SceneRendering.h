@@ -1520,7 +1520,7 @@ private:
 	FMegaLightsVolume MegaLightsVolume;
 
 public:
-	FLumenFrontLayerTranslucency LumenFrontLayerTranslucency;
+	FFrontLayerTranslucency FrontLayerTranslucency;
 
 	inline const FLumenTranslucencyGIVolume& GetLumenTranslucencyGIVolume() const
 	{

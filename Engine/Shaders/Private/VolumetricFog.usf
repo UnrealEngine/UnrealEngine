@@ -23,7 +23,6 @@
 #include "ParticipatingMediaCommon.ush"
 #include "LightDataUniforms.ush"
 #if LUMEN_GI
-#define FrontLayerTranslucencyReflectionsStruct LumenGIVolumeStruct
 #include "Lumen/LumenTranslucencyVolumeShared.ush"
 #endif
 #include "Random.ush"

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	LumenTranslucencyShared.usf
+	LumenTranslucencyVolumeShared.ush
 =============================================================================*/
 
 #include "LumenRadianceCacheInterpolation.ush"
@@ -65,33 +65,4 @@ FTwoBandSHVectorRGB GetTranslucencyGIVolumeLighting(FDFVector3 WorldPosition, FD
 	TranslucentLighting.G.V.yzw = DirectionalLightingVector.rgb * NormalizedAmbientColor.g;
 	TranslucentLighting.B.V.yzw = DirectionalLightingVector.rgb * NormalizedAmbientColor.b;
 	return TranslucentLighting;
-}
-
-bool UseFrontLayerReflection(float2 BufferUV, float SceneDepth)
-{
-	bool bValid = false;
-
-	#if TRANSLUCENT_WRITING_FRONT_LAYER_TRANSPARENCY
-	if (FrontLayerTranslucencyReflectionsStruct.Enabled > 0)
-	{
-		float SingleLayerDeviceZ = Texture2DSampleLevel(FrontLayerTranslucencyReflectionsStruct.SceneDepth, GlobalPointClampedSampler, BufferUV, 0.0f).x;
-		float DeviceZ = ConvertToDeviceZ(SceneDepth);
-
-		// ULP float comparison
-		if (abs(asint(SingleLayerDeviceZ) - asint(DeviceZ)) <= FrontLayerTranslucencyReflectionsStruct.RelativeDepthThreshold)
-		{
-			bValid = true;
-		}
-	}
-	#endif
-
-	return bValid;
-}
-
-float3 SampleFrontLayerReflection(float2 BufferUV)
-{
-	const float3 Radiance = Texture2DArraySample(FrontLayerTranslucencyReflectionsStruct.Radiance, GlobalPointClampedSampler, float3(BufferUV, 0.0f)).xyz * View.OneOverPreExposure;
-	
-	// Constrast adjustment with mid-grey as 'anchor' point so that overall exposure don't change
-	return (pow(max(0.f,Radiance * (1.f / 0.18f)), FrontLayerTranslucencyReflectionsStruct.Contrast) * 0.18f) * FrontLayerTranslucencyReflectionsStruct.SpecularScale;
 }

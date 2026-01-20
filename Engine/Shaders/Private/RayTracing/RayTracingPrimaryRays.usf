@@ -59,7 +59,6 @@ RWTexture2D<float> RayHitDistanceOutput;
 
 #include "RayTracingLightingCommon.ush"
 
-#define FrontLayerTranslucencyReflectionsStruct LumenGIVolumeStruct
 #define RadianceCacheInterpolation LumenGIVolumeStruct
 
 #include "../Lumen/LumenTranslucencyVolumeShared.ush"

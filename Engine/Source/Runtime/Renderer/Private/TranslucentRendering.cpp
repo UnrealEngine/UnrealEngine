@@ -1133,10 +1133,11 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 
 	// Translucency Lighting Volume
 	BasePassParameters.TranslucencyLightingVolume = GetTranslucencyLightingVolumeParameters(GraphBuilder, TranslucencyLightingVolumeTextures, View);
-	BasePassParameters.LumenParameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume(), View.LumenFrontLayerTranslucency);
+	BasePassParameters.FrontLayerTranslucency = GetFrontLayerTranslucencyParameters(GraphBuilder, View.FrontLayerTranslucency);
+	BasePassParameters.LumenTranslucencyLighting = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume());
 
 	const bool bLumenGIHandlingSkylight = bLumenGIEnabled
-		&& BasePassParameters.LumenParameters.TranslucencyGIGridSize.Z > 0;
+		&& BasePassParameters.LumenTranslucencyLighting.TranslucencyGIGridSize.Z > 0;
 
 	// Dynamically pick if we should render skylight in translucent base pass if skylights are enabled.
 	const bool bShouldRenderSkylightInBasePass = Scene ? Scene->ShouldRenderSkylightInBasePass(true) : true;

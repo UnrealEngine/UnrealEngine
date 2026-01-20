@@ -13,7 +13,6 @@
 #include "../DeferredLightingCommon.ush"
 
 #include "../SHCommon.ush"
-#define FrontLayerTranslucencyReflectionsStruct LumenGIVolumeStruct
 #define RadianceCacheInterpolation LumenGIVolumeStruct
 #include "../Lumen/LumenTranslucencyVolumeShared.ush"
 
