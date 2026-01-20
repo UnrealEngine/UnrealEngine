@@ -734,7 +734,9 @@ void FViewMatrices::Init(const FMinimalInitializer& Initializer)
 		// also use this opportunity to scale down the first person geometry towards the camera. The geometry takes up the same solid angle from the perspective of the camera and therefore appears the
 		// same size while taking up a smaller range in the depth buffer, reducing the likelihood of intersections with the scene.
 		const float FOVCorrectionFactor = FirstPersonParams.FOVCorrectionFactor;
-		FirstPersonTransform = TranslatedViewMatrix * FScaleMatrix(FVector(FOVCorrectionFactor, FOVCorrectionFactor, 1.0f) * FirstPersonParams.Scale) * InvTranslatedViewMatrix;
+		const FVector ScaleVector = FVector(FOVCorrectionFactor, FOVCorrectionFactor, 1.0f) * FirstPersonParams.Scale;
+		FirstPersonTransform = TranslatedViewMatrix * FScaleMatrix(ScaleVector) * InvTranslatedViewMatrix;
+		InvFirstPersonTransform = TranslatedViewMatrix * FScaleMatrix(ScaleVector.Reciprocal()) * InvTranslatedViewMatrix;
 	}
 }
 
@@ -2797,6 +2799,7 @@ void SetupCommonViewUniformBufferParameters(
 
 	ViewUniformShaderParameters.FirstPersonTransform = FMatrix44f(InViewMatrices.GetFirstPersonTransform());
 	ViewUniformShaderParameters.PrevFirstPersonTransform = FMatrix44f(InPrevViewMatrices.GetFirstPersonTransform());
+	ViewUniformShaderParameters.InvFirstPersonTransform = FMatrix44f(InViewMatrices.GetInvFirstPersonTransform());
 
 	// LWC_TODO: precision loss? These values are probably quite small and easily within float range.
 	ViewUniformShaderParameters.TemporalAAJitter = FVector4f(

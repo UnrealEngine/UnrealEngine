@@ -219,21 +219,27 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 		((uint8)(Params.LightingChannelMask & 0b0111)); // 3 first bits are mask
 
 	const FMatrix& FirstPersonTransform = Params.ViewMatrices.GetFirstPersonTransform();
-	PackedView.FirstPersonTransformRowsExceptRow2Z.X =	uint32(FFloat16(FirstPersonTransform.M[0][0]).Encoded) | (uint32(FFloat16(FirstPersonTransform.M[0][1]).Encoded) << 16u);	// Row0 XY
-	PackedView.FirstPersonTransformRowsExceptRow2Z.Y =	uint32(FFloat16(FirstPersonTransform.M[0][2]).Encoded) | (uint32(FFloat16(FirstPersonTransform.M[1][0]).Encoded) << 16u);	// Row0 Z and Row1 X
-	PackedView.FirstPersonTransformRowsExceptRow2Z.Z =	uint32(FFloat16(FirstPersonTransform.M[1][1]).Encoded) | (uint32(FFloat16(FirstPersonTransform.M[1][2]).Encoded) << 16u);	// Row1 YZ
-	PackedView.FirstPersonTransformRowsExceptRow2Z.W =	uint32(FFloat16(FirstPersonTransform.M[2][0]).Encoded) | (uint32(FFloat16(FirstPersonTransform.M[2][1]).Encoded) << 16u);	// Row2 XY
-	PackedView.FirstPersonTransformRow2Z =				uint32(FFloat16(FirstPersonTransform.M[2][2]).Encoded);																		// Row2 Z
+	PackedView.FirstPersonTransform0 = FVector4f(FirstPersonTransform.M[0][0], FirstPersonTransform.M[0][1], FirstPersonTransform.M[0][2], FirstPersonTransform.M[1][0]);
+	PackedView.FirstPersonTransform1 = FVector4f(FirstPersonTransform.M[1][1], FirstPersonTransform.M[1][2], FirstPersonTransform.M[2][0], FirstPersonTransform.M[2][1]);
+	PackedView.FirstPersonTransform2 = FirstPersonTransform.M[2][2];
 
 	const FMatrix& PrevFirstPersonTransform = Params.PrevViewMatrices.GetFirstPersonTransform();
-	PackedView.PrevFirstPersonTransformRowsExceptRow2Z.X = uint32(FFloat16(PrevFirstPersonTransform.M[0][0]).Encoded) | (uint32(FFloat16(PrevFirstPersonTransform.M[0][1]).Encoded) << 16u);	// Row0 XY
-	PackedView.PrevFirstPersonTransformRowsExceptRow2Z.Y = uint32(FFloat16(PrevFirstPersonTransform.M[0][2]).Encoded) | (uint32(FFloat16(PrevFirstPersonTransform.M[1][0]).Encoded) << 16u);	// Row0 Z and Row1 X
-	PackedView.PrevFirstPersonTransformRowsExceptRow2Z.Z = uint32(FFloat16(PrevFirstPersonTransform.M[1][1]).Encoded) | (uint32(FFloat16(PrevFirstPersonTransform.M[1][2]).Encoded) << 16u);	// Row1 YZ
-	PackedView.PrevFirstPersonTransformRowsExceptRow2Z.W = uint32(FFloat16(PrevFirstPersonTransform.M[2][0]).Encoded) | (uint32(FFloat16(PrevFirstPersonTransform.M[2][1]).Encoded) << 16u);	// Row2 XY
-	PackedView.PrevFirstPersonTransformRow2Z = uint32(FFloat16(PrevFirstPersonTransform.M[2][2]).Encoded);																						// Row2 Z
-	
+	PackedView.PrevFirstPersonTransform0 = FVector4f(PrevFirstPersonTransform.M[0][0], PrevFirstPersonTransform.M[0][1], PrevFirstPersonTransform.M[0][2], PrevFirstPersonTransform.M[1][0]);
+	PackedView.PrevFirstPersonTransform1 = FVector4f(PrevFirstPersonTransform.M[1][1], PrevFirstPersonTransform.M[1][2], PrevFirstPersonTransform.M[2][0], PrevFirstPersonTransform.M[2][1]);
+	PackedView.PrevFirstPersonTransform2 = PrevFirstPersonTransform.M[2][2];
+
+	const FMatrix& InvFirstPersonTransform = Params.ViewMatrices.GetInvFirstPersonTransform();
+	PackedView.InvFirstPersonTransform0 = FVector4f(InvFirstPersonTransform.M[0][0], InvFirstPersonTransform.M[0][1], InvFirstPersonTransform.M[0][2], InvFirstPersonTransform.M[1][0]);
+	PackedView.InvFirstPersonTransform1 = FVector4f(InvFirstPersonTransform.M[1][1], InvFirstPersonTransform.M[1][2], InvFirstPersonTransform.M[2][0], InvFirstPersonTransform.M[2][1]);
+	PackedView.InvFirstPersonTransform2 = InvFirstPersonTransform.M[2][2];
+
 	PackedView.SceneRendererPrimaryViewId = Params.SceneRendererPrimaryViewId;
 	PackedView.DynamicDepthCullRange = Params.DynamicDepthCullRange;
+
+	PackedView.Pad0 = 0.0f;
+	PackedView.Pad1 = 0.0f;
+	PackedView.Pad2 = 0.0f;
+
 	return PackedView;
 
 }

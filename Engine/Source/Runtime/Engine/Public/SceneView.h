@@ -344,6 +344,7 @@ struct FViewMatrices
 		InvTranslatedViewProjectionMatrix.SetIdentity();
 		ScreenToClipMatrix.SetIdentity();
 		FirstPersonTransform.SetIdentity();
+		InvFirstPersonTransform.SetIdentity();
 		PreViewTranslation = FVector::ZeroVector;
 		ViewOrigin = FVector::ZeroVector;
 		CameraToViewTarget = FVector::ZeroVector;
@@ -389,8 +390,10 @@ private:
 	FMatrix		InvTranslatedViewProjectionMatrix;
 	/** The screen to clip matrix (defined depending on whether this is a perspective or ortho projection view)*/
 	FMatrix		ScreenToClipMatrix;
-	/** Scale and shear to avoid first person primitives to clip with the scene and to achieve a first person specific FOV. */
+	/** Scale and shear to avoid first person primitives to clip with the scene and to achieve a first person specific FOV. Transforms from world space to first person "space". */
 	FMatrix		FirstPersonTransform;
+	/** Inverse FirstPersonTransform. Transforms from first person "space" to world space. */
+	FMatrix		InvFirstPersonTransform;
 	/** The translation to apply to the world before TranslatedViewProjectionMatrix. Usually it is -ViewOrigin but with rereflections this can differ */
 	FVector		PreViewTranslation;
 	/** The camera/viewport location in world space */
@@ -508,6 +511,11 @@ public:
 	inline const FMatrix& GetFirstPersonTransform() const
 	{
 		return FirstPersonTransform;
+	}
+
+	inline const FMatrix& GetInvFirstPersonTransform() const
+	{
+		return InvFirstPersonTransform;
 	}
 
 	inline float GetFirstPersonScale() const
@@ -865,6 +873,7 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, MobileMultiviewDecalTransform) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, FirstPersonTransform) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, PrevFirstPersonTransform) \
+	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, InvFirstPersonTransform) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector3f, ViewOriginHigh) \
 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector3f, ViewForward, EShaderPrecisionModifier::Half) \
 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector3f, ViewUp, EShaderPrecisionModifier::Half) \

@@ -343,8 +343,19 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 
 	// TODO: Skipping this means the AA smears the foliage such that it looks like there's movement, is this a good idea or a bug?
 	const bool bActiveSkinning = Cluster.bSkinning && GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
-
-	const FDFVector3 WorldPos = SvPositionToWorld(SvPosition);
+	
+	const float4 HomTranslatedWorldPos = mul(float4(SvPosition.xyz, 1.0f), NaniteView.SVPositionToTranslatedWorld);
+	float3 TranslatedWorldPos = HomTranslatedWorldPos.xyz / HomTranslatedWorldPos.w;
+	
+	// If this is a first person primitive, we're technically in first person "space" after unprojecting,
+	// so we need to undo the first person transform to get to actual (translated) world space.
+	if ((PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON) != 0)
+	{
+		TranslatedWorldPos = mul(TranslatedWorldPos, NaniteView.InvFirstPersonTransform);
+	}
+	
+	// Applying the WorldToLocal matrix requires world space inputs.
+	const FDFVector3 WorldPos = DFFastSubtract(TranslatedWorldPos, NaniteView.PreViewTranslation);
 	const float3 PostDeformPos = DFMultiplyAffineDemote(WorldPos, InstanceData.WorldToLocal);
 	float3 PrevPostDeformPos = PostDeformPos;
 

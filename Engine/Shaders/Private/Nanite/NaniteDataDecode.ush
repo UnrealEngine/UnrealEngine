@@ -194,6 +194,7 @@ struct FNaniteView
 
 	float3x3	FirstPersonTransform;
 	float3x3	PrevFirstPersonTransform;
+	float3x3	InvFirstPersonTransform;
 
 	float4		TranslatedGlobalClipPlane;
 
@@ -1002,14 +1003,9 @@ FNaniteView UnpackNaniteView(FPackedNaniteView PackedView)
 	NaniteView.InstanceOcclusionQueryMask	= PackedView.InstanceOcclusionQueryMask;
 	NaniteView.bUseLightingChannelMask		= (PackedView.LightingChannelMask & 0x8u) > 0;	// 0b1000 with COMPILER_SUPPORTS_HLSL2021
 	NaniteView.LightingChannelMask			= (PackedView.LightingChannelMask & 0x7u);		// 0b0111
-	NaniteView.FirstPersonTransform			= float3x3(
-		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.x       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.x >> 16u), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.y       ),
-		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.y >> 16u), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z >> 16u),
-		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.w       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.w >> 16u), f16tof32(PackedView.FirstPersonTransformRow2Z));
-	NaniteView.PrevFirstPersonTransform = float3x3(
-		f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.x), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.x >> 16u), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.y),
-		f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.y >> 16u), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.z), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.z >> 16u),
-		f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.w), f16tof32(PackedView.PrevFirstPersonTransformRowsExceptRow2Z.w >> 16u), f16tof32(PackedView.PrevFirstPersonTransformRow2Z));
+	NaniteView.FirstPersonTransform			= float3x3(PackedView.FirstPersonTransform0.xyz, float3(PackedView.FirstPersonTransform0.w, PackedView.FirstPersonTransform1.xy), float3(PackedView.FirstPersonTransform1.zw, PackedView.FirstPersonTransform2));
+	NaniteView.PrevFirstPersonTransform		= float3x3(PackedView.PrevFirstPersonTransform0.xyz, float3(PackedView.PrevFirstPersonTransform0.w, PackedView.PrevFirstPersonTransform1.xy), float3(PackedView.PrevFirstPersonTransform1.zw, PackedView.PrevFirstPersonTransform2));
+	NaniteView.InvFirstPersonTransform		= float3x3(PackedView.InvFirstPersonTransform0.xyz, float3(PackedView.InvFirstPersonTransform0.w, PackedView.InvFirstPersonTransform1.xy), float3(PackedView.InvFirstPersonTransform1.zw, PackedView.InvFirstPersonTransform2));
 	
 	NaniteView.SceneRendererPrimaryViewId	= PackedView.SceneRendererPrimaryViewId;
 	NaniteView.DynamicDepthCullRange 		= PackedView.DynamicDepthCullRange;
@@ -1070,6 +1066,7 @@ FNaniteView GetNaniteView( uint ViewIndex )
 
 	NaniteView.FirstPersonTransform			= (float3x3)LocalView.FirstPersonTransform;
 	NaniteView.PrevFirstPersonTransform		= (float3x3)LocalView.PrevFirstPersonTransform;
+	NaniteView.InvFirstPersonTransform		= (float3x3)LocalView.InvFirstPersonTransform;
 	NaniteView.SceneRendererPrimaryViewId	= LocalView.GPUSceneViewId;
 
 #else // !NANITE_USE_VIEW_UNIFORM_BUFFER
