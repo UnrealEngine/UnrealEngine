@@ -45,6 +45,7 @@ void SGameplayTagChip::Construct(const FArguments& InArgs)
 	ShowClearButtonAttribute.Assign(*this, InArgs._ShowClearButton);
 	ToolTipTextAttribute.Assign(*this, InArgs._ToolTipText);
 	TextAttribute.Assign(*this, InArgs._Text);
+	TextColor = InArgs._TextColor;
 	OnClearPressed = InArgs._OnClearPressed;
 	OnEditPressed = InArgs._OnEditPressed;
 	OnNavigate = InArgs._OnNavigate;
@@ -115,7 +116,7 @@ void SGameplayTagChip::Construct(const FArguments& InArgs)
 						.AutoWidth()
 						.VAlign(VAlign_Center)
 						[
-							SNew(STextBlock)
+							SAssignNew(TagText, STextBlock)
 							.Font(FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont")))
 							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 							.Text_Lambda([WeakSelf]()
@@ -201,6 +202,11 @@ void SGameplayTagChip::UpdatePillStyle()
 			ChipButton->SetButtonStyle(&FGameplayTagStyle::Get().GetWidgetStyle<FButtonStyle>("GameplayTags.ChipButton.Unselected"));
 		}
 		bLastHasIsSelected = bIsSelected;
+	}
+	
+	if (TextColor.IsSet())
+	{
+		TagText->SetColorAndOpacity(TextColor.GetValue());
 	}
 }
 

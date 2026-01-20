@@ -9,6 +9,7 @@
 #include "GameplayTagContainer.h"
 
 class SButton;
+class STextBlock;
 
 /**
  * Widget for displaying a single gameplay tag with optional clear button.
@@ -59,6 +60,9 @@ public:
 
 		// Text to display
 		SLATE_ATTRIBUTE(FText, Text)
+
+		// Text to display color
+		SLATE_ARGUMENT(TOptional<FSlateColor>, TextColor)
 	SLATE_END_ARGS();
 
 	GAMEPLAYTAGSEDITOR_API SGameplayTagChip();
@@ -73,8 +77,10 @@ private:
 	TSlateAttribute<bool> ShowClearButtonAttribute;
 	TSlateAttribute<FText> ToolTipTextAttribute;
 	TSlateAttribute<FText> TextAttribute;
+	TOptional<FSlateColor> TextColor;
 	TSharedPtr<SButton> ChipButton;
 	TSharedPtr<SButton> ClearButton;
+	TSharedPtr<STextBlock> TagText;
 	FOnClearPressed OnClearPressed;
 	FOnEditPressed OnEditPressed;
 	FOnNavigate OnNavigate;

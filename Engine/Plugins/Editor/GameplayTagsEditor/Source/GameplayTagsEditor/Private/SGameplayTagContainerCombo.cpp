@@ -44,6 +44,7 @@ void SGameplayTagContainerCombo::Construct(const FArguments& InArgs)
 	OnTagCleared = InArgs._OnTagCleared;
 	OnTagContainerComboClosed = InArgs._OnTagContainerComboClosed;
 	OnTagContainerChanged = InArgs._OnTagContainerChanged;
+	OnGetTagTextColor = InArgs._OnGetTagTextColor;
 	PropertyHandle = InArgs._PropertyHandle;
 
 	if (PropertyHandle.IsValid())
@@ -181,6 +182,12 @@ TSharedRef<ITableRow> SGameplayTagContainerCombo::MakeTagListViewRow(TSharedPtr<
 		}
 	}
 	
+	TOptional<FSlateColor> TextColor;
+	if (OnGetTagTextColor.IsBound())
+	{
+		TextColor = OnGetTagTextColor.Execute(Item->Tag);
+	}
+
 	return SNew(STableRow<TSharedPtr<FEditableItem>>, OwnerTable)
 		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SimpleTableView.Row"))
 		.Padding(FMargin(0,2))
@@ -189,6 +196,7 @@ TSharedRef<ITableRow> SGameplayTagContainerCombo::MakeTagListViewRow(TSharedPtr<
 			.ReadOnly(bIsReadOnly)
 			.ShowClearButton(true)
 			.Text(FText::FromString(TagName))
+			.TextColor(TextColor)
 			.ToolTipText(this, &SGameplayTagContainerCombo::GetTagToolTipText, Item->Tag)
 			.IsSelected(!Item->bMultipleValues)
 			.OnClearPressed(this, &SGameplayTagContainerCombo::OnClearTagClicked, Item->Tag)
