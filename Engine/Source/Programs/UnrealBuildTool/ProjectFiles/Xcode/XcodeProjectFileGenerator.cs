@@ -220,7 +220,7 @@ namespace UnrealBuildTool
 			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, bForDistribution, bNoEntitlements, BundleIdentifier, AppName, bMakeProjectPerTarget, SingleTargetName);
 		}
 
-		private bool WriteWorkspaceSettingsFile(string Path, ILogger Logger)
+		private static bool WriteWorkspaceSettingsFile(string Path, ILogger Logger)
 		{
 			StringBuilder WorkspaceSettingsContent = new StringBuilder();
 			WorkspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);
@@ -249,7 +249,7 @@ namespace UnrealBuildTool
 			return WriteFileIfChanged(Path, WorkspaceSettingsContent.ToString(), Logger, new UTF8Encoding());
 		}
 
-		private bool WriteWorkspaceSharedSettingsFile(string Path, ILogger Logger)
+		private static bool WriteWorkspaceSharedSettingsFile(string Path, ILogger Logger)
 		{
 			StringBuilder WorkspaceSettingsContent = new StringBuilder();
 			WorkspaceSettingsContent.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + ProjectFileGenerator.NewLine);

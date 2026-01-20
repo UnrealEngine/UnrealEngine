@@ -287,7 +287,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the path to the resource to object converter.
 		/// </summary>
-		private FileReference GetResourceToObjectConverterToolPath(UnrealArch Architecture, DirectoryReference ToochainDir)
+		private static FileReference GetResourceToObjectConverterToolPath(UnrealArch Architecture, DirectoryReference ToochainDir)
 		{
 			return FileReference.Combine(GetVCToolPath(ToochainDir, Architecture), "cvtres.exe");
 		}
@@ -295,7 +295,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the path to the resource compiler.
 		/// </summary>
-		private FileReference GetResourceCompilerToolPath(DirectoryReference WindowsSdkDir, VersionNumber WindowsSdkVersion)
+		private static FileReference GetResourceCompilerToolPath(DirectoryReference WindowsSdkDir, VersionNumber WindowsSdkVersion)
 		{
 			string BuildHostArch = RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
 			FileReference ResourceCompilerPath = FileReference.Combine(WindowsSdkDir, "bin", WindowsSdkVersion.ToString(), BuildHostArch, "rc.exe");

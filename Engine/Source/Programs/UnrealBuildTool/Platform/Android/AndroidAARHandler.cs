@@ -118,7 +118,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string GetElementValue(XElement SourceElement, XName ElementName, string DefaultValue)
+		private static string GetElementValue(XElement SourceElement, XName ElementName, string DefaultValue)
 		{
 			XElement? Element = SourceElement.Element(ElementName);
 			return (Element != null) ? Element.Value : DefaultValue;
@@ -141,7 +141,7 @@ namespace UnrealBuildTool
 
 			return null;
 		}
-		private bool HasAnyVersionCharacters(string InValue)
+		private static bool HasAnyVersionCharacters(string InValue)
 		{
 			for (int Index = 0; Index < InValue.Length; Index++)
 			{
@@ -154,7 +154,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private bool HasOnlyVersionCharacters(string InValue)
+		private static bool HasOnlyVersionCharacters(string InValue)
 		{
 			for (int Index = 0; Index < InValue.Length; Index++)
 			{
@@ -167,7 +167,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private uint GetVersionValue(string VersionString)
+		private static uint GetVersionValue(string VersionString)
 		{
 			// read up to 4 sections (ie. 20.0.3.5), first section most significant
 			// each section assumed to be 0 to 255 range
@@ -190,7 +190,7 @@ namespace UnrealBuildTool
 		// clean up the version (Maven version info here: https://docs.oracle.com/middleware/1212/core/MAVEN/maven_version.htm)
 		// only going to handle a few cases, not proper ranges (keeps the rightmost valid version which should be highest)
 		// will still return something but will include an error in log, but don't want to throw an exception
-		private string CleanupVersion(string Filename, string InVersion, ILogger Logger)
+		private static string CleanupVersion(string Filename, string InVersion, ILogger Logger)
 		{
 			string WorkVersion = InVersion;
 
@@ -448,7 +448,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void MakeDirectoryIfRequiredForFile(string DestFilename)
+		private static void MakeDirectoryIfRequiredForFile(string DestFilename)
 		{
 			string DestSubdir = Path.GetDirectoryName(DestFilename)!;
 			if (!Directory.Exists(DestSubdir))
@@ -457,7 +457,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void MakeDirectoryIfRequired(string DestDirectory)
+		private static void MakeDirectoryIfRequired(string DestDirectory)
 		{
 			if (!Directory.Exists(DestDirectory))
 			{

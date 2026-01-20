@@ -421,7 +421,7 @@ namespace UnrealBuildTool
 			new Regex("ProjectForcedIncludeFiles*")
 		};
 
-		private VCProjectFileFormat GetVCProjectFileFormat(ILogger Logger)
+		private static VCProjectFileFormat GetVCProjectFileFormat(ILogger Logger)
 		{
 			// Enumerate all the valid installations. This list is already sorted by preference.
 			List<VisualStudioInstallation> Installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger).Where(x => WindowsPlatform.HasCompiler(x.Compiler, UnrealArch.X64, Logger)).ToList();
@@ -445,7 +445,7 @@ namespace UnrealBuildTool
 			return Format;
 		}
 
-		private bool IncludePlatform(AvailableConfiguration? AvailableConfiguration, UnrealTargetPlatform Platform, IList<UnrealTargetPlatform> FilteredPlatforms)
+		private static bool IncludePlatform(AvailableConfiguration? AvailableConfiguration, UnrealTargetPlatform Platform, IList<UnrealTargetPlatform> FilteredPlatforms)
 		{
 			if (AvailableConfiguration == null || AvailableConfiguration.Platforms.Contains(Platform.ToString()))
 			{
@@ -456,7 +456,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private bool IncludeConfiguration(AvailableConfiguration? AvailableConfiguration, UnrealTargetConfiguration Configuration, IList<UnrealTargetConfiguration> FilteredConfigurations)
+		private static bool IncludeConfiguration(AvailableConfiguration? AvailableConfiguration, UnrealTargetConfiguration Configuration, IList<UnrealTargetConfiguration> FilteredConfigurations)
 		{
 			if (AvailableConfiguration == null || AvailableConfiguration.Configurations.Contains(Configuration.ToString()))
 			{
@@ -467,7 +467,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private bool WriteVCProjectFileForTarget(
+		private static bool WriteVCProjectFileForTarget(
 			DirectoryReference RootPath,
 			ProjectTarget Target,
 			VCProjectFileFormat Format,
@@ -722,7 +722,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private bool WriteVsConfigFile(ILogger Logger, DirectoryReference primaryProjectPath)
+		private static bool WriteVsConfigFile(ILogger Logger, DirectoryReference primaryProjectPath)
 		{
 			StringBuilder VsConfigFileContent = new StringBuilder();
 

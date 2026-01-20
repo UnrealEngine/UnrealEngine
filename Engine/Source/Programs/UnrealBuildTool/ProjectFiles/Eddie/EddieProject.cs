@@ -62,7 +62,7 @@ namespace UnrealBuildTool
 			return new EddieSourceFile(InitFilePath, InitProjectSubFolder);
 		}
 
-		public EddieFolder? FindFolderByRelativePath(ref Dictionary<string, EddieFolder> Groups, string RelativePath)
+		public static EddieFolder? FindFolderByRelativePath(ref Dictionary<string, EddieFolder> Groups, string RelativePath)
 		{
 			string[] Parts = RelativePath.Split(Path.DirectorySeparatorChar);
 			string CurrentPath = "";
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void EmitProject(StringBuilder Content, Dictionary<string, EddieFolder> Folders, ILogger Logger)
+		private static void EmitProject(StringBuilder Content, Dictionary<string, EddieFolder> Folders, ILogger Logger)
 		{
 			foreach (KeyValuePair<string, EddieFolder> CurGroup in Folders)
 			{

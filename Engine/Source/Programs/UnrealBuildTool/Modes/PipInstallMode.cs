@@ -728,7 +728,7 @@ namespace UnrealBuildTool.Modes
 			return GetBaseInterpreter(PythonSDKRoot, TargetPlatform);
 		}
 
-		private FileReference? GetPythonScriptPlugin()
+		private static FileReference? GetPythonScriptPlugin()
 		{
 			List<PluginInfo> AllPlugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, null, null);
 			PluginInfo? ScriptPlugin = AllPlugins.Find(x => x.Name == "PythonScriptPlugin");

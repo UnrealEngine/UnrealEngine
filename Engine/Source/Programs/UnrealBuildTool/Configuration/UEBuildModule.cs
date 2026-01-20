@@ -660,7 +660,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void AddIncludePaths(HashSet<DirectoryReference> IncludePaths, HashSet<DirectoryReference> IncludePathsToAdd)
+		private static void AddIncludePaths(HashSet<DirectoryReference> IncludePaths, HashSet<DirectoryReference> IncludePathsToAdd)
 		{
 			// Need to check whether directories exist to avoid bloating compiler command line with generated code directories
 			IncludePaths.UnionWith(IncludePathsToAdd);
@@ -887,7 +887,7 @@ namespace UnrealBuildTool
 		/// <param name="EndIdx">End index of the substring to match</param>
 		/// <param name="Name">Variable name to compare against</param>
 		/// <returns>True if the variable name matches</returns>
-		private bool MatchVariableName(string Path, int StartIdx, int EndIdx, string Name)
+		private static bool MatchVariableName(string Path, int StartIdx, int EndIdx, string Name)
 		{
 			return Name.Length == EndIdx - StartIdx && String.Compare(Path, StartIdx, Name, 0, EndIdx - StartIdx, StringComparison.Ordinal) == 0;
 		}
@@ -1597,7 +1597,7 @@ namespace UnrealBuildTool
 		/// <param name="Writer">Writer for the array data</param>
 		/// <param name="ArrayName">Name of the array property</param>
 		/// <param name="Modules">Sequence of modules to write. May be null.</param>
-		void ExportJsonModuleArray(JsonWriter Writer, string ArrayName, IEnumerable<UEBuildModule>? Modules)
+		private static void ExportJsonModuleArray(JsonWriter Writer, string ArrayName, IEnumerable<UEBuildModule>? Modules)
 		{
 			Writer.WriteArrayStart(ArrayName);
 			if (Modules != null)
@@ -1616,7 +1616,7 @@ namespace UnrealBuildTool
 		/// <param name="Writer">Writer for the array data</param>
 		/// <param name="ArrayName">Name of the array property</param>
 		/// <param name="Strings">Sequence of strings to write. May be null.</param>
-		void ExportJsonStringArray(JsonWriter Writer, string ArrayName, IEnumerable<string>? Strings)
+		private static void ExportJsonStringArray(JsonWriter Writer, string ArrayName, IEnumerable<string>? Strings)
 		{
 			Writer.WriteArrayStart(ArrayName);
 			if (Strings != null)

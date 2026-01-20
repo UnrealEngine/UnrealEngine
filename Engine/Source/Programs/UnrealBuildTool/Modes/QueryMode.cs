@@ -427,7 +427,7 @@ namespace UnrealBuildTool
 						CurrentTarget.FindSharedPCHs(CurrentTarget.Binaries, GlobalCompileEnvironment, Logger);
 
 						// Create all the shared PCH instances before processing the modules
-						CurrentTarget.CreateSharedPCHInstances(CurrentTarget.Rules, TargetToolChain, CurrentTarget.Binaries, GlobalCompileEnvironment, new NullActionGraphBuilder(Logger), Logger);
+						UEBuildTarget.CreateSharedPCHInstances(CurrentTarget.Rules, TargetToolChain, CurrentTarget.Binaries, GlobalCompileEnvironment, new NullActionGraphBuilder(Logger), Logger);
 					}
 
 					await Parallel.ForEachAsync(CurrentTarget.Binaries, async (Binary, CancellationToken) =>

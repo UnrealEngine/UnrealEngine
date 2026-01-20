@@ -59,8 +59,8 @@ namespace UnrealBuildTool
 
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
-			FileReference CompilerPath = FileReference.Combine(Settings.ToolchainDir, IOSCompiler);
-			FileReference ArchiverPath = FileReference.Combine(Settings.ToolchainDir, IOSArchiver);
+			FileReference CompilerPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, IOSCompiler);
+			FileReference ArchiverPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, IOSArchiver);
 			return new AppleToolChainInfo(UnrealTargetPlatform.IOS, ApplePlatformSDK.DeveloperDir, CompilerPath, ArchiverPath, Logger);
 		}
 
@@ -620,7 +620,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Executable">FileItem describing the executable to generate debug info for</param>
 		/// <param name="Graph">List of actions to be executed. Additional actions will be added to this list.</param>
-		public FileItem GeneratePseudoPDB(FileItem Executable, IActionGraphBuilder Graph)
+		public static FileItem GeneratePseudoPDB(FileItem Executable, IActionGraphBuilder Graph)
 		{
 			// Make a file item for the source and destination files
 			string FulldSYMPathRoot = GetdSYMPath(Executable);
@@ -1070,7 +1070,7 @@ namespace UnrealBuildTool
 
 		public void StripSymbols(FileReference SourceFile, FileReference TargetFile)
 		{
-			StripSymbolsWithXcode(SourceFile, TargetFile, Settings.ToolchainDir);
+			StripSymbolsWithXcode(SourceFile, TargetFile, AppleToolChainSettings.ToolchainDir);
 		}
 
 		public override void SetupBundleDependencies(ReadOnlyTargetRules Target, IEnumerable<UEBuildBinary> Binaries, string GameName)

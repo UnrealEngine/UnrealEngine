@@ -234,7 +234,7 @@ namespace UnrealBuildTool
 		/// <param name="Key">Out: The definition name</param>
 		/// <param name="Value">Out: The definition value or null if it has none</param>
 		/// <returns>Pair representing macro name and value.</returns>
-		private void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
+		private static void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
 		{
 			int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
 			if (EqualsIndex >= 0)
@@ -324,7 +324,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Collection">The collection to add to</param>
 		/// <param name="NewIncludePaths">List of include paths to add</param>
-		public void AddIntelliSenseIncludePaths(IncludePathsCollection Collection, IEnumerable<DirectoryReference> NewIncludePaths)
+		public static void AddIntelliSenseIncludePaths(IncludePathsCollection Collection, IEnumerable<DirectoryReference> NewIncludePaths)
 		{
 			foreach (DirectoryReference CurPath in NewIncludePaths)
 			{

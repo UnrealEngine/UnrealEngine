@@ -55,7 +55,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			public void OutputReceivedDataEventLogger(DataReceivedEventArgs Line, ILogger Logger)
+			public static void OutputReceivedDataEventLogger(DataReceivedEventArgs Line, ILogger Logger)
 			{
 				if ((Line != null) && (Line.Data != null))
 				{
@@ -552,8 +552,8 @@ namespace UnrealBuildTool
 
 					ProcessOutput CleanOutput = new ProcessOutput();
 
-					SignProcess.OutputDataReceived += new DataReceivedEventHandler((_, e) => CleanOutput.OutputReceivedDataEventLogger(e, Logger));
-					SignProcess.ErrorDataReceived += new DataReceivedEventHandler((_, e) => CleanOutput.OutputReceivedDataEventLogger(e, Logger));
+					SignProcess.OutputDataReceived += new DataReceivedEventHandler((_, e) => ProcessOutput.OutputReceivedDataEventLogger(e, Logger));
+					SignProcess.ErrorDataReceived += new DataReceivedEventHandler((_, e) => ProcessOutput.OutputReceivedDataEventLogger(e, Logger));
 
 					Utils.RunLocalProcess(CleanProcess);
 				}

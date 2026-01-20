@@ -589,7 +589,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string GetBuildScript(UnrealTargetPlatform HostPlatform)
+		private static string GetBuildScript(UnrealTargetPlatform HostPlatform)
 		{
 			DirectoryReference BatchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
 			string ScriptExtension = HostPlatform.IsInGroup(UnrealPlatformGroup.Windows) ? ".bat" : ".sh";

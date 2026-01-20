@@ -240,7 +240,7 @@ namespace UnrealBuildTool
 				FileReference.WriteAllLines(File, Lines.ToArray());
 			}
 
-			private string Quoted(string Value)
+			private static string Quoted(string Value)
 			{
 				return "\"" + Value + "\"";
 			}
@@ -371,7 +371,7 @@ namespace UnrealBuildTool
 			else if (OperatingSystem.IsMacOS())
 			{
 				MacToolChainSettings Settings = new MacToolChainSettings(false, Logger);
-				CompilerPath = FileReference.Combine(Settings.ToolchainDir, "clang++");
+				CompilerPath = FileReference.Combine(MacToolChainSettings.ToolchainDir, "clang++");
 				SysRootPath = Settings.GetSDKPath(UnrealArch.Host.Value);
 			}
 			else
@@ -1148,7 +1148,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private FileReference GetExecutableFilename(ProjectFile Project, ProjectTarget Target, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration)
+		private static FileReference GetExecutableFilename(ProjectFile Project, ProjectTarget Target, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration)
 		{
 			TargetRules? TargetRulesObject = Target.TargetRules;
 			FileReference TargetFilePath = Target.TargetFilePath;
@@ -1664,7 +1664,7 @@ namespace UnrealBuildTool
 			FileReference.WriteAllText(FileReference.Combine(PrimaryProjectPath, ".ignore"), OutFile.ToString());
 		}
 
-		private void WriteWorkspaceIgnoreFileForPlugins(DirectoryReference PluginBaseDir, List<string> PathsToExclude)
+		private static void WriteWorkspaceIgnoreFileForPlugins(DirectoryReference PluginBaseDir, List<string> PathsToExclude)
 		{
 			if (DirectoryReference.Exists(PluginBaseDir))
 			{
@@ -1797,7 +1797,7 @@ namespace UnrealBuildTool
 			WorkspaceFile.Write(FileReference.Combine(PrimaryProjectPath, WorkspaceName + ".code-workspace"));
 		}
 
-		private void GetExcludePathsCPP(DirectoryReference BaseDir, List<string> PathsToExclude)
+		private static void GetExcludePathsCPP(DirectoryReference BaseDir, List<string> PathsToExclude)
 		{
 			string[] DirAllowList = { "Binaries", "Build", "Config", "Plugins", "Source", "Private", "Public", "Internal", "Classes", "Resources", "Restricted" };
 			foreach (DirectoryReference SubDir in DirectoryReference.EnumerateDirectories(BaseDir, "*", SearchOption.TopDirectoryOnly))
@@ -1813,7 +1813,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void GetExcludePathsCSharp(string BaseDir, List<string> PathsToExclude)
+		private static void GetExcludePathsCSharp(string BaseDir, List<string> PathsToExclude)
 		{
 			string[] DenyList =
 			{

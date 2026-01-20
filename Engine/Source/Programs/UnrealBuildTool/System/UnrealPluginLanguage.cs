@@ -637,12 +637,12 @@ namespace UnrealBuildTool
 
 		public string? GetLastError() { return LastError; }
 
-		public bool GetTrace() { return bGlobalTrace; }
-		public void SetTrace() { bGlobalTrace = true; }
-		public void ClearTrace() { bGlobalTrace = false; }
-		public bool GetTraceFilename() { return bGlobalTraceFilename; }
-		public void SetTraceFilename() { bGlobalTraceFilename = true; }
-		public void ClearTraceFilename() { bGlobalTraceFilename = false; }
+		public static bool GetTrace() { return bGlobalTrace; }
+		public static void SetTrace() { bGlobalTrace = true; }
+		public static void ClearTrace() { bGlobalTrace = false; }
+		public static bool GetTraceFilename() { return bGlobalTraceFilename; }
+		public static void SetTraceFilename() { bGlobalTraceFilename = true; }
+		public static void ClearTraceFilename() { bGlobalTraceFilename = false; }
 
 		public string GetUPLHash()
 		{
@@ -701,7 +701,7 @@ namespace UnrealBuildTool
 			XDoc?.Save(Filename);
 		}
 
-		private string DumpContext(UPLContext Context)
+		private static string DumpContext(UPLContext Context)
 		{
 			StringBuilder Text = new StringBuilder();
 			foreach (KeyValuePair<string, bool> Variable in Context.BoolVariables)
@@ -863,7 +863,7 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		private string TraceNodeString(UPLContext Context, XElement Node, bool ShowFilename = true)
+		private static string TraceNodeString(UPLContext Context, XElement Node, bool ShowFilename = true)
 		{
 			XAttribute? LineAttrib = null;
 			string Result = Node.Name.ToString();
@@ -892,7 +892,7 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		private bool StringToBool(string? Input)
+		private static bool StringToBool(string? Input)
 		{
 			if (Input == null)
 			{
@@ -1094,7 +1094,7 @@ namespace UnrealBuildTool
 			Attribute?.Remove();
 		}
 
-		private void AddElements(XElement Target, XElement Source)
+		private static void AddElements(XElement Target, XElement Source)
 		{
 			if (Source.HasElements)
 			{

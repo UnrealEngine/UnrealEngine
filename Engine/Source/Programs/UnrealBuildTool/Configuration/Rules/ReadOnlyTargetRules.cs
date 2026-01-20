@@ -625,17 +625,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Provide access to the RelativeEnginePath property for code referencing ModuleRules.BuildConfiguration.
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public string RelativeEnginePath => Unreal.EngineDirectory.MakeRelativeTo(DirectoryReference.GetCurrentDirectory()) + Path.DirectorySeparatorChar;
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Provide access to the UEThirdPartySourceDirectory property for code referencing ModuleRules.UEBuildConfiguration.
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public string UEThirdPartySourceDirectory => "ThirdParty/";
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Provide access to the UEThirdPartyBinariesDirectory property for code referencing ModuleRules.UEBuildConfiguration.
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public string UEThirdPartyBinariesDirectory => "../Binaries/ThirdParty/";
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Whether this is a low level tests target.

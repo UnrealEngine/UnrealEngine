@@ -137,7 +137,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <summary>
 		/// Gets Xcode file category based on its extension
 		/// </summary>
-		private string GetFileCategory(string Extension)
+		private static string GetFileCategory(string Extension)
 		{
 			// @todo Mac: Handle more categories
 			switch (Extension)
@@ -152,7 +152,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <summary>
 		/// Gets Xcode file type based on its extension
 		/// </summary>
-		private string GetFileType(string Extension)
+		private static string GetFileType(string Extension)
 		{
 			// @todo Mac: Handle more file types
 			switch (Extension)
@@ -185,12 +185,12 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <summary>
 		/// Returns true if Extension is a known extension for files containing source code
 		/// </summary>
-		private bool IsSourceCode(string Extension)
+		private static bool IsSourceCode(string Extension)
 		{
 			return Extension == ".c" || Extension == ".cc" || Extension == ".cxx" || Extension == ".cpp" || Extension == ".m" || Extension == ".mm";
 		}
 
-		private bool ShouldIncludeFileInBuildPhaseSection(XcodeSourceFile SourceFile)
+		private static bool ShouldIncludeFileInBuildPhaseSection(XcodeSourceFile SourceFile)
 		{
 			string FileExtension = SourceFile.Reference.GetExtension();
 
@@ -217,7 +217,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// Returns a project navigator group to which the file should belong based on its path.
 		/// Creates a group tree if it doesn't exist yet.
 		/// </summary>
-		public XcodeFileGroup? FindGroupByAbsolutePath(ref Dictionary<string, XcodeFileGroup> Groups, string AbsolutePath)
+		public static XcodeFileGroup? FindGroupByAbsolutePath(ref Dictionary<string, XcodeFileGroup> Groups, string AbsolutePath)
 		{
 			string[] Parts = AbsolutePath.Split(Path.DirectorySeparatorChar);
 			string CurrentPath = "/";
@@ -443,7 +443,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			}
 		}
 
-		private void AppendGroup(XcodeFileGroup Group, StringBuilder Content)
+		private static void AppendGroup(XcodeFileGroup Group, StringBuilder Content)
 		{
 			if (!Group.bIsReference)
 			{
@@ -474,21 +474,21 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			}
 		}
 
-		private void AppendBuildFileSection(StringBuilder Content, StringBuilder SectionContent)
+		private static void AppendBuildFileSection(StringBuilder Content, StringBuilder SectionContent)
 		{
 			Content.Append("/* Begin PBXBuildFile section */" + ProjectFileGenerator.NewLine);
 			Content.Append(SectionContent);
 			Content.Append("/* End PBXBuildFile section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendFileReferenceSection(StringBuilder Content, StringBuilder SectionContent)
+		private static void AppendFileReferenceSection(StringBuilder Content, StringBuilder SectionContent)
 		{
 			Content.Append("/* Begin PBXFileReference section */" + ProjectFileGenerator.NewLine);
 			Content.Append(SectionContent);
 			Content.Append("/* End PBXFileReference section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendSourcesBuildPhaseSection(StringBuilder Content, StringBuilder SectionContent, string SourcesBuildPhaseGuid)
+		private static void AppendSourcesBuildPhaseSection(StringBuilder Content, StringBuilder SectionContent, string SourcesBuildPhaseGuid)
 		{
 			Content.Append("/* Begin PBXSourcesBuildPhase section */" + ProjectFileGenerator.NewLine);
 			Content.Append(String.Format("\t\t{0} = {{{1}", SourcesBuildPhaseGuid, ProjectFileGenerator.NewLine));
@@ -502,7 +502,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("/* End PBXSourcesBuildPhase section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private XcodeFileGroup? FindRootFileGroup(Dictionary<string, XcodeFileGroup> GroupsDict)
+		private static XcodeFileGroup? FindRootFileGroup(Dictionary<string, XcodeFileGroup> GroupsDict)
 		{
 			foreach (XcodeFileGroup Group in GroupsDict.Values)
 			{
@@ -522,7 +522,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			return null;
 		}
 
-		private void AppendCopyExtensionsBuildPhaseSection(StringBuilder Content, StringBuilder SectionContent, string CopyFilesBuildPhaseGuid)
+		private static void AppendCopyExtensionsBuildPhaseSection(StringBuilder Content, StringBuilder SectionContent, string CopyFilesBuildPhaseGuid)
 		{
 			Content.Append("/* Begin PBXCopyFilesBuildPhase section */" + ProjectFileGenerator.NewLine);
 			Content.Append(String.Format("\t{0} /* Embed App Extensions */ = {{{1}", CopyFilesBuildPhaseGuid, ProjectFileGenerator.NewLine));
@@ -592,7 +592,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("/* End PBXGroup section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendLegacyTargetSection(StringBuilder Content, string TargetName, string TargetGuid, string TargetBuildConfigGuid, FileReference? UProjectPath)
+		private static void AppendLegacyTargetSection(StringBuilder Content, string TargetName, string TargetGuid, string TargetBuildConfigGuid, FileReference? UProjectPath)
 		{
 			string UEDir = ConvertPath(Path.GetFullPath(Directory.GetCurrentDirectory() + "../../.."));
 			string BuildToolPath = UEDir + "/Engine/Build/BatchFiles/Mac/XcodeBuild.sh";
@@ -619,7 +619,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("/* End PBXLegacyTarget section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendRunTargetSection(StringBuilder Content, string TargetName, string TargetGuid, string TargetBuildConfigGuid, string TargetDependencyGuid,
+		private static void AppendRunTargetSection(StringBuilder Content, string TargetName, string TargetGuid, string TargetBuildConfigGuid, string TargetDependencyGuid,
 				string TargetAppGuid, string CopyExtensionsBuildPhaseGuid, string ShellScriptSectionGuid, List<XcodeExtensionInfo> AllExtensions, bool bIsAppBundle)
 		{
 			List<string> DependencyGuids = new List<string>();
@@ -649,7 +649,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			AppendGenericTargetSection(Content, TargetName, TargetGuid, bIsAppBundle ? "com.apple.product-type.application" : "com.apple.product-type.tool", TargetBuildConfigGuid, TargetAppGuid, DependencyGuids, BuildPhases);
 		}
 
-		private void AppendGenericTargetSection(StringBuilder Content, string TargetName, string TargetGuid, string TargetType, string TargetBuildConfigGuid, string TargetAppGuid, IEnumerable<string>? TargetDependencyGuids, Dictionary<string, string> BuildPhases)
+		private static void AppendGenericTargetSection(StringBuilder Content, string TargetName, string TargetGuid, string TargetType, string TargetBuildConfigGuid, string TargetAppGuid, IEnumerable<string>? TargetDependencyGuids, Dictionary<string, string> BuildPhases)
 		{
 			Content.Append("/* Begin PBXNativeTarget section */" + ProjectFileGenerator.NewLine);
 
@@ -684,7 +684,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("/* End PBXNativeTarget section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendIndexTargetSection(StringBuilder Content, string TargetName, string TargetGuid, string TargetBuildConfigGuid, string SourcesBuildPhaseGuid)
+		private static void AppendIndexTargetSection(StringBuilder Content, string TargetName, string TargetGuid, string TargetBuildConfigGuid, string SourcesBuildPhaseGuid)
 		{
 			Content.Append("/* Begin PBXNativeTarget section */" + ProjectFileGenerator.NewLine);
 
@@ -705,7 +705,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("/* End PBXNativeTarget section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendShellScriptSection(StringBuilder Content, string ShellScriptGuid, FileReference? UProjectPath)
+		private static void AppendShellScriptSection(StringBuilder Content, string ShellScriptGuid, FileReference? UProjectPath)
 		{
 			StringBuilder FrameworkScript = new StringBuilder();
 
@@ -781,7 +781,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("/* End PBXShellScriptBuildPhase section */" + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendExtensionTargetSections(StringBuilder ProjectFileContent, List<XcodeExtensionInfo> AllExtensions)
+		private static void AppendExtensionTargetSections(StringBuilder ProjectFileContent, List<XcodeExtensionInfo> AllExtensions)
 		{
 			foreach (XcodeExtensionInfo EI in AllExtensions)
 			{
@@ -792,7 +792,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			}
 		}
 
-		private void AppendProjectSection(StringBuilder Content, string TargetName, string TargetGuid, string BuildTargetName, string BuildTargetGuid, string IndexTargetName, string IndexTargetGuid, string MainGroupGuid, string ProductRefGroupGuid, string ProjectGuid, string ProjectBuildConfigGuid, FileReference? ProjectFile, List<XcodeExtensionInfo> AllExtensions)
+		private static void AppendProjectSection(StringBuilder Content, string TargetName, string TargetGuid, string BuildTargetName, string BuildTargetGuid, string IndexTargetName, string IndexTargetGuid, string MainGroupGuid, string ProductRefGroupGuid, string ProjectGuid, string ProjectBuildConfigGuid, FileReference? ProjectFile, List<XcodeExtensionInfo> AllExtensions)
 		{
 			Content.Append("/* Begin PBXProject section */" + ProjectFileGenerator.NewLine);
 
@@ -856,7 +856,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("/* End PBXProject section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendContainerItemProxySection(StringBuilder Content, string TargetName, string TargetGuid, string TargetProxyGuid, string ProjectGuid)
+		private static void AppendContainerItemProxySection(StringBuilder Content, string TargetName, string TargetGuid, string TargetProxyGuid, string ProjectGuid)
 		{
 			Content.Append("/* Begin PBXContainerItemProxy section */" + ProjectFileGenerator.NewLine);
 			Content.Append("\t\t" + TargetProxyGuid + " /* PBXContainerItemProxy */ = {" + ProjectFileGenerator.NewLine);
@@ -869,7 +869,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("/* End PBXContainerItemProxy section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendTargetDependencySection(StringBuilder Content, string TargetName, string TargetGuid, string TargetDependencyGuid, string TargetProxyGuid)
+		private static void AppendTargetDependencySection(StringBuilder Content, string TargetName, string TargetGuid, string TargetDependencyGuid, string TargetProxyGuid)
 		{
 			Content.Append("/* Begin PBXTargetDependency section */" + ProjectFileGenerator.NewLine);
 			Content.Append("\t\t" + TargetDependencyGuid + " /* PBXTargetDependency */ = {" + ProjectFileGenerator.NewLine);
@@ -1382,7 +1382,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("/* End XCBuildConfiguration section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendXCConfigurationList(StringBuilder Content, string TypeName, string TargetName, string ConfigListGuid, Dictionary<string, XcodeBuildConfig> BuildConfigs, string Default = "Development")
+		private static void AppendXCConfigurationList(StringBuilder Content, string TypeName, string TargetName, string ConfigListGuid, Dictionary<string, XcodeBuildConfig> BuildConfigs, string Default = "Development")
 		{
 			Content.Append("\t\t" + ConfigListGuid + " /* Build configuration list for " + TypeName + " \"" + TargetName + "\" */ = {" + ProjectFileGenerator.NewLine);
 			Content.Append("\t\t\tisa = XCConfigurationList;" + ProjectFileGenerator.NewLine);
@@ -1397,7 +1397,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("\t\t};" + ProjectFileGenerator.NewLine);
 		}
 
-		private void AppendXCConfigurationListSection(StringBuilder Content, string TargetName, string BuildTargetName, string IndexTargetName, string ProjectConfigListGuid,
+		private static void AppendXCConfigurationListSection(StringBuilder Content, string TargetName, string BuildTargetName, string IndexTargetName, string ProjectConfigListGuid,
 			Dictionary<string, XcodeBuildConfig> ProjectBuildConfigs, string TargetConfigListGuid, Dictionary<string, XcodeBuildConfig> TargetBuildConfigs,
 			string BuildTargetConfigListGuid, Dictionary<string, XcodeBuildConfig> BuildTargetBuildConfigs,
 			string IndexTargetConfigListGuid, Dictionary<string, XcodeBuildConfig> IndexTargetBuildConfigs,

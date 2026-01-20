@@ -1331,7 +1331,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 		
 		private static readonly Dictionary<string, string> PlistFileMap = new(StringComparer.OrdinalIgnoreCase);
-		protected string GetPlistSigningName(string ProvisionSetting, UnrealData UnrealData, ILogger Logger)
+		protected static string GetPlistSigningName(string ProvisionSetting, UnrealData UnrealData, ILogger Logger)
 		{
 			string? SigningName;
 			lock (PlistFileMap)

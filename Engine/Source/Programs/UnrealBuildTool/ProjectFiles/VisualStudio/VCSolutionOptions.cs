@@ -475,7 +475,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		void ReadEpilogue(BinaryReader Reader)
+		private static void ReadEpilogue(BinaryReader Reader)
 		{
 			long EpilogueEnd = Reader.BaseStream.Position + Reader.ReadInt32();
 			if (Reader.ReadInt32() != 1 || ReadString(Reader) != EpilogueGuid || Reader.ReadInt32() != 0)
@@ -485,7 +485,7 @@ namespace UnrealBuildTool
 			Debug.Assert(Reader.BaseStream.Position == EpilogueEnd);
 		}
 
-		void WriteEpilogue(BinaryWriter Writer)
+		private static void WriteEpilogue(BinaryWriter Writer)
 		{
 			Writer.Write(4 + 4 + GetStringSize(EpilogueGuid) + 4);
 			Writer.Write(1);
@@ -493,7 +493,7 @@ namespace UnrealBuildTool
 			Writer.Write(0);
 		}
 
-		string ReadString(BinaryReader Reader)
+		private static string ReadString(BinaryReader Reader)
 		{
 			// Read the number of bytes
 			int NumBytes = Reader.ReadByte();
@@ -507,7 +507,7 @@ namespace UnrealBuildTool
 			return new string(Reader.ReadChars(NumBytes / 2));
 		}
 
-		void WriteString(BinaryWriter Writer, string Text)
+		private static void WriteString(BinaryWriter Writer, string Text)
 		{
 			// Write the number of bytes in the string, encoded as a sequence of 7-bit values with the top bit set on all but the last
 			int NumBytes = Text.Length * 2;
@@ -522,7 +522,7 @@ namespace UnrealBuildTool
 			Writer.Write(Text.ToCharArray());
 		}
 
-		int GetStringSize(string Text)
+		private static int GetStringSize(string Text)
 		{
 			int Size = 1 + (Text.Length * 2);
 			for (int Length = Text.Length; Length > 127; Length >>= 7)

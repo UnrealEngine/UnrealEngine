@@ -15,7 +15,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cached copy of ApplePlatformSDK.GetToolchainDirectory, for existing code to work
 		/// </summary>
-		public DirectoryReference ToolchainDir => ApplePlatformSDK.GetToolchainDirectory();
+		public static DirectoryReference ToolchainDir => ApplePlatformSDK.GetToolchainDirectory();
 
 		/// <summary>
 		/// Name for Xcode plaform directory under Toolchains

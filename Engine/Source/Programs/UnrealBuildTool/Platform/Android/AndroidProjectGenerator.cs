@@ -109,7 +109,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string GetShortAbi(VSSettings InVSSettings)
+		private static string GetShortAbi(VSSettings InVSSettings)
 		{
 			if (InVSSettings.Architecture == null)
 			{
@@ -129,7 +129,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string GetLongAbi(VSSettings InVSSettings)
+		private static string GetLongAbi(VSSettings InVSSettings)
 		{
 			if (InVSSettings.Architecture == null)
 			{

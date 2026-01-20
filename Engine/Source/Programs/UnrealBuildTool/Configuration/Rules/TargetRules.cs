@@ -3595,24 +3595,32 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the host platform being built on
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public UnrealTargetPlatform HostPlatform => BuildHostPlatform.Current.Platform;
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Expose the bGenerateProjectFiles flag to targets, so we can modify behavior as appropriate for better intellisense
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public bool bGenerateProjectFiles => ProjectFileGenerator.bGenerateProjectFiles;
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Indicates whether target rules should be used to explicitly enable or disable plugins. Usually not needed for project generation unless project files indicate whether referenced plugins should be built or not.
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public bool bShouldTargetRulesTogglePlugins => ((ProjectFileGenerator.Current != null) && ProjectFileGenerator.Current.ShouldTargetRulesTogglePlugins())
 					|| ((ProjectFileGenerator.Current == null) && !ProjectFileGenerator.bGenerateProjectFiles);
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Expose a setting for whether or not the engine is installed
 		/// </summary>
 		/// <returns>Flag for whether the engine is installed</returns>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public bool bIsEngineInstalled => Unreal.IsEngineInstalled();
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Gets diagnostic messages about default settings which have changed in newer versions of the engine
@@ -3739,10 +3747,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines whether a given platform, and its sdk, is available
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public bool IsPlatformAvailable(UnrealTargetPlatform TargetPlatform)
 		{
 			return UEBuildPlatform.IsPlatformAvailable(TargetPlatform);
 		}
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Cached function for getting support configuration from type attributes

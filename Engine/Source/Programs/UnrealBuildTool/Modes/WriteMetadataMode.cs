@@ -75,7 +75,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Exit code</returns>
-		private Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
+		private static Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Read the target info
 			FileReference FilePath = Arguments.GetFileReference("-Input=");
@@ -242,7 +242,7 @@ namespace UnrealBuildTool
 		/// <param name="FileToManifest"></param>
 		/// <param name="Logger"></param>
 		/// <returns></returns>
-		bool CanRecycleBuildId(string? BuildId, Dictionary<FileReference, ModuleManifest> FileToManifest, ILogger Logger)
+		private static bool CanRecycleBuildId(string? BuildId, Dictionary<FileReference, ModuleManifest> FileToManifest, ILogger Logger)
 		{
 			foreach (FileReference ManifestFileName in FileToManifest.Keys)
 			{

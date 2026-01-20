@@ -590,7 +590,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string GetConformanceCompileArguments(TargetRules Target)
+		private static string GetConformanceCompileArguments(TargetRules Target)
 		{
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
@@ -1858,7 +1858,7 @@ namespace UnrealBuildTool
 			return bSuccess;
 		}
 
-		private bool PatchVCUserFile(string FileName, string NewFileContents, VisualStudioUserFileSettings UserFileSettings, ILogger Logger)
+		private static bool PatchVCUserFile(string FileName, string NewFileContents, VisualStudioUserFileSettings UserFileSettings, ILogger Logger)
 		{
 			// Before we start, see if any relevant property is present in the new contents.
 			if (UserFileSettings.PropertiesToPatch.Any(NewFileContents.Contains) == false)
@@ -2147,7 +2147,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private bool CanVCFileTypeBeIncluded(VCFileType FileType)
+		private static bool CanVCFileTypeBeIncluded(VCFileType FileType)
 		{
 			return FileType == VCFileType.Header || FileType == VCFileType.Inline;
 		}
@@ -2162,7 +2162,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Path">The path of the file to return type for.</param>
 		/// <returns>VCFileType enum value for this file.</returns>
-		private VCFileType GetVCFileType(string Path)
+		private static VCFileType GetVCFileType(string Path)
 		{
 			// What type of file is this?
 			if (Path.EndsWith(".h", StringComparison.InvariantCultureIgnoreCase))

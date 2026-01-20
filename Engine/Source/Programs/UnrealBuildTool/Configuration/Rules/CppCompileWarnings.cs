@@ -1640,7 +1640,7 @@ namespace UnrealBuildTool
 		/// <param name="parentWarningLevel">The parent <see cref="CppCompileWarnings"/> <see cref="WarningLevel"/>.</param>
 		/// <param name="instanceWarningLevel">The instance <see cref="WarningLevel"/>.</param>
 		/// <returns>The resolved warning level.</returns>
-		private WarningLevel ResolveWarning(WarningLevel? parentWarningLevel, WarningLevel instanceWarningLevel)
+		private static WarningLevel ResolveWarning(WarningLevel? parentWarningLevel, WarningLevel instanceWarningLevel)
 		{
 			WarningLevel resolvedWarning = WarningLevel.Default;
 

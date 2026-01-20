@@ -856,7 +856,7 @@ namespace UnrealBuildTool
 			return BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac;
 		}
 
-		public bool HasCustomIcons(DirectoryReference ProjectDirectoryName, ILogger Logger)
+		public static bool HasCustomIcons(DirectoryReference ProjectDirectoryName, ILogger Logger)
 		{
 			string IconDir = Path.Combine(ProjectDirectoryName.FullName, "Build", "IOS", "Resources", "Graphics");
 			if (Directory.Exists(IconDir))

@@ -141,7 +141,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			private string GetSDKPath(UnrealArch Architecture, UnrealTargetPlatform Platform)
+			private static string GetSDKPath(UnrealArch Architecture, UnrealTargetPlatform Platform)
 			{
 				if (Platform == UnrealTargetPlatform.Mac)
 				{

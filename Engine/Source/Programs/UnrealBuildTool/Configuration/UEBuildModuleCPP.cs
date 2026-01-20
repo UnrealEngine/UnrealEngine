@@ -2981,7 +2981,7 @@ namespace UnrealBuildTool
 			DirectoryToSourceFiles.Add(BaseDirectory, SourceFiles);
 		}
 
-		private bool IsModuleDirectory(DirectoryItem? InDirectory)
+		private static bool IsModuleDirectory(DirectoryItem? InDirectory)
 		{
 			if (InDirectory == null)
 			{

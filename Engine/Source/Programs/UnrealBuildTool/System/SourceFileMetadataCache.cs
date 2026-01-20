@@ -305,7 +305,7 @@ namespace UnrealBuildTool
 		/// Read entire header file to find markup and includes
 		/// </summary>
 		/// <returns>A HeaderInfo struct containing information about header</returns>
-		private void ParseHeader(HeaderFileInfo HeaderFileInfo, string[] FileText)
+		private static void ParseHeader(HeaderFileInfo HeaderFileInfo, string[] FileText)
 		{
 			bool bContainsMarkup = false;
 			bool bUsesAPIDefine = false;

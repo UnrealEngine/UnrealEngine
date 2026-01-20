@@ -59,66 +59,66 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The CMake helper file extension
 		/// </summary>
-		public string CMakeExtension => ".cmake";
+		public static string CMakeExtension => ".cmake";
 
 		/// <summary>
 		/// The CMake file used to store the list of includes for the project.
 		/// </summary>
-		public string CMakeIncludesFileName => "cmake-includes" + CMakeExtension;
+		public static string CMakeIncludesFileName => "cmake-includes" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the configuration files (INI) for the engine.
 		/// </summary>
-		public string CMakeEngineConfigsFileName => "cmake-config-engine" + CMakeExtension;
+		public static string CMakeEngineConfigsFileName => "cmake-config-engine" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the configuration files (INI) for the project.
 		/// </summary>
-		public string CMakeProjectConfigsFileName => "cmake-config-project" + CMakeExtension;
+		public static string CMakeProjectConfigsFileName => "cmake-config-project" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the additional build configuration files (CSharp) for the engine.
 		/// </summary>
-		public string CMakeEngineCSFileName => "cmake-csharp-engine" + CMakeExtension;
+		public static string CMakeEngineCSFileName => "cmake-csharp-engine" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the additional configuration files (CSharp) for the project.
 		/// </summary>
-		public string CMakeProjectCSFileName => "cmake-csharp-project" + CMakeExtension;
+		public static string CMakeProjectCSFileName => "cmake-csharp-project" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the additional shader files (usf/ush) for the engine.
 		/// </summary>
-		public string CMakeEngineShadersFileName => "cmake-shaders-engine" + CMakeExtension;
+		public static string CMakeEngineShadersFileName => "cmake-shaders-engine" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the additional shader files (usf/ush) for the project.
 		/// </summary>
-		public string CMakeProjectShadersFileName => "cmake-shaders-project" + CMakeExtension;
+		public static string CMakeProjectShadersFileName => "cmake-shaders-project" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the list of engine headers.
 		/// </summary>
-		public string CMakeEngineHeadersFileName => "cmake-headers-ue" + CMakeExtension;
+		public static string CMakeEngineHeadersFileName => "cmake-headers-ue" + CMakeExtension;
 		/// <summary>
 		/// The CMake file used to store the list of engine headers.
 		/// </summary>
-		public string CMakeProjectHeadersFileName => "cmake-headers-project" + CMakeExtension;
+		public static string CMakeProjectHeadersFileName => "cmake-headers-project" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the list of sources for the engine.
 		/// </summary>
-		public string CMakeEngineSourcesFileName => "cmake-sources-engine" + CMakeExtension;
+		public static string CMakeEngineSourcesFileName => "cmake-sources-engine" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the list of sources for the project.
 		/// </summary>
-		public string CMakeProjectSourcesFileName => "cmake-sources-project" + CMakeExtension;
+		public static string CMakeProjectSourcesFileName => "cmake-sources-project" + CMakeExtension;
 
 		/// <summary>
 		/// The CMake file used to store the list of definitions for the project.
 		/// </summary>
-		public string CMakeDefinitionsFileName => "cmake-definitions" + CMakeExtension;
+		public static string CMakeDefinitionsFileName => "cmake-definitions" + CMakeExtension;
 
 		/// <summary>
 		/// Writes the primary project file (e.g. Visual Studio Solution file)

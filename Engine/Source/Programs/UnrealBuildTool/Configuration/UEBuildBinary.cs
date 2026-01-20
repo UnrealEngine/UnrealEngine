@@ -712,12 +712,12 @@ namespace UnrealBuildTool
 
 		// UEBuildBinary interface.
 
-		bool IsBuildingDll(UEBuildBinaryType Type)
+		private static bool IsBuildingDll(UEBuildBinaryType Type)
 		{
 			return Type == UEBuildBinaryType.DynamicLinkLibrary;
 		}
 
-		bool IsBuildingLibrary(UEBuildBinaryType Type)
+		private static bool IsBuildingLibrary(UEBuildBinaryType Type)
 		{
 			return Type == UEBuildBinaryType.StaticLibrary;
 		}

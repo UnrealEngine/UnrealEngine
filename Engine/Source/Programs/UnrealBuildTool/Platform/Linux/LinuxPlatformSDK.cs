@@ -138,13 +138,13 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		public string HaveLinuxDependenciesFile()
+		public static string HaveLinuxDependenciesFile()
 		{
 			// This file must have no extension so that GitDeps considers it a binary dependency - it will only be pulled by the Setup script if Linux is enabled.
 			return "HaveLinuxDependencies";
 		}
 
-		public string SDKVersionFileName()
+		public static string SDKVersionFileName()
 		{
 			return "ToolchainVersion.txt";
 		}

@@ -234,7 +234,7 @@ namespace UnrealBuildTool
 			ValidateTarget(Target);
 		}
 
-		public bool IsLTOEnabled(ReadOnlyTargetRules Target)
+		public static bool IsLTOEnabled(ReadOnlyTargetRules Target)
 		{
 			// Force LTO on if using PGO, or if specified in the target rules.
 			return Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile;

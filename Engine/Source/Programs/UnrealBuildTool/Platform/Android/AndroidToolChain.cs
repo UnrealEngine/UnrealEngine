@@ -93,18 +93,18 @@ namespace UnrealBuildTool
 		private static int ClangVersionMinor = -1;
 		private static int ClangVersionPatch = -1;
 
-		public string GetClangVersionString()
+		public static string GetClangVersionString()
 		{
 			return String.Format("{0}.{1}.{2}", ClangVersionMajor, ClangVersionMinor, ClangVersionPatch);
 		}
 
-		public bool IsNewNDKModel()
+		public static bool IsNewNDKModel()
 		{
 			// Google changed NDK structure in r22+
 			return NDKVersionInt >= 220000;
 		}
 
-		public bool HasEmbeddedHWASanSupport()
+		public static bool HasEmbeddedHWASanSupport()
 		{
 			return NDKVersionInt >= 260000;
 		}
@@ -321,7 +321,7 @@ namespace UnrealBuildTool
 			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableLibCppSharedDependencyValidation", out bool bDisableLibCppSharedDependencyValidation) && bDisableLibCppSharedDependencyValidation;
 		}
 
-		private FileReference GetVersionScriptFileName(LinkEnvironment LinkEnvironment)
+		private static FileReference GetVersionScriptFileName(LinkEnvironment LinkEnvironment)
 		{
 			return FileReference.Combine(LinkEnvironment.IntermediateDirectory!, "ExportSymbols.ldscript");
 		}
@@ -346,7 +346,7 @@ namespace UnrealBuildTool
 
 		public ulong GetNdkVersionInt() => NDKVersionInt;
 
-		public int GetClangVersionMajor() => ClangVersionMajor;
+		public static int GetClangVersionMajor() => ClangVersionMajor;
 
 		class MinMax
 		{
@@ -356,7 +356,7 @@ namespace UnrealBuildTool
 		}
 		static readonly ConcurrentDictionary<string, Lazy<MinMax>> CachedMinMax = [];
 
-		private bool ReadMinMaxPlatforms(string PlatformsFilename, out int MinPlatform, out int MaxPlatform)
+		private static bool ReadMinMaxPlatforms(string PlatformsFilename, out int MinPlatform, out int MaxPlatform)
 		{
 			MinMax minMax = CachedMinMax.GetOrAdd(PlatformsFilename, new Lazy<MinMax>(() =>
 			{
@@ -452,7 +452,7 @@ namespace UnrealBuildTool
 			return NDKLevel;
 		}
 
-		public string GetLargestApiLevel()
+		public static string GetLargestApiLevel()
 		{
 			string PlatformsFilename = Environment.ExpandEnvironmentVariables("%NDKROOT%/meta/platforms.json");
 			if (!File.Exists(PlatformsFilename))
@@ -954,7 +954,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		bool ShouldSkipLib(string FullLib, UnrealArch Arch)
+		private static bool ShouldSkipLib(string FullLib, UnrealArch Arch)
 		{
 			// strip any absolute path
 			string Lib = Path.GetFileNameWithoutExtension(FullLib);
@@ -1021,7 +1021,7 @@ namespace UnrealBuildTool
 			return CompileEnvironment;
 		}
 
-		void GenerateEmptyLinkFunctionsForRemovedModules(List<FileItem> SourceFiles, UnrealArch Arch, string ModuleName, DirectoryReference OutputDirectory, IActionGraphBuilder Graph)
+		private static void GenerateEmptyLinkFunctionsForRemovedModules(List<FileItem> SourceFiles, UnrealArch Arch, string ModuleName, DirectoryReference OutputDirectory, IActionGraphBuilder Graph)
 		{
 			// Only add to Launch module
 			if (!ModuleName.Equals("Launch", StringComparison.Ordinal))
@@ -1135,7 +1135,7 @@ namespace UnrealBuildTool
 			return Path.Combine(Path.GetDirectoryName(Pathname)!, Path.GetFileNameWithoutExtension(Pathname) + FinalArch + Path.GetExtension(Pathname));
 		}
 
-		public string RemoveArchName(string Pathname)
+		public static string RemoveArchName(string Pathname)
 		{
 			// remove all architecture names
 			foreach (string Arch in AllCpuSuffixes.Values)
@@ -1389,7 +1389,7 @@ namespace UnrealBuildTool
 			return OutputFile;
 		}
 
-		private void ExportObjectFilePaths(LinkEnvironment LinkEnvironment, string FileName)
+		private static void ExportObjectFilePaths(LinkEnvironment LinkEnvironment, string FileName)
 		{
 			// Write the list of object file directories
 			HashSet<DirectoryReference> ObjectFileDirectories = new HashSet<DirectoryReference>();

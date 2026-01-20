@@ -259,7 +259,7 @@ namespace UnrealBuildTool
 			return [.. Modules.Order()];
 		}
 
-		private void ProcessVMMapOutput(Process process, HashSet<string> modules)
+		private static void ProcessVMMapOutput(Process process, HashSet<string> modules)
 		{
 			for (string? line = process.StandardOutput.ReadLine(); line != null; line = process.StandardOutput.ReadLine())
 			{

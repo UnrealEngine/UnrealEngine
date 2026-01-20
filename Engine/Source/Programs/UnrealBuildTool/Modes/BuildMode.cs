@@ -1563,7 +1563,7 @@ namespace UnrealBuildTool
 			return Results;
 		}
 
-		void ProcessCoreDumps(DirectoryReference? SaveCrashDumpDirectory, ILogger Logger)
+		private static void ProcessCoreDumps(DirectoryReference? SaveCrashDumpDirectory, ILogger Logger)
 		{
 			if (SaveCrashDumpDirectory == null)
 			{

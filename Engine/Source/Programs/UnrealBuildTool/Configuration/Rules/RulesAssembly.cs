@@ -865,7 +865,7 @@ namespace UnrealBuildTool
 			return Rules;
 		}
 
-		private void ValidateSDKs(TargetRules Rules)
+		private static void ValidateSDKs(TargetRules Rules)
 		{
 			// ask if each plaform SDK matters to this target
 

@@ -124,7 +124,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="InArchitectures"></param>
 		/// <returns></returns>
-		protected string FormatArchitectureArg(UnrealArchitectures InArchitectures)
+		protected static string FormatArchitectureArg(UnrealArchitectures InArchitectures)
 		{
 			return "-arch " + String.Join('+', InArchitectures.Architectures.Select(x => x.AppleName));
 		}
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 			return Settings.SDKVersion;
 		}
 
-		protected DirectoryReference GetMacDevSrcRoot()
+		protected static DirectoryReference GetMacDevSrcRoot()
 		{
 			return Unreal.EngineSourceDirectory;
 		}
@@ -258,7 +258,7 @@ namespace UnrealBuildTool
 			return DestFile;
 		}
 
-		protected FileItem ExtractFramework(UEBuildFramework Framework, IActionGraphBuilder Graph)
+		protected static FileItem ExtractFramework(UEBuildFramework Framework, IActionGraphBuilder Graph)
 		{
 			if (Framework.ZipFile == null)
 			{
@@ -482,7 +482,7 @@ namespace UnrealBuildTool
 			return CompileEnvironment;
 		}
 
-		private FileItem GetBridgingHeader(string ModuleName, DirectoryReference OutputDir)
+		private static FileItem GetBridgingHeader(string ModuleName, DirectoryReference OutputDir)
 		{
 			string Filename = ModuleName + "-Swift.h";
 			return FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, "Bridging", Filename));
@@ -560,7 +560,7 @@ namespace UnrealBuildTool
 			Action CompileAction = Graph.CreateAction(ActionType.Compile);
 			CompileAction.Weight = CompileActionWeight;
 			CompileAction.CommandArguments = String.Join(" ", Arguments);
-			CompileAction.CommandPath = FileReference.Combine(ToolChainSettings.Value.ToolchainDir, "swift-frontend");
+			CompileAction.CommandPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, "swift-frontend");
 			foreach (FileItem SourceFile in InputFiles)
 			{
 				CompileAction.PrerequisiteItems.Add(SourceFile);
@@ -602,7 +602,7 @@ namespace UnrealBuildTool
 				
 				// now make an action to export the swift code as a header Obj-C bridging
 				Action HeaderAction = Graph.CreateAction(ActionType.Compile);
-				HeaderAction.CommandPath = FileReference.Combine(ToolChainSettings.Value.ToolchainDir, "swiftc");
+				HeaderAction.CommandPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, "swiftc");
 				HeaderAction.CommandArguments = String.Join(" ", Arguments);
 				foreach (FileItem SourceFile in InputFiles)
 				{
@@ -649,7 +649,7 @@ namespace UnrealBuildTool
 			if (!BinaryLinkEnvironment.bIsBuildingLibrary && (AppleTargetRules.bStripSymbols || Target.Configuration == UnrealTargetConfiguration.Shipping))
 			{
 				// Generate the standard strip command. Should our default strip command ever change, we have a centralized place to update it.
-				ProcessStartInfo StripProcessInfo = CreateStripSymbolsProcessInfo(Executable.Location, Settings.ToolchainDir);
+				ProcessStartInfo StripProcessInfo = CreateStripSymbolsProcessInfo(Executable.Location, AppleToolChainSettings.ToolchainDir);
 
 				// If building a framework, we can only strip local symbols and we need to leave global in place (-x argument)
 				// We also preserve global in binaries on IOS/TVOS as we expose operators new/delete.
@@ -1034,7 +1034,7 @@ namespace UnrealBuildTool
 			return Task.FromResult(ExitCode);
 		}
 
-		private int PostBuildSync(ApplePostBuildSyncTarget Target, ILogger Logger)
+		private static int PostBuildSync(ApplePostBuildSyncTarget Target, ILogger Logger)
 		{
 			// generate the IOS plist file every time
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.IOS))

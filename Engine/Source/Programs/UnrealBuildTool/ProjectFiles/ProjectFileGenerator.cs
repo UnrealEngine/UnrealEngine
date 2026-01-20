@@ -492,7 +492,7 @@ namespace UnrealBuildTool
 
 		protected ConcurrentDictionary<string, CppCompileEnvironment> GlobalCompileEnvironmentCache = new();
 
-		protected string MakeGlobalCompileEnvironmentCacheKey(FileReference? UnrealProjectFilePath, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Config, UnrealArchitectures Archs)
+		protected static string MakeGlobalCompileEnvironmentCacheKey(FileReference? UnrealProjectFilePath, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Config, UnrealArchitectures Archs)
 		{
 			return (UnrealProjectFilePath != null ? UnrealProjectFilePath.FullName : "") + "|" + TargetName + "|" + Platform.ToString() + "|" + Config.ToString() + "|" + Archs.ToString();
 		}
@@ -1778,7 +1778,7 @@ namespace UnrealBuildTool
 		/// Adds detected UBT configuration files (BuildConfiguration.xml) to engine project.
 		/// </summary>
 		/// <param name="EngineProject">Engine project to add files to.</param>
-		private void AddUBTConfigFilesToEngineProject(ProjectFile EngineProject)
+		private static void AddUBTConfigFilesToEngineProject(ProjectFile EngineProject)
 		{
 			// UHT in UBT has a configuration file that needs to be included.
 			DirectoryReference UBTConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", "UnrealBuildTool", "Config");
@@ -2071,7 +2071,7 @@ namespace UnrealBuildTool
 		}
 
 		/// Adds all engine localization text files to the specified project
-		private void AddEngineLocalizationFiles(ProjectFile EngineProject)
+		private static void AddEngineLocalizationFiles(ProjectFile EngineProject)
 		{
 			DirectoryReference EngineLocalizationDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Content", "Localization");
 			if (DirectoryReference.Exists(EngineLocalizationDirectory))
@@ -2081,7 +2081,7 @@ namespace UnrealBuildTool
 		}
 
 		/// Adds all engine template text files to the specified project
-		private void AddEngineTemplateFiles(ProjectFile EngineProject)
+		private static void AddEngineTemplateFiles(ProjectFile EngineProject)
 		{
 			DirectoryReference EngineTemplateDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Content", "Editor", "Templates");
 			if (DirectoryReference.Exists(EngineTemplateDirectory))
@@ -2091,7 +2091,7 @@ namespace UnrealBuildTool
 		}
 
 		/// Adds all engine config files to the specified project
-		private void AddEngineConfigFiles(ProjectFile EngineProject)
+		private static void AddEngineConfigFiles(ProjectFile EngineProject)
 		{
 			DirectoryReference EngineConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Config");
 			if (DirectoryReference.Exists(EngineConfigDirectory))
@@ -2130,7 +2130,7 @@ namespace UnrealBuildTool
 		}
 
 		/// Adds UnrealHeaderTool config files to the specified project
-		private void AddUnrealHeaderToolConfigFiles(ProjectFile EngineProject)
+		private static void AddUnrealHeaderToolConfigFiles(ProjectFile EngineProject)
 		{
 			DirectoryReference UHTConfigDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", "UnrealHeaderTool", "Config");
 			if (DirectoryReference.Exists(UHTConfigDirectory))
@@ -2143,9 +2143,7 @@ namespace UnrealBuildTool
 		/// Finds all module files (filtering by platform)
 		/// </summary>
 		/// <returns>Filtered list of module files</returns>
-#pragma warning disable CS8632 // The annotation for nullable reference types should only be used in code within a '#nullable' annotations context. (TODO: Remove warning disable when file no longer has #nullable disable)
-		protected List<FileReference> DiscoverModules(List<FileReference> AllGameProjects, List<DirectoryReference>? AdditionalSearchPaths)
-#pragma warning restore CS8632 // The annotation for nullable reference types should only be used in code within a '#nullable' annotations context.
+		protected static List<FileReference> DiscoverModules(List<FileReference> AllGameProjects, List<DirectoryReference>? AdditionalSearchPaths)
 		{
 			// Locate all modules (*.Build.cs files)
 			return Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Module, GameFolders: AllGameProjects.Select(x => x.Directory).ToList(), ForeignPlugins: null, AdditionalSearchPaths: AdditionalSearchPaths);
@@ -2226,7 +2224,7 @@ namespace UnrealBuildTool
 		/// <param name="AllTargetFiles">List of target files to find sub-targets for</param>
 		/// <param name="AllSubTargetFiles">List of sub-targets in a flat list</param>
 		/// <param name="AllSubTargetFilesPerTarget">List of sub-targets bucketed by their parent target</param>
-		protected void GetPlatformSpecializationsSubTargetsForAllTargets(
+		protected static void GetPlatformSpecializationsSubTargetsForAllTargets(
 			List<FileReference> AllTargetFiles,
 			out HashSet<FileReference> AllSubTargetFiles,
 			out Dictionary<string, List<FileReference>> AllSubTargetFilesPerTarget)
@@ -2823,7 +2821,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="AllGames">All game folders</param>
 		/// <param name="File">Full path of the file to search for</param>
-		protected FileReference? FindGameContainingFile(List<FileReference> AllGames, FileReference File)
+		protected static FileReference? FindGameContainingFile(List<FileReference> AllGames, FileReference File)
 		{
 			foreach (FileReference Game in AllGames)
 			{
@@ -3689,7 +3687,7 @@ namespace UnrealBuildTool
 		}
 
 		/// Adds shader source code to the specified project
-		protected void AddEngineShaderSource(ProjectFile EngineProject)
+		protected static void AddEngineShaderSource(ProjectFile EngineProject)
 		{
 			// Setup a project file entry for this module's project.  Remember, some projects may host multiple modules!
 			DirectoryReference ShadersDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Shaders");
@@ -3709,7 +3707,7 @@ namespace UnrealBuildTool
 		}
 
 		/// Adds engine build infrastructure files to the specified project
-		protected void AddEngineBuildFiles(ProjectFile EngineProject)
+		protected static void AddEngineBuildFiles(ProjectFile EngineProject)
 		{
 			DirectoryReference BuildDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build");
 

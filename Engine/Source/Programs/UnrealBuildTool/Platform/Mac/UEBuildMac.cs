@@ -140,7 +140,7 @@ namespace UnrealBuildTool
 		}
 
 		private static readonly Dictionary<string, UnrealArchitectures> ProjectArchitectureCache = new();
-		private UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile, string? TargetName, bool bGetAllSupported, bool bIsDistributionMode)
+		private static UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile, string? TargetName, bool bGetAllSupported, bool bIsDistributionMode)
 		{
 			string Key = $"{ProjectFile}{TargetName}{bGetAllSupported}{bIsDistributionMode}";
 			lock (ProjectArchitectureCache)

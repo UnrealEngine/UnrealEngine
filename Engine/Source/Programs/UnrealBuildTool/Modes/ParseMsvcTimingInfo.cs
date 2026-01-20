@@ -115,7 +115,7 @@ namespace UnrealBuildTool
 			return Task.FromResult(0);
 		}
 
-		TimingData SummarizeParsedTimingData(string SummaryName, TimingDataType TimingType, IEnumerable<string> Lines)
+		private static TimingData SummarizeParsedTimingData(string SummaryName, TimingDataType TimingType, IEnumerable<string> Lines)
 		{
 			TimingData Summary = new TimingData(SummaryName, TimingDataType.Summary);
 			List<TimingData> ParsedTimingData = ParseTimingDataFromLines(TimingType, Lines);
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 			return Summary;
 		}
 
-		List<TimingData> ParseTimingDataFromLines(TimingDataType TimingType, IEnumerable<string> Lines)
+		private static List<TimingData> ParseTimingDataFromLines(TimingDataType TimingType, IEnumerable<string> Lines)
 		{
 			List<TimingData> ParsedTimingData = new List<TimingData>();
 			int LastDepth = 0;
@@ -187,7 +187,7 @@ namespace UnrealBuildTool
 			return ParsedTimingData;
 		}
 
-		TimingData? ParseTimingDataFromLine(TimingDataType TimingType, string Line, out int LineDepth)
+		private static TimingData? ParseTimingDataFromLine(TimingDataType TimingType, string Line, out int LineDepth)
 		{
 			Match TimingDataMatch = Regex.Match(Line, TimingDataRegex);
 			if (!TimingDataMatch.Success)
@@ -206,7 +206,7 @@ namespace UnrealBuildTool
 
 		#region "Chrome Tracing Parsing"
 
-		void ParseTimingDataToTracingFiles(FileReference InputFile)
+		private static void ParseTimingDataToTracingFiles(FileReference InputFile)
 		{
 			string[] Lines = FileReference.ReadAllLines(InputFile);
 			for (int LineIdx = 0; LineIdx < Lines.Length;)
@@ -231,7 +231,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		int ParseIncludeHeadersToTraces(string[] Lines, int LineIdx, FileReference OutputFile)
+		private static int ParseIncludeHeadersToTraces(string[] Lines, int LineIdx, FileReference OutputFile)
 		{
 			if (LineIdx < Lines.Length && Lines[LineIdx].StartsWith("\tCount:", StringComparison.Ordinal))
 			{
@@ -288,7 +288,7 @@ namespace UnrealBuildTool
 			return LineIdx;
 		}
 
-		int ParseDefinitions(string[] Lines, int LineIdx, FileReference OutputFile)
+		private static int ParseDefinitions(string[] Lines, int LineIdx, FileReference OutputFile)
 		{
 			if (LineIdx < Lines.Length && Lines[LineIdx].StartsWith("\tCount:", StringComparison.Ordinal))
 			{

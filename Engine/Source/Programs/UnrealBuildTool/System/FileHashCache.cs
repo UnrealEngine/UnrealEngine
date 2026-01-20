@@ -569,7 +569,7 @@ namespace UnrealBuildTool
 
 			return partition;
 		}
-		private void ReadPartition(Partition partition, ILogger logger)
+		private static void ReadPartition(Partition partition, ILogger logger)
 		{
 			try
 			{

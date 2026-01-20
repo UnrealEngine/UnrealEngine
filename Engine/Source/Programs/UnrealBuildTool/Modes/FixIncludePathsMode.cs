@@ -410,7 +410,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void SortIncludes(FileReference File, List<int> LinesUpdated, string[] Text)
+		private static void SortIncludes(FileReference File, List<int> LinesUpdated, string[] Text)
 		{
 			HeaderSortComparison HeaderSort = new HeaderSortComparison(File.GetFileNameWithoutExtension() + ".h");
 			foreach (int LineIndex in LinesUpdated)

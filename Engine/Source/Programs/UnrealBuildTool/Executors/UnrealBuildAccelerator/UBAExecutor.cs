@@ -1321,7 +1321,7 @@ namespace UnrealBuildTool
 			return bucket;
 		}
 
-		uint GetStringHash(string str, uint hash = 5381)
+		private static uint GetStringHash(string str, uint hash = 5381)
 		{
 			for (int idx = 0; idx < str.Length; idx++)
 			{
@@ -1330,7 +1330,7 @@ namespace UnrealBuildTool
 			return hash;
 		}
 
-		uint GetMemoryGroup(LinkedAction action)
+		private static uint GetMemoryGroup(LinkedAction action)
 		{
 			if (action.ActionType != ActionType.Compile)
 			{

@@ -1507,12 +1507,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The AutoSDK directory for the active host platform
 		/// </summary>
-		public string? AutoSdkDirectory => UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out DirectoryReference? autoSdkDir) ? autoSdkDir.FullName : null;
+		public static string? AutoSdkDirectory => UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out DirectoryReference? autoSdkDir) ? autoSdkDir.FullName : null;
 
 		/// <summary>
 		/// The current engine directory
 		/// </summary>
-		public string EngineDirectory => Unreal.EngineDirectory.FullName;
+		public static string EngineDirectory => Unreal.EngineDirectory.FullName;
 
 		/// <summary>
 		/// Property for the directory containing this plugin. Useful for adding paths to third party dependencies.
@@ -1683,7 +1683,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns true if any trace-based debugger is supported by the provided target
 		/// </summary>
-		protected bool AreTraceBasedDebuggersSupported(ReadOnlyTargetRules target)
+		protected static bool AreTraceBasedDebuggersSupported(ReadOnlyTargetRules target)
 		{
 			return IsRewindDebuggerSupported(target) || IsChaosVisualDebuggerSupported(target);
 		}
@@ -1709,7 +1709,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns true if the RewindDebugger is supported by the provided target
 		/// </summary>
-		protected bool IsRewindDebuggerSupported(ReadOnlyTargetRules target)
+		protected static bool IsRewindDebuggerSupported(ReadOnlyTargetRules target)
 		{
 			return target.bCompileRewindDebuggerSupport;
 		}
@@ -1717,7 +1717,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Setup this module for Rewind Debugger support (Required for recording debug data that will be visualized in the Rewind Debugger tool)
 		/// </summary>
-		public void SetupModuleRewindDebuggerSupport(ReadOnlyTargetRules target)
+		public static void SetupModuleRewindDebuggerSupport(ReadOnlyTargetRules target)
 		{
 			//TODO:
 		}
@@ -1745,7 +1745,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns true if the Chaos Visual Debugger is supported by the provided target
 		/// </summary>
-		protected bool IsChaosVisualDebuggerSupported(ReadOnlyTargetRules target)
+		protected static bool IsChaosVisualDebuggerSupported(ReadOnlyTargetRules target)
 		{
 			return target.bCompileChaosVisualDebuggerSupport;
 		}

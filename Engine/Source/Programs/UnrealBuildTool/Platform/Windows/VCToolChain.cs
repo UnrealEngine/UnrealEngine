@@ -436,7 +436,7 @@ namespace UnrealBuildTool
 			return new FileReference(ProfDataFiles.First());
 		}
 
-		private void AddExceptionArguments(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		private static void AddExceptionArguments(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			// Enable C++ exceptions when building with the editor or when building UHT.
 			if (CompileEnvironment.bEnableExceptions)
@@ -2651,7 +2651,7 @@ namespace UnrealBuildTool
 
 		private static readonly ConcurrentDictionary<FileReference, object> ManifestLocks = [];
 
-		protected void OptionalUpdateSxSManifest(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
+		protected static void OptionalUpdateSxSManifest(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
 		{
 			if (Target.WindowsPlatform.ManifestFile != null && !Target.bShouldCompileAsDLL && !Target.Architecture.bIsX64)
 			{
@@ -3682,7 +3682,7 @@ namespace UnrealBuildTool
 			"/LINKREPRO:",
 			"/experimental:deterministic"
 		};
-		private IEnumerable<string> RemovePGOIgnoredSwitches(IEnumerable<string> SourceArguments)
+		private static IEnumerable<string> RemovePGOIgnoredSwitches(IEnumerable<string> SourceArguments)
 		{
 			return SourceArguments.Where(Argument => Argument.StartsWith('/') && !PGOIgnoredLinkerSwitch.Any(Switch => Argument.StartsWith(Switch, StringComparison.OrdinalIgnoreCase)));
 		}
@@ -3900,7 +3900,7 @@ namespace UnrealBuildTool
 			AddPGOLinkArguments(LinkEnvironment, Arguments);
 		}
 
-		private void ExportObjectFilePaths(LinkEnvironment LinkEnvironment, string FileName, VCEnvironment EnvVars)
+		private static void ExportObjectFilePaths(LinkEnvironment LinkEnvironment, string FileName, VCEnvironment EnvVars)
 		{
 			// Write the list of object file directories
 			HashSet<DirectoryReference> ObjectFileDirectories = new HashSet<DirectoryReference>();

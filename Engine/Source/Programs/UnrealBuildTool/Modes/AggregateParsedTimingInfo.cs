@@ -90,7 +90,7 @@ namespace UnrealBuildTool
 			return Task.FromResult(0);
 		}
 
-		private void GroupTimingDataOnName(TimingData AggregateData, string TimingName, IEnumerable<TimingData> UngroupedData)
+		private static void GroupTimingDataOnName(TimingData AggregateData, string TimingName, IEnumerable<TimingData> UngroupedData)
 		{
 			string GroupName = TimingName;
 			TimingData GroupedTimingData = new TimingData(GroupName, TimingDataType.Summary);
@@ -181,7 +181,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void FlattenIncludes(Dictionary<string, TimingData> Includes, IEnumerable<TimingData> IncludeData)
+		private static void FlattenIncludes(Dictionary<string, TimingData> Includes, IEnumerable<TimingData> IncludeData)
 		{
 			foreach (TimingData Include in IncludeData)
 			{
@@ -200,7 +200,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private IEnumerable<TimingData> GroupChildren(IEnumerable<TimingData> Children, TimingDataType Type)
+		private static IEnumerable<TimingData> GroupChildren(IEnumerable<TimingData> Children, TimingDataType Type)
 		{
 			List<TimingData> GroupedChildren = new List<TimingData>();
 			Dictionary<string, List<TimingData>> ChildGroups = new Dictionary<string, List<TimingData>>();

@@ -1246,7 +1246,7 @@ namespace UnrealBuildTool
 		/// <param name="Args">The received data</param>e
 		/// <param name="bStdErr">whether the data was received on stderr</param>
 		/// <param name="Logger">Logger for output</param>
-		private void RsyncOutput(DataReceivedEventArgs Args, bool bStdErr, ILogger Logger)
+		private static void RsyncOutput(DataReceivedEventArgs Args, bool bStdErr, ILogger Logger)
 		{
 			if (Args.Data != null)
 			{

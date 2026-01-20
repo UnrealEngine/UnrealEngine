@@ -203,7 +203,7 @@ namespace UnrealBuildTool
 			return ConfigCache.ReadHierarchy(Type, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
 		}
 
-		private bool ValidateSDK(string PlatformsDir, string ApiString)
+		private static bool ValidateSDK(string PlatformsDir, string ApiString)
 		{
 			if (!Directory.Exists(PlatformsDir))
 			{
@@ -254,7 +254,7 @@ namespace UnrealBuildTool
 				// run a command and capture output
 				if (SDKLevel == "latest")
 				{
-					SDKLevel = ToolChain.GetLargestApiLevel();
+					SDKLevel = AndroidToolChain.GetLargestApiLevel();
 				}
 
 				// make sure it is at least the minimum needed to compile
@@ -262,7 +262,7 @@ namespace UnrealBuildTool
 				if (SDKLevelInt < MinimumSDKLevel)
 				{
 					Logger.LogInformation("Requires at least SDK API level {MinimumSDKLevel}, currently set to '{SDKLevel}'", MinimumSDKLevel, SDKLevel);
-					SDKLevel = ToolChain.GetLargestApiLevel();
+					SDKLevel = AndroidToolChain.GetLargestApiLevel();
 
 					SDKLevelInt = GetApiLevelInt(SDKLevel);
 					if (SDKLevelInt < MinimumSDKLevel)
@@ -549,7 +549,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private bool BinaryFileEquals(string SourceFilename, string DestFilename)
+		private static bool BinaryFileEquals(string SourceFilename, string DestFilename)
 		{
 			if (!File.Exists(SourceFilename))
 			{
@@ -756,47 +756,47 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public string GetUnrealBuildFilePath(string EngineDirectory)
+		public static string GetUnrealBuildFilePath(string EngineDirectory)
 		{
 			return Path.GetFullPath(Path.Combine(EngineDirectory, "Build/Android/Java"));
 		}
 
-		public string GetUnrealPreBuiltFilePath(string EngineDirectory)
+		public static string GetUnrealPreBuiltFilePath(string EngineDirectory)
 		{
 			return Path.GetFullPath(Path.Combine(EngineDirectory, "Build/Android/Prebuilt"));
 		}
 
-		public string GetUnrealJavaSrcPath()
+		public static string GetUnrealJavaSrcPath()
 		{
 			return Path.Combine("src", "com", "epicgames", "unreal");
 		}
 
-		public string GetUnrealJavaFilePath(string EngineDirectory)
+		public static string GetUnrealJavaFilePath(string EngineDirectory)
 		{
 			return Path.GetFullPath(Path.Combine(GetUnrealBuildFilePath(EngineDirectory), GetUnrealJavaSrcPath()));
 		}
 
-		public string GetUnrealJavaBuildSettingsFileName(string EngineDirectory)
+		public static string GetUnrealJavaBuildSettingsFileName(string EngineDirectory)
 		{
 			return Path.Combine(GetUnrealJavaFilePath(EngineDirectory), "JavaBuildSettings.java");
 		}
 
-		public string GetUnrealJavaDownloadShimFileName(string Directory)
+		public static string GetUnrealJavaDownloadShimFileName(string Directory)
 		{
 			return Path.Combine(Directory, "DownloadShim.java");
 		}
 
-		public string GetUnrealTemplateJavaSourceDir(string Directory)
+		public static string GetUnrealTemplateJavaSourceDir(string Directory)
 		{
 			return Path.Combine(GetUnrealBuildFilePath(Directory), "JavaTemplates");
 		}
 
-		public string GetUnrealTemplateJavaDestination(string Directory, string FileName)
+		public static string GetUnrealTemplateJavaDestination(string Directory, string FileName)
 		{
 			return Path.Combine(Directory, FileName);
 		}
 
-		public string GetUnrealJavaOBBDataFileName(string Directory)
+		public static string GetUnrealJavaOBBDataFileName(string Directory)
 		{
 			return Path.Combine(Directory, "OBBData.java");
 		}
@@ -813,7 +813,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void MakeDirectoryIfRequired(string DestFilename)
+		private static void MakeDirectoryIfRequired(string DestFilename)
 		{
 			string DestSubdir = Path.GetDirectoryName(DestFilename)!;
 			if (!Directory.Exists(DestSubdir))
@@ -1176,7 +1176,7 @@ namespace UnrealBuildTool
 			AndroidToolChain.StripSymbols(new FileReference(SourceFileName), new FileReference(TargetFileName), UnrealArch, Logger, bStripAll);
 		}
 
-		private List<string> GetSODependencies(string SOFilename)
+		private static List<string> GetSODependencies(string SOFilename)
 		{
 			List<string> DependencyList = new List<string>();
 			string ReadElfExecutable = AndroidToolChain.GetReadElfExecutablePath();
@@ -1389,7 +1389,7 @@ namespace UnrealBuildTool
 			CopySO(FinalSTLSOName, SourceSTLSOName);
 		}
 
-		private void CopyPSOService(string UnrealBuildPath, string PreBuiltPath, string NDKArch)
+		private static void CopyPSOService(string UnrealBuildPath, string PreBuiltPath, string NDKArch)
 		{
 			// copy it in!
 			string SourceSOName = Path.Combine(PreBuiltPath, "PSOService/Android/Release/" + NDKArch) + "/libpsoservice.so";
@@ -1398,7 +1398,7 @@ namespace UnrealBuildTool
 			CopySO(FinalSOName, SourceSOName);
 		}
 
-		private void CopySwappy(string UnrealBuildPath, string NDKArch, UnrealTargetConfiguration Configuration)
+		private static void CopySwappy(string UnrealBuildPath, string NDKArch, UnrealTargetConfiguration Configuration)
 		{
 			string BuildConfig = Configuration == UnrealTargetConfiguration.Debug ? "debug" : "release";
 			string SourceSOName = Path.Combine(Unreal.EngineDirectory.ToString(), "Source", "ThirdParty", "GoogleGameSDK", "gamesdk", "libs", BuildConfig, NDKArch) + "/libswappy.so";
@@ -1499,7 +1499,7 @@ namespace UnrealBuildTool
 				case AndroidToolChain.ClangSanitizer.HwAddress:
 					{
 						// no need to bundle asan .so in NDK r26b+
-						LibName = ToolChain.HasEmbeddedHWASanSupport() ? String.Empty : "hwasan";
+						LibName = AndroidToolChain.HasEmbeddedHWASanSupport() ? String.Empty : "hwasan";
 						break;
 					}
 				case AndroidToolChain.ClangSanitizer.UndefinedBehavior:
@@ -1516,21 +1516,21 @@ namespace UnrealBuildTool
 			string SanitizerFullLibName = String.IsNullOrEmpty(LibName) ? String.Empty : "libclang_rt." + LibName + Architecture + "-android.so";
 
 			// NDK r26b+ needs different wrap.sh script
-			string WrapShName = Sanitizer == AndroidToolChain.ClangSanitizer.HwAddress && ToolChain.HasEmbeddedHWASanSupport() ? "hwasan.sh" : "asan.sh";
+			string WrapShName = Sanitizer == AndroidToolChain.ClangSanitizer.HwAddress && AndroidToolChain.HasEmbeddedHWASanSupport() ? "hwasan.sh" : "asan.sh";
 
 			string WrapShFilePath = Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), "wrap.sh", WrapShName);
 
 			string PlatformHostName = GetPlatformNDKHostName();
 
-			string LibsVersion = ToolChain.GetClangVersionString();
+			string LibsVersion = AndroidToolChain.GetClangVersionString();
 			if (ToolChain.GetNdkVersionInt() >= 270000)
 			{
-				LibsVersion = ToolChain.GetClangVersionMajor().ToString(CultureInfo.InvariantCulture);
+				LibsVersion = AndroidToolChain.GetClangVersionMajor().ToString(CultureInfo.InvariantCulture);
 			}
 
 			string SanitizerLib = String.IsNullOrEmpty(SanitizerFullLibName) ?
 				String.Empty :
-				Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), "toolchains", "llvm", "prebuilt", PlatformHostName, (ToolChain.HasEmbeddedHWASanSupport() ? "lib" : "lib64"), "clang", LibsVersion, "lib", "linux", SanitizerFullLibName);
+				Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), "toolchains", "llvm", "prebuilt", PlatformHostName, (AndroidToolChain.HasEmbeddedHWASanSupport() ? "lib" : "lib64"), "clang", LibsVersion, "lib", "linux", SanitizerFullLibName);
 
 			if (!String.IsNullOrEmpty(SanitizerLib))
 			{
@@ -2213,7 +2213,7 @@ namespace UnrealBuildTool
 			return bAllInputsCurrent;
 		}
 
-		private int ConvertDepthBufferIniValue(string IniValue)
+		private static int ConvertDepthBufferIniValue(string IniValue)
 		{
 			switch (IniValue.ToLower())
 			{
@@ -2228,7 +2228,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string ConvertOrientationIniValue(string IniValue)
+		private static string ConvertOrientationIniValue(string IniValue)
 		{
 			switch (IniValue.ToLower())
 			{
@@ -2455,12 +2455,12 @@ namespace UnrealBuildTool
 
 		private string? CachedPackageName = null;
 
-		private bool IsLetter(char Input)
+		private static bool IsLetter(char Input)
 		{
 			return (Input >= 'A' && Input <= 'Z') || (Input >= 'a' && Input <= 'z');
 		}
 
-		private bool IsDigit(char Input)
+		private static bool IsDigit(char Input)
 		{
 			return (Input >= '0' && Input <= '9');
 		}
@@ -3281,7 +3281,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private bool FilesAreDifferent(string SourceFilename, string DestFilename)
+		private static bool FilesAreDifferent(string SourceFilename, string DestFilename)
 		{
 			// source must exist
 			FileInfo SourceInfo = new(SourceFilename);
@@ -3314,7 +3314,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private bool FilesAreIdentical(string SourceFilename, string DestFilename)
+		private static bool FilesAreIdentical(string SourceFilename, string DestFilename)
 		{
 			// source must exist
 			FileInfo SourceInfo = new FileInfo(SourceFilename);
@@ -3899,7 +3899,7 @@ namespace UnrealBuildTool
 			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bExtractNativeLibs", out bool bExtractNativeLibs);
 			AndroidToolChain.ClangSanitizer Sanitizer = ToolChain.BuildWithSanitizer();
 			// hwasan on NDK r26b+ requires wrap.sh that needs to be unpacked
-			if ((Sanitizer != AndroidToolChain.ClangSanitizer.None && (Sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || ToolChain.HasEmbeddedHWASanSupport())) || bEnableScudoMemoryTracing)
+			if ((Sanitizer != AndroidToolChain.ClangSanitizer.None && (Sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || AndroidToolChain.HasEmbeddedHWASanSupport())) || bEnableScudoMemoryTracing)
 			{
 				bExtractNativeLibs = true;
 			}
@@ -4129,7 +4129,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			return bDontBundleLibrariesInAPK;
 		}
 
-		private bool GetJavaPerfettoMarkers(ConfigHierarchy Ini, UnrealTargetConfiguration Configuration, bool bDistribution)
+		private static bool GetJavaPerfettoMarkers(ConfigHierarchy Ini, UnrealTargetConfiguration Configuration, bool bDistribution)
 		{
 			// Ship for distribution should not include markers
 			if (bDistribution && Configuration == UnrealTargetConfiguration.Shipping)
@@ -4264,7 +4264,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			string BuildTypeID = bSkipGradleBuild ? "Embedded" : "Standalone";
 
 			// hwasan on NDK r26b+ requires wrap.sh that needs to be unpacked
-			if (Sanitizer != AndroidToolChain.ClangSanitizer.None && (Sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || ToolChain.HasEmbeddedHWASanSupport()))
+			if (Sanitizer != AndroidToolChain.ClangSanitizer.None && (Sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || AndroidToolChain.HasEmbeddedHWASanSupport()))
 			{
 				BuildTypeID += Sanitizer.ToString() + "Sanitizer";
 			}
@@ -5186,7 +5186,7 @@ popd
 
 				CleanCopyDirectory(Path.Combine(UnrealBuildPath, "jni"), Path.Combine(UnrealBuildGradleMainPath, "jniLibs"), Excludes);  // has debug symbols
 				CleanCopyDirectory(Path.Combine(UnrealBuildPath, "libs"), Path.Combine(UnrealBuildGradleMainPath, "libs"), Excludes);
-				if ((Sanitizer != AndroidToolChain.ClangSanitizer.None && (Sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || ToolChain.HasEmbeddedHWASanSupport())) || bEnableScudoMemoryTracing)
+				if ((Sanitizer != AndroidToolChain.ClangSanitizer.None && (Sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || AndroidToolChain.HasEmbeddedHWASanSupport())) || bEnableScudoMemoryTracing)
 				{
 					CleanCopyDirectory(Path.Combine(UnrealBuildPath, "resources"), Path.Combine(UnrealBuildGradleMainPath, "resources"), Excludes);
 				}
@@ -5860,7 +5860,7 @@ popd
 			}
 
 			// we need to strip architecture from any of the output paths
-			string BaseSoName = ToolChain.RemoveArchName(OutputPaths[0].FullName);
+			string BaseSoName = AndroidToolChain.RemoveArchName(OutputPaths[0].FullName);
 
 			// make an apk at the end of compiling, so that we can run without packaging (debugger, cook on the fly, etc)
 			string RelativeEnginePath = Unreal.EngineDirectory.MakeRelativeTo(DirectoryReference.GetCurrentDirectory());
@@ -5956,7 +5956,7 @@ popd
 			}
 		}
 
-		private string GenerateTemplatesHashCode(string EngineDir)
+		private static string GenerateTemplatesHashCode(string EngineDir)
 		{
 			string SourceDirectory = Path.Combine(EngineDir, "Build", "Android", "Java");
 

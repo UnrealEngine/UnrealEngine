@@ -1865,7 +1865,7 @@ namespace UnrealBuildTool
 		/// Whether this target was compiled with an overridden sdk (usually from a platform .ini specifying an alternate SDK version)
 		/// </summary>
 		/// <returns></returns>
-		public bool BuiltWithOverriddenSDKs()
+		public static bool BuiltWithOverriddenSDKs()
 		{
 			return UEBuildPlatformSDK.bHasAnySDKOverride;
 		}
@@ -2195,7 +2195,7 @@ namespace UnrealBuildTool
 			FileReference.WriteAllLines(Location, Files.Where(x => x.IsUnderDirectory(Unreal.RootDirectory)).Select(x => x.MakeRelativeTo(Unreal.RootDirectory).Replace(Path.DirectorySeparatorChar, '/')).OrderBy(x => x));
 		}
 
-		private void ResolveLibraryName(string LibraryPath, string LibraryName, string LibraryExtension, HashSet<FileReference> Files)
+		private static void ResolveLibraryName(string LibraryPath, string LibraryName, string LibraryExtension, HashSet<FileReference> Files)
 		{
 			string LibraryFileName = Path.Combine(LibraryPath, LibraryName);
 			if (File.Exists(LibraryFileName))
@@ -4679,7 +4679,7 @@ namespace UnrealBuildTool
 		/// <param name="BuildSteps">The custom build steps</param>
 		/// <param name="Plugin">The plugin to associate with these commands</param>
 		/// <param name="CommandBatches">List to receive the command batches</param>
-		private void AddCustomBuildSteps(CustomBuildSteps BuildSteps, UEBuildPlugin? Plugin, List<Tuple<string[], UEBuildPlugin?>> CommandBatches)
+		private static void AddCustomBuildSteps(CustomBuildSteps BuildSteps, UEBuildPlugin? Plugin, List<Tuple<string[], UEBuildPlugin?>> CommandBatches)
 		{
 			string[]? Commands;
 			if (BuildSteps.TryGetCommands(BuildHostPlatform.Current.Platform, out Commands))
@@ -4859,7 +4859,7 @@ namespace UnrealBuildTool
 		/// <param name="GlobalCompileEnvironment">The compile environment. The shared PCHs will be added to the SharedPCHs list in this.</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <param name="Graph">List of build actions</param>
-		public void CreateSharedPCHInstances(ReadOnlyTargetRules Target, UEToolChain ToolChain, List<UEBuildBinary> OriginalBinaries, CppCompileEnvironment GlobalCompileEnvironment, IActionGraphBuilder Graph, ILogger Logger)
+		public static void CreateSharedPCHInstances(ReadOnlyTargetRules Target, UEToolChain ToolChain, List<UEBuildBinary> OriginalBinaries, CppCompileEnvironment GlobalCompileEnvironment, IActionGraphBuilder Graph, ILogger Logger)
 		{
 			int NumSharedPCHs = GlobalCompileEnvironment.SharedPCHs.Count;
 			if (!Target.bUsePCHFiles || NumSharedPCHs == 0)
@@ -5476,7 +5476,7 @@ namespace UnrealBuildTool
 		/// <param name="ProjectFile">The project file containing the target being built</param>
 		/// <param name="Rules">Rules for the target being built</param>
 		/// <returns>List of executable paths for this target</returns>
-		public List<FileReference> MakeBinaryPaths(DirectoryReference BaseDirectory, string BinaryName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UEBuildBinaryType BinaryType, UnrealArchitectures Architectures, UnrealTargetConfiguration UndecoratedConfiguration, string ExeSubFolder, FileReference? ProjectFile, ReadOnlyTargetRules Rules)
+		public static List<FileReference> MakeBinaryPaths(DirectoryReference BaseDirectory, string BinaryName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UEBuildBinaryType BinaryType, UnrealArchitectures Architectures, UnrealTargetConfiguration UndecoratedConfiguration, string ExeSubFolder, FileReference? ProjectFile, ReadOnlyTargetRules Rules)
 		{
 			FileReference BinaryFile;
 			if (Rules.OutputFile != null)

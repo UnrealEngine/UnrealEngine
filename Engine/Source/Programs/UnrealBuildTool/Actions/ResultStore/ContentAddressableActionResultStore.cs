@@ -96,7 +96,7 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 		return await JsonSerializer.DeserializeAsync<ActionResult>(stream, _jsonSerializerOptions, cancellationToken);
 	}
 
-	private IoHash GetActionHash(LinkedAction action)
+	private static IoHash GetActionHash(LinkedAction action)
 	{
 		using Blake3.Hasher hasher = Blake3.Hasher.New();
 		hasher.Update(action.CommandPath.FullName.AsSpan());

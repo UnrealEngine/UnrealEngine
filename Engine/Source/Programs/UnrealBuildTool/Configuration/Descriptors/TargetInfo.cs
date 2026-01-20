@@ -44,7 +44,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The current build version
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public ReadOnlyBuildVersion Version => ReadOnlyBuildVersion.Current;
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Additional command line arguments for this target

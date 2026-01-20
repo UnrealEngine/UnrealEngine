@@ -862,6 +862,7 @@ namespace UnrealBuildTool
 		/// Directory containing the NETFXSDK
 		/// </summary>
 		[SuppressMessage("Interoperability", "CA1416:Validate platform compatibility", Justification = "Manually checked")]
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public string? NetFxSdkDir
 		{
 			get
@@ -874,6 +875,7 @@ namespace UnrealBuildTool
 				return null;
 			}
 		}
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Directory containing the DIA SDK
@@ -901,7 +903,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Directory containing ThirdParty DirectX
 		/// </summary>
+#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public string DirectXDir => Path.Combine(Unreal.EngineSourceDirectory.FullName, "ThirdParty", "Windows", "DirectX");
+#pragma warning restore CA1822
 
 		/// <summary>
 		/// Directory containing ThirdParty DirectX libs

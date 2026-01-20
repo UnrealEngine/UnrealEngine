@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 
 		private static UnrealArchitectures? CachedActiveArchitectures = null;
 		private static FileReference? CachedActiveArchesProject = null;
-		private UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile)
+		private static UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile)
 		{
 			if (CachedActiveArchitectures == null || ProjectFile != CachedActiveArchesProject)
 			{
@@ -446,7 +446,8 @@ namespace UnrealBuildTool
 			string NDKPath = Environment.GetEnvironmentVariable("NDKROOT")!;
 			NDKPath = NDKPath.Replace("\"", "", StringComparison.Ordinal);
 
-			AndroidToolChain ToolChain = new AndroidToolChain(Target.ProjectFile, Logger);
+			// There's some conspicuous static initialization that sets the Clang version
+			_ = new AndroidToolChain(Target.ProjectFile, Logger);
 
 			// figure out the NDK version
 			string? NDKToolchainVersion = SDK.GetInstalledVersion();
@@ -456,7 +457,7 @@ namespace UnrealBuildTool
 			// PLATFORM_ANDROID_NDK_VERSION is in the form 150100, where 15 is major version, 01 is the letter (1 is 'a'), 00 indicates beta revision if letter is 00
 			CompileEnvironment.Definitions.Add(String.Format("PLATFORM_ANDROID_NDK_VERSION={0}", NDKVersionInt));
 
-			Logger.LogInformation("NDK toolchain: {Version}, NDK version: {NdkVersion}, ClangVersion: {ClangVersion}", NDKToolchainVersion, NDKVersionInt, ToolChain.GetClangVersionString());
+			Logger.LogInformation("NDK toolchain: {Version}, NDK version: {NdkVersion}, ClangVersion: {ClangVersion}", NDKToolchainVersion, NDKVersionInt, AndroidToolChain.GetClangVersionString());
 
 			CompileEnvironment.Definitions.Add("PLATFORM_DESKTOP=0");
 			CompileEnvironment.Definitions.Add("PLATFORM_CAN_SUPPORT_EDITORONLY_DATA=0");
@@ -560,7 +561,7 @@ namespace UnrealBuildTool
 			LinkEnvironment.SystemLibraries.Add("atomic");
 		}
 
-		private bool UseTegraGraphicsDebugger(ReadOnlyTargetRules _)
+		private static bool UseTegraGraphicsDebugger(ReadOnlyTargetRules _)
 		{
 			// Disable for now
 			return false;

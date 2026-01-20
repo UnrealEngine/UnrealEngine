@@ -146,7 +146,7 @@ namespace UnrealBuildTool
 			return 0;
 		}
 
-		private void GenerateMetadataForTestsInAssembly(RulesAssembly Assembly, ILogger Logger)
+		private static void GenerateMetadataForTestsInAssembly(RulesAssembly Assembly, ILogger Logger)
 		{
 			Type ModuleRulesType = typeof(TestModuleRules);
 			Dictionary<Type, HashSet<Type>> InheritedGroups = new Dictionary<Type, HashSet<Type>>();
@@ -233,7 +233,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private MethodInfo? FindMethodUpwards(Type TestType, string MethodName, BindingFlags Flags)
+		private static MethodInfo? FindMethodUpwards(Type TestType, string MethodName, BindingFlags Flags)
 		{
 			Type CurrentLevelType = TestType;
 			MethodInfo? FindMethod;
@@ -252,7 +252,7 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		private FieldInfo? FindFieldUpwards(Type TestType, string FieldName, BindingFlags Flags)
+		private static FieldInfo? FindFieldUpwards(Type TestType, string FieldName, BindingFlags Flags)
 		{
 			Type CurrentLevelType = TestType;
 			FieldInfo? FindField;

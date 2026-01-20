@@ -358,7 +358,7 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		private string AdjustModulePathForMatching(string ModulePath)
+		private static string AdjustModulePathForMatching(string ModulePath)
 		{
 			string NewModulePath = ModulePath.Replace('\\', '/');
 			if (!NewModulePath.EndsWith('/'))
@@ -2366,7 +2366,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		int CompareFiles(Dictionary<string, IWYUInfo> Infos, HashSet<string> ValidPaths, Dictionary<string, UEBuildModule> PathToModule, Dictionary<string, UEBuildModule> NameToModule, ILogger Logger)
+		private static int CompareFiles(Dictionary<string, IWYUInfo> Infos, HashSet<string> ValidPaths, Dictionary<string, UEBuildModule> PathToModule, Dictionary<string, UEBuildModule> NameToModule, ILogger Logger)
 		{
 			Logger.LogInformation($"Comparing code files...");
 

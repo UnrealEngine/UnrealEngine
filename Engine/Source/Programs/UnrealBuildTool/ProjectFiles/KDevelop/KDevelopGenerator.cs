@@ -44,7 +44,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="FileContent">File content.</param>
 		/// <param name="Name">Name.</param>
-		private void WriteKDevPrimaryProjectSection(ref StringBuilder FileContent, string Name)
+		private static void WriteKDevPrimaryProjectSection(ref StringBuilder FileContent, string Name)
 		{
 			FileContent.Append('\n');
 			FileContent.Append("[Project] \n");
@@ -338,7 +338,7 @@ namespace UnrealBuildTool
 		/// <param name="Key">Out: The definition name</param>
 		/// <param name="Value">Out: The definition value or null if it has none</param>
 		/// <returns>Pair representing macro name and value.</returns>
-		private void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
+		private static void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
 		{
 			int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
 			if (EqualsIndex >= 0)
@@ -400,7 +400,7 @@ namespace UnrealBuildTool
 		/// Excludes list in one big ugly list.
 		/// </summary>
 		/// <param name="FileContent">File content.</param>
-		private void WriteExcludeSection(ref StringBuilder FileContent)
+		private static void WriteExcludeSection(ref StringBuilder FileContent)
 		{
 			// Default excludes list with Engine/Intermediate, *PCH.h, and *.gch added to the exclude list
 			FileContent.Append("[Filters]\nsize=30\n\n[Filters][0]\ninclusive=0\npattern=.*\ntargets=3\n\n" +

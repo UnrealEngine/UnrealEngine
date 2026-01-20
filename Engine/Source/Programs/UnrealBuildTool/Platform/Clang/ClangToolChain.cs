@@ -398,7 +398,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected bool CompilerVersionLessThan(int Major, int Minor, int Patch) => Info.ClangVersion < new Version(Major, Minor, Patch);
 
-		protected bool IsPreprocessing(CppCompileEnvironment CompileEnvironment) =>
+		protected static bool IsPreprocessing(CppCompileEnvironment CompileEnvironment) =>
 				CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
 			&& CompileEnvironment.bPreprocessOnly;
 

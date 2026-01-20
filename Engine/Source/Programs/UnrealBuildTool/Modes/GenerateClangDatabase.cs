@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 			return 0;
 		}
 
-		private IEnumerable<string> GetExtraPlatformArguments(UEToolChain TargetToolChain)
+		private static IEnumerable<string> GetExtraPlatformArguments(UEToolChain TargetToolChain)
 		{
 			IList<string> ExtraPlatformArguments = new List<string>();
 

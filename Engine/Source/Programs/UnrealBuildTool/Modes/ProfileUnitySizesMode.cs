@@ -180,7 +180,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Compile the module multiple times looking for the best unity size 
 		/// </summary>
-		private async Task CompileModuleAsync(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildTarget Target, UEBuildModule Module, ILogger Logger)
+		private static async Task CompileModuleAsync(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildTarget Target, UEBuildModule Module, ILogger Logger)
 		{
 			TargetDescriptor.OnlyModuleNames.Clear();
 			TargetDescriptor.OnlyModuleNames.Add(Module.Name);
@@ -249,7 +249,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Print the timing data
 		/// </summary>
-		void PrintUnityInfo(string TimingPrefix, TimingData TimingData, ILogger Logger)
+		private static void PrintUnityInfo(string TimingPrefix, TimingData TimingData, ILogger Logger)
 		{
 			const string FirstColWidth = "15";
 			const string ColWidth = "10";
@@ -268,7 +268,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns best compile timings after building the module times
 		/// </summary>
-		private async Task<TimingData> GetBestCompileModuleTimeAsync(string LogPrefix, BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildModule Module, ILogger Logger, int UnitySize, bool bPriming, bool bDisableUnity)
+		private static async Task<TimingData> GetBestCompileModuleTimeAsync(string LogPrefix, BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildModule Module, ILogger Logger, int UnitySize, bool bPriming, bool bDisableUnity)
 		{
 			const int CompileCount = 3;
 			List<TimingData> AllTimingData = new();
@@ -290,7 +290,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Compiles the module and returns the timing information
 		/// </summary>
-		private async Task<TimingData> CompileModuleAsync(string LogPrefix, BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildModule Module, ILogger Logger, int UnitySize, bool bPriming, bool bDisableUnity)
+		private static async Task<TimingData> CompileModuleAsync(string LogPrefix, BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, UEBuildModule Module, ILogger Logger, int UnitySize, bool bPriming, bool bDisableUnity)
 		{
 			// Store the old arguments
 			string[] OldArgs = TargetDescriptor.AdditionalArguments.GetRawArray();

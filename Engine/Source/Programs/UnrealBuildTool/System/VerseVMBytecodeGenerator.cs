@@ -634,7 +634,7 @@ namespace UnrealBuildTool
 			return S.ToString();
 		}
 
-		void EmitReflectionMethods(StringBuilder S, Instruction Inst, bool bIsSuspensionCapture)
+		private static void EmitReflectionMethods(StringBuilder S, Instruction Inst, bool bIsSuspensionCapture)
 		{
 			S.Append("    template <typename FunctionType>\n");
 			S.Append("    AUTORTFM_INFER void ForEachOperand(FunctionType&& Function)\n");
