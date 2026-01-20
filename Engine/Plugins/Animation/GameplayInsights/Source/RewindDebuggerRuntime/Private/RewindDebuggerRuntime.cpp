@@ -51,7 +51,9 @@ namespace RewindDebugger
 
 	void FRewindDebuggerRuntime::OnEnableRequiredTraceChannelsInternal()
 	{
-
+		UE::Trace::ToggleChannel(TEXT("Object"), true);
+		UE::Trace::ToggleChannel(TEXT("ObjectProperties"), true);
+		UE::Trace::ToggleChannel(TEXT("Frame"), true);
 	}
 
 	void FRewindDebuggerRuntime::OnRecordingStartingInternal()
@@ -61,13 +63,22 @@ namespace RewindDebugger
 #endif
 
 		ClearRecording.Broadcast();
-	
+
 		// update extensions
 		IterateExtensions([](IRewindDebuggerRuntimeExtension* Extension)
 			{
 				Extension->Clear();
 			}
 		);
+
+		// Reset world elapsed time at the beginning of the "start recording" action before channels 
+		// gets enabled and events traced (i.e., HandleTraceConnectionEstablished)
+#if OBJECT_TRACE_ENABLED
+		for (TObjectIterator<UWorld> World; World; ++World)
+		{
+			FObjectTrace::ResetWorldElapsedTime(*World);
+		}
+#endif // OBJECT_TRACE_ENABLED
 	}
 
 	void FRewindDebuggerRuntime::OnRecordingStartedInternal()
@@ -79,21 +90,7 @@ namespace RewindDebugger
 		// is why we defer the callbacks.
 		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]
 			{
-#if OBJECT_TRACE_ENABLED
 				// trace each play-in-editor world, and all the actors in it.
-				for (TObjectIterator<UWorld> World; World; ++World)
-				{
-
-					FObjectTrace::ResetWorldElapsedTime(*World);
-				}
-
-#endif // OBJECT_TRACE_ENABLED
-
-				UE::Trace::ToggleChannel(TEXT("Object"), true);
-				UE::Trace::ToggleChannel(TEXT("ObjectProperties"), true);
-				UE::Trace::ToggleChannel(TEXT("Frame"), true);
-
-
 				for (TObjectIterator<UWorld> World; World; ++World)
 				{
 					TRACE_WORLD(*World);

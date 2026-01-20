@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TraceBasedDebuggerRuntime.h"
 
@@ -180,9 +180,9 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 		}
 	}
 
+	// Disable current channels when beginning the "start recording" action, then wait
+	// for the connection to be established to enable the required channels (i.e., HandleTraceConnectionEstablished)
 	SaveAndDisabledCurrentEnabledTraceChannels();
-
-	EnableRequiredTraceChannels();
 
 	// Allow derived classes to perform additional actions before we start the traces
 	OnRecordingStartingInternal();
@@ -512,6 +512,8 @@ void FRuntimeModule::HandleTraceConnectionEstablished()
 	{
 		return;
 	}
+
+	EnableRequiredTraceChannels();
 
 	// Allow derived classes to perform additional actions
 	OnRecordingStartedInternal();
