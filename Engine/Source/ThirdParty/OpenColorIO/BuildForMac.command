@@ -1,6 +1,6 @@
 #!/bin/sh
 
-OCIO_VERSION="2.4.1"
+OCIO_VERSION="2.5.1"
 OCIO_LIB_NAME="OpenColorIO-$OCIO_VERSION"
 
 UE_MODULE_LOCATION=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -22,8 +22,8 @@ pushd $OCIO_LIB_NAME
 UE_C_FLAGS="-mmacosx-version-min=10.9 -arch x86_64 -arch arm64"
 UE_CXX_FLAGS="-mmacosx-version-min=10.9 -arch x86_64 -arch arm64"
 
-IMATH_INCLUDE_DIR="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.1.9/include"
-IMATH_LIBRARY_PATH="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.1.9/Mac/lib/libImath-3_1.a"
+IMATH_INCLUDE_DIR="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.2.2/include"
+IMATH_LIBRARY_PATH="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.2.2/Mac/lib/libImath-3_2.a"
 ZLIB_INCLUDE_DIR="$UE_THIRD_PARTY_DIR/zlib/1.3/include"
 ZLIB_LIBRARY_PATH="$UE_THIRD_PARTY_DIR/zlib/1.3/lib/Mac/Release/libz.a"
 

@@ -32,7 +32,7 @@ public class OpenColorIOLib : ModuleRules
 			string Arch = Target.Architecture.WindowsLibDir;
 
 			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "libexpatMD.lib"));
-			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "libminizip-ng.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "minizip-ng.lib"));
 			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "pystring.lib"));
 			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "yaml-cpp.lib"));
 			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "OpenColorIO.lib"));
