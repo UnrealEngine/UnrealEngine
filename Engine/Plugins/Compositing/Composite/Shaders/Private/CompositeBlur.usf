@@ -1,0 +1,72 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Public/Platform.ush"
+
+// See https://www.rastergrid.com/blog/2010/09/efficient-gaussian-blur-with-linear-sampling/
+
+Texture2D InputTexture;
+SamplerState InputSampler;
+float2 Dir;
+float Radius;
+float2 InvTexSize;
+
+float NormalDistribution1D(float X)
+{
+    float X2 = PI * max(X, 0.0);
+    return exp(-0.5 * X2 * X2);
+}
+
+float4 GaussianBlur(float2 UV)
+{
+    float2 Scale = Dir * InvTexSize;
+    float4 Accum = 0.0;
+    float Total = 0.0;
+    float InvRadius = 1.0 / max(Radius, 1e-6);
+
+    // Handle center first
+    Accum += InputTexture.SampleLevel(InputSampler, UV, 0.0);
+    Total += 1.0;
+
+    // Determine how many pairs we can process symmetrically with bilinear taps
+    int NumPairs = (int)floor(Radius / 2.0);
+
+    // Want to replace two samples (Sample(d1) * w1) + (Sample(d2) * 22) with one Sample(O) * (w1 + w2).
+    // Per article, offset is the weighted average O = ((d1 * w1) + (d2 * w2)) / (w1 + w2).
+    // By replacing d2 with (d1 - 1) and simplifying, we get O = d1 - w2 / (w1 + w2).
+    LOOP
+    for (int Index = 0; Index < NumPairs; ++Index)
+    {
+        // Calculate distances for the two texels in this pair
+        float D1 = Radius - (Index * 2);
+        float D2 = D1 - 1.0f;
+
+        float W1 = NormalDistribution1D(D1 * InvRadius);
+        float W2 = NormalDistribution1D(D2 * InvRadius);
+        
+        float CombinedWeight = W1 + W2;
+        float Offset = D1 - W2 / CombinedWeight;
+        float2 UVOffset = Scale * Offset;
+        
+        Accum += InputTexture.SampleLevel(InputSampler, UV + UVOffset, 0.0) * CombinedWeight;
+        Accum += InputTexture.SampleLevel(InputSampler, UV - UVOffset, 0.0) * CombinedWeight; 
+        Total += CombinedWeight * 2.0;
+    }
+    
+    // Handle the leftover pixel if Radius is odd
+    if ((int)Radius % 2 != 0 && Radius >= 1.0)
+    {
+        float W = NormalDistribution1D(1.0 * InvRadius);
+        float2 UVOffset = Scale * 1.0;
+       
+        Accum += InputTexture.SampleLevel(InputSampler, UV + UVOffset, 0.0) * W;
+        Accum += InputTexture.SampleLevel(InputSampler, UV - UVOffset, 0.0) * W;
+        Total += W * 2.0;
+    }
+    
+    return Accum / max(Total, 1e-6);
+}
+
+float4 MainPS(float2 UV : TEXCOORD0) : SV_Target
+{
+    return GaussianBlur(UV);
+}
