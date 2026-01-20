@@ -49,21 +49,6 @@ FActorDataLayer UDeprecatedDataLayerInstance::GetActorDataLayer() const
 	return FActorDataLayer(GetDataLayerFName());
 }
 
-bool UDeprecatedDataLayerInstance::PerformAddActor(AActor* InActor) const
-{
-	return InActor->AddDataLayer(GetActorDataLayer());
-}
-
-bool UDeprecatedDataLayerInstance::PerformRemoveActor(AActor* InActor) const
-{
-	return InActor->RemoveDataLayer(GetActorDataLayer());
-}
-
-bool UDeprecatedDataLayerInstance::RelabelDataLayer(FName InDataLayerLabel)
-{
-	return FDataLayerUtils::SetDataLayerShortName(this, InDataLayerLabel.ToString());
-}
-
 #endif // WITH_EDITOR
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

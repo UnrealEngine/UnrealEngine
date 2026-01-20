@@ -2,7 +2,7 @@
 #pragma once
 
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
-#include "WorldPartition/DataLayer/ActorDataLayer.h"
+#include "WorldPartition/DataLayer/Deprecated/DeprecatedDataLayer.h"
 #include "DeprecatedDataLayerInstance.generated.h"
 
 // Class used for Runtime Conversion of the Deprecated UDataLayer Class to UDataLayerInstance + UDataLayerAsset.
@@ -25,9 +25,9 @@ public:
 #if WITH_EDITOR
 	static ENGINE_API FName MakeName();
 	ENGINE_API void OnCreated();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FActorDataLayer GetActorDataLayer() const;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "UDEPRECATED_DataLayer are no longer supported")
 	static FName MakeName(const class UDEPRECATED_DataLayer* DeprecatedDataLayer) { return FName{}; }
 
@@ -41,9 +41,9 @@ public:
 private:
 #if WITH_EDITOR
 	//~ Begin UDataLayerInstance Interface
-	ENGINE_API virtual bool PerformAddActor(AActor* InActor) const override;
-	ENGINE_API virtual bool PerformRemoveActor(AActor* InActor) const override;
-	ENGINE_API virtual bool RelabelDataLayer(FName NewDataLayerLabel) override;
+	virtual bool PerformAddActor(AActor* InActor) const override { return false; }
+	virtual bool PerformRemoveActor(AActor* InActor) const override { return false; }
+	virtual bool RelabelDataLayer(FName NewDataLayerLabel) override { return false; }
 	virtual bool SupportRelabeling() const override { return true; }
 	virtual bool CanEditDataLayerShortName() const override { return true; }
 	virtual void PerformSetDataLayerShortName(const FString& InNewShortName) { Label = *InNewShortName; }
