@@ -2,42 +2,8 @@
 
 #include "StateTreeReference.h"
 #include "StateTree.h"
-#include "StructUtils/StructUtilsTypes.h"
-#include "UObject/StructPostLoadContext.h"
-#include "UObject/UObjectThreadContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeReference)
-
-void FStateTreeReference::SetStateTree(UStateTree* NewStateTree)
-{
-	StateTree = NewStateTree;
-	SyncParameters();
-
-	if (StateTree)
-	{
-		GlobalParameters = StateTree->GetDefaultGlobalParameters();
-	}
-	else
-	{
-		GlobalParameters.Reset();
-	}
-}
-
-FConstStructView FStateTreeReference::GetGlobalParameters() const
-{
-	ConditionallySyncParameters();
-	// @todo Temporary test. This is to test that the UDS loaded properly and matches the property bag before removing the Parameters.
-	ensure(UE::StructUtils::TheSameLayout(Parameters, GlobalParameters.GetScriptStruct()));
-	return Parameters.GetValue();
-}
-
-FStructView FStateTreeReference::GetMutableGlobalParameters()
-{
-	ConditionallySyncParameters();
-	// @todo Temporary test. This is to test that the UDS loaded properly and matches the property bag before removing the Parameters.
-	ensure(UE::StructUtils::TheSameLayout(Parameters, GlobalParameters.GetScriptStruct()));
-	return Parameters.GetMutableValue();
-}
 
 void FStateTreeReference::SyncParameters()
 {
@@ -169,62 +135,4 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	}
-
-#if WITH_EDITOR
-	if (Ar.IsLoading())
-	{
-		// The GlobalParameters need to be updated, but they are only available after the StateTree is serialized and loaded.
- 		if (StateTree != nullptr && !GlobalParameters.IsValid())
-		{
-			if (FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext())
-			{
-				UE::FStructPostLoadContext::Get().RequestPostLoad(SerializeContext);
-			}
-		}
-		else if (StateTree == nullptr)
-		{
-			GlobalParameters.Reset();
-		}
-	}
-#endif
 }
-
-#if WITH_EDITOR
-void FStateTreeReference::PostLoad()
-{
-	if (StateTree)
-	{
-		StateTree->ConditionalPostLoad();
-		ConditionallySyncParameters();
-
-		GlobalParameters = StateTree->GetDefaultGlobalParameters();
-
-		if (ensure(GlobalParameters.IsValid()))
-		{
-			if (ensure(UE::StructUtils::TheSameLayout(Parameters, GlobalParameters.GetScriptStruct())))
-			{
-				for (const FGuid& PropertyID : PropertyOverrides)
-				{
-					if (const FPropertyBagPropertyDesc* BagPropertyDescription = Parameters.GetPropertyBagStruct()->FindPropertyDescByID(PropertyID))
-					{
-						const FProperty* NewProperty = GlobalParameters.GetScriptStruct()->FindPropertyByName(BagPropertyDescription->Name);
-						if (NewProperty == nullptr)
-						{
-							NewProperty = GlobalParameters.GetScriptStruct()->CustomFindProperty(BagPropertyDescription->Name);
-						}
-
-						if (ensure(NewProperty) && ensure(BagPropertyDescription->CachedProperty))
-						{
-							NewProperty->CopyCompleteValue_InContainer(GlobalParameters.GetMutableMemory(), Parameters.GetMutableValue().GetMemory());
-						}
-					}
-				}
-			}
-		}
-	}
-	else
-	{
-		GlobalParameters.Reset();
-	}
-}
-#endif
