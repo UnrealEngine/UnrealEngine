@@ -58,7 +58,7 @@ namespace PCGRuntimeGenSchedulerHelpers
 	static TAutoConsoleVariable<bool> CVarRuntimeGenerationEnableChangeDetection(
 		TEXT("pcg.RuntimeGeneration.EnableChangeDetection"),
 		true,
-		TEXT("Skips execution of scheduling loop if generation sources and other world state have not changed."));
+		TEXT("Skips execution of scheduling and cleanup loops if generation sources and other world state have not changed to reduce tick cost on game thread."));
 
 	static TAutoConsoleVariable<int32> CVarNumGeneratingComponentsAtSameTime(
 		TEXT("pcg.RuntimeGeneration.NumGeneratingComponents"),
@@ -347,7 +347,7 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 
 	// 2. Schedule cleanup on components that become out of range.
 
-	if (!GeneratedComponents.IsEmpty())
+	if (!GeneratedComponents.IsEmpty() && (GenSources.IsEmpty() || bCleanupScanRequired || !IsChangeDetectionEnabled()))
 	{
 		TickCleanup(GenSources, InPCGWorldActor, InEndTime);
 	}
@@ -515,7 +515,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		return bIsLoaded;
 	};
 
-	const bool bDoChangeDetection = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableChangeDetection.GetValueOnGameThread();
+	const bool bDoChangeDetection = IsChangeDetectionEnabled();
 #if UE_ENABLE_DEBUG_DRAWING
 	const bool bDebugDrawGenerationSources = PCGSystemSwitches::CVarPCGDebugDrawGeneratedCells.GetValueOnGameThread();
 #endif
@@ -600,6 +600,9 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 				{
 					continue;
 				}
+
+				// If any runtime gen source changed, trigger a cleanup scan. Simple heuristic, could break this down per-component in the future.
+				bCleanupScanRequired = true;
 
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
 				++PCGRuntimeGenSchedulerHelpers::Stats.GridCellScanCounter;
@@ -810,6 +813,9 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		// The generation key for a non-partitioned component should always have unbounded grid size and 0,0,0 cell coord.
 		if (Inputs.GeneratedComponents->Contains({ PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent }))
 		{
+			// todo_pcg: Needs change detection to throttle clean up scans, for now just always cleanup if any runtime gen unbounded component is present.
+			bCleanupScanRequired = true;
+
 			continue;
 		}
 
@@ -818,6 +824,9 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		// TODO: For each execution domain (for now only GenAtRuntime/dynamic), assuming we run Preview through this scheduler, which it seems like we will.
 		if (OriginalComponent->IsManagedByRuntimeGenSystem() && ensure(Policy))
 		{
+			// todo_pcg: Needs change detection to throttle clean up scans, for now just always cleanup if any runtime gen unbounded component is present.
+			bCleanupScanRequired = true;
+
 			const FBox OriginalComponentBounds = OriginalComponent->GetGridBounds();
 
 			// Poll for streaming to complete.
@@ -928,7 +937,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 	std::atomic<int> InvalidKeysCounter = 0;
 
 	ParallelFor(
-		TEXT("FPCGRuntimeGenScheduler::TickCleanup"),
+		TEXT("CleanupLoop"),
 		NumGeneratedComponents,
 		/*MinBatchSize*/6, // Optimal value found in testing.
 		[&GeneratedComponentsArray, &ComponentsToClean, &InvalidKeys, &ComponentsToCleanCounter, &InvalidKeysCounter, TrackingManager=TrackingManager, &CheckIfAllGenSourcesWantToCleanup](int32 Index)
@@ -1015,16 +1024,23 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 		GeneratedComponents.Remove(InvalidKeys[I]);
 	}
 
-	for (int I = 0; I < NumComponentsToClean; ++I)
+	int CleanupIndex = 0;
+	for (; CleanupIndex < NumComponentsToClean; ++CleanupIndex)
 	{
-		const PCGComponentToClean& ComponentToClean = ComponentsToClean[I];
+		const PCGComponentToClean& ComponentToClean = ComponentsToClean[CleanupIndex];
 		CleanupComponent(ComponentToClean.Get<0>(), ComponentToClean.Get<1>());
 
 		if (FPlatformTime::Seconds() >= InEndTime)
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("FPCGRuntimeGenScheduler: Time budget exceeded, aborted after cleaning up %d / %d components"), (I + 1), NumComponentsToClean);
+			UE_LOG(LogPCG, Verbose, TEXT("FPCGRuntimeGenScheduler: Time budget exceeded, aborted after cleaning up %d / %d components"), (CleanupIndex + 1), NumComponentsToClean);
 			break;
 		}
+	}
+
+	if (CleanupIndex == NumComponentsToClean)
+	{
+		// Record that we completed a cleanup scan.
+		bCleanupScanRequired = false;
 	}
 }
 
@@ -1440,6 +1456,9 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentUnregistered(UPCGComponent* InO
 
 	// When an original/non-partitioned component is unregistered, we need to dirty the state.
 	bContextDirty = true;
+
+	// Make sure we perform a scan for cells that need cleanup on next tick.
+	bCleanupScanRequired = true;
 
 #if WITH_EDITOR
 	UnregisterGraphParameterChangedEvent(InOriginalComponent);
@@ -1991,6 +2010,7 @@ void FPCGRuntimeGenScheduler::RefreshComponent(IPCGGraphExecutionSource* InCompo
 	{
 		// When an original/non-partitioned component is refreshed, we need to dirty the state.
 		bContextDirty = true;
+		bCleanupScanRequired = true;
 	}
 }
 
@@ -2191,6 +2211,11 @@ void FPCGRuntimeGenScheduler::RefreshContext()
 	}
 
 	bContextDirty = false;
+}
+
+bool FPCGRuntimeGenScheduler::IsChangeDetectionEnabled() const
+{
+	return PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableChangeDetection.GetValueOnGameThread();
 }
 
 #if WITH_EDITOR

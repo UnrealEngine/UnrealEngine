@@ -219,6 +219,9 @@ private:
 	/** Update RGS context information. */
 	void RefreshContext();
 
+	/** Whether the change detection is enabled which avoids scanning grids when not necessary. */
+	bool IsChangeDetectionEnabled() const;
+
 #if WITH_EDITOR
 	void RegisterGraphParameterChangedEvent(UPCGComponent* InOriginalComponent);
 	void UnregisterGraphParameterChangedEvent(UPCGComponent* InOriginalComponent);
@@ -280,6 +283,9 @@ private:
 
 	/** Used to detect when world state (generation sources, cvars etc) have changed enough to warrant rescanning generation cells. */
 	PCGRuntimeGenChangeDetection::FDetector ChangeDetector;
+
+	/** Triggers scanning components for cleanup. If change detection is enabled, cleanup scans are only performed when needed rather than every frame. */
+	bool bCleanupScanRequired = false;
 
 	/** Meta-information about current context. */
 	FPCGRuntimeGenContext Context;
