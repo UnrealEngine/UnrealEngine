@@ -200,6 +200,8 @@ namespace UnrealBuildTool
 
 		public bool bForceEnableTrace => Inner.bForceEnableTrace;
 
+		public bool bEnableTraceSecureConnection => Inner.bEnableTraceSecureConnection;
+
 		public bool bCompileAgainstEditor => Inner.bCompileAgainstEditor;
 
 		public bool bCompileRecast => Inner.bCompileRecast;

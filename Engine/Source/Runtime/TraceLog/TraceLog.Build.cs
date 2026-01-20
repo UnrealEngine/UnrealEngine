@@ -20,5 +20,11 @@ public class TraceLog : ModuleRules
 		}
 
 		PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
+
+		if (Target.bEnableTraceSecureConnection)
+		{
+			PublicDefinitions.Add("UE_TRACE_ALLOW_SECURE_TRACING=1");
+			PrivateDependencyModuleNames.Add("OpenSSL");
+		}
 	}
 }

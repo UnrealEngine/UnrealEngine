@@ -97,6 +97,8 @@ TEventRef<IdType> MakeEventRef(IdType InId, uint32 InTypeId)
 enum class EMessageType : uint8
 {
 	Reserved			= 0,
+	VeryVerbose,
+	Verbose,
 	// Add to log
 	Log,
 	// For backwards compatibility
@@ -117,6 +119,8 @@ enum class EMessageType : uint8
 	WriterError,
 	CompressionError,
 	PanicError,
+	SecureInitError,
+	SecureSocketError,
 	// Fatal errors should cause application to stop
 	FatalStart			= 0x40,
 	GenericFatal,
@@ -136,6 +140,7 @@ struct FMessageEvent
 using OnMessageFunc = void(const FMessageEvent&);
 using OnConnectFunc = void(void);
 using OnUpdateFunc = void(void);
+using OnCloseFunc = void(void);
 using OnScopeBeginFunc = void(const ANSICHAR*);
 using OnScopeEndFunc = void(void);
 
@@ -151,6 +156,7 @@ struct FInitializeDesc
 	OnUpdateFunc*		OnUpdateFunc		= nullptr;
 	OnScopeBeginFunc*	OnScopeBeginFunc	= nullptr;
 	OnScopeEndFunc*		OnScopeEndFunc		= nullptr;
+	OnCloseFunc*			OnCloseFunc			= nullptr;
 };
 
 typedef uint32 FChannelId;
@@ -211,6 +217,22 @@ typedef bool		IoWriteFunc(UPTRINT Handle, const void* Data, uint32 Size);
  * @param Handle User defined handle passed to the function
  */
 typedef void		IoCloseFunc(UPTRINT Handle);	
+
+
+/**
+ * User defined update  callback.
+ * @param Handle User defined handle passed to the function
+ * @return True while connection is active, false if closed or error state occurred
+ */
+typedef bool		IoUpdateFunc(UPTRINT Handle);
+
+/**
+ * User defined is ready callback. Used to check if a pending connection is ready
+ * to be used.
+ * @param Handle User defined handle passed to the function
+ * @return True if ready, false if further waiting is needed.
+ */
+typedef bool		IoIsReadyFunc(UPTRINT Handle);
 
 struct FStatistics
 {
@@ -423,6 +445,115 @@ UE_TRACE_API FChannel* FindChannel(const TCHAR* ChannelName) UE_TRACE_IMPL(nullp
  * @return Pointer to channel object, or null if no channel with matching id have been registered
  */
 UE_TRACE_API FChannel* FindChannel(FChannelId ChannelId) UE_TRACE_IMPL(nullptr);
+
+
+#if TRACE_PRIVATE_ALLOW_SECURE_TRACING
+
+
+enum class ESecureTraceMode : uint8
+{
+	SelfSigned,
+	CertificateFile,
+	PreSharedKeys,
+};
+
+/**
+ * Options for initializing secure tracing. Supports three modes of operation 
+ * depending on what values are set.
+ * * External certificate + private key and optional authentication token.
+ * * Self signed certificate and optional authentication token.
+ * * Pre-shared keys
+ */
+struct FSecureTraceSettings 
+{
+	/**
+	 * Desired operational mode.
+	 */
+	ESecureTraceMode Mode = ESecureTraceMode::SelfSigned;
+
+	/**
+	 * Port used to listen for peer connections.
+	 */
+	uint16 Port = 0;
+
+	/**
+	 * Path to certificate file. Only used if Mode is CertificateFile.
+	 */
+	const ANSICHAR* CertificatePath = nullptr;
+
+	/**
+	 * Path to private key. Only used if Mode is CertificateFile.
+	 */
+	const ANSICHAR* PrivateKeyPath = nullptr;
+};
+
+/**
+ * Initialize secure connection component. This must happen exactly once before
+ * it's possible to call \ref SecureSendTo.
+ * @param Settings Settings to use for secure connections
+ */
+UE_TRACE_API bool SecureInitialize(const FSecureTraceSettings& Settings);
+
+/**
+ * Checks if secure connection component has been initialized.
+ * @return true if \ref SecureInitialize has already been called.
+ */
+UE_TRACE_API bool SecureIsInitialized();
+
+/**
+ * Retrieve the public certificate (DER format) when using a self-signed certificate.
+ * @param OutPtr If successful, the pointer to the certificate data. The pointer is valid for the remiander of the process lifetime.
+ * @param OutSize If successful, certificate size in bytes.
+ * @return True if initialized with self-signed certificate, and the certificate was successfully generated.
+ */
+UE_TRACE_API bool SecureGetSelfSignedCertificate(uint8** OutPtr, uint32* OutSize);
+
+/**
+ * Options for a secure trace connection. Allows to set a unique authorization token 
+ * and identity where applicable.
+ */
+struct FSecureTraceOptions
+{
+	/**
+	 * AuthorizationToken that peer will use to connect. Used as pre-shared keys if Mode is PreSharedKeys
+	 */
+	const uint8* AuthorizationToken = nullptr;
+
+	/**
+	 * Identity string expected. Used when Mode is PreSharedKeys. String does not need to outlive function call.
+	 */
+	const char* Identity = nullptr;
+
+	/**
+	 * Expected authorization token size in bytes. Must be set if AuthorizationToken is set.
+	 */
+	uint32 AuthorizationTokenSize = 0u;
+
+	/**
+	 * If the connection can receive data.
+	 */
+	bool bCanReceive = false;
+
+	/**
+	 * Timeout in ms for connect and handshakes. If peer doesn't connect
+	 * or supply handshake within this time connection is closed. Zero is
+	 * interpreted as no timeouts should be applied.
+	 */
+	uint32 TimeoutMs = 0u;
+};
+
+
+/**
+ * Setup output to a secure socket connection. This requires the receiver to connect to the tracing machine on the
+ * specified listening port. Additionally certificates to use and optional authorization tokens can be specified for
+ * the connection.
+ * @param Options Configuration options for the connection
+ * @param Flags Options for the connection
+ */
+UE_TRACE_API bool	SecureSendTo(const FSecureTraceOptions& Options, uint16 Flags = FSendFlags::None);
+
+
+#endif // TRACE_PRIVATE_ALLOW_SECURE_TRACING
 
 } // namespace Trace
 } // namespace UE

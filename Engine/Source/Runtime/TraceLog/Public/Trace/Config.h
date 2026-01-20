@@ -103,6 +103,16 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
 #endif
 
 /**
+ * Control tracing to secure socket connections.
+ */
+#if !defined(UE_TRACE_ALLOW_SECURE_TRACING)
+#	define UE_TRACE_ALLOW_SECURE_TRACING 0
+#	define TRACE_PRIVATE_ALLOW_SECURE_TRACING 0
+#else
+#	define TRACE_PRIVATE_ALLOW_SECURE_TRACING UE_TRACE_ALLOW_SECURE_TRACING
+#endif
+
+/**
  * Control if important events are enabled
  */
 #if !defined(UE_TRACE_ALLOW_IMPORTANT_EVENTS)

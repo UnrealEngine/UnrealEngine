@@ -1352,6 +1352,25 @@ namespace UnrealBuildTool
 		private bool? bForceEnableTracePrivate;
 
 		/// <summary>
+		/// Enables secure socket connection support for Trace.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public virtual bool bEnableTraceSecureConnection
+		{
+			get 
+			{
+				if (bEnableTraceSecureConnectionPrivate.HasValue)
+				{
+					return bEnableTraceSecureConnectionPrivate.Value;
+				}
+
+				return false;
+			}
+			set => bEnableTraceSecureConnectionPrivate = value;
+		}
+		private bool? bEnableTraceSecureConnectionPrivate;
+
+		/// <summary>
 		/// Enabled for editor builds (TargetType.Editor). Can be overridden for programs (TargetType.Program) that would need to compile against editor code. Not available for other target types.
 		/// Mainly drives the value of WITH_EDITOR.
 		/// </summary>

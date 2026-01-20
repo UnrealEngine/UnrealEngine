@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Trace/Config.h"
+#include "Trace/Lock.h"
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
@@ -65,6 +66,7 @@ static bool		Writer_SessionPrologue();
 void			Writer_FreeBlockListToPool(FWriteBuffer*, FWriteBuffer*);
 void			Writer_SetBlockPoolLimit(uint32);
 void			Writer_UnsetBlockPoolLimit();
+void			Writer_ClearPendingHandle();
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -115,10 +117,13 @@ struct FWriterState
 {
 	IoWriteFunc* Write = nullptr;
 	IoCloseFunc* Close = nullptr;
+	IoUpdateFunc* Update = nullptr;
+	IoIsReadyFunc* IsReady = nullptr;
 };
 
 static FWriterState GWriterState;
 static FWriterState GPendingWriterState;
+static uint8 GPendingWriterLock;
 
 ////////////////////////////////////////////////////////////////////////////////
 // When a thread terminates we want to recover its trace buffer. To do this we
@@ -283,7 +288,11 @@ void* Writer_MemoryAllocate(SIZE_T Size, uint32 Alignment)
 #if defined(_MSC_VER)
 		Ret = _aligned_malloc(Size, Alignment);
 #elif (defined(__ANDROID_API__) && __ANDROID_API__ < 28) || defined(__APPLE__)
-		posix_memalign(&Ret, Alignment, Size);
+		int Result = posix_memalign(&Ret, Alignment, Size);
+		if (Result != 0)
+		{
+			UE_TRACE_MESSAGE_F(OOMFatal, "Failed to allocate %llu bytes with alignment %u: %d", uint64(Size), Alignment, Result);
+		}
 #else
 		Ret = aligned_alloc(Alignment, Size);
 #endif
@@ -642,6 +651,7 @@ static void Writer_DescribeAnnounce()
 static int8				GSyncPacketCountdown; // = 0
 static const int8		GNumSyncPackets = 3;
 static OnConnectFunc*	GOnConnection = nullptr;
+static OnCloseFunc*		GOnClose = nullptr;
 static OnUpdateFunc*	GOnUpdate = nullptr;
 static FTraceGuid		GSessionGuid; // = {0, 0, 0, 0};
 static FTraceGuid		GTraceGuid; // = {0, 0, 0, 0};
@@ -731,6 +741,10 @@ static void Writer_Close()
 	{
 		Writer_FlushSendBuffer();
 		GWriterState.Close(GDataHandle);
+		if (GOnClose)
+		{
+			GOnClose();
+		}
 	}
 
 	GDataHandle = 0;
@@ -741,12 +755,26 @@ static bool Writer_UpdateConnection()
 {
 	UPTRINT PendingDataHandle = AtomicLoadRelaxed(&GPendingDataHandle);
 
+	// Update active connection if an update function has been set
+	if (GDataHandle && GWriterState.Update != nullptr)
+	{
+		if (!GWriterState.Update(GDataHandle))
+		{
+			GWriterState.Close(GDataHandle);
+			GDataHandle = 0;
+		}
+	}
+
 	if (!PendingDataHandle)
 	{
 		return false;
 	}
 
 	FProfilerScope _(__func__);
+	
+	// Pending writer state is guaranteed to be written if the
+	// pending data handle is set. See Writer_SetPendingHandle
+	FWriterState PendingWriterState = GPendingWriterState;
 
 	// Is this a close request? So that we capture some of the events around
 	// the closure we will add some inertia before enacting the close.
@@ -765,10 +793,7 @@ static bool Writer_UpdateConnection()
 
 		return true;
 	}
-
-	FWriterState PendingWriterState = GPendingWriterState;
-	AtomicStoreRelaxed(&GPendingDataHandle, UPTRINT(0));
-
+	
 	// Extract send flags
 	uint32 SendFlags = uint32(PendingDataHandle >> 48ull);
 	PendingDataHandle &= 0x0000'ffff'ffff'ffffull;
@@ -776,9 +801,29 @@ static bool Writer_UpdateConnection()
 	// Reject the pending connection if we've already got a connection
 	if (GDataHandle)
 	{
-		GWriterState.Close(PendingDataHandle);
+		PendingWriterState.Close(PendingDataHandle);
+		Writer_ClearPendingHandle();
 		return false;
 	}
+
+	// Update the pending connection
+	if (PendingWriterState.Update != nullptr)
+	{
+		if(!PendingWriterState.Update(PendingDataHandle))
+		{
+			PendingWriterState.Close(PendingDataHandle);
+			Writer_ClearPendingHandle();
+			return false;
+		}
+	}
+	// Check if the pending connection is ready
+	if (PendingWriterState.IsReady != nullptr && !PendingWriterState.IsReady(PendingDataHandle))
+	{
+		return false;
+	}
+
+	// Now clear pending handle, we're committing to this as the new active connection
+	Writer_ClearPendingHandle();
 
 	// Generate Guid for new connection
 	Writer_CreateGuid(&GTraceGuid);
@@ -1145,6 +1190,7 @@ void Writer_Initialize(const FInitializeDesc& Desc)
 	// Store callback on connection
 	GOnConnection = Desc.OnConnectionFunc;
 	AtomicStoreRelaxed(&GOnUpdate, Desc.OnUpdateFunc);
+	GOnClose = Desc.OnCloseFunc;
 
 	// Allow the worker thread to start updating
 	AtomicStoreRelease(&GUpdateInProgress, uint32(0));
@@ -1166,7 +1212,7 @@ void Writer_Update()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static UPTRINT Writer_PackSendFlags(UPTRINT DataHandle, uint32 Flags)
+UPTRINT Writer_PackSendFlags(UPTRINT DataHandle, uint32 Flags)
 {
 	// Passing ownership of IO to the worker thread via a single 64 bit value is
 	// convenient and saves a lot of machinery for something that mostly never
@@ -1182,6 +1228,30 @@ static UPTRINT Writer_PackSendFlags(UPTRINT DataHandle, uint32 Flags)
 	}
 
 	return DataHandle | (UPTRINT(Flags) << 48ull);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool Writer_SetPendingHandle(UPTRINT NewHandle, IoWriteFunc Write, IoCloseFunc Close, IoUpdateFunc Update = nullptr, IoIsReadyFunc IsReady = nullptr)
+{
+	FLock Lock(&GPendingWriterLock);
+	if (AtomicLoadAcquire(&GPendingDataHandle))
+	{
+		// Some other thread has already set the pending handle
+		return false;
+	}
+	// Write the pending writer state first, then release the
+	// pending data handle to guarantee the state is available.
+	GPendingWriterState = {Write, Close, Update, IsReady};
+	AtomicStoreRelease(&GPendingDataHandle, NewHandle);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_ClearPendingHandle()
+{
+	FLock Lock(&GPendingWriterLock);
+	GPendingWriterState = {nullptr, nullptr, nullptr, nullptr};
+	AtomicStoreRelease(&GPendingDataHandle, UPTRINT(0));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1210,10 +1280,7 @@ bool Writer_SendTo(const ANSICHAR* Host, uint32 Flags, uint32 Port)
 		return false;
 	}
 
-	GPendingWriterState = { &IoWrite, &IoClose };
-
-	AtomicStoreRelease(&GPendingDataHandle, DataHandle);
-	return true;
+	return Writer_SetPendingHandle(DataHandle, &IoWrite, &IoClose);
 #else
 	return false;
 #endif
@@ -1243,10 +1310,7 @@ bool Writer_WriteTo(const ANSICHAR* Path, uint32 Flags)
 		return false;
 	}
 
-	GPendingWriterState = { &IoWrite, &IoClose };
-
-	AtomicStoreRelease(&GPendingDataHandle, DataHandle);
-	return true;
+	return Writer_SetPendingHandle(DataHandle, &IoWrite, &IoClose);
 #else
 	return false;
 #endif
@@ -1269,10 +1333,7 @@ bool Writer_RelayTo(UPTRINT InHandle, IoWriteFunc WriteFunc, IoCloseFunc CloseFu
 		return false;
 	}
 
-	GPendingWriterState = { WriteFunc, CloseFunc };
-
-	AtomicStoreRelease(&GPendingDataHandle, DataHandle);
-	return true;
+	return Writer_SetPendingHandle(DataHandle, WriteFunc, CloseFunc);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1404,11 +1465,12 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		TStashGlobal DataHandle(GDataHandle);
 		TStashGlobal StateWrite(GWriterState.Write);
 		TStashGlobal StateClose(GWriterState.Close);
-		TStashGlobal PendingDataHandle(GPendingDataHandle);
+		TStashGlobal StateUpdate(GWriterState.Update);
+		TStashGlobal StateIsReady(GWriterState.IsReady);
 		TStashGlobal SyncPacketCountdown(GSyncPacketCountdown, GNumSyncPackets);
 		TStashGlobal TraceStatistics(GTraceStatistics);
 
-		GWriterState = { &IoWrite, &IoClose };
+		GWriterState = { &IoWrite, &IoClose, nullptr, nullptr };
 
 		if (Target.Type == FSnapshotTarget::EType::FileTarget)
 		{
