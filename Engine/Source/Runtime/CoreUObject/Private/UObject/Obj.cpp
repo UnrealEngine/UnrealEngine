@@ -4017,11 +4017,6 @@ void UObject::UpdateSingleSectionOfConfigFile(const FString& ConfigIniName)
 	}
 }
 
-void UObject::UpdateDefaultConfigFile(const FString& SpecificFileLocation)
-{
-	UpdateSingleSectionOfConfigFile(SpecificFileLocation.IsEmpty() ? GetDefaultConfigFilename() : SpecificFileLocation);
-}
-
 bool UObject::TryUpdateDefaultConfigFile(const FString& SpecificFileLocation, bool bWarnIfFail)
 {
 	FString ConfigFile = SpecificFileLocation.IsEmpty() ? GetDefaultConfigFilename() : SpecificFileLocation;

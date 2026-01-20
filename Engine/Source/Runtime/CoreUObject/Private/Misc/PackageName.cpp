@@ -1852,21 +1852,6 @@ FName* FPackageName::FindScriptPackageName(FName InShortName)
 	return ScriptPackageNames.Find(InShortName);
 }
 
-bool FPackageName::FindPackageFileWithoutExtension(const FString& InPackageFilename, FString& OutFilename, bool InAllowTextFormats)
-{
-	bool bExists = FindPackageFileWithoutExtension(InPackageFilename, OutFilename);
-	if (!InAllowTextFormats)
-	{
-		FPackagePath PackagePath = FPackagePath::FromLocalPath(OutFilename);
-		FOpenPackageResult Result = IPackageResourceManager::Get().OpenReadPackage(PackagePath);
-		if (!Result.Archive.IsValid() || Result.Format == EPackageFormat::Text)
-		{
-			return false;
-		}
-	}
-	return bExists;
-}
-
 bool FPackageName::FindPackageFileWithoutExtension(const FString& InPackageFilename, FString& OutFilename)
 {
 	FPackagePath PackagePath = FPackagePath::FromLocalPath(InPackageFilename);

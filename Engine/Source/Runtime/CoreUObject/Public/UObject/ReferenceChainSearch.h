@@ -165,9 +165,6 @@ public:
 	struct FGraphNode
 	{
 		/** Object pointer */
-		UE_DEPRECATED(5.0, "Direct Object reference has been deprecated. Use ObjectInfo member variable instead.")
-		UObject* Object = nullptr;
-		/** Object pointer */
 		FGCObjectInfo* ObjectInfo = nullptr;
 		/** Objects referenced by this object with reference info */
 		TSet<FNodeReferenceInfo> ReferencedObjects;

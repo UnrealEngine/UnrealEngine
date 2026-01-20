@@ -32,12 +32,6 @@ class FOutputDevice;
 class UClass;
 class UWorld;
 
-#if WITH_HOT_RELOAD
-	/** If true, we are reloading a class for HotReload */
-	UE_DEPRECATED(5.0, "GIsHotReload has been deprecated, use IsReloadActive to test to see if a reload is in progress.")
-	extern CORE_API bool GIsHotReload;
-#endif
-
 #if WITH_ENGINE
 	extern CORE_API TMap<UClass*, UClass*>& GetClassesToReinstanceForHotReload(); 
 #endif

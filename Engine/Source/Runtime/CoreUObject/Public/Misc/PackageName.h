@@ -359,22 +359,6 @@ public:
 	 * Checks if the package exists on disk.
 	 * 
 	 * @param LongPackageName Package name.
-	 * @param Guid If nonnull, and the package is found on disk but does not have this PackageGuid in its FPackageFileSummary::Guid, false is returned
-	 * @param OutFilename Package filename on disk.
-	 * @param InAllowTextFormats Detect text format packages as well as binary (priority to text)
-	 * @return true if the specified package name points to an existing package, false otherwise.
-	 **/
-	UE_DEPRECATED(5.0, "Deprecated. UPackage::Guid has not been used by the engine for a long time. Call DoesPackageExist without a Guid.")
-	static bool DoesPackageExist(const FString& LongPackageName, const FGuid* Guid, FString* OutFilename, bool InAllowTextFormats = true)
-	{
-		return DoesPackageExist(LongPackageName, OutFilename, InAllowTextFormats);
-	}
-
-
-	/**
-	 * Checks if the package exists on disk.
-	 * 
-	 * @param LongPackageName Package name.
 	 * @param OutFilename Package filename on disk.
 	 * @param InAllowTextFormats Detect text format packages as well as binary (priority to text)
 	 * @return true if the specified package name points to an existing package, false otherwise.
@@ -939,9 +923,6 @@ public:
 	* @return true if the package could be found on disk.
 	*/
 	static COREUOBJECT_API bool FindPackageFileWithoutExtension(const FString& InPackageFilename, FString& OutFilename);
-
-	UE_DEPRECATED(5.0, "Specifying AllowTextFormats is no longer supported. Text format is instead specified as a field on the result struct from IPackageResourceManager->OpenReadPackage.")
-	static COREUOBJECT_API bool FindPackageFileWithoutExtension(const FString& InPackageFilename, FString& OutFilename, bool InAllowTextFormats);
 
 	/**
 	 * Converts a long package name to the case it exists as on disk.

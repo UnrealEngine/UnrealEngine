@@ -34,21 +34,6 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "Use version that passes Flags instead of just bDelayStart")
-	FArchiveReplaceOrClearExternalReferences
-		( UObject* InSearchObject
-		, const TMap<T*, T*>& InReplacementMap
-		, UPackage* InDestPackage
-		, bool bDelayStart)
-		: TSuper(InSearchObject, InReplacementMap, EArchiveReplaceObjectFlags::DelayStart)
-		, DestPackage(InDestPackage)
-	{
-		if (!bDelayStart)
-		{
-			this->SerializeSearchObject();
-		}
-	}
-
 	FArchive& operator<<(UObject*& Obj)
 	{
 		UObject* Resolved = Obj;

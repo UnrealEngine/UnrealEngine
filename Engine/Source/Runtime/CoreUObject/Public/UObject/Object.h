@@ -1336,12 +1336,6 @@ public:
 	COREUOBJECT_API void SaveConfig(const FSaveConfigContext& Context);
 
 	/**
-	 * Saves just the section(s) for this class into the default ini file for the class (with just the changes from base)
-	 */
-	UE_DEPRECATED(5.0, "TryUpdateDefaultConfigFile replaces UpdateDefaultConfigFile")
-	COREUOBJECT_API void UpdateDefaultConfigFile(const FString& SpecificFileLocation = "");
-
-	/**
 	 * Try to Saves just the section(s) for this class into the default ini file for the class (with just the changes from base)
 	 *
 	 *  @param SpecificFileLocation The Ini file or if Empty the default ini file for the call

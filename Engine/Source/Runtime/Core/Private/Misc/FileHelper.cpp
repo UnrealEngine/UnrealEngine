@@ -802,39 +802,6 @@ void FFileHelper::GenerateDateTimeBasedBitmapFilename(const FString& Pattern, co
 	OutFilename = FString::Printf(TEXT("%s_%s.%s"), *Pattern, *FDateTime::Now().ToString(), *Extension);
 }
 
-/**
- * Saves a 24Bit BMP file to disk
- * 
- * @param Pattern filename with path, must not be 0, if with "bmp" extension (e.g. "out.bmp") the filename stays like this, if without (e.g. "out") automatic index numbers are addended (e.g. "out00002.bmp")
- * @param DataWidth - Width of the bitmap supplied in Data >0
- * @param DataHeight - Height of the bitmap supplied in Data >0
- * @param Data must not be 0
- * @param SubRectangle optional, specifies a sub-rectangle of the source image to save out. If NULL, the whole bitmap is saved
- * @param FileManager must not be 0
- * @param OutFilename optional, if specified filename will be output
- * @param ChannelMask optional, specifies a specific channel to write out (will be written out to all channels gray scale).
- *
- * @return true if success
- */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FFileHelper::CreateBitmap(const TCHAR* Pattern, int32 SourceWidth, int32 SourceHeight, const FColor* Data, FIntRect* SubRectangle, IFileManager* FileManager /*= &IFileManager::Get()*/, FString* OutFilename /*= NULL*/, bool bInWriteAlpha /*= false*/, EChannelMask ChannelMask /*= All */)
-{
-	EColorChannel ColorChannel = EColorChannel::All;
-	if (ChannelMask != EChannelMask::All)
-	{
-		switch (ChannelMask)
-		{
-		case EChannelMask::R:	ColorChannel = EColorChannel::R;	break;
-		case EChannelMask::G:	ColorChannel = EColorChannel::G;	break;
-		case EChannelMask::B:	ColorChannel = EColorChannel::B;	break;
-		case EChannelMask::A:	ColorChannel = EColorChannel::A;	break;
-		}
-	}
-
-	return CreateBitmap(Pattern, SourceWidth, SourceHeight, Data, SubRectangle, FileManager, OutFilename, bInWriteAlpha, ColorChannel);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool FFileHelper::CreateBitmap( const TCHAR* Pattern, int32 SourceWidth, int32 SourceHeight, const FColor* Data, FIntRect* SubRectangle, IFileManager* FileManager, FString* OutFilename, bool bInWriteAlpha, EColorChannel ColorChannel)
 {
 	FIntRect Src(0, 0, SourceWidth, SourceHeight);

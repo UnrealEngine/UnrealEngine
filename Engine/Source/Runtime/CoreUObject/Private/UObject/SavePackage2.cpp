@@ -3645,9 +3645,6 @@ void PostSavePackage(FSaveContext& SaveContext)
 	}
 
 	// Send a message that the package was saved
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	UPackage::PackageSavedEvent.Broadcast(SaveContext.GetFilename(), Package);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
 	ObjectSaveContext.Object = nullptr;
 	UPackage::PackageSavedWithContextEvent.Broadcast(SaveContext.GetFilename(), Package, FObjectPostSaveContext(ObjectSaveContext));

@@ -4514,9 +4514,6 @@ FSavePackageResultStruct UEditorEngine::Save(UPackage* InOuter, UObject* InAsset
 
 	SlowTask.EnterProgressFrame(70);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	UPackage::PreSavePackageEvent.Broadcast(InOuter);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	UPackage::PreSavePackageWithContextEvent.Broadcast(InOuter, FObjectPreSaveContext(ObjectSaveContext));
 	FSavePackageResultStruct Result = UPackage::Save(InOuter, Asset, Filename, SaveArgs);
 

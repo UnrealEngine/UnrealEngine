@@ -795,18 +795,6 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "HasAnyCastFlags is deprecated. Not all FField has CastFlag. Use IsA instead.")
-	inline bool HasAnyCastFlags(const uint64 InCastFlags) const
-	{
-		return !!(GetCastFlags() & InCastFlags);
-	}
-
-	UE_DEPRECATED(5.0, "HasAllCastFlags is deprecated. Not all FField has CastFlag. Use IsA instead.")
-	inline bool HasAllCastFlags(const uint64 InCastFlags) const
-	{
-		return (GetCastFlags() & InCastFlags) == InCastFlags;
-	}
-
 	void AppendName(FString& ResultString) const
 	{
 		GetFName().AppendString(ResultString);

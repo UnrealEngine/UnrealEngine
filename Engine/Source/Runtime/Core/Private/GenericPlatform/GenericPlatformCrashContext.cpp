@@ -1671,11 +1671,6 @@ void FGenericCrashContext::CaptureThreadPortableCallStack(const uint64 ThreadId,
 	SetPortableCallStack(StackTrace, StackTraceDepth);
 }
 
-void FGenericCrashContext::CapturePortableCallStack(int32 NumStackFramesToIgnore, void* Context)
-{
-	CapturePortableCallStack(nullptr, Context);
-}
-
 void FGenericCrashContext::SetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames)
 {
 	GetPortableCallStack(StackFrames, NumStackFrames, CallStack);

@@ -95,10 +95,6 @@ static FAutoConsoleVariable DumpStackTraceOnPackageDirty(
 	}));
 #endif // WITH_EDITOR && !UE_BUILD_SHIPPING
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-UPackage::FPreSavePackage UPackage::PreSavePackageEvent;
-UPackage::FOnPackageSaved UPackage::PackageSavedEvent;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 UPackage::FPreSavePackageWithContext UPackage::PreSavePackageWithContextEvent;
 UPackage::FOnPackageSavedWithContext UPackage::PackageSavedWithContextEvent;
 /** Delegate to notify subscribers when the dirty state of a package is changed.

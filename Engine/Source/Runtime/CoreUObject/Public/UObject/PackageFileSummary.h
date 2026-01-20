@@ -303,21 +303,9 @@ public:
 		return FileVersionUE;
 	}
 
-	UE_DEPRECATED(5.0, "Use UEVer instead which returns the version as a FPackageFileVersion. See the @FPackageFileVersion documentation for further details")
-	int32 GetFileVersionUE4() const
-	{
-		return FileVersionUE.FileVersionUE4;
-	}
-
 	int32 GetFileVersionLicenseeUE() const
 	{
 		return FileVersionLicenseeUE;
-	}
-
-	UE_DEPRECATED(5.0, "Use GetFileVersionLicenseeUE instead")
-	int32 GetFileVersionLicenseeUE4() const
-	{
-		return GetFileVersionLicenseeUE();
 	}
 
 	const FCustomVersionContainer& GetCustomVersionContainer() const
@@ -330,12 +318,6 @@ public:
 	/** Used to manually set the package file and licensee versions */
 	COREUOBJECT_API void SetFileVersions(const int32 EpicUE4, const int32 EpicUE5, const int32 LicenseeUE, const bool bInSaveUnversioned = false);
 	
-	UE_DEPRECATED(5.0, "Use the other overload of SetFileVersions that takes an UE5 version as well")
-	inline void SetFileVersions(const int32 EpicUE, const int32 LicenseeUE, const bool bInSaveUnversioned = false)
-	{
-		SetFileVersions(EpicUE, GPackageFileUEVersion.FileVersionUE5, LicenseeUE, bInSaveUnversioned);
-	}
-
 	/** Set both the package file versions and the licensee version to the most recent version numbers supported */
 	void SetToLatestFileVersions(const bool bInSaveUnversioned)
 	{

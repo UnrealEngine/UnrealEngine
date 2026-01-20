@@ -30,6 +30,8 @@ public:
 	 * @param bIsManualReset Whether the event requires manual reseting or not.
 	 * @return true if the event was created, false otherwise.
 	 */
+	// Message to others in the future, don't try to delete this function as it isn't exactly deprecated,
+	// but it should only ever be called from TEventPool::GetEventFromPool()/FSafeRecyclableEvent::GetRawEvent()
 	UE_DEPRECATED(5.0, "Direct creation of FEvent is discouraged for performance reasons. Please use FPlatformProcess::GetSynchEventFromPool/ReturnSynchEventToPool.")
 	virtual bool Create( bool bIsManualReset = false ) = 0;
 

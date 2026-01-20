@@ -716,9 +716,6 @@ public:
 	 */
 	CORE_API void CaptureThreadPortableCallStack(const uint64 ThreadId, void* Context);
 
-	UE_DEPRECATED(5.0, "")
-	CORE_API void CapturePortableCallStack(int32 NumStackFramesToIgnore, void* Context);
-	
 	/** Sets the portable callstack to a specified stack */
 	CORE_API virtual void SetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames);
 

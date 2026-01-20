@@ -282,12 +282,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnMetaDataTransferRequestedDelegate, const FMetaData& OldMetaData, FMetaData& NewMetaData, const UPackage* OldPackage, UPackage* NewPackage);
 #endif
 	
-	UE_DEPRECATED(5.0, "Use PreSavePackageWithContextEvent instead.")
-	COREUOBJECT_API static FPreSavePackage PreSavePackageEvent;
 	/** Delegate to notify subscribers when a package is about to be saved. */
 	COREUOBJECT_API static FPreSavePackageWithContext PreSavePackageWithContextEvent;
-	UE_DEPRECATED(5.0, "Use PackageSavedWithContextEvent instead.")
-	COREUOBJECT_API static FOnPackageSaved PackageSavedEvent;
 	/** Delegate to notify subscribers when a package has been saved. This is triggered when the package saving
 	*  has completed and was successful. */
 	COREUOBJECT_API static FOnPackageSavedWithContext PackageSavedWithContextEvent;

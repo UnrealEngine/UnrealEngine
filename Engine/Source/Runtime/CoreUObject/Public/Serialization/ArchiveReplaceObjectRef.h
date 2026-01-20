@@ -196,26 +196,6 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "Use version that supplies flags via enum.")
-	FArchiveReplaceObjectRef
-	(
-		UObject* InSearchObject,
-		const TMap<T*,T*>& inReplacementMap,
-		bool bNullPrivateRefs,
-		bool bIgnoreOuterRef,
-		bool bIgnoreArchetypeRef,
-		bool bDelayStart = false,
-		bool bIgnoreClassGeneratedByRef = true
-	)
-	: FArchiveReplaceObjectRef(InSearchObject, inReplacementMap,
-		  (bNullPrivateRefs ? EArchiveReplaceObjectFlags::NullPrivateRefs : EArchiveReplaceObjectFlags::None)
-		| (bIgnoreOuterRef ? EArchiveReplaceObjectFlags::IgnoreOuterRef : EArchiveReplaceObjectFlags::None)
-		| (bIgnoreArchetypeRef ? EArchiveReplaceObjectFlags::IgnoreArchetypeRef : EArchiveReplaceObjectFlags::None)
-		| (bDelayStart ? EArchiveReplaceObjectFlags::DelayStart : EArchiveReplaceObjectFlags::None)
-		| (!bIgnoreClassGeneratedByRef ? EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef : EArchiveReplaceObjectFlags::None))
-	{
-	}
-
 	/**
 	 * Starts the serialization of the root object
 	 */

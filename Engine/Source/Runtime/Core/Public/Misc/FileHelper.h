@@ -249,20 +249,6 @@ struct FFileHelper
 	* @param OutError	If an error occurs, this is the reason why
 	*/
 	static CORE_API bool IsFilenameValidForSaving(const FString& Filename, FText& OutError);
-
-	enum class UE_DEPRECATED(5.0, "EChannelMask has been deprecated in favor of EColorChannel") EChannelMask
-	{
-		R = STRUCT_OFFSET(FColor, R),
-		G = STRUCT_OFFSET(FColor, G),
-		B = STRUCT_OFFSET(FColor, B),
-		A = STRUCT_OFFSET(FColor, A),
-		All = R | G | B | A
-	};
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.0, "EChannelMask has been deprecated in favor of EColorChannel, please use the other CreateBitmap() method.")
-	static CORE_API bool CreateBitmap(const TCHAR* Pattern, int32 DataWidth, int32 DataHeight, const struct FColor* Data, FIntRect* SubRectangle, IFileManager* FileManager, FString* OutFilename, bool bInWriteAlpha, EChannelMask ChannelMask);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 ENUM_CLASS_FLAGS(FFileHelper::EHashOptions)
