@@ -2,8 +2,8 @@
 
 #include "PCGVirtualTextureDataInterface.h"
 
-#include "PCGComponent.h"
 #include "PCGData.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "Compute/PCGDataBinding.h"
 #include "Data/PCGVirtualTextureData.h"
 
@@ -121,14 +121,14 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 
 	const UPCGVirtualTextureDataInterface* DataInterface = CastChecked<UPCGVirtualTextureDataInterface>(InDataInterface);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(Binding->GetExecutionSource());
+	const IPCGGraphExecutionSource* Source = Cast<IPCGGraphExecutionSource>(Binding->GetExecutionSource());
 
 	// Take any input pin label alias to obtain the data from the input data collection.
 	check(!DataInterface->GetDownstreamInputPinLabelAliases().IsEmpty());
 	const TArray<FPCGTaggedData> InputTaggedData = Binding->GetInputDataCollection().GetInputsByPin(DataInterface->GetDownstreamInputPinLabelAliases()[0]);
 
 	// Sampling of virtual textures is not supported outside of runtime generation at this time, because the RuntimeGenScheduler is responsible for priming the virtual textures.
-	if (!SourceComponent || !SourceComponent->IsManagedByRuntimeGenSystem())
+	if (!Source || !Source->GetExecutionState().IsManagedByRuntimeGenSystem())
 	{
 		UE_LOG(LogPCG, Error, TEXT("Virtual texture data interface on pin '%s' failed to initialize. Virtual texture sampling is only supported for runtime generation."),
 			*GetDownstreamInputPinLabelAliases()[0].ToString());

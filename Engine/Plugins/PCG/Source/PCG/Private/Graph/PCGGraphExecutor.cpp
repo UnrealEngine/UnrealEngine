@@ -421,12 +421,11 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 	uint32 GenerationGridSize = PCGHiGenGrid::UninitializedGridSize();
 	if (InParams.bAllowHierarchicalGeneration && InParams.Graph->IsHierarchicalGenerationEnabled())
 	{
-		if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InParams.ExecutionSource))
+		const IPCGGraphExecutionState& ExecutionState = InParams.ExecutionSource->GetExecutionState();
+
+		if (ExecutionState.IsLocalSource() || ExecutionState.IsPartitioned())
 		{
-			if (PCGComponent->IsLocalComponent() || PCGComponent->IsPartitioned())
-			{
-				GenerationGridSize = PCGComponent->GetGenerationGridSize();
-			}
+			GenerationGridSize = ExecutionState.GetGenerationGridSize();
 		}
 	}
 
