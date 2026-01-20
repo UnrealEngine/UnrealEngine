@@ -236,7 +236,7 @@ namespace UE::StructUtils
 		return GetStructHash64Helper(SharedView);
 	}
 
-	bool TheSameLayout(const FInstancedPropertyBag& A, const UScriptStruct* B)
+	bool TheSameLayout(const FInstancedPropertyBag& A, const UScriptStruct* B, bool bCheckPropertiesNames)
 	{
 		// Both invalid or Both empty.
 		if (!A.IsValid())
@@ -244,6 +244,6 @@ namespace UE::StructUtils
 			return B == nullptr || B->PropertyLink == nullptr;
 		}
 
-		return FStructUtils::TheSameLayout(A.GetPropertyBagStruct(), B);
+		return FStructUtils::TheSameLayout(A.GetPropertyBagStruct(), B, bCheckPropertiesNames);
 	}
 }

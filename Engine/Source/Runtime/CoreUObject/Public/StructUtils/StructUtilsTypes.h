@@ -75,7 +75,7 @@ namespace UE::StructUtils
 	 * The struct UPropertyBag might not be generated if there are no properties in the struct.
 	 * In that case, it matches if the UScriptStruct also doesn’t have properties.
 	 */
-	extern UE_API bool TheSameLayout(const FInstancedPropertyBag& A, const UScriptStruct* B);
+	extern UE_API bool TheSameLayout(const FInstancedPropertyBag& A, const UScriptStruct* B, bool bCheckPropertiesNames = false);
 }
 
 /* Predicate useful to find a struct of a specific type in an container */

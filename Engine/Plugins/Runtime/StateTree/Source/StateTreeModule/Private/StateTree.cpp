@@ -17,8 +17,10 @@
 #include "Misc/DataValidation.h"
 #include "Misc/EnumerateRange.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "AutoRTFM.h"
+#include "UObject/ObjectSaveContext.h"
 
 #include <atomic>
 
@@ -35,6 +37,15 @@ namespace UE::StateTree::Private
 FCustomVersionRegistration GRegisterStateTreeCustomVersion(FStateTreeCustomVersion::GUID, FStateTreeCustomVersion::LatestVersion, TEXT("StateTreeAsset"));
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FConstStructView UStateTree::GetDefaultGlobalParameters() const
+{
+	if (GlobalParameters)
+	{
+		return FConstStructView(GlobalParameters, GlobalParameters->GetDefaultInstance());
+	}
+	return FConstStructView();
+}
 
 bool UStateTree::IsReadyToRun() const
 {
@@ -229,6 +240,27 @@ void UStateTree::BeginDestroy()
 }
 #endif //WITH_STATETREE_DEBUG
 
+void UStateTree::PostRename(UObject* OldOuter, const FName OldName)
+{
+	Super::PostRename(OldOuter, OldName);
+
+	// Also, rename the GlobalParameters struct to make sure they are in the same package.
+	//The GlobalParameters is RF_Public and needs to follow the StateTree asset.
+	auto RenameStruct = [this, &OldOuter](UUserDefinedStruct* Struct)
+		{
+			if (Struct && Struct->GetOutermost() == OldOuter)
+			{
+				const FString UDSName = FString::Printf(TEXT("_%s_DefaultParameters"), *GetName());
+				Struct->Rename(*UDSName, GetOutermost(), REN_DoNotDirty | REN_SkipGeneratedClasses);
+			}
+		};
+#if WITH_EDITOR
+	RenameStruct(GlobalParametersStructType);
+#else
+	RenameStruct(GlobalParameters);
+#endif
+}
+
 #if WITH_EDITOR
 namespace UE::StateTree::Compiler
 {
@@ -263,6 +295,8 @@ void UStateTree::ResetCompiled()
 	PropertyFunctionEvaluationScopeMemoryRequirements.Reset();
 	Extensions.Reset();
 	Parameters.Reset();
+	GlobalParameters = nullptr;
+	// GlobalParametersStructType is not reset. We want the same type between different compilation.
 	ParameterDataType = EStateTreeParameterDataType::GlobalParameterData;
 	IDToStateMappings.Reset();
 	IDToNodeMappings.Reset();
@@ -307,6 +341,17 @@ void UStateTree::ResetCompiled()
 void UStateTree::MarkAsModified(const bool bPubliclyModified)
 {
 	CompileStatus = bPubliclyModified ? ECompileStatus::PublicDirty : ECompileStatus::InternalDirty;
+}
+
+void UStateTree::PreSave(FObjectPreSaveContext Context)
+{
+	const bool bIsUserObject = !HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject);
+	const bool bIsEditorAutoSave = Context.IsFromAutoSave();
+	if (bIsUserObject && !bIsEditorAutoSave)
+	{
+		bSavedWithGlobalParametersStructType = true;
+	}
+	Super::PreSave(Context);
 }
 
 void UStateTree::PostDuplicate(EDuplicateMode::Type DuplicateMode)
@@ -679,6 +724,13 @@ bool UStateTree::Link()
 		return false;
 	}
 
+	// @todo Temporary test. Those are to test that the UDS loaded properly and matches the property bag before removing the Parameters.
+	constexpr bool bCheckPropertiesNames = true;
+	if (!UE::StructUtils::TheSameLayout(Parameters, GlobalParameters, bCheckPropertiesNames))
+	{
+		UE_LOG(LogStateTree, Warning, TEXT("%s: The global parameters doesn't have the same layout as the PropertyBag."), *GetPathName());
+	}
+
 	// Initialize the instance data default value.
 	// This data will be used to allocate runtime instance on all StateTree users.
 	ResetLinked();
@@ -1039,9 +1091,11 @@ bool UStateTree::PatchBindings()
 		{
 			// Check that the bag in linked state matches.
 			const FInstancedPropertyBag& TargetTreeParameters = State.LinkedAsset->Parameters;
+			const UUserDefinedStruct* TargetTreeGlobalParameters = State.LinkedAsset->GlobalParameters;
 			const FCompactStateTreeParameters& Params = DefaultInstanceData.GetMutableStruct(State.ParameterTemplateIndex.Get()).Get<FCompactStateTreeParameters>();
-
-			if (TargetTreeParameters.GetPropertyBagStruct() != Params.GetValue().GetScriptStruct())
+			const bool bIsValid = TargetTreeParameters.GetPropertyBagStruct() == Params.GetValue().GetScriptStruct()
+				|| TargetTreeGlobalParameters == Params.GetValue().GetScriptStruct();
+			if (!bIsValid)
 			{
 				UE_LOG(LogStateTree, Error, TEXT("%s: The parameters on state '%s' does not match the linked asset parameters '%s'. Please recompile the StateTree asset."),
 					*GetPathName(), *State.Name.ToString(), *State.LinkedAsset->GetPathName());

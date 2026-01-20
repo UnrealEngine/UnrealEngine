@@ -180,6 +180,9 @@ public:
 		return Parameters;
 	}
 
+	/** @return The global parameters of the state tree. Global parameter values can be overridden at runtime by the execution context. */
+	UE_API FConstStructView GetDefaultGlobalParameters() const;
+
 	/** @return true if the tree asset can be used at runtime. */
 	UE_API bool IsReadyToRun() const;
 
@@ -325,6 +328,12 @@ public:
 	/** Compile the state trees if the editor hash data as changed since the last compilation. */
 	UE_API void CompileIfChanged();
 
+	/** Was the GlobalParameters properly saved. */
+	bool WasSavedWithGlobalParametersStruct() const
+	{
+		return bSavedWithGlobalParametersStructType;
+	}
+
 #endif
 
 #if WITH_EDITOR || WITH_STATETREE_DEBUG
@@ -370,7 +379,9 @@ protected:
 	UE_API virtual void PostInitProperties() override;
 #endif
 
+	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 #if WITH_EDITOR
+	UE_API virtual void PreSave(FObjectPreSaveContext Context) override;
 	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_API void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
@@ -472,6 +483,24 @@ private:
 	 */
 	UPROPERTY()
 	FInstancedPropertyBag Parameters;
+
+	/**
+	 * Parameters that could be used for bindings within the Tree.
+	 * Default values are stored within the asset but StateTreeReference can be used to parameterized the tree.
+	 * @see FStateTreeReference
+	 */
+	UPROPERTY()
+	TObjectPtr<UUserDefinedStruct> GlobalParameters;
+
+#if WITH_EDITORONLY_DATA
+	/** Keep a reference between compilation. GlobalParameters is reset between each compilation. */
+	UPROPERTY()
+	TObjectPtr<UUserDefinedStruct> GlobalParametersStructType;
+
+	/**  To know if the new type was saved and the reference can be considered safe to use.  */
+	UPROPERTY()
+	bool bSavedWithGlobalParametersStructType = false;
+#endif
 
 	//~ Data created during linking.
 	/** List of external data required by the state tree, created during linking. */
