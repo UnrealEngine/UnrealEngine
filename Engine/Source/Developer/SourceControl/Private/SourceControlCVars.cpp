@@ -33,4 +33,16 @@ namespace SourceControlCVars
 		TEXT("SourceControl.IntervalBatchStatusUpdate"),
 		1,
 		TEXT("Controls interval that allows QueueStatusUpdate requests to be batched with others."));
+
+	TAutoConsoleVariable<bool> CVarSourceControlDisplaySyncStatus(
+		TEXT("SourceControl.DisplaySyncStatus"),
+		false,
+		TEXT("Allows SourceControl to display the Sync status.")
+	);
+
+	TAutoConsoleVariable<bool> CVarSourceControlDisplayCheckInStatus(
+		TEXT("SourceControl.DisplayCheckInStatus"),
+		false,
+		TEXT("Allows SourceControl to display the CheckIn status.")
+	);
 }

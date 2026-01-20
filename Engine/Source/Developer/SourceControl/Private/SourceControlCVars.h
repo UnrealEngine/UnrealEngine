@@ -13,4 +13,7 @@ namespace SourceControlCVars
 	extern TAutoConsoleVariable<bool> CVarSourceControlEnableLoginDialogModal;
 
 	extern TAutoConsoleVariable<int32> CVarSourceControlIntervalBatchStatusUpdate;
+
+	extern TAutoConsoleVariable<bool> CVarSourceControlDisplaySyncStatus;
+	extern TAutoConsoleVariable<bool> CVarSourceControlDisplayCheckInStatus;
 }

@@ -7,6 +7,7 @@
 #include "ISourceControlModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
+#include "SourceControlCVars.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -30,8 +31,7 @@ FOnClicked SSourceControlControls::OnRestoreAsLatestClicked;
 
 static bool DisplaySyncStatus()
 {
-	bool bDisplaySourceControlSyncStatus = false;
-	GConfig->GetBool(TEXT("SourceControlSettings"), TEXT("DisplaySourceControlSyncStatus"), bDisplaySourceControlSyncStatus, GEditorIni);
+	const bool bDisplaySourceControlSyncStatus = SourceControlCVars::CVarSourceControlDisplaySyncStatus.GetValueOnAnyThread();
 
 	if (bDisplaySourceControlSyncStatus)
 	{
@@ -49,8 +49,7 @@ static bool DisplaySyncStatus()
 
 static bool DisplayCheckInStatus()
 {
-	bool bDisplaySourceControlCheckInStatus = false;
-	GConfig->GetBool(TEXT("SourceControlSettings"), TEXT("DisplaySourceControlCheckInStatus"), bDisplaySourceControlCheckInStatus, GEditorIni);
+	const bool bDisplaySourceControlCheckInStatus = SourceControlCVars::CVarSourceControlDisplayCheckInStatus.GetValueOnAnyThread();
 
 	if (bDisplaySourceControlCheckInStatus)
 	{
