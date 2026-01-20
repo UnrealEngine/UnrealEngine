@@ -75,9 +75,6 @@ public:
 	
 	/** Sets the preview mesh to the current selection in the level editor */
 	TSharedPtr< FUICommandInfo > SetPreviewMeshFromSelection;
-
-	/** Set the material slots of the PreviewMesh to apply this material to */
-	TSharedPtr< FUICommandInfo > SelectPreviewMeshMaterialSlots;
 	
 	/** Toggles the preview pane's background */
 	TSharedPtr< FUICommandInfo > TogglePreviewBackground;

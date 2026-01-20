@@ -46,9 +46,6 @@
 #include "MaterialEditorViewportToolbarSections.h"
 #include "ToolMenus.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
-#include "AssetThumbnail.h"
-#include "ContentBrowserModule.h"
-#include "IContentBrowserSingleton.h"
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
 #include "AdvancedPreviewSceneMenus.h"
@@ -432,24 +429,6 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 		AdvancedPreviewScene->AddComponent(PreviewMeshComponent, Transform);
 		AdvancedPreviewScene->SetFloorOffset(-PreviewMeshComponent->Bounds.Origin.Z + PreviewMeshComponent->Bounds.BoxExtent.Z);
 
-		//Repopulate the material slot states as the mesh option is selected
-		MaterialSlots.Empty();
-		if (UStaticMesh* SM = Cast<UStaticMesh>(InAsset))
-		{
-			const TArray<FStaticMaterial>& StaticMatInfos = SM->GetStaticMaterials();
-			for (const FStaticMaterial& Slot : StaticMatInfos)
-			{
-				MaterialSlots.Add({ Slot.MaterialSlotName, Slot.MaterialInterface, true });
-			}
-		}
-		else if (USkeletalMesh* SK = Cast<USkeletalMesh>(InAsset))
-		{
-			const TArray<FSkeletalMaterial>& SkeletalMatInfos = SK->GetMaterials();
-			for (const FSkeletalMaterial& Slot : SkeletalMatInfos)
-			{
-				MaterialSlots.Add({ Slot.MaterialSlotName, Slot.MaterialInterface, true });
-			}
-		}
 	}
 
 	// Make sure the preview material is applied to the component
@@ -720,28 +699,18 @@ void SMaterialEditor3DPreviewViewport::SetPreviewMaterial(UMaterialInterface* In
 		// Add the preview material to the preview mesh.
 		if (PreviewMeshComponent != nullptr)
 		{
-			int32 NumMaterialSlots = PreviewMeshComponent->GetNumMaterials();
-			ensure(NumMaterialSlots == MaterialSlots.Num());
-			//Ensure the override materials has enough array slots to apply the preview material
-			PreviewMeshComponent->OverrideMaterials.SetNum(NumMaterialSlots, EAllowShrinking::Yes);
-			for (int32 SlotIndex = 0; SlotIndex < NumMaterialSlots; SlotIndex++)
+			PreviewMeshComponent->OverrideMaterials.Empty();
+
+			if (PreviewMaterial)
 			{
-				PreviewMeshComponent->OverrideMaterials[SlotIndex] = MaterialSlots[SlotIndex].bSlotEnabled ? PreviewMaterial : nullptr;
+				PreviewMeshComponent->OverrideMaterials.Add(PreviewMaterial);
 			}
+
 			PreviewMeshComponent->MarkRenderStateDirty();
 		}
 		
 		PostProcessVolumeActor = nullptr;
 	}
-
-	if (PreviewMaterial)
-	{
-		PreviewMaterial->PreviewMesh = PreviewMeshComponent;
-		FMaterialEditor::UpdateThumbnailInfoPreviewMesh(PreviewMaterial);
-		PreviewMaterial->MarkPackageDirty();
-	}
-
-	RefreshViewport();
 }
 
 void SMaterialEditor3DPreviewViewport::OnAddedToTab( const TSharedRef<SDockTab>& OwnerTab )
@@ -797,12 +766,6 @@ void SMaterialEditor3DPreviewViewport::BindCommands()
 		FIsActionChecked::CreateSP( this, &SMaterialEditor3DPreviewViewport::IsPreviewMeshFromSelectionChecked ) );
 
 	CommandList->MapAction(
-		Commands.SelectPreviewMeshMaterialSlots,
-		FExecuteAction::CreateSP(this, &SMaterialEditor3DPreviewViewport::OnSetPreviewMeshMaterialSlots),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &SMaterialEditor3DPreviewViewport::DoesPreviewMeshContainSlots));
-
-	CommandList->MapAction(
 		Commands.TogglePreviewBackground,
 		FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::TogglePreviewBackground ),
 		FCanExecuteAction(),
@@ -838,6 +801,19 @@ void SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive(EThumbnailPrimType 
 		if (Primitive != nullptr)
 		{
 			SetPreviewAsset(Primitive);
+			
+			// Clear the thumbnail preview mesh
+			if (UMaterialInterface* MaterialInterface = GetPreviewingMaterialInterface())
+			{
+				MaterialInterface->PreviewMesh = nullptr;
+				FMaterialEditor::UpdateThumbnailInfoPreviewMesh(MaterialInterface);
+				if (!bInitialLoad)
+				{
+					MaterialInterface->MarkPackageDirty();
+				}
+			}
+			
+			RefreshViewport();
 		}
 	}
 }
@@ -847,110 +823,52 @@ bool SMaterialEditor3DPreviewViewport::IsPreviewPrimitiveChecked(EThumbnailPrimT
 	return PreviewPrimType == PrimType;
 }
 
-void SMaterialEditor3DPreviewViewport::ApplySelectedMesh(UObject* InAsset)
-{
-	SetPreviewAsset(InAsset);
-}
-
 void SMaterialEditor3DPreviewViewport::OnSetPreviewMeshFromSelection()
 {
-	UMaterialInterface* MaterialInterface = GetPreviewingMaterialInterface();
-	if (!MaterialInterface)
-	{
-		return;
-	}
-
+	bool bFoundPreviewMesh = false;
 	FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast();
-	UObject* InitialSelection = nullptr;
+
+	UMaterialInterface* MaterialInterface = GetPreviewingMaterialInterface();
+
 	// Look for a selected asset that can be converted to a mesh component
-	for (FSelectionIterator SelectionIt(*GEditor->GetSelectedObjects()); SelectionIt; ++SelectionIt)
+	for (FSelectionIterator SelectionIt(*GEditor->GetSelectedObjects()); SelectionIt && !bFoundPreviewMesh; ++SelectionIt)
 	{
 		UObject* TestAsset = *SelectionIt;
-		if (TestAsset && (TestAsset->IsA<UStaticMesh>() || TestAsset->IsA<USkeletalMesh>()))
+		if (TestAsset->IsAsset())
 		{
-			InitialSelection = TestAsset;
-			break;
-		}
-	}
-
-	if (InitialSelection)
-	{
-		ApplySelectedMesh(InitialSelection);
-	}
-
-	FContentBrowserModule& CBModule =
-		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-
-	FAssetPickerConfig PickerConfig;
-
-	// Filter: allow only static & skeletal meshes
-	PickerConfig.Filter.ClassPaths.Add(UStaticMesh::StaticClass()->GetClassPathName());
-	PickerConfig.Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
-
-	PickerConfig.InitialAssetSelection = InitialSelection;
-	PickerConfig.bAllowNullSelection = false;
-	PickerConfig.bFocusSearchBoxWhenOpened = true;
-	PickerConfig.InitialAssetViewType = EAssetViewType::Tile;
-
-	PickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda(
-		[this](const FAssetData& AssetData)
-		{
-			if (UObject* SelectedAsset = AssetData.GetAsset())
+			if (TSubclassOf<UActorComponent> ComponentClass = FComponentAssetBrokerage::GetPrimaryComponentForAsset(TestAsset->GetClass()))
 			{
-				ApplySelectedMesh(SelectedAsset);
+				if (ComponentClass->IsChildOf(UMeshComponent::StaticClass()))
+				{
+					SetPreviewAsset(TestAsset);
+					MaterialInterface->PreviewMesh = TestAsset->GetPathName();
+					bFoundPreviewMesh = true;
+				}
 			}
 		}
-	);
+	}
 
-	TSharedRef<SWidget> AssetPicker =
-		CBModule.Get().CreateAssetPicker(PickerConfig);
+	if (bFoundPreviewMesh)
+	{
+		FMaterialEditor::UpdateThumbnailInfoPreviewMesh(MaterialInterface);
 
-	TSharedRef<SWidget> WrappedPicker =
-		SNew(SBorder)
-		.Padding(FMargin(6.f))
-		.BorderImage(FAppStyle::Get().GetBrush("Menu.Background"))
-		[
-			SNew(SBox)
-				.WidthOverride(400.0f)
-				.HeightOverride(400.0f)
-				[
-					AssetPicker
-				]
-		];
-
-	const FVector2D ScreenPos = FSlateApplication::Get().GetCursorPos();
-	FSlateApplication::Get().PushMenu(
-		AsShared(),
-		FWidgetPath(),
-		WrappedPicker,
-		ScreenPos,
-		FPopupTransitionEffect(FPopupTransitionEffect::SubMenu));
+		MaterialInterface->MarkPackageDirty();
+		RefreshViewport();
+	}
+	else
+	{
+		FSuppressableWarningDialog::FSetupInfo Info(NSLOCTEXT("UnrealEd", "Warning_NoPreviewMeshFound_Message", "You need to select a mesh-based asset in the content browser to preview it."),
+			NSLOCTEXT("UnrealEd", "Warning_NoPreviewMeshFound", "Warning: No Preview Mesh Found"), "Warning_NoPreviewMeshFound");
+		Info.ConfirmText = NSLOCTEXT("UnrealEd", "Warning_NoPreviewMeshFound_Confirm", "Continue");
+		
+		FSuppressableWarningDialog NoPreviewMeshWarning( Info );
+		NoPreviewMeshWarning.ShowModal();
+	}
 }
 
 bool SMaterialEditor3DPreviewViewport::IsPreviewMeshFromSelectionChecked() const
 {
 	return (PreviewPrimType == TPT_None && PreviewMeshComponent != nullptr);
-}
-
-void SMaterialEditor3DPreviewViewport::OnSetPreviewMeshMaterialSlots()
-{
-	TSharedRef<SWidget> MenuContent = GenerateMaterialSlotMenu();
-	TSharedRef<SWidget> OwnerWidget = AsShared();
-
-	const FVector2D ScreenPos = FSlateApplication::Get().GetCursorPos();
-
-	FSlateApplication::Get().PushMenu(
-		OwnerWidget,
-		FWidgetPath(),
-		MenuContent,
-		ScreenPos,
-		FPopupTransitionEffect(FPopupTransitionEffect::SubMenu)
-	);
-}
-
-bool SMaterialEditor3DPreviewViewport::DoesPreviewMeshContainSlots() const
-{
-	return PreviewMeshComponent != nullptr && PreviewMeshComponent->GetNumMaterials() > 0;
 }
 
 void SMaterialEditor3DPreviewViewport::TogglePreviewBackground()
@@ -1084,115 +1002,6 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 TSharedPtr<IPreviewProfileController> SMaterialEditor3DPreviewViewport::CreatePreviewProfileController()
 {
 	return MakeShared<FPreviewProfileController>();
-}
-
-void SMaterialEditor3DPreviewViewport::ApplyStateToAllSlots(bool bState)
-{
-	for (const MaterialSlotPreviewInfo& SlotInfo : MaterialSlots)
-	{
-		SlotInfo.bSlotEnabled = bState;
-	}
-
-	SetPreviewMaterial(PreviewMaterial);
-}
-
-void SMaterialEditor3DPreviewViewport::OnSelectAllSlots()
-{
-	ApplyStateToAllSlots(true);
-}
-
-void SMaterialEditor3DPreviewViewport::OnSelectNoSlots()
-{
-	ApplyStateToAllSlots(false);
-}
-
-void SMaterialEditor3DPreviewViewport::OnMaterialSlotCheckStateChanged(ECheckBoxState NewState, int32 SlotIndex)
-{
-	if (MaterialSlots.IsValidIndex(SlotIndex))
-	{
-		MaterialSlots[SlotIndex].bSlotEnabled = NewState == ECheckBoxState::Checked;
-		SetPreviewMaterial(PreviewMaterial);
-	}
-}
-
-ECheckBoxState SMaterialEditor3DPreviewViewport::IsMaterialSlotChecked(int32 SlotIndex) const
-{
-	return MaterialSlots.IsValidIndex(SlotIndex) && MaterialSlots[SlotIndex].bSlotEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-}
-
-TSharedRef<SWidget> SMaterialEditor3DPreviewViewport::GenerateMaterialSlotMenu()
-{
-	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection*/ false, nullptr);
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("SelectAllSlots", "All Slots"),
-		LOCTEXT("SelectAllSlots_Tooltip", "Apply the preview material to all slots."),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SMaterialEditor3DPreviewViewport::OnSelectAllSlots))
-	);
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("SelectNoSlots", "None"),
-		LOCTEXT("SelectNoSlots_Tooltip", "Apply the preview material to no slots."),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SMaterialEditor3DPreviewViewport::OnSelectNoSlots))
-	);
-
-	MenuBuilder.AddSeparator();
-
-	TSharedPtr<FAssetThumbnailPool> ThumbnailPool = UThumbnailManager::Get().GetSharedThumbnailPool();	
-	TArray<TSharedPtr<FAssetThumbnail>> SlotThumbnails;
-	const int32 ThumbSize = 40;
-	for (int32 SlotIndex = 0; SlotIndex < MaterialSlots.Num(); SlotIndex++)
-	{
-		SlotThumbnails.Add(
-			MakeShareable(new FAssetThumbnail(MaterialSlots[SlotIndex].OriginalMaterial, ThumbSize, ThumbSize, ThumbnailPool))
-		);
-
-		const FText SlotLabel = FText::Format(
-			LOCTEXT("SlotLabelFmt", "{0}: {1}"),
-			FText::AsNumber(SlotIndex),
-			FText::FromName(MaterialSlots[SlotIndex].SlotName)
-		);
-
-		TSharedRef<SHorizontalBox> Row =
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(2.f, 0.f)
-			[
-				SNew(SBox)
-					.WidthOverride(40.f)
-					.HeightOverride(40.f)
-					[
-						SlotThumbnails.IsValidIndex(SlotIndex)
-							? SlotThumbnails[SlotIndex]->MakeThumbnailWidget()
-							: SNullWidget::NullWidget
-					]
-			]
-		+ SHorizontalBox::Slot()
-			.FillWidth(1.f)
-			.VAlign(VAlign_Center)
-			.Padding(4.f, 0.f)
-			[
-				SNew(SCheckBox)
-					.IsChecked(this, &SMaterialEditor3DPreviewViewport::IsMaterialSlotChecked, SlotIndex)
-					.OnCheckStateChanged(this,
-						&SMaterialEditor3DPreviewViewport::OnMaterialSlotCheckStateChanged, SlotIndex)
-					[
-						SNew(STextBlock)
-							.Text(SlotLabel)
-					]
-			];
-
-		MenuBuilder.AddWidget(
-			Row,
-			FText::GetEmpty()
-		);
-	}
-
-	return MenuBuilder.MakeWidget();
 }
 
 void SMaterialEditor3DPreviewViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)

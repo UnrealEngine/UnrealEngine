@@ -3,7 +3,6 @@
 #include "MaterialEditorViewportToolbarSections.h"
 #include "EditorViewportCommands.h"
 #include "MaterialEditorActions.h"
-#include "Materials/Material.h"
 #include "SEditorViewport.h"
 #include "SMaterialEditorViewport.h"
 #include "ToolMenu.h"
@@ -122,13 +121,6 @@ void UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
 	MeshFromSelectionEntry.Icon = FSlateIconFinder::FindIconForClass(UStaticMesh::StaticClass());
 	MeshFromSelectionEntry.SetShowInToolbarTopLevel(true);
 	MeshFromSelectionEntry.ToolBarData = ToolbarData;
-
-	FToolMenuEntry& MaterialSlotsEntry =
-		PreviewMeshSection.AddMenuEntry(FMaterialEditorCommands::Get().SelectPreviewMeshMaterialSlots);
-	MaterialSlotsEntry.Label = LOCTEXT("SelectPreviewMeshMaterialSlotsLabel", "Mesh material slots to use when previewing material");
-	MaterialSlotsEntry.Icon = FSlateIconFinder::FindIconForClass(UMaterial::StaticClass());
-	MaterialSlotsEntry.SetShowInToolbarTopLevel(true);
-	MaterialSlotsEntry.ToolBarData = ToolbarData;
 }
 
 #undef LOCTEXT_NAMESPACE
