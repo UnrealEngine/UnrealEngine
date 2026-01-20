@@ -52,13 +52,17 @@ public class IREE : ModuleRules
 
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "abseil_dll.dll"));
-				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "clang++.exe"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "iree-compile.exe"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "IREECompiler.dll"));
-				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "ld.lld.exe"));
-				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "libprotobuf.dll"));
+
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "lld-link.exe"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "clang_rt.builtins-x86_64.lib"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "libfltused.lib"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "ucrtbase_applocal.lib"));
+
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "torch-mlir-import-onnx.exe"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "abseil_dll.dll"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "libprotobuf.dll"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Linux)
 			{
