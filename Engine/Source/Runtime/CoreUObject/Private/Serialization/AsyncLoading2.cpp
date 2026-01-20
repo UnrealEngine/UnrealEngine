@@ -833,7 +833,7 @@ struct FAsyncPackageDesc2
 	FPackagePath PackagePathToLoad;
 	// Package referencer
 	FPackageReferencer PackageReferencer;
-	// Packages with a custom name can't be imported
+	// If the package can be imported
 	bool bCanBeImported;
 	// Indicates which loader to use when loading the package
 	EPackageLoader Loader;
@@ -861,11 +861,7 @@ struct FAsyncPackageDesc2
 			UPackageName,
 			MoveTemp(Request.PackagePath),
 			Request.PackageReferencer,
-#if WITH_EDITOR
 			true,
-#else
-			Request.CustomName.IsNone(),
-#endif
 			Loader
 		};
 	}
@@ -6264,6 +6260,7 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 						else
 						{
 							check(PackageLoader == EPackageLoader::Zen);
+							Package->Desc.InstancingContext = PackageDesc.InstancingContext;
 							InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, Package, PackageEntry);
 						}
 						Package->StartLoading(ThreadState, IoBatch);
@@ -7085,7 +7082,6 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		}
 
 		bool bIsInstanced = false;
-#if WITH_EDITORONLY_DATA
 		if (bHasImportedPackageNames && LinkerLoadState.IsSet())
 		{
 			// Use the instancing context remap from disk package name to upackage name
@@ -7105,7 +7101,21 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 				ImportedPackageNames[LocalImportedPackageIndex] = ImportedPackageUPackageName;
 			}
 		}
-#endif
+		else
+		{
+			// Use the instancing context remap from disk package name to upackage name
+			const FLinkerInstancingContext& InstancingContext = Desc.InstancingContext;
+
+			FPackageId RemappedImportedPackageId = InstancingContext.RemapPackageId(ImportedPackageId);
+
+			if (RemappedImportedPackageId != ImportedPackageId)
+			{
+				bIsInstanced = true;
+				ImportedPackageId = RemappedImportedPackageId;
+				// Rewrite the import table
+				ImportedPackageIds[LocalImportedPackageIndex] = ImportedPackageId;
+			}
+		}
 
 		// Note, localization should apply after remapping from instancing has occurred
 		{
@@ -7299,12 +7309,15 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 
 				if (ImportedPackageLoader == EPackageLoader::LinkerLoad)
 				{
-					// Only propagate the instancing context if the imported package is also instanced and it isn't a zen package
-					ImportedPackage->InitializeLinkerLoadState(PackageLoader == EPackageLoader::Zen || !bIsInstanced ? nullptr : &LinkerLoadState->Linker->GetInstancingContext());
+					// Only propagate the instancing context if the imported package is also instanced
+					ImportedPackage->InitializeLinkerLoadState(bIsInstanced ? &LinkerLoadState->Linker->GetInstancingContext() : nullptr);
 				}
 				else
 				{
-					// TODO: Here we should probably also propagate the instancing context if the imported package is also instanced (similar to the call to InitializeLinkerLoadState done above)
+					if (bIsInstanced)
+					{
+						ImportedPackage->Desc.InstancingContext = Desc.InstancingContext;
+					}
 					AsyncLoadingThread.InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, ImportedPackage, ImportedPackageEntry);
 				}
 				ImportedPackage->StartLoading(ThreadState, IoBatch);
@@ -8285,7 +8298,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsync
 		// Imported packages won't have a UPackage name set unless they were redirected, in which case they will have the source package name
 		if (Package->Desc.UPackageName.IsNone())
 		{
-			Package->Desc.UPackageName = Package->HeaderData.PackageName;
+			Package->Desc.UPackageName = Package->Desc.InstancingContext.RemapPackage(Package->HeaderData.PackageName);
 		}
 		check(Package->Desc.UPackageId == FPackageId::FromName(Package->Desc.UPackageName));
 		Package->CreateUPackage();

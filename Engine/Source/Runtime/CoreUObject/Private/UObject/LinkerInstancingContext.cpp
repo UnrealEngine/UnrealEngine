@@ -70,7 +70,7 @@ public:
 	{
 		FLinkerInstancingContextReadLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
-		if (const FName* InstancedPtr = InstancedPackageMap.InstancedPackageMapping.Find(Original))
+		if (const FName* InstancedPtr = InstancedPackageMap.InstancedPackageMapping.Find(FPackageId::FromName(Original)))
 		{
 			Instanced = *InstancedPtr;
 			return true;
@@ -214,6 +214,16 @@ public:
 
 		return RemappedPackageName;
 	}
+
+	FPackageId RemapPackageId(const FPackageId& PackageId)
+	{
+		FPackageId RemappedPackageId;
+		{
+			FLinkerInstancingContextReadLock ScopeLock(Lock);
+			RemappedPackageId = InstancedPackageMap.RemapPackageId(PackageId);
+		}
+		return RemappedPackageId;
+	}
 };
 
 FLinkerInstancingContext::FLinkerInstancingContext()
@@ -249,7 +259,7 @@ FLinkerInstancingContext::FLinkerInstancingContext(const FLinkerInstancingContex
 		break;
 		case EContextSharingMode::Link:
 		{
-			if(InOther.ImmutableData.IsValid())
+			if (InOther.ImmutableData.IsValid())
 			{
 				check(InOther.SharedData.IsValid());
 				
@@ -336,6 +346,18 @@ FName FLinkerInstancingContext::RemapPackage(const FName& PackageName) const
 	}
 	
 	return RemappedName;
+}
+
+FPackageId FLinkerInstancingContext::RemapPackageId(const FPackageId& PackageId) const
+{
+	FPackageId RemappedId = SharedData->RemapPackageId(PackageId);
+		
+	if (ImmutableData.IsValid() && RemappedId == PackageId)
+	{
+		RemappedId = ImmutableData->RemapPackageId(PackageId);
+	}
+	
+	return RemappedId;
 }
 
 /**
@@ -453,7 +475,7 @@ void FLinkerInstancedPackageMap::AddPackageMapping(FName Original, FName Instanc
 	FName Key = InstanceMappingDirection == EInstanceMappingDirection::OriginalToInstanced ? Original : Instanced;
 	FName Value = InstanceMappingDirection == EInstanceMappingDirection::OriginalToInstanced ? Instanced : Original;
 
-	const FName& StoredValue = InstancedPackageMapping.FindOrAdd(Key, Value);
+	const FName& StoredValue = InstancedPackageMapping.FindOrAdd(FPackageId::FromName(Key), Value);
 	if (StoredValue == Value)
 	{
 		bIsInstanced |= !Value.IsNone();
@@ -531,13 +553,13 @@ bool FLinkerInstancedPackageMap::ValidateAgainst(FLinkerInstancedPackageMap& Oth
 	// This method ensures the object passed as a parameter doesn't contain any mapping that diverge from us
 	bool bResult = true;
 
-	for (TPair<FName, FName> It : InstancedPackageMapping)
+	for (TPair<FPackageId, FName> It : InstancedPackageMapping)
 	{
 		FName* OtherInstanced = OtherPackageMap.InstancedPackageMapping.Find(It.Key);
 
 		bool bThisResult = (!OtherInstanced || (*OtherInstanced == It.Value));
 		
-		ensureAlwaysMsgf(bThisResult, TEXT("Discrepancy in instance package mapping for %s, maps to %s and %s"), *It.Key.ToString(), *It.Value.ToString(), *OtherInstanced->ToString());
+		ensureAlwaysMsgf(bThisResult, TEXT("Discrepancy in instance package mapping for 0x%llx, maps to %s and %s"), It.Key.Value(), *It.Value.ToString(), *OtherInstanced->ToString());
 
 		bResult &= bThisResult;
 	}
