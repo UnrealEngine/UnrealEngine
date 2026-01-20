@@ -24,6 +24,7 @@
 #include "ObjectHyperlinkColumn.h"
 #include "StatsCustomColumn.h"
 #include "ActorArrayHyperlinkColumn.h"
+#include "PropertyPath.h"
 #include "StatsViewerUtils.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Framework/Notifications/NotificationManager.h"

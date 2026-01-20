@@ -9,7 +9,7 @@
 #include "InstanceDataObjectFixupDetailCustomization.h"
 #include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
-#include "Editor/PropertyEditor/Private/PropertyNode.h"
+#include "PropertyHandle.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/PropertyStateTracking.h"
 
@@ -275,9 +275,14 @@ TSharedPtr<IDetailsView>& FInstanceDataObjectFixupPanel::GenerateDetailsView(boo
 
 	if (HasViewFlag(EViewFlags::IncludeOnlySetBySerialization))
 	{
-		DetailsViewArgs.ShouldForceHideProperty.BindLambda([this](const TSharedRef<FPropertyNode>& PropertyNode)->bool
+		DetailsViewArgs.ShouldForceHideProperty.BindLambda([this](const TSharedRef<IPropertyHandle>& PropertyNode)->bool
 		{
-			return !IsPathOverridden(InstanceDataObject, *FPropertyNode::CreatePropertyPath(PropertyNode));
+			TSharedPtr<FPropertyPath> PropertyPath = PropertyNode->CreateFPropertyPath();
+			if (PropertyPath)
+			{
+				return !IsPathOverridden(InstanceDataObject, *PropertyPath);
+			}
+			return false;
 		});
 	}
 	

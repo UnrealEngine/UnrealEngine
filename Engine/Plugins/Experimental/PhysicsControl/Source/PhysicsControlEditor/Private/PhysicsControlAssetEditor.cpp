@@ -19,7 +19,7 @@
 #include "AnimationEditorPreviewActor.h"
 #include "AnimPreviewInstance.h"
 #include "Components/StaticMeshComponent.h"
-#include "Editor/PropertyEditor/Private/PropertyNode.h"
+#include "PropertyHandle.h"
 #include "EditorModeManager.h"
 #include "IDetailsView.h"
 #include "IPersonaToolkit.h"
@@ -532,7 +532,7 @@ void FPhysicsControlAssetEditor::ExtendViewportMenus()
 					// I'd prefer to do this using SetIsPropertyVisibleDelegate but for some reason
 					// any delegate registered gets cleared by the time the visibilty check call
 					// gets made.
-					DetailsViewArgs.ShouldForceHideProperty.BindLambda([](const TSharedRef<FPropertyNode>& PropertyNode)->bool
+					DetailsViewArgs.ShouldForceHideProperty.BindLambda([](const TSharedRef<IPropertyHandle>& PropertyNode)->bool
 						{
 							const FName PropertyName = PropertyNode->GetProperty()->GetFName();
 							if (PropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsAssetEditorOptions, PhysicsBlend) ||

@@ -16,6 +16,7 @@
 #include "Modules/ModuleManager.h"
 #include "ObjectEditorUtils.h"
 #include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
 #include "PropertyPathHelpers.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/StyleColors.h"
@@ -23,9 +24,6 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
-
-// Bad API, need to make not private
-#include "Editor/PropertyEditor/Private/PropertyNode.h"
 
 #define LOCTEXT_NAMESPACE "STransitionNode"
 
@@ -357,11 +355,11 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeBody(const EExtendabl
 			DetailsViewArgs.bAllowSearch = false;
 			DetailsViewArgs.bShowObjectLabel = false;
 			DetailsViewArgs.bShowHeaders = false;
-			DetailsViewArgs.ShouldForceHideProperty.BindLambda([ViewModel = ViewModel, TransitionID = TransitionID, StateOwningTransition = StateOwningTransition](const TSharedRef<FPropertyNode>& InNode)
+			DetailsViewArgs.ShouldForceHideProperty.BindLambda([ViewModel = ViewModel, TransitionID = TransitionID, StateOwningTransition = StateOwningTransition](const TSharedRef<IPropertyHandle>& InPropertyHandle)
 			{
 				const FStructProperty* TransitionPropertyStruct = nullptr;
 
-				if (const FStructProperty* PropertyStruct = CastField<FStructProperty>(InNode->GetProperty()))
+				if (const FStructProperty* PropertyStruct = CastField<FStructProperty>(InPropertyHandle->GetProperty()))
 				{
 					if (PropertyStruct->Struct == FStateTreeTransition::StaticStruct())
 					{
@@ -369,12 +367,12 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeBody(const EExtendabl
 					}
 				}
 
-				const FPropertyNode* TransitionPropertyNode = TransitionPropertyStruct ? &InNode.Get() : InNode->GetParentNode();
+				TSharedPtr<IPropertyHandle> TransitionPropertyHandle = TransitionPropertyStruct ? InPropertyHandle : InPropertyHandle->GetParentHandle();
 
 				// Search parents for transition property
-				while (TransitionPropertyNode && !TransitionPropertyStruct)
+				while (TransitionPropertyHandle && !TransitionPropertyStruct)
 				{
-					if (const FProperty* ParentProperty = TransitionPropertyNode->GetProperty())
+					if (const FProperty* ParentProperty = TransitionPropertyHandle->GetProperty())
 					{
 						if (const FStructProperty* ParentPropertyStruct = CastField<FStructProperty>(ParentProperty))
 						{
@@ -387,14 +385,15 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeBody(const EExtendabl
 
 					if (!TransitionPropertyStruct)
 					{
-						TransitionPropertyNode = TransitionPropertyNode->GetParentNode();
+						TransitionPropertyHandle = TransitionPropertyHandle->GetParentHandle();
 					}
 				}
 
-				if (TransitionPropertyStruct && TransitionPropertyNode)
+				if (TransitionPropertyStruct && TransitionPropertyHandle)
 				{
 					FStateTreeTransition TransitionValue; 
-					if (PropertyPathHelpers::GetPropertyValue(StateOwningTransition, TransitionPropertyNode->GetPropertyPath(), OUT TransitionValue))
+					FString TransitionPropertyPath(TransitionPropertyHandle->GetPropertyPath());
+					if (PropertyPathHelpers::GetPropertyValue(StateOwningTransition, TransitionPropertyPath, OUT TransitionValue))
 					{
 						return TransitionValue.ID != TransitionID;
 					}

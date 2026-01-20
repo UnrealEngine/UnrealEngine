@@ -63,6 +63,6 @@ struct FDetailFilter
 	TSet<FName> VisibleCategories;
 
 	/** Delegate that determines whether a property should be forced hidden - evaluated on panel refresh */
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldForceHideProperty, const TSharedRef<class FPropertyNode>&);
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldForceHideProperty, const TSharedRef<class IPropertyHandle>&);
 	FShouldForceHideProperty ShouldForceHideProperty;
 };

@@ -2,7 +2,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Editor/PropertyEditor/Private/PropertyNode.h"
 #include "PropertyHandle.h"
 
 class IPropertyTableCell

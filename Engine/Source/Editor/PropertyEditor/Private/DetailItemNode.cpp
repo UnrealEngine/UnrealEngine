@@ -1014,10 +1014,15 @@ void FDetailItemNode::FilterNode(const FDetailFilter& InFilter)
 
 		if (!bForceHidden && InFilter.ShouldForceHideProperty.IsBound())
 		{
-			if (InFilter.ShouldForceHideProperty.Execute(PropertyNodePin.ToSharedRef()))
+			if (Customization.PropertyRow.IsValid())
 			{
-				bForceHidden = true;
+				TSharedPtr<IPropertyHandle> PropertyHandle = Customization.PropertyRow->GetPropertyHandle();
+				if (PropertyHandle.IsValid() && InFilter.ShouldForceHideProperty.Execute(PropertyHandle.ToSharedRef()))
+				{
+					bForceHidden = true;
+				}
 			}
+			
 		}
 
 		if (!bForceHidden)

@@ -12,7 +12,7 @@
 #include "IDetailPropertyExtensionHandler.h"
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
-#include "Editor/PropertyEditor/Private/PropertyNode.h"
+#include "PropertyHandle.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Layout/Visibility.h"
 #include "Modules/ModuleManager.h"
@@ -132,20 +132,20 @@ void SPCGEditorGraphDetailsView::Construct(const FArguments& InArgs)
 	DetailsViewArgs.bHideSelectionTip = true;
 	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
 	// Filter out the graph parameters from the details view
-	DetailsViewArgs.ShouldForceHideProperty = FDetailsViewArgs::FShouldForceHideProperty::CreateLambda(
-	[](const TSharedRef<FPropertyNode>& PropertyNode)
-	{
-		if (const FProperty* Property = PropertyNode->GetProperty())
+	DetailsViewArgs.ShouldForceHideProperty.BindLambda(
+		[](const TSharedRef<IPropertyHandle>& PropertyNode)
 		{
-			if (const FStructProperty* PropertyStruct = CastField<FStructProperty>(Property))
+			if (const FProperty* Property = PropertyNode->GetProperty())
 			{
-				// Explicit because FInstancedPropertyBag holds the Custom DetailsView for the graphs.
-				return PropertyStruct->Struct == FInstancedPropertyBag::StaticStruct() && PropertyStruct->GetOwnerClass() == UPCGGraph::StaticClass();
+				if (const FStructProperty* PropertyStruct = CastField<FStructProperty>(Property))
+				{
+					// Explicit because FInstancedPropertyBag holds the Custom DetailsView for the graphs.
+					return PropertyStruct->Struct == FInstancedPropertyBag::StaticStruct() && PropertyStruct->GetOwnerClass() == UPCGGraph::StaticClass();
+				}
 			}
-		}
 
-		return false;
-	});
+			return false;
+		});
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);

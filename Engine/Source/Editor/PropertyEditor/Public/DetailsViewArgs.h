@@ -15,7 +15,7 @@ class FUICommandList;
 class IClassViewerFilter;
 class FDetailsViewStyleKey;
 class FDetailsViewStyleKeys;
-class FPropertyNode;
+class IPropertyHandle;
 
 enum class EEditDefaultsOnlyNodeVisibility : uint8
 {
@@ -122,9 +122,9 @@ struct FDetailsViewArgs
 	bool bShowSectionSelector : 1;
 	/** If true, loose properties should be shown. */
 	bool bShowLooseProperties : 1;
-
+	
 	/** Delegate that determines whether a property should be forced hidden - evaluated on panel refresh */
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldForceHideProperty, const TSharedRef<FPropertyNode>&);
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldForceHideProperty, const TSharedRef<IPropertyHandle>&);
 	FShouldForceHideProperty ShouldForceHideProperty;
 
 	/** Resolve any UObject* to their IDO counterparts if they exist */
