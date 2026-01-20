@@ -45,5 +45,5 @@ bool USpecularProfileRenderer::CanVisualizeAsset(UObject* Object)
 
 EThumbnailRenderFrequency USpecularProfileRenderer::GetThumbnailRenderFrequency(UObject* Object) const
 {
-	return EThumbnailRenderFrequency::OnAssetSave;
+	return EThumbnailRenderFrequency::OnPropertyChange;
 }

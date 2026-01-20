@@ -178,9 +178,11 @@ class USubsurfaceProfile : public UObject
 
 	//~ Begin UObject Interface
 	virtual void BeginDestroy();
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode);
 	virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+#endif
 
 	// Upgrade parameters from Separable to Burley.
 	virtual void PostLoad();

@@ -541,8 +541,11 @@ void USpecularProfile::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+#if WITH_EDITOR
 void USpecularProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
 	const FSpecularProfileStruct LocalSettings = this->Settings;
 	USpecularProfile* LocalProfile = this;
 	GetRendererModule().InvalidatePathTracedOutput();
@@ -560,6 +563,7 @@ void USpecularProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Prop
 		GSpecularProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings, LocalTextureResource);
 	});
 }
+#endif // WITH_EDITOR
 
 void USpecularProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {

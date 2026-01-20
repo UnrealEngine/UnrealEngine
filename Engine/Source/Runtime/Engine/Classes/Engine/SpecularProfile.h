@@ -82,8 +82,10 @@ class USpecularProfile : public UObject
 
 	//~ Begin UObject Interface
 	virtual void BeginDestroy();
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode);
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+#endif
 	//~ End UObject Interface
 };
 

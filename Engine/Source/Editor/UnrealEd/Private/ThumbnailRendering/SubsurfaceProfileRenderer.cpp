@@ -47,5 +47,5 @@ bool USubsurfaceProfileRenderer::CanVisualizeAsset(UObject* Object)
 
 EThumbnailRenderFrequency USubsurfaceProfileRenderer::GetThumbnailRenderFrequency(UObject* Object) const
 {
-	return EThumbnailRenderFrequency::OnAssetSave;
+	return EThumbnailRenderFrequency::OnPropertyChange;
 }

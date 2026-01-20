@@ -824,8 +824,11 @@ void USubsurfaceProfile::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+#if WITH_EDITOR
 void USubsurfaceProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
 	const FSubsurfaceProfileStruct SettingsLocal = this->Settings;
 	USubsurfaceProfile* Profile = this;
 	GetRendererModule().InvalidatePathTracedOutput();
@@ -836,6 +839,7 @@ void USubsurfaceProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Pr
 			GSubsurfaceProfileTextureObject.UpdateProfile(SettingsLocal, Profile);
 		});
 }
+#endif // WITH_EDITOR
 
 void USubsurfaceProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {

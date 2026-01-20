@@ -488,8 +488,11 @@ void UToonProfile::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+#if WITH_EDITOR
 void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
 	const FToonProfileStruct LocalSettings = this->Settings;
 	UToonProfile* LocalProfile = this;
 	GetRendererModule().InvalidatePathTracedOutput();
@@ -501,6 +504,7 @@ void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Property
 		GToonProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings);
 	});
 }
+#endif // WITH_EDITOR
 
 void UToonProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {

@@ -53,5 +53,5 @@ bool UToonProfileRenderer::CanVisualizeAsset(UObject* Object)
 
 EThumbnailRenderFrequency UToonProfileRenderer::GetThumbnailRenderFrequency(UObject* Object) const
 {
-	return EThumbnailRenderFrequency::OnAssetSave;
+	return EThumbnailRenderFrequency::OnPropertyChange;
 }
