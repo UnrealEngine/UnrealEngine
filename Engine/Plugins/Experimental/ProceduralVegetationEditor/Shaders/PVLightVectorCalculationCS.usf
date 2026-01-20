@@ -19,6 +19,8 @@ struct PVPointLightVectorData
 	float3 LightSubOptimalDirection;
 };
 
+uint MaxBounce;
+uint NumRays;
 StructuredBuffer<PVLightDetectionData> LightDetectionData;
 StructuredBuffer<float3> Rays;
 RWStructuredBuffer<PVPointLightVectorData> PointLightVectorData;
@@ -26,19 +28,20 @@ RWStructuredBuffer<PVPointLightVectorData> PointLightVectorData;
 [numthreads(1,1,1)]
 void MainCS(uint3 DTid : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID, uint3 Gid : SV_GroupID)
 {
-	int NumRays = 64;
 	float MaxLight = -1.0f;
 	float TotalLight = 0.0f;
-	float3 LightOptimalDirection = float3(0,0,1);
+	float3 LightOptimalDirection = float3(0,0,0);
 	float3 LightSubOptimalDirection = float3(0,0,0);
 	int NumSubOptimalDirections = 0;
 	float OptimalDot = 0.0f;
+	bool isInside = false;
+	float AverageLight = 0.674108;
 	
 	for (int r =0 ; r < NumRays; r++)
 	{
 		int LightDetectionDataIndex = (DTid.x * NumRays) + r;
 		float LightValue = LightDetectionData[LightDetectionDataIndex].LightValue;
-		float3 RayDirection = Rays[r];//LightDetectionData[LightDetectionDataIndex].Direction;
+		float3 RayDirection = LightDetectionData[LightDetectionDataIndex].Direction;
 		float Dot = dot(float3(0,0,1), RayDirection);
 		TotalLight += clamp(LightValue, 0.0f, 1.0f);
 		if (LightValue >= MaxLight && Dot > OptimalDot)
@@ -46,11 +49,20 @@ void MainCS(uint3 DTid : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID, uin
 			OptimalDot = Dot;
 			MaxLight = LightValue;
 			LightOptimalDirection = RayDirection;
+			if (LightDetectionData[LightDetectionDataIndex].Hits == MaxBounce)
+			{
+				isInside = true;
+				LightOptimalDirection = -LightOptimalDirection;
+			}
+			else
+			{
+				isInside = false;
+			}
 		}
 
 		if (LightDetectionData[LightDetectionDataIndex].Hits > 0)
 		{
-			LightSubOptimalDirection += -RayDirection;
+			LightSubOptimalDirection += -Rays[r];//RayDirection;
 			NumSubOptimalDirections++;
 		}
 	}
@@ -71,7 +83,7 @@ void MainCS(uint3 DTid : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID, uin
 	LightSubOptimalDirection = normalize(LightSubOptimalDirection);
 
 	float AvailableLight = TotalLight / NumRays;
-	AvailableLight = lerp(0,1, AvailableLight / 0.674108);
+	AvailableLight = isInside ? 0.0 : lerp(0,1, AvailableLight / AverageLight);
 	
 	PointLightVectorData[DTid.x].LightAvailable = AvailableLight;
 	PointLightVectorData[DTid.x].LightOptimalDirection = LightOptimalDirection;

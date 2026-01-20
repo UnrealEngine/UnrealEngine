@@ -113,17 +113,20 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 				RenderMap[RenderType].Execute(Collection, InOutParams, Bounds);
 			}
 		}
- 
-		if (const UPVObjectInteractionSettings* ObjectAvoidanceSettings = Cast<UPVObjectInteractionSettings>(WeakSettings))
+
+		if (const UPVBaseSettings* PVBaseSettings = Cast<UPVBaseSettings>(WeakSettings))
 		{
-			for (const auto& Collider : ObjectAvoidanceSettings->ObjectInteractionSettings.Colliders)
+			for (const auto& ViewportObject : PVBaseSettings->GetViewportObjects())
 			{
-				TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
-				StaticMeshComponent->SetStaticMesh(Collider.Mesh.LoadSynchronous());
-				StaticMeshComponent->UpdateBounds();
- 
-				InOutParams.ManagedResources.Add(StaticMeshComponent);
-				InOutParams.Scene->AddComponent(StaticMeshComponent, Collider.Transform);
+				if (UStaticMesh* Mesh = Cast<UStaticMesh>(ViewportObject.Key))
+				{
+					TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+					StaticMeshComponent->SetStaticMesh(Mesh);
+					StaticMeshComponent->UpdateBounds();
+
+					InOutParams.ManagedResources.Add(StaticMeshComponent);
+					InOutParams.Scene->AddComponent(StaticMeshComponent, ViewportObject.Value);
+				}
 			}
 		}
  

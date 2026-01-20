@@ -7,6 +7,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSeedGenerator.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Engine/StaticMesh.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerSettings"
 
@@ -22,6 +23,17 @@ FText UPVGrowerSettings::GetNodeTooltipText() const
 		"This node simulates the growth of plant and generate the growth data."
 		"\n\nPress Ctrl + L to lock/unlock node output"
 	);
+}
+
+TMap<UObject*, FTransform> UPVGrowerSettings::GetViewportObjects() const
+{
+	TMap<UObject*, FTransform> ViewportObjects;
+	for (auto Item : Grower.ColliderSettings)
+	{
+		ViewportObjects.Add(Item.Mesh.Get(), Item.Transform);
+	}
+
+	return ViewportObjects;
 }
 #endif
 

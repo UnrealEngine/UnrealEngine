@@ -7,8 +7,10 @@
 #include "PVGrowerData.h"
 #include "PVLightDetection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Nodes/PVObjectInteractionSettings.h"
 #include "PVGrower.generated.h"
 
+struct FPVColliderMeshData;
 struct FPVSeedPoint;
 struct FPVPointGravityAttribute;
 
@@ -81,6 +83,9 @@ public:
 	UPROPERTY()
 	FPVGuideParams GuideSettings;
 
+	UPROPERTY(EditAnywhere , Category = "Grower")
+	TArray<FPVColliderParams> ColliderSettings; 
+
 public:
 	void Grow(const FPVSeedPoint& SeedPoint, FManagedArrayCollection& Collection) const;
 	
@@ -102,11 +107,13 @@ public:
 
 	UPVGrowerPrimitive* InitializePrimitiveFromSeed(const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton) const;
 
-	void ExecuteGrowthCycle(uint32 Cycle, UPVGrowerData* Skeleton) const;
+	void ExecuteGrowthCycle(uint32 Cycle, UPVGrowerData* Skeleton, FPVColliderMeshData& ColliderMeshData) const;
 	
 	void UpdateAge(UPVGrowerData* Skeleton) const;
 	
 	void DetectLight(UPVGrowerData* Skeleton) const;
+
+	void DetectLight(UPVGrowerData* Skeleton, FPVColliderMeshData& ColliderMeshData) const;
 	
 	void ProcessPointLightData(UPVGrowerData* Skeleton, const TArray<FPVPointLightVectorData>& PointLightData) const;
 

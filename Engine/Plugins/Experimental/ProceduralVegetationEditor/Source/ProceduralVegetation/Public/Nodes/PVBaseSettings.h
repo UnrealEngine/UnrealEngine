@@ -22,6 +22,7 @@ public:
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const { return TArray<EPVRenderType>(); }
 	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const { return GetDefaultRenderType(); }
 	virtual TArray<EPVRenderType> GetCurrentRenderTypes() const { return CurrentRenderType; }
+	virtual TMap<UObject*, FTransform> GetViewportObjects() const { return TMap<UObject*, FTransform>(); }
 	virtual void SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes);
 	
 	FPVDebugSettings GetDebugVisualizationSettings() const { return DebugVisualizationSettings; }

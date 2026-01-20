@@ -3,7 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHIFwd.h"
+#include "Facades/PVPointFacade.h"
+#include "Facades/PVBranchFacade.h"
+#include "Facades/PVFoliageFacade.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
 #include "PVGrowerData.h"
+#include "Nodes/PVObjectInteractionSettings.h"
 #include "PVLightDetection.generated.h"
 
 UENUM(BlueprintType)
@@ -51,6 +57,23 @@ struct FPVPointLightVectorData
 	FVector3f LightSubOptimalDirection;
 };
 
+struct FPVMeshTransformData
+{
+	FMatrix44f Transform;
+	int32 StartVertex;
+	int32 EndVertex;
+	int32 StartIndex;
+	int32 EndIndex;
+};
+
+struct FPVColliderMeshData
+{
+	TArray<FVector3f> Vertices;
+	TArray<uint32> Indices;
+
+	TArray<FPVMeshTransformData> Transforms;
+};
+
 struct FPVLightDetection
 {
 	static TArray<FVector3f> GetApicalRayArray();
@@ -58,8 +81,10 @@ struct FPVLightDetection
 	static TArray<FPVCollisionData> BuildPVCollisionDataSkeleton(const UPVGrowerData* Skeleton);
 
 	static TArray<FPVRaycastOrigin> BuildPVRayOriginData(const UPVGrowerData* Skeleton);
+
+	static void BuildPVCollisionData(const TArray<FPVColliderParams>& Colliders, FPVColliderMeshData& MeshColliderData);
 	
-	static TArray<FPVPointLightVectorData> ExecuteLightDetection(const TArray<FPVCollisionData>& CollisionData, const TArray<FPVRaycastOrigin>& RaycastOrigins);
+	static TArray<FPVPointLightVectorData> ExecuteLightDetection(TArray<FPVCollisionData> CollisionData, TArray<FPVRaycastOrigin> RaycastOrigins, FPVColliderMeshData& MeshColliderData);
 
 	static void PrintLightDetectionData(TArray<FPVLightDetectionData> LightDetectionData);
 

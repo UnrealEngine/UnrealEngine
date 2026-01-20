@@ -3,10 +3,24 @@
 #include "Nodes/PVObjectInteractionSettings.h"
 
 #include "DataTypes/PVGrowthData.h"
+#include "Engine/StaticMesh.h"
 
 #include "Helpers/PVUtilities.h"
 
 #include "Implementations/PVObjectInteraction.h"
+
+#if WITH_EDITOR
+TMap<UObject*, FTransform> UPVObjectInteractionSettings::GetViewportObjects() const
+{
+	TMap<UObject*, FTransform> ViewportObjects;
+	for (auto& Item : ObjectInteractionSettings.Colliders)
+	{
+		ViewportObjects.Add(Item.Mesh.Get(), Item.Transform);
+	}
+
+	return ViewportObjects;
+}
+#endif
 
 FPCGDataTypeIdentifier UPVObjectInteractionSettings::GetInputPinTypeIdentifier() const
 {

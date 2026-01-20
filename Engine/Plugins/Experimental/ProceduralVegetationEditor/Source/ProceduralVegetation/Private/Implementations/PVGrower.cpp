@@ -184,10 +184,13 @@ void FPVGrower::InitializeGrowth(const FPVSeedPoint& SeedPoint, UPVGrowerData* S
 
 void FPVGrower::IterateGrowthCycles(UPVGrowerData* Skeleton) const
 {
+	FPVColliderMeshData ColliderMeshData;
+	FPVLightDetection::BuildPVCollisionData(ColliderSettings, ColliderMeshData);
+	
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::IterateGrowthCycles);
 	for (uint32 Cycle = 0; Cycle < GrowthCycles; Cycle++)
 	{
-		ExecuteGrowthCycle(Cycle, Skeleton);
+		ExecuteGrowthCycle(Cycle, Skeleton, ColliderMeshData);
 	}
 }
 
@@ -289,11 +292,11 @@ UPVGrowerPrimitive* FPVGrower::InitializePrimitiveFromSeed(const FPVSeedPoint& S
 	return Primitive;
 }
 
-void FPVGrower::ExecuteGrowthCycle(uint32 Cycle, UPVGrowerData* Skeleton) const
+void FPVGrower::ExecuteGrowthCycle(uint32 Cycle, UPVGrowerData* Skeleton, FPVColliderMeshData& ColliderMeshData) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::ExecuteGrowthCycle);
 	UpdateAge(Skeleton);
-	DetectLight(Skeleton);
+	DetectLight(Skeleton, ColliderMeshData);
 	CreateSprout(Cycle, Skeleton);
 }
 
@@ -307,10 +310,10 @@ void FPVGrower::UpdateAge(UPVGrowerData* Skeleton) const
 	}
 }
 
-void FPVGrower::DetectLight(UPVGrowerData* Skeleton) const
+void FPVGrower::DetectLight(UPVGrowerData* Skeleton, FPVColliderMeshData& ColliderMeshData) const
 {
 	TArray<FPVPointLightVectorData> PointLightData = FPVLightDetection::ExecuteLightDetection(FPVLightDetection::BuildPVCollisionDataSkeleton(Skeleton),
-		FPVLightDetection::BuildPVRayOriginData(Skeleton));
+		FPVLightDetection::BuildPVRayOriginData(Skeleton), ColliderMeshData);
 
 	if (!PointLightData.IsEmpty())
 	{

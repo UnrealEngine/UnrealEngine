@@ -4,7 +4,6 @@
 
 #include "MeshDescriptionAdapter.h"
 #include "RenderingThread.h"
-#include "Containers/DynamicRHIResourceArray.h"
 #include "Runtime/RHICore/Internal/RHICoreResourceCollection.h"
 #include "PVLightDetectionCS.h"
 #include "RenderGraphUtils.h"
@@ -18,29 +17,22 @@ IMPLEMENT_GLOBAL_SHADER(FPVLightVectorCalculationCS, "/Plugins/Experimental/Proc
 
 TArray<FVector3f> FPVLightDetection::GetApicalRayArray()
 {
-	TArray<FVector3f> ApicalRays =
+	static TArray<FVector3f> ApicalRays =
 	{
-		{-2.84143e-8, 1.0, -1.40031e-9}, {0.234507, 0.982423, 0.114193}, {-0.305524, 0.981009, 0.0235983}, {0.00739088, 0.9323, 0.424973}, {-0.317116, 0.902587, -0.389863},
-	   {0.149854, 0.90468, -0.528508}, {0.606845, 0.826982, -0.207917}, {-0.404097, 0.755625, 0.623729}, {0.492474, 0.808317, 0.354341}, {-0.639645, 0.78914, 0.0519751},
-	   {-0.247094, 0.684462, -0.752495}, {0.652055, 0.566125, 0.594714}, {0.351819, 0.573025, 0.797601}, {0.00147185, 0.65508, 0.785973}, {-0.74921, 0.557625, 0.497099},
-	   {-0.751355, 0.603212, -0.365035}, {0.418768, 0.617841, -0.713289}, {0.872889, 0.502171, 0.252431}, {-0.966985, 0.355526, 0.0907287}, {0.785918, 0.45183, -0.456201},
-	   {0.929777, 0.430619, -0.0727426}, {-0.0424619, 0.173671, 1.04075}, {-0.476119, 0.255286, 0.894721}, {-0.879871, 0.308392, -0.41078}, {-0.588844, 0.268149, -0.814759},
-	   {-0.287579, 0.272879, -0.953623}, {0.122043, 0.265045, -0.998882}, {0.605764, 0.239487, -0.800053}, {0.746444, 0.107898, 0.739372}, {0.959235, 0.048922, -0.418556},
-	   {1.00368, 0.0646386, 0.129782}, {0.499379, -0.123444, 0.930634}, {-0.861201, 0.0203667, 0.57548}, {-1.02923, -0.00512988, -0.156867}, {-0.821102, -0.0101089, -0.645414},
-	   {-1.00156, -0.203205, 0.242109}, {0.898769, -0.253771, 0.422095}, {0.125841, -0.286825, 0.985105}, {-0.486041, -0.130751, 0.889624}, {-0.397868, -0.270558, -0.926287},
-	   {-0.0784483, -0.318154, -0.996366}, {0.306366, -0.254201, -0.951752}, {0.67136, -0.231252, -0.753999}, {1.00567, -0.250912, 0.0428265}, {-0.932872, -0.435971, -0.156542},
-	   {-0.38234, -0.443661, 0.865618}, {0.600538, -0.545646, 0.66739}, {-0.720414, -0.481888, 0.550412}, {-0.728051, -0.384338, -0.599793}, {0.806914, -0.554144, -0.378309},
-	   {0.767476, -0.659601, 0.163515}, {0.0763147, -0.801055, 0.694541}, {-0.612633, -0.774136, 0.339384}, {-0.589258, -0.71389, -0.46293}, {-0.315536, -0.733484, -0.675672},
-	   {0.29348, -0.714709, -0.697025}, {0.483263, -0.903892, 0.290497}, {-0.228362, -0.766045, 0.626725}, {-0.582414, -0.885318, -0.0466}, {0.204627, -0.873935, -0.49566},
-	   {0.337001, -0.948781, -0.219798}, {-0.19544, -0.979539, -0.260404}, {-0.10889, -0.987461, 0.227743}, {1.52086e-7, -1.0, 1.37666e-8}
+		{-2.84143e-8, -1.40031e-9, 1.0}, {0.234507, 0.114193, 0.982423}, {-0.305524, 0.0235983, 0.981009}, {0.00739088, 0.424973, 0.9323}, {-0.317116, -0.389863, 0.902587},
+	   {0.149854, -0.528508, 0.90468}, {0.606845, -0.207917, 0.826982}, {-0.404097, 0.623729, 0.755625}, {0.492474, 0.354341, 0.808317}, {-0.639645, 0.0519751, 0.78914},
+	   {-0.247094, -0.752495, 0.684462}, {0.652055, 0.594714, 0.566125}, {0.351819, 0.797601, 0.573025}, {0.00147185, 0.785973, 0.65508}, {-0.74921, 0.497099, 0.557625},
+	   {-0.751355, -0.365035, 0.603212}, {0.418768, -0.713289, 0.617841}, {0.872889, 0.252431, 0.502171}, {-0.966985, 0.0907287, 0.355526}, {0.785918, -0.456201, 0.45183},
+	   {0.929777, -0.0727426, 0.430619}, {-0.0424619, 1.04075, 0.173671}, {-0.476119, 0.894721, 0.255286}, {-0.879871, -0.41078, 0.308392}, {-0.588844, -0.814759, 0.268149},
+	   {-0.287579, -0.953623, 0.272879}, {0.122043, -0.998882, 0.265045}, {0.605764, -0.800053, 0.239487}, {0.746444, 0.739372, 0.107898}, {0.959235, -0.418556, 0.048922},
+	   {1.00368, 0.129782, 0.0646386}, {0.499379, 0.930634, -0.123444}, {-0.861201, 0.57548, 0.0203667}, {-1.02923, -0.156867, -0.00512988}, {-0.821102, -0.645414, -0.0101089},
+	   {-1.00156, 0.242109, -0.203205}, {0.898769, 0.422095, -0.253771}, {0.125841, 0.985105, -0.286825}, {-0.486041, 0.889624, -0.130751}, {-0.397868, -0.926287, -0.270558},
+	   {-0.0784483, -0.996366, -0.318154}, {0.306366, -0.951752, -0.254201}, {0.67136, -0.753999, -0.231252}, {1.00567, 0.0428265, -0.250912}, {-0.932872, -0.156542, -0.435971},
+	   {-0.38234, 0.865618, -0.443661}, {0.600538, 0.66739, -0.545646}, {-0.720414, 0.550412, -0.481888}, {-0.728051, -0.599793, -0.384338}, {0.806914, -0.378309, -0.554144},
+	   {0.767476, 0.163515, -0.659601}, {0.0763147, 0.694541, -0.801055}, {-0.612633, 0.339384, -0.774136}, {-0.589258, -0.46293, -0.71389}, {-0.315536, -0.675672, -0.733484},
+	   {0.29348, -0.697025, -0.714709}, {0.483263, 0.290497, -0.903892}, {-0.228362, 0.626725, -0.766045}, {-0.582414, -0.0466, -0.885318}, {0.204627, -0.49566, -0.873935},
+	   {0.337001, -0.219798, -0.948781}, {-0.19544, -0.260404, -0.979539}, {-0.10889, 0.227743, -0.987461}, {1.52086e-7, 1.37666e-8, -1.0}
 	};
-
-	for (FVector3f& Ray : ApicalRays)
-	{
-		float Z = Ray.Z;
-		Ray.Z = Ray.Y;
-		Ray.Y = Z;
-	}
 
 	return ApicalRays;
 }
@@ -58,7 +50,7 @@ TArray<FPVCollisionData> FPVLightDetection::BuildPVCollisionDataSkeleton(const U
 			
 			FPVCollisionData Data;
 			Data.Type = 1;
-			Data.ApicalRay = 0;
+			Data.ApicalRay = 1;
 			Data.PointNumber = Point->Bud.BudNumber;
 			Data.BranchNumber = Primitive->BranchNumber;
 			Data.Position = FVector3f(Point->Position) * 100;
@@ -93,9 +85,48 @@ TArray<FPVRaycastOrigin> FPVLightDetection::BuildPVRayOriginData(const UPVGrower
 	return RayOriginData;
 }
 
-TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(const TArray<FPVCollisionData>& CollisionData,const TArray<FPVRaycastOrigin>& RaycastOrigins)
+void FPVLightDetection::BuildPVCollisionData(const TArray<FPVColliderParams>& Colliders, FPVColliderMeshData& MeshColliderData)
 {
-	if (RaycastOrigins.IsEmpty())
+	for (auto& Collider : Colliders)
+	{
+		const UStaticMesh* ColliderMesh = Collider.Mesh.LoadSynchronous();
+		if (!ColliderMesh)
+		{
+			continue;
+		}
+
+		if (ColliderMesh->GetRenderData() && ColliderMesh->GetRenderData()->LODResources.IsValidIndex(0))
+		{
+			const FStaticMeshLODResources& Lod= ColliderMesh->GetRenderData()->LODResources[0];
+
+			FPVMeshTransformData TransformData = FPVMeshTransformData();
+			TransformData.Transform = FMatrix44f(Collider.Transform.ToMatrixWithScale());
+			TransformData.StartVertex = MeshColliderData.Vertices.Num();
+			TransformData.StartIndex = MeshColliderData.Indices.Num();
+		
+			MeshColliderData.Vertices.Reserve(MeshColliderData.Vertices.Num() + Lod.GetNumVertices());
+			MeshColliderData.Indices.Reserve(MeshColliderData.Indices.Num() + Lod.IndexBuffer.GetNumIndices());
+		
+			for (int i=0; i< Lod.GetNumVertices(); i++)
+			{
+				MeshColliderData.Vertices.Add(Lod.VertexBuffers.PositionVertexBuffer.VertexPosition(i));
+			}
+
+			for (int i=0; i< Lod.IndexBuffer.GetNumIndices(); i++)
+			{
+				MeshColliderData.Indices.Add(Lod.IndexBuffer.GetIndex(i));
+			}
+
+			TransformData.EndVertex = MeshColliderData.Vertices.Num();
+			TransformData.EndIndex = MeshColliderData.Indices.Num();
+			MeshColliderData.Transforms.Add(TransformData);
+		}
+	}
+}
+
+TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<FPVCollisionData> CollisionData, TArray<FPVRaycastOrigin> RaycastOrigins, FPVColliderMeshData& MeshColliderData)
+{
+	if (RaycastOrigins.Num() <= 0)
 	{
 		return TArray<FPVPointLightVectorData>();
 	}
@@ -111,7 +142,7 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(const T
 	FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
 
 	ENQUEUE_RENDER_COMMAND(RunNeuralNetwork)
-	([ &CollisionData, Signal, &LightDetectionData, &Rays , &RaycastOrigins, &PointLightVectorData](FRHICommandListImmediate& RHICmdList){
+	([ &CollisionData, Signal, &LightDetectionData, &Rays , &RaycastOrigins, &PointLightVectorData, &MeshColliderData](FRHICommandListImmediate& RHICmdList){
 
 		FRDGBuilder GraphBuilder(RHICmdList);
 
@@ -123,14 +154,32 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(const T
 
 		FRDGBufferRef RDGRaysBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Rays"), sizeof(FVector3f),
 			Rays.Num(), Rays.GetData(), sizeof(FVector3f)* Rays.Num());
+
+		FRDGBufferRef RDGVerticesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Vertices"), sizeof(FVector3f),
+			MeshColliderData.Vertices.Num(), MeshColliderData.Vertices.GetData(), sizeof(FVector3f)* MeshColliderData.Vertices.Num());
+
+		FRDGBufferRef RDGIndicesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Indices"), sizeof(uint32),
+			MeshColliderData.Indices.Num(), MeshColliderData.Indices.GetData(), sizeof(uint32)* MeshColliderData.Indices.Num());
+
+		FRDGBufferRef RDGTransformsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Transforms"), sizeof(FPVMeshTransformData),
+			MeshColliderData.Transforms.Num(), MeshColliderData.Transforms.GetData(), sizeof(FPVMeshTransformData)* MeshColliderData.Transforms.Num());
 			
 		FRDGBufferRef RDGLightDetectionData = CreateStructuredBuffer(GraphBuilder, TEXT("LightDetectionData"), sizeof(FPVLightDetectionData),
 			LightDetectionData.Num(), LightDetectionData.GetData(), sizeof(FPVLightDetectionData)* LightDetectionData.Num());
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(RDGLightDetectionData), 0u);
 
+		constexpr int MaxBounce = 3;
+			
 		FPVLightDetectionCS::FParameters* Params = GraphBuilder.AllocParameters<FPVLightDetectionCS::FParameters>();
 		Params->NumCollisionData = CollisionData.Num();
+		Params->MaxBounce = MaxBounce;
+		Params->NumIndices = MeshColliderData.Indices.Num();
+		Params->NumVertices = MeshColliderData.Vertices.Num();
+		Params->NumMeshTransforms = MeshColliderData.Transforms.Num();
+		Params->ColliderMeshVertices = GraphBuilder.CreateSRV(RDGVerticesBuffer);
+		Params->ColliderMeshIndices = GraphBuilder.CreateSRV(RDGIndicesBuffer);
+		Params->MeshTransforms = GraphBuilder.CreateSRV(RDGTransformsBuffer);
 		Params->CollisionData = GraphBuilder.CreateSRV(RDGCollisionDataBuffer);
 		Params->RaycastOrigins = GraphBuilder.CreateSRV(RDGRaycastOriginsBuffer);
 		Params->Rays = GraphBuilder.CreateSRV(RDGRaysBuffer);
@@ -138,6 +187,7 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(const T
 
 		TShaderMapRef<FPVLightDetectionCS> LightDetectionCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
+		//FIntVector DispatchCount(FMath::DivideAndRoundDown(CollisionData.Num(), 64),1,1);
 		FIntVector DispatchCount(RaycastOrigins.Num(),1,1);
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVLightDetection"), LightDetectionCS, Params, DispatchCount);
 			
@@ -147,11 +197,14 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(const T
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(RDGPointLightVectorData), 0u);
 			
 		FPVLightVectorCalculationCS::FParameters* Params2 = GraphBuilder.AllocParameters<FPVLightVectorCalculationCS::FParameters>();
+		Params2->MaxBounce = MaxBounce;
+		Params2->NumRays = Rays.Num();
 		Params2->LightDetectionData = GraphBuilder.CreateSRV(RDGLightDetectionData);
 		Params2->Rays = GraphBuilder.CreateSRV(RDGRaysBuffer);
 		Params2->PointLightVectorData = GraphBuilder.CreateUAV(RDGPointLightVectorData);
 		TShaderMapRef<FPVLightVectorCalculationCS> LightVectorCalculationCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
+		//FIntVector DispatchCount(FMath::DivideAndRoundDown(CollisionData.Num(), 64),1,1);
 		FIntVector DispatchCount2(PointLightVectorData.Num(),1,1);
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVightVectorCalculation"), LightVectorCalculationCS, Params2, DispatchCount2);
 
@@ -176,10 +229,8 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(const T
 	Signal->Wait();
 	FPlatformProcess::ReturnSynchEventToPool(Signal);
 	
-	/*
-		PrintLightDetectionData(LightDetectionData);
-		PrintPointLightVectorData(PointLightVectorData);
-	*/
+	//PrintLightDetectionData(LightDetectionData);
+	//PrintPointLightVectorData(PointLightVectorData);
 
 	return PointLightVectorData;
 }

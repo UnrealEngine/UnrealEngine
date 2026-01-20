@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "/Engine/Public/Platform.ush"
 
-#define COLLISION_MAX_DISTANCE 10000.0f
+#define COLLISION_MAX_DISTANCE 999999
 #define COLLISION_TYPE_CARD 0
 #define COLLISION_TYPE_CYLINDER 1
 #define EPSILON 1e-6
@@ -34,11 +34,139 @@ struct PVLightDetectionData
 	int FaliureType;
 };
 
+struct PVMeshTransformData
+{
+	float4x4 Transform;
+	int StartVertex;
+	int EndVertex;
+	int StartIndex;
+	int EndIndex;
+};
+
 uint NumCollisionData;
+uint MaxBounce;
+uint NumMeshTransforms;
+uint NumVertices;
+uint NumIndices;
 StructuredBuffer<PVRaycastOrigin> RaycastOrigins;
 StructuredBuffer<PVCollisionData> CollisionData;
 StructuredBuffer<float3> Rays;
+StructuredBuffer<PVMeshTransformData> MeshTransforms;
+StructuredBuffer<float3> ColliderMeshVertices;
+StructuredBuffer<uint> ColliderMeshIndices;
 RWStructuredBuffer<PVLightDetectionData> LightDetectionData;
+
+int GetTransformIndex(int Index)
+{
+	for (int i=0; i < NumMeshTransforms; i++)
+	{
+		if (Index >= MeshTransforms[i].StartIndex && Index < MeshTransforms[i].EndIndex)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+//This function is the HLSL translation of FindIntersection in IterRay3Triangle3.h
+bool RayTriangleHit(float3 RayOrigin, float3 RayDir, float3 Vert0, float3 Vert1, float3 Vert2, out float t, out float3 HitPos, out float3 HitNormal)
+{
+	// Compute the offset origin, edges, and normal.
+	float3 Diff = RayOrigin - Vert0;
+	float3 Edge1 = Vert1 - Vert0;
+	float3 Edge2 = Vert2 - Vert0;
+	float3 Normal = cross(Edge1,Edge2);
+
+	// Solve Q + t*D = b1*E1 + b2*E2 (Q = kDiff, D = ray direction,
+	// E1 = kEdge1, E2 = kEdge2, N = Cross(E1,E2)) by
+	//   |Dot(D,N)|*b1 = sign(Dot(D,N))*Dot(D,Cross(Q,E2))
+	//   |Dot(D,N)|*b2 = sign(Dot(D,N))*Dot(D,Cross(E1,Q))
+	//   |Dot(D,N)|*t = -sign(Dot(D,N))*Dot(Q,N)
+	float DdN = dot(RayDir, Normal);
+	float Sign;
+	if (DdN > EPSILON)
+	{
+		Sign = 1.0;
+	}
+	else if (DdN < -EPSILON)
+	{
+		Sign = -1.0;
+		DdN = -DdN;
+	}
+	else
+	{
+		// Ray and triangle are parallel, call it a "no intersection"
+		// even if the ray does intersect.
+		return false;
+	}
+
+	float DdQxE2 = Sign * dot(RayDir, cross(Diff, Edge2));
+	if (DdQxE2 >= 0.0)
+	{
+		float DdE1xQ = Sign * dot(RayDir, cross(Edge1, Diff));
+		if (DdE1xQ >= 0.0)
+		{
+			if (DdQxE2 + DdE1xQ <= DdN)
+			{
+				// Line intersects triangle, check if ray does.
+				float QdN = -Sign * dot(Diff, Normal);
+				if (QdN >= 0.0)
+				{
+					// Ray intersects triangle.
+					float Inv = (1.0) / DdN;
+					t = QdN * Inv;
+					HitNormal = Normal;
+					HitPos = RayOrigin + (t * RayDir);
+					/*OutTriangleBaryCoords.Y = DdQxE2 * Inv;
+					OutTriangleBaryCoords.Z = DdE1xQ * Inv;
+					OutTriangleBaryCoords.X = (Real)1 - OutTriangleBaryCoords.Y - OutTriangleBaryCoords.Z;
+					OutIntersectionType = EIntersectionType::Point;*/
+					return true;
+				}
+				// else: t < 0, no intersection
+			}
+			// else: b1+b2 > 1, no intersection
+		}
+		// else: b2 < 0, no intersection
+	}
+	// else: b1 < 0, no intersection
+
+	//OutIntersectionType = EIntersectionType::Empty;
+	return false;
+}
+
+bool RayMeshHit(float3 RayOrigin, float3 RayDir, out float tOut, out float3 HitPos, out float3 HitNormal)
+{
+	tOut = COLLISION_MAX_DISTANCE;
+	HitNormal = float3(0,0,0);
+	bool bHit = false;
+	for (uint i=0; i < NumIndices; i+=3)
+	{
+		PVMeshTransformData TransformData = MeshTransforms[GetTransformIndex(i)];
+		uint TriIndex1 =  ColliderMeshIndices[ i + 0];
+		uint TriIndex2 =  ColliderMeshIndices[ i + 1];
+		uint TriIndex3 =  ColliderMeshIndices[ i + 2];
+
+		float3 Vert0 = mul(float4(ColliderMeshVertices[TransformData.StartVertex + TriIndex1], 1.0f), TransformData.Transform).xyz;
+		float3 Vert1 = mul(float4(ColliderMeshVertices[TransformData.StartVertex + TriIndex2], 1.0f), TransformData.Transform).xyz;
+		float3 Vert2 = mul(float4(ColliderMeshVertices[TransformData.StartVertex + TriIndex3], 1.0f), TransformData.Transform).xyz;
+
+		float t = 0;
+		float3 Normal = float3(0,0,0);
+		
+		bool bHitLocal = RayTriangleHit(RayOrigin, RayDir, Vert0, Vert1, Vert2, t, HitPos, Normal);
+		
+		if(bHitLocal && t < tOut)
+		{
+			tOut = t;
+			HitNormal = normalize(Normal);
+			bHit = true;
+		}
+	}
+
+	return bHit;
+}
 
 bool RayCylinderHit(float3 RayOrigin, float3 RayDirection, PVCollisionData Data, out float t, out float3 Normal, out int FalureType)
 {
@@ -48,6 +176,8 @@ bool RayCylinderHit(float3 RayOrigin, float3 RayDirection, PVCollisionData Data,
 
 	float3 AB = PB - PA;
 	float3 AO = RayOrigin - PA;
+
+	float3 ABDirection = AB;
 
 	float ABDotAB = dot(AB,AB);
 	float ABDotRayDirection = dot(AB,RayDirection);
@@ -95,7 +225,8 @@ bool RayHit(float3 RayOrigin,int RayBranchNumber, float3 RayDirection, out float
 {
 	tOut = COLLISION_MAX_DISTANCE;
 	bool Hit = false;
-	
+
+	//Check the ray hits with trunk
 	for(uint i=0;i<NumCollisionData;i++)
 	{
 		if (RayBranchNumber == CollisionData[i].BranchNumber)
@@ -106,9 +237,9 @@ bool RayHit(float3 RayOrigin,int RayBranchNumber, float3 RayDirection, out float
 		float t = 0;
 		float3 Normal = float3(0,0,0);
 		
-		bool HitLocal = RayCylinderHit(RayOrigin, RayDirection, CollisionData[i], t, Normal, FalureType);	
+		bool HitCylinder = RayCylinderHit(RayOrigin, RayDirection, CollisionData[i], t, Normal, FalureType);	
 
-		if(HitLocal && t < tOut)
+		if(HitCylinder && t < tOut)
 		{
 			tOut = t;
 			NormalOut = Normal;
@@ -117,6 +248,19 @@ bool RayHit(float3 RayOrigin,int RayBranchNumber, float3 RayDirection, out float
 		}
 	}
 
+	float t2 = COLLISION_MAX_DISTANCE;
+	float3 Normal = float3(0,0,0);
+	float3 HitPosition;
+
+	//check the ray hits with collider meshes
+	bool HitMesh = RayMeshHit(RayOrigin, RayDirection, t2,HitPosition, Normal);
+	if (HitMesh && t2 < tOut)
+	{
+		tOut = t2;
+		NormalOut = normalize(Normal);
+		Hit = true;
+	}
+	
 	return Hit;
 }
 
@@ -126,23 +270,23 @@ void MainCS(uint3 DTid : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID, uin
 	LightDetectionData[DTid.x].PointNumber = RaycastOrigins[Gid.x].PointNumber;
 	LightDetectionData[DTid.x].RayNumber = GTid.x;
 
-	float3 Normal;
+	float3 Normal = float3(0,0,0);
 	float3 RayPos = RaycastOrigins[Gid.x].Position;
 	int RayBranchNumber = RaycastOrigins[Gid.x].BranchNumber;
 	float3 RayDir = Rays[GTid.x];
-	float t;
+	float t = COLLISION_MAX_DISTANCE;
 	int Hits = 0;
 	float LightValue = 0.1;
 	int FaliureType = 0;
 
-	for (int Bounce = 0; Bounce < 3; Bounce++)
+	for (int Bounce = 0; Bounce < MaxBounce; Bounce++)
 	{
 		if(RayHit(RayPos, RayBranchNumber, RayDir, t, Normal, FaliureType))
 		{
 			float3 HitPosition = RayPos + t * RayDir;
 			RayPos = HitPosition;
 			RayDir = reflect(RayDir, Normal);
-			LightDetectionData[DTid.x].Direction = Normal;
+			LightDetectionData[DTid.x].Direction = RayDir;
 			Hits++;
 			LightDetectionData[DTid.x].Hits = Hits;
 			LightDetectionData[DTid.x].LightValue = (LightDetectionData[DTid.x].LightValue + LightValue);
@@ -159,7 +303,7 @@ void MainCS(uint3 DTid : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID, uin
 			{
 				LightValue = 1.0;
 			}
-			LightValue = Hits == 0 ? LightValue : (LightDetectionData[DTid.x].LightValue + LightValue) /*/ Hits*/;
+			LightValue = Hits == 0 ? LightValue : (LightDetectionData[DTid.x].LightValue + LightValue);
 			LightDetectionData[DTid.x].Hits = Hits;
 			LightDetectionData[DTid.x].Direction = RayDir;
 			LightDetectionData[DTid.x].LightValue = LightValue;

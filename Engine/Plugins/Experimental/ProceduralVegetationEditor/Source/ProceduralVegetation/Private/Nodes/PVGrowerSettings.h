@@ -20,6 +20,7 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData }; }
+	virtual TMap<UObject*, FTransform> GetViewportObjects() const override;
 #endif
 
 protected:
