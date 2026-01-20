@@ -77,6 +77,9 @@ struct FJiraParameters
 	GENERATED_BODY()
 
 	UPROPERTY()
+	bool bDisableJira = false;
+
+	UPROPERTY()
 	FString ServerAddress;
 	
 	UPROPERTY()

@@ -44,7 +44,7 @@ FJiraService::~FJiraService()
 bool FJiraService::FetchJiraTickets(bool InForce)
 {
 	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
-	if(CredentialsService->HasCredentials() && !Definition.ServerAddress.IsEmpty())
+	if(CredentialsService->HasCredentials() && !Definition.ServerAddress.IsEmpty() && !Definition.bDisableJira)
 	{
 		if (InForce || (JiraIssues.Num() == 0 && CredentialsService->AreCredentialsValid()))
 		{
@@ -63,7 +63,7 @@ void FJiraService::Reset()
 
 void FJiraService::QueryIssues()
 {
-	if(JiraRequest.IsValid())
+	if(JiraRequest.IsValid() || Definition.bDisableJira)
 	{
 		return;
 	}
