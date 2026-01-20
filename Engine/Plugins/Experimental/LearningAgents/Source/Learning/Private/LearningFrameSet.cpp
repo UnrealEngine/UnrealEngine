@@ -246,6 +246,8 @@ namespace UE::Learning
 	int32 FFrameSet::GetEntryFrame(const int32 EntryIdx, const int32 FrameIdx) const { return Frames[EntryFrameOffsets[EntryIdx] + FrameIdx]; }
 	float FFrameSet::GetEntryFrameTime(const int32 EntryIdx, const int32 FrameIdx, const float FrameDeltaTime) const { return GetEntryFrame(EntryIdx, FrameIdx) * FrameDeltaTime; }
 	int32 FFrameSet::GetEntryOffset(const int32 EntryIdx) const { return EntryFrameOffsets[EntryIdx]; }
+	TLearningArrayView<1, const int32> FFrameSet::GetAllFrames() const { return Frames; }
+
 	int32 FFrameSet::GetTotalFrameNum() const { return Frames.Num(); }
 	
 	bool FFrameSet::ContainsSequence(const int32 Sequence) const

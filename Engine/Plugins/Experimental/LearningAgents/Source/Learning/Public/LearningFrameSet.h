@@ -74,6 +74,9 @@ namespace UE::Learning
 		/** Gets the flat offset associated with a particular entry if you were to flatten this data structure */
 		UE_API int32 GetEntryOffset(const int32 EntryIdx) const;
 
+		/** Gets an array of the frames */
+		UE_API TLearningArrayView<1, const int32> GetAllFrames() const;
+
 		/** Gets the total number of frames if you were to flatten this data structure */
 		UE_API int32 GetTotalFrameNum() const;
 
