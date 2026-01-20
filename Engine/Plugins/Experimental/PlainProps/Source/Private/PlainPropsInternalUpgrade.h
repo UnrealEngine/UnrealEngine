@@ -329,9 +329,9 @@ struct FTransformation
 struct FTransformations
 {
 	TArray<FTransformation>		Structs;
-	TSet<FDeclId>				StructLookup;
+	TSet<FDeclId>				StructLookup;		// If we start removing, switch to TSparseSet for FSetElementId stability
 	TArray<FEnumTransformation>	Enums;
-	TSet<FEnumId>				EnumLookup;
+	TSet<FEnumId>				EnumLookup;			// If we start removing, switch to TSparseSet for FSetElementId stability
 	int32						NumSourceStructs;
 
 	const FTransformation&		operator[](FStructSchemaId Id) const	{ return Structs[Id.Idx]; }

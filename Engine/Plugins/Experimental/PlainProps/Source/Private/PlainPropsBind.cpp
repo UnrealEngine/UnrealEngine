@@ -218,7 +218,7 @@ FCustomBindingMap::FCustomBindingMap(FDebugIds Dbg)
 
 FCustomBindingMap::~FCustomBindingMap()
 {
-	for (TSet<FBindId>::TConstIterator It(Keys); It; ++It)
+	for (TSparseSet<FBindId>::TConstIterator It(Keys); It; ++It)
 	{
 		int32 Idx = It.GetId().AsInteger();
 		FCustomBindingHandle Handle = {Values + Idx, MaxValues};

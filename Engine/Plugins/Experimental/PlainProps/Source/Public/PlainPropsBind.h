@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
-#include "Containers/Set.h"
+#include "Containers/SparseSet.h"
 #include "Memory/MemoryFwd.h"
 #include "Memory/MemoryView.h"
 #include "PlainPropsDeclare.h"
@@ -290,7 +290,7 @@ struct FCustomBindingMap
 	void								Drop(FBindId Id);
 
 	FIdWindow							Window;
-	TSet<FBindId>						Keys;
+	TSparseSet<FBindId>					Keys; // Need FSetElementId stability when dropping
 	ICustomBinding**					Values = nullptr;
 	uint32								MaxValues = 0;
 	TArray<FStructDeclarationPtr>		Declarations; // Consider switch to TSparseArray or TMap
