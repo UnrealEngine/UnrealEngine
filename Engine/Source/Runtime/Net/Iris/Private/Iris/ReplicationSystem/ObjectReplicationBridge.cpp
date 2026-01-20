@@ -2025,7 +2025,7 @@ void UObjectReplicationBridge::PruneStaleObjects()
 	TArray<FNetRefHandle> StaleObjects;
 
 	// Detect stale references and try to kill/report them
-	auto DetectStaleObjectsFunc = [&LocalNetRefHandleManager, &StaleObjects, &ReplicatedInstances](uint32 InternalNetHandleIndex)
+	auto DetectStaleObjectsFunc = [&LocalNetRefHandleManager, &StaleObjects, &ReplicatedInstances, this](uint32 InternalNetHandleIndex)
 	{
 		if (!IsValid(ReplicatedInstances[InternalNetHandleIndex]))
 		{
@@ -2034,13 +2034,22 @@ void UObjectReplicationBridge::PruneStaleObjects()
 			{
 				const FReplicationProtocol* Protocol = ObjectData.Protocol;
 				const FNetDebugName* DebugName = Protocol ? Protocol->DebugName : nullptr;
-				UE_LOG(LogIris, Warning, TEXT("UObjectReplicationBridge::PruneStaleObjects ObjectInstance replicated as: %s of Type named:%s has been destroyed without notifying the ReplicationSystem %u"), *ObjectData.RefHandle.ToString(), ToCStr(DebugName), ObjectData.RefHandle.GetReplicationSystemId());
 
-				// If the instance protocol is bound, then this is an error and we cannot safely cleanup as unbinding abound instance protocol will modify bound states
-				if (ensureMsgf(!EnumHasAnyFlags(ObjectData.InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound), TEXT("UObjectReplicationBridge::PruneStaleObjects Bound ObjectInstance replicated as: %s has been destroyed without notifying the ReplicationSystem."), *ObjectData.RefHandle.ToString()))
+				// Only log warning if pruned object is not marked as async stopping.
+				UE_CLOG(!ObjectData.bIsAsyncStopping, LogIris, Warning, TEXT("UObjectReplicationBridge::PruneStaleObjects ObjectInstance replicated as: %s of Type named:%s has been destroyed without notifying the ReplicationSystem %u"), *ObjectData.RefHandle.ToString(), ToCStr(DebugName), ObjectData.RefHandle.GetReplicationSystemId());						
+
+				// If instance protocol is bound, we detach and destroy instance protocol without touching the instance
+				if (EnumHasAnyFlags(ObjectData.InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))
 				{
-					StaleObjects.Push(ObjectData.RefHandle);
+					// Ensure, to bring extra attention if we have missed to call StopReplication on bound object.
+					ensureMsgf(ObjectData.bIsAsyncStopping, TEXT("UObjectReplicationBridge::PruneStaleObjects Bound ObjectInstance replicated as: %s has been destroyed without notifying the ReplicationSystem."), *ObjectData.RefHandle.ToString());
+
+					// Destroy instance protocol without modifying it to avoid potentially touching bad objects.
+					const bool bUnbindInstanceProtocol = false;
+					InternalDetachInstanceFromNetRefHandle(InternalNetHandleIndex, bUnbindInstanceProtocol);
 				}
+
+				StaleObjects.Push(ObjectData.RefHandle);
 			}
 		}
 	};

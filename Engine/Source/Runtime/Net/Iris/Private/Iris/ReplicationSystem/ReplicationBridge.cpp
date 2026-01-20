@@ -233,7 +233,7 @@ void UReplicationBridge::InternalAttachInstanceToNetRefHandle(FNetRefHandle RefH
 	}
 }
 
-void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, bool bUnBindInstanceProtocol)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -242,7 +242,7 @@ void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::Private
 	{
 		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalDetachInstanceToNetHandle Detached: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
 
-		if (EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))
+		if (bUnBindInstanceProtocol && EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))
 		{
 			FReplicationInstanceOperationsInternal::UnbindInstanceProtocol(InstanceProtocol, NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex).Protocol);
 		}
@@ -321,12 +321,15 @@ void UReplicationBridge::InternalFinishDestroyLocalObject(UE::Net::Private::FInt
 
 void UReplicationBridge::DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplicationFlags EndReplicationFlags)
 {
-	UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("DestroyLocalNetHandle for %s | EndReplicationFlags: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
+	using namespace UE::Net::Private;
 
-	const UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(Handle);
-
-	InternalStartDestroyLocalObject(InternalReplicationIndex, EndReplicationFlags);
-	InternalFinishDestroyLocalObject(InternalReplicationIndex, EndReplicationFlags);
+	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(Handle);
+	if (InternalReplicationIndex != FNetRefHandleManager::InvalidInternalIndex)
+	{
+		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("DestroyLocalNetHandle for %s | EndReplicationFlags: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
+		InternalStartDestroyLocalObject(InternalReplicationIndex, EndReplicationFlags);
+		InternalFinishDestroyLocalObject(InternalReplicationIndex, EndReplicationFlags);
+	}
 }
 
 void UReplicationBridge::InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder)
@@ -560,9 +563,10 @@ void UReplicationBridge::PreUpdateHandlesPendingEndReplication()
 
 	for (const FPendingEndReplicationInfo& Info : MakeArrayView(HandlesPendingEndReplication))
 	{
-		// Due to async stop replication not detaching instances in the call to StopReplication  we need to explicitly check for invalidated instances as objects might have been marked for garbage but GC has not been run.
-		if (FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(Info.Handle))
+		const FInternalNetRefIndex ObjectInternalIndex = Info.ObjectIndex;
+		if (NetRefHandleManager->GetAssignedInternalIndices().GetBit(ObjectInternalIndex))
 		{
+			// Due to async stop replication not explicitly detaching instances in the call to StopReplication we detach the instance protocol if the instance has been invalidated
 			if (!IsValid(NetRefHandleManager->GetReplicatedInstances()[ObjectInternalIndex]))
 			{
 				FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectInternalIndex);
@@ -570,7 +574,8 @@ void UReplicationBridge::PreUpdateHandlesPendingEndReplication()
 				{
 					// Detach instance as we should not access the instance.
 					ObjectData.bPendingEndReplication = 1U;
-					InternalDetachInstanceFromNetRefHandle(ObjectInternalIndex);
+					const bool bUnbindInstanceProtocol = false;
+					InternalDetachInstanceFromNetRefHandle(ObjectInternalIndex, bUnbindInstanceProtocol);
 				}
 			}
 		}
