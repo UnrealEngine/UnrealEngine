@@ -15,6 +15,7 @@
 #include "MetaHumanCameraCalibrationImporterFactory.h"
 
 #include "ParseTakeUtils.h"
+#include "SmpteTimecodeUtils.h"
 
 #include "MetaHumanCaptureSourceLog.h"
 
@@ -74,32 +75,6 @@ static TOptional<FFrameRate> DetermineTakeVideoRate(const FMetaHumanTake& InMeta
 	}
 
 	return FirstVideoRate;
-}
-
-static FFrameRate EstimateSmpteTimecodeRate(const FFrameRate InVideoFrameRate)
-{
-	if (FMath::IsNearlyEqual(InVideoFrameRate.AsDecimal(), 60.0))
-	{
-		return FFrameRate(30'000, 1'000);
-	}
-
-	if (FMath::IsNearlyEqual(InVideoFrameRate.AsDecimal(), 59.94))
-	{
-		// 29.97
-		return FFrameRate(30'000, 1'001);
-	}
-
-	if (FMath::IsNearlyEqual(InVideoFrameRate.AsDecimal(), 50.0))
-	{
-		FFrameRate(25'000, 1'000);
-	}
-
-	if (FMath::IsNearlyEqual(InVideoFrameRate.AsDecimal(), 48.0))
-	{
-		FFrameRate(24'000, 1'000);
-	}
-
-	return InVideoFrameRate;
 }
 
 static TOptional<FSoundWaveTimecodeInfo> CheckForAudioTimecodeOverride(
@@ -206,7 +181,7 @@ static TOptional<FSoundWaveTimecodeInfo> CheckForAudioTimecodeOverride(
 		if (TakeVideoRate)
 		{
 			// Here we make an assumption that the audio device doing the recording is using an SMPTE timecode rate (<= 30 fps)
-			const FFrameRate NewTimecodeRate = EstimateSmpteTimecodeRate(*TakeVideoRate);
+			const FFrameRate NewTimecodeRate = UE::CaptureData::EstimateSmpteTimecodeRate(*TakeVideoRate);
 			Override = InSoundWaveTimecodeInfo;
 			Override->TimecodeRate = NewTimecodeRate;
 

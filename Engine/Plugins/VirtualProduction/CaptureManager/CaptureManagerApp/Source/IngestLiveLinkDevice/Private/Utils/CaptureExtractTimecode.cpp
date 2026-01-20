@@ -19,6 +19,7 @@
 #include "Serialization/JsonSerializer.h"
 
 #include "ParseTakeUtils.h"
+#include "SmpteTimecodeUtils.h"
 
 #include "ProcessRunner/ProcessRunner.h"
 
@@ -505,32 +506,6 @@ FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::
 	return ExtractTimecodeFromBroadcastWaveFormat(FFrameRate());
 }
 
-static FFrameRate EstimateSmpteTimecodeRate(const FFrameRate InMediaFrameRate)
-{
-	if (FMath::IsNearlyEqual(InMediaFrameRate.AsDecimal(), 60.0))
-	{
-		return FFrameRate(30'000, 1'000);
-	}
-
-	if (FMath::IsNearlyEqual(InMediaFrameRate.AsDecimal(), 59.94))
-	{
-		// 29.97
-		return FFrameRate(30'000, 1'001);
-	}
-
-	if (FMath::IsNearlyEqual(InMediaFrameRate.AsDecimal(), 50.0))
-	{
-		FFrameRate(25'000, 1'000);
-	}
-
-	if (FMath::IsNearlyEqual(InMediaFrameRate.AsDecimal(), 48.0))
-	{
-		FFrameRate(24'000, 1'000);
-	}
-
-	return InMediaFrameRate;
-}
-
 FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::Extract(FFrameRate InFrameRate)
 {
 	using namespace UE::CaptureManager;
@@ -543,7 +518,7 @@ FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::
 	if (FileExtension == "wav")
 	{
 		// Convert timecode rate to SMPTE timecode rate
-		FFrameRate TimecodeRate = EstimateSmpteTimecodeRate(InFrameRate);
+		FFrameRate TimecodeRate = UE::CaptureData::EstimateSmpteTimecodeRate(InFrameRate);
 		Result = ExtractTimecodeFromBroadcastWaveFormat(TimecodeRate);
 	}
 
