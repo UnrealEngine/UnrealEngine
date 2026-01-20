@@ -27,16 +27,14 @@ FPCGGridDescriptor FPCGPartitionActorDesc::GetGridDescriptor(const FWorldPartiti
 		.SetIsRuntime(false)
 		.SetHLODLayer(TSoftObjectPtr<UHLODLayer>(GetHLODLayer()));
 
-	if (IsUsingDataLayerAsset())
+	TArray<TSoftObjectPtr<UDataLayerAsset>> DataLayerAssets;
+	// Because of deprecation DataLayerAssets in ActorDescs are stored in FNames (we can convert them to SoftObjectPtrs if IsUsingDataLayerAsset() returns true)
+	// TODO: store as object pointers now that all data layers have assets
+	Algo::Transform(GetDataLayers(), DataLayerAssets, [](const FName& InDataLayerAsset) 
 	{
-		TArray<TSoftObjectPtr<UDataLayerAsset>> DataLayerAssets;
-		// Because of deprecation DataLayerAssets in ActorDescs are stored in FNames (we can convert them to SoftObjectPtrs if IsUsingDataLayerAsset() returns true)
-		Algo::Transform(GetDataLayers(), DataLayerAssets, [](const FName& InDataLayerAsset) 
-		{
-			return TSoftObjectPtr<UDataLayerAsset>(FSoftObjectPath(InDataLayerAsset.ToString()));
-		});
-		GridDescriptor.SetDataLayerAssets(DataLayerAssets);
-	}
+		return TSoftObjectPtr<UDataLayerAsset>(FSoftObjectPath(InDataLayerAsset.ToString()));
+	});
+	GridDescriptor.SetDataLayerAssets(DataLayerAssets);
 
 	return GridDescriptor;
 }
