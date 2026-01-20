@@ -611,7 +611,7 @@ void SCustomLaunchProfilesPanel::OnProfileDelete(const ILauncherProfilePtr& Prof
 	if (Profile.IsValid() && !Model->IsBasicLaunchProfile(Profile))
 	{
 		FText MessageText = LOCTEXT("ProfileDeleteConfirm", "Are you sure you want to delete this profile?");
-		if (FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *MessageText.ToString(), *Profile->GetName()) == EAppReturnType::Yes)
+		if (ProjectLauncher::GetUserConfirmation(MessageText, FText::FromString(*Profile->GetName()), false))
 		{
 			Model->GetProfileManager()->RemoveProfile(Profile.ToSharedRef());
 			Model->SelectProfile(Model->GetBasicLaunchProfile());

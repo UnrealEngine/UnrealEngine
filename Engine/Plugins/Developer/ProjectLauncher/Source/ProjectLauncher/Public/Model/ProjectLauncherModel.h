@@ -60,6 +60,9 @@ namespace ProjectLauncher
 	/* Try to parse a string into a content scheme enum value */
 	bool LexTryParseString( ProjectLauncher::EContentScheme& OutContentScheme, const TCHAR* String );
 
+	/* Message box helper */
+	UE_API bool GetUserConfirmation( const FText& Message, const FText& Title = ProjectLauncherText, bool bDefaultValue = true );
+
 	/* Defines the type of a profile (basic, custom, or advanced) */
 	enum class EProfileType : uint8
 	{

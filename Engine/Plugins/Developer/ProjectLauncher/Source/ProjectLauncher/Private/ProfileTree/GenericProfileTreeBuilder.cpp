@@ -11,7 +11,6 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
-#include "Dialog/SMessageDialog.h"
 #include "SResizeBox.h"
 #include "SSearchableComboBox.h"
 #include "PlatformInfo.h"
@@ -1636,12 +1635,7 @@ namespace ProjectLauncher
 			if (BuildCookRun->GetCookedPlatforms().Num() > 1 || BuildCookRun->GetBuildTargets().Num() > 1)
 			{
 				FText MessageText = LOCTEXT("ClearAdvancedPlatformTargets", "You have multiple platform/targets selected - are you sure you want to go back to single platform/target??");
-				TSharedRef<SMessageDialog> Dialog = SNew(SMessageDialog)
-					.Title(ProjectLauncherText)
-					.Message(MessageText)
-					.Buttons({SMessageDialog::FButton(LOCTEXT("YES","Yes")), SMessageDialog::FButton(LOCTEXT("NO","No"))})
-				;
-				if (Dialog->ShowModal() != 0)
+				if (!ProjectLauncher::GetUserConfirmation(MessageText, ProjectLauncher::ProjectLauncherText, false))
 				{
 					return;
 				}

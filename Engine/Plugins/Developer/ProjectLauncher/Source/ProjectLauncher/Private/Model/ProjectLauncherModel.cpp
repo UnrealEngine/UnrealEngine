@@ -13,6 +13,7 @@
 #include "ITargetDeviceServicesModule.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Dialog/SMessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "Experimental/ZenServerInterface.h"
@@ -1397,6 +1398,27 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return MsgTextBuilder.ToText();
 	}
+
+
+
+	bool GetUserConfirmation( const FText& Message, const FText& Title, bool bDefaultValue )
+	{
+		TSharedRef<SMessageDialog> Dialog = SNew(SMessageDialog)
+			.Title(Title)
+			.Message(Message)
+			.Buttons({SMessageDialog::FButton(LOCTEXT("YES","Yes")), SMessageDialog::FButton(LOCTEXT("NO","No"))})
+		;
+
+		int32 DefaultButtonIndex = bDefaultValue ? 0 : 1;
+		if (Dialog->ShowModal(DefaultButtonIndex) != 0)
+		{
+			return false;
+		}
+
+		return true;
+	}
+
+
 }
 
 

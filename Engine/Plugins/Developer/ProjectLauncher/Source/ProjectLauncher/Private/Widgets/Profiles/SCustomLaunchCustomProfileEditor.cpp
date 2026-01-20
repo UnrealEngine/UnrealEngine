@@ -1245,8 +1245,7 @@ void SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenu( FMenuBuilder& Menu
 		FUIAction(
 			FExecuteAction::CreateLambda( [this, TreeData, UATCommand]() 
 			{
-				// fixme: make this better
-				if (FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, TEXT("Confirm task deletion?"), TEXT("Delete task")) == EAppReturnType::Yes)
+				if (ProjectLauncher::GetUserConfirmation(LOCTEXT("DeleteTaskMsg","Confirm task deletion?"), LOCTEXT("DeleteTaskTitle","Delete task"), false))
 				{
 					// see if there is an extension associated with this UAT command
 					TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance = GetExtensionForUATCommand(UATCommand);
