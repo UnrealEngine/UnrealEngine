@@ -107,19 +107,29 @@ namespace UE
 			return StoreCompressedBinariesCVar->GetInt() != 0;
 		}
 
-		static const uint32 GBinaryProgramFileVersion = 6;
+		static const uint32 GBinaryProgramFileVersion = 7;
 		struct FBinaryCacheFileHeader
 		{
 			uint32 Version = 0xFFFFFFFF;
+			uint32 CapabilitiesCRC = 0;
 			FGuid BinaryCacheGuid;
 			bool bCacheUsesCompressedBinaries;
 			uint32 ProgramCount = 0;
 			uint32 ValidSize = 0;
 
+			static uint32 GetCapabilitiesCRC()
+			{
+				FOpenGLShaderDeviceCapabilities Capabilities;
+				GetCurrentOpenGLShaderDeviceCapabilities(Capabilities);
+				uint32 crc = FCrc::MemCrc32(&Capabilities, sizeof(Capabilities));
+				return crc;
+			}
+
 			static FBinaryCacheFileHeader CreateHeader(const FGuid& BinaryCacheGuidIn, uint32 NumPrograms, uint32 ValidSize)
 			{
 				FBinaryCacheFileHeader NewHeader;
 				NewHeader.Version = GBinaryProgramFileVersion;
+				NewHeader.CapabilitiesCRC = GetCapabilitiesCRC();
 				NewHeader.BinaryCacheGuid = BinaryCacheGuidIn;
 				NewHeader.bCacheUsesCompressedBinaries = UE::OpenGL::AreBinaryProgramsCompressed();
 				NewHeader.ProgramCount = NumPrograms;
@@ -133,6 +143,7 @@ namespace UE
 				check(Ar.IsLoading() || Header.IsValidVersion()); // This should always be correct when saving.
 				if (Header.IsValidVersion())
 				{
+					Ar << Header.CapabilitiesCRC;
 					Ar << Header.BinaryCacheGuid;
 					Ar << Header.bCacheUsesCompressedBinaries;
 					Ar << Header.ProgramCount;
@@ -150,6 +161,7 @@ namespace UE
 			bool IsValid(const FGuid* OptionalWantedGuid) const
 			{
 				return IsValidVersion()
+					&& CapabilitiesCRC == GetCapabilitiesCRC()
 					&& (UE::OpenGL::AreBinaryProgramsCompressed() == bCacheUsesCompressedBinaries)
 					&& (OptionalWantedGuid == nullptr || (*OptionalWantedGuid == BinaryCacheGuid))
 					&& (ProgramCount > 0);
@@ -157,7 +169,7 @@ namespace UE
 
 			FString ToString() const
 			{
-				return FString::Format(TEXT("{0}, {1}, {2}, {3}"), { Version, bCacheUsesCompressedBinaries, *BinaryCacheGuid.ToString(), ProgramCount });
+				return FString::Format(TEXT("{0}, {1}, {2}, {3}, {4}"), { Version, bCacheUsesCompressedBinaries, *BinaryCacheGuid.ToString(), CapabilitiesCRC, ProgramCount });
 			}
 		};
 	}

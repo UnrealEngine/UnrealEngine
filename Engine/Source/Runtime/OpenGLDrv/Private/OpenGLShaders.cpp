@@ -112,6 +112,17 @@ static FAutoConsoleVariableRef CVarGCacheAllProgramBinaries(
 );
 
 #if PLATFORM_ANDROID
+
+static bool GbInjectFragmentControlFlowHint = false;
+static FAutoConsoleVariableRef CVarInjectFragmentControlFlowHint(
+	TEXT("android.OpenGL.InjectFragmentControlFlowHint"),
+	GbInjectFragmentControlFlowHint,
+	TEXT("true - Injects a benign control flow branch into the fragment shader to trigger alternative code generation with some compilers.\n")
+	TEXT("false - fragment shaders are unchanged. (default)")
+	,
+	ECVF_ReadOnly
+);
+
 bool GOpenGLShaderHackLastCompileSuccess = false;
 #endif
 
@@ -557,7 +568,7 @@ namespace
 		int32 FoundIndex = 0;
 		for (const ANSICHAR * FoundPointer = FCStringAnsi::Strstr(Dest.GetData(), Source);
 			nullptr != FoundPointer;
-			FoundPointer = FCStringAnsi::Strstr(Dest.GetData()+FoundIndex, Source))
+			FoundPointer = FCStringAnsi::Strstr(Dest.GetData()+FoundIndex+ReplacementLen, Source))
 		{
 			FoundIndex = FoundPointer - Dest.GetData();
 			Dest.RemoveAt(FoundIndex, SourceLen);
@@ -775,7 +786,6 @@ void OPENGLDRV_API GetCurrentOpenGLShaderDeviceCapabilities(FOpenGLShaderDeviceC
 	if (FOpenGL::IsAndroidGLESCompatibilityModeEnabled())
 	{
 		Capabilities.TargetPlatform = EOpenGLShaderTargetPlatform::OGLSTP_Android;
-		Capabilities.bSupportsShaderFramebufferFetch = GSupportsShaderFramebufferFetch;
 		Capabilities.bRequiresARMShaderFramebufferFetchDepthStencilUndef = false;
 		Capabilities.bRequiresReadOnlyBuffersWorkaround = false;
 		Capabilities.MaxVaryingVectors = FOpenGL::GetMaxVaryingVectors();
@@ -784,12 +794,12 @@ void OPENGLDRV_API GetCurrentOpenGLShaderDeviceCapabilities(FOpenGLShaderDeviceC
 
 #elif PLATFORM_ANDROID
 		Capabilities.TargetPlatform = EOpenGLShaderTargetPlatform::OGLSTP_Android;
-		Capabilities.bSupportsShaderFramebufferFetch = GSupportsShaderFramebufferFetch;
 		Capabilities.bRequiresReadOnlyBuffersWorkaround = FOpenGL::RequiresReadOnlyBuffersWorkaround();
 		Capabilities.bRequiresARMShaderFramebufferFetchDepthStencilUndef = FOpenGL::RequiresARMShaderFramebufferFetchDepthStencilUndef();
 		Capabilities.MaxVaryingVectors = FOpenGL::GetMaxVaryingVectors();
 		Capabilities.bRequiresDisabledEarlyFragmentTests = FOpenGL::RequiresDisabledEarlyFragmentTests();
 		Capabilities.bRequiresPreciseQualifierWorkaround = FOpenGL::RequiresPreciseQualifierWorkaround();
+		Capabilities.bRequiresControlFlowOptimizerWorkaround = GbInjectFragmentControlFlowHint;
 #elif PLATFORM_IOS
 	Capabilities.TargetPlatform = EOpenGLShaderTargetPlatform::OGLSTP_iOS;
 #else
@@ -862,6 +872,11 @@ void OPENGLDRV_API GLSLToDeviceCompatibleGLSL(FAnsiCharArray& GlslCodeOriginal, 
 		else if(FOpenGL::SupportsShaderMRTFramebufferFetch())
 		{
 			AppendCString(GlslCode, "#define UE_MRT_FRAMEBUFFER_FETCH 1\n");
+		}
+
+		if (Capabilities.bRequiresControlFlowOptimizerWorkaround)
+		{
+			ReplaceCString(GlslCodeOriginal, "void main()\n{\n", "void main()\n{\nif (gl_FragCoord.x < 0.0) return;\n");
 		}
 	}
 
