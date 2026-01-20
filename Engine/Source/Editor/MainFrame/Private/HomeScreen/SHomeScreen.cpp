@@ -591,7 +591,17 @@ FReply SHomeScreen::OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInA
 	return FReply::Handled();
 }
 
-FReply SHomeScreen::OnSocialMediaClicked(FString InURL)
+FReply SHomeScreen::OnLinkClicked(TAttribute<FString> InURL) const
+{
+	const FString URL = InURL.Get();
+	if (!URL.IsEmpty())
+	{
+		return OnLinkClicked(URL);
+	}
+	return FReply::Handled();
+}
+
+FReply SHomeScreen::OnLinkClicked(FString InURL) const
 {
 	FPlatformProcess::LaunchURL(*InURL, nullptr, nullptr);
 	return FReply::Handled();
@@ -720,13 +730,13 @@ void SHomeScreen::CreateMainSectionCheckBox(TSharedPtr<SCheckBox>& OutCheckBox, 
 		]);
 }
 
-void SHomeScreen::CreateResourceButtons(TSharedPtr<SButton>& OutButton, FString InLink, const FText& InText, const FSlateBrush* InImage)
+void SHomeScreen::CreateResourceButtons(TSharedPtr<SButton>& OutButton, TAttribute<FString> InLink, const FText& InText, const FSlateBrush* InImage)
 {
 	SAssignNew(OutButton, SButton)
 	.IsEnabled(this, &SHomeScreen::IsConnectedToInternet)
 	.ButtonStyle(FAppStyle::Get(), "NoBorder")
 	.ContentPadding(FMargin(0.f, 2.f))
-	.OnClicked(this, &SHomeScreen::OnSocialMediaClicked, InLink);
+	.OnClicked(this, &SHomeScreen::OnLinkClicked, InLink);
 
 	OutButton->SetContent(
 		SNew(SHorizontalBox)
@@ -756,7 +766,7 @@ void SHomeScreen::CreateSocialMediaButtons(TSharedPtr<SButton>& OutButton, FStri
 {
 	SAssignNew(OutButton, SButton)
 	.ButtonStyle(FAppStyle::Get(), "NoBorder")
-	.OnClicked(this, &SHomeScreen::OnSocialMediaClicked, InLink);
+	.OnClicked(this, &SHomeScreen::OnLinkClicked, InLink);
 
 	OutButton->SetContent(
 			SNew(SImage)

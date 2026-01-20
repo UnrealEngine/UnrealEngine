@@ -39,14 +39,15 @@
 // HomeScreen Includes
 #include "HomeScreen/HomeScreenWeb.h"
 #include "HomeScreen/SHomeScreen.h" 
+#include "Internationalization/Culture.h"
 #include "IWebBrowserSingleton.h"
 #include "IWebBrowserWindow.h"
 #include "Menus/SettingsMenu.h"
 #include "Settings/EditorStyleSettings.h"
+#include "Settings/HomeScreenSettings.h"
 #include "SWebBrowser.h"
 #include "ToolMenus.h"
 #include "WebBrowserModule.h"
-#include "Settings/HomeScreenSettings.h"
 #include "Widgets/Docking/SDockTab.h"
 
 DEFINE_LOG_CATEGORY(LogMainFrame);
@@ -100,38 +101,76 @@ namespace HomeScreenHelper
 	{
 		TArray<FHomeScreenResourceCommunityEntry> DefaultEntries;
 
+		FString EngineVersionString = FEngineVersion::Current().ToString(EVersionComponent::Minor);
+		EngineVersionString = EngineVersionString.Replace(TEXT("."), TEXT("-"));
+
 		// Forum
 		FHomeScreenResourceCommunityEntry ForumEntry;
 		ForumEntry.DisplayName = LOCTEXT("ProjectHomeForumsButton", "Forums");
-		ForumEntry.Link = TEXT("https://forums.unrealengine.com/categories?tag=unreal-engine");
+		ForumEntry.Link = TAttribute<FString>::CreateLambda([]()
+			{
+				const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
+				const FString ForumLink = 
+					TEXT("https://forums.unrealengine.com/categories?tag=unreal-engine&locale=")
+					+ FullLocale;
+				return ForumLink;
+			});
 		ForumEntry.IconBrushName = TEXT("HomeScreen.Forum");
 		DefaultEntries.Add(ForumEntry);
 
 		// Documentation
 		FHomeScreenResourceCommunityEntry DocumentationEntry;
 		DocumentationEntry.DisplayName = LOCTEXT("ProjectHomeDocumentation", "Documentation");
-		DocumentationEntry.Link = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-6-documentation");
+		DocumentationEntry.Link = TAttribute<FString>::CreateLambda([EngineVersionString]()
+			{
+				const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
+				const FString DocumentationLink = 
+					TEXT("https://dev.epicgames.com/documentation/")
+					+ FullLocale
+					+ TEXT("/unreal-engine/unreal-engine-")
+					+  EngineVersionString
+					+ TEXT("-documentation");
+				return DocumentationLink;
+			});
 		DocumentationEntry.IconBrushName = TEXT("HomeScreen.Documentation");
 		DefaultEntries.Add(DocumentationEntry);
 
 		// Tutorial
 		FHomeScreenResourceCommunityEntry TutorialEntry;
 		TutorialEntry.DisplayName = LOCTEXT("ProjectHomeTutorialsButton", "Tutorials");
-		TutorialEntry.Link = TEXT("https://dev.epicgames.com/community/unreal-engine/learning");
+		TutorialEntry.Link = TAttribute<FString>::CreateLambda([]()
+			{
+				const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
+				const FString TutorialLink = 
+					TEXT("https://dev.epicgames.com/community/unreal-engine/learning?locale=")
+					+ FullLocale;
+				return TutorialLink;
+			});
 		TutorialEntry.IconBrushName = TEXT("HomeScreen.Tutorial");
 		DefaultEntries.Add(TutorialEntry);
 
 		// Roadmap
 		FHomeScreenResourceCommunityEntry RoadmapEntry;
 		RoadmapEntry.DisplayName = LOCTEXT("ProjectHomeRoadmapButton", "Roadmap");
-		RoadmapEntry.Link = TEXT("https://portal.productboard.com/epicgames/1-unreal-engine-public-roadmap/tabs/109-unreal-engine-5-5");
+		// This link will always point to the latest roadmap and its intended to always point to latest
+		RoadmapEntry.Link = TEXT("https://unrealengine.com/roadmap");
 		RoadmapEntry.IconBrushName = TEXT("HomeScreen.Roadmap");
 		DefaultEntries.Add(RoadmapEntry);
 
 		// Release
-		FHomeScreenResourceCommunityEntry ReleaseEntry;
+		FHomeScreenResourceCommunityEntry ReleaseEntry; 
 		ReleaseEntry.DisplayName = LOCTEXT("ProjectHomeReleaseNotesButton", "Release Notes");
-		ReleaseEntry.Link = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-5-6-release-notes");
+		ReleaseEntry.Link = TAttribute<FString>::CreateLambda([EngineVersionString]()
+			{
+				const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
+				const FString ReleaseLink = 
+					TEXT("https://dev.epicgames.com/documentation/")
+					+ FullLocale
+					+ TEXT("/unreal-engine/unreal-engine-")
+					+  EngineVersionString
+					+ TEXT("-release-notes");
+				return ReleaseLink;
+			});
 		ReleaseEntry.IconBrushName = TEXT("HomeScreen.ReleaseNotes");
 		DefaultEntries.Add(ReleaseEntry);
 		

@@ -51,8 +51,11 @@ private:
 	/** Opens the Create Project dialog */
 	FReply OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInAllowProjectCreation);
 
-	/** Handles social media button clicks */
-	FReply OnSocialMediaClicked(FString InURL);
+	/** Handle the clicked links event */
+	FReply OnLinkClicked(TAttribute<FString> InURL) const;
+	
+	/** Handle the clicked links event */
+	FReply OnLinkClicked(FString InURL) const;
 
 	/** Checks if a main home section is selected */
 	ECheckBoxState IsMainHomeSectionChecked(EMainSectionMenu InMainHomeSelection) const;
@@ -82,7 +85,7 @@ private:
 	void CreateMainSectionCheckBox(TSharedPtr<SCheckBox>& OutCheckBox, EMainSectionMenu InMainHomeSelection, const FText& InText, const FSlateBrush* InImage);
 
 	/** Creates resource buttons */
-	void CreateResourceButtons(TSharedPtr<SButton>& OutButton, FString InLink, const FText& InText, const FSlateBrush* InImage);
+	void CreateResourceButtons(TSharedPtr<SButton>& OutButton, TAttribute<FString> InLink, const FText& InText, const FSlateBrush* InImage);
 
 	/** Creates social media buttons */
 	void CreateSocialMediaButtons(TSharedPtr<SButton>& OutButton, FString InLink, const FSlateBrush* InImage);

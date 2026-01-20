@@ -49,7 +49,7 @@ using FHomeScreenSectionToLinkMap = TMap<EMainSectionMenu, FHomeScreenSectionLin
  */
 struct FHomeScreenResourceCommunityEntry
 {
-	FString Link;
+	TAttribute<FString> Link;
 	FText DisplayName;
 	FName IconBrushName;
 };
