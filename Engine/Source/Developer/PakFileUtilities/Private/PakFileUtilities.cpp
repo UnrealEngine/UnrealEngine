@@ -5574,21 +5574,40 @@ bool MakeBinaryConfig(const TCHAR* CmdLine)
 
 	for (const FString& Filename : Config.GetFilenames())
 	{
-		FConfigFile* File = Config.FindConfigFile(Filename);
-
-		for (const FString& Section : SectionsDenyList)
-		{
-			File->Remove(Section);
-		}
-
-		// now go over any remaining sections and remove keys
-		for (const TPair<FString, FConfigSection>& SectionPair : *(const FConfigFile*)File)
-		{
-			for (FName Key : KeysDenyList)
+		FConfigBranch* Branch = Config.FindBranch(*Filename, Filename);
+		Branch->RunOnEachFile([&SectionsDenyList, &KeysDenyList](FConfigFile& File, const FString& Name)
 			{
-				File->RemoveKeyFromSection(*SectionPair.Key, Key);
-			}
-		}
+				for (const FString& Section : SectionsDenyList)
+				{
+					File.Remove(Section);
+				}
+
+				// now go over any remaining sections and remove keys
+				for (const TPair<FString, FConfigSection>& SectionPair : (const FConfigFile&)File)
+				{
+					for (FName Key : KeysDenyList)
+					{
+						File.RemoveKeyFromSection(*SectionPair.Key, Key);
+					}
+				}
+			});
+
+		Branch->RunOnEachCommandStream([&SectionsDenyList, &KeysDenyList](FConfigCommandStream& Stream, const FString& Name)
+			{
+				for (const FString& Section : SectionsDenyList)
+				{
+					Stream.Remove(Section);
+				}
+
+				// now go over any remaining sections and remove keys
+				for (TPair<FString, FConfigCommandStreamSection>& SectionPair : Stream)
+				{
+					for (FName Key : KeysDenyList)
+					{
+						SectionPair.Value.Remove(Key);
+					}
+				}
+			});
 	}
 
 	// check the deny list removed itself
