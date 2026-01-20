@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Serialization/JsonSerializerMacros.h"
+#include "Misc/SecureHash.h"
 
 #include "NNERuntimeIREECompiler.generated.h"
 
@@ -89,13 +90,14 @@ namespace UE::NNERuntimeIREE::CPU
 	class FCompiler
 	{
 	private:
-		FCompiler(const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets);
+		FCompiler(const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets, const FMD5Hash& InHash);
 
 	public:
 		~FCompiler() {};
 		static TUniquePtr<FCompiler> Make(const FString& InTargetPlatformName);
 
 	public:
+		const FMD5Hash& GetHash() const { return Hash; }
 		bool ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData);
 		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FNNERuntimeIREECompilerResultCPU& OutCompilerResult);
 
@@ -106,6 +108,7 @@ namespace UE::NNERuntimeIREE::CPU
 		FString LinkerCommand;
 		FString SharedLibExt;
 		TArray<FBuildTarget> BuildTargets;
+		const FMD5Hash Hash;
 	};
 } // UE::NNERuntimeIREE::CPU
 

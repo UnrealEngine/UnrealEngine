@@ -147,13 +147,15 @@ namespace UE::IREE::Compiler
 			}
 		} // Private
 
-		FCompiler::FCompiler(const ITargetPlatform* InTargetPlatform, const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets) : TargetPlatform(InTargetPlatform), ImporterCommand(InImporterCommand), ImporterArguments(InImporterArguments), CompilerCommand(InCompilerCommand), BuildTargets(InBuildTargets)
+		FCompiler::FCompiler(const ITargetPlatform* InTargetPlatform, const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets, const FMD5Hash& InHash) : TargetPlatform(InTargetPlatform), ImporterCommand(InImporterCommand), ImporterArguments(InImporterArguments), CompilerCommand(InCompilerCommand), BuildTargets(InBuildTargets), Hash(InHash)
 		{
 			
 		}
 
 		TUniquePtr<FCompiler> FCompiler::Make(const ITargetPlatform* TargetPlatform)
 		{
+			SCOPED_NAMED_EVENT_TEXT("FCompiler::Make", FColor::Magenta);
+
 			using namespace Private;
 
 			const FString TargetPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : UGameplayStatics::GetPlatformName();
@@ -173,6 +175,7 @@ namespace UE::IREE::Compiler
 			FString CompilerCommand;
 			FString SharedLibExt;
 			TArray<FBuildTarget> BuildTargets;
+			FMD5Hash Hash;
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 			for (FString BuildConfigFilePath : BuildConfigFilePaths)
 			{
@@ -244,6 +247,17 @@ namespace UE::IREE::Compiler
 							ImporterArguments = BuildConfig.ImporterArguments;
 							CompilerCommand = TmpCompilerCommand;
 							BuildTargets = BuildConfig.BuildTargets;
+
+							FMD5 HashBuilder{};
+							bool bHashSuccess = true;
+							UE::IREEUtils::HashAppendString(HashBuilder, BuildConfigFileString);
+							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, ImporterCommand);
+							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, CompilerCommand);
+							Hash.Set(HashBuilder);
+							if (!bHashSuccess)
+							{
+								UE_LOG(LogIREEDriverRDG, Warning, TEXT("UNNERuntimeIREERDG failed to create a valid compiler hash, while loading %s"), *BuildConfigFilePath);
+							}
 							break;
 						}
 						else
@@ -261,7 +275,7 @@ namespace UE::IREE::Compiler
 			{
 				return TUniquePtr<FCompiler>();
 			}
-			return TUniquePtr<FCompiler>(new FCompiler(TargetPlatform, ImporterCommand, ImporterArguments, CompilerCommand, SharedLibExt, BuildTargets));
+			return TUniquePtr<FCompiler>(new FCompiler(TargetPlatform, ImporterCommand, ImporterArguments, CompilerCommand, SharedLibExt, BuildTargets, Hash));
 		}
 
 		bool FCompiler::ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData)

@@ -45,14 +45,16 @@ namespace UE::NNERuntimeIREE
 			}
 		} // Private
 
-		FCompiler::FCompiler(const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets) 
-			: ImporterCommand(InImporterCommand), ImporterArguments(InImporterArguments), CompilerCommand(InCompilerCommand), LinkerCommand(InLinkerCommand), SharedLibExt(InSharedLibExt), BuildTargets(InBuildTargets)
+		FCompiler::FCompiler(const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets, const FMD5Hash& InHash) 
+			: ImporterCommand(InImporterCommand), ImporterArguments(InImporterArguments), CompilerCommand(InCompilerCommand), LinkerCommand(InLinkerCommand), SharedLibExt(InSharedLibExt), BuildTargets(InBuildTargets), Hash(InHash)
 		{
 
 		}
 
 		TUniquePtr<FCompiler> FCompiler::Make(const FString& InTargetPlatformName)
 		{
+			SCOPED_NAMED_EVENT_TEXT("FCompiler::Make", FColor::Magenta);
+
 			using namespace Private;
 
 			FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());
@@ -71,6 +73,7 @@ namespace UE::NNERuntimeIREE
 			FString LinkerCommand;
 			FString SharedLibExt;
 			TArray<FBuildTarget> BuildTargets;
+			FMD5Hash Hash;
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 			for (FString BuildConfigFilePath : BuildConfigFilePaths)
 			{
@@ -79,10 +82,8 @@ namespace UE::NNERuntimeIREE
 					FString BuildConfigFileString;
 					if (FFileHelper::LoadFileToString(BuildConfigFileString, *BuildConfigFilePath))
 					{
-						TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(BuildConfigFileString);
-						TSharedPtr<FJsonObject> JsonObject = MakeShareable(new FJsonObject);
 						FBuildConfig BuildConfig;
-						if (FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid() && BuildConfig.FromJson(JsonObject))
+						if(BuildConfig.FromJson(BuildConfigFileString))
 						{
 							if (BuildConfig.BuildTargets.IsEmpty())
 							{
@@ -168,6 +169,18 @@ namespace UE::NNERuntimeIREE
 							LinkerCommand = TmpLinkerCommand;
 							SharedLibExt = BuildConfig.SharedLibExt;
 							BuildTargets = BuildConfig.BuildTargets;
+
+							FMD5 HashBuilder{};
+							bool bHashSuccess = true;
+							UE::IREEUtils::HashAppendString(HashBuilder, BuildConfigFileString);
+							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, ImporterCommand);
+							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, CompilerCommand);
+							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, LinkerCommand);
+							Hash.Set(HashBuilder);
+							if (!bHashSuccess)
+							{
+								UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to create a valid compiler hash, while loading %s"), *BuildConfigFilePath);
+							}
 							break;
 						}
 						else
@@ -185,7 +198,7 @@ namespace UE::NNERuntimeIREE
 			{
 				return TUniquePtr<FCompiler>();
 			}
-			return TUniquePtr<FCompiler>(new FCompiler(ImporterCommand, ImporterArguments, CompilerCommand, LinkerCommand, SharedLibExt, BuildTargets));
+			return TUniquePtr<FCompiler>(new FCompiler(ImporterCommand, ImporterArguments, CompilerCommand, LinkerCommand, SharedLibExt, BuildTargets, Hash));
 		}
 
 		bool FCompiler::ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData)

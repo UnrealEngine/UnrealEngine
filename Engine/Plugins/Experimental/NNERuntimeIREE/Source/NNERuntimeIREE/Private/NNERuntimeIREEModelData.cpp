@@ -18,6 +18,7 @@ namespace UE::NNERuntimeIREE
 			Ar << FileId;
 			ModuleMetaData.Serialize(Ar);
 			FNNERuntimeIREECompilerResultCPU::StaticStruct()->SerializeBin(Ar, &CompilerResult);
+			Ar << CompilerHash;
 		}
 
 		bool FModelData::Load(TConstArrayView64<uint8> Data)
@@ -52,6 +53,7 @@ namespace UE::NNERuntimeIREE
 			Ar << Version;
 			Ar << FileId;
 			Ar << ShaderPlatforms;
+			Ar << CompilerHash;
 		}
 
 		void FModelData::Serialize(FArchive& Ar)

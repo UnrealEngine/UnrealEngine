@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/SecureHash.h"
 #include "RHIShaderPlatform.h"
 #include "Serialization/JsonSerializerMacros.h"
 
@@ -110,13 +111,14 @@ namespace UE::IREE::Compiler::RDG
 	class IREEDRIVERRDG_API FCompiler
 	{
 	private:
-		FCompiler(const ITargetPlatform* TargetPlatform, const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets);
+		FCompiler(const ITargetPlatform* TargetPlatform, const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets, const FMD5Hash& InHash);
 
 	public:
 		~FCompiler() {};
 		static TUniquePtr<FCompiler> Make(const ITargetPlatform* TargetPlatform);
 
 	public:
+		const FMD5Hash& GetHash() const { return Hash; }
 		bool ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData);
 		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TConstArrayView<EShaderPlatform> ShaderPlatforms, FIREECompilerRDGResult& OutCompilerResult);
 
@@ -126,6 +128,7 @@ namespace UE::IREE::Compiler::RDG
 		FString ImporterArguments;
 		FString CompilerCommand;
 		TArray<FBuildTarget> BuildTargets;
+		const FMD5Hash Hash;
 	};
 } // namespace UE::IREE::Compiler::RDG
 

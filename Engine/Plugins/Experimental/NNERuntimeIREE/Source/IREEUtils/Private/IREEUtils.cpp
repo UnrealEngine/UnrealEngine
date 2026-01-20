@@ -11,6 +11,7 @@
 #include "Misc/MonitoredProcess.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
+#include "Memory/MemoryView.h"
 
 namespace UE::IREEUtils
 {
@@ -206,6 +207,39 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 	}
 
 	return true;
+}
+
+bool HashAppendFile(FMD5& Hash, const FString& InFilePath)
+{
+	SCOPED_NAMED_EVENT_TEXT(TEXT("IREEUtils::HashAppendFile"), FColor::Magenta);
+
+	bool bSuccess = FFileHelper::LoadFileInBlocks(InFilePath,
+		[&Hash](FMemoryView Block)
+		{
+			Hash.Update((uint8*)Block.GetData(), Block.GetSize());
+		});
+	return bSuccess;
+}
+
+bool HashAppendFileStat(FMD5& Hash, const FString& InFilePath)
+{
+	FFileStatData Stat = IFileManager::Get().GetStatData(*InFilePath);
+	if (Stat.bIsValid)
+	{
+		int64 Data[2] =
+		{
+			Stat.ModificationTime.GetTicks(),
+			Stat.FileSize
+		};
+		Hash.Update((uint8*)Data, sizeof(Data));
+		return true;
+	}
+	return false;
+}
+
+void HashAppendString(FMD5& Hash, const FString& Data)
+{
+	Hash.Update((const uint8*)Data.GetCharArray().GetData(), Data.GetCharArray().NumBytes());
 }
 
 } // namespace UE::IREEUtils

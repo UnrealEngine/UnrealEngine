@@ -210,7 +210,7 @@ namespace UE::NNERuntimeIREE::Private
 } // UE::NNERuntimeIREE::Private
 
 FGuid UNNERuntimeIREECpu::GUID = FGuid((int32)'I', (int32)'C', (int32)'P', (int32)'U');
-int32 UNNERuntimeIREECpu::Version = 0x00000006; // Increment each time iree compiler/runtime is updated and each time FModelData serialization changes
+int32 UNNERuntimeIREECpu::Version = 0x00000007; // Increment each time iree compiler/runtime is updated and each time FModelData serialization changes
 
 void UNNERuntimeIREECpu::Init(TSharedRef<UE::NNERuntimeIREE::Private::FEnvironment> InEnvironment)
 {
@@ -264,6 +264,12 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 
 	FString IREEModelDataFilePath = FPaths::Combine(IntermediateDirFullPath, FileIdString) + ".ireemodeldata";
 
+	TUniquePtr<UE::NNERuntimeIREE::CPU::FCompiler> Compiler = UE::NNERuntimeIREE::CPU::FCompiler::Make(TargetPlatformName);
+	if (!Compiler.IsValid())
+	{
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to create a compiler to compile for platform %s"), *TargetPlatformName);
+		return TSharedPtr<UE::NNE::FSharedModelData>();
+	}
 	TArray64<uint8> ResultData;
 	FModelData IREEModelData{};
 
@@ -276,7 +282,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 		{
 			check(FileIdString.Equals(IREEModelData.FileId.ToString(EGuidFormats::Digits).ToLower()));
 
-			bNeedCompileMlir = false;
+			bNeedCompileMlir = Compiler->GetHash() != IREEModelData.CompilerHash;
 			for (int32 i = 0; i < IREEModelData.CompilerResult.ArchitectureInfos.Num(); i++)
 			{
 				const FNNERuntimeIREEArchitectureInfoCPU& Info = IREEModelData.CompilerResult.ArchitectureInfos[i];
@@ -297,13 +303,6 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 
 		PlatformFile.DeleteDirectoryRecursively(*IntermediateDirFullPath);
 		PlatformFile.CreateDirectoryTree(*IntermediateDirFullPath);
-
-		TUniquePtr<UE::NNERuntimeIREE::CPU::FCompiler> Compiler = UE::NNERuntimeIREE::CPU::FCompiler::Make(TargetPlatformName);
-		if (!Compiler.IsValid())
-		{
-			UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to create a compiler to compile for platform %s"), *TargetPlatformName);
-			return TSharedPtr<UE::NNE::FSharedModelData>();
-		}
 
 		TArray64<uint8> ImporterOutputData;
 		if(FileType.Compare(TEXT("onnx"), ESearchCase::IgnoreCase) == 0)
@@ -327,6 +326,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 		IREEModelData.GUID = UNNERuntimeIREECpu::GUID;
 		IREEModelData.Version = UNNERuntimeIREECpu::Version;
 		IREEModelData.FileId = FileId;
+		IREEModelData.CompilerHash = Compiler->GetHash();
 		if (AdditionalFileData.Contains("IREEModuleMetaData") && !AdditionalFileData["IREEModuleMetaData"].IsEmpty())
 		{
 			FMemoryReaderView Reader(AdditionalFileData["IREEModuleMetaData"], /*bIsPersitent =*/ true);
@@ -603,7 +603,7 @@ int32 UNNERuntimeIREEVulkan::GetVersion() const
 #ifdef WITH_NNE_RUNTIME_IREE_RDG
 
 FGuid UNNERuntimeIREERdg::GUID = FGuid((int32)'I', (int32)'R', (int32)'D', (int32)'G');
-int32 UNNERuntimeIREERdg::Version = 0x00000004; // Increment each time iree compiler/runtime is updated and each time FModelData serialization changes
+int32 UNNERuntimeIREERdg::Version = 0x00000005; // Increment each time iree compiler/runtime is updated and each time FModelData serialization changes
 
 FString UNNERuntimeIREERdg::GetRuntimeName() const
 {
@@ -654,6 +654,13 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 
 	FString IREEModelDataFilePath = FPaths::Combine(IntermediateDirFullPath, FileIdString) + ".ireemodeldata";
 
+	TUniquePtr<UE::IREE::Compiler::RDG::FCompiler> Compiler = UE::IREE::Compiler::RDG::FCompiler::Make(TargetPlatform);
+	if (!Compiler.IsValid())
+	{
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to create a compiler to compile for platform %s"), *TargetPlatformName);
+		return TSharedPtr<UE::NNE::FSharedModelData>();
+	}
+
 	bool bNeedCompileMlir = true;
 	if (PlatformFile.FileExists(*IREEModelDataFilePath))
 	{
@@ -665,7 +672,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 		{
 			check(FileIdString.Equals(Header.FileId.ToString(EGuidFormats::Digits).ToLower()));
 
-			bNeedCompileMlir = false;
+			bNeedCompileMlir = Compiler->GetHash() != Header.CompilerHash;
 			for (EShaderPlatform ShaderPlatform : ShaderPlatforms)
 			{
 				const FString ShaderPlatformName = LexToString(ShaderPlatform);
@@ -682,13 +689,6 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 
 		PlatformFile.DeleteDirectoryRecursively(*IntermediateDirFullPath);
 		PlatformFile.CreateDirectoryTree(*IntermediateDirFullPath);
-
-		TUniquePtr<UE::IREE::Compiler::RDG::FCompiler> Compiler = UE::IREE::Compiler::RDG::FCompiler::Make(TargetPlatform);
-		if (!Compiler.IsValid())
-		{
-			UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to create a compiler to compile for platform %s"), *TargetPlatformName);
-			return TSharedPtr<UE::NNE::FSharedModelData>();
-		}
 
 		TArray64<uint8> ImporterOutputData;
 		if(FileType.Compare(TEXT("onnx"), ESearchCase::IgnoreCase) == 0)
@@ -713,6 +713,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 		IREEModelData.Header.GUID = UNNERuntimeIREERdg::GUID;
 		IREEModelData.Header.Version = UNNERuntimeIREERdg::Version;
 		IREEModelData.Header.FileId = FileId;
+		IREEModelData.Header.CompilerHash = Compiler->GetHash();
 		for (EShaderPlatform ShaderPlatform : ShaderPlatforms)
 		{
 			const FString ShaderPlatformName = LexToString(ShaderPlatform);

@@ -4,6 +4,7 @@
 
 #include "Containers/ContainersFwd.h"
 #include "IREECompilerRDG.h"
+#include "Misc/SecureHash.h"
 #include "NNERuntimeIREECompiler.h"
 #include "NNERuntimeIREEMetaData.h"
 #include "NNETypes.h"
@@ -60,6 +61,11 @@ namespace UE::NNERuntimeIREE::CPU::Private
 		 */
 		FNNERuntimeIREECompilerResultCPU CompilerResult;
 
+		/**
+		* Hash of the compiler that created CompilerResult
+		*/
+		FMD5Hash CompilerHash;
+
 	private:
 		void Serialize(FArchive& Ar);
 	};
@@ -94,6 +100,11 @@ namespace UE::NNERuntimeIREE::RDG::Private
 		 * List of shader platforms supported by this IREE model data.
 		 */
 		TArray<FString> ShaderPlatforms;
+
+		/**
+		* Hash of the compiler that created CompilerResult
+		*/
+		FMD5Hash CompilerHash;
 	};
 
 	/**
