@@ -34,10 +34,28 @@ float GetSlateHDRUILuminance()
 	return CVar ? CVar->GetFloat() : 300.0f;
 }
 
-int GetSlateHDRUICompositeEOTF()
+int32 GetSlateHDRUICompositeEOTF()
 {
 	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeEOTF"));
 	return CVar ? CVar->GetInt() : 0;
+}
+
+float GetSlateHDRUICompositeEOTFGamma()
+{
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeEOTF.Gamma"));
+	return CVar ? CVar->GetFloat() : 2.2f;
+}
+
+int32 GetSlateHDRUICompositeBlend()
+{
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeBlend"));
+	return CVar ? CVar->GetInt() : 0;
+}
+
+float GetSlateHDRUICompositeBlendGamma()
+{
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeBlend.Gamma"));
+	return CVar ? CVar->GetFloat() : 2.3f;
 }
 
 ETextureCreateFlags GetSlateTransientRenderTargetFlags()
@@ -75,6 +93,10 @@ public:
 		SHADER_PARAMETER(float, UILevel)
 		SHADER_PARAMETER(float, UILuminance)
 		SHADER_PARAMETER(int32, UICompositeEOTF)
+		SHADER_PARAMETER(float, UICompositeEOTFGamma)
+		SHADER_PARAMETER(int32, UICompositeBlend)
+		SHADER_PARAMETER(float, UICompositeBlendGamma)
+		SHADER_PARAMETER(float, UICompositeBlendInvGamma)
 		SHADER_PARAMETER(FVector2f, UITextureSize)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -134,6 +156,11 @@ FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->UILevel = GetSlateHDRUILevel();
 	PassParameters->UILuminance = GetSlateHDRUILuminance();
 	PassParameters->UICompositeEOTF = GetSlateHDRUICompositeEOTF();
+	PassParameters->UICompositeEOTFGamma = GetSlateHDRUICompositeEOTFGamma();
+	PassParameters->UICompositeBlend = GetSlateHDRUICompositeBlend();
+	const float UICompositeBlendGamma = GetSlateHDRUICompositeBlendGamma();
+	PassParameters->UICompositeBlendGamma = UICompositeBlendGamma;
+	PassParameters->UICompositeBlendInvGamma = 1.f / UICompositeBlendGamma;
 
 	TShaderMapRef<FCompositeHDRForBlurPS> PixelShader(ShaderMap, PermutationVector);
 	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CompositeHDR"), FeatureLevel, OutputViewport, InputViewport, PixelShader, PassParameters);

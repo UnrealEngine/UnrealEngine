@@ -80,16 +80,38 @@ static TAutoConsoleVariable<float> CVarUILevel(
 
 static TAutoConsoleVariable<float> CVarHDRUILuminance(
 	TEXT("r.HDR.UI.Luminance"),
-	300.0f,
+	203.f,
 	TEXT("Base Luminance in nits for UI elements when compositing into HDR framebuffer. Gets multiplied by r.HDR.UI.Level"),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int> CVarHDRUICompositeEOTF(
+static TAutoConsoleVariable<int32> CVarHDRUICompositeEOTF(
 	TEXT("r.HDR.UI.CompositeEOTF"),
 	0,
 	TEXT("EOTF used when compositing the UI layer:\n")
-	TEXT("0: BT.1886 to approximate the viewing environment specified by Rec. 2100 (default)\n")
+	TEXT("0: Gamma (default), see r.HDR.UI.CompositeEOTF.Gamma\n")
 	TEXT("1: sRGB"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarHDRUICompositeEOTFGamma(
+	TEXT("r.HDR.UI.CompositeEOTF.Gamma"),
+	2.4f,
+	TEXT("The power used if using gamma to composite the UI layer:\n")
+	TEXT("Defaults to 2.4 for BT.1886 specified by BT.2408."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarHDRUICompositeBlend(
+	TEXT("r.HDR.UI.CompositeBlend"),
+	0,
+	TEXT("The blend space used when compositing the UI layer:\n")
+	TEXT("0: Gamma (default), see r.HDR.UI.CompositeBlend.Gamma\n")
+	TEXT("1: Linear"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarHDRUICompositeBlendGamma(
+	TEXT("r.HDR.UI.CompositeBlend.Gamma"),
+	2.4f,
+	TEXT("The power used if using gamma to composite the UI layer:\n")
+	TEXT("Defaults to 2.4 to match r.HDR.UI.CompositeEOTF.Gamma."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarUICompositeMode(
@@ -582,6 +604,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCompositeShaderCommonParameters, )
 	SHADER_PARAMETER(float, UILevel)
 	SHADER_PARAMETER(float, UILuminance)
 	SHADER_PARAMETER(int32, UICompositeEOTF)
+	SHADER_PARAMETER(float, UICompositeEOTFGamma)
+	SHADER_PARAMETER(int32, UICompositeBlend)
+	SHADER_PARAMETER(float, UICompositeBlendGamma)
+	SHADER_PARAMETER(float, UICompositeBlendInvGamma)
 	SHADER_PARAMETER(float, ColorVisionDeficiencyType)
 	SHADER_PARAMETER(float, ColorVisionDeficiencySeverity)
 	SHADER_PARAMETER(float, bCorrectDeficiency)
@@ -808,6 +834,11 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 			CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
 			CommonParameters.UILuminance = CVarHDRUILuminance.GetValueOnRenderThread();
 			CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();
+			CommonParameters.UICompositeEOTFGamma = CVarHDRUICompositeEOTFGamma.GetValueOnRenderThread();
+			CommonParameters.UICompositeBlend = CVarHDRUICompositeBlend.GetValueOnRenderThread();
+			const float UICompositeBlendGamma = CVarHDRUICompositeBlendGamma.GetValueOnRenderThread();
+			CommonParameters.UICompositeBlendGamma = UICompositeBlendGamma;
+			CommonParameters.UICompositeBlendInvGamma = 1.f / UICompositeBlendGamma;
 			CommonParameters.ColorVisionDeficiencySeverity = (float)GSlateColorDeficiencySeverity;
 			CommonParameters.ColorVisionDeficiencyType = (float)GSlateColorDeficiencyType;
 			CommonParameters.bSimulateCorrectionWithDeficiency = GSlateShowColorDeficiencyCorrectionWithDeficiency ? 1.0f : 0.0f;
