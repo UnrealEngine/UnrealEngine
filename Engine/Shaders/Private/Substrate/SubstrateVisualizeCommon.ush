@@ -58,6 +58,10 @@ void DrawPixelFootprint(float3 P, float3 dPdx, float3 dPdy, uint2 PixelCoord)
 		{
 			MFP = GetSubsurfaceProfileMFPInCm(SubstrateSubSurfaceHeaderGetProfileId(SSSHeader)).xyz * SubstrateSubSurfaceHeaderGetProfileRadiusScale(SSSHeader);
 		}
+		else if(SSSHEADER_TYPE(SSSHeader) == SSS_TYPE_TRANSMITTANCE_SHADOW)
+		{
+			MFP = SubstrateSubSurfaceHeaderGetTransmittanceShadowMFPInMeters(SSSHeader);
+		}
 		else
 		{
 			MFP = SubstrateSubSurfaceHeaderGetMFP(SSSHeader);

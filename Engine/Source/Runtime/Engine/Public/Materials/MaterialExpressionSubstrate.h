@@ -27,6 +27,7 @@ enum EMaterialSubSurfaceType : int
 	MSS_Diffusion			= SSS_TYPE_DIFFUSION 			UMETA(DisplayName="Diffusion", ToolTip="Diffusion based sub-surface scattering"),
 	MSS_DiffusionProfile	= SSS_TYPE_DIFFUSION_PROFILE 	UMETA(Hidden),
 	MSS_SimpleVolume		= SSS_TYPE_SIMPLEVOLUME 		UMETA(DisplayName="Simple Volume", ToolTip="Approximation of optically thin slab (e.g.: glass) where light is visible through the material"),
+	MSS_TransmittanceShadow	= SSS_TYPE_TRANSMITTANCE_SHADOW	UMETA(Hidden),	// Only used from shaders as of today and might be refactor so not added here explicitely in UI.
 	MSS_MAX
 };
 

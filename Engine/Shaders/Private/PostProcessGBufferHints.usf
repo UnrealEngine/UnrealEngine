@@ -8,6 +8,11 @@
 #include "DeferredShadingCommon.ush"
 #include "ScreenPass.ush"
 
+#if SUBSTRATE_ENABLED
+#include "ToonProfileCommon.ush"
+#include "Substrate/Substrate.ush"
+#endif
+
 #define SUPPORT_GBUFFER_FETCH (SHADING_PATH_DEFERRED && FEATURE_LEVEL >= FEATURE_LEVEL_SM5)
 
 float2 Input_ExtentInverse;
@@ -143,6 +148,7 @@ void PrintShadingMode(inout FShaderPrintContext Ctx, uint In)
 	if (In == SHADINGMODELID_SINGLELAYERWATER)		{ Print(Ctx, TEXT("SINGLELAYERWATER"), FontRed); return; }
 	if (In == SHADINGMODELID_THIN_TRANSLUCENT)		{ Print(Ctx, TEXT("THIN_TRANSLUCENT"), FontRed); return; }
 	if (In == SHADINGMODELID_SUBSTRATE)				{ Print(Ctx, TEXT("SUBSTRATE"), FontRed); return; }
+	if (In == SHADINGMODELID_SUBSTRATE_TOON)		{ Print(Ctx, TEXT("TOON"), FontRed); return; }
 	if (In == SHADINGMODELID_NUM)					{ Print(Ctx, TEXT("NUM"), FontRed); return; }
 	if (In == SHADINGMODELID_MASK) 					{ Print(Ctx, TEXT("MASK"), FontRed); return; }
 }
@@ -221,7 +227,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		RectMin = Ctx.Pos;
 		Print(Ctx, TEXT("Custom"), FontOrange);Newline(Ctx, RectMax);
 		Print(Ctx, TEXT("Shading Model ID  : "), FontWhite); PrintShadingMode(Ctx, Data.ShadingModelID); Newline(Ctx, RectMax);
-		Print(Ctx, TEXT("Custom Data       : "), FontWhite); Print(Ctx, Data.CustomData, FontYellow); Newline(Ctx, RectMax);
+		Print(Ctx, TEXT(" Raw Custom Data  : "), FontWhite); Print(Ctx, Data.CustomData, FontYellow); Newline(Ctx, RectMax);
 		if (Data.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
 		{
 		Print(Ctx, TEXT("Clear Coat        : "), FontWhite); Print(Ctx, Data.CustomData.x, FontYellow); Newline(Ctx, RectMax);
@@ -253,6 +259,19 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			Print(Ctx, TEXT("SSS SpecColor     : "), FontWhite); Print(Ctx, Data.SpecularColor); Newline(Ctx, RectMax);
 			
 		}
+	#if SUBSTRATE_ENABLED
+		else if (Data.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+		{
+			float3 SpecularColor = 0.0f;
+			float Anisotropy = 0.0f;
+			float ToonProfileId = 0.0f;
+			UnpackToonCustomData(PackRGBA8(Data.CustomData), SpecularColor, Anisotropy, ToonProfileId);
+
+			Print(Ctx, TEXT("Specular Color     : "), FontWhite); Print(Ctx, SpecularColor); Newline(Ctx, RectMax);
+			Print(Ctx, TEXT("Toon Profil ID     : "), FontWhite); Print(Ctx, ToonProfileId); Newline(Ctx, RectMax);
+			Print(Ctx, TEXT("Anisotropy         : "), FontWhite); Print(Ctx, Anisotropy); Newline(Ctx, RectMax);
+		}
+	#endif
 		PrintBackgroundRect(Ctx, RectMin, RectMax);
 		Newline(Ctx);
 		

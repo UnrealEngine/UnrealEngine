@@ -887,6 +887,16 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Anisotropy"), Orange);
 						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Anisotropy);
 						NewLine();
+
+						if (Closure.SSSType == SSS_TYPE_TRANSMITTANCE_SHADOW)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Transmittance Shadow"), Orange);
+							NewLine();
+				
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - MFP"), Orange);
+							PrintFColorAdapt(DrawPosX + DataOffset, DrawPosY, Closure.SSSMFPR, Closure.SSSMFPG, Closure.SSSMFPB);
+							NewLine();
+						}
 					}
 
 					DispatchBatch();

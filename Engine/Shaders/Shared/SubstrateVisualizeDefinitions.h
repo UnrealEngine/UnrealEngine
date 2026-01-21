@@ -348,11 +348,22 @@ FSubstrateSubsurfaceHeader SubstrateLoadSubsurfaceHeader(inout FSubstrateAddress
 		SubstrateSubSurfaceHeaderSetWrapOpacity(Out, GBufferData.CustomData.a);
 
 	}
-	if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE ||
+	else if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE ||
 		GBufferData.ShadingModelID == SHADINGMODELID_EYE)
 	{
 		Mode = SSS_TYPE_DIFFUSION_PROFILE;
 		SubstrateSubSurfaceHeaderSetProfile(Out, GBufferData.CustomData.a, ExtractSubsurfaceProfileInt(GBufferData));
+	}
+	else if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+	{
+		Mode = SSS_TYPE_TRANSMITTANCE_SHADOW;
+
+		float3 SpecularColor = 0.0f;
+		float Anisotropy = 0.0f;
+		float ToonProfileId = 0.0f;
+		UnpackToonCustomData(PackRGBA8(GBufferData.CustomData), SpecularColor, Anisotropy, ToonProfileId);
+
+		SubstrateSubSurfaceHeaderSetTransmittanceShadowMFPInMeters(Out, GetToonProfileShadowSettings(ToonProfileId).ShadowMFPInMeters.xxx);
 	}
 
 	SubstrateSubSurfaceHeaderSetSSSType(Out, Mode);
@@ -689,6 +700,16 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 			Data.Closures[i].Roughness		= TOON_ROUGHNESS(BSDF);
 			Data.Closures[i].Anisotropy		= TOON_ANISOTROPY(BSDF);
 			Data.Closures[i].SSSPRofileID	= TOON_PROFILEID(BSDF);
+
+			if (Data.Closures[i].SSSType == SSS_TYPE_TRANSMITTANCE_SHADOW)
+			{
+			#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+				const float ShadowMFPInMeters = GetToonProfileShadowSettings(TOON_PROFILEID(BSDF)).ShadowMFPInMeters;
+				Data.Closures[i].SSSMFPR = ShadowMFPInMeters;
+				Data.Closures[i].SSSMFPG = ShadowMFPInMeters;
+				Data.Closures[i].SSSMFPB = ShadowMFPInMeters;
+			#endif
+			}
 		}
 		break;
 

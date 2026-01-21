@@ -9,6 +9,8 @@
 int2 ToonProfileTextureResolution;
 uint ToonProfileIndex;
 
+float ToonProfileShadowExtinctionCoefficientInInvCentimeter;
+
 float DiffuseDitherPatternStrength;
 float DiffuseDitherPatternSize;
 
@@ -50,6 +52,10 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			if (PixelPos.x == 0)
 			{
 				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseDitherPatternStrength, DiffuseDitherPatternSize, SpecularDitherPatternStrength, SpecularDitherPatternSize);
+			}
+			else if (PixelPos.x == 1)
+			{
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(ToonProfileShadowExtinctionCoefficientInInvCentimeter, 0.0f, 0.0f, 0.0f);
 			}
 			else
 			{

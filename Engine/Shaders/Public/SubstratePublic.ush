@@ -80,7 +80,8 @@ FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCo
 		Out.Opacity				= SubstrateGetBSDFOpacity(BSDF);
 
 		// Override opacity with SSSHeader value if needed
-		if (SubstrateSubSurfaceHeaderGetSSSType(SSSHeader) != SSS_TYPE_NONE)
+		const uint SSSType = SubstrateSubSurfaceHeaderGetSSSType(SSSHeader);
+		if (SSSType != SSS_TYPE_NONE && SSSType != SSS_TYPE_TRANSMITTANCE_SHADOW)
 		{
 			Out.Opacity = SubstrateSubSurfaceHeaderGetOpacity(SSSHeader);
 		}

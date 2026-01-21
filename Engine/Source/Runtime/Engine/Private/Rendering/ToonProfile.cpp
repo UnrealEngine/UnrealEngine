@@ -66,6 +66,8 @@ public:
 		SHADER_PARAMETER(float, SpecularDitherPatternStrength)
 		SHADER_PARAMETER(float, SpecularDitherPatternSize)
 
+		SHADER_PARAMETER(float, ToonProfileShadowExtinctionCoefficientInInvCentimeter)
+
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ToonProfileTexture)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseDitherPattern)
@@ -353,6 +355,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->DiffuseDitherPatternSize = Data.DiffuseDitherPatternSize;
 			PassParameters->SpecularDitherPatternStrength = bHasSpecularDitherPaternTexture ? Data.SpecularDitherPatternStrength : 0.0f;
 			PassParameters->SpecularDitherPatternSize = Data.SpecularDitherPatternSize;
+			PassParameters->ToonProfileShadowExtinctionCoefficientInInvCentimeter = Data.GetShadowExtinctionCoefficientInInvCentimeter();
 
 			auto CreateBufferFRomCurve = [&](FRuntimeCurveLinearColor ColorCurve)
 			{
@@ -466,6 +469,8 @@ FToonProfileStruct::FToonProfileStruct()
 	SpecularDitherPattern = nullptr;
 	SpecularDitherPatternStrength = 0.0f;	// By default, skip sampling dither pattern.
 	SpecularDitherPatternSize = 0.1;
+
+	ShadowExtinctionCoefficient = 10.0f;	// Default extinction coefficients that work well.
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

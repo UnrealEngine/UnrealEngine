@@ -4902,6 +4902,8 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 
 				UnpackToonCustomData(DataY, TOON_SPECULARCOLOR(OutBSDF), TOON_ANISOTROPY(OutBSDF), TOON_PROFILEID(OutBSDF));
 
+				BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_TRANSMITTANCE_SHADOW);
+
 				return OutBSDF;
 			}
 			else

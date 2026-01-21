@@ -8,8 +8,8 @@ float3 EvaluateToonProfileRamp(in float ToonProfileId, in float NoL, in float TO
 {
 	const float3 ToonProfileCoord = float3(
 		NoL,																	// The toon ramp is applied over NoL in [-1, 1]
-		(TOON_PROFILE_RAMP + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the first row of texel
-		ToonProfileId																		// Slice index
+		(TOON_PROFILE_RAMP + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,	// Center of the row of texel
+		ToonProfileId															// Slice index
 	);
 	return View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).xyz;
 }
@@ -35,7 +35,7 @@ struct FToonProfileEvaluateSettings
 
 FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfileId)
 {
-	const float3 ToonProfileCoord = float3(0,
+	const float3 ToonProfileCoord = float3(0.5f * View.ToonProfileTextureSizeAndInvSize.z,
 		(TOON_PROFILE_PARAMETERS_Y + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
 		ToonProfileId																		// EvaluateToonProfileDiffuseDither / Slice index
 	);
@@ -97,5 +97,28 @@ float EvaluateToonProfileSpecularDither(in float ToonProfileId, in float2 Screen
 		return ToonProfileEvaluateSettings.SpecularDitherPatternStrength * (View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).y * 2.0f - 1.0f);
 	}
 	return 0.0f;
+}
+
+struct FToonProfileShadowSettings
+{
+	float ShadowExtinctionCoefficientInInvCentimeter;	// Needed because transmittance evaluation code from ShadowProjectionPixelShader.usf uses centimeters.
+	float ShadowMFPInMeters;							// Needed for storage in substrate Subsurface Header.
+};
+
+FToonProfileShadowSettings GetToonProfileShadowSettings(in float ToonProfileId)
+{
+	const float3 ToonProfileCoord = float3(1.5f * View.ToonProfileTextureSizeAndInvSize.z,
+		(TOON_PROFILE_PARAMETERS_Y + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
+		ToonProfileId																		// Slice index
+	);
+	float4 Data = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).xyzw;
+
+	FToonProfileShadowSettings Ret;
+	Ret.ShadowExtinctionCoefficientInInvCentimeter = Data.x;
+
+	const float ShadowExtinctionCoefficientInInvMeter = Ret.ShadowExtinctionCoefficientInInvCentimeter * (1.0f / CENTIMETER_TO_METER); // 1/cm => 1/m
+	Ret.ShadowMFPInMeters = 1.0f / max(0.000001f, ShadowExtinctionCoefficientInInvMeter);
+
+	return Ret;
 }
 

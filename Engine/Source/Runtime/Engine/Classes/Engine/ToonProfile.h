@@ -25,7 +25,7 @@ struct FToonProfileStruct
 	GENERATED_USTRUCT_BODY()
 
 	/**
-	* Define the diffuse ramp.
+	* Defines the diffuse ramp.
 	*/
 	UPROPERTY(Category = "Diffuse", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers="false", ShowOutputGridNumbers="false"))
 	FRuntimeCurveLinearColor DiffuseRamp;
@@ -49,7 +49,7 @@ struct FToonProfileStruct
 	float DiffuseDitherPatternSize;
 
 	/**
-	* Define the specular ramp.
+	* Defines the specular ramp.
 	*/
 	UPROPERTY(Category = "Specular", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers="false", ShowOutputGridNumbers="false"))
 	FRuntimeCurveLinearColor SpecularRamp;
@@ -72,11 +72,24 @@ struct FToonProfileStruct
 	UPROPERTY(Category = "Specular", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
 	float SpecularDitherPatternSize;
 
+	/**
+	* Defines how deep light will penetrate inside the model for the shadow map occluder distance. 
+	* This is effectively the extinction (unit=1/meter) of the virtual mesh medium. A value of 1 means that exp(-1)=36% of the energy will remain after 1 meter.
+	*/
+	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (DisplayName = "Shadow Extinction", UIMin = 0.0, UIMax = 10.0, ClampMin = 0.0, ClampMax = 100.0, SliderExponent = 2.0))
+	float ShadowExtinctionCoefficient;
+
 	FToonProfileStruct();
 
 	void Invalidate()
 	{
 		*this = FToonProfileStruct();
+	}
+
+	float GetShadowExtinctionCoefficientInInvCentimeter() const
+	{
+		// Convert from 1/m to 1/cm
+		return ShadowExtinctionCoefficient * (1.0f / 100.0f);
 	}
 };
 

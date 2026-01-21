@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "../ToonProfileCommon.ush"
+
 // Do not include that on mobile since FMobileBasePassInterpolantsVSToPS is not the same structure as FBasePassInterpolantsVSToPS
 #if SUBSTRATE_ENABLED && !defined(FMobileBasePassInterpolantsVSToPS)
 
@@ -308,7 +310,8 @@ void PackSubstrateOut(
 
 						TopLayerData.Material = TOP_LAYER_MATERIAL_VALID;
 
-						SubstratePixelHeader.SetMaterialMode(HEADER_MATERIALMODE_SLAB_COMPLEX); // Use the complex path for Toon for now.
+						SubstratePixelHeader.SetHasSubsurface(true);									// This is true as Toon uses transmittance shadow. This also prevents classification pass to clear SSSHeader.
+						SubstratePixelHeader.SetMaterialMode(HEADER_MATERIALMODE_SLAB_COMPLEX);			// Use the complex path for Toon for now.
 						SubstratePixelHeader.SetComplexPathMode(COMPLEXPATH_MODE_TOON);
 						break;
 					}
@@ -879,6 +882,10 @@ void PackSubstrateOut(
 						{
 							SUBSTRATE_STORE_UINT1(PackColorLinearToGamma2AlphaLinear(float4(TOON_DIFFUSEALBEDO(BSDF), TOON_ROUGHNESS(BSDF))));
 							SUBSTRATE_STORE_UINT1(PackToonCustomData(TOON_SPECULARCOLOR(BSDF), TOON_ANISOTROPY(BSDF), TOON_PROFILEID(BSDF), Dither));
+							SSSDataType = SSS_TYPE_TRANSMITTANCE_SHADOW;
+
+							const float ShadowMFPInMeters = GetToonProfileShadowSettings(TOON_PROFILEID(BSDF)).ShadowMFPInMeters;
+							SSSDataMFP = ShadowMFPInMeters.xxx;
 							// 12 bytes
 						}
 						break;
@@ -918,6 +925,10 @@ void PackSubstrateOut(
 				else if (SSSDataType == SSS_TYPE_DIFFUSION_PROFILE)
 				{
 					SubstrateSubSurfaceHeaderSetProfile(SSSData.Header, SSSDataRadiusScale, SSSDataProfileID);
+				}
+				else if (SSSDataType == SSS_TYPE_TRANSMITTANCE_SHADOW)
+				{
+					SubstrateSubSurfaceHeaderSetTransmittanceShadowMFPInMeters(SSSData.Header, SSSDataMFP);
 				}
 				else
 				{

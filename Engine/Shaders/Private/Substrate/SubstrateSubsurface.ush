@@ -25,15 +25,17 @@ struct FSubstrateSubsurfaceHeader
 	// 3: Diffusion
 	// 4: Diffusion with profile
 	// 5: SimpleVolume
+	// 6: Transmittance shadow
 
 	// 29 bits of data.
-	// If  bIsProfile: 8bit profile radius, 8bits ProfileId, 16bits unused
-	// If !bIsProfile: 10109 mean free path
+	// If  TransmittanceShadow	: 10109 mean free path. SUBSTRATE_TODO unify with Substrate per pixel MFP with option for squared transmittance and skip screen space SSS post process. That would then be a MFP of 999bits. NonProfile can also be renamed to SSSPerPixelMFP.
+	// If  bIsProfile			: 8bit profile radius, 8bits ProfileId, 16bits unused
+	// If !bIsProfile			: 10109 mean free path
 	uint Bytes;
 };
 
-#if SSS_TYPE_COUNT != 6
-#error Update this code to ensure all SSS types requiering side payload can be represented.
+#if SSS_TYPE_COUNT != 7
+#error Update this code to ensure all SSS types requiring side payload can be represented.
 #endif
 #define SSSHEADER_TYPE(Header)	(Header.Bytes & 0x7)
 #define SSSHEADER_TYPE_MASK		(0x00000007)
@@ -56,6 +58,11 @@ void SubstrateSubSurfaceHeaderSetNonProfile(inout FSubstrateSubsurfaceHeader SSS
 	SSSHeader.Bytes &= SSSHEADER_TYPE_MASK;
 	// Encode MFP onto 10 10 9 bits. For the blue channel the last bit of the mantissa is dropped in order to make room for SSSType encoding
 	SSSHeader.Bytes |= (Pack10F(MeanFreePath.x) << 22) | (Pack10F(MeanFreePath.y) << 12) | ((Pack10F(MeanFreePath.z)&0x3FE) << 2);
+}
+
+void SubstrateSubSurfaceHeaderSetTransmittanceShadowMFPInMeters(inout FSubstrateSubsurfaceHeader SSSHeader, float3 MeanFreePath)
+{
+	SubstrateSubSurfaceHeaderSetNonProfile(SSSHeader, MeanFreePath);
 }
 
 float SubstrateSubSurfaceGetWrapOpacityFromAnisotropy(float PhaseAnisotropy)
@@ -124,7 +131,7 @@ float SubstrateSubSurfaceHeaderGetProfileRadiusScale(in FSubstrateSubsurfaceHead
 	return bIsValidAndProfile ? UnpackR8(SSSHeader.Bytes >> 16) : 1.f;
 }
 
-float3 SubstrateSubSurfaceHeaderGetMFP(in FSubstrateSubsurfaceHeader SSSHeader)				// Only when !IsProfile
+float3 SubstrateSubSurfaceHeaderGetMFP(in FSubstrateSubsurfaceHeader SSSHeader)				// Only when !Profile (== Substrate SSSPerPixelMFP) or TransmittanceShadow.
 {
 	// xxxxxxxxxx
 	//           xxxxxxxxxx
@@ -136,6 +143,11 @@ float3 SubstrateSubSurfaceHeaderGetMFP(in FSubstrateSubsurfaceHeader SSSHeader)	
 		Unpack10F(SSSHeader.Bytes >> 22),			// 10bits
 		Unpack10F(SSSHeader.Bytes >> 12),			// 10bits
 		Unpack10F((SSSHeader.Bytes >> 2) & 0x3FE)); //  9bits
+}
+
+float3 SubstrateSubSurfaceHeaderGetTransmittanceShadowMFPInMeters(in FSubstrateSubsurfaceHeader SSSHeader)
+{
+	return SubstrateSubSurfaceHeaderGetMFP(SSSHeader);
 }
 
 float SubstrateSubSurfaceHeaderGetWrapOpacity(in FSubstrateSubsurfaceHeader SSSHeader)

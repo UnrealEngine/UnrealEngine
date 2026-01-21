@@ -150,4 +150,5 @@
 #define SSS_TYPE_DIFFUSION						(3u)
 #define SSS_TYPE_DIFFUSION_PROFILE				(4u)
 #define SSS_TYPE_SIMPLEVOLUME					(5u)
-#define SSS_TYPE_COUNT							(6u)
+#define SSS_TYPE_TRANSMITTANCE_SHADOW			(6u)
+#define SSS_TYPE_COUNT							(7u)

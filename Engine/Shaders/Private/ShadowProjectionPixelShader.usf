@@ -42,6 +42,7 @@
 #endif
 #include "DeferredShadingCommon.ush"
 #include "DynamicLightingCommon.ush"
+#include "ToonProfileCommon.ush"
 
 float ShadowFadeFraction;
 float ShadowSharpen;
@@ -301,18 +302,42 @@ void Main(
 			const uint SSSType = SubstrateSubSurfaceHeaderGetSSSType(SSSHeader);
 			#endif
 
+			bool bApplyPCFOverBlurCorrection = true; // Set to false when the transmittance from extinction is correctly respected. Toon & TransmitttanceShadow disables that to have a physically based non squared transmittance curve.
 			float Density = 1;
 			if (!bIsEyeOrHair)
 			{
 			#if SUBSTRATE_GBUFFER_FORMAT==1
-				if (SSSType != SSS_TYPE_NONE)
+				if (SSSType == SSS_TYPE_TRANSMITTANCE_SHADOW)
+				{
+					bApplyPCFOverBlurCorrection = false;
+					const float3 MFPcm = SubstrateSubSurfaceHeaderGetTransmittanceShadowMFPInMeters(SSSHeader) * METER_TO_CENTIMETER;
+					Density = 1.0f / max(0.000001f, MFPcm.x); // Recover extinction coefficient as 1/cm from MFP in cm.
+				}
+				else if (SSSType != SSS_TYPE_NONE)
 				{
 					// Disble accurate SSS transmission if SSS type is no using Diffusion or Diffusion Profile
 					bHasSubsurfaceTransmission = bHasSubsurfaceTransmission && (SSSType >= SSS_TYPE_DIFFUSION);
 					Density = SubsurfaceDensityFromOpacity(SubstrateSubSurfaceHeaderGetOpacity(SSSHeader));
 				}
 			#else // SUBSTRATE_GBUFFER_FORMAT==1
-				Density = SubsurfaceDensityFromOpacity(GBufferData.CustomData.a);
+				#if SUBSTRATE_ENABLED
+				if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+				{
+					bApplyPCFOverBlurCorrection = false;
+
+					float3 SpecularColor = 0.0f;
+					float Anisotropy = 0.0f;
+					float ToonProfileId = 0.0f;
+					UnpackToonCustomData(PackRGBA8(GBufferData.CustomData), SpecularColor, Anisotropy, ToonProfileId);
+
+					// Density is extinction as 1/cm (not 1/m) to match with the transmittance shadow evaluation from ManualPCF below.
+					Density = GetToonProfileShadowSettings(ToonProfileId).ShadowExtinctionCoefficientInInvCentimeter;
+				}
+				else
+				#endif
+				{
+					Density = SubsurfaceDensityFromOpacity(GBufferData.CustomData.a);
+				}
 			#endif // SUBSTRATE_GBUFFER_FORMAT==1
 			}
 			
@@ -362,14 +387,15 @@ void Main(
 			else
 			#endif
 			{
-				// This branch is taken by Subsurface shading model (Wrap for Substrate). 
+				// This branch is taken by Subsurface shading model (Wrap for Substrate) or the toon shading model. 
 				// => SSSTransmittanceOrOpticalDepth stores the result of ManualPCF() evaluating Transmittance.
 				SSSTransmittanceOrOpticalDepth = ManualPCF(ShadowPosition.xy, Settings);
 			}
 
 			// Legacy code maintained: here we have a square applied over the transmittance curve or encoded optical depth... 
 			// This could help reduce banding artefact, but since the square is not decoded in the lighting side, it is just wrong or here for an unknown reason now.
-			SSSTransmittanceOrOpticalDepth = ApplyPCFOverBlurCorrection(SSSTransmittanceOrOpticalDepth);
+			// It affects all transmittance and encoded optical depth: substrate per pixel MFP and Subsurface Profile optical depth as well as Subsurface shading model and Toon transmittance.
+			SSSTransmittanceOrOpticalDepth = bApplyPCFOverBlurCorrection ? ApplyPCFOverBlurCorrection(SSSTransmittanceOrOpticalDepth) : SSSTransmittanceOrOpticalDepth;
 		}
 
 	#endif
@@ -556,6 +582,9 @@ void MainOnePassPointLightPS(
 	{
 		EncodedOpticalDepth = CalculateEncodedOpticalDepth(WorldNormal, TransmissionParams, WorldSampleToLightVec, PointLightProjParameters, LightPositionAndInvRadius.w, 0);
 	}
+
+	// Transmittance for Subsurface shading model and Toon is not implemented today.
+
 	OutColor.a = IsSubsurfaceProfile ? EncodeLightAttenuation(EncodedOpticalDepth) : OutColor.b;
 #endif // USE_TRANSMISSION
 }

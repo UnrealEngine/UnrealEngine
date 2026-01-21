@@ -1329,10 +1329,13 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			float ToonProfileDiffuseDither  = EvaluateToonProfileDiffuseDither(ToonProfileId, ScreenUV, ToonEvalSettings);
 			float ToonProfileSpecularDither = EvaluateToonProfileSpecularDither(ToonProfileId, ScreenUV, ToonEvalSettings);
 
+			// TransmissionThickness in fact already stores transmittance.
+			float TransmittanceShadow = ShadowTerms.TransmittanceOrOpticalThickness;
+
 			// Diffuse
-			Sample.DiffuseColor				= DiffuseColor * EvaluateToonProfileDiffuseRamp(ToonProfileId, saturate(BSDFContext.Context.NoL + ToonProfileDiffuseDither)); // AreaLight.NoL to handle capsule shape?
+			Sample.DiffuseColor				= DiffuseColor * EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL + ToonProfileDiffuseDither); // AreaLight.NoL to handle capsule shape?
 			Sample.DiffusePathValue			= Diffuse_Lambert(Sample.DiffuseColor);
-			Sample.IntegratedDiffuseValue	= ShadowTerms.SurfaceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue;
+			Sample.IntegratedDiffuseValue	= TransmittanceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue;
 			
 			const float RoughnessExponent	= saturate(1.0 - Roughness);
 			const float RoughnessExponent2 = RoughnessExponent * RoughnessExponent; // Arbitrary: this is so that the roughness control appears smooth and linear without big jumps due to 8bit encoding.
