@@ -97,6 +97,7 @@ struct FEDLCookChecker
 
 	static void StartSavingEDLCookInfoForVerification();
 	static void Verify(const TFunction<void(UE::FLogRecord&& Record)>& MessageCallback,
+		const TFunction<FString(FName PackageName)>& GetInstigatorChain,
 		bool bFullReferencesExpected);
 	static void MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData);
 	static bool AppendFromCompactBinary(FCbFieldView Field);

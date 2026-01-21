@@ -3,8 +3,10 @@
 #pragma once
 
 #include "AssetRegistry/PackageReader.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/MPCollector.h"
@@ -428,7 +430,7 @@ namespace UE::Cook
 	void SetIsSchedulerThread(bool bValue);
 
 
-	/** Placeholder to handle executing BuildDefintions for requested but not-yet-loaded packages. */
+	/** Placeholder to handle executing BuildDefinitions for requested but not-yet-loaded packages. */
 	class FBuildDefinitions
 	{
 	public:
@@ -564,7 +566,7 @@ public:
 	/** Should we generate streaming install manifests (only valid option in cook by the book) */
 	bool							bGenerateStreamingInstallManifests = false;
 
-	/** Should we generate a seperate manifest for map dependencies */
+	/** Should we generate a separate manifest for map dependencies */
 	bool							bGenerateDependenciesForMaps = false;
 
 	/** error when detecting engine content being used in this cook */
@@ -671,6 +673,8 @@ struct FCookArtifactsCurrentSettings
 	FConfigFile Settings;
 	bool bRequestInvalidate = false;
 };
+
+FString InstigatorChainToString(TConstArrayView<FInstigator> Chain, FStringView FinalTargetToAppend = FStringView());
 
 } // namespace UE::Cook
 

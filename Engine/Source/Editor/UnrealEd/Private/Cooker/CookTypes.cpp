@@ -18,6 +18,8 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/ReverseIterate.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/PackageWriterToSharedBuffer.h"
 
 LLM_DEFINE_TAG(Cooker_CachedPlatformData);
@@ -735,6 +737,30 @@ bool LoadFromCompactBinary(FCbFieldView Field, FDiscoveredPlatformSet& OutValue,
 		break;
 	}
 	return bOk;
+}
+
+FString InstigatorChainToString(TConstArrayView<FInstigator> Chain, FStringView FinalTargetToAppend)
+{
+	TStringBuilder<256> ChainText;
+	if (Chain.Num() == 0)
+	{
+		ChainText << TEXT("<NoInstigator>");
+	}
+	else
+	{
+		bool bFirst = true;
+		for (const FInstigator& Instigator : ReverseIterate(Chain))
+		{
+			if (!bFirst) ChainText << TEXT(" -> ");
+			ChainText << TEXT("{ ") << Instigator.ToString() << TEXT(" }");
+			bFirst = false;
+		}
+	}
+	if (!FinalTargetToAppend.IsEmpty())
+	{
+		ChainText << TEXT(" -> ") << FinalTargetToAppend;
+	}
+	return ChainText.ToString();
 }
 
 }

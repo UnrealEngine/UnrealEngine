@@ -58,10 +58,9 @@ const TCHAR* LexToString(EInstigator Value)
 FString FInstigator::ToString() const
 {
 	TStringBuilder<256> Result;
-	Result << LexToString(Category);
 	if (!Referencer.IsNone())
 	{
-		Result << TEXT(": ") << Referencer;
+		Result << Referencer << TEXT(" -> ") << LexToString(Category);
 	}
 	else
 	{
@@ -73,9 +72,13 @@ FString FInstigator::ToString() const
 #undef EINSTIGATOR_VALUE_CALLBACK
 		default: break;
 		}
-		if (!bCategoryAllowsUnparameterized)
+		if (bCategoryAllowsUnparameterized)
 		{
-			Result << TEXT(": <NoReferencer>");
+			Result << LexToString(Category);
+		}
+		else
+		{
+			Result << TEXT("<NoReferencer>") << TEXT(" -> ") << LexToString(Category);
 		}
 	}
 	return FString(Result);

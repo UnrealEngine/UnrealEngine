@@ -672,6 +672,7 @@ FEDLCookChecker FEDLCookChecker::AccumulateAndClear()
 }
 
 void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& MessageCallback,
+	const TFunction<FString(FName PackageName)>& GetInstigatorChain,
 	bool bFullReferencesExpected)
 {
 	LLM_SCOPE_BYTAG(EDLCookChecker);
@@ -740,7 +741,9 @@ void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& Mes
 					Record.SetUtf8Format(UTF8TEXT("Content is missing from cook. Source package referenced an object in target package but {Reason}.")
 						UTF8TEXT("\n\tSource package: {Source}")
 						UTF8TEXT("\n\tTarget package: {Target}")
-						UTF8TEXT("\n\tReferenced object: {ReferencedObject}"));
+						UTF8TEXT("\n\tReferenced object: {ReferencedObject}")
+						UTF8TEXT("\n\tSourceInstigator: {SourceInstigator}")
+					);
 					{
 						FCbWriter Writer;
 						Writer.BeginObject();
@@ -752,6 +755,7 @@ void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& Mes
 							NodeData.AppendPathName(Accumulator, ReferencedObjectStr);
 							Writer << "ReferencedObject" << ReferencedObjectStr;
 						}
+						Writer << "SourceInstigator" << GetInstigatorChain(PackageName);
 						Writer.EndObject();
 						Record.SetFields(Writer.Save().AsObject());
 					}

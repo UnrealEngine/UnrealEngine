@@ -3106,20 +3106,8 @@ void FPackageDatas::DebugInstigator(FPackageData& PackageData)
 	if (ShowInstigatorPackageData == &PackageData)
 	{
 		TArray<FInstigator> Chain = CookOnTheFlyServer.GetInstigatorChain(PackageData.GetPackageName());
-		TStringBuilder<256> ChainText;
-		if (Chain.Num() == 0)
-		{
-			ChainText << TEXT("<NoInstigator>");
-		}
-		bool bFirst = true;
-		for (FInstigator& Instigator : Chain)
-		{
-			if (!bFirst) ChainText << TEXT(" <- ");
-			ChainText << TEXT("{ ") << Instigator.ToString() << TEXT(" }");
-			bFirst = false;
-		}
 		UE_LOG(LogCook, Display, TEXT("Instigator chain of %s: %s"),
-			*PackageData.GetPackageName().ToString(), ChainText.ToString());
+			*PackageData.GetPackageName().ToString(), *UE::Cook::InstigatorChainToString(Chain));
 	}
 	UpdateThreadsafePackageData(PackageData);
 }

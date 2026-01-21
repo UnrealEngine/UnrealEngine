@@ -12,6 +12,7 @@
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookProfilingPrivate.h"
+#include "Cooker/CookTypes.h"
 #include "CookerSettings.h"
 #include "Editor.h"
 #include "EngineGlobals.h"
@@ -615,13 +616,19 @@ void UCookCommandlet::RunCookByTheBookCook(UCookOnTheFlyServer* CookOnTheFlyServ
 	if (bShouldVerifyEDLCookInfo)
 	{
 		bool bFullReferencesExpected = !(CookOptions & ECookByTheBookOptions::SkipHardReferences);
-		FEDLCookChecker::Verify([](UE::FLogRecord&& Record)
+		auto WriteLogRecord = [](UE::FLogRecord&& Record)
 			{
 #if !NO_LOGGING
 				Record.SetCategory(LogCook.GetCategoryName());
 				UE::DispatchDynamicLogRecord(Record);
 #endif
-			}, bFullReferencesExpected);
+			};
+		auto GetInstigatorChain = [CookOnTheFlyServer](FName PackageName)
+			{
+				return UE::Cook::InstigatorChainToString(
+					CookOnTheFlyServer->GetInstigatorChain(PackageName), PackageName.ToString());
+			};
+		FEDLCookChecker::Verify(WriteLogRecord, GetInstigatorChain, bFullReferencesExpected);
 	}
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
