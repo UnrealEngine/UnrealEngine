@@ -80,6 +80,9 @@ public:
 
 	/** Opens the Quick Find widget. */
 	TSharedPtr<FUICommandInfo> QuickFind;
+
+	/** Trim the current trace using the selected time range and save it as new trace file. */
+	TSharedPtr<FUICommandInfo> TrimAndSaveAs;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

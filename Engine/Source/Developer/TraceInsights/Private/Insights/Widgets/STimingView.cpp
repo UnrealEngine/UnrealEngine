@@ -2,6 +2,7 @@
 
 #include "STimingView.h"
 
+#include "DesktopPlatformModule.h"
 #include "Containers/ArrayBuilder.h"
 #include "Containers/MapBuilder.h"
 #include "Features/IModularFeatures.h"
@@ -35,10 +36,16 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
+// TraceAnalysis
+#include "Trace/DataStream.h"
+#include "Trace/OutDataStream.h"
+#include "Trace/StoreClient.h"
+
 // TraceServices
 #include "Common/ProviderLock.h"
 #include "TraceServices/Model/LoadTimeProfiler.h"
 #include "TraceServices/Model/Regions.h"
+#include "TraceServices/TraceTrimmer.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
@@ -3218,6 +3225,12 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			);
 		}
 
+		MenuBuilder.AddMenuEntry(Commands.TrimAndSaveAs,
+			FName("TrimAndSaveAs"),
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Save"));
+
 		bHasAnyActions = true;
 	}
 	MenuBuilder.EndSection();
@@ -3461,6 +3474,11 @@ void STimingView::BindCommands()
 		Commands.QuickFind,
 		FExecuteAction::CreateSP(this, &STimingView::QuickFind_Execute),
 		FCanExecuteAction::CreateSP(this, &STimingView::QuickFind_CanExecute));
+
+	CommandList->MapAction(
+		Commands.TrimAndSaveAs,
+		FExecuteAction::CreateSP(this, &STimingView::TrimAndSaveAs_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::TrimAndSaveAs_CanExecute));
 
 	FrameSharedState->BindCommands();
 	ThreadTimingSharedState->BindCommands();
@@ -5568,6 +5586,155 @@ void STimingView::CloseQuickFindTab()
 		{
 			QuickFindTab->RequestCloseTab();
 		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::TrimAndSaveAs_CanExecute() const
+{
+	if (SelectionStartTime >= SelectionEndTime)
+	{
+		return false;
+	}
+
+	TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+
+	ETraceStreamType TraceStreamType = InsightsManager->GetTraceStreamType();
+	if (TraceStreamType != ETraceStreamType::TraceFile &&
+		TraceStreamType != ETraceStreamType::TraceStore)
+	{
+		return false;
+	}
+
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = InsightsManager->GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::TrimAndSaveAs_Execute()
+{
+	if (SelectionStartTime >= SelectionEndTime)
+	{
+		return;
+	}
+
+	TraceServices::FTrimParameters TrimParams;
+	TrimParams.StartTime = SelectionStartTime;
+	TrimParams.EndTime = SelectionEndTime;
+
+	//////////////////////////////////////////////////
+
+	TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = InsightsManager->GetSession();
+	if (!Session)
+	{
+		UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Invalid session!"));
+		return;
+	}
+
+	//////////////////////////////////////////////////
+	// InputDataStream
+
+	TUniquePtr<UE::Trace::IInDataStream> InputDataStream;
+	FString InputTraceName;
+
+	ETraceStreamType TraceStreamType = InsightsManager->GetTraceStreamType();
+	if (TraceStreamType == ETraceStreamType::TraceFile)
+	{
+		InputTraceName = Session->GetName();
+		FPaths::NormalizeFilename(InputTraceName);
+
+		InputDataStream = MakeUnique<UE::Trace::FFileDataStream>();
+		UE::Trace::FFileDataStream* FileDataStream = (UE::Trace::FFileDataStream*)InputDataStream.Get();
+		if (!FileDataStream->Open(*InputTraceName))
+		{
+			UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Cannot open the input trace file ('%s')!"), *InputTraceName);
+			return;
+		}
+	}
+	else if (TraceStreamType == ETraceStreamType::TraceStore)
+	{
+		InputTraceName = Session->GetName();
+		FPaths::NormalizeFilename(InputTraceName);
+
+		const uint32 TraceId = Session->GetTraceId();
+
+		UE::Trace::FStoreClient* StoreClient = InsightsManager->GetStoreClient();
+		if (StoreClient)
+		{
+			InputDataStream = StoreClient->ReadTrace(TraceId);
+		}
+
+		if (!InputDataStream)
+		{
+			UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Cannot open the input trace stream ('%s')!"), *InputTraceName);
+			return;
+		}
+	}
+	else
+	{
+		UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Unsupported input trace stream ('%s')!"), *InsightsManager->GetTraceName());
+		return;
+	}
+
+	//////////////////////////////////////////////////
+	// Choose the output trace file
+
+	TArray<FString> SaveFilenames;
+	bool bDialogResult = false;
+
+	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+	{
+		const FString DefaultPath = FPaths::ProjectSavedDir();
+		const FString DefaultFile = FPaths::GetBaseFilename(InputTraceName) + TEXT("_trim.utrace");
+
+		bDialogResult = DesktopPlatform->SaveFileDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+			LOCTEXT("SaveTrimmedTraceAs", "Save Trimmed Trace As").ToString(),
+			DefaultPath,
+			DefaultFile,
+			TEXT("Trace Files (*.utrace)|*.utrace|All Files (*.*)|*.*"),
+			EFileDialogFlags::None,
+			SaveFilenames
+		);
+	}
+
+	if (!bDialogResult || SaveFilenames.Num() == 0)
+	{
+		return;
+	}
+
+	const FString& OutputTraceFile = SaveFilenames[0];
+
+	//////////////////////////////////////////////////
+	// OutputDataStream
+
+	TUniquePtr<UE::Trace::FFileOutDataStream> OutputDataStream = MakeUnique<UE::Trace::FFileOutDataStream>();
+	if (!OutputDataStream->Open(*OutputTraceFile))
+	{
+		UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Cannot write the output trace file ('%s')!"), *OutputTraceFile);
+		return;
+	}
+
+	//////////////////////////////////////////////////
+	// Trim
+
+	int32 Result = TraceServices::Trim(TrimParams, *InputDataStream, *OutputDataStream);
+	if (Result == 0)
+	{
+		UE_LOG(LogTimingProfiler, Log, TEXT("[TraceTrimmer] Success!"));
+	}
+	else
+	{
+		UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Failed!"));
 	}
 }
 

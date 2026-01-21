@@ -45,7 +45,7 @@ public:
 	[[nodiscard]] uint32 GetId() const { return Id; }
 	[[nodiscard]] const FAnsiString& GetName() const { return Name; }
 	[[nodiscard]] uint32 GetSystemId() const { return SystemId; }
-	[[nodiscard]] uint32 GetSortHint() const { return SortHint; }
+	[[nodiscard]] int32 GetSortHint() const { return SortHint; }
 
 	static constexpr uint32 InvalidThreadId = ~0u;
 
@@ -552,9 +552,9 @@ private:
 	void SetErrorInvalidFieldType(uint32 Index);
 	void SetErrorInvalidFieldData(uint32 Index);
 
-	bool CheckValidPodField(uint32 Index, ETraceWriterFieldType FieldType, uint32 Size);
-	bool CheckValidExactFieldType(uint32 Index, ETraceWriterFieldType FieldType);
-	void SetField(uint32 Index, const void* Data, uint32 DataSize);
+	UE_API bool CheckValidPodField(uint32 Index, ETraceWriterFieldType FieldType, uint32 Size);
+	UE_API bool CheckValidExactFieldType(uint32 Index, ETraceWriterFieldType FieldType);
+	UE_API void SetField(uint32 Index, const void* Data, uint32 DataSize);
 
 private:
 	FTraceWriter& Writer;

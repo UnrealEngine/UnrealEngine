@@ -127,6 +127,9 @@ public:
 	bool QuickFind_CanExecute() const;
 	void QuickFind_Execute();
 
+	bool TrimAndSaveAs_CanExecute() const;
+	void TrimAndSaveAs_Execute();
+
 	bool ToggleTrackVisibility_IsChecked(uint64 InTrackId) const;
 	void ToggleTrackVisibility_Execute(uint64 InTrackId);
 
