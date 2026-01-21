@@ -329,10 +329,10 @@ struct FTraceControlSecureResponse
 	FString Host;
 
 	UPROPERTY(EditAnywhere, Category="Message")
-	uint16 Port;
+	uint16 Port = 0;
 
 	UPROPERTY(EditAnywhere, Category="Message")
-	ETraceSecureMode Mode;
+	ETraceSecureMode Mode = ETraceSecureMode::SelfSignedCertAndAuthToken;
 
 	UPROPERTY(EditAnywhere, Category="Message")
 	TArray<uint8> AuthorizationToken;
