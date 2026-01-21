@@ -19,6 +19,7 @@
 #include "RuntimeGen/PCGGenSourceManager.h"
 #include "RuntimeGen/PCGRuntimeGenScheduler.h"
 
+#include "ComponentReregisterContext.h"
 #include "Algo/Transform.h"
 #include "Engine/Level.h"
 
@@ -210,6 +211,8 @@ void UPCGSubsystem::Deinitialize()
 
 	TrackingManager->Deinitialize();
 
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().RemoveAll(this);
+
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 
@@ -278,6 +281,8 @@ void UPCGSubsystem::PostInitialize()
 		FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UPCGSubsystem::OnLevelRemovedFromWorld);
 	}
 #endif
+
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this, &UPCGSubsystem::OnGlobalComponentReregisterContextDestroyed);
 }
 
 UPCGSubsystem* UPCGSubsystem::GetInstance(UWorld* World)
@@ -2170,6 +2175,11 @@ void UPCGSubsystem::ExecuteBeginTickActions()
 	{
 		Action();
 	}
+}
+
+void UPCGSubsystem::OnGlobalComponentReregisterContextDestroyed()
+{
+	RefreshAllRuntimeGenComponents();
 }
 
 void UPCGSubsystem::RegisterPartitionActor(APCGPartitionActor* InActor)

@@ -416,6 +416,8 @@ private:
 
 	void ExecuteBeginTickActions();
 
+	void OnGlobalComponentReregisterContextDestroyed();
+
 	APCGWorldActor* PCGWorldActor = nullptr;
 	FPCGRuntimeGenScheduler* RuntimeGenScheduler = nullptr;
 	bool bHasTickedOnce = false;
