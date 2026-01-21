@@ -1225,7 +1225,7 @@ void FCluster::Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Child
 
 	Verts.InitFormat();
 
-	TMap< FIntVector3, uint32 > VoxelMap;
+	TSparseMap< FIntVector3, uint32 > VoxelMap;
 
 	check( VoxelSize > 0.0f );
 	const float RcpVoxelSize = 1.0f / VoxelSize;
@@ -1736,7 +1736,7 @@ void FCluster::Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Child
 	VoxelsToBricks( VoxelMap );
 }
 
-void FCluster::VoxelsToBricks( TMap< FIntVector3, uint32 >& VoxelMap )
+void FCluster::VoxelsToBricks( TSparseMap< FIntVector3, uint32 >& VoxelMap )
 {
 	check( Bricks.IsEmpty() );
 

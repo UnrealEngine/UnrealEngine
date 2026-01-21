@@ -235,7 +235,7 @@ private:
 
 	void		CopyAttributes( uint32 DstVertIndex, uint32 SrcVertIndex, const FCluster& SrcCluster );
 	void		LerpAttributes( uint32 DstVertIndex, uint32 SrcTriIndex, const FCluster& SrcCluster, const FVector3f& Barycentrics );
-	void		VoxelsToBricks( TMap< FIntVector3, uint32 >& VoxelMap );
+	void		VoxelsToBricks( TSparseMap< FIntVector3, uint32 >& VoxelMap );
 
 public:
 	friend FArchive& operator<<(FArchive& Ar, FCluster& Cluster);

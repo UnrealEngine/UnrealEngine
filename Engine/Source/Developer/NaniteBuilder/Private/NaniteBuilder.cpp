@@ -135,7 +135,7 @@ const FString& FBuilderModule::GetVersionString() const
 		const bool bAssembliesSupported = NaniteAssembliesSupported();
 		VersionString = FString::Printf(TEXT("%s_CONSTRAINED%s%s%s%s"), *FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER).ToString(EGuidFormats::DigitsWithHyphens),
 										NANITE_USE_UNCOMPRESSED_VERTEX_DATA ? TEXT("_UNCOMPRESSED") : TEXT(""),
-										bVoxelsSupported ? TEXT("_VOXEL") : TEXT(""),
+										bVoxelsSupported ? TEXT("_VOXEL2") : TEXT(""),
 										bAssembliesSupported ? TEXT("_ASSEMBLIES2") : TEXT(""),
 										bBuildImposters ? TEXT("_IMPOSTERS") : TEXT(""));
 
