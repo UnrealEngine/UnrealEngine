@@ -304,9 +304,6 @@ protected:
 	/** Handles updating the view when content items are refreshed */
 	void HandleItemDataRefreshed();
 
-	/** Notification for when the content browser has completed it's initial search */
-	void HandleItemDataDiscoveryComplete();
-
 	/** Creates a list item for the tree view */
 	virtual TSharedRef<ITableRow> GenerateTreeRow(TSharedPtr<FTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable);
 

@@ -1080,7 +1080,6 @@ void SPathView::Construct( const FArguments& InArgs )
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 	ContentBrowserData->OnItemDataUpdated().AddSP(this, &SPathView::HandleItemDataUpdated);
 	ContentBrowserData->OnItemDataRefreshed().AddSP(this, &SPathView::HandleItemDataRefreshed);
-	ContentBrowserData->OnItemDataDiscoveryComplete().AddSP(this, &SPathView::HandleItemDataDiscoveryComplete);
 
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
 	FolderPermissionList = AssetToolsModule.Get().GetFolderPermissionList();
@@ -1938,18 +1937,41 @@ void SPathView::ApplyHistoryData( const FHistoryData& History )
 void SPathView::SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& InstanceName) const
 {
 	FString SelectedPathsString;
-	TArray< TSharedPtr<FTreeItem> > PathItems = TreeViewPtr->GetSelectedItems();
 
-	for (const TSharedPtr<FTreeItem>& Item : PathItems)
+	UContentBrowserDataSubsystem* DataSubsystem = IContentBrowserDataModule::Get().GetSubsystem();
 	{
-		if (SelectedPathsString.Len() > 0)
-		{
-			SelectedPathsString += TEXT(",");
-		}
+		TArray< TSharedPtr<FTreeItem> > PathItems = TreeViewPtr->GetSelectedItems();
 
-		FName InvariantPath;
-		IContentBrowserDataModule::Get().GetSubsystem()->TryConvertVirtualPath(Item->GetItem().GetVirtualPath(), InvariantPath);
-		InvariantPath.AppendString(SelectedPathsString);
+		for (const TSharedPtr<FTreeItem>& Item : PathItems)
+		{
+			if (!SelectedPathsString.IsEmpty())
+			{
+				SelectedPathsString += TEXT(",");
+			}
+
+			FName InvariantPath;
+			DataSubsystem->TryConvertVirtualPath(Item->GetItem().GetVirtualPath(), InvariantPath);
+			InvariantPath.AppendString(SelectedPathsString);
+		}
+	}
+
+	if (SelectedPathsString.IsEmpty())
+	{
+		/**
+		 * We didn't finish selecting the initial paths so save those instead
+		 * This can happen if the we save the settings before the view is populated or the ar scan is finished and the user didn't change the selected paths.
+		 */
+		for (FName SelectedPath : PendingInitialPaths)
+		{
+			if (!SelectedPathsString.IsEmpty())
+			{
+				SelectedPathsString += TEXT(",");
+			}
+
+			FName InvariantPath;
+			DataSubsystem->TryConvertVirtualPath(SelectedPath, InvariantPath);
+			InvariantPath.AppendString(SelectedPathsString);
+		}
 	}
 
 	GConfig->SetString(*IniSection, *(InstanceName + TEXT(".SelectedPaths")), *SelectedPathsString, IniFilename);
@@ -2584,13 +2606,6 @@ void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUp
 void SPathView::HandleItemDataRefreshed()
 {
 	bPopulationRequestedAttribute.Assign(*this, true);
-}
-
-void SPathView::HandleItemDataDiscoveryComplete()
-{
-	// If there were any more initial paths, they no longer exist so clear them now.
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Resetting pending initial paths at end of asset data discovery"), *WriteToString<256>(OwningContentBrowserName));
-	PendingInitialPaths.Empty();
 }
 
 void SPathView::HandleSettingChanged(FName PropertyName)
