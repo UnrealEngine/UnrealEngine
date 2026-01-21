@@ -137,7 +137,8 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const ER
 
 	FURL LocalURL(nullptr, InURL, TRAVEL_Absolute);
 	FString BrowseError;
-	GEngine->Browse(*NewInstance.GameInstance->GetWorldContext(), LocalURL, BrowseError);
+	const EBrowseReturnVal::Type Result = GEngine->Browse(*NewInstance.GameInstance->GetWorldContext(), LocalURL, BrowseError);
+	NewInstance.bIsLoaded = (Result == EBrowseReturnVal::Success);
 
 	if (ReplicationSystem != EReplicationSystem::Default)
 	{
@@ -175,7 +176,8 @@ FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort, int32 NumL
 
 	FURL ClientURL(nullptr, *ClientURLString, TRAVEL_Absolute);
 	FString ClientBrowseError;
-	GEngine->Browse(*ClientWorldContext, ClientURL, ClientBrowseError);
+	const EBrowseReturnVal::Type Result = GEngine->Browse(*ClientWorldContext, ClientURL, ClientBrowseError);
+	NewInstance.bIsLoaded = (Result == EBrowseReturnVal::Success);
 
 	for (int32 LocalPlayerIndex = 1; LocalPlayerIndex < NumLocalPlayers; LocalPlayerIndex++)
 	{
@@ -218,12 +220,6 @@ FTestWorldInstance::FTestWorldInstance(const FGameInstancePIEParameters& Instanc
 	FWorldContext* WorldContext = GameInstance->GetWorldContext();
 }
 
-FTestWorldInstance::FTestWorldInstance(FTestWorldInstance&& Other)
-	: GameInstance(Other.GameInstance)
-{
-	Other.GameInstance = nullptr;
-}
-
 FTestWorldInstance& FTestWorldInstance::operator=(FTestWorldInstance&& Other)
 {
 	if (this != &Other)
@@ -231,7 +227,10 @@ FTestWorldInstance& FTestWorldInstance::operator=(FTestWorldInstance&& Other)
 		Shutdown();
 
 		GameInstance = Other.GameInstance;
+		bIsLoaded = Other.bIsLoaded;
+
 		Other.GameInstance = nullptr;
+		Other.bIsLoaded = false;
 	}
 
 	return *this;

@@ -146,9 +146,19 @@ public:
 	FTestWorldInstance(const FTestWorldInstance&) = delete;
 	FTestWorldInstance& operator=(const FTestWorldInstance&) = delete;
 
-	explicit FTestWorldInstance(bool bDelayedInit) : GameInstance(nullptr) {}
+	explicit FTestWorldInstance(bool bDelayedInit)
+	{
+		// GameInstance will be created manually later
+	}
 	
-	ENGINE_API FTestWorldInstance(FTestWorldInstance&& Other);
+	FTestWorldInstance(FTestWorldInstance&& Other)	
+		: GameInstance(Other.GameInstance)
+		, bIsLoaded(Other.bIsLoaded)
+	{
+		Other.GameInstance = nullptr;
+		Other.bIsLoaded = false;
+	}
+
 	ENGINE_API FTestWorldInstance& operator=(FTestWorldInstance&& Other);
 
 	ENGINE_API FWorldContext* GetWorldContext() const;	
@@ -164,6 +174,12 @@ public:
 
 	ENGINE_API void LoadStreamingLevel(FName LevelName);
 	ENGINE_API void UnloadStreamingLevel(FName LevelName);
+
+	/** Returns true if the world was correctly loaded and ready to play. */
+	bool IsLoaded() const
+	{
+		return bIsLoaded;
+	}
 
 public:
 
@@ -183,6 +199,7 @@ public:
 public:
 
 	UGameInstance* GameInstance = nullptr;
+	bool bIsLoaded = false;
 
 private:
 	explicit FTestWorldInstance(const FGameInstancePIEParameters& InstanceParams);
