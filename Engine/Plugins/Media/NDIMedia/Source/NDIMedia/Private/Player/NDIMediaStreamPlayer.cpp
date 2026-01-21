@@ -9,6 +9,7 @@
 #include "MediaIOCoreEncodeTime.h"
 #include "MediaIOCoreSamples.h"
 #include "MediaIOCoreTextureSampleBase.h"
+#include "MediaIOCoreTextureSampleConverter.h"
 #include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
 #include "NDIMediaSource.h"
@@ -112,6 +113,9 @@ bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	AudioTrackFormat.NumChannels = 0;
 	AudioTrackFormat.SampleRate = 44100;
 	AudioTrackFormat.TypeName = FString(TEXT("PCM"));
+
+	// Video track format is only known when the first video frame is received.
+	VideoTrackFormat.Dim = FIntPoint(0, 0);
 
 	bCaptureVideo = InOptions->GetMediaOption(UE::NDIMediaSourceOptions::CaptureVideo, true);
 	bCaptureAudio = InOptions->GetMediaOption(UE::NDIMediaSourceOptions::CaptureAudio, false);
@@ -260,6 +264,18 @@ void FNDIMediaStreamPlayer::TickInput(FTimespan InDeltaTime, FTimespan InTime)
 	TickTimeManagement();
 }
 
+bool FNDIMediaStreamPlayer::HasVideoSamplesWithCustomConverter() const
+{
+	const TArray<TSharedPtr<IMediaTextureSample>> TextureSamples = Samples->GetVideoSamples();
+	// Check the latest received sample only. New samples are inserted at 0.
+	if (!TextureSamples.IsEmpty() && TextureSamples[0])
+	{
+		// We have to explicitly check the CustomConverter of the NDI sample. 
+		// We can't use GetMediaTextureSampleConverter() because it may return the JITR converter.
+		return static_cast<const FNDIMediaTextureSample*>(TextureSamples[0].Get())->CustomConverter != nullptr;
+	}
+	return false;
+}
 
 void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 {
@@ -294,10 +310,23 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 		if (Receiver)
 		{
 			VideoFrameRate = Receiver->GetCurrentFrameRate();
-			VideoTrackFormat.Dim = Receiver->GetCurrentResolution();
 			VideoTrackFormat.FrameRates = TRange<float>(VideoFrameRate.AsDecimal());
 			VideoTrackFormat.FrameRate = VideoFrameRate.AsDecimal();
 			//VideoTrackFormat.TypeName = Configuration.Configuration.MediaMode.GetModeName().ToString();
+
+			// Detect changes in video format.
+			if (VideoTrackFormat.Dim != Receiver->GetCurrentResolution())
+			{
+				VideoTrackFormat.Dim = Receiver->GetCurrentResolution();
+				NotifyVideoFormatDetected();
+			}
+
+			// Detect changes in frame rate settings for timed data channels.
+			if (BaseSettings.FrameRate != VideoFrameRate)
+			{
+				BaseSettings.FrameRate = VideoFrameRate;
+				SetupSampleChannels();
+			}
 		}
 
 		VerifyFrameDropCount();
@@ -306,16 +335,29 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 
 void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime)
 {
+	if (!InReceiver)
+	{
+		return;
+	}
+
 	TSharedRef<FNDIMediaTextureSample> TextureSample = TextureSamplePool->AcquireShared();
 
 	FTimecode SourceTimecode = InReceiver->GetCurrentTimecode();
 
-	if (TextureSample->Initialize(InVideoFrame, SourceColorSettings, InTime, SourceTimecode))
+	FTimespan SampleTime = InTime;
+
+	if (EvaluationType == EMediaIOSampleEvaluationType::Timecode)
+	{
+		SampleTime = SourceTimecode.ToTimespan(InReceiver->GetCurrentFrameRate());
+	}
+
+	if (TextureSample->Initialize(InVideoFrame, SourceColorSettings, SampleTime, SourceTimecode))
 	{
 		if (TextureSample->CustomConverter)
 		{
 			TextureSample->CustomConverter->Setup(TextureSample);
 		}
+
 		TextureSample->SetColorConversionSettings(OCIOSettings);
 
 		if (bEncodeTimecodeInTexel && InVideoFrame.frame_format_type == NDIlib_frame_format_type_progressive)
@@ -424,11 +466,86 @@ void FNDIMediaStreamPlayer::SetupSampleChannels()
 	Samples->InitializeMetadataBuffer(MetadataSettings);
 }
 
+uint32 FNDIMediaStreamPlayer::GetNumVideoFrameBuffers() const
+{
+	return MaxNumVideoFrameBuffer;
+}
 
 TSharedPtr<FMediaIOCoreTextureSampleBase> FNDIMediaStreamPlayer::AcquireTextureSample_AnyThread() const
 {
-	// Needed by the deinterlacer.
+	// Needed by the deinterlacer and JITR.
 	return TextureSamplePool->AcquireShared();
+}
+
+/**
+ * Implementation of a sample converter that is used in the JITR code path.
+ * It behaves like the base class if the samples don't have a custom converter.
+ * When NDI samples have a custom converter, this wrapping converter will
+ * call it on the Proxy sample to render in the provided destination render target.
+ * In that case, the converter is not a "preprocess only" but rather just a "default" converter.
+ */
+class FNDIMediaTextureSampleConverterWrapper : public FMediaIOCoreTextureSampleConverter
+{
+public:
+	//~ Begin IMediaTextureSampleConverter
+	virtual bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override
+	{
+		// Base class will set up the proxy sample with the selected sample according to JITR logic.
+		if (!FMediaIOCoreTextureSampleConverter::Convert(RHICmdList, InDstTexture, Hints))
+		{
+			return false;
+		}
+
+		TSharedPtr<FMediaIOCoreTextureSampleBase> ProxySample = JITRProxySample.Pin();
+		if (!ProxySample.IsValid())
+		{
+			return false;
+		}
+
+		// We should then be able to actually convert the sample to the destination using the NDI custom converter from the sample.
+		const FNDIMediaTextureSample* ProxySampleNdi = static_cast<FNDIMediaTextureSample*>(ProxySample.Get());
+
+		if (ProxySampleNdi->bIsCustomFormat)
+		{
+			if (IMediaTextureSampleConverter* CustomConverter = ProxySampleNdi->CustomConverter.Get())
+			{
+				// This can be null if the stream switches format on the fly and we have stale samples with a custom format (ignore them).
+				if (InDstTexture.IsValid())
+				{
+					return CustomConverter->Convert(RHICmdList, InDstTexture, Hints);
+				}
+			}
+			return false;
+		}
+
+		// if it is not a custom format, continue the conversion through media texture pipeline instead.
+		return true;
+	}
+
+	virtual uint32 GetConverterInfoFlags() const override
+	{
+		// We need to check in the player if the samples will have a custom converter, if so
+		// we need to indicate that the converter will do a full conversion by returning the default flags.
+		if (TSharedPtr<FMediaIOCoreTextureSampleBase> ProxySample = JITRProxySample.Pin())
+		{
+			if (TSharedPtr<FMediaIOCorePlayerBase> Player = ProxySample->GetPlayer())
+			{
+				if (static_cast<FNDIMediaStreamPlayer*>(Player.Get())->HasVideoSamplesWithCustomConverter())
+				{
+					// Behave like a default converter (that will actually do the conversion).
+					return ConverterInfoFlags_Default;
+				}
+			}
+		}
+
+		return FMediaIOCoreTextureSampleConverter::GetConverterInfoFlags();
+	}
+	//~ End IMediaTextureSampleConverter
+};
+
+TSharedPtr<FMediaIOCoreTextureSampleConverter> FNDIMediaStreamPlayer::CreateTextureSampleConverter() const
+{
+	return MakeShared<FNDIMediaTextureSampleConverterWrapper>();
 }
 
 //~ ITimedDataInput interface
