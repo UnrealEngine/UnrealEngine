@@ -286,7 +286,7 @@
 								<Property Name="GauntletTestArgs" Value="$(GauntletTestArgs) -adbkeys=&quot;$(AdbKeysPath)&quot;" If="'$(AdbKeysPath)' != '' and '$(TargetPlatform)' == 'Android'"/>
 
 								<!-- 'Requires' should be the package game and the publish folder is used; however some tests may require the editor ie: UE.TargetAutomation -->
-								<Node Name="$(TestNodeName)" Requires="#$(PlatformEditorNodeName);$(ZenTestPrerequisites)" Annotations="$(NodeAnnotations)">
+								<Node Name="$(TestNodeName)" Requires="$(PlatformEditorNodeName);$(ZenTestPrerequisites)" Annotations="$(NodeAnnotations)">
 									<Property Name="ZenHost" Value="$(ZenStoreHost)"/>
 									<Property Name="ZenHost" Value="127.0.0.1" If="$(DoLocalZenTest)"/>
 									<Property Name="ZenPlatform" Value="$(TargetPlatform)"/>
