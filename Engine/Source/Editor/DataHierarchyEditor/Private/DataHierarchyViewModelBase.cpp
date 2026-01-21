@@ -457,9 +457,9 @@ void UDataHierarchyViewModelBase::Initialize()
 	HierarchyRootViewModel->Initialize();
 	HierarchyRootViewModel->AddChildFilter(FHierarchyElementViewModel::FOnFilterChild::CreateUObject(this, &UDataHierarchyViewModelBase::FilterForHierarchySection));
 	HierarchyRootViewModel->SyncViewModelsToData();
-
-	AllSection = NewObject<UHierarchySection>(this, AllSectionHierarchyObjectName, RF_Transient);
-	DefaultHierarchySectionViewModel = MakeShared<FHierarchySectionViewModel>(AllSection, GetHierarchyRootViewModel().ToSharedRef(), this);
+	
+	AllSection = NewObject<UHierarchySection>(this, GetSectionDataClass(), AllSectionHierarchyObjectName,  RF_Transient);
+	DefaultHierarchySectionViewModel = StaticCastSharedPtr<FHierarchySectionViewModel>(CreateViewModelForElement(AllSection, GetHierarchyRootViewModel().ToSharedRef()));
 	DefaultHierarchySectionViewModel->SetSectionName(FName(AllSectionDisplayName.ToString()));
 	SetActiveHierarchySection(DefaultHierarchySectionViewModel);
 	
@@ -535,7 +535,7 @@ void UDataHierarchyViewModelBase::OnHierarchyChanged(const TInstancedStruct<FHie
 			
 			// when a new item is created (opposed to dragged & dropped from source view, i.e. only categories so far)
 			// we make sure to request a tree refresh, select the row, and request a pending rename since the widget will be created a frame later
-			if(bContainsHierarchyElement)
+			if (bContainsHierarchyElement)
 			{
 				RefreshHierarchyView(false);
 				
@@ -544,13 +544,45 @@ void UDataHierarchyViewModelBase::OnHierarchyChanged(const TInstancedStruct<FHie
 					NavigateToElementInHierarchy(AddedElementViewModels[0].ToSharedRef());
 				}
 			}
-			else if(bContainsSection)
+			
+			if (bContainsSection)
 			{
 				RefreshSectionsView();
 				
 				if (AddedElementViewModels.Num() == 1)
 				{
 					SetActiveHierarchySection(StaticCastSharedPtr<FHierarchySectionViewModel>(AddedElementViewModels[0]));
+				}
+			}
+			
+			// For any element added to the root, we fixup section association
+			TSharedPtr<FHierarchySectionViewModel> ActiveSectionViewModel = GetActiveHierarchySectionViewModel();
+			for (TSharedPtr<FHierarchyElementViewModel> AddedElement : AddedElementViewModels)
+			{
+				if (AddedElement->GetData()->IsA<UHierarchySection>())
+				{
+					continue;
+				}
+				
+				TSharedPtr<FHierarchyElementViewModel> ParentViewModel = AddedElement->GetParent().Pin();
+				if (!ParentViewModel->GetData()->IsA<UHierarchyRoot>())
+				{
+					continue;
+				}
+				
+				// If we are in the all section, we clear the section association
+				if (ActiveSectionViewModel->IsAllSection())
+				{
+					AddedElement->GetDataMutable()->DeleteMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
+				}
+				// If not, we attempt to update the section association
+				else
+				{
+					if (ActiveSectionViewModel->CanContain(AddedElement->GetData()->GetClass()).bResult)
+					{
+						FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = AddedElement->GetDataMutable()->FindOrAddMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
+						SectionAssociation->Section = ActiveSectionViewModel->GetSectionData();
+					}
 				}
 			}
 

@@ -271,6 +271,7 @@ public:
 	UE_API FText GetElementText() const;
 	UE_API void OnRenameElement(const FText& NewText, ETextCommit::Type) const;
 	
+	FText GetTooltipText() const;
 private:
 	TWeakPtr<struct FHierarchyElementViewModel> ElementViewModelWeak;
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;

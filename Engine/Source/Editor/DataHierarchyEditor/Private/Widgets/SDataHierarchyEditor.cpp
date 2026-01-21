@@ -50,6 +50,8 @@ void SHierarchyElement::Construct(const FArguments& InArgs, TSharedPtr<struct FH
 	
 	InViewModel->GetOnRequestRename().BindSP(this, &SHierarchyElement::EnterEditingMode);
 	
+	SetToolTipText(TAttribute<FText>::CreateSP(this, &SHierarchyElement::GetTooltipText));
+	
 	ChildSlot
 	[
 		SAssignNew(InlineEditableTextBlock, SInlineEditableTextBlock)
@@ -106,6 +108,19 @@ void SHierarchyElement::OnRenameElement(const FText& NewText, ETextCommit::Type)
 		
 		ElementViewModelWeak.Pin()->Rename(FName(NewText.ToString()));
 	}
+}
+
+FText SHierarchyElement::GetTooltipText() const
+{
+	if (ElementViewModelWeak.IsValid())
+	{
+		if (const UHierarchyCategory* Category = Cast<UHierarchyCategory>(ElementViewModelWeak.Pin()->GetData()))
+		{
+			return Category->GetTooltip();
+		}
+	}
+	
+	return FText::GetEmpty();
 }
 
 void SHierarchySection::Construct(const FArguments& InArgs, TSharedPtr<FHierarchySectionViewModel> InSection)
@@ -525,7 +540,7 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 		SourceRootViewModel->OnSyncPropagated().BindSP(this, &SDataHierarchyEditor::RequestRefreshSourceViewNextFrame, false);
 		SourceRootViewModel->OnSectionsChanged().BindSP(this, &SDataHierarchyEditor::RefreshSectionsView);
 
-		AllSourceSection.Reset(NewObject<UHierarchySection>(HierarchyViewModel.Get(), UDataHierarchyViewModelBase::AllSectionSourceObjectName));
+		AllSourceSection.Reset(NewObject<UHierarchySection>(HierarchyViewModel.Get(), HierarchyViewModel->GetSectionDataClass(), UDataHierarchyViewModelBase::AllSectionSourceObjectName));
 		DefaultSourceSectionViewModel = MakeShared<FHierarchySectionViewModel>(AllSourceSection.Get(), SourceRootViewModel.ToSharedRef(), HierarchyViewModel);
 		DefaultSourceSectionViewModel->SetSectionName("All");
 	}
@@ -1528,15 +1543,7 @@ TSharedRef<SWidget> SDataHierarchyEditor::OnGetCustomAddContent()
 
 					if(ParentViewModel->CanContain(Type).bResult)
 					{
-						TSharedPtr<FHierarchyElementViewModel> NewElementViewModel = ParentViewModel->AddChild(Type);
-
-						if(const UHierarchySection* Section = DataHierarchyEditor->HierarchyViewModel->GetActiveHierarchySectionData())
-						{
-							FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = NewElementViewModel->GetDataMutable()->FindOrAddMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
-							SectionAssociation->Section = Section;
-						}
-
-						NewElementViewModel->SyncViewModelsToData();
+						ParentViewModel->AddChild(Type);
 					}
 				});
 				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([ContextObject, Type](const FToolMenuContext& Context)
