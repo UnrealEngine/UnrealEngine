@@ -4,12 +4,14 @@
 
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowTerminalNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 #include "GeometryCollectionMaterialInterfaceNodes.generated.h"
 
 class UMaterialInterface;
 class UTexture2D;
+class UTexture;
 
 /**
 * Make a array from a user defined list of material objects
@@ -247,7 +249,186 @@ private:
 	//~ End FDataflowNode interface
 };
 
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+USTRUCT()
+struct FDataflowMaterialFloatParameter
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	float Value = 0;
+};
+
+USTRUCT()
+struct FDataflowMaterialVectorParameter
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	FVector4 Value = FVector4(0,0,0,0);
+};
+
+USTRUCT()
+struct FDataflowMaterialTextureParameter
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	TObjectPtr<UTexture> Value = nullptr;
+};
+
+USTRUCT()
+struct FDataflowMaterialParameters
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TArray<FDataflowMaterialFloatParameter> FloatParameters;
+
+	UPROPERTY()
+	TArray<FDataflowMaterialVectorParameter> VectorParameters;
+
+	UPROPERTY()
+	TArray<FDataflowMaterialTextureParameter> TextureParameters;
+};
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Add a material float parameter to a parameters object
+ * Material parameters are used to create material instances
+ */
+USTRUCT(Meta = (MeshResizing, Experimental))
+struct FMaterialInterfaceSetFloatParameterDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMaterialInterfaceSetFloatParameterDataflowNode, "SetMaterialFloatParameter", "Materials", "Instance Value")
+
+public:
+	FMaterialInterfaceSetFloatParameterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "MaterialParameters"))
+	FDataflowMaterialParameters MaterialParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (DataflowInput))
+	FDataflowStringTypes ParameterName;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (DataflowInput))
+	FDataflowNumericTypes ParameterValue;
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+};
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Add a material vector4 parameter to a parameters object
+ * Material parameters are used to create material instances
+ */
+USTRUCT(Meta = (MeshResizing, Experimental))
+struct FMaterialInterfaceSetVectorParameterDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMaterialInterfaceSetVectorParameterDataflowNode, "SetMaterialVectorParameter", "Materials", "Instance Value")
+
+public:
+	FMaterialInterfaceSetVectorParameterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "MaterialParameters"))
+	FDataflowMaterialParameters MaterialParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (DataflowInput))
+	FDataflowStringTypes ParameterName;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (DataflowInput))
+	FDataflowVectorTypes ParameterValue;
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+};
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Add a material texture parameter to a parameters object
+ * Material parameters are used to create material instances
+ */
+USTRUCT(Meta = (MeshResizing, Experimental))
+struct FMaterialInterfaceSetTexture2DParameterDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMaterialInterfaceSetTexture2DParameterDataflowNode, "SetMaterialTexture2DParameter", "Materials", "Instance Value")
+
+public:
+	FMaterialInterfaceSetTexture2DParameterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "MaterialParameters"))
+	FDataflowMaterialParameters MaterialParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (DataflowInput))
+	FDataflowStringTypes ParameterName;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (DataflowInput))
+	TObjectPtr<UTexture2D> ParameterValue;
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+};
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Make a material instance from another material 
+ */
+USTRUCT(Meta = (MeshResizing, Experimental))
+struct FMaterialInterfaceTerminalDataflowNode : public FDataflowTerminalNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMaterialInterfaceTerminalDataflowNode, "MaterialTerminalNode", "Terminal", "Instance Value Parameters")
+
+public:
+	FMaterialInterfaceTerminalDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Material"))
+	TObjectPtr<UMaterialInterface> Material;
+
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput))
+	FString AssetPath;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DataflowInput))
+	FDataflowMaterialParameters MaterialParameters;
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
+	//~ End FDataflowNode interface
+};
 
 namespace UE::Dataflow
 {
