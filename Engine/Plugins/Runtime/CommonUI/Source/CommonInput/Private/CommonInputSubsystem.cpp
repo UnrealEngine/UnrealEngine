@@ -14,6 +14,7 @@
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Widgets/SViewport.h"
@@ -91,6 +92,22 @@ void UCommonInputSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	CVarInputKeysVisible->SetOnChangedCallback(FConsoleVariableDelegate::CreateUObject(this, &UCommonInputSubsystem::ShouldShowInputKeysChanged));
 
 	SetActionDomainTable(FCommonInputBase::GetInputSettings()->GetActionDomainTable());
+
+	if (FSlateApplication::IsInitialized())
+	{
+		if (GenericApplication* GenericApplication = FSlateApplication::Get().GetPlatformApplication().Get())
+		{
+			if (!GenericApplication->OnVirtualKeyboardShown().IsBoundToObject(this))
+			{
+				GenericApplication->OnVirtualKeyboardShown().AddUObject(this, &ThisClass::HandleOnVirtualKeyboardShown);
+			}
+
+			if (!GenericApplication->OnVirtualKeyboardHidden().IsBoundToObject(this))
+			{
+				GenericApplication->OnVirtualKeyboardHidden().AddUObject(this, &ThisClass::HandleOnVirtualKeyboardHidden);
+			}
+		}
+	}
 }
 
 void UCommonInputSubsystem::Deinitialize()
@@ -103,6 +120,15 @@ void UCommonInputSubsystem::Deinitialize()
 	CommonInputPreprocessor.Reset();
 
 	FTSTicker::RemoveTicker(TickHandle);
+
+	if (FSlateApplication::IsInitialized())
+	{
+		if (GenericApplication* GenericApplication = FSlateApplication::Get().GetPlatformApplication().Get())
+		{
+			GenericApplication->OnVirtualKeyboardShown().RemoveAll(this);
+			GenericApplication->OnVirtualKeyboardHidden().RemoveAll(this);
+		}
+	}
 }
 
 FGamepadChangeDetectedEvent& UCommonInputSubsystem::GetOnGamepadChangeDetected()
@@ -306,6 +332,22 @@ void UCommonInputSubsystem::RecalculateCurrentInputType()
 		}
 
 		BroadcastInputMethodChanged();
+	}
+}
+
+void UCommonInputSubsystem::HandleOnVirtualKeyboardShown(FPlatformRect VkRect)
+{
+	if (FPlatformMisc::IsDeviceGamingHandheld() && CurrentInputType == ECommonInputType::Gamepad)
+	{
+		AddOrRemoveInputTypeLock(TEXT("HandheldVirtualKeyboard"), ECommonInputType::Gamepad, true);
+	}
+}
+
+void UCommonInputSubsystem::HandleOnVirtualKeyboardHidden()
+{
+	if (FPlatformMisc::IsDeviceGamingHandheld())
+	{
+		AddOrRemoveInputTypeLock(TEXT("HandheldVirtualKeyboard"), ECommonInputType::Gamepad, false);
 	}
 }
 

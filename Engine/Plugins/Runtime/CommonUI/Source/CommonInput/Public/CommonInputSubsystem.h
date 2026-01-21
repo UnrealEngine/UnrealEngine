@@ -15,6 +15,7 @@ class APlayerController;
 class FCommonInputPreprocessor;
 class FSlateUser;
 class UCommonInputActionDomainTable;
+struct FPlatformRect;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FInputMethodChangedDelegate, ECommonInputType, bNewInputType);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FPlatformInputSupportOverrideDelegate, ULocalPlayer*, ECommonInputType, bool&);
@@ -128,6 +129,9 @@ private:
 	UE_API bool CheckForInputMethodThrashing(ECommonInputType NewInputType);
 
 	UE_API void RecalculateCurrentInputType();
+
+	void HandleOnVirtualKeyboardShown(FPlatformRect VkRect);
+	void HandleOnVirtualKeyboardHidden();
 
 	FTSTicker::FDelegateHandle TickHandle;
 
