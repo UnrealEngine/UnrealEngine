@@ -32,7 +32,7 @@ public:
 	{
 		FFactory()
 		{
-			Priority = 5000;
+			Priority = 4000;
 		}
 
 		virtual bool SupportsAsset(const FAssetData& InAssetData) const override;

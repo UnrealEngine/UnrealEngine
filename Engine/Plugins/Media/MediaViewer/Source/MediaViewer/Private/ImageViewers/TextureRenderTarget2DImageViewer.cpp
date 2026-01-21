@@ -195,7 +195,7 @@ FTextureRenderTarget2DImageViewer::FTextureRenderTarget2DImageViewer(const FGuid
 		FMediaImageViewer::GetObjectDisplayName(InRenderTarget)
 	})
 {
-	DrawEffects |= ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma;
+	DrawEffects |= ESlateDrawEffect::PreMultipliedAlpha;
 
 	RenderTargetSettings.RenderTarget = InRenderTarget;
 
