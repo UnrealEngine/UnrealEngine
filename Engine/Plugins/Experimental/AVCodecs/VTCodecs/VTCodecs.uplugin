@@ -23,6 +23,7 @@
 			],
 			"PlatformAllowList": [
 				"Mac",
+				"IOS"
 			]
 		},
 		{
@@ -30,10 +31,11 @@
 			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit",
 			"TargetDenyList": [
-				"Program"
+				"Server"
 			],
 			"PlatformAllowList": [
 				"Mac",
+				"IOS"
 			]
 		}
 	],
@@ -45,5 +47,6 @@
 	],
 	"SupportedTargetPlatforms": [
 		"Mac",
+		"IOS"
 	]
 }

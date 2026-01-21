@@ -4,7 +4,7 @@ using UnrealBuildTool;
 using System.IO;
 using System;
 
-[SupportedPlatforms("Win64", "Linux", "Mac")]
+[SupportedPlatforms("Win64", "Linux", "Mac", "Android", "IOS")]
 public class AVCodecsCore : ModuleRules
 {
     public AVCodecsCore(ReadOnlyTargetRules Target) : base(Target)

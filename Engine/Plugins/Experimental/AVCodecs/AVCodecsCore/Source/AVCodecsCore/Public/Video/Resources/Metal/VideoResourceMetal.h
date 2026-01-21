@@ -11,6 +11,7 @@
 #include "Containers/ResourceArray.h"
 
 THIRD_PARTY_INCLUDES_START
+#include <CoreVideo/CoreVideo.h>
 #include "MetalInclude.h"
 THIRD_PARTY_INCLUDES_END
 

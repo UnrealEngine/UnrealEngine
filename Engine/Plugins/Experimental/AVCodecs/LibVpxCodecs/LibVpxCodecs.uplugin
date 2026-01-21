@@ -24,7 +24,9 @@
 			"PlatformAllowList": [
 				"Win64",
                 "Linux",
-                "Mac"
+                "Mac",
+				"Android",
+				"IOS"
 			]
 		}
 	],
@@ -37,6 +39,8 @@
 	"SupportedTargetPlatforms": [
 		"Win64",
         "Linux",
-        "Mac"
+        "Mac",
+		"Android",
+		"IOS"
 	]
 }
