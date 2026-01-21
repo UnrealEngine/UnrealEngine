@@ -1676,9 +1676,28 @@ void FMetaHumanPerformanceEditorToolkit::DeleteSequencerKeysInProcessingRange()
 
 		for (FMovieSceneFloatChannel* FloatChannel : ChannelProxy.GetChannels<FMovieSceneFloatChannel>())
 		{
-			TArray<FKeyHandle> KeyHandles;
-			FloatChannel->GetKeys(FrameRange, nullptr, &KeyHandles);
-			FloatChannel->DeleteKeys(KeyHandles);
+			// For typical key deletion scenarios in MetaHuman animator, resetting the channel and adding 
+			// back in whats needed is quicker than deleting keys! We only have float channel, no double,
+			// so DoubleChannel code below has not been updated.
+			TArrayView<const FFrameNumber> AllTimes = FloatChannel->GetTimes();
+			TArrayView<const FMovieSceneFloatValue> AllValues = FloatChannel->GetValues();
+
+			check(AllTimes.Num() == AllValues.Num());
+
+			TArray<FFrameNumber> RemainingTimes;
+			TArray<FMovieSceneFloatValue> RemainingValues;
+
+			for (int32 Index = 0; Index < AllTimes.Num(); ++Index)
+			{
+				if (AllTimes[Index] < FrameRange.GetLowerBoundValue() || AllTimes[Index] > FrameRange.GetUpperBoundValue())
+				{
+					RemainingTimes.Add(AllTimes[Index]);
+					RemainingValues.Add(AllValues[Index]);
+				}
+			}
+
+			FloatChannel->Reset();
+			FloatChannel->AddKeys(RemainingTimes, RemainingValues);
 		}
 
 		for (FMovieSceneDoubleChannel* DoubleChannel : ChannelProxy.GetChannels<FMovieSceneDoubleChannel>())
