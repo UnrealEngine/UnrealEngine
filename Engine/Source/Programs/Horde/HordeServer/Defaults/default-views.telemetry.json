@@ -798,15 +798,6 @@
 					"name": "Debug",
 					"charts": [
 						{
-							"name": "Debug",
-							"display": "Value",
-							"metrics": [
-								{
-									"id": "debug-probe"
-								}
-							]
-						},
-						{
 							"name": "MountPoint Test",
 							"display": "Value",
 							"metrics": [
