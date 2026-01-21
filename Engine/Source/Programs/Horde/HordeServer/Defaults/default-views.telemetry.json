@@ -601,6 +601,16 @@
 							]
 						},
 						{
+							"name": "UB Duration",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "ubt-completed-duration",
+									"alias": "FullDuration"
+								}
+							]
+						},
+						{
 							"name": "Actions All (Sum)",
 							"display": "Value",
 							"metrics": [
