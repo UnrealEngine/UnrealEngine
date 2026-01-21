@@ -243,7 +243,7 @@ void FToolMenuEntry::SetCommand(const TSharedPtr<const FUICommandInfo>& InComman
 	Icon = InIcon.IsSet() ? InIcon : InCommand->GetIcon();
 }
 
-FToolMenuEntry FToolMenuEntry::InitMenuEntry(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon, const FToolUIActionChoice& InAction, const EUserInterfaceActionType InUserInterfaceActionType, const FName InTutorialHighlightName)
+FToolMenuEntry FToolMenuEntry::InitMenuEntry(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon, const FToolUIActionChoice& InAction, const EUserInterfaceActionType InUserInterfaceActionType, const FName InTutorialHighlightName, const TOptional<FText>& InInputBindingOverride)
 {
 	FToolMenuEntry Entry(UToolMenus::Get()->CurrentOwner(), InName, EMultiBlockType::MenuEntry);
 	Entry.TutorialHighlightName = InTutorialHighlightName;
@@ -252,6 +252,10 @@ FToolMenuEntry FToolMenuEntry::InitMenuEntry(const FName InName, const TAttribut
 	Entry.Icon = InIcon;
 	Entry.UserInterfaceActionType = InUserInterfaceActionType;
 	Entry.Action = InAction;
+	if (InInputBindingOverride.IsSet())
+	{
+		Entry.InputBindingLabel = InInputBindingOverride.GetValue();
+	}
 	return Entry;
 }
 
