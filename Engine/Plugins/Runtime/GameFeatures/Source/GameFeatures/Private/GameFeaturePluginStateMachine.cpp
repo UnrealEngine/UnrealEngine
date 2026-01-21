@@ -4090,6 +4090,15 @@ UGameFeaturePluginStateMachine::UGameFeaturePluginStateMachine(const FObjectInit
 
 }
 
+FDestinationGameFeaturePluginState* AsDestinationState(FGameFeaturePluginState* InState)
+{
+	if (InState)
+	{
+		return InState->AsDestinationState();
+	}
+	return nullptr;
+}
+
 void UGameFeaturesSubsystem::InitStateMachine(UGameFeaturePluginStateMachine* This, FGameFeaturePluginIdentifier InPluginIdentifier, const FGameFeatureProtocolOptions& InProtocolOptions) 
 {
 	LLM_SCOPE_BYTAG(GFP);
@@ -4310,7 +4319,7 @@ void UGameFeaturesSubsystem::RemovePendingTransitionCallback(UGameFeaturePluginS
 		iState < EGameFeaturePluginState::MAX;
 		++iState)
 	{
-		if (FDestinationGameFeaturePluginState* DestState = This->AllStates[iState]->AsDestinationState())
+		if (FDestinationGameFeaturePluginState* DestState = AsDestinationState(This->AllStates[iState].Get()))
 		{
 			if (DestState->OnDestinationStateReached.Remove(InHandle))
 			{
@@ -4326,7 +4335,7 @@ void UGameFeaturesSubsystem::RemovePendingTransitionCallback(UGameFeaturePluginS
 		iState < EGameFeaturePluginState::MAX;
 		++iState)
 	{
-		if (FDestinationGameFeaturePluginState* DestState = This->AllStates[iState]->AsDestinationState())
+		if (FDestinationGameFeaturePluginState* DestState = AsDestinationState(This->AllStates[iState].Get()))
 		{
 			if (DestState->OnDestinationStateReached.RemoveAll(DelegateObject))
 			{

@@ -497,6 +497,8 @@ class UGameFeaturePluginStateMachine : public UObject
 public:
 	UGameFeaturePluginStateMachine(const FObjectInitializer& ObjectInitializer);
 
+	FDestinationGameFeaturePluginState* AsDestinationState(FGameFeaturePluginState* InState);
+
 	/** Information about the current state */
 	FGameFeaturePluginStateInfo CurrentStateInfo;
 
