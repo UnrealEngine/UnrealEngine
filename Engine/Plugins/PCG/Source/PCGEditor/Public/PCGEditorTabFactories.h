@@ -35,7 +35,7 @@ struct FPCGGenericTabFactoryParams
 struct FPCGGenericTabFactory : public FWorkflowTabFactory
 {
 public:
-	FPCGGenericTabFactory(const FPCGGenericTabFactoryParams& InParams);
+	PCGEDITOR_API FPCGGenericTabFactory(const FPCGGenericTabFactoryParams& InParams);
 
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 

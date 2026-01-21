@@ -8,6 +8,7 @@
 #include "PackagesDialog.h"
 #include "PCGDefaultExecutionSource.h"
 #include "PCGEditorCommands.h"
+#include "PCGEditorTabFactories.h"
 #include "ProceduralVegetation.h"
 #include "ProceduralVegetationEditorModule.h"
 #include "PVEditorCommands.h"
@@ -180,23 +181,14 @@ void FPVEditor::OnClose()
 	}
 }
 
-void FPVEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
+void FPVEditor::RegisterExtraTabFactories(FWorkflowAllowedTabSet& TabSet)
 {
-	FPCGEditor::RegisterTabSpawners(InTabManager);
-
 	if (CollectionSpreadSheetWidget.IsValid())
 	{
-		InTabManager->RegisterTabSpawner(CollectionSpreadSheetTabId, FOnSpawnTab::CreateSP(this, &FPVEditor::SpawnTab_CollectionSpreadSheet))
-			.SetDisplayName(LOCTEXT("CollectionSpreadsheetTab", "Collection Spreadsheet"))
-			.SetGroup(WorkspaceMenuCategory.ToSharedRef());
+		FPCGGenericTabFactoryParams Params(CollectionSpreadSheetTabId, SharedThis<FPCGEditor>(this), [this]() { return CollectionSpreadSheetWidget.ToSharedRef(); });
+		Params.Label = LOCTEXT("CollectionSpreadsheetTab", "Collection Spreadsheet");
+		TabSet.RegisterFactory(MakeShared<FPCGGenericTabFactory>(Params));
 	}
-}
-
-void FPVEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
-{
-	FPCGEditor::UnregisterTabSpawners(InTabManager);
-
-	InTabManager->UnregisterTabSpawner(CollectionSpreadSheetTabId);
 }
 
 IPCGBaseSubsystem* FPVEditor::GetSubsystem() const
@@ -934,25 +926,10 @@ TSharedRef<SCollectionSpreadSheetWidget> FPVEditor::CreateCollectionSpreadSheetW
 	return SNew(SCollectionSpreadSheetWidget);
 }
 
-TSharedRef<SDockTab> FPVEditor::SpawnTab_CollectionSpreadSheet(const FSpawnTabArgs& SpawnTabArgs)
-{
-	check(SpawnTabArgs.GetTabId() == FPVEditor::CollectionSpreadSheetTabId);
-
-	TSharedRef<SDockTab> DockableTab = SNew(SDockTab)
-		[
-			CollectionSpreadSheetWidget.ToSharedRef()
-		];
-
-	CollectionSpreadSheetTab = DockableTab;
-
-	return DockableTab;
-}
-
 void FPVEditor::UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode)
 {
-	const bool bIsCollectionSpreadSheetVisible = CollectionSpreadSheetTab.IsValid() &&
-		CollectionSpreadSheetTab.Pin()->GetVisibility().IsVisible() &&
-		CollectionSpreadSheetWidget;
+	TSharedPtr<SDockTab> CollectionSpreadSheetTab = GetTabManager() ? GetTabManager()->FindExistingLiveTab(CollectionSpreadSheetTabId) : nullptr;
+	const bool bIsCollectionSpreadSheetVisible = CollectionSpreadSheetWidget.IsValid() && CollectionSpreadSheetTab.IsValid() && CollectionSpreadSheetTab->GetVisibility().IsVisible();
 
 	if (InSelectedNode)
 	{

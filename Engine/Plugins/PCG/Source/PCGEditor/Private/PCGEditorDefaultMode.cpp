@@ -137,6 +137,8 @@ FPCGEditorDefaultMode::FPCGEditorDefaultMode(TSharedPtr<FPCGEditor> InPCGEditor)
 		TabFactories.RegisterFactory(Info.CreateFactory.Execute());
 	}
 
+	InPCGEditor->RegisterExtraTabFactories(ExtraTabFactories);
+
 	ToolbarExtender = MakeShared<FExtender>();
 	ToolbarExtender->AddToolBarExtension(
 		"Asset",
@@ -156,6 +158,7 @@ void FPCGEditorDefaultMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabMa
 	if (TSharedPtr<FPCGEditor> PCGEditor = StaticCastSharedPtr<FPCGEditor>(GetHost()))
 	{
 		PCGEditor->PushTabFactories(TabFactories);
+		PCGEditor->PushTabFactories(ExtraTabFactories);
 	}
 }
 

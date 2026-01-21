@@ -29,4 +29,5 @@ public:
 
 private:
 	FWorkflowAllowedTabSet TabFactories;
+	FWorkflowAllowedTabSet ExtraTabFactories;
 };

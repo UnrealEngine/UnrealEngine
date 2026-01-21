@@ -30,8 +30,6 @@ public:
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 	virtual FString GetWorldCentricTabPrefix() const override;
 	virtual void OnClose() override;
-	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
 	// ~End FAssetEditorToolkit interface
 
 	virtual IPCGBaseSubsystem* GetSubsystem() const override;
@@ -40,6 +38,7 @@ protected:
 	// ~Begin FPCGEditor interface
 	virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const override;
 	virtual TSharedRef<FTabManager::FLayout> GetDefaultLayout() const override;
+	virtual void RegisterExtraTabFactories(FWorkflowAllowedTabSet& TabSet) override;
 	virtual bool IsPanelAvailable(const FName PanelID) const override;
 	virtual void RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const override;
 	virtual void BindCommands() override;
@@ -63,14 +62,10 @@ private:
 	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
 	
 	TSharedPtr<SCollectionSpreadSheetWidget> CollectionSpreadSheetWidget;
-
-	TWeakPtr<SDockTab> CollectionSpreadSheetTab;
 	
 	FDateTime SessionStartTime;
 	
 	TSharedRef<SCollectionSpreadSheetWidget> CreateCollectionSpreadSheetWidget();
-
-	TSharedRef<SDockTab> SpawnTab_CollectionSpreadSheet(const FSpawnTabArgs& SpawnTabArgs);
 	
 	void UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode);
 

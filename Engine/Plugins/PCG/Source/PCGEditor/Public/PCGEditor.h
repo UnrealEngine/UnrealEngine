@@ -555,6 +555,7 @@ private:
 	void UpdateDefaultExecutionSource();
 
 	PCGEDITOR_API virtual TSharedRef<FTabManager::FLayout> GetDefaultLayout() const;
+	virtual void RegisterExtraTabFactories(FWorkflowAllowedTabSet& TabSet) {}
 
 	TSharedPtr<SGraphEditor> GraphEditorWidget;
 	TSharedPtr<SPCGEditorGraphDetailsView> PropertyDetailsWidgets[PCGEditorTabs::NumPropertyDetailTabs];
