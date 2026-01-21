@@ -215,7 +215,16 @@ void UBlackboardComponent::DestroyValues()
 				check(FBlackboard::FKey(OffsetKey) != FBlackboard::InvalidKey);
 
 				uint8* KeyMemory = GetKeyRawData(FBlackboard::FKey(OffsetKey));
-				KeyType->WrappedFree(*this, KeyMemory);
+				if (KeyMemory)
+				{
+					KeyType->WrappedFree(*this, KeyMemory);
+				}
+				else
+				{
+					UE_LOG(LogBlackboard, Warning, 
+						   TEXT("DestroyValues skipping key '%s' - no memory allocated. Blackboard asset (%s) may have failed initialization."), 
+						   *It->Keys[KeyIndex].EntryName.ToString(), *GetNameSafe(BlackboardAsset));
+				}
 			}
 		}
 	}
