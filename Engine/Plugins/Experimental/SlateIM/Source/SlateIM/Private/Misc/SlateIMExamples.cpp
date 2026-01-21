@@ -688,6 +688,8 @@ void FSlateIMTestWidget::DrawTables()
 				{
 					if (bShouldAddCanada)
 					{
+						int32 ChildRowId = 1;
+
 						if (SlateIM::NextTableCell())
 						{
 							SlateIM::VAlign(VAlign_Center);
@@ -711,7 +713,7 @@ void FSlateIMTestWidget::DrawTables()
 								SlateIM::VAlign(VAlign_Center);
 								SlateIM::Text(TEXT("Province"));
 							}
-							if (SlateIM::BeginTableRowChildren())
+							if (SlateIM::BeginTableRowChildren(ChildRowId++))
 							{
 								if (SlateIM::NextTableCell())
 								{
@@ -736,7 +738,7 @@ void FSlateIMTestWidget::DrawTables()
 								SlateIM::VAlign(VAlign_Center);
 								SlateIM::Text(TEXT("Province"));
 							}
-							if (SlateIM::BeginTableRowChildren())
+							if (SlateIM::BeginTableRowChildren(ChildRowId++))
 							{
 								if (SlateIM::NextTableCell())
 								{

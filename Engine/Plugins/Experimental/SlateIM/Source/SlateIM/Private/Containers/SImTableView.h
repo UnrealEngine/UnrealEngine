@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/Set.h"
+#include "Containers/Map.h"
 #include "ISlateIMContainer.h"
 #include "Misc/ISlateIMChild.h"
 #include "Widgets/Views/IItemsSource.h"
@@ -52,11 +52,21 @@ private:
 };
 
 
+class FSlateIMRowExpansionStateData
+{
+public:
+	bool HasSavedExpansionState(uint32 InRowId) const;
+	bool GetSavedExpansionState(uint32 InRowId, bool bDefaultState = true) const;
+	void SetSavedExpansionState(uint32 InRowId, bool bState);
+
+private:
+	TMap<uint32, bool> ExpansionStates;
+};
 
 /**
  * Row
  */
-class FSlateIMTableRow : public ISlateIMContainer, public ISlateIMChild, public TSharedFromThis<FSlateIMTableRow>
+class FSlateIMTableRow : public ISlateIMContainer, public ISlateIMChild, public FSlateIMRowExpansionStateData, public TSharedFromThis<FSlateIMTableRow>
 {
 	SLATE_IM_TYPE_DATA(FSlateIMTableRow, ISlateIMChild)
 	// Deadly diamond of death, but it's okay since ISlateIMContainer and ISlateIMChild don't have implementations for ISlateIMTypeChecking
@@ -76,6 +86,9 @@ public:
 
 	void GetChildRows(TArray<TSharedRef<FSlateIMTableRow>>& OutRows) const;
 
+	TSharedPtr<ISlateIMContainer> GetParent() const;
+	void SetParent(TSharedPtr<ISlateIMContainer> InParent);
+
 	int32 CountCellWidgetsUpToIndex(int32 Index) const;
 	int32 FindColumnIndex(const FName& ColumnName) const;
 
@@ -93,7 +106,7 @@ public:
 	bool AreTableRowContentsRequired();
 
 private:
-	// A mix of cell widgets and child rows
+	TWeakPtr<ISlateIMContainer> Parent;
 	uint32 RowId = 0;
 	TArray<FSlateIMChild> Children;
 	int32 ColumnCount = 0;
@@ -118,7 +131,7 @@ private:
 /**
  * Body
  */
-class FSlateIMTableBody : public ISlateIMContainer, public ISlateIMChild, public TSharedFromThis<FSlateIMTableBody>
+class FSlateIMTableBody : public ISlateIMContainer, public ISlateIMChild, public FSlateIMRowExpansionStateData, public TSharedFromThis<FSlateIMTableBody>
 {
 	SLATE_IM_TYPE_DATA(FSlateIMTableBody, ISlateIMChild)
 	// Deadly diamond of death, but it's okay since ISlateIMContainer and ISlateIMChild don't have implementations for ISlateIMTypeChecking
@@ -142,14 +155,9 @@ public:
 
 	const TArray<TSharedRef<FSlateIMTableRow>>& GetTableRows() const;
 
-	bool GetSavedExpansionState(uint32 InRowId) const;
-
-	void HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded);
-
 private:
 	TArray<TSharedRef<FSlateIMTableRow>> Children;
 	TSharedPtr<SImTableView> OwningTable;
-	TSet<uint32> ExpandedItems;
 };
 
 // No direct widget representation

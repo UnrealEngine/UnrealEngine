@@ -278,6 +278,15 @@ namespace SlateIM
 				{
 					Scope.UpdateWidget(TableRow);
 				}
+
+				if (ParentRow)
+				{
+					TableRow->SetParent(ParentRow);
+				}
+				else
+				{
+					TableRow->SetParent(Body);
+				}				
 			}
 
 			FSlateIMManager::Get().PushContainer(FContainerNode(TableRow));
@@ -625,11 +634,8 @@ namespace SlateIM
 		return Row && Row->AreTableRowContentsRequired();
 	}
 
-	bool BeginTableRowChildren(uint32 ParentRowId)
+	bool BeginTableRowChildren(uint32 ParentRowId, bool bDefaultExpanded)
 	{
-		// TODO - Let caller set default expansion state
-		// TODO - Save and restore expansion state
-		
 		// If there's an open cell, close it
 		if (TSharedPtr<SImStackBox> Cell = FSlateIMManager::Get().GetCurrentContainer<SImStackBox>())
 		{
@@ -650,9 +656,35 @@ namespace SlateIM
 		{
 			if (TSharedPtr<SImTableView> OwningTable = ParentRow->GetOwningTable())
 			{
-				if (TSharedPtr<FSlateIMTableBody> TableBody = OwningTable->GetBody())
+				bool bHasExpansionState = false;
+				bool bExpanded = false;
+				TSharedPtr<ISlateIMContainer> GrandParent = ParentRow->GetParent();
+
+				if (GrandParent->IsA<FSlateIMTableBody>())
 				{
-					OwningTable->SetItemExpansion(ParentRow.ToSharedRef(), TableBody->GetSavedExpansionState(ParentRowId));
+					TSharedPtr<FSlateIMTableBody> GrandParentRow = StaticCastSharedPtr<FSlateIMTableBody>(GrandParent);
+					
+					if (GrandParentRow->HasSavedExpansionState(ParentRowId))
+					{
+						bHasExpansionState = true;
+						bExpanded = GrandParentRow->GetSavedExpansionState(ParentRowId, bDefaultExpanded);
+					}
+				}
+				else
+				{
+					TSharedPtr<FSlateIMTableRow> GrandParentBody = StaticCastSharedPtr<FSlateIMTableRow>(GrandParent);
+
+					if (GrandParentBody->HasSavedExpansionState(ParentRowId))
+					{
+						bHasExpansionState = true;
+						bExpanded = GrandParentBody->GetSavedExpansionState(ParentRowId, bDefaultExpanded);
+					}
+				}
+
+				if (bHasExpansionState)
+				{
+					OwningTable->SetItemExpansion(ParentRow.ToSharedRef(), bExpanded);
+					return bExpanded;
 				}
 			}
 		}

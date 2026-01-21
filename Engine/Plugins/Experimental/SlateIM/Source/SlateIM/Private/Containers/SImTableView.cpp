@@ -12,6 +12,7 @@ SLATE_IMPLEMENT_WIDGET(SImTableView)
 namespace SlateIM::Private
 {
 	const FName ExpanderColumnName = TEXT("Expander");
+	const uint32 NoRowId = 0;
 }
 
 void SImTableHeader::PrivateRegisterAttributes(FSlateAttributeInitializer&)
@@ -74,6 +75,37 @@ TSharedPtr<SWidget> FSlateIMTableHeader::GetAsWidget()
 TSharedPtr<SImTableView> FSlateIMTableHeader::GetOwningTable() const
 {
 	return OwningTable;
+}
+
+bool FSlateIMRowExpansionStateData::HasSavedExpansionState(uint32 InRowId) const
+{
+	if (InRowId != SlateIM::Private::NoRowId)
+	{
+		return ExpansionStates.Contains(InRowId);
+	}
+
+	return false;
+}
+
+bool FSlateIMRowExpansionStateData::GetSavedExpansionState(uint32 InRowId, bool bDefaultState) const
+{
+	if (InRowId != SlateIM::Private::NoRowId)
+	{
+		if (const bool* ExpandedState = ExpansionStates.Find(InRowId))
+		{
+			return *ExpandedState;
+		}
+	}
+
+	return bDefaultState;
+}
+
+void FSlateIMRowExpansionStateData::SetSavedExpansionState(uint32 InRowId, bool bState)
+{
+	if (InRowId != SlateIM::Private::NoRowId)
+	{
+		ExpansionStates.FindOrAdd(InRowId) = bState;
+	}
 }
 
 void FSlateIMTableHeader::SetOwningTable(const TSharedPtr<SImTableView>& InOwningTable)
@@ -139,6 +171,16 @@ void FSlateIMTableRow::GetChildRows(TArray<TSharedRef<FSlateIMTableRow>>& OutRow
 			OutRows.Add(ChildRow.ToSharedRef());
 		}
 	}
+}
+
+TSharedPtr<ISlateIMContainer> FSlateIMTableRow::GetParent() const
+{
+	return Parent.Pin();
+}
+
+void FSlateIMTableRow::SetParent(TSharedPtr<ISlateIMContainer> InParent)
+{
+	Parent = InParent;
 }
 
 int32 FSlateIMTableRow::CountCellWidgetsUpToIndex(int32 Index) const
@@ -398,35 +440,6 @@ bool FSlateIMTableBody::IsTree() const
 const TArray<TSharedRef<FSlateIMTableRow>>& FSlateIMTableBody::GetTableRows() const
 {
 	return Children;
-}
-
-bool FSlateIMTableBody::GetSavedExpansionState(uint32 InRowId) const
-{
-	return ExpandedItems.Contains(InRowId);
-}
-
-void FSlateIMTableBody::HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded)
-{
-	if (!OwningTable.IsValid())
-	{
-		return;
-	}
-
-	const uint32 RowId = InItem->GetRowId();
-
-	if (RowId == 0)
-	{
-		return;
-	}
-
-	if (bInExpanded)
-	{
-		ExpandedItems.Add(RowId);
-	}
-	else
-	{
-		ExpandedItems.Remove(RowId);
-	}
 }
 
 void SImTableView::PrivateRegisterAttributes(FSlateAttributeInitializer&)
@@ -705,7 +718,17 @@ void SImTableView::AddColumn_Internal(const FName& ColumnId, const FStringView& 
 
 void SImTableView::HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded)
 {
-	Body->HandleOnExpansionChanged(InItem, bInExpanded);
+	if (TSharedPtr<ISlateIMContainer> Parent = InItem->GetParent())
+	{
+		if (Parent->IsA<FSlateIMTableBody>())
+		{
+			StaticCastSharedPtr<FSlateIMTableBody>(Parent)->SetSavedExpansionState(InItem->GetRowId(), bInExpanded);
+		}
+		else
+		{
+			StaticCastSharedPtr<FSlateIMTableRow>(Parent)->SetSavedExpansionState(InItem->GetRowId(), bInExpanded);
+		}
+	}
 }
 
 void SImTableHeader::Construct(const SHeaderRow::FArguments& InArgs, const TSharedRef<FSlateIMTableHeader> InHeader)
