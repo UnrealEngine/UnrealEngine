@@ -240,6 +240,9 @@ namespace uba
 
 	bool TraceReader::UpdateReceiveClient(NetworkClient& client)
 	{
+		if (!m_memoryBegin)
+			return true;
+
 		while (true)
 		{
 			u32 pos = u32(m_memoryEnd - m_memoryBegin);

@@ -173,6 +173,7 @@ extern "C"
 	UBA_API bool Scheduler_IsEmpty(uba::Scheduler* scheduler);
 	UBA_API void Scheduler_SetProcessFinishedCallback(uba::Scheduler* scheduler);
 	UBA_API float Scheduler_GetProcessWeightThatCanRunRemotelyNow(uba::Scheduler* scheduler);
+	UBA_API void Scheduler_GetProcessWeightThatCanRunRemotelyNow2(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform);
 	UBA_API void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow);
 
 	// Cache

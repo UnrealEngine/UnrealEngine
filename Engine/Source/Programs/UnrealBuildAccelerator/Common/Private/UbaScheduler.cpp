@@ -481,12 +481,19 @@ namespace uba
 		return count;
 	}
 
-	float Scheduler::GetProcessWeightThatCanRunRemotelyNow()
+	void Scheduler::GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform)
 	{
-		if (m_session.IsRemoteExecutionDisabled())
-			return 0;
+		outTotal = 0;
+		outCrossArchitecture = 0;
+		outCrossPlatform = 0;
 
-		float weight = 0;
+		if (m_session.IsRemoteExecutionDisabled())
+			return;
+
+		float totalWeight = 0;
+		float crossArchitecture = 0;
+		float crossPlatform = 0;
+
 		SCOPED_FUTEX_READ(m_processEntriesLock, lock);
 		for (auto& entry : m_processEntries)
 		{
@@ -505,9 +512,17 @@ namespace uba
 			}
 			if (!canRun)
 				continue;
-			weight += entry.info->weight;
+			float weight = entry.info->weight;
+			totalWeight += weight;
+			if (entry.canCrossArchitecture)
+				crossArchitecture += weight;
+			if (entry.canCrossPlatform)
+				crossPlatform += weight;
 		}
-		return weight;
+
+		outTotal = totalWeight;
+		outCrossArchitecture = crossArchitecture;
+		outCrossPlatform = crossPlatform;
 	}
 
 	void Scheduler::ThreadLoop()
@@ -881,6 +896,9 @@ namespace uba
 				continue;
 
 			UBA_ASSERT(cacheStatus != CacheStatus_Success);
+
+			// TODO: If local it should first pick !canExecuteRemotely
+			// If not isCross, it should pick !canCross
 
 			if (isLocal)
 			{

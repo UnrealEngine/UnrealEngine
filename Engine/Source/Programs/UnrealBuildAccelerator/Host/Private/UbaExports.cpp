@@ -879,7 +879,16 @@ extern "C"
 
 	float Scheduler_GetProcessWeightThatCanRunRemotelyNow(uba::Scheduler* scheduler)
 	{
-		return scheduler->GetProcessWeightThatCanRunRemotelyNow();
+		float total;
+		float crossArchitecture;
+		float crossPlatform;
+		scheduler->GetProcessWeightThatCanRunRemotelyNow(total, crossArchitecture, crossPlatform);
+		return total;
+	}
+
+	void Scheduler_GetProcessWeightThatCanRunRemotelyNow2(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform)
+	{
+		scheduler->GetProcessWeightThatCanRunRemotelyNow(outTotal, outCrossArchitecture, outCrossPlatform);
 	}
 
 	void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow)

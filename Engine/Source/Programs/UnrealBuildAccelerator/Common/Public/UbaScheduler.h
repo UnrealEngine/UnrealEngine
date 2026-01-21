@@ -102,7 +102,7 @@ namespace uba
 		SessionServer& GetSession() { return m_session; }
 		
 		u32 GetProcessCountThatCanRunRemotelyNow();
-		float GetProcessWeightThatCanRunRemotelyNow();
+		void GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform);
 
 	private:
 		struct CacheFetchInfo;

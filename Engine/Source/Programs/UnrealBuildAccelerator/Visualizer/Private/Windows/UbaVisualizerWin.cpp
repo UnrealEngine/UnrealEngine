@@ -215,6 +215,8 @@ namespace uba
 				m_trace.UpdateReceiveClient(*activeClient);
 			}
 
+			activeClient->Disconnect();
+
 			while (activeClient->IsConnected())
 			{
 				Sleep(500);
