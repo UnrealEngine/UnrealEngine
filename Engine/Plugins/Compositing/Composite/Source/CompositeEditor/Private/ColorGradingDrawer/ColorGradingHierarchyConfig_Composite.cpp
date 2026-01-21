@@ -5,6 +5,7 @@
 #include "CompositeActor.h"
 #include "CompositeEditorStyle.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Layers/CompositeLayerSingleLightShadow.h"
 #include "ObjectFilter/ObjectMixerEditorActorSubObject.h"
 #include "Passes/CompositePassColorGrading.h"
 
@@ -16,8 +17,16 @@ TArray<FObjectMixerEditorActorSubObject> FColorGradingHierarchyConfig_Composite:
 	{
 		for (const TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeActor->GetCompositeLayers())
 		{
-			const UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(CompositeLayer.Get());
-			if (IsValid(PlateLayer))
+			if (const UCompositeLayerSingleLightShadow* SingleLightShadowLayer = Cast<UCompositeLayerSingleLightShadow>(CompositeLayer))
+			{
+				FObjectMixerEditorActorSubObject SubObject;
+				SubObject.Object = CompositeLayer;
+				SubObject.DisplayName = FText::FromString(!CompositeLayer->Name.IsEmpty() ? CompositeLayer->Name : CompositeLayer->GetName());
+				SubObject.bIncludeObjectStack = true;
+				
+				SubObjects.Add(SubObject);
+			}
+			else if (const UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(CompositeLayer.Get()))
 			{
 				for (const TObjectPtr<UCompositePassBase>& Pass : PlateLayer->MediaPasses)
 				{
@@ -60,6 +69,7 @@ TSet<FName> FColorGradingHierarchyConfig_Composite::GetPropertiesThatRequireList
 	return
 	{
 		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses),
-		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses)
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses),
+		GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers)
 	};
 }

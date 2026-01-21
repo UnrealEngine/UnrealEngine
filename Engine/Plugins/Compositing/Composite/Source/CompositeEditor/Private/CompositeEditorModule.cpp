@@ -55,6 +55,8 @@ void FCompositeEditorModule::StartupModule()
 
 	FColorGradingEditorDataModel::RegisterColorGradingDataModelGenerator<UCompositePassColorGrading>(
 		FGetDetailsDataModelGenerator::CreateStatic(&FColorGradingDataModelGenerator_Composite::MakeInstance));
+	FColorGradingEditorDataModel::RegisterColorGradingDataModelGenerator<UCompositeLayerSingleLightShadow>(
+		FGetDetailsDataModelGenerator::CreateStatic(&FColorGradingDataModelGenerator_Composite::MakeInstance));
 	
 	FColorGradingMixerObjectFilterRegistry::RegisterActorClassToPlace(ACompositeActor::StaticClass());
 

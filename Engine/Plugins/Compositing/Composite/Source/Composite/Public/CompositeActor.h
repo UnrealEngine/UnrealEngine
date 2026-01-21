@@ -210,6 +210,7 @@ private:
 	friend class SCompositePanelLayerTree;
 	friend class FCompositeActorCustomization;
 	friend class FCompositeActorPanelDetailCustomization;
+	friend struct FColorGradingHierarchyConfig_Composite;
 	friend class UCompositeActorFactory;
 };
 

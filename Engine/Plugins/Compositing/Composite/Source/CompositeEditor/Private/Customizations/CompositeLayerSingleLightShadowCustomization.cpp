@@ -31,6 +31,10 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(IDetailLayo
 	TArray<TWeakObjectPtr<UCompositeLayerSingleLightShadow>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerSingleLightShadow>();
 
 	IDetailCategoryBuilder& LayerCategory = DetailLayout.EditCategoryAllowNone(NAME_None);
+
+	// Mark ColorGrading as customized so that it can be placed below 'Shadow Casting Content' custom group
+	TSharedPtr<IPropertyHandle> ColorGradingHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading));
+	ColorGradingHandle->MarkHiddenByCustomization();
 	
 	// Add all default simple properties ahead of the custom group
 	TArray<TSharedRef<IPropertyHandle>> LayerProperties;
@@ -75,6 +79,8 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(IDetailLayo
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 	}
+
+	LayerCategory.AddProperty(ColorGradingHandle);
 }
 
 void FCompositeLayerSingleLightShadowCustomization::OnLayoutSizeChanged()

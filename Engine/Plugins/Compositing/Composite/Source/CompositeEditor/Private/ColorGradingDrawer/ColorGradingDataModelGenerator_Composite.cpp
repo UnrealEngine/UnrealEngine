@@ -7,75 +7,118 @@
 #include "IDetailCustomization.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
+#include "Layers/CompositeLayerSingleLightShadow.h"
 #include "Passes/CompositePassColorGrading.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FColorGradingDataModelGenerator_Composite"
 
-class FCompositePassColorGradingCustomization : public IDetailCustomization
+namespace UE::Composite::ColorGrading
 {
-public:
-	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
+	class FCompositePassColorGradingCustomization : public IDetailCustomization
 	{
-		TArray<FName> Categories;
-		DetailBuilder.GetCategoryNames(Categories);
-
-		// Hide all default categories to avoid duplicate handles and unnecessary customization
-		for (const FName& Category : Categories)
+	public:
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 		{
-			DetailBuilder.HideCategory(Category);
+			TArray<FName> Categories;
+			DetailBuilder.GetCategoryNames(Categories);
+
+			// Hide all default categories to avoid duplicate handles and unnecessary customization
+			for (const FName& Category : Categories)
+			{
+				DetailBuilder.HideCategory(Category);
+			}
+		
+			IDetailCategoryBuilder& ColorGradingHeaderCategory = DetailBuilder.EditCategory(TEXT("ColorGradingHeader"));
+			ColorGradingHeaderCategory.AddProperty(DetailBuilder.GetProperty(TEXT("bIsEnabled"), UCompositePassBase::StaticClass()));
+		
+			IDetailCategoryBuilder& ColorGradingElementsCategory = DetailBuilder.EditCategory(TEXT("ColorGradingElements"));
+
+			ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.Global)));
+			ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.Shadows)));
+			ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.Midtones)));
+			ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.Highlights)));
+
+			IDetailCategoryBuilder& TemperatureCategory = DetailBuilder.EditCategory(TEXT("Details_Temperature"), LOCTEXT("TemperatureCategory", "Temperature"));
+			TemperatureCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, TemperatureSettings.TemperatureType)));
+			TemperatureCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, TemperatureSettings.WhiteTemp)));
+			TemperatureCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, TemperatureSettings.WhiteTint)));
+
+			IDetailCategoryBuilder& ColorGradingCategory = DetailBuilder.EditCategory(TEXT("Details_ColorGrading"), LOCTEXT("ColorGradingCategory", "Color Grading"));
+			ColorGradingCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.ShadowsMax)));
+			ColorGradingCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.HighlightsMin)));
+			ColorGradingCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.HighlightsMax)));
 		}
+	};
+
+	class FCompositeLayerSingleLightShadowCustomization : public IDetailCustomization
+	{
+	public:
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
+		{
+			TArray<FName> Categories;
+			DetailBuilder.GetCategoryNames(Categories);
+
+			// Hide all default categories to avoid duplicate handles and unnecessary customization
+			for (const FName& Category : Categories)
+			{
+				DetailBuilder.HideCategory(Category);
+			}
 		
-		IDetailCategoryBuilder& ColorGradingHeaderCategory = DetailBuilder.EditCategory(TEXT("ColorGradingHeader"));
-		ColorGradingHeaderCategory.AddProperty(DetailBuilder.GetProperty(TEXT("bIsEnabled"), UCompositePassBase::StaticClass()));
+			IDetailCategoryBuilder& ColorGradingHeaderCategory = DetailBuilder.EditCategory(TEXT("ColorGradingHeader"));
+			ColorGradingHeaderCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.bEnableColorGrading)));
 		
-		IDetailCategoryBuilder& ColorGradingElementsCategory = DetailBuilder.EditCategory(TEXT("ColorGradingElements"));
+			IDetailCategoryBuilder& ColorGradingElementsCategory = DetailBuilder.EditCategory(TEXT("ColorGradingElements"));
 
-		ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.Global)));
-		ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.Shadows)));
-		ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.Midtones)));
-		ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.Highlights)));
+			ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.ColorGradingSettings.Global)));
+			ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.ColorGradingSettings.Shadows)));
+			ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.ColorGradingSettings.Midtones)));
+			ColorGradingElementsCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.ColorGradingSettings.Highlights)));
 
-		IDetailCategoryBuilder& TemperatureCategory = DetailBuilder.EditCategory(TEXT("Details_Temperature"), LOCTEXT("TemperatureCategory", "Temperature"));
-		TemperatureCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, TemperatureSettings.TemperatureType)));
-		TemperatureCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, TemperatureSettings.WhiteTemp)));
-		TemperatureCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, TemperatureSettings.WhiteTint)));
+			IDetailCategoryBuilder& TemperatureCategory = DetailBuilder.EditCategory(TEXT("Details_Temperature"), LOCTEXT("TemperatureCategory", "Temperature"));
+			TemperatureCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.TemperatureSettings.TemperatureType)));
+			TemperatureCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.TemperatureSettings.WhiteTemp)));
+			TemperatureCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.TemperatureSettings.WhiteTint)));
 
-		IDetailCategoryBuilder& ColorGradingCategory = DetailBuilder.EditCategory(TEXT("Details_ColorGrading"), LOCTEXT("ColorGradingCategory", "Color Grading"));
-		ColorGradingCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.ShadowsMax)));
-		ColorGradingCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.HighlightsMin)));
-		ColorGradingCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorGrading, ColorGradingSettings.HighlightsMax)));
-	}
-};
+			IDetailCategoryBuilder& ColorGradingCategory = DetailBuilder.EditCategory(TEXT("Details_ColorGrading"), LOCTEXT("ColorGradingCategory", "Color Grading"));
+			ColorGradingCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.ColorGradingSettings.ShadowsMax)));
+			ColorGradingCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.ColorGradingSettings.HighlightsMin)));
+			ColorGradingCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading.ColorGradingSettings.HighlightsMax)));
+		}
+	};
+}
 
 void FColorGradingDataModelGenerator_Composite::Initialize(const TSharedRef<FColorGradingEditorDataModel>& ColorGradingDataModel, const TSharedRef<IPropertyRowGenerator>& PropertyRowGenerator)
 {
 	PropertyRowGenerator->RegisterInstancedCustomPropertyLayout(UCompositePassColorGrading::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([]
 	{
-		return MakeShared<FCompositePassColorGradingCustomization>();
+		return MakeShared<UE::Composite::ColorGrading::FCompositePassColorGradingCustomization>();
+	}));
+
+	PropertyRowGenerator->RegisterInstancedCustomPropertyLayout(UCompositeLayerSingleLightShadow::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([]
+	{
+		return MakeShared<UE::Composite::ColorGrading::FCompositeLayerSingleLightShadowCustomization>();
 	}));
 }
 
 void FColorGradingDataModelGenerator_Composite::Destroy(const TSharedRef<FColorGradingEditorDataModel>& ColorGradingDataModel, const TSharedRef<IPropertyRowGenerator>& PropertyRowGenerator)
 {
 	PropertyRowGenerator->UnregisterInstancedCustomPropertyLayout(UCompositePassColorGrading::StaticClass());
+	PropertyRowGenerator->UnregisterInstancedCustomPropertyLayout(UCompositeLayerSingleLightShadow::StaticClass());
 }
 
 void FColorGradingDataModelGenerator_Composite::GenerateDataModel(IPropertyRowGenerator& PropertyRowGenerator, FColorGradingEditorDataModel& OutColorGradingDataModel)
 {
 	TArray<TWeakObjectPtr<UCompositePassColorGrading>> SelectedPasses;
 	const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = PropertyRowGenerator.GetSelectedObjects();
-	for (const TWeakObjectPtr<UObject>& SelectedObject : SelectedObjects)
-	{
-		if (SelectedObject.IsValid() && SelectedObject->IsA<UCompositePassColorGrading>())
-		{
-			TWeakObjectPtr<UCompositePassColorGrading> SelectedRootActor = CastChecked<UCompositePassColorGrading>(SelectedObject.Get());
-			SelectedPasses.Add(SelectedRootActor);
-		}
-	}
 
-	if (SelectedPasses.IsEmpty())
+	const bool bCanGenerateDataModel = SelectedObjects.ContainsByPredicate([](const TWeakObjectPtr<UObject>& Object)
+	{
+		return Object.IsValid() && (Object->IsA<UCompositePassColorGrading>() || Object->IsA<UCompositeLayerSingleLightShadow>());
+	});
+
+	if (!bCanGenerateDataModel)
 	{
 		return;
 	}

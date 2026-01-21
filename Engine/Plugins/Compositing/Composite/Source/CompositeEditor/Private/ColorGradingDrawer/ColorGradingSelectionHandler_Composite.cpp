@@ -3,6 +3,7 @@
 #include "ColorGradingSelectionHandler_Composite.h"
 
 #include "CompositeActor.h"
+#include "Layers/CompositeLayerSingleLightShadow.h"
 #include "Passes/CompositePassColorGrading.h"
 #include "UI/SCompositeEditorPanel.h"
 
@@ -39,7 +40,7 @@ TArray<UObject*> FColorGradingSelectionHandler_Composite::GetSelectedSubObjectsI
 	// Remove any non-color grading objects from the selection
 	SelectedObjects.RemoveAll([](const UObject* Object)
 	{
-		return !Object->IsA<UCompositePassColorGrading>();
+		return !Object->IsA<UCompositePassColorGrading>() && !Object->IsA<UCompositeLayerSingleLightShadow>();
 	});
 
 	return SelectedObjects;
