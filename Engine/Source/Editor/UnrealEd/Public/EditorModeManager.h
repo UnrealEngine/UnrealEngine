@@ -563,7 +563,7 @@ public:
 	UNREALED_API IGizmoStateTarget* GetGizmoStateTarget();
 	UNREALED_API bool BeginTransform(const FGizmoState& InState);
 	UNREALED_API bool EndTransform(const FGizmoState& InState) const;
-	UNREALED_API bool CancelTransform(const FGizmoState& InState) const;
+	UNREALED_API bool OnTransformCanceled(const FGizmoState& InState) const;
 	UNREALED_API bool HasOngoingTransform() const;
 	UNREALED_API UEditorTransformGizmoContextObject* GetGizmoContext() const;
 	UNREALED_API const FRotationContext& GetRotationContext() const;

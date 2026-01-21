@@ -740,9 +740,8 @@ bool FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransform(const FGiz
 	return true;
 }
 
-bool FDisplayClusterConfiguratorSCSEditorViewportClient::CancelTransform(const FGizmoState& InState)
+bool FDisplayClusterConfiguratorSCSEditorViewportClient::OnTransformCanceled(const FGizmoState& InState)
 {
-	CancelTransaction();
 	return EndTransform(InState);
 }
 
@@ -1308,14 +1307,6 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransaction()
 	{
 		delete ScopedTransaction;
 		ScopedTransaction = nullptr;
-	}
-}
-
-void FDisplayClusterConfiguratorSCSEditorViewportClient::CancelTransaction()
-{
-	if (ScopedTransaction)
-	{
-		ScopedTransaction->Cancel();
 	}
 }
 

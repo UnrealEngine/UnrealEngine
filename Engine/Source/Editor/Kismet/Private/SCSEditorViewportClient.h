@@ -60,7 +60,6 @@ public:
 	virtual void TrackingStopped() override;
 	virtual bool BeginTransform(const FGizmoState& InState) override;
 	virtual bool EndTransform(const FGizmoState& InState) override;
-	virtual bool CancelTransform(const FGizmoState& InState) override;
 	virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 	virtual void SetWidgetMode( UE::Widget::EWidgetMode NewMode ) override;
 	virtual void SetWidgetCoordSystemSpace( ECoordSystem NewCoordSystem ) override;
@@ -186,7 +185,6 @@ private:
 
 	bool HandleBeginTransform();
 	bool HandleEndTransform();
-	bool HandleCancelTransform();
 
 	/** Hovered primitives and their last overlay color before we apply the hover overlay */
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, TOptional<FColor>> HoveredPrimitiveComponents;

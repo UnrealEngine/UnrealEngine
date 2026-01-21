@@ -780,11 +780,6 @@ bool FSCSEditorViewportClient::EndTransform(const FGizmoState& InState)
 	return HandleEndTransform();
 }
 
-bool FSCSEditorViewportClient::CancelTransform(const FGizmoState& InState)
-{
-	return HandleCancelTransform();
-}
-
 bool FSCSEditorViewportClient::HandleBeginTransform()
 {
 	if (!bIsManipulating)
@@ -826,21 +821,6 @@ bool FSCSEditorViewportClient::HandleEndTransform()
 		return true;
 	}
 
-	return false;
-}
-
-bool FSCSEditorViewportClient::HandleCancelTransform()
-{
-	if (bIsManipulating)
-	{
-		if (ScopedTransaction)
-		{
-			ScopedTransaction->Cancel();
-		}
-		
-		return HandleEndTransform();
-	}
-	
 	return false;
 }
 

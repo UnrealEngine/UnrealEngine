@@ -37,8 +37,7 @@ public:
 	virtual bool EndTransform(const FGizmoState& InState) = 0;
 
 	/**
-	 * Called when a transform operation is canceled.
-	 * If Begin & End do not interact with transactions, `EndTransform()` is usually the correct behavior.
+	 * Called after a transform operation is canceled.
 	 */
-	virtual bool CancelTransform(const FGizmoState& InState) { return EndTransform(InState); }
+	virtual bool OnTransformCanceled(const FGizmoState& InState) { return false; }
 };

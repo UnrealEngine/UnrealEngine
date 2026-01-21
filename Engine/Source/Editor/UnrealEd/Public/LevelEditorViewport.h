@@ -239,7 +239,7 @@ public:
 
 	UNREALED_API virtual bool BeginTransform(const FGizmoState& InState) override;
 	UNREALED_API virtual bool EndTransform(const FGizmoState& InState) override;
-	UNREALED_API virtual bool CancelTransform(const FGizmoState& InState) override; 
+	UNREALED_API virtual bool OnTransformCanceled(const FGizmoState& InState) override; 
 	
 
 	/** Sets a flag for this frame indicating that the camera has been cut, and temporal effects (such as motion blur) should be reset */

@@ -2185,19 +2185,19 @@ bool FEditorModeTools::EndTransform(const FGizmoState& InState) const
 	return bHandled;
 }
 
-bool FEditorModeTools::CancelTransform(const FGizmoState& InState) const
+bool FEditorModeTools::OnTransformCanceled(const FGizmoState& InState) const
 {
 	bool bHandled = false;
 	ForEachEdMode<IGizmoEdModeInterface>([&bHandled, &InState](IGizmoEdModeInterface* GizmoInterface)
 	{
-		bHandled |= GizmoInterface->CancelTransform(InState);
+		bHandled |= GizmoInterface->OnTransformCanceled(InState);
 		return true;
 	});
 
 	// Give the focused VPC an opportunity to close the transform transacting if it has not been handled before 
 	if (!bHandled && FocusedViewportClient)
 	{
-		bHandled = FocusedViewportClient->CancelTransform(InState);
+		bHandled = FocusedViewportClient->OnTransformCanceled(InState);
 	}
 
 	// NOTE bHasOngoingTransform is not set to false here but in EndTracking as its needed there.

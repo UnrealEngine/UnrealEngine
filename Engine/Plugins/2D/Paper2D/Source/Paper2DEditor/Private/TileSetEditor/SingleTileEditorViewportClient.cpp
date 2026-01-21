@@ -105,7 +105,7 @@ bool FSingleTileEditorViewportClient::EndTransform(const FGizmoState& InState)
 	return HandleEndTransform();
 }
 
-bool FSingleTileEditorViewportClient::CancelTransform(const FGizmoState& InState)
+bool FSingleTileEditorViewportClient::OnTransformCanceled(const FGizmoState& InState)
 {
 	return HandleCancelTransform();
 }
@@ -135,12 +135,11 @@ bool FSingleTileEditorViewportClient::HandleEndTransform()
 
 bool FSingleTileEditorViewportClient::HandleCancelTransform()
 {
-	if (ScopedTransaction)
+	if (TileSet)
 	{
-		ScopedTransaction->Cancel();
+		TileSet->PostEditChange();
 	}
-
-	return HandleEndTransform();
+	return true;
 }
 
 void FSingleTileEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas)

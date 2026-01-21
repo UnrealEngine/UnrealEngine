@@ -48,6 +48,12 @@ void UEditorGizmoStateTarget::EndUpdate()
 
 void UEditorGizmoStateTarget::CancelUpdate()
 {
+	// For compatibility with users of FSnappingUtils - previously executed in MouseDeltaTracker for legacy gizmos
+	{
+		constexpr bool bClearImmediately = true;
+		FSnappingUtils::ClearSnappingHelpers(bClearImmediately);	
+	}
+
 	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
 	if (ensure(ModeTools))
 	{
@@ -59,6 +65,8 @@ void UEditorGizmoStateTarget::CancelUpdate()
 		{
 			TransactionManager->CancelUndoTransaction();
 		}
+		
+		(void)ModeTools->OnTransformCanceled(State);
 	}
 }
 
