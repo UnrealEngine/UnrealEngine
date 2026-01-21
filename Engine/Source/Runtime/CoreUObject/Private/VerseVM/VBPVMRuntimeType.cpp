@@ -112,18 +112,18 @@ void FRuntimeTypeDynamic::ExportValueToText(FString& OutputString, const void* D
 
 	::Verse::IEngineEnvironment* Engine = ::Verse::VerseVM::GetEngineEnvironment();
 	check(Engine);
-	Engine->ExportRuntimeTypeToText(OutputString, static_cast<FRuntimeType&>(Value.GetType()));
-	OutputString += TEXT('(');
 	const bool bValueIsUninitialized = &Value.GetType() == &FDynamicallyTypedValue::NullType();
 	if (!bValueIsUninitialized)
 	{
+		Engine->ExportRuntimeTypeToText(OutputString, static_cast<FRuntimeType&>(Value.GetType()));
+		OutputString += TEXT('(');
 		const void* const InnerDefaultValue =
 			(DefaultValue && &DefaultValue->GetType() == &Value.GetType())
 				? DefaultValue->GetDataPointer()
 				: nullptr;
 		static_cast<FRuntimeType&>(Value.GetType()).ExportValueToText(OutputString, Value.GetDataPointer(), InnerDefaultValue, Parent, ExportRootScope);
+		OutputString += TEXT(')');
 	}
-	OutputString += TEXT(')');
 }
 
 bool FRuntimeTypeDynamic::ImportValueFromText(const TCHAR*& InputCursor, void* Data, UObject* Parent, FOutputDevice* ErrorText) const
