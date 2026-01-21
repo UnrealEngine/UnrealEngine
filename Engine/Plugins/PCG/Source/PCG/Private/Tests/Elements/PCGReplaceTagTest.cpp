@@ -50,7 +50,7 @@ public:
 			const TSet<FString> OutputTagSet = Context->OutputData.TaggedData[0].Tags;
 
 			UTEST_EQUAL("Tag count", OutputTagSet.Num(), Parameters.ExpectedOutputTags.Num());
-			UTEST_TRUE("Output Tags", OutputTagSet.Array() == Parameters.ExpectedOutputTags.Array());
+			UTEST_TRUE("Output Tags", OutputTagSet.Includes(Parameters.ExpectedOutputTags) && Parameters.ExpectedOutputTags.Includes(OutputTagSet));
 		}
 
 		return true;
