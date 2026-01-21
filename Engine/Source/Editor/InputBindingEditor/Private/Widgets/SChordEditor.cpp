@@ -43,7 +43,7 @@ void SChordEditor::Construct( const FArguments& InArgs, TSharedPtr<FUICommandInf
 		.HintTextOpacity(0.25f)
 	);
 
-	SlateEditableTextLayout.LoadText();
+	EditableTextLayout->LoadText();
 }
 
 
@@ -64,17 +64,17 @@ FReply SChordEditor::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& In
 			EditingInputChord.Key = Key;
 		}
 	
-		SlateEditableTextLayout.BeginEditTransaction();
+		EditableTextLayout->BeginEditTransation();
 
 		EditingInputChord.bCtrl = InKeyEvent.IsControlDown();
 		EditingInputChord.bAlt = InKeyEvent.IsAltDown();
 		EditingInputChord.bShift = InKeyEvent.IsShiftDown();
 		EditingInputChord.bCmd = InKeyEvent.IsCommandDown();
 
-		SlateEditableTextLayout.LoadText();
-		SlateEditableTextLayout.GoTo(ETextLocation::EndOfDocument);
+		EditableTextLayout->LoadText();
+		EditableTextLayout->GoTo(ETextLocation::EndOfDocument);
 
-		SlateEditableTextLayout.EndEditTransaction();
+		EditableTextLayout->EndEditTransaction();
 		
 		OnChordTyped( EditingInputChord );
 		

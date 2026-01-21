@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "SlateEditableTextLayout.h"
 #include "Misc/Attribute.h"
 #include "SlateGlobals.h"
 #include "Layout/Margin.h"
@@ -29,6 +28,7 @@
 class FActiveTimerHandle;
 class FArrangedChildren;
 class FPaintArgs;
+class FSlateEditableTextLayout;
 class FSlateWindowElementList;
 class ITextLayoutMarshaller;
 enum class ETextShapingMethod : uint8;
@@ -41,7 +41,6 @@ class FSlateEditableTextLayout;
 /** An editable text widget that supports multiple lines and soft word-wrapping. */
 class SMultiLineEditableText : public SWidget, public ISlateEditableTextWidget
 {
-	SLATE_DECLARE_WIDGET_API(SMultiLineEditableText, SWidget, SLATE_API)
 public:
 
 	/** Used to merge multiple text edit transactions within a scope */
@@ -245,6 +244,7 @@ public:
 	SLATE_END_ARGS()
 
 	SLATE_API SMultiLineEditableText();
+	SLATE_API ~SMultiLineEditableText();
 
 	SLATE_API void Construct( const FArguments& InArgs );
 
@@ -355,13 +355,7 @@ public:
 	SLATE_API void SetIsReadOnly(const TAttribute< bool >& InIsReadOnly);
 
 	/** Get the number of Text Lines */
-	UE_DEPRECATED(5.8, "Use the const version instead.")
-	int32 GetTextLineCount()
-	{
-		return const_cast<const SMultiLineEditableText*>(this)->GetTextLineCount();
-	}
-	/** Get the number of Text Lines */
-	SLATE_API int32 GetTextLineCount() const;
+	SLATE_API int32 GetTextLineCount();
 
 	/**
 	 * Sets whether to select all text when the user clicks to give focus on the widget
@@ -563,10 +557,7 @@ protected:
 
 protected:
 	/** The text layout that deals with the editable text */
-	UE_DEPRECATED(5.8, "Use SlateEditableTextLayout, this variablle will never be set.")
 	TUniquePtr<FSlateEditableTextLayout> EditableTextLayout;
-	/** The text layout that deals with the editable text */
-	FSlateEditableTextLayout SlateEditableTextLayout;
 
 	/** Whether to allow multi-line text */
 	TAttribute<bool> bAllowMultiLine;
