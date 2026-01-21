@@ -1001,60 +1001,87 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 			}
 			else
 			{
-				const TFunction<const FRigBaseElement* (const FRigBaseElement*)> GetParentInTreeRecursive =
-					[&](const FRigBaseElement* Element) -> const FRigBaseElement*
-					{
-						for (const FRigBaseElement* ParentElement : Hierarchy->GetActiveParents(Element))
-						{
-							const bool bIsVisibleInOutliner = Algo::AnyOf(ElementMap,
-								[ParentElement, InControlRig](const TTuple<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& DataToElementPair)
-								{
-									return
-										DataToElementPair.Key.WeakControlRig == InControlRig &&
-										DataToElementPair.Key.GetElementKey() == ParentElement->GetKey();
-								});
-
-							if (bIsVisibleInOutliner)
-							{
-								return ParentElement;
-							}
-							else
-							{
-								return GetParentInTreeRecursive(ParentElement);
-							}
-						}
-
-						return nullptr;
-					};
-
-				const FRigBaseElement* ParentElement = GetParentInTreeRecursive(InElement);
-
-				if (ParentElement)
+				FRigElementKey ParentKey = Hierarchy->GetFirstParent(InElement->GetKey());
+				if (FKControlRig && 
+					ParentKey != URigHierarchy::GetWorldSpaceReferenceKey())
 				{
-					FRigElementKey ParentKey = ParentElement->GetKey();
-
-					if (FKControlRig && ParentKey != URigHierarchy::GetWorldSpaceReferenceKey())
+					// Find the parent key for FK Control Rigs
+					TArray<FRigElementWeight> ParentWeights = Hierarchy->GetParentWeightArray(InElement->GetKey());
+					if (ParentWeights.Num() > 0)
 					{
-						if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+						TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(InElement->GetKey());
+						check(ParentKeys.Num() == ParentWeights.Num());
+						for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
 						{
-							if (ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationControl)
+							if (ParentWeights[ParentIndex].IsAlmostZero())
 							{
-								const FRigElementKey& ElementKey = InElement->GetKey();
-								const FName BoneName = FKControlRig->GetControlTargetName(ElementKey.Name, ParentKey.Type);
-								const FRigElementKey ParentBoneKey = Hierarchy->GetFirstParent(FRigElementKey(BoneName, ERigElementType::Bone));
-								if (ParentBoneKey.IsValid())
-								{
-									ParentKey = FRigElementKey(FKControlRig->GetControlName(ParentBoneKey.Name, ParentKey.Type), ElementKey.Type);
-								}
+								continue;
 							}
+							ParentKey = ParentKeys[ParentIndex];
+							break;
 						}
 					}
 
-					FMultiRigData NewParentData(InControlRig, ParentKey);
-
-					if (ElementMap.Contains(NewParentData))
+					if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
 					{
-						ReparentElement(Data, NewParentData);
+						if (ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationControl &&
+							(ParentKey.Type == ERigElementType::Bone || ParentKey.Type == ERigElementType::Curve))
+						{
+							const FRigElementKey& ElementKey = InElement->GetKey();
+							const FName BoneName = FKControlRig->GetControlTargetName(ElementKey.Name, ParentKey.Type);
+							const FRigElementKey ParentBoneKey = Hierarchy->GetFirstParent(FRigElementKey(BoneName, ERigElementType::Bone));
+							if (ParentBoneKey.IsValid())
+							{
+								ParentKey = FRigElementKey(FKControlRig->GetControlName(ParentBoneKey.Name, ParentKey.Type), ElementKey.Type);
+							}
+						}
+					}
+				}
+				else
+				{
+					// Find the parent key for Control Rigs
+					const TFunction<FRigElementKey(const FRigBaseElement*)> GetParentInTreeRecursive =
+						[&](const FRigBaseElement* Element) -> FRigElementKey
+						{
+							for (const FRigBaseElement* ParentElement : Hierarchy->GetActiveParents(Element))
+							{
+								const bool bIsVisibleInOutliner = Algo::AnyOf(ElementMap,
+									[ParentElement, InControlRig](const TTuple<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& DataToElementPair)
+									{
+										return
+											DataToElementPair.Key.WeakControlRig == InControlRig &&
+											DataToElementPair.Key.GetElementKey() == ParentElement->GetKey();
+									});
+
+								if (ParentElement &&
+									bIsVisibleInOutliner)
+								{
+									return ParentElement->GetKey();
+								}
+								else
+								{
+									return GetParentInTreeRecursive(ParentElement);
+								}
+							}
+
+							return FRigElementKey();
+						};
+
+					ParentKey = GetParentInTreeRecursive(InElement);
+				}
+
+				// Add or reparent the element
+				if (ParentKey.IsValid())
+				{
+					if (const FRigBaseElement* ParentElement = Hierarchy->Find(ParentKey))
+					{
+						AddElement(InControlRig,ParentElement);
+
+						FMultiRigData NewParentData(InControlRig, ParentKey);
+						if (ElementMap.Contains(NewParentData))
+						{
+							ReparentElement(Data, NewParentData);
+						}
 					}
 				}
 			}
