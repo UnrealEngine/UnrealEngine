@@ -57,6 +57,12 @@ static TAutoConsoleVariable<int32> CVarMediaIOScheduleOnAnyThread(
 	TEXT("Whether to wait for resource readback in a separate thread. (Experimental)"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMediaIOPrerollFrames(
+	TEXT("MediaIO.PrerollFrames"), 0,
+	TEXT("Whether to preroll frames during media capture. Enabling this may reduce latency by initializing GPU resources during the preroll phase"),
+	ECVF_RenderThreadSafe);
+
+
 static bool bSimulateError = false;
 
 FAutoConsoleCommand FMediaIOSetErrorState
@@ -1245,7 +1251,7 @@ void UMediaCapture::InitializeOutputResources(int32 InNumberOfBuffers)
 						NewFrame->ReadbackTexture = MakeUnique<FRHIGPUTextureReadback>(*FString::Printf(TEXT("MediaCaptureTextureReadback_%d"), Index));
 					}
 
-					if (This->GetDesiredCaptureOptions().bAutostopOnCapture)
+					if (This->GetDesiredCaptureOptions().bAutostopOnCapture || !CVarMediaIOPrerollFrames.GetValueOnRenderThread())
 					{
 						// Don't preroll if capturing a set number of frames since we discard the first frames.
 						NewFrame->bPrerollFrame = false;
@@ -1507,7 +1513,7 @@ bool UMediaCapture::ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptur
 				check(!GetDesiredCaptureOptions().bAutostopOnCapture);
 			}
 
-			if (CapturingFrame->bPrerollFrame || GetDesiredCaptureOptions().bAutostopOnCapture)
+			if (CapturingFrame->bPrerollFrame || GetDesiredCaptureOptions().bAutostopOnCapture || !CVarMediaIOPrerollFrames.GetValueOnRenderThread())
 			{
 				Args.MediaCapture->CaptureRenderPipeline->InitializeResources_RenderThread(CapturingFrame, Args.GraphBuilder, Args.RDGResourceToCapture);
 			}
