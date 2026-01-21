@@ -81,41 +81,6 @@ bool FElectraDecodersPlatformResourcesWindows::GetD3DDeviceAndVersion(void** Out
 	}
 }
 
-
-
-class FElectraDecodersPlatformResourcesWindows::FAsyncConsecutiveTaskSync
-{
-public:
-	FAsyncConsecutiveTaskSync() = default;
-	~FAsyncConsecutiveTaskSync() = default;
-	FGraphEventRef GraphEvent;
-};
-
-TSharedPtr<FElectraDecodersPlatformResourcesWindows::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> FElectraDecodersPlatformResourcesWindows::CreateAsyncConsecutiveTaskSync()
-{
-	return MakeShared<FElectraDecodersPlatformResourcesWindows::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe>();
-}
-
-bool FElectraDecodersPlatformResourcesWindows::RunCodeAsync(TFunction<void()>&& InCodeToRun, TSharedPtr<FElectraDecodersPlatformResourcesWindows::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> InTaskSync)
-{
-	FScopeLock Lock(&PlatformElectraDecodersWindows::AsyncJobAccessCS);
-
-	// Execute code async
-	// (We assume this to be code copying buffer data around. Hence we allow only ONE at any time to not clog up
-	//  the buses even more and delay the copy process further)
-	FGraphEventArray Events;
-	auto& Event = InTaskSync ? InTaskSync->GraphEvent : PlatformElectraDecodersWindows::RunCodeAsyncEvent;
-	if (Event.IsValid())
-	{
-		Events.Add(Event);
-	}
-	Event = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(InCodeToRun), GET_STATID(STAT_ElectraDecoderAsyncJob), &Events);
-	return true;
-}
-
-
-
-
 static void TriggerDataCopy(TRefCountPtr<ID3D12Resource> InDstResource, TRefCountPtr<ID3D12Resource> InSrcResource, TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList, TRefCountPtr<ID3D12CommandAllocator> D3DCmdAllocator, TRefCountPtr<ID3D12Fence> D3DFence, uint64 FenceValue, const TSharedPtr<std::atomic<bool>>& FenceSignalled, const FElectraDecoderOutputSync& OutputSync)
 {
 	// Trigger copy (this will eventually execute on the submission thread of RHI if running in UE)
@@ -452,22 +417,8 @@ static bool SetupOutputTextureSampleFromDX12Resource(FString& OutErrorMessage, T
 	InOutTextureSampleToSetup->D3DCmdList->Close();
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-	// Can we wait for the decoder to have the data ready using an async CPU job?
-	bool bTriggerOk = false;
-	if (OutputSync.TaskSync.IsValid())
-	{
-		// Note: we capture "this" as we ensure that this instance only dies once the copy triggered here is actually done, hence ensuring any reference to "this" is done
-		bTriggerOk = FElectraDecodersPlatformResources::RunCodeAsync([DstResource=InOutTextureSampleToSetup->TextureDX12, SrcResource=InResource, D3DCmdList=InOutTextureSampleToSetup->D3DCmdList, D3DCmdAllocator=InOutTextureSampleToSetup->D3DCmdAllocator, D3DFence=InOutTextureSampleToSetup->D3DFence, FenceValue=InOutTextureSampleToSetup->FenceValue, FenceSignalled=InOutTextureSampleToSetup->FenceSignalled, OutputSync]()
-			{
-				TriggerDataCopy(DstResource, SrcResource, D3DCmdList, D3DCmdAllocator, D3DFence, FenceValue, FenceSignalled, OutputSync);
-			}, OutputSync.TaskSync);
-	}
-
-	if (!bTriggerOk)
-	{
-		// We could not run the trigger async. Schedule the copy right away. Any needed synchronization will be done in the copy-queue by the GPU
-		TriggerDataCopy(InOutTextureSampleToSetup->TextureDX12, InResource, InOutTextureSampleToSetup->D3DCmdList, InOutTextureSampleToSetup->D3DCmdAllocator, InOutTextureSampleToSetup->D3DFence, InOutTextureSampleToSetup->FenceValue, InOutTextureSampleToSetup->FenceSignalled, OutputSync);
-	}
+	// Schedule the copy right away. Any needed synchronization will be done in the copy-queue by the GPU
+	TriggerDataCopy(InOutTextureSampleToSetup->TextureDX12, InResource, InOutTextureSampleToSetup->D3DCmdList, InOutTextureSampleToSetup->D3DCmdAllocator, InOutTextureSampleToSetup->D3DFence, InOutTextureSampleToSetup->FenceValue, InOutTextureSampleToSetup->FenceSignalled, OutputSync);
 
 	// Finish initialization.
 	if (!InOutTextureSampleToSetup->FinishInitialization())

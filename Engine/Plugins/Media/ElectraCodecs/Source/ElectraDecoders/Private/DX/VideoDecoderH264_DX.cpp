@@ -167,7 +167,7 @@ public:
 			SyncObject = { Buffer.DecoderSync.GetReference(), 0, Buffer.MFSample };
 			// note: a reference to the MFSample remains with this instance, but is assumed to soon be released as the instance will be destroyed shortly after this was called
 #else
-			SyncObject = { Buffer.Fence.GetReference(), Buffer.FenceValue, nullptr, Buffer_TaskSync };
+			SyncObject = { Buffer.Fence.GetReference(), Buffer.FenceValue, nullptr };
 #endif
 			return true;
 		}
@@ -233,7 +233,6 @@ public:
 	} Buffer;
 #else
 	FElectraMediaDecoderOutputBufferPool_DX12::FOutputData Buffer;
-	TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> Buffer_TaskSync;
 #endif
 };
 
@@ -373,7 +372,6 @@ private:
 	uint32 MaxHeight;
 #if !ALLOW_MFSAMPLE_WITH_DX12
 	mutable TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe> D3D12ResourcePool;
-	mutable TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> TaskSync;
 #endif
 
 	static const GUID MFTms_AVLowLatencyMode;
@@ -1181,12 +1179,6 @@ bool FElectraVideoDecoderH264_DX::ConvertDecoderOutput()
 			D3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>(D3D12Device, MaxOutputBuffers, MaxWidth, MaxHeight * 3 / 2, 1);
 		}
 
-		// Create a tasksync instance so we can have our own async jobs run in consecutive order
-		if (!TaskSync.IsValid())
-		{
-			TaskSync = FElectraDecodersPlatformResources::CreateAsyncConsecutiveTaskSync();
-		}
-
 		// Get data from MFSample...
 		TRefCountPtr<IMF2DBuffer> Buffer2D;
 		if ((Result = Buffer->QueryInterface(__uuidof(IMF2DBuffer), (void**)Buffer2D.GetInitReference())) != S_OK)
@@ -1204,18 +1196,7 @@ bool FElectraVideoDecoderH264_DX::ConvertDecoderOutput()
 		}
 
 		NewOutput->Pitch = BufferPitch;
-
-		if (FElectraDecodersPlatformResources::RunCodeAsync([DecodedOutputSample, Buffer2D, BufferResource = NewOutput->Buffer.Resource, BufferFence = NewOutput->Buffer.Fence, BufferFenceValue = NewOutput->Buffer.FenceValue, BufferPitch, DecodedHeight = NewOutput->DecodedHeight]()
-			{
-				CopyBufferData(Buffer2D, BufferResource, BufferFence, BufferFenceValue, BufferPitch, DecodedHeight);
-			}, TaskSync))
-		{
-			NewOutput->Buffer_TaskSync = TaskSync;
-		}
-		else
-		{
-			CopyBufferData(Buffer2D, NewOutput->Buffer.Resource, NewOutput->Buffer.Fence, NewOutput->Buffer.FenceValue, BufferPitch, NewOutput->DecodedHeight);
-		}
+		CopyBufferData(Buffer2D, NewOutput->Buffer.Resource, NewOutput->Buffer.Fence, NewOutput->Buffer.FenceValue, BufferPitch, NewOutput->DecodedHeight);
 #else
 		//
 		// Post SDK 22621: direct link from MFSample to DX12 resource

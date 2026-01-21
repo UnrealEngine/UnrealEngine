@@ -149,12 +149,12 @@ public:
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 		if (InBufferIndex == 0)
 		{
-			SyncObject = { Buffer[Buffer_Color].GPUBuffer.Fence.GetReference(), Buffer[Buffer_Color].GPUBuffer.FenceValue, nullptr, Buffer_TaskSync };
+			SyncObject = { Buffer[Buffer_Color].GPUBuffer.Fence.GetReference(), Buffer[Buffer_Color].GPUBuffer.FenceValue, nullptr };
 			return true;
 		}
 		if (InBufferIndex == 1)
 		{
-			SyncObject = { Buffer[Buffer_Alpha].GPUBuffer.Fence.GetReference(), Buffer[Buffer_Alpha].GPUBuffer.FenceValue, nullptr, Buffer_TaskSync };
+			SyncObject = { Buffer[Buffer_Alpha].GPUBuffer.Fence.GetReference(), Buffer[Buffer_Alpha].GPUBuffer.FenceValue, nullptr };
 			return true;
 		}
 #endif
@@ -234,9 +234,6 @@ public:
 #endif
 	};
 	FBufferInfo Buffer[Buffer_Max];
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> Buffer_TaskSync;
-#endif
 };
 
 
@@ -314,9 +311,6 @@ private:
 #endif
 	};
 	FBufferInstanceInfo InstanceBufferData[FVideoDecoderOutputHAPElectra::Buffer_Max];
-#if ELECTRA_MEDIAGPUBUFFER_DX12
-	mutable TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> TaskSync;
-#endif
 };
 
 
@@ -688,12 +682,6 @@ IElectraDecoder::EDecoderError FVideoDecoderHAPElectra::DecodeAccessUnit(const F
 					InstanceBufferData[BufIdx].D3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>(D3D12Device, MaxOutputBuffers, DecodedWidth / BlockSizeX, DecodedHeight / BlockSizeY, BlockBytes);
 				}
 
-				// Create a tasksync instance so we can have our own async jobs run in consecutive order
-				if (!TaskSync.IsValid())
-				{
-					TaskSync = FElectraDecodersPlatformResources::CreateAsyncConsecutiveTaskSync();
-				}
-
 				if (InstanceBufferData[BufIdx].D3D12ResourcePool->AllocateOutputDataAsBuffer(HResult, HResultMsg, BufferInfo.GPUBuffer, ResourcePitch))
 				{
 					// Make the decoder write to a cached, temp buffer (otherwise performance is quite bad)
@@ -742,34 +730,15 @@ IElectraDecoder::EDecoderError FVideoDecoderHAPElectra::DecodeAccessUnit(const F
 			{
 				if (Result == HapResult_No_Error)
 				{
-					if (FElectraDecodersPlatformResources::RunCodeAsync([BufferResource = BufferInfo.GPUBuffer.Resource, BufferFence = BufferInfo.GPUBuffer.Fence, BufferFenceValue = BufferInfo.GPUBuffer.FenceValue, ResourcePitch, BufferAddr, BufferPitch, DecodedPitch = DecodedHeight / BlockSizeY, TempBuffer]()
-						{
-							uint8* DX12BufferAddr;
-							HRESULT Res = BufferResource->Map(0, nullptr, (void**)&DX12BufferAddr);
-							check(SUCCEEDED(Res));
+					uint8* DX12BufferAddr;
+					HRESULT Res = BufferInfo.GPUBuffer.Resource->Map(0, nullptr, (void**)&DX12BufferAddr);
+					check(SUCCEEDED(Res));
 
-							FElectraMediaDecoderOutputBufferPool_DX12::CopyWithPitchAdjust(DX12BufferAddr, ResourcePitch, BufferAddr, BufferPitch, DecodedPitch);
+					FElectraMediaDecoderOutputBufferPool_DX12::CopyWithPitchAdjust(DX12BufferAddr, ResourcePitch, BufferAddr, BufferPitch, DecodedHeight / BlockSizeY);
 
-							BufferResource->Unmap(0, nullptr);
+					BufferInfo.GPUBuffer.Resource->Unmap(0, nullptr);
 
-							BufferFence->Signal(BufferFenceValue);
-						}, TaskSync))
-					{
-						// note: we share one task sync for all buffers -> this will lead any external task to be executed after ALL tasks we trigger have been done (aka: after the "last" buffer is ready)
-						NewOutput->Buffer_TaskSync = TaskSync;
-					}
-					else
-					{
-						uint8* DX12BufferAddr;
-						HRESULT Res = BufferInfo.GPUBuffer.Resource->Map(0, nullptr, (void**)&DX12BufferAddr);
-						check(SUCCEEDED(Res));
-
-						FElectraMediaDecoderOutputBufferPool_DX12::CopyWithPitchAdjust(DX12BufferAddr, ResourcePitch, BufferAddr, BufferPitch, DecodedHeight / BlockSizeY);
-
-						BufferInfo.GPUBuffer.Resource->Unmap(0, nullptr);
-
-						BufferInfo.GPUBuffer.Fence->Signal(BufferInfo.GPUBuffer.FenceValue);
-					}
+					BufferInfo.GPUBuffer.Fence->Signal(BufferInfo.GPUBuffer.FenceValue);
 
 					BufferInfo.Pitch = ResourcePitch;
 				}
