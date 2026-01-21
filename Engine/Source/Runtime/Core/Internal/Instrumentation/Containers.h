@@ -217,7 +217,7 @@ template<
 	uint32   BaseNumberOfHashBuckets = DEFAULT_BASE_NUMBER_OF_HASH_BUCKETS,
 	uint32   MinNumberOfHashedElements = DEFAULT_MIN_NUMBER_OF_HASHED_ELEMENTS
 >
-class TInstrumentationSafeSetAllocator
+class TInstrumentationSafeSparseSetAllocator
 {
 public:
 
@@ -239,6 +239,30 @@ public:
 	typedef InHashAllocator        HashAllocator;
 	
 };
+
+template<typename BaseAllocator = TInstrumentationSafeBaseAllocator>
+struct TInstrumentationSafeCompactSetAllocator
+{
+	using InElementAllocator = TInstrumentationSafeAllocator<32, BaseAllocator>;
+
+	/** CompactSets use raw uint8, so we need extra alignment information for inline allocators */
+	template <typename ElementType>
+	struct AllocatorAlignment
+	{
+		static constexpr size_t Value = alignof(typename InElementAllocator::template ForElementType<uint8>);
+	};
+
+	template<int32 ElementSize>
+	using ElementAllocator = InElementAllocator;
+};
+
+#if UE_USE_COMPACT_SET_AS_DEFAULT
+template<typename BaseAllocator>
+using TInstrumentationSafeSetAllocator = TInstrumentationSafeCompactSetAllocator<BaseAllocator>;
+#else
+template<typename BaseAllocator>
+using TInstrumentationSafeSetAllocator = TInstrumentationSafeSparseSetAllocator<BaseAllocator>;
+#endif
 
 template <typename KeyType, typename ValueType, typename BaseAllocator = TInstrumentationSafeBaseAllocator>
 using TSafeMap = TMap<KeyType, ValueType, TInstrumentationSafeSetAllocator<BaseAllocator>>;
