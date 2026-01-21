@@ -38,12 +38,6 @@ enum class ETextShapingMethod : uint8;
 class ITextLayoutMarshaller;
 class FSlateEditableTextLayout;
 
-template <>
-struct TWidgetTypeTraits<class SMultiLineEditableText>
-{
-	static constexpr bool SupportsInvalidation() { return true; }
-};
-
 /** An editable text widget that supports multiple lines and soft word-wrapping. */
 class SMultiLineEditableText : public SWidget, public ISlateEditableTextWidget
 {
@@ -55,7 +49,7 @@ public:
 	{
 	public:
 		FScopedEditableTextTransaction(TSharedPtr<SMultiLineEditableText> InText)
-			: Text(MoveTemp(InText))
+			: Text(InText)
 		{
 			Text->BeginEditTransaction();
 		}
@@ -126,7 +120,7 @@ public:
 		SLATE_ATTRIBUTE(float, WrapTextAt)
 
 		/** Whether to wrap text automatically based on the widget's computed horizontal space.  IMPORTANT: Using automatic wrapping can result
-			in visual artifacts, as the computed wrapped size will be at least one frame late!  Consider using WrapTextAt instead.  The initial
+		    in visual artifacts, as the the wrapped size will computed be at least one frame late!  Consider using WrapTextAt instead.  The initial 
 			desired size will not be clamped.  This works best in cases where the text block's size is not affecting other widget's layout. */
 		SLATE_ATTRIBUTE(bool, AutoWrapText)
 
@@ -240,7 +234,7 @@ public:
 		/** Which text flow direction should we use? (unset to use the default returned by GetDefaultTextFlowDirection) */
 		SLATE_ARGUMENT( TOptional<ETextFlowDirection>, TextFlowDirection )
 
-		/** Determines what happens to text that is clipped and doesn't fit within the clip rect for this widget */
+		/** Determines what happens to text that is clipped and doesnt fit within the clip rect for this widget */
 		SLATE_ARGUMENT(TOptional<ETextOverflowPolicy>, OverflowPolicy)
 
 		/** The paint policy to use for text if the font faces are still async loading. */
@@ -257,7 +251,7 @@ public:
 	/**
 	 * Sets the text for this text block
 	 */
-	SLATE_API void SetText(TAttribute<FText> InText);
+	SLATE_API void SetText(const TAttribute< FText >& InText);
 
 	/**
 	 * Returns the text string
@@ -290,13 +284,13 @@ public:
 	/**
 	 * Sets the text that appears when there is no text in the text box
 	 */
-	SLATE_API void SetHintText(TAttribute<FText> InHintText);
+	SLATE_API void SetHintText(const TAttribute< FText >& InHintText);
 
 	/** Get the text that appears when there is no text in the text box */
 	SLATE_API FText GetHintText() const;
 
 	/** Set the text that is currently being searched for (if any) */
-	SLATE_API void SetSearchText(TAttribute<FText> InSearchText);
+	SLATE_API void SetSearchText(const TAttribute<FText>& InSearchText);
 
 	/** Get the text that is currently being searched for (if any) */
 	SLATE_API FText GetSearchText() const;
@@ -311,7 +305,7 @@ public:
 	SLATE_API void SetTextStyle(const FTextBlockStyle* InTextStyle);
 
 	/** See attribute Font */
-	SLATE_API void SetFont(TAttribute<FSlateFontInfo> InNewFont);
+	SLATE_API void SetFont(const TAttribute< FSlateFontInfo >& InNewFont);
 	SLATE_API FSlateFontInfo GetFont() const;
 
 	/** See TextShapingMethod attribute */
@@ -321,44 +315,44 @@ public:
 	SLATE_API void SetTextFlowDirection(const TOptional<ETextFlowDirection>& InTextFlowDirection);
 
 	/** See WrapTextAt attribute */
-	SLATE_API void SetWrapTextAt(TAttribute<float> InWrapTextAt);
+	SLATE_API void SetWrapTextAt(const TAttribute<float>& InWrapTextAt);
 
 	/** See AutoWrapText attribute */
-	SLATE_API void SetAutoWrapText(TAttribute<bool> InAutoWrapText);
+	SLATE_API void SetAutoWrapText(const TAttribute<bool>& InAutoWrapText);
 
 	/** Set WrappingPolicy attribute */
-	SLATE_API void SetWrappingPolicy(TAttribute<ETextWrappingPolicy> InWrappingPolicy);
+	SLATE_API void SetWrappingPolicy(const TAttribute<ETextWrappingPolicy>& InWrappingPolicy);
 
 	/** See LineHeightPercentage attribute */
-	SLATE_API void SetLineHeightPercentage(TAttribute<float> InLineHeightPercentage);
+	SLATE_API void SetLineHeightPercentage(const TAttribute<float>& InLineHeightPercentage);
 
 	/** See ApplyLineHeightToBottomLine attribute */
-	SLATE_API void SetApplyLineHeightToBottomLine(TAttribute<bool> InApplyLineHeightToBottomLine);
+	SLATE_API void SetApplyLineHeightToBottomLine(const TAttribute<bool>& InApplyLineHeightToBottomLine);
 
 	/** See Margin attribute */
-	SLATE_API void SetMargin(TAttribute<FMargin> InMargin);
+	SLATE_API void SetMargin(const TAttribute<FMargin>& InMargin);
 
 	/** See Justification attribute */
-	SLATE_API void SetJustification(TAttribute<ETextJustify::Type> InJustification);
+	SLATE_API void SetJustification(const TAttribute<ETextJustify::Type>& InJustification);
 
 	/** Sets the overflow policy for this text block */
-	SLATE_API void SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy);
+	SLATE_API void SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy);
 
 	/** See the AllowContextMenu attribute */
-	SLATE_API void SetAllowContextMenu(TAttribute<bool> InAllowContextMenu);
+	SLATE_API void SetAllowContextMenu(const TAttribute< bool >& InAllowContextMenu);
 
 	/** Set the VirtualKeyboardDismissAction attribute */
-	SLATE_API void SetVirtualKeyboardDismissAction(TAttribute<EVirtualKeyboardDismissAction> InVirtualKeyboardDismissAction);
+	SLATE_API void SetVirtualKeyboardDismissAction(TAttribute< EVirtualKeyboardDismissAction > InVirtualKeyboardDismissAction);
 
 	/**
 	 * Sets whether to select word on the mouse double click
 	 *
 	 * @param  InSelectWordOnMouseDoubleClick		Select word on the mouse double click
 	 */
-	SLATE_API void SetSelectWordOnMouseDoubleClick(TAttribute<bool> InSelectWordOnMouseDoubleClick);
+	SLATE_API void SetSelectWordOnMouseDoubleClick(const TAttribute<bool>& InSelectWordOnMouseDoubleClick);
 	
 	/** Sets the ReadOnly attribute */
-	SLATE_API void SetIsReadOnly(TAttribute<bool> InIsReadOnly);
+	SLATE_API void SetIsReadOnly(const TAttribute< bool >& InIsReadOnly);
 
 	/** Get the number of Text Lines */
 	UE_DEPRECATED(5.8, "Use the const version instead.")
@@ -374,28 +368,28 @@ public:
 	 *
 	 * @param  InSelectAllTextWhenFocused	Select all text when the user clicks?
 	 */
-	SLATE_API void SetSelectAllTextWhenFocused(TAttribute<bool> InSelectAllTextWhenFocused);
+	SLATE_API void SetSelectAllTextWhenFocused(const TAttribute<bool>& InSelectAllTextWhenFocused);
 
 	/**
 	 * Sets whether to clear text selection when focus is lost
 	 *
 	 * @param  InClearTextSelectionOnFocusLoss	Clear text selection when focus is lost?
 	 */
-	SLATE_API void SetClearTextSelectionOnFocusLoss(TAttribute<bool> InClearTextSelectionOnFocusLoss);
+	SLATE_API void SetClearTextSelectionOnFocusLoss(const TAttribute<bool>& InClearTextSelectionOnFocusLoss);
 
 	/**
 	 * Sets whether to allow the user to back out of changes when they press the escape key
 	 *
 	 * @param  InRevertTextOnEscape			Allow the user to back out of changes?
 	 */
-	SLATE_API void SetRevertTextOnEscape(TAttribute<bool> InRevertTextOnEscape);
+	SLATE_API void SetRevertTextOnEscape(const TAttribute<bool>& InRevertTextOnEscape);
 
 	/**
 	 * Sets whether to clear keyboard focus when pressing enter to commit changes
 	 *
 	 * @param  InClearKeyboardFocusOnCommit		Clear keyboard focus when pressing enter?
 	 */
-	SLATE_API void SetClearKeyboardFocusOnCommit(TAttribute<bool> InClearKeyboardFocusOnCommit);
+	SLATE_API void SetClearKeyboardFocusOnCommit(const TAttribute<bool>& InClearKeyboardFocusOnCommit);
 
 	/** Query to see if any text is selected within the document */
 	SLATE_API bool AnyTextSelected() const;
@@ -449,7 +443,7 @@ public:
 	/** Get the run currently under the cursor, or null if there is no run currently under the cursor */
 	SLATE_API TSharedPtr<const IRun> GetRunUnderCursor() const;
 
-	/** Get the runs that are currently selected, some of which may be only partially selected */
+	/** Get the runs currently that are current selected, some of which may be only partially selected */
 	SLATE_API TArray<TSharedRef<const IRun>> GetSelectedRuns() const;
 
 	/** Get the interaction position of the cursor (where to insert, delete, etc, text from/to) */
@@ -464,7 +458,7 @@ public:
 	/** Get the vertical scroll bar widget */
 	SLATE_API TSharedPtr<const SScrollBar> GetVScrollBar() const;
 
-	/** Refresh this editable text immediately, rather than wait for the usual caching mechanisms to take effect on the text Tick */
+	/** Refresh this editable text immediately, rather than wait for the usual caching mechanisms to take affect on the text Tick */
 	SLATE_API void Refresh();
 
 	/**
@@ -474,7 +468,7 @@ public:
 	 */
 	void SetOnKeyCharHandler(FOnKeyChar InOnKeyCharHandler)
 	{
-		OnKeyCharHandler = MoveTemp(InOnKeyCharHandler);
+		OnKeyCharHandler = InOnKeyCharHandler;
 	}
 
 	/**
@@ -484,7 +478,7 @@ public:
 	 */
 	void SetOnKeyDownHandler(FOnKeyDown InOnKeyDownHandler)
 	{
-		OnKeyDownHandler = MoveTemp(InOnKeyDownHandler);
+		OnKeyDownHandler = InOnKeyDownHandler;
 	}
 
 	/** Sets the paint policy to use for text if the font faces are still async loading. */
@@ -493,10 +487,6 @@ public:
 	 *	Force a single scroll operation. 
 	 */
 	SLATE_API void ForceScroll(int32 UserIndex, float ScrollAxisMagnitude);
-
-protected:
-	/** Synchronize the text style currently set (including from overrides) and update the text layout if required */
-	SLATE_API void SynchronizeTextStyle();
 
 protected:
 	//~ Begin SWidget Interface
@@ -560,8 +550,8 @@ protected:
 	SLATE_API virtual void OnTextChanged(const FText& InText) override;
 	SLATE_API virtual void OnTextCommitted(const FText& InText, const ETextCommit::Type InTextAction) override;
 	SLATE_API virtual void OnCursorMoved(const FTextLocation& InLocation) override;
-	SLATE_API virtual float UpdateAndClampHorizontalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisibilityOverride) override;
-	SLATE_API virtual float UpdateAndClampVerticalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisibilityOverride) override;
+	SLATE_API virtual float UpdateAndClampHorizontalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisiblityOverride) override;
+	SLATE_API virtual float UpdateAndClampVerticalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisiblityOverride) override;
 	//~ End ISlateEditableTextWidget Interface
 
 protected:
@@ -572,22 +562,9 @@ protected:
 	SLATE_API void EndEditTransaction();
 
 protected:
-	TSlateAttributeRef<FSlateFontInfo> GetFontOverrideAttribute() const
-	{
-		return TSlateAttributeRef<FSlateFontInfo>{SharedThis(this), FontOverrideAttribute};
-	}
-
-	TSlateAttributeRef<bool> GetIsReadOnlyAttribute() const
-	{
-		return TSlateAttributeRef<bool>{SharedThis(this), bIsReadOnlyAttribute};
-	}
-
-protected:
-#if WITH_EDITORONLY_DATA
 	/** The text layout that deals with the editable text */
-	UE_DEPRECATED(5.8, "Use SlateEditableTextLayout, this variable will never be set.")
+	UE_DEPRECATED(5.8, "Use SlateEditableTextLayout, this variablle will never be set.")
 	TUniquePtr<FSlateEditableTextLayout> EditableTextLayout;
-#endif
 	/** The text layout that deals with the editable text */
 	FSlateEditableTextLayout SlateEditableTextLayout;
 
@@ -606,17 +583,14 @@ protected:
 	/** True if any changes should be reverted if we receive an escape key */
 	TAttribute<bool> bRevertTextOnEscape;
 
-	/** True if we want the text control to lose focus on a text commit/revert events */
+	/** True if we want the text control to lose focus on an text commit/revert events */
 	TAttribute<bool> bClearKeyboardFocusOnCommit;
 
 	/** Whether the context menu can be opened */
 	TAttribute<bool> bAllowContextMenu;
 
-#if WITH_EDITORONLY_DATA
 	/** Sets whether this text box can actually be modified interactively by the user */
-	UE_DEPRECATED(5.8, "Use SetIsTextReadOnly / IsTextReadOnly / GetIsTextReadOnlyAttribute")
 	TAttribute<bool> bIsReadOnly;
-#endif
 
 	/** Delegate to call before a context menu is opened */
 	FOnContextMenuOpening OnContextMenuOpening;
@@ -680,14 +654,6 @@ protected:
 
 	/** The message action to take when the virtual keyboard is dismissed by the user */
 	TAttribute<EVirtualKeyboardDismissAction> VirtualKeyboardDismissAction;
-
-private:
-	/** The font used to draw the text */
-	TSlateAttribute<FSlateFontInfo> FontOverrideAttribute;
-	bool bIsFontOverrideAttrSet = false;
-
-	/** Sets whether this text box can actually be modified interactively by the user */
-	TSlateAttribute<bool> bIsReadOnlyAttribute;
 };
 
 #endif //WITH_FANCY_TEXT
