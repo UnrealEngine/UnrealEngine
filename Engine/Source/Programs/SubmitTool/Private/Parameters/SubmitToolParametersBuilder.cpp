@@ -101,7 +101,7 @@ FSubmitToolParameters FSubmitToolParametersBuilder::LoadConfigFromFiles()
 		FString FullString(OverrideLayer.Value);
 		if(IFileManager::Get().FileExists(*FullString))
 		{
-			UE_LOG(LogSubmitTool, Verbose, TEXT("%s"), *FPaths::ConvertRelativePathToFull(FullString));
+			UE_LOG(LogSubmitTool, Verbose, TEXT("Priority: %d - File:%s"), OverrideLayer.Key, *FPaths::ConvertRelativePathToFull(FullString));
 		}
 	}
 
