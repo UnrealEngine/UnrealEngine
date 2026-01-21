@@ -17,6 +17,7 @@ FRigUnit_GetCandidates_Execute()
 		return;
 	}
 
+	Candidates.Reset();
 	Algo::Transform(ExecuteContext.UnitContext.ConnectionResolve.Matches, Candidates, [](const FRigElementResolveResult& Match)
 	{
 		return Match.GetKey();
