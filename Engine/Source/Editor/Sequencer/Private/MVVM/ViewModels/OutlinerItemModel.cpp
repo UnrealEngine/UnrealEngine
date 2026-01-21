@@ -165,6 +165,8 @@ void FOutlinerItemModelMixin::AddDisplayOptionsPropertyMenuItem(FMenuBuilder& In
 	);
 }
 
+FOutlinerItemModelMixin::FOnPinStateChanged FOutlinerItemModelMixin::PinStateChangedDelegate;
+
 FOutlinerItemModelMixin::FOutlinerItemModelMixin()
 	: OutlinerChildList(EViewModelListType::Outliner)
 	, bInitializedExpansion(false)
@@ -312,6 +314,13 @@ bool FOutlinerItemModelMixin::IsPinned() const
 	}
 
 	return FPinnableExtensionShim::IsPinned();
+}
+
+void FOutlinerItemModelMixin::SetPinned(const bool bInIsPinned)
+{
+	FPinnableExtensionShim::SetPinned(bInIsPinned);
+
+	PinStateChangedDelegate.Broadcast(AsViewModel()->CastThisShared<IPinnableExtension>(), bInIsPinned);
 }
 
 bool FOutlinerItemModelMixin::IsDimmed() const
