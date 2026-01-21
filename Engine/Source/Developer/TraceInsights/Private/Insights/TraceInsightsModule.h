@@ -65,6 +65,7 @@ public:
 	virtual void StartAnalysisForLastLiveSession(float InRetryTime = 1.0f) override;
 	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile) override;
 	virtual uint16 StartAnalysisWithDirectTrace(const TCHAR* InStreamName = nullptr, uint16 InPort = 0) override;
+	virtual void StartAnalysisWithSecureTrace(FStringView Host, uint16 Port, TArrayView<uint8> AuthorizationToken, FStringView CertificateFile = FStringView(), TArrayView<uint8> CertificateAuthority = TArrayView<uint8>(), FAnsiStringView Identity = FAnsiStringView()) override;
 	virtual void StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName = nullptr) override;
 
 	virtual void ShutdownUserInterface() override;

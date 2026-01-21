@@ -2,7 +2,10 @@
 #pragma once
 
 #include "Trace/DataStream.h"
+#include "Logging/LogCategory.h"
 #include "Asio.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogTraceData, Log, Log);
 
 namespace UE {
 namespace Trace {

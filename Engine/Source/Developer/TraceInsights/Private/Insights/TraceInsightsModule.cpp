@@ -527,6 +527,13 @@ uint16 FTraceInsightsModule::StartAnalysisWithDirectTrace(const TCHAR* InStreamN
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+void FTraceInsightsModule::StartAnalysisWithSecureTrace(FStringView Host, uint16 Port, TArrayView<uint8> AuthorizationToken, FStringView CertificateFile, TArrayView<uint8> CertificateAuthority, FAnsiStringView Identity)
+{
+	FInsightsManager::Get()->ConnectToSecureTrace(Host, Port, AuthorizationToken, CertificateFile, CertificateAuthority, Identity);
+	UpdateAppTitle();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FTraceInsightsModule::StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName)
 {

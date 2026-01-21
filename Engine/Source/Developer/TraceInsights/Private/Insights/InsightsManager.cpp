@@ -17,6 +17,8 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/UniquePtr.h"
+#include "Trace/DataStream.h"
+#include "Trace/SecureDataStream.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
@@ -871,6 +873,53 @@ uint16 FInsightsManager::ListenForDirectTrace(const TCHAR* InStreamName, uint16 
 	}
 
 	return Port;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FInsightsManager::ConnectToSecureTrace(FStringView Host, uint16 Port, TArrayView<uint8> AuthorizationToken, FStringView CertificateFile, TArrayView<uint8> CertificateAuthority, FAnsiStringView Identity)
+{
+#if UE_TRACE_ANALYSIS_SSS_ENABLED
+	TUniquePtr<UE::Trace::FSecureSocketStream> TraceData = MakeUnique<UE::Trace::FSecureSocketStream>();
+	bool bConnected = false;
+	if (!CertificateFile.IsEmpty())
+	{
+		bConnected = TraceData->ConnectWithCertificate(Host, Port, AuthorizationToken, CertificateFile);
+	}
+	else if (!CertificateAuthority.IsEmpty())
+	{
+		bConnected = TraceData->ConnectWithSelfSigned(Host, Port, AuthorizationToken, CertificateAuthority);
+	}
+	else
+	{
+		bConnected = TraceData->ConnectWithPreSharedKey(Host, Port, AuthorizationToken, Identity);
+	}
+
+	if (!bConnected)
+	{
+		UE_LOG(LogCore, Error, TEXT("Failed to connect to secure trace session."));
+	}
+
+	constexpr uint32 TraceId = 0;
+	TStringBuilder<64> TraceName;
+	TraceName << TEXT("Secure Trace Stream from ") << Host;
+
+	Session = AnalysisService->StartAnalysis(TraceId, TraceName.ToString(), MoveTemp(TraceData));
+
+	if (Session)
+	{
+		CurrentTraceStreamType = ETraceStreamType::DirectTrace;
+		CurrentTraceName = TraceName;
+		CurrentTraceId = 0;
+		CurrentDirectTracePort = Port;
+		bIsSessionInfoSet = false;
+		OnSessionChanged();
+	}
+	else if (bAutoQuit)
+	{
+		RequestEngineExit(AutoQuitMsgOnFail);
+	}
+#endif //UE_TRACE_ANALYSIS_SSS_ENABLED
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

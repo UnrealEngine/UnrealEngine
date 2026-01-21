@@ -32,6 +32,7 @@ public class UnrealInsightsTarget : TargetRules
 		bForceBuildTargetPlatforms = true;
 		bCompileWithStatsWithoutEngine = true;
 		bCompileWithPluginSupport = true;
+		bCompileAsioSSLSupport = true;
 
 		// For source code editor access & regex (crossplatform)
 		bIncludePluginsForTargetPlatforms = true;

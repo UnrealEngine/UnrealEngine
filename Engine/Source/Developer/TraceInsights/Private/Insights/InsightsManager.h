@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 
 #include "Containers/Ticker.h"
@@ -256,6 +257,18 @@ public:
 	 * @return The actual port used for listening to incoming connections. 0 if failed to open port.
 	 */
 	uint16 ListenForDirectTrace(const TCHAR* InStreamName = nullptr, uint16 InPort = 0);
+
+	/**
+	 * Creates a new analysis session instance using a secure connection to the specified host.
+	 * @param Host Hostname to connect to.
+	 * @param Port Port to connect to.
+	 * @param AuthorizationToken Optional authorization token to use when connecting.
+	 * @param CertificateFile Optional certificate to use when connecting. Excludes usage of CertificateAuthority.
+	 * @param CertificateAuthority Optional certificate to use as trusted. CertificateFile must be nullptr.
+	 * @param Identity Identity string used to connect when using pre-shared keys.
+	 * @note All view-type parameters are copied and does not have to outlive this function call.
+	 */
+	void ConnectToSecureTrace(FStringView Host, uint16 Port, TArrayView<uint8> AuthorizationToken, FStringView CertificateFile = FStringView(), TArrayView<uint8> CertificateAuthority = TArrayView<uint8>(), FAnsiStringView Identity = FAnsiStringView());
 
 	/**
 	 * Creates a new analysis session instance from a provided data stream.
