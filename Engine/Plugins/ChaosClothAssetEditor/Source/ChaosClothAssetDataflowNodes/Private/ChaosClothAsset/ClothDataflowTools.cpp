@@ -5,7 +5,6 @@
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "Dataflow/DataflowNode.h"
-#include "Dataflow/DataflowNodeParameters.h"
 #include "DynamicMesh/NonManifoldMappingSupport.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
