@@ -15741,8 +15741,21 @@ private:
                     AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
                 }
 
+                const CTypeBase* DesiredValueType = nullptr;
+                if (DefinitionAst.ValueDomain())
+                {
+                    if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                    {
+                        DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
+                    }
+
+                    const TSPtr<CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
+                    DesiredValueType = GetTypeNegativeType(*TypeAst)._Type;
+                    ValidateNonAttributeType(DesiredValueType, TypeAst->GetMappedVstNode());
+                }
+
                 // This is the error, we analyze the rhs before the lhs.
-                if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated()))
+                if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated().With(DesiredValueType)))
                 {
                     DefinitionAst.SetValue(Move(NewRhsAst.AsRef()));
                 }
@@ -15755,30 +15768,25 @@ private:
 
                 if (ValueType && DefinitionAst.ValueDomain())
                 {
+                    // AnalyzeFilterExpressionAst is only called (directly or indirectly) via AnalyzeIf and AnalyzeAnyIterated,
+                    // which both error and short circuit further analysis if they are called prior to the
+                    // Deferred_NonFunctionExpressions phase.
+                    ULANG_ASSERT(_CurrentTaskPhase >= Deferred_ValidateType);
+
+                    // We also assume that if there's a ValueDomain expression that GetTypeNegativeType returns a non-null type.
+                    ULANG_ASSERT(DesiredValueType);
+
                     // We have a legal range and ValueDomain is set, check that they agree on type.
-                    auto AnalyzeType = [this, &DefinitionAst, ValueType]()
-                        {
-                            if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
-                            {
-                                DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
-                            }
-
-                            const TSPtr<CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
-                            const CTypeBase* DesiredValueType = GetTypeNegativeType(*TypeAst)._Type;
-                            ValidateNonAttributeType(DesiredValueType, TypeAst->GetMappedVstNode());
-
-                            if (!Constrain(ValueType, DesiredValueType))
-                            {
-                                AppendGlitch(
-                                    DefinitionAst,
-                                    EDiagnostic::ErrSemantic_IncompatibleArgument,
-                                    CUTF8String("The definition's right hand type `%s` is not compatible with the expected type `%s`"
-                                        , ValueType->AsCode().AsCString()
-                                        , DesiredValueType->AsCode().AsCString())
-                                );
-                            }
-                        };
-                    EnqueueDeferredTask(Deferred_ValidateType, Move(AnalyzeType));
+                    if (!Constrain(ValueType, DesiredValueType))
+                    {
+                        AppendGlitch(
+                            DefinitionAst,
+                            EDiagnostic::ErrSemantic_IncompatibleArgument,
+                            CUTF8String("The definition's right hand type `%s` is not compatible with the expected type `%s`"
+                                , ValueType->AsCode().AsCString()
+                                , DesiredValueType->AsCode().AsCString())
+                        );
+                    }
                 }
 
                 // Analyze the LHS of the definition, must be an unresolved identifier here.
