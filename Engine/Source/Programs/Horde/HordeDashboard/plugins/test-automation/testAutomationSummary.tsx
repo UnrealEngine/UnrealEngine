@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption } from "@fluentui/react";
+import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption, Link } from "@fluentui/react";
 import { useState, useEffect, useCallback, memo } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
@@ -9,7 +9,7 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, getTestUniqueMetaIdentifiers, StreamSelector, styles } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, getTestUniqueMetaIdentifiers, StreamSelector, styles, TestViewType, testViewIcons } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 
@@ -61,14 +61,14 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
     handler.subscribeToSubQueryLoading();
 
     const onClickStream = useCallback((targetStream: string) => {
-        setStreams({...streams, toCompare: undefined});
+        setStreams(prev => ({...prev, toCompare: undefined}));
         handler.query(targetStream, true)
             .catch((reason) => console.error(reason))
             .finally(() => {
-                setStreams({...streams, toCompare: targetStream});
+                setStreams(prev => ({...prev, toCompare: targetStream}));
                 userStorage.setItem(StoreKey.HistoryToCompare, targetStream);
             });
-    }, [streams]);
+    }, []);
 
     const availableStreams = handler.availableStreams.filter((s) => s !== streams.current);
 
@@ -130,10 +130,16 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
     return <Stack>
             <Stack className={hordeClasses.raised}>
                 <Stack>
-                    <Stack horizontal>
+                    <Stack horizontal tokens={{childrenGap: 10}}>
                         <Stack>
                             <Text style={{ fontFamily: "Horde Open Sans Semibold" }} variant='medium'>{name}</Text>
                         </Stack>
+                        <Link style={{padding: '0px 5px'}} title="open test health view" onClick={() => {
+                                handler.setSearchParam('view', TestViewType.Health);
+                                handler.setSearchParam('health', test.id);
+                            }}>
+                            <FontIcon iconName={testViewIcons.get(TestViewType.Health)} style={{fontSize: 15, paddingRight: 4}} />
+                        </Link>
                     </Stack>
                 </Stack>
                 <Stack horizontal tokens={{childrenGap: 15}} style={{ paddingBottom: 12, paddingTop: 5 }}>

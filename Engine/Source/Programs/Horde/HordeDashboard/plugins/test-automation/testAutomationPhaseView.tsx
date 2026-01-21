@@ -10,7 +10,7 @@ import { ChangeButton } from "horde/components/ChangeButton";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
 import { getHordeTheme } from "horde/styles/theme";
 import { GetArtifactResponse } from "horde/backend/Api";
-import { CheckListOption, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles, tagColors } from "./testAutomationCommon";
+import { CheckListOption, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { JobArtifactsModal } from "horde/components/artifacts/ArtifactsModal";
 import { getJobParams, JobContext } from "./phaseCompare";
@@ -491,6 +491,15 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                                 sessionDetails.artifacts?.getJobStepSavedArtifacts().then(value => setJobArtifacts(value));
                                             }}>Artifacts</DefaultButton>
                                     </Stack>
+                                    {!!sessionDetails.test && !!handler.stream &&
+                                        <Link style={{padding: '0px 5px'}} title="open test health view" onClick={() => {
+                                                handler.setSearchParam('view', TestViewType.Health);
+                                                handler.setSearchParam('health', sessionDetails.test!.id);
+                                                handler.removeSearchParam('session');
+                                            }}>
+                                            <FontIcon iconName={testViewIcons.get(TestViewType.Health)} style={{fontSize: 15, paddingRight: 4}} />
+                                        </Link>
+                                    }
                                 </Stack>
                             </Stack>
 

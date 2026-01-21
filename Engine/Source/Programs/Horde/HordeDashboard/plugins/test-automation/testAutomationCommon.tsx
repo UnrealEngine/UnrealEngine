@@ -146,6 +146,18 @@ export const statusTexts = new Map<string, string>([
     [TestOutcome.Unspecified, "Catastrophic"]
 ]);
 
+export enum TestViewType {
+    /// The summary view
+    Summary = "0",
+    /// The health view
+    Health = "1"
+}
+
+export const testViewIcons = new Map<TestViewType, string>([
+    [TestViewType.Summary, "ShowResults"],
+    [TestViewType.Health, "Health"]
+]);
+
 export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any, disabled?: boolean }> = ({ options, initialSelection, updateKeys, placeholder, style, disabled }) => {
     const [selection, setSelection] = useState<string[]>(initialSelection);
     const optionsWithSelectAll = [...options];

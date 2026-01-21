@@ -10,7 +10,7 @@ import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
-import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar, tagColors } from "./testAutomationCommon";
+import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { TestPhasesView } from "./testAutomationPhaseView";
 import { JobStepTestDataItem } from "./api";
 
@@ -282,7 +282,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
     filterMetaKeys = filterMetaKeys.concat(handler.filterState.testmeta?.keys().toArray() ?? []);
     filterMetaKeys.sort((a, b) => a.localeCompare(b));
 
-    const view = (handler.getSearchParam("view") as string | undefined) ?? "0";
+    const view = (handler.getSearchParam("view") as string | undefined) ?? TestViewType.Summary;
 
     const [metaKeys, setMetaKeys] = useState<string[]>(filterMetaKeys);
     const { hordeClasses } = getHordeStyling();
@@ -305,8 +305,8 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
     }, [handler.searchUpdated]);
 
    return <Stack style={{ width: 300, paddingRight: 18 }} className={hordeClasses.modal}>
-            <Pivot selectedKey={view} onLinkClick={(item) => {handler.setSearchParam("view", item?.props?.itemKey ?? "0")}}>
-                <PivotItem headerText="Summary" itemKey="0">
+            <Pivot selectedKey={view} onLinkClick={(item) => {handler.setSearchParam("view", item?.props?.itemKey ?? TestViewType.Summary)}}>
+                <PivotItem headerText="Latest Status" itemKey={TestViewType.Summary} itemIcon={testViewIcons.get(TestViewType.Summary)}>
                     <Stack key="chooser_stream">
                         <StreamChooser />
                     </Stack>
@@ -321,7 +321,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
                         <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
                     </Stack>
                 </PivotItem>
-                <PivotItem headerText="Health" itemKey="1">
+                <PivotItem headerText="Health" itemKey={TestViewType.Health} itemIcon={testViewIcons.get(TestViewType.Health)}>
                     <Stack key="chooser_stream">
                         <StreamChooser />
                     </Stack>
