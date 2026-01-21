@@ -279,7 +279,7 @@ void FDiscoveryRequester::FImpl::HandleDiscoveryResponse(
 		Client.SetLastDiscoveryResponse(FPlatformTime::Seconds());
 
 		KnownClients.Emplace(Client);
-		Mutex.Unlock();
+		Lock.Unlock();
 
 		UE_LOG(LogLiveLinkHubDiscovery, Display, TEXT("New client discovered %s with IP address %s and endpoint ID: %s"), *Client.GetHostName(), *Client.GetIPAddress(), *Client.GetClientID().ToString());
 		ClientFoundDelegate.Broadcast(Client);
