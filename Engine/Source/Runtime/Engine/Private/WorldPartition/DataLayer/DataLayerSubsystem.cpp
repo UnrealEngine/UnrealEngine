@@ -150,17 +150,6 @@ UDataLayerInstance* UDataLayerSubsystem::GetDataLayer(const FActorDataLayer& InD
 	return GetDataLayerFromName(InDataLayer.Name);
 }
 
-UDataLayerInstance* UDataLayerSubsystem::GetDataLayerFromLabel(FName InDataLayerLabel) const
-{
-	if (AWorldDataLayers* WorldDataLayers = GetWorld()->GetWorldDataLayers())
-	{
-		const UDataLayerInstance* DataLayerInstance = WorldDataLayers->GetDataLayerFromLabel(InDataLayerLabel);
-		return const_cast<UDataLayerInstance*>(DataLayerInstance);
-	}
-
-	return nullptr;
-}
-
 EDataLayerRuntimeState UDataLayerSubsystem::GetDataLayerRuntimeStateByLabel(const FName& InDataLayerLabel) const
 {
 	return GetDataLayerRuntimeState(GetDataLayerFromLabel(InDataLayerLabel));

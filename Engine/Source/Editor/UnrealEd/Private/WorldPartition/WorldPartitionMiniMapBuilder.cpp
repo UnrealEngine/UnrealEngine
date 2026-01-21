@@ -17,7 +17,6 @@
 #include "UObject/StrongObjectPtr.h"
 
 #include "WorldPartition/ActorDescContainer.h"
-#include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/HLOD/HLODActor.h"
