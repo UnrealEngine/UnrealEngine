@@ -112,10 +112,6 @@ FSecureSocketStream::~FSecureSocketStream()
 	if (AsioContext)
 	{
 		AsioContext->Context.stop();
-#if PLATFORM_LINUX
-		// Socket needs to be shutdown before closing the asio acceptor, otherwise ListeningThread would deadlock.
-		shutdown(AsioContext->Socket.native_handle(), SHUT_RD);
-#endif
 	}
 
 	if (IoThread)
