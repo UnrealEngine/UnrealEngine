@@ -27,10 +27,11 @@ class UObject;
 class UDataflowEdNode;
 class UDataflowSubGraph;
 class UMaterial;
-namespace UE::Dataflow { class FGraph; }
-
 namespace UE::Dataflow
-{
+{ 
+	class FGraph;
+	struct FCompiledGraph;
+
 	enum class ESubGraphChangedReason: uint8
 	{
 		Created,
@@ -227,6 +228,12 @@ public:
 	DATAFLOWENGINE_API void RefreshEdNode(TObjectPtr<UDataflowEdNode> EdNode);
 	DATAFLOWENGINE_API void RefreshEdNodeByGuid(const FGuid NodeGuid);
 
+	/** 
+	* Compile the dataflow graph if it has not been compiled since last change to the graph 
+	* returns a shared pointer to the compiled graph
+	*/
+	DATAFLOWENGINE_API 	TSharedPtr<const UE::Dataflow::FCompiledGraph> CompileGraphIfNeeded();
+
 #if WITH_EDITORONLY_DATA
 
 	/*
@@ -282,6 +289,13 @@ private:
 	*/
 	UPROPERTY()
 	TArray<TObjectPtr<UDataflowSubGraph>> DataflowSubGraphs; 
+
+	/** Stores the topology GUID used fro the most recent compilation (see CompiledGraphs) */
+	FGuid LastCompiledTopologyGUID;
+
+	/** Contained the most recent compiled dataflow graph (see GetGraphTopologyGuid )*/
+	TMap<const UObject*, TSharedRef<UE::Dataflow::FCompiledGraph>> CompiledGraphs;
+
 
 private:
 	/** Broadcasts a notification just before the dataflow is destroyed. */

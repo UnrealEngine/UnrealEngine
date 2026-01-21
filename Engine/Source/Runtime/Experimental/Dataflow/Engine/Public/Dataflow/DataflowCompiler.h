@@ -59,6 +59,8 @@ namespace UE::Dataflow
 			return CompiledGraphPtr ? CompiledGraphPtr->ToSharedPtr() : TSharedPtr<const FCompiledGraph>();
 		}
 
+		const TMap<const UObject*, TSharedRef<FCompiledGraph>> GetCompiledGraphs() const { return CompiledGraphs; }
+
 	private:
 		friend struct FCompiler;
 

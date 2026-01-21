@@ -6,6 +6,8 @@
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowSubGraph.h"
+#include "Dataflow/DataflowCompiler.h"
+#include "Dataflow/DataflowCompiledGraph.h"
 
 #if WITH_EDITOR
 #include "EdGraph/EdGraphPin.h"
@@ -460,6 +462,34 @@ void UDataflow::RefreshEdNode(TObjectPtr<UDataflowEdNode> EdNode)
 			}
 		}
 	}
+}
+
+TSharedPtr<const UE::Dataflow::FCompiledGraph> UDataflow::CompileGraphIfNeeded()
+{
+	const FGuid GraphTopolyGuid = Dataflow ? Dataflow->GetGraphTopologyGuid() : FGuid();
+	if (LastCompiledTopologyGUID != GraphTopolyGuid)
+	{
+		CompiledGraphs.Reset();
+
+		UE::Dataflow::FCompilerParameters Params;
+		Params.DataflowObjectToCompile = this;
+
+		UE::Dataflow::FCompilerResults Results;
+		if (UE::Dataflow::FCompiler::Compile(Params, Results))
+		{
+			CompiledGraphs = Results.GetCompiledGraphs();
+		}
+		else
+		{
+			ensureMsgf(false, TEXT("Graph compilation failed, check the result error log"));
+		}
+		// store the guid even if the compilation was not successful so that we don't keep on trying to recompile
+		LastCompiledTopologyGUID = GraphTopolyGuid;
+	}
+	const TSharedRef<UE::Dataflow::FCompiledGraph>* OutCompiledGraph = CompiledGraphs.Find(this);
+	return OutCompiledGraph 
+		? OutCompiledGraph->ToSharedPtr()
+		: nullptr;
 }
 
 #if WITH_EDITOR

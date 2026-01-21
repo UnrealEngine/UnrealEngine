@@ -18,17 +18,10 @@ namespace UE::Dataflow
 			{
 				if (TSharedPtr<FGraph> Graph = DataflowObject->GetDataflow())
 				{
-					UE::Dataflow::FCompilerParameters Params;
-					Params.DataflowObjectToCompile = DataflowObject;
-
-					UE::Dataflow::FCompilerResults Results;
-					if (UE::Dataflow::FCompiler::Compile(Params, Results))
+					if (TSharedPtr<const UE::Dataflow::FCompiledGraph> CompiledGraph = DataflowObject->CompileGraphIfNeeded())
 					{
-						if (TSharedPtr<const UE::Dataflow::FCompiledGraph> CompiledGraph = Results.GetCompiledGraph(DataflowObject))
-						{
-							Evaluator->Start(Graph.ToSharedRef(), CompiledGraph.ToSharedRef(), FGuid(), OnPostEvaluation);
-							return true;
-						}
+						Evaluator->Start(Graph.ToSharedRef(), CompiledGraph.ToSharedRef(), FGuid(), OnPostEvaluation);
+						return true;
 					}
 				}
 			}
