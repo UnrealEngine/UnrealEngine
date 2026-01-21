@@ -422,9 +422,6 @@ public:
 	/** After a critical error, perform any mission-critical cleanup, such as restoring the video mode or releasing hardware resources. */
 	virtual void ShutdownAfterError() {}
 
-	UE_DEPRECATED(5.3, "Matinee has been removed in 5.0, nothing is calling PostInterpChange anymore")
-	virtual void PostInterpChange(FProperty* PropertyThatChanged) {}
-
 #if WITH_EDITOR
 	/** 
 	 * This is called when a property is about to be modified externally
@@ -1100,19 +1097,6 @@ public:
 	 *         the rules. Returns NotValidated if no rules are set for this object.
 	 */
 	COREUOBJECT_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const;
-
-	UE_DEPRECATED(5.3, "Please use the the const version of IsDataValid(FDataValidationContext&)")
-	COREUOBJECT_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context);
-
-	/**
-	 * Generic function to validate objects during changelist validations, etc.
-	 *
-	 * @param	ValidationErrors	the array of validation errors.
-	 * @return Valid if this object has data validation rules set up for it and the data for this object is valid. Returns Invalid if it does not pass 
-	 *         the rules. Returns NotValidated if no rules are set for this object.
-	 */
-	UE_DEPRECATED(5.3, "Please use IsDataValid(FDataValidationContext&) const as the FDataValidationContext will allow distinguishing between Warnings and Errors.")
-	COREUOBJECT_API virtual EDataValidationResult IsDataValid(TArray<FText>& ValidationErrors);
 #endif // WITH_EDITOR
 
 	/*----------------------------------------------------------

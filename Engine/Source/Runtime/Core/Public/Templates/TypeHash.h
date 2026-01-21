@@ -197,18 +197,6 @@ inline uint32 GetTypeHash(T (&Array)[N])
 	return PointerHash(Array);
 }
 
-template <
-	typename T,
-	std::enable_if_t<std::is_same_v<const T, const TCHAR>>* = nullptr
->
-UE_DEPRECATED(5.3, "Hashing TCHAR arrays is deprecated - use PointerHash() to force a conversion to a pointer or FCrc::Strihash_DEPRECATED to do a string hash, or use TStringPointerSetKeyFuncs_DEPRECATED or TStringPointerMapKeyFuncs_DEPRECATED as keyfuncs for a TSet or TMap respectively")
-inline uint32 GetTypeHash(T* Value)
-{
-	// Hashing a TCHAR* array differently from a void* is dangerous and is deprecated.
-	// When removing these overloads post-deprecation, comment in the related static_assert in the std::is_pointer_v block of the GetTypeHash overload above.
-	return FCrc::Strihash_DEPRECATED(Value);
-}
-
 template <typename T>
 [[nodiscard]] inline uint32 GetArrayHash(const T* Ptr, uint64 Size, uint32 PreviousHash = 0)
 {

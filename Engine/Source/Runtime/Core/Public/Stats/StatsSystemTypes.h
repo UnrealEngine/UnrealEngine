@@ -304,24 +304,6 @@ struct EMemoryRegion
 	static_assert(FPlatformMemory::MCR_MAX < (1 << NumBits), "Need to expand memory region field.");
 };
 
-/** Memory operation for STAT_Memory_AllocPtr. */
-enum class UE_DEPRECATED(5.3, "Use Trace/MemoryInsights and/or LLM for memory profiling.") EMemoryOperation : uint8
-{
-	/** Invalid. */
-	Invalid,
-	/** Alloc. */
-	Alloc,
-	/** Free. */
-	Free,
-	/** Realloc. */
-	Realloc,
-
-	Num,
-	Mask = 0x7,
-	/** Every allocation is aligned to 8 or 16 bytes, so we have 3/4 bits free to use. */
-	NumBits = 3,
-};
-
 /**
  * A few misc final bit packing computations
  */

@@ -809,13 +809,6 @@ bool FBulkData::IsAsyncLoadingComplete() const
 	return true;
 }
 
-bool FBulkData::IsAvailableForUse() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return BulkMeta.HasAnyFlags(BULKDATA_Unused) == false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 /*-----------------------------------------------------------------------------
 	Data retrieval and manipulation.
 -----------------------------------------------------------------------------*/

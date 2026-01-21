@@ -619,13 +619,6 @@ public:
 	COREUOBJECT_API bool IsAsyncLoadingComplete() const;
 
 	/**
-	* Returns whether this bulk data is used
-	* @return true if BULKDATA_Unused is not set
-	*/
-	UE_DEPRECATED(5.3, "The feature is being removed, it is assumed that all bulkdata is available for use")
-	COREUOBJECT_API bool IsAvailableForUse() const;
-
-	/**
 	* Returns whether this bulk data represents optional data or not
 	* @return true if BULKDATA_OptionalPayload is set
 	*/

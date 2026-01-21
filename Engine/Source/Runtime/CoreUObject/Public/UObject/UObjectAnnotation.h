@@ -910,17 +910,6 @@ public:
 	}
 
 	/**
-	* Return the number max capacity of the array
-	* Thread safe, but you know, someone might have added more elements before this even returns
-	* @return	the maximum number of elements in the array
-	**/
-	UE_DEPRECATED(5.3, "Use GetMaxAnnotations instead")
-	UE_FORCEINLINE_HINT int32 GetMaxAnnottations() const TSAN_SAFE
-	{
-		return MaxAnnotations;
-	}
-
-	/**
 	* Return if this index is valid
 	* Thread safe, if it is valid now, it is valid forever. Other threads might be adding during this call.
 	* @param	Index	Index to test

@@ -31,11 +31,6 @@ namespace
 	}
 }
 
-void FMessageDialog::Debugf( const FText& Message, const FText* OptTitle )
-{
-	Debugf(Message, OptTitle ? *OptTitle : GetDefaultMessageTitle());
-}
-
 void FMessageDialog::Debugf( const FText& Message )
 {
 	Debugf(Message, GetDefaultMessageTitle());
@@ -74,11 +69,6 @@ void FMessageDialog::ShowLastError()
 		FCString::Sprintf(TempStr, TEXT("GetLastError : %d\n\n%s"), LastError, FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, LastError));
 		FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TempStr, *NSLOCTEXT("MessageDialog", "DefaultSystemErrorTitle", "System Error").ToString());
 	}
-}
-
-EAppReturnType::Type FMessageDialog::Open( EAppMsgType::Type MessageType, const FText& Message, const FText* OptTitle )
-{
-	return Open(EAppMsgCategory::Warning, MessageType, Message, OptTitle ? *OptTitle : GetDefaultMessageTitle());
 }
 
 EAppReturnType::Type FMessageDialog::Open( EAppMsgType::Type MessageType, const FText& Message )
@@ -143,11 +133,6 @@ EAppReturnType::Type FMessageDialog::Open( EAppMsgCategory MessageCategory, EApp
 	}
 
 	return Open(MessageCategory, MessageType, DefaultValue, Message, Title);
-}
-
-EAppReturnType::Type FMessageDialog::Open(EAppMsgType::Type MessageType, EAppReturnType::Type DefaultValue, const FText& Message, const FText* OptTitle)
-{
-	return Open(EAppMsgCategory::Warning, MessageType, DefaultValue, Message, OptTitle ? *OptTitle : GetDefaultMessageTitle());
 }
 
 EAppReturnType::Type FMessageDialog::Open(EAppMsgType::Type MessageType, EAppReturnType::Type DefaultValue, const FText& Message)

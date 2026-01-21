@@ -84,65 +84,6 @@ struct TIsContiguousContainer< TArrayRange<T> >
 };
 
 /**
- * Sort elements using user defined predicate class. The sort is unstable, meaning that the ordering of equal items is not necessarily preserved.
- *
- * @param	First	pointer to the first element to sort
- * @param	Num		the number of items to sort
- * @param Predicate predicate class
- */
-template<class T, class PREDICATE_CLASS> 
-UE_DEPRECATED(5.3, "Sort is deprecated, please use Algo::Sort. Algo::Sort supports ranges with index types other than int32, and doesn't automatically dereference pointers.")
-void Sort( T* First, const int32 Num, const PREDICATE_CLASS& Predicate )
-{
-	TArrayRange<T> ArrayRange( First, Num );
-	Algo::Sort( ArrayRange, TDereferenceWrapper<T, PREDICATE_CLASS>( Predicate ) );
-}
-
-/**
- * Specialized version of the above Sort function for pointers to elements.
- *
- * @param	First	pointer to the first element to sort
- * @param	Num		the number of items to sort
- * @param Predicate predicate class
- */
-template<class T, class PREDICATE_CLASS> 
-UE_DEPRECATED(5.3, "Sort is deprecated, please use Algo::Sort. Algo::Sort supports ranges with index types other than int32, and doesn't automatically dereference pointers.")
-void Sort( T** First, const int32 Num, const PREDICATE_CLASS& Predicate )
-{
-	TArrayRange<T*> ArrayRange( First, Num );
-	Algo::Sort( ArrayRange, TDereferenceWrapper<T*, PREDICATE_CLASS>( Predicate ) );
-}
-
-/**
- * Sort elements. The sort is unstable, meaning that the ordering of equal items is not necessarily preserved.
- * Assumes < operator is defined for the template type.
- *
- * @param	First	pointer to the first element to sort
- * @param	Num		the number of items to sort
- */
-template<class T> 
-UE_DEPRECATED(5.3, "Sort is deprecated, please use Algo::Sort. Algo::Sort supports ranges with index types other than int32, and doesn't automatically dereference pointers.")
-void Sort( T* First, const int32 Num )
-{
-	TArrayRange<T> ArrayRange( First, Num );
-	Algo::Sort( ArrayRange, TDereferenceWrapper<T, TLess<T> >( TLess<T>() ) );
-}
-
-/**
- * Specialized version of the above Sort function for pointers to elements.
- *
- * @param	First	pointer to the first element to sort
- * @param	Num		the number of items to sort
- */
-template<class T> 
-UE_DEPRECATED(5.3, "Sort is deprecated, please use Algo::Sort. Algo::Sort supports ranges with index types other than int32, and doesn't automatically dereference pointers.")
-void Sort( T** First, const int32 Num )
-{
-	TArrayRange<T*> ArrayRange( First, Num );
-	Algo::Sort( ArrayRange, TDereferenceWrapper<T*, TLess<T> >( TLess<T>() ) );
-}
-
-/**
  * Stable merge to perform sort below. Stable sort is slower than non-stable
  * algorithm.
  *
@@ -379,68 +320,6 @@ void StableSortInternal(T* First, const int32 Num, const PREDICATE_CLASS& Predic
 {
 	TMergeSort<TRotationInPlaceMerge<TJugglingRotation<FEuclidDivisionGCD> > >::Sort(First, Num, Predicate);
 }
-
-/**
- * Stable sort elements using user defined predicate class. The sort is stable,
- * meaning that the ordering of equal items is preserved, but it's slower than
- * non-stable algorithm.
- *
- * @param	First	pointer to the first element to sort
- * @param	Num		the number of items to sort
- * @param Predicate predicate class
- */
-template<class T, class PREDICATE_CLASS>
-UE_DEPRECATED(5.3, "StableSort is deprecated, please use Algo::StableSort. Algo::StableSort supports ranges with index types other than int32, and doesn't automatically dereference pointers.")
-void StableSort(T* First, const int32 Num, const PREDICATE_CLASS& Predicate)
-{
-	StableSortInternal(First, Num, TDereferenceWrapper<T, PREDICATE_CLASS>(Predicate));
-}
-
-/**
- * Specialized version of the above StableSort function for pointers to elements.
- * Stable sort is slower than non-stable algorithm.
- *
- * @param	First	pointer to the first element to sort
- * @param	Num		the number of items to sort
- * @param Predicate predicate class
- */
-template<class T, class PREDICATE_CLASS>
-UE_DEPRECATED(5.3, "StableSort is deprecated, please use Algo::StableSort. Algo::StableSort supports ranges with index types other than int32, and doesn't automatically dereference pointers.")
-void StableSort(T** First, const int32 Num, const PREDICATE_CLASS& Predicate)
-{
-	StableSortInternal(First, Num, TDereferenceWrapper<T*, PREDICATE_CLASS>(Predicate));
-}
-
-/**
- * Stable sort elements. The sort is stable, meaning that the ordering of equal
- * items is preserved, but it's slower than non-stable algorithm.
- *
- * Assumes < operator is defined for the template type.
- *
- * @param	First	pointer to the first element to sort
- * @param	Num		the number of items to sort
- */
-template<class T>
-UE_DEPRECATED(5.3, "StableSort is deprecated, please use Algo::StableSort. Algo::StableSort supports ranges with index types other than int32, and doesn't automatically dereference pointers.")
-void StableSort(T* First, const int32 Num)
-{
-	StableSortInternal(First, Num, TDereferenceWrapper<T, TLess<T> >(TLess<T>()));
-}
-
-/**
- * Specialized version of the above StableSort function for pointers to elements.
- * Stable sort is slower than non-stable algorithm.
- *
- * @param	First	pointer to the first element to sort
- * @param	Num		the number of items to sort
- */
-template<class T>
-UE_DEPRECATED(5.3, "StableSort is deprecated, please use Algo::StableSort. Algo::StableSort supports ranges with index types other than int32, and doesn't automatically dereference pointers.")
-void StableSort(T** First, const int32 Num)
-{
-	StableSortInternal(First, Num, TDereferenceWrapper<T*, TLess<T> >(TLess<T>()));
-}
-
 
 /**
  * Very fast 32bit radix sort.

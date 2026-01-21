@@ -270,19 +270,6 @@ public:
 	/** Release ref-count on the object. */
 	COREUOBJECT_API void ReleaseRef() const;
 
-protected:
-	/**
-	 * Set the object flags directly
-	 *
-	 **/
-	UE_DEPRECATED(5.3, "This function is not thread-safe. Use AtomicallySetFlags or AtomicallyClearFlags instead.")
-	FORCEINLINE void SetFlagsTo( EObjectFlags NewFlags )
-	{
-		checkfSlow((NewFlags & ~RF_AllFlags) == 0, TEXT("%s flagged as 0x%x but is trying to set flags to RF_AllFlags"), *GetFName().ToString(), (int)ObjectFlags);
-		ObjectFlags = NewFlags;
-	}
-
-public:
 	/**
 	 * Retrieve the object flags directly
 	 *
