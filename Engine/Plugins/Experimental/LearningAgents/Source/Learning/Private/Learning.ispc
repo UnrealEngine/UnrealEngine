@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#ifndef MAX_flt
-#define MAX_flt			(3.402823466e+38F)
+#ifndef UE_MAX_FLT
+#define UE_MAX_FLT			(3.402823466e+38F)
 #endif
 
 #ifndef INDEX_NONE
@@ -10,6 +10,10 @@
 
 #ifndef UE_SMALL_NUMBER
 #define UE_SMALL_NUMBER (1.e-8f)
+#endif
+
+#ifndef UE_PI
+#define UE_PI 					(3.1415926535897932f)	/* Extra digits if needed: 3.1415926535897932384626433832795f */
 #endif
 
 inline float LearningSigmoid(const float X)
@@ -28,6 +32,14 @@ inline float LearningInvExpApprox(float X)
 	uniform const float B = 0.45053901f; // 1 / 2! in Taylor series
 	uniform const float C = 0.25724632f; // 1 / 3! in Taylor series
 	return 1 / (1 + A * X + B * X * X + C * X * X * X);
+}
+
+inline float LearningApproxAcos(float X)
+{
+	const float Y = abs(X);
+	const float P = -0.1565827 * Y + 1.570796;
+	const float Q = P * sqrt(max(1.0 - Y, 0.0));
+	return X >= 0.0 ? Q : UE_PI - Q;
 }
 
 /////////////////////////////////////////////////////////
@@ -539,7 +551,7 @@ export void LearningKMeansUpdateAssignmentsFromCenters(
 {
 	for (uniform int SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
 	{
-		uniform float BestDistance = MAX_flt;
+		uniform float BestDistance = UE_MAX_FLT;
 		uniform int32 BestIndex = INDEX_NONE;
 
 		for (uniform int32 ClusterIdx = 0; ClusterIdx < ClusterNum; ClusterIdx++)
@@ -574,7 +586,7 @@ export void LearningKMeansUpdateAssignmentsFromBounds(
 {
 	for (uniform int SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
 	{
-		uniform float BestDistance = MAX_flt;
+		uniform float BestDistance = UE_MAX_FLT;
 		uniform int32 BestIndex = INDEX_NONE;
 
 		for (uniform int32 ClusterIdx = 0; ClusterIdx < ClusterNum; ClusterIdx++)
@@ -635,8 +647,8 @@ export void LearningKMeansUpdateBounds(
 {
 	foreach(ClusterIdx = 0 ... ClusterNum, DimIdx = 0 ... DimNum)
 	{
-		OutMins[ClusterIdx * DimNum + DimIdx] = +MAX_flt;
-		OutMaxs[ClusterIdx * DimNum + DimIdx] = -MAX_flt;
+		OutMins[ClusterIdx * DimNum + DimIdx] = +UE_MAX_FLT;
+		OutMaxs[ClusterIdx * DimNum + DimIdx] = -UE_MAX_FLT;
 	}
 
 	for (uniform int SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
@@ -745,4 +757,213 @@ export void LearningFilterMajorityVote(
 
 		Out[ValueIdx] = Total > 0;
 	}
+}
+
+export void LearningFrameAttributeAdd(
+	uniform float Out[], 
+	uniform const float Lhs[],
+	uniform const float Rhs[],
+	uniform int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = Lhs[ValueIdx] + Rhs[ValueIdx];
+	}
+}
+
+export void LearningFrameAttributeSub(
+	uniform float Out[],
+	uniform const float Lhs[],
+	uniform const float Rhs[],
+	uniform int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = Lhs[ValueIdx] - Rhs[ValueIdx];
+	}
+}
+
+export void LearningFrameAttributeMul(
+	uniform float Out[],
+	uniform const float Lhs[],
+	uniform const float Rhs[],
+	uniform int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = Lhs[ValueIdx] * Rhs[ValueIdx];
+	}
+}
+
+export void LearningFrameAttributeDiv(
+	uniform float Out[],
+	uniform const float Lhs[],
+	uniform const float Rhs[],
+	uniform int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = Lhs[ValueIdx] / Rhs[ValueIdx];
+	}
+}
+
+export void LearningFrameAttributeAddConstantInplace(
+	uniform float InOut[],
+	uniform const float Value,
+	uniform const int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		InOut[ValueIdx] += Value;
+	}
+}
+
+export void LearningFrameAttributeSubConstantInplace(
+	uniform float InOut[],
+	uniform const float Value,
+	uniform const int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		InOut[ValueIdx] -= Value;
+	}
+}
+
+export void LearningFrameAttributeMulConstantInplace(
+	uniform float InOut[], 
+	uniform const float Value,
+	uniform const int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		InOut[ValueIdx] *= Value;
+	}
+}
+
+export void LearningFrameAttributeDivConstantInplace(
+	uniform float InOut[],
+	uniform const float Value,
+	uniform const int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		InOut[ValueIdx] /= Value;
+	}
+}
+
+export void LearningFrameAttributeConstantDot(
+	uniform float InOut[], 
+	uniform const float Lhs, 
+	uniform const float Rhs[],
+	uniform const int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		InOut[ValueIdx] += Lhs * Rhs[ValueIdx];
+	}
+}
+
+export void LearningFrameAttributeConstantDistSquared(
+	uniform float InOut[], 
+	uniform const float Lhs, 
+	uniform const float Rhs[],
+	uniform const int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		InOut[ValueIdx] += LearningSquare(Lhs - Rhs[ValueIdx]);
+	}
+}
+
+export void LearningFrameAttributeApproxAcosInplace(
+	uniform float InOut[],
+	uniform const int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		InOut[ValueIdx] = LearningApproxAcos(InOut[ValueIdx]);
+	}
+}
+
+export void LearningFrameAttributeSqrtInplace(
+	uniform float InOut[],
+	uniform const int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		InOut[ValueIdx] = sqrt(InOut[ValueIdx]);
+	}
+}
+
+export uniform bool LearningFrameAttributeFindMinimum(
+	uniform int32& OutChannelIdx,
+	uniform int32& OutFrameIdx,
+	uniform float& OutMinimumValue,
+	uniform const float Values[],
+	uniform const int ChannelNum,
+	uniform const int FrameNum)
+{
+	OutChannelIdx = INDEX_NONE;
+	OutFrameIdx = INDEX_NONE;
+	OutMinimumValue = UE_MAX_FLT;
+
+	for (uniform int ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+	{
+		// TODO: Vectorize
+		for (uniform int FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+		{
+			if (Values[ChannelIdx * FrameNum + FrameIdx] < OutMinimumValue)
+			{
+				OutChannelIdx = ChannelIdx;
+				OutFrameIdx = FrameIdx;
+				OutMinimumValue = Values[ChannelIdx * FrameNum + FrameIdx];
+			}
+		}
+	}
+
+	return OutChannelIdx != INDEX_NONE;
+}
+
+export uniform bool LearningFrameAttributeFindMaximum(
+	uniform int32& OutChannelIdx,
+	uniform int32& OutFrameIdx,
+	uniform float& OutMaximumValue,
+	uniform const float Values[],
+	uniform const int ChannelNum,
+	uniform const int FrameNum)
+{
+	OutChannelIdx = INDEX_NONE;
+	OutFrameIdx = INDEX_NONE;
+	OutMaximumValue = -UE_MAX_FLT;
+
+	for (uniform int ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+	{
+		// TODO: Vectorize
+		for (uniform int FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+		{
+			if (Values[ChannelIdx * FrameNum + FrameIdx] > OutMaximumValue)
+			{
+				OutChannelIdx = ChannelIdx;
+				OutFrameIdx = FrameIdx;
+				OutMaximumValue = Values[ChannelIdx * FrameNum + FrameIdx];
+			}
+		}
+	}
+
+	return OutChannelIdx != INDEX_NONE;
+}
+
+
+export uniform bool LearningInt32ArraysEqual(
+	uniform const int32 Lhs[],
+	uniform const int32 Rhs[],
+	uniform const int ValueNum)
+{
+	// TODO: Vectorize
+	for (uniform int ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+	{
+		if (Lhs[ValueIdx] != Rhs[ValueIdx]) { return false; }
+	}
+
+	return true;
 }

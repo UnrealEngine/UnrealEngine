@@ -5,6 +5,10 @@
 
 #include "Async/ParallelFor.h"
 
+#if UE_LEARNING_ISPC
+#include "Learning.ispc.generated.h"
+#endif
+
 namespace UE::Learning
 {
 	namespace FrameRangeSet::Private
@@ -117,6 +121,25 @@ namespace UE::Learning
 			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 			{
 				if (Starts[RangeIdx] < Start + Length && Start < Starts[RangeIdx] + Lengths[RangeIdx])
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		static inline bool RangesContainsRange(
+			const TLearningArrayView<1, const int32> Starts,
+			const TLearningArrayView<1, const int32> Lengths,
+			const int32 Start,
+			const int32 Length)
+		{
+			check(Starts.Num() == Lengths.Num());
+
+			const int32 RangeNum = Starts.Num();
+			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+			{
+				if (Starts[RangeIdx] <= Start && Start + Length <= Starts[RangeIdx] + Lengths[RangeIdx])
 				{
 					return true;
 				}
@@ -1418,6 +1441,14 @@ namespace UE::Learning
 			Frame);
 	}
 
+	bool FFrameRangeSet::EntryContains(const int32 EntryIdx, const int32 Frame) const
+	{
+		return FrameRangeSet::Private::RangesContains(
+			GetEntryRangeStarts(EntryIdx),
+			GetEntryRangeLengths(EntryIdx),
+			Frame);
+	}
+
 	bool FFrameRangeSet::IntersectsRange(const int32 Sequence, const int32 Start, const int32 Length) const
 	{
 		const int32 EntryIdx = FindSequenceEntry(Sequence);
@@ -1427,6 +1458,14 @@ namespace UE::Learning
 			GetEntryRangeLengths(EntryIdx),
 			Start,
 			Length);
+	}
+
+	bool FFrameRangeSet::EntryContainsRange(const int32 EntryIdx, const int32 Start, const int32 Length) const
+	{
+		return FrameRangeSet::Private::RangesContainsRange(
+			GetEntryRangeStarts(EntryIdx),
+			GetEntryRangeLengths(EntryIdx),
+			Start, Length);
 	}
 
 	bool FFrameRangeSet::ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime) const
@@ -1592,6 +1631,17 @@ namespace UE::Learning
 	{
 		bool Equal(const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs)
 		{
+#if UE_LEARNING_ISPC
+			return
+				Lhs.EntrySequences.Num() == Rhs.EntrySequences.Num() &&
+				Lhs.RangeStarts.Num() == Rhs.RangeStarts.Num() &&
+				ispc::LearningInt32ArraysEqual(Lhs.EntrySequences.GetData(), Rhs.EntrySequences.GetData(), Lhs.EntrySequences.Num()) &&
+				ispc::LearningInt32ArraysEqual(Lhs.EntryRangeOffsets.GetData(), Rhs.EntryRangeOffsets.GetData(), Lhs.EntryRangeOffsets.Num()) &&
+				ispc::LearningInt32ArraysEqual(Lhs.EntryRangeNums.GetData(), Rhs.EntryRangeNums.GetData(), Lhs.EntryRangeNums.Num()) &&
+				ispc::LearningInt32ArraysEqual(Lhs.RangeStarts.GetData(), Rhs.RangeStarts.GetData(), Lhs.RangeStarts.Num()) &&
+				ispc::LearningInt32ArraysEqual(Lhs.RangeLengths.GetData(), Rhs.RangeLengths.GetData(), Lhs.RangeLengths.Num()) &&
+				ispc::LearningInt32ArraysEqual(Lhs.RangeOffsets.GetData(), Rhs.RangeOffsets.GetData(), Lhs.RangeOffsets.Num());
+#else
 			return
 				Lhs.EntrySequences.Num() == Rhs.EntrySequences.Num() &&
 				Lhs.RangeStarts.Num() == Rhs.RangeStarts.Num() &&
@@ -1601,6 +1651,7 @@ namespace UE::Learning
 				Array::Equal(Lhs.RangeStarts, Rhs.RangeStarts) &&
 				Array::Equal(Lhs.RangeLengths, Rhs.RangeLengths) &&
 				Array::Equal(Lhs.RangeOffsets, Rhs.RangeOffsets);
+#endif
 		}
 
 		void Union(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet)
@@ -2758,6 +2809,56 @@ namespace UE::Learning
 			{
 				OutFrameSet.Frames[RangeIdx] = FrameRangeSet.RangeStarts[RangeIdx] + FrameRangeSet.RangeLengths[RangeIdx] - 1;
 			}
+		}
+
+		void MakeFrameSetFromRangeInterval(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet, const int32 IntervalFrames)
+		{
+			check(IntervalFrames > 0);
+
+			const int32 EntryNum = FrameRangeSet.GetEntryNum();
+
+			OutFrameSet.EntrySequences = FrameRangeSet.EntrySequences;
+			OutFrameSet.EntryFrameOffsets.SetNumUninitialized({ EntryNum });
+			OutFrameSet.EntryFrameNums.SetNumUninitialized({ EntryNum });
+			Array::Zero(OutFrameSet.EntryFrameOffsets);
+			Array::Zero(OutFrameSet.EntryFrameNums);
+
+			int32 TotalFrameNum = 0;
+			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+			{
+				const int32 RangeNum = FrameRangeSet.GetEntryRangeNum(EntryIdx);
+
+				for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+				{
+					check(FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx) > 0);
+					TotalFrameNum += (FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx) - 1) / IntervalFrames + 1;
+				}
+			}
+
+			OutFrameSet.Frames.SetNumUninitialized({ TotalFrameNum });
+
+			int32 FrameOffset = 0;
+			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+			{
+				OutFrameSet.EntryFrameOffsets[EntryIdx] = FrameOffset;
+
+				const int32 RangeNum = FrameRangeSet.GetEntryRangeNum(EntryIdx);
+
+				for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+				{
+					const int32 RangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+					const int32 RangeStart = FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx);
+
+					for (int32 FrameIdx = RangeStart; FrameIdx < RangeStart + RangeLength; FrameIdx += IntervalFrames)
+					{
+						OutFrameSet.EntryFrameNums[EntryIdx]++;
+						OutFrameSet.Frames[FrameOffset] = FrameIdx;
+						FrameOffset++;
+					}
+				}
+			}
+
+			check(FrameOffset == TotalFrameNum);
 		}
 
 		void RangesBeforeFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet)

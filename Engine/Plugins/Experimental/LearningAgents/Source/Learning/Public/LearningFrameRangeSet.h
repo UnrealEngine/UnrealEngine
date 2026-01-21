@@ -114,8 +114,14 @@ namespace UE::Learning
 		/** Checks if this FrameRangeSet contains a given sequence and frame in that sequence */
 		UE_API bool Contains(const int32 Sequence, const int32 Frame) const;
 
+		/** Checks if the given Entry of this FrameRangeSet contains a frame */
+		UE_API bool EntryContains(const int32 EntryIdx, const int32 Frame) const;
+
 		/** Checks if this FrameRangeSet intersects a sequence and any part of a range in that sequence */
 		UE_API bool IntersectsRange(const int32 Sequence, const int32 Start, const int32 Length) const;
+
+		/** Checks if the given Entry of this FrameRangeSet fully contains a range */
+		UE_API bool EntryContainsRange(const int32 EntryIdx, const int32 Start, const int32 Length) const;
 
 		/** Checks if this FrameRangeSet contains a given sequence and time in that sequence */
 		UE_API bool ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime) const;
@@ -223,6 +229,9 @@ namespace UE::Learning
 
 		/** Create a frame set from all of the range ends of a given frame range set */
 		UE_API void MakeFrameSetFromRangeEnds(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
+
+		/** Create a frame set from a given frame range set, sampling frames at a regular interval */
+		UE_API void MakeFrameSetFromRangeInterval(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet, const int32 IntervalFrames = 10);
 
 		/** Trim a frame range set to just the period of time before the first occurrence of a frame from a given frame set */
 		UE_API void RangesBeforeFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);

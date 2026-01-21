@@ -26,6 +26,15 @@ namespace UE::Learning
 			float& OutMinimumValue,
 			const TLearningArrayView<2, const float> Values)
 		{
+#if UE_LEARNING_ISPC
+			return ispc::LearningFrameAttributeFindMinimum(
+				OutChannelIdx,
+				OutFrameIdx,
+				OutMinimumValue,
+				Values.GetData(),
+				Values.Num<0>(),
+				Values.Num<1>());
+#else
 			OutChannelIdx = INDEX_NONE;
 			OutFrameIdx = INDEX_NONE;
 			OutMinimumValue = UE_MAX_FLT;
@@ -47,6 +56,7 @@ namespace UE::Learning
 			}
 
 			return OutChannelIdx != INDEX_NONE;
+#endif
 		}
 		
 		static inline bool FindMaximum(
@@ -55,6 +65,15 @@ namespace UE::Learning
 			float& OutMaximumValue,
 			const TLearningArrayView<2, const float> Values)
 		{
+#if UE_LEARNING_ISPC
+			return ispc::LearningFrameAttributeFindMaximum(
+				OutChannelIdx,
+				OutFrameIdx,
+				OutMaximumValue,
+				Values.GetData(),
+				Values.Num<0>(),
+				Values.Num<1>());
+#else
 			OutChannelIdx = INDEX_NONE;
 			OutFrameIdx = INDEX_NONE;
 			OutMaximumValue = -UE_MAX_FLT;
@@ -76,50 +95,87 @@ namespace UE::Learning
 			}
 
 			return OutChannelIdx != INDEX_NONE;
+#endif
 		}
 
 		static inline void Add(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> Lhs, const TLearningArrayView<1, const float> Rhs)
 		{
 			check(Out.Num() == Lhs.Num());
-			check(Out.Num() == Rhs.Num());
+			check(Out.Num() == Rhs.Num()); 
+
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeAdd(
+				Out.GetData(),
+				Lhs.GetData(),
+				Rhs.GetData(),
+				Out.Num());
+#else
 			const int32 ValueNum = Out.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				Out[ValueIdx] = Lhs[ValueIdx] + Rhs[ValueIdx];
 			}
+#endif
 		}
 
 		static inline void Sub(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> Lhs, const TLearningArrayView<1, const float> Rhs)
 		{
 			check(Out.Num() == Lhs.Num());
 			check(Out.Num() == Rhs.Num());
+
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeSub(
+				Out.GetData(),
+				Lhs.GetData(),
+				Rhs.GetData(),
+				Out.Num());
+#else
 			const int32 ValueNum = Out.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				Out[ValueIdx] = Lhs[ValueIdx] - Rhs[ValueIdx];
 			}
+#endif
 		}
 
 		static inline void Mul(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> Lhs, const TLearningArrayView<1, const float> Rhs)
 		{
 			check(Out.Num() == Lhs.Num());
 			check(Out.Num() == Rhs.Num());
+
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeMul(
+				Out.GetData(),
+				Lhs.GetData(),
+				Rhs.GetData(),
+				Out.Num());
+#else
 			const int32 ValueNum = Out.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				Out[ValueIdx] = Lhs[ValueIdx] * Rhs[ValueIdx];
 			}
+#endif
 		}
 
 		static inline void Div(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> Lhs, const TLearningArrayView<1, const float> Rhs)
 		{
 			check(Out.Num() == Lhs.Num());
 			check(Out.Num() == Rhs.Num());
+
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeDiv(
+				Out.GetData(),
+				Lhs.GetData(),
+				Rhs.GetData(),
+				Out.Num());
+#else
 			const int32 ValueNum = Out.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				Out[ValueIdx] = Lhs[ValueIdx] / Rhs[ValueIdx];
 			}
+#endif
 		}
 
 		static inline void Dot(TLearningArrayView<1, float> InOut, const TLearningArrayView<1, const float> Lhs, const TLearningArrayView<1, const float> Rhs)
@@ -258,19 +314,52 @@ namespace UE::Learning
 
 		static inline void SqrtInplace(TLearningArrayView<1, float> InOut)
 		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeSqrtInplace(
+				InOut.GetData(),
+				InOut.Num());
+#else
 			const int32 ValueNum = InOut.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] = FMath::Sqrt(InOut[ValueIdx]);
 			}
+#endif
 		}
 
 		static inline void ApproxAcosInplace(TLearningArrayView<1, float> InOut)
 		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeApproxAcosInplace(
+				InOut.GetData(),
+				InOut.Num());
+#else
 			const int32 ValueNum = InOut.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] = ApproxAcos(InOut[ValueIdx]);
+			}
+#endif
+		}
+
+		static inline void NormalizeInplace(TLearningArrayView<2, float> InOut)
+		{
+			const int32 ChannelNum = InOut.Num<0>();
+			const int32 FrameNum = InOut.Num<1>();
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				float LengthSquared = 0.0f;
+				for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+				{
+					LengthSquared += InOut[ChannelIdx][FrameIdx] * InOut[ChannelIdx][FrameIdx];
+				}
+
+				const float Length = FMath::Sqrt(LengthSquared);
+
+				for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+				{
+					InOut[ChannelIdx][FrameIdx] = InOut[ChannelIdx][FrameIdx] / Length;
+				}
 			}
 		}
 
@@ -391,57 +480,103 @@ namespace UE::Learning
 		static inline void ConstantDot(TLearningArrayView<1, float> InOut, const float Lhs, const TLearningArrayView<1, const float> Rhs)
 		{
 			check(InOut.Num() == Rhs.Num());
+
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeConstantDot(
+				InOut.GetData(),
+				Lhs,
+				Rhs.GetData(),
+				InOut.Num());
+#else
 			const int32 ValueNum = InOut.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] += Lhs * Rhs[ValueIdx];
 			}
+#endif
 		}
 
 		static inline void ConstantDistSquared(TLearningArrayView<1, float> InOut, const float Lhs, const TLearningArrayView<1, const float> Rhs)
 		{
 			check(InOut.Num() == Rhs.Num());
+
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeConstantDistSquared(
+				InOut.GetData(),
+				Lhs,
+				Rhs.GetData(),
+				InOut.Num());
+#else
 			const int32 ValueNum = InOut.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] += FMath::Square(Lhs - Rhs[ValueIdx]);
 			}
+#endif
 		}
 
 		static inline void AddConstantInplace(TLearningArrayView<1, float> InOut, const float Value)
 		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeAddConstantInplace(
+				InOut.GetData(),
+				Value,
+				InOut.Num());
+#else
 			const int32 ValueNum = InOut.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] += Value;
 			}
+#endif
 		}
 
 		static inline void SubConstantInplace(TLearningArrayView<1, float> InOut, const float Value)
 		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeSubConstantInplace(
+				InOut.GetData(),
+				Value,
+				InOut.Num());
+#else
 			const int32 ValueNum = InOut.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] -= Value;
 			}
+#endif
 		}
 
 		static inline void MulConstantInplace(TLearningArrayView<1, float> InOut, const float Value)
 		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeMulConstantInplace(
+				InOut.GetData(),
+				Value,
+				InOut.Num());
+#else
 			const int32 ValueNum = InOut.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] *= Value;
 			}
+#endif
 		}
 
 		static inline void DivConstantInplace(TLearningArrayView<1, float> InOut, const float Value)
 		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeDivConstantInplace(
+				InOut.GetData(),
+				Value,
+				InOut.Num());
+#else
 			const int32 ValueNum = InOut.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] /= Value;
 			}
+#endif
 		}
 
 		static inline void LogicalAnd(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> Lhs, const TLearningArrayView<1, const float> Rhs)
@@ -2025,6 +2160,19 @@ namespace UE::Learning
 		{
 			check(Lhs.GetChannelNum() == Rhs.GetChannelNum());
 
+			if (FrameRangeSet::Equal(Lhs.FrameRangeSet, Rhs.FrameRangeSet))
+			{
+				Out.FrameRangeSet = Lhs.FrameRangeSet;
+				Out.AttributeData.SetNumUninitialized({ Lhs.GetChannelNum(), Lhs.GetTotalFrameNum() });
+
+				Private::Add(
+					Out.GetAttributeData().Flatten(),
+					Lhs.GetAttributeData().Flatten(),
+					Rhs.GetAttributeData().Flatten());
+
+				return;
+			}
+
 			BinaryOp(Out, Lhs.GetChannelNum(), Lhs, Rhs, [](
 				FFrameAttribute& Out,
 				const FFrameAttribute& Lhs,
@@ -2052,6 +2200,19 @@ namespace UE::Learning
 		void Sub(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs)
 		{
 			check(Lhs.GetChannelNum() == Rhs.GetChannelNum());
+
+			if (FrameRangeSet::Equal(Lhs.FrameRangeSet, Rhs.FrameRangeSet))
+			{
+				Out.FrameRangeSet = Lhs.FrameRangeSet;
+				Out.AttributeData.SetNumUninitialized({ Lhs.GetChannelNum(), Lhs.GetTotalFrameNum() });
+
+				Private::Sub(
+					Out.GetAttributeData().Flatten(),
+					Lhs.GetAttributeData().Flatten(),
+					Rhs.GetAttributeData().Flatten());
+
+				return;
+			}
 
 			BinaryOp(Out, Lhs.GetChannelNum(), Lhs, Rhs, [](
 				FFrameAttribute& Out,
@@ -2081,6 +2242,19 @@ namespace UE::Learning
 		{
 			check(Lhs.GetChannelNum() == Rhs.GetChannelNum());
 
+			if (FrameRangeSet::Equal(Lhs.FrameRangeSet, Rhs.FrameRangeSet))
+			{
+				Out.FrameRangeSet = Lhs.FrameRangeSet;
+				Out.AttributeData.SetNumUninitialized({ Lhs.GetChannelNum(), Lhs.GetTotalFrameNum() });
+
+				Private::Mul(
+					Out.GetAttributeData().Flatten(),
+					Lhs.GetAttributeData().Flatten(),
+					Rhs.GetAttributeData().Flatten());
+
+				return;
+			}
+
 			BinaryOp(Out, Lhs.GetChannelNum(), Lhs, Rhs, [](
 				FFrameAttribute& Out,
 				const FFrameAttribute& Lhs,
@@ -2108,6 +2282,19 @@ namespace UE::Learning
 		void Div(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs)
 		{
 			check(Lhs.GetChannelNum() == Rhs.GetChannelNum());
+
+			if (FrameRangeSet::Equal(Lhs.FrameRangeSet, Rhs.FrameRangeSet))
+			{
+				Out.FrameRangeSet = Lhs.FrameRangeSet;
+				Out.AttributeData.SetNumUninitialized({ Lhs.GetChannelNum(), Lhs.GetTotalFrameNum() });
+
+				Private::Div(
+					Out.GetAttributeData().Flatten(),
+					Lhs.GetAttributeData().Flatten(),
+					Rhs.GetAttributeData().Flatten());
+
+				return;
+			}
 
 			BinaryOp(Out, Lhs.GetChannelNum(), Lhs, Rhs, [](
 				FFrameAttribute& Out,
@@ -2425,6 +2612,18 @@ namespace UE::Learning
 						Private::ApproxAcosInplace(
 							InOut.GetChannelAttributeData(ChannelIdx));
 					}
+				});
+		}
+
+		void NormalizeInplace(FFrameAttribute& InOut)
+		{
+			InplaceOp(InOut, [](
+				FFrameAttribute& InOut,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::NormalizeInplace(InOut.GetAttributeData());
+
 				});
 		}
 

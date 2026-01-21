@@ -271,6 +271,9 @@ namespace UE::Learning
 		/** Compute the approximate acos of a frame attribute in place. */
 		UE_API void ApproxAcosInplace(FFrameAttribute& InOut);
 
+		/** Normalize the frame attribute in place. */
+		UE_API void NormalizeInplace(FFrameAttribute& InOut);
+
 		/** Repeats the first entry in the range across the rest of the range */
 		UE_API void RepeatFirstRangeEntryInplace(FFrameAttribute& InOut);
 
