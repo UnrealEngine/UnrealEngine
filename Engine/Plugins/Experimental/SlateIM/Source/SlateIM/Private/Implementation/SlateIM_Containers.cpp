@@ -321,8 +321,13 @@ namespace SlateIM
 	{
 		SlateIM::EndHorizontalStack();
 	}
-	
+
 	void BeginTable(const FTableViewStyle* InStyle, const FTableRowStyle* InRowStyle)
+	{
+		BeginTable({ .Style = InStyle, .RowStyle = InRowStyle });
+	}
+	
+	void BeginTable(const FTableParams& Params)
 	{
 		TSharedPtr<SImTableView> ContainerWidget;
 
@@ -331,21 +336,21 @@ namespace SlateIM
 			FWidgetScope<SImTableView> Scope;
 			ContainerWidget = Scope.GetWidget();
 			
-			Scope.HashData(InStyle);
+			Scope.HashData(Params.Style);
 
 			if (!ContainerWidget)
 			{
 				ContainerWidget = SNew(SImTableView)
-					.TreeViewStyle(InStyle)
-					.SelectionMode(ESelectionMode::None);
+					.TreeViewStyle(Params.Style)
+					.SelectionMode(Params.SelectionMode);
 				Scope.UpdateWidget(ContainerWidget);
 			}
 			else if (Scope.IsDataHashDirty())
 			{
-				ContainerWidget->SetStyle(InStyle);
+				ContainerWidget->SetStyle(Params.Style);
 			}
 
-			ContainerWidget->SetTableRowStyle(InRowStyle);
+			ContainerWidget->SetTableRowStyle(Params.RowStyle);
 			ContainerWidget->BeginTableUpdates();
 		}
 
@@ -550,7 +555,7 @@ namespace SlateIM
 		FSlateIMManager::Get().PopContainer<FSlateIMTableBody>();
 	}
 
-	bool NextTableCell()
+	bool NextTableCell(bool* bOutRowSelected)
 	{
 		SCOPED_NAMED_EVENT_TEXT("SlateIM::NextTableCell", FColorList::Goldenrod);
 
@@ -598,7 +603,14 @@ namespace SlateIM
 				Row = FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>();
 				ensure(Row);
 			}
-			
+
+			if (bOutRowSelected)
+			{
+				if (TSharedPtr<SImTableView> OwningTable = Row->GetOwningTable())
+				{
+					*bOutRowSelected = OwningTable->IsItemSelected(Row.ToSharedRef());
+				}
+			}			
 
 			// Default table cells to fill (NextHAlign might have been set by the user, so we check first) 
 			if (!FSlateIMManager::Get().NextHAlign.IsSet())
