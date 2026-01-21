@@ -1178,6 +1178,10 @@ class FDeferredLightPS : public FGlobalShader
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
 
+		if (!PermutationVector.Get<FUbershader>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
 		return FGlobalShader::ShouldPrecachePermutation(Parameters);
 	}
 
