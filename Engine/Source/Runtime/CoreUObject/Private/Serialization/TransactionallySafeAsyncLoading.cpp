@@ -539,14 +539,25 @@ private:
 			{
 				if (LoadedPackage.IsValid())
 				{
+					const FName NameWithoutNumber(LoadedPackage->GetFName(), 0);
+
 					// Skip trashed packages.
-					static FString TrashedPackage = FName(NAME_TrashedPackage).ToString();
-					if (LoadedPackage->GetFName().ToString().StartsWith(TrashedPackage))
+					const EName* const NameOrNull = NameWithoutNumber.ToEName();
+
+					if (NameOrNull && (*NameOrNull == NAME_TrashedPackage))
 					{
 						continue;
 					}
 
-					return LoadedPackage;
+					// Out of an abundance of caution we'll leave the old trashing logic in
+					// but ensure that it isn't actually hit for the time being.
+					static FString TrashedPackage = FName(NAME_TrashedPackage).ToString();
+					const bool bIsTrashedPackage = LoadedPackage->GetFName().ToString().StartsWith(TrashedPackage);
+
+					if (ensureMsgf(!bIsTrashedPackage, TEXT("Loaded package named '%s'"), *LoadedPackage->GetFName().ToString()))
+					{
+						return LoadedPackage;
+					}
 				}
 			}
 
@@ -598,8 +609,8 @@ private:
 
 				if (FMapPayload* const Payload = PackageCache.Find(PackagePathStr))
 				{
-					// If we are not retrying it means we've done a package load outside of a transaction, so we want to just forget all previous loaded packages,
-					// and start from a blank array.
+					// If we are not retrying it means we've done a package load outside of a transaction,
+					// so we want to just forget all previous loaded packages, and start from a blank array.
 					if (!AutoRTFM::IsRetrying())
 					{
 						Payload->LoadedPackages.Empty();
