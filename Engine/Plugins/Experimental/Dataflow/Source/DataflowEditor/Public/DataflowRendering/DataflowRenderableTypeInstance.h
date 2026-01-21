@@ -131,7 +131,7 @@ namespace UE::Dataflow
 
 		/** Find the first output of a specific match type and return its value - anytype version */
 		template <typename T UE_REQUIRES(std::is_base_of_v<FDataflowAnyType, T>)>
-		const T::FStorageType& GetOutputValueByType(const T::FStorageType& Default, FName Metadata = NAME_None) const
+		const typename T::FStorageType& GetOutputValueByType(const typename T::FStorageType& Default, FName Metadata = NAME_None) const
 		{
 			if (Node)
 			{
