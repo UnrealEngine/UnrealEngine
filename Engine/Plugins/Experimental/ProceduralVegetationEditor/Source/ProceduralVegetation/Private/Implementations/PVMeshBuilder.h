@@ -63,6 +63,12 @@ struct FPVMeshBuilderParams
 		))
 	int32 MaxMeshDivisions = 12;
 
+	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Add End Caps",
+		meta=(Tooltip=
+			"Toggles end caps at the end of each branch.\n\nWhen checked a spherical end cap will be added to the tip of each branch."
+		))
+	bool AddEndCaps = true;
+
 	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Reduction Accuracy",
 		meta=(ClampMin=1, ClampMax=15, UIMin=1, UIMax=15, Tooltip=
 			"Accuracy level for mesh reduction.\n\nControls how closely the simplified mesh follows the original. It specifies number of iterations that are used to evaluate the curve reduction path. The more number of iterations the more accurate the reduction will be at the cost of processing power."
