@@ -693,14 +693,21 @@ public:
 
 
 public:
-	//Test Controls really are new
+	// Returns true if NewControls differs from the last controls used to reconstruct (hash comparison).
 	UE_API bool IsDifferentThanLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls) const;
+
+	// Returns the cached hash of the last controls used to reconstruct. Used by ECS to detect
+	// when the section has been reconstructed since entities were imported (stale channel pointers).
+	uint32 GetLastControlsHash() const { return LastControlsHash; }
 
 private:
 	UE_API void StoreLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls);
-	//Last set of Controls used to reconstruct the channel proxies, used to make sure controls really changed if we want to reconstruct
-	//only care to check name and type
-	TArray<TPair<FName, ERigControlType>> LastControlsUsedToReconstruct;
+
+	// Computes a hash from an array of control elements (name + type).
+	static uint32 ComputeControlsHash(const TArray<FRigControlElement*>& Controls);
+
+	// Cached hash of the last controls used to reconstruct, updated by StoreLastControlsUsedToReconstruct.
+	uint32 LastControlsHash = 0;
 
 private:
 

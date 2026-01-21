@@ -1720,6 +1720,11 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 	AccumulatedValues.Compact();
 
 	// --------------------------------------------------------------------------------------------------------
+	// Check for parameter entities whose sections were reconstructed during rig binding
+	// (e.g., procedural rigs adding controls). Repair stale channels if possible or mark stale entities for reimport.
+	RepairOrInvalidateStaleParameterEntities();
+
+	// --------------------------------------------------------------------------------------------------------
 	// Process overlapping control rig parameter entities that animate the same parameter based on the group ID
 	{
 		FEntityTaskBuilder()
@@ -1818,6 +1823,216 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 	}
 }
 
+
+void UMovieSceneControlRigParameterEvaluatorSystem::RepairOrInvalidateStaleParameterEntities()
+{
+	using namespace UE::MovieScene;
+
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+	FControlRigComponentTypes* ControlRigComponents = FControlRigComponentTypes::Get();
+
+	// Collect entities that need to be unlinked (can't add/remove components during iteration)
+	TArray<FMovieSceneEntityID> EntitiesToUnlink;
+
+	// Iterate all control rig parameter entities and check if their section has been
+	// reconstructed since they were imported. This can happen when procedural rigs
+	// add controls during binding (in InitializeBaseRigComponent), which causes
+	// RecreateWithThisControlRig to be called, potentially invalidating channel pointers.
+	// We repair stale entities by updating their channel pointers directly.
+	FEntityTaskBuilder()
+	.ReadEntityIDs()
+	.Write(ControlRigComponents->ControlRigSource)
+	.WriteOptional(ControlRigComponents->SpaceChannel)
+	.WriteOptional(BuiltInComponents->BoolChannel)
+	.WriteOptional(BuiltInComponents->ByteChannel)
+	.WriteOptional(BuiltInComponents->IntegerChannel)
+	.WriteOptional(BuiltInComponents->FloatChannel[0])
+	.WriteOptional(BuiltInComponents->FloatChannel[1])
+	.WriteOptional(BuiltInComponents->FloatChannel[2])
+	.WriteOptional(BuiltInComponents->FloatChannel[3])
+	.WriteOptional(BuiltInComponents->FloatChannel[4])
+	.WriteOptional(BuiltInComponents->FloatChannel[5])
+	.WriteOptional(BuiltInComponents->FloatChannel[6])
+	.WriteOptional(BuiltInComponents->FloatChannel[7])
+	.WriteOptional(BuiltInComponents->FloatChannel[8])
+	.FilterAll({ ControlRigComponents->Tags.ControlRigParameter })
+	.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
+	.Iterate_PerEntity(&Linker->EntityManager,
+		[&EntitiesToUnlink](
+			FMovieSceneEntityID EntityID,
+			FControlRigSourceData& ControlRigSource,
+			const FMovieSceneControlRigSpaceChannel** SpaceChannel,
+			FSourceBoolChannel* BoolChannel,
+			FSourceByteChannel* ByteChannel,
+			FSourceIntegerChannel* IntegerChannel,
+			FSourceFloatChannel* FloatChannel0,
+			FSourceFloatChannel* FloatChannel1,
+			FSourceFloatChannel* FloatChannel2,
+			FSourceFloatChannel* FloatChannel3,
+			FSourceFloatChannel* FloatChannel4,
+			FSourceFloatChannel* FloatChannel5,
+			FSourceFloatChannel* FloatChannel6,
+			FSourceFloatChannel* FloatChannel7,
+			FSourceFloatChannel* FloatChannel8)
+		{
+			UMovieSceneControlRigParameterSection* Section = ControlRigSource.Section.Get();
+			if (!Section)
+			{
+				return;
+			}
+
+			uint32 CurrentHash = Section->GetLastControlsHash();
+			if (CurrentHash == ControlRigSource.ImportedControlsHash)
+			{
+				// Not stale, nothing to do
+				return;
+			}
+
+			// Section was reconstructed since this entity was imported - repair channel pointers
+			int32 EntityIndex = 0;
+			EControlRigEntityType EntityType;
+			DecodeControlRigEntityID(ControlRigSource.ImportedEntityID, EntityIndex, EntityType);
+
+			bool bFoundChannel = false;
+
+			switch (EntityType)
+			{
+			case EControlRigEntityType::Space:
+			{
+				TArray<FSpaceControlNameAndChannel>& SpaceChannels = Section->GetSpaceChannels();
+				if (SpaceChannel && EntityIndex < SpaceChannels.Num())
+				{
+					*SpaceChannel = &SpaceChannels[EntityIndex].SpaceCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::BoolParameter:
+			{
+				TArray<FBoolParameterNameAndCurve>& BoolParams = Section->GetBoolParameterNamesAndCurves();
+				if (BoolChannel && EntityIndex < BoolParams.Num())
+				{
+					BoolChannel->Source = &BoolParams[EntityIndex].ParameterCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::EnumParameter:
+			{
+				TArray<FEnumParameterNameAndCurve>& EnumParams = Section->GetEnumParameterNamesAndCurves();
+				if (ByteChannel && EntityIndex < EnumParams.Num())
+				{
+					ByteChannel->Source = &EnumParams[EntityIndex].ParameterCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::IntegerParameter:
+			{
+				TArray<FIntegerParameterNameAndCurve>& IntParams = Section->GetIntegerParameterNamesAndCurves();
+				if (IntegerChannel && EntityIndex < IntParams.Num())
+				{
+					IntegerChannel->Source = &IntParams[EntityIndex].ParameterCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::ScalarParameter:
+			{
+				TArray<FScalarParameterNameAndCurve>& ScalarParams = Section->GetScalarParameterNamesAndCurves();
+				if (FloatChannel0 && EntityIndex < ScalarParams.Num())
+				{
+					FloatChannel0->Source = &ScalarParams[EntityIndex].ParameterCurve;
+					ControlRigSource.ImportedControlsHash = CurrentHash;
+					bFoundChannel = true;
+				}
+				break;
+			}
+			case EControlRigEntityType::VectorParameter:
+			{
+				// Vector entities can be Vector2D or Vector3 based on index
+				TArray<FVector2DParameterNameAndCurves>& Vector2DParams = Section->GetVector2DParameterNamesAndCurves();
+				if (EntityIndex < Vector2DParams.Num())
+				{
+					if (FloatChannel0 && FloatChannel1)
+					{
+						FVector2DParameterNameAndCurves& Vec2D = Vector2DParams[EntityIndex];
+						FloatChannel0->Source = &Vec2D.XCurve;
+						FloatChannel1->Source = &Vec2D.YCurve;
+						ControlRigSource.ImportedControlsHash = CurrentHash;
+						bFoundChannel = true;
+					}
+				}
+				else
+				{
+					int32 VectorIndex = EntityIndex - Vector2DParams.Num();
+					TArray<FVectorParameterNameAndCurves>& VectorParams = Section->GetVectorParameterNamesAndCurves();
+					if (VectorIndex >= 0 && VectorIndex < VectorParams.Num())
+					{
+						if (FloatChannel0 && FloatChannel1 && FloatChannel2)
+						{
+							FVectorParameterNameAndCurves& Vec = VectorParams[VectorIndex];
+							FloatChannel0->Source = &Vec.XCurve;
+							FloatChannel1->Source = &Vec.YCurve;
+							FloatChannel2->Source = &Vec.ZCurve;
+							ControlRigSource.ImportedControlsHash = CurrentHash;
+							bFoundChannel = true;
+						}
+					}
+				}
+				break;
+			}
+			case EControlRigEntityType::TransformParameter:
+			{
+				TArray<FTransformParameterNameAndCurves>& TransformParams = Section->GetTransformParameterNamesAndCurves();
+				if (EntityIndex < TransformParams.Num())
+				{
+					if (FloatChannel0 && FloatChannel1 && FloatChannel2 &&
+						FloatChannel3 && FloatChannel4 && FloatChannel5 &&
+						FloatChannel6 && FloatChannel7 && FloatChannel8)
+					{
+						FTransformParameterNameAndCurves& Transform = TransformParams[EntityIndex];
+						FloatChannel0->Source = &Transform.Translation[0];
+						FloatChannel1->Source = &Transform.Translation[1];
+						FloatChannel2->Source = &Transform.Translation[2];
+						FloatChannel3->Source = &Transform.Rotation[0];
+						FloatChannel4->Source = &Transform.Rotation[1];
+						FloatChannel5->Source = &Transform.Rotation[2];
+						FloatChannel6->Source = &Transform.Scale[0];
+						FloatChannel7->Source = &Transform.Scale[1];
+						FloatChannel8->Source = &Transform.Scale[2];
+						ControlRigSource.ImportedControlsHash = CurrentHash;
+						bFoundChannel = true;
+					}
+				}
+				break;
+			}
+			default:
+				break;
+			}
+
+			if (!bFoundChannel)
+			{
+				// Channel no longer exists - collect for unlinking outside iteration
+				EntitiesToUnlink.Add(EntityID);
+			}
+		}
+	);
+
+	// Mark entities whose channels no longer exist for unlink
+	for (FMovieSceneEntityID EntityID : EntitiesToUnlink)
+	{
+		if (Linker->EntityManager.HasComponent(EntityID, BuiltInComponents->Tags.NeedsLink))
+		{
+			Linker->EntityManager.RemoveComponent(EntityID, BuiltInComponents->Tags.NeedsLink);
+		}
+		Linker->EntityManager.AddComponent(EntityID, BuiltInComponents->Tags.NeedsUnlink);
+	}
+}
 
 void UMovieSceneControlRigParameterEvaluatorSystem::OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler)
 {

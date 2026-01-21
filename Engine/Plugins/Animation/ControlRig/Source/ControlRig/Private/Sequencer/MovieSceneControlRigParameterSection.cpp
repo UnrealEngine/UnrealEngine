@@ -84,31 +84,6 @@ namespace UE::MovieScene
 		return Type != EControlRigControlType::Num && IndexWithinControl != INDEX_NONE;
 	}
 
-	enum class EControlRigEntityType : uint8
-	{
-		Base,
-		Space,
-		BoolParameter,
-		EnumParameter,
-		IntegerParameter,
-		ScalarParameter,
-		VectorParameter,
-		TransformParameter,
-	};
-
-	/* Entity IDs are an encoded type and index, with the upper 8 bits being the type, and the lower 24 bits as the index */
-	uint32 EncodeControlRigEntityID(int32 InIndex, EControlRigEntityType InType)
-	{
-		check(InIndex >= 0 && InIndex < int32(0x00FFFFFF));
-		return static_cast<uint32>(InIndex) | (uint32(InType) << 24);
-	}
-	void DecodeControlRigEntityID(uint32 InEntityID, int32& OutIndex, EControlRigEntityType& OutType)
-	{
-		// Mask out the type to get the index
-		OutIndex = static_cast<int32>(InEntityID & 0x00FFFFFF);
-		OutType = (EControlRigEntityType)(InEntityID >> 24);
-	}
-
 } // namespace UE::MovieScene
 
 #if WITH_EDITOR
@@ -2037,35 +2012,28 @@ const TArray< FSpaceControlNameAndChannel>& UMovieSceneControlRigParameterSectio
 	return SpaceChannels;
 }
 
-bool UMovieSceneControlRigParameterSection::IsDifferentThanLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls) const
+uint32 UMovieSceneControlRigParameterSection::ComputeControlsHash(const TArray<FRigControlElement*>& Controls)
 {
-	if (NewControls.Num() != LastControlsUsedToReconstruct.Num())
+	uint32 Hash = GetTypeHash(Controls.Num());
+	for (const FRigControlElement* Control : Controls)
 	{
-		return true;
-	}
-	for (int32 Index = 0; Index < LastControlsUsedToReconstruct.Num(); ++Index)
-	{
-		//for the channel proxy we really just care about name and type, and if any are nullptr's
-		if (LastControlsUsedToReconstruct[Index].Key != NewControls[Index]->GetFName() ||
-			LastControlsUsedToReconstruct[Index].Value != NewControls[Index]->Settings.ControlType)
+		if (Control)
 		{
-			return true;
+			Hash = HashCombine(Hash, GetTypeHash(Control->GetFName()));
+			Hash = HashCombine(Hash, GetTypeHash(static_cast<uint8>(Control->Settings.ControlType)));
 		}
 	}
-	return false;
+	return Hash;
+}
+
+bool UMovieSceneControlRigParameterSection::IsDifferentThanLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls) const
+{
+	return ComputeControlsHash(NewControls) != LastControlsHash;
 }
 
 void UMovieSceneControlRigParameterSection::StoreLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls)
 {
-	LastControlsUsedToReconstruct.SetNum(NewControls.Num());
-	for (int32 Index = 0; Index < LastControlsUsedToReconstruct.Num(); ++Index)
-	{
-		if (NewControls[Index])
-		{
-			LastControlsUsedToReconstruct[Index].Key = NewControls[Index]->GetFName();
-			LastControlsUsedToReconstruct[Index].Value = NewControls[Index]->Settings.ControlType;
-		}
-	}
+	LastControlsHash = ComputeControlsHash(NewControls);
 }
 
 void UMovieSceneControlRigParameterSection::ReconstructChannelProxy()
@@ -4858,6 +4826,9 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 	FGuid ObjectBindingID = Params.GetObjectBindingID();
 	FControlRigSourceData ControlRigSource;
 	ControlRigSource.Track = GetTypedOuter<UMovieSceneControlRigParameterTrack>();
+	ControlRigSource.Section = const_cast<UMovieSceneControlRigParameterSection*>(this);
+	ControlRigSource.ImportedControlsHash = GetLastControlsHash();
+	ControlRigSource.ImportedEntityID = Params.EntityID;
 
 	if (!ensure(ControlRigSource.Track))
 	{

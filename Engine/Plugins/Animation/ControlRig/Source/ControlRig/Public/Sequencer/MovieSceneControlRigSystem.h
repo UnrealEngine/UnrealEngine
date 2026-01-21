@@ -212,6 +212,14 @@ private:
 		TMap<UControlRig*, UE::MovieScene::FBaseControlRigEvalData*>& OutBaseComponentTracker
 	);
 
+	/**
+	 * Checks for parameter entities whose sections have been reconstructed since import
+	 * (due to procedural rigs adding controls during binding). Repairs stale entities by
+	 * updating their channel pointers to the newly-allocated arrays. If a channel no longer
+	 * exists, marks the entity with NeedsUnlink so it is removed.
+	 */
+	void RepairOrInvalidateStaleParameterEntities();
+
 private:
 
 	/**
