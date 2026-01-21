@@ -69,7 +69,7 @@ private:
 
 	TSharedPtr<UE::Editor::DataStorage::STedsTableViewer> ClassesTableViewer;
 
-	TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowQueryResultsNode> ReferenceQueryResultsNode;
+	TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode> ReferenceQueryResultsNode;
 
 	TSharedPtr<SInstanceDataObjectFixupTool> DiffView;
 };
