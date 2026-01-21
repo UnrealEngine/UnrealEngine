@@ -334,6 +334,7 @@ namespace UE
 } // namespace UE
 
 const FName FSequencer::SelectionDrawerId = TEXT("SelectionDetails");
+const FName FSequencer::SelectionDetailsTabId = TEXT("SequencerSelectionDetails");
 bool FSequencer::bSelectionLimited = false;
 
 void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
@@ -775,13 +776,14 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	{
 		FSidebarDrawerConfig DetailsDrawer;
 		DetailsDrawer.UniqueId = SelectionDrawerId;
+		DetailsDrawer.SortOrder = 0.f;
 		DetailsDrawer.ButtonText = LOCTEXT("SelectionDetailsPanelLabel", "Selection");
 		DetailsDrawer.ToolTipText = TAttribute<FText>::CreateSP(this, &FSequencer::GetSidebarSelectionDrawerToolTipText);
 		DetailsDrawer.Icon = FAppStyle::GetBrush(TEXT("EditorPreferences.TabIcon"));
 		DetailsDrawer.InitialState = Settings->GetSidebarState().FindOrAddDrawerState(SelectionDrawerId);
 		RegisterDrawer(MoveTemp(DetailsDrawer));
 
-		RegisterDrawerSection(SelectionDrawerId, MakeShared<FSequencerSelectionDrawer>(SharedThisRef));
+		SequencerWidget->SetSelectionDetailsPoppedOut(Settings->IsSelectionDetailsPoppedOut());
 	}
 }
 
@@ -12167,6 +12169,12 @@ void FSequencer::BindCommands()
 			FExecuteAction::CreateSP(this, &FSequencer::ToggleSidebar),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateSP(this, &FSequencer::IsSidebarVisible));
+
+		SequencerCommandBindings->MapAction(
+			Commands.ToggleSelectionDetailsPoppedOut,
+			FExecuteAction::CreateSP(this, &FSequencer::ToggleSelectionDetailsPoppedOut),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FSequencer::IsSelectionDetailsPoppedOut));
 	}
 
 	SequencerCommandBindings->MapAction(
@@ -12865,7 +12873,7 @@ void FSequencer::ToggleSidebar()
 {
 	if (SequencerWidget.IsValid())
 	{
-		return SequencerWidget->ToggleSidebarVisible();
+		SequencerWidget->ToggleSidebarVisible();
 	}
 }
 
@@ -12874,11 +12882,32 @@ bool FSequencer::IsSidebarVisible() const
 	return SequencerWidget.IsValid() ? SequencerWidget->IsSidebarVisible() : false;
 }
 
+void FSequencer::ToggleSelectionDetailsPoppedOut()
+{
+	if (SequencerWidget.IsValid())
+	{
+		SequencerWidget->ToggleSelectionDetailsPoppedOut();
+	}
+}
+
 void FSequencer::ToggleSidebarSelectionDrawer()
 {
 	if (SequencerWidget.IsValid())
 	{
 		SequencerWidget->ToggleSidebarSelectionDrawerOpen();
+	}
+}
+
+bool FSequencer::IsSelectionDetailsPoppedOut() const
+{
+	return SequencerWidget.IsValid() ? SequencerWidget->IsSelectionDetailsPoppedOut() : false;
+}
+
+void FSequencer::SetSelectionDetailsPoppedOut(const bool bInPoppedOut)
+{
+	if (SequencerWidget.IsValid())
+	{
+		SequencerWidget->SetSelectionDetailsPoppedOut(bInPoppedOut);
 	}
 }
 

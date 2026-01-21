@@ -84,6 +84,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	AssetBrowserHeight = 300.f;
 	bFilterBarVisible = true;
 	bNavigationToolVisible = false;
+	bSelectionDetailsPoppedOut = false;
 
 	SectionColorTints.Add(FColor(88, 102, 142, 255)); // blue
 	SectionColorTints.Add(FColor(99, 137, 132, 255)); // blue-green
@@ -1309,6 +1310,15 @@ void USequencerSettings::SetNavigationToolVisible(const bool bInVisible)
 	if (bNavigationToolVisible != bInVisible)
 	{
 		bNavigationToolVisible = bInVisible;
+		SaveConfig();
+	}
+}
+
+void USequencerSettings::SetSelectionDetailsPoppedOut(const bool bInPoppedOut)
+{
+	if (bSelectionDetailsPoppedOut != bInPoppedOut)
+	{
+		bSelectionDetailsPoppedOut = bInPoppedOut;
 		SaveConfig();
 	}
 }

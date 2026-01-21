@@ -125,6 +125,7 @@ class FSequencer final
 
 public:
 	SEQUENCER_API static const FName SelectionDrawerId;
+	SEQUENCER_API static const FName SelectionDetailsTabId;
 
 	/** Constructor */
 	FSequencer();
@@ -1266,6 +1267,15 @@ public:
 
 	/** @return True if the Sequencer sidebar is currently visible. */
 	bool IsSidebarVisible() const;
+
+	/** Toggles the state of the Sequencer selection details between docked in the Sequencer tab and being popped out to its own tab window. */
+	void ToggleSelectionDetailsPoppedOut();
+
+	/** @return True if the Sequencer selection details are currently popped out to its own tab window. */
+	bool IsSelectionDetailsPoppedOut() const;
+
+	/** Set the popped out state of the selection details in the Sequencer tab. */
+	void SetSelectionDetailsPoppedOut(const bool bInPoppedOut);
 
 	/** Toggles the sidebar "Selection" drawer open or closed. */
 	void ToggleSidebarSelectionDrawer();

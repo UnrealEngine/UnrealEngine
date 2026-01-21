@@ -587,6 +587,11 @@ public:
 	/** Sets the visibility of the Sequence Navigator */
 	UE_API void SetNavigationToolVisible(const bool bInVisible);
 
+	/** @return True if the selection details are popped out from the Sequencer tab to their own tab */
+	UE_API bool IsSelectionDetailsPoppedOut() const { return bSelectionDetailsPoppedOut; }
+	/** Sets the popped out state of the selection details in the Sequencer tab */
+	UE_API void SetSelectionDetailsPoppedOut(const bool bInPoppedOut);
+
 protected:
 
 	/** The auto change mode (auto-key, auto-track or none). */
@@ -941,6 +946,10 @@ protected:
 	/** Last saved visibility of the Sequence Navigator to restore after closed */
 	UPROPERTY(config, EditAnywhere, Category = General, meta = (DisplayName = "Sequence Navigator Visible"))
 	bool bNavigationToolVisible;
+
+	/** Last saved popped out state of the selection details */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bSelectionDetailsPoppedOut;
 
 	UFUNCTION()
 	static UE_API bool ShouldShowThumbnailCaptureSettings();

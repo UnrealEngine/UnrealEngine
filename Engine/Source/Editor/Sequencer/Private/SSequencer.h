@@ -29,6 +29,7 @@ class FFolderDragDropOp;
 class FAssetDragDropOp;
 class FClassDragDropOp;
 class FMovieSceneClipboard;
+class FSequencerSelectionDrawer;
 class FSequencerTimeSliderController;
 class FSequencerTrackFilter;
 class FSequencerViewOptionsMenu;
@@ -684,6 +685,15 @@ public:
 	/** Toggle the visibility of the sidebar. */
 	void ToggleSidebarVisible();
 
+	/** @return True if the selection details are popped out of the Sequencer tab to its own tab window. */
+	bool IsSelectionDetailsPoppedOut() const;
+
+	/** Set the popped out state of the selection details in the Sequencer tab. */
+	void SetSelectionDetailsPoppedOut(const bool bInPoppedOut);
+
+	/** Toggle the popped out state of the selection details in the Sequencer tab. */
+	void ToggleSelectionDetailsPoppedOut();
+
 	/** Toggles the sidebar "Selection" drawer open or closed. */
 	void ToggleSidebarSelectionDrawerOpen();
 
@@ -718,6 +728,16 @@ private:
 	void OnFilterBarStateChanged(const bool bInIsVisible, const EFilterBarLayout InNewLayout);
 
 	void OnTrackFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter);
+
+	TSharedPtr<FTabManager> GetTabManager() const;
+
+	void RegisterSelectionDetailsTab();
+	void UnregisterSelectionDetailsTab();
+
+	TSharedRef<SDockTab> SpawnSelectionDetailsTab(const FSpawnTabArgs& InArgs);
+	void CloseSelectionDetailsTab();
+
+	FText GetSidebarSelectionDrawerToolTipText() const;
 
 	/** This is the main container widget for the Sequencer (minus the toolbar). This is the parent of
 	 * the GridPanel widget below and is used to rebuild content when the sidebar is added/removed. */
@@ -893,6 +913,8 @@ private:
 
 	TSharedPtr<SSidebarContainer> SidebarContainer;
 	TSharedPtr<SSidebar> DetailsSidebar;
+
+	TSharedPtr<FSequencerSelectionDrawer> SelectionDetailsDrawer;
 
 	TSharedPtr<SSequencerFilterBar> FilterBarWidget;
 	TSharedPtr<SComboButton> FilterComboButtonWidget;

@@ -58,6 +58,11 @@ public class Sequencer : ModuleRules
 				}
 			);
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("WorkspaceMenuStructure");
+		}
+
 		CircularlyReferencedDependentModules.AddRange(
 			new string[] {
 				"ViewportInteraction",

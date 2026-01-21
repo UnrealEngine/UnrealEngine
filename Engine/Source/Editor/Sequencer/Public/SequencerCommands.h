@@ -486,6 +486,9 @@ public:
 	/** Toggles the visibility of the Sequencer sidebar */
 	TSharedPtr< FUICommandInfo > ToggleSidebarVisible;
 
+	/** Toggles the state of the Sequencer selection details between docked in the Sequencer tab and being popped out to its own tab window */
+	TSharedPtr< FUICommandInfo > ToggleSelectionDetailsPoppedOut;
+
 	/** Toggles the sidebar "Selection" drawer open or closed */
 	TSharedPtr< FUICommandInfo > ToggleSidebarSelectionDrawerOpen;
 

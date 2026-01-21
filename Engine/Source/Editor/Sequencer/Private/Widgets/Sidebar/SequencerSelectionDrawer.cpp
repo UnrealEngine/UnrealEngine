@@ -106,11 +106,7 @@ FSequencerSelectionDrawer::FSequencerSelectionDrawer(const TWeakPtr<FSequencer>&
 
 FSequencerSelectionDrawer::~FSequencerSelectionDrawer()
 {
-	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
-	{
-		Sequencer->OnActorAddedToSequencer().RemoveAll(this);
-		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);
-	}
+	UnbindEvents();
 }
 
 FName FSequencerSelectionDrawer::GetUniqueId() const
@@ -130,36 +126,9 @@ FText FSequencerSelectionDrawer::GetSectionDisplayText() const
 
 TSharedRef<SWidget> FSequencerSelectionDrawer::CreateContentWidget()
 {
-	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
-	{
-		Sequencer->OnActorAddedToSequencer().AddLambda([this](AActor* InActor, const FGuid InGuid)
-			{
-				OnSequencerSelectionChanged();
-			});
+	BindEvents();
 
-		Sequencer->OnMovieSceneDataChanged().AddLambda([this](const EMovieSceneDataChangeType InChangeType)
-			{
-				// Update when a channel is overriden with a curve extension
-				if (InChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemsChanged)
-				{
-					OnSequencerSelectionChanged();
-				}
-			});
-
-		Sequencer->OnCloseEvent().AddLambda([this](const TSharedRef<ISequencer> InSequencer)
-			{
-				ResetContent();
-			});
-
-		if (const TSharedPtr<FSequencerSelection> SequencerSelection = Private::GetSelection(*Sequencer.Get()))
-		{
-			SequencerSelection->OnChanged.AddSP(this, &FSequencerSelectionDrawer::OnSequencerSelectionChanged);
-
-			OnSequencerSelectionChanged();
-		}
-	}
-
-	return SNew(SScrollBox)
+	const TSharedRef<SScrollBox> OutWidget = SNew(SScrollBox)
 		+ SScrollBox::Slot()
 		[
 			SNew(SBorder)
@@ -174,11 +143,73 @@ TSharedRef<SWidget> FSequencerSelectionDrawer::CreateContentWidget()
 				]
 			]
 		];
+
+	OnSequencerSelectionChanged();
+
+	return OutWidget;
+}
+
+void FSequencerSelectionDrawer::BindEvents()
+{
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	UnbindEvents();
+
+	ActorAddedToSequencerDelegate = Sequencer->OnActorAddedToSequencer().AddLambda([this](AActor* InActor, const FGuid InGuid)
+		{
+			OnSequencerSelectionChanged();
+		});
+
+	MovieSceneDataChangedDelegate = Sequencer->OnMovieSceneDataChanged().AddLambda([this](const EMovieSceneDataChangeType InChangeType)
+		{
+			// Update when a channel is overriden with a curve extension
+			if (InChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemsChanged)
+			{
+				OnSequencerSelectionChanged();
+			}
+		});
+
+	if (const TSharedPtr<FSequencerSelection> SequencerSelection = Private::GetSelection(*Sequencer.Get()))
+	{
+		SequencerSelection->OnChanged.AddSP(this, &FSequencerSelectionDrawer::OnSequencerSelectionChanged);
+	}
+}
+
+void FSequencerSelectionDrawer::UnbindEvents()
+{
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	if (ActorAddedToSequencerDelegate.IsValid())
+	{
+		Sequencer->OnActorAddedToSequencer().Remove(ActorAddedToSequencerDelegate);
+		ActorAddedToSequencerDelegate.Reset();
+	}
+	if (MovieSceneDataChangedDelegate.IsValid())
+	{
+		Sequencer->OnMovieSceneDataChanged().Remove(MovieSceneDataChangedDelegate);
+		MovieSceneDataChangedDelegate.Reset();
+	}
+
+	if (const TSharedPtr<FSequencerSelection> SequencerSelection = Private::GetSelection(*Sequencer.Get()))
+	{
+		SequencerSelection->OnChanged.RemoveAll(this);
+	}
 }
 
 void FSequencerSelectionDrawer::ResetContent()
 {
-	ContentBox->ClearChildren();
+	if (ContentBox.IsValid())
+	{
+		ContentBox->ClearChildren();
+	}
 
 	CurveChannelExtension.Reset();
 
@@ -187,7 +218,7 @@ void FSequencerSelectionDrawer::ResetContent()
 
 void FSequencerSelectionDrawer::OnSequencerSelectionChanged()
 {
-	if (!ContentBox.IsValid())
+	if (!ContentBox.IsValid() || !GEditor)
 	{
 		return;
 	}
@@ -199,9 +230,13 @@ void FSequencerSelectionDrawer::OnSequencerSelectionChanged()
 
 	bWaitingToHandleSelectionChanged = true;
 
-	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
+	const TWeakPtr<FSequencerSelectionDrawer> ThisWeak = SharedThis(this);
+	GEditor->GetTimerManager()->SetTimerForNextTick([ThisWeak]()
 		{
-			UpdateFromSelectionNextFrame();
+			if (const TSharedPtr<FSequencerSelectionDrawer> This = ThisWeak.Pin())
+			{
+				This->UpdateFromSelectionNextFrame();
+			}
 		});
 }
 
@@ -227,54 +262,67 @@ void FSequencerSelectionDrawer::UpdateFromSelectionNextFrame()
 
 	auto AddToContent = [this](const TSharedRef<SWidget>& InWidget)
 		{
-			ContentBox->AddSlot()
-				.AutoHeight()
-				[
-					InWidget
-				];
+			if (ContentBox.IsValid())
+			{
+				ContentBox->AddSlot()
+					.AutoHeight()
+					[
+						InWidget
+					];
+			}
 		};
 
-	const ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
-	const TSharedPtr<FExtensibilityManager> SidebarExtensibilityManager = SequencerModule.GetSidebarExtensibilityManager();
-
-	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/false
-		, Sequencer->GetCommandBindings()
-		, SidebarExtensibilityManager->GetAllExtenders()
-		, /*bInCloseSelfOnly=*/true, &FCoreStyle::Get(), /*bInSearchable=*/true, TEXT("Sequencer.Sidebar"));
-
-	/**
-	 * Selection details display order preference:
-	 *  1) Key items
-	 *  2) Track area items (if no key selected)
-	 *  3) Outliner items (if no key or track area selected)
-	 *  4) Marked frames
-	 */
-
-	// 1) Key items
-	BuildKeySelectionDetails(SelectionRef, MenuBuilder);
-
-	// Early out for key selections
-	const bool bIsKeySelected = SequencerSelection->KeySelection.Num() > 0;
-	if (bIsKeySelected)
+	if (SelectionRef->Outliner.Num() > 0
+		|| SelectionRef->TrackArea.Num() > 0
+		|| SelectionRef->KeySelection.Num() > 0
+		|| SelectionRef->MarkedFrames.Num() > 0)
 	{
+		const ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
+		const TSharedPtr<FExtensibilityManager> SidebarExtensibilityManager = SequencerModule.GetSidebarExtensibilityManager();
+
+		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/false
+			, Sequencer->GetCommandBindings()
+			, SidebarExtensibilityManager->GetAllExtenders()
+			, /*bInCloseSelfOnly=*/true, &FCoreStyle::Get(), /*bInSearchable=*/true, TEXT("Sequencer.Sidebar"));
+
+		/**
+		 * Selection details display order preference:
+		 *  1) Key items
+		 *  2) Track area items (if no key selected)
+		 *  3) Outliner items (if no key or track area selected)
+		 *  4) Marked frames
+		 */
+
+		// 1) Key items
+		BuildKeySelectionDetails(SelectionRef, MenuBuilder);
+
+		// Early out for key selections
+		const bool bIsKeySelected = SequencerSelection->KeySelection.Num() > 0;
+		if (bIsKeySelected)
+		{
+			AddToContent(MenuBuilder.MakeWidget());
+			return;
+		}
+
+		// 2) Track area items
+		BuildTrackAreaDetails(SelectionRef, MenuBuilder);
+
+		// 3) Outliner items
+		const bool bIsTrackAreaSelected = SequencerSelection->TrackArea.Num() > 0;
+		if (!bIsTrackAreaSelected)
+		{
+			BuildOutlinerDetails(SelectionRef, MenuBuilder);
+		}
+
+		// 4) Marked frames
+		BuildMarkedFrameDetails(SelectionRef, MenuBuilder);
+
 		AddToContent(MenuBuilder.MakeWidget());
-		return;
 	}
-
-	// 2) Track area items
-	BuildTrackAreaDetails(SelectionRef, MenuBuilder);
-
-	// 3) Outliner items
-	const bool bIsTrackAreaSelected = SequencerSelection->TrackArea.Num() > 0;
-	if (!bIsTrackAreaSelected)
+	else
 	{
-		BuildOutlinerDetails(SelectionRef, MenuBuilder);
+		AddToContent(CreateNoSelectionHintText());
 	}
-
-	// 4) Marked frames
-	BuildMarkedFrameDetails(SelectionRef, MenuBuilder);
-
-	AddToContent(MenuBuilder.MakeWidget());
 }
 
 void FSequencerSelectionDrawer::BuildKeySelectionDetails(const TSharedRef<FSequencerSelection>& InSelection, FMenuBuilder& MenuBuilder)

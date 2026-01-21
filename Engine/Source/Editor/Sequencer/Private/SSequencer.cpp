@@ -149,6 +149,10 @@
 #include "MVVM/Extensions/ITopTimeSliderOverlayExtension.h"
 #include "MVVM/Extensions/ITrackAreaOverlayExtension.h"
 #include "Settings/EditorExperimentalSettings.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Sidebar/SequencerSelectionDrawer.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
@@ -504,6 +508,7 @@ TSharedRef<SWidget> SSequencer::ConstructSidebarContent()
 			SidebarContainer = SNew(SSidebarContainer);
 
 			DetailsSidebar = SNew(SSidebar, SidebarContainer.ToSharedRef())
+				.Visibility(EVisibility::SelfHitTestInvisible)
 				.TabLocation(ESidebarTabLocation::Right)
 				.InitialDrawerSize(SidebarState.GetDrawerSize())
 				.OnStateChanged(this, &SSequencer::OnSidebarStateChanged)
@@ -511,6 +516,8 @@ TSharedRef<SWidget> SSequencer::ConstructSidebarContent()
 					{
 						return FilterBarSplitterContainer.ToSharedRef();
 					}));
+
+			SelectionDetailsDrawer = MakeShared<FSequencerSelectionDrawer>(GetSequencer());
 		}
 
 		SidebarContainer->RebuildSidebar(DetailsSidebar.ToSharedRef(), SidebarState);
@@ -518,6 +525,8 @@ TSharedRef<SWidget> SSequencer::ConstructSidebarContent()
 	else
 	{
 		DetailsSidebar.Reset();
+		SidebarContainer.Reset();
+		SelectionDetailsDrawer.Reset();
 	}
 	
 	RebuildFilterBarContent();
@@ -1962,11 +1971,16 @@ TSharedRef<SWidget> SSequencer::MakeViewMenu(const FToolMenuContext& InContext)
 
 void SSequencer::PopulateViewOptionMenu(UToolMenu* InToolMenu)
 {
-	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
-	
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
 	if (Sequencer->GetHostCapabilities().bSupportsSidebar)
 	{
-		InToolMenu->AddMenuEntry("Sidebar", FToolMenuEntry::InitMenuEntry(FSequencerCommands::Get().ToggleSidebarVisible));
+		InToolMenu->AddMenuEntry(TEXT("SidebarVisible"), FToolMenuEntry::InitMenuEntry(FSequencerCommands::Get().ToggleSidebarVisible));
+		InToolMenu->AddMenuEntry(TEXT("SelectionDetailsPoppedOut"), FToolMenuEntry::InitMenuEntry(FSequencerCommands::Get().ToggleSelectionDetailsPoppedOut));
 	}
 
 	if (Sequencer->IsLevelEditorSequencer())
@@ -2654,6 +2668,10 @@ SSequencer::~SSequencer()
 
 	// Ensure the FilterBarWidget destructor is called
 	FilterBarSplitterContainer->SetContent(SNullWidget::NullWidget);
+
+	CloseSelectionDetailsTab();
+
+	UnregisterSelectionDetailsTab();
 }
 
 void SSequencer::RegisterActiveTimerForPlayback()
@@ -4080,8 +4098,7 @@ bool SSequencer::UnregisterDrawerSection(const FName InDrawerId, const FName InS
 
 void SSequencer::OnSidebarStateChanged(const FSidebarState& InNewState)
 {
-	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (IsValid(SequencerSettings))
+	if (USequencerSettings* const SequencerSettings = GetSequencerSettings())
 	{
 		SequencerSettings->SetSidebarState(InNewState);
 	}
@@ -4089,8 +4106,7 @@ void SSequencer::OnSidebarStateChanged(const FSidebarState& InNewState)
 
 bool SSequencer::IsSidebarVisible() const
 {
-	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (IsValid(SequencerSettings))
+	if (USequencerSettings* const SequencerSettings = GetSequencerSettings())
 	{
 		return SequencerSettings->GetSidebarState().IsVisible();
 	}
@@ -4100,7 +4116,7 @@ bool SSequencer::IsSidebarVisible() const
 void SSequencer::SetSidebarVisible(const bool bInVisible)
 {
 	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return;
 	}
@@ -4115,6 +4131,69 @@ void SSequencer::SetSidebarVisible(const bool bInVisible)
 void SSequencer::ToggleSidebarVisible()
 {
 	SetSidebarVisible(!IsSidebarVisible());
+}
+
+bool SSequencer::IsSelectionDetailsPoppedOut() const
+{
+	if (USequencerSettings* const SequencerSettings = GetSequencerSettings())
+	{
+		return SequencerSettings->IsSelectionDetailsPoppedOut();
+	}
+	return false;
+}
+
+void SSequencer::SetSelectionDetailsPoppedOut(const bool bInPoppedOut)
+{
+	const TSharedPtr<FTabManager> TabManager = GetTabManager();
+	if (!TabManager.IsValid())
+	{
+		return;
+	}
+
+	USequencerSettings* const SequencerSettings = GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return;
+	}
+
+	SequencerSettings->SetSelectionDetailsPoppedOut(bInPoppedOut);
+
+	if (bInPoppedOut)
+	{
+		RegisterSelectionDetailsTab();
+
+		// Only proceed with unregistering the drawer if the tab was successfully created
+		if (TabManager->TryInvokeTab(FSequencer::SelectionDetailsTabId).IsValid())
+		{
+			SequencerSettings->SetSelectionDetailsPoppedOut(true);
+
+			if (DetailsSidebar.IsValid() && DetailsSidebar->IsDrawerDocked(FSequencer::SelectionDrawerId))
+			{
+				DetailsSidebar->SetDrawerDocked(FSequencer::SelectionDrawerId, false);
+			}
+
+			UnregisterDrawerSection(FSequencer::SelectionDrawerId, FSequencerSelectionDrawer::UniqueId);
+		}
+	}
+	else
+	{
+		if (const TSharedPtr<SDockTab> ExistingTab = TabManager->FindExistingLiveTab(FSequencer::SelectionDetailsTabId))
+		{
+			ExistingTab->RequestCloseTab();
+		}
+
+		UnregisterSelectionDetailsTab();
+
+		if (SelectionDetailsDrawer.IsValid())
+		{
+			RegisterDrawerSection(FSequencer::SelectionDrawerId, SelectionDetailsDrawer);
+		}
+	}
+}
+
+void SSequencer::ToggleSelectionDetailsPoppedOut()
+{
+	SetSelectionDetailsPoppedOut(!IsSelectionDetailsPoppedOut());
 }
 
 void SSequencer::ToggleSidebarSelectionDrawerOpen()
@@ -4298,6 +4377,117 @@ void SSequencer::RebuildSearchAndFilterRow()
 				];
 		}
 	}
+}
+
+TSharedPtr<FTabManager> SSequencer::GetTabManager() const
+{
+	if (const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin())
+	{
+		if (const TSharedPtr<IToolkitHost> ToolkitHost = Sequencer->GetToolkitHost())
+		{
+			return ToolkitHost->GetTabManager();
+		}
+	}
+	return nullptr;
+}
+
+void SSequencer::RegisterSelectionDetailsTab()
+{
+	const TSharedPtr<FTabManager> TabManager = GetTabManager();
+	if (!TabManager.IsValid() || TabManager->HasTabSpawner(FSequencer::SelectionDetailsTabId))
+	{
+		return;
+	}
+
+	TabManager->RegisterTabSpawner(FSequencer::SelectionDetailsTabId
+		, FOnSpawnTab::CreateSP(this, &SSequencer::SpawnSelectionDetailsTab))
+			.SetDisplayName(LOCTEXT("SequencerSelectionDetailsDisplayName", "Sequencer Details"))
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Details")))
+			.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCinematicsCategory());
+}
+
+void SSequencer::UnregisterSelectionDetailsTab()
+{
+	if (const TSharedPtr<FTabManager> TabManager = GetTabManager())
+	{
+		TabManager->UnregisterTabSpawner(FSequencer::SelectionDetailsTabId);
+	}
+}
+
+TSharedRef<SDockTab> SSequencer::SpawnSelectionDetailsTab(const FSpawnTabArgs& InArgs)
+{
+	const TWeakPtr<SSequencer> WeakSequencerWidget = SharedThis(this);
+
+	const TSharedRef<SDockTab> ToolTab = SNew(SDockTab)
+		.TabRole(ETabRole::NomadTab)
+		.ShouldAutosize(false)
+		.OnTabClosed_Lambda([WeakSequencerWidget](const TSharedRef<SDockTab> InDockTab)
+			{
+				const TSharedPtr<SSequencer> SequencerWidget = WeakSequencerWidget.Pin();
+				if (!SequencerWidget.IsValid())
+				{
+					return;
+				}
+
+				if (USequencerSettings* const SequencerSettings = SequencerWidget->GetSequencerSettings())
+				{
+					SequencerSettings->SetSelectionDetailsPoppedOut(false);
+				}
+
+				SequencerWidget->UnregisterSelectionDetailsTab();
+
+				if (ensure(SequencerWidget->SelectionDetailsDrawer.IsValid()))
+				{
+					SequencerWidget->RegisterDrawerSection(FSequencer::SelectionDrawerId, SequencerWidget->SelectionDetailsDrawer);
+				}
+			})
+		[
+			SelectionDetailsDrawer.IsValid() ? SelectionDetailsDrawer->CreateContentWidget() : SNullWidget::NullWidget
+		];
+
+	return ToolTab;
+}
+
+void SSequencer::CloseSelectionDetailsTab()
+{
+	if (const TSharedPtr<FTabManager> TabManager = GetTabManager())
+	{
+		if (const TSharedPtr<SDockTab> ExistingTab = TabManager->FindExistingLiveTab(FSequencer::SelectionDetailsTabId))
+		{
+			ExistingTab->RequestCloseTab();
+		}
+	}
+}
+
+FText SSequencer::GetSidebarSelectionDrawerToolTipText() const
+{
+	const TSharedRef<const FInputChord> DrawerOpenActiveChord = FSequencerCommands::Get().ToggleSidebarSelectionDrawerOpen->GetFirstValidChord();
+	const TSharedRef<const FInputChord> DrawerDockActiveChord = FSequencerCommands::Get().ToggleSidebarDrawerDock->GetFirstValidChord();
+
+	FText ToolTipText = LOCTEXT("SelectionDetailsPanelTooltip", "Open Sequencer selection details panel.");
+
+	if (DrawerOpenActiveChord->IsValidChord() || DrawerDockActiveChord->IsValidChord())
+	{
+		ToolTipText = FText::Format(LOCTEXT("ExtendedSelectionDetailsPanelTooltip", "{0}\n"), ToolTipText);
+	}
+
+	if (DrawerOpenActiveChord->IsValidChord())
+	{
+		ToolTipText = FText::Format(LOCTEXT("ExtendedSelectionDrawerOpenDetailsPanelTooltip", "{0}\n"
+			"{1} to toggle the drawer open or closed")
+			, ToolTipText
+			, DrawerOpenActiveChord->GetInputText(true));
+	}
+
+	if (DrawerDockActiveChord->IsValidChord())
+	{
+		ToolTipText = FText::Format(LOCTEXT("ExtendedSelectionDrawerDockDetailsPanelTooltip", "{0}\n"
+			"{1} to toggle the drawer docked or undocked")
+			, ToolTipText
+			, DrawerDockActiveChord->GetInputText(true));
+	}
+
+	return ToolTipText;
 }
 
 #undef LOCTEXT_NAMESPACE

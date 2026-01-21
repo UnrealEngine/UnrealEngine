@@ -38,6 +38,9 @@ public:
 	//~ End ISidebarDrawerContent
 
 protected:
+	void BindEvents();
+	void UnbindEvents();
+
 	void OnSequencerSelectionChanged();
 	void UpdateFromSelectionNextFrame();
 
@@ -67,4 +70,7 @@ protected:
 	TArray<TSharedPtr<ISidebarChannelExtension>> ChannelExtensions;
 
 	bool bWaitingToHandleSelectionChanged = false;
+
+	FDelegateHandle ActorAddedToSequencerDelegate;
+	FDelegateHandle MovieSceneDataChangedDelegate;
 };
