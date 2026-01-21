@@ -11,9 +11,30 @@ namespace UE {
 namespace Projects {
 namespace Private {
 
+// the DOM json parser is case insensitive on keys names
+Json::FValue::ConstMemberIterator FindMemberCaseInsensitive(Json::FConstObject Object, const TCHAR* FieldName)
+{
+	const int32 FieldNameLength = FCString::Strlen(FieldName);
+
+	for (Json::FValue::ConstMemberIterator MemberIt = Object.MemberBegin(); MemberIt != Object.MemberEnd(); ++MemberIt)
+	{
+		if (FieldNameLength != MemberIt->name.GetStringLength())
+		{
+			continue;
+		}
+
+		if (FCString::Strnicmp(FieldName, MemberIt->name.GetString(), FieldNameLength) == 0)
+		{
+			return MemberIt;
+		}
+	}
+
+	return Object.MemberEnd();
+}
+
 bool TryGetBoolField(Json::FConstObject Object, const TCHAR* FieldName, bool& Out)
 {
-	Json::FValue::ConstMemberIterator It = Object.FindMember(FieldName);
+	Json::FValue::ConstMemberIterator It = FindMemberCaseInsensitive(Object, FieldName);
 	if (It == Object.MemberEnd())
 	{
 		return false;
@@ -98,7 +119,7 @@ static inline bool TryGetIntHelper(Json::FConstObject Object, const TCHAR* Field
 {
 	using namespace Json;
 
-	FValue::ConstMemberIterator It = Object.FindMember(FieldName);
+	FValue::ConstMemberIterator It = FindMemberCaseInsensitive(Object, FieldName);
 	if (It == Object.MemberEnd())
 	{
 		return false;
@@ -201,7 +222,7 @@ bool TryGetStringField(Json::FConstObject Object, const TCHAR* FieldName, FStrin
 {
 	using namespace Json;
 
-	FValue::ConstMemberIterator It = Object.FindMember(FieldName);
+	FValue::ConstMemberIterator It = FindMemberCaseInsensitive(Object, FieldName);
 	if (It == Object.MemberEnd())
 	{
 		return false;
@@ -221,7 +242,7 @@ bool TryGetStringArrayField(Json::FConstObject Object, const TCHAR* FieldName, T
 
 	Out.Reset();
 
-	FValue::ConstMemberIterator It = Object.FindMember(FieldName);
+	FValue::ConstMemberIterator It = FindMemberCaseInsensitive(Object, FieldName);
 	if (It == Object.MemberEnd() || !It->value.IsArray())
 	{
 		return false;
@@ -247,7 +268,7 @@ bool TryGetStringArrayField(Json::FConstObject Object, const TCHAR* FieldName, T
 
 	Out.Reset();
 
-	FValue::ConstMemberIterator It = Object.FindMember(FieldName);
+	FValue::ConstMemberIterator It = FindMemberCaseInsensitive(Object, FieldName);
 	if (It == Object.MemberEnd() || !It->value.IsArray())
 	{
 		return false;
