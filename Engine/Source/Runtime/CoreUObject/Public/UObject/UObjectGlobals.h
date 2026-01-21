@@ -944,6 +944,28 @@ COREUOBJECT_API void CollectGarbage(EObjectFlags KeepFlags, bool bPerformFullPur
 COREUOBJECT_API bool TryCollectGarbage(EObjectFlags KeepFlags, bool bPerformFullPurge = true);
 
 /**
+ * Disables garbage collection until the time limit or free memory threshold are exceeded, or ResumeGarbageCollection is called
+ * Cvars gc.PauseGCTimeLimitSeconds and gc.PauseGCFreeMemThresholdMB can be used to specify time and memory thresholds for 
+ * auto-resume.
+ *
+ */
+COREUOBJECT_API void PauseGarbageCollection();
+
+/**
+ * Re-enables garbage collection following a call to PauseGarbageCollection
+ * 
+ * @return true if garbage collection was paused or false otherwise 
+ */
+COREUOBJECT_API bool ResumeGarbageCollection();
+
+/**
+ * Checks if GC is paused
+ *
+ * @return true if garbage collection is paused or false otherwise
+ */
+COREUOBJECT_API bool IsGarbageCollectionPaused();
+
+/**
 * Calls ConditionalBeginDestroy on unreachable objects
 *
 * @param	bUseTimeLimit	whether the time limit parameter should be used
