@@ -1115,6 +1115,15 @@ namespace UE::Mutable::Private
 		const ITargetPlatform& TargetPlatform,
 		TArray<FFile>& OutBulkDataFiles);
 
+	/** Generate the list of BulkData files with a soft restriction to the size of the files.
+	 */
+	void CUSTOMIZABLEOBJECT_API GenerateBulkDataFilesListWithSizeLimit(
+		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
+		FModelStreamableBulkData& ModelStreamableBulkData,
+		const ITargetPlatform* TargetPlatform,
+		uint64 TargetBulkDataFileBytes,
+		TArray<FFile>& OutBulkDataFiles);
+
 	/** Compute the number of files and sizes the BulkData will be split into and update
 	 * the streamable's FileIds and Offsets.
 	 */
@@ -1695,6 +1704,8 @@ enum class ECustomizableObjectVersions : int32
 	VersionBumpBackout,
 	
 	ComponentId2,
+
+	BackoutGenerateBulkFileWithDataLimit,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

@@ -2803,6 +2803,84 @@ namespace UE::Mutable::Private
 	}
 	
 
+	void GenerateBulkDataFilesListWithSizeLimit(
+		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
+		FModelStreamableBulkData& ModelStreamableBulkData,
+		const ITargetPlatform* TargetPlatform,
+		uint64 ,
+		TArray<FFile>& OutBulkDataFiles)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(GenerateBulkDataFilesListWithSizeLimit);
+
+		if (!Model)
+		{
+			return;
+		}
+
+
+		// Unlimited number of files, limited file size. Add blocks to the file if the size limit won't be surpassed. Add at least one block to each file. 
+		const auto CreateFileList = [](const FFileCategoryID& CategoryID, const FClassifyNode& Node, TArray<FFile>& OutBulkDataFiles)
+			{
+				// Temp: Group by order in the array
+				for (int32 BlockIndex = 0; BlockIndex < Node.Blocks.Num(); )
+				{
+					FFile File;
+					File.DataType = CategoryID.DataType;
+					File.ResourceType = CategoryID.ResourceType;
+					File.Flags = CategoryID.Flags;
+
+					uint64 FileSize = 0;
+					uint32 FileId = uint32(CategoryID.DataType);
+
+					while (BlockIndex < Node.Blocks.Num())
+					{
+						const FBlock& CurrentBlock = Node.Blocks[BlockIndex];
+
+						// Block added to file. Set offset and increase file size.
+						FileSize += CurrentBlock.Size;
+
+						// Generate cumulative id for this file
+						FileId = HashCombine(FileId, CurrentBlock.Id);
+
+						// Add the block to the current file
+						File.Blocks.Add(CurrentBlock);
+
+						// Next block
+						++BlockIndex;
+					}
+
+					const int32 NumFiles = OutBulkDataFiles.Num();
+
+					// Ensure the FileId is unique
+					bool bUnique = false;
+					while (!bUnique)
+					{
+						bUnique = true;
+						for (int32 PreviousFileIndex = 0; PreviousFileIndex < NumFiles; ++PreviousFileIndex)
+						{
+							if (OutBulkDataFiles[PreviousFileIndex].Id == FileId)
+							{
+								bUnique = false;
+								++FileId;
+								break;
+							}
+						}
+					}
+
+					// Set it to the editor-only file descriptor
+					File.Id = FileId;
+
+					OutBulkDataFiles.Add(MoveTemp(File));
+				}
+			};
+
+		// TODO: Temp. Remove after unifying generated output files code between editor an package. UE-222777
+		const bool bUseRomTypeAndFlagsToFilter = TargetPlatform->RequiresCookedData();
+
+		GenerateBulkDataFilesList(Model, ModelStreamableBulkData, bUseRomTypeAndFlagsToFilter, CreateFileList, OutBulkDataFiles);
+	}
+
+
 	void GenerateBulkDataFilesList(
 		TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,

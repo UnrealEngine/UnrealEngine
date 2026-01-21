@@ -489,8 +489,15 @@ void FCustomizableObjectSaveDDRunnable::CachePlatformData()
 	// Cache ModelStreamables
 	{
 		// Generate list of files and update streamable blocks ids and offsets
-		UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(CustomizableObjectId, PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), MAX_uint8, 
+		if (Options.bIsCooking)
+		{
+			UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(CustomizableObjectId, PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), MAX_uint8, 
 				Options.bIsCooking, false, *Options.TargetPlatform, PlatformData->BulkDataFiles);
+		}
+		else
+		{
+			UE::Mutable::Private::GenerateBulkDataFilesListWithSizeLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), Options.TargetPlatform, MAX_uint64, PlatformData->BulkDataFiles);
+		}
 	}
 
 	// Cache Model and Model Roms

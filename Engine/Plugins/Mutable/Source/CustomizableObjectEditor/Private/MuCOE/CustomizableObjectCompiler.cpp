@@ -1495,10 +1495,17 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 					}
 
 					// Generate list of files and update streamable blocks ids and offsets
-					const uint32 NumBulkDataFilesPerBucket = MAX_uint8;
-					UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(GenerateDataDistributionIdentifier(*CustomizableObject), PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
+					if (Options.bIsCooking)
+					{
+						const uint32 NumBulkDataFilesPerBucket = MAX_uint8;
+						UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(GenerateDataDistributionIdentifier(*CustomizableObject), PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
 							NumBulkDataFilesPerBucket, Options.bIsCooking, false, *Options.TargetPlatform, PlatformData->BulkDataFiles);
-					
+					}
+					else
+					{
+						UE::Mutable::Private::GenerateBulkDataFilesListWithSizeLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
+							Options.TargetPlatform, 0 /* unused */, PlatformData->BulkDataFiles);
+					}
 				}
 				else
 				{
