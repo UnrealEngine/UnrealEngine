@@ -162,7 +162,8 @@ public:
 		{
 			if (Payload != SmallPayload)
 			{
-				AutoRTFM::Free(Payload);
+				size_t const PayloadSize = Capacity() * sizeof(uintptr_t);
+				AutoRTFM::Free(Payload, PayloadSize);
 				Payload = SmallPayload;
 			}
 			memset(SmallPayload, 0, sizeof(SmallPayload));
@@ -272,6 +273,7 @@ private:
 
 		uintptr_t* const OldPayload = Payload;
 		const uint64_t OldCount = Count;
+		size_t OldPayloadSize = Capacity() * sizeof(uintptr_t);
 
 		while (true)
 		{
@@ -281,7 +283,8 @@ private:
 
 			IncreaseCapacity();
 
-			Payload = static_cast<uintptr_t*>(AutoRTFM::AllocateZeroed(Capacity() * sizeof(uintptr_t), alignof(uintptr_t)));
+			size_t const NewPayloadSize = Capacity() * sizeof(uintptr_t);
+			Payload = static_cast<uintptr_t*>(AutoRTFM::AllocateZeroed(NewPayloadSize, alignof(uintptr_t)));
 			AUTORTFM_ASSERT(nullptr != Payload);
 
 			// Now we need to rehash and reinsert all the items.
@@ -308,10 +311,7 @@ private:
 
 			if (bNeedAnotherResize)
 			{
-				if (Payload != SmallPayload)
-				{
-					AutoRTFM::Free(Payload);
-				}
+				AutoRTFM::Free(Payload, NewPayloadSize);
 				continue;
 			}
 
@@ -322,7 +322,7 @@ private:
 
 		if (OldPayload != SmallPayload)
 		{
-			AutoRTFM::Free(OldPayload);
+			AutoRTFM::Free(OldPayload, OldPayloadSize);
 		}
 
 		return true;

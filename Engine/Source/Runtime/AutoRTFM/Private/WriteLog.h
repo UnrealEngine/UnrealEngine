@@ -231,7 +231,9 @@ private:
 		// Note: This block must have been allocated with a call to Allocate().
 		void Free()
 		{
-			AutoRTFM::Free(this);
+			std::byte* const End = reinterpret_cast<std::byte*>(FirstRecord + 1);
+			size_t AllocationSize = static_cast<size_t>(End - reinterpret_cast<std::byte*>(this));
+			AutoRTFM::Free(this, AllocationSize);
 		}
 
 		// Returns a pointer to the data for the first entry

@@ -54,7 +54,7 @@ public:
 	}
 
 	// Retrieves a callstack previously added with Add().
-	TStack<autortfm_callstack_frame, 8> Get(FHandle Handle)
+	TStack<autortfm_callstack_frame, 8> Get(FHandle Handle) const
 	{
 		TStack<autortfm_callstack_frame, 8> StackTrace;
 		while (Handle != InvalidHandle)

@@ -6,9 +6,27 @@
 
 #if AUTORTFM_ENABLE_TEST_UTILS
 
-void AutoRTFM::Testing::PrintCallstackOnCrash()
+namespace AutoRTFM
 {
-	AutoRTFM::Testing::OnCrash([](const AutoRTFM::Testing::FCrashInfo& Info)
+#if UE_AUTORTFM
+	// Declared in AutoRTFMUE.cpp
+	extern TFunction<void(autortfm_extern_api&)> GInterceptExternAPIsForTesting;
+#endif
+}
+
+namespace AutoRTFM::Testing
+{
+
+void InterceptExternAPIs([[maybe_unused]] TFunction<void(autortfm_extern_api&)> Intercept)
+{
+#if UE_AUTORTFM
+	GInterceptExternAPIsForTesting = Intercept;
+#endif
+}
+
+void PrintCallstackOnCrash()
+{
+	OnCrash([](const FCrashInfo& Info)
 	{
 		static constexpr uint32 MaxCallstackDepth = 256;
 		uint64 Callstack[MaxCallstackDepth] = {};
@@ -34,5 +52,7 @@ void AutoRTFM::Testing::PrintCallstackOnCrash()
 		}
 	});
 }
+
+}  // AutoRTFM::Testing
 
 #endif // AUTORTFM_ENABLE_TEST_UTILS

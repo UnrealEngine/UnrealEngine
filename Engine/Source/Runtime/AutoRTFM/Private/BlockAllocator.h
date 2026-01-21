@@ -40,7 +40,7 @@ public:
 		while (Tail != &InlineBlock)
 		{
 			FBlockHeader* Prev = Tail->Prev;
-			AutoRTFM::Free(Tail);
+			AutoRTFM::Free(Tail, Tail->TotalSize());
 			Tail = Prev;
 		}
 		InlineBlock.Remaining = InlineBlockDataSize;
@@ -99,6 +99,12 @@ private:
 		{
 			void* Memory = AutoRTFM::Allocate(sizeof(FBlockHeader) + BlockDataSize, BlockAlignment);
 			return new (Memory) FBlockHeader{Prev, BlockDataSize};
+		}
+
+		// Returns the total size in bytes of this block.
+		inline size_t TotalSize() const
+		{
+			return sizeof(FBlockHeader) + BlockDataSize;
 		}
 
 		// Attempts to sub-allocate with out of this block. Returns a pointer to

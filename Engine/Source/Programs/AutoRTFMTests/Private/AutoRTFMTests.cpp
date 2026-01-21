@@ -181,40 +181,31 @@ int RunTests(int ArgC, const char* ArgV[])
 
 AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 {
+#if AUTORTFM_ENABLE_TEST_UTILS
 	AutoRTFM::Testing::PrintCallstackOnCrash();
+
+	// Install the AutoRTFM memory tracking allocator to test heap allocation correctness.
+	constexpr bool bRecordAllocationStackTraces = false;
+	AutoRTFM::Testing::FTrackingAllocator AutoRTFMTrackingAllocator([](const char* Error) {
+		FAIL("AutoRTFM tracking allocator failure: " << Error);
+	});
+	AutoRTFM::Testing::InterceptExternAPIs([&](autortfm_extern_api& API)
+	{
+		AutoRTFMTrackingAllocator.Install(API, bRecordAllocationStackTraces);
+	});
+#endif // AUTORTFM_ENABLE_TEST_UTILS
 
 	int Result = RunTests(ArgC, ArgV);
 
-#if 0 // Memory leak detection disabled - see FORT-794390
-	if (0 == Result && !CheckNoMemoryLeaks() )
+#if AUTORTFM_ENABLE_TEST_UTILS
+	if (size_t NumAllocated = AutoRTFMTrackingAllocator.TotalBytesAllocated(); NumAllocated != 0)
 	{
-		Result = -1;
+		// Change bRecordAllocationStackTraces to true to see leaked memory callstacks.
+		AutoRTFMTrackingAllocator.PrintAllocationCallstacks();
+		FAIL("AutoRTFM leaked " << NumAllocated << " bytes");
+		return -1;
 	}
-#endif
+#endif // AUTORTFM_ENABLE_TEST_UTILS
 
 	return 0 == FDebug::GetNumEnsureFailures() ? 0 : -1;
-}
-
-bool CheckNoMemoryLeaks()
-{
-	class FOutputDeviceStderr final : public FOutputDevice
-	{
-	public:
-		void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
-		{
-			std::cerr << reinterpret_cast<const char*>(StringCast<UTF8CHAR>(V).Get()) << std::endl;
-		}
-	};
-
-	FOutputDeviceStderr OutputDevice;
-	FMallocLeakReportOptions Options;
-	Options.OutputDevice = &OutputDevice;
-	int32 NumLeaks = FMallocLeakDetection::Get().DumpOpenCallstacks(TEXT("AutoRTFMTests"), Options);
-	if (NumLeaks > 0)
-	{
-		std::cerr << NumLeaks << " memory leaks detected" << std::endl;
-		return false;
-	}
-
-	return true;
 }

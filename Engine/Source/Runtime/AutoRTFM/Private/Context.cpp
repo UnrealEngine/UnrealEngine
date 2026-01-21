@@ -41,13 +41,18 @@ FContext* FContext::Create()
 
 void FContext::Destroy()
 {
-	AUTORTFM_ENSURE(Instance != nullptr);
-	FContext* Context = Instance;
-	// Null instance before deleting the context, as freeing the context may
-	// attempt to use the context.
-	Instance = nullptr;
-	Context->~FContext();
-	AutoRTFM::Free(Context);
+	if (FContext* Context = Instance)
+	{
+		// Null instance before deleting the context, as freeing the context may
+		// attempt to use the context.
+		Instance = nullptr;
+		Context->~FContext();
+		AutoRTFM::Free(Context, sizeof(FContext));
+	}
+	else
+	{
+		AUTORTFM_FATAL("FContext::Destroy() called twice");
+	}
 }
 
 void ResetAutoRTFMMetrics()

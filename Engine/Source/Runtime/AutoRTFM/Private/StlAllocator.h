@@ -31,9 +31,9 @@ public:
 		return static_cast<T*>(AutoRTFM::Allocate(Count * sizeof(T), alignof(T)));
 	}
 
-	void deallocate(T* Pointer, size_t)
+	void deallocate(T* Pointer, size_t Count)
 	{
-		AutoRTFM::Free(Pointer);
+		AutoRTFM::Free(Pointer, Count * sizeof(T));
 	}
 };
 

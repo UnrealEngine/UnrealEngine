@@ -266,8 +266,9 @@ private:
 			Count = 0;
 			Capacity = 0;
 
-			AutoRTFM::Free(Memory);
+			AutoRTFM::Free(Memory, MemorySizeInBytes);
 			Memory = nullptr;
+			MemorySizeInBytes = 0;
 		}
 
 		// Pushes a new node to the end of the list.
@@ -358,6 +359,7 @@ private:
 
 	private:
 		std::byte* Memory = nullptr;
+		size_t MemorySizeInBytes = 0;
 
 		FNodes(const FNodes&) = delete;
 		FNodes& operator=(const FNodes&) = delete;
@@ -396,7 +398,7 @@ private:
 				}
 			}
 
-			AutoRTFM::Free(Memory);
+			AutoRTFM::Free(Memory, MemorySizeInBytes);
 
 			Ptrs.Interval = NewInterval;
 			Ptrs.Left = NewLeft;
@@ -410,6 +412,7 @@ private:
 
 			Capacity = NewCapacity;
 			Memory = NewMemory;
+			MemorySizeInBytes = TotalSize;
 		}
 
 		template <typename T>

@@ -16,9 +16,9 @@ inline void* Allocate(size_t Size, size_t Alignment)
 	return GExternAPI.Allocate(Size, Alignment);
 }
 
-inline void* Reallocate(void* Pointer, size_t Size, size_t Alignment)
+inline void* Reallocate(void* Pointer, size_t Size, size_t Alignment, size_t PreviousSize)
 {
-	return GExternAPI.Reallocate(Pointer, Size, Alignment);
+	return GExternAPI.Reallocate(Pointer, Size, Alignment, PreviousSize);
 }
 
 inline void* AllocateZeroed(size_t Size, size_t Alignment)
@@ -26,9 +26,9 @@ inline void* AllocateZeroed(size_t Size, size_t Alignment)
 	return GExternAPI.AllocateZeroed(Size, Alignment);
 }
 
-inline void Free(void* Pointer)
+inline void Free(void* Pointer, size_t AllocationSize)
 {
-	return GExternAPI.Free(Pointer);
+	return GExternAPI.Free(Pointer, AllocationSize);
 }
 
 }  // namespace AutoRTFM

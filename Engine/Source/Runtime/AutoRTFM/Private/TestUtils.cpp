@@ -5,6 +5,11 @@
 #if AUTORTFM_ENABLE_TEST_UTILS
 
 #include "BuildMacros.h"
+#include "ScopedGuard.h"
+#include "Utils.h"
+
+#include <unordered_map>
+#include <vector>
 
 #if AUTORTFM_PLATFORM_WINDOWS
 #include "WindowsHeader.h"
@@ -17,6 +22,265 @@
 
 namespace AutoRTFM::Testing
 {
+
+#if UE_AUTORTFM
+struct AUTORTFM_DISABLE FTrackingAllocator::FState
+{
+	FState(OnFailureFn OnFailure) : OnFailure{OnFailure}
+	{
+		if (Instance)
+		{
+			OnFailure("only one FTrackingAllocator instance can exist at any time");
+		}
+		Instance = this;
+	}
+
+	~FState()
+	{
+		Instance = nullptr;
+	}
+
+	void Install(autortfm_extern_api& API, bool bRecordAllocationStackTraces)
+	{
+		UnderlyingAllocator.Allocate = API.Allocate;
+		UnderlyingAllocator.Reallocate = API.Reallocate;
+		UnderlyingAllocator.AllocateZeroed = API.AllocateZeroed;
+		UnderlyingAllocator.Free = API.Free;
+		Log = API.Log;
+
+		if (bRecordAllocationStackTraces)
+		{
+			LogCallstack = API.LogCallstack;
+			CaptureCallstack = API.CaptureCallstack;
+		}
+
+		API.Allocate = [](size_t Size, size_t Alignment) -> void*
+		{
+			return Instance->Allocate(Size, Alignment, __builtin_return_address(0));
+		};
+		API.Reallocate = [](void* Pointer, size_t Size, size_t Alignment, size_t PreviousSize) -> void*
+		{
+			return Instance->Reallocate(Pointer, Size, Alignment, PreviousSize, __builtin_return_address(0));
+		};
+		API.AllocateZeroed = [](size_t Size, size_t Alignment) -> void*
+		{
+			return Instance->AllocateZeroed(Size, Alignment, __builtin_return_address(0));
+		};
+		API.Free = [](void* Pointer, size_t AllocationSize)
+		{
+			Instance->Free(Pointer, AllocationSize);
+		};
+	}
+
+	void* Allocate(size_t Size, size_t Alignment, void* ReturnAddress)
+	{
+		void* NewAllocation = UnderlyingAllocator.Allocate(Size, Alignment);
+
+		if (bRecursionGuard)
+		{
+			return NewAllocation;
+		}
+		AutoRTFM::TScopedGuard<bool> RecursionGuard(bRecursionGuard, true);
+
+		if (auto It = Allocations.find(NewAllocation); It != Allocations.end())
+		{
+			OnFailure("Allocate() returned pointer already in use");
+			MaybePrintCallstack(NewAllocation, It->second.Size, It->second.Callstack);
+		}
+		Allocations[NewAllocation] = FAllocationInfo{.Size = Size, .Callstack = MaybeCaptureCallstack(ReturnAddress)};
+		return NewAllocation;
+	}
+
+	void* Reallocate(void* Pointer, size_t Size, size_t Alignment, size_t PreviousSize, void* ReturnAddress)
+	{
+		void* NewAllocation = UnderlyingAllocator.Reallocate(Pointer, Size, Alignment, PreviousSize);
+
+		if (bRecursionGuard)
+		{
+			return NewAllocation;
+		}
+		AutoRTFM::TScopedGuard<bool> RecursionGuard(bRecursionGuard, true);
+
+		if (Pointer)
+		{
+			if (auto It = Allocations.find(Pointer); It != Allocations.end())
+			{
+				if (It->second.Size != PreviousSize)
+				{
+					OnFailure("Reallocate() called with size that does not match the previously allocated size");
+					MaybePrintCallstack(Pointer, It->second.Size, It->second.Callstack);
+				}
+				Allocations.erase(It);
+			}
+			else
+			{
+				OnFailure("Reallocate() called with pointer that was not previously allocated");
+			}
+		}
+
+		if (auto It = Allocations.find(NewAllocation); It != Allocations.end())
+		{
+			OnFailure("Reallocate() returned pointer already in use");
+			MaybePrintCallstack(NewAllocation, It->second.Size, It->second.Callstack);
+		}
+
+		Allocations[NewAllocation] = FAllocationInfo{.Size = Size, .Callstack = MaybeCaptureCallstack(ReturnAddress)};
+		return NewAllocation;
+	}
+
+	void* AllocateZeroed(size_t Size, size_t Alignment, void* ReturnAddress)
+	{
+		void* NewAllocation = UnderlyingAllocator.AllocateZeroed(Size, Alignment);
+
+		if (bRecursionGuard)
+		{
+			return NewAllocation;
+		}
+		AutoRTFM::TScopedGuard<bool> RecursionGuard(bRecursionGuard, true);
+
+		if (Allocations.count(NewAllocation) != 0)
+		{
+			OnFailure("AllocateZeroed() returned pointer already in use");
+		}
+		Allocations[NewAllocation] = FAllocationInfo{.Size = Size, .Callstack = MaybeCaptureCallstack(ReturnAddress)};
+		return NewAllocation;
+	}
+
+	void Free(void* Pointer, size_t AllocationSize)
+	{
+		UnderlyingAllocator.Free(Pointer, AllocationSize);
+
+		if (bRecursionGuard)
+		{
+			return;
+		}
+		AutoRTFM::TScopedGuard<bool> RecursionGuard(bRecursionGuard, true);
+
+		if (Pointer)
+		{
+			auto PreviousIt = Allocations.find(Pointer);
+			if (PreviousIt == Allocations.end())
+			{
+				OnFailure("Free() called with pointer that was not previously allocated");
+				MaybePrintCallstack(Pointer, PreviousIt->second.Size, PreviousIt->second.Callstack);
+				return;
+			}
+			if (PreviousIt->second.Size != AllocationSize)
+			{
+				OnFailure("Free() called with size that does not match the previously allocated size");
+				MaybePrintCallstack(Pointer, PreviousIt->second.Size, PreviousIt->second.Callstack);
+			}
+			Allocations.erase(PreviousIt);
+		}
+	}
+
+	size_t TotalBytesAllocated() const
+	{
+		size_t Total = 0;
+		for (auto It : Allocations)
+		{
+			Total += It.second.Size;
+		}
+		return Total;
+	}
+
+	void PrintAllocationCallstacks(size_t MaxCount) const
+	{
+		size_t Count = 0;
+		for (auto It : Allocations)
+		{
+			if (Count >= MaxCount)
+			{
+				return;
+			}
+			MaybePrintCallstack(It.first, It.second.Size, It.second.Callstack);
+			Count++;
+		}
+	}
+
+private:
+	std::vector<autortfm_callstack_frame> MaybeCaptureCallstack(void* ReturnAddress)
+	{
+		if (!CaptureCallstack)
+		{
+			return {};
+		}
+
+		static constexpr size_t MaxCallstack = 128;
+		autortfm_callstack_frame Callstack[MaxCallstack];
+		size_t const NumCaptured = CaptureCallstack(MaxCallstack, Callstack);
+
+		// Attempt to trim off callstack frames under this function.
+		size_t FramesToSkip = 0;
+		for (size_t I = 0, N = std::min(NumCaptured, static_cast<size_t>(8)); I < N; I++)
+		{
+			if (reinterpret_cast<autortfm_callstack_frame>(ReturnAddress) == Callstack[I])
+			{
+				FramesToSkip += I;
+				break;
+			}
+		}
+		return std::vector<autortfm_callstack_frame>(&Callstack[FramesToSkip], &Callstack[NumCaptured - FramesToSkip]);
+	}
+
+	void MaybePrintCallstack(void* Address, size_t Size, std::vector<autortfm_callstack_frame>& Callstack) const
+	{
+		if (LogCallstack && Log && !Callstack.empty())
+		{
+			AUTORTFM_ERROR("AutoRTFM tracking allocator: Allocation %p of size %zu callstack:", Address, Size);
+			LogCallstack(autortfm_log_error, Callstack.size(), Callstack.data());
+		}
+	}
+
+	struct FUnderlyingAllocator
+	{
+		void* (*Allocate)(size_t Size, size_t Alignment);
+		void* (*Reallocate)(void* Pointer, size_t Size, size_t Alignment, size_t PreviousSize);
+		void* (*AllocateZeroed)(size_t Size, size_t Alignment);
+		void (*Free)(void* Pointer, size_t AllocationSize);
+	};
+
+	struct FAllocationInfo
+	{
+		size_t Size = 0;
+		std::vector<autortfm_callstack_frame> Callstack;
+	};
+
+	static FState* Instance;
+	OnFailureFn OnFailure;
+	FUnderlyingAllocator UnderlyingAllocator{};
+	decltype(autortfm_extern_api::Log) Log = nullptr;
+	decltype(autortfm_extern_api::LogCallstack) LogCallstack = nullptr;
+	decltype(autortfm_extern_api::CaptureCallstack) CaptureCallstack = nullptr;
+	std::unordered_map<void*, FAllocationInfo> Allocations{};
+	bool bRecursionGuard = false;
+};
+
+FTrackingAllocator::FState* FTrackingAllocator::FState::Instance = nullptr;
+
+FTrackingAllocator::FTrackingAllocator(OnFailureFn OnFailure) : State{new FState{OnFailure}} {}
+
+FTrackingAllocator::~FTrackingAllocator()
+{
+	delete State;
+	State = nullptr;
+}
+
+void FTrackingAllocator::Install(autortfm_extern_api& API, bool bRecordAllocationStackTraces /* = false */)
+{
+	State->Install(API, bRecordAllocationStackTraces);
+}
+
+size_t FTrackingAllocator::TotalBytesAllocated() const
+{
+	return State->TotalBytesAllocated();
+}
+
+void FTrackingAllocator::PrintAllocationCallstacks(size_t MaxCount /* = 5 */) const
+{
+	return State->PrintAllocationCallstacks(MaxCount);
+}
+#endif  // UE_AUTORTFM
 
 static TTask<void(const FCrashInfo&)> GCrashHandlerCallback;
 

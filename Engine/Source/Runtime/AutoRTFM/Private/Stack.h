@@ -84,7 +84,7 @@ public:
 	{
 		if (&Other != this)
 		{
-			Clear();
+			Reset();
 			MoveFrom(std::move(Other));
 		}
 		return *this;
@@ -107,7 +107,7 @@ public:
 		Clear();
 		if (Data != InlineData())
 		{
-			Free(Data);
+			Free();
 			Data = reinterpret_cast<T*>(InlineDataBuffer);
 		}
 		Capacity = InlineCapacity;
@@ -148,6 +148,10 @@ public:
 			}
 		}
 		Count = NewCount;
+		if (Other.Data != Other.InlineData())
+		{
+			Other.Free();
+		}
 		Other.SetToInitialState();
 	}
 
@@ -177,7 +181,8 @@ public:
 			}
 			else
 			{
-				Data = reinterpret_cast<T*>(AutoRTFM::Reallocate(Data, NewCapacity * sizeof(T), alignof(T)));
+				size_t const PreviousSize = Capacity * sizeof(T);
+				Data = reinterpret_cast<T*>(AutoRTFM::Reallocate(Data, NewCapacity * sizeof(T), alignof(T), PreviousSize));
 			}
 		}
 		else
@@ -190,7 +195,7 @@ public:
 			}
 			if (Data != InlineData())
 			{
-				AutoRTFM::Free(Data);
+				Free();
 			}
 			Data = NewData;
 		}
@@ -280,6 +285,15 @@ public:
 	}
 
 private:
+	// Frees the heap allocation for this TStack.
+	// Note: Does not null Data or reset Capacity.
+	void Free()
+	{
+		AUTORTFM_ASSERT(Data != InlineData());
+		size_t const Size = Capacity * sizeof(T);
+		AutoRTFM::Free(Data, Size);
+	}
+
 	// Copies the data from Other to this stack.
 	// This stack must be empty before calling.
 	void CopyFrom(const TStack& Other)

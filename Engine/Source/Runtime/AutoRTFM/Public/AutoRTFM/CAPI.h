@@ -108,15 +108,15 @@ extern "C"
 
 		// The function used to reallocate memory from the heap.
 		// Must not be null.
-		void* (*Reallocate)(void* Pointer, size_t Size, size_t Alignment);
+		void* (*Reallocate)(void* Pointer, size_t Size, size_t Alignment, size_t PreviousSize);
 
 		// The function used to allocate zeroed memory from the heap.
 		// Must not be null.
 		void* (*AllocateZeroed)(size_t Size, size_t Alignment);
 
-		// The function used to free memory allocated by Allocate() and AllocateZeroed().
+		// The function used to free memory allocated by Allocate(), Reallocate() and AllocateZeroed().
 		// Must not be null.
-		void (*Free)(void* Pointer);
+		void (*Free)(void* Pointer, size_t AllocationSize);
 
 		// Function used to log messages using a printf-style format string and va_list arguments.
 		// Strings use UTF-8 encoding.

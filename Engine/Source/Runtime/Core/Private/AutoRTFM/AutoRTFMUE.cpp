@@ -16,6 +16,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/Function.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -24,6 +25,9 @@
 DEFINE_LOG_CATEGORY(LogAutoRTFM)
 
 static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/AutoRTFMUE.cpp requires the compiler flag '-fautortfm'");
+
+namespace AutoRTFM
+{
 
 namespace
 {
@@ -391,14 +395,18 @@ void AutoRTFMEnsureFailure(const char* File, int Line, void* ProgramCounter, con
 
 LLM_DEFINE_TAG(AutoRTFM);
 
+// Set by InterceptExternAPIs() in AutoRTFMTestingUE.cpp
+TFunction<void(autortfm_extern_api&)> GInterceptExternAPIsForTesting;
+
 static void* AutoRTFMAllocate(size_t Size, size_t Alignment)
 {
 	LLM_SCOPE_BYTAG(AutoRTFM);
 	return FMemory::Malloc(Size, Alignment);
 }
 
-static void* AutoRTFMReallocate(void* Pointer, size_t Size, size_t Alignment)
+static void* AutoRTFMReallocate(void* Pointer, size_t Size, size_t Alignment, size_t PreviousSize)
 {
+	(void) PreviousSize;
 	LLM_SCOPE_BYTAG(AutoRTFM);
 	return FMemory::Realloc(Pointer, Size, Alignment);
 }
@@ -409,13 +417,14 @@ static void* AutoRTFMAllocateZeroed(size_t Size, size_t Alignment)
 	return FMemory::MallocZeroed(Size, Alignment);
 }
 
-static void AutoRTFMFree(void* Pointer)
+static void AutoRTFMFree(void* Pointer, size_t Size)
 {
+	(void) Size;
 	LLM_SCOPE_BYTAG(AutoRTFM);
 	FMemory::Free(Pointer);
 }
 
-CORE_API void AutoRTFM::InitializeForUE(RollbackWriteFn RollbackWrite /* = nullptr */)
+CORE_API void InitializeForUE(RollbackWriteFn RollbackWrite /* = nullptr */)
 {
 	AutoRTFM::FExternAPI ExternAPI
 	{
@@ -437,6 +446,11 @@ CORE_API void AutoRTFM::InitializeForUE(RollbackWriteFn RollbackWrite /* = nullp
 #endif
 		.RollbackWrite = RollbackWrite,
 	};
+
+	if (GInterceptExternAPIsForTesting.IsSet())
+	{
+		GInterceptExternAPIsForTesting(ExternAPI);
+	}
 	
 	AutoRTFM::Initialize(ExternAPI);
 
@@ -449,5 +463,7 @@ CORE_API void AutoRTFM::InitializeForUE(RollbackWriteFn RollbackWrite /* = nullp
 	OnAutoRTFMSanitizerRecordClosedWriteCallstacksChanged();
 #endif
 }
+
+} // namespace AutoRTFM
 
 #endif // UE_AUTORTFM
