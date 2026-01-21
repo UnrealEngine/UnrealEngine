@@ -98,28 +98,6 @@ void USingleClickAndDragBehavior::ForceEndCapture(const FInputCaptureData& InDat
 	}
 }
 
-FInputDeviceRay USingleClickAndDragBehavior::GetDeviceRay(const FInputDeviceState& InInputDeviceState)
-{
-	if (InInputDeviceState.IsFromDevice(EInputDevices::Mouse))
-	{
-		ActiveDevice = EInputDevices::Mouse;
-		const FVector2D& MousePosition = UsesUnboundedCursor() ? InInputDeviceState.Mouse.UnboundedPosition2D : InInputDeviceState.Mouse.Position2D;
-		const FRay& WorldRay = UsesUnboundedCursor() ? InInputDeviceState.Mouse.UnboundedWorldRay : InInputDeviceState.Mouse.WorldRay;
-		return FInputDeviceRay(WorldRay, MousePosition);
-	}
-	return FInputDeviceRay(FRay(FVector::ZeroVector, FVector(0, 0, 1), true));
-}
-
-bool USingleClickAndDragBehavior::UsesUnboundedCursor() const
-{
-	return UseUnboundedCursor.IsSet() ? UseUnboundedCursor.Get() : false;
-}
-
-void USingleClickAndDragBehavior::SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor)
-{
-	UseUnboundedCursor = InUsesUnboundedCursor;
-}
-
 void USingleClickAndDragBehavior::OnClickPressInternal(const FInputDeviceState& InInput, EInputCaptureSide InSide)
 {
 	if (Target)

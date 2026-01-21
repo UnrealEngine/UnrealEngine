@@ -6225,22 +6225,6 @@ void FEditorViewportClient::ConditionalCheckHoveredHitProxy()
 	bShouldCheckHitProxy = false;
 }
 
-void FEditorViewportClient::TranslateViewportCamera(const FVector& InTranslation)
-{
-	if (IsPerspective())
-	{
-		MoveViewportPerspectiveCamera(InTranslation, FRotator::ZeroRotator);
-	}
-	else if (IsOrtho())
-	{
-		const FVector ViewLocationAdjustment = InTranslation;
-		SetViewLocation(GetViewLocation() + ViewLocationAdjustment);
-
-		// Update any linked orthographic viewports.
-		UpdateLinkedOrthoViewports();
-	}
-}
-
 /** Moves a perspective camera */
 void FEditorViewportClient::MoveViewportPerspectiveCamera( const FVector& InDrag, const FRotator& InRot, bool bDollyCamera )
 {

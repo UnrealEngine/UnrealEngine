@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreTypes.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "BaseGizmos/GizmoElementGroup.h"
 #include "BaseGizmos/GizmoElementHitTargets.h"
@@ -18,22 +19,27 @@
 #include "GizmoElementScale.h"
 #include "GizmoElementTranslate.h"
 #include "InputState.h"
+#include "InteractiveGizmo.h"
+#include "InteractiveToolChange.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/Axis.h"
 #include "Math/Color.h"
 #include "Math/Quat.h"
 #include "Math/Ray.h"
+#include "Math/Rotator.h"
 #include "Math/Transform.h"
+#include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
 #include "Templates/Function.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/ScriptInterface.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "EditorTRSGizmo.generated.h"
 
 #define UE_API EDITORTRSGIZMO_API
 
-class FEditorViewportClient;
 class ULocalViewportClickDragBehavior;
 class IGizmoAxisSource;
 class IGizmoStateTarget;
@@ -305,15 +311,11 @@ public:
 	UE_API virtual void OnForceEndCapture() override;
 	//~ End IKeyInputBehaviorTarget interface
 
-	//~ Begin IModifierToggleBehaviorTarget
-	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
-	//~ End IModifierToggleBehaviorTarget
-
 private:
 	// The IClickDragBehaviorTarget functions are not used 
 	virtual void OnClickRelease(const FInputDeviceRay& ReleasePos) override;
 	virtual void OnTerminateDragSequence() override;
-
+	
 public:
 
 	virtual void BeginTransformEditSequence() override;
@@ -797,9 +799,6 @@ protected:
 
 	FTransform GetActiveTransform() const;
 
-	void CacheCursorPosition();
-	void RestoreCursorPosition() const;
-	
 private:
 
 	/** Get's the coordinate system for the current part, in case of override - ie. uniform translate is always in screen-space. */
@@ -851,13 +850,6 @@ private:
 	EAxisList::Type GetAxisListForPart(const ETransformGizmoPartIdentifier InPartId) const;
 	
 	ETransformGizmoPartIdentifier GetPartForAxisList(const EAxisList::Type InAxisList) const;
-
-	void InitializeScreenSpaceTranslate(const FInputDeviceRay& InPressPos);
-	void ApplyScreenSpaceTranslate(const FInputDeviceRay& InDragPos);
-	void ResetDragTranslate(const FInputDeviceRay& DragPos);
-	bool CameraFollowsMovement() const;
-
-	FEditorViewportClient* GetEditorViewportClient() const;
 
 #pragma region Translation
 
@@ -1016,13 +1008,6 @@ protected:
 	/** Set to true when an attempt to scale a target has no result */
 	bool bDetectedNonStandardScaling = false;
 	
-	bool bCameraFollowsMovement = false;
-
-	bool bResetDragTranslate = false;
-
-	/** Used when hiding the cursor */
-	FIntPoint CachedCursorPosition;
-
 private:
 	TSharedPtr<UE::Editor::InteractiveToolsFramework::FTransformGizmoProfiler> Profiler;
 	
