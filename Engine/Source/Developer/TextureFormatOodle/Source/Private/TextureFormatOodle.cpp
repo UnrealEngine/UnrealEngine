@@ -539,7 +539,7 @@ static bool OodleJobifyUseExampleJobify = false;
 // enable this to make the DDC key unique (per build) for testing
 //#define DO_FORCE_UNIQUE_DDC_KEY_PER_BUILD
 
-#define ENUSUPPORTED_FORMATS(op) \
+#define ENUM_SUPPORTED_FORMATS(op) \
     op(DXT1) \
     op(DXT3) \
     op(DXT5) \
@@ -551,19 +551,39 @@ static bool OodleJobifyUseExampleJobify = false;
 	op(BC7)
 
 // register support for TFO_ prefixed names like "TFO_DXT1"
+//	change : 1-20-2026 : ALSO register unprefixed names
+//	note this means if the legacy NVTT/ISPC is also registered then we get two registrations for the unprefixed names
+//	 and then the order of insertion of the TextureFormat in TFManager matters
 #define TEXTURE_FORMAT_PREFIX	"TFO_"
-#define DECL_FORMAT_NAME(FormatName) static FName GTextureFormatName##FormatName = FName(TEXT(TEXTURE_FORMAT_PREFIX #FormatName));
+#define DECL_FORMAT_NAME(FormatName) \
+	static FName GPrefixedTextureFormatName##FormatName = FName(TEXT(TEXTURE_FORMAT_PREFIX #FormatName)); \
+	static FName GUnprefixedTextureFormatName##FormatName = FName(TEXT(#FormatName));
 
-ENUSUPPORTED_FORMATS(DECL_FORMAT_NAME);
+ENUM_SUPPORTED_FORMATS(DECL_FORMAT_NAME);
 #undef DECL_FORMAT_NAME
 
-#define DECL_FORMAT_NAME_ENTRY(FormatName) GTextureFormatName##FormatName ,
+#define DECL_FORMAT_NAME_ENTRY(FormatName) \
+	GPrefixedTextureFormatName##FormatName,\
+	GUnprefixedTextureFormatName##FormatName,
 static FName GSupportedTextureFormatNames[] =
 {
-	ENUSUPPORTED_FORMATS(DECL_FORMAT_NAME_ENTRY)
+	ENUM_SUPPORTED_FORMATS(DECL_FORMAT_NAME_ENTRY)
 };
 #undef DECL_FORMAT_NAME_ENTRY
-#undef ENUSUPPORTED_FORMATS
+
+static FName RemoveTFOPrefix(const FName & InName)
+{
+	#define REMOVEPREFIX_FORMAT_NAME(FormatName) \
+		if ( InName == GPrefixedTextureFormatName##FormatName ) \
+			return GUnprefixedTextureFormatName##FormatName;
+
+	ENUM_SUPPORTED_FORMATS(REMOVEPREFIX_FORMAT_NAME);
+	#undef REMOVEPREFIX_FORMAT_NAME
+
+	return InName;
+}
+
+#undef ENUM_SUPPORTED_FORMATS
 
 class FTextureFormatOodleConfig
 {
@@ -663,22 +683,22 @@ public:
 	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(Texture.GetOodleCompressParameters);
 
-		FName TextureFormatName = InBuildSettings.BaseTextureFormatName;
+		FName TextureFormatName = RemoveTFOPrefix( InBuildSettings.BaseTextureFormatName );
 
 		EPixelFormat CompressedPixelFormat = PF_Unknown;
-		if (TextureFormatName == GTextureFormatNameDXT1)
+		if (TextureFormatName == GUnprefixedTextureFormatNameDXT1)
 		{
 			CompressedPixelFormat = PF_DXT1;
 		}
-		else if (TextureFormatName == GTextureFormatNameDXT3)
+		else if (TextureFormatName == GUnprefixedTextureFormatNameDXT3)
 		{
 			CompressedPixelFormat = PF_DXT3;
 		}
-		else if (TextureFormatName == GTextureFormatNameDXT5)
+		else if (TextureFormatName == GUnprefixedTextureFormatNameDXT5)
 		{
 			CompressedPixelFormat = PF_DXT5;
 		}
-		else if (TextureFormatName == GTextureFormatNameAutoDXT)
+		else if (TextureFormatName == GUnprefixedTextureFormatNameAutoDXT)
 		{
 			//not all "AutoDXT" comes in here
 			// some AutoDXT is converted to "DXT1" before it gets here
@@ -686,7 +706,7 @@ public:
 
 			CompressedPixelFormat = bHasAlpha ? PF_DXT5 : PF_DXT1;
 		}
-		else if (TextureFormatName == GTextureFormatNameDXT5n)
+		else if (TextureFormatName == GUnprefixedTextureFormatNameDXT5n)
 		{
 			// Unreal already has global UseDXT5NormalMap config option
 			// EngineSettings.GetString(TEXT("SystemSettings"), TEXT("Compat.UseDXT5NormalMaps")
@@ -695,19 +715,19 @@ public:
 			// (we prefer BC5 over DXT5n)
 			CompressedPixelFormat = PF_DXT5;
 		}
-		else if (TextureFormatName == GTextureFormatNameBC4)
+		else if (TextureFormatName == GUnprefixedTextureFormatNameBC4)
 		{
 			CompressedPixelFormat = PF_BC4;
 		}
-		else if (TextureFormatName == GTextureFormatNameBC5)
+		else if (TextureFormatName == GUnprefixedTextureFormatNameBC5)
 		{
 			CompressedPixelFormat = PF_BC5;
 		}
-		else if (TextureFormatName == GTextureFormatNameBC6H)
+		else if (TextureFormatName == GUnprefixedTextureFormatNameBC6H)
 		{
 			CompressedPixelFormat = PF_BC6H;
 		}
-		else if (TextureFormatName == GTextureFormatNameBC7)
+		else if (TextureFormatName == GUnprefixedTextureFormatNameBC7)
 		{
 			CompressedPixelFormat = PF_BC7;
 		}
@@ -1301,7 +1321,7 @@ public:
 			return false;
 		}
 
-		FName TextureFormatName = InBuildSettings.TextureFormatName;
+		FName TextureFormatName = RemoveTFOPrefix( InBuildSettings.TextureFormatName );
 		bool bIsVT = InBuildSettings.bVirtualStreamable;
 
 		// LogVerbosity 0 : never
@@ -1436,7 +1456,7 @@ public:
 
 		bool bNeedsImageCopy = ImageFormat != InImage.Format ||
 			Gamma != InImage.GammaSpace ||
-			(CompressedPixelFormat == PF_DXT5 && TextureFormatName == GTextureFormatNameDXT5n) ||
+			(CompressedPixelFormat == PF_DXT5 && TextureFormatName == GUnprefixedTextureFormatNameDXT5n) ||
 			bDebugColor || bIsSpecial2U16;
 		FImage ImageCopy;
 		if (bNeedsImageCopy)
@@ -1486,7 +1506,7 @@ public:
 		
 
 		if ( CompressedPixelFormat == PF_DXT5 &&
-			TextureFormatName == GTextureFormatNameDXT5n)
+			TextureFormatName == GUnprefixedTextureFormatNameDXT5n)
 		{
 			// this is only used if Compat.UseDXT5NormalMaps
 

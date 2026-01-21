@@ -357,12 +357,12 @@ namespace UnrealBuildTool
 					else if (ModuleName == "TargetPlatform")
 					{
 						bBuildShaderFormats = true;
-						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatDXT");
-						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
-						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
-						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");  // ETC2 
+
 						if (Target.bBuildDeveloperTools)
 						{
+							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
+							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
+							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");  // ETC2 
 							//Rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");	//@todo android: android audio
 						}
 					}

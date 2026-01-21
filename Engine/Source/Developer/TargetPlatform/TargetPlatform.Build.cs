@@ -48,12 +48,9 @@ public class TargetPlatform : ModuleRules
 			// @todo: should move all of this to specific UEBuild*.cs files
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				DynamicallyLoadedModuleNames.Add("TextureFormatIntelISPCTexComp");
-
 				// these are needed by multiple platform specific target platforms, so we make sure they are built with the base editor
 				DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
 
-				DynamicallyLoadedModuleNames.Add("TextureFormatDXT");
 				DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 				DynamicallyLoadedModuleNames.Add("TextureFormatUncompressed");
 
@@ -68,7 +65,6 @@ public class TargetPlatform : ModuleRules
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
 			{
-				DynamicallyLoadedModuleNames.Add("TextureFormatDXT");
 				DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 				DynamicallyLoadedModuleNames.Add("TextureFormatUncompressed");
 
@@ -84,7 +80,6 @@ public class TargetPlatform : ModuleRules
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 			{
-				DynamicallyLoadedModuleNames.Add("TextureFormatDXT");
 				DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 				DynamicallyLoadedModuleNames.Add("TextureFormatUncompressed");
 
