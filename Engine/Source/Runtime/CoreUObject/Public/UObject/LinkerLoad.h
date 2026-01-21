@@ -706,7 +706,7 @@ public:
 	 *
 	 * @return	The UObject at ResourceIndex, or nullptr if not found
 	 */
-	UObject* ResolveResource(FPackageIndex ResourceIndex);
+	UE_INTERNAL COREUOBJECT_API UObject* ResolveResource(FPackageIndex ResourceIndex);
 	
 	UE_DEPRECATED(5.6, "This function was used only for the now-deleted Conform functionality and will be removed. Contact Epic if you need this function.")
 	int32 FindExportIndex( FName ClassName, FName ClassPackage, FName ObjectName, FPackageIndex ExportOuterIndex );

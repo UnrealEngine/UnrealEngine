@@ -7,6 +7,7 @@ public class PlainPropsUObject : ModuleRules
 	public PlainPropsUObject(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bDisableStaticAnalysis = true;
+		bValidateInternalApi = false; // for UE_INTERNAL FLinkerLoad::ResolveResource access
 
 		CppStandard = CppStandardVersion.Cpp20;
 
