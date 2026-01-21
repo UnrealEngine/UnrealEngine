@@ -491,9 +491,9 @@ FText SCustomLaunchLaunchPanel::GetProfileProjectName() const
 FText SCustomLaunchLaunchPanel::GetProfileConfigurationName() const
 {
 	ILauncherProfilePtr LauncherProfile = GetLauncherProfile();
-	if (LauncherProfile != nullptr)
+	if (LauncherProfile != nullptr && LauncherProfile->GetFirstBuildCookRun().IsValid())
 	{
-		return EBuildConfigurations::ToText(LauncherProfile->GetBuildConfiguration());
+		return EBuildConfigurations::ToText(LauncherProfile->GetFirstBuildCookRun()->GetBuildConfiguration());
 	}
 
 	return FText::GetEmpty();
@@ -501,9 +501,9 @@ FText SCustomLaunchLaunchPanel::GetProfileConfigurationName() const
 FText SCustomLaunchLaunchPanel::GetProfileTargetName() const
 {
 	ILauncherProfilePtr LauncherProfile = GetLauncherProfile();
-	if (LauncherProfile != nullptr)
+	if (LauncherProfile != nullptr && LauncherProfile->GetFirstBuildCookRun().IsValid())
 	{
-		TArray<FString> BuildTargets = LauncherProfile->GetBuildTargets();
+		TArray<FString> BuildTargets = LauncherProfile->GetFirstBuildCookRun()->GetBuildTargets();
 		if (BuildTargets.Num() == 0 || BuildTargets.Contains(FString()))
 		{
 			return LOCTEXT("DefaultTargetName", "Target Default");
@@ -531,15 +531,16 @@ FText SCustomLaunchLaunchPanel::GetProfileContentSchemeName() const
 		{
 			return LOCTEXT("MultipleContentSchemeLabel", "Multiple"); // @todo: worth trying something fancy here? collecting all content schemes we're using
 		}
-		else if (!LauncherProfile->GetFirstBuildCookRun().IsValid())
-		{
-			return LOCTEXT("NoBuildCookRunsLabel", "Custom Profile");
-		}
-		else
+		else if (LauncherProfile->GetFirstBuildCookRun().IsValid())
 		{
 			ProjectLauncher::EContentScheme ContentScheme = Model->DetermineProfileContentScheme(LauncherProfile->GetFirstBuildCookRun().ToSharedRef());
 			return ProjectLauncher::GetContentSchemeDisplayName(ContentScheme);
 		}
+		else if (LauncherProfile->GetUATCommands().Num() > 0)
+		{
+			return LOCTEXT("NoBuildCookRunsLabel", "Custom Profile");
+		}
+
 	}
 
 	return FText::GetEmpty();
