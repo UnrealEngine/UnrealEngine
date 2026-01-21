@@ -26,10 +26,6 @@ $ StaticAnalyzerAdditionalCheckers (HashSet&lt;String&gt;): The static analyzer 
 
 $ StaticAnalyzerPVSDisabledErrors (HashSet&lt;String&gt;): The PVS Studio analysis errors that should be disabled.
 
-$ AutoSdkDirectory (String): The AutoSDK directory for the active host platform
-
-$ EngineDirectory (String): The current engine directory
-
 $ PluginDirectory (String): Property for the directory containing this plugin. Useful for adding paths to third party dependencies.
 
 $ ModuleDirectory (String): Property for the directory containing this module. Useful for adding paths to third party dependencies.
