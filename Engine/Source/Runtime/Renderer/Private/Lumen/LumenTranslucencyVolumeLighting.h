@@ -6,7 +6,6 @@
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
 #include "LumenRadianceCacheInterpolation.h"
-#include "LumenFrontLayerTranslucency.h"
 #include "BlueNoise.h"
 #include "HZB.h"
 

@@ -86,7 +86,7 @@
 #include "GPUMessaging.h"
 #include "RectLightTextureManager.h"
 #include "IESTextureManager.h"
-#include "Lumen/LumenFrontLayerTranslucency.h"
+#include "FrontLayerTranslucency.h"
 #include "Lumen/LumenSceneLighting.h"
 #include "Lumen/LumenScreenProbeGather.h"
 #include "Containers/ChunkedArray.h"

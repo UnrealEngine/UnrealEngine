@@ -1197,7 +1197,7 @@ FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPass
 {
 	const FIntPoint BufferSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::TileSize);
 
-	FLumenFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
+	FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
 	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
 	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
 

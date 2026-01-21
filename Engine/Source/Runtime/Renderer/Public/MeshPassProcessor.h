@@ -64,7 +64,7 @@ namespace EMeshPass
 		LumenCardCapture,
 		LumenCardNanite,
 		LumenTranslucencyRadianceCacheMark,
-		LumenFrontLayerTranslucencyGBuffer,
+		FrontLayerTranslucencyGBuffer,
 		DitheredLODFadingOutMaskPass, /** A mini depth pass used to mark pixels with dithered LOD fading out. Currently only used by ray tracing shadows. */
 		NaniteMeshPass,
 		MeshDecal_DBuffer,
@@ -122,7 +122,7 @@ inline const TCHAR* GetMeshPassName(EMeshPass::Type MeshPass)
 	case EMeshPass::LumenCardCapture: return TEXT("LumenCardCapture");
 	case EMeshPass::LumenCardNanite: return TEXT("LumenCardNanite");
 	case EMeshPass::LumenTranslucencyRadianceCacheMark: return TEXT("LumenTranslucencyRadianceCacheMark");
-	case EMeshPass::LumenFrontLayerTranslucencyGBuffer: return TEXT("LumenFrontLayerTranslucencyGBuffer");
+	case EMeshPass::FrontLayerTranslucencyGBuffer: return TEXT("FrontLayerTranslucencyGBuffer");
 	case EMeshPass::DitheredLODFadingOutMaskPass: return TEXT("DitheredLODFadingOutMaskPass");
 	case EMeshPass::NaniteMeshPass: return TEXT("NaniteMeshPass");
 	case EMeshPass::MeshDecal_DBuffer: return TEXT("MeshDecal_DBuffer");

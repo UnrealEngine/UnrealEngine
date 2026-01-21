@@ -34,17 +34,6 @@
  *  - Add back pre exposition of data
  */
 
-void LumenFrontLayerTranslucencyClearGBufferPS(
-	  in  float4 SvPosition		: SV_Position
-	, out float4 OutColor		: SV_Target0
-	, out float  OutDepth		: SV_DEPTH)
-{
-	const uint2 PixelCoord = uint2(SvPosition.xy);
-
-	OutColor = 0;
-	OutDepth = SceneTexturesStruct.SceneDepthTexture.Load(int3(PixelCoord, 0)).r;
-}
-
 #ifdef MarkRadianceProbesUsedByTranslucencyVolumeCS
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
 void MarkRadianceProbesUsedByTranslucencyVolumeCS(

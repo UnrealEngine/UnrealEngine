@@ -6,7 +6,7 @@
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
 
-struct FTiledReflection;
+class FScene;
 
 struct FFrontLayerTranslucencyData
 {
@@ -15,7 +15,7 @@ struct FFrontLayerTranslucencyData
 	FRDGTextureRef Normal = nullptr;
 };
 
-BEGIN_SHADER_PARAMETER_STRUCT(FLumenFrontLayerTranslucencyGBufferParameters, )
+BEGIN_SHADER_PARAMETER_STRUCT(FFrontLayerTranslucencyGBufferParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FrontLayerTranslucencyNormal)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FrontLayerTranslucencySceneDepth)
 END_SHADER_PARAMETER_STRUCT()
@@ -48,11 +48,8 @@ FFrontLayerTranslucencyParameters GetFrontLayerTranslucencyParameters(
 	const FFrontLayerTranslucency& FrontLayerTranslucency
 );
 
-struct FLumenReflectionsConfig
-{
-	FTiledReflection* TiledReflection = nullptr;
-	FIntPoint DownsampleFactorXY = -1;
-	bool bScreenSpaceReconstruction = true;
-	bool bDenoising = true;
-	FLumenFrontLayerTranslucencyGBufferParameters FrontLayerReflectionGBuffer;
-};
+extern bool CanMaterialRenderInFrontLayerTranslucencyGBufferPass(
+	const FScene& Scene,
+	const FSceneViewFamily& ViewFamily,
+	const FPrimitiveSceneProxy& PrimitiveSceneProxy,
+	const FMaterial& Material);

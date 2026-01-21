@@ -82,7 +82,7 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenFrontLayerTranslucencyGBufferParameters, FrontLayerTranslucencyGBufferParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FFrontLayerTranslucencyGBufferParameters, FrontLayerTranslucencyGBufferParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthHistoryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NormalAndShadingInfoHistory)
@@ -239,7 +239,7 @@ IMPLEMENT_GLOBAL_SHADER(FStochasticLightingTileClassificationMarkCS, "/Engine/Pr
 StochasticLighting::FContext::FContext(
 	FRDGBuilder& InGraphBuilder,
 	const FMinimalSceneTextures& InSceneTextures,
-	const FLumenFrontLayerTranslucencyGBufferParameters& InFrontLayerTranslucencyGBuffer,
+	const FFrontLayerTranslucencyGBufferParameters& InFrontLayerTranslucencyGBuffer,
 	StochasticLighting::EMaterialSource InMaterialSource)
 	: GraphBuilder(InGraphBuilder)
 	, SceneTextures(InSceneTextures)
@@ -690,7 +690,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 
 			HistoryScreenParameters = GraphBuilder.AllocParameters<StochasticLighting::FHistoryScreenParameters>();
 
-			FLumenFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
+			FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
 			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
 			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
 

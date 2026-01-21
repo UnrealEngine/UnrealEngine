@@ -36,6 +36,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
 #include "Lumen/LumenTranslucencyVolumeLighting.h"
+#include "FrontLayerTranslucency.h"
 #include "MegaLights/MegaLights.h"
 #include "HairStrands/HairStrandsData.h"
 #include "Substrate/Substrate.h"

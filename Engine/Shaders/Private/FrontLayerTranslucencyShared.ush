@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 /*=============================================================================
 	FrontLayerTranslucencyShared.ush
 =============================================================================*/
 
 #include "SHCommon.ush"
 
-// Temp version GUID to force rebuild of shaders using the FLumenTranslucencyLightingParameters
+// Temp version GUID to force rebuild of shaders using the FFrontLayerTranslucencyParameters
 // uniform buffer, until versioning of uniform buffer structs works properly.
 #pragma message("UESHADERMETADATA_VERSION F35DABF2-F5F7-4F7C-9056-AF53F2A1DB60")
 

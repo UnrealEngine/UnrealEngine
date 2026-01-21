@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "RenderGraphFwd.h"
-#include "Lumen/LumenFrontLayerTranslucency.h"
+#include "FrontLayerTranslucency.h"
 
 class FViewInfo;
 class FSceneViewState;
@@ -66,7 +66,7 @@ namespace StochasticLighting
 	{
 		FRDGBuilder& GraphBuilder;
 		const FMinimalSceneTextures& SceneTextures;
-		const FLumenFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer;
+		const FFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer;
 		StochasticLighting::EMaterialSource MaterialSource;
 		FRDGTextureUAVRef DepthHistoryUAV = nullptr;
 		FRDGTextureUAVRef NormalHistoryUAV = nullptr;
@@ -85,7 +85,7 @@ namespace StochasticLighting
 		FContext(
 			FRDGBuilder& InGraphBuilder,
 			const FMinimalSceneTextures& InSceneTextures,
-			const FLumenFrontLayerTranslucencyGBufferParameters& InFrontLayerTranslucencyGBuffer,
+			const FFrontLayerTranslucencyGBufferParameters& InFrontLayerTranslucencyGBuffer,
 			StochasticLighting::EMaterialSource InMaterialSource);
 
 		void Validate(const FRunConfig& RunConfig) const;

@@ -20,6 +20,7 @@
 #include "Shadows/ShadowSceneRenderer.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenTracingUtils.h"
+#include "Lumen/LumenReflections.h"
 #include "RenderCore.h"
 #include "UnrealEngine.h"
 #include "CustomDepthRendering.h"

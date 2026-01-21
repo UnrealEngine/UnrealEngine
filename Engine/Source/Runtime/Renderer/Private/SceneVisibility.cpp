@@ -1818,7 +1818,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 
 							if (ViewRelevance.bTranslucentSurfaceLighting)
 							{
-								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::LumenFrontLayerTranslucencyGBuffer);
+								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::FrontLayerTranslucencyGBuffer);
 							}
 
 							if (ViewRelevance.bDistortion)
@@ -2544,8 +2544,8 @@ static void ComputeDynamicMeshRelevance(
 
 		if (ViewRelevance.bTranslucentSurfaceLighting)
 		{
-			PassMask.Set(EMeshPass::LumenFrontLayerTranslucencyGBuffer);
-			View.NumVisibleDynamicMeshElements[EMeshPass::LumenFrontLayerTranslucencyGBuffer] += NumElements;
+			PassMask.Set(EMeshPass::FrontLayerTranslucencyGBuffer);
+			View.NumVisibleDynamicMeshElements[EMeshPass::FrontLayerTranslucencyGBuffer] += NumElements;
 		}
 
 		if (ViewRelevance.bDistortion)

@@ -1,33 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	LumenFrontLayerTranslucency.usf
+	FrontLayerTranslucency.usf
 =============================================================================*/
 
-#include "../Common.ush"
-#include "../BRDF.ush"
+#include "Common.ush"
+#include "BRDF.ush"
+
+#if defined(MainVS) || defined(MainPS)
 
 // Material pass reroutes
-#define SceneTexturesStruct LumenFrontLayerTranslucencyGBufferPass.SceneTextures
+#define SceneTexturesStruct FrontLayerTranslucencyGBufferPass.SceneTextures
 
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 
-struct FLumenFrontLayerTranslucencyGBufferInterpolantsVSToPS
+struct FFrontLayerTranslucencyGBufferInterpolantsVSToPS
 {
 
 };
 
-struct FLumenFrontLayerTranslucencyGBufferVSToPS
+struct FFrontLayerTranslucencyGBufferVSToPS
 {
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
-	FLumenFrontLayerTranslucencyGBufferInterpolantsVSToPS PassInterpolants;
+	FFrontLayerTranslucencyGBufferInterpolantsVSToPS PassInterpolants;
 	INVARIANT_OUTPUT float4 Position : SV_POSITION;
 };
 
 void MainVS(
 	FVertexFactoryInput Input,
-	out FLumenFrontLayerTranslucencyGBufferVSToPS Output
+	out FFrontLayerTranslucencyGBufferVSToPS Output
 	)
 {	
 	uint EyeIndex = 0;
@@ -55,7 +57,7 @@ void MainVS(
 
 void MainPS(
 	FVertexFactoryInterpolantsVSToPS Interpolants,
-	FLumenFrontLayerTranslucencyGBufferInterpolantsVSToPS PassInterpolants,
+	FFrontLayerTranslucencyGBufferInterpolantsVSToPS PassInterpolants,
 	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position		
 	OPTIONAL_IsFrontFace,
 	out float4 OutTarget0 : SV_Target0
@@ -145,3 +147,22 @@ void MainPS(
 	// The render target is 16-bit unorm and we will still get enough accuracy.
 	OutTarget0 = float4(EncodeNormal(WorldNormal), (1.0f + Roughness * 65534.0f) / 65535.0f);
 }
+
+#endif // defined(MainVS) || defined(MainPS)
+
+#ifdef FrontLayerTranslucencyClearGBufferPS
+
+void FrontLayerTranslucencyClearGBufferPS(
+	  in  float4 SvPosition		: SV_Position
+	, out float4 OutColor0		: SV_Target0
+	, out float4 OutColor1		: SV_Target1
+	, out float  OutDepth		: SV_DEPTH)
+{
+	const uint2 PixelCoord = uint2(SvPosition.xy);
+
+	OutColor0 = 0;
+	OutColor1 = 0;
+	OutDepth = SceneTexturesStruct.SceneDepthTexture.Load(int3(PixelCoord, 0)).r;
+}
+
+#endif
