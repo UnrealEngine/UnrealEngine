@@ -1201,7 +1201,20 @@ bool UAnimBank::IsSequenceLooping(int32 SequenceIndex) const
 }
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-extern float GetLoopedPosition(float Position, float TrackLength);
+static float GetAnimBankTrackLoopedPosition(float Position, float TrackLength)
+{
+	if (TrackLength >= 0.0f)
+	{
+		Position = TrackLength == 0.0f ? 0.0f : FMath::Fmod(Position, TrackLength);
+
+		// Returns a negative range if input is negative.
+		if (Position < 0.0f)
+		{
+			Position += TrackLength;
+		}
+	}
+	return Position;
+}
 
 void FAnimBankTrackPackedData::Update(float SequenceLength, bool bLooping, float DeltaTime)
 {
@@ -1220,8 +1233,8 @@ void FAnimBankTrackPackedData::Wrap(float SequenceLength, bool bLooping)
 
 	if (LoopModeEnum == EAnimSequenceTrackLoopMode::Loop)
 	{
-		Position         = GetLoopedPosition(Position, SequenceLength);
-		PreviousPosition = GetLoopedPosition(PreviousPosition, SequenceLength);
+		Position         = GetAnimBankTrackLoopedPosition(Position, SequenceLength);
+		PreviousPosition = GetAnimBankTrackLoopedPosition(PreviousPosition, SequenceLength);
 	}
 	else
 	{

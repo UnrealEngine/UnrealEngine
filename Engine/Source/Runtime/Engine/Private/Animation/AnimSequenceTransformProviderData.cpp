@@ -29,7 +29,7 @@ static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderBlending(
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline float GetLoopedPosition(float Position, float TrackLength)
+static float GetAnimSequenceTrackLoopedPosition(float Position, float TrackLength)
 {
 	if (TrackLength >= 0.0f)
 	{
@@ -61,8 +61,8 @@ void FAnimSequenceTrackPackedData::Wrap(float SequenceLength)
 
 	if (LoopModeEnum == EAnimSequenceTrackLoopMode::Loop)
 	{
-		Position = GetLoopedPosition(Position, SequenceLength);
-		PreviousPosition = GetLoopedPosition(PreviousPosition, SequenceLength);
+		Position = GetAnimSequenceTrackLoopedPosition(Position, SequenceLength);
+		PreviousPosition = GetAnimSequenceTrackLoopedPosition(PreviousPosition, SequenceLength);
 	}
 	else
 	{
