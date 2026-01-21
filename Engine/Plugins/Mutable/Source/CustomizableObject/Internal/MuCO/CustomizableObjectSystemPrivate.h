@@ -855,9 +855,7 @@ public:
 	UE::Tasks::FTask LastUpdateMutableTask = UE::Tasks::MakeCompletedTask<void>();
 	
 	FLogBenchmarkUtil LogBenchmarkUtil;
-
-	int32 NumSkeletalMeshes = 0;
-
+	
 	bool bAutoCompileCommandletEnabled = false;
 
 	bool bPendingLODUpdate = false;

@@ -25,30 +25,6 @@
 #include "LevelEditorViewport.h"
 #endif
 
-static TAutoConsoleVariable<int32> CVarNumGeneratedInstancesLimit(
-	TEXT("b.NumGeneratedInstancesLimit"),
-	0,
-	TEXT("If different than 0, limit the number of mutable instances with full LODs to have at a given time."),
-	ECVF_Scalability);
-
-static TAutoConsoleVariable<int32> CVarNumGeneratedInstancesLimitLOD1(
-	TEXT("b.NumGeneratedInstancesLimitLOD1"),
-	0,
-	TEXT("If different than 0, limit the number of mutable instances with LOD 1 to have at a given time."),
-	ECVF_Scalability);
-
-static TAutoConsoleVariable<int32> CVarNumGeneratedInstancesLimitLOD2(
-	TEXT("b.NumGeneratedInstancesLimitLOD2"),
-	0,
-	TEXT("If different than 0, limit the number of mutable instances with LOD 2 to have at a given time."),
-	ECVF_Scalability);
-
-static TAutoConsoleVariable<int32> CVarDistanceForFixedLOD2(
-	TEXT("b.DistanceForFixedLOD2"),
-	50000,
-	TEXT("If NumGeneratedInstancesLimit is different than 0, sets the distance at which the system will fix the LOD of an instance to the lowest res one (LOD2) to prevent unnecessary LOD changes and memory consumption"),
-	ECVF_Scalability);
-
 static TAutoConsoleVariable<bool> CVarOnlyUpdateCloseCustomizableObjects(
 	TEXT("b.OnlyUpdateCloseCustomizableObjects"),
 	false,
@@ -117,8 +93,7 @@ void UpdateCameraToInstancesDistance(const FVector CameraPosition)
 
 void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInstanceUpdateMap& InOutRequestedUpdates)
 {
-	int32 NumGeneratedInstancesLimitLODs = GetNumGeneratedInstancesLimitFullLODs();
-	if (NumGeneratedInstancesLimitLODs > 0 || (IsOnlyUpdateCloseCustomizableObjectsEnabled() && IsOnlyGenerateRequestedLODLevelsEnabled()))
+	if (IsOnlyUpdateCloseCustomizableObjectsEnabled() && IsOnlyGenerateRequestedLODLevelsEnabled())
 	{
 		UCustomizableObjectSystem* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance();
 
@@ -193,142 +168,7 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 		}
 	}
 
-	if (NumGeneratedInstancesLimitLODs > 0)
-	{
-		int32 NumGeneratedInstancesLimitLOD1 = GetNumGeneratedInstancesLimitLOD1();
-		int32 NumGeneratedInstancesLimitLOD2 = GetNumGeneratedInstancesLimitLOD2();
-
-		TArray<UCustomizableObjectInstance*> SortedInstances;
-
-		for (TObjectIterator<UCustomizableObjectInstance> CustomizableObjectInstance; CustomizableObjectInstance; ++CustomizableObjectInstance)
-		{
-			if (IsValid(*CustomizableObjectInstance) &&
-				CustomizableObjectInstance->GetPrivate() &&
-				CustomizableObjectInstance->GetIsBeingUsedByComponentInPlay())
-			{
-				if (const UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject();
-					CustomizableObject &&
-					!CustomizableObject->GetPrivate()->IsLocked())
-				{
-					UCustomizableObjectInstance* Ptr = *CustomizableObjectInstance;
-					Ptr->SetIsDiscardedBecauseOfTooManyInstances(false);
-					SortedInstances.Add(Ptr);
-				}
-			}
-		}
-
-		for (int32 i = 0; i < GetNumberOfPriorityUpdateInstances() && i < SortedInstances.Num(); ++i)
-		{
-			SortedInstances[i]->SetIsPlayerOrNearIt(true);
-		}
-
-		TMap<FName, uint8> MinLODs;
-		TMap<FName, uint8> RequestedLODs;
-		for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2; i < SortedInstances.Num(); ++i)
-		{
-			SortedInstances[i]->SetIsDiscardedBecauseOfTooManyInstances(true);
-		}
-
-		if (SortedInstances.Num() > NumGeneratedInstancesLimitLODs)
-		{
-			SortedInstances.Sort([](UCustomizableObjectInstance& A, UCustomizableObjectInstance& B)
-			{
-				return A.GetMinSquareDistToPlayer() < B.GetMinSquareDistToPlayer();
-			});
-
-			bool bAlreadyReachedFixedLOD = false;
-			const float DistanceForFixedLOD = float(CVarDistanceForFixedLOD2.GetValueOnGameThread());
-			const float DistanceForFixedLODSquared = FMath::Square(DistanceForFixedLOD);
-
-
-			for (int32 i = 0; i < NumGeneratedInstancesLimitLODs && i < SortedInstances.Num(); ++i)
-			{
-				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				
-				if (!bAlreadyReachedFixedLOD && SortedInstances[i]->GetMinSquareDistToPlayer() < DistanceForFixedLODSquared)
-				{
-					for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
-					{
-						MinLODs.Add(CO->GetComponentName(ComponentIndex), 0);
-						RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
-					}
-
-					SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
-				}
-				else
-				{
-					for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
-					{
-						MinLODs.Add(CO->GetComponentName(ComponentIndex), UINT8_MAX);
-						RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
-					}
-
-					SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
-					bAlreadyReachedFixedLOD = true;
-				}
-			}
-
-			for (int32 i = NumGeneratedInstancesLimitLODs; i < NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 && i < SortedInstances.Num(); ++i)
-			{
-				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-
-				if (!bAlreadyReachedFixedLOD && SortedInstances[i]->GetMinSquareDistToPlayer() < DistanceForFixedLODSquared)
-				{
-					for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
-					{
-						MinLODs.Add(CO->GetComponentName(ComponentIndex), 1);
-						RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
-					}
-					
-					SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
-				}
-				else
-				{
-					for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
-					{
-						MinLODs.Add(CO->GetComponentName(ComponentIndex), UINT8_MAX);
-						RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
-					}
-					
-					SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
-					bAlreadyReachedFixedLOD = true;
-				}
-			}
-
-			for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1; i < NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2 && i < SortedInstances.Num(); ++i)
-			{
-				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
-				{
-					MinLODs.Add(CO->GetComponentName(ComponentIndex), 2);
-					RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
-				}
-
-				SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
-			}
-
-			for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2; i < SortedInstances.Num(); ++i)
-			{
-				SortedInstances[i]->SetIsDiscardedBecauseOfTooManyInstances(true);
-			}
-		}
-		else
-		{
-			// No limit surpassed, set all instances to have all LODs, there will be an UpdateSkeletalMesh only if there's a change in LOD state
-			for (int32 i = 0; i < SortedInstances.Num(); ++i)
-			{
-				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
-				for (int32 ComponentIndex = 0; ComponentIndex < CO->GetComponentCount(); ++ComponentIndex)
-				{
-					MinLODs.Add(CO->GetComponentName(ComponentIndex), 2);
-					RequestedLODs.Add(CO->GetComponentName(ComponentIndex), 0);
-				}
-				
-				SortedInstances[i]->SetRequestedLODs(MinLODs, RequestedLODs, InOutRequestedUpdates);
-			}
-		}
-	}
-	else if (IsOnlyGenerateRequestedLODLevelsEnabled())
+	if (IsOnlyGenerateRequestedLODLevelsEnabled())
 	{
 		struct FLODTracker
 		{
@@ -461,24 +301,6 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			}
 		}
 	}
-}
-
-
-int32 UCustomizableInstanceLODManagement::GetNumGeneratedInstancesLimitFullLODs() const
-{
-	return CVarNumGeneratedInstancesLimit.GetValueOnGameThread();
-}
-
-
-int32 UCustomizableInstanceLODManagement::GetNumGeneratedInstancesLimitLOD1() const
-{
-	return CVarNumGeneratedInstancesLimitLOD1.GetValueOnGameThread();
-}
-
-
-int32 UCustomizableInstanceLODManagement::GetNumGeneratedInstancesLimitLOD2() const
-{
-	return CVarNumGeneratedInstancesLimitLOD2.GetValueOnGameThread();
 }
 
 

@@ -1395,12 +1395,6 @@ void UCustomizableObjectSystemPrivate::SetReplaceDiscardedWithReferenceMeshEnabl
 }
 
 
-int32 UCustomizableObjectSystemPrivate::GetNumSkeletalMeshes() const
-{
-	return NumSkeletalMeshes;
-}
-
-
 EUpdateRequired UCustomizableObjectSystemPrivate::IsUpdateRequired(const UCustomizableObjectInstance& Instance, bool bOnlyUpdateIfNotGenerated, bool bOnlyUpdateIfLODs, bool bIgnoreCloseDist) const
 {
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
@@ -1412,16 +1406,6 @@ EUpdateRequired UCustomizableObjectSystemPrivate::IsUpdateRequired(const UCustom
 	}
 
 	const bool bIsGenerated = Private->SkeletalMeshStatus != ESkeletalMeshStatus::NotGenerated;
-	const int32 NumGeneratedInstancesLimit = System->GetInstanceLODManagement()->GetNumGeneratedInstancesLimitFullLODs();
-	const int32 NumGeneratedInstancesLimitLOD1 = System->GetInstanceLODManagement()->GetNumGeneratedInstancesLimitLOD1();
-	const int32 NumGeneratedInstancesLimitLOD2 = System->GetInstanceLODManagement()->GetNumGeneratedInstancesLimitLOD2();
-
-	if (!bIsGenerated && // Prevent generating more instances than the limit, but let updates to existing instances run normally
-		NumGeneratedInstancesLimit > 0 &&
-		System->GetPrivate()->GetNumSkeletalMeshes() > NumGeneratedInstancesLimit + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2)
-	{
-		return EUpdateRequired::NoUpdate;
-	}
 
 	const bool bDiscardByDistance = Private->LastMinSquareDistFromComponentToPlayer > FMath::Square(System->GetInstanceLODManagement()->GetOnlyUpdateCloseCustomizableObjectsDist());
 	const bool bLODManagementDiscard = System->GetInstanceLODManagement()->IsOnlyUpdateCloseCustomizableObjectsEnabled() &&
@@ -3366,18 +3350,6 @@ namespace impl
 
 void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 {
-	NumSkeletalMeshes = 0;
-
-	for (TObjectIterator<UCustomizableObjectInstance> Instance; Instance; ++Instance)
-{
-		if (!IsValid(*Instance))
-	{
-			continue;
-		}
-
-		NumSkeletalMeshes += Instance->GetPrivate()->SkeletalMeshes.Num();
-				}
-
 	FMutableUpdateCandidate* LODUpdateCandidateFound = nullptr;
 
 	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsageItr; CustomizableObjectInstanceUsageItr; ++CustomizableObjectInstanceUsageItr)
