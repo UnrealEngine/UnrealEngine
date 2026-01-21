@@ -40,6 +40,7 @@ public:
 	virtual bool Checkout(UPackage* Package) const override;
 	virtual bool Add(UPackage* Package) const override;
 	virtual bool Delete(const FString& PackageName) const override;
+	virtual bool Delete(const TArray<FString>& PackageNames) const override;
 	virtual bool Delete(UPackage* Package) const override;
 	virtual bool Save(UPackage* Package) const override;
 	virtual bool Copy(const FString& SrcFilePath, const FString& DstFilePath) const override;

@@ -111,6 +111,7 @@ public:
 	virtual bool Checkout(UPackage* Package) const =0;
 	virtual bool Add(UPackage* Package) const =0;
 	virtual bool Delete(const FString& PackageName) const =0;
+	virtual bool Delete(const TArray<FString>& PackageNames) const =0;
 	virtual bool Delete(UPackage* Package) const =0;
 	virtual bool Save(UPackage* Package) const =0;
 	virtual bool Copy(const FString& SrcFilePath, const FString& DstFilePath) const =0;

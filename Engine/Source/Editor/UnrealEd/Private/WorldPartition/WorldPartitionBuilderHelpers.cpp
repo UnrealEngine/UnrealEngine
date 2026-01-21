@@ -132,6 +132,16 @@ bool FSourceControlHelper::Delete(const FString& PackageName) const
 	return bDeleted;
 }
 
+bool FSourceControlHelper::Delete(const TArray<FString>& PackageNames) const
+{
+	bool bDeleted = PackageHelper.Delete(PackageNames);
+	if (bDeleted)
+	{
+		ModifiedFiles.Append(FBuilderModifiedFiles::EFileOperation::FileDeleted, PackageNames);
+	}
+	return bDeleted;
+}
+
 bool FSourceControlHelper::Delete(UPackage* Package) const 
 {
 	FString PackageName = GetFilename(Package);

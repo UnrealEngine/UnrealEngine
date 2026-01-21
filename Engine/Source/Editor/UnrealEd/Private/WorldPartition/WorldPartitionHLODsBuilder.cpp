@@ -1011,20 +1011,18 @@ bool UWorldPartitionHLODsBuilder::DeleteHLODActors()
 	WorldPartition->Uninitialize();
 	FWorldPartitionHelpers::DoCollectGarbage();
 
-	for (int32 PackageIndex = 0; PackageIndex < PackagesToDelete.Num(); ++PackageIndex)
+	bool bDeleted = SourceControlHelper->Delete(PackagesToDelete);
+	if (bDeleted)
 	{
-		const FString& PackageName = PackagesToDelete[PackageIndex];
-
-		bool bDeleted = SourceControlHelper->Delete(PackageName);
-		if (bDeleted)
+		for (int32 PackageIndex = 0; PackageIndex < PackagesToDelete.Num(); PackageIndex++)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("[%d / %d] Deleting %s..."), PackageIndex + 1, PackagesToDelete.Num(), *PackageName);
+			UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("[%d / %d] Deleting %s..."), PackageIndex + 1, PackagesToDelete.Num(), *PackagesToDelete[PackageIndex]);
 		}
-		else
-		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to delete %s, exiting..."), *PackageName);
-			return false;
-		}
+	}
+	else
+	{
+		UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to delete HLOD actors, exiting..."));
+		return false;
 	}
 
 	UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Deleted %d HLOD actors ####"), PackagesToDelete.Num());
