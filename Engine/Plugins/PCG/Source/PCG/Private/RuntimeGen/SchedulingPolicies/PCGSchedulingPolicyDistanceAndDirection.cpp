@@ -30,6 +30,12 @@ double UPCGSchedulingPolicyDistanceAndDirection::CalculatePriority(const IPCGGen
 
 			const FVector GenSourceToComponent = GenerationBounds.GetClosestPointTo(GenSourcePosition) - GenSourcePosition;
 
+			if (GenSourceToComponent.IsNearlyZero())
+			{
+				// If the gen source is inside the generation bounds then always give maximum priority.
+				return 1.0;
+			}
+
 			if (bUseDistance)
 			{
 				// Normalize via grid size so that priority calculations are well behaved across different grid sizes.
