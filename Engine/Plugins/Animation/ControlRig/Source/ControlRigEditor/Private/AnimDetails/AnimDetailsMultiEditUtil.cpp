@@ -113,7 +113,7 @@ namespace UE::ControlRigEditor
 			);
 
 			// If there are no properties for this proxy manager, remove the proxy manager
-			if (ProxyManagerToPropertiesMap.IsEmpty())
+			if ((*It).Value.IsEmpty())
 			{
 				It.RemoveCurrent();
 				continue;

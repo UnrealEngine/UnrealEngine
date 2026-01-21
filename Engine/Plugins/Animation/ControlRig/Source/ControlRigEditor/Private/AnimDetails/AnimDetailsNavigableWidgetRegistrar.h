@@ -13,8 +13,6 @@ namespace UE::ControlRigEditor
 	/** Responsible to handle registration of navigable widgets with the navigable widget registry */
 	struct FAnimDetailsNavigableWidgetRegistrar
 	{
-		~FAnimDetailsNavigableWidgetRegistrar();
-
 		/** 
 		 * Registers a widget that can be navigated to with the navigable widget registry 
 		 * 
