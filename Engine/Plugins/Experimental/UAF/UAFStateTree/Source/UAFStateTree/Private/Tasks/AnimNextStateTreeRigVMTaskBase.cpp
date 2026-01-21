@@ -110,7 +110,11 @@ void FAnimNextStateTreeRigVMTaskBase::PostEditNodeChangeChainProperty(const FPro
 						PropertyDesc.PropertyFlags &= ~CPF_Edit;	// Hide the results from the UI
 						ResultIndex = PropertyDescs.Num();
 					}
-					PropertyDescs.Add(PropertyDesc);
+
+					if (!Argument.bIsInputVariable)
+					{
+						PropertyDescs.Add(PropertyDesc);
+					}
 				}
 			}
 		
