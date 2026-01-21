@@ -371,6 +371,7 @@ FBuiltInComponentTypes::FBuiltInComponentTypes()
 	ComponentRegistry->NewComponentType(&StringResult,          TEXT("String Result"));
 	ComponentRegistry->NewComponentType(&TextResult,            TEXT("Text Result"));
 	ComponentRegistry->NewComponentType(&ObjectResult,          TEXT("Object Result"));
+	ComponentRegistry->NewComponentType(&TimeWarp,              TEXT("Time Warp"));
 
 	ComponentRegistry->NewComponentType(&BaseByte,			    TEXT("Base Byte"));
 	ComponentRegistry->NewComponentType(&BaseInteger,			TEXT("Base Integer"));

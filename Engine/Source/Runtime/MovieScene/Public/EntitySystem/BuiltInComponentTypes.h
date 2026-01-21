@@ -712,6 +712,9 @@ public:
 	// The result of an evaluated FMovieSceneObjectPathChannel
 	TComponentTypeID<FObjectComponent> ObjectResult;
 
+	// Additional timewarp to apply to Eval Times on the same entity
+	TComponentTypeID<TObjectPtr<UMovieSceneTimeWarpGetter>> TimeWarp;
+
 public:
 
 	// An FEasingComponentData for computing easing curves
