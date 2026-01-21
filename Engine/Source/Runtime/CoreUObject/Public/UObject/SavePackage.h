@@ -129,17 +129,6 @@ struct FSavePackageArgs
 	}
 };
 
-/** Interface for SavePackage to test for caller-specific errors. */
-class UE_DEPRECATED(5.2, "Use a FSavePackageContext::ExternalValidationFunc if you need to run external validation") ISavePackageValidator;
-class ISavePackageValidator
-{
-public:
-	virtual ~ISavePackageValidator() = default;
-
-	virtual ESavePackageResult ValidateImports(const UPackage* Package, const TSet<TObjectPtr<UObject>>& Imports) = 0;
-};
-
-
 /** Param struct for external import validation functions */
 struct FImportsValidationContext
 {
@@ -235,24 +224,7 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "bInForceLegacyOffsets is no longer supported; remove the variable from your constructor call")
-	FSavePackageContext(const ITargetPlatform* InTargetPlatform, IPackageWriter* InPackageWriter, bool InbForceLegacyOffsets)
-		: FSavePackageContext(InTargetPlatform, InPackageWriter)
-	{
-	}
-
 	COREUOBJECT_API ~FSavePackageContext();
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ISavePackageValidator* GetValidator()
-	{
-		return Validator.Get();	
-	}
-	void SetValidator(TUniquePtr<ISavePackageValidator>&& InValidator)
-	{
-		Validator = MoveTemp(InValidator);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const TArray<TFunction<FSavePackageSettings::ExternalImportValidationFunc>>& GetExternalImportValidations() const
 	{
@@ -269,14 +241,7 @@ public:
 	IPackageWriter::FCapabilities PackageWriterCapabilities;
 
 private:
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TUniquePtr<ISavePackageValidator> Validator;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FSavePackageSettings SavePackageSettings;
-public:
-
-	UE_DEPRECATED(5.0, "bForceLegacyOffsets is no longer supported; remove uses of the variable")
-	const bool bForceLegacyOffsets = false;
 };
 
 namespace UE::SavePackageUtilities

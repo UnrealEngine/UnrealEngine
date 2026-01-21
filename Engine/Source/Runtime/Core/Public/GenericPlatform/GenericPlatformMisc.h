@@ -1546,12 +1546,6 @@ public:
 		Prefetch(reinterpret_cast<const void*>(reinterpret_cast<UPTRINT>(Ptr) + Offset));
 	}
 
-	UE_DEPRECATED(5.2, "Must supply size when prefetching a block of data")
-	FORCEINLINE static void PrefetchBlock(const void* Ptr)
-	{
-		Prefetch(Ptr);
-	}
-
 	FORCEINLINE static void PrefetchBlock(const void* Ptr, int32 NumBytes)
 	{
 		// Use compile-time PLATFORM_CACHE_LINE_SIZE to avoid having to load a value before issuing prefetch instructions

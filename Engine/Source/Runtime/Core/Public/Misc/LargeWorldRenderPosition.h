@@ -59,10 +59,6 @@ public:
 	TResult GetTile() const { return static_cast<TResult>(Tile); }
 	template <typename TResult = float>
 	TResult GetOffset() const { return static_cast<TResult>(Offset); }
-	UE_DEPRECATED(5.2, "GetTileAsDouble is deprecated, please use GetTile<double>() instead.")
-	double GetTileAsDouble() const { return GetTile<double>(); }
-	UE_DEPRECATED(5.2, "GetOffsetAsDouble is deprecated, please use GetOffset<double>() instead.")
-	double GetOffsetAsDouble() const { return GetOffset<double>(); }
 	double GetTileOffset() const { return static_cast<double>(Tile) * GetTileSize(); }
 	double GetAbsolute() const { return GetTileOffset() + Offset; }
 

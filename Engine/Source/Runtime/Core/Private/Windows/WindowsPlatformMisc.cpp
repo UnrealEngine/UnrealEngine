@@ -3026,16 +3026,6 @@ public:
 		return CPUIDStaticCache.CPUInfo2;
 	}
 
-	/**
-	 * Gets cache line size.
-	 *
-	 * @returns Cache line size.
-	 */
-	static int32 GetCacheLineSize()
-	{
-		return CPUIDStaticCache.CacheLineSize;
-	}
-
 private:
 
 #if !PLATFORM_CPU_ARM_FAMILY
@@ -4114,11 +4104,6 @@ bool FWindowsPlatformMisc::NeedsNonoptionalCPUFeaturesCheck()
 bool FWindowsPlatformMisc::HasTimedPauseCPUFeature()
 {
 	return FCPUIDQueriedData::HasTimedPauseInstruction();
-}
-
-int32 FWindowsPlatformMisc::GetCacheLineSize()
-{
-	return FCPUIDQueriedData::GetCacheLineSize();
 }
 
 bool FWindowsPlatformMisc::QueryRegKey( const Windows::HKEY InKey, const TCHAR* InSubKey, const TCHAR* InValueName, FString& OutData )

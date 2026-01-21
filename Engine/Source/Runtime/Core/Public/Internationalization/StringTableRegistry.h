@@ -45,10 +45,6 @@ public:
 	/** Enumerate all registered string tables */
 	CORE_API void EnumerateStringTables(const TFunctionRef<bool(const FName&, const FStringTableConstRef&)>& InEnumerator) const;
 
-	/** Given an FText, try and find the table ID and key for it */
-	UE_DEPRECATED(5.0, "FindTableIdAndKey is deprecated. Use FTextInspector::GetTableIdAndKey instead.")
-	CORE_API bool FindTableIdAndKey(const FText& InText, FName& OutTableId, FString& OutKey) const;
-
 	/** Log a missing string table entry (will only log each missing entry once to avoid spam) */
 	CORE_API void LogMissingStringTableEntry(const FName InTableId, const FTextKey& InKey);
 

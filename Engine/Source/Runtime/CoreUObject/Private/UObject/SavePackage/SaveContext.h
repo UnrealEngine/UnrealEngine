@@ -1282,13 +1282,6 @@ public:
 		return PackageWriter;
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ISavePackageValidator* GetPackageValidator() const
-	{
-		return SaveArgs.SavePackageContext ? SaveArgs.SavePackageContext->GetValidator() : nullptr;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	bool HasExternalImportValidations() const
 	{
 		return SaveArgs.SavePackageContext ? SaveArgs.SavePackageContext->GetExternalImportValidations().Num() > 0 : false;

@@ -138,11 +138,6 @@ void FStringTableRegistry::EnumerateStringTables(const TFunctionRef<bool(const F
 	}
 }
 
-bool FStringTableRegistry::FindTableIdAndKey(const FText& InText, FName& OutTableId, FString& OutKey) const
-{
-	return FTextInspector::GetTableIdAndKey(InText, OutTableId, OutKey);
-}
-
 void FStringTableRegistry::LogMissingStringTableEntry(const FName InTableId, const FTextKey& InKey)
 {
 	UE::TScopeLock LoggedMissingEntriesLock(LoggedMissingEntriesCS);

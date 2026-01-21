@@ -1088,17 +1088,6 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		}
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (ISavePackageValidator* Validator = SaveContext.GetPackageValidator())
-	{
-		ESavePackageResult ValidatorResult = Validator->ValidateImports(Package, Imports);
-		if (ValidatorResult != ESavePackageResult::Success)
-		{
-			return ValidatorResult;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	return ReturnSuccessOrCancel();
 }
 

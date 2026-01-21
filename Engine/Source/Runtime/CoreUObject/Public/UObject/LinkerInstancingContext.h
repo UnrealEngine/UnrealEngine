@@ -161,12 +161,6 @@ public:
 	COREUOBJECT_API void SetSoftObjectPathRemappingEnabled(bool bInSoftObjectPathRemappingEnabled);
 	COREUOBJECT_API bool GetSoftObjectPathRemappingEnabled() const;
 
-	UE_DEPRECATED(5.2, "No longer used, pass ELoadFlags::LOAD_RegenerateBulkDataGuids to LoadPackage instead")
-	void SetRegenerateUniqueBulkDataGuids(bool bFlag) { }
-
-	UE_DEPRECATED(5.2, "No longer used, check ELoadFlags::LOAD_RegenerateBulkDataGuids in the LoadFlags instead")
-	bool ShouldRegenerateUniqueBulkDataGuids() const { return false; }
-
 	/** Return the instanced package name for a given instanced outer package and an object package name */
 	static FString GetInstancedPackageName(const FString& InOuterPackageName, const FString& InPackageName)
 	{
