@@ -838,6 +838,7 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 #endif
 , bShouldTick(true)
 , bHasEverBeenInitialized(false)
+, bAllowLumenPrimitiveTrackingInPreviewWorld(false)
 , bIsBeingCleanedUp(false)
 , ActiveLevelCollectionIndex(INDEX_NONE)
 , AudioDeviceHandle()
@@ -2436,6 +2437,7 @@ void UWorld::InitWorld(const InitializationValues IVS)
 		
 		// Save off the value used to create the scene, so this UWorld can recreate its scene later
 		bRequiresHitProxies = IVS.bRequiresHitProxies;
+		bAllowLumenPrimitiveTrackingInPreviewWorld = IVS.bAllowLumenPrimitiveTrackingInPreviewWorld;
 		GetRendererModule().AllocateScene(this, bRequiresHitProxies, IVS.bCreateFXSystem, GetFeatureLevel());
 	}
 
@@ -2601,6 +2603,7 @@ void UWorld::ReInitWorld()
 	IVS.bForceUseMovementComponentInNonGameWorld = bForceUseMovementComponentInNonGameWorld;
 	IVS.bTransactional = HasAnyFlags(RF_Transactional);
 	IVS.bCreateFXSystem = FXSystem != nullptr;
+	IVS.bAllowLumenPrimitiveTrackingInPreviewWorld = bAllowLumenPrimitiveTrackingInPreviewWorld;
 	// IVS.bCreateWorldPartition; // Only used in InitializeNewWorld, not needed by InitWorld
 	// IVS.DefaultGameMode; // Only used inInitializeNewWorld, not needed by InitWorld
 

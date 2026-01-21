@@ -1127,7 +1127,7 @@ public:
 	FRHIGPUMask ViewSpecificMask;
 #endif
 
-	FLumenSceneData(EShaderPlatform ShaderPlatform, EWorldType::Type WorldType);
+	FLumenSceneData(EShaderPlatform ShaderPlatform, EWorldType::Type WorldType, bool bAllowTrackAllPrimitivesInPreviewWorld);
 	FLumenSceneData(bool bInTrackAllPrimitives);
 	~FLumenSceneData();
 

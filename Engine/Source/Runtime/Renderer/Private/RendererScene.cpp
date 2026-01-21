@@ -1239,7 +1239,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	UpdateEarlyZPassMode();
 
-	DefaultLumenSceneData = new FLumenSceneData(GShaderPlatformForFeatureLevel[InFeatureLevel], InWorld->WorldType);
+	DefaultLumenSceneData = new FLumenSceneData(GShaderPlatformForFeatureLevel[InFeatureLevel], World->WorldType, World->AllowLumenPrimitiveTrackingInPreviewWorld());
 
 	SceneLightInfoUpdates = new FSceneLightInfoUpdates;
 

@@ -1394,6 +1394,9 @@ private:
 	/** Whether InitWorld was ever called on this world since its creation. Not cleared to false during CleanupWorld			*/
 	uint8 bHasEverBeenInitialized: 1;
 
+	/** Whether FLumenSceneData::bTrackAllPrimitives can be set even if the world is a preview world. Used to make asset editor preview viewports work with Lumen. */
+	uint8 bAllowLumenPrimitiveTrackingInPreviewWorld : 1;
+
 	/** Indicates that the world is in the process of being cleaned up */
 	bool bIsBeingCleanedUp;
 	
@@ -2918,6 +2921,12 @@ public:
 	bool RequiresHitProxies() const 
 	{
 		return bRequiresHitProxies;
+	}
+
+	/** Accessor for bAllowLumenPrimitiveTrackingInPreviewWorld. */
+	bool AllowLumenPrimitiveTrackingInPreviewWorld() const
+	{
+		return bAllowLumenPrimitiveTrackingInPreviewWorld;
 	}
 
 	/**

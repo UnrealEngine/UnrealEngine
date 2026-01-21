@@ -50,7 +50,8 @@ FPreviewScene::FPreviewScene(FPreviewScene::ConstructionValues CVS)
 										.ShouldSimulatePhysics(CVS.bShouldSimulatePhysics)
 										.SetTransactional(CVS.bTransactional)
 										.SetDefaultGameMode(CVS.DefaultGameMode)
-										.ForceUseMovementComponentInNonGameWorld(CVS.bForceUseMovementComponentInNonGameWorld));
+										.ForceUseMovementComponentInNonGameWorld(CVS.bForceUseMovementComponentInNonGameWorld)
+										.AllowLumenPrimitiveTrackingInPreviewWorld(CVS.bAllowLumenPrimitiveTrackingInPreviewWorld));
 
 	FURL URL = FURL();
 	//URL += TEXT("?SpectatorOnly=1");
