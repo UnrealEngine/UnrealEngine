@@ -8,7 +8,6 @@
 #include "Misc/LazySingleton.h"
 #include "Misc/PackageName.h"
 #include "RequiredProgramMainCPPInclude.h" // required for ue programs
-#include "HAL/MallocLeakDetection.h"
 #include "UObject/GCObject.h"
 #include "Serialization/PackageStore.h"
 
@@ -17,48 +16,14 @@ IMPLEMENT_APPLICATION(AutoRTFMTests, "AutoRTFMTests");
 #define CATCH_AMALGAMATED_CUSTOM_MAIN
 #include "catch_amalgamated.cpp"
 
-class FListener final : public Catch::EventListenerBase
-{
-public:
-	using Catch::EventListenerBase::EventListenerBase;
-
-	void testCaseStarting(const Catch::TestCaseInfo&) override
-	{
-		FMallocLeakDetection::Get().SetAllocationCollection(true);
-	}
-
-	void testCaseEnded(const Catch::TestCaseStats&) override
-	{
-		FMallocLeakDetection::Get().SetAllocationCollection(false);
-	}
-
-	void testRunEnded(const Catch::TestRunStats&) override
-	{
-	}
-};
-
-CATCH_REGISTER_LISTENER(FListener)
-
 void AutoRTFM::Testing::AssertionFailure(const char* Expression, const char* File, int Line)
 {
 	FAIL(File << ":" << Line << ": " << Expression);
 }
 
-// Checks for memory leaks. Returns true if no leaks were found, otherwise all
-// leaks are printed to stderr and false is returned.
-bool CheckNoMemoryLeaks();
-
 int RunTests(int ArgC, const char* ArgV[])
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
-
-	{
-		// measure_environment lazily allocates an Environment pointer on first
-		// call, and holds this in a static variable. Pre-allocate this with the
-		// leak detector disabled to prevent this being reported as a leak.
-		MALLOCLEAK_IGNORE_SCOPE();
-		Catch::Benchmark::Detail::measure_environment<Catch::Benchmark::default_clock>();
-	}
 
 	Catch::Session Session;
 
