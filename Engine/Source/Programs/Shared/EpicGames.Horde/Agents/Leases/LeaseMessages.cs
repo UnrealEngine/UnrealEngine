@@ -73,6 +73,9 @@ namespace EpicGames.Horde.Agents.Leases
 
 		/// <summary>Lease no longer needed despite scheduled/started</summary>
 		NoLongerNeeded = 512,
+
+		/// <summary>Lease was cancelled but no reason was reported by the agent</summary>
+		NoReasonReported = 1024,
 	}
 
 	/// <summary>
