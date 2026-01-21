@@ -409,6 +409,16 @@ float ComputeRayTracedShadowFactor(float3 TranslatedWorldPosition, float3 LightD
 
 #endif
 
+uint bUseTemporalReprojection;
+uint bDistanceFieldSkyOcclusion;
+uint bLumenGI;
+uint bVirtualShadowMap;
+uint bUseRaytracedShadowsVolume;
+uint bUseLightFunctionAtlas;
+uint bUseMegaLights;
+uint bUseLightSoftFading;
+uint bUseSuperSampling;
+
 float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 {
 	float4 OutScattering = 0;
@@ -426,20 +436,27 @@ float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 
 		uint NumSuperSamples = 1;
 
-#if USE_TEMPORAL_REPROJECTION
-		float3 HistoryUV = ComputeHistoryVolumeUVFromTranslatedPos(ComputeCellTranslatedWorldPosition(GridCoordinate, .5f), UnjitteredPrevTranslatedWorldToClip);
-		float HistoryAlpha = HistoryWeight;
-
-		FLATTEN
-		if (any(HistoryUV < 0) || any(HistoryUV > 1))
+		#if USE_TEMPORAL_REPROJECTION
+		IF_UBERSHADER(bUseTemporalReprojection)
 		{
-			HistoryAlpha = 0;
+			float3 HistoryUV = ComputeHistoryVolumeUVFromTranslatedPos(ComputeCellTranslatedWorldPosition(GridCoordinate, .5f), UnjitteredPrevTranslatedWorldToClip);
+			float HistoryAlpha = HistoryWeight;
+
+			FLATTEN
+			if (any(HistoryUV < 0) || any(HistoryUV > 1))
+			{
+				HistoryAlpha = 0;
+			}
+
+			NumSuperSamples = HistoryAlpha < .001f ? HistoryMissSuperSampleCount : 1;
 		}
+		#endif
 
-		NumSuperSamples = HistoryAlpha < .001f ? HistoryMissSuperSampleCount : 1;
-
-#endif
-		const bool bSoftFadeEnabled = VolumetricFog.LightSoftFading > 0;
+		const bool bSoftFadeEnabled = 
+			#if UBERSHADER
+			bUseLightSoftFading &&
+			#endif
+			VolumetricFog.LightSoftFading > 0;
 
 		for (uint SampleIndex = 0; SampleIndex < NumSuperSamples; SampleIndex++)
 		{
@@ -515,18 +532,25 @@ float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 				bool bUnused = false;
 				ShadowFactor = ComputeVolumeShadowing(TranslatedWorldPosition, IsPointLight, LightData.bSpotLight, bUnused);
 
-#if VIRTUAL_SHADOW_MAP
-				FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapTranslatedWorld(VirtualShadowMapId, TranslatedWorldPosition);
-				ShadowFactor *= VirtualShadowMapSample.ShadowFactor;
-#endif // VIRTUAL_SHADOW_MAP
+				#if VIRTUAL_SHADOW_MAP
+				IF_UBERSHADER(bVirtualShadowMap)
+				{
+					FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapTranslatedWorld(VirtualShadowMapId, TranslatedWorldPosition);
+					ShadowFactor *= VirtualShadowMapSample.ShadowFactor;
+				}
+				#endif // VIRTUAL_SHADOW_MAP
+
 #endif // USE_RAYTRACED_SHADOWS
 			}
 #endif
 	
 			FLightFunctionColor LightFunctionColor = 1.0f;
-#if	USE_LIGHT_FUNCTION_ATLAS
-			LightFunctionColor = GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
-#endif
+			#if	USE_LIGHT_FUNCTION_ATLAS
+			IF_UBERSHADER(bUseLightFunctionAtlas)
+			{
+				LightFunctionColor = GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
+			}
+			#endif
 
 			OutScattering.rgb += LightColor * LightFunctionColor * (PhaseFunction(PhaseG, dot(L, -CameraVector)) * CombinedAttenuation * ShadowFactor * VolumetricScatteringIntensity);
 				
@@ -691,13 +715,14 @@ float ComputeSkyVisibility(float3 TranslatedWorldPosition, float3 BrickTextureUV
 {
 	float Visibility = 1;
 
-#if DISTANCE_FIELD_SKY_OCCLUSION
-	// Trace one 45 degree cone straight up for sky occlusion
-	float TanConeHalfAngle = tan((float)PI / 4);
-
-	Visibility = HemisphereConeTraceAgainstGlobalDistanceField(TranslatedWorldPosition, float3(0, 0, 1), TanConeHalfAngle);
-	
-#endif
+	#if DISTANCE_FIELD_SKY_OCCLUSION
+	IF_UBERSHADER(bDistanceFieldSkyOcclusion)
+	{
+		// Trace one 45 degree cone straight up for sky occlusion
+		float TanConeHalfAngle = tan((float)PI / 4);
+		Visibility = HemisphereConeTraceAgainstGlobalDistanceField(TranslatedWorldPosition, float3(0, 0, 1), TanConeHalfAngle);
+	}
+	#endif
 
 #if ALLOW_STATIC_LIGHTING
 	if (SkyLightUseStaticShadowing > 0)
@@ -718,12 +743,15 @@ uint DirectionalLightFunctionAtlasLightIndex;
 
 FLightFunctionColor GetDirectionalLightFunction(float3 TranslatedWorldPosition) // directional light
 {
-#if USE_LIGHT_FUNCTION_ATLAS  // Used when injecting lights from the light grid
-	if (DirectionalApplyLightFunctionFromAtlas > 0)
+	#if USE_LIGHT_FUNCTION_ATLAS  // Used when injecting lights from the light grid
+	IF_UBERSHADER(bUseLightFunctionAtlas)
 	{
-		return GetLocalLightFunctionCommon(TranslatedWorldPosition, DirectionalLightFunctionAtlasLightIndex);
+		if (DirectionalApplyLightFunctionFromAtlas > 0)
+		{
+			return GetLocalLightFunctionCommon(TranslatedWorldPosition, DirectionalLightFunctionAtlasLightIndex);
+		}
 	}
-#endif
+	#endif
 
 	float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), DirectionalLightFunctionTranslatedWorldToShadow);
 	float2 LightFunctionUV = HomogeneousShadowPosition.xy * .5f + .5f;
@@ -848,30 +876,41 @@ void LightScatteringCS(
 			return;
 		}
 
-#if USE_TEMPORAL_REPROJECTION
-		// TODO: investigate whether using CellTranslatedWorldPosition (which is biased towards camera) is correct here
-		// it might be more accurate to transform unbiased translated world position to previous frame clip space and apply bias towards camera in that space?
-		float4 PrevCellNDCPosition = mul(float4(CellTranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
-		PrevCellNDCPosition.xyz /= PrevCellNDCPosition.w;
+		#if USE_TEMPORAL_REPROJECTION
+		IF_UBERSHADER(bUseTemporalReprojection)
+		{
+			// TODO: investigate whether using CellTranslatedWorldPosition (which is biased towards camera) is correct here
+			// it might be more accurate to transform unbiased translated world position to previous frame clip space and apply bias towards camera in that space?
+			float4 PrevCellNDCPosition = mul(float4(CellTranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
+			PrevCellNDCPosition.xyz /= PrevCellNDCPosition.w;
 
-		HistoryUV.xy = FixupHistoryUV(HistoryUV.xy, View.VolumetricFogPrevResourceGridSize.xy, PrevCellNDCPosition.z, bHasValidHistory);
-#endif
+			HistoryUV.xy = FixupHistoryUV(HistoryUV.xy, View.VolumetricFogPrevResourceGridSize.xy, PrevCellNDCPosition.z, bHasValidHistory);
+		}
+		#endif
 	}
 
-#if USE_TEMPORAL_REPROJECTION
+	#if USE_TEMPORAL_REPROJECTION
 	float HistoryAlpha = HistoryWeight;
-
-	// We need to test with View.VolumetricFogPrevUVMaxForTemporalBlend for HistoryUV because that is what we clamp with in ComputeHistoryVolumeUVFromTranslatedPos.
-	FLATTEN
-	if (any(HistoryUV < 0) || any(HistoryUV >= float3(View.VolumetricFogPrevUVMaxForTemporalBlend, 1.0f)) || !bHasValidHistory)
+	IF_UBERSHADER(bUseTemporalReprojection)
 	{
-		HistoryAlpha = 0;
-	}
+		// We need to test with View.VolumetricFogPrevUVMaxForTemporalBlend for HistoryUV because that is what we clamp with in ComputeHistoryVolumeUVFromTranslatedPos.
+		FLATTEN
+		if (any(HistoryUV < 0) || any(HistoryUV >= float3(View.VolumetricFogPrevUVMaxForTemporalBlend, 1.0f)) || !bHasValidHistory)
+		{
+			HistoryAlpha = 0;
+		}
 
-	// Supersample if the history was outside the camera frustum
-	// The compute shader is dispatched with extra threads, make sure those don't supersample
-	NumSuperSamples = HistoryAlpha < .001f && all(int3(GridCoordinate) < VolumetricFog.ViewGridSizeInt) && USE_SUPER_SAMPLING ? HistoryMissSuperSampleCount : 1;
-#endif
+		// Supersample if the history was outside the camera frustum
+		// The compute shader is dispatched with extra threads, make sure those don't supersample
+		NumSuperSamples = 1;
+		#if USE_SUPER_SAMPLING
+		IF_UBERSHADER (bUseSuperSampling)
+		{
+			NumSuperSamples = HistoryAlpha < .001f && all(int3(GridCoordinate) < VolumetricFog.ViewGridSizeInt) ? HistoryMissSuperSampleCount : 1;
+		}
+		#endif
+	}
+	#endif
 
 	for (uint SampleIndex = 0; SampleIndex < NumSuperSamples; SampleIndex++)
 	{
@@ -897,7 +936,7 @@ void LightScatteringCS(
 		const bool	 bHasDirectionalLight		= ForwardLightStruct.HasDirectionalLight;
 		const float3 InDirectionalLightColor	= ForwardLightStruct.DirectionalLightColor * ForwardLightStruct.DirectionalLightVolumetricScatteringIntensity;
 		const float3 InDirectionalLightDirection= ForwardLightStruct.DirectionalLightDirection;
-		const bool   bEvaluateDirectionalLight	= !USE_MEGA_LIGHTS || !ForwardLightStruct.DirectionalLightHandledByMegaLights;
+		const bool   bEvaluateDirectionalLight	= !USE_MEGA_LIGHTS || (UBERSHADER && USE_MEGA_LIGHTS && !bUseMegaLights) || !ForwardLightStruct.DirectionalLightHandledByMegaLights;
 	#endif
 		BRANCH
 		if (bHasDirectionalLight && bEvaluateDirectionalLight)
@@ -910,14 +949,20 @@ void LightScatteringCS(
 				bool bUnused = false;
 				ShadowFactor *= ComputeDirectionalLightDynamicShadowing(TranslatedWorldPosition, SceneDepth, bUnused);
 
-#if VIRTUAL_SHADOW_MAP
-				FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapTranslatedWorld(ForwardLightStruct.DirectionalLightVSM, TranslatedWorldPosition);
-				ShadowFactor *= VirtualShadowMapSample.ShadowFactor;
-#endif
+				#if VIRTUAL_SHADOW_MAP
+				IF_UBERSHADER(bVirtualShadowMap)
+				{
+					FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapTranslatedWorld(ForwardLightStruct.DirectionalLightVSM, TranslatedWorldPosition);
+					ShadowFactor *= VirtualShadowMapSample.ShadowFactor;
+				}
+				#endif
 
-#if USE_RAYTRACED_SHADOWS_VOLUME
-				ShadowFactor *= RaytracedShadowsVolume[GridCoordinate];
-#endif
+				#if USE_RAYTRACED_SHADOWS_VOLUME
+				IF_UBERSHADER(bUseRaytracedShadowsVolume)
+				{
+					ShadowFactor *= RaytracedShadowsVolume[GridCoordinate];
+				}
+				#endif
 
 #if !SHADING_PATH_MOBILE
 				if (CloudShadowmapStrength > 0.0f)
@@ -953,40 +998,46 @@ void LightScatteringCS(
 		}
 #endif
 
-#if LUMEN_GI
-
-		// Lumen Dynamic GI + shadowed Skylight
-		FTwoBandSHVectorRGB TranslucencyGISH = GetTranslucencyGIVolumeLighting(DFPromote(WorldPosition), PrimaryView.WorldToClip, false); // LUMEN_LWC_TODO
-
-		LightScattering += max(DotSH(TranslucencyGISH, RotatedHGZonalHarmonic), 0);
-
-#else
-		// Skylight
-		if (View.SkyLightVolumetricScatteringIntensity > 0)
+		#if LUMEN_GI
+		IF_UBERSHADER (bLumenGI)
 		{
-			float3 SkyLighting;
+			// Lumen Dynamic GI + shadowed Skylight
+			FTwoBandSHVectorRGB TranslucencyGISH = GetTranslucencyGIVolumeLighting(DFPromote(WorldPosition), PrimaryView.WorldToClip, false); // LUMEN_LWC_TODO
 
-			if (UseHeightFogColors.y > 0)
-			{
-				float3 HeightFogInscatteringColor = ComputeInscatteringColor(CameraVector, CameraVectorLength);
-				float ScalarFactor = SHAmbientFunction();
-				FTwoBandSHVectorRGB SkyIrradianceSH;
-				SkyIrradianceSH.R.V = float4(ScalarFactor * HeightFogInscatteringColor.r, 0, 0, 0);
-				SkyIrradianceSH.G.V = float4(ScalarFactor * HeightFogInscatteringColor.g, 0, 0, 0);
-				SkyIrradianceSH.B.V = float4(ScalarFactor * HeightFogInscatteringColor.b, 0, 0, 0);
-
-				SkyLighting = max(DotSH(SkyIrradianceSH, RotatedHGZonalHarmonic), 0);
-			}
-			else
-			{
-				// NOTE it should be CameraVector * PhaseG. But we keep it like that for backward compatibility for now. (visible when r.Lumen.TranslucencyVolume.Enable 0)
-				SkyLighting = SampleSkyLightDiffuseEnvMap > 0 ? View.SkyLightColor.rgb * GetSkySHDiffuseSimple(CameraVector * -PhaseG) : 0.0f.xxx;
-			}
-
-			float SkyVisibility = ComputeSkyVisibility(TranslatedWorldPosition, BrickTextureUVs);
-			LightScattering += (SkyVisibility * View.SkyLightVolumetricScatteringIntensity) * SkyLighting;
+			LightScattering += max(DotSH(TranslucencyGISH, RotatedHGZonalHarmonic), 0);
 		}
-#endif
+		#endif
+
+		#if !LUMEN_GI || UBERSHADER
+		// Skylight
+		IF_UBERSHADER (!bLumenGI)
+		{
+			if (View.SkyLightVolumetricScatteringIntensity > 0)
+			{
+				float3 SkyLighting;
+
+				if (UseHeightFogColors.y > 0)
+				{
+					float3 HeightFogInscatteringColor = ComputeInscatteringColor(CameraVector, CameraVectorLength);
+					float ScalarFactor = SHAmbientFunction();
+					FTwoBandSHVectorRGB SkyIrradianceSH;
+					SkyIrradianceSH.R.V = float4(ScalarFactor * HeightFogInscatteringColor.r, 0, 0, 0);
+					SkyIrradianceSH.G.V = float4(ScalarFactor * HeightFogInscatteringColor.g, 0, 0, 0);
+					SkyIrradianceSH.B.V = float4(ScalarFactor * HeightFogInscatteringColor.b, 0, 0, 0);
+
+					SkyLighting = max(DotSH(SkyIrradianceSH, RotatedHGZonalHarmonic), 0);
+				}
+				else
+				{
+					// NOTE it should be CameraVector * PhaseG. But we keep it like that for backward compatibility for now. (visible when r.Lumen.TranslucencyVolume.Enable 0)
+					SkyLighting = SampleSkyLightDiffuseEnvMap > 0 ? View.SkyLightColor.rgb * GetSkySHDiffuseSimple(CameraVector * -PhaseG) : 0.0f.xxx;
+				}
+
+				float SkyVisibility = ComputeSkyVisibility(TranslatedWorldPosition, BrickTextureUVs);
+				LightScattering += (SkyVisibility * View.SkyLightVolumetricScatteringIntensity) * SkyLighting;
+			}
+		}
+		#endif
 
 #if ALLOW_STATIC_LIGHTING
 		// Indirect lighting of Stationary lights and Direct + Indirect lighting of Static lights
@@ -1008,27 +1059,32 @@ void LightScatteringCS(
 		float DistanceBiasSqr = max(CellRadius * InverseSquaredLightDistanceBiasScale, 1);
 		DistanceBiasSqr *= DistanceBiasSqr;
 
-#if USE_MEGA_LIGHTS
-		// when using Mega Lights Volume only need to apply "non-mega" lights here
-		const uint NumLights = CulledLightsGridHeader.NumLights - CulledLightsGridHeader.NumMegaLights;
-#else
-		const uint NumLights = CulledLightsGridHeader.NumLights;
-#endif
+		uint NumLights = CulledLightsGridHeader.NumLights;
+		#if USE_MEGA_LIGHTS
+		IF_UBERSHADER(bUseMegaLights)
+		{
+			// when using Mega Lights Volume only need to apply "non-mega" lights here
+			NumLights -= CulledLightsGridHeader.NumMegaLights;
+		}
+		#endif
 
 		// Forward lighting of unshadowed point and spot lights
 		LOOP
 		for (uint GridLightListIndex = 0; GridLightListIndex < NumLights; GridLightListIndex++)
 		{
 			const FLocalLightData LocalLight = GetLocalLightDataFromGrid(CulledLightsGridHeader.DataStartIndex + GridLightListIndex, 0);
-#if USE_MEGA_LIGHTS
-			checkSlow(!UnpackIsHandledByMegaLights(LocalLight));
-#endif
+			#if USE_MEGA_LIGHTS
+			IF_UBERSHADER(bUseMegaLights)
+			{
+				checkSlow(!UnpackIsHandledByMegaLights(LocalLight));
+			}
+			#endif
 
 			const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLight);
 
 			if (VolumetricScatteringIntensity > 0)
 			{
-				const bool bSoftFadeEnabled = VolumetricFog.LightSoftFading > 0;
+				const bool bSoftFadeEnabled = VolumetricFog.LightSoftFading > 0 && bUseLightSoftFading;
 				const FDeferredLightData LightData = ConvertToDeferredLight(LocalLight);
 
 				float3 L = 0;
@@ -1070,9 +1126,13 @@ void LightScatteringCS(
 				float CombinedAttenuation = Lighting * LightMask;
 
 				FLightFunctionColor LightFunctionColor = 1.0f;
-			#if	USE_LIGHT_FUNCTION_ATLAS
-				LightFunctionColor = GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
-			#endif
+				#if	USE_LIGHT_FUNCTION_ATLAS
+				IF_UBERSHADER(bUseLightFunctionAtlas)
+				{
+
+					LightFunctionColor = GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
+				}
+				#endif
 
 				LightScattering += LightData.Color * LightFunctionColor * (PhaseFunction(PhaseG, dot(L, -CameraVector)) * CombinedAttenuation * VolumetricScatteringIntensity);
 
@@ -1089,6 +1149,7 @@ void LightScatteringCS(
 	LightScattering += View.OneOverPreExposure * LocalShadowedLightScattering[GridCoordinate].xyz;
 
 	#if USE_MEGA_LIGHTS
+	IF_UBERSHADER(bUseMegaLights)
 	{
 		// Inject MegaLights which were computed earlier. This texture was already pre-exposed, so need to rever it here.
 		LightScattering += MegaLightsVolume[GridCoordinate] * View.OneOverPreExposure;
@@ -1105,24 +1166,29 @@ void LightScatteringCS(
 	}
 	float4 PreExposedScatteringAndExtinction = float4(View.PreExposure * (LightScattering * MaterialScatteringAndExtinction.xyz + MaterialEmissive), Extinction);
 
-#if USE_TEMPORAL_REPROJECTION
-	BRANCH
-	if (HistoryAlpha > 0)
+	#if USE_TEMPORAL_REPROJECTION
+	IF_UBERSHADER(bUseTemporalReprojection)
 	{
-		float4 PreExposedHistoryScatteringAndExtinction = Texture3DSampleLevel(LightScatteringHistory, LightScatteringHistorySampler, min(HistoryUV, float3(View.VolumetricFogPrevUVMax, 1.0f)), 0);
-		PreExposedHistoryScatteringAndExtinction.rgb *= LightScatteringHistoryPreExposureAndInv.y * View.PreExposure; // Bring previous frame pre exposed history luminance as current frame pre exposed luminance. Leave extinction untouched! 
-		PreExposedScatteringAndExtinction = lerp(PreExposedScatteringAndExtinction, PreExposedHistoryScatteringAndExtinction, HistoryAlpha);
+		BRANCH
+		if (HistoryAlpha > 0)
+		{
+			float4 PreExposedHistoryScatteringAndExtinction = Texture3DSampleLevel(LightScatteringHistory, LightScatteringHistorySampler, min(HistoryUV, float3(View.VolumetricFogPrevUVMax, 1.0f)), 0);
+			PreExposedHistoryScatteringAndExtinction.rgb *= LightScatteringHistoryPreExposureAndInv.y * View.PreExposure; // Bring previous frame pre exposed history luminance as current frame pre exposed luminance. Leave extinction untouched! 
+			PreExposedScatteringAndExtinction = lerp(PreExposedScatteringAndExtinction, PreExposedHistoryScatteringAndExtinction, HistoryAlpha);
+		}
 	}
-	
-#endif
+	#endif
 
 	// Visualize history rejection for debugging purposes
-#if 0 && USE_TEMPORAL_REPROJECTION
-	if (HistoryAlpha < 0.001f)
+	#if 0 && USE_TEMPORAL_REPROJECTION
+	IF_UBERSHADER(bUseTemporalReprojection)
 	{
-		PreExposedScatteringAndExtinction = float4(View.PreExposure * float3(1,0,0), Extinction);
+		if (HistoryAlpha < 0.001f)
+		{
+			PreExposedScatteringAndExtinction = float4(View.PreExposure * float3(1, 0, 0), Extinction);
+		}
 	}
-#endif
+	#endif
 
 	if (all(int3(GridCoordinate) < VolumetricFog.ResourceGridSizeInt))
 	{
