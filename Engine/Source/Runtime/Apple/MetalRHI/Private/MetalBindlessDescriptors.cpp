@@ -273,7 +273,10 @@ void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHIC
 		}
 	});
 
-	RHICmdList.RHIThreadFence(true);
+	if (RHICmdList.IsTopOfPipe())
+	{
+		RHICmdList.RHIThreadFence(true);
+	}
 }
 
 void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EMetalDescriptorUpdateType UpdateType)
