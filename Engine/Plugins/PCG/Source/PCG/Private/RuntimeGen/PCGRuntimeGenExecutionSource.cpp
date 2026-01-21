@@ -225,7 +225,7 @@ void UPCGRuntimeGenExecutionSource::OnGraphExecutionAborted(bool bQuiet, bool bC
 #if WITH_EDITOR
 	if (IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem())
 	{
-		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Completed);
+		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 	}
 #endif
 }
