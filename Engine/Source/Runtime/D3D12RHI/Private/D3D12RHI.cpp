@@ -300,6 +300,15 @@ void FD3D12DynamicRHI::Shutdown()
 	// Reset the RHI initialized flag.
 	GIsRHIInitialized = false;
 
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	if (RayTracingValidationCallbackHandle)
+	{		
+		const NvAPI_Status NvStatus = NvAPI_D3D12_UnregisterRaytracingValidationMessageCallback(GetAdapter().GetD3DDevice5(), RayTracingValidationCallbackHandle);
+		check(NvStatus == NVAPI_OK);
+		RayTracingValidationCallbackHandle = nullptr;
+	}
+#endif
+
 #if WITH_AMD_AGS
 	if (AmdAgsContext)
 	{
@@ -549,6 +558,17 @@ void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 	});
 }
 
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+void FD3D12DynamicRHI::FlushRaytracingValidationMessages()
+{
+	if (RayTracingValidationCallbackHandle)
+	{
+		const NvAPI_Status NvStatus = NvAPI_D3D12_FlushRaytracingValidationMessages(GetAdapter().GetD3DDevice5());
+		ensure(NvStatus == NVAPI_OK);
+	}
+}
+#endif
+
 void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
 	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
@@ -603,6 +623,13 @@ void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 		// CPU timestamp for the frame boundary event is filled in by the submission thread
 		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(Pipeline, Args, 0);
 	});
+
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	if (RayTracingValidationCallbackHandle)
+	{
+		EnqueueEndOfPipeTask([this]() { FlushRaytracingValidationMessages(); });
+	}
+#endif
 
 	// Pump the interrupt queue to gather completed events
 	// (required if we're not using an interrupt thread).

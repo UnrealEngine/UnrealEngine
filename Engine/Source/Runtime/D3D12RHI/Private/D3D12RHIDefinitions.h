@@ -55,6 +55,12 @@
 	#define D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV 0
 #endif
 
+#if WITH_NVAPI && (D3D12_MAX_DEVICE_INTERFACE >= 5) && D3D12_RHI_RAYTRACING && !UE_BUILD_SHIPPING
+	#define WITH_NVAPI_RAYTRACING_VALIDATION 1
+#else
+	#define WITH_NVAPI_RAYTRACING_VALIDATION 0
+#endif
+
 // This value controls how many root constant buffers can be used per shader stage in a root signature.
 // Note: Using root descriptors significantly increases the size of root signatures (each root descriptor is 2 DWORDs).
 #define MAX_ROOT_CBVS	MAX_CBS

@@ -981,6 +981,10 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 
 void FD3D12DynamicRHI::TerminateOnGPUCrash()
 {
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	FlushRaytracingValidationMessages();
+#endif
+
 	FTextBuilder ErrorMessage;
 	OutputGPUCrashReport(ErrorMessage);
 

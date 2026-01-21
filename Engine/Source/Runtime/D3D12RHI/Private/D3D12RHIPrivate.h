@@ -237,6 +237,10 @@ private:
 
 	virtual void UpdateMemoryStats();
 
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	void FlushRaytracingValidationMessages();
+#endif
+
 public:
 	template <typename ...Args>
 	void DeferredDelete(Args&&... InArgs)
@@ -567,6 +571,10 @@ protected:
 	uint32 AmdSupportedExtensionFlags;
 
 	INTCExtensionContext* IntelExtensionContext = nullptr;
+
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	void* RayTracingValidationCallbackHandle = nullptr;
+#endif
 
 	// See r.PSOPrecache.D3D12.DriverCacheAware. The CVar is cached
 	// to prevent hotfixes or config dynamic layers from altering the

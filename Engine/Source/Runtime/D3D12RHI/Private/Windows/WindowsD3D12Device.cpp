@@ -41,6 +41,21 @@ bool GDX12INTCAtomicUInt64Emulation = false;
 
 FD3D12DynamicRHI* GD3D12RHI = nullptr;
 
+#if WITH_NVAPI
+int32 GEnableNVAPIRaytracingValidation = 0;
+static FAutoConsoleVariableRef CVarNVAPIRaytracingValidation(
+	TEXT("r.D3D12.DXR.RaytracingValidation"),
+	GEnableNVAPIRaytracingValidation,
+	TEXT("Enables NVAPI Raytracing validation."),
+	ECVF_ReadOnly
+);
+static TAutoConsoleVariable<FString> CVarNVAPIRaytracingFilterMessages(
+	TEXT("r.D3D12.DXR.RaytracingValidation.IgnoreList"),
+	"",
+	TEXT("List of warnings or errors to ignore to prevent spam from NVAPI Raytracing validation. For instance: warning1;warning2 etc"),
+	ECVF_ReadOnly);
+#endif
+
 int32 GMinimumWindowsBuildVersionForRayTracing = 0;
 static FAutoConsoleVariableRef CVarMinBuildVersionForRayTracing(
 	TEXT("r.D3D12.DXR.MinimumWindowsBuildVersion"),
@@ -1550,6 +1565,75 @@ void FD3D12DynamicRHI::Init()
 			// NvAPI_D3D12_GetRaytracingCaps appears to leak about 100 MB so avoid calling if RayTracing is impossible
 			if (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6)
 			{
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+				{
+					ID3D12Device5* Device5 = GetAdapter().GetD3DDevice5();
+					if (GRHISupportsRayTracing
+						&& Device5 != nullptr
+						&& (GEnableNVAPIRaytracingValidation || FParse::Param(FCommandLine::Get(), TEXT("validateRayTracing"))))
+					{
+						const NvAPI_Status NvStatusVal = NvAPI_D3D12_EnableRaytracingValidation(Device5, NVAPI_D3D12_RAYTRACING_VALIDATION_FLAG_NONE);
+						if (NvStatusVal == NVAPI_OK)
+						{
+							auto RtValidationMessageCB = [](void* pUserData, NVAPI_D3D12_RAYTRACING_VALIDATION_MESSAGE_SEVERITY Severity, const char* MessageCode, const char* Message, const char* MessageDetails)
+								{
+									TArray<FString>* RtValidationCodesToIgnoreList = (TArray<FString>*)pUserData;
+
+									if (RtValidationCodesToIgnoreList->Contains(MessageCode))
+									{
+										return;
+									}
+
+									switch (Severity)
+									{
+									case NVAPI_D3D12_RAYTRACING_VALIDATION_MESSAGE_SEVERITY_ERROR:
+									{
+										UE_LOG(LogD3D12RHI, Error, TEXT("Ray Tracing Validation message: [%hs] %hs\n%hs"), MessageCode, Message, MessageDetails);
+										break;
+									}
+									case NVAPI_D3D12_RAYTRACING_VALIDATION_MESSAGE_SEVERITY_WARNING:
+									{
+										UE_LOG(LogD3D12RHI, Warning, TEXT("Ray Tracing Validation message: [%hs] %hs\n%hs"), MessageCode, Message, MessageDetails);
+										break;
+									}
+									default:
+									{
+										UE_LOG(LogD3D12RHI, Warning, TEXT("Ray Tracing Validation message: [%hs] %hs\n%hs"), MessageCode, Message, MessageDetails);
+										break;
+									}
+									}
+								};
+
+							static TArray<FString> RtValidationCodesToIgnoreList = []() -> TArray<FString> {
+								TArray<FString> Res;
+								FString CodesToIgnoreStr = CVarNVAPIRaytracingFilterMessages.GetValueOnRenderThread();
+								CodesToIgnoreStr.ParseIntoArray(Res, TEXT(";"));
+								return Res;
+								}();
+
+							const NvAPI_Status NvStatusCb = NvAPI_D3D12_RegisterRaytracingValidationMessageCallback(Device5, RtValidationMessageCB, &RtValidationCodesToIgnoreList, &RayTracingValidationCallbackHandle);
+							checkf(NvStatusCb == NVAPI_OK, TEXT("NvAPI Raytracing Validation Enabled, but NvAPI_D3D12_RegisterRaytracingValidationMessageCallback failed with %d."), (uint32)NvStatusCb);
+							if (NvStatusCb == NVAPI_OK)
+							{
+								UE_LOG(LogD3D12RHI, Log, TEXT("NvAPI Raytracing Validation Enabled (-validateRayTracing)"));
+							}
+						}
+						else if (NvStatusVal == NVAPI_ACCESS_DENIED)
+						{
+							checkf(false, TEXT("Failed to enable NvAPI Raytracing Validation. The env variable NV_ALLOW_RAYTRACING_VALIDATION=1 must be set on the system."));
+						}
+						else if (NvStatusVal == NVAPI_INVALID_CALL)
+						{
+							checkf(false, TEXT("Failed to enable NvAPI Raytracing Validation (NVAPI_INVALID_CALL). Raytracing Validation must be initialized before any RT-Related calls."));
+						}
+						else
+						{
+							checkf(false, TEXT("Failed to enable NvAPI Raytracing Validation. Error=%d"), (uint32)NvStatusVal);
+						}
+					}
+				}
+#endif // WITH_NVAPI_RAYTRACING_VALIDATION
+
 				NvAPI_Status NvStatusSER = NvAPI_D3D12_IsNvShaderExtnOpCodeSupported(GetAdapter().GetD3DDevice(), NV_EXTN_OP_HIT_OBJECT_REORDER_THREAD, &GRHIGlobals.SupportsShaderExecutionReordering);
 				if (NvStatusSER == NVAPI_OK && GRHIGlobals.SupportsShaderExecutionReordering)
 				{
