@@ -6,6 +6,7 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "TraceControlMessages.h"
+#include "TraceController.h"
 
 
 //------------------------------------------------------------------------------------------
@@ -41,12 +42,13 @@ TArray<uint32> ResolveChannelNames(TConstArrayView<StringType> ChannelNames, con
 // FTraceControllerCommands
 //------------------------------------------------------------------------------------------
 
-FTraceControllerCommands::FTraceControllerCommands(const TSharedPtr<IMessageBus>& InMessageBus, FMessageAddress Service)
+FTraceControllerCommands::FTraceControllerCommands(const TSharedPtr<IMessageBus>& InMessageBus, FMessageAddress Service, class FTraceController* Controller)
 	: ServiceAddress(Service)
 {
 	TStringBuilder<128> EndpointName;
 	EndpointName << TEXT("FTraceControllerCommands_") << Service.ToString();
-	MessageEndpoint = FMessageEndpoint::Builder(EndpointName.ToString(), InMessageBus.ToSharedRef());
+	MessageEndpoint = FMessageEndpoint::Builder(EndpointName.ToString(), InMessageBus.ToSharedRef())
+		.Handling<FTraceControlSecureResponse>(Controller, &FTraceController::OnSecureResponse);
 }
 
 FTraceControllerCommands::~FTraceControllerCommands()
@@ -166,3 +168,14 @@ void FTraceControllerCommands::OnChannelsDesc(const FTraceControlChannelsDesc& M
 		}
 	}
 }
+
+void FTraceControllerCommands::SendSecure(FStringView Channels, bool bExcludeTail)
+{
+	//todo: If we had access to the target we could return here is secure connections
+	//are not supported.
+	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlSecure>();
+	Message->Channels = Channels;
+	Message->bExcludeTail = bExcludeTail;
+	MessageEndpoint->Send(Message, ServiceAddress);
+}
+

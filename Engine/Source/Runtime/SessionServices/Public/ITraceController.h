@@ -138,6 +138,13 @@ struct FTraceStatus
 
 ENUM_CLASS_FLAGS(FTraceStatus::EUpdateType);
 
+struct FSecureConnection
+{
+	uint16 Port;
+	TArray<uint8> AuthorizationToken;
+	TArray<uint8> CertificateAuthority;
+	FString Identity;
+};
 
 /**
  * Interface for monitoring known trace service instances. ITraceController is a singleton which tracks
@@ -194,14 +201,22 @@ public:
 	/**
 	 * Generic event for updates of status
 	 */
-	DECLARE_EVENT_ThreeParams(ITraceController, FStatusRecievedEvent, const FTraceStatus&, FTraceStatus::EUpdateType, ITraceControllerCommands&);
+	DECLARE_EVENT_ThreeParams(ITraceController, FStatusReceivedEvent, const FTraceStatus&, FTraceStatus::EUpdateType, ITraceControllerCommands&);
 
 	/**
 	 * Event triggered whenever status is updated for any known session. 
 	 * A reference to the status and what has changed is provided along with a 
 	 * structure to issue commands.
 	 */
-	virtual FStatusRecievedEvent& OnStatusReceived() = 0;
+	virtual FStatusReceivedEvent& OnStatusReceived() = 0;
+
+
+	DECLARE_EVENT_TwoParams(ITraceController, FSecureResponseEvent, const FTraceStatus&, const FSecureConnection&)
+
+	/**
+	 * Event triggered when a response to a secure connection request has been made.
+	 */
+	virtual FSecureResponseEvent& OnSecureResponse() = 0;
 
 	/**
 	 * Return true if an instance with the provided Id exists and has been discovered.

@@ -45,6 +45,15 @@ public:
 	 */
 	virtual void File(FStringView File, FStringView Channels, bool bExcludeTail = false, bool bTruncateFile = false) = 0;
 
+
+	/**
+	 * Start a trace on selected instance using a secure connection. The initiator is required
+	 * to connect to the port using the options specified in the response.
+	 * @param Channels Comma separated list of channels to enable
+	 * @param bExcludeTail If the tail (circular buffer of recent events) should be included
+	 */
+	virtual void SendSecure(FStringView Channels, bool bExcludeTail = false) = 0;
+
 	/**
 	 * On selected instances, make a snapshot of the tail (circular buffer of recent events)
 	 * and send to the provided host.
