@@ -196,13 +196,14 @@ namespace HomeScreenHelper
 
 	TSharedRef<SWidget> GetRecentProjectListWidget()
 	{
-		constexpr bool bOnlyShowList = true;
-		constexpr bool bProjectBrowserAllowScrolling = false;
+		constexpr bool bIsEmbedded = true;
 		return SNew(SBox)
 			.HeightOverride(172.f)
 			.Padding(0.f)
 			[
-				IMainFrameModule::Get().CreateProjectBrowser(bOnlyShowList, bProjectBrowserAllowScrolling)
+				// Embedded should not show the HeaderBar and should not allow scrolling
+				FGameProjectGenerationModule::Get()
+					.CreateProjectBrowser(!bIsEmbedded /** ShowHeaderBar */, !bIsEmbedded /** AllowScrolling */)
 			];
 	}
 
@@ -874,16 +875,6 @@ void FMainFrameModule::ShowProjectBrowser(bool bAllowProjectOpening, bool bAllow
 	}
 
 	FMainFrameActionCallbacks::NewProject(bAllowProjectOpening, bAllowProjectCreate);
-}
-
-TSharedRef<SWidget> FMainFrameModule::CreateProjectBrowser(bool bOnlyShowList, bool bAllowScrolling)
-{
-	if (CreateProjectBrowserOverride.IsBound())
-	{
-		return CreateProjectBrowserOverride.Execute(bOnlyShowList, bAllowScrolling);
-	}
-
-	return FGameProjectGenerationModule::Get().CreateProjectBrowser(!bOnlyShowList, bAllowScrolling);
 }
 
 void FMainFrameModule::StartupModule( )

@@ -228,9 +228,6 @@ public:
 	// Opens the project browser in a new window
 	virtual void ShowProjectBrowser(bool bAllowProjectOpening, bool bAllowProjectCreate) override;
 
-	// Creates the project browser for embedding
-	virtual TSharedRef<SWidget> CreateProjectBrowser(bool bOnlyShowList = true, bool bAllowScrolling = true) override;
-
 	// Overrides the functionality of ShowProjectBrowser with the provided delegate
 	virtual FDelegateHandle RegisterShowProjectBrowserOverride(const FShowProjectBrowser& InShowProjectBrowserOverride) override
 	{
@@ -244,22 +241,6 @@ public:
 		if (ShowProjectBrowserOverride.GetHandle() == InHandle)
 		{
 			ShowProjectBrowserOverride = FShowProjectBrowser{};
-		}
-	}
-
-	// Overrides the functionality of CreateProjectBrowser with the provided delegate
-	virtual FDelegateHandle RegisterCreateProjectBrowserOverride(const FCreateProjectBrowser& InCreateProjectBrowserOverride) override
-	{
-		CreateProjectBrowserOverride = InCreateProjectBrowserOverride;
-		return CreateProjectBrowserOverride.GetHandle();
-	}
-
-	// Removes the override of CreateProjectBrowser if it matches the handle
-	virtual void UnregisterCreateProjectBrowserOverride(FDelegateHandle InHandle) override
-	{
-		if (CreateProjectBrowserOverride.GetHandle() == InHandle)
-		{
-			CreateProjectBrowserOverride = FCreateProjectBrowser{};
 		}
 	}
 
@@ -402,7 +383,4 @@ private:
 
 	// Stores the delegate for the override of ShowProjectBrowser, if any
 	FShowProjectBrowser ShowProjectBrowserOverride;
-
-	// Stores the delegate for the override of CreateProjectBrowser, if any
-	FCreateProjectBrowser CreateProjectBrowserOverride;
 };

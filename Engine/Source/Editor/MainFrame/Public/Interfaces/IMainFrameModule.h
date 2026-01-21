@@ -29,7 +29,6 @@ struct FMainFrameDeveloperTool
 };
 
 FUNC_DECLARE_DELEGATE(FShowProjectBrowser, void, bool /*bAllowProjectOpening*/, bool /*bAllowProjectCreate*/);
-FUNC_DECLARE_DELEGATE(FCreateProjectBrowser, TSharedRef<SWidget>, bool /*bOnlyShowList*/, bool /*bAllowScrolling*/);
 
 /**
  * Interface for main frame modules.
@@ -256,11 +255,6 @@ public:
 	virtual void ShowProjectBrowser(bool bAllowProjectOpening, bool bAllowProjectCreate) = 0;
 
 	/**
-	 * Creates the project browser for embedding.
-	 */
-	virtual TSharedRef<SWidget> CreateProjectBrowser(bool bOnlyShowList = true, bool bAllowScrolling = true) = 0;
-
-	/**
 	 * Overrides the functionality of ShowProjectBrowser with the provided delegate.
 	 */
 	virtual FDelegateHandle RegisterShowProjectBrowserOverride(const FShowProjectBrowser& InShowProjectBrowserOverride) = 0;
@@ -269,16 +263,6 @@ public:
 	 * Removes the override of ShowProjectBrowser if it matches the handle.
 	 */
 	virtual void UnregisterShowProjectBrowserOverride(FDelegateHandle InHandle) = 0;
-
-	/**
-	 * Overrides the functionality of CreateProjectBrowser with the provided delegate.
-	 */
-	virtual FDelegateHandle RegisterCreateProjectBrowserOverride(const FCreateProjectBrowser& InCreateProjectBrowserOverride) = 0;
-
-	/**
-	 * Removes the override of CreateProjectBrowser if it matches the handle.
-	 */
-	virtual void UnregisterCreateProjectBrowserOverride(FDelegateHandle InHandle) = 0;
 
 	/**
 	 * Return the HomeScreen tab label
