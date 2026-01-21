@@ -230,7 +230,7 @@ bool UWorldPartitionHLODsBuilder::BuildWithFilters(UWorld* InWorld, const TArray
 		EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo,
 			LOCTEXT("HLODBuildUnsavedActorsMessage", "There are unsaved actors that won't be included in this HLOD build. Do you want to continue?"));
 
-		if (Response == EAppReturnType::No)
+		if (Response == EAppReturnType::No || Response == EAppReturnType::Cancel)
 		{
 			return false;
 		}
