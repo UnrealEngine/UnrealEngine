@@ -11,6 +11,7 @@
 #include "LatencyTesting.h"
 #include "Misc/AssertionMacros.h"
 #include "OnDemandIoStore.h"
+#include "OnDemandContentInstaller.h"
 #include "String/Numeric.h"
 
 #if !UE_BUILD_SHIPPING
@@ -58,6 +59,13 @@ void FOnDemandDebugCommands::BindConsoleCommands()
 			TEXT("iax.LatencyTests"),
 			TEXT(""),
 			FConsoleCommandDelegate::CreateRaw(this, &FOnDemandDebugCommands::RunLatencyTests),
+			ECVF_Default));
+
+	DynamicConsoleCommands.Emplace(
+		IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("iad.RecordReplayStop"),
+			TEXT(""),
+			FConsoleCommandDelegate::CreateRaw(this, &FOnDemandDebugCommands::RecordReplayStop),
 			ECVF_Default));
 #endif // !NO_CVARS
 }
@@ -178,6 +186,26 @@ void FOnDemandDebugCommands::RunLatencyTests() const
 	});
 
 	UE_CLOG(bLoggedHostGroup, LogIas, Log, TEXT("--------------------------------------------------------------------------------"));
+}
+
+void FOnDemandDebugCommands::RecordReplayStop()
+{
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		TValueOrError<FOnDemandContentInstallReplay, void> Result = Recorder->StopRecording();
+		if (Result.HasError())
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Internal Error occured while recording replay!"));
+			return;
+		}
+
+		FOnDemandContentInstallReplay Replay = Result.StealValue();
+
+		// TODO: save replay to disk
+
+		int a= 0;
+		++a;
+	}
 }
 
 } // namespace UE::IoStore

@@ -95,12 +95,10 @@ class FOnDemandContentInstaller
 		struct FInstall
 		{
 			FInstall(
+				UPTRINT InstallerRequest,
 				FOnDemandInstallArgs&& InArgs,
 				FOnDemandInstallCompleted&& InOnCompleted,
-				FOnDemandInstallProgressed&& InOnProgress)
-					: Args(MoveTemp(InArgs))
-					, OnCompleted(MoveTemp(InOnCompleted))
-					, OnProgress(MoveTemp(InOnProgress)) { }
+				FOnDemandInstallProgressed&& InOnProgress);
 
 			FOnDemandInstallArgs						Args;
 			FOnDemandInstallCompleted					OnCompleted;
@@ -157,7 +155,7 @@ class FOnDemandContentInstaller
 
 		FRequest(FOnDemandInstallArgs&& Args, FOnDemandInstallCompleted&& OnCompleted, FOnDemandInstallProgressed&& OnProgress)
 		{
-			Variant.Emplace<FInstall>(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
+			Variant.Emplace<FInstall>(UPTRINT(this), MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
 		}
 
 		FRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)

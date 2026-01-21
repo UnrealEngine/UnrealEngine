@@ -354,6 +354,37 @@ TOptional<UE::UnifiedError::FError> FOnDemandContentInstaller::FRequest::Consume
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+FOnDemandContentInstaller::FRequest::FInstall::FInstall(
+	UPTRINT InstallerRequest, 
+	FOnDemandInstallArgs&& InArgs, 
+	FOnDemandInstallCompleted&& InOnCompleted, 
+	FOnDemandInstallProgressed&& InOnProgress)
+	: Args(MoveTemp(InArgs))
+	, OnCompleted(MoveTemp(InOnCompleted))
+	, OnProgress(MoveTemp(InOnProgress)) 
+	, Request(MakeShared<FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>(InstallerRequest))
+{
+#if !UE_BUILD_SHIPPING
+	// Ideally, this would be in FOnDemandInstallRequest::FOnDemandInstallRequest but that constructor
+	// doesn't have access to all the data because the type erasure we do on the request.
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		Recorder->RecordInstall(
+			UPTRINT(Request.Get()),
+			Args.ContentHandle.IsValid() ? Args.ContentHandle.Handle->HandleId() : 0,
+			Args.MountId,
+			Args.TagSets,
+			Args.PackageIds,
+			Args.Priority,
+			Args.Options);
+	}
+
+	// FOnDemandInstallRequest::~FOnDemandInstallRequest will call RecordInstallDestroyed()
+	// In general we want to record the public API calls, not the lifetime of internal data structures.
+	// See comments in FOnDemandInstallRequest::FOnDemandInstallRequest
+#endif // !UE_BUILD_SHIPPING
+}
+
 FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore)
 	: IoStore(InIoStore)
 	, InstallerPipe(TEXT("IoStoreOnDemandInstallerPipe"))
@@ -373,11 +404,10 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 	FRequest* Request = nullptr;
 	{
 		TUniqueLock Lock(Mutex);
-		Request = RequestAllocator.Construct(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
+		Request = RequestAllocator.Alloc();
 	}
 
-	FSharedInternalInstallRequest InstallRequest = MakeShared<FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>(UPTRINT(Request));
-	Request->AsInstall().Request = InstallRequest;
+	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
 
 	FOnDemandContentInstallerStats::OnRequestEnqueued();
 
@@ -386,7 +416,8 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 		[this, Request] { ProcessInstallRequest(*Request); },
 		UE::Tasks::ETaskPriority::BackgroundLow);
 
-	return InstallRequest;
+	FRequest::FInstall& InstallRequest = Request->AsInstall();
+	return InstallRequest.Request;
 }
 
 void FOnDemandContentInstaller::EnqueuePurgeRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)

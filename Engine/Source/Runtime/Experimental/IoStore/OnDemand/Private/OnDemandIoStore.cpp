@@ -538,6 +538,16 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 #endif
 	}
 
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("Iad.RecordReplay")))
+	{
+		// If we don't start recording at startup, then we can miss content handles being created.
+		// Recording should only be started via command line; however, it should be possible to stop recording at any time.
+		static FOnDemandContentInstallReplayRecorder Recorder;
+		FOnDemandContentInstallReplayRecorder::StartRecording(&Recorder);
+	}
+#endif // !UE_BUILD_SHIPPING
+
 	return FIoStatus::Ok;
 }
 
@@ -1656,7 +1666,7 @@ void FOnDemandIoStore::CreateContainersFromToc(
 		Container->BlockHashes			= MoveTemp(ContainerEntry.BlockHashes);
 		Container->ContainerId			= ContainerEntry.ContainerId;
 		Container->HostGroupName		= Toc.Header.HostGroupName.IsEmpty() ? FOnDemandHostGroup::DefaultName : FName(Toc.Header.HostGroupName);
-		Container->RelativeUrl			= UE::FIoRelativeUrl::From(Container->ChunksDirectory);
+		Container->RelativeUrl			= FIoRelativeUrl::From(Container->ChunksDirectory);
 
 		Container->CompressionFormats.Reserve(1);
 		Container->CompressionFormats.Add(CompressionFormat);

@@ -91,6 +91,13 @@ public:
 	UE_API FOnDemandContentHandle();
 	/** Destroy the handle and release any referenced content. */ 
 	UE_API ~FOnDemandContentHandle();
+
+	UE_API FOnDemandContentHandle(const FOnDemandContentHandle& Other);
+	FOnDemandContentHandle(FOnDemandContentHandle&& Other) = default;
+
+	UE_API FOnDemandContentHandle& operator=(const FOnDemandContentHandle& Other);
+	UE_API FOnDemandContentHandle& operator=(FOnDemandContentHandle&& Other);
+
 	/** Destroy the handle and release any referenced content. */ 
 	void Reset() { Handle.Reset(); }
 	/** Returns whether the handle is valid. */
@@ -214,7 +221,7 @@ struct FOnDemandMountResult
 using FOnDemandMountCompleted = TUniqueFunction<void(FOnDemandMountResult)>;
 
 /** Options for controlling the behavior of the install request. */
-enum class EOnDemandInstallOptions
+enum class EOnDemandInstallOptions : uint16
 {
 	/** No additional options. */
 	None						= 0,

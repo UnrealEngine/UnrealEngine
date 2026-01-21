@@ -121,7 +121,7 @@ struct FOnDemandContainer
 	TArrayView<FIoChunkId>					ChunkIds;
 	TArrayView<FOnDemandChunkEntry> 		ChunkEntries;
 	TArray<FOnDemandChunkEntryReferences>	ChunkEntryReferences;
-	UE::FIoRelativeUrl						RelativeUrl;
+	FIoRelativeUrl							RelativeUrl;
 	FIoContainerId							ContainerId;
 	uint32									BlockSize = 0;
 	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
@@ -251,7 +251,7 @@ struct FOnDemandChunkInfo
 	inline TConstArrayView<uint32>			Blocks() const;
 	inline TConstArrayView<FIoBlockHash>	BlockHashes() const;
 	FAnsiStringView							ChunksDirectory() const { return SharedContainer->ChunksDirectory; }
-	UE::FIoRelativeUrl						RelativeUrl() const { return SharedContainer->RelativeUrl; }
+	FIoRelativeUrl							RelativeUrl() const { return SharedContainer->RelativeUrl; }
 	const FOnDemandChunkEntry&				ChunkEntry() const { return Entry; }
 	inline const FIASHostGroup&				HostGroup() const;
 	FName									HostGroupName() const { return SharedContainer->HostGroupName; }
