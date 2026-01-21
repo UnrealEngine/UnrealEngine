@@ -212,6 +212,8 @@ struct FSceneOutlinerCommonLabelData
 	TWeakPtr<ISceneOutliner> WeakSceneOutliner;
 	static UE_API const FLinearColor DarkColor;
 
+	static UE_API TOptional<FLinearColor> GetForegroundColor(TWeakPtr<ISceneOutliner> WeakSceneOutliner, const ISceneOutlinerTreeItem& TreeItem);
+
 	UE_API TOptional<FLinearColor> GetForegroundColor(const ISceneOutlinerTreeItem& TreeItem) const;
 
 	UE_API bool CanExecuteRenameRequest(const ISceneOutlinerTreeItem& Item) const;

@@ -30,6 +30,7 @@ public class TedsActorCompatibility : ModuleRules
 					"TedsTableViewer",
 					"SlateCore",
 					"Slate",
+					"LevelInstanceEditor"
 				});
 
 			DynamicallyLoadedModuleNames.AddRange(new string[] { });

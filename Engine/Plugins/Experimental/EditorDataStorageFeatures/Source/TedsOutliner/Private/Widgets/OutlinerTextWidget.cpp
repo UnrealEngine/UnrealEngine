@@ -3,16 +3,19 @@
 #include "Widgets/OutlinerTextWidget.h"
 
 #include "ActorEditorUtils.h"
+#include "ISceneOutliner.h"
 #include "ITedsTableViewer.h"
+#include "SceneOutlinerStandaloneTypes.h"
+#include "TedsOutlinerHelpers.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
-#include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
-#include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Columns/TedsLevelInstanceColumns.h"
+#include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
-#include "Elements/Interfaces/Capabilities/TypedElementUiStyleOverrideCapability.h"
 #include "Settings/EditorStyleSettings.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
@@ -23,6 +26,45 @@
 
 namespace UE::Editor::Outliner::TextWidget::Private
 {
+
+	FSlateColor GetForegroundColor(
+		TNotNull<DataStorage::ICoreProvider*> DataStorage, 
+		DataStorage::RowHandle DataRow, 
+		DataStorage::RowHandle WidgetRow
+	)
+	{
+		if (FLevelInstanceEditingColumn* LevelInstanceEditingColumn = DataStorage->GetColumn<FLevelInstanceEditingColumn>(DataRow))
+		{
+			switch (LevelInstanceEditingColumn->EditMode)
+			{
+			case ILevelInstanceEditorModule::ELevelInstanceEditMode::None:
+				break;
+			case ILevelInstanceEditorModule::ELevelInstanceEditMode::Original:
+				return FAppStyle::Get().GetSlateColor("Colors.AccentGreen").GetSpecifiedColor();
+			case ILevelInstanceEditorModule::ELevelInstanceEditMode::Override:
+				return FAppStyle::Get().GetSlateColor("Colors.AccentBlue").GetSpecifiedColor();
+			default:
+				break;
+			}
+		}
+
+		if (const FTedsOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FTedsOutlinerColumn>(WidgetRow))
+		{
+			if (const TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
+			{
+				if (const FSceneOutlinerTreeItemPtr TreeItemPtr = Helpers::GetTreeItemFromRowHandle(DataStorage, Outliner.ToSharedRef(), DataRow))
+				{
+					if (TOptional<FLinearColor> ForegroundColor = FSceneOutlinerCommonLabelData::GetForegroundColor(Outliner, *TreeItemPtr))
+					{
+						return ForegroundColor.GetValue();
+					}
+				}
+			}
+		}
+
+		return FSlateColor::UseForeground();
+	}
+
 	// We are using an inheritance based model with a custom SWidget class just so we can manage lifetimes of delegates easier using BindSP
 	class SOutlinerEditableTextWidget : public SInlineEditableTextBlock
 	{
@@ -57,11 +99,14 @@ namespace UE::Editor::Outliner::TextWidget::Private
 				.Text(DataRowBinder.BindText(&FTypedElementLabelColumn::Label))
 				.ToolTipText(DataRowBinder.BindText(&FTypedElementLabelColumn::Label))
 				.OverflowPolicy(bShouldUseMiddleEllipsis ? ETextOverflowPolicy::MiddleEllipsis : TOptional<ETextOverflowPolicy>())
-				.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected)));
+				.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected))
+				.ColorAndOpacity(TAttribute<FSlateColor>::CreateLambda([this]() -> FSlateColor
+					{
+						return Private::GetForegroundColor(DataStorage, DataRow, WidgetRow);
+					}))
+				);
 
 			BindTableViewerRenameDelegate();
-
-			AddMetadata(MakeShared<TTypedElementUiStyleOverrideCapability<SInlineEditableTextBlock>>(*this));
 		}
 		
 		virtual ~SOutlinerEditableTextWidget() override = default;
@@ -188,7 +233,6 @@ TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateWidget(UE::Editor::Dat
 		Result = CreateNonEditableWidget(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments);
 	}
 	
-	
 	return Result;
 }
 
@@ -260,9 +304,12 @@ TSharedPtr<STextBlock> FOutlinerTextWidgetConstructor::CreateNonEditableTextBloc
 	FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
 
 	TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
-		.IsEnabled(false)
 		.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label));
+		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+		.ColorAndOpacity(TAttribute<FSlateColor>::CreateLambda([DataStorage, TargetRow, WidgetRow]() -> FSlateColor
+			{
+				return UE::Editor::Outliner::TextWidget::Private::GetForegroundColor(DataStorage, TargetRow, WidgetRow);
+			}));
 
 	return TextBlock;
 }

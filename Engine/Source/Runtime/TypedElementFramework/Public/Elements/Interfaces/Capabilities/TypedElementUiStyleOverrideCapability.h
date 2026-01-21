@@ -4,14 +4,14 @@
 
 #include "Elements/Interfaces/TypedElementUiCapabilities.h"
 #include "Misc/Attribute.h"
-#include "Math/Color.h"
 
 struct FSlateColor;
 
 /**
  * Interface to provide access to widgets that support working with style overrides.
  */
-class ITypedElementUiStyleOverrideCapability : public ITypedElementUiCapability
+class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to find the foreground color using Helpers::GetTreeItemFromRowHandle and FSceneOutlinerCommonLabelData::GetForegroundColor")
+	ITypedElementUiStyleOverrideCapability : public ITypedElementUiCapability
 {
 public:
 	SLATE_METADATA_TYPE(ITypedElementUiStyleOverrideCapability, ITypedElementUiCapability)
@@ -22,7 +22,7 @@ public:
 };
 
 template<typename WidgetType>
-class TTypedElementUiStyleOverrideCapability : public ITypedElementUiStyleOverrideCapability
+class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to find the foreground color using Helpers::GetTreeItemFromRowHandle and FSceneOutlinerCommonLabelData::GetForegroundColor") TTypedElementUiStyleOverrideCapability : public ITypedElementUiStyleOverrideCapability
 {
 public:
 	explicit TTypedElementUiStyleOverrideCapability(WidgetType& InWidget) : Widget(InWidget){}
