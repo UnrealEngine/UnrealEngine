@@ -34,7 +34,7 @@ struct FCachedLegacyConversionFrameRate
 
 	void OnChanged()
 	{
-		TryParseString(FrameRate, *CVarLegacyConversionFrameRate.GetValueOnGameThread());
+		TryParseString(FrameRate, *CVarLegacyConversionFrameRate.GetValueOnAnyThread());
 	}
 
 	FFrameRate FrameRate;
