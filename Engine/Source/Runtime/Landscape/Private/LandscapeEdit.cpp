@@ -6482,8 +6482,7 @@ bool ALandscape::CanDeleteSelectedActor(FText& OutReason) const
 	{
 		// Allow Delete of Actor if all other related actors have been deleted
 		ULandscapeInfo* Info = GetLandscapeInfo();
-		check(Info);
-		return Info->CanDeleteLandscape(OutReason);
+		return Info ? Info->CanDeleteLandscape(OutReason) : false;
 	}
 
 	return true;
