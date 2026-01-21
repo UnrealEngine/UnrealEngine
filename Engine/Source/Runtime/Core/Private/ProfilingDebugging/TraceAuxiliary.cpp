@@ -3,6 +3,7 @@
 #include "ProfilingDebugging/TraceAuxiliary.h"
 
 #include "BuildSettings.h"
+#include "Containers/AnsiString.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ProfilingDebugging/StringsTrace.h"
@@ -154,7 +155,14 @@ public:
 	void DisableChannels(TConstArrayView<uint32> ChannelIds, TMap<uint32, FString>* OutReason);
 	bool Connect(FTraceAuxiliary::EConnectionType Type, const TCHAR* Parameter, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint16 SendFlags);
 	bool ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE::Trace::IoCloseFunc CloseFunc, uint16 SendFlags);
+#if UE_TRACE_ALLOW_SECURE_TRACING
+	bool InitSecure();
+	bool ConnectSecure(FTraceAuxiliary::FSecureOptions& Options, uint16 SendFlags);
+	FString GetSecureHost() const;
+	uint16 GetSecurePort() const;
+#endif
 	bool Stop();
+	void OnClosed();
 	void FreezeReadOnlyChannels();
 	void ResumeChannels();
 	void PauseChannels();
@@ -214,6 +222,15 @@ private:
 	FDelegateHandle OnGetOnScreenMessageHandle;
 	FRWLock DiagnosticsLock;
 	FString DiagnosticMessage;
+
+#if UE_TRACE_ALLOW_SECURE_TRACING
+	mutable FRWLock SecureAuthLock;
+	TArray<uint8> SecureToken;
+	bool bSecureInit = false;
+	FAnsiString SecureIdentity;
+	FString SecureHost;
+	uint16 SecurePort = 0;
+#endif
 
 	struct FCurrentTraceTarget
 	{
@@ -608,6 +625,8 @@ bool FTraceAuxiliaryImpl::Connect(FTraceAuxiliary::EConnectionType Type, const T
 ////////////////////////////////////////////////////////////////////////////////
 bool FTraceAuxiliaryImpl::ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE::Trace::IoCloseFunc CloseFunc, uint16 SendFlags)
 {
+	check(WriteFunc && CloseFunc);
+
 	if (UE::Trace::IsTracing())
 	{
 		UE_LOG(LogTrace, Warning, TEXT("Already tracing!"));
@@ -639,6 +658,136 @@ bool FTraceAuxiliaryImpl::ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc Wr
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+#if UE_TRACE_ALLOW_SECURE_TRACING 
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliaryImpl::InitSecure()
+{
+	if (!bSecureInit)
+	{
+		FString CAPath, PrivateKeyPath;
+		int32 SecurePortInt32 = 0;
+		bool bUsePreSharedKeys = false;
+		if (GConfig)
+		{
+			GConfig->GetString(TEXT("Trace"), TEXT("SecureCA"), CAPath, GEngineIni);
+			GConfig->GetString(TEXT("Trace"), TEXT("SecureKey"), PrivateKeyPath, GEngineIni);
+			GConfig->GetBool(TEXT("Trace"), TEXT("SecureUsePreSharedKeys"), bUsePreSharedKeys, GEngineIni);
+			GConfig->GetInt(TEXT("Trace"), TEXT("SecurePort"), SecurePortInt32, GEngineIni);
+		}
+
+		FParse::Value(FCommandLine::Get(), TEXT("-TraceSecureCA="), CAPath);
+		FParse::Value(FCommandLine::Get(), TEXT("-TraceSecureKey="), PrivateKeyPath);
+		FParse::Value(FCommandLine::Get(), TEXT("-TraceSecureHost="), SecureHost);
+		FParse::Value(FCommandLine::Get(), TEXT("-TraceSecurePort="), SecurePortInt32);
+		bUsePreSharedKeys |= FParse::Param(FCommandLine::Get(), TEXT("-TraceSecureUsePreSharedKeys"));
+		FAnsiString CAPathAnsi(CAPath);
+		FAnsiString PrivateKeyPathAnsi(PrivateKeyPath);
+
+		UE_LOG(LogTrace, Verbose, TEXT("Initializing secure trace."));
+		UE::Trace::FSecureTraceSettings Settings;
+
+		// Setup how to connect to outside peers
+		if (SecureHost.IsEmpty())
+		{
+			UE_LOG(LogTrace, Display, TEXT("No secure host specified, public IP will be used."));
+		}
+		if (SecurePortInt32 > 0 && SecurePortInt32 < UINT16_MAX)
+		{
+			Settings.Port = SecurePort = uint16(SecurePortInt32);
+		}
+		else
+		{
+			UE_LOG(LogTrace, Display, TEXT("No secure port specified, system will assign port."));
+			Settings.Port = 0;
+		}
+
+		// Determine which security mode we will use.
+		if (!CAPathAnsi.IsEmpty() && !PrivateKeyPathAnsi.IsEmpty())
+		{
+			//todo: Verify files exists and are readable
+			Settings.Mode = UE::Trace::ESecureTraceMode::CertificateFile;
+			UE_LOG(LogTrace, Verbose, TEXT("Using certificate '%hs' and key '%hs'"), *CAPathAnsi, *PrivateKeyPathAnsi);
+			Settings.CertificatePath = *CAPathAnsi;
+			Settings.PrivateKeyPath = *PrivateKeyPathAnsi;
+		}
+		else if (bUsePreSharedKeys)
+		{
+			Settings.Mode = UE::Trace::ESecureTraceMode::PreSharedKeys;
+			UE_LOG(LogTrace, Verbose, TEXT("Secure trace mode: Using pre shared keys"));
+		}
+		else
+		{
+			Settings.Mode = UE::Trace::ESecureTraceMode::SelfSigned;
+			UE_LOG(LogTrace, Verbose, TEXT("Secure trace mode: Using self signed certificate"));
+		}
+
+		if (!UE::Trace::SecureInitialize(Settings))
+		{
+			UE_LOG(LogTrace, Error, TEXT("Secure trace initialization failed."));
+			return false;
+		}
+		bSecureInit = true;
+	}
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliaryImpl::ConnectSecure(FTraceAuxiliary::FSecureOptions& InOptions, uint16 SendFlags)
+{
+	UE::Trace::FSecureTraceOptions SecureOptions;
+	if (!InOptions.AuthorizationToken.IsEmpty())
+	{
+		// We're okay to write this before the actual connection
+		// is created here since we don't allow overlapping ongoing
+		// connections with a new pending connection.
+		FWriteScopeLock _(SecureAuthLock);
+		if (!InitSecure())
+		{
+			return false;
+		}
+		SecureToken = InOptions.AuthorizationToken;
+		SecureIdentity = InOptions.Identity;
+		SecureOptions.AuthorizationTokenSize = SecureToken.Num();
+		SecureOptions.AuthorizationToken = SecureToken.GetData();
+		SecureOptions.Identity = *SecureIdentity;
+	}
+	else
+	{
+		SecureOptions.AuthorizationTokenSize = 0u;
+		SecureOptions.AuthorizationToken = nullptr;
+		SecureOptions.Identity = nullptr;
+	}
+	SecureOptions.TimeoutMs = uint32(InOptions.TimeoutSeconds * 1000);
+
+	const bool bSuccess = UE::Trace::SecureSendTo(SecureOptions, SendFlags);
+	if (bSuccess)
+	{
+		FWriteScopeLock _(CurrentTargetLock);
+		CurrentTraceTarget.TraceType = FTraceAuxiliary::EConnectionType::SecureNetwork;
+		CurrentTraceTarget.TraceDest = TEXT("Secure network trace");
+	}
+
+	return bSuccess;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FString FTraceAuxiliaryImpl::GetSecureHost() const
+{
+	FWriteScopeLock _(SecureAuthLock);
+	return SecureHost;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint16 FTraceAuxiliaryImpl::GetSecurePort() const
+{
+	FWriteScopeLock _(SecureAuthLock);
+	return SecurePort;
+}
+
+#endif // UE_TRACE_ALLOW_SECURE_TRACING
+
+////////////////////////////////////////////////////////////////////////////////
 bool FTraceAuxiliaryImpl::Stop()
 {
 	if (IsParentProcessAndPreFork())
@@ -653,22 +802,39 @@ bool FTraceAuxiliaryImpl::Stop()
 		return false;
 	}
 
-	FString StopedDest;
-	FTraceAuxiliary::EConnectionType StopedType = FTraceAuxiliary::EConnectionType::None;
+	FString StoppedDest;
+	FTraceAuxiliary::EConnectionType StoppedType = FTraceAuxiliary::EConnectionType::None;
 	PausedPreset.Empty();
 
 	{
 		FWriteScopeLock _(CurrentTargetLock);
-		StopedType = CurrentTraceTarget.TraceType;
+		StoppedType = CurrentTraceTarget.TraceType;
 		CurrentTraceTarget.TraceType = FTraceAuxiliary::EConnectionType::None;
-		StopedDest = CurrentTraceTarget.TraceDest;
+		StoppedDest = CurrentTraceTarget.TraceDest;
 		CurrentTraceTarget.TraceDest.Reset();
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_OnTraceStopped);
-	FTraceAuxiliary::OnTraceStopped.Broadcast(StopedType, StopedDest);
+	FTraceAuxiliary::OnTraceStopped.Broadcast(StoppedType, StoppedDest);
 
 	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FTraceAuxiliaryImpl::OnClosed()
+{
+	// Clear the current target values
+	{
+		FWriteScopeLock _(CurrentTargetLock);
+		CurrentTraceTarget.TraceType = FTraceAuxiliary::EConnectionType::None;
+		CurrentTraceTarget.TraceDest.Reset();
+	}
+#if UE_TRACE_ALLOW_SECURE_TRACING
+	{
+		FWriteScopeLock _(SecureAuthLock);
+		SecureToken.Reset(0);
+	}
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1189,6 +1355,14 @@ void TraceAuxiliaryOnConnectionCallback()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+void TraceAuxiliaryOnCloseCallback() 
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_OnClosed);
+	GTraceAuxiliary.OnClosed();
+	FTraceAuxiliary::OnClosed.Broadcast();
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void TraceAuxiliaryOnMessageCallback(const UE::Trace::FMessageEvent& Message)
 {
 	#define LOG_WITH_VERBOSITY(Verbosity, Text) \
@@ -1203,6 +1377,12 @@ void TraceAuxiliaryOnMessageCallback(const UE::Trace::FMessageEvent& Message)
 
 	switch (Message.Type)
 	{
+	case UE::Trace::EMessageType::VeryVerbose:
+		LOG_WITH_VERBOSITY(VeryVerbose, Msg);
+		break;
+	case UE::Trace::EMessageType::Verbose:
+		LOG_WITH_VERBOSITY(Verbose, Msg);
+		break;
 	case UE::Trace::EMessageType::Log:
 		LOG_WITH_VERBOSITY(Log, Msg);
 		break;
@@ -1776,6 +1956,7 @@ static bool StartFromCommandlineArguments(const TCHAR* CommandLine)
 
 ////////////////////////////////////////////////////////////////////////////////
 FTraceAuxiliary::FOnConnection FTraceAuxiliary::OnConnection;
+FTraceAuxiliary::FOnClosed FTraceAuxiliary::OnClosed;
 FTraceAuxiliary::FOnTraceStarted FTraceAuxiliary::OnTraceStarted;
 FTraceAuxiliary::FOnTraceStopped FTraceAuxiliary::OnTraceStopped;
 FTraceAuxiliary::FOnSnapshotSaved FTraceAuxiliary::OnSnapshotSaved;
@@ -1859,6 +2040,53 @@ bool FTraceAuxiliary::Relay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE
 	return false;
 #endif
 }
+
+#if UE_TRACE_ALLOW_SECURE_TRACING
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliary::StartSecure(FSecureOptions& SecureOptions, FOptions* Options, const TCHAR* Channels)
+{
+#if UE_TRACE_MINIMAL_ENABLED
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Secure);
+
+	if (!TraceAuxiliaryStartShared(Channels, Options, LogTrace))
+	{
+		return false;
+	}
+
+	uint16 SendFlags = (Options && Options->bExcludeTail) ? UE::Trace::FSendFlags::ExcludeTail : 0;
+
+	return GTraceAuxiliary.ConnectSecure(SecureOptions, SendFlags);
+#else // UE_TRACE_MINIMAL_ENABLED
+	return false;
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
+TArrayView<uint8> FTraceAuxiliary::GetSecureCertificate()
+{
+	uint8* Ptr;
+	uint32 Size;
+	if (!UE::Trace::SecureGetSelfSignedCertificate(&Ptr, &Size))
+	{
+		return TArrayView<uint8>();
+	}
+	return TArrayView<uint8>(Ptr, Size);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FString FTraceAuxiliary::GetSecureHost()
+{
+	return GTraceAuxiliary.GetSecureHost();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint16 FTraceAuxiliary::GetSecurePort()
+{
+	return GTraceAuxiliary.GetSecurePort();
+}
+
+#endif // UE_TRACE_ALLOW_SECURE_TRACING
 
 ////////////////////////////////////////////////////////////////////////////////
 bool FTraceAuxiliary::Stop()
@@ -2119,6 +2347,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 
 	Desc.bUseImportantCache = (FParse::Param(CommandLine, TEXT("tracenocache")) == false);
 	Desc.OnConnectionFunc = &TraceAuxiliaryOnConnectionCallback;
+	Desc.OnCloseFunc = &TraceAuxiliaryOnCloseCallback;
 	Desc.OnUpdateFunc = &TraceAuxiliaryOnTraceUpdateCallback;
 
 	// Determine if the worker thread is allowed
@@ -2132,7 +2361,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 		// If allowed start worker thread if trace is started using command line argument,
 		// otherwise start on demand. For the editor we always want to start a worker thread
 		// since there is a lot of time until frames are reliably pumped.
-		Desc.bUseWorkerThread = bWasConnectedFromCmdLine || UE_EDITOR;
+		Desc.bUseWorkerThread = bWasConnectedFromCmdLine || UE_EDITOR || IS_PROGRAM;
 		GWorkerThreadConfig = Desc.bUseWorkerThread ? EWorkerThreadConfig::OnInit : EWorkerThreadConfig::OnDemand;
 	}
 
