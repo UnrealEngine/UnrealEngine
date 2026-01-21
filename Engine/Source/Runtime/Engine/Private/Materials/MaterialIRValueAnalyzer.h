@@ -42,18 +42,6 @@
 // For example, it can verify that no other value sets a specific graph property upstream.
 struct FMaterialIRValueAnalyzer
 {
-	// Translator specific structure during generation of VT stacks. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
-	// The equivalent in the old translator is FHLSLMaterialTranslator::FMaterialVTStackEntry.
-	struct FVTStackEntry
-	{
-		MIR::FValue* TexCoord{};
-		bool bGenerateFeedback{};
-		TextureAddress AddressU{ TA_MAX };
-		TextureAddress AddressV{ TA_MAX };
-		MIR::FValue* MipValue{};
-		ETextureMipValueMode MipValueMode{ TMVM_None };
-	};
-
 	// Resets the analyzer to process a new translation run.
 	void Setup(UMaterialInterface* InMaterialInterface, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights = nullptr);
 		
@@ -86,6 +74,18 @@ struct FMaterialIRValueAnalyzer
 
 	// List of enabled shader environment defines.
 	TSet<FName> EnvironmentDefines;
+
+	// Translator specific structure during generation of VT stacks. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
+	// The equivalent in the old translator is FHLSLMaterialTranslator::FMaterialVTStackEntry.
+	struct FVTStackEntry
+	{
+		MIR::FValue* TexCoord{};
+		bool bGenerateFeedback{};
+		TextureAddress AddressU{ TA_MAX };
+		TextureAddress AddressV{ TA_MAX };
+		MIR::FValue* MipValue{};
+		ETextureMipValueMode MipValueMode{ TMVM_None };
+	};
 
 	// VT stack entries during analysis. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
 	TArray<FVTStackEntry> VTStacks;

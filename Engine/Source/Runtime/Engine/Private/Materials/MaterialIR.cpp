@@ -93,7 +93,7 @@ bool FValue::HasSubgraphProperties(EGraphProperties Properties) const
 	return (GraphProperties & Properties) == Properties;
 }
 
-void FValue::UseSubgraphProperties(EGraphProperties Properties)
+void FValue::SetSubgraphProperties(EGraphProperties Properties)
 {
 	GraphProperties |= Properties;
 }
@@ -216,16 +216,19 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			auto This = static_cast<const FSubstrateSlab*>(this);
 			return { &This->Normal, FSubstrateSlab::NumStaticUses };
 		}
+
 		case VK_SubstrateShadingModels:
 		{
 			auto This = static_cast<const FSubstrateShadingModels*>(this);
 			return { &This->BaseColor, FSubstrateShadingModels::NumStaticUses };
 		}
+
 		case VK_SubstrateHorizontalMixing:
 		{
 			auto This = static_cast<const FSubstrateHorizontalMixing*>(this);
 			return { &This->Background, FSubstrateHorizontalMixing::NumStaticUses };
 		}
+
 		case VK_SubstrateVerticalLayering:
 		{
 			auto This = static_cast<const FSubstrateVerticalLayering*>(this);

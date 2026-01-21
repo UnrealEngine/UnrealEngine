@@ -1304,7 +1304,6 @@ struct FMaterialIRModuleBuilderImpl
 		}
 	}
 	
-	
 	/* Auxiliary functions */
 
 	// Adds an expression connection insight to the MaterialInsights instance, if any.

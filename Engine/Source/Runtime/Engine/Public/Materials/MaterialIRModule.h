@@ -124,6 +124,9 @@ public:
 	FEntryPoint& GetEntryPoint(int32 Index) { return EntryPoints[Index]; }
 	const FEntryPoint& GetEntryPoint(int32 Index) const { return EntryPoints[Index]; }
 
+	// ADds a value to the module's list of all values.
+	void AddValue(MIR::FValue* Value) { Values.Add(Value); }
+
 	// Sets the value of a material property for future reference.
 	void SetPropertyValue(EMaterialProperty Property, MIR::FValue* Value) { PropertyValues[Property] = Value; }
 	
@@ -134,7 +137,7 @@ public:
 	TConstArrayView<const MIR::FSetMaterialOutput*> GetCustomOutputs() const { return CustomOutputs; }
 
 	//
-	void AddCustomOutputGroup(FStringView Name, int32 NumOutputs);
+	void BeginCustomOutputGroup(FStringView Name, int32 NumOutputs);
 
 	// Returns the array custom output groups.
 	TConstArrayView<FCustomOutputGroup> GetCustomOutputGroups() const { return CustomOutputGroups; }
@@ -149,7 +152,7 @@ public:
 	void AddEnvironmentDefine(FName Name) { EnvironmentDefines.Add(Name); }
 
 	// Temporary. @massimo.tristano refactor this
-	TArray<TPair<FName, int32>> GetIntegerEnvironmentDefines() const { return IntegerEnvironmentDefines; }
+	TConstArrayView<TPair<FName, int32>> GetIntegerEnvironmentDefines() const { return IntegerEnvironmentDefines; }
 
 	// Temporary. @massimo.tristano refactor this
 	void AddIntegerEnvironmentDefine(FName Name, int32 Value) { IntegerEnvironmentDefines.Emplace(Name, Value); }

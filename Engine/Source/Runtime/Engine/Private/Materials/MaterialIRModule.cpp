@@ -37,6 +37,7 @@ void FMaterialIRModule::Empty()
 	CompilationOutput = {};
 	CustomOutputs.Empty();
 	CustomOutputGroups.Empty();
+	SubstrateData = {};
 	Allocator.Flush();
 
 	// Initialize statistics used external input usage mask.
@@ -61,7 +62,7 @@ int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int3
 	return Index;
 }
 
-void FMaterialIRModule::AddCustomOutputGroup(FStringView Name, int32 NumOutputs)
+void FMaterialIRModule::BeginCustomOutputGroup(FStringView Name, int32 NumOutputs)
 {
 	CustomOutputGroups.Push(FCustomOutputGroup{ Name, NumOutputs, CustomOutputs.Num() });
 }

@@ -361,6 +361,9 @@ SHADER_DISABLE_WARNINGS
 /** FMaterialAttributes utilities */
 %{material_attributes_utilities}
 
+/** Custom output declarations */
+%{custom_outputs}
+
 SHADER_POP_WARNINGS_STATE
 
 /** 

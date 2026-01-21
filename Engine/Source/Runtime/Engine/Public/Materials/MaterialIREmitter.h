@@ -736,30 +736,6 @@ public:
 	// @param UsedGraphProperties Properties used during graph processing (default is None).
 	FValueRef InlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 
-	// Emits an instruction that promotes a SubstrateData representing a default slab, encoded as MCT_Substrate.
-	FValueRef SubstrateDefaultSlab();
-
-	// Promote a SubstrateData BSDF to an operator so that is becomes a node of the SubstrateTree and can be combined with other operators.
-	FValueRef SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom);
-
-	// Create a SubstrateData representing a legacy BSDF.
-	FValueRef SubstrateShadingModels(const FSubstrateShadingModelsDesc Desc);
-
-	// Create a SubstrateData representing a Slab BSDF.
-	FValueRef SubstrateSlab(const FSubstrateSlabDesc& Desc);
-
-	// Get the SubstrateData resulting from the horizontal mixing of the Background and Foreground SubstrateData.
-	FValueRef SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
-
-	// Parameter blended version of SubstrateHorizontalMixing.
-	FValueRef SubstrateHorizontalMixingParameterBlending(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef BackgroundNoV, FValueRef ForegroundNoV);
-
-	// Get the SubstrateData resulting from the vertical layering of the Top over the Base SubstrateData.
-	FValueRef SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
-
-	// Parameter blended version of SubstrateVerticalLayering.
-	FValueRef SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV);
-
 	// Defines a user-specified HLSL function to embed in the generated HLSL when generated IR Module is translated to HLSL.
 	// This will create a local function with the specified description. You can issue calls to the returned functions using the Call() API.
 	const FFunction* FunctionHLSL(const FFunctionHLSLDesc& Desc);
@@ -842,6 +818,32 @@ public:
 	FValueRef Lerp(FValueRef A, FValueRef B, FValueRef C) { return Operator(TO_Lerp, A, B, C); }
 	FValueRef Select(FValueRef A, FValueRef B, FValueRef C) { return Operator(TO_Select, A, B, C); }
 	FValueRef Smoothstep(FValueRef A, FValueRef B, FValueRef C) { return Operator(TO_Smoothstep, A, B, C); }
+
+	/*----------------------------- Substrate instructions -----------------------------*/
+	
+	// Emits an instruction that promotes a SubstrateData representing a default slab, encoded as MCT_Substrate.
+	FValueRef SubstrateDefaultSlab();
+
+	// Promote a SubstrateData BSDF to an operator so that is becomes a node of the SubstrateTree and can be combined with other operators.
+	FValueRef SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom);
+
+	// Create a SubstrateData representing a legacy BSDF.
+	FValueRef SubstrateShadingModels(const FSubstrateShadingModelsDesc Desc);
+
+	// Create a SubstrateData representing a Slab BSDF.
+	FValueRef SubstrateSlab(const FSubstrateSlabDesc& Desc);
+
+	// Get the SubstrateData resulting from the horizontal mixing of the Background and Foreground SubstrateData.
+	FValueRef SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+
+	// Parameter blended version of SubstrateHorizontalMixing.
+	FValueRef SubstrateHorizontalMixingParameterBlending(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef BackgroundNoV, FValueRef ForegroundNoV);
+
+	// Get the SubstrateData resulting from the vertical layering of the Top over the Base SubstrateData.
+	FValueRef SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+
+	// Parameter blended version of SubstrateVerticalLayering.
+	FValueRef SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV);
 
 	/*---------------------------- Pass through accessors -----------------------------*/
 

@@ -270,7 +270,6 @@
 #include "Materials/MaterialIRModule.h"
 
 using FValueRef = MIR::FValueRef;
-using namespace Substrate;
 
 /* Helper functions to emit inline HLSL instructions */
 
@@ -3833,7 +3832,7 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 		// Is this argument an unused scene texture sample?
 		if (SceneTextureInfo.IsValidIndex(i) && SceneTextureInfo[i] == -1)
 		{
-			// I this parameter samples an unused scene texture, skip the parameter, but still
+			// If this parameter samples an unused scene texture, skip the parameter, but still
 			// make sure the scene-texture sample is analyzed.
 			InputArgs[FuncDesc.NumInputOnlyParams] = Em.Nop(InputArgs[FuncDesc.NumInputOnlyParams]);
 		}
@@ -4823,16 +4822,24 @@ void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
 	Em.Output(1, Em.InlineHLSL(MIR::FType::MakeFloatVector(4), TEXTVIEW("NeuralBufferOutput(Parameters,$0)"), { BufferIndex }, {}, {}, EnableWithNeuralNetworks));
 }
 
+#endif // WITH_EDITOR
 
-////////////////////
-//  Substrate IR  //
-////////////////////
+
+
+///////////////////////////////////////////////////////////////////////////////
+//                       Substrate MIR implementation
+///////////////////////////////////////////////////////////////////////////////
+
+#if WITH_EDITOR
+
+using namespace Substrate;
 
 struct FSubstrateRegisteredSharedLocalBasisSearchResult
 {
 	bool bFound = false;
 	FSubstrateSharedLocalBasesInfo BasisInfo;
 };
+
 FSubstrateRegisteredSharedLocalBasisSearchResult SubstrateCompilationFindExistingSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, uint32 NormalCodeChunkHash, uint32 TangentCodeChunkHash)
 {
 	FSubstrateRegisteredSharedLocalBasisSearchResult Result;
@@ -4964,6 +4971,7 @@ static FValueRef CompileWithDefaultFloat1(MIR::FEmitter& Em, FExpressionInput& I
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
+
 static FValueRef CompileWithDefaultFloat2(MIR::FEmitter& Em, FExpressionInput& Input, float X, float Y, const FVector2MaterialInput* RootNodeInput = nullptr)
 {
 	FValueRef DefaultResultArg = Em.ConstantFloat2(FVector2f(X, Y));
@@ -4975,6 +4983,7 @@ static FValueRef CompileWithDefaultFloat2(MIR::FEmitter& Em, FExpressionInput& I
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
+
 static FValueRef CompileWithDefaultFloat3(MIR::FEmitter& Em, FExpressionInput& Input, float X, float Y, float Z, const FColorMaterialInput* RootNodeInput = nullptr)
 {
 	FValueRef DefaultResultArg = Em.ConstantFloat3(FVector3f(X, Y, Z));
@@ -4986,7 +4995,6 @@ static FValueRef CompileWithDefaultFloat3(MIR::FEmitter& Em, FExpressionInput& I
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
-
 
 static FValueRef CompileWithDefaultNormalWS(MIR::FEmitter& Em, UMaterial* Material, FExpressionInput& NormalInput, bool bConvertToRequestedSpace = true)
 {
@@ -5817,7 +5825,6 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 		Em.Output(0, LayeredSlabs);
 	}
 }
-
 
 void UMaterialExpressionSubstrateTransmittanceToMFP::Build(MIR::FEmitter& Em)
 {

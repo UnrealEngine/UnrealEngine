@@ -115,6 +115,7 @@ enum EValueKind
 
 	VK_InstructionBegin,
 
+	VK_Nop,
 	VK_SetMaterialOutput,
 	VK_Composite,
 	VK_Operator,
@@ -132,7 +133,6 @@ enum EValueKind
 	VK_SubstratePromoteToOperator,
 	VK_StageSwitch,
 	VK_HardwarePartialDerivative,
-	VK_Nop,
 	VK_Call,
 	VK_CallParameterOutput,
 	VK_PreshaderParameter,
@@ -198,7 +198,7 @@ struct FValue
 	bool HasSubgraphProperties(EGraphProperties Properties) const;
 
 	// Enables specified properties for this value.
-	void UseSubgraphProperties(EGraphProperties Properties);
+	void SetSubgraphProperties(EGraphProperties Properties);
 
 	// Returns the size in bytes of this value instance.
 	uint32 GetSizeInBytes() const;
@@ -691,6 +691,14 @@ struct TInstruction : FInstruction
 	// The number of values this instruction uses statically. Some instructions have a
 	// dynamic number of uses, in which case NumStaticUses is 0.
 	static constexpr uint32 NumStaticUses = TNumStaticUses;
+};
+
+// A "no operation" instruction is a dummy instruction used to perform analysis on a value (and its dependencies)
+// but not push it to the list of instructions in a block.
+// A NOP instructions should effectively bahave as the default value of Arg type.
+struct FNop : TInstruction<VK_Nop, 1>
+{
+	FValue* Arg;
 };
 
 // An aggregate of other values.
@@ -1213,14 +1221,6 @@ struct FHardwarePartialDerivative : TInstruction<VK_HardwarePartialDerivative, 1
 	EDerivativeSource Source;
 };
 
-// A "no operation" instruction is a dummy instruction used to perform analysis on a value (and its dependencies)
-// but not push it to the list of instructions in a block.
-// A NOP instructions should effectively bahave as the default value of Arg type.
-struct FNop : TInstruction<VK_Nop, 1>
-{
-	FValue* Arg;
-};
-
 // Kind of user-specified function.
 enum class FFunctionKind
 {
@@ -1334,6 +1334,7 @@ struct FCallParameterOutput : TInstruction<VK_CallParameterOutput, 1>
 	int32 	Index;
 };
 
+// @massimo.tristano review this value for better integration and support of preshaders within new translator
 struct FPreshaderParameterPayload
 {
 	// Uniform index for RVTs. Only used for UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform.

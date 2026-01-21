@@ -129,7 +129,7 @@ struct FEmitter::FPrivate
 	// Registers a new value in the module.
 	static void PushValueToModule(FEmitter& Emitter, FValue* Value)
 	{
-		Emitter.Module->Values.Add(Value);
+		Emitter.Module->AddValue(Value);
 		Emitter.ValueSet.Add(Value);
 	}
 };
@@ -1457,7 +1457,7 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	}
 
 	// Declare a new custom output group to include all generated individual outputs
-	Module->AddCustomOutputGroup(Module->InternString(Name), Args.Num());
+	Module->BeginCustomOutputGroup(Module->InternString(Name), Args.Num());
 
 	// Allocate a small buffer to make room for the custom output name plus index
 	MIR::TTemporaryArray<TCHAR> TempNameBuffer{ Name.Len() + 8 };
@@ -4209,6 +4209,97 @@ FValueRef FEmitter::InlineHLSL(const FMaterialExternalCodeDeclaration* InExterna
 	return EmitInlineHLSL(*this, ReturnType, InExternalCodeDeclaration, {}, InputValues, ValueFlags, UsedGraphProperties);
 }
 
+static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const FFunctionDesc& Desc)
+{
+	Function.Kind = Kind;
+	Function.Name = Desc.Name;
+	Function.NumInputOnlyParams = Desc.NumInputOnlyParams;
+	Function.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
+	Function.NumParameters = Function.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
+	Function.ReturnType = Desc.ReturnType;
+
+	// Copy over the parameter declarations from the description to the function prototype
+	for (uint32 i = 0; i < Function.NumParameters; ++i)
+	{
+		Function.Parameters[i] = Desc.Parameters[i];
+	} 
+}
+
+const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
+{
+	check(Desc.GetNumParameters() <= MIR::MaxNumFunctionParameters);
+
+	FFunctionHLSL Prototype = {};
+	SetFunctionFromDesc(Prototype, FFunctionKind::HLSL, Desc);
+	Prototype.Code = Desc.Code;
+	Prototype.Defines = Desc.Defines;
+	Prototype.Includes = Desc.Includes;
+	
+	// Create the new MIR HLSL function instance and set it up
+	FFunctionHLSL* Function = new (FPrivate::Allocate(*this, sizeof(FFunctionHLSL), alignof(FFunctionHLSL))) FFunctionHLSL { Prototype };
+	Function->Name = Module->InternString(Function->Name);
+	Function->Code = Module->InternString(Desc.Code);
+	Function->Defines = MakeArrayCopy(*this, Desc.Defines);
+	Function->Includes = MakeArrayCopy(*this, Desc.Includes);
+
+	// Add it to the module list
+	Module->FunctionHLSLs.Push(Function);
+
+	return Function;
+}
+
+FValueRef FEmitter::Call(const FFunction* Function, TConstArrayView<FValueRef> InputArguments)
+{
+	if (!Function)
+	{
+		return Poison();
+	}
+
+	if (InputArguments.Num() != Function->NumInputAndOutputParams)
+	{
+		Errorf(TEXT("Function called with incorrect number of arguments. Expected %d but got %d."), Function->NumInputAndOutputParams, InputArguments.Num());
+		return Poison();
+	}
+
+	FCall Call = MakePrototype<FCall>(Function->ReturnType);
+	Call.Function = Function;
+	Call.NumArguments = InputArguments.Num();
+
+	for (int i = 0; i < InputArguments.Num(); ++i)
+	{
+		Call.Arguments[i] = InputArguments[i];
+	}
+
+	return EmitPrototype(*this, Call);
+}
+
+FValueRef FEmitter::CallParameterOutput(FValueRef InCall, uint32 ParameterIndex)
+{
+	if (IsAnyNotValid(InCall))
+	{
+		return InCall.ToPoison();
+	}
+
+	FCall* Call = InCall->As<FCall>();
+	if (!Call)
+	{
+		Errorf(TEXT("Expected function call, found a '%s' value instead."), MIR::LexToString(InCall->Kind));
+		return InCall.ToPoison();
+	}
+	
+	if (ParameterIndex >= Call->Function->GetNumOutputParameters())
+	{
+		Errorf(InCall, TEXT("Invalid output index %d. Function has %d outputs."), ParameterIndex, Call->Function->GetNumOutputParameters());
+		return InCall.ToPoison();
+	}
+
+	FCallParameterOutput Proto = MakePrototype<FCallParameterOutput>(Call->Function->GetOutputParameter(ParameterIndex).Type);
+	Proto.Call = Call;
+	Proto.Index = ParameterIndex;
+
+	return EmitPrototype(*this, Proto);
+}
+
 FValueRef FEmitter::SubstrateDefaultSlab()
 {
 	FSubstrateDefaultSlab Prototype = MakePrototype<FSubstrateDefaultSlab>(FType::MakeSubstrateData());
@@ -4391,109 +4482,6 @@ FValueRef FEmitter::SubstrateVerticalLayeringParameterBlending(FValueRef Top, FV
 	return EmitPrototype(*this, Prototype);
 }
 
-static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const FFunctionDesc& Desc)
-{
-	Function.Kind = Kind;
-	Function.Name = Desc.Name;
-	Function.NumInputOnlyParams = Desc.NumInputOnlyParams;
-	Function.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
-	Function.NumParameters = Function.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
-	Function.ReturnType = Desc.ReturnType;
-
-	// Copy over the parameter declarations from the description to the function prototype
-	for (uint32 i = 0; i < Function.NumParameters; ++i)
-	{
-		Function.Parameters[i] = Desc.Parameters[i];
-	} 
-}
-
-const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
-{
-	check(Desc.GetNumParameters() <= MIR::MaxNumFunctionParameters);
-
-	FFunctionHLSL Prototype = {};
-	SetFunctionFromDesc(Prototype, FFunctionKind::HLSL, Desc);
-	Prototype.Code = Desc.Code;
-	Prototype.Defines = Desc.Defines;
-	Prototype.Includes = Desc.Includes;
-	
-	// Create the new MIR HLSL function instance and set it up
-	FFunctionHLSL* Function = new (FPrivate::Allocate(*this, sizeof(FFunctionHLSL), alignof(FFunctionHLSL))) FFunctionHLSL { Prototype };
-	Function->Name = Module->InternString(Function->Name);
-	Function->Code = Module->InternString(Desc.Code);
-	Function->Defines = MakeArrayCopy(*this, Desc.Defines);
-	Function->Includes = MakeArrayCopy(*this, Desc.Includes);
-
-	// Add it to the module list
-	Module->FunctionHLSLs.Push(Function);
-
-	return Function;
-}
-
-FValueRef FEmitter::Call(const FFunction* Function, TConstArrayView<FValueRef> InputArguments)
-{
-	if (!Function)
-	{
-		return Poison();
-	}
-
-	if (InputArguments.Num() != Function->NumInputAndOutputParams)
-	{
-		Errorf(TEXT("Function called with incorrect number of arguments. Expected %d but got %d."), Function->NumInputAndOutputParams, InputArguments.Num());
-		return Poison();
-	}
-
-	FCall Call = MakePrototype<FCall>(Function->ReturnType);
-	Call.Function = Function;
-	Call.NumArguments = InputArguments.Num();
-
-	for (int i = 0; i < InputArguments.Num(); ++i)
-	{
-		Call.Arguments[i] = InputArguments[i];
-	}
-
-	return EmitPrototype(*this, Call);
-}
-
-FValueRef FEmitter::CallParameterOutput(FValueRef InCall, uint32 ParameterIndex)
-{
-	if (IsAnyNotValid(InCall))
-	{
-		return InCall.ToPoison();
-	}
-
-	FCall* Call = InCall->As<FCall>();
-	if (!Call)
-	{
-		Errorf(TEXT("Expected function call, found a '%s' value instead."), MIR::LexToString(InCall->Kind));
-		return InCall.ToPoison();
-	}
-	
-	if (ParameterIndex >= Call->Function->GetNumOutputParameters())
-	{
-		Errorf(InCall, TEXT("Invalid output index %d. Function has %d outputs."), ParameterIndex, Call->Function->GetNumOutputParameters());
-		return InCall.ToPoison();
-	}
-
-	FCallParameterOutput Proto = MakePrototype<FCallParameterOutput>(Call->Function->GetOutputParameter(ParameterIndex).Type);
-	Proto.Call = Call;
-	Proto.Index = ParameterIndex;
-
-	return EmitPrototype(*this, Proto);
-}
-
-void FEmitter::Initialize()
-{
-	// Create and reference the true/false constants.
-	FConstant Temp = MakePrototype<FConstant>(FType::MakeBoolScalar());
-
-	Temp.Boolean = true;
-	TrueConstant = EmitPrototype(*this, Temp);
-
-	Temp.Boolean = false;
-	FalseConstant = EmitPrototype(*this, Temp);
-}
-
 EShaderPlatform FEmitter::GetShaderPlatform() const
 {
 	return Module->GetShaderPlatform();
@@ -4517,6 +4505,18 @@ EMaterialQualityLevel::Type FEmitter::GetQualityLevel() const
 Substrate::FSubstrateTranslatorData* FEmitter::GetSubstrateTranslatorData() const
 {
 	return SubstrateTranslatorData;
+}
+
+void FEmitter::Initialize()
+{
+	// Create and reference the true/false constants.
+	FConstant Temp = MakePrototype<FConstant>(FType::MakeBoolScalar());
+
+	Temp.Boolean = true;
+	TrueConstant = EmitPrototype(*this, Temp);
+
+	Temp.Boolean = false;
+	FalseConstant = EmitPrototype(*this, Temp);
 }
 
 bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)
