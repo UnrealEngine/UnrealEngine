@@ -23,16 +23,19 @@ enum class EByteFormatting
   <project root>/saved/PayloadManifest/mountpoints.csv
  * 
  * Additional args:
- * "-DetailedFilterReasons"
+ * -DetailedFilterReasons
  *     This switch will provide a breakdown of how much content per mount point
  *     is prevented from being virtualized by a specific filter.
- * "-ByteFormat=Bytes/MiB/GiB"
+ * -NoPaths
+ *     This switch will prevent the relative path of the mount point being written
+ *     to the output.
+ * -ByteFormat=Bytes/MiB/GiB
  *     This value allows the caller to set how bytes should be formatted to the
  *     csv file. The default is to output raw bytes.
- * "-OutputPath="
+ * -OutputPath=""
  *     The full path (including filename and extension) of where to write the
  *     final output.
- * "-OutputName="
+ * -OutputName=""
  *     The file name (including extension) of where to write the final output.
  *     Note that the file will be written to the default output directory.
  */
@@ -56,5 +59,7 @@ private:
 	FString OutputFilePath;
 
 	bool bDetailedFilterReasons = false;
+	bool bOutputPaths = true;
+
 	EByteFormatting ByteFormat = EByteFormatting::Bytes;
 };
