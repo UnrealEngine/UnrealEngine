@@ -3,8 +3,8 @@
 
 #include "CoreMinimal.h"
 #include "PVImportTexture2DParams.h"
-#include "GeometryCollection/ManagedArrayCollection.h"
 
+class UMaterialInterface;
 class UTexture2D;
 
 namespace PV::Texture2DImport
@@ -18,5 +18,5 @@ namespace PV::Texture2DImport
 		FailedToGenerateGrowthData
 	};
 
-	EImportResult ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, FManagedArrayCollection& OutCollection);
+	EImportResult ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output);
 };

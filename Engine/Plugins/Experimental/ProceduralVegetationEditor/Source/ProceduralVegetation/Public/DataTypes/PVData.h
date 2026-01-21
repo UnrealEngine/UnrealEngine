@@ -190,6 +190,14 @@ public:
 
 	const FManagedArrayCollection& GetCollection() const { return Collection; }
 	FManagedArrayCollection& GetCollection() { return Collection; }
+
+	void AddManagedResource(UObject* InResource) 
+	{ 
+		if (InResource)
+		{
+			ManagedResources.AddUnique(InResource);
+		}
+	}
 	
 #if WITH_EDITORONLY_DATA
 	void SetDebugSettings(const FPVDebugSettings& InSettings) const { DebugSettings = InSettings; }
@@ -200,6 +208,9 @@ public:
 protected:
 
 	FManagedArrayCollection Collection;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> ManagedResources;
 
 #if WITH_EDITOR
 	mutable FPVDebugSettings DebugSettings;

@@ -8,6 +8,7 @@
 struct FManagedArrayCollection;
 struct FPVImportStaticMeshParams;
 class UStaticMesh;
+class UMaterialInterface;
 
 #if WITH_EDITOR
 namespace PV
@@ -18,7 +19,7 @@ namespace PV
 		virtual ~IPVEditorInterface() = default;
 
 		virtual bool ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, FManagedArrayCollection& OutCollection) = 0;
-		virtual bool ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, FManagedArrayCollection& OutCollection) = 0;
+		virtual bool ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output) = 0;
 		virtual TSharedRef<FManagedArrayCollection> CreateMockTreeGrowthDataCollection() const = 0;
 	};
 

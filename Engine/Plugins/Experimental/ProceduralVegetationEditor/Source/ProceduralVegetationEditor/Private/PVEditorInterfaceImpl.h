@@ -6,8 +6,6 @@
 
 #include "GeometryCollection/ManagedArrayCollection.h"
 
-struct FPVImportStaticMeshParams;
-
 #if WITH_EDITOR
 namespace PV
 {
@@ -15,7 +13,7 @@ namespace PV
 	{
 	public:
 		bool ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, FManagedArrayCollection& OutCollection) override;
-		bool ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, FManagedArrayCollection& OutCollection) override;
+		bool ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output) override;
 		TSharedRef<FManagedArrayCollection> CreateMockTreeGrowthDataCollection() const override;
 	};
 };

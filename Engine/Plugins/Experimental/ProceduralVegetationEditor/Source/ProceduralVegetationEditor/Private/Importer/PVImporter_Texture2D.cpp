@@ -10,7 +10,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 #include "Engine/Texture2D.h"
-#include "Materials/MaterialInstanceDynamic.h"
+
 #include "Materials/MaterialInterface.h"
 
 #include "DynamicMesh/DynamicMesh3.h"
@@ -36,8 +36,8 @@ namespace Internal
 	const static FName PixelsDebugGroupName = TEXT("PixelDebug");
 	const static FName PixelPositionsAttributeName = TEXT("Position");
 	const static FName PixelValueAttributeName = TEXT("Value");
-	const static FName CurveGroupName = TEXT("Curves");
-	const static FName CurveAttributeName = TEXT("Curve");
+	const static FName PerimiterCurveGroupName = TEXT("PerimiterCurves");
+	const static FName PerimiterCurveAttributeName = TEXT("PerimiterCurve");
 	const static FName InputRootPointsGroupName = TEXT("InputRootPoints");
 	const static FName RootPointsGroupName = TEXT("RootPoints");
 	const static FName RootPointsAttributeName = TEXT("Point");
@@ -97,23 +97,23 @@ namespace Internal
 		}
 	}
 
-	static void AddDebugCurvesToCollection(FManagedArrayCollection& InOutCollection, const TArray<TArray<FVector2f>>& InCurves, float Scale)
+	static void AddDebugPerimiterCurvesToCollection(FManagedArrayCollection& InOutCollection, const TArray<TArray<FVector2f>>& InPerimiterCurves, float Scale)
 	{
-		InOutCollection.AddGroup(CurveGroupName);
-		InOutCollection.AddElements(InCurves.Num(), CurveGroupName);
+		InOutCollection.AddGroup(PerimiterCurveGroupName);
+		InOutCollection.AddElements(InPerimiterCurves.Num(), PerimiterCurveGroupName);
     	
-		auto& CurveAttribute = InOutCollection.AddAttribute<TArray<FVector3f>>(CurveAttributeName, CurveGroupName);
-		for (int32 i = 0; i < InCurves.Num(); i++)
+		auto& PerimiterCurveAttribute = InOutCollection.AddAttribute<TArray<FVector3f>>(PerimiterCurveAttributeName, PerimiterCurveGroupName);
+		for (int32 i = 0; i < InPerimiterCurves.Num(); i++)
 		{
-			const TArray<FVector2f>& Curve = InCurves[i];
+			const TArray<FVector2f>& Curve = InPerimiterCurves[i];
 			for (const FVector2f& CurvePos : Curve)
 			{
-				CurveAttribute[i].Add(ToVector3(CurvePos, Scale));
+				PerimiterCurveAttribute[i].Add(ToVector3(CurvePos, Scale));
 			}
 		}
 	}
 
-	static void AddDebugTextureQuadToCollection(FManagedArrayCollection& InOutCollection, UTexture2D& Texture2D, float Scale)
+	static void AddDebugTextureQuadToCollection(FManagedArrayCollection& InOutCollection, UTexture2D& Texture2D, const UMaterialInterface* TextureVisualizationMaterial, float Scale)
 	{
 		const TArray<FVector> Points = {
 			FVector(0, 0, 1),
@@ -147,21 +147,9 @@ namespace Internal
 			1
 		);
 
-		const FSoftObjectPath ParentMaterialPath = FSoftObjectPath(TEXT("/Script/Engine.Material'/Engine/Engine_MI_Shaders/M_Shader_SimpleTranslucent.M_Shader_SimpleTranslucent'"));
-		const TSoftObjectPtr<UMaterialInterface> ParentMaterialRef(ParentMaterialPath);
-		UMaterialInterface* ParentMaterial = ParentMaterialRef.LoadSynchronous();
-		if (ParentMaterial)
-		{
-			UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(ParentMaterial, nullptr);
-			MaterialInstance->SetFlags(RF_Transient);
-			FTaskTagScope Scope(ETaskTag::EParallelGameThread); // Needed for SetTextureParameterValue
-			MaterialInstance->SetTextureParameterValue(TEXT("Diffuse"), &Texture2D);
-			MaterialInstance->SetTextureParameterValue(TEXT("OpacityMask"), &Texture2D);
-
-			const static FName MaterialPathAttributeName("MaterialPath");
-			auto& MaterialArray = MeshGeomCollection->AddAttribute<FString>(MaterialPathAttributeName, FGeometryCollection::MaterialGroup);
-			MaterialArray[0] = MaterialInstance->GetPathName();
-		}
+		const static FName MaterialPathAttributeName("MaterialPath");
+		auto& MaterialArray = MeshGeomCollection->AddAttribute<FString>(MaterialPathAttributeName, FGeometryCollection::MaterialGroup);
+		MaterialArray[0] = TextureVisualizationMaterial ? TextureVisualizationMaterial->GetPathName() : TEXT("None");
 
 		MeshGeomCollection->CopyTo(&InOutCollection);
 	}
@@ -846,10 +834,12 @@ namespace Internal
 	}
 };
 
-PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, FManagedArrayCollection& OutCollection)
+PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output)
 {
 	using namespace PV::DynamicMeshHelper;
 	using namespace Internal;
+
+	FManagedArrayCollection& OutCollection = Output.OutputCollection;
 	
 	if (!InParams.Texture2DAsset || !InParams.Texture2DAsset->Source.IsValid())
 	{
@@ -858,7 +848,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 
 	if (InParams.DebugState == EPVImportTexture2DDebugState::Texture)
 	{
-		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, InParams.Scale);
+		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
 		return EImportResult::Success;
 	}
 
@@ -879,7 +869,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	if (InParams.DebugState == EPVImportTexture2DDebugState::SampleImage)
 	{
 		AddDebugPixelValuesToCollection(OutCollection, BlackAndWhiteImageData, SampleSize, InParams.Scale);
-		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, InParams.Scale);
+		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
 		return EImportResult::Success;
 	}
 
@@ -887,32 +877,32 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	TraceImage(BlackAndWhiteImageData, SampleSize, Curves);
 	if (InParams.DebugState == EPVImportTexture2DDebugState::TraceImage)
 	{
-		AddDebugCurvesToCollection(OutCollection, Curves, InParams.Scale);
-		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, InParams.Scale);
+		AddDebugPerimiterCurvesToCollection(OutCollection, Curves, InParams.Scale);
+		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
 		return EImportResult::Success;
 	}
 	
 	RemoveSmallCurves(Curves, InParams.MinBoundsArea);
 	if (InParams.DebugState == EPVImportTexture2DDebugState::RemoveSmallCurves)
 	{
-		AddDebugCurvesToCollection(OutCollection, Curves, InParams.Scale);
-		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, InParams.Scale);
+		AddDebugPerimiterCurvesToCollection(OutCollection, Curves, InParams.Scale);
+		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
 		return EImportResult::Success;
 	}
 	
 	SmoothCurves(Curves, InParams.SmoothingIterations);
 	if (InParams.DebugState == EPVImportTexture2DDebugState::SmoothCurves)
 	{
-		AddDebugCurvesToCollection(OutCollection, Curves, InParams.Scale);
-		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, InParams.Scale);
+		AddDebugPerimiterCurvesToCollection(OutCollection, Curves, InParams.Scale);
+		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
 		return EImportResult::Success;
 	}
 	
 	SimplifyCurves(Curves, InParams.SimplificationEpsilon);
 	if (InParams.DebugState == EPVImportTexture2DDebugState::SimplifyCurves)
 	{
-		AddDebugCurvesToCollection(OutCollection, Curves, InParams.Scale);
-		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, InParams.Scale);
+		AddDebugPerimiterCurvesToCollection(OutCollection, Curves, InParams.Scale);
+		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
 		return EImportResult::Success;
 	}
 	
@@ -960,7 +950,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	);
 	if (InParams.DebugState == EPVImportTexture2DDebugState::ApplyRootPoints)
 	{
-		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, InParams.Scale);
+		AddDebugTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
 		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
 		AddDebugRootPointsToCollection(OutCollection, InParams.RootPoints, InParams.Scale);
 		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);

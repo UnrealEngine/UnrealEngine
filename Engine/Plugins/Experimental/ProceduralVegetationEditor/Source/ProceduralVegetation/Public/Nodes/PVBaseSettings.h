@@ -39,12 +39,16 @@ protected:
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const;
 
-private:
-	
+protected:
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditCondition = "bDebug", EditConditionHides))
 	FPVDebugSettings DebugVisualizationSettings;
+#endif
 
+private:
+
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<EPVRenderType> CurrentRenderType;
 #endif

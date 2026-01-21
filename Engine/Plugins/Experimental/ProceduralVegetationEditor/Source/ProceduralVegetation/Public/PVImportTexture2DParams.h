@@ -2,7 +2,7 @@
 #pragma once
 
 #include "Engine/EngineTypes.h"
-
+#include "GeometryCollection/ManagedArrayCollection.h"
 #include "PVImportTexture2DParams.generated.h"
 
 class UTexture2D;
@@ -82,4 +82,9 @@ struct FPVImportTexture2DParams
 
 	UPROPERTY(EditAnywhere, Category = "Inspect")
 	EPVImportTexture2DDebugState DebugState = EPVImportTexture2DDebugState::None;
+};
+
+struct FPVImportTexture2DOutput
+{
+	FManagedArrayCollection OutputCollection;
 };
