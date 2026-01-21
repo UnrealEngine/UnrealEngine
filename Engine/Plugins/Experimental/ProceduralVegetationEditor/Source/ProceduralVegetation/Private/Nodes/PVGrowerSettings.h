@@ -30,7 +30,7 @@ protected:
 
 public:
 	UPROPERTY(EditAnywhere, Category = Settings, meta=( ShowOnlyInnerProperties ))
-	FPVGrower Grower;
+	FPVGrowerParams GrowerParams;
 
 };
 

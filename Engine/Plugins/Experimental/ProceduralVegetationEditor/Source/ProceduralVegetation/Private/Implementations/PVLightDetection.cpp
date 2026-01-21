@@ -124,7 +124,7 @@ void FPVLightDetection::BuildPVCollisionData(const TArray<FPVColliderParams>& Co
 	}
 }
 
-TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<FPVCollisionData> CollisionData, TArray<FPVRaycastOrigin> RaycastOrigins, FPVColliderMeshData& MeshColliderData)
+TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<FPVCollisionData> CollisionData, TArray<FPVRaycastOrigin> RaycastOrigins, const FPVColliderMeshData& MeshColliderData)
 {
 	if (RaycastOrigins.Num() <= 0)
 	{

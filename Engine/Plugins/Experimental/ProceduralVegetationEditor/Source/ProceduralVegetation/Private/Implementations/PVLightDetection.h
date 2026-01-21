@@ -84,7 +84,7 @@ struct FPVLightDetection
 
 	static void BuildPVCollisionData(const TArray<FPVColliderParams>& Colliders, FPVColliderMeshData& MeshColliderData);
 	
-	static TArray<FPVPointLightVectorData> ExecuteLightDetection(TArray<FPVCollisionData> CollisionData, TArray<FPVRaycastOrigin> RaycastOrigins, FPVColliderMeshData& MeshColliderData);
+	static TArray<FPVPointLightVectorData> ExecuteLightDetection(TArray<FPVCollisionData> CollisionData, TArray<FPVRaycastOrigin> RaycastOrigins, const FPVColliderMeshData& MeshColliderData);
 
 	static void PrintLightDetectionData(TArray<FPVLightDetectionData> LightDetectionData);
 

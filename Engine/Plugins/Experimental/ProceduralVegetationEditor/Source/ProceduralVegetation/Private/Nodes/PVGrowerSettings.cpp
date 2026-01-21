@@ -28,7 +28,7 @@ FText UPVGrowerSettings::GetNodeTooltipText() const
 TMap<UObject*, FTransform> UPVGrowerSettings::GetViewportObjects() const
 {
 	TMap<UObject*, FTransform> ViewportObjects;
-	for (auto Item : Grower.ColliderSettings)
+	for (auto Item : GrowerParams.ColliderSettings)
 	{
 		ViewportObjects.Add(Item.Mesh.Get(), Item.Transform);
 	}
@@ -64,9 +64,8 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		FManagedArrayCollection OutCollection;
 		
-		const FPVGrower& Grower = Settings->Grower;
 		FPVSeedPoint SeedPoint;
-		Grower.Grow(SeedPoint, OutCollection);
+		FPVGrower::Grow(SeedPoint, Settings->GrowerParams, OutCollection);
 			
 		UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 		OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));

@@ -15,7 +15,7 @@ struct FPVSeedPoint;
 struct FPVPointGravityAttribute;
 
 USTRUCT()
-struct FPVGrower
+struct FPVGrowerParams
 {
 	GENERATED_BODY()
 
@@ -86,145 +86,141 @@ public:
 	UPROPERTY(EditAnywhere , Category = "Grower")
 	TArray<FPVColliderParams> ColliderSettings; 
 
-public:
-	void Grow(const FPVSeedPoint& SeedPoint, FManagedArrayCollection& Collection) const;
-	
-	void FillCollection(FManagedArrayCollection& Collection, UPVGrowerData* Skeleton) const;
-
-	float RandomValue(uint32 Seed) const;
-
-	void InitializeGrowth(const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton) const;
-
-	void IterateGrowthCycles(UPVGrowerData* Skeleton) const;
-
-	void PrintPoints(UPVGrowerData* Skeleton) const;
-
-	void ConvertPointsToMeters(UPVGrowerData* Skeleton) const;
-	
-	void SplitBranchSourcePoints(UPVGrowerData* Skeleton) const;
-
-	UPVGrowerPoint* InitializePointFromSeed(const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton) const;
-
-	UPVGrowerPrimitive* InitializePrimitiveFromSeed(const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton) const;
-
-	void ExecuteGrowthCycle(uint32 Cycle, UPVGrowerData* Skeleton, FPVColliderMeshData& ColliderMeshData) const;
-	
-	void UpdateAge(UPVGrowerData* Skeleton) const;
-	
-	void DetectLight(UPVGrowerData* Skeleton) const;
-
-	void DetectLight(UPVGrowerData* Skeleton, FPVColliderMeshData& ColliderMeshData) const;
-	
-	void ProcessPointLightData(UPVGrowerData* Skeleton, const TArray<FPVPointLightVectorData>& PointLightData) const;
-
-	void CreateSprout(uint32 Cycle, UPVGrowerData* Skeleton) const;
-
-	TArray<UPVGrowerPoint*> FindSproutCandidates(UPVGrowerData* Skeleton) const;
-
-	TArray<UPVGrowerPoint*> FindSprouts(TArray<UPVGrowerPoint*> SproutCandidates, uint32 Cycle, UPVGrowerData* Skeleton) const;
-
-	void SetNumberOfTriggered(TArray<UPVGrowerPoint*> Sprouts, UPVGrowerData* Skeleton) const;
-	
-	uint32 GetPhyllotaxyMin(const FPVPhyllotaxyParams& InPhyllotaxy) const;
-
-	uint32 GetPhyllotaxyMax(const FPVPhyllotaxyParams& InPhyllotaxy) const;
-
-	void SetAxialElongation(TArray<UPVGrowerPoint*> Sprouts, UPVGrowerData* Skeleton) const;
-
-	void ApicalGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycle, UPVGrowerData* Skeleton) const;
-
-	FVector SampleDirectionCone(const FVector& Direction, float AngleInRedians, float RandomX, float RandomY) const;
-
-	void AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycle, UPVGrowerData* Skeleton) const;
-
-	void CodominantGrowth(UPVGrowerPoint* Sprout, UPVGrowerData* Skeleton) const;
-
-	void SetApicalDirectionForCodominantSprout(UPVGrowerPoint* Sprout) const;
-	
-	void CodominantSprouting(UPVGrowerPoint* Sprout, UPVGrowerData* Skeleton) const;
-
-	void PostGrowth(UPVGrowerData* Skeleton) const;
-	
-	void ApplyGravity(UPVGrowerData* Skeleton) const;
-	
-	void ApplyDavinciWeight(UPVGrowerData* Skeleton) const;
-	
-	void ApplyGravityWeight(UPVGrowerData* Skeleton) const;
-
-	void AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes) const;
-	
-	void RealignVectors(UPVGrowerData* Skeleton) const;
-	
-	void GravityBreakRoot(UPVGrowerData* Skeleton, TArray<int32>& BrokenPrimitives) const;
-
-	void RemoveBrokenBranches(UPVGrowerData* Skeleton,const TArray<int32>& BrokenPrimitives) const;
-	
-	void BranchBreak(UPVGrowerData* Skeleton) const;
-
-	void RemoveBuds(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitive, TArray<int32> BrokenBuds, TArray<UPVGrowerPrimitive*>& PrimitivesToRemove) const;
-
-	void FindParentsToClean(UPVGrowerPrimitive* Primitive, TArray<int32>& CleanParents) const;
-
-	void GetBranchesToRemoveForBrokenBud(UPVGrowerData* Skeleton, UPVGrowerPoint* Point, TArray<UPVGrowerPrimitive*>& RemoveBranches) const;
-
-	void CleanParentsForBrokenBuds(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& RemoveBranches, TArray<int32>& CleanParents) const;
-
-	void SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints) const;
-
-	TArray<int> ExtractBroken(const TArray<int32>& Points, const TArray<int32>& UnBrokenPoints) const;
-
-	TArray<int32> FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32> PrimPoints) const;
-
-	void FindAdopters(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& Adopters) const;
-	
-	void AdoptOrphans(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& Adopters) const;
-	
-	void RemoveLeftOverBranches(UPVGrowerData* Skeleton) const;
-
-	void RemoveLeftOverPoints(UPVGrowerData* Skeleton) const;
-
-	void CleanHierarchyForAdoption(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter,const TArray<UPVGrowerPrimitive*>& OrphanBranches) const;
-
-	void AdoptOrphanPoints(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter, TArray<int32>& OrphanPoints) const;
-	
-	void ExtractOrphans(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter,const TArray<UPVGrowerPrimitive*>& Adopters, TArray<UPVGrowerPrimitive*>& OrphanBranches, TArray<int32>& OrphanPoints) const;
-
-	void GroundHitBehaviour(UPVGrowerData* Skeleton) const;
-
-	void RemovePrimitiveFromParent(UPVGrowerData* Skeleton, TObjectPtr<UPVGrowerPrimitive> Primitive) const;
-
-	void DeactivateBrokenBuds(UPVGrowerData* Skeleton) const;
-
-	TArray<UPVGrowerPrimitive*> GetGenerationalSortedPrimitives(UPVGrowerData* Skeleton) const;
-
-	bool GetActiveInteractions(UPVGrowerData* Skeleton, UPVGrowerPoint* Point) const;
-
-	void ComputeGravity(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes) const;
-	
-	FQuat CreateGravityMatrix(const FPVPointGravityAttribute& Attribute) const;
-
-	void RotateChildPoints(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes, FPVPointGravityAttribute& Attribute,const FQuat& Quat) const;
-
-	void UpdatePositions(UPVGrowerData* Skeleton,const TArray<FPVPointGravityAttribute>& GravityAttributes) const;
-	
-	void OnGrowthCycleEnd(UPVGrowerData* Skeleton) const;
-
-private:
+	UPROPERTY(EditAnywhere , Category = "Grower")
+	uint32 RandomSeed = 0;
 
 	void GetPhyllotaxy(FPVPhyllotaxyParams& OutPhyllotaxy, int Generation) const;
-	
+
 	float GetPhyllotaxyAngle(const FPVPhyllotaxyParams& InPhyllotaxy) const;
 
 	void GetBranching(FPVBranchingParams& OutBranching, int Generation) const;
-	
+
 	void GetPhototropism(FPVPhototropismParams& OutPhototropism, int Generation) const;
-	
+
 	void GetRandomAngle(FPVRandomAngleParams& OutRandomAngle, int Generation) const;
+};
+
+struct FPVGrower
+{
+	static void Grow(const FPVSeedPoint& SeedPoint, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& InCollection);
+	
+	static void FillCollection(FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
+
+	static float RandomValue(uint32 Seed);
+
+	static void InitializeGrowth(const FPVGrowerParams& InGrowerParams, const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton);
+
+	static void IterateGrowthCycles(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton);
+
+	static void PrintPoints(UPVGrowerData* Skeleton);
+
+	static void ConvertPointsToMeters(UPVGrowerData* Skeleton);
+	
+	static void SplitBranchSourcePoints(UPVGrowerData* Skeleton);
+
+	static UPVGrowerPoint* InitializePointFromSeed(const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton, const FPVGrowerParams& InGrowerParams);
+
+	static UPVGrowerPrimitive* InitializePrimitiveFromSeed(const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton);
+
+	static void ExecuteGrowthCycle(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, const int InCycle, const FPVColliderMeshData& ColliderMeshData);
+	
+	static void UpdateAge(UPVGrowerData* Skeleton);
+	
+	static void DetectLight(UPVGrowerData* Skeleton, const FPVColliderMeshData& ColliderMeshData);
+	
+	static void ProcessPointLightData(UPVGrowerData* Skeleton, const TArray<FPVPointLightVectorData>& PointLightData);
+
+	static void CreateSprout(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, const int InCycle);
+
+	static TArray<UPVGrowerPoint*> FindSproutCandidates(UPVGrowerData* Skeleton);
+
+	static TArray<UPVGrowerPoint*> FindSprouts(const FPVGrowerParams& InGrowerParams, TArray<UPVGrowerPoint*> SproutCandidates, const int Cycle);
+
+	static void SetNumberOfTriggered(TArray<UPVGrowerPoint*> Sprouts, const FPVGrowerParams& InGrowerParams);
+	
+	static uint32 GetPhyllotaxyMin(const FPVPhyllotaxyParams& InPhyllotaxy);
+
+	static uint32 GetPhyllotaxyMax(const FPVPhyllotaxyParams& InPhyllotaxy);
+
+	static void SetAxialElongation(TArray<UPVGrowerPoint*> Sprouts, const FPVAxialParams& InAxialParams, const int InRandomSeed);
+
+	static void ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<UPVGrowerPoint*> Sprouts, UPVGrowerData* Skeleton);
+
+	static FVector SampleDirectionCone(const FVector& Direction, float AngleInRedians, float RandomX, float RandomY);
+
+	static void AxillaryGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<UPVGrowerPoint*> Sprouts, UPVGrowerData* Skeleton);
+
+	static void CodominantGrowth(const FPVGrowerParams& InGrowerParams, UPVGrowerPoint* Sprout, UPVGrowerData* Skeleton);
+
+	static void SetApicalDirectionForCodominantSprout(const FPVGrowerParams& InGrowerParams, UPVGrowerPoint* Sprout);
+	
+	static void CodominantSprouting(const FPVGrowerParams& InGrowerParams, UPVGrowerPoint* Sprout, UPVGrowerData* Skeleton);
+
+	static void PostGrowth(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton);
+	
+	static void ApplyGravity(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton);
+	
+	static void ApplyDavinciWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVLateralParams& InLateralParams);
+	
+	static void ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVLeafGrowthParams& InLeafGrowth, const FPVAxialParams& InAxialParams, const FPVAgeSenescenceSettings& InAgeSenescence);
+
+	static void AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes, const FPVGrowerGravityParams& InGravityParams, const FPVAxialParams& InAxialParams);
+	
+	static void RealignVectors(UPVGrowerData* Skeleton);
+	
+	static void GravityBreakRoot(UPVGrowerData* Skeleton, TArray<int32>& BrokenPrimitives, const FPVGrowerGravityParams& InGravityParams);
+
+	static void RemoveBrokenBranches(UPVGrowerData* Skeleton,const TArray<int32>& BrokenPrimitives);
+	
+	static void BranchBreak(UPVGrowerData* Skeleton, const FPVAgeSenescenceSettings& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams);
+
+	static void RemoveBuds(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitive, TArray<int32> BrokenBuds, TArray<UPVGrowerPrimitive*>& PrimitivesToRemove);
+
+	static void FindParentsToClean(UPVGrowerPrimitive* Primitive, TArray<int32>& CleanParents);
+
+	static void GetBranchesToRemoveForBrokenBud(UPVGrowerData* Skeleton, UPVGrowerPoint* Point, TArray<UPVGrowerPrimitive*>& RemoveBranches);
+
+	static void CleanParentsForBrokenBuds(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& RemoveBranches, TArray<int32>& CleanParents);
+
+	static void SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints, const FPVAgeSenescenceSettings& InAgeSenescence);
+
+	static TArray<int> ExtractBroken(const TArray<int32>& Points, const TArray<int32>& UnBrokenPoints);
+
+	static TArray<int32> FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32> PrimPoints, const FPVAgeSenescenceSettings& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams);
+
+	static void FindAdopters(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& Adopters);
+	
+	static void AdoptOrphans(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& Adopters);
+	
+	static void RemoveLeftOverBranches(UPVGrowerData* Skeleton);
+
+	static void RemoveLeftOverPoints(UPVGrowerData* Skeleton);
+
+	static void CleanHierarchyForAdoption(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter,const TArray<UPVGrowerPrimitive*>& OrphanBranches);
+
+	static void AdoptOrphanPoints(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter, TArray<int32>& OrphanPoints);
+	
+	static void ExtractOrphans(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter,const TArray<UPVGrowerPrimitive*>& Adopters, TArray<UPVGrowerPrimitive*>& OrphanBranches, TArray<int32>& OrphanPoints);
+
+	static void GroundHitBehaviour(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams);
+
+	static void RemovePrimitiveFromParent(UPVGrowerData* Skeleton, TObjectPtr<UPVGrowerPrimitive> Primitive);
+
+	static void DeactivateBrokenBuds(UPVGrowerData* Skeleton);
+
+	static TArray<UPVGrowerPrimitive*> GetGenerationalSortedPrimitives(UPVGrowerData* Skeleton);
+
+	static bool GetActiveInteractions(UPVGrowerData* Skeleton, UPVGrowerPoint* Point);
+
+	static void ComputeGravity(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes, const FPVGrowerGravityParams& InGravityParams);
+	
+	static FQuat CreateGravityMatrix(const FPVPointGravityAttribute& Attribute, const FPVGrowerGravityParams& InGravityParams);
+
+	static void RotateChildPoints(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes, FPVPointGravityAttribute& Attribute,const FQuat& Quat);
+
+	static void UpdatePositions(UPVGrowerData* Skeleton,const TArray<FPVPointGravityAttribute>& GravityAttributes);
+	
+	static void OnGrowthCycleEnd(UPVGrowerData* Skeleton);
 
 	static float GetLengthFromTrunk(const UPVGrowerPoint* InPoint, float NextElongation);
-
-private:
-
-	UPROPERTY(EditAnywhere , Category = "Grower")
-	uint32 RandomSeed = 0;
 };
