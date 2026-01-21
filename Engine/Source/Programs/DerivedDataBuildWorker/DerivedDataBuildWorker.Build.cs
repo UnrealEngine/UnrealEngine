@@ -13,37 +13,43 @@ public abstract class DerivedDataBuildWorkerTarget : TargetRules
 
 		SolutionDirectory = "Programs/BuildWorker";
 
-		bUseXGEController				= false;
-		bCompileFreeType				= false;
-		bLoggingToMemoryEnabled			= true;
-		bUseLoggingInShipping			= true;
-		bCompileWithAccessibilitySupport= false;
-		bWithServerCode					= false;
-		bCompileNavmeshClusterLinks		= false;
-		bCompileNavmeshSegmentLinks		= false;
-		bCompileRecast					= false;
-		bCompileICU 					= false;
-		bWithLiveCoding					= false;
-		bBuildDeveloperTools			= false;
-		bBuildWithEditorOnlyData		= true;
-		bCompileAgainstEngine			= false;
-		bCompileAgainstCoreUObject		= false;
-		bCompileAgainstApplicationCore	= false;
-		bUsesSlate = false;
-		bIsBuildingConsoleApplication	= true;
+		bLoggingToMemoryEnabled				= true;
+		bUseLoggingInShipping				= true;
+
+		bCompileCEF3						= false;
+		bCompileFreeType					= false;
+		bCompileICU 						= false;
+		bCompileWithAccessibilitySupport	= false;
+		bCompileWithPluginSupport			= false;
+		bUsesSlate							= false;
+		bUseXGEController					= false;
+		bWithLiveCoding						= false;
+		bWithServerCode						= false;
+
+		bForceDisableAutomationTests		= true;
+
+		bIsBuildingConsoleApplication		= true;
+		bBuildWithEditorOnlyData			= true;
+		bBuildDeveloperTools				= false;
+		bCompileAgainstEngine				= false;
+		bCompileAgainstCoreUObject			= false;
+		bCompileAgainstApplicationCore		= false;
 		// TODO: I want to use static CRT in the future, but it causes link issues today likely due to 3rd party libraries
-		//bUseStaticCRT					= true;
+		//bUseStaticCRT						= true;
 
 		WindowsPlatform.bUseBundledDbgHelp = false;
 		WindowsPlatform.bPixProfilingEnabled = false;
 		WindowsPlatform.bMergeIdenticalCOMDATs = true;
 		WindowsPlatform.bStripUnreferencedSymbols = true;
 
-		// Disable logging, as the workers are spawned often and logging will just slow them down
+		// Disable logging to a file to improve worker performance.
 		GlobalDefinitions.Add("ALLOW_LOG_FILE=0");
-		// Linking against wer.lib/wer.dll causes XGE to bail when the worker is run on a Windows 8 machine, so turn this off.
+		// Linking against wer.lib/wer.dll causes XGE to bail when the worker is run on a Windows 8 machine.
+		// TODO: Is this necessary with a Windows 10 minimum and past the end of support for Windows 10?
 		GlobalDefinitions.Add("ALLOW_WINDOWS_ERROR_REPORT_LIB=0");
-		// Disable external profiling in TextureBuilder to improve startup time
+		// Disable initialization of the crash reporter, which removes another thread being created.
+		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
+		// Disable external profiling to improve startup time.
 		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 	}
 }
@@ -67,7 +73,7 @@ public class DerivedDataBuildWorker : ModuleRules
 			PrivateDependencyModuleNames.Add("ApplicationCore");
 		}
 
-		// This needs to match the version defined in TargetReceiptBuildWorkerFactory.cpp
+		// This needs to match the version defined in TargetReceiptBuildWorker.cpp
 		AdditionalPropertiesForReceipt.Add("DerivedDataBuildWorkerReceiptVersion", "dab5352e-a5a7-4793-a7a3-1d4acad6aff2");
 	}
 }

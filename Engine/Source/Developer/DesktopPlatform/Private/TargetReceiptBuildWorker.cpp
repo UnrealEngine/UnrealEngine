@@ -2,6 +2,8 @@
 
 #include "TargetReceiptBuildWorker.h"
 
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "Compression/CompressedBuffer.h"
 #include "Compression/OodleDataCompression.h"
 #include "DerivedDataBuildWorker.h"
@@ -352,6 +354,20 @@ void FTargetReceiptBuildWorker::PopulateWorkerFromReceipt(const FString& TargetR
 		return;
 	}
 
+	for (const FBuildProduct& BuildProduct : TargetReceipt.BuildProducts)
+	{
+		if (BuildProduct.Type == TEXTVIEW("SymbolFile") ||
+			BuildProduct.Path == TargetReceipt.Launch)
+		{
+			continue;
+		}
+		if (!TryAddExecutablePath(BuildProduct.Path))
+		{
+			UE_LOG(LogTargetReceiptBuildWorker, Warning, TEXT("Target receipt referenced a build product that was not usable: '%s'"), *BuildProduct.Path);
+			return;
+		}
+	}
+
 	for (const FRuntimeDependency& RuntimeDependency : TargetReceipt.RuntimeDependencies)
 	{
 		if (RuntimeDependency.Path.EndsWith(TEXT(".uproject")))
@@ -370,6 +386,12 @@ void FTargetReceiptBuildWorker::PopulateWorkerFromReceipt(const FString& TargetR
 	{
 		return;
 	}
+
+	// Build a sorted list of unique paths because the target receipt may reference the same file in multiple places.
+	// Skip the first path because it is assumed elsewhere to be the launch path.
+	Algo::SortBy(MakeArrayView(ExecutablePaths).RightChop(1), &FWorkerPath::GetLocalPath);
+	const int32 KeepPaths = Algo::UniqueBy(ExecutablePaths, &FWorkerPath::GetLocalPath);
+	ExecutablePaths.RemoveAt(KeepPaths, ExecutablePaths.Num() - KeepPaths, EAllowShrinking::No);
 
 	// Open executable files to check for existence and gather hash info for them
 	int32 MetaIndex = 0;

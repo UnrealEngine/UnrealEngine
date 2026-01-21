@@ -21,6 +21,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/WildcardString.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/CompactBinary.h"
@@ -418,7 +419,7 @@ TUniquePtr<FArchive> FBuildWorkerProgram::OpenOutput(FStringView ActionPath, con
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+DERIVEDDATABUILDWORKER_API int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[], const TCHAR* ExtraArgs, const TCHAR* LoadModules)
 {
 	ON_SCOPE_EXIT
 	{
@@ -432,7 +433,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	uint64 WorkerStartTime = FPlatformTime::Cycles64();
 
-	if (const int32 ErrorLevel = GEngineLoop.PreInit(ArgC, ArgV, TEXT("-Unattended")))
+	if (const int32 ErrorLevel = GEngineLoop.PreInit(ArgC, ArgV, ExtraArgs))
 	{
 		return ErrorLevel;
 	}
@@ -451,11 +452,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	ModuleManager.LoadModule(TEXT("DerivedDataCache"));
 
 	TArray<FName> Modules;
-	ModuleManager.FindModules(TEXT("*"), Modules);
-	for (FName Module : Modules)
+	UE::String::ParseTokens(LoadModules, '+', [&ModuleManager](FStringView ModulePattern)
 	{
-		ModuleManager.LoadModule(Module);
-	}
+		TArray<FName> Modules;
+		ModuleManager.FindModules(*WriteToString<64>(ModulePattern), Modules);
+		for (FName Module : Modules)
+		{
+			ModuleManager.LoadModule(Module);
+		}
+	});
 
 	if (!Program.ReportVersions())
 	{
@@ -470,4 +475,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	UE_LOG(LogDerivedDataBuildWorker, Display, TEXT("Worker completed in %fms"), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()-WorkerStartTime));
 
 	return 0;
+}
+
+INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+{
+	return BuildWorkerMain(ArgC, ArgV, TEXT("-Unattended"), TEXT("*"));
 }
