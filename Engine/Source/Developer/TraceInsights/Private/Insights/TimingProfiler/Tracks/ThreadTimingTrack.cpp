@@ -449,6 +449,11 @@ static void AppendMetadataToString(FString& InOutStr, TArrayView<const uint8>& I
 
 static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, TArrayView<const uint8>& InMetadata)
 {
+	if (InFormat.IsEmpty())
+	{
+		return;
+	}
+
 	FMemoryReaderView MemoryReader(InMetadata);
 	FCborReader CborReader(&MemoryReader, ECborEndianness::StandardCompliant);
 	FCborContext Context;
@@ -460,6 +465,8 @@ static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, T
 	{
 		Format.RightChopInline(2);
 	}
+
+	InOutStr += TEXTVIEW(" - ");
 
 	const FString Specifiers = TEXT("diuoxXfFeEgGaAcspn");
 	auto GetNextFormatSection = [&Format, &Specifiers]()
@@ -495,11 +502,6 @@ static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, T
 		if (!CborReader.ReadNext(Context))
 		{
 			break;
-		}
-
-		if (Index == 0)
-		{
-			InOutStr += TEXTVIEW(" - ");
 		}
 
 		constexpr int MaxLength = 1024;
@@ -584,6 +586,41 @@ static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, T
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void AppendInfoToTimingEventDisplayName(
+	FString& InOutDisplayName,
+	double EventStartTime,
+	double EventEndTime,
+	uint32 TimerIndex,
+	const TraceServices::FTimingProfilerTimer* Timer,
+	const TraceServices::ITimingProfilerProvider& TimingProfilerProvider,
+	const TraceServices::ITimingProfilerTimerReader& TimerReader)
+{
+	const double Duration = EventEndTime - EventStartTime;
+	FTimingEventsTrackDrawStateBuilder::AppendDurationToEventName(InOutDisplayName, Duration);
+
+	TArrayView<const uint8> Metadata;
+	if (int32(TimerIndex) < 0) // has static metadata
+	{
+		Metadata = TimerReader.GetMetadata(TimerIndex);
+	}
+	const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
+	if (Timer->HasValidMetadataSpecId()) // dynamic metadata with spec
+	{
+		MetadataSpec = TimingProfilerProvider.GetMetadataSpec(Timer->MetadataSpecId);
+		if (MetadataSpec)
+		{
+			AppendMetadataToString(InOutDisplayName, MetadataSpec->Format, Metadata);
+			return;
+		}
+	}
+	if (Metadata.Num() > 0)
+	{
+		AppendMetadataToString(InOutDisplayName, Metadata);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void AddTimingEventToBuilder(
 	ITimingEventsTrackDrawStateBuilder& Builder,
 	double EventStartTime,
@@ -635,35 +672,7 @@ void AddTimingEventToBuilder(
 			const float MinWidth = static_cast<float>(EventName.Len()) * 4.0f + 32.0f;
 			if (Width > MinWidth)
 			{
-				//EventName = TEXT("*") + EventName; // for debugging
-
-				const double Duration = EventEndTime - EventStartTime;
-				FTimingEventsTrackDrawStateBuilder::AppendDurationToEventName(EventName, Duration);
-
-				if (int32(TimerIndex) < 0) // has metadata?
-				{
-					//EventName = TEXT("!") + EventName; // for debugging
-
-					TArrayView<const uint8> Metadata = TimerReader.GetMetadata(TimerIndex);
-
-					if (Metadata.Num() > 0)
-					{
-						const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
-						if (Timer->HasValidMetadataSpecId())
-						{
-							MetadataSpec = TimingProfilerProvider.GetMetadataSpec(Timer->MetadataSpecId);
-						}
-
-						if (MetadataSpec)
-						{
-							AppendMetadataToString(EventName, MetadataSpec->Format, Metadata);
-						}
-						else
-						{
-							AppendMetadataToString(EventName, Metadata);
-						}
-					}
-				}
+				AppendInfoToTimingEventDisplayName(EventName, EventStartTime, EventEndTime, TimerIndex, Timer, TimingProfilerProvider, TimerReader);
 			}
 
 			return EventName;
@@ -1321,31 +1330,7 @@ void FThreadTimingTrackImpl::OnClipboardCopyEvent(const ITimingEvent& InSelected
 				{
 					FString EventName(TimerPtr->Name);
 
-					FTimingEventsTrackDrawStateBuilder::AppendDurationToEventName(EventName, TrackEvent.GetDuration());
-
-					const uint32 TimerIndex = TrackEvent.GetTimerIndex();
-					if (int32(TimerIndex) < 0) // has metadata?
-					{
-						TArrayView<const uint8> Metadata = TimerReader.GetMetadata(TimerIndex);
-
-						const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
-						if (TimerPtr && TimerPtr->HasValidMetadataSpecId())
-						{
-							MetadataSpec = TimingProfilerProvider.GetMetadataSpec(TimerPtr->MetadataSpecId);
-						}
-
-						if (Metadata.Num() > 0)
-						{
-							if (MetadataSpec)
-							{
-								AppendMetadataToString(EventName, MetadataSpec->Format, Metadata);
-							}
-							else
-							{
-								AppendMetadataToString(EventName, Metadata);
-							}
-						}
-					}
+					AppendInfoToTimingEventDisplayName(EventName, TrackEvent.GetStartTime(), TrackEvent.GetEndTime(), TrackEvent.GetTimerIndex(), TimerPtr, TimingProfilerProvider, TimerReader);
 
 					// Copy name of selected timing event to clipboard.
 					FPlatformApplicationMisc::ClipboardCopy(*EventName);

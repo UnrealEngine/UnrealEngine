@@ -1325,37 +1325,60 @@ void STimersView::TreeView_BuildSettingsMenu(FMenuBuilder& MenuBuilder)
 
 	MenuBuilder.BeginSection("Settings");
 	{
-		MenuBuilder.AddEditableText
-		(
-			LOCTEXT("ThreadsAggregation", "Number of Threads"),
-			LOCTEXT("ThreadsAggregation_Tooltip",
-				"Number of threads being used for Aggregation.\n"
-				"Using higher values may cause systems to freeze.\n"
-				"This value is persistent to the UnrealInsightsSettings.ini file."),
-			FSlateIcon(),
-			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &STimersView::GetThreadRatio)),
-			FOnTextCommitted::CreateLambda([this](const FText& NewValue, ETextCommit::Type)
-			{
-				double Ratio = FCString::Atof(*NewValue.ToString());
-				OnThreadRatioCommited(Ratio);
-			})
-		);
+		{
+			MenuBuilder.AddEditableText
+			(
+				LOCTEXT("ThreadsAggregation", "Number of Threads"),
+				LOCTEXT("ThreadsAggregation_Tooltip",
+					"Number of threads being used for Aggregation.\n"
+					"Using higher values may cause systems to freeze.\n"
+					"This value is persistent to the UnrealInsightsSettings.ini file."),
+				FSlateIcon(),
+				TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &STimersView::GetThreadRatio)),
+				FOnTextCommitted::CreateLambda([this](const FText& NewValue, ETextCommit::Type)
+					{
+						double Ratio = FCString::Atof(*NewValue.ToString());
+						OnThreadRatioCommited(Ratio);
+					})
+			);
+		}
 
-		FUIAction Action_SetSourceFilesSearchPath
-		(
-			FExecuteAction::CreateSP(this, &STimersView::SetSourceFileSearchPaths_Execute),
-			FCanExecuteAction::CreateLambda([]() { return true; })
-		);
+		{
+			FUIAction Action_SetSourceFilesSearchPath
+			(
+				FExecuteAction::CreateSP(this, &STimersView::SetSourceFileSearchPaths_Execute),
+				FCanExecuteAction::CreateLambda([]() { return true; })
+			);
 
-		MenuBuilder.AddMenuEntry
-		(
-			LOCTEXT("SetSourceFilesSearchPath_Fmt", "Source File Path"),
-			TAttribute<FText>::CreateSP(this, &STimersView::SetSourceFileSearchPaths_GetTooltip),
-			FSlateIcon(),
-			Action_SetSourceFilesSearchPath,
-			NAME_None,
-			EUserInterfaceActionType::Button
-		);
+			MenuBuilder.AddMenuEntry
+			(
+				LOCTEXT("SetSourceFilesSearchPath_Fmt", "Source File Path"),
+				TAttribute<FText>::CreateSP(this, &STimersView::SetSourceFileSearchPaths_GetTooltip),
+				FSlateIcon(),
+				Action_SetSourceFilesSearchPath,
+				NAME_None,
+				EUserInterfaceActionType::Button
+			);
+		}
+
+		{
+			FUIAction Action_ShowFormatInTimerNames
+			(
+				FExecuteAction::CreateSP(this, &STimersView::ToggleShowFormatInTimerNames_Execute),
+				FCanExecuteAction::CreateLambda([]() { return true; }),
+				FIsActionChecked::CreateLambda([]() { return FInsightsManager::Get()->GetSettings().GetShowFormatInTimerNames(); })
+			);
+
+			MenuBuilder.AddMenuEntry
+			(
+				LOCTEXT("SetShowFormatInTimerNames_Fmt", "Show Format In Timer Names"),
+				LOCTEXT("SetShowFormatInTimerNamesTooltip_Fmt", "Append the format to timers names for events with metadata."),
+				FSlateIcon(),
+				Action_ShowFormatInTimerNames,
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		}
 	}
 	MenuBuilder.EndSection();
 }
@@ -2831,7 +2854,19 @@ void STimersView::RebuildTree(bool bResync)
 					Timer.Type == TraceServices::ETimingProfilerTimerType::CpuScope ? ETimerNodeType::CpuScope :
 					Timer.Type == TraceServices::ETimingProfilerTimerType::CpuSampling ? ETimerNodeType::CpuSampling :
 					ETimerNodeType::InvalidOrMax;
-				FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, Timer.Name, Type, false);
+
+				FTimerNodePtr TimerNodePtr;
+				TStringBuilder<1024> StringBuilder;
+				if (FInsightsManager::Get()->GetSettings().GetShowFormatInTimerNames())
+				{
+					TimingProfilerProvider.MakeTimerDisplayName(Timer, StringBuilder);
+				}
+				else
+				{
+					StringBuilder.Append(Timer.Name);
+				}
+
+				TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, *StringBuilder, Type, false);
 				TimerNodePtr->SetDefaultSortOrder(TimerIndex + 1);
 
 				const bool bIsTimerAddedToGraphs =
@@ -3666,6 +3701,8 @@ void STimersView::ContextMenu_ExportTimers_Execute() const
 
 	FTimingExporter Exporter(*Session.Get());
 	FTimingExporter::FExportTimersParams Params; // default
+	Params.bShowFormatInTimerNames = FInsightsManager::Get()->GetSettings().GetShowFormatInTimerNames();
+
 	Exporter.ExportTimersAsText(*Filename, Params);
 }
 
@@ -4183,6 +4220,17 @@ void STimersView::SetSourceFileSearchPaths_Execute()
 			FInsightsManager::Get()->GetSourceFilePathHelper().SetUserDefinedPath(SelectedPath);
 		}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::ToggleShowFormatInTimerNames_Execute()
+{
+	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+	Settings.SetAndSaveShowFormatInTimerNames(!Settings.GetShowFormatInTimerNames());
+
+	RebuildTree(true);
+	FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

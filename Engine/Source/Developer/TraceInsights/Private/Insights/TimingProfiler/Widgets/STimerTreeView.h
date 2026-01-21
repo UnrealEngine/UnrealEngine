@@ -81,7 +81,7 @@ public:
 
 private:
 	void InitCommandList();
-	FTimerNodePtr CreateTimerNodeRec(const TraceServices::FTimingProfilerButterflyNode& Node);
+	FTimerNodePtr CreateTimerNodeRec(const TraceServices::FTimingProfilerButterflyNode& Node, const TraceServices::ITimingProfilerProvider& TimingProfilerProvider);
 	void ExpandNodesRec(FTimerNodePtr NodePtr, int32 Depth);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

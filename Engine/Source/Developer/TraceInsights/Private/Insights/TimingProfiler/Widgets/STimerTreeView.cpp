@@ -1495,28 +1495,38 @@ void STimerTreeView::Reset()
 void STimerTreeView::SetTree(const TraceServices::FTimingProfilerButterflyNode& Root)
 {
 	TreeNodes.Reset();
+	FTimerNodePtr RootTimerNodePtr;
 
-	FTimerNodePtr RootTimerNodePtr = CreateTimerNodeRec(Root);
-	if (RootTimerNodePtr)
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
 	{
-		// Mark the hot path. The child nodes are already sorted by InclTime (descending), so we just follow the first child.
-		FTimerNodePtr TimerNodePtr = RootTimerNodePtr;
-		while (TimerNodePtr.IsValid())
+		return;
+	}
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (TimingProfilerProvider)
+	{
+		RootTimerNodePtr = CreateTimerNodeRec(Root, *TimingProfilerProvider);
+		if (RootTimerNodePtr)
 		{
-			TimerNodePtr->SetIsHotPath(true);
-			const TArray<FBaseTreeNodePtr>& Children = TimerNodePtr->GetChildren();
-			if (Children.Num() > 0)
+			// Mark the hot path. The child nodes are already sorted by InclTime (descending), so we just follow the first child.
+			FTimerNodePtr TimerNodePtr = RootTimerNodePtr;
+			while (TimerNodePtr.IsValid())
 			{
-				check(Children[0]->Is<FTimerNode>());
-				TimerNodePtr = StaticCastSharedPtr<FTimerNode>(Children[0]);
+				TimerNodePtr->SetIsHotPath(true);
+				const TArray<FBaseTreeNodePtr>& Children = TimerNodePtr->GetChildren();
+				if (Children.Num() > 0)
+				{
+					check(Children[0]->Is<FTimerNode>());
+					TimerNodePtr = StaticCastSharedPtr<FTimerNode>(Children[0]);
+				}
+				else
+				{
+					TimerNodePtr = nullptr;
+				}
 			}
-			else
-			{
-				TimerNodePtr = nullptr;
-			}
-		}
 
-		TreeNodes.Add(RootTimerNodePtr);
+			TreeNodes.Add(RootTimerNodePtr);
+		}
 	}
 
 	SortTreeNodes();
@@ -1531,7 +1541,7 @@ void STimerTreeView::SetTree(const TraceServices::FTimingProfilerButterflyNode& 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingProfilerButterflyNode& Node)
+FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingProfilerButterflyNode& Node, const TraceServices::ITimingProfilerProvider& TimingProfilerProvider)
 {
 	if (Node.Timer == nullptr)
 	{
@@ -1547,7 +1557,23 @@ FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingPro
 
 	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
 	const bool bIsTimerAddedToGraphs = ProfilerWindow.IsValid() ? ProfilerWindow->IsTimerAddedToGraphs(Node.Timer->Id) : false;
-	FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Node.Timer->Id, Node.Timer->Name, Type, true);
+
+	TStringBuilder<1024> StringBuilder;
+	if (FInsightsManager::Get()->GetSettings().GetShowFormatInTimerNames())
+	{
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		if (Session)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			TimingProfilerProvider.MakeTimerDisplayName(*Node.Timer, StringBuilder);
+		}
+	}
+	else
+	{
+		StringBuilder.Append(Node.Timer->Name);
+	}
+
+	FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Node.Timer->Id, *StringBuilder, Type, true);
 	FLinearColor ColorOverride;
 
 	if (ProfilerWindow.IsValid() && ProfilerWindow->GetTimerColor(Node.Timer->Id, ColorOverride))
@@ -1576,7 +1602,7 @@ FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingPro
 	{
 		if (ChildNodePtr != nullptr)
 		{
-			FTimerNodePtr ChildTimerNodePtr = CreateTimerNodeRec(*ChildNodePtr);
+			FTimerNodePtr ChildTimerNodePtr = CreateTimerNodeRec(*ChildNodePtr, TimingProfilerProvider);
 			if (ChildTimerNodePtr)
 			{
 				TimerNodePtr->AddChildAndSetParent(ChildTimerNodePtr);

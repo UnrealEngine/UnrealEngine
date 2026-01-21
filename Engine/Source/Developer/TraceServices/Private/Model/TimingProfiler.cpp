@@ -428,6 +428,31 @@ const FMetadataSpec* FTimingProfilerProvider::GetMetadataSpec(uint32 MetadataSpe
 	return &MetadataSpecs[MetadataSpecId];
 }
 
+void FTimingProfilerProvider::MakeTimerDisplayName(const FTimingProfilerTimer& InTimer, TStringBuilder<1024>& InOutDisplayName) const
+{
+	Session.ReadAccessCheck();
+
+	if (InTimer.Name)
+	{
+		InOutDisplayName.Append(InTimer.Name);
+	}
+
+	if (InTimer.HasValidMetadataSpecId())
+	{
+		const TraceServices::FMetadataSpec* Spec = GetMetadataSpec(InTimer.MetadataSpecId);
+		if (Spec && Spec->Format)
+		{
+			TStringView Format = Spec->Format;
+			Format.TrimStartInline();
+			if (!Format.StartsWith(TEXT("- ")) && !Format.StartsWith(TEXT("= ")))
+			{
+				InOutDisplayName.Append(TEXT(" - "));
+			}
+			InOutDisplayName.Append(Format);
+		}
+	}
+}
+
 IEditableTimeline<FTimingProfilerEvent>& FTimingProfilerProvider::GetCpuThreadEditableTimeline(uint32 ThreadId)
 {
 	Session.WriteAccessCheck();

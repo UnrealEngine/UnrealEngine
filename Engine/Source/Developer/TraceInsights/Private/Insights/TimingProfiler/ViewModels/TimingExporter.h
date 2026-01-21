@@ -59,6 +59,11 @@ public:
 		 * If nullptr, it uses the default list of columns.
 		 */
 		const TArray<FName>* Columns = nullptr;
+
+		/**
+		 *  When enabled, the format will be appended to the timers static name for events with metadata specs.
+		 */
+		bool bShowFormatInTimerNames = true;
 	};
 
 	struct FExportTimingEventsParams
@@ -140,6 +145,11 @@ public:
 		using FExportTimingEventsParams::Region;
 
 		TSet<uint32> TimerIds;
+
+		/**
+		 *  When enabled, the format will be appended to the timers static name for events with metadata specs.
+		 */
+		bool bShowFormatInTimerNames = true;
 	};
 
 	struct FExportCountersParams

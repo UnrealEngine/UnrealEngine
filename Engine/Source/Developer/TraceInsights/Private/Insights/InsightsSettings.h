@@ -370,6 +370,10 @@ public:
 	void SetThreadRatio(double Ratio) { ThreadsToUseRatio = Ratio; }
 	void SetAndSaveThreadRatio(double Ratio) { SET_AND_SAVE(ThreadsToUseRatio, Ratio); }
 
+	bool GetShowFormatInTimerNames() const { return bShowFormatInTimerNames; }
+	void SetShowFormatInTimerNames(bool Value) { bShowFormatInTimerNames = Value; }
+	void SetAndSaveShowFormatInTimerNames(bool Value) { SET_AND_SAVE(bShowFormatInTimerNames, Value); }
+
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]
 
@@ -581,6 +585,9 @@ private:
 
 	/** The ratio of available threads to use when performing per-frame aggregations. */
 	double ThreadsToUseRatio = 0.75;
+
+	/** When enabled, the format will be appended to the timers static name for events with metadata specs. */
+	bool bShowFormatInTimerNames = true;
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]

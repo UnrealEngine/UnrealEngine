@@ -301,6 +301,14 @@ public:
 	 */
 	virtual const FMetadataSpec* GetMetadataSpec(uint32 MetadataSpecId) const { return nullptr; }
 
+	/**
+	* Gets the display name for a timer, combining the static name and the format string if present.
+	*
+	* @param InTimer The timer to create the display name for.
+	* @param InOutDisplayName A TStringBuilder where the display name will be created.
+	*/
+	virtual void MakeTimerDisplayName(const FTimingProfilerTimer& InTimer, TStringBuilder<1024>& InOutDisplayName) const {}
+
 	//////////////////////////////////////////////////
 	// GPU
 

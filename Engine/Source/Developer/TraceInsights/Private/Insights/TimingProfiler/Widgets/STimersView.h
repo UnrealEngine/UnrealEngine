@@ -409,6 +409,8 @@ private:
 
 	FText SetSourceFileSearchPaths_GetTooltip() const;
 	void  SetSourceFileSearchPaths_Execute();
+	
+	void ToggleShowFormatInTimerNames_Execute();
 
 	TSharedPtr<STimingView> GetTimingView() const;
 

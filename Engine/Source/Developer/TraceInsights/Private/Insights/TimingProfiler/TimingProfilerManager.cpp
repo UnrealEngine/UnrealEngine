@@ -738,6 +738,23 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 		Filename.TrimQuotesInline();
 		Ar.Logf(TEXT("  Filename: \"%s\""), *Filename);
 
+		while (Cmd && Cmd[0] != TEXT('\0'))
+		{
+			FString Token;
+			if (FParse::Token(Cmd, Token, bUseEscape))
+			{
+				Ar.Logf(TEXT("  Token: %s"), *Token);
+
+				static constexpr TCHAR ShowFormatInTimerNamesToken[] = TEXT("-ShowFormatInTimerNames=");
+				if (Token.StartsWith(ShowFormatInTimerNamesToken))
+				{
+					Token.RightChopInline(UE_ARRAY_COUNT(ShowFormatInTimerNamesToken) - 1);
+					Token.TrimQuotesInline();
+					Params.bShowFormatInTimerNames = Token.ToBool();
+				}
+			}
+		}
+
 		Exporter.ExportTimersAsText(Filename, Params);
 		return true;
 	}
@@ -1034,6 +1051,7 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 				static constexpr TCHAR StartTimeToken[] = TEXT("-startTime=");
 				static constexpr TCHAR EndTimeToken[] = TEXT("-endTime=");
 				static constexpr TCHAR RegionToken[] = TEXT("-region=");
+				static constexpr TCHAR ShowFormatInTimerNamesToken[] = TEXT("-ShowFormatInTimerNames=");
 
 				if (Token.StartsWith(ThreadsToken))
 				{
@@ -1077,6 +1095,14 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 					Token.RightChopInline(UE_ARRAY_COUNT(RegionToken) - 1);
 					Token.TrimQuotesInline();
 					Params.Region = TCHAR_TO_ANSI(*Token);
+				}
+				else if (Token.StartsWith(ShowFormatInTimerNamesToken))
+				{
+					// Default: -ShowFormatInTimerNames=
+					// Example: -ShowFormatInTimerNames="False"
+					Token.RightChopInline(UE_ARRAY_COUNT(ShowFormatInTimerNamesToken) - 1);
+					Token.TrimQuotesInline();
+					Params.bShowFormatInTimerNames = Token.ToBool();
 				}
 				else
 				{

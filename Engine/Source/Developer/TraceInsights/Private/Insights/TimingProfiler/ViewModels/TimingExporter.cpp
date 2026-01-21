@@ -297,7 +297,7 @@ int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimers
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 
 		TimingProfilerProvider->ReadTimers(
-			[&Writer, &StringBuilder, &TimerCount](const TraceServices::ITimingProfilerTimerReader& TimerReader)
+			[&Writer, &StringBuilder, &TimerCount, &TimingProfilerProvider, &Params](const TraceServices::ITimingProfilerTimerReader& TimerReader)
 			{
 				TimerCount = TimerReader.GetTimerCount();
 				for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
@@ -324,7 +324,16 @@ int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimers
 						break;
 					}
 					Writer.AppendSeparator();
-					Writer.AppendString(Timer.Name);
+					if (Params.bShowFormatInTimerNames)
+					{
+						TStringBuilder<1024> NameStringBuilder;
+						TimingProfilerProvider->MakeTimerDisplayName(Timer, NameStringBuilder);
+						Writer.AppendString(*NameStringBuilder);
+					}
+					else
+					{
+						Writer.AppendString(Timer.Name);
+					}
 					Writer.AppendSeparator();
 					if (Timer.File)
 					{
@@ -1174,6 +1183,7 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 	// Write rows
 	{
 		FUtf8StringBuilder& StringBuilder = Writer.GetStringBuilder();
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 
 		for (uint32 TimerId : Params.TimerIds)
 		{
@@ -1193,7 +1203,16 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 				Writer.AppendSeparator();
 				StringBuilder.Appendf(UTF8TEXT("%u"), CurrentNode->Parent ? CurrentNode->Parent->Timer->Id : uint32(-1));
 				Writer.AppendSeparator();
-				Writer.AppendString(CurrentNode->Timer->Name);
+				if (Params.bShowFormatInTimerNames)
+				{
+					TStringBuilder<1024> NameStringBuilder;
+					TimingProfilerProvider->MakeTimerDisplayName(*CurrentNode->Timer, NameStringBuilder);
+					Writer.AppendString(*NameStringBuilder);
+				}
+				else
+				{
+					Writer.AppendString(CurrentNode->Timer->Name);
+				}
 				Writer.AppendSeparator();
 				StringBuilder.Appendf(UTF8TEXT("%llu"), CurrentNode->Count);
 				Writer.AppendSeparator();
