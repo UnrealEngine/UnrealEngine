@@ -3,94 +3,11 @@
 #pragma once 
 
 #include "AutoRTFM.h"
-#include "CoreGlobals.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "PrimitiveComponentId.h"
 
 class FPrimitiveSceneProxy;
 struct FActorLastRenderTime;
-
-// An attachment counter is a thread-safe counter that is only ever
-// incremented on the game thread, and decremented on the rendering
-// thread.
-//
-// It also supports transactions, and will undo any increments on the
-// game thread if a transaction aborts.
-struct FAttachmentCounter final
-{
-	UE_NONCOPYABLE(FAttachmentCounter);
-
-	AUTORTFM_OPEN FAttachmentCounter() = default;
-
-#if UE_AUTORTFM
-	void Increment()
-	{
-		check(IsInGameThread());
-
-		UE_AUTORTFM_OPEN
-		{
-			Payload->Payload++;
-		};
-
-		UE_AUTORTFM_ONABORT(this)
-		{
-			Payload->Payload--;
-		};
-	}
-
-	AUTORTFM_DISABLE void Decrement()
-	{
-		check(IsInRenderingThread());
-
-		Payload->Payload--;
-	}
-
-	int32 GetValue() const
-	{
-		int32 Result = 0;
-
-		UE_AUTORTFM_OPEN
-		{
-			Result = Payload->Payload;
-		};
-
-		return Result;
-	}
-private:
-
-	// Under AutoRTFM because we are creating and *sometimes* destroying
-	// `FAttachmentCounter`'s in the same transaction, we need it to be
-	// heap allocated, so that the memory doesn't just instantly go away
-	// and our on-abort handlers would then use-after-free.
-	struct FPayload final : public UE::Private::FQueryableRefCountedObject
-	{
-		std::atomic<int32> Payload = 0;
-	};
-
-	TRefCountPtr<FPayload> Payload = new FPayload();
-
-#else
-
-	void Increment()
-	{
-		check(IsInGameThread());
-		Payload++;
-	}
-
-	void Decrement()
-	{
-		check(IsInRenderingThread());
-		Payload--;
-	}
-
-	int32 GetValue() const
-	{
-		return Payload;
-	}
-private:
-	std::atomic<int32> Payload = 0;
-#endif
-};
 
 /*
  * All the necessary information for scene primitive to component feedback 
@@ -132,7 +49,7 @@ struct FPrimitiveSceneInfoData
 	*                             for AttachmentCounter to be larger than 1, e.g.
 	*                             during reattachment.
 	*/
-	FAttachmentCounter AttachmentCounter;
+	FThreadSafeCounter AttachmentCounter;
 
 	/** Used by the renderer, to identify a primitive across re-registers. */
 	FPrimitiveComponentId PrimitiveSceneId;
