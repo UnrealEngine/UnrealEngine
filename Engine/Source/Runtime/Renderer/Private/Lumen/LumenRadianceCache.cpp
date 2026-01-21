@@ -965,7 +965,7 @@ public:
 			return false;
 		}
 
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static uint32 GetGroupSize()

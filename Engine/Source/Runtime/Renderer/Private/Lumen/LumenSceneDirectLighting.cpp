@@ -918,7 +918,7 @@ class FLumenSceneDirectLightingTraceDistanceFieldShadowsCS : public FGlobalShade
 			return false;
 		}
 
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	FORCENOINLINE static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment) 
@@ -1454,7 +1454,7 @@ void TraceDistanceFieldShadows(
 		// Whether to trace individual mesh SDFs or heightfield objects for higher quality offscreen shadowing
 		const bool bTraceMeshObjects = Light.bHasShadows
 			&& Light.Type == ELumenLightType::Directional
-			&& DoesPlatformSupportDistanceFieldShadowing(View.GetShaderPlatform())
+			&& ShouldCompileDistanceFieldShaders(View.GetShaderPlatform())
 			&& GLumenDirectLightingOffscreenShadowingTraceMeshSDFs != 0;
 
 		const bool bTraceMeshSDFs = bTraceMeshObjects

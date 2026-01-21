@@ -376,7 +376,7 @@ class FScreenProbeTraceMeshSDFsCS : public FGlobalShader
 			return false;
 		}
 
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -447,6 +447,12 @@ class FScreenProbeTraceVoxelsCS : public FGlobalShader
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
 		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
+		// Can't disable entire FScreenProbeTraceVoxelsCS as it's used for compositing radiance cache and sky in HWRT mode
+		if (PermutationVector.Get<FTraceVoxels>() && !ShouldCompileDistanceFieldShaders(Parameters.Platform))
 		{
 			return false;
 		}

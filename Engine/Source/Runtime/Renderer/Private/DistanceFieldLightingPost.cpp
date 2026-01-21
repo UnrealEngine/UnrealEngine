@@ -71,7 +71,7 @@ bool UseAOHistoryStabilityPass()
 
 bool ShouldCompileDFLightingPostShaders(EShaderPlatform ShaderPlatform)
 {
-	return ShouldCompileDistanceFieldShaders(ShaderPlatform);
+	return ShouldCompileDistanceFieldAOShaders(ShaderPlatform);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FGeometryAwareUpsampleParameters, )

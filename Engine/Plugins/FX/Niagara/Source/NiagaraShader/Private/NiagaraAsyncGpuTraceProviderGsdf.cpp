@@ -37,7 +37,7 @@ class FNiagaraRayMarchGlobalSdfCS : public FGlobalShader
 			return false;
 		}
 
-		if (!DoesPlatformSupportDistanceFields(Parameters.Platform))
+		if (!ShouldCompileDistanceFieldShaders(Parameters.Platform))
 		{
 			return false;
 		}

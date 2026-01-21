@@ -117,7 +117,7 @@ class FCopyDistanceFieldAtlasCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -152,7 +152,7 @@ class FScatterUploadDistanceFieldAtlasCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -186,7 +186,7 @@ class FScatterUploadDistanceFieldIndirectionAtlasCS : public FGlobalShader
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 	
 	static int32 GetGroupSize()
@@ -221,7 +221,7 @@ class FCopyDistanceFieldIndirectionAtlasCS : public FGlobalShader
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -260,7 +260,7 @@ class FComputeDistanceFieldAssetWantedMipsCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -296,7 +296,7 @@ class FGenerateDistanceFieldAssetStreamingRequestsCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFields(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()

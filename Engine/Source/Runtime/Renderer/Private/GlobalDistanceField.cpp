@@ -1445,7 +1445,7 @@ class FCullObjectsToClipmapCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -1476,7 +1476,7 @@ class FClearIndirectArgBufferCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -1518,7 +1518,7 @@ class FBuildGridTilesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -1563,7 +1563,7 @@ class FCullObjectsToGridCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1620,7 +1620,7 @@ class FCompositeObjectsIntoObjectGridPagesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -1665,7 +1665,7 @@ class FCompositeObjectsIntoPagesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -1695,7 +1695,7 @@ class FInitPageFreeListCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static uint32 GetGroupSize()
@@ -1775,7 +1775,7 @@ class FAllocatePagesCS : public FGlobalShader
 			return false;
 		}
 
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -1807,7 +1807,7 @@ class FPageFreeListReturnIndirectArgBufferCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1836,7 +1836,7 @@ class FPageFreeListReturnCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static uint32 GetGroupSize()
@@ -1883,7 +1883,7 @@ class FPropagateMipDistanceCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -1914,7 +1914,7 @@ class FGlobalDistanceFieldAccumulateUpdatedPagesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 };
 
@@ -1937,7 +1937,7 @@ class FGlobalDistanceFieldPageStatsCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -1968,7 +1968,7 @@ class FGlobalDistanceFieldDebugCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform) && ShaderPrint::IsSupported(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform) && ShaderPrint::IsSupported(Parameters.Platform);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)

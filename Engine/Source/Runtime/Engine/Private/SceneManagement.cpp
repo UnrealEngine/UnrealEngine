@@ -70,7 +70,17 @@ bool ShouldAllPrimitivesHaveDistanceField(EShaderPlatform ShaderPlatform)
 
 bool ShouldCompileDistanceFieldShaders(EShaderPlatform ShaderPlatform)
 {
-	return DoesPlatformSupportDistanceFieldAO(ShaderPlatform) && IsUsingDistanceFields(ShaderPlatform);
+	static const auto CVarGenerateDF = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.GenerateMeshDistanceFields"));
+
+	return DoesPlatformSupportDistanceFields(ShaderPlatform) 
+		&& IsUsingDistanceFields(ShaderPlatform) 
+		&& CVarGenerateDF->GetValueOnAnyThread() != 0;
+}
+
+bool ShouldCompileDistanceFieldAOShaders(EShaderPlatform ShaderPlatform)
+{
+	return ShouldCompileDistanceFieldShaders(ShaderPlatform) 
+		&& DoesPlatformSupportDistanceFieldAO(ShaderPlatform);
 }
 
 

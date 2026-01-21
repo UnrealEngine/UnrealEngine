@@ -1074,6 +1074,7 @@ ENGINE_API bool DoesProjectSupportDistanceFields();
 ENGINE_API bool ShouldAllPrimitivesHaveDistanceField(EShaderPlatform ShaderPlatform);
 
 ENGINE_API bool ShouldCompileDistanceFieldShaders(EShaderPlatform ShaderPlatform);
+ENGINE_API bool ShouldCompileDistanceFieldAOShaders(EShaderPlatform ShaderPlatform);
 
 /**
  * Centralized decision function to avoid diverging logic.

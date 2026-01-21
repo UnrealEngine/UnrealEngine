@@ -344,7 +344,7 @@ FAutoConsoleCommandWithWorld ListMeshDistanceFieldsMemoryConsoleCommand(
 
 bool ShouldCompileDFNormalShaders(EShaderPlatform ShaderPlatform)
 {
-	return ShouldCompileDistanceFieldShaders(ShaderPlatform);
+	return ShouldCompileDistanceFieldAOShaders(ShaderPlatform);
 }
 
 class FComputeDistanceFieldNormalPS : public FGlobalShader
