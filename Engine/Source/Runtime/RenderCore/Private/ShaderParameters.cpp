@@ -521,7 +521,7 @@ static FString CreateHLSLUniformBufferDeclaration(const TCHAR* UniformBufferName
 				UniformBufferName
 			);
 
-			Builder.Appendf(TEXT("static UB_CBO_TYPE(%s) %s;\n"),
+			Builder.Appendf(TEXT("static UB_SAFE_TYPE(%s) %s;\n"),
 				UniformBufferName, UniformBufferName
 			);
 
