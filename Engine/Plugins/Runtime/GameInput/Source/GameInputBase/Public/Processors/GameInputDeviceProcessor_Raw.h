@@ -55,6 +55,11 @@ protected:
 	GAMEINPUTBASE_API constexpr float RawValueToFloatTrigger(const uint8 RawValue) const;
 
 	/**
+	 * Converts the lower 4 bits of the given raw value to a value between 0.0f and +1.0f based on the given scale.
+	 */
+	GAMEINPUTBASE_API constexpr float RawValueNibbleValueToFloat(const uint8 RawValue, const float Scale = 15.0f) const;
+
+	/**
 	* Translates the given uint8 RawValue to a float between -1.0 and +1.0.
 	* 
 	* @param RawValue
@@ -92,6 +97,21 @@ protected:
 	* Processes a pair of raw input indexes. This allows you to combine the values of multiple uint8 axis readings and combine them
 	*/
 	GAMEINPUTBASE_API bool ProcessRawInputValueAsAanalogPaired(const FGameInputEventParams& Params, const FGameInputRawDeviceReportData* AxisData);
+
+	GAMEINPUTBASE_API bool ProcessRawInputValuePackedUInt8(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData);
+
+	void EvaluatePackedUInt8ButtonChordsAsAnalog(
+			const FGameInputEventParams& Params,
+			const uint8 CurrentValue,
+			const uint8 PreviousValue,
+			const TArray<FGamepadKeyNames::Type>& ButtonNames);
+
+	void EvaluatePackedUInt8ButtonChordsAsButtonEvents(
+			const FGameInputEventParams& Params,
+			const uint8 CurrentValue,
+			const uint8 PreviousValue,
+			double* RepeatTime,
+			const TArray<FGamepadKeyNames::Type>& ButtonNames);
 
 	/**
 	* The current raw input data that is populated by IGameInputRawDeviceReport::GetRawData

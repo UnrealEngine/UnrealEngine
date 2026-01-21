@@ -5,6 +5,7 @@
 #include "GameInputDeveloperSettings.h"
 #include "GameInputLogging.h"
 #include "GameInputUtils.h"
+#include "InputCoreTypes.h"
 
 #if GAME_INPUT_SUPPORT
 
@@ -14,6 +15,11 @@ constexpr float FGameInputRawDeviceProcessor::RawValueToFloatTrigger(const uint8
 {
 	// Maps the uint8 value of 0-255 to a float between 0.0 and +1.0, like a gamepad trigger.
 	return (static_cast<float>(RawValue) / 255.f);
+}
+
+constexpr float FGameInputRawDeviceProcessor::RawValueNibbleValueToFloat(const uint8 RawValue, const float Scale) const
+{
+	return (static_cast<float>(RawValue) / Scale);
 }
 
 const float FGameInputRawDeviceProcessor::RawValueToFloatAnalog(uint8 RawValue, const uint8 DeadZone /* = 2 */) const
@@ -243,7 +249,7 @@ bool FGameInputRawDeviceProcessor::PostProcessInput(const FGameInputEventParams&
 
 bool FGameInputRawDeviceProcessor::ProcessAllRawValues(const FGameInputEventParams& Params, const FGameInputDeviceConfiguration* DeviceConfig, const bool bShouldProcessButtons, const bool bShouldProcessAnalog)
 {
-	ensure(CurrentRawData.Num() == PreviousRawData.Num());
+	ensure(CurrentRawData.Num() <= PreviousRawData.Num());
 
 	ensure(Params.PlatformUserId.IsValid());
 
@@ -268,6 +274,13 @@ bool FGameInputRawDeviceProcessor::ProcessAllRawValues(const FGameInputEventPara
 				if (bShouldProcessAnalog && i == AxisData->HigherBitAxisIndex)
 				{
 					ProcessRawInputValueAsAanalogPaired(Params, AxisData);
+				}
+			}
+			else if (AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8)
+			{
+				if (AxisData->bTreatValuesAsAnalog && bShouldProcessAnalog || (!AxisData->bTreatValuesAsAnalog && bShouldProcessButtons))
+				{
+					bRes |= ProcessRawInputValuePackedUInt8(Params, i, AxisData);	
 				}
 			}
 			// All other methods require a valid key name on the config
@@ -378,9 +391,11 @@ bool FGameInputRawDeviceProcessor::ProcessRawInputValueAsAanalog(const FGameInpu
 
 	const float CurrentValueFloat = AxisData->Scalar * (AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsTrigger ? RawValueToFloatTrigger(Val) : RawValueToFloatAnalog(Val, AxisData->AnalogDeadzone));
 	const float PreviousValueFloat = AxisData->Scalar * (AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsTrigger ? RawValueToFloatTrigger(PrevVal) : RawValueToFloatAnalog(PrevVal, AxisData->AnalogDeadzone));
-
-	if (!AxisData->KeyName.IsValid())
+	
+	// A valid FKey is required
+	if (!FKey(AxisData->KeyName).IsValid())
 	{
+		UE_LOG(LogGameInput, Error, TEXT("Attempting to report an invalid key name '%s' (Device %s) "), *AxisData->KeyName.ToString(), *UE::GameInput::LexToString(Params.Device));
 		return false;
 	}
 
@@ -430,6 +445,169 @@ bool FGameInputRawDeviceProcessor::ProcessRawInputValueAsAanalogPaired(const FGa
 
 	// We had a reading as long as it is non-zero
 	return CurrentValueFloat != 0.0f;
+}
+
+bool FGameInputRawDeviceProcessor::ProcessRawInputValuePackedUInt8(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData)
+{
+	check(AxisData && AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8);
+
+	// Isolate the lower bits as a uint8 value (masking off the upper 4, and only using the lower 4)
+	const uint8 CurrentLowerBitValues = CurrentRawData[RawValueIndex] & 0x0F;
+	const uint8 PreviousLowerBitValues = PreviousRawData[RawValueIndex] & 0x0F;
+	
+	// To get the upper 4 bits as a uint8 value, we can just shift them right 4 and drop off the lower 4 values.
+	const uint8 CurrentUpperBitValues = CurrentRawData[RawValueIndex] >> 4;
+	const uint8 PreviousUpperBitValues = PreviousRawData[RawValueIndex] >> 4;
+	
+	// Map the value of the key name to this 1 if we haven't already, to keep track of the button repeat timings
+	FPerRawInputIndexData& IndexData = RawInputIndexDataMap.FindOrAdd(RawValueIndex);
+
+	// Report these values as analog data
+	if (AxisData->bTreatValuesAsAnalog)
+	{
+		EvaluatePackedUInt8ButtonChordsAsAnalog(Params, CurrentLowerBitValues, PreviousLowerBitValues, AxisData->LowerBitKeys);
+    	EvaluatePackedUInt8ButtonChordsAsAnalog(Params, CurrentUpperBitValues, PreviousUpperBitValues, AxisData->UpperBitKeys);	
+	}
+	// Otherwise, report them as key press events
+	else
+	{
+		static constexpr int32 LowerBitsRepeatTimeIndex = 0;
+		static constexpr int32 UpperBitsRepeatTimeIndex = 1;
+	
+
+		// Notice: We are using the !! operator here because we want to only send values of 0 or 1 for button presses
+		// to avoid needlessly over reporting. For non-analog data, anything that is non-zero will be considered a "pressed" state
+		EvaluatePackedUInt8ButtonChordsAsButtonEvents(Params, !!CurrentLowerBitValues, !!PreviousLowerBitValues, &IndexData.RepeatTime[LowerBitsRepeatTimeIndex], AxisData->LowerBitKeys);
+		EvaluatePackedUInt8ButtonChordsAsButtonEvents(Params, !!CurrentUpperBitValues, !!PreviousUpperBitValues, &IndexData.RepeatTime[UpperBitsRepeatTimeIndex], AxisData->UpperBitKeys);
+	}
+
+	// If the upper or lower value is non-zero then we had a reading
+	return CurrentLowerBitValues != 0 || CurrentUpperBitValues != 0;
+}
+
+void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsAnalog(
+	const FGameInputEventParams& Params,
+	const uint8 CurrentValue,
+	const uint8 PreviousValue,
+	const TArray<FGamepadKeyNames::Type>& ButtonNames)
+{
+	// We can't tell slate about input messages from an invalid platform user
+	if (!Params.PlatformUserId.IsValid())
+	{
+		UE_LOG(LogGameInput, Verbose, TEXT("Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent."), Params.PlatformUserId.GetInternalId());
+		return;
+	}
+
+	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+
+	FInputDeviceScope InputScope(nullptr, FName("GameInput"), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), GetHardwareDeviceIdentifierName(Params));
+	
+	if (CurrentValue != PreviousValue)
+	{
+		const float CurrentValueFloat = RawValueNibbleValueToFloat(CurrentValue);
+
+		// Report an analog value for each of the buttons that we want
+		for (const FGamepadKeyNames::Type& KeyName : ButtonNames)
+		{
+			if (!FKey(KeyName).IsValid())
+			{
+				continue;
+			}
+			
+			UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsAnalog] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Value %.3f"),
+				Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString(), CurrentValueFloat);
+			
+			Params.MessageHandler->OnControllerAnalog(KeyName, Params.PlatformUserId, Params.InputDeviceId, CurrentValueFloat);	
+		}
+	}
+}
+
+void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsButtonEvents(
+	const FGameInputEventParams& Params,
+	const uint8 CurrentValue,
+	const uint8 PreviousValue,
+	double* RepeatTime,
+	const TArray<FGamepadKeyNames::Type>& ButtonNames)
+{
+	// We can't tell slate about input messages from an invalid platform user
+	if (!Params.PlatformUserId.IsValid())
+	{
+		UE_LOG(LogGameInput, Verbose, TEXT("Attempting to evaluate button states with an invalid platform user id of '%d'. The button messages will not be sent."), Params.PlatformUserId.GetInternalId());
+		return;
+	}
+
+	if (!RepeatTime)
+	{
+		UE_LOG(LogGameInput, Error, TEXT("[IGameInputDeviceProcessor::EvaluateButtonStates] Invalid RepeatTime array given to evaluate button states!"));
+		return;
+	}
+
+	if (ButtonNames.IsEmpty())
+	{
+		return;
+	}
+
+	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+
+	const FInputDeviceScope InputScope(nullptr, FName("GameInput"), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), GetHardwareDeviceIdentifierName(Params));
+
+	auto ForEachValidKey = [&ButtonNames](TFunction<void(const FGamepadKeyNames::Type&)>&& Predicate)
+	{
+		for (const FGamepadKeyNames::Type& KeyName : ButtonNames)
+		{
+			if (!FKey(KeyName).IsValid())
+			{
+				continue;
+			}
+			
+			Predicate(KeyName);
+		}
+	};
+
+	const double CurrentTime = FPlatformTime::Seconds();
+
+	// Handle the pressing or releasing of a key (the value has changed)
+	if (CurrentValue != PreviousValue)
+	{
+		if (CurrentValue)
+		{
+			ForEachValidKey([&Params](const FGamepadKeyNames::Type& KeyName)
+			{
+				UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Pressed"),
+					Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
+					
+				Params.MessageHandler->OnControllerButtonPressed(KeyName, Params.PlatformUserId, Params.InputDeviceId, false);
+			});
+
+			*RepeatTime = CurrentTime + InitialButtonRepeatDelay;
+		}
+		else
+		{
+			ForEachValidKey([&Params](const FGamepadKeyNames::Type& KeyName)
+			{
+				UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Released"),
+					Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
+					
+				Params.MessageHandler->OnControllerButtonReleased(KeyName, Params.PlatformUserId, Params.InputDeviceId, false);
+			});
+
+			*RepeatTime = 0.0;
+		}
+	}
+
+	// Handle button repeat events
+	if (CurrentValue && CurrentValue == PreviousValue && CurrentTime > *RepeatTime)
+	{
+		*RepeatTime = CurrentTime + ButtonRepeatDelay;
+		
+		ForEachValidKey([&Params](const FGamepadKeyNames::Type& KeyName)
+		{
+			UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Repeat Pressed"),
+				Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *KeyName.ToString());
+				
+			Params.MessageHandler->OnControllerButtonPressed(KeyName, Params.PlatformUserId, Params.InputDeviceId, true);
+		});
+	}
 }
 
 void FGameInputRawDeviceProcessor::ClearState(const FGameInputEventParams& Params)

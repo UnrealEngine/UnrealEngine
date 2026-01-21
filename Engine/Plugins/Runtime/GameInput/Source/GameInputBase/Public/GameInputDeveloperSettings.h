@@ -109,6 +109,10 @@ enum class ERawDeviceReportTranslationBehavior : uint8
 	// Treat this as two raw values, where one axis is the "lower" bits of an int16 and 
 	// one is the "higher" bits of the int16. 
 	TreatAsPackedAxisPair = 4,
+
+	// Treat this raw report index as two values, reporting two different sets of buttons.
+	// The lower 4 bits represent one set of buttons, and the upper 4 bits represent another set of buttons.
+	TreatAsPackedAxisUint8 = 5,
 };
 
 /**
@@ -131,7 +135,7 @@ struct FGameInputRawDeviceReportData
 	 * 
 	 * Note: This value only matters for Translation Behaviors other then the button bitmask.
 	 */
-	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta=(EditCondition="TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsButtonBitmask", EditConditionHides))
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta=(EditCondition="TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsButtonBitmask && TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
 	FName KeyName = NAME_None;
 
 	/**
@@ -174,12 +178,31 @@ struct FGameInputRawDeviceReportData
 	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta=(EditCondition="TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsButtonBitmask", EditConditionHides))
 	TMap<int32, FName> ButtonBitMaskMappings;
 
-
 	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisPair", EditConditionHides))
 	uint8 LowerBitAxisIndex = 0;
 	
 	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisPair", EditConditionHides))
 	uint8 HigherBitAxisIndex = 0;
+
+	/**
+	* Array of FKey names to report when the lower bits of this raw value index are detected. Each element of this array will be reported once per-frame, known as an "input chord"
+	*/
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
+	TArray<FName> LowerBitKeys;
+
+	/**
+	* Array of FKey names to report when the upper bits of this raw value index are detected. Each element of this array will be reported once per-frame, known as an "input chord" 
+	*/
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
+	TArray<FName> UpperBitKeys;
+
+	/**
+	 * If true, then this packed bitmask value will be treated as an analog button.
+	 * This means that it will use "OnControllerAnalog", reporting a float value, instead of "OnControllerButtonPressed" using input events. 
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
+	bool bTreatValuesAsAnalog = false;
+
 };
 
 /**
