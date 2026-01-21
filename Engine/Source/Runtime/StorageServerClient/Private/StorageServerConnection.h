@@ -147,7 +147,8 @@ private:
 	std::atomic<double> MaxRequestThroughput = -DBL_MAX;
 
 	TArray<FString> SortHostAddressesByLocalSubnet(TArrayView<const FString> HostAddresses, const int32 Port);
-	static bool IsPlatformSocketAddress(const FString Address); 
+	static bool IsPlatformSocketAddress(const FString Address);
+	static bool IsUDSSocketAddress(const FString Address);
 	static bool IsHostnameAddress(const FString Address); 
 	TUniquePtr<IStorageServerHttpClient> CreateHttpClient(const FString Address, const int32 Port);
 	TSharedPtr<FInternetAddr> StringToInternetAddr(const FString Address, const int32 Port);

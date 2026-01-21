@@ -121,10 +121,10 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	{
 		for (;;)
 		{
-			uint64 BytesRead;
+			uint64 BytesRead = 0;
 			Socket->Recv(ReadResponseLineBuffer, 1024, BytesRead, ESocketReceiveFlags::Peek);
 			FAnsiStringView ResponseView(reinterpret_cast<const ANSICHAR*>(ReadResponseLineBuffer), BytesRead);
-			int32 LineEndIndex;
+			int32 LineEndIndex = 0;
 			if (ResponseView.FindChar('\r', LineEndIndex) && BytesRead >= LineEndIndex + 2)
 			{
 				check(ResponseView[LineEndIndex + 1] == '\n');

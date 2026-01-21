@@ -21,6 +21,9 @@
 #include "BuiltInHttpClient/BuiltInHttpClient.h"
 #include "BuiltInHttpClient/BuiltInHttpClientFSocket.h"
 #include "BuiltInHttpClient/BuiltInHttpClientPlatformSocket.h"
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+#include "BuiltInHttpClient/BuiltInHttpClientUDSSocket.h"
+#endif
 #include "HAL/PlatformMath.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
@@ -834,6 +837,11 @@ bool FStorageServerConnection::IsHostnameAddress(const FString Address)
 	return Address.StartsWith(TEXT("hostname://"));
 }
 
+bool FStorageServerConnection::IsUDSSocketAddress(const FString Address)
+{
+	return Address.EndsWith(TEXT(".sock"));
+}
+
 TUniquePtr<IStorageServerHttpClient> FStorageServerConnection::CreateHttpClient(const FString Address, const int32 Port)
 {
 	TSharedPtr<FInternetAddr> Addr = StringToInternetAddr(Address, Port);
@@ -848,6 +856,16 @@ TUniquePtr<IStorageServerHttpClient> FStorageServerConnection::CreateHttpClient(
 	{
 		SocketPool = MakeUnique<FBuiltInHttpClientPlatformSocketPool>(Address); 
 	}
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+	else if (IsUDSSocketAddress(Address))
+	{
+		SocketPool = MakeUnique<FBuiltInHttpClientUDSSocketPool>(Address);
+		// The request will be forwarded by the system that reads from the socket to the right target server
+		// Hence the host name in this case doesn't matter. We overwrite it to something basic such as localhost
+		// so that the socket path such as 'I:/sockets/zenstore.sock' doesn't mess up the URI generation. 
+		HostName = "localhost"; 
+	}
+#endif
 	else
 	{
 		SocketPool = MakeUnique<FBuiltInHttpClientFSocketPool>(Addr, *ISocketSubsystem::Get());
@@ -863,6 +881,10 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 	ISocketSubsystem& SocketSubsystem = *ISocketSubsystem::Get();
 
 	if (IsPlatformSocketAddress(HostAddr))
+	{
+		return Result;
+	}
+	else if (IsUDSSocketAddress(HostAddr))
 	{
 		return Result;
 	}
