@@ -201,16 +201,40 @@ ByteAddressBuffer ConcatenateBlockHeaderBuffer;
 ByteAddressBuffer LeafBonePathBuffer;
 RWByteAddressBuffer GlobalSpaceTransformBufferUAV;
 
-groupshared FConcatenateBlockHeader SharedConcatenateBlockHeader;
+groupshared FBoneTransformWithScale SharedTransform[BONES_PER_GROUP];
+
+FBoneTransformWithScale LoadSharedTransform(uint BoneIndex, uint TransformBufferOffset)
+{
+	if (BoneIndex < BONES_PER_GROUP)
+	{
+		return SharedTransform[BoneIndex];
+	}
+	else
+	{
+		return LoadBoneTransformWithScale(LocalSpaceTransformBuffer, TransformBufferOffset, BoneIndex);
+	}
+}
+
+void StoreSharedTransform(uint BoneIndex, FBoneTransformWithScale Transform)
+{
+	SharedTransform[BoneIndex] = Transform;
+}
 
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void ConcatenateLocalToGlobalCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
 	const uint BlockIndex         = GroupId.x;
 	const uint LocalLeafBoneIndex = GroupIndex;
+	const uint PrefetchBoneIndex  = GroupIndex;
 	const uint PathElementSize    = 4;
 
-	FConcatenateBlockHeader BlockHeader = ConcatenateBlockHeaderBuffer.Load<FConcatenateBlockHeader>(GroupId.x * uint(sizeof(FConcatenateBlockHeader)));
+	FConcatenateBlockHeader BlockHeader = ConcatenateBlockHeaderBuffer.Load<FConcatenateBlockHeader>(BlockIndex * uint(sizeof(FConcatenateBlockHeader)));
+
+	if (PrefetchBoneIndex < BlockHeader.NumPrefetchBones)
+	{
+		StoreSharedTransform(PrefetchBoneIndex, LoadBoneTransformWithScale(LocalSpaceTransformBuffer, BlockHeader.TransformBufferOffset, PrefetchBoneIndex));
+	}
+	GroupMemoryBarrierWithGroupSync();
 
 	if (LocalLeafBoneIndex >= BlockHeader.BlockLeafBoneCount)
 	{
@@ -224,7 +248,7 @@ void ConcatenateLocalToGlobalCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV
 	const uint PathHeaderOffset = BlockHeader.LeafBonePathBufferOffset + RelativePathHeaderOffset;
 
 	FLeafBonePathHeader PathHeader = LeafBonePathBuffer.Load<FLeafBonePathHeader>(PathHeaderOffset);
-	FBoneTransformWithScale ParentTransform = LoadBoneTransformWithScale(LocalSpaceTransformBuffer, BlockHeader.TransformBufferOffset, 0);
+	FBoneTransformWithScale ParentTransform = LoadSharedTransform(0, BlockHeader.TransformBufferOffset);
 
 	if (PathHeader.bIsRootOwned)
 	{
@@ -241,7 +265,7 @@ void ConcatenateLocalToGlobalCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV
 			PathNode = LeafBonePathBuffer.Load<FLeafBonePathNode>(PathNodeOffset);
 			PathNodeOffset += PathElementSize;
 
-			FBoneTransformWithScale ChildTransform = LoadBoneTransformWithScale(LocalSpaceTransformBuffer, BlockHeader.TransformBufferOffset, PathNode.BoneIndex);
+			FBoneTransformWithScale ChildTransform = LoadSharedTransform(PathNode.BoneIndex, BlockHeader.TransformBufferOffset);
 			ParentTransform = MultiplyBoneTransformWithScale(ChildTransform, ParentTransform);
 
 			if (PathNode.bIsOwned)

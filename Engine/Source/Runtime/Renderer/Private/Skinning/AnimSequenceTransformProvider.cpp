@@ -847,10 +847,15 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 			FTrackHistory::FUpdateResult UpdateResult = ProxyUserData.TrackHistories[TrackIndex].Update(Data, CurrentTransformSlot, bForceUpdateAll);
 
 			FTrackUpdateRequest UpdateRequest;
+			UpdateRequest.SetUpdateMode(EPreviousBoneTransformUpdateMode::None);
 			UpdateRequest.bNeedsCurrent = UpdateResult.bNeedsCurrent;
-			UpdateRequest.UpdateMode = uint8(UpdateResult.bNeedsCurrent && UpdateResult.bNeedsPrevious && TargetPosition == TargetPreviousPosition && SourcePosition == SourcePreviousPosition
-				? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
-				: EPreviousBoneTransformUpdateMode::UpdatePrevious);
+
+			if (UpdateResult.bNeedsPrevious)
+			{
+				UpdateRequest.UpdateMode = uint8(UpdateResult.bNeedsCurrent && UpdateResult.bNeedsPrevious && TargetPosition == TargetPreviousPosition && SourcePosition == SourcePreviousPosition
+					? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
+					: EPreviousBoneTransformUpdateMode::UpdatePrevious);
+			}
 
 			const int32 NumLocalSubTracks = UpdateResult.bNeedsCurrent + (UpdateRequest.GetUpdateMode() == EPreviousBoneTransformUpdateMode::UpdatePrevious ? 1 : 0);
 
@@ -1067,6 +1072,7 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 
 					BlockHeader.LeafBonePathBufferOffset = LeafBonePathBufferOffset;
 					BlockHeader.TransformBufferOffset    = IntermediateTransformOffset;
+					BlockHeader.NumPrefetchBones         = FMath::Min(ProxyUserData.NumMeshBones, BonesPerGroup);
 					BlockHeader.BlockLocalIndex          = BlockIndex;
 					BlockHeader.BlockLeafBoneCount       = GetBlockTransformCount(BlockIndex, NumLeafBones, BonesPerGroup);
 				}
