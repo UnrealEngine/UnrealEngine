@@ -264,5 +264,20 @@ namespace HordeServer.Agents.Leases
 			OnLeaseComplete?.Invoke(document);
 			return true;
 		}
+
+		/// <inheritdoc/>
+		public async Task<bool> TryAddOutcomeReasonsAsync(LeaseId leaseId, LeaseOutcomeReason outcomeReason, CancellationToken cancellationToken)
+		{
+			if (outcomeReason == LeaseOutcomeReason.None)
+			{
+				return true; // Nothing to add
+			}
+
+			FilterDefinition<LeaseDocument> filter = Builders<LeaseDocument>.Filter.Eq(x => x.Id, leaseId);
+			UpdateDefinition<LeaseDocument> update = Builders<LeaseDocument>.Update.BitwiseOr(x => x.OutcomeReason, outcomeReason);
+
+			UpdateResult result = await _leases.UpdateOneAsync(filter, update, cancellationToken: cancellationToken);
+			return result.MatchedCount > 0;
+		}
 	}
 }

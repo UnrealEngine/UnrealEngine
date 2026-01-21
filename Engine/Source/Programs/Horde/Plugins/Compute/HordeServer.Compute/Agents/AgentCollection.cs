@@ -344,7 +344,7 @@ namespace HordeServer.Agents
 					if (agent != null && agent.Session != null && agent.Session.UpdateTicks == session.UpdateTicks)
 					{
 						_logger.LogDebug("Terminating session {SessionId} for agent {Agent} (expiry time: {Time})", session.SessionId, session.AgentId, agent.Session?.ExpiryTime);
-						await TryUpdateSessionAsync(agent, new UpdateSessionOptions { Status = AgentStatus.Stopped }, cancellationToken);
+						await TryUpdateSessionAsync(agent, new UpdateSessionOptions { Status = AgentStatus.Stopped, DefaultLeaseOutcomeReason = LeaseOutcomeReason.ServerInitiated | LeaseOutcomeReason.AgentSessionTerminated }, cancellationToken);
 						c++;
 					}
 				}
@@ -974,20 +974,33 @@ namespace HordeServer.Agents
 			// Remove any complete leases
 			if (newSession.Leases != null)
 			{
+				// Merges outcome reasons if lease was already finished by another process (race condition)
+				async Task TryMergeOutcomeReasonsAsync(bool updated, LeaseId leaseId, LeaseOutcomeReason reason)
+				{
+					if (!updated && reason != LeaseOutcomeReason.None)
+					{
+						_logger.LogInformation("Merging outcome reasons {Reason} for already-finished lease {LeaseId}", reason, leaseId);
+						await _leaseCollection.TryAddOutcomeReasonsAsync(leaseId, reason, CancellationToken.None);
+					}
+				}
+
 				HashSet<LeaseId> newLeaseIds = new HashSet<LeaseId>(newSession.Leases?.Select(x => x.Id) ?? Enumerable.Empty<LeaseId>());
 				foreach (RpcSessionLease oldLease in agent.Session.Leases.Where(x => !newLeaseIds.Contains(x.Id)))
 				{
 					RpcLease? rpcLease = options.Leases?.FirstOrDefault(x => x.Id == oldLease.Id);
 					if (rpcLease is { State: RpcLeaseState.Completed })
 					{
+						LeaseOutcomeReason reason = rpcLease.ToNativeOutcomeReason();
 						_logger.LogInformation("Setting outcome {Outcome} for completed lease {LeaseId}", oldLease.Id, rpcLease.Outcome);
-						await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, (LeaseOutcome)rpcLease.Outcome, LeaseOutcomeReason.None, rpcLease.Output.ToArray(), ToNativeLeaseMetrics(rpcLease.Metrics), CancellationToken.None);
+						bool updated = await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, (LeaseOutcome)rpcLease.Outcome, reason, rpcLease.Output.ToArray(), ToNativeLeaseMetrics(rpcLease.Metrics), CancellationToken.None);
+						await TryMergeOutcomeReasonsAsync(updated, oldLease.Id, reason);
 					}
 					else
 					{
-						LeaseOutcomeReason reason = rpcLease?.ToNativeOutcomeReason() ?? LeaseOutcomeReason.NoReasonReported;
+						LeaseOutcomeReason reason = rpcLease?.ToNativeOutcomeReason() ?? options.DefaultLeaseOutcomeReason ?? LeaseOutcomeReason.NoReasonReported;
 						_logger.LogInformation("Setting outcome {Outcome} with reason {Reason} for lease {LeaseId} ({State})", rpcLease?.Outcome, reason, oldLease.Id, rpcLease?.State);
-						await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, reason, null, ToNativeLeaseMetrics(rpcLease?.Metrics), CancellationToken.None);
+						bool updated = await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, reason, null, ToNativeLeaseMetrics(rpcLease?.Metrics), CancellationToken.None);
+						await TryMergeOutcomeReasonsAsync(updated, oldLease.Id, reason);
 					}
 				}
 			}
@@ -1170,7 +1183,7 @@ namespace HordeServer.Agents
 		async Task<Agent?> TryTerminateSessionAsync(Agent agent, CancellationToken cancellationToken)
 		{
 			_logger.LogInformation("Terminating session {SessionId} for {AgentId}", agent.Session?.SessionId ?? SessionId.Empty, agent.Id);
-			return await TryUpdateSessionAsync(agent, new UpdateSessionOptions(AgentStatus.Stopped), cancellationToken);
+			return await TryUpdateSessionAsync(agent, new UpdateSessionOptions(AgentStatus.Stopped, DefaultLeaseOutcomeReason: LeaseOutcomeReason.ServerInitiated | LeaseOutcomeReason.AgentSessionTerminated), cancellationToken);
 		}
 
 		/// <inheritdoc/>

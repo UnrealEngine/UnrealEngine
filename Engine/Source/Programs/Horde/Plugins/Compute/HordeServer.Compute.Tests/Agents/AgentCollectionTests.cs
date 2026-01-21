@@ -10,6 +10,7 @@ using HordeAgent::HordeCommon.Rpc.Tasks;
 using HordeCommon.Rpc;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Agents;
+using HordeServer.Agents.Leases;
 using System.Security.Cryptography;
 using EpicGames.Horde.Tools;
 using Google.Protobuf;
@@ -317,6 +318,65 @@ public class AgentCollectionTests : ComputeTestSetup
 		LeaseId[] leases = await AgentScheduler.FindActiveLeaseIdsAsync();
 
 		Assert.AreEqual(0, leases.Length);
+	}
+
+	[TestMethod]
+	public async Task TerminateSession_SetsLeaseOutcomeReasonAsync()
+	{
+		// Create session first
+		IAgent? agent = await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(), Array.Empty<PoolId>(), "foo"));
+		Assert.IsNotNull(agent);
+		Assert.IsNotNull(agent.SessionId);
+
+		// Create leases
+		agent = await agent.TryCreateLeaseAsync(_lease1);
+		Assert.IsNotNull(agent);
+
+		agent = await agent.TryCreateLeaseAsync(_lease2);
+		Assert.IsNotNull(agent);
+
+		// Terminate session without agent-provided lease data (server-initiated termination)
+		await agent.TryTerminateSessionAsync();
+
+		// Verify leases have correct outcome reason
+		ILease? lease1 = await LeaseCollection.GetAsync(_lease1.Id);
+		ILease? lease2 = await LeaseCollection.GetAsync(_lease2.Id);
+
+		Assert.IsNotNull(lease1);
+		Assert.IsNotNull(lease2);
+
+		// Both leases should be cancelled with ServerInitiated | AgentSessionTerminated reason
+		Assert.AreEqual(LeaseOutcome.Cancelled, lease1.Outcome);
+		Assert.AreEqual(LeaseOutcome.Cancelled, lease2.Outcome);
+		Assert.IsTrue(lease1.OutcomeReason.HasFlag(LeaseOutcomeReason.ServerInitiated));
+		Assert.IsTrue(lease1.OutcomeReason.HasFlag(LeaseOutcomeReason.AgentSessionTerminated));
+		Assert.IsTrue(lease2.OutcomeReason.HasFlag(LeaseOutcomeReason.ServerInitiated));
+		Assert.IsTrue(lease2.OutcomeReason.HasFlag(LeaseOutcomeReason.AgentSessionTerminated));
+	}
+	
+	[TestMethod]
+	public async Task UpdateSession_MergesOutcomeReasons_WhenLeaseAlreadyFinishedAsync()
+	{
+		IAgent? agent = await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(), [], "foo"));
+		agent = await agent!.TryCreateLeaseAsync(_lease1);
+		agent = await agent!.TryUpdateSessionAsync(new UpdateSessionOptions { Leases = [new() { Id = _lease1.Id, State = RpcLeaseState.Active }] });
+
+		// Simulate race: Another process already finished the lease
+		bool result = await LeaseCollection.TrySetOutcomeAsync(_lease1.Id, DateTime.UtcNow, LeaseOutcome.Cancelled,
+			LeaseOutcomeReason.ServerInitiated | LeaseOutcomeReason.AgentSessionTerminated, null, null);
+		Assert.IsTrue(result);
+
+		// Agent reports lease with additional reason - should merge via TryAddOutcomeReasonsAsync
+		RpcLease cancelledLease = new() { Id = _lease1.Id, State = RpcLeaseState.Cancelled, Outcome = RpcLeaseOutcome.Cancelled };
+		cancelledLease.OutcomeReasons.Add(RpcLeaseOutcomeReason.NonZeroExitCode);
+		agent = await agent!.TryUpdateSessionAsync(new UpdateSessionOptions { Leases = [cancelledLease] });
+		Assert.IsNotNull(agent);
+
+		// Verify all reasons merged
+		ILease? lease = await LeaseCollection.GetAsync(_lease1.Id);
+		Assert.IsTrue(lease!.OutcomeReason.HasFlag(LeaseOutcomeReason.ServerInitiated));
+		Assert.IsTrue(lease.OutcomeReason.HasFlag(LeaseOutcomeReason.AgentSessionTerminated));
+		Assert.IsTrue(lease.OutcomeReason.HasFlag(LeaseOutcomeReason.NonZeroExitCode));
 	}
 
 	[TestMethod]
