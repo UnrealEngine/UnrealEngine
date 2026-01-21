@@ -2655,7 +2655,7 @@ void FObjectReplicator::EnqueuePendingTransactionalRPCs()
 	TArray<FRPCPendingLocalCall> ServiceTheseRPCs;
 	Swap(PendingTransactionalRPCs, ServiceTheseRPCs);
 
-	TArray<TFunction<void(void)>> TransactionsToEnqueue;
+	TArray<TUniqueFunction<void(void)>> TransactionsToEnqueue;
 	TransactionsToEnqueue.Reserve(ServiceTheseRPCs.Num());
 
 	for (const FRPCPendingLocalCall& Pending : ServiceTheseRPCs)
@@ -2723,11 +2723,11 @@ void FObjectReplicator::EnqueuePendingTransactionalRPCs()
 
 	if (CVarEnqueueTransactionalRpcs.GetValueOnAnyThread(true))
 	{
-		UE::RemoteExecutor::EnqueueWorkList(Object->GetFName(), true, TransactionsToEnqueue);
+		UE::RemoteExecutor::EnqueueWorkList(Object->GetFName(), true, MoveTemp(TransactionsToEnqueue));
 	}
 	else
 	{
-		for (const TFunction<void(void)>& RpcFunc : TransactionsToEnqueue)
+		for (const TUniqueFunction<void(void)>& RpcFunc : TransactionsToEnqueue)
 		{
 			RpcFunc();
 		}
