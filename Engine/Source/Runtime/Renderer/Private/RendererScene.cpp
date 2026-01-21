@@ -2054,7 +2054,7 @@ void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 	{
 		FPrimitiveSceneInfo* PrimitiveSceneInfo;
 		FPrimitiveSceneProxy* PrimitiveSceneProxy;
-		FThreadSafeCounter* AttachmentCounter;
+		FAttachmentCounter* AttachmentCounter;
 	};
 
 	TArray<FDetachCommand, SceneRenderingAllocator> DestroyCommands;
