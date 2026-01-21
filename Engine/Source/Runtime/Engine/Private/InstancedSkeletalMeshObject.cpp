@@ -26,7 +26,7 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 		LODs.Emplace(InRenderData, LODIndex, InFeatureLevel);
 	}
 
-	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED;
+	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && (GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED || InRenderData->bSharedLODBoneMap);
 	BoneTransformStorageMode = Type == EType::GPUSkin && !bUseGpuLodSelection ? ::GetBoneTransformStorageMode() : EBoneTransformStorageMode::Direct;
 
 	InitResources(InMeshDesc);

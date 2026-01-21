@@ -43,6 +43,9 @@ public:
 	/** Whether ray tracing acceleration structures should be created for this mesh. Derived from owner USkinnedAsset. */
 	bool bSupportRayTracing;
 
+	/** True if all LODs share the same section bone map (enables instanced skinned GPU LOD without indirection) */
+	bool bSharedLODBoneMap;
+
 	/** Optional, name of the owning skeletal mesh */
 	FName OwnerName = NAME_None;
 

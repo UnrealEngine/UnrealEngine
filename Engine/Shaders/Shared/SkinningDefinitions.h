@@ -10,6 +10,12 @@
 // This path is experimental and currently adds cost to the shader.
 #define GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED 0
 
+#ifdef __cplusplus
+#define SKINNING_STATIC_ASSERT(bCondition, Message) static_assert(bCondition, Message)
+#else
+#define SKINNING_STATIC_ASSERT(bCondition, Message)
+#endif
+
 #if defined(__cplusplus) || COMPILER_SUPPORTS_HLSL2021
 
 #ifdef __cplusplus
@@ -33,6 +39,89 @@ struct FAnimBankBlockHeader
 	uint BlockLocalIndex                : 16;
 	uint BlockTransformCount            : 16;
 };
+
+#define BONE_RETARGETING_DATA_INVALID_BONE_INDEX 0xFFFF
+
+struct FBoneRetargetingData
+{
+	uint AnimBoneIndex : 16;
+	uint RetargetMode  : 15;
+	uint bRequiresRefPoseRetarget : 1;
+};
+SKINNING_STATIC_ASSERT(sizeof(FBoneRetargetingData) == 4, "FBoneRetargetingData must be 32 bytes");
+
+struct FEvaluateAnimSequenceBlockHeader
+{
+	float  Alpha;
+	uint KeyIndex0;
+	uint KeyIndex1;
+	uint SequenceTransformBufferOffset;
+	uint RetargetingTransformBufferOffset;
+	uint RetargetingDataBufferOffset;
+	uint DstTransformBufferOffset;
+	uint NumAnimBones;
+	uint BlockLocalIndex      : 16;
+	uint BlockTransformCount  : 16;
+};
+SKINNING_STATIC_ASSERT(sizeof(FEvaluateAnimSequenceBlockHeader) == 36, "FEvaluateAnimSequenceBlockHeader must be 36 bytes");
+
+struct FEvaluateAnimSequenceBlendBlockHeader
+ {
+	float SourceAlpha;
+	float TargetAlpha;
+	float BlendWeight;
+	uint SourceKeyIndex0;
+	uint SourceKeyIndex1;
+	uint TargetKeyIndex0;
+	uint TargetKeyIndex1;
+	uint SourceSequenceTransformBufferOffset;
+	uint TargetSequenceTransformBufferOffset;
+	uint SourceRetargetingTransformBufferOffset;
+	uint TargetRetargetingTransformBufferOffset;
+	uint SourceRetargetingDataBufferOffset;
+	uint TargetRetargetingDataBufferOffset;
+	uint DstTransformBufferOffset;
+	uint SourceNumAnimBones   : 16;
+	uint TargetNumAnimBones   : 16;
+	uint BlockLocalIndex      : 16;
+	uint BlockTransformCount  : 16;
+ };
+SKINNING_STATIC_ASSERT(sizeof(FEvaluateAnimSequenceBlendBlockHeader) == 64, "FEvaluateAnimSequenceBlendBlockHeader must be 64 bytes");
+
+struct FLeafBonePathHeader
+{
+	uint PathDepth      : 31;
+	uint bIsRootOwned   : 1;
+};
+SKINNING_STATIC_ASSERT(sizeof(FLeafBonePathHeader) == 4, "FLeafBonePathHeader must be 4 bytes");
+
+struct FLeafBonePathNode
+{
+	uint BoneIndex : 30;
+	uint bIsOwned  : 1;
+	uint bIsLeaf   : 1;
+};
+SKINNING_STATIC_ASSERT(sizeof(FLeafBonePathNode) == 4, "FLeafBonePathNode must be 4 bytes");
+struct FConcatenateBlockHeader
+{
+	uint LeafBonePathBufferOffset;
+	uint TransformBufferOffset;
+	uint BlockLocalIndex    : 16;
+	uint BlockLeafBoneCount : 16;
+};
+SKINNING_STATIC_ASSERT(sizeof(FConcatenateBlockHeader) == 12, "FConcatenateBlockHeader must be 12 bytes");
+
+struct FScatterTransformsBlockHeader
+{
+	uint InvGlobalRefPoseTransformBufferOffset;
+	uint SrcTransformBufferOffset;
+	uint DstTransformBufferOffset1;
+	uint DstTransformBufferOffset2;
+	uint BoneMapOffset;
+	uint BlockLocalIndex     : 16;
+	uint BlockTransformCount : 16;
+};
+SKINNING_STATIC_ASSERT(sizeof(FScatterTransformsBlockHeader) == 24, "FScatterTransformsBlockHeader must be 24 bytes");
 
 #define ANIM_BANK_FLAG_NONE			0x0
 #define ANIM_BANK_FLAG_LOOPING		0x1
@@ -124,27 +213,34 @@ struct FCompressedBoneTransform
 #define REF_POSE_TRANSFORM_PROVIDER_GUID 0x665207E7, 0x449A4FB1, 0xA298F7AD, 0x8F989B11
 #define ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID 0xA5C0027A, 0x8F884C7C, 0x9312F138, 0x71A9300F
 #define ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID 0xE7D6173D, 0x246F431A, 0x912D384E, 0x156C0D2C
+#define ANIM_SEQUENCE_GPU_TRANSFORM_PROVIDER_GUID 0x5CFA81C1, 0xF3D8486B, 0x81FF23D3, 0x72EB523F
+#define ANIM_SEQUENCE_CPU_TRANSFORM_PROVIDER_GUID 0xBA5349A0, 0xCDFC4F76, 0x987168CE, 0xC7AA0E7B
 #define ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID 0xF1508490, 0xFCC24BB9, 0xA9F277B3, 0x1AF766F0
 #define ANIM_MESH_OBJECT_TRANSFORM_PROVIDER_GUID 0x1073C0C5, 0xB981F6FD, 0xBF41B1C2, 0xC4BA0C50
 
-inline void StoreCompressedBoneTransform(FCompressedBoneTransform* CompressedTransform, const FMatrix44f& Transform)
+inline void StoreCompressedBoneTransform(FCompressedBoneTransform& CompressedTransform, const FMatrix44f& Transform)
 {
 #if USE_COMPRESSED_BONE_TRANSFORM
 	//TODO: Optimize
-	*(FVector3f*)&CompressedTransform->Data[0] = Transform.GetOrigin();
+	*(FVector3f*)&CompressedTransform.Data[0] = Transform.GetOrigin();
 
 	float Tmp[8] = { Transform.M[0][0], Transform.M[0][1], Transform.M[0][2], Transform.M[1][0],
 					 Transform.M[1][1], Transform.M[1][2], Transform.M[2][0], Transform.M[2][1] };
 
-	uint16* Ptr = (uint16*)&CompressedTransform->Data[3];
+	uint16* Ptr = (uint16*)&CompressedTransform.Data[3];
 
 	FPlatformMath::VectorStoreHalf(&Ptr[0], &Tmp[0]);
 	FPlatformMath::VectorStoreHalf(&Ptr[4], &Tmp[4]);
 	FPlatformMath::StoreHalf(&Ptr[8], Transform.M[2][2]);
 	Ptr[9] = 0;
 #else
-	Transform.To3x4MatrixTranspose((float*)CompressedTransform);
+	Transform.To3x4MatrixTranspose((float*)&CompressedTransform);
 #endif
+}
+
+inline void StoreCompressedBoneTransform(FCompressedBoneTransform* CompressedTransform, const FMatrix44f& Transform)
+{
+	StoreCompressedBoneTransform(*CompressedTransform, Transform);
 }
 
 inline void StoreCompressedBoneTransform(FCompressedBoneTransform& CompressedTransform, const FMatrix3x4& Transform)

@@ -103,6 +103,7 @@
 #include "Animation/AnimBank.h"
 #include "Skinning/AnimBankTransformProvider.h"
 #include "Skinning/AnimRuntimeTransformProvider.h"
+#include "Skinning/AnimSequenceTransformProvider.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "PathTracing.h"
 
@@ -2767,6 +2768,11 @@ IAnimBankTransformProvider* FScene::GetAnimBankTransformProvider()
 IAnimRuntimeTransformProvider* FScene::GetAnimRuntimeTransformProvider()
 {
 	return SceneExtensions.GetExtensionPtr<FAnimRuntimeTransformProvider>();
+}
+
+IAnimSequenceTransformProvider* FScene::GetAnimSequenceTransformProvider()
+{
+	return SceneExtensions.GetExtensionPtr<FAnimSequenceTransformProvider>();
 }
 
 void FScene::GetLightIESAtlasSlot(const FLightSceneProxy* Proxy, FLightRenderParameters* Out)
@@ -6850,6 +6856,7 @@ public:
 
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() { return nullptr; }
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() { return nullptr; }
+	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() { return nullptr; }
 
 	virtual void AddHairStrands(FHairStrandsInstance* Proxy) override {}
 	virtual void RemoveHairStrands(FHairStrandsInstance* Proxy) override {}

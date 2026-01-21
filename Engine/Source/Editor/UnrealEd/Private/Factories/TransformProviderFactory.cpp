@@ -8,6 +8,8 @@
 #include "Styling/AppStyle.h"
 #include "Animation/Skeleton.h"
 #include "Animation/TransformProviderData.h"
+#include "Animation/AnimSequenceTransformProviderData.h"
+#include "Animation/AnimRuntimeTransformProviderData.h"
 #include "Editor.h"
 
 #include "ClassViewerModule.h"
@@ -47,6 +49,9 @@ public:
 	/** All children of these classes will be included unless filtered out by another setting. */
 	TSet< const UClass* > AllowedChildrenOfClasses;
 
+	/** Classes that are explicitly disallowed from being selected. */
+	TSet<const UClass*> DisallowedClasses;
+
 	/** Disallowed class flags. */
 	EClassFlags DisallowedClassFlags;
 
@@ -56,6 +61,7 @@ public:
 	virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
 	{
 		const bool bAllowed = !InClass->HasAnyClassFlags(DisallowedClassFlags)
+			&& !DisallowedClasses.Contains(InClass)
 			&& InClass->CanCreateAssetOfClass()
 			&& InFilterFuncs->IfInChildOfClassesSet(AllowedChildrenOfClasses, InClass) != EFilterReturn::Failed;
 
@@ -99,6 +105,8 @@ bool UTransformProviderDataFactory::ConfigureProperties()
 
 	Filter->DisallowedClassFlags = CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists;
 	Filter->AllowedChildrenOfClasses.Add(UTransformProviderData::StaticClass());
+	Filter->DisallowedClasses.Add(UAnimSequenceTransformProviderDataInstance::StaticClass());
+	Filter->DisallowedClasses.Add(UAnimRuntimeTransformProviderData::StaticClass());
 
 	const FText TitleText = LOCTEXT("CreateTransformProviderDataOptions", "Pick Transform Provider Data Class");
 	UClass* ChosenClass = nullptr;

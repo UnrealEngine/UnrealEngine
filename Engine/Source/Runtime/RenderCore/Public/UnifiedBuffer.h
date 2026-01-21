@@ -463,6 +463,11 @@ public:
 		CommandListFunctions.Emplace(MoveTemp(InFunction));
 	}
 
+	void AddPrerequisiteTask(const UE::Tasks::FTask& Task)
+	{
+		PrerequisiteTasks.Emplace(Task);
+	}
+
 	RENDERCORE_API UE::Tasks::FTask Execute(FRDGBuilder& GraphBuilder);
 
 private:
@@ -483,6 +488,7 @@ private:
 
 	TArray<FPass, SceneRenderingAllocator> Passes;
 	TArray<FCommandListFunction, SceneRenderingAllocator> CommandListFunctions;
+	TArray<UE::Tasks::FTask, SceneRenderingAllocator> PrerequisiteTasks;
 	uint32 MaxBytes = 0;
 
 	RDG_FRIEND_ALLOCATOR_FRIEND(FRDGScatterUploadBuilder);

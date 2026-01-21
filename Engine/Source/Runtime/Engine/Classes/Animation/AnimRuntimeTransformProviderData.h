@@ -83,10 +83,10 @@ inline FArchive& operator <<(FArchive& Ar, FAnimRuntimeTrackData& Data)
 
 using FAnimRuntimeTrackPool = TAnimTrackPool<FAnimRuntimeTrackData>;
 
-class FAnimRuntimeRenderData
+class FAnimRuntimeTransformProviderRenderData
 {
 public:
-	ENGINE_API ~FAnimRuntimeRenderData();
+	ENGINE_API ~FAnimRuntimeTransformProviderRenderData();
 
 private:
 	void Patch(FAnimRuntimeTrackPool::FPatch&& Patch);
@@ -117,7 +117,7 @@ struct FAnimRuntimeTrackAllocation
 
 class FAnimRuntimeTransformProviderProxy : public FTransformProviderRenderProxy
 {
-	FAnimRuntimeTransformProviderProxy(FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, FAnimRuntimeRenderData& InRenderData)
+	FAnimRuntimeTransformProviderProxy(FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, FAnimRuntimeTransformProviderRenderData& InRenderData)
 		: SceneExtensionProxy(InSceneExtensionProxy)
 		, RenderData(InRenderData)
 		, Tracks(InRenderData.Tracks)
@@ -139,7 +139,7 @@ public:
 
 private:
 	FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy = nullptr;
-	FAnimRuntimeRenderData& RenderData;
+	FAnimRuntimeTransformProviderRenderData& RenderData;
 	FAnimRuntimeTrackPool& Tracks;
 	IAnimRuntimeTransformProvider* AnimRuntimeTransformProvider = nullptr;
 
@@ -207,7 +207,7 @@ private:
 	int32 NumTransforms = 0;
 	int32 NumPoolInstances = 0;
 	FAnimRuntimeTrackPool Tracks;
-	TUniquePtr<FAnimRuntimeRenderData> RenderData{ new FAnimRuntimeRenderData };
+	TUniquePtr<FAnimRuntimeTransformProviderRenderData> RenderData{ new FAnimRuntimeTransformProviderRenderData };
 	TIntrusiveDoubleLinkedList<FAnimRuntimeTrackTransformData> FreeList;
 	UE::FMutex SubmitChangesMutex;
 };

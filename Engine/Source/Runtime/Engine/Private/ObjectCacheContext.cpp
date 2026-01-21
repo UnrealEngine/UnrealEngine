@@ -895,7 +895,10 @@ TObjectCacheIterator<UInstancedSkinnedMeshComponent> FObjectCacheContext::GetIns
 {
 	return InstancedSkinnedMeshCache.Get<TObjectIterator<UInstancedSkinnedMeshComponent>>(InTransformProvider,
 		[](UInstancedSkinnedMeshComponent* Component) { return 1; },
-		[](UInstancedSkinnedMeshComponent* Component, int32) { return Component->GetTransformProvider(); });
+		[](UInstancedSkinnedMeshComponent* Component, int32) -> UTransformProviderData* {
+			UTransformProviderData* Provider = Component->GetTransformProvider();
+			return Provider ? Provider->GetRootTransformProvider() : nullptr;
+		});
 }
 
 TObjectCacheIterator<UMaterialInterface> FObjectCacheContext::GetUsedMaterials(IPrimitiveComponent* Component)

@@ -14,6 +14,34 @@ template <typename DataType>
 class TAnimTrackPool
 {
 public:
+	TAnimTrackPool() = default;
+	TAnimTrackPool(const TAnimTrackPool&) = default;
+	TAnimTrackPool(TAnimTrackPool&&) = default;
+	TAnimTrackPool& operator=(const TAnimTrackPool&) = default;
+	TAnimTrackPool& operator=(TAnimTrackPool&&) = default;
+
+	template<typename SourceTrackDataType>
+	TAnimTrackPool& operator=(const TAnimTrackPool<SourceTrackDataType>& Other)
+	{
+		const int32 NumTracks = Other.GetNumTracks();
+
+		Datas.SetNum(NumTracks);
+		ActiveBits.Init(false, NumTracks);
+		DirtyBits.Init(false, NumTracks);
+		NumActiveTracks = Other.GetNumActiveTracks();
+
+		for (int32 Index = 0; Index < NumTracks; ++Index)
+		{
+			if (Other.IsActiveIndex(Index))
+			{
+				Datas[Index] = Other.GetData(Index);
+				ActiveBits[Index] = true;
+			}
+		}
+
+		return *this;
+	}
+
 	class FPatch
 	{
 	public:
@@ -22,7 +50,6 @@ public:
 			return NumTracks;
 		}
 
-	private:
 		struct FActivateOp
 		{
 			FActivateOp(int32 InIndex, const DataType& InData)
@@ -47,8 +74,6 @@ public:
 		int32 NumActiveTracks;
 		TArray<FActivateOp, FConcurrentLinearArrayAllocator> ActivateOps;
 		TArray<FDeactivateOp, FConcurrentLinearArrayAllocator> DeactivateOps;
-
-		friend class TAnimTrackPool;
 	};
 
 	void Reserve(int32 Num)
@@ -101,8 +126,31 @@ public:
 		}
 		return false;
 	}
+	
+	struct FDefaultDeactivate
+	{
+		void operator()(DataType&) const
+		{
+		}
+	};
+	
+	struct FDefaultAssign
+	{
+		void operator()(DataType& Out, const DataType& In) const
+		{
+			Out = In;
+		}
+	};
 
-	FPatch Finalize()
+	struct FDefaultReset
+	{
+		void operator()(DataType& InOut) const
+		{
+		}
+	};
+
+	template <typename ResetFunctionType = FDefaultReset>
+	FPatch Finalize(ResetFunctionType ResetFunction = FDefaultReset())
 	{
 		FPatch Patch;
 		Patch.NumTracks = Datas.Num();
@@ -116,6 +164,7 @@ public:
 			if (ActiveBits[Index])
 			{
 				Patch.ActivateOps.Emplace(Index, Datas[Index]);
+				ResetFunction(Datas[Index]);
 			}
 			else
 			{
@@ -127,44 +176,32 @@ public:
 		return Patch;
 	}
 
-	struct FDefaultAssign
-	{
-		void operator()(DataType& Out, const DataType& In) const
-		{
-			Out = In;
-		}
-	};
-
-	struct FDefaultDeactivate
-	{
-		void operator()(DataType&) const
-		{
-		}
-	};
-
-	template <typename AssignFunctionType = FDefaultAssign, typename DeactivateFunctionType = FDefaultDeactivate>
+	template <typename SourceTrackData, typename AssignFunctionType = FDefaultAssign, typename DeactivateFunctionType = FDefaultDeactivate>
 	void Patch(
-		FPatch&& Patch,
+		typename TAnimTrackPool<SourceTrackData>::FPatch&& Patch,
 		AssignFunctionType AssignFunction = FDefaultAssign{},
 		DeactivateFunctionType DeactivateFunction = FDefaultDeactivate{})
 	{
+		using FSourcePatch = typename TAnimTrackPool<SourceTrackData>::FPatch;
+
 		Datas.SetNum(Patch.NumTracks);
 		ActiveBits.SetNum(Patch.NumTracks, false);
 		DirtyBits.SetNum(Patch.NumTracks, false);
 		NumActiveTracks = Patch.NumActiveTracks;
 
-		for (typename FPatch::FDeactivateOp Op : Patch.DeactivateOps)
+		for (typename FSourcePatch::FDeactivateOp Op : Patch.DeactivateOps)
 		{
 			DeactivateFunction(Datas[Op.Index]);
 			ActiveBits[Op.Index] = false;
 			SetDirty(Op.Index);
 		}
 
-		for (const typename FPatch::FActivateOp& Op : Patch.ActivateOps)
+		for (const typename FSourcePatch::FActivateOp& Op : Patch.ActivateOps)
 		{
-			ActiveBits[Op.Index] = true;
-			AssignFunction(Datas[Op.Index], Op.Data);
+			auto Bit = ActiveBits[Op.Index];
+			AssignFunction(Datas[Op.Index], Op.Data, Bit);
 			SetDirty(Op.Index);
+			Bit = true;
 		}
 	}
 

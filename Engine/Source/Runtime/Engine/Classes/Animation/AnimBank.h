@@ -14,7 +14,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "AnimTrackPool.h"
-
+#include "AnimSequenceTransformProviderData.h"
 #include "AnimBank.generated.h"
 
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogAnimBank, Log, All);
@@ -550,63 +550,6 @@ public:
 	TSoftObjectPtr<class UTransformProviderData> TransformProvider;
 };
 
-UENUM(BlueprintType)
-enum class EAnimBankTrackLoopMode : uint8
-{
-	// The behavior is unchanged from the sequence default.
-	Auto,
-
-	// Looping is forced for the current track.
-	Loop,
-
-	// Clamp is forced for the current track.
-	Clamp
-};
-
-USTRUCT(BlueprintType)
-struct FAnimBankTrackAutoPlayData
-{
-	GENERATED_USTRUCT_BODY()
-
-	// The anim bank item index to play.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	int32 ItemIndex = 0;
-
-	// The starting time position to begin play.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	float Position = 0.0f;
-
-	// The rate multiplier to play the animation.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	float PlayRate = 1.0f;
-
-	// The mode to control looping behavior.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	EAnimBankTrackLoopMode LoopMode = EAnimBankTrackLoopMode::Auto;
-};
-
-USTRUCT(BlueprintType)
-struct FAnimBankTrackManualData
-{
-	GENERATED_USTRUCT_BODY()
-
-	// The anim bank item index to play.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	int32 ItemIndex = 0;
-
-	// The time position so sample in the sequence.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	float Position = 0.0f;
-
-	// Whether to apply the previous position when updating the animation. When false, the previous position is derived from the last frame.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	uint32 bHasPreviousPosition : 1 = 0;
-
-	// A time position to update previous frame transforms.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (EditCondition = "bHasPreviousPosition", EditConditionHides))
-	float PreviousPosition = 0.0f;
-};
-
 class FAnimBankTransformProviderProxy;
 class UAnimBankDataInstance;
 
@@ -616,10 +559,10 @@ public:
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 	// AutoPlay
 
-	static FAnimBankTrackPackedData Pack(FAnimBankTrackAutoPlayData AutoPlayData)
+	static FAnimBankTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData)
 	{
 		FAnimBankTrackPackedData Data;
-		Data.ItemIndex            = AutoPlayData.ItemIndex;
+		Data.ItemIndex            = AutoPlayData.SequenceIndex;
 		Data.bAutoPlay            = 1;
 		Data.LoopMode             = static_cast<uint32>(AutoPlayData.LoopMode);
 		Data.bHasPreviousPosition = true;
@@ -634,25 +577,25 @@ public:
 		return bAutoPlay;
 	}
 
-	FAnimBankTrackAutoPlayData UnpackAutoPlay() const
+	FAnimSequenceTrackAutoPlayData UnpackAutoPlay() const
 	{
 		check(IsAutoPlay());
 
-		FAnimBankTrackAutoPlayData Data;
-		Data.ItemIndex = ItemIndex;
+		FAnimSequenceTrackAutoPlayData Data;
+		Data.SequenceIndex = ItemIndex;
 		Data.Position  = Position;
 		Data.PlayRate  = PlayRate;
-		Data.LoopMode  = static_cast<EAnimBankTrackLoopMode>(LoopMode);
+		Data.LoopMode  = static_cast<EAnimSequenceTrackLoopMode>(LoopMode);
 		return Data;
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 	// Manual
 
-	static FAnimBankTrackPackedData Pack(FAnimBankTrackManualData ManualData)
+	static FAnimBankTrackPackedData Pack(FAnimSequenceTrackManualData ManualData)
 	{
 		FAnimBankTrackPackedData Data;
-		Data.ItemIndex            = ManualData.ItemIndex;
+		Data.ItemIndex            = ManualData.SequenceIndex;
 		Data.bAutoPlay            = 0;
 		Data.LoopMode             = 0;
 		Data.bHasPreviousPosition = ManualData.bHasPreviousPosition;
@@ -667,12 +610,12 @@ public:
 		return !bAutoPlay;
 	}
 
-	FAnimBankTrackManualData UnpackManual() const
+	FAnimSequenceTrackManualData UnpackManual() const
 	{
 		check(IsManual());
 
-		FAnimBankTrackManualData Data;
-		Data.ItemIndex            = ItemIndex;
+		FAnimSequenceTrackManualData Data;
+		Data.SequenceIndex        = ItemIndex;
 		Data.Position             = Position;
 		Data.PreviousPosition     = PreviousPosition;
 		Data.bHasPreviousPosition = bHasPreviousPosition;
@@ -701,9 +644,9 @@ public:
 		return bHasPreviousPosition;
 	}
 
-	EAnimBankTrackLoopMode GetLoopMode() const
+	EAnimSequenceTrackLoopMode GetLoopMode() const
 	{
-		return static_cast<EAnimBankTrackLoopMode>(LoopMode);
+		return static_cast<EAnimSequenceTrackLoopMode>(LoopMode);
 	}
 
 	ENGINE_API void Update(float SequenceLength, bool bLooping, float DeltaTime);
@@ -827,72 +770,6 @@ public:
 
 protected:
 	bool IsAnimBankValid(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const;
-};
-
-UCLASS(config=Engine, hidecategories=Object, MinimalAPI, BlueprintType, Within=InstancedSkinnedMeshComponent)
-class UAnimBankDataInstance : public UAnimBankData
-{
-	GENERATED_BODY()
-
-public:
-	virtual bool IsEnabled() const override;
-	virtual uint32 GetUniqueAnimationCount() const override;
-	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
-	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const override;
-	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
-	virtual void BeginDestroy() override;
-	virtual void Serialize(FArchive& Ar) override;
-
-public:
-	// Copies items from this anim bank to create a new anim bank instance.
-	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
-	static ENGINE_API UAnimBankDataInstance* CreateAnimBankDataInstance(UAnimBankData* AnimBank, UInstancedSkinnedMeshComponent* Owner);
-
-	// Allocates a new track with auto play data, or -1 if the track allocation failed.
-	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
-	ENGINE_API int32 AllocateAutoPlayTrack(const FAnimBankTrackAutoPlayData& Data);
-
-	// Allocates a new track with manual play data, or -1 if the track allocation failed.
-	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
-	ENGINE_API int32 AllocateManualTrack(const FAnimBankTrackManualData& Data);
-
-	// Updates a track with auto play data. Returns whether the update succeeded.
-	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
-	ENGINE_API bool UpdateAutoPlayTrack(int32 TrackIndex, const FAnimBankTrackAutoPlayData& Data);
-
-	// Updates a track with manual data. Returns whether the update succeeded.
-	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
-	ENGINE_API bool UpdateManualTrack(int32 TrackIndex, const FAnimBankTrackManualData& Data);
-
-	// Deallocates a track. Returns whether the deallocation succeeded.
-	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
-	ENGINE_API bool DeallocateTrack(int32 TrackIndex);
-
-	// Submits all pending changes to rendering.
-	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
-	ENGINE_API virtual void SubmitChanges() override;
-
-private:
-	void InitRenderData();
-	void InitSequences();
-
-	struct FSequence
-	{
-		FSequence(float InPlayLength, bool bInLooping)
-			: PlayLength(InPlayLength)
-			, bLooping(bInLooping)
-		{}
-
-		float PlayLength;
-		bool bLooping;
-	};
-
-	FAnimBankTrackPool Tracks;
-	TArray<FSequence> Sequences;
-	TUniquePtr<FAnimBankRenderData> RenderData{ new FAnimBankRenderData };
-	UE::FMutex SubmitChangesMutex;
-
-	friend class UAnimBankData;
 };
 
 namespace UE::AnimBank

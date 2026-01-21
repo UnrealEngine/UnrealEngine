@@ -3513,6 +3513,7 @@ public:
 
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() override;
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() override;
+	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() override;
 
 	virtual void SetPhysicsField(class FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy) override;
 	virtual void ResetPhysicsField() override;

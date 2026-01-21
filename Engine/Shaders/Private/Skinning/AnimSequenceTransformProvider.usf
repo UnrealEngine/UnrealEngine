@@ -1,0 +1,298 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/SceneData.ush"
+#include "/Engine/Private/BoneTransform.ush"
+#include "/Engine/Private/Visualization.ush"
+#include "/Engine/Private/Skinning/SkinningDataDecode.ush"
+#include "/Engine/Shared/SkinningDefinitions.h"
+
+ByteAddressBuffer RetargetingDataBuffer;
+ByteAddressBuffer SequenceTransformBuffer;
+ByteAddressBuffer EvaluateBlockHeaderBuffer;
+RWByteAddressBuffer LocalSpaceTransformBufferUAV;
+
+#define RETARGET_MODE_ANIMATION 0
+#define RETARGET_MODE_SKELETON 1
+#define RETARGET_MODE_ANIMATION_SCALED 2
+#define RETARGET_MODE_ANIMATION_RELATIVE 3
+#define RETARGET_MODE_ORIENT_AND_SCALE 4
+
+FBoneRetargetingData LoadBoneRetargetingData(ByteAddressBuffer Buffer, uint BaseOffset, uint Index)
+{
+	uint Offset = BaseOffset + Index * (uint)sizeof(FBoneRetargetingData);
+
+	return Buffer.Load<FBoneRetargetingData>(Offset);
+}
+
+FBoneTransformWithScale LoadBoneTransformWithScale(ByteAddressBuffer Buffer, uint BaseOffset, uint Index)
+{
+	uint Offset = BaseOffset + Index * (uint)sizeof(FBoneTransformWithScale);
+
+	FBoneTransformWithScale Output;
+	Output.Rotation       = Buffer.Load<float4>(Offset);
+	float4 LocationScaleX = Buffer.Load<float4>(Offset + 16);
+	float2 ScaleYZ        = Buffer.Load<float2>(Offset + 32);
+
+	Output.Location = LocationScaleX.xyz;
+	Output.Scale = float3(LocationScaleX.w, ScaleYZ);
+	return Output;
+}
+
+void StoreBoneTransformWithScale(RWByteAddressBuffer Buffer, uint BaseOffset, uint Index, FBoneTransformWithScale Transform)
+{
+	uint Offset = BaseOffset + Index * (uint)sizeof(FBoneTransformWithScale);
+
+	Buffer.Store<float4>(Offset, Transform.Rotation);
+	Buffer.Store<float4>(Offset + 16, float4(Transform.Location, Transform.Scale.x));
+	Buffer.Store<float2>(Offset + 32, Transform.Scale.yz);
+}
+
+FBoneTransformWithScale EvaluateAndRetargetBone(
+	uint MeshBoneIndex,
+	uint SequenceTransformBufferOffset,
+	uint RetargetingTransformBufferOffset,
+	uint RetargetingDataBufferOffset,
+	uint KeyIndex0,
+	uint KeyIndex1,
+	float Alpha,
+	uint NumAnimBones)
+{
+	FBoneRetargetingData RetargetingData = LoadBoneRetargetingData(RetargetingDataBuffer, RetargetingDataBufferOffset, MeshBoneIndex);
+
+	const uint RetargetingTransformIndex = MeshBoneIndex * (RetargetingData.bRequiresRefPoseRetarget ? 2 : 1);
+	const bool bIsRootBone               = MeshBoneIndex == 0;
+
+	FBoneTransformWithScale RetargetingTransform = LoadBoneTransformWithScale(SequenceTransformBuffer, RetargetingTransformBufferOffset, RetargetingTransformIndex);
+
+	if (RetargetingData.AnimBoneIndex == BONE_RETARGETING_DATA_INVALID_BONE_INDEX)
+	{
+		// When the anim bone doesn't exist the ref pose is stored in the retargeting transform.
+		return RetargetingTransform;
+	}
+
+	const uint KeyIndexA = RetargetingData.AnimBoneIndex + KeyIndex0 * NumAnimBones;
+	const uint KeyIndexB = RetargetingData.AnimBoneIndex + KeyIndex1 * NumAnimBones;
+
+	FBoneTransformWithScale MeshLocalTransformA    = LoadBoneTransformWithScale(SequenceTransformBuffer, SequenceTransformBufferOffset, KeyIndexA);
+	FBoneTransformWithScale MeshLocalTransformB    = LoadBoneTransformWithScale(SequenceTransformBuffer, SequenceTransformBufferOffset, KeyIndexB);
+	FBoneTransformWithScale MeshLocalAnimTransform = BlendBoneTransformsWithScale(MeshLocalTransformA, MeshLocalTransformB, Alpha);
+
+	if (RetargetingData.bRequiresRefPoseRetarget && !bIsRootBone)
+	{
+		FBoneTransformWithScale RefPoseData = LoadBoneTransformWithScale(SequenceTransformBuffer, RetargetingTransformBufferOffset, RetargetingTransformIndex + 1);
+
+		// Unpack Q0 from Rotation
+		FQuat Q0 = FQuat(RefPoseData.Rotation[0], RefPoseData.Rotation[1], RefPoseData.Rotation[2], RefPoseData.Rotation[3]);
+
+		// Unpack Q1 from Location.xyz + Scale.x
+		FQuat Q1 = FQuat(RefPoseData.Location.x, RefPoseData.Location.y, RefPoseData.Location.z, RefPoseData.Scale.x);
+
+		MeshLocalAnimTransform.Rotation = QuatNormalize(QuatMultiply(QuatMultiply(Q0, MeshLocalAnimTransform.Rotation), Q1));
+
+		if (RetargetingData.RetargetMode != RETARGET_MODE_SKELETON)
+		{
+			MeshLocalAnimTransform.Location = QuatRotateVector(Q0, MeshLocalAnimTransform.Location);
+		}
+	}
+
+	switch (RetargetingData.RetargetMode)
+	{
+		case RETARGET_MODE_ANIMATION:
+			break;
+
+		case RETARGET_MODE_SKELETON:
+			MeshLocalAnimTransform.Location = RetargetingTransform.Location;
+			if (bIsRootBone)
+			{
+				MeshLocalAnimTransform.Rotation = RetargetingTransform.Rotation;
+			}
+			break;
+
+		case RETARGET_MODE_ANIMATION_RELATIVE:
+			MeshLocalAnimTransform.Rotation = QuatNormalize(QuatMultiply(MeshLocalAnimTransform.Rotation, RetargetingTransform.Rotation));
+			MeshLocalAnimTransform.Location += RetargetingTransform.Location;
+			MeshLocalAnimTransform.Scale *= RetargetingTransform.Scale;
+			break;
+
+		case RETARGET_MODE_ANIMATION_SCALED:
+			MeshLocalAnimTransform.Location *= RetargetingTransform.Scale;
+			break;
+
+		case RETARGET_MODE_ORIENT_AND_SCALE:
+			MeshLocalAnimTransform.Location = QuatRotateVector(RetargetingTransform.Rotation, MeshLocalAnimTransform.Location) * RetargetingTransform.Scale.x;
+			break;
+	}
+
+	return MeshLocalAnimTransform;
+}
+
+[numthreads(BONES_PER_GROUP, 1, 1)]
+void EvaluateAnimSequenceCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint BoneBlock          = GroupId.x;
+	const uint LocalMeshBoneIndex = GroupIndex;
+
+	const FEvaluateAnimSequenceBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateAnimSequenceBlockHeader>(BoneBlock * uint(sizeof(FEvaluateAnimSequenceBlockHeader)));
+
+	if (LocalMeshBoneIndex >= BlockHeader.BlockTransformCount)
+	{
+		return;
+	}
+
+	const uint MeshBoneIndex = LocalMeshBoneIndex + (BlockHeader.BlockLocalIndex * BONES_PER_GROUP);
+
+	FBoneTransformWithScale MeshLocalAnimTransform = EvaluateAndRetargetBone(
+		MeshBoneIndex,
+		BlockHeader.SequenceTransformBufferOffset,
+		BlockHeader.RetargetingTransformBufferOffset,
+		BlockHeader.RetargetingDataBufferOffset,
+		BlockHeader.KeyIndex0,
+		BlockHeader.KeyIndex1,
+		BlockHeader.Alpha,
+		BlockHeader.NumAnimBones);
+
+	StoreBoneTransformWithScale(LocalSpaceTransformBufferUAV, BlockHeader.DstTransformBufferOffset, MeshBoneIndex, MeshLocalAnimTransform);
+}
+
+[numthreads(BONES_PER_GROUP, 1, 1)]
+void EvaluateAnimSequenceBlendCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint BoneBlock          = GroupId.x;
+	const uint LocalMeshBoneIndex = GroupIndex;
+
+	const FEvaluateAnimSequenceBlendBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateAnimSequenceBlendBlockHeader>(BoneBlock * uint(sizeof(FEvaluateAnimSequenceBlendBlockHeader)));
+
+	if (LocalMeshBoneIndex >= BlockHeader.BlockTransformCount)
+	{
+		return;
+	}
+
+	const uint MeshBoneIndex = LocalMeshBoneIndex + (BlockHeader.BlockLocalIndex * BONES_PER_GROUP);
+
+	FBoneTransformWithScale SourceMeshLocalAnimTransform = EvaluateAndRetargetBone(
+		MeshBoneIndex,
+		BlockHeader.SourceSequenceTransformBufferOffset,
+		BlockHeader.SourceRetargetingTransformBufferOffset,
+		BlockHeader.SourceRetargetingDataBufferOffset,
+		BlockHeader.SourceKeyIndex0,
+		BlockHeader.SourceKeyIndex1,
+		BlockHeader.SourceAlpha,
+		BlockHeader.SourceNumAnimBones);
+
+	FBoneTransformWithScale TargetMeshLocalAnimTransform = EvaluateAndRetargetBone(
+		MeshBoneIndex,
+		BlockHeader.TargetSequenceTransformBufferOffset,
+		BlockHeader.TargetRetargetingTransformBufferOffset,
+		BlockHeader.TargetRetargetingDataBufferOffset,
+		BlockHeader.TargetKeyIndex0,
+		BlockHeader.TargetKeyIndex1,
+		BlockHeader.TargetAlpha,
+		BlockHeader.TargetNumAnimBones);
+
+	FBoneTransformWithScale MeshLocalAnimTransform = BlendBoneTransformsWithScale(SourceMeshLocalAnimTransform, TargetMeshLocalAnimTransform, BlockHeader.BlendWeight);
+
+	StoreBoneTransformWithScale(LocalSpaceTransformBufferUAV, BlockHeader.DstTransformBufferOffset, MeshBoneIndex, MeshLocalAnimTransform);
+}
+
+ByteAddressBuffer LocalSpaceTransformBuffer;
+ByteAddressBuffer ConcatenateBlockHeaderBuffer;
+ByteAddressBuffer LeafBonePathBuffer;
+RWByteAddressBuffer GlobalSpaceTransformBufferUAV;
+
+groupshared FConcatenateBlockHeader SharedConcatenateBlockHeader;
+
+[numthreads(BONES_PER_GROUP, 1, 1)]
+void ConcatenateLocalToGlobalCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint BlockIndex         = GroupId.x;
+	const uint LocalLeafBoneIndex = GroupIndex;
+	const uint PathElementSize    = 4;
+
+	FConcatenateBlockHeader BlockHeader = ConcatenateBlockHeaderBuffer.Load<FConcatenateBlockHeader>(GroupId.x * uint(sizeof(FConcatenateBlockHeader)));
+
+	if (LocalLeafBoneIndex >= BlockHeader.BlockLeafBoneCount)
+	{
+		return;
+	}
+
+	const uint LeafBoneIndex = LocalLeafBoneIndex + (BlockHeader.BlockLocalIndex * BONES_PER_GROUP);
+
+	// Load relative offset from offset table, then add base to get absolute offset
+	const uint RelativePathHeaderOffset = LeafBonePathBuffer.Load<uint>(BlockHeader.LeafBonePathBufferOffset + LeafBoneIndex * PathElementSize);
+	const uint PathHeaderOffset = BlockHeader.LeafBonePathBufferOffset + RelativePathHeaderOffset;
+
+	FLeafBonePathHeader PathHeader = LeafBonePathBuffer.Load<FLeafBonePathHeader>(PathHeaderOffset);
+	FBoneTransformWithScale ParentTransform = LoadBoneTransformWithScale(LocalSpaceTransformBuffer, BlockHeader.TransformBufferOffset, 0);
+
+	if (PathHeader.bIsRootOwned)
+	{
+		StoreBoneTransformWithScale(GlobalSpaceTransformBufferUAV, BlockHeader.TransformBufferOffset, 0, ParentTransform);
+	}
+
+	if (PathHeader.PathDepth > 0)
+	{
+		uint PathNodeOffset = PathHeaderOffset + PathElementSize;
+		FLeafBonePathNode PathNode;
+
+		for (uint PathIndex = 0; PathIndex < PathHeader.PathDepth; ++PathIndex)
+		{
+			PathNode = LeafBonePathBuffer.Load<FLeafBonePathNode>(PathNodeOffset);
+			PathNodeOffset += PathElementSize;
+
+			FBoneTransformWithScale ChildTransform = LoadBoneTransformWithScale(LocalSpaceTransformBuffer, BlockHeader.TransformBufferOffset, PathNode.BoneIndex);
+			ParentTransform = MultiplyBoneTransformWithScale(ChildTransform, ParentTransform);
+
+			if (PathNode.bIsOwned)
+			{
+				StoreBoneTransformWithScale(GlobalSpaceTransformBufferUAV, BlockHeader.TransformBufferOffset, PathNode.BoneIndex, ParentTransform);
+			}
+
+			if (PathNode.bIsLeaf)
+			{
+				break;
+			}
+		}
+	}
+}
+
+ByteAddressBuffer ScatterBlockHeaderBuffer;
+ByteAddressBuffer GlobalSpaceTransformBuffer;
+ByteAddressBuffer BoneMapBuffer;
+FCompressedBoneTransformRWBuffer SkinningTransformBufferUAV;
+
+[numthreads(BONES_PER_GROUP, 1, 1)]
+void ScatterTransformsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint BlockHeaderIndex  = GroupId.x;
+	const uint LocalTransformIndex = GroupIndex;
+
+	const FScatterTransformsBlockHeader BlockHeader = ScatterBlockHeaderBuffer.Load<FScatterTransformsBlockHeader>(BlockHeaderIndex * uint(sizeof(FScatterTransformsBlockHeader)));
+
+	if (LocalTransformIndex >= BlockHeader.BlockTransformCount)
+	{
+		return;
+	}
+
+	const uint TransformIndex = LocalTransformIndex + (BlockHeader.BlockLocalIndex * BONES_PER_GROUP);
+
+	uint MeshBoneIndex = TransformIndex;
+
+	if (BlockHeader.BoneMapOffset != ~0u)
+	{
+		MeshBoneIndex = BoneMapBuffer.Load<uint>(BlockHeader.BoneMapOffset + TransformIndex * uint(sizeof(uint)));
+	}
+
+	FBoneTransformWithScale InvGlobalRefPoseTransform = LoadBoneTransformWithScale(SequenceTransformBuffer, BlockHeader.InvGlobalRefPoseTransformBufferOffset, MeshBoneIndex);
+	FBoneTransformWithScale GlobalSpaceTransform = LoadBoneTransformWithScale(GlobalSpaceTransformBuffer, BlockHeader.SrcTransformBufferOffset, MeshBoneIndex);
+	GlobalSpaceTransform = MultiplyBoneTransformWithScale(InvGlobalRefPoseTransform, GlobalSpaceTransform);
+	float4x3 GlobalSpaceMatrix = (float4x3)MatrixFromBoneTransformWithScale(GlobalSpaceTransform);
+
+	StoreCompressedBoneTransform(SkinningTransformBufferUAV, BlockHeader.DstTransformBufferOffset1, TransformIndex, GlobalSpaceMatrix);
+
+	if (BlockHeader.DstTransformBufferOffset1 != BlockHeader.DstTransformBufferOffset2)
+	{
+		StoreCompressedBoneTransform(SkinningTransformBufferUAV, BlockHeader.DstTransformBufferOffset2, TransformIndex, GlobalSpaceMatrix);
+	}
+}

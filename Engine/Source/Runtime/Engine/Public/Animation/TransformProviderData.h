@@ -81,6 +81,11 @@ public:
 	{
 	}
 
+	virtual UTransformProviderData* GetRootTransformProvider()
+	{
+		return this;
+	}
+
 #if WITH_EDITOR
 	void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 	{

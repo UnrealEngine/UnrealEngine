@@ -16,23 +16,23 @@ inline void TryAddTail(TIntrusiveDoubleLinkedList<FAnimRuntimeTrackTransformData
 	}
 }
 
-FAnimRuntimeRenderData::~FAnimRuntimeRenderData()
+FAnimRuntimeTransformProviderRenderData::~FAnimRuntimeTransformProviderRenderData()
 {
 	check(Proxies.Num() == 0);
 	check(FreeList.IsEmpty());
 }
 
-void FAnimRuntimeRenderData::InsertProxy(FInstancedSkinningSceneExtensionProxy* Proxy)
+void FAnimRuntimeTransformProviderRenderData::InsertProxy(FInstancedSkinningSceneExtensionProxy* Proxy)
 {
 	Proxies.FindOrAdd(Proxy);
 }
 
-void FAnimRuntimeRenderData::RemoveProxy(FInstancedSkinningSceneExtensionProxy* Proxy)
+void FAnimRuntimeTransformProviderRenderData::RemoveProxy(FInstancedSkinningSceneExtensionProxy* Proxy)
 {
 	Proxies.Remove(Proxy);
 }
 
-void FAnimRuntimeRenderData::Patch(FAnimRuntimeTrackPool::FPatch&& Patch)
+void FAnimRuntimeTransformProviderRenderData::Patch(FAnimRuntimeTrackPool::FPatch&& Patch)
 {
 	if (Patch.GetNumTracks() != Tracks.GetNumTracks())
 	{
@@ -44,10 +44,10 @@ void FAnimRuntimeRenderData::Patch(FAnimRuntimeTrackPool::FPatch&& Patch)
 
 	UE::TScopeLock Lock(FreeListMutex);
 
-	Tracks.Patch(
+	Tracks.Patch<FAnimRuntimeTrackData>(
 		MoveTemp(Patch),
 		// Assignment
-		[&] (FAnimRuntimeTrackData& Dst, const FAnimRuntimeTrackData& Src)
+		[&] (FAnimRuntimeTrackData& Dst, const FAnimRuntimeTrackData& Src, bool bWasActive)
 		{
 			// Retire the previous transform data if it's not a duplicate of the current.
 			if (Dst.Current != Dst.Previous)

@@ -386,15 +386,15 @@ void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 {
 	Super::SendRenderInstanceData_Concurrent();
 
+	if (TransformProvider)
+	{
+		TransformProvider->SubmitChanges();
+	}
+
 	// If instance data is entirely GPU driven, don't upload from CPU.
 	if (bIsInstanceDataGPUOnly)
 	{
 		return;
-	}
-
-	if (TransformProvider)
-	{
-		TransformProvider->SubmitChanges();
 	}
 
 	// If the primitive isn't hidden update its instances.
@@ -505,6 +505,8 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 		{
 			return nullptr;
 		}
+
+		TransformProvider->SubmitChanges();
 	}
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)

@@ -148,6 +148,12 @@ protected:
 	friend class FSkinningSceneExtension;
 };
 
+class FInstancedSkinningSceneExtensionProxyUserData
+{
+public:
+	virtual ~FInstancedSkinningSceneExtensionProxyUserData() = default;
+};
+
 class FInstancedSkinningSceneExtensionProxy : public FSkinningSceneExtensionProxy
 {
 public:
@@ -168,7 +174,24 @@ public:
 		return TransformProviderProxy;
 	}
 
+	void SetUserData(FInstancedSkinningSceneExtensionProxyUserData* InUserData)
+	{
+		UserData = InUserData;
+	}
+
+	FInstancedSkinningSceneExtensionProxyUserData* GetUserData() const
+	{
+		return UserData;
+	}
+
+	FInstancedSkinningSceneExtensionProxyUserData& GetUserDataChecked() const
+	{
+		check(UserData);
+		return *UserData;
+	}
+
 protected:
 	FTransformProviderRenderProxy* TransformProviderProxy = nullptr;
+	FInstancedSkinningSceneExtensionProxyUserData* UserData = nullptr;
 	FGuid TransformProviderId;
 };
