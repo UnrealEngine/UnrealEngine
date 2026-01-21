@@ -6334,14 +6334,14 @@ bool DoesCurrentTargetRequireUpgrade(const FString& EditorTargetFileName, FStrin
 
 	InTargetName = Receipt.TargetName;
 	const bool bIsShared = (Receipt.TargetBuildEnvironment == TEXT("Shared"));
-	const bool bIsUpToDate = (Receipt.BuildSettingsVersion == TEXT("V6"));
+	const bool bIsUpToDate = (Receipt.BuildSettingsVersion == TEXT("V7"));
 
 	if (!bIsUpToDate && bIsShared)
 	{
 		UE_LOG(
 			LogInit,
 			Warning,
-			TEXT("Current target requires upgrade to V6, as it is not a unique build environment. File: %s, BuildSettingsVersion: %s, TargetBuildEnvironment: %s"),
+			TEXT("Current target requires upgrade to V7, as it is not a unique build environment. File: %s, BuildSettingsVersion: %s, TargetBuildEnvironment: %s"),
 			*EditorTargetFileName,
 			*Receipt.BuildSettingsVersion,
 			*Receipt.TargetBuildEnvironment
@@ -6614,7 +6614,7 @@ bool FEngineLoop::AppInit( )
 					TEXT("The last build used an outdated BuildSettingsVersion, or the target still requires upgrading."
 						"\n\nPlease upgrade %s.Target.cs:"
 						"\n\n  Update the build settings version (Installed Engine Build & Source Build):"
-						"\n    DefaultBuildSettings = BuildSettingsVersion.V6;"
+						"\n    DefaultBuildSettings = BuildSettingsVersion.V7;"
 						"\n\n  OR"
 						"\n\n  Declare a unique build environment (Source Build only):"
 						"\n    BuildEnvironment = TargetBuildEnvironment.Unique;"
