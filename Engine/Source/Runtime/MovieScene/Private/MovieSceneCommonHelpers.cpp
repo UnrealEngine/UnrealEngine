@@ -109,10 +109,12 @@ bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
 	}
 
 #if WITH_EDITOR
+	bool bHasAnyChannels = false;
 	bool bHasAnyKeyableChannels = false;
 	const FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
 	for (const FMovieSceneChannelEntry& ChannelEntry : ChannelProxy.GetAllEntries())
 	{
+		bHasAnyChannels = true;
 		for (const FMovieSceneChannelMetaData& MetaData : ChannelEntry.GetMetaData())
 		{
 			if (MetaData.bEnabled && MetaData.bCanBeKeyed)
@@ -123,6 +125,12 @@ bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
 		}
 	}
 DoneCheckingChannels:
+
+	if (!bHasAnyChannels)
+	{
+		return true;
+	}
+
 	if (!bHasAnyKeyableChannels)
 	{
 		return false;

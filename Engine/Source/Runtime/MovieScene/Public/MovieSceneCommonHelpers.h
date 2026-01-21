@@ -62,7 +62,9 @@ public:
 	static MOVIESCENE_API FText GetDisplayPathName(const UMovieSceneSection* Section, const FMovieSceneChannel* Channel, const FMovieSceneChannelMetaData& ChannelMetaData);
 
 	/** 
-	 * @return Whether the section is keyable (active, on a track that is not muted, etc 
+	 * @return Whether the section is considered keyable. The section must be active and on a track that is not muted. 
+	 * If there are existing channels, the channels must be active and marked as keyable. A section with no channels is 
+	 * considered keyable.
 	 */
 	static MOVIESCENE_API bool IsSectionKeyable(const UMovieSceneSection*);
 
