@@ -1011,7 +1011,8 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 				{
 					bMorphNeedsUpdate = true;
 				}
-
+			MorphVertexBuffer->SectionIds = DynamicData->SectionIdsUseByActiveMorphTargets;
+			
 				if (bMorphNeedsUpdate)
 				{
 					LOD.MorphVertexBufferPool->SetUpdatedFrameNumber(BoneTransformFrameNumber);
@@ -1543,7 +1544,6 @@ void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmd
 		RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::UAVCompute, RHICmdList.IsAsyncCompute() ? ERHIAccess::SRVCompute : ERHIAccess::SRVMask));
 	}
 
-	MorphVertexBuffer->SectionIds = DynamicData->SectionIdsUseByActiveMorphTargets;
 	MorphVertexBuffer->bNeedsInitialClear = false;
 	MorphVertexBuffer->bHasBeenUpdated = true;
 	bMorphNeedsUpdate = false;
