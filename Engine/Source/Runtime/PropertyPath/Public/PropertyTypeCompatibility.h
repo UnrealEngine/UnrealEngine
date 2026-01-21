@@ -280,6 +280,12 @@ inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FFloatRange>(FPropert
 }
 
 template<>
+inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FDoubleInterval>(FProperty* Property)
+{
+	return IsConcreteTypeCompatibleWithReflectedType_BuiltInStruct<FDoubleInterval>(Property);
+}
+
+template<>
 inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInt32RangeBound>(FProperty* Property)
 {
 	return IsConcreteTypeCompatibleWithReflectedType_BuiltInStruct<FInt32RangeBound>(Property);

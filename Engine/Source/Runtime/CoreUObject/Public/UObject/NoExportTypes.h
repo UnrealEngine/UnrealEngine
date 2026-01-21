@@ -2456,6 +2456,22 @@ struct FFloatInterval
 };
 
 /**
+ * An interval of doubles, defined by inclusive min and max values
+ * @note This is a mirror of TInterval<double>, defined in Interval.h
+ */
+USTRUCT(noexport, BlueprintType)
+struct FDoubleInterval
+{
+	/** Values must be >= Min */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Interval)
+	double Min;
+
+	/** Values must be <= Max */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Interval)
+	double Max;
+};
+
+/**
  * An interval of integers, defined by inclusive min and max values
  * @note This is a mirror of TInterval<int32>, defined in Engine/Source/Runtime/Core/Public/Math/Interval.h
  */

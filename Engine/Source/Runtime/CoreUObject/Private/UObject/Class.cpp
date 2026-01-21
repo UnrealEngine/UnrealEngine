@@ -8063,6 +8063,12 @@ UScriptStruct* TBaseStructure<FFloatInterval>::Get()
 	return ScriptStruct;
 }
 
+UScriptStruct* TBaseStructure<FDoubleInterval>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("DoubleInterval"));
+	return ScriptStruct;
+}
+
 UScriptStruct* TBaseStructure<FInt32Interval>::Get()
 {
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("Int32Interval"));
