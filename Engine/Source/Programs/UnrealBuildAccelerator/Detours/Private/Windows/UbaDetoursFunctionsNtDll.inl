@@ -1471,7 +1471,7 @@ thread_local bool t_ntOpenFileDisallowed;
 NTSTATUS NTAPI Detoured_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, ULONG ShareAccess, ULONG OpenOptions)
 {
 	DETOURED_CALL(NtOpenFile);
-	if (t_ntOpenFileDisallowed)
+	if (t_ntOpenFileDisallowed && !IsKnownSystemFile(ObjectAttributes->ObjectName->Buffer))
 	{
 		DEBUG_LOG_DETOURED(L"NtOpenFile", L"(DISALLOWED)(%.*s) -> STATUS_OBJECT_NAME_NOT_FOUND", ObjectAttributes->ObjectName->Length / 2, ObjectAttributes->ObjectName->Buffer);
 		return STATUS_OBJECT_NAME_NOT_FOUND;

@@ -2367,6 +2367,18 @@ BOOL Detoured_SetFileInformationByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
 
 	if (!isDetouredHandle(hFile))
 	{
+		// DOES NOT EXIST IN WINE 10.7
+		if (g_isRunningWine && FileInformationClass == FileRenameInfoEx)
+		{
+			auto& oldInfo = *(FILE_RENAME_INFO*)lpFileInformation;
+			UBA_ASSERT(oldInfo.Flags == 0x00000001); // FILE_RENAME_REPLACE_IF_EXISTS
+			FILE_RENAME_INFO newInfo = oldInfo;
+			newInfo.ReplaceIfExists = true;
+
+			DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileRenameInfoEx)", uintptr_t(hFile));
+			return True_SetFileInformationByHandle(hFile, FileRenameInfo, &newInfo, dwBufferSize);
+		}
+
 		DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (%u)", uintptr_t(hFile), FileInformationClass);
 		return True_SetFileInformationByHandle(hFile, FileInformationClass, lpFileInformation, dwBufferSize);
 	}
@@ -2924,10 +2936,12 @@ HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags, b
 HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)
 {
 	DETOURED_CALL(LoadLibraryExW);
-	DEBUG_LOG_DETOURED(L"LoadLibraryExW", L"(%ls)", lpLibFileName);
 
 	if (!g_rules->AllowLoadLibrary(lpLibFileName))
+	{
+		DEBUG_LOG_DETOURED(L"LoadLibraryExW", L"SKIPPED (%ls)", lpLibFileName);
 		return 0;
+	}
 
 	if (IsKnownSystemFile(lpLibFileName))
 	{
@@ -2936,8 +2950,10 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 		if (auto lastSeparator = TStrrchr(fileName, PathSeparator))
 			fileName = lastSeparator + 1;
 		DEBUG_LOG_TRUE(L"LoadLibraryExW", L"%ls (%s)", lpLibFileName, fileName);
-		return True_LoadLibraryExW(fileName, hFile, dwFlags);
+		return True_LoadLibraryExW(fileName, hFile, LOAD_LIBRARY_SEARCH_SYSTEM32);
 	}
+
+	DEBUG_LOG_DETOURED(L"LoadLibraryExW", L"(%ls)", lpLibFileName);
 
 	bool mightExist = true;
 	if (HMODULE res = Shared_LoadLibrary(lpLibFileName, hFile, dwFlags, mightExist))

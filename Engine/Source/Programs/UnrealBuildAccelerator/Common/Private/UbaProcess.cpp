@@ -1526,6 +1526,28 @@ namespace uba
 		m_processStats.Add(processStats);
 		m_kernelStats.Add(kernelStats);
 
+		// Transfer child times and clear
+		WaitForChildrenExit();
+
+		for (auto& child : m_childProcesses)
+		{
+			auto& process = *(ProcessImpl*)child.m_process;
+			m_sessionStats.Add(process.m_sessionStats);
+			m_storageStats.Add(process.m_storageStats);
+			m_processStats.Add(process.m_processStats);
+			m_kernelStats.Add(process.m_kernelStats);
+			
+			processStats.Add(process.m_processStats);
+			kernelStats.Add(process.m_kernelStats);
+			
+			process.m_sessionStats = {};
+			process.m_storageStats = {};
+			process.m_processStats = {};
+			process.m_kernelStats = {};
+		}
+		m_childProcesses.clear();
+
+
 		processStats.Write(statsWriter);
 		if (m_runningRemote)
 			m_sessionStats.Write(statsWriter);

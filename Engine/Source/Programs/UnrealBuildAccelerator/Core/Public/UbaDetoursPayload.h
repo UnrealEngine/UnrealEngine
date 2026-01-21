@@ -30,7 +30,7 @@ namespace uba
 		bool readIntermediateFilesCompressed = false;
 		bool reportAllExceptions = false;
 		int uiLanguage = 0;
-		StringBuffer<256> logFile;
+		StringBuffer<512> logFile;
 	};
 
 	static const _GUID DetoursPayloadGuid = __uuidof(DetoursPayload);
