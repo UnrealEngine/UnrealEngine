@@ -37,11 +37,11 @@ struct FKnot
 
 	FKnot()
 		: Value(0.0f)
-		, Multiplicity(1)
+		, Multiplicity(0)
 	{
 	}
 
-	FKnot(float InValue, uint32 InMultiplicity = 1)
+	explicit FKnot(float InValue, uint32 InMultiplicity)
 		: Value(InValue)
 		, Multiplicity(InMultiplicity)
 	{
@@ -455,32 +455,34 @@ public:
 	bool ValidateKnotVector(const TArray<FKnot>& InKnots) const
 	{
 		const int32 RequiredKnots = GetExpectedNumKnots();
+		int32 TotalExpandedKnots = 0;
 
 		// Validate knot multiplicities and calculate total expanded knots  
-		int32 TotalExpandedKnots = 0;
 		for (const FKnot& Knot : InKnots)
 		{
-			if (Knot.Multiplicity == 0)
+			if (!ensureAlwaysMsgf(Knot.Multiplicity > 0,
+								  TEXT("Invalid knot with zero multiplicity.")))
 			{
-				UE_LOG(LogSpline, Warning, TEXT("Invalid knot with zero multiplicity."));
 				return false;
 			}
+
 			TotalExpandedKnots += Knot.Multiplicity;
 		}
 
-		if (TotalExpandedKnots < RequiredKnots)
+		if (!ensureAlwaysMsgf(TotalExpandedKnots >= RequiredKnots,
+							  TEXT("Invalid knot vector size. Need %d knots, got %d."),
+							  RequiredKnots,
+							  TotalExpandedKnots))
 		{
-			UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector size. Need %d knots, got %d."),
-				   RequiredKnots, TotalExpandedKnots);
 			return false;
 		}
 
 		// Verify knot values are non-decreasing (strict comparison, no epsilon)
 		for (int32 i = 1; i < InKnots.Num(); ++i)
 		{
-			if (InKnots[i].Value < InKnots[i - 1].Value)
+			if (!ensureAlwaysMsgf(InKnots[i].Value >= InKnots[i - 1].Value,
+								  TEXT("Invalid knot vector: knot values must be non-decreasing.")))
 			{
-				UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector: knot values must be non-decreasing."));
 				return false;
 			}
 		}
@@ -939,7 +941,7 @@ protected:
 			// For closed loop, generate periodic knot vector based on chord lengths
 			for (int32 i = 0; i < NumKnots; ++i)
 			{
-				PairKnots.Add(FKnot(static_cast<float>(i) * TotalLength / static_cast<float>(n + d)));
+				PairKnots.Add(FKnot(static_cast<float>(i) * TotalLength / static_cast<float>(n + d), 1));
 			}
 		}
 		else if (bClampEnds)
@@ -995,7 +997,7 @@ protected:
 			for (int32 i = 0; i < KnotCount; ++i)
 			{
 				const float Param = static_cast<float>(i) / static_cast<float>(KnotCount - 1);
-				PairKnots.Add(FKnot(Param * TotalLength));
+				PairKnots.Add(FKnot(Param * TotalLength, 1));
 			}
 		}
 		MarkFlatKnotsCacheDirty();
@@ -1047,7 +1049,7 @@ protected:
 			// Generate periodic knot vector using centripetal parameterization
 			for (int32 i = 0; i < NumKnots; ++i)
 			{
-				PairKnots.Add(FKnot(static_cast<float>(i) * TotalLength / static_cast<float>(n + d)));
+				PairKnots.Add(FKnot(static_cast<float>(i) * TotalLength / static_cast<float>(n + d), 1));
 			}
 		}
 		else if (bClampEnds)
@@ -1087,7 +1089,7 @@ protected:
 
 					// Interpolate Knots
 					const float KnotValue = FMath::Lerp(Params[LowIndex], Params[HighIndex], Alpha);
-					PairKnots.Add(FKnot(KnotValue));
+					PairKnots.Add(FKnot(KnotValue, 1));
 				}
 			}
 			// Set the last (Degree+1) knots to 1.0
@@ -1099,7 +1101,7 @@ protected:
 			for (int32 i = 0; i < KnotCount; ++i)
 			{
 				const float Param = static_cast<float>(i) / static_cast<float>(KnotCount - 1);
-				PairKnots.Add(FKnot(Param * TotalLength));
+				PairKnots.Add(FKnot(Param * TotalLength, 1));
 			}
 		}
 		MarkFlatKnotsCacheDirty();

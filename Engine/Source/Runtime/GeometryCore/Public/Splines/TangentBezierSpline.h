@@ -432,7 +432,7 @@ public:
     
 		return Clone;
 	}
-    
+
 	/**
 	 * Replaces all points in the spline with the provided points.
 	 * @param Points - Array of control points to set
@@ -459,7 +459,7 @@ public:
 	 * @return True if the points were successfully added
 	 */
 	bool AppendPoints(const TArray<FTangentBezierControlPoint>& Points, EParameterizationPolicy Policy)
-    {
+     {
         const int32 NumPoints = Points.Num();
         
         // Need at least 2 points to add a valid segment
@@ -595,7 +595,6 @@ public:
     {
 		// Add the anchor
 		int32 NewIndex = InternalSpline.AppendAnchor(AnchorFromControlPoint(Point), Policy);
-
 		if (NewIndex != INDEX_NONE)
 		{
 			// Set tangent mode
@@ -667,13 +666,14 @@ public:
 		{
 			return;
 		}
-    
+
 		// Remove the corresponding tangent mode
-		if (TangentModes.IsValidIndex(Index))
+		if (ensureAlwaysMsgf(TangentModes.IsValidIndex(Index), TEXT("Incorrect number of tangent modes!")))
 		{
 			TangentModes.RemoveAt(Index);
 		}
 
+		// Remove the point
 		InternalSpline.RemoveAnchor(Index);
     
 		// Ensure tangent modes array size matches number of points after removal
@@ -808,7 +808,6 @@ public:
     {
 		return InternalSpline.GetNumAnchorPoints();
     }
-	
 
 	virtual int32 GetNumberOfSegments() const override
 	{
@@ -882,11 +881,6 @@ public:
 
 	virtual FInterval1f GetParameterSpace() const override
 	{
-		if (GetNumPoints() == 1)
-		{
-			return FInterval1f(0.f, 0.f);
-		}
-		
 		return InternalSpline.GetParameterSpace();
 	}
 

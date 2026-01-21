@@ -608,9 +608,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API int32 GetNumberOfSplineSegments() const;
 
-	/** Get the input key (e.g. the time) of the control point of the spline at the specified index. */
+	/** Get the input key of the control point of the spline at the specified index. */
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API float GetInputKeyValueAtSplinePoint(int32 PointIndex) const;
+
+	/** Set the input key of the control point of the spline at the specified index. */
+	UFUNCTION(BlueprintCallable, Category = Spline)
+	ENGINE_API void SetInputKeyValueAtSplinePoint(int32 PointIndex, float InputKey, bool bUpdateSpline = true);
 
 	/** Gets the spline point of the spline at the specified index */
 	UFUNCTION(BlueprintCallable, Category = Spline)

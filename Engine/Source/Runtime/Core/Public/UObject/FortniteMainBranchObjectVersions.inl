@@ -751,5 +751,8 @@ FORTNITE_MAIN_VERSION(CompositePassKeyerSource, 245)
 // OpenColorIO library update to v2.5.1 which transitions from ACES 1.3 to ACES 2.0 defaults
 FORTNITE_MAIN_VERSION(OpenColorIOv251, 246)
 
+// Reparameterize Spline in SplineComponent based on SplineCurves parameterization
+FORTNITE_MAIN_VERSION(SplineComponentReparameterizeOnLoad, 247)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

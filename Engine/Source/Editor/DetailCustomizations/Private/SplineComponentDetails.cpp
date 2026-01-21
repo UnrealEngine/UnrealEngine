@@ -1004,20 +1004,12 @@ bool FSplinePointDetails::CanSetInputKey() const
 		return false;
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bool bUsingSplineCurves = SplineComp->ShouldUseSplineCurves();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	return IsOnePointSelected() && bUsingSplineCurves;
+	return IsOnePointSelected();
 }
 
 void FSplinePointDetails::OnSetInputKey(float NewValue, ETextCommit::Type CommitInfo)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Note: This function strongly assumes that SplineCurves is the authoritative data structure backing the spline component.
-	// I have made this assumption valid by introducing CanSetInputKey() which verifies this by checking with the selected component.
-	// This assumption is necessary because there is no interface on the component which allows us to modify input keys, we must directly write to SplineCurves.
-	
 	TryAcquireDetailsInterface();
 	
 	if ((CommitInfo != ETextCommit::OnEnter && CommitInfo != ETextCommit::OnUserMovedFocus) || !SplineComp || !SplineDetailsInterface)
@@ -1027,13 +1019,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	check(SelectedKeys.Num() == 1);
 	const int32 Index = *SelectedKeys.CreateConstIterator();
-	TArray<FInterpCurvePoint<FVector>>& Positions = SplineComp->GetSplinePointsPosition().Points;
 
-	const int32 NumPoints = Positions.Num();
+	const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
 
 	bool bModifyOtherPoints = false;
-	if ((Index > 0 && NewValue <= Positions[Index - 1].InVal) ||
-		(Index < NumPoints - 1 && NewValue >= Positions[Index + 1].InVal))
+	if ((Index > 0 && NewValue <= SplineComp->GetInputKeyValueAtSplinePoint(Index - 1) ||
+		(Index < NumPoints - 1 && NewValue >= SplineComp->GetInputKeyValueAtSplinePoint(Index + 1))))
 	{
 		const FText Title(LOCTEXT("InputKeyTitle", "Input key out of range"));
 		const FText Message(LOCTEXT("InputKeyMessage", "Spline input keys must be numerically ascending. Would you like to modify other input keys in the spline in order to be able to set this value?"));
@@ -1050,39 +1041,31 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Scope the transaction to only include the value change and none of the derived data changes that might arise from NotifyPropertyModified
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetSplinePointInputKey", "Set spline point input key"));
-		SplineComp->Modify();
 
-		TArray<FInterpCurvePoint<FQuat>>& Rotations = SplineComp->GetSplinePointsRotation().Points;
-		TArray<FInterpCurvePoint<FVector>>& Scales = SplineComp->GetSplinePointsScale().Points;
+		SplineComp->Modify();
 
 		if (bModifyOtherPoints)
 		{
 			// Shuffle the previous or next input keys down or up so the input value remains in sequence
-			if (Index > 0 && NewValue <= Positions[Index - 1].InVal)
+			if (Index > 0 && NewValue <= SplineComp->GetInputKeyValueAtSplinePoint(Index - 1))
 			{
-				float Delta = (NewValue - Positions[Index].InVal);
+				float Delta = (NewValue - SplineComp->GetInputKeyValueAtSplinePoint(Index));
 				for (int32 PrevIndex = 0; PrevIndex < Index; PrevIndex++)
 				{
-					Positions[PrevIndex].InVal += Delta;
-					Rotations[PrevIndex].InVal += Delta;
-					Scales[PrevIndex].InVal += Delta;
+					SplineComp->SetInputKeyValueAtSplinePoint(PrevIndex, SplineComp->GetInputKeyValueAtSplinePoint(PrevIndex) + Delta, false);
 				}
 			}
-			else if (Index < NumPoints - 1 && NewValue >= Positions[Index + 1].InVal)
+			else if (Index < NumPoints - 1 && NewValue >= SplineComp->GetInputKeyValueAtSplinePoint(Index + 1))
 			{
-				float Delta = (NewValue - Positions[Index].InVal);
-				for (int32 NextIndex = Index + 1; NextIndex < NumPoints; NextIndex++)
+				float Delta = (NewValue - SplineComp->GetInputKeyValueAtSplinePoint(Index));
+				for (int32 NextIndex = NumPoints - 1; NextIndex >= Index + 1; NextIndex--)
 				{
-					Positions[NextIndex].InVal += Delta;
-					Rotations[NextIndex].InVal += Delta;
-					Scales[NextIndex].InVal += Delta;
+					SplineComp->SetInputKeyValueAtSplinePoint(NextIndex, SplineComp->GetInputKeyValueAtSplinePoint(NextIndex) + Delta, false);
 				}
 			}
 		}
 
-		Positions[Index].InVal = NewValue;
-		Rotations[Index].InVal = NewValue;
-		Scales[Index].InVal = NewValue;
+		SplineComp->SetInputKeyValueAtSplinePoint(Index, NewValue, false);
 	}
 
 	SplineComp->UpdateSpline();

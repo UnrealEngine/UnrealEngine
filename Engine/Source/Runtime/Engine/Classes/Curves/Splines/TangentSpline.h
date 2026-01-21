@@ -53,11 +53,6 @@ public:
 		return Ar;
 	}
 
-	/**
-	 * Returns the parameter space of FTangentSpline. All public functions taking a parameter are only defined when the provided value is in this interval.
-	 * @return [0, NumSegments] when NumSegment != 0, otherwise undefined (empty interval).
-	 */
-	UE_API UE::Geometry::FInterval1f GetSegmentSpace() const;
 	UE_API float GetSegmentLength(const int32 Index, const float Param, const FVector& Scale3D = FVector(1.0f)) const;
 	UE_API float GetSplineLength();
 
@@ -92,13 +87,40 @@ public:
 	UE_API void SetSplinePointType(int32 Index, EInterpCurveMode Type);
 	UE_API EInterpCurveMode GetSplinePointType(int32 Index) const;
 
+	// Sets the parameters of all spline points according to the default policy (defined by the CVar 'TangentSpline.ParameterizationPolicy')
+	UE_API void Reparameterize();
+
+	// Sets the parameters of all spline points according to the specified policy.
+	UE_API void Reparameterize(UE::Geometry::Spline::EParameterizationPolicy ParameterizationPolicy);
+
+	/**
+	 * Sets the parameter of a spline point.
+	 * Currently, this function disallows knot vector reordering, meaning the provided parameter
+	 * must not be greater than the parameter at Index + 1 or less than the parameter at Index - 1.
+	 * 
+	 * @param Index The index of the point to update.
+	 * @param Parameter The new parameter.
+	 * @return true if the operation was successful, otherwise false.
+	 */
+	UE_API bool SetParameterAtIndex(int32 Index, float Parameter);
+
+	/**
+	 * Sets the parameters of all spline points.
+	 * InParameters must have exactly as many points as this spline.
+	 *
+	 * @param InParameters The list of new parameter values, 1:1 with the number of spline points.
+	 * @return true if the operation was successful, otherwise false.
+	 */
+	UE_API bool SetParameters(const TArray<float>& InParameters);
+
 	UE_API float GetParameterAtIndex(int32 Index) const;
 	UE_API float GetParameterAtDistance(float Distance) const;
 	UE_API float GetDistanceAtParameter(float Parameter) const;
+	UE_API int32 GetIndexAtParameter(float Parameter) const;
 
-	ENGINE_API FQuat GetOrientation(int32 Index) const;
-	ENGINE_API FQuat GetOrientation(float Param) const;
-	ENGINE_API void SetOrientation(int32 Index, const FQuat& InOrientation);
+	UE_API FQuat GetOrientation(int32 Index) const;
+	UE_API FQuat GetOrientation(float Param) const;
+	UE_API void SetOrientation(int32 Index, const FQuat& InOrientation);
 
 	UE_API virtual float FindNearest(const FVector& InLocation, float& OutSquaredDistance) const override;
 	UE_API float FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex, float& OutSquaredDistance) const;
@@ -207,13 +229,7 @@ private:
 
 private:
 
-	void Reparameterize();
-
-	/** Convert from internal spline space to [0, NumSegments] */
-	UE_API float FromInternalSplineSpace(float Parameter) const;
-
-	/** Convert from [0, NumSegments] to internal spline space */
-	UE_API float ToInternalSplineSpace(float Parameter) const;
+	void UpdateTangents();
 
 	void MarkReparamTableDirty();
 
@@ -255,7 +271,7 @@ private:
 template <typename AttrType>
 AttrType FTangentSpline::EvaluateAttribute(const FName& Name, float Parameter) const
 {
-	return UE::Geometry::Spline::TMultiSpline<UE::Geometry::Spline::FTangentBezierSpline3d>::EvaluateAttribute<AttrType>(Name, ToInternalSplineSpace(Parameter));
+	return UE::Geometry::Spline::TMultiSpline<UE::Geometry::Spline::FTangentBezierSpline3d>::EvaluateAttribute<AttrType>(Name, Parameter);
 }
 
 template <typename AttrType>
@@ -270,7 +286,7 @@ int32 FTangentSpline::AddAttributeValue(FName Name, const AttrType& Value, float
 		ControlPointType ControlPoint = ControlPointType(Value);
 		int32 NumPoints = Channel->GetNumPoints();
 
-		float ParentSpaceParameter = ToInternalSplineSpace(Parameter);
+		float ParentSpaceParameter = Parameter;
 		FInterval1f MappedChildSpace = GetMappedChildSpace(Name);
 
 		// Special case for empty spline
@@ -355,13 +371,13 @@ void FTangentSpline::RemoveAttributeValue(FName Name, int32 Index)
 			if (Index == 0)
 			{
 				FInterval1f NewMappingRange = GetMappedChildSpace(Name);
-				NewMappingRange.Min = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index + 1));
+				NewMappingRange.Min = GetAttributeParameter<AttrType>(Name, Index + 1);
 				SetAttributeChannelRange(Name, NewMappingRange, EMappingRangeSpace::Parent);
 			}
 			else if (Index == Channel->GetNumPoints() - 1)
 			{
 				FInterval1f NewMappingRange = GetMappedChildSpace(Name);
-				NewMappingRange.Max = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index - 1));
+				NewMappingRange.Max = GetAttributeParameter<AttrType>(Name, Index - 1);
 				SetAttributeChannelRange(Name, NewMappingRange, EMappingRangeSpace::Parent);
 			}
 		}
@@ -404,7 +420,7 @@ int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, floa
 
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
-		float ParentSpaceParameter = ToInternalSplineSpace(Parameter);
+		float ParentSpaceParameter = Parameter;
 
 		// Prevent collapse of the channel space and keep it starting at 0.
 		auto SanitizeChannelSpace = [Channel]()
@@ -431,7 +447,7 @@ int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, floa
 		// Uses current value of Index and ParentSpaceParameter at the time of calling to update the attribute parameter.
 		auto SetParentSpaceParameter = [this, &ParentSpaceParameter, Name, Channel, &Index]() -> int32
 			{
-				const float CurrentChildSpaceParameter = MapParameterToChildSpace(Name, ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index)));
+				const float CurrentChildSpaceParameter = MapParameterToChildSpace(Name, GetAttributeParameter<AttrType>(Name, Index));
 				const float DesiredChildSpaceParameter = MapParameterToChildSpace(Name, ParentSpaceParameter);
 
 				constexpr float MinStep = 2.f * UE_KINDA_SMALL_NUMBER;
@@ -482,7 +498,7 @@ int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, floa
 			TArray<float> InternalParameters = CacheChannelKnots<float>(Name);
 
 			float ParentSpaceUpperBound = GetMappedChildSpace(Name).Max;
-			const float NeighborParentSpaceParameter = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index + 1));
+			const float NeighborParentSpaceParameter = GetAttributeParameter<AttrType>(Name, Index + 1);
 			const bool bAttributesWillReorder = ParentSpaceParameter > NeighborParentSpaceParameter;
 
 			// If the end point is passing its neighbor, we need to actually reshuffle the points.
@@ -531,7 +547,7 @@ int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, floa
 			TArray<float> InternalParameters = CacheChannelKnots<float>(Name);
 
 			float ParentSpaceLowerBound = GetMappedChildSpace(Name).Min;
-			const float NeighborParentSpaceParameter = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index - 1));
+			const float NeighborParentSpaceParameter = GetAttributeParameter<AttrType>(Name, Index - 1);
 			const bool bAttributesWillReorder = ParentSpaceParameter < NeighborParentSpaceParameter;
 
 			// If the end point is passing its neighbor, we need to actually reshuffle the points.
@@ -606,7 +622,7 @@ float FTangentSpline::GetAttributeParameter(const FName& Name, int32 Index) cons
 
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
-		return FromInternalSplineSpace(MapParameterFromChildSpace(Name, Channel->GetParameter(Index)));
+		return MapParameterFromChildSpace(Name, Channel->GetParameter(Index));
 	}
 	return 0.0f;
 }

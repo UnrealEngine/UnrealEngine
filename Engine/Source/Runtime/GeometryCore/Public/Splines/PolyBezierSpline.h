@@ -309,6 +309,11 @@ public:
 			}
 		}
 
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SplineComponentReparameterizeOnLoad)
+		{
+			Ar << LoopKnotDelta;
+		}
+
 		return true;
 	}
 
@@ -1067,7 +1072,8 @@ public:
 		Base::InsertValue(1, InAnchor.Anchor);
 		Base::InsertValue(2, InAnchor.OutHandle);
 
-		const int32 KnotIndex = Base::InsertKnot(FKnot(Parameter));
+		// Degree of 1 is arbitrary, it will be set correctly based on loop and clamping flags by ApplyClampedKnotsMultiplicity.
+		const int32 KnotIndex = Base::InsertKnot(FKnot(Parameter, 1));
 
 		ensureAlwaysMsgf(KnotIndex == 0, TEXT("Unexpected knot insertion index when prepending an anchor!"));
 
@@ -1114,7 +1120,8 @@ public:
 		Base::AddValue(InAnchor.Anchor);
 		Base::AddValue(InAnchor.OutHandle);
 
-		const int32 KnotIndex = Base::InsertKnot(FKnot(Parameter));
+		// Degree of 1 is arbitrary, it will be set correctly based on loop and clamping flags by ApplyClampedKnotsMultiplicity.
+		const int32 KnotIndex = Base::InsertKnot(FKnot(Parameter, 1));
 
 		ensureAlwaysMsgf(KnotIndex == InsertIndex, TEXT("Unexpected knot insertion index when appending an anchor!"));
 
