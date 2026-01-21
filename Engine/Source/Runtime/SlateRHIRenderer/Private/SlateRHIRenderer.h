@@ -86,6 +86,11 @@ public:
 	virtual void DestroyCachedFastPathElementData(FSlateCachedElementData* InCachedElementData) override;
 	virtual void EndFrame() const override;
 	virtual void AddWidgetRendererUpdate(const struct FRenderThreadUpdateContext& Context, bool bDeferredRenderTargetUpdate) override;
+	
+#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+	virtual void CreateNativeLayer(int32 NewNativeLayer, SWindow& InWindow, void* NativeViewHandle) override;
+	virtual void DeleteNativeLayer(int32 OldNativeLayer, SWindow& InWindow) override;
+#endif
 
 	/**
 	 * Reloads texture resources from disk                   
@@ -109,6 +114,12 @@ public:
 
 private:
 	FSlateDrawWindowPassOutputs DrawWindow_RenderThread(FRDGBuilder& GraphBuilder, const FSlateDrawWindowPassInputs& Inputs);
+	
+	void DrawWindowViewport_RenderThread(ISlateViewport* SlateViewport,
+										 FRDGBuilder& GraphBuilder, const FSlateDrawWindowPassInputs& Inputs,
+										 FRHITexture** ViewportTextureRHI, FRHITexture** OutputTextureRHI,
+										 FSlateViewportInfo& ViewportInfo, FSlateBatchData& BatchData, 
+										 FSlateBatchData& BatchDataHDR, TOptional<int32> NativeLayer, TInterval<int32> LayerRange);
 
 	void PresentWindow_RenderThread(FRHICommandListImmediate& RHICmdList, const FSlateDrawWindowPassInputs& DrawPassInputs, const FSlateDrawWindowPassOutputs& DrawPassOutputs);
 
@@ -192,10 +203,22 @@ private:
 		TArray<FLinearColor>* ColorDataHDR = nullptr;
 
 	} ScreenshotState;
+	
+	struct LayerInfo
+	{
+		TSet<int32> NativeLayers;
+		TArray<TInterval<int32>> LayerRanges;
+		bool LayersCreatedInViewport = false;
+	};
 
 	/** These are state management variables for Scenes on the game thread. A similar copy exists on the RHI Rendering Policy for the rendering thread.*/
 	TArray<FSceneInterface*, TInlineAllocator<4>> ActiveScenes;
 	int32 CurrentSceneIndex = -1;
+	
+#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+	TMap<SWindow*, LayerInfo> WindowLayerInfos;
+	FRWLock WindowLayerInfosLock;
+#endif
 	
 	/** Version that increments when it is okay to clean up older cached resources */
 	uint32 ResourceVersion = 0;

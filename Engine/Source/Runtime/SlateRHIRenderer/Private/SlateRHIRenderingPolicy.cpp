@@ -1467,7 +1467,8 @@ void AddSlateDrawElementsPass(
 	const FSlateRHIRenderingPolicy& RenderingPolicy,
 	const FSlateDrawElementsPassInputs& Inputs,
 	TConstArrayView<FSlateRenderBatch> RenderBatches,
-	int32 FirstBatchIndex)
+	int32 FirstBatchIndex,
+    TInterval<int32> LayerRange)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddSlateDrawElements);
 	
@@ -1590,12 +1591,10 @@ void AddSlateDrawElementsPass(
 			DrawState.GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
 			const FSlateRenderBatchOp* RenderBatchOp = RenderBatchHeadOp;
-			const FSlateRenderBatchOp* LastRenderBatchOp = nullptr;
-
+			
 			for (; RenderBatchOp != nullptr; RenderBatchOp = RenderBatchOp->Next)
 			{
 				DrawSlateRenderBatch(RHICmdList, DrawState, *Inputs, *RenderBatchOp);
-				LastRenderBatchOp = RenderBatchOp;
 			}
 		});
 
@@ -1609,8 +1608,14 @@ void AddSlateDrawElementsPass(
 	while (NextRenderBatchIndex != INDEX_NONE)
 	{
 		const FSlateRenderBatch& NextRenderBatch = RenderBatches[NextRenderBatchIndex];
-
+		int32 NextRenderBatchLayer = NextRenderBatch.GetLayer();
+		
 		NextRenderBatchIndex = NextRenderBatch.NextBatchIndex;
+		
+		if(NextRenderBatchLayer < LayerRange.Min || (NextRenderBatchLayer >= LayerRange.Max && LayerRange.Max != std::numeric_limits<int32_t>::max()))
+		{
+			continue;
+		}
 
 		FSlateRenderBatchParameters* NextPassParameters  = LastPassParameters;
 		const FSlateClippingState*   NextClippingState   = NextRenderBatch.ClippingState;

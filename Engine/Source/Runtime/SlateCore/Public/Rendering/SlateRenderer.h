@@ -499,6 +499,10 @@ public:
 	 * @return	Newly created updatable texture
 	 */
 	virtual FSlateUpdatableTexture* CreateSharedHandleTexture(void *SharedHandle) = 0;
+	
+	virtual void CreateNativeLayer(int32 NewNativeLayer, SWindow& InWindow, void* NativeViewHandle) {};
+	
+	virtual void DeleteNativeLayer(int32 OldNativeLayer, SWindow& InWindow) {};
 
 	/**
 	 * Return an updatable texture to the renderer for release

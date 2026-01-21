@@ -79,4 +79,5 @@ void AddSlateDrawElementsPass(
 	const FSlateRHIRenderingPolicy& RenderingPolicy,
 	const FSlateDrawElementsPassInputs& Inputs,
 	TConstArrayView<FSlateRenderBatch> RenderBatches,
-	int32 FirstBatchIndex);
+	int32 FirstBatchIndex,
+    TInterval<int32> LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
