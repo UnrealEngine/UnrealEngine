@@ -642,6 +642,13 @@ void USkeletalMeshComponent::Serialize(FArchive& Ar)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+void USkeletalMeshComponent::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	RefreshSkeletalMeshAsset();
+}
+
 void USkeletalMeshComponent::PostLoad()
 {
 	Super::PostLoad();
