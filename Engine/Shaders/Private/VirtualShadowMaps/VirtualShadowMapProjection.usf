@@ -11,6 +11,10 @@
 #include "../HairStrands/HairStrandsVisibilityCommon.ush"
 #include "../Visualization.ush"
 #include "../BlueNoise.ush"
+
+int SMRTSamplePerRay;
+uint bSMRTExtrapolateSlope;
+
 #include "VirtualShadowMapPageAccessCommon.ush"
 #include "VirtualShadowMapProjectionCommon.ush"
 #include "VirtualShadowMapProjectionFilter.ush"
@@ -237,13 +241,18 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectionalPrefilteredDistan
 
 #endif
 
+uint bPrefilteredDistantClipmap;
+uint bFirstPersonShadow;
+uint bOnePassProjection;
+uint bVisualizeOutput;
 int4 ProjectionRect;
 float SubsurfaceMinSourceRadius;
 
 // One pass projection
-#if ONE_PASS_PROJECTION
+#if ONE_PASS_PROJECTION || UBERSHADER
 RWTexture2D< uint4 > OutShadowMaskBits;
-#else
+#endif
+#if !ONE_PASS_PROJECTION || UBERSHADER
 // Single light per pass
 // Light parameters loaded via GetRootLightShaderParameters();
 int LightUniformVirtualShadowMapId;
@@ -358,14 +367,16 @@ FVirtualShadowMapSampleResult ProjectLight(
 
 #if DIRECTIONAL_LIGHT
 
-#if PREFILTERED_DISTANT_CLIPMAP
-		// Sample the perfiltered distant SM first and early out if that is already producing fully shadowed samples.
-		// TODO: reuse the mapped clipmap search (create some intermediate struct that can be passed between them?)
-		Result = SampleVirtualShadowMapDirectionalPrefilteredDistant(VirtualShadowMapId, Light, PixelPos, TranslatedWorldPosition);
-		bool bFullyShadowed = Result.bValid && Result.ShadowFactor <= 0.0001f;
-#else
 		bool bFullyShadowed = false;
-#endif // PREFILTERED_DISTANT_CLIPMAP
+		#if PREFILTERED_DISTANT_CLIPMAP
+		IF_UBERSHADER(bPrefilteredDistantClipmap)
+		{
+			// Sample the perfiltered distant SM first and early out if that is already producing fully shadowed samples.
+			// TODO: reuse the mapped clipmap search (create some intermediate struct that can be passed between them?)
+			Result = SampleVirtualShadowMapDirectionalPrefilteredDistant(VirtualShadowMapId, Light, PixelPos, TranslatedWorldPosition);
+			bFullyShadowed = Result.bValid && Result.ShadowFactor <= 0.0001f;
+		}
+		#endif // PREFILTERED_DISTANT_CLIPMAP
 
 		if (!bFullyShadowed)
 		{
@@ -415,52 +426,56 @@ FVirtualShadowMapSampleResult ProjectLight(
 				Result = SmrtResult;
 			}
 		}
-#if FIRST_PERSON_SHADOW
-		// If there is an extra FP shadow map, it represents the shadow cast from the 3rd person mesh of the player onto the world only, thus it should only be sampled if
-		// 1. the pixel is not marked as FP (e.g., the weapon)
-		// 
-		// 2. the pixel is not already in shadow (100%)
-		bFullyShadowed = Result.bValid && Result.ShadowFactor == 0.0f;
 
-		if (FirstPersonVirtualShadowMapId >= 0 && !ShadingInfo.bIsFirstPerson && !bFullyShadowed)
+		#if FIRST_PERSON_SHADOW
+		IF_UBERSHADER(bFirstPersonShadow)
 		{
-			FVirtualShadowMapSampleResult FPResult = InitVirtualShadowMapSampleResult();
-			if (GetSMRTRayCount() > 0)
+			// If there is an extra FP shadow map, it represents the shadow cast from the 3rd person mesh of the player onto the world only, thus it should only be sampled if
+			// 1. the pixel is not marked as FP (e.g., the weapon)
+			// 
+			// 2. the pixel is not already in shadow (100%)
+			bFullyShadowed = Result.bValid && Result.ShadowFactor == 0.0f;
+
+			if (FirstPersonVirtualShadowMapId >= 0 && !ShadingInfo.bIsFirstPerson && !bFullyShadowed)
 			{
-				FPResult = TraceDirectional(
-					FirstPersonVirtualShadowMapId,
-					Light,
-					PixelPos,
-					SceneDepth,
-					TranslatedWorldPosition,
-					SMRTRayOffset,
-					Noise,
-					WorldNormal);
-			}
-			else
-			{
-				FPResult = SampleVirtualShadowMapDirectional(
-					FirstPersonVirtualShadowMapId,
-					TranslatedWorldPosition,
-					SMRTRayOffset,
-					WorldNormal,
-					SceneDepth);
-			}
-			if (FPResult.bValid)
-			{
-				if (!Result.bValid)
+				FVirtualShadowMapSampleResult FPResult = InitVirtualShadowMapSampleResult();
+				if (GetSMRTRayCount() > 0)
 				{
-					Result = FPResult;
+					FPResult = TraceDirectional(
+						FirstPersonVirtualShadowMapId,
+						Light,
+						PixelPos,
+						SceneDepth,
+						TranslatedWorldPosition,
+						SMRTRayOffset,
+						Noise,
+						WorldNormal);
 				}
 				else
 				{
-					// Merge the result, picking the most-shadowed value & nearest occluder distance
-					Result.ShadowFactor = min(Result.ShadowFactor, FPResult.ShadowFactor);
-					Result.OccluderDistance = min(Result.OccluderDistance, FPResult.OccluderDistance);
+					FPResult = SampleVirtualShadowMapDirectional(
+						FirstPersonVirtualShadowMapId,
+						TranslatedWorldPosition,
+						SMRTRayOffset,
+						WorldNormal,
+						SceneDepth);
+				}
+				if (FPResult.bValid)
+				{
+					if (!Result.bValid)
+					{
+						Result = FPResult;
+					}
+					else
+					{
+						// Merge the result, picking the most-shadowed value & nearest occluder distance
+						Result.ShadowFactor = min(Result.ShadowFactor, FPResult.ShadowFactor);
+						Result.OccluderDistance = min(Result.OccluderDistance, FPResult.OccluderDistance);
+					}
 				}
 			}
 		}
-#endif // FIRST_PERSON_SHADOW
+		#endif // FIRST_PERSON_SHADOW
 
 
 #else // !DIRECTIONAL_LIGHT
@@ -903,8 +918,21 @@ void OutputVisualize(
 }
 
 #if USE_TILE_LIST
+uint bUseTileList;
 Buffer<uint> TileListData;
 #endif
+
+uint2 GetTileCoord(uint2 GroupId)
+{
+	uint2 Out = GroupId.xy;
+	#if USE_TILE_LIST
+	IF_UBERSHADER(bUseTileList)
+	{
+		Out = UnpackTileCoord12bits(TileListData.Load(GroupId.x)); // Need to match SingleLayerWater tile encoding
+	}
+	#endif // USE_TILE_LIST
+	return Out;
+}
 
 [numthreads(WORK_TILE_SIZE, WORK_TILE_SIZE, 1)]
 void VirtualShadowMapProjection(
@@ -912,11 +940,8 @@ void VirtualShadowMapProjection(
 	uint	GroupIndex			: SV_GroupIndex,
 	uint3	DispatchThreadId	: SV_DispatchThreadID )
 {
-#if USE_TILE_LIST
-	const uint2 TileCoord = UnpackTileCoord12bits(TileListData.Load(GroupId.x)); // Need to match SingleLayerWater tile encoding
-#else
-	const uint2 TileCoord = GroupId.xy;
-#endif // USE_TILE_LIST
+	const uint2 TileCoord = GetTileCoord(GroupId.xy);
+
 	// Morton order within a group so page access/atomics are more coherent and wave-swizzled gradients are possible.
 	uint2 LocalPixelPos = WORK_TILE_SIZE * TileCoord + MortonDecode(GroupIndex);
 	uint2 PixelPos = LocalPixelPos + uint2( ProjectionRect.xy );
@@ -953,57 +978,65 @@ void VirtualShadowMapProjection(
 		SubsurfaceOpacityMFP = GetSubsurfaceOpacityFromGbuffer(PixelPos);
 	}
 
-#if ONE_PASS_PROJECTION
-	const FCulledLightsGridHeader LightGridHeader = VirtualShadowMapGetLightsGridHeader(LocalPixelPos, SceneDepth);	
-	// Allow one extra loop iteration to detect potential overflow
-	const uint LoopCount = min(GetPackedShadowMaskMaxLightCount() + 1, LightGridHeader.NumLights);
-
-	uint4 ShadowMask = InitializePackedShadowMask();
-	LOOP
-	for (uint Index = 0; Index < LoopCount; ++Index)
+#if ONE_PASS_PROJECTION || UBERSHADER
+	IF_UBERSHADER(bOnePassProjection)
 	{
-		const FLocalLightData LightData = VirtualShadowMapGetLocalLightData(LightGridHeader, Index);
+		const FCulledLightsGridHeader LightGridHeader = VirtualShadowMapGetLightsGridHeader(LocalPixelPos, SceneDepth);	
+		// Allow one extra loop iteration to detect potential overflow
+		const uint LoopCount = min(GetPackedShadowMaskMaxLightCount() + 1, LightGridHeader.NumLights);
+
+		uint4 ShadowMask = InitializePackedShadowMask();
+		LOOP
+		for (uint Index = 0; Index < LoopCount; ++Index)
+		{
+			const FLocalLightData LightData = VirtualShadowMapGetLocalLightData(LightGridHeader, Index);
 		
-		// Megalights are sorted to the end (See LightSceneInfo.h SortyKey) so if we hit one we're done
-		if (UnpackIsHandledByMegaLights(LightData))
-		{
-			break;
+			// Megalights are sorted to the end (See LightSceneInfo.h SortyKey) so if we hit one we're done
+			if (UnpackIsHandledByMegaLights(LightData))
+			{
+				break;
+			}
+
+			if (Index < GetPackedShadowMaskMaxLightCount())
+			{
+				// VSM pruned light grid, so this should always be valid
+				int VirtualShadowMapId = LightData.Internal.VirtualShadowMapId;
+
+				FLightShaderParameters Light = ConvertFromLocal(LightData);
+				FVirtualShadowMapSampleResult Result = ProjectLight(
+					VirtualShadowMapId,
+					Light,
+					ShadingInfo,
+					PixelPos,
+					SceneDepth,
+					ScreenRayLengthWorld,
+					TranslatedWorldPosition,
+					Noise,
+					SubsurfaceOpacityMFP);
+
+				FilterVirtualShadowMapSampleResult(PixelPos, Result);
+				PackShadowMask(ShadowMask, Result.ShadowFactor, Index);
+
+				#if VISUALIZE_OUTPUT
+				if (bVisualizeOutput)
+				{
+					OutputVisualize( VirtualShadowMapId, PixelPos - View.ViewRectMin.xy, TranslatedWorldPosition, Result );
+				}
+				#endif // VISUALIZE_OUTPUT
+			}
+			else
+			{
+				// Record overflow
+				StatsBufferInterlockedEnableFlags(VSM_STAT_OVERFLOW_FLAGS, VSM_STAT_OVERFLOW_FLAG_OPP_MAX_LIGHTS, true, true);
+			}
 		}
 
-		if (Index < GetPackedShadowMaskMaxLightCount())
-		{
-			// VSM pruned light grid, so this should always be valid
-			int VirtualShadowMapId = LightData.Internal.VirtualShadowMapId;
-
-			FLightShaderParameters Light = ConvertFromLocal(LightData);
-			FVirtualShadowMapSampleResult Result = ProjectLight(
-				VirtualShadowMapId,
-				Light,
-				ShadingInfo,
-				PixelPos,
-				SceneDepth,
-				ScreenRayLengthWorld,
-				TranslatedWorldPosition,
-				Noise,
-				SubsurfaceOpacityMFP);
-
-			FilterVirtualShadowMapSampleResult(PixelPos, Result);
-			PackShadowMask(ShadowMask, Result.ShadowFactor, Index);
-
-#if VISUALIZE_OUTPUT
-			OutputVisualize( VirtualShadowMapId, PixelPos - View.ViewRectMin.xy, TranslatedWorldPosition, Result );
-#endif // VISUALIZE_OUTPUT
-		}
-		else
-		{
-			// Record overflow
-			StatsBufferInterlockedEnableFlags(VSM_STAT_OVERFLOW_FLAGS, VSM_STAT_OVERFLOW_FLAG_OPP_MAX_LIGHTS, true, true);
-		}
+		OutShadowMaskBits[PixelPos] = ShadowMask;
 	}
+#endif // ONE_PASS_PROJECTION || UBERSHADER
 
-	OutShadowMaskBits[PixelPos] = ShadowMask;
-
-#else // !ONE_PASS_PROJECTION
+#if !ONE_PASS_PROJECTION || UBERSHADER
+	IF_UBERSHADER(!bOnePassProjection)
 	{
 		int VirtualShadowMapId = LightUniformVirtualShadowMapId;
 		FLightShaderParameters Light = GetRootLightShaderParameters();
@@ -1032,10 +1065,13 @@ void VirtualShadowMapProjection(
 
 		OutShadowFactor[ PixelPos ] = Result.ShadowFactor.xx;
 
-#if VISUALIZE_OUTPUT
-		OutputVisualize( VirtualShadowMapId, PixelPos - View.ViewRectMin.xy, TranslatedWorldPosition, Result );
-#endif // VISUALIZE_OUTPUT
+		#if VISUALIZE_OUTPUT
+		IF_UBERSHADER(bVisualizeOutput)
+		{
+			OutputVisualize(VirtualShadowMapId, PixelPos - View.ViewRectMin.xy, TranslatedWorldPosition, Result);
+		}
+		#endif // VISUALIZE_OUTPUT
 
 	}
-#endif // ONE_PASS_PROJECTION
+#endif // !ONE_PASS_PROJECTION || UBERSHADER
 }
