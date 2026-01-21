@@ -621,7 +621,7 @@ struct FInitializedPropertyVisitor
 		}
 
 		bool bIsInCDO = true;
-		bool bIsCreatedByCDO = Property->HasAnyPropertyFlags(CPF_RequiredParm);
+		bool bIsCreatedByCDO = true;
 
 		const UStruct* OwnerType = PropertyPath.Top().ParentStructType;
 
@@ -636,6 +636,7 @@ struct FInitializedPropertyVisitor
 				// When this property has a default, then the property itself is already considered initialized.
 				// However, if the outer CDO has overridden that default, it may contain additional subobjects
 				// that need to be visited, in case they have any required properties.
+				bIsCreatedByCDO = Property->HasAnyPropertyFlags(CPF_RequiredParm);
 				if (!bIsCreatedByCDO)
 				{
 					const UClass* OwnerClass = CastChecked<UClass>(OwnerType);
