@@ -232,11 +232,6 @@ TUniquePtr<UE::FPackageTrailerBuilder> FPackageTrailerBuilder::CreateReferenceTo
 	return Builder;
 }
 
-FPackageTrailerBuilder::FPackageTrailerBuilder(const FName& PackageName)
-	: DebugContext(PackageName.ToString())
-{
-}
-
 FPackageTrailerBuilder::FPackageTrailerBuilder(FString&& InDebugContext)
 	: DebugContext(MoveTemp(InDebugContext))
 {

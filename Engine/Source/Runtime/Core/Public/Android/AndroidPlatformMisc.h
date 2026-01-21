@@ -40,8 +40,6 @@ struct FAndroidMisc : public FGenericPlatformMisc
 	static CORE_API void PlatformTearDown();
 	static CORE_API void PlatformHandleSplashScreen(bool ShowSplashScreen);
     static EDeviceScreenOrientation GetDeviceOrientation() { return DeviceOrientation; }
-	UE_DEPRECATED(5.1, "SetDeviceOrientation is deprecated. Use SetAllowedDeviceOrientation instead.")
-	static CORE_API void SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrentation);
 	static CORE_API void SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation);
 
 	// Change this to an Enum with Always allow, allow and deny

@@ -387,23 +387,10 @@ bool FEditorClassUtils::IsBlueprintAsset(const FAssetData& InAssetData, bool* bO
 	return bIsBP || bIsBPGC;
 }
 
-FName FEditorClassUtils::GetClassPathFromAssetTag(const FAssetData& InAssetData)
-{
-	const FString GeneratedClassPath = InAssetData.GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
-	return FName(FPackageName::ExportTextPathToObjectPath(FStringView(GeneratedClassPath)));
-}
-
 FTopLevelAssetPath FEditorClassUtils::GetClassPathNameFromAssetTag(const FAssetData& InAssetData)
 {
 	const FString GeneratedClassPath = InAssetData.GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
 	return FTopLevelAssetPath(FPackageName::ExportTextPathToObjectPath(FStringView(GeneratedClassPath)));
-}
-
-FName FEditorClassUtils::GetClassPathFromAsset(const FAssetData& InAssetData, bool bGenerateClassPathIfMissing /*= false*/)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GetClassPathNameFromAsset(InAssetData, bGenerateClassPathIfMissing).ToFName();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FTopLevelAssetPath FEditorClassUtils::GetClassPathNameFromAsset(const FAssetData& InAssetData, bool bGenerateClassPathIfMissing /*= false*/)

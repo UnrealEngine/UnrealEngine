@@ -27,7 +27,6 @@ public:
 	using ::FMessageLog::AddMessage;
 	using ::FMessageLog::AddMessages;
 	UE_API TSharedRef<FTokenizedMessage> Message(EMessageSeverity::Type InSeverity, const FText& InMessage);
-	using ::FMessageLog::CriticalError;
 	UE_API TSharedRef<FTokenizedMessage> Error(const FText& InMessage);
 	UE_API TSharedRef<FTokenizedMessage> PerformanceWarning(const FText& InMessage);
 	UE_API TSharedRef<FTokenizedMessage> Warning(const FText& InMessage);

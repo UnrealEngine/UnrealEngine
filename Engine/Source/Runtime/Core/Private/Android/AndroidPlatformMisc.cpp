@@ -3116,11 +3116,6 @@ const char* FAndroidMisc::GetThreadName(uint32 ThreadId)
 	return ThreadName ? *ThreadName : nullptr;
 }
 
-void FAndroidMisc::SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrentation)
-{
-	SetAllowedDeviceOrientation(NewDeviceOrentation);
-}
-
 void FAndroidMisc::SetCellularPreference(int32 Value)
 {
 #if USE_ANDROID_JNI

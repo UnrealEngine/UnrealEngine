@@ -25,20 +25,16 @@ namespace FixedTagPrivate { class FStoreBuilder; }
  */
 struct FAssetRegistryExportPath
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // Compilers can complain about deprecated members in compiler generated code
 	FAssetRegistryExportPath() = default;
 	FAssetRegistryExportPath(FAssetRegistryExportPath&&) = default;
 	FAssetRegistryExportPath(const FAssetRegistryExportPath&) = default;
 	FAssetRegistryExportPath& operator=(FAssetRegistryExportPath&&) = default;
 	FAssetRegistryExportPath& operator=(const FAssetRegistryExportPath&) = default;
-COREUOBJECT_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	explicit FAssetRegistryExportPath(FWideStringView String);
 	COREUOBJECT_API explicit FAssetRegistryExportPath(FAnsiStringView String);
 
 	FTopLevelAssetPath ClassPath;
-	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use ClassPath member")
-	FName Class;
 	FName Package;
 	FName Object;
 

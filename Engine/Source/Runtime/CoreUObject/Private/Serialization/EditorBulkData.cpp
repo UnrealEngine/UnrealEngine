@@ -2183,15 +2183,6 @@ void FEditorBulkData::SetCompressionOptions(ECompressedBufferCompressor Compress
 	}
 }
 
-FCustomVersionContainer FEditorBulkData::GetCustomVersions(FArchive& InlineArchive)
-{
-	FPackageFileVersion OutUEVersion;
-	int32 OutLicenseeUEVersion;
-	FCustomVersionContainer OutCustomVersions;
-	GetBulkDataVersions(InlineArchive, OutUEVersion, OutLicenseeUEVersion, OutCustomVersions);
-	return OutCustomVersions;
-}
-
 void FEditorBulkData::GetBulkDataVersions(FArchive& InlineArchive, FPackageFileVersion& OutUEVersion,
 	int32& OutLicenseeUEVersion, FCustomVersionContainer& OutCustomVersions) const
 {

@@ -2143,11 +2143,6 @@ EDeviceScreenOrientation FGenericPlatformMisc::GetDeviceOrientation()
 	return EDeviceScreenOrientation::Unknown;
 }
 
-void FGenericPlatformMisc::SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation)
-{
-	FPlatformMisc::SetAllowedDeviceOrientation(NewDeviceOrientation);
-}
-
 EDeviceScreenOrientation FGenericPlatformMisc::GetAllowedDeviceOrientation()
 {
 	return AllowedDeviceOrientation;

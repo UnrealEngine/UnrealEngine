@@ -300,17 +300,6 @@ struct FDataDrivenPlatformInfoRegistry
 	static CORE_API const TArray<FName> GetSortedPlatformNames(EPlatformInfoType PlatformType);
 	static CORE_API const TArray<const FDataDrivenPlatformInfo*>& GetSortedPlatformInfos(EPlatformInfoType PlatformType);
 
-	UE_DEPRECATED(5.1, "Use GetSoprtedPlatformNames that takes a PlatformType parameter")
-	static const TArray<FName> GetSortedPlatformNames()
-	{
-		return GetSortedPlatformNames(EPlatformInfoType::AllPlatformInfos);
-	}
-	UE_DEPRECATED(5.1, "Use GetSortedPlatformInfos that takes a PlatformType parameter")
-	static const TArray<const FDataDrivenPlatformInfo*>& GetSortedPlatformInfos()
-	{
-		return GetSortedPlatformInfos(EPlatformInfoType::AllPlatformInfos);
-	}
-
 	/**
 	 * Gets a list of all known confidential platforms (note these are just the platforms you have access to, so, for example PS4 won't be
 	 * returned if you are not a PS4 licensee)

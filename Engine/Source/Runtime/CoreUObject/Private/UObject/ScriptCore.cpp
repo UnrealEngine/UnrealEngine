@@ -605,13 +605,6 @@ void FFrame::GetScriptCallstack(FStringBuilderBase& ScriptStack, bool bReturnEmp
 #endif
 }
 
-FString FFrame::GetStackDescription() const
-{
-	TStringBuilder<256> StringBuilder;
-	GetStackDescription(StringBuilder);
-	return FString(StringBuilder);
-}
-
 void FFrame::GetStackDescription(FStringBuilderBase& StringBuilder) const
 {
 	Node->GetOuter()->GetPathName(nullptr, StringBuilder);

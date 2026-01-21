@@ -500,13 +500,6 @@ struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintCon
 	}
 
 	/** Returns current script stack frame */
-	UE_DEPRECATED(5.1, "GetScriptStack() inefficiently copies the array to return and is now deprecated. Use GetCurrentScriptStack() which returns a TArrayView instead")
-	UE_FORCEINLINE_HINT TArray<const FFrame*> GetScriptStack() const
-	{
-		return TArray<const FFrame*>(GetCurrentScriptStack());
-	}
-
-	/** Returns current script stack frame */
 	UE_FORCEINLINE_HINT TArrayView<const FFrame* const> GetCurrentScriptStack() const
 	{
 		return MakeArrayView<const FFrame* const>(ScriptStack.GetData(), ScriptStack.Num());

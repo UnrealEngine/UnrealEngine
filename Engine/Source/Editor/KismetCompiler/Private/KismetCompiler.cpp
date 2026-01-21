@@ -5420,10 +5420,6 @@ void FKismetCompilerContext::PostCDOCompiled(const UObject::FPostCDOCompiledCont
 	NewClass->GetDefaultObject(false)->PostCDOCompiled(Context);
 	if (!Context.bIsSkeletonOnly)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		NewClass->GetDefaultObject(false)->PostCDOCompiled();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-		
 		for (const TFunction<void(const UObject::FPostCDOCompiledContext&, UObject*)>& Step : PostCDOCompileSteps)
 		{
 			Step(Context, NewClass->GetDefaultObject(false));

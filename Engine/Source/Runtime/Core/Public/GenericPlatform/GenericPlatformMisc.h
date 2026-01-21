@@ -1766,12 +1766,6 @@ public:
 	static CORE_API EDeviceScreenOrientation GetDeviceOrientation();
 
 	/**
-	 * Change the orientation of the device.
-	 */
-	UE_DEPRECATED(5.1, "SetDeviceOrientation is deprecated. Use SetAllowedDeviceOrientation instead.")
-	static CORE_API void SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation);
-
-	/**
 	 * Returns the allowed orientation of the device. This is NOT the same as GetDeviceOrientation, which only returns Portrait, LandscapeLeft, 
 	 * PortraitUpsideDown or LandscapeRight. The allowed orientation limits what orientation your device can have. So if you set the allowed orientation 
 	 * to LandscapeLeft, GetDeviceOrientation will only ever return LandscapeLeft. But if you set the allowed orientation to LandscapeSensor, you are actually 

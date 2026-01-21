@@ -83,7 +83,6 @@ public:
 		return *this;
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRSAKeyHandle GetSigningKey() const { return SigningKey; }
 	void SetSigningKey(FRSAKeyHandle key) { SigningKey = key; }
 
@@ -94,15 +93,10 @@ public:
 	TMap<FGuid, FNamedAESKey>& GetEncryptionKeys() { return EncryptionKeys; }
 
 	void SetEncryptionKeys(const TMap<FGuid, FNamedAESKey>& keys) { EncryptionKeys = keys; }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_DEPRECATED(5.1, "Use Get/SetSigningKey instead")
+private:
 	FRSAKeyHandle SigningKey = InvalidRSAKeyHandle;
-
-	UE_DEPRECATED(5.1, "Use GetEncryptionKeys instead")
 	TMap<FGuid, FNamedAESKey> EncryptionKeys;
-	
-	UE_DEPRECATED(5.1, "Use Get/SetPrincipalEncryptionKey instead")
 	const FNamedAESKey* MasterEncryptionKey = nullptr;
 };
 

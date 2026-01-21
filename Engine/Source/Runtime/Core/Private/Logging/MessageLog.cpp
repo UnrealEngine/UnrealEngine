@@ -175,21 +175,6 @@ TSharedRef<FTokenizedMessage> FMessageLog::Message( EMessageSeverity::Type InSev
 	return Message;
 }
 
-TSharedRef<FTokenizedMessage> FMessageLog::CriticalError( const FText& InMessage )
-{
-	// Deprecated: This call has been deprecated. As EMessageSeverity::CriticalError has been deprecated as well, this call
-	//		will no longer function as before. To avoid this going unnoticed an explicit call to checkf will be made
-	checkf(false, 
-		TEXT("[Deprecated] FMessageLog::CriticalError has been deprecated. Please update callsites. The original error message: \n%s"), 
-		*InMessage.ToString());
-
-	LLM_SCOPE_BYTAG(EngineMisc_MessageLog);
-	
-	TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Error, InMessage);
-	Messages.Add(Message);
-	return Message;
-}
-
 TSharedRef<FTokenizedMessage> FMessageLog::Error( const FText& InMessage )
 {
 	LLM_SCOPE_BYTAG(EngineMisc_MessageLog);

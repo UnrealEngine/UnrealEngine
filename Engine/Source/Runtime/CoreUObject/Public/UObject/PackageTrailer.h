@@ -212,12 +212,6 @@ public:
 	 */
 	[[nodiscard]] static COREUOBJECT_API FPackageTrailerBuilder CreateFromTrailer(const class FPackageTrailer& Trailer, FArchive& Ar, FString DebugContext);
 
-	UE_DEPRECATED(5.1, "Use the overload that takes a FString instead of an FName for the last parameter")
-	static FPackageTrailerBuilder CreateFromTrailer(const class FPackageTrailer& Trailer, FArchive& Ar, const FName& PackageName)
-	{
-		return FPackageTrailerBuilder::CreateFromTrailer(Trailer, Ar, PackageName.ToString());
-	}
-
 	/**
 	 * Creates a builder from a pre-existing FPackageTrailer that will will reference the local payloads of the
 	 * source trailer. 
@@ -228,15 +222,7 @@ public:
 	 */
 	[[nodiscard]] static COREUOBJECT_API TUniquePtr<UE::FPackageTrailerBuilder> CreateReferenceToTrailer(const class FPackageTrailer& Trailer, FString DebugContext);
 	
-	UE_DEPRECATED(5.1, "Use the overload that takes a FString instead of an FName for the last parameter")
-	static TUniquePtr<UE::FPackageTrailerBuilder> CreateReferenceToTrailer(const class FPackageTrailer& Trailer, const FName& PackageName)
-	{
-		return FPackageTrailerBuilder::CreateReferenceToTrailer(Trailer, PackageName.ToString());
-	}
-
 	FPackageTrailerBuilder() = default;
-	UE_DEPRECATED(5.1, "Use the overload that takes a FString instead of an FName")
-	COREUOBJECT_API FPackageTrailerBuilder(const FName& InPackageName);
 	COREUOBJECT_API FPackageTrailerBuilder(FString&& DebugContext);
 	~FPackageTrailerBuilder() = default;
 

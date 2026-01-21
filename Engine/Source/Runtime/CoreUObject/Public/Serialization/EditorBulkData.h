@@ -307,9 +307,6 @@ public:
 	 */
 	COREUOBJECT_API void SetCompressionOptions(ECompressedBufferCompressor Compressor, ECompressedBufferCompressionLevel CompressionLevel);
 
-	UE_DEPRECATED(5.1, "Call GetBulkDataVersions instead.")
-	COREUOBJECT_API FCustomVersionContainer GetCustomVersions(FArchive& InlineArchive);
-
 	/**
 	 * Get the versions used in the file containing the payload.
 	 *

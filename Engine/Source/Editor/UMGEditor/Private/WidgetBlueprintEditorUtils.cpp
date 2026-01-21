@@ -2510,13 +2510,6 @@ public:
 		return ClassName;
 	}
 
-	virtual FName GetClassPath() const
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ClassPath.ToFName();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	virtual FTopLevelAssetPath GetClassPathName() const
 	{
 		return ClassPath;

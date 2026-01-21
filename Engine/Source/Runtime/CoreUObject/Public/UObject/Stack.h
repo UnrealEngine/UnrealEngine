@@ -278,12 +278,6 @@ public:
 	**/
 	COREUOBJECT_API static void GetScriptCallstack(FStringBuilderBase& StringBuilder, bool bReturnEmpty = false, bool bTopOfStackOnly = false);
 		
-	/** 
-	 * This will return a string of the form "ScopeName.FunctionName" associated with this stack frame:
-	 */
-	UE_DEPRECATED(5.1, "Please use GetStackDescription(FStringBuilderBase&).")
-	COREUOBJECT_API FString GetStackDescription() const;
-
 	/**
 	* This will append a string of the form "ScopeName.FunctionName" associated with this stack frame
 	*

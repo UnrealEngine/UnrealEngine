@@ -105,12 +105,6 @@ public:
 	/** Copy the full asset path (e.g. '/Path/To/Package.AssetName') into the provided string. */
 	COREUOBJECT_API void ToString(FString& OutString) const;
 
-	// Return the full asset path (e.g. '/Path/To/Package.AssetName') as an FName.
-	UE_DEPRECATED(5.1, "FNames containing full asset paths have been replaced by FTopLevelAssetPath/FSoftLevelObjectPath."
-		"This function is only for temporary use interfacing with APIs that still expect an FName."
-		"Those APIS should be updated to use FTopLevelAssetPath or FSoftLevelObjectPath.")
-	FName ToFName() const { return *ToString(); }
-
 	/** Check if this could possibly refer to a real object */
 	bool IsValid() const
 	{

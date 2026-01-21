@@ -134,9 +134,6 @@ struct FSavePackageResultStruct
 	/** Total size of all files written out, including bulk data */
 	int64 TotalFileSize;
 
-	UE_DEPRECATED(5.1, "CookedHash is now available through PackageWriter->CommitPackage instead. For waiting on completion in the non-cook case, use UPackage::WaitForAsyncFileWrites.")
-	TFuture<FMD5Hash> CookedHash;
-
 	/** Serialized package flags */
 	uint32 SerializedPackageFlags;
 

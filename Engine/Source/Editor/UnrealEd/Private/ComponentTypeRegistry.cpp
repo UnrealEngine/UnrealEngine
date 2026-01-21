@@ -228,14 +228,6 @@ namespace UE::Editor::ComponentTypeRegistry::Private
 			return ClassName;
 		}
 
-		UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use GetClassPathName.")
-		virtual FName GetClassPath() const override
-		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			return ClassPath.ToFName();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-		
 		virtual FTopLevelAssetPath GetClassPathName() const override
 		{
 			return ClassPath;

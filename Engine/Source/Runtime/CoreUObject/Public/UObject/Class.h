@@ -3009,13 +3009,6 @@ public:
 	COREUOBJECT_API bool IsValidEnumName(FName InName) const;
 
 	/** Removes the Names in this enum from the primary AllEnumNames list */
-	UE_DEPRECATED(5.1, "RemoveNamesFromMasterList is deprecated, please use RemoveNamesFromPrimaryList instead.")
-	void RemoveNamesFromMasterList()
-	{
-		RemoveNamesFromPrimaryList();
-	}
-
-	/** Removes the Names in this enum from the primary AllEnumNames list */
 	COREUOBJECT_API void RemoveNamesFromPrimaryList();
 
 	/** Try to update an out-of-date enum index after an enum changes at runtime */
@@ -3076,15 +3069,6 @@ public:
 	 */
 	COREUOBJECT_API static int64 LookupEnumName(FName PackageName, FName TestName, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, UEnum** OutFoundEnum = nullptr);
 
-	/** searches the list of all enum value names for the specified name
-	 * @return the value the specified name represents if found, otherwise INDEX_NONE
-	 */
-	UE_DEPRECATED(5.1, "LookupEnumName that takes only enum name is deprecated. Please use the version of this function that also takes enum package name.")
-	static int64 LookupEnumName(FName TestName, UEnum** FoundEnum = nullptr)
-	{
-		return LookupEnumName(FName(), TestName, EFindFirstObjectOptions::None, FoundEnum);
-	}
-
 	/** 
 	 * Searches the list of all enum value names for the specified name
 	 * @param PackageName Package where the enum was defined (/Script/ModuleName or uasset package name in case of script defined enums). If an empty (None) name is specified the function will look through all native enums to find a match
@@ -3094,15 +3078,6 @@ public:
 	 * @return The value the specified name represents if found, otherwise INDEX_NONE
 	 */
 	COREUOBJECT_API static int64 LookupEnumNameSlow(FName PackageName, const TCHAR* InTestShortName, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, UEnum** OutFoundEnum = nullptr);
-
-	/** searches the list of all enum value names for the specified name
-	 * @return the value the specified name represents if found, otherwise INDEX_NONE
-	 */
-	UE_DEPRECATED(5.1, "LookupEnumNameSlow that takes only enum name is deprecated. Please use the version of this function that also takes enum package name.")
-	static int64 LookupEnumNameSlow(const TCHAR* InTestShortName, UEnum** FoundEnum = nullptr)
-	{
-		return LookupEnumNameSlow(FName(), InTestShortName, EFindFirstObjectOptions::None, FoundEnum);
-	}
 
 	/** parses the passed in string for a name, then searches for that name in any Enum (in any package)
 	 * @param Str	pointer to string to parse; if we successfully find an enum, this pointer is advanced past the name found
@@ -3616,13 +3591,6 @@ protected:
 
 	/** global list of all value names used by all enums in memory, used for property text import */
 	static TMap<FName, TMap<FName, UEnum*> > AllEnumNames;
-
-	/** adds the Names in this enum to the primary AllEnumNames list */
-	UE_DEPRECATED(5.1, "AddNamesToMasterList is deprecated, please use AddNamesToPrimaryList instead.")
-	void AddNamesToMasterList()
-	{
-		AddNamesToPrimaryList();
-	}
 
 	/** adds the Names in this enum to the primary AllEnumNames list */
 	COREUOBJECT_API void AddNamesToPrimaryList();

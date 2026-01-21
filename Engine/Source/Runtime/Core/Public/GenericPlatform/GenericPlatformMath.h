@@ -599,30 +599,6 @@ struct FGenericPlatformMath
 		return BitCast<uint64>(A) >= (uint64)0x8000000000000000; // Detects sign bit.
 	}
 
-	UE_DEPRECATED(5.1, "IsNegativeFloat has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegativeFloat(float A)
-	{
-		return IsNegativeOrNegativeZero(A);
-	}
-
-	UE_DEPRECATED(5.1, "IsNegativeDouble has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegativeDouble(double A)
-	{
-		return IsNegativeOrNegativeZero(A);
-	}
-
-	UE_DEPRECATED(5.1, "IsNegative has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegative(float A)
-	{
-		return IsNegativeOrNegativeZero(A);
-	}
-
-	UE_DEPRECATED(5.1, "IsNegative has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegative(double A)
-	{
-		return IsNegativeOrNegativeZero(A);
-	}
-
 	/** Returns a random integer between 0 and RAND_MAX, inclusive */
 	[[nodiscard]] static UE_FORCEINLINE_HINT int32 Rand() { return rand(); }
 
