@@ -2725,6 +2725,59 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, LotsOfObjectsCanBeFilteredOutViaHyste
 	}
 }
 
+// Test that a dynamically filtered out object doesn't enter hysteresis for late joining client 
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotAffectDynamicallyFilteredOutObjectForLateJoiningClient)
+{
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
+
+	// Create object with filter which disallows replication.
+	UReplicatedTestObject* ServerObject = Server->CreateObject();
+	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, NotRoutedFilterHandle);
+
+	Server->UpdateAndSend({});
+
+	// Add late joining client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Perform send update for more than the hysteresis duration and make sure the object never gets created.
+	for (uint32 It = 0; It < DefaultHysteresisFrameCount + 1U; ++It)
+	{
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+	}
+}
+
+// Test that a dynamically filtered out dependent objects whose parent is not in scope doesn't enter hysteresis for late joining client 
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, HysteresisDoesNotAffectDynamicallyFilteredOutDependentObjectForLateJoiningClient)
+{
+	constexpr uint32 DefaultHysteresisFrameCount = 3;
+	FScopedDefaultHysteresisFrameCount ScopedDefaultHysteresisFrameCount(DefaultHysteresisFrameCount);
+
+	// Create object with filter which disallows replication.
+	UReplicatedTestObject* ServerObject = Server->CreateObject();
+	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, NotRoutedFilterHandle);
+
+	// Create dependent object with filter which disallows replication.
+	UReplicatedTestObject* ServerDependentObject = Server->CreateObject();
+	Server->ReplicationSystem->SetFilter(ServerDependentObject->NetRefHandle, NotRoutedFilterHandle);
+
+	Server->ReplicationBridge->AddDependentObject(ServerObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+	Server->UpdateAndSend({});
+
+	// Add late joining client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Perform send update for more than the hysteresis duration and make sure the objects never get created.
+	for (uint32 It = 0; It < DefaultHysteresisFrameCount + 1U; ++It)
+	{
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+		UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerDependentObject->NetRefHandle), nullptr);
+	}
+}
+
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, TestDependentObjectIsFilteredOutTogetherWithExclusionFilteredOutParent)
 {
 	constexpr uint32 DefaultHysteresisFrameCount = 2;
