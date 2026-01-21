@@ -46,6 +46,12 @@ FPCGGridDescriptor IPCGGraphExecutionState::GetGridDescriptor(uint32 InGridSize)
 		.SetIsRuntime(IsManagedByRuntimeGenSystem());
 }
 
+const FPCGRuntimeGenerationRadii& IPCGGraphExecutionState::GetGenerationRadii() const
+{
+	static const FPCGRuntimeGenerationRadii DefaultGenerationRadii;
+	return DefaultGenerationRadii;
+}
+
 #if WITH_EDITOR
 
 FPCGDynamicTrackingPriority IPCGGraphExecutionState::GetDynamicTrackingPriority() const

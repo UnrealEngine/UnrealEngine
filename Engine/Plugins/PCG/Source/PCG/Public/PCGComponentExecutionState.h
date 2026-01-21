@@ -18,6 +18,7 @@ public:
 	virtual FTransform GetOriginalTransform() const override;
 	virtual UWorld* GetWorld() const override;
 	virtual UObject* GetTarget() const override;
+	virtual bool IsActive() const override;
 	virtual bool HasAuthority() const override;
 	virtual FBox GetBounds() const override;
 	virtual FBox GetOriginalBounds() const override;
@@ -33,6 +34,10 @@ public:
 	virtual FBox GetGeneratedBounds() const override;
 	virtual void ExecutePreGraph(FPCGContext* InContext) override;
 	virtual bool IsManagedByRuntimeGenSystem() const override;
+	virtual const UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const override;
+	virtual const FPCGRuntimeGenerationRadii& GetGenerationRadii() const override;
+	virtual double GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const override;
+	virtual double GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const override;
 	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
 	virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const override;
 	virtual bool IsPartitioned() const override;
@@ -40,6 +45,7 @@ public:
 	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
 	virtual EPCGHiGenGrid GetGenerationGrid() const override;
 	virtual uint32 GetGenerationGridSize() const override;
+	virtual FIntVector GetGenerationGridCoords() const override;
 	virtual bool IsInPreviewMode() const override;
 	virtual FPCGTaskId GetGenerationTaskId() const override;
 	virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const override;

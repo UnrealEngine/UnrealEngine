@@ -18,8 +18,10 @@ class UPCGData;
 class UPCGGraph;
 class UPCGGraphInstance;
 class UPCGManagedResource;
+class UPCGSchedulingPolicyBase;
 struct FPCGGridDescriptor;
 struct FPCGManagedResourceContainer;
+struct FPCGRuntimeGenerationRadii;
 
 namespace PCGUtils
 {
@@ -83,6 +85,9 @@ public:
 	{
 		return Cast<TargetType>(GetTarget());
 	}
+
+	/** True if the ExecutionState is active. */
+	virtual bool IsActive() const { return true; }
 
 	/** Returns true if the ExecutionState has network authority */
 	virtual bool HasAuthority() const = 0;
@@ -212,10 +217,6 @@ public:
 	/** Returns true if this execution source is a local source of a partitioned execution source. */
 	virtual bool IsLocalSource() const { return false; }
 
-	// @todo_pcg: The execution source should probably just have an execution domain instead of directly querying runtime gen vs etc.
-	/** Returns true if the execution source is managed by the runtime generation system. Nothing else should generate or cleanup this execution source. */
-	virtual bool IsManagedByRuntimeGenSystem() const { return false; }
-
 	/** Returns true if execution source should output on a 2D grid. */
 	virtual bool Use2DGrid() const { return false; }
 
@@ -227,6 +228,25 @@ public:
 
 	/** Get the size for the HiGen grid this execution source executes on. */
 	virtual uint32 GetGenerationGridSize() const { return PCGHiGenGrid::UninitializedGridSize(); }
+
+	/** Get the grid cell coordinates this execution source executes on. */
+	virtual FIntVector GetGenerationGridCoords() const { return FIntVector::ZeroValue; }
+
+	// @todo_pcg: The execution source should probably just have an execution domain instead of directly querying runtime gen vs etc.
+	/** Returns true if the execution source is managed by the runtime generation system. Nothing else should generate or cleanup this execution source. */
+	virtual bool IsManagedByRuntimeGenSystem() const { return false; }
+
+	/** Gets the policy which dictates behavior when using runtime generation. */
+	virtual const UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const { return nullptr; }
+
+	/** Gets the radii inside of which this execution source will be generated when using runtime generation. */
+	PCG_API virtual const FPCGRuntimeGenerationRadii& GetGenerationRadii() const;
+
+	/** Gets the radius inside of which this execution source will be generated when using runtime generation. */
+	virtual double GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const { return 0.0f; }
+
+	/** Gets the radius outside of which this execution source will be cleaned up when using runtime generation. */
+	virtual double GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const { return 0.0f; }
 
 	/** Returns true if the generated artifacts are transient */
 	virtual bool IsInPreviewMode() const { return false; }

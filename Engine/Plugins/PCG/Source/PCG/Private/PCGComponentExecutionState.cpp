@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGSubsystem.h"
+#include "Grid/PCGPartitionActor.h"
 
 #include "LandscapeProxy.h"
 #include "GameFramework/Actor.h"
@@ -54,6 +55,12 @@ UObject* FPCGComponentExecutionState::GetTarget() const
 {
 	check(Component);
 	return Component->GetOwner();
+}
+
+bool FPCGComponentExecutionState::IsActive() const
+{
+	check(Component);
+	return Component->bActivated;
 }
 
 bool FPCGComponentExecutionState::HasAuthority() const
@@ -146,6 +153,30 @@ bool FPCGComponentExecutionState::IsManagedByRuntimeGenSystem() const
 	return Component->IsManagedByRuntimeGenSystem();
 }
 
+const UPCGSchedulingPolicyBase* FPCGComponentExecutionState::GetRuntimeGenSchedulingPolicy() const
+{
+	check(Component);
+	return Component->GetRuntimeGenSchedulingPolicy();
+}
+
+const FPCGRuntimeGenerationRadii& FPCGComponentExecutionState::GetGenerationRadii() const
+{
+	check(Component);
+	return Component->GetGenerationRadii();
+}
+
+double FPCGComponentExecutionState::GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const
+{
+	check(Component);
+	return Component->GetGenerationRadiusFromGrid(InGrid);
+}
+
+double FPCGComponentExecutionState::GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const
+{
+	check(Component);
+	return Component->GetCleanupRadiusFromGrid(InGrid);
+}
+
 IPCGGraphExecutionSource* FPCGComponentExecutionState::GetOriginalSource() const
 {
 	check(Component);
@@ -192,6 +223,18 @@ uint32 FPCGComponentExecutionState::GetGenerationGridSize() const
 {
 	check(Component);
 	return (IsPartitioned() || IsLocalSource()) ? Component->GetGenerationGridSize() : PCGHiGenGrid::UninitializedGridSize();
+}
+
+FIntVector FPCGComponentExecutionState::GetGenerationGridCoords() const
+{
+	check(Component);
+
+	if (APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(Component->GetOwner()))
+	{
+		return PartitionActor->GetGridCoord();
+	}
+
+	return FIntVector::ZeroValue;
 }
 
 bool FPCGComponentExecutionState::IsInPreviewMode() const
