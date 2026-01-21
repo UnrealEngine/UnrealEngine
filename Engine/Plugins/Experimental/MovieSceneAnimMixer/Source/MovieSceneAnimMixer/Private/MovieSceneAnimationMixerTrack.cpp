@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneAnimTransitionSectionBase.h"
+#include "MovieSceneAnimCrossfadeTransitionSection.h"
 #include "MovieSceneSection.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Channels/MovieSceneChannelProxy.h"
@@ -210,6 +212,7 @@ void UMovieSceneAnimationSectionDecoration::ExtendEntityImpl(UMovieSceneEntitySy
 		.Add(AnimMixerComponents->Target, Target)
 		.Add(AnimMixerComponents->Priority, MixerLayer ? MixerLayer->GetLayerIndex() : 0)
 		.Add(AnimMixerComponents->MixerLayer, MixerLayer)
+		.Add(AnimMixerComponents->EntityOwner, FObjectKey(Section))
 		.AddMutualComponents()
 	);
 }
@@ -237,6 +240,18 @@ bool UMovieSceneAnimationMixerTrack::FixRowIndices()
 {
 	// Do nothing with row indices here- our rows are layers and we can have empty ones.
 	return false;
+}
+
+void UMovieSceneAnimationMixerTrack::RemoveSection(UMovieSceneSection& Section)
+{
+	Modify();
+
+	// Call OnSectionRemovedImpl FIRST so we can find and cascade-delete related transitions
+	// before the section is removed from our internal arrays
+	OnSectionRemovedImpl(&Section);
+
+	// Now call parent to actually remove the section
+	Super::RemoveSection(Section);
 }
 
 void UMovieSceneAnimationMixerTrack::OnSectionAddedImpl(UMovieSceneSection* Section)
@@ -267,6 +282,11 @@ void UMovieSceneAnimationMixerTrack::OnSectionAddedImpl(UMovieSceneSection* Sect
 		{
 			Layer->AddSection(Section);
 		}
+
+		if (!Section->IsA<UMovieSceneAnimTransitionSectionBase>())
+		{
+			UpdateTransitionsForRow(RowIndex);
+		}
 	}
 }
 
@@ -280,9 +300,440 @@ void UMovieSceneAnimationMixerTrack::OnSectionRemovedImpl(UMovieSceneSection* Se
 		{
 			Layer->RemoveSection(Section);
 		}
+
+		// Cascade delete: remove any transition sections that reference this section
+		TArray<UMovieSceneAnimTransitionSectionBase*> RelatedTransitions = FindTransitionsForSection(Section);
+		for (UMovieSceneAnimTransitionSectionBase* Transition : RelatedTransitions)
+		{
+			RemoveSection(*Transition);
+		}
 	}
 }
 
+TArray<UMovieSceneAnimTransitionSectionBase*> UMovieSceneAnimationMixerTrack::FindTransitionsForSection(UMovieSceneSection* Section) const
+{
+	TArray<UMovieSceneAnimTransitionSectionBase*> Result;
+
+	if (!Section)
+	{
+		return Result;
+	}
+
+	for (UMovieSceneSection* Sec : GetAllSections())
+	{
+		if (UMovieSceneAnimTransitionSectionBase* Transition = Cast<UMovieSceneAnimTransitionSectionBase>(Sec))
+		{
+			if (Transition->FromSection == Section || Transition->ToSection == Section)
+			{
+				Result.Add(Transition);
+			}
+		}
+	}
+
+	return Result;
+}
+
+TArray<UMovieSceneSection*> UMovieSceneAnimationMixerTrack::FindOverlappingSections(UMovieSceneSection* Section) const
+{
+	TArray<UMovieSceneSection*> Result;
+
+	if (!Section)
+	{
+		return Result;
+	}
+
+	const int32 RowIndex = Section->GetRowIndex();
+	const TRange<FFrameNumber> SectionRange = Section->GetRange();
+
+	if (UMovieSceneAnimationMixerLayer* Layer = GetLayer(RowIndex))
+	{
+		for (UMovieSceneSection* OtherSection : Layer->GetSections())
+		{
+			// Skip self and transitions
+			if (OtherSection == Section ||
+				OtherSection->IsA<UMovieSceneAnimTransitionSectionBase>())
+			{
+				continue;
+			}
+
+			// Check for overlap
+			TRange<FFrameNumber> Overlap = TRange<FFrameNumber>::Intersection(SectionRange, OtherSection->GetRange());
+			if (!Overlap.IsEmpty())
+			{
+				Result.Add(OtherSection);
+			}
+		}
+	}
+
+	return Result;
+}
+
+int32 UMovieSceneAnimationMixerTrack::CountSectionsOverlappingRange(const TRange<FFrameNumber>& Range, int32 RowIndex) const
+{
+	int32 Count = 0;
+
+	if (UMovieSceneAnimationMixerLayer* Layer = GetLayer(RowIndex))
+	{
+		for (UMovieSceneSection* Section : Layer->GetSections())
+		{
+			// Skip transitions
+			if (Section->IsA<UMovieSceneAnimTransitionSectionBase>())
+			{
+				continue;
+			}
+
+			// Check for overlap
+			TRange<FFrameNumber> Overlap = TRange<FFrameNumber>::Intersection(Range, Section->GetRange());
+			if (!Overlap.IsEmpty())
+			{
+				Count++;
+			}
+		}
+	}
+
+	return Count;
+}
+
+UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimationMixerTrack::FindTransitionForPair(UMovieSceneSection* FromSection, UMovieSceneSection* ToSection) const
+{
+	if (!FromSection || !ToSection)
+	{
+		return nullptr;
+	}
+
+	for (UMovieSceneSection* Sec : GetAllSections())
+	{
+		if (UMovieSceneAnimTransitionSectionBase* Transition = Cast<UMovieSceneAnimTransitionSectionBase>(Sec))
+		{
+			if (Transition->FromSection == FromSection && Transition->ToSection == ToSection)
+			{
+				return Transition;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimationMixerTrack::CreateTransitionSectionOfType(
+	UMovieSceneSection* FromSection,
+	UMovieSceneSection* ToSection,
+	TSubclassOf<UMovieSceneAnimTransitionSectionBase> TransitionClass)
+{
+	if (!FromSection || !ToSection || !TransitionClass)
+	{
+		return nullptr;
+	}
+
+	// Verify the class is valid
+	if (TransitionClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return nullptr;
+	}
+
+	// Sections must be on the same row (layer)
+	if (FromSection->GetRowIndex() != ToSection->GetRowIndex())
+	{
+		return nullptr;
+	}
+
+	// Compute the overlap range
+	TRange<FFrameNumber> Overlap = TRange<FFrameNumber>::Intersection(
+		FromSection->GetRange(),
+		ToSection->GetRange()
+	);
+
+	if (Overlap.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	Modify();
+
+	// Create the transition section
+	UMovieSceneAnimTransitionSectionBase* TransitionSection = NewObject<UMovieSceneAnimTransitionSectionBase>(
+		this, TransitionClass, NAME_None, RF_Transactional);
+	TransitionSection->SetRange(Overlap);
+	TransitionSection->SetRowIndex(FromSection->GetRowIndex());
+	TransitionSection->FromSection = FromSection;
+	TransitionSection->ToSection = ToSection;
+
+	// Ensure transition sections always draw on top of regular sections
+	TransitionSection->SetOverlapPriority(INT32_MAX);
+
+	// Initialize any default curves now that the range is set
+	TransitionSection->InitializeDefaultCurve();
+
+	// Add via FSectionParameter to ensure proper lifecycle hooks are called
+	UMovieSceneTrack::AddSection(FSectionParameter{*TransitionSection});
+
+	return TransitionSection;
+}
+
+void UMovieSceneAnimationMixerTrack::AutoCreateTransitionsForSection(UMovieSceneSection* Section)
+{
+	if (!Section || Section->IsA<UMovieSceneAnimTransitionSectionBase>())
+	{
+		return;
+	}
+
+	TArray<UMovieSceneSection*> OverlappingSections = FindOverlappingSections(Section);
+
+	for (UMovieSceneSection* OtherSection : OverlappingSections)
+	{
+		TRange<FFrameNumber> SectionRange = Section->GetRange();
+		TRange<FFrameNumber> OtherRange = OtherSection->GetRange();
+
+		// Skip if either section doesn't have proper bounds
+		if (!SectionRange.HasLowerBound() || !SectionRange.HasUpperBound() ||
+			!OtherRange.HasLowerBound() || !OtherRange.HasUpperBound())
+		{
+			continue;
+		}
+
+		FFrameNumber SectionStart = SectionRange.GetLowerBoundValue();
+		FFrameNumber SectionEnd = SectionRange.GetUpperBoundValue();
+		FFrameNumber OtherStart = OtherRange.GetLowerBoundValue();
+		FFrameNumber OtherEnd = OtherRange.GetUpperBoundValue();
+
+		// Check if one section is fully contained within the other - this is not a valid transition
+		// A transition requires both sections to extend beyond the overlap region
+		bool bSectionInsideOther = (OtherStart <= SectionStart && SectionEnd <= OtherEnd);
+		bool bOtherInsideSection = (SectionStart <= OtherStart && OtherEnd <= SectionEnd);
+
+		if (bSectionInsideOther || bOtherInsideSection)
+		{
+			// One section is fully encompassed by the other - don't create a transition
+			continue;
+		}
+
+		// Compute the overlap range between these two sections
+		TRange<FFrameNumber> OverlapRange = TRange<FFrameNumber>::Intersection(SectionRange, OtherRange);
+
+		// Check if more than 2 sections overlap this range - transitions only work between exactly 2 sections
+		if (CountSectionsOverlappingRange(OverlapRange, Section->GetRowIndex()) > 2)
+		{
+			continue;
+		}
+
+		// Determine which is "from" and which is "to" based on start time
+		UMovieSceneSection* FromSection = nullptr;
+		UMovieSceneSection* ToSection = nullptr;
+
+		if (SectionStart <= OtherStart)
+		{
+			FromSection = Section;
+			ToSection = OtherSection;
+		}
+		else
+		{
+			FromSection = OtherSection;
+			ToSection = Section;
+		}
+
+		// Check if a transition already exists for this pair
+		if (!FindTransitionForPair(FromSection, ToSection))
+		{
+			// Create a crossfade transition (default type)
+			CreateTransitionSection<UMovieSceneAnimCrossfadeTransitionSection>(FromSection, ToSection);
+		}
+	}
+}
+
+bool UMovieSceneAnimationMixerTrack::UpdateTransitionsForRow(int32 RowIndex)
+{
+	const int32 InitialSectionCount = GetAllSections().Num();
+
+	UMovieSceneAnimationMixerLayer* Layer = GetLayer(RowIndex);
+	if (!Layer)
+	{
+		return false;
+	}
+
+	// Step 1: Collect all non-transition sections on this row
+	// We collect first because subsequent operations may modify the layer's sections
+	TArray<UMovieSceneSection*> SectionsOnRow;
+	TArray<UMovieSceneAnimTransitionSectionBase*> TransitionsOnRow;
+	for (UMovieSceneSection* Sec : Layer->GetSections())
+	{
+		if (Sec)
+		{
+			if (UMovieSceneAnimTransitionSectionBase* Transition = Cast<UMovieSceneAnimTransitionSectionBase>(Sec))
+			{
+				TransitionsOnRow.Add(Transition);
+			}
+			else
+			{
+				SectionsOnRow.Add(Sec);
+			}
+		}
+	}
+
+	// Step 2: Validate existing transitions on this row - remove invalid ones
+	// Invalid cases handled by UpdateBoundsFromSourceSections:
+	// - From/To sections on different rows
+	// - No overlap between From/To
+	// - 3+ sections overlapping the transition range
+	// - One section fully contained within the other
+	for (UMovieSceneAnimTransitionSectionBase* Transition : TransitionsOnRow)
+	{
+		if (!Transition->UpdateBoundsFromSourceSections())
+		{
+			RemoveSection(*Transition);
+		}
+	}
+
+	// Step 3: Auto-create transitions for any valid 2-section overlaps
+	for (UMovieSceneSection* Sec : SectionsOnRow)
+	{
+		AutoCreateTransitionsForSection(Sec);
+	}
+
+	return GetAllSections().Num() != InitialSectionCount;
+}
+
+bool UMovieSceneAnimationMixerTrack::UpdateTransitionsForRows(const TSet<int32>& RowIndices)
+{
+	bool bAnyChanges = false;
+	for (int32 RowIndex : RowIndices)
+	{
+		bAnyChanges |= UpdateTransitionsForRow(RowIndex);
+	}
+	return bAnyChanges;
+}
+
+#if WITH_EDITOR
+EMovieSceneSectionMovedResult UMovieSceneAnimationMixerTrack::HandleTransitionSectionMoved(UMovieSceneAnimTransitionSectionBase& TransitionSection)
+{
+	if (!TransitionSection.FromSection || !TransitionSection.ToSection)
+	{
+		return EMovieSceneSectionMovedResult::None;
+	}
+
+	// 1. Handle row changes - transition must stay on same row as from/to sections
+	// This prevents vertical dragging of transitions
+	int32 CorrectRowIndex = TransitionSection.FromSection->GetRowIndex();
+	if (TransitionSection.GetRowIndex() != CorrectRowIndex)
+	{
+		TransitionSection.SetRowIndex(CorrectRowIndex);
+	}
+
+	// 2. Check if transition already matches the from/to overlap
+	// This happens when all 3 sections are moved together - no adjustment needed
+	TRange<FFrameNumber> CurrentOverlap = TRange<FFrameNumber>::Intersection(
+		TransitionSection.FromSection->GetRange(),
+		TransitionSection.ToSection->GetRange()
+	);
+	TRange<FFrameNumber> NewTransitionRange = TransitionSection.GetRange();
+
+	if (CurrentOverlap == NewTransitionRange && !CurrentOverlap.IsEmpty())
+	{
+		// Transition already matches overlap - no from/to adjustment needed
+		return EMovieSceneSectionMovedResult::None;
+	}
+
+	// 3. Handle horizontal movement - adjust from/to sections to match new transition bounds
+
+	if (NewTransitionRange.IsEmpty() || !NewTransitionRange.HasLowerBound() || !NewTransitionRange.HasUpperBound())
+	{
+		return EMovieSceneSectionMovedResult::None;
+	}
+
+	FFrameNumber TransitionStart = NewTransitionRange.GetLowerBoundValue();
+	FFrameNumber TransitionEnd = NewTransitionRange.GetUpperBoundValue();
+	FFrameNumber TransitionSize = TransitionEnd - TransitionStart;
+
+	// FROM's start is the hard limit on how far left the transition can go
+	FFrameNumber FromStart = TransitionSection.FromSection->HasStartFrame() ? TransitionSection.FromSection->GetInclusiveStartFrame() : TNumericLimits<int32>::Min();
+
+	// TO's end is the hard limit on how far right the transition can go
+	FFrameNumber ToEnd = TransitionSection.ToSection->HasEndFrame() ? TransitionSection.ToSection->GetExclusiveEndFrame() : TNumericLimits<int32>::Max();
+
+	// Check if the transition has hit its movement bounds
+	// When moving, we must preserve the transition size - don't allow shrinking via movement
+	// Users should use edge resize for that
+	FFrameNumber FinalStart = TransitionStart;
+	FFrameNumber FinalEnd = TransitionEnd;
+
+	if (TransitionStart < FromStart)
+	{
+		// Hit left bound - clamp to FROM's start, preserving size
+		FinalStart = FromStart;
+		FinalEnd = FromStart + TransitionSize;
+	}
+
+	if (FinalEnd > ToEnd)
+	{
+		// Hit right bound - clamp to TO's end, preserving size
+		FinalEnd = ToEnd;
+		FinalStart = ToEnd - TransitionSize;
+	}
+
+	// Final validation - if we still can't fit, restore original bounds
+	if (FinalStart < FromStart || FinalEnd > ToEnd || FinalStart >= FinalEnd)
+	{
+		TransitionSection.UpdateBoundsFromSourceSections();
+		return EMovieSceneSectionMovedResult::None;
+	}
+
+	// Update FROM section's end to match transition's end (creates the overlap)
+	TransitionSection.FromSection->Modify();
+	TransitionSection.FromSection->SetEndFrame(TRangeBound<FFrameNumber>::Exclusive(FinalEnd));
+
+	// Update TO section's start to match transition's start (creates the overlap)
+	TransitionSection.ToSection->Modify();
+	TransitionSection.ToSection->SetStartFrame(TRangeBound<FFrameNumber>::Inclusive(FinalStart));
+
+	// Update transition to the final range
+	TransitionSection.Modify();
+	TransitionSection.SetRange(TRange<FFrameNumber>(
+		TRangeBound<FFrameNumber>::Inclusive(FinalStart),
+		TRangeBound<FFrameNumber>::Exclusive(FinalEnd)
+	));
+
+	// If we clamped the position, the keys were already moved by MoveSection but we moved the bounds
+	// to a different position. We need to offset the keys to match the actual clamped position.
+	// Keys were moved by the original delta, but should have been moved by (FinalStart - OriginalStart).
+	// Since TransitionStart = OriginalStart + OriginalDelta, the correction is (FinalStart - TransitionStart).
+	FFrameNumber KeyCorrection = FinalStart - TransitionStart;
+	if (KeyCorrection != 0)
+	{
+		for (const FMovieSceneChannelEntry& Entry : TransitionSection.GetChannelProxy().GetAllEntries())
+		{
+			for (FMovieSceneChannel* Channel : Entry.GetChannels())
+			{
+				if (Channel)
+				{
+					Channel->Offset(KeyCorrection);
+				}
+			}
+		}
+	}
+
+	return EMovieSceneSectionMovedResult::None;
+}
+
+EMovieSceneSectionMovedResult UMovieSceneAnimationMixerTrack::OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params)
+{
+	// Handle transition section moves specially
+	if (UMovieSceneAnimTransitionSectionBase* TransitionSection = Cast<UMovieSceneAnimTransitionSectionBase>(&Section))
+	{
+		return HandleTransitionSectionMoved(*TransitionSection);
+	}
+
+	const bool bSectionsChanged = UpdateTransitionsForRow(Section.GetRowIndex());
+
+	return bSectionsChanged ? EMovieSceneSectionMovedResult::SectionsChanged : EMovieSceneSectionMovedResult::None;
+}
+#endif // WITH_EDITOR
+
+EMovieSceneTrackEasingSupportFlags UMovieSceneAnimationMixerTrack::SupportsEasing(FMovieSceneSupportsEasingParams& Params) const
+{
+	// Disable manual easing since the mixer track uses transition sections for blending
+	// instead of per-section easing. This prevents users from accidentally setting up
+	// easing that would conflict with transition blends.
+	return EMovieSceneTrackEasingSupportFlags::None;
+}
 
 #if WITH_EDITORONLY_DATA
 
@@ -348,6 +799,37 @@ int32 UMovieSceneAnimationMixerTrack::GetNextChildTrackRowIndex() const
 		MaxRowIndex = FMath::Max(MaxRowIndex, Pair.Value);
 	}
 	return MaxRowIndex + 1;
+}
+
+UMovieSceneSection* UMovieSceneAnimationMixerTrack::AddNewAnimationOnRow(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence, int32 RowIndex)
+{
+	// If RowIndex is INDEX_NONE, use base class behavior which will find the next available row
+	if (RowIndex == INDEX_NONE)
+	{
+		return Super::AddNewAnimationOnRow(KeyTime, AnimSequence, RowIndex);
+	}
+
+	// For mixer tracks with explicit row index, we explicitly WANT overlaps,
+	// so we bypass InitialPlacementOnRow which would bump other sections to avoid overlap.
+	UMovieSceneSkeletalAnimationSection* NewSection = Cast<UMovieSceneSkeletalAnimationSection>(CreateNewSection());
+	if (!NewSection)
+	{
+		return nullptr;
+	}
+
+	// Calculate animation length
+	FFrameTime AnimationLength = AnimSequence->GetPlayLength() * GetTypedOuter<UMovieScene>()->GetTickResolution();
+	int32 IFrameNumber = AnimationLength.FrameNumber.Value + (int32)(AnimationLength.GetSubFrame() + 0.5f) + 1;
+
+	// Set range and row directly without bumping other sections
+	NewSection->SetRange(TRange<FFrameNumber>(KeyTime, KeyTime + IFrameNumber));
+	NewSection->SetRowIndex(RowIndex);
+	NewSection->Params.Animation = AnimSequence;
+
+	// Add via FSectionParameter to ensure proper lifecycle hooks are called
+	UMovieSceneTrack::AddSection(FSectionParameter{ *NewSection });
+
+	return NewSection;
 }
 
 void UMovieSceneAnimationMixerTrack::AddSectionWithAutoRow(UMovieSceneSection* Section)

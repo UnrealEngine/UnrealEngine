@@ -1939,6 +1939,13 @@ void FSequencer::DeleteSections(const TSet<UMovieSceneSection*>& Sections)
 			continue;
 		}
 
+		// Check if section interface allows deletion
+		TSharedPtr<UE::Sequencer::FSectionModel> SectionModel = GetNodeTree()->GetSectionModel(Section);
+		if (SectionModel && SectionModel->GetSectionInterface() && !SectionModel->GetSectionInterface()->IsDeletable())
+		{
+			continue;
+		}
+
 		// if this check fails then the section is outered to a type that doesnt know about the section
 		UMovieSceneTrack* Track = CastChecked<UMovieSceneTrack>(Section->GetOuter());
 		{
@@ -6263,6 +6270,11 @@ bool FSequencer::OnRequestNodeDeleted( TSharedRef<FViewModel> NodeToBeDeleted, c
 
 	if (IDeletableExtension* Deletable = NodeToBeDeleted->CastThis<IDeletableExtension>())
 	{
+		if (!Deletable->CanDelete(nullptr))
+		{
+			return false;
+		}
+
 		Deletable->Delete();
 
 		const TViewModelPtr<IOutlinerExtension> OutlinerItem = NodeToBeDeleted->CastThisShared<IOutlinerExtension>();

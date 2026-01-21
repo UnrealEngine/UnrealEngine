@@ -5,7 +5,10 @@
 #include "MVVM/AnimationMixerLayoutHelpers.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerLayer.h"
+#include "MovieSceneAnimTransitionSectionBase.h"
 #include "MovieSceneTrack.h"
+#include "MovieScene.h"
+#include "MovieSceneSequence.h"
 #include "ISequencerModule.h"
 #include "Modules/ModuleManager.h"
 
@@ -24,6 +27,7 @@
 #include "MVVM/TrackRowModelStorageExtension.h"
 #include "MVVM/Extensions/IRecyclableExtension.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
+#include "MVVM/Extensions/IOutlinerExtension.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
 #include "SequencerUtilities.h"
@@ -38,6 +42,71 @@ namespace Sequencer
 {
 
 UE_SEQUENCER_DEFINE_CASTABLE(FAnimationMixerLayerModel);
+
+/**
+ * Sort sections for display: transitions appear between their from/to sections.
+ * Regular sections are sorted by start time, and transitions are inserted after their "from" section.
+ */
+static void SortSectionsForDisplay(TArray<UMovieSceneSection*>& Sections)
+{
+	// Separate transitions from regular sections
+	TArray<UMovieSceneAnimTransitionSectionBase*> Transitions;
+	TArray<UMovieSceneSection*> RegularSections;
+
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (UMovieSceneAnimTransitionSectionBase* Transition = Cast<UMovieSceneAnimTransitionSectionBase>(Section))
+		{
+			Transitions.Add(Transition);
+		}
+		else if (Section)
+		{
+			RegularSections.Add(Section);
+		}
+	}
+
+	// Sort regular sections by start time
+	RegularSections.Sort([](const UMovieSceneSection& A, const UMovieSceneSection& B)
+	{
+		if (!A.HasStartFrame() && !B.HasStartFrame())
+		{
+			return false;
+		}
+		if (!A.HasStartFrame())
+		{
+			return true;
+		}
+		if (!B.HasStartFrame())
+		{
+			return false;
+		}
+		return A.GetInclusiveStartFrame() < B.GetInclusiveStartFrame();
+	});
+
+	// Build result: insert transitions after their "from" section
+	Sections.Empty(RegularSections.Num() + Transitions.Num());
+
+	for (UMovieSceneSection* Section : RegularSections)
+	{
+		Sections.Add(Section);
+
+		// Check if any transitions have this section as their "from" section
+		for (int32 i = Transitions.Num() - 1; i >= 0; --i)
+		{
+			if (Transitions[i]->FromSection == Section)
+			{
+				Sections.Add(Transitions[i]);
+				Transitions.RemoveAt(i);
+			}
+		}
+	}
+
+	// Add any remaining transitions (orphaned or with invalid from/to references)
+	for (UMovieSceneAnimTransitionSectionBase* Transition : Transitions)
+	{
+		Sections.Add(Transition);
+	}
+}
 
 FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTrack* InParentTrack, UMovieSceneAnimationMixerLayer* InLayer)
 	: WeakParentTrack(InParentTrack)
@@ -155,7 +224,9 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 		{
 			// Single row case - use helper for section layout
 			TArray<UMovieSceneSection*> AllSections = ChildTrack->GetAllSections();
-			bool bCreateOutliners = bIsExpanded && AllSections.Num() > 1;
+			// Query saved expansion state directly - we can't use IsExpanded() here because
+			// it checks for children, but we're in the process of building them
+			bool bCreateOutliners = GetSavedExpansionState() && AllSections.Num() > 1;
 
 			// Only recycle top level channels if children need layout
 			if (bChildrenNeedLayout)
@@ -224,7 +295,13 @@ void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
 		{
 			// Get sections from the layer and use helper
 			TArray<UMovieSceneSection*> LayerSections = Layer->GetSections();
-			bool bCreateOutliners = bIsExpanded && LayerSections.Num() > 1;
+
+			// Sort sections so transitions appear between their from/to sections
+			SortSectionsForDisplay(LayerSections);
+
+			// Query saved expansion state directly - we can't use IsExpanded() here because
+			// it checks for children, but we're in the process of building them
+			bool bCreateOutliners = GetSavedExpansionState() && LayerSections.Num() > 1;
 
 			// Only recycle top level channels if children need layout
 			if (bChildrenNeedLayout)
@@ -986,9 +1063,15 @@ void FAnimationMixerLayerModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
 	FOutlinerItemModel::BuildSidebarMenu(MenuBuilder);
 }
 
-void FAnimationMixerLayerModel::SetExpansion(bool bInIsExpanded)  
-{ 
+void FAnimationMixerLayerModel::SetExpansion(bool bInIsExpanded)
+{
 	FEvaluableOutlinerItemModel::SetExpansion(bInIsExpanded);
+
+	// Reset layout state to force complete rebuild when expansion changes
+	// This ensures we properly switch between collapsed (sections in SectionList)
+	// and expanded (sections in section outliners) modes
+	PreviousLayoutNumSections.Reset();
+
 	RefreshLayout(true);
 }
 
@@ -1131,6 +1214,33 @@ void FAnimationMixerLayerModel::SetIsSoloed(bool bIsSoloed)
 	{
 		TrackRowDecoration->SetSoloed(GetRowIndex(), bIsSoloed);
 	}
+}
+
+bool FAnimationMixerLayerModel::GetSavedExpansionState() const
+{
+	// This replicates the initialization logic from FOutlinerItemModelMixin::IsExpanded()
+	// but without the children check at the end. We need this during layout because
+	// IsExpanded() checks for children, but we're in the process of building them.
+
+	TStringBuilder<256> StringBuilder;
+	IOutlinerExtension::GetPathName(*this, StringBuilder);
+
+	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
+	UMovieSceneSequence* Sequence = SequenceModel ? SequenceModel->GetSequence() : nullptr;
+	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+
+	if (MovieScene)
+	{
+		FStringView StringView = StringBuilder.ToView();
+		FMovieSceneEditorData& EditorData = MovieScene->GetEditorData();
+		if (const FMovieSceneExpansionState* Expansion = EditorData.ExpansionStates.FindByHash(GetTypeHash(StringView), StringView))
+		{
+			return Expansion->bExpanded;
+		}
+	}
+
+	// Fall back to default expansion state if no saved state exists
+	return GetDefaultExpansionState();
 }
 
 } // namespace Sequencer

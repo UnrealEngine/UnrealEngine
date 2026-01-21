@@ -25,7 +25,7 @@ struct FMovieSceneAnimMixer;
 
 struct FMovieSceneAnimMixerEntry
 {
-	
+
 	TWeakPtr<FMovieSceneAnimMixer> WeakMixer;
 	TSharedPtr<FAnimNextEvaluationTask> EvalTask;
 	/** Shared pointer to the root motion for this entry if it came from a FMovieSceneRootMotionSettings on a mixer
@@ -40,6 +40,10 @@ struct FMovieSceneAnimMixerEntry
 	TObjectPtr<UMirrorDataTable> MirrorTable;
 	UE::MovieScene::FMovieSceneEntityID EntityID;
 	UE::MovieScene::FInstanceHandle InstanceHandle;
+	/** The section or track that owns this entity - used for transition section lookups */
+	FObjectKey EntityOwner;
+	/** True if this entry is from a transition section */
+	bool bIsTransition = false;
 
 
 	inline bool operator<(const FMovieSceneAnimMixerEntry& RHS) const
@@ -87,6 +91,25 @@ struct FMovieSceneAnimMixer
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotion;
 
 	bool bNeedsResort = false;
+
+	/**
+	 * Find a mixer entry by its EntityOwner (the section or track that created it).
+	 * Used by transition sections to find from/to entries for building transition programs.
+	 */
+	TSharedPtr<FMovieSceneAnimMixerEntry> FindEntryByOwner(const FObjectKey& InOwner) const
+	{
+		for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : WeakEntries)
+		{
+			if (TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin())
+			{
+				if (Entry->EntityOwner == InOwner)
+				{
+					return Entry;
+				}
+			}
+		}
+		return nullptr;
+	}
 };
 
 

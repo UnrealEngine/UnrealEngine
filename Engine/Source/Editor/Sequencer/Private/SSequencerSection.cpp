@@ -913,6 +913,12 @@ EVisibility SSequencerSection::GetTopLevelChannelGroupVisibility() const
 		return EVisibility::Collapsed;
 	}
 
+	// Allow sections to opt out of showing the key area when collapsed
+	if (SectionInterface && !SectionInterface->ShouldShowKeyAreaWhenCollapsed())
+	{
+		return EVisibility::Collapsed;
+	}
+
 	return EVisibility::Visible;
 }
 

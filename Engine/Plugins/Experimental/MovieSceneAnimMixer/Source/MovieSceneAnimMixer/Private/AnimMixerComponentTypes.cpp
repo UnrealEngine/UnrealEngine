@@ -49,9 +49,11 @@ namespace UE::MovieScene
 		ComponentRegistry->NewComponentType(&RootDestination, TEXT("Root Destination"));
 		ComponentRegistry->NewComponentType(&MixerLayer, TEXT("Mixer Layer"));
 		ComponentRegistry->NewComponentType(&MirrorTable, TEXT("Mirror Table"));
+		ComponentRegistry->NewComponentType(&EntityOwner, TEXT("Entity Owner"));
 
 
 		Tags.RequiresBlending = ComponentRegistry->NewTag(TEXT("Requires Blending"));
+		Tags.Transition = ComponentRegistry->NewTag(TEXT("Transition"));
 
 		ComponentRegistry->Factories.DuplicateChildComponent(Priority);
 		ComponentRegistry->Factories.DuplicateChildComponent(Target);
@@ -62,6 +64,7 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DuplicateChildComponent(MixerRootMotion);
 		ComponentRegistry->Factories.DuplicateChildComponent(RootDestination);
 		ComponentRegistry->Factories.DuplicateChildComponent(MixerLayer);
+		ComponentRegistry->Factories.DuplicateChildComponent(EntityOwner);
 
 		ComponentRegistry->Factories.DuplicateChildComponent(MirrorTable);
 		
@@ -69,6 +72,7 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DefineChildComponent(Task, MixerEntry);
 
 		ComponentRegistry->Factories.DefineChildComponent(Tags.RequiresBlending, Tags.RequiresBlending);
+		ComponentRegistry->Factories.DefineChildComponent(Tags.Transition, Tags.Transition);
 
 	}
 

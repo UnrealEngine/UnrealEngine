@@ -3,6 +3,7 @@
 #include "MovieSceneAnimationMixerTrackEditor.h"
 
 #include "Animation/AnimSequenceBase.h"
+#include "UObject/UObjectIterator.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ClassIconFinder.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -11,6 +12,7 @@
 #include "GameFramework/Actor.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
 #include "IMovieSceneAnimMixerTargetMenuProvider.h"
+#include "AnimatedRange.h"
 #include "ISequencer.h"
 #include "MovieSceneAnimationMixerItemInterface.h"
 #include "MovieSceneAnimationMixerLayer.h"
@@ -26,7 +28,11 @@
 #include "MVVM/Views/ViewUtilities.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "MovieSceneAnimTransitionSectionBase.h"
+#include "MVVM/ViewModels/SectionOutlinerModel.h"
+#include "SequencerSectionPainter.h"
 #include "SequencerUtilities.h"
+#include "TimeToPixel.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Images/SImage.h"
 #include "MVVM/AnimationMixerTrackModel.h"
@@ -192,6 +198,81 @@ public:
 		: FCommonAnimationSection(InSection, InSequencer)
 	{}
 
+	virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override
+	{
+		// Check if we're in section outliner mode (layer expanded, each section on its own row)
+		// In outliner mode, sections don't visually overlap so no transition padding is needed
+		const bool bIsInOutlinerMode = Painter.SectionModel &&
+			Painter.SectionModel->FindAncestorOfType<UE::Sequencer::FSectionOutlinerModel>().IsValid();
+
+		// Calculate transition padding using the accurate time converter before painting
+		// This value will be used by GetContentPadding() which is called after OnPaintSection()
+		CachedTransitionPaddingLeft = bIsInOutlinerMode ? 0.0f : CalculateTransitionPadding(Painter.GetTimeConverter());
+
+		return FCommonAnimationSection::OnPaintSection(Painter);
+	}
+
+	virtual FMargin GetContentPadding() const override
+	{
+		FMargin BasePadding = FCommonAnimationSection::GetContentPadding();
+
+		// Add the transition padding that was calculated in OnPaintSection
+		BasePadding.Left += CachedTransitionPaddingLeft;
+
+		return BasePadding;
+	}
+
+private:
+
+	float CalculateTransitionPadding(const FTimeToPixel& TimeConverter) const
+	{
+		// Check if there's a transition section overlapping the start of this section
+		// If so, calculate extra left padding so the text appears after the transition
+		UMovieSceneSection* Section = WeakSection.Get();
+		if (!Section || !Section->HasStartFrame())
+		{
+			return 0.0f;
+		}
+
+		UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(Section->GetTypedOuter<UMovieSceneTrack>());
+		if (!MixerTrack)
+		{
+			return 0.0f;
+		}
+
+		// Find any transition that references this section as the "to" section
+		TArray<UMovieSceneAnimTransitionSectionBase*> Transitions = MixerTrack->FindTransitionsForSection(Section);
+		for (UMovieSceneAnimTransitionSectionBase* Transition : Transitions)
+		{
+			if (Transition && Transition->ToSection == Section)
+			{
+				// This is the "to" section of a transition - calculate padding for the transition width
+				TRange<FFrameNumber> TransitionRange = Transition->GetRange();
+				if (!TransitionRange.IsEmpty() && TransitionRange.HasLowerBound() && TransitionRange.HasUpperBound())
+				{
+					// Use the accurate time converter to calculate pixel width
+					FFrameNumber TransitionStart = TransitionRange.GetLowerBoundValue();
+					FFrameNumber TransitionEnd = TransitionRange.GetUpperBoundValue();
+
+					float StartPixel = TimeConverter.FrameToPixel(TransitionStart);
+					float EndPixel = TimeConverter.FrameToPixel(TransitionEnd);
+					float TransitionPixels = EndPixel - StartPixel;
+
+					// Add padding with a small margin
+					return TransitionPixels + 4.0f;
+				}
+				break;  // Only need to handle one transition at the start
+			}
+		}
+
+		return 0.0f;
+	}
+
+	// Cached transition padding calculated in OnPaintSection for use in GetContentPadding
+	mutable float CachedTransitionPaddingLeft = 0.0f;
+
+public:
+
 	virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override
 	{
 		FCommonAnimationSection::BuildSectionContextMenu(MenuBuilder, ObjectBinding);
@@ -204,6 +285,25 @@ public:
 				LOCTEXT("RootTransform_Tooltip", "Options for root transform behavior from this anim clip"),
 				FNewMenuDelegate::CreateSP(this, &FAnimMixerAnimationSection::PopulateRootTransformMenu)
 			);
+		}
+
+		// Add "Create Transition To..." submenu for overlapping sections
+		UMovieSceneSection* Section = WeakSection.Get();
+		if (Section)
+		{
+			UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(Section->GetTypedOuter<UMovieSceneTrack>());
+			if (MixerTrack)
+			{
+				TArray<UMovieSceneSection*> OverlappingSections = MixerTrack->FindOverlappingSections(Section);
+				if (OverlappingSections.Num() > 0)
+				{
+					MenuBuilder.AddSubMenu(
+						LOCTEXT("CreateTransition_Label", "Create Transition To..."),
+						LOCTEXT("CreateTransition_Tooltip", "Create a transition between this section and an overlapping section"),
+						FNewMenuDelegate::CreateSP(this, &FAnimMixerAnimationSection::PopulateCreateTransitionMenu)
+					);
+				}
+			}
 		}
 	}
 
@@ -363,6 +463,140 @@ public:
 
 			Decoration->RootOriginLocation = CurrentTransform.GetTranslation();
 		}
+	}
+
+	void PopulateCreateTransitionMenu(FMenuBuilder& MenuBuilder)
+	{
+		UMovieSceneSection* Section = WeakSection.Get();
+		if (!Section)
+		{
+			return;
+		}
+
+		UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(Section->GetTypedOuter<UMovieSceneTrack>());
+		if (!MixerTrack)
+		{
+			return;
+		}
+
+		TArray<UMovieSceneSection*> OverlappingSections = MixerTrack->FindOverlappingSections(Section);
+
+		// Get all non-abstract transition section classes
+		TArray<UClass*> TransitionClasses;
+		for (TObjectIterator<UClass> It; It; ++It)
+		{
+			UClass* Class = *It;
+			if (Class->IsChildOf(UMovieSceneAnimTransitionSectionBase::StaticClass()) &&
+				!Class->HasAnyClassFlags(CLASS_Abstract) &&
+				Class != UMovieSceneAnimTransitionSectionBase::StaticClass())
+			{
+				TransitionClasses.Add(Class);
+			}
+		}
+
+		// Sort by display name
+		TransitionClasses.Sort([](const UClass& A, const UClass& B)
+		{
+			return A.GetDisplayNameText().CompareTo(B.GetDisplayNameText()) < 0;
+		});
+
+		for (UMovieSceneSection* OtherSection : OverlappingSections)
+		{
+			// Skip sections without start frames (unbounded sections can't have meaningful transitions)
+			if (!Section->HasStartFrame() || !OtherSection->HasStartFrame())
+			{
+				continue;
+			}
+
+			// Determine from/to based on start time
+			UMovieSceneSection* FromSection = Section;
+			UMovieSceneSection* ToSection = OtherSection;
+			if (OtherSection->GetInclusiveStartFrame() < Section->GetInclusiveStartFrame())
+			{
+				FromSection = OtherSection;
+				ToSection = Section;
+			}
+
+			// Check if a transition already exists for this pair
+			UMovieSceneAnimTransitionSectionBase* ExistingTransition = MixerTrack->FindTransitionForPair(FromSection, ToSection);
+			if (ExistingTransition)
+			{
+				continue; // Skip - transition already exists
+			}
+
+			// Get a display name for the other section
+			FText OtherSectionName = FText::FromString(OtherSection->GetName());
+			if (UMovieSceneSkeletalAnimationSection* OtherAnimSection = Cast<UMovieSceneSkeletalAnimationSection>(OtherSection))
+			{
+				if (UAnimSequenceBase* Animation = OtherAnimSection->GetAnimation())
+				{
+					OtherSectionName = FText::FromString(Animation->GetName());
+				}
+			}
+
+			// Add submenu for this overlapping section with transition type options
+			MenuBuilder.AddSubMenu(
+				OtherSectionName,
+				FText::Format(LOCTEXT("CreateTransitionTo_Tooltip", "Create a transition to {0}"), OtherSectionName),
+				FNewMenuDelegate::CreateSP(this, &FAnimMixerAnimationSection::PopulateTransitionTypeMenu, OtherSection, TransitionClasses)
+			);
+		}
+	}
+
+	void PopulateTransitionTypeMenu(FMenuBuilder& MenuBuilder, UMovieSceneSection* OtherSection, TArray<UClass*> TransitionClasses)
+	{
+		UMovieSceneSection* Section = WeakSection.Get();
+		if (!Section || !OtherSection)
+		{
+			return;
+		}
+
+		// Skip sections without start frames
+		if (!Section->HasStartFrame() || !OtherSection->HasStartFrame())
+		{
+			return;
+		}
+
+		// Determine from/to based on start time
+		UMovieSceneSection* FromSection = Section;
+		UMovieSceneSection* ToSection = OtherSection;
+		if (OtherSection->GetInclusiveStartFrame() < Section->GetInclusiveStartFrame())
+		{
+			FromSection = OtherSection;
+			ToSection = Section;
+		}
+
+		for (UClass* TransitionClass : TransitionClasses)
+		{
+			FText DisplayName = TransitionClass->GetDisplayNameText();
+
+			MenuBuilder.AddMenuEntry(
+				DisplayName,
+				FText::Format(LOCTEXT("CreateTransitionOfType_Tooltip", "Create a {0} transition"), DisplayName),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &FAnimMixerAnimationSection::CreateTransitionToSection, FromSection, ToSection, TransitionClass)
+				)
+			);
+		}
+	}
+
+	void CreateTransitionToSection(UMovieSceneSection* FromSection, UMovieSceneSection* ToSection, UClass* TransitionClass)
+	{
+		if (!FromSection || !ToSection || !TransitionClass)
+		{
+			return;
+		}
+
+		UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(FromSection->GetTypedOuter<UMovieSceneTrack>());
+		if (!MixerTrack)
+		{
+			return;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("CreateTransition", "Create Transition"));
+
+		MixerTrack->CreateTransitionSectionOfType(FromSection, ToSection, TransitionClass);
 	}
 };
 
@@ -668,8 +902,6 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 
 			MixerTrack->AddSection(*NewSection);
 
-			MixerTrack->UpdateEasing();
-
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 		}
 	};
@@ -864,11 +1096,17 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 	}
 
 	// Filter to only classes implementing the mixer item interface
+	// Also exclude transition sections - they are created via the transition context menu, not the add menu
 	for (auto It = AllItemClasses.CreateIterator(); It; ++It)
 	{
 		const UClass* Class = FSoftClassPath(It->ToString()).ResolveClass();
 		if (!Class || Class->HasMetaData("Hidden") || !Class->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass()))
 		{
+			It.RemoveCurrent();
+		}
+		else if (Class->IsChildOf(UMovieSceneAnimTransitionSectionBase::StaticClass()))
+		{
+			// Transition sections are created via context menu, not the add menu
 			It.RemoveCurrent();
 		}
 	}

@@ -66,18 +66,21 @@ bool UMovieSceneCommonAnimationTrack::HasSection(const UMovieSceneSection& Secti
 
 void UMovieSceneCommonAnimationTrack::AddSection(UMovieSceneSection& Section)
 {
+	Modify();
 	AnimationSections.Add(&Section);
 	SetUpRootMotions(true);
 }
 
 void UMovieSceneCommonAnimationTrack::RemoveSection(UMovieSceneSection& Section)
 {
+	Modify();
 	AnimationSections.Remove(&Section);
 	SetUpRootMotions(true);
 }
 
 void UMovieSceneCommonAnimationTrack::RemoveSectionAt(int32 SectionIndex)
 {
+	Modify();
 	AnimationSections.RemoveAt(SectionIndex);
 	SetUpRootMotions(true);
 }

@@ -532,7 +532,10 @@ void FSectionContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FEx
 			LOCTEXT("DeleteSection", "Delete"),
 			LOCTEXT("DeleteSectionToolTip", "Deletes this section"),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([=] { return Shared->DeleteSection(); }))
+			FUIAction(
+				FExecuteAction::CreateLambda([=] { return Shared->DeleteSection(); }),
+				FCanExecuteAction::CreateLambda([=] { return Shared->CanDeleteSection(); })
+			)
 		);
 
 
@@ -1020,6 +1023,8 @@ void FSectionContextMenu::AutoSizeSection()
 
 	FScopedTransaction AutoSizeSectionTransaction(LOCTEXT("AutoSizeSection_Transaction", "Auto Size Section"));
 
+	EMovieSceneSectionMovedResult SectionMovedResult = EMovieSceneSectionMovedResult::None;
+
 	for (UMovieSceneSection* Section : Sequencer->GetViewModel()->GetSelection()->GetSelectedSections())
 	{
 		if (Section && Section->GetAutoSizeRange().IsSet())
@@ -1029,11 +1034,21 @@ void FSectionContextMenu::AutoSizeSection()
 			if (DefaultSectionLength.IsSet())
 			{
 				Section->SetRange(DefaultSectionLength.GetValue());
+
+				// Notify the track that the section was resized so it can update any dependent state
+				if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
+				{
+					Track->Modify();
+					SectionMovedResult |= Track->OnSectionMoved(*Section, FMovieSceneSectionMovedParams(EPropertyChangeType::ValueSet));
+				}
 			}
 		}
 	}
 
-	Sequencer->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::MovieSceneStructureItemAdded );
+	EMovieSceneDataChangeType ChangeType = EnumHasAnyFlags(SectionMovedResult, EMovieSceneSectionMovedResult::SectionsChanged)
+		? EMovieSceneDataChangeType::MovieSceneStructureItemAdded
+		: EMovieSceneDataChangeType::TrackValueChanged;
+	Sequencer->NotifyMovieSceneDataChanged(ChangeType);
 }
 
 
@@ -1361,6 +1376,34 @@ bool FSectionContextMenu::IsSectionLocked() const
 	return true;
 }
 
+bool FSectionContextMenu::CanDeleteSection() const
+{
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+
+	// Check if any selected section is deletable
+	for (UMovieSceneSection* Section : Sequencer->GetViewModel()->GetSelection()->GetSelectedSections())
+	{
+		if (!Section || Section->IsLocked())
+		{
+			continue;
+		}
+
+		// Check if section interface allows deletion
+		TSharedPtr<FSectionModel> SectionModel = Sequencer->GetNodeTree()->GetSectionModel(Section);
+		if (SectionModel && SectionModel->GetSectionInterface() && SectionModel->GetSectionInterface()->IsDeletable())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
 
 void FSectionContextMenu::DeleteSection()
 {

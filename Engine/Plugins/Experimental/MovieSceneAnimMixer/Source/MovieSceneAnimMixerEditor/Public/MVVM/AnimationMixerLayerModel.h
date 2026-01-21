@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MVVM/ViewModels/OutlinerItemModel.h"
+#include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/Extensions/IRenameableExtension.h"
 #include "MVVM/Extensions/IResizableExtension.h"
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
@@ -186,9 +187,16 @@ public:
 
 private:
 
+	/**
+	 * Query the saved expansion state from editor data without checking for children.
+	 * This is needed during layout because IsExpanded() checks for children, but we're
+	 * in the process of building them.
+	 */
+	bool GetSavedExpansionState() const;
+
 	/** A second children list for the sections inside this layer */
 	FViewModelListHead SectionList{EViewModelListType::TrackArea};
-	FViewModelListHead TopLevelChannelList{EViewModelListType::TrackArea};
+	FViewModelListHead TopLevelChannelList{FTrackModel::GetTopLevelChannelGroupType()};
 
 	/** The parent animation mixer track */
 	TWeakObjectPtr<UMovieSceneAnimationMixerTrack> WeakParentTrack;

@@ -82,6 +82,8 @@ private:
 
 	bool IsSectionLocked() const;
 
+	bool CanDeleteSection() const;
+
 	void DeleteSection();
 
 	void BringToFront();

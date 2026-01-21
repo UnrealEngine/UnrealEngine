@@ -2,6 +2,7 @@
 
 #include "MVVM/ViewModels/SectionOutlinerModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
+#include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
@@ -51,7 +52,8 @@ namespace
 UE_SEQUENCER_DEFINE_CASTABLE(FSectionOutlinerModel);
 
 FSectionOutlinerModel::FSectionOutlinerModel(UMovieSceneSection* InSection, TSharedPtr<FSectionModel> InSectionModel)
-	: WeakSection(InSection)
+	: TopLevelChannelList(FTrackModel::GetTopLevelChannelGroupType())
+	, WeakSection(InSection)
 	, WeakSectionModel(InSectionModel)
 {
 	RegisterChildList(&TopLevelChannelList);
@@ -468,7 +470,24 @@ bool FSectionOutlinerModel::IsDimmed() const
 
 bool FSectionOutlinerModel::CanDelete(FText* OutErrorMessage) const
 {
-	return WeakSection.IsValid();
+	if (!WeakSection.IsValid())
+	{
+		return false;
+	}
+
+	// Check if the section interface allows deletion
+	if (TSharedPtr<FSectionModel> SectionModel = WeakSectionModel.Pin())
+	{
+		if (TSharedPtr<ISequencerSection> SectionInterface = SectionModel->GetSectionInterface())
+		{
+			if (!SectionInterface->IsDeletable())
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
 }
 
 void FSectionOutlinerModel::Delete()

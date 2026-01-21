@@ -4,6 +4,7 @@
 
 #include "AnimBlueprintExtension_SequencerMixerTarget.h"
 #include "AnimMixerTargetMenuProviders.h"
+#include "AnimTransitionSectionInterface.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
 #include "IMovieSceneAnimMixerTargetMenuProvider.h"
 #include "ISequencerModule.h"
@@ -11,6 +12,8 @@
 #include "Modules/ModuleManager.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerTrackEditor.h"
+#include "MovieSceneAnimCrossfadeTransitionSection.h"
+#include "MovieSceneAnimInertialDeadBlendTransitionSection.h"
 #include "Channels/BuiltInChannelEditors.h"
 #include "MVVM/AnimationMixerTrackModel.h"
 
@@ -107,6 +110,21 @@ namespace UE::MovieScene
 
 		SequencerModule.RegisterChannelInterface<FMovieSceneByteChannelDefaultOnly>();
 
+		// Register custom section interface for transition sections
+		UE::Sequencer::FAnimationMixerTrackEditor::RegisterCustomMixerAnimSection(
+			UMovieSceneAnimCrossfadeTransitionSection::StaticClass(),
+			FOnMakeSectionInterfaceDelegate::CreateLambda([](UMovieSceneSection& Section, UMovieSceneTrack& Track, FGuid ObjectBinding) -> TSharedRef<ISequencerSection>
+			{
+				return MakeShared<UE::Sequencer::FAnimTransitionSectionInterface>(Section, Track, ObjectBinding);
+			}));
+
+		UE::Sequencer::FAnimationMixerTrackEditor::RegisterCustomMixerAnimSection(
+			UMovieSceneAnimInertialDeadBlendTransitionSection::StaticClass(),
+			FOnMakeSectionInterfaceDelegate::CreateLambda([](UMovieSceneSection& Section, UMovieSceneTrack& Track, FGuid ObjectBinding) -> TSharedRef<ISequencerSection>
+			{
+				return MakeShared<UE::Sequencer::FAnimTransitionSectionInterface>(Section, Track, ObjectBinding);
+			}));
+
 		// Register target menu providers
 		AutomaticTargetMenuProvider = MakeUnique<FAutomaticTargetMenuProvider>();
 		AnimInstanceTargetMenuProvider = MakeUnique<FAnimInstanceTargetMenuProvider>();
@@ -138,6 +156,10 @@ namespace UE::MovieScene
 		{
 			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimNextInjectionTargetMenuProvider.Get());
 		}
+
+		// Unregister custom section interface for transition sections
+		UE::Sequencer::FAnimationMixerTrackEditor::UnregisterCustomMixerAnimSection(UMovieSceneAnimCrossfadeTransitionSection::StaticClass());
+		UE::Sequencer::FAnimationMixerTrackEditor::UnregisterCustomMixerAnimSection(UMovieSceneAnimInertialDeadBlendTransitionSection::StaticClass());
 
 		if (ISequencerModule* SequencerModule = FModuleManager::Get().GetModulePtr<ISequencerModule>(SequencerModuleName.Resolve()))
 		{

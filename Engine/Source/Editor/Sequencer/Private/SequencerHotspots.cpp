@@ -512,6 +512,11 @@ void FSectionHotspotBase::UpdateOnHover(FTrackAreaViewModel& InTrackArea) const
 
 	// Move sections if they are selected
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return;
+	}
+
 	if (Sequencer->GetViewModel()->GetSelection()->TrackArea.IsSelected(WeakSectionModel))
 	{
 		if (ThisSection && ThisSection->GetRange() != TRange<FFrameNumber>::All())
@@ -521,15 +526,23 @@ void FSectionHotspotBase::UpdateOnHover(FTrackAreaViewModel& InTrackArea) const
 	}
 	else if (ThisSection)
 	{
-		// Activate selection mode if the section has keys
-		for (const FMovieSceneChannelEntry& Entry : ThisSection->GetChannelProxy().GetAllEntries())
+		// Check if the section interface wants to show key areas (and thus supports key selection)
+		TSharedPtr<FSectionModel> SectionModel = WeakSectionModel.Pin();
+		TSharedPtr<ISequencerSection> SectionInterface = SectionModel ? SectionModel->GetSectionInterface() : nullptr;
+		const bool bShowKeyArea = !SectionInterface || SectionInterface->ShouldShowKeyAreaWhenCollapsed();
+
+		// Activate selection mode if the section has keys and wants to show them
+		if (bShowKeyArea)
 		{
-			for (const FMovieSceneChannel* Channel : Entry.GetChannels())
+			for (const FMovieSceneChannelEntry& Entry : ThisSection->GetChannelProxy().GetAllEntries())
 			{
-				if (Channel && Channel->GetNumKeys() != 0)
+				for (const FMovieSceneChannel* Channel : Entry.GetChannels())
 				{
-					InTrackArea.AttemptToActivateTool(FSequencerEditTool_Selection::Identifier);
-					return;
+					if (Channel && Channel->GetNumKeys() != 0)
+					{
+						InTrackArea.AttemptToActivateTool(FSequencerEditTool_Selection::Identifier);
+						return;
+					}
 				}
 			}
 		}

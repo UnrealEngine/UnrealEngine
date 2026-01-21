@@ -46,6 +46,9 @@
 #include "AnimSubsystem_SequencerMixer.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "MirroringTask.h"
+#include "MovieSceneAnimTransitionSectionBase.h"
+#include "EvaluationVM/Tasks/TransitionEvaluationTask.h"
+#include "EntitySystem/MovieSceneInstanceRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
 
@@ -78,10 +81,12 @@ namespace UE::MovieScene
 		TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* RootMotions;
 		const UMovieSceneRootMotionSystem* RootMotionSystem;
 		const UMovieSceneTransformOriginSystem* TransformOriginSystem;
+		UMovieSceneEntitySystemLinker* Linker;
 
 		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InRootMotions, UMovieSceneEntitySystemLinker* InLinker)
 			: Mixers(InMixers)
 			, RootMotions(InRootMotions)
+			, Linker(InLinker)
 		{
 			RootMotionSystem = InLinker->FindSystem<UMovieSceneRootMotionSystem>();
 			TransformOriginSystem = InLinker->FindSystem<UMovieSceneTransformOriginSystem>();
@@ -142,9 +147,66 @@ namespace UE::MovieScene
 
 			const int32 NumMixerEntries = Mixer->WeakEntries.Num();
 
+			// ----------------------------------------------------------------------------------------------------------------------------------------
+			// Transition handling: Build transition tasks and track which sections are handled by transitions
+			// Sections handled by transitions will be skipped in the main evaluation loop below.
+			TSet<FObjectKey> SectionsInTransition;
+
+			for (int32 Index = 0; Index < NumMixerEntries; ++Index)
+			{
+				TSharedPtr<FMovieSceneAnimMixerEntry> Entry = Mixer->WeakEntries[Index].Pin();
+				if (!Entry || !Entry->bIsTransition)
+				{
+					continue;
+				}
+
+				// Get the transition section from the EntityOwner
+				UMovieSceneAnimTransitionSectionBase* TransitionSection = Cast<UMovieSceneAnimTransitionSectionBase>(Entry->EntityOwner.ResolveObjectPtr());
+				if (!TransitionSection || !TransitionSection->IsValid())
+				{
+					continue;
+				}
+
+				// Mark from/to sections as handled by this transition
+				SectionsInTransition.Add(FObjectKey(TransitionSection->FromSection));
+				SectionsInTransition.Add(FObjectKey(TransitionSection->ToSection));
+
+				// Find from/to entries to get their tasks
+				TSharedPtr<FMovieSceneAnimMixerEntry> FromEntry = Mixer->FindEntryByOwner(FObjectKey(TransitionSection->FromSection));
+				TSharedPtr<FMovieSceneAnimMixerEntry> ToEntry = Mixer->FindEntryByOwner(FObjectKey(TransitionSection->ToSection));
+
+				TSharedPtr<FAnimNextEvaluationTask> FromTask = FromEntry ? FromEntry->EvalTask : nullptr;
+				TSharedPtr<FAnimNextEvaluationTask> ToTask = ToEntry ? ToEntry->EvalTask : nullptr;
+
+				// Update the transition task with from/to tasks and blend weight.
+				// The task was created during entity import and persists across frames.
+				if (FAnimNextTransitionEvaluationTask* TransitionTask =
+					static_cast<FAnimNextTransitionEvaluationTask*>(Entry->EvalTask.Get()))
+				{
+					// Get delta time from the instance context
+					float DeltaTime = 0.0f;
+					if (Entry->InstanceHandle.IsValid())
+					{
+						const FMovieSceneContext& Context = Linker->GetInstanceRegistry()->GetContext(Entry->InstanceHandle);
+						const FFrameTime FrameDelta = Context.GetDelta();
+						const FFrameRate FrameRate = Context.GetFrameRate();
+						DeltaTime = static_cast<float>(FrameDelta.AsDecimal() / FrameRate.AsDecimal());
+					}
+
+					// The blend weight comes from the transition's BlendCurve via the WeightChannel evaluation
+					double BlendWeight = Entry->PoseWeight;
+					TransitionTask->Update(FromTask, ToTask, BlendWeight, DeltaTime);
+				}
+
+				// Reset PoseWeight to 1.0 since the transition replaces the from/to sections
+				// and should blend into the overall mix at full weight
+				Entry->PoseWeight = 1.0;
+			}
+			// ----------------------------------------------------------------------------------------------------------------------------------------
+
 			// Function that performs a lookahead accumulation of the total number of absolute weights for the specified start index's priority,
 			//  and returns a value indicating whether the entries need a separate blend stack (true) or whether they can be blended as a single operation
-			auto LookaheadComputeAccumulatedWeight = [&Mixer, NumMixerEntries](int32 StartAtIndex, int32 Priority, float& OutAccumulatedWeight) -> bool
+			auto LookaheadComputeAccumulatedWeight = [&Mixer, NumMixerEntries, &SectionsInTransition](int32 StartAtIndex, int32 Priority, float& OutAccumulatedWeight) -> bool
 			{
 				int32 NumAbsoluteBlends = 0;
 				int32 NumSkippedBlends = 0;
@@ -153,6 +215,11 @@ namespace UE::MovieScene
 				{
 					TSharedPtr<FMovieSceneAnimMixerEntry> NextMixerEntry = Mixer->WeakEntries[NextIndex].Pin();
 					if (!ensure(NextMixerEntry))
+					{
+						continue;
+					}
+					// Skip entries whose source sections are handled by an active transition
+					if (SectionsInTransition.Contains(NextMixerEntry->EntityOwner))
 					{
 						continue;
 					}
@@ -217,6 +284,12 @@ namespace UE::MovieScene
 					}
 
 					if (!MixerEntry->EvalTask.IsValid())
+					{
+						continue;
+					}
+
+					// Skip entries whose source sections are handled by an active transition
+					if (SectionsInTransition.Contains(MixerEntry->EntityOwner))
 					{
 						continue;
 					}
@@ -701,6 +774,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		.ReadOptional(TrackComponents->SkeletalAnimation)
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
 		.ReadOptional(AnimMixerComponents->MirrorTable)
+		.ReadOptional(AnimMixerComponents->EntityOwner)
 		.FilterAll({ BuiltInComponents->Tags.NeedsLink})
 		.Iterate_PerEntity( &Linker->EntityManager,
 		[this, &NewMixers, BuiltInComponents, AnimMixerComponents]
@@ -714,7 +788,8 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 			int32 Priority,
 			const FMovieSceneSkeletalAnimationComponentData* SkelAnimData,
 			const FMovieSceneRootMotionSettings* RootMotionSettings,
-			const TObjectPtr<UMirrorDataTable>* OptMirrorDataTable)
+			const TObjectPtr<UMirrorDataTable>* OptMirrorDataTable,
+			const FObjectKey* EntityOwner)
 			{
 				// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
 				Target = ResolveAnimationTarget(BoundObjectKey, Target, SkelAnimData);
@@ -744,6 +819,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				Entry->EvalTask = Task;
 				Entry->Priority = Priority;
 				Entry->PoseWeight = 0;
+				Entry->EntityOwner = EntityOwner ? *EntityOwner : FObjectKey();
 				if (RootMotionSettings)
 				{
 					Entry->RootMotionSettings = *RootMotionSettings;
@@ -784,6 +860,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				Entry->bAdditive = Type.Contains(BuiltInComponents->Tags.AdditiveAnimation);
 				Entry->bRequiresBlend = Type.Contains(AnimMixerComponents->Tags.RequiresBlending);
 				Entry->MirrorTable = OptMirrorDataTable ? *OptMirrorDataTable : nullptr;
+				Entry->bIsTransition = Type.Contains(AnimMixerComponents->Tags.Transition);
 
 				TSharedPtr<FMovieSceneAnimMixer> ExistingMixer = Entry->WeakMixer.Pin();
 				if (ExistingMixer)

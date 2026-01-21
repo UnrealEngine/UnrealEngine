@@ -14,9 +14,12 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
+#include "MovieSceneTrack.h"
 #include "MovieSceneAnimationMixerTrack.generated.h"
 
 class UMovieSceneAnimationMixerLayer;
+class UMovieSceneAnimTransitionSectionBase;
+class UMovieSceneAnimCrossfadeTransitionSection;
 
 USTRUCT()
 struct FMovieSceneByteChannelDefaultOnly : public FMovieSceneByteChannel
@@ -120,14 +123,21 @@ public:
 	virtual bool FixRowIndices() override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
 
+	//~ IMovieSceneTrackVirtualAPI interface
+	virtual void RemoveSection(UMovieSceneSection& Section) override;
+
 	virtual void OnSectionAddedImpl(UMovieSceneSection* Secton) override;
 	virtual void OnSectionRemovedImpl(UMovieSceneSection* Section) override;
+#if WITH_EDITOR
+	virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params) override;
+#endif
+	virtual EMovieSceneTrackEasingSupportFlags SupportsEasing(FMovieSceneSupportsEasingParams& Params) const override;
 
+	MOVIESCENEANIMMIXER_API virtual UMovieSceneSection* AddNewAnimationOnRow(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence, int32 RowIndex) override;
 	MOVIESCENEANIMMIXER_API virtual void AddSectionWithAutoRow(UMovieSceneSection* Section) override;
 	MOVIESCENEANIMMIXER_API virtual int32 ComputeNextAvailableRowIndex() const override;
 
 #if WITH_EDITORONLY_DATA
-
 	virtual FText GetTrackRowDisplayName(int32 RowIndex) const override;
 	virtual FText GetDefaultDisplayName() const override;
 	virtual bool CanRename() const override;
@@ -167,11 +177,60 @@ public:
 	/** Insert a new empty layer at the specified index, shifting existing layers down */
 	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* InsertLayer(int32 InsertIndex);
 
-public: 
+	// Transition Section Management
+
+	/**
+	 * Create a transition section between two overlapping sections on the same layer.
+	 */
+	template<typename TransitionClass>
+	TransitionClass* CreateTransitionSection(UMovieSceneSection* FromSection, UMovieSceneSection* ToSection);
+
+	/**
+	 * Create a transition section of the specified type between two overlapping sections (runtime class selection).
+	 */
+	MOVIESCENEANIMMIXER_API UMovieSceneAnimTransitionSectionBase* CreateTransitionSectionOfType(
+		UMovieSceneSection* FromSection,
+		UMovieSceneSection* ToSection,
+		TSubclassOf<UMovieSceneAnimTransitionSectionBase> TransitionClass);
+
+	/** Find transition sections that reference the given section as either from or to */
+	MOVIESCENEANIMMIXER_API TArray<UMovieSceneAnimTransitionSectionBase*> FindTransitionsForSection(UMovieSceneSection* Section) const;
+
+	/** Find sections that overlap with the given section on the same layer (excluding transitions) */
+	MOVIESCENEANIMMIXER_API TArray<UMovieSceneSection*> FindOverlappingSections(UMovieSceneSection* Section) const;
+
+	/** Count how many non-transition sections overlap the given range on the specified row */
+	MOVIESCENEANIMMIXER_API int32 CountSectionsOverlappingRange(const TRange<FFrameNumber>& Range, int32 RowIndex) const;
+
+	/** Check if a transition already exists for the given from/to section pair */
+	MOVIESCENEANIMMIXER_API UMovieSceneAnimTransitionSectionBase* FindTransitionForPair(UMovieSceneSection* FromSection, UMovieSceneSection* ToSection) const;
+
+	/** Auto-create transitions for any overlapping sections involving the given section */
+	MOVIESCENEANIMMIXER_API void AutoCreateTransitionsForSection(UMovieSceneSection* Section);
+
+	/**
+	 * Validates and updates all transitions on the specified row.
+	 * This removes invalid transitions and creates new ones for valid overlaps.
+	 * Call this after any operation that might affect transition validity on a row
+	 * (section added, moved, removed, or row changed).
+	 */
+	MOVIESCENEANIMMIXER_API bool UpdateTransitionsForRow(int32 RowIndex);
+
+	/**
+	 * Validates and updates all transitions on the specified rows.
+	 * Convenience method that calls UpdateTransitionsForRow for each row.
+	 */
+	MOVIESCENEANIMMIXER_API bool UpdateTransitionsForRows(const TSet<int32>& RowIndices);
+
+public:
 	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
 	TInstancedStruct<FMovieSceneMixedAnimationTarget> MixedAnimationTarget;
 
 private:
+#if WITH_EDITOR
+	/** Handle when a transition section is moved - adjusts from/to sections and constrains row changes */
+	EMovieSceneSectionMovedResult HandleTransitionSectionMoved(UMovieSceneAnimTransitionSectionBase& TransitionSection);
+#endif
 	// Row assignment for child tracks
 	UPROPERTY()
 	TMap<TObjectPtr<UMovieSceneTrack>, int32> ChildTracks;
@@ -181,3 +240,52 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>> Layers;
 };
+
+template<typename TransitionClass>
+TransitionClass* UMovieSceneAnimationMixerTrack::CreateTransitionSection(UMovieSceneSection* FromSection, UMovieSceneSection* ToSection)
+{
+	static_assert(TIsDerivedFrom<TransitionClass, UMovieSceneAnimTransitionSectionBase>::Value,
+		"TransitionClass must derive from UMovieSceneAnimTransitionSectionBase");
+
+	if (!FromSection || !ToSection)
+	{
+		return nullptr;
+	}
+
+	// Sections must be on the same row (layer)
+	if (FromSection->GetRowIndex() != ToSection->GetRowIndex())
+	{
+		return nullptr;
+	}
+
+	// Compute the overlap range
+	TRange<FFrameNumber> Overlap = TRange<FFrameNumber>::Intersection(
+		FromSection->GetRange(),
+		ToSection->GetRange()
+	);
+
+	if (Overlap.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	Modify();
+
+	// Create the transition section
+	TransitionClass* TransitionSection = NewObject<TransitionClass>(this, TransitionClass::StaticClass(), NAME_None, RF_Transactional);
+	TransitionSection->SetRange(Overlap);
+	TransitionSection->SetRowIndex(FromSection->GetRowIndex());
+	TransitionSection->FromSection = FromSection;
+	TransitionSection->ToSection = ToSection;
+
+	// Ensure transition sections always draw on top of regular sections
+	TransitionSection->SetOverlapPriority(INT32_MAX);
+
+	// Initialize any default curves now that the range is set
+	TransitionSection->InitializeDefaultCurve();
+
+	// Add via FSectionParameter to ensure proper lifecycle hooks are called
+	UMovieSceneTrack::AddSection(FSectionParameter{*TransitionSection});
+
+	return TransitionSection;
+}

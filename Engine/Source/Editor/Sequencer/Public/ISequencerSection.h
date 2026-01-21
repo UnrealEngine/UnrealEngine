@@ -253,6 +253,19 @@ public:
 	virtual bool IsReadOnly() const {return false;}
 
 	/**
+	 * @return Whether this section can be deleted by the user.
+	 */
+	virtual bool IsDeletable() const { return true; }
+
+	/**
+	 * Controls whether the section's key area should be visible when the section's parent
+	 * outliner item is collapsed. Default is true.
+	 * Override to return false for sections that draw their own visualization but don't want
+	 * standard key rendering when collapsed.
+	 */
+	virtual bool ShouldShowKeyAreaWhenCollapsed() const { return true; }
+
+	/**
 	 * Ticks the section during the Slate tick
 	 *
 	 * @param  AllottedGeometry The space allotted for this widget

@@ -126,7 +126,7 @@ public:
 
 private:
 
-	FViewModelListHead TopLevelChannelList{EViewModelListType::TrackArea};
+	FViewModelListHead TopLevelChannelList;
 	FViewModelListHead SectionModelList{EViewModelListType::TrackArea};
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
 	TWeakViewModelPtr<FSectionModel> WeakSectionModel;

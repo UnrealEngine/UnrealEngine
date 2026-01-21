@@ -12,6 +12,7 @@
 #include "EvaluationVM/EvaluationTask.h"
 #include "AnimSequencerInstanceProxy.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
+#include "Channels/MovieSceneInterpolation.h"
 
 enum class EMovieSceneRootMotionDestination : uint8;
 
@@ -44,9 +45,13 @@ namespace UE::MovieScene
 		TComponentTypeID<TObjectPtr<UMovieSceneAnimationMixerLayer>> MixerLayer;
 		TComponentTypeID<TObjectPtr<UMirrorDataTable>> MirrorTable;
 
+		// The object (section or track) that owns/created this entity
+		TComponentTypeID<FObjectKey> EntityOwner;
+
 		struct
 		{
 			FComponentTypeID RequiresBlending;
+			FComponentTypeID Transition;
 		} Tags;
 
 

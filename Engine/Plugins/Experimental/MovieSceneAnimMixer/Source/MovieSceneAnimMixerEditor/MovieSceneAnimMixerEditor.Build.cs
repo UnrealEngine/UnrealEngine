@@ -29,6 +29,7 @@ namespace UnrealBuildTool.Rules
 					"MovieSceneTools",
 					"Sequencer",
 					"SequencerCore",
+					"SequencerWidgets",
 					"Slate",
 					"SlateCore",
 					"UAF",

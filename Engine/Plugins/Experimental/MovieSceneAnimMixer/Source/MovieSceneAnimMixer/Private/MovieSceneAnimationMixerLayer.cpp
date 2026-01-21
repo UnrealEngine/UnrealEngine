@@ -14,6 +14,8 @@ void UMovieSceneAnimationMixerLayer::SetChildTrack(UMovieSceneTrack* InTrack)
 {
 	if (ChildTrack != InTrack)
 	{
+		Modify();
+
 		// Clear sections if we're setting a child track
 		if (InTrack && Sections.Num() > 0)
 		{
@@ -29,6 +31,8 @@ void UMovieSceneAnimationMixerLayer::AddSection(UMovieSceneSection* Section)
 {
 	if (Section && !Sections.Contains(Section))
 	{
+		Modify();
+
 		// Clear child track if we're adding sections
 		if (ChildTrack)
 		{
@@ -42,8 +46,10 @@ void UMovieSceneAnimationMixerLayer::AddSection(UMovieSceneSection* Section)
 
 void UMovieSceneAnimationMixerLayer::RemoveSection(UMovieSceneSection* Section)
 {
-	if (Sections.Remove(Section) > 0)
+	if (Sections.Contains(Section))
 	{
+		Modify();
+		Sections.Remove(Section);
 		MarkAsChanged();
 	}
 }

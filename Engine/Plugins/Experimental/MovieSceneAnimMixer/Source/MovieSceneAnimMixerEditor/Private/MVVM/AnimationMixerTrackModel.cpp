@@ -5,6 +5,7 @@
 #include "MVVM/AnimationMixerLayoutHelpers.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerLayer.h"
+#include "MovieSceneAnimTransitionSectionBase.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
 #include "MVVM/ViewModels/SequenceModel.h"
@@ -359,6 +360,15 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 		return TOptional<FAnimMixerDropPreview>();
 	}
 
+	// Transition sections cannot be moved vertically - they must stay on the same row as from/to sections
+	for (UMovieSceneSection* Section : *Context.DraggedSections)
+	{
+		if (Section && Section->IsA<UMovieSceneAnimTransitionSectionBase>())
+		{
+			return TOptional<FAnimMixerDropPreview>();
+		}
+	}
+
 	// Compute combined frame range of all dragged sections (for outline drawing)
 	TRange<FFrameNumber> DraggedSectionRange = TRange<FFrameNumber>::Empty();
 	for (UMovieSceneSection* Section : *Context.DraggedSections)
@@ -562,6 +572,16 @@ bool FAnimationMixerTrackModel::ApplyDropPreview(const FAnimMixerDropPreview& Pr
 
 	const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = MixerTrack->GetLayers();
 
+	// Track all affected row indices for transition updates
+	TSet<int32> AffectedRows;
+
+	// For non-insert mode, add target row now. For insert mode, we add it after shift adjustment
+	// because the destination row index doesn't change (it's the newly inserted row).
+	if (!bInsertMode)
+	{
+		AffectedRows.Add(TargetRowIndex);
+	}
+
 	if (bInsertMode)
 	{
 		// Remove sections from source layers before shifting
@@ -570,6 +590,7 @@ bool FAnimationMixerTrackModel::ApplyDropPreview(const FAnimMixerDropPreview& Pr
 			if (Section)
 			{
 				int32 SourceRowIndex = Section->GetRowIndex();
+				AffectedRows.Add(SourceRowIndex);
 				if (SourceRowIndex >= 0 && SourceRowIndex < Layers.Num())
 				{
 					UMovieSceneAnimationMixerLayer* SourceLayer = Layers[SourceRowIndex];
@@ -606,6 +627,25 @@ bool FAnimationMixerTrackModel::ApplyDropPreview(const FAnimMixerDropPreview& Pr
 				}
 			}
 		}
+
+		// After shift, source rows have shifted - update affected rows to post-shift indices
+		// All source rows at or above TargetRowIndex have been shifted down by 1
+		TSet<int32> ShiftedAffectedRows;
+		for (int32 RowIndex : AffectedRows)
+		{
+			if (RowIndex >= TargetRowIndex)
+			{
+				ShiftedAffectedRows.Add(RowIndex + 1);
+			}
+			else
+			{
+				ShiftedAffectedRows.Add(RowIndex);
+			}
+		}
+		AffectedRows = MoveTemp(ShiftedAffectedRows);
+
+		// Now add the destination row - it doesn't shift because it's the newly inserted row
+		AffectedRows.Add(TargetRowIndex);
 	}
 	else
 	{
@@ -622,6 +662,7 @@ bool FAnimationMixerTrackModel::ApplyDropPreview(const FAnimMixerDropPreview& Pr
 
 						// Remove from source layer
 						int32 SourceRowIndex = Section->GetRowIndex();
+						AffectedRows.Add(SourceRowIndex);
 						if (SourceRowIndex >= 0 && SourceRowIndex < Layers.Num())
 						{
 							if (UMovieSceneAnimationMixerLayer* SourceLayer = Layers[SourceRowIndex])
@@ -643,6 +684,9 @@ bool FAnimationMixerTrackModel::ApplyDropPreview(const FAnimMixerDropPreview& Pr
 			}
 		}
 	}
+
+	// Update transitions for all affected rows
+	MixerTrack->UpdateTransitionsForRows(AffectedRows);
 
 	// Force UI update after applying the drop
 	ForceUpdate();
