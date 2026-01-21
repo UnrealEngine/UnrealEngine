@@ -31,6 +31,7 @@ private:
 	void OnBookmark(const FTraceControlBookmark& Message, const TSharedRef<IMessageContext>& Context);
 	void OnScreenshot(const FTraceControlScreenshot& Message, const TSharedRef<IMessageContext>& Context);
 	void OnSetStatNamedEvents(const FTraceControlSetStatNamedEvents& Message, const TSharedRef<IMessageContext>& Context);
+	void OnSecure(const FTraceControlSecure& Message, const TSharedRef<IMessageContext>& Context);
 
 protected:
 	/**

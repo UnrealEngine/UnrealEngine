@@ -6,6 +6,9 @@
 #include "Misc/App.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "ProfilingDebugging/TraceScreenshot.h"
+#include "Runtime/EngineMessages/Public/TraceControlMessages.h"
+#include "Serialization/ArrayWriter.h"
+#include "Serialization/MemoryArchive.h"
 #include "Trace/Trace.h"
 #include "TraceControlMessages.h"
 
@@ -35,6 +38,9 @@ FTraceService::FTraceService(const TSharedPtr<IMessageBus>& InBus)
 #if UE_SCREENSHOT_TRACE_ENABLED
 			.Handling<FTraceControlScreenshot>(this, &FTraceService::OnScreenshot)
 #endif
+#if UE_TRACE_ALLOW_SECURE_TRACING 
+			.Handling<FTraceControlSecure>(this, &FTraceService::OnSecure)
+#endif
 			.Handling<FTraceControlSetStatNamedEvents>(this, &FTraceService::OnSetStatNamedEvents)
 			.Handling<FTraceControlStatusPing>(this, &FTraceService::OnStatusPing)
 			.Handling<FTraceControlSettingsPing>(this, &FTraceService::OnSettingsPing)
@@ -49,19 +55,22 @@ FTraceService::FTraceService(const TSharedPtr<IMessageBus>& InBus)
 		MessageEndpoint->Subscribe<FTraceControlSettingsPing>();
 		MessageEndpoint->Subscribe<FTraceControlDiscoveryPing>();
 		MessageEndpoint->Subscribe<FTraceControlChannelsPing>();
-		MessageEndpoint->Subscribe<FTraceControlStop>();
-		MessageEndpoint->Subscribe<FTraceControlSend>();
-		MessageEndpoint->Subscribe<FTraceControlChannelsSet>();
-		MessageEndpoint->Subscribe<FTraceControlFile>();
-		MessageEndpoint->Subscribe<FTraceControlSnapshotSend>();
-		MessageEndpoint->Subscribe<FTraceControlSnapshotSend>();
-		MessageEndpoint->Subscribe<FTraceControlPause>();
-		MessageEndpoint->Subscribe<FTraceControlResume>();
-		MessageEndpoint->Subscribe<FTraceControlBookmark>();
+		// MessageEndpoint->Subscribe<FTraceControlStop>();
+		// MessageEndpoint->Subscribe<FTraceControlSend>();
+		// MessageEndpoint->Subscribe<FTraceControlChannelsSet>();
+		// MessageEndpoint->Subscribe<FTraceControlFile>();
+		// MessageEndpoint->Subscribe<FTraceControlSnapshotSend>();
+		// MessageEndpoint->Subscribe<FTraceControlSnapshotSend>();
+		// MessageEndpoint->Subscribe<FTraceControlPause>();
+		// MessageEndpoint->Subscribe<FTraceControlResume>();
+		// MessageEndpoint->Subscribe<FTraceControlBookmark>();
 #if UE_SCREENSHOT_TRACE_ENABLED
 		MessageEndpoint->Subscribe<FTraceControlScreenshot>();
 #endif
 		MessageEndpoint->Subscribe<FTraceControlSetStatNamedEvents>();
+#if UE_TRACE_ALLOW_SECURE_TRACING 
+		// MessageEndpoint->Subscribe<FTraceControlSecure>();
+#endif
 	}
 }
 
@@ -262,6 +271,10 @@ void FTraceService::OnSettingsPing(const FTraceControlSettingsPing& Message, con
 	FTraceAuxiliary::EnumerateFixedChannelPresets(AddPreset);
 	FTraceAuxiliary::EnumerateChannelPresetsFromSettings(AddPreset);
 
+#if UE_TRACE_ALLOW_SECURE_TRACING 
+	Response->Capabilities.Add(FTraceCapability{ TEXT("SecureConnection") });
+#endif
+
 	MessageEndpoint->Send(Response, Context->GetSender());
 }
 
@@ -280,5 +293,49 @@ void FTraceService::OnDiscoveryPing(const FTraceControlDiscoveryPing& Message, c
 			Context->GetSender()
 		);
 	}
+}
+
+
+void FTraceService::OnSecure(const FTraceControlSecure& Message, const TSharedRef<IMessageContext>& Context)
+{
+#if UE_TRACE_ALLOW_SECURE_TRACING 
+
+	// Generate a random authorization token
+	FGuid AuthToken = FGuid::NewGuid();
+	FArrayWriter AuthData;
+	AuthData << AuthToken;
+	uint32 AuthTokenSize = AuthData.Num();
+	
+	// Setup the security options
+	FString Identity = FGuid::NewGuid().ToString(); // Random identity
+	FTraceAuxiliary::FSecureOptions Options;
+	Options.AuthorizationToken = AuthData;
+	Options.TimeoutSeconds = 30.0f;
+	Options.Identity = TCHAR_TO_ANSI(*Identity);
+
+	const bool bSuccess = FTraceAuxiliary::StartSecure(Options);
+
+	if (!bSuccess)
+	{
+		return;
+	}
+
+	const auto Response = FMessageEndpoint::MakeMessage<FTraceControlSecureResponse>();
+	Response->Host = FTraceAuxiliary::GetSecureHost();
+	Response->Port = FTraceAuxiliary::GetSecurePort();
+	Response->AuthorizationToken = AuthData;
+	Response->CertificateAuthority = FTraceAuxiliary::GetSecureCertificate();
+	if (!Response->CertificateAuthority.IsEmpty())
+	{
+		Response->Mode = ETraceSecureMode::SelfSignedCertAndAuthToken;
+	}
+	else
+	{
+		Response->Mode = ETraceSecureMode::AuthToken;
+		Response->Identity = Identity;
+	}
+
+	MessageEndpoint->Send(Response, Context->GetSender());
+#endif
 }
 

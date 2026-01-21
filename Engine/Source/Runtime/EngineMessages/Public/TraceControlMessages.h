@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Variant.h"
 #include "UObject/ObjectMacros.h"
 #include "Misc/Guid.h"
 #include "Containers/BitArray.h"
@@ -99,6 +100,15 @@ struct FTraceChannelPreset
 	bool bIsReadOnly = false;
 };
 
+USTRUCT()
+struct FTraceCapability
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Message")
+	FString Name;
+};
+
 /**
  * Response for FTraceControlSettingsPing containing
  * TraceLog and system settings.
@@ -119,6 +129,9 @@ struct FTraceControlSettings
 
 	UPROPERTY(EditAnywhere, Category = "Message")
 	TArray<FTraceChannelPreset> ChannelPresets;
+
+	UPROPERTY(EditAnywhere, Category = "Message")
+	TArray<FTraceCapability> Capabilities;
 };
 
 /**
@@ -279,6 +292,59 @@ struct FTraceControlFile : public FTraceControlStartCommon
 	UPROPERTY(EditAnywhere, Category="Message")
 	bool bTruncateFile = false;
 };
+
+/**
+ * Start tracing to a host using a secure connection (if supported on the target)
+ */
+USTRUCT()
+struct FTraceControlSecure : public FTraceControlStartCommon
+{
+	GENERATED_USTRUCT_BODY()
+};
+
+
+/**
+ * Secure connection mode.
+ * See TraceAuxiliary for details.
+ */
+UENUM()
+enum class ETraceSecureMode : uint8
+{
+	SelfSignedCertAndAuthToken,
+	CertFileAndAuthToken,
+	AuthToken
+};
+
+/**
+ * Response to a secure start request. Specifies port to connect
+ * to, optional authorization token, and optional certificate if
+ * using self-signed certificates.
+ */
+USTRUCT()
+struct FTraceControlSecureResponse
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Message")
+	FString Host;
+
+	UPROPERTY(EditAnywhere, Category="Message")
+	uint16 Port;
+
+	UPROPERTY(EditAnywhere, Category="Message")
+	ETraceSecureMode Mode;
+
+	UPROPERTY(EditAnywhere, Category="Message")
+	TArray<uint8> AuthorizationToken;
+
+	UPROPERTY(EditAnywhere, Category="Message")
+	TArray<uint8> CertificateAuthority;
+
+	UPROPERTY(EditAnywhere, Category="Message")
+	FString Identity;
+};
+
+
 
 /**
  * Pause all tracing (i.e. mute all channels)
