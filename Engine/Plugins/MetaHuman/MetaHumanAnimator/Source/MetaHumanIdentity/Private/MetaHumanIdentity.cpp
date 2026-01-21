@@ -174,7 +174,7 @@ EIdentityErrorCode UMetaHumanIdentity::ImportDNA(TSharedPtr<IDNAReader> InDNARea
 		}
 
 		const EIdentityErrorCode AppliedDNA = Face->ApplyDNAToRig(InDNAReader);
-		if (AppliedDNA != EIdentityErrorCode::None)
+		if (AppliedDNA != EIdentityErrorCode::None && !IsIdentityErrorCodeWarningOnly(AppliedDNA))
 		{
 			return AppliedDNA;
 		}
@@ -493,6 +493,10 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 		Params.ExportLayers = UE::MetaHuman::EExportLayers::Rbf;
 		Params.HighFrequency = -1;
 
+		// TODO
+		//Params.RigType = UE::MetaHuman::ERigType::JointsAndBlendshapes;
+		//Params.RigRefinementLevel = UE::MetaHuman::ERigRefinementLevel::Medium;
+
 		TSharedRef<UE::MetaHuman::FAutoRigServiceRequest> Request = 
 			UE::MetaHuman::FAutoRigServiceRequest::CreateRequest(Params);
 
@@ -778,6 +782,11 @@ bool UMetaHumanIdentity::HandleError(EIdentityErrorCode InErrorCode, bool bInLog
 			"\nPlease make sure the input mesh has common vertices for adjacent triangles merged.");
 		break;
 
+	case EIdentityErrorCode::BrowsProjectionWarning:
+		Message = LOCTEXT("BrowsProjectionWarning", "Some brow annotations project to outside the brows region on the conformed mesh."
+			"\nWe recommend that you edit the brow landmarks and re-solve to correct this.");
+		break;
+
 	default:
 		Message = LOCTEXT("UnknownError", "Unknown error");
 		break;
@@ -789,11 +798,26 @@ bool UMetaHumanIdentity::HandleError(EIdentityErrorCode InErrorCode, bool bInLog
 
 		if (!bInLogOnly)
 		{
-			const FText ErrorDialogTitle = LOCTEXT("IdentityError", "MetaHuman Identity Error");
-			FMessageDialog::Open(EAppMsgType::Ok, Message, ErrorDialogTitle);
+			if (!IsIdentityErrorCodeWarningOnly(InErrorCode))
+			{
+				const FText ErrorDialogTitle = LOCTEXT("IdentityError", "MetaHuman Identity Error");
+				FMessageDialog::Open(EAppMsgType::Ok, Message, ErrorDialogTitle);
+			}
+			else
+			{
+				const FText ErrorDialogTitle = LOCTEXT("IdentityWarning", "MetaHuman Identity Warning");
+				FMessageDialog::Open(EAppMsgType::Ok, Message, ErrorDialogTitle);
+			}
 		}
 
-		return false;
+		if (IsIdentityErrorCodeWarningOnly(InErrorCode))
+		{
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
 
 	return true;

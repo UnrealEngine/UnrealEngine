@@ -549,9 +549,12 @@ void SMetaHumanIdentityPartsEditor::AddPartsFromAsset(UObject* InAsset, bool bIn
 
 				const EIdentityErrorCode Conformed = FacePart->Conform(EConformType::Copy);
 				if (Conformed != EIdentityErrorCode::None)
-				{
-					UMetaHumanIdentity::HandleError(Conformed);
-					return;
+				{			
+					const bool bIsError = UMetaHumanIdentity::HandleError(Conformed);
+					if (bIsError)
+					{
+						return;
+					}
 				}
 
 				if (FacePart->bIsConformed)

@@ -467,11 +467,12 @@ public:
     /**
      * Projects brow target landmarks to fitted mesh. Outputs brows projected to mesh as mesh landmarks.
      * @param[in]  InCameraName  Which camera landmarks to use for projection.
-     * @param[out] OutJsonStream  Serialized json containing all mesh landmarks.
-     * @param[in]  InConcatenate  Should OutJsonStream contain just projected brow landmarks (false), or to concatenate with all mesh landmarks (true).
+	 * @param[out] OutJsonStream  Serialized json containing all mesh landmarks.
+	 * @param[out] OutFractionLandmarksInBrowRegion  The fraction of brow landmarks which were inside the brow region.
+	 * @param[in]  InConcatenate  Should OutJsonStream contain just projected brow landmarks (false), or to concatenate with all mesh landmarks (true).
      * @returns True if brow landmarks are generated successfully.
      */
-    bool GenerateBrowMeshLandmarks(const std::string& InCameraName, std::string& OutJsonStream, bool InConcatenate = false) const;
+    bool GenerateBrowMeshLandmarks(const std::string& InCameraName, std::string& OutJsonStream, float & OutFractionLandmarksInBrowRegion, bool InConcatenate = false) const;
 
     /**
      * Loads fitting parameters for multiple solvers.

@@ -1647,7 +1647,7 @@ bool ActorCreationAPI::GetFittingState(float* OutStackedToScanTransforms,
     }
 }
 
-bool ActorCreationAPI::GenerateBrowMeshLandmarks(const std::string& InCameraName, std::string& OutJsonStream, bool concatenate) const
+bool ActorCreationAPI::GenerateBrowMeshLandmarks(const std::string& InCameraName, std::string& OutJsonStream, float& OutFractionLandmarksInBrowRegion, bool concatenate) const
 {
     try
     {
@@ -1660,6 +1660,7 @@ bool ActorCreationAPI::GenerateBrowMeshLandmarks(const std::string& InCameraName
         const auto headMeshLandmarks = m->browLandmarksGenerator->Generate(m->faceFitting->CurrentDeformedVertices(),
                                                                            m->currentToScanTransforms[0],
                                                                            m->currentToScanScales[0],
+																		   OutFractionLandmarksInBrowRegion,
                                                                            concatenate);
 
         std::string localStream = "{}";

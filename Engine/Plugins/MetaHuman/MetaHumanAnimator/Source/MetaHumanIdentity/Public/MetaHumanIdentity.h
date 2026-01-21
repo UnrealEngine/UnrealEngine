@@ -182,7 +182,7 @@ public:
 	/** The transaction context identifier for transactions done in the MetaHuman Identity being edited */
 	static METAHUMANIDENTITY_API const TCHAR* IdentityTransactionContext;
 
-	/** Deals with error produced by the MetaHuman Identity process - logs message and optionally show user dialog */
+	/** Deals with error produced by the MetaHuman Identity process - logs message and optionally show user dialog; returns false if an Error and true if no errors, or just a Warning */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	static METAHUMANIDENTITY_API bool HandleError(EIdentityErrorCode InErrorCode, bool bInLogOnly = false);
 

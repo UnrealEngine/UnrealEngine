@@ -106,10 +106,11 @@ namespace UE
 			 * Projects brow target landmarks to fitted mesh. Outputs brows projected to mesh as mesh landmarks.
 			 * @param[in]  InCameraName  Which camera landmarks to use for projection.
 			 * @param[out] OutJsonStream  Serialized json containing all mesh landmarks.
+			 * @param[out] OutFractionLandmarksInBrowRegion  The fraction of brow landmarks in the brow region when projected onto the face mesh.
 			 * @param[in]  bInConcatenate  Should OutJsonStream contain just projected brow landmarks (false), or to concatenate with all mesh landmarks (true).
 			 * @returns True if brow landmarks are generated successfully.
 			 */
-			UE_API bool GenerateBrowMeshLandmarks(const FString& InCameraName, TArray<uint8>& OutJsonStream, bool bInConcatenate = false) const;
+			UE_API bool GenerateBrowMeshLandmarks(const FString& InCameraName, TArray<uint8>& OutJsonStream, float & OutFractionLandmarksInBrowRegion, bool bInConcatenate = false) const;
 
 			/**
 			 * Creates a PCA rig out of input DNA RigLogic rig. 

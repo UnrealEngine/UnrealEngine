@@ -200,7 +200,7 @@ static FString FindVersion(const TArray<FString>& InVersionLines, const FString&
 bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJson, const FString& InSolverConfigDataJson, const FString& InSolverDefinitionsDataJson,
 	const FString& InSolverHierarchicalDefinitionsDataJson, const FString& InSolverPCAFromDNADataJson, FString& OutErrorString) const
 {
-	if (IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
+	if (!IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
 	{
 		OutErrorString = TEXT("Please make sure Depth Processing plugin is enabled");
 		return false;
@@ -334,31 +334,31 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 	
 	if (ConfigType == EMetaHumanConfigType::Solver)
 	{
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverTemplateDataFile, SolverTemplateDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverTemplateDataFile, SolverTemplateDataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverTemplateDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverConfigDataFile, SolverConfigDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverConfigDataFile, SolverConfigDataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverConfigDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverDefinitionsDataFile, SolverDefinitionsDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverDefinitionsDataFile, SolverDefinitionsDataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverDefinitionsDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverHierarchicalDefinitionsDataFile, SolverHierarchicalDefinitionsDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverHierarchicalDefinitionsDataFile, SolverHierarchicalDefinitionsDataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverHierarchicalDefinitionsDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverPCAFromDNADataFile, SolverPCAFromDNADataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverPCAFromDNADataFile, SolverPCAFromDNADataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverPCAFromDNADataFile);
 			return false;
@@ -376,31 +376,31 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 	}
 	else if (ConfigType == EMetaHumanConfigType::Fitting)
 	{
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingTemplateDataFile, FittingTemplateDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingTemplateDataFile, FittingTemplateDataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingTemplateDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingConfigDataFile, FittingConfigDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingConfigDataFile, FittingConfigDataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingConfigDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingConfigTeethDataFile, FittingConfigTeethDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingConfigTeethDataFile, FittingConfigTeethDataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingConfigTeethDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingIdentityModelDataFile, FittingIdentityModelDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingIdentityModelDataFile, FittingIdentityModelDataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingIdentityModelDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingControlsDataFile, FittingControlsDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingControlsDataFile, FittingControlsDataJson))
 		{
 			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingControlsDataFile);
 			return false;
@@ -441,7 +441,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 
 	if (ParentDirectoryName != TEXT("iphone12") &&
 		ParentDirectoryName != TEXT("iphone13") &&
-		ParentDirectoryName != TEXT("stereo_hmc") &&
+		ParentDirectoryName != TEXT("hmc") &&
 		ParentDirectoryName != TEXT("predictivesolvers") &&
 		ParentDirectoryName != TEXT("Mesh2MetaHuman"))
 	{
@@ -483,7 +483,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 		Name = TEXT("iPhone 13");
 		Version = FindVersion(VersionLines, ParentDirectoryName);
 	}
-	else if (ParentDirectoryName == TEXT("stereo_hmc"))
+	else if (ParentDirectoryName == TEXT("hmc"))
 	{
 		Name = TEXT("Stereo HMC");
 		Version = FindVersion(VersionLines, TEXT("hmc"));

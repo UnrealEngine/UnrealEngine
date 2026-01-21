@@ -1305,8 +1305,11 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleConform()
 		const EIdentityErrorCode Conformed = Face->Conform();
 		if (Conformed != EIdentityErrorCode::None)
 		{
-			UMetaHumanIdentity::HandleError(Conformed);
-			return;
+			const bool bIsError = UMetaHumanIdentity::HandleError(Conformed);
+			if (bIsError)
+			{
+				return;
+			}
 		}
 
 		// Reproject the the points for each Promoted Frame so they are shown on top of the template mesh
@@ -1605,8 +1608,11 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleFitTeeth()
 		const EIdentityErrorCode FitTeeth = Face->FitTeeth();
 		if (FitTeeth != EIdentityErrorCode::None)
 		{
-			UMetaHumanIdentity::HandleError(FitTeeth);
-			return;
+			const bool bIsError = UMetaHumanIdentity::HandleError(FitTeeth);
+			if (bIsError)
+			{
+				return;
+			}
 		}
 
 		constexpr bool bUpdateRigTransform = true;

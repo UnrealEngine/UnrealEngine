@@ -396,10 +396,11 @@ namespace Wrappers
 		return Impl->CreationAPI.ResetInputData();
 	}
 
-	bool FMetaHumanConformer::GenerateBrowMeshLandmarks(const FString& InCameraName, TArray<uint8>& OutJsonStream, bool bInConcatenate) const
+	bool FMetaHumanConformer::GenerateBrowMeshLandmarks(const FString& InCameraName, TArray<uint8>& OutJsonStream, float& OutFractionLandmarksInBrowRegion, bool bInConcatenate) const
 	{
 		std::string JsonString;
-		bool bIsOK = Impl->CreationAPI.GenerateBrowMeshLandmarks(TCHAR_TO_UTF8(*InCameraName), JsonString, bInConcatenate);
+		OutFractionLandmarksInBrowRegion = 1.0f;
+		bool bIsOK = Impl->CreationAPI.GenerateBrowMeshLandmarks(TCHAR_TO_UTF8(*InCameraName), JsonString, OutFractionLandmarksInBrowRegion, bInConcatenate);
 
 		if (bIsOK)
 		{

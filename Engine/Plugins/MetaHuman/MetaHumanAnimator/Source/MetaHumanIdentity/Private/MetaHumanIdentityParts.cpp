@@ -432,6 +432,9 @@ void UMetaHumanIdentityFace::PostEditChangeProperty(struct FPropertyChangedEvent
 			if (DefaultSolver)
 			{
 				DefaultSolver->OnInternalsChanged().AddUObject(this, &UMetaHumanIdentityFace::UpdateCaptureDataConfigName);
+
+				// update the predictive solvers and face fitting solver
+				LoadDefaultFaceFittingSolvers();
 			}
 		}
 	}
@@ -679,6 +682,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::Conform(EConformType InConformType)
 			const FScopedDurationTimer Timer{ ConformDuration };
 
 			bIsConformed = false;
+			float FractionLandmarksInBrowRegion = 0;
 
 			const TArray<UMetaHumanIdentityPromotedFrame*> PromotedFrames = NeutralPose->GetValidContourDataFramesFrontFirst();
 
@@ -689,7 +693,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::Conform(EConformType InConformType)
 				if (PromotedFrame->bIsFrontView)
 				{
 					TArray<uint8> BrowsBuffer;
-					bIsConformed = Conformer.GenerateBrowMeshLandmarks(CombineFrameNameAndCameraViewName(GetFrameNameForConforming(PromotedFrame, FrameIndex), NeutralPose->Camera), BrowsBuffer);
+					bIsConformed = Conformer.GenerateBrowMeshLandmarks(CombineFrameNameAndCameraViewName(GetFrameNameForConforming(PromotedFrame, FrameIndex), NeutralPose->Camera), BrowsBuffer, FractionLandmarksInBrowRegion);
 
 					// Ensure valid, non-empty, results. 1000 is arbitrary value chosen to ensure buffer contains the expect
 					// amount of data, ie its not an empty json string like "{}" but actually contains the tracking data.
@@ -708,6 +712,13 @@ EIdentityErrorCode UMetaHumanIdentityFace::Conform(EConformType InConformType)
 			if (!bIsConformed)
 			{
 				return EIdentityErrorCode::BrowsFailed;
+			}
+
+			if (FractionLandmarksInBrowRegion < (1.0f - MaximumInvalidBrowAnnotations / 100.0f) && ! bSkipDiagnostics)
+			{
+				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("%f%% of tracked brow landmarks were not projected onto the face mesh, which is above the allowed threshold of %f%%; please consider editing the brow landmarks to correct this."), 
+					100.0f - FractionLandmarksInBrowRegion * 100.0f, MaximumInvalidBrowAnnotations);
+				return EIdentityErrorCode::BrowsProjectionWarning;
 			}
 		}
 

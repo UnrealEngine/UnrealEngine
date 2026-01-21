@@ -37,7 +37,14 @@ enum class EIdentityErrorCode : uint8
 	NoPose,
 	FitEyesFailed,
 	BadInputMeshTopology,
+	BrowsProjectionWarning
 };
+
+// a helper function which distinguishes warnings from errors for the enum above
+constexpr bool IsIdentityErrorCodeWarningOnly(EIdentityErrorCode InIdentityErrorOrWarning)
+{
+	return InIdentityErrorOrWarning == EIdentityErrorCode::BrowsProjectionWarning;
+}
 
 UENUM()
 enum class EAutoRigIdentityValidationError : uint8

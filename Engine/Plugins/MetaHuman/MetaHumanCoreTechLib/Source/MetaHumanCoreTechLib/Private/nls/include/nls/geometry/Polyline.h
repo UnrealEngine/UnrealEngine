@@ -5,6 +5,7 @@
 #include <nls/math/Math.h>
 
 #include <limits>
+#include <utility>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -217,36 +218,38 @@ public:
         return dist;
     }
 
-    /**
-     * Finds all intersection points of the line [A, B] with the polyline.
-     * @returns the intersection points as alpha values i.e. an intersection point is (1 - alpha) A + alpha B
-     */
-    template <typename U = T>
-    std::vector<T> FindIntersections(const Eigen::Vector2<T>& A,
-                                     const Eigen::Vector2<T>& B,
-                                     typename std::enable_if<std::is_same<U, T>::value && D == 2>::type* = 0) const
-    {
-        std::vector<T> intersections;
-        const int numControlPoints = int(m_controlPoints.cols());
-        for (int i = 0; i < numControlPoints - 1; ++i)
-        {
-            const Eigen::Vector2<T> P = m_controlPoints.col(i);
-            const Eigen::Vector2<T> Q = m_controlPoints.col(i + 1);
-            const T v1 = (A[0] - P[0]) * (P[1] - Q[1]) - (A[1] - P[1]) * (P[0] - Q[0]);
-            const T v2 = (A[0] - B[0]) * (P[1] - Q[1]) - (A[1] - B[1]) * (P[0] - Q[0]);
-            const T v3 = -(A[0] - B[0]) * (A[1] - P[1]) + (A[1] - B[1]) * (A[0] - P[0]);
-            if (fabs(v2) > T(1e-9))
-            {
-                const T alpha = v1 / v2;
-                const T beta = v3 / v2;
-                if ((alpha >= 0) && (alpha <= 1) && (beta >= 0) && ((beta < 1) || ((i == numControlPoints - 2) && (beta <= 1))))
-                {
-                    intersections.push_back(alpha);
-                }
-            }
-        }
-        return intersections;
-    }
+
+	/**
+	 * Finds all intersection points of the line [A, B] with the polyline.
+	 * @returns the intersection points as pairs, which contain alpha and control point index below, where alpha values define the intersection point: (1 - alpha) A + alpha B
+	 */
+	template <typename U = T>
+	std::vector<std::pair<T, int>> FindIntersections(const Eigen::Vector2<T>& A,
+		const Eigen::Vector2<T>& B,
+		typename std::enable_if<std::is_same<U, T>::value&& D == 2>::type* = 0) const
+	{
+		std::vector<std::pair<T, int>> intersections;
+		const int numControlPoints = int(m_controlPoints.cols());
+
+		for (int i = 0; i < numControlPoints - 1; ++i)
+		{
+			const Eigen::Vector2<T> P = m_controlPoints.col(i);
+			const Eigen::Vector2<T> Q = m_controlPoints.col(i + 1);
+			const T v1 = (A[0] - P[0]) * (P[1] - Q[1]) - (A[1] - P[1]) * (P[0] - Q[0]);
+			const T v2 = (A[0] - B[0]) * (P[1] - Q[1]) - (A[1] - B[1]) * (P[0] - Q[0]);
+			const T v3 = -(A[0] - B[0]) * (A[1] - P[1]) + (A[1] - B[1]) * (A[0] - P[0]);
+			if (fabs(v2) > T(1e-9))
+			{
+				const T alpha = v1 / v2;
+				const T beta = v3 / v2;
+				if ((alpha >= 0) && (alpha <= 1) && (beta >= 0) && ((beta < 1) || ((i == numControlPoints - 2) && (beta <= 1))))
+				{
+					intersections.push_back(std::pair<T, int>{ alpha, i });
+				}
+			}
+		}
+		return intersections;
+	}
 
 private:
     Eigen::Matrix<T, D, -1> m_controlPoints;

@@ -392,6 +392,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 10000.0))
 	float MinimumDepthMapFaceWidth = 120.0f;
 
+	/* The maximum percentage of the brow annotations which may be outside the brows region of the head mesh. Above this value a diagnostic warning will be flagged. */
+	UPROPERTY(EditAnywhere, Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 100.0))
+	float MaximumInvalidBrowAnnotations = 10.0f;
+
 private:
 
 	/** Holds the raw dna file as returned from the autorigging service */
