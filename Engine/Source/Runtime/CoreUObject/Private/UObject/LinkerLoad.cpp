@@ -4334,14 +4334,10 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 							}
 						}
 
-						// Since import can have export outer and vice versa now, consider import and export sharing outers to be allowed, in editor only
+						// Since import can have export outer and vice versa now, consider import and export sharing outers to be allowed
 						auto IsPrivateImportAllowed = [this](int32 InImportIndex)
 						{
-						#if WITH_EDITOR
 							return ImportIsInAnyExport(InImportIndex) || AnyExportIsInImport(InImportIndex) || AnyExportShareOuterWithImport(InImportIndex);
-						#else
-							return false;
-						#endif
 						};
 
 						const bool bIsImportPublic = !!(SourceExport.ObjectFlags & RF_Public);
