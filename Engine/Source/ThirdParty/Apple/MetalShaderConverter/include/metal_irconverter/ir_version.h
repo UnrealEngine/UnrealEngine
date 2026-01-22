@@ -21,7 +21,7 @@
 
 #define IR_VERSION_MAJOR 3
 #define IR_VERSION_MINOR 0
-#define IR_VERSION_PATCH 5
+#define IR_VERSION_PATCH 6
 
 #define IR_SUPPORTS_VERSION(major, minor, patch) \
     ((major < IR_VERSION_MAJOR) || \
