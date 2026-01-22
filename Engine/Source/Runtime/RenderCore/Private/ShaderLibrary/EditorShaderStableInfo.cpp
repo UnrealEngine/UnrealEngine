@@ -32,6 +32,9 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "RHIStrings.h"
 #include "CookArtifactReader.h"
+#include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/EngineVersion.h"
 #endif
 
 #if WITH_EDITOR
@@ -194,6 +197,27 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 
 		// Only the primary cooker needs to write to the output directory, child cookers only write to the Saved directory
 		FString OutputFilePath = GetStableInfoArchiveFilename(OutputDir, LibraryName, FormatName);
+
+		if (FParse::Param(FCommandLine::Get(), TEXT("mirrorshkfiles")))
+		{
+			FString MirrorLocation;
+			GConfig->GetString(TEXT("/Script/Engine.ShaderCompilerStats"), TEXT("SHKFilesLocation"), MirrorLocation, GGameIni);
+			if (!MirrorLocation.IsEmpty())
+			{
+				FString TargetType = "Default";
+				FParse::Value(FCommandLine::Get(), TEXT("target="), TargetType);
+				if (TargetType == TEXT("Default"))
+				{
+					FParse::Value(FCommandLine::Get(), TEXT("targetplatform="), TargetType);
+				}
+				const FString CopyLocation = FPaths::Combine(*MirrorLocation, FString::Printf(TEXT("%s-%s-%d-%s-%s-%s.shk"), *FApp::GetBranchName(), FApp::GetProjectName(), FEngineVersion::Current().GetChangelist(), *TargetType, *LibraryName, *FormatName.ToString()));
+				const uint32 CopyResult = IFileManager::Get().Copy(*CopyLocation, *IntermediateFormatPath, true, true);
+				if (CopyResult == COPY_Fail)
+				{
+					UE_LOG(LogShaderLibrary, Warning, TEXT("Copy from Src: %s to Dest: %s failed."), *IntermediateFormatPath, *CopyLocation);
+				}
+			}
+		}
 
 		// Copy to output location - support for iterative native library cooking
 		uint32 Result = IFileManager::Get().Copy(*OutputFilePath, *IntermediateFormatPath, true, true);
