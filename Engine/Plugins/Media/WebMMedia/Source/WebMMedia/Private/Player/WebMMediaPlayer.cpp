@@ -20,14 +20,6 @@
 FWebMMediaPlayer::FWebMMediaPlayer(IMediaEventSink& InEventSink)
 	: EventSink(InEventSink)
 	, Samples(MakeShared<FMediaSamples, ESPMode::ThreadSafe>())
-	, MkvCurrentCluster(nullptr)
-	, MkvCurrentBlockEntry(nullptr)
-	, CurrentState(EMediaState::Closed)
-	, SelectedAudioTrack(INDEX_NONE)
-	, SelectedVideoTrack(INDEX_NONE)
-	, CurrentTime(0)
-	, bNoMoreToRead(false)
-	, bLooping(false)
 {
 }
 
@@ -35,6 +27,54 @@ FWebMMediaPlayer::~FWebMMediaPlayer()
 {
 	Close();
 }
+
+FWebMMediaPlayer::ETrackCodec FWebMMediaPlayer::GetCodecFromMKVTrack(const char* InMKVCodecName)
+{
+	if (FCStringAnsi::Strcmp(InMKVCodecName, "V_VP8") == 0)
+	{
+		return ETrackCodec::VP8;
+	}
+	else if (FCStringAnsi::Strcmp(InMKVCodecName, "V_VP9") == 0)
+	{
+		return ETrackCodec::VP9;
+	}
+	else if (FCStringAnsi::Strcmp(InMKVCodecName, "A_OPUS") == 0)
+	{
+		return ETrackCodec::Opus;
+	}
+	else if (FCStringAnsi::Strcmp(InMKVCodecName, "A_VORBIS") == 0)
+	{
+		return ETrackCodec::Vorbis;
+	}
+	return ETrackCodec::Undefined;
+}
+FString FWebMMediaPlayer::GetMKVCodec(ETrackCodec InCodec)
+{
+	switch(InCodec)
+	{
+		case ETrackCodec::VP8:
+		{
+			return FString(TEXT("V_VP8"));
+		}
+		case ETrackCodec::VP9:
+		{
+			return FString(TEXT("V_VP9"));
+		}
+		case ETrackCodec::Opus:
+		{
+			return FString(TEXT("A_OPUS"));
+		}
+		case ETrackCodec::Vorbis:
+		{
+			return FString(TEXT("A_VORBIS"));
+		}
+		default:
+		{
+			return FString(TEXT("X_UNKNOWN"));
+		}
+	}
+}
+
 
 void FWebMMediaPlayer::Close()
 {
@@ -49,9 +89,46 @@ void FWebMMediaPlayer::Close()
 	MediaUrl.Empty();
 	SelectedAudioTrack = INDEX_NONE;
 	SelectedVideoTrack = INDEX_NONE;
-	CurrentTime = 0;
-	bNoMoreToRead = false;
+	NewPendingVideoCodec.Reset();
+	NewPendingAudioCodec.Reset();
+	bPendingVideoTrackChange = false;
+	bPendingAudioTrackChange = false;
+	CurrentSeekIndex = 0;
+	CurrentLoopIndex = 0;
+	CurrentTime = FTimespan::Zero();
+	SeekToTime.Reset();
+	SeekTo.Reset();
+	CurrentVideoTime.Reset();
+	CurrentAudioTime.Reset();
+	bFileReachedEOS = false;
+	bFileError = false;
+	bDecodeError = false;
 	bLooping = false;
+
+	VideoFramesReadyForDecode.Empty();
+	AudioFramesReadyForDecode.Empty();
+	LoadedVideoFrames.Empty();
+	LoadedAudioFrames.Empty();
+	MovieDuration = FTimespan::Zero();
+	VideoFrameRate.Numerator = 0;
+	VideoFrameRate.Denominator = 0;
+	bRecalculateFrameRate = false;
+
+	VideoFrameDoneDelegate.Unbind();
+	AudioFrameDoneDelegate.Unbind();
+
+	DecodedSamplesLock.Lock();
+	NumDecodingEnqueuedVideoFrames = 0;
+	NumDecodingEnqueuedAudioFrames = 0;
+	DecodedVideoFrames.Empty();
+	DecodedAudioFrames.Empty();
+	DecodedSamplesLock.Unlock();
+
+	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> NewSamples(MakeShared<FMediaSamples, ESPMode::ThreadSafe>());
+	MediaSamplesLock.Lock();
+	Swap(Samples, NewSamples);
+	MediaSamplesLock.Unlock();
+	NewSamples.Reset();
 
 	if (CurrentState != EMediaState::Closed)
 	{
@@ -85,6 +162,7 @@ FGuid FWebMMediaPlayer::GetPlayerPluginGUID() const
 
 IMediaSamples& FWebMMediaPlayer::GetSamples()
 {
+	FScopeLock lock(&MediaSamplesLock);
 	return *Samples.Get();
 }
 
@@ -151,146 +229,479 @@ bool FWebMMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Options*/
 
 	VideoDecoder.Reset(new FWebMVideoDecoder(*this));
 	AudioDecoder.Reset(new FWebMAudioDecoder(*this));
-
-	if (SelectedAudioTrack != INDEX_NONE)
-	{
-		const mkvparser::AudioTrack* AudioTrack = AudioTracks[SelectedAudioTrack];
-
-		size_t PrivateDataSize;
-		const uint8* PrivateData = AudioTrack->GetCodecPrivate(PrivateDataSize);
-
-		AudioDecoder->Initialize(AudioTrack->GetCodecId(), AudioTrack->GetSamplingRate(), AudioTrack->GetChannels(), PrivateData, PrivateDataSize);
-	}
-
-	if (SelectedVideoTrack != INDEX_NONE)
-	{
-		const mkvparser::VideoTrack* VideoTrack = VideoTracks[SelectedVideoTrack];
-
-		VideoDecoder->Initialize(VideoTrack->GetCodecId());
-	}
-
 	CurrentState = EMediaState::Stopped;
-	bNoMoreToRead = false;
+	bFileReachedEOS = false;
+	bFileError = false;
+	bDecodeError = false;
 
 	// notify listeners
 	OutEvents.Push(EMediaEvent::TracksChanged);
 	OutEvents.Push(EMediaEvent::MediaOpened);
+
+	VideoFrameDoneDelegate.BindRaw(this, &FWebMMediaPlayer::ReturnVideoSample);
+	AudioFrameDoneDelegate.BindRaw(this, &FWebMMediaPlayer::ReturnAudioSample);
 
 	return true;
 }
 
 bool FWebMMediaPlayer::Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& /*Archive*/, const FString& /*OriginalUrl*/, const IMediaOptions* /*Options*/)
 {
-	// TODO! We don't support opening URLs for now.
+	// We do not support opening archives for now.
 	return false;
 }
 
-void FWebMMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
+void FWebMMediaPlayer::TickInternal()
 {
-	if (CurrentState != EMediaState::Playing)
+	// Load future data unless in a state where it is not possible or does not make sense.
+	if (CurrentState == EMediaState::Closed ||
+		CurrentState == EMediaState::Error ||
+		CurrentState == EMediaState::Stopped ||
+		bFileError || bDecodeError)
 	{
 		return;
 	}
 
-	CurrentTime += DeltaTime;
-
-	if (bNoMoreToRead)
+	// Is a seek pending?
+	bool bSeekPending = SeekToTime.IsSet();
+	if (bSeekPending)
 	{
-		// Check if we finished playing
-		if (Samples->NumVideoSamples() == 0 && Samples->NumAudioSamples() == 0)
+		CurrentTime = SeekToTime.GetValue();
+		EventSink.ReceiveMediaEvent(EMediaEvent::SeekCompleted);
+	}
+
+	// Is there a pending seek or track change?
+	if (bSeekPending || bPendingVideoTrackChange || bPendingAudioTrackChange)
+	{
+		// Clamp time if necessary
+		if (CurrentTime < FTimespan::Zero())
 		{
-			if (bLooping)
+			CurrentTime = FTimespan::Zero();
+		}
+		else if (CurrentTime > MovieDuration)
+		{
+			CurrentTime = MovieDuration;
+		}
+
+		bool bDeselectVideo = bPendingVideoTrackChange && SelectedVideoTrack == INDEX_NONE;
+		bool bDeselectAudio = bPendingAudioTrackChange && SelectedAudioTrack == INDEX_NONE;
+		bool bDeselectOnly = !bSeekPending &&
+							 ((bPendingVideoTrackChange && bDeselectVideo && !bPendingAudioTrackChange) ||
+							  (bPendingAudioTrackChange && bDeselectAudio && !bPendingVideoTrackChange) ||
+							  (bDeselectVideo && bDeselectAudio));
+
+		if (!bDeselectOnly)
+		{
+			// A track change is similar to a seek in that we have to restart at a keyframe as well.
+			SeekTo.Reset();
+			SeekTo.TargetTime = CurrentTime;
+			SeekTo.bAwaitTime = true;
+			SeekToTime.Reset();
+			CurrentVideoTime.Reset();
+			CurrentAudioTime.Reset();
+
+			// We need to fetch data for different tracks or at a different time now, so dump everything we have going at the moment.
+			VideoFramesReadyForDecode.Empty();
+			AudioFramesReadyForDecode.Empty();
+			LoadedVideoFrames.Empty();
+			LoadedAudioFrames.Empty();
+			Samples->FlushSamples();
+			if (bPendingVideoTrackChange && SelectedVideoTrack != INDEX_NONE)
 			{
-				Seek(FTimespan::FromSeconds(0));
+				NewPendingVideoCodec = GetCodecFromMKVTrack(VideoTracks[SelectedVideoTrack]->GetCodecId());
+			}
+			if (bPendingAudioTrackChange && SelectedAudioTrack != INDEX_NONE)
+			{
+				NewPendingAudioCodec = GetCodecFromMKVTrack(AudioTracks[SelectedAudioTrack]->GetCodecId());
+			}
+			MkvSeekToTime(CurrentTime);
+			bFileReachedEOS = false;
+			++CurrentDecoderIndex;
+		}
+		else
+		{
+			if (bDeselectVideo)
+			{
+				VideoFramesReadyForDecode.Empty();
+				LoadedVideoFrames.Empty();
+				/*
+					TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> VideoSample;
+					TRange<FTimespan> TimeRange(FTimespan::Zero(), FTimespan::MaxValue());
+					Samples->FetchVideo(TimeRange, VideoSample);
+				*/
+			}
+			if (bDeselectAudio)
+			{
+				AudioFramesReadyForDecode.Empty();
+				LoadedAudioFrames.Empty();
+				/*
+					TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe> AudioSample;
+					TRange<FTimespan> TimeRange(FTimespan::Zero(), FTimespan::MaxValue());
+					Samples->FetchAudio(TimeRange, AudioSample);
+				*/
+			}
+		}
+		bPendingVideoTrackChange = false;
+		bPendingAudioTrackChange = false;
+	}
+
+	// If no track is selected we do not need to load anything
+	if (SelectedVideoTrack == INDEX_NONE && SelectedAudioTrack == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (bFileReachedEOS)
+	{
+		if (bLooping)
+		{
+			MkvCurrentCluster = MkvSegment->FindCluster(0);
+			MkvCurrentBlockEntry = nullptr;
+			++CurrentLoopIndex;
+			bFileReachedEOS = false;
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	// Number of future video frames we want to have, regardless of framerate.
+	int32 kNumFutureVideoFrames = VideoFrameRate.IsValid() ? (int32) VideoFrameRate.AsDecimal() : 30;
+	kNumFutureVideoFrames = kNumFutureVideoFrames > 60 ? 60 : kNumFutureVideoFrames < 5 ? 5 : kNumFutureVideoFrames;
+	const int32 kNumFutureAudioFrames = 60;
+
+	int64 CurrentSequenceIndex = FMediaTimeStamp::MakeIndexValue(CurrentSeekIndex, CurrentLoopIndex);
+
+	// Read frames up to 1 secs in the future
+	while(1)
+	{
+		bool bHaveEnough = true;
+		const bool bNeedVideo = SelectedVideoTrack != INDEX_NONE;
+		const bool bNeedAudio = SelectedAudioTrack != INDEX_NONE;
+		if (bNeedVideo)
+		{
+			bHaveEnough = (VideoFramesReadyForDecode.Num() + LoadedVideoFrames.Num()) >= kNumFutureVideoFrames;
+		}
+		else if (bNeedAudio)
+		{
+			bHaveEnough = (AudioFramesReadyForDecode.Num() + LoadedAudioFrames.Num()) >= kNumFutureAudioFrames;
+		}
+		if (bHaveEnough)
+		{
+			break;
+		}
+
+		MkvSeekToNextValidBlock();
+
+		if (bFileReachedEOS || bFileError)
+		{
+			break;
+		}
+
+		auto Blk = MkvCurrentBlockEntry->GetBlock();
+		const auto TrackNumber = Blk->GetTrackNumber();
+		const bool bIsVideo = bNeedVideo && VideoTracks[SelectedVideoTrack]->GetNumber() == TrackNumber;
+		const bool bIsAudio = bNeedAudio && AudioTracks[SelectedAudioTrack]->GetNumber() == TrackNumber;
+		if (!bIsVideo && !bIsAudio)
+		{
+			continue;
+		}
+
+		FTimespan Timestamp(MkvCurrentBlockEntry->GetBlock()->GetTime(MkvCurrentCluster) / 100);
+		const bool bIsKeyframe = MkvCurrentBlockEntry->GetBlock()->IsKey();
+		const bool bIsInvisible = MkvCurrentBlockEntry->GetBlock()->IsInvisible();
+		check(!bIsInvisible);
+
+		// Wait for target time to appear?
+		if (SeekTo.bAwaitTime)
+		{
+			// We need a video keyframe
+			if (bIsVideo)
+			{
+				if (bIsKeyframe)
+				{
+					SeekTo.bGotVideoKeyframe = true;
+					SeekTo.TargetTime = Timestamp;
+					CurrentTime = Timestamp;
+				}
+				else if (!SeekTo.bGotVideoKeyframe)
+				{
+					continue;
+				}
+			}
+			// If this is an audio sample and we need video but haven't found a video keyframe yet
+			// then this audio sample is not one we want.
+			else if (bIsAudio && bNeedVideo && !SeekTo.bGotVideoKeyframe)
+			{
+				continue;
+			}
+			// Anything that is before the time we want we do not need.
+			if (Timestamp < SeekTo.TargetTime)
+			{
+				continue;
 			}
 			else
 			{
-				CurrentState = EMediaState::Stopped;
-				CurrentTime = FTimespan::FromMicroseconds((double) MkvSegment->GetDuration() / 1000.0);
-				OutEvents.Push(EMediaEvent::PlaybackEndReached);
-				OutEvents.Push(EMediaEvent::PlaybackSuspended);
+				SeekTo.Reset();
 			}
 		}
 
-		return;
-	}
-
-	FTimespan ReadBufferLength = FTimespan::FromSeconds(1.0);
-	FTimespan CurrentReadTime = CurrentTime;
-
-	TArray<TSharedPtr<FWebMFrame>> VideoFrames;
-	TArray<TSharedPtr<FWebMFrame>> AudioFrames;
-
-	if (CurrentReadTime < CurrentTime - ReadBufferLength / 2)
-	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Playback is very behind, try to catchup and reset sync"));
-		Samples->FlushSamples();
-	}
-
-	// Read frames up to 1 secs in the future
-	while (CurrentReadTime < CurrentTime + ReadBufferLength)
-	{
-		MkvSeekToNextValidBlock();
-
-		if (bNoMoreToRead)
-		{
-			break;
-		}
-
-		CurrentReadTime = FTimespan::FromMicroseconds(MkvCurrentBlockEntry->GetBlock()->GetTime(MkvCurrentCluster) / 1000.0);
-
-		for (int32 i = 0; i < MkvCurrentBlockEntry->GetBlock()->GetFrameCount(); ++i)
+		const int32 FrameCount = (int32) MkvCurrentBlockEntry->GetBlock()->GetFrameCount();
+		for(int32 i=0; i<FrameCount; ++i)
 		{
 			const mkvparser::Block::Frame& MkvFrame = MkvCurrentBlockEntry->GetBlock()->GetFrame(i);
 
-			TSharedPtr<FWebMFrame> Frame = MakeShared<FWebMFrame>();
-			Frame->Time = CurrentReadTime;
+			TSharedPtr<FWebMFrame, ESPMode::ThreadSafe> Frame = MakeShared<FWebMFrame>();
+			Frame->Time = i==0 ? Timestamp : FTimespan::MinValue();
+			Frame->SequenceIndex = CurrentSequenceIndex;
+			Frame->DecoderIndex = CurrentDecoderIndex;
+			Frame->bIsKeyframe = bIsKeyframe;
+
 			Frame->Data.SetNumUninitialized(MkvFrame.len);
-			MkvFrame.Read(MkvReader.Get(), Frame->Data.GetData());
-
-			int32 TrackNumber = MkvCurrentBlockEntry->GetBlock()->GetTrackNumber();
-
-			if (SelectedVideoTrack != INDEX_NONE && VideoTracks[SelectedVideoTrack]->GetNumber() == TrackNumber)
+			bool bReadOk = 0 == MkvFrame.Read(MkvReader.Get(), Frame->Data.GetData());
+			if (bIsVideo)
 			{
-				Frame->Duration = FMkvFileReader::GetVideoFrameDuration(*VideoTracks[SelectedVideoTrack]);
-				VideoFrames.Add(Frame);
-				CurrentReadTime += Frame->Duration;
+				LoadedVideoFrames.Add(Frame);
 			}
-			else if (SelectedAudioTrack != INDEX_NONE && AudioTracks[SelectedAudioTrack]->GetNumber() == TrackNumber)
+			else if (bIsAudio)
 			{
-				// We will set duration after decompression.
-				AudioFrames.Add(Frame);
+				LoadedAudioFrames.Add(Frame);
 			}
 		}
+	}
 
-		// Make sure we're not decoding too much at once as it is GPU memory intensive.
-		if (VideoFrames.Num() > 20)
+	auto FixDurationsAndTimestamps = [](TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& InFrames, FTimespan& InOutDurationSum, bool bIsFinalFrame, FTimespan InMovieDuration) -> int32
+	{
+		if (bIsFinalFrame)
 		{
-			break;
+			TSharedPtr<FWebMFrame, ESPMode::ThreadSafe> Frame = MakeShared<FWebMFrame>();
+			Frame->Time = InMovieDuration;
+			InFrames.Emplace(MoveTemp(Frame));
+		}
+
+		int32 LastGoodSampleIndex = -1;
+		for(int32 i=0, iMax=InFrames.Num(); i<iMax; ++i)
+		{
+			if (InFrames[i]->Duration == FTimespan::Zero())
+			{
+				// Look forward to where the next sample that has a timestamp is.
+				for(int32 j=i+1; j<iMax; ++j)
+				{
+					if (InFrames[j]->Time > FTimespan::Zero())
+					{
+						int32 NumF = j - i;
+						FTimespan DurationSpan = InFrames[j]->Time - InFrames[i]->Time;
+						if (DurationSpan < FTimespan::Zero())
+						{
+							DurationSpan = FTimespan::Zero();
+						}
+						InOutDurationSum += DurationSpan;
+						if (NumF == 1)
+						{
+							InFrames[i]->Duration = DurationSpan;
+							LastGoodSampleIndex = i;
+						}
+						else
+						{
+							FTimespan DurPerSample = DurationSpan / NumF;
+							for(int32 k=i; k<j-1; ++k)
+							{
+								InFrames[k]->Duration = DurPerSample;
+								InFrames[k+1]->Time = InFrames[k]->Time + InFrames[k]->Duration;
+							}
+							InFrames[j-1]->Duration = InFrames[j]->Time - InFrames[j-1]->Time;
+							i = j - 1;
+							LastGoodSampleIndex = i;
+						}
+						break;
+					}
+				}
+			}
+		}
+		if (bIsFinalFrame)
+		{
+			InFrames.Pop();
+			LastGoodSampleIndex = InFrames.Num() - 1;
+		}
+		return LastGoodSampleIndex;
+	};
+
+
+	FTimespan DurationSumA, DurationSumV;
+	int32 LastGoodVideoSampleIndex = FixDurationsAndTimestamps(LoadedVideoFrames, DurationSumV, bFileReachedEOS, MovieDuration);
+	int32 LastGoodAudioSampleIndex = FixDurationsAndTimestamps(LoadedAudioFrames, DurationSumA, bFileReachedEOS, MovieDuration);
+	if (bRecalculateFrameRate && LastGoodVideoSampleIndex > 1)
+	{
+		VideoFrameRate.Numerator = ETimespan::TicksPerSecond;
+		VideoFrameRate.Denominator = DurationSumV.GetTicks() / (LastGoodVideoSampleIndex + 1);
+		bRecalculateFrameRate = false;
+	}
+
+	// Move the valid samples from the load to the decode queue.
+	if (LastGoodVideoSampleIndex >= 0)
+	{
+		for(int32 i=0; i<=LastGoodVideoSampleIndex; ++i)
+		{
+			VideoFramesReadyForDecode.Emplace(LoadedVideoFrames[0]);
+			LoadedVideoFrames.RemoveAt(0);
 		}
 	}
-
-	// Trigger video decoding
-	if (VideoFrames.Num() > 0)
+	if (LastGoodAudioSampleIndex >= 0)
 	{
-		VideoDecoder->DecodeVideoFramesAsync(VideoFrames);
-	}
-
-	// Trigger audio decoding
-	if (AudioFrames.Num() > 0)
-	{
-		AudioDecoder->DecodeAudioFramesAsync(AudioFrames);
+		for(int32 i=0; i<=LastGoodAudioSampleIndex; ++i)
+		{
+			AudioFramesReadyForDecode.Emplace(LoadedAudioFrames[0]);
+			LoadedAudioFrames.RemoveAt(0);
+		}
 	}
 }
 
 void FWebMMediaPlayer::TickInput(FTimespan DeltaTime, FTimespan /*Timecode*/)
 {
+	TickInternal();
+
 	// Send out events
-	for (const auto& Event : OutEvents)
+	for(const auto& Event : OutEvents)
 	{
 		EventSink.ReceiveMediaEvent(Event);
 	}
 	OutEvents.Empty();
+	if (CurrentState == EMediaState::Error)
+	{
+		return;
+	}
+
+
+	// Enqueue frames for decoding.
+	if (!bDecodeError)
+	{
+		const int32 kMaxPendingVideoFrames = 5;
+		const int32 kMaxPendingAudioFrames = 10;
+
+		if (NumDecodingEnqueuedVideoFrames < kMaxPendingVideoFrames)
+		{
+			int32 FramesNeeded = kMaxPendingVideoFrames - NumDecodingEnqueuedVideoFrames;
+			TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>> FramesForDecode;
+			FScopeLock lock(&DecodedSamplesLock);
+			for(int32 i=0; i<FramesNeeded && VideoFramesReadyForDecode.Num(); ++i)
+			{
+				FramesForDecode.Emplace(VideoFramesReadyForDecode[0]);	//-V767
+				VideoFramesReadyForDecode.RemoveAt(0);
+			}
+			if (FramesForDecode.Num())
+			{
+				// Is there a change in codec?
+				if (NewPendingVideoCodec.IsSet())
+				{
+					FramesForDecode[0]->CodecName = GetMKVCodec(NewPendingVideoCodec.GetValue());
+					NewPendingVideoCodec.Reset();
+				}
+				NumDecodingEnqueuedVideoFrames += FramesForDecode.Num();
+				VideoDecoder->DecodeVideoFramesAsync(FramesForDecode);
+			}
+		}
+
+		if (NumDecodingEnqueuedAudioFrames < kMaxPendingAudioFrames)
+		{
+			int32 FramesNeeded = kMaxPendingAudioFrames - NumDecodingEnqueuedAudioFrames;
+			TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>> FramesForDecode;
+			FScopeLock lock(&DecodedSamplesLock);
+			for(int32 i=0; i<FramesNeeded && AudioFramesReadyForDecode.Num(); ++i)
+			{
+				FramesForDecode.Emplace(AudioFramesReadyForDecode[0]);	//-V767
+				AudioFramesReadyForDecode.RemoveAt(0);
+			}
+			if (FramesForDecode.Num())
+			{
+				// Is there a change in codec?
+				if (NewPendingAudioCodec.IsSet())
+				{
+					FramesForDecode[0]->CodecName = GetMKVCodec(NewPendingAudioCodec.GetValue());
+					NewPendingAudioCodec.Reset();
+					size_t CSDSize = 0;
+					const uint8* CSD = AudioTracks[SelectedAudioTrack]->GetCodecPrivate(CSDSize);
+					FramesForDecode[0]->CodecSpecificData = MakeConstArrayView<uint8>(CSD, (int32)CSDSize);
+					FramesForDecode[0]->NumChannels = (int32) AudioTracks[SelectedAudioTrack]->GetChannels();
+					FramesForDecode[0]->SamplingRate = (int32) AudioTracks[SelectedAudioTrack]->GetSamplingRate();
+				}
+				NumDecodingEnqueuedAudioFrames += FramesForDecode.Num();
+				AudioDecoder->DecodeAudioFramesAsync(FramesForDecode);
+			}
+		}
+	}
+
+	// Pass decoded samples to the media sample queue.
+	DecodedSamplesLock.Lock();
+	while(Samples->CanReceiveVideoSamples(1) && DecodedVideoFrames.Num())
+	{
+		auto VideoFrame = DecodedVideoFrames[0];
+		DecodedVideoFrames.RemoveAt(0);
+		Samples->AddVideo(VideoFrame.ToSharedRef());
+		--NumDecodingEnqueuedVideoFrames;
+	}
+	while(Samples->CanReceiveAudioSamples(1) && DecodedAudioFrames.Num())
+	{
+		auto AudioFrame = DecodedAudioFrames[0];
+		DecodedAudioFrames.RemoveAt(0);
+		Samples->AddAudio(AudioFrame.ToSharedRef());
+		--NumDecodingEnqueuedAudioFrames;
+	}
+	DecodedSamplesLock.Unlock();
+
+	// Encountered an error?
+	if ((bFileError || bDecodeError) && CurrentState != EMediaState::Error)
+	{
+		CurrentState = EMediaState::Error;
+		OutEvents.Push(EMediaEvent::PlaybackSuspended);
+		LoadedVideoFrames.Empty();
+		LoadedAudioFrames.Empty();
+		VideoFramesReadyForDecode.Empty();
+		AudioFramesReadyForDecode.Empty();
+		return;
+	}
+
+	// Update current time with either the video or audio time
+	if (CurrentState == EMediaState::Playing)
+	{
+		if (SelectedVideoTrack != INDEX_NONE && VideoTracks.Num())
+		{
+			FScopeLock lock(&TimeLock);
+			if (CurrentVideoTime.IsSet())
+			{
+				CurrentTime = CurrentVideoTime.GetValue();
+			}
+		}
+		else if (SelectedAudioTrack != INDEX_NONE && AudioTracks.Num())
+		{
+			FScopeLock lock(&TimeLock);
+			if (CurrentAudioTime.IsSet())
+			{
+				CurrentTime = CurrentAudioTime.GetValue();
+			}
+		}
+		else
+		{
+			CurrentTime += DeltaTime;
+			if (CurrentTime > MovieDuration)
+			{
+				CurrentTime = MovieDuration;
+			}
+		}
+	}
+
+	// Reached the end of the file while reading?
+	if (!bLooping && bFileReachedEOS && CurrentState == EMediaState::Playing)
+	{
+		// Check if we have processed all pending input.
+		if (VideoFramesReadyForDecode.IsEmpty() && AudioFramesReadyForDecode.IsEmpty() &&
+			LoadedVideoFrames.IsEmpty() && LoadedAudioFrames.IsEmpty())
+		{
+			CurrentTime = MovieDuration;
+			CurrentState = EMediaState::Paused;
+			OutEvents.Push(EMediaEvent::PlaybackEndReached);
+			OutEvents.Push(EMediaEvent::PlaybackSuspended);
+		}
+	}
 }
 
 /* IMediaTracks interface
@@ -298,7 +709,7 @@ void FWebMMediaPlayer::TickInput(FTimespan DeltaTime, FTimespan /*Timecode*/)
 
 bool FWebMMediaPlayer::GetAudioTrackFormat(int32 TrackIndex, int32 FormatIndex, FMediaAudioTrackFormat& OutFormat) const
 {
-	if (TrackIndex < 0 || FormatIndex <= 0)
+	if (FormatIndex != 0)
 	{
 		// We only support one format per track
 		return false;
@@ -313,7 +724,6 @@ bool FWebMMediaPlayer::GetAudioTrackFormat(int32 TrackIndex, int32 FormatIndex, 
 	OutFormat.NumChannels = AudioTracks[TrackIndex]->GetChannels();
 	OutFormat.SampleRate = AudioTracks[TrackIndex]->GetSamplingRate();
 	OutFormat.TypeName = UTF8_TO_TCHAR(AudioTracks[TrackIndex]->GetCodecNameAsUTF8());
-
 	return true;
 }
 
@@ -407,57 +817,50 @@ bool FWebMMediaPlayer::GetVideoTrackFormat(int32 TrackIndex, int32 FormatIndex, 
 	}
 
 	OutFormat.Dim = FIntPoint(VideoTracks[TrackIndex]->GetWidth(), VideoTracks[TrackIndex]->GetHeight());
-	OutFormat.FrameRate = VideoTracks[TrackIndex]->GetFrameRate();
-	OutFormat.TypeName = VideoTracks[TrackIndex]->GetCodecNameAsUTF8();
-	OutFormat.FrameRates = TRange<float>(OutFormat.FrameRate, OutFormat.FrameRate);
-
+	OutFormat.FrameRate = VideoFrameRate.IsValid() ? VideoFrameRate.AsDecimal() : 0.0f;
+	OutFormat.TypeName = UTF8_TO_TCHAR(VideoTracks[TrackIndex]->GetCodecNameAsUTF8());
+	OutFormat.FrameRates = TRange<float>{ OutFormat.FrameRate };
 	return true;
 }
 
-bool FWebMMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
+bool FWebMMediaPlayer::SelectTrack(EMediaTrackType InTrackType, int32 InTrackIndex)
 {
-	bool bHasChanged = false;
-
-	if (TrackType == EMediaTrackType::Audio)
+	if (InTrackType == EMediaTrackType::Video && InTrackIndex != SelectedVideoTrack && (InTrackIndex == INDEX_NONE || (InTrackIndex >= 0 && InTrackIndex < VideoTracks.Num())))
 	{
-		bHasChanged = SelectedAudioTrack != TrackIndex;
-		SelectedAudioTrack = TrackIndex;
-	}
-	else if (TrackType == EMediaTrackType::Video)
-	{
-		bHasChanged = SelectedVideoTrack != TrackIndex;
-		SelectedVideoTrack = TrackIndex;
-	}
-
-	if (bHasChanged)
-	{
-		if (CurrentState == EMediaState::Playing)
+		bPendingVideoTrackChange = true;
+		SelectedVideoTrack = InTrackIndex;
+		if (SelectedVideoTrack != INDEX_NONE)
 		{
-			Seek(CurrentTime);
-		}
+			const mkvparser::VideoTrack* VideoTrack = VideoTracks[SelectedVideoTrack];
 
-		if (CurrentState != EMediaState::Closed)
-		{
-			if (SelectedAudioTrack != INDEX_NONE)
+			auto DefDurNanos = VideoTrack->GetDefaultDuration();
+			if (DefDurNanos == 0)
 			{
-				const mkvparser::AudioTrack* AudioTrack = AudioTracks[SelectedAudioTrack];
-
-				size_t PrivateDataSize;
-				const uint8* PrivateData = AudioTrack->GetCodecPrivate(PrivateDataSize);
-
-				AudioDecoder->Initialize(AudioTrack->GetCodecId(), AudioTrack->GetSamplingRate(), AudioTrack->GetChannels(), PrivateData, PrivateDataSize);
+				UE_LOG(LogWebMMedia, Error, TEXT("Video track default duration not present in file"));
 			}
-
-			if (SelectedVideoTrack != INDEX_NONE)
+			VideoFrameRate.Numerator = ETimespan::TicksPerSecond;
+			VideoFrameRate.Denominator = DefDurNanos / 100;
+			// Is the value reasonable? (less than 60fps)
+			if (VideoFrameRate.IsValid() && VideoFrameRate.AsDecimal() > 60.5)
 			{
-				const mkvparser::VideoTrack* VideoTrack = VideoTracks[SelectedVideoTrack];
-
-				VideoDecoder->Initialize(VideoTrack->GetCodecId());
+				VideoFrameRate = FFrameRate(30,1);
+				bRecalculateFrameRate = true;
 			}
 		}
+		else
+		{
+			VideoFrameRate.Numerator = 0;
+			VideoFrameRate.Denominator = 1;
+		}
+		return true;
 	}
-
-	return true;
+	else if (InTrackType == EMediaTrackType::Audio && InTrackIndex != SelectedAudioTrack && (InTrackIndex == INDEX_NONE || (InTrackIndex >= 0 && InTrackIndex < AudioTracks.Num())))
+	{
+		bPendingAudioTrackChange = true;
+		SelectedAudioTrack = InTrackIndex;
+		return true;
+	}
+	return false;
 }
 
 bool FWebMMediaPlayer::SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex, int32 FormatIndex)
@@ -480,35 +883,27 @@ bool FWebMMediaPlayer::CanControl(EMediaControl Control) const
 {
 	if (Control == EMediaControl::Pause)
 	{
-		return (CurrentState == EMediaState::Playing);
+		return (CurrentState == EMediaState::Playing || CurrentState == EMediaState::Preparing);
 	}
-
-	if (Control == EMediaControl::Resume)
+	else if (Control == EMediaControl::Resume)
 	{
-		return ((CurrentState == EMediaState::Playing) || (CurrentState == EMediaState::Stopped));
+		return (CurrentState == EMediaState::Playing) || (CurrentState == EMediaState::Stopped);
 	}
-
-	if (Control == EMediaControl::Seek)
+	else if (Control == EMediaControl::Seek)
 	{
-		return ((CurrentState != EMediaState::Closed) && (CurrentState != EMediaState::Error));
+		return (CurrentState != EMediaState::Closed) && (CurrentState != EMediaState::Error);
 	}
-
 	return false;
 }
 
 FTimespan FWebMMediaPlayer::GetDuration() const
 {
-	if (CurrentState == EMediaState::Error || CurrentState == EMediaState::Closed)
-	{
-		return FTimespan::Zero();
-	}
-
-	return FTimespan::FromMicroseconds((double) MkvSegment->GetDuration() / 1000.0);
+	return MovieDuration;
 }
 
 float FWebMMediaPlayer::GetRate() const
 {
-	return (CurrentState == EMediaState::Playing) ? 1.0f : 0.0f;
+	return CurrentState == EMediaState::Playing ? 1.0f : 0.0f;
 }
 
 EMediaState FWebMMediaPlayer::GetState() const
@@ -518,26 +913,19 @@ EMediaState FWebMMediaPlayer::GetState() const
 
 EMediaStatus FWebMMediaPlayer::GetStatus() const
 {
-	return EMediaStatus::None;
+	return CurrentState == EMediaState::Preparing ? EMediaStatus::Buffering : EMediaStatus::None;
 }
 
 TRangeSet<float> FWebMMediaPlayer::GetSupportedRates(EMediaRateThinning /*Thinning*/) const
 {
 	TRangeSet<float> Result;
-
 	Result.Add(TRange<float>(0.0f));
 	Result.Add(TRange<float>(1.0f));
-
 	return Result;
 }
 
 FTimespan FWebMMediaPlayer::GetTime() const
 {
-	if ((CurrentState == EMediaState::Closed) || (CurrentState == EMediaState::Error))
-	{
-		return FTimespan::Zero();
-	}
-
 	return CurrentTime;
 }
 
@@ -546,52 +934,31 @@ bool FWebMMediaPlayer::IsLooping() const
 	return bLooping;
 }
 
-bool FWebMMediaPlayer::Seek(const FTimespan& Time)
+bool FWebMMediaPlayer::Seek(const FTimespan& InNewTime, const FMediaSeekParams& InAdditionalParams)
 {
-	if ((CurrentState == EMediaState::Closed) ||
-		(CurrentState == EMediaState::Error) ||
-		(CurrentState == EMediaState::Preparing))
+	if (CurrentState == EMediaState::Closed || CurrentState == EMediaState::Error)
 	{
 		UE_LOG(LogWebMMedia, Warning, TEXT("Cannot seek while closed or in error state"));
 		return false;
 	}
-
-	MkvSeekToTime(Time);
-
-	if (SelectedVideoTrack != INDEX_NONE)
-	{
-		const mkvparser::VideoTrack* VideoTrack = VideoTracks[SelectedVideoTrack];
-
-		VideoDecoder->Initialize(VideoTrack->GetCodecId());
-	}
-
-	if (SelectedAudioTrack != INDEX_NONE)
-	{
-		const mkvparser::AudioTrack* AudioTrack = AudioTracks[SelectedAudioTrack];
-
-		size_t PrivateDataSize;
-		const uint8* PrivateData = AudioTrack->GetCodecPrivate(PrivateDataSize);
-
-		AudioDecoder->Initialize(AudioTrack->GetCodecId(), AudioTrack->GetSamplingRate(), AudioTrack->GetChannels(), PrivateData, PrivateDataSize);
-	}
-
-	CurrentTime = Time;
-	bNoMoreToRead = false;
-
-	EventSink.ReceiveMediaEvent(EMediaEvent::SeekCompleted);
-
+	SeekToTime = InNewTime;
+	CurrentSeekIndex = InAdditionalParams.NewSequenceIndex.Get(0);
 	return true;
 }
 
 bool FWebMMediaPlayer::SetLooping(bool Looping)
 {
 	bLooping = Looping;
-
 	return true;
 }
 
 bool FWebMMediaPlayer::SetRate(float Rate)
 {
+	if (CurrentState == EMediaState::Closed || CurrentState == EMediaState::Error)
+	{
+		return false;
+	}
+
 	if (Rate == 0.0f)
 	{
 		Pause();
@@ -607,6 +974,36 @@ bool FWebMMediaPlayer::SetRate(float Rate)
 		return false;
 	}
 }
+
+bool FWebMMediaPlayer::GetPlayerFeatureFlag(EFeatureFlag InFlag) const
+{
+	switch(InFlag)
+	{
+		case EFeatureFlag::UsePlaybackTimingV2:
+		{
+			return true;
+		}
+		case EFeatureFlag::PlayerUsesInternalFlushOnSeek:
+		{
+			return true;
+		}
+		default:
+		{
+			return IMediaPlayer::GetPlayerFeatureFlag(InFlag);
+		}
+	}
+}
+
+bool FWebMMediaPlayer::FlushOnSeekStarted() const
+{
+	return false;
+}
+
+bool FWebMMediaPlayer::FlushOnSeekCompleted() const
+{
+	return false;
+}
+
 
 bool FWebMMediaPlayer::MkvRead()
 {
@@ -624,30 +1021,30 @@ bool FWebMMediaPlayer::MkvRead()
 
 	MkvSegment.Reset(Segment);
 
-	if (MkvSegment->Load() < 0)
+	if (MkvSegment->Load() < 0 || !MkvSegment->GetInfo())
 	{
 		return false;
 	}
 
-	// Read all the tracks
+	MovieDuration = FTimespan::FromMicroseconds(MkvSegment->GetInfo()->GetDuration() / 1000);
 
+	// Read all the tracks
 	const mkvparser::Tracks* Tracks = MkvSegment->GetTracks();
 	int32 NumOfTracks = Tracks->GetTracksCount();
-
 	if (NumOfTracks == 0)
 	{
 		UE_LOG(LogWebMMedia, Warning, TEXT("File doesn't have any tracks"));
 		return false;
 	}
 
-	for (int32 i = 0; i < NumOfTracks; ++i)
+	for(int32 i=0; i<NumOfTracks; ++i)
 	{
 		const mkvparser::Track* Track = Tracks->GetTrackByIndex(i);
 		check(Track);
 
 		if (Track->GetType() == mkvparser::Track::kVideo)
 		{
-			if (FCStringAnsi::Strcmp(Track->GetCodecId(), "V_VP8") == 0 || FCStringAnsi::Strcmp(Track->GetCodecId(), "V_VP9") == 0)
+			if (GetCodecFromMKVTrack(Track->GetCodecId()) != ETrackCodec::Undefined)
 			{
 				VideoTracks.Add(static_cast<const mkvparser::VideoTrack*>(Track));
 			}
@@ -659,7 +1056,7 @@ bool FWebMMediaPlayer::MkvRead()
 		}
 		else if (Track->GetType() == mkvparser::Track::kAudio)
 		{
-			if (FCStringAnsi::Strcmp(Track->GetCodecId(), "A_OPUS") == 0 || FCStringAnsi::Strcmp(Track->GetCodecId(), "A_VORBIS") == 0)
+			if (GetCodecFromMKVTrack(Track->GetCodecId()) != ETrackCodec::Undefined)
 			{
 				AudioTracks.Add(static_cast<const mkvparser::AudioTrack*>(Track));
 			}
@@ -676,24 +1073,32 @@ bool FWebMMediaPlayer::MkvRead()
 		}
 	}
 
-	if (VideoTracks.Num() == 0 || AudioTracks.Num() == 0)
+	if (VideoTracks.IsEmpty() && AudioTracks.IsEmpty())
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("File doesn't have video or audio. Right now only files with both are supported"));
+		UE_LOG(LogWebMMedia, Warning, TEXT("File doesn't have usable video or audio."));
 		return false;
 	}
-
 	return true;
 }
 
 void FWebMMediaPlayer::MkvSeekToNextValidBlock()
 {
-	for (;;)
+	while(1)
 	{
 		if (!MkvCurrentCluster)
 		{
+			if (!MkvSegment)
+			{
+				bFileError = true;
+				return;
+			}
 			MkvCurrentCluster = MkvSegment->GetFirst();
 			MkvCurrentBlockEntry = nullptr;
-			check(MkvCurrentCluster);
+			if (!MkvCurrentCluster)
+			{
+				bFileError = true;
+				return;
+			}
 		}
 
 		if (!MkvCurrentBlockEntry || MkvCurrentBlockEntry->EOS())
@@ -701,16 +1106,16 @@ void FWebMMediaPlayer::MkvSeekToNextValidBlock()
 			if (MkvCurrentCluster->GetFirst(MkvCurrentBlockEntry) != 0)
 			{
 				UE_LOG(LogWebMMedia, Warning, TEXT("Something went wrong while seeking"));
-				bNoMoreToRead = true;
+				bFileError = true;
 				return;
 			}
 		}
 		else
 		{
-			if(MkvCurrentCluster->GetNext(MkvCurrentBlockEntry, MkvCurrentBlockEntry) != 0)
+			if (MkvCurrentCluster->GetNext(MkvCurrentBlockEntry, MkvCurrentBlockEntry) != 0)
 			{
 				UE_LOG(LogWebMMedia, Warning, TEXT("Something went wrong while seeking"));
-				bNoMoreToRead = true;
+				bFileError = true;
 				return;
 			}
 		}
@@ -719,11 +1124,14 @@ void FWebMMediaPlayer::MkvSeekToNextValidBlock()
 		{
 			MkvCurrentBlockEntry = nullptr;
 			MkvCurrentCluster = MkvSegment->GetNext(MkvCurrentCluster);
-			check(MkvCurrentCluster);
-
+			if (!MkvCurrentCluster)
+			{
+				bFileError = true;
+				return;
+			}
 			if (MkvCurrentCluster->EOS())
 			{
-				bNoMoreToRead = true;
+				bFileReachedEOS = true;
 				return;
 			}
 			else
@@ -731,21 +1139,18 @@ void FWebMMediaPlayer::MkvSeekToNextValidBlock()
 				continue;
 			}
 		}
-
 		return;
 	}
 }
 
-void FWebMMediaPlayer::MkvSeekToTime(const FTimespan& Time)
+void FWebMMediaPlayer::MkvSeekToTime(const FTimespan& InTime)
 {
-	// TODO: for more precise seeking, we should use CUEs
-
-	uint64 TimeInNs = (uint64_t) (Time.GetTotalMicroseconds() * 1000.0);
-
-	MkvCurrentCluster = MkvSegment->FindCluster(TimeInNs);
-	MkvCurrentBlockEntry = nullptr;
-
-	Samples->FlushSamples();
+	if (MkvSegment)
+	{
+		uint64 TimeInNs = (uint64)InTime.GetTotalMicroseconds() * 1000U;
+		MkvCurrentCluster = MkvSegment->FindCluster(TimeInNs);
+		MkvCurrentBlockEntry = nullptr;
+	}
 }
 
 void FWebMMediaPlayer::Resume()
@@ -760,32 +1165,55 @@ void FWebMMediaPlayer::Pause()
 	OutEvents.Push(EMediaEvent::PlaybackSuspended);
 }
 
-void FWebMMediaPlayer::Stop()
+void FWebMMediaPlayer::AddVideoSampleFromDecodingThread(TSharedRef<FWebMMediaTextureSample, ESPMode::ThreadSafe> InSample)
 {
-	Pause();
-}
-
-void FWebMMediaPlayer::AddVideoSampleFromDecodingThread(TSharedRef<FWebMMediaTextureSample, ESPMode::ThreadSafe> Sample)
-{
-	if (Sample->GetTime().Time < CurrentTime)
+	if (InSample->GetDecoderIndex() == CurrentDecoderIndex)
 	{
-		// We don't care about expired samples
-		return;
+		InSample->SetShutdownPoolableDelegate(VideoFrameDoneDelegate);
+		FScopeLock lock(&DecodedSamplesLock);
+		DecodedVideoFrames.Emplace(InSample);
 	}
-
-	Samples->AddVideo(Sample);
 }
 
-void FWebMMediaPlayer::AddAudioSampleFromDecodingThread(TSharedRef<FWebMMediaAudioSample, ESPMode::ThreadSafe> Sample)
+void FWebMMediaPlayer::AddAudioSampleFromDecodingThread(TSharedRef<FWebMMediaAudioSample, ESPMode::ThreadSafe> InSample)
 {
-	if (Sample->GetTime().Time < CurrentTime)
+	if (InSample->GetDecoderIndex() == CurrentDecoderIndex)
 	{
-		// We don't care about expired samples
-		return;
+		InSample->SetShutdownPoolableDelegate(AudioFrameDoneDelegate);
+		FScopeLock lock(&DecodedSamplesLock);
+		DecodedAudioFrames.Emplace(InSample);
 	}
-
-	Samples->AddAudio(Sample);
 }
+
+void FWebMMediaPlayer::ReportVideoDecodingError(FString InErrorMessage)
+{
+	bDecodeError = true;
+}
+
+void FWebMMediaPlayer::ReportAudioDecodingError(FString InErrorMessage)
+{
+	bDecodeError = true;
+}
+
+
+void FWebMMediaPlayer::ReturnVideoSample(const FWebMMediaTextureSample* InSample)
+{
+	if (InSample->GetDecoderIndex() == CurrentDecoderIndex)
+	{
+		FScopeLock lock(&TimeLock);
+		CurrentVideoTime = InSample->GetTime().Time;
+	}
+}
+
+void FWebMMediaPlayer::ReturnAudioSample(const FWebMMediaAudioSample* InSample)
+{
+	if (InSample->GetDecoderIndex() == CurrentDecoderIndex)
+	{
+		FScopeLock lock(&TimeLock);
+		CurrentAudioTime = InSample->GetTime().Time;
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE
 

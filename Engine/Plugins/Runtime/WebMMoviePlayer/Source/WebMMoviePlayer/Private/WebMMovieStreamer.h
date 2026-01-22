@@ -26,6 +26,8 @@ public:
 	//~ IWebMSamplesSink interface
 	virtual void AddVideoSampleFromDecodingThread(TSharedRef<FWebMMediaTextureSample, ESPMode::ThreadSafe> Sample) override;
 	virtual void AddAudioSampleFromDecodingThread(TSharedRef<FWebMMediaAudioSample, ESPMode::ThreadSafe> Sample) override;
+	virtual void ReportVideoDecodingError(FString InErrorMessage) override { }
+	virtual void ReportAudioDecodingError(FString InErrorMessage) override { }
 
 	//~ IMediaOutput interface
 	virtual bool Init(const TArray<FString>& InMoviePaths, TEnumAsByte<EMoviePlaybackType> InPlaybackType) override;
@@ -43,7 +45,7 @@ public:
 
 private:
 	TArray<FString> MovieQueue;
-	TQueue<TArray<TSharedPtr<FWebMFrame>>> VideoFramesToDecodeLater;
+	TQueue<TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>> VideoFramesToDecodeLater;
 	FString MovieName;
 	TUniquePtr<FWebMVideoDecoder> VideoDecoder;
 	TUniquePtr<FWebMAudioDecoder> AudioDecoder;
@@ -65,9 +67,9 @@ private:
 	/** We can be paused e.g. while in background */
 	bool bPaused;
 
-	/** 
-	 * Number of ticks to wait after the movie is complete before moving on to the next one. 
-	 * 
+	/**
+	 * Number of ticks to wait after the movie is complete before moving on to the next one.
+	 *
 	 * This allows us to defer texture deletion while it is being displayed.
 	 */
 	int32 TicksLeftToWaitPostCompletion;

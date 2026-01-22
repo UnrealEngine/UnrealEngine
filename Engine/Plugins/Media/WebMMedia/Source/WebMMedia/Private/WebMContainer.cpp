@@ -89,7 +89,7 @@ bool FWebMContainer::Open(const FString& FilePath)
 				{
 					SelectedVideoTrack = MkvFile->VideoTracks.Num() - 1;
 				}
-				
+
 			}
 			else
 			{
@@ -133,7 +133,7 @@ bool FWebMContainer::Open(const FString& FilePath)
 	return true;
 }
 
-void FWebMContainer::ReadFrames(FTimespan ReadBufferLength, TArray<TSharedPtr<FWebMFrame>>& AudioFrames, TArray<TSharedPtr<FWebMFrame>>& VideoFrames)
+void FWebMContainer::ReadFrames(FTimespan ReadBufferLength, TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& AudioFrames, TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& VideoFrames)
 {
 	if (bNoMoreToRead)
 	{
@@ -157,7 +157,7 @@ void FWebMContainer::ReadFrames(FTimespan ReadBufferLength, TArray<TSharedPtr<FW
 		{
 			const mkvparser::Block::Frame& MkvFrame = MkvFile->CurrentBlockEntry->GetBlock()->GetFrame(i);
 
-			TSharedPtr<FWebMFrame> Frame = MakeShared<FWebMFrame>();
+			TSharedPtr<FWebMFrame, ESPMode::ThreadSafe> Frame = MakeShared<FWebMFrame>();
 			Frame->Time = CurrentTime;
 			Frame->Duration = FMkvFileReader::GetVideoFrameDuration(*MkvFile->VideoTracks[SelectedVideoTrack]);
 			Frame->Data.SetNumUninitialized(MkvFrame.len);

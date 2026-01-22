@@ -22,6 +22,7 @@ FWebMAudioDecoder::FWebMAudioDecoder(IWebMSamplesSink& InSamples)
 	: AudioSamplePool(new FWebMMediaAudioSamplePool)
 	, Samples(InSamples)
 	, OpusDecoder(nullptr)
+	, CurrentSequenceIndex(0)
 {
 }
 
@@ -40,42 +41,49 @@ FWebMAudioDecoder::~FWebMAudioDecoder()
 
 bool FWebMAudioDecoder::Initialize(const char* InCodec, int32 InSampleRate, int32 InChannels, const uint8* CodecPrivateData, size_t CodecPrivateDataSize)
 {
+	return InitializeInternal(FString(InCodec), InSampleRate, InChannels, MakeConstArrayView<uint8>(CodecPrivateData, (int32) CodecPrivateDataSize));
+}
+
+bool FWebMAudioDecoder::InitializeInternal(FString InCodec, int32 InSampleRate, int32 InChannels, TConstArrayView<uint8> InCodecPrivate)
+{
+	CodecSpecificData = InCodecPrivate;
+
 	if (OpusDecoder)
 	{
 		opus_decoder_destroy(OpusDecoder);
 		OpusDecoder = nullptr;
 	}
 
-	if (FCStringAnsi::Strcmp(InCodec, "A_OPUS") == 0)
+	if (InCodec.Equals(TEXT("A_OPUS")))
 	{
-		Codec = ESupportedCodecs::Opus;
+		Codec = ECodec::Opus;
 	}
-	else if (FCStringAnsi::Strcmp(InCodec, "A_VORBIS") == 0)
+	else if (InCodec.Equals(TEXT("A_VORBIS")))
 	{
-		Codec = ESupportedCodecs::Vorbis;
+		Codec = ECodec::Vorbis;
 	}
 	else
 	{
+		Codec = ECodec::Undefined;
 		return false;
 	}
 
 	SampleRate = InSampleRate;
 	Channels = InChannels;
 
-	if (Codec == ESupportedCodecs::Opus)
+	if (Codec == ECodec::Opus)
 	{
 		InitializeOpus();
 	}
 	else
 	{
-		if (!InitializeVorbis(CodecPrivateData, CodecPrivateDataSize))
+		if (!InitializeVorbis(CodecSpecificData.GetData(), CodecSpecificData.Num()))
 		{
 			return false;
 		}
 	}
 
 	DecodeBuffer.SetNumUninitialized(FrameSize * Channels * sizeof(int16));
-
 	return true;
 }
 
@@ -102,9 +110,9 @@ bool FWebMAudioDecoder::InitializeVorbis(const uint8* CodecPrivateData, size_t C
 	size_t Offset = 1;
 
 	// Calculate three headers sizes
-	for (int32 i = 0; i < 2; ++i)
+	for(int32 i = 0; i < 2; ++i)
 	{
-		for (;;)
+		for(;;)
 		{
 			if (Offset >= CodecPrivateDataSize)
 			{
@@ -146,7 +154,7 @@ bool FWebMAudioDecoder::InitializeVorbis(const uint8* CodecPrivateData, size_t C
 	/* Upload three Vorbis headers into libvorbis */
 	vorbis_comment Vc;
 	vorbis_comment_init(&Vc);
-	for (int i = 0; i < 3; ++i)
+	for(int i = 0; i < 3; ++i)
 	{
 		if (vorbis_synthesis_headerin(&VorbisDecoder->Info, &Vc, &Packet[i]))
 		{
@@ -181,7 +189,7 @@ bool FWebMAudioDecoder::InitializeVorbis(const uint8* CodecPrivateData, size_t C
 	return true;
 }
 
-void FWebMAudioDecoder::DecodeAudioFramesAsync(const TArray<TSharedPtr<FWebMFrame>>& AudioFrames)
+void FWebMAudioDecoder::DecodeAudioFramesAsync(const TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& AudioFrames)
 {
 	FGraphEventRef PreviousDecodingTask = AudioDecodingTask;
 
@@ -201,13 +209,33 @@ bool FWebMAudioDecoder::IsBusy() const
 	return AudioDecodingTask && !AudioDecodingTask->IsComplete();
 }
 
-void FWebMAudioDecoder::DoDecodeAudioFrames(const TArray<TSharedPtr<FWebMFrame>>& AudioFrames)
+void FWebMAudioDecoder::DoDecodeAudioFrames(const TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& AudioFrames)
 {
-	for (const TSharedPtr<FWebMFrame>& AudioFrame : AudioFrames)
+	for(const TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>& AudioFrame : AudioFrames)
 	{
 		int32 NumOfSamplesDecoded;
 
-		if (Codec == ESupportedCodecs::Opus)
+		// Change in codec?
+		if (Codec == ECodec::Undefined)
+		{
+			if (AudioFrame->CodecName.IsEmpty())
+			{
+				UE_LOG(LogWebMMedia, Display, TEXT("No codec specified to initialize the codec lazily"));
+				Samples.ReportAudioDecodingError(TEXT("No codec specified to initialize the codec lazily"));
+				return;
+			}
+		}
+		if (AudioFrame->CodecName.Len())
+		{
+			if (!InitializeInternal(AudioFrame->CodecName, AudioFrame->SamplingRate, AudioFrame->NumChannels, AudioFrame->CodecSpecificData))
+			{
+				UE_LOG(LogWebMMedia, Display, TEXT("Failed to create codec lazily"));
+				Samples.ReportAudioDecodingError(TEXT("Failed to create codec lazily"));
+				return;
+			}
+		}
+
+		if (Codec == ECodec::Opus)
 		{
 			NumOfSamplesDecoded = DecodeOpus(AudioFrame);
 		}
@@ -220,15 +248,27 @@ void FWebMAudioDecoder::DoDecodeAudioFrames(const TArray<TSharedPtr<FWebMFrame>>
 		{
 			TSharedRef<FWebMMediaAudioSample, ESPMode::ThreadSafe> AudioSample = AudioSamplePool->AcquireShared();
 			FTimespan Duration = (NumOfSamplesDecoded * ETimespan::TicksPerSecond) / SampleRate;
-			AudioSample->Initialize(DecodeBuffer.GetData(), NumOfSamplesDecoded * Channels * 2, Channels, SampleRate, AudioFrame->Time, Duration);
+			AudioSample->Initialize(DecodeBuffer.GetData(), NumOfSamplesDecoded * Channels * 2, Channels, SampleRate, FMediaTimeStamp(AudioFrame->Time, AudioFrame->SequenceIndex), Duration, AudioFrame->DecoderIndex);
 
 			Samples.AddAudioSampleFromDecodingThread(AudioSample);
+		}
+		else if (NumOfSamplesDecoded < 0)
+		{
+			Samples.ReportAudioDecodingError(TEXT("Error decoding audio frame"));
 		}
 	}
 }
 
-int32 FWebMAudioDecoder::DecodeOpus(const TSharedPtr<FWebMFrame>& AudioFrame)
+int32 FWebMAudioDecoder::DecodeOpus(const TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>& AudioFrame)
 {
+	// Change in sequence?
+	if (AudioFrame->SequenceIndex != CurrentSequenceIndex)
+	{
+		opus_decoder_destroy(OpusDecoder);
+		InitializeOpus();
+		CurrentSequenceIndex = AudioFrame->SequenceIndex;
+	}
+
 	int32 Result = opus_decode(OpusDecoder, AudioFrame->Data.GetData(), AudioFrame->Data.Num(), (opus_int16*) DecodeBuffer.GetData(), FrameSize, 0);
 	if (Result < 0)
 	{
@@ -238,8 +278,15 @@ int32 FWebMAudioDecoder::DecodeOpus(const TSharedPtr<FWebMFrame>& AudioFrame)
 	return Result;
 }
 
-int32 FWebMAudioDecoder::DecodeVorbis(const TSharedPtr<FWebMFrame>& AudioFrame)
+int32 FWebMAudioDecoder::DecodeVorbis(const TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>& AudioFrame)
 {
+	// Change in sequence?
+	if (AudioFrame->SequenceIndex != CurrentSequenceIndex)
+	{
+		InitializeVorbis(CodecSpecificData.GetData(), CodecSpecificData.Num());
+		CurrentSequenceIndex = AudioFrame->SequenceIndex;
+	}
+
 	ogg_packet Packet;
 	memset(&Packet, 0, sizeof(ogg_packet));
 
@@ -255,7 +302,7 @@ int32 FWebMAudioDecoder::DecodeVorbis(const TSharedPtr<FWebMFrame>& AudioFrame)
 	if (vorbis_synthesis_blockin(&VorbisDecoder->DspState, &VorbisDecoder->Block))
 	{
 		UE_LOG(LogWebMMedia, Warning, TEXT("Error decoding Vorbis audio frame - vorbis_synthesis_blockin failed"));
-		return - 1;
+		return -1;
 	}
 
 	int16* Buffer = (int16*) DecodeBuffer.GetData();
@@ -265,12 +312,12 @@ int32 FWebMAudioDecoder::DecodeVorbis(const TSharedPtr<FWebMFrame>& AudioFrame)
 	while (SamplesCount > 0)
 	{
 		int32 ToConvert = SamplesCount <= FrameSize ? SamplesCount : FrameSize;
-		for (int32 Channel = 0; Channel < Channels; ++Channel)
+		for(int32 Channel = 0; Channel < Channels; ++Channel)
 		{
 			float *FloatSamples = Pcm[Channel];
-			for (int32 i = 0, j = Channel; i < ToConvert; ++i, j += Channels)
+			for(int32 i = 0, j = Channel; i < ToConvert; ++i, j += Channels)
 			{
-				int32 Sample = FMath::Clamp<int32>(FloatSamples[i] * 32767.0f, -32768, 32768);
+				int32 Sample = FMath::Clamp<int32>(FloatSamples[i] * 32767.0f, -32768, 32767);
 				Buffer[Count + j] = Sample;
 			}
 		}

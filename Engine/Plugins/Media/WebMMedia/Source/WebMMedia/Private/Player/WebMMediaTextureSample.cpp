@@ -8,12 +8,13 @@ FWebMMediaTextureSample::FWebMMediaTextureSample()
 {
 }
 
-void FWebMMediaTextureSample::Initialize(FIntPoint InDisplaySize, FIntPoint InTotalSize, FTimespan InTime, FTimespan InDuration)
+void FWebMMediaTextureSample::Initialize(FIntPoint InDisplaySize, FIntPoint InTotalSize, FMediaTimeStamp InTime, FTimespan InDuration, uint32 InDecoderIndex)
 {
 	Time = InTime;
 	DisplaySize = InDisplaySize;
 	TotalSize = InTotalSize;
 	Duration = InDuration;
+	DecoderIndex = InDecoderIndex;
 }
 
 void FWebMMediaTextureSample::CreateTexture(FRHICommandListBase& RHICmdList)
@@ -87,10 +88,12 @@ bool FWebMMediaTextureSample::IsOutputSrgb() const
 
 void FWebMMediaTextureSample::ShutdownPoolable()
 {
+	ShutdownDelegate.ExecuteIfBound(this);
+
 	// Drop reference to the texture. It should be released by the outside system.
 	Texture = nullptr;
 	
-	Time = FTimespan::Zero();
+	Time = FMediaTimeStamp(FTimespan::Zero());
 }
 
 TRefCountPtr<FRHITexture> FWebMMediaTextureSample::GetTextureRef() const

@@ -62,6 +62,8 @@ namespace
 FWebMVideoDecoder::FWebMVideoDecoder(IWebMSamplesSink& InSamples)
 	: VideoSamplePool(new FWebMMediaTextureSamplePool)
 	, Samples(InSamples)
+	, Codec(ECodec::Unknown)
+	, CurrentSequenceIndex(0)
 	, bTexturesCreated(false)
 	, bIsInitialized(false)
 {
@@ -75,29 +77,36 @@ FWebMVideoDecoder::~FWebMVideoDecoder()
 bool FWebMVideoDecoder::Initialize(const char* CodecName)
 {
 	Close();
+	return InitializeInternal(FString(CodecName));
+}
 
+bool FWebMVideoDecoder::InitializeInternal(FString InCodecName)
+{
 	const int32 NumOfThreads = 1;
-	const vpx_codec_dec_cfg_t CodecConfig = { NumOfThreads, 0, 0 };
-	if (FCStringAnsi::Strcmp(CodecName, "V_VP8") == 0)
+	CodecConfig.threads = NumOfThreads;
+	CodecConfig.w = 0;
+	CodecConfig.h = 0;
+	if (InCodecName.Equals(TEXT("V_VP8")))
 	{
 		verify(vpx_codec_dec_init(&Context, vpx_codec_vp8_dx(), &CodecConfig, /*VPX_CODEC_USE_FRAME_THREADING*/ 0) == 0);
+		Codec = ECodec::VP8;
 	}
-	else if (FCStringAnsi::Strcmp(CodecName, "V_VP9") == 0)
+	else if (InCodecName.Equals(TEXT("V_VP9")))
 	{
 		verify(vpx_codec_dec_init(&Context, vpx_codec_vp9_dx(), &CodecConfig, /*VPX_CODEC_USE_FRAME_THREADING*/ 0) == 0);
+		Codec = ECodec::VP9;
 	}
 	else
 	{
-		UE_LOG(LogWebMMedia, Display, TEXT("Unsupported video codec: %hs"), CodecName);
+		UE_LOG(LogWebMMedia, Display, TEXT("Unsupported video codec: %s"), *InCodecName);
+		Codec = ECodec::Unknown;
 		return false;
 	}
-
 	bIsInitialized = true;
-
 	return true;
 }
 
-void FWebMVideoDecoder::DecodeVideoFramesAsync(const TArray<TSharedPtr<FWebMFrame>>& VideoFrames)
+void FWebMVideoDecoder::DecodeVideoFramesAsync(const TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& VideoFrames)
 {
 	static bool bUseRenderThread = FPlatformMisc::UseRenderThread();
 	if (bUseRenderThread)
@@ -123,24 +132,79 @@ bool FWebMVideoDecoder::IsBusy() const
 	return VideoDecodingTask && !VideoDecodingTask->IsComplete();
 }
 
-void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame>>& VideoFrames)
+void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& VideoFrames)
 {
-	for (const TSharedPtr<FWebMFrame>& VideoFrame : VideoFrames)
+	auto CreateDecoder = [&](const FString& InCodec) -> bool
 	{
+		if (bIsInitialized)
+		{
+			// If we have a decoder then we need to save it since its video frames
+			// may still be referenced by the image conversion RHI task.
+			FScopeLock lock(&PreviousContextsLock);
+			PreviousContexts.Emplace(Context);
+			FMemory::Memzero(Context);
+			bIsInitialized = false;
+		}
+		return InitializeInternal(InCodec);
+	};
+	for (const TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>& VideoFrame : VideoFrames)
+	{
+		if (!bIsInitialized)
+		{
+			if (VideoFrame->CodecName.IsEmpty())
+			{
+				UE_LOG(LogWebMMedia, Display, TEXT("No codec specified to initialize the codec lazily"));
+				Samples.ReportVideoDecodingError(TEXT("No codec specified to initialize the codec lazily"));
+				return;
+			}
+		}
+		if (VideoFrame->CodecName.Len())
+		{
+			if (!CreateDecoder(VideoFrame->CodecName))
+			{
+				UE_LOG(LogWebMMedia, Display, TEXT("Failed to create codec lazily"));
+				Samples.ReportVideoDecodingError(TEXT("Failed to create codec lazily"));
+				return;
+			}
+		}
+
+		// Change in sequence?
+		if (VideoFrame->SequenceIndex != CurrentSequenceIndex)
+		{
+			if (!CreateDecoder(Codec == ECodec::VP8 ? TEXT("V_VP8"): TEXT("V_VP9")))
+			{
+				Samples.ReportVideoDecodingError(TEXT("Failed to reset codec"));
+				return;
+			}
+			CurrentSequenceIndex = VideoFrame->SequenceIndex;
+		}
+
 		if (vpx_codec_decode(&Context, VideoFrame->Data.GetData(), VideoFrame->Data.Num(), nullptr, 0) != 0)
 		{
 			UE_LOG(LogWebMMedia, Display, TEXT("Error decoding video frame"));
+			Samples.ReportVideoDecodingError(TEXT("Error decoding video frame"));
 			return;
 		}
 
 		const void* ImageIter = nullptr;
 		while (const vpx_image_t* Image = vpx_codec_get_frame(&Context, &ImageIter))
 		{
+			// We only handle 8 bit bitdepth for now.
+			if (Image->bit_depth > 8)
+			{
+				UE_LOG(LogWebMMedia, Display, TEXT("%d bit video frames are not supported"), Image->bit_depth);
+				Samples.ReportVideoDecodingError(FString::Printf(TEXT("%d bit video frames are not supported"), Image->bit_depth));
+				return;
+			}
 			FWebMVideoDecoder* Self = this;
 			if (!bTexturesCreated)
 			{
 				// First creation of conversion textures
-
+				/*
+					NOTE: If there is playback of a movie with several video tracks and switching between them
+					      on the fly is intended, then the conversion texture may need to be resized if the new
+					      track video is larger than what we had before.
+				*/
 				bTexturesCreated = true;
 				ENQUEUE_RENDER_COMMAND(WebMMediaPlayerCreateTextures)(
 					[Self, Image](FRHICommandListImmediate& RHICmdList)
@@ -151,7 +215,7 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame>>
 
 			TSharedRef<FWebMMediaTextureSample, ESPMode::ThreadSafe> VideoSample = VideoSamplePool->AcquireShared();
 
-			VideoSample->Initialize(FIntPoint(Image->d_w, Image->d_h), FIntPoint(Image->d_w, Image->d_h), VideoFrame->Time, VideoFrame->Duration);
+			VideoSample->Initialize(FIntPoint(Image->d_w, Image->d_h), FIntPoint(Image->d_w, Image->d_h), FMediaTimeStamp(VideoFrame->Time, VideoFrame->SequenceIndex), VideoFrame->Duration, VideoFrame->DecoderIndex);
 
 			FConvertParams Params;
 			Params.VideoSample = VideoSample;
@@ -202,9 +266,23 @@ void FWebMVideoDecoder::Close()
 		vpx_codec_destroy(&Context);
 		bIsInitialized = false;
 	}
+	ResetPendingDecoders();
 
 	bTexturesCreated = false;
 }
+
+void FWebMVideoDecoder::ResetPendingDecoders()
+{
+	PreviousContextsLock.Lock();
+	TArray<vpx_codec_ctx_t> prev;
+	Swap(prev, PreviousContexts);
+	PreviousContextsLock.Unlock();
+	for(int32 i=0; i<prev.Num(); ++i)
+	{
+		vpx_codec_destroy(&prev[i]);
+	}
+}
+
 
 void FWebMVideoDecoder::ConvertYUVToRGBAndSubmit(FRHICommandListImmediate& CommandList, const FConvertParams& Params)
 {
@@ -289,6 +367,7 @@ void FWebMVideoDecoder::ConvertYUVToRGBAndSubmit(FRHICommandListImmediate& Comma
 		CommandList.Transition(FRHITransitionInfo(RenderTarget, ERHIAccess::RTV, ERHIAccess::SRVGraphics));
 
 		Samples.AddVideoSampleFromDecodingThread(VideoSample.ToSharedRef());
+		ResetPendingDecoders();
 	}
 }
 

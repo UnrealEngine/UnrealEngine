@@ -106,7 +106,7 @@ bool FWebMMovieStreamer::StartNextMovie()
 		else
 		{
 			UE_LOG(LogWebMMoviePlayer, Error, TEXT("Movie '%s' not found."), *MoviePath);
-			
+
 			MovieName = FString();
 			return false;
 		}
@@ -269,7 +269,7 @@ bool FWebMMovieStreamer::DisplayFrames(float InDeltaTime)
 bool FWebMMovieStreamer::SendAudio(float InDeltaTime)
 {
 	// Just send all available audio for processing
-	
+
 	TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe> AudioSample;
 	TRange<FTimespan> TimeRange(FTimespan::Zero(), FTimespan::MaxValue());
 	bool bFoundSample = Samples->FetchAudio(TimeRange, AudioSample);
@@ -289,8 +289,8 @@ bool FWebMMovieStreamer::ReadMoreFrames()
 {
 	FTimespan ReadBufferLength = FTimespan::FromSeconds(1.0 / 30.0);
 
-	TArray<TSharedPtr<FWebMFrame>> AudioFrames;
-	TArray<TSharedPtr<FWebMFrame>> VideoFrames;
+	TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>> AudioFrames;
+	TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>> VideoFrames;
 
 	Container->ReadFrames(ReadBufferLength, AudioFrames, VideoFrames);
 
