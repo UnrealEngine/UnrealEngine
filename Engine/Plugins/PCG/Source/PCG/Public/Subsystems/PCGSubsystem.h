@@ -10,6 +10,7 @@
 #include "Grid/PCGGridDescriptor.h"
 #include "Utils/PCGNodeVisualLogs.h"
 
+#include "Scalability.h"
 #include "UObject/ObjectKey.h"
 
 #include "PCGSubsystem.generated.h"
@@ -131,6 +132,8 @@ public:
 	/** Returns current quality level between Low (0) and Cinematic (4). */
 	static PCG_API int32 GetPCGQualityLevel();
 	PCG_API void OnPCGQualityLevelChanged();
+
+	void OnScalabilitySettingsChanged(const Scalability::FQualityLevels& QualityLevels);
 
 #if WITH_EDITOR
 	PCG_API void DestroyAllPCGWorldActors();

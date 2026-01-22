@@ -211,6 +211,7 @@ void UPCGSubsystem::Deinitialize()
 
 	TrackingManager->Deinitialize();
 
+	Scalability::OnScalabilitySettingsChanged.RemoveAll(this);
 	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().RemoveAll(this);
 
 #if WITH_EDITOR
@@ -283,6 +284,8 @@ void UPCGSubsystem::PostInitialize()
 #endif
 
 	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this, &UPCGSubsystem::OnGlobalComponentReregisterContextDestroyed);
+
+	Scalability::OnScalabilitySettingsChanged.AddUObject(this, &UPCGSubsystem::OnScalabilitySettingsChanged);
 }
 
 UPCGSubsystem* UPCGSubsystem::GetInstance(UWorld* World)
@@ -478,6 +481,11 @@ void UPCGSubsystem::OnPCGQualityLevelChanged()
 
 		}
 	});
+}
+
+void UPCGSubsystem::OnScalabilitySettingsChanged(const Scalability::FQualityLevels& QualityLevels)
+{
+	RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
 }
 
 #if WITH_EDITOR
