@@ -12,8 +12,6 @@
 
 #include "NNERuntimeCoreML.generated.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogNNERuntimeCoreML, Log, All);
-
 UCLASS()
 class UNNERuntimeCoreML : public UObject, public INNERuntime
 {

@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "NNE.h"
 #include "NNEModelData.h"
+#include "NNERuntimeCoreMLLog.h"
 #include "NNERuntimeCoreMLModel.h"
 #include "NNERuntimeCoreMLNPUHelper.h"
 #include "Serialization/MemoryWriter.h"

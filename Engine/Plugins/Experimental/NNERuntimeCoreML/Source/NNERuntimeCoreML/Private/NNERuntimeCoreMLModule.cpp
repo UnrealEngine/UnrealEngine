@@ -3,6 +3,7 @@
 #include "NNERuntimeCoreMLModule.h"
 #include "NNE.h"
 #include "NNERuntimeCoreML.h"
+#include "NNERuntimeCoreMLLog.h"
 #include "NNERuntimeCoreMLNPUHelper.h"
 
 #if defined(__APPLE__)

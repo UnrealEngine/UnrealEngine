@@ -11,6 +11,7 @@
 #include "Misc/Paths.h"
 #include "NNEModelData.h"
 #include "NNERuntimeCoreML.h"
+#include "NNERuntimeCoreMLLog.h"
 
 #if defined(__APPLE__)
 #import <Foundation/Foundation.h>

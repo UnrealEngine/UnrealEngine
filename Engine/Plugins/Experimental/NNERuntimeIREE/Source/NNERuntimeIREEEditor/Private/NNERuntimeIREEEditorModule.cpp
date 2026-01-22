@@ -5,8 +5,6 @@
 
 #define LOCTEXT_NAMESPACE "FNNERuntimeIREEEditorModule"
 
-DEFINE_LOG_CATEGORY(LogNNERuntimeIREE);
-
 void FNNERuntimeIREEEditorModule::StartupModule()
 {
 }
