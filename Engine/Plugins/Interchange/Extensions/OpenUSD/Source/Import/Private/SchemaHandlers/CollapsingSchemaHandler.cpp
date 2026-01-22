@@ -206,49 +206,50 @@ namespace UE::Interchange::USD
 
 		using namespace UE::CollapsingSchemaHandler::Private;
 
-		// If we're a collapsing root, create our mesh bundle
-		UInterchangeMeshBundleNode* Bundle = nullptr;
+		// If we're already collapsing a mesh we don't want to create a nested mesh bundle and want instead to treat this as
+		// a regular prim
+		if (TraversalInfo.bCurrentlyCollapsing)
+		{
+			return false;
+		}
+
+		// We can early out if our prim doesn't collapse anyway
 		if (FInterchangeUsdInfoCache* InfoCache = UsdContext.GetInterchangeInfoCache())
 		{
-			if (InfoCache->DoesPathCollapseChildren(Prim.GetPrimPath()) && TraversalInfo.CurrentCollapsedMesh == nullptr)
+			if (!InfoCache->DoesPathCollapseChildren(Prim.GetPrimPath()))
 			{
-				UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
-				const FString PrimPath = PrototypePrim.GetPrimPath().GetString();
-
-				// Don't use the prototype prim for the name though, as we don't want our asset named __Prototype_N
-				// This is only relevant for collapsed meshes and not other asset types because this is the only case where the
-				// asset gets named after the topmost prim (i.e. the instance/prototype prim itself)
-				FString NewNodeName{Prim.GetName().ToString()}; 
-				FString NewNodeUid = MakeNodeUid(MeshPrefix + PrimPath);
-
-				Bundle = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMeshBundleNode>(*UsdContext.GetNodeContainer(), NewNodeUid, NewNodeName);
+				return false;
 			}
 		}
 
-		if (Bundle)
+		// Try collapsing the hierarchy to see if it produces any collapsed mesh nodes
+		TMap<FString, TArray<FTransform>> CurrentMeshToTransforms;
+		TArray<FUsdPrim> Children;
 		{
-			// Only ever setup our scene node if we can collapse stuff. Otherwise we can just yield the creation of the scene
-			// node to the other schema handlers
-			UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
-			if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
+			TGuardValue<bool> CollapsingGuard{TraversalInfo.bCurrentlyCollapsing, true};
+
+			TArray<FTransform> TransformsToMeshBundleRoot{FTransform::Identity};
+
+			constexpr bool bTraverseInstanceProxies = true;
+			Children = Prim.GetFilteredChildren(bTraverseInstanceProxies);
+
+			if (Prim.IsA(TEXT("PointInstancer")))
 			{
-				SceneNode->SetCustomAssetInstanceUid(Bundle->GetUniqueID());
+				RecursiveCollapsePointInstancer(
+					Prim,
+					TraversalInfo,
+					TransformsToMeshBundleRoot,
+					CurrentMeshToTransforms,
+					AccumulatedInfo,
+					UsdContext
+				);
 			}
-
-			TraversalInfo.CurrentCollapsedMesh = Bundle;
-
-			// Build up our map in here and serialize it into the bundle node only once
-			TMap<FString, TArray<FTransform>> CurrentMeshToTransforms;
+			else
 			{
-				TArray<FTransform> TransformsToMeshBundleRoot{FTransform::Identity};
-
-				constexpr bool bTraverseInstanceProxies = true;
-				const TArray<FUsdPrim> Children = Prim.GetFilteredChildren(bTraverseInstanceProxies);
-
-				if (Prim.IsA(TEXT("PointInstancer")))
+				for (const FUsdPrim& ChildPrim : Children)
 				{
-					RecursiveCollapsePointInstancer(
-						Prim,
+					RecursiveCollapseSceneHierarchy(
+						ChildPrim,
 						TraversalInfo,
 						TransformsToMeshBundleRoot,
 						CurrentMeshToTransforms,
@@ -256,30 +257,64 @@ namespace UE::Interchange::USD
 						UsdContext
 					);
 				}
-				else
-				{
-					for (const FUsdPrim& ChildPrim : Children)
-					{
-						RecursiveCollapseSceneHierarchy(
-							ChildPrim,
-							TraversalInfo,
-							TransformsToMeshBundleRoot,
-							CurrentMeshToTransforms,
-							AccumulatedInfo,
-							UsdContext
-						);
-					}
-				}
-
-				// Make sure all of our child prims are marked as visited however, even if our recursive functions potentially ignored
-				// them, as otherwise the regular translation process will continue stepping into them. Maybe in the future this could be
-				// useful, so that we could "partially collapse" a hierarchy. For now it's simpler to just avoid this case however
-				for (const FUsdPrim& ChildPrim : Children)
-				{
-					UsdContext.HandledPrimInfo.FindOrAdd(ChildPrim.GetPrimPath());
-				}
 			}
+		}
+
+		// Only emit a mesh bundle node if we have at least one mesh node in there.
+		//
+		// That should be the correct thing to do in principle, but even in practice we should do this
+		// because if we end up creating a factory node from an empty mesh bundle we could run into trouble
+		// when we later have no actual payload data to add to the produced asset, and it's left in some
+		// incomplete state.
+		bool bAtLeastOneMeshInstance = false;
+		for (const TPair<FString, TArray<FTransform>>& MeshTransforms : CurrentMeshToTransforms)
+		{
+			if (MeshTransforms.Value.Num() > 0)
+			{
+				bAtLeastOneMeshInstance = true;
+				break;
+			}
+		}
+		if (!bAtLeastOneMeshInstance)
+		{
+			return false;
+		}
+
+		// OK, we're collapsing this subtree. Make sure all of our child prims are marked as visited, even if our recursive functions
+		// potentially ignored them, as otherwise the regular translation process will continue stepping into them. Maybe in the
+		// future this could be useful, so that we could "partially collapse" a hierarchy. For now it's simpler to just avoid
+		// this case however
+		for (const FUsdPrim& ChildPrim : Children)
+		{
+			UsdContext.HandledPrimInfo.FindOrAdd(ChildPrim.GetPrimPath());
+		}
+
+		UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
+		const FString PrimPath = PrototypePrim.GetPrimPath().GetString();
+
+		// Don't use the prototype prim for the name though, as we don't want our asset named __Prototype_N
+		// This is only relevant for collapsed meshes and not other asset types because this is the only case where the
+		// asset gets named after the topmost prim (i.e. the instance/prototype prim itself)
+		FString NewNodeName{Prim.GetName().ToString()};
+		FString NewNodeUid = MakeNodeUid(MeshPrefix + PrimPath);
+
+		UInterchangeMeshBundleNode* Bundle = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMeshBundleNode>(
+			*UsdContext.GetNodeContainer(),
+			NewNodeUid,
+			NewNodeName
+		);
+
+		if (Bundle)
+		{
 			Bundle->SetAllMeshNodesAndTransforms(CurrentMeshToTransforms);
+
+			// Only ever setup our scene node if we can collapse stuff. Otherwise we can just yield the creation of the scene
+			// node to the other schema handlers
+			UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
+			if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
+			{
+				SceneNode->SetCustomAssetInstanceUid(Bundle->GetUniqueID());
+			}
 		}
 
 		return true;

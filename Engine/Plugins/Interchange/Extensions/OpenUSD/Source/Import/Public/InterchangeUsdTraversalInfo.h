@@ -35,8 +35,8 @@ namespace UE::Interchange::USD
 
 		FTransform SceneGlobalTransform;
 
-		// If we're currently collapsing a hierarchy, we'll stash the mesh bundle node we're using in here
-		UInterchangeMeshBundleNode* CurrentCollapsedMesh = nullptr;
+		// Whether we're already collapsing a subtree or not (used to prevent us from creating nested mesh bundles)
+		bool bCurrentlyCollapsing = false;
 
 		TSharedPtr<UE::FUsdSkelCache> FurthestSkelCache;
 		TSharedPtr<FString> FurthestParentSkelRootPath;	   // Used to populate the skel cache

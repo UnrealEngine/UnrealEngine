@@ -281,27 +281,38 @@ TOptional<UE::Interchange::USD::FHandlerAccumulatedInfo> UInterchangeUSDTranslat
 	// reallocate, it could invalidate the reference
 	UE::Interchange::USD::FHandlerAccumulatedInfo AccumulatedInfo = UsdContext->HandledPrimInfo.Emplace(PrimPath);
 	{
-		// By specifying a nullptr scene node here, any call to AccumulatedInfo.GetMainSceneNode() will return nullptr.
+		// By temporarily pushing nullptr scene node here, any call to AccumulatedInfo.GetMainSceneNode() will return nullptr.
 		// This is sort of a trick to prevent creating scene nodes internally if the caller is just interested on the produced
 		// asset nodes
+		bool bInsertedNullptrSceneNode = false;
 		if (!bAllowSceneNodeGeneration)
 		{
-			AccumulatedInfo.PrimSceneNodes.Add(nullptr);
+			if (AccumulatedInfo.PrimSceneNodes.Num() == 0 || AccumulatedInfo.PrimSceneNodes[0] != nullptr)
+			{
+				AccumulatedInfo.PrimSceneNodes.Insert(nullptr, 0);
+				bInsertedNullptrSceneNode = true;
+			}
 		}
 
 		// For now just emit a single scene node for the pseudoroot
 		if (Prim.IsPseudoRoot())
 		{
-			UInterchangeBaseNode* RootNode = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, *UsdContext);
-			return AccumulatedInfo;
+			AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, *UsdContext);
+		}
+		else
+		{
+			for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
+			{
+				if (Handler->IsEnabled() && Handler->CanHandlePrim(Prim, *UsdContext))
+				{
+					Handler->OnTranslate(Prim, TraversalInfo, AccumulatedInfo, *UsdContext);
+				}
+			}
 		}
 
-		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
+		if (bInsertedNullptrSceneNode && AccumulatedInfo.PrimSceneNodes.Num() > 0)
 		{
-			if (Handler->IsEnabled() && Handler->CanHandlePrim(Prim, *UsdContext))
-			{
-				Handler->OnTranslate(Prim, TraversalInfo, AccumulatedInfo, *UsdContext);
-			}
+			AccumulatedInfo.PrimSceneNodes.RemoveAt(0);
 		}
 	}
 	UsdContext->HandledPrimInfo.Add(PrimPath, AccumulatedInfo);
