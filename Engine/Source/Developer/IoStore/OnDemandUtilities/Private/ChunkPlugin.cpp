@@ -11,6 +11,7 @@
 #include "IO/IoStatus.h"
 #include "IO/IoStore.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
 #include "Misc/Compression.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
@@ -629,34 +630,24 @@ int32 WriteOnDemandToc(FOnDemandToc& OnDemandToc, const FString& ContainerName, 
 
 	IFileManager& FileMgr = IFileManager::Get();
 
-	FString Filename = FPathViews::SetExtension(ContainerName, TEXT(".uondemandtoc"));
+	FString Filename = FPathViews::SetExtension(ContainerName, UE::IoStore::Serialization::FOnDemandFileExt::Toc);
 	Filename.ToLowerInline();
 
 	const FString TocPath = OutputFolder / Filename;
 
-	if (TUniquePtr<FArchive> Ar(FileMgr.CreateFileWriter(*TocPath)); Ar.IsValid())
+	UE::IoStore::Serialization::FOnDemandTocWriter Writer;
+	TIoStatusOr<uint64> Status = Writer.Write(OnDemandToc, TocPath);
+	if (Status.IsOk())
 	{
-		*Ar << OnDemandToc;
-		Ar->Close();
-
-		if (Ar->IsError())
-		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to serialize TOC '%s'"), *TocPath);
-			return -1;
-		}
-		else
-		{
-			const int64 TocSize = Ar->Tell();
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Writing file '%s' (%.2lf KiB)"), *TocPath, double(TocSize) / 1024);
-
-			return 0;
-		}
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Saved on-demand container TOC '%s' (%.2lf KiB)"),
+			*TocPath, double(Status.ConsumeValueOrDie()) / 1024.0);
+		return 0;
 	}
-	else
-	{
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Failed writing file '%s'"), *TocPath);
-		return -1;
-	}
+	UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to serialize on-demand container TOC '%s', reason: %s"),
+		*TocPath, *Status.Status().ToString());
+
+
+	return -1;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -825,60 +816,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	// Write additional file(s)
 	if (bIncludeSigPak)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ChunkPluginCommand::IncludeSigPak);
-
-		const FStringView AllowedExt[]
-		{
-			TEXTVIEW("pak"),
-			TEXTVIEW("sig"),
-		};
-
-		TStringBuilder<256> Sb;
-		TArray<FString> AdditionalFiles;
-		FileMgr.FindFiles(AdditionalFiles, *ContainerFolder, TEXT("*.*"));
-
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Serializing %d additional file(s)"), AdditionalFiles.Num());
-		for (const FString& Filename : AdditionalFiles)
-		{
-			const bool bIncludeDot = false;
-			const FStringView Ext = FPathViews::GetExtension(Filename, bIncludeDot);
-
-			if (const FStringView* Result =
-				Algo::FindByPredicate(AllowedExt, [&Ext](const FStringView& E) { return Ext == E; });
-				Result == nullptr)
-			{
-				continue;
-			}
-
-			const FString FullPath = ContainerFolder / Filename;
-			TArray<uint8> FileData;
-			if (!FFileHelper::LoadFileToArray(FileData, *FullPath))
-			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed reading file '%s'"), *FullPath);
-				return -1;
-			}
-
-			FMemoryView Chunk = MakeMemoryView(FileData.GetData(), FileData.Num());
-			const FIoHash ChunkHash = FIoHash::HashBuffer(Chunk);
-
-			FIoBuffer Buffer(FIoBuffer::Clone, Chunk);
-
-			FIoStatus WriteStatus = Input.ChunkWriter->WriteChunk(ChunksRelativeFolder, Buffer, ChunkHash);
-
-			if (WriteStatus.IsOk() == false)
-			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *WriteStatus.ToString());
-				return -1;
-			}
-
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Adding additional file '%s'"), *Filename);
-			Output.InstallOnDemandToc.AdditionalFiles.Add(FOnDemandTocAdditionalFile
-			{
-				.Hash = ChunkHash,
-				.Filename = Filename,
-				.FileSize = IntCastChecked<uint64>(FileData.Num())
-			});
-		}
+		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Adding additional file(s) to the on-demand container TOC is no longer supported"));
 	}
 
 	const int64 Timestamp = FDateTime::UtcNow().ToUnixTimestamp();

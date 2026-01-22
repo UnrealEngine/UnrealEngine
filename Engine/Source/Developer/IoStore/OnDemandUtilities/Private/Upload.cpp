@@ -11,6 +11,7 @@
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoStore.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/KeyChainUtilities.h"
@@ -54,7 +55,8 @@ struct FUploadParams
 	bool bDeletePakFiles = true;
 	bool bPerContainerTocs = false;
 	bool bIgnoreContainerFlags = false;
-	bool bIgnoreContainerHeader = false; 
+	bool bIgnoreContainerHeader = false;
+	bool bLegacyToc = false;
 
 	/** If we should write out the .iochunktoc to disk as well as uploading it. */
 	bool bWriteTocToDisk = false;
@@ -97,16 +99,19 @@ FIoStatus FUploadParams::Validate() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+struct FTocInfo
+{
+	FIoHash Hash = FIoHash::Zero;
+	FString Path;
+	uint64	Size = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////
 struct FUploadResult
 {
-	/** Hash of the toc when written as a binary blob */
-	FIoHash TocHash;
-	/** Url of the service that the toc was uploaded too */
-	FString ServiceUrl;
-	/** Path of the toc on the service */
-	FString TocPath;
-	/** Size (in bytes) of the toc when written as a binary blob */
-	uint64 TocSize = 0;
+	FTocInfo	FileToc;
+	FTocInfo	CloudToc;
+	FString		ServiceUrl;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -134,6 +139,7 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 	Ret.bWriteTocToDisk			= Context.Get<bool>(TEXT("-WriteTocToDisk"),				Ret.bWriteTocToDisk);
 	Ret.bPerContainerTocs		= Context.Get<bool>(TEXT("-PerContainerTocs"),				Ret.bPerContainerTocs);
 	Ret.bIgnoreContainerHeader	= Context.Get<bool>(TEXT("-IgnoreContainerHeader"),			Ret.bIgnoreContainerHeader);
+	Ret.bLegacyToc				= Context.Get<bool>(TEXT("-LegacyToc"),						Ret.bLegacyToc);
 	Ret.MaxConcurrentUploads	= Context.Get<int32>(TEXT("-MaxConcurrentUploads"),			Ret.MaxConcurrentUploads);
 	Ret.MaxTocListCount			= Context.Get<int32>(TEXT("-MaxTocListCount"),				Ret.MaxTocListCount);
 	Ret.MaxTocDownloadCount		= Context.Get<int32>(TEXT("-MaxTocDownloadCount"),			Ret.MaxTocDownloadCount);
@@ -203,7 +209,7 @@ static bool SaveArrayToFile(TArrayView64<uint8> Data, const TCHAR* Filename, uin
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static FIoStatus WriteContainerFiles(FOnDemandToc& OnDemandToc, const TMap<FIoHash, FString>& UTocPaths)
+static FIoStatus WriteContainerFiles(FOnDemandToc& OnDemandToc, const TMap<FIoHash, FString>& UTocPaths, bool bLegacyToc)
 {
 	UE_LOG(LogIas, Display, TEXT("Attempting to write out %d '%s' files"), OnDemandToc.Containers.Num(), *FOnDemandToc::FileExt);
 
@@ -232,20 +238,25 @@ static FIoStatus WriteContainerFiles(FOnDemandToc& OnDemandToc, const TMap<FIoHa
 			return FIoStatus(EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to open '%s' for write"), *OutputPath));
 		}
 
-		// TODO: We should consider adding a hash of the FOnDemandToc that can be computed at runtime on the loaded structure
-		// (to avoid running over the file twice) to verify that nothing was corrupted.
-
-		(*Ar) << ContainerToc;
-
-		FOnDemandTocSentinel Sentinel;
-		(*Ar) << Sentinel;
+		if (bLegacyToc)
+		{
+			(*Ar) << ContainerToc;
+			FOnDemandTocSentinel Sentinel;
+			(*Ar) << Sentinel;
+		}
+		else
+		{
+			UE::IoStore::Serialization::FOnDemandTocWriter Writer;
+			if (TIoStatusOr<uint64> Status = Writer.Write(ContainerToc, *Ar); !Status.IsOk())
+			{
+				return Status.Status();
+			}
+		}
 
 		if (!Ar->Close())
 		{
 			return FIoStatus(EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write to '%s'"), *OutputPath));
 		}
-
-		// TODO: Should write an end of file sentinel here for a simple/easy file corruption check
 
 		UE_LOG(LogIas, Display, TEXT("Wrote ondemand container file '%s' to disk"), *OutputPath);
 
@@ -342,7 +353,7 @@ static void WriteConfigFile(
 		Sb << TEXT("ServiceUrl=\"") << UploadResult.ServiceUrl << TEXT("\"\r\n");
 	}
 
-	Sb << TEXT("TocPath=\"") << UploadResult.TocPath << TEXT("\"\r\n");
+	Sb << TEXT("TocPath=\"") << UploadResult.FileToc.Path << TEXT("\"\r\n");
 
 	// Temporary solution to get replays working with encrypted on demand content
 	{
@@ -784,11 +795,13 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 
 	FUploadResult UploadResult;
 	{
+		using FOnDemandFileExt = UE::IoStore::Serialization::FOnDemandFileExt;
+
 		FLargeMemoryWriter Ar;
 		Ar << OnDemandToc;
 
-		UploadResult.TocHash = FIoHash::HashBuffer(Ar.GetView());
-		const FString TocFilename = LexToString(UploadResult.TocHash) + TEXT(".iochunktoc");
+		UploadResult.CloudToc.Hash = FIoHash::HashBuffer(Ar.GetView());
+		const FString TocFilename = LexToString(UploadResult.CloudToc.Hash) + FOnDemandFileExt::CloudToc;
 
 		TStringBuilder<256> Key;
 		if (!UploadParams.BucketPrefix.IsEmpty())
@@ -798,8 +811,8 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 		Key << TocFilename;
 
 		UploadResult.ServiceUrl = ServiceUrl;
-		UploadResult.TocPath = OnDemandToc.Header.ChunksDirectory / TocFilename;
-		UploadResult.TocSize = Ar.TotalSize();
+		UploadResult.CloudToc.Path = OnDemandToc.Header.ChunksDirectory / TocFilename;
+		UploadResult.CloudToc.Size = Ar.TotalSize();
 
 		const FS3PutObjectResponse Response = Client.TryPutObject(FS3PutObjectRequest{UploadParams.Bucket, Key.ToString(), Ar.GetView()});
 		if (Response.IsOk())
@@ -812,23 +825,40 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 			return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to upload TOC"));
 		}
 
+		FLargeMemoryWriter FileAr;
+		if (UploadParams.bLegacyToc)
+		{
+			FileAr.Serialize(Ar.GetData(), Ar.TotalSize());
+		}
+		else
+		{
+			UE::IoStore::Serialization::FOnDemandTocWriter Writer;
+			if (TIoStatusOr<uint64> Status = Writer.Write(OnDemandToc, FileAr); !Status.IsOk())
+			{
+				return Status.Status();
+			}
+		}
+
+		UploadResult.FileToc.Hash = FIoHash::HashBuffer(FileAr.GetView());
+		UploadResult.FileToc.Path = OnDemandToc.Header.ChunksDirectory / LexToString(UploadResult.FileToc.Hash) + FOnDemandFileExt::CloudToc;
+		UploadResult.FileToc.Size = FileAr.TotalSize();
+
 		// Write a single global.uondemandtoc next to global.utoc or in the Cloud directory (legacy)
 		{
 			TStringBuilder<512> OnDemandTocFilePath;
 			if (UploadParams.GlobalContainerPath.IsEmpty() == false)
 			{
-				FPathViews::Append(OnDemandTocFilePath, UploadParams.GlobalContainerPath, TEXT("global.uondemandtoc"));
+				FPathViews::Append(OnDemandTocFilePath, UploadParams.GlobalContainerPath, FString(TEXT("global")) + FOnDemandFileExt::Toc);
 			}
 			else if (UploadParams.bWriteTocToDisk)
 			{
-				FPathViews::Append(OnDemandTocFilePath, UploadParams.TocOutputDir, UploadResult.TocHash);
-				OnDemandTocFilePath << TEXT(".iochunktoc");
+				FPathViews::Append(OnDemandTocFilePath, UploadParams.TocOutputDir, LexToString(UploadResult.FileToc.Hash) + FOnDemandFileExt::CloudToc);
 			}
 
 			if (OnDemandTocFilePath.Len() > 0)
 			{
 				FPathViews::NormalizeFilename(OnDemandTocFilePath);
-				if (SaveArrayToFile(TArrayView64<uint8>(Ar.GetData(), Ar.TotalSize()), OnDemandTocFilePath.ToString()))
+				if (SaveArrayToFile(TArrayView64<uint8>(FileAr.GetData(), FileAr.TotalSize()), OnDemandTocFilePath.ToString()))
 				{
 					UE_LOG(LogIas, Display, TEXT("Saved on-demand TOC file '%s'"), OnDemandTocFilePath.ToString());
 				}
@@ -843,7 +873,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 	if (bWritePerContainerToc)
 	{
 		// Write out separate .uondemandtoc files, one per.utoc containing ondemand data.
-		FIoStatus Result = WriteContainerFiles(OnDemandToc, UTocPaths);
+		FIoStatus Result = WriteContainerFiles(OnDemandToc, UTocPaths, UploadParams.bLegacyToc);
 		if (!Result.IsOk())
 		{
 			return Result;
@@ -911,9 +941,9 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TargetPlatform"), *UploadParams.TargetPlatform);
 		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("BuildVersion"), *UploadParams.BuildVersion);
 		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("HostGroupName"), *UploadParams.HostGroupName);
-		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TOC path"), *UploadResult.TocPath);
+		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TOC path"), *UploadResult.CloudToc.Path);
 		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TOC flags"), *LexToString(UploadParams.TocFlags));
-		UE_LOG(LogIas, Display, TEXT("%-15s: %.2lf KiB"), TEXT("TOC size"), double(UploadResult.TocSize) / 1024.0);
+		UE_LOG(LogIas, Display, TEXT("%-15s: %.2lf KiB"), TEXT("TOC size"), double(UploadResult.CloudToc.Size) / 1024.0);
 		UE_LOG(LogIas, Display, TEXT("%-15s: %.2lf second(s)"), TEXT("Duration"), Duration);
 		UE_LOG(LogIas, Display, TEXT(""));
 		
@@ -1034,6 +1064,7 @@ static FCommand UploadCommand(
 		TArgument<bool>(TEXT("-StreamOnDemand"),				TEXT("Set the content to be streamed on-demand")),
 		TArgument<bool>(TEXT("-InstallOnDemand"),				TEXT("Set the content to be installed on-demand")),
 		TArgument<bool>(TEXT("-IgnoreContainerHeader"),			TEXT("Do not serialize the container header as part of the TOC file.")),
+		TArgument<bool>(TEXT("-LegacyToc"),						TEXT("Whether to serialize the TOC using the legacy format.")),
 		TArgument<int32>(TEXT("-MaxConcurrentUploads"),			TEXT("Number of simultaneous uploads")),
 		TArgument<int32>(TEXT("-MaxTocListCount"),				TEXT("Maximum number of TOC file(s) to list from the bucket")),
 		TArgument<int32>(TEXT("-MaxTocDownloadCount"),			TEXT("Maximum number of TOC file(s) to download")),

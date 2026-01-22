@@ -2975,7 +2975,7 @@ FResult FOnDemandInstallCache::Verify()
 		if (FileHandle->Seek(int64(ChunkLocation.Location.BlockOffset)) == false)
 		{
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Chunk %d/%d SEEK FAILED, Container='%s', ChunkId='%s', ChunkSize=%" INT64_FMT ", Hash='%s', Block=%u, BlockOffset=%u"),
-				ChunkIndex + 1, ChunkCount, *Container->Name, *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
+				ChunkIndex + 1, ChunkCount, *Container->Name(), *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
 				ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
 
 			ReadErrorCount++;
@@ -2986,7 +2986,7 @@ FResult FOnDemandInstallCache::Verify()
 		if (FileHandle->Read(reinterpret_cast<uint8*>(Chunk.GetData()), ChunkSize) == false)
 		{
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Chunk %d/%d READ FAILED, Container='%s', ChunkId='%s', ChunkSize=%" INT64_FMT ", Hash='%s', Block=%u, BlockOffset=%u"),
-				ChunkIndex + 1, ChunkCount, *Container->Name, *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
+				ChunkIndex + 1, ChunkCount, *Container->Name(), *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
 				ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
 
 			ReadErrorCount++;
@@ -2999,13 +2999,13 @@ FResult FOnDemandInstallCache::Verify()
 		if (ChunkHash == ChunkEntry.Hash)
 		{
 			UE_LOG(LogIoStoreOnDemand, VeryVerbose, TEXT("Chunk %d/%d OK, Container='%s', ChunkId='%s', ChunkSize=%" INT64_FMT ", Hash='%s', Block=%u, BlockOffset=%u"),
-				ChunkIndex + 1, ChunkCount, *Container->Name, *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
+				ChunkIndex + 1, ChunkCount, *Container->Name(), *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
 				ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
 		}
 		else
 		{
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Chunk %d/%d CORRUPT, Container='%s', ChunkId='%s', ChunkSize=%" INT64_FMT ", Hash='%s', ActualHash='%s', Block=%u, BlockOffset=%u"),
-				ChunkIndex + 1, ChunkCount, *Container->Name, *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash), *LexToString(ChunkHash),
+				ChunkIndex + 1, ChunkCount, *Container->Name(), *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash), *LexToString(ChunkHash),
 				ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
 
 			CorruptChunkCount++;
@@ -3227,7 +3227,7 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 				if (!BlockInfo)
 				{
 					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to find CAS block info for referenced chunk, ChunkId='%s', Container='%s'"),
-						*LexToString(Container->ChunkIds[EntryIndex]), *Container->Name);
+						*LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
 				}
 				else
 				{
@@ -3244,7 +3244,7 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 				}
 
 				UE_CLOG(!bChunkIsPending, LogIoStoreOnDemand, Error, TEXT("Failed to find CAS location or pending chunk for chunk reference, ChunkId='%s', Container='%s'"),
-					*LexToString(Container->ChunkIds[EntryIndex]), *Container->Name);
+					*LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
 
 				ensure(bChunkIsPending);
 			}

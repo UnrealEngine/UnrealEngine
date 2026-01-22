@@ -182,8 +182,6 @@ ENUM_CLASS_FLAGS(EOnDemandMountOptions);
  */
 struct FOnDemandMountArgs
 {
-	/** Mount an already serialized TOC. */
-	TUniquePtr<FOnDemandToc> Toc;
 	/** Mandatory ID to be used for unmounting all container file(s) included in the TOC. */
 	FString MountId;
 	/** Relative URL from the primary endpoint from where to download the TOC. */

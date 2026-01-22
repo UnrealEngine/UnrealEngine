@@ -7,7 +7,6 @@
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
 #include "Async/UniqueLock.h"
-#include "Containers/RingBuffer.h"
 #include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
 #include "DebugCommands.h"
@@ -61,6 +60,13 @@ static FAutoConsoleVariableRef CVar_PackageStreamingEnabled(
 	TEXT("Enables streaming packages without pre-installing into the install cache.")
 );
 
+bool GIaxMemoryMapTocEnabled = true;
+static FAutoConsoleVariableRef CVar_IaxMemoryMappedTocEnabled(
+	TEXT("iax.MemoryMappedTocEnabled"),
+	GIaxMemoryMapTocEnabled,
+	TEXT("Whether container TOC memory-mapping is enabled.")
+);
+
 ///////////////////////////////////////////////////////////////////////////////
 bool IsPackageStreamingEnabled()
 {
@@ -75,47 +81,6 @@ bool IsPackageStreamingEnabled()
 ///////////////////////////////////////////////////////////////////////////////
 namespace Private
 {
-
-///////////////////////////////////////////////////////////////////////////////
-static FAnsiStringBuilderBase& GetChunkUrl(
-	const FAnsiStringView& Host,
-	const FOnDemandContainer& Container,
-	const FOnDemandChunkEntry& Entry,
-	FAnsiStringBuilderBase& OutUrl)
-{
-	OutUrl.Reset();
-	if (Host.IsEmpty() == false)
-	{
-		OutUrl << Host;
-	}
-
-	if (!Container.ChunksDirectory.IsEmpty())
-	{
-		OutUrl << "/" << Container.ChunksDirectory;
-	}
-
-	const FString HashString = LexToString(Entry.Hash);
-	OutUrl << "/" << HashString.Left(2) << "/" << HashString << ".iochunk";
-
-	return OutUrl;
-}
-
-static FAnsiStringBuilderBase& GetChunkUrl(
-	const FOnDemandContainer& Container,
-	const FOnDemandChunkEntry& Entry,
-	FAnsiStringBuilderBase& OutUrl)
-{
-	OutUrl.Reset();
-	if (!Container.ChunksDirectory.IsEmpty())
-	{
-		OutUrl << "/" << Container.ChunksDirectory;
-	}
-
-	const FString HashString = LexToString(Entry.Hash);
-	OutUrl << "/" << HashString.Left(2) << "/" << HashString << ".iochunk";
-
-	return OutUrl;
-}
 
 ///////////////////////////////////////////////////////////////////////////////
 static TIoStatusOr<FIoBuffer> DecodeChunk(const FOnDemandChunkInfo& ChunkInfo, FMemoryView EncodedChunk)
@@ -184,10 +149,50 @@ static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(const FOnD
 	return OutHeader; 
 }
 
+///////////////////////////////////////////////////////////////////////////////
+static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(FSharedOnDemandContainer Container, FMemoryView EncodedHeaderChunk)
+{
+	// Only serialize package dependencies for containers used for installing content or when stream-all-the-things is enabled
+	const bool bShouldSerializeHeader = EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand) || IsPackageStreamingEnabled();
+	if (bShouldSerializeHeader == false || EncodedHeaderChunk.IsEmpty())
+	{
+		FSharedContainerHeader Empty = MakeShared<FIoContainerHeader>();
+		return Empty;
+	}
+
+	const FIoChunkId ChunkId			= CreateContainerHeaderChunkId(Container->ContainerId());
+	const FOnDemandChunkInfo ChunkInfo	= FOnDemandChunkInfo::Find(Container, ChunkId); ChunkInfo.IsValid();
+
+	// Create an empty header if the container does not have package dependencies
+	if (ChunkInfo.IsValid() == false)
+	{
+		FSharedContainerHeader Empty = MakeShared<FIoContainerHeader>();
+		return Empty;
+	}
+
+	return Private::DeserializeContainerHeader(
+		ChunkInfo,
+		EncodedHeaderChunk,
+		EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences));
+}
+
+///////////////////////////////////////////////////////////////////////////////
+static void LogMounted(FSharedOnDemandContainer Container)
+{
+	using namespace UE::IoStore::Serialization;
+
+	TStringBuilder<128> Sb;
+	Sb << Container->Flags;
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Mounting container '%s', Entries=%d, Flags='%s', HostGroup='%s', TocSize=%.2lf KiB, Storage='%s'"),
+		*Container->Name(), Container->ChunkEntries.Num(), Sb.ToString(), *Container->HostGroupName.ToString(),
+		double(Container->Storage.GetView().GetSize()) / 1024.0,
+		Container->Storage.StorageType() == FOnDemandTocStorageType::MemoryMapped ? TEXT("MemoryMapped") : TEXT("Memory"));
+}
+
 } // namespace UE::IoStore::Private
 
 ///////////////////////////////////////////////////////////////////////////////
-const FOnDemandChunkEntry FOnDemandChunkEntry::Null = {};
+const FOnDemandChunkEntry FOnDemandChunkInfo::NullEntry = {};
 
 ///////////////////////////////////////////////////////////////////////////////
 static FString OnDemandContainerUniqueName(FStringView MountId, FStringView Name)
@@ -197,7 +202,7 @@ static FString OnDemandContainerUniqueName(FStringView MountId, FStringView Name
 
 FString FOnDemandContainer::UniqueName() const
 {
-	return OnDemandContainerUniqueName(MountId, Name);
+	return OnDemandContainerUniqueName(MountId, Name());
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -481,18 +486,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 	}
 	else if (!Config.ServiceUrls.IsEmpty() && !Config.TocPath.IsEmpty())
 	{
-		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(Config.ServiceUrls);
-		if (HostGroup.IsOk() == false)
-		{
-			return HostGroup.Status();
-		}
-		MountArgs.Emplace(FOnDemandMountArgs
-		{
-			.MountId = TEXT("global"),
-			.TocRelativeUrl = Config.TocPath,
-			.HostGroup = HostGroup.ConsumeValueOrDie(),
-			.Options = EOnDemandMountOptions::StreamOnDemand
-		});
+		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Mounting on-demand container TOC from URL is no longer supporeted"));
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -686,16 +680,12 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 			{
 				ensureMsgf(Container->ChunkEntryReferences.IsEmpty(), 
 					TEXT("Container is still referenced when unmounting, ContainerName='%s', MountId='%s'"), 
-					*Container->Name, *Container->MountId);
+					*Container->Name(), *Container->MountId);
 
 				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Unmounting container, ContainerName='%s', MountId='%s'"),
-					*Container->Name, *Container->MountId);
+					*Container->Name(), *Container->MountId);
 
 				bRemoved = true;
-
-				const FString ContainerName = Container->UniqueName();
-				PendingContainerHeaders.Remove(ContainerName);
-
 				return true;
 			}
 
@@ -1266,11 +1256,20 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 
 	if (Args.MountId.IsEmpty())
 	{
-		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Invalid mount ID");
+		Args.MountId = Args.FilePath;
+		if (Args.MountId.IsEmpty())
+		{
+			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Invalid mount ID"));
+		}
+	}
+
+	if (Args.FilePath.IsEmpty())
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Invalid TOC file path"));
 	}
 
 	EIoErrorCode MountResult = EIoErrorCode::Ok;
-	TArray<FString> ExistingContainers;
+	TArray<FIoContainerId> ExistingContainers;
 
 	// Find containers matching the mount ID
 	{
@@ -1282,7 +1281,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 				continue;
 			}
 			
-			ExistingContainers.Add(Container->Name);
+			ExistingContainers.Add(Container->ContainerId());
 			
 			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
 			{
@@ -1296,73 +1295,13 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 		}
 	}
 
-	// Containers haven't been created yet, do it now
 	TArray<FSharedOnDemandContainer> RequestedContainers;
-	const FStringView TocPath = FPathViews::GetExtension(Args.TocRelativeUrl).IsEmpty() ? Args.TocRelativeUrl : FPathViews::GetPath(Args.TocRelativeUrl);
-
-	if (Args.Toc)
+	if (FIoStatus Status = CreateContainersFromToc(Args, ExistingContainers, RequestedContainers); !Status.IsOk())
 	{
-		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, ExistingContainers, RequestedContainers);
+		return Status;
 	}
-	else if (Args.FilePath.IsEmpty() == false)
-	{
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Loading TOC from file '%s'"), *Args.FilePath);
 
-		// TODO: Enable validation when the sentinal is included in all serialization paths
-		const bool bValidate = false;
-		TIoStatusOr<FOnDemandToc> TocStatus = FOnDemandToc::LoadFromFile(Args.FilePath, bValidate);
-		if (!TocStatus.IsOk())
-		{
-			return TocStatus.Status();
-		}
-
-		Args.Toc = MakeUnique<FOnDemandToc>(TocStatus.ConsumeValueOrDie());
-
-		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, ExistingContainers, RequestedContainers);
-	}
-	else if (Args.HostGroup.IsEmpty() == false && Args.TocRelativeUrl.IsEmpty() == false)
-	{
-		TStringBuilder<512> Url;
-		Url.Append(Args.HostGroup.PrimaryHost());
-		if (Args.TocRelativeUrl[0] != TEXT('/'))
-		{
-			Url.AppendChar(TEXT('/'));
-		}
-		Url.Append(Args.TocRelativeUrl);
-
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Loading TOC from URL '%s'"), Url.ToString());
-
-		auto AnsiUrl = StringCast<ANSICHAR>(Url.GetData(), Url.Len());
-		TIoStatusOr<FMultiEndpointHttpClientResponse> Response = FMultiEndpointHttpClient::Get(AnsiUrl, FMultiEndpointHttpClientConfig
-		{ 
-			.MaxRetryCount	= 2,
-			.Redirects		= EHttpRedirects::Follow
-		});
-
-		if (!Response.IsOk())
-		{
-			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError) << TEXT("Failed to fetch TOC from URL");
-			return Status;
-		}
-
-		FMemoryReaderView Ar(Response.ValueOrDie().Body.GetView());
-		Args.Toc = MakeUnique<FOnDemandToc>();
-		Ar << *Args.Toc;
-
-		if (Ar.IsError() || Ar.IsCriticalError())
-		{
-			Args.Toc.Reset();
-			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError) << TEXT("Failed to serialize TOC from HTTP response");
-			return Status;
-		}
-
-		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, ExistingContainers, RequestedContainers);
-	}
-	
-	TAnsiStringBuilder<512> ChunkUrlBuilder;
-	TMap<FString, FIoBuffer> RequestedContainerHeaders;
-
-	for (const FSharedOnDemandContainer& Container : RequestedContainers)
+	for (FSharedOnDemandContainer& Container : RequestedContainers)
 	{
 		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand | EOnDemandContainerFlags::InstallOnDemand) == false)
 		{
@@ -1381,7 +1320,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup);
 				MountResult = EIoErrorCode::PendingHostGroup;
 				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Deferring container '%s' until host group '%s' becomes available"),
-					*Container->Name, *Container->HostGroupName.ToString());
+					*Container->Name(), *Container->HostGroupName.ToString());
 			}
 			else
 			{
@@ -1392,82 +1331,27 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Encrypted) &&
 			Container->EncryptionKey.IsValid() == false)
 		{
-			FGuid KeyGuid;
-			ensure(FGuid::Parse(Container->EncryptionKeyGuid, KeyGuid));
-			if (FEncryptionKeyManager::Get().TryGetKey(KeyGuid, Container->EncryptionKey) == false)
+			if (FEncryptionKeyManager::Get().TryGetKey(Container->EncryptionKeyGuid(), Container->EncryptionKey) == false)
 			{
 				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey);
 				MountResult = EIoErrorCode::PendingEncryptionKey;
 				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Deferring container '%s' until encryption key '%s' becomes available"),
-					*Container->Name, *Container->EncryptionKeyGuid);
+					*Container->Name(), *LexToString(Container->EncryptionKeyGuid()));
 			}
 		}
 
-		// Try fetch and deserialize the container header if the container is used for installing content or if package streaming is enabled
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand) || IsPackageStreamingEnabled())
+		// Serialize the container header with package dependencies if the encryption key is available
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey) == false)
 		{
-			const FIoChunkId ChunkId			= CreateContainerHeaderChunkId(Container->ContainerId);
-			const FOnDemandChunkInfo ChunkInfo	= FOnDemandChunkInfo::Find(Container, ChunkId);
-
-			if (ChunkInfo.IsValid())
+			FIoBuffer ContainerHeaderChunk = MoveTemp(Container->ContainerHeaderChunk);
+			TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk.GetView());
+			if (Header.IsOk())
 			{
-				const FOnDemandTocContainerEntry* ContainerEntry = Args.Toc->Containers.FindByPredicate(
-						[&Container](const FOnDemandTocContainerEntry& E) { return E.ContainerId == Container->ContainerId; });
-				UE_CLOG(ContainerEntry == nullptr, LogIoStoreOnDemand, Error, TEXT("Failed to find TOC container entry for container '%s'"), *Container->Name);
-
-				if (ContainerEntry != nullptr)
-				{
-					FIoBuffer HeaderBuffer;
-					if (ContainerEntry->Header.IsEmpty() == false)
-					{
-						HeaderBuffer = FIoBuffer(FIoBuffer::Wrap, ContainerEntry->Header.GetData(), ContainerEntry->Header.Num());
-					}
-					else
-					{
-						if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup))
-						{
-							continue;
-						}
-
-						if (Container->HostGroup.IsResolved() == false)
-						{
-							return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("No valid endpoint(s)");
-						}
-
-						UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Fetching container header, ContainerName='%s', ChunkId='%s'"),
-								*Container->Name, *LexToString(ChunkId));
-
-						const FAnsiStringView PrimaryHost = Container->HostGroup.GetUnderlyingHostGroup().PrimaryHost();
-						const uint32 RetryCount = 2;
-						TIoStatusOr<FMultiEndpointHttpClientResponse> Response = FMultiEndpointHttpClient::Get(
-								Private::GetChunkUrl(PrimaryHost, *Container, ChunkInfo.ChunkEntry(), ChunkUrlBuilder).ToView(),
-								FMultiEndpointHttpClientConfig{.MaxRetryCount = RetryCount});
-
-						if (Response.IsOk() == false)
-						{
-							return Response.Status();
-						}
-						HeaderBuffer = Response.ConsumeValueOrDie().Body;
-					}
-
-					if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
-					{
-						HeaderBuffer.EnsureOwned();
-						RequestedContainerHeaders.Add(Container->UniqueName(), HeaderBuffer);
-						continue;
-					}
-
-					TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(
-							ChunkInfo,
-							HeaderBuffer.GetView(),
-							EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences));
-
-					if (Header.IsOk() == false)
-					{
-						return Header.Status();
-					}
-					Container->Header = Header.ConsumeValueOrDie();
-				}
+				Container->Header = Header.ConsumeValueOrDie();
+			}
+			else
+			{
+				return Header.Status();
 			}
 		}
 
@@ -1476,18 +1360,13 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 			continue;
 		}
 
-		TStringBuilder<128> Sb;
-		Sb << Container->Flags;
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Mounting container '%s', Entries=%d, Flags='%s', HostGroup='%s'"),
-			*Container->Name, Container->ChunkEntries.Num(), Sb.ToString(), *Container->HostGroupName.ToString());
+		Private::LogMounted(Container);
 		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
-		Container->EncryptionKeyGuid.Empty();
 	}
 
 	{
 		UE::TUniqueLock Lock(ContainerMutex);
 		Containers.Append(MoveTemp(RequestedContainers));
-		PendingContainerHeaders.Append(MoveTemp(RequestedContainerHeaders));
 	}
 
 	if (ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
@@ -1495,7 +1374,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 		PackageStoreBackend->NeedsUpdate();
 	}
 
-	return MountResult; 
+	return MountResult;
 }
 
 void FOnDemandIoStore::CompleteMountRequest(FMountRequest& Request, FOnDemandMountResult&& MountResult)
@@ -1536,51 +1415,29 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 			continue;
 		}
 
-		FGuid KeyGuid;
-		ensure(FGuid::Parse(Container->EncryptionKeyGuid, KeyGuid));
-
-		if (FEncryptionKeyManager::Get().TryGetKey(KeyGuid, Container->EncryptionKey) == false)
+		if (FEncryptionKeyManager::Get().TryGetKey(Container->EncryptionKeyGuid(), Container->EncryptionKey) == false)
 		{
 			continue;
 		}
 
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Mounting container (found encryption key) '%s', Entries=%d, Flags='%s'"),
-				*Container->Name, Container->ChunkEntries.Num(), *LexToString(Container->Flags));
-
+		Private::LogMounted(Container);
 		EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey);
 		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
-		
-		Container->EncryptionKeyGuid.Empty();
 
-		const FString ContainerName		= Container->UniqueName();
-		const uint32 ContainerNameHash	= GetTypeHash(ContainerName);
-
-		if (FIoBuffer* EncodedHeader = PendingContainerHeaders.FindByHash(ContainerNameHash, ContainerName))
 		{
-			const FIoChunkId ChunkId			= CreateContainerHeaderChunkId(Container->ContainerId);
-			const FOnDemandChunkInfo ChunkInfo	= FOnDemandChunkInfo::Find(Container, ChunkId);
-
-			if (ensure(ChunkInfo.IsValid()))
+			FIoBuffer ContainerHeaderChunk = MoveTemp(Container->ContainerHeaderChunk);
+			TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(Container, ContainerHeaderChunk.GetView());
+			if (Header.IsOk())
 			{
-				TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(
-					ChunkInfo,
-					EncodedHeader->GetView(),
-					EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences));
-
-				if (ensure(Header.IsOk()))
-				{
-					Container->Header = Header.ConsumeValueOrDie();
-					bAddedContainerHeaders = true;
-				}
-				else
-				{
-					EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to deserialize header when mounting container '%s', Entries=%d, Flags='%s'"),
-						*Container->Name, Container->ChunkEntries.Num(), *LexToString(Container->Flags));
-				}
+				Container->Header = Header.ConsumeValueOrDie();
+				bAddedContainerHeaders = true;
 			}
-
-			PendingContainerHeaders.RemoveByHash(ContainerNameHash, ContainerName);
+			else
+			{
+				EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to deserialize header when mounting container '%s', Entries=%d, Flags='%s'"),
+					*Container->Name(), Container->ChunkEntries.Num(), *LexToString(Container->Flags));
+			}
 		}
 	}
 
@@ -1600,40 +1457,51 @@ void FOnDemandIoStore::OnHostGroupRegistered(const FName& HostGroup)
 			continue;
 		}
 
+		Private::LogMounted(Container);
 		EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup);
 		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Mounting container '%s', Entries=%d, Flags='%s', HostGroup='%s'"),
-			*Container->Name, Container->ChunkEntries.Num(), *LexToString(Container->Flags), *HostGroup.ToString());
 	}
 }
 
-void FOnDemandIoStore::CreateContainersFromToc(
-	FStringView MountId,
-	FStringView TocPath,
-	FOnDemandToc& Toc,
-	const TArray<FString>& ExistingContainers,
+FIoStatus FOnDemandIoStore::CreateContainersFromToc(
+	FOnDemandMountArgs& MountArgs,
+	TConstArrayView<FIoContainerId> Existing,
 	TArray<FSharedOnDemandContainer>& Out)
 {
-	static FName AssetClassName("OnDemandIoStore");
+	using namespace UE::IoStore::Serialization::V1;
+
+	check(!MountArgs.MountId.IsEmpty());
+	check(!MountArgs.FilePath.IsEmpty());
+
+	const static FName AssetClassName("OnDemandIoStore");
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	LLM_TAGSET_SCOPE(FName(MountId), ELLMTagSet::Assets);
+	LLM_TAGSET_SCOPE(FName(MountArgs.MountId), ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE(AssetClassName, ELLMTagSet::AssetClasses);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(MountId), AssetClassName, FName(TocPath));
-	const FOnDemandTocHeader& Header = Toc.Header;
-	const FName CompressionFormat(Header.CompressionFormat);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(MountArgs.MountId), AssetClassName, FName(MountArgs.FilePath));
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Loading TOC from file '%s'"), *MountArgs.FilePath);
+	TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(*MountArgs.FilePath);
+	if (MaybeReader.IsOk() == false)
+	{
+		return MaybeReader.Status();
+	}
+
+	FOnDemandTocReader Reader = MaybeReader.ConsumeValueOrDie();
+
+	const FStringView TocPath = FPathViews::GetExtension(MountArgs.TocRelativeUrl).IsEmpty()
+		? MountArgs.TocRelativeUrl
+		: FPathViews::GetPath(MountArgs.TocRelativeUrl);
 
 	TStringBuilder<128> Sb;
 	FStringView ChunksDirectory;
 	{
 		if (TocPath.IsEmpty() == false)
 		{
-			//Algo::Transform(TocPath, AppendChars(Sb), FChar::ToLower);
 			FPathViews::Append(Sb, TocPath);
 		}
 		else
 		{
-			// Algo::Transform(Toc.Header.ChunksDirectory, AppendChars(Sb), FChar::ToLower);
-			FPathViews::Append(Sb, Toc.Header.ChunksDirectory);
+			FPathViews::Append(Sb, FString(Reader.ChunksDirectory()));
 		}
 		FPathViews::Append(Sb, TEXT("chunks"));
 
@@ -1648,85 +1516,47 @@ void FOnDemandIoStore::CreateContainersFromToc(
 		}
 	}
 
-	const EOnDemandTocFlags TocFlags = static_cast<EOnDemandTocFlags>(Toc.Header.Flags);
-	for (FOnDemandTocContainerEntry& ContainerEntry : Toc.Containers)
+	for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
 	{
-		if (ExistingContainers.Contains(ContainerEntry.ContainerName))
+		if (Existing.Contains(ContainerEntry.ContainerId))
 		{
 			continue;
 		}
 
-		FSharedOnDemandContainer Container = MakeShared<FOnDemandContainer>();
-		Container->Name					= MoveTemp(ContainerEntry.ContainerName);
-		Container->MountId				= MountId;
-		Container->ChunksDirectory		= StringCast<ANSICHAR>(ChunksDirectory.GetData(), ChunksDirectory.Len());
-		Container->EncryptionKeyGuid	= MoveTemp(ContainerEntry.EncryptionKeyGuid);
-		Container->BlockSize			= Header.BlockSize;
-		Container->BlockSizes			= MoveTemp(ContainerEntry.BlockSizes);
-		Container->BlockHashes			= MoveTemp(ContainerEntry.BlockHashes);
-		Container->ContainerId			= ContainerEntry.ContainerId;
-		Container->HostGroupName		= Toc.Header.HostGroupName.IsEmpty() ? FOnDemandHostGroup::DefaultName : FName(Toc.Header.HostGroupName);
-		Container->RelativeUrl			= FIoRelativeUrl::From(Container->ChunksDirectory);
+		FSharedOnDemandContainer				Container = MakeShared<FOnDemandContainer>();
+		EOnDemandTocReaderOptions				Options = GIaxMemoryMapTocEnabled ? EOnDemandTocReaderOptions::MemoryMap : EOnDemandTocReaderOptions::None;
+		TIoStatusOr<FOnDemandContainerTocView>	MaybeView = Reader.ReadContainer(ContainerEntry, Container->Storage, Options);
 
-		Container->CompressionFormats.Reserve(1);
-		Container->CompressionFormats.Add(CompressionFormat);
+		if (MaybeView.IsOk() == false)
+		{
+			return MaybeView.Status();
+		}
 
-		const EIoContainerFlags ContainerFlags = static_cast<EIoContainerFlags>(ContainerEntry.ContainerFlags);
-		if (EnumHasAnyFlags(ContainerFlags, EIoContainerFlags::Encrypted))
+		Container->MountId				= MountArgs.MountId;
+		FOnDemandContainerTocView View	= MaybeView.ConsumeValueOrDie();
+		Container->HeaderView			= View.Header;
+		Container->ContainerHeaderChunk	= MoveTemp(View.ContainerHeaderChunk);
+		Container->ChunkIds				= View.ChunkIds;
+		Container->ChunkEntries			= View.ChunkEntries;
+		Container->BlockSizes			= View.BlockSizes;
+		Container->BlockHashes			= View.BlockHashes;
+		Container->TagSets				= View.TagSets;
+		Container->TagSetIndices		= View.TagSetIndices;
+		Container->RelativeUrl			= UE::FIoRelativeUrl::From(FAnsiString(ChunksDirectory));
+		Container->CompressionFormat	= FName(FString(Reader.CompressionFormat()));
+		Container->HostGroupName		= FName(Reader.HostGroupName());
+
+		if (EnumHasAnyFlags(View.Header.FileContainerFlags(), EIoContainerFlags::Encrypted))
 		{
 			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Encrypted);
 		}
-		if (EnumHasAnyFlags(TocFlags, EOnDemandTocFlags::InstallOnDemand))
+		if (EnumHasAnyFlags(View.Header.ContainerFlags(), EOnDemandContainerEntryFlags::InstallOnDemand))
 		{
 			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand);
 		}
-		else if (EnumHasAnyFlags(TocFlags, EOnDemandTocFlags::StreamOnDemand))
+		else if (EnumHasAnyFlags(View.Header.ContainerFlags(), EOnDemandContainerEntryFlags::StreamOnDemand))
 		{
 			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand);
-		}
-
-		//TODO: Sort before uploading
-		ContainerEntry.Entries.Sort([](const FOnDemandTocEntry& Lhs, const FOnDemandTocEntry& Rhs)
-		{
-			return Lhs.ChunkId < Rhs.ChunkId;
-		});
-
-		const int32	EntryCount		= ContainerEntry.Entries.Num();
-		const uint64 TotalEntrySize = (sizeof(FIoChunkId) + sizeof(FOnDemandTocEntry)) * EntryCount;
-		Container->ChunkEntryData	= MakeUnique<uint8[]>(TotalEntrySize);
-		Container->ChunkIds			= MakeArrayView<FIoChunkId>(reinterpret_cast<FIoChunkId*>(Container->ChunkEntryData.Get()), EntryCount);
-		Container->ChunkEntries		= MakeArrayView<FOnDemandChunkEntry>(
-			reinterpret_cast<FOnDemandChunkEntry*>(Container->ChunkIds.GetData() + EntryCount), EntryCount);
-
-		for (int32 EntryIndex = 0; EntryIndex < EntryCount; EntryIndex++)
-		{
-			const FOnDemandTocEntry& TocEntry = ContainerEntry.Entries[EntryIndex];
-
-			Container->ChunkIds[EntryIndex]		= TocEntry.ChunkId;
-			Container->ChunkEntries[EntryIndex]	= FOnDemandChunkEntry
-			{
-				.Hash					= TocEntry.Hash,
-				.RawSize				= uint32(TocEntry.RawSize),
-				.EncodedSize			= uint32(TocEntry.EncodedSize),
-				.BlockOffset			= TocEntry.BlockOffset,
-				.BlockCount				= TocEntry.BlockCount,
-				.CompressionFormatIndex	= 0
-			};
-		}
-
-		const uint32 ContainerIndex = Out.Num();
-		for (FOnDemandTocTagSet& TagSet : Toc.TagSets)
-		{
-			for (FOnDemandTocTagSetPackageList& ContainerPackageIndices : TagSet.Packages)
-			{
-				if (ContainerPackageIndices.ContainerIndex == ContainerIndex)
-				{
-					FOnDemandTagSet& NewTagSet = Container->TagSets.AddDefaulted_GetRef();
-					NewTagSet.Tag = TagSet.Tag;
-					NewTagSet.PackageIndicies = MoveTemp(ContainerPackageIndices.PackageIndicies);
-					break;
-				}
-			}
 		}
 
 		// Do not count output container memory as being allocated for utocs
@@ -1735,6 +1565,8 @@ void FOnDemandIoStore::CreateContainersFromToc(
 		UE_TRACE_METADATA_CLEAR_SCOPE();
 		Out.Add(MoveTemp(Container));
 	}
+
+	return FIoStatus::Ok;
 }
 
 FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs)
@@ -1831,7 +1663,7 @@ FIoStatus FOnDemandIoStore::GetContainersForInstall(
 				check(EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Mounted) == false);
 				FIoStatus Status = FIoStatusBuilder(EIoErrorCode::PendingEncryptionKey)
 					<< TEXT("Trying to install content from encrypted container '")
-					<< Container->Name
+					<< Container->Name()
 					<< TEXT("'");
 				return Status;
 			}
@@ -1903,13 +1735,16 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 			const int32 NumBeforeTag = OutPackageIdsToInstall.Num();
 			for (const FOnDemandTagSet& TagSet : Container->TagSets)
 			{
-				if (TagSet.Tag == Tag)
+				//TODO: Use UTF8 strings in the public API
+				const FString TagSetTag = FString(Container->HeaderView.GetString(TagSet.Tag));
+				if (TagSetTag == Tag)
 				{
-					UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installing %d package(s) with tag '%s' from container '%s'"),
-						TagSet.PackageIndicies.Num(), *TagSet.Tag, *Container->UniqueName());
+					UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installing %u package(s) with tag '%s' from container '%s'"),
+						TagSet.Count, *Tag, *Container->UniqueName());
 
-					OutPackageIdsToInstall.Reserve(TagSet.PackageIndicies.Num());
-					for (const uint32 PackageIndex : TagSet.PackageIndicies)
+					OutPackageIdsToInstall.Reserve(TagSet.Count);
+					TConstArrayView<uint32> PackageIndicies = Container->TagSetIndices.Mid(TagSet.Offset, TagSet.Count);
+					for (const uint32 PackageIndex : PackageIndicies)
 					{
 						const FPackageId PackageId = Container->Header->PackageIds[IntCastChecked<int32>(PackageIndex)];
 						OutPackageIdsToInstall.Add(PackageId);

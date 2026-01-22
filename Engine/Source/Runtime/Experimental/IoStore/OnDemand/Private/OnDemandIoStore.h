@@ -14,6 +14,7 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
 #include "IO/IoStoreOnDemandInternals.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasHostGroup.h"
 #include "Misc/AES.h"
 #include "Misc/EnumClassFlags.h"
@@ -52,27 +53,10 @@ enum class EOnDemandContainerFlags : uint8
 ENUM_CLASS_FLAGS(EOnDemandContainerFlags);
 
 ///////////////////////////////////////////////////////////////////////////////
-struct FOnDemandChunkEntry
-{
-	static const FOnDemandChunkEntry Null;
-
-	FIoHash	Hash;
-	uint32	RawSize = 0;
-	uint32	EncodedSize = 0;
-	uint32	BlockOffset = ~uint32(0);
-	uint32	BlockCount = 0;
-	uint8	CompressionFormatIndex = 0;
-
-	uint32	GetDiskSize() const { return Align(EncodedSize, FAES::AESBlockSize); }
-};
-static_assert(sizeof(FOnDemandChunkEntry) == 40);
-
-///////////////////////////////////////////////////////////////////////////////
-struct FOnDemandTagSet
-{
-	FString			Tag;
-	TArray<uint32>	PackageIndicies;
-};
+using FOnDemandChunkEntry				= UE::IoStore::Serialization::V1::FOnDemandChunkEntry;
+using FOnDemandTagSet					= UE::IoStore::Serialization::V1::FOnDemandTagSetEntry;
+using FOnDemandTocStorage				= UE::IoStore::Serialization::FOnDemandTocStorage;
+using FOnDemandContainerTocHeaderView	= UE::IoStore::Serialization::V1::FOnDemandContainerTocHeaderView;
 
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandChunkEntryReferences
@@ -94,7 +78,10 @@ struct FOnDemandContainerChunkEntryReferences
 struct FOnDemandContainer
 {
 	FString									UniqueName() const;
-
+	inline FString							Name() const;
+	FIoContainerId							ContainerId() const { return HeaderView.ContainerId(); }
+	const FGuid&							EncryptionKeyGuid() const { return HeaderView.EncryptionKeyGuid(); }
+	uint32									BlockSize() const { return HeaderView.BlockSize(); }
 	inline int32							GetNumChunks() const;
 	inline int32							FindChunkEntryIndex(const FIoChunkId& ChunkId) const;
 	inline const FOnDemandChunkEntry*		FindChunkEntry(const FIoChunkId& ChunkId, int32* OutIndex = nullptr) const;
@@ -107,26 +94,30 @@ struct FOnDemandContainer
 	bool									HasAllFlags(EOnDemandContainerFlags Contains) const { return EnumHasAllFlags(Flags, Contains); }
 
 	FAES::FAESKey							EncryptionKey;
+	FOnDemandTocStorage						Storage;
+	FOnDemandContainerTocHeaderView			HeaderView;
+	FIoBuffer								ContainerHeaderChunk;
 	FSharedContainerHeader					Header;
 	FIASHostGroup							HostGroup;
-	FString									EncryptionKeyGuid;
-	FString									Name;
 	FString									MountId;
-	FAnsiString								ChunksDirectory;
-	TArray<FName>							CompressionFormats;
-	TArray<uint32>							BlockSizes;
-	TArray<FIoBlockHash>					BlockHashes;
-	TArray<FOnDemandTagSet>					TagSets;
-	TUniquePtr<uint8[]>						ChunkEntryData;
-	TArrayView<FIoChunkId>					ChunkIds;
-	TArrayView<FOnDemandChunkEntry> 		ChunkEntries;
+	TConstArrayView<FIoChunkId>				ChunkIds;
+	TConstArrayView<FOnDemandChunkEntry> 	ChunkEntries;
+	TConstArrayView<uint32>					BlockSizes;
+	TConstArrayView<FIoBlockHash>			BlockHashes;
+	TConstArrayView<FOnDemandTagSet>		TagSets;
+	TConstArrayView<uint32>					TagSetIndices;
 	TArray<FOnDemandChunkEntryReferences>	ChunkEntryReferences;
 	FIoRelativeUrl							RelativeUrl;
-	FIoContainerId							ContainerId;
-	uint32									BlockSize = 0;
+	FName									CompressionFormat;
 	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
 	EOnDemandContainerFlags 				Flags = EOnDemandContainerFlags::None;
 };
+
+///////////////////////////////////////////////////////////////////////////////
+inline FString FOnDemandContainer::Name() const
+{
+	return FString(HeaderView.ContainerName());
+}
 
 int32 FOnDemandContainer::GetNumChunks() const
 {
@@ -213,7 +204,7 @@ FAnsiString FOnDemandContainer::GetTestUrl()
 	HashString << ChunkEntries[0].Hash;
 
 	TAnsiStringBuilder<256> Url;
-	Url << "/" << ChunksDirectory
+	Url << "/" << RelativeUrl.GetView()
 		<< "/" << HashString.ToView().Left(2)
 		<< "/" << HashString << ANSITEXTVIEW(".iochunk");
 
@@ -223,34 +214,23 @@ FAnsiString FOnDemandContainer::GetTestUrl()
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandChunkInfo
 {
-	FOnDemandChunkInfo()
-		: Entry(FOnDemandChunkEntry::Null)
-	{ }
-
-	FOnDemandChunkInfo(const FOnDemandChunkInfo& Other)
-		: SharedContainer(Other.SharedContainer)
-		, Entry(Other.Entry)
-	{
-
-	}
-
-	FOnDemandChunkInfo(FOnDemandChunkInfo&& Other)
-		: SharedContainer(MoveTemp(Other.SharedContainer))
-		, Entry(Other.Entry)
-	{
-
-	}
-
+											FOnDemandChunkInfo() = default;
+											FOnDemandChunkInfo(const FOnDemandChunkInfo& Other)
+												: SharedContainer(Other.SharedContainer)
+												, Entry(Other.Entry) { }
+											FOnDemandChunkInfo(FOnDemandChunkInfo&& Other)
+												: SharedContainer(MoveTemp(Other.SharedContainer))
+												, Entry(Other.Entry) { }
 
 	const									FIoHash& Hash() const { return Entry.Hash; }
 	uint32									RawSize() const { return Entry.RawSize; }
 	uint32									EncodedSize() const { return Entry.EncodedSize; }
-	uint32									BlockSize() const { return SharedContainer->BlockSize; }
-	FName									CompressionFormat() const { return SharedContainer->CompressionFormats[Entry.CompressionFormatIndex]; }
+	uint32									DiskSize() const { return Entry.GetDiskSize(); }
+	uint32									BlockSize() const { return SharedContainer->BlockSize(); }
+	FName									CompressionFormat() const { return SharedContainer->CompressionFormat; }
 	FMemoryView								EncryptionKey() const { return FMemoryView(SharedContainer->EncryptionKey.Key, FAES::FAESKey::KeySize); }
 	inline TConstArrayView<uint32>			Blocks() const;
 	inline TConstArrayView<FIoBlockHash>	BlockHashes() const;
-	FAnsiStringView							ChunksDirectory() const { return SharedContainer->ChunksDirectory; }
 	FIoRelativeUrl							RelativeUrl() const { return SharedContainer->RelativeUrl; }
 	const FOnDemandChunkEntry&				ChunkEntry() const { return Entry; }
 	inline const FIASHostGroup&				HostGroup() const;
@@ -261,7 +241,7 @@ struct FOnDemandChunkInfo
 	
 	inline static FOnDemandChunkInfo		Find(FSharedOnDemandContainer Container, const FIoChunkId& ChunkId);
 
-	inline void								GetUrl(FAnsiStringBuilderBase& Url) const;
+	static const FOnDemandChunkEntry		NullEntry;
 
 private:
 	friend class FOnDemandIoStore;
@@ -273,19 +253,25 @@ private:
 	{ }
 
 	FSharedOnDemandContainer	SharedContainer;
-	const FOnDemandChunkEntry&	Entry;
+	const FOnDemandChunkEntry&	Entry = NullEntry;
 };
 
 TConstArrayView<uint32> FOnDemandChunkInfo::Blocks() const
 {
-	return TConstArrayView<uint32>(SharedContainer->BlockSizes.GetData() + Entry.BlockOffset, Entry.BlockCount);
+	// When the chunk entry has a single compression block the block size is inlined into the block info as the first 4 bytes
+	return Entry.BlockInfo.Count() > 1
+		? TConstArrayView<uint32>(SharedContainer->BlockSizes.GetData() + Entry.BlockInfo.Offset(), Entry.BlockInfo.Count())
+		: TConstArrayView<uint32>(Entry.BlockInfo.Data(), 1);
 }
 
 TConstArrayView<FIoBlockHash> FOnDemandChunkInfo::BlockHashes() const
 {
+	// When the chunk entry has a single compression block the block hash is inlined into the block info as the second 4 bytes
 	return SharedContainer->BlockHashes.IsEmpty()
 		? TConstArrayView<FIoBlockHash>()
-		: TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + Entry.BlockOffset, Entry.BlockCount);
+		: Entry.BlockInfo.Count() > 1
+			? TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + Entry.BlockInfo.Offset(), Entry.BlockInfo.Count())
+			: TConstArrayView<uint32>(Entry.BlockInfo.Data() + 1, 1);
 }
 
 const FIASHostGroup& FOnDemandChunkInfo::HostGroup() const
@@ -302,17 +288,6 @@ FOnDemandChunkInfo FOnDemandChunkInfo::Find(FSharedOnDemandContainer Container, 
 	}
 
 	return FOnDemandChunkInfo();
-}
-
-void FOnDemandChunkInfo::GetUrl(FAnsiStringBuilderBase& Url) const
-{
-	TAnsiStringBuilder<41> HashString;
-	HashString << Hash();
-
-	Url.Reset();
-	Url << "/" << ChunksDirectory()
-		<< "/" << HashString.ToView().Left(2)
-		<< "/" << HashString << ANSITEXTVIEW(".iochunk");
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -420,13 +395,11 @@ private:
 	void								CompleteMountRequest(FMountRequest& MountRequest, FOnDemandMountResult&& MountResult);
 	void								OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey& Key);
 	void								OnHostGroupRegistered(const FName& HostGroup);
-	static void							CreateContainersFromToc(
-											FStringView MountId,
-											FStringView TocPath,
-											FOnDemandToc& Toc,
-											const TArray<FString>& ExistingContainers,
+	static FIoStatus					CreateContainersFromToc(
+											FOnDemandMountArgs& MountArgs,
+											TConstArrayView<FIoContainerId> Existing,
 											TArray<FSharedOnDemandContainer>& Out);
-	static FIoStatus						SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs);
+	static FIoStatus					SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs);
 
 #if !UE_BUILD_SHIPPING
 	TUniquePtr<FOnDemandDebugCommands>		DebugCommands;
@@ -441,7 +414,6 @@ private:
 	FDelegateHandle							OnMountPakHandle;
 	FDelegateHandle							OnServerPostForkHandle;
 	TArray<FSharedOnDemandContainer>		Containers;
-	TMap<FString, FIoBuffer>				PendingContainerHeaders;
 	mutable UE::FMutex						ContainerMutex;
 
 	TArray<FSharedMountRequest>				MountRequests;

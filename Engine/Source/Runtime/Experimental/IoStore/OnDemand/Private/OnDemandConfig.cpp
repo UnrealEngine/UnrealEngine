@@ -251,30 +251,6 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 #endif
 
 	FOnDemandIoStoreConfig OutConfig;
-#if !UE_BUILD_SHIPPING
-	FString UrlParam;
-	if (FParse::Value(CommandLine, TEXT("Ias.TocUrl="), UrlParam))
-	{
-		FStringView UrlView(UrlParam);
-		if (UrlView.StartsWith(TEXTVIEW("http://")) && UrlView.EndsWith(TEXTVIEW(".iochunktoc")))
-		{
-			int32 Delim = INDEX_NONE;
-			if (UrlView.RightChop(7).FindChar(TEXT('/'), Delim))
-			{
-				OutConfig.ServiceUrls.Add(FString(UrlView.Left(7 +  Delim)));
-				OutConfig.TocPath = UrlView.RightChop(OutConfig.ServiceUrls[0].Len() + 1);
-			}
-		}
-
-		if (OutConfig.IsValid() == false)
-		{
-			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Failed to parse '-Ias.TocUrl='");
-			return Status;
-		}
-
-		return OutConfig;
-	}
-#endif
 
 	// Check for global TOC
 	bool bGlobalToc = false;
