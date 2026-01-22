@@ -819,10 +819,19 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(InViews, RenderViews);
 
+	FRDGTextureRef DepthTargetTexture = SceneTextures.Depth.Target;
+
+#if WITH_EDITOR
+	if (ViewFamily.EngineShowFlags.Wireframe)
+	{
+		DepthTargetTexture = SceneTextures.EditorPrimitiveDepth;
+	}
+#endif
+
 	TRDGUniformBufferBinding<FMobileBasePassUniformParameters> LastViewMobileBasePassUB;
 	if (DepthPass.IsRasterStencilDitherEnabled())
 	{
-		AddDitheredStencilFillPass(GraphBuilder, InViews, SceneTextures.Depth.Target, DepthPass);
+		AddDitheredStencilFillPass(GraphBuilder, InViews, DepthTargetTexture, DepthPass);
 	}
 
 	for (FRenderViewContext& ViewContext : RenderViews)
@@ -846,8 +855,9 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Velocity, ERenderTargetLoadAction::EClear);
 		}
 		PassParameters->RenderTargets.DepthStencil = DepthPass.IsRasterStencilDitherEnabled() ?
-			FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite):
-			FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+			FDepthStencilBinding(DepthTargetTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite):
+			FDepthStencilBinding(DepthTargetTexture, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::DepthPrePass, EMobileSceneTextureSetupMode::None);
 		//if the scenecolor isn't multiview but the app is, need to render as a single-view multiview due to shaders
@@ -875,25 +885,25 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 			VelocityInstanceCullingDrawParams = View.ParallelMeshDrawCommandPasses[EMeshPass::DepthPass] ? &ParameterCollection->VelocityInstanceCullingDrawParams : &PassParameters->InstanceCullingDrawParams;
 			BuildMeshRenderingCommands(GraphBuilder, EMeshPass::Velocity, View, Scene->GPUScene, InstanceCullingManager, *VelocityInstanceCullingDrawParams);		}
 
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("FullDepthPrepass"),
-			PassParameters,
-			ERDGPassFlags::Raster,
-			[this, ParameterCollection, &View, VelocityInstanceCullingDrawParams](FRHICommandList& RHICmdList)
-			{
-				auto PassParameters = &ParameterCollection->PassParameters;
-				RenderPrePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams);
-				if (VelocityInstanceCullingDrawParams)
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("FullDepthPrepass"),
+				PassParameters,
+				ERDGPassFlags::Raster,
+				[this, ParameterCollection, &View, VelocityInstanceCullingDrawParams](FRHICommandList& RHICmdList)
 				{
-					RenderVelocityPass(RHICmdList, View, VelocityInstanceCullingDrawParams);
-				}
-			});
+					auto PassParameters = &ParameterCollection->PassParameters;
+					RenderPrePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams);
+					if (VelocityInstanceCullingDrawParams)
+					{
+						RenderVelocityPass(RHICmdList, View, VelocityInstanceCullingDrawParams);
+					}
+				});
 	}
 
 	// Dithered transition stencil mask clear, accounting for all active viewports
 	if (DepthPass.bDitheredLODTransitionsUseStencil)
 	{
-		AddDitheredStencilClearPass(GraphBuilder, SceneTextures.Depth.Target, ShaderPlatform, false);
+		AddDitheredStencilClearPass(GraphBuilder, DepthTargetTexture, ShaderPlatform, false);
 	}
 
 	FViewOcclusionQueriesPerView QueriesPerView;
@@ -911,7 +921,7 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 			FViewInfo& View = *ViewContext.ViewInfo;
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
-			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
+			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthTargetTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
 			PassParameters->View = View.GetShaderParameters();
 			PassParameters->MobileBasePass = LastViewMobileBasePassUB;
 			PassParameters->RenderTargets.NumOcclusionQueries = ComputeNumOcclusionQueriesToBatch();
