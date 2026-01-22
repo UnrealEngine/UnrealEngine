@@ -71359,7 +71359,6 @@
     <File Name="Engine/Content/Editor/Slate/Starship/LevelInstance/ColumnOverrideContainerHere.svg" Hash="2d93cbd9814db51be85f09259b70157cb5639829" />
     <File Name="Engine/Content/Editor/Slate/Starship/LevelInstance/ColumnOverrideContainerInside.svg" Hash="933154ef1cd9e6bb1d044434df7c7c87fc815011" />
     <File Name="Engine/Content/Editor/Slate/Starship/LevelInstance/ColumnOverrideHere.svg" Hash="e17b767d5f999c2117317ae91f38a2552ac619e5" />
-    <File Name="Engine/Content/Editor/Slate/Starship/ListView/PinnedItemShadow.png" Hash="f884ba8b7bc4f8e9b7b22bce1956a9aefd470964" />
     <File Name="Engine/Content/Editor/Slate/Starship/MainToolbar/AssetPlacementMode.svg" Hash="ac4025f160303cfe75c0d49f0344eb8b6a5ea37f" />
     <File Name="Engine/Content/Editor/Slate/Starship/MainToolbar/DebugAbortExecution.svg" Hash="f92545c65364160c1d7c04fd8ae67399bf04ba6b" />
     <File Name="Engine/Content/Editor/Slate/Starship/MainToolbar/DebugContinueExecution.svg" Hash="cf470b4f05454494cfb0d8b6720e562aa302278b" />
@@ -94948,6 +94947,7 @@
     <File Name="Engine/Content/Slate/Starship/CoreWidgets/SegmentedBox/left.svg" Hash="2aa5c1edd3b1c91e62786dc59f18fd1e4d5e32fe" />
     <File Name="Engine/Content/Slate/Starship/CoreWidgets/SegmentedBox/right.png" Hash="9ceca0959cd26bed33b4d6cfe9b4a70ad2745494" />
     <File Name="Engine/Content/Slate/Starship/CoreWidgets/SegmentedBox/right.svg" Hash="7df3beb929712ad467a284e5b55ba47881e3ce13" />
+    <File Name="Engine/Content/Slate/Starship/CoreWidgets/TableView/PinnedItemShadow.png" Hash="f884ba8b7bc4f8e9b7b22bce1956a9aefd470964" />
     <File Name="Engine/Content/Slate/Starship/CoreWidgets/TableView/sort-down-arrow.svg" Hash="8a04426589f7aaede153eeabf4c069bdeaa90bbf" />
     <File Name="Engine/Content/Slate/Starship/CoreWidgets/TableView/sort-down-arrows.svg" Hash="ba6a9801f0f7a188eb310b686a44e549337e6365" />
     <File Name="Engine/Content/Slate/Starship/CoreWidgets/TableView/sort-up-arrow.svg" Hash="1828e15c3cade9625491a23868b7c6f320188d61" />

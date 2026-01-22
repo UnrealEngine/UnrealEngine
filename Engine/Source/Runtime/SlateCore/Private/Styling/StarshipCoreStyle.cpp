@@ -2149,6 +2149,8 @@ void FStarshipCoreStyle::SetupTableViewStyles(TSharedRef<FStyle>& Style)
 
 	Style->Set("TableView.Row", DefaultTableRowStyle);
 
+	Style->Set("ListView.PinnedItemShadow", new IMAGE_BRUSH("Starship/CoreWidgets/TableView/PinnedItemShadow", FVector2f(16.f, 8.f)));
+
 
 	const FTableRowStyle SimpleTableRowStyle = FTableRowStyle()
 		.SetEvenRowBackgroundBrush(FSlateNoResource())
