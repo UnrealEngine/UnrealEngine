@@ -8,7 +8,7 @@ public class TP_SIM_BlankEditorTarget : TargetRules
 	public TP_SIM_BlankEditorTarget( TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Editor;
-		DefaultBuildSettings = BuildSettingsVersion.V6;
+		DefaultBuildSettings = BuildSettingsVersion.V7;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
 		ExtraModuleNames.AddRange( new string[] { "TP_SIM_Blank" } );
 	}

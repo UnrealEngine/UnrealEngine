@@ -8,7 +8,7 @@ public class TP_ThirdPersonEditorTarget : TargetRules
 	public TP_ThirdPersonEditorTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Editor;
-		DefaultBuildSettings = BuildSettingsVersion.V6;
+		DefaultBuildSettings = BuildSettingsVersion.V7;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
 		ExtraModuleNames.Add("TP_ThirdPerson");
 	}
