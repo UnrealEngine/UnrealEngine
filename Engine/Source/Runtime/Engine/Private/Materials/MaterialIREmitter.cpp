@@ -4562,6 +4562,27 @@ FValueRef FEmitter::SubstrateAddParameterBlending(FValueRef A, FValueRef B, FVal
 	return EmitPrototype(*this, Prototype);
 }
 
+FValueRef FEmitter::SubstrateSelectParameterBlending(FValueRef A, FValueRef B, FValueRef SelectValue, FValueRef SharedLocalBasisIndexMacro)
+{
+	FSubstrateSelect Prototype = MakePrototype<FSubstrateSelect>(FType::MakeSubstrateData());
+	Prototype.A = A;
+	Prototype.B = B;
+	Prototype.SelectValue = SelectValue;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = nullptr;
+	Prototype.MaxDistanceFromLeaves = nullptr;
+
+	// ParameterBlending = 1
+	Prototype.SharedLocalBasisIndexMacro = SharedLocalBasisIndexMacro;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = true;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
 EShaderPlatform FEmitter::GetShaderPlatform() const
 {
 	return Module->GetShaderPlatform();

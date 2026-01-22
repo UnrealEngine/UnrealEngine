@@ -307,6 +307,7 @@ static bool IsFoldable(const MIR::FInstruction* Instr, int32 EntryPointIndex)
 		case MIR::VK_SubstrateVerticalLayering:
 		case MIR::VK_SubstrateCoverageWeight:
 		case MIR::VK_SubstrateAdd:
+		case MIR::VK_SubstrateSelect:
 		case MIR::VK_SubstratePromoteToOperator:
 		case MIR::VK_SubstrateSlab:
 		case MIR::VK_SubstrateShadingModels:
@@ -546,6 +547,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_SubstrateVerticalLayering: LowerSubstrateVerticalLayering(static_cast<const MIR::FSubstrateVerticalLayering*>(Instr)); break;
 			case MIR::VK_SubstrateCoverageWeight: LowerSubstrateCoverageWeight(static_cast<const MIR::FSubstrateCoverageWeight*>(Instr)); break;
 			case MIR::VK_SubstrateAdd: LowerSubstrateAdd(static_cast<const MIR::FSubstrateAdd*>(Instr)); break;
+			case MIR::VK_SubstrateSelect: LowerSubstrateSelect(static_cast<const MIR::FSubstrateSelect*>(Instr)); break;
 			case MIR::VK_SubstratePromoteToOperator: LowerSubstratePromoteToOperator(static_cast<const MIR::FSubstratePromoteToOperator*>(Instr)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
@@ -2210,6 +2212,25 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			Printer << LowerValue(SubstrateParameter->OperatorIndex) << TEXTVIEW(",");
 			Printer << LowerValue(SubstrateParameter->MaxDistanceFromLeaves);
 			Printer << EndArgs;
+		}
+	}
+
+	void LowerSubstrateSelect(const MIR::FSubstrateSelect* SubstrateParameter)
+	{
+		if (SubstrateParameter->bParameterBlendingEnabled)
+		{
+			Printer << TEXTVIEW("SubstrateSelectParameterBlending");
+			Printer << BeginArgs;
+			Printer << LowerValue(SubstrateParameter->A) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->B) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->SelectValue) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->SharedLocalBasisIndexMacro) << TEXTVIEW(",");
+			Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
+			Printer << EndArgs;
+		}
+		else
+		{
+			Printer << TEXTVIEW("SubstrateSelect - Parameter Blending is required for the select node.");
 		}
 	}
 

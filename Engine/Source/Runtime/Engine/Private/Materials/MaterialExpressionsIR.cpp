@@ -6029,6 +6029,135 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 	}
 }
 
+void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
+{
+	if (!A.GetTracedInput().Expression)
+	{
+		return Em.Errorf(TEXT("Missing A input"));
+	}
+	if (!B.GetTracedInput().Expression)
+	{
+		return Em.Errorf(TEXT("Missing B input"));
+	}
+
+	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
+	if (SubstrateOperator.bUseParameterBlending)
+	{
+		// Note: we no longer do SubstrateTreeStackPush/Pop since the path guid is regenerated for every substrate node from BuildTopMaterialExpression.
+		FValueRef BArg = Em.TryInput(&B);
+		FValueRef AArg = Em.TryInput(&A);
+
+		if (!AArg.IsValid())
+		{
+			return Em.Errorf(TEXT("A input graphs could not be evaluated for parameter blending."));
+		}
+		if (!BArg.IsValid())
+		{
+			return Em.Errorf(TEXT("B input graphs could not be evaluated for parameter blending."));
+		}
+
+		// if SelectValue is not pluggedin, need to be 0. Otherwise it must be a float value.
+		FValueRef SelectValueArg = CompileWithDefaultFloat1(Em, SelectValue, 0.0f);
+
+		FValueRef ThresholdArg = Em.ConstantFloat(Threshold);
+		FValueRef FinalSelectValueArg = Em.InlineHLSL(
+			MIR::FType::MakeScalar(MIR::EScalarKind::Float),
+			TEXTVIEW("($0 <= $1 ? 0.0f : 1.0f)"),
+			{ SelectValueArg, ThresholdArg });
+
+		if (!AArg.IsValid() || !BArg.IsValid() || !ThresholdArg.IsValid())
+		{
+			return Em.Errorf(TEXT("Invalid Select operator A, B or Threshold input."));
+		}
+
+		auto SubstrateSelectNormal = [&](FValueRef NormalA, FValueRef NormalB)
+			{
+				return Em.InlineHLSL(
+					MIR::FType::MakeFloatVector(3),
+					TEXTVIEW("($0 <= $1 ? $2 : $3)"),
+					{ SelectValueArg, ThresholdArg, NormalA, NormalB });
+			};
+
+		FSubstrateOperator* BBSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
+		FSubstrateOperator* ABSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.RightIndex);
+		if (!BBSDFOperator || !ABSDFOperator)
+		{
+			return Em.Errorf(TEXT("Missing input on Select node."));
+		}
+
+		FSubstrateRegisteredSharedLocalBasisSearchResult ABasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		FSubstrateRegisteredSharedLocalBasisSearchResult BBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+
+		if (!ABasis.bFound || !BBasis.bFound)
+		{
+			Em.Errorf(TEXT("A & B shared local basis could not be found."));
+			return;
+		}
+
+		// Compute the new Normal and Tangent resulting from the blending using code chunk
+		FValueRef NewNormalArg = SubstrateSelectNormal(BBasis.BasisInfo.NormalArg, ABasis.BasisInfo.NormalArg);
+
+		// The tangent is optional so we treat it differently if INDEX_NONE is specified
+		FValueRef NewTangentArg;
+		if (ABasis.BasisInfo.TangentArg && BBasis.BasisInfo.TangentArg)
+		{
+			NewTangentArg = SubstrateSelectNormal(BBasis.BasisInfo.TangentArg, ABasis.BasisInfo.TangentArg);
+		}
+		else if (ABasis.BasisInfo.TangentArg)
+		{
+			NewTangentArg = ABasis.BasisInfo.TangentArg;
+		}
+		else if (BBasis.BasisInfo.TangentArg)
+		{
+			NewTangentArg = BBasis.BasisInfo.TangentArg;
+		}
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+
+		FString SharedLocalBasisName = GetSubstrateSharedLocalBasisIndexMacroInner(NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
+		FValueRef SharedLocalBasisIndexMacroArg = Em.InlineHLSL(MIR::FType::MakeIntScalar(), *SharedLocalBasisName);
+
+		const FSubstrateOperator* PromoteToOperator = SubstrateOperator.bRootOfParameterBlendingSubTree ? &SubstrateOperator : nullptr;
+		if (PromoteToOperator)
+		{
+			check(PromoteToOperator->Index != INDEX_NONE);
+			check(PromoteToOperator->BSDFIndex != INDEX_NONE);
+
+			FValueRef SelectedSlab = Em.SubstrateSelectParameterBlending(
+				AArg,
+				BArg,
+				FinalSelectValueArg,
+				SharedLocalBasisIndexMacroArg);
+
+			FValueRef PromotedSlab = Em.SubstratePromoteToOperator(
+				SelectedSlab,
+				Em.ConstantInt(PromoteToOperator->Index),
+				Em.ConstantInt(PromoteToOperator->BSDFIndex),
+				Em.ConstantInt(PromoteToOperator->LayerDepth),
+				Em.ConstantInt(PromoteToOperator->bIsBottom ? 1 : 0));
+
+			Em.Output(0, PromotedSlab);
+		}
+		else
+		{
+			FValueRef SelectedSlab = Em.SubstrateSelectParameterBlending(
+				AArg,
+				BArg,
+				FinalSelectValueArg,
+				SharedLocalBasisIndexMacroArg);
+
+			Em.Output(0, SelectedSlab);
+		}
+
+		// Propagate the parameter blended normal
+		SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
+	}
+	else
+	{
+		return Em.Errorf(TEXT("The Select node can only use parameter blending to only select between one of two BSDF."));
+	}
+}
+
 void UMaterialExpressionSubstrateTransmittanceToMFP::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();

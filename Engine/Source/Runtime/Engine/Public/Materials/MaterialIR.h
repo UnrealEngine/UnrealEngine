@@ -132,6 +132,7 @@ enum EValueKind
 	VK_SubstrateVerticalLayering,
 	VK_SubstrateCoverageWeight,
 	VK_SubstrateAdd,
+	VK_SubstrateSelect,
 	VK_SubstratePromoteToOperator,
 	VK_StageSwitch,
 	VK_HardwarePartialDerivative,
@@ -921,6 +922,24 @@ struct FSubstrateAdd : TInstruction<VK_SubstrateAdd, 8>
 	FValue* SharedLocalBasisIndexMacro;
 	FValue* ANoV;
 	FValue* BNoV;
+
+	// Settings
+	bool bParameterBlendingEnabled;
+	bool bFullySimplifiedInstruction;
+};
+
+struct FSubstrateSelect : TInstruction<VK_SubstrateSelect, 6>
+{
+	FValue* A;
+	FValue* B;
+	FValue* SelectValue;
+
+	// ParameterBlending = 0
+	FValue* OperatorIndex;
+	FValue* MaxDistanceFromLeaves;
+
+	// ParameterBlending = 1
+	FValue* SharedLocalBasisIndexMacro;
 
 	// Settings
 	bool bParameterBlendingEnabled;
