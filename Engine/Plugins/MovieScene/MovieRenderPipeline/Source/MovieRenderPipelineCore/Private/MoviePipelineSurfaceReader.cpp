@@ -216,7 +216,7 @@ void FMoviePipelineSurfaceReader::CopyReadbackTexture_RenderThread(FRHICommandLi
 		// line by line.
 		if (ExpectedSizeX == ActualSizeX && ExpectedSizeY == ActualSizeY)
 		{
-			FMemory::BigBlockMemcpy(TypeErasedPixels, ColorDataBuffer, (ExpectedSizeX * ExpectedSizeY) * SizeOfColor);
+			FMemory::BigBlockMemcpy(TypeErasedPixels, ColorDataBuffer, (int64)ExpectedSizeX * (int64)ExpectedSizeY * SizeOfColor);
 		}
 		else
 		{
