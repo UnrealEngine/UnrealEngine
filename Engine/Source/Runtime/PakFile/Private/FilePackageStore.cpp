@@ -444,7 +444,7 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 
 void FFilePackageStoreBackend::Mount(FIoContainerHeader* ContainerHeader, uint32 Order)
 {
-	LLM_SCOPE(ELLMTag::AsyncLoading);
+	LLM_SCOPE_BYNAME(TEXT("Filesystem/FilePackageStore"));
 	FWriteScopeLock _(EntriesLock);
 	MountedContainers.Add({ ContainerHeader, Order, NextSequence++ });
 	// Update() relies on stable sorting to efficiently drop unmounted package -> entry ranges, see OldIt
@@ -660,7 +660,7 @@ struct FFilePackageStoreEntryRef
 
 void FFilePackageStoreBackend::Update()
 {
-	LLM_SCOPE(ELLMTag::AsyncLoading);
+	LLM_SCOPE_BYNAME(TEXT("Filesystem/FilePackageStore"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateFilePackageStore);
 
 	FScopeLock Lock(&UpdateLock);

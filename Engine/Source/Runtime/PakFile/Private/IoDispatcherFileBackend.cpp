@@ -886,7 +886,7 @@ TUniquePtr<IMappedFileHandle> FFileIoStoreReader::GetMappedContainerFileHandle(u
 
 TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader(bool bReadSoftRefs) const
 {
-	LLM_SCOPE(ELLMTag::AsyncLoading);
+	LLM_SCOPE_BYNAME(TEXT("Filesystem/FileIOStore"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(ReadContainerHeader);
 	FIoChunkId HeaderChunkId = CreateIoChunkId(ContainerId.Value(), 0, EIoChunkType::ContainerHeader);
 	const FIoOffsetAndLength* OffsetAndLength = FindChunkInternal(HeaderChunkId);

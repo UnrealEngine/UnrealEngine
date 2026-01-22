@@ -181,7 +181,7 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 	bool bReadSoftRefs,
 	FIoContainerHeader& OutContainerHeader)
 {
-	LLM_SCOPE(ELLMTag::AsyncLoading);
+	LLM_SCOPE_BYNAME(TEXT("Filesystem/IODispatcher"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(ReadContainerHeader);
 
 	FString BaseFilePath = FString(FPathViews::GetBaseFilenameWithPath(Filename));
