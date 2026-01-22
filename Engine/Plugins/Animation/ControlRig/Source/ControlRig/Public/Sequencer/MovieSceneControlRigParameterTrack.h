@@ -18,6 +18,7 @@
 
 struct FEndLoadPackageContext;
 struct FRigControlElement;
+struct FMovieSceneEvaluationTrack;
 
 USTRUCT()
 struct FControlRotationOrder
@@ -277,17 +278,39 @@ public:
 public:
 	CONTROLRIG_API UControlRig* GetGameWorldControlRig(UWorld* InWorld);
 	bool IsAGameInstance(const UControlRig* InControlRig, const bool bCheckValidWorld = false) const;
+	
+	CONTROLRIG_API const TUniquePtr<FMovieSceneEvaluationTrack>& GetLegacyEvaluationTrack() const;
     
 private:
 	/** copy of the controlled control rig that we use in the game world so editor control rig doesn't conflict*/
 	UPROPERTY(transient)
 	TMap<TWeakObjectPtr<UWorld>,TObjectPtr<UControlRig>> GameWorldControlRigs;
 
+	// Cached FMovieSceneEvaluationTrack used to speed up legacy evaluation
+	int32 LegacyEvaluationTrackCount = 0;
+	TUniquePtr<FMovieSceneEvaluationTrack> LegacyEvaluationTrack; 
 
 	friend struct FControlRigParameterTrackSectionToKeyRestore;
+	friend struct FScopedLegacyEvaluationTrack;
 };
 
-//override the section to key, section to key per control, temporarilly
+/**
+ * FScopedLegacyEvaluationTrack allows FMovieSceneEvaluationTrack to be cached when bulk-adding keyframes which significantly improves performance.
+ * Note that this code can be called multiple times for the same track but is not thread-safe as is.
+ */
+
+struct FScopedLegacyEvaluationTrack
+{
+	FScopedLegacyEvaluationTrack(UMovieSceneControlRigParameterTrack* InTrack);
+	CONTROLRIG_API FScopedLegacyEvaluationTrack(const UMovieSceneSection* InSection);
+	CONTROLRIG_API ~FScopedLegacyEvaluationTrack();
+private:
+	UE_NONCOPYABLE(FScopedLegacyEvaluationTrack);
+	TWeakObjectPtr<UMovieSceneControlRigParameterTrack> WeakTrack;
+	bool bCacheTemplate = false;
+};
+
+//override the section to key, section to key per control, temporarily
 struct FControlRigParameterTrackSectionToKeyRestore
 {
 	FControlRigParameterTrackSectionToKeyRestore(UMovieSceneControlRigParameterTrack* InTrack, UMovieSceneSection* NewSectionToKey, TMap<FName, TWeakObjectPtr<UMovieSceneSection>>& NewSectionToKeyPerControl)

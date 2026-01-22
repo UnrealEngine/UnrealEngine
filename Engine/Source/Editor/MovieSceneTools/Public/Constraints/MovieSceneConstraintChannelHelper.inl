@@ -616,9 +616,23 @@ void SetTangentsAtThisTime(int32 ChannelIndex,
 	const TArray<FMovieSceneTangentData>& InTangents)
 {
 	using ChannelValueType = typename ChannelType::ChannelValueType;
-
+	
+	if (!Section)
+	{
+		return;
+	}
+	
+	if (!InTangents.IsValidIndex(NumChannels-1))
+	{
+		return;
+	}
+	
 	const TArrayView<ChannelType*> Channels = Section->GetChannelProxy().GetChannels<ChannelType>();
-
+	if (!Channels.IsValidIndex(ChannelIndex) || !Channels.IsValidIndex(ChannelIndex+NumChannels-1))
+	{
+		return;
+	}
+		
 	for (int32 Index = 0; Index < NumChannels; ++Index, ++ChannelIndex)
 	{
 		TMovieSceneChannelData<ChannelValueType> ChannelInterface = Channels[ChannelIndex]->GetData();

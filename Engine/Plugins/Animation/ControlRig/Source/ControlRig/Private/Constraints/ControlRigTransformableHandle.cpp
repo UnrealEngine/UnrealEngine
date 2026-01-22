@@ -12,9 +12,10 @@
 #include "ModularRig.h"
 #include "Transform/TransformableHandleUtils.h"
 #include "Rigs/RigHierarchyElements.h"
-#include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Sequencer/ControlRigSequencerHelpers.h"
+#include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigTransformableHandle)
@@ -869,7 +870,7 @@ bool UTransformableControlHandle::AddTransformKeys(const TArray<FFrameNumber>& I
 	const TArray<FTransform>& InTransforms,
 	const EMovieSceneTransformChannel& InChannels,
 	const FFrameRate& InTickResolution,
-	UMovieSceneSection*,
+	UMovieSceneSection* InSection,
 	const bool bLocal) const
 {
 	if (!ControlRig.IsValid() || ControlName == NAME_None || !ControlRig->GetHierarchy())
@@ -928,6 +929,8 @@ bool UTransformableControlHandle::AddTransformKeys(const TArray<FFrameNumber>& I
 
 	FRigControlModifiedContext KeyframeContext;
 	KeyframeContext.KeyMask = static_cast<uint32>(InChannels);
+	
+	const FScopedLegacyEvaluationTrack ScopedLegacyEvaluationTrack(InSection);
 	
 	if (bUpdateDefault)
 	{

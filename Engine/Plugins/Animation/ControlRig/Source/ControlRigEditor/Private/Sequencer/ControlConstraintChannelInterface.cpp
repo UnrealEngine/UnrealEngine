@@ -233,12 +233,12 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 			const EMovieSceneTransformChannel ChannelsToKey =InConstraint->GetChannelsToKey();
 			
 			// add child's transform key at Time-1 to keep animation
-			if (bNeedsCompensation && !bInfiniteInput)
+			if (bNeedsCompensation && !bInfiniteInput && !ChildLocals.IsEmpty())
 			{
 				const FFrameNumber TimeMinusOne(*Time - 1);
 
 				ControlHandle->AddTransformKeys({ TimeMinusOne },
-					{ ChildLocals[0] }, ChannelsToKey, TickResolution, nullptr,true);
+					{ ChildLocals[0] }, ChannelsToKey, TickResolution, ConstraintSection, true);
 
 				// set tangents at Time-1
 				if (NumChannels > 0) //-V547
@@ -278,7 +278,7 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 
 				// add keys
 				constexpr bool bLocal = true;
-				ControlHandle->AddTransformKeys(FramesToCompensate, ChildLocals, ChannelsToKey, TickResolution, nullptr, bLocal);
+				ControlHandle->AddTransformKeys(FramesToCompensate, ChildLocals, ChannelsToKey, TickResolution, ConstraintSection, bLocal);
 
 				// update default if needed
 				if (bUpdateDefault)
@@ -344,7 +344,8 @@ void FControlConstraintChannelInterface::AddHandleTransformKeys(
 
 	const UTransformableControlHandle* Handle = static_cast<const UTransformableControlHandle*>(InHandle);
 	const UMovieScene* MovieScene = InSequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-	UMovieSceneSection* Section = nullptr; //control rig doesn't need section it instead
+	UMovieSceneSection* Section = GetHandleSection(InHandle, InSequencer);
+	
 	Handle->AddTransformKeys(InFrames, InLocalTransforms, InChannels, MovieScene->GetTickResolution(), Section, true);
 }
 

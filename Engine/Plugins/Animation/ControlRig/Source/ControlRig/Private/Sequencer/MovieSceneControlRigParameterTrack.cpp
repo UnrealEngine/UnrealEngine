@@ -47,6 +47,14 @@ namespace UE::MovieScene
 		TEXT("(Default: true) Specifies whether control rig tracks compile their legacy template as a back up. When disabled, ControlRig.UseLegacySequencerTemplate has no effect."),
 		ECVF_Default
 	);
+	
+	bool GUseScopedLegacyControlRigTemplate = false;
+	FAutoConsoleVariableRef CVarUseScopedLegacyControlRigTemplate(
+		TEXT("ControlRig.UseScopedLegacySequencerTemplate"),
+		GUseScopedLegacyControlRigTemplate,
+		TEXT("(Default: false) Specifies whether to use scoped legacy template evaluation for control rig tracks in Sequencer."),
+		ECVF_Default
+	);
 
 } // namespace UE::MovieScene
 
@@ -1597,6 +1605,52 @@ TArray<FRigControlFBXNodeAndChannels>* UMovieSceneControlRigParameterTrack::GetN
 #endif
 }
 
+const TUniquePtr<FMovieSceneEvaluationTrack>& UMovieSceneControlRigParameterTrack::GetLegacyEvaluationTrack() const
+{
+	return LegacyEvaluationTrack;
+}
+
+FScopedLegacyEvaluationTrack::FScopedLegacyEvaluationTrack(UMovieSceneControlRigParameterTrack* InTrack)
+	: WeakTrack(InTrack)
+	, bCacheTemplate(UE::MovieScene::GUseScopedLegacyControlRigTemplate && UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
+{
+	if (InTrack && bCacheTemplate)
+	{
+		if (InTrack->LegacyEvaluationTrackCount == 0)
+		{
+			ensure(!InTrack->LegacyEvaluationTrack.IsValid());
+			FMovieSceneEvaluationTrack EvaluationTrack = InTrack->GenerateTrackTemplate(InTrack);
+			InTrack->LegacyEvaluationTrack = MakeUnique<FMovieSceneEvaluationTrack>(MoveTemp(EvaluationTrack));
+		}
+		else
+		{
+			ensure(InTrack->LegacyEvaluationTrack.IsValid());
+		}
+		InTrack->LegacyEvaluationTrackCount++;
+	}
+}
+
+FScopedLegacyEvaluationTrack::FScopedLegacyEvaluationTrack(const UMovieSceneSection* InSection)
+	: FScopedLegacyEvaluationTrack(InSection ? Cast<UMovieSceneControlRigParameterTrack>(InSection->GetOuter()) : nullptr)
+{}
+
+FScopedLegacyEvaluationTrack::~FScopedLegacyEvaluationTrack()
+{
+	if (UMovieSceneControlRigParameterTrack* Track = WeakTrack.Get())
+	{
+		ensure(bCacheTemplate == (UE::MovieScene::GUseScopedLegacyControlRigTemplate && UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate()));
+		
+		if (bCacheTemplate)
+		{
+			Track->LegacyEvaluationTrackCount--;
+			ensure(Track->LegacyEvaluationTrackCount >= 0);
+			if (Track->LegacyEvaluationTrackCount == 0)
+			{
+				Track->LegacyEvaluationTrack.Reset();
+			}
+		}
+	}
+}
 
 #undef LOCTEXT_NAMESPACE
 

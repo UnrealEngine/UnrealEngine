@@ -535,42 +535,45 @@ FKeyHandle FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(
 		// effectively switch to new space
 		ControlRig->SwitchToParent(ControlKey, SpaceKey, false, true);
 		// add new keys in the new space context
-		int32 FramesIndex = 0;
-		for (const FFrameNumber& Frame : Frames)
 		{
-			FFrameTime GlobalTime(Frame);
-			GlobalTime = LocalToRootTransform.TryTransformTime(GlobalTime).Get(GlobalTime);
-
-			EvaluateSequencer(GlobalTime);
-
-			ControlRig->Evaluate_AnyThread();
-
-			Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Frame));
-			ControlRig->SetControlGlobalTransform(ControlKey.Name, ControlWorldTransforms[FramesIndex], true, Context, bNoUndo, bNoPython, bFixEulerFlips);
-
-			if (ControlRig->IsAdditive())
-			{
-				// We need to evaluate in order to trigger a notification
-				ControlRig->Evaluate_AnyThread();
-			}
+			const FScopedLegacyEvaluationTrack ScopedLegacyEvaluationTrack(ControlRigSection);
 			
-			//need to do this after eval
-			FChannelMapInfo* pChannelIndex = nullptr;
-			FRigControlElement* ControlElement = nullptr;
-			int32 NumChannels = 0;
-			int32 ChannelIndex = 0;
-			Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, ControlRigSection, ControlKey.Name);
-
-			// need to update the tangents here to keep the leaving animation
-			if (NumChannels > 0 && bSetPreviousKey && FramesIndex == 0)
+			int32 FramesIndex = 0;
+			for (const FFrameNumber& Frame : Frames)
 			{
-				if (ControlRigSection && NumChannels > 0)
-				{
-					SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, ControlRigSection, GlobalTime.GetFrame(), Tangents);
-				}
-			}
+				FFrameTime GlobalTime(Frame);
+				GlobalTime = LocalToRootTransform.TryTransformTime(GlobalTime).Get(GlobalTime);
 
-			FramesIndex++;
+				EvaluateSequencer(GlobalTime);
+
+				ControlRig->Evaluate_AnyThread();
+
+				Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Frame));
+				ControlRig->SetControlGlobalTransform(ControlKey.Name, ControlWorldTransforms[FramesIndex], true, Context, bNoUndo, bNoPython, bFixEulerFlips);
+
+				if (ControlRig->IsAdditive())
+				{
+					// We need to evaluate in order to trigger a notification
+					ControlRig->Evaluate_AnyThread();
+				}
+			
+				// need to update the tangents here to keep the leaving animation
+				if (ControlRigSection && FramesIndex == 0)
+				{
+					//need to do this after eval
+					FChannelMapInfo* pChannelIndex = nullptr;
+					FRigControlElement* ControlElement = nullptr;
+					int32 NumChannels = 0, ChannelIndex = 0;
+					Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, ControlRigSection, ControlKey.Name);
+					
+					if (NumChannels > 0)
+					{
+						SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, ControlRigSection, GlobalTime.GetFrame(), Tangents);
+					}
+				}
+
+				FramesIndex++;
+			}
 		}
 		Channel->FindSpaceIntervals();
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);

@@ -4982,14 +4982,23 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 
 	if (UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
 	{
-		FMovieSceneEvaluationTrack EvalTrack = CastChecked<UMovieSceneControlRigParameterTrack>(Track)->GenerateTrackTemplate(Track);
+		UMovieSceneControlRigParameterTrack* ControlRigParameterTrack = CastChecked<UMovieSceneControlRigParameterTrack>(Track);
+		
 		FMovieSceneInterrogationData InterrogationData;
 		Sequencer->GetEvaluationTemplate().CopyActuators(InterrogationData.GetAccumulator());
 		//use the EvaluateTime to do the evaluation, may be different than the actually time we key
 		FMovieSceneContext Context(FMovieSceneEvaluationRange(EvaluateTime, TickResolution));
-		EvalTrack.Interrogate(Context, InterrogationData, Object);
-		int32 ChannelIndex = 0;
-		FChannelMapInfo* pChannelIndex = nullptr;
+
+		const TUniquePtr<FMovieSceneEvaluationTrack>& MovieSceneEvaluationTrack = ControlRigParameterTrack->GetLegacyEvaluationTrack();
+		if (MovieSceneEvaluationTrack.IsValid())
+		{
+			MovieSceneEvaluationTrack->Interrogate(Context, InterrogationData, Object);
+		}
+		else		
+		{
+			FMovieSceneEvaluationTrack EvalTrack = ControlRigParameterTrack->GenerateTrackTemplate(Track);
+			EvalTrack.Interrogate(Context, InterrogationData, Object);
+		}
 
 		// Add the legacy interrogated data to the parameter buffer
 		for (const FFloatInterrogationData& Val : InterrogationData.Iterate<FFloatInterrogationData>(UMovieSceneControlRigParameterSection::GetFloatInterrogationKey()))
