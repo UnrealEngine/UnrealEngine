@@ -54,6 +54,9 @@ namespace uba
 		TCV("libXrandr.so"),
 		TCV("libXss.so"),
 		TCV("libudev.so"),
+		TCV("libz.so"),
+		TCV("libzstd.so"),
+		TCV("libtinfo.so"),
 	};
 
 	inline bool IsKnownSystemFile(const tchar* fileName)
