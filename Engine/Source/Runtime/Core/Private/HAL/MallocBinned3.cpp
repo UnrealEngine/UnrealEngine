@@ -13,7 +13,6 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 #include "HAL/PlatformMisc.h"
 #include "HAL/MallocBinnedCommonUtils.h"
 
-
 #if UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
 #	include "HAL/Allocators/CachedOSPageAllocator.h"
 #	define UE_MB3_MAX_CACHED_OS_FREES (64)
@@ -1114,6 +1113,11 @@ void FMallocBinned3::DumpAllocatorStats(class FOutputDevice& Ar)
 #else
 	Ar.Logf(TEXT("Allocator Stats for Binned3 are not in this build set UE_MB3_ALLOCATOR_STATS 1 in MallocBinned3.cpp"));
 #endif
+}
+
+void FMallocBinned3::UpdateStats()
+{
+	FMallocBinnedCommonUtils::UpdateStatsCommon(*this);
 }
 
 #endif //~PLATFORM_HAS_FPlatformVirtualMemoryBlock

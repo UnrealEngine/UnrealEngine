@@ -8,7 +8,9 @@
 #include "Misc/App.h"
 #include "Stats/Stats.h"
 #include "FramePro/FrameProProfiler.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
+CSV_DECLARE_CATEGORY_EXTERN(MallocBinned);
 
 #if FRAMEPRO_ENABLED
 //	Pushes a profiler scope if it's safe to do so without any new allocations.
@@ -184,5 +186,61 @@ public:
 		{
 			FTaskGraphInterface::BroadcastSlow_OnlyUseForSpecialPurposes(FPlatformProcess::SupportsMultithreading() && FApp::ShouldUseThreadingForPerformance(), false, Broadcast);
 		}
+	}
+
+	template <class AllocType>
+	static void UpdateStatsCommon(const AllocType& Alloc)
+	{
+#if UE_MBC_ALLOCATOR_STATS && CSV_PROFILER_STATS 
+		if (!GMallocBinnedEnableCSVStats && !FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(MallocBinned)))
+		{
+			return;
+		}
+
+		constexpr int32 NumSmallPools = AllocType::NUM_SMALL_POOLS;
+
+		FCsvProfiler::Get()->EnableCategoryByIndex(CSV_CATEGORY_INDEX(MallocBinned), true);
+
+		static bool bFirstTime = true;
+		static FName FragmentationsStats[NumSmallPools];
+		static FName WasteStats[NumSmallPools];
+		static FName TotalMemStats[NumSmallPools];
+
+		if (bFirstTime)
+		{
+			for (int32 i = 0; i < NumSmallPools; i++)
+			{
+				const int BinSize = Alloc.PoolIndexToBinSize(i);
+
+				TCHAR Name[64];
+				FCString::Sprintf(Name, TEXT("FragmentationBin%d"), BinSize);
+				FragmentationsStats[i] = FName(Name);
+
+				FCString::Sprintf(Name, TEXT("WasteBin%d"), BinSize);
+				WasteStats[i] = FName(Name);
+
+				FCString::Sprintf(Name, TEXT("TotalMemBin%d"), BinSize);
+				TotalMemStats[i] = FName(Name);
+			}
+
+			bFirstTime = false;
+		}
+
+		for (int32 i = 0; i < NumSmallPools; i++)
+		{
+			const float Fragmentation = 1.0f - (float)Alloc.SmallPoolTables[i].TotalUsedBins / (float)Alloc.SmallPoolTables[i].TotalAllocatedBins;
+			FCsvProfiler::RecordCustomStat(FragmentationsStats[i], CSV_CATEGORY_INDEX(MallocBinned), int(Fragmentation * 100.0f), ECsvCustomStatOp::Set);
+
+			const float TotalMem = (float)Alloc.SmallPoolTables[i].TotalAllocatedMem / 1024.0f / 1024.0f;
+			FCsvProfiler::RecordCustomStat(TotalMemStats[i], CSV_CATEGORY_INDEX(MallocBinned), TotalMem, ECsvCustomStatOp::Set);
+
+			FCsvProfiler::RecordCustomStat(WasteStats[i], CSV_CATEGORY_INDEX(MallocBinned), TotalMem * Fragmentation, ECsvCustomStatOp::Set);
+		}
+
+		CSV_CUSTOM_STAT(MallocBinned, RequestedSmallPoolMemoryMB, (float)Alloc.GetTotalAllocatedSmallPoolMemory() / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(MallocBinned, TotalAllocatedSmallPoolMemoryMB, (float)Alloc.AllocatedOSSmallPoolMemory.load(std::memory_order_relaxed) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(MallocBinned, RequestedLargeAllocsMemoryMB, (float)Alloc.AllocatedLargePoolMemory.load(std::memory_order_relaxed) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(MallocBinned, TotalAllocatedLargeAllocsMemoryMB, (float)Alloc.AllocatedLargePoolMemoryWAlignment.load(std::memory_order_relaxed) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
+#endif
 	}
 };

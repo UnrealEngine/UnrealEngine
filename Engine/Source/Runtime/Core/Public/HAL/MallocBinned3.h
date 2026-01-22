@@ -348,10 +348,7 @@ public:
 	virtual const TCHAR* GetDescriptiveName() override;
 	/** Dumps current allocator stats to the log. */
 	virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
-	virtual void UpdateStats() override
-	{
-		UpdateStatsCommon(*this);
-	}
+	virtual void UpdateStats() override;
 	// End FMalloc interface.
 
 	void FreeExternal(void* Ptr, uint64 PoolIndex);

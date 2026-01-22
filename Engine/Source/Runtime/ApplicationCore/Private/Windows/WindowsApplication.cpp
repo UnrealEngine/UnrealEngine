@@ -2,6 +2,7 @@
 
 #include "Windows/WindowsApplication.h"
 #include "Null/NullApplication.h"
+#include "Containers/Queue.h"
 #include "Containers/StringConv.h"
 #include "CoreGlobals.h"
 #include "Internationalization/Text.h"
