@@ -140,6 +140,11 @@ namespace UnrealBuildTool
 		/// and will strip them in a later step
 		/// </summary>
 		DisableStripSymbols = 1 << 22,
+
+		/// <summary>
+		/// If specified along with -PGOProfile or -PGOOptimize, use sample-based PGO instead of instrumented.
+		/// </summary>
+		SampleBasedPGO = 1 << 23,
 	}
 
 	abstract partial class ClangToolChain : ISPCToolChain
@@ -744,6 +749,7 @@ namespace UnrealBuildTool
 		protected virtual void GetCompileArguments_Optimizations(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			bool bLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization);
+			bool bSPGOEnabled = Options.HasFlag(ClangToolChainOptions.SampleBasedPGO);
 
 			// Link Time Optimization (LTO)
 			if (bLTOEnabled)
@@ -788,14 +794,35 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.bPGOOptimize)
 			{
-				Log.TraceInformationOnce("Enabling Profile Guided Optimization (PGO). Linking will take a while.");
-				DirectoryReference? PGODir = DirectoryReference.FromString(CompileEnvironment.PGODirectory!);
-				Arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, CompileEnvironment.PGOFilenamePrefix!), CompileEnvironment.RootPaths)}\"");
+				if (bSPGOEnabled)
+				{
+					Log.TraceInformationOnce("Enabling Sampling Based Profile Guided Optimization (SPGO). Linking will take a while.");
+					DirectoryReference? PGODir = DirectoryReference.FromString(CompileEnvironment.PGODirectory!);
+					Arguments.Add($"-fprofile-sample-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, CompileEnvironment.PGOFilenamePrefix!), CompileEnvironment.RootPaths)}\"");
+				}
+				else
+				{
+					Log.TraceInformationOnce("Enabling Profile Guided Optimization (PGO). Linking will take a while.");
+					DirectoryReference? PGODir = DirectoryReference.FromString(CompileEnvironment.PGODirectory!);
+					Arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir!, CompileEnvironment.PGOFilenamePrefix!), CompileEnvironment.RootPaths)}\"");
+				}
 			}
 			else if (CompileEnvironment.bPGOProfile)
 			{
-				Log.TraceInformationOnce("Enabling Profile Guided Instrumentation (PGI). Linking will take a while.");
-				Arguments.Add("-fprofile-generate");
+				if (bSPGOEnabled)
+				{
+					Log.TraceInformationOnce("Enabling Sample Based Profile Guided Instrumentation (SPGI). Linking will take a while.");
+					Arguments.Add("-gdwarf");
+					Arguments.Add("-gsplit-dwarf");
+					Arguments.Add("-gline-tables-only");
+					Arguments.Add("-fdebug-info-for-profiling");
+					Arguments.Add("-funique-internal-linkage-names");
+				}
+				else
+				{
+					Log.TraceInformationOnce("Enabling Profile Guided Instrumentation (PGI). Linking will take a while.");
+					Arguments.Add("-fprofile-generate");
+				}
 			}
 
 			if (!CompileEnvironment.bUseInlining)

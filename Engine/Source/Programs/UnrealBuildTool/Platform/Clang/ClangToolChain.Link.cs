@@ -13,6 +13,7 @@ namespace UnrealBuildTool
 		{
 			bool bLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization);
 			bool bThinLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableThinLTO);
+			bool bSPGOEnabled = Options.HasFlag(ClangToolChainOptions.SampleBasedPGO);
 
 			// Profile Guided Optimization (PGO)
 			// Disable PGOOptimize when no profdata available
@@ -39,7 +40,15 @@ namespace UnrealBuildTool
 			if (linkEnvironment.bPGOOptimize && linkEnvironment.PGODirectory != null && linkEnvironment.PGOFilenamePrefix != null)
 			{
 				DirectoryReference PGODir = new(linkEnvironment.PGODirectory);
-				arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir, linkEnvironment.PGOFilenamePrefix), linkEnvironment.RootPaths)}\"");
+
+				if (bSPGOEnabled)
+				{
+					arguments.Add($"-fprofile-sample-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir, linkEnvironment.PGOFilenamePrefix), linkEnvironment.RootPaths)}\"");
+				}
+				else
+				{
+					arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(DirectoryReference.Combine(PGODir, linkEnvironment.PGOFilenamePrefix), linkEnvironment.RootPaths)}\"");
+				}
 
 				//
 				// Clang emits a warning for each compiled function that doesn't have a matching entry in the profile data.

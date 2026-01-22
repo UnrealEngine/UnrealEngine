@@ -137,7 +137,14 @@ namespace UnrealBuildTool
 		[CommandLine("-NoStripSymbols")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bDisableStripSymbols")]
 		public bool bDisableStripSymbols = false;
-		
+
+		/// <summary>
+		/// If specified along with -PGOProfile, use sample-based PGO instead of instrumented.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-LinuxSampleBasedPGO")]
+		public bool bLinuxSampleBasedPGO = false;
+
 		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
@@ -188,6 +195,8 @@ namespace UnrealBuildTool
 		public LinuxRayTracingRuntimeMode RayTracingMode => Inner.RayTracingMode;
 
 		public bool bDisableStripSymbols => Inner.bDisableStripSymbols;
+
+		public bool bLinuxSampleBasedPGO => Inner.bLinuxSampleBasedPGO;
 #pragma warning restore CS1591
 		#endregion
 	}
@@ -718,6 +727,11 @@ namespace UnrealBuildTool
 				{
 					Options |= ClangToolChainOptions.EnableThinLTO;
 				}
+			}
+
+			if (Target.LinuxPlatform.bLinuxSampleBasedPGO)
+			{
+				Options |= ClangToolChainOptions.SampleBasedPGO;
 			}
 
 			if (Target.bUseAutoRTFMCompiler)
