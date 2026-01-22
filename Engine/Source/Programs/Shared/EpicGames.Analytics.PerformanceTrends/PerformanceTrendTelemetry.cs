@@ -211,11 +211,12 @@ namespace EpicGames.Analytics.PerformanceTrends
 		/// <param name="templateId">The template id.</param>
 		/// <param name="jobId">The Horde job id.</param>
 		/// <param name="stepId">The Horde step id.</param>
+		/// <param name="commitIdOrdered">The ordered commitId.</param>
 		/// <param name="commitId">The commitId.</param>
 		/// <param name="summaryName">The summary name.</param>
 		/// <param name="collated">Whether this record represents pre-aggregation.</param>
 #pragma warning disable CA1054 // URI-like parameters should not be strings
-		protected PerformanceTrendTelemetry(Hashtable source, string eventName, int schemaVersion, string? sessionId, string? sessionLabel, bool isBuildMachine, string? hordeUrlStr, string? streamId, string? templateId, string? jobId, string? stepId, int? commitId, string summaryName, bool collated) : base(eventName, schemaVersion, sessionId, sessionLabel, isBuildMachine, hordeUrlStr, streamId, templateId, jobId, stepId, commitId)
+		protected PerformanceTrendTelemetry(Hashtable source, string eventName, int schemaVersion, string? sessionId, string? sessionLabel, bool isBuildMachine, string? hordeUrlStr, string? streamId, string? templateId, string? jobId, string? stepId, int? commitIdOrdered, string? commitId, string summaryName, bool collated) : base(eventName, schemaVersion, sessionId, sessionLabel, isBuildMachine, hordeUrlStr, streamId, templateId, jobId, stepId, commitIdOrdered, commitId)
 #pragma warning restore CA1054 // URI-like parameters should not be strings
 		{
 			if (source == null)
