@@ -369,7 +369,7 @@ class FNetPropertyHook : public FProperty
 	DECLARE_FIELD_API(FNetPropertyHook, FProperty, CASTCLASS_None, NETCODEUNITTEST_API)
 
 private:
-	virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData /*=nullptr*/) const override;
+	virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData /*=nullptr*/) const override;
 
 public:
 

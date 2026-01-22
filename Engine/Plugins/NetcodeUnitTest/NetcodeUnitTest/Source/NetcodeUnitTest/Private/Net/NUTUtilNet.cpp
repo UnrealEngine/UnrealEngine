@@ -443,7 +443,7 @@ FScopedRPCParamReplace::~FScopedRPCParamReplace()
  * FNetPropertyHook
  */
 
-bool FNetPropertyHook::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData) const
+bool FNetPropertyHook::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
 	bool bReturnVal = false;
 
