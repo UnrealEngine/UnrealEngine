@@ -272,6 +272,18 @@ TSharedRef<SWidget> SParentStateExtensionNode::Construct_GenerateNodeBody(const 
 			DetailsViewArgs.bShowScrollBar = false;
 			DetailsViewArgs.bShowOptions = false;
 			DetailsViewArgs.bAllowSearch = false;
+			DetailsViewArgs.ShouldForceHideProperty.BindLambda([ViewModel = ViewModel](const TSharedRef<IPropertyHandle>& InPropertyHandle)
+			{
+				// Hide properties other than enter conditions in the enter condition area
+				if (InPropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, bCheckPrerequisitesWhenActivatingChildDirectly)
+					|| InPropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, bHasRequiredEventToEnter)
+					|| InPropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, RequiredEventToEnter))
+				{
+					return true;
+				}
+
+				return false;
+			});
 
 			TSharedRef<IDetailsView> StateDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 			StateDetailsView->SetExtensionHandler(MakeShared<FStateTreeBindingExtension>());

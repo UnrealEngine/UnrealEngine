@@ -2269,6 +2269,12 @@ FStateTreeTransition& FStateTreeViewModel::AddTransition(TNotNull<UStateTreeStat
 	return *Result;
 }
 
+void FStateTreeViewModel::RemoveTransition(TNotNull<UStateTreeState*> State, const FGuid TransitionID)
+{
+	// Same as delete node. This method exists to make API more intuitive
+	DeleteNode(State, TransitionID);
+}
+
 FLinearColor FStateTreeViewModel::GetStateColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
 {
 	if (bEnableSimpleHierarchyDrivenColors)

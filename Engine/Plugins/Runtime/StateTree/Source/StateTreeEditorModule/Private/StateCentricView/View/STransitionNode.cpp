@@ -252,8 +252,9 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeHeader(const EExtenda
 			TransitionStateBrush = FStateCentricViewUtils::MakeStateSubnodeBackgroundOutlined(ViewModel.ToSharedRef(), State);
 
 			// @TODO move this logic below into FStateCentricViewUtils
+			TSharedPtr<SHorizontalBox> NodeHeaderMainHorizontalBox = nullptr;
 
-			return SNew(SOverlay)
+			TSharedPtr<SOverlay> NodeHeaderOverlay = SNew(SOverlay)
 				+ SOverlay::Slot()
 				[
 					SNew(SImage)
@@ -266,12 +267,13 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeHeader(const EExtenda
 					.Image(TransitionStateBrush->GetSlateBrush())
 				]
 				+ SOverlay::Slot()
+				.Padding(FMargin(0.0, 0.0, InLOD == EExtendableNodeLOD::Full ? 26.0 : 0, 0.0))
 				[
 					FStateCentricViewUtils::GenerateGotoStateButton(InLOD, ViewModel.ToSharedRef(), State)
 				]
 				+ SOverlay::Slot()
 				[
-					SNew(SHorizontalBox)
+					SAssignNew(NodeHeaderMainHorizontalBox, SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Left)
 					.VAlign(VAlign_Center)
@@ -295,6 +297,28 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeHeader(const EExtenda
 						.AutoWrapText(UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(ViewModel.Get()).bWordWrapTransitionStates)
 					]
 				];
+
+			if (InLOD == EExtendableNodeLOD::Full)
+			{
+				NodeHeaderMainHorizontalBox->AddSlot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(0.0, 0.0, 6.0, 0.0))
+				[
+					SAssignNew(DeleteTransitionButton, SButton)
+					.OnClicked(this, &STransitionNode::HandleOnDeleteTransitionClicked)
+					.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("NoBorder"))
+					.ContentPadding(FMargin())
+					.ToolTipText(LOCTEXT("TransitionNodeDelete", "Delete this Transition"))
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.X"))
+						.ColorAndOpacity(this, &STransitionNode::GetDeleteTransitionColor)
+					]
+				];
+			}
+
+			return NodeHeaderOverlay.ToSharedRef();
 		}
 		else
 		{
@@ -434,6 +458,25 @@ void STransitionNode::HandleOnTransitionModified(const UStateTreeState* OwningSt
 		// If we instantly refresh we can kill that details mid-update which can remove property handles & cause update issues
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(RefreshTransitionNode));
 	}
+}
+
+FReply STransitionNode::HandleOnDeleteTransitionClicked()
+{
+	FStateTreeTransition* Transition = ViewModel->GetMutableTransitionByID(TransitionID);
+	if (Transition && ViewState.IsValid())
+	{
+		if (const UStateTreeState* State = ViewModel->GetSourceStateFromTransition(Transition))
+		{
+			ViewModel->RemoveTransition(const_cast<UStateTreeState*>(State), TransitionID);
+		}
+	}
+
+	return FReply::Handled();
+}
+
+FSlateColor STransitionNode::GetDeleteTransitionColor() const
+{
+	return DeleteTransitionButton->IsHovered() ? FStyleColors::White : FStyleColors::Foreground;
 }
 
 

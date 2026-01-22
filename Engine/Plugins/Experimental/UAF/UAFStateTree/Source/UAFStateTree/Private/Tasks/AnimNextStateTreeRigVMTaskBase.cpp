@@ -83,7 +83,11 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 #if WITH_EDITOR
 FText FAnimNextStateTreeRigVMTaskBase::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
-	return LOCTEXT("AnimNextStateTreeConditon_Desc", "RigVM function driven Task");
+	if (CallFunctionInfo.Function.IsValid())
+	{
+		return FText::Format(LOCTEXT("UAF_StateTreeTask_Desc", "Function ({0})"), FText::FromName(CallFunctionInfo.Function));
+	}
+	return LOCTEXT("UAF_StateTreeTask_FunctionMissingDesc", "Function (NONE)");
 }
 
 void FAnimNextStateTreeRigVMTaskBase::PostEditNodeChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)

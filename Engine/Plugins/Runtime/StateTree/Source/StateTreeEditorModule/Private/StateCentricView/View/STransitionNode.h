@@ -50,6 +50,12 @@ protected:
 	/** Callback for transtion modified */
 	void HandleOnTransitionModified(const UStateTreeState* OwningState, const FGuid& InTransitionID);
 
+	/** Callback for delete transition button */
+	FReply HandleOnDeleteTransitionClicked();
+
+	/** Minor UI / UX callbacks */
+	FSlateColor GetDeleteTransitionColor() const;
+
 protected:
 
 	/** 
@@ -68,6 +74,7 @@ private:
 	TSharedPtr<FDeferredCleanupSlateBrush> TransitionStateBackgroundBrush;
 
 	TSharedPtr<IStructureDetailsView> TransitionDetailsView;
+	TSharedPtr<SButton> DeleteTransitionButton;
 };
 
 

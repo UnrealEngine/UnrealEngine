@@ -78,7 +78,11 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 #if WITH_EDITOR
 FText FAnimNextStateTreeRigVMConditionBase::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
-	return LOCTEXT("AnimNextStateTreeConditon_Desc", "RigVM function driven condition");
+	if (CallFunctionInfo.Function.IsValid())
+	{
+		return FText::Format(LOCTEXT("UAF_StateTreeConditon_Desc", "Function ({0})"), FText::FromName(CallFunctionInfo.Function));
+	}
+	return LOCTEXT("UAF_StateTreeConditon_FunctionMissingDesc", "Function (NONE)");
 }
 
 void FAnimNextStateTreeRigVMConditionBase::PostEditNodeChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)

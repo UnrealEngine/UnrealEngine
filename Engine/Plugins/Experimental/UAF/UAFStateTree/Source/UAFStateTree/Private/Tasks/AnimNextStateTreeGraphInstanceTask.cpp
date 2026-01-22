@@ -12,6 +12,8 @@
 #include "UAF/UAFAssetFactory.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#define LOCTEXT_NAMESPACE "AnimNextStateTreeGraphInstanceTask"
+
 #if WITH_EDITORONLY_DATA
 bool FAnimNextGraphInstanceTaskInstanceData::Serialize(FArchive& Ar)
 {
@@ -214,6 +216,19 @@ void FAnimNextStateTreeGraphInstanceTask::ExitState(FStateTreeExecutionContext& 
 
 #if WITH_EDITOR
 
+FText FAnimNextStateTreeGraphInstanceTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
+{
+	if (InstanceDataView.IsValid())
+	{
+		const UE::UAF::FAssetHandle& AssetHandle = InstanceDataView.Get<FAnimNextGraphInstanceTaskInstanceData>().AssetData;
+		if (AssetHandle.IsValid())
+		{
+			return FText::Format(LOCTEXT("UAF_Task_Desc", "UAF Task ({0})"), FText::FromString(AssetHandle.Get().GetName()));
+		}
+	}
+	return LOCTEXT("UAF_Task_AssetMissingDesc", "UAF Task (NONE)");
+}
+
 void FAnimNextStateTreeGraphInstanceTask::GetObjectReferences(TArray<const UObject*>& OutReferencedObjects, FStateTreeDataView InstanceDataView) const
 {
 	if (InstanceDataView.IsValid())
@@ -221,9 +236,10 @@ void FAnimNextStateTreeGraphInstanceTask::GetObjectReferences(TArray<const UObje
 		const UE::UAF::FAssetHandle& AssetHandle = InstanceDataView.Get<FAnimNextGraphInstanceTaskInstanceData>().AssetData;
 		if (AssetHandle.IsValid())
 		{
-			InstanceDataView.Get<FAnimNextGraphInstanceTaskInstanceData>().AssetData.Get().GetObjectReferences(OutReferencedObjects);
+			AssetHandle.Get().GetObjectReferences(OutReferencedObjects);
 		}
 	}
 }
 #endif
 
+#undef LOCTEXT_NAMESPACE
