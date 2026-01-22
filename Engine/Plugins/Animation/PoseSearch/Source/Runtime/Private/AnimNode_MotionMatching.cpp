@@ -250,17 +250,6 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 			{
 				if (UAnimationAsset* AnimationAsset = MotionMatchingState.SearchResult.GetAnimationAssetForRole())
 				{
-					// Clear up any sync group info before pushing new asset player (which will have sync info since its the highest weighted).
-					for (FBlendStackAnimPlayer& AnimPlayer : AnimPlayers)
-					{
-						if (FAnimNode_AssetPlayerBase* AssetPlayerNode = AnimPlayer.GetAssetPlayerNode())
-						{
-							AssetPlayerNode->SetGroupMethod(EAnimSyncMethod::DoNotSync);
-							AssetPlayerNode->SetGroupRole(EAnimGroupRole::CanBeLeader);
-							AssetPlayerNode->SetGroupName(NAME_None);
-						}
-					}
-
 					bool bAbortBlend = false;
 					if (!AnimPlayers.IsEmpty() && GetBlendspaceParametersDeltaThreshold() > 0.f && AnimationAsset->IsA<UBlendSpace>())
 					{

@@ -118,6 +118,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Animation|MotionMatching", meta = (BlueprintThreadSafe))
 	static UE_API void SetInterruptMode(const FMotionMatchingAnimNodeReference& MotionMatchingNode, EPoseSearchInterruptMode InterruptMode);
+
+	/**
+	 * returns true if any new BlendTo API has been called so far during the current frame. BlendTo is the BlendStack API used by the motion matching node to blend into a newly selected animation
+	 * @param MotionMatchingNode - The motion matching node to operate on.
+	 */
+	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|MotionMatching", meta = (BlueprintThreadSafe))
+	static UE_API bool AnyNewBlendToThisFrame(const FMotionMatchingAnimNodeReference& MotionMatchingNode);
 };
 
 #undef UE_API

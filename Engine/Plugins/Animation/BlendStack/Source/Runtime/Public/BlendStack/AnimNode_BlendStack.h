@@ -29,7 +29,7 @@ struct FBlendStackAnimPlayer
 	friend struct FAnimNode_BlendStack_Standalone;
 	
 	UE_API void Initialize(const FAnimationInitializeContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
-		bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption InBlendOption,
+		bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* InBlendProfile, EAlphaBlendOption InBlendOption,
 		const FVector& BlendParameters, float PlayRate, float ActivationDelay, int32 InPoseLinkIdx, FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod Method, bool bOverridePositionWhenJoiningSyncGroupAsLeader);
 	
 	UE_API void UpdatePlayRate(float PlayRate);
@@ -48,6 +48,13 @@ struct FBlendStackAnimPlayer
 	UE_API float GetBlendInWeight() const;
 
 	EAlphaBlendOption GetBlendOption() const { return BlendOption; }
+	UMirrorDataTable* GetMirrorDataTable() const;
+	EAnimSyncMethod GetGroupMethod() const;
+	FName GetGroupName() const;
+	EAnimGroupRole::Type GetGroupRole() const;
+	bool GetOverridePositionWhenJoiningSyncGroupAsLeader() const;
+	const UBlendProfile* GetBlendProfile() const;
+
 	UE_API void StorePoseContext(const FPoseContext& PoseContext);
 	UE_API bool HasValidPoseContext() const;
 	UE_API void MovePoseContextTo(FBlendStackAnimPlayer& Other);
@@ -112,6 +119,9 @@ private:
 	EAlphaBlendOption BlendOption = EAlphaBlendOption::Linear;
 	int32 PoseLinkIndex = INDEX_NONE;
 	TCustomBoneIndexArray<float, FSkeletonPoseBoneIndex> TotalBlendInTimePerBone;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UBlendProfile> BlendProfile = nullptr;
 
 	float TotalBlendInTime = 0.f;
 	float CurrentBlendInTime = 0.f;
@@ -179,7 +189,8 @@ struct FAnimNode_BlendStack_Standalone : public FAnimNode_AssetPlayerBase
 		bool bMirrored = false, UMirrorDataTable* MirrorDataTable = nullptr, float BlendTime = 0.2f,
 		const UBlendProfile* BlendProfile = nullptr, EAlphaBlendOption BlendOption = EAlphaBlendOption::Linear, 
 		bool bUseInertialBlend = false, FName InertialBlendNodeTag = NAME_None, const FVector& BlendParameters = FVector::Zero(), float PlayRate = 1.f, float ActivationDelay = 0.f,
-		FName GroupName = NAME_None, EAnimGroupRole::Type GroupRole = EAnimGroupRole::CanBeLeader, EAnimSyncMethod Method = EAnimSyncMethod::DoNotSync, bool bOverridePositionWhenJoiningSyncGroupAsLeader = false);
+		FName GroupName = NAME_None, EAnimGroupRole::Type GroupRole = EAnimGroupRole::CanBeLeader, EAnimSyncMethod Method = EAnimSyncMethod::DoNotSync, bool bOverridePositionWhenJoiningSyncGroupAsLeader = false,
+		FName PrevGroupName = NAME_None, EAnimGroupRole::Type PrevGroupRole = EAnimGroupRole::CanBeLeader, EAnimSyncMethod PrevMethod = EAnimSyncMethod::DoNotSync);
 	UE_API void UpdatePlayRate(float PlayRate);
 	UE_API virtual void Reset();
 
@@ -199,12 +210,16 @@ struct FAnimNode_BlendStack_Standalone : public FAnimNode_AssetPlayerBase
 	int32 GetMaxActiveBlends() const { return MaxActiveBlends; }
 	void SetMaxActiveBlends(int32 InMaxActiveBlends) { MaxActiveBlends = InMaxActiveBlends; }
 	
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_API bool AnyNewBlendToThisFrame() const;
+
 protected:
 	UE_API void InternalBlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop, 
 		bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime,
 		const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, 
 		bool bUseInertialBlend, FName InertialBlendNodeTag, const FVector& BlendParameters, float PlayRate, float ActivationDelay,
-		FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod Method, bool bOverridePositionWhenJoiningSyncGroupAsLeader);
+		FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod GroupMethod, bool bOverridePositionWhenJoiningSyncGroupAsLeader, 
+		FName PrevGroupName, EAnimGroupRole::Type PrevGroupRole, EAnimSyncMethod PrevGroupMethod);
 
 	// Call this to update current blendspace player xy blend parameters. By default, we only update them on initial BlendTo.
 	UE_API void UpdateBlendspaceParameters(const EBlendStack_BlendspaceUpdateMode UpdateMode, const FVector& BlendParameters);
@@ -239,12 +254,18 @@ protected:
 	float PlayerDepthBlendInTimeMultiplier = 1.f;
 
 private:
-	UE_API void PopLastAnimPlayer();
-	UE_API void InitializeSample(const FAnimationInitializeContext& Context, FBlendStackAnimPlayer& SamplePlayer);
-	UE_API bool EvaluateSample(FPoseContext& Output, const int32 PlayerIndex);
-	UE_API void UpdateSample(const FAnimationUpdateContext& Context, const int32 PlayerIndex);
-	UE_API void CacheBonesForSample(const FAnimationCacheBonesContext& Context, const int32 PlayerIndex);
-	UE_API bool IsSampleGraphAvailableForPlayer(const int32 PlayerIndex);
+	bool StitchTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
+		bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, bool bUseInertialBlend, FName InertialBlendNodeTag,
+		const FVector& BlendParameters, float PlayRate, float ActivationDelay);
+
+	void PopLastAnimPlayer();
+	void InitializeSample(const FAnimationInitializeContext& Context, FBlendStackAnimPlayer& SamplePlayer);
+	bool EvaluateSample(FPoseContext& Output, const int32 PlayerIndex);
+	void UpdateSample(const FAnimationUpdateContext& Context, const int32 PlayerIndex);
+	void CacheBonesForSample(const FAnimationCacheBonesContext& Context, const int32 PlayerIndex);
+	bool IsSampleGraphAvailableForPlayer(const int32 PlayerIndex);
+	
+	uint64 LastBlendToFrameCounter = 0;
 };
 
 USTRUCT(BlueprintInternalUseOnly)
@@ -309,6 +330,11 @@ struct FAnimNode_BlendStack : public FAnimNode_BlendStack_Standalone
 	UPROPERTY(EditAnywhere, Category = Blendspace)
 	float BlendParametersDeltaThreshold = 0.0f;
 
+	// in case there're no blend to the current frame, this blend stack will force a blend to into the currently playing animation. 
+	// useful to blend into the same animation in case this blendstack synch properties are set to be a follower
+	UPROPERTY(Experimental, EditAnywhere, BlueprintReadWrite, Category = "Experimental", meta = (PinHiddenByDefault))
+	bool bForceBlendTo = false;
+
 	// Enable to use inertial blending
 	UPROPERTY(EditAnywhere, Category = Settings)
 	bool bUseInertialBlend = false;
@@ -328,16 +354,26 @@ struct FAnimNode_BlendStack : public FAnimNode_BlendStack_Standalone
     UPROPERTY(EditAnywhere, Category = Sync, meta = (FoldProperty))
     FName GroupName = NAME_None;
     
-    // The role this node can assume within the group (ignored if GroupName is not set). Note
-    // that this is the role of the output of this node, not of animations contained by it.
+    // The role this node (and main AnimPlayer - most recent animation set via BlendTo) can assume within the group (ignored if GroupName is not set)
     UPROPERTY(EditAnywhere, Category = Sync, meta = (FoldProperty))
     TEnumAsByte<EAnimGroupRole::Type> GroupRole = EAnimGroupRole::CanBeLeader;
     
-    // How this node will synchronize with other animations. Note that this determines how the output
-    // of this node is used for synchronization, not of animations contained by it.
+    // How this node main AnimPlayer will synchronize with other animations
     UPROPERTY(EditAnywhere, Category = Sync, meta = (FoldProperty))
     EAnimSyncMethod Method = EAnimSyncMethod::DoNotSync;
     
+    // The role set to the most relevant non main AnimPlayer (previous main AnimPlayer)
+    UPROPERTY(EditAnywhere, Category = Sync, meta = (FoldProperty))
+    FName PrevGroupName = NAME_None;
+    
+	// The group set to the most relevant non main AnimPlayer (previous main AnimPlayer)
+    UPROPERTY(EditAnywhere, Category = Sync, meta = (FoldProperty))
+    TEnumAsByte<EAnimGroupRole::Type> PrevGroupRole = EAnimGroupRole::CanBeLeader;
+    
+	// The method set to the most relevant non main AnimPlayer (previous main AnimPlayer)
+    UPROPERTY(EditAnywhere, Category = Sync, meta = (FoldProperty))
+    EAnimSyncMethod PrevMethod = EAnimSyncMethod::DoNotSync;
+
     // If true, "Relevant anim" nodes that look for the highest weighted animation in a state will ignore this node
     UPROPERTY(EditAnywhere, Category = Relevancy, meta = (FoldProperty, PinHiddenByDefault))
     bool bIgnoreForRelevancyTest = false;
@@ -348,6 +384,11 @@ struct FAnimNode_BlendStack : public FAnimNode_BlendStack_Standalone
 	UE_API virtual FName GetGroupName() const override;
 	UE_API virtual EAnimGroupRole::Type GetGroupRole() const override;
 	UE_API virtual EAnimSyncMethod GetGroupMethod() const override;
+
+	UE_API FName GetPrevGroupName() const;
+	UE_API EAnimGroupRole::Type GetPrevGroupRole() const;
+	UE_API EAnimSyncMethod GetPrevGroupMethod() const;
+
 	UE_API virtual bool GetIgnoreForRelevancyTest() const override;
 	UE_API virtual bool IsLooping() const override;
 	UE_API virtual bool SetGroupName(FName InGroupName) override;
