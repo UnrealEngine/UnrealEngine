@@ -63,22 +63,8 @@ public class FakeOidcTokenManager : IOidcTokenManager
 	}
 
 	/// <inheritdoc/>
-	public Task<OidcTokenInfo> GetAccessToken(string providerIdentifier, GetAccessTokenOptions options, CancellationToken cancellationToken = default)
-	{
-		// Options ignored in fake - just delegate to existing
-		throw new NotImplementedException("Method not in use");
-	}
-
-	/// <inheritdoc/>
 	public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
 	{
-		return TryGetAccessToken(providerIdentifier, new GetAccessTokenOptions(), cancellationToken);
-	}
-
-	/// <inheritdoc/>
-	public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, GetAccessTokenOptions options, CancellationToken cancellationToken = default)
-	{
-		// Options ignored in fake - caching behavior not simulated
 		if (String.IsNullOrEmpty(RefreshToken))
 		{
 			throw new NotLoggedInException();
