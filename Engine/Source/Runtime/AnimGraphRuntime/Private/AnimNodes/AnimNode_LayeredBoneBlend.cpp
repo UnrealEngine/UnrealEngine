@@ -154,9 +154,15 @@ void FAnimNode_LayeredBoneBlend::Update_AnyThread(const FAnimationUpdateContext&
 	float RootMotionWeight = 0.f;
 	const float RootMotionClearWeight = bBlendRootMotionBasedOnRootBone ? 0.f : 1.f;
 
+	TArray<float, TInlineAllocator<64>> ChildRootMotionWeight;
 	if (IsLODEnabled(Context.AnimInstanceProxy))
 	{
 		GetEvaluateGraphExposedInputs().Execute(Context);
+
+		if (bUpdateBasePoseFirst)
+		{
+			ChildRootMotionWeight.SetNumZeroed(BlendPoses.Num());
+		}
 
 		for (int32 ChildIndex = 0; ChildIndex < BlendPoses.Num(); ++ChildIndex)
 		{
@@ -184,7 +190,14 @@ void FAnimNode_LayeredBoneBlend::Update_AnyThread(const FAnimationUpdateContext&
 				}
 
 				const float ThisPoseRootMotionWeight = (ChildIndex == RootMotionBlendPose) ? RootMotionWeight : RootMotionClearWeight;
-				BlendPoses[ChildIndex].Update(Context.FractionalWeightAndRootMotion(ChildWeight, ThisPoseRootMotionWeight));
+				if (bUpdateBasePoseFirst)
+				{
+					ChildRootMotionWeight[ChildIndex] = ThisPoseRootMotionWeight;
+				}
+				else
+				{
+					BlendPoses[ChildIndex].Update(Context.FractionalWeightAndRootMotion(ChildWeight, ThisPoseRootMotionWeight));
+				}
 			}
 		}
 	}
@@ -199,6 +212,22 @@ void FAnimNode_LayeredBoneBlend::Update_AnyThread(const FAnimationUpdateContext&
 	else
 	{
 		BasePose.Update(Context);
+	}
+
+	if (!ChildRootMotionWeight.IsEmpty())
+	{
+		check(bUpdateBasePoseFirst);
+		check(ChildRootMotionWeight.Num() == BlendPoses.Num());
+
+		for (int32 ChildIndex = 0; ChildIndex < BlendPoses.Num(); ++ChildIndex)
+		{
+			const float ChildWeight = BlendWeights[ChildIndex];
+			if (FAnimWeight::IsRelevant(ChildWeight))
+			{
+				const float ThisPoseRootMotionWeight = ChildRootMotionWeight[ChildIndex];
+				BlendPoses[ChildIndex].Update(Context.FractionalWeightAndRootMotion(ChildWeight, ThisPoseRootMotionWeight));
+			}
+		}
 	}
 
 	TRACE_ANIM_NODE_VALUE(Context, TEXT("Num Poses"), BlendPoses.Num());

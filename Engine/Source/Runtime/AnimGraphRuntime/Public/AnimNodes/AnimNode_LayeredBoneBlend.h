@@ -109,6 +109,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Config)
 	bool bBlendRootMotionBasedOnRootBone;
 
+	/** Whether to update the base pose first or after all the blend poses */
+	UPROPERTY(Experimental, EditAnywhere, BlueprintReadWrite, Category = Config, meta = (PinHiddenByDefault))
+	bool bUpdateBasePoseFirst = false;
+
 	bool bHasRelevantPoses;
 
 	FAnimNode_LayeredBoneBlend()
