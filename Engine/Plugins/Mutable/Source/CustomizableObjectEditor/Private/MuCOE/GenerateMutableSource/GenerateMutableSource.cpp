@@ -147,6 +147,39 @@ void FMutableCompilationContext::Log(const FText& Message, const UObject* Contex
 }
 
 
+UE::Mutable::Private::FBoneName FMutableCompilationContext::GetBoneUnique(const FName& InBoneName)
+{
+	const FString BoneNameString = InBoneName.ToString().ToLower();
+	UE::Mutable::Private::FBoneName Bone(CityHash32(reinterpret_cast<const char*>(*BoneNameString), BoneNameString.Len() * sizeof(FString::ElementType)));
+
+	bool bNewRemappedBoneName = false;
+
+	FString& BoneName = UniqueBoneNames.FindOrAdd(Bone, BoneNameString);
+	while (BoneName != InBoneName)
+	{
+		if (UE::Mutable::Private::FBoneName* RemappedBoneName = RemappedBoneNames.Find(BoneNameString))
+		{
+			Bone.Id = RemappedBoneName->Id;
+			break;
+		}
+
+		// Id collision detected
+		bNewRemappedBoneName = true;
+
+		// Increase Id in an attempt to make it unique again.
+		++Bone.Id;
+		BoneName = UniqueBoneNames.FindOrAdd(Bone, BoneNameString);
+	}
+
+	if (bNewRemappedBoneName)
+	{
+		RemappedBoneNames.Add(BoneNameString, Bone);
+	}
+
+	return Bone;
+}
+
+
 uint32 FMutableCompilationContext::GetSkinWeightProfileIdUnique(const FName InProfileName)
 {
 	const FString ProfileNameString = InProfileName.ToString();
@@ -210,6 +243,25 @@ FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(UE::Mut
 FString FMutableCompilationContext::GetObjectName() const
 {
 	return GetNameSafe(Object.Get());
+}
+
+
+bool FMutableCompilationContext::FindBone(const FName& InBoneName, UE::Mutable::Private::FBoneName& OutBoneName) const
+{
+	const FString BoneNameString = InBoneName.ToString().ToLower();
+	OutBoneName.Id = CityHash32(reinterpret_cast<const char*>(*BoneNameString), BoneNameString.Len() * sizeof(FString::ElementType));
+	if (UniqueBoneNames.Contains(OutBoneName))
+	{
+		return true;
+	}
+
+	if (const UE::Mutable::Private::FBoneName* BoneName = RemappedBoneNames.Find(BoneNameString))
+	{
+		OutBoneName = *BoneName;
+		return true;
+	}
+
+	return false;
 }
 
 
@@ -730,20 +782,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> CreateNodeMes
 
 	MutableMesh->SetSkeleton(MutableSkeleton);
 	MutableMesh->SetBonePoseCount(ArrayBoneName.Num());
-	MutableSkeleton->BoneNames.Reserve(ArrayBoneName.Num());
-	MutableSkeleton->BoneParents.Reserve(ArrayBoneName.Num());
+	MutableSkeleton->SetBoneCount(ArrayBoneName.Num());
 
 	for (int32 i = 0; i < ArrayBoneName.Num(); ++i)
 	{
-		constexpr int16 ParentIndex = -1; // Skeletons from poses don't need bone parents?
+		const FName BoneName = ArrayBoneName[i];
+		const UE::Mutable::Private::FBoneName& BoneId = GenerationContext.CompilationContext->GetBoneUnique(BoneName);
 
-		UE::Mutable::Private::FBoneIdOrIndex MutableBoneIndex;
-		MutableBoneIndex.Index = MutableSkeleton->AddBone(ArrayBoneName[i], ParentIndex);
-		MutableMesh->SetBonePose(i, MutableBoneIndex, (FTransform3f)ArrayTransform[i], UE::Mutable::Private::EBoneUsageFlags::Skinning);
+		MutableSkeleton->SetDebugName(i, BoneName);
+		MutableSkeleton->SetBoneName(i, { BoneId });
+		MutableMesh->SetBonePose(i, BoneId, (FTransform3f)ArrayTransform[i], UE::Mutable::Private::EBoneUsageFlags::Skinning);
 	}
-
-	// TODO: Review why Skeletons from poses don't need bone parents
-	MutableSkeleton->BoneParents.Empty();
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> NodeMeshApplyPose = new UE::Mutable::Private::NodeMeshApplyPose;
 	NodeMeshApplyPose->Base = InputMeshNode;

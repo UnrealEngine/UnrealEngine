@@ -74,7 +74,7 @@ void UE::Mutable::Private::ASTOpMeshTransformWithBone::Link(FProgram& Program, F
 			Args.Matrix = Matrix->linkedAddress;
 		}
 
-		Args.BoneId = Program.AddConstant(BoneName);
+		Args.BoneId = BoneName.Id;
 		Args.ThresholdFactor = ThresholdFactor;
 
 		linkedAddress = static_cast<OP::ADDRESS>(Program.OpAddress.Num());

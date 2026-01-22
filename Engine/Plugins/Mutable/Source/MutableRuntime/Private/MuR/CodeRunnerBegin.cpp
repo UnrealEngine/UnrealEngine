@@ -2145,6 +2145,18 @@ namespace UE::Mutable::Private
 					break;
 				}
 	
+			case EOpType::ME_SETSKELETON:
+				{
+					check(!Item.bEvaluate);
+
+					OP::MeshSetSkeletonArgs Args = Program.GetOpArgs<OP::MeshSetSkeletonArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Source, Item));
+					PushOp(FScheduledOpInline(Args.Skeleton, Item));
+
+					StoreNone(Item);
+					break;
+				}
+	
 			case EOpType::ME_REMOVEMASK:
 				{
 					check(!Item.bEvaluate);

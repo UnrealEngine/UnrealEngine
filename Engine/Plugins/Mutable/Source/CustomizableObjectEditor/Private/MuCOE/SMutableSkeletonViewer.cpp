@@ -115,7 +115,7 @@ void SMutableSkeletonViewer::FillBoneDefinitionArrays()
 		return;
 	}
 
-	const int32 BoneCount = Skeleton->GetNumBones();
+	const int32 BoneCount = Skeleton->GetBoneCount();
 	for (int32 BoneIndex = 0; BoneIndex < BoneCount; BoneIndex++)
 	{
 		// Generate a new definition object
@@ -123,14 +123,14 @@ void SMutableSkeletonViewer::FillBoneDefinitionArrays()
 
 		// Save the bone data
 		NewBoneDefinition->BoneIndex = BoneIndex;
-		NewBoneDefinition->BoneName = Skeleton->BoneNames[BoneIndex];
+		NewBoneDefinition->BoneName = Skeleton->GetDebugName(BoneIndex);
 
 		// Get the parent node if any
-		const int32 ParentBoneIndex = Skeleton->BoneParents[BoneIndex];
+		const int32 ParentBoneIndex = Skeleton->GetBoneParent(BoneIndex);
 		if (ParentBoneIndex != INDEX_NONE)
 		{
 			NewBoneDefinition->ParentBoneIndex = ParentBoneIndex;
-			NewBoneDefinition->ParentBoneName = Skeleton->BoneNames[ParentBoneIndex];
+			NewBoneDefinition->ParentBoneName = Skeleton->GetDebugName(ParentBoneIndex);
 
 			// Store child bones
 			ChildBones.Add(NewBoneDefinition);

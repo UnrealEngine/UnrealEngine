@@ -24,8 +24,8 @@ namespace UE::Mutable::Private
 		ASTChild Mesh;
 		ASTChild Shape;
 
-		TArray<FName> BonesToDeform;
-		TArray<FName> PhysicsToDeform;
+		TArray<FBoneName> BonesToDeform;
+		TArray<FBoneName> PhysicsToDeform;
 
 		uint32 BindingMethod = 0;
 		

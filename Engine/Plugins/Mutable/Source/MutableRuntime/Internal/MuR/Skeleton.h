@@ -16,10 +16,14 @@
 
 namespace UE::Mutable::Private
 {	
-	union FBoneIdOrIndex
+	// Bone name identifier
+	struct FBoneName
 	{
-		uint32 Id;
-		int32 Index;
+		FBoneName() {};
+		FBoneName(uint32 InID) : Id(InID) {};
+
+		// Hash built from the bone name (FString)
+		uint32 Id = 0;
 
 		inline void Serialise(FOutputArchive& Arch) const
 		{
@@ -31,11 +35,18 @@ namespace UE::Mutable::Private
 			Arch >> Id;
 		}
 
-		inline bool operator==(const FBoneIdOrIndex& Other) const
+		//!
+		inline bool operator==(const FBoneName& Other) const
 		{
 			return Id == Other.Id;
 		}
 	};
+
+	inline uint32 GetTypeHash(const FBoneName& Bone)
+	{
+		return Bone.Id;
+	}
+
 
     /** Skeleton object. */
 	class FSkeleton
@@ -58,18 +69,33 @@ namespace UE::Mutable::Private
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 
-		UE_API int32 AddBone(const FName InBoneName, const int16 InParentIndex);
-		UE_API int32 FindOrAddBone(const FName InBoneName, const int16 InParentIndex);
+        //! @return - Number of bones in the Skeleton
+		UE_API int32 GetBoneCount() const;
+        UE_API void SetBoneCount(int32 Count);
 
-		UE_API int32 GetNumBones() const;
+		//! @return - FName of the bone at 'Index'. Only valid in the editor
+		UE_API const FName GetDebugName(int32 Index) const;
+		UE_API void SetDebugName(const int32 Index, const FName BoneName);
+
+        //! Get and set the parent bone of each bone. The parent can be -1 if the bone is a root.
+        UE_API int32 GetBoneParent(int32 BoneIndex) const;
+        UE_API void SetBoneParent(int32 BoneIndex, int32 ParentBoneIndex);
+
+		//! @return - BoneName of the Bone at 'Index'.
+		UE_API const FBoneName& GetBoneName(int32 Index) const;
+		UE_API void SetBoneName(int32 Index, const FBoneName& BoneName);
+
+		//! @return - Index in the Skeleton. INDEX_NONE if not found.
+		UE_API int32 FindBone(const FBoneName& BoneName) const;
+		
 
 	public:
 
-		//! FNames of the bones. Serialized in the program as ConstantNames.
-		TArray<FName> BoneNames;
+		//! DEBUG. FNames of the bones. Only valid in the editor. Do not serialize.
+		TArray<FName> DebugBoneNames;
 
-		//! FName Id in the ConstantNames map. 
-		TArray<uint32> BoneIds;
+		//! Array of bone identifiers. 
+		TArray<FBoneName> BoneIds;
 
 		//! For each bone, index of the parent bone in the bone vectors. -1 means no parent.
 		//! This array must have the same size than the m_bones array.
@@ -84,8 +110,7 @@ namespace UE::Mutable::Private
 		//!
 		inline bool operator==(const FSkeleton& Other) const
 		{
-			return BoneNames == Other.BoneNames
-				// && BoneIds == Other.BoneIds // Don't use boneIds to compare skeletons since they are added when creating the constants.
+			return BoneIds == Other.BoneIds
 				&& BoneParents == Other.BoneParents;
 		}
 	};

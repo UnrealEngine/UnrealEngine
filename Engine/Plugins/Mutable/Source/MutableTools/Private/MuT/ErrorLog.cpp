@@ -304,6 +304,7 @@ namespace UE::Mutable::Private
 		TEXT("ME_TRANSFORM     "),
 		TEXT("ME_CLIPMORPHPLANE"),
         TEXT("ME_CLIPWITHMESH  "),
+        TEXT("ME_SETSKELETON   "),
         TEXT("ME_PROJECT       "),
         TEXT("ME_APPLYPOSE     "),
 		TEXT("ME_BINDSHAPE	   "),

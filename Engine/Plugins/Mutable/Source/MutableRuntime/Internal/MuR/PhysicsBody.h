@@ -165,10 +165,12 @@ namespace UE::Mutable::Private
 		UE_API void SetBodyCount(int32 B);
 		UE_API int32 GetBodyCount() const;
 	
-		UE_API void SetBody(int32 BodyIndex, FName BoneName, int32 CustomId = INDEX_NONE);
-
-		UE_API FName GetBodyBoneName(int32 Index) const;
-
+		UE_API void SetBodyBoneId(int32 B, const FBoneName& BoneId);
+		UE_API const FBoneName& GetBodyBoneId(int32 B) const;
+		
+		UE_API void SetBodyCustomId(int32 B, int32 BodyCustomId);
+		UE_API int32 GetBodyCustomId(int32 B) const;
+		
 		UE_API int32 GetSphereCount(int32 B) const;
 		UE_API int32 GetBoxCount(int32 B) const;
 		UE_API int32 GetConvexCount(int32 B) const;
@@ -261,15 +263,11 @@ namespace UE::Mutable::Private
 		UE_API const FString& GetSphylName(int32 B, int32 I) const;
 		UE_API const FString& GetTaperedCapsuleName(int32 B, int32 I) const;
 
-		void ConvertBoneIdsToNames(const TMap<uint32, FName>& ConstantNames);
-		void ConvertNamesToBoneIds(const TMap<uint32, FName>& ConstantNames);
-
 	public:
 		int32 CustomId = -1;
 
 		// Bone name the physics volume aggregate is bound to. 
-		TArray<FName> BodiesBoneNames; // Runtime
-		TArray<uint32> BoneIds; // Serialized
+		TArray<FBoneName> BoneIds;
 		TArray<FPhysicsBodyAggregate> Bodies;
 		TArray<int32> BodiesCustomIds;
 

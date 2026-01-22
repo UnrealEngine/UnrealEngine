@@ -95,6 +95,10 @@ UE::Mutable::Private::EImageFormat GetMutablePixelFormat(EPixelFormat InTextureF
 }
 
 
+FUnrealMutableResourceProvider::FUnrealMutableResourceProvider(const TSharedRef<FBoneNames>& InBoneNames) : BoneNames(InBoneNames)
+{
+}
+
 namespace UnrealMutableImageProviderInteranl
 {
 	bool CheckBulkSizesAreValid(TNotNull<UTexture2D*> Texture, TNotNull<UE::Mutable::Private::FImage*> Image, int32 TextureMipIndexBegin, int32 TextureMipIndexEnd)
@@ -435,7 +439,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 		return Invoke(TrivialReturn);
 	}
 	
-	UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, Result);
+	UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, Result, BoneNames);
 
 	return MakeTuple(
 		// Some post-game conversion stuff can happen here in a worker thread

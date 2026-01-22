@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuCO/BoneNames.h"
 #include "MuR/Image.h"
 #include "MuR/System.h"
 #include "Tasks/Task.h"
@@ -14,6 +15,7 @@ class USkeletalMesh;
 class FUnrealMutableResourceProvider : public UE::Mutable::Private::FExternalResourceProvider
 {
 public:
+	CUSTOMIZABLEOBJECT_API FUnrealMutableResourceProvider(const TSharedRef<FBoneNames>& InBoneNames);
 	
 	// UE::Mutable::Private::ExternalResourceProvider interface
 	// Thread: worker
@@ -41,4 +43,6 @@ private:
 #if WITH_EDITOR
 	FCriticalSection RuntimeReferencedLock;
 #endif
+
+	TSharedRef<FBoneNames> BoneNames;
 };

@@ -131,7 +131,6 @@ namespace UE::Mutable::Private
 		Arch << ParameterLists;
 		Arch << RelevantParameterList;
 		Arch << ConstantMaterials;
-		Arch << ConstantNames;
 	}
 
 
@@ -163,33 +162,11 @@ namespace UE::Mutable::Private
 		Arch >> ParameterLists;
 		Arch >> RelevantParameterList;
 		Arch >> ConstantMaterials;
-		Arch >> ConstantNames;
 		
 		PendingOpsPerRom.SetNum(Roms.Num());
 		RomWeights.SetNumZeroed(Roms.Num());
-
-		PostLoad();
 	}
 	
-	void FProgram::PostLoad()
-	{
-		// Convert Skeletons' BoneIds to FNames for runtime operations
-		const int32 NumSkeletons = ConstantSkeletons.Num();
-		for (int32 Index = 0; Index < NumSkeletons; ++Index)
-		{
-			TManagedPtr<FSkeleton> Skeleton = ConstCastManagedPtr<FSkeleton>(ConstantSkeletons[Index]);
-
-			const TArray<uint32>& BoneIds = Skeleton->BoneIds;
-
-			TArray<FName>& BoneNames = Skeleton->BoneNames;
-			BoneNames.Reserve(BoneIds.Num());
-
-			for (uint32 BoneId : BoneIds)
-			{
-				BoneNames.Add(ConstantNames[BoneId]);
-			}
-		}
-	}
 
 	void FProgram::LogHistogram() const
     {
@@ -363,36 +340,24 @@ namespace UE::Mutable::Private
     }
 
 
-	OP::ADDRESS FProgram::AddConstant(const TManagedPtr<const FSkeleton>& InSkeleton)
-	{
-		// Ensure unique
-		for (int32 i = 0; i < ConstantSkeletons.Num(); ++i)
-		{
-			if (ConstantSkeletons[i] == InSkeleton
-				||
-				*ConstantSkeletons[i] == *InSkeleton // Does not compare BoneIds
-				)
-			{
-				return (OP::ADDRESS)i;
-			}
-		}
+    OP::ADDRESS FProgram::AddConstant(const TManagedPtr<const FSkeleton>& Skeleton)
+    {
+	    // Ensure unique
+	    for (int32 Index = 0; Index < ConstantSkeletons.Num(); ++Index)
+	    {
+		    if (ConstantSkeletons[Index] == Skeleton ||
+			    *ConstantSkeletons[Index] == *Skeleton
+		    )
+		    {
+			    return (OP::ADDRESS)Index;
+		    }
+	    }
 
-		// Convert FNames to FBoneIds
-		TManagedPtr<FSkeleton> Skeleton = InSkeleton->Clone();
-
-		const TArray<FName>& BoneNames = Skeleton->BoneNames;
-		const int32 NumBoneNames = BoneNames.Num();
-
-		TArray<uint32>& BoneIds = Skeleton->BoneIds;
-		BoneIds.SetNumUninitialized(NumBoneNames);
-
-		for (int32 Index = 0; Index < NumBoneNames; ++Index)
-		{
-			BoneIds[Index] = AddConstant(BoneNames[Index]);
-		}
-
-		return OP::ADDRESS(ConstantSkeletons.Add(Skeleton));
-	}
+	    OP::ADDRESS Index = OP::ADDRESS(ConstantSkeletons.Num());
+	    ConstantSkeletons.Add(Skeleton);
+		
+	    return Index;
+    }
 
 
     OP::ADDRESS FProgram::AddConstant(const TManagedPtr<const FPhysicsBody>& PhysicsBody)
@@ -417,21 +382,6 @@ namespace UE::Mutable::Private
 	    return (OP::CONSTANT_STRING_INDEX)ConstantStrings.AddUnique(Str);
     }
 
-	uint32 FProgram::AddConstant(const FName& InName)
-	{
-		const FString NameString = InName.ToString().ToLower();
-		uint32 NameId = CityHash32(reinterpret_cast<const char*>(*NameString), NameString.Len() * sizeof(FString::ElementType));
-
-		FName& ConstantName = ConstantNames.FindOrAdd(NameId, InName);
-		while (ConstantName != InName)
-		{
-			// Increase Id in an attempt to make it unique again.
-			++NameId;
-			ConstantName = ConstantNames.FindOrAdd(NameId, InName);
-		}
-
-		return NameId;
-	}
 
     OP::ADDRESS FProgram::AddConstant(const TArray<uint32>& UInt32List)
     {

@@ -27,40 +27,98 @@ namespace UE::Mutable::Private
 	{
 		TManagedPtr<FSkeleton> Result = MakeManaged<FSkeleton>();
 
-		Result->BoneNames = BoneNames;
-		//Result->BoneIds = BoneIds; // Runtime operations work with FNames
+		Result->BoneIds = BoneIds;
 		Result->BoneParents = BoneParents;
+
+		// For debug
+		Result->DebugBoneNames = DebugBoneNames;
 
 		return Result;
 	}
 
 
-	int32 FSkeleton::AddBone(const FName InBoneName, const int16 InParentIndex)
+	int32 FSkeleton::GetBoneCount() const
 	{
-		BoneNames.Add(InBoneName);
-		return BoneParents.Add(InParentIndex);
+		return BoneIds.Num();
 	}
 
-	int32 FSkeleton::FindOrAddBone(const FName InBoneName, const int16 InParentIndex)
+
+	void FSkeleton::SetBoneCount(int32 NumBones)
 	{
-		int32 BoneIndex = BoneNames.Find(InBoneName);
-		if (BoneIndex != INDEX_NONE)
+		DebugBoneNames.SetNum(NumBones);
+		BoneIds.SetNum(NumBones);
+		BoneParents.Init(INDEX_NONE, NumBones);
+	}
+
+
+	const FName FSkeleton::GetDebugName(int32 Index) const
+	{
+		if (DebugBoneNames.IsValidIndex(Index))
 		{
-			return BoneIndex;
+			return DebugBoneNames[Index];
 		}
 
-		return AddBone(InBoneName, InParentIndex);
+		return FName("Unknown Bone");
 	}
 
-	int32 FSkeleton::GetNumBones() const
+
+	void FSkeleton::SetDebugName(const int32 Index, const FName BoneName)
 	{
-		return !BoneNames.IsEmpty() ? BoneNames.Num() : BoneIds.Num();
+		if (DebugBoneNames.IsValidIndex(Index))
+		{
+			DebugBoneNames[Index] = BoneName;
+		}
+	}
+
+
+	int32 FSkeleton::GetBoneParent(int32 Index) const
+	{
+		if (BoneParents.IsValidIndex(Index))
+		{
+			return BoneParents[Index];
+		}
+
+		return INDEX_NONE;
+	}
+
+
+	void FSkeleton::SetBoneParent(int32 Index, int32 ParentIndex)
+	{
+		check(ParentIndex >= -1 && ParentIndex < GetBoneCount() && ParentIndex < 0xffff);
+		check(BoneParents.IsValidIndex(Index));
+		
+		if (BoneParents.IsValidIndex(Index))
+		{
+			BoneParents[Index] = (int16)ParentIndex;
+		}
+	}
+
+
+	const FBoneName& FSkeleton::GetBoneName(int32 Index) const
+	{
+		check(BoneIds.IsValidIndex(Index));
+		return BoneIds[Index];
+	}
+
+	
+	void FSkeleton::SetBoneName(int32 Index, const FBoneName& BoneName)
+	{
+		check(BoneIds.IsValidIndex(Index));
+		if (BoneIds.IsValidIndex(Index))
+		{
+			BoneIds[Index] = BoneName;
+		}
+	}
+
+
+	int32 FSkeleton::FindBone(const FBoneName& BoneName) const
+	{
+		return BoneIds.Find(BoneName);
 	}
 
 
 	void FSkeleton::Serialise(FOutputArchive& Arch) const
 	{
-		//Arch << BoneNames; Serialized as ConstantNames
 		Arch << BoneIds;
 		Arch << BoneParents;
 	}
@@ -68,7 +126,6 @@ namespace UE::Mutable::Private
 
 	void FSkeleton::Unserialise(FInputArchive& Arch)
 	{
-		//Arch >> BoneNames; Serialized as ConstantNames
 		Arch >> BoneIds;
 		Arch >> BoneParents;
 	}

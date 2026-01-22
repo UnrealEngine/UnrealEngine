@@ -26,6 +26,7 @@ class UCustomizableObjectSkeletalMesh;
 namespace UE::Mutable::Private 
 { 
 	class FModel;
+	struct FBoneName;
 }
 
 #if WITH_EDITOR
@@ -265,8 +266,6 @@ public:
 
 	void Add(const TArray<UE::Mutable::Private::FMeshId>& Key, UCustomizableObjectSkeletalMesh* Value);
 
-	void Clear();
-
 private:
 	using FMeshCacheRegistry = TRegistry<TArray<UE::Mutable::Private::FMeshId>, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>>;
 	
@@ -300,8 +299,6 @@ public:
 
 	void Remove(const UTexture2D& Value);
 
-	void Clear();
-
 private:
 	TMap<FId, TWeakObjectPtr<UTexture2D>> GeneratedTextures;
 };
@@ -313,8 +310,6 @@ public:
 	USkeleton* Get(const TArray<uint16>& Key);
 
 	void Add(const TArray<uint16>& Key, USkeleton* Value);
-
-	void Clear();
 
 private:
 	TMap<TArray<uint16>, TWeakObjectPtr<USkeleton>> MergedSkeletons;
@@ -1263,6 +1258,9 @@ public:
 	UPROPERTY()
 	TArray<FName> MaterialSlotNames;
 
+	UPROPERTY()
+	TMap<FString, uint32> BoneNamesMap;
+
 	/** Mesh sockets provided by the part skeletal meshes, to be merged in the generated meshes */
 	UPROPERTY()
 	TMap<uint32, FMutableRefSocket> Sockets;
@@ -1709,8 +1707,6 @@ enum class ECustomizableObjectVersions : int32
 
 	BackoutGenerateBulkFileWithDataLimit,
 	
-	ConvertBoneIdsToBoneNames,
-
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

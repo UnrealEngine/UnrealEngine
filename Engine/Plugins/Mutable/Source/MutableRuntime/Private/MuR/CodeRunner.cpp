@@ -2107,7 +2107,7 @@ namespace UE::Mutable::Private
 						TManagedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
 						
 						bool bOutSuccess = false;
-						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, NAME_None, -1);
+						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1);
 						if (!bOutSuccess)
 						{
 							StoreMesh(Item, Source);
@@ -2126,10 +2126,10 @@ namespace UE::Mutable::Private
 						TManagedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
 						
 						check(Args.VertexSelectionShapeOrBone <= MAX_uint32);
-						FName BoneName = Program.ConstantNames[Args.VertexSelectionShapeOrBone];
-
+						const FBoneName Bone(Args.VertexSelectionShapeOrBone);
+						
 						bool bOutSuccess = false;
-						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, BoneName, Args.MaxBoneRadius);
+						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, &Bone, Args.MaxBoneRadius);
 
 						if (!bOutSuccess)
 						{
@@ -2149,7 +2149,7 @@ namespace UE::Mutable::Private
 						TManagedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
 						
 						bool bOutSuccess = false;
-						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, NAME_None, -1.0f);
+						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1.0f);
 						
 						if (!bOutSuccess)
 						{
@@ -2432,27 +2432,19 @@ namespace UE::Mutable::Private
 					FMemory::Memcpy(&NumBones, Data, sizeof(int32)); 
 					Data += sizeof(int32);
 					
-					TArrayView<const uint32> BoneIds(reinterpret_cast<const uint32*>(Data), NumBones);
-					TArray<FName> BonesToDeform;
-					BonesToDeform.Reserve(NumBones);
-					for (uint32 BoneId : BoneIds)
-					{
-						BonesToDeform.Add(Program.ConstantNames[BoneId]);
-					}
-					Data += NumBones * sizeof(uint32);
+					TArray<FBoneName> BonesToDeform;
+					BonesToDeform.SetNumUninitialized(NumBones);
+					FMemory::Memcpy(BonesToDeform.GetData(), Data, NumBones * sizeof(FBoneName));
+					Data += NumBones * sizeof(FBoneName);
 
 					int32 NumPhysicsBodies;
 					FMemory::Memcpy(&NumPhysicsBodies, Data, sizeof(int32)); 
 					Data += sizeof(int32);
 
-					TArrayView<const uint32> PhysicsBoneIds(reinterpret_cast<const uint32*>(Data), NumPhysicsBodies);
-					TArray<FName> PhysicsToDeform;
-					PhysicsToDeform.Reserve(NumPhysicsBodies);
-					for (uint32 PhysicsBoneId : PhysicsBoneIds)
-					{
-						PhysicsToDeform.Add(Program.ConstantNames[PhysicsBoneId]);
-					}
-					Data += NumPhysicsBodies * sizeof(uint32);
+					TArray<FBoneName> PhysicsToDeform;
+					PhysicsToDeform.SetNumUninitialized(NumPhysicsBodies);
+					FMemory::Memcpy(PhysicsToDeform.GetData(), Data, NumPhysicsBodies * sizeof(FBoneName));
+					Data += NumPhysicsBodies * sizeof(FBoneName);
 
 					EMeshBindShapeFlags BindFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
 					EMeshContentFlags MeshContentFilter = (EMeshContentFlags)Item.ExecutionOptions;
@@ -2697,6 +2689,83 @@ namespace UE::Mutable::Private
 
 			break;
 		}
+
+        case EOpType::ME_SETSKELETON:
+        {
+			OP::MeshSetSkeletonArgs Args = Program.GetOpArgs<OP::MeshSetSkeletonArgs>(Item.At);
+            switch (Item.Stage)
+            {
+            case 0:
+			{
+				if (Args.Source)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Source, Item),
+						FScheduledOp(Args.Skeleton, Item));
+				}
+				else
+				{
+					StoreMesh(Item, nullptr);
+				}
+				break;
+			}
+            case 1:
+            {
+            	MUTABLE_CPUPROFILER_SCOPE(ME_SETSKELETON_1)
+            		
+                TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+                TManagedPtr<const FMesh> Skeleton = LoadMesh(FCacheAddress(Args.Skeleton, Item));
+
+                // Only if both are valid.
+                if (Source && Skeleton)
+                {
+                    if (Source->GetSkeleton() && Source->GetSkeleton()->GetBoneCount() > 0)
+                    {
+                        // For some reason we already have bone data, so we can't just overwrite it
+                        // or the skinning may break. This may happen because of a problem in the
+                        // optimiser that needs investigation.
+                        // \TODO Be defensive, for now.
+                        UE_LOG(LogMutableCore, Warning, TEXT("Performing a MeshRemapSkeleton, instead of MeshSetSkeletonData because source mesh already has some skeleton."));
+
+						TManagedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
+
+						bool bOutSuccess = false;
+                        MeshRemapSkeleton(Result.Get(), Source.Get(), Skeleton->GetSkeleton(), bOutSuccess);
+
+						if (!bOutSuccess)
+						{
+							StoreMesh(Item, Source);
+						}
+						else
+						{
+							//Result->GetPrivate()->CheckIntegrity();
+							StoreMesh(Item, Result);
+						}
+                    }
+                    else
+                    {
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(Source));
+
+                        Result->SetSkeleton(Skeleton->GetSkeleton());
+
+						//Result->GetPrivate()->CheckIntegrity();
+						StoreMesh(Item, Result);
+                    }
+                }
+				else
+				{
+					StoreMesh(Item, Source);
+				}
+
+                break;
+            }
+
+            default:
+                check(false);
+            }
+
+            break;
+        }
 
         case EOpType::ME_REMOVEMASK:
         {
@@ -3212,13 +3281,13 @@ namespace UE::Mutable::Private
 				{
 					TManagedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.SourceMesh, Item));
 					const FMatrix44f& Transform = LoadMatrix(FCacheAddress(Args.Matrix, Item));
-					FName BoneName = Program.ConstantNames[Args.BoneId];
+					const FBoneName BoneName = FBoneName(Args.BoneId);
 
 					if (SourceMesh)
 					{
 						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(SourceMesh));
 
-						MeshTransformWithBoneInline(Result.Get(), Transform, BoneName, Args.ThresholdFactor);
+						MeshTransformWithBoneInline(Result.Get(), Transform, FBoneName(Args.BoneId), Args.ThresholdFactor);
 						StoreMesh(Item, Result);
 					}
 					else
@@ -8627,12 +8696,9 @@ namespace UE::Mutable::Private
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
 				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
 				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
-				bool bParameterFound = false;
 
 				if (ImageParameterData)
 				{
-					bParameterFound = true;
-
 					const TVariant<OP::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
 					if (ImageParameter.IsType<OP::ADDRESS>())
 					{
@@ -8648,27 +8714,11 @@ namespace UE::Mutable::Private
 						StoreValidDesc(Item);
 					}
 				}
-				else if(const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				else if (Material->PassthroughObject.IsResolved())
 				{
-					UTexture* ParameterValue = nullptr;
-					FHashedMaterialParameterInfo ParameterInfo;
-					ParameterInfo.Name = FScriptName(FName(ParameterName));
-					ParameterInfo.Index = ParameterKey.LayerIndex;
-					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
-
-					// Find image using the parameter info
-					bParameterFound = MaterialInterface->GetTextureParameterValue(ParameterInfo, ParameterValue);
-
-					if (bParameterFound)
-					{
-						FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-						Result = GetExternalImageDesc(ParameterValue);
-
-						StoreValidDesc(Item);
-					}
+					//TODO(Max)
 				}
-
-				if(!bParameterFound)
+				else
 				{
 					ImageDescResults.FindOrAdd(Item.At);
 					StoreValidDesc(Item);

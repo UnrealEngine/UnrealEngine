@@ -55,11 +55,11 @@ namespace UE::Mutable::Private
 	}
 
 	//---------------------------------------------------------------------------------------------
-	void NodeMeshClipMorphPlane::SetVertexSelectionBone(FName BoneName, float MaxEffectRadius)
+	void NodeMeshClipMorphPlane::SetVertexSelectionBone(const FBoneName& BoneId, float maxEffectRadius)
 	{
 		Parameters.VertexSelectionType = EClipVertexSelectionType::BoneHierarchy;
-		Parameters.VertexSelectionBone = BoneName;
-		Parameters.MaxEffectRadius = MaxEffectRadius;
+		Parameters.VertexSelectionBone = BoneId;
+		Parameters.MaxEffectRadius = maxEffectRadius;
 	}
 
 }

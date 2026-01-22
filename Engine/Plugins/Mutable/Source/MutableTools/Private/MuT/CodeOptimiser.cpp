@@ -877,6 +877,8 @@ namespace UE::Mutable::Private
 		// that require it.
 		CollectAllMeshesForSkeletonVisitorAST requireSkeletonCollector( roots );
 
+		TArray<FAddMeshSkeleton> replacementsFound;
+
 		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](UE::Mutable::Private::Ptr<ASTOp>& at )
 		{
 			// Only recurse instance construction ops.
@@ -909,37 +911,58 @@ namespace UE::Mutable::Private
 						return true;
 					});
 
-					// Create a mesh with the unified skeleton
+					// Create a mesh just with the unified skeleton
 					TManagedPtr<FSkeleton> FinalSkeleton = MakeManaged<FSkeleton>();
-					for (const auto& MeshAt: subtreeMeshes)
+					for (const auto& meshAt: subtreeMeshes)
 					{
-						TManagedPtr<FMesh> Mesh = ConstCastManagedPtr<FMesh>(StaticCastManagedPtr<const FMesh>(MeshAt->GetValue()));
-						TManagedPtr<const FSkeleton> SourceSkeleton = Mesh ? Mesh->GetSkeleton() : nullptr;
+						TManagedPtr<const FMesh> pMesh = StaticCastManagedPtr<const FMesh>(meshAt->GetValue());
+						TManagedPtr<const FSkeleton> SourceSkeleton = pMesh ? pMesh->GetSkeleton() : nullptr;
 						if (SourceSkeleton)
 						{
-							TArray<int32> RemappedSourceBoneIndices;
-							MergeSkeletons(*FinalSkeleton.Get(), *SourceSkeleton.Get(), RemappedSourceBoneIndices);
-
-							// Update the meshs' skeleton and remap bone indices
-							Mesh->SetSkeleton(FinalSkeleton);
-
-							const int32 NumBonesBoneMap = Mesh->BoneMap.Num();
-							for (int32 Index = 0; Index < NumBonesBoneMap; ++Index)
-							{
-								Mesh->BoneMap[Index].Index = RemappedSourceBoneIndices[Mesh->BoneMap[Index].Index];
-							}
-
-							const int32 NumBonePoses = Mesh->BonePoses.Num();
-							for (int32 Index = 0; Index < NumBonePoses; ++Index)
-							{
-								Mesh->BonePoses[Index].BoneId.Index = RemappedSourceBoneIndices[Mesh->BonePoses[Index].BoneId.Index];
-							}
+							ExtendSkeleton(FinalSkeleton.Get(),SourceSkeleton.Get());
 						}
 					}
+
+					replacementsFound.Emplace( at, subtreeMeshes, FinalSkeleton );
 				}
 			}
 
 			return processChildren;
+		});
+
+
+		// Iterate all meshes again
+		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](UE::Mutable::Private::Ptr<ASTOp>& at )
+		{
+			if (at->GetOpType()==EOpType::ME_CONSTANT)
+			{
+				ASTOpConstantResource* typedOp = static_cast<ASTOpConstantResource*>(at.get());
+
+				for(FAddMeshSkeleton& Rep: replacementsFound)
+				{
+					if (Rep.ContributingMeshes.Contains(at))
+					{
+						TManagedPtr<const FMesh> pMesh = StaticCastManagedPtr<const FMesh>(typedOp->GetValue());
+						pMesh->CheckIntegrity();
+
+						TManagedPtr<FMesh> NewMesh = MakeManaged<FMesh>();
+						bool bOutSuccess = false;
+						MeshRemapSkeleton(NewMesh.Get(), pMesh.Get(), Rep.FinalSkeleton, bOutSuccess);
+
+						if (bOutSuccess)
+						{
+							NewMesh->CheckIntegrity();
+							UE::Mutable::Private::Ptr<ASTOpConstantResource> newOp = new ASTOpConstantResource();
+							newOp->Type = EOpType::ME_CONSTANT;
+							newOp->SetValue(NewMesh);
+							newOp->SourceDataDescriptor = at->GetSourceDataDescriptor();
+
+							ASTOp::Replace(at, newOp);
+						}
+					}
+				}
+			}
+			return true;
 		});
 	}
 

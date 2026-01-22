@@ -73,7 +73,7 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	inline void MeshClipMorphPlane(FMesh* Result, const FMesh* pBase, const FVector3f& Origin, const FVector3f& Normal, float Dist, float Factor, float Radius,
 		float Radius2, float Angle, const FShape& SelectionShape, bool bRemoveIfAllVerticesCulled, bool& bOutSuccess, 
-		FName BoneName = NAME_None, float VertexSelectionBoneMaxRadius = -1.f)
+		const FBoneName* BoneId = nullptr, float VertexSelectionBoneMaxRadius = -1.f)
 	{
 		bOutSuccess = true;
 		//float Radius = 8.f;
@@ -104,31 +104,37 @@ namespace UE::Mutable::Private
         TManagedPtr<const FSkeleton> BaseSkeleton = pBase->GetSkeleton();
 
 		TBitArray<> AffectedBoneMapIndices;
-		const int32 BaseBoneIndex = BaseSkeleton && BoneName != NAME_None ? BaseSkeleton->BoneNames.Find(BoneName) : INDEX_NONE;
+		const int32 BaseBoneIndex = BaseSkeleton && BoneId ? BaseSkeleton->FindBone(*BoneId) : INDEX_NONE;
         if (BaseBoneIndex != INDEX_NONE)
 		{
-			const int32 NumBonesBoneMap = pBase->BoneMap.Num();
-			const TArray<FBoneIdOrIndex>& BoneMap = pBase->BoneMap;
-			AffectedBoneMapIndices.SetNum(NumBonesBoneMap, false);
+			const TArray<FBoneName>& BoneMap = pBase->BoneMap;
+			AffectedBoneMapIndices.SetNum(BoneMap.Num(), false);
 
-			const int32 NumBones = BaseSkeleton->GetNumBones();
+			const int32 BoneCount = BaseSkeleton->GetBoneCount();
 			TBitArray<> AffectedSkeletonBones;
-			AffectedSkeletonBones.SetNum(NumBones, false);
+			AffectedSkeletonBones.SetNum(BoneCount, false);
 
-			for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+            for (int32 BoneIndex = 0; BoneIndex < BoneCount; ++BoneIndex)
 			{
-				const int32 ParentBoneIndex = BaseSkeleton->BoneParents[BoneIndex];
+				const int32 ParentBoneIndex = BaseSkeleton->GetBoneParent(BoneIndex);
 				check(ParentBoneIndex < BoneIndex);
-
+				
 				const bool bIsBoneAffected = (AffectedSkeletonBones.IsValidIndex(ParentBoneIndex) && AffectedSkeletonBones[ParentBoneIndex])
 					|| BoneIndex == BaseBoneIndex;
+				
+				if (!bIsBoneAffected)
+				{
+					continue;
+				}
+				
+				AffectedSkeletonBones[BoneIndex] = true;
 
-				AffectedSkeletonBones[BoneIndex] = bIsBoneAffected;
-			}
-
-			for (int32 Index = 0; Index < NumBonesBoneMap; ++Index)
-			{
-				AffectedBoneMapIndices[Index] = AffectedSkeletonBones[BoneMap[Index].Index];
+				const FBoneName& AffectedBone = BaseSkeleton->GetBoneName(BoneIndex);
+				const int32 AffectedBoneMapIndex = BoneMap.Find(AffectedBone);
+				if (AffectedBoneMapIndex != INDEX_NONE)
+				{
+					AffectedBoneMapIndices[AffectedBoneMapIndex] = true;
+				}
 			}
 
 			// Look for affected vertex indices

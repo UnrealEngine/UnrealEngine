@@ -100,8 +100,8 @@ namespace UE::Mutable::Private
 				return Program.ConstantMeshContentIndices.Add(FConstantResourceIndex{(uint32)MeshIndex, 0});
 			};
 			
-			// Split generated mesh data in 4 parts. Geometry and Pose and Physics and Metadata.
-			// Indices for a given rom are sorted by content flag value.
+			// Split generated mesh data in 4 parts. Geometry and Pose and Physiscs and Metadata.
+			// Inidices for a given rom are sorted by content flag value.
 			static_assert(EMeshContentFlags::GeometryData < EMeshContentFlags::PoseData);
 			static_assert(EMeshContentFlags::PoseData     < EMeshContentFlags::PhysicsData);
 			static_assert(EMeshContentFlags::PhysicsData  < EMeshContentFlags::MetaData);
@@ -139,38 +139,16 @@ namespace UE::Mutable::Private
 
 			// Pose Mesh
 			{
-				const EMeshCopyFlags PoseDataCopyFlags =
-					EMeshCopyFlags::WithPoses |
-					EMeshCopyFlags::WithBoneMap;
+				const EMeshCopyFlags PoseDataCopyFlags = 
+						EMeshCopyFlags::WithPoses  |
+						EMeshCopyFlags::WithBoneMap;
 
 				TManagedPtr<FMesh> MeshPoseData = MeshData->Clone(PoseDataCopyFlags);
 
-				if (MeshData->Skeleton)
-				{
-					MUTABLE_CPUPROFILER_SCOPE(ConvertBoneNamesToIds_Pose);
-
-					const TArray<FName>& BoneNames = MeshData->Skeleton->BoneNames;
-
-					for (FBoneIdOrIndex& Bone : MeshPoseData->BoneMap)
-					{
-						Bone.Id = Program.AddConstant(BoneNames[Bone.Index]);
-					}
-
-					for (FMesh::FBonePose& BonePose : MeshPoseData->BonePoses)
-					{
-						BonePose.BoneId.Id = Program.AddConstant(BoneNames[BonePose.BoneId.Index]);
-					}
-				}
-				else
-				{
-					check(MeshPoseData->BoneMap.IsEmpty() && MeshPoseData->BonePoses.IsEmpty());
-				}
-
-
 				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
 				{
-					const bool bIsPoseBufferType =
-						AdditionalBuffer.Key == EMeshBufferType::SkeletonDeformBinding;
+					const bool bIsPoseBufferType = 	
+							AdditionalBuffer.Key == EMeshBufferType::SkeletonDeformBinding;
 
 					if (bIsPoseBufferType)
 					{
@@ -179,7 +157,7 @@ namespace UE::Mutable::Private
 				}
 
 				MeshPoseData->MeshIDPrefix = 0;
-				AddMeshToProgram(MeshPoseData);
+				AddMeshToProgram(MeshPoseData);	
 				EnumAddFlags(MeshContentFlags, EMeshContentFlags::PoseData);
 			}
 
@@ -190,16 +168,6 @@ namespace UE::Mutable::Private
 						EMeshCopyFlags::WithPhysicsBody;
 
 				TManagedPtr<FMesh> MeshPhysicsData = MeshData->Clone(PhysicsDataCopyFlags);
-
-				if (TManagedPtr<FPhysicsBody> PhysicsBody = ConstCastManagedPtr<FPhysicsBody>(MeshPhysicsData->PhysicsBody))
-				{
-					MUTABLE_CPUPROFILER_SCOPE(ConvertBoneNamesToIds_Physics);
-					PhysicsBody->BoneIds.Reserve(PhysicsBody->GetBodyCount());
-					for (FName BoneName : PhysicsBody->BodiesBoneNames)
-					{
-						PhysicsBody->BoneIds.Add(Program.AddConstant(BoneName));
-					}
-				}
 			
 				// Copy components related additional buffers.
 				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
@@ -443,13 +411,14 @@ namespace UE::Mutable::Private
 					OP::MeshConstantArgs Args;
 					FMemory::Memzero(Args);
 
-					TManagedPtr<const FMesh> MeshValue = StaticCastManagedPtr<const FMesh>(Value);
+					TManagedPtr<FMesh> MeshValue = StaticCastManagedPtr<const FMesh>(Value)->Clone();
 					check(MeshValue);
 
 					Args.Skeleton = -1;
 					if (TManagedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
 					{
 						Args.Skeleton = Program.AddConstant(MeshSkeleton);
+						MeshValue->SetSkeleton(nullptr);
 					}
 
 					check(!MeshValue->PassthroughObject);
@@ -559,7 +528,7 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	FImageDesc ASTOpConstantResource::GetImageDesc(bool, class FGetImageDescContext* Context) const
+	FImageDesc ASTOpConstantResource::GetImageDesc(bool, class FGetImageDescContext*) const
 	{
 		FImageDesc Result;
 
@@ -576,13 +545,9 @@ namespace UE::Mutable::Private
 		}
 		else if (Type == EOpType::MI_CONSTANT)
 		{
-			if (Context)
+			if (TMap<FParameterKey, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
 			{
-				if (const ASTChild* Image = ImageOperations.Find(Context->ParameterKey))
-				{
-					check(Image->Child);
-					Result = Image->Child->GetImageDesc();
-				}
+				Result = Iterator.Value()->GetImageDesc();
 			}
 		}
 		else

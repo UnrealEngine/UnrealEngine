@@ -22,6 +22,7 @@
 #include "MuT/ASTOpMeshApplyPose.h"
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpMeshMerge.h"
+#include "MuT/ASTOpMeshSetSkeleton.h"
 #include "MuT/ASTOpSwitch.h"
 
 #include "GPUSkinPublicDefs.h"
@@ -297,6 +298,14 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
 	{
 		Ptr<ASTOpMeshApplyLayout> NewOp = UE::Mutable::Private::Clone<ASTOpMeshApplyLayout>(at);
 		NewOp->Mesh = Visit(NewOp->Mesh.child(), currentFormatOp);
+		newAt = NewOp;
+		break;
+	}
+
+	case EOpType::ME_SETSKELETON:
+	{
+		Ptr<ASTOpMeshSetSkeleton> NewOp = UE::Mutable::Private::Clone<ASTOpMeshSetSkeleton>(at);
+		NewOp->Source = Visit(NewOp->Source.child(), currentFormatOp);
 		newAt = NewOp;
 		break;
 	}

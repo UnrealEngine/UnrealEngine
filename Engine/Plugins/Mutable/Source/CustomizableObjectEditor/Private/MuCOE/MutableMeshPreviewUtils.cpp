@@ -384,12 +384,15 @@ namespace MutableMeshPreviewUtils
 		{
 			OutSkeletalMesh->SetHasVertexColors(false);
 
-			// Find how many bones the BoneMap could have
+			// Find how many bones the bonemap could have
 			const int32 NumBonesInBoneMap = !InMutableMesh->GetBoneMap().IsEmpty() ? InMutableMesh->GetBoneMap().Num() : InMutableMesh->GetBonePoseCount();
 			
-			// Fill the BoneMap with zeros
-			TArray<FName> BoneMap;
-			BoneMap.Init(FName("Root"), FMath::Max(NumBonesInBoneMap, 1));
+			// Fill the bonemap with zeros
+			TArray<UE::Mutable::Private::FBoneName> BoneMap;
+			BoneMap.SetNumZeroed(FMath::Max(NumBonesInBoneMap, 1));
+
+			TMap <UE::Mutable::Private::FBoneName, TPair<FName, uint16>> BoneInfoMap;
+			BoneInfoMap.Add(UE::Mutable::Private::FBoneName(0), {NAME_None, 0});
 
 			FSkeletalMeshLODRenderData& LODResource = OutSkeletalMesh->GetResourceForRendering()->LODRenderData[0];
 
@@ -401,8 +404,8 @@ namespace MutableMeshPreviewUtils
 			UnrealConversionUtils::SetupRenderSections(
 				LODResource,
 				InMutableMesh,
-				OutSkeletalMesh->GetRefSkeleton(),
 				BoneMap,
+				BoneInfoMap,
 				0,
 				MeshSurfacesMetadata);
 
@@ -412,7 +415,7 @@ namespace MutableMeshPreviewUtils
 				false); 
 			
 
-			// Ensure there's at least one bone in the BoneMap of each render section, the root.
+			// Ensure there's at least one bone in the bonemap of each render section, the root.
 			for (FSkelMeshRenderSection& RenderSection : LODResource.RenderSections)
 			{
 				if (RenderSection.BoneMap.IsEmpty())

@@ -4,13 +4,12 @@
 
 #include "Math/MathFwd.h"
 
-class FName;
-
 namespace UE::Mutable::Private
 {
 class FMesh;
+struct FBoneName;
 
 /**  */
-extern void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, FName BoneName, const float Threshold);
+extern void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, const FBoneName& BoneName, const float Threshold);
 
 }

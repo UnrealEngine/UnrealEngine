@@ -1668,6 +1668,19 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		
 		ModelResources->Sockets = MoveTemp(CompilationContext->Sockets);
 
+		const int32 NumBones = CompilationContext->UniqueBoneNames.Num() + CompilationContext->RemappedBoneNames.Num();
+		ModelResources->BoneNamesMap.Reserve(NumBones);
+
+		for (auto& It : CompilationContext->UniqueBoneNames)
+		{
+			ModelResources->BoneNamesMap.Add(It.Value, It.Key.Id);
+		}
+
+		for (auto& It : CompilationContext->RemappedBoneNames)
+		{
+			ModelResources->BoneNamesMap.Add(It.Key, It.Value.Id);
+		}
+
 		ModelResources->SkinWeightProfilesInfo = MoveTemp(CompilationContext->SkinWeightProfilesInfo);
 
 		ModelResources->StreamedResourceDataEditor = MoveTemp(CompilationContext->StreamedResourceData);

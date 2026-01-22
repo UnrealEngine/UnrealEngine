@@ -566,7 +566,6 @@ namespace UE::Mutable::Private
 	inline void ApplyToPhysicsBodies(
 			FPhysicsBody& PBody, int32& InOutNumProcessedBindPoints, 
 			const FMesh& BaseMesh, 
-			const FSkeleton& BaseSkeleton, 
 			TArrayView<const FReshapePointBindingData> BindingData, 
 			TArrayView<const int32> UsedIndices, 
 			const FShapeMeshDescriptorApply& Shape)
@@ -587,13 +586,11 @@ namespace UE::Mutable::Private
 		// Retrieve them in the same order the boxes where put in, so they can be linked to the physics body volumes.
 		for ( const int32 B : UsedIndices )
 		{	
-			const int32 BoneIndex = BaseSkeleton.BoneNames.Find(PBody.GetBodyBoneName(B));
-			const int32 PoseIndex = BaseMesh.FindBonePoseByBoneIndex(BoneIndex);
-
+			int32 BoneIndex = BaseMesh.FindBonePose(PBody.GetBodyBoneId(B));
 			FTransform3f BoneTransform = FTransform3f::Identity;
-			if (PoseIndex >= 0)
+			if (BoneIndex >= 0)
 			{
-				BaseMesh.GetBonePoseTransform(PoseIndex, BoneTransform);
+				BaseMesh.GetBonePoseTransform(BoneIndex, BoneTransform);
 			}
 			
 			FTransform3f InvBoneTransform = BoneTransform.Inverse();
@@ -707,8 +704,7 @@ namespace UE::Mutable::Private
 	}
 
 	inline void ApplyToAllPhysicsBodies(
-		FMesh& OutNewMesh,
-		const FMesh& BaseMesh, const FSkeleton& BaseSkeleton,
+		FMesh& OutNewMesh, const FMesh& BaseMesh, 
 		TArrayView<const FReshapePointBindingData> BindingData,
 		TArrayView<const int32> UsedIndices,
 		TArrayView<const int32> BodyOffsets,
@@ -725,7 +721,7 @@ namespace UE::Mutable::Private
 		{
 			TArrayView<const int32> BodyUsedIndices(UsedIndices.GetData() + IndicesBegin, IndicesEnd - IndicesBegin);
 
-			ApplyToPhysicsBodies(OutBody, NumProcessedBindPoints, BaseMesh, BaseSkeleton, BindingData, BodyUsedIndices, Shape);
+			ApplyToPhysicsBodies(OutBody, NumProcessedBindPoints, BaseMesh, BindingData, BodyUsedIndices, Shape);
 		};
 
 
@@ -981,7 +977,7 @@ namespace UE::Mutable::Private
 		const FPhysicsBody* OldPhysicsBody = Result->PhysicsBody.Get();
 		const int32 AdditionalPhysicsBodiesNum = Result->AdditionalPhysicsBodies.Num();
 
-		if (bReshapePhysicsVolumes && BaseMesh->GetSkeleton() && (OldPhysicsBody || AdditionalPhysicsBodiesNum))
+		if (bReshapePhysicsVolumes && (OldPhysicsBody || AdditionalPhysicsBodiesNum))
 		{	
 			MUTABLE_CPUPROFILER_SCOPE(ReshapePhysicsBodies);
 			
@@ -1026,7 +1022,7 @@ namespace UE::Mutable::Private
 						(const int32*)PhyiscsBindOffsetsBuffer.GetBufferData(0), 
 					    PhyiscsBindOffsetsBuffer.GetElementCount());
 
-				ApplyToAllPhysicsBodies(*Result, *BaseMesh, *BaseMesh->GetSkeleton(), BindingData, UsedIndices, Offsets, ShapeDescriptor);
+				ApplyToAllPhysicsBodies(*Result, *BaseMesh, BindingData, UsedIndices, Offsets, ShapeDescriptor);
 			}
 		}
 	}

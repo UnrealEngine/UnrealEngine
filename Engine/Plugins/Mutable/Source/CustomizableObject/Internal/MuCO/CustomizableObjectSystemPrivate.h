@@ -32,6 +32,7 @@
 #define UE_API CUSTOMIZABLEOBJECT_API
 
 class FMutableUpdateImageContext;
+class FBoneNames;
 class FUnrealMutableResourceProvider;
 class FMutableStreamRequest;
 class UEditorImageProvider;
@@ -395,15 +396,15 @@ struct FInstanceUpdateData
 	TArray<FVector> Vectors;
 	TArray<FScalar> Scalars;
 
-	TArray<FName> ActiveBones;
-	TArray<FName> BoneMaps;
+	TArray<UE::Mutable::Private::FBoneName> ActiveBones;
+	TArray<UE::Mutable::Private::FBoneName> BoneMaps;
 	
 	struct FBone
 	{
-		FName BoneName;
+		UE::Mutable::Private::FBoneName Name;
 		FMatrix44f MatrixWithScale;
 
-		bool operator==(const FName& OtherBoneName) const { return BoneName == OtherBoneName; };
+		bool operator==(const UE::Mutable::Private::FBoneName& OtherName) const { return Name == OtherName; };
 	};
 	
 	/** Key is the Block Id. Value is the LoadAdditionalAssetsAndData read destination. */
@@ -422,6 +423,8 @@ struct FInstanceUpdateData
 		TArray<uint16> SkeletonIds;
 
 		TArray<FBone> BonePose;
+
+		TMap<UE::Mutable::Private::FBoneName, TPair<FName, uint16>> BoneInfoMap;
 	};
 
 	// Access by instance component index
@@ -564,6 +567,8 @@ public:
 	TSharedPtr<UE::Mutable::Private::FLiveInstance> LiveInstance;
 
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
+
+	TSharedPtr<FBoneNames> BoneNames;
 
 	TSharedPtr<FMutableUpdateImageContext> UpdateImageContext;
 	

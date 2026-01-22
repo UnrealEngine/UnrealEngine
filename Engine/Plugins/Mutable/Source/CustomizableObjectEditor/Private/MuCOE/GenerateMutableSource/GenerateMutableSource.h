@@ -577,6 +577,12 @@ struct FMutableCompilationContext
 	/** Only Mesh Components (no passthrough). */
 	TArray<FSkeletalMeshComponentInfo> ComponentInfos;
 
+	/** Array of unique Bone identifiers. */
+	TMap<UE::Mutable::Private::FBoneName, FString> UniqueBoneNames;
+
+	/** Bone identifiers that had a collision. */
+	TMap<FString, UE::Mutable::Private::FBoneName> RemappedBoneNames;
+	
 	UE::Mutable::Private::FPassthroughObjectFactory PassthroughObjectFactory;
 
 private:
@@ -603,6 +609,12 @@ public:
 	FSkeletalMeshComponentInfo* GetComponentInfo(const UCustomizableObjectNodeComponentMesh* NodeComponentMesh);
 
 	FSkeletalMeshComponentInfo* GetComponentInfo(UE::Mutable::Private::FComponentId ComponentName);
+
+	/** Get unique identifier for BoneName built from its FString. */
+	UE::Mutable::Private::FBoneName GetBoneUnique(const FName& BoneName);
+
+	/** */
+	bool FindBone(const FName& BoneName, UE::Mutable::Private::FBoneName& OutBone) const;
 
 	/** */
 	uint32 GetSkinWeightProfileIdUnique(const FName ProfileName);

@@ -21,7 +21,7 @@ namespace UE::Mutable::Private
 
 		FShape MorphShape;
 		FShape SelectionShape;
-		FName VertexSelectionBone = NAME_None;
+		FBoneName VertexSelectionBone;
 
 		EClipVertexSelectionType VertexSelectionType = EClipVertexSelectionType::None;
 		EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;

@@ -14,6 +14,8 @@
 namespace UE::Mutable::Private
 {
 
+	struct FBoneName;
+
 	struct FClipMorphPlaneParameters
 	{
 		// Morph field parameters
@@ -33,7 +35,7 @@ namespace UE::Mutable::Private
 		EClipVertexSelectionType VertexSelectionType = EClipVertexSelectionType::None;
 		FVector3f SelectionBoxOrigin = FVector3f(0, 0, 0);
 		FVector3f SelectionBoxRadius = FVector3f(0, 0, 0);
-		FName VertexSelectionBone = NAME_None;
+		FBoneName VertexSelectionBone;
 
 		// Max distance a vertex can have to the bone in order to be affected. A negative value
 		// means no limit.
@@ -70,7 +72,7 @@ namespace UE::Mutable::Private
 
 		//! Define the root bone of the subhierarchy of the mesh that will be affected.
 		//! Only one of Box or Bone Hierarchy can be used (the last one set)
-		UE_API void SetVertexSelectionBone(FName BoneId, float maxEffectRadius);
+		UE_API void SetVertexSelectionBone(const FBoneName& BoneId, float maxEffectRadius);
 
 	protected:
 

@@ -260,29 +260,6 @@ namespace UE::Mutable::Private
 		}
 	}
 
-	inline void MergeSkeletons(FSkeleton& Base, const FSkeleton& Other, TArray<int32>& OutRemappedOtherBoneIndices)
-	{
-		const int32 NumBonesBaseBeforeMerge = Base.GetNumBones();
-		const int32 NumBonesOther = Other.GetNumBones();
-		OutRemappedOtherBoneIndices.SetNumUninitialized(NumBonesOther);
-
-		// Merge pSecond and build the remap array 
-		for (int32 Index = 0; Index < NumBonesOther; ++Index)
-		{
-			OutRemappedOtherBoneIndices[Index] = Base.FindOrAddBone(Other.BoneNames[Index], Other.BoneParents[Index]);
-		}
-
-		// Remap Parent bone indices to new Skeleton
-		for (int32 Index = NumBonesBaseBeforeMerge; Index < Base.BoneParents.Num(); ++Index)
-		{
-			int16 OtherBoneIndex = Base.BoneParents[Index];
-			if (OtherBoneIndex != INDEX_NONE)
-			{
-				Base.BoneParents[Index] = OutRemappedOtherBoneIndices[OtherBoneIndex];
-			}
-		}
-	}
-
 	//---------------------------------------------------------------------------------------------
 	//! Merge two meshes into one new mesh
 	//---------------------------------------------------------------------------------------------
@@ -646,39 +623,70 @@ namespace UE::Mutable::Private
 			Result->SkeletonIDs.AddUnique(SkeletonID);
 		}
 
-		TManagedPtr<const FSkeleton> FirstSkeleton = pFirst->GetSkeleton();
-		TManagedPtr<const FSkeleton> SecondSkeleton = pSecond->GetSkeleton();
-
 		// Do they have the same skeleton?
-		bool bMergeSkeletons = FirstSkeleton != SecondSkeleton;
+		bool bMergeSkeletons = pFirst->GetSkeleton() != pSecond->GetSkeleton();
 
 		// Are they different skeletons but with the same data?
-		if (bMergeSkeletons && FirstSkeleton && SecondSkeleton)
+		if (bMergeSkeletons && pFirst->GetSkeleton() && pSecond->GetSkeleton())
 		{
-			bMergeSkeletons = !(*FirstSkeleton == *SecondSkeleton);
+			bMergeSkeletons = !(*pFirst->GetSkeleton() == *pSecond->GetSkeleton());
 		}
 
-		TArray<int32> RemappedSecondBoneIndices;
 
 		if (bMergeSkeletons)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(MergeSkeleton);
+			TManagedPtr<FSkeleton> ResultSkeleton;
 
-			TManagedPtr<FSkeleton> ResultSkeleton = FirstSkeleton ? FirstSkeleton->Clone() : MakeManaged<FSkeleton>();
+			TManagedPtr<const FSkeleton> FirstSkeleton = pFirst->GetSkeleton();
+			TManagedPtr<const FSkeleton> SecondSkeleton = pSecond->GetSkeleton();
+
+			const int32 NumBonesFirst = FirstSkeleton ? FirstSkeleton->GetBoneCount() : 0;
+			const int32 NumBonesSecond = SecondSkeleton ? SecondSkeleton->GetBoneCount() : 0;
+
+			ResultSkeleton = FirstSkeleton ? FirstSkeleton->Clone() : MakeManaged<FSkeleton>();
 			Result->SetSkeleton(ResultSkeleton);
 
-			MergeSkeletons(*ResultSkeleton.Get(), *SecondSkeleton.Get(), RemappedSecondBoneIndices);
+			TArray<uint16> SecondToResultBoneIndices;
+			SecondToResultBoneIndices.SetNumUninitialized(NumBonesSecond);
+
+			// Merge pSecond and build the remap array 
+			for (int32 SecondBoneIndex = 0; SecondBoneIndex < NumBonesSecond; ++SecondBoneIndex)
+			{
+				const FBoneName& BoneNameId = SecondSkeleton->BoneIds[SecondBoneIndex];
+				int32 Index = ResultSkeleton->FindBone(BoneNameId);
+
+				// Add a new bone
+				if (Index == INDEX_NONE)
+				{
+					Index = ResultSkeleton->BoneIds.Add(BoneNameId);
+
+					// Add an incorrect index, to be fixed below in case the parent index is later in the bone array.
+					ResultSkeleton->BoneParents.Add(SecondSkeleton->BoneParents[SecondBoneIndex]);
+#if WITH_EDITOR
+					if (SecondSkeleton->DebugBoneNames.IsValidIndex(SecondBoneIndex))
+					{
+						ResultSkeleton->DebugBoneNames.Add(SecondSkeleton->DebugBoneNames[SecondBoneIndex]);
+					}
+#endif
+				}
+
+				SecondToResultBoneIndices[SecondBoneIndex] = (uint16)Index;
+			}
+
+			// Fix second mesh bone parents
+			for (int32 ob = NumBonesFirst; ob < ResultSkeleton->BoneParents.Num(); ++ob)
+			{
+				int16 secondMeshIndex = ResultSkeleton->BoneParents[ob];
+				if (secondMeshIndex != INDEX_NONE)
+				{
+					ResultSkeleton->BoneParents[ob] = SecondToResultBoneIndices[secondMeshIndex];
+				}
+			}
 		}
 		else
 		{
-			Result->SetSkeleton(FirstSkeleton);
-
-			const int32 NumBonesFirst = FirstSkeleton ? FirstSkeleton->GetNumBones() : 0;
-			RemappedSecondBoneIndices.SetNumUninitialized(NumBonesFirst);
-			for (int32 Index = 0; Index < NumBonesFirst; ++Index)
-			{
-				RemappedSecondBoneIndices[Index] = Index;
-			}
+			Result->SetSkeleton(pFirst->GetSkeleton());
 		}
 
 
@@ -689,10 +697,9 @@ namespace UE::Mutable::Private
 		bool bRemapBoneIndices = false;
 		TArray<uint16> RemappedBoneMapIndices;
 
-		const int32 NumBonesInSecondBoneMap = pSecond->BoneMap.Num();
-
 		// Used to know the format of the bone index buffer
 		uint32 MaxNumBonesInBoneMaps = 0;
+		const int32 NumSecondBonesInBoneMap = pSecond->BoneMap.Num();
 
 		{
 			MUTABLE_CPUPROFILER_SCOPE(Surfaces);
@@ -700,29 +707,17 @@ namespace UE::Mutable::Private
 			const int32 NumFirstBonesInBoneMap = pFirst->BoneMap.Num();
 			Result->BoneMap = pFirst->BoneMap;
 
-			// Copy BoneMap to remap bones when merging skeletons
-			TArray<FBoneIdOrIndex> SecondBoneMap = pSecond->BoneMap;
-
-			if (bMergeSkeletons)
-			{
-				// Remap BoneMap to new skeleton
-				for (int32 BoneIndex = 0; BoneIndex < NumBonesInSecondBoneMap; ++BoneIndex)
-				{
-					SecondBoneMap[BoneIndex].Index = RemappedSecondBoneIndices[SecondBoneMap[BoneIndex].Index];
-				}
-			}
-
 			if (bMergeSurfaces)
 			{
 				// Merge BoneMaps
-				RemappedBoneMapIndices.Reserve(NumBonesInSecondBoneMap);
+				RemappedBoneMapIndices.SetNumUninitialized(NumSecondBonesInBoneMap);
 
-				for (uint16 Index = 0; Index < NumBonesInSecondBoneMap; ++Index)
+				for (uint16 SecondBoneMapIndex = 0; SecondBoneMapIndex < NumSecondBonesInBoneMap; ++SecondBoneMapIndex)
 				{
-					const int32 BoneMapIndex = Result->BoneMap.AddUnique(SecondBoneMap[Index]);
-					RemappedBoneMapIndices.Add(BoneMapIndex);
+					const int32 BoneMapIndex = Result->BoneMap.AddUnique(pSecond->BoneMap[SecondBoneMapIndex]);
+					RemappedBoneMapIndices[SecondBoneMapIndex] = BoneMapIndex;
 
-					bRemapBoneIndices = bRemapBoneIndices || BoneMapIndex != Index;
+					bRemapBoneIndices = bRemapBoneIndices || BoneMapIndex != SecondBoneMapIndex;
 				}
 
 				FMeshSurface& NewSurface = Result->Surfaces.AddDefaulted_GetRef();
@@ -792,11 +787,14 @@ namespace UE::Mutable::Private
 
 		// Pose
 		//---------------------------
-		if (TManagedPtr<const FSkeleton> ResultSkeleton = Result->GetSkeleton())
+		if (Result->GetSkeleton())
 		{
 			MUTABLE_CPUPROFILER_SCOPE(Pose);
 
-			Result->BonePoses.Reserve(ResultSkeleton->BoneNames.Num());
+			if (Result->GetSkeleton())
+			{
+				Result->BonePoses.Reserve(Result->GetSkeleton()->GetBoneCount());
+			}
 
 			// Copy poses from the first mesh
 			Result->BonePoses = pFirst->BonePoses;
@@ -804,12 +802,11 @@ namespace UE::Mutable::Private
 			// Add or override bone poses
 			for (const FMesh::FBonePose& SecondBonePose : pSecond->BonePoses)
 			{
-				const int32 RemappedBoneIndex = RemappedSecondBoneIndices[SecondBonePose.BoneId.Index];
-				const int32 ResultBonePoseIndex = Result->FindBonePoseByBoneIndex(RemappedBoneIndex);
+				const int32 ResultBoneIndex = Result->FindBonePose(SecondBonePose.BoneId);
 
-				if (ResultBonePoseIndex != INDEX_NONE)
+				if (ResultBoneIndex != INDEX_NONE)
 				{
-					FMesh::FBonePose& ResultBonePose = Result->BonePoses[ResultBonePoseIndex];
+					FMesh::FBonePose& ResultBonePose = Result->BonePoses[ResultBoneIndex];
 
 					// TODO: Not sure how to tune this priority, review it.
 					// For now use a similar strategy as before. 
@@ -835,9 +832,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					FMesh::FBonePose NewPose = SecondBonePose;
-					NewPose.BoneId.Index = RemappedBoneIndex;
-					Result->BonePoses.Add(NewPose);
+					Result->BonePoses.Add(SecondBonePose);
 				}
 			}
 
@@ -853,11 +848,11 @@ namespace UE::Mutable::Private
 			// Appends InPhysicsBody to OutPhysicsBody removing Bodies that are equal, have same bone and customId and its properies are identical.	
 			auto AppendPhysicsBodiesUnique = [](FPhysicsBody& OutPhysicsBody, const FPhysicsBody& InPhysicsBody) -> bool
 			{
-				TArray<FName>& OutBones = OutPhysicsBody.BodiesBoneNames;
+				TArray<FBoneName>& OutBones = OutPhysicsBody.BoneIds;
 				TArray<int32>& OutCustomIds = OutPhysicsBody.BodiesCustomIds;
 				TArray<FPhysicsBodyAggregate>& OutBodies = OutPhysicsBody.Bodies;
 
-				const TArray<FName>& InBones = InPhysicsBody.BodiesBoneNames;
+				const TArray<FBoneName>& InBones = InPhysicsBody.BoneIds;
 				const TArray<int32>& InCustomIds = InPhysicsBody.BodiesCustomIds;
 				const TArray<FPhysicsBodyAggregate>& InBodies = InPhysicsBody.Bodies;
 
@@ -1285,7 +1280,7 @@ namespace UE::Mutable::Private
 										uint8 BoneMapIndex = pD[ComponentIndex];
 
 										// be defensive
-										if (BoneMapIndex < NumBonesInSecondBoneMap)
+										if (BoneMapIndex < NumSecondBonesInBoneMap)
 										{
 											pD[ComponentIndex] = (uint8)RemappedBoneMapIndices[BoneMapIndex];
 										}
@@ -1309,7 +1304,7 @@ namespace UE::Mutable::Private
 										uint16 BoneMapIndex = pD[ComponentIndex];
 
 										// be defensive
-										if (BoneMapIndex < NumBonesInSecondBoneMap)
+										if (BoneMapIndex < NumSecondBonesInBoneMap)
 										{
 											pD[ComponentIndex] = (uint16)RemappedBoneMapIndices[BoneMapIndex];
 										}
@@ -1387,5 +1382,69 @@ namespace UE::Mutable::Private
 		{
 			MergeMorphs(*Result, *pFirst, *pSecond);	
 		}
-	}	
+	}
+	
+
+    //---------------------------------------------------------------------------------------------
+    //!
+    //---------------------------------------------------------------------------------------------
+    inline void ExtendSkeleton( FSkeleton* pBase, const FSkeleton* pOther )
+    {
+        TMap<int32,int32> otherToResult;
+
+        int32 initialBones = pBase->GetBoneCount();
+		for (int32 b = 0; pOther && b < pOther->GetBoneCount(); ++b)
+		{
+			int32 resultBoneIndex = pBase->FindBone(pOther->GetBoneName(b));
+			if (resultBoneIndex < 0)
+			{
+				int32 newIndex = pBase->BoneIds.Num();
+				otherToResult.Add(b, newIndex);
+				pBase->BoneIds.Add(pOther->BoneIds[b]);
+
+				// Will be remapped below
+				pBase->BoneParents.Add(pOther->BoneParents[b]);
+
+#if WITH_EDITOR
+				if (pOther->DebugBoneNames.IsValidIndex(b))
+				{
+					pBase->DebugBoneNames.Add(pOther->DebugBoneNames[b]);
+				}
+#endif
+			}
+			else
+			{
+				otherToResult.Add(b, resultBoneIndex);
+			}
+		}
+
+        // Fix bone parent indices of the bones added from pOther
+        for ( int32 b=initialBones;b<pBase->GetBoneCount(); ++b)
+        {
+            int16_t sourceIndex = pBase->BoneParents[b];
+            if (sourceIndex>=0)
+            {
+                pBase->BoneParents[b] = (int16_t)otherToResult[ sourceIndex ];
+            }
+        }
+    }
+
+
+    //---------------------------------------------------------------------------------------------
+    //! Return null if there is no need to remap the mesh
+    //---------------------------------------------------------------------------------------------
+    inline void MeshRemapSkeleton(FMesh* Result, const FMesh* SourceMesh, TManagedPtr<const FSkeleton> Skeleton, bool& bOutSuccess)
+    {
+		bOutSuccess = true;
+
+        if (SourceMesh->GetVertexCount() == 0 || !SourceMesh->GetSkeleton() || SourceMesh->GetSkeleton()->GetBoneCount() == 0)
+        {
+			bOutSuccess = false;
+            return;
+        }
+
+		Result->CopyFrom(*SourceMesh);
+		Result->SetSkeleton(Skeleton);
+    }
+	
 }

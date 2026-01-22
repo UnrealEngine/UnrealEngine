@@ -344,42 +344,6 @@ void FMesh::SetSkeleton(const TManagedPtr<const FSkeleton>& InSkeleton)
 }
 
 
-void FMesh::ConvertBoneIdsToIndices()
-{
-	if (ensure(Skeleton))
-	{
-		// Convert BoneMaps' BoneIds to BoneIndices
-		const int32 NumBonesBoneMap = BoneMap.Num();
-		for (int32 Index = 0; Index < NumBonesBoneMap; ++Index)
-		{
-			BoneMap[Index].Index = Skeleton->BoneIds.Find(BoneMap[Index].Id);
-		}
-
-		// Convert BonePoses' BoneIds to BoneIndices
-		const int32 NumBones = Skeleton->GetNumBones();
-		const int32 NumBonePoses = BonePoses.Num();
-
-		int32 AuxIndex = 0;
-		for (int32 Index = 0; Index < NumBonePoses; ++Index)
-		{
-			FBoneIdOrIndex& BoneId = BonePoses[Index].BoneId;
-
-			// Bone Poses are sorted to match the skeleton hierarchy. 
-			for (; AuxIndex < NumBones; ++AuxIndex)
-			{
-				if (Skeleton->BoneIds[AuxIndex] == BoneId.Id)
-				{
-					BoneId.Index = AuxIndex;
-					break;
-				}
-			}
-
-			check(Skeleton->BoneIds.IsValidIndex(BoneId.Index));
-		}
-	}
-}
-
-
 TManagedPtr<const FPhysicsBody> FMesh::GetPhysicsBody() const
 {
     return PhysicsBody;
@@ -582,9 +546,9 @@ const TArray<uint64>& FMesh::GetStreamedResources() const
 }
 
 
-int32 FMesh::FindBonePoseByBoneIndex(int32 Index) const
+int32 FMesh::FindBonePose(const FBoneName& BoneId) const
 {
-	return BonePoses.IndexOfByPredicate([Index](const FBonePose& Pose) { return Pose.BoneId.Index == Index; });
+	return BonePoses.IndexOfByPredicate([BoneId](const FBonePose& Pose) { return Pose.BoneId == BoneId; });
 }
 
 
@@ -601,7 +565,7 @@ int32 UE::Mutable::Private::FMesh::GetBonePoseCount() const
 }
 
 
-void UE::Mutable::Private::FMesh::SetBonePose(int32 Index, FBoneIdOrIndex BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags)
+void UE::Mutable::Private::FMesh::SetBonePose(int32 Index, const FBoneName& BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags)
 {
 	check(BonePoses.IsValidIndex(Index));
 	if (BonePoses.IsValidIndex(Index))
@@ -611,7 +575,7 @@ void UE::Mutable::Private::FMesh::SetBonePose(int32 Index, FBoneIdOrIndex BoneId
 }
 
 
-FBoneIdOrIndex FMesh::GetBonePoseId(int32 Index) const
+const FBoneName& FMesh::GetBonePoseId(int32 Index) const
 {
 	check(BonePoses.IsValidIndex(Index));
 	return BonePoses[Index].BoneId;
@@ -632,13 +596,13 @@ EBoneUsageFlags FMesh::GetBoneUsageFlags(int32 BoneIndex) const
 }
 
 
-void FMesh::SetBoneMap(const TArray<FBoneIdOrIndex>& InBoneMap)
+void FMesh::SetBoneMap(const TArray<FBoneName>& InBoneMap)
 {
 	BoneMap = InBoneMap;
 }
 
 
-const TArray<FBoneIdOrIndex>& FMesh::GetBoneMap() const
+const TArray<FBoneName>& FMesh::GetBoneMap() const
 {
 	return BoneMap;
 }
@@ -947,7 +911,7 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 
 	Arch << SkeletonIDs;
 
-	//Arch << Skeleton;
+	Arch << Skeleton;
 	Arch << PhysicsBody;
 
 	Arch << uint32(Flags);
@@ -974,7 +938,7 @@ void FMesh::Unserialise(FInputArchive& Arch)
 
 	Arch >> SkeletonIDs;
 
-	//Arch >> Skeleton;
+	Arch >> Skeleton;
 	Arch >> PhysicsBody;
 
 	uint32 Temp;

@@ -27,8 +27,8 @@ namespace UE::Mutable::Private
 		bool bReshapeSkeleton = false;
 		bool bReshapePhysicsVolumes = false;
 
-		TArray<FName> BonesToDeform;
-		TArray<FName> PhysicsToDeform;
+		TArray<FBoneName> BonesToDeform;
+		TArray<FBoneName> PhysicsToDeform;
 
 	public:
 
