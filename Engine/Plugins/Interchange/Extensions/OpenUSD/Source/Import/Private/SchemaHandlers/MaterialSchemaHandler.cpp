@@ -15,6 +15,26 @@ namespace UE::Interchange::USD
 		return SchemaName;
 	}
 
+	bool FMaterialSchemaHandler::AllowCustomRenderContexts() const
+	{
+		return false;
+	}
+
+	const TArray<FString>& FMaterialSchemaHandler::GetCustomRenderContexts() const
+	{
+		return CustomRenderContexts;
+	}
+
+	void FMaterialSchemaHandler::SetCustomRenderContexts(const TArray<FString>& RenderContexts)
+	{
+		if (!ensure(AllowCustomRenderContexts()))
+		{
+			return;
+		}
+
+		CustomRenderContexts = RenderContexts;
+	}
+
 	bool FMaterialSchemaHandler::CanHandlePrim(const UE::FUsdPrim& Prim, const UInterchangeUsdContext& UsdContext) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialSchemaHandler::CanHandlePrim)

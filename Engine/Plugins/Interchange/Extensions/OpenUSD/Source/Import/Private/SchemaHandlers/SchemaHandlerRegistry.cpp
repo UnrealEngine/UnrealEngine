@@ -56,9 +56,8 @@ namespace UE::Interchange::USD
 				continue;
 			}
 
-			// Apply (potentially modified) settings stored on the entries back to the handlers
-			TSharedRef<FSchemaHandler> NewHandler = (*FoundGenerator)();
-			NewHandler->SetEnabled(Entry.bEnabled);
+			// The generator will also apply our handler entry settings to the new handler instance
+			TSharedRef<FSchemaHandler> NewHandler = (*FoundGenerator)(Entry);
 
 			// We check for duplicate handler names here instead of in Registry because it's possible that user C++ code may have manipulated 
 			// the registered handler array directly, adding/removing handlers (as it was intended) and skipping our own Register function.

@@ -15,7 +15,7 @@
 namespace UE::Interchange::USD
 {
 	/** Main lambda invoked when spawning an FSchemaHandler */
-	using FSchemaHandlerGenerator = TFunction<TSharedRef<FSchemaHandler>()>;
+	using FSchemaHandlerGenerator = TFunction<TSharedRef<FSchemaHandler>(const FSchemaHandlerEntry& Entry)>;
 
 	/**
 	 * Static storage of all registered FSchemaHandlers.
@@ -52,20 +52,47 @@ namespace UE::Interchange::USD
 			SchemaHandlerType TempHandler{};
 			const FString& HandlerName = TempHandler.GetHandlerName();
 
+			FSchemaHandlerGenerator GeneratorFunc;
+
 			FSchemaHandlerEntry& NewEntry = RegisteredHandlerEntries.Emplace_GetRef();
 			NewEntry.HandlerName = HandlerName;
 			NewEntry.bEnabled = TempHandler.IsEnabled();
 			NewEntry.SchemaName = TempHandler.GetTargetSchemaName();
 			if constexpr (std::is_base_of_v<FMaterialSchemaHandler, SchemaHandlerType>)
 			{
-				NewEntry.DefaultRenderContexts = static_cast<FMaterialSchemaHandler*>(&TempHandler)->GetDefaultRenderContexts();
+				FMaterialSchemaHandler* MaterialHandler = static_cast<FMaterialSchemaHandler*>(&TempHandler);
+				NewEntry.DefaultRenderContexts = MaterialHandler->GetDefaultRenderContexts();
+				NewEntry.bAllowCustomRenderContexts = MaterialHandler->AllowCustomRenderContexts();
+				if (MaterialHandler->AllowCustomRenderContexts())
+				{
+					// Initialize our custom render contexts with the same value as the default
+					NewEntry.CustomRenderContexts = NewEntry.DefaultRenderContexts;
+				}
+
+				GeneratorFunc = [](const FSchemaHandlerEntry& Entry)
+				{
+					TSharedRef<FSchemaHandler> Result = MakeShared<SchemaHandlerType>();
+					Result->SetEnabled(Entry.bEnabled);
+
+					TSharedRef<FMaterialSchemaHandler> MaterialHandlerResult = StaticCastSharedRef<FMaterialSchemaHandler>(Result);
+					if (MaterialHandlerResult->AllowCustomRenderContexts())
+					{
+						MaterialHandlerResult->SetCustomRenderContexts(Entry.CustomRenderContexts);
+					}
+
+					return Result;
+				};
+			}
+			else
+			{
+				GeneratorFunc = [](const FSchemaHandlerEntry& Entry)
+				{
+					TSharedRef<FSchemaHandler> Result = MakeShared<SchemaHandlerType>();
+					Result->SetEnabled(Entry.bEnabled);
+					return Result;
+				};
 			}
 
-			FSchemaHandlerGenerator GeneratorFunc = []()
-			{
-				TSharedRef<FSchemaHandler> Result = MakeShared<SchemaHandlerType>();
-				return Result;
-			};
 			RegisteredHandlerNamesToGenerators.Add(HandlerName, GeneratorFunc);
 
 			return HandlerName;

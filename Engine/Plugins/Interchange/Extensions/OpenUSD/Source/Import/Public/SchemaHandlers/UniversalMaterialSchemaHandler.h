@@ -17,6 +17,8 @@ namespace UE::Interchange::USD
 
 		UE_API const TArray<FString>& GetDefaultRenderContexts() const override;
 
+		UE_API virtual bool AllowCustomRenderContexts() const override;
+
 		UE_API virtual TOptional<bool> CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const override;
 
 		UE_API virtual TOptional<bool> CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const override;

@@ -18,6 +18,7 @@
 #include "PropertyEditorModule.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Views/STableRow.h"
@@ -70,6 +71,20 @@ namespace UE::UsdHandlerOrderWindow::Private
 		return RenderContexts;
 	}
 
+	// Swaps the 'universal' string for the empty string, if it exists in the list
+	TArray<FString> GetSDKFacingRenderContexts(TArray<FString> RenderContexts)
+	{
+		for (FString& RenderContext : RenderContexts)
+		{
+			if (RenderContext == UnrealIdentifiers::UniversalRenderContextDisplayString)
+			{
+				RenderContext = FString{};
+			}
+		}
+
+		return RenderContexts;
+	}
+
 	class SSchemaHandlerRow : public STableRow<TSharedPtr<FSchemaHandlerEntry>>
 	{
 	public:
@@ -99,6 +114,58 @@ namespace UE::UsdHandlerOrderWindow::Private
 			);
 
 			TreeItem = InTreeItem;
+
+			TSharedPtr<SWidget> RenderContextWidget = SNullWidget::NullWidget;
+			if (TreeItem && TreeItem->SchemaName == TEXT("Material"))
+			{
+				if (InTreeItem->bAllowCustomRenderContexts)
+				{
+					// For handlers that allow custom render contexts, we'll let people type them in manually
+					RenderContextWidget = SNew(SEditableTextBox)
+					.Cursor(EMouseCursor::Default)
+					.ToolTipText(LOCTEXT("RenderContext", "Comma-separated list of render contexts to try parsing, in order of priority (first item of the list will be checked first)\nIn this dialog, use 'universal' for the USD universal render context."))
+					.MinDesiredWidth(70.0f)
+					.Text_Lambda([this]() -> FText
+					{
+						if (TreeItem)
+						{
+							return FText::FromString(FString::Join(GetUserFacingRenderContexts(TreeItem->CustomRenderContexts), TEXT(", ")));
+						}
+
+						return {};
+					})
+					.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+					.OnTextCommitted_Lambda([this](const FText& NewText, ETextCommit::Type CommitType)
+					{
+						if (!TreeItem || CommitType != ETextCommit::OnEnter)
+						{
+							return;
+						}
+
+						FString NewString = NewText.ToString();
+
+						TArray<FString> RenderContexts;
+						NewString.ParseIntoArray(RenderContexts, TEXT(","));
+
+						for (int32 Index = RenderContexts.Num() - 1; Index >= 0; --Index)
+						{
+							FString& RenderContext = RenderContexts[Index];
+							RenderContext.TrimStartAndEndInline();
+						}
+
+						TreeItem->CustomRenderContexts = GetSDKFacingRenderContexts(RenderContexts);
+					});
+				}
+				else
+				{
+					// For other handlers, just display the default render contexts as text
+					RenderContextWidget = SNew(STextBlock)
+						.Text(FText::FromString(FString::Join(GetUserFacingRenderContexts(TreeItem->DefaultRenderContexts), TEXT(", "))))
+						.ToolTipText(LOCTEXT("RenderContext", "List of render contexts the handler will try parsing, in order of priority (first item of the list will be checked first)\nIn this dialog 'universal' means the USD universal render context."))
+						.MinDesiredWidth(50.0f)
+						.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"));
+				}
+			}
 
 			SetRowContent(
 				SNew(SBorder)
@@ -189,12 +256,7 @@ namespace UE::UsdHandlerOrderWindow::Private
 					.VAlign(VAlign_Center)
 					.FillWidth(0.7)
 					[
-						SNew(STextBlock)
-						.Text(FText::FromString(FString::Join(GetUserFacingRenderContexts(TreeItem->DefaultRenderContexts), TEXT(", "))))
-						.ToolTipText(LOCTEXT("RenderContext", "List of render contexts the handler will try parsing, in order of priority (first item of the list will be checked first)"))
-						.Visibility(TreeItem && TreeItem->SchemaName == TEXT("Material") ? EVisibility::Visible : EVisibility::Hidden)
-						.MinDesiredWidth(50.0f)
-						.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+						RenderContextWidget.ToSharedRef()
 					]
 
 					+SHorizontalBox::Slot()
@@ -328,8 +390,8 @@ bool SInterchangeUsdHandlerOrderWindow::ShowWindow(UInterchangeUsdTranslatorSett
 	const static FString HeightConfigName = TEXT("DialogHeight");
 
 	// Grab our desired window size from persistent storage, if we have any
-	int32 Width = 540;
-	int32 Height = 860;
+	int32 Width = 650;
+	int32 Height = 850;
 	{
 		FDisplayMetrics DisplayMetrics;
 		FSlateApplication::Get().GetDisplayMetrics(DisplayMetrics);

@@ -228,6 +228,7 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 	void ConvertMaterialPrim(
 		const UE::FUsdPrim& Prim,
 		UInterchangeMaterialInstanceNode* MaterialNode,
+		const TArray<FString>& RenderContexts,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
 		UInterchangeUsdContext& UsdContext
 	)
@@ -236,10 +237,23 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 
 		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
 
-		const static FString RenderContext = UnrealIdentifiers::UniversalRenderContext.ToString();
-
+		// Pick the first render context that we can parse this material with
+		bool bSuccess = false;
 		UsdToUnreal::FUsdPreviewSurfaceMaterialData MaterialData;
-		const bool bSuccess = UsdToUnreal::ConvertMaterial(Prim, MaterialData, *RenderContext);
+		for (const FString& RenderContext : RenderContexts)
+		{
+			UsdToUnreal::FUsdPreviewSurfaceMaterialData MaterialDataForRenderContext;
+			bSuccess = UsdToUnreal::ConvertMaterial(Prim, MaterialDataForRenderContext, *RenderContext);
+			if (bSuccess)
+			{
+				MaterialData = MaterialDataForRenderContext;
+				break;
+			}
+		}
+		if (!bSuccess)
+		{
+			return;
+		}
 
 		// Set all the parameter values to the interchange node
 		bool bNeedsVTParent = false;
@@ -333,6 +347,11 @@ namespace UE::Interchange::USD
 		return RenderContexts;
 	}
 
+	bool FUniversalMaterialSchemaHandler::AllowCustomRenderContexts() const
+	{
+		return true;
+	}
+
 	TOptional<bool> FUniversalMaterialSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
 	{
 		return false;
@@ -394,7 +413,8 @@ namespace UE::Interchange::USD
 			return false;
 		}
 
-		ConvertMaterialPrim(Prim, AssetNode, AccumulatedInfo, UsdContext);
+		const TArray<FString>& RenderContexts = GetCustomRenderContexts();
+		ConvertMaterialPrim(Prim, AssetNode, RenderContexts, AccumulatedInfo, UsdContext);
 
 		return true;
 	}

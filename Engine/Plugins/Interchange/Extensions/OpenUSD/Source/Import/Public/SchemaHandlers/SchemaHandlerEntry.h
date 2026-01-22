@@ -31,4 +31,19 @@ public:
 	/** For material schema handlers, we also hoist the render contexts the handler supports here, to be visible on the UI */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "USD Translator")
 	TArray<FString> DefaultRenderContexts;
+
+	/**
+	 * If true, it means the handler allows the user to manually specify which render contexts to parse (e.g. the default 'universal' handler does this).
+	 * If false, it means the handler is hard-coded to only look for a particular render context (e.g. the default MaterialX handler does this).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Translator")
+	bool bAllowCustomRenderContexts = false;
+
+	/**
+	 * The full list of custom render contexts that this handler should try parsing.
+	 * This is only used whenever bAllowCustomRenderContexts is enabled.
+	 * This value is initialized with the value of DefaultRenderContexts within FSchemaHandlerRegistry::Register.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Translator")
+	TArray<FString> CustomRenderContexts;
 };
