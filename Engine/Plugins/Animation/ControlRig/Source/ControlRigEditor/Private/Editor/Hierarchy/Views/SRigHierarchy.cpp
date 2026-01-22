@@ -579,6 +579,8 @@ void SRigHierarchy::OnFilterTextChanged(const FText& SearchText)
 
 void SRigHierarchy::RefreshTreeView(bool bRebuildContent)
 {
+	using namespace UE::ControlRigEditor;
+
 	const URigHierarchy* Hierarchy = GetHierarchy();
 	if(Hierarchy)
 	{
@@ -591,17 +593,18 @@ void SRigHierarchy::RefreshTreeView(bool bRebuildContent)
 			});
 		}
 	}
-	
-	bool bDummySuspensionFlag = false;
-	bool* SuspensionFlagPtr = &bDummySuspensionFlag;
-	if (ControlRigEditor.IsValid())
-	{
-		SuspensionFlagPtr = &ControlRigEditor.Pin()->GetSuspendDetailsPanelRefreshFlag();
-	}
-	TGuardValue<bool> SuspendDetailsPanelRefreshGuard(*SuspensionFlagPtr, true);
-	TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
 
-	TreeView->RefreshTreeView(bRebuildContent);
+	bIsChangingRigHierarchy = true;
+	
+	TreeView->RefreshTreeView(bRebuildContent,
+		FOnRigHierarchyTreePersistentStateRestored::CreateLambda([WeakThis = AsWeak(), this]()
+			{
+				if (WeakThis.IsValid())
+				{
+					bIsChangingRigHierarchy = false;
+				}
+			})
+	);
 }
 
 TArray<FRigHierarchyKey> SRigHierarchy::GetSelectedKeys() const
@@ -637,7 +640,8 @@ TArray<FRigElementKey> SRigHierarchy::GetSelectedElementKeys() const
 
 void SRigHierarchy::OnSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo)
 {
-	if (bIsChangingRigHierarchy)
+	if (bIsChangingRigHierarchy ||
+		SelectInfo == ESelectInfo::Direct)
 	{
 		return;
 	}

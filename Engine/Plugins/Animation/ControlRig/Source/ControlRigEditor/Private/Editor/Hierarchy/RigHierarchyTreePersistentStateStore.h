@@ -3,16 +3,18 @@
 #pragma once
 
 #include "ControlRig.h"
+#include "Editor/ControlRigEditor.h"
 #include "Editor/Hierarchy/Models/ModularRigHierarchyTreeElement.h"
 #include "Editor/Hierarchy/Models/RigHierarchyTreeElement.h"
 #include "Editor/Hierarchy/RigHierarchyTreePersistentState.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentStateDelegates.h"
 
 class FModularRigHierarchyTreeElement;
 class FName;
 class FRigHierarchyTreeElement;
 
 namespace UE::ControlRigEditor
-{
+{	
 	/** 
 	 * Stores the state of a rig hierarchy tree view persistently, so it can be restored from a possibly destructed instance.
 	 * 
@@ -75,7 +77,9 @@ namespace UE::ControlRigEditor
 			const UControlRig& ControlRig,
 			const TSharedRef<STreeView<TElementType>>& TreeView,
 			const FName& ViewName, 
-			const FRigHierarchyTreePersistentStateRebuildItemsRequested& OnRebuildItems)
+			const TSharedPtr<IControlRigBaseEditor>& ControlRigEditor = nullptr,
+			const FRigHierarchyTreePersistentStateRebuildItemsRequested& OnRebuildItems = FRigHierarchyTreePersistentStateRebuildItemsRequested(),
+			const FOnRigHierarchyTreePersistentStateRestored& OnStateRestored = FOnRigHierarchyTreePersistentStateRestored())
 		{
 			if (!ensureMsgf(IsFeatureEnabled(), TEXT("FRigHierarchyTreePersistentStateStore::RequestTreeRefresh should not be called when its related cvar is disabled")))
 			{
@@ -92,8 +96,14 @@ namespace UE::ControlRigEditor
 			const TSharedRef<FRigHierarchyTreePersistentState>* PersistentStatePtr = IdToPersistentStateMap.Find(Id);
 			if (PersistentStatePtr && (*PersistentStatePtr)->IsPersistent())
 			{
+				TSharedPtr<TGuardValue<bool>> SuspendDetailsPanelRefreshGuard;
+				if (ControlRigEditor.IsValid())
+				{
+					SuspendDetailsPanelRefreshGuard = MakeShared<TGuardValue<bool>>(ControlRigEditor->GetSuspendDetailsPanelRefreshFlag(), true);
+				}
+
 				// Always restore persistent states
-				(*PersistentStatePtr)->RestoreState(*TreeView, OnRebuildItems);
+				(*PersistentStatePtr)->RestoreState(*TreeView, OnRebuildItems, OnStateRestored);
 
 				IdToPersistentStateMap.Remove(Id);
 			}
@@ -106,7 +116,7 @@ namespace UE::ControlRigEditor
 			{
 				// There is no persistent or pending state, retain the current one
 				const TSharedRef<FRigHierarchyTreePersistentState> PersistentState = MakeShared<FRigHierarchyTreePersistentState>();
-				PersistentState->RetainDuringRefresh(ControlRig, TreeView, ViewName, OnRebuildItems);
+				PersistentState->RetainDuringRefresh(ControlRig, TreeView, ViewName, OnRebuildItems, OnStateRestored);
 
 				IdToPersistentStateMap.Add(Id, PersistentState);
 			}

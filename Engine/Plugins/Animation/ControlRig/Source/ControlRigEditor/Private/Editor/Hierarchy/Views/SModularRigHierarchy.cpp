@@ -220,13 +220,6 @@ void SModularRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, FContr
 
 	if (InEditor)
 	{
-		UControlRig* ControlRig = InEditor->GetControlRig();
-		if (ControlRig && TreeView.IsValid())
-		{
-			// Store the tree state so it gets restored when the editor is opened anew
-			FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ControlRig, *TreeView, ViewName);
-		}
-
 		IControlRigBaseEditor* Editor = (IControlRigBaseEditor*)InEditor;  
 		Editor->OnGetViewportContextMenu().Unbind();
 		Editor->OnViewportContextMenuCommands().Unbind();

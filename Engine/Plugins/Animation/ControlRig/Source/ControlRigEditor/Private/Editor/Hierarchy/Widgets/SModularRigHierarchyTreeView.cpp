@@ -457,12 +457,13 @@ bool SModularRigHierarchyTreeView::ReparentElement(const FString InKey, const FS
 	return true;
 }
 
-void SModularRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
+void SModularRigHierarchyTreeView::RefreshTreeView(const bool bRebuildContent, const FOnRigHierarchyTreePersistentStateRestored& OnStateRestored)
 {
 	using namespace UE::ControlRigEditor;
 
 	if (!WeakViewModel.IsValid())
 	{
+		OnStateRestored.ExecuteIfBound();
 		return;
 	}
 	const FModularRigHierarchyScopedSuspendDetailsPanelRefresh SuspendDetailsPanelRefresh(WeakViewModel.Pin().ToSharedRef());
@@ -473,6 +474,7 @@ void SModularRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 		const UControlRig* ControlRig = Delegates.GetModularRig();
 		if (!ControlRig)
 		{
+			OnStateRestored.ExecuteIfBound();
 			return;
 		}
 
@@ -481,10 +483,13 @@ void SModularRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 		const TSharedRef<STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>> ThisAsTreeView =
 			StaticCastSharedRef<STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>>(SharedThis(this));
 
+		const TSharedPtr<IControlRigBaseEditor> ControlRigEditor = WeakViewModel.IsValid() ? WeakViewModel.Pin()->GetControlRigEditor() : nullptr;
+
 		FRigHierarchyTreePersistentStateStore::Get().RequestTreeRefresh(
 			*ControlRig,
 			ThisAsTreeView,
 			ViewName,
+			ControlRigEditor,
 			FRigHierarchyTreePersistentStateRebuildItemsRequested::CreateLambda(
 				[WeakThis = AsWeak(), this]()
 				{
@@ -517,7 +522,8 @@ void SModularRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 
 						bRebuildContentRequested = false;
 					}
-				})
+				}),
+			OnStateRestored
 		);
 
 		return;

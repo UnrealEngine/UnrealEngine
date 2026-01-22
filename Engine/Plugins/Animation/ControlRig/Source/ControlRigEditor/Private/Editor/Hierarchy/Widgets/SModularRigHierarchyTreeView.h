@@ -6,6 +6,7 @@
 #include "Editor/Hierarchy/ModularRigHierarchyTreeDelegates.h"
 #include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeItem.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchySearchableTreeView.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentStateDelegates.h"
 #include "ModularRig.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -24,6 +25,7 @@ class SModularRigHierarchyTreeView : public STreeView<TSharedPtr<FModularRigHier
 {
 	using FControlRigShowSchematicViewportOverride = UE::ControlRigEditor::FControlRigShowSchematicViewportOverride;
 	using FModularRigHierarchyViewModel = UE::ControlRigEditor::FModularRigHierarchyViewModel;
+	using FOnRigHierarchyTreePersistentStateRestored = UE::ControlRigEditor::FOnRigHierarchyTreePersistentStateRestored;
 
 public:
 
@@ -95,7 +97,7 @@ public:
 	bool AddElement(const FRigModuleInstance* InElement, bool bApplyFilterText);
 	void AddSpacerElement();
 	bool ReparentElement(const FString InKey, const FString InParentKey);
-	void RefreshTreeView(bool bRebuildContent = true);
+	void RefreshTreeView(const bool bRebuildContent = true, const FOnRigHierarchyTreePersistentStateRestored& OnStateRestored = FOnRigHierarchyTreePersistentStateRestored());
 	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FModularRigHierarchyTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
 	void HandleGetChildrenForTree(TSharedPtr<FModularRigHierarchyTreeElement> InItem, TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& OutChildren);
 

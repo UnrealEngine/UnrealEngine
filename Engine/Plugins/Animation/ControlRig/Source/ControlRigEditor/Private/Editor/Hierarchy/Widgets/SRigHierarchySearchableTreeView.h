@@ -7,6 +7,7 @@
 #include "Internationalization/Text.h"
 #include "Widgets/SCompoundWidget.h"
 
+class IControlRigBaseEditor;
 class SRigHierarchyTreeView;
 class SSearchBox;
 
@@ -24,10 +25,14 @@ public:
 	/**
 	 * Constructs this widget
 	 *
-	 * @param InArgs			Slate Arguments
-	 * @param InViewName		The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor
+	 * @param InArgs				Slate Arguments
+	 * @param InViewName			The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor
+	 * @param InControlRigEditor	(optional) The editor that displays this widget. When set, supends details updates during tree refresh.
 	 */
-	void Construct(const FArguments& InArgs, const FName& InViewName);
+	void Construct(
+		const FArguments& InArgs, 
+		const FName& InViewName,
+		const TSharedPtr<IControlRigBaseEditor>& InControlRigEditor = nullptr);
 
 	TSharedRef<SSearchBox> GetSearchBox() const { return SearchBox.ToSharedRef(); }
 	TSharedRef<SRigHierarchyTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }

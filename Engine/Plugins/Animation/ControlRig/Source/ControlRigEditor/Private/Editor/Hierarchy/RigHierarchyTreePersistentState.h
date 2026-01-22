@@ -6,6 +6,7 @@
 #include "Containers/Ticker.h"
 #include "Editor/Hierarchy/Models/ModularRigHierarchyTreeElement.h"
 #include "Editor/Hierarchy/Models/RigHierarchyTreeElement.h"
+#include "RigHierarchyTreePersistentStateDelegates.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Views/STreeView.h"
@@ -99,7 +100,8 @@ namespace UE::ControlRigEditor
 			template <typename TElementType> requires ConceptIsHierarchyElementType<TElementType>
 			void RestoreState(
 				STreeView<TElementType>& TreeView,
-				const FRigHierarchyTreePersistentStateRebuildItemsRequested& OnRebuildItems) const
+				const FRigHierarchyTreePersistentStateRebuildItemsRequested& OnRebuildItems,
+				const FOnRigHierarchyTreePersistentStateRestored& OnStateRestored) const
 			{
 				// Let the user rebuild items before restoring
 				OnRebuildItems.ExecuteIfBound();
@@ -118,18 +120,18 @@ namespace UE::ControlRigEditor
 						TreeView.SetItemExpansion(Element, true);
 					}
 
-					// Disable restore selection for now as it sets focus on the details panel, 
-					// possibly clearing the class settings details when they're displayed
-					//if (const bool* bSelectedPtr = GetElementSelectionState(Element))
-					//{
-					//	// Restore selection as if the user clicked it
-					//	TreeView.SetItemSelection(Element, *bSelectedPtr, ESelectInfo::OnMouseClick);
-					//}
+					if (const bool* bSelectedPtr = GetElementSelectionState(Element))
+					{
+						// Restore selection 
+						TreeView.SetItemSelection(Element, *bSelectedPtr, ESelectInfo::Direct);
+					}
 				}
 				
 				TreeView.RequestTreeRefresh();
 
 				TreeView.SetScrollOffset(ScrollOffset);
+
+				OnStateRestored.ExecuteIfBound();
 			}
 
 			/** Retains the state of the tree while it is being refreshed. Restoration can be deferred by calling DeferRestoreState */
@@ -138,7 +140,8 @@ namespace UE::ControlRigEditor
 				const UControlRig& ControlRig,
 				const TSharedRef<STreeView<TElementType>>& TreeView,
 				const FName& ViewName,
-				const FRigHierarchyTreePersistentStateRebuildItemsRequested& OnRebuildItems)
+				const FRigHierarchyTreePersistentStateRebuildItemsRequested& OnRebuildItems,
+				const FOnRigHierarchyTreePersistentStateRestored& OnStateRestored)
 			{
 				bIsPendingRestore = true;
 
@@ -146,7 +149,7 @@ namespace UE::ControlRigEditor
 
 				const TWeakPtr<STreeView<TElementType>> WeakTreeView = TreeView;
 				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-					[OnRebuildItems, WeakTreeView, WeakThis = AsWeak(), this](float DelatTime)
+					[OnRebuildItems, OnStateRestored, WeakTreeView, WeakThis = AsWeak(), this](float DelatTime)
 					{
 						if (!WeakThis.IsValid())
 						{
@@ -161,7 +164,7 @@ namespace UE::ControlRigEditor
 
 						if (RestoreOnFrame < GFrameNumber)
 						{
-							RestoreState(*WeakTreeView.Pin(), OnRebuildItems);
+							RestoreState(*WeakTreeView.Pin(), OnRebuildItems, OnStateRestored);
 							bIsPendingRestore = false;
 
 							return false;

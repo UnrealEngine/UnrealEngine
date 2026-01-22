@@ -2,12 +2,14 @@
 
 #pragma once
 
-#include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
 #include "Editor/Hierarchy/Models/RigHierarchyTreeElement.h"
+#include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
+#include "Editor/Hierarchy/RigHierarchyTreePersistentStateDelegates.h"
 #include "Layout/Geometry.h"
 #include "Widgets/Views/STreeView.h"
 
 class FRigHierarchyTreeElement;
+class IControlRigBaseEditor;
 class SRigHierarchyItem;
 class SRigHierarchyTreeView;
 
@@ -15,6 +17,8 @@ class SRigHierarchyTreeView;
 
 class SRigHierarchyTreeView : public STreeView<TSharedPtr<FRigHierarchyTreeElement>>
 {
+	using FOnRigHierarchyTreePersistentStateRestored = UE::ControlRigEditor::FOnRigHierarchyTreePersistentStateRestored;
+
 public:
 
 	SLATE_BEGIN_ARGS(SRigHierarchyTreeView)
@@ -32,10 +36,14 @@ public:
 	/** 
 	 * Constructs this widget 
 	 * 
-	 * @param InArgs			Slate Arguments
-	 * @param InViewName		The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor
+	 * @param InArgs				Slate Arguments
+	 * @param InViewName			The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor
+	 * @param InControlRigEditor	(optional) The editor that displays this widget. When set, supends details updates during tree refresh.
 	 */
-	void Construct(const FArguments& InArgs, const FName& InViewName);
+	void Construct(
+		const FArguments& InArgs, 		
+		const FName& InViewName,
+		const TSharedPtr<IControlRigBaseEditor>& InControlRigEditor = nullptr);
 
 	/** Performs auto scroll */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -90,7 +98,7 @@ public:
 	void AddSpacerElement();
 	bool ReparentElement(FRigHierarchyKey InKey, FRigHierarchyKey InParentKey);
 	bool RemoveElement(FRigHierarchyKey InKey);
-	void RefreshTreeView(bool bRebuildContent = true);
+	void RefreshTreeView(const bool bRebuildContent = true, const FOnRigHierarchyTreePersistentStateRestored& OnStateRestored = FOnRigHierarchyTreePersistentStateRestored());
 	void SetExpansionRecursive(TSharedPtr<FRigHierarchyTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
 	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigHierarchyTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
 	void HandleGetChildrenForTree(TSharedPtr<FRigHierarchyTreeElement> InItem, TArray<TSharedPtr<FRigHierarchyTreeElement>>& OutChildren);
@@ -137,6 +145,9 @@ private:
 
 	/** True when rebuild content is requested but not yet carried out */
 	bool bRebuildContentRequested = false;
+
+	/** The editor that displays this widget */
+	TWeakPtr<IControlRigBaseEditor> WeakControlRigEditor;
 
 	/** The name of this view to clearly identify it amongst other rig hierarchies in the control rig editor */
 	FName ViewName;

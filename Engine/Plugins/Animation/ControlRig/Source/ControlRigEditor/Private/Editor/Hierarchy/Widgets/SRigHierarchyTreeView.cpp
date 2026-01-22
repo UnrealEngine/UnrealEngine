@@ -37,8 +37,9 @@ SRigHierarchyTreeView::~SRigHierarchyTreeView()
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void SRigHierarchyTreeView::Construct(const FArguments& InArgs, const FName& InViewName)
+void SRigHierarchyTreeView::Construct(const FArguments& InArgs, const FName& InViewName, const TSharedPtr<IControlRigBaseEditor>& InControlRigEditor)
 {
+	WeakControlRigEditor = InControlRigEditor;
 	ViewName = InViewName;
 
 	Delegates = InArgs._RigTreeDelegates;
@@ -73,7 +74,7 @@ void SRigHierarchyTreeView::Construct(const FArguments& InArgs, const FName& InV
 
 	if(InArgs._PopulateOnConstruct)
 	{
-		RefreshTreeView(true);
+		RefreshTreeView();
 	}
 }
 
@@ -573,9 +574,11 @@ bool SRigHierarchyTreeView::RemoveElement(FRigHierarchyKey InKey)
 	return ElementMap.Remove(InKey) > 0;
 }
 
-void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
+void SRigHierarchyTreeView::RefreshTreeView(const bool bRebuildContent, const FOnRigHierarchyTreePersistentStateRestored& OnStateRestored)
 {
 	using namespace UE::ControlRigEditor;
+
+	const TSharedPtr<IControlRigBaseEditor> ControlRigEditor = WeakControlRigEditor.IsValid() ? WeakControlRigEditor.Pin() : nullptr;
 
 	if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
 	{
@@ -584,6 +587,7 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 		const UControlRig* ControlRig = Hierarchy ? Hierarchy->GetTypedOuter<UControlRig>() : nullptr;
 		if (!Hierarchy || !ControlRig)
 		{
+			OnStateRestored.ExecuteIfBound();
 			return;
 		}
 
@@ -596,6 +600,7 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 			*ControlRig,
 			ThisAsTreeView,
 			ViewName,
+			ControlRigEditor,
 			FRigHierarchyTreePersistentStateRebuildItemsRequested::CreateLambda(
 				[WeakThis = AsWeak(), this]()
 				{
@@ -609,6 +614,7 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 						RootElements.Reset();
 						ElementMap.Reset();
 						ParentMap.Reset();
+						ClearSelection();
 
 						const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
 						if (!Hierarchy)
@@ -684,28 +690,11 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 						{
 							AddSpacerElement();
 						}
-						
-						{
-							ClearSelection();
-
-							const TArray<FRigHierarchyKey> Selection = Delegates.GetSelection();
-							for (const FRigHierarchyKey& Key : Selection)
-							{
-								for (int32 RootIndex = 0; RootIndex < RootElements.Num(); ++RootIndex)
-								{
-									const TSharedPtr<FRigHierarchyTreeElement> Found = FindElement(Key, RootElements[RootIndex]);
-									if (Found.IsValid())
-									{
-										constexpr bool bSelected = true;
-										SetItemSelection(Found, bSelected , ESelectInfo::OnNavigation);
-									}
-								}
-							}
-						}
 
 						bRebuildContentRequested = false;
 					}
-				})
+				}),
+			OnStateRestored
 		);
 
 		return;
@@ -714,6 +703,14 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 	// Old without persistent state store
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	
+	bool bDummySuspensionFlag = false;
+	bool* SuspensionFlagPtr = &bDummySuspensionFlag;
+	if (ControlRigEditor.IsValid())
+	{
+		SuspensionFlagPtr = &ControlRigEditor->GetSuspendDetailsPanelRefreshFlag();
+	}
+	TGuardValue<bool> SuspendDetailsPanelRefreshGuard(*SuspensionFlagPtr, true);
+
 	TMap<FRigHierarchyKey, bool> ExpansionState;
 
 	if(bRebuildContent)
@@ -861,6 +858,8 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 			}
 		}
 	}
+
+	OnStateRestored.ExecuteIfBound();
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

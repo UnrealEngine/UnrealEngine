@@ -6,7 +6,10 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 
-void SRigHierarchySearchableTreeView::Construct(const FArguments& InArgs, const FName& InViewName)
+void SRigHierarchySearchableTreeView::Construct(
+	const FArguments& InArgs, 
+	const FName& InViewName, 
+	const TSharedPtr<IControlRigBaseEditor>& InControlRigEditor)
 {
 	FRigHierarchyTreeDelegates TreeDelegates = InArgs._RigTreeDelegates;
 	SuperGetRigTreeDisplaySettings = TreeDelegates.OnGetDisplaySettings;
@@ -33,7 +36,7 @@ void SRigHierarchySearchableTreeView::Construct(const FArguments& InArgs, const 
 				SNew(SScrollBox)
 				+ SScrollBox::Slot()
 				[
-					SAssignNew(TreeView, SRigHierarchyTreeView, InViewName)
+					SAssignNew(TreeView, SRigHierarchyTreeView, InViewName, InControlRigEditor)
 					.RigTreeDelegates(TreeDelegates)
 				]
 			]
