@@ -64,6 +64,7 @@ TSharedPtr<FDataTree> FDataTree::GetChildOrCreate(const FString& InName)
 void FDataTree::MoveTo(TSharedPtr<FDataTree> InOther)
 {
 	FScopeLock ScopeLock(&Mutex);
+	FScopeLock OtherScopeLock(&InOther->Mutex);
 
 	InOther->Data = MoveTemp(Data);
 	InOther->Children = MoveTemp(Children);
@@ -90,7 +91,7 @@ FString FDataTree::ToString(int32 InDepth) const
 			Message += " ";
 		}
 
-		Message += Child.Key + LINE_TERMINATOR;;
+		Message += Child.Key + LINE_TERMINATOR;
 
 		Message += Child.Value->ToString(InDepth + 1);
 	}
