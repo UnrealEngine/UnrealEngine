@@ -18,6 +18,7 @@ namespace Audio
 			MeanSquared,
 			RootMeanSquared,
 			Peak,
+			TruePeak,
 			Count
 		};
 	}
@@ -201,6 +202,37 @@ namespace Audio
 		TArray<float> ChannelValues;
 	};
 
+	/** Compute True-Peak as defined by ITU-R BS.1770-5 */
+	class FTruePeak
+	{
+	public:
+		FTruePeak(int32 InNumChannels)
+			: NumChannels(InNumChannels)
+		{
+			if (InNumChannels > 0)
+			{
+				Reset();
+			}
+		}
+
+		void SetNumChannels(int32 InNumChannels)
+		{
+			if (NumChannels != InNumChannels)
+			{
+				NumChannels = InNumChannels;
+				Reset();
+			}
+		}
+
+		SIGNALPROCESSING_API void Reset();
+		SIGNALPROCESSING_API void ProcessAudio(const float* InBuffer, int32 InNumFrames, float* OutBuffer);
+
+	private:
+		int32 NumChannels = 0;
+		TArray<float> AllChannelSignalHistories;
+		uint32 HistoryPosition = 0;
+	};
+
 	struct FEnvelopeFollowerInitParams
 	{
 		/** Number of frames per a second. */
@@ -293,6 +325,7 @@ namespace Audio
 
 		FAlignedFloatBuffer WorkBuffer;
 		FMeanSquaredIIR MeanSquaredProcessor; 
+		FTruePeak TruePeakProcessor;
 		FAttackReleaseSmoother Smoother;
 
 		int32 NumChannels;
@@ -328,10 +361,11 @@ namespace Audio
 		FInlineEnvelopeFollower(const FInlineEnvelopeFollowerInitParams& InParams)
 		: FAttackRelease(InParams.SampleRate, InParams.AttackTimeMsec, InParams.ReleaseTimeMsec, InParams.bIsAnalog)
 		, Value(0.f)
-		, Mode(InParams.Mode)
+		, Mode((InParams.Mode != EPeakMode::TruePeak) ? InParams.Mode : EPeakMode::Peak)
 		, AnalysisValue(0.f)
 		, AnalysisWindowMsec(5.f)
 		{
+			ensure(InParams.Mode != EPeakMode::TruePeak);
 			SetAnalysisWindow(InParams.AnalysisWindowMsec);
 		}
 
@@ -343,10 +377,11 @@ namespace Audio
 		/** Initialize an envelope follower.  */
 		void Init(const FInlineEnvelopeFollowerInitParams& InParams)
 		{
+			ensure(InParams.Mode != EPeakMode::TruePeak);
 			SetSampleRate(InParams.SampleRate);
 			SetAttackTime(InParams.AttackTimeMsec);
 			SetReleaseTime(InParams.ReleaseTimeMsec);
-			SetMode(InParams.Mode);
+			SetMode((InParams.Mode != EPeakMode::TruePeak) ? InParams.Mode : EPeakMode::Peak);
 			SetAnalog(InParams.bIsAnalog);
 			SetAnalysisWindow(InParams.AnalysisWindowMsec);
 		}
@@ -354,7 +389,10 @@ namespace Audio
 		/* Sets the input analysis mode of the envelope follower */
 		void SetMode(EPeakMode::Type InMode)
 		{
-			Mode = InMode;
+			if (ensure(InMode != EPeakMode::TruePeak))
+			{
+				Mode = InMode;
+			}
 		}
 
 		/** Set the analysis window size (for MeanSquared and RootMeanSquared). */
@@ -442,6 +480,7 @@ namespace Audio
 						return FMath::Sqrt(AnalysisValue);
 					}
 
+				case EPeakMode::TruePeak:
 				default:
 				{
 					checkNoEntry();
@@ -485,6 +524,7 @@ namespace Audio
 				return;
 			}
 
+			case EPeakMode::TruePeak:
 			default:
 			{
 				checkNoEntry();
