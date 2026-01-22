@@ -347,7 +347,7 @@ FGatherSettings GGatherSettings;
 {
 	check(GGatherSettings.IsInitialized());
 	TStringBuilder<256> Builder;
-	Builder.Appendf(TEXT("AssetRegistryCacheLock-%s"), *GGatherSettings.GetAssetRegistryCacheRootFolder());
+	Builder.Append(*FPaths::Combine(*GGatherSettings.GetAssetRegistryCacheRootFolder(), TEXT("AssetRegistryCacheLock")));
 	return UE::FPlatformSystemWideMutex(Builder.ToString());
 }
 #endif
@@ -4211,7 +4211,7 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 	if (!CacheFilesLock.IsValid())
 	{
 		bSuccess = false;
-		if (bRequestSaveOnFailure)
+		if (bRequestSaveOnFailure && !IsStopped.load(std::memory_order_relaxed))
 		{
 			RequestAsyncCacheSave();
 		}
