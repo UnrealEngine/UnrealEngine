@@ -930,21 +930,16 @@ public:
 			VTables[i].Init( OodleTextureVersions[i] );
 		}
 
-		#if 1
-		// verify the latest and oldest can be found :
-		//	(this forces loading of two DLLs that we might not actually need, could stop doing this)
-		if ( GetOodleTextureVTable(OodleTextureVersionLatest) == nullptr ||
-			GetOodleTextureVTable(OodleTextureSdkVersionToUseIfNone) == nullptr )
+		// verify the latest DLL can be found :
+		if ( GetOodleTextureVTable(OodleTextureVersionLatest) == nullptr )
 		{
 			UE_LOG(LogTextureFormatOodle,Warning,
-				TEXT("Required Oodle Texture versions not available : (%s and %s), will be disabled."),
-				*OodleTextureVersionLatest.ToString(),
-				*OodleTextureSdkVersionToUseIfNone.ToString()
+				TEXT("Required Oodle Texture versions not available : (%s), will be disabled."),
+				*OodleTextureVersionLatest.ToString()
 				);
 
 			return false;
 		}
-		#endif
 
 		return true;
 	}
@@ -1083,6 +1078,7 @@ public:
 			
 			if (!bAlreadySeen)
 			{
+				// ?? Warning ??
 				UE_LOG(LogTextureFormatOodle,Display,
 					TEXT("Unsupported OodleTextureSdkVersion: %s ; instead using: %s"),
 					*DesiredOodleTextureSdkVersion.ToString(),
@@ -1294,7 +1290,7 @@ public:
 		{
 			// legacy texture without version, and no remap is set up in prefs
 			// use default:
-			CompressOodleTextureVersion = OodleTextureSdkVersionToUseIfNone;
+			CompressOodleTextureVersion = ValidateOodleTextureSdkVersion(OodleTextureSdkVersionToUseIfNone);
 		}
 		else
 		{
