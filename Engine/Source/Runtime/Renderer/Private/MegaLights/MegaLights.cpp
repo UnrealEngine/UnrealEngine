@@ -108,8 +108,8 @@ static TAutoConsoleVariable<bool> CVarMegaLightsFastClear(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarMegaLightsHairFastClear(
-	TEXT("r.MegaLights.Hair.FastClear"),
+static TAutoConsoleVariable<bool> CVarMegaLightsHairStrandsFastClear(
+	TEXT("r.MegaLights.HairStrands.FastClear"),
 	true,
 	TEXT("Whether to skip processing of empty tiles and only clear borders for spatial and temporal filtering."),
 	ECVF_RenderThreadSafe
@@ -835,7 +835,7 @@ namespace MegaLights
 		switch (InputType)
 		{
 			case EMegaLightsInput::GBuffer: return CVarMegaLightsFastClear.GetValueOnRenderThread();
-			case EMegaLightsInput::HairStrands: return CVarMegaLightsHairFastClear.GetValueOnRenderThread();
+			case EMegaLightsInput::HairStrands: return CVarMegaLightsHairStrandsFastClear.GetValueOnRenderThread();
 			default: checkf(false, TEXT("MegaLight::UseFastClear not implemented")); return false;
 		};
 	}
