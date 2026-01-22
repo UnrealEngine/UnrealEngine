@@ -198,6 +198,14 @@ void UMetaSoundEditorViewModel::SetOutputIsAdvancedDisplay(const FName& OutputNa
 	}
 }
 
+void UMetaSoundEditorViewModel::OnGraphInputDefaultChanged(const FGraphInputDefaultChangedArgs& Args)
+{
+	if (UMetaSoundInputViewModel* InputViewModel = InputViewModels.FindRef(Args.InputName))
+	{
+		InputViewModel->OnInputDefaultChanged(Args.Literal, Args.PageName, Args.ChangeType);
+	}
+}
+
 void UMetaSoundEditorViewModel::OnInputDisplayNameChanged(const FName InputName, const FText InDisplayName)
 {
 	if (UMetaSoundInputEditorViewModel* InputEditorViewModel = Cast<UMetaSoundInputEditorViewModel>(*InputViewModels.Find(InputName)))
@@ -335,7 +343,7 @@ void UMetaSoundEditorViewModel::BindDelegates()
 		BuilderListener->OnRemovingGraphInputDelegate.AddDynamic(this, &UMetaSoundViewModel::OnInputRemoved);
 		BuilderListener->OnGraphInputNameChangedDelegate.AddDynamic(this, &UMetaSoundViewModel::OnInputNameChanged);
 		BuilderListener->OnGraphInputDataTypeChangedDelegate.AddDynamic(this, &UMetaSoundViewModel::OnInputDataTypeChanged);
-		BuilderListener->OnGraphInputDefaultChangedDelegate.AddDynamic(this, &UMetaSoundViewModel::OnInputDefaultChanged);
+		BuilderListener->OnGraphInputDefaultChangedWithArgsDelegate.AddDynamic(this, &ThisClass::OnGraphInputDefaultChanged);
 		BuilderListener->OnGraphInputInheritsDefaultChangedDelegate.AddDynamic(this, &UMetaSoundViewModel::OnInputInheritsDefaultChanged);
 		BuilderListener->OnGraphInputIsConstructorPinChangedDelegate.AddDynamic(this, &UMetaSoundViewModel::OnInputIsConstructorPinChanged);
 

@@ -504,14 +504,14 @@ void UMetaSoundSourceBuilder::OnInputDataTypeChanged(int32 InputIndex)
 	OnInputAdded(InputIndex);
 }
 
-void UMetaSoundSourceBuilder::OnInputDefaultChanged(int32 InputIndex) const
+void UMetaSoundSourceBuilder::OnInputDefaultChanged(const Metasound::Frontend::FDocumentArrayPagedInputArgs& Args) const
 {
 	using namespace Metasound::DynamicGraph;
 	using namespace Metasound::Frontend;
 
 	const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
 	const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
-	const FMetasoundFrontendClassInput& InputWithNewDefault = GraphClass.GetDefaultInterface().Inputs[InputIndex];
+	const FMetasoundFrontendClassInput& InputWithNewDefault = GraphClass.GetDefaultInterface().Inputs[Args.Index];
 
 	UMetaSoundSource& Source = GetMetaSoundSource();
 	Source.RuntimeInputData.InputMap.Remove(InputWithNewDefault.Name);

@@ -693,7 +693,7 @@ namespace Metasound::Editor
 			virtual void OnBuilderReloaded(Frontend::FDocumentModifyDelegates& OutDelegates) override;
 			void OnDocumentConfigurationChanged(const Frontend::FDocumentConfigChangedArgs& Args);
 			void OnPageSet(const Frontend::FDocumentMutatePageArgs& Args);
-			void OnInputDefaultChanged(int32 Index);
+			void OnInputDefaultChanged(const Frontend::FDocumentArrayPagedInputArgs& Args);
 			void OnMemberMetadataSet(FGuid MemberID);
 		};
 

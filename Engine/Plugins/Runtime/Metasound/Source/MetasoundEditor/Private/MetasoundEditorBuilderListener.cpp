@@ -2,6 +2,8 @@
 
 #include "MetasoundEditorBuilderListener.h"
 
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditorBuilderListener)
 
 void UMetaSoundEditorBuilderListener::Init(const TWeakObjectPtr<UMetaSoundBuilderBase> InBuilder)
@@ -86,48 +88,94 @@ void UMetaSoundEditorBuilderListener::OnDocumentIsDeprecatedChanged()
 	}
 }
 
+void UMetaSoundEditorBuilderListener::OnPageAdded(const Metasound::Frontend::FDocumentMutatePageArgs& PageArgs)
+{
+	if (Builder.IsValid())
+	{
+		const FName PageName = UMetaSoundSettings::GetPageName(PageArgs.PageID);
+		OnPageAddedDelegate.Broadcast(PageName);
+	}
+}
+
+void UMetaSoundEditorBuilderListener::OnRemovingPage(const Metasound::Frontend::FDocumentMutatePageArgs& PageArgs)
+{
+	if (Builder.IsValid())
+	{
+		const FName PageName = UMetaSoundSettings::GetPageName(PageArgs.PageID);
+		OnRemovingPageDelegate.Broadcast(PageName);
+	}
+}
+
+void UMetaSoundEditorBuilderListener::OnBuildPageChanged(const Metasound::Frontend::FDocumentMutatePageArgs& PageArgs)
+{
+	if (Builder.IsValid())
+	{
+		const FName PageName = UMetaSoundSettings::GetPageName(PageArgs.PageID);
+		OnBuildPageChangedDelegate.Broadcast(PageName);
+	}
+}
+
 void UMetaSoundEditorBuilderListener::OnGraphInputAdded(int32 Index)
 {
 	if (Builder.IsValid())
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-
-		OnGraphInputAddedDelegate.Broadcast(GraphInput.Name, GraphInput.TypeName);
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Index)))
+		{
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Index];
+			OnGraphInputAddedDelegate.Broadcast(GraphInput.Name, GraphInput.TypeName);
+		}
 	}
 }
 
 void UMetaSoundEditorBuilderListener::OnGraphInputDefaultChanged(int32 Index)
 {
+}
+
+void UMetaSoundEditorBuilderListener::OnGraphInputDefaultChanged(const Metasound::Frontend::FDocumentArrayPagedInputArgs& Args)
+{
 	if (Builder.IsValid())
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-
-		// todo: support paged graph once frontend delegates support paged literals
-		const FMetasoundFrontendGraph& Graph = GraphClass.GetConstDefaultGraph();
-		FName PageName = Metasound::Frontend::DefaultPageName;
-
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-		const FMetasoundFrontendLiteral* DefaultLiteral = GraphInput.FindConstDefault(Metasound::Frontend::DefaultPageID);
-		if (ensure(DefaultLiteral))
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Args.Index)))
 		{
-			OnGraphInputDefaultChangedDelegate.Broadcast(GraphInput.Name, *DefaultLiteral, PageName);
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Args.Index];
+			FMetasoundFrontendLiteral DefaultLiteral;
+			// If default literal was removed, then it will be null
+			if (const FMetasoundFrontendLiteral* CurrentLiteral = GraphInput.FindConstDefault(Args.PageID))
+			{
+				DefaultLiteral = *CurrentLiteral;
+			}
+			const FName PageName = UMetaSoundSettings::GetPageName(Args.PageID);
+			OnGraphInputDefaultChangedWithArgsDelegate.Broadcast(FGraphInputDefaultChangedArgs(
+					GraphInput.Name, PageName, DefaultLiteral, Args.ChangeType));
 		}
 	}
 }
 
 void UMetaSoundEditorBuilderListener::OnGraphInputInheritsDefaultChanged(int32 Index)
 {
+	using namespace Metasound::Frontend;
+	
 	if (Builder.IsValid())
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-		const bool bInheritsDefault = GraphClass.PresetOptions.InputsInheritingDefault.Contains(GraphInput.Name);
-
-		OnGraphInputInheritsDefaultChangedDelegate.Broadcast(GraphInput.Name, bInheritsDefault);
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Index)))
+		{
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Index];
+			bool bInheritsDefault = false;
+			if (const FPresetVertexMetadata* VertexMetadata = ConstBuilder.FindConstVertexMetadata<FPresetVertexMetadata>(GraphInput.NodeID))
+			{
+				bInheritsDefault = !VertexMetadata->bOverrideInheritedDefault;
+			}
+			OnGraphInputInheritsDefaultChangedDelegate.Broadcast(GraphInput.Name, bInheritsDefault);
+		}
 	}
 }
 
@@ -137,9 +185,12 @@ void UMetaSoundEditorBuilderListener::OnRemovingGraphInput(int32 Index)
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-
-		OnRemovingGraphInputDelegate.Broadcast(GraphInput.Name, GraphInput.TypeName);
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Index)))
+		{
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Index];
+			OnRemovingGraphInputDelegate.Broadcast(GraphInput.Name, GraphInput.TypeName);
+		}
 	}
 }
 
@@ -173,9 +224,12 @@ void UMetaSoundEditorBuilderListener::OnGraphInputDataTypeChanged(int32 Index)
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-
-		OnGraphInputDataTypeChangedDelegate.Broadcast(GraphInput.Name, GraphInput.TypeName);
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Index)))
+		{
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Index];
+			OnGraphInputDataTypeChangedDelegate.Broadcast(GraphInput.Name, GraphInput.TypeName);
+		}
 	}
 }
 
@@ -185,9 +239,12 @@ void UMetaSoundEditorBuilderListener::OnGraphInputDisplayNameChanged(int32 Index
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-
-		OnGraphInputDisplayNameChangedDelegate.Broadcast(GraphInput.Name, GraphInput.Metadata.GetDisplayName());
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Index)))
+		{
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Index];
+			OnGraphInputDisplayNameChangedDelegate.Broadcast(GraphInput.Name, GraphInput.Metadata.GetDisplayName());
+		}
 	}
 }
 
@@ -197,9 +254,12 @@ void UMetaSoundEditorBuilderListener::OnGraphInputDescriptionChanged(int32 Index
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-
-		OnGraphInputDescriptionChangedDelegate.Broadcast(GraphInput.Name, GraphInput.Metadata.GetDescription());
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Index)))
+		{
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Index];
+			OnGraphInputDescriptionChangedDelegate.Broadcast(GraphInput.Name, GraphInput.Metadata.GetDescription());
+		}
 	}
 }
 
@@ -209,9 +269,12 @@ void UMetaSoundEditorBuilderListener::OnGraphInputSortOrderIndexChanged(int32 In
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-
-		OnGraphInputSortOrderIndexChangedDelegate.Broadcast(GraphInput.Name, GraphInput.Metadata.SortOrderIndex);
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Index)))
+		{
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Index];
+			OnGraphInputSortOrderIndexChangedDelegate.Broadcast(GraphInput.Name, GraphInput.Metadata.SortOrderIndex);
+		}
 	}
 }
 
@@ -221,9 +284,12 @@ void UMetaSoundEditorBuilderListener::OnGraphInputIsConstructorPinChanged(int32 
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-
-		OnGraphInputIsConstructorPinChangedDelegate.Broadcast(GraphInput.Name, GraphInput.AccessType == EMetasoundFrontendVertexAccessType::Value);
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Index)))
+		{
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Index];
+			OnGraphInputIsConstructorPinChangedDelegate.Broadcast(GraphInput.Name, GraphInput.AccessType == EMetasoundFrontendVertexAccessType::Value);
+		}
 	}
 }
 
@@ -233,9 +299,12 @@ void UMetaSoundEditorBuilderListener::OnGraphInputIsAdvancedDisplayChanged(int32
 	{
 		const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
 		const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
-		const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-
-		OnGraphInputIsAdvancedDisplayChangedDelegate.Broadcast(GraphInput.Name, GraphInput.Metadata.bIsAdvancedDisplay);
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
+		if (ensure(Inputs.IsValidIndex(Index)))
+		{
+			const FMetasoundFrontendClassInput& GraphInput = Inputs[Index];
+			OnGraphInputIsAdvancedDisplayChangedDelegate.Broadcast(GraphInput.Name, GraphInput.Metadata.bIsAdvancedDisplay);
+		}
 	}
 }
 
@@ -338,7 +407,13 @@ void UMetaSoundEditorBuilderListener::RemoveAllDelegates()
 	OnGraphInputSortOrderIndexChangedDelegate.RemoveAll(this);
 	OnGraphInputIsAdvancedDisplayChangedDelegate.RemoveAll(this);
 	OnGraphInputIsConstructorPinChangedDelegate.RemoveAll(this);
+	OnGraphInputDefaultChangedWithArgsDelegate.RemoveAll(this);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OnGraphInputDefaultChangedDelegate.RemoveAll(this);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	OnPageAddedDelegate.RemoveAll(this);
+	OnRemovingPageDelegate.RemoveAll(this);
+	OnBuildPageChangedDelegate.RemoveAll(this);
 
 	OnGraphOutputAddedDelegate.RemoveAll(this);
 	OnRemovingGraphOutputDelegate.RemoveAll(this);
@@ -362,6 +437,10 @@ void UMetaSoundEditorBuilderListener::RemoveAllDelegates()
 		BuilderDelegates.OnDocumentMetadataChanged.Remove(OnDocumentKeywordsChangedHandle);
 		BuilderDelegates.OnDocumentMetadataChanged.Remove(OnDocumentCategoryHierarchyChangedHandle);
 		BuilderDelegates.OnDocumentMetadataChanged.Remove(OnDocumentIsDeprecatedChangedHandle);
+		
+		BuilderDelegates.PageDelegates.OnPageAdded.Remove(OnPageAddedHandle);
+		BuilderDelegates.PageDelegates.OnRemovingPage.Remove(OnRemovingPageHandle);
+		BuilderDelegates.PageDelegates.OnPageSet.Remove(OnBuildPageChangedHandle);
 
 		InterfaceDelegates.OnInputAdded.Remove(OnInputAddedHandle);
 		InterfaceDelegates.OnRemovingInput.Remove(OnRemovingInputHandle);
@@ -399,6 +478,10 @@ void UMetaSoundEditorBuilderListener::FEditorBuilderListener::OnBuilderReloaded(
 		Parent->OnDocumentKeywordsChangedHandle = OutDelegates.OnDocumentMetadataChanged.AddUObject(Parent, &UMetaSoundEditorBuilderListener::OnDocumentKeywordsChanged);
 		Parent->OnDocumentCategoryHierarchyChangedHandle = OutDelegates.OnDocumentMetadataChanged.AddUObject(Parent, &UMetaSoundEditorBuilderListener::OnDocumentCategoryHierarchyChanged);
 		Parent->OnDocumentIsDeprecatedChangedHandle = OutDelegates.OnDocumentMetadataChanged.AddUObject(Parent, &UMetaSoundEditorBuilderListener::OnDocumentIsDeprecatedChanged);
+
+		Parent->OnPageAddedHandle = OutDelegates.PageDelegates.OnPageAdded.AddUObject(Parent, &UMetaSoundEditorBuilderListener::OnPageAdded);
+		Parent->OnRemovingPageHandle = OutDelegates.PageDelegates.OnRemovingPage.AddUObject(Parent, &UMetaSoundEditorBuilderListener::OnRemovingPage);
+		Parent->OnBuildPageChangedHandle = OutDelegates.PageDelegates.OnPageSet.AddUObject(Parent, &UMetaSoundEditorBuilderListener::OnBuildPageChanged);
 
 		Parent->OnInputAddedHandle = InterfaceDelegates.OnInputAdded.AddUObject(Parent, &UMetaSoundEditorBuilderListener::OnGraphInputAdded);
 		Parent->OnRemovingInputHandle = InterfaceDelegates.OnRemovingInput.AddUObject(Parent, &UMetaSoundEditorBuilderListener::OnRemovingGraphInput);

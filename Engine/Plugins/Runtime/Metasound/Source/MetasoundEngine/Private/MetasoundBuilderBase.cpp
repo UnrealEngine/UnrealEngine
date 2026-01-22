@@ -956,9 +956,10 @@ const FMetaSoundFrontendDocumentBuilder& UMetaSoundBuilderBase::GetConstBuilder(
 	return Builder;
 }
 
-FMetasoundFrontendLiteral UMetaSoundBuilderBase::GetGraphInputDefault(FName InputName, EMetaSoundBuilderResult& OutResult) const
+FMetasoundFrontendLiteral UMetaSoundBuilderBase::GetGraphInputDefault(FName InputName, EMetaSoundBuilderResult& OutResult, FName PageName) const
 {
-	if (const FMetasoundFrontendLiteral* Default = Builder.GetGraphInputDefault(InputName))
+	const FGuid* PageID = UMetaSoundSettings::GetPageID(PageName);
+	if (const FMetasoundFrontendLiteral* Default = Builder.GetGraphInputDefault(InputName, PageID))
 	{
 		OutResult = EMetaSoundBuilderResult::Succeeded;
 		return *Default;
@@ -1180,6 +1181,12 @@ void UMetaSoundBuilderBase::ReloadCache(bool bPrimeCache)
 	Reload({ }, bPrimeCache);
 }
 
+void UMetaSoundBuilderBase::ResetGraphInputDefaults(FName Name, EMetaSoundBuilderResult& OutResult)
+{
+	const bool bReset = Builder.ResetGraphInputDefault(Name);
+	OutResult = bReset ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
+}
+
 #if WITH_EDITORONLY_DATA
 void UMetaSoundBuilderBase::ResetGraphPages(bool bClearDefaultGraph)
 {
@@ -1198,6 +1205,13 @@ bool UMetaSoundBuilderBase::RemoveGraphComment(const FGuid& InCommentID)
 void UMetaSoundBuilderBase::RemoveGraphInput(FName Name, EMetaSoundBuilderResult& OutResult)
 {
 	const bool bRemoved = Builder.RemoveGraphInput(Name);
+	OutResult = bRemoved ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
+}
+
+void UMetaSoundBuilderBase::RemoveGraphInputDefault(FName Name, EMetaSoundBuilderResult& OutResult, FName PageName)
+{
+	const FGuid* PageID = UMetaSoundSettings::GetPageID(PageName);
+	const bool bRemoved = Builder.RemoveGraphInputDefault(Name, PageID ? *PageID : Builder.GetBuildPageID());
 	OutResult = bRemoved ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
 }
 
@@ -1296,9 +1310,11 @@ void UMetaSoundBuilderBase::SetGraphInputDataType(FName InputName, FName DataTyp
 	OutResult = bSet ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
 }
 
-void UMetaSoundBuilderBase::SetGraphInputDefault(FName InputName, const FMetasoundFrontendLiteral& Literal, EMetaSoundBuilderResult& OutResult)
+void UMetaSoundBuilderBase::SetGraphInputDefault(FName InputName, const FMetasoundFrontendLiteral& Literal, EMetaSoundBuilderResult& OutResult, FName PageName)
 {
-	const bool bSet = Builder.SetGraphInputDefault(InputName, Literal);
+	using namespace Metasound::Frontend;
+	const FGuid* PageID = UMetaSoundSettings::GetPageID(PageName);
+	const bool bSet = Builder.SetGraphInputDefault(InputName, Literal, PageID);
 	OutResult = bSet ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
 }
 

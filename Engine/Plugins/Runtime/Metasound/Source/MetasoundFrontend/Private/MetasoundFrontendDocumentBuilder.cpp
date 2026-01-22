@@ -1431,7 +1431,8 @@ const FMetasoundFrontendVariable* FMetaSoundFrontendDocumentBuilder::AddGraphVar
 {
 	using namespace Metasound::Frontend;
 
-	if (const FMetasoundFrontendVariable* ExistingVariable = FindGraphVariable(VariableName))
+	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+	if (const FMetasoundFrontendVariable* ExistingVariable = FindGraphVariable(VariableName, &PageID))
 	{
 		UE_LOG(LogMetaSound, Warning, TEXT("AddGraphVariable Failed: Variable already exists with name '%s' (existing DataType '%s', requested DataType '%s')"),
 			*VariableName.ToString(), *ExistingVariable->TypeName.ToString(), *DataType.ToString());
@@ -1512,7 +1513,6 @@ const FMetasoundFrontendVariable* FMetaSoundFrontendDocumentBuilder::AddGraphVar
 #endif // WITH_EDITOR
 	};
 
-	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
 	if (FMetasoundFrontendNode* VariableNode = AddNodeInternal(VariableNodeClassKey, FinalizeNode, PageID))
 	{
 		Variable.VariableNodeID = VariableNode->GetID();
@@ -4964,7 +4964,6 @@ void FMetaSoundFrontendDocumentBuilder::Reload(TSharedPtr<Metasound::Frontend::F
 	}
 }
 
-#if WITH_EDITORONLY_DATA
 bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName, const FGuid& InPageID, bool bClearInheritsDefault)
 {
 	return RemoveGraphInputDefault(InputName, InPageID);
@@ -4973,6 +4972,7 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName,
 bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName, const FGuid& InPageID)
 {
 	using namespace Metasound;
+	using namespace Metasound::Frontend;
 
 	auto NameMatchesInput = [&InputName](const FMetasoundFrontendClassInput& Input) { return Input.Name == InputName; };
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
@@ -4985,14 +4985,19 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName,
 		const bool bRemovedDefault = Input.RemoveDefault(InPageID);
 		if (bRemovedDefault)
 		{
-			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(Index);
+			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(
+				FDocumentArrayPagedInputArgs
+				{
+					.Index = Index,
+					.PageID = InPageID,
+					.ChangeType = EMetaSoundLiteralChangeType::Remove
+				});
 			return true;
 		}
 	}
 
 	return false;
 }
-#endif // WITH_EDITORONLY_DATA
 
 bool FMetaSoundFrontendDocumentBuilder::RemoveNodeInputDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID)
 {
@@ -5813,7 +5818,6 @@ FMetaSoundFrontendDocumentBuilder::FNodeInstanceReplacementData FMetaSoundFronte
 	return ReplacementData;
 }
 
-#if WITH_EDITORONLY_DATA
 bool FMetaSoundFrontendDocumentBuilder::ResetGraphInputDefault(FName InputName)
 {
 	using namespace Metasound;
@@ -5827,10 +5831,24 @@ bool FMetaSoundFrontendDocumentBuilder::ResetGraphInputDefault(FName InputName)
 	if (Index != INDEX_NONE)
 	{
 		FMetasoundFrontendClassInput& Input = Inputs[Index];
+		TArray<const FGuid> PageIDs;
+		Input.IterateDefaults([&](const FGuid& PageID, FMetasoundFrontendLiteral&)
+		{
+			PageIDs.Add(PageID);
+		});
 		Input.ResetDefaults();
 
-		DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(Index);
-
+		for (const FGuid& PageID : PageIDs)
+		{
+			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(
+			FDocumentArrayPagedInputArgs
+			{
+				.Index = Index,
+				.PageID = PageID,
+				.ChangeType = EMetaSoundLiteralChangeType::Reset
+			});
+		}
+		
 		if (FDocumentVertexConfiguration* Config = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
 		{
 			if (FMetaSoundFrontendDocumentConfigurationVertexMetadata* VertexMetadata = Config->FindVertexMetadata(Input.NodeID))
@@ -5839,13 +5857,16 @@ bool FMetaSoundFrontendDocumentBuilder::ResetGraphInputDefault(FName InputName)
 			}
 		}
 
+#if WITH_EDITORONLY_DATA
 		Document.Metadata.ModifyContext.AddMemberIDModified(Input.NodeID);
+#endif // WITH_EDITORONLY_DATA
 		return true;
 	}
 
 	return false;
 }
 
+#if WITH_EDITORONLY_DATA
 void FMetaSoundFrontendDocumentBuilder::ResetGraphPages(bool bClearDefaultGraph)
 {
 	using namespace Metasound;
@@ -6086,6 +6107,11 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDataType(FName InputName, F
 				}
 			}
 			GraphInput.TypeName = DataType;
+			TArray<const FGuid> PageIDsModified;
+			GraphInput.IterateDefaults([&](const FGuid& PageID, FMetasoundFrontendLiteral&)
+			{
+				PageIDsModified.Add(PageID);
+			});
 			GraphInput.ResetDefaults();
 
 			RootGraph.IterateGraphPages([this, &DataType, &GraphInput](FMetasoundFrontendGraph& Graph)
@@ -6124,7 +6150,16 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDataType(FName InputName, F
 				return false;
 			}
 
-			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(*Index);
+			for (const FGuid& PageID : PageIDsModified)
+			{
+				DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(
+				FDocumentArrayPagedInputArgs
+				{
+					.Index = *Index,
+					.PageID = PageID,
+					.ChangeType = EMetaSoundLiteralChangeType::Reset
+				});
+			}
 			DocumentDelegates->InterfaceDelegates.OnInputDataTypeChanged.Broadcast(*Index);
 
 			RemoveUnusedDependencies();
@@ -6141,7 +6176,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDataType(FName InputName, F
 	return true;
 }
 
-bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefault(FName InputName, FMetasoundFrontendLiteral InDefaultLiteral, const FGuid* InPageID)
+bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefault(FName InputName, FMetasoundFrontendLiteral InDefaultLiteral, const FGuid* InPageID, EMetaSoundLiteralChangeType InChangeType)
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -6170,7 +6205,13 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefault(FName InputName, FM
 			{
 				Input.AddDefault(PageID) = MoveTemp(InDefaultLiteral);
 			}
-			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(Index);
+			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(
+				FDocumentArrayPagedInputArgs
+				{
+					.Index = Index,
+					.PageID = PageID,
+					.ChangeType = InChangeType
+				});
 
 			if (const FDocumentConfigurationVertexMetadata* ConfigVertexMetadata = FindConstVertexMetadata<FDocumentConfigurationVertexMetadata>(Input.NodeID))
 			{
@@ -6185,7 +6226,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefault(FName InputName, FM
 	return false;
 }
 
-bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefaults(FName InputName, TArray<FMetasoundFrontendClassInputDefault> Defaults)
+bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefaults(FName InputName, TArray<FMetasoundFrontendClassInputDefault> Defaults, EMetaSoundLiteralChangeType InChangeType)
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -6198,7 +6239,42 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefaults(FName InputName, T
 	if (Index != INDEX_NONE)
 	{
 		FMetasoundFrontendClassInput& Input = Inputs[Index];
-		TSet<FGuid> ValidPageIDs;
+		TArray<FGuid> PageIDsModified;
+
+		// If defaults are being removed or reset, compare with existing ones to report the correct page id being modified
+		if (InChangeType == EMetaSoundLiteralChangeType::Remove)
+		{
+			Input.IterateDefaults([&](const FGuid& PageID, const FMetasoundFrontendLiteral& Literal)
+			{
+				PageIDsModified.Emplace(PageID);
+			});
+			for (const FMetasoundFrontendClassInputDefault& Default : Defaults)
+			{
+				PageIDsModified.Remove(Default.PageID);
+			}
+		}
+		else if (InChangeType == EMetaSoundLiteralChangeType::Set || InChangeType == EMetaSoundLiteralChangeType::Reset)
+		{
+			Input.IterateDefaults([&](const FGuid& PageID, const FMetasoundFrontendLiteral& Literal)
+			{
+				PageIDsModified.Emplace(PageID);
+			});
+			for (const FMetasoundFrontendClassInputDefault& Default : Defaults)
+			{
+				if (const FMetasoundFrontendLiteral* ExistingLiteral = Input.FindConstDefault(Default.PageID))
+				{
+					if (Default.Literal.IsEqual(*ExistingLiteral))
+					{
+						PageIDsModified.Remove(Default.PageID);
+					}
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogMetaSound, Warning, TEXT("Possible unhandled EMetaSoundLiteralChangeType in SetGraphInputDefaults"));
+		}
+		
 		bool bAllSupported = Algo::AllOf(Defaults, [&Input](const FMetasoundFrontendClassInputDefault& Default)
 		{
 			return Frontend::IDataTypeRegistry::Get().IsLiteralTypeSupported(Input.TypeName, Default.Literal.GetType());
@@ -6206,7 +6282,16 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefaults(FName InputName, T
 		if (bAllSupported)
 		{
 			Input.SetDefaults(MoveTemp(Defaults));
-			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(Index);
+			for (const FGuid& PageID : PageIDsModified)
+			{
+				DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(
+				FDocumentArrayPagedInputArgs
+				{
+					.Index = Index,
+					.PageID = PageID,
+					.ChangeType = InChangeType
+				});
+			}
 
 			if (FDocumentVertexConfiguration* DocConfig = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
 			{

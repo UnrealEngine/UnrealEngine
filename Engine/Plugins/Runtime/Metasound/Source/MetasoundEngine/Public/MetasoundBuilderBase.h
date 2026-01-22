@@ -338,8 +338,9 @@ public:
 	UE_API UPARAM(DisplayName = "Graph Outputs") TArray<FName> GetGraphOutputNames(EMetaSoundBuilderResult& OutResult) const;
 	
 	// Gets the graph input's default literal value.
-	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
-	UE_API UPARAM(DisplayName = "Literal Value") FMetasoundFrontendLiteral GetGraphInputDefault(FName InputName, EMetaSoundBuilderResult& OutResult) const;
+	//  @param PageName	If the page name is not specified or not found, the builder's current build page will be used (which can be set in the MetaSound editor).
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult", AdvancedDisplay = "PageName"))
+	UE_API UPARAM(DisplayName = "Literal Value") FMetasoundFrontendLiteral GetGraphInputDefault(FName InputName, EMetaSoundBuilderResult& OutResult, FName PageName = FName()) const;
 
 	// Gets the graph variable's default literal value.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
@@ -409,6 +410,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void ConvertToPreset(UPARAM(DisplayName = "Parent Node Class") const TScriptInterface<IMetaSoundDocumentInterface>& ReferencedNodeClass, EMetaSoundBuilderResult& OutResult);
 
+	// Removes input literal defaults for all pages if set, reverting the value to the class defaults
+	// Returns success if values reset, false if not (i.e. wasn't set to begin with).
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
+	UE_API void ResetGraphInputDefaults(FName Name, EMetaSoundBuilderResult& OutResult);
+	
 #if WITH_EDITORONLY_DATA
 	// Removes all graph pages except the default.  If bClearDefaultPage is true, clears the default graph page implementation.
 	UE_API void ResetGraphPages(bool bClearDefaultPage);
@@ -418,6 +424,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void RemoveGraphInput(FName Name, EMetaSoundBuilderResult& OutResult);
 
+	// Removes graph input literal default if set, reverting the value to the class default
+	// @param PageName If the page name is not specified or not found, the builder's current build page will be used (which can be set in the MetaSound editor).
+	// Returns success if value was removed, false if not removed (i.e. wasn't set to begin with).
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult", AdvancedDisplay = "PageName"))
+	UE_API void RemoveGraphInputDefault(FName Name, EMetaSoundBuilderResult& OutResult, FName PageName = FName());
+	
 	// Removes output from all paged graphs if it exists; sets result to succeeded if it was removed and failed if it was not.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void RemoveGraphOutput(FName Name, EMetaSoundBuilderResult& OutResult);
@@ -514,10 +526,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void SetGraphInputDataType(FName InputName, FName DataType, EMetaSoundBuilderResult& OutResult);
 
-	// Sets the input node's default value, overriding the default provided by the referenced graph if the graph is a preset.
-	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
-	UE_API void SetGraphInputDefault(FName InputName, const FMetasoundFrontendLiteral& Literal, EMetaSoundBuilderResult& OutResult);
-	
+	/* Sets the input node's default value, overriding the default provided by the referenced graph if the graph is a preset.
+	*  @param PageName	If the page name is not specified or not found, the builder's current build page will be used (which can be set in the MetaSound editor).
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult", AdvancedDisplay = "PageName"))
+	UE_API void SetGraphInputDefault(FName InputName, const FMetasoundFrontendLiteral& Literal, EMetaSoundBuilderResult& OutResult, FName PageName = FName());	
+
 	// Sets the given graph input's name to the new name. 
 	// Result succeeds if the name was successfully changed or the new name is the same as the old name, and fails if the given input name doesn't exist.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
@@ -603,8 +617,7 @@ public:
 
 	// Initializes builder given an existing document interface 
 	UE_API void Initialize(TScriptInterface<IMetaSoundDocumentInterface>& DocInterface);
-
-
+	
 protected:
 	virtual void BuildAndOverwriteMetaSoundInternal(TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName) const PURE_VIRTUAL(UMetaSoundBuilderBase::BuildAndOverwriteMetaSoundInternal, ;);
 	UE_API virtual void InitDelegates(Metasound::Frontend::FDocumentModifyDelegates& OutDocumentDelegates);

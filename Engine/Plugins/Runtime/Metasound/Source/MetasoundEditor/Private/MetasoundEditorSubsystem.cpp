@@ -257,6 +257,17 @@ UMetaSoundFrontendMemberMetadata* UMetaSoundEditorSubsystem::FindOrCreateGraphIn
 	return nullptr;
 }
 
+FName UMetaSoundEditorSubsystem::GetBuildPage(UMetaSoundBuilderBase* Builder) const
+{
+	if (Builder)
+	{
+		const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+		const FGuid& BuildPageID = DocBuilder.GetBuildPageID();
+		return UMetaSoundSettings::GetPageName(BuildPageID);
+	}
+	return FName();
+}
+
 TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> UMetaSoundEditorSubsystem::GetLiteralClassForType(FName TypeName) const
 {
 	using namespace Metasound::Editor;
@@ -440,6 +451,36 @@ UMetaSoundEditorBuilderListener* UMetaSoundEditorSubsystem::AddBuilderDelegateLi
 	return nullptr;
 }
 
+void UMetaSoundEditorSubsystem::SetBuildPage(UMetaSoundBuilderBase* Builder, FName PageName, EMetaSoundBuilderResult& OutResult) const
+{
+	if (!Builder)
+	{
+		OutResult = EMetaSoundBuilderResult::Failed;
+		return;
+	}
+	
+	// For now, the focused page and build page are the same,
+	// but in the future they may be different (ex. if the editor supports multiple tabs for editing different pages at once)
+	// Only set the page, don't open the editor or change the audition page
+	const FGuid* PageID = UMetaSoundSettings::GetPageID(PageName);
+	if (!PageID)
+	{
+		OutResult = EMetaSoundBuilderResult::Failed;
+		return;
+	}
+	
+	constexpr bool bOpenEditor = false;
+	constexpr bool bPostTransaction = true;
+	constexpr bool bSetAuditionPage = false;
+	if (SetFocusedPageInternal(PageName, *PageID, *Builder, bOpenEditor, bPostTransaction, bSetAuditionPage))
+	{
+		OutResult = EMetaSoundBuilderResult::Succeeded;
+		return;
+	}
+
+	OutResult = EMetaSoundBuilderResult::Failed;
+}
+
 void UMetaSoundEditorSubsystem::SetFocusedPage(UMetaSoundBuilderBase* Builder, FName PageName, bool bOpenEditor, EMetaSoundBuilderResult& OutResult) const
 {
 	using namespace Metasound::Frontend;
@@ -454,7 +495,8 @@ void UMetaSoundEditorSubsystem::SetFocusedPage(UMetaSoundBuilderBase* Builder, F
 	if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(PageName))
 	{
 		constexpr bool bPostTransaction = true;
-		const bool bFocusedPage = SetFocusedPageInternal(PageSettings->Name, PageSettings->UniqueId, *Builder, bOpenEditor, bPostTransaction);
+		constexpr bool bSetAuditionPage = true;
+		const bool bFocusedPage = SetFocusedPageInternal(PageSettings->Name, PageSettings->UniqueId, *Builder, bOpenEditor, bPostTransaction, bSetAuditionPage);
 		if (bFocusedPage)
 		{
 			OutResult = EMetaSoundBuilderResult::Succeeded;
@@ -481,38 +523,45 @@ bool UMetaSoundEditorSubsystem::SetFocusedPage(UMetaSoundBuilderBase& Builder, c
 	return SetFocusedPageInternal(PageName, InPageID, Builder, bOpenEditor, bPostTransaction);
 }
 
-bool UMetaSoundEditorSubsystem::SetFocusedPageInternal(FName PageName, const FGuid& InPageID, UMetaSoundBuilderBase& Builder, bool bOpenEditor, bool bPostTransaction) const
+bool UMetaSoundEditorSubsystem::SetFocusedPageInternal(FName PageName, const FGuid& InPageID, UMetaSoundBuilderBase& Builder, bool bOpenEditor, bool bPostTransaction, bool bSetAuditionPage) const
 {
 	using namespace Metasound::Frontend;
 
 	const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetFocusedPageTransactionFormat", "Set Focused Page '{0}'"), FText::FromName(PageName)), bPostTransaction);
-	bool bAuditionPageSet = false;
+	bool bSuccess = false;
 	// Must set audition target page before setting build page ID as listeners
 	// to build page ID changes need to reliably be able to adjust to newly assigned
 	// audition target page.
-	UMetasoundEditorSettings* EditorSettings = GetMutableDefault<UMetasoundEditorSettings>();
-	check(EditorSettings);
-	if (EditorSettings->GetAuditionPageMode() == EAuditionPageMode::Focused)
+	if (bSetAuditionPage)
 	{
-		if (EditorSettings->GetAuditionPage() != PageName)
+		UMetasoundEditorSettings* EditorSettings = GetMutableDefault<UMetasoundEditorSettings>();
+		check(EditorSettings);
+		if (EditorSettings->GetAuditionPageMode() == EAuditionPageMode::Focused)
 		{
-			EditorSettings->Modify();
-			EditorSettings->SetAuditionPage(PageName);
-			bAuditionPageSet = true;
+			if (EditorSettings->GetAuditionPage() != PageName)
+			{
+				EditorSettings->Modify();
+				EditorSettings->SetAuditionPage(PageName);
+			}
 		}
 	}
-
+	
 	const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();
 	if (DocBuilder.GetBuildPageID() != InPageID)
 	{
 		Builder.Modify();
 		UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
 		MetaSound.Modify();
-		DocBuilder.GetMetasoundAsset().GetGraphChecked().Modify();
+		// Ed graph may be invalid if MetaSound has not been opened yet
+		if (UEdGraph* EdGraph = DocBuilder.GetMetasoundAsset().GetGraph())
+		{
+			EdGraph->Modify();
+		}
 		if (Builder.GetBuilder().SetBuildPageID(InPageID))
 		{
 			// Reregister to ensure all future audible instances are using the new page implementation.
 			RegisterGraphWithFrontend(MetaSound);
+			bSuccess = true;
 		}
 
 		if (GEditor && bOpenEditor)
@@ -524,7 +573,7 @@ bool UMetaSoundEditorSubsystem::SetFocusedPageInternal(FName PageName, const FGu
 		}
 	}
 
-	return bAuditionPageSet;
+	return bSuccess;
 }
 
 bool UMetaSoundEditorSubsystem::UnregisterToolbarExtender(TSharedRef<FExtender> InExtender)

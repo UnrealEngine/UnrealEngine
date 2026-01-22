@@ -237,9 +237,15 @@ private:
 #endif
 
 public:
+	// Helper function to convert page name to id. Returns nullptr if page name not found.
+	static UE_API const FGuid* GetPageID(FName PageName);
+
+	// Helper function to convert page ID into page name. If page ID is not found, returns default page.
+	static UE_API FName GetPageName(FGuid PageID);
+	   
 	// Returns a cached global version of the PageOrder from the UMetaSoundSettings Default Object.
 	static UE_API TArrayView<const FGuid> GetPageOrder();
-	   
+
 	// Generates the page order for a current configured platform and target ID
 	TArray<FGuid> GeneratePageOrder() const;
 

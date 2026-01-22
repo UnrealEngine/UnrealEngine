@@ -202,7 +202,7 @@ public:
 	/** Update the frontend with the given member's default UObject value.
 	 * @param bPostTransaction - Post as editor transaction if true
 	 */
-	virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) PURE_VIRTUAL(UMetasoundEditorGraphMember::UpdateFrontendDefaultLiteral, );
+	virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set) PURE_VIRTUAL(UMetasoundEditorGraphMember::UpdateFrontendDefaultLiteral, );
 
 	// Synchronizes cached data with the frontend representation on the represented document.
 	UE_API virtual bool Synchronize();
@@ -371,7 +371,7 @@ public:
 	UE_API virtual void SetVertexAccessType(EMetasoundFrontendVertexAccessType InNewAccessType, bool bPostTransaction) override;
 	UE_API virtual bool Synchronize() override;
 	UE_API virtual void CacheBreadcrumb() override;
-	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) override;
+	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set) override;
 	UE_API virtual EMetasoundFrontendVertexAccessType GetVertexAccessType() const override;
 
 protected:
@@ -400,7 +400,7 @@ public:
 	UE_API virtual void SetDisplayName(const FText& InNewName, bool bPostTransaction) override;
 	UE_API virtual void SetVertexAccessType(EMetasoundFrontendVertexAccessType InNewAccessType, bool bPostTransaction) override;
 	UE_API virtual bool Synchronize() override;
-	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) override;
+	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set) override;
 	UE_API virtual EMetasoundFrontendVertexAccessType GetVertexAccessType() const override;
 
 protected:
@@ -439,7 +439,7 @@ public:
 	UE_API virtual void ResetToClassDefault() override;
 	UE_API virtual bool Synchronize() override;
 	UE_API virtual void CacheBreadcrumb() override;
-	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) override;
+	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set) override;
 
 	UE_API virtual TArray<UMetasoundEditorGraphMemberNode*> GetNodes() const override;
 

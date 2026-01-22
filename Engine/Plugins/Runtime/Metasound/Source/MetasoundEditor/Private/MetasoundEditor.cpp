@@ -5949,7 +5949,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		void FEditor::FDocumentListener::OnInputDefaultChanged(int32 Index)
+		void FEditor::FDocumentListener::OnInputDefaultChanged(const Frontend::FDocumentArrayPagedInputArgs& Args)
 		{
 			if (TSharedPtr<FEditor> ParentPtr = Parent.Pin())
 			{
@@ -5964,9 +5964,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FMetasoundFrontendGraph& Graph = GraphClass.GetConstDefaultGraph();
 
 				const TArray<FMetasoundFrontendClassInput>& GraphInputs = GraphClass.GetDefaultInterface().Inputs;
-				if (GraphInputs.IsValidIndex(Index))
+				if (GraphInputs.IsValidIndex(Args.Index))
 				{
-					const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
+					const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Args.Index];
 					const FName InputName = GraphInput.Name;
 					UMetasoundEditorGraphInput* EditorGraphInput = MetaSoundGraph->FindInput(InputName);
 

@@ -89,7 +89,7 @@ public:
 	UFUNCTION()
 	UE_API void OnInputDataTypeChanged(FName VertexName, FName DataType);
 	UFUNCTION()
-	UE_API void OnInputDefaultChanged(FName VertexName, FMetasoundFrontendLiteral LiteralValue, FName PageName);
+	UE_API void OnInputDefaultChanged(FName VertexName, FMetasoundFrontendLiteral LiteralValue, FName PageName, EMetaSoundLiteralChangeType ChangeType = EMetaSoundLiteralChangeType::Invalid);
 	UFUNCTION()
 	UE_API void OnInputInheritsDefaultChanged(FName VertexName, bool bInheritsDefault);
 	UFUNCTION()
@@ -186,7 +186,7 @@ public:
 
 	UE_API void OnInputNameChanged(const FName& NewName);
 	UE_API void OnInputDataTypeChanged(const FName& NewDataType);
-	UE_API void OnInputDefaultChanged(const FMetasoundFrontendLiteral& LiteralValue, const FName& PageName);
+	UE_API void OnInputDefaultChanged(const FMetasoundFrontendLiteral& LiteralValue, const FName& PageName, EMetaSoundLiteralChangeType ChangeType = EMetaSoundLiteralChangeType::Invalid);
 	UE_API void OnInputInheritsDefaultChanged(const bool bInheritsDefault);
 	UE_API void OnInputIsConstructorPinChanged(const bool bNewIsConstructorPin);
 };

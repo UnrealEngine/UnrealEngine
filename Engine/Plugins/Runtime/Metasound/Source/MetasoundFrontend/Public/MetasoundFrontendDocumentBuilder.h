@@ -631,12 +631,9 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API void Reload(TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> Delegates = {}, bool bPrimeCache = false);
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Input inheritance data is now cached in doc config.  No need to call directly here. Use overload without bool parameter.")
 	UE_API bool RemoveGraphInputDefault(FName InputName, const FGuid& InPageID, bool bClearInheritsDefault);
-
 	UE_API bool RemoveGraphInputDefault(FName InputName, const FGuid& InPageID);
-#endif // WITH_EDITORONLY_DATA
 
 	UE_API bool RemoveNodeInputDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr);
 	UE_API bool RemoveUnusedDependencies();
@@ -647,9 +644,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// Optionally report disconnected inputs and outputs
 	UE_API bool ReplaceDependency(const Metasound::Frontend::FNodeClassRegistryKey& OldClass, const Metasound::Frontend::FNodeClassRegistryKey& NewClass, TArray<FVertexNameAndType>* OutDisconnectedInputs = nullptr, TArray<FVertexNameAndType>* OutDisconnectedOutputs = nullptr);
 
-#if WITH_EDITORONLY_DATA
 	UE_API bool ResetGraphInputDefault(FName InputName);
-
+#if WITH_EDITORONLY_DATA
 	// Removes all graph pages except the default.  If bClearDefaultPage is true, clears the default graph page implementation.
 	UE_API void ResetGraphPages(bool bClearDefaultGraph);
 #endif // WITH_EDITORONLY_DATA
@@ -721,8 +717,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// already the given DataType.
 	UE_API bool SetGraphInputDataType(FName InputName, FName DataType);
 
-	UE_API bool SetGraphInputDefault(FName InputName, FMetasoundFrontendLiteral InDefaultLiteral, const FGuid* InPageID = nullptr);
-	UE_API bool SetGraphInputDefaults(FName InputName, TArray<FMetasoundFrontendClassInputDefault> Defaults);
+	// Set the given graph input's default(s).
+	// Change type can be optionally passed in so the on input changed delegate can report the context, since a set can be used to perform remove/reset operations.
+	UE_API bool SetGraphInputDefault(FName InputName, FMetasoundFrontendLiteral InDefaultLiteral, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set);
+	UE_API bool SetGraphInputDefaults(FName InputName, TArray<FMetasoundFrontendClassInputDefault> Defaults, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set);
 
 #if WITH_EDITORONLY_DATA
 	// Sets the graph input's description. Returns true if found and set, false if not.

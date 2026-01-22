@@ -72,8 +72,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API UPARAM(DisplayName = "Input Metadata") UMetaSoundFrontendMemberMetadata* FindOrCreateGraphInputMetadata(UPARAM(DisplayName = "Builder") UMetaSoundBuilderBase* InBuilder, FName InputName, EMetaSoundBuilderResult& OutResult);
 
+	
 	// Returns the corresponding literal class for a given type
 	UE_API TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> GetLiteralClassForType(FName TypeName) const;
+
+	// Get the build page 
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Editor")
+	UE_API FName GetBuildPage(UMetaSoundBuilderBase* Builder) const;
 
 	// Sets the visual location to InLocation of a given node InNode of a given builder's document.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
@@ -108,13 +113,19 @@ public:
 	// Register toolbar extender that will be displayed in the MetaSound Asset Editor.
 	UE_API void RegisterToolbarExtender(TSharedRef<FExtender> InExtender);
 
-	// If the given page name is implemented on the provided builder, sets the focused page of
+	// If the given page name is implemented on the provided builder, sets the focused (and build) page of
 	// the provided builder to the associated page and sets the audition page to
 	// the provided name. If the given builder has an asset editor open, optionally opens or brings
 	// that editor's associated PageID into user focus.
-	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void SetFocusedPage(UMetaSoundBuilderBase* Builder, FName PageName, bool bOpenEditor, EMetaSoundBuilderResult& OutResult) const;
 
+	// If the given page name is implemented on the provided builder, sets the build page.
+	// This page will be the page that graph operations (ex. node add)
+	// will be applied to by default if a page name is not specified.
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
+	UE_API void SetBuildPage(UMetaSoundBuilderBase* Builder, FName PageName, EMetaSoundBuilderResult& OutResult) const;
+	
 	// If the given PageID is implemented on the provided builder, sets the focused page of
 	// the provided builder to the associated page and sets the audition target page to
 	// the provided ID. If the given builder has an asset editor open, optionally opens or brings
@@ -140,7 +151,7 @@ public:
 private:
 	UE_API UMetasoundEditorGraphMemberDefaultLiteral* CreateMemberMetadata(FMetaSoundFrontendDocumentBuilder& Builder, TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const;
 
-	UE_API bool SetFocusedPageInternal(FName PageName, const FGuid& InPageID, UMetaSoundBuilderBase& Builder, bool bOpenEditor, bool bPostTransaction) const;
+	UE_API bool SetFocusedPageInternal(FName PageName, const FGuid& InPageID, UMetaSoundBuilderBase& Builder, bool bOpenEditor, bool bPostTransaction, bool bSetAuditionPage = true) const;
 
 
 	// Editor Toolbar Extenders

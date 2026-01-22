@@ -5,6 +5,8 @@
 #include "MetasoundFrontendDocument.h"
 #include "Templates/SharedPointer.h"
 
+#include "MetasoundFrontendDocumentModifyDelegates.generated.h"
+
 #define UE_API METASOUNDFRONTEND_API
 
 
@@ -20,6 +22,22 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundFrontendDocumentRenameVertex, F
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetaSoundFrontendDocumentMutateMember, FGuid /* Member ID*/);
 #endif // WITH_EDITOR
+
+UENUM(BlueprintType)
+enum class EMetaSoundLiteralChangeType : uint8
+{
+	// Initial, unset type
+	Invalid = 0,
+		
+	// Default is set 
+	Set,
+		
+	// Default is removed for this page
+	Remove,
+		
+	// Default is reset to default value 
+	Reset
+};
 
 namespace Metasound::Frontend
 {
@@ -43,6 +61,14 @@ namespace Metasound::Frontend
 		// Transaction has been re-applied (redo) or rolled back (undo)
 		UndoRedo,
 	};
+	
+	struct FDocumentArrayPagedInputArgs
+	{
+		int32 Index = INDEX_NONE;
+		FGuid PageID;
+		EMetaSoundLiteralChangeType ChangeType = EMetaSoundLiteralChangeType::Invalid;
+	};
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetaSoundFrontendDocumentMutateInput, const FDocumentArrayPagedInputArgs& /* Args */);
 
 	struct FDocumentConfigChangedArgs
 	{
@@ -77,7 +103,7 @@ namespace Metasound::Frontend
 		FOnMetaSoundFrontendDocumentMutateArray OnRemovingInput;
 		FOnMetaSoundFrontendDocumentRenameVertex OnInputNameChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnInputDataTypeChanged;
-		FOnMetaSoundFrontendDocumentMutateArray OnInputDefaultChanged;
+		FOnMetaSoundFrontendDocumentMutateInput OnInputDefaultChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnInputIsConstructorPinChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnInputInheritsDefaultChanged;
 

@@ -139,7 +139,7 @@ namespace Metasound::Frontend
 		void OnRemovingInput(int32 IndexBeingRemoved);
 		void OnInputNameChanged(FName OldName, FName NewName);
 		void OnInputDataTypeChanged(int32 Index);
-		void OnInputDefaultChanged(int32 NewIndex);
+		void OnInputDefaultChanged(const FDocumentArrayPagedInputArgs& Args);
 		void OnInputInheritsDefaultChanged(int32 NewIndex);
 #if WITH_EDITOR
 		void OnInputDisplayNameChanged(int32 Index);

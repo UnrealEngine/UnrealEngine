@@ -126,7 +126,8 @@ private:
 	UE_API void OnEdgeAdded(int32 EdgeIndex) const;
 	UE_API void OnInputAdded(int32 InputIndex);
 	UE_API void OnInputDataTypeChanged(int32 InputIndex);
-	UE_API void OnInputDefaultChanged(int32 InputIndex) const;
+	UE_API void OnInputDefaultChanged(const Metasound::Frontend::FDocumentArrayPagedInputArgs& Args) const;
+	
 	UE_API void OnInputNameChanged(FName OldName, FName NewName);
 	UE_API void OnLiveComponentFinished(UAudioComponent* AudioComponent);
 	UE_API void OnNodeAdded(int32 NodeIndex) const;

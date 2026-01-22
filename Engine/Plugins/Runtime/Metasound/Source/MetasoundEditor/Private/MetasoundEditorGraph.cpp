@@ -64,7 +64,12 @@ namespace Metasound::Editor
 		void OnLiteralChanged(UMetasoundEditorGraphMember& InMember, const FGuid* InPageID, EPropertyChangeType::Type InChangeType)
 		{
 			constexpr bool bPostTransaction = false;
-			InMember.UpdateFrontendDefaultLiteral(bPostTransaction, InPageID);
+			EMetaSoundLiteralChangeType LiteralChangeType = EMetaSoundLiteralChangeType::Set;
+			if (InChangeType & EPropertyChangeType::ResetToDefault)
+			{
+				LiteralChangeType = EMetaSoundLiteralChangeType::Reset;
+			}
+			InMember.UpdateFrontendDefaultLiteral(bPostTransaction, InPageID, LiteralChangeType);
 
 			const bool bCommitChange = InChangeType != EPropertyChangeType::Interactive;
 			if (bCommitChange)
@@ -1098,7 +1103,7 @@ void UMetasoundEditorGraphInput::CacheBreadcrumb()
 	}
 }
 
-void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID)
+void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID, EMetaSoundLiteralChangeType InChangeType)
 {
 	using namespace Metasound::Editor;
 
@@ -1119,7 +1124,7 @@ void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransact
 				const FMetasoundFrontendLiteral* ExistingDefault = Builder.GetGraphInputDefault(MemberName, InPageID);
 				if (!ExistingDefault || *ExistingDefault != Default)
 				{
-					Builder.SetGraphInputDefault(MemberName, Default, InPageID);
+					Builder.SetGraphInputDefault(MemberName, Default, InPageID, InChangeType);
 				}
 			}
 		}
@@ -1140,7 +1145,7 @@ void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransact
 			const FMetasoundFrontendClassInput* GraphInput = Builder.FindGraphInput(MemberName);
 			if (!GraphInput || bDefaultsModified || NewDefaults.Num() != GraphInput->GetDefaults().Num())
 			{
-				Builder.SetGraphInputDefaults(MemberName, MoveTemp(NewDefaults));
+				Builder.SetGraphInputDefaults(MemberName, MoveTemp(NewDefaults), InChangeType);
 			}
 		}
 	}
@@ -1400,7 +1405,7 @@ void UMetasoundEditorGraphOutput::SetVertexAccessType(EMetasoundFrontendVertexAc
 	}
 }
 
-void UMetasoundEditorGraphOutput::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID)
+void UMetasoundEditorGraphOutput::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID, EMetaSoundLiteralChangeType InChangeType)
 {
 	using namespace Metasound;
 	using namespace Metasound::Editor;
@@ -2057,7 +2062,7 @@ bool UMetasoundEditorGraphVariable::Synchronize()
 	return bModified;
 }
 
-void UMetasoundEditorGraphVariable::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID)
+void UMetasoundEditorGraphVariable::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID, EMetaSoundLiteralChangeType InChangeType)
 {
 	using namespace Metasound;
 	using namespace Metasound::Editor;

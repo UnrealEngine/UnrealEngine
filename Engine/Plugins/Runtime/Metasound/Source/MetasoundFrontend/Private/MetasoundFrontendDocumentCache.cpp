@@ -476,7 +476,7 @@ namespace Metasound::Frontend
 		++TransactionCount;
 	}
 
-	void FDocumentGraphInterfaceCache::OnInputDefaultChanged(int32 NewIndex)
+	void FDocumentGraphInterfaceCache::OnInputDefaultChanged(const FDocumentArrayPagedInputArgs& Args)
 	{
 		++TransactionCount;
 	}

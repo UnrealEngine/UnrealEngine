@@ -8,6 +8,7 @@
 
 #define UE_API TECHAUDIOTOOLSMETASOUNDEDITOR_API
 
+struct FGraphInputDefaultChangedArgs;
 class UMetaSoundEditorBuilderListener;
 
 /**
@@ -75,6 +76,9 @@ public:
 	UE_API void SetOutputSortOrderIndex(const FName& OutputName, int32 InSortOrderIndex) const;
 	UE_API void SetOutputIsAdvancedDisplay(const FName& OutputName, bool bInIsAdvancedDisplay) const;
 
+	UFUNCTION()
+	void OnGraphInputDefaultChanged(const FGraphInputDefaultChangedArgs& Args);
+	
 	UFUNCTION()
 	void OnDisplayNameChanged(const FText NewDisplayName) { UE_MVVM_SET_PROPERTY_VALUE(DisplayName, NewDisplayName); }
 	UFUNCTION()

@@ -9,15 +9,34 @@
 
 // Forward Declarations
 struct FMetaSoundNodeHandle;
-struct FMetasoundFrontendLiteral;
+
+USTRUCT(BlueprintType)
+struct FGraphInputDefaultChangedArgs
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Audio|MetaSound|BuilderListener")
+	FName InputName;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Audio|MetaSound|BuilderListener")
+	FName PageName;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Audio|MetaSound|BuilderListener")
+	FMetasoundFrontendLiteral Literal;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Audio|MetaSound|BuilderListener")
+	EMetaSoundLiteralChangeType ChangeType = EMetaSoundLiteralChangeType::Invalid;
+};
 
 // BP Delegates for builder changes
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMetaSoundBuilderDocumentMetadataTextChanged, FText, NewText);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMetaSoundBuilderDocumentMetadataTextArrayChanged, TArray<FText>, NewTextArray);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMetaSoundBuilderDocumentMetadataStringChanged, FString, NewString);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMetaSoundBuilderDocumentMetadataBoolChanged, bool, NewBool);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMetaSoundBuilderPageMutate, FName, PageName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundBuilderGraphInterfaceMutate, FName, VertexName, FName, DataType);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnMetaSoundBuilderGraphLiteralMutate, FName, VertexName, FMetasoundFrontendLiteral, LiteralValue, FName, PageName);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMetaSoundBuilderGraphInputDefaultChanged, const FGraphInputDefaultChangedArgs&, GraphInputDefaultChangedArgs);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundBuilderGraphVertexRename, FName, OldName, FName, NewName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundBuilderGraphVertexBoolChanged, FName, VertexName, bool, bNewBool);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundBuilderGraphVertexIntChanged, FName, VertexName, int32, NewInt);
@@ -28,8 +47,9 @@ class UMetaSoundEditorBuilderListener : public UObject
 {
 public:
 	GENERATED_BODY()
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~UMetaSoundEditorBuilderListener() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	void Init(const TWeakObjectPtr<UMetaSoundBuilderBase> InBuilder);
 
@@ -39,6 +59,10 @@ public:
 	void OnDocumentKeywordsChanged();
 	void OnDocumentCategoryHierarchyChanged();
 	void OnDocumentIsDeprecatedChanged();
+	
+	void OnPageAdded(const Metasound::Frontend::FDocumentMutatePageArgs& PageArgs);
+	void OnRemovingPage(const Metasound::Frontend::FDocumentMutatePageArgs& PageArgs);
+	void OnBuildPageChanged(const Metasound::Frontend::FDocumentMutatePageArgs& PageArgs);
 
 	void OnGraphInputAdded(int32 Index);
 	void OnRemovingGraphInput(int32 Index);
@@ -49,7 +73,9 @@ public:
 	void OnGraphInputSortOrderIndexChanged(int32 Index);
 	void OnGraphInputIsConstructorPinChanged(int32 Index);
 	void OnGraphInputIsAdvancedDisplayChanged(int32 Index);
+	UE_DEPRECATED(5.8, "Use the input default changed delegate that includes additional args")
 	void OnGraphInputDefaultChanged(int32 Index);
+	void OnGraphInputDefaultChanged(const Metasound::Frontend::FDocumentArrayPagedInputArgs& Args);
 	void OnGraphInputInheritsDefaultChanged(int32 Index);
 
 	void OnGraphOutputAdded(int32 Index);
@@ -65,6 +91,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|BuilderListener")
 	METASOUNDEDITOR_API void RemoveAllDelegates();
 
+	// Metadata
 	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener", DisplayName = "On Document Display Name Changed")
 	FOnMetaSoundBuilderDocumentMetadataTextChanged OnDocumentDisplayNameChangedDelegate;
 
@@ -83,6 +110,17 @@ public:
 	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener", DisplayName = "On Document Is Deprecated Changed")
 	FOnMetaSoundBuilderDocumentMetadataBoolChanged OnDocumentIsDeprecatedChangedDelegate;
 
+	// Pages
+	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener", DisplayName = "On Page Added")
+	FOnMetaSoundBuilderPageMutate OnPageAddedDelegate;
+
+	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener", DisplayName = "On Page Removed")
+	FOnMetaSoundBuilderPageMutate OnRemovingPageDelegate;
+
+	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener", DisplayName = "On Build Page Changed")
+	FOnMetaSoundBuilderPageMutate OnBuildPageChangedDelegate;
+
+	// Graph Interface
 	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener|InputDelegates", DisplayName = "On Graph Input Added")
 	FOnMetaSoundBuilderGraphInterfaceMutate OnGraphInputAddedDelegate;
 
@@ -110,9 +148,13 @@ public:
 	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener|InputDelegates", DisplayName = "On Graph Input Is Advanced Display Changed")
 	FOnMetaSoundBuilderGraphVertexBoolChanged OnGraphInputIsAdvancedDisplayChangedDelegate;
 
-	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener|InputDelegates", DisplayName = "On Graph Input Default Changed")
+	UE_DEPRECATED(5.8, "Use the GraphInputDefaultChanged delegate that includes additional args")
+	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener|InputDelegates", DisplayName = "[Deprecated] On Graph Input Default Changed")
 	FOnMetaSoundBuilderGraphLiteralMutate OnGraphInputDefaultChangedDelegate;
 
+	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener|InputDelegates", DisplayName = "On Graph Input Default Changed")
+	FOnMetaSoundBuilderGraphInputDefaultChanged OnGraphInputDefaultChangedWithArgsDelegate;
+	
 	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|BuilderListener|InputDelegates", DisplayName = "On Graph Input Inherits Default Changed")
 	FOnMetaSoundBuilderGraphVertexBoolChanged OnGraphInputInheritsDefaultChangedDelegate;
 
@@ -151,6 +193,10 @@ private:
 	FDelegateHandle OnDocumentKeywordsChangedHandle;
 	FDelegateHandle OnDocumentCategoryHierarchyChangedHandle;
 	FDelegateHandle OnDocumentIsDeprecatedChangedHandle;
+	
+	FDelegateHandle OnPageAddedHandle;
+	FDelegateHandle OnRemovingPageHandle;
+	FDelegateHandle OnBuildPageChangedHandle;
 
 	FDelegateHandle OnInputAddedHandle;
 	FDelegateHandle OnRemovingInputHandle;

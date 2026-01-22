@@ -282,11 +282,11 @@ void UMetaSoundViewModel::OnInputDataTypeChanged(const FName VertexName, const F
 	}
 }
 
-void UMetaSoundViewModel::OnInputDefaultChanged(const FName VertexName, FMetasoundFrontendLiteral LiteralValue, const FName PageName)
+void UMetaSoundViewModel::OnInputDefaultChanged(const FName VertexName, FMetasoundFrontendLiteral LiteralValue, const FName PageName, EMetaSoundLiteralChangeType ChangeType)
 {
 	if (UMetaSoundInputViewModel* InputViewModel = InputViewModels.FindRef(VertexName))
 	{
-		InputViewModel->OnInputDefaultChanged(LiteralValue, PageName);
+		InputViewModel->OnInputDefaultChanged(LiteralValue, PageName, ChangeType);
 	}
 }
 
@@ -540,7 +540,7 @@ void UMetaSoundInputViewModel::OnInputDataTypeChanged(const FName& NewDataType)
 	}
 }
 
-void UMetaSoundInputViewModel::OnInputDefaultChanged(const FMetasoundFrontendLiteral& LiteralValue, const FName& PageName)
+void UMetaSoundInputViewModel::OnInputDefaultChanged(const FMetasoundFrontendLiteral& LiteralValue, const FName& PageName, EMetaSoundLiteralChangeType ChangeType)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(Literal, LiteralValue);
 }

@@ -430,6 +430,33 @@ TArray<FGuid> UMetaSoundSettings::GeneratePageOrder() const
 	return GeneratePageOrderInternal(PlatformName, GetTargetPageSettings().UniqueId);
 };
 
+const FGuid* UMetaSoundSettings::GetPageID(FName PageName)
+{
+	if (!PageName.IsNone())
+	{
+		const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+		check(Settings);
+
+		if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(PageName))
+		{
+			return &PageSettings->UniqueId;
+		}
+	}
+	return nullptr;
+}
+
+FName UMetaSoundSettings::GetPageName(FGuid PageID)
+{
+	FName PageName = Metasound::Frontend::DefaultPageName;
+	const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+	check(Settings);
+	if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(PageID))
+	{
+		PageName = PageSettings->Name;
+	}
+	return PageName;
+}
+
 TArrayView<const FGuid> UMetaSoundSettings::GetPageOrder()
 {
 	// Thread access for the CachedPageOrder is a bit hairy due to the existence

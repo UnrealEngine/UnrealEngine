@@ -293,7 +293,7 @@ namespace Metasound::Editor
 				LiteralPtr->RemoveDefault(PageID);
 
 				constexpr bool bPostTransaction = false;
-				Member->UpdateFrontendDefaultLiteral(bPostTransaction);
+				Member->UpdateFrontendDefaultLiteral(bPostTransaction, /*InPageID=*/nullptr, EMetaSoundLiteralChangeType::Remove);
 
 				FMetasoundAssetBase& MetasoundAsset = Editor::FGraphBuilder::GetOutermostMetaSoundChecked(*LiteralPtr);
 				MetasoundAsset.GetModifyContext().AddMemberIDsModified({ Member->GetMemberID() });
