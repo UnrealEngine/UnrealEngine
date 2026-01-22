@@ -10,6 +10,7 @@
 #include "AI/Navigation/NavigationTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Serialization/BulkData.h"
+#include "HAL/CriticalSection.h"
 
 #include "LandscapeHeightfieldCollisionComponent.generated.h"
 
@@ -175,6 +176,8 @@ public:
 	/** Cached PxHeightFieldSamples values for navmesh generation. Note that it's being used only if navigation octree is set up for lazy geometry exporting */
 	int32 HeightfieldRowsCount;
 	int32 HeightfieldColumnsCount;
+
+	mutable FRWLock CachedHeightFieldSamplesLock;
 	FNavHeightfieldSamples CachedHeightFieldSamples;
 
 	enum ECollisionQuadFlags : uint8
