@@ -122,6 +122,7 @@ namespace Audio
 		virtual IAudioPlatformDeviceInfoCache* GetDeviceInfoCache() const override;
 		virtual bool IsDeviceInfoValid(const FAudioPlatformDeviceInfo& InDeviceInfo) const override;
 		virtual bool ShouldUseDeviceInfoCache() const override { return true; }
+		virtual void ResumePlaybackOnNewDevice() override;
 		//~ End IAudioMixerPlatformInterface
 
 		//~ Begin IAudioMixerDeviceChangedListener

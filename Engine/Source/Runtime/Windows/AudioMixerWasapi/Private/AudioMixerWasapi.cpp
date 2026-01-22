@@ -559,7 +559,7 @@ namespace Audio
 					Swap(TempContext, DeviceSwapContext);
 				}
 			}
-			
+
 			return PerformDeviceSwap(MoveTemp(TempContext));
 		};
 		SetActiveDeviceSwapFuture(Async(EAsyncExecution::TaskGraph, MoveTemp(AsyncDeviceSwap)));
@@ -688,9 +688,6 @@ namespace Audio
 	
 	bool FAudioMixerWasapi::PostDeviceSwap()
 	{
-		// Once the context is handed off to the device swap routine (either async or synchronous),
-		// it should no longer be valid.
-		check(!DeviceSwapContext.IsValid());
 		bool bDidSucceed = false;
 
 		FWasapiDeviceSwapResult* DeviceSwapResult = StaticCast<FWasapiDeviceSwapResult*>(GetDeviceSwapResult());
@@ -748,4 +745,17 @@ namespace Audio
 		return bDidSucceed;
 	}
 	
+	void FAudioMixerWasapi::ResumePlaybackOnNewDevice()
+	{
+		if (DeviceSwapContext.IsValid())
+		{
+			// If another device swap was requested, don't bother resuming playback
+			AudioStreamInfo.StreamState = EAudioOutputStreamState::SwappingDevice;
+			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::ResumePlaybackOnNewDevice - device swap requested during previous device swap...not resuming audio"));
+		}
+		else
+		{
+			FAudioMixerPlatformSwappable::ResumePlaybackOnNewDevice();
+		}
+	}
 }

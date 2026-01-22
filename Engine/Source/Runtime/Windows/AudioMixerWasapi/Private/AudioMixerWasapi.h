@@ -81,6 +81,7 @@ namespace Audio
 		virtual IAudioPlatformDeviceInfoCache* GetDeviceInfoCache() const override;
 		virtual bool IsDeviceInfoValid(const FAudioPlatformDeviceInfo& InDeviceInfo) const override;
 		virtual bool ShouldUseDeviceInfoCache() const override { return true; }
+		virtual void ResumePlaybackOnNewDevice() override;
 		//~ End IAudioMixerPlatformInterface
 
 		//~ Begin IAudioMixerDeviceChangedListener
@@ -110,6 +111,9 @@ namespace Audio
 		 *  FAudioPlatformDeviceInfo rather than looking it up via the requested device Id.
 		 */
 		bool InitDeviceSwapContextInternal(const FString& InRequestedDeviceID, const TCHAR* InReason, const TOptional<FAudioPlatformDeviceInfo>& InDeviceInfo);
+
+		/** Returns the device role to be used when swapping to the default device. */
+		virtual EAudioDeviceRole GetDefaultDeviceRole() const { return EAudioDeviceRole::Console; }
 		
 	private:
 

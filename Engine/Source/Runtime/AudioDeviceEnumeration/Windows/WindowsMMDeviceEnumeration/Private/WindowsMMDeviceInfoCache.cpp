@@ -88,8 +88,7 @@ namespace Audio
 	{
 		ensure(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&DeviceEnumerator))) && DeviceEnumerator);
 		
-		EnumerateEndpoints();
-		EnumerateDefaults();
+		Refresh();
 	}
 
 	FWindowsMMDeviceCache::FWindowsMMDeviceCache() :
@@ -97,6 +96,11 @@ namespace Audio
 	{
 	}
 
+	void FWindowsMMDeviceCache::Refresh()
+	{
+		EnumerateEndpoints();
+		EnumerateDefaults();
+	}
 
 	bool FWindowsMMDeviceCache::EnumerateChannelMask(uint32 InMask, FCacheEntry& OutInfo)
 	{
@@ -891,6 +895,17 @@ namespace Audio
 		}
 		
 		return 0;
+	}
+
+	FName FWindowsMMDeviceCache::GetDefaultOutputDevice(EAudioDeviceRole InRole) const
+	{
+		FReadScopeLock MapReadLock(CacheMutationLock);
+
+		if (ensure(InRole >= EAudioDeviceRole::Console && InRole < EAudioDeviceRole::COUNT))
+		{
+			return DefaultRenderId[(int32)InRole];
+		}
+		return NAME_None;
 	}
 
 	FName FWindowsMMDeviceCache::GetDefaultOutputDevice_NoLock() const

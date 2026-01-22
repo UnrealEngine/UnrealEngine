@@ -1035,44 +1035,51 @@ namespace Audio
 
 		AudioMixerPlatform->OnHardwareUpdate();
 
-		if (AudioMixerPlatform->CheckAudioDeviceChange())
+		// Device swaps span multiple calls beginning with CheckAudioDeviceChange() and ending with
+		// ResumePlaybackOnNewDevice(). We protect the associated resources by locking and unlocking around
+		// the entire call chain.
 		{
-			// Get the platform device info we're using
-			PlatformInfo = AudioMixerPlatform->GetPlatformDeviceInfo();
+			FScopedDeviceSwapLock Lock(AudioMixerPlatform);
 
-			// Initialize some data that depends on speaker configuration, etc.
-			InitializeChannelAzimuthMap(PlatformInfo.NumChannels);
-
-			// Update the channel device count in case it changed
-			SourceManager->UpdateDeviceChannelCount(PlatformInfo.NumChannels);
-
-			// Reset rendering thread ID to this thread ID so that commands can
-			// be flushed. Audio Rendering Thread ID will be reset again in call
-			// to FMixerDevice::OnProcessAudio
-			ResetAudioRenderingThreadId();
-			
-			// Cache the audio platform thread id for debugging purposes. This is
-			// an attempt to narrow down the causes of UE-209237. The theory is
-			// that the there are multiple threads attempting to run audio rendering
-			// commands. To catch the issue we attempt to cache the thread id before
-			// running audio rendering commands. We then check that the thread id
-			// has not changed for the duration that render thread commands have 
-			// run.
-			std::atomic<int32> CurrentAudioPlatformThreadId = AudioPlatformThreadId.load();
-
-			// Force source manager to incorporate device channel count change.
-			FlushAudioRenderingCommands(true /* bPumpSynchronously */);
-
-			if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifSubsystem = UAudioDeviceNotificationSubsystem::Get())
+			if (AudioMixerPlatform->CheckAudioDeviceChange())
 			{
-				AudioDeviceNotifSubsystem->OnDeviceSwitched(PlatformInfo.DeviceId);
+				// Get the platform device info we're using
+				PlatformInfo = AudioMixerPlatform->GetPlatformDeviceInfo();
+
+				// Initialize some data that depends on speaker configuration, etc.
+				InitializeChannelAzimuthMap(PlatformInfo.NumChannels);
+
+				// Update the channel device count in case it changed
+				SourceManager->UpdateDeviceChannelCount(PlatformInfo.NumChannels);
+
+				// Reset rendering thread ID to this thread ID so that commands can
+				// be flushed. Audio Rendering Thread ID will be reset again in call
+				// to FMixerDevice::OnProcessAudio
+				ResetAudioRenderingThreadId();
+
+				// Cache the audio platform thread id for debugging purposes. This is
+				// an attempt to narrow down the causes of UE-209237. The theory is
+				// that the there are multiple threads attempting to run audio rendering
+				// commands. To catch the issue we attempt to cache the thread id before
+				// running audio rendering commands. We then check that the thread id
+				// has not changed for the duration that render thread commands have 
+				// run.
+				std::atomic<int32> CurrentAudioPlatformThreadId = AudioPlatformThreadId.load();
+
+				// Force source manager to incorporate device channel count change.
+				FlushAudioRenderingCommands(true /* bPumpSynchronously */);
+
+				if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifSubsystem = UAudioDeviceNotificationSubsystem::Get())
+				{
+					AudioDeviceNotifSubsystem->OnDeviceSwitched(PlatformInfo.DeviceId);
+				}
+
+				// Related to earlier mention of UE-209237
+				UE_CLOG(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, TEXT("Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state."), CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
+
+				// Audio rendering was suspended in CheckAudioDeviceChange if it changed.
+				AudioMixerPlatform->ResumePlaybackOnNewDevice();
 			}
-
-			// Related to earlier mention of UE-209237
-			UE_CLOG(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, TEXT("Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state."), CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
-
-			// Audio rendering was suspended in CheckAudioDeviceChange if it changed.
-			AudioMixerPlatform->ResumePlaybackOnNewDevice();
 		}
 
 		// Device must be initialized prior to call as submix graph may not be ready yet otherwise.
