@@ -95,8 +95,9 @@ class UMetaSoundSource : public USoundWaveProcedural, public FMetasoundAssetBase
 	//Forward declare
 	class FAudioParameterCollector;
 
+public:
 	// FRuntimeInput represents an input to a MetaSound which can be manipulated.
-	struct FRuntimeInput
+	struct UE_INTERNAL FRuntimeInput
 	{
 		// Name of input vertex
 		FName Name;
@@ -108,12 +109,19 @@ class UMetaSoundSource : public USoundWaveProcedural, public FMetasoundAssetBase
 		FAudioParameter DefaultParameter;
 		// True if the data type is transmittable. False otherwise.
 		bool bIsTransmittable;
+#if WITH_EDITORONLY_DATA
+		// True if the data / default value deviates from the default page (graph)
+		bool bIsPaged = false;
+#endif // #if WITH_EDITORONLY_DATA
 	};
+private:
 
 	struct FRuntimeInputData
 	{
 		std::atomic<bool> bIsValid = false;
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		Metasound::TSortedVertexNameMap<FRuntimeInput> InputMap;
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 	};
 
 protected:
@@ -324,6 +332,10 @@ public:
 	UE_API virtual const UClass& GetBuilderUClass() const final override;
 	UE_API virtual EMetasoundFrontendClassAccessFlags GetDefaultAccessFlags() const final override;
 
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
+	UE_INTERNAL UE_API TArray<FRuntimeInput> GatherVerseParameters() const;
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
+
 protected:
 	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "
 		"is particularly problematic as in so accessing, the builder's caches are reset which can cause major "
@@ -347,7 +359,9 @@ private:
 	UE_API virtual void OnBeginActiveBuilder() override;
 	UE_API virtual void OnFinishActiveBuilder() override;
 
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
 	UE_API void InitParametersInternal(const Metasound::TSortedVertexNameMap<FRuntimeInput>& InputMap, TArray<FAudioParameter>& ParametersToInit, FName InFeatureName) const;
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
 	UE_API bool IsParameterValidInternal(const FAudioParameter& InParameter, const FName& InTypeName, Metasound::Frontend::IDataTypeRegistry& InDataTypeRegistry) const;
 
 	static UE_API Metasound::SourcePrivate::FParameterRouter& GetParameterRouter();
@@ -379,8 +393,10 @@ private:
 	UE_API void TrackGenerator(Metasound::FGeneratorInstanceInfo&& GeneratorInfo);
 	UE_API void ForgetGenerator(ISoundGeneratorPtr Generator);
 
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
 	static UE_API FRuntimeInput CreateRuntimeInput(const Metasound::Frontend::IDataTypeRegistry& Registry, const FMetasoundFrontendClassInput& Input, bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder);
 	UE_API Metasound::TSortedVertexNameMap<FRuntimeInput> CreateRuntimeInputMap(bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder) const;
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
 	UE_API void CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder);
 	UE_API void InvalidateCachedRuntimeInputData();
 

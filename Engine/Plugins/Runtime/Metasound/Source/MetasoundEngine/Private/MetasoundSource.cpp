@@ -1184,6 +1184,25 @@ void UMetaSoundSource::OnEndGenerate(ISoundGeneratorPtr Generator)
 	ForgetGenerator(Generator);
 }
 
+TArray<UMetaSoundSource::FRuntimeInput> UMetaSoundSource::GatherVerseParameters() const
+{
+	using namespace Metasound;
+	using namespace Metasound::Frontend;
+	using namespace Metasound::Engine;
+
+	constexpr bool bCreateUObjectProxies = false;
+	TSortedVertexNameMap<FRuntimeInput> InputMap = CreateRuntimeInputMap(bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder());
+
+	TArray<FRuntimeInput> OutParameters;
+	OutParameters.Reserve(InputMap.Num());
+	for(const TPair<FVertexName, FRuntimeInput>& Pair : InputMap)
+	{
+		OutParameters.Add(Pair.Value);
+	}
+
+	return OutParameters;
+}
+
 bool UMetaSoundSource::GetAllDefaultParameters(TArray<FAudioParameter>& OutParameters) const
 {
 	using namespace Metasound;
@@ -1828,30 +1847,37 @@ UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(const Metas
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
-	bool bIsTransmittable = false;
-	if (const IDataTypeRegistryEntry* RegistryEntry = Registry.FindDataTypeRegistryEntry(Input.TypeName))
-	{
-		bIsTransmittable = RegistryEntry->GetDataTypeInfo().bIsTransmittable;
-	}
-	else
-	{
-		UE_LOG(LogMetaSound, Warning, TEXT("Failed to find data type '%s' in registry. Assuming data type is not transmittable"), *Input.TypeName.ToString());
-	}
+	const TArray<FMetasoundFrontendClassInputDefault>& InputDefualts = Input.GetDefaults();
+	const bool bIsPaged = InputDefualts.Num() != 1 || InputDefualts.Last().PageID != Frontend::DefaultPageID;
 
-	if (const FMetasoundFrontendClassInputDefault* Default = FindPreferredPage(Input.GetDefaults(), InPageOrder))
-	{
-		FAudioParameter DefaultParameter = SourcePrivate::MakeAudioParameter(Registry, Input.Name, Input.TypeName, Default->Literal, bCreateUObjectProxies);
+	const IDataTypeRegistryEntry* RegistryEntry = Registry.FindDataTypeRegistryEntry(Input.TypeName);
+	const FMetasoundFrontendClassInputDefault* Default = FindPreferredPage(InputDefualts, InPageOrder);
 
-		return FRuntimeInput { Input.Name, Input.TypeName, Input.AccessType, DefaultParameter, bIsTransmittable };
-	}
-	else
+	UE_CLOG(!RegistryEntry, LogMetaSound, Warning, TEXT("Failed to find data type '%s' in registry. Assuming data type is not transmittable"), *Input.TypeName.ToString());
+	UE_CLOG(!Default, LogMetaSound, Error, TEXT("Failed to find default literal for parameter %s"), *Input.Name.ToString());
+
+	const bool bIsTransmittable = RegistryEntry? RegistryEntry->GetDataTypeInfo().bIsTransmittable : false;
+
+	const FAudioParameter DefaultParameter = SourcePrivate::MakeAudioParameter
+	(
+		  Registry
+		, Input.Name
+		, Input.TypeName
+		, (Default)? Default->Literal : FMetasoundFrontendLiteral(Registry.CreateDefaultLiteral(Input.TypeName))
+		, bCreateUObjectProxies
+	);
+
+	return FRuntimeInput
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Failed to find default literal for parameter %s"), *Input.Name.ToString());
-		FMetasoundFrontendLiteral FrontendLiteral;
-		FrontendLiteral.SetFromLiteral(Registry.CreateDefaultLiteral(Input.TypeName));
-		FAudioParameter DefaultParameter = SourcePrivate::MakeAudioParameter(Registry, Input.Name, Input.TypeName, FrontendLiteral, bCreateUObjectProxies);
-		return FRuntimeInput { Input.Name, Input.TypeName, Input.AccessType, DefaultParameter, bIsTransmittable };
-	}
+		  Input.Name
+		, Input.TypeName
+		, Input.AccessType
+		, DefaultParameter
+		, bIsTransmittable
+#if WITH_EDITORONLY_DATA
+		, bIsPaged
+#endif // #if WITH_EDITORONLY_DATA
+	};
 }
 
 Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSource::CreateRuntimeInputMap(bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder) const

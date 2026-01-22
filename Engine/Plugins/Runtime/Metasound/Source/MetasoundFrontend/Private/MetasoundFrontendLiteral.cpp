@@ -82,6 +82,11 @@ namespace MetasoundFrontendLiteralPrivate
 	}
 }
 
+FMetasoundFrontendLiteral::FMetasoundFrontendLiteral(const Metasound::FLiteral& InLiteral)
+{
+	this->SetFromLiteral(InLiteral);
+}
+
 FMetasoundFrontendLiteral::FMetasoundFrontendLiteral(const FAudioParameter& InParameter)
 {
 	switch (InParameter.ParamType)

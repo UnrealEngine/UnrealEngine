@@ -77,6 +77,8 @@ struct FMetasoundFrontendLiteral
 
 	FMetasoundFrontendLiteral() = default;
 
+	UE_API FMetasoundFrontendLiteral(const Metasound::FLiteral& InLiteral);
+
 	UE_API FMetasoundFrontendLiteral(const FAudioParameter& InParameter);
 
 private:
