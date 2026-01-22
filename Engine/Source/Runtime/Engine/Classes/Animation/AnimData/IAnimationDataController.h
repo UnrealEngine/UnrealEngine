@@ -717,6 +717,8 @@ protected:
 	/** Functionality used by FOpenBracketAction and FCloseBracketAction to broadcast their equivalent notifies without actually opening a bracket. */
 	virtual void NotifyBracketOpen() = 0;
 	virtual void NotifyBracketClosed() = 0;
+	
+	virtual bool ShouldTransact(bool bInLocalShouldTransact) const = 0;
 
 	template <typename FmtType, typename... Types>
     void ReportWarningf(const FmtType& Fmt, Types... Args) const
@@ -837,7 +839,7 @@ private:
 		typedef TUniquePtr<UE::FScopedCompoundTransaction> FTransaction; \
 		FTransaction ConditionalTransaction(const FText& Description, bool bCondition) \
 		{ \
-			if (UE::FChangeTransactor::CanTransactChanges() && bCondition) \
+			if (UE::FChangeTransactor::CanTransactChanges() && ShouldTransact(bCondition)) \
 			{  \
 				return MakeUnique<UE::FScopedCompoundTransaction>(ChangeTransactor, Description); \
 			} \
@@ -846,12 +848,12 @@ private:
 		typedef TUniquePtr<IAnimationDataController::FScopedBracket> FBracket;  \
 		FBracket ConditionalBracket(const FText& Description, bool bCondition) \
 		{	 \
-			return MakeUnique<IAnimationDataController::FScopedBracket>(this, Description, UE::FChangeTransactor::CanTransactChanges() && bCondition);	 \
+			return MakeUnique<IAnimationDataController::FScopedBracket>(this, Description, UE::FChangeTransactor::CanTransactChanges() && ShouldTransact(bCondition));	 \
 		} \
 		template<typename ActionClass, class... ActionArguments> \
 		void ConditionalAction(bool bCondition, ActionArguments&&... Arguments) \
 		{ \
-			if (UE::FChangeTransactor::CanTransactChanges() && bCondition) \
+			if (UE::FChangeTransactor::CanTransactChanges() && ShouldTransact(bCondition)) \
 			{  \
 				ChangeTransactor.AddTransactionChange<ActionClass>(Forward<ActionArguments>(Arguments)...); \
 			} \

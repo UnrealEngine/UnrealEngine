@@ -186,7 +186,7 @@ void UAnimSequenceBase::PostLoad()
 		    		Controller->NotifyPopulated();
 		    	}
 		    	bPopulatingDataModel = false;
-		    	Controller->CloseBracket();
+		    	Controller->CloseBracket(bDoNotTransactAction);
 		    }
 		    else
 		    {

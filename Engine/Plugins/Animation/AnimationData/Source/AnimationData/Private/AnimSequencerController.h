@@ -121,8 +121,10 @@ private:
 	void EnsureModelIsInitialized() const;
 
 	bool IgnoreSkeletonValidation() const;
+	virtual bool ShouldTransact(bool bInLocalShouldTransact) const override;
 private: 
 	int32 BracketDepth;
+	bool bShouldTransactBracket = false;
 
 	// UObject (typed) pointer to Model
 	UPROPERTY(transient)

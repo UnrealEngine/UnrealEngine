@@ -100,11 +100,14 @@ private:
 	/** Resizes the curve/attribute data stored on the model according to the provided new length and time at which to insert or remove time */
 	ANIMATIONDATACONTROLLER_API void ResizeCurves(float NewLength, bool bInserted, float T0, float T1, bool bShouldTransact = true);
 	ANIMATIONDATACONTROLLER_API void ResizeAttributes(float NewLength, bool bInserted, float T0, float T1, bool bShouldTransact = true);
+	
+	virtual bool ShouldTransact(bool bInLocalShouldTransact) const override;
 #endif // WITH_EDITOR
 
 private: 
 #if WITH_EDITOR
 	int32 BracketDepth;
+	bool bShouldTransactBracket = false;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA

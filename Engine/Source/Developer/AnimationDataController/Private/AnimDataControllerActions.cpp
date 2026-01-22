@@ -293,7 +293,7 @@ TUniquePtr<FChange> FAddFloatCurveAction::ExecuteInternal(IAnimationDataModel* M
 	Controller->AddCurve(CurveId, Flags, false);
 	Controller->SetCurveKeys(CurveId, Keys, false);
 	Controller->SetCurveColor(CurveId, Color, false);
-	Controller->CloseBracket();
+	Controller->CloseBracket(false);
 
 	return InverseAction;
 }

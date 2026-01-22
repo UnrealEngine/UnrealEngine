@@ -44,7 +44,12 @@ void UAnimSequencerController::OpenBracket(const FText& InTitle, bool bShouldTra
 {
 	ValidateModel();
 
-	if (UE::FChangeTransactor::CanTransactChanges() && !ChangeTransactor.IsTransactionPending() && bShouldTransact)
+	if (BracketDepth == 0)
+	{
+		bShouldTransactBracket = bShouldTransact;
+	}
+
+	if (UE::FChangeTransactor::CanTransactChanges() && !ChangeTransactor.IsTransactionPending() && ShouldTransact(bShouldTransact))
 	{
 		ChangeTransactor.OpenTransaction(InTitle);
 
@@ -78,7 +83,7 @@ void UAnimSequencerController::CloseBracket(bool bShouldTransact /*= true*/)
 
 	if (BracketDepth == 0)
 	{
-		if (UE::FChangeTransactor::CanTransactChanges() && bShouldTransact)
+		if (UE::FChangeTransactor::CanTransactChanges() && ShouldTransact(bShouldTransact && bShouldTransactBracket))
 		{
 			ensure(ChangeTransactor.IsTransactionPending());
 
@@ -90,6 +95,8 @@ void UAnimSequencerController::CloseBracket(bool bShouldTransact /*= true*/)
 		Model->GetNotifier().Notify(EAnimDataModelNotifyType::BracketClosed);
 		
 		Model->UnlockEvaluationAndModification();
+
+		bShouldTransactBracket = false;
 	}
 }
 
@@ -272,6 +279,11 @@ bool UAnimSequencerController::IgnoreSkeletonValidation() const
 	return Model->GetSkeleton() == nullptr && Model->bPopulated == false;
 }
 
+bool UAnimSequencerController::ShouldTransact(bool bInLocalShouldTransact) const
+{
+	return bInLocalShouldTransact && (BracketDepth == 0 || bShouldTransactBracket);
+}
+
 void UAnimSequencerController::ResizePlayLength(float Length, float T0, float T1, bool bShouldTransact)
 {
 	ResizeNumberOfFrames(ConvertSecondsToFrameNumber(Length), ConvertSecondsToFrameNumber(T0), ConvertSecondsToFrameNumber(T1), bShouldTransact);
@@ -371,7 +383,7 @@ bool UAnimSequencerController::RemoveBoneTracksMissingFromSkeleton(const USkelet
 				FBracket Bracket = ConditionalBracket(LOCTEXT("RemoveBoneTracksMissingFromSkeleton", "Validating Bone Animation Track Data against Skeleton"), bShouldTransact);
 				for (const FName& TrackName : TracksToBeRemoved)
 				{
-					RemoveBoneTrack(TrackName);
+					RemoveBoneTrack(TrackName, bShouldTransact);
 				}
 			}
 
@@ -420,7 +432,7 @@ void UAnimSequencerController::UpdateAttributesFromSkeleton(const USkeleton* Ske
 			FBracket Bracket = ConditionalBracket(LOCTEXT("VerifyAttributeBoneNames", "Remapping Animation Attribute Data"), bShouldTransact);
 			for (const FAnimationAttributeIdentifier& Identifier : ToRemoveIdentifiers)
 			{
-				RemoveAttribute(Identifier);
+				RemoveAttribute(Identifier, bShouldTransact);
 			}
 			
 			for (const TPair<FAnimationAttributeIdentifier, int32>& Pair : ToDuplicateIdentifiers)
@@ -428,8 +440,8 @@ void UAnimSequencerController::UpdateAttributesFromSkeleton(const USkeleton* Ske
 				const FAnimationAttributeIdentifier& DuplicateIdentifier = Pair.Key;								
 				FAnimationAttributeIdentifier NewIdentifier(DuplicateIdentifier.GetName(), Pair.Value, DuplicateIdentifier.GetBoneName(), DuplicateIdentifier.GetType());
 
-				DuplicateAttribute(Pair.Key, NewIdentifier);
-				RemoveAttribute(Pair.Key);
+				DuplicateAttribute(Pair.Key, NewIdentifier, bShouldTransact);
+				RemoveAttribute(Pair.Key, bShouldTransact);
 			}	
 		}
 	}
@@ -2348,7 +2360,7 @@ void UAnimSequencerController::UpdateWithSkeleton(USkeleton* TargetSkeleton, boo
 			// Notify of skeleton change
 			Model->GetNotifier().Notify(EAnimDataModelNotifyType::SkeletonChanged);
 		}
-		CloseBracket();
+		CloseBracket(bShouldTransact);
 	}	
 }
 
