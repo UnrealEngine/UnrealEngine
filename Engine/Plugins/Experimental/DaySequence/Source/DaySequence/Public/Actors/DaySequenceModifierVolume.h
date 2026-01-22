@@ -14,6 +14,7 @@ class APawn;
 
 class UBoxComponent;
 class UDaySequenceModifierComponent;
+class UPlayer;
 
 UCLASS(MinimalAPI, Blueprintable)
 class ADaySequenceModifierVolume : public AActor
@@ -62,8 +63,12 @@ protected:
 	UPROPERTY(Transient, DuplicateTransient)
     TObjectPtr<ADaySequenceActor> DaySequenceActor;
 	
-	UPROPERTY(Transient, DuplicateTransient)
+	UE_DEPRECATED(5.8, "Replaced with CachedPlayer")
+	UPROPERTY(Transient, DuplicateTransient, meta = (DeprecatedProperty, DeprecationMessage = "Replaced with CachedPlayer"))
 	TObjectPtr<APlayerController> CachedPlayerController;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UPlayer> CachedPlayer;
 	
 	FDelegateHandle ReplayScrubbedHandle;
 
@@ -73,9 +78,13 @@ private:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Day Sequence", DisplayName = "Enable Experimental Splitscreen Support")
 	bool bEnableSplitscreenSupport;
 
-	/** Transient modifier components associated with additional local players (primarily for split screen support) */
+	/**
+	 * Transient modifier components associated with additional local players (primarily for split screen support)
+	 * Key: Local player
+	 * Value: Optional transient modifier component
+	 */
 	UPROPERTY(Transient, DuplicateTransient)
-	TMap<TObjectPtr<APlayerController>, TObjectPtr<UDaySequenceModifierComponent>> AdditionalPlayers;
+	TMap<TObjectPtr<UPlayer>, TObjectPtr<UDaySequenceModifierComponent>> AdditionalPlayers;
 
 	FDelegateHandle ActorSpawnedHandle;
 };
