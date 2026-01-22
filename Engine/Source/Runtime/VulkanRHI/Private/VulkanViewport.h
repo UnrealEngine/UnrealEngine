@@ -49,7 +49,7 @@ public:
 	~FVulkanViewport();
 
 	FTextureRHIRef GetBackBuffer(FRHICommandListImmediate& RHICmdList);
-	void AdvanceBackBufferFrame(FRHICommandListImmediate& RHICmdList);
+	void AdvanceBackBufferFrame(FRHICommandListImmediate& RHICmdList, bool bPresent);
 
 	virtual void WaitForFrameEventCompletion() override;
 
@@ -72,7 +72,7 @@ public:
 
 	virtual void Tick(float DeltaTime) override final;
 	
-	bool Present(FVulkanCommandListContext& Context, bool bLockToVsync);
+	bool Present(FVulkanCommandListContext& Context, const FRHIPresentArgs& InPresentArgs);
 
 	inline uint32 GetPresentCount() const
 	{

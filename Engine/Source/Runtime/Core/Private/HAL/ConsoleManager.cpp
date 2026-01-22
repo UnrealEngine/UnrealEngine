@@ -4208,6 +4208,13 @@ static TAutoConsoleVariable<int32> CVarSetVSyncEditorEnabled(
 	ECVF_RenderThreadSafe);
 #endif
 
+static TAutoConsoleVariable<int32> CVarSkipPresentOnCameraCut(
+	TEXT("r.SkipPresentOnCameraCut"),
+	0,
+	TEXT("0: Do not skip the Present call on a Camera Cut. (default)\n"
+		"1: Skip the Present call on a Camera Cut."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarFinishCurrentFrame(
 	TEXT("r.FinishCurrentFrame"),
 	0,

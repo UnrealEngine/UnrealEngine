@@ -150,10 +150,12 @@ public:
 	bool CurrentOutputSupportsHDR() const;
 
 	/** Advance and get the next present GPU index */
-	void AdvanceExpectedBackBufferIndex_RenderThread();
+	void AdvanceExpectedBackBufferIndex_RenderThread(bool bPresent);
 
 	void OnResumeRendering();
 	void OnSuspendRendering();
+
+	bool PresentedLastFrame(){ return bLastFramePresented; }
 
 private:
 	bool IsPresentAllowed();
@@ -224,6 +226,7 @@ private:
 	bool bIsValid = true;
 	bool bAllowTearing = true;
 	bool bNeedSwapChain = false;
+	bool bLastFramePresented = true;
 
 	uint32 CheckedPresentFailureCounter = 0;
 

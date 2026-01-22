@@ -48,6 +48,7 @@ FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SV
 	, bIsCursorVisible( true )
 	, bShouldCaptureMouseOnActivate( true )
 	, bRequiresVsync( false )
+	, bCameraCut( false )
 	, bUseSeparateRenderTarget( InViewportWidget.IsValid() ? !InViewportWidget->ShouldRenderDirectly() : true )
 	, bForceSeparateRenderTarget( false )
 	, bIsResizing( false )
@@ -1423,6 +1424,13 @@ void FSceneViewport::OnViewportDeactivated(const FWindowActivateEvent& InActivat
 		ViewportClient->Deactivated(this, InActivateEvent);
 	}
 }
+
+
+bool FSceneViewport::IsCameraCut() const
+{
+	return bCameraCut;
+}
+
 
 FSlateShaderResource* FSceneViewport::GetViewportRenderTargetTexture() const
 {

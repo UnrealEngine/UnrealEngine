@@ -173,6 +173,11 @@ public:
 	virtual void SetRequiresVsync(bool bShouldVsync) override { bRequiresVsync = bShouldVsync; }
 
 	/**
+	* Indicate that the viewport had a camera cut.
+	*/
+	virtual void SetCameraCut(bool bInCameraCut) override { bCameraCut = bInCameraCut; }
+
+	/**
 	 * Returns true if the viewport should be vsynced.
 	 */
 	virtual bool RequiresVsync() const override { return bRequiresVsync; }
@@ -218,6 +223,7 @@ public:
 	ENGINE_API virtual void UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 NewSizeY, EWindowMode::Type NewWindowMode, EPixelFormat PreferredPixelFormat) override;
 
 	/** ISlateViewport interface */
+	ENGINE_API virtual bool IsCameraCut() const override;
 	ENGINE_API virtual FSlateShaderResource* GetViewportRenderTargetTexture() const override;
 	ENGINE_API virtual void OnDrawViewport( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) override;
 	ENGINE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) override;
@@ -429,6 +435,8 @@ private:
 	bool bShouldCaptureMouseOnActivate;
 	/** true if this viewport requires vsync. */
 	bool bRequiresVsync;
+	/** true if this viewport is in camera cut. */
+	bool bCameraCut;
 	/** true if this viewport renders to a separate render target.  false to render directly to the windows back buffer */
 	bool bUseSeparateRenderTarget;
 	/** True if we should force use of a separate render target because the HMD needs it. */

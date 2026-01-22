@@ -1275,7 +1275,7 @@ void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 			FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
 			check(!CommandBuffer.HasEnded() && !CommandBuffer.IsInsideRenderPass());
 
-			const bool bNativePresent = Viewport->Present(Context, PresentArgs.bLockToVsync);
+			const bool bNativePresent = Viewport->Present(Context, PresentArgs);
 			if (bNativePresent)
 			{
 				//#todo-rco: Check for r.FinishCurrentFrame
@@ -1284,7 +1284,7 @@ void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 	}
 
 	// Switch to the next viewport back buffer
-	ResourceCast(ViewportRHI)->AdvanceBackBufferFrame(RHICmdList);
+	ResourceCast(ViewportRHI)->AdvanceBackBufferFrame(RHICmdList, PresentArgs.bPresent);
 }
 
 #if WITH_RHI_BREADCRUMBS

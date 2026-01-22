@@ -265,11 +265,11 @@ FTextureRHIRef FVulkanViewport::GetBackBuffer(FRHICommandListImmediate& RHICmdLi
 	return RenderingBackBuffer.GetReference();
 }
 
-void FVulkanViewport::AdvanceBackBufferFrame(FRHICommandListImmediate& RHICmdList)
+void FVulkanViewport::AdvanceBackBufferFrame(FRHICommandListImmediate& RHICmdList, bool bPresent)
 {
 	check(IsInRenderingThread());
 
-	if (SupportsStandardSwapchain() && GVulkanDelayAcquireImage != EDelayAcquireImageType::DelayAcquire)
+	if (SupportsStandardSwapchain() && GVulkanDelayAcquireImage != EDelayAcquireImageType::DelayAcquire && bPresent)
 	{
 		check(RHIBackBuffer);
 		
@@ -671,11 +671,16 @@ inline static void CopyImageToBackBuffer(FVulkanCommandListContext& Context, FVu
 	}
 }
 
-bool FVulkanViewport::Present(FVulkanCommandListContext& Context, bool bLockToVsync)
+bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPresentArgs& InPresentArgs)
 {
 	check(Context.IsImmediate());
 
-	FPlatformAtomics::AtomicStore(&LockToVsync, bLockToVsync ? 1 : 0);
+	if (!InPresentArgs.bPresent)
+	{
+		return false;
+	}
+
+	FPlatformAtomics::AtomicStore(&LockToVsync, InPresentArgs.bLockToVsync ? 1 : 0);
 
 	if (PresentBeginLatencyCallback)
 	{

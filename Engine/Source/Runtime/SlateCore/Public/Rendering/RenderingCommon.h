@@ -513,6 +513,15 @@ public:
 	{
 		return false;
 	}
+
+	/**
+	* Does this frame identify as a Camera Cut ?
+	*/
+	virtual bool IsCameraCut() const
+	{
+		return false;
+	}
+
 	
 	/**
 	 * Is the viewport expected to render to GetViewportRenderTargetTexture? Or to the swapchain?

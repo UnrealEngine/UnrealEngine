@@ -506,6 +506,12 @@ public:
 	virtual void SetRequiresVsync(bool bShouldVsync) {}
 
 	/**
+	 * Indicate that this frame is a camera cut.
+	*/
+	virtual void SetCameraCut(bool bInCameraCut) {}
+
+
+	/**
 	 * Sets PreCapture coordinates from the current position of the slate cursor.
 	 */
 	virtual void SetPreCaptureMousePosFromSlateCursor() {}

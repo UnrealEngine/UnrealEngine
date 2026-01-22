@@ -186,6 +186,21 @@ static bool IsVSyncRequired(const FSlateElementBatcher& ElementBatcher)
 	return bLockToVsync;
 }
 
+static bool ShouldPresent(const bool IsCameraCut)
+{
+	bool bPresent = true;
+
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkipPresentOnCameraCut"));
+		if ((CVar->GetInt() != 0) && IsCameraCut)
+		{
+			bPresent = false;
+		}
+	}
+
+	return bPresent;
+}
+
 struct FSlateViewportInfo : public FRenderResource
 {
 	FViewportRHIRef ViewportRHI;
@@ -223,6 +238,7 @@ struct FSlateDrawWindowPassInputs
 	FGameTime Time;
 	bool bLockToVsync = false;
 	bool bClear = false;
+	bool bPresent = true;
 };
 
 struct FSlateDrawWindowPassOutputs
@@ -1070,7 +1086,7 @@ void FSlateRHIRenderer::PresentWindow_RenderThread(FRHICommandListImmediate& RHI
 			UEngine::SetPresentLatencyMarkerEnd(CurrentFrameCounter);
 		});
 
-	RHICmdList.EndDrawingViewport(DrawPassOutputs.ViewportRHI, FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ true, /*.bLockToVsync*/ DrawPassInputs.bLockToVsync));
+	RHICmdList.EndDrawingViewport(DrawPassOutputs.ViewportRHI, FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ DrawPassInputs.bPresent, /*.bLockToVsync*/ DrawPassInputs.bLockToVsync));
 
 	uint32 EndTime = FPlatformTime::Cycles();
 
@@ -1398,6 +1414,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 		ESlatePostRT PostProcessCustumDrawBits;
 		FIntPoint CursorPosition;
 		bool bLockToVsync;
+		bool bPresent;
 	};
 
 	TArray<FWindowToRender, FConcurrentLinearArrayAllocator> WindowsToRender;
@@ -1433,6 +1450,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 			FIntPoint ViewportExtent = FIntPoint::ZeroValue;
 			FIntRect ViewportRect;
 			float ViewportScaleUI = Window->GetViewportScaleUIOverride();
+			bool bCameraCut = false;
 
 			if (ISlateViewport* Viewport = Window->GetViewport().Get())
 			{
@@ -1460,6 +1478,8 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				{
 					ViewportScaleUI = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(ViewportExtent);
 				}
+
+				bCameraCut = Viewport->IsCameraCut();
 			}
 
 			if (FSlateViewportInfo* ViewportInfo = WindowToViewportInfo.FindRef(Window))
@@ -1485,6 +1505,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				const ESlatePostRT PostProcessUsedBits       = bWindowCanRenderPostProcess ? ElementBatcher->GetUsedSlatePostBuffers() : ESlatePostRT::None;
 				const ESlatePostRT PostProcessCustomDrawBits = bWindowCanRenderPostProcess ? ElementBatcher->GetResourceUpdatingPostBuffers() : ESlatePostRT::None;
 				const bool bLockToVsync                      = IsVSyncRequired(*ElementBatcher);
+				const bool bPresent                          = ShouldPresent(bCameraCut);
 
 				ElementBatcher->ResetBatches();
 				ElementBatcher->SetCompositeHDRViewports(false);
@@ -1502,6 +1523,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 					, .PostProcessCustumDrawBits = PostProcessCustomDrawBits
 					, .CursorPosition            = FIntPoint(ViewportCursorPosition.X, ViewportCursorPosition.Y)
 					, .bLockToVsync              = bLockToVsync
+					, .bPresent					 = bPresent
 				});
 
 				PostProcessAnyUsedBits |= PostProcessUsedBits;
@@ -1585,6 +1607,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 			#if ALPHA_BLENDED_WINDOWS
 				, .bClear                    = WindowToRender.Window->GetTransparencySupport() == EWindowTransparency::PerPixel
 			#endif
+				, .bPresent                  = WindowToRender.bPresent
 			});
 		}
 	}

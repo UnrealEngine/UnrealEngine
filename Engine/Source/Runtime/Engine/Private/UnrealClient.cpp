@@ -1832,10 +1832,12 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 			{
 				static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
 				bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
+				bool bCameraCut = false;
 				ULocalPlayer* Player = (GEngine && World) ? GEngine->GetFirstGamePlayer(World) : NULL;
-				if ( Player )
+				if (Player && Player->PlayerController)
 				{
-					bLockToVsync |= (Player && Player->PlayerController && Player->PlayerController->bCinematicMode);
+					bLockToVsync |= (Player->PlayerController->bCinematicMode);
+					bCameraCut |= (Player->PlayerController->PlayerCameraManager && Player->PlayerController->PlayerCameraManager->bGameCameraCutThisFrame);
 				}
 	 			EnqueueBeginRenderFrame(bShouldPresent);
 
@@ -1885,6 +1887,7 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 	
 				// Slate doesn't present immediately. Tag the viewport as requiring vsync so that it happens.
 				SetRequiresVsync(bLockToVsync);
+				SetCameraCut(bCameraCut);
 				EnqueueEndRenderFrame(bLockToVsync, bShouldPresent);
 
 				GInputLatencyTimer.GameThreadTrigger = false;
