@@ -851,6 +851,12 @@ public:
 	// Parameter blended version of SubstrateCoverageWeight.
 	FValueRef SubstrateCoverageWeightParameterBlending(FValueRef A, FValueRef Weight);
 
+	// Get the SubstrateData resulting from the addition of the A abd B slabs.
+	FValueRef SubstrateAdd(FValueRef A, FValueRef B, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+
+	// Parameter blended version of SubstrateAdd.
+	FValueRef SubstrateAddParameterBlending(FValueRef A, FValueRef B, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef ANoV, FValueRef BNoV);
+
 	/*---------------------------- Pass through accessors -----------------------------*/
 
 	// Returns the shader platform the source material is translating for.

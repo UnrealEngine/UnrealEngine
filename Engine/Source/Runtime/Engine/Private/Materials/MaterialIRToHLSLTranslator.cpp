@@ -306,6 +306,7 @@ static bool IsFoldable(const MIR::FInstruction* Instr, int32 EntryPointIndex)
 		case MIR::VK_SubstrateHorizontalMixing:
 		case MIR::VK_SubstrateVerticalLayering:
 		case MIR::VK_SubstrateCoverageWeight:
+		case MIR::VK_SubstrateAdd:
 		case MIR::VK_SubstratePromoteToOperator:
 		case MIR::VK_SubstrateSlab:
 		case MIR::VK_SubstrateShadingModels:
@@ -544,6 +545,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_SubstrateHorizontalMixing: LowerSubstrateHorizontalMixing(static_cast<const MIR::FSubstrateHorizontalMixing*>(Instr)); break;
 			case MIR::VK_SubstrateVerticalLayering: LowerSubstrateVerticalLayering(static_cast<const MIR::FSubstrateVerticalLayering*>(Instr)); break;
 			case MIR::VK_SubstrateCoverageWeight: LowerSubstrateCoverageWeight(static_cast<const MIR::FSubstrateCoverageWeight*>(Instr)); break;
+			case MIR::VK_SubstrateAdd: LowerSubstrateAdd(static_cast<const MIR::FSubstrateAdd*>(Instr)); break;
 			case MIR::VK_SubstratePromoteToOperator: LowerSubstratePromoteToOperator(static_cast<const MIR::FSubstratePromoteToOperator*>(Instr)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
@@ -2179,6 +2181,32 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			Printer << BeginArgs;
 			Printer << LowerValue(SubstrateParameter->A) << TEXTVIEW(",");
 			Printer << LowerValue(SubstrateParameter->Weight) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->OperatorIndex) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->MaxDistanceFromLeaves);
+			Printer << EndArgs;
+		}
+	}
+
+	void LowerSubstrateAdd(const MIR::FSubstrateAdd* SubstrateParameter)
+	{
+		if (SubstrateParameter->bParameterBlendingEnabled)
+		{
+			Printer << TEXTVIEW("SubstrateAddParameterBlending");
+			Printer << BeginArgs;
+			Printer << LowerValue(SubstrateParameter->A) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->B) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->NormalMix) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->SharedLocalBasisIndexMacro) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->ANoV) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->BNoV);
+			Printer << EndArgs;
+		}
+		else
+		{
+			Printer << GetSubstrateTree(SubstrateParameter->bFullySimplifiedInstruction) << TEXTVIEW(".SubstrateAdd");
+			Printer << BeginArgs;
+			Printer << LowerValue(SubstrateParameter->A) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->B) << TEXTVIEW(",");
 			Printer << LowerValue(SubstrateParameter->OperatorIndex) << TEXTVIEW(",");
 			Printer << LowerValue(SubstrateParameter->MaxDistanceFromLeaves);
 			Printer << EndArgs;

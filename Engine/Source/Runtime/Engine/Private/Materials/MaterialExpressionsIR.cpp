@@ -5579,7 +5579,7 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 		FSubstrateOperator* ForegroundBSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.RightIndex);
 		if (!BackgroundBSDFOperator || !ForegroundBSDFOperator)
 		{
-			return Em.Errorf(TEXT("Missing input on horizontal blending node."));
+			return Em.Errorf(TEXT("Missing input on Horizontal blending node."));
 		}
 
 		FSubstrateRegisteredSharedLocalBasisSearchResult ForegroundBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
@@ -5724,7 +5724,7 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 		FSubstrateOperator* BaseBSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.RightIndex);
 		if (!TopBSDFOperator || !BaseBSDFOperator)
 		{
-			return Em.Errorf(TEXT("Missing input on horizontal blending node."));
+			return Em.Errorf(TEXT("Missing input on Vertical blending node."));
 		}
 
 		FSubstrateRegisteredSharedLocalBasisSearchResult BaseBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
@@ -5889,6 +5889,145 @@ void UMaterialExpressionSubstrateWeight::Build(MIR::FEmitter& Em)
 			Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
 
 		Em.Output(0, LayeredSlabs);
+	}
+}
+
+void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
+{
+	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
+
+	if (!A.GetTracedInput().Expression)
+	{
+		return Em.Errorf(TEXT("Missing A input"));
+	}
+	if (!B.GetTracedInput().Expression)
+	{
+		return Em.Errorf(TEXT("Missing B input"));
+	}
+
+	// Note: we no longer do SubstrateTreeStackPush/Pop since the path guid is regenerated for every substrate node from BuildTopMaterialExpression.
+	FValueRef BArg = Em.TryInput(&B);
+	FValueRef AArg = Em.TryInput(&A);
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
+	if (SubstrateOperator.bUseParameterBlending)
+	{
+		if (!AArg.IsValid())
+		{
+			return Em.Errorf(TEXT("A input graphs could not be evaluated for parameter blending."));
+		}
+		if (!BArg.IsValid())
+		{
+			return Em.Errorf(TEXT("B input graphs could not be evaluated for parameter blending."));
+		}
+
+		FValueRef NormalMixArg = Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("AddParameterBlendingBSDFCoverageToNormalMix($0, $1)"),
+			{
+				BArg,
+				AArg
+			}
+		);
+
+		FSubstrateOperator* BBSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
+		FSubstrateOperator* ABSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.RightIndex);
+		if (!BBSDFOperator || !ABSDFOperator)
+		{
+			return Em.Errorf(TEXT("Missing input on Add blending node."));
+		}
+
+		FSubstrateRegisteredSharedLocalBasisSearchResult ABasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		FSubstrateRegisteredSharedLocalBasisSearchResult BBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+
+		if (!ABasis.bFound || !BBasis.bFound)
+		{
+			Em.Errorf(TEXT("A & B shared local basis could not be found."));
+			return;
+		}
+
+		// Compute the new Normal and Tangent resulting from the blending using code chunk
+		FValueRef NewNormalArg = SubstrateBlendNormal(Em, BBasis.BasisInfo.NormalArg, ABasis.BasisInfo.NormalArg, NormalMixArg);
+
+		// The tangent is optional so we treat it differently if INDEX_NONE is specified
+		FValueRef NewTangentArg;
+		if (ABasis.BasisInfo.TangentArg && BBasis.BasisInfo.TangentArg)
+		{
+			NewTangentArg = SubstrateBlendNormal(Em, BBasis.BasisInfo.TangentArg, ABasis.BasisInfo.TangentArg, NormalMixArg);
+		}
+		else if (ABasis.BasisInfo.TangentArg)
+		{
+			NewTangentArg = ABasis.BasisInfo.TangentArg;
+		}
+		else if (BBasis.BasisInfo.TangentArg)
+		{
+			NewTangentArg = BBasis.BasisInfo.TangentArg;
+		}
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+
+		FString SharedLocalBasisName = GetSubstrateSharedLocalBasisIndexMacroInner(NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
+		FValueRef SharedLocalBasisIndexMacroArg = Em.InlineHLSL(MIR::FType::MakeIntScalar(), *SharedLocalBasisName);
+
+		if (!AArg.IsValid() || !BArg.IsValid() || !NormalMixArg.IsValid())
+		{
+			Em.Errorf(TEXT("Invalid Add operator A, B, Mix or NormalMix input."));
+		}
+
+		FValueRef CameraVectorArg = Em.InlineHLSL(NAME_CameraVector);
+		FValueRef BNoV = Em.Saturate(Em.Dot(BBasis.BasisInfo.NormalArg, CameraVectorArg));
+		FValueRef ANoV = Em.Saturate(Em.Dot(ABasis.BasisInfo.NormalArg, CameraVectorArg));
+
+		const FSubstrateOperator* PromoteToOperator = SubstrateOperator.bRootOfParameterBlendingSubTree ? &SubstrateOperator : nullptr;
+		if (PromoteToOperator)
+		{
+			check(PromoteToOperator->Index != INDEX_NONE);
+			check(PromoteToOperator->BSDFIndex != INDEX_NONE);
+
+			FValueRef AddedSlabs = Em.SubstrateAddParameterBlending(
+				BArg,
+				AArg,
+				NormalMixArg,
+				SharedLocalBasisIndexMacroArg,
+				BNoV,
+				ANoV);
+
+			FValueRef PromotedSlab = Em.SubstratePromoteToOperator(
+				AddedSlabs,
+				Em.ConstantInt(PromoteToOperator->Index),
+				Em.ConstantInt(PromoteToOperator->BSDFIndex),
+				Em.ConstantInt(PromoteToOperator->LayerDepth),
+				Em.ConstantInt(PromoteToOperator->bIsBottom ? 1 : 0));
+
+			Em.Output(0, PromotedSlab);
+		}
+		else
+		{
+			FValueRef AddedSlabs = Em.SubstrateAddParameterBlending(
+				BArg,
+				AArg,
+				NormalMixArg,
+				SharedLocalBasisIndexMacroArg,
+				BNoV,
+				ANoV);
+
+			Em.Output(0, AddedSlabs);
+		}
+
+		// Propagate the parameter blended normal
+		SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
+	}
+	else
+	{
+		if (!AArg.IsValid() || !BArg.IsValid())
+		{
+			Em.Errorf(TEXT("Invalid Horizontal operator A, B or Mix input."));
+		}
+
+		FValueRef AddedSlabs = Em.SubstrateAdd(
+			BArg,
+			AArg,
+			Em.ConstantInt(SubstrateOperator.Index),
+			Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
+
+		Em.Output(0, AddedSlabs);
 	}
 }
 
