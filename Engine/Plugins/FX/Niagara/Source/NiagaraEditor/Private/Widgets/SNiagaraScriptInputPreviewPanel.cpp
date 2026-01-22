@@ -340,7 +340,7 @@ void SNiagaraScriptInputPreviewPanel::SetupDelegates()
 {
 	Cast<UNiagaraScriptSource>(ScriptToolkit.Pin()->EditedNiagaraScript.GetScriptData()->GetSource())->NodeGraph->OnParametersChanged().AddSP(this, &SNiagaraScriptInputPreviewPanel::OnParametersChanged);
 
-	ScriptToolkit.Pin()->GetHierarchyViewModel()->OnHierarchyChanged().AddSP(this, &SNiagaraScriptInputPreviewPanel::RefreshOnHierarchyChanged);
+	ScriptToolkit.Pin()->GetHierarchyViewModel()->GetOnHierarchyChangedDelegate().AddSP(this, &SNiagaraScriptInputPreviewPanel::RefreshOnHierarchyChanged);
 }
 
 void SNiagaraScriptInputPreviewPanel::RemoveDelegates()
@@ -351,7 +351,7 @@ void SNiagaraScriptInputPreviewPanel::RemoveDelegates()
 
 		if(UNiagaraScriptParametersHierarchyViewModel* HierarchyViewModel = ScriptToolkit.Pin()->GetHierarchyViewModel())
 		{
-			HierarchyViewModel->OnHierarchyChanged().RemoveAll(this);
+			HierarchyViewModel->GetOnHierarchyChangedDelegate().RemoveAll(this);
 		}
 	}
 }

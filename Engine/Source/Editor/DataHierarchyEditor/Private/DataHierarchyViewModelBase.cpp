@@ -421,6 +421,8 @@ UDataHierarchyViewModelBase::~UDataHierarchyViewModelBase()
 
 void UDataHierarchyViewModelBase::Initialize()
 {		
+	bIsFinalized = false;
+	
 	HierarchyRoot = GetHierarchyRoot();
 	HierarchyRoot->SetFlags(RF_Transactional);
 
@@ -478,6 +480,7 @@ void UDataHierarchyViewModelBase::Finalize()
 	FinalizeInternal();
 	
 	bIsFinalized = true;
+	bIsInitialized = false;
 }
 
 TSharedPtr<FHierarchyElementViewModel> UDataHierarchyViewModelBase::CreateViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent)
@@ -2001,10 +2004,6 @@ void UDataHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewMo
 		}
 
 		CategoryViewModel->SetCategoryName(UE::DataHierarchyEditor::GetUniqueName(FName("New Category"), CategoryNames));
-		
-		TInstancedStruct<FHierarchyChangedPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsAdded>::Make();
-		Payload.GetMutable<FHierarchyChangedPayload_ElementsAdded>().AddedElementViewModels.Add(CategoryViewModel);
-		OnHierarchyChanged(Payload);
 	}
 }
 
