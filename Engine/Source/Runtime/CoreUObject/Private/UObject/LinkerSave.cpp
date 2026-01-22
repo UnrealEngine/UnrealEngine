@@ -146,6 +146,15 @@ FLinkerSave::~FLinkerSave()
 	CloseAndDestroySaver();
 }
 
+bool FLinkerSave::IsUnsaveable(TObjectPtr<UObject> Object) const
+{
+	if (SaveContext)
+	{
+		return SaveContext->IsUnsaveable(Object, SaveContext->GetCachedObjectStatus(Object), /*bEmitWarning*/false);
+	}
+	return false;
+}
+
 int32 FLinkerSave::MapName(FNameEntryId Id) const
 {
 	const int32* IndexPtr = NameIndices.Find(Id);

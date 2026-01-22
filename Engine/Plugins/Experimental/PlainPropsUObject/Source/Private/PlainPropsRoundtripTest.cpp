@@ -1151,8 +1151,11 @@ struct FLinkerPropertyBatch
 		int32 Idx = *reinterpret_cast<int32*>(&Index);
 		if (Object && Index.IsNull())
 		{
-			UE_LOGFMT(LogPlainPropsUObject, Warning, "UObject {Object} is not mapped.", Object->GetFullName());
-			Idx = 9999999;
+			if (!LinkerSave->IsUnsaveable(Object))
+			{
+				UE_LOGFMT(LogPlainPropsUObject, Warning, "UObject {Object} reference has not been harvested during save.", Object->GetFullName());
+			}
+			Idx = 9999999; // temp: make these objects easy to identify when looking at text output
 		}
 		Out.Add(GUE.Members.Id, Idx);
 	}
