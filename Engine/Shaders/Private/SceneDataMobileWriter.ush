@@ -204,6 +204,17 @@ void WriteInstanceDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint I
 		DataIdx += 1u;
 	}
 #endif
+
+	// SkinningData
+	{
+		if (Offsets.SkinningData != INVALID_INSTANCE_PAYLOAD_OFFSET)
+		{
+			uint SkinningDataValue = asuint(LoadInstancePayloadDataElement(Offsets.SkinningData)).y;
+			WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(asfloat(SkinningDataValue), 0.f, 0.f, 0.f));
+		}
+		DataIdx += 1u;
+	}
+
 	// CustomDataCount, TODO: yzw
 	{
 		CustomDataCount = min(CustomDataCount, (BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 - DataIdx - 1u) * 4u);
