@@ -345,6 +345,7 @@ bool UE::PipelineCacheUtilities::LoadStableKeysFile(const FStringView& Filename,
 		*Archive << Hashes[IdxHash];
 	}
 
+	InOutArray.Reserve(Header.NumEntries);
 	for (int64 Idx = 0; Idx < Header.NumEntries; ++Idx)
 	{
 		FStableShaderKeyAndValue Item;
