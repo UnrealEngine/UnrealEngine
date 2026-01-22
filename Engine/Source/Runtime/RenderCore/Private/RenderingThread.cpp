@@ -17,6 +17,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
 #include "RHI.h"
+#include "RenderCommandStateStream.h"
 #include "RenderCore.h"
 #include "RenderCommandFence.h"
 #include "RenderDeferredCleanup.h"
@@ -32,7 +33,6 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Async/TaskTrace.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "StateStreamManagerImpl.h"
 #include "HAL/ThreadManager.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Async/ParallelFor.h"
@@ -1902,6 +1902,11 @@ void FRenderThreadCommandPipe::EnqueueAndLaunch(FRenderCommandList* CommandList)
 
 void FRenderThreadCommandPipe::EnqueueAndLaunch(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function, const FRenderCommandTag& Tag)
 {
+#if WITH_STATE_STREAM
+	if (RenderCommandStateStream_AddCommand(Function, Tag))
+		return;
+#endif
+
 	Mutex.Lock();
 	const bool bWasEmpty = Context->CommandList.Enqueue(FRenderCommandFunctionVariant(TInPlaceType<TUniqueFunction<void(FRHICommandListImmediate&)>>(), MoveTemp(Function)), Tag);
 	Mutex.Unlock();
@@ -2422,18 +2427,6 @@ void FRenderCommandPipe::ExecuteCommands(UE::RenderCommandPipe::FCommandList& Co
 
 	UE::RenderCommandPipe::ReplayingPipe = PreviousReplayingPipe;
 }
-
-//////////////////////////////////////////////////////////////////////////
-
-#if WITH_STATE_STREAM
-void FRenderCommandDispatcher::RegisterDebugCommand(const FString CommandName)
-{
-	if (IsInGameThread() || IsInParallelGameThread())
-	{
-		FStateStreamManagerImpl::GetDebugRenderCommands().AddDebugElements(CommandName, 1);
-	}
-}
-#endif
 
 //////////////////////////////////////////////////////////////////////////
 

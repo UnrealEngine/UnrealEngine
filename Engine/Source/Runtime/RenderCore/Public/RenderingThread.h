@@ -1095,12 +1095,6 @@ private:
 
 class FRenderCommandDispatcher
 {
-private : 
-#if WITH_STATE_STREAM
-	/** Register the debug command to state stream */
-	RENDERCORE_API static void RegisterDebugCommand(const FString CommandName);
-#endif
-	
 public:
 	/**
 	 * Call to submit a command list into a parent command list or render command pipes. If the parent command list is null the recording instance
@@ -1129,15 +1123,11 @@ public:
 			return;
 		}
 
-#if WITH_STATE_STREAM
-		RegisterDebugCommand(FString(RenderCommandTag::Get().GetName()));
-#else
 		if (FRenderCommandList* CommandList = FRenderCommandList::GetInstanceTLS())
 		{
 			CommandList->Enqueue<RenderCommandTag>(MoveTemp(Function));
 			return;
 		}
-#endif
 
 		FRenderThreadCommandPipe::Enqueue<RenderCommandTag>(MoveTemp(Function));
 	}
@@ -1145,9 +1135,6 @@ public:
 	template <typename RenderCommandTag>
 	static void Enqueue(FRenderCommandPipe* Pipe, FRenderCommandPipe::FCommandListFunction&& Function)
 	{
-#if WITH_STATE_STREAM
-		RegisterDebugCommand(FString(RenderCommandTag::Get().GetName()));
-#else
 		if (FRenderCommandList* CommandList = FRenderCommandList::GetInstanceTLS())
 		{
 			CommandList->Enqueue<RenderCommandTag>(Pipe, MoveTemp(Function));
@@ -1158,7 +1145,6 @@ public:
 		{
 			return;
 		}
-#endif
 
 		FRenderThreadCommandPipe::Enqueue<RenderCommandTag>([Function = MoveTemp(Function)](FRHICommandListImmediate& RHICmdList) { Function(RHICmdList); });
 	}
@@ -1172,9 +1158,6 @@ public:
 	template <typename RenderCommandTag>
 	static void Enqueue(FRenderCommandPipe* Pipe, FRenderCommandPipe::FEmptyFunction&& Function)
 	{
-#if WITH_STATE_STREAM
-		RegisterDebugCommand(FString(RenderCommandTag::Get().GetName()));
-#else
 		if (FRenderCommandList* CommandListSet = FRenderCommandList::GetInstanceTLS())
 		{
 			CommandListSet->Enqueue<RenderCommandTag>(Pipe, MoveTemp(Function));
@@ -1185,7 +1168,6 @@ public:
 		{
 			return;
 		}
-#endif
 
 		FRenderThreadCommandPipe::Enqueue<RenderCommandTag>([Function = MoveTemp(Function)](FRHICommandListImmediate&) { Function(); });
 	}
