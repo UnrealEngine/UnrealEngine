@@ -86,6 +86,12 @@ static TAutoConsoleVariable<int32> CVarNaniteAllowWorkGraphMaterials(
 	TEXT("Whether to enable support for Nanite work graph materials"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarNaniteAllowMeshShaders(
+	TEXT("r.Nanite.AllowMeshShaders"),
+	1,
+	TEXT("Whether to enable support for Nanite mesh shaders (if supported)"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
 static TAutoConsoleVariable<int32> CVarNaniteAllowSplineMeshes(
 	TEXT("r.Nanite.AllowSplineMeshes"),
 	1,

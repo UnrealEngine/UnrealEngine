@@ -416,6 +416,7 @@ RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlat
 
 RENDERCORE_API bool NaniteAtomicsSupported();
 RENDERCORE_API bool NaniteWorkGraphMaterialsSupported();
+RENDERCORE_API bool NaniteMeshShadersSupported(EShaderPlatform Platform);
 RENDERCORE_API bool NaniteSplineMeshesSupported();
 RENDERCORE_API bool NaniteSkinnedMeshesSupported();
 RENDERCORE_API bool NaniteAssembliesSupported();

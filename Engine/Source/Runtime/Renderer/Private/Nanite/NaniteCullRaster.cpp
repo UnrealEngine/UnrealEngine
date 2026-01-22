@@ -471,6 +471,11 @@ static bool UseMeshShader(EShaderPlatform ShaderPlatform, Nanite::EPipeline Pipe
 		return false;
 	}
 
+	if (!NaniteMeshShadersSupported(ShaderPlatform))
+	{
+		return false;
+	}
+
 	// Disable mesh shaders if global clip planes are enabled and the platform cannot support MS with clip distance output
 	static const auto AllowGlobalClipPlaneVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowGlobalClipPlane"));
 	static const bool bAllowGlobalClipPlane = (AllowGlobalClipPlaneVar && AllowGlobalClipPlaneVar->GetValueOnAnyThread() != 0);
@@ -2020,6 +2025,12 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 		if (!FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersTier1(Parameters.Platform))
 		{
 			// Only some platforms support mesh shaders with tier1 support
+			return false;
+		}
+
+		if (!NaniteMeshShadersSupported(Parameters.Platform))
+		{
+			// Skip compilation if mesh shaders are stripped from the build.
 			return false;
 		}
 

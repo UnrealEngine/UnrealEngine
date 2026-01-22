@@ -1369,6 +1369,12 @@ bool UseNaniteFastTileClear()
 	return (CVarNaniteFastTileClear && CVarNaniteFastTileClear->GetInt() != 0);
 }
 
+bool NaniteMeshShadersSupported(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> PerPlatformCVar(TEXT("r.Nanite.AllowMeshShaders"));
+	return PerPlatformCVar.Get(Platform) != 0;
+}
+
 bool NaniteSplineMeshesSupported()
 {
 	static const auto AllowSplineMeshes = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowSplineMeshes"));
