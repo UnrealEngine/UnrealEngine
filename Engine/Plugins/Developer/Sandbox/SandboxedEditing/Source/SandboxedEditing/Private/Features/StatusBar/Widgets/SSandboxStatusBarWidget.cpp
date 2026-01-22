@@ -74,8 +74,17 @@ TSharedRef<SWidget> SSandboxStatusBarWidget::CreateStatusBarMenu()
 			FText Reason;
 			return Model->IsAllowedToLeaveSandbox(&Reason) ? FStatusBarCommands::Get().LeaveSandbox->GetDescription() : Reason;
 		});
+		const TAttribute<FText> OpenNewSandboxToolTipOverride = TAttribute<FText>::CreateLambda([Model = ViewModel]
+		{
+			if (!Model->CanCreateNewSandbox())
+			{
+				return LOCTEXT("SandboxEditing.CannotCreateSandbox",
+							   "Cannot create a new sandbox because some another tool is using the sandbox and has locked access.");
+			}
+			return LOCTEXT("SandboxEditing.CreateNewSandbox", "Create a new sandbox with dialog.");
+		});
 		
-		Section.AddMenuEntry(FStatusBarCommands::Get().OpenCreateNewSandboxDialog);
+		Section.AddMenuEntry(FStatusBarCommands::Get().OpenCreateNewSandboxDialog, {}, OpenNewSandboxToolTipOverride);
 		Section.AddMenuEntry(FStatusBarCommands::Get().LeaveSandbox, {}, LeaveToolTipOverride);
 		Section.AddMenuEntry(FStatusBarCommands::Get().PersistAll);
 		Section.AddMenuEntry(FStatusBarCommands::Get().DiscardAll);

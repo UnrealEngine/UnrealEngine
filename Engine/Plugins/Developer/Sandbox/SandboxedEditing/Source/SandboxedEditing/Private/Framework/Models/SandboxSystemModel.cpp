@@ -84,6 +84,13 @@ bool FSandboxSystemModel::CreateNewSandbox(const FCreateSandboxArgs& InArgs)
 	return SandboxManager.CreateNewSandbox(Args).HasValue();
 }
 
+bool FSandboxSystemModel::CanCreateNewSandbox() const
+{
+	// If there is a leave lock in place it means that some other plugin has established a sandbox which would prevent us from
+	// creating a new one. 
+	return !HasLeaveLock();
+}
+	
 bool FSandboxSystemModel::CanCreateNewSandbox(const FString& InName, FText* Reason)
 {
 	FileSandboxCore::EDirectorySuitability Suitability = FileSandboxCore::DetermineDirectorySuitability(InName);
@@ -116,7 +123,7 @@ bool FSandboxSystemModel::LoadSandbox(const FString& InRootDirectory)
 
 bool FSandboxSystemModel::CanLoadSandbox(const FString& InRootDirectory)
 {
-	return !IsActiveSandbox(InRootDirectory);
+	return !IsActiveSandbox(InRootDirectory) && !HasLeaveLock();
 }
 
 bool FSandboxSystemModel::IsActiveSandbox(const FString& InRootDirectory) const
@@ -137,6 +144,17 @@ void FSandboxSystemModel::LeaveSandbox() const
 }
 
 #define SET_REASON(ReasonText) if (OutReason){ *OutReason = ReasonText; }
+
+bool FSandboxSystemModel::HasLeaveLock(FText* OutReason) const
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxManager& SandboxManager = Module.GetSandboxManager();
+	
+	ISandboxLock* Lock = SandboxManager.GetActiveLock();
+	return Lock && !Lock->CanLeaveSandbox(OutReason);
+}
+	
 bool FSandboxSystemModel::IsAllowedToLeaveSandbox(FText* OutReason) const
 {
 	using namespace FileSandboxCore;
@@ -148,9 +166,8 @@ bool FSandboxSystemModel::IsAllowedToLeaveSandbox(FText* OutReason) const
 		SET_REASON(LOCTEXT("LeaveReason.NoSandbox", "No sandbox is active."));
 		return false;
 	}
-	
-	if (ISandboxLock* Lock = SandboxManager.GetActiveLock()
-		; Lock && !Lock->CanLeaveSandbox(OutReason))
+
+	if (HasLeaveLock(OutReason))
 	{
 		SET_REASON(LOCTEXT("LeaveReason.Locked", "The engine is locked to be sandboxed."));
 		return false;

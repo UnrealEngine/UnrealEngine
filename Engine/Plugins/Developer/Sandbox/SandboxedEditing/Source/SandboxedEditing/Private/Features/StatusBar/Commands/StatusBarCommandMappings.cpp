@@ -17,10 +17,11 @@ FStatusBarCommandMappings::FStatusBarCommandMappings(const TSharedRef<FSandboxSy
 	FStatusBarCommands::Register();
 	
 	FStatusBarCommands& Commands = FStatusBarCommands::Get();
-	
+
 	CommandList->MapAction(
 		Commands.OpenCreateNewSandboxDialog,
-		FExecuteAction::CreateStatic(&ShowNewSandboxModal, InSandboxViewModel.ToSharedPtr())
+		FExecuteAction::CreateStatic(&ShowNewSandboxModal, InSandboxViewModel.ToSharedPtr()),
+		FCanExecuteAction::CreateSP(InSandboxViewModel, &FSandboxSystemModel::CanCreateNewSandbox)
 		);
 	
 	CommandList->MapAction(

@@ -40,7 +40,9 @@ public:
 	bool CreateNewSandbox(const FCreateSandboxArgs& InArgs);
 	/** @return Whether it is valid to call CreateNewSandbox. */
 	bool CanCreateNewSandbox(const FString& InName, FText* Reason = nullptr);
-
+	/** @return Whether we can create a new sandbox. This is allowed as long as there is no leave lock. */
+	bool CanCreateNewSandbox() const;
+		
 	/** Loads the specified sandbox. */
 	bool LoadSandbox(const FString& InRootDirectory);
 	/** @return Whether the user can join this sandbox (i.e. not yet in this sandbox) */
@@ -126,9 +128,11 @@ public:
 	
 	/** Invoked when the files in the active sandbox have changed. */
 	FSimpleMulticastDelegate& OnSandboxFilesChanged() { return OnSandboxFilesChangedDelegate; }
-		
+
 private:
-	
+	/** @return true if a leave lock is currently registered. */
+	bool HasLeaveLock(FText* OutReason = nullptr) const;
+		
 	/** Invoked when the result of GetKnownSandboxes may have changed. */
 	FSimpleMulticastDelegate OnKnownSandboxesChangedDelegate;
 	
