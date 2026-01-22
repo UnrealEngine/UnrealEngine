@@ -186,7 +186,8 @@ FMetaHumanCharacterEditorToolkit::FMetaHumanCharacterEditorToolkit(UMetaHumanCha
 
 	// Constructs the preview scene without its default directional light since W
 	PreviewScene = MakeUnique<FPreviewScene>(FPreviewScene::ConstructionValues()
-											 .SetCreateDefaultLighting(false));
+											 .SetCreateDefaultLighting(false)
+											 .AllowLumenPrimitiveTrackingInPreviewWorld(true));
 
 	UWorld* PreviewWorld = PreviewScene->GetWorld();
 	
