@@ -11,7 +11,7 @@ namespace UnrealBuildTool.Rules
 		{
 			ShortName = "MuV";
 
-			DefaultBuildSettings = BuildSettingsVersion.V2;
+			DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[] {

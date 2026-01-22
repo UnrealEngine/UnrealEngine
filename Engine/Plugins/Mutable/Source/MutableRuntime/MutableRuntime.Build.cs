@@ -10,7 +10,7 @@ namespace UnrealBuildTool.Rules
 		{
 			ShortName = "MuR";
 
-			DefaultBuildSettings = BuildSettingsVersion.V2;
+			DefaultBuildSettings = BuildSettingsVersion.Latest;
 			IWYUSupport = IWYUSupport.KeepAsIsForNow;
 			//bUseUnity = false;
 

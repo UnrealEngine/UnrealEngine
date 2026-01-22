@@ -8,7 +8,7 @@ public class CustomizableObjectPopulation : ModuleRules
 	{
 		ShortName = "MuCOP";
 
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
         PrivateDependencyModuleNames.AddRange(new string[] {
             "InputCore",

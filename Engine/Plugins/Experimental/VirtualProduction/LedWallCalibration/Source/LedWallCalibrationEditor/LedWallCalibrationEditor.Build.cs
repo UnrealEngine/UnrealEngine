@@ -11,7 +11,7 @@ public class LedWallCalibrationEditor : ModuleRules
 		bUseUnity = false;
 		PCHUsage = PCHUsageMode.NoPCHs;
 
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

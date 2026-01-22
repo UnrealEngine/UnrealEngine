@@ -6,7 +6,7 @@ public class LedWallCalibration : ModuleRules
 {
 	public LedWallCalibration(ReadOnlyTargetRules Target) : base(Target)
 	{
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

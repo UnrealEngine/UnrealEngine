@@ -6,7 +6,7 @@ public class VirtualCamera : ModuleRules
 {
 	public VirtualCamera(ReadOnlyTargetRules Target) : base(Target)
 	{
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]

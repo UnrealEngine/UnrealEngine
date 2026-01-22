@@ -10,7 +10,7 @@ public class CustomizableObjectEditor : ModuleRules
 	{
 		ShortName = "MuCOE";
 
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		//bUseUnity = false;
 
 		PrivateIncludePathModuleNames.AddRange(

@@ -9,7 +9,7 @@ public class AMFCodecsRHI : ModuleRules
 	public AMFCodecsRHI(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bLegacyPublicIncludePaths = false;
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Engine",

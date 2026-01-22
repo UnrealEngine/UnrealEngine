@@ -10,7 +10,7 @@ public class NVCodecsRHI : ModuleRules
 	{
 		// Without these two compilation fails on VS2017 with D8049: command line is too long to fit in debug record.
 		bLegacyPublicIncludePaths = false;
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core",
