@@ -150,6 +150,7 @@
 #include "String/ParseTokens.h"
 #include "TargetDomain/TargetDomainUtils.h"
 #include "Templates/UnrealTemplate.h"
+#include "TextureFormatManager.h"
 #include "ThumbnailExternalCache.h"
 #include "UnrealEdGlobals.h"
 #include "UObject/ArchiveCookContext.h"
@@ -7222,32 +7223,16 @@ void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnThe
 	}
 
 	{
-
-		#if 1
-		// this is the only place that TargetPlatform::GetAllTextureFormats is used
-		// instead use ITextureFormatManagerModule::GetTextureFormats ?
-		//	then GetAllTextureFormats can be removed completely
-
-		// get all texture formats for this target platform, then find the modules that encode them
-		TArray<FName> AllTextureFormats;
-		TargetPlatform->GetAllTextureFormats(AllTextureFormats);
-		TArray<const ITextureFormat*> SupportedTextureFormats;
-		for (const auto& TextureName : AllTextureFormats)
+		// GetModule , not Load.  Should be loaded by TargetPlatform or Program startup on main thread.
+		//  cannot load modules from threads so must be done before any thread needs this module
+		ITextureFormatManagerModule* TFMM = FModuleManager::GetModulePtr<ITextureFormatManagerModule>("TextureFormat");
+		if ( TFMM == nullptr )
 		{
-			const ITextureFormat* TextureFormat = TPM->FindTextureFormat(TextureName);
-			if ( TextureFormat )
-			{
-				SupportedTextureFormats.AddUnique(TextureFormat);
-			}
-			else
-			{
-				UE_LOG(LogCook, Warning, TEXT("Unable to find texture format \"%s\" which is required by \"%s\""), *TextureName.ToString(), *TargetPlatform->PlatformName());
-			}
+			UE_LOG(LogInit, Error, TEXT("Texture format manager Ptr was requested but not available."));
 		}
-		#else
+
 		//note: this gets All ITextureFormat modules in the Engine, not just ones relevant to this TargetPlatform
-		const TArray<const ITextureFormat*> & SupportedTextureFormats = TPM->GetTextureFormats();
-		#endif
+		const TArray<const ITextureFormat*> & SupportedTextureFormats = TFMM->GetAllTextureFormats();
 		
 		GetVersionFormatNumbersForIniVersionStrings(IniVersionMap, TEXT("TextureFormat"), SupportedTextureFormats);
 	}

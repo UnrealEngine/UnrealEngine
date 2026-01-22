@@ -538,36 +538,6 @@ void FAndroidTargetPlatformControls::GetTextureFormats(const UTexture* Texture, 
 	}
 }
 
-void FAndroidTargetPlatformControls::GetAllTextureFormats(TArray<FName>& OutFormats) const
-{
-	GetAllDefaultTextureFormats(this->GetTargetPlatformSettings(), OutFormats);
-
-	for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(AndroidTexFormat::GenericRemap); ++RemapIndex)
-	{
-		OutFormats.Remove(AndroidTexFormat::GenericRemap[RemapIndex][0]);
-	}
-
-	for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(AndroidTexFormat::GenericRemap); ++RemapIndex)
-	{
-		OutFormats.AddUnique(AndroidTexFormat::GenericRemap[RemapIndex][1]);
-	}
-}
-
-void FAndroid_ASTCTargetPlatformControls::GetAllTextureFormats(TArray<FName>& OutFormats) const
-{
-	FAndroidTargetPlatformControls::GetAllTextureFormats(OutFormats);
-
-	for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(AndroidTexFormat::ASTCRemap); ++RemapIndex)
-	{
-		OutFormats.Remove(AndroidTexFormat::ASTCRemap[RemapIndex][0]);
-	}
-
-	// ASTC for compressed textures
-	OutFormats.Add(AndroidTexFormat::NameAutoASTC);
-	// ETC for ETC2_R11
-	OutFormats.Add(AndroidTexFormat::NameAutoETC2);
-}
-
 void FAndroid_ASTCTargetPlatformControls::GetTextureFormats(const UTexture* Texture, TArray< TArray<FName> >& OutFormats) const
 {
 	FAndroidTargetPlatformControls::GetTextureFormats(Texture, OutFormats);
@@ -633,19 +603,6 @@ void FAndroid_DXTTargetPlatformControls::GetTextureFormats(const UTexture* Textu
 	}
 }
 
-void FAndroid_ETC2TargetPlatformControls::GetAllTextureFormats(TArray<FName>& OutFormats) const
-{
-	FAndroidTargetPlatformControls::GetAllTextureFormats(OutFormats);
-
-	for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(AndroidTexFormat::ETCRemap); ++RemapIndex)
-	{
-		OutFormats.Remove(AndroidTexFormat::ETCRemap[RemapIndex][0]);
-	}
-
-	// support only ETC for compressed textures
-	OutFormats.Add(AndroidTexFormat::NameAutoETC2);
-}
-
 void FAndroid_ETC2TargetPlatformControls::GetTextureFormats(const UTexture* Texture, TArray< TArray<FName> >& OutFormats) const
 {
 	FAndroidTargetPlatformControls::GetTextureFormats(Texture, OutFormats);
@@ -688,19 +645,6 @@ void FAndroid_MultiTargetPlatformControls::GetTextureFormats(const UTexture* Tex
 	}
 }
 
-void FAndroid_MultiTargetPlatformControls::GetAllTextureFormats(TArray<FName>& OutFormats) const
-{
-	// Ask each platform variant to choose texture formats
-	for (ITargetPlatformControls* Platform : FormatTargetPlatforms)
-	{
-		TArray<FName> PlatformFormats;
-		Platform->GetAllTextureFormats(PlatformFormats);
-		for (FName Format : PlatformFormats)
-		{
-			OutFormats.AddUnique(Format);
-		}
-	}
-}
 #endif
 
 FText FAndroid_MultiTargetPlatformControls::DisplayName() const

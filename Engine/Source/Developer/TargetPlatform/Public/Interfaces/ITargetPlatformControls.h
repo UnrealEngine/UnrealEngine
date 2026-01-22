@@ -361,7 +361,8 @@ public:
 	 *
 	 * @param OutFormats will contain all the texture formats which are possible for this platform
 	 */
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const = 0;
+	UE_DEPRECATED(5.9, "GetAllTextureFormats is deprecated.")
+	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const { }
 
 	/**
 	 * GetTextureFormatModuleHints is not used and should be deleted

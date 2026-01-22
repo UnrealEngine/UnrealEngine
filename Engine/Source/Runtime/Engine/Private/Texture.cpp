@@ -4172,10 +4172,6 @@ FName GetDefaultTextureFormatName( const ITargetPlatformSettings* TargetPlatform
 {
 	FName TextureFormatName = NAME_None;
 
-	/**
-	 * IF you add a format to this function don't forget to update GetAllDefaultTextureFormats 
-	 */
-
 #if WITH_EDITOR
 	// Supported texture format names.
 	static FName NameDXT1("DXT1");
@@ -4466,6 +4462,14 @@ FName GetDefaultTextureFormatName(const ITargetPlatform* TargetPlatform, const U
 	return GetDefaultTextureFormatName(TargetPlatform->GetTargetPlatformSettings(), TargetPlatform->GetTargetPlatformControls(), Texture, LayerIndex, bSupportCompressedVolumeTexture, Unused_BlockSize, bSupportFilteredFloat32Textures);
 }
 
+void GetAllDefaultTextureFormats( const class ITargetPlatform* TargetPlatform, TArray<FName>& OutFormats)
+{
+}
+
+void GetAllDefaultTextureFormats( const class ITargetPlatformSettings* TargetPlatformSettings, TArray<FName>& OutFormats)
+{
+}
+
 #if WITH_EDITOR
 // this is the entry point API to get the texture format name
 void UTexture::GetPlatformTextureFormatNamesWithPrefix(const class ITargetPlatform* TargetPlatform,TArray< TArray<FName> >& OutFormats) const
@@ -4546,69 +4550,6 @@ void GetDefaultTextureFormatNamePerLayer(TArray<FName>& OutFormatNames, const cl
 	bool bSupportCompressedVolumeTexture, int32 Unused_BlockSize, bool bSupportFilteredFloat32Textures)
 {
 	GetDefaultTextureFormatNamePerLayer(OutFormatNames, TargetPlatform->GetTargetPlatformSettings(), TargetPlatform->GetTargetPlatformControls(), Texture, bSupportCompressedVolumeTexture, Unused_BlockSize, bSupportFilteredFloat32Textures);
-}
-
-void GetAllDefaultTextureFormats(const class ITargetPlatformSettings* TargetPlatformSettings, TArray<FName>& OutFormats)
-{
-	// this is only used by CookOnTheFlyServer, it could be removed entirely
-
-#if WITH_EDITOR
-	static FName NameDXT1("DXT1");
-	static FName NameDXT5("DXT5");
-	static FName NameDXT5n("DXT5n");
-	static FName NameAutoDXT("AutoDXT");
-	static FName NameBC4("BC4");
-	static FName NameBC5("BC5");
-	static FName NameBGRA8("BGRA8");
-	static FName NameXGXR8("XGXR8");
-	static FName NameG8("G8");
-	static FName NameG16("G16");
-	static FName NameVU8("VU8");
-	static FName NameRGBA16F("RGBA16F");
-	static FName NameRGBA32F("RGBA32F");
-	static FName NameR16F("R16F");
-	static FName NameR32F("R32F");
-	static FName NameBC6H("BC6H");
-	static FName NameBC7("BC7");
-
-	OutFormats.Add(NameDXT1);
-	OutFormats.Add(NameDXT5);
-	OutFormats.Add(NameDXT5n);
-	OutFormats.Add(NameAutoDXT);
-	OutFormats.Add(NameBC4);
-	OutFormats.Add(NameBC5);
-	OutFormats.Add(NameBGRA8);
-	OutFormats.Add(NameXGXR8);
-	OutFormats.Add(NameG8);
-	OutFormats.Add(NameG16);
-	OutFormats.Add(NameVU8);
-	OutFormats.Add(NameRGBA16F);
-	OutFormats.Add(NameRGBA32F);
-	OutFormats.Add(NameR16F);
-	OutFormats.Add(NameR32F);
-	OutFormats.Add(NameBC6H);
-	OutFormats.Add(NameBC7);
-	// is there any drawback to just adding the 32F textures here even if we don't want them? -> no.
-	//	what is this list even used for?
-	//  AFAICT it's only used by CookOnTheFlyServer for GetVersionFormatNumbersForIniVersionStrings
-
-	// go over the original base formats only, and possibly add on to the end of the array if there is a prefix needed
-	int NumBaseFormats = OutFormats.Num();
-	for (int Index = 0; Index < NumBaseFormats; Index++)
-	{
-		OutFormats.Add(ConditionalGetPrefixedFormat(OutFormats[Index], TargetPlatformSettings, true));
-		OutFormats.Add(ConditionalGetPrefixedFormat(OutFormats[Index], TargetPlatformSettings, false));
-	}
-	
-	// make unique:		
-	OutFormats.Sort( FNameFastLess() );
-	OutFormats.SetNum( Algo::Unique( OutFormats ) );
-#endif
-}
-
-void GetAllDefaultTextureFormats(const class ITargetPlatform* TargetPlatform, TArray<FName>& OutFormats)
-{
-	GetAllDefaultTextureFormats(TargetPlatform->GetTargetPlatformSettings(), OutFormats);
 }
 
 #if WITH_EDITOR

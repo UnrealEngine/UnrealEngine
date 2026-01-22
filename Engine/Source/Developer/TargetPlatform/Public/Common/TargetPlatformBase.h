@@ -905,10 +905,6 @@ public:
 	{
 		TargetPlatformControls->GetTextureFormats(Texture, OutFormats);
 	}
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override 
-	{
-		TargetPlatformControls->GetAllTextureFormats(OutFormats);
-	}
 	
 	virtual void GetTextureSizeLimits(uint64 & OutMaximumSurfaceBytes, uint64 & OutMaximumPackageBytes) const override
 	{

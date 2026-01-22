@@ -239,15 +239,6 @@ public:
 		}
 	}
 
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override
-	{
-		if (this->AllowAudioVisualData())
-		{
-			// just use the standard texture format name for this texture
-			GetAllDefaultTextureFormats(this->GetTargetPlatformSettings(), OutFormats);
-		}
-	}
-
 #endif //WITH_ENGINE
 
 	virtual bool SupportsVariants() const override

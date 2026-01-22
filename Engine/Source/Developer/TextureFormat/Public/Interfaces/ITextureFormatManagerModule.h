@@ -37,8 +37,7 @@ public:
 	 *
 	 * @return Collection of texture formats.
 	 */
-	UE_DEPRECATED(5.6, "Deprecated as it's not thread safe - use FindTextureFormat")
-	TArray<const class ITextureFormat*> GetTextureFormats()	{ return {}; }
+	virtual TArray<const class ITextureFormat*> GetAllTextureFormats() = 0;
 
 	/**
 	 * Invalidates the texture format manager module.

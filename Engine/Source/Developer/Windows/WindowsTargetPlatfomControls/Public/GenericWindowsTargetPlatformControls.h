@@ -159,14 +159,6 @@ public:
 		}
 	}
 
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override
-	{
-		if (!TProperties::IsServerOnly())
-		{
-			GetAllDefaultTextureFormats(GenericWindowsTargetPlatformSettings, OutFormats);
-		}
-	}
-
 #endif //WITH_ENGINE
 
 	virtual bool SupportsVariants() const override

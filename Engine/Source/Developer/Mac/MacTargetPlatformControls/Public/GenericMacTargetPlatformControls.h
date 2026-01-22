@@ -100,15 +100,6 @@ public:
 		}
 	}
 
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override
-	{
-		if (!IS_DEDICATED_SERVER)
-		{
-			// just use the standard texture format name for this texture (with DX11 support)
-			GetAllDefaultTextureFormats(this->GetTargetPlatformSettings(), OutFormats);
-		}
-	}
-
 	virtual bool SupportsLQCompressionTextureFormat() const override { return false; };
 
 	virtual bool CanSupportRemoteShaderCompile() const override

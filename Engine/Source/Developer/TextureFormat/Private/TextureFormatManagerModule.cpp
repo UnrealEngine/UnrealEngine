@@ -160,6 +160,22 @@ public:
 		check( (int)TextureFormatsInitPhase >= (int)EInitPhase::GetTextureFormatsPartialOkayToRead );
 	}
 	
+	virtual TArray<const class ITextureFormat*> GetAllTextureFormats() override
+	{
+		// note : does not call UpdateTextureFormatList , similar to FindTextureFormat
+		//	assumes list is kept up to date
+
+		TArray<const class ITextureFormat*> Ret;
+		
+		// copy member variable to local with lock held
+		{
+		FScopeLock Lock(&ModuleMutex);
+		Ret = TextureFormats;
+		}
+		
+		return MoveTemp(Ret);
+	}
+
 	virtual const ITextureFormat* FindTextureFormat(FName Name) override
 	{
 		// just pass through to FindTextureFormatAndModule

@@ -178,11 +178,6 @@ public:
 		// no textures please
 	}
 
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override
-	{
-		// no textures please
-	}
-
 	virtual bool SupportsVariants() const override
 	{
 		return false;

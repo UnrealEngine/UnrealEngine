@@ -578,24 +578,6 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 	}
 }
 
-void FIOSTargetPlatformControls::GetAllTextureFormats(TArray<FName>& OutFormats) const 
-{
-	bool bFoundRemap = false;
-
-	GetAllDefaultTextureFormats(this->GetTargetPlatformSettings(), OutFormats);
-
-	for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(FormatRemap); RemapIndex += 2)
-	{
-		OutFormats.Remove(FormatRemap[RemapIndex+0]);
-	}
-
-	// include the formats we want
-	for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(FormatRemap); RemapIndex += 2)
-	{
-		OutFormats.AddUnique(FormatRemap[RemapIndex + 1]);
-	}
-}
-
 FName FIOSTargetPlatformControls::FinalizeVirtualTextureLayerFormat(FName Format) const
 {
 #if WITH_EDITOR

@@ -98,7 +98,6 @@ public:
 #if WITH_ENGINE
 	ANDROIDTARGETPLATFORMCONTROLS_API virtual void GetTextureFormats(const UTexture* InTexture, TArray< TArray<FName> >& OutFormats) const override;
 	ANDROIDTARGETPLATFORMCONTROLS_API virtual FName FinalizeVirtualTextureLayerFormat(FName Format) const override;
-	ANDROIDTARGETPLATFORMCONTROLS_API virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
 #endif //WITH_ENGINE
 
 	ANDROIDTARGETPLATFORMCONTROLS_API virtual bool SupportsVariants() const override;
@@ -203,7 +202,6 @@ public:
 
 #if WITH_ENGINE
 	virtual void GetTextureFormats(const UTexture* Texture, TArray< TArray<FName> >& OutFormats) const;
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
 #endif
 };
 
@@ -239,7 +237,6 @@ public:
 
 #if WITH_ENGINE
 	virtual void GetTextureFormats(const UTexture* Texture, TArray< TArray<FName> >& OutFormats) const;
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
 #endif
 };
 
@@ -326,7 +323,6 @@ public:
 
 #if WITH_ENGINE
 	virtual void GetTextureFormats(const UTexture* Texture, TArray< TArray<FName> >& OutFormats) const;
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
 #endif	
 	virtual FText DisplayName() const override;
 };
