@@ -123,7 +123,8 @@ namespace uba
 		Vector<u8> m_trackedInputs;
 		Vector<u8> m_trackedOutputs;
 		bool m_cancelled = false;
-		bool m_allowCrossArchitecture = false;
+		bool m_canCrossArchitecture = false;
+		bool m_canCrossPlatform = false;
 		bool m_isIdle = false;
 		u32 m_clientId = ~0u;
 		u32 m_sessionId = 0;
@@ -451,7 +452,7 @@ namespace uba
 		return racingProcess;
 	}
 
-	ProcessHandle SessionServer::RunProcessRemote(const ProcessStartInfo& startInfo, float weight, const void* knownInputs, u32 knownInputsCount, bool allowCrossArchitecture)
+	ProcessHandle SessionServer::RunProcessRemote(const ProcessStartInfo& startInfo, float weight, const void* knownInputs, u32 knownInputsCount, bool canCrossArchitecture, bool canCrossPlatform)
 	{
 		//TrackWorkScope tws(m_trace, AsView(TC("RunProcessRemote")), ColorWork);
 
@@ -467,11 +468,12 @@ namespace uba
 		#if UBA_TEST_LINUX_HELPING_WINDOWS
 		remoteProcess->m_startInfo.applicationStr = TC("d:\\temp\\dummy");
 		remoteProcess->m_startInfo.application = remoteProcess->m_startInfo.applicationStr.c_str();
-		allowCrossArchitecture = true;
+		m_canCrossPlatform = true;
 		#endif
 
 		remoteProcess->m_startInfo.rules = rules;
-		remoteProcess->m_allowCrossArchitecture = allowCrossArchitecture;
+		remoteProcess->m_canCrossArchitecture = canCrossArchitecture;
+		remoteProcess->m_canCrossPlatform = canCrossPlatform;
 
 		if (knownInputsCount)
 		{
@@ -1667,8 +1669,8 @@ namespace uba
 		auto processesLostRace = std::move(session.processesLostRace);
 		sessionsLock.Leave();
 
-		bool isCrossPlatform = IsLinux != session.isLinux;
-		bool isCrossArchitecture = IsArmBinary != session.isArm;
+		bool isClientCrossPlatform = IsLinux != session.isLinux;
+		bool isClientCrossArchitecture = IsArmBinary != session.isArm;
 
 		u32 weight32 = reader.ReadU32();
 		float availableWeight = *(float*)&weight32;
@@ -1691,7 +1693,7 @@ namespace uba
 
 			StringBuffer<> applicationOverride;
 
-			if (isCrossArchitecture || isCrossPlatform)
+			if (isClientCrossArchitecture || isClientCrossPlatform)
 			{
 				auto returnProcess = [&]()
 				{
@@ -1700,7 +1702,7 @@ namespace uba
 						m_remoteProcessReturnedEvent(*process);
 				};
 			
-				if (!process->m_allowCrossArchitecture)
+				if ((!process->m_canCrossArchitecture && isClientCrossArchitecture) || (!process->m_canCrossPlatform && isClientCrossPlatform))
 				{
 					// There is a risk cross architecture client dequeues another client's process that is not cross architecture
 					// and in that case we just have to return it and try again later.. (break out)
