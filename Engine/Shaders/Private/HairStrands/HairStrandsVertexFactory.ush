@@ -640,7 +640,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 		float4 B = float4(P1.Position, P1.WorldRadius);
 		float4 C = lerp(A, B, UCoord);
 		// approximate position along the width of the ribbon
-		float3 WorldC = DFDemote(TransformLocalToWorld(C.xyz, SceneData.Primitive.LocalToWorld));
+		float3 WorldC = DFDemote(CalcWorldPosition(C.xyz, SceneData.Primitive.LocalToWorld));
 		float3 rd = RayDirection;
 		float3 cp = WorldC - RayOrigin;
 		float t = dot(cp, rd) / dot(rd, rd);
