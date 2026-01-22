@@ -83,8 +83,23 @@ static TAutoConsoleVariable<int32> CVarMegaLightsSpatialMaxDisocclusionFrames(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+DECLARE_GPU_STAT(MegaLightsDenoising);
+
 namespace MegaLights
 {
+	float GetSpatialKernelRadius(EMegaLightsInput InputType)
+	{
+		float KernelRadius = CVarMegaLightsSpatialKernelRadius.GetValueOnRenderThread();
+
+		if (MegaLights::UseFastClear(InputType))
+		{
+			// Limit max spatial kernel radius as we only clear one tile border around valid area
+			KernelRadius = FMath::Min(KernelRadius, TILE_SIZE);
+		}
+
+		return KernelRadius;
+	}
+
 	float GetTemporalHistoryDistanceThreshold()
 	{
 		return CVarMegaLightsTemporalHistoryDistanceThreshold.GetValueOnRenderThread();
@@ -110,6 +125,41 @@ namespace MegaLights
 		return FMath::Max(FMath::Min(CVarMegaLightsSpatialMaxDisocclusionFrames.GetValueOnRenderThread(), GetTemporalMaxFramesAccumulated() - 1.0f), 0.0f);
 	}
 }
+
+class FClearTemporalAccumulationCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FClearTemporalAccumulationCS)
+	SHADER_USE_PARAMETER_STRUCT(FClearTemporalAccumulationCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWDiffuseLighting)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWSpecularLighting)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float>, RWNumFramesAccumulated)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static int32 GetGroupSize()
+	{
+		return 8;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return MegaLights::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FClearTemporalAccumulationCS, "/Engine/Private/MegaLights/MegaLightsDenoiserTemporal.usf", "ClearTemporalAccumulationCS", SF_Compute);
 
 class FDenoiserTemporalCS : public FGlobalShader
 {
@@ -141,8 +191,9 @@ class FDenoiserTemporalCS : public FGlobalShader
 	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
 	class FDownsampleFactorY : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_Y", 1, 2);
 	class FValidHistory : SHADER_PERMUTATION_BOOL("VALID_HISTORY");
+	class FFastClear : SHADER_PERMUTATION_BOOL("FAST_CLEAR");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactorX, FDownsampleFactorY, FValidHistory, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactorX, FDownsampleFactorY, FValidHistory, FFastClear, FDebugMode>;
 
 	static int32 GetGroupSize()
 	{
@@ -218,8 +269,9 @@ class FDenoiserSpatialCS : public FGlobalShader
 
 	class FSpatialFilter : SHADER_PERMUTATION_BOOL("SPATIAL_FILTER");
 	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	class FFastClear : SHADER_PERMUTATION_BOOL("FAST_CLEAR");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FSpatialFilter, FInputType, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FSpatialFilter, FInputType, FFastClear, FDebugMode>;
 
 	static int32 GetGroupSize()
 	{
@@ -258,6 +310,8 @@ IMPLEMENT_GLOBAL_SHADER(FDenoiserSpatialCS, "/Engine/Private/MegaLights/MegaLigh
 
 void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 {
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLightsDenoising, "MegaLightsDenoising");
+
 	// Demodulated lighting components with second luminance moments stored in alpha channel for temporal variance tracking
 	// This will be passed to the next frame
 	const EPixelFormat LightingDataFormat = MegaLights::GetLightingDataFormat();
@@ -281,48 +335,85 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 		TEXT("MegaLights.NumFramesAccumulated"));
 
+	FRDGTextureUAVRef ResolvedDiffuseLightingUAV = GraphBuilder.CreateUAV(ResolvedDiffuseLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureUAVRef ResolvedSpecularLightingUAV = GraphBuilder.CreateUAV(ResolvedSpecularLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureUAVRef ShadingConfidenceUAV = GraphBuilder.CreateUAV(ShadingConfidence, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGBufferUAVRef VisibleLightHashUAV = GraphBuilder.CreateUAV(VisibleLightHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGBufferUAVRef VisibleLightMaskHashUAV = GraphBuilder.CreateUAV(VisibleLightMaskHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureUAVRef OutputColorTargetUAV = GraphBuilder.CreateUAV(OutputColorTarget, ERDGUnorderedAccessViewFlags::SkipBarrier);
+
 	// Temporal accumulation
 	{
-		const bool bValidHistory = DiffuseLightingHistory && SceneDepthHistory && SceneNormalAndShadingHistory && bTemporal;
+		FRDGTextureUAVRef DiffuseLightingUAV = GraphBuilder.CreateUAV(DiffuseLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGTextureUAVRef SpecularLightingUAV = GraphBuilder.CreateUAV(SpecularLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGTextureUAVRef NumFramesAccumulatedUAV = GraphBuilder.CreateUAV(NumFramesAccumulated, ERDGUnorderedAccessViewFlags::SkipBarrier);
 
-		FDenoiserTemporalCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDenoiserTemporalCS::FParameters>();
-		PassParameters->MegaLightsParameters = MegaLightsParameters;
-		PassParameters->HistoryScreenParameters = HistoryScreenParameters;
-		PassParameters->ResolvedDiffuseLighting = ResolvedDiffuseLighting;
-		PassParameters->ResolvedSpecularLighting = ResolvedSpecularLighting;
-		PassParameters->ShadingConfidenceTexture = ShadingConfidence;
-		PassParameters->DiffuseLightingHistoryTexture = DiffuseLightingHistory;
-		PassParameters->SpecularLightingHistoryTexture = SpecularLightingHistory;
-		PassParameters->LightingMomentsHistoryTexture = LightingMomentsHistory;
-		PassParameters->NumFramesAccumulatedHistoryTexture = NumFramesAccumulatedHistory;
-		PassParameters->TargetFormatQuantizationError = ComputePixelFormatQuantizationError(LightingDataFormat);
-		PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
-		PassParameters->TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
-		PassParameters->TemporalNeighborhoodClampScale = CVarMegaLightsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
-		PassParameters->MinFramesAccumulatedForHistoryMiss = FMath::Clamp(CVarMegaLightsTemporalMinFramesAccumulatedForHistoryMiss.GetValueOnRenderThread(), 1.0f, MegaLights::GetTemporalMaxFramesAccumulated());
-		PassParameters->MinFramesAccumulatedForHighConfidence = FMath::Clamp(CVarMegaLightsTemporalMinFramesAccumulatedForHighConfidence.GetValueOnRenderThread(), 1.0f, MegaLights::GetTemporalMaxFramesAccumulated());
-		PassParameters->RWDiffuseLighting = GraphBuilder.CreateUAV(DiffuseLighting);
-		PassParameters->RWSpecularLighting = GraphBuilder.CreateUAV(SpecularLighting);
-		PassParameters->RWLightingMoments = GraphBuilder.CreateUAV(LightingMoments);
-		PassParameters->RWNumFramesAccumulated = GraphBuilder.CreateUAV(NumFramesAccumulated);
+		// Clear tiles which won't be processed by FDenoiserTemporalCS
+		if (MegaLights::UseFastClear(InputType))
+		{
+			FClearTemporalAccumulationCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearTemporalAccumulationCS::FParameters>();
+			PassParameters->IndirectArgs = TileIndirectArgs;
+			PassParameters->RWDiffuseLighting = DiffuseLightingUAV;
+			PassParameters->RWSpecularLighting = SpecularLightingUAV;
+			PassParameters->RWNumFramesAccumulated = NumFramesAccumulatedUAV;
+			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->TileAllocator = GraphBuilder.CreateSRV(TileAllocator);
+			PassParameters->TileData = GraphBuilder.CreateSRV(TileData);
 
-		FDenoiserTemporalCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorX>(DownsampleFactor.X);
-		PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorY>(DownsampleFactor.Y);
-		PermutationVector.Set<FDenoiserTemporalCS::FValidHistory>(bValidHistory);
-		PermutationVector.Set<FDenoiserTemporalCS::FDebugMode>(bDebug);
-		PermutationVector = FDenoiserTemporalCS::RemapPermutation(PermutationVector);
+			auto ComputeShader = View.ShaderMap->GetShader<FClearTemporalAccumulationCS>();
 
-		auto ComputeShader = View.ShaderMap->GetShader<FDenoiserTemporalCS>(PermutationVector);
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("ClearTemporalAccumulation"),
+				ComputeShader,
+				PassParameters,
+				TileIndirectArgs,
+				(int32)MegaLights::ETileType::Empty * sizeof(FRHIDispatchIndirectParameters));
+		}
 
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FDenoiserTemporalCS::GetGroupSize());
+		{
+			const bool bValidHistory = DiffuseLightingHistory && SceneDepthHistory && SceneNormalAndShadingHistory && bTemporal;
 
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("TemporalAccumulation"),
-			ComputeShader,
-			PassParameters,
-			GroupCount);
+			FDenoiserTemporalCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDenoiserTemporalCS::FParameters>();
+			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->HistoryScreenParameters = HistoryScreenParameters;
+			PassParameters->ResolvedDiffuseLighting = ResolvedDiffuseLighting;
+			PassParameters->ResolvedSpecularLighting = ResolvedSpecularLighting;
+			PassParameters->ShadingConfidenceTexture = ShadingConfidence;
+			PassParameters->DiffuseLightingHistoryTexture = DiffuseLightingHistory;
+			PassParameters->SpecularLightingHistoryTexture = SpecularLightingHistory;
+			PassParameters->LightingMomentsHistoryTexture = LightingMomentsHistory;
+			PassParameters->NumFramesAccumulatedHistoryTexture = NumFramesAccumulatedHistory;
+			PassParameters->TargetFormatQuantizationError = ComputePixelFormatQuantizationError(LightingDataFormat);
+			PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
+			PassParameters->TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
+			PassParameters->TemporalNeighborhoodClampScale = CVarMegaLightsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
+			PassParameters->MinFramesAccumulatedForHistoryMiss = FMath::Clamp(CVarMegaLightsTemporalMinFramesAccumulatedForHistoryMiss.GetValueOnRenderThread(), 1.0f, MegaLights::GetTemporalMaxFramesAccumulated());
+			PassParameters->MinFramesAccumulatedForHighConfidence = FMath::Clamp(CVarMegaLightsTemporalMinFramesAccumulatedForHighConfidence.GetValueOnRenderThread(), 1.0f, MegaLights::GetTemporalMaxFramesAccumulated());
+			PassParameters->RWDiffuseLighting = DiffuseLightingUAV;
+			PassParameters->RWSpecularLighting = SpecularLightingUAV;
+			PassParameters->RWLightingMoments = GraphBuilder.CreateUAV(LightingMoments);
+			PassParameters->RWNumFramesAccumulated = NumFramesAccumulatedUAV;
+
+			FDenoiserTemporalCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorX>(DownsampleFactor.X);
+			PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorY>(DownsampleFactor.Y);
+			PermutationVector.Set<FDenoiserTemporalCS::FValidHistory>(bValidHistory);
+			PermutationVector.Set<FDenoiserTemporalCS::FFastClear>(MegaLights::UseFastClear(InputType));
+			PermutationVector.Set<FDenoiserTemporalCS::FDebugMode>(bDebug);
+			PermutationVector = FDenoiserTemporalCS::RemapPermutation(PermutationVector);
+
+			auto ComputeShader = View.ShaderMap->GetShader<FDenoiserTemporalCS>(PermutationVector);
+
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FDenoiserTemporalCS::GetGroupSize());
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("TemporalAccumulation"),
+				ComputeShader,
+				PassParameters,
+				GroupCount);
+		}
 	}
 
 	// Spatial filter
@@ -338,7 +429,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		PassParameters->NumFramesAccumulatedTexture = NumFramesAccumulated;
 		PassParameters->TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
 		PassParameters->SpatialFilterDepthWeightScale = CVarMegaLightsSpatialDepthWeightScale.GetValueOnRenderThread();
-		PassParameters->SpatialFilterKernelRadius = CVarMegaLightsSpatialKernelRadius.GetValueOnRenderThread();
+		PassParameters->SpatialFilterKernelRadius = MegaLights::GetSpatialKernelRadius(InputType);
 		PassParameters->SpatialFilterNumSamples = FMath::Clamp(CVarMegaLightsSpatialNumSamples.GetValueOnRenderThread(), 0, 1024);
 		PassParameters->SpatialFilterMaxDisocclusionFrames = MegaLights::GetSpatialFilterMaxDisocclusionFrames();
 		PassParameters->bSubPixelShading = bSubPixelShading ? 1u : 0u;
@@ -346,6 +437,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		FDenoiserSpatialCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FDenoiserSpatialCS::FSpatialFilter>(bSpatial);
 		PermutationVector.Set<FDenoiserSpatialCS::FInputType>(uint32(InputType));
+		PermutationVector.Set<FDenoiserSpatialCS::FFastClear>(MegaLights::UseFastClear(InputType));
 		PermutationVector.Set<FDenoiserSpatialCS::FDebugMode>(bDebug);
 		auto ComputeShader = View.ShaderMap->GetShader<FDenoiserSpatialCS>(PermutationVector);
 

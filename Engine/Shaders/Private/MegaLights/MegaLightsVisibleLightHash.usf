@@ -9,6 +9,7 @@ RWStructuredBuffer<uint> RWVisibleLightMaskHash;
 
 #ifdef VisibleLightHashCS
 
+Texture2D<uint> MegaLightsTileBitmask;
 Texture2D<uint> LightSamples;
 Texture2D<uint> LightSampleRays;
 
@@ -25,7 +26,15 @@ void VisibleLightHashCS(
 	uint3 GroupId : SV_GroupID,
 	uint3 GroupThreadId : SV_GroupThreadID,
 	uint3 DispatchThreadId : SV_DispatchThreadID)
-{	
+{
+#if FAST_CLEAR
+	uint TileBitmask = MegaLightsTileBitmask[GroupId.xy + View.ViewRectMinAndSize.xy / TILE_SIZE];
+	if (TileBitmask == 0)
+	{
+		return;
+	}
+#endif
+
 	uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
 	uint VisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE];
 	for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)

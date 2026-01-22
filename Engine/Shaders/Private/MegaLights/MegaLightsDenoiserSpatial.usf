@@ -16,6 +16,7 @@
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
+Texture2D<uint> MegaLightsTileBitmask;
 Texture2D<float3> DiffuseLightingTexture;
 Texture2D<float3> SpecularLightingTexture;
 Texture2D<float4> LightingMomentsTexture;
@@ -51,9 +52,22 @@ void DenoiserSpatialCS(
 	uint3 GroupThreadId : SV_GroupThreadID,
 	uint3 DispatchThreadId : SV_DispatchThreadID)
 {
+#if FAST_CLEAR
+	uint TileBitmask = MegaLightsTileBitmask[GroupId.xy + View.ViewRectMinAndSize.xy / TILE_SIZE];
+	if (TileBitmask == 0)
+	{
+		return;
+	}
+#endif
+
 	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
 
 	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.8));
+	if (DebugContext.bIsActive)
+	{
+		Print(DebugContext, TEXT("Spatial pass"), FontTitle);
+		Newline(DebugContext);
+	}
 
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
@@ -170,8 +184,6 @@ void DenoiserSpatialCS(
 
 			if (DebugContext.bIsActive)
 			{
-				Print(DebugContext, TEXT("Spatial pass"), FontTitle);
-				Newline(DebugContext);
 				Print(DebugContext, TEXT("CenterDiffuseStdDev   : "));
 				Print(DebugContext, CenterDiffuseStdDev, FontValue);
 				Newline(DebugContext);

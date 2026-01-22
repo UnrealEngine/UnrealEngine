@@ -344,6 +344,7 @@ void FMegaLightsViewContext::GenerateSamples(
 		FRDGTextureUAVRef LightSampleRaysUAV = GraphBuilder.CreateUAV(LightSampleRays, ERDGUnorderedAccessViewFlags::SkipBarrier);
 
 		// Clear tiles which don't contain any lights or geometry
+		if (!MegaLights::UseFastClear(InputType))
 		{
 			FClearLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearLightSamplesCS::FParameters>();
 			PassParameters->IndirectArgs = DownsampledTileIndirectArgs;

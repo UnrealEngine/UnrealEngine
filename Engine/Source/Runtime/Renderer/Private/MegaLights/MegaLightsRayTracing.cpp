@@ -509,7 +509,8 @@ class FCompactLightSampleTracesCS : public FGlobalShader
 
 	class FThreadGroupSize : SHADER_PERMUTATION_SPARSE_INT("THREADGROUP_SIZE", 8, 16, 32);
 	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
-	using FPermutationDomain = TShaderPermutationDomain<FThreadGroupSize, FWaveOpWaveSize>;
+	class FFastClear : SHADER_PERMUTATION_BOOL("FAST_CLEAR");
+	using FPermutationDomain = TShaderPermutationDomain<FThreadGroupSize, FWaveOpWaveSize, FFastClear>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1432,6 +1433,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 		FCompactLightSampleTracesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FCompactLightSampleTracesCS::FThreadGroupSize>(TraceCompactionThreadGroupSize);
 		PermutationVector.Set<FCompactLightSampleTracesCS::FWaveOpWaveSize>(WaveOpWaveSize);
+		PermutationVector.Set<FCompactLightSampleTracesCS::FFastClear>(MegaLights::UseFastClear(InputType));
 		auto ComputeShader = View.ShaderMap->GetShader<FCompactLightSampleTracesCS>(PermutationVector);
 
 		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(MegaLightsParameters.SampleViewSize, TraceCompactionThreadGroupSize);

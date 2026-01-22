@@ -22,6 +22,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 	SHADER_PARAMETER_TEXTURE(Texture2D, PreIntegratedGF)
 	SHADER_PARAMETER_SAMPLER(SamplerState, PreIntegratedGFSampler)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, MegaLightsTileBitmask)
 	SHADER_PARAMETER(FIntPoint, SampleViewMin)
 	SHADER_PARAMETER(FIntPoint, SampleViewSize)
 	SHADER_PARAMETER(FIntPoint, DownsampledViewMin)
@@ -190,6 +191,7 @@ namespace MegaLights
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d);
 	FIntVector GetNumSamplesPerVoxel3d(int32 NumSamplesPerVoxel1d);
 
+	bool UseFastClear(EMegaLightsInput InputType);
 	bool SupportsSpatialFilter(EMegaLightsInput InputType);
 
 	float GetTemporalHistoryDistanceThreshold();

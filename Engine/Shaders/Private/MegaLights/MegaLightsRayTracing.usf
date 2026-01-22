@@ -55,6 +55,7 @@ float RelativeDepthThickness;
 float RelativeDepthThicknessNoFallback;
 uint MinimumTracingThreadOccupancy;
 
+Texture2D<uint> MegaLightsTileBitmask;
 Texture2D<uint> LightSamples;
 Texture2D<uint> LightSampleRays;
 
@@ -108,31 +109,37 @@ void CompactLightSampleTracesCS(
 
 	if (all(SampleCoord < SampleViewMin + SampleViewSize))
 	{
-		FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
-
-		bool bAcceptTrace = !LightSampleRay.bCompleted;
-		if (CompactForScreenSpaceTraces != 0)
+#if FAST_CLEAR
+		const uint2 TileCoord = (SampleCoordToDownsampledScreenCoord(SampleCoord) * GetDownsampleFactor()) / TILE_SIZE;
+		if (MegaLightsTileBitmask[TileCoord] != 0)
+#endif
 		{
-			if (UseHairScreenTraces == 0 && LightSampleRay.IsHair())
-			{
-				bAcceptTrace = false;
-			}
-		}
+			FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
 
-		if (bAcceptTrace)
-		{
-			#if WAVE_OP_WAVE_SIZE > 0
+			bool bAcceptTrace = !LightSampleRay.bCompleted;
+			if (CompactForScreenSpaceTraces != 0)
 			{
-				bTraceValid = true;
-				TraceTexelForThisThread = PackTraceTexel(SampleCoord);
+				if (UseHairScreenTraces == 0 && LightSampleRay.IsHair())
+				{
+					bAcceptTrace = false;
+				}
 			}
-			#else
+
+			if (bAcceptTrace)
 			{
-				uint SharedTexelOffset;
-				InterlockedAdd(SharedTraceTexelAllocator, 1, SharedTexelOffset);
-				SharedTraceTexels[SharedTexelOffset] = PackTraceTexel(SampleCoord);
+				#if WAVE_OP_WAVE_SIZE > 0
+				{
+					bTraceValid = true;
+					TraceTexelForThisThread = PackTraceTexel(SampleCoord);
+				}
+				#else
+				{
+					uint SharedTexelOffset;
+					InterlockedAdd(SharedTraceTexelAllocator, 1, SharedTexelOffset);
+					SharedTraceTexels[SharedTexelOffset] = PackTraceTexel(SampleCoord);
+				}
+				#endif
 			}
-			#endif
 		}
 	}
 

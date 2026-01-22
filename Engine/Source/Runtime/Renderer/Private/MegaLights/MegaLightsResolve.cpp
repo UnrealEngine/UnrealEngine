@@ -226,8 +226,9 @@ class FVisibleLightHashCS : public FGlobalShader
 	}
 
 	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
+	class FFastClear : SHADER_PERMUTATION_BOOL("FAST_CLEAR");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerPixel1d, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerPixel1d, FFastClear, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -560,8 +561,9 @@ class FMegaLightHairTransmittanceCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMegaLightHairTransmittanceCS)
 	SHADER_USE_PARAMETER_STRUCT(FMegaLightHairTransmittanceCS, FGlobalShader)
 
-		class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
-	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerPixel1d>;
+	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
+	class FFastClear : SHADER_PERMUTATION_BOOL("FAST_CLEAR");
+	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerPixel1d, FFastClear>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
@@ -894,6 +896,7 @@ void FMegaLightsViewContext::Resolve(
 
 		FMegaLightHairTransmittanceCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FMegaLightHairTransmittanceCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
+		PermutationVector.Set<FMegaLightHairTransmittanceCS::FFastClear>(MegaLights::UseFastClear(InputType));
 		auto ComputeShader = View.ShaderMap->GetShader<FMegaLightHairTransmittanceCS>(PermutationVector);
 
 		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DonwnsampledSampleBufferSize, FMegaLightHairTransmittanceCS::GetGroupSize());
@@ -1075,6 +1078,7 @@ void FMegaLightsViewContext::Resolve(
 
 		FVisibleLightHashCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FVisibleLightHashCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
+		PermutationVector.Set<FVisibleLightHashCS::FFastClear>(MegaLights::UseFastClear(InputType));
 		PermutationVector.Set<FVisibleLightHashCS::FDebugMode>(bDebugPass);
 		auto ComputeShader = View.ShaderMap->GetShader<FVisibleLightHashCS>(PermutationVector);
 

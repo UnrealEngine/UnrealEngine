@@ -16,6 +16,8 @@
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
+#ifdef DenoiserTemporalCS
+
 #include "/Engine/Public/DualPixelVectorization.ush"
 
 #if PLATFORM_SUPPORTS_REAL_TYPES
@@ -26,6 +28,7 @@
 #define LIGHTING_TYPE half3x2
 #define LIGHTING_EXTRA_EXPOSURE half(16.0)
 
+Texture2D<uint> MegaLightsTileBitmask;
 Texture2D<half3> ResolvedDiffuseLighting;
 Texture2D<half3> ResolvedSpecularLighting;
 Texture2D<half> ShadingConfidenceTexture;
@@ -172,8 +175,6 @@ void GetNeighborhood(
 	Neighborhood.Extent = half(TemporalNeighborhoodClampScale) * StdDev;
 }
 
-#ifdef DenoiserTemporalCS
-
 /**
  * Temporal accumulation of shaded light samples
  */
@@ -183,6 +184,14 @@ void DenoiserTemporalCS(
 	uint3 GroupThreadId : SV_GroupThreadID,
 	uint3 DispatchThreadId : SV_DispatchThreadID)
 {
+#if FAST_CLEAR
+	uint TileBitmask = MegaLightsTileBitmask[GroupId.xy + View.ViewRectMinAndSize.xy / TILE_SIZE];
+	if (TileBitmask == 0)
+	{
+		return;
+	}
+#endif
+
 	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
 
 	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.55));
@@ -503,3 +512,40 @@ void DenoiserTemporalCS(
 }
 
 #endif // DenoiserTemporalCS
+
+
+#ifdef ClearTemporalAccumulationCS
+
+StructuredBuffer<uint> TileAllocator;
+StructuredBuffer<uint> TileData;
+uint TileDataStride;
+
+RWTexture2D<float3> RWDiffuseLighting;
+RWTexture2D<float3> RWSpecularLighting;
+RWTexture2D<UNORM float> RWNumFramesAccumulated;
+
+/**
+ * Clear some data for empty tiles, which won't be processed by ShadeLightSamplesCS
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void ClearTemporalAccumulationCS(
+	uint3 GroupId : SV_GroupID,
+	uint3 GroupThreadId : SV_GroupThreadID,
+	uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint TileIndex = GroupId.x;
+	if (TileIndex < TileAllocator[TILE_MODE_EMPTY])
+	{
+		uint2 TileCoord = UnpackTile(TileData[TileIndex + TILE_MODE_EMPTY * TileDataStride]);
+		uint2 ScreenCoord = TileCoord * TILE_SIZE + GroupThreadId.xy + View.ViewRectMinAndSize.xy;
+
+		if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
+		{
+			RWDiffuseLighting[ScreenCoord] = INVALID_LIGHTING;
+			RWSpecularLighting[ScreenCoord] = INVALID_LIGHTING;
+			RWNumFramesAccumulated[ScreenCoord] = PackNumFramesAccumulated(/*NumFramesAccumulated*/ 0.0);
+		}
+	}
+}
+
+#endif // ClearTemporalAccumulationCS
