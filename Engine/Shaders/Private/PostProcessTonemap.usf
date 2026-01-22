@@ -73,6 +73,7 @@ float4 ColorScale0;
 float4 ColorScale1;
 
 float SharpenDiv6;
+uint Flags;
 
 float4 VignetteParams0;
 float4 VignetteParams1;
@@ -603,9 +604,10 @@ float4 TonemapCommonPS(
 	}
 	#endif
 
-	#if DIM_ALPHA_CHANNEL
+	if ((Flags & FLAG_ALPHA_CHANNEL) != 0)
+	{
 		OutColor.a = SceneColor.a;
-	#endif
+	}
 
 	return OutColor;
 }

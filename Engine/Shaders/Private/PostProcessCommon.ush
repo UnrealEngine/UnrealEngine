@@ -175,6 +175,10 @@ float3 ComputeVignetteMask(
 	float2 InvSize	= VignetteParams1.zw;
 	float Softness	= VignetteParams2;
 
+#if !USE_ADVANCED_VIGNETTE
+	VignetteType = VIGNETTE_TYPE_COSINE_FOURTH_LAW; // force vignette type
+#endif
+
 	float Weight = 1.0;
 	BRANCH
 	if (Intensity <= 0)
@@ -194,6 +198,7 @@ float3 ComputeVignetteMask(
 		Weight = lerp(1.0, Weight, Intensity);
 	}
 #endif
+#if USE_ADVANCED_VIGNETTE
 	else
 	{
 		float2 Position = InvSize * VignetteCircleSpacePos;
@@ -207,6 +212,7 @@ float3 ComputeVignetteMask(
 		Weight = pow(saturate(1.0 - Distance), Softness);
 		Weight = lerp(1.0, Weight, Intensity);
 	}
+#endif
 
 	return lerp(Color, (float3)1, Weight);
 }
