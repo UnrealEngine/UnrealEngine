@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Extension/AutomatedTestLaunchExtension.h"
+#include "Model/ProjectLauncherModel.h"
 #include "Styling/ProjectLauncherStyle.h"
 
 #define LOCTEXT_NAMESPACE "FAutomatedTestLaunchExtensionInstance"
@@ -9,62 +10,24 @@
 namespace ProjectLauncher
 {
 	FAutomatedTestLaunchExtensionInstance::FAutomatedTestLaunchExtensionInstance( FArgs& InArgs )
-		: FLaunchExtensionInstance(InArgs)
+		: FUATCommandLaunchExtensionInstanceBase(InArgs)
 	{
+		check(UATCommand->AsAutomatedTest().IsValid());
 	}
-
-	void FAutomatedTestLaunchExtensionInstance::InternalInitialize()
-	{
-	}
-
-	void FAutomatedTestLaunchExtensionInstance::OnCustomValidation()
-	{
-		ILauncherProfileAutomatedTestPtr AutomatedTest = GetTest();
-		if (AutomatedTest.IsValid() && AutomatedTest->IsEnabled())
-		{
-			OnValidateProfile();
-		}
-	}
-
-	bool FAutomatedTestLaunchExtensionInstance::ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const
-	{
-		return UATCommand == GetTest();
-	}
-
-
-
-	FLaunchProfileTreeNode& FAutomatedTestLaunchExtensionInstance::AddDefaultHeadingInternal(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText DisplayName, int32 SortOrder) const
-	{
-		ILauncherProfileAutomatedTestPtr AutomatedTest = GetTest();
-		if (AutomatedTest.IsValid())
-		{
-			return ProfileTreeData.FindOrAddHeading(AutomatedTest.ToSharedRef(), true );
-		}
-
-		return FLaunchExtensionInstance::AddDefaultHeadingInternal(ProfileTreeData, DisplayName, SortOrder);
-	}
-
 
 	void FAutomatedTestLaunchExtensionInstance::OnAdded()
 	{
-		bool bIsNew = false;
 		ILauncherProfileAutomatedTestPtr AutomatedTest = GetTest();
-		if (!AutomatedTest.IsValid())
-		{
-			AutomatedTest = GetProfile()->FindOrAddAutomatedTest(*GetTestInternalName());
-			bIsNew = true;
-		}
+
+		// set the defaults, placing automated tests at the end by default
+		FModel::FUATCommandsDetail UATCommandsDetail; 
+		GetModel()->GetUATCommandsDetail(GetProfile(), UATCommandsDetail);
+		AutomatedTest->SetOrder( UATCommandsDetail.MaxOrder + 1 );
+		AutomatedTest->SetDescription( GetExtension()->GetDisplayName().ToString() );
+
 		OnTestAdded(AutomatedTest.ToSharedRef());
 
-		if (bIsNew)
-		{
-			int32 Order = GetTestOrder();
-			AutomatedTest->SetOrder(Order);
-			AutomatedTest->SetDescription( GetExtension()->GetDisplayName().ToString() );
-		}
-
 		BroadcastPropertyChanged();
-
 	}
 
 	void FAutomatedTestLaunchExtensionInstance::OnRemoved()
@@ -73,33 +36,17 @@ namespace ProjectLauncher
 		if (ExistingAutomatedTest.IsValid())
 		{
 			OnTestRemoved(ExistingAutomatedTest.ToSharedRef());
-			GetProfile()->RemoveAutomatedTest(*GetTestInternalName());
+			GetProfile()->RemoveAutomatedTest(ExistingAutomatedTest->GetInternalName());
 		}
 		BroadcastPropertyChanged();
-		RequestFullTreeRebuild(); // @fixme: still needed?
-	}
-
-	bool FAutomatedTestLaunchExtensionInstance::IsTestActive() const
-	{
-		return GetTest() != nullptr;
 	}
 
 	ILauncherProfileAutomatedTestPtr FAutomatedTestLaunchExtensionInstance::GetTest() const
 	{
-		return GetProfile()->GetAutomatedTest(*GetTestInternalName());
+		return UATCommand->AsAutomatedTest();
 	}
 
 
-	bool FAutomatedTestLaunchExtensionInstance::CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine )
-	{
-		if (InAutomatedTest == GetTest())
-		{
-			CustomizeAutomatedTestCommandLine(InOutCommandLine);
-			return true;
-		}
-
-		return false;
-	}
 
 
 
@@ -112,6 +59,12 @@ namespace ProjectLauncher
 	{
 		return FSlateIcon( FProjectLauncherStyle::GetStyleSetName(), "Icons.Task.TestAutomation");
 	}
+
+	ILauncherProfileUATCommandRef FAutomatedTestLaunchExtension::CreateUATCommand(ILauncherProfileRef InProfile, TSharedRef<FModel> InModel) const
+	{
+		return InProfile->FindOrAddAutomatedTest( nullptr, GetInternalName() );
+	}
+
 
 }
 

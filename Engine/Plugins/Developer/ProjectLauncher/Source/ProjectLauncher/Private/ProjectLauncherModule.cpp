@@ -13,6 +13,7 @@
 #include "ProfileTree/ILaunchProfileTreeBuilder.h"
 #include "ProfileTree/BasicProfileTreeBuilder.h"
 #include "ProfileTree/CustomProfileTreeBuilder.h"
+#include "Extension/BuildCookRunLaunchExtension.h"
 #include "Model/ProjectLauncherModel.h"
 
 #define LOCTEXT_NAMESPACE "FProjectLauncherModule"
@@ -41,6 +42,9 @@ public:
 		// register default tree builders
 		RegisterTreeBuilder( MakeShared<ProjectLauncher::FBasicProfileTreeBuilderFactory>() );
 		RegisterTreeBuilder( MakeShared<ProjectLauncher::FCustomProfileTreeBuilderFactory>() );
+
+		// register built-in extensions
+		RegisterExtension( MakeShared<ProjectLauncher::FBuildCookRunLaunchExtension>() );
 
 		// register custom styles & other UI elements
 		FProjectLauncherStyle::Initialize();

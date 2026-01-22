@@ -58,9 +58,16 @@ private:
 	void ApplyCollapsedRecusive( TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const;
 	void ReorderNodes(ProjectLauncher::FLaunchProfileTreeNodePtr SourceNode, ProjectLauncher::FLaunchProfileTreeNodePtr TargetNode, EItemDropZone DropZone);
 
+	enum class EMenuType
+	{
+		ProfileExtensions,
+		BuildCookRunExtensions,
+		UATCommands,
+	};
+	void MakeMenu( FMenuBuilder& MenuBuilder, EMenuType MenuType, ILauncherProfileBuildCookRunPtr BuildCookRun = nullptr );
+
 	void MakeUATCommandSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileUATCommandRef UATCommand );
-	void MakeBuildCookRunExtensionsSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileBuildCookRunRef BuildCookRun ) const;
-	void MakeExtensionMenu( FMenuBuilder& MenuBuilder, TSharedRef<ProjectLauncher::FLaunchExtension> Extension, bool bIncludeBuildCookRunExtensions );
+	void MakeExtensionMenu( FMenuBuilder& MenuBuilder, EMenuType MenuType, TSharedRef<ProjectLauncher::FLaunchExtension> Extension, ILauncherProfileBuildCookRunPtr BuildCookRun = nullptr );
 	TSharedRef<SWidget> MakeUATCommandSubMenuWidget(ILauncherProfileUATCommandRef UATCommand);
 
 	TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> GetExtensionForUATCommand(ILauncherProfileUATCommandRef UATCommand) const;
@@ -70,7 +77,7 @@ private:
 	TSharedPtr<ProjectLauncher::FModel> Model;
 	TSharedPtr<ProjectLauncher::ILaunchProfileTreeBuilder> TreeBuilder;
 	TSharedPtr<SLaunchProfileTreeView> TreeView;
-	TArray<TSharedRef<ProjectLauncher::FLaunchExtension>> PendingExtensionDeletes;
+	TArray<TSharedRef<ProjectLauncher::FLaunchExtensionInstance>> PendingExtensionDeletes;
 
 	float SplitterPos = 0.6f;
 	

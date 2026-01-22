@@ -9,78 +9,54 @@
 namespace ProjectLauncher
 {
 	/**
-	 * Helper base class for an UAT command launch extension
-	 * Creates an item in the extension menu that will toggle the UAT command on and off
-	 * note: It is not necessary for a UAT command launch extension to use this class
+	 * Helper base class for an extension that is tied to a UAT command in the profile
 	 */
-	class FUATCommandLaunchExtensionInstance : public FLaunchExtensionInstance
+	class FUATCommandLaunchExtensionInstanceBase : public FLaunchExtensionInstance
 	{
 	public:
-		UE_API FUATCommandLaunchExtensionInstance( FArgs& InArgs );
+		UE_API FUATCommandLaunchExtensionInstanceBase( FArgs& InArgs );
 
-		/**
-		 * Determine if this UAT Command is currently active
-		 */
-		UE_API bool IsUATCommandActive() const;
-
-
-		UE_API virtual bool ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const override;
-
-	protected:
-		UE_API virtual void OnAdded() override;
-		UE_API virtual void OnRemoved() override;
-
-
-		UE_API bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine ) override;
+		UE_API virtual bool ManagesUATCommand( const ILauncherProfileUATCommandRef& InUATCommand ) const override;
+		UE_API virtual ILauncherProfileUATCommandPtr GetUATCommand() const override;
 		
 		/**
 		 * Advanced hook to allow any advanced modification of the command line when this extension's UAT Command is launched
 		 */
 		virtual void CustomizeUATCommandLine( FString& InOutCommandLine ) {}
 
-		/**
-		 * Hook to allow any modification of the UAT Command & profile once it has been created. At least the UAT Command name should be specified
-		 */
-		virtual void OnUATCommandAdded( ILauncherProfileUATCommandRef UATCommand ) = 0;
+	protected:
+		const ILauncherProfileUATCommandRef UATCommand;
 
-		/**
-		 * Advanced hook to allow any modification of the profile just before the UAT Command is removed
-		 */
-		virtual void OnUATCommandRemoved( ILauncherProfileUATCommandRef UATCommand ) {}
-
-		/**
-		 * Access this extension's UAT Command if it has been created
-		 */
-		UE_API ILauncherProfileUATCommandPtr GetUATCommand() const;
-
-		/**
-		 * Internal name for the UAT command. Must be globally unique, so recommended to include the extension name
-		 */
-		virtual const FString GetUATCommandInternalName() const = 0;
-
-		/**
-		 * Determine the order of this UAT command, negative runs before BuildCookRun, positive runs after
-		 */
-		UE_API virtual int32 GetUATCommandOrder() const { return INT32_MAX; }
-
-		/**
-		 * Internal intitialization function, called immediately after construction - don't call directly
-		 */
-		UE_API virtual void InternalInitialize() override;
-
-	private:
+		UE_API virtual bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine ) override;
 		UE_API virtual void OnCustomValidation() override;
-		virtual int32 GetHeadingSortOrder() const override { return GetUATCommandOrder(); }
-		UE_API virtual FLaunchProfileTreeNode& AddDefaultHeadingInternal(FLaunchProfileTreeData& ProfileTreeData, FText DisplayName, int32 SortOrder) const override;
+		UE_API virtual FLaunchProfileTreeNode& AddDefaultHeading(FLaunchProfileTreeData& ProfileTreeData) const override;
+		UE_API virtual const TCHAR* GetInternalName() const override;
+	};
+
+	/**
+	 * Interface for creating & maintaining UAT command extensions
+	 */
+	class IUATCommandExtensionFactory
+	{
+	public:
+		virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateUATCommandExtensionInstance(ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData) = 0;
+
+	protected:
+		virtual ILauncherProfileUATCommandRef CreateUATCommand(ILauncherProfileRef InProfile, TSharedRef<FModel> InModel) const = 0;
+
 	};
 
 
-
-	class FUATCommandLaunchExtension : public FLaunchExtension
+	class FUATCommandLaunchExtensionBase : public FLaunchExtension, public IUATCommandExtensionFactory
 	{
 	public:
-		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
-		virtual class FUATCommandLaunchExtension* AsUATCommandLaunchExtension() override { return this; }
+		virtual bool IsUATCommandManager() const { return true; }
+		
+		virtual IUATCommandExtensionFactory* AsUATCommandFactory() override { return this; }
+
+	protected:
+		UE_API virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateUATCommandExtensionInstance(ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData) override;
+
 	};
 
 };

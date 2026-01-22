@@ -7,88 +7,34 @@
 
 namespace ProjectLauncher
 {
-	FUATCommandLaunchExtensionInstance::FUATCommandLaunchExtensionInstance( FArgs& InArgs )
+	FUATCommandLaunchExtensionInstanceBase::FUATCommandLaunchExtensionInstanceBase( FArgs& InArgs )
 		: FLaunchExtensionInstance(InArgs)
+		, UATCommand(InArgs.UATCommand.ToSharedRef())
 	{
 	}
 
-	void FUATCommandLaunchExtensionInstance::InternalInitialize()
+	bool FUATCommandLaunchExtensionInstanceBase::ManagesUATCommand( const ILauncherProfileUATCommandRef& InUATCommand ) const
 	{
-		FLaunchExtensionInstance::InternalInitialize();
+		return UATCommand == InUATCommand;
 	}
 
-	void FUATCommandLaunchExtensionInstance::OnCustomValidation()
+	ILauncherProfileUATCommandPtr FUATCommandLaunchExtensionInstanceBase::GetUATCommand() const
 	{
-		ILauncherProfileUATCommandPtr UATCommand = GetUATCommand();
-		if (UATCommand.IsValid() && UATCommand->IsEnabled())
+		return UATCommand;
+	}
+
+	void FUATCommandLaunchExtensionInstanceBase::OnCustomValidation()
+	{
+		if (UATCommand->IsEnabled())
 		{
 			OnValidateProfile();
 		}
 	}
 
-	bool FUATCommandLaunchExtensionInstance::ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const
+
+	bool FUATCommandLaunchExtensionInstanceBase::CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine )
 	{
-		return UATCommand == GetUATCommand();
-	}
-
-
-
-	FLaunchProfileTreeNode& FUATCommandLaunchExtensionInstance::AddDefaultHeadingInternal(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText DisplayName, int32 SortOrder) const
-	{
-		ILauncherProfileUATCommandPtr UATCommand = GetUATCommand();
-		if (UATCommand.IsValid())
-		{
-			return ProfileTreeData.FindOrAddHeading(UATCommand.ToSharedRef(), true );
-		}
-
-		return FLaunchExtensionInstance::AddDefaultHeadingInternal(ProfileTreeData, DisplayName, SortOrder);
-	}
-
-	void FUATCommandLaunchExtensionInstance::OnAdded()
-	{
-		bool bIsNew = false;
-		ILauncherProfileUATCommandPtr UATCommand = GetUATCommand();
-		if (!UATCommand.IsValid())
-		{
-			UATCommand = GetProfile()->FindOrAddUATCommand(*GetUATCommandInternalName());
-			bIsNew = true;
-		}
-		OnUATCommandAdded(UATCommand.ToSharedRef());
-
-		if (bIsNew)
-		{
-			int32 Order = GetUATCommandOrder();
-			UATCommand->SetOrder(Order);
-			UATCommand->SetDescription( GetExtension()->GetDisplayName().ToString() );
-		}
-
-		BroadcastPropertyChanged();
-	}
-	void FUATCommandLaunchExtensionInstance::OnRemoved()
-	{
-		ILauncherProfileUATCommandPtr ExistingUATCommand = GetUATCommand();
-		if (ExistingUATCommand.IsValid())
-		{
-			OnUATCommandRemoved(ExistingUATCommand.ToSharedRef());
-			GetProfile()->RemoveUATCommand(*GetUATCommandInternalName());
-		}
-		BroadcastPropertyChanged();
-	}
-
-	bool FUATCommandLaunchExtensionInstance::IsUATCommandActive() const
-	{
-		return GetUATCommand() != nullptr;
-	}
-
-	ILauncherProfileUATCommandPtr FUATCommandLaunchExtensionInstance::GetUATCommand() const
-	{
-		return GetProfile()->GetUATCommand(*GetUATCommandInternalName());
-	}
-
-
-	bool FUATCommandLaunchExtensionInstance::CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine )
-	{
-		if (InUATCommand == GetUATCommand())
+		if (InUATCommand == UATCommand)
 		{
 			CustomizeUATCommandLine(InOutCommandLine);
 			return true;
@@ -98,13 +44,28 @@ namespace ProjectLauncher
 	}
 
 
-
-
-
-	void FUATCommandLaunchExtension::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
+	FLaunchProfileTreeNode& FUATCommandLaunchExtensionInstanceBase::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const
 	{
-		MenuEntry = FExtensionsMenuEntry::UATCommands;
+		return ProfileTreeData.FindOrAddHeading(UATCommand, true);
 	}
+
+	const TCHAR* FUATCommandLaunchExtensionInstanceBase::GetInternalName() const
+	{
+		return UATCommand->GetInternalName();
+	}
+
+
+
+	TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> FUATCommandLaunchExtensionBase::CreateUATCommandExtensionInstance(ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData)
+	{
+		ILauncherProfileUATCommandRef NewUATCommand = CreateUATCommand(InProfile, InModel);
+		TSharedPtr<FLaunchExtensionInstance> ExtensionInstance = FLaunchExtension::CreateExtensionInstance(AsShared(), InProfile, InModel, InOwnerTreeData, NewUATCommand.ToSharedPtr());
+		ExtensionInstance->OnAdded();
+
+		return ExtensionInstance;
+	}
+
+
 }
 
 #undef LOCTEXT_NAMESPACE

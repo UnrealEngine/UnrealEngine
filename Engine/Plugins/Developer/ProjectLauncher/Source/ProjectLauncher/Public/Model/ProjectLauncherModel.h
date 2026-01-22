@@ -229,9 +229,6 @@ namespace ProjectLauncher
 		/* Apply a content scheme to a profile, setting cook/deploy/packaging options etc */
 		UE_API void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileBuildCookRunRef& BuildCookRun, bool bWantToCook = true, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
 
-		/* Helper to add a BuildCookRun to the given profile with common initialized properties */
-		UE_API ILauncherProfileBuildCookRunRef CreateBuildCookRun( const ILauncherProfileRef& Profile );
-
 		/* Record a new log message from launching */
 		UE_API TSharedPtr<FLaunchLogMessage> AddLogMessage(const FString& InMessage, ELogVerbosity::Type InVerbosity = ELogVerbosity::Log);
 
@@ -304,6 +301,18 @@ namespace ProjectLauncher
 		UE_API TArray<FString> GetAvailableEngineMapNames();
 		UE_API TArray<FString> GetAvailableEngineMapPaths();
 
+		/* Get the current UAT command information for the given profile */
+		struct FUATCommandsDetail
+		{
+			int32 MinOrder = 0;
+			int32 MaxOrder = 0;
+			uint32 NumUATCommands = 0;
+		};
+		UE_API void GetUATCommandsDetail( const ILauncherProfileRef& Profile, FUATCommandsDetail& OutUATCommandsDetail);
+
+		/* Set the defaults for this BuildCookRun */
+		void SetDefaults(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun);
+
 	private:
 		/* Load and save config state */
 		UE_API void LoadConfig();
@@ -324,9 +333,6 @@ namespace ProjectLauncher
 
 		/* Get map paths for a project, caching results */
 		UE_API TArray<FString> GetAndCacheMapPaths(const FString& InOptionalProjectPath, bool bIncludeNonContentDirMaps = false);
-
-		/* Set the defaults for this BuildCookRun */
-		void SetDefaults(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun);
 
 	private:
 		FString ConfigFileName;

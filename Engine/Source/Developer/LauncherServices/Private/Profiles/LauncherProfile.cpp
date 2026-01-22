@@ -14,38 +14,39 @@ const TCHAR* FLauncherProfileAutomatedTest::TypeName = TEXT("AutomatedTest");
 const TCHAR* FLauncherProfileBuildCookRun::TypeName = TEXT("BuildCookRun");
 
 
-ILauncherProfileUATCommandRef FLauncherProfile::CreateUATCommandInternal(const TCHAR* InternalName)
+ILauncherProfileUATCommandRef FLauncherProfile::CreateUATCommandInternal(const TCHAR* InternalName, const TCHAR* UserTypeName)
 {
-	ILauncherProfileUATCommandRef UATCommand = MakeShared<FLauncherProfileUATCommand>(InternalName);
+	ILauncherProfileUATCommandRef UATCommand = MakeShared<FLauncherProfileUATCommand>(InternalName, UserTypeName);
 	return UATCommand;
 }
 
-ILauncherProfileAutomatedTestRef FLauncherProfile::CreateAutomatedTestInternal(const TCHAR* InternalName)
+ILauncherProfileAutomatedTestRef FLauncherProfile::CreateAutomatedTestInternal(const TCHAR* InternalName, const TCHAR* UserTypeName)
 {
-	ILauncherProfileAutomatedTestRef AutomatedTest = MakeShared<FLauncherProfileAutomatedTest>(InternalName);
+	ILauncherProfileAutomatedTestRef AutomatedTest = MakeShared<FLauncherProfileAutomatedTest>(InternalName, UserTypeName);
 	return AutomatedTest;
 }
 
-ILauncherProfileBuildCookRunRef FLauncherProfile::CreateBuildCookRunInternal(const TCHAR* InternalName)
+ILauncherProfileBuildCookRunRef FLauncherProfile::CreateBuildCookRunInternal(const TCHAR* InternalName, const TCHAR* UserTypeName)
 {
-	ILauncherProfileBuildCookRunRef BuildCookRun = MakeShared<FLauncherProfileBuildCookRun>(LauncherProfileManager, this, InternalName);
+	ILauncherProfileBuildCookRunRef BuildCookRun = MakeShared<FLauncherProfileBuildCookRun>(LauncherProfileManager, this, InternalName, UserTypeName);
 	return BuildCookRun;
 
 }
 
 ILauncherProfileUATCommandPtr FLauncherProfile::CreateUATCommandByTypeNameInternal( const TCHAR* TypeName, const TCHAR* InternalName )
 {
+	const TCHAR* UserTypeName = TEXT("");
 	if (FCString::Stricmp(TypeName, FLauncherProfileUATCommand::TypeName) == 0)
 	{
-		return CreateUATCommandInternal(InternalName);
+		return CreateUATCommandInternal(InternalName, UserTypeName);
 	}
 	else if (FCString::Stricmp(TypeName, FLauncherProfileAutomatedTest::TypeName) == 0)
 	{
-		return CreateAutomatedTestInternal(InternalName);
+		return CreateAutomatedTestInternal(InternalName, UserTypeName);
 	}
 	else if (FCString::Stricmp(TypeName, FLauncherProfileBuildCookRun::TypeName) == 0)
 	{
-		return CreateBuildCookRunInternal(InternalName);
+		return CreateBuildCookRunInternal(InternalName, UserTypeName);
 	}
 	else
 	{
@@ -468,7 +469,7 @@ bool FLauncherProfile::Serialize( FArchive& Archive )
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (Archive.IsLoading())
 			{
-				ILauncherProfileAutomatedTestRef AutomatedTest = CreateAutomatedTestInternal();
+				ILauncherProfileAutomatedTestRef AutomatedTest = CreateAutomatedTestInternal(TEXT(""), TEXT(""));
 				AutomatedTest->Serialize(Archive);
 				AutomatedTests.Add(AutomatedTest);
 			}

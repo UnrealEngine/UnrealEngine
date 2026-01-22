@@ -38,6 +38,7 @@ namespace ProjectLauncher
 			TSharedRef<FModel> Model;
 			TSharedRef<FLaunchExtension> Extension;
 			FLaunchProfileTreeData& OwnerTreeData;
+			ILauncherProfileUATCommandPtr UATCommand;
 		};
 
 		UE_API FLaunchExtensionInstance( FArgs& InArgs );
@@ -88,11 +89,6 @@ namespace ProjectLauncher
 		virtual void CustomizeTargetLaunchCommandLine( FString& InOutCommandLine, EBuildTargetType InBuildTargetType ) {};
 
 		/**
-		 * Advanced hook to allow any advanced modification of the command line when an automated test is launched
-		 */
-		virtual bool CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) { return false; }
-
-		/**
 		 * Advanced hook to allow any advanced modification of the command line when a UAT command test is launched
 		 */
 		UE_API virtual bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine );
@@ -115,12 +111,7 @@ namespace ProjectLauncher
 		/**
 		 * Create the default heading for this extension
 		 */
-		UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const;
-
-		/**
-		 * Create the default heading for this extension, with a bespoke display name
-		 */
-		UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText OverrideDisplayName) const;
+		virtual UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const;
 
 		/*
 		 * Populate the custom extension menu for this extension. This menu would typically contain
@@ -172,6 +163,11 @@ namespace ProjectLauncher
 		 * Determine if this launch extension instance manages the given UAT command
 		 */
 		virtual bool ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const { return false; }
+
+		/**
+		 * Get the associated UAT command, if any
+		 */
+		virtual ILauncherProfileUATCommandPtr GetUATCommand() const { return nullptr; }
 
 		/**
 		 * Internal intitialization function, called immediately after construction - don't call directly
@@ -352,14 +348,11 @@ namespace ProjectLauncher
 		*/
 		UE_API void RequestFullTreeRebuild();
 
-	protected:
-		UE_API virtual FLaunchProfileTreeNode& AddDefaultHeadingInternal(FLaunchProfileTreeData& ProfileTreeData, FText DisplayName, int32 SortOrder) const;
-
 	private:
 
 		UE_API virtual void OnCustomValidation();
-		virtual int32 GetHeadingSortOrder() const { return 0; }
 
+		UE_API virtual const TCHAR* GetInternalName() const;
 
 		ILauncherProfileRef Profile;
 		ILauncherProfileRef DefaultProfile;
@@ -413,25 +406,25 @@ namespace ProjectLauncher
 		virtual bool IsCreatedByDefault( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return false; }
 
 		/**
+		 * Whether this extension manages a UAT command
+		 */
+		virtual bool IsUATCommandManager() const { return false; }
+
+		/**
 		 * Whether this extension can be created at this time
 		 */
 		virtual bool CanBeCreated( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return true; }
 
 
 		/**
-		 * Attempt to cast this launch extension to an automated test launch extension
+		 * Attempt to cast this launch extension to an BuildCookRun launch extension (this is an extension for a build cook run UAT command)
 		 */
-		virtual class FAutomatedTestLaunchExtension* AsAutomatedTestLaunchExtension() { return nullptr; }
+		virtual class FBuildCookRunLaunchExtension* AsBuildCookRunLaunchExtension() { return nullptr; }
 
 		/**
-		 * Attempt to cast this launch extension to an UAT command launch extension
+		 * Attempt to cast this launch extension instance to a UAT command factory
 		 */
-		virtual class FUATCommandLaunchExtension* AsUATCommandLaunchExtension() { return nullptr; }
-
-		/**
-		 * Attempt to cast this launch extension to an BuildCookRun launch extension
-		 */
-		virtual class FBuildCookRunCommandExtension* AsBuildCookRunCommandExtension() { return nullptr; }
+		virtual class IUATCommandExtensionFactory* AsUATCommandFactory() { return nullptr; }
 
 		/**
 		 * Instantiate all compatible extensions
@@ -443,9 +436,11 @@ namespace ProjectLauncher
 		 */
 		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData );
 
-		UE_API static TSharedPtr<FLaunchExtensionInstance> CreateExtensionInstance( TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData );
-		UE_API static void DestroyExtensionInstance(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel);
+		UE_API static TSharedPtr<FLaunchExtensionInstance> CreateExtensionInstance( TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData, ILauncherProfileUATCommandPtr InUATCommand = nullptr );
+		UE_API static void DestroyExtensionInstance(TSharedRef<FLaunchExtensionInstance> InExtensionInstance, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel);
+
 		UE_API static TSharedPtr<FLaunchExtensionInstance> GetExtensionInstance(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile);
+		UE_API static TArray<TSharedRef<FLaunchExtensionInstance>> GetExtensionInstances(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile);
 
 		UE_API static TArray<TSharedRef<FLaunchExtension>> GetExtensions();
 

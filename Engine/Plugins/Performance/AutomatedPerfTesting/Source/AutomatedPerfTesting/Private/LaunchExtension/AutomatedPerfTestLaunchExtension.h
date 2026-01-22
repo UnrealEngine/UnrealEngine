@@ -26,11 +26,9 @@ public:
 
 	virtual void OnPropertyChanged() override;
 	virtual void OnTestAdded(ILauncherProfileAutomatedTestRef AutomatedTest) override;
-	virtual const FString GetTestInternalName() const override;
-	virtual int32 GetTestOrder() const override;
 
 	virtual void CustomizeTree(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) override;
-	virtual void CustomizeAutomatedTestCommandLine(FString& InOutCommandLine) override;
+	virtual void CustomizeUATCommandLine(FString& InOutCommandLine) override;
 
 private:
 	void ExportProfileGoScenarios(const FString& Filename);
@@ -51,8 +49,7 @@ private:
 	{
 		const auto IsTestType = [this]()
 		{
-			const bool bEnabled = IsTestActive();
-			return GetTestType() == TestType && bEnabled;
+			return GetTestType() == TestType;
 		};
 
 		ProjectLauncher::FLaunchProfileTreeNode::FCallbacks Callbacks

@@ -72,11 +72,12 @@ public:
 	/**
 	 * Default constructor.
 	 */
-	FLauncherProfileBuildCookRun( ILauncherProfileManagerRef InProfileManager, FLauncherProfile* InProfile, const TCHAR* InInternalName = TEXT("") ) 
+	FLauncherProfileBuildCookRun( ILauncherProfileManagerRef InProfileManager, FLauncherProfile* InProfile, const TCHAR* InInternalName = TEXT(""), const TCHAR* InUserTypeName = TEXT("") ) 
 		: LauncherProfileManager(InProfileManager)		
 		, DefaultLaunchRole(MakeShareable(new FLauncherProfileLaunchRole()))
 		, Profile(InProfile)
 		, InternalName(InInternalName)
+		, UserTypeName(InUserTypeName)
 	{ 
 		SetDefaults();
 		if (Profile)
@@ -679,6 +680,7 @@ public:
 		// ILauncherProfileUATCommand items
 		Writer.WriteValue("Type", TypeName);
 		Writer.WriteValue("InternalName", InternalName);
+		Writer.WriteValue("UserTypeName", UserTypeName);
 		Writer.WriteValue("UATCommand", UATCommand);
 		Writer.WriteValue("UATCommandLine", UATCommandLine);
 		Writer.WriteValue("Enabled", bEnabled);
@@ -855,6 +857,7 @@ public:
 	{
 		PreInnerBuildCookRun=0,
 		Original=1,
+		AddUserTypeName=2,
 		// add new items here
 
 		Final,
@@ -893,7 +896,11 @@ public:
 			Order                 = Object.GetIntegerField(TEXT("Order"));
 			Description           = Object.GetStringField(TEXT("Description"));
 		}
-
+		UserTypeName = InternalName;
+		if (Version >= EVersion::AddUserTypeName)
+		{
+			UserTypeName = Object.GetStringField(TEXT("UserTypeName"));
+		}
 
 		BuildConfiguration = (EBuildConfiguration)((int32)Object.GetNumberField(TEXT("BuildConfiguration")));
 		CookConfiguration = (EBuildConfiguration)((int32)Object.GetNumberField(TEXT("CookConfiguration")));
@@ -1822,6 +1829,16 @@ public:
 		return *InternalName;
 	}
 
+	virtual void SetUserTypeName(const FString& NewUserTypeName) override
+	{
+		UserTypeName = NewUserTypeName;
+	}
+
+	virtual FString GetUserTypeName() const override
+	{
+		return UserTypeName;
+	}
+
 	virtual ILauncherProfileAutomatedTestPtr AsAutomatedTest() override
 	{
 		return nullptr;
@@ -2075,6 +2092,7 @@ private:
 	int32 Order = 0;
 
 	FString InternalName;
+	FString UserTypeName;
 
 	// only for backwards compatibility in FLauncherProfile::Serialize
 	friend class FLauncherProfile;

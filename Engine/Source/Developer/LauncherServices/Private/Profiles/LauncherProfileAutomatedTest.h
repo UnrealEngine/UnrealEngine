@@ -13,8 +13,9 @@ class FLauncherProfileAutomatedTest final : public ILauncherProfileAutomatedTest
 public:
 	static const TCHAR* TypeName;
 
-	FLauncherProfileAutomatedTest( const TCHAR* InInternalName = TEXT("") ) 
+	FLauncherProfileAutomatedTest( const TCHAR* InInternalName = TEXT(""), const TCHAR* InUserTypeName = TEXT("") ) 
 		: InternalName(InInternalName)
+		, UserTypeName(InUserTypeName)
 	{
 	}
 
@@ -87,6 +88,16 @@ public:
 		return Description;
 	}
 
+	virtual void SetUserTypeName(const FString& NewUserTypeName) override
+	{
+		UserTypeName = NewUserTypeName;
+	}
+
+	virtual FString GetUserTypeName() const override
+	{
+		return UserTypeName;
+	}
+
 	virtual ILauncherProfileAutomatedTestPtr AsAutomatedTest() override
 	{
 		return AsShared().ToSharedPtr();
@@ -101,6 +112,7 @@ public:
 	{
 		Original = 0,
 		FirstVersioned = 1,
+		AddUserTypeName = 2,
 		// add new items here
 
 		Final,
@@ -126,18 +138,23 @@ public:
 		UATCommandLine        = Object.GetStringField(TEXT("AdditionalCommandLine"));
 		bEnabled              = Object.GetBoolField(TEXT("Enabled"));
 
-
 		if (Version >= EVersion::FirstVersioned)
 		{
 			Description = Object.GetStringField(TEXT("Description"));
 			Order       = Object.GetIntegerField(TEXT("Order"));
-
 		}
 		else
 		{
 			Object.TryGetNumberField(TEXT("Order"), Order);
 		}
 		Order = FMath::Max(1, Order);
+
+		UserTypeName = InternalName;
+		if (Version >= EVersion::AddUserTypeName)
+		{
+			UserTypeName = Object.GetStringField(TEXT("UserTypeName"));
+		}
+
 		return true;
 	}
 
@@ -153,6 +170,7 @@ public:
 		Writer.WriteValue(TEXT("Enabled"),               bEnabled);
 		Writer.WriteValue(TEXT("Order"),                 Order);
 		Writer.WriteValue(TEXT("Description"),           Description);
+		Writer.WriteValue(TEXT("UserTypeName"),          UserTypeName);
 		Writer.WriteObjectEnd();
 	}
 
@@ -179,6 +197,7 @@ protected:
 	int32 Order = 1; // longer tests should generally have a higher order
 
 	FString InternalName;
+	FString UserTypeName;
 	FString Description = NSLOCTEXT("FLauncherProfileAutomatedTest", "DefaultDescripton", "Automated Test").ToString();
 };
 

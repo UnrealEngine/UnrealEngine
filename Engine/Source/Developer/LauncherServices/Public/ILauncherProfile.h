@@ -1435,8 +1435,9 @@ public:
 
 	/**
 	 * Returns an UAT command by internal name, creating it if it doesn't already exist
+	 * Passing a null internal name will generate a new unique name
 	 */
-	virtual ILauncherProfileUATCommandRef FindOrAddUATCommand( const TCHAR* InternalName ) = 0;
+	virtual ILauncherProfileUATCommandRef FindOrAddUATCommand( const TCHAR* InternalName, const TCHAR* UserTypeName = nullptr ) = 0;
 
 	/**
 	 * Removes an UAT command by internal name
@@ -1472,8 +1473,9 @@ public:
 
 	/** 
 	 * Returns a UAT build cook run command by internal name, creating it if it doesn't already exist
+	 * Passing a null internal name will generate a new unique name
 	 */
-	virtual ILauncherProfileBuildCookRunRef FindOrAddBuildCookRunCommand( const TCHAR* InternalName ) = 0;
+	virtual ILauncherProfileBuildCookRunRef FindOrAddBuildCookRunCommand( const TCHAR* InternalName, const TCHAR* UserTypeName = nullptr ) = 0;
 
 
 
@@ -1490,8 +1492,9 @@ public:
 
 	/**
 	 * Returns an automated test by internal name, creating it if it doesn't already exist
+	 * Passing a null internal name will generate a new unique name
 	 */
-	virtual ILauncherProfileAutomatedTestRef FindOrAddAutomatedTest( const TCHAR* InternalName ) = 0;
+	virtual ILauncherProfileAutomatedTestRef FindOrAddAutomatedTest( const TCHAR* InternalName, const TCHAR* UserTypeName = nullptr ) = 0;
 
 	/**
 	 * Removes an automated test by internal name

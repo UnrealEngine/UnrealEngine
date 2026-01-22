@@ -836,17 +836,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 
-	ILauncherProfileBuildCookRunRef FModel::CreateBuildCookRun( const ILauncherProfileRef& Profile )
-	{
-		ILauncherProfileBuildCookRunRef BuildCookRun = Profile->FindOrAddBuildCookRunCommand(nullptr);
-
-		SetDefaults(Profile, BuildCookRun);
-
-		return BuildCookRun;
-	}
-
-
-
 	void FModel::ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult )
 	{
 		// read build settings
@@ -1190,6 +1179,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TArray<FString> FModel::GetAvailableEngineMapPaths()
 	{
 		return GetAndCacheMapPaths(FString());
+	}
+
+	void FModel::GetUATCommandsDetail( const ILauncherProfileRef& Profile, FUATCommandsDetail& OutUATCommandsDetail)
+	{
+		const TArray<ILauncherProfileUATCommandRef>& UATCommands = Profile->GetUATCommands();
+		OutUATCommandsDetail.NumUATCommands = UATCommands.Num();
+		if (OutUATCommandsDetail.NumUATCommands > 0)
+		{
+			OutUATCommandsDetail.MaxOrder = INT32_MIN;
+			OutUATCommandsDetail.MinOrder = INT32_MAX;
+
+			for (const ILauncherProfileUATCommandRef& UATCommand : UATCommands)
+			{
+				int32 Order = UATCommand->GetOrder();
+
+				OutUATCommandsDetail.MaxOrder = FMath::Max(OutUATCommandsDetail.MaxOrder, Order);
+				OutUATCommandsDetail.MinOrder = FMath::Min(OutUATCommandsDetail.MinOrder, Order);
+			}
+		}
 	}
 
 

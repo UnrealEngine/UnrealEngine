@@ -49,7 +49,6 @@
 
 namespace AutomatedPerfTestConfig
 {
-	constexpr const TCHAR* AutomatedPerfTestInternalName = TEXT("AutomatedPerfTestExtension.PerfTest");
 	constexpr const TCHAR* EnableCSVProfilerConfig = TEXT("EnableCSVProfiler");
 	constexpr const TCHAR* WindowedConfig = TEXT("Windowed");
 	constexpr const TCHAR* IterationsConfig = TEXT("Iterations");
@@ -110,17 +109,6 @@ void FAutomatedPerfTestLaunchExtensionInstance::OnTestAdded(ILauncherProfileAuto
 	const TCHAR* TestNode = GetTestNodeName(GetTestType());
 
 	AutomatedTest->SetTests(TestNode);
-}
-
-int32 FAutomatedPerfTestLaunchExtensionInstance::GetTestOrder() const
-{
-    constexpr int32 DefaultOrder = 1000;
-	return DefaultOrder;
-}
-
-const FString FAutomatedPerfTestLaunchExtensionInstance::GetTestInternalName() const
-{
-	return AutomatedPerfTestInternalName;
 }
 
 void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData)
@@ -200,7 +188,7 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::F
 	AddTestNodeOptions(TreeNode);
 }
 
-void FAutomatedPerfTestLaunchExtensionInstance::CustomizeAutomatedTestCommandLine(FString& InOutCommandLine)
+void FAutomatedPerfTestLaunchExtensionInstance::CustomizeUATCommandLine(FString& InOutCommandLine)
 {
 	// Most of the parameters here are defined and handled in the corresponding 
 	// Gauntlet controller which launches the automated perf test with the required 

@@ -45,10 +45,10 @@ namespace ProjectLauncher
 	{
 		if (Model->CanUseSimplifiedLayout(Profile))
 		{
-			return ProfileTreeData.GetTreeData()->AddHeading(Extension->GetInternalName(), OverrideDisplayName, GetHeadingSortOrder() );
+			return ProfileTreeData.GetTreeData()->AddHeading(Extension->GetInternalName(), OverrideDisplayName, BuildCookRun->GetOrder() );
 		}
 
-		return ProfileTreeData.AddSubHeading(Extension->GetInternalName(), OverrideDisplayName, GetHeadingSortOrder() );
+		return ProfileTreeData.AddSubHeading(Extension->GetInternalName(), OverrideDisplayName, BuildCookRun->GetOrder() );
 	}
 
 
@@ -251,7 +251,6 @@ namespace ProjectLauncher
 			Pair.Value->OnPropertyChanged();
 		}
 	}
-
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -7,6 +7,7 @@
 #include "Styling/ProjectLauncherStyle.h"
 #include "Extension/LaunchExtension.h"
 #include "Extension/BuildCookRunCommandExtension.h"
+#include "Extension/UATCommandLaunchExtension.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SlateOptMacros.h"
@@ -929,9 +930,14 @@ void SCustomLaunchCustomProfileEditor::ApplyCollapsedRecusive( TSet<FString>& Co
 }
 
 
-TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
+void SCustomLaunchCustomProfileEditor::MakeMenu( FMenuBuilder& MenuBuilder, EMenuType MenuType, ILauncherProfileBuildCookRunPtr BuildCookRun )
 {
 	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
+
+	if (Model->CanUseSimplifiedLayout(CurrentProfile.ToSharedRef()) && !BuildCookRun.IsValid())
+	{
+		BuildCookRun = CurrentProfile->GetFirstBuildCookRun();
+	}
 
 	// ...build extension submenu structure...
 
@@ -961,12 +967,12 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 			continue;
 		}
 
-		// don't show additional UAT commands or automated tests in the Extensions menu - save them for the Tasks menu
-		if (Extension->AsUATCommandLaunchExtension() || Extension->AsAutomatedTestLaunchExtension())
+		// filter based on menu type (this prevents empty submenus)
+		bool bIsUATCommand = Extension->IsUATCommandManager();
+		if (bIsUATCommand != (MenuType == EMenuType::UATCommands))
 		{
 			continue;
 		}
-
 
 		// get section
 		FString SectionName = ExtensionMenuEntry.SectionName;
@@ -1012,13 +1018,6 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 
 	// ...construct the extensions menu...
 
-	const bool bShouldCloseWindowAfterMenuSelection = true;
-	const bool bCloseSelfOnly = false;
-	const bool bSearchable = false;
-	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
-	
-
-	bool bIncludeBuildCookRunExtensions = Model->CanUseSimplifiedLayout(CurrentProfile.ToSharedRef());
 	for (const auto& SectionItr : Sections)
 	{
 		// start the section
@@ -1027,22 +1026,24 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 		// add all extensions
 		for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : SectionItr.Value.Extensions)
 		{
-			MakeExtensionMenu(MenuBuilder, Extension, bIncludeBuildCookRunExtensions);
+			MakeExtensionMenu(MenuBuilder, MenuType, Extension, BuildCookRun);
 		}
 
 		// add all submenus
 		for (const auto& SubMenuItr : SectionItr.Value.SubMenus)
 		{
-			auto MakeExtensionSubMenu = [this, bIncludeBuildCookRunExtensions](FMenuBuilder& MenuBuilder, TSharedPtr<FExtensionMenuSubMenu> SubMenu)
+			auto MakeExtensionSubMenu = [this, MenuType, BuildCookRun](FMenuBuilder& MenuBuilder, TSharedPtr<FExtensionMenuSubMenu> SubMenu)
 			{
-				MenuBuilder.SetSearchable(bSearchable);
+				MenuBuilder.SetSearchable(false);
 				for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : SubMenu->Extensions)
 				{
-					MakeExtensionMenu(MenuBuilder, Extension, bIncludeBuildCookRunExtensions);
+					MakeExtensionMenu(MenuBuilder, MenuType, Extension, BuildCookRun);
 				}
 			};
 
 			const bool bInOpenSubMenuOnClick = false;
+			const bool bShouldCloseWindowAfterMenuSelection = true;
+
 			MenuBuilder.AddSubMenu(
 				SubMenuItr.Value->DisplayName,
 				FText::GetEmpty(),
@@ -1057,21 +1058,38 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 		MenuBuilder.EndSection();
 	}
 
-	return MenuBuilder.MakeWidget();
 }
 
-void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuilder, TSharedRef<ProjectLauncher::FLaunchExtension> Extension, bool bIncludeBuildCookRunExtensions )
+void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuilder, EMenuType MenuType, TSharedRef<ProjectLauncher::FLaunchExtension> Extension, ILauncherProfileBuildCookRunPtr BuildCookRun )
 {
 	TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance = ProjectLauncher::FLaunchExtension::GetExtensionInstance(Extension, CurrentProfile.ToSharedRef());
 
-	if (!Extension->IsAlwaysCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()))
+	if (MenuType == EMenuType::UATCommands && Extension->IsUATCommandManager() && Extension->CanBeCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()) )
+	{
+		MenuBuilder.AddMenuEntry(
+			FText::Format(LOCTEXT("NewUATCmdLabel", "Add New {0}"), Extension->GetDisplayName()),
+			FText::GetEmpty(),
+			FSlateIcon(Extension->GetIcon()),
+			FUIAction(
+				FExecuteAction::CreateLambda( [this, Extension]()
+				{
+					TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> Instance = Extension->AsUATCommandFactory()->CreateUATCommandExtensionInstance(CurrentProfile.ToSharedRef(), Model.ToSharedRef(), TreeBuilder->GetProfileTree().Get());
+					if (Instance.IsValid())
+					{
+						TreeBuilder->GetProfileTree()->RequestFullTreeRebuild();
+					}
+				})
+			),
+			NAME_None);
+	}
+	else if (MenuType == EMenuType::ProfileExtensions && !Extension->IsUATCommandManager() && !Extension->IsAlwaysCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()))
 	{
 		auto OnToggleExtension = [this, Extension, ExtensionInstance]()
 		{
 			if (ExtensionInstance.IsValid())
 			{
 				// defer the delete until the next tick
-				PendingExtensionDeletes.AddUnique(Extension);
+				PendingExtensionDeletes.AddUnique(ExtensionInstance.ToSharedRef());
 			}
 			else
 			{
@@ -1128,76 +1146,54 @@ void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuil
 
 	if (ExtensionInstance)
 	{
-		if (bIncludeBuildCookRunExtensions && CurrentProfile->GetFirstBuildCookRun().IsValid())
+		if (BuildCookRun.IsValid())
 		{
 			if (ProjectLauncher::IBuildCookRunExtensionFactory* BuildCookRunFactory = ExtensionInstance->AsBuildCookRunFactory())
 			{
-				BuildCookRunFactory->CustomizeBuildCookRunExtensionMenu(MenuBuilder, CurrentProfile->GetFirstBuildCookRun().ToSharedRef());
+				BuildCookRunFactory->CustomizeBuildCookRunExtensionMenu(MenuBuilder, BuildCookRun.ToSharedRef());
 			}
 		}
 
-		ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+		if (MenuType == EMenuType::ProfileExtensions)
+		{
+			ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+		}
 	}
 
-	Extension->MakeCustomExtensionSubmenu(MenuBuilder, CurrentProfile.ToSharedRef(), Model.ToSharedRef());
+	if (MenuType == EMenuType::ProfileExtensions)
+	{
+		Extension->MakeCustomExtensionSubmenu(MenuBuilder, CurrentProfile.ToSharedRef(), Model.ToSharedRef());
+	}
 };
 
 
 
 
 
+TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
+{
+	// ...construct the extensions menu...
+
+	const bool bShouldCloseWindowAfterMenuSelection = true;
+	const bool bCloseSelfOnly = false;
+	const bool bSearchable = false;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
+
+	MakeMenu(MenuBuilder, EMenuType::ProfileExtensions);
+
+	return MenuBuilder.MakeWidget();
+}
+
 
 TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeCommandsMenu()
 {
-	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
-
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	const bool bCloseSelfOnly = true;
 	const bool bSearchable = false;
 	const bool bInOpenSubMenuOnClick = false;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
 
-	// cannot add new BuildCookRuns to the basic launch profile
-	if (!Model->IsBasicLaunchProfile(CurrentProfile))
-	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("NewBuildCookRunCmdLabel", "Add New Build, Cook & Run"),
-			FText::GetEmpty(),
-			FSlateIcon(FProjectLauncherStyle::GetStyleSetName(), "Icons.Task.Launch"),
-			FUIAction(
-				FExecuteAction::CreateLambda( [this, TreeData]()
-				{
-					ILauncherProfileBuildCookRunRef NewBuildCookRun = TreeData->Model->CreateBuildCookRun(CurrentProfile.ToSharedRef());
-					NewBuildCookRun->SetDescription(TEXT("New Task (Build, Cook & Run)"));
-					
-					TreeData->RequestFullTreeRebuild();
-				})
-			),
-			NAME_None);
-	}
-
-	// enumerate extensions & automated tests & add them here too. 
-	// @todo: honor FExtensionsMenuEntry structure here
-	// @todo: UAT commands and AutomatedTests should also be add/remove like BuildCookRun
-	MenuBuilder.BeginSection(NAME_None, LOCTEXT("UATCommandsGroup", "Add Build Tasks"));
-	for (const TSharedPtr<ProjectLauncher::FLaunchExtension> Extension : ProjectLauncher::FLaunchExtension::GetExtensions())
-	{
-		if (Extension->AsUATCommandLaunchExtension() != nullptr)
-		{
-			MakeExtensionMenu(MenuBuilder, Extension.ToSharedRef(), false);
-		}
-	}
-	MenuBuilder.EndSection();
-
-	MenuBuilder.BeginSection(NAME_None, LOCTEXT("AutomatedTestsGroup", "Add Automated Tests"));
-	for (const TSharedPtr<ProjectLauncher::FLaunchExtension> Extension : ProjectLauncher::FLaunchExtension::GetExtensions())
-	{
-		if (Extension->AsAutomatedTestLaunchExtension() != nullptr)
-		{
-			MakeExtensionMenu(MenuBuilder, Extension.ToSharedRef(), false);
-		}
-	}
-	MenuBuilder.EndSection();
+	MakeMenu( MenuBuilder, EMenuType::UATCommands );
 
 	return MenuBuilder.MakeWidget();
 }
@@ -1255,7 +1251,7 @@ void SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenu( FMenuBuilder& Menu
 					if (ExtensionInstance.IsValid())
 					{
 						// defer the delete until the next tick
-						PendingExtensionDeletes.AddUnique(ExtensionInstance->GetExtension());
+						PendingExtensionDeletes.AddUnique(ExtensionInstance.ToSharedRef());
 					}
 					else
 					{
@@ -1271,25 +1267,9 @@ void SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenu( FMenuBuilder& Menu
 	ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun();
 	if (BuildCookRun.IsValid())
 	{
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("ExtensionsGroupLabel", "Extensions"));
-		MakeBuildCookRunExtensionsSubMenu(MenuBuilder, BuildCookRun.ToSharedRef());
-		MenuBuilder.EndSection();
+		MakeMenu(MenuBuilder, EMenuType::BuildCookRunExtensions, BuildCookRun);
 	}
 }
-
-void SCustomLaunchCustomProfileEditor::MakeBuildCookRunExtensionsSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileBuildCookRunRef BuildCookRun ) const
-{
-	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
-
-	for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
-	{
-		if (ProjectLauncher::IBuildCookRunExtensionFactory* BuildCookRunFactory = ExtensionInstance->AsBuildCookRunFactory())
-		{
-			BuildCookRunFactory->CustomizeBuildCookRunExtensionMenu(MenuBuilder, BuildCookRun);
-		}
-	}
-}
-
 
 TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenuWidget(ILauncherProfileUATCommandRef UATCommand)
 {
@@ -1367,9 +1347,9 @@ void SCustomLaunchCustomProfileEditor::Tick(const FGeometry& AllottedGeometry, c
 			ExecuteOnGameThread(UE_SOURCE_LOCATION,[this, PendingDeletes = MoveTemp(PendingExtensionDeletes)]()
 			{
 				bool bProfileDirty = false;
-				for (const TSharedRef<ProjectLauncher::FLaunchExtension>& Extension : PendingDeletes)
+				for (const TSharedRef<ProjectLauncher::FLaunchExtensionInstance>& ExtensionInstance : PendingDeletes)
 				{
-					ProjectLauncher::FLaunchExtension::DestroyExtensionInstance(Extension, CurrentProfile.ToSharedRef(), Model.ToSharedRef());
+					ProjectLauncher::FLaunchExtension::DestroyExtensionInstance(ExtensionInstance, CurrentProfile.ToSharedRef(), Model.ToSharedRef());
 					bProfileDirty = true;
 				}
 

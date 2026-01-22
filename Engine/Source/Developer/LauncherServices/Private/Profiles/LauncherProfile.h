@@ -1557,7 +1557,7 @@ public:
 				{
 					for (TSharedPtr<FJsonValue> Value : *Values)
 					{
-						ILauncherProfileUATCommandRef UATCommand = CreateAutomatedTestInternal();
+						ILauncherProfileUATCommandRef UATCommand = CreateAutomatedTestInternal(TEXT(""), TEXT(""));
 						if (UATCommand->Load((*Value->AsObject().Get())))
 						{
 							AddUATCommandInternal(UATCommand);
@@ -1586,7 +1586,7 @@ public:
 					const FJsonObject& JsonObject = *Value->AsObject().Get();
 					FString UATCommandType = JsonObject.GetStringField(TEXT("Type"));
 
-					ILauncherProfileUATCommandPtr UATCommand = CreateUATCommandByTypeNameInternal(*UATCommandType);
+					ILauncherProfileUATCommandPtr UATCommand = CreateUATCommandByTypeNameInternal(*UATCommandType, TEXT(""));
 					if (!UATCommand.IsValid())
 					{
 						UE_LOG(LogLauncherProfile, Error, TEXT("unknown UAT command type: %s"), *UATCommandType);
@@ -1674,7 +1674,7 @@ public:
 
 		UATCommands.Reset();
 		UATCommandValidation.Reset();
-		FirstBuildCookRun = CreateBuildCookRunInternal(TEXT("FirstBuildCookRun"));
+		FirstBuildCookRun = CreateBuildCookRunInternal(TEXT("FirstBuildCookRun"), TEXT(""));
 		AddUATCommandInternal(FirstBuildCookRun.ToSharedRef());
 		FirstBuildCookRun->SetDeployedDeviceGroup(LauncherProfileManager->AddNewDeviceGroup());
 
@@ -2261,12 +2261,20 @@ public:
 		return UATCommand ? UATCommand->AsAutomatedTest() : nullptr;
 	}
 
-	virtual ILauncherProfileAutomatedTestRef FindOrAddAutomatedTest( const TCHAR* InternalName ) override
+	virtual ILauncherProfileAutomatedTestRef FindOrAddAutomatedTest( const TCHAR* InternalName, const TCHAR* UserTypeName ) override
 	{
+		// if no name has been given, autogenerate one
+		FString UniqueName;
+		if (InternalName == nullptr)
+		{
+			UniqueName = GetUniqueUATCommandName( UserTypeName ? UserTypeName : TEXT("CustomAutomatedTest"));
+			InternalName = UniqueName.GetCharArray().GetData();
+		}
+
 		ILauncherProfileAutomatedTestPtr AutomatedTest = GetAutomatedTest(InternalName);
 		if (AutomatedTest == nullptr)
 		{
-			AutomatedTest = CreateAutomatedTestInternal(InternalName);
+			AutomatedTest = CreateAutomatedTestInternal(InternalName, UserTypeName);
 			AddUATCommandInternal(AutomatedTest.ToSharedRef());
 			UATCommandAdded.Broadcast(AutomatedTest.ToSharedRef());
 		}
@@ -2323,13 +2331,13 @@ public:
 		return UATCommand ? UATCommand->AsBuildCookRun() : nullptr;
 	}
 
-	virtual ILauncherProfileBuildCookRunRef FindOrAddBuildCookRunCommand( const TCHAR* InternalName ) override
+	virtual ILauncherProfileBuildCookRunRef FindOrAddBuildCookRunCommand( const TCHAR* InternalName, const TCHAR* UserTypeName ) override
 	{
 		// if no name has been given, autogenerate one
 		FString UniqueName;
 		if (InternalName == nullptr)
 		{
-			UniqueName = GetUniqueUATCommandName(TEXT("CustomBuildCookRun"));
+			UniqueName = GetUniqueUATCommandName(UserTypeName ? UserTypeName : TEXT("CustomBuildCookRun"));
 			InternalName = UniqueName.GetCharArray().GetData();
 		}
 
@@ -2337,7 +2345,7 @@ public:
 		ILauncherProfileBuildCookRunPtr BuildCookRun = GetBuildCookRunCommand(InternalName);
 		if (BuildCookRun == nullptr)
 		{
-			BuildCookRun = CreateBuildCookRunInternal(InternalName);
+			BuildCookRun = CreateBuildCookRunInternal(InternalName, UserTypeName);
 			BuildCookRun->SetDeployedDeviceGroup(LauncherProfileManager->AddNewDeviceGroup());
 
 			if (!FirstBuildCookRun.IsValid())
@@ -2370,12 +2378,20 @@ public:
 
 	}
 
-	virtual ILauncherProfileUATCommandRef FindOrAddUATCommand( const TCHAR* InternalName ) override
+	virtual ILauncherProfileUATCommandRef FindOrAddUATCommand( const TCHAR* InternalName, const TCHAR* UserTypeName ) override
 	{
+		// if no name has been given, autogenerate one
+		FString UniqueName;
+		if (InternalName == nullptr)
+		{
+			UniqueName = GetUniqueUATCommandName( UserTypeName ? UserTypeName : TEXT("CustomUATCommand"));
+			InternalName = UniqueName.GetCharArray().GetData();
+		}
+
 		ILauncherProfileUATCommandPtr UATCommand = GetUATCommand(InternalName);
 		if (UATCommand == nullptr)
 		{
-			UATCommand = CreateUATCommandInternal(InternalName);
+			UATCommand = CreateUATCommandInternal(InternalName, UserTypeName);
 
 			AddUATCommandInternal(UATCommand.ToSharedRef());
 			UATCommandAdded.Broadcast(UATCommand.ToSharedRef());
@@ -2952,10 +2968,10 @@ private:
 	}
 
 
-	ILauncherProfileUATCommandRef CreateUATCommandInternal( const TCHAR* InternalName = nullptr );
-	ILauncherProfileAutomatedTestRef CreateAutomatedTestInternal( const TCHAR* InternalName = nullptr );
-	ILauncherProfileBuildCookRunRef CreateBuildCookRunInternal( const TCHAR* InternalName = nullptr );
-	ILauncherProfileUATCommandPtr CreateUATCommandByTypeNameInternal( const TCHAR* TypeName, const TCHAR* InternalName = nullptr );
+	ILauncherProfileUATCommandRef CreateUATCommandInternal( const TCHAR* InternalName, const TCHAR* UserTypeName );
+	ILauncherProfileAutomatedTestRef CreateAutomatedTestInternal( const TCHAR* InternalName, const TCHAR* UserTypeName );
+	ILauncherProfileBuildCookRunRef CreateBuildCookRunInternal( const TCHAR* InternalName, const TCHAR* UserTypeName );
+	ILauncherProfileUATCommandPtr CreateUATCommandByTypeNameInternal( const TCHAR* TypeName, const TCHAR* InternalName );
 	ILauncherProfileBuildCookRunPtr LoadBuildCookRunInternal(const FJsonObject& Object, int32 Version);
 
 	void AddUATCommandInternal( const ILauncherProfileUATCommandRef& UATCommand )

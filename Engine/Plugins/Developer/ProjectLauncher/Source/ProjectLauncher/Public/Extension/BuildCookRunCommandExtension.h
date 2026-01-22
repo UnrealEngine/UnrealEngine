@@ -99,7 +99,6 @@ namespace ProjectLauncher
 
 	private:
 		void OnUATCommandValidation( ILauncherProfileUATCommandRef UATCommand );
-		virtual int32 GetHeadingSortOrder() const { return 0; }
 
 		ILauncherProfileRef Profile;
 		ILauncherProfileBuildCookRunRef BuildCookRun;
@@ -206,7 +205,6 @@ namespace ProjectLauncher
 	{
 	public:
 		virtual bool IsAlwaysCreated( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const override { return true; }
-		virtual class FBuildCookRunCommandExtension* AsBuildCookRunCommandExtension() override { return this; }
 	};
 
 

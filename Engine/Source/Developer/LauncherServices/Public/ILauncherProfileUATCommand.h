@@ -35,6 +35,9 @@ public:
 	virtual void SetDescription(const FString& NewDescription) = 0;
 	virtual FString GetDescription() const = 0;
 
+	virtual void SetUserTypeName(const FString& NewUserTypeName) = 0;
+	virtual FString GetUserTypeName() const = 0;
+
 	virtual bool Load(const FJsonObject& Object) = 0;
 	virtual void Save(TJsonWriter<>& Writer) = 0;
 
