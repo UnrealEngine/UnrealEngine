@@ -38,6 +38,7 @@ extern int32 ChaosNumContactIterationsOverride;
 namespace Chaos
 {
 extern CHAOS_API int32 ForceNoCollisionIntoSQ;
+extern CHAOS_API bool bSafeDisconnectConstraints;
 
 struct FBroadPhaseConfig
 {
@@ -677,6 +678,19 @@ public:
 		for (FGeometryParticleHandle* ParticleHandle : RemovedParticles)
 		{
 			RemoveConstraintsFromConstraintGraph(ParticleHandle->ParticleConstraints());
+
+			if (bSafeDisconnectConstraints)
+			{
+				for(int32 Index = 0; Index < ParticleHandle->ParticleCollisions().Num(); Index++)
+				{
+					FParticlePairMidPhase* MidPhase = ParticleHandle->ParticleCollisions().GetMidPhase(Index);
+					MidPhase->VisitCollisions([this](FPBDCollisionConstraint& Constraint)
+					{
+						RemoveConstraintsFromConstraintGraph({Constraint.GetConstraintHandle()});
+						return ECollisionVisitorResult::Continue;
+					}, ECollisionVisitorFlags::VisitAllCurrentAndExpired);
+				}
+			}
 		}
 
 		for (FPBDConstraintContainer* Container : ConstraintContainers)
