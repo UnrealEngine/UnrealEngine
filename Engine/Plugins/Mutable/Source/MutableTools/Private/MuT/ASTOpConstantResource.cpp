@@ -528,7 +528,7 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	FImageDesc ASTOpConstantResource::GetImageDesc(bool, class FGetImageDescContext*) const
+	FImageDesc ASTOpConstantResource::GetImageDesc(bool, class FGetImageDescContext* Context) const
 	{
 		FImageDesc Result;
 
@@ -545,9 +545,13 @@ namespace UE::Mutable::Private
 		}
 		else if (Type == EOpType::MI_CONSTANT)
 		{
-			if (TMap<FParameterKey, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
+			if (Context)
 			{
-				Result = Iterator.Value()->GetImageDesc();
+				if (const ASTChild* Image = ImageOperations.Find(Context->ParameterKey))
+				{
+					check(Image->Child);
+					Result = Image->Child->GetImageDesc();
+				}
 			}
 		}
 		else
