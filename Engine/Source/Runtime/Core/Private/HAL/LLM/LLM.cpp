@@ -5711,10 +5711,24 @@ void FLLMTracker::FetchAndClearTagSizes_UpdateGroupAllocs(FAllocationGroup& Allo
 		PruningLevel);
 	if (Size != 0)
 	{
-		for (const FTagData* TagData : AllocationGroup.GetActiveTags())
+		// AllocationGroup sizes are accumulated upwards into parent AllocationGroups, where a parent
+		// AllocationGroup is the AllocationGroup with all tags the same except for Systems tag which has
+		// been replaced with its parent. When copying sizes from AllocationGroup to Tag, for all the
+		// other non-hierarchical tags, we need to only copy the sizes from the topmost parent, to avoid
+		// counting multiple times the size from a child AllocationGroup that has been added to all of
+		// its ancestor group's sizes.
+		const FActiveTags& ActiveTags = AllocationGroup.GetActiveTags();
+		int32 NumActiveTags = ActiveTags.Num();
+		const FTagData* SystemsTag = ActiveTags.GetSystemsTagData();
+		LLMCheck(SystemsTag == ActiveTags[0]);
+		TagSizes.FindOrAdd(SystemsTag).Size += Size;
+		if (SystemsTag->GetParent() == nullptr)
 		{
-			FTrackerTagSizeData& TrackerInfo = TagSizes.FindOrAdd(TagData);
-			TrackerInfo.Size += Size;
+			for (int32 TagIndex = 1; TagIndex < NumActiveTags; ++TagIndex)
+			{
+				const FTagData* NonHierarchicalTag = ActiveTags[TagIndex];
+				TagSizes.FindOrAdd(NonHierarchicalTag).Size += Size;
+			}
 		}
 	}
 
