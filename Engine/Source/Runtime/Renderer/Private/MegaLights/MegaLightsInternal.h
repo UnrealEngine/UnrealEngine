@@ -476,6 +476,8 @@ private:
 
 	FRDGTextureRef ResolvedDiffuseLighting = nullptr;
 	FRDGTextureRef ResolvedSpecularLighting = nullptr;
+	FRDGTextureRef TempDiffuseSnapshot = nullptr;
+	FRDGTextureRef TempSpecularSnapshot = nullptr;
 	FRDGTextureRef ShadingConfidence = nullptr;
 	FRDGTextureRef VolumeResolvedLighting = nullptr;
 	FRDGBufferRef VisibleLightHash = nullptr;

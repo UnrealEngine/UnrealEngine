@@ -57,6 +57,14 @@ static TAutoConsoleVariable<float> CVarMegaLightsLightIndexScalarizationThreshol
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+// Parameter struct for Copy Pass of resource snapshots
+BEGIN_SHADER_PARAMETER_STRUCT(FManualDebugCopyParameters, )
+	RDG_TEXTURE_ACCESS(InputDiffuse,  ERHIAccess::CopySrc)
+	RDG_TEXTURE_ACCESS(InputSpecular, ERHIAccess::CopySrc)
+	RDG_TEXTURE_ACCESS(OutputDiffuse, ERHIAccess::CopyDest)
+	RDG_TEXTURE_ACCESS(OutputSpecular, ERHIAccess::CopyDest)
+END_SHADER_PARAMETER_STRUCT()
+
 class FShadeLightSamplesCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FShadeLightSamplesCS)
@@ -908,6 +916,17 @@ void FMegaLightsViewContext::Resolve(
 			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("MegaLights.ResolvedSpecularLighting"));
 
+		if (bReferenceMode)
+		{
+			TempDiffuseSnapshot = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable),
+				TEXT("MegaLights.Reference.DiffuseSnapshot"));
+
+			TempSpecularSnapshot = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable),
+				TEXT("MegaLights.Reference.SpecularSnapshot"));
+		}
+
 		ShadingConfidence = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedConfidenceDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("MegaLights.ShadingConfidence"));
@@ -1012,6 +1031,35 @@ void FMegaLightsViewContext::Resolve(
 					TileIndirectArgs,
 					ShadingTileType * sizeof(FRHIDispatchIndirectParameters));
 			}
+		}
+		
+		if (bReferenceMode)
+		{
+			// Copies the current diffuse and specular lighting textures into temporaries marked with reference pass index
+			// This allows for easy reference of these resources (at specific pass indices) from tools like DumpGPU
+			auto* PassParameters = GraphBuilder.AllocParameters<FManualDebugCopyParameters>();
+			PassParameters->InputDiffuse = ResolvedDiffuseLighting;
+			PassParameters->InputSpecular = ResolvedSpecularLighting;
+			PassParameters->OutputDiffuse = TempDiffuseSnapshot;
+			PassParameters->OutputSpecular = TempSpecularSnapshot;
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("ManualSnapshotCopy Pass:%d", ShadingPassIndex),
+				PassParameters,
+				ERDGPassFlags::Copy,
+				[PassParameters](FRHICommandList& RHICmdList)
+				{
+					RHICmdList.CopyTexture(
+						PassParameters->InputDiffuse->GetRHI(),
+						PassParameters->OutputDiffuse->GetRHI(),
+						FRHICopyTextureInfo());
+
+					RHICmdList.CopyTexture(
+						PassParameters->InputSpecular->GetRHI(),
+						PassParameters->OutputSpecular->GetRHI(),
+						FRHICopyTextureInfo());
+				}
+			);
 		}
 	}
 
