@@ -616,7 +616,7 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 			// if the state is SimulatedOnly we want to skip sending this tag removal to the owner
 			if (CVarGESimOnlyTags.GetValueOnAnyThread() && Removals[idx].ReplicationState == EGameplayTagReplicationState::SimulatedTagOnly && bIsOwner)
 			{
-				Removals.RemoveAtSwap(idx, false);
+				Removals.RemoveAtSwap(idx, EAllowShrinking::No);
 				--idx;
 			}
 		}
