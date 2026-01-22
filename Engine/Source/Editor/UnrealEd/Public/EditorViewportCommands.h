@@ -10,6 +10,8 @@
 #include "Styling/AppStyle.h"
 #include "Engine/TextureStreamingTypes.h"
 
+class FEditorViewportClient;
+class FMenuBuilder;
 class FUICommandList;
 
 UE_DECLARE_TCOMMANDS(class FEditorViewportCommands, UNREALED_API)
@@ -108,10 +110,7 @@ public:
 	/** Changes the viewport to material texture scale accuracy mode */
 	TSharedPtr< FUICommandInfo > TexStreamAccMaterialTextureScaleMode;
 	TSharedPtr< FUICommandInfo > TexStreamAccMaterialTextureScaleAll; // Similar as TexStreamAccMaterialTextureScaleMode, but used in the view mode options menu.
-	TSharedPtr< FUICommandInfo > TexStreamAccMaterialTextureScaleSingle[TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL];
-
 	TSharedPtr< FUICommandInfo > RequiredTextureResolutionMode;
-	TSharedPtr< FUICommandInfo > RequiredTextureResolutionSingle[TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL];
 
 	/** Changes the viewport to stationary light overlap mode */
 	TSharedPtr< FUICommandInfo > StationaryLightOverlapMode;
@@ -313,4 +312,24 @@ UNREALED_API FText GetViewModeOptionsMenuLabel(EViewModeIndex ViewModeIndex);
 
  * @return	The widget containing the viewmode options.
  */
+UE_DEPRECATED(5.8, "Use UE::UnrealEd::BuildViewModeOptionsMenu instead.")
 UNREALED_API TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandList, EViewModeIndex ViewModeIndex, ERHIFeatureLevel::Type FeatureLevel, TMap<int32, FName>& ParamNameMap);
+
+namespace UE::UnrealEd
+{
+	struct FViewModeOptionsArgs
+	{
+		EViewModeIndex ViewModeIndex;
+		ERHIFeatureLevel::Type FeatureLevel;
+		TMap<int32, FName>& ParamNameMap;
+		TSharedPtr<FEditorViewportClient> ViewportClient;
+	};
+
+	/**
+	 * Build the viewmode otions menu.
+	 * 
+	 * @param FMenuBuilder The menu builder to create the menu
+	 * @param FViewModeArgs The parameters to customize the view mode menu
+	 */
+	UNREALED_API void BuildViewModeOptionsMenu(FMenuBuilder& InMenuBuilder, const FViewModeOptionsArgs& InArgs);
+}

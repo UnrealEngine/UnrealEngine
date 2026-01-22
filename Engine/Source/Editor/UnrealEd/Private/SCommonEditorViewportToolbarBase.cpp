@@ -610,9 +610,19 @@ TSharedRef<SWidget> SCommonEditorViewportToolbarBase::GenerateViewModeOptionsMen
 {
 	GetInfoProvider().OnFloatingButtonClicked();
 	TSharedRef<SEditorViewport> ViewportRef = GetInfoProvider().GetViewportWidget();
-	FEditorViewportClient& ViewClient = GetViewportClient();
-	const UWorld* World = ViewClient.GetWorld();
-	return BuildViewModeOptionsMenu(ViewportRef->GetCommandList(), ViewClient.GetViewMode(), World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel, ViewClient.GetViewModeParamNameMap());
+	TSharedRef<FEditorViewportClient> ViewClient = GetInfoProvider().GetViewportWidget()->GetViewportClient().ToSharedRef();
+	const UWorld* World = ViewClient->GetWorld();
+	
+	FMenuBuilder MenuBuilder( true, ViewportRef->GetCommandList() );
+	const UE::UnrealEd::FViewModeOptionsArgs ViewModeArgs
+	{
+		.ViewModeIndex = ViewClient->GetViewMode(),
+		.FeatureLevel = World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel,
+		.ParamNameMap = ViewClient->GetViewModeParamNameMap(),
+		.ViewportClient = ViewClient
+	};
+	BuildViewModeOptionsMenu(MenuBuilder, ViewModeArgs);
+	return MenuBuilder.MakeWidget();
 }
 
 

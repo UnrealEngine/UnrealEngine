@@ -9,6 +9,7 @@
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
 #include "ContentBrowserModule.h"
+#include "EditorViewportClient.h"
 #include "IContentBrowserSingleton.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
@@ -95,20 +96,6 @@ void FEditorViewportCommands::RegisterCommands()
 	UI_COMMAND( TexStreamAccMaterialTextureScaleMode, "Material Texture Scales Accuracy View Mode", "Visualize the accuracy of the material texture scales used for texture streaming", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND( TexStreamAccMaterialTextureScaleAll, "All Textures", "Visualize the scales accuracy of all textures", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND( RequiredTextureResolutionMode, "Required Texture Resolution View Mode", "Visualize the ratio between the currently streamed texture resolution and the resolution wanted by the GPU", EUserInterfaceActionType::RadioButton, FInputChord() );
-
-	for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
-	{
-		const FName TextureScaleCommandName = *FString::Printf(TEXT("ShowTextureTextureScale%d"), TextureIndex);
-		const FName TextureResolutionCommandName = *FString::Printf(TEXT("ShowTextureTextureResolution%d"), TextureIndex);
-
-		const FText LocalizedName = FText::Format(LOCTEXT("ShowTextureCommands", "Texture {0}"), TextureIndex);
-		
-		const FText LocalizedTextureScaleTooltip = FText::Format(LOCTEXT("ShowTextureCommands_TextureScale_ToolTip", "Visualize the scale accuracy of texture {0}"), TextureIndex);
-		const FText LocalizedTextureResolutionTooltip = FText::Format(LOCTEXT("ShowTextureCommands_TextureResolution_ToolTip", "Visualize the ratio between the currently streamed resolution of texture {0} texture resolution and the resolution wanted by the GPU."), TextureIndex);
-
-		TexStreamAccMaterialTextureScaleSingle[TextureIndex] = FUICommandInfoDecl(this->AsShared(), TextureScaleCommandName, LocalizedName, LocalizedTextureScaleTooltip, ShowTextureScaleBundle).UserInterfaceType(EUserInterfaceActionType::RadioButton);
-		RequiredTextureResolutionSingle[TextureIndex] = FUICommandInfoDecl(this->AsShared(), TextureResolutionCommandName, LocalizedName, LocalizedTextureResolutionTooltip, ShowTextureResolutionBundle).UserInterfaceType(EUserInterfaceActionType::RadioButton);
-	}
 
 	UI_COMMAND( StationaryLightOverlapMode, "Stationary Light Overlap View Mode", "Visualizes overlap of stationary lights", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND( LightmapDensityMode, "Lightmap Density View Mode", "Renders the scene with lightmap density visualization", EUserInterfaceActionType::RadioButton, FInputChord( EModifierKey::Alt, EKeys::Zero ) );
@@ -445,14 +432,26 @@ static void AppendMaterialInfoToMenu(const UMaterialInterface* MaterialInterface
 
 TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandList, EViewModeIndex ViewModeIndex, ERHIFeatureLevel::Type FeatureLevel, TMap<int32, FName>& ParamNameMap)
 {
-	const FEditorViewportCommands& Commands = FEditorViewportCommands::Get();
 	FMenuBuilder MenuBuilder( true, CommandList );
+	const UE::UnrealEd::FViewModeOptionsArgs ViewModeArgs
+	{
+		.ViewModeIndex = ViewModeIndex,
+		.FeatureLevel = FeatureLevel,
+		.ParamNameMap = ParamNameMap,
+		.ViewportClient = nullptr // Use UE::UnrealEd::BuildViewModeOptionsMenu instead
+	};
+	BuildViewModeOptionsMenu(MenuBuilder, ViewModeArgs);
+	return MenuBuilder.MakeWidget();
+}
 
+void UE::UnrealEd::BuildViewModeOptionsMenu(FMenuBuilder& MenuBuilder, const FViewModeOptionsArgs& InArgs)
+{
+	const FEditorViewportCommands& Commands = FEditorViewportCommands::Get();
 	const FString MenuName = LOCTEXT("TexStreamAccMaterialTextureScaleSingleDisplayName", "Texture").ToString();
 
-	ParamNameMap.Reset();
+	InArgs.ParamNameMap.Reset();
 
-	if (ViewModeIndex == VMI_MeshUVDensityAccuracy)
+	if (InArgs.ViewModeIndex == VMI_MeshUVDensityAccuracy)
 	{
 		MenuBuilder.AddMenuEntry(Commands.TexStreamAccMeshUVDensityAll, NAME_None, LOCTEXT("TexStreamAccMeshUVDensityAllDisplayName", "All UV Channels"));
 		for (int32 TexCoordIndex = 0; TexCoordIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++TexCoordIndex)
@@ -460,7 +459,7 @@ TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandL
 			MenuBuilder.AddMenuEntry(Commands.TexStreamAccMeshUVDensitySingle[TexCoordIndex], NAME_None, FText::FromString(FString::Printf(TEXT("%s %d"), *MenuName, TexCoordIndex)));
 		}
 	}
-	else if (ViewModeIndex == VMI_MaterialTextureScaleAccuracy || ViewModeIndex == VMI_RequiredTextureResolution)
+	else if (InArgs.ViewModeIndex == VMI_MaterialTextureScaleAccuracy || InArgs.ViewModeIndex == VMI_RequiredTextureResolution)
 	{
 		TArray<const UMaterialInterface*> SelectedMaterials;
 		GetSelectedMaterials(SelectedMaterials);
@@ -468,7 +467,7 @@ TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandL
 		TMap<int32, TArray<FString> > DataPerTextureIndex;
 		TMap<FName, FMenuDataPerTexture> DataPerTextureName;
 
-		if (ViewModeIndex == VMI_MaterialTextureScaleAccuracy)
+		if (InArgs.ViewModeIndex == VMI_MaterialTextureScaleAccuracy)
 		{
 			MenuBuilder.AddMenuEntry(Commands.TexStreamAccMaterialTextureScaleAll, NAME_None, LOCTEXT("TexStreamAccMaterialTextureScaleAllDisplayName", "All Textures"));
 
@@ -481,68 +480,79 @@ TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandL
 		{
 			for (const UMaterialInterface* MaterialInterface : SelectedMaterials)
 			{
-				AppendMaterialInfoToMenu(MaterialInterface, FeatureLevel, MenuName, DataPerTextureIndex, DataPerTextureName);
+				AppendMaterialInfoToMenu(MaterialInterface, InArgs.FeatureLevel, MenuName, DataPerTextureIndex, DataPerTextureName);
 			}
 		}
 
-		const TSharedPtr<FUICommandInfo>* PerTextureCommands = ViewModeIndex == VMI_MaterialTextureScaleAccuracy ? Commands.TexStreamAccMaterialTextureScaleSingle : Commands.RequiredTextureResolutionSingle;
-
-		// If there is not too many textures, show the data per name.
-		if (DataPerTextureName.Num() > 0 && DataPerTextureName.Num() < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL)
+		if (InArgs.ViewportClient.IsValid())
 		{
-			TMap<FString, FName> SortedFNames;
-			for (auto Ite = DataPerTextureName.CreateConstIterator(); Ite; ++Ite)
+			TSharedRef<FEditorViewportClient> ViewportClient = InArgs.ViewportClient.ToSharedRef();
+			auto GetUIAction = [&ViewportClient](int32 InViewModeIndex)
 			{
-				SortedFNames.Add(Ite.Key().ToString(), Ite.Key());
-			}
-			SortedFNames.KeySort(TLess<FString>());
+				return FUIAction(
+					FExecuteAction::CreateSP( ViewportClient, &FEditorViewportClient::SetViewModeParam, InViewModeIndex ),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSP( ViewportClient, &FEditorViewportClient::IsViewModeParam, InViewModeIndex )
+				);
+			};
 
-			int32 CommandIndex = 0;
-			for (auto Ite = SortedFNames.CreateConstIterator(); Ite; ++Ite)
-			{ 
-				const FMenuDataPerTexture& MaterialInfos = DataPerTextureName.FindOrAdd(Ite.Value());
-				FString ToolTipOverride = MaterialInfos.ToolTips[0];
-				for (int32 MaterialIndex = 1; MaterialIndex < MaterialInfos.ToolTips.Num(); ++MaterialIndex)
+			// If there is not too many textures, show the data per name.
+			if (DataPerTextureName.Num() > 0 && DataPerTextureName.Num() < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL)
+			{
+				TMap<FString, FName> SortedFNames;
+				for (auto Ite = DataPerTextureName.CreateConstIterator(); Ite; ++Ite)
 				{
-					ToolTipOverride = FString::Printf(TEXT("%s\n%s"), *ToolTipOverride, *MaterialInfos.ToolTips[MaterialIndex]);
+					SortedFNames.Add(Ite.Key().ToString(), Ite.Key());
 				}
-				
-				MenuBuilder.AddMenuEntry(PerTextureCommands[CommandIndex], NAME_None, FText::FromString(MaterialInfos.DisplayName), FText::FromString(ToolTipOverride));
-				
-				ParamNameMap.Add(CommandIndex, Ite.Value());
-				++CommandIndex;
-			}
-		}
-		else if (DataPerTextureIndex.Num() > 0) // Otherwise show the data per index, with extra info (also hidding entries with no info)
-		{
-			for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
-			{
-				const TArray<FString>* TextureDataAtIndex = DataPerTextureIndex.Find(TextureIndex);
-				if (TextureDataAtIndex && TextureDataAtIndex->Num() > 0)
-				{
-					FString NameOverride = FString::Printf(TEXT("%s %d (%s)"), *MenuName, TextureIndex, *(*TextureDataAtIndex)[0]);
-					if (TextureDataAtIndex->Num() > 1)
+				SortedFNames.KeySort(TLess<FString>());
+
+				int32 CommandIndex = 0;
+				for (auto Ite = SortedFNames.CreateConstIterator(); Ite; ++Ite)
+				{ 
+					const FMenuDataPerTexture& MaterialInfos = DataPerTextureName.FindOrAdd(Ite.Value());
+					FString ToolTipOverride = MaterialInfos.ToolTips[0];
+					for (int32 MaterialIndex = 1; MaterialIndex < MaterialInfos.ToolTips.Num(); ++MaterialIndex)
 					{
-						NameOverride.Append(TEXT(" ..."));
+						ToolTipOverride = FString::Printf(TEXT("%s\n%s"), *ToolTipOverride, *MaterialInfos.ToolTips[MaterialIndex]);
 					}
-					FString ToolTipOverride = (*TextureDataAtIndex)[0];
-					for (int32 Index = 1; Index < (*TextureDataAtIndex).Num(); ++Index)
-					{
-						ToolTipOverride = FString::Printf(TEXT("%s\n%s"), *ToolTipOverride, *(*TextureDataAtIndex)[Index]);
-					}
-					MenuBuilder.AddMenuEntry(PerTextureCommands[TextureIndex], NAME_None, FText::FromString(NameOverride), FText::FromString(ToolTipOverride));
+					
+					MenuBuilder.AddMenuEntry(FText::FromString(MaterialInfos.DisplayName), FText::FromString(ToolTipOverride), FSlateIcon(), GetUIAction(CommandIndex), NAME_None, EUserInterfaceActionType::RadioButton);
+					
+					InArgs.ParamNameMap.Add(CommandIndex, Ite.Value());
+					++CommandIndex;
 				}
 			}
-		}
-		else // If nothing selected, just display a list of name
-		{
-			for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
+			else if (DataPerTextureIndex.Num() > 0) // Otherwise show the data per index, with extra info (also hidding entries with no info)
 			{
-				MenuBuilder.AddMenuEntry(PerTextureCommands[TextureIndex], NAME_None, FText::FromString(FString::Printf(TEXT("%s %d"), *MenuName, TextureIndex)));
+				for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
+				{
+					const TArray<FString>* TextureDataAtIndex = DataPerTextureIndex.Find(TextureIndex);
+					if (TextureDataAtIndex && TextureDataAtIndex->Num() > 0)
+					{
+						FString NameOverride = FString::Printf(TEXT("%s %d (%s)"), *MenuName, TextureIndex, *(*TextureDataAtIndex)[0]);
+						if (TextureDataAtIndex->Num() > 1)
+						{
+							NameOverride.Append(TEXT(" ..."));
+						}
+						FString ToolTipOverride = (*TextureDataAtIndex)[0];
+						for (int32 Index = 1; Index < (*TextureDataAtIndex).Num(); ++Index)
+						{
+							ToolTipOverride = FString::Printf(TEXT("%s\n%s"), *ToolTipOverride, *(*TextureDataAtIndex)[Index]);
+						}
+						MenuBuilder.AddMenuEntry(FText::FromString(NameOverride), FText::FromString(ToolTipOverride), FSlateIcon(), GetUIAction(TextureIndex), NAME_None, EUserInterfaceActionType::RadioButton);
+					}
+				}
+			}
+			else // If nothing selected, just display a list of name
+			{
+				for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
+				{
+					const FText Label = FText::FromString(FString::Printf(TEXT("%s %d"), *MenuName, TextureIndex));
+					MenuBuilder.AddMenuEntry(Label, Label, FSlateIcon(), GetUIAction(TextureIndex), NAME_None, EUserInterfaceActionType::RadioButton);
+				}
 			}
 		}
 	}
-	return MenuBuilder.MakeWidget();
 }
 
 #undef LOCTEXT_NAMESPACE

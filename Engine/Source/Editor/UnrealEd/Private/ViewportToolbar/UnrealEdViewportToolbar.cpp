@@ -2352,26 +2352,21 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			LOCTEXT("ViewModeOptionsToolTip", "Options for the current view mode."),
 			FNewMenuDelegate::CreateLambda([WeakViewport = EditorViewport.ToWeakPtr()](FMenuBuilder& MenuBuilder)
 			{
-				TSharedRef<SWidget> OptionsMenuContent = SNullWidget::NullWidget;
-			
 				if (TSharedPtr<SEditorViewport> Viewport = WeakViewport.Pin())
 				{
 					if (TSharedPtr<FEditorViewportClient> Client = Viewport->GetViewportClient())
 					{
 						const UWorld* World = Client->GetWorld();
-						
-						// TODO: This is a very awkward way of exposing this menu.
-						// The function should be modified to allow defining the menu builder.
-						// It was done this way to maintain ABI compatability and should be fixed at the earliest possible convenience.
-						OptionsMenuContent = ::BuildViewModeOptionsMenu(
-							Viewport->GetCommandList(),
-							Client->GetViewMode(),
-							World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel,
-							Client->GetViewModeParamNameMap()
-						);
-					}	
+						const FViewModeOptionsArgs ViewModeArgs
+						{
+							.ViewModeIndex = Client->GetViewMode(),
+							.FeatureLevel = World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel,
+							.ParamNameMap = Client->GetViewModeParamNameMap(),
+							.ViewportClient = Client
+						};
+						BuildViewModeOptionsMenu(MenuBuilder, ViewModeArgs);
+					}
 				}
-				MenuBuilder.AddWidget(OptionsMenuContent, FText::GetEmpty(), true, false);
 			})
 		);
 					
