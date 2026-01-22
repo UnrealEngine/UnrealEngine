@@ -9,12 +9,26 @@
 
 #define UE_API EDITORTRSGIZMO_API
 
+UENUM(meta = (Bitflags, ShowFlags))
+enum class EGizmoElementRotateShowFlags : uint32
+{
+	None = 0 UMETA(Hidden),
+	DeltaArc = 1 << 0,
+	DeltaLabel = 1 << 1,
+
+	All = DeltaArc | DeltaLabel
+};
+ENUM_CLASS_FLAGS(EGizmoElementRotateShowFlags);
+
 USTRUCT(MinimalAPI)
 struct FGizmoElementRotateAxisStyle : public FGizmoStyleBase
 {
 	GENERATED_BODY()
 
 	UE_API FGizmoElementRotateAxisStyle();
+
+	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (Bitmask))
+	EGizmoElementRotateShowFlags ShowFlags = EGizmoElementRotateShowFlags::All;
 
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 1.0f))
 	float Radius = 70.0f;
@@ -84,6 +98,7 @@ struct FGizmoElementRotateAxisStyle : public FGizmoStyleBase
 	friend bool operator==(const FGizmoElementRotateAxisStyle& InLeft, const FGizmoElementRotateAxisStyle& InRight)
 	{
 		return static_cast<const FGizmoStyleBase&>(InLeft) == static_cast<const FGizmoStyleBase&>(InRight)
+			&& InLeft.ShowFlags == InRight.ShowFlags
 			&& InLeft.Radius == InRight.Radius
 			&& InLeft.RadiusMultiplier == InRight.RadiusMultiplier
 			&& InLeft.LineThickness == InRight.LineThickness
@@ -131,6 +146,9 @@ struct FGizmoElementRotateStyle : public FGizmoStyleBase
 
 	UPROPERTY(EditAnywhere, Category = "Rotate")
 	FGizmoElementRotateArcballStyle ArcballStyle;
+
+	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (Bitmask))
+	EGizmoElementRotateShowFlags ShowFlags = EGizmoElementRotateShowFlags::All;
 
 	/** Offset from RotateCircleRadius. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.01f))

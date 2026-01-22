@@ -316,6 +316,17 @@ namespace UE::Editor::InteractiveToolsFramework
 
 		struct FTransformGizmoAccessorPrivate
 		{
+			template <typename FromEnum, typename ToEnum>
+			static void SetCorrespondingFlag(const FromEnum InSourceValue, const FromEnum InSourceFlag, ToEnum& OutTargetValue, const ToEnum InTargetFlag)
+			{
+				if (EnumHasAnyFlags(InSourceValue, InSourceFlag))
+				{
+					EnumAddFlags(OutTargetValue, InTargetFlag);
+				}
+
+				// @note: Target is initialized as None, so we don't need to also remove flags here
+			}
+
 #pragma region Translate
 			static FGizmoElementTranslateAxisStyleOverride MakeTranslateAxisStyleOverride(UEditorTRSGizmo& InGizmo, const EAxis::Type InAxis)
 			{
@@ -336,6 +347,31 @@ namespace UE::Editor::InteractiveToolsFramework
 					MakeTranslateAxisStyleOverride(InGizmo, InAxis)
 				};
 			}
+			
+			static EGizmoElementTranslateShowFlags GizmoShowFlagsToTranslateShowFlags(const ETransformGizmoShowFlags InShowFlags)
+			{
+				EGizmoElementTranslateShowFlags TranslateShowFlags = EGizmoElementTranslateShowFlags::None;
+
+				SetCorrespondingFlag<ETransformGizmoShowFlags, EGizmoElementTranslateShowFlags>(
+					InShowFlags, 
+					ETransformGizmoShowFlags::DeltaLabel, 
+					TranslateShowFlags, 
+					EGizmoElementTranslateShowFlags::DeltaLabel);
+				
+				SetCorrespondingFlag<ETransformGizmoShowFlags, EGizmoElementTranslateShowFlags>(
+					InShowFlags, 
+					ETransformGizmoShowFlags::DeltaLine, 
+					TranslateShowFlags, 
+					EGizmoElementTranslateShowFlags::DeltaLine);
+				
+				SetCorrespondingFlag<ETransformGizmoShowFlags, EGizmoElementTranslateShowFlags>(
+					InShowFlags, 
+					ETransformGizmoShowFlags::DeltaOrigin, 
+					TranslateShowFlags, 
+					EGizmoElementTranslateShowFlags::DeltaOrigin);
+
+				return TranslateShowFlags;
+			}
 
 			static FGizmoElementTranslateAxisStyle MakeTranslateAxisStyle(const FTransformGizmoStyle& InParentStyle, UMaterialInterface* InVertexColorMaterial, const float InSizeCoefficient)
 			{
@@ -345,6 +381,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				ElementStyle.AxisLengthMultiplier = InParentStyle.GetModifiedAxisSizeMultiplier();
 				ElementStyle.HandleSizeMultiplier = InParentStyle.HandleSizeMultiplier;
 				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
+				ElementStyle.ShowFlags = GizmoShowFlagsToTranslateShowFlags(static_cast<ETransformGizmoShowFlags>(InParentStyle.ShowFlags));
 				ElementStyle.DeltaTextBackgroundColor = InParentStyle.DeltaTextBackgroundColor;
 
 				return ElementStyle;
@@ -368,6 +405,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				ElementStyle.PlanarStyle.OffsetFromOrigin = InParentStyle.PlanarAxisOffsetFromOrigin;
 				ElementStyle.PlanarStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
 				ElementStyle.UniformStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
+				ElementStyle.ShowFlags = GizmoShowFlagsToTranslateShowFlags(static_cast<ETransformGizmoShowFlags>(InParentStyle.ShowFlags));
 
 				return ElementStyle;
 			}
@@ -402,6 +440,25 @@ namespace UE::Editor::InteractiveToolsFramework
 				};
 			}
 
+			static EGizmoElementRotateShowFlags GizmoShowFlagsToRotateShowFlags(const ETransformGizmoShowFlags InShowFlags)
+			{
+				EGizmoElementRotateShowFlags RotateShowFlags = EGizmoElementRotateShowFlags::None;
+
+				SetCorrespondingFlag<ETransformGizmoShowFlags, EGizmoElementRotateShowFlags>(
+					InShowFlags, 
+					ETransformGizmoShowFlags::DeltaLabel, 
+					RotateShowFlags, 
+					EGizmoElementRotateShowFlags::DeltaLabel);
+
+				SetCorrespondingFlag<ETransformGizmoShowFlags, EGizmoElementRotateShowFlags>(
+					InShowFlags, 
+					ETransformGizmoShowFlags::DeltaArc, 
+					RotateShowFlags, 
+					EGizmoElementRotateShowFlags::DeltaArc);
+
+				return RotateShowFlags;
+			}
+
 			static FGizmoElementRotateAxisStyle MakeRotateAxisStyle(const FTransformGizmoStyle& InParentStyle, UMaterialInterface* InVertexColorMaterial, const float InSizeCoefficient)
 			{
 				FGizmoElementRotateAxisStyle ElementStyle = InParentStyle.RotateStyle.AxisStyle;
@@ -410,6 +467,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				ElementStyle.RadiusMultiplier = InParentStyle.GetModifiedAxisSizeMultiplier();
 				ElementStyle.CursorColor = FLinearColor::Black;
 				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
+				ElementStyle.ShowFlags = GizmoShowFlagsToRotateShowFlags(static_cast<ETransformGizmoShowFlags>(InParentStyle.ShowFlags));
 				ElementStyle.DeltaTextBackgroundColor = InParentStyle.DeltaTextBackgroundColor;
 
 				return ElementStyle;
@@ -445,6 +503,25 @@ namespace UE::Editor::InteractiveToolsFramework
 					MakeScaleAxisStyleOverride(InGizmo, InAxis)
 				};
 			}
+			
+			static EGizmoElementScaleShowFlags GizmoShowFlagsToScaleShowFlags(const ETransformGizmoShowFlags InShowFlags)
+			{
+				EGizmoElementScaleShowFlags ScaleShowFlags = EGizmoElementScaleShowFlags::None;
+
+				SetCorrespondingFlag<ETransformGizmoShowFlags, EGizmoElementScaleShowFlags>(
+					InShowFlags, 
+					ETransformGizmoShowFlags::DeltaLabel, 
+					ScaleShowFlags, 
+					EGizmoElementScaleShowFlags::DeltaLabel);
+
+				SetCorrespondingFlag<ETransformGizmoShowFlags, EGizmoElementScaleShowFlags>(
+					InShowFlags, 
+					ETransformGizmoShowFlags::DeltaLine, 
+					ScaleShowFlags, 
+					EGizmoElementScaleShowFlags::DeltaLine);
+
+				return ScaleShowFlags;
+			}
 
 			static FGizmoElementScaleAxisStyle MakeScaleAxisStyle(const FTransformGizmoStyle& InParentStyle, UMaterialInterface* InVertexColorMaterial, const float InSizeCoefficient)
 			{
@@ -454,6 +531,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				ElementStyle.AxisLengthMultiplier = InParentStyle.GetModifiedAxisSizeMultiplier();
 				ElementStyle.HandleSizeMultiplier  = InParentStyle.HandleSizeMultiplier;
 				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
+				ElementStyle.ShowFlags = GizmoShowFlagsToScaleShowFlags(static_cast<ETransformGizmoShowFlags>(InParentStyle.ShowFlags));
 				ElementStyle.DeltaTextBackgroundColor = InParentStyle.DeltaTextBackgroundColor;
 
 				return ElementStyle;
@@ -517,6 +595,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				ElementStyle.PlanarStyle = MakeScalePlanarStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
 				ElementStyle.UniformStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
 				ElementStyle.UniformStyle.Materials.Default = FGizmoMaterialVariant{ InGizmo.UniformScaleMaterial, { } };
+				ElementStyle.ShowFlags = GizmoShowFlagsToScaleShowFlags(static_cast<ETransformGizmoShowFlags>(InParentStyle.ShowFlags));
 
 				return ElementStyle;
 			}

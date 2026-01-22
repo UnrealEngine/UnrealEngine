@@ -88,6 +88,20 @@ namespace UE::Editor::InteractiveToolsFramework
 	}
 }
 
+/** Controls the (fixed) visibility of various visual elements in the TransformGizmo. */
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class ETransformGizmoShowFlags : uint32
+{
+	None = 0,
+	DeltaLabel = 1 << 0,
+	DeltaLine = 1 << 1,
+	DeltaArc = 1 << 2,
+	DeltaOrigin = 1 << 3,
+
+	All = DeltaLabel | DeltaLine | DeltaArc | DeltaOrigin
+};
+ENUM_CLASS_FLAGS(ETransformGizmoShowFlags);
+
 /** Contains all styling properties for TransformGizmo. */
 USTRUCT(MinimalAPI)
 struct FTransformGizmoStyle
@@ -214,6 +228,10 @@ public:
 	/** */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "!bUsePlatformCursorSize"))
 	float CursorSize = 16.0f;
+
+	/** Sets the fixed visibility of various elements. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (Bitmask, BitmaskEnum = "/Script/EditorTRSGizmo.ETransformGizmoShowFlags"))
+	uint32 ShowFlags = static_cast<uint32>(ETransformGizmoShowFlags::All);
 #pragma endregion Shared
 
 #pragma region Translate

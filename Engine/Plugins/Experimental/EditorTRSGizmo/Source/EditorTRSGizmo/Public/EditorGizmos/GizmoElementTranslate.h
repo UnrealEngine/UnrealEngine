@@ -3,10 +3,23 @@
 #pragma once
 
 #include "EditorGizmos/EditorGizmoElementShared.h"
+#include "UObject/ObjectPtr.h"
 
 #include "GizmoElementTranslate.generated.h"
 
 #define UE_API EDITORTRSGIZMO_API
+
+UENUM(meta = (Bitflags, ShowFlags))
+enum class EGizmoElementTranslateShowFlags : uint32
+{
+	None = 0 UMETA(Hidden),
+	DeltaLine = 1 << 0,
+	DeltaLabel = 1 << 1,
+	DeltaOrigin = 1 << 2,
+
+	All = DeltaLine | DeltaLabel | DeltaOrigin
+};
+ENUM_CLASS_FLAGS(EGizmoElementTranslateShowFlags);
 
 USTRUCT(MinimalAPI)
 struct FGizmoElementTranslateAxisStyle : public FGizmoStyleBase
@@ -39,6 +52,9 @@ struct FGizmoElementTranslateAxisStyle : public FGizmoStyleBase
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
 	float ArrowRadius = 5.0f;
 
+	UPROPERTY(EditAnywhere, Category = "Translate", meta = (Bitmask))
+	EGizmoElementTranslateShowFlags ShowFlags = EGizmoElementTranslateShowFlags::All;
+
 	/** Background color/alpha of the text box. */
 	UPROPERTY(EditAnywhere, Category = "Translate")
 	FLinearColor DeltaTextBackgroundColor = FLinearColor(0.141f, 0.141f, 0.141f, 0.65f);
@@ -60,6 +76,7 @@ struct FGizmoElementTranslateAxisStyle : public FGizmoStyleBase
 			&& InLeft.ArrowSizeMultiplier == InRight.ArrowSizeMultiplier
 			&& InLeft.ArrowHeight == InRight.ArrowHeight
 			&& InLeft.ArrowRadius == InRight.ArrowRadius
+			&& InLeft.ShowFlags == InRight.ShowFlags
 			&& InLeft.DeltaTextBackgroundColor == InRight.DeltaTextBackgroundColor
 			&& InLeft.VertexColorMaterial == InRight.VertexColorMaterial
 			&& InLeft.NumSegments == InRight.NumSegments;
@@ -128,6 +145,9 @@ struct FGizmoElementTranslateStyle : public FGizmoStyleBase
 
 	UPROPERTY(EditAnywhere, Category = "Translate")
 	FGizmoElementTranslateUniformStyle UniformStyle;
+
+	UPROPERTY(EditAnywhere, Category = "Translate", meta = (Bitmask))
+	EGizmoElementTranslateShowFlags ShowFlags = EGizmoElementTranslateShowFlags::All;
 
 	/** Origin Sphere radius. */
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))

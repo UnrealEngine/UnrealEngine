@@ -9,6 +9,17 @@
 
 #define UE_API EDITORTRSGIZMO_API
 
+UENUM(meta = (Bitflags, ShowFlags))
+enum class EGizmoElementScaleShowFlags : uint32
+{
+	None = 0 UMETA(Hidden),
+	DeltaLine = 1 << 0,
+	DeltaLabel = 1 << 1,
+
+	All = DeltaLine | DeltaLabel
+};
+ENUM_CLASS_FLAGS(EGizmoElementScaleShowFlags);
+
 USTRUCT(MinimalAPI)
 struct FGizmoElementScaleAxisStyle : public FGizmoStyleBase
 {
@@ -36,6 +47,9 @@ struct FGizmoElementScaleAxisStyle : public FGizmoStyleBase
 	
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
 	float UniformSize = 12.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Scale", meta = (Bitmask))
+	EGizmoElementScaleShowFlags ShowFlags = EGizmoElementScaleShowFlags::All;
 
 	/** Optional delta line thickness. Uses LineThickness if not set. */
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
@@ -91,6 +105,7 @@ struct FGizmoElementScaleAxisStyle : public FGizmoStyleBase
 			&& InLeft.LineThickness == InRight.LineThickness
 			&& InLeft.HeadSize == InRight.HeadSize
 			&& InLeft.UniformSize == InRight.UniformSize
+			&& InLeft.ShowFlags == InRight.ShowFlags
 			&& InLeft.DeltaLineThickness == InRight.DeltaLineThickness
 			&& InLeft.DeltaLineDashSpacing == InRight.DeltaLineDashSpacing
 			&& InLeft.DeltaLineDashGapSpacing == InRight.DeltaLineDashGapSpacing
@@ -160,6 +175,9 @@ struct FGizmoElementScaleStyle : public FGizmoStyleBase
 
 	UPROPERTY(EditAnywhere, Category = "Scale")
 	FGizmoElementScaleUniformStyle UniformStyle;
+
+	UPROPERTY(EditAnywhere, Category = "Scale", meta = (Bitmask))
+	EGizmoElementScaleShowFlags ShowFlags = EGizmoElementScaleShowFlags::All;
 };
 
 UENUM()

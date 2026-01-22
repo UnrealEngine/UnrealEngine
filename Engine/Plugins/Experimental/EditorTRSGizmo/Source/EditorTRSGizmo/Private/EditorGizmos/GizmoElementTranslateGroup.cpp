@@ -367,6 +367,8 @@ void UGizmoElementTranslateGroup::Setup(
 
 		ApplyDeltaElementSettings(DeltaOriginElement);
 
+		DeltaOriginElement->SetVisibleState(false);
+
 		Add(DeltaOriginElement);
 	}
 
@@ -376,6 +378,8 @@ void UGizmoElementTranslateGroup::Setup(
 		DeltaLineElement->SetBase(FVector::ZeroVector);
 
 		ApplyDeltaElementSettings(DeltaLineElement);
+
+		DeltaLineElement->SetVisibleState(false);
 
 		Add(DeltaLineElement);
 	}
@@ -567,6 +571,8 @@ void UGizmoElementTranslateGroup::ApplyStyle()
 		DeltaOriginElement->SetInteractLineColor(FLinearColor::Black);
 
 		DeltaOriginElement->SetLineThickness(FMath::Max(Style.MinLineThickness, Style.OriginLineThickness * SizeCoefficient));
+		
+		DeltaOriginElement->SetVisibleState(false);
 	}
 
 	// Delta Line Element
@@ -583,6 +589,8 @@ void UGizmoElementTranslateGroup::ApplyStyle()
 		DeltaLineElement->SetScreenSpace(true);
 
 		ApplyDeltaElementSettings(DeltaLineElement);
+
+		DeltaLineElement->SetVisibleState(false);
 	}
 }
 
@@ -603,6 +611,16 @@ void UGizmoElementTranslateGroup::BeginDelta(const FDeltaParameters& InParameter
 		}
 	},
 	StartState.AxisList);
+
+	if (DeltaOriginElement)
+	{
+		DeltaOriginElement->SetVisibleState(EnumHasAllFlags(Style.ShowFlags, EGizmoElementTranslateShowFlags::DeltaOrigin));
+	}
+
+	if (DeltaLineElement)
+	{
+		DeltaLineElement->SetVisibleState(EnumHasAllFlags(Style.ShowFlags, EGizmoElementTranslateShowFlags::DeltaLine));
+	}
 
 	// Update State
 	UpdateDelta(InParameters);
@@ -643,7 +661,17 @@ void UGizmoElementTranslateGroup::EndDelta()
 {
 	bIsShowingDelta = false;
 	StartState = CurrentState;
-	
+
+	if (DeltaOriginElement)
+	{
+		DeltaOriginElement->SetVisibleState(false);
+	}
+
+	if (DeltaLineElement)
+	{
+		DeltaLineElement->SetVisibleState(false);
+	}
+
 	if (StartState.bIsSingleAxis)
 	{
 		ForEachAxisElementByList([&](UGizmoElementTranslateAxis* InAxisElement, const EAxis::Type InAxis)

@@ -505,6 +505,8 @@ void UGizmoElementRotateAxis::Setup(
 
 		ApplyDeltaElementSettings(DeltaArcElement);
 
+		DeltaArcElement->SetVisibleState(false);
+
 		Add(DeltaArcElement);
 	}
 
@@ -641,10 +643,15 @@ void UGizmoElementRotateAxis::BeginDelta(const FDeltaParameters& InParameters)
 	{
 		OriginToCursorLineElement->SetVisibleState(!InParameters.bIsIndirectManipulation);
 	}
+	
+	if (DeltaArcElement)
+	{
+		DeltaArcElement->SetVisibleState(EnumHasAnyFlags(Style.ShowFlags, EGizmoElementRotateShowFlags::DeltaArc));
+	}
 
 	if (DeltaWidgetElement)
 	{
-		DeltaWidgetElement->SetVisibleState(true);
+		DeltaWidgetElement->SetVisibleState(EnumHasAnyFlags(Style.ShowFlags, EGizmoElementRotateShowFlags::DeltaLabel));
 		DeltaWidgetElement->SetClampToScreen(InParameters.bIsCursorInViewport); // Only set this on Begin, if the interaction starts within the bounds of the viewport
 	}
 

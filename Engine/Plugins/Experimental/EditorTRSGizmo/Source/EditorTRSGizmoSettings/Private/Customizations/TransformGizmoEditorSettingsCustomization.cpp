@@ -252,6 +252,19 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
 		}
 
+		// (Visual) Elements/ShowFlags
+		{
+			const TSharedPtr<IPropertyHandle> ShowFlagsPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, ShowFlags));
+			GizmoAppearanceCategory.AddProperty(ShowFlagsPropertyHandle)
+			.DisplayName(LOCTEXT("ElementsDisplayName", "Elements"))
+			.ToolTip(LOCTEXT("ElementsTooltip", "Select what elements to show & hide in the gizmo."))
+			.OverrideResetToDefault(MakeResetToDefault([]()
+			{
+				static FTransformGizmoStyle DefaultStyle;
+				return &DefaultStyle.ShowFlags;
+			}));
+		}
+
 		// Arcball Opacity
 		{
 			const TSharedPtr<IPropertyHandle> ArcballOpacityPropertyHandle =

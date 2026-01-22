@@ -352,6 +352,8 @@ void UGizmoElementScaleAxis::Setup(
 
 		ApplyDeltaElementSettings(DeltaLineElement);
 
+		DeltaLineElement->SetVisibleState(false);
+
 		Add(DeltaLineElement);
 	}
 
@@ -462,10 +464,15 @@ void UGizmoElementScaleAxis::BeginDelta(const FDeltaParameters& InParameters)
 	StartState.Initialize(InParameters);
 	StartState.AxisSign = InParameters.Scale > -GetTotalAxisLength() ? 1 : -1;
 	CurrentState = StartState;
+	
+	if (DeltaLineElement)
+	{
+		DeltaLineElement->SetVisibleState(EnumHasAnyFlags(Style.ShowFlags, EGizmoElementScaleShowFlags::DeltaLine));
+	}
 
 	if (DeltaWidgetElement)
 	{
-		DeltaWidgetElement->SetVisibleState(InParameters.bIsTrustworthy && StartState.bIsSingleAxis);
+		DeltaWidgetElement->SetVisibleState(InParameters.bIsTrustworthy && StartState.bIsSingleAxis && EnumHasAnyFlags(Style.ShowFlags, EGizmoElementScaleShowFlags::DeltaLabel));
 		DeltaWidgetElement->SetClampToScreen(InParameters.bIsCursorInViewport); // Only set this on Begin, if the interaction starts within the bounds of the viewport
 	}
 
@@ -516,7 +523,7 @@ void UGizmoElementScaleAxis::UpdateDelta(const FDeltaParameters& InParameters)
 	// Delta Text Elements
 	if (DeltaWidgetElement)
 	{
-		DeltaWidgetElement->SetVisibleState(InParameters.bIsTrustworthy && CurrentState.bIsSingleAxis);
+		DeltaWidgetElement->SetVisibleState(InParameters.bIsTrustworthy && CurrentState.bIsSingleAxis && EnumHasAnyFlags(Style.ShowFlags, EGizmoElementScaleShowFlags::DeltaLabel));
 
 		// Start at 1.0 for Percentage (multiplier), and 0.0 for Default (offset)
 		const double ScaleBase = Interaction.GetScaleType() == EGizmoTransformScaleType::PercentageBased ? 1.0 : 0.0;
@@ -543,6 +550,11 @@ void UGizmoElementScaleAxis::EndDelta()
 
 	CurrentState.Reset();
 	StartState = CurrentState;
+
+	if (DeltaLineElement)
+	{
+		DeltaLineElement->SetVisibleState(false);
+	}
 
 	if (DeltaWidgetElement)
 	{

@@ -289,7 +289,7 @@ void UGizmoElementTranslateAxis::BeginDelta(const FDeltaParameters& InParameters
 
 	if (DeltaWidgetElement && StartState.bIsSingleAxis)
 	{
-		DeltaWidgetElement->SetVisibleState(true);
+		DeltaWidgetElement->SetVisibleState(EnumHasAllFlags(Style.ShowFlags, EGizmoElementTranslateShowFlags::DeltaLabel));
 		DeltaWidgetElement->SetClampToScreen(InParameters.bIsCursorInViewport); // Only set this on Begin, if the interaction starts within the bounds of the viewport
 	}
 
