@@ -660,7 +660,7 @@ namespace UE::Mutable::Private
 			for (; it.IsValid(); ++it)
 			{
 				FProgramCache::FOpExecutionData& Data = *it;
-				if (!Data.DataTypeIndex || Data.IsCacheLocked)
+				if (Data.IsCacheLocked)
 				{
 					continue;
 				}
@@ -668,41 +668,51 @@ namespace UE::Mutable::Private
 				switch (Data.DataType)
 				{
 				case EDataType::Image:
-				{
-					check(ImageResults.Num() && StrongImageResults.Num());
-					ImageResults[Data.DataTypeIndex] = nullptr;
-					StrongImageResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
+					{
+						if (Data.DataTypeIndex)
+						{
+							ImageResults[Data.DataTypeIndex] = nullptr;
+							StrongImageResults[Data.DataTypeIndex] = nullptr;
+						}
+						break;
+					}
 
 				case EDataType::Mesh:
-				{
-					check(MeshResults.Num() && StrongMeshResults.Num());
-					MeshResults[Data.DataTypeIndex] = nullptr;
-					StrongMeshResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
+					{
+						if (Data.DataTypeIndex)
+						{
+							MeshResults[Data.DataTypeIndex] = nullptr;
+							StrongMeshResults[Data.DataTypeIndex] = nullptr;
+						}
+						break;
+					}
 
 				case EDataType::SkeletalMesh:
-				{
-					check(SkeletalMeshResults.Num());
-					SkeletalMeshResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
+					{
+						if (Data.DataTypeIndex)
+						{
+							SkeletalMeshResults[Data.DataTypeIndex] = nullptr;
+						}
+						break;
+					}
 
 				case EDataType::Layout:
-				{
-					check(LayoutResults.Num());
-					LayoutResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
+					{
+						if (Data.DataTypeIndex)
+						{
+							LayoutResults[Data.DataTypeIndex] = nullptr;
+						}
+						break;
+					}
 
 				case EDataType::Instance:
-				{
-					check(InstanceResults.Num());
-					InstanceResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
+					{
+						if (Data.DataTypeIndex)
+						{
+							InstanceResults[Data.DataTypeIndex] = nullptr;
+						}
+						break;
+					}
 
 				default:
 					break;
