@@ -1029,6 +1029,9 @@ public:
 		return GetSectionBase() / ComponentSizeQuads;
 	}
 
+	/** @return a user-friendly name to easily identify this component when dumping debug info, for example */
+	LANDSCAPE_API FString GetDebugName() const;
+
 	/** @param InSectionBase new section base for a component */
 	void SetSectionBase(FIntPoint InSectionBase)
 	{

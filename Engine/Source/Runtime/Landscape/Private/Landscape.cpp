@@ -1969,6 +1969,13 @@ ALandscapeProxy* ULandscapeComponent::GetLandscapeProxy() const
 	return CastChecked<ALandscapeProxy>(GetOuter());
 }
 
+FString ULandscapeComponent::GetDebugName() const
+{
+	const FIntPoint ComponentKey = GetComponentKey();
+	const FIntPoint SectionBase = GetSectionBase();
+	return FString::Format(TEXT("Component_{0}_{1}[{2}_{3}]"), { ComponentKey.X, ComponentKey.Y, SectionBase.X, SectionBase.Y });
+}
+
 int32 ULandscapeComponent::GetNumRelevantMips() const
 {
 	const int32 TextureSize = (SubsectionSizeQuads + 1) * NumSubsections;

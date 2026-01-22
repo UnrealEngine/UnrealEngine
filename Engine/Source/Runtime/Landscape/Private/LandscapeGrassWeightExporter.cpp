@@ -977,8 +977,8 @@ TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetA
 			ALandscapeProxy* Proxy = Cast<ALandscapeProxy>(Component->GetOwner());
 			check(Proxy != nullptr);
 			FString ActorName = Proxy->GetActorLabel();
-			FString FilePath = FString::Format(TEXT("{0}/LandscapeGrass/{1}/{2}/{3}/Grassmaps/{4}-{5}"), 
-				{ FPaths::ProjectSavedDir(), CurrentTime.ToString(), WorldName, ParentLandscapeActorName, ActorName, Component->GetName() });
+			FString FilePath = FString::Format(TEXT("{0}/LandscapeGrass/{1}/{2}/{3}/{4}-{5}"), 
+				{ FPaths::ProjectSavedDir(), CurrentTime.ToString(), WorldName, ParentLandscapeActorName, ActorName, Component->GetDebugName() });
 			FStringBuilderBase StrBuilder;
 			for (int32 PassIndex = 0; PassIndex < ComponentInfo.GetNumPasses(); ++PassIndex)
 			{
