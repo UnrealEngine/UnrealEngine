@@ -152,7 +152,9 @@ protected:
 	virtual UObject* GetSourceObject() const;
 	virtual ECollisionChannel GetCollisionObjectType() const;
 	virtual ECollisionEnabled::Type GetCollisionEnabled() const;
+	UE_DEPRECATED(5.8, "Use GetSimplePhysicalMaterial instead.")
 	virtual UPhysicalMaterial* GetPhysicalMaterial() const { return nullptr; }
+	virtual UPhysicalMaterial* GetSimplePhysicalMaterial(const TWeakObjectPtr<UBodySetup>& InBodySetup) const { return nullptr; }
 	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const {}
 	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const;
 	virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const;

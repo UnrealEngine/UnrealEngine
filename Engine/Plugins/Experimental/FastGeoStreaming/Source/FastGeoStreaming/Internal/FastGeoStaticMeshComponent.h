@@ -93,7 +93,7 @@ protected:
 	virtual void InitializeSceneProxyDescDynamicProperties() override;
 	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) override;
-	virtual UPhysicalMaterial* GetPhysicalMaterial() const override;
+	virtual UPhysicalMaterial* GetSimplePhysicalMaterial(const TWeakObjectPtr<UBodySetup>& InBodySetup) const override;
 	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const override;
 	//~ End FFastGeoPrimitiveComponent interface
 

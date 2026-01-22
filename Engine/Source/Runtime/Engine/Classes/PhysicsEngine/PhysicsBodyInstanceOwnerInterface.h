@@ -9,8 +9,10 @@
 #include "PhysicsBodyInstanceOwnerInterface.generated.h"
 
 class UObject;
+class UBodySetup;
 class UPhysicalMaterial;
 class IPhysicsBodyInstanceOwner;
+struct FBodyInstance;
 struct FHitResult;
 struct FOverlapResult;
 struct FPhysicalMaterialMaskParams;
@@ -70,8 +72,11 @@ public:
 	/** Returns the form of collision for this body instance owner. */
 	virtual ECollisionEnabled::Type GetCollisionEnabled() const = 0;
 
+	UE_DEPRECATED(5.8, "Use GetSimplePhysicalMaterial instead.")
+	virtual UPhysicalMaterial* GetPhysicalMaterial() const { return GetSimplePhysicalMaterial(nullptr); };
+
 	/** Find the correct PhysicalMaterial for simple geometry on this body (used by FBodyInstance::GetSimplePhysicalMaterial). */
-	virtual UPhysicalMaterial* GetPhysicalMaterial() const = 0;
+	virtual UPhysicalMaterial* GetSimplePhysicalMaterial(const TWeakObjectPtr<UBodySetup>& InBodySetup) const = 0;
 
 	/** Gets the complex PhysicalMaterials array for this body (used by FBodyInstance::GetComplexPhysicalMaterials). */
 	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const = 0;

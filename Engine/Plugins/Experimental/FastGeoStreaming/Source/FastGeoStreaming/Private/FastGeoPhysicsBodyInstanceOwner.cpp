@@ -78,10 +78,10 @@ ECollisionResponse FFastGeoPhysicsBodyInstanceOwner::GetCollisionResponseToChann
 	return OwnerComponent->GetCollisionResponseToChannel(Channel);
 }
 
-UPhysicalMaterial* FFastGeoPhysicsBodyInstanceOwner::GetPhysicalMaterial() const
+UPhysicalMaterial* FFastGeoPhysicsBodyInstanceOwner::GetSimplePhysicalMaterial(const TWeakObjectPtr<UBodySetup>& InBodySetup) const
 {
 	check(OwnerContainer.IsValid());
-	return OwnerComponent->GetPhysicalMaterial();
+	return OwnerComponent->GetSimplePhysicalMaterial(InBodySetup);
 }
 
 void FFastGeoPhysicsBodyInstanceOwner::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const

@@ -3163,6 +3163,11 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 		ReturnPhysMaterial = BodyInstance->PhysMaterialOverride;
 		check(!ReturnPhysMaterial || ReturnPhysMaterial->IsValidLowLevel());
 	}
+	else if (BodyInstanceOwner)
+	{
+		ReturnPhysMaterial = BodyInstanceOwner->GetSimplePhysicalMaterial(BodySetupPtr);
+		check(!ReturnPhysMaterial || ReturnPhysMaterial->IsValidLowLevel());
+	}
 	else
 	{
 		// Component override
@@ -3193,10 +3198,6 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 					{
 						PhysMatFromMaterial = Material->GetPhysicalMaterial();
 					}
-				}
-				else if (BodyInstanceOwner)
-				{
-					PhysMatFromMaterial = BodyInstanceOwner->GetPhysicalMaterial();
 				}
 
 				if (PhysMatFromMaterial != NULL)
@@ -3262,8 +3263,13 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 	}
 	else
 	{
+		// Use BodyInstanceOwner if valid
+		if (InBodyInstanceOwner)
+		{
+			InBodyInstanceOwner->GetComplexPhysicalMaterials(OutPhysMaterials, OutPhysMaterialMasks);
+		}
 		// Component override
-		if (UPrimitiveComponent* OwnerPrimComponent = OwnerComp.Get())
+		else if (UPrimitiveComponent* OwnerPrimComponent = OwnerComp.Get())
 		{
 			if (OwnerPrimComponent->BodyInstance.PhysMaterialOverride != nullptr)
 			{
@@ -3312,10 +3318,6 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 					}
 				}
 			}
-		}
-		else if (InBodyInstanceOwner)
-		{
-			InBodyInstanceOwner->GetComplexPhysicalMaterials(OutPhysMaterials, OutPhysMaterialMasks);
 		}
 	}
 }

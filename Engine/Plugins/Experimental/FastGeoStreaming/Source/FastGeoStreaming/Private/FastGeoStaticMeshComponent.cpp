@@ -14,6 +14,7 @@
 #include "StaticMeshComponentHelper.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "NaniteVertexFactory.h"
 #include "StaticMeshSceneProxy.h"
 #include "VT/MeshPaintVirtualTexture.h"
@@ -464,13 +465,46 @@ bool FFastGeoStaticMeshComponentBase::IsDisplayNaniteFallbackMesh() const
 #endif
 
 //~ Begin IPhysicsBodyInstanceOwner interface
-UPhysicalMaterial* FFastGeoStaticMeshComponentBase::GetPhysicalMaterial() const
+UPhysicalMaterial* FFastGeoStaticMeshComponentBase::GetSimplePhysicalMaterial(const TWeakObjectPtr<UBodySetup>& InBodySetup) const
 {
-	if (UMaterialInterface* Material = GetMaterial(0))
+	if (!GEngine || !GEngine->DefaultPhysMaterial)
 	{
-		return Material->GetPhysicalMaterial();
+		UE_LOG(LogPhysics, Error, TEXT("FFastGeoStaticMeshComponentBase::GetSimplePhysicalMaterial : GEngine not initialized!"));
+		return nullptr;
 	}
-	return nullptr;
+
+	UPhysicalMaterial* ReturnPhysMaterial = nullptr;
+	if (BodyInstance.GetPhysMaterialOverride())
+	{
+		ReturnPhysMaterial = BodyInstance.GetPhysMaterialOverride();
+	}
+	else
+	{
+		// Use InBodySetup if possible
+		UBodySetup* BodySetup = InBodySetup.Get();
+		if (BodySetup && BodySetup->PhysMaterial)
+		{
+			ReturnPhysMaterial = BodySetup->PhysMaterial;
+		}
+		else
+		{
+			// See if the Material has a PhysicalMaterial
+			UMaterialInterface* Material = GetMaterial(0);
+			UPhysicalMaterial* PhysMatFromMaterial = Material ? Material->GetPhysicalMaterial() : nullptr;
+			if (PhysMatFromMaterial)
+			{
+				ReturnPhysMaterial = PhysMatFromMaterial;
+			}
+			// Fallback is default physical material
+			else
+			{
+				ReturnPhysMaterial = GEngine->DefaultPhysMaterial;
+			}
+		}
+	}
+
+	check(!ReturnPhysMaterial || ReturnPhysMaterial->IsValidLowLevel());
+	return ReturnPhysMaterial;
 }
 
 void FFastGeoStaticMeshComponentBase::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const
