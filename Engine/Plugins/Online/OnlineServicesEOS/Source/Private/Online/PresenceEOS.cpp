@@ -150,6 +150,10 @@ void FPresenceEOS::HandleAuthLoginStatusChanged(const FAuthLoginStatusChanged& E
 			PendingPresenceUpdates.Remove(EpicAccountId);
 		}
 	}
+	else if (EventParameters.LoginStatus == ELoginStatus::NotLoggedIn)
+	{
+		PresenceLists.Remove(EventParameters.AccountInfo->AccountId);
+	}
 }
 
 TOnlineAsyncOpHandle<FQueryPresence> FPresenceEOS::QueryPresence(FQueryPresence::Params&& InParams)
