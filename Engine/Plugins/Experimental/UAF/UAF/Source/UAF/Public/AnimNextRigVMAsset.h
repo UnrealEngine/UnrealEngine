@@ -83,6 +83,7 @@ protected:
 
 	// UObject interface
 	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;

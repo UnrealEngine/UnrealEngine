@@ -36,7 +36,6 @@ UObject* UUAFAnimGraphFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 	// Create internal editor data
 	UUAFAnimGraph_EditorData* EditorData = NewObject<UUAFAnimGraph_EditorData>(NewAnimationGraph, TEXT("EditorData"), RF_Transactional);
 	NewAnimationGraph->EditorData = EditorData;
-	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	// Add a single internal graph entry

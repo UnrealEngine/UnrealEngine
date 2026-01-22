@@ -60,6 +60,10 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 	friend UE::UAF::Editor::FFunctionsOutlinerMode;
 	friend class UAnimNextAssetFindReplaceVariables;
 
+	// UObject interface
+	UAFUNCOOKEDONLY_API virtual void Serialize(FArchive& Ar) override;
+	UAFUNCOOKEDONLY_API virtual void PostLoad() override;
+
 	// UUAFRigVMAssetEntry interface
 	virtual void Initialize(UUAFRigVMAssetEditorData* InEditorData) override;
 	virtual FName GetEntryName() const override;

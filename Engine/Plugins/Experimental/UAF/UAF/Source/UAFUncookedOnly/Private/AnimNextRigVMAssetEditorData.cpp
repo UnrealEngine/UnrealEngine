@@ -140,6 +140,24 @@ void UUAFRigVMAssetEditorData::Serialize(FArchive& Ar)
 
 		bUpgradeDataInterfacesOnLoad = true;
 	}
+	
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::DeprecateUAFExternalPackages)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (bUsesExternalPackages_DEPRECATED)
+		{
+			UE_LOG(LogAnimation, Error, TEXT("External packages support for UAF has been deprecated in 5.7, please resave content as non-external packages in 5.6 before upgrading."));
+       	}
+		// Copy any internal entries to the main entries array and clear out deprecated array
+		Entries.Append(InternalEntries_DEPRECATED);
+		InternalEntries_DEPRECATED.Empty();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	for (UUAFRigVMAssetEntry* Entry : Entries)
+	{
+		Entry->ConditionalPreload();
+	}
 }
 
 void UUAFRigVMAssetEditorData::Initialize(bool bRecompileVM)
@@ -217,13 +235,10 @@ void UUAFRigVMAssetEditorData::PostLoad()
 	Super::PostLoad();
 
 	GraphModels.Reset();
-	
-	PostLoadExternalPackages();
 
-	// Preload our entries, as we need them for RefreshExternalModels
+	// Postload our entries, as we need them for RefreshExternalModels
 	for (UUAFRigVMAssetEntry* Entry : Entries)
 	{
-		Entry->ConditionalPreload();
 		Entry->ConditionalPostLoad();
 	}
 
@@ -238,25 +253,6 @@ void UUAFRigVMAssetEditorData::PostLoad()
 	// This is necessary in case we have external packages that haven't post-loaded yet
 	// However, if we are duplicating the asset OnEndLoadPackage won't be called
 	FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UUAFRigVMAssetEditorData::HandlePackageDone);
-}
-
-void UUAFRigVMAssetEditorData::PostLoadExternalPackages()
-{
-	if(bUsesExternalPackages)
-	{
-		FExternalPackageHelper::LoadObjectsFromExternalPackages<UUAFRigVMAssetEntry>(this, [this](UUAFRigVMAssetEntry* InLoadedEntry)
-		{
-			check(IsValid(InLoadedEntry));
-			InLoadedEntry->Initialize(this);
-			Entries.Add(InLoadedEntry);
-		});
-	}
-
-	// Internal entries should be empty if we are externally packaged
-	ensure(!bUsesExternalPackages || InternalEntries.IsEmpty());
-
-	// Copy any internal entries to the main entries array
-	Entries.Append(InternalEntries);
 }
 
 void UUAFRigVMAssetEditorData::RequestVMRecompilation()
@@ -817,12 +813,6 @@ TObjectPtr<URigVMGraph> UUAFRigVMAssetEditorData::CreateContainedGraphModel(URig
 
 	URigVMGraph* CollapseNodeModelRootGraph = CollapseNode->GetRootGraph();
 	check(CollapseNodeModelRootGraph);
-
-	// If we are a transient asset, or not using external packages dont use external packages
-	if (bUsesExternalPackages && !CollapseNodeModelRootGraph->HasAnyFlags(RF_Transient))
-	{
-		Model->SetExternalPackage(CollapseNodeModelRootGraph->GetExternalPackage());
-	}
 
 	return Model;
 }
@@ -1830,13 +1820,13 @@ void UUAFRigVMAssetEditorData::ReorderCategory(const FString& CategoryName, cons
 
 void UUAFRigVMAssetEditorData::ReorderVariable(UAnimNextVariableEntry* VariableEntry, const UAnimNextVariableEntry* BeforeVariableEntry, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
-	const int32 VariableEntryIndex = InternalEntries.IndexOfByKey(VariableEntry);
+	const int32 VariableEntryIndex = Entries.IndexOfByKey(VariableEntry);
 	if (VariableEntryIndex == INDEX_NONE)
 	{
 		return;
 	}
 	
-	const int32 BeforeVariableEntryIndex = InternalEntries.IndexOfByKey(BeforeVariableEntry);
+	const int32 BeforeVariableEntryIndex = Entries.IndexOfByKey(BeforeVariableEntry);
 	if (BeforeVariableEntryIndex == INDEX_NONE)
 	{
 		return;
@@ -2041,11 +2031,6 @@ UObject* UUAFRigVMAssetEditorData::CreateNewSubEntry(UUAFRigVMAssetEditorData* I
 	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset(InEditorData);
 	check(Asset);
 
-	// Additionally check external packaging flag
-	if(!Asset->HasAnyFlags(RF_Transient) && InEditorData->bUsesExternalPackages)
-	{
-		FExternalPackageHelper::SetPackagingMode(NewEntry, InEditorData, true, false, PKG_None);
-	}
 	return NewEntry;
 }
 
@@ -3008,197 +2993,13 @@ void UUAFRigVMAssetEditorData::AddEntryInternal(UUAFRigVMAssetEntry* InEntry)
 
 void UUAFRigVMAssetEditorData::InsertEntryInternal(UUAFRigVMAssetEntry* InEntry, int32 InsertionIndex)
 {
-	// If we are using external packages, do not persist this entry
-	if(bUsesExternalPackages)
-	{
-		Entries.Insert(InEntry, InsertionIndex);
-	}
-	else
-	{
-		InternalEntries.Insert(InEntry, InsertionIndex);
-		Entries.Insert(InEntry, InsertionIndex);
-	}
+	Entries.Insert(InEntry, InsertionIndex);
 }
 
 void UUAFRigVMAssetEditorData::RemoveEntryInternal(UUAFRigVMAssetEntry* InEntry)
 {
-	if(bUsesExternalPackages)
-	{
-		Entries.Remove(InEntry);
-	}
-	else
-	{
-		InternalEntries.Remove(InEntry);
-		Entries.Remove(InEntry);
-	}
+	Entries.Remove(InEntry);
 }
-
-#if WITH_EDITOR
-
-void UUAFRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UUAFRigVMAsset*> InAssets, bool bInUseExternalPackages)
-{
-	TArray<UUAFRigVMAssetEditorData*> EditorDatas;
-	for(UUAFRigVMAsset* Asset : InAssets)
-	{
-		if(Asset == nullptr)
-		{
-			continue;
-		}
-
-		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
-		if(EditorData == nullptr)
-		{
-			continue;
-		}
-
-		if(bInUseExternalPackages != EditorData->bUsesExternalPackages)
-		{
-			EditorDatas.Add(EditorData);
-		}
-	}
-
-	if(EditorDatas.Num() == 0)
-	{
-		return;
-	}
-
-	if(bInUseExternalPackages)
-	{
-		TArray<UPackage*> PackagesToCheckOut;
-		TArray<UPackage*> PackagesToSave;
-		TArray<UPackage*> PackagesToAdd;
-
-		for(UUAFRigVMAssetEditorData* EditorData : EditorDatas)
-		{
-			UPackage* Package = EditorData->GetPackage();
-			PackagesToCheckOut.Add(Package);
-			PackagesToSave.Add(Package);
-		}
-
-		// Prompt the user to check out this package, allowing user to decide against this operation
-		if(!FEditorFileUtils::PromptToCheckoutPackages(false, PackagesToCheckOut))
-		{
-			return;
-		}
-
-		FScopedSlowTask SlowTask(3.0f, LOCTEXT("ConvertingAssets", "Converting Assets"));
-		SlowTask.MakeDialog();
-		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SettingPackagingStatus", "Setting Packaging Status"));
-
-		for(UUAFRigVMAssetEditorData* EditorData : EditorDatas)
-		{
-			EditorData->MarkPackageDirty();
-
-			// Set all internal entries to use external packages
-			TArray<UPackage*> ExternalPackages;
-			for (UUAFRigVMAssetEntry* Entry : EditorData->InternalEntries)
-			{
-				FExternalPackageHelper::SetPackagingMode(Entry, EditorData, bInUseExternalPackages, true, PKG_None);
-				UPackage* ExternalPackage = Entry->GetExternalPackage();
-
-				// Switch any graphs to be packaged externally
-				if(IUAFRigVMGraphInterface* GraphEntry = Cast<IUAFRigVMGraphInterface>(Entry))
-				{
-					GraphEntry->GetRigVMGraph()->SetExternalPackage(ExternalPackage);
-				}
-
-				check(ExternalPackage);
-				PackagesToAdd.Add(ExternalPackage);
-				PackagesToSave.Add(ExternalPackage);
-			}
-
-			// Clear all internal packages, switch to discovery on PostLoad rather than serialized entries
-			EditorData->InternalEntries.Empty();
-			EditorData->bUsesExternalPackages = bInUseExternalPackages;
-		}
-
-		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("AddOrRevertVersionControl", "Adding/Reverting In Version Control"));
-
-		// Add (or revert delete) packages to source control
-		FPackageSourceControlHelper SCCHelper;
-		bool bAdded = SCCHelper.AddToSourceControl(PackagesToAdd);
-
-		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SavingPackages", "Saving Packages"));
-
-		// Finally save all packages, they need to be consistent on disk after this operation
-		FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
-		SaveParams.bAlreadyCheckedOut = true;
-		SaveParams.bCanBeDeclined = false;
-		SaveParams.bPromptToSave = false;
-		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, SaveParams);
-	}
-	else
-	{
-		// Gather packages we will modify/delete
-		TArray<UPackage*> PackagesToCheckOut;
-		TArray<UPackage*> PackagesToSave;
-		TArray<UObject*> ObjectsToDelete;
-		for(UUAFRigVMAssetEditorData* EditorData : EditorDatas)
-		{
-			UPackage* ThisPackage = EditorData->GetPackage();
-			PackagesToCheckOut.Add(ThisPackage);
-			for (UUAFRigVMAssetEntry* Entry : EditorData->Entries)
-			{
-				UPackage* ExternalPackage = Entry->GetExternalPackage();
-				check(ExternalPackage);
-				ObjectsToDelete.Add(ExternalPackage);
-				PackagesToCheckOut.Add(ExternalPackage);
-			}
-		}
-
-		// Prompt the user to check out files, allowing user to decide against this operation
-		if(!FEditorFileUtils::PromptToCheckoutPackages(false, PackagesToCheckOut))
-		{
-			return;
-		}
-
-		FScopedSlowTask SlowTask(3.0f, LOCTEXT("ConvertingAssets", "Converting Assets"));
-		SlowTask.MakeDialog();
-		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SettingPackagingStatus", "Setting Packaging Status"));
-
-		for(UUAFRigVMAssetEditorData* EditorData : EditorDatas)
-		{
-			EditorData->MarkPackageDirty();
-
-			ensure(EditorData->InternalEntries.IsEmpty());
-			EditorData->InternalEntries.Empty();
-
-			// Set all entries to not use external packages
-			for (UUAFRigVMAssetEntry* Entry : EditorData->Entries)
-			{
-				FExternalPackageHelper::SetPackagingMode(Entry, EditorData, bInUseExternalPackages, true, PKG_None);
-
-				// Switch any graphs to be packaged internally
-				if(IUAFRigVMGraphInterface* GraphEntry = Cast<IUAFRigVMGraphInterface>(Entry))
-				{
-					GraphEntry->GetRigVMGraph()->SetExternalPackage(nullptr);
-				}
-			}
-
-			// Ensure we save all of our entries if we are not using external packages
-			EditorData->InternalEntries.Append(EditorData->Entries);
-			EditorData->bUsesExternalPackages = bInUseExternalPackages;
-
-			PackagesToSave.Add(EditorData->GetPackage());
-		}
-
-		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("DeletingOldPackages", "Deleting Old Packages"));
-
-		// Delete the old external packages
-		ObjectTools::DeleteObjectsUnchecked(ObjectsToDelete);
-
-		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SavingPackages", "Saving Packages"));
-
-		// Finally save our packages, they needs to be consistent on disk after this operation
-		FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
-		SaveParams.bAlreadyCheckedOut = true;
-		SaveParams.bCanBeDeclined = false;
-		SaveParams.bPromptToSave = false;
-		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, SaveParams);
-	}
-}
-
-#endif
 
 FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const
 {

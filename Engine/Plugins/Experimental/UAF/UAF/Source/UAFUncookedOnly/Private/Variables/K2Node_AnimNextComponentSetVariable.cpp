@@ -140,7 +140,6 @@ void UK2Node_AnimNextComponentSetVariable::PreloadRequiredAssets()
 	{
 		UObject* Object = const_cast<UObject*>(VariableReference.GetObject().Get());
 		PreloadObject(Object);
-		Object->ConditionalPostLoad();
 	}
 }
 

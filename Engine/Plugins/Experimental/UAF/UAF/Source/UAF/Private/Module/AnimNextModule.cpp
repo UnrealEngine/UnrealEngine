@@ -40,26 +40,20 @@ void UUAFSystem::Serialize(FArchive& Ar)
 				Ar.Seek(Export.SerialOffset + Export.SerialSize);
 			}
 		}
-	}
-#endif
-}
 
-void UUAFSystem::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	if(GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextGraphAccessSpecifiers)
-	{
-		DefaultState_DEPRECATED.State = PropertyBag_DEPRECATED;
-	}
-	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFProceduralSystems)
-	{
-		for (TObjectPtr<UScriptStruct> RequiredComponent : RequiredComponents_DEPRECATED)
+		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextGraphAccessSpecifiers)
 		{
-			TInstancedStruct<FUAFAssetInstanceComponent> Component;
-			Component.InitializeAsScriptStruct(RequiredComponent);
-			Components.Add(MoveTemp(Component));
+			DefaultState_DEPRECATED.State = PropertyBag_DEPRECATED;
+		}
+
+		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFProceduralSystems)
+		{
+			for (TObjectPtr<UScriptStruct> RequiredComponent : RequiredComponents_DEPRECATED)
+			{
+				TInstancedStruct<FUAFAssetInstanceComponent> Component;
+				Component.InitializeAsScriptStruct(RequiredComponent);
+				Components.Add(MoveTemp(Component));
+			}
 		}
 	}
 #endif

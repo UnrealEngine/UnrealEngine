@@ -211,17 +211,6 @@ public:
 	/** Reorders variable entry to appear before provided BeforeVariableEntry */
 	UE_API void ReorderVariable(UAnimNextVariableEntry* VariableEntry, const UAnimNextVariableEntry* BeforeVariableEntry, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
-	// Get the external packaging status of this asset
-	bool IsUsingExternalPackages() const { return bUsesExternalPackages; }
-
-#if WITH_EDITOR
-	// Switch the external packaging status of this asset
-	static UE_API void SetUseExternalPackages(TArrayView<UUAFRigVMAsset*> InAssets, bool bInUseExternalPackages);
-
-	// UI helper function
-	static FName GetUsesExternalPackagesPropertyName() { return GET_MEMBER_NAME_CHECKED(UUAFRigVMAssetEditorData, bUsesExternalPackages); }
-#endif
-
 	// Report an error to the user, typically used for scripting APIs
 	static UE_API void ReportError(const TCHAR* InMessage);
 
@@ -552,9 +541,6 @@ protected:
 	UE_API void BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject);
 
 	UE_API void ReconstructAllNodes();
-
-	// Called from PostLoad to load external packages
-	UE_API void PostLoadExternalPackages();
 	
 	UE_API void RequestVMRecompilation();
 
@@ -672,13 +658,13 @@ protected:
 
 	void SetVMRecompilationRequired(bool bInIsRequired);
 
-	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
-	UPROPERTY(Transient, DuplicateTransient)
+	/** All entries in this asset */
+	UPROPERTY()
 	TArray<TObjectPtr<UUAFRigVMAssetEntry>> Entries;
 
-	/** Internal entries in this asset */
+	UE_DEPRECATED(5.7, "This property is deprecated. Please use Entries instead")
 	UPROPERTY()
-	TArray<TObjectPtr<UUAFRigVMAssetEntry>> InternalEntries;
+	TArray<TObjectPtr<UUAFRigVMAssetEntry>> InternalEntries_DEPRECATED;
 
 	UPROPERTY()
 	FRigVMClient RigVMClient;
@@ -729,8 +715,9 @@ protected:
 	UPROPERTY(transient, DuplicateTransient)
 	bool bIsCompiling = false;
 
-	UPROPERTY(VisibleAnywhere, Category = "External Packages", AssetRegistrySearchable)
-	bool bUsesExternalPackages = true;
+	UE_DEPRECATED(5.7, "Storing asset entries as external packages has been deprecated")
+	UPROPERTY()
+	bool bUsesExternalPackages_DEPRECATED = false;
 
 	UPROPERTY()
 	FName DefaultInjectionSite_DEPRECATED;

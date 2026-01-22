@@ -55,7 +55,6 @@ public:
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
-	UE_API virtual void PostLoad() override;
 
 protected:
 	friend class UUAFSystemFactory;

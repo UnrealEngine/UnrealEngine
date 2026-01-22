@@ -247,34 +247,38 @@ void UAnimNextVariableEntry::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.IsLoading())
+	{
+		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextModuleRefactor)
+		{
+			// Add a property for this type
+			DefaultValue.Reset();
+			DefaultValue.AddProperties({ FPropertyBagPropertyDesc(IUAFRigVMVariableInterface::ValueName, Type.GetContainerType(), Type.GetValueType(), Type.GetValueTypeObject()) });
+
+			// Copy any default value from the module's defaults, if found
+			UUAFRigVMAsset* Asset = GetTypedOuter<UUAFRigVMAsset>();
+			FString FullName = Asset->GetPathName() + TEXT(":") + GetVariableName().ToString();
+			const FPropertyBagPropertyDesc* OldDesc = Asset->VariableDefaults.GetPropertyBagStruct() ? Asset->VariableDefaults.GetPropertyBagStruct()->FindPropertyDescByName(*FullName) : nullptr;
+			const FPropertyBagPropertyDesc* NewDesc = DefaultValue.GetPropertyBagStruct() ? DefaultValue.GetPropertyBagStruct()->FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName) : nullptr;
+			if (OldDesc && NewDesc)
+			{
+				const void* OldValue = OldDesc->CachedProperty->ContainerPtrToValuePtr<void>(Asset->VariableDefaults.GetValue().GetMemory());
+				void* NewValue = NewDesc->CachedProperty->ContainerPtrToValuePtr<void>(DefaultValue.GetMutableValue().GetMemory());
+				NewDesc->CachedProperty->CopyCompleteValue(NewValue, OldValue);
+			}
+		}
+
+		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariablesGuid)
+		{
+			Guid = FGuid::NewGuid();
+		}
+	}
 }
 
 void UAnimNextVariableEntry::PostLoad()
 {
 	Super::PostLoad();
-	if(GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextModuleRefactor)
-	{
-		// Add a property for this type
-		DefaultValue.Reset();
-		DefaultValue.AddProperties({ FPropertyBagPropertyDesc(IUAFRigVMVariableInterface::ValueName, Type.GetContainerType(), Type.GetValueType(), Type.GetValueTypeObject()) });
-
-		// Copy any default value from the module's defaults, if found
-		UUAFRigVMAsset* Asset = GetTypedOuter<UUAFRigVMAsset>();
-		FString FullName = Asset->GetPathName() + TEXT(":") + GetVariableName().ToString();
-		const FPropertyBagPropertyDesc* OldDesc = Asset->VariableDefaults.GetPropertyBagStruct() ? Asset->VariableDefaults.GetPropertyBagStruct()->FindPropertyDescByName(*FullName) : nullptr;
-		const FPropertyBagPropertyDesc* NewDesc = DefaultValue.GetPropertyBagStruct() ? DefaultValue.GetPropertyBagStruct()->FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName) : nullptr;
-		if(OldDesc && NewDesc)
-		{
-			const void* OldValue = OldDesc->CachedProperty->ContainerPtrToValuePtr<void>(Asset->VariableDefaults.GetValue().GetMemory());
-			void* NewValue = NewDesc->CachedProperty->ContainerPtrToValuePtr<void>(DefaultValue.GetMutableValue().GetMemory());
-			NewDesc->CachedProperty->CopyCompleteValue(NewValue, OldValue);
-		}
-	}
-
-	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariablesGuid)
-	{
-		Guid = FGuid::NewGuid();
-	}
 }
 
 #if WITH_EDITOR

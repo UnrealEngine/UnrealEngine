@@ -46,7 +46,6 @@
 #include "ToolMenus.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Common/AnimNextAssetItemDetails.h"
-#include "Common/AnimNextRigVMAssetEditorDataCustomization.h"
 #include "Common/AssetPreview/AnimSequenceAssetPreview.h"
 #include "Common/AssetPreview/IUAFAssetPreview.h"
 #include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
@@ -206,9 +205,6 @@ void FAnimNextEditorModule::StartupModule()
 
 	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry", 
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
-
-	PropertyModule.RegisterCustomClassLayout("UAFRigVMAssetEditorData",
-		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextRigVMAssetEditorDataCustomization>(); }));
 
 	GraphPanelPinFactory = MakeShared<FAnimNextGraphPanelPinFactoryEditor>();
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);

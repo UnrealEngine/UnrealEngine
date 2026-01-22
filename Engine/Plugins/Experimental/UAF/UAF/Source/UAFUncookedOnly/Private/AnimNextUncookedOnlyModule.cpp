@@ -60,7 +60,6 @@ FGuid FModule::GetVariableGuidByName(const FName InName, const UObject* InObject
 	if (InObject)
 	{
 		const_cast<UObject*>(InObject)->ConditionalPreload();
-		const_cast<UObject*>(InObject)->ConditionalPostLoad();
 		
 		auto GetGuidFromEditorData = [InName, &Guid](const UUAFRigVMAssetEditorData* EditorData)
 		{
@@ -115,7 +114,6 @@ FName FModule::GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject
 	if (InObject)
 	{
 		const_cast<UObject*>(InObject)->ConditionalPreload();
-		const_cast<UObject*>(InObject)->ConditionalPostLoad();
 	
 		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InObject))
 		{

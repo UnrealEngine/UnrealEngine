@@ -38,19 +38,31 @@ void UUAFRigVMAsset::BeginDestroy()
 	}
 }
 
+void UUAFRigVMAsset::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+#if WITH_EDITORONLY_DATA
+		// External editor-side APIs assume that the editordata is also loaded with the asset
+		EditorData->ConditionalPreload();
+#endif
+
+		ExtendedExecuteContext.InvalidateCachedMemory();
+
+		VM = RigVM;
+	}
+}
+
 void UUAFRigVMAsset::PostLoad()
 {
 	Super::PostLoad();
 
 #if WITH_EDITORONLY_DATA
 	// External editor-side APIs assume that the editordata is also postloaded with the asset
-	EditorData->ConditionalPreload();
 	EditorData->ConditionalPostLoad();
 #endif
-	
-	ExtendedExecuteContext.InvalidateCachedMemory();
-
-	VM = RigVM;
 
 	// In packaged builds, initialize the VM
 	// In editor, the VM will be recompiled and initialized at UUAFRigVMAssetEditorData::HandlePackageDone::RecompileVM

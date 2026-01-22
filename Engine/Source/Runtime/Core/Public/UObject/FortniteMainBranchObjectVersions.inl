@@ -754,5 +754,8 @@ FORTNITE_MAIN_VERSION(OpenColorIOv251, 246)
 // Reparameterize Spline in SplineComponent based on SplineCurves parameterization
 FORTNITE_MAIN_VERSION(SplineComponentReparameterizeOnLoad, 247)
 
+// Deprecating support for external UPackage storing UAF asset entries
+FORTNITE_MAIN_VERSION(DeprecateUAFExternalPackages, 248)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

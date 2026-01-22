@@ -35,7 +35,6 @@ UObject* UUAFLayerStackFactory::FactoryCreateNew(UClass* Class, UObject* InParen
 	// Set the layer controllers editor data reference
 	LayerStack->EditorData = EditorData;
 
-	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(LayerStack);

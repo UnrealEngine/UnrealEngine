@@ -36,7 +36,6 @@ UObject* UUAFSystemFactory::FactoryCreateNew(UClass* Class, UObject* InParent, F
 	// Create internal editor data
 	UUAFSystem_EditorData* EditorData = NewObject<UUAFSystem_EditorData>(NewModule, TEXT("EditorData"), RF_Transactional);
 	NewModule->EditorData = EditorData;
-	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	UAnimNextEventGraphEntry* GraphEntry = EditorData->AddEventGraph(UUAFSystem_EditorData::DefaultEventGraphName, FRigUnit_AnimNextInitializeEvent::StaticStruct());

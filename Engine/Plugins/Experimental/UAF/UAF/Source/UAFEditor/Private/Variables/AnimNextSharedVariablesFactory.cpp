@@ -34,7 +34,6 @@ UObject* UUAFSharedVariablesFactory::FactoryCreateNew(UClass* Class, UObject* In
 	// Create internal editor data
 	UUAFSharedVariables_EditorData* EditorData = NewObject<UUAFSharedVariables_EditorData>(NewDataInterface, TEXT("EditorData"), RF_Transactional);
 	NewDataInterface->EditorData = EditorData;
-	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	// Compile the initial skeleton

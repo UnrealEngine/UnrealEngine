@@ -41,8 +41,6 @@ void UUAFSharedVariableNode::PostLoad()
 				{
 					if (const UUAFSharedVariables* SharedVariablesAsset = Asset.Get())
 					{
-						const_cast<UUAFSharedVariables*>(SharedVariablesAsset)->ConditionalPostLoad();
-						
 						const UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(SharedVariablesAsset);
 						const FRigVMTemplateArgumentType ExpectedVariableType(FName(*GetCPPType()), GetCPPTypeObject());
 
@@ -184,8 +182,6 @@ void UUAFSharedVariableNode::UpdateCachedVariableGUID()
 			{
 				const UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UUAFSharedVariables_EditorData>(Asset.Get());
 
-				// FindEntry depends on UUAFSharedVariables_EditorData::PostLoadExternalPackages having been called (copying internal_entries into entries array)
-				const_cast<UUAFSharedVariables_EditorData*>(EditorData)->ConditionalPostLoad();
 				if (const IUAFRigVMVariableInterface* VariableInterface = EditorData != nullptr ? Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(GetVariableName())) : nullptr)
 				{
 					CachedGuid = VariableInterface->GetGuid();

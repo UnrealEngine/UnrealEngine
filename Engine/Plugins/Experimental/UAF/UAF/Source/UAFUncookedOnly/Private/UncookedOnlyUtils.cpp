@@ -952,8 +952,8 @@ FAnimNextParamType FUtils::FindVariableType(const FAnimNextVariableReference& In
 	}
 	else if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InVariableReference.GetObject()))
 	{
-		const UUAFRigVMAssetEditorData* AssetEditorData = CastChecked<UUAFRigVMAssetEditorData>(Asset->EditorData);
-
+		UUAFRigVMAssetEditorData* AssetEditorData = CastChecked<UUAFRigVMAssetEditorData>(Asset->EditorData);
+		AssetEditorData->ConditionalPreload();
 		if (const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(AssetEditorData->FindEntry(InVariableReference.GetName())))
 		{
 			return Variable->GetType();

@@ -18,15 +18,55 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextSharedVariablesEntry"
 
+void UUAFSharedVariablesEntry::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+#if WITH_EDITORONLY_DATA
+	if (Ar.IsLoading())
+	{
+		// Make sure Asset and Struct are loaded
+		if (Asset)
+		{
+			UUAFSharedVariables* NonConstAsset = const_cast<UUAFSharedVariables*>(Asset.Get());
+			NonConstAsset->ConditionalPreload();
+		}
+
+		if (Struct)
+		{
+			UScriptStruct* NonConstStruct = const_cast<UScriptStruct*>(Struct.Get());
+			NonConstStruct->ConditionalPreload();
+		}
+	}
+#endif
+}
+
+void UUAFSharedVariablesEntry::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Make sure Asset and Struct are loaded
+	if (Asset)
+	{
+		UUAFSharedVariables* NonConstAsset = const_cast<UUAFSharedVariables*>(Asset.Get());
+		NonConstAsset->ConditionalPostLoad();
+	}
+	
+	if (Struct)
+	{
+		UScriptStruct* NonConstStruct = const_cast<UScriptStruct*>(Struct.Get());
+		NonConstStruct->ConditionalPostLoad();
+	}
+#endif
+}
+
 void UUAFSharedVariablesEntry::Initialize(UUAFRigVMAssetEditorData* InEditorData)
 {
 	Super::Initialize(InEditorData);
 
 	if(Asset)
 	{
-		const_cast<UUAFSharedVariables*>(Asset.Get())->ConditionalPreload();
-		const_cast<UUAFSharedVariables*>(Asset.Get())->ConditionalPostLoad();
-		
 		UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(Asset.Get());
 		EditorData->ModifiedDelegate.AddUObject(this, &UUAFSharedVariablesEntry::HandleAssetModified);
 	}
