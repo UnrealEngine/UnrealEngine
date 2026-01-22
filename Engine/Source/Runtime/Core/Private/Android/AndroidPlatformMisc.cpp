@@ -907,6 +907,15 @@ bool FAndroidMisc::DeleteStoredSection(const FString& InStoreId, const FString& 
 	return FGenericPlatformMisc::DeleteStoredSection(InStoreId, InSectionName);
 }
 
+FString FAndroidMisc::GetBillingConfigCountryCode()
+{
+#if USE_ANDROID_JNI
+	extern FString AndroidThunkJava_IapGetBillingCountryCode();
+	return AndroidThunkJava_IapGetBillingCountryCode(); 
+#endif
+	return FString();
+}
+
 bool FAndroidMisc::UseRenderThread()
 {
 	// if we in general don't want to use the render thread due to commandline, etc, then don't
@@ -2516,7 +2525,6 @@ void JNICALL UE::Jni::FGameActivity::nativeSetAndroidStartupState(JNIEnv* jenv, 
 		bDetectedDebugger = true;
 	}
 }
-
 #endif
 bool FAndroidMisc::UseNewWindowBehavior()
 {

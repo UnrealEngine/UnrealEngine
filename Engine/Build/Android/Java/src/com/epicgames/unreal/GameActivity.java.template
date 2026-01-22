@@ -6425,6 +6425,19 @@ Trace.endSection();
 		}
 		return bTriggeredQuery;
 	}
+	
+	public String AndroidThunkJava_IapGetBillingCountryCode()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapGetBillingCountryCode");
+		if (IapStoreHelper != null)
+		{
+			final String countryCode = IapStoreHelper.GetBillingCountryCode();
+			Log.debug("countryCode=" + countryCode);
+			return countryCode;
+		}
+		Log.debug("Invalid IapStoreHelper.");
+		return "";
+	}
 
 	@Override
 	protected void onActivityResult(int requestCode, int resultCode, Intent data)

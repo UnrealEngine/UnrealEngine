@@ -9,12 +9,15 @@ import androidx.annotation.Nullable;
 
 import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.BillingClientStateListener;
+import com.android.billingclient.api.BillingConfig;
+import com.android.billingclient.api.BillingConfigResponseListener;
 import com.android.billingclient.api.BillingFlowParams;
 import com.android.billingclient.api.BillingResult;
 import com.android.billingclient.api.AcknowledgePurchaseParams;
 import com.android.billingclient.api.AcknowledgePurchaseResponseListener;
 import com.android.billingclient.api.ConsumeParams;
 import com.android.billingclient.api.ConsumeResponseListener;
+import com.android.billingclient.api.GetBillingConfigParams;
 import com.android.billingclient.api.PendingPurchasesParams;
 import com.android.billingclient.api.ProductDetails;
 import com.android.billingclient.api.ProductDetailsResponseListener;
@@ -38,6 +41,9 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 {
 	// Our IAB helper interface provided by google.
 	private final BillingClient Client;
+	
+	// The IAP Billing config.
+	private BillingConfig ClientBillingConfig;
 
 	// Flag that determines whether the store is ready to use.
 	private boolean bIsIapSetup = false;
@@ -73,6 +79,19 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 				{
 					bIsIapSetup = true;
 					Log.debug("[GooglePlayStoreHelper] - In-app billing supported for " + MainActivity.getPackageName());
+
+					Client.getBillingConfigAsync(GetBillingConfigParams.newBuilder().build(), new BillingConfigResponseListener()
+					{
+						@Override
+						public void onBillingConfigResponse(BillingResult billingResult, BillingConfig billingConfig)
+						{
+							if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK && billingConfig != null)
+							{
+								Log.debug("[GooglePlayStoreHelper] - Billing Config is now valid");
+								ClientBillingConfig = billingConfig;
+							}
+						}
+					});
 				}
 				else
 				{
@@ -87,6 +106,18 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 				bIsIapSetup = false;
 			}
 		});
+	}
+	
+	@Override
+	public String GetBillingCountryCode()
+	{
+		Log.debug("[GooglePlayStoreHelper] - GetBillingCountryCode");
+		if (ClientBillingConfig != null)
+		{
+			return ClientBillingConfig.getCountryCode();
+		}
+		Log.debug("[GooglePlayStoreHelper] - ClientBillingConfig is invalid. Can't get the country code.");
+		return "";
 	}
 
 	///////////////////////////////////////////////////////

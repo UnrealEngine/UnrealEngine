@@ -129,6 +129,7 @@ public:
 	static jmethodID AndroidThunkJava_IapQueryExistingPurchases;
 	static jmethodID AndroidThunkJava_IapAcknowledgePurchase;
 	static jmethodID AndroidThunkJava_IapConsumePurchase;
+	static jmethodID AndroidThunkJava_IapGetBillingCountryCode;
 
 	// SurfaceView functionality for view scaling on some devices
 	static jmethodID AndroidThunkJava_UseSurfaceViewWorkaround;

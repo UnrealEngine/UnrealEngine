@@ -13,5 +13,6 @@ public interface StoreHelper
 	public void AcknowledgePurchase(String purchaseToken);
 	public void ConsumePurchase(String purchaseToken);
 	public boolean QueryExistingPurchases();
+	public String GetBillingCountryCode();
 	public void	onDestroy();
 }
