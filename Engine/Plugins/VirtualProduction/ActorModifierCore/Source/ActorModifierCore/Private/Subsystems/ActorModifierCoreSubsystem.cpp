@@ -178,7 +178,9 @@ bool UActorModifierCoreSubsystem::UnregisterModifierClass(const UClass* InModifi
 	{
 		if (It->Value->GetClass() == InModifierClass)
 		{
-			bUnregistered |= UnregisterModifierClass(It->Key);
+			UActorModifierCoreSubsystem::OnModifierClassUnregisteredDelegate.Broadcast(*It.Value());
+			It.RemoveCurrent();
+			bUnregistered = true;
 		}
 	}
 
