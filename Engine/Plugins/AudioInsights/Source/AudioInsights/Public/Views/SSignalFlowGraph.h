@@ -8,6 +8,9 @@
 
 #define UE_API AUDIOINSIGHTS_API
 
+class SBorder;
+class SScrollBox;
+
 namespace UE::Audio::Insights
 {
 	struct FSignalFlowDashboardEntry;
@@ -30,6 +33,7 @@ namespace UE::Audio::Insights
 			_PositionInGraph(FVector2d::ZeroVector),
 			_XPos(0.0f),
 			_YPos(0.0f),
+			_ZoomScaleFactor(1.0f),
 			_IsSelected(false),
 			_GraphOrientation(EOrientation::Orient_Vertical)
 		{
@@ -41,6 +45,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(FVector2d, PositionInGraph)
 		SLATE_ATTRIBUTE(float, XPos)
 		SLATE_ATTRIBUTE(float, YPos)
+		SLATE_ATTRIBUTE(float, ZoomScaleFactor)
 		SLATE_ATTRIBUTE(bool, IsSelected)
 		SLATE_ATTRIBUTE(EOrientation, GraphOrientation)
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
@@ -55,7 +60,7 @@ namespace UE::Audio::Insights
 		UE_API FVector2D GetLocalInputPos() const;
 		UE_API FVector2D GetLocalOutputPos() const;
 
-		UE_API FVector2D UpdatePositionInGraph();
+		UE_API void UpdateNodeLayout();
 		UE_API FVector2D GetCachedPositionInGraph() const;
 
 		const FSignalFlowEntryKey& GetNodeEntryKey() const { return NodeEntryKey; }
@@ -72,12 +77,16 @@ namespace UE::Audio::Insights
 		TAttribute<FVector2d> PositionInGraph;
 		TAttribute<float> XPos;
 		TAttribute<float> YPos;
+		TAttribute<float> ZoomScaleFactor;
 		TAttribute<bool> IsSelected;
 		TAttribute<EOrientation> GraphOrientation;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
 		FVector2d CachedPositionInGraph = FVector2d::Zero();
 		FSignalFlowEntryKey NodeEntryKey;
+
+		TSharedPtr<SBorder> SelectedNodeBorder;
+		TSharedPtr<SBorder> NodeBorder;
 	};
 
 	class SSignalFlowGraphSendLabel : public SCompoundWidget
@@ -88,7 +97,8 @@ namespace UE::Audio::Insights
 			_SenderPositionInGraph(FVector2d::ZeroVector),
 			_ReceiverPositionInGraph(FVector2d::ZeroVector),
 			_SendLevel(),
-			_GraphOrientation(EOrientation::Orient_Vertical)
+			_GraphOrientation(EOrientation::Orient_Vertical),
+			_ZoomScaleFactor(1.0f)
 		{
 		}
 
@@ -97,13 +107,14 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(FVector2d, ReceiverPositionInGraph)
 		SLATE_ATTRIBUTE(TOptional<float>, SendLevel)
 		SLATE_ATTRIBUTE(EOrientation, GraphOrientation)
+		SLATE_ATTRIBUTE(float, ZoomScaleFactor)
 
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);
 		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
 		
-		UE_API FVector2D UpdatePositionInGraph();
+		UE_API void UpdateLabelLayout();
 		UE_API FVector2D GetCachedPositionInGraph() const;
 
 		const FSignalFlowEntryKey& GetSendReceiverEntryKey() const { return SendReceiverEntryKey; }
@@ -114,8 +125,11 @@ namespace UE::Audio::Insights
 		TAttribute<FVector2d> ReceiverPositionInGraph;
 		TAttribute<TOptional<float>> SendLevel;
 		TAttribute<EOrientation> GraphOrientation;
+		TAttribute<float> ZoomScaleFactor;
 
 		FVector2d CachedPositionInGraph = FVector2d::Zero();
+
+		TSharedPtr<SBorder> LabelBorder;
 	};
 
 	class SSignalFlowGraph : public SCompoundWidget
@@ -128,19 +142,30 @@ namespace UE::Audio::Insights
 
 		SLATE_ARGUMENT(TArray<TSharedPtr<ISignalFlowNode>>*, ListSource)
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, SelectedItem)
+		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, ActiveAudioDeviceEntry)
+		SLATE_ATTRIBUTE(TWeakPtr<SScrollBox>, HorizontalScrollBox)
+		SLATE_ATTRIBUTE(TWeakPtr<SScrollBox>, VerticalScrollBox)
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);
+		void SetHorizontalScrollBox(const TWeakPtr<SScrollBox> ScrollBox) { HorizontalScrollBox = ScrollBox; }
+		void SetVerticalScrollBox(const TWeakPtr<SScrollBox> ScrollBox) { VerticalScrollBox = ScrollBox; }
+
 		UE_API void RefreshGraph();
 
 		UE_API void ToggleOrientation();
-		UE_API EOrientation GetGraphOrientation() const { return Orientation; }
+		EOrientation GetGraphOrientation() const { return Orientation; }
+
+		UE_API void ResetZoom();
+
 		UE_API TSharedPtr<SSignalFlowGraphNode> FindNodeWidget(const FSignalFlowEntryKey& NodeEntryKey) const;
 
+		UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 		UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-
+		
+		UE_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	protected:
 		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
 
@@ -166,6 +191,14 @@ namespace UE::Audio::Insights
 		TSharedPtr<SSignalFlowGraphSendLabel> FindSendLabel(const FSignalFlowEntryKey& SenderKey, const FSignalFlowEntryKey& ReceiverKey) const;
 		const TSharedPtr<SSignalFlowGraphSendLabel>* FindSendLabelInList(const TArray<TSharedPtr<SSignalFlowGraphSendLabel>>& SendLabelWidgets, const FSignalFlowEntryKey& ReceiverKey) const;
 
+		enum class EAnimationResult : uint8
+		{
+			InProgress,
+			Complete
+		};
+
+		EAnimationResult AnimateScrollTo(const TSharedRef<SScrollBox>& ScrollBox, const FVector2D& ScrollToPos, const float DeltaTime);
+
 		TSharedPtr<SCanvas> Canvas;
 
 		TMap<FSignalFlowEntryKey, TSharedPtr<SSignalFlowGraphNode>> NodeWidgets;
@@ -181,11 +214,18 @@ namespace UE::Audio::Insights
 
 		TArray<TSharedPtr<ISignalFlowNode>>* ListSource;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> SelectedItem;
+		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> ActiveAudioDeviceEntry;
+
+		TAttribute<TWeakPtr<SScrollBox>> HorizontalScrollBox;
+		TAttribute<TWeakPtr<SScrollBox>> VerticalScrollBox;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
 		EOrientation Orientation = EOrientation::Orient_Vertical;
 
+		float ZoomScaleFactor = 1.0f;
+
 		bool bNeedsRefresh = false;
+		bool bAnimateZoom = false;
 	};
 } // namespace UE::Audio::Insights
 

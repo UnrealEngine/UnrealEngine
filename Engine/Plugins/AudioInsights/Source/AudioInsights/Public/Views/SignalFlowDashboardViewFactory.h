@@ -67,7 +67,7 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateToolbarToggleControls();
 		TSharedRef<SWidget> CreateToolbarButtonActions();
 
-		FReply ScrollGraphViewToSelectedNode();
+		FReply ScrollGraphViewToSelectedNode(const bool bResetZoom);
 		TSharedPtr<FSignalFlowDashboardEntry> GetFilteredAudioDeviceEntry() const;
 
 		TSharedRef<SWidget> CreateSelectionPanel();

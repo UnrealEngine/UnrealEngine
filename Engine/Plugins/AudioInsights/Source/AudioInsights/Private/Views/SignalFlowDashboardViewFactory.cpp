@@ -143,7 +143,7 @@ namespace UE::Audio::Insights
 			}
 			else if (InKeyEvent.GetKey() == EKeys::F && InKeyEvent.IsControlDown())
 			{
-				return ScrollGraphViewToSelectedNode();
+				return ScrollGraphViewToSelectedNode(true /*bResetZoom*/);
 			}
 		}
 
@@ -277,7 +277,7 @@ namespace UE::Audio::Insights
 			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_CenterViewTooltip", "Focus the graph view on the selected node. (Ctrl + f)"))
 			.OnClicked_Lambda([this]()
 			{
-				return ScrollGraphViewToSelectedNode();
+				return ScrollGraphViewToSelectedNode(true /*bResetZoom*/);
 			})
 			[
 				Style.CreateButtonContentWidget("AudioInsights.Icon.SignalFlow.CenterView", FText::GetEmpty(), ButtonTextStyleName)
@@ -285,7 +285,7 @@ namespace UE::Audio::Insights
 		];
 	}
 
-	FReply FSignalFlowDashboardViewFactory::ScrollGraphViewToSelectedNode()
+	FReply FSignalFlowDashboardViewFactory::ScrollGraphViewToSelectedNode(const bool bResetZoom)
 	{
 		if (GraphWidgetContents.IsValid())
 		{
@@ -295,14 +295,21 @@ namespace UE::Audio::Insights
 				const TSharedPtr<SSignalFlowGraphNode> FocusedNodeWidget = GraphWidgetContents->FindNodeWidget(FocusedEntry->GetSignalFlowEntryKey());
 				if (FocusedNodeWidget.IsValid())
 				{
-					if (GraphHorizontalScrollBox.IsValid())
+					if (bResetZoom)
 					{
-						GraphHorizontalScrollBox->ScrollDescendantIntoView(FocusedNodeWidget, true, EDescendantScrollDestination::Center);
+						GraphWidgetContents->ResetZoom();
 					}
-
-					if (GraphVerticalScrollBox.IsValid())
+					else
 					{
-						GraphVerticalScrollBox->ScrollDescendantIntoView(FocusedNodeWidget, true, EDescendantScrollDestination::Center);
+						if (GraphHorizontalScrollBox.IsValid())
+						{
+							GraphHorizontalScrollBox->ScrollDescendantIntoView(FocusedNodeWidget, true, EDescendantScrollDestination::Center);
+						}
+
+						if (GraphVerticalScrollBox.IsValid())
+						{
+							GraphVerticalScrollBox->ScrollDescendantIntoView(FocusedNodeWidget, true, EDescendantScrollDestination::Center);
+						}
 					}
 
 					return FReply::Handled();
@@ -381,7 +388,7 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateGraphSection()
 	{
-		return SAssignNew(GraphVerticalScrollBox, SScrollBox)
+		GraphVerticalScrollBox = SAssignNew(GraphVerticalScrollBox, SScrollBox)
 		.Orientation(EOrientation::Orient_Vertical)
 
 		+ SScrollBox::Slot()
@@ -413,7 +420,14 @@ namespace UE::Audio::Insights
 				[
 					SAssignNew(GraphWidgetContents, SSignalFlowGraph)
 					.ListSource(&FilteredGraphNodes)
-					.SelectedItem_Lambda([this]() { return SelectedItem; })
+					.SelectedItem_Lambda([this]()
+					{
+						return SelectedItem;
+					})
+					.ActiveAudioDeviceEntry_Lambda([this]()
+					{
+						return GetFilteredAudioDeviceEntry();
+					})
 					.OnNodeSelected_Lambda([this](TSharedPtr<FSignalFlowDashboardEntry> SelectedNodeEntry)
 					{
 						if (SelectedNodeEntry.IsValid())
@@ -465,6 +479,14 @@ namespace UE::Audio::Insights
 				]
 			]
 		];
+
+		if (GraphWidgetContents.IsValid())
+		{
+			GraphWidgetContents->SetHorizontalScrollBox(GraphHorizontalScrollBox);
+			GraphWidgetContents->SetVerticalScrollBox(GraphVerticalScrollBox);
+		}
+
+		return GraphVerticalScrollBox.ToSharedRef();
 	}
 
 	TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> FSignalFlowDashboardViewFactory::CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource)
@@ -650,7 +672,7 @@ namespace UE::Audio::Insights
 
 			if (bAutoFocusAfterGraphRefresh)
 			{
-				ScrollGraphViewToSelectedNode();
+				ScrollGraphViewToSelectedNode(false /*bResetZoom*/);
 				bAutoFocusAfterGraphRefresh = false;
 			}
 		}
