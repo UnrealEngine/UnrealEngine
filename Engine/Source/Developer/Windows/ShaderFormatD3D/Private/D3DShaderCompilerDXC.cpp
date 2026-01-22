@@ -680,6 +680,11 @@ inline bool IsCompatibleBinding(const D3D12_SHADER_INPUT_BIND_DESC& BindDesc, ui
 	}
 	if (!bIsCompatibleBinding)
 	{
+		const bool bIsNVExtension = (FCStringAnsi::Strcmp(BindDesc.Name, "g_NvidiaExt") == 0);
+		bIsCompatibleBinding = bIsNVExtension && (BindDesc.Space == UE_HLSL_SPACE_NV_SHADER_EXTN);
+	}
+	if (!bIsCompatibleBinding)
+	{
 		const bool bIsUEDebugBuffer = (FCStringAnsi::Strcmp(BindDesc.Name, "UEDiagnosticBuffer") == 0);
 		bIsCompatibleBinding = bIsUEDebugBuffer && (BindDesc.Space == UE_HLSL_SPACE_DIAGNOSTIC);
 	}
