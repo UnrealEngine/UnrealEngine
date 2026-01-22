@@ -25,7 +25,11 @@ struct FStateTreeReference
 	}
 	
 	/** Sets the StateTree asset and referenced parameters. */
-	UE_API void SetStateTree(UStateTree* NewStateTree);
+	void SetStateTree(UStateTree* NewStateTree)
+	{
+		StateTree = NewStateTree;
+		SyncParameters();
+	}
 
 	/** @return const pointer to the referenced StateTree asset. */
 	const UStateTree* GetStateTree() const
@@ -40,10 +44,18 @@ struct FStateTreeReference
 	}
 
 	/** @return the parameters for the referenced StateTree asset. */
-	UE_API FConstStructView GetGlobalParameters() const;
+	FConstStructView GetGlobalParameters() const
+	{
+		ConditionallySyncParameters();
+		return Parameters.GetValue();
+	}
 
 	/** @return the parameters for the referenced StateTree asset. */
-	UE_API FStructView GetMutableGlobalParameters();
+	FStructView GetMutableGlobalParameters()
+	{
+		ConditionallySyncParameters();
+		return Parameters.GetMutableValue();
+	}
 
 	/** @return reference to the parameters for the referenced StateTree asset. */
 	const FInstancedPropertyBag& GetParameters() const
@@ -84,19 +96,13 @@ struct FStateTreeReference
 
 	UE_API bool Serialize(FStructuredArchive::FSlot Slot);
 	UE_API void PostSerialize(const FArchive& Ar);
-#if WITH_EDITOR
-	UE_API void PostLoad();
-#endif
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "StateTree")
 	TObjectPtr<UStateTree> StateTree = nullptr;
 
-	UPROPERTY(EditAnywhere, Category = "StateTree", meta = (HideStructType))
+	UPROPERTY(EditAnywhere, Category = "StateTree", meta = (FixedLayout))
 	FInstancedPropertyBag Parameters;
-
-	UPROPERTY(EditAnywhere, Category = "StateTree")
-	FInstancedStruct GlobalParameters;
 
 	/** Array of overridden properties. Non-overridden properties will inherit the values from the StateTree default parameters. */
 	UPROPERTY(EditAnywhere, Category = "StateTree")
@@ -112,7 +118,6 @@ struct TStructOpsTypeTraits<FStateTreeReference> : public TStructOpsTypeTraitsBa
 	{
 		WithStructuredSerializer = true,
 		WithPostSerialize = true,
-		WithPostLoad = true,
 	};
 };
 
