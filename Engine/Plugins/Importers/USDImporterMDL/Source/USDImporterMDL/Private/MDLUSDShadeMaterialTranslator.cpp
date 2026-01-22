@@ -35,10 +35,6 @@
 
 #define LOCTEXT_NAMESPACE "MDLUSDShadeMaterialTranslator"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FName FMdlUsdShadeMaterialTranslator::MdlRenderContext = TEXT("mdl");
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 namespace UE::MDLShadeTranslator::Private
 {
 	void NotifyIfMaterialNeedsVirtualTextures(UMaterialInterface* MaterialInterface)

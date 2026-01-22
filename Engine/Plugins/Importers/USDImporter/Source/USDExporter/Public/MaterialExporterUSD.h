@@ -48,15 +48,6 @@ public:
 		bool bReExportIdenticalAssets = false,
 		bool bIsAutomated = false
 	);
-	UE_DEPRECATED(5.4, "Please use the function overload that can receive metadata options.")
-	static bool ExportMaterial(
-		const UMaterialInterface& Material,
-		const FUsdMaterialBakingOptions& Options,
-		const FFilePath& FilePath,
-		bool bReplaceIdentical = true,
-		bool bReExportIdenticalAssets = false,
-		bool bIsAutomated = false
-	);
 
 	/**
 	 * Exports the provided materials next to the stage's root layer on disk, replacing usages of unrealMaterials within `Stage` with references
@@ -81,17 +72,6 @@ public:
 		const TArray<UMaterialInterface*>& Materials,
 		const FUsdMaterialBakingOptions& Options,
 		const FUsdMetadataExportOptions& MetadataOptions,
-		const FString& StageRootLayerPath,
-		bool bIsAssetLayer,
-		bool bUsePayload,
-		bool bReplaceIdentical = true,
-		bool bReExportIdenticalAssets = false,
-		bool bIsAutomated = false
-	);
-	UE_DEPRECATED(5.4, "Please use the function overload that can receive metadata options.")
-	static bool ExportMaterialsForStage(
-		const TArray<UMaterialInterface*>& Materials,
-		const FUsdMaterialBakingOptions& Options,
 		const FString& StageRootLayerPath,
 		bool bIsAssetLayer,
 		bool bUsePayload,

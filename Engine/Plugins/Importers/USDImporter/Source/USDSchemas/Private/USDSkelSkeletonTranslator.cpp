@@ -2025,20 +2025,6 @@ void FUsdSkelSkeletonTranslator::UpdateComponents(USceneComponent* SceneComponen
 	{
 		PrimWithLiveLinkSchema = SkeletonPrim;
 	}
-	else if (UsdUtils::PrimHasSchema(ClosestSkelRootPrim, UnrealIdentifiers::LiveLinkAPI))
-	{
-		PrimWithLiveLinkSchema = ClosestSkelRootPrim;
-
-		// Commenting the usual deprecation macro so that we can find this with search and replace later
-		// UE_DEPRECATED(5.4, "schemas")
-		USD_LOG_USERWARNING(FText::Format(
-			LOCTEXT(
-				"DeprecatedSchemas",
-				"Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '{0}') has been deprecated on version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton prims instead!"
-			),
-			FText::FromString(ClosestSkelRootPrim.GetPrimPath().GetString())
-		));
-	}
 	const bool bPrimHasLiveLinkSchema = static_cast<bool>(PrimWithLiveLinkSchema);
 
 	bool bPrimHasLiveLinkEnabled = bPrimHasLiveLinkSchema;
@@ -2187,24 +2173,9 @@ void FUsdSkelSkeletonTranslator::UpdateComponents(USceneComponent* SceneComponen
 	}
 
 	// If the prim has a GroomBinding schema, apply the target groom to its associated GroomComponent
+	if (UsdUtils::PrimHasSchema(SkeletonPrim, UnrealIdentifiers::GroomBindingAPI))
 	{
-		if (UsdUtils::PrimHasSchema(SkeletonPrim, UnrealIdentifiers::GroomBindingAPI))
-		{
-			UsdGroomTranslatorUtils::SetGroomFromPrim(SkeletonPrim, *Context->PrimLinkCache, SceneComponent);
-		}
-		else if (UsdUtils::PrimHasSchema(ClosestSkelRootPrim, UnrealIdentifiers::GroomBindingAPI))
-		{
-			// Commenting the usual deprecation macro so that we can find this with search and replace later
-			// UE_DEPRECATED(5.4, "schemas")
-			USD_LOG_USERWARNING(FText::Format(
-				LOCTEXT(
-					"DeprecatedSchemas",
-					"Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '{0}') has been deprecated on version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton prims instead!"
-				),
-				FText::FromString(ClosestSkelRootPrim.GetPrimPath().GetString())
-			));
-			UsdGroomTranslatorUtils::SetGroomFromPrim(ClosestSkelRootPrim, *Context->PrimLinkCache, SceneComponent);
-		}
+		UsdGroomTranslatorUtils::SetGroomFromPrim(SkeletonPrim, *Context->PrimLinkCache, SceneComponent);
 	}
 #endif	  // WITH_EDITOR
 }

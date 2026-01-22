@@ -142,30 +142,8 @@ public:
 	FCreateTranslator CreateFunction;
 };
 
-class UE_DEPRECATED(5.5, "Use the render context functions in USDMaterialUtils.h instead.") USDUTILITIES_API FUsdRenderContextRegistry
-{
-public:
-	FUsdRenderContextRegistry();
-
-	void Register(const FName& RenderContextToken);
-	void Unregister(const FName& RenderContextToken);
-	const TSet<FName>& GetRenderContexts() const;
-	const FName& GetUniversalRenderContext() const;
-	const FName& GetUnrealRenderContext() const;
-};
-
 struct FUsdSchemaTranslationContext : public TSharedFromThis<FUsdSchemaTranslationContext>
 {
-	// Explicitly declare these defaulted special functions or else the compiler will do it elsewhere and emit
-	// deprecated warnings due to usage of bCollapseTopLevelPointInstancers
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FUsdSchemaTranslationContext(const FUsdSchemaTranslationContext& Other) = default;
-	FUsdSchemaTranslationContext& operator=(const FUsdSchemaTranslationContext& Other) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.5, "Use the constructor that receives an UUsdAssetCache3 instead")
-	USDUTILITIES_API explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache2& InAssetCache);
-
 	USDUTILITIES_API explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage);
 	USDUTILITIES_API explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache3& InAssetCache);
 
@@ -225,16 +203,6 @@ struct FUsdSchemaTranslationContext : public TSharedFromThis<FUsdSchemaTranslati
 	/** Where the translated assets will be stored */
 	TStrongObjectPtr<UUsdAssetCache3> UsdAssetCache;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	/** Where the translated assets will be stored */
-	UE_DEPRECATED(5.5, "Use the 'UsdAssetCache' member instead, which is of the new UUsdAssetCache3 type")
-	TStrongObjectPtr<UUsdAssetCache2> AssetCache;
-
-	/** Caches various information about prims that are expensive to query */
-	UE_DEPRECATED(5.5, "Use the 'UsdInfoCache' member instead, which is of the new UUsdInfoCache type")
-	TSharedPtr<FUsdInfoCache> InfoCache;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/** Caches various information about prims that are expensive to query */
 	FUsdInfoCache* UsdInfoCache;
 
@@ -280,9 +248,6 @@ struct FUsdSchemaTranslationContext : public TSharedFromThis<FUsdSchemaTranslati
 	 * If false, we will always generate a dedicated asset for each prim.
 	 */
 	bool bShareAssetsForIdenticalPrims = true;
-
-	UE_DEPRECATED(5.5, "This property has been renamed to 'Share Assets for Identical Prims'")
-	bool bReuseIdenticalAssets = true;
 
 	/**
 	 * If true, prims with a "LOD" variant set, and "LOD0", "LOD1", etc. variants containing each

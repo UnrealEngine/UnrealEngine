@@ -6538,11 +6538,6 @@ bool UnrealToUsd::ConvertXformable(
 	return true;
 }
 
-TArray<UE::FUsdAttribute> UnrealToUsd::GetAttributesForProperty(const UE::FUsdPrim& Prim, const FName& PropertyPath)
-{
-	return UsdUtils::GetAttributesForProperty(Prim, PropertyPath);
-}
-
 TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim& Prim, const FName& PropertyPath)
 {
 	using namespace UnrealIdentifiers;

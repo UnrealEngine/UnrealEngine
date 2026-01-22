@@ -2030,29 +2030,6 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 	return true;
 }
 
-bool UsdToUnreal::ConvertSkinnedMesh(
-	const pxr::UsdSkelSkinningQuery& SkinningQuery,
-	const pxr::UsdSkelSkeletonQuery& SkeletonQuery,
-	FSkeletalMeshImportData& SkelMeshImportData,
-	TArray<UsdUtils::FUsdPrimMaterialSlot>& MaterialAssignments,
-	const TMap<FString, TMap<FString, int32>>& MaterialToPrimvarsUVSetNames,
-	const pxr::TfToken& RenderContext,
-	const pxr::TfToken& MaterialPurpose
-)
-{
-	FUsdMeshConversionOptions Options;
-	Options.RenderContext = RenderContext;
-	Options.MaterialPurpose = MaterialPurpose;
-
-	UsdUtils::FUsdPrimMaterialAssignmentInfo TempInfo;
-	TempInfo.Slots = MaterialAssignments;
-
-	const bool bResult = ConvertSkinnedMesh(SkinningQuery, SkeletonQuery, SkelMeshImportData, TempInfo, Options);
-
-	MaterialAssignments = TempInfo.Slots;
-	return bResult;
-}
-
 // Using UsdSkelSkeletonQuery instead of UsdSkelAnimQuery as it automatically does the joint remapping when we ask it to compute joint transforms.
 // It also initializes the joint transforms with the rest pose, if available, in case the animation doesn't provide data for all joints.
 bool UsdToUnreal::ConvertSkelAnim(
@@ -2669,48 +2646,6 @@ bool UsdToUnreal::ConvertBlendShape(
 	return true;
 }
 
-USkeletalMesh* UsdToUnreal::GetSkeletalMeshFromImportData(
-	TArray<FSkeletalMeshImportData>& LODIndexToSkeletalMeshImportData,
-	const TArray<SkeletalMeshImportData::FBone>& InSkeletonBones,
-	UsdUtils::FBlendShapeMap& InBlendShapesByPath,
-	EObjectFlags ObjectFlags,
-	const FName& MeshName,
-	const FName& SkeletonName
-)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UsdToUnreal::GetSkeletalMeshFromImportData);
-
-	FName UniqueMeshName = MakeUniqueObjectName(
-		GetTransientPackage(),
-		USkeletalMesh::StaticClass(),
-		*UsdUnreal::ObjectUtils::SanitizeObjectName(MeshName.ToString())
-	);
-	USkeletalMesh* SkeletalMesh = NewObject<USkeletalMesh>(GetTransientPackage(), UniqueMeshName, ObjectFlags);
-
-	// Generate a Skeleton and associate it to the SkeletalMesh
-	FName UniqueSkeletonName = MakeUniqueObjectName(
-		GetTransientPackage(),
-		USkeleton::StaticClass(),
-		*UsdUnreal::ObjectUtils::SanitizeObjectName(SkeletonName.ToString())
-	);
-	USkeleton* Skeleton = NewObject<USkeleton>(GetTransientPackage(), UniqueSkeletonName, ObjectFlags);
-
-	Skeleton->SetPreviewMesh(SkeletalMesh);
-	SkeletalMesh->SetSkeleton(Skeleton);
-
-	bool bSuccess = ConvertSkeletalImportData(LODIndexToSkeletalMeshImportData, InSkeletonBones, InBlendShapesByPath, SkeletalMesh);
-	if (!bSuccess)
-	{
-		SkeletalMesh->MarkAsGarbage();
-		SkeletalMesh = nullptr;
-
-		Skeleton->MarkAsGarbage();
-		Skeleton = nullptr;
-	}
-
-	return SkeletalMesh;
-}
-
 bool UsdToUnreal::ConvertSkeletalImportData(
 	TArray<FSkeletalMeshImportData>& InLODIndexToSkeletalMeshImportData,
 	const TArray<SkeletalMeshImportData::FBone>& InSkeletonBones,
@@ -3121,17 +3056,6 @@ void UsdUtils::RefreshSkeletalMeshComponent(USkeletalMeshComponent& Component)
 #if USE_USD_SDK
 
 // Adapted from UsdSkel_CacheImpl::ReadScope::_FindOrCreateSkinningQuery because we need to manually create these on UsdGeomMeshes we already have
-pxr::UsdSkelSkinningQuery UsdUtils::CreateSkinningQuery(const pxr::UsdGeomMesh& SkinnedMesh, const pxr::UsdSkelSkeletonQuery& SkeletonQuery)
-{
-	pxr::UsdPrim SkinnedPrim = SkinnedMesh.GetPrim();
-	if (!SkinnedPrim)
-	{
-		return {};
-	}
-
-	return CreateSkinningQuery(SkinnedPrim, SkeletonQuery);
-}
-
 UE::FUsdSkelSkinningQuery UsdUtils::CreateSkinningQuery(const pxr::UsdPrim& SkinnedMeshPrim, const pxr::UsdSkelSkeletonQuery& SkeletonQuery)
 {
 	pxr::UsdSkelBindingAPI SkelBindingAPI{SkinnedMeshPrim};

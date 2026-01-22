@@ -190,9 +190,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, config, EditAnywhere, Category = "Conflicts with Existing Objects")
 	EReplaceAssetPolicy ExistingAssetPolicy;
 
-	UE_DEPRECATED(5.5, "This property has been renamed to 'Share Assets for Identical Prims'")
+	UE_DEPRECATED(all, "Use 'Share Assets for Identical Prims' instead")
 	UPROPERTY()
-	bool bReuseIdenticalAssets;
+	bool bReuseIdenticalAssets_DEPRECATED;
 
 	/**
 	 * When enabled, assets will be imported into a content folder structure according to their prim path. When disabled,
@@ -228,14 +228,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, config, EditAnywhere, Category = "Processing")
 	bool bMergeIdenticalMaterialSlots;
 
-	/**
-	 * If true, will cause us to collapse any point instancer prim into a single static mesh and static mesh component.
-	 * If false, will cause us to use HierarchicalInstancedStaticMeshComponents to replicate the instancing behavior.
-	 * Point instancers inside other point instancer prototypes are *always* collapsed into the prototype's static mesh.
-	 */
-	UE_DEPRECATED(5.2, "This option is now controlled via the cvar 'USD.CollapseTopLevelPointInstancers'")
+	UE_DEPRECATED(all, "This option is now controlled via the cvar 'USD.CollapseTopLevelPointInstancers'")
 	UPROPERTY()
-	bool bCollapseTopLevelPointInstancers;
+	bool bCollapseTopLevelPointInstancers_DEPRECATED;
 
 	/** When true, if a prim has a "LOD" variant set with variants named "LOD0", "LOD1", etc. where each contains a UsdGeomMesh, the importer will
 	 * attempt to parse the meshes as separate LODs of a single UStaticMesh. When false, only the selected variant will be parsed as LOD0 of the

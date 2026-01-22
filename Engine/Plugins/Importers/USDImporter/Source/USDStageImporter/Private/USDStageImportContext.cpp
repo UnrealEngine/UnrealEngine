@@ -108,7 +108,7 @@ void FUsdStageImportContext::Reset()
 	LevelSequenceHelper.Clear();
 	UsdAssetCache = nullptr;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	AssetCache = nullptr;
+	AssetCache_DEPRECATED = nullptr;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BBoxCache = nullptr;
 	MaterialToPrimvarToUVIndex.Empty();

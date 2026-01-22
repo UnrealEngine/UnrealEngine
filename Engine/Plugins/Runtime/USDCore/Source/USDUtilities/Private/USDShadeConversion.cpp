@@ -2561,44 +2561,6 @@ bool UsdToUnreal::ConvertShadeInputsToParameters(
 	return true;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UsdToUnreal::ConvertMaterial(
-	const pxr::UsdShadeMaterial& UsdShadeMaterial,
-	UMaterialInstance& Material,
-	UUsdAssetCache2* TexturesCache,
-	const TCHAR* RenderContext,
-	bool bShareAssetsForIdenticalPrims
-)
-{
-	UUsdAssetCache3* NewCache = nullptr;
-	return UsdToUnreal::ConvertMaterial(UsdShadeMaterial, Material, NewCache, RenderContext, bShareAssetsForIdenticalPrims);
-}
-
-bool UsdToUnreal::ConvertMaterial(
-	const pxr::UsdShadeMaterial& UsdShadeMaterial,
-	UMaterial& Material,
-	UUsdAssetCache2* TexturesCache,
-	const TCHAR* RenderContext,
-	bool bShareAssetsForIdenticalPrims
-)
-{
-	UUsdAssetCache3* NewCache = nullptr;
-	return UsdToUnreal::ConvertMaterial(UsdShadeMaterial, Material, NewCache, RenderContext, bShareAssetsForIdenticalPrims);
-}
-
-bool UsdToUnreal::ConvertShadeInputsToParameters(
-	const pxr::UsdShadeMaterial& UsdShadeMaterial,
-	UMaterialInstance& MaterialInstance,
-	UUsdAssetCache2* TexturesCache,
-	const TCHAR* RenderContext,
-	bool bShareAssetsForIdenticalPrims
-)
-{
-	UUsdAssetCache3* NewCache = nullptr;
-	return UsdToUnreal::ConvertShadeInputsToParameters(UsdShadeMaterial, MaterialInstance, NewCache, RenderContext, bShareAssetsForIdenticalPrims);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 #if WITH_EDITOR
 bool UnrealToUsd::ConvertMaterialToBakedSurface(
 	const UMaterialInterface& InMaterial,
@@ -2707,12 +2669,6 @@ FString UsdUtils::GetResolvedAssetPath(const pxr::UsdAttribute& AssetPathAttr, p
 	return ResolvedPath;
 }
 
-// Deprecated
-FString UsdUtils::GetResolvedTexturePath(const pxr::UsdAttribute& TextureAssetPathAttr)
-{
-	return UsdUtils::GetResolvedAssetPath(TextureAssetPathAttr);
-}
-
 FString UsdUtils::GetTextureHash(
 	const FString& ResolvedTexturePath,
 	bool bSRGB,
@@ -2771,21 +2727,6 @@ FString UsdUtils::GetTextureHash(
 	FMD5Hash Hash;
 	Hash.Set(MD5);
 	return LexToString(Hash);
-}
-
-UTexture* UsdUtils::CreateTexture(const pxr::UsdAttribute& TextureAssetPathAttr, const FString& PrimPath, TextureGroup Group, UObject* Outer)
-{
-	const FString ResolvedTexturePath = UsdUtils::GetResolvedAssetPath(TextureAssetPathAttr);
-
-	FName TextureName = MakeUniqueObjectName(
-		Outer,
-		UTexture::StaticClass(),
-		*UsdUnreal::ObjectUtils::SanitizeObjectName(FPaths::GetBaseFilename(ResolvedTexturePath))
-	);
-
-	EObjectFlags Flags = RF_Public | RF_Standalone;
-
-	return UsdUtils::CreateTexture(ResolvedTexturePath, TextureName, Group, Flags, Outer);
 }
 
 UTexture* UsdUtils::CreateTexture(
@@ -3440,35 +3381,6 @@ bool UsdUtils::SetUnrealSurfaceOutput(pxr::UsdPrim& MaterialPrim, const FString&
 
 	pxr::UsdShadeOutput MaterialOutput = Material.CreateSurfaceOutput(UnrealIdentifiers::Unreal);
 	pxr::UsdShadeConnectableAPI::ConnectToSource(MaterialOutput, ShaderOutput);
-
-	return true;
-}
-
-bool UsdUtils::RemoveUnrealSurfaceOutput(pxr::UsdPrim& MaterialPrim, const UE::FSdfLayer& LayerToAuthorIn)
-{
-	FScopedUsdAllocs UsdAllocs;
-
-	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
-	pxr::UsdShadeConnectableAPI Connectable{MaterialPrim};
-	if (!ShadeMaterial || !Connectable)
-	{
-		return false;
-	}
-
-	if (pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetSurfaceOutput(UnrealIdentifiers::Unreal))
-	{
-		if (pxr::UsdShadeShader SurfaceShader = ShadeMaterial.ComputeSurfaceSource(UnrealIdentifiers::Unreal))
-		{
-			// Fully remove the UnrealShader
-			UsdUtils::RemoveAllLocalPrimSpecs(UE::FUsdPrim{SurfaceShader.GetPrim()}, LayerToAuthorIn);
-		}
-
-		// Disconnect would author something like `token outputs:unreal:surface.connect = None`, which is not quite what we want:
-		// That would be an opinion to have it connected to nothing, but instead we just want to remove any opinion whatsoever,
-		// which is what ClearSource does. Note that these will still leave behind `token outputs:unreal:surface` lines,
-		// but those don't actually count as opinions apparently
-		pxr::UsdShadeConnectableAPI::ClearSource(MaterialOutput);
-	}
 
 	return true;
 }

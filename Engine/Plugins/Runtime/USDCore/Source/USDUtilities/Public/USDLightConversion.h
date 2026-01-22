@@ -88,16 +88,6 @@ namespace UsdToUnreal
 		double UsdTimeCode = UsdUtils::GetDefaultTimeCode()
 	);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.5, "No longer used: The assets are created and assigned by the FUsdLuxLightTranslator directly")
-	USDUTILITIES_API bool ConvertDomeLight(
-		const pxr::UsdPrim& Prim,
-		USkyLightComponent& LightComponent,
-		UUsdAssetCache2* TexturesCache,
-		bool bShareAssetsForIdenticalPrims = true
-	);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	// These are separately exposed so that they can be reused when reading data into MovieScene tracks.
 	// The other attribute conversions are mostly trivial like a single call to UsdToUnreal::ConvertDistance.
 	USDUTILITIES_API float ConvertLightIntensityAttr(float UsdIntensity, float UsdExposure);

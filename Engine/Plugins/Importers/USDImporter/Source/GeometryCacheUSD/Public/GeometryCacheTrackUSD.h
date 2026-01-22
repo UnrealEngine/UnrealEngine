@@ -34,17 +34,6 @@ public:
 		FReadUsdMeshFunction InReadFunc
 	);
 
-	UE_DEPRECATED(5.3, "The RenderContext and InMaterialToPrimvarToUVIndex parameters are no longer used.")
-	UE_API void Initialize(
-		const UE::FUsdStage& InStage,
-		const FString& InPrimPath,
-		const FName& InRenderContext,
-		const TMap<FString, TMap<FString, int32>>& InMaterialToPrimvarToUVIndex,
-		int32 InStartFrameIndex,
-		int32 InEndFrameIndex,
-		FReadUsdMeshFunction InReadFunc
-	);
-
 	//~ Begin UObject Interface.
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;

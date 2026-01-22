@@ -123,12 +123,6 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE(FOnStageEditTargetChanged);
 	UE_API FOnStageEditTargetChanged& GetOnStageEditTargetChanged();
 
-	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnLayersChanged, const TArray<FString>&);
-	UE_DEPRECATED(5.3, "Use GetOnSdfLayersChanged")
-	UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FOnLayersChanged& GetOnLayersChanged();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnSdfLayersChanged, const UsdUtils::FLayerToSdfChangeList&);
 	UE_API FOnSdfLayersChanged& GetOnSdfLayersChanged();
 

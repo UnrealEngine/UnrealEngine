@@ -785,26 +785,6 @@ UUsdAssetCache3* IUsdClassesModule::GetAssetCacheForProject()
 	return DefaultCache;
 }
 
-FString IUsdClassesModule::SanitizeObjectName(const FString& InObjectName)
-{
-	return UsdUnreal::ObjectUtils::SanitizeObjectName(InObjectName);
-}
-
-const FSoftObjectPath* IUsdClassesModule::GetReferenceMaterialPath(const FDisplayColorMaterial& DisplayColorDescription)
-{
-	return UsdUnreal::MaterialUtils::GetReferenceMaterialPath(DisplayColorDescription);
-}
-
-UMaterialInstanceDynamic* IUsdClassesModule::CreateDisplayColorMaterialInstanceDynamic(const FDisplayColorMaterial& DisplayColorDescription)
-{
-	return UsdUnreal::MaterialUtils::CreateDisplayColorMaterialInstanceDynamic(DisplayColorDescription);
-}
-
-UMaterialInstanceConstant* IUsdClassesModule::CreateDisplayColorMaterialInstanceConstant(const FDisplayColorMaterial& DisplayColorDescription)
-{
-	return UsdUnreal::MaterialUtils::CreateDisplayColorMaterialInstanceConstant(DisplayColorDescription);
-}
-
 class FUsdClassesModule : public IUsdClassesModule
 {
 public:

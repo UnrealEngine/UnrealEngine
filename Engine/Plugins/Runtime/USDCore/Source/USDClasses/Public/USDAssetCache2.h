@@ -11,11 +11,8 @@
 
 #define UE_API USDCLASSES_API
 
-/**
- * Owns the assets generated and reused by USD Stages, allowing thread-safe retrieval/storage.
- */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable)
-class UUsdAssetCache2 : public UObject
+class UE_DEPRECATED(5.8, "Use the UUsdAssetCache3 class instead, which exposes the cached assets on the Content Browser") UUsdAssetCache2 : public UObject
 {
 	GENERATED_BODY()
 
@@ -252,18 +249,8 @@ private:
 	const UObject* CurrentScopedReferencer = nullptr;
 };	  // UCLASS(BlueprintType)
 
-/**
- * The UUsdAssetCache2 can track all the UObjects that are referencing assets, so that it knows when to discard an
- * unreferenced asset.
- *
- * This struct lets you specify a single UObject that will be automatically used as the referencer for the given asset
- * cache for the duration of the scope.
- *
- * Usage:
- *     FUsdScopedAssetCacheReferencer ScopedReferencer{ StageActor->UsdAssetCache, StageActor };
- *     StageActor->SetRootLayer(MyRootLayer);  // Adds assets to the cache
- */
-struct FUsdScopedAssetCacheReferencer
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+struct UE_DEPRECATED(5.8, "No longer used as it's not needed by the UsdAssetCache3") FUsdScopedAssetCacheReferencer
 {
 public:
 	UE_API explicit FUsdScopedAssetCacheReferencer(UUsdAssetCache2* InAssetCache, const UObject* Referencer);
@@ -278,5 +265,6 @@ public:
 private:
 	TWeakObjectPtr<UUsdAssetCache2> AssetCache;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

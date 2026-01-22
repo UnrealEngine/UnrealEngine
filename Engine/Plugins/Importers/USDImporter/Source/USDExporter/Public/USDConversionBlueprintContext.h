@@ -202,16 +202,8 @@ public:
 		bool bRemoveUnrealMaterials = false
 	);
 
-	/**
-	 * Clears any opinions for the 'unreal' render context surface output of MaterialPrim within LayerToAuthorIn.
-	 * If LayerToAuthorIn is empty it will clear opinions from all layers of the stage's layer stack.
-	 *
-	 * @param Primpath - Path to the prim pxr::UsdShadeMaterial schema to update the 'unreal' surface output of (e.g. "/Root/MyCube/Red")
-	 * @param LayerToAuthorIn - Layer to clear the opinions in. Can be the empty string to clear opinions from all layers in the layer stack
-	 * @return Whether we successfully cleared the opinions or not
-	 */
-	UE_DEPRECATED(5.2, "No longer used as UE material assignments are only visible in the 'unreal' render context anyway")
-	UFUNCTION(BlueprintCallable, Category = "Conversion utils")
+	UE_DEPRECATED(all, "No longer used as UE material assignments are only visible in the 'unreal' render context anyway")
+	UFUNCTION()
 	UE_API bool RemoveUnrealSurfaceOutput(const FString& PrimPath, const FFilePath& LayerToAuthorIn);
 
 	/** Returns how many frames of animation the stage would generate if imported */

@@ -410,17 +410,6 @@ namespace UE
 #endif	  // #if USE_USD_SDK
 	}
 
-	// Deprecated in 5.3
-	bool FUsdPrim::HasAPI(FName SchemaType, TOptional<FName> InstanceName) const
-	{
-		if (InstanceName.IsSet())
-		{
-			return HasAPI(SchemaType, InstanceName.GetValue());
-		}
-
-		return HasAPI(SchemaType);
-	}
-
 	bool FUsdPrim::CanApplyAPI(FName SchemaIdentifier, FString* OutWhyNot) const
 	{
 		bool bResult = false;
@@ -681,12 +670,6 @@ namespace UE
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
-	}
-
-	// Deprecated in 5.3
-	bool FUsdPrim::HasPayload() const
-	{
-		return HasAuthoredPayloads();
 	}
 
 	bool FUsdPrim::IsLoaded() const

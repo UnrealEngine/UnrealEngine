@@ -63,20 +63,4 @@ public:
 
 	// Returns the default asset cache for the project or create a new one at the project root
 	USDCLASSES_API static UUsdAssetCache3* GetAssetCacheForProject();
-
-	// Adapted from ObjectTools as it is within an Editor-only module
-	UE_DEPRECATED(5.5, "This function has been moved to USDObjectUtils.h")
-	USDCLASSES_API static FString SanitizeObjectName(const FString& InObjectName);
-
-	// Backwards compatibility for 5.5 as we moved this struct into MaterialUtils
-	using FDisplayColorMaterial = UsdUnreal::MaterialUtils::FDisplayColorMaterial;
-
-	UE_DEPRECATED(5.5, "This function has been moved to USDMaterialUtils.h")
-	USDCLASSES_API static const FSoftObjectPath* GetReferenceMaterialPath(const FDisplayColorMaterial& DisplayColorDescription);
-
-	UE_DEPRECATED(5.5, "This function has been moved to USDMaterialUtils.h")
-	USDCLASSES_API static UMaterialInstanceDynamic* CreateDisplayColorMaterialInstanceDynamic(const FDisplayColorMaterial& DisplayColorDescription);
-
-	UE_DEPRECATED(5.5, "This function has been moved to USDMaterialUtils.h")
-	USDCLASSES_API static UMaterialInstanceConstant* CreateDisplayColorMaterialInstanceConstant(const FDisplayColorMaterial& DisplayColorDescription);
 };

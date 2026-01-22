@@ -46,13 +46,7 @@ public:
 	/** Allows serialization for transaction support */
 	UE_API bool Serialize(FArchive& Ar);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	/** Sets the asset cache to use when fetching assets and asset info required for the level sequence animation, like UAnimSequences */
-	UE_DEPRECATED(5.5, "Use SetPrimLinkCache instead")
-	UE_API void SetInfoCache(TSharedPtr<FUsdInfoCache> InInfoCache);
-	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	void SetPrimLinkCache(UUsdPrimLinkCache* PrimLinkCache);
+	UE_API void SetPrimLinkCache(UUsdPrimLinkCache* PrimLinkCache);
 
 	/** Sets the BBoxCache to use when importing bound animations for prims. Needed for importing, where we don't have a stage actor to take the
 	 * BBoxCache from */

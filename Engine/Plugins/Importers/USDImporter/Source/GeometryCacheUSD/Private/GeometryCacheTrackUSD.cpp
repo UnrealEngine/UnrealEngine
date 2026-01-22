@@ -283,19 +283,6 @@ void UGeometryCacheTrackUsd::Initialize(
 	UsdStream.Reset(new FGeometryCacheUsdStream(this, InReadFunc));
 }
 
-void UGeometryCacheTrackUsd::Initialize(
-	const UE::FUsdStage& InStage,
-	const FString& InPrimPath,
-	const FName& InRenderContext,
-	const TMap<FString, TMap<FString, int32>>& InMaterialToPrimvarToUVIndex,
-	int32 InStartFrameIndex,
-	int32 InEndFrameIndex,
-	FReadUsdMeshFunction InReadFunc
-)
-{
-	Initialize(InStage, InPrimPath, InStartFrameIndex, InEndFrameIndex, InReadFunc);
-}
-
 void UGeometryCacheTrackUsd::UpdateTime(float Time, bool bLooping)
 {
 	if (UsdStream)

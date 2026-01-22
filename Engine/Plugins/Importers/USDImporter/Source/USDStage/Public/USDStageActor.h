@@ -82,8 +82,11 @@ public:
 	UPROPERTY(Transient, Instanced)
 	TObjectPtr<UUsdPrimLinkCache> PrimLinkCache;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use the 'AssetCache' Property, that uses the new AssetCache3 asset type.")
 	UPROPERTY()
-	TObjectPtr<UUsdAssetCache2> UsdAssetCache;
+	TObjectPtr<UUsdAssetCache2> UsdAssetCache_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// These properties are configs so that spawned actors read them from the CDO when spawned.
 	// This allows the defaults for them to be configured on EditorPerProjectUserSettings.ini, and allows us to write
@@ -127,18 +130,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "USD", config)
 	bool bShareAssetsForIdenticalPrims;
 
-	UE_DEPRECATED(5.5, "This property has been renamed to 'Share Assets for Identical Prims'")
+	UE_DEPRECATED(all, "This property has been renamed to 'Share Assets for Identical Prims'")
 	UPROPERTY()
-	bool bReuseIdenticalAssets;
+	bool bReuseIdenticalAssets_DEPRECATED;
 
-	/**
-	 * If true, will cause us to collapse any point instancer prim into a single static mesh and static mesh component.
-	 * If false, will cause us to use HierarchicalInstancedStaticMeshComponents to replicate the instancing behavior.
-	 * Point instancers inside other point instancer prototypes are *always* collapsed into the prototype's static mesh.
-	 */
-	UE_DEPRECATED(5.2, "This option is now controlled via the cvar 'USD.CollapseTopLevelPointInstancers'")
+	UE_DEPRECATED(all, "This option is now controlled via the cvar 'USD.CollapseTopLevelPointInstancers'")
 	UPROPERTY()
-	bool bCollapseTopLevelPointInstancers;
+	bool bCollapseTopLevelPointInstancers_DEPRECATED;
 
 	/* Only load prims with these specific purposes from the USD file */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "USD", config, meta = (Bitmask, BitmaskEnum = "/Script/UnrealUSDWrapper.EUsdPurpose"))
@@ -202,9 +200,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
 	USDSTAGE_API void SetStageState(EUsdStageState NewStageState);
 
-	UE_DEPRECATED(5.5, "The UUsdAssetCache2 class has been deprecated. Use UUsdAssetCache3 and call SetUsdAssetCache instead")
-	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(all, "The UUsdAssetCache2 class has been deprecated. Use UUsdAssetCache3 and call SetUsdAssetCache instead")
+	UFUNCTION()
 	USDSTAGE_API void SetAssetCache(UUsdAssetCache2* NewCache);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
 	USDSTAGE_API void SetUsdAssetCache(UUsdAssetCache3* NewCache);
@@ -230,12 +230,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
 	USDSTAGE_API void SetShareAssetsForIdenticalPrims(bool bShare);
 
-	UE_DEPRECATED(5.5, "Use 'SetShareAssetsForIdenticalPrims' instead.")
-	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
+	UE_DEPRECATED(all, "Use 'SetShareAssetsForIdenticalPrims' instead.")
+	UFUNCTION()
 	USDSTAGE_API void SetReuseIdenticalAssets(bool bReuse);
 
-	UE_DEPRECATED(5.2, "This option is now controlled via the cvar 'USD.CollapseTopLevelPointInstancers'")
-	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
+	UE_DEPRECATED(all, "This option is now controlled via the cvar 'USD.CollapseTopLevelPointInstancers'")
+	UFUNCTION()
 	USDSTAGE_API void SetCollapseTopLevelPointInstancers(bool bCollapse);
 
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
@@ -332,9 +332,6 @@ public:
 	USDSTAGE_API FString GetIsolatedRootLayer() const;
 
 public:
-	UE_DEPRECATED(5.4, "This function has been renamed into 'GetOrOpenUsdStage', which better describes what it does")
-	USDSTAGE_API UE::FUsdStage& GetOrLoadUsdStage();
-
 	// Opens the stage with RootLayer if its not loaded already, and returns the either the isolated stage (if any) or
 	// the base stage
 	USDSTAGE_API UE::FUsdStage& GetOrOpenUsdStage();
@@ -356,9 +353,6 @@ public:
 	 */
 	USDSTAGE_API void IsolateLayer(const UE::FSdfLayer& Layer, bool bLoadUsdStage = true);
 
-	UE_DEPRECATED(5.5, "This function has been renamed into 'RegenerateLevelSequence', which better describes what it does")
-	USDSTAGE_API void ReloadAnimations();
-
 	// Creates new ULevelSequence assets for the root layer and sublayers.
 	// If we already had a previous LevelSequence opened, we will close its Sequencer and return true
 	USDSTAGE_API bool RegenerateLevelSequence();
@@ -373,10 +367,6 @@ public:
 
 	USDSTAGE_API void OpenLevelSequence();
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.5, "The FUsdInfoCache struct is deprecated in favor of the UUsdInfoCache and UUsdPrimLinkCache, referenced via UPROPERTYs")
-	USDSTAGE_API TSharedPtr<FUsdInfoCache> GetInfoCache();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	USDSTAGE_API TSharedPtr<UE::FUsdGeomBBoxCache> GetBBoxCache();
 	USDSTAGE_API TMap<FString, TMap<FString, int32>> GetMaterialToPrimvarToUVIndex();
 	USDSTAGE_API const UsdUtils::FBlendShapeMap& GetBlendShapeMap();

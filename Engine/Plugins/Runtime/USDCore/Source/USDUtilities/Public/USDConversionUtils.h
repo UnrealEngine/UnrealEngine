@@ -166,16 +166,6 @@ namespace UsdUtils
 	USDUTILITIES_API TUsdStore<pxr::TfToken> GetUVSetName(int32 UVChannelIndex);
 
 	/**
-	 * Heuristic to try and guess what UV index we should assign this primvar to.
-	 * We need something like this because one material may use st0, and another st_0 (both meaning the same thing),
-	 * but a mesh that binds both materials may interpret these as targeting completely different UV sets
-	 * @param PrimvarName - Name of the primvar that should be used as UV set
-	 * @return UV index that should be used for this primvar
-	 */
-	UE_DEPRECATED(5.3, "This heuristic is no longer used. Check GetUVSetPrimvars for the new behavior.")
-	USDUTILITIES_API int32 GetPrimvarUVIndex(FString PrimvarName);
-
-	/**
 	 * Gets the primvars that should be used as UV sets, per index, for this UsdPrim.
 	 * This will return between 0 and MaxNumPrimvars primvars, where the first item of array is the primvar that should be used for
 	 * UV index 0 (if any), the second the primvar that should be used for UV set 1, etc.
@@ -190,41 +180,6 @@ namespace UsdUtils
 	USDUTILITIES_API TArray<TUsdStore<pxr::UsdGeomPrimvar>> GetUVSetPrimvars(
 		const pxr::UsdPrim& UsdPrim,
 		int32 MaxNumPrimvars = USD_PREVIEW_SURFACE_MAX_UV_SETS
-	);
-
-	/**
-	 * Gets the names of the primvars that should be used as UV sets, per index, for this mesh.
-	 * (e.g. first item of array is primvar for UV set 0, second for UV set 1, etc).
-	 * This overload will only return primvars with 'texcoord2f' role.	 *
-	 * @param UsdMesh - Mesh that contains primvars that can be used as texture coordinates.
-	 * @param MaterialToPrimvarsUVSetNames - Maps from a material prim path, to pairs indicating which primvar names are used as 'st' coordinates, and
-	 * which UVIndex the imported material will sample from (e.g. ["st0", 0], ["myUvSet2", 2], etc). These are supposed to be the materials used by
-	 * the mesh, and we do this because it helps identify which primvars are valid/used as texture coordinates, as the user may have these named as
-	 * 'myUvSet2' and still expect it to work
-	 * @param UsdMeshMaterialAssignmentInfo - Result of calling GetPrimMaterialAssignments on UsdMesh's Prim. This can be provided or will be
-	 * retrieved on-demand using RenderContext
-	 * @param RenderContext - Render context to use when traversing through material shaders looking for used primvars
-	 * @param MaterialPurpose - Specific material purpose to use when parsing the UsdMesh's material bindings
-	 * @return Array where each index gives the primvar that should be used for that UV index
-	 */
-	UE_DEPRECATED(
-		5.3,
-		"Use the signature that just receives an UsdMesh, as the returned primvars no longer depend on material assignment information."
-	)
-	USDUTILITIES_API TArray<TUsdStore<pxr::UsdGeomPrimvar>> GetUVSetPrimvars(
-		const pxr::UsdGeomMesh& UsdMesh,
-		const TMap<FString, TMap<FString, int32>>& MaterialToPrimvarsUVSetNames,
-		const pxr::TfToken& RenderContext = pxr::UsdShadeTokens->universalRenderContext,
-		const pxr::TfToken& MaterialPurpose = pxr::UsdShadeTokens->allPurpose
-	);
-	UE_DEPRECATED(
-		5.3,
-		"Use the signature that just receives an UsdMesh, as the returned primvars no longer depend on material assignment information."
-	)
-	USDUTILITIES_API TArray<TUsdStore<pxr::UsdGeomPrimvar>> GetUVSetPrimvars(
-		const pxr::UsdGeomMesh& UsdMesh,
-		const TMap<FString, TMap<FString, int32>>& MaterialToPrimvarsUVSetNames,
-		const UsdUtils::FUsdPrimMaterialAssignmentInfo& UsdMeshMaterialAssignmentInfo
 	);
 
 	/**
@@ -437,33 +392,6 @@ namespace UsdUtils
 	/** Returns the earliest possible timecode. Use it to always fetch the first frame of an animated attribute */
 	USDUTILITIES_API double GetEarliestTimeCode();
 
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API UUsdAssetImportData* GetAssetImportData(UObject* Asset);
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API void SetAssetImportData(UObject* Asset, UAssetImportData* ImportData);
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API UUsdAssetUserData* GetAssetUserData(const UObject* Object, TSubclassOf<UUsdAssetUserData> Class = {});
-	template<typename T>
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	inline T* GetAssetUserData(UObject* Object)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return Cast<T>(GetAssetUserData(Object, T::StaticClass()));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API UUsdAssetUserData* GetOrCreateAssetUserData(UObject* Object, TSubclassOf<UUsdAssetUserData> Class = {});
-	template<typename T>
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	inline T* GetOrCreateAssetUserData(UObject* Object)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return Cast<T>(GetOrCreateAssetUserData(Object, T::StaticClass()));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API bool SetAssetUserData(UObject* Object, UUsdAssetUserData* AssetUserData);
-
 #if USE_USD_SDK
 	/**
 	 * Simple utility that generates a prefix that should be added to the hash when using it to cache/query an UsdAssetCache2 object.
@@ -547,23 +475,6 @@ namespace UsdUtils
 	 * @return True if we managed to rename
 	 */
 	USDUTILITIES_API bool RenamePrim(UE::FUsdPrim& Prim, const TCHAR* NewPrimName);
-
-	/**
-	 * Removes any numbered suffix, followed by any number of underscores (e.g. Asset_2, Asset__232_31 or Asset94 all become 'Asset'), making
-	 * sure the string is kept at least one character long. Returns true if it removed anything.
-	 */
-	UE_DEPRECATED(5.5, "This function has been moved to USDObjectUtils.h, within the USDClasses module")
-	USDUTILITIES_API bool RemoveNumberedSuffix(FString& Prefix);
-
-	/**
-	 * Appends numbered suffixes to Name until the result is not contained in UsedNames, and returns it.
-	 * Does not add the result to UsedNames before returning (as it is const).
-	 * @param Name - Received string to make unique (e.g. "MyName")
-	 * @param UsedNames - Strings that cannot be used for the result
-	 * @return Modified Name so that it doesn't match anything in UsedNames (e.g. "MyName" again, or "MyName_0" or "MyName_423")
-	 */
-	UE_DEPRECATED(5.5, "This function has been moved to USDObjectUtils.h, within the USDClasses module")
-	USDUTILITIES_API FString GetUniqueName(FString Name, const TSet<FString>& UsedNames);
 
 #if USE_USD_SDK
 	/**

@@ -69,9 +69,9 @@ struct FUsdMeshAssetOptions
 	bool bBakeMaterials = false;
 
 	/** Whether to remove the 'unrealMaterial' attribute after binding the corresponding baked material */
-	UE_DEPRECATED(5.2, "This option is now deprecated as UE material assignments are only visible in the 'unreal' render context anyway")
+	UE_DEPRECATED(all, "This option is now deprecated as UE material assignments are only visible in the 'unreal' render context anyway")
 	UPROPERTY(config, meta = (EditCondition = bBakeMaterials))
-	bool bRemoveUnrealMaterials = false;
+	bool bRemoveUnrealMaterials_DEPRECATED = false;
 
 	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Material options", meta = (EditCondition = bBakeMaterials))
 	FUsdMaterialBakingOptions MaterialBakingOptions;

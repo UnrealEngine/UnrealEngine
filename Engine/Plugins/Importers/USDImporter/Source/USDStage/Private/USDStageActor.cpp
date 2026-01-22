@@ -2315,22 +2315,6 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 		{
 			PrimWithSchema = Prim;
 		}
-		else if (UE::FUsdPrim ParentSkelRoot = UsdUtils::GetClosestParentSkelRoot(Prim))
-		{
-			if (UsdUtils::PrimHasSchema(ParentSkelRoot, UnrealIdentifiers::ControlRigAPI))
-			{
-				// Commenting the usual deprecation macro so that we can find this with search and replace later
-				// UE_DEPRECATED(5.4, "schemas")
-				USD_LOG_USERWARNING(FText::Format(
-					LOCTEXT(
-						"DeprecatedSchemas",
-						"Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '{0}') has been deprecated on version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton prims instead!"
-					),
-					FText::FromString(Prim.GetPrimPath().GetString())
-				));
-				PrimWithSchema = ParentSkelRoot;
-			}
-		}
 
 		if (PrimWithSchema)
 		{
@@ -2440,13 +2424,6 @@ void AUsdStageActor::SetUsdStage(const UE::FUsdStage& NewStage)
 	OnStageChanged.Broadcast();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UE::FUsdStage& AUsdStageActor::GetOrLoadUsdStage()
-{
-	return GetOrOpenUsdStage();
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 UE::FUsdStage& AUsdStageActor::GetOrOpenUsdStage()
 {
 	OpenUsdStage();
@@ -2527,52 +2504,6 @@ void AUsdStageActor::SetStageState(EUsdStageState NewState)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void AUsdStageActor::SetAssetCache(UUsdAssetCache2* NewCache)
 {
-	if (NewCache == UsdAssetCache)
-	{
-		return;
-	}
-
-	const bool bMarkDirty = false;
-	Modify(bMarkDirty);
-
-	// Remove ourselves from our previous cache. We're going to have to create new assets anyway, so it doesn't matter
-	// if we discard our current assets.
-	if (UsdAssetCache)
-	{
-		UsdAssetCache->RemoveAllAssetReferences(this);
-		UsdAssetCache->RefreshStorage();
-	}
-
-	UsdAssetCache = NewCache;
-
-	// We can't have no cache while we have a stage loaded, so at least revert the property to a transient cache
-	// instead, as the intent may have been to just have the actor not point at the previous cache anymore.
-	if (!UsdAssetCache && UsdStage)
-	{
-		FNotificationInfo Toast(LOCTEXT("MustHaveCache", "Must have an Asset Cache"));
-		Toast.SubText = LOCTEXT(
-			"MustHaveCache_Subtext",
-			"The Stage Actor must always have an Asset Cache while a stage is loaded, so a temporary cache will be created.\n\nClose the stage "
-			"before clearing the cache if you wish to clear this property."
-		);
-		Toast.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
-		Toast.bUseLargeFont = false;
-		Toast.bFireAndForget = true;
-		Toast.FadeOutDuration = 1.0f;
-		Toast.ExpireDuration = 12.0f;
-		Toast.bUseThrobber = false;
-		Toast.bUseSuccessFailIcons = false;
-		FSlateNotificationManager::Get().AddNotification(Toast);
-
-		UsdAssetCache = NewObject<UUsdAssetCache2>(GetTransientPackage(), NAME_None, GetMaskedFlags(RF_PropagateToSubObjects));
-	}
-
-	// Here we pretend we just received a root resync so that we re-fetch assets from the cache
-	// and update its components
-	UsdUtils::FObjectChangesByPath InfoChanges;
-	UsdUtils::FObjectChangesByPath ResyncChanges;
-	ResyncChanges.Add({TEXT("/"), {}});
-	OnUsdObjectsChanged(InfoChanges, ResyncChanges);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -2711,16 +2642,6 @@ void AUsdStageActor::SetShareAssetsForIdenticalPrims(bool bShare)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void AUsdStageActor::SetReuseIdenticalAssets(bool bReuse)
 {
-	if (bReuse == bReuseIdenticalAssets)
-	{
-		return;
-	}
-
-	const bool bMarkDirty = false;
-	Modify(bMarkDirty);
-
-	bReuseIdenticalAssets = bReuse;
-	LoadUsdStage();
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -3578,13 +3499,6 @@ void AUsdStageActor::Refresh() const
 	OnTimeChanged.Broadcast();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void AUsdStageActor::ReloadAnimations()
-{
-	RegenerateLevelSequence();
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool AUsdStageActor::RegenerateLevelSequence()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AUsdStageActor::RegenerateLevelSequence);
@@ -3676,13 +3590,6 @@ void AUsdStageActor::OpenLevelSequence()
 	}
 #endif	  // WITH_EDITOR
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TSharedPtr<FUsdInfoCache> AUsdStageActor::GetInfoCache()
-{
-	return InfoCache;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TSharedPtr<UE::FUsdGeomBBoxCache> AUsdStageActor::GetBBoxCache()
 {
@@ -4887,14 +4794,6 @@ void AUsdStageActor::HandlePropertyChangedEvent(FPropertyChangedEvent& PropertyC
 		MetadataOptions.bInvertFilters = !bCorrectInvertValue;
 		SetInvertFilters(bCorrectInvertValue);
 	}
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AUsdStageActor, UsdAssetCache))
-	{
-		UUsdAssetCache2* CorrectCache = UsdAssetCache.Get();
-		UsdAssetCache = UsdAssetCache ? nullptr : NewObject<UUsdAssetCache2>();
-		SetAssetCache(CorrectCache);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AUsdStageActor, AssetCache))
 	{
 		UUsdAssetCache3* CorrectCache = AssetCache.Get();

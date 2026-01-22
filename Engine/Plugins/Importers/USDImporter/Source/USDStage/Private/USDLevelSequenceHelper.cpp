@@ -5455,12 +5455,6 @@ void FUsdLevelSequenceHelper::OnStageActorRenamed()
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FUsdLevelSequenceHelper::SetInfoCache(TSharedPtr<FUsdInfoCache> InInfoCache)
-{
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void FUsdLevelSequenceHelper::SetPrimLinkCache(UUsdPrimLinkCache* PrimLinkCache)
 {
 	if (UsdSequencerImpl.IsValid())

@@ -449,9 +449,6 @@ namespace UnrealToUsd
 		TSet<FName>& OutPropertyPathsToRefresh
 	);
 
-	UE_DEPRECATED(5.5, "This function has moved to the UsdUtils namespace")
-	USDUTILITIES_API TArray<UE::FUsdAttribute> GetAttributesForProperty(const UE::FUsdPrim& Prim, const FName& PropertyPath);
-
 	/**
 	 * Converts the properties values from UUsdDrawModeComponent into attribute values of a prim with UsdGeomModelAPI.
 	 * Note that this will even apply the schema itself to UsdPrim if it doesn't already have it, and potentially author

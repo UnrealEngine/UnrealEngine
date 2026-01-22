@@ -103,18 +103,7 @@ public:
 		return FUsdSchemaTranslatorRegistry::Get();
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual FUsdRenderContextRegistry& GetRenderContextRegistry() override
-	{
-		return UsdRenderContextRegistry;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 protected:
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FUsdRenderContextRegistry UsdRenderContextRegistry;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	TArray<FRegisteredSchemaTranslatorHandle> TranslatorHandles;
 };
 

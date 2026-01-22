@@ -25,6 +25,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(USDAssetCache2)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 static bool GOnDemandCachedAssetLoading = true;
 static FAutoConsoleVariableRef COnDemandCachedAssetLoading(
 	TEXT("USD.OnDemandCachedAssetLoading"),
@@ -1849,3 +1851,5 @@ FUsdScopedAssetCacheReferencer::~FUsdScopedAssetCacheReferencer()
 		ValidCache->CurrentScopedReferencer = nullptr;
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

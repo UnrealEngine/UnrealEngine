@@ -62,39 +62,6 @@ TSharedPtr<FUsdSchemaTranslator> FUsdSchemaTranslatorRegistry::CreateTranslatorF
 	return {};
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FUsdRenderContextRegistry::FUsdRenderContextRegistry()
-{
-}
-
-void FUsdRenderContextRegistry::Register(const FName& RenderContextToken)
-{
-	UsdUnreal::MaterialUtils::RegisterRenderContext(RenderContextToken);
-}
-
-void FUsdRenderContextRegistry::Unregister(const FName& RenderContextToken)
-{
-	UsdUnreal::MaterialUtils::UnregisterRenderContext(RenderContextToken);
-}
-
-const TSet<FName>& FUsdRenderContextRegistry::GetRenderContexts() const
-{
-	static TSet<FName> TempValue;
-	TempValue = TSet<FName>{UsdUnreal::MaterialUtils::GetRegisteredRenderContexts()};
-	return TempValue;
-}
-
-const FName& FUsdRenderContextRegistry::GetUniversalRenderContext() const
-{
-	return UnrealIdentifiers::UniversalRenderContext;
-}
-
-const FName& FUsdRenderContextRegistry::GetUnrealRenderContext() const
-{
-	return UnrealIdentifiers::UnrealRenderContext;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FRegisteredSchemaTranslatorHandle FUsdSchemaTranslatorRegistry::Register(const FString& SchemaName, FCreateTranslator CreateFunction)
 {
 #if USE_USD_SDK
@@ -164,13 +131,6 @@ void FUsdSchemaTranslatorRegistry::Unregister(const FRegisteredSchemaTranslatorH
 int32 FUsdSchemaTranslatorRegistry::GetExternalSchemaTranslatorCount()
 {
 	return ExternalSchemaTranslatorCount;
-}
-
-FUsdSchemaTranslationContext::FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache2& InAssetCache)
-	: Stage(InStage)
-	, UsdAssetCache(NewObject<UUsdAssetCache3>())
-{
-	RenderContext = UnrealIdentifiers::UniversalRenderContext;
 }
 
 FUsdSchemaTranslationContext::FUsdSchemaTranslationContext(const UE::FUsdStage& InStage)

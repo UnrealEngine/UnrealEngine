@@ -588,9 +588,6 @@ public:
 	virtual ~FUsdListenerImpl();
 
 	FUsdListener::FOnStageEditTargetChanged OnStageEditTargetChanged;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FUsdListener::FOnLayersChanged OnLayersChanged;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FUsdListener::FOnSdfLayersChanged OnSdfLayersChanged;
 	FUsdListener::FOnSdfLayerDirtinessChanged OnSdfLayerDirtinessChanged;
 	FUsdListener::FOnObjectsChanged OnObjectsChanged;
@@ -655,14 +652,6 @@ FUsdListener::FOnStageEditTargetChanged& FUsdListener::GetOnStageEditTargetChang
 {
 	return Impl->OnStageEditTargetChanged;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FUsdListener::FOnLayersChanged& FUsdListener::GetOnLayersChanged()
-{
-	return Impl->OnLayersChanged;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FUsdListener::FOnSdfLayersChanged& FUsdListener::GetOnSdfLayersChanged()
 {
@@ -783,7 +772,7 @@ void FUsdListenerImpl::HandleLayersChangedNotice(const pxr::SdfNotice::LayersDid
 #endif	  // ENABLE_NOTICE_LOGGING
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if ((!OnLayersChanged.IsBound() && !OnSdfLayersChanged.IsBound()) || IsBlocked.GetValue() > 0)
+	if (!OnSdfLayersChanged.IsBound() || IsBlocked.GetValue() > 0)
 	{
 		return;
 	}
@@ -825,7 +814,6 @@ void FUsdListenerImpl::HandleLayersChangedNotice(const pxr::SdfNotice::LayersDid
 #endif	  // ENABLE_NOTICE_LOGGING
 
 	FScopedUnrealAllocs UnrealAllocs;
-	OnLayersChanged.Broadcast(LayersNames);
 	OnSdfLayersChanged.Broadcast(ConvertedLayerToChangeList);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

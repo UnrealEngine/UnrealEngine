@@ -403,28 +403,6 @@ bool UMaterialExporterUsd::ExportMaterial(
 #endif	  // USE_USD_SDK
 }
 
-// Deprecated signature
-bool UMaterialExporterUsd::ExportMaterial(
-	const UMaterialInterface& Material,
-	const FUsdMaterialBakingOptions& Options,
-	const FFilePath& FilePath,
-	bool bReplaceIdentical,
-	bool bReExportIdenticalAssets,
-	bool bIsAutomated
-)
-{
-	static FUsdMetadataExportOptions DefaultOptions;
-	return UMaterialExporterUsd::ExportMaterial(
-		Material,
-		Options,
-		DefaultOptions,
-		FilePath,
-		bReplaceIdentical,
-		bReExportIdenticalAssets,
-		bIsAutomated
-	);
-}
-
 bool UMaterialExporterUsd::ExportMaterialsForStage(
 	const TArray<UMaterialInterface*>& Materials,
 	const FUsdMaterialBakingOptions& Options,
@@ -528,32 +506,6 @@ bool UMaterialExporterUsd::ExportMaterialsForStage(
 #else
 	return false;
 #endif	  // USE_USD_SDK
-}
-
-// Deprecated signature
-bool UMaterialExporterUsd::ExportMaterialsForStage(
-	const TArray<UMaterialInterface*>& Materials,
-	const FUsdMaterialBakingOptions& Options,
-	const FString& StageRootLayerPath,
-	bool bIsAssetLayer,
-	bool bUsePayload,
-	bool bReplaceIdentical,
-	bool bReExportIdenticalAssets,
-	bool bIsAutomated
-)
-{
-	static FUsdMetadataExportOptions DefaultOptions;
-	return UMaterialExporterUsd::ExportMaterialsForStage(
-		Materials,
-		Options,
-		DefaultOptions,
-		StageRootLayerPath,
-		bIsAssetLayer,
-		bUsePayload,
-		bReplaceIdentical,
-		bReExportIdenticalAssets,
-		bIsAutomated
-	);
 }
 
 #undef LOCTEXT_NAMESPACE

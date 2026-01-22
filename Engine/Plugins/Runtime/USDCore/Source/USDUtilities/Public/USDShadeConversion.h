@@ -107,7 +107,7 @@ namespace UsdToUnreal
 	 * @param OutMaterial - Output parameter that will be filled with the converted data
 	 * @param TexturesCache - Cache to prevent importing a texture more than once
 	 * @param RenderContext - Which render context output to read from the UsdShadeMaterial
-	 * @param ReuseIdenticalAssets - Whether to reuse identical textures found in the TextureCache or to create dedicated textures for each material
+	 * @param bShareAssetsForIdenticalPrims - Whether to reuse identical textures found in the TextureCache or to create dedicated textures for each material
 	 * @return Whether the conversion was successful or not.
 	 */
 	USDUTILITIES_API bool ConvertMaterial(
@@ -148,33 +148,6 @@ namespace UsdToUnreal
 		const TCHAR* RenderContext = nullptr,
 		bool bShareAssetsForIdenticalPrims = true
 	);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.5, "Use the other overload that receives an UUsdAssetCache3 object instead")
-	USDUTILITIES_API bool ConvertMaterial(
-		const pxr::UsdShadeMaterial& UsdShadeMaterial,
-		UMaterialInstance& Material,
-		UUsdAssetCache2* TexturesCache = nullptr,
-		const TCHAR* RenderContext = nullptr,
-		bool bShareAssetsForIdenticalPrims = true
-	);
-	UE_DEPRECATED(5.5, "Use the other overload that receives an UUsdAssetCache3 object instead")
-	USDUTILITIES_API bool ConvertMaterial(
-		const pxr::UsdShadeMaterial& UsdShadeMaterial,
-		UMaterial& Material,
-		UUsdAssetCache2* TexturesCache = nullptr,
-		const TCHAR* RenderContext = nullptr,
-		bool bShareAssetsForIdenticalPrims = true
-	);
-	UE_DEPRECATED(5.5, "Use the other overload that receives an UUsdAssetCache3 object instead")
-	USDUTILITIES_API bool ConvertShadeInputsToParameters(
-		const pxr::UsdShadeMaterial& UsdShadeMaterial,
-		UMaterialInstance& MaterialInstance,
-		UUsdAssetCache2* TexturesCache,
-		const TCHAR* RenderContext = nullptr,
-		bool bShareAssetsForIdenticalPrims = true
-	);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }	 // namespace UsdToUnreal
 
 #if WITH_EDITOR
@@ -261,17 +234,6 @@ namespace UsdUtils
 	 */
 	USDUTILITIES_API bool SetUnrealSurfaceOutput(pxr::UsdPrim& MaterialPrim, const FString& UnrealMaterialPathName);
 
-	/**
-	 * Clears any opinions for the 'unreal' render context surface output of MaterialPrim within LayerToAuthorIn.
-	 * If LayerToAuthorIn is an invalid layer (the default) it will clear opinions from all layers of the stage's layer stack.
-	 *
-	 * @param MaterialPrim - pxr::UsdPrim with the pxr::UsdShadeMaterial schema to update the 'unreal' surface output of
-	 * @param LayerToAuthorIn - Layer to clear the opinions in, or an invalid layer (e.g. UE::FSdfLayer{}, which is the default)
-	 * @return Whether we successfully cleared the opinions or not
-	 */
-	UE_DEPRECATED(5.2, "No longer used as UE material assignments are only visible in the 'unreal' render context anyway")
-	USDUTILITIES_API bool RemoveUnrealSurfaceOutput(pxr::UsdPrim& MaterialPrim, const UE::FSdfLayer& LayerToAuthorIn = UE::FSdfLayer{});
-
 	// Returns whether MaterialPrim is an actual Material, and has a surface output authored for the provided render context
 	USDUTILITIES_API bool HasSurfaceOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext);
 	USDUTILITIES_API bool HasSurfaceOutput(const pxr::UsdPrim& MaterialPrim, const TArray<FString>& RenderContexts);
@@ -304,9 +266,6 @@ namespace UsdUtils
 	/** Returns the resolved path from an pxr::SdfAssetPath attribute. For UDIMs path, returns the path to the 1001 tile. */
 	USDUTILITIES_API FString GetResolvedAssetPath(const pxr::UsdAttribute& AssetPathAttr, pxr::UsdTimeCode TimeCode = pxr::UsdTimeCode::Default());
 
-	UE_DEPRECATED(5.4, "This function has been renamed to 'GetResolvedAssetPath', as it should work for any asset type")
-	USDUTILITIES_API FString GetResolvedTexturePath(const pxr::UsdAttribute& TextureAssetPathAttr);
-
 	/**
 	 * Computes and returns the hash string for the texture at the given path.
 	 * Handles regular texture asset paths as well as asset paths identifying textures inside Usdz archives.
@@ -318,14 +277,6 @@ namespace UsdUtils
 		TextureCompressionSettings CompressionSettings,
 		TextureAddress AddressX,
 		TextureAddress AddressY
-	);
-
-	UE_DEPRECATED(5.5, "Use the overload that receives the resolved texture path directly.")
-	USDUTILITIES_API UTexture* CreateTexture(
-		const pxr::UsdAttribute& TextureAssetPathAttr,
-		const FString& PrimPath = FString(),
-		TextureGroup Group = TEXTUREGROUP_World,
-		UObject* Outer = GetTransientPackage()
 	);
 
 	USDUTILITIES_API UTexture* CreateTexture(

@@ -570,30 +570,7 @@ void UUsdConversionBlueprintContext::ReplaceUnrealMaterialsWithBaked(
 
 bool UUsdConversionBlueprintContext::RemoveUnrealSurfaceOutput(const FString& PrimPath, const FFilePath& LayerToAuthorIn)
 {
-#if USE_USD_SDK
-	if (!Stage)
-	{
-		return false;
-	}
-
-	UE::FUsdPrim Prim = UnrealToUsdImpl::GetPrim(Stage, PrimPath);
-	if (!Prim)
-	{
-		return false;
-	}
-
-	UE::FSdfLayer Layer;
-	if (!LayerToAuthorIn.FilePath.IsEmpty())
-	{
-		Layer = UE::FSdfLayer::FindOrOpen(*LayerToAuthorIn.FilePath);
-	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return UsdUtils::RemoveUnrealSurfaceOutput(Prim, Layer);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#else
 	return false;
-#endif	  // USE_USD_SDK
 }
 
 int32 UUsdConversionBlueprintContext::GetUsdStageNumFrames()

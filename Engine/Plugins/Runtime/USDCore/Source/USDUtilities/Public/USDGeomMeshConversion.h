@@ -50,6 +50,11 @@ namespace UE
 	class FUsdPrim;
 }
 
+namespace UsdUnreal::MaterialUtils
+{
+	struct FDisplayColorMaterial;
+}
+
 #if USE_USD_SDK
 namespace UsdToUnreal
 {
@@ -96,12 +101,6 @@ namespace UsdToUnreal
 
 		// USD timecode when the prims should be sampled for mesh data and converted
 		pxr::UsdTimeCode TimeCode;
-
-		// Maps from a material prim path, to pairs indicating which primvar names are used as 'st' coordinates for
-		// this mesh, and which UVIndex materials will sample from( e.g.[ "st0", 0 ], [ "myUvSet2", 2 ], etc ).
-		// This is used to pick which primvars will become UV sets.
-		UE_DEPRECATED(5.3, "No longer used, now this information is stored directly on generated Material AssetImportData/AssetUserData")
-		const TMap<FString, TMap<FString, int32>>* MaterialToPrimvarToUVIndex;
 
 		// Whether to try reusing material slots (both local and the ones already in MaterialAssignments) when
 		// converting the material assignments from the mesh
@@ -322,7 +321,7 @@ namespace UnrealToUsd
 
 namespace UsdUtils
 {
-	using FDisplayColorMaterial = IUsdClassesModule::FDisplayColorMaterial;
+	using FDisplayColorMaterial = UsdUnreal::MaterialUtils::FDisplayColorMaterial;
 
 	/** Describes what type of material assignment a FUsdPrimMaterialSlot represents */
 	enum class EPrimAssignmentType : uint8
@@ -404,18 +403,6 @@ namespace UsdUtils
 		const pxr::UsdTimeCode TimeCode = pxr::UsdTimeCode::EarliestTime()
 	);
 
-	/** Creates a dynamic material instance using the right reference material depending on the given description */
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.3, "This has moved to the IUsdClassesModule namespace, from USDClassesModule.h")
-	USDUTILITIES_API UMaterialInstanceDynamic* CreateDisplayColorMaterialInstanceDynamic(
-		const UsdUtils::FDisplayColorMaterial& DisplayColorDescription
-	);
-	UE_DEPRECATED(5.3, "This has moved to the IUsdClassesModule namespace, from USDClassesModule.h")
-	USDUTILITIES_API UMaterialInstanceConstant* CreateDisplayColorMaterialInstanceConstant(
-		const UsdUtils::FDisplayColorMaterial& DisplayColorDescription
-	);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/**
 	 * Extracts all material assignment data from UsdPrim, including material binding, multiple assignment with GeomSubsets, and the unrealMaterial
 	 * custom USD attribute. Guaranteed to return at least one material slot. If UsdPrim is a UsdGeomMesh, it is also guaranteed to have valid
@@ -435,17 +422,6 @@ namespace UsdUtils
 		bool bProvideMaterialIndices = true,
 		const pxr::TfToken& RenderContext = pxr::UsdShadeTokens->universalRenderContext,
 		const pxr::TfToken& MaterialPurpose = pxr::UsdShadeTokens->allPurpose
-	);
-
-	/**
-	 * Returns an array of prim paths to prims within MaterialPrim's stage that have a UsdShadeMaterialBindingAPI, and whose computed material binding
-	 * points to MaterialPrim. The user prim's schema is not even checked, so this list will naturally include regular UsdGeomMesh prims,
-	 * UsdGeomSubset prims, and any other with the UsdShadeMaterialBindingAPI.
-	 */
-	UE_DEPRECATED(5.3, "No longer used as the FUsdInfoCache now retrieves and retains this information")
-	USDUTILITIES_API TArray<FString> GetMaterialUsers(
-		const UE::FUsdPrim& MaterialPrim,
-		FName MaterialPurpose = *UnrealIdentifiers::MaterialAllPurpose
 	);
 
 	/** Returns whether this prim can be interpreted as describing a static mesh with multiple LODs (i.e. if the prim holds the LOD variant set
@@ -494,15 +470,6 @@ namespace UsdUtils
 		const TMap<FString, FString>& BakedMaterials,
 		bool bIsAssetLayer,
 		bool bUsePayload
-	);
-	UE_DEPRECATED(5.2, "The bRemoveUnrealMaterials parameter is now deprecated as removing the UE material assignments is no longer needed")
-	USDUTILITIES_API void ReplaceUnrealMaterialsWithBaked(
-		const UE::FUsdStage& Stage,
-		const UE::FSdfLayer& LayerToAuthorIn,
-		const TMap<FString, FString>& BakedMaterials,
-		bool bIsAssetLayer,
-		bool bUsePayload,
-		bool bRemoveUnrealMaterials
 	);
 
 	/**

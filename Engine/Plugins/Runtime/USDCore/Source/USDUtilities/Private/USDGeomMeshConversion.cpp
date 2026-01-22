@@ -4039,121 +4039,6 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 	return false;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UMaterialInstanceDynamic* UsdUtils::CreateDisplayColorMaterialInstanceDynamic(const UsdUtils::FDisplayColorMaterial& DisplayColorDescription)
-{
-	const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>();
-	if (!Settings)
-	{
-		return nullptr;
-	}
-
-	const FSoftObjectPath* ParentPathPtr = nullptr;
-	if (DisplayColorDescription.bHasOpacity)
-	{
-		if (DisplayColorDescription.bIsDoubleSided)
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorAndOpacityTwoSidedMaterial;
-		}
-		else
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorAndOpacityMaterial;
-		}
-	}
-	else
-	{
-		if (DisplayColorDescription.bIsDoubleSided)
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorTwoSidedMaterial;
-		}
-		else
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorMaterial;
-		}
-	}
-	if (!ParentPathPtr)
-	{
-		return nullptr;
-	}
-
-	if (UMaterialInterface* ParentMaterial = Cast<UMaterialInterface>(ParentPathPtr->TryLoad()))
-	{
-		FName AssetName = MakeUniqueObjectName(
-			GetTransientPackage(),
-			UMaterialInstanceConstant::StaticClass(),
-			*FString::Printf(
-				TEXT("DisplayColor%s%s"),
-				DisplayColorDescription.bHasOpacity ? TEXT("_Translucent") : TEXT(""),
-				DisplayColorDescription.bIsDoubleSided ? TEXT("_TwoSided") : TEXT("")
-			)
-		);
-
-		if (UMaterialInstanceDynamic* NewMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, GetTransientPackage(), AssetName))
-		{
-			return NewMaterial;
-		}
-	}
-
-	return nullptr;
-}
-
-UMaterialInstanceConstant* UsdUtils::CreateDisplayColorMaterialInstanceConstant(const UsdUtils::FDisplayColorMaterial& DisplayColorDescription)
-{
-#if WITH_EDITOR
-	const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>();
-	if (!Settings)
-	{
-		return nullptr;
-	}
-
-	const FSoftObjectPath* ParentPathPtr = nullptr;
-	if (DisplayColorDescription.bHasOpacity)
-	{
-		if (DisplayColorDescription.bIsDoubleSided)
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorAndOpacityTwoSidedMaterial;
-		}
-		else
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorAndOpacityMaterial;
-		}
-	}
-	else
-	{
-		if (DisplayColorDescription.bIsDoubleSided)
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorTwoSidedMaterial;
-		}
-		else
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorMaterial;
-		}
-	}
-
-	if (UMaterialInterface* ParentMaterial = Cast<UMaterialInterface>(ParentPathPtr->TryLoad()))
-	{
-		FName AssetName = MakeUniqueObjectName(
-			GetTransientPackage(),
-			UMaterialInstanceConstant::StaticClass(),
-			*FString::Printf(
-				TEXT("DisplayColor%s%s"),
-				DisplayColorDescription.bHasOpacity ? TEXT("_Translucent") : TEXT(""),
-				DisplayColorDescription.bIsDoubleSided ? TEXT("_TwoSided") : TEXT("")
-			)
-		);
-
-		if (UMaterialInstanceConstant* MaterialInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), AssetName, RF_NoFlags))
-		{
-			UMaterialEditingLibrary::SetMaterialInstanceParent(MaterialInstance, ParentMaterial);
-			return MaterialInstance;
-		}
-	}
-#endif	  // WITH_EDITOR
-	return nullptr;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 	const pxr::UsdPrim& UsdPrim,
 	const pxr::UsdTimeCode TimeCode,
@@ -4516,53 +4401,6 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 	else if (Result.Slots.Num() < 1)
 	{
 		Result.Slots.Emplace();
-	}
-
-	return Result;
-}
-
-TArray<FString> UsdUtils::GetMaterialUsers(const UE::FUsdPrim& MaterialPrim, FName MaterialPurpose)
-{
-	TArray<FString> Result;
-
-	FScopedUsdAllocs Allocs;
-
-	pxr::UsdPrim UsdMaterialPrim{MaterialPrim};
-	if (!UsdMaterialPrim || !UsdMaterialPrim.IsA<pxr::UsdShadeMaterial>())
-	{
-		return Result;
-	}
-
-	pxr::TfToken MaterialPurposeToken = pxr::UsdShadeTokens->allPurpose;
-	if (!MaterialPurpose.IsNone())
-	{
-		MaterialPurposeToken = UnrealToUsd::ConvertToken(*MaterialPurpose.ToString()).Get();
-	}
-
-	pxr::UsdStageRefPtr UsdStage = UsdMaterialPrim.GetStage();
-
-	pxr::UsdPrimRange PrimRange = pxr::UsdPrimRange::Stage(UsdStage, pxr::UsdTraverseInstanceProxies());
-	for (pxr::UsdPrimRange::iterator PrimRangeIt = PrimRange.begin(); PrimRangeIt != PrimRange.end(); ++PrimRangeIt)
-	{
-		pxr::UsdPrim Prim = *PrimRangeIt;
-
-		if (!Prim.HasAPI<pxr::UsdShadeMaterialBindingAPI>())
-		{
-			continue;
-		}
-
-		pxr::UsdShadeMaterialBindingAPI BindingAPI(Prim);
-		pxr::UsdShadeMaterial ShadeMaterial = BindingAPI.ComputeBoundMaterial(MaterialPurposeToken);
-		if (!ShadeMaterial)
-		{
-			continue;
-		}
-
-		pxr::UsdPrim ShadeMaterialPrim = ShadeMaterial.GetPrim();
-		if (ShadeMaterialPrim == UsdMaterialPrim)
-		{
-			Result.Add(UsdToUnreal::ConvertPath(Prim.GetPrimPath()));
-		}
 	}
 
 	return Result;
@@ -6727,18 +6565,6 @@ void UsdUtils::ReplaceUnrealMaterialsWithBaked(
 	pxr::UsdPrim Root = Stage.GetPseudoRoot();
 	TOptional<FMaterialScopePrim> Empty;
 	TraverseForMaterialReplacement(UsdStage, Root, Empty, {});
-}
-
-void UsdUtils::ReplaceUnrealMaterialsWithBaked(
-	const UE::FUsdStage& Stage,
-	const UE::FSdfLayer& LayerToAuthorIn,
-	const TMap<FString, FString>& BakedMaterials,
-	bool bIsAssetLayer,
-	bool bUsePayload,
-	bool bRemoveUnrealMaterials
-)
-{
-	ReplaceUnrealMaterialsWithBaked(Stage, LayerToAuthorIn, BakedMaterials, bIsAssetLayer, bUsePayload);
 }
 
 namespace UE::UsdGeomMeshConversion::Private

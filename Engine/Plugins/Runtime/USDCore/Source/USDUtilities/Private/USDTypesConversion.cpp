@@ -392,24 +392,6 @@ namespace UnrealToUsd
 		return ConvertColor(FLinearColor(InValue));
 	}
 
-	// Deprecated
-	pxr::GfVec2f ConvertVector(const FVector2D& InValue)
-	{
-		return ConvertVectorFloat(InValue);
-	}
-
-	// Deprecated
-	pxr::GfVec3f ConvertVector(const FVector& InValue)
-	{
-		return ConvertVectorFloat(InValue);
-	}
-
-	// Deprecated
-	pxr::GfVec3f ConvertVector(const FUsdStageInfo& StageInfo, const FVector& InValue)
-	{
-		return ConvertVectorFloat(StageInfo, InValue);
-	}
-
 	pxr::GfVec2h ConvertVectorHalf(const FVector2D& InValue)
 	{
 		return pxr::GfVec2h(InValue[0], InValue[1]);
@@ -547,12 +529,6 @@ namespace UnrealToUsd
 		);
 
 		return UsdMatrix;
-	}
-
-	// Deprecated
-	pxr::GfQuatf ConvertQuat(const FQuat& InValue)
-	{
-		return ConvertQuatFloat(InValue);
 	}
 
 	pxr::GfQuath ConvertQuatHalf(const FQuat& InValue)

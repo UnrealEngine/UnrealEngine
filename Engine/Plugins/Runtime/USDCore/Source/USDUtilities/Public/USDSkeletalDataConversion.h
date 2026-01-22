@@ -134,11 +134,6 @@ namespace UsdUtils
 		const pxr::UsdPrim& SkinnedMeshPrim,
 		const pxr::UsdSkelSkeletonQuery& SkeletonQuery
 	);
-	UE_DEPRECATED(5.5, "Please use the other overload of CreateSkinningQuery, that can better work with the UsdWrapper types and no-RTTI modules")
-	USDUTILITIES_API pxr::UsdSkelSkinningQuery CreateSkinningQuery(
-		const pxr::UsdGeomMesh& SkinnedMesh,
-		const pxr::UsdSkelSkeletonQuery& SkeletonQuery
-	);
 
 	/**
 	 * Sets prim AnimationSource as the animation source for prim Prim.
@@ -297,11 +292,7 @@ namespace UsdToUnreal
 	 * of this function)
 	 * @param SkelMeshImportData - Output parameter that will be filled with the converted data
 	 * @param MaterialAssignments - Output parameter that will be filled with the material assignment data extracted from UsdSkinningQuery
-	 * @param MaterialToPrimvarsUVSetNames - Maps from a material prim path, to pairs indicating which primvar names are used as 'st' coordinates for
-	 * this mesh, and which UVIndex materials will sample from (e.g. ["st0", 0], ["myUvSet2", 2], etc). This is used to pick which primvars will
-	 * become UV sets.
-	 * @param RenderContext - Render context to use when parsing the skinned mesh's materials (e.g. '' for universal, or 'mdl', or 'unreal', etc.)
-	 * @param MaterialPurpose - Material purpose to use when parsing the skinned Mesh prim's material bindings
+	 * @param CommonOptions - Generic mesh conversion options to use for the conversion
 	 * @return Whether the conversion was successful or not.
 	 */
 	USDUTILITIES_API bool ConvertSkinnedMesh(
@@ -310,16 +301,6 @@ namespace UsdToUnreal
 		FSkeletalMeshImportData& SkelMeshImportData,
 		UsdUtils::FUsdPrimMaterialAssignmentInfo& MaterialAssignments,
 		const FUsdMeshConversionOptions& CommonOptions = FUsdMeshConversionOptions::DefaultOptions
-	);
-	UE_DEPRECATED(5.3, "Please use the overload with an FUsdPrimMaterialAssignmentInfo parameter.")
-	USDUTILITIES_API bool ConvertSkinnedMesh(
-		const pxr::UsdSkelSkinningQuery& UsdSkinningQuery,
-		const pxr::UsdSkelSkeletonQuery& SkeletonQuery,
-		FSkeletalMeshImportData& SkelMeshImportData,
-		TArray<UsdUtils::FUsdPrimMaterialSlot>& MaterialAssignments,
-		const TMap<FString, TMap<FString, int32>>& MaterialToPrimvarsUVSetNames,
-		const pxr::TfToken& RenderContext = pxr::UsdShadeTokens->universalRenderContext,
-		const pxr::TfToken& MaterialPurpose = pxr::UsdShadeTokens->allPurpose
 	);
 
 	/**
@@ -351,26 +332,6 @@ namespace UsdToUnreal
 		UAnimSequence* OutSkeletalAnimationAsset,
 		float* OutStartOffsetSeconds = nullptr,
 		float* OutScaleSeconds = nullptr
-	);
-
-	/**
-	 * Builds a USkeletalMesh and USkeleton from the imported data in SkelMeshImportData
-	 * @param LODIndexToSkeletalMeshImportData - Container with the imported skeletal mesh data per LOD level
-	 * @param InSkeletonBones - Bones to use for the reference skeleton (skeleton data on each LODIndexToSkeletalMeshImportData will be ignored).
-	 * @param BlendShapesByPath - Blend shapes to convert to morph targets
-	 * @param ObjectFlags - Flags to use when creating the USkeletalMesh and corresponding USkeleton
-	 * @param MeshName - Name to use for the new USkeletalMesh asset
-	 * @param SkeletonName - Name to use for the new USkeleton asset
-	 * @return Newly created USkeletalMesh, or nullptr in case of failure
-	 */
-	UE_DEPRECATED(5.5, "Prefer manually creating/reusing the SkeletalMesh and Skeleton beforehand and then calling ConvertSkeletalImportData.")
-	USDUTILITIES_API USkeletalMesh* GetSkeletalMeshFromImportData(
-		TArray<FSkeletalMeshImportData>& LODIndexToSkeletalMeshImportData,
-		const TArray<SkeletalMeshImportData::FBone>& InSkeletonBones,
-		UsdUtils::FBlendShapeMap& InBlendShapesByPath,
-		EObjectFlags ObjectFlags,
-		const FName& MeshName = NAME_None,
-		const FName& SkeletonName = NAME_None
 	);
 
 	/**
