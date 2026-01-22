@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Extensions/Text3DLayoutExtensionBase.h"
+#include "Fonts/FontCache.h"
 #include "Text3DDefaultLayoutExtension.generated.h"
 
 class FRichTextLayoutMarshaller;
@@ -146,6 +147,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Layout")
 	void SetScaleProportionally(const bool Value);
 
+	/** Get the current method of shaping text */
+	UFUNCTION(BlueprintPure, Category = "Text3D|Layout")
+	ETextShapingMethod GetTextShapingMethod() const
+	{
+		return TextShapingMethod;
+	}
+
+	/** Set the method to shape text */
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Layout")
+	void SetTextShapingMethod(ETextShapingMethod InTextShapingMethod);
+
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -167,6 +179,7 @@ protected:
 
 	void CalculateTextScale();
 	void OnLayoutOptionsChanged();
+	void OnTextShapingMethodChanged();
 
 	/** Horizontal text alignment */
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true", CustomAlignmentWidget))
@@ -211,6 +224,10 @@ protected:
 	/** Should the mesh scale proportionally when Max Width/Height is set */
 	UPROPERTY(EditAnywhere, Getter = "GetScalesProportionally", Setter = "SetScaleProportionally", Category = "Layout", meta = (AllowPrivateAccess = "true"))
 	bool bScaleProportionally = true;
+
+	/** The method to use for shaping the text */
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true"), AdvancedDisplay)
+	ETextShapingMethod TextShapingMethod = ETextShapingMethod::Auto;
 
 private:
 	/** Additional scale to apply to the text. */

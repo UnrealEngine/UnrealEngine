@@ -173,6 +173,17 @@ void UText3DDefaultLayoutExtension::SetScaleProportionally(const bool Value)
 	OnLayoutOptionsChanged();
 }
 
+void UText3DDefaultLayoutExtension::SetTextShapingMethod(ETextShapingMethod InTextShapingMethod)
+{
+	if (TextShapingMethod == InTextShapingMethod)
+	{
+		return;
+	}
+
+	TextShapingMethod = InTextShapingMethod;
+	OnTextShapingMethodChanged();
+}
+
 float UText3DDefaultLayoutExtension::GetTextHeight() const
 {
 	using namespace UE::Text3D::Layout;
@@ -212,6 +223,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 	{
 		TextLayout = MakeShared<FText3DLayout>();
 	}
+	TextLayout->SetTextShapingMethod(TextShapingMethod);
 
 	if (!TextLayoutMarshaller.IsValid())
 	{
@@ -509,9 +521,14 @@ void UText3DDefaultLayoutExtension::PostEditChangeProperty(FPropertyChangedEvent
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultLayoutExtension, bScaleProportionally),
 	};
 
-	if (LayoutPropertyNames.Contains(InEvent.GetMemberPropertyName()))
+	const FName ChangedPropertyName = InEvent.GetMemberPropertyName();
+	if (LayoutPropertyNames.Contains(ChangedPropertyName))
 	{
 		OnLayoutOptionsChanged();
+	}
+	else if (ChangedPropertyName == GET_MEMBER_NAME_CHECKED(UText3DDefaultLayoutExtension, TextShapingMethod))
+	{
+		OnTextShapingMethodChanged();
 	}
 }
 #endif
@@ -523,8 +540,7 @@ void UText3DDefaultLayoutExtension::OnLayoutOptionsChanged()
 	MaxWidth = FMath::Max(1.0f, MaxWidth);
 	MaxHeight = FMath::Max(1.0f, MaxHeight);
 
-	EText3DRendererFlags Flags = EText3DRendererFlags::Material;
-	EnumAddFlags(Flags, EText3DRendererFlags::Layout);
+	EText3DRendererFlags Flags = EText3DRendererFlags::Material | EText3DRendererFlags::Layout;
 
 	if (MaxWidthBehavior == EText3DMaxWidthHandling::WrapAndScale && GlyphText.IsValid())
 	{
@@ -532,11 +548,18 @@ void UText3DDefaultLayoutExtension::OnLayoutOptionsChanged()
 		{
 			if (ShapedLine->TextDirection == TextBiDi::ETextDirection::RightToLeft)
 			{
-				EnumAddFlags(Flags, EText3DRendererFlags::Geometry);
+				Flags |= EText3DRendererFlags::Geometry;
 				break;
 			}
 		}
 	}
 
+	RequestUpdate(Flags);
+}
+
+void UText3DDefaultLayoutExtension::OnTextShapingMethodChanged()
+{
+	// Changing text shaping method requires recomputing geometry too
+	constexpr EText3DRendererFlags Flags = EText3DRendererFlags::Material | EText3DRendererFlags::Layout | EText3DRendererFlags::Geometry;
 	RequestUpdate(Flags);
 }
