@@ -564,7 +564,7 @@ void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>&
 					if (IKTargetIndex != INDEX_NONE)
 					{
 						// Set IK target to equal leg tip in component space
-						int IKTargetParent = Pose.GetLODBoneParentIndex(IKTargetIndex);		// Usually the root bone but we can make it work for any parent
+						FBoneIndexType IKTargetParent = Pose.GetLODBoneParentIndex(IKTargetIndex);		// Usually the root bone but we can make it work for any parent
 						if (IKTargetParent != INDEX_NONE)
 						{
 							FTransform IKTargetCS = FootTargetTransform;
