@@ -67,6 +67,9 @@ private:
 
 	void VerifyFrameDropCount();
 
+	/** Update the color settings resulting from Ndi setting + media source overrides. */
+	void UpdateNdiColorSettings();
+
 private:
 	/** Keep track of the options (media source) object this player was opened with to filter global events. */
 	FObjectKey OptionsObject;
@@ -102,6 +105,9 @@ private:
 
 	/** Sample rate from the last audio frame received. */
 	uint32 NDIThreadAudioSampleRate = 0;
+
+	/** Container for local stream color settings. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> NdiColorSettings;
 	
 	/** The media event sink. */
 	IMediaEventSink& EventSink;

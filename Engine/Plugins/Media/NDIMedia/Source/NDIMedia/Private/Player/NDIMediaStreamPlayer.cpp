@@ -45,6 +45,7 @@ class FNDIMediaBinarySamplePool : public TMediaObjectPool<FMediaIOCoreBinarySamp
 FNDIMediaStreamPlayer::FNDIMediaStreamPlayer(IMediaEventSink& InEventSink)
 	: Super(InEventSink)
 	, NDIPlayerState(EMediaState::Closed)
+	, NdiColorSettings(MakeShared<FNativeMediaSourceColorSettings>())
 	, EventSink(InEventSink)
 	, TextureSamplePool(new FNDIMediaTextureSamplePool)
 	, AudioSamplePool(new FNDIMediaAudioSamplePool)
@@ -340,6 +341,8 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 		return;
 	}
 
+	UpdateNdiColorSettings();
+	
 	TSharedRef<FNDIMediaTextureSample> TextureSample = TextureSamplePool->AcquireShared();
 
 	FTimecode SourceTimecode = InReceiver->GetCurrentTimecode();
@@ -351,7 +354,7 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 		SampleTime = SourceTimecode.ToTimespan(InReceiver->GetCurrentFrameRate());
 	}
 
-	if (TextureSample->Initialize(InVideoFrame, SourceColorSettings, SampleTime, SourceTimecode))
+	if (TextureSample->Initialize(InVideoFrame, NdiColorSettings, SampleTime, SourceTimecode))
 	{
 		if (TextureSample->CustomConverter)
 		{
@@ -444,6 +447,24 @@ void FNDIMediaStreamPlayer::HandleAudioFrameReceived(FNDIStreamReceiver* InRecei
 void FNDIMediaStreamPlayer::VerifyFrameDropCount()
 {
 	// todo
+}
+
+void FNDIMediaStreamPlayer::UpdateNdiColorSettings()
+{
+	if (!NdiColorSettings)
+	{
+		NdiColorSettings = MakeShared<FNativeMediaSourceColorSettings>();
+	}
+
+	// Start off with the default Ndi color settings. Stream derived settings not implemented yet (todo).
+	NdiColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB);
+	NdiColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+
+	// Apply source overrides.
+	if (SourceColorSettings)
+	{
+		NdiColorSettings->Update(*SourceColorSettings);
+	}
 }
 
 bool FNDIMediaStreamPlayer::IsHardwareReady() const

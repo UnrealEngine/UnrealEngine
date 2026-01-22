@@ -72,6 +72,30 @@ void FNativeMediaSourceColorSettings::Update(const FMediaSourceColorSettings& In
 	}
 }
 
+void FNativeMediaSourceColorSettings::Update(const FNativeMediaSourceColorSettings& InSettings)
+{
+	const UE::Color::EEncoding SourceEncoding = InSettings.GetEncodingOverride();
+	if (SourceEncoding != UE::Color::EEncoding::None)
+	{
+		SetEncodingOverride(SourceEncoding);
+	}
+
+	{
+		FScopeLock Lock(&ColorSpaceCriticalSection);
+		FScopeLock LockOther(&InSettings.ColorSpaceCriticalSection);
+		if (InSettings.ColorSpaceOverride.IsSet())
+		{
+			ColorSpaceOverride = InSettings.ColorSpaceOverride;
+		}
+	}
+
+	const UE::Color::EChromaticAdaptationMethod OtherChromaticAdaptationMethod = InSettings.GetChromaticAdaptationMethod();
+	if (OtherChromaticAdaptationMethod != UE::Color::EChromaticAdaptationMethod::None)
+	{
+		ChromaticAdaptationMethod = OtherChromaticAdaptationMethod;
+	}
+}
+
 bool FNativeMediaSourceColorSettings::HasColorSpaceOverride() const
 {
 	FScopeLock Lock(&ColorSpaceCriticalSection);

@@ -90,6 +90,9 @@ struct FNativeMediaSourceColorSettings : public IMediaOptions::FDataContainer
 	/** Updates the native settings from user-controlled settings. */
 	MEDIAASSETS_API void Update(const FMediaSourceColorSettings& InSettings);
 
+	/** Updates the native settings from the overrides of another native settings. */
+	MEDIAASSETS_API void Update(const FNativeMediaSourceColorSettings& InSettings);
+
 	/** Has encoding override. */
 	inline bool HasEncodingOverride() const { return EncodingOverride != UE::Color::EEncoding::None; }
 
