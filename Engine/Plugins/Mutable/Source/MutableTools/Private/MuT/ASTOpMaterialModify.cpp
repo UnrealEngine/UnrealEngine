@@ -197,9 +197,16 @@ namespace UE::Mutable::Private
 
 		FImageDesc Result;
 
-		if (Material)
+		if (Context)
 		{
-			Result = Material->GetImageDesc();
+			if (const ASTChild* Image = ParametersToModify.Find(Context->ParameterKey))
+			{
+				if (Image->Child)
+				{
+					check(GetOpDataType(Image->Child->GetOpType()) == EDataType::Image);
+					Result = Image->Child->GetImageDesc();
+				}
+			}
 		}
 
 		return Result;

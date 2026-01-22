@@ -111,7 +111,16 @@ namespace UE::Mutable::Private
 
 		if (Material)
 		{
-			Result = Material->GetImageDesc();
+			// Local context in case it is necessary
+			FGetImageDescContext LocalContext;
+			if (!Context)
+			{
+				Context = &LocalContext;
+			}
+
+			Context->ParameterKey = ParameterKey;
+
+			Result = Material->GetImageDesc(returnBestOption, Context);
 		}
 
 		return Result;

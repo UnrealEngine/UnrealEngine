@@ -197,15 +197,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	FImageDesc ASTOpParameter::GetImageDesc(bool, FGetImageDescContext*) const
+	FImageDesc ASTOpParameter::GetImageDesc(bool, FGetImageDescContext* Context) const
 	{
 		FImageDesc Result;
 
 		if (Type == EOpType::MI_PARAMETER)
 		{
-			if (TMap<FParameterKey, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
+			if (Context)
 			{
-				Result = Iterator.Value()->GetImageDesc();
+				if (const ASTChild* Image = ImageOperations.Find(Context->ParameterKey))
+				{
+					check(Image->Child);
+					Result = Image->Child->GetImageDesc();
+				}
 			}
 		}
 
