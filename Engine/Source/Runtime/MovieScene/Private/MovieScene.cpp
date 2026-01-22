@@ -1531,15 +1531,15 @@ void UMovieScene::UpgradeTimeRanges()
 #endif
 }
 
-#if WITH_EDITOR
-
-void UMovieScene::RemoveNullTracks()
+bool UMovieScene::RemoveNullTracks()
 {
 	// Remove any null tracks
+	bool bNullTracksFound = false;
 	for( int32 TrackIndex = 0; TrackIndex < Tracks.Num(); )
 	{
 		if (Tracks[TrackIndex] == nullptr)
 		{
+			bNullTracksFound = true;
 			Tracks.RemoveAt(TrackIndex);
 		}
 		else
@@ -1550,8 +1550,8 @@ void UMovieScene::RemoveNullTracks()
 
 	for (FMovieSceneBinding& Binding : ObjectBindings)
 	{
-		Binding.RemoveNullTracks();
-		Binding.RemoveNulls();
+		bNullTracksFound |= Binding.RemoveNullTracks();
+		bNullTracksFound |= Binding.RemoveNulls();
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -1559,6 +1559,7 @@ void UMovieScene::RemoveNullTracks()
 	{
 		if (RootFolders[RootFolderIndex] == nullptr)
 		{
+			bNullTracksFound |= true;
 			RootFolders.RemoveAt(RootFolderIndex);
 		}
 		else 
@@ -1579,9 +1580,9 @@ void UMovieScene::RemoveNullTracks()
 	// Clean any section groups which might refer to sections which were not serialized
 	CleanSectionGroups();
 #endif
-}
 
-#endif // WITH_EDITOR
+	return bNullTracksFound;
+}
 
 /* UObject interface
  *****************************************************************************/

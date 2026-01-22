@@ -956,6 +956,9 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 	{
 		if (ensure(MovieScene))
 		{
+			// Ensure we have no null tracks. This should really not be the case, but we have crash reporter cases of this happening
+			ensure(!MovieScene->RemoveNullTracks());
+
 			for (const FMovieSceneMarkedFrame& Mark : MovieScene->GetMarkedFrames())
 			{
 				if (Mark.bIsDeterminismFence)
@@ -970,14 +973,14 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 			}
 
 			for (UMovieSceneTrack* Track : MovieScene->GetTracks())
-			{
+			{	
 				CompileTrack(&Entry, nullptr, Track, Params, &GatheredSignatures, &GatheredData);
 			}
 
 			for (const FMovieSceneBinding& ObjectBinding : ((const UMovieScene*)MovieScene)->GetBindings())
 			{
 				for (UMovieSceneTrack* Track : ObjectBinding.GetTracks())
-				{
+				{	
 					CompileTrack(&Entry, &ObjectBinding, Track, Params, &GatheredSignatures, &GatheredData);
 				}
 			}

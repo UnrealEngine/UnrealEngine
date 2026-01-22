@@ -92,9 +92,9 @@ public:
 	/**
 	 * Remove any null decoration ptrs
 	 */
-	void RemoveNulls()
+	bool RemoveNulls()
 	{
-		Decorations.Remove(nullptr);
+		return Decorations.Remove(nullptr) > 0;
 	}
 
 protected:

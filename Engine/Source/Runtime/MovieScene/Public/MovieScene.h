@@ -1226,6 +1226,9 @@ public:
 	/* Called by the compiler to empty the list of generated conditions*/
 	void ResetGeneratedConditions() { GeneratedConditions.Reset(); }
 
+	/* Remove null tracks on this movie scene. Returns true if any discovered and removed. */
+	MOVIESCENE_API bool RemoveNullTracks();
+
 protected:
 
 	/**
@@ -1275,7 +1278,6 @@ private:
 
 #if WITH_EDITOR
 	MOVIESCENE_API void OptimizeForCook();
-	MOVIESCENE_API void RemoveNullTracks();
 #endif
 
 private:

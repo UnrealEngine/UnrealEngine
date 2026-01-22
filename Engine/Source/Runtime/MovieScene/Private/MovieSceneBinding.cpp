@@ -36,16 +36,19 @@ bool FMovieSceneBinding::RemoveTrack(UMovieSceneTrack& Track, UMovieScene* Owner
 	return false;
 }
 
-void FMovieSceneBinding::RemoveNullTracks()
+bool FMovieSceneBinding::RemoveNullTracks()
 {
+	bool bNullTracksFound = false;
 	for (int32 TrackIndex = Tracks.Num()-1; TrackIndex >= 0; --TrackIndex)
 	{
 		if (Tracks[TrackIndex] == nullptr)
 		{
+			bNullTracksFound = true;
 			Tracks.RemoveAt(TrackIndex);
 			// Don't trigger events for null tracks
 		}
 	}
+	return bNullTracksFound;
 }
 
 TArray<UMovieSceneTrack*> FMovieSceneBinding::StealTracks(UMovieScene* Owner)
