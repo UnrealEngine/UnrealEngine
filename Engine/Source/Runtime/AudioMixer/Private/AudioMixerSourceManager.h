@@ -333,6 +333,13 @@ namespace Audio
 			return MixerDevice->GetRenderScheduler();
 		}
 
+		const bool CheckAndResetHardwareCallbackStallFlag()
+		{
+			bool bShouldResetTemp = bShouldResetHardwareCallback;
+			bShouldResetHardwareCallback = false;
+			return bShouldResetTemp; 
+		}
+
 	private:
 #define INVALID_AUDIO_RENDER_THREAD_ID static_cast<uint32>(-1)
 		uint32 AudioRenderThreadId = INVALID_AUDIO_RENDER_THREAD_ID;
@@ -410,6 +417,7 @@ namespace Audio
 		
 		FCommands CommandBuffers[2];
 		FThreadSafeCounter RenderThreadCommandBufferIndex;
+		bool bShouldResetHardwareCallback = false;
 
 		FEvent* CommandsProcessedEvent;
 		FCriticalSection CommandBufferIndexCriticalSection;

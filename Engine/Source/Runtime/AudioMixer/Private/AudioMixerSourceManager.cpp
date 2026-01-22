@@ -4115,12 +4115,15 @@ namespace Audio
 			}
 			
 			// check that we haven't gone over the max size
+			// if so, set a flag that the AudioMixerDevice can check and try swapping to safe hardware
 			const SIZE_T MaxBufferSizeInBytes = ((SIZE_T)CommandBufferMaxSizeInMbCvar) << 20;
 			if (CurrentBufferSizeInBytes >= MaxBufferSizeInBytes)
 			{
 				int32 NumTimesOvergrown = CommandBuffers[AudioThreadCommandIndex].NumTimesOvergrown.Increment();
 				UE_LOG(LogAudioMixer, Error, TEXT("%d: Command buffer %d allocated size has grown to %" SIZE_T_FMT "mb! Likely cause the AudioRenderer has hung"),
 					NumTimesOvergrown, AudioThreadCommandIndex, CurrentBufferSizeInBytes >> 20);
+
+				bShouldResetHardwareCallback = true;
 			}
 		}
 
@@ -4135,7 +4138,7 @@ namespace Audio
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AudioMixerThreadCommands::PumpCommandQueue)
 		AudioRenderThreadId = FPlatformTLS::GetCurrentThreadId();
-		
+
 		// If we're already triggered, we need to wait for the audio thread to reset it before pumping
 		if (FPlatformProcess::SupportsMultithreading())
 		{

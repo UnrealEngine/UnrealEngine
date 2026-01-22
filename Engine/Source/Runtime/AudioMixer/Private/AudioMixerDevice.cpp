@@ -1033,6 +1033,12 @@ namespace Audio
 
 		SourceManager->Update();
 
+		if (SourceManager->CheckAndResetHardwareCallbackStallFlag())
+		{
+			// This is a foreground thread check if we are not receiving hardware callbacks. 
+			AudioMixerPlatform->RequestDeviceSwap(TEXT(""), /* force */true, TEXT("FMixerDevice::UpdateHardware(). Force device swap because hardware has stalled."));
+		}
+
 		AudioMixerPlatform->OnHardwareUpdate();
 
 		// Device swaps span multiple calls beginning with CheckAudioDeviceChange() and ending with
