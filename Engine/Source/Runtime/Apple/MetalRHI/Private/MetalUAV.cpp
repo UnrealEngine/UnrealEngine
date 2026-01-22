@@ -377,7 +377,10 @@ FMetalUnorderedAccessView::FMetalUnorderedAccessView(FMetalDevice& InDevice, FRH
 		UpdateView(&Context, true);
 	});
 	
-	RHICmdList.RHIThreadFence(true);
+	if (RHICmdList.IsTopOfPipe())
+	{
+		RHICmdList.RHIThreadFence(true);
+	}
 }
 
 FMetalUnorderedAccessView::~FMetalUnorderedAccessView()
