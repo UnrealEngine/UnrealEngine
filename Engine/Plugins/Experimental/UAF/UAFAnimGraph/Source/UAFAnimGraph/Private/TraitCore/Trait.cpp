@@ -9,6 +9,7 @@ namespace UE::UAF
 	void FTrait::SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitSharedData& SharedData) const
 	{
 		UScriptStruct* SharedDataStruct = GetTraitSharedDataStruct();
+		check(IsAligned(&SharedData, SharedDataStruct->GetMinAlignment()));
 		SharedDataStruct->SerializeItem(Ar, &SharedData, nullptr);
 	}
 

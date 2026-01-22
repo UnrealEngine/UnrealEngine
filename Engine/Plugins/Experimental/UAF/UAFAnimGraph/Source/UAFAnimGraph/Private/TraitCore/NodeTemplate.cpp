@@ -68,6 +68,7 @@ namespace UE::UAF
 		uint32 SharedDataOffset = sizeof(FNodeDescription);
 		uint32 InstanceDataOffset = sizeof(FNodeInstance);
 		uint32 SharedLatentPropertyHandlesOffset = 0;
+		uint32 MinAlignment32 = alignof(FNodeDescription);
 
 		for (uint32 TraitIndex = 0; TraitIndex < NumTraits_; ++TraitIndex)
 		{
@@ -93,6 +94,9 @@ namespace UE::UAF
 				// Align our data
 				SharedDataOffset = Align(SharedDataOffset, MemoryLayout.SharedDataAlignment);
 				InstanceDataOffset = Align(InstanceDataOffset, MemoryLayout.InstanceDataAlignment);
+
+				MinAlignment32 = FMath::Max(MinAlignment32, MemoryLayout.SharedDataAlignment);
+				MinAlignment32 = FMath::Max(MinAlignment32, MemoryLayout.InstanceDataAlignment);
 
 				// Save our trait offsets
 				TraitSharedDataOffset = SharedDataOffset;
@@ -136,12 +140,15 @@ namespace UE::UAF
 			check(TraitSharedDataOffset <= MAX_uint16);
 			check(TraitSharedLatentPropertyHandlesOffset <= MAX_uint16);
 			check(TraitInstanceDataOffset <= MAX_uint16);
+			check(MinAlignment32 <= MAX_uint8);
 
 			// Update our trait offsets
 			TraitTemplate.NodeSharedOffset = static_cast<uint16>(TraitSharedDataOffset);
 			TraitTemplate.NodeSharedLatentPropertyHandlesOffset = static_cast<uint16>(TraitSharedLatentPropertyHandlesOffset);
 			TraitTemplate.NodeInstanceOffset = static_cast<uint16>(TraitInstanceDataOffset);
 		}
+
+		MinAlignment = static_cast<uint8>(MinAlignment32);
 
 		// Make sure we respect our alignment constraints
 		SharedDataOffset = Align(SharedDataOffset, alignof(FNodeDescription));

@@ -84,7 +84,23 @@ namespace UE::UAF
 		uint32 SharedDataSize = 0;
 		for (uint32 NodeIndex = 0; NodeIndex < NumNodes; ++NodeIndex)
 		{
-			if (SharedDataSize > MAXIMUM_GRAPH_SHARED_DATA_SIZE)
+			uint32 NodeTemplateIndex = 0;
+			*this << NodeTemplateIndex;
+
+			if (NodeTemplateIndex >= NumNodeTemplates)
+			{
+				// Corrupted / malformed data
+				return EErrorState::InvalidData;
+			}
+
+			const FNodeTemplate* NodeTemplate = NodeTemplateRegistry.Find(NodeTemplateHandles[NodeTemplateIndex]);
+			check(NodeTemplate != nullptr);
+
+			// Align this node
+			check(NodeTemplate->GetMinAlignment() > 0);
+			SharedDataSize = Align(SharedDataSize, NodeTemplate->GetMinAlignment());
+
+			if ((size_t)SharedDataSize > MAXIMUM_GRAPH_SHARED_DATA_SIZE)
 			{
 				// This graph shared data is too large, we won't be able to create handles to this node
 				return EErrorState::GraphTooLarge;
@@ -93,13 +109,15 @@ namespace UE::UAF
 			NodeHandles.Add(FNodeHandle::FromSharedOffset(SharedDataSize));	// This node starts here
 			check(NodeHandles.Last().IsSharedOffset());
 
-			uint32 NodeTemplateIndex = 0;
-			*this << NodeTemplateIndex;
+			uint32 NodeSharedDataSize = NodeTemplate->GetNodeSharedDataSize();
 
-			const FNodeTemplate* NodeTemplate = NodeTemplateRegistry.Find(NodeTemplateHandles[NodeTemplateIndex]);
-			check(NodeTemplate != nullptr);
+			if ((size_t)SharedDataSize + (size_t)NodeSharedDataSize > MAX_uint32)
+			{
+				// Detect overrun of SharedDataSize
+				return EErrorState::GraphTooLarge;
+			}
 
-			SharedDataSize += NodeTemplate->GetNodeSharedDataSize();
+			SharedDataSize += NodeSharedDataSize;
 		}
 
 		// The shared data size might exceed MAXIMUM_GRAPH_SHARED_DATA_SIZE a little bit
@@ -114,6 +132,12 @@ namespace UE::UAF
 		{
 			// Serialize our node shared data
 			const uint32 SharedDataOffset = NodeHandles[NodeIndex].GetSharedOffset();
+			if (SharedDataOffset >= SharedDataSize)
+			{
+				// Corrupted / malformed data
+				return EErrorState::InvalidData;
+			}
+
 			FNodeDescription* NodeDesc = reinterpret_cast<FNodeDescription*>(&GraphSharedData[SharedDataOffset]);
 			NodeDesc->Serialize(*this);
 

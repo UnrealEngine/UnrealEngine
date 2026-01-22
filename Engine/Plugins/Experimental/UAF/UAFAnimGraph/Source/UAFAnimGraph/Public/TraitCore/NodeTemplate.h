@@ -47,6 +47,9 @@ namespace UE::UAF
 		// Returns the number of traits present in the node template
 		uint32 GetNumTraits() const { return NumTraits; }
 
+		// Returns the required alignment of this node
+		uint32 GetMinAlignment() const { return MinAlignment; }
+
 		// Returns whether the node template is valid or not
 		bool IsValid() const { return NodeSharedDataSize != 0 && NodeInstanceDataSize != 0; }
 
@@ -79,7 +82,8 @@ namespace UE::UAF
 		uint16	NodeInstanceDataSize;	// size in bytes of a node instance, excludes optional latent properties (not serialized, @see FNodeTemplate::Finalize)
 
 		uint8	NumTraits;
-		uint8	Padding[3];
+		uint8	MinAlignment;
+		uint8	Padding[2];
 
 		// TODO: We could use the padding (and extra space) here to cache which trait handles which interface
 		// This would avoid the need to iterate on every trait to look it up. Perhaps only common interfaces could be cached.
