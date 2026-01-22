@@ -53,7 +53,7 @@ public:
 
 	TArray<FString> AllBindlessUBs;
 	TArray<FString> PushConstantUBs;
-	uint32 ShaderRecordGlobalsSize = 0;
+	bool bHasShaderRecordGlobals = false;
 
 	// Forwarded calls for convenience
 	inline EShaderFrequency GetShaderFrequency() const
@@ -692,6 +692,31 @@ static bool BuildShaderOutputFromSpirv(
 
 	FSpirvReflectBindings Bindings;
 	GatherSpirvReflectionBindings(Reflection, Bindings, SerializedOutput.UsedBindlessUB, InternalState);
+
+	if (InternalState.bHasShaderRecordGlobals)
+	{
+		// Scan the early sections of the SPIRV to find the full definition of the VulkanShaderRecordLooseParameterData in the FVulkanHitGroupSystemParameters
+		// so that we can properly reflect the offset/size of each of its members.  The compiler doesn't decorate unused members, so anything we find requires reflection.
+		TArray<FSpirvStructureMemberData> Members = ParseSpirvStructureMembers(SerializedOutput.Spirv, "VulkanShaderRecordLooseParameterData");
+		for (const FSpirvStructureMemberData& MemberData : Members)
+		{
+			if (MemberData.Name.Len() > 0)
+			{
+				checkf(MemberData.Offset >= 0, TEXT("Shader Record Global was named but never decorated with an Offset."));
+				checkf(MemberData.Size > 0, TEXT("Shader Record Global was named but the structure never assigned types."));
+
+				HandleReflectedGlobalConstantBufferMember(
+					InternalState.Input,
+					*InternalState.ParameterParser,
+					MemberData.Name,
+					0 /*ConstantBufferIndex*/,
+					MemberData.Offset /*ReflectionOffset*/,
+					MemberData.Size /*ReflectionSize*/,
+					Output
+				);
+			}
+		}
+	}
 
 	const FString UBOGlobalsNameSpv(CrossCompiler::FShaderConductorContext::GetIdentifierTable().GlobalsUniformBuffer);
 	const FString UBORootParamNameSpv(FShaderParametersMetadata::kRootUniformBufferBindingName);
@@ -1427,7 +1452,7 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	{
 		Input.Environment.SetDefine(TEXT("VULKAN_PROFILE_SM6"), 1);
 		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CALLABLE_SHADERS"), 1);
-//		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT"), true);
+		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT"), true);
 	}
 	else if (InternalState.IsSM5())
 	{

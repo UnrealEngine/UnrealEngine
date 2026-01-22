@@ -174,41 +174,23 @@ static uint32 GetSizeForType(FStringView TypeName, FStringView ArraySize)
 }
 
 
-// :todo-jn: TEMPORARY EXPERIMENT - will eventually move into preprocessing step
-static uint32 ConvertGlobalsToShaderRecord(const FShaderCompilerInput& Input, const FShaderParameterParser& ShaderParameterParser, const TMap<FStringView, FStringView>& ReplacedGlobals, FString& PreprocessedShaderSource, FShaderCompilerOutput& Output)
+// Add the globals as member in the VulkanShaderRecordLooseParameterData structure in the shader record
+static bool ConvertGlobalsToShaderRecord(const FShaderCompilerInput& Input, const FShaderParameterParser& ShaderParameterParser, const TMap<FStringView, FStringView>& ReplacedGlobals, FString& PreprocessedShaderSource, FShaderCompilerOutput& Output)
 {
-	uint32 ShaderRecordGlobalsSize = 0;
-	uint32 ShaderRecordParamCount = 0;
 	FString ShaderRecordGlobalsString;
-
 	for (const auto& ParamDecl : ReplacedGlobals)
 	{
 		ShaderRecordGlobalsString += ParamDecl.Value;
-
-		const FString ParamName(ParamDecl.Key);
-		const FShaderParameterParser::FParsedShaderParameter& Info = ShaderParameterParser.FindParameterInfos(ParamName);
-		const uint32 ParamSize = GetSizeForType(Info.ParsedType, Info.ParsedArraySize);
-
-		HandleReflectedGlobalConstantBufferMember(
-			Input,
-			ShaderParameterParser,
-			ParamName,
-			0 /*ConstantBufferIndex*/,
-			ShaderRecordGlobalsSize /*ReflectionOffset*/,
-			ParamSize /*ReflectionSize*/,
-			Output
-		);
-
-		ShaderRecordGlobalsSize += ParamSize; 
 	}
 
 	if (ShaderRecordGlobalsString.Len())
 	{
 		const int32 ReplacementCount = PreprocessedShaderSource.ReplaceInline(TEXT("uint VulkanShaderRecordDummyGlobals;"), *ShaderRecordGlobalsString, ESearchCase::CaseSensitive);
 		checkf(ReplacementCount == 1, TEXT("VulkanShaderRecordDummyGlobals was replaced %d times!"), ReplacementCount);
+		return true;
 	}
 
-	return ShaderRecordGlobalsSize;
+	return false;
 }
 
 
@@ -324,10 +306,10 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 	if (InternalState.bUseBindlessUniformBuffer)
 	{
 		InternalState.AllBindlessUBs = SpirvShaderCompiler::ConvertUBToBindless(PreprocessedSource, SpirvShaderCompiler::EBindlessUniformBufferType::ShaderRecord);
-		InternalState.ShaderRecordGlobalsSize = ConvertGlobalsToShaderRecord(Input, ShaderParameterParser, ReplacedGlobals, PreprocessedSource, Output);
+		InternalState.bHasShaderRecordGlobals = ConvertGlobalsToShaderRecord(Input, ShaderParameterParser, ReplacedGlobals, PreprocessedSource, Output);
 	}
 
-	if (ShaderParameterParser.DidModifyShader() || bSDCEMinified || InternalState.AllBindlessUBs.Num() || InternalState.ShaderRecordGlobalsSize || InternalState.PushConstantUBs.Num())
+	if (ShaderParameterParser.DidModifyShader() || bSDCEMinified || InternalState.AllBindlessUBs.Num() || InternalState.bHasShaderRecordGlobals || InternalState.PushConstantUBs.Num())
 	{
 		Output.ModifiedShaderSource = PreprocessedSource;
 	}
