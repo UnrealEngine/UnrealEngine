@@ -44,7 +44,7 @@ void StoreBoneTransformWithScale(RWByteAddressBuffer Buffer, uint BaseOffset, ui
 {
 	uint Offset = BaseOffset + Index * (uint)sizeof(FBoneTransformWithScale);
 
-	Buffer.Store4(Offset, asuint(Transform.Rotation));
+	Buffer.Store4(Offset, asuint(float4(Transform.Rotation)));
 	Buffer.Store4(Offset + 16, asuint(float4(Transform.Location, Transform.Scale.x)));
 	Buffer.Store2(Offset + 32, asuint(Transform.Scale.yz));
 }
