@@ -6056,4 +6056,83 @@ void UMaterialExpressionSubstrateTransmittanceToMFP::Build(MIR::FEmitter& Em)
 	Em.Output(1, ThicknessArg);
 }
 
+void UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::Build(MIR::FEmitter& Em)
+{
+	FValueRef BaseColorArg	= BaseColor.GetTracedInput().Expression	? Em.TryInput(&BaseColor)	: Em.ConstantFloat(0.18f);
+	FValueRef SpecularArg	= Specular.GetTracedInput().Expression	? Em.TryInput(&Specular)	: Em.ConstantFloat(0.5f);
+	FValueRef MetallicArg	= Metallic.GetTracedInput().Expression	? Em.TryInput(&Metallic)	: Em.ConstantFloat(0.0f);
+
+	MIR::FValueRef DiffuseAlbedoArg = Em.InlineHLSL(
+		MIR::FType::MakeFloatVector(3),
+		TEXTVIEW("ComputeDiffuseAlbedo($0, saturate($1))"),
+		{ BaseColorArg, MetallicArg });
+
+	MIR::FValueRef F0Arg = Em.InlineHLSL(
+		MIR::FType::MakeFloatVector(3),
+		TEXTVIEW("ComputeF0($0, $1, saturate($2))"),
+		{ SpecularArg, BaseColorArg, MetallicArg });
+
+	Em.Output(0, DiffuseAlbedoArg);
+	Em.Output(1, F0Arg);
+}
+
+void UMaterialExpressionSubstrateHazinessToSecondaryRoughness::Build(MIR::FEmitter& Em)
+{
+	FValueRef BaseRoughnessArg	= BaseRoughness.GetTracedInput().Expression ?	Em.TryInput(&BaseRoughness)	: Em.ConstantFloat(0.1f);
+	FValueRef HazinessArg		= Haziness.GetTracedInput().Expression ?		Em.TryInput(&Haziness)		: Em.ConstantFloat(0.5f);
+
+	MIR::FValueRef HazeRoughnessArg = Em.InlineHLSL(
+		MIR::FType::MakeScalar(MIR::EScalarKind::Float),
+		TEXTVIEW("SubstrateComputeHazeRoughness(saturate($0))"),
+		{ BaseRoughnessArg });
+
+	MIR::FValueRef HazeWeightArg = Em.InlineHLSL(
+		MIR::FType::MakeScalar(MIR::EScalarKind::Float),
+		TEXTVIEW("SubstrateComputeHazeWeight(saturate($0), saturate($1))"),
+		{ BaseRoughnessArg, HazinessArg });
+
+	Em.Output(0, HazeRoughnessArg);
+	Em.Output(1, HazeWeightArg);
+}
+
+void UMaterialExpressionSubstrateThinFilm::Build(MIR::FEmitter& Em)
+{
+	UMaterial* DummyMaterial = nullptr;
+	bool bConvertToRequestedSpace = false;
+	FValueRef NormalArg		= CompileWithDefaultNormalWS(Em, DummyMaterial, Normal, bConvertToRequestedSpace);
+
+	FValueRef F0Arg			= F0.GetTracedInput().Expression ?			Em.TryInput(&F0)		: Em.ConstantFloat(0.04f);
+	FValueRef F90Arg		= F90.GetTracedInput().Expression ?			Em.TryInput(&F90)		: Em.ConstantFloat(1.0f);
+	FValueRef ThicknessArg	= Thickness.GetTracedInput().Expression ?	Em.TryInput(&Thickness)	: Em.ConstantFloat(1.0f);
+	FValueRef IORArg		= IOR.GetTracedInput().Expression ?			Em.TryInput(&IOR)		: Em.ConstantFloat(1.44f);
+
+	FValueRef CameraVector = Em.InlineHLSL(NAME_CameraVector);
+
+	MIR::FValueRef OutF0Arg = Em.InlineHLSL(
+		MIR::FType::MakeFloatVector(3),
+		TEXTVIEW("SubstrateGetThinFilmF0F90($0, $1, $2, $3, $4).F0"),
+		{ 
+			Em.Dot(NormalArg, CameraVector),
+			F0Arg,
+			F90Arg,
+			ThicknessArg,
+			IORArg
+		});
+
+	// Calling SubstrateGetThinFilmF0F90 a second time. SUBSTRATE_TODO: create a structure to pull the data from the first call instead
+	MIR::FValueRef OutF90Arg = Em.InlineHLSL(
+		MIR::FType::MakeFloatVector(3),
+		TEXTVIEW("SubstrateGetThinFilmF0F90($0, $1, $2, $3, $4).F90"),
+		{
+			Em.Dot(NormalArg, CameraVector),
+			F0Arg,
+			F90Arg,
+			ThicknessArg,
+			IORArg
+		});
+
+	Em.Output(0, OutF0Arg);
+	Em.Output(1, OutF90Arg);
+}
+
 #endif // WITH_EDITOR
