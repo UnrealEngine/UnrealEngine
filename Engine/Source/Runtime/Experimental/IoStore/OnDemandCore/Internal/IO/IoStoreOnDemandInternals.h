@@ -86,14 +86,57 @@ struct FOnDemandContentInstallReplay
 {
 	// TODO: record mounting/unmounting containers
 
+	// TODO: Record when installs are processed and exectuted ?
+
+	// TODO: Record an event for file last access
+
+	enum class EVersion : int32
+	{
+		Invalid = 0,
+		Initial,
+
+		LatestPlusOne,
+		Latest = LatestPlusOne - 1
+	};
+
+	static const FGuid CustomVersionGuid;
+
+	struct FHeader
+	{
+		static const uint8 MagicSequence[16];
+
+		bool			IsValid() const;
+		static int64	Size() { return sizeof(FHeader); }
+
+		uint8		Magic[16] = { 0 };
+		EVersion	Version = EVersion::Invalid;
+		uint8		Pad[12] = { 0 };
+	};
+	static_assert(sizeof(FHeader) == 32);
+
+	struct FFooter
+	{
+		static const uint8 MagicSequence[16];
+
+		static int64	Size() { return sizeof(FFooter); }
+		bool			IsValid() const;
+
+		uint8 Magic[16] = { 0 };
+	};
+	static_assert(sizeof(FFooter) == 16);
+
 	struct FContentHandleEventData
 	{
 		FString DebugName;
+
+		bool operator==(const FContentHandleEventData& Other) const = default;
 	};
 
 	struct FContentHandleDestroyedEventData
 	{
 		int64 ContentHandleEventId = -1;
+
+		bool operator==(const FContentHandleDestroyedEventData& Other) const = default;
 	};
 
 	struct FInstallEventData
@@ -104,25 +147,34 @@ struct FOnDemandContentInstallReplay
 		int64 ContentHandleEventId = -1;
 		int32 Priority = 0;
 		EOnDemandInstallOptions Options = EOnDemandInstallOptions::None;
+
+		bool operator==(const FInstallEventData& Other) const = default;
 	};
 
 	struct FCancelInstallEventData
 	{
 		int64 InstallEventId = -1;
+
+		bool operator==(const FCancelInstallEventData& Other) const = default;
 	};
 
 	struct FUpdatePriorityEventData
 	{
 		int64 InstallEventId = -1;
 		int32 NewPriority = 0;
+
+		bool operator==(const FUpdatePriorityEventData& Other) const = default;
 	};
 
 	struct FInstallDestroyedEventData
 	{
-		int64 InstallEventId = 0;
+		int64 InstallEventId = -1;
+
+		bool operator==(const FInstallDestroyedEventData& Other) const = default;
 	};
 
 	using FEventVariant = TVariant<
+		FEmptyVariantState,
 		FContentHandleEventData,
 		FContentHandleDestroyedEventData,
 		FInstallEventData,
@@ -135,6 +187,13 @@ struct FOnDemandContentInstallReplay
 		int64 TimeOffset = 0; // Time since start of replay
 		FEventVariant EventData;
 	};
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+	bool operator==(const FOnDemandContentInstallReplay& Other) const;
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
+
+	static TResult<FOnDemandContentInstallReplay>	Load(const FString& Filename, int64* OutFileSize = nullptr);
+	static TResult<int64>							Save(const FOnDemandContentInstallReplay& Replay, const FString& Filename);
 
 	TArray<FEvent> Events;
 };
@@ -149,6 +208,7 @@ public:
 
 	UE_API static void StartRecording(FOnDemandContentInstallReplayRecorder* InInstance);
 
+	// TODO: return TResult
 	UE_API TValueOrError<FOnDemandContentInstallReplay, void> StopRecording();
 
 	// Records the public content handle, no the internal implementation

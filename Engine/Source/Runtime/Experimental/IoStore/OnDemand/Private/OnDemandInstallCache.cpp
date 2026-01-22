@@ -1777,7 +1777,7 @@ TResult<FCasSnapshot> FCasSnapshot::Load(const FString& SnapshotFile, int64* Out
 		*OutFileSize = Ar->Tell();
 	}
 
-	return MakeValue(Snapshot);
+	return MakeValue(MoveTemp(Snapshot));
 }
 
 TResult<int64> FCasSnapshot::TryCreateAndResetJournal(const FString& SnapshotFile, const FString& JournalFile)

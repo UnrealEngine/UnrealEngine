@@ -3,7 +3,14 @@
 #include "IO/IoStoreOnDemandInternals.h"
 
 #include "Async/UniqueLock.h"
+#include "HAL/FileManager.h"
 #include "Logging/StructuredLog.h"
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+#include "TestHarness.h"
+#include "TestMacros/Assertions.h"
+#include <catch2/generators/catch_generators.hpp>
+#endif
 
 namespace UE::IoStore
 {
@@ -251,7 +258,234 @@ void FOnDemandInstallRequest::UpdatePriority(int32 NewPriority)
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////
 #if !UE_BUILD_SHIPPING
+const FGuid FOnDemandContentInstallReplay::CustomVersionGuid(0x945E86CB, 0x453E4132, 0x9F036DF2, 0x0D9A930E);
+
+const uint8 FOnDemandContentInstallReplay::FHeader::MagicSequence[16] = { 'R', 'E', 'P', 'L', 'A', 'Y', 'I', 'N', 'S', 'T', 'A', 'L', 'L', 'H', 'D' };
+const uint8 FOnDemandContentInstallReplay::FFooter::MagicSequence[16] = { 'R', 'E', 'P', 'L', 'A', 'Y', 'I', 'N', 'S', 'T', 'A', 'L', 'L', 'F', 'T' };
+
+bool FOnDemandContentInstallReplay::FHeader::IsValid() const
+{
+	if (FMemory::Memcmp(&Magic, &FHeader::MagicSequence, sizeof(FHeader::MagicSequence)) != 0)
+	{
+		return false;
+	}
+
+	if (static_cast<uint32>(Version) > static_cast<uint32>(EVersion::Latest))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool FOnDemandContentInstallReplay::FFooter::IsValid() const
+{
+	return FMemory::Memcmp(Magic, FFooter::MagicSequence, sizeof(FFooter::MagicSequence)) == 0;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FContentHandleEventData& EventData)
+{
+	Ar << EventData.DebugName;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FContentHandleDestroyedEventData& EventData)
+{
+	Ar << EventData.ContentHandleEventId;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FInstallEventData& EventData)
+{
+	Ar << EventData.MountId;
+	Ar << EventData.TagSets;
+	Ar << EventData.PackageIds;
+	Ar << EventData.ContentHandleEventId;
+	Ar << EventData.Priority;
+	Ar << EventData.Options;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FCancelInstallEventData& EventData)
+{
+	Ar << EventData.InstallEventId;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FUpdatePriorityEventData& EventData)
+{
+	Ar << EventData.InstallEventId;
+	Ar << EventData.NewPriority;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FInstallDestroyedEventData& EventData)
+{
+	Ar << EventData.InstallEventId;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FOnDemandContentInstallReplay::FEvent& Event)
+{
+	Ar << Event.TimeOffset;
+	Ar << Event.EventData;
+
+	return Ar;
+}
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+struct FOnDemandContentInstallReplayEventDataEqualityVistor
+{
+	const FOnDemandContentInstallReplay::FEventVariant& EventData;
+
+	bool operator()(const FEmptyVariantState& OtherData) const
+	{
+		CHECK(false);
+		ensure(false);
+		return true;
+	}
+
+	template<typename TVistedType>
+	bool operator()(const TVistedType& OtherData) const
+	{
+		return EventData.Get<TVistedType>() == OtherData;
+	}
+};
+
+bool FOnDemandContentInstallReplay::operator==(const FOnDemandContentInstallReplay& Other) const
+{
+	if (Events.Num() != Other.Events.Num())
+	{
+		return false;
+	}
+
+	for (int i = 0; const FEvent& Event : Events)
+	{
+		const FEvent& OtherEvent = Other.Events[i++];
+
+		if (Event.TimeOffset != OtherEvent.TimeOffset)
+		{
+			return false;
+		}
+
+		if (Event.EventData.GetIndex() != OtherEvent.EventData.GetIndex())
+		{
+			return false;
+		}
+
+		FOnDemandContentInstallReplayEventDataEqualityVistor Vistor{ .EventData = Event.EventData };
+		bool bEventDataResult = Visit(Vistor, OtherEvent.EventData);
+		if (bEventDataResult == false)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
+
+TResult<FOnDemandContentInstallReplay> FOnDemandContentInstallReplay::Load(const FString& Filename, int64* OutFileSize)
+{
+	using namespace UE::UnifiedError::IoStoreOnDemand;
+
+	IFileManager& Ifm = IFileManager::Get();
+
+	TUniquePtr<FArchive> Ar(Ifm.CreateFileReader(*Filename));
+	if (Ar.IsValid() == false)
+	{
+		return MakeError(InstallReplayLoadError::MakeError());
+	}
+
+	FHeader Header;
+	Ar->Serialize(reinterpret_cast<uint8*>(&Header), FHeader::Size());
+	if (Ar->IsError() || Header.IsValid() == false)
+	{
+		return MakeError(InstallReplayLoadError::MakeError());
+	}
+
+	Ar->SetCustomVersion(CustomVersionGuid, static_cast<int32>(Header.Version), "InstallReplayVersion");
+
+	FOnDemandContentInstallReplay Replay;
+	*Ar << Replay.Events;
+
+	FFooter Footer;
+	Ar->Serialize(reinterpret_cast<uint8*>(&Footer), FFooter::Size());
+	if (Ar->IsError() || Footer.IsValid() == false)
+	{
+		return MakeError(InstallReplayLoadError::MakeError());
+	}
+
+	if (OutFileSize != nullptr)
+	{
+		*OutFileSize = Ar->Tell();
+	}
+
+	return MakeValue(MoveTemp(Replay));
+}
+
+TResult<int64> FOnDemandContentInstallReplay::Save(const FOnDemandContentInstallReplay& Replay, const FString& Filename)
+{
+	using namespace UE::UnifiedError::IoStoreOnDemand;
+
+	IFileManager& Ifm = IFileManager::Get();
+
+	TUniquePtr<FArchive> Ar(Ifm.CreateFileWriter(*Filename));
+	if (Ar.IsValid() == false)
+	{
+		return MakeError(InstallReplaySaveError::MakeError());
+	}
+
+	FHeader Header;
+	FMemory::Memcpy(&Header.Magic, &FHeader::MagicSequence, sizeof(FHeader::MagicSequence));
+	Header.Version = EVersion::Latest;
+
+	Ar->SetCustomVersion(CustomVersionGuid, static_cast<int32>(Header.Version), "InstallReplayVersion");
+
+	Ar->Serialize(reinterpret_cast<uint8*>(&Header), FHeader::Size());
+	if (Ar->IsError())
+	{
+		const uint32 LastError = FPlatformMisc::GetLastError();
+		Ar.Reset();
+		Ifm.Delete(*Filename);
+		return MakeError(InstallReplaySaveError::MakeError());
+	}
+
+	FOnDemandContentInstallReplay& NonConst = const_cast<FOnDemandContentInstallReplay&>(Replay);
+	*Ar << NonConst.Events;
+
+	if (Ar->IsError())
+	{
+		Ar.Reset();
+		Ifm.Delete(*Filename);
+		return MakeError(InstallReplaySaveError::MakeError());
+	}
+
+	FFooter Footer;
+	FMemory::Memcpy(&Footer.Magic, &FFooter::MagicSequence, sizeof(FFooter::MagicSequence));
+	Ar->Serialize(reinterpret_cast<uint8*>(&Footer), FFooter::Size());
+	if (Ar->IsError())
+	{
+		const uint32 LastError = FPlatformMisc::GetLastError();
+		Ar.Reset();
+		Ifm.Delete(*Filename);
+		return MakeError(InstallReplaySaveError::MakeError());
+	}
+
+	const int64 FileSize = Ar->TotalSize();
+	if (Ar->Close() == false)
+	{
+		const uint32 LastError = FPlatformMisc::GetLastError();
+		Ar.Reset();
+		Ifm.Delete(*Filename);
+		return MakeError(InstallReplaySaveError::MakeError());
+	}
+
+	return MakeValue(FileSize);
+}
+
 FOnDemandContentInstallReplayRecorder* FOnDemandContentInstallReplayRecorder::Instance = nullptr;
 
 FOnDemandContentInstallReplayRecorder* FOnDemandContentInstallReplayRecorder::Get()
@@ -476,3 +710,130 @@ FString LexToString(const UE::IoStore::FOnDemandInternalContentHandle& Handle)
 {
 	return FString::Printf(TEXT("Id=0x%" UPTRINT_X_FMT " DebugName='%s'"), Handle.HandleId(), *Handle.DebugName);
 }
+
+////////////////////////////////////////////////////////////////////////////////
+#if WITH_IOSTORE_ONDEMAND_TESTS
+
+TEST_CASE("IoStore::OnDemand::InstallReplay", "[IoStoreOnDemand][InstallReplay]")
+{
+	class FTmpDirectoryScope
+	{
+	public:
+		explicit FTmpDirectoryScope(const FString& InDir)
+			: Ifm(IFileManager::Get())
+			, Dir(InDir)
+		{
+			const bool bTree = true;
+			const bool bRequireExists = false;
+			Ifm.DeleteDirectory(*Dir, bRequireExists, bTree);
+			Ifm.MakeDirectory(*Dir, bTree);
+		}
+
+		~FTmpDirectoryScope()
+		{
+			const bool bTree = true;
+			const bool bRequireExists = false;
+			Ifm.DeleteDirectory(*Dir, bRequireExists, bTree);
+		}
+	private:
+		IFileManager& Ifm;
+		FString Dir;
+	};
+
+	const FString TestBaseDir = "TestTmpDir";
+
+	SECTION("SaveLoadRoundtrip")
+	{
+		using namespace UE::IoStore;
+
+		FOnDemandContentInstallReplay ExpectedReplay;
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+		{
+			.TimeOffset = 1,
+			.EventData{ 
+				TInPlaceType<FOnDemandContentInstallReplay::FContentHandleEventData>(), 
+				FOnDemandContentInstallReplay::FContentHandleEventData
+				{
+					.DebugName = TEXT("ContentHandle")
+				}
+			}
+		});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+		{
+			.TimeOffset = 2,
+			.EventData{ 
+				TInPlaceType<FOnDemandContentInstallReplay::FInstallEventData>(),
+				FOnDemandContentInstallReplay::FInstallEventData
+				{
+					.MountId = TEXT("MountId"),
+					.TagSets{ TEXT("TagA"), TEXT("TagB") },
+					.PackageIds{ FPackageId::FromValue(0xABAB) },
+					.ContentHandleEventId = 0,
+					.Priority = 1,
+					.Options = EOnDemandInstallOptions::InstallSoftReferences
+				}
+			}
+		});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+		{
+			.TimeOffset = 3,
+			.EventData{
+				TInPlaceType<FOnDemandContentInstallReplay::FUpdatePriorityEventData>(),
+				FOnDemandContentInstallReplay::FUpdatePriorityEventData
+				{
+					.InstallEventId = 1,
+					.NewPriority = 3
+				}
+			}
+		});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+		{
+			.TimeOffset = 4,
+			.EventData{
+				TInPlaceType<FOnDemandContentInstallReplay::FCancelInstallEventData>(),
+				FOnDemandContentInstallReplay::FCancelInstallEventData
+				{
+					.InstallEventId = 1
+				}
+			}
+		});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+		{
+			.TimeOffset = 5,
+			.EventData{
+				TInPlaceType<FOnDemandContentInstallReplay::FInstallDestroyedEventData>(),
+				FOnDemandContentInstallReplay::FInstallDestroyedEventData
+				{
+					.InstallEventId = 1
+				}
+			}
+		});
+		ExpectedReplay.Events.Emplace(FOnDemandContentInstallReplay::FEvent
+		{
+			.TimeOffset = 6,
+			.EventData{
+				TInPlaceType<FOnDemandContentInstallReplay::FContentHandleDestroyedEventData>(),
+				FOnDemandContentInstallReplay::FContentHandleDestroyedEventData
+				{
+					.ContentHandleEventId = 0
+				}
+			}
+		});
+
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString Filename = TestBaseDir / TEXT("test.installreplay");
+
+		TResult<int64> SaveResult = FOnDemandContentInstallReplay::Save(ExpectedReplay, Filename);
+		CHECK(SaveResult.HasValue());
+
+		int64 BytesLoaded = 0;
+		TResult<FOnDemandContentInstallReplay> LoadResult = FOnDemandContentInstallReplay::Load(Filename, &BytesLoaded);
+		CHECK(LoadResult.HasValue());
+
+		CHECK(SaveResult.GetValue() == BytesLoaded);
+
+		CHECK(ExpectedReplay == LoadResult.GetValue());
+	}
+}
+
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
