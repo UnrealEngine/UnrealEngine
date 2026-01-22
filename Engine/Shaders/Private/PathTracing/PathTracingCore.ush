@@ -43,10 +43,7 @@
 #endif
 
 #if PATH_TRACER_USE_SER
-
-#define NV_HITOBJECT_USE_MACRO_API
-#include "/Engine/Shared/ThirdParty/NVIDIA/nvHLSLExtns.h"
-
+#include "/Engine/Public/NvidiaExtensionsCommon.ush"
 #endif
 
 

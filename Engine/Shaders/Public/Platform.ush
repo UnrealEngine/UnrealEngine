@@ -624,7 +624,7 @@
 
 #if !defined(PLATFORM_SUPPORTS_SHADER_TIMESTAMP)
 #if USE_NVAPI_TIMESTAMP
-	#include "/Engine/Shared/ThirdParty/NVIDIA/nvHLSLExtns.h"
+	#include "NvidiaExtensionsCommon.ush"
 
 	#define PLATFORM_SUPPORTS_SHADER_TIMESTAMP 1
 
