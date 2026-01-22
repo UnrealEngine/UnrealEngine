@@ -5193,7 +5193,14 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
     }
     else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
-        return IsEditableType(TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>().PositiveType(), ContextPackage);
+        if (VerseFN::UploadedAtFNVersion::DisallowEditableInstancesOfTypeVariables(ContextPackage->_UploadedAtFNVersion))
+        {
+            return EIsEditable::NotEditableType;
+        }
+        else
+        {
+            return IsEditableType(TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>().PositiveType(), ContextPackage);
+        }
     }
     else if (const CTupleType* Tuple = NormalType.AsNullable<CTupleType>())
     {
