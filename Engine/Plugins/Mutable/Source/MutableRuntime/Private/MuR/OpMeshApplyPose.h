@@ -11,7 +11,7 @@
 
 namespace UE::Mutable::Private
 {
-	inline void SetPoseAsReference(FMesh* InOutResult, const FMesh* PoseMesh)
+	inline void SetPoseAsReference(FMesh* InOutResult, const FMesh* PoseMesh, const TArray<int32>& BoneToPoseIndex)
 	{
 		// Set the pose as the Result reference pose.
 		// PoseMesh PoseXform can be decomposed to PoseXform = ModelPoseXform * ModelRefXform^-1, 
@@ -19,17 +19,17 @@ namespace UE::Mutable::Private
 		// to multiply PoseXform * ModelRefXform. 
 		// (Note, transform multiplication application is from right to left for this comment, but TTransform::operator* is reversed).
 		const int32 ResultNumBones = InOutResult->GetBonePoseCount();
-		for (int32 BoneIndex = 0; BoneIndex < ResultNumBones; ++BoneIndex)
+		for (int32 PoseIndex = 0; PoseIndex < ResultNumBones; ++PoseIndex)
 		{
-			const FBoneName BoneName = InOutResult->GetBonePoseId(BoneIndex);
-			const int32 FoundPoseIndex = PoseMesh->FindBonePose(BoneName);
+			const FBoneIdOrIndex BoneId = InOutResult->BonePoses[PoseIndex].BoneId;
+			const int32 FoundPoseIndex = BoneToPoseIndex[BoneId.Index];
 			if (FoundPoseIndex == INDEX_NONE)
 			{
 				continue;
 			}
 
 			FTransform3f ModelRefTransform;
-			InOutResult->GetBonePoseTransform(BoneIndex, ModelRefTransform);
+			InOutResult->GetBonePoseTransform(PoseIndex, ModelRefTransform);
 
 			FTransform3f PoseTransform;
 			PoseMesh->GetBonePoseTransform(FoundPoseIndex, PoseTransform); 
@@ -37,10 +37,10 @@ namespace UE::Mutable::Private
 			// Adding the Reshaped flag will prioritize this bone over other bones without the flag
 			// when merging poses with the same bone.
 			// TODO: Add another flag to indicate this case or generalize the Reshaped flag. 
-			EBoneUsageFlags UsageFlags = InOutResult->GetBoneUsageFlags(BoneIndex);
+			EBoneUsageFlags UsageFlags = InOutResult->GetBoneUsageFlags(PoseIndex);
 			EnumAddFlags(UsageFlags, EBoneUsageFlags::Reshaped);
 			
-			InOutResult->SetBonePose(BoneIndex, BoneName, ModelRefTransform * PoseTransform, UsageFlags);
+			InOutResult->SetBonePose(PoseIndex, BoneId, ModelRefTransform * PoseTransform, UsageFlags);
 		}
 	}
 
@@ -53,8 +53,9 @@ namespace UE::Mutable::Private
 
 		bOutSuccess = true;
 
-		TManagedPtr<const FSkeleton> Skeleton = BaseMesh->GetSkeleton();
-		if (!Skeleton)
+		TManagedPtr<const FSkeleton> BaseSkeleton = BaseMesh->GetSkeleton();
+		TManagedPtr<const FSkeleton> PoseSkeleton = PoseMesh->GetSkeleton();
+		if (!BaseSkeleton || !PoseSkeleton)
 		{
 			bOutSuccess = false;
 			return;
@@ -63,13 +64,19 @@ namespace UE::Mutable::Private
         // We assume the matrices are transforms from the binding pose bone to the new pose
 
 		// Find closest bone affected by the pose for each bone in the skeleton.
-		const int32 NumBones = Skeleton->GetBoneCount();
+		const int32 NumBonesBase = BaseSkeleton->GetNumBones();
 		TArray<int32> BoneToPoseIndex;
-		BoneToPoseIndex.Init(INDEX_NONE, NumBones);
+		BoneToPoseIndex.Init(INDEX_NONE, NumBonesBase);
 
-		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		for (int32 BoneIndex = 0; BoneIndex < NumBonesBase; ++BoneIndex)
 		{
-			const int32 BonePoseIndex = PoseMesh->FindBonePose(Skeleton->GetBoneName(BoneIndex));
+			const int32 BoneNameIndex = PoseSkeleton->BoneNames.Find(BaseSkeleton->BoneNames[BoneIndex]);
+			if (BoneNameIndex == INDEX_NONE)
+			{
+				continue; // BaseSkeleton bone not found in PoseSkeleton.
+			}
+
+			const int32 BonePoseIndex = PoseMesh->FindBonePoseByBoneIndex(BoneNameIndex);
 			if (BonePoseIndex != INDEX_NONE)
 			{
 				BoneToPoseIndex[BoneIndex] = BonePoseIndex;
@@ -77,14 +84,14 @@ namespace UE::Mutable::Private
 			}
 
 			// Parent bones are in a strictly increassing order. Set the pose index from the parent bone.
-			const int32 ParentIndex = Skeleton->GetBoneParent(BoneIndex);
+			const int32 ParentIndex = BaseSkeleton->BoneParents[BoneIndex];
 			if (ParentIndex != INDEX_NONE)
 			{
 				BoneToPoseIndex[BoneIndex] = BoneToPoseIndex[ParentIndex];
 			}
 		}
 
-		const TArray<FBoneName>& BoneMap = BaseMesh->GetBoneMap();
+		const TArray<FBoneIdOrIndex>& BoneMap = BaseMesh->GetBoneMap();
 		const int32 NumBonesBoneMap = BoneMap.Num();
 
         // Prepare the skin matrices. They may be in different order, and we only need the ones
@@ -95,10 +102,10 @@ namespace UE::Mutable::Private
 		bool bBonesAffected = false;
 		for (int32 Index = 0; Index < NumBonesBoneMap; ++Index)
 		{
-			const int32 BoneIndex = Skeleton->FindBone(BoneMap[Index]);
-			if (BoneToPoseIndex[BoneIndex] != INDEX_NONE)
+			const int32 PoseIndex = BoneToPoseIndex[BoneMap[Index].Index];
+			if (PoseIndex != INDEX_NONE)
 			{
-				SkinTransforms.Add(PoseMesh->BonePoses[BoneToPoseIndex[BoneIndex]].BoneTransform);
+				SkinTransforms.Add(PoseMesh->BonePoses[PoseIndex].BoneTransform);
 				bBonesAffected = true;
 			}
 			else
@@ -138,7 +145,7 @@ namespace UE::Mutable::Private
 
 		Result->CopyFrom(*BaseMesh);
 
-		SetPoseAsReference(Result, PoseMesh);
+		SetPoseAsReference(Result, PoseMesh, BoneToPoseIndex);
 
 		MeshBufferIterator<EMeshBufferFormat::Float32, float, 3> TargetPositionIterBegin(Result->VertexBuffers, EMeshBufferSemantic::Position, 0);
 		

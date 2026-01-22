@@ -32,7 +32,6 @@
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuCO/LogBenchmarkUtil.h"
-#include "MuCO/BoneNames.h"
 
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/Texture2DResource.h"
@@ -1345,18 +1344,7 @@ namespace
 
 		Result->bNotForDedicatedServer = TemplateAsset->bNotForDedicatedServer;
 
-		const TMap<UE::Mutable::Private::FBoneName, TPair<FName, uint16>>& BoneInfoMap = Context->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex].BoneInfoMap;
-		TMap<FName, int32> BonesInUse;
-
-		const int32 MutablePhysicsBodyCount = MutablePhysics->GetBodyCount();
-		BonesInUse.Reserve(MutablePhysicsBodyCount);
-		for ( int32 I = 0; I < MutablePhysicsBodyCount; ++I )
-		{
-			if (const TPair<FName, uint16>* BoneInfo = BoneInfoMap.Find(MutablePhysics->GetBodyBoneId(I)))
-			{
-				BonesInUse.Add(BoneInfo->Key, I);
-			}
-		}
+		const TArray<FName>& BonesInUse = MutablePhysics->BodiesBoneNames;
 
 		const int32 PhysicsAssetBodySetupNum = TemplateAsset->SkeletalBodySetups.Num();
 		bool bTemplateBodyNotUsedFound = false;
@@ -1368,8 +1356,8 @@ namespace
 		{
 			const TObjectPtr<USkeletalBodySetup>& BodySetup = TemplateAsset->SkeletalBodySetups[BodySetupIndex];
 
-			int32* MutableBodyIndex = BonesInUse.Find(BodySetup->BoneName);
-			if (!MutableBodyIndex)
+			int32 MutableBodyIndex = BonesInUse.Find(BodySetup->BoneName);
+			if (MutableBodyIndex == INDEX_NONE)
 			{
 				bTemplateBodyNotUsedFound = true;
 				UsageMap[BodySetupIndex] = 0;
@@ -1397,10 +1385,10 @@ namespace
 			NewBodySetup->bSkipScaleFromAnimation = BodySetup->bSkipScaleFromAnimation;
 
 			// PhysicalAnimationProfiles can't be added with the current UPhysicsAsset API outside the editor.
-			// Don't pouplate them for now.	
+			// Don't populate them for now.	
 			//NewBodySetup->PhysicalAnimationData = BodySetup->PhysicalAnimationData;
 
-			NewBodySetup->AggGeom = MakeAggGeomFromMutablePhysics(*MutableBodyIndex, MutablePhysics);
+			NewBodySetup->AggGeom = MakeAggGeomFromMutablePhysics(MutableBodyIndex, MutablePhysics);
 
 			Result->SkeletalBodySetups.Add(NewBodySetup);
 		}
@@ -1512,7 +1500,7 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 		return Result;
 	}
 
-	// Just get the referenced asset if no recontrution or merge is needed.
+	// Just get the referenced asset if no reconstruction or merge is needed.
 	if (ValidAssets.Num() == 1 && !MutablePhysics->bBodiesModified)
 	{
 		return ValidAssets[0];
@@ -1533,18 +1521,7 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 
 	Result->bNotForDedicatedServer = TemplateAsset->bNotForDedicatedServer;
 
-	const TMap<UE::Mutable::Private::FBoneName, TPair<FName, uint16>>& BoneInfoMap = Context->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex].BoneInfoMap;
-	TMap<FName, int32> BonesInUse;
-
-	const int32 MutablePhysicsBodyCount = MutablePhysics->GetBodyCount();
-	BonesInUse.Reserve(MutablePhysicsBodyCount);
-	for ( int32 I = 0; I < MutablePhysicsBodyCount; ++I )
-	{
-		if (const TPair<FName, uint16>* BoneInfo = BoneInfoMap.Find(MutablePhysics->GetBodyBoneId(I)))
-		{
-			BonesInUse.Add(BoneInfo->Key, I);
-		}
-	}
+	const TArray<FName>& BonesInUse = MutablePhysics->BodiesBoneNames;
 
 	// Each array is a set of elements that can collide  
 	TArray<TArray<int32, TInlineAllocator<8>>> CollisionSets;
@@ -1554,7 +1531,7 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 	// Map from BodyName/BoneName to set and index in set.
 	TMap<FName, CollisionSetEntryType> BodySetupSetMap;
 	
-	// Only for elements that belong to two or more differnet sets. 
+	// Only for elements that belong to two or more different sets. 
 	// Contains in which set the elements belong.
 	using MultiSetArrayType = TArray<int32, TInlineAllocator<4>>;
 	TMap<int32, MultiSetArrayType> MultiCollisionSets;
@@ -1576,8 +1553,8 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 		{
 			const TObjectPtr<USkeletalBodySetup>& BodySetup = ValidAssets[CollisionSetIndex]->SkeletalBodySetups[BodySetupIndex];
 			
-			int32* MutableBodyIndex = BonesInUse.Find(BodySetup->BoneName);
-			if (!MutableBodyIndex)
+			int32 MutableBodyIndex = BonesInUse.Find(BodySetup->BoneName);
+			if (MutableBodyIndex == INDEX_NONE)
 			{
 				continue;
 			}
@@ -1607,10 +1584,10 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 				NewBodySetup->bSkipScaleFromAnimation = BodySetup->bSkipScaleFromAnimation;
 				
 				// PhysicalAnimationProfiles can't be added with the current UPhysicsAsset API outside the editor.
-				// Don't poulate them for now.	
+				// Don't populate them for now.	
 				//NewBodySetup->PhysicalAnimationData = BodySetup->PhysicalAnimationData;
 
-				NewBodySetup->AggGeom = MakeAggGeomFromMutablePhysics(*MutableBodyIndex, MutablePhysics);
+				NewBodySetup->AggGeom = MakeAggGeomFromMutablePhysics(MutableBodyIndex, MutablePhysics);
 
 
 				Result->SkeletalBodySetups.Add(NewBodySetup);
@@ -1628,8 +1605,8 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 				int32 FoundBodyIndex = Found->Get<2>();
 				
 				// No need to add the body again. Volumes that come form mutable are already merged.
-				// here we only need to merge properies.
-				// TODO: check if there is other properties worth merging. In case of conflict select the more restrivtive one? 
+				// here we only need to merge properties.
+				// TODO: check if there is other properties worth merging. In case of conflict select the more restrictive one? 
 				Result->SkeletalBodySetups[FoundBodyIndex]->bConsiderForBounds |= BodySetup->bConsiderForBounds;
 
 				// Mark as removed so no indices are invalidated.
@@ -1659,9 +1636,9 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 			int32 MappedIdx1 = SetsIndexMap[CollisionSetIndex][DisabledCollision.Key.Indices[1]];
 
 			// This will generate correct disables for the case when two shapes from different sets
-			// are meged to the same setup. Will introduce repeated pairs, but this is not a problem.
+			// are merged to the same setup. Will introduce repeated pairs, but this is not a problem.
 
-			// Currenly if two bodies / bones have disabled collision in one of the merged assets, the collision
+			// Currently if two bodies / bones have disabled collision in one of the merged assets, the collision
 			// will remain disabled even if other merges allow it.   
 			if ( MappedIdx0 != INDEX_NONE && MappedIdx1 != INDEX_NONE )
 			{
@@ -1694,7 +1671,7 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 
 	if (bDisableCollisionsBetweenDifferentAssets)
 	{
-		// Compute collision disable table size upperbound to reduce number of alloactions.
+		// Compute collision disable table size upperbound to reduce number of allocations.
 		int32 CollisionDisableTableSize = 0;
 		for (int32 S0 = 1; S0 < CollisionSets.Num(); ++S0)
 		{
@@ -3693,43 +3670,11 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 	const TArray<FMeshBoneInfo>& RawRefBoneInfo = ReferenceSkeleton.GetRawRefBoneInfo();
 	const int32 RawRefBoneCount = ReferenceSkeleton.GetRawBoneNum();
 
-	const TArray<FInstanceUpdateData::FBone>& BonePose = Context->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex].BonePose;
-	TMap<UE::Mutable::Private::FBoneName, TPair<FName,uint16>>& BoneInfoMap = Context->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex].BoneInfoMap;
-
-	{
-		MUTABLE_CPUPROFILER_SCOPE(BuildSkeletonData_BuildBoneInfoMap);
-
-		BoneInfoMap.Reserve(RawRefBoneCount);
-		
-		for (int32 Index = 0; Index < RawRefBoneCount; ++Index)
-		{
-			const FName BoneName = RawRefBoneInfo[Index].Name;
-			if(const UE::Mutable::Private::FBoneName* Bone = Context->BoneNames->Find(BoneName))
-			{
-				TPair<FName, uint16>& BoneInfo = BoneInfoMap.Add(*Bone);
-				BoneInfo.Key = BoneName;
-				BoneInfo.Value = Index;
-			}
-		}
-	}
-
-	{
-		MUTABLE_CPUPROFILER_SCOPE(BuildSkeletonData_EnsureBonesExist);
-
-		// Ensure all required bones are present in the skeleton
-		for (const FInstanceUpdateData::FBone& Bone : BonePose)
-		{
-			if (!BoneInfoMap.Find(Bone.Name))
-			{
-				UE_LOG(LogMutable, Warning, TEXT("The skeleton of skeletal mesh [%s] is missing a bone with ID [%d], which the mesh requires."),
-					*SkeletalMesh.GetName(), Bone.Name.Id);
-				return false;
-			}
-		}
-	}
 
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildSkeletonData_ApplyPose);
+		
+		const TArray<FInstanceUpdateData::FBone>& BonePose = Context->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex].BonePose;
 		
 		TArray<FMatrix44f>& RefBasesInvMatrix = SkeletalMesh.GetRefBasesInvMatrix();
 		RefBasesInvMatrix.Empty(RawRefBoneCount);
@@ -3740,8 +3685,15 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 		// First step is to update the RefBasesInvMatrix for the bones.
 		for (const FInstanceUpdateData::FBone& Bone : BonePose)
 		{
-			const int32 BoneIndex = BoneInfoMap[Bone.Name].Value;
-			RefBasesInvMatrix[BoneIndex] = Bone.MatrixWithScale;
+			const int32 BoneIndex = ReferenceSkeleton.FindBoneIndex(Bone.BoneName);
+			if (RefBasesInvMatrix.IsValidIndex(BoneIndex))
+			{
+				RefBasesInvMatrix[BoneIndex] = Bone.MatrixWithScale;
+			}
+			else 
+			{
+				return false;
+			}
 		}
 
 		// The second step is to update the pose transforms in the ref skeleton from the BasesInvMatrix
@@ -4536,16 +4488,15 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		
 		FSkeletalMeshLODRenderData& LODResource = RenderData->LODRenderData[LODIndex];
 
-		const TMap<UE::Mutable::Private::FBoneName, TPair<FName, uint16>>& BoneInfoMap = Context->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex].BoneInfoMap;
-		
 		// Set active and required bones
 		{
-			const TArray<UE::Mutable::Private::FBoneName>& ActiveBones = Context->InstanceUpdateData.ActiveBones;
+			const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
+			const TArray<FName>& ActiveBones = Context->InstanceUpdateData.ActiveBones;
 			LODResource.ActiveBoneIndices.Reserve(LOD->ActiveBoneCount);
 
 			for (uint32 Index = 0; Index < LOD->ActiveBoneCount; ++Index)
 			{
-				const uint16 ActiveBoneIndex = BoneInfoMap[ActiveBones[LOD->FirstActiveBone + Index]].Value;
+				const uint16 ActiveBoneIndex = RefSkeleton.FindBoneIndex(ActiveBones[LOD->FirstActiveBone + Index]);
 				LODResource.ActiveBoneIndices.Add(ActiveBoneIndex);
 			}
 
@@ -4603,8 +4554,8 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		UnrealConversionUtils::SetupRenderSections(
 			LODResource,
 			LOD->Mesh.Get(),
+			SkeletalMesh->GetRefSkeleton(),
 			Context->InstanceUpdateData.BoneMaps,
-			BoneInfoMap,
 			LOD->FirstBoneMap,
 			MeshSurfacesMetadata);
 

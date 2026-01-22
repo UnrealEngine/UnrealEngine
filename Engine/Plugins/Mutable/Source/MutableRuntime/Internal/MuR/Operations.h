@@ -290,9 +290,6 @@ namespace UE::Mutable::Private
         //! Clip the mesh with another mesh.
         ME_CLIPWITHMESH,
 
-        //! Replace the skeleton data from a mesh with another one.
-        ME_SETSKELETON,
-
         //! Project a mesh using a projector and clipping the irrelevant faces
         ME_PROJECT,
 
@@ -1015,12 +1012,6 @@ namespace UE::Mutable::Private
         {
             ADDRESS Source;
             ADDRESS ClipMesh;
-        };
-
-        struct MeshSetSkeletonArgs
-        {
-            ADDRESS Source;
-            ADDRESS Skeleton;
         };
 
         struct MeshProjectArgs

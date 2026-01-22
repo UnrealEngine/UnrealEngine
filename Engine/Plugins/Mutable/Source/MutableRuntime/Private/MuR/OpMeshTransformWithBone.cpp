@@ -10,11 +10,13 @@
 #include "MuR/ParallelExecutionUtils.h"
 #include "PackedNormal.h"
 
+#include "UObject/NameTypes.h"
+
 namespace UE::Mutable::Private
 {
 
 
-void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, const FBoneName& InBoneName, const float InThresholdFactor)
+void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, FName InBoneName, const float InThresholdFactor)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MeshTransformWithBone);
 
@@ -26,7 +28,7 @@ void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, const
 
 	TManagedPtr<const FSkeleton> BaseSkeleton = Mesh->GetSkeleton();
 
-	const int32 BaseBoneIndex = BaseSkeleton ? BaseSkeleton->FindBone(InBoneName.Id) : INDEX_NONE;
+	const int32 BaseBoneIndex = BaseSkeleton ? BaseSkeleton->BoneNames.Find(InBoneName) : INDEX_NONE;
 	if (BaseBoneIndex == INDEX_NONE)
 	{
 		return;
@@ -37,16 +39,16 @@ void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, const
 	// Find affected bones
 	{
 		const int32 NumBonesBoneMap = Mesh->BoneMap.Num();
-		const TArray<FBoneName>& BoneMap = Mesh->BoneMap;
+		const TArray<FBoneIdOrIndex>& BoneMap = Mesh->BoneMap;
 		AffectedBoneMapIndices.SetNum(NumBonesBoneMap, false);
 
-		const int32 BoneCount = BaseSkeleton->GetBoneCount();
+		const int32 NumBones = BaseSkeleton->GetNumBones();
 		TBitArray<> AffectedSkeletonBones;
-		AffectedSkeletonBones.SetNum(BoneCount, false);
+		AffectedSkeletonBones.SetNum(NumBones, false);
 
-		for (int32 BoneIndex = 0; BoneIndex < BoneCount; ++BoneIndex)
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 		{
-			const int32 ParentBoneIndex = BaseSkeleton->GetBoneParent(BoneIndex);
+			const int32 ParentBoneIndex = BaseSkeleton->BoneParents[BoneIndex];
 			check(ParentBoneIndex < BoneIndex);
 
 			const bool bIsBoneAffected = (AffectedSkeletonBones.IsValidIndex(ParentBoneIndex) && AffectedSkeletonBones[ParentBoneIndex])
@@ -55,15 +57,9 @@ void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, const
 			AffectedSkeletonBones[BoneIndex] = bIsBoneAffected;
 		}
 
-		for (int32 BoneIndex = 0; BoneIndex < NumBonesBoneMap; ++BoneIndex)
+		for (int32 Index = 0; Index < NumBonesBoneMap; ++Index)
 		{
-			const FBoneName& BoneName = BoneMap[BoneIndex];
-			
-			const int32 SkeletonIndex = BaseSkeleton->FindBone(BoneName);
-			if (SkeletonIndex != INDEX_NONE && AffectedSkeletonBones[SkeletonIndex])
-			{
-				AffectedBoneMapIndices[BoneIndex] = true;
-			}
+			AffectedBoneMapIndices[Index] = AffectedSkeletonBones[BoneMap[Index].Index];
 		}
 	}
 

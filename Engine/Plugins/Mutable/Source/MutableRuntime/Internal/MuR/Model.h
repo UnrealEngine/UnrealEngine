@@ -339,6 +339,9 @@ namespace UE::Mutable::Private
 		/** Constant Material Data */
 		TArray<TManagedPtr<const FMaterial>> ConstantMaterials;
 
+		/** Constant FNames */
+		TMap<uint32, FName> ConstantNames;
+
     	TSharedPtr<const IExternalOperationProvider> ExternalOperationProvider;
     	
 #if WITH_EDITOR
@@ -358,6 +361,8 @@ namespace UE::Mutable::Private
         UE_API void Serialise(FOutputArchive& Arch) const;
 
         void Unserialise(FInputArchive& Arch);
+
+		void PostLoad();
 
         /** Debug method that logs the top used instruction types. */
         void LogHistogram() const;
@@ -411,6 +416,8 @@ namespace UE::Mutable::Private
         UE_API  OP::ADDRESS AddConstant(const TArray<uint64>& UInt64List);
     	
         UE_API OP::ADDRESS AddConstant(const TArray<FString>& StringList);
+
+		UE_API uint32 AddConstant(const FName& InName);
 
         UE_API OP::CONSTANT_MATRIX_INDEX AddConstant(const FMatrix44f& Constant);
     	
@@ -726,6 +733,11 @@ namespace UE::Mutable::Private
 						}
 					}
 				}
+
+				if (TManagedPtr<FPhysicsBody> PhysicsBody = ConstCastManagedPtr<FPhysicsBody>(Result->PhysicsBody))
+				{
+					PhysicsBody->ConvertBoneIdsToNames(ConstantNames);
+				}
 			}
 
 			if (MetaDataMesh)
@@ -739,7 +751,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					// Only in case the geoemtry has been filtered, add the meta data descriptors.
+					// Only in case the geometry has been filtered, add the meta data descriptors.
 					if (EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::GeometryData) &&
 						!EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::GeometryData))
 					{
@@ -763,6 +775,8 @@ namespace UE::Mutable::Private
 			if (ConstantSkeletons.IsValidIndex(SkeletonConstantIndex))
 			{
 				Result->Skeleton = ConstantSkeletons[SkeletonConstantIndex];
+
+				Result->ConvertBoneIdsToIndices();
 			}
 
 			OutMesh = Result;

@@ -48,7 +48,7 @@ namespace UE::Mutable::Private
 
 		//! Define the root bone of the subhierarchy of the mesh that will be affected.
 		//! Only one of Box or Bone Hierarchy can be used (the last one set)
-		UE_API void SetVertexSelectionBone(const FBoneName& BoneId, float maxEffectRadius);
+		UE_API void SetVertexSelectionBone(FName BoneId, float maxEffectRadius);
 
 
 	protected:

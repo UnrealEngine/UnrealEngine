@@ -1897,6 +1897,11 @@ namespace impl
 					continue;
 				}
 
+				if (!Mesh->GetSkeleton())
+				{
+					continue;
+				}
+
 				FInstanceUpdateData::FSkeletonData& SkeletonData = OperationData->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex];
 
 				// Add SkeletonIds 
@@ -1916,26 +1921,32 @@ namespace impl
 					}
 				}
 
+				const TArray<FName>& BoneNames = Mesh->GetSkeleton()->BoneNames;
+
 				// Append BoneMap to the array of BoneMaps
-				const TArray<UE::Mutable::Private::FBoneName>& BoneMap = Mesh->GetBoneMap();
+				const TArray<UE::Mutable::Private::FBoneIdOrIndex>& BoneMap = Mesh->GetBoneMap();
 				LOD->FirstBoneMap = OperationData->InstanceUpdateData.BoneMaps.Num();
 				LOD->BoneMapCount = BoneMap.Num();
-				OperationData->InstanceUpdateData.BoneMaps.Append(BoneMap);
+				
+				for (UE::Mutable::Private::FBoneIdOrIndex Bone : BoneMap)
+				{
+					OperationData->InstanceUpdateData.BoneMaps.Add(BoneNames[Bone.Index]);
+				}
 
 				// Add active bone indices and poses
 				LOD->FirstActiveBone = OperationData->InstanceUpdateData.ActiveBones.Num();
 				LOD->ActiveBoneCount = Mesh->GetBonePoseCount();
 				for (uint32 BoneIndex = 0; BoneIndex < LOD->ActiveBoneCount; ++BoneIndex)
 				{
-					const UE::Mutable::Private::FBoneName& BoneId = Mesh->GetBonePoseId(BoneIndex);
+					FName BoneName = BoneNames[Mesh->GetBonePoseId(BoneIndex).Index];
 
-					OperationData->InstanceUpdateData.ActiveBones.Add(BoneId);
+					OperationData->InstanceUpdateData.ActiveBones.Add(BoneName);
 
-					if (!SkeletonData.BonePose.FindByKey(BoneId))
+					if (!SkeletonData.BonePose.FindByKey(BoneName))
 					{
 						FTransform3f Transform;
 						Mesh->GetBonePoseTransform(BoneIndex, Transform);
-						SkeletonData.BonePose.Add({ BoneId,Transform.Inverse().ToMatrixWithScale() });
+						SkeletonData.BonePose.Add({ BoneName,Transform.Inverse().ToMatrixWithScale() });
 					}
 				}
 			}
@@ -3147,11 +3158,8 @@ namespace impl
 			SystemPrivate->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(false, false);
 
 			const TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem = SystemPrivate->MutableSystem;
-
-			const TSharedRef<FBoneNames> BoneNames = MakeShared<FBoneNames>(*Object->GetPrivate()->GetModelResources());
-			Operation->BoneNames = BoneNames;
 			
-			Operation->ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);
+			Operation->ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>();
 			Operation->PassthroughObjectLoader = MakeShared<UE::Mutable::Private::FPassthroughObjectLoader>();
 
 			Operation->bLiveUpdateMode = SystemPrivate->EnableMutableLiveUpdate && (StateData ? StateData->bLiveUpdateMode : false);

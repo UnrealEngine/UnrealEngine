@@ -342,6 +342,8 @@ namespace UE::Mutable::Private
         UE_API void SetSkeleton(const TManagedPtr<const FSkeleton>&);
 		UE_API TManagedPtr<const FSkeleton> GetSkeleton() const;
 
+		void ConvertBoneIdsToIndices();
+
         //! \}
 
         //! \name PhysicsBody information
@@ -378,7 +380,7 @@ namespace UE::Mutable::Private
 		UE_API const TArray<uint64>& GetStreamedResources() const;
 
 		//!
-		UE_API int32 FindBonePose(const FBoneName& BoneName) const;
+		UE_API int32 FindBonePoseByBoneIndex(int32 Index) const;
 		
 		//!
 		UE_API void SetBonePoseCount(int32 Count);
@@ -387,10 +389,10 @@ namespace UE::Mutable::Private
 		UE_API int32 GetBonePoseCount() const;
 
 		//!
-		UE_API void SetBonePose(int32 Index, const FBoneName& BoneName, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags);
+		UE_API void SetBonePose(int32 Index, FBoneIdOrIndex BoneName, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags);
 
 		//! @return - Bone identifier of the pose at 'Index'.
-		UE_API const FBoneName& GetBonePoseId(int32 BoneIndex) const;
+		UE_API FBoneIdOrIndex GetBonePoseId(int32 BoneIndex) const;
 
 		//! Return a matrix stored per bone. It is a set of 16-float values.
 		UE_API void GetBonePoseTransform(int32 BoneIndex, FTransform3f& Transform) const;
@@ -399,10 +401,10 @@ namespace UE::Mutable::Private
 		UE_API EBoneUsageFlags GetBoneUsageFlags(int32 BoneIndex) const;
 
 		//! Set the bonemap of this mesh
-		UE_API void SetBoneMap(const TArray<FBoneName>& InBoneMap);
+		UE_API void SetBoneMap(const TArray<FBoneIdOrIndex>& InBoneMap);
 
 		//! Return an array containing the bonemaps of all surfaces in the mesh.
-		UE_API const TArray<FBoneName>& GetBoneMap() const;
+		UE_API const TArray<FBoneIdOrIndex>& GetBoneMap() const;
 
 		//!
 		UE_API int32 GetSkeletonIDsCount() const;
@@ -492,7 +494,7 @@ namespace UE::Mutable::Private
 		struct FBonePose
 		{
 			// Identifier built from the bone FName.
-			FBoneName BoneId;
+			FBoneIdOrIndex BoneId;
 
 			EBoneUsageFlags BoneUsageFlags = EBoneUsageFlags::None;
 			
@@ -523,7 +525,7 @@ namespace UE::Mutable::Private
 		int16 BonePosePriority = 0;
 
 		/** Array containing the bonemaps of all surfaces in the mesh. */
-		TArray<FBoneName> BoneMap;
+		TArray<FBoneIdOrIndex> BoneMap;
     	
 		inline void Serialise(FOutputArchive& arch) const;
 

@@ -100,8 +100,7 @@ namespace UE::Mutable::Private
 			Args.VertexSelectionType = VertexSelectionType;
 			if (VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
 			{
-				check(VertexSelectionBone.Id < MAX_uint32);
-				Args.VertexSelectionShapeOrBone = VertexSelectionBone.Id;
+				Args.VertexSelectionShapeOrBone = Program.AddConstant(VertexSelectionBone);
 			}
 			else if (VertexSelectionType == EClipVertexSelectionType::Shape)
 			{

@@ -32,8 +32,8 @@ namespace UE::Mutable::Private
 		EVertexColorUsage ColorBChannelUsage = EVertexColorUsage::None;
 		EVertexColorUsage ColorAChannelUsage = EVertexColorUsage::None;
 
-		TArray<FBoneName> BonesToDeform;
-		TArray<FBoneName> PhysicsToDeform;
+		TArray<FName> BonesToDeform;
+		TArray<FName> PhysicsToDeform;
 
 	public:
 

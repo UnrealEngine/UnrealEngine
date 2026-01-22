@@ -800,7 +800,7 @@ FText SMutableMeshViewer::GetFaceCount() const
 
 FText SMutableMeshViewer::GetBoneCount() const
 {
-	return FText::AsNumber(MutableMesh && MutableMesh->GetSkeleton() ? MutableMesh->GetSkeleton()->GetBoneCount() : 0);
+	return FText::AsNumber(MutableMesh && MutableMesh->GetSkeleton() ? MutableMesh->GetSkeleton()->GetNumBones() : 0);
 }
 
 FText SMutableMeshViewer::GetMeshIdPrefix() const

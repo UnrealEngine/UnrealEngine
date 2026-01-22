@@ -494,17 +494,21 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 
 				MutableMesh->SetSkeleton(MutableSkeleton);
 				MutableMesh->SetBonePoseCount(ArrayBoneName.Num());
-				MutableSkeleton->SetBoneCount(ArrayBoneName.Num());
+
+				MutableSkeleton->BoneNames.Reserve(ArrayBoneName.Num());
+				MutableSkeleton->BoneParents.Reserve(ArrayBoneName.Num());
 
 				for (int32 i = 0; i < ArrayBoneName.Num(); ++i)
 				{
-					const FName BoneName = ArrayBoneName[i];
-					const UE::Mutable::Private::FBoneName& BoneId = GenerationContext.CompilationContext->GetBoneUnique(BoneName);
+					constexpr int16 ParentIndex = -1; // Skeletons from poses don't need bone parents?
 
-					MutableSkeleton->SetDebugName(i, BoneName);
-					MutableSkeleton->SetBoneName(i, { BoneId });
-					MutableMesh->SetBonePose(i, BoneId, (FTransform3f)ArrayTransform[i], UE::Mutable::Private::EBoneUsageFlags::Skinning);
+					UE::Mutable::Private::FBoneIdOrIndex MutableBoneIndex;
+					MutableBoneIndex.Index = MutableSkeleton->AddBone(ArrayBoneName[i], ParentIndex);
+					MutableMesh->SetBonePose(i, MutableBoneIndex, (FTransform3f)ArrayTransform[i], UE::Mutable::Private::EBoneUsageFlags::Skinning);
 				}
+
+				// TODO: Review why Skeletons from poses don't need bone parents
+				MutableSkeleton->BoneParents.Empty();
 
 				MutableTable->SetCell(CurrentColumn, RowId, MutableMesh);
 			}

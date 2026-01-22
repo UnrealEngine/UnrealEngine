@@ -132,7 +132,6 @@ namespace UE::Mutable::Private
 		{ EDataType::Mesh,			},	// ME_TRANSFORM
 		{ EDataType::Mesh,			},	// ME_CLIPMORPHPLANE
 		{ EDataType::Mesh,			},	// ME_CLIPWITHMESH
-		{ EDataType::Mesh,			},	// ME_SETSKELETON
 		{ EDataType::Mesh,			},	// ME_PROJECT
 		{ EDataType::Mesh,			},	// ME_APPLYPOSE
 		{ EDataType::Mesh,			},	// ME_BINDSHAPE
@@ -825,14 +824,6 @@ namespace UE::Mutable::Private
 
 			break;
 		}
- 
-        case EOpType::ME_SETSKELETON :
-        {
-			OP::MeshSetSkeletonArgs Args = program.GetOpArgs<OP::MeshSetSkeletonArgs>(at);
-            f(Args.Source);
-            f(Args.Skeleton);
-            break;
-        }
 
         case EOpType::ME_PROJECT :
         {

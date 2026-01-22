@@ -663,39 +663,6 @@ bool IsSkeletalMeshCompatibleWithRefSkeleton(FSkeletalMeshComponentInfo& Compone
 	return true;
 }
 
-void SetAndPropagatePoseBoneUsage(UE::Mutable::Private::FMesh& MutableMesh, int32 PoseIndex, UE::Mutable::Private::EBoneUsageFlags Usage)
-{
-	if (!MutableMesh.GetSkeleton())
-	{
-		return;
-	}
-
-	const UE::Mutable::Private::FSkeleton& MutableSkeleton = *MutableMesh.GetSkeleton();
-
-	if (!MutableMesh.BonePoses.IsValidIndex(PoseIndex))
-	{
-		check(false);
-		return;
-	}
-
-	int32 BoneIndex = MutableSkeleton.FindBone(MutableMesh.BonePoses[PoseIndex].BoneId);
-
-	while (BoneIndex != INDEX_NONE)
-	{
-		PoseIndex = MutableMesh.FindBonePose(MutableSkeleton.GetBoneName(BoneIndex));
-
-		if (PoseIndex == INDEX_NONE)
-		{
-			check(false);
-			return;
-		}
-
-		EnumAddFlags(MutableMesh.BonePoses[PoseIndex].BoneUsageFlags, Usage);
-
-		BoneIndex = MutableSkeleton.GetBoneParent(BoneIndex);
-	}
-
-}
 
 TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(const TSoftClassPtr<UAnimInstance>& AnimInstance)
 {
@@ -762,6 +729,7 @@ TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(FMutableG
 	return Result;
 }
 
+// Could be removed but may produce patch size
 TArray<uint8> MakePhysicsAssetBodySetupRelevancyMap(const FMutableCompilationContext& Context, UPhysicsAsset* Asset, const UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>& Mesh)
 {
 	const int32 BodySetupsNum = Asset->SkeletalBodySetups.Num();
@@ -769,21 +737,21 @@ TArray<uint8> MakePhysicsAssetBodySetupRelevancyMap(const FMutableCompilationCon
 	TArray<uint8> RelevancyMap;
 	RelevancyMap.Init(0, BodySetupsNum);
 
-	if (!Mesh->GetSkeleton())
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton = Mesh->GetSkeleton();
+	if (!Skeleton)
 	{
 		return RelevancyMap;
 	}
 
 	for (int32 BodyIndex = 0; BodyIndex < BodySetupsNum; ++BodyIndex)
 	{
-		UE::Mutable::Private::FBoneName Bone; 
-		RelevancyMap[BodyIndex] = Context.FindBone(Asset->SkeletalBodySetups[BodyIndex]->BoneName, Bone);
+		RelevancyMap[BodyIndex] = Skeleton->BoneNames.Find(Asset->SkeletalBodySetups[BodyIndex]->BoneName) != INDEX_NONE;
 	}
 
 	return RelevancyMap;
 }
 
-UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysicsBodyFromAsset(FMutableCompilationContext& Context, UPhysicsAsset* Asset, const TArray<uint8>& BodySetupRelevancyMap)
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysicsBodyFromAsset(UPhysicsAsset* Asset, const UE::Mutable::Private::FSkeleton& MutableSkeleton, const TArray<uint8>& BodySetupRelevancyMap)
 {
 	check(Asset);
 	check(Asset->SkeletalBodySetups.Num() == BodySetupRelevancyMap.Num());
@@ -816,8 +784,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysic
 
 		TObjectPtr<USkeletalBodySetup>& BodySetup = SkeletalBodySetups[SourceBodyIndex++];
 
-		const UE::Mutable::Private::FBoneName& BodyBoneId = Context.GetBoneUnique(BodySetup->BoneName);
-		PhysicsBody->SetBodyBoneId(B, BodyBoneId);
+		PhysicsBody->SetBody(B, BodySetup->BoneName, INDEX_NONE);
 		
 		const int32 NumSpheres = BodySetup->AggGeom.SphereElems.Num();
 		PhysicsBody->SetSphereCount(B, NumSpheres);
@@ -1408,10 +1375,12 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 		const int32 NumRequiredBones = RequiredBones.Num();
 		MutableMesh->SetBonePoseCount(NumRequiredBones);
-		MutableSkeleton->SetBoneCount(NumRequiredBones);
+
+		MutableSkeleton->BoneNames.Reserve(NumRequiredBones);
+		MutableSkeleton->BoneParents.Reserve(NumRequiredBones);
 
 		// MutableBoneMap will not keep an index to the Skeleton, but to the BoneName
-		TArray<UE::Mutable::Private::FBoneName> MutableBoneMap;
+		TArray<UE::Mutable::Private::FBoneIdOrIndex> MutableBoneMap;
 		MutableBoneMap.SetNum(BoneMap.Num());
 
 		TArray<FMatrix> ComposedRefPoseMatrices;
@@ -1425,20 +1394,14 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			const FMeshBoneInfo& BoneInfo = RefBoneInfo[RefSkeletonBoneIndex];
 			const int32 ParentBoneIndex = RequiredBones.Find(BoneInfo.ParentIndex);
 
-			// Set bone hierarchy
-			const UE::Mutable::Private::FBoneName& BoneName = Context.GetBoneUnique(BoneInfo.Name);
-
-			MutableSkeleton->SetBoneName(BoneIndex, BoneName);
-			MutableSkeleton->SetBoneParent(BoneIndex, ParentBoneIndex);
-
-			// Debug. Will not be serialized
-			MutableSkeleton->SetDebugName(BoneIndex, BoneInfo.Name);
+			UE::Mutable::Private::FBoneIdOrIndex MutableBoneIndex;
+			MutableBoneIndex.Index = MutableSkeleton->AddBone(BoneInfo.Name, ParentBoneIndex);
 
 			// BoneMap: Convert RefSkeletonBoneIndex to BoneId
 			const int32 BoneMapIndex = BoneMap.Find(RefSkeletonBoneIndex);
 			if (BoneMapIndex != INDEX_NONE)
 			{
-				MutableBoneMap[BoneMapIndex] = BoneName;
+				MutableBoneMap[BoneMapIndex] = MutableBoneIndex;
 			}
 
 			if (ParentBoneIndex >= 0)
@@ -1458,7 +1421,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			EnumAddFlags(BoneUsageFlags, BoneMapIndex != INDEX_NONE ? UE::Mutable::Private::EBoneUsageFlags::Skinning : UE::Mutable::Private::EBoneUsageFlags::None);
 			EnumAddFlags(BoneUsageFlags, ParentBoneIndex == INDEX_NONE ? UE::Mutable::Private::EBoneUsageFlags::Root : UE::Mutable::Private::EBoneUsageFlags::None);
 
-			MutableMesh->SetBonePose(BoneIndex, BoneName, BoneTransform, BoneUsageFlags);
+			MutableMesh->SetBonePose(BoneIndex, MutableBoneIndex, BoneTransform, BoneUsageFlags);
 		}
 
 		MutableMesh->SetBoneMap(MutableBoneMap);
@@ -2330,6 +2293,8 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		TArray<uint8> DiscardedBodySetups;
 		DiscardedBodySetups.Init(1, SkeletalBodySetups.Num());
 
+		const UE::Mutable::Private::FSkeleton& MutableSkeleton = *MutableMesh->GetSkeleton();
+
 		for (int32 BodySetupIndex = 0; BodySetupIndex < SkeletalBodySetups.Num(); ++BodySetupIndex)
 		{
 			TObjectPtr<USkeletalBodySetup>& BodySetup = SkeletalBodySetups[BodySetupIndex];
@@ -2338,8 +2303,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 				continue;
 			}
 
-			const UE::Mutable::Private::FBoneName& BoneName = Context.GetBoneUnique(BodySetup->BoneName);
-			const int32 BonePoseIndex = MutableMesh->FindBonePose(BoneName);
+			const int32 BonePoseIndex = MutableMesh->FindBonePoseByBoneIndex(MutableSkeleton.BoneNames.Find(BodySetup->BoneName));
 
 			if (BonePoseIndex == INDEX_NONE)
 			{
@@ -2402,8 +2366,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		{
 			TObjectPtr<USkeletalBodySetup>& BodySetup = RelevantBodySetups[B];
 
-			const UE::Mutable::Private::FBoneName& BoneId = Context.GetBoneUnique(BodySetup->BoneName);
-			PhysicsBody->SetBodyBoneId(B, BoneId);
+			PhysicsBody->SetBody(B, BodySetup->BoneName);
 
 			const int32 NumSpheres = BodySetup->AggGeom.SphereElems.Num();
 			PhysicsBody->SetSphereCount(B, NumSpheres);
@@ -2507,38 +2470,48 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 	}
 
-	// Set Bone Parenting usages. This has to be done after all primary usages are set.
-	for (int32 I = MutableMesh->GetBonePoseCount() - 1; I >= 0; --I)
+	if (MutableMesh->GetSkeleton()) 
 	{
-		UE::Mutable::Private::FMesh::FBonePose& BonePose = MutableMesh->BonePoses[I];
+		const UE::Mutable::Private::FSkeleton& MutableSkeleton = *MutableMesh->GetSkeleton();
 
-		constexpr UE::Mutable::Private::EBoneUsageFlags FlagsToPropagate =
-			UE::Mutable::Private::EBoneUsageFlags::Skinning | UE::Mutable::Private::EBoneUsageFlags::Physics | UE::Mutable::Private::EBoneUsageFlags::Deform;
-		if (EnumHasAnyFlags(BonePose.BoneUsageFlags, FlagsToPropagate))
+		// Set Bone Parenting usages. This has to be done after all primary usages are set.
+		for (int32 I = MutableMesh->GetBonePoseCount() - 1; I >= 0; --I)
 		{
-			const int32 Index = MutableMesh->GetSkeleton()->FindBone(BonePose.BoneId);
+			UE::Mutable::Private::FMesh::FBonePose& BonePose = MutableMesh->BonePoses[I];
 
-			if (Index == INDEX_NONE)
+			constexpr UE::Mutable::Private::EBoneUsageFlags FlagsToPropagate =
+				UE::Mutable::Private::EBoneUsageFlags::Skinning | UE::Mutable::Private::EBoneUsageFlags::Physics | UE::Mutable::Private::EBoneUsageFlags::Deform;
+			if (EnumHasAnyFlags(BonePose.BoneUsageFlags, FlagsToPropagate))
 			{
-				continue;
+				const int32 ParentIndex = MutableSkeleton.BoneParents[BonePose.BoneId.Index];
+
+				if (ParentIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				int32 PoseIndex = MutableMesh->FindBonePoseByBoneIndex(ParentIndex);
+				if (PoseIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				const UE::Mutable::Private::EBoneUsageFlags ParentPropagationFlags =
+					(EnumHasAnyFlags(BonePose.BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Skinning)
+						? UE::Mutable::Private::EBoneUsageFlags::SkinningParent : UE::Mutable::Private::EBoneUsageFlags::None) |
+					(EnumHasAnyFlags(BonePose.BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Physics)
+						? UE::Mutable::Private::EBoneUsageFlags::PhysicsParent : UE::Mutable::Private::EBoneUsageFlags::None) |
+					(EnumHasAnyFlags(BonePose.BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Deform)
+						? UE::Mutable::Private::EBoneUsageFlags::DeformParent : UE::Mutable::Private::EBoneUsageFlags::None);
+
+				do
+				{
+					EnumAddFlags(MutableMesh->BonePoses[PoseIndex].BoneUsageFlags, ParentPropagationFlags);
+
+					PoseIndex = MutableMesh->FindBonePoseByBoneIndex(MutableSkeleton.BoneParents[MutableMesh->BonePoses[PoseIndex].BoneId.Index]);
+
+				} while (PoseIndex != INDEX_NONE);
 			}
-
-			const int32 ParentIndex = MutableMesh->GetSkeleton()->GetBoneParent(Index);
-
-			if (ParentIndex == INDEX_NONE)
-			{
-				continue;
-			}
-
-			const UE::Mutable::Private::EBoneUsageFlags ParentPropagationFlags =
-				(EnumHasAnyFlags(BonePose.BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Skinning)
-					? UE::Mutable::Private::EBoneUsageFlags::SkinningParent : UE::Mutable::Private::EBoneUsageFlags::None) |
-				(EnumHasAnyFlags(BonePose.BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Physics)
-					? UE::Mutable::Private::EBoneUsageFlags::PhysicsParent : UE::Mutable::Private::EBoneUsageFlags::None) |
-				(EnumHasAnyFlags(BonePose.BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Deform)
-					? UE::Mutable::Private::EBoneUsageFlags::DeformParent : UE::Mutable::Private::EBoneUsageFlags::None);
-
-			SetAndPropagatePoseBoneUsage(*MutableMesh, ParentIndex, ParentPropagationFlags);
 		}
 	}
 
@@ -2563,8 +2536,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 			const int32 PhysicsAssetId = Context.AnimBpOverridePhysicsAssetsInfo.AddUnique(Info);
 
-			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MutableBody = MakePhysicsBodyFromAsset(Context,
-				PropertyAsset,
+			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MutableBody = MakePhysicsBodyFromAsset(PropertyAsset, *MutableMesh->GetSkeleton(),
 				MakePhysicsAssetBodySetupRelevancyMap(Context, PropertyAsset, MutableMesh));
 			MutableBody->CustomId = PhysicsAssetId;
 
@@ -3644,30 +3616,18 @@ UE::Mutable::Private::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 					bool bWarningFound = false;
 					if (TypedMorphNode->bReshapeSkeleton)
 					{
-						TArray<FName> BonesToDeform;
 						bWarningFound = GetAndValidateReshapeBonesToDeform(
-							BonesToDeform, TypedMorphNode->BonesToDeform, SkeletalMeshesToDeform, TypedMorphNode, TypedMorphNode->SelectionMethod, GenerationContext);
-
-						for (const FName BoneName : BonesToDeform)
-						{
-							Result->BonesToDeform.Add(GenerationContext.CompilationContext->GetBoneUnique(BoneName));
-						}
+							Result->BonesToDeform, TypedMorphNode->BonesToDeform, SkeletalMeshesToDeform, TypedMorphNode, TypedMorphNode->SelectionMethod, GenerationContext);
 					}
 
 					if (TypedMorphNode->bReshapePhysicsVolumes)
 					{
-						TArray<FName> PhysicsToDeform;
-
-						const EBoneDeformSelectionMethod SelectionMethod = TypedMorphNode->PhysicsSelectionMethod;
 						bWarningFound = bWarningFound || GetAndValidateReshapePhysicsToDeform(
-							PhysicsToDeform, 
-							TypedMorphNode->PhysicsBodiesToDeform, SkeletalMeshesToDeform, SelectionMethod, 
+							Result->PhysicsToDeform, 
+							TypedMorphNode->PhysicsBodiesToDeform, 
+							SkeletalMeshesToDeform,
+							TypedMorphNode->PhysicsSelectionMethod,
 							TypedMorphNode, GenerationContext);
-	
-						for (const FName& PhysicsBoneName : PhysicsToDeform)
-						{
-							Result->PhysicsToDeform.Add(GenerationContext.CompilationContext->GetBoneUnique(PhysicsBoneName));
-						}
 					}
 						
 					if (bWarningFound)
@@ -4278,29 +4238,19 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			bool bWarningFound = false;
 			if (TypedNodeReshape->bReshapeSkeleton)
 			{
-				TArray<FName> BonesToDeform;
 				bWarningFound = GetAndValidateReshapeBonesToDeform(
-					BonesToDeform, TypedNodeReshape->BonesToDeform, SkeletalMeshesToDeform, TypedNodeReshape, TypedNodeReshape->SelectionMethod, GenerationContext);
-				
-				for (const FName& BoneName : BonesToDeform)
-				{
-					MeshNode->BonesToDeform.Add(GenerationContext.CompilationContext->GetBoneUnique(BoneName));
-				}
+					MeshNode->BonesToDeform, TypedNodeReshape->BonesToDeform, SkeletalMeshesToDeform, TypedNodeReshape, TypedNodeReshape->SelectionMethod, GenerationContext);
 			}
 
 			if (TypedNodeReshape->bReshapePhysicsVolumes)
 			{
 				EBoneDeformSelectionMethod SelectionMethod = TypedNodeReshape->PhysicsSelectionMethod;
-				TArray<FName> PhysicsToDeform;
 				bWarningFound = bWarningFound || GetAndValidateReshapePhysicsToDeform(
-					PhysicsToDeform, 
-					TypedNodeReshape->PhysicsBodiesToDeform, SkeletalMeshesToDeform, SelectionMethod, 
+					MeshNode->PhysicsToDeform,
+					TypedNodeReshape->PhysicsBodiesToDeform,
+					SkeletalMeshesToDeform,
+					TypedNodeReshape->PhysicsSelectionMethod,
 					TypedNodeReshape, GenerationContext);
-
-				for (const FName& PhysicsBoneName : PhysicsToDeform)
-				{
-					MeshNode->PhysicsToDeform.Add(GenerationContext.CompilationContext->GetBoneUnique(PhysicsBoneName));
-				}	
 			}
 			
 			if (bWarningFound)

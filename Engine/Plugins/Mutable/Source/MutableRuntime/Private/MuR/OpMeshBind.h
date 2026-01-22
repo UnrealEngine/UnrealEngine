@@ -506,8 +506,8 @@ namespace UE::Mutable::Private
 	}
 
 	inline TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> BindPhysicsBodies( 
-			TArray<const FPhysicsBody*> PhysicsBodies, FShapeMeshTree& ShapeMeshTree, const FMesh* pMesh, 
-			const TArray<FBoneName>& PhysicsToDeform )
+			TArray<const FPhysicsBody*> PhysicsBodies, FShapeMeshTree& ShapeMeshTree, const FMesh& Mesh, const FSkeleton& Skeleton, 
+			const TArray<FName>& PhysicsToDeform )
 	{
 		TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> ReturnValue;
 
@@ -527,7 +527,7 @@ namespace UE::Mutable::Private
 				const int32 NumBodies = PhysicsBodies[PhysicsBodyIndex]->GetBodyCount();
 				for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 				{
-					if (PhysicsToDeform.Contains(Body->GetBodyBoneId(BodyIndex)))
+					if (PhysicsToDeform.Contains(Body->GetBodyBoneName(BodyIndex)))
 					{
 						BodiesToDeformIndices.Add(BodyIndex);
 					}
@@ -593,12 +593,13 @@ namespace UE::Mutable::Private
 
 			for (const int32 B : BodyIndices)
 			{
-				int32 BoneIndex = pMesh->FindBonePose(Body->GetBodyBoneId(B));
+				const int32 BoneIndex = Skeleton.BoneNames.Find(Body->GetBodyBoneName(B));
+				int32 PoseIndex = Mesh.FindBonePoseByBoneIndex(BoneIndex);
 
 				FTransform3f T = FTransform3f::Identity;
-				if (BoneIndex > 0)
+				if (PoseIndex > 0)
 				{
-					pMesh->GetBonePoseTransform(BoneIndex, T);
+					Mesh.GetBonePoseTransform(PoseIndex, T);
 				}
 
 				const int32 SphereCount = Body->GetSphereCount(B);
@@ -1014,7 +1015,7 @@ namespace UE::Mutable::Private
 
 
 	inline TTuple<TArray<FReshapePointBindingData>, TArray<int32>> BindPose(
-			const FMesh* Mesh, FShapeMeshTree& ShapeMeshTree, const TArray<FBoneName>& BonesToDeform )
+			const FMesh& Mesh, const FSkeleton& Skeleton, FShapeMeshTree& ShapeMeshTree, const TArray<FName>& BonesToDeform )
 	{
 		UE::Geometry::FAxisAlignedBox3d ShapeAABBox = ShapeMeshTree.GetBoundingBox();
 
@@ -1027,27 +1028,27 @@ namespace UE::Mutable::Private
 		TArray<FReshapePointBindingData>& SkeletonBindDataArray = ReturnValue.Get<0>();
 		TArray<int32>& BoneIndices = ReturnValue.Get<1>();
 
-		const int32 BoneCount = Mesh->GetBonePoseCount();
+		const int32 BoneCount = Mesh.GetBonePoseCount();
 		SkeletonBindDataArray.Reserve(BoneCount);
 		BoneIndices.Reserve(BoneCount);
 
 		for (int32 BoneIndex = 0; BoneIndex < BoneCount; ++BoneIndex)
 		{
-			const EBoneUsageFlags BoneUsageFlags = Mesh->BonePoses[BoneIndex].BoneUsageFlags;
+			const EBoneUsageFlags BoneUsageFlags = Mesh.BonePoses[BoneIndex].BoneUsageFlags;
 
 			if (EnumHasAnyFlags(BoneUsageFlags, EBoneUsageFlags::Root))
 			{
 				continue;
 			}
 
-			if (!BonesToDeform.Contains(Mesh->BonePoses[BoneIndex].BoneId))
+			if (!BonesToDeform.Contains(Skeleton.BoneNames[Mesh.BonePoses[BoneIndex].BoneId.Index]))
 			{
 				continue;
 			}
 
 			FReshapeVertexBindingData BindData;
 			constexpr float MaskWeight = 1.0f;
-			BindReshapePoint(ShapeMeshTree, Mesh->BonePoses[BoneIndex].BoneTransform.GetLocation(), FVector3f::ZAxisVector, MaskWeight, BindData, BindValidityTolerance);
+			BindReshapePoint(ShapeMeshTree, Mesh.BonePoses[BoneIndex].BoneTransform.GetLocation(), FVector3f::ZAxisVector, MaskWeight, BindData, BindValidityTolerance);
 
 			// Only add binding if there is a chance of the bone moving.
 			if (BindData.Weight > UE_SMALL_NUMBER && BindData.IsValidBinding())
@@ -1089,7 +1090,7 @@ namespace UE::Mutable::Private
 		check(Masks.MaskWeight == 0 ||
 			FMath::CountLeadingZeros(Masks.MaskWeight) + FMath::CountTrailingZeros(Masks.MaskWeight) == 32 - 8);
 		
-		// No overlaped channels.
+		// No overlapped channels.
 		check((Masks.ClusterId & Masks.MaskWeight) == 0);
 
 		return Masks;
@@ -1101,7 +1102,7 @@ namespace UE::Mutable::Private
     inline void MeshBindShapeReshape(
 			FMesh* Result,
 			const FMesh* BaseMesh, const FMesh* ShapeMesh, 
-			const TArray<FBoneName>& BonesToDeform, const TArray<FBoneName>& PhysicsToDeform,
+			const TArray<FName>& BonesToDeform, const TArray<FName>& PhysicsToDeform,
 			EMeshBindShapeFlags BindFlags, FMeshBindColorChannelUsages ColorChannelUsages,
 			bool& bOutSuccess)
     {
@@ -1123,7 +1124,7 @@ namespace UE::Mutable::Private
 
 		const FMeshBindColorChannelUsageMasks ColorUsagesMasks = MakeColorChannelUsageMasks(ColorChannelUsages);
 
-		// Early out if nothing will be modified and the vertices discarted. return null in this
+		// Early out if nothing will be modified and the vertices discarded. return null in this
 		// case indicating nothing has modified so the Base Mesh can be reused.
 		const bool bSkeletonModification = BaseMesh->GetSkeleton() && bReshapeSkeleton;
 		const bool bPhysicsModification = (BaseMesh->GetPhysicsBody() || BaseMesh->AdditionalPhysicsBodies.Num()) && bReshapePhysics;
@@ -1243,12 +1244,12 @@ namespace UE::Mutable::Private
 
 		// Bind the skeleton bones
 		// \TODO: Build bind data only for actually modified bones?
-		if (bReshapeSkeleton && BonesToDeform.Num())
+		if (bReshapeSkeleton && BonesToDeform.Num() && Result->GetSkeleton())
 		{
 			MUTABLE_CPUPROFILER_SCOPE(BindSkeleton);
 
 			TTuple<TArray<FReshapePointBindingData>, TArray<int32>> SkeletonBindingData = 
-					BindPose(Result, ShapeMeshTree, BonesToDeform);
+					BindPose(*Result, *Result->GetSkeleton(), ShapeMeshTree, BonesToDeform);
 			const TArray<FReshapePointBindingData>& SkeletonBindDataArray = SkeletonBindingData.Get<0>();
 			const TArray<int32>& BoneIndices = SkeletonBindingData.Get<1>();
 
@@ -1279,12 +1280,12 @@ namespace UE::Mutable::Private
 		}
 
 		const FPhysicsBody* ResultPhysicsBody = Result->PhysicsBody.Get();
-		if (bReshapePhysics && (ResultPhysicsBody || Result->AdditionalPhysicsBodies.Num()) && PhysicsToDeform.Num())
+		if (bReshapePhysics && Result->GetSkeleton() && (ResultPhysicsBody || Result->AdditionalPhysicsBodies.Num()) && PhysicsToDeform.Num())
 		{
 			MUTABLE_CPUPROFILER_SCOPE(BindPhysicsBody);
 
-			// Gather bodies respecting order, firts main physics body then additional bodies.
-			// Null entries are need to be able to mantin that order.  
+			// Gather bodies respecting order, first main physics body then additional bodies.
+			// Null entries are need to be able to maintain that order.  
 			TArray<const FPhysicsBody*> PhysicsBodiesToBind;
 			{
 				PhysicsBodiesToBind.Reserve(Result->AdditionalPhysicsBodies.Num() + 1);
@@ -1297,7 +1298,7 @@ namespace UE::Mutable::Private
 			}
 
 			TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> PhysicsBindingData = 
-					BindPhysicsBodies(PhysicsBodiesToBind, ShapeMeshTree, Result, PhysicsToDeform);
+					BindPhysicsBodies(PhysicsBodiesToBind, ShapeMeshTree, *Result, *Result->GetSkeleton(), PhysicsToDeform);
 
 			const TArray<FReshapePointBindingData>& PhysicsBindDataArray = PhysicsBindingData.Get<0>();
 			const TArray<int32>& DeformedBodyIndices = PhysicsBindingData.Get<1>();

@@ -20,7 +20,7 @@ class NodeModifierMeshTransformWithBone : public NodeModifier
 public:
 
 	/* */
-	FBoneName BoneName;
+	FName BoneName = NAME_None;
 	float ThresholdFactor;
 
 	/** */

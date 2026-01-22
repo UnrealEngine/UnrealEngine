@@ -2664,31 +2664,6 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				{
 					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddExtensionDataArgs>(OperationAddress).ExtensionDataName;
 				}
-				else if (OperationType == UE::Mutable::Private::EOpType::ME_BINDSHAPE)
-				{
-					UE::Mutable::Private::OP::MeshBindShapeArgs Arguments = InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshBindShapeArgs>(OperationAddress);
-					const uint8_t* Data = InProgram.GetOpArgsPointer(OperationAddress);
-
-					// Bones are stored after the args
-					Data += sizeof(Arguments);
-
-					// Iterate over the bones and check if they point to the same index on the string constants array
-					int32 NumBones;
-					FMemory::Memcpy(&NumBones, Data, sizeof(int32)); 
-					Data += sizeof(int32);
-				
-					for (int32 Bone = 0; Bone < NumBones; ++Bone)
-					{
-						// Exit once we know that the data is pointing to the index provided
-						if (*Data == IndexOnConstantsArray)
-						{
-							bResourceLocated = true;
-							continue;
-						}
-						
-						Data += sizeof(int32);
-					}
-				}
 				else if (OperationType == UE::Mutable::Private::EOpType::ME_ADDMETADATA)
 				{
 					 const uint8* OpData = InProgram.GetOpArgsPointer(OperationAddress);
@@ -2830,10 +2805,6 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				if (OperationType == UE::Mutable::Private::EOpType::ME_CONSTANT)
 				{
 					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshConstantArgs>(OperationAddress).Skeleton;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::ME_SETSKELETON)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshSetSkeletonArgs>(OperationAddress).Skeleton;
 				}
 				break;
 			}
