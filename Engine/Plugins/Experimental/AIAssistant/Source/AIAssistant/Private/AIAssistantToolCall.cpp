@@ -332,7 +332,7 @@ FObjectFunctionToolCall::FToolCallResult FObjectFunctionToolCall::Execute(
 	}
 
 	// When we exit, we need to manually destroy each property in the frame memory.
-	ON_SCOPE_EXIT -> void
+	ON_SCOPE_EXIT
 	{
 		// Invoke will destroy locals, but caller owns parameters. This should also 
 		// destroy the result parameter.

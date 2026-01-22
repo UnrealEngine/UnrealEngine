@@ -116,7 +116,7 @@ namespace FJsonSchemaMetadataPropertyDefaults
 			
 			ScriptStruct->InitializeStruct(StructMemory);
 			
-			ON_SCOPE_EXIT -> void
+			ON_SCOPE_EXIT
 			{
 				ScriptStruct->DestroyStruct(StructMemory);
 			};

@@ -314,25 +314,28 @@ LAUNCH_API void LaunchWindowsShutdown()
 
 int32 WINAPI WinMain(_In_ HINSTANCE hInInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ char* pCmdLine, _In_ int32 nCmdShow)
 {
+	int32 Result;
+	{
 #if USING_INSTRUMENTATION
 
-	if (!UE::Sanitizer::RaceDetector::Initialize())
-	{
-		return 1;
-	}
-
-	ON_SCOPE_EXIT
-	{
-		if (!UE::Sanitizer::RaceDetector::Shutdown())
+		if (!UE::Sanitizer::RaceDetector::Initialize())
 		{
 			return 1;
 		}
-	};
+
+		ON_SCOPE_EXIT
+		{
+			if (!UE::Sanitizer::RaceDetector::Shutdown())
+			{
+				Result = 1;
+			}
+		};
 
 #endif
 
-	int32 Result = LaunchWindowsStartup(hInInstance, hPrevInstance, pCmdLine, nCmdShow, nullptr);
-	LaunchWindowsShutdown();
+		Result = LaunchWindowsStartup(hInInstance, hPrevInstance, pCmdLine, nCmdShow, nullptr);
+		LaunchWindowsShutdown();
+	}
 	return Result;
 }
 
