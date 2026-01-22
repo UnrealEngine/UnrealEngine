@@ -67,6 +67,22 @@ CURLSH* FCurlHttpManager::GShareHandle = nullptr;
 
 FCurlHttpManager::FCurlRequestOptions FCurlHttpManager::CurlRequestOptions;
 
+extern TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests;
+
+TAutoConsoleVariable<int32> CVarHttpCurlMaxTotalConnections(
+	TEXT("HTTP.Curl.MaxTotalConnections"),
+	UE_HTTP_CURL_DEFAULT_MAX_TOTAL_CONNECTIONS,
+	TEXT("The max number of total http connections"),
+	ECVF_SaveForNextBoot
+);
+
+TAutoConsoleVariable<int32> CVarHttpCurlMaxIdleConnections(
+	TEXT("HTTP.Curl.MaxIdleConnections"),
+	UE_HTTP_CURL_DEFAULT_MAX_IDLE_CONNECTIONS,
+	TEXT("The max number of idle http connections"),
+	ECVF_SaveForNextBoot
+);
+
 TAutoConsoleVariable<bool> CVarHttpCurlReuseConnectionEnabled(
 	TEXT("http.CurlReuseConnectionEnabled"),
 	UE_HTTP_CURL_REUSE_CONNECTION_ENABLED_BY_DEFAULT,
@@ -155,29 +171,45 @@ void FCurlHttpManager::InitCurl()
 			UE_LOG(LogInit, Fatal, TEXT("Could not initialize create libcurl multi handle! HTTP transfers will not function properly."));
 		}
 
+#if !WITH_CURL_XCURL
 		int32 MaxTotalConnections = 0;
+		// Support of customization by game settings
 		if (GConfig->GetInt(TEXT("HTTP.Curl"), TEXT("MaxTotalConnections"), MaxTotalConnections, GEngineIni) && MaxTotalConnections > 0)
 		{
-			const CURLMcode SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAX_TOTAL_CONNECTIONS, static_cast<long>(MaxTotalConnections));
-			if (SetOptResult != CURLM_OK)
-			{
-				UE_LOG(LogInit, Warning, TEXT("Failed to set libcurl max total connections options (%d), error %d ('%s')"),
-					MaxTotalConnections, static_cast<int32>(SetOptResult), StringCast<TCHAR>(curl_multi_strerror(SetOptResult)).Get());
-			}
+			// If CVarHttpCurlMaxTotalConnections was set by ECVF_SetByHotfix through ECVF_SaveForNextBoot, this call will be an none operation
+			CVarHttpCurlMaxTotalConnections.AsVariable()->Set(MaxTotalConnections, ECVF_SetByGameSetting);
 		}
 
-		int32 MaxConnects = 0;
-		if (GConfig->GetInt(TEXT("HTTP.Curl"), TEXT("MaxConnects"), MaxConnects, GEngineIni) && MaxConnects >= 0)
+		CURLMcode SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAX_TOTAL_CONNECTIONS, static_cast<long>(CVarHttpCurlMaxTotalConnections.GetValueOnAnyThread()));
+		if (SetOptResult != CURLM_OK)
 		{
-			const CURLMcode SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAXCONNECTS, static_cast<long>(MaxConnects));
-			if (SetOptResult != CURLM_OK)
-			{
-				UE_LOG(LogInit, Warning, TEXT("Failed to set libcurl max connects options (%d), error %d ('%s')"),
-					MaxConnects, static_cast<int32>(SetOptResult), StringCast<TCHAR>(curl_multi_strerror(SetOptResult)).Get());
-			}
+			UE_LOG(LogInit, Warning, TEXT("Failed to set libcurl max total connections options (%d), error %d ('%s')"),
+				CVarHttpCurlMaxTotalConnections.GetValueOnAnyThread(), static_cast<int32>(SetOptResult), StringCast<TCHAR>(curl_multi_strerror(SetOptResult)).Get());
 		}
 
-#if !WITH_CURL_XCURL
+		// Support of customization by game settings
+		bool bCurlReuseConnectionEnabled = true;
+		if (GConfig->GetBool(TEXT("http"), TEXT("CurlReuseConnectionEnabled"), bCurlReuseConnectionEnabled, GEngineIni))
+		{
+			// If CVarHttpCurlReuseConnectionEnabled was set by ECVF_SetByHotfix through ECVF_SaveForNextBoot, this call will be an none operation
+			CVarHttpCurlReuseConnectionEnabled.AsVariable()->Set(bCurlReuseConnectionEnabled, ECVF_SetByGameSetting);
+		}
+
+		// Support of customization by game settings
+		int32 MaxIdleConnections = 0;
+		if (GConfig->GetInt(TEXT("HTTP.Curl"), TEXT("MaxConnects"), MaxIdleConnections, GEngineIni) && MaxIdleConnections >= 0)
+		{
+			// If CVarHttpCurlMaxIdleConnections was set by ECVF_SetByHotfix through ECVF_SaveForNextBoot, this call will be an none operation
+			CVarHttpCurlMaxIdleConnections.AsVariable()->Set(MaxIdleConnections, ECVF_SetByGameSetting);
+		}
+
+		SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAXCONNECTS, static_cast<long>(CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread() ? CVarHttpCurlMaxIdleConnections.GetValueOnAnyThread() : 0));
+		if (SetOptResult != CURLM_OK)
+		{
+			UE_LOG(LogInit, Warning, TEXT("Failed to set libcurl max connects options (%d), error %d ('%s')"),
+				CVarHttpCurlMaxIdleConnections.GetValueOnAnyThread(), static_cast<int32>(SetOptResult), StringCast<TCHAR>(curl_multi_strerror(SetOptResult)).Get());
+		}
+
 		GShareHandle = curl_share_init();
 		if (NULL != GShareHandle)
 		{
@@ -189,7 +221,7 @@ void FCurlHttpManager::InitCurl()
 		{
 			UE_LOG(LogInit, Fatal, TEXT("Could not initialize libcurl share handle!"));
 		}
-#endif
+#endif // !WITH_CURL_XCURL
 	}
 	else
 	{

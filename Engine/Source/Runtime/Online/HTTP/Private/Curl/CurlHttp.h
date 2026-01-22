@@ -258,6 +258,8 @@ private:
 	void SetupOptionUnixSocketPath();
 	void SetupOptionHttpVersion();
 
+	void LogCurlErrors();
+
 private:
 
 	/** Pointer to an easy handle specific to this request */

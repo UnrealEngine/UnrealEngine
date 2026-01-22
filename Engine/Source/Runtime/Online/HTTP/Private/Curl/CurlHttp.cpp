@@ -1241,27 +1241,7 @@ void FCurlHttpRequest::FinishRequest()
 	bool bSucceeded = Response.IsValid() && Response->bSucceeded;
 	if (!bSucceeded)
 	{
-		if (CurlAddToMultiResult != CURLM_OK)
-		{
-			UE_LOG(LogHttp, Warning, TEXT("%p: request failed, libcurl multi error: %d (%s)"), this, (int32)CurlAddToMultiResult, ANSI_TO_TCHAR(curl_multi_strerror(CurlAddToMultiResult)));
-		}
-		else if (CurlCompletionResult != CURLE_OK)
-		{
-			UE_LOG(LogHttp, Warning, TEXT("%p: request failed, libcurl error: %d (%s)"), this, (int32)CurlCompletionResult, ANSI_TO_TCHAR(curl_easy_strerror(CurlCompletionResult)));
-		}
-
-		const bool bAborted = (bCanceled || bTimedOut || bActivityTimedOut);
-		if (!bAborted)
-		{
-			const FScopeLock CacheLock(&InfoMessageCacheCriticalSection);
-			for (int32 i = 0; i < InfoMessageCache.Num(); ++i)
-			{
-				if (InfoMessageCache[(LeastRecentlyCachedInfoMessageIndex + i) % InfoMessageCache.Num()].Len() > 0)
-				{
-					UE_LOG(LogHttp, Warning, TEXT("%p: libcurl info message cache %d (%s)"), this, (LeastRecentlyCachedInfoMessageIndex + i) % InfoMessageCache.Num(), *(InfoMessageCache[(LeastRecentlyCachedInfoMessageIndex + i) % NumberOfInfoMessagesToCache]));
-				}
-			}
-		}
+		LogCurlErrors();
 
 		if (bCurlRequestCompleted)
 		{
@@ -1285,6 +1265,32 @@ void FCurlHttpRequest::FinishRequest()
 	}
 
 	OnFinishRequest(bSucceeded);
+}
+
+void FCurlHttpRequest::LogCurlErrors()
+{
+	if (CurlAddToMultiResult != CURLM_OK)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("%p: request failed, libcurl multi error: %d (%s)"), this, (int32)CurlAddToMultiResult, ANSI_TO_TCHAR(curl_multi_strerror(CurlAddToMultiResult)));
+	}
+	else if (CurlCompletionResult != CURLE_OK)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("%p: request failed, libcurl error: %d (%s)"), this, (int32)CurlCompletionResult, ANSI_TO_TCHAR(curl_easy_strerror(CurlCompletionResult)));
+	}
+
+	const bool bAborted = (bCanceled || bTimedOut || bActivityTimedOut);
+	if (!bAborted)
+	{
+		const FScopeLock CacheLock(&InfoMessageCacheCriticalSection);
+		for (int32 i = 0; i < InfoMessageCache.Num(); ++i)
+		{
+			int RelativeIndex = (LeastRecentlyCachedInfoMessageIndex + i) % InfoMessageCache.Num();
+			if (!InfoMessageCache[RelativeIndex].IsEmpty())
+			{
+				UE_LOG(LogHttp, Warning, TEXT("%p: libcurl info message cache %d (%s)"), this, RelativeIndex, *(InfoMessageCache[RelativeIndex]));
+			}
+		}
+	}
 }
 
 void FCurlHttpRequest::CleanupRequest()

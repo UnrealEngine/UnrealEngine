@@ -31,7 +31,7 @@ public class HTTP : ModuleRules
 	{
 		get
 		{
-			return bPlatformSupportsLibCurl || bPlatformSupportsXCurl;
+			return true;
 		}
 	}
 
@@ -53,7 +53,26 @@ public class HTTP : ModuleRules
 		} 
 	}
 
-	protected virtual int DefaultMaxConcurrentRequests { get { return 256; } }
+	protected virtual int CurlDefaultMaxTotalConnections { get { return 256; } }
+	protected virtual int CurlDefaultMaxIdleConnections { get { return 5; } } // Default value of CURLMOPT_MAXCONNECTS is 5
+
+	protected virtual int DefaultMaxConcurrentRequests
+	{
+		get
+		{
+			if (bPlatformSupportsLibCurl)
+			{
+				if (CurlDefaultMaxTotalConnections <= CurlDefaultMaxIdleConnections)
+				{
+					throw new BuildException($"CurlDefaultMaxTotalConnections {CurlDefaultMaxTotalConnections} must be greater than CurlDefaultMaxIdleConnections {CurlDefaultMaxIdleConnections}");
+				}
+
+				return CurlDefaultMaxTotalConnections - CurlDefaultMaxIdleConnections; // Means max active connections
+			}
+
+			return 256;
+		}
+	}
 
 	private bool bPlatformSupportsCurl { get { return bPlatformSupportsLibCurl || bPlatformSupportsXCurl; } }
 
@@ -165,6 +184,8 @@ public class HTTP : ModuleRules
 		}
 
 		PrivateDefinitions.Add("UE_HTTP_DEFAULT_MAX_CONCURRENT_REQUESTS=" + DefaultMaxConcurrentRequests);
+		PrivateDefinitions.Add("UE_HTTP_CURL_DEFAULT_MAX_TOTAL_CONNECTIONS=" + CurlDefaultMaxTotalConnections);
+		PrivateDefinitions.Add("UE_HTTP_CURL_DEFAULT_MAX_IDLE_CONNECTIONS=" + CurlDefaultMaxIdleConnections);
 
 		float PlatformConnectionTimeoutMaxDeviation = 0.5f;
 		if (bPlatformSupportsXCurl)

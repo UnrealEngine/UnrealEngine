@@ -533,6 +533,9 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process https request", HTT
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process multiple https requests", HTTP_TAG)
 {
+	// Disable possible warnings "GET https ://www.epicgames.com/ waited in queue for 10.10s before starting" when max concurrent connections setting is low
+	DisableWarningsInThisTest();
+
 	TArray<FString> Urls{
 		TEXT("https://www.unrealengine.com/"),
 		TEXT("https://www.epicgames.com/"),
