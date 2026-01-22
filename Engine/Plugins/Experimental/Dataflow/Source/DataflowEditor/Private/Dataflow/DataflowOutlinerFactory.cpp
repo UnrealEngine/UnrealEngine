@@ -249,7 +249,7 @@ void UDataflowObjectFactory::RegisterVisibilityQueries(UE::Editor::DataStorage::
 					});
 				}
 			})
-		.Where(TColumn<FDataflowSceneObjectTag>() && TColumn<FTypedElementSyncBackToWorldTag>())
+		.Where(TColumn<FDataflowSceneObjectTag>() && TColumn<FVisibilityChangedTag>())
 		.Compile()
 	);
 
@@ -269,7 +269,7 @@ void UDataflowObjectFactory::RegisterVisibilityQueries(UE::Editor::DataStorage::
 					});
 				}
 			})
-		.Where(TColumn<FDataflowSceneStructTag>() && TColumn<FTypedElementSyncBackToWorldTag>())
+		.Where(TColumn<FDataflowSceneStructTag>() && TColumn<FVisibilityChangedTag>())
 		.Compile()
 	);
 }

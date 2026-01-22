@@ -329,7 +329,7 @@ void STedsVisibilityWidget::CommitVisibility(UE::Editor::DataStorage::ICoreProvi
 	{
 		VisibileInEditorColumn->bIsVisibleInEditor = bVisible;
 	}
-	DataStorage.AddColumn<FTypedElementSyncBackToWorldTag>(Row);
+	DataStorage.AddColumn<FVisibilityChangedTag>(Row);
 }
 
 void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row,

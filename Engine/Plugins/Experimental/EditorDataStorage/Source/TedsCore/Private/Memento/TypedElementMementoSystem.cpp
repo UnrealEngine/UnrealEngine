@@ -100,6 +100,11 @@ namespace UE::Editor::DataStorage
 					{
 						ColumnType.CopyScriptStruct(Destination, Source);
 					});
+				
+				if (const UScriptStruct* Tag = Translator->GetColumnToAddOnRestore())
+				{
+					DataStorage.AddColumn(TargetRow, Tag);
+				}
 
 				UE_LOG(LogEditorDataStorage, VeryVerbose, 
 					TEXT("Memento->Column: %llu -> %llu"), MementoRow, TargetRow);

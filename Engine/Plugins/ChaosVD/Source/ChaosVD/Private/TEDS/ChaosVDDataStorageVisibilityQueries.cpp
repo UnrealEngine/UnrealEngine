@@ -116,7 +116,7 @@ void UChaosVDDataStorageVisibilityQueries::RegisterVisibilityColumnToParticleQue
 				}
 			})
 		.Where()
-			.All<FChaosVDObjectDataTag, FTypedElementSyncBackToWorldTag>()
+			.All<FChaosVDObjectDataTag, FVisibilityChangedTag>()
 		.Compile()
 	);
 }

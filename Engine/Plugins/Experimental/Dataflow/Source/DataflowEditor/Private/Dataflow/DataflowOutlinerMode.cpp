@@ -83,9 +83,11 @@ namespace UE::Dataflow::Private
 				ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 				if (TEDSItem->IsValid() && Storage)
 				{
-					if(FVisibleInEditorColumn* VisibilityColumn = Storage->GetColumn<FVisibleInEditorColumn>(TEDSItem->GetRowHandle()))
+					RowHandle Row = TEDSItem->GetRowHandle();
+					if(FVisibleInEditorColumn* VisibilityColumn = Storage->GetColumn<FVisibleInEditorColumn>(Row))
 					{
 						VisibilityColumn->bIsVisibleInEditor = bIsVisible;
+						Storage->AddColumn<FVisibilityChangedTag>(Row);
 					}
 				}
 			}
