@@ -9286,7 +9286,10 @@ void UMaterialExpressionQualitySwitch::GatherSubstrateMaterialInfo(FSubstrateMat
 	}
 	for (int i = 0; i < EMaterialQualityLevel::Num; ++i)
 	{
-		Inputs[i].GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Inputs[i].OutputIndex);
+		if (Inputs[i].GetTracedInput().Expression)
+		{
+			Inputs[i].GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Inputs[i].OutputIndex);
+		}
 	}
 }
 
