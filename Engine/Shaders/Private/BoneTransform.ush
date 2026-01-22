@@ -18,6 +18,13 @@ struct FBoneTransformWithScale
 	float3 Scale;
 };
 
+struct FBoneTransformWithUniformScale
+{
+	FQuat  Rotation;
+	float3 Location;
+	float  Scale;
+};
+
 ////
 
 FBoneTransform MakeBoneTransform(FQuat Rotation, float3 Location)
@@ -51,6 +58,14 @@ FBoneTransform InvertBoneTransform(FBoneTransform Transform)
 }
 
 FBoneTransform RemoveBoneTransformScale(FBoneTransformWithScale Transform)
+{
+	FBoneTransform Result;
+	Result.Location = Transform.Location;
+	Result.Rotation = QuatNormalize(Transform.Rotation);
+	return Result;
+}
+
+FBoneTransform RemoveBoneTransformUniformScale(FBoneTransformWithUniformScale Transform)
 {
 	FBoneTransform Result;
 	Result.Location = Transform.Location;
@@ -122,6 +137,56 @@ float4x4 MatrixFromBoneTransformWithScale(FBoneTransformWithScale Transform)
 FBoneTransformWithScale BlendBoneTransformsWithScale(FBoneTransformWithScale Atom1, FBoneTransformWithScale Atom2, float Alpha)
 {
 	FBoneTransformWithScale Blended;
+	Blended.Location = lerp(Atom1.Location, Atom2.Location, Alpha);
+	Blended.Rotation = QuatSlerpApproximate(Atom1.Rotation, Atom2.Rotation, Alpha);
+	Blended.Scale    = lerp(Atom1.Scale, Atom2.Scale, Alpha);
+	return Blended;
+}
+
+////
+
+FBoneTransformWithUniformScale MakeBoneTransformWithUniformScale(FQuat Rotation, float3 Location, float Scale)
+{
+	FBoneTransformWithUniformScale Transform;
+	Transform.Rotation = Rotation;
+	Transform.Location = Location;
+	Transform.Scale = Scale;
+	return Transform;
+}
+
+FBoneTransformWithUniformScale MakeBoneTransformWithUniformScaleIdentity()
+{
+	return MakeBoneTransformWithUniformScale(QuatIdentity(), float3(0.0f, 0.0f, 0.0f), 1.0);
+}
+
+FBoneTransformWithUniformScale MultiplyBoneTransformWithUniformScale(FBoneTransformWithUniformScale Atom1, FBoneTransformWithUniformScale Atom2)
+{
+	// NOTE: Assumes no negative scale! Otherwise should multiply using matrices
+	FQuat Rotation	= QuatMultiply(Atom2.Rotation, Atom1.Rotation);
+	float3 Location	= QuatRotateVector(Atom2.Rotation, Atom2.Scale * Atom1.Location) + Atom2.Location;
+	float Scale = Atom1.Scale * Atom2.Scale;
+	return MakeBoneTransformWithUniformScale(Rotation, Location, Scale);
+}
+
+float4x4 MatrixFromBoneTransformWithUniformScale(FBoneTransformWithUniformScale Transform)
+{
+	float3x3 RotationMatrix = QuatToMatrix(Transform.Rotation);
+
+	RotationMatrix[0] *= Transform.Scale;
+	RotationMatrix[1] *= Transform.Scale;
+	RotationMatrix[2] *= Transform.Scale;
+
+	float4x4 OutMatrix;
+	OutMatrix[0] = float4(RotationMatrix[0], 0.0);
+	OutMatrix[1] = float4(RotationMatrix[1], 0.0);
+	OutMatrix[2] = float4(RotationMatrix[2], 0.0);
+	OutMatrix[3] = float4(Transform.Location, 1.0);
+	return OutMatrix;
+}
+
+FBoneTransformWithUniformScale BlendBoneTransformsWithUniformScale(FBoneTransformWithUniformScale Atom1, FBoneTransformWithUniformScale Atom2, float Alpha)
+{
+	FBoneTransformWithUniformScale Blended;
 	Blended.Location = lerp(Atom1.Location, Atom2.Location, Alpha);
 	Blended.Rotation = QuatSlerpApproximate(Atom1.Rotation, Atom2.Rotation, Alpha);
 	Blended.Scale    = lerp(Atom1.Scale, Atom2.Scale, Alpha);

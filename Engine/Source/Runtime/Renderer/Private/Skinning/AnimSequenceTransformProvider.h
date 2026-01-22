@@ -69,7 +69,7 @@ private:
 		{
 			SetRotation(Xfm.GetRotation());
 			SetTranslation(Xfm.GetTranslation());
-			SetScale(Xfm.GetScale3D());
+			SetScale(Xfm.GetScale3D().X);
 		}
 
 		void SetRotation(FQuat4f Q)
@@ -87,16 +87,14 @@ private:
 			Translation[2] = P.Z;
 		}
 
-		void SetScale(FVector3f S)
+		void SetScale(float S)
 		{
-			Scale[0] = S.X;
-			Scale[1] = S.Y;
-			Scale[2] = S.Z;
+			Scale = S;
 		}
 
 		float Rotation[4];
 		float Translation[3];
-		float Scale[3];
+		float Scale;
 	};
 
 	using FSequenceRegistryKey = const UAnimSequence*;

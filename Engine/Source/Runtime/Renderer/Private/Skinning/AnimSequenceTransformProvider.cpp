@@ -57,7 +57,7 @@ static TAutoConsoleVariable<float> CVarAnimSequenceTransformProviderTimeScale(
 
 static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderGPU(
 	TEXT("r.AnimSequenceTransformProvider.GPU"),
-	false,
+	true,
 	TEXT(""),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
@@ -422,9 +422,11 @@ void FAnimSequenceTransformProvider::BuildBoneRetargetingTables(
 					FQuat DeltaRotation = RetargetedAnimRefTransform.GetRotation().Inverse() * MeshRefTransform.GetRotation();
 					DeltaRotation.Normalize();
 
+					const float ReciprocalScale = FMath::Abs(RetargetedAnimRefTransform.GetScale3D().X) < UE_SMALL_NUMBER ? 0.0f : RetargetedAnimRefTransform.GetScale3D().X;
+
 					Transform.SetRotation(FQuat4f(DeltaRotation));
 					Transform.SetTranslation(FVector3f(MeshRefTransform.GetTranslation() - RetargetedAnimRefTransform.GetTranslation()));
-					Transform.SetScale3D(FVector3f(MeshRefTransform.GetScale3D() * FTransform::GetSafeScaleReciprocal(RetargetedAnimRefTransform.GetScale3D())));
+					Transform.SetScale3D(FVector3f(MeshRefTransform.GetScale3D().X * ReciprocalScale));
 				}
 				break;
 				case EBoneTranslationRetargetingMode::OrientAndScale:
@@ -1231,13 +1233,11 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 						RefPoseSlot.Rotation[2] = Q0.Z;
 						RefPoseSlot.Rotation[3] = Q0.W;
 
-						// Pack Q1 into Translation + Scale[0]
+						// Pack Q1 into Translation + Scale
 						RefPoseSlot.Translation[0] = Q1.X;
 						RefPoseSlot.Translation[1] = Q1.Y;
 						RefPoseSlot.Translation[2] = Q1.Z;
-						RefPoseSlot.Scale[0] = Q1.W;
-						RefPoseSlot.Scale[1] = 0.0f;
-						RefPoseSlot.Scale[2] = 0.0f;
+						RefPoseSlot.Scale          = Q1.W;
 					}
 				}
 			}
@@ -1624,20 +1624,20 @@ void FAnimSequenceTransformProvider::ProvideCPUTransforms(FSkinningTransformProv
 						break;
 						case EBoneTranslationRetargetingMode::AnimationScaled:
 						{
-							MeshLocalTransform.ScaleTranslation(RetargetTransform.GetScale3D());
+							MeshLocalTransform.ScaleTranslation(RetargetTransform.GetScale3D().X);
 						}
 						break;
 						case EBoneTranslationRetargetingMode::AnimationRelative:
 						{
 							MeshLocalTransform.SetRotation(MeshLocalTransform.GetRotation() * RetargetTransform.GetRotation());
 							MeshLocalTransform.SetTranslation(MeshLocalTransform.GetTranslation() + RetargetTransform.GetTranslation());
-							MeshLocalTransform.SetScale3D(MeshLocalTransform.GetScale3D() * RetargetTransform.GetScale3D());
+							MeshLocalTransform.SetScale3D(FVector3f(MeshLocalTransform.GetScale3D().X * RetargetTransform.GetScale3D().X));
 							MeshLocalTransform.NormalizeRotation();
 						}
 						break;
 						case EBoneTranslationRetargetingMode::OrientAndScale:
 						{
-							MeshLocalTransform.SetTranslation(RetargetTransform.GetRotation().RotateVector(MeshLocalTransform.GetTranslation()) * RetargetTransform.GetScale3D());
+							MeshLocalTransform.SetTranslation(RetargetTransform.GetRotation().RotateVector(MeshLocalTransform.GetTranslation()) * RetargetTransform.GetScale3D().X);
 							break;
 						}
 					}
