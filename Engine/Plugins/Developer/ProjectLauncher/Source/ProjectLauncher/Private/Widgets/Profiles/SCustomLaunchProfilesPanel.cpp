@@ -255,7 +255,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileSelectorWidget()
 			+SHorizontalBox::Slot()
 			.FillWidth(1)
 			.VAlign(VAlign_Center)
-			.Padding(4,2)
+			.Padding(6,2)
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("ProfilesLabel", "Launch Profiles"))
@@ -325,6 +325,104 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorWidget()
 	return SNew(SVerticalBox)
 	.Visibility_Lambda( [this] { return Model->GetSelectedProfile().IsValid() && IsProfileEditorVisible() ? EVisibility::Visible :EVisibility::Collapsed; } )
 
+	// extensions button bar
+	+SVerticalBox::Slot()
+	.AutoHeight()
+	[
+		SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("Brushes.Header"))
+		.Visibility(this, &SCustomLaunchProfilesPanel::GetExtensionsBarVisibility)
+		[
+			SNew(SHorizontalBox)
+
+			// bannel label
+			+SHorizontalBox::Slot()
+			.FillWidth(1)
+			.VAlign(VAlign_Center)
+			.Padding(6,2)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("TasksLabel", "Launch Tasks"))
+			]
+
+			// extensions menu
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			.Padding(4,2)
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+				.ToolTipText(LOCTEXT("ExtensionsToolTip", "Select launcher extensions."))
+				.OnGetMenuContent(PropertyEditor.ToSharedRef(), &SCustomLaunchCustomProfileEditor::MakeExtensionsMenu)
+				.MenuPlacement(MenuPlacement_ComboBoxRight)
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(1,3)
+					[
+						SNew(SImage)
+						.Image(FProjectLauncherStyle::Get().GetBrush("Icons.Plugins"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(1,3)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ExtensionsLabel", "Extensions"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+			]
+
+			// new task button
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			.Padding(4,2)
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "ComboButton")
+				.ButtonStyle(FAppStyle::Get(), "Button")
+				.ToolTipText(LOCTEXT("CommandsToolTip", "Configure the commands to run."))
+				.OnGetMenuContent(PropertyEditor.ToSharedRef(), &SCustomLaunchCustomProfileEditor::MakeCommandsMenu)
+				.MenuPlacement(MenuPlacement_ComboBoxRight)
+				.HasDownArrow(false)
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(1,3)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
+						.ColorAndOpacity(FStyleColors::AccentGreen)
+					]
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(1,3)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("CommandsLabel", "Add Task"))
+					]
+				]
+			]
+		]
+	]
+
+
 	// advanced profile warning banner
 	+SVerticalBox::Slot()
 	.AutoHeight()
@@ -339,90 +437,6 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorWidget()
 		SNew(SScrollBorder, PropertyEditor.ToSharedRef())
 		[
 			PropertyEditor.ToSharedRef()
-		]
-	]
-
-	// extensions button bar
-	+SVerticalBox::Slot()
-	.AutoHeight()
-	[
-		SNew(SBorder)
-		.BorderImage(FAppStyle::GetBrush("Brushes.Header"))
-		.Visibility(this, &SCustomLaunchProfilesPanel::GetExtensionsBarVisibility)
-		[
-			SNew(SHorizontalBox)
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			.Padding(4,4)
-			[
-				SNew(SComboButton)
-				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-				.ToolTipText(LOCTEXT("ExtensionsToolTip", "Select launcher extensions."))
-				.OnGetMenuContent(PropertyEditor.ToSharedRef(), &SCustomLaunchCustomProfileEditor::MakeExtensionsMenu)
-				.MenuPlacement(MenuPlacement_ComboBoxRight)
-				.ButtonContent()
-				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2, 0)
-					[
-						SNew(SImage)
-						.Image(FProjectLauncherStyle::Get().GetBrush("Icons.Plugins"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2, 0)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("ExtensionsLabel", "Extensions"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-				]
-			]
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			.Padding(4,4)
-			[
-				SNew(SComboButton)
-				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-				.ToolTipText(LOCTEXT("CommandsToolTip", "Configure the commands to run."))
-				.OnGetMenuContent(PropertyEditor.ToSharedRef(), &SCustomLaunchCustomProfileEditor::MakeCommandsMenu)
-				.MenuPlacement(MenuPlacement_ComboBoxRight)
-				.ButtonContent()
-				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2, 0)
-					[
-						SNew(SImage)
-						.Image(FProjectLauncherStyle::Get().GetBrush("Icons.Extensions"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2, 0)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("CommandsLabel", "Tasks"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-				]
-			]
-
-			+SHorizontalBox::Slot()
-			.FillWidth(1)
-			[
-				SNew(SSpacer)
-			]
 		]
 	]
 	;
