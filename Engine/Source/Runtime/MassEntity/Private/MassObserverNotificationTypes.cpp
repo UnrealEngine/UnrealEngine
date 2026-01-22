@@ -79,6 +79,8 @@ namespace UE::Mass::ObserverManager
 		// if the creation handle isn't set there are no creation ops we know about
 		if (CreationHandle.IsSet())
 		{
+			UE::TScopeLock ScopeLock(Lock->GetNotificationLock());
+
 			const FBufferedNotification& Notification = Lock->GetCreationNotification(CreationHandle);
 
 			if (const UE::Mass::FEntityCollection* CreatedEntities = Notification.AffectedEntities.TryGet<FEntityCollection>())

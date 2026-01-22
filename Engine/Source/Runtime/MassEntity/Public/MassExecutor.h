@@ -44,10 +44,11 @@ namespace UE::Mass::Executor
 	 *  Triggers tasks executing Processor (and potentially it's children) and returns the task graph event representing 
 	 *  the task (the event will be "completed" once all the processors finish running). 
 	 *  @param OnDoneNotification will be called after all the processors are done, just after flushing the command buffer.
-	 *    Note that OnDoneNotification will be executed on GameThread.
+	 *  @param OnPreCommandFlushNotification will be called after all the processors are done, just before flushing the command buffer.
 	 */
 	MASSENTITY_API FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification
-		, ENamedThreads::Type CurrentThread = ENamedThreads::GameThread);
+		, ENamedThreads::Type CurrentThread = ENamedThreads::GameThread
+		, TFunction<void()> OnPreCommandFlushNotification = TFunction<void()>());
 
 	UE_DEPRECATED(5.6, "lvalue flavor of TriggerParallelTasks has been deprevate. Use the rvalue version.")
 	MASSENTITY_API FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext& ProcessingContext, TFunction<void()> OnDoneNotification

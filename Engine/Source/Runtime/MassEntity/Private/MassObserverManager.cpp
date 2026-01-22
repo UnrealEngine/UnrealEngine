@@ -565,9 +565,9 @@ void FMassObserverManager::RemoveObserverInstance(const UScriptStruct& ElementTy
 
 TSharedRef<FMassObserverManager::FObserverLock> FMassObserverManager::GetOrMakeObserverLock()
 {
-	if (ActiveObserverLock.IsValid())
+	if (TSharedPtr<FMassObserverManager::FObserverLock> SharedActiveLock = ActiveObserverLock.Pin())
 	{
-		return ActiveObserverLock.Pin().ToSharedRef();
+		return SharedActiveLock.ToSharedRef();
 	}
 	else
 	{
