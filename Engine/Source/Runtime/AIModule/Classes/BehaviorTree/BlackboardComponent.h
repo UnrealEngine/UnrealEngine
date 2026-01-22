@@ -250,6 +250,9 @@ protected:
 	/** instanced keys with custom data allocations */
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UBlackboardKeyType>> KeyInstances;
+	
+	/** tracks whether memory used to store values in the blackboard has been fully initialized */
+	bool bBlackboardMemoryInitialized = false;
 
 protected:
 	struct FOnBlackboardChangeNotificationInfo

@@ -126,7 +126,7 @@ bool UBlackboardData::IsValid() const
 			const FBlackboard::FKey KeyID = Parent->InternalGetKeyID(Keys[KeyIndex].EntryName, CheckParentKeys);
 			if (KeyID != FBlackboard::InvalidKey)
 			{
-				UE_LOG(LogBehaviorTree, Warning, TEXT("Blackboard asset (%s) has duplicated key (%s) in parent chain!"),
+				UE_LOG(LogBehaviorTree, Error, TEXT("Blackboard asset (%s) has duplicated key (%s) in parent chain!"),
 					*GetName(), *Keys[KeyIndex].EntryName.ToString());
 
 				return false;
