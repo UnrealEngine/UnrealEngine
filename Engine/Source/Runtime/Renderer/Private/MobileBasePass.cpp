@@ -267,6 +267,15 @@ template bool MobileBasePass::GetShaders<FMobileSingleLayerWaterPolicy>(
 	TShaderRef<TMobileBasePassVSPolicyParamType<FMobileSingleLayerWaterPolicy>>& VertexShader,
 	TShaderRef<TMobileBasePassPSPolicyParamType<FMobileSingleLayerWaterPolicy>>& PixelShader);
 
+// Force instantination for FUniformLightMapPolicy as it's used in a different translation unit
+template bool MobileBasePass::GetShaders<FUniformLightMapPolicy>(
+	const FUniformLightMapPolicy& RESTRICT LightMapPolicy,
+	EMobileLocalLightSetting LocalLightSetting,
+	const FMaterial& MaterialResource,
+	const FVertexFactoryType* VertexFactoryType,
+	TShaderRef<TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>>& VertexShader,
+	TShaderRef<TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>>& PixelShader);
+
 static bool UseSkyReflectionCapture(const FScene* RenderScene)
 {
 	return RenderScene
@@ -746,6 +755,16 @@ template void TMobileBasePassPSPolicyParamType<FMobileSingleLayerWaterPolicy>::G
 	const FMaterialRenderProxy& MaterialRenderProxy,
 	const FMaterial& Material,
 	const TMobileBasePassShaderElementData<FMobileSingleLayerWaterPolicy>& ShaderElementData,
+	FMeshDrawSingleShaderBindings& ShaderBindings) const;
+
+// Force instantination for FUniformLightMapPolicy as it's used in a different translation unit
+template void TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>::GetShaderBindings(
+	const FScene* Scene,
+	const FStaticFeatureLevel FeatureLevel,
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	const FMaterialRenderProxy& MaterialRenderProxy,
+	const FMaterial& Material,
+	const TMobileBasePassShaderElementData<FUniformLightMapPolicy>& ShaderElementData,
 	FMeshDrawSingleShaderBindings& ShaderBindings) const;
 
 
