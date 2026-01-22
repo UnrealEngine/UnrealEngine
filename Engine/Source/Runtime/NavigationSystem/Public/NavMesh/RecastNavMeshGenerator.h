@@ -353,7 +353,12 @@ struct FGeneratedNavigationLink : public FNavigationLink
 
 	/// User defined area ids assigned to the off-mesh connections
 	unsigned char generatedLinkArea = 0;
+
+	// What layer the link will be associated with
+	int16 TargetLayerIndex = INDEX_NONE;
 };
+typedef TArray<FGeneratedNavigationLink, TInlineAllocator<64>> TInlineGeneratedNavLinkArray;
+
 
 /**
  * Class handling generation of a single tile, caching data that can speed up subsequent tile generations
@@ -409,6 +414,12 @@ public:
 #endif
 		
 	typedef TArray<int32, TInlineAllocator<4096>> TInlineMaskArray;
+
+private:
+
+	void PrepareZOrderedLayerIndices(TArray<int32>& OutLayerIndices) const;
+	bool GenerateNavigationDataLayerWithDeferredLinks(FNavMeshBuildContext& BuildContext, FTileCacheCompressor& TileCompressor, FTileCacheAllocator& GenNavAllocator, FTileGenerationContext& GenerationContext, const dtLinkBuilderData& InLinkBuilderData, int32 LayerIdx,
+		TInlineGeneratedNavLinkArray& OutDeferredLinks);
 
 protected:
 	/** Does the actual TimeSliced tile generation. 
@@ -467,7 +478,8 @@ protected:
 	NAVIGATIONSYSTEM_API virtual bool GenerateCompressedLayers(FNavMeshBuildContext& BuildContext, const dtLinkBuilderData& InLinkBuilderData);
 
 	/** Builds a navigation data layer */
-	NAVIGATIONSYSTEM_API bool GenerateNavigationDataLayer(FNavMeshBuildContext& BuildContext, FTileCacheCompressor& TileCompressor, FTileCacheAllocator& GenNavAllocator, FTileGenerationContext& GenerationContext, const dtLinkBuilderData& InLinkBuilderData, int32 LayerIdx);
+	NAVIGATIONSYSTEM_API bool GenerateNavigationDataLayer(FNavMeshBuildContext& BuildContext, FTileCacheCompressor& TileCompressor, FTileCacheAllocator& GenNavAllocator, FTileGenerationContext& GenerationContext, const dtLinkBuilderData& InLinkBuilderData, int32 LayerIdx, 
+		const TInlineGeneratedNavLinkArray* InAdditionalLinks = nullptr, TInlineGeneratedNavLinkArray* OutGeneratedLinks = nullptr);
 
 	/** Builds NavigationData array (layers + obstacles) time sliced */
 	NAVIGATIONSYSTEM_API ETimeSliceWorkResult GenerateNavigationDataTimeSliced(FNavMeshBuildContext& BuildContext, const dtLinkBuilderData& InLinkBuilderData);
@@ -477,7 +489,7 @@ protected:
 
 	/** Builds navigation links */
 	dtStatus BuildTileCacheLinks(FNavMeshBuildContext& BuildContext, struct dtTileCacheAlloc* alloc, const dtTileCacheLayer& layer,
-		const struct dtTileCacheContourSet& lcset, TArray<FGeneratedNavigationLink>& OutGeneratedLinks) const;
+		const struct dtTileCacheContourSet& lcset, const float DefaultSnapHeight, TInlineGeneratedNavLinkArray& OutGeneratedLinks) const;
 	
 	NAVIGATIONSYSTEM_API virtual void ApplyVoxelFilter(struct rcHeightfield* SolidHF, FVector::FReal WalkableRadius);
 
@@ -546,6 +558,9 @@ protected:
 	TUniquePtr<struct FTileCacheAllocator> GenNavDataTimeSlicedAllocator;
 	TUniquePtr<struct FTileGenerationContext> GenNavDataTimeSlicedGenerationContext;
 	TUniquePtr<struct FTileRasterizationContext> GenCompressedlayersTimeSlicedRasterContext;
+
+	TArray<int32> GenNavDataLayerIndices;
+	TInlineGeneratedNavLinkArray GenNavDataDeferredLinks;
 
 	FRecastTileTimeSliceSettings TileTimeSliceSettings;
 	/** End time slicing variables */

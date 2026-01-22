@@ -128,7 +128,7 @@ struct dtNavMeshCreateParams
 
 	unsigned int userId;	///< The user defined id of the tile.
 	int tileX;				///< The tile's x-grid location within the multi-tile destination mesh. (Along the x-axis.)
-	int tileY;				///< The tile's y-grid location within the multi-tile desitation mesh. (Along the z-axis.)
+	int tileY;				///< The tile's y-grid location within the multi-tile destination mesh. (Along the z-axis.)
 	int tileLayer;			///< The tile's layer within the layered destination mesh. (Along the y-axis.) [Limit: >= 0]
 	dtReal bmin[3];			///< The minimum bounds of the tile. [(x, y, z)] [Unit: wu]
 	dtReal bmax[3];			///< The maximum bounds of the tile. [(x, y, z)] [Unit: wu]
