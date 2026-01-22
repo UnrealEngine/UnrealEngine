@@ -226,21 +226,70 @@ namespace UE::Editor::InteractiveToolsFramework
 			}
 
 			// @todo: move to GizmoViewContext
-			FVector DeprojectScreenToWorld(const FVector2D& InScreenPoint, const UGizmoViewContext* InGizmoViewContext)
+			FRay3d ScreenPointToWorldRay(const FVector2D& InScreenPoint, const UGizmoViewContext* InGizmoViewContext)
 			{
 				if (!InGizmoViewContext)
 				{
-					return FVector::ZeroVector;
+					return FRay3d();
 				}
 
 				FVector WorldPos;
-				FVector WorldDirection; // Unused
+				FVector WorldDirection;
 				FSceneView::DeprojectScreenToWorld(
 					InScreenPoint,
 					InGizmoViewContext->GetUnscaledViewRect(),
 					InGizmoViewContext->ViewMatrices.GetInvViewProjectionMatrix(), WorldPos, WorldDirection);
 
-				return WorldPos;
+				return FRay3d(WorldPos, WorldDirection);
+			}
+			
+			FVector ScreenPointToWorldPoint(const FVector2D& InScreenPoint, const UGizmoViewContext* InGizmoViewContext)
+			{
+				if (!InGizmoViewContext)
+				{
+					return FVector();
+				}
+
+				const FRay WorldRay = ScreenPointToWorldRay(InScreenPoint, InGizmoViewContext);
+				return WorldRay.Origin; // It might be better to offset this by the Ray direction to avoid near-clipping, but we just used the origin previously - so stay with that.
+			}
+
+			// @todo: move to GizmoMath (as FVector2D overload)
+			FVector2D NearestPointOnLine2D(
+				const FVector2D& InLineOrigin,
+				const FVector2D& InLineDirection,
+				const FVector2D& InQueryPoint,
+				float& OutLineParameter)
+			{
+				const double LineParameter = FVector2D::DotProduct((InQueryPoint - InLineOrigin), InLineDirection);
+				const FVector2D NearestPoint = InLineOrigin + LineParameter * InLineDirection;
+				OutLineParameter = static_cast<float>(LineParameter);
+				return NearestPoint;
+			}
+
+			/** 
+			 * Finds the closest point on a 3D line from a screen-point.
+			 * First find the closest point on the line represented in 2D space,
+			 * project it into a world ray, and then find the closest point on that ray.
+			 */
+			void NearestPointOnLineFromScreen(
+				const FVector2D& InScreenPoint,
+				const UGizmoViewContext* InGizmoViewContext,
+				const FVector2D& InLineOrigin2D, const FVector2D& InLineDirection2D,
+				const FVector& InLineOrigin3D, const FVector& InLineDirection3D,
+				FVector& OutNearestPointOnLine)
+			{
+				float DistanceToNearestPoint = 0.0f;
+				FVector2D NearestPoint2D = NearestPointOnLine2D(InLineOrigin2D, InLineDirection2D, InScreenPoint, DistanceToNearestPoint);
+
+				const FRay3d RayFromScreenPoint = ScreenPointToWorldRay(NearestPoint2D, InGizmoViewContext);
+				FVector UnusedNearestPointOnRay = FVector::ZeroVector;
+				float UnusedLineParameter, UnusedRayParameter = 0.0f;
+				::GizmoMath::NearestPointOnLineToRay(
+					InLineOrigin3D, InLineDirection3D,
+					RayFromScreenPoint.Origin, RayFromScreenPoint.Direction,
+					OutNearestPointOnLine, UnusedLineParameter,
+					UnusedNearestPointOnRay, UnusedRayParameter);
 			}
 
 			void LogStateChanged(const FName InStateName, const bool bInStateToggle)
@@ -3900,7 +3949,7 @@ void UEditorTRSGizmo::UpdateRotateAxisDelta(UGizmoElementRotateAxis* InElement) 
 	}
 
 	using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
-	const FVector WorldCursorPos = DeprojectScreenToWorld(InteractionScreenCurrPos, GizmoViewContext);
+	const FVector WorldCursorPos = ScreenPointToWorldPoint(InteractionScreenCurrPos, GizmoViewContext);
 
 	UGizmoElementRotateAxis::FDeltaParameters DeltaParameters;
 	DeltaParameters.bIsIndirectManipulation = bIndirectManipulation;
@@ -4613,6 +4662,14 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	}
 	else
 	{
+		InteractionScreenAxisDirection = GetScreenProjectedAxis(
+			GizmoViewContext,
+			GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList())),
+			CurrentTransform)
+		.GetSafeNormal();
+
+		InteractionScreenStartPos = InteractionScreenCurrPos = PressPos.ScreenPosition;
+
 		FVector::FReal HitDepth;
 		if (GetRayParamIntersectionWithInteractionPlane(PressPos, HitDepth))
 		{
@@ -4840,39 +4897,36 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragTranslateAxisName);
 
+	const FVector PerAxisMultiplier = UE::Editor::GizmoMath::GetAxisMultiplier(GetInteractionAxisList());
+
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
+	const FVector LocalAxisDirection = GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList()));
+
 	// indirect manipulation uses a 2D projection approach instead of plane intersection
 	if (bIndirectManipulation)
 	{
 		const FVector2D PreviousScreenPos = InteractionScreenCurrPos;
 		const FVector2D DragDir = DragPos.ScreenPosition - PreviousScreenPos;
 
-		FVector2D XAxisDir = FVector2D::ZeroVector;
-		FVector2D YAxisDir = FVector2D::ZeroVector;
-		FVector2D ZAxisDir = FVector2D::ZeroVector;
-
-		const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), true);
-
+		FVector2D ScreenAxisDirection = FVector2D::ZeroVector;
 		if (Interaction.TranslateInteraction.Direction.IsSet())
 		{
-			FVector2D ScreenDirectionToUse = Interaction.TranslateInteraction.Direction.GetValue() * FVector2D(1,- 1);
-			XAxisDir = ScreenDirectionToUse;
-			YAxisDir = ScreenDirectionToUse;
-			ZAxisDir = ScreenDirectionToUse;
+			ScreenAxisDirection = (Interaction.TranslateInteraction.Direction.GetValue() * FVector2D(1, -1)).GetSafeNormal();
 		}
 		else
 		{
-			XAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::XAxisVector, CurrentTransform);
-			YAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::YAxisVector, CurrentTransform);
-			ZAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
+			ScreenAxisDirection = GetScreenProjectedAxis(
+				GizmoViewContext,
+				LocalAxisDirection,
+				CurrentTransform);
 		}
 
-		FVector Delta((GetInteractionAxisList() == EAxisList::X) ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
-					  (GetInteractionAxisList() == EAxisList::Y) ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
-					  (GetInteractionAxisList() == EAxisList::Z) ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
-		Delta = CurrentRotation * Delta;
+		constexpr bool bUseDPIScaleForPixelToWorld = true;
+		const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), bUseDPIScaleForPixelToWorld);
+		const double DeltaDistance = PixelToWorldRatio * FVector2D::DotProduct(ScreenAxisDirection, DragDir);
 
-		FTransform CurrentTransformCopy = GetActiveTransform();
-		CurrentTransformCopy.AddToTranslation(Delta);
+		FVector Delta = PerAxisMultiplier * DeltaDistance;
+		Delta = CurrentRotation * Delta;
 
 		SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
 
@@ -4882,20 +4936,42 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 	}
 	else
 	{
-		FVector::FReal HitDepth;
-		if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
+		const FVector2D Bidirection2D = FVector2D(-InteractionScreenAxisDirection.Y, InteractionScreenAxisDirection.X).GetSafeNormal();
+		if (!Bidirection2D.IsNearlyZero())
 		{
-			FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
-
-			const FVector DeltaToStart = HitPoint - InteractionPlanarStartPoint;
-			const FVector AxisToRemove = NormalToRemove * FVector::DotProduct(DeltaToStart, NormalToRemove);
-
-			HitPoint -= AxisToRemove;
-
-			FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
-
-			FTransform CurrentTransformCopy = GetActiveTransform();
-			CurrentTransformCopy.AddToTranslation(Delta);
+			using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
+ 
+			float DistanceToNearestPoint = 0.0f;
+			FVector2D NearestPoint2D = NearestPointOnLine2D(InteractionScreenStartPos, InteractionScreenAxisDirection, DragPos.ScreenPosition, DistanceToNearestPoint);
+ 
+			const FVector AxisOrigin = StartTransform.GetLocation();
+			const FVector AxisDirection = GetWorldAxis(LocalAxisDirection);
+ 
+			const FRay3d RayFromScreenPoint = ScreenPointToWorldRay(NearestPoint2D, GizmoViewContext);
+			FVector NearestPointOnAxis = FVector::ZeroVector;
+			FVector UnusedNearestPointOnRay = FVector::ZeroVector;
+			float DistanceAlongAxis = 0.0f;
+			float DistanceAlongRay = 0.0f;
+			GizmoMath::NearestPointOnLineToRay(
+				AxisOrigin, AxisDirection,
+				RayFromScreenPoint.Origin, RayFromScreenPoint.Direction,
+				NearestPointOnAxis, DistanceAlongAxis,
+				UnusedNearestPointOnRay, DistanceAlongRay);
+ 
+			// The cursor is way off the axis, do nothing - in most cases this means the object has been pushed far into the horizon, and we don't want to infinitely push it into space
+			if (FMath::IsNearlyZero(DistanceAlongRay))
+			{
+				return;
+			}
+ 
+			const FVector InitialClickOffset = InteractionPlanarStartPoint - AxisOrigin;
+			const float InitialAxisOffset = FVector::DotProduct(InitialClickOffset, AxisDirection);
+ 
+			const float HitAxisParameter = DistanceAlongAxis - InitialAxisOffset;
+ 
+			FVector DeltaFromStart = AxisDirection * HitAxisParameter;
+			const FVector HitPoint = AxisOrigin + DeltaFromStart; // Not actually the hit point, but acts like it everywhere else
+			FVector Delta = HitPoint - CurrentTransform.GetLocation();
 
 			SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
 
@@ -4911,13 +4987,7 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 			const FVector DeltaCam = DeltaAfterCameraMove - DeltaBeforeCameraMove;
 			Delta += DeltaCam;
 
-			// Re-use Delta here, as it's already been applied (so any invalid value returned here has no effect)
-			FVector TranslateDeltaFromStart = InteractionPlanarCurrPoint - InteractionPlanarStartPoint;
-			const FQuat Rotation = GetActiveTransform().GetRotation();
-			TranslateDeltaFromStart = Rotation.Inverse() * TranslateDeltaFromStart;
-
-			using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
-
+			InteractionScreenCurrPos = DragPos.ScreenPosition;
 			InteractionPlanarCurrPoint += Delta;
 
 			// Update Debug
@@ -5289,7 +5359,7 @@ void UEditorTRSGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 		DebugData.Test2 = BidirectionPoint2D;
 
 		// @note: we still need to project this to the interaction plane later
-		FVector BidirectionPoint = TransformGizmoLocals::DeprojectScreenToWorld(BidirectionPoint2D, GizmoViewContext);
+		FVector BidirectionPoint = TransformGizmoLocals::ScreenPointToWorldPoint(BidirectionPoint2D, GizmoViewContext);
 
 		FInputDeviceRay BidirectionIntersectionRay = PressPos;
 		BidirectionIntersectionRay.WorldRay.Direction = (BidirectionPoint - BidirectionIntersectionRay.WorldRay.Origin).GetSafeNormal();
@@ -5407,23 +5477,10 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 		const FVector2D Bidirection2D = FVector2D(-InteractionScreenAxisDirection.Y, InteractionScreenAxisDirection.X).GetSafeNormal();
 		if (!Bidirection2D.IsNearlyZero())
 		{
-			// @todo: move to GizmoMath (as FVector2D overload)
-			auto NearestPointOnLine2D = [&](
-				const FVector2D& LineOrigin,
-				const FVector2D& LineDirection,
-				const FVector2D& QueryPoint,
-				FVector2D& NearestPointOut,
-				float& LineParameterOut)
-			{
-				const double LineParameter = FVector2D::DotProduct((QueryPoint - LineOrigin), LineDirection);
-				NearestPointOut = LineOrigin + LineParameter * LineDirection;
-				LineParameterOut = static_cast<float>(LineParameter);
-				return NearestPointOut;
-			};
+			using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
 
-			FVector2D NearestPoint2D;
-			float DistanceToNearestPoint;
-			NearestPointOnLine2D(DistanceReferencePoint2D, Bidirection2D, InteractionScreenCurrPos, NearestPoint2D, DistanceToNearestPoint);
+			float DistanceToNearestPoint = 0.0f;
+			FVector2D NearestPoint2D = NearestPointOnLine2D(DistanceReferencePoint2D, Bidirection2D, InteractionScreenCurrPos, DistanceToNearestPoint);
 
 			// Distance along direction/axis
 			DistanceToReferencePoint = FVector::DotProduct(InteractionAxisDirection, (CursorPlaneHitPos - DistanceReferencePoint));
@@ -5437,7 +5494,7 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 				DebugData.Test2 = NearestPoint2D;
 			}
 
-			FVector NearestPoint = UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DeprojectScreenToWorld(NearestPoint2D, GizmoViewContext);
+			FVector NearestPoint = ScreenPointToWorldPoint(NearestPoint2D, GizmoViewContext);
 
 			FInputDeviceRay BidirectionIntersectionRay = DragPos;
 			BidirectionIntersectionRay.WorldRay.Direction = (NearestPoint - BidirectionIntersectionRay.WorldRay.Origin).GetSafeNormal();
