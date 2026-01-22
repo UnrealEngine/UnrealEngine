@@ -15,6 +15,8 @@ public class ChaosRigidAssetNodes : ModuleRules
 				"Engine",
 				"DataflowCore",
 				"DataflowEngine",
+				"GeometryCore",
+				"DynamicMesh",
 				"ChaosRigidAssetEngine"
 			}
 		);

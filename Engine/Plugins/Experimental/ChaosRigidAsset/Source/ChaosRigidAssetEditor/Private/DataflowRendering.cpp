@@ -344,9 +344,9 @@ namespace UE::Chaos::RigidAsset
 
 			if(AssetState.HasData())
 			{
-				const FReferenceSkeleton& RefSkeleton = AssetState.TargetMesh->GetRefSkeleton();
+				const FReferenceSkeleton& RefSkeleton = AssetState.GetMesh()->GetRefSkeleton();
 
-				for(TObjectPtr<USkeletalBodySetup> Body : AssetState.Bodies)
+				for(TObjectPtr<const USkeletalBodySetup> Body : AssetState.GetBodies())
 				{
 					const int32 BoneIndex = RefSkeleton.FindBoneIndex(Body->BoneName);
 

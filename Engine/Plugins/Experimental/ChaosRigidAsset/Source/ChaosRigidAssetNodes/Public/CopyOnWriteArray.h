@@ -47,6 +47,9 @@ template<typename T>
 class TCopyOnWriteArray
 {
 public:
+	using InnerArrayType = TArray<T>;
+	using AllocatorType = InnerArrayType::AllocatorType;
+	using SizeType = InnerArrayType::SizeType;
 
 	TCopyOnWriteArray()
 	{
@@ -75,7 +78,7 @@ public:
 		return *this;
 	}
 
-	const T& operator [](int32 Index)
+	const T& operator [](int32 Index) const
 	{
 		checkf(State, TEXT("Array index out of bounds: %d into an array of size 0"), Index);
 		return State->Arr[Index];
@@ -158,6 +161,33 @@ public:
 
 		CheckCopyOnWrite();
 		State->Arr.Append(Other);
+	}
+
+	void SetNum(SizeType NewNum, EAllowShrinking AllowShrink = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
+	{
+		FWriteScopeLock ScopeLock(Lock);
+
+		CheckCopyOnWrite();
+		State->Arr.SetNum(NewNum, AllowShrink);
+	}
+
+	void SetNumZeroed(SizeType NewNum, EAllowShrinking AllowShrink = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
+	{
+		FWriteScopeLock ScopeLock(Lock);
+
+		CheckCopyOnWrite();
+		State->Arr.SetNumZeroed(NewNum, AllowShrink);
+	}
+
+	SizeType Num() const
+	{
+		return State ? State->Arr.Num() : 0;
+	}
+
+	const T& Last(SizeType IndexFromEnd = 0) const
+	{
+		checkf(State, TEXT("Array index out of bounds: Last() accessing empty array"));
+		return State->Arr.Last(IndexFromEnd);
 	}
 
 	// If the array contains UObjects, we need to emit references to them directly

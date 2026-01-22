@@ -46,7 +46,7 @@ void FDataflowPhysicsAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset,
 		const FPhysicsAssetDataflowState InState = GetValue(Context, &State);
 		InState.DebugLog();
 
-		UE::Chaos::RigidAsset::FPhysicsAssetBuilder::Make(InState.TargetSkeleton, InState.Bodies.ToArray(), InState.Constraints.ToArray())
+		UE::Chaos::RigidAsset::FPhysicsAssetBuilder::Make(InState.GetSkeleton(), InState.GetBodies().ToArray(), InState.Constraints.ToArray())
 			.SetTargetAsset(Target)
 			.Build();
 	}
@@ -104,13 +104,13 @@ void FDataflowPhysicsAssetAddBody::Evaluate(UE::Dataflow::FContext& Context, con
 {
 	if(Out->IsA(&State))
 	{
-		const USkeletalBodySetup* InBody = GetValue(Context, &Body);
+		USkeletalBodySetup* InBody = GetValue(Context, &Body);
 
 		FPhysicsAssetDataflowState InState = GetValue(Context, &State);
 
-		if(InBody)
+		if(InBody && InBody->BoneName != NAME_None)
 		{
-			InState.Bodies.Emplace(Cast<USkeletalBodySetup>(StaticDuplicateObject(InBody, GetTransientPackage())));
+			InState.SetBody(InBody->BoneName, InBody);
 		}
 
 		SetValue(Context, InState, &State);
@@ -361,8 +361,8 @@ void FDataflowSelectBonesByName::Evaluate(UE::Dataflow::FContext& Context, const
 	{
 		FPhysicsAssetDataflowState InState = GetValue(Context, &State);
 
-		TObjectPtr<USkeleton> Skeleton = InState.TargetSkeleton;
-		TObjectPtr<USkeletalMesh> Mesh = InState.TargetMesh;
+		TObjectPtr<USkeleton> Skeleton = InState.GetSkeleton();
+		TObjectPtr<USkeletalMesh> Mesh = InState.GetMesh();
 
 		if(!Skeleton)
 		{
@@ -598,22 +598,31 @@ void FDataflowCreateGeometryForBones::Evaluate(UE::Dataflow::FContext& Context, 
 		}
 
 		FPhysicsAssetDataflowState InState = GetValue(Context, &State);
-		TArray<FRigidAssetBoneGeometry> Geoms = InGenerator->Build(InSelection);
 
-		if(Geoms.Num() != InSelection.SelectedBones.Num())
+		if(!InState.HasData())
 		{
-			Context.Error(TEXT("Failed to generate bodies for each bone in the selection"));
+			Context.Error(TEXT("Attempted to make a body without a valid asset state"));
 			SafeForwardInput(Context, &State, &State);
 			return;
 		}
 
+		// Invoke the geometry generator
+		TArray<FRigidAssetBoneGeometry> Geoms = InGenerator->Build(InSelection);
+
+		// Create new bodies for the geometry - or append new geometries to existing bodies if they already exist
 		for(int32 Index = 0; Index < Geoms.Num(); ++Index)
 		{
 			const UE::Chaos::RigidAsset::FSimpleGeometry& Geom = Geoms[Index].Geometry;
 			const FRigidAssetBoneInfo& Bone = Geoms[Index].Bone;
 
-			TObjectPtr<USkeletalBodySetup> NewSetup = CastChecked<USkeletalBodySetup>(StaticDuplicateObject(InTemplate, GetTransientPackage()));
+			TObjectPtr<USkeletalBodySetup> TemplateToUse = InTemplate;
+			if(!TemplateToUse)
+			{
+				TemplateToUse = USkeletalBodySetup::StaticClass()->GetDefaultObject<USkeletalBodySetup>();
+			}
 
+			USkeletalBodySetup* BoneSetup = InState.FindOrCreateBodyChecked(Bone.Name, TemplateToUse);
+			
 			if(!Geom.GeometryElement)
 			{
 				Context.Error(TEXT("Generator failed to create usable geometry"));
@@ -621,14 +630,10 @@ void FDataflowCreateGeometryForBones::Evaluate(UE::Dataflow::FContext& Context, 
 				return;
 			}
 
-			NewSetup->AggGeom.VisitShapeAndContainer(*Geom.GeometryElement.Get(), [] <typename ElemType> (const ElemType & ElemTyped, TArray<ElemType>&Container)
+			BoneSetup->AggGeom.VisitShapeAndContainer(*Geom.GeometryElement.Get(), [] <typename ElemType> (const ElemType & ElemTyped, TArray<ElemType>&Container)
 			{
 				Container.Add(ElemTyped);
 			});
-
-			NewSetup->BoneName = Bone.Name;
-
-			InState.Bodies.Add(NewSetup);
 		}
 
 		SetValue(Context, MoveTemp(InState), &State);
@@ -909,9 +914,9 @@ void FDataflowRigidSimulationCachingNode::Evaluate(UE::Dataflow::FContext& Conte
 		
 		TObjectPtr<UAnimSequence> OutAnim = NewObject<UAnimSequence>();
 #if WITH_EDITOR
-		if (InState.TargetSkeleton && InState.TargetMesh)
+		if (InState.HasData())
 		{
-			OutAnim->SetSkeleton(InState.TargetSkeleton);
+			OutAnim->SetSkeleton(InState.GetSkeleton());
 			OutAnim->BoneCompressionSettings = FAnimationUtils::GetDefaultAnimationRecorderBoneCompressionSettings();
 
 			IAnimationDataController& Controller = OutAnim->GetController();
@@ -928,7 +933,7 @@ void FDataflowRigidSimulationCachingNode::Evaluate(UE::Dataflow::FContext& Conte
 			Controller.SetFrameRate(RecordingRate, /*bTransactRecording*/false);
 			Controller.SetNumberOfFrames(NumFrames, /*bTransactRecording*/false);
 
-			OutAnim->RetargetSource = InState.TargetSkeleton->GetRetargetSourceForMesh(InState.TargetMesh);
+			OutAnim->RetargetSource = InState.GetSkeleton()->GetRetargetSourceForMesh(InState.GetMesh());
 
 			FSimulationState SimState;
 			SimState.FixedTimeStep = FixedTimeStep;
@@ -938,7 +943,7 @@ void FDataflowRigidSimulationCachingNode::Evaluate(UE::Dataflow::FContext& Conte
 				TMap<FName, FRawAnimSequenceTrack> RawTracksByName;
 				TMap<FName, FActorHandle*> ParentActorByChildName;
 
-				const FReferenceSkeleton& RefSkeleton = InState.TargetMesh->GetRefSkeleton();
+				const FReferenceSkeleton& RefSkeleton = InState.GetMesh()->GetRefSkeleton();
 
 				// create the tracks from the simulation actors
 				for (const TPair<FName, FActorHandle*>& ActorByName : SimState.ActorsByName)
@@ -1028,7 +1033,7 @@ void FDataflowRigidSimulationCachingNode::BuildSimulationFromState(const FPhysic
 {
 	using namespace ImmediatePhysics;
 
-	if (InState.TargetMesh == nullptr)
+	if (InState.GetMesh() == nullptr)
 	{
 		return;
 	}
@@ -1042,13 +1047,13 @@ void FDataflowRigidSimulationCachingNode::BuildSimulationFromState(const FPhysic
 	// structure to efficiently compute bones component space
 	TArray<FTransform> CachedTransforms;
 	TArray<bool> CachedTransformReady;
-	const FReferenceSkeleton& RefSkeleton = InState.TargetMesh->GetRefSkeleton();
+	const FReferenceSkeleton& RefSkeleton = InState.GetMesh()->GetRefSkeleton();
 	CachedTransforms.SetNumUninitialized(RefSkeleton.GetRefBonePose().Num());
 	CachedTransformReady.SetNumZeroed(RefSkeleton.GetRefBonePose().Num());
 
-	for (TObjectPtr<USkeletalBodySetup> BodySetup : InState.Bodies)
+	for (TObjectPtr<USkeletalBodySetup> BodySetup : InState.GetBodies())
 	{
-		TUniquePtr<FBodyInstance> BodyInstance = CreateBodyInstance(BodySetup);
+		TUniquePtr<FBodyInstance> BodyInstance = CreateBodyInstance(BodySetup.Get());
 		if (BodyInstance)
 		{
 			const int32 BoneIndex = RefSkeleton.FindBoneIndex(BodySetup->BoneName);

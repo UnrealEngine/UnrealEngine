@@ -3,9 +3,15 @@
 #include "BoneSelection.h"
 #include "RigidDataflowNode.h"
 #include "ShapeElemNodes.h"
+
+#include "Logging/LogCategory.h"
+#include "Logging/LogMacros.h"
+
 #include "BoneGeometryGenerators.generated.h"
 
 #pragma once
+
+DECLARE_LOG_CATEGORY_EXTERN(LogBoneGeometryGenerators, Log, All);
 
 namespace UE::Dataflow
 {
@@ -125,6 +131,7 @@ struct FBoneVertData
 	TArray<FVector3f> Positions;
 	TArray<FVector3f> Normals;
 	TArray<float> Weights;
+	TArray<FIntVector3> Triangles;
 	FBoxSphereBounds3f Bounds;
 };
 
@@ -261,7 +268,7 @@ private:
 
 /**
  * Convex generator
- * Takes the extracted verts then uses them to generate a convex hull decomposition
+ * Takes the extracted verts then uses them to generate a single convex hull
  */
 UCLASS()
 class UBoneGeometryGenerator_Convex : public UBoneGeometryGenerator
@@ -269,6 +276,74 @@ class UBoneGeometryGenerator_Convex : public UBoneGeometryGenerator
 	GENERATED_BODY()
 
 public:
+
+	TArray<FRigidAssetBoneGeometry> Build(FRigidAssetBoneSelection Bones) final override;
+
+private:
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+UENUM()
+enum class EDecompositionMethod
+{
+	Simple,
+	NegativeSpace
+};
+
+/**
+ * Convex decomposition generator
+ * Takes the extracted verts then uses them to generate a convex hull decomposition of multiple hulls
+ */
+UCLASS()
+class UBoneGeometryGenerator_ConvexDecomposition : public UBoneGeometryGenerator
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = Geometry)
+	EDecompositionMethod Method = EDecompositionMethod::Simple;
+
+	/** Number of hulls to create in the Simple decomposition mode */
+	UPROPERTY(EditAnywhere, Category = Geometry, meta = (EditCondition="Method == EDecompositionMethod::Simple", EditConditionHides))
+	int32 NumHulls = 4;
+
+	/** When protecting negative space, only look for space that is connected out to the convex hull. This removes inaccessable internal negative space from consideration. */
+	UPROPERTY(EditAnywhere, Category = Geometry, meta = (EditCondition="Method == EDecompositionMethod::NegativeSpace", EditConditionHides))
+	bool bOnlyConnectedToHull = true;
+
+	/** Amount of space to leave between convex hulls and protected negative space */
+	UPROPERTY(EditAnywhere, Category = Geometry, meta = (EditCondition="Method == EDecompositionMethod::NegativeSpace", EditConditionHides))
+	float NegativeSpaceTolerance = 2.0f;
+
+	/** Spheres smaller than this are not included in the negative space */
+	UPROPERTY(EditAnywhere, Category = Geometry, meta = (EditCondition="Method == EDecompositionMethod::NegativeSpace", EditConditionHides))
+	float NegativeSpaceMinRadius = 10.0f;
+
+	/** 
+	 * Number of splits to target in the final decomposition when using the negative space method.
+	 * If 0 the number of splits will be driven by the decomposition and may produce a more accurate result but take longer.
+	 * If >0 the number of splits will be truncated at the specified value
+	 */
+	UPROPERTY(EditAnywhere, Category = Geometry, meta = (EditCondition="Method == EDecompositionMethod::NegativeSpace", EditConditionHides))
+	int32 NegativeSpaceMaxSplits = 0;
+
+	/** Optional tolerance (in cm) for merging after decomposition. Hulls under this size will always be merged */
+	UPROPERTY(EditAnywhere, Category = Geometry, meta = (EditCondition="Method == EDecompositionMethod::NegativeSpace", EditConditionHides))
+	double MinThicknessTolerance = 0;
+
+	/** Whether to simplify the resulting hull meshes */
+	UPROPERTY(EditAnywhere, Category = Geometry)
+	bool bSimplifyHulls = false;
+
+	/** The number of faces to target during simplification */
+	UPROPERTY(EditAnywhere, Category = Geometry, meta = (EditCondition="bSimplifyHulls", EditConditionHides))
+	int32 SimplifyTargetMaxFaces = 128;
+
+	/** If >0 the mesh will be further simplified beloc SimplifyTargetMaxFaces if the mesh error can be kept below this limit */
+	UPROPERTY(EditAnywhere, Category = Geometry, meta = (EditCondition="bSimplifyHulls", EditConditionHides))
+	double SimplifyGeometricToleranceAfterTarget = 0;
 
 	TArray<FRigidAssetBoneGeometry> Build(FRigidAssetBoneSelection Bones) final override;
 
@@ -364,6 +439,31 @@ struct FMakeConvexBoneGeometryGenerator : public FRigidDataflowNode
 public:
 
 	FMakeConvexBoneGeometryGenerator(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FRigidDataflowNode(InParam, InGuid)
+	{
+		Register();
+	}
+
+private:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Generator", meta = (DataflowOutput))
+	TObjectPtr<UBoneGeometryGenerator> Generator;
+
+	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	void Register();
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+USTRUCT()
+struct FMakeConvexDecompBoneGeometryGenerator : public FRigidDataflowNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeConvexDecompBoneGeometryGenerator, "Make Convex Decomposition Bone Geometry Builder", "PhysicsAsset", "")
+
+public:
+
+	FMakeConvexDecompBoneGeometryGenerator(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FRigidDataflowNode(InParam, InGuid)
 	{
 		Register();

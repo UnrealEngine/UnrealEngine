@@ -18,7 +18,7 @@ class FReferenceCollector;
  * Represents the complete state required to build a physics asset. Datflow nodes populate this container
  * until it reaches a terminal which packages it into a final UPhysicsAsset. This allows us to keep the
  * const invariant for dataflow evaluation by adding copy-on-write support to the state.
- * During node evaluation this object should be passed by-value as it is a collection of pts to the 
+ * During node evaluation this object should be passed by-value as it is a collection of pts to the
  * actual data. If the copy-on-write arrays are modified they will automatically duplicate if required
  */
 USTRUCT()
@@ -26,14 +26,22 @@ struct FPhysicsAssetDataflowState
 {
 	GENERATED_BODY()
 
+public:
+
+	CHAOSRIGIDASSETNODES_API FPhysicsAssetDataflowState();
+	explicit CHAOSRIGIDASSETNODES_API FPhysicsAssetDataflowState(TObjectPtr<USkeleton> TargetSkeleton, TObjectPtr<USkeletalMesh> TargetMesh);
+
+	CHAOSRIGIDASSETNODES_API USkeleton* GetSkeleton() const;
+	CHAOSRIGIDASSETNODES_API USkeletalMesh* GetMesh() const;
+	CHAOSRIGIDASSETNODES_API USkeletalBodySetup* GetBody(FName BoneName) const;
+	CHAOSRIGIDASSETNODES_API void SetBody(FName BoneName, USkeletalBodySetup* InSetup);
+	CHAOSRIGIDASSETNODES_API USkeletalBodySetup* FindOrCreateBody(FName BoneName, USkeletalBodySetup* TemplateBody = nullptr);
+	CHAOSRIGIDASSETNODES_API USkeletalBodySetup* FindOrCreateBodyChecked(FName BoneName, USkeletalBodySetup* TemplateBody = nullptr);
+	CHAOSRIGIDASSETNODES_API const TCopyOnWriteArray<TObjectPtr<USkeletalBodySetup>>& GetBodies() const;
+
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
 
-	// Base asset data
-	TObjectPtr<USkeleton> TargetSkeleton = nullptr;
-	TObjectPtr<USkeletalMesh> TargetMesh = nullptr;
-
 	// Bodies and constraints in the simulation setup
-	TCopyOnWriteArray<TObjectPtr<USkeletalBodySetup>> Bodies;
 	TCopyOnWriteArray<TObjectPtr<UPhysicsConstraintTemplate>> Constraints;
 
 	void DebugLog() const;
@@ -41,6 +49,12 @@ struct FPhysicsAssetDataflowState
 
 private:
 
+	// Base asset data
+	TObjectPtr<USkeleton> TargetSkeleton = nullptr;
+	TObjectPtr<USkeletalMesh> TargetMesh = nullptr;
+
+	TCopyOnWriteArray<int32> BoneIndexToBody;
+	TCopyOnWriteArray<TObjectPtr<USkeletalBodySetup>> Bodies;
 };
 
 /**
