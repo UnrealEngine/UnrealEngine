@@ -106,7 +106,7 @@ void FObjectPropertyBase::InstanceSubobjects(void* Data, void const* DefaultData
 	}
 }
 
-bool FObjectPropertyBase::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FObjectPropertyBase::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	// We never return Identical when duplicating for PIE because we want to be sure to serialize everything. An example is the LevelScriptActor being serialized against its CDO,
 	// which contains actor references. We want to serialize those references so they are fixed up.
@@ -115,7 +115,7 @@ bool FObjectPropertyBase::Identical( const void* A, const void* B, uint32 PortFl
 		return false;
 	}
 
-	UObject* ObjectA = A ? GetObjectPropertyValue(A) : nullptr;
+	UObject* ObjectA = GetObjectPropertyValue(A);
 	UObject* ObjectB = B ? GetObjectPropertyValue(B) : nullptr;
 
 	return StaticIdentical(ObjectA, ObjectB, PortFlags);
@@ -166,7 +166,7 @@ bool FObjectPropertyBase::StaticIdentical(UObject* ObjectA, UObject* ObjectB, ui
 	return bResult;
 }
 
-bool FObjectPropertyBase::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FObjectPropertyBase::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
 	UObject* Object = GetObjectPropertyValue(Data);
 	bool Result = Map->SerializeObject( Ar, PropertyClass, Object );
@@ -276,7 +276,7 @@ FString FObjectPropertyBase::GetExportPath(const TObjectPtr<const UObject>& Obje
 	return ExportPath;
 }
 
-void FObjectPropertyBase::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FObjectPropertyBase::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	TObjectPtr<UObject> Temp;
 
@@ -419,7 +419,7 @@ bool FObjectPropertyBase::ParseObjectPropertyValue(const FProperty* Property, UO
 	return true;
 }
 
-const TCHAR* FObjectPropertyBase::ImportText_Internal( const TCHAR* InBuffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FObjectPropertyBase::ImportText_Internal(const TCHAR* InBuffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	const TCHAR* Buffer = InBuffer;
 	TObjectPtr<UObject> Result = nullptr;

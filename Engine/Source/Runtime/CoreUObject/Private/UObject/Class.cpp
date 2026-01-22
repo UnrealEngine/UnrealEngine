@@ -1248,7 +1248,7 @@ bool UStruct::DebugIsPropertyChainReady() const
 // Serialize all of the class's data that belongs in a particular
 // bin and resides in Data.
 //
-void UStruct::SerializeBin( FStructuredArchive::FSlot Slot, void* Data ) const
+void UStruct::SerializeBin(FStructuredArchive::FSlot Slot, TNotNull<void*> Data) const
 {
 #if WITH_EDITORONLY_DATA
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
@@ -1315,7 +1315,7 @@ void UStruct::SerializeBin( FStructuredArchive::FSlot Slot, void* Data ) const
 #endif
 }
 
-void UStruct::SerializeBinEx( FStructuredArchive::FSlot Slot, void* Data, void const* DefaultData, UStruct* DefaultStruct ) const
+void UStruct::SerializeBinEx( FStructuredArchive::FSlot Slot, TNotNull<void*> Data, void const* DefaultData, UStruct* DefaultStruct ) const
 {
 	if ( !DefaultData || !DefaultStruct )
 	{
@@ -1348,7 +1348,7 @@ void UStruct::SerializeBinEx( FStructuredArchive::FSlot Slot, void* Data, void c
 #endif
 }
 
-void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const
+void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, TNotNull<uint8*> Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
@@ -1512,7 +1512,7 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 	}
 }
 
-void UStruct::SerializeTaggedProperties(FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const
+void UStruct::SerializeTaggedProperties(FStructuredArchive::FSlot Slot, TNotNull<uint8*> Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const
 {
 #if WITH_EDITORONLY_DATA
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
@@ -1613,10 +1613,9 @@ bool UStruct::HasAllStructStateFlags(EStructStateFlags TestStructStateFlags) con
 	return EnumHasAllFlags(static_cast<EStructStateFlags>(StructStateFlags.load(std::memory_order_acquire)), TestStructStateFlags);
 }
 
-void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const
+void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot, TNotNull<uint8*> Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const
 {
 	using namespace UE;
-	checkf(Data, TEXT("Expecting a non null data ptr"));
 
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
@@ -1648,7 +1647,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 				// Overridden values are saved independently in transaction, so do no need to restore them here.
 				if (!UnderlyingArchive.IsTransacting())
 				{
-					ControlContext.OverriddenProperties = FOverridableManager::Get().RestoreOverrideOperation((UObject*)Data, Operation, /*bNeedsSubobjectTemplateInstantiation*/true, UnderlyingArchive.ArMergeOverrides);
+					ControlContext.OverriddenProperties = FOverridableManager::Get().RestoreOverrideOperation((UObject*)NotNullGet(Data), Operation, /*bNeedsSubobjectTemplateInstantiation*/true, UnderlyingArchive.ArMergeOverrides);
 				}
 			}
 		}
@@ -3382,12 +3381,12 @@ bool UScriptStruct::UseBinarySerialization(const FArchive& Ar) const
 		|| (0 != (StructFlags & STRUCT_Immutable));
 }
 
-void UScriptStruct::SerializeItem(FArchive& Ar, void* Value, void const* Defaults)
+void UScriptStruct::SerializeItem(FArchive& Ar, TNotNull<void*> Value, void const* Defaults)
 {
 	SerializeItem(FStructuredArchiveFromArchive(Ar).GetSlot(), Value, Defaults);
 }
 
-void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults)
+void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults)
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 
@@ -3457,7 +3456,7 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 		}
 		else
 		{
-			SerializeTaggedProperties(Slot, (uint8*)Value, this, (uint8*)Defaults);
+			SerializeTaggedProperties(Slot, (uint8*)NotNullGet(Value), this, (uint8*)Defaults);
 		}
 	}
 
@@ -3469,12 +3468,12 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 	}
 }
 
-const TCHAR* UScriptStruct::ImportText(const TCHAR* InBuffer, void* Value, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText, const FString& StructName, bool bAllowNativeOverride) const
+const TCHAR* UScriptStruct::ImportText(const TCHAR* InBuffer, TNotNull<void*> Value, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText, const FString& StructName, bool bAllowNativeOverride) const
 {
 	return ImportText(InBuffer, Value, OwnerObject, PortFlags, ErrorText, [&StructName](){return StructName;}, bAllowNativeOverride);
 }
 
-const TCHAR* UScriptStruct::ImportText(const TCHAR* InBuffer, void* Value, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText, const TFunctionRef<FString()>& StructNameGetter, bool bAllowNativeOverride) const
+const TCHAR* UScriptStruct::ImportText(const TCHAR* InBuffer, TNotNull<void*> Value, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText, const TFunctionRef<FString()>& StructNameGetter, bool bAllowNativeOverride) const
 {
 	FOutputDeviceNull NullErrorText;
 	if (!ErrorText)
@@ -3571,7 +3570,7 @@ const TCHAR* UScriptStruct::ImportText(const TCHAR* InBuffer, void* Value, UObje
 	return Buffer;
 }
 
-void UScriptStruct::ExportText(FString& ValueStr, const void* Value, const void* Defaults, UObject* OwnerObject, int32 PortFlags, UObject* ExportRootScope, bool bAllowNativeOverride) const
+void UScriptStruct::ExportText(FString& ValueStr, TNotNull<const void*> Value, const void* Defaults, UObject* OwnerObject, int32 PortFlags, UObject* ExportRootScope, bool bAllowNativeOverride) const
 {
 	if (bAllowNativeOverride && StructFlags & STRUCT_ExportTextItemNative)
 	{

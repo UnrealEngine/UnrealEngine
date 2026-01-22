@@ -346,7 +346,7 @@ void FBoolProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) con
 #endif
 
 
-void FBoolProperty::ExportText_Internal( FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FBoolProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	check(FieldSize != 0);
 	uint8 LocalByteValue = 0;
@@ -363,7 +363,7 @@ void FBoolProperty::ExportText_Internal( FString& ValueStr, const void* Containe
 	const TCHAR* Temp = (bValue ? TEXT("True") : TEXT("False"));
 	ValueStr += FString::Printf( TEXT("%s"), Temp );
 }
-const TCHAR* FBoolProperty::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FBoolProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	FString Temp; 
 	Buffer = FPropertyHelpers::ReadToken( Buffer, Temp );
@@ -413,27 +413,27 @@ const TCHAR* FBoolProperty::ImportText_Internal( const TCHAR* Buffer, void* Cont
 
 	return Buffer;
 }
-bool FBoolProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FBoolProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	check(FieldSize != 0);
-	const uint8* ByteValueA = (const uint8*)A + ByteOffset;
+	const uint8* ByteValueA = (const uint8*)NotNullGet(A) + ByteOffset;
 	const uint8* ByteValueB = (const uint8*)B + ByteOffset;
 	return ((*ByteValueA ^ (B ? *ByteValueB : 0)) & FieldMask) == 0;
 }
 
-void FBoolProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults ) const
+void FBoolProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	check(FieldSize != 0);
-	uint8* ByteValue = (uint8*)Value + ByteOffset;
+	uint8* ByteValue = (uint8*)NotNullGet(Value) + ByteOffset;
 	uint8 B = (*ByteValue & FieldMask) ? 1 : 0;
 	Slot << B;
 	*ByteValue = ((*ByteValue) & ~FieldMask) | (B ? ByteMask : 0);
 }
 
-bool FBoolProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FBoolProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
 	check(FieldSize != 0);
-	uint8* ByteValue = (uint8*)Data + ByteOffset;
+	uint8* ByteValue = (uint8*)NotNullGet(Data) + ByteOffset;
 	uint8 Value = ((*ByteValue & FieldMask)!=0);
 	Ar.SerializeBits( &Value, 1 );
 	*ByteValue = ((*ByteValue) & ~FieldMask) | (Value ? ByteMask : 0);

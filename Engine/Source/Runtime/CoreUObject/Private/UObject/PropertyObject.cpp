@@ -150,7 +150,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 
 	return EConvertFromTypeResult::UseSerializeItem;
 }
-bool FObjectProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FObjectProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	// We never return Identical when duplicating for PIE because we want to be sure to serialize everything. An example is the LevelScriptActor being serialized against its CDO,
 	// which contains actor references. We want to serialize those references so they are fixed up.
@@ -160,7 +160,7 @@ bool FObjectProperty::Identical(const void* A, const void* B, uint32 PortFlags) 
 	}
 
 	const TObjectPtr<UObject> NullValue = nullptr;
-	const TObjectPtr<UObject>& ObjectA = A ? GetPropertyValue(A) : NullValue;
+	const TObjectPtr<UObject>& ObjectA = GetPropertyValue(A);
 	const TObjectPtr<UObject>& ObjectB = B ? GetPropertyValue(B) : NullValue;
 
 	if (ObjectA == ObjectB)
@@ -198,7 +198,7 @@ bool FObjectProperty::AllowCrossLevel() const
 	return HasAnyPropertyFlags(CPF_InstancedReference);
 }
 
-void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	TObjectPtr<UObject>* ObjectPtr = GetPropertyValuePtr(Value);
@@ -410,7 +410,7 @@ bool FObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Dat
 }
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
-const TCHAR* FObjectProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FObjectProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	const TCHAR* Result = TFObjectPropertyBase<TObjectPtr<UObject>>::ImportText_Internal(Buffer, ContainerOrPropertyPtr, PropertyPointerType, OwnerObject, PortFlags, ErrorText);
 	if (Result)

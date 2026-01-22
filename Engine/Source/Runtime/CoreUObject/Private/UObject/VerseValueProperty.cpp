@@ -726,37 +726,35 @@ FString TFVersePropertyBase<T>::GetCPPMacroType(FString& ExtendedTypeText) const
 }
 
 template <typename T>
-bool TFVersePropertyBase<T>::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool TFVersePropertyBase<T>::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	check(A);
-
 	if (nullptr == B) // if the comparand is NULL, we just call this no-match
 	{
 		return false;
 	}
 
-	const TCppType* Lhs = reinterpret_cast<const TCppType*>(A);
+	const TCppType* Lhs = reinterpret_cast<const TCppType*>(NotNullGet(A));
 	const TCppType* Rhs = reinterpret_cast<const TCppType*>(B);
 	return *Lhs == *Rhs;
 }
 
 template <typename T>
-void TFVersePropertyBase<T>::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void TFVersePropertyBase<T>::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 	Verse::FStructuredArchiveVisitor Visitor(Context, Slot);
-	Visitor.Visit(*static_cast<TCppType*>(Value), TEXT(""));
+	Visitor.Visit(*static_cast<TCppType*>(NotNullGet(Value)), TEXT(""));
 }
 
 template <typename T>
-void TFVersePropertyBase<T>::ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void TFVersePropertyBase<T>::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	check(false);
 	return;
 }
 
 template <typename T>
-const TCHAR* TFVersePropertyBase<T>::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* TFVersePropertyBase<T>::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	check(false);
 	return TEXT("");

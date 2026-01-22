@@ -34,7 +34,7 @@ void FVerseClassProperty::Serialize(FArchive& Ar)
 	Ar << bRequiresCastable;
 }
 
-const TCHAR* FVerseClassProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FVerseClassProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	const TCHAR* Result = Super::ImportText_Internal(Buffer, ContainerOrPropertyPtr, PropertyPointerType, Parent, PortFlags, ErrorText);
 

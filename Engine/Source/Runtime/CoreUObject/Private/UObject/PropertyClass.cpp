@@ -109,7 +109,7 @@ void FClassProperty::AddReferencedObjects(FReferenceCollector& Collector)
 	Super::AddReferencedObjects( Collector );
 }
 
-const TCHAR* FClassProperty::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FClassProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	const TCHAR* Result = FObjectProperty::ImportText_Internal( Buffer, ContainerOrPropertyPtr, PropertyPointerType, Parent, PortFlags, ErrorText );
 	if( Result )
@@ -188,9 +188,9 @@ bool FClassProperty::SameType(const FProperty* Other) const
 	return Super::SameType(Other) && (MetaClass == ((FClassProperty*)Other)->MetaClass);
 }
 
-bool FClassProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FClassProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	TObjectPtr<UObject> ObjectA = A ? GetObjectPtrPropertyValue(A) : TObjectPtr<UObject>();
+	TObjectPtr<UObject> ObjectA = GetObjectPtrPropertyValue(A);
 	TObjectPtr<UObject> ObjectB = B ? GetObjectPtrPropertyValue(B) : TObjectPtr<UObject>();
 
 #if DO_CHECK && UE_WITH_REMOTE_OBJECT_HANDLE

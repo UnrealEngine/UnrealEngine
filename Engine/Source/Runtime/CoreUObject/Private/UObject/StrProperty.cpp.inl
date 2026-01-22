@@ -87,7 +87,7 @@ EConvertFromTypeResult UE_STRPROPERTY_CLASS::ConvertFromType(const FPropertyTag&
 	return EConvertFromTypeResult::Converted;
 }
 
-void UE_STRPROPERTY_CLASS::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void UE_STRPROPERTY_CLASS::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	UE_STRPROPERTY_STRINGTYPE StringValue;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
@@ -112,7 +112,7 @@ void UE_STRPROPERTY_CLASS::ExportText_Internal( FString& ValueStr, const void* P
 		ValueStr += CHARTEXT(UE_STRPROPERTY_STRINGTYPE::ElementType, "\"\"");
 	}
 }
-const TCHAR* UE_STRPROPERTY_CLASS::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* UE_STRPROPERTY_CLASS::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	UE_STRPROPERTY_STRINGTYPE ImportedText;
 	if( !(PortFlags & PPF_Delimited) )

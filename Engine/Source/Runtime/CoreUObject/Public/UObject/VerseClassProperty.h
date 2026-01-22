@@ -37,7 +37,7 @@ public:
 	// End of UHT interface
 
 	// FProperty interface
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	UE_API virtual void PostDuplicate(const FField& InField) override;
 	UE_API virtual bool SameType(const FProperty* Other) const override;
 #if WITH_EDITORONLY_DATA

@@ -73,12 +73,8 @@ EConvertFromTypeResult FFieldPathProperty::ConvertFromType(const FPropertyTag& T
 	return EConvertFromTypeResult::UseSerializeItem;
 }
 
-bool FFieldPathProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FFieldPathProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	if (!A)
-	{
-		return !B;
-	}
 	if (!B)
 	{
 		return false;
@@ -93,13 +89,13 @@ uint32 FFieldPathProperty::GetValueTypeHashInternal(const void* Src) const
 	return GetTypeHash(GetPropertyValue(Src));
 }
 
-void FFieldPathProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FFieldPathProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FFieldPath* FieldPtr = GetPropertyValuePtr(Value);
 	Slot << *FieldPtr;
 }
 
-void FFieldPathProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FFieldPathProperty::ExportText_Internal( FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
 {
 	FFieldPath Value;
 	
@@ -131,7 +127,7 @@ void FFieldPathProperty::ExportText_Internal( FString& ValueStr, const void* Pro
 	}
 }
 
-const TCHAR* FFieldPathProperty::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FFieldPathProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	check(Buffer);
 	FFieldPath ImportedPath;

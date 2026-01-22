@@ -28,7 +28,7 @@ FNameProperty::FNameProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-void FNameProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FNameProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	FName Temp;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
@@ -52,7 +52,7 @@ void FNameProperty::ExportText_Internal( FString& ValueStr, const void* Property
 		ValueStr += TEXT("\"\"");
 	}
 }
-const TCHAR* FNameProperty::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FNameProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	FName ImportedName;
 	if (!(PortFlags & PPF_Delimited))

@@ -28,9 +28,9 @@ FFloatProperty::FFloatProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-bool FFloatProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FFloatProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	return UE::PreciseFPEqual(*static_cast<const float*>(A), B ? *static_cast<const float*>(B) : 0.0f);
+	return UE::PreciseFPEqual(*static_cast<const float*>(NotNullGet(A)), B ? *static_cast<const float*>(B) : 0.0f);
 }
 
 uint32 FFloatProperty::GetValueTypeHashInternal(const void* Src) const

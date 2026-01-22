@@ -17,7 +17,7 @@ uint32 FVerseStringProperty::GetValueTypeHashInternal(const void* Src) const
 	return GetTypeHash(*(const Verse::FNativeString*)Src);
 }
 
-void FVerseStringProperty::ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void FVerseStringProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	Verse::FNativeString VerseString;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
@@ -45,7 +45,7 @@ void FVerseStringProperty::ExportText_Internal(FString& ValueStr, const void* Pr
 	}
 }
 
-const TCHAR* FVerseStringProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FVerseStringProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	FString ImportedText;
 	if (!(PortFlags & PPF_Delimited))

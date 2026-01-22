@@ -228,7 +228,7 @@ void FMapProperty::LinkInternal(FArchive& Ar)
 	Super::LinkInternal(Ar);
 }
 
-bool FMapProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FMapProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	checkSlow(KeyProp);
 	checkSlow(ValueProp);
@@ -264,7 +264,7 @@ void FMapProperty::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	}
 }
 
-void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, const void* Defaults) const
+void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, const void* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	const bool bUPS = UnderlyingArchive.UseUnversionedPropertySerialization();
@@ -887,7 +887,7 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 	}
 }
 
-bool FMapProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FMapProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
 	UE_LOG( LogProperty, Error, TEXT( "Replicated TMaps are not supported." ) );
 	return 1;
@@ -965,7 +965,7 @@ FString FMapProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 	return TEXT("TMAP");
 }
 
-void FMapProperty::ExportText_Internal(FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void FMapProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	checkSlow(KeyProp);
 	checkSlow(ValueProp);
@@ -1104,7 +1104,7 @@ void FMapProperty::ExportText_Internal(FString& ValueStr, const void* ContainerO
 	}
 }
 
-const TCHAR* FMapProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FMapProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	checkSlow(KeyProp);
 	checkSlow(ValueProp);

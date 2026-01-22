@@ -77,9 +77,9 @@ int64 FNumericProperty::ReadEnumAsInt64(FStructuredArchive::FSlot Slot, const US
 	}
 
 	return Result;
-};
+}
 
-const TCHAR* FNumericProperty::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FNumericProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	if ( Buffer != NULL )
 	{
@@ -161,7 +161,7 @@ const TCHAR* FNumericProperty::ImportText_Internal( const TCHAR* Buffer, void* C
 	return Buffer;
 }
 
-void FNumericProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FNumericProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
 	{

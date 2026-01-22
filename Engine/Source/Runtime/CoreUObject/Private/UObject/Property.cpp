@@ -991,31 +991,22 @@ FString FProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 	return TEXT("PROPERTY");
 }
 
-bool FProperty::ExportText_Direct
-	(
-	FString&	ValueStr,
-	const void*	Data,
-	const void*	Delta,
-	UObject*	Parent,
-	int32		PortFlags,
-	UObject*	ExportRootScope
-	) const
+bool FProperty::ExportText_Direct(FString& ValueStr, TNotNull<const void*> Data, const void* Delta, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	const bool bExportOverride = FOverridableSerializationLogic::IsEnabled() && FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization);
 	if( Data==Delta || 
 		(bExportOverride && FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(Data, Delta, PortFlags) != EOverriddenPropertyOperation::None)  ||
 		(!bExportOverride && !Identical(Data,Delta,PortFlags)) )
 	{
-		ExportText_Internal
-			(
+		ExportText_Internal(
 			ValueStr,
-			(uint8*)Data,
+			(uint8*)NotNullGet(Data),
 			EPropertyPointerType::Direct,
 			(uint8*)Delta,
 			Parent,
 			PortFlags,
 			ExportRootScope
-			);
+		);
 		return true;
 	}
 
@@ -1104,7 +1095,7 @@ bool FProperty::ShouldSerializeValue(FArchive& Ar) const
 //
 // Net serialization.
 //
-bool FProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData ) const
 {
 	SerializeItem( FStructuredArchiveFromArchive(Ar).GetSlot(), Data, NULL );
 	return 1;

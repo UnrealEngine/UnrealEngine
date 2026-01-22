@@ -26,12 +26,12 @@ void FVerseDynamicProperty::InstanceSubobjects(void* Data, void const* DefaultDa
 	UE::Verse::FRuntimeTypeDynamic::Get().InstanceSubobjects(Data, DefaultData, InOwner, InstanceGraph);
 }
 
-bool FVerseDynamicProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FVerseDynamicProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	return B && UE::Verse::FRuntimeTypeDynamic::Get().AreIdentical(A, B);
 }
 
-void FVerseDynamicProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* InValue, void const* Defaults) const
+void FVerseDynamicProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> InValue, void const* Defaults) const
 {
 	if (Slot.GetUnderlyingArchive().IsLoading())
 	{
@@ -41,13 +41,13 @@ void FVerseDynamicProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* 
 	UE::Verse::FRuntimeTypeDynamic::Get().SerializeValue(Slot, InValue, Defaults);
 }
 
-void FVerseDynamicProperty::ExportText_Internal(FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void FVerseDynamicProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	const void* Value = PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType);
 	UE::Verse::FRuntimeTypeDynamic::Get().ExportValueToText(ValueStr, Value, DefaultValue, Parent, ExportRootScope);
 }
 
-const TCHAR* FVerseDynamicProperty::ImportText_Internal(const TCHAR* InputString, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FVerseDynamicProperty::ImportText_Internal(const TCHAR* InputString, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	void* Value = PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType);
 	const TCHAR* InputCursor = InputString;

@@ -29,9 +29,9 @@ FDoubleProperty::FDoubleProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-bool FDoubleProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FDoubleProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	return UE::PreciseFPEqual(*static_cast<const double*>(A), B ? *static_cast<const double*>(B) : 0.0);
+	return UE::PreciseFPEqual(*static_cast<const double*>(NotNullGet(A)), B ? *static_cast<const double*>(B) : 0.0);
 }
 
 uint32 FDoubleProperty::GetValueTypeHashInternal(const void* Src) const

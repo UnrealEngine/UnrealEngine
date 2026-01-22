@@ -45,7 +45,7 @@ FName FLazyObjectProperty::GetID() const
 	return NAME_LazyObjectProperty;
 }
 
-void FLazyObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults ) const
+void FLazyObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 
@@ -56,7 +56,7 @@ void FLazyObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* V
 	{
 		UObject* ObjectValue = GetObjectPropertyValue(Value);
 
-		Slot << *(FLazyObjectPtr*)Value;
+		Slot << *(FLazyObjectPtr*)NotNullGet(Value);
 
 		if ((UnderlyingArchive.IsLoading() || UnderlyingArchive.IsModifyingWeakAndStrongReferences()) && ObjectValue != GetObjectPropertyValue(Value))
 		{
@@ -71,9 +71,9 @@ void FLazyObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* V
 	}
 }
 
-bool FLazyObjectProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FLazyObjectProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	FLazyObjectPtr ObjectA = A ? *((FLazyObjectPtr*)A) : FLazyObjectPtr();
+	FLazyObjectPtr ObjectA = *(FLazyObjectPtr*)NotNullGet(A);
 	FLazyObjectPtr ObjectB = B ? *((FLazyObjectPtr*)B) : FLazyObjectPtr();
 
 	// Compare actual pointers. We don't do this during PIE because we want to be sure to serialize everything. An example is the LevelScriptActor being serialized against its CDO,

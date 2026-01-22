@@ -85,7 +85,7 @@ void FArrayProperty::LinkInternal(FArchive& Ar)
 
 	SetElementSize(TTypeFundamentals::CPPSize);
 }
-bool FArrayProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FArrayProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	checkSlow(Inner);
 
@@ -129,7 +129,7 @@ static bool CanBulkSerialize(FProperty* Property)
 	return false;
 }
 
-void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	check(Inner);
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
@@ -193,7 +193,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 
 	if (bIsTextFormat && Inner->IsA<FStructProperty>() && UnderlyingArchive.UEVer() < EUnrealEngineObjectUE5Version::PROPERTY_TAG_COMPLETE_TYPE_NAME)
 	{
-		MaybeInnerTag.Emplace(Inner, /*Index*/ 0, (uint8*)Value);
+		MaybeInnerTag.Emplace(Inner, /*Index*/ 0, (uint8*)NotNullGet(Value));
 
 		FName StructName;
 		FGuid StructGuid;
@@ -658,7 +658,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 	{
 		if (!MaybeInnerTag)
 		{
-			MaybeInnerTag.Emplace(Inner, 0, (uint8*)Value);
+			MaybeInnerTag.Emplace(Inner, 0, (uint8*)NotNullGet(Value));
 			UnderlyingArchive << MaybeInnerTag.GetValue();
 		}
 
@@ -827,7 +827,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 	}
 }
 
-bool FArrayProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData) const
+bool FArrayProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
 	UE_LOG(LogProperty, Fatal, TEXT("Deprecated code path"));
 	return 1;
@@ -887,7 +887,7 @@ FString FArrayProperty::GetCPPMacroType(FString& ExtendedTypeText) const
 	ExtendedTypeText = Inner->GetCPPType();
 	return TEXT("TARRAY");
 }
-void FArrayProperty::ExportText_Internal(FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void FArrayProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	checkSlow(Inner);
 
@@ -923,9 +923,10 @@ void FArrayProperty::ExportText_Internal(FString& ValueStr, const void* Containe
 	ExportTextInnerItem(ValueStr, Inner, ArrayHelper.GetRawPtr(0), ArrayHelper.Num(), DefaultValue, DefaultSize, Parent, PortFlags, ExportRootScope);
 }
 
-void FArrayProperty::ExportTextInnerItem(FString& ValueStr, const FProperty* Inner, const void* PropertyValue, int32 PropertySize, const void* DefaultValue, int32 DefaultSize, UObject* Parent, int32 PortFlags, UObject* ExportRootScope)
+void FArrayProperty::ExportTextInnerItem(FString& ValueStr, const FProperty* Inner, const void* PropertyValue, int32 NumElements, const void* DefaultValue, int32 DefaultSize, UObject* Parent, int32 PortFlags, UObject* ExportRootScope)
 {
 	checkSlow(Inner);
+	checkSlow(PropertyValue || NumElements == 0);
 
 	uint8* StructDefaults = nullptr;
 	const FStructProperty* StructProperty = CastField<FStructProperty>(Inner);
@@ -945,7 +946,7 @@ void FArrayProperty::ExportTextInnerItem(FString& ValueStr, const FProperty* Inn
 	}
 
 	int32 Count = 0;
-	for (int32 i = 0; i < PropertySize; i++)
+	for (int32 i = 0; i < NumElements; i++)
 	{
 		++Count;
 		if (!bReadableForm)
@@ -1002,7 +1003,7 @@ void FArrayProperty::ExportTextInnerItem(FString& ValueStr, const FProperty* Inn
 	}
 }
 
-const TCHAR* FArrayProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FArrayProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	uint8* TempArrayStorage = nullptr;
 	ON_SCOPE_EXIT

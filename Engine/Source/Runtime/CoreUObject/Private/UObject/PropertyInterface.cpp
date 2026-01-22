@@ -117,23 +117,23 @@ void FInterfaceProperty::LinkInternal(FArchive& Ar)
 	Super::LinkInternal(Ar);
 }
 
-bool FInterfaceProperty::Identical( const void* A, const void* B, uint32 PortFlags/*=0*/ ) const
+bool FInterfaceProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags/* = 0*/) const
 {
-	FScriptInterface* InterfaceA = (FScriptInterface*)A;
+	FScriptInterface* InterfaceA = (FScriptInterface*)NotNullGet(A);
 	FScriptInterface* InterfaceB = (FScriptInterface*)B;
 
-	if ( InterfaceB == NULL )
+	if (!InterfaceB)
 	{
-		return InterfaceA->GetObject() == NULL;
+		return InterfaceA->GetObject() == nullptr;
 	}
 
 	return (InterfaceA->GetObject() == InterfaceB->GetObject() && InterfaceA->GetInterface() == InterfaceB->GetInterface());
 }
 
-void FInterfaceProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults ) const
+void FInterfaceProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
-	FScriptInterface* InterfaceValue = (FScriptInterface*)Value;
+	FScriptInterface* InterfaceValue = (FScriptInterface*)NotNullGet(Value);
 
 	Slot << InterfaceValue->GetObjectRef();
 	if (UnderlyingArchive.IsLoading() || UnderlyingArchive.IsTransacting() || UnderlyingArchive.IsObjectReferenceCollector())
@@ -149,13 +149,13 @@ void FInterfaceProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* Va
 	}
 }
 
-bool FInterfaceProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FInterfaceProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
 	Ar.UsingCustomVersion(FEngineNetworkCustomVersion::Guid);
 
 	if (Ar.EngineNetVer() >= FEngineNetworkCustomVersion::InterfacePropertySerialization)
 	{ 
-		FScriptInterface* InterfaceValue = (FScriptInterface*)Data;
+		FScriptInterface* InterfaceValue = (FScriptInterface*)NotNullGet(Data);
 		bool Result = Map->SerializeObject(Ar, InterfaceClass, MutableView(InterfaceValue->GetObjectRef()));
 		if (Ar.IsLoading())
 		{
@@ -173,7 +173,7 @@ bool FInterfaceProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void*
 	return false;
 }
 
-void FInterfaceProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FInterfaceProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	UObject* Temp = nullptr;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
@@ -219,7 +219,7 @@ void FInterfaceProperty::ExportText_Internal( FString& ValueStr, const void* Pro
 	}
 }
 
-const TCHAR* FInterfaceProperty::ImportText_Internal( const TCHAR* InBuffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FInterfaceProperty::ImportText_Internal(const TCHAR* InBuffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	FScriptInterface* InterfaceValue = (FScriptInterface*)PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType);
 	TObjectPtr<UObject> ResolvedObject = InterfaceValue->GetObject();

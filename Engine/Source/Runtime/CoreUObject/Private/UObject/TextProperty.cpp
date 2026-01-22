@@ -120,7 +120,7 @@ bool FTextProperty::Identical_Implementation(const FText& ValueA, const FText& V
 	return false;
 }
 
-bool FTextProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FTextProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	const TCppType ValueA = GetPropertyValue(A);
 	if ( B )
@@ -132,13 +132,13 @@ bool FTextProperty::Identical( const void* A, const void* B, uint32 PortFlags ) 
 	return FTextInspector::GetDisplayString(ValueA).IsEmpty();
 }
 
-void FTextProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FTextProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	TCppType* TextPtr = GetPropertyValuePtr(Value);
 	Slot << *TextPtr;
 }
 
-void FTextProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FTextProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	// get current value:
 	FText TextValue;
@@ -195,7 +195,7 @@ void FTextProperty::ExportText_Internal( FString& ValueStr, const void* Property
 	}
 }
 
-const TCHAR* FTextProperty::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FTextProperty::ImportText_Internal( const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
 {
 	FText ImportedText;
 

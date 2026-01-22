@@ -703,7 +703,7 @@ public:
 	 *       types with deprecated properties, unless the ArWantBinarySerialization flag is set on the
 	 *       archive to force serialization to occur always.
 	 */
-	virtual void SerializeBin(FArchive& Ar, void* Data) const final 
+	virtual void SerializeBin(FArchive& Ar, TNotNull<void*> Data) const final 
 	{
 		SerializeBin(FStructuredArchiveFromArchive(Ar).GetSlot(), Data);
 	}
@@ -719,7 +719,7 @@ public:
 	 *       types with deprecated properties, unless the ArWantBinarySerialization flag is set on the
 	 *       archive to force serialization to occur always.
 	 */
-	COREUOBJECT_API virtual void SerializeBin(FStructuredArchive::FSlot Slot, void* Data) const;
+	COREUOBJECT_API virtual void SerializeBin(FStructuredArchive::FSlot Slot, TNotNull<void*> Data) const;
 
 	/**
 	 * Serializes the class properties that reside in Data if they differ from the corresponding values in DefaultData
@@ -734,16 +734,16 @@ public:
 	 *       types with deprecated properties, unless the ArWantBinarySerialization flag is set on the
 	 *       archive to force serialization to occur always.
 	 */
-	COREUOBJECT_API void SerializeBinEx( FStructuredArchive::FSlot Slot, void* Data, void const* DefaultData, UStruct* DefaultStruct ) const;
+	COREUOBJECT_API void SerializeBinEx( FStructuredArchive::FSlot Slot, TNotNull<void*> Data, void const* DefaultData, UStruct* DefaultStruct ) const;
 
 	/** Serializes list of properties, using property tags to handle mismatches */
-	virtual void SerializeTaggedProperties(FArchive& Ar, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad = nullptr) const final 
+	virtual void SerializeTaggedProperties(FArchive& Ar, TNotNull<uint8*> Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad = nullptr) const final 
 	{
 		SerializeTaggedProperties(FStructuredArchiveFromArchive(Ar).GetSlot(), Data, DefaultsStruct, Defaults, BreakRecursionIfFullyLoad);
 	}
 
 	/** Serializes list of properties, using property tags to handle mismatches */
-	COREUOBJECT_API virtual void SerializeTaggedProperties(FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad = nullptr) const;
+	COREUOBJECT_API virtual void SerializeTaggedProperties(FStructuredArchive::FSlot Slot, TNotNull<uint8*> Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad = nullptr) const;
 
 	/**
 	 * Preloads all fields that belong to this struct
@@ -1011,7 +1011,7 @@ protected:
 #endif // WITH_EDITORONLY_DATA
 
 	/** Serializes list of properties to a te, using property tags to handle mismatches */
-	COREUOBJECT_API void LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const;
+	COREUOBJECT_API void LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, TNotNull<uint8*> Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const;
 
 private:
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
@@ -1027,7 +1027,7 @@ private:
 	/** This method is private to discourage extension of the StructStateFlags. Returns true if StructStateFlags contains all the TestStructStateFlags specified. */
 	bool HasAllStructStateFlags(EStructStateFlags TestStructStateFlags) const;
 
-	void SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const;
+	void SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot, TNotNull<uint8*> Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const;
 };
 #ifdef _MSC_VER
 #pragma warning(pop) // 4091
@@ -2410,8 +2410,8 @@ public:
 	 * @param	Value		Pointer to memory of struct
 	 * @param	Defaults	Default value for this struct, pass nullptr to not use defaults 
 	 */
-	COREUOBJECT_API void SerializeItem(FArchive& Ar, void* Value, void const* Defaults);
-	COREUOBJECT_API void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults);
+	COREUOBJECT_API void SerializeItem(FArchive& Ar, TNotNull<void*> Value, void const* Defaults);
+	COREUOBJECT_API void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults);
 
 	/**
 	 * Export script struct to a string that can later be imported
@@ -2424,7 +2424,7 @@ public:
 	 * @param	ExportRootScope	The scope to create relative paths from, if the PPF_ExportsNotFullyQualified flag is passed in.  If NULL, the package containing the object will be used instead.
 	 * @param	bAllowNativeOverride If true, will try to run native version of export text on the struct
 	 */
-	COREUOBJECT_API void ExportText(FString& ValueStr, const void* Value, const void* Defaults, UObject* OwnerObject, int32 PortFlags, UObject* ExportRootScope, bool bAllowNativeOverride = true) const;
+	COREUOBJECT_API void ExportText(FString& ValueStr, TNotNull<const void*> Value, const void* Defaults, UObject* OwnerObject, int32 PortFlags, UObject* ExportRootScope, bool bAllowNativeOverride = true) const;
 
 	/**
 	 * Sets value of script struct based on imported string
@@ -2438,7 +2438,7 @@ public:
 	 * @param	bAllowNativeOverride If true, will try to run native version of export text on the struct
 	 * @return Buffer after parsing has succeeded, or NULL on failure
 	 */
-	COREUOBJECT_API const TCHAR* ImportText(const TCHAR* Buffer, void* Value, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText, const FString& StructName, bool bAllowNativeOverride = true) const;
+	COREUOBJECT_API const TCHAR* ImportText(const TCHAR* Buffer, TNotNull<void*> Value, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText, const FString& StructName, bool bAllowNativeOverride = true) const;
 
 	/**
 	 * Sets value of script struct based on imported string
@@ -2452,7 +2452,7 @@ public:
 	 * @param	bAllowNativeOverride If true, will try to run native version of export text on the struct
 	 * @return Buffer after parsing has succeeded, or NULL on failure
 	 */
-	COREUOBJECT_API const TCHAR* ImportText(const TCHAR* Buffer, void* Value, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText, const TFunctionRef<FString()>& StructNameGetter, bool bAllowNativeOverride = true) const;
+	COREUOBJECT_API const TCHAR* ImportText(const TCHAR* Buffer, TNotNull<void*> Value, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText, const TFunctionRef<FString()>& StructNameGetter, bool bAllowNativeOverride = true) const;
 
 	/**
 	 * Compare two script structs

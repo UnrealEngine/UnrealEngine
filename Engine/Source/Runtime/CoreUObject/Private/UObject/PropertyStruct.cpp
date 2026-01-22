@@ -135,7 +135,7 @@ void FStructProperty::LinkInternal(FArchive& Ar)
 	}
 }
 
-bool FStructProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FStructProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	return Struct->CompareScriptStruct(A, B, PortFlags);
 }
@@ -164,14 +164,14 @@ uint32 FStructProperty::GetValueTypeHashInternal(const void* Src) const
 	return Struct->GetStructTypeHash(Src);
 }
 
-void FStructProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FStructProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FScopedPlaceholderPropertyTracker ImportPropertyTracker(this);
 
 	Struct->SerializeItem(Slot, Value, Defaults);
 }
 
-bool FStructProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FStructProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
 	//------------------------------------------------
 	//	Custom NetSerialization
@@ -258,7 +258,7 @@ FString FStructProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 	return TEXT("STRUCT");
 }
 
-void FStructProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FStructProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	void* StructData = nullptr;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
@@ -283,7 +283,7 @@ void FStructProperty::ExportText_Internal( FString& ValueStr, const void* Proper
 	}
 }
 
-const TCHAR* FStructProperty::ImportText_Internal(const TCHAR* InBuffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FStructProperty::ImportText_Internal(const TCHAR* InBuffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 	FScopedPlaceholderPropertyTracker ImportPropertyTracker(this);

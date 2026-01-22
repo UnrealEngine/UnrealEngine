@@ -518,7 +518,6 @@ TEST_CASE("UE::FObjectProperty::Identical::ObjectPtr")
 
 	CHECK(Property->Identical(&Obj1, &Obj1, 0u));
 	CHECK(!Property->Identical(&Obj1, nullptr, 0u));
-	CHECK(!Property->Identical(nullptr, &Obj1, 0u));
 	CHECK(!Property->Identical(&ObjWithRef, &Obj2, 0u));
 	CHECK(!Property->Identical(&ObjWithRef, &Obj2, 0u));
 	CHECK(!Property->Identical(&Obj1, &ObjWithRef, PPF_DeepComparison));
@@ -552,7 +551,6 @@ TEST_CASE("UE::FObjectProperty::Identical::Object")
 
 	CHECK(Property->Identical(&Obj1, &Obj1, 0u));
 	CHECK(!Property->Identical(&Obj1, nullptr, 0u));
-	CHECK(!Property->Identical(nullptr, &Obj1, 0u));
 	CHECK(!Property->Identical(&ObjWithRef, &Obj2, 0u));
 	CHECK(!Property->Identical(&ObjWithRef, &Obj2, 0u));
 	CHECK(!Property->Identical(&Obj1, &ObjWithRef, PPF_DeepComparison));

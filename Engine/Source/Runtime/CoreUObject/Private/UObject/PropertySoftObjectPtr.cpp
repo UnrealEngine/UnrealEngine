@@ -60,9 +60,9 @@ FName FSoftObjectProperty::GetID() const
 }
 
 // this is always shallow, can't see that we would want it any other way
-bool FSoftObjectProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FSoftObjectProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	FSoftObjectPtr ObjectA = A ? *((FSoftObjectPtr*)A) : FSoftObjectPtr();
+	FSoftObjectPtr ObjectA = *(FSoftObjectPtr*)NotNullGet(A);
 	FSoftObjectPtr ObjectB = B ? *((FSoftObjectPtr*)B) : FSoftObjectPtr();
 
 	return ObjectA.GetUniqueID() == ObjectB.GetUniqueID();
@@ -74,7 +74,7 @@ void FSoftObjectProperty::LinkInternal(FArchive& Ar)
 	Super::LinkInternal(Ar);
 }
 
-void FSoftObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults ) const
+void FSoftObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 
@@ -83,7 +83,7 @@ void FSoftObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* V
 	// Allow persistent archives so they can keep track of string references. (e.g. FArchiveSaveTagImports)
 	if( !UnderlyingArchive.IsObjectReferenceCollector() || UnderlyingArchive.IsModifyingWeakAndStrongReferences() || UnderlyingArchive.IsPersistent() )
 	{
-		Slot << *(FSoftObjectPtr*)Value;
+		Slot << *(FSoftObjectPtr*)NotNullGet(Value);
 	}
 	else
 	{
@@ -93,15 +93,15 @@ void FSoftObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* V
 	}
 }
 
-bool FSoftObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData) const
+bool FSoftObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
 	// Serialize directly, will use FBitWriter/Reader
-	Ar << *(FSoftObjectPtr*)Data;
+	Ar << *(FSoftObjectPtr*)NotNullGet(Data);
 
 	return true;
 }
 
-void FSoftObjectProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FSoftObjectProperty::ExportText_Internal( FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
 {
 	FSoftObjectPtr SoftObjectPtr;
 	
@@ -135,7 +135,7 @@ void FSoftObjectProperty::ExportText_Internal( FString& ValueStr, const void* Pr
 	SoftObjectPath.ExportTextItem(ValueStr, SoftObjectPath, Parent, PortFlags, ExportRootScope);
 }
 
-const TCHAR* FSoftObjectProperty::ImportText_Internal( const TCHAR* InBuffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FSoftObjectProperty::ImportText_Internal(const TCHAR* InBuffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	FSoftObjectPath SoftObjectPath;
 
