@@ -3241,7 +3241,7 @@ void UMaterialExpressionAggregate::Build(MIR::FEmitter& Em)
 		}
 	}
 	
-	// Make hte aggregate value using the optional prototype and assignments.
+	// Make the aggregate value using the optional prototype and assignments.
 	Prototype = Em.Aggregate(Aggregate, Prototype, Assignments.Left(NumAssignments));
 
 	// Output the aggregate value
@@ -5554,7 +5554,6 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 
 	FValueRef HorizontalMixArg = CompileWithDefaultFloat1(Em, Mix, 0.5f);
 
-	int32 OutputCodeChunk = INDEX_NONE;
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
 	if (SubstrateOperator.bUseParameterBlending)
 	{
@@ -5690,7 +5689,6 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
-
 	if (!Top.GetTracedInput().Expression)
 	{
 		return Em.Errorf(TEXT("Missing Foreground input"));
@@ -5706,7 +5704,6 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 
 	FValueRef ThicknessArg = CompileWithDefaultFloat1(Em, Thickness, SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM);
 
-	int32 OutputCodeChunk = INDEX_NONE;
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
 
 	if (SubstrateOperator.bUseParameterBlending)
@@ -5819,6 +5816,77 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 				BaseArg,
 				Em.ConstantInt(SubstrateOperator.Index),
 				Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
+
+		Em.Output(0, LayeredSlabs);
+	}
+}
+
+void UMaterialExpressionSubstrateWeight::Build(MIR::FEmitter& Em)
+{
+	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
+	if (!A.GetTracedInput().Expression)
+	{
+		return Em.Errorf(TEXT("Missing A input"));
+	}
+
+	// Note: we no longer do SubstrateTreeStackPush/Pop since the path guid is regenerated for every substrate node from BuildTopMaterialExpression.
+	FValueRef AInputArg = Em.TryInput(&A);
+	FValueRef WeightArg = CompileWithDefaultFloat1(Em, Weight, 1.0f);
+
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId());
+
+	if (!AInputArg.IsValid())
+	{
+		return Em.Errorf(TEXT("A input input graphs could not be evaluated for parameter blending."));
+	}
+	if (!WeightArg.IsValid())
+	{
+		return Em.Errorf(TEXT("Weight input graphs could not be evaluated for parameter blending."));
+	}
+
+	if (SubstrateOperator.bUseParameterBlending)
+	{
+		FSubstrateOperator* ABSDFOperator = SubstrateTranslatorData->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = ABSDFOperator->BSDFRegisteredSharedLocalBasis;
+
+		const FSubstrateOperator* PromoteToOperator = SubstrateOperator.bRootOfParameterBlendingSubTree ? &SubstrateOperator : nullptr;
+		if (PromoteToOperator)
+		{
+			check(PromoteToOperator->Index != INDEX_NONE);
+			check(PromoteToOperator->BSDFIndex != INDEX_NONE);
+
+			FValueRef LayeredSlab = Em.SubstrateCoverageWeightParameterBlending(
+				AInputArg,
+				WeightArg);
+
+			FValueRef PromotedSlab = Em.SubstratePromoteToOperator(
+				LayeredSlab,
+				Em.ConstantInt(PromoteToOperator->Index),
+				Em.ConstantInt(PromoteToOperator->BSDFIndex),
+				Em.ConstantInt(PromoteToOperator->LayerDepth),
+				Em.ConstantInt(PromoteToOperator->bIsBottom ? 1 : 0));
+
+			Em.Output(0, PromotedSlab);
+		}
+		else
+		{
+			FValueRef LayeredSlab = Em.SubstrateCoverageWeightParameterBlending(
+				AInputArg,
+				WeightArg);
+
+			Em.Output(0, LayeredSlab);
+		}
+
+		// Propagate the parameter blended normal
+		SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
+	}
+	else
+	{
+		FValueRef LayeredSlabs = Em.SubstrateCoverageWeight(
+			AInputArg,
+			WeightArg,
+			Em.ConstantInt(SubstrateOperator.Index),
+			Em.ConstantInt(SubstrateOperator.MaxDistanceFromLeaves));
 
 		Em.Output(0, LayeredSlabs);
 	}

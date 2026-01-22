@@ -4482,6 +4482,40 @@ FValueRef FEmitter::SubstrateVerticalLayeringParameterBlending(FValueRef Top, FV
 	return EmitPrototype(*this, Prototype);
 }
 
+FValueRef FEmitter::SubstrateCoverageWeight(FValueRef A, FValueRef Weight, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
+{
+	FSubstrateCoverageWeight Prototype = MakePrototype<FSubstrateCoverageWeight>(FType::MakeSubstrateData());
+	Prototype.A = A;
+	Prototype.Weight = Weight;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = OperatorIndex;
+	Prototype.MaxDistanceFromLeaves = MaxDistanceFromLeaves;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = false;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateCoverageWeightParameterBlending(FValueRef A, FValueRef Weight)
+{
+	FSubstrateCoverageWeight Prototype = MakePrototype<FSubstrateCoverageWeight>(FType::MakeSubstrateData());
+	Prototype.A = A;
+	Prototype.Weight = Weight;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = nullptr;
+	Prototype.MaxDistanceFromLeaves = nullptr;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = true;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
 EShaderPlatform FEmitter::GetShaderPlatform() const
 {
 	return Module->GetShaderPlatform();

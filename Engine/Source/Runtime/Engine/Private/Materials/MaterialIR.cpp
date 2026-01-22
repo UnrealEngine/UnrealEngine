@@ -53,6 +53,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_SubstrateShadingModels: return TEXT("SubstrateShadingModel");
 		case VK_SubstrateHorizontalMixing: return TEXT("SubstrateHorizontalMixing");
 		case VK_SubstrateVerticalLayering: return TEXT("SubstrateVerticalLayering");
+		case VK_SubstrateCoverageWeight: return TEXT("SubstrateCoverageWeight");
 		case VK_SubstratePromoteToOperator: return TEXT("SubstratePromoteToOperator");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
@@ -126,6 +127,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
 		case VK_SubstrateHorizontalMixing: return sizeof(FSubstrateHorizontalMixing);
 		case VK_SubstrateVerticalLayering: return sizeof(FSubstrateVerticalLayering);
+		case VK_SubstrateCoverageWeight: return sizeof(FSubstrateCoverageWeight);
 		case VK_SubstratePromoteToOperator: return sizeof(FSubstratePromoteToOperator);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
 		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
@@ -234,6 +236,13 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			auto This = static_cast<const FSubstrateVerticalLayering*>(this);
 			return { &This->Top, FSubstrateVerticalLayering::NumStaticUses };
 		}
+
+		case VK_SubstrateCoverageWeight:
+		{
+			auto This = static_cast<const FSubstrateCoverageWeight*>(this);
+			return { &This->A, FSubstrateCoverageWeight::NumStaticUses };
+		}
+
 		case VK_SubstratePromoteToOperator:
 		{
 			auto This = static_cast<const FSubstratePromoteToOperator*>(this);

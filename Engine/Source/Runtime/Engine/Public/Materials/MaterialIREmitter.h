@@ -845,6 +845,12 @@ public:
 	// Parameter blended version of SubstrateVerticalLayering.
 	FValueRef SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV);
 
+	// Get the SubstrateData resulting from the coverage weight of the A by Weight.
+	FValueRef SubstrateCoverageWeight(FValueRef A, FValueRef Weight, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+
+	// Parameter blended version of SubstrateCoverageWeight.
+	FValueRef SubstrateCoverageWeightParameterBlending(FValueRef A, FValueRef Weight);
+
 	/*---------------------------- Pass through accessors -----------------------------*/
 
 	// Returns the shader platform the source material is translating for.
