@@ -164,11 +164,13 @@ inline constexpr T RoundUp(T Value, T Multiple)
 	return RoundDown(Value + Multiple - 1, Multiple);
 }
 
-// Returns the linear interpolation between Start and End using the coefficient Fraction.
+// Returns the log2 of Value
 template <typename T>
-inline constexpr T Lerp(T Start, T End, T Fraction)
+requires(std::is_integral_v<T> && std::is_unsigned_v<T>)
+inline constexpr T Log2(T Value)
 {
-	return Start + Fraction * (End - Start);
+	constexpr size_t NumBits = sizeof(Value) * 8;
+	return Value > 0 ? NumBits - __builtin_clzg(Value) - 1 : 0;
 }
 
 }  // namespace AutoRTFM
