@@ -1,0 +1,86 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SSearchAndFilterWidget.h"
+
+#include "Sequencer.h"
+#include "Filters/Menus/SequencerViewOptionsMenu.h"
+#include "Filters/SequencerFilterBar.h"
+#include "Filters/Widgets/SFilterBarIsolateHideShow.h"
+#include "Filters/Widgets/SSequencerSearchBox.h"
+#include "SPositiveActionButton.h"
+#include "SSequencerFilterBar.h"
+#include "Styling/AppStyle.h"
+
+#define LOCTEXT_NAMESPACE "SSearchAndFilterRow"
+
+namespace UE::Sequencer
+{
+void SSearchAndFilterWidget::Construct(
+	const FArguments& InArgs, const TSharedRef<FSequencerFilterBar>& InFilterBar
+	)
+{
+	FilterBar = InFilterBar;
+	OnSearchTextChanged = InArgs._OnSearchTextChanged;
+	
+	ChildSlot
+	[
+		SNew(SHorizontalBox)
+
+		// Advanced Search Filter Combo Button
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.f, 0.f, 0.f, 0.f)
+		[
+			InFilterBar->MakeAddFilterButton()
+		]
+
+		// Advanced Search Box
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.Padding(2.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SSequencerSearchBox, InFilterBar)
+			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerFilterSearch")))
+			.HintText(LOCTEXT("FilterSearch", "Search..."))
+			.ToolTipText(LOCTEXT("FilterSearchHint", "Type here to search"))
+			.OnTextChanged(this, &SSearchAndFilterWidget::OnOutlinerSearchChanged)
+			.OnTextCommitted(this, &SSearchAndFilterWidget::OnOutlinerSearchCommitted)
+			.OnSaveSearchClicked(this, &SSearchAndFilterWidget::OnOutlinerSearchSaved)
+		]
+
+		// Isolate / Hide / Show
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.f, 0.f, 0.f, 0.f)
+		[
+			InFilterBar->MakeIsolateHideShowPanel()
+		]
+	];
+}
+
+void SSearchAndFilterWidget::SetSearchText(const FText& InSearchText)
+{
+	OnSearchTextChanged.ExecuteIfBound(InSearchText);
+}
+
+void SSearchAndFilterWidget::OnOutlinerSearchChanged(const FText& InSearchText)
+{
+	SetSearchText(InSearchText);
+}
+
+void SSearchAndFilterWidget::OnOutlinerSearchCommitted(const FText& InSearchText, ETextCommit::Type Arg)
+{
+	SetSearchText(InSearchText);
+}
+
+void SSearchAndFilterWidget::OnOutlinerSearchSaved(const FText& InSearchText)
+{
+	FCustomTextFilterData CustomTextFilterData;
+	CustomTextFilterData.FilterString = InSearchText;
+	SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(FilterBar.ToSharedRef(), CustomTextFilterData);
+}
+} // namespace UE::Sequencer
+
+#undef LOCTEXT_NAMESPACE

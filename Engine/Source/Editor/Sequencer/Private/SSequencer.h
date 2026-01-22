@@ -61,8 +61,9 @@ namespace UE
 {
 namespace Sequencer
 {
+class SSequencerSearchAndFilterRow;
 
-	class SOutlinerView;
+class SOutlinerView;
 	class STrackAreaView;
 	class FVirtualTrackArea;
 	class IOutlinerColumn;
@@ -346,12 +347,6 @@ public:
 	/** Sets the play time for the sequence. Will extend the working range if out of bounds. */
 	void SetPlayTime(double Frame);
 
-	/** Gets the text to search by */
-	FText GetSearchText() const;
-
-	/** Sets the text to search by */
-	void SetSearchText(const FText& InSearchText);
-
 public:
 
 	// FNotifyHook overrides
@@ -379,7 +374,6 @@ private:
 
 	TSharedRef<SWidget> ConstructSidebarContent();
 	TSharedRef<SWidget> ConstructFilterBarContent();
-	TSharedRef<SWidget> ConstructSearchAndFilterRow();
 	TSharedRef<SWidget> ConstructGridOverlayContent();
 	TSharedRef<SGridPanel> ConstructTrackAreaGridPanel(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs);
 
@@ -493,15 +487,6 @@ private:
 	* @param InInterval	The new value snap interval
 	*/
 	void OnValueSnapIntervalChanged( float InInterval );
-
-	/**
-	 * Called when the outliner search terms change                                                              
-	 */
-	void OnOutlinerSearchChanged(const FText& InFilter);
-
-	void OnOutlinerSearchCommitted(const FText& InFilter, ETextCommit::Type InCommitInfo);
-	
-	void OnOutlinerSearchSaved(const FText& InFilterText);
 
 	/**
 	 * @return The fill percentage of the animation outliner
@@ -704,7 +689,6 @@ public:
 	SEQUENCER_API void EnablePendingFocusOnHovering(const bool InEnabled);
 	
 	TSharedPtr<FSequencerFilterBar> GetFilterBar() const;
-	TSharedPtr<SSequencerFilterBar> GetFilterBarWidget() const;
 
 	bool IsFilterBarVisible() const;
 	void ToggleFilterBarVisibility();
@@ -916,12 +900,11 @@ private:
 
 	TSharedPtr<FSequencerSelectionDrawer> SelectionDetailsDrawer;
 
+	/** Displays the filter pills. Placed at different UI locations depending on the layout mode. */
 	TSharedPtr<SSequencerFilterBar> FilterBarWidget;
-	TSharedPtr<SComboButton> FilterComboButtonWidget;
-
-	/** The button that displays view options */
-	TSharedPtr<SComboButton> ViewOptionsComboButton;
-	TSharedPtr<FSequencerViewOptionsMenu> ViewOptionsMenu;
-
+	
+	/** Contains the filters widgets plus optionally the filter bar when in horizontal layout mode. */
 	TSharedPtr<SVerticalBox> SearchAndFilterRow;
+	/** The widgets displayed above the tree view. */
+	TSharedPtr<UE::Sequencer::SSequencerSearchAndFilterRow> FilterRow;
 };

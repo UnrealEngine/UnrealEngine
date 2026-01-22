@@ -155,6 +155,9 @@ private:
 
 	/** Provides default value suggestions, if no suggestions are provided */
 	UE_API void DefaultValueSuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions);
+	
+	/** Handles ISequencerFilterBar::OnTextFilterTextChanged. */
+	void OnFilterTextChanged();
 
 	static UE_API bool IsOperatorToken(const TExpressionToken<TCHAR>& InToken);
 	static UE_API bool IsLogicalOperatorToken(const TExpressionToken<TCHAR>& InToken);

@@ -55,10 +55,6 @@ public:
 
 	TSharedPtr<FSequencerFilterBar> GetFilterBar() const;
 
-	void SetTextFilterString(const FString& InFilterString);
-
-	FText GetFilterErrorText() const;
-
 	EFilterBarLayout GetLayout() const;
 	void SetLayout(const EFilterBarLayout InFilterBarLayout);
 
@@ -92,8 +88,6 @@ protected:
 	void OnFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter);
 	/** Updates the mute state in response to the owning FSequencerTrackFilter changing mute state. */
 	void OnMuteStateChanged(bool bNewIsMuted);
-	/** Updates the search text */
-	void OnTextFilterChanged();
 
 	void CreateFilterWidgetsFromConfig();
 

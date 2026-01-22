@@ -6863,23 +6863,21 @@ void FSequencer::AddNodesToExistingNodeGroup(TArrayView<const UE::Sequencer::TWe
 
 void FSequencer::ClearFilters()
 {
-	SequencerWidget->SetSearchText(FText::GetEmpty());
+	FilterBar->SetTextFilterString(FString());
 	FilterBar->EnableFilters(false);
 	GetSequencerSettings()->SetShowSelectedNodesOnly(false);
 
 	UMovieSceneSequence* FocusedMovieSequence = GetFocusedMovieSceneSequence();
-	UMovieScene* FocusedMovieScene = nullptr;
-	if (IsValid(FocusedMovieSequence))
+	UMovieScene* FocusedMovieScene = FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
+	if (FocusedMovieScene)
 	{
-		FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
-		if (IsValid(FocusedMovieScene))
+		for (UMovieSceneNodeGroup* NodeGroup : FocusedMovieScene->GetNodeGroups())
 		{
-			for (UMovieSceneNodeGroup* NodeGroup : FocusedMovieScene->GetNodeGroups())
-			{
-				NodeGroup->SetEnableFilter(false);
-			}
+			NodeGroup->SetEnableFilter(false);
 		}
 	}
+	
+	NodeTree->RequestFilterUpdate();
 }
 
 void FSequencer::SynchronizeExternalSelectionWithSequencerSelection()

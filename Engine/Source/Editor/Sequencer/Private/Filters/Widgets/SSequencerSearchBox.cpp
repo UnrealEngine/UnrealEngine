@@ -84,6 +84,10 @@ void SSequencerSearchBox::Construct(const FArguments& InArgs, const TWeakPtr<ISe
 			]
 			.MenuContent(GetSuggestionListMenuContent())
 		];
+	
+	const TSharedPtr<ISequencerFilterBar> FilterBarPin = WeakFilterBar.Pin();
+	check(FilterBarPin);
+	FilterBarPin->OnTextFilterTextChanged().AddSP(this, &SSequencerSearchBox::OnFilterTextChanged);
 }
 
 TSharedRef<SWidget> SSequencerSearchBox::GetSuggestionListMenuContent()
@@ -638,6 +642,15 @@ end:
 			{
 				return InA.DisplayName.CompareTo(InB.DisplayName) < 0;
 			});
+	}
+}
+
+void SSequencerSearchBox::OnFilterTextChanged()
+{
+	if (const TSharedPtr<ISequencerFilterBar> FilterBarPin = WeakFilterBar.Pin())
+	{
+		const FText NewText = FText::FromString(FilterBarPin->GetTextFilterString());
+		SetText(NewText);
 	}
 }
 

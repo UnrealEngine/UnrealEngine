@@ -145,6 +145,7 @@
 #include "Filters/Widgets/SSequencerSearchBox.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
+#include "Widgets/Sequencer/SSequencerSearchAndFilterRow.h"
 #include "Menus/SequencerToolbarUtils.h"
 #include "MVVM/Extensions/ITopTimeSliderOverlayExtension.h"
 #include "MVVM/Extensions/ITrackAreaOverlayExtension.h"
@@ -281,8 +282,6 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	TAttribute<FAnimatedRange> ViewRangeAttribute = InArgs._ViewRange;
 
 	GridPanel = ConstructTrackAreaGridPanel(InArgs, TimeSliderArgs);
-
-	ViewOptionsMenu = MakeShared<FSequencerViewOptionsMenu>();
 
 	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
 	{
@@ -747,6 +746,10 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 
 	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
 	ContextObject->WeakSequencer = SequencerRef;
+	
+	FilterRow = SNew(SSequencerSearchAndFilterRow)
+		.ExtenderForAddMenu_Lambda([this]{ return FExtender::Combine(AddMenuExtenders); })
+		.Sequencer(SequencerPtr);
 	
 	return SNew(SGridPanel)
 		.FillRow(2, 1.f)
@@ -1379,109 +1382,6 @@ void SSequencer::HandleOutlinerNodeSelectionChanged()
 	{
 		SequencerTreeFilterStatusBar->UpdateText();
 	}
-}
-
-TSharedRef<SWidget> SSequencer::ConstructSearchAndFilterRow()
-{
-	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
-	if (!FilterBar.IsValid())
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	if (!SearchBox.IsValid())
-	{
-		SearchBox = SNew(SSequencerSearchBox, FilterBar)
-			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerFilterSearch")))
-			.HintText(LOCTEXT("FilterSearch", "Search..."))
-			.ToolTipText(LOCTEXT("FilterSearchHint", "Type here to search"))
-			.OnTextChanged(this, &SSequencer::OnOutlinerSearchChanged)
-			.OnTextCommitted(this, &SSequencer::OnOutlinerSearchCommitted)
-			.OnSaveSearchClicked(this, &SSequencer::OnOutlinerSearchSaved);
-	}
-
-	FilterBarWidget = SNew(SSequencerFilterBar, FilterBar.ToSharedRef())
-		.FilterBarLayout(GetFilterBarLayout())
-		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
-		.FilterSearchBox(SearchBox);
-
-	if (!FilterComboButtonWidget.IsValid())
-	{
-		FilterComboButtonWidget = FilterBar->MakeAddFilterButton();
-	}
-
-	FilterBarWidget->SetMuted(FilterBar->AreFiltersMuted());
-
-	return SNew(SHorizontalBox)
-
-		// Add Button
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SPositiveActionButton)
-			.OnGetMenuContent(this, &SSequencer::MakeAddMenu)
-			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-			.Text(LOCTEXT("Add", "Add"))
-			.IsEnabled_Lambda([this]() { return !SequencerPtr.Pin()->IsReadOnly(); })
-		]
-
-		// Advanced Search Filter Combo Button
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(2.f, 0.f, 0.f, 0.f)
-		[
-			FilterComboButtonWidget.ToSharedRef()
-		]
-
-		// Advanced Search Box
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.Padding(2.f, 0.f, 0.f, 0.f)
-		[
-			SearchBox.ToSharedRef()
-		]
-
-		// Isolate / Hide / Show
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(2.f, 0.f, 0.f, 0.f)
-		[
-			FilterBar->MakeIsolateHideShowPanel()
-		]
-
-		// View Options Combo Button
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(2.f, 0.f, 0.f, 0.f)
-		[
-			SAssignNew(ViewOptionsComboButton, SComboButton)
-			.ContentPadding(2.f)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.ToolTipText(LOCTEXT("ViewOptionsToolTip", "View Options"))
-			.ComboButtonStyle(FAppStyle::Get(), TEXT("SimpleComboButtonWithIcon"))
-			.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
-				{
-					return ViewOptionsMenu->CreateMenu(SequencerPtr);
-				})
-			.HasDownArrow(false)
-			.ButtonContent()
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(FAppStyle::Get().GetBrush(TEXT("Icons.Settings")))
-			]
-		];
 }
 
 namespace UE::Sequencer::ToolMenus
@@ -2892,48 +2792,6 @@ void SSequencer::PopBreadcrumb()
 	BreadcrumbTrail->PopCrumb();
 }
 
-FText SSequencer::GetSearchText() const
-{
-	if (FilterBarWidget.IsValid())
-	{
-		if (const TSharedPtr<FSequencerFilterBar> FilterBar = FilterBarWidget->GetFilterBar())
-		{
-			return FText::FromString(FilterBar->GetTextFilterString());
-		}
-	}
-	return FText::GetEmpty();
-}
-
-void SSequencer::SetSearchText(const FText& InSearchText)
-{
-	if (const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin())
-	{
-		Sequencer->GetNodeTree()->SetTextFilterString(InSearchText.ToString());
-
-		TreeView->Refresh();
-	}
-}
-
-void SSequencer::OnOutlinerSearchChanged(const FText& InFilter)
-{
-	SetSearchText(InFilter);
-}
-
-void SSequencer::OnOutlinerSearchCommitted(const FText& InFilter, ETextCommit::Type InCommitInfo)
-{
-	SetSearchText(InFilter);
-}
-
-void SSequencer::OnOutlinerSearchSaved(const FText& InFilterText)
-{
-	if (FilterBarWidget.IsValid())
-	{
-		FCustomTextFilterData CustomTextFilterData;
-		CustomTextFilterData.FilterString = InFilterText;
-		SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(FilterBarWidget->GetFilterBar().ToSharedRef(), CustomTextFilterData);
-	}
-}
-
 void SSequencer::OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
 	// @todo sequencer: Add drop validity cue
@@ -3066,21 +2924,16 @@ FReply SSequencer::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& Dr
 FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) 
 {
 	// A toolkit tab is active, so direct all command processing to it
-	TSharedPtr<FSequencer> SequencerPin = SequencerPtr.Pin();
-	if (SequencerPin.IsValid())
+	const TSharedPtr<FSequencer> SequencerPin = SequencerPtr.Pin();
+	if (SequencerPin && SequencerPin->GetCommandBindings()->ProcessCommandBindings(InKeyEvent))
 	{
-		if (SequencerPin->GetCommandBindings()->ProcessCommandBindings(InKeyEvent))
-		{
-			return FReply::Handled();
-		}
+		return FReply::Handled();
 	}
 
-	if (const TSharedPtr<FSequencerFilterBar> FilterBar = FilterBarWidget->GetFilterBar())
+	const TSharedPtr<FSequencerFilterBar> FilterBar = FilterBarWidget->GetFilterBar();
+	if (FilterBar && FilterBar->GetCommandList()->ProcessCommandBindings(InKeyEvent))
 	{
-		if (FilterBar->GetCommandList()->ProcessCommandBindings(InKeyEvent))
-		{
-			return FReply::Handled();
-		}
+		return FReply::Handled();
 	}
 
 	return FReply::Unhandled();
@@ -4277,34 +4130,21 @@ TSharedPtr<FSequencerFilterBar> SSequencer::GetFilterBar() const
 	return nullptr;
 }
 
-TSharedPtr<SSequencerFilterBar> SSequencer::GetFilterBarWidget() const
-{
-	return FilterBarWidget;
-}
-
 bool SSequencer::IsFilterBarVisible() const
 {
 	if (!FilterBarWidget.IsValid())
 	{
 		return false;
 	}
-
+	
 	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (ensure(SequencerSettings))
-	{
-		if (!SequencerSettings->IsFilterBarVisible())
-		{
-			return false;
-		}
-	}
-
-	const TSharedPtr<FSequencerFilterBar> FilterBar = FilterBarWidget->GetFilterBar();
-	if (!FilterBar.IsValid())
+	if (ensure(SequencerSettings) && !SequencerSettings->IsFilterBarVisible())
 	{
 		return false;
 	}
 
-	return FilterBar->HasAnyFiltersEnabled();
+	const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
+	return FilterBar && FilterBar->HasAnyFiltersEnabled();
 }
 
 void SSequencer::ToggleFilterBarVisibility()
@@ -4358,24 +4198,27 @@ void SSequencer::OnTrackFiltersChanged(const ESequencerFilterChange InChangeType
 void SSequencer::RebuildSearchAndFilterRow()
 {
 	SearchAndFilterRow->ClearChildren();
-
 	SearchAndFilterRow->AddSlot()
 		.AutoHeight()
 		[
-			ConstructSearchAndFilterRow()
+			FilterRow.ToSharedRef()
 		];
+	
+	const TSharedRef<FSequencerFilterBar> FilterBar = GetFilterBar().ToSharedRef();
+	FilterBarWidget = SNew(SSequencerFilterBar, FilterBar)
+		.FilterBarLayout(GetFilterBarLayout())
+		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
+		.FilterSearchBox(SearchBox);
+	FilterBarWidget->SetMuted(FilterBar->AreFiltersMuted());
 
-	if (FilterBarWidget.IsValid())
+	if (IsFilterBarVisible() && GetFilterBarLayout() == EFilterBarLayout::Horizontal)
 	{
-		if (IsFilterBarVisible() && GetFilterBarLayout() == EFilterBarLayout::Horizontal)
-		{
-			SearchAndFilterRow->AddSlot()
-				.AutoHeight()
-				.Padding(0)
-				[
-					FilterBarWidget.ToSharedRef()
-				];
-		}
+		SearchAndFilterRow->AddSlot()
+			.AutoHeight()
+			.Padding(0)
+			[
+				FilterBarWidget.ToSharedRef()
+			];
 	}
 }
 

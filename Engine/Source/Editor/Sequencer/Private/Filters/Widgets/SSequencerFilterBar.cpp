@@ -87,7 +87,6 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 
 	InFilterBar->OnFiltersChanged().AddSP(this, &SSequencerFilterBar::OnFiltersChanged);
 	InFilterBar->OnMuteFiltersChanged().AddSP(this, &SSequencerFilterBar::OnMuteStateChanged);
-	InFilterBar->OnTextFilterTextChanged().AddSP(this, &SSequencerFilterBar::OnTextFilterChanged);
 }
 
 FReply SSequencerFilterBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -117,30 +116,6 @@ FReply SSequencerFilterBar::OnMouseButtonUp(const FGeometry& MyGeometry, const F
 TSharedPtr<FSequencerFilterBar> SSequencerFilterBar::GetFilterBar() const
 {
 	return WeakFilterBar.Pin();
-}
-
-void SSequencerFilterBar::SetTextFilterString(const FString& InText)
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	if (const TSharedPtr<SSequencerSearchBox> SearchBox = WeakSearchBox.Pin())
-	{
-		if (!InText.Equals(SearchBox->GetText().ToString()))
-		{
-			SearchBox->SetText(FText::FromString(InText));
-		}
-
-		SearchBox->SetError(FilterBar->GetFilterErrorText());
-	}
-}
-
-FText SSequencerFilterBar::GetFilterErrorText() const
-{
-	return WeakFilterBar.IsValid() ? WeakFilterBar.Pin()->GetFilterErrorText() : FText::GetEmpty();
 }
 
 EFilterBarLayout SSequencerFilterBar::GetLayout() const
@@ -492,14 +467,6 @@ void SSequencerFilterBar::OnMuteStateChanged(bool bNewIsMuted)
 	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
 	{
 		SetMuted(bNewIsMuted);
-	}
-}
-
-void SSequencerFilterBar::OnTextFilterChanged()
-{
-	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
-	{
-		SetTextFilterString(FilterBar->GetTextFilterString());
 	}
 }
 
