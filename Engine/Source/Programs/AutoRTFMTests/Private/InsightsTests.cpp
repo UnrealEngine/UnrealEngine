@@ -539,6 +539,7 @@ TEST_CASE("Insights")
 	}
 #endif
 
+#if UE_CALLSTACK_TRACE_ENABLED
 	SECTION("CallstackTrace")
 	{
 		AutoRTFMInsightsDeferer Callstack(CallstackChannel);
@@ -550,4 +551,5 @@ TEST_CASE("Insights")
 			REQUIRE(OutwithTransactionId != CallstackTrace_GetCurrentId());
 		});
 	}
+#endif
 }
