@@ -728,7 +728,7 @@ public:
 	}
 
 private:
-	TArray<PageType> Pages;
+	TArray<PageType, AllocatorType> Pages;
 	SizeType Count = 0;
 
 	[[nodiscard]] UE_FORCEINLINE_HINT ConstIteratorType GetIterator(SizeType Offset) const
