@@ -11,6 +11,7 @@
 #include "Components/MaterialStageExpressions/DMMSETextureSample.h"
 #include "Components/MaterialStageInputs/DMMSIExpression.h"
 #include "Components/MaterialStageInputs/DMMSIValue.h"
+#include "Components/MaterialValues/DMMaterialValueFloat3RGB.h"
 #include "Components/MaterialValues/DMMaterialValueTexture.h"
 #include "DMEDefs.h"
 #include "DynamicMaterialEditorSettings.h"
@@ -126,33 +127,20 @@ void UDMMaterialStageThroughputLayerBlend::AddDefaultInput(int32 InInputIndex) c
  
 		case InputMaskSource:
 		{
-			UDMMaterialStageInputExpression* InputExpression = UDMMaterialStageInputExpression::ChangeStageInput_Expression(
-				Stage,
-				UDMMaterialStageExpressionTextureSample::StaticClass(),
-				InInputIndex,
-				FDMMaterialStageConnectorChannel::WHOLE_CHANNEL, 
-				0, // RGB pin
-				FDMMaterialStageConnectorChannel::WHOLE_CHANNEL // Alpha channel
-			);
-
-			UDMMaterialSubStage* SubStage = InputExpression->GetSubStage();
-			check(SubStage);
-
 			UDMMaterialStageInputValue* InputValue = UDMMaterialStageInputValue::ChangeStageInput_NewLocalValue(
-				SubStage,
-				0, 
-				FDMMaterialStageConnectorChannel::WHOLE_CHANNEL, 
-				EDMValueType::VT_Texture, 
+				Stage,
+				InInputIndex,
+				FDMMaterialStageConnectorChannel::WHOLE_CHANNEL,
+				EDMValueType::VT_Float3_RGB,
 				FDMMaterialStageConnectorChannel::WHOLE_CHANNEL
 			);
-
 			check(InputValue);
 
-			UDMMaterialValueTexture* InputTexture = Cast<UDMMaterialValueTexture>(InputValue->GetValue());
-			check(InputTexture);
+			UDMMaterialValueFloat3RGB* InputColor = Cast<UDMMaterialValueFloat3RGB>(InputValue->GetValue());
+			check(InputColor);
 
-			InputTexture->SetDefaultValue(UDynamicMaterialEditorSettings::Get()->DefaultMask.LoadSynchronous());
-			InputTexture->ApplyDefaultValue();
+			InputColor->SetDefaultValue(FLinearColor::White);
+			InputColor->ApplyDefaultValue();
 			break;
 		}
  
