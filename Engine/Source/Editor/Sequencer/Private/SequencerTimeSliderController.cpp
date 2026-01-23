@@ -2346,6 +2346,14 @@ void FSequencerTimeSliderController::ClampViewRange(double& NewRangeMin, double&
 
 void FSequencerTimeSliderController::SetViewRange( double NewRangeMin, double NewRangeMax, EViewRangeInterpolation Interpolation )
 {
+	// It's possible to quickly drag the outliner / track area splitter and trigger 0 value calls to
+	// this function when the parent widget is sized smaller than the outliner. Guard against this 
+	// "infinite" zoom to avoid SlateVertex buffer overflow ensure being triggered.
+	if (NewRangeMin == 0.f || NewRangeMax == 0.f)
+	{
+		return;
+	}
+
 	// Clamp to a minimum size to avoid zero-sized or negative visible ranges
 	double MinVisibleTimeRange = FFrameNumber(1) / GetTickResolution();
 	TRange<double> ExistingViewRange  = GetViewRange();

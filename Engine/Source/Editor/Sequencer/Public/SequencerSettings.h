@@ -141,8 +141,11 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam( FOnAllowEditsModeChanged, EAllowEditsMode );
 	DECLARE_MULTICAST_DELEGATE(FOnLoopStateChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnTimeDisplayFormatChanged);
-	
+
+	//~ Begin UObject
+	virtual void PostLoad() override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject
 
 	/** Gets the current auto change mode. */
 	UE_API EAutoChangeMode GetAutoChangeMode() const;

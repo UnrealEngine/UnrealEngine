@@ -74,7 +74,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	FrameNumberDisplayFormat = EFrameNumberDisplayFormats::Seconds;
 	bAutoExpandNodesOnSelection = true;
 	bRestoreOriginalViewportOnCameraCutUnlock = true;
-	TreeViewWidth = 0.3f;
+	TreeViewWidth = SSequencer::DefaultOutlinerWidth;
 	bShowTickLines = true;
 	bShowSequencerToolbar = true;
 	bShowMarkedFrames = true;
@@ -102,6 +102,18 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	CurveEditorZoomScaling.bLimitVerticalZoomOut = false;
 	CurveEditorZoomScaling.MaxHorizontalZoomOut = 900; // Cannot zoom out more than 900 seconds = 15 minutes.
 	CurveEditorZoomScaling.MaxVerticalZoomOut = 10000;
+}
+
+void USequencerSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	// Because we want to remove proportional outliner sizing,
+	// we need to convert the percentage to a pixel width
+	if (TreeViewWidth <= 1.f)
+	{
+		TreeViewWidth = SSequencer::DefaultOutlinerWidth;
+	}
 }
 
 void USequencerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

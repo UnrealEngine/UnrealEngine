@@ -167,6 +167,11 @@ FSequencerOutlinerColumnVisibility::FSequencerOutlinerColumnVisibility(TSharedPt
 	, bIsColumnVisible(bInIsColumnVisible)
 {}
 
+bool FSequencerOutlinerColumnVisibility::operator==(const FSequencerOutlinerColumnVisibility& InOther) const
+{
+	return Column->GetColumnName() == InOther.Column->GetColumnName();
+}
+
 /* SSequencer interface
  *****************************************************************************/
 UE_DISABLE_OPTIMIZATION_SHIP
@@ -279,15 +284,95 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 
 	PlayTimeDisplay = StaticCastSharedRef<STemporarilyFocusedSpinBox<double>>(SequencerPtr.Pin()->MakePlayTimeDisplay());
 
-	TAttribute<FAnimatedRange> ViewRangeAttribute = InArgs._ViewRange;
+	check(SequencerPtr.IsValid());
+	const TSharedRef<FSequencer> SequencerRef = SequencerPtr.Pin().ToSharedRef();
 
-	GridPanel = ConstructTrackAreaGridPanel(InArgs, TimeSliderArgs);
+	TimeSliderController = MakeShared<FSequencerTimeSliderController>(TimeSliderArgs, SequencerPtr);
+	TSharedRef<FSequencerTimeSliderController> TimeSliderControllerRef = TimeSliderController.ToSharedRef();
 
-	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
+	ISequencerWidgetsModule& SequencerWidgets = FModuleManager::Get().LoadModuleChecked<ISequencerWidgetsModule>(TEXT("SequencerWidgets"));
+
+	ScrollBar = SNew(SScrollBar)
+		.Thickness(FVector2D(9.f, 9.f));
+
+	PinnedAreaScrollBar = SNew(SScrollBar)
+		.Thickness(FVector2D(9.f, 9.f));
+
+	TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = SequencerRef->GetViewModel()->CastThisShared<FSequencerEditorViewModel>();
+	SAssignNew(PinnedTrackArea, SSequencerTrackAreaView, SequencerViewModel->GetPinnedTrackArea(), TimeSliderControllerRef);
+	SAssignNew(PinnedTreeView, SSequencerOutlinerView, SequencerViewModel->GetOutliner(), PinnedTrackArea.ToSharedRef())
+		.Selection(SequencerRef->GetViewModel()->GetSelection())
+		.ExternalScrollbar(PinnedAreaScrollBar)
+		.Clipping(EWidgetClipping::ClipToBounds);
+
+	PinnedTrackArea->SetOutliner(PinnedTreeView);
+	PinnedTrackArea->SetShowPinned(true);
+	PinnedTrackArea->SetIsPinned(true);
+	PinnedTreeView->SetShowPinned(true);
+
+	SAssignNew(TrackArea, SSequencerTrackAreaView, SequencerViewModel->GetTrackArea(), TimeSliderControllerRef);
+	SAssignNew(TreeView, SSequencerOutlinerView, SequencerViewModel->GetOutliner(), TrackArea.ToSharedRef())
+		.Selection(SequencerRef->GetViewModel()->GetSelection())
+		.ExternalScrollbar(ScrollBar)
+		.Clipping(EWidgetClipping::ClipToBounds);
+
+	TrackArea->SetOutliner(TreeView);
+
+	TreeView->AddPinnedTreeView(PinnedTreeView);
+
+	USequencerSettings* const SequencerSettings = GetSequencerSettings();
+
+	if (SequencerSettings)
 	{
-		FilterBar->OnStateChanged().AddSP(this, &SSequencer::OnFilterBarStateChanged);
-		FilterBar->OnFiltersChanged().AddSP(this, &SSequencer::OnTrackFiltersChanged);
+		InitializeOutlinerColumns();
+		
+		SequencerViewModel->SetViewDensity(SequencerSettings->GetViewDensity());
 	}
+
+	SequencerViewModel->GetTrackArea()->CastThisChecked<FSequencerTrackAreaViewModel>()->InitializeDefaultEditTools(*TrackArea);
+	SequencerViewModel->GetPinnedTrackArea()->CastThisChecked<FSequencerTrackAreaViewModel>()->InitializeDefaultEditTools(*PinnedTrackArea);
+
+	// Create the top and bottom sliders
+	bool bMirrorLabels = false;
+	TopTimeSlider = SequencerWidgets.CreateTimeSlider(TimeSliderControllerRef, bMirrorLabels);
+	bMirrorLabels = true;
+	BottomTimeSlider = SequencerWidgets.CreateTimeSlider(TimeSliderControllerRef, TAttribute<EVisibility>(this, &SSequencer::GetBottomTimeSliderVisibility), bMirrorLabels);
+	
+	// Create bottom time range slider
+	EShowRange Ranges = EShowRange(EShowRange::WorkingRange | EShowRange::ViewRange);
+	if(InArgs._ShowPlaybackRangeInTimeSlider)
+	{
+		Ranges |= EShowRange::PlaybackRange;
+	}
+
+	BottomTimeRange = SequencerWidgets.CreateTimeRange(
+		FTimeRangeArgs(
+			Ranges,
+			TimeSliderControllerRef,
+			TAttribute<EVisibility>(this, &SSequencer::GetTimeRangeVisibility),
+			MakeAttributeSP(SequencerRef, &FSequencer::GetNumericTypeInterface, ENumericIntent::Position),
+			SequencerSettings->GetPlaybackRangeStartColor(),
+			SequencerSettings->GetPlaybackRangeEndColor()
+		),
+		SequencerWidgets.CreateTimeRangeSlider(TimeSliderControllerRef)
+	);
+
+	OutlinerAndTrackAreaContent = ConstructOutlinerAndTrackArea(InArgs, TimeSliderArgs);
+
+	static const FName TransportControlsLeft("Sequencer.TransportControls.Left");
+	static const FName TransportControlsRight("Sequencer.TransportControls.Right");
+	if (!UToolMenus::Get()->IsMenuRegistered(TransportControlsLeft))
+	{
+		UToolMenus::Get()->RegisterMenu(TransportControlsLeft, NAME_None, EMultiBoxType::ToolBar);
+		UToolMenus::Get()->RegisterMenu(TransportControlsRight, NAME_None, EMultiBoxType::ToolBar);
+	}
+
+	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
+	ContextObject->WeakSequencer = SequencerRef;
+
+	FilterRow = SNew(SSequencerSearchAndFilterRow)
+		.ExtenderForAddMenu_Lambda([this]{ return FExtender::Combine(AddMenuExtenders); })
+		.Sequencer(SequencerPtr);
 
 	ChildSlot
 	[
@@ -467,7 +552,6 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 
 	if (InSequencer->GetHostCapabilities().bSupportsCurveEditor)
 	{
-		TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = InSequencer->GetViewModel()->CastThisShared<FSequencerEditorViewModel>();
 		FCurveEditorExtension* CurveEditorExtension = SequencerViewModel->CastDynamicChecked<FCurveEditorExtension>();
 		CurveEditorExtension->CreateCurveEditor(TimeSliderArgs);
 	}
@@ -492,7 +576,7 @@ TSharedRef<SWidget> SSequencer::ConstructSidebarContent()
 	const bool bSupportsSidebar = Sequencer->GetHostCapabilities().bSupportsSidebar;
 
 	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	check(SequencerSettings);
 	const FSidebarState& SidebarState = SequencerSettings->GetSidebarState();
 
 	TSharedPtr<SWidget> OutWidget;
@@ -553,7 +637,7 @@ TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 	
 	if (!IsFilterBarVisible() || GetFilterBarLayout() == EFilterBarLayout::Horizontal)
 	{
-		return ConstructGridOverlayContent();
+		return OutlinerAndTrackAreaContent.ToSharedRef();
 	}
 
 	const TSharedRef<SSequencerFilterBar> FilterBarWidgetRef = FilterBarWidget.ToSharedRef();
@@ -587,155 +671,300 @@ TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 		+ SSplitter::Slot()
 		.Value(0.94f)
 		[
-			ConstructGridOverlayContent()
+			OutlinerAndTrackAreaContent.ToSharedRef()
 		];
 }
 
-TSharedRef<SWidget> SSequencer::ConstructGridOverlayContent()
-{
-	TAttribute<float> FillCoefficient_0, FillCoefficient_1;
-	{
-		FillCoefficient_0.Bind(TAttribute<float>::FGetter::CreateSP(this, &SSequencer::GetColumnFillCoefficient, 0));
-		FillCoefficient_1.Bind(TAttribute<float>::FGetter::CreateSP(this, &SSequencer::GetColumnFillCoefficient, 1));
-	}
-
-	return
-		SNew(SOverlay)
-		+ SOverlay::Slot()
-		[
-			GridPanel.ToSharedRef()
-		]
-		+ SOverlay::Slot()
-		[
-			// track area virtual splitter overlay
-			SAssignNew(TreeViewSplitter, SSequencerSplitterOverlay)
-			.Style(FAppStyle::Get(), TEXT("Sequencer.AnimationOutliner.Splitter"))
-			.Visibility(EVisibility::SelfHitTestInvisible)
-			.OnSplitterFinishedResizing(this, &SSequencer::OnSplitterFinishedResizing)
-
-			+ SSplitter::Slot()
-			.Value(FillCoefficient_0)
-			// Can't use a minsize here because the grid panel that is actually being used to
-			//   lay out the widgets only supports fill coefficients and this leads to a disparity between the two
-			// .MinSize(200)
-			.OnSlotResized(SSplitter::FOnSlotResized::CreateSP(this, &SSequencer::OnColumnFillCoefficientChanged, 0))
-			[
-				SNew(SSpacer)
-			]
-
-			+ SSplitter::Slot()
-			.Value(FillCoefficient_1)
-			.OnSlotResized(SSplitter::FOnSlotResized::CreateSP(this, &SSequencer::OnColumnFillCoefficientChanged, 1))
-			[
-				SNew(SSpacer)
-			]
-		];
-}
-
-TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs)
+TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs)
 {
 	using namespace UE::Sequencer;
 
-	check(SequencerPtr.IsValid());
+	// This will add a thin, light gray, horizontal line to match the right side of the sequencer widget
+	const FMargin ResizeBarPadding(1.f, 0, 0, 0);
+
 	const TSharedRef<FSequencer> SequencerRef = SequencerPtr.Pin().ToSharedRef();
-
-	constexpr int32 Column0 = 0, Column1 = 1;
-	constexpr int32 Row0 = 0, Row1 = 1, Row2 = 2, Row3 = 3, Row4 = 4;
-	const FMargin ResizeBarPadding(4.f, 0, 0, 0);
-
-	TAttribute<float> FillCoefficient_0, FillCoefficient_1;
-	{
-		FillCoefficient_0.Bind(TAttribute<float>::FGetter::CreateSP(this, &SSequencer::GetColumnFillCoefficient, 0));
-		FillCoefficient_1.Bind(TAttribute<float>::FGetter::CreateSP(this, &SSequencer::GetColumnFillCoefficient, 1));
-	}
-
+	const TSharedRef<FSequencerTimeSliderController> TimeSliderControllerRef = TimeSliderController.ToSharedRef();
 	USequencerSettings* const SequencerSettings = GetSequencerSettings();
 
-	ColumnFillCoefficients[0] = 0.3f;
-	ColumnFillCoefficients[1] = 0.7f;
+	return SNew(SSplitter)
+		+ SSplitter::Slot()
+		.Resizable(true)
+		.SizeRule(SSplitter::SizeToContent)
+		.OnSlotResized_Lambda([this](float InSlotSize)
+			{
+				GetSequencerSettings()->SetTreeViewWidth(InSlotSize);
+			})
+		[
+			SNew(SBox)
+			.MinDesiredWidth(MinOutlinerWidth)
+			.WidthOverride(this, &SSequencer::GetOutlinerWidth)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.Expose(OutlinerSearchAndFilterSlot)
+				.AutoHeight()
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
+					.Padding(FMargin(CommonPadding * 2, CommonPadding))
+					.Clipping(EWidgetClipping::ClipToBounds)
+					[
+						SAssignNew(SearchAndFilterRow, SVerticalBox)
+					]
+				]
+				+ SVerticalBox::Slot()
+				[
+					ConstructMainTreeView(SequencerRef)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					ConstructTransportPanel(SequencerRef)
+				]
+			]
+		]
+		+ SSplitter::Slot()
+		[
+			SNew(SBox)
+			.MinDesiredWidth(MinOutlinerWidth)
+			.Padding(ResizeBarPadding)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBox)
+					.HeightOverride_Lambda([this]()
+						{
+							return OutlinerSearchAndFilterSlot
+								? OutlinerSearchAndFilterSlot->GetWidget()->GetCachedGeometry().GetLocalSize().Y
+								: 0.;
+						})
+					[
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
+						.BorderBackgroundColor(FLinearColor(.5f, .5f, .5f, 1.f))
+						.Padding(0)
+						.Clipping(EWidgetClipping::ClipToBounds)
+						[
+							SNew(SOverlay)
+							+ SOverlay::Slot().ZOrder(1) [ SNew(STopSliderAreaOverlay, SequencerRef->GetViewModel()) ]
+							+ SOverlay::Slot().ZOrder(2) [ TopTimeSlider.ToSharedRef() ]
+						]
+					]
+				]
+				+ SVerticalBox::Slot()
+				[
+					SNew(SOverlay)
 
-	if (IsValid(SequencerSettings))
-	{
-		const float TreeViewWidth = SequencerSettings->GetTreeViewWidth();
-		const float TimelineWidth = 1.f - TreeViewWidth;
-		if (TreeViewWidth > 0.f && TimelineWidth > 0.f)
-		{
-			ColumnFillCoefficients[0] = TreeViewWidth;
-			ColumnFillCoefficients[1] = TimelineWidth;
-		}
-	}
+					+ SOverlay::Slot()
+					[
+						SNew(SVerticalBox)
 
-	TimeSliderController = MakeShared<FSequencerTimeSliderController>(InTimeSliderArgs, SequencerPtr);
-	TSharedRef<FSequencerTimeSliderController> TimeSliderControllerRef = TimeSliderController.ToSharedRef();
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.MaxHeight(TAttribute<float>::Create(TAttribute<float>::FGetter::CreateSP(this, &SSequencer::GetPinnedAreaMaxHeight)))
+						.Padding(FMargin(0.f, 0.f, 0.f, CommonPadding))
+						[
+							SNew(SBox)
+							.HeightOverride_Lambda([this]()
+								{
+									return OutlinerPinnedSlot
+										? OutlinerPinnedSlot->GetWidget()->GetCachedGeometry().GetLocalSize().Y
+										: 0.;
+								})
+							[
+								SNew(SOverlay)
+								.Visibility(this, &SSequencer::GetPinnedAreaVisibility)
 
-	ISequencerWidgetsModule& SequencerWidgets = FModuleManager::Get().LoadModuleChecked<ISequencerWidgetsModule>(TEXT("SequencerWidgets"));
+								+ SOverlay::Slot()
+								[
+									SNew(SScrollBorder, PinnedTreeView.ToSharedRef())
+									[
+										SNew(SBox)
+										.Padding(ResizeBarPadding)
+										.Clipping(EWidgetClipping::ClipToBounds)
+										[
+											PinnedTrackArea.ToSharedRef()
+										]
+									]
+								]
 
-	ScrollBar = SNew(SScrollBar)
-		.Thickness(FVector2D(9.f, 9.f));
+								+ SOverlay::Slot()
+								.HAlign(HAlign_Right)
+								[
+									PinnedAreaScrollBar.ToSharedRef()
+								]
+							]
+						]
 
-	PinnedAreaScrollBar = SNew(SScrollBar)
-		.Thickness(FVector2D(9.f, 9.f));
+						+ SVerticalBox::Slot()
+						[
+							SNew(SOverlay)
 
-	TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = SequencerRef->GetViewModel()->CastThisShared<FSequencerEditorViewModel>();
-	SAssignNew(PinnedTrackArea, SSequencerTrackAreaView, SequencerViewModel->GetPinnedTrackArea(), TimeSliderControllerRef);
-	SAssignNew(PinnedTreeView, SSequencerOutlinerView, SequencerViewModel->GetOutliner(), PinnedTrackArea.ToSharedRef())
-		.Selection(SequencerRef->GetViewModel()->GetSelection())
-		.ExternalScrollbar(PinnedAreaScrollBar)
-		.Clipping(EWidgetClipping::ClipToBounds);
+							+ SOverlay::Slot()
+							[
+								SNew(SScrollBorder, TreeView.ToSharedRef())
+								[
+									SNew(SBox)
+									.Padding(ResizeBarPadding)
+									.Clipping(EWidgetClipping::ClipToBounds)
+									[
+										TrackArea.ToSharedRef()
+									]
+								]
+							]
 
-	PinnedTrackArea->SetOutliner(PinnedTreeView);
-	PinnedTrackArea->SetShowPinned(true);
-	PinnedTrackArea->SetIsPinned(true);
-	PinnedTreeView->SetShowPinned(true);
+							+ SOverlay::Slot()
+							.HAlign(HAlign_Right)
+							[
+								ScrollBar.ToSharedRef()
+							]
 
-	SAssignNew(TrackArea, SSequencerTrackAreaView, SequencerViewModel->GetTrackArea(), TimeSliderControllerRef);
-	SAssignNew(TreeView, SSequencerOutlinerView, SequencerViewModel->GetOutliner(), TrackArea.ToSharedRef())
-		.Selection(SequencerRef->GetViewModel()->GetSelection())
-		.ExternalScrollbar(ScrollBar)
-		.Clipping(EWidgetClipping::ClipToBounds);
+							+ SOverlay::Slot()
+							.VAlign(VAlign_Bottom)
+							[
+								SNew(SHorizontalBox)
 
-	TrackArea->SetOutliner(TreeView);
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SAssignNew(SequencerTreeFilterStatusBar, SSequencerTreeFilterStatusBar, SequencerRef)
+									.Visibility(EVisibility::Hidden) // Initially hidden, visible on hover of the info button
+								]
+							]
+						]
+					]
 
-	TreeView->AddPinnedTreeView(PinnedTreeView);
+					+ SOverlay::Slot()
+					.ZOrder(10)
+					[
+						SNew(SSequencerSectionOverlay, TimeSliderControllerRef)
+						.Visibility(this, &SSequencer::GetShowTickLines)
+						.DisplayScrubPosition(false)
+						.DisplayTickLines(true)
+						.Clipping(EWidgetClipping::ClipToBounds)
+					]
+					
+					// Overlay that allows drawing over the (unpinned) track area
+					+ SOverlay::Slot()
+					.ZOrder(15)
+					[
+						SNew(STrackAreaOverlay, SequencerRef->GetViewModel())
+					]
 
-	if (SequencerSettings)
-	{
-		InitializeOutlinerColumns();
-	}
+					// Overlay that draws the scrub position
+					+ SOverlay::Slot()
+					.ZOrder(20)
+					[
+						SNew(SSequencerSectionOverlay, TimeSliderControllerRef)
+						.Visibility(EVisibility::HitTestInvisible)
+						.DisplayScrubPosition(true)
+						.DisplayTickLines(false)
+						.DisplayMarkedFrames(true)
+						.PaintPlaybackRangeArgs(this, &SSequencer::GetSectionPlaybackRangeArgs)
+						.Clipping(EWidgetClipping::ClipToBounds)
+					]
 
-	SequencerViewModel->GetTrackArea()->CastThisChecked<FSequencerTrackAreaViewModel>()->InitializeDefaultEditTools(*TrackArea);
-	SequencerViewModel->GetPinnedTrackArea()->CastThisChecked<FSequencerTrackAreaViewModel>()->InitializeDefaultEditTools(*PinnedTrackArea);
+					+ SOverlay::Slot()
+					.ZOrder(30)
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Top)
+					[
+						// Transform box
+						SAssignNew(TransformBox, SSequencerTransformBox, SequencerRef, *SequencerSettings, SequencerRef->GetNumericTypeInterface().ToSharedRef())
+					]
 
-	if (SequencerSettings)
-	{
-		SequencerViewModel->SetViewDensity(SequencerSettings->GetViewDensity());
-	}
+					+ SOverlay::Slot()
+					.ZOrder(40)
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Top)
+					[
+						// Stretch box
+						SAssignNew(StretchBox, SSequencerStretchBox, SequencerRef, *SequencerSettings, SequencerRef->GetNumericTypeInterface().ToSharedRef())
+					]
+				]
 
-	// Create the top and bottom sliders
-	bool bMirrorLabels = false;
-	TopTimeSlider = SequencerWidgets.CreateTimeSlider(TimeSliderControllerRef, bMirrorLabels);
-	bMirrorLabels = true;
-	BottomTimeSlider = SequencerWidgets.CreateTimeSlider(TimeSliderControllerRef, TAttribute<EVisibility>(this, &SSequencer::GetBottomTimeSliderVisibility), bMirrorLabels);
-	
-	// Create bottom time range slider
-	EShowRange Ranges = EShowRange(EShowRange::WorkingRange | EShowRange::ViewRange);
-	if(InArgs._ShowPlaybackRangeInTimeSlider)
-	{
-		Ranges |= EShowRange::PlaybackRange;
-	}
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SSequencerDebugVisualizer, SequencerRef)
+					.ViewRange(FAnimatedRange::WrapAttribute(InArgs._ViewRange))
+					.Visibility(this, &SSequencer::GetDebugVisualizerVisibility)
+				]
 
-	BottomTimeRange = SequencerWidgets.CreateTimeRange(
-		FTimeRangeArgs(
-			Ranges,
-			TimeSliderControllerRef,
-			TAttribute<EVisibility>(this, &SSequencer::GetTimeRangeVisibility),
-			MakeAttributeSP(SequencerRef, &FSequencer::GetNumericTypeInterface, UE::Sequencer::ENumericIntent::Position),
-			GetSequencerSettings()->GetPlaybackRangeStartColor(),
-			GetSequencerSettings()->GetPlaybackRangeEndColor()
-		),
-		SequencerWidgets.CreateTimeRangeSlider(TimeSliderControllerRef)
-	);
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
+					.BorderBackgroundColor(FLinearColor(.5f, .5f, .5f, 1.f))
+					.Clipping(EWidgetClipping::ClipToBounds)
+					.Padding(0)
+					[
+						SNew(SOverlay)
+						+ SOverlay::Slot()
+						[
+							BottomTimeSlider.ToSharedRef()
+						]
+						+ SOverlay::Slot()
+						[
+							BottomTimeRange.ToSharedRef()
+						]
+					]
+				]
+			]
+		];
+}
 
+TSharedRef<SWidget> SSequencer::ConstructMainTreeView(const TSharedRef<FSequencer>& InSequencer)
+{
+	return SAssignNew(MainSequencerArea, SVerticalBox)
+
+		// Pinned Tree View
+		+ SVerticalBox::Slot()
+		.Expose(OutlinerPinnedSlot)
+		.AutoHeight()
+		.MaxHeight(TAttribute<float>::Create(TAttribute<float>::FGetter::CreateSP(this, &SSequencer::GetPinnedAreaMaxHeight)))
+		.Padding(FMargin(0.f, 0.f, 0.f, CommonPadding))
+		[
+			SNew(SScrollBorder, PinnedTreeView.ToSharedRef())
+			.Visibility(this, &SSequencer::GetPinnedAreaVisibility)
+			[
+				PinnedTreeView.ToSharedRef()
+			]
+		]
+
+		// Tree View
+		+ SVerticalBox::Slot()
+		[
+			SNew(SOverlay)
+
+			+ SOverlay::Slot()
+			[
+				SNew(SScrollBorder, TreeView.ToSharedRef())
+				[
+					TreeView.ToSharedRef()
+				]
+			]
+
+			+ SOverlay::Slot()
+			.VAlign(VAlign_Bottom)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SAssignNew(SequencerTreeFilterStatusBar, SSequencerTreeFilterStatusBar, InSequencer)
+					.Visibility(EVisibility::Hidden) // Initially hidden, visible on hover of the info button
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> SSequencer::ConstructTransportPanel(const TSharedRef<FSequencer>& InSequencer)
+{
 	static const FName TransportControlsLeft("Sequencer.TransportControls.Left");
 	static const FName TransportControlsRight("Sequencer.TransportControls.Right");
 	if (!UToolMenus::Get()->IsMenuRegistered(TransportControlsLeft))
@@ -745,335 +974,94 @@ TSharedRef<SGridPanel> SSequencer::ConstructTrackAreaGridPanel(const FArguments&
 	}
 
 	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
-	ContextObject->WeakSequencer = SequencerRef;
-	
-	FilterRow = SNew(SSequencerSearchAndFilterRow)
-		.ExtenderForAddMenu_Lambda([this]{ return FExtender::Combine(AddMenuExtenders); })
-		.Sequencer(SequencerPtr);
-	
-	return SNew(SGridPanel)
-		.FillRow(2, 1.f)
-		.FillColumn(0, FillCoefficient_0)
-		.FillColumn(1, FillCoefficient_1)
+	ContextObject->WeakSequencer = SequencerPtr;
 
-		+ SGridPanel::Slot(Column0, Row1)
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
+		.Clipping(EWidgetClipping::ClipToBounds)
 		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
 			[
-				SNew(SSpacer)
-			]
-		]
-
-		// outliner search box
-		+ SGridPanel::Slot(Column0, Row1, SGridPanel::Layer(10))
-		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
-			.Padding(FMargin(CommonPadding*2, CommonPadding))
-			.Clipping(EWidgetClipping::ClipToBounds)
-			[
-				SAssignNew(SearchAndFilterRow, SVerticalBox)
-			]
-		]
-
-		// main sequencer area
-		+ SGridPanel::Slot(Column0, Row2, SGridPanel::Layer(10))
-		.ColumnSpan(2)
-		[
-			SAssignNew(MainSequencerArea, SVerticalBox)
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.MaxHeight(TAttribute<float>::Create(TAttribute<float>::FGetter::CreateSP(this, &SSequencer::GetPinnedAreaMaxHeight)))
-			.Padding(FMargin(0.f, 0.f, 0.f, CommonPadding))
-			[
-				SNew(SOverlay)
-				.Visibility(this, &SSequencer::GetPinnedAreaVisibility)
-
-				+ SOverlay::Slot()
+				SNew(SButton)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
+				.ToolTipText_Lambda([this] { return LOCTEXT("ShowStatus", "Show Status"); })
+				.ContentPadding(FMargin(1, 0))
+				.Visibility(this, &SSequencer::GetInfoButtonVisibility)
+				.OnHovered_Lambda([this] { SequencerTreeFilterStatusBar->ShowStatusBar(); })
+				.OnUnhovered_Lambda([this] { SequencerTreeFilterStatusBar->FadeOutStatusBar(); })
+				.OnClicked_Lambda([this] { SequencerTreeFilterStatusBar->HideStatusBar(); return FReply::Handled(); })
 				[
-					SNew(SScrollBorder, PinnedTreeView.ToSharedRef())
-					[
-						SNew(SHorizontalBox)
-
-						// outliner tree
-						+ SHorizontalBox::Slot()
-						.FillWidth(FillCoefficient_0)
-						[
-							PinnedTreeView.ToSharedRef()
-						]
-
-						// track area
-						+ SHorizontalBox::Slot()
-						.FillWidth(FillCoefficient_1)
-						[
-							SNew(SBox)
-							.Padding(ResizeBarPadding)
-							.Clipping(EWidgetClipping::ClipToBounds)
-							[
-								PinnedTrackArea.ToSharedRef()
-							]
-						]
-					]
-				]
-
-				+ SOverlay::Slot()
-				.HAlign(HAlign_Right)
-				[
-					PinnedAreaScrollBar.ToSharedRef()
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FAppStyle::Get().GetBrush(TEXT("Icons.Info.Small")))
 				]
 			]
 
-			+ SVerticalBox::Slot()
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
+			.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
 			[
-				SNew(SOverlay)
+				UToolMenus::Get()->GenerateWidget(TransportControlsLeft, FToolMenuContext(InSequencer->GetCommandBindings(), nullptr, ContextObject))
+			]
 
-				+ SOverlay::Slot()
-				[
-					SNew(SScrollBorder, TreeView.ToSharedRef())
-					[
-						SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Center)
+			[
+				SequencerPtr.Pin()->MakeTransportControls(true)
+			]
 
-						// outliner tree
-						+ SHorizontalBox::Slot()
-						.FillWidth(FillCoefficient_0)
-						[
-							TreeView.ToSharedRef()
-						]
-
-						// track area
-						+ SHorizontalBox::Slot()
-						.FillWidth(FillCoefficient_1)
-						[
-							SNew(SBox)
-							.Padding(ResizeBarPadding)
-							.Clipping(EWidgetClipping::ClipToBounds)
-							[
-								TrackArea.ToSharedRef()
-							]
-						]
-					]
-				]
-
-				+ SOverlay::Slot()
-				.HAlign(HAlign_Right)
-				[
-					ScrollBar.ToSharedRef()
-				]
-
-				+ SOverlay::Slot()
-				.VAlign(VAlign_Bottom)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			[
+				SNew(SButton)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				.ButtonStyle(FAppStyle::Get(), TEXT("NoBorder"))
+				.ContentPadding(FMargin(1, 0))
 				[
 					SNew(SHorizontalBox)
 
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Right)
+					.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
 					[
-						SAssignNew(SequencerTreeFilterStatusBar, SSequencerTreeFilterStatusBar, SequencerRef)
-						.Visibility(EVisibility::Hidden) // Initially hidden, visible on hover of the info button
+						UToolMenus::Get()->GenerateWidget(TransportControlsRight, FToolMenuContext(InSequencer->GetCommandBindings(), nullptr, ContextObject))
 					]
-				]
-			]
-		]
-		// Info Button, Transport Controls and Current Frame
-		+ SGridPanel::Slot(Column0, Row4, SGridPanel::Layer(10))
-		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
-			.Clipping(EWidgetClipping::ClipToBounds)
-			[
-				SNew(SHorizontalBox)
-	
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				[
-					SNew(SButton)
-					.VAlign(EVerticalAlignment::VAlign_Center)
-					.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-					.ToolTipText_Lambda([this] { return LOCTEXT("ShowStatus", "Show Status"); })
-					.ContentPadding(FMargin(1, 0))
-					.Visibility(this, &SSequencer::GetInfoButtonVisibility)
-					.OnHovered_Lambda([this] { SequencerTreeFilterStatusBar->ShowStatusBar(); })
-					.OnUnhovered_Lambda([this] { SequencerTreeFilterStatusBar->FadeOutStatusBar(); })
-					.OnClicked_Lambda([this] { SequencerTreeFilterStatusBar->HideStatusBar(); return FReply::Handled(); })
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Right)
+					.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
 					[
-						SNew(SImage)
-						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image(FAppStyle::Get().GetBrush(TEXT("Icons.Info.Small")))
+						PlayTimeDisplay.ToSharedRef()
 					]
-				]
 
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
-				[
-					UToolMenus::Get()->GenerateWidget(TransportControlsLeft, FToolMenuContext(SequencerRef->GetCommandBindings(), nullptr, ContextObject))
-				]
-
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Center)
-				[
-					SequencerPtr.Pin()->MakeTransportControls(true)
-				]
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Right)
-				[
-					SNew(SButton)
-					.VAlign(EVerticalAlignment::VAlign_Center)
-					.ButtonStyle(FAppStyle::Get(), TEXT("NoBorder"))
-					.ContentPadding(FMargin(1, 0))
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Right)
+					.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
 					[
-						SNew(SHorizontalBox)
-
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Right)
-						.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
-						[
-							UToolMenus::Get()->GenerateWidget(TransportControlsRight, FToolMenuContext(SequencerRef->GetCommandBindings(), nullptr, ContextObject))
-						]
-
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Right)
-						.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
-						[
-							PlayTimeDisplay.ToSharedRef()
-						]
-
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Right)
-						.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
-						[
-							// Current loop index, if any
-							SAssignNew(LoopIndexDisplay, STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8))
-							.Text_Lambda([this]() -> FText {
-								TOptional<int32> LoopIndex = SequencerPtr.Pin()->GetLocalLoopIndex();
-								return LoopIndex ? FText::AsNumber(LoopIndex.GetValue()) : FText();
-							})
-						]
+						// Current loop index, if any
+						SAssignNew(LoopIndexDisplay, STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8))
+						.Text_Lambda([this]() -> FText {
+							TOptional<int32> LoopIndex = SequencerPtr.Pin()->GetLocalLoopIndex();
+							return LoopIndex ? FText::AsNumber(LoopIndex.GetValue()) : FText();
+						})
 					]
-				]
-			]
-		]
-
-		// Second column
-
-		+ SGridPanel::Slot(Column1, Row1)
-		.Padding(ResizeBarPadding)
-		.RowSpan(3)
-		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
-			[
-				SNew(SSpacer)
-			]
-		]
-
-		+ SGridPanel::Slot(Column1, Row1, SGridPanel::Layer(10))
-		.Padding(ResizeBarPadding)
-		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
-			.BorderBackgroundColor(FLinearColor(.5f, .5f, .5f, 1.f))
-			.Padding(0)
-			.Clipping(EWidgetClipping::ClipToBounds)
-			[
-				SNew(SOverlay)
-				+ SOverlay::Slot().ZOrder(1) [ SNew(STopSliderAreaOverlay, SequencerRef->GetViewModel()) ]
-				+ SOverlay::Slot().ZOrder(2) [ TopTimeSlider.ToSharedRef() ]
-			]
-		]
-		
-		// Overlay that draws the tick lines
-		+ SGridPanel::Slot(Column1, Row2, SGridPanel::Layer(10))
-		.Padding(ResizeBarPadding)
-		[
-			SNew(SSequencerSectionOverlay, TimeSliderControllerRef)
-			.Visibility(this, &SSequencer::GetShowTickLines)
-			.DisplayScrubPosition(false)
-			.DisplayTickLines(true)
-			.Clipping(EWidgetClipping::ClipToBounds)
-		]
-		
-		// Overlay that allows drawing over the (unpinned) track area
-		+ SGridPanel::Slot(Column1, Row2, SGridPanel::Layer(15))
-		.Padding(ResizeBarPadding)
-		[
-			SNew(STrackAreaOverlay, SequencerRef->GetViewModel())
-		]
-
-		// Overlay that draws the scrub position
-		+ SGridPanel::Slot(Column1, Row2, SGridPanel::Layer(20))
-		.Padding(ResizeBarPadding)
-		[
-			SNew(SSequencerSectionOverlay, TimeSliderControllerRef)
-			.Visibility(EVisibility::HitTestInvisible)
-			.DisplayScrubPosition(true)
-			.DisplayTickLines(false)
-			.DisplayMarkedFrames(true)
-			.PaintPlaybackRangeArgs(this, &SSequencer::GetSectionPlaybackRangeArgs)
-			.Clipping(EWidgetClipping::ClipToBounds)
-		]
-
-		+ SGridPanel::Slot(Column1, Row2, SGridPanel::Layer(30))
-		.Padding(ResizeBarPadding)
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Top)
-		[
-			// Transform box
-			SAssignNew(TransformBox, SSequencerTransformBox, SequencerRef, *SequencerSettings, SequencerRef->GetNumericTypeInterface().ToSharedRef())
-		]
-
-		+ SGridPanel::Slot(Column1, Row2, SGridPanel::Layer(40))
-		.Padding(ResizeBarPadding)
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Top)
-		[
-			// Stretch box
-			SAssignNew(StretchBox, SSequencerStretchBox, SequencerRef, *SequencerSettings, SequencerRef->GetNumericTypeInterface().ToSharedRef())
-		]
-
-		// debug vis
-		+ SGridPanel::Slot(Column1, Row3, SGridPanel::Layer(10))
-		.Padding(ResizeBarPadding)
-		[
-			SNew(SSequencerDebugVisualizer, SequencerRef)
-			.ViewRange(FAnimatedRange::WrapAttribute(InArgs._ViewRange))
-			.Visibility(this, &SSequencer::GetDebugVisualizerVisibility)
-		]
-
-		// play range sliders
-		+ SGridPanel::Slot(Column1, Row4, SGridPanel::Layer(10))
-		.Padding(ResizeBarPadding)
-		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
-			.BorderBackgroundColor(FLinearColor(.5f, .5f, .5f, 1.f))
-			.Clipping(EWidgetClipping::ClipToBounds)
-			.Padding(0)
-			[
-				SNew(SOverlay)
-				+ SOverlay::Slot()
-				[
-					BottomTimeSlider.ToSharedRef()
-				]
-				+ SOverlay::Slot()
-				[
-					BottomTimeRange.ToSharedRef()
 				]
 			]
 		];
@@ -1252,7 +1240,7 @@ void SSequencer::UpdateOutlinerViewColumns()
 
 	for (FSequencerOutlinerColumnVisibility ColumnVisibility : OutlinerColumnVisibilities)
 	{
-		ColumnVisibilitySettings.Add(FColumnVisibilitySetting(ColumnVisibility.Column->GetColumnName(), ColumnVisibility.bIsColumnVisible));
+		ColumnVisibilitySettings.AddUnique(FColumnVisibilitySetting(ColumnVisibility.Column->GetColumnName(), ColumnVisibility.bIsColumnVisible));
 	}
 
 	GetSequencerSettings()->SetOutlinerColumnVisibility(ColumnVisibilitySettings);
@@ -1282,6 +1270,8 @@ void SSequencer::InitializeOutlinerColumns()
 		return;
 	}
 
+	OutlinerColumnVisibilities.Reset();
+
 	const TMap<FName, TSharedPtr<IOutlinerColumn>>& RegisteredColumns = Sequencer->GetOutlinerColumns();
 	
 	// Retrieve previously saved column names and visibilities
@@ -1295,7 +1285,7 @@ void SSequencer::InitializeOutlinerColumns()
 		if (OutlinerColumn)
 		{
 			ColumnNamesFoundInSettings.Add(ColumnVisibility.ColumnName);
-			OutlinerColumnVisibilities.Add(FSequencerOutlinerColumnVisibility(*OutlinerColumn, ColumnVisibility.bIsVisible));
+			OutlinerColumnVisibilities.AddUnique(FSequencerOutlinerColumnVisibility(*OutlinerColumn, ColumnVisibility.bIsVisible));
 		}
 	}
 
@@ -1304,7 +1294,7 @@ void SSequencer::InitializeOutlinerColumns()
 	{
 		if (!ColumnNamesFoundInSettings.Contains(RegisteredColumn.Key))
 		{
-			OutlinerColumnVisibilities.Add(FSequencerOutlinerColumnVisibility(RegisteredColumn.Value));
+			OutlinerColumnVisibilities.AddUnique(FSequencerOutlinerColumnVisibility(RegisteredColumn.Value));
 		}
 	}
 
@@ -3391,22 +3381,6 @@ EFrameNumberDisplayFormats SSequencer::GetTimeDisplayFormat() const
 	return GetSequencerSettings()->GetTimeDisplayFormat();
 }
 
-void SSequencer::OnSplitterFinishedResizing()
-{
-	SSplitter::FSlot const& LeftSplitterSlot = TreeViewSplitter->Splitter->SlotAt(0);
-	SSplitter::FSlot const& RightSplitterSlot = TreeViewSplitter->Splitter->SlotAt(1);
-
-	OnColumnFillCoefficientChanged(LeftSplitterSlot.GetSizeValue(), 0);
-	OnColumnFillCoefficientChanged(RightSplitterSlot.GetSizeValue(), 1);
-
-	GetSequencerSettings()->SetTreeViewWidth(LeftSplitterSlot.GetSizeValue());
-}
-
-void SSequencer::OnColumnFillCoefficientChanged(float FillCoefficient, int32 ColumnIndex)
-{
-	ColumnFillCoefficients[ColumnIndex] = FillCoefficient;
-}
-
 void SSequencer::OnCurveEditorVisibilityChanged(bool bShouldBeVisible)
 {
 	using namespace UE::Sequencer;
@@ -4331,6 +4305,38 @@ FText SSequencer::GetSidebarSelectionDrawerToolTipText() const
 	}
 
 	return ToolTipText;
+}
+
+FOptionalSize SSequencer::GetOutlinerWidth() const
+{
+	const USequencerSettings* const SequencerSettings = GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return DefaultOutlinerWidth;
+	}
+
+	float CurrentOutlinerWidth = SequencerSettings->GetTreeViewWidth();
+
+	if (OutlinerAndTrackAreaContent.IsValid())
+	{
+		const FGeometry& CachedGeometry = OutlinerAndTrackAreaContent->GetCachedGeometry();
+		const FVector2f LocalSize = CachedGeometry.GetLocalSize();
+
+		if (LocalSize.X > 0.f)
+		{
+			// Limit the outliner size to the parent size
+			const float MaxDynamicWidth = LocalSize.X - MinOutlinerWidth;
+			if (CurrentOutlinerWidth > MaxDynamicWidth)
+			{
+				CurrentOutlinerWidth = MaxDynamicWidth;
+			}
+
+			const float MinWidth = FMath::Min<float>(MaxDynamicWidth, MinOutlinerWidth);
+			return FMath::Clamp<float>(CurrentOutlinerWidth, MinWidth, MaxDynamicWidth);
+		}
+	}
+
+	return FMath::Max<float>(CurrentOutlinerWidth, MinOutlinerWidth);
 }
 
 #undef LOCTEXT_NAMESPACE

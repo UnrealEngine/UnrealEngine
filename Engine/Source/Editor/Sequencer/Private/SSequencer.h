@@ -42,7 +42,6 @@ class SCurveEditorPanel;
 class SBox;
 class SDockTab;
 class SFilterSearchBox;
-class SGridPanel;
 class SSidebar;
 class SSidebarContainer;
 class SWindow;
@@ -122,6 +121,8 @@ struct FSequencerOutlinerColumnVisibility
 
 	FSequencerOutlinerColumnVisibility(TSharedPtr<UE::Sequencer::IOutlinerColumn> InColumn);
 	FSequencerOutlinerColumnVisibility(TSharedPtr<UE::Sequencer::IOutlinerColumn> InColumn, bool bInIsColumnVisible);
+
+	bool operator==(const FSequencerOutlinerColumnVisibility& InOther) const;
 };
 
 
@@ -134,6 +135,9 @@ class SSequencer
 	, public FNotifyHook
 {
 public:
+
+	static constexpr float DefaultOutlinerWidth = 250.f;
+	static constexpr float MinOutlinerWidth = 150.f;
 
 	DECLARE_DELEGATE_OneParam( FOnToggleBoolOption, bool )
 	SLATE_BEGIN_ARGS( SSequencer )
@@ -374,8 +378,9 @@ private:
 
 	TSharedRef<SWidget> ConstructSidebarContent();
 	TSharedRef<SWidget> ConstructFilterBarContent();
-	TSharedRef<SWidget> ConstructGridOverlayContent();
-	TSharedRef<SGridPanel> ConstructTrackAreaGridPanel(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs);
+	TSharedRef<SSplitter> ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs);
+	TSharedRef<SWidget> ConstructMainTreeView(const TSharedRef<FSequencer>& InSequencer);
+	TSharedRef<SWidget> ConstructTransportPanel(const TSharedRef<FSequencer>& InSequencer);
 
 	/** Can be called anytime after Construct() to rebuild most of the main content (except for the toolbar). */
 	void RebuildForSidebar();
@@ -488,15 +493,6 @@ private:
 	*/
 	void OnValueSnapIntervalChanged( float InInterval );
 
-	/**
-	 * @return The fill percentage of the animation outliner
-	 */
-	float GetColumnFillCoefficient(int32 ColumnIndex) const
-	{
-		ensure(ColumnIndex == 0 || ColumnIndex == 1);
-		return ColumnFillCoefficients[ColumnIndex];
-	}
-
 	void AddFromContentBrowser();
 	bool CanAddFromContentBrowser() const;
 
@@ -566,11 +562,6 @@ private:
 
 	/** What is the preferred display format for time values. */
 	EFrameNumberDisplayFormats GetTimeDisplayFormat() const;
-
-	/** Called when a column fill percentage is changed by a splitter slot. */
-	void OnColumnFillCoefficientChanged(float FillCoefficient, int32 ColumnIndex);
-
-	void OnSplitterFinishedResizing();
 
 	/** Gets paint options for painting the playback range on sequencer */
 	FPaintPlaybackRangeArgs GetSectionPlaybackRangeArgs() const;
@@ -723,13 +714,15 @@ private:
 
 	FText GetSidebarSelectionDrawerToolTipText() const;
 
+	FOptionalSize GetOutlinerWidth() const;
+
 	/** This is the main container widget for the Sequencer (minus the toolbar). This is the parent of
 	 * the GridPanel widget below and is used to rebuild content when the sidebar is added/removed. */
 	TSharedPtr<SBox> MainContentContainer;
 
-	/** Grid panel that holds most of the content and contains MainSequencerArea widget below.
+	/** Splitter that holds most of the content and contains MainSequencerArea widget below.
 	 * Built once at Sequencer initialize and used when rebuilding the main content container when the sidebar is added/removed. */
-	TSharedPtr<SGridPanel> GridPanel;
+	TSharedPtr<SSplitter> OutlinerAndTrackAreaContent;
 
 	/** Contains the outliner tree and track area. Used by GetPinnedAreaMaxHeight().
 	 * Built once at Sequencer initialize and used when rebuilding the main content container when the sidebar is added/removed. */
@@ -794,8 +787,9 @@ private:
 	/** Container for the toolbar, so that we can re-create it as needed. */
 	TSharedPtr<SBox> ToolbarContainer;
 
-	/** The fill coefficients of each column in the grid. */
-	float ColumnFillCoefficients[2];
+	/** Exposing these slot so the equivalent track areas can match their height */
+	SVerticalBox::FSlot* OutlinerSearchAndFilterSlot = nullptr;
+	SVerticalBox::FSlot* OutlinerPinnedSlot = nullptr;
 
 	/** List of registered outliner columns with their visibility states */
 	TArray<FSequencerOutlinerColumnVisibility> OutlinerColumnVisibilities;
