@@ -945,14 +945,6 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 			// this line is a part of a nice trick we're doing here utilizing EntityManager's archetype creation based on 
 			// what each processor expects, and EntityQuery's capability to cache archetypes matching its requirements (used below)
 			EntityManager->CreateArchetype(AllNodes[ProcessorNodeIndex].Requirements.AsCompositionDescriptor());
-
-			if (AllNodes[ProcessorNodeIndex].Processor->HasEntityCreationRequirements())
-			{
-				AllNodes[ProcessorNodeIndex].Processor->ClearArchetypesCreatedHandles();
-
-				// ResolveRequestedArchetypes creates the actual archetypes
-				AllNodes[ProcessorNodeIndex].Processor->ResolveRequestedArchetypes(*EntityManager.Get());
-			}
 		}
 	}
 
@@ -973,18 +965,11 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 			// that will let the user know their processor is misconfigured.
 			// We do collect archetype information for the processors that never get pruned because we're
 			// using this information for the dependency calculations, regardless of ShouldAllowQueryBasedPruning
-			if (bDoQueryBasedPruning || Node.Processor->GetOwnedQueriesNum() || Node.Processor->HasEntityCreationRequirements())
+			if (bDoQueryBasedPruning || Node.Processor->GetOwnedQueriesNum())
 			{
 				// for each processor-representing node we cache information on which archetypes among the once we've created 
 				// above (see the EntityManager.CreateArchetype call in the previous loop) match this processor. 
 				Node.Processor->GetArchetypesMatchingOwnedQueries(*EntityManager.Get(), Node.ValidArchetypes);
-				Node.Processor->ExportArchetypesCreated(Node.ValidArchetypes);
-			}
-
-			if (bCreateVirtualArchetypes)
-			{
-				// reset the archetype handles if they're virtual
-				Node.Processor->ClearArchetypesCreatedHandles();
 			}
 
 			// prune the archetype-less processors

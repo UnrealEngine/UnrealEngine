@@ -47,11 +47,6 @@ struct FMassArchetypeHandle final
 
 	void Reset();
 
-	/**
-	 * Returns the composition bitset for the archetype, asserts if archetype is invalid
-	 */
-	MASSENTITY_API const FMassElementBitSet& GetCompositionBitSetChecked() const;
-
 private:
 	FMassArchetypeHandle(const TSharedPtr<FMassArchetypeData>& InDataPtr);
 

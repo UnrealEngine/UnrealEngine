@@ -15,12 +15,6 @@ uint32 GetTypeHash(const FMassArchetypeHandle& Instance)
 	return GetTypeHash(Instance.DataPtr.Get());
 }
 
-const FMassElementBitSet& FMassArchetypeHandle::GetCompositionBitSetChecked() const
-{
-	check(DataPtr);
-	return DataPtr.Get()->GetCompositionBitSet();
-}
-
 //-----------------------------------------------------------------------------
 // FMassArchetypeVersionedHandle
 //-----------------------------------------------------------------------------

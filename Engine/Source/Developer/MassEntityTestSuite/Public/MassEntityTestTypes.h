@@ -287,11 +287,6 @@ public:
 	UE_API void SetUseParallelForEachEntityChunk(bool bEnable);
 	UE_API void TestExecute(TSharedPtr<FMassEntityManager>& EntityManager);
 
-	FMassEntityCreationRequirements& GetEntityCreationRequirements()
-	{
-		return ProcessorEntityCreationRequirements;
-	}
-
 	/** public on purpose, this is a test processor, no worries about access*/
 	FMassEntityQuery EntityQuery;
 };
@@ -435,7 +430,6 @@ struct FEntityTestBase : FExecutionTestBase
 	FMassArchetypeHandle FloatsArchetype;
 	FMassArchetypeHandle IntsArchetype;
 	FMassArchetypeHandle FloatsIntsArchetype;
-	FMassArchetypeHandle LargeArchetype;
 
 	FInstancedStruct InstanceInt;
 

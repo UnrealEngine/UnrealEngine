@@ -5,8 +5,6 @@
 #include "MassEntityTypes.h"
 #include "MassExternalSubsystemTraits.h"
 #include "MassEntityLinkFragments.h"
-#include "MassEntityTypes.h"
-#include "MassArchetypeTypes.h"
 #include "Templates/SubclassOf.h"
 #include "MassRequirements.generated.h"
 
@@ -760,67 +758,6 @@ public:
 
 	UE_DEPRECATED(5.6, "This type of FMassFragmentRequirements is no longer supported. Use one of the other constructors instead.")
 	MASSENTITY_API FMassFragmentRequirements(TConstArrayView<const UScriptStruct*> InitList);
-};
-
-/**
- * Specifies entity archetypes that can be created.
- * Does NOT imply a filtering constraint; this is purely an access declaration.
- */
-struct FMassEntityCreationRequirements
-{
-public:
-	/** Add by exact composition */
-	void AddCreatedArchetype(const FMassElementBitSet& InComposition)
-	{
-		Compositions.Add(InComposition);
-	}
-
-	void AddCreatedArchetype(FMassElementBitSet&& InComposition)
-	{
-		Compositions.Add(MoveTemp(InComposition));
-	}
-
-	/** Export as "write" access to all fragment types contained in the declared archetypes */
-	MASSENTITY_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
-
-	/** Populates ArchetypeHandles with all created entity archetypes (EntityManager creates those that don't exist) */
-	MASSENTITY_API void ResolveArchetypes(const FMassEntityManager& EntityManager);
-
-	/** Gets the cached array of archetype handles allowed */
-	const TArray<FMassArchetypeHandle>& GetCreatedArchetypes()
-	{
-		return ArchetypeHandles;
-	}
-
-	/** Returns true if the required composition list containsthe provided composition */
-	bool Contains(const FMassElementBitSet& Composition) const
-	{
-		return Compositions.ContainsByPredicate([&Composition](const FMassElementBitSet& ElementBitSet)
-			{
-				return ElementBitSet.IsEquivalent(Composition);
-			});
-	}
-
-	/** Clear the list of created archetype handles to force an update */
-	void ClearCreatedArchetypeHandles()
-	{
-		ArchetypeHandles.Reset();
-	}
-
-	void Reset()
-	{
-		ArchetypeHandles.Reset();
-		Compositions.Reset();
-	}
-
-	bool IsEmpty() const
-	{
-		return Compositions.Num() == 0;
-	}
-
-private:
-	TArray<FMassArchetypeHandle> ArchetypeHandles;
-	TArray<FMassElementBitSet> Compositions;
 };
 
 //-----------------------------------------------------------------------------

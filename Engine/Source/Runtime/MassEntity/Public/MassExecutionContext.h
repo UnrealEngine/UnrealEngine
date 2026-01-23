@@ -12,7 +12,6 @@
 #include "MassArchetypeTypes.h"
 #include "MassSubsystemAccess.h"
 #include "MassProcessor.h"
-#include "MassEntityCollection.h"
 #include "MassEntityView.h"
 
 
@@ -88,9 +87,6 @@ private:
 		FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
 		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
 
-		/** used to restore creation requirements on query pop, storing the previous value to easily restore processor creation requirements */
-		const FMassEntityCreationRequirements* PreviousEntityCreationRequirements = nullptr;
-
 #if WITH_MASSENTITY_DEBUG
 		/** MaxBreakFragmentCount needs to be bigger than the greatest number of fragments a query has a write requirement for to that can have a breakpoint set */
 		static constexpr uint32 MaxFragmentBreakpointCount = 8;
@@ -100,7 +96,7 @@ private:
 		int32 BreakFragmentsCount = 0;
 #endif // WITH_MASSENTITY_DEBUG
 
-		/** Serial number to ensure iterator consistency (subsequent calls to CreateEntityIterator should not pass equivalency test) */
+		/** Serial number to ensure iterator consistency (subsequent calls to CreateEntityIterator should not pass equivelncy test) */
 		uint32 IteratorSerialNumber = 0;
 
 		/** Helper function to create an empty instance with a valid Query ptr */
@@ -124,9 +120,6 @@ private:
 	/** Used to control when the context is allowed to flush commands collected in DeferredCommandBuffer. This mechanism 
 	 * is mainly utilized to avoid numerous small flushes in favor of fewer larger ones. */
 	bool bFlushDeferredCommands = true;
-
-	/** Active permissions for archetype creation (processor-level when no query is active; query-level otherwise) */
-	const FMassEntityCreationRequirements* ActiveEntityCreationRequirements = nullptr;
 
 	TArrayView<FFragmentView> GetMutableRequirements() { return FragmentViews; }
 	TArrayView<FChunkFragmentView> GetMutableChunkRequirements() { return ChunkFragmentViews; }
@@ -511,7 +504,7 @@ public:
 	T* GetLinkedEntityFragmentPtr()
 	{
 		checkf(QueriesStack.Num(), TEXT("There must be an active query to access fragments on the linked entity"));
-		checkf(LinkedEntityView.IsValid(), TEXT("No entity has been linked. Add a FMassEntityLinkFragment to entities in this query to access fragments on a linked entity that isn't in this query."));
+		checkf(LinkedEntityView.IsValid(), TEXT("No entity has been linked. Add a FMassLinkedEntityFragment to entities in this query to access fragments on a linked entity that isn't in this query."));
 		checkfSlow(QueriesStack.Last().Query->HasMutableIndirectEntityRequirement<T>()
 			, TEXT("Attempting to access a fragment from a linked entity without first adding the LinkedEntityFragment requirement to the query"));
 
@@ -522,7 +515,7 @@ public:
 	const T* GetLinkedEntityConstFragmentPtr()
 	{
 		checkf(QueriesStack.Num(), TEXT("There must be an active query to access fragments on the linked entity"));
-		checkf(LinkedEntityView.IsValid(), TEXT("No entity has been linked. Add a FMassEntityLinkFragment to entities in this query to access fragments on a linked entity that isn't in this query."));
+		checkf(LinkedEntityView.IsValid(), TEXT("No entity has been linked. Add a FMassLinkedEntityFragment to entities in this query to access fragments on a linked entity that isn't in this query."));
 		checkfSlow(QueriesStack.Last().Query->HasConstIndirectEntityRequirement<T>()
 			, TEXT("Attempting to access a fragment from a linked entity without first adding the LinkedEntityFragment requirement to the query"));
 
@@ -630,27 +623,6 @@ public:
 	void StoreCurrentArchetypeComposition(const FMassElementBitSet& CompositionBitSet)
 	{
 		CurrentArchetypeCompositionBitSet = CompositionBitSet;
-	}
-
-	/**
-	* Validates creation request by the active FMassEntityCreationRequirements and creates an entity
-	* of the declared archetype. Will assert on validation failure. 
-	*/
-	MASSENTITY_API FMassEntityHandle CreateEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
-	MASSENTITY_API void BuildEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassEntityHandle& EntityHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
-
-	MASSENTITY_API void BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle,
-		const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const int32 Count, TArray<FMassEntityHandle>& InOutEntities);
-	void BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle, const int32 Count, TArray<FMassEntityHandle>& InOutEntities)
-	{
-		BatchCreateEntities(ArchetypeHandle, FMassArchetypeSharedFragmentValues(), Count, InOutEntities);
-
-	}
-
-	/** Set/restore by processor and query push/pop */
-	void SetActiveArchetypeRequirements(const FMassEntityCreationRequirements* InRequirements)
-	{
-		ActiveEntityCreationRequirements = InRequirements;
 	}
 
 #if WITH_MASSENTITY_DEBUG

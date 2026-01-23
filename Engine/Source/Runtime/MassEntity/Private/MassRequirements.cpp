@@ -338,39 +338,6 @@ void FMassFragmentRequirements::Reset()
 }
 
 //-----------------------------------------------------------------------------
-// FMassEntityCreationRequirements
-//-----------------------------------------------------------------------------
-void FMassEntityCreationRequirements::ExportRequirements(FMassExecutionRequirements& Out) const
-{
-	FMassElementBitSet ElementsBitSet;
-	for (const FMassElementBitSet& Composition : Compositions)
-	{
-		ElementsBitSet += Composition;
-	}
-
-	Out.Fragments.Write += ElementsBitSet.Get<FMassFragmentBitSet>();
-	Out.ChunkFragments.Write += ElementsBitSet.Get<FMassChunkFragmentBitSet>();
-	Out.SharedFragments.Write += ElementsBitSet.Get<FMassSharedFragmentBitSet>();
-
-	// Note: ConstSharedFragments are "read-only" by nature; declaring write on them
-	// would be misleading. We still need *archetype-level* exclusivity, which the solver
-	// enforces via ValidArchetypes overlap. So no write on const shared here.
-	Out.RequiredAllTags += ElementsBitSet.Get<FMassTagBitSet>();
-
-	Out.ResourcesUsedCount = INDEX_NONE; // force recomputation
-}
-
-void FMassEntityCreationRequirements::ResolveArchetypes(const FMassEntityManager& EntityManager)
-{
-	ArchetypeHandles.Reset(Compositions.Num());
-
-	for (const FMassElementBitSet& Composition : Compositions)
-	{
-		ArchetypeHandles.Add(const_cast<FMassEntityManager&>(EntityManager).CreateArchetype(FMassArchetypeCompositionDescriptor(Composition)));
-	}
-}
-
-//-----------------------------------------------------------------------------
 // DEPRECATED
 //-----------------------------------------------------------------------------
 FMassFragmentRequirements::FMassFragmentRequirements(std::initializer_list<UScriptStruct*> InitList)

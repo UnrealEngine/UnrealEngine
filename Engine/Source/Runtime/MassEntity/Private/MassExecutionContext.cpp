@@ -23,7 +23,7 @@ FMassExecutionContext::FMassExecutionContext(FMassEntityManager& InEntityManager
 FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other)
 	: EntityManager(Other.EntityManager)
 {
-	// we're using assignment operator here as a setup helper, as per operator='s comment.
+	// we're using assignment operator here as a setup helper, as per operator=='s comment.
 	*this = Other;
 
 	QueriesStack.Reset();
@@ -152,8 +152,8 @@ void FMassExecutionContext::BindLinkedEntity(const FMassEntityLinkFragment& Enti
 {
 	check(QueriesStack.Num());
 	checkfSlow(
-		ConstSharedFragmentViews.ContainsByPredicate(
-			[&EntityLinkFragment](const FConstSharedFragmentView& Element)
+		SharedFragmentViews.ContainsByPredicate(
+			[&EntityLinkFragment](const FSharedFragmentView& Element)
 			{
 				const void* ElemMem = Element.FragmentView.GetMemory();
 				return ElemMem == static_cast<const void*>(&EntityLinkFragment);
@@ -199,9 +199,6 @@ void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
-	RuntimeData.PreviousEntityCreationRequirements = ActiveEntityCreationRequirements;
-	ActiveEntityCreationRequirements = &InQuery.GetEntityCreationRequirements();
-
 	RuntimeData.IteratorSerialNumber = ++IteratorSerialNumberGenerator;
 }
 
@@ -211,8 +208,6 @@ void FMassExecutionContext::PopQuery(const FMassEntityQuery& InQuery)
 	checkf(&InQuery == RuntimeData.Query, TEXT("Queries are stored in a stack and as such it requires elements to be added in LIFO order"));
 
 	SetSubsystemRequirementBits(RuntimeData.ConstSubsystemsBitSet, RuntimeData.MutableSubsystemsBitSet);
-
-	ActiveEntityCreationRequirements = RuntimeData.PreviousEntityCreationRequirements;
 
 	QueriesStack.RemoveAt(QueriesStack.Num() - 1, EAllowShrinking::No);
 }
@@ -225,42 +220,6 @@ FMassExecutionContext::FEntityIterator FMassExecutionContext::CreateEntityIterat
 	}
 
 	return FEntityIterator(*this, QueriesStack.Last());
-}
-
-FMassEntityHandle FMassExecutionContext::CreateEntity(const FMassArchetypeHandle& ArchetypeHandle,
-	const FMassArchetypeSharedFragmentValues& SharedValues)
-{
-	checkf(ActiveEntityCreationRequirements != nullptr, TEXT("Attempting to create an entity without declaring FMassEntityCreationRequirements"));
-#if WITH_MASSENTITY_DEBUG
-	// this check is a bit slow and very unlikely to fail for anyone other than the programmer implementing the processors calling this
-	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-	checkf(ActiveEntityCreationRequirements->Contains(ArchetypeData.GetCompositionBitSet()), TEXT("Declared FMassEntityCreationRequirements do not allow creating entites of the requested archetype"));
-#endif
-	FMassEntityHandle EntityHandle = EntityManager->CreateEntityAsyncUnsafe(ArchetypeHandle, SharedValues);
-
-	return EntityHandle;
-}
-
-void FMassExecutionContext::BuildEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassEntityHandle& EntityHandle, const FMassArchetypeSharedFragmentValues& SharedValues)
-{
-	checkf(ActiveEntityCreationRequirements != nullptr, TEXT("Attempting to create an entity without declaring EntityCreationRequirements"));
-#if WITH_MASSENTITY_DEBUG
-	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-	checkf(ActiveEntityCreationRequirements->Contains(ArchetypeData.GetCompositionBitSet()), TEXT("Declared FMassEntityCreationRequirements do not allow creating entites of the requested archetype"));
-#endif
-	EntityManager->BuildEntityAsyncUnsafe(ArchetypeHandle, EntityHandle, SharedValues);
-}
-
-void FMassExecutionContext::BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle
-	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const int32 Count, TArray<FMassEntityHandle>& InOutEntities)
-{
-	checkf(ActiveEntityCreationRequirements != nullptr, TEXT("Attempting to create an entity without declaring FMassEntityCreationRequirements"));
-#if WITH_MASSENTITY_DEBUG
-	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-	checkf(ActiveEntityCreationRequirements->Contains(ArchetypeData.GetCompositionBitSet()), TEXT("Declared FMassEntityCreationRequirements do not allow creating entites of the requested archetype"));
-#endif
-
-	EntityManager->BatchCreateEntitiesAsyncUnsafe(ArchetypeHandle, SharedFragmentValues, Count, InOutEntities);
 }
 
 FMassExecutionContext& FMassExecutionContext::GetDummyInstance()

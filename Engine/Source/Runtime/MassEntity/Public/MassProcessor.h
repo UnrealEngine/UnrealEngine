@@ -184,27 +184,6 @@ public:
 	UE_API void GetArchetypesMatchingOwnedQueries(const FMassEntityManager& EntityManager, TArray<FMassArchetypeHandle>& OutArchetype);
 	UE_API bool DoesAnyArchetypeMatchOwnedQueries(const FMassEntityManager& EntityManager);
 	int32 GetOwnedQueriesNum() const;
-
-	/**
-	 * Indicates weather or not this processor has declared in its requirements that it creates entities.
-	 */
-	UE_API bool HasEntityCreationRequirements();
-
-	/**
-	 * Export the cached archetypes (by handle) that this processor can create
-	 */
-	UE_API void ExportArchetypesCreated(TArray<FMassArchetypeHandle>& OutArchetypes);
-
-	/**
-	 * Resolves all the created archetype handles and creates the archetypes if they don't exist
-	 */
-	UE_API void ResolveRequestedArchetypes(const FMassEntityManager& EntityManager);
-
-	/**
-	 * Clears the archetypes created cache to force it to rebuild before next use
-	 */
-	UE_API void ClearArchetypesCreatedHandles();
-
 	
 #if CPUPROFILERTRACE_ENABLED
 	FString StatId;
@@ -277,12 +256,6 @@ private:
 	/** Used to track whether Initialized has been called. */
 	uint8 bInitialized : 1 = false;
 
-	/** Cache presence of entity creation requirements in owned queries. */
-	uint8 bQueryHasEntityCreationRequirements : 1 = false;
-
-	/** Tracks if created archetypes handles are resolved*/
-	uint8 bCreatedArchetypeHandlesResolved : 1 = false;
-
 	/**
 	 * Processors can be activated/deactivated at runtime. Deactivating a running processor will not disrupt the processing
 	 * graph since the disabled processor's dependencies will get passed down to the subsequent processors depending on this one.
@@ -318,9 +291,6 @@ protected:
 
 	/** A query representing elements this processor is accessing in Execute function outside of query execution */
 	FMassSubsystemRequirements ProcessorRequirements;
-
-	/** Archetypes this processor can create when no query is on the stack */
-	FMassEntityCreationRequirements ProcessorEntityCreationRequirements;
 
 	/** A QueryExecutor that can optionally be run in lieu of overriding the Execute function. */
 	TSharedPtr<UE::Mass::FQueryExecutor> AutoExecuteQuery;

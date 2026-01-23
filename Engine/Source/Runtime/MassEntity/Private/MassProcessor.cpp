@@ -14,7 +14,6 @@
 
 DECLARE_CYCLE_STAT(TEXT("MassProcessor Group Completed"), Mass_GroupCompletedTask, STATGROUP_TaskGraphTasks);
 DECLARE_CYCLE_STAT(TEXT("Mass Processor Task"), STAT_Mass_DoTask, STATGROUP_Mass);
-DECLARE_CYCLE_STAT(TEXT("Mass Processor Execute"), STAT_Mass_ExecuteProcessor, STATGROUP_Mass);
 
 #if WITH_MASSENTITY_DEBUG
 namespace UE::Mass::Debug
@@ -170,10 +169,8 @@ void UMassProcessor::CallInitialize(const TNotNull<UObject*> Owner, const TShare
 
 		ConfigureQueries(EntityManager);
 
-		ResolveRequestedArchetypes(EntityManager.Get());
-
 		bool bNeedsGameThread = ProcessorRequirements.DoesRequireGameThreadExecution();
-		for (FMassEntityQuery* QueryPtr : OwnedQueries)
+		for (const FMassEntityQuery* QueryPtr : OwnedQueries)
 		{
 			CA_ASSUME(QueryPtr);
 			bNeedsGameThread = (bNeedsGameThread || QueryPtr->DoesRequireGameThreadExecution());
@@ -189,44 +186,6 @@ void UMassProcessor::CallInitialize(const TNotNull<UObject*> Owner, const TShare
 		InitializeInternal(*Owner, EntityManager);
 
 		bInitialized = true;
-	}
-}
-
-void UMassProcessor::ResolveRequestedArchetypes(const FMassEntityManager& EntityManager)
-{
-	if (bCreatedArchetypeHandlesResolved)
-	{
-		return;
-	}
-
-	ProcessorEntityCreationRequirements.ResolveArchetypes(EntityManager);
-
-	for (FMassEntityQuery* QueryPtr : OwnedQueries)
-	{
-		CA_ASSUME(QueryPtr);
-
-		FMassEntityCreationRequirements& QueryEntityCreationRequirements = QueryPtr->GetEntityCreationRequirements();
-
-		QueryEntityCreationRequirements.ResolveArchetypes(EntityManager);
-
-		bQueryHasEntityCreationRequirements = bQueryHasEntityCreationRequirements || !QueryEntityCreationRequirements.IsEmpty();
-	}
-	 
-	bCreatedArchetypeHandlesResolved = true;
-}
-
-void UMassProcessor::ClearArchetypesCreatedHandles()
-{
-	bCreatedArchetypeHandlesResolved = false;
-	ProcessorEntityCreationRequirements.ClearCreatedArchetypeHandles();
-
-	for (FMassEntityQuery* QueryPtr : OwnedQueries)
-	{
-		CA_ASSUME(QueryPtr);
-
-		FMassEntityCreationRequirements& QueryEntityCreationRequirements = QueryPtr->GetEntityCreationRequirements();
-
-		QueryEntityCreationRequirements.ClearCreatedArchetypeHandles();
 	}
 }
 
@@ -308,7 +267,6 @@ void UMassProcessor::PostInitProperties()
 
 void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	SCOPE_CYCLE_COUNTER(STAT_Mass_ExecuteProcessor);
 	if (LIKELY(ensureMsgf(IsActive(), TEXT("Trying to CallExecute for an inactive processor %s"), *GetProcessorName())))
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*StatId);
@@ -339,11 +297,8 @@ void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecuti
 
 		if (bAllRequirementsMet)
 		{
-			Context.SetActiveArchetypeRequirements(&ProcessorEntityCreationRequirements);
 			Execute(EntityManager, Context);
 		}
-
-		Context.SetActiveArchetypeRequirements(nullptr);
 
 		if (ActivationState == EActivationState::OneShot)
 		{
@@ -388,23 +343,6 @@ void UMassProcessor::ExportRequirements(FMassExecutionRequirements& OutRequireme
 	{
 		CA_ASSUME(Query);
 		Query->ExportRequirements(OutRequirements);
-	}
-
-	ProcessorEntityCreationRequirements.ExportRequirements(OutRequirements);
-}
-
-bool UMassProcessor::HasEntityCreationRequirements()
-{
-	return bQueryHasEntityCreationRequirements || !ProcessorEntityCreationRequirements.IsEmpty();
-}
-
-void UMassProcessor::ExportArchetypesCreated(TArray<FMassArchetypeHandle>& OutArchetypes)
-{
-	OutArchetypes.Append(ProcessorEntityCreationRequirements.GetCreatedArchetypes());
-	for (FMassEntityQuery* Query : OwnedQueries)
-	{
-		CA_ASSUME(Query);
-		OutArchetypes.Append(Query->GetEntityCreationRequirements().GetCreatedArchetypes());
 	}
 }
 
