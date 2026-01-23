@@ -28,7 +28,7 @@ void OpenDialog_TextExpressionHelp(const TSharedRef<ISequencerTrackFilters>& InF
 	FFilterExpressionHelpDialogConfig Config;
 	Config.IdentifierName = TEXT("SequencerCustomTextFilterHelp");
 	Config.DialogTitle = LOCTEXT("SequencerCustomTextFilterHelp", "Sequencer Custom Text Filter Help");
-	Config.TextFilterExpressionContexts = InFilterBar->GetTextFilterExpressionContexts();
+	Config.AddCommonFilterHelpEntries<FSequencerTrackFilter>(InFilterBar);
 
 	SFilterExpressionHelpDialog::Open(MoveTemp(Config));
 }

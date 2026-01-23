@@ -254,7 +254,14 @@ public:
 	virtual void SaveCurrentFilterSetAsCustomTextFilter() override;
 	virtual void CreateNewTextFilter() override;
 
+	virtual bool DoesCommonFilterPass(const UE::Sequencer::TViewModelPtr<UE::Sequencer::FViewModel>& InViewModel, const FString& InFilterName) const override;
+
+	virtual void GetCommonFilterKeySuggestions(TArray<FSequencerFilterSuggestion>& OutSuggestions) const override;
+	virtual void GetCommonFilterValueSuggestions(const FString& InKey, TArray<FSequencerFilterSuggestion>& OutSuggestions) const override;
+
 protected:
+	virtual void GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const override;
+
 	void CreateDefaultFilters();
 	void CreateCustomTextFiltersFromConfig();
 

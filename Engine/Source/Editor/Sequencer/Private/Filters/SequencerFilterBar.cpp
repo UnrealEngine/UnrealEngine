@@ -19,6 +19,7 @@
 #include "Filters/SequencerTrackFilterCollection.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Filters/SequencerTrackFilterExtension.h"
+#include "Filters/Utils/FilterViewUtils.h"
 #include "Filters/Widgets/SFilterBarIsolateHideShow.h"
 #include "Filters/Widgets/SFilterExpressionHelpDialog.h"
 #include "Filters/Widgets/SSequencerFilterBar.h"
@@ -656,6 +657,14 @@ void FSequencerFilterBar::EnableAllFilters(const bool bInEnable, const TArray<FS
 
 	EnableFilters(bInEnable, {}, ExceptionFilters);
 	EnableCustomTextFilters(bInEnable, ExceptionCustomTextFilters);
+}
+
+void FSequencerFilterBar::GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const
+{
+	for (const TSharedRef<FSequencerTrackFilter>& Filter : CommonFilters->GetAllFilters())
+	{
+		OutTypeErasedFilters.Add(Filter);
+	}
 }
 
 void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames)
@@ -1456,11 +1465,20 @@ const FTextFilterExpressionEvaluator& FSequencerFilterBar::GetTextFilterExpressi
 TArray<TSharedRef<ISequencerTextFilterExpressionContext>> FSequencerFilterBar::GetTextFilterExpressionContexts() const
 {
 	TArray<TSharedRef<ISequencerTextFilterExpressionContext>> TextExpressions;
+
 	Algo::Transform(TextFilter->GetTextFilterExpressionContexts(), TextExpressions
 		, [](TSharedRef<FSequencerTextFilterExpressionContext> InExpressionContext)
 		{
 			return InExpressionContext;
 		});
+
+	CommonFilters->ForEachFilter([]
+		(const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+
+			return true;
+		});
+
 	return TextExpressions;
 }
 
@@ -1864,11 +1882,7 @@ bool FSequencerFilterBar::IsFilterSupported(const FString& InFilterName) const
 
 void FSequencerFilterBar::OpenTextExpressionHelp()
 {
-	FFilterExpressionHelpDialogConfig Config;
-	Config.IdentifierName = TEXT("SequencerCustomTextFilterHelp");
-	Config.DialogTitle = LOCTEXT("CustomTextFilterHelp", "Sequencer Custom Text Filter Help");
-	Config.TextFilterExpressionContexts = GetTextFilterExpressionContexts();
-	SFilterExpressionHelpDialog::Open(MoveTemp(Config));
+	OpenDialog_TextExpressionHelp(SharedThis(this));
 }
 
 void FSequencerFilterBar::SaveCurrentFilterSetAsCustomTextFilter()
@@ -1883,6 +1897,50 @@ void FSequencerFilterBar::CreateNewTextFilter()
 	const FText NewFilterString = FText::FromString(GetTextFilterString());
 	// @TODO: update to the new way of handling this (similar to Sequence Navigator)
 	//CreateWindow_AddCustomTextFilter(DefaultNewCustomTextFilterData(NewFilterString));
+}
+
+bool FSequencerFilterBar::DoesCommonFilterPass(const TViewModelPtr<FViewModel>& InViewModel, const FString& InFilterName) const
+{
+	bool bAnyPassed = false;
+
+	CommonFilters->ForEachFilter([this, &bAnyPassed, &InViewModel, &InFilterName]
+		(const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+			if (InFilter->GetName().Equals(InFilterName, ESearchCase::IgnoreCase)
+				&& InFilter->PassesFilter(InViewModel.ImplicitCast()))
+			{
+				bAnyPassed = true;
+				return false; // Stop looping
+			}
+			return true;
+		});
+
+	return bAnyPassed;
+}
+
+void FSequencerFilterBar::GetCommonFilterKeySuggestions(TArray<FSequencerFilterSuggestion>& OutSuggestions) const
+{
+	for (const TSharedRef<FSequencerTrackFilter>& CommonFilter : CommonFilters->GetAllFilters())
+	{
+		FSequencerFilterSuggestion NewSuggestion;
+		NewSuggestion.Suggestion = CommonFilter->GetName();
+		NewSuggestion.DisplayName = CommonFilter->GetDisplayName();
+		NewSuggestion.Description = CommonFilter->GetDefaultToolTipText();
+
+		OutSuggestions.AddUnique(NewSuggestion);
+	}
+}
+
+void FSequencerFilterBar::GetCommonFilterValueSuggestions(const FString& InKey, TArray<FSequencerFilterSuggestion>& OutSuggestions) const
+{
+	for (const TSharedRef<FSequencerTrackFilter>& CommonFilter : CommonFilters->GetAllFilters())
+	{
+		if (InKey.Equals(CommonFilter->GetName(), ESearchCase::IgnoreCase))
+		{
+			FSequencerFilterSuggestion::MakeBooleanSuggestions(OutSuggestions);
+			break;
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

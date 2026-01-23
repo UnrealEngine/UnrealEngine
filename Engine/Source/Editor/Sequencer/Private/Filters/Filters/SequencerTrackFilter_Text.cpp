@@ -15,6 +15,7 @@
 #include "Filters/TextExpressions/SequencerTextFilterExpression_CustomBinding.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Deactivated.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_EmptyBinding.h"
+#include "Filters/TextExpressions/SequencerTextFilterExpression_Filters.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Group.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Keyed.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Level.h"
@@ -45,6 +46,7 @@ FSequencerTrackFilter_Text::FSequencerTrackFilter_Text(ISequencerTrackFilters& I
 		});
 
 	// Ordered by importance and most often used. This will dictate the order of display in the text expressions help dialog.
+	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_Filters>(InFilterInterface));
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_Name>(InFilterInterface));
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_TrackClass>(InFilterInterface));
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_ObjectClass>(InFilterInterface));

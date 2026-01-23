@@ -4,14 +4,16 @@
 
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/UICommandList.h"
+#include "MVVM/ViewModelPtr.h"
 
+template<typename InFilterType> class FSequencerFilterBase;
 class FSequencerTrackFilter;
-class FSequencerTrackFilter_CustomText;
 class FString;
 class FText;
 class FTextFilterExpressionEvaluator;
 class ISequencer;
 class ISequencerTextFilterExpressionContext;
+struct FSequencerFilterSuggestion;
 
 /** Generic interface for all Sequencer filter bar implementations. */
 class ISequencerFilterBar : public TSharedFromThis<ISequencerFilterBar>
@@ -52,6 +54,9 @@ public:
 	virtual void RequestFilterUpdate() = 0;
 
 	virtual void EnableAllFilters(const bool bInEnable, const TArray<FString>& InExceptionFilterNames) = 0;
+
+	template<typename InFilterClass>
+	TArray<TSharedRef<FSequencerFilterBase<InFilterClass>>> GetCommonFilters() const;
 
 	virtual void ActivateCommonFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames) = 0;
 
@@ -102,4 +107,37 @@ public:
 	virtual void SetToVerticalLayout() = 0;
 	virtual void SetToHorizontalLayout() = 0;
 	virtual void ToggleFilterBarLayout() = 0;
+
+	/** @return True if a common filter, specified by InFilterName, passes its filter. Used to support default text
+	 * expressions for common filters without needing to create an actual text expression class for each common filter. */
+	virtual bool DoesCommonFilterPass(const UE::Sequencer::TViewModelPtr<UE::Sequencer::FViewModel>& InViewModel, const FString& InFilterName) const = 0;
+
+	/**
+	 * Populates a list of suggested filter keys for the common filters used in the Sequencer filter bar.
+	 *
+	 * This function allows users to query and retrieve possible key suggestions for building advanced
+	 * filter expressions. The resulting suggestions are typically used by UI elements like search boxes
+	 * to provide auto-completion or hints.
+	 *
+	 * @param OutSuggestions An array to populate with filter key suggestions
+	 */
+	virtual void GetCommonFilterKeySuggestions(TArray<FSequencerFilterSuggestion>& OutSuggestions) const = 0;
+
+	/**
+	 * Populates a list of suggested filter values for the specified filter in the Sequencer filter bar.
+	 *
+	 * This method is useful for supporting auto-completion and providing context-aware suggestions
+	 * when users interact with filtering interfaces in the Sequencer UI. It queries possible values
+	 * for a given filter key and populates the output array with relevant suggestions.
+	 *
+	 * @param InFilterName The name of the filter to query for value suggestions
+	 * @param OutSuggestions An array to populate with filter value suggestions
+	 */
+	virtual void GetCommonFilterValueSuggestions(const FString& InFilterName, TArray<FSequencerFilterSuggestion>& OutSuggestions) const = 0;
+
+protected:
+	/** Internal implementation to bypass template limitations in virtual functions */
+	virtual void GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const = 0;
 };
+
+#include "Filters/ISequencerFilterBar.inl"
