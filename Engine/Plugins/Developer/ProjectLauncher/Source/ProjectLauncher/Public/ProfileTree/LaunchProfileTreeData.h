@@ -209,6 +209,11 @@ namespace ProjectLauncher
 		TSet<FLaunchProfileTreeNodePtr> UATCommandHeadings;              // headings that have additional controls for modifying the command
 		bool bRequestTreeRefresh = false;                                // request to refresh tree UI
 		bool bRequestTreeFullRebuild = false;                            // request to fully recreate the profile tree
+
+		/* Constants */
+		UE_API static const TCHAR* GeneralSettingsSectionName;
+		UE_API static const int32 GeneralSettingsSortOrder;
+		UE_API static const int32 DefaultSortOrder;
 	};
 
 

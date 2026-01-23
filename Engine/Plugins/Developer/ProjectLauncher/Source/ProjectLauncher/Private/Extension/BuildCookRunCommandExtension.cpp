@@ -38,17 +38,7 @@ namespace ProjectLauncher
 
 	FLaunchProfileTreeNode& FBuildCookRunExtension::AddDefaultHeading(FLaunchProfileTreeNode& ProfileTreeData) const
 	{
-		return AddDefaultHeading(ProfileTreeData, Extension->GetDisplayName() );
-	}
-
-	FLaunchProfileTreeNode& FBuildCookRunExtension::AddDefaultHeading(FLaunchProfileTreeNode& ProfileTreeData, FText OverrideDisplayName) const
-	{
-		if (Model->CanUseSimplifiedLayout(Profile))
-		{
-			return ProfileTreeData.GetTreeData()->AddHeading(Extension->GetInternalName(), OverrideDisplayName, BuildCookRun->GetOrder() );
-		}
-
-		return ProfileTreeData.AddSubHeading(Extension->GetInternalName(), OverrideDisplayName, BuildCookRun->GetOrder() );
+		return ProfileTreeData.AddSubHeading(Extension->GetInternalName(), Extension->GetDisplayName(), INT32_MAX );
 	}
 
 
@@ -90,10 +80,17 @@ namespace ProjectLauncher
 
 		for (const TTuple<ILauncherProfileUATCommandPtr,TSharedRef<FBuildCookRunExtension>>& Pair : BuildCookRunExtensions)
 		{
-			const bool bIsPrimaryHeading = true;
-			FLaunchProfileTreeNode& ProfileTreeNode = ProfileTreeData.FindOrAddHeading(Pair.Key.ToSharedRef(), bIsPrimaryHeading);
+			if (GetModel()->CanUseSimplifiedLayout(GetProfile()))
+			{
+				Pair.Value->CustomizeTree(ProfileTreeData.GetHeading(FLaunchProfileTreeData::GeneralSettingsSectionName));
+			}
+			else
+			{
+				const bool bIsPrimaryHeading = true;
+				FLaunchProfileTreeNode& ProfileTreeNode = ProfileTreeData.FindOrAddHeading(Pair.Key.ToSharedRef(), bIsPrimaryHeading);
 
-			Pair.Value->CustomizeTree(ProfileTreeNode);
+				Pair.Value->CustomizeTree(ProfileTreeNode);
+			}
 		}
 	}
 

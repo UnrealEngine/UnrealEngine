@@ -36,7 +36,7 @@ namespace ProjectLauncher
 			}
 		};
 
-		FLaunchProfileTreeNode& GeneralSettingsHeader = TreeData->AddHeading( TEXT("GeneralSettings"), LOCTEXT("GeneralSettingsHeading", "General Settings"), INT32_MIN );
+		FLaunchProfileTreeNode& GeneralSettingsHeader = TreeData->AddHeading( FLaunchProfileTreeData::GeneralSettingsSectionName, LOCTEXT("GeneralSettingsHeading", "General Settings"), FLaunchProfileTreeData::GeneralSettingsSortOrder );
 		if (bClassicView)
 		{
 			GeneralSettingsHeader.UATCommand = Profile->GetFirstBuildCookRun();

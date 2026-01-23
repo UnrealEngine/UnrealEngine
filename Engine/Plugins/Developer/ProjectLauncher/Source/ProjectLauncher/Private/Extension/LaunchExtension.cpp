@@ -824,7 +824,8 @@ namespace ProjectLauncher
 
 	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const
 	{
-		return ProfileTreeData.AddHeading(GetInternalName(), Extension->GetDisplayName() );
+		return ProfileTreeData.GetHeading(FLaunchProfileTreeData::GeneralSettingsSectionName)
+			.AddSubHeading(GetInternalName(), Extension->GetDisplayName(), INT32_MAX ); // new subheadings go at the end, after all of the properties in general settings
 	}
 
 	bool FLaunchExtensionInstance::CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine )

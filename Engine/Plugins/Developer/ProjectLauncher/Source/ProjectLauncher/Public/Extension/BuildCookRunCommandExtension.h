@@ -39,11 +39,6 @@ namespace ProjectLauncher
 		 */
 		UE_API FLaunchProfileTreeNode& AddDefaultHeading(FLaunchProfileTreeNode& ProfileTreeNode) const;
 
-		/**
-		 * Create the default heading for this extension, with a bespoke display name
-		 */
-		UE_API FLaunchProfileTreeNode& AddDefaultHeading(FLaunchProfileTreeNode& ProfileTreeNode, FText OverrideDisplayName) const;
-
 
 
 		/**

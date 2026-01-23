@@ -111,7 +111,9 @@ namespace ProjectLauncher
 		}
 	}
 
-
+	const TCHAR* FLaunchProfileTreeData::GeneralSettingsSectionName = TEXT("GeneralSettings");
+	const int32 FLaunchProfileTreeData::GeneralSettingsSortOrder = INT32_MIN;
+	const int32 FLaunchProfileTreeData::DefaultSortOrder = INT32_MIN+1;
 
 	FLaunchProfileTreeData::FLaunchProfileTreeData(ILauncherProfilePtr InProfile, TSharedRef<ProjectLauncher::FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder) 
 		: Profile(InProfile)
@@ -307,6 +309,12 @@ namespace ProjectLauncher
 		TreeNode->Callbacks = InWidgetCallbacks;
 		TreeNode->UATCommand = UATCommand;
 		Children.Add(TreeNode);
+
+		Children.StableSort( []( const FLaunchProfileTreeNodePtr& A, const FLaunchProfileTreeNodePtr& B)
+		{
+			return A->SortOrder < B->SortOrder;
+		});
+
 
 		TreeData->RequestTreeRefresh();
 		return *this;

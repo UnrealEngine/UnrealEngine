@@ -20,7 +20,7 @@ namespace ProjectLauncher
 		ILauncherProfileBuildCookRunRef UATCommand = Profile->GetFirstBuildCookRun().ToSharedRef();
 		FBuildCookRun& BuildCookRun = Get(UATCommand);
 
-		FLaunchProfileTreeNode& GeneralSettingsHeader = TreeData->AddHeading( TEXT("GeneralSettings"), LOCTEXT("GeneralSettingsHeading", "General Settings"), INT32_MIN );
+		FLaunchProfileTreeNode& GeneralSettingsHeader = TreeData->AddHeading( FLaunchProfileTreeData::GeneralSettingsSectionName, LOCTEXT("GeneralSettingsHeading", "General Settings"), FLaunchProfileTreeData::GeneralSettingsSortOrder );
 		GeneralSettingsHeader.UATCommand = UATCommand;
 
 		AddProjectProperty(GeneralSettingsHeader);

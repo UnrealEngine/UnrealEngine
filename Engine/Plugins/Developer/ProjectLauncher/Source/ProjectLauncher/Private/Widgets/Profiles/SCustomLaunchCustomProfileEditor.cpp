@@ -175,7 +175,7 @@ public:
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("Brushes.Background"))
-			.Padding(FMargin(0, 0, 0, 1))
+			.Padding(FMargin(0, bIsPrimaryHeading ? 8 : 0, 0, 1))
 			[
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush(bPinned ? "Brushes.Panel" : "Brushes.Header"))
@@ -782,16 +782,47 @@ void SCustomLaunchCustomProfileEditor::BeginRenameUATCommand( const ILauncherPro
 	}
 }
 
+bool SCustomLaunchCustomProfileEditor::IsHierarchyVisible(ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode) const
+{
+	// don't show empty headings
+	if (!TreeNode->Name.IsEmpty() && !TreeNode->Widget.IsValid() && TreeNode->Children.Num() == 0)
+	{
+		return false;
+	}
+
+	// don't show if we are invisible
+	if (TreeNode->Callbacks.IsVisible.IsSet() && !TreeNode->Callbacks.IsVisible() )
+	{
+		return false;
+	}
+
+	// no children - show by default
+	if (TreeNode->Children.Num() == 0)
+	{
+		return true;
+	}
+
+	// only show if we have a visible child
+	for ( const ProjectLauncher::FLaunchProfileTreeNodePtr& Child : TreeNode->Children)
+	{
+		if (IsHierarchyVisible(Child))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+
 void SCustomLaunchCustomProfileEditor::OnGetChildren(ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode, TArray<ProjectLauncher::FLaunchProfileTreeNodePtr>& OutChildren)
 {
 	for ( const ProjectLauncher::FLaunchProfileTreeNodePtr& Child : TreeNode->Children)
 	{
-		if (Child->Callbacks.IsVisible.IsSet() && !Child->Callbacks.IsVisible() )
+		if (IsHierarchyVisible(Child))
 		{
-			continue;
+			OutChildren.Add(Child);
 		}
-
-		OutChildren.Add(Child);
 	}
 }
 
@@ -874,14 +905,10 @@ void SCustomLaunchCustomProfileEditor::RebuildTree()
 
 	TreeBuilder = ProjectLauncher::CreateTreeBuilder( CurrentProfile, Model.ToSharedRef() );
 	TreeView->SetTreeItemsSource( &TreeBuilder->GetProfileTree()->Nodes );
-
-	// restore the collapsed state
-	for ( TTuple<FString,ProjectLauncher::FLaunchProfileTreeNodePtr> Pair : TreeBuilder->GetProfileTree()->HeadingNodes)
-	{
-		ApplyCollapsedRecusive(CurrentlyCollapsed, Pair.Key, Pair.Value);
-	}
-
 	TreeView->RequestTreeRefresh();
+
+	// restore the collapsed state next tick, once the tree has refreshed
+	PendingCollapseHeadings = MoveTemp(CurrentlyCollapsed);
 }
 
 void SCustomLaunchCustomProfileEditor::CacheCollapsedRecursive( TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const
@@ -899,7 +926,7 @@ void SCustomLaunchCustomProfileEditor::CacheCollapsedRecursive( TSet<FString>& C
 	}
 }
 
-void SCustomLaunchCustomProfileEditor::ApplyCollapsedRecusive( TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const
+void SCustomLaunchCustomProfileEditor::ApplyCollapsedRecusive( const TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const
 {
 	if (!Collapsed.Contains(NodeName))
 	{
@@ -1071,6 +1098,7 @@ void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuil
 					if (Instance.IsValid())
 					{
 						TreeBuilder->GetProfileTree()->RequestFullTreeRebuild();
+						PendingNewHeadingAdded = Instance->GetUATCommand()->GetInternalName();
 					}
 				})
 			),
@@ -1361,6 +1389,37 @@ void SCustomLaunchCustomProfileEditor::Tick(const FGeometry& AllottedGeometry, c
 			TreeView->RequestTreeRefresh();
 			TreeBuilder->GetProfileTree()->bRequestTreeRefresh = false;
 		}
+		else if (!PendingNewHeadingAdded.IsEmpty())
+		{
+			// find the heading node
+			for ( TTuple<FString,ProjectLauncher::FLaunchProfileTreeNodePtr> Pair : TreeBuilder->GetProfileTree()->HeadingNodes)
+			{
+				if (Pair.Key == PendingNewHeadingAdded)
+				{
+					TreeView->RequestScrollIntoView(Pair.Value);
+
+					// start renaming it until after the new node has been scrolled into view
+					ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, UATCommand = Pair.Value->UATCommand.ToSharedRef()]()
+					{
+						BeginRenameUATCommand(UATCommand);
+					});
+
+					break;
+				}
+			}
+			PendingNewHeadingAdded.Reset();
+		}
+		
+		if (PendingCollapseHeadings.Num() > 0)
+		{
+			for ( TTuple<FString,ProjectLauncher::FLaunchProfileTreeNodePtr> Pair : TreeBuilder->GetProfileTree()->HeadingNodes)
+			{
+				ApplyCollapsedRecusive(PendingCollapseHeadings, Pair.Key, Pair.Value);
+			}
+
+			PendingCollapseHeadings.Reset();
+		}
+
 	}
 }
 
