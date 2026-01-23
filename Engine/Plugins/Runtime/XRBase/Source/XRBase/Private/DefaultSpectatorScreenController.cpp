@@ -21,9 +21,7 @@ FDefaultSpectatorScreenController::FDefaultSpectatorScreenController(FHeadMounte
 	: FeatureLevel_RenderThread(GMaxRHIFeatureLevel)
 	, ShaderPlatform_RenderThread(GMaxRHIShaderPlatform)
 	, HMDDevice(InHMDDevice)
-{
-}
-
+{}
 
 ESpectatorScreenMode FDefaultSpectatorScreenController::GetSpectatorScreenMode() const
 {
