@@ -102,19 +102,19 @@ extern "C"
 	// Function pointers used by AutoRTFM for heap allocations, etc.
 	typedef struct
 	{
-		// The function used to allocate memory from the heap.
-		// Must not be null.
+		// The function used to allocate memory from the heap. Must not be null.
+		// This API should never return null; if the allocator cannot satisfy the request, it must abort the program.
 		void* (*Allocate)(size_t Size, size_t Alignment);
 
-		// The function used to reallocate memory from the heap.
-		// Must not be null.
+		// The function used to reallocate memory from the heap. Must not be null.
+		// This API should never return null; if the allocator cannot satisfy the request, it must abort the program.
 		void* (*Reallocate)(void* Pointer, size_t Size, size_t Alignment, size_t PreviousSize);
 
-		// The function used to allocate zeroed memory from the heap.
-		// Must not be null.
+		// The function used to allocate zeroed memory from the heap. Must not be null.
+		// This API should never return null; if the allocator cannot satisfy the request, it must abort the program.
 		void* (*AllocateZeroed)(size_t Size, size_t Alignment);
 
-		// The function used to free memory allocated by Allocate(), Reallocate() and AllocateZeroed().
+		// The function used to free memory allocated by Allocate(), Reallocate() or AllocateZeroed().
 		// Must not be null.
 		void (*Free)(void* Pointer, size_t AllocationSize);
 
