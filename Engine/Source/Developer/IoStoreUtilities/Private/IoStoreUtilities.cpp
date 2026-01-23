@@ -349,6 +349,18 @@ public:
 		}
 	}
 
+	virtual bool GetContainerFilePath(const FIoContainerId& InContainerId, FString& OutContainerFilePath) override
+	{
+		TUniquePtr<FReaderChunks>* ReaderChunksPtr = ChunkDatabase.Find(InContainerId);
+		if (ReaderChunksPtr == nullptr)
+		{
+			return false;
+		}
+
+		OutContainerFilePath = (*ReaderChunksPtr)->ContainerPathAndFileName;
+		return true;
+	}
+
 	virtual uint32 GetCompressionBlockSize() const override
 	{
 		return CompressionBlockSize;
@@ -2278,7 +2290,7 @@ static void InitializeContainerTargetsAndPackages(
 	});
 };
 
-void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
+void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, const TArray<FIoStoreWriterResult>& Results)
 {
 	struct FContainerStats
 	{
@@ -2287,6 +2299,8 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 		uint64 UncompressedContainerSize = 0;
 		uint64 CompressedContainerSize = 0;
 		uint64 PaddingSize = 0;
+		uint64 PatchInPlacePinnedSize = 0;
+		int64  PatchInPlaceContainerSizeChange = 0;
 	};
 
 	// Container name length can vary wildly, so find the longest one so that we can correctly align the output grids
@@ -2302,9 +2316,14 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 	UE_LOG(LogIoStore, Display, TEXT("Container Summary"));
 	UE_LOG(LogIoStore, Display, TEXT("=================="));
 	UE_LOG(LogIoStore, Display, TEXT(""));
-	UE_LOG(LogIoStore, Display, TEXT("%-*s %10s %15s %15s %20s %20s"), ColumnWidth, TEXT("Container"), TEXT("Flags"), TEXT("Chunk(s) #"), TEXT("TOC (KiB)"), TEXT("Raw Size (MiB)"), TEXT("Size (MiB)"));
-	
-	const int32 SummaryBorderLength = ColumnWidth + 5 + 10 + 15 + 15 + 20 + 20; // +5 to account for spaces between columns
+	FString PatchInPlaceHeader = TEXT("");
+	if (GeneralIoWriterSettings.bUsePatchInPlaceLayout)
+	{
+		PatchInPlaceHeader = FString::Printf(TEXT("%20s %20s"), TEXT("PIP Pinned (MiB)"), TEXT("PIP Overhead (MiB)"));
+	}
+	UE_LOG(LogIoStore, Display, TEXT("%-*s %10s %15s %15s %20s %20s%s"), ColumnWidth, TEXT("Container"), TEXT("Flags"), TEXT("Chunk(s) #"), TEXT("TOC (KiB)"), TEXT("Raw Size (MiB)"), TEXT("Size (MiB)"), *PatchInPlaceHeader);
+
+	const int32 SummaryBorderLength = ColumnWidth + 5 + 10 + 15 + 15 + 20 + 20 + (GeneralIoWriterSettings.bUsePatchInPlaceLayout ? 2 + 20 + 20 : 0); // +5 to account for spaces between columns
 	UE_LOG(LogIoStore, Display, TEXT("%s"), *FString::ChrN(SummaryBorderLength, '-'));
 	
 	FContainerStats TotalStats;
@@ -2321,6 +2340,14 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 				*Result.CompressionMethod.ToString());
 		}
 
+		FString PatchInPlaceInfo = TEXT("");
+		if (GeneralIoWriterSettings.bUsePatchInPlaceLayout)
+		{
+			PatchInPlaceInfo = FString::Printf(TEXT(" %20.2lf %20.2lf"),
+				(double)Result.PatchInPlacePinnedSize / 1024.0 / 1024.0,
+				(double)Result.PatchInPlaceContainerSizeChange / 1024.0 / 1024.0);
+		}
+
 		FString ContainerSettings = FString::Printf(TEXT("%s/%s/%s/%s/%s"),
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::Compressed) ? TEXT("C") : TEXT("-"),
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::Encrypted) ? TEXT("E") : TEXT("-"),
@@ -2328,13 +2355,14 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::Indexed) ? TEXT("I") : TEXT("-"),
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::OnDemand) ? TEXT("O") : TEXT("-"));
 
-		UE_LOG(LogIoStore, Display, TEXT("%-*s %10s %15llu %15.2lf %20.2lf %20.2lf %s"), ColumnWidth,
+		UE_LOG(LogIoStore, Display, TEXT("%-*s %10s %15llu %15.2lf %20.2lf %20.2lf%s %s"), ColumnWidth,
 			*Result.ContainerName,
 			*ContainerSettings,
 			Result.TocEntryCount,
 			(double)Result.TocSize / 1024.0,
 			(double)Result.UncompressedContainerSize / 1024.0 / 1024.0,
 			(double)Result.CompressedContainerSize / 1024.0 / 1024.0,
+			*PatchInPlaceInfo,
 			*CompressionInfo);
 
 		if (EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::OnDemand))
@@ -2350,6 +2378,8 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 		TotalStats.UncompressedContainerSize += Result.UncompressedContainerSize;
 		TotalStats.CompressedContainerSize += Result.CompressedContainerSize;
 		TotalStats.PaddingSize += Result.PaddingSize;
+		TotalStats.PatchInPlacePinnedSize += Result.PatchInPlacePinnedSize;
+		TotalStats.PatchInPlaceContainerSizeChange += Result.PatchInPlaceContainerSizeChange;
 	}
 
 	UE_LOG(LogIoStore, Display, TEXT("%s"), *FString::ChrN(SummaryBorderLength, '-'));
@@ -2365,13 +2395,22 @@ void LogWriterResults(const TArray<FIoStoreWriterResult>& Results)
 			(double)OnDemandStats.CompressedContainerSize / 1024.0 / 1024.0);
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("%-*s %10s %15llu %15.2lf %20.2lf %20.2lf"), ColumnWidth,
+	FString PatchInPlaceTotal = TEXT("");
+	if (GeneralIoWriterSettings.bUsePatchInPlaceLayout)
+	{
+		PatchInPlaceTotal = FString::Printf(TEXT(" %20.2lf %20.2lf"),
+			(double)TotalStats.PatchInPlacePinnedSize / 1024.0 / 1024.0,
+			(double)TotalStats.PatchInPlaceContainerSizeChange / 1024.0 / 1024.0);
+	}
+
+	UE_LOG(LogIoStore, Display, TEXT("%-*s %10s %15llu %15.2lf %20.2lf %20.2lf%s"), ColumnWidth,
 		TEXT("Total"),
 		TEXT(""),
 		TotalStats.TocCount,
 		(double)TotalStats.TocSize / 1024.0,
 		(double)TotalStats.UncompressedContainerSize / 1024.0 / 1024.0,
-		(double)TotalStats.CompressedContainerSize / 1024.0 / 1024.0);
+		(double)TotalStats.CompressedContainerSize / 1024.0 / 1024.0,
+		*PatchInPlaceTotal);
 
 	UE_LOG(LogIoStore, Display, TEXT(""));
 	UE_LOG(LogIoStore, Display, TEXT("** Flags: (C)ompressed / (E)ncrypted / (S)igned) / (I)ndexed) / (O)nDemand **"));
@@ -4539,6 +4578,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 				GlobalContainerSettings.ContainerFlags |= EIoContainerFlags::Signed;
 			}
 			GlobalIoStoreWriter = IoStoreWriterContext->CreateContainer(*Arguments.GlobalContainerPath, GlobalContainerSettings);
+			GlobalIoStoreWriter->SetReferenceChunkDatabase(ChunkDatabase);
 			IoStoreWriters.Add(GlobalIoStoreWriter);
 			IoStoreWriterInfos.Add({UE::Cook::EPluginSizeTypes::Installed, "global"});
 		}
@@ -5179,7 +5219,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		}
 	}
 
-	LogWriterResults(IoStoreWriterResults);
+	LogWriterResults(GeneralIoWriterSettings, IoStoreWriterResults);
 	LogContainerPackageInfo(ContainerTargets);
 
 	UE_LOG(LogIoStore, Display, TEXT("Input:  %8d Packages"), Packages.Num());
@@ -5516,7 +5556,7 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 		Results.Emplace(IoStoreWriter->GetResult().ConsumeValueOrDie());
 	}
 
-	LogWriterResults(Results);
+	LogWriterResults(GeneralIoWriterSettings, Results);
 
 	return 0;
 }
@@ -9051,6 +9091,8 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	WriterSettings.bContainerMetaEnabled = FParse::Param(FCommandLine::Get(), TEXT("ContainerMeta"));
 	WriterSettings.bPerContainerMeta = Arguments.IsDLC();
 
+	WriterSettings.bUsePatchInPlaceLayout = FParse::Param(FCommandLine::Get(), TEXT("UsePatchInPlaceLayout"));
+
 	UE_LOG(LogIoStore, Display, TEXT("Using memory mapping alignment '%ld'"), WriterSettings.MemoryMappingAlignment);
 	UE_LOG(LogIoStore, Display, TEXT("Using compression block size '%ld'"), WriterSettings.CompressionBlockSize);
 	UE_LOG(LogIoStore, Display, TEXT("Using compression block alignment '%ld'"), WriterSettings.CompressionBlockAlignment);
@@ -9085,6 +9127,11 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	else
 	{
 		UE_LOG(LogIoStore, Display, TEXT("Container metadata disabled"));
+	}
+
+	if (WriterSettings.bUsePatchInPlaceLayout)
+	{
+		UE_LOG(LogIoStore, Display, TEXT("Using patch-in-place ordering"));
 	}
 
 	FString CommandListFile;

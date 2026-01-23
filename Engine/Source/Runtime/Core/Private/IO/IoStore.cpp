@@ -309,10 +309,12 @@ static FIoStoreTocChunkInfo GetTocChunkInfoInternal(const T& Toc, int32 TocEntry
 	ChunkInfo.OffsetOnDisk = Toc.CompressionBlocks[FirstBlockIndex].GetOffset();
 	ChunkInfo.CompressedSize = 0;
 	ChunkInfo.PartitionIndex = -1;
+	ChunkInfo.SizeOnDisk = 0;
 	for (int32 BlockIndex = FirstBlockIndex; BlockIndex <= LastBlockIndex; ++BlockIndex)
 	{
 		const FIoStoreTocCompressedBlockEntry& CompressionBlock = Toc.CompressionBlocks[BlockIndex];
 		ChunkInfo.CompressedSize += CompressionBlock.GetCompressedSize();
+		ChunkInfo.SizeOnDisk += Align(CompressionBlock.GetCompressedSize(), FAES::AESBlockSize);
 		if (ChunkInfo.PartitionIndex < 0)
 		{
 			ChunkInfo.PartitionIndex = int32(CompressionBlock.GetOffset() / Toc.Header.PartitionSize);
@@ -1674,6 +1676,24 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	TocFileHandle->Flush(true);
 
 	return TocFileHandle->Tell();
+}
+
+FIoStoreTocResourceView FIoStoreTocResource::AsView() const
+{
+	FIoStoreTocResourceView Result = {};
+	Result.Header = Header;
+	Result.ChunkIds = ChunkIds;
+	Result.ChunkOffsetLengths = ChunkOffsetLengths;
+	Result.ChunkPerfectHashSeeds = ChunkPerfectHashSeeds;
+	Result.ChunkIndicesWithoutPerfectHash = ChunkIndicesWithoutPerfectHash;
+	Result.CompressionBlocks = CompressionBlocks;
+	Result.CompressionMethods = CompressionMethods;
+	Result.SignatureHash = SignatureHash;
+	Result.ChunkBlockSignatures = ChunkBlockSignatures;
+	Result.DirectoryIndexBuffer = DirectoryIndexBuffer;
+	Result.ChunkMetas = ChunkMetas;
+	Result.LegacyChunkMetas = {};
+	return Result;
 }
 
 uint64 FIoStoreTocResource::HashChunkIdWithSeed(int32 Seed, const FIoChunkId& ChunkId)

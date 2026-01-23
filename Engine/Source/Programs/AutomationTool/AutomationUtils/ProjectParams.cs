@@ -307,6 +307,10 @@ namespace AutomationTool
 			this.OriginalReleaseVersion = InParams.OriginalReleaseVersion;
 			this.BasedOnReleaseVersion = InParams.BasedOnReleaseVersion;
             this.CreateReleaseVersion = InParams.CreateReleaseVersion;
+			this.ReferenceContainerGlobalFileName = InParams.ReferenceContainerGlobalFileName;
+			this.ReferenceContainerAdditionalPath = InParams.ReferenceContainerAdditionalPath;
+			this.ReferenceContainerChangesCSVFileName = InParams.ReferenceContainerChangesCSVFileName;
+			this.ReferenceContainerCryptoKeys = InParams.ReferenceContainerCryptoKeys;
             this.GeneratePatch = InParams.GeneratePatch;
 			this.AddPatchLevel = InParams.AddPatchLevel;
 			this.DLCFile = InParams.DLCFile;

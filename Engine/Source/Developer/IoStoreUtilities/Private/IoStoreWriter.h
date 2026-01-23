@@ -28,6 +28,7 @@ struct FIoStoreWriterSettings
 	bool bPerContainerMeta = false;
 	bool bCompressionEnableDDC = false;
 	bool bValidateChunkHashes = false;
+	bool bUsePatchInPlaceLayout = false;
 };
 
 struct FIoStoreWriterResult
@@ -42,6 +43,8 @@ struct FIoStoreWriterResult
 	int64 DirectoryIndexSize = 0;
 	uint64 TotalEntryCompressedSize = 0; // sum of the compressed size of entries excluding encryption alignment.
 	uint64 ReferenceCacheMissBytes = 0; // number of compressed bytes excluding alignment that could have been from refcache but weren't.
+	uint64 PatchInPlacePinnedSize = 0; // compressed size of all entries which offset is matching reference db offset.
+	int64 PatchInPlaceContainerSizeChange = 0; // difference of value of CompressedContainerSize before and after patch-in-place layout.
 	uint64 AddedChunksCount = 0;
 	uint64 AddedChunksSize = 0;
 	uint64 ModifiedChunksCount = 0;
@@ -171,6 +174,11 @@ public:
 	* Called by an iostore writer implementation to notify the ref cache it's been added
 	*/
 	virtual void NotifyAddedToWriter(const FIoContainerId& InContainerId, const FString& InContainerName) = 0;
+
+	/*
+	* Returns true if ContainerId was found and OutContainerFilePath is set.
+	*/
+	virtual bool GetContainerFilePath(const FIoContainerId& InContainerId, FString& OutContainerFilePath) = 0;
 };
 
 class IIoStoreWriter

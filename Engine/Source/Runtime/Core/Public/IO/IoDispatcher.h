@@ -562,6 +562,7 @@ struct FIoStoreTocChunkInfo
 	uint64 Offset;
 	uint64 OffsetOnDisk;
 	uint64 Size;
+	uint64 SizeOnDisk;
 	uint64 CompressedSize;
 	uint32 NumCompressedBlocks;
 	int32 PartitionIndex;

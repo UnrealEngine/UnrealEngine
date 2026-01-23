@@ -4613,6 +4613,11 @@ namespace AutomationScripts
 					{
 						AdditionalArgs += " -ReferenceContainerChangesCSVFileName=\"" + Params.ReferenceContainerChangesCSVFileName + "\"";
 					}
+					bool bUsePatchInPlaceLayout = false;
+					if (PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bUsePatchInPlaceLayout", out bUsePatchInPlaceLayout) && bUsePatchInPlaceLayout)
+					{
+						AdditionalArgs += " -UsePatchInPlaceLayout";
+					}
 				}
 
 				if (PlatformGameConfig.GetString("/Script/UnrealEd.ProjectPackagingSettings", "FallbackOrdering", out string FallbackOrdering))
@@ -6038,18 +6043,18 @@ namespace AutomationScripts
 
 			if (!string.IsNullOrEmpty(Params.ReferenceContainerGlobalFileName))
 			{
-				CommandLineBuilder.AppendFormat("-ReferenceContainerGlobalFileName={0}", Params.ReferenceContainerGlobalFileName);
+				CommandLineBuilder.AppendFormat("-ReferenceContainerGlobalFileName={0} ", Params.ReferenceContainerGlobalFileName);
 				if (!string.IsNullOrEmpty(Params.ReferenceContainerAdditionalPath))
 				{
-					CommandLineBuilder.AppendFormat("-ReferenceContainerAdditionalPath={0}", Params.ReferenceContainerAdditionalPath);
+					CommandLineBuilder.AppendFormat("-ReferenceContainerAdditionalPath={0} ", Params.ReferenceContainerAdditionalPath);
 				}
 				if (!string.IsNullOrEmpty(Params.ReferenceContainerCryptoKeys))
 				{
-					CommandLineBuilder.AppendFormat("-ReferenceContainerCryptoKeys={0}", Params.ReferenceContainerCryptoKeys);
+					CommandLineBuilder.AppendFormat("-ReferenceContainerCryptoKeys={0} ", Params.ReferenceContainerCryptoKeys);
 				}
 				if (!string.IsNullOrEmpty(Params.ReferenceContainerChangesCSVFileName))
 				{
-					CommandLineBuilder.AppendFormat("-ReferenceContainerChangesCSVFileName={0}", Params.ReferenceContainerChangesCSVFileName);
+					CommandLineBuilder.AppendFormat("-ReferenceContainerChangesCSVFileName={0} ", Params.ReferenceContainerChangesCSVFileName);
 				}
 			}
 

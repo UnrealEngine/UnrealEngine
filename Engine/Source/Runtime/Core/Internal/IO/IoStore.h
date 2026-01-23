@@ -307,6 +307,8 @@ struct FIoStoreTocResource
 	[[nodiscard]] CORE_API static TIoStatusOr<uint64> Write(const TCHAR* TocFilePath, FIoStoreTocResource& TocResource, uint32 CompressionBlockSize, uint64 MaxPartitionSize, const FIoContainerSettings& ContainerSettings);
 
 	[[nodiscard]] CORE_API static uint64 HashChunkIdWithSeed(int32 Seed, const FIoChunkId& ChunkId);
+
+	[[nodiscard]] CORE_API FIoStoreTocResourceView AsView() const;
 };
 
 /**
