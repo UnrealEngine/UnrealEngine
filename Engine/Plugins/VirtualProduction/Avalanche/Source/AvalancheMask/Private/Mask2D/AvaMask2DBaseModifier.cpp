@@ -887,7 +887,10 @@ void UAvaMask2DBaseModifier::RestoreActors()
 		if (AActor* Actor = ActorDataPair.Key.Get())
 		{
 			RestoreActorPreState(Actor, ActorDataPair.Value);
-			RemoveFromActor(Actor);
+
+			// Do not remove ActorData, only handles
+			MaterialCollectionHandleData.Remove(Actor);
+			MaterialCollectionHandles.Remove(Actor);
 		}
 	}
 
