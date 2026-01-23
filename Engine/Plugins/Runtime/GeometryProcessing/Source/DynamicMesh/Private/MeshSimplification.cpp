@@ -1394,20 +1394,24 @@ bool TMeshSimplification<QuadricErrorType>::CanCollapseEdge(int edgeID, int a, i
 	if (bCanCollapse && !bIndirectConstraintConnection)
 	{
 		// determine if edge constraints require keeping either vert.
-		// if edge ac is constrained, we must keep it and thus vertex a, likewise for edge bc and vertex b.
+		// if edge ac is constrained w.r.t. merging topology, we must keep it and thus vertex a, likewise for edge bc and vertex b.
 		int32 eac = Mesh->FindEdgeFromTri(a, c, tc);
 		int32 ebc = Mesh->FindEdgeFromTri(b, c, tc);
-		bool bMustRetainA = Constraints->HasEdgeConstraint(eac);
-		bool bMustRetainB = Constraints->HasEdgeConstraint(ebc);
+		FEdgeConstraint Ceac = Constraints->GetEdgeConstraint(eac);
+		FEdgeConstraint Cebc = Constraints->GetEdgeConstraint(ebc);
+		bool bMustRetainA = !Ceac.CanMergeTopology();
+		bool bMustRetainB = !Cebc.CanMergeTopology();
 
-		// if edge ad is constrained, we must keep it and thus vertex a, likewise for edge bd and vertex b.
+		// if edge ad is constrained w.r.t. merging topology, we must keep it and thus vertex a, likewise for edge bd and vertex b.
 		if (d != IndexConstants::InvalidID)
 		{
 			int32 ead = Mesh->FindEdgeFromTri(a, d, td);
 			int32 ebd = Mesh->FindEdgeFromTri(b, d, td);
 
-			bMustRetainA = bMustRetainA || Constraints->HasEdgeConstraint(ead);
-			bMustRetainB = bMustRetainB || Constraints->HasEdgeConstraint(ebd);
+			FEdgeConstraint Cead = Constraints->GetEdgeConstraint(ead);
+			FEdgeConstraint Cebd = Constraints->GetEdgeConstraint(ebd);
+			bMustRetainA = bMustRetainA || !Cead.CanMergeTopology();
+			bMustRetainB = bMustRetainB || !Cebd.CanMergeTopology();
 		}
 
 		AddNewABConstraint(bMustRetainA, bMustRetainB);

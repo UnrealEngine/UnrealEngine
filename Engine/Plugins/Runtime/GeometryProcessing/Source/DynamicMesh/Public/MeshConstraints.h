@@ -25,8 +25,10 @@ enum class EEdgeRefineFlags
 	NoSplit = 2,
 	/** Edge cannot be collapsed */
 	NoCollapse = 4,
-	/** Edge cannot be flipped, split, or collapsed */
-	FullyConstrained = NoFlip | NoSplit | NoCollapse,
+	/** Topology of constraints should not be changed, i.e. disconnected constraint edges should not be connected via an adjacent edge collapse */
+	NoTopologyMerge = 8,
+	/** Edge cannot be flipped, split, collapsed, or topologically-merged */
+	FullyConstrained = NoFlip | NoSplit | NoCollapse | NoTopologyMerge,
 	/** Edge can only be split */
 	SplitsOnly = NoFlip | NoCollapse,
 	/** Edge can only flip*/
@@ -93,6 +95,11 @@ public:
 		return CanCollapse(RefineFlags);
 	}
 
+	bool CanMergeTopology() const
+	{
+		return CanMergeTopology(RefineFlags);
+	}
+
 	/** @return true if edge cannot be modified at all */
 	bool NoModifications() const
 	{
@@ -133,6 +140,11 @@ public:
 	static inline bool CanCollapse(const EEdgeRefineFlags Flags)
 	{
 		return ((int)Flags & (int)EEdgeRefineFlags::NoCollapse) == 0;
+	}
+
+	static inline bool CanMergeTopology(const EEdgeRefineFlags Flags)
+	{
+		return ((int)Flags & (int)EEdgeRefineFlags::NoTopologyMerge) == 0;
 	}
 
 	/** @return true if flags permit no edge modification */
