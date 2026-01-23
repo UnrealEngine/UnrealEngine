@@ -47,8 +47,14 @@ namespace UE::Dataflow::Editor
 		void AddBrushValueAtBrushRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushValueQueryMethodRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushHitBackFacesRow(IDetailCategoryBuilder& BrushCategory) const;
+
+		TSharedRef<SWidget> MakeBrushMirrorEnableWidget() const;
+		void AddBrushMirrorEnableRow(IDetailCategoryBuilder& BrushCategory) const;
+		void AddBrushMirrorPlaneRow(IDetailCategoryBuilder& BrushCategory) const;
+		void AddBrushMirrorObjectSpaceRow(IDetailCategoryBuilder& BrushCategory) const;
+		void AddBrushMirrorUI(IDetailLayoutBuilder& DetailBuilder) const;
+
 		void AddVisibilityFilterRow(IDetailCategoryBuilder& BrushCategory) const;
-		
 
 		void AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const;
 		TSharedRef<SWidget> MakeSelectionElementsToolbar() const;
@@ -66,8 +72,15 @@ namespace UE::Dataflow::Editor
 		void MakeSelectionPruneOperationRow(IDetailCategoryBuilder& EditValuesCategory) const;
 		void MakeSelectionCopyAndPasteRow(IDetailCategoryBuilder& EditValuesCategory) const;
 		
-		void HideProperty(IDetailLayoutBuilder& DetailBuilder, FName PropertyName) const;
+		TSharedRef<SWidget> MakeMirrorAxisWidget() const;
+		TSharedRef<SWidget> MakeMirrorDirectionButtonsWidget() const;
+		TSharedRef<SWidget> MakeMirrorPlaneWidget(bool bShowDirection) const;
+		TSharedRef<SWidget> MakeMirrorObjectSpaceCheckboxWidget() const;
+		TSharedRef<SWidget> MakeMirrorObjectSpaceWidget() const;
+		TSharedRef<SWidget> MakeMirrorButton() const;
 
+		void HideProperty(IDetailLayoutBuilder& DetailBuilder, FName PropertyName) const;
+		
 		IDetailLayoutBuilder* CurrentDetailBuilder = nullptr;
 		TWeakObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties;
 		TWeakObjectPtr<UDataflowEditorVertexAttributePaintTool> Tool;

@@ -573,6 +573,7 @@ namespace UE::Dataflow::Editor
 			{
 			case EDataflowEditorToolEditMode::Brush:
 				AddBrushUI(DetailBuilder);
+				AddBrushMirrorUI(DetailBuilder);
 				break;
 			case EDataflowEditorToolEditMode::Mesh:
 				AddSelectionUI(DetailBuilder);
@@ -1051,7 +1052,94 @@ namespace UE::Dataflow::Editor
 
 			// Brush backface hit option
 			AddBrushHitBackFacesRow(BrushCategory);
+		}
+	}
 
+	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeBrushMirrorEnableWidget() const
+	{
+		return SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+			.IsChecked_Lambda([Tool = Tool]()-> ECheckBoxState
+				{
+					const bool bIsBrushMirroringEnabled = (Tool.IsValid() && Tool->IsBrushMirroringEnabled());
+					return bIsBrushMirroringEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+			.OnCheckStateChanged_Lambda([Tool = Tool](const ECheckBoxState NewState)
+				{
+					if (Tool.IsValid())
+					{
+						Tool->EnableBrushMirroring(NewState == ECheckBoxState::Checked);
+					}
+				})
+			.Padding(2.0f)
+			.ToolTip(MakeTooltipWithShortcut(LOCTEXT("BrushMirrorEnabledTooltip", "Enable or disable brush mirrorring"), UDataflowEditorVertexAttributePaintTool::MirrorValuesInputChord))
+			.HAlign(HAlign_Center)
+			[
+				SNew(SImage)
+					.Image(FAppStyle::GetBrush("UMGEditor.Mirror"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+			];
+	}
+
+	void FVertexAttributePaintToolDetailCustomization::AddBrushMirrorEnableRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		BrushCategory.AddCustomRow(LOCTEXT("BrushMirrorEnableCategory", "Brush Mirror Enable"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("BrushMirrorEnableLabel", "Enable Mirroring"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("BrushMirrorEnableTooltip", "Enable/Disable brush mirroring"))
+			]
+			.ValueContent()
+			[
+				MakeBrushMirrorEnableWidget()
+			];
+	}
+
+	void FVertexAttributePaintToolDetailCustomization::AddBrushMirrorPlaneRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		BrushCategory.AddCustomRow(LOCTEXT("BrushMirrorPlaneCategory", "Brush Mirror Axis"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("BrushMirrorPlaneLabel", "Mirror Plane"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("BrushMirrorPlaneTooltip", "Plane axis to use for mirroring"))
+			]
+			.ValueContent()
+			[
+				MakeMirrorAxisWidget()
+			];
+	}
+
+	void FVertexAttributePaintToolDetailCustomization::AddBrushMirrorObjectSpaceRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		BrushCategory.AddCustomRow(LOCTEXT("BrushMirrorObjectSpaceCategory", "Brush Mirror Object Space"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("BrushMirrorObjectSpaceLabel", "Object Space"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("BrushMirrorObjectSpaceTooltip", "When checked, the planes will be centered on the object bounds."))
+			]
+			.ValueContent()
+			[
+				MakeMirrorObjectSpaceCheckboxWidget()
+			];
+	}
+
+	void FVertexAttributePaintToolDetailCustomization::AddBrushMirrorUI(IDetailLayoutBuilder& DetailBuilder) const
+	{
+		IDetailCategoryBuilder& BrushCategory = DetailBuilder.EditCategory("BrushMirror", FText::GetEmpty(), ECategoryPriority::Important);
+		{
+			AddBrushMirrorEnableRow(BrushCategory);
+
+			AddBrushMirrorPlaneRow(BrushCategory);
+
+			AddBrushMirrorObjectSpaceRow(BrushCategory);
 		}
 	}
 
@@ -1673,10 +1761,9 @@ namespace UE::Dataflow::Editor
 		];
 	}
 
-	void FVertexAttributePaintToolDetailCustomization::MakeSelectionMirrorOperationRow(IDetailCategoryBuilder& EditValuesCategory) const
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorAxisWidget() const
 	{
-		TSharedRef<SSegmentedControl<EAxis::Type>> XYZButtonsWidget =
-			SNew(SSegmentedControl<EAxis::Type>)
+		return SNew(SSegmentedControl<EAxis::Type>)
 			.ToolTipText(LOCTEXT("MirrorAxisTooltip",
 				"X: copies weights across the YZ plane.\n"
 				"Y: copies weights across the XZ plane.\n"
@@ -1698,9 +1785,11 @@ namespace UE::Dataflow::Editor
 			.Text(LOCTEXT("MirrorYLabel", "Y"))
 			+ SSegmentedControl<EAxis::Type>::Slot(EAxis::Z)
 			.Text(LOCTEXT("MirrorZLabel", "Z"));
+	}
 
-		TSharedRef<SSegmentedControl<EDataflowEditorToolMirrorDirection>> MirrortSideButtonsWidget =
-			SNew(SSegmentedControl<EDataflowEditorToolMirrorDirection>)
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorDirectionButtonsWidget() const
+	{
+		return SNew(SSegmentedControl<EDataflowEditorToolMirrorDirection>)
 			.ToolTipText(LOCTEXT("MirrorDirectionTooltip", "The direction that determines what side of the plane to copy weights from."))
 			.Value_Lambda([this]()
 				{
@@ -1720,23 +1809,45 @@ namespace UE::Dataflow::Editor
 			.Text(LOCTEXT("MirrorNegToPosLabel", "- to +"))
 			.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MirrorDirectionNegToPosTooltip", "Mirror the values from the negative side of the axis to the positive side."), UDataflowEditorVertexAttributePaintTool::InvertMirrorDirectionInputChord))
 			;
+	}
 
-		TSharedRef<SButton> MirrorButtonWidget = 
-			SNew(SButton)
-			.HAlign(HAlign_Center)
-			.Text(LOCTEXT("MirrorWeightsButtonLabel", "Mirror"))
-			.ToolTip(MakeTooltipWithShortcut(LOCTEXT("MirrorButtonTooltip", "Values are copied across the given plane in the given direction.\nThis command operates on the selected vertices."), UDataflowEditorVertexAttributePaintTool::MirrorValuesInputChord))
-			.OnClicked_Lambda([this]()
-				{
-					if (Tool.IsValid())
-					{
-						Tool->MirrorValues();
-					}
-					return FReply::Handled();
-				});
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorPlaneWidget(bool bShowDirection) const
+	{
+		TSharedRef<SWidget> XYZButtonsWidget = MakeMirrorAxisWidget();
+		TSharedRef<SWidget> MirrorDirectionButtonsWidget =
+			bShowDirection
+			? MakeMirrorDirectionButtonsWidget()
+			: SNullWidget::NullWidget;
 
-		TSharedRef<SCheckBox> ObjectSpaceCheckBox =
-			SNew(SCheckBox)
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.FillWidth(WeightEditingLabelsPercent)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("MirrorPlaneLabel", "Mirror Plane"))
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.ToolTipText(LOCTEXT("MirrorPlaneTooltip", "The plane to copy weights across."))
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				[
+					XYZButtonsWidget
+				]
+
+				+ SHorizontalBox::Slot()
+				[
+					MirrorDirectionButtonsWidget
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorObjectSpaceCheckboxWidget() const
+	{
+		return SNew(SCheckBox)
 			.IsChecked_Lambda([ToolProperties = ToolProperties]()
 				{
 					const bool bIsChecked = (ToolProperties.IsValid() && ToolProperties->MirrorProperties.bObjectSpace);
@@ -1749,6 +1860,48 @@ namespace UE::Dataflow::Editor
 						ToolProperties->MirrorProperties.bObjectSpace = (InCheckBoxState == ECheckBoxState::Checked);
 					}
 				});
+	}
+
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorObjectSpaceWidget() const
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.FillWidth(WeightEditingLabelsPercent)
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("MirrorObjectSpaceLabel", "Object Space"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("MirrorObjectSpaceTooltip", "When checked, the planes will be centered on the object bounds."))
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			[
+				MakeMirrorObjectSpaceCheckboxWidget()
+			];
+	}
+
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorButton() const
+	{
+		return SNew(SButton)
+			.HAlign(HAlign_Center)
+			.Text(LOCTEXT("MirrorWeightsButtonLabel", "Mirror"))
+			.ToolTip(MakeTooltipWithShortcut(LOCTEXT("MirrorButtonTooltip", "Values are copied across the given plane in the given direction.\nThis command operates on the selected vertices."), UDataflowEditorVertexAttributePaintTool::MirrorValuesInputChord))
+			.OnClicked_Lambda([this]()
+				{
+					if (Tool.IsValid())
+					{
+						Tool->MirrorValues();
+					}
+					return FReply::Handled();
+				});
+	}
+
+	void FVertexAttributePaintToolDetailCustomization::MakeSelectionMirrorOperationRow(IDetailCategoryBuilder& EditValuesCategory) const
+	{
+		TSharedRef<SWidget> MirrorPlaneWidget = MakeMirrorPlaneWidget(/*bShowDirection*/ true);
+		TSharedRef<SWidget> ObjectSpaceWidget = MakeMirrorObjectSpaceWidget();
+		TSharedRef<SWidget> MirrorButtonWidget = MakeMirrorButton();
 
 		constexpr float HorizontalPadding = 2.0f;
 		constexpr float VerticalPadding = 4.0f;
@@ -1765,49 +1918,12 @@ namespace UE::Dataflow::Editor
 					+ SVerticalBox::Slot()
 					.Padding(HorizontalPadding, VerticalPadding)
 					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.VAlign(VAlign_Center)
-						.FillWidth(WeightEditingLabelsPercent)
-						[
-							SNew(STextBlock)
-								.Text(LOCTEXT("MirrorPlaneLabel", "Mirror Plane"))
-								.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-								.ToolTipText(LOCTEXT("MirrorPlaneTooltip", "The plane to copy weights across."))
-						]
-						+ SHorizontalBox::Slot()
-						.FillWidth(1.f)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							[
-								XYZButtonsWidget
-							]
-
-							+ SHorizontalBox::Slot()
-							[
-								MirrortSideButtonsWidget
-							]
-						]
+						MirrorPlaneWidget
 					]
 					+ SVerticalBox::Slot()
 					.Padding(HorizontalPadding, VerticalPadding)
 					[
-						SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Center)
-							.FillWidth(WeightEditingLabelsPercent)
-							[
-								SNew(STextBlock)
-									.Text(LOCTEXT("MirrorObjectSpaceLabel", "Object Space"))
-									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-									.ToolTipText(LOCTEXT("MirrorObjectSpaceTooltip", "When checked, the planes will be cenetred on the object bounds."))
-							]
-							+ SHorizontalBox::Slot()
-							.FillWidth(1.f)
-							[
-								ObjectSpaceCheckBox
-							]
+						ObjectSpaceWidget
 					]
 					+ SVerticalBox::Slot()
 					.Padding(0.f, WeightEditVerticalPadding)

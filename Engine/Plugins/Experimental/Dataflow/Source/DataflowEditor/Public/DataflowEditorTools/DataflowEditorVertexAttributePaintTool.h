@@ -481,7 +481,20 @@ protected:
 	// end UMeshSculptToolBase API
 
 	void EnableValuePicker(bool bEnable);
-	bool IsValuePickerEnabled();
+	bool IsValuePickerEnabled() const;
+
+	void EnableBrushMirroring(bool bEnable);
+	bool IsBrushMirroringEnabled() const;
+
+	bool IsBrushMirroringInObjectSpace() const;
+
+	EAxis::Type GetMirrorAxis() const;
+
+	void InitializeMirrorIndicator();
+	void UpdateMirrorIndicator();
+	void UpdateMirrorPlaneMesh();
+	UE::Geometry::FFrame3d ComputeMirroredFrame(const UE::Geometry::FFrame3d& InLocalSpaceFrame) const;
+	void OnMirrorCommand();
 
 protected:
 	//
@@ -521,9 +534,22 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UPreviewMesh> PreviewMesh = nullptr;
 	FMeshDescription PreviewMeshDescription;
+	UE::Geometry::FAxisAlignedBox3d MeshLocalBounds;
 
 	UPROPERTY()
-	TObjectPtr<UToolMeshSelector> MeshSelector;
+	TObjectPtr<UToolMeshSelector> MeshSelector = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UBrushStampIndicator> MirrorBrushIndicator = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UPreviewMesh> MirrorBrushIndicatorMesh = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UPreviewMesh> MirrorPlaneMesh = nullptr;
+
+	FSculptBrushStamp MirrorCurrentStamp;
+	int32 MirrorBrushTriangleID = INDEX_NONE;
 
 	// realtime visualization
 	UE_API void OnDynamicMeshComponentChanged(UDynamicMeshComponent* Component, const FMeshVertexChange* Change, bool bRevert);
@@ -544,10 +570,10 @@ protected:
 	TArray<bool> VisibilityFilterBuffer;
 	TSet<int> VertexSetBuffer;
 	TSet<int> TriangleROI;
-	UE_API void UpdateROI(const FSculptBrushStamp& CurrentStamp);
+	UE_API void UpdateROI(const FSculptBrushStamp& CurrentStamp, int32 BrushTriangleID);
 
 	UE_API bool UpdateStampPosition(const FRay& WorldRay);
-	UE_API bool ApplyStamp();
+	UE_API bool ApplyStamp(const FSculptBrushStamp& InStamp);
 
 	UE::Geometry::FDynamicMeshOctree3 Octree;
 
@@ -556,6 +582,7 @@ protected:
 
 	bool bPendingPickWeight = false;
 	bool bBrushIsHoverMesh = false;
+	bool bBrushMirroringEnabled = false;
 
 	TArray<int32> ROITriangleBuffer;
 	TArray<double> ROIWeightValueBuffer;
