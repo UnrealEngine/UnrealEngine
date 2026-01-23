@@ -3649,7 +3649,7 @@ bool UPrimitiveComponent::LineTraceComponent(FHitResult& OutHit, const FVector S
 {
 	bool bHaveHit = false;
 
-	if (FBodyInstance* ThisBodyInstance = GetBodyInstance())
+	if (FBodyInstance* ThisBodyInstance = GetBodyInstance(); ThisBodyInstance && ThisBodyInstance->IsValidBodyInstance())
 	{
 		bHaveHit = ThisBodyInstance->LineTrace(OutHit, Start, End, Params.bTraceComplex, Params.bReturnPhysicalMaterial);
 	}

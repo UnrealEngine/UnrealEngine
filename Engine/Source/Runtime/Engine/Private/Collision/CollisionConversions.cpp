@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "Chaos/Capsule.h"
 #include "Chaos/ImplicitObjectType.h"
+#include "Chaos/PhysicsObjectInterface.h"
 #include "Components/PrimitiveComponent.h"
 
 #include "EngineLogs.h"
@@ -169,6 +170,12 @@ static void SetHitResultFromShapeAndFaceIndex(const FPhysicsShape& Shape,  const
 
 		OwningComponent = BodyInst->OwnerComponent;
 		OutResult.PhysicsObject = BodyInst->GetPhysicsActor() ? BodyInst->GetPhysicsActor()->GetPhysicsObject() : nullptr;
+	}
+	else if (Chaos::FPhysicsObject* PhysObject = GetPhysicsObjectFromUserData(Actor))
+	{
+		OutResult.PhysicsObject = PhysObject;
+		OutResult.Item = Chaos::FPhysicsObjectInterface::GetId(PhysObject);
+		OutResult.BoneName = Chaos::FPhysicsObjectInterface::GetName(PhysObject);
 	}
 	else
 	{

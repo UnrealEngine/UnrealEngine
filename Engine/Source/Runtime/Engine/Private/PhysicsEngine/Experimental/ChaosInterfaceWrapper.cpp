@@ -2,6 +2,7 @@
 
 #include "Physics/Experimental/ChaosInterfaceWrapper.h"
 #include "Chaos/ChaosUserEntity.h"
+#include "Chaos/PhysicsObject.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PBDRigidsSolver.h"
 
@@ -50,6 +51,26 @@ namespace ChaosInterface
 				}
 			}
 			return PrimitiveComponent;
+		}
+		return nullptr;
+	}
+
+	Chaos::FPhysicsObject* GetPhysicsObjectFromUserData(const Chaos::FGeometryParticle& Actor)
+	{
+		void* UserData = Actor.UserData();
+		if (UserData)
+		{
+			Chaos::FPhysicsObject* PhysicsObject = FChaosUserData::Get<Chaos::FPhysicsObject>(UserData);
+			if (!PhysicsObject)
+			{
+				// Check if we appended a custom entity
+				FChaosUserEntityAppend* ChaosUserEntityAppend = FChaosUserData::Get<FChaosUserEntityAppend>(UserData);
+				if (ChaosUserEntityAppend)
+				{
+					PhysicsObject = FChaosUserData::Get<Chaos::FPhysicsObject>(ChaosUserEntityAppend->ChaosUserData);
+				}
+			}
+			return PhysicsObject;
 		}
 		return nullptr;
 	}

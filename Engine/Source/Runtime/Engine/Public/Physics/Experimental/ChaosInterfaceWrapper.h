@@ -20,6 +20,7 @@ using IExternalSpatialAcceleration = Chaos::ISpatialAcceleration<FExternalSpatia
 namespace Chaos
 {
 	class FPerShapeData;
+	struct FPhysicsObject;
 }
 
 namespace ChaosInterface
@@ -46,6 +47,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FBodyInstance* GetUserData(const Chaos::FGeometryParticle& Actor);
 UPhysicalMaterial* GetUserData(const Chaos::FChaosPhysicsMaterial& Material);
 UPrimitiveComponent* GetPrimitiveComponentFromUserData(const Chaos::FGeometryParticle& Actor);
+Chaos::FPhysicsObject* GetPhysicsObjectFromUserData(const Chaos::FGeometryParticle& Actor);
 bool HasValidUserData(const Chaos::FGeometryParticle& Actor);
 
 }
