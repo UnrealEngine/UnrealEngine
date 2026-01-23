@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChooserTrace.h"
+
+#include "IChooserColumn.h"
 #include "ObjectTrace.h"
 #include "IObjectChooser.h"
 #include "Serialization/BufferArchive.h"
@@ -9,11 +11,11 @@
 
 UE_TRACE_CHANNEL(ChooserChannel)
 
-UE_TRACE_EVENT_BEGIN(Chooser, ChooserEvaluation)
+UE_TRACE_EVENT_BEGIN(Chooser, ChooserEvaluation2)
 	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64, ChooserId)
 	UE_TRACE_EVENT_FIELD(uint64, OwnerId)
-	UE_TRACE_EVENT_FIELD(int32, SelectedIndex)
+	UE_TRACE_EVENT_FIELD(int32[], SelectedIndices)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Chooser, ChooserValue)
@@ -68,7 +70,7 @@ void FChooserTrace::OutputChooserValueArchive(const FChooserEvaluationContext& C
     	<< ChooserValue.Value(InValueArchive.GetData(), InValueArchive.Num());
 }
 
-void FChooserTrace::OutputChooserEvaluation(const UObject* InChooser, const FChooserEvaluationContext& Context, uint32 InSelectedIndex)
+void FChooserTrace::OutputChooserEvaluation(const UObject* InChooser, const FChooserEvaluationContext& Context, int32 Index)
 {
 	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ChooserChannel);
 	if (!bChannelEnabled || InChooser == nullptr)
@@ -86,11 +88,51 @@ void FChooserTrace::OutputChooserEvaluation(const UObject* InChooser, const FCho
 	TRACE_OBJECT(InChooser);
 	TRACE_OBJECT(ContextObject);
 
-	UE_TRACE_LOG(Chooser, ChooserEvaluation, ChooserChannel)
-	<< ChooserEvaluation.RecordingTime(FObjectTrace::GetWorldElapsedTime(ContextObject->GetWorld()))
-	<< ChooserEvaluation.ChooserId(FObjectTrace::GetObjectId(InChooser))
-	<< ChooserEvaluation.OwnerId(FObjectTrace::GetObjectId(ContextObject))
-	<< ChooserEvaluation.SelectedIndex(InSelectedIndex);
+	UE_TRACE_LOG(Chooser, ChooserEvaluation2, ChooserChannel)
+	<< ChooserEvaluation2.RecordingTime(FObjectTrace::GetWorldElapsedTime(ContextObject->GetWorld()))
+	<< ChooserEvaluation2.ChooserId(FObjectTrace::GetObjectId(InChooser))
+	<< ChooserEvaluation2.OwnerId(FObjectTrace::GetObjectId(ContextObject))
+	<< ChooserEvaluation2.SelectedIndices(&Index, 1);
+}
+
+void FChooserTrace::OutputChooserEvaluation(const UObject* InChooser, const FChooserEvaluationContext& Context, const FChooserIndexArray& SelectedIndexArray)
+{
+	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ChooserChannel);
+	if (!bChannelEnabled || InChooser == nullptr)
+	{
+		return;
+	}
+	
+	const UObject* ContextObject = GetContextObject(Context);
+
+	if (ContextObject == nullptr || CANNOT_TRACE_OBJECT(ContextObject->GetWorld()))
+	{
+		return;
+	}
+
+	TRACE_OBJECT(InChooser);
+	TRACE_OBJECT(ContextObject);
+
+	TArray<int32> SelectedIndices;
+	SelectedIndices.Reserve(FMath::Max(SelectedIndexArray.Num(), 1u));
+	if (SelectedIndexArray.Num() == 0)
+	{
+		SelectedIndices.Add(ChooserColumn_SpecialIndex_Fallback);
+	}
+	else
+	{
+		for(const FChooserIndexArray::FIndexData& IndexEntry : SelectedIndexArray)
+		{
+			SelectedIndices.Add(IndexEntry.Index);		
+		}
+	}
+	
+
+	UE_TRACE_LOG(Chooser, ChooserEvaluation2, ChooserChannel)
+	<< ChooserEvaluation2.RecordingTime(FObjectTrace::GetWorldElapsedTime(ContextObject->GetWorld()))
+	<< ChooserEvaluation2.ChooserId(FObjectTrace::GetObjectId(InChooser))
+	<< ChooserEvaluation2.OwnerId(FObjectTrace::GetObjectId(ContextObject))
+	<< ChooserEvaluation2.SelectedIndices(&SelectedIndices[0], SelectedIndices.Num());
 }
 
 #endif

@@ -106,6 +106,42 @@ DEFINE_FUNCTION(UChooserFunctionLibrary::execAddChooserStructInput)
 	}
 }
 
+void UChooserFunctionLibrary::AddChooserStructInputOutput(FChooserEvaluationContext& Inputs, int32 Value)
+{
+	checkNoEntry();
+}
+
+DEFINE_FUNCTION(UChooserFunctionLibrary::execAddChooserStructInputOutput)
+{
+	// Read wildcard Value input.
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentPropertyContainer = nullptr;
+	
+	P_GET_STRUCT_REF(FChooserEvaluationContext, ChooserContext);
+	
+	Stack.StepCompiledIn<FStructProperty>(nullptr);
+	const FStructProperty* ValueProp = CastField<FStructProperty>(Stack.MostRecentProperty);
+	uint8* ValuePtr = Stack.MostRecentPropertyAddress;
+	P_FINISH;
+	
+	if (!ValueProp || !ValuePtr)
+	{
+		FBlueprintExceptionInfo ExceptionInfo(
+			EBlueprintExceptionType::AbortExecution,
+			NSLOCTEXT("ChooserTable", "InstancedStruct_MakeInvalidValueWarning", "Failed to resolve the Value for Add Chooser Struct Input")
+		);
+
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+	}
+	else
+	{
+		P_NATIVE_BEGIN;
+		ChooserContext.OutputArrays.Add({static_cast<uint32>(ChooserContext.Params.Num())});
+		ChooserContext.Params.Add(FStructView(ValueProp->Struct, ValuePtr));
+		P_NATIVE_END;
+	}
+}
+
 void UChooserFunctionLibrary::GetChooserStructOutput(FChooserEvaluationContext& Context, int index, int32& Value)
 {
 	checkNoEntry();
@@ -141,6 +177,63 @@ DEFINE_FUNCTION(UChooserFunctionLibrary::execGetChooserStructOutput)
 		if (Outputs.Params.Num() > Index && Outputs.Params[Index].IsValid() && Outputs.Params[Index].GetScriptStruct()->IsChildOf(ValueProp->Struct))
 		{
 			ValueProp->Struct->CopyScriptStruct(ValuePtr, Outputs.Params[Index].GetMemory());
+		}
+		P_NATIVE_END;
+	}
+}
+
+void UChooserFunctionLibrary::GetChooserStructOutputArray(FChooserEvaluationContext& Context, int index, TArray<int32>& Value)
+{
+	checkNoEntry();
+}
+
+DEFINE_FUNCTION(UChooserFunctionLibrary::execGetChooserStructOutputArray)
+{
+	P_GET_STRUCT_REF(FChooserEvaluationContext, Outputs);
+	P_GET_PROPERTY(FIntProperty, Index);
+
+	// Read wildcard Value input.
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentPropertyContainer = nullptr;
+	Stack.StepCompiledIn<FArrayProperty>(nullptr);
+	
+	const FArrayProperty* ArrayProp = CastField<FArrayProperty>(Stack.MostRecentProperty);
+	void* ArrayPtr = Stack.MostRecentPropertyAddress;
+
+	P_FINISH;
+
+	if (!ArrayProp || !ArrayPtr)
+	{
+		FBlueprintExceptionInfo ExceptionInfo(
+			EBlueprintExceptionType::AbortExecution,
+			NSLOCTEXT("ChooserTable","GetChooserStructOutput_InvalidValueWarning", "Failed to resolve the Value for Get Chooser Struct Output")
+		);
+
+		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
+	}
+	else
+	{
+		P_NATIVE_BEGIN;
+		if (const FStructProperty *StructProperty = CastField<FStructProperty>(ArrayProp->Inner))
+		{
+			if (Outputs.OutputArrays.IsValidIndex(Index))
+			{
+				TArray<FInstancedStruct> SourceArray = Outputs.OutputArrays[Index].OutputValues;
+				
+				FScriptArrayHelper ArrayHelper(ArrayProp, ArrayPtr);
+				ArrayHelper.EmptyAndAddValues(SourceArray.Num());
+
+				int ElementIndex = 0;
+				for (FInstancedStruct& SourceEntry : SourceArray)
+				{
+					uint8* TargetElementPtr = ArrayHelper.GetRawPtr(ElementIndex);
+					if (SourceEntry.GetScriptStruct() == StructProperty->Struct)
+					{
+						StructProperty->Struct->CopyScriptStruct(TargetElementPtr, SourceEntry.GetMemory());
+					}
+					ElementIndex ++;
+				}
+			}
 		}
 		P_NATIVE_END;
 	}
@@ -219,7 +312,7 @@ TArray<UObject*> UChooserFunctionLibrary::EvaluateObjectChooserBaseMulti(FChoose
 
 	if (const FObjectChooserBase* ObjectChooserPtr = ObjectChooser.GetPtr<FObjectChooserBase>())
 	{
-		ObjectChooserPtr->ChooseMulti(Context, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&Result, bResultIsClass, ObjectClass](UObject* InResult)
+		ObjectChooserPtr->ChooseMulti(Context, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&Result, &Context, bResultIsClass, ObjectClass](UObject* InResult)
 		{
 			bool bTypesMatch = true;
             
@@ -239,9 +332,14 @@ TArray<UObject*> UChooserFunctionLibrary::EvaluateObjectChooserBaseMulti(FChoose
 			if (bTypesMatch)
 			{
 				Result.Add(InResult);
+
+				// todo: move this into a context function
+				for(auto& OutputArray : Context.OutputArrays)
+				{
+					OutputArray.OutputValues.Add(FInstancedStruct(Context.Params[OutputArray.SourceParamIndex]));
+				}
 			}
-			// trigger output columns only on the first result
-			return Result.Num() == 1 ? FObjectChooserBase::EIteratorStatus::ContinueWithOutputs : FObjectChooserBase::EIteratorStatus::Continue;
+			return FObjectChooserBase::EIteratorStatus::Continue;
 		}));
 	}
 	
@@ -262,9 +360,7 @@ TArray<TSoftObjectPtr<UObject>> UChooserFunctionLibrary::EvaluateObjectChooserBa
 		ObjectChooserPtr->ChooseMulti(Context, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback::CreateLambda([&Result, bResultIsClass, ObjectClass](const TSoftObjectPtr<UObject>& InResult)
 		{
 			Result.Add(InResult);
-			
-			// trigger output columns only on the first result
-			return Result.Num() == 1 ? FObjectChooserBase::EIteratorStatus::ContinueWithOutputs : FObjectChooserBase::EIteratorStatus::Continue;
+			return FObjectChooserBase::EIteratorStatus::Continue;
 		}));
 	}
 	
@@ -294,8 +390,7 @@ TArray<UObject*> UChooserFunctionLibrary::EvaluateChooserMulti(const UObject* Co
 		{
 			Result.Add(InResult);
 		}
-		// trigger output columns only on the first result
-		return Result.Num() == 1 ? FObjectChooserBase::EIteratorStatus::ContinueWithOutputs : FObjectChooserBase::EIteratorStatus::Continue;
+		return FObjectChooserBase::EIteratorStatus::Continue;
 	}));
 
 	for (int Index = 0; Index < Result.Num(); ++Index)

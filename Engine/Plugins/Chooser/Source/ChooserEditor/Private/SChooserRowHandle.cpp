@@ -65,7 +65,7 @@ namespace UE::ChooserEditor
 						SNew(SImage)
 						.Visibility_Lambda([this]()
 						{
-							return ChooserViewModel->GetChooser()->GetDebugTestValuesValid() && RowIndex == ChooserViewModel->GetChooser()->GetDebugSelectedRow() ? EVisibility::HitTestInvisible : EVisibility::Hidden;
+							return ChooserViewModel->GetChooser()->GetDebugTestValuesValid() && ChooserViewModel->GetChooser()->GetDebugSelectedRows().Contains(RowIndex)  ? EVisibility::HitTestInvisible : EVisibility::Hidden;
 						})
 						.Image(FAppStyle::Get().GetBrush("Icons.ArrowRight"))
 					]

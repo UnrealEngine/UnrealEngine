@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ChooserIndexArray.h"
 #include "CoreTypes.h"
 #include "Trace/Config.h"
 #include "TraceFilter.h"
@@ -19,8 +20,8 @@ struct FChooserEvaluationContext;
 
 struct FChooserTrace
 {
-	static UE_API void OutputChooserEvaluation(const UObject* ChooserAsset, const FChooserEvaluationContext& Context, uint32 SelectedIndex);
-	
+	static UE_API void OutputChooserEvaluation(const UObject* ChooserAsset, const FChooserEvaluationContext& Context, int32 SelectedIndex);
+	static UE_API void OutputChooserEvaluation(const UObject* ChooserAsset, const FChooserEvaluationContext& Context, const FChooserIndexArray& SelectedIndex);
 	static UE_API void OutputChooserValueArchive(const FChooserEvaluationContext& Context, const TCHAR* Key, const FBufferArchive& ValueArchive);
 	
 	template<typename T>
