@@ -268,29 +268,25 @@ UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterf
 
 		TSharedPtr<ISTSourceControlService> SourceControlService = MakeShared<FSubmitToolPerforce>();
 		FSubmitToolParametersBuilder ParametersBuilder;
-		FSubmitToolParameters Parameters = ParametersBuilder.LoadConfigFromFiles();
-		if(Parameters.GeneralParameters.SyncOnStartupPaths.Num() > 0)
+		FGeneralParameters GeneralParameters = ParametersBuilder.ReadGeneralParametersFromLocalConfig();
+		if(GeneralParameters.SyncOnStartupPaths.Num() > 0)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::SyncOnStartupFiles);
 			const FString Root = FConfiguration::Substitute(TEXT("$(root)"));
 
 			TArray<FString> Files;
-			Files.Reserve(Parameters.GeneralParameters.SyncOnStartupPaths.Num());
-			for (const FString& Path : Parameters.GeneralParameters.SyncOnStartupPaths)
+			Files.Reserve(GeneralParameters.SyncOnStartupPaths.Num());
+			for (const FString& Path : GeneralParameters.SyncOnStartupPaths)
 			{
 				Files.Add(FConfiguration::SubstituteAndNormalizeFilename(Path));
 			}
 
 			SourceControlService->RunSyncCommand(TEXT("sync"), MoveTemp(Files), true);
-
-			// Reload config to be sure we use latest after sync
-			Parameters = ParametersBuilder.LoadConfigFromFiles();
 		}
-
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::InitializeModelInterface);
 		// Create a new instance of model Interface so that UI can communicate
-		return MakeUnique<FModelInterface>(MoveTemp(Parameters), SourceControlService);
+		return MakeUnique<FModelInterface>(ParametersBuilder.LoadConfigFromFiles(), SourceControlService);
 	});
 }
 
