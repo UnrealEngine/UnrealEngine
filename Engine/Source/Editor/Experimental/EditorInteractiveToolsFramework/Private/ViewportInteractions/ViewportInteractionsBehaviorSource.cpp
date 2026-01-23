@@ -366,6 +366,11 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 				return nullptr;
 			}
 		}
+
+		if (UnsupportedInteractions.Contains(DefaultInteraction->GetInteractionName()))
+		{
+			return nullptr;
+		}
 	}
 
 	UViewportInteraction* Interaction = NewObject<UViewportInteraction>(GetTransientPackage(), InInteractionClass);
@@ -643,6 +648,11 @@ FEditorViewportClient* UViewportInteractionsBehaviorSource::GetHoveredEditorView
 	}
 
 	return EditorViewportClient;
+}
+
+void UViewportInteractionsBehaviorSource::SetUnsupportedViewportInteractions(const TArray<FName>& InUnsupportedInteractions)
+{
+	UnsupportedInteractions = InUnsupportedInteractions;
 }
 
 void UViewportInteractionsBehaviorSource::SetAltKeyState(bool bInDown)

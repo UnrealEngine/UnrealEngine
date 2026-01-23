@@ -264,6 +264,7 @@ private:
 	bool bIsActive = false;
 };
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FGetUnsupportedInteractions, TArray<FName>& /* Interactions */)
 
 /**
  * UModeManagerInteractiveToolsContext extends UEditorInteractiveToolsContext with various functions for handling 
@@ -283,6 +284,15 @@ public:
 	UE_API virtual void DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas) override;
 
 	UE_API virtual bool ProcessEditDelete() override;
+
+	/**
+	 * Called when a new interaction is about to be added. Argument is a TArray<FName>& list of interactions which should not be currently
+	 * supported. For example, an Ed Mode could prevent a specific interaction from being added by registering to this delegate, and adding the interaction name to the array.
+	 */
+	FGetUnsupportedInteractions& OnGetUnsupportedInteractions()
+	{
+		return GetUnsupportedInteractionsDelegate;
+	}
 
 	//
 	// Input handling, these functions forward ViewportClient events to the UInputRouter
@@ -341,6 +351,7 @@ protected:
 private:
 	bool bIsTrackingMouse;
 
+	FGetUnsupportedInteractions GetUnsupportedInteractionsDelegate;
 
 
 

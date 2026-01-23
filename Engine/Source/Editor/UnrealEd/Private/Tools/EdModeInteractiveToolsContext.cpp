@@ -1538,9 +1538,12 @@ void UModeManagerInteractiveToolsContext::RegisterViewportInteractions()
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OnRegisterViewportInteractions().Broadcast();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
+
+	TArray<FName> UnsupportedInteractions;
+	OnGetUnsupportedInteractions().Broadcast(UnsupportedInteractions);
+	ViewportInteractionsBehaviorSource->SetUnsupportedViewportInteractions(UnsupportedInteractions);
 	OnBuildViewportInteractions().Broadcast(ViewportInteractionsBehaviorSource);
-	
+
 	ViewportInteractionsBehaviorSource->RegisterBehaviorSources();
 }
 

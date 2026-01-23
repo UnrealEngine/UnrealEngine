@@ -301,6 +301,13 @@ public:
 		return OnShiftKeyStateChangedDelegate;
 	}
 
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetUnsupportedViewportInteractions(const TArray<FName>& InUnsupportedInteractions);
+
+	const TArray<FName>& GetUnsupportedViewportInteractions() const
+	{
+		return UnsupportedInteractions;
+	}
+
 private:
 	/**
 	 * All Input Behaviors from registered Viewport Interactions should be added to this Behavior Set (done with ::AddInteraction() )
@@ -366,4 +373,6 @@ private:
 
 	bool bGizmoDragging = false;
 	bool bCameraHasMoved = false;
+
+	TArray<FName> UnsupportedInteractions;
 };
