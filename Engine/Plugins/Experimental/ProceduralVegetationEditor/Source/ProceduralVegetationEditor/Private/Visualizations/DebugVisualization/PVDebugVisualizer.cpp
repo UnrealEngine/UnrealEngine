@@ -25,14 +25,15 @@ FVisualizerDrawContext::FVisualizerDrawContext(
 	, SceneSetupParams(InSceneParams)
 {}
 
-void FPVDebugVisualizer::Draw(const UPVData* InData, FPCGSceneSetupParams& InOutParams)
+void FPVDebugVisualizer::DrawDebugVisualizations(
+	const TArray<FPVVisualizationSettings>& VisualizationSettings, 
+	const FManagedArrayCollection& Collection, 
+	FPCGSceneSetupParams& InOutParams
+)
 {
-	check(InData);
-
-	const TArray<FPVVisualizationSettings>& VisualizationSettings = InData->GetDebugSettings().VisualizationSettings;
 	for (const FPVVisualizationSettings& VisualizationSetting : VisualizationSettings)
 	{
-		FVisualizerDrawContext Context(InData->GetCollection(), VisualizationSetting, InOutParams);
+		FVisualizerDrawContext Context(Collection, VisualizationSetting, InOutParams);
 		if (const FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(VisualizationSetting))
 		{
 			VisualizationPtr->Draw(Context);
@@ -40,12 +41,28 @@ void FPVDebugVisualizer::Draw(const UPVData* InData, FPCGSceneSetupParams& InOut
 	}
 }
 
-void FPVDebugVisualizer::DrawLoopDebug(const UPVData* InData, FPCGSceneSetupParams& InOutParams)
-{
-	check(InData);
+//void FPVDebugVisualizer::DrawVisualizationCollections(const TArray<FPVVisualizationCollection>& VisualizationCollections, FPCGSceneSetupParams& InOutParams)
+//{
+//	for (const FPVVisualizationCollection& VisualizationCollection : VisualizationCollections)
+//	{
+//		for (const FPVVisualizationSettings& VisualizationSetting : VisualizationCollection.VisualizationSettings)
+//		{
+//			FVisualizerDrawContext Context(VisualizationCollection.Collection, VisualizationSetting, InOutParams);
+//			if (const FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(VisualizationSetting))
+//			{
+//				VisualizationPtr->Draw(Context);
+//			}
+//		}
+//	}
+//}
 
+void FPVDebugVisualizer::DrawLoopDebug(
+	const TArray<FPVLoopDebugSettings>& LoopDebugVisualizationSettings, 
+	bool bAutoFocusLoopDebug, 
+	FPCGSceneSetupParams& InOutParams
+)
+{
 	TArray<TPair<FColor, FText>> LegendItems;
-	const TArray<FPVLoopDebugSettings>& LoopDebugVisualizationSettings = InData->GetDebugSettings().LoopDebugVisualizationSettings;
 
 	float Alpha = 0.0f;
 	const float AlphaStep = 1.0f / static_cast<float>(LoopDebugVisualizationSettings.Num());
@@ -73,7 +90,7 @@ void FPVDebugVisualizer::DrawLoopDebug(const UPVData* InData, FPCGSceneSetupPara
 		return;
 	}
 
-	if (InData->GetDebugSettings().bAutoFocusLoopDebug)
+	if (bAutoFocusLoopDebug)
 	{
 		if (const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportWidget->GetViewportClient())
 		{

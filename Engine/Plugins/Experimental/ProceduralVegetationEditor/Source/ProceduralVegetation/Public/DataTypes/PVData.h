@@ -167,6 +167,12 @@ struct FPVDebugSettings
 	bool bAutoFocusLoopDebug = false;
 };
 
+struct FPVVisualizationCollection
+{
+	FManagedArrayCollection Collection;
+	TArray<FPVVisualizationSettings> VisualizationSettings;
+};
+
 UCLASS(BlueprintType, ClassGroup = (Procedural))
 class PROCEDURALVEGETATION_API UPVData : public UPCGSpatialData
 {
@@ -198,23 +204,16 @@ public:
 			ManagedResources.AddUnique(InResource);
 		}
 	}
-	
+
 #if WITH_EDITORONLY_DATA
+	void AddVisualizationCollection(FManagedArrayCollection InCollection, TArray<FPVVisualizationSettings> InVisualizationSettings = {});
 	void SetDebugSettings(const FPVDebugSettings& InSettings) const { DebugSettings = InSettings; }
 	void SetDebugSettings(FPVDebugSettings&& InSettings) const { DebugSettings = MoveTemp(InSettings); }
 	const FPVDebugSettings& GetDebugSettings() const { return DebugSettings; }
+	const TArray<FPVVisualizationCollection>& GetVisualizationCollections() const { return VisualizationCollections; }
 #endif
 	
 protected:
-
-	FManagedArrayCollection Collection;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UObject>> ManagedResources;
-
-#if WITH_EDITOR
-	mutable FPVDebugSettings DebugSettings;
-#endif
 	
 	// ~Begin UPCGData interface
 	virtual bool SupportsFullDataCrc() const override { return true; }
@@ -228,8 +227,21 @@ public:
 	//~End UPCGSpatialData interface
 	
 private:
+
 	const UPCGBasePointData* ToBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+
 protected:
 	
+	FManagedArrayCollection Collection;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> ManagedResources;
+
+#if WITH_EDITOR
+	mutable FPVDebugSettings DebugSettings;
+
+	TArray<FPVVisualizationCollection> VisualizationCollections;
+#endif
+
 	mutable FBox CachedBounds = FBox(EForceInit::ForceInit);
 };

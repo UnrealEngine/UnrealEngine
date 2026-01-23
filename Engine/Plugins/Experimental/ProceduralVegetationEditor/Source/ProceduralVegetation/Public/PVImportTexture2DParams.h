@@ -80,11 +80,12 @@ struct FPVImportTexture2DParams
 	UPROPERTY(EditAnywhere, Category = "Branch Geneneration|Tip detection", meta = (ClampMin=0, ClampMax=0.01, UIMin=0, UIMax=0.01))
 	float MaxTipAngleSearchDist = 0.005;
 
-	UPROPERTY(EditAnywhere, Category = "Inspect")
+	UPROPERTY(EditAnywhere, Category = "DebugSettings")
 	EPVImportTexture2DDebugState DebugState = EPVImportTexture2DDebugState::None;
 };
 
 struct FPVImportTexture2DOutput
 {
+	FManagedArrayCollection VisualizationCollection;
 	FManagedArrayCollection OutputCollection;
 };

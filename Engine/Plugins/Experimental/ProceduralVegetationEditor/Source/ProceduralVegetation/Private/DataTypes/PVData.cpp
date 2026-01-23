@@ -75,6 +75,13 @@ UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 	return NewProceduralVegetationData;
 }
 
+#if WITH_EDITORONLY_DATA
+void UPVData::AddVisualizationCollection(FManagedArrayCollection InCollection, TArray<FPVVisualizationSettings> InVisualizationSettings)
+{
+	VisualizationCollections.Emplace(MoveTemp(InCollection), MoveTemp(InVisualizationSettings));
+}
+#endif
+
 const UPCGPointArrayData* UPVData::ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const
 {
 	return CastChecked<UPCGPointArrayData>(ToBasePointData(Context, InBounds, UPCGPointArrayData::StaticClass()));

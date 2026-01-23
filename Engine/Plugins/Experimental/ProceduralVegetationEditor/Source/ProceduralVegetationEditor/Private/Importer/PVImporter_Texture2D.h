@@ -12,6 +12,7 @@ namespace PV::Texture2DImport
 	enum class EImportResult
 	{
 		Success,
+		InvalidScale,
 		InvalidSourceTexture,
 		InvalidSampleSize,
 		InvalidTextureSize,

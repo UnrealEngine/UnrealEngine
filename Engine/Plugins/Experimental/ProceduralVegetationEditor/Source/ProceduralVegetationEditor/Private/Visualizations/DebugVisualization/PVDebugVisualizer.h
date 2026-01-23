@@ -24,8 +24,8 @@ struct FVisualizerDrawContext
 class FPVDebugVisualizer
 {
 public:
-	static void Draw(const UPVData* InData, FPCGSceneSetupParams& InOutParams);
-	static void DrawLoopDebug(const UPVData* InData, FPCGSceneSetupParams& InOutParams);
+	static void DrawDebugVisualizations(const TArray<FPVVisualizationSettings>& VisualizationSettings, const FManagedArrayCollection& Collection, FPCGSceneSetupParams& InOutParams);
+	static void DrawLoopDebug(const TArray<FPVLoopDebugSettings>& LoopDebugVisualizationSettings, bool bAutoFocusLoopDebug, FPCGSceneSetupParams& InOutParams);
 
 private:
 	static void VisualizeLoopDebuggerParam(

@@ -74,7 +74,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 		FPCGSceneSetupParams& InOutParams)
 	{
 		check(InOutParams.Scene)
-		if (!WeakData.IsValid())
+		if (!WeakData.IsValid() || !WeakSettings.IsValid())
 		{
 			UE_LOG(LogProceduralVegetationDataVisualization, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
 			return;
@@ -111,35 +111,36 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			{
 				InOutParams.Scene->GetLineBatcher()->Flush();
 				RenderMap[RenderType].Execute(Collection, InOutParams, Bounds);
-			}
-		}
 
-		if (const UPVBaseSettings* PVBaseSettings = Cast<UPVBaseSettings>(WeakSettings))
-		{
-			for (const auto& ViewportObject : PVBaseSettings->GetViewportObjects())
-			{
-				if (UStaticMesh* Mesh = Cast<UStaticMesh>(ViewportObject.Key))
+				for (const FPVVisualizationCollection& VisualizationCollection : WeakData->GetVisualizationCollections())
 				{
-					TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
-					StaticMeshComponent->SetStaticMesh(Mesh);
-					StaticMeshComponent->UpdateBounds();
-
-					InOutParams.ManagedResources.Add(StaticMeshComponent);
-					InOutParams.Scene->AddComponent(StaticMeshComponent, ViewportObject.Value);
+					RenderMap[RenderType].Execute(VisualizationCollection.Collection, InOutParams, Bounds);
 				}
 			}
 		}
- 
-		if (PV::Utilities::DebugModeEnabled())
+
+		for (const auto& ViewportObject : WeakSettings->GetViewportObjects())
 		{
-			if (WeakSettings.IsValid())
+			if (UStaticMesh* Mesh = Cast<UStaticMesh>(ViewportObject.Key))
 			{
-				if (WeakSettings->bDebug)
-				{
-					FPVDebugVisualizer::Draw(WeakData.Get(), InOutParams);
-					FPVDebugVisualizer::DrawLoopDebug(WeakData.Get(), InOutParams);
-				}
+				TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+				StaticMeshComponent->SetStaticMesh(Mesh);
+				StaticMeshComponent->UpdateBounds();
+
+				InOutParams.ManagedResources.Add(StaticMeshComponent);
+				InOutParams.Scene->AddComponent(StaticMeshComponent, ViewportObject.Value);
 			}
+		}
+
+		if (PV::Utilities::DebugModeEnabled() && WeakSettings->bDebug)
+		{
+			FPVDebugVisualizer::DrawDebugVisualizations(WeakData->GetDebugSettings().VisualizationSettings, WeakData->GetCollection(), InOutParams);
+			FPVDebugVisualizer::DrawLoopDebug(WeakData->GetDebugSettings().LoopDebugVisualizationSettings, WeakData->GetDebugSettings().bAutoFocusLoopDebug, InOutParams);
+		}
+
+		for (const FPVVisualizationCollection& VisualizationCollection : WeakData->GetVisualizationCollections())
+		{
+			FPVDebugVisualizer::DrawDebugVisualizations(VisualizationCollection.VisualizationSettings, VisualizationCollection.Collection, InOutParams);
 		}
  
 		InOutParams.FocusBounds = FBoxSphereBounds(Bounds.Origin, Bounds.BoxExtent, Bounds.SphereRadius);

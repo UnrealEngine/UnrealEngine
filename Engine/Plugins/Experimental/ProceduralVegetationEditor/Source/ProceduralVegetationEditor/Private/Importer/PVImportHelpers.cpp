@@ -481,12 +481,12 @@ const auto PV::DynamicMeshHelper::RootPointAttributeDefinition       = MakeUniqu
 const auto PV::DynamicMeshHelper::LengthFromRootAttributeDefinition  = MakeUnique<PV::TDynamicMeshVertexAttributeDefinition<float>>(TEXT("LengthFromRoot"));
 const auto PV::DynamicMeshHelper::NextBranchPointAttributeDefinition = MakeUnique<PV::TDynamicMeshVertexAttributeDefinition<int32>>(TEXT("NextBranchPoint"));
 
-void PV::DynamicMeshHelper::AddDynamicMeshToCollection(const UE::Geometry::FDynamicMesh3& DynamicMesh, FManagedArrayCollection& InOutCollection)
+void PV::DynamicMeshHelper::AddDynamicMeshToCollection(const UE::Geometry::FDynamicMesh3& DynamicMesh, FManagedArrayCollection& InOutCollection, const FTransform& Offset)
 {
 	FGeometryCollection MeshGeomCollection;
 
 	UE::Geometry::FGeometryCollectionToDynamicMeshes::FToCollectionOptions Options2;
-	UE::Geometry::FGeometryCollectionToDynamicMeshes::AppendMeshToCollection(MeshGeomCollection, DynamicMesh, FTransform::Identity, Options2);
+	UE::Geometry::FGeometryCollectionToDynamicMeshes::AppendMeshToCollection(MeshGeomCollection, DynamicMesh, Offset, Options2);
 
 	AppendGeometryFromManagedArrayCollection(MeshGeomCollection, InOutCollection);
 	SetManagedArrayCollectionGeometry(MeshGeomCollection, InOutCollection);
@@ -957,7 +957,7 @@ void PV::Import::Helper::FillGrowthDataFromFoliageDescription(
 
 void PV::Import::Helper::ComputeLengthFromRoot(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
 {
-	PV::FacadeHelper::WalkBranches(PlantFacade, BranchFacade, [&](int32 BranchIndex)->bool
+	PV::FacadeHelper::WalkBranches(PlantFacade, BranchFacade, [&](int32 BranchIndex)->PV::FacadeHelper::EForEachResult
 	{
 		TManagedArray<float>& LengthFromRoots = PointFacade.ModifyLengthFromRoots();
 		TManagedArray<float>& LengthFromSeeds = PointFacade.ModifyLengthFromSeeds();
@@ -1035,7 +1035,7 @@ void PV::Import::Helper::ComputeLengthFromRoot(PV::Facades::FPointFacade& PointF
 			LengthFromSeeds[PointIndex] = LengthFromRoots[PointIndex];
 		}
 
-		return true;
+		return PV::FacadeHelper::EForEachResult::Continue;
 	});
 }
 
@@ -1056,7 +1056,7 @@ void PV::Import::Helper::ComputeBudDevelopment(PV::Facades::FPointFacade& PointF
 		BranchFacade, 
 		PointFacade,
 		0, 
-		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32& NumWalkedPoints)->bool
+		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32& NumWalkedPoints)->PV::FacadeHelper::EForEachResult
 		{
 			NumWalkedPoints += 1;
 
@@ -1077,7 +1077,7 @@ void PV::Import::Helper::ComputeBudDevelopment(PV::Facades::FPointFacade& PointF
 
 			PointFacade.SetBudDevelopment(PointIndex, MoveTemp(BudDevelopment));
 
-			return true;
+			return PV::FacadeHelper::EForEachResult::Continue;
 		}
 	);
 }
@@ -1103,7 +1103,7 @@ void PV::Import::Helper::ComputeBudDirections(PV::Facades::FPointFacade& PointFa
 		BranchFacade,
 		PointFacade,
 		INDEX_NONE,
-		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32& PrevPointIndex)->bool
+		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32& PrevPointIndex)->PV::FacadeHelper::EForEachResult
 		{
 			const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
 
@@ -1141,14 +1141,14 @@ void PV::Import::Helper::ComputeBudDirections(PV::Facades::FPointFacade& PointFa
 
 			PrevPointIndex = PointIndex;
 
-			return true;
+			return PV::FacadeHelper::EForEachResult::Continue;
 		}
 	);
 }
 
 void PV::Import::Helper::InterpolatePointsScales(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
 {
-	PV::FacadeHelper::WalkBranches(PlantFacade, BranchFacade, [&](int32 BranchIndex)
+	PV::FacadeHelper::WalkBranches(PlantFacade, BranchFacade, [&](int32 BranchIndex)->PV::FacadeHelper::EForEachResult
 	{
 		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
 
@@ -1203,7 +1203,7 @@ void PV::Import::Helper::InterpolatePointsScales(PV::Facades::FPointFacade& Poin
 			i = NextValidScale_Index + 1;
 		}
 
-		return true;
+		return PV::FacadeHelper::EForEachResult::Continue;
 	});
 }
 

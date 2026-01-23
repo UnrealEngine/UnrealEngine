@@ -39,7 +39,7 @@ namespace PVSlope
 			BranchFacade,
 			PointFacade,
 			BranchIndex,
-			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)->bool
+			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)->PV::FacadeHelper::EForEachResult
 			{
 				const FVector3f& PointPosition = PointPositions[PointIndex];
 				const float PointDistSquared = (PointPosition - RootPosition).SizeSquared();
@@ -47,7 +47,7 @@ namespace PVSlope
 				{
 					BranchLengthSquared = PointDistSquared;
 				}
-				return true;
+				return PV::FacadeHelper::EForEachResult::Continue;
 			}
 		);
 

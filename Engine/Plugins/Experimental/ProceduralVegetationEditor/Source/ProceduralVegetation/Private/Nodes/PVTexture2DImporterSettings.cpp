@@ -28,12 +28,12 @@ UPVTexture2DImporterSettings::UPVTexture2DImporterSettings()
 	LineSegmentVisualization.CustomGroupToFilter = TEXT("LineSegments");
 	LineSegmentVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Curve;
 
-	FPVVisualizationSettings& PerimiterCurveVisualization = DebugVisualizationSettings.VisualizationSettings.AddDefaulted_GetRef();
-	PerimiterCurveVisualization.DebugType = EPVDebugType::Custom;
-	PerimiterCurveVisualization.bShowAnchorPoints = false;
-	PerimiterCurveVisualization.AttributeToFilter = TEXT("PerimiterCurve");
-	PerimiterCurveVisualization.CustomGroupToFilter = TEXT("PerimiterCurves");
-	PerimiterCurveVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Curve;
+	FPVVisualizationSettings& PerimeterCurveVisualization = DebugVisualizationSettings.VisualizationSettings.AddDefaulted_GetRef();
+	PerimeterCurveVisualization.DebugType = EPVDebugType::Custom;
+	PerimeterCurveVisualization.bShowAnchorPoints = false;
+	PerimeterCurveVisualization.AttributeToFilter = TEXT("PerimeterCurve");
+	PerimeterCurveVisualization.CustomGroupToFilter = TEXT("PerimeterCurves");
+	PerimeterCurveVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Curve;
 
 	FPVVisualizationSettings& EndPointVisualization = DebugVisualizationSettings.VisualizationSettings.AddDefaulted_GetRef();
 	EndPointVisualization.DebugType = EPVDebugType::Custom;
@@ -145,6 +145,40 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 
 	UPVGrowthData* OutVariantData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 	OutVariantData->Initialize(MoveTemp(ImportTexture2DOutput.OutputCollection));
+	
+	{
+		TArray<FPVVisualizationSettings> VisualizationSettings;
+
+		FPVVisualizationSettings& PerimeterCurveVisualization = VisualizationSettings.AddDefaulted_GetRef();
+		PerimeterCurveVisualization.DebugType = EPVDebugType::Custom;
+		PerimeterCurveVisualization.bShowAnchorPoints = false;
+		PerimeterCurveVisualization.AttributeToFilter = TEXT("PerimeterCurve");
+		PerimeterCurveVisualization.CustomGroupToFilter = TEXT("PerimeterCurves");
+		PerimeterCurveVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Curve;
+
+		FPVVisualizationSettings& EndPointVisualization = VisualizationSettings.AddDefaulted_GetRef();
+		EndPointVisualization.DebugType = EPVDebugType::Custom;
+		EndPointVisualization.bShowAnchorPoints = false;
+		EndPointVisualization.bDrawPointAsMesh = false;
+		EndPointVisualization.bUsePivotAsPosition = false;
+		EndPointVisualization.AttributeToFilter = TEXT("Vertex");
+		EndPointVisualization.CustomGroupToFilter = TEXT("EndPoints");
+		EndPointVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
+		EndPointVisualization.Color = FColor::Red;
+		EndPointVisualization.GizmoScale = 6.5f;
+
+		FPVVisualizationSettings& RootPointsVisualization = VisualizationSettings.AddDefaulted_GetRef();
+		RootPointsVisualization.DebugType = EPVDebugType::Custom;
+		RootPointsVisualization.bShowAnchorPoints = false;
+		RootPointsVisualization.bDrawPointAsMesh = false;
+		RootPointsVisualization.AttributeToFilter = TEXT("Point");
+		RootPointsVisualization.CustomGroupToFilter = TEXT("InputRootPoints");
+		RootPointsVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
+		RootPointsVisualization.Color = FColor::Blue;
+		RootPointsVisualization.GizmoScale = 10;
+
+		OutVariantData->AddVisualizationCollection(MoveTemp(ImportTexture2DOutput.VisualizationCollection), MoveTemp(VisualizationSettings));
+	}
 
 	if (TextureVisualizationMaterialInstance)
 	{
