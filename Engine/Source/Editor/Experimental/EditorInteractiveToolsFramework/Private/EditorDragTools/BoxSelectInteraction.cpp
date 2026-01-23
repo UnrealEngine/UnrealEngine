@@ -110,10 +110,8 @@ void UBoxSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	OnActivateTool().Broadcast();
 	bIsDragging = true;
 
-	FIntPoint MousePos;
-	Viewport->GetMousePos(MousePos);
-
-	Start = FVector(MousePos);
+	const FVector2D MouseDownPosition = ClickDragInputBehavior->GetMouseDownPosition();
+	Start = FVector(MouseDownPosition.X, MouseDownPosition.Y, 0.0);
 	End = Start;
 
 	FLevelEditorViewportClient::ClearHoverFromObjects();

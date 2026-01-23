@@ -163,25 +163,16 @@ void UFrustumSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 		BehaviorSource->SetMouseCursorOverride(EMouseCursor::Default);
 	}
 
-	// Signal that this tool is now active
-	OnActivateTool().Broadcast();
-
-	Start = InPressPos.WorldRay.Origin;
 	bIsDragging = true;
 
-	// Snap to constraints.
-	if (bUseSnapping)
-	{
-		const float GridSize = GEditor->GetGridSize();
-		const FVector GridBase(GridSize, GridSize, GridSize);
-		FSnappingUtils::SnapPointToGrid(Start, GridBase);
-	}
-	End = Start;
+	// Signal that this tool is now active
+	OnActivateTool().Broadcast();
 
 	// Remove any active hover objects
 	FLevelEditorViewportClient::ClearHoverFromObjects();
 
-	Start = FVector(InPressPos.ScreenPosition.X, InPressPos.ScreenPosition.Y, 0);
+	const FVector2D MouseDownPosition = ClickDragInputBehavior->GetMouseDownPosition();
+	Start = FVector(MouseDownPosition.X, MouseDownPosition.Y, 0);
 	End = Start;
 }
 
@@ -225,6 +216,17 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	);
 	FSceneView* SceneView = EditorViewportClient->CalcSceneView(&ViewFamily);
 
+	// Normalize the start and end
+	if (Start.X > End.X)
+	{
+		Swap(Start.X, End.X);
+	}
+
+	if (Start.Y > End.Y)
+	{
+		Swap(Start.Y, End.Y);
+	}
+
 	// Generate a frustum out of the dragged box
 	FConvexVolume Frustum;
 	CalculateFrustum(SceneView, Frustum, true);
@@ -244,10 +246,20 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	// Let the editor mode try to handle the selection.
 	const bool bEditorModeHandledSelection = ModeTools->FrustumSelect(Frustum, EditorViewportClient, bShouldSelect);
 
+	if (bEditorModeHandledSelection)
+	{
+		UE_LOG(LogTemp, Log, TEXT("Mode tools handled frustum select"));
+	}
+
 	// Let the component visualizers try to handle the selection.
 	const bool bComponentVisHandledSelection =
 		!bEditorModeHandledSelection
 		&& GUnrealEd->ComponentVisManager.HandleFrustumSelect(Frustum, EditorViewportClient, Viewport);
+
+	if (bComponentVisHandledSelection)
+	{
+		UE_LOG(LogTemp, Log, TEXT("Component visualizer handled frustum select"));
+	}
 
 	if (!bEditorModeHandledSelection && !bComponentVisHandledSelection)
 	{
@@ -263,16 +275,6 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 
 		const int32 ViewportSizeX = Viewport->GetSizeXY().X;
 		const int32 ViewportSizeY = Viewport->GetSizeXY().Y;
-
-		if (Start.X > End.X)
-		{
-			Swap(Start.X, End.X);
-		}
-
-		if (Start.Y > End.Y)
-		{
-			Swap(Start.Y, End.Y);
-		}
 
 		TArray<FTypedElementHandle> ElementsToSelect;
 		const bool bTransparentBoxSelection = GetDefault<ULevelEditorViewportSettings>()->bTransparentBoxSelection;
@@ -387,6 +389,11 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 		}
 
 		FTypedElementSelectionOptions ElementSelectionOption;
+
+		if (ElementsToSelect.Num() > 0)
+		{
+			UE_LOG(LogTemp, Log, TEXT("Hit %i things"), ElementsToSelect.Num());
+		}
 
 		if (!FInputDeviceState::IsShiftKeyDown(InputState))
 		{

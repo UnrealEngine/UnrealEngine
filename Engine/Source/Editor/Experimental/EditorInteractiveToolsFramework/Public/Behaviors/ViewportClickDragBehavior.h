@@ -7,6 +7,8 @@
 #include "Framework/Commands/UICommandInfo.h"
 #include "ViewportClickDragBehavior.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class IViewportClickDragBehaviorTarget
 {
 public:
@@ -136,40 +138,38 @@ public:
 		Continue
 	};
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void Initialize(IViewportClickDragBehaviorTarget* InTarget);
+	UE_API void Initialize(IViewportClickDragBehaviorTarget* InTarget);
 
 	/**
 	 * Set the priority this Drag Behavior will return from GetPriority once the current interaction is confirmed to be a drag.
 	 * Should be higher than its DefaultPriority, and higher than the priority of any other behavior it wants to steal capture from
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetDragConfirmedPriority(FInputCapturePriority InDragConfirmedPriority);
+	UE_API void SetDragConfirmedPriority(FInputCapturePriority InDragConfirmedPriority);
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputCapturePriority GetPriority() override;
+	UE_API virtual FInputCapturePriority GetPriority() override;
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& InputState) override;
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate BeginCapture(
-		const FInputDeviceState& InputState, EInputCaptureSide eSide
-	) override;
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate UpdateCapture(
-		const FInputDeviceState& InputState, const FInputCaptureData& CaptureData
-	) override;
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void ForceEndCapture(const FInputCaptureData& CaptureData) override;
-
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetBindings(const TArray<UE::Editor::ViewportInteractions::FButtonBinding>& InBindings);
+	UE_API virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& InputState) override;
+	UE_API virtual FInputCaptureUpdate BeginCapture(const FInputDeviceState& InputState, EInputCaptureSide eSide) override;
+	UE_API virtual FInputCaptureUpdate UpdateCapture(const FInputDeviceState& InputState, const FInputCaptureData& CaptureData) override;
+	UE_API virtual void ForceEndCapture(const FInputCaptureData& CaptureData) override;
+	
+	UE_API void SetBindings(const TArray<UE::Editor::ViewportInteractions::FButtonBinding>& InBindings);
 
 	/** @return current 3D world ray and optional 2D position for Target Device */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputDeviceRay GetDeviceRay(const FInputDeviceState& InInputDeviceState);
+	UE_API virtual FInputDeviceRay GetDeviceRay(const FInputDeviceState& InInputDeviceState);
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual const FVector2D& GetMousePosition(const FInputDeviceState& InInputDeviceState) const;
+	/** Extract the current mouse position from the Input Device State */
+	UE_API virtual const FVector2D& GetMousePosition(const FInputDeviceState& InInputDeviceState) const;
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual bool UsesUnboundedCursor() const;
+	UE_API virtual bool UsesUnboundedCursor() const;
 
 	/**
 	 * Call to set the default unbounded cursor attribute.
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor);
+	UE_API void SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor);
 
 	bool IsDragging() const { return bDragging; }
+	FVector2D GetMouseDownPosition() const { return MouseDownPosition; }
 
 protected:
 
@@ -179,11 +179,11 @@ protected:
 	int32 GetBindingComplexity(EInputStage Stage, const FInputDeviceState& InputDeviceState);
 	bool DidAnyBindingStateChange(const FInputDeviceState& InputDeviceState) const;
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void OnDragStartInternal(const FInputDeviceState& InputState);
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void OnClickDragInternal(
+	UE_API virtual void OnDragStartInternal(const FInputDeviceState& InputState);
+	UE_API virtual void OnClickDragInternal(
 		const FInputDeviceState& InputState, const FInputCaptureData& Data
 	);
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual void OnDragEndInternal(
+	UE_API virtual void OnDragEndInternal(
 		const FInputDeviceState& InputState, const FInputCaptureData& Data
 	);
 
@@ -305,3 +305,5 @@ public:
 		OnTerminateFunc();
 	}
 };
+
+#undef UE_API
