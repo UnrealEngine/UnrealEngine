@@ -1046,9 +1046,9 @@ namespace UE::Audio::Insights
 			return true;
 		}
 		
-		for (int32 FilterIndex = 0; FilterIndex < ActiveFilters->Num(); ++FilterIndex)
+		for (const TSharedPtr<IFilter<FEventLogFilterID>>& Filter : *ActiveFilters.Get())
 		{
-			if (ActiveFilters->GetFilterAtIndex(FilterIndex)->PassesFilter(EventLogID))
+			if (Filter->PassesFilter(EventLogID))
 			{
 				return true;
 			}

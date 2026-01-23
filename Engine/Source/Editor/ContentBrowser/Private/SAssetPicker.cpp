@@ -736,9 +736,9 @@ bool SAssetPicker::IsShowingOtherDevelopersContent() const
 	}
 	else
 	{
-		for (int32 i=0; i < FrontendFilters->Num(); ++i)
+		for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *FrontendFilters.Get())
 		{
-			if (FrontendFilters->GetFilterAtIndex(i) == HideOtherDevelopersFilter)
+			if (Filter == HideOtherDevelopersFilter)
 			{
 				return false;
 			}

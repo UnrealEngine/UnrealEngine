@@ -998,9 +998,8 @@ void FEditorTelemetry::StartSession()
 			{
 				Private::FAnalyticsJsonWriter J(&FilterText);
 				J.WriteArrayStart();
-				for (int32 i=0; i < Data.FrontendFilters->Num(); ++i)
+				for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *Data.FrontendFilters.Get())
 				{
-					TSharedPtr<IFilter<FAssetFilterType>> Filter = Data.FrontendFilters->GetFilterAtIndex(i);
 					J.WriteValue(Filter->GetName());
 				}
 				J.WriteArrayEnd();

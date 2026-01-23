@@ -3746,12 +3746,11 @@ bool SAssetView::ShouldFilterRecursively() const
 		// Otherwise, check if there are any non-inverse frontend filters selected
 		if (FrontendFilters.IsValid())
 		{
-			for (int32 FilterIndex = 0; FilterIndex < FrontendFilters->Num(); ++FilterIndex)
+			for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *FrontendFilters.Get())
 			{
-				const auto* Filter = static_cast<FFrontendFilter*>(FrontendFilters->GetFilterAtIndex(FilterIndex).Get());
-				if (Filter)
+				if (const auto* FrontendFilter = static_cast<FFrontendFilter*>(Filter.Get()))
 				{
-					if (!Filter->IsInverseFilter())
+					if (!FrontendFilter->IsInverseFilter())
 					{
 						return true;
 					}
@@ -3803,13 +3802,13 @@ void SAssetView::RefreshFilteredItems()
 		const bool bInvalidateFilterCache = false;
 		const FContentBrowserDataFilter DataFilter = CreateBackendDataFilter(bInvalidateFilterCache);
 
-		for (int32 FilterIdx = 0; FilterIdx < FrontendFilters->Num(); ++FilterIdx)
+		for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *FrontendFilters.Get())
 		{
 			// There are only FFrontendFilters in this collection
-			const TSharedPtr<FFrontendFilter>& Filter = StaticCastSharedPtr<FFrontendFilter>(FrontendFilters->GetFilterAtIndex(FilterIdx));
-			if (Filter.IsValid())
+			const TSharedPtr<FFrontendFilter>& FrontendFilter = StaticCastSharedPtr<FFrontendFilter>(Filter);
+			if (FrontendFilter.IsValid())
 			{
-				Filter->SetCurrentFilter(DataSourcePaths, DataFilter);
+				FrontendFilter->SetCurrentFilter(DataSourcePaths, DataFilter);
 			}
 		}
 	}
@@ -4353,12 +4352,12 @@ void SAssetView::OnFrontendFiltersChanged()
 	if (TextFilter.IsValid() && FrontendFilters.IsValid())
 	{ 
 		TArray<FText> CustomTextFilters;
-		for (int32 i = 0; i < FrontendFilters->Num(); ++i)
+		for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *FrontendFilters.Get())
 		{
-			TSharedPtr<FFrontendFilter> Filter = StaticCastSharedPtr<FFrontendFilter>(FrontendFilters->GetFilterAtIndex(i));
+			const TSharedPtr<FFrontendFilter> FrontendFilter = StaticCastSharedPtr<FFrontendFilter>(Filter);
 			if (Filter.IsValid())
 			{
-				TOptional<FText> Text = Filter->GetAsCustomTextFilter();
+				TOptional<FText> Text = FrontendFilter->GetAsCustomTextFilter();
 				if (Text.IsSet())
 				{
 					CustomTextFilters.Add(Text.GetValue());

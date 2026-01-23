@@ -1358,9 +1358,9 @@ bool SPathView::IsPluginPathFilterInUse(TSharedRef<FContentBrowserPluginFilter> 
 {
 	if (PluginPathFilters.IsValid())
 	{
-		for (int32 i=0; i < PluginPathFilters->Num(); ++i)
+		for (const TSharedPtr<IFilter<FPluginFilterType>>& PluginFilter : *PluginPathFilters.Get())
 		{
-			if (PluginPathFilters->GetFilterAtIndex(i) == Filter)
+			if (PluginFilter == Filter)
 			{
 				return true;
 			}
@@ -1979,15 +1979,15 @@ void SPathView::SaveSettings(const FString& IniFilename, const FString& IniSecti
 	FString PluginFiltersString;
 	if (PluginPathFilters.IsValid())
 	{
-		for (int32 FilterIdx = 0; FilterIdx < PluginPathFilters->Num(); ++FilterIdx)
+		for (const TSharedPtr<IFilter<FPluginFilterType>>& Filter : *PluginPathFilters.Get())
 		{
 			if (PluginFiltersString.Len() > 0)
 			{
 				PluginFiltersString += TEXT(",");
 			}
 
-			TSharedPtr<FContentBrowserPluginFilter> Filter = StaticCastSharedPtr<FContentBrowserPluginFilter>(PluginPathFilters->GetFilterAtIndex(FilterIdx));
-			PluginFiltersString += Filter->GetName();
+			TSharedPtr<FContentBrowserPluginFilter> PluginFilter = StaticCastSharedPtr<FContentBrowserPluginFilter>(Filter);
+			PluginFiltersString += PluginFilter->GetName();
 		}
 		GConfig->SetString(*IniSection, *(InstanceName + TEXT(".PluginFilters")), *PluginFiltersString, IniFilename);
 	}

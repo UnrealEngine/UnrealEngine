@@ -227,9 +227,9 @@ public:
 				return true;
 			}
 		
-			for (int32 Index = 0; Index < NumFilters; ++Index)
+			for (const TSharedPtr<IFilter<FFilterType>>& Filter : *FilterCollection.Get())
 			{
-				if (FilterCollection->GetFilterAtIndex(Index)->PassesFilter(InItem))
+				if (Filter->PassesFilter(InItem))
 				{
 					return true;
 				}

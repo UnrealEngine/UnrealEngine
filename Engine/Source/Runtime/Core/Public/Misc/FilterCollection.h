@@ -108,9 +108,9 @@ public:
 	 */
 	bool PassesAllFilters( ItemType InItem ) const
 	{
-		for (int Index = 0; Index < ChildFilters.Num(); Index++)
+		for (const TSharedPtr<IFilter<ItemType>>& Filter : ChildFilters)
 		{
-			if( !ChildFilters[Index]->PassesFilter( InItem ) )
+			if( !Filter->PassesFilter( InItem ) )
 			{
 				return false;
 			}
@@ -122,6 +122,15 @@ public:
 	/** Broadcasts anytime the restrictions of any of the child Filters change */
 	DECLARE_EVENT( TFilterCollection<ItemType>, FChangedEvent );
 	FChangedEvent& OnChanged() { return ChangedEvent; }
+
+	using RangedForIteratorType = TArray<TSharedPtr<IFilter<ItemType>>>::RangedForIteratorType;
+	using RangedForConstIteratorType = TArray<TSharedPtr<IFilter<ItemType>>>::RangedForConstIteratorType;
+
+	/** STL-like iterators to enable range-based for loop support. */
+	[[nodiscard]] UE_REWRITE constexpr RangedForIteratorType      begin()       { return ChildFilters.begin(); }
+	[[nodiscard]] UE_REWRITE constexpr RangedForConstIteratorType begin() const { return ChildFilters.begin(); }
+	[[nodiscard]] UE_REWRITE constexpr RangedForIteratorType      end()         { return ChildFilters.end(); }
+	[[nodiscard]] UE_REWRITE constexpr RangedForConstIteratorType end()   const { return ChildFilters.end(); }
 
 protected:
 
