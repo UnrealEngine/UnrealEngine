@@ -325,11 +325,6 @@ void ShadeLightSamplesCS(
 								LightData.RectLightData.AtlasData.AtlasMaxLevel = MAX_RECT_ATLAS_MIP;
 							}
 						
-							if (SampleWeight > 0.01f && LightData.IESAtlasIndex >= 0)
-							{
-								SampleWeight *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
-							}
-
 							if (DebugContext.bIsActive)
 							{
 								Newline(DebugContext);
@@ -418,6 +413,11 @@ void ShadeLightSamplesCS(
 									TranslatedWorldPosition, CameraVector, Material, AmbientOcclusion, 
 									LightData, LightAttenuation, Dither, ScreenCoord, 
 									SurfaceShadow);
+
+								if (LightData.IESAtlasIndex >= 0)
+								{
+									SampleWeight *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+								}
 
 								DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
 								SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;

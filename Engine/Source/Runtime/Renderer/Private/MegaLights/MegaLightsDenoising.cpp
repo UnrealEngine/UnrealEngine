@@ -83,8 +83,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsSpatialMaxDisocclusionFrames(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-DECLARE_GPU_STAT(MegaLightsDenoising);
-
 namespace MegaLights
 {
 	float GetSpatialKernelRadius(EMegaLightsInput InputType)
@@ -310,8 +308,6 @@ IMPLEMENT_GLOBAL_SHADER(FDenoiserSpatialCS, "/Engine/Private/MegaLights/MegaLigh
 
 void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 {
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLightsDenoising, "MegaLightsDenoising");
-
 	// Demodulated lighting components with second luminance moments stored in alpha channel for temporal variance tracking
 	// This will be passed to the next frame
 	const EPixelFormat LightingDataFormat = MegaLights::GetLightingDataFormat();

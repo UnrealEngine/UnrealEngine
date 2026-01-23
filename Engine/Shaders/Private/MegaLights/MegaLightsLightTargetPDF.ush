@@ -4,6 +4,8 @@
 
 #include "MegaLightsShading.ush"
 
+float MinSampleWeight;
+
 struct FLightTargetPDF
 {
 	float Weight;
@@ -40,7 +42,7 @@ FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, float4 Ligh
 	//float Lum = Luminance(SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * View.PreExposure;
 	float Lum = SplitLighting.LightingLuminance * View.PreExposure;
 
-	if (LightData.IESAtlasIndex >= 0 && Lum > 0.01f)
+	if (Lum > MinSampleWeight && LightData.IESAtlasIndex >= 0)
 	{
 		Lum *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 	}

@@ -4,6 +4,7 @@
 
 /**
  * Estimate local light weight based on the light mask (radius) and falloff
+ * Follows GetLocalLightAttenuation() in DeferredLightingCommon.ush
  */
 float EstimateLocalLight(
 	float DistanceSquared,
@@ -17,16 +18,16 @@ float EstimateLocalLight(
 	float NormalizeDistanceSquared = DistanceSquared * Pow2(LightInvRadius);
 
 	float LightFalloff = 1.0;
-	if (LightFalloffExponent <= 0.0f)
+	if (LightFalloffExponent > 0.0)
 	{
-		LightFalloff = Pow2(saturate(1.0 - Pow2(NormalizeDistanceSquared)));
+		LightFalloff = pow(1.0 - saturate(NormalizeDistanceSquared), LightFalloffExponent);
 	}
 	else
 	{
-		LightFalloff = DistanceSquared * pow(1.0 - saturate(NormalizeDistanceSquared), LightFalloffExponent);
+		LightFalloff = Pow2(saturate(1.0 - Pow2(NormalizeDistanceSquared))) / DistanceSquared;
 	}
 
-	return LightPower * LightFalloff / DistanceSquared * View.PreExposure / PI;
+	return LightPower * LightFalloff * View.PreExposure / PI;
 }
 
 float EstimateLocalLight(FDeferredLightData LightData, float3 TranslatedWorldPosition)
