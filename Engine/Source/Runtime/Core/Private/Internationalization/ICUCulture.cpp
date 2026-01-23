@@ -206,6 +206,11 @@ TArray<ETextPluralForm> ICUPluralRulesToUEValidPluralForms(const icu::PluralRule
 FICUCultureImplementation::FICUCultureImplementation(const FString& LocaleName)
 	: ICULocale( TCHAR_TO_ANSI( *LocaleName ) )
 {
+	// If anyone ever tries to remove this in future you need to remove the `AUTORTFM_OPEN` from
+	// `GetDecimalNumberFormattingRules`, `GetPercentFormattingRules`, and `GetCurrencyFormattingRules`,
+	// and actually make all that code transactionally safe (its gonna be tricky!).
+	AutoRTFM::UnreachableIfClosed("Cannot construct `FICUCultureImplementation` in the closed!");
+
 	if (ICULocale.isBogus())
 	{
 		ICULocale = GetInvariantLocale();

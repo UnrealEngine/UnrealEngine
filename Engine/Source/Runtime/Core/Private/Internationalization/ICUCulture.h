@@ -189,9 +189,15 @@ public:
 	virtual FString GetScript() const override;
 	virtual FString GetVariant() const override;
 	virtual bool IsRightToLeft() const override;
-	virtual const FDecimalNumberFormattingRules& GetDecimalNumberFormattingRules() override;
-	virtual const FDecimalNumberFormattingRules& GetPercentFormattingRules() override;
-	virtual const FDecimalNumberFormattingRules& GetCurrencyFormattingRules(const FString& InCurrencyCode) override;
+
+	// We run this in the open which is safe so long as we cannot create `FICUCultureImplementation` in the closed.
+	AUTORTFM_OPEN virtual const FDecimalNumberFormattingRules& GetDecimalNumberFormattingRules() override;
+
+	// We run this in the open which is safe so long as we cannot create `FICUCultureImplementation` in the closed.
+	AUTORTFM_OPEN virtual const FDecimalNumberFormattingRules& GetPercentFormattingRules() override;
+
+	// We run this in the open which is safe so long as we cannot create `FICUCultureImplementation` in the closed.
+	AUTORTFM_OPEN virtual const FDecimalNumberFormattingRules& GetCurrencyFormattingRules(const FString& InCurrencyCode) override;
 	virtual ETextPluralForm GetPluralForm(int32 Val, const ETextPluralType PluralType) const override;
 	virtual ETextPluralForm GetPluralForm(double Val, const ETextPluralType PluralType) const override;
 	virtual const TArray<ETextPluralForm>& GetValidPluralForms(const ETextPluralType PluralType) const override;

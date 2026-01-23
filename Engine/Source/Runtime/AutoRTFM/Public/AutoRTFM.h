@@ -187,11 +187,11 @@ UE_AUTORTFM_API void SetMode(EMode Mode);
 // Calls to BeginDisable() are internally counted and may be nested within
 // other BeginDisable() / EndDisable() calls.
 // This call is a no-op when called outside of a transaction.
-UE_AUTORTFM_API AUTORTFM_OPEN void BeginDisable();
+AUTORTFM_OPEN UE_AUTORTFM_API void BeginDisable();
 
 // Ends temporarily disabling the AutoRTFM sanitizer.
 // See BeginDisable().
-UE_AUTORTFM_API AUTORTFM_OPEN void EndDisable();
+AUTORTFM_OPEN UE_AUTORTFM_API void EndDisable();
 
 // Returns true if the AutoRTFM sanitizer records the callstack of closed writes.
 UE_AUTORTFM_API bool RecordClosedWriteCallstacks();

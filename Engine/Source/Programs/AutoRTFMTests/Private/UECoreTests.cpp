@@ -18,6 +18,7 @@
 #include "Internationalization/TextCache.h"
 #include "Internationalization/TextFormatter.h"
 #include "Internationalization/TextHistory.h"
+#include "Internationalization/TextTransformer.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Logging/StructuredLogFormat.h"
@@ -2465,4 +2466,25 @@ TEST_CASE("UECore.FConcurrentLinearBulkObjectAllocator")
 	}
 }
 
+TEST_CASE("UECore.TextTransformer")
+{
+	SECTION("ToLower")
+	{
+		FString String(TEXT("WOWWEE"));
 
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(FTextTransformer::ToLower(String).Equals(TEXT("wowwee")));
+		});
+	}
+
+	SECTION("ToUpper")
+	{
+		FString String(TEXT("wowwee"));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(FTextTransformer::ToUpper(String).Equals(TEXT("WOWWEE")));
+		});
+	}
+}

@@ -33,10 +33,10 @@ public class AutoRTFMTestsTarget : TargetRules
 		// Make a console application under Windows, so entry point is main() everywhere
 		bIsBuildingConsoleApplication = true;
 
-		// Disable unity builds by default for AutoRTFMTest
+		// Disable unity builds (stresses all the corners of the AutoRTFM runtime lookup code).
 		bUseUnityBuild = false;
 
-		// Disable ICU to match the server config
+		// Server has ICU off so use that as the default.
 		bCompileICU = false;
 
 		// Set the RTFM clang compiler
