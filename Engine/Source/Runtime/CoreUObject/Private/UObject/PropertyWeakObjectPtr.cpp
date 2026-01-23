@@ -116,7 +116,7 @@ bool FWeakObjectProperty::Identical(TNotNull<const void*> A, const void* B, uint
 	return Super::Identical(A, B, PortFlags);
 }
 
-bool FWeakObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData) const
+bool FWeakObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
 	const bool bUseRemoteObjectReference = Map && Map->IsUsingRemoteObjectReferences();
 	if (bUseRemoteObjectReference)

@@ -389,7 +389,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 }
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-bool FObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData) const
+bool FObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
 	const bool bUseRemoteObjectReference = Map && Map->IsUsingRemoteObjectReferences() && HasAnyPropertyFlags(CPF_TObjectPtr);
 	if (bUseRemoteObjectReference)
