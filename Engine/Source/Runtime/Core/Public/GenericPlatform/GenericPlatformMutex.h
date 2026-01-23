@@ -57,6 +57,8 @@ private:
 	MutexType Mutex;
 };
 
+void SanitizeSystemWideMutexName(FString& InName);
+
 /** Platforms that don't need a working FPlatformSystemWideMutex can alias this one. */
 class FPlatformSystemWideMutexNotImplemented
 {

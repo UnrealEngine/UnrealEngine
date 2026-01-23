@@ -22,9 +22,9 @@ FUnixSystemWideMutex::FUnixSystemWideMutex(const FString& InName, FTimespan InTi
 	check(InTimeout >= FTimespan::Zero());
 	check(InTimeout.GetTotalSeconds() < (double)FLT_MAX);
 
-	const FString LockPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InName;
-	FString NormalizedFilepath(LockPath);
-	NormalizedFilepath.ReplaceInline(TEXT("\\"), TEXT("/"));
+	FString SanitizedName(InName);
+	FGenericPlatformMisc::SanitizeSystemWideMutexName(SanitizedName);
+	const FString LockPath = FString(FPlatformProcess::ApplicationSettingsDir()) / SanitizedName;
 	FileHandle = -1;
 
 	double ExpireTimeSecs = FPlatformTime::Seconds() + InTimeout.GetTotalSeconds();
@@ -33,7 +33,7 @@ FUnixSystemWideMutex::FUnixSystemWideMutex(const FString& InName, FTimespan InTi
 		if (FileHandle == -1)
 		{
 			// Try to open the file.
-			FileHandle = open(TCHAR_TO_UTF8(*NormalizedFilepath), O_CREAT | O_WRONLY | O_NONBLOCK, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
+			FileHandle = open(TCHAR_TO_UTF8(*LockPath), O_CREAT | O_WRONLY | O_NONBLOCK, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
 		}
 
 		// If the file is open, try to lock it, but don't block. If the file is already locked by another process or another thread, blocking here may not honor InTimeout.

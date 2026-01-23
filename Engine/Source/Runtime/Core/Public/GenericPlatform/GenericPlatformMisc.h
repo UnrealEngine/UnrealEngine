@@ -2110,6 +2110,12 @@ public:
 		return 0.0f;
 	}
 	
+	/*
+	* Utility to sanitize names provided to FPlatformSystemWideMutex. 
+	* Sanitization is done in-place and will not change the string length.
+	*/
+	static void SanitizeSystemWideMutexName(FString& InName);
+
 #if !UE_BUILD_SHIPPING
 	/**
 	 * Returns any platform specific warning messages we want printed on screen

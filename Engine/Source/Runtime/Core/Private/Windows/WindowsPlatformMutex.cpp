@@ -20,11 +20,11 @@ FWindowsSystemWideMutex::FWindowsSystemWideMutex(const FString& InName, FTimespa
 	check(InTimeout.GetTotalMilliseconds() < (double)0x7FFFFFFE)	// limit timespan to a number of millisec that will fit in a signed int32
 
 	// Disallow backslashes as they aren't allowed in Windows mutex names
-	FString NormalizedMutexName(InName);
-	NormalizedMutexName.ReplaceInline(TEXT("\\"), TEXT("/"));
+	FString SanitizedName(InName);
+	FGenericPlatformMisc::SanitizeSystemWideMutexName(SanitizedName);
 
 	TCHAR MutexName[MAX_PATH] = {};
-	FCString::Strcpy(MutexName, *NormalizedMutexName);
+	FCString::Strcpy(MutexName, *SanitizedName);
 
 	// Attempt to create and take ownership of a named mutex
 	Mutex = CreateMutex(NULL, true, MutexName);

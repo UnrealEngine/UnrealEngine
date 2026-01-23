@@ -2411,6 +2411,23 @@ int FGenericPlatformMisc::GetMobilePropagateAlphaSetting()
 	return PropagateAlphaCVar ? PropagateAlphaCVar->GetInt() : 0;
 }
 
+void FGenericPlatformMisc::SanitizeSystemWideMutexName(FString& InName)
+{
+	// Remove all invalid filesystem characters from the provided name but also 
+	// remove '.' since we don't want names with . or .. to be interpreted as 
+	// paths for platforms that might require handle names to be valid paths
+	const FString InvalidChars = FString::Printf(TEXT("%s."), *FPaths::GetInvalidFileSystemChars());
+
+	int32 Index = INDEX_NONE;
+	for (TCHAR& Char : InName)
+	{
+		if (InvalidChars.FindChar(Char, Index))
+		{
+			Char = TEXT('_');
+		}
+	}
+}
+
 void FGenericPlatformMisc::ShowConsoleWindow()
 {
 #if !UE_BUILD_SHIPPING
