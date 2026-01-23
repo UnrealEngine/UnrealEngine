@@ -135,6 +135,12 @@ namespace UE::MetaHuman
 		check(InOutTexture2D);
 		check(!InSynthesizedRawData.IsEmpty());
 
+		// Make sure the platform data and mips array is available to use
+		InOutTexture2D->FinishCachePlatformData();
+
+		checkf(InOutTexture2D->GetPlatformData(), TEXT("Invalid platform data for texture %s"), *InOutTexture2D->GetName());
+		checkf(!InOutTexture2D->GetPlatformData()->Mips.IsEmpty(), TEXT("Platform data for texture %s doesn't have Mips"), *InOutTexture2D->GetName());
+
 		// Get Texture2DData
 		const int32 MipLevel = 0;
 		FTexture2DMipMap& Mip = InOutTexture2D->GetPlatformData()->Mips[MipLevel];
