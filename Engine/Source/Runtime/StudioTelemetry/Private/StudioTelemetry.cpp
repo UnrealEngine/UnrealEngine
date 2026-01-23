@@ -22,7 +22,7 @@ DEFINE_LOG_CATEGORY(LogStudioTelemetry);
 
 IMPLEMENT_MODULE(FStudioTelemetry, StudioTelemetry)
 
-FString GetEnvironmentValriable(const FString& CommandLineVar, const FString& EnvironmentVar)
+FString GetEnvironmentVariable(const FString& CommandLineVar, const FString& EnvironmentVar)
 {
 	FString Result;
 	if (false == FParse::Value(FCommandLine::Get(), *CommandLineVar, Result))
@@ -156,16 +156,17 @@ bool FStudioTelemetry::StartSession()
 			SessionContextAttributes.Emplace(TEXT("OS_ID"), FPlatformMisc::GetOperatingSystemId());
 		}
 
-		const FString HordeJobId = GetEnvironmentValriable(TEXT("HordeJobId="), TEXT("UE_HORDE_JOBID")) ;
+		const FString HordeJobId = GetEnvironmentVariable(TEXT("HordeJobId="), TEXT("UE_HORDE_JOBID"));
+		const FString HordeServerURL = GetEnvironmentVariable(TEXT("HordeServerUrl="), TEXT("UE_HORDE_URL") );
 
 		// Send Horde environment if available
-		if (!HordeJobId.IsEmpty())
+		if (!HordeServerURL.IsEmpty() && !HordeJobId.IsEmpty())
 		{
+			SessionContextAttributes.Emplace(TEXT("Horde_ServerURL"), HordeServerURL);
 			SessionContextAttributes.Emplace(TEXT("Horde_JobID"), HordeJobId);
-			SessionContextAttributes.Emplace(TEXT("Horde_StepID"), GetEnvironmentValriable(TEXT("HordeStepId="), TEXT("UE_HORDE_STEPID")));
-			SessionContextAttributes.Emplace(TEXT("Horde_StepName"), GetEnvironmentValriable(TEXT("HordeStepName="), TEXT("UE_HORDE_STEPNAME")));
-			SessionContextAttributes.Emplace(TEXT("Horde_ServerURL"), GetEnvironmentValriable(TEXT("HordeServerUrl="), TEXT("UE_HORDE_URL")));
-			SessionContextAttributes.Emplace(TEXT("Horde_TemplateName"), GetEnvironmentValriable(TEXT("HordeTemplateName="), TEXT("UE_HORDE_TEMPLATENAME")));	
+			SessionContextAttributes.Emplace(TEXT("Horde_StepID"), GetEnvironmentVariable(TEXT("HordeStepId="), TEXT("UE_HORDE_STEPID")));
+			SessionContextAttributes.Emplace(TEXT("Horde_StepName"), GetEnvironmentVariable(TEXT("HordeStepName="), TEXT("UE_HORDE_STEPNAME")));
+			SessionContextAttributes.Emplace(TEXT("Horde_TemplateName"), GetEnvironmentVariable(TEXT("HordeTemplateName="), TEXT("UE_HORDE_TEMPLATENAME")));	
 		}
 
 		// Send the Session Context attributes with ALL events by appending to the default attributes if required
