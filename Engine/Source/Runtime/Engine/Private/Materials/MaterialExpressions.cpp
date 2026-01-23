@@ -10059,7 +10059,10 @@ void UMaterialExpressionShadingPathSwitch::GatherSubstrateMaterialInfo(FSubstrat
 	}
 	for (int i = 0; i < ERHIShadingPath::Num; ++i)
 	{
-		Inputs[i].GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Inputs[i].OutputIndex);
+		if (Inputs[i].GetTracedInput().Expression)
+		{
+			Inputs[i].GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Inputs[i].OutputIndex);
+		}
 	}
 }
 
