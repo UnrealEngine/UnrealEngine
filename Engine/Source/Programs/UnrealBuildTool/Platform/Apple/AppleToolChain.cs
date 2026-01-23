@@ -87,6 +87,12 @@ namespace UnrealBuildTool
 
 		protected bool bCreatingAppOnWindows => AppleExports.CreatingAppOnWindows(ProjectFile);
 
+		protected ApplePortableToolChainInfo? PortableToolchain;
+		private static bool CrossArchitecturePathsRegistered;
+
+		// Platform identifier for Apple OSS headers when compiling without the real SDK
+		protected abstract string XnuPlatformDefine { get; }
+
 		public AppleToolChain(ReadOnlyTargetRules? Target, Func<AppleToolChainSettings> InCreateSettings, ClangToolChainOptions InOptions, ILogger InLogger) : base(InOptions, InLogger)
 		{
 			this.Target = Target;
@@ -94,6 +100,79 @@ namespace UnrealBuildTool
 			ToolChainSettings = new Lazy<AppleToolChainSettings>(InCreateSettings);
 
 			AppleExports.GetSwiftIntegrationSettings(ProjectFile, Target == null ? TargetType.Game : Target.Type, Target == null ? UnrealTargetPlatform.Mac : Target.Platform, out bUseSwiftUIMain, out _);
+			// Initialize portable toolchain for distributed compilation of non-SDK files
+			InitializePortableToolchain(Target);
+		}
+
+		private void InitializePortableToolchain(ReadOnlyTargetRules? Target)
+		{
+			if (PortableToolchain != null)
+			{
+				return;
+			}
+
+			if (Target == null || !GetAppleTargetRules(Target).bUsePortableToolchain)
+			{
+				return;
+			}
+
+			ApplePortableToolChainInfo ToolChainInfo = new ApplePortableToolChainInfo(Logger);
+			if (ToolChainInfo.IsValid)
+			{
+				PortableToolchain = ToolChainInfo;
+				RegisterUBAPathsForDistribution();
+			}
+		}
+
+		private void RegisterUBAPathsForDistribution()
+		{
+			EpicGames.UBA.Utils.RegisterDisallowedPaths(
+				"/usr/bin/",
+				"/Applications/Xcode.app/",
+				"/Library/Developer/CommandLineTools/");
+		}
+
+		public static void RegisterCrossArchitecturePathsForUBA(ILogger Logger)
+		{
+			if (CrossArchitecturePathsRegistered)
+			{
+				return;
+			}
+			
+			CrossArchitecturePathsRegistered = true;
+
+			string? SdksRoot = Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
+			if (String.IsNullOrEmpty(SdksRoot))
+			{
+				Logger.LogDebug("[UBA] UE_SDKS_ROOT not set, skipping Apple cross-architecture path registration");
+				return;
+			}
+
+			string MacAppleDirectory = Path.Combine(SdksRoot, "HostMac", "Apple");
+			string? Version = ApplePortableToolChainInfo.ResolveVersion(MacAppleDirectory, Logger);
+			if (Version == null)
+			{
+				Logger.LogDebug("[UBA] No Apple toolchain version found in {Path}", MacAppleDirectory);
+				return;
+			}
+
+			string MacClangPath = Path.Combine(SdksRoot, "HostMac", "Apple", Version, "Clang");
+			string LinuxClangPath = Path.Combine(SdksRoot, "HostLinux", "Apple", Version, "Clang");
+			string WindowsClangPath = Path.Combine(SdksRoot, "HostWin64", "Apple", Version, "Clang");
+
+			if (Directory.Exists(MacClangPath))
+			{
+				if (Directory.Exists(LinuxClangPath))
+				{
+					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(MacClangPath, LinuxClangPath);
+					Logger.LogDebug("[UBA] Early registration: {MacPath} -> {LinuxPath}", MacClangPath, LinuxClangPath);
+				}
+				if (Directory.Exists(WindowsClangPath))
+				{
+					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(MacClangPath, WindowsClangPath);
+					Logger.LogDebug("[UBA] Early registration: {MacPath} -> {WindowsPath}", MacClangPath, WindowsClangPath);
+				}
+			}
 		}
 
 		/// <inheritdoc/>
@@ -146,12 +225,9 @@ namespace UnrealBuildTool
 				return new CPPOutput();
 			}
 
-			// log some iseful info
+			bool bUsePortableToolchain = PortableToolchain != null && !CompileEnvironment.bRequiresPlatformSDK;
+
 			Log.TraceInformationOnce($"Compiling with {CompileEnvironment.Platform} SDK {Settings.SDKVersion}, minimum Target OS version {Settings.GetTargetVersionForTargetType(Target!.Type)}");
-
-			List<string> GlobalArguments = new();
-
-			GetCompileArguments_Global(CompileEnvironment, GlobalArguments);
 
 			List<FileItem> FrameworkTokenFiles = new List<FileItem>();
 			foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
@@ -163,6 +239,17 @@ namespace UnrealBuildTool
 					ExtractFramework(Framework, Graph);
 					FrameworkTokenFiles.Add(Framework.ExtractedTokenFile!);
 				}
+			}
+			
+			List<string> GlobalArguments = new();
+
+			if (bUsePortableToolchain)
+			{
+				GetCompileArguments_PortableToolchain(CompileEnvironment, GlobalArguments);
+			}
+			else
+			{
+				GetCompileArguments_Global(CompileEnvironment, GlobalArguments);
 			}
 
 			CPPOutput Result = new CPPOutput();
@@ -179,12 +266,27 @@ namespace UnrealBuildTool
 				{
 					Action CompileAction = CompileCPPFile(CompileEnvironment, SourceFile, OutputDir, ModuleName, Graph, GlobalArguments, Result);
 					CompileAction.PrerequisiteItems.UnionWith(FrameworkTokenFiles);
+
+					if (bUsePortableToolchain)
+					{
+						CompileAction.CommandPath = PortableToolchain!.ClangPath!;
+						CompileAction.bCanExecuteInUBACrossArchitecture = true;
+					}
+					else
+					{
+						CompileAction.bCanExecuteInUBACrossArchitecture = false;
+					}
 				}
 			}
 			if (SwiftFiles.Any())
 			{
 				Action CompileAction = CompileSwiftFiles(CompileEnvironment, SwiftFiles, OutputDir, ModuleName, Graph, Result);
 				CompileAction.PrerequisiteItems.UnionWith(FrameworkTokenFiles);
+
+				if (bUsePortableToolchain)
+				{
+					CompileAction.bCanExecuteInUBACrossArchitecture = false;
+				}
 			}
 	
 			return Result;
@@ -325,16 +427,25 @@ namespace UnrealBuildTool
 			base.GetCppStandardCompileArgument(CompileEnvironment, Arguments);
 		}
 
+		protected void GetCompileArguments_ClangModules(List<string> Arguments)
+		{
+			Arguments.Add("-fmodules");
+			Arguments.Add("-fno-implicit-modules");
+			Arguments.Add("-fimplicit-module-maps");
+			Arguments.Add("-Wno-module-import-in-extern-c");
+		}
+
 		protected override void GetCompileArguments_CPP(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			Arguments.Add("-x objective-c++");
 			GetCppStandardCompileArgument(CompileEnvironment, Arguments);
 			Arguments.Add("-stdlib=libc++");
-			Arguments.Add("-fmodules");
-			Arguments.Add("-fno-implicit-modules");
-			Arguments.Add("-fimplicit-module-maps");
-			Arguments.Add("-Wno-module-import-in-extern-c");
-			//Arguments.Add("-fcxx-modules"); // For some reason this does not work
+
+			bool bUsesPortableToolchain = CompileEnvironment.bRequiresPlatformSDK && PortableToolchain != null;
+			if (bUsesPortableToolchain)
+			{
+				GetCompileArguments_ClangModules(Arguments);
+			}
 		}
 
 		protected override void GetCompileArguments_MM(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
@@ -475,6 +586,67 @@ namespace UnrealBuildTool
 			string? Override = (CompileEnvironment.bEnableOSX109Support && CompileEnvironment.Platform == UnrealTargetPlatform.Mac) ? "10.9" : null;
 			Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type, Override)}");
 		}
+
+		/// <summary>
+		/// Adds include paths for portable toolchain compilation with Apple OSS headers.
+		/// Used for distributed compilation on non-Apple workers.
+		/// </summary>
+		protected void AddPortableToolchainIncludePaths(List<string> Arguments)
+		{
+			if (PortableToolchain == null || PortableToolchain.OSSHeadersPath == null)
+			{
+				throw new InvalidOperationException("AddPortableToolchainIncludePaths requires initialized PortableToolchain");
+			}
+
+			DirectoryReference OSSHeadersDir = DirectoryReference.Combine(PortableToolchain.OSSHeadersPath, "usr", "include");
+			if (!DirectoryReference.Exists(OSSHeadersDir))
+			{
+				Logger.LogError("OSS headers not found at expected path: {Path}", OSSHeadersDir.FullName);
+				return;
+			}
+
+			Arguments.Add("-nostdinc");
+
+			// FreeBSD math.h compatibility
+			Arguments.Add("-D__ISO_C_VISIBLE=1999");
+			Arguments.Add("-D__float_t=float");
+			Arguments.Add("-D__double_t=double");
+			
+			VersionNumber AppleClangVersion = ((AppleToolChainInfo)Info).AppleClangVersion;
+			Arguments.Add($"-fclang-abi-compat={AppleClangVersion.Components[0]}");
+
+			Arguments.Add($"-D{XnuPlatformDefine}");
+
+			// libc++ headers must come first for #include_next to work
+			if (PortableToolchain.LibCxxIncludePath != null && DirectoryReference.Exists(PortableToolchain.LibCxxIncludePath))
+			{
+				Arguments.Add($"-isystem \"{PortableToolchain.LibCxxIncludePath.FullName}\"");
+			}
+			else
+			{
+				Logger.LogError("libc++ headers not found");
+			}
+
+			// Clang builtin headers (stddef.h, stdarg.h, intrinsics)
+			if (PortableToolchain.ClangBuiltinIncludePath != null && DirectoryReference.Exists(PortableToolchain.ClangBuiltinIncludePath))
+			{
+				Arguments.Add($"-isystem \"{PortableToolchain.ClangBuiltinIncludePath.FullName}\"");
+			}
+			else
+			{
+				Logger.LogError("Clang builtin headers not found");
+			}
+
+			// Apple OSS headers
+			Arguments.Add($"-isystem \"{OSSHeadersDir.FullName}\"");
+		}
+
+		/// <summary>
+		/// Gets global compile arguments for portable toolchain (without SDK-specific paths like -isysroot, -F framework paths).
+		/// Used for distributed compilation of non-Apple SDK files on Linux workers.
+		/// Must be implemented by derived classes (IOSToolChain, MacToolChain).
+		/// </summary>
+		protected abstract void GetCompileArguments_PortableToolchain(CppCompileEnvironment CompileEnvironment, List<string> Arguments);
 
 		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
 		{

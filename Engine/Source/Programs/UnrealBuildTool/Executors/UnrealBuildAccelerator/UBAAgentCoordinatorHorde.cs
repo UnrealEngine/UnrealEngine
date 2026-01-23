@@ -58,6 +58,8 @@ namespace UnrealBuildTool
 		IComputeClient? _client;
 		HordeHttpClient? _hordeHttpClient;
 
+		OSPlatform _targetWorkerPlatform;
+
 		public class Worker
 		{
 			public Stopwatch? StartTime { get; init; }
@@ -129,7 +131,7 @@ namespace UnrealBuildTool
 			_cancellationTokenSource.Dispose();
 		}
 
-		public async Task InitAsync(bool useSentry, CancellationToken cancellationToken)
+		public async Task InitAsync(bool useSentry, string? hordeCondition, CancellationToken cancellationToken)
 		{
 			if (_client != null)
 			{
@@ -150,9 +152,26 @@ namespace UnrealBuildTool
 				GetServerInfoResponse serverInfo = await _hordeHttpClient.GetServerInfoAsync(cancellationToken);
 				_logger.LogInformation("Horde server: {ServerVersion}, agent: {AgentVersion}", serverInfo.ServerVersion, serverInfo.AgentVersion);
 			}
-			DirectoryReference ubaDir = UBAExecutor.UbaBinariesDir;
+
+			_targetWorkerPlatform = GetTargetWorkerPlatform(hordeCondition);
+			bool bCrossPlatformCompilation = _targetWorkerPlatform != GetHostPlatform();
+
+			DirectoryReference ubaDir;
+			if (bCrossPlatformCompilation && _targetWorkerPlatform == OSPlatform.Linux)
+			{
+				ubaDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", "UnrealBuildAccelerator");
+			}
+			else
+			{
+				ubaDir = UBAExecutor.UbaBinariesDir;
+			}
+
 			List<string> agentFiles = new();
-			if (OperatingSystem.IsWindows())
+			if (bCrossPlatformCompilation && _targetWorkerPlatform == OSPlatform.Linux)
+			{
+				agentFiles.Add("UbaAgent");
+			}
+			else if (OperatingSystem.IsWindows())
 			{
 				agentFiles.Add("UbaAgent.exe");
 				if (FileReference.Exists(FileReference.Combine(ubaDir, "UbaWine.dll.so")))
@@ -501,7 +520,7 @@ namespace UnrealBuildTool
 
 				UBAHordeSession session = new(ubaConfig, crypto, server, token, hordeConfig.HordePool, allowWine, hordeConfig.HordeMaxCores, bStrictErrors, connectionMode, encryption, logger);
 				hordeCreateTimlineEvent.Dispose();
-				await session.InitAsync(useSentry: !String.IsNullOrEmpty(hordeConfig.UBASentryUrl), cancellationToken);
+				await session.InitAsync(useSentry: !String.IsNullOrEmpty(hordeConfig.UBASentryUrl), hordeConfig.HordeCondition, cancellationToken);
 				return (session, "Ready");
 			}
 			catch (TaskCanceledException)
@@ -586,7 +605,7 @@ namespace UnrealBuildTool
 						//arguments.Add("-NoStore");
 						//arguments.Add("-KillRandom"); // For debugging
 
-						if (OperatingSystem.IsMacOS())// && EpicGames.UBA.Utils.DisallowedPaths.Any())
+						if (OperatingSystem.IsMacOS() && _targetWorkerPlatform == OSPlatform.OSX)
 						{
 							// we need to populate the cas with all known xcodes so we can serve all the ones we have installed
 							string xcodeVersion = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", "-c '/usr/bin/defaults read $(xcode-select -p)/../version.plist ProductBuildVersion");
@@ -721,6 +740,40 @@ namespace UnrealBuildTool
 				_lastStatus = status;
 				_updateStatus(0, 6, status, EpicGames.UBA.LogEntryType.Info, null);
 			}
+		}
+
+		static OSPlatform GetTargetWorkerPlatform(string? HordeCondition)
+		{
+			if (!String.IsNullOrEmpty(HordeCondition))
+			{
+				if (HordeCondition.Contains("Linux", StringComparison.OrdinalIgnoreCase))
+				{
+					return OSPlatform.Linux;
+				}
+				if (HordeCondition.Contains("Windows", StringComparison.OrdinalIgnoreCase))
+				{
+					return OSPlatform.Windows;
+				}
+				if (HordeCondition.Contains("MacOS", StringComparison.OrdinalIgnoreCase))
+				{
+					return OSPlatform.OSX;
+				}
+			}
+
+			return GetHostPlatform();
+		}
+
+		static OSPlatform GetHostPlatform()
+		{
+			if (OperatingSystem.IsLinux())
+			{
+				return OSPlatform.Linux;
+			}
+			if (OperatingSystem.IsWindows())
+			{
+				return OSPlatform.Windows;
+			}
+			return OSPlatform.OSX;
 		}
 	}
 
@@ -1042,8 +1095,13 @@ namespace UnrealBuildTool
 			if (!String.IsNullOrEmpty(config.HordeCluster))
 			{
 				// Apply filtering options when a cluster, either explicit or auto is specified, ensuring the cluster options take precidence.
-				string condition = "";
-				if (OperatingSystem.IsWindows())
+				string condition;
+				if (config.HordeCondition != null)
+				{
+					// Use explicitly configured condition, allowing cross-platform distribution (e.g., Mac host to Linux agents)
+					condition = config.HordeCondition;
+				}
+				else if (OperatingSystem.IsWindows())
 				{
 					condition = $"({KnownPropertyNames.OsFamily} == 'Windows' || {KnownPropertyNames.WineEnabled} == 'true')";
 				}
@@ -1055,10 +1113,9 @@ namespace UnrealBuildTool
 				{
 					condition = $"{KnownPropertyNames.OsFamily} == 'Linux'";
 				}
-				
-				if (config.HordeCondition != null)
+				else
 				{
-					condition = " " + config.HordeCondition;
+					condition = "";
 				}
 				requirements.Condition = Condition.Parse(condition);
 			}

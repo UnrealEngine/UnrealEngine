@@ -805,6 +805,11 @@ namespace UnrealBuildTool
 		public bool bValidateExperimentalApi = false;
 
 		/// <summary>
+		/// Experimental: Whether this module requires platform specific SDK files. Not supported on all platforms yet.
+		/// </summary>
+		public bool bRequiresPlatformSDK = false;
+
+		/// <summary>
 		/// Directory where to put crash report files for platforms that support it
 		/// </summary>
 		public string? CrashDiagnosticDirectory;
@@ -955,6 +960,7 @@ namespace UnrealBuildTool
 			bValidateFormatStrings = Other.bValidateFormatStrings;
 			bValidateInternalApi = Other.bValidateInternalApi;
 			bValidateExperimentalApi = Other.bValidateExperimentalApi;
+			bRequiresPlatformSDK = Other.bRequiresPlatformSDK;
 			FPassPlugins = Other.FPassPlugins;
 		}
 

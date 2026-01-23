@@ -1773,6 +1773,11 @@ namespace UnrealBuildTool
 				return false;
 			}
 
+			if (ModuleCompileEnvironment.bRequiresPlatformSDK != CompileEnvironment.bRequiresPlatformSDK)
+			{
+				return false;
+			}
+
 			if (ModuleCompileEnvironment.bOptimizeCode != CompileEnvironment.bOptimizeCode)
 			{
 				return false;
@@ -1839,6 +1844,17 @@ namespace UnrealBuildTool
 				else
 				{
 					Variant += ".Project";
+				}
+			}
+			if (CompileEnvironment.bRequiresPlatformSDK != BaseCompileEnvironment.bRequiresPlatformSDK)
+			{
+				if (CompileEnvironment.bRequiresPlatformSDK)
+				{
+					Variant += ".Plat";
+				}
+				else
+				{
+					Variant += ".NonPlat";
 				}
 			}
 			if (CompileEnvironment.bOptimizeCode != BaseCompileEnvironment.bOptimizeCode)
@@ -1976,6 +1992,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.bValidateFormatStrings = ModuleCompileEnvironment.bValidateFormatStrings;
 			CompileEnvironment.bValidateInternalApi = ModuleCompileEnvironment.bValidateInternalApi;
 			CompileEnvironment.bValidateExperimentalApi = ModuleCompileEnvironment.bValidateExperimentalApi;
+			CompileEnvironment.bRequiresPlatformSDK = ModuleCompileEnvironment.bRequiresPlatformSDK;
 			CompileEnvironment.bUseUnity = ModuleCompileEnvironment.bUseUnity; // Used by cache bucket. We want shared pch in same bucket
 		}
 
@@ -2617,6 +2634,11 @@ namespace UnrealBuildTool
 			Result.bValidateExperimentalApi = Rules.bValidateExperimentalApi;
 			Result.bUseAutoRTFMCompiler = Target.bUseAutoRTFMCompiler;
 			Result.FPassPlugins = Rules.FPassPlugins;
+
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Apple))
+			{
+				Result.bRequiresPlatformSDK = Rules.bRequiresPlatformSDK;
+			}
 
 			CompileEnvironmentDebugInfoSettings(Target, Result);
 

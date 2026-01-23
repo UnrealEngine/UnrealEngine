@@ -1154,8 +1154,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bAllowConfidentialPlatformDefines { get; set; }
 
-        /// <summary>
-        /// Disables AutoRTFM instrumentation in this module. Only matters when the AutoRTFM compiler is being used.
+		/// <summary>
+		/// Experimental: Whether this module requires platform specific SDK files. Not supported by all platforms yet
+		/// </summary>
+		public bool bRequiresPlatformSDK { get; set; }
+
+		/// <summary>
+		/// Disables AutoRTFM instrumentation in this module. Only matters when the AutoRTFM compiler is being used.
 		/// The default value of this depends on whether any `TargetType` can be deduced for the module.
 		/// It will default to `true` if:
 		/// - The module has `SupportedTargetTypes` specified and `TargetType.Server` is not one of the target types.
@@ -1166,8 +1171,8 @@ namespace UnrealBuildTool
 		/// - The module is part of a plugin where the module has `"TargetDenyList"` specified and `"Server"` is one
 		///   of the denied target types.
 		/// Otherwise it will default to `false`.
-        /// </summary>
-        public bool bDisableAutoRTFMInstrumentation
+		/// </summary>
+		public bool bDisableAutoRTFMInstrumentation
 		{
 			get
 			{

@@ -57,6 +57,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		private const string IOSArchiver = "libtool";
 
+		protected override string XnuPlatformDefine => "XNU_PLATFORM_iPhoneOS";
+
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
 			FileReference CompilerPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, IOSCompiler);
@@ -150,6 +152,12 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
+			bool bIsUsingPortableSDK = false;
+			GetCompileArguments_Global(CompileEnvironment, Arguments, bIsUsingPortableSDK);
+		}
+
+		private void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments, bool bIsUsingPortableSDK)
+		{
 			base.GetCompileArguments_Global(CompileEnvironment, Arguments);
 
 			CppRootPaths RootPaths = CompileEnvironment.RootPaths;
@@ -170,26 +178,40 @@ namespace UnrealBuildTool
 			// What architecture(s) to build for
 			Arguments.Add(FormatArchitectureArg(CompileEnvironment.Architectures));
 
-			Arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(CompileEnvironment.Architecture), RootPaths)}\"");
-
-			// Add additional frameworks so that their headers can be found
-			foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
+			// Clang modules depend on SDK paths unavailable on remote workers
+			if (bIsUsingPortableSDK)
 			{
-				if (Framework.bLinkFramework)
+				AddPortableToolchainIncludePaths(Arguments);
+			}
+			else
+			{
+				Arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(CompileEnvironment.Architecture), RootPaths)}\"");
+
+				// Add additional frameworks so that their headers can be found
+				foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
 				{
-					DirectoryReference? FrameworkDirectory = Framework.GetFrameworkDirectory(CompileEnvironment.Platform, CompileEnvironment.Architecture, Logger);
-					if (FrameworkDirectory != null)
+					if (Framework.bLinkFramework)
 					{
-						// embedded frameworks have a framework inside of this directory, so we use this directory. regular frameworks need to go one up to point to the 
-						// directory containing the framework. -F gives a path to look for the -framework
-						if (FrameworkDirectory.FullName.EndsWith(".framework", StringComparison.Ordinal))
+						DirectoryReference? FrameworkDirectory = Framework.GetFrameworkDirectory(CompileEnvironment.Platform, CompileEnvironment.Architecture, Logger);
+						if (FrameworkDirectory != null)
 						{
-							FrameworkDirectory = FrameworkDirectory.ParentDirectory;
+							// embedded frameworks have a framework inside of this directory, so we use this directory. regular frameworks need to go one up to point to the 
+							// directory containing the framework. -F gives a path to look for the -framework
+							if (FrameworkDirectory.FullName.EndsWith(".framework", StringComparison.Ordinal))
+							{
+								FrameworkDirectory = FrameworkDirectory.ParentDirectory;
+							}
+							Arguments.Add($"-F \"{NormalizeCommandLinePath(FrameworkDirectory!, RootPaths)}\"");
 						}
-						Arguments.Add($"-F \"{NormalizeCommandLinePath(FrameworkDirectory!, RootPaths)}\"");
 					}
 				}
 			}
+		}
+
+		protected override void GetCompileArguments_PortableToolchain(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			bool bIsUsingPortableSDK = true;
+			GetCompileArguments_Global(CompileEnvironment, Arguments, bIsUsingPortableSDK);
 		}
 
 		/// <inheritdoc/>

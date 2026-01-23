@@ -334,6 +334,14 @@ namespace UnrealBuildTool
 				_config.AddValue("Session", "AllowMemoryMaps", "false");
 			}
 
+			// Register Apple cross-architecture paths BEFORE creating the session.
+			// SessionServerImpl iterates Utils.CrossArchitecturePaths in its constructor,
+			// so these paths must be registered before CreateSessionServer() is called.
+			if (OperatingSystem.IsMacOS())
+			{ 				
+				AppleToolChain.RegisterCrossArchitecturePathsForUBA(logger);
+			}
+	
 			if (UBAConfig.MaxRacingPercent > 0)
 			{
 				_config.AddValue("Scheduler", "MaxRacingPercent", UBAConfig.MaxRacingPercent.ToString());

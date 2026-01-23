@@ -63,6 +63,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Game, "/Script/AppleTargetPlatform.AppleTargetSettings", "bEnableContactsManager")]
 		public bool bEnableContactsManager = false;
+
+		/// <summary>
+		/// Experimental: Enable portable toolchain for distributed compilation. Separates SDK-dependent
+		/// files (local) from portable files (remote). Requires Auto SDK (UE_SDKS_ROOT).
+		/// </summary>
+		[CommandLine("-UsePortableToolchain")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bUsePortableToolchain = false;
 	}
 
 	/// <summary>
@@ -97,6 +105,7 @@ namespace UnrealBuildTool
 		public bool bEnableThreadSanitizer => Inner.bEnableThreadSanitizer;
 		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
 		public bool bEnableContactsManager => Inner.bEnableContactsManager;
+		public bool bUsePortableToolchain => Inner.bUsePortableToolchain;
 #pragma warning restore CS1591
 		#endregion
 	}

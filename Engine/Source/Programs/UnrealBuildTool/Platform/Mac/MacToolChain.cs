@@ -63,6 +63,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		private const string MacArchiver = "libtool";
 
+		protected override string XnuPlatformDefine => "XNU_PLATFORM_MacOSX";
+
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
 			FileReference CompilerPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, MacCompiler);
@@ -188,6 +190,12 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
+			bool bIsUsingPortableSDK = false;
+			GetCompileArguments_Global(CompileEnvironment, Arguments, bIsUsingPortableSDK);
+		}
+
+		private void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments, bool bIsUsingPortableSDK)
+		{
 			base.GetCompileArguments_Global(CompileEnvironment, Arguments);
 
 			CppRootPaths RootPaths = CompileEnvironment.RootPaths;
@@ -206,18 +214,33 @@ namespace UnrealBuildTool
 
 			// Pass through architecture and OS info
 			Arguments.Add("" + FormatArchitectureArg(CompileEnvironment.Architectures));
-			Arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(CompileEnvironment.Architecture), RootPaths)}\"");
 
-			List<string> FrameworksSearchPaths = new List<string>();
-			foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
+			// Clang modules depend on SDK paths unavailable on remote workers
+			if (bIsUsingPortableSDK)
 			{
-				FileReference FrameworkPath = new FileReference(Path.GetFullPath(Framework.Name));
-				if (!FrameworksSearchPaths.Contains(FrameworkPath.Directory.FullName))
+				AddPortableToolchainIncludePaths(Arguments);
+			}
+			else
+			{
+				Arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(CompileEnvironment.Architecture), RootPaths)}\"");
+				
+				List<string> FrameworksSearchPaths = new List<string>();
+				foreach (UEBuildFramework Framework in CompileEnvironment.AdditionalFrameworks)
 				{
-					Arguments.Add($"-F \"{NormalizeCommandLinePath(FrameworkPath.Directory, RootPaths)}\"");
-					FrameworksSearchPaths.Add(FrameworkPath.Directory.FullName);
+					FileReference FrameworkPath = new FileReference(Path.GetFullPath(Framework.Name));
+					if (!FrameworksSearchPaths.Contains(FrameworkPath.Directory.FullName))
+					{
+						Arguments.Add($"-F \"{NormalizeCommandLinePath(FrameworkPath.Directory, RootPaths)}\"");
+						FrameworksSearchPaths.Add(FrameworkPath.Directory.FullName);
+					}
 				}
 			}
+		}
+
+		protected override void GetCompileArguments_PortableToolchain(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			bool bIsUsingPortableSDK = true;
+			GetCompileArguments_Global(CompileEnvironment, Arguments, bIsUsingPortableSDK);
 		}
 
 		void AddFrameworkToLinkCommand(LinkEnvironment linkEnvironment, List<string> LinkArguments, string FrameworkName, string Arg = "-framework")

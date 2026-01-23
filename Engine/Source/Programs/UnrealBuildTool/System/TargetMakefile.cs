@@ -585,7 +585,7 @@ namespace UnrealBuildTool
 			{
 				lock (UbaCrossArchitecturePaths)
 				{
-					UbaCrossArchitecturePaths.Add(DirectoryItem.GetItemByPath(e.Path), DirectoryItem.GetItemByPath(e.CrossPath));
+					UbaCrossArchitecturePaths.TryAdd(DirectoryItem.GetItemByPath(e.Path), DirectoryItem.GetItemByPath(e.CrossPath));
 				}
 			};
 
@@ -593,7 +593,7 @@ namespace UnrealBuildTool
 			{
 				lock (UbaPathHashes)
 				{
-					UbaPathHashes.Add(DirectoryItem.GetItemByPath(e.Path), e.Hash);
+					UbaPathHashes.TryAdd(DirectoryItem.GetItemByPath(e.Path), e.Hash);
 				}
 			};
 		}
