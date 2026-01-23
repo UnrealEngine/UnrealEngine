@@ -370,9 +370,9 @@ public:
 
 	/** Initializes from struct type and emplace construct. */
 	template<typename T = BaseStructT, typename... TArgs, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	void InitializeAs(TArgs&&... InArgs)
+	T& InitializeAs(TArgs&&... InArgs)
 	{
-		InstancedStruct.InitializeAs<T>(Forward<TArgs>(InArgs)...);
+		return InstancedStruct.InitializeAs<T>(Forward<TArgs>(InArgs)...);
 	}
 
 	/** Creates a new TInstancedStruct from templated struct type. */
