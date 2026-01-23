@@ -7,6 +7,8 @@ public class BackgroundHttpIOS : ModuleRules
 {
     public BackgroundHttpIOS(ReadOnlyTargetRules Target) : base(Target)
     {
+		bRequiresPlatformSDK = true;
+
         PublicDependencyModuleNames.AddRange(
             new string[]
             {
