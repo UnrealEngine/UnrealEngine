@@ -978,7 +978,8 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 			}
 
 			MorphVertexBuffer = &LOD.MorphVertexBufferPool->GetMorphVertexBufferForWriting();
-
+			MorphVertexBuffer->SectionIds = DynamicData->SectionIdsUseByActiveMorphTargets;
+			
 			// Force an update if this is the first use of the buffer
 			if (!MorphVertexBuffer->bHasBeenUpdated)
 			{
@@ -1498,7 +1499,6 @@ void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmd
 		RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::UAVCompute, RHICmdList.IsAsyncCompute() ? ERHIAccess::SRVCompute : ERHIAccess::SRVMask));
 	}
 
-	MorphVertexBuffer->SectionIds = DynamicData->SectionIdsUseByActiveMorphTargets;
 	MorphVertexBuffer->bNeedsInitialClear = false;
 	MorphVertexBuffer->bHasBeenUpdated = true;
 	bMorphNeedsUpdate = false;
