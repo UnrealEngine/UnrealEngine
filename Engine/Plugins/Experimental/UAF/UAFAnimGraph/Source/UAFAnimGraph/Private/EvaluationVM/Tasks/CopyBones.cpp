@@ -43,8 +43,8 @@ void FAnimNextCopyBonesComponentSpaceTask::Execute(UE::UAF::FEvaluationVM& VM) c
 
 				// If we can't find them or they are not in the current LOD then skip
 
-				if (SourceBoneIdx == FBoneIndexType(INDEX_NONE) ||
-					DestinationBoneIdx == FBoneIndexType(INDEX_NONE) ||
+				if (SourceBoneIdx == INVALID_BONE_INDEX ||
+					DestinationBoneIdx == INVALID_BONE_INDEX ||
 					SourceBoneIdx >= Keyframe->Get()->Pose.GetNumBones() ||
 					DestinationBoneIdx >= Keyframe->Get()->Pose.GetNumBones())
 				{
@@ -54,8 +54,8 @@ void FAnimNextCopyBonesComponentSpaceTask::Execute(UE::UAF::FEvaluationVM& VM) c
 				// Compute the Source Component Space Transform
 
 				FTransform SourceComponentTransform = Keyframe->Get()->Pose.LocalTransforms[SourceBoneIdx];
-				int32 SourceParentIdx = Keyframe->Get()->Pose.GetRefPose().GetLODParentBoneIndex(Keyframe->Get()->Pose.LODLevel, SourceBoneIdx);
-				while (SourceParentIdx != INDEX_NONE)
+				FBoneIndexType SourceParentIdx = Keyframe->Get()->Pose.GetRefPose().GetLODParentBoneIndex(Keyframe->Get()->Pose.LODLevel, SourceBoneIdx);
+				while (SourceParentIdx != INVALID_BONE_INDEX)
 				{
 					FTransform ParentLocalTransform = Keyframe->Get()->Pose.LocalTransforms[SourceParentIdx];
 					SourceComponentTransform = SourceComponentTransform * ParentLocalTransform;
@@ -65,8 +65,8 @@ void FAnimNextCopyBonesComponentSpaceTask::Execute(UE::UAF::FEvaluationVM& VM) c
 				// Compute the Destination Parent Component Space Transform
 
 				FTransform DestinationComponentParentTransform = FTransform::Identity;
-				int32 DestinationParentIdx = Keyframe->Get()->Pose.GetRefPose().GetLODParentBoneIndex(Keyframe->Get()->Pose.LODLevel, DestinationBoneIdx);
-				while (DestinationParentIdx != INDEX_NONE)
+				FBoneIndexType DestinationParentIdx = Keyframe->Get()->Pose.GetRefPose().GetLODParentBoneIndex(Keyframe->Get()->Pose.LODLevel, DestinationBoneIdx);
+				while (DestinationParentIdx != INVALID_BONE_INDEX)
 				{
 					FTransform ParentLocalTransform = Keyframe->Get()->Pose.LocalTransforms[DestinationParentIdx];
 					DestinationComponentParentTransform = DestinationComponentParentTransform * ParentLocalTransform;

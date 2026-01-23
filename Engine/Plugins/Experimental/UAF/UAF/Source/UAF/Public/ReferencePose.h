@@ -214,17 +214,17 @@ struct TReferencePose
 	}
 
 	// Query to find a LODBoneIndex for an associated BoneName
-	// Returns INDEX_NONE if no bone found for a given name
+	// Returns INVALID_BONE_INDEX if no bone found for a given name
 	FBoneIndexType FindLODBoneIndexFromBoneName(FName BoneName) const
 	{
 		if (const FBoneIndexType* BoneIndex = BoneNameToLODBoneIndexMap.Find(BoneName))
 		{
 			return *BoneIndex;
 		}
-		return INDEX_NONE;
+		return INVALID_BONE_INDEX;
 	}
 
-	int32 GetMeshBoneIndexFromLODBoneIndex(int32 LODBoneIndex) const
+	int32 GetMeshBoneIndexFromLODBoneIndex(FBoneIndexType LODBoneIndex) const
 	{
 		const int32 NumBonesLOD0 = LODBoneIndexToMeshBoneIndexMapPerLOD[0].Num();
 		check(LODBoneIndex < NumBonesLOD0);
@@ -237,8 +237,8 @@ struct TReferencePose
 		return MeshBoneIndexToParentMeshBoneIndexMap;
 	}
 
-	// Returns the corresponding Skeleron Bone Index to a LOD Bone Index
-	int32 GetSkeletonBoneIndexFromLODBoneIndex(int32 LODBoneIndex) const
+	// Returns the corresponding skeleton Bone Index to a LOD Bone Index
+	FBoneIndexType GetSkeletonBoneIndexFromLODBoneIndex(FBoneIndexType LODBoneIndex) const
 	{
 		const int32 NumBonesLOD0 = LODBoneIndexToSkeletonBoneIndexMapPerLOD[0].Num();
 		check(LODBoneIndex < NumBonesLOD0);
@@ -246,19 +246,19 @@ struct TReferencePose
 	}
 
 	// Translate a skeletal mesh bone index to a pose bone index.
-	int32 GetLODBoneIndexFromMeshBoneIndex(int32 MeshBoneIndex) const
+	FBoneIndexType GetLODBoneIndexFromMeshBoneIndex(FBoneIndexType MeshBoneIndex) const
 	{
 		check(MeshBoneIndex < MeshBoneIndexToLODBoneIndexMap.Num());
 		return MeshBoneIndexToLODBoneIndexMap[MeshBoneIndex];
 	}
 
-	int32 GetLODBoneIndexFromSkeletonBoneIndex(int32 SkeletionBoneIndex) const
+	FBoneIndexType GetLODBoneIndexFromSkeletonBoneIndex(FBoneIndexType SkeletionBoneIndex) const
 	{
 		check(SkeletionBoneIndex < SkeletonBoneIndexToLODBoneIndexMap.Num());
 		return SkeletonBoneIndexToLODBoneIndexMap[SkeletionBoneIndex];
 	}
 
-	int32 GetLODParentBoneIndex(int32 LODLevel, int32 LODBoneIndex) const
+	FBoneIndexType GetLODParentBoneIndex(int32 LODLevel, FBoneIndexType LODBoneIndex) const
 	{
 		const TArrayView<const FBoneIndexType> ParentLODMap = GetLODBoneIndexToParentLODBoneIndexMap(LODLevel);
 		if (ParentLODMap.IsValidIndex(LODBoneIndex))
@@ -269,7 +269,7 @@ struct TReferencePose
 				return LODParentBoneIndex;
 			}
 		}
-		return INDEX_NONE;
+		return INVALID_BONE_INDEX;
 	}
 
 	const USkeletalMesh* GetSkeletalMeshAsset() const
@@ -281,7 +281,7 @@ struct TReferencePose
 		return Skeleton.Get();
 	}
 
-	FTransform GetRefPoseTransform(int32 LODBoneIndex) const
+	FTransform GetRefPoseTransform(FBoneIndexType LODBoneIndex) const
 	{
 		const int32 NumBonesLOD0 = LODBoneIndexToMeshBoneIndexMapPerLOD[0].Num();
 		check(LODBoneIndex < NumBonesLOD0);
@@ -289,7 +289,7 @@ struct TReferencePose
 		return ReferenceLocalTransforms[LODBoneIndex];
 	}
 
-	const FQuat GetRefPoseRotation(int32 LODBoneIndex) const
+	const FQuat GetRefPoseRotation(FBoneIndexType LODBoneIndex) const
 	{
 		const int32 NumBonesLOD0 = LODBoneIndexToMeshBoneIndexMapPerLOD[0].Num();
 		check(LODBoneIndex < NumBonesLOD0);
@@ -297,7 +297,7 @@ struct TReferencePose
 		return ReferenceLocalTransforms[LODBoneIndex].GetRotation();
 	}
 
-	const FVector GetRefPoseTranslation(int32 LODBoneIndex) const
+	const FVector GetRefPoseTranslation(FBoneIndexType LODBoneIndex) const
 	{
 		const int32 NumBonesLOD0 = LODBoneIndexToMeshBoneIndexMapPerLOD[0].Num();
 		check(LODBoneIndex < NumBonesLOD0);
@@ -305,7 +305,7 @@ struct TReferencePose
 		return ReferenceLocalTransforms[LODBoneIndex].GetTranslation();
 	}
 
-	const FVector GetRefPoseScale3D(int32 LODBoneIndex) const
+	const FVector GetRefPoseScale3D(FBoneIndexType LODBoneIndex) const
 	{
 		const int32 NumBonesLOD0 = LODBoneIndexToMeshBoneIndexMapPerLOD[0].Num();
 		check(LODBoneIndex < NumBonesLOD0);

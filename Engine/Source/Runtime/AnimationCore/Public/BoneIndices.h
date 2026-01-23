@@ -6,6 +6,9 @@
 
 typedef uint16 FBoneIndexType;
 
+// Important: only use this define when comparing FBoneIndexType (16 bit), it should not be used to compare 32 bit bone indicies stored in FBoneIndexBase
+#define INVALID_BONE_INDEX FBoneIndexType(INDEX_NONE) 
+
 
 struct FBoneIndexBase
 {

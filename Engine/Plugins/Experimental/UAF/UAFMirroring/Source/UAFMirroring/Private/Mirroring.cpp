@@ -63,7 +63,7 @@ namespace UE::UAF
 			const FBoneIndexType TargetBoneIndex = InMeshBoneIndexToMirroredMeshBoneIndexMap[SourceBoneIndex];
 
 			// Not mapped, so skip.
-			if (TargetBoneIndex == FBoneIndexType(INDEX_NONE))
+			if (TargetBoneIndex == INVALID_BONE_INDEX)
 			{
 				continue;
 			}
@@ -123,11 +123,11 @@ namespace UE::UAF
 		// Build mirror map for all the mesh bones in reference pose (LOD0).
 		for (FBoneIndexType MeshBoneIndex = 0; MeshBoneIndex < OutMeshBoneIndexToMirroredMeshBoneIndexMap.Num(); ++MeshBoneIndex)
 		{
-			if (OutMeshBoneIndexToMirroredMeshBoneIndexMap[MeshBoneIndex] == FBoneIndexType(INDEX_NONE))
+			if (OutMeshBoneIndexToMirroredMeshBoneIndexMap[MeshBoneIndex] == INVALID_BONE_INDEX)
 			{
 				// Get index for LOD sorted map
 				const FBoneIndexType LODBoneIndex = MeshBoneIndexToLODBoneIndexMap[MeshBoneIndex];
-				checkf(LODBoneIndex != FBoneIndexType(INDEX_NONE), TEXT("Failed to find LOD Bone Index counterpart for Mesh Bone Index"))
+				checkf(LODBoneIndex != INVALID_BONE_INDEX, TEXT("Failed to find LOD Bone Index counterpart for Mesh Bone Index"))
 
 				// We need to convert from our sorted LOD bone map to the skeleton bone map, otherwise the mapping is broken.
 				const FBoneIndexType SkeletonBoneIndex = LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex];
@@ -135,14 +135,14 @@ namespace UE::UAF
 				// since this is a skeleton index we need to use the skeleton to find the name 
 				// Find the candidate mirror partner for this bone
 				const FName SourceBoneName = FullLODSkeleton.GetBoneName(SkeletonBoneIndex);
-				FBoneIndexType MirrorMeshBoneIndex = INDEX_NONE;
+				FBoneIndexType MirrorMeshBoneIndex = INVALID_BONE_INDEX;
 				
 				FName* MirroredBoneName = NameToMirrorNameBoneMap.Find(SourceBoneName);
 				if (!SourceBoneName.IsNone() && MirroredBoneName && BoneNameToLODBoneIndexMap.Contains(*MirroredBoneName))
 				{
 					int32 MirrorLODBoneIndex = BoneNameToLODBoneIndexMap[*MirroredBoneName];
 
-					if (MirrorLODBoneIndex != FBoneIndexType(INDEX_NONE))
+					if (MirrorLODBoneIndex != INVALID_BONE_INDEX)
 					{
 						MirrorMeshBoneIndex = LODBoneIndexToMeshBoneIndexMap[MirrorLODBoneIndex];
 					}
@@ -152,7 +152,7 @@ namespace UE::UAF
 				
 				// Map candidate mirror partner to current bone.
 				// @todo: What happens we have conflicts on mirror data table setup. Should we have a conflict policy to resolve this? For example, two bones map to another.
-				if (MirrorMeshBoneIndex != FBoneIndexType(INDEX_NONE))
+				if (MirrorMeshBoneIndex != INVALID_BONE_INDEX)
 				{
 					OutMeshBoneIndexToMirroredMeshBoneIndexMap[MirrorMeshBoneIndex] = MeshBoneIndex;
 				}
@@ -266,8 +266,8 @@ namespace UE::UAF
 		// Contract/Assumption: the (SourceBoneIndex -> TargetBoneIndex) mapping used to call this matches the mapping used to build OutMirrorCorrections (i.e., Target == MirrorMap[Source]).
 		const auto MirrorTransform = [&InRefPoseMeshSpaceRotations, &InMirrorAxis, InRefPoseMeshSpaceRotationCorrections](const FTransform& SourceTransform, const FBoneIndexType& SourceParentIndex, const FBoneIndexType& SourceBoneIndex, const FBoneIndexType& TargetParentIndex, const FBoneIndexType& TargetBoneIndex) -> FTransform
 		{
-			const FQuat TargetParentRefRotation = TargetParentIndex != FBoneIndexType(INDEX_NONE) ? InRefPoseMeshSpaceRotations[TargetParentIndex] : FQuat::Identity;
-			const FQuat SourceParentRefRotation = SourceParentIndex != FBoneIndexType(INDEX_NONE) ? InRefPoseMeshSpaceRotations[SourceParentIndex] : FQuat::Identity;
+			const FQuat TargetParentRefRotation = TargetParentIndex != INVALID_BONE_INDEX ? InRefPoseMeshSpaceRotations[TargetParentIndex] : FQuat::Identity;
+			const FQuat SourceParentRefRotation = SourceParentIndex != INVALID_BONE_INDEX ? InRefPoseMeshSpaceRotations[SourceParentIndex] : FQuat::Identity;
 
 			// Mirror the translation component: Rotate the translation into the space of the mirror plane, mirror across the plane, and rotate into the space of its new parent.
 
@@ -303,11 +303,11 @@ namespace UE::UAF
 			const FBoneIndexType RootLODBoneIndex =  InMeshBoneIndexToMirroredMeshBoneIndexMap[RootMeshBoneIndex];
 			const FBoneIndexType MirrorRootMeshBoneIndex = InMeshBoneIndexToMirroredMeshBoneIndexMap[RootMeshBoneIndex];
 
-			if (MirrorRootMeshBoneIndex != FBoneIndexType(INDEX_NONE) || RootLODBoneIndex != FBoneIndexType(INDEX_NONE))
+			if (MirrorRootMeshBoneIndex != INVALID_BONE_INDEX && RootLODBoneIndex != INVALID_BONE_INDEX)
 			{
 				const FBoneIndexType MirroredRootLODBoneIndex = MeshBoneIndexToLODBoneIndexMap[MirrorRootMeshBoneIndex];
 
-				if (MirroredRootLODBoneIndex == FBoneIndexType(INDEX_NONE))
+				if (MirroredRootLODBoneIndex == INVALID_BONE_INDEX)
 				{
 					UE_LOGFMT(LogAnimation, Error, "UAF::MirrorPose - Failed to find LOD Bone index ({0}) for Mesh Bone Index ({1}) for a mirrored root bone. This is invalid.", MirroredRootLODBoneIndex, MirrorRootMeshBoneIndex);
 					return;
@@ -316,13 +316,13 @@ namespace UE::UAF
 				const FBoneIndexType TargetParentLODBoneIndex = LODBoneIndexToParentLODBoneIndexMap[RootMeshBoneIndex];
 				const FBoneIndexType SourceParentLODBoneIndex = LODBoneIndexToParentLODBoneIndexMap[MirroredRootLODBoneIndex];
 
-				if (TargetParentLODBoneIndex != FBoneIndexType(INDEX_NONE))
+				if (TargetParentLODBoneIndex != INVALID_BONE_INDEX)
 				{
 					UE_LOGFMT(LogAnimation, Error, "UAF::MirrorPose - Found parent bone index ({0}) for root bone index ({1}). This is invalid.", TargetParentLODBoneIndex, RootMeshBoneIndex);
 					return;
 				}
 
-				if (SourceParentLODBoneIndex != FBoneIndexType(INDEX_NONE))
+				if (SourceParentLODBoneIndex != INVALID_BONE_INDEX)
 				{
 					UE_LOGFMT(LogAnimation, Error, "UAF::MirrorPose - Found parent bone index ({0}) for mirrored root bone index ({1}). This is invalid.", TargetParentLODBoneIndex, RootMeshBoneIndex);
 					return;
@@ -340,8 +340,8 @@ namespace UE::UAF
 		for (FBoneIndexType LODBoneIndex = 1; LODBoneIndex < SourceLODBoneNum; ++LODBoneIndex)
 		{
 			// Skip invalid mesh bone index (should never happen).
-			const FBoneIndexType MeshBoneIndex = LODBoneIndex != FBoneIndexType(INDEX_NONE) ? LODBoneIndexToMeshBoneIndexMap[LODBoneIndex] : FBoneIndexType(INDEX_NONE);
-			if (MeshBoneIndex == FBoneIndexType(INDEX_NONE))
+			const FBoneIndexType MeshBoneIndex = LODBoneIndex != INVALID_BONE_INDEX ? LODBoneIndexToMeshBoneIndexMap[LODBoneIndex] : INVALID_BONE_INDEX;
+			if (MeshBoneIndex == INVALID_BONE_INDEX)
 			{
 				continue;
 			}
@@ -350,7 +350,7 @@ namespace UE::UAF
 			const FBoneIndexType MirroredMeshBoneIndex = InMeshBoneIndexToMirroredMeshBoneIndexMap[MeshBoneIndex];
 
 			// Skip invalid mirrors.
-			const bool bIsMirrorInvalid = MirroredMeshBoneIndex == FBoneIndexType(INDEX_NONE);
+			const bool bIsMirrorInvalid = MirroredMeshBoneIndex == INVALID_BONE_INDEX;
 			if (bIsMirrorInvalid)
 			{
 				continue;	
@@ -358,7 +358,7 @@ namespace UE::UAF
 			
 			const FBoneIndexType MirroredLODBoneIndex = MeshBoneIndexToLODBoneIndexMap[MirroredMeshBoneIndex];
 			const FBoneIndexType ParentLODBoneIndex = LODBoneIndexToParentLODBoneIndexMap[LODBoneIndex];
-			const FBoneIndexType ParentMeshBoneIndex = ParentLODBoneIndex != FBoneIndexType(INDEX_NONE) ? LODBoneIndexToMeshBoneIndexMap[ParentLODBoneIndex] : FBoneIndexType(INDEX_NONE);
+			const FBoneIndexType ParentMeshBoneIndex = ParentLODBoneIndex != INVALID_BONE_INDEX ? LODBoneIndexToMeshBoneIndexMap[ParentLODBoneIndex] : INVALID_BONE_INDEX;
 			
 			// Self-mirror (mirror in place relative to the same parent).
 			const bool bIsMirroredBoneMappedToSelf = LODBoneIndex == MirroredLODBoneIndex;

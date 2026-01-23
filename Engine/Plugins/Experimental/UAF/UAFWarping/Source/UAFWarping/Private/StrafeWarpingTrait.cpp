@@ -115,7 +115,7 @@ namespace UE::UAF
 			}
 			else
 			{
-				OutSpineBoneData[i].LODBoneIndex = INDEX_NONE;
+				OutSpineBoneData[i].LODBoneIndex = INVALID_BONE_INDEX;
 			}
 		}
 
@@ -462,7 +462,7 @@ void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>&
 				{
 					const FStrafeWarpFootData& FootData = SharedData->FootData[ArrayIndex];
 					FBoneIndexType LegTipIndex = Pose.FindLODBoneIndexFromBoneName(FootData.LegTip);
-					if (LegTipIndex == INDEX_NONE)
+					if (LegTipIndex == INVALID_BONE_INDEX)
 					{
 						continue;
 					}
@@ -484,7 +484,7 @@ void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>&
 						FBoneIndexType LegMidIndex = Pose.FindLODBoneIndexFromBoneName(FootData.LegMid);
 
 						// Validate data
-						if (LegRootIndex == INDEX_NONE || LegMidIndex == INDEX_NONE)
+						if (LegRootIndex == INVALID_BONE_INDEX || LegMidIndex == INVALID_BONE_INDEX)
 						{
 							continue;
 						}
@@ -561,11 +561,11 @@ void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>&
 
 					FBoneIndexType IKTargetIndex = Pose.FindLODBoneIndexFromBoneName(FootData.IKTargetBone);
 
-					if (IKTargetIndex != INDEX_NONE)
+					if (IKTargetIndex != INVALID_BONE_INDEX)
 					{
 						// Set IK target to equal leg tip in component space
 						FBoneIndexType IKTargetParent = Pose.GetLODBoneParentIndex(IKTargetIndex);		// Usually the root bone but we can make it work for any parent
-						if (IKTargetParent != INDEX_NONE)
+						if (IKTargetParent != INVALID_BONE_INDEX)
 						{
 							FTransform IKTargetCS = FootTargetTransform;
 							FTransform IKTargetParentCS = ComponentSpaceTransforms[IKTargetParent];
@@ -624,7 +624,7 @@ void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>&
 		for (int32 ArrayIndex = NumSpineBones - 1; ArrayIndex >= 0; ArrayIndex--)
 		{
 			const FStrafeWarpingTrait::FSpineBoneData& BoneData = SpineBoneDataArray[ArrayIndex];
-			if (BoneData.LODBoneIndex == INDEX_NONE || BoneData.Weight == 0.0f)
+			if (BoneData.LODBoneIndex == INVALID_BONE_INDEX || BoneData.Weight == 0.0f)
 			{
 				continue;
 			}

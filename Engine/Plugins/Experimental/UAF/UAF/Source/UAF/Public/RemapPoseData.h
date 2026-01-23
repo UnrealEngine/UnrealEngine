@@ -14,8 +14,8 @@ struct FRemappedBone
 {
 	GENERATED_BODY()
 
-	FBoneIndexType SourceBoneIndex = INDEX_NONE;
-	FBoneIndexType TargetBoneIndex = INDEX_NONE;
+	FBoneIndexType SourceBoneIndex = INVALID_BONE_INDEX;
+	FBoneIndexType TargetBoneIndex = INVALID_BONE_INDEX;
 };
 
 USTRUCT()
