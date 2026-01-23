@@ -130,7 +130,7 @@
 /** Affects BasePassPixelShader.usf so must relaunch editor to recompile shaders. */
 static TAutoConsoleVariable<int32> CVarEarlyZPassOnlyMaterialMasking(
 	TEXT("r.EarlyZPassOnlyMaterialMasking"),
-	0,
+	1,
 	TEXT("Whether to compute materials' mask opacity only in early Z pass. Changing this setting requires restarting the editor.\n")
 	TEXT("Note: Needs r.EarlyZPass == 2 && r.EarlyZPassMovable == 1"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
