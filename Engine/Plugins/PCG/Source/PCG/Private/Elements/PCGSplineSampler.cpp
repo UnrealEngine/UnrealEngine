@@ -483,6 +483,8 @@ namespace PCGSplineSamplerHelpers
 				OutResult.Distance = DistanceToCurrentSegment + DistanceAlongSegment;
 			}
 
+			const double ScaleFactor = 0.5 * SegmentStep / (FMath::IsNearlyZero(OutTransform.GetScale3D().X) ? UE_DOUBLE_SMALL_NUMBER : OutTransform.GetScale3D().X);
+
 			if (SubpointIndex == 0)
 			{
 				const FVector::FReal PreviousSegmentLength = LineData->GetSegmentLength(PreviousSegmentIndex);
@@ -490,19 +492,19 @@ namespace PCGSplineSamplerHelpers
 
 				if ((PreviousSegmentEndTransform.GetLocation() - OutTransform.GetLocation()).Length() <= KINDA_SMALL_NUMBER)
 				{
-					OutBox.Min.X *= 0.5 * PreviousSegmentLength / (PreviousSegmentEndTransform.GetScale3D().X * (SubdivisionsPerSegment + 1));
+					OutBox.Min.X *= 0.5 * PreviousSegmentLength / ((FMath::IsNearlyZero(PreviousSegmentEndTransform.GetScale3D().X) ? UE_DOUBLE_SMALL_NUMBER : PreviousSegmentEndTransform.GetScale3D().X) * (SubdivisionsPerSegment + 1));
 				}
 				else
 				{
-					OutBox.Min.X *= 0.5 * SegmentStep / OutTransform.GetScale3D().X;
+					OutBox.Min.X *= 0.5 * SegmentStep / ScaleFactor;
 				}
 			}
 			else
 			{
-				OutBox.Min.X *= 0.5 * SegmentStep / OutTransform.GetScale3D().X;
+				OutBox.Min.X *= 0.5 * SegmentStep / ScaleFactor;
 			}
 
-			OutBox.Max.X *= 0.5 * SegmentStep / OutTransform.GetScale3D().X;
+			OutBox.Max.X *= 0.5 * SegmentStep / ScaleFactor;
 
 			++SubpointIndex;
 			if (SubpointIndex > SubdivisionsPerSegment || bLastKeyPoint)
@@ -601,8 +603,9 @@ namespace PCGSplineSamplerHelpers
 			OutResult.InputKey = LineData->GetInputKeyAtDistance(CurrentSegmentIndex, OffsetDistance);
 
 			// Set min/max to half of extent
-			OutBox.Min.X *= 0.5 * DistanceIncrement / OutTransform.GetScale3D().X;
-			OutBox.Max.X *= 0.5 * DistanceIncrement / OutTransform.GetScale3D().X;
+			const double ScaleFactor = 0.5 * DistanceIncrement / (FMath::IsNearlyZero(OutTransform.GetScale3D().X) ? UE_DOUBLE_SMALL_NUMBER : OutTransform.GetScale3D().X);
+			OutBox.Min.X *= ScaleFactor;
+			OutBox.Max.X *= ScaleFactor;
 
 			if (bComputeCurvature)
 			{
