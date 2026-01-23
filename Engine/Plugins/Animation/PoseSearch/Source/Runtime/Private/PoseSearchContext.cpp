@@ -906,7 +906,7 @@ void FSearchContext::UpdateContinuingPoseValues()
 	}
 	else
 	{
-		ContinuingPoseValues = TStackAlignedArray<float>();
+		ContinuingPoseValues = {};
 	}
 }
 
