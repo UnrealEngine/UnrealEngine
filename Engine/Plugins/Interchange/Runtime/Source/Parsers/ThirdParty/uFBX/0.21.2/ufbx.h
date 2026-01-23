@@ -1438,6 +1438,7 @@ struct ufbx_light {
 	// Type of the light and shape parameters
 	ufbx_light_type type;
 	ufbx_light_decay decay;
+	ufbx_real decay_start;
 	ufbx_light_area_shape area_shape;
 	ufbx_real inner_angle;
 	ufbx_real outer_angle;

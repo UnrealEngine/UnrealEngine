@@ -5356,6 +5356,7 @@ static const char ufbxi_CurrentTextureBlendMode[] = "CurrentTextureBlendMode";
 static const char ufbxi_CurrentTimeMarker[] = "CurrentTimeMarker";
 static const char ufbxi_CustomFrameRate[] = "CustomFrameRate";
 static const char ufbxi_DecayType[] = "DecayType";
+static const char ufbxi_DecayStart[] = "DecayStart";
 static const char ufbxi_DefaultCamera[] = "DefaultCamera";
 static const char ufbxi_Default[] = "Default";
 static const char ufbxi_Definitions[] = "Definitions";
@@ -5657,6 +5658,7 @@ static const ufbx_string ufbxi_strings[] = {
 	{ ufbxi_CurrentTimeMarker, 17 },
 	{ ufbxi_CustomFrameRate, 15 },
 	{ ufbxi_DecayType, 9 },
+	{ ufbxi_DecayStart, 10 },
 	{ ufbxi_Default, 7 },
 	{ ufbxi_DefaultCamera, 13 },
 	{ ufbxi_Definitions, 11 },
@@ -22934,7 +22936,7 @@ ufbxi_noinline static void ufbxi_update_node(ufbx_node *node, const ufbx_transfo
 	node->visible = ufbxi_find_int(&node->props, ufbxi_Visibility, 1) != 0;
 }
 
-ufbxi_noinline static void ufbxi_update_light(ufbx_light *light)
+ufbxi_noinline static void ufbxi_update_light(ufbx_scene* scene, ufbx_light *light)
 {
 	// NOTE: FBX seems to store intensities 100x of what's specified in at least
 	// Maya and Blender, should there be a quirks mode to not do this for specific
@@ -22944,6 +22946,9 @@ ufbxi_noinline static void ufbxi_update_light(ufbx_light *light)
 	light->color = ufbxi_find_vec3(&light->props, ufbxi_Color, 1.0f, 1.0f, 1.0f);
 	light->type = (ufbx_light_type)ufbxi_find_enum(&light->props, ufbxi_LightType, 0, UFBX_LIGHT_VOLUME);
 	light->decay = (ufbx_light_decay)ufbxi_find_enum(&light->props, ufbxi_DecayType, UFBX_LIGHT_DECAY_NONE, UFBX_LIGHT_DECAY_CUBIC);
+	light->decay_start = ufbxi_find_real(&light->props, ufbxi_DecayStart, 0.0f);
+	light->decay_start *= scene->metadata.geometry_scale;
+
 	light->area_shape = (ufbx_light_area_shape)ufbxi_find_enum(&light->props, ufbxi_AreaLightShape, 0, UFBX_LIGHT_AREA_SHAPE_SPHERE);
 	light->inner_angle = ufbxi_find_real(&light->props, ufbxi_HotSpot, 0.0f);
 	light->inner_angle = ufbxi_find_real(&light->props, ufbxi_InnerAngle, light->inner_angle);
@@ -23703,7 +23708,7 @@ ufbxi_noinline static void ufbxi_update_scene(ufbx_scene *scene, bool initial, c
 	}
 
 	ufbxi_for_ptr_list(ufbx_light, p_light, scene->lights) {
-		ufbxi_update_light(*p_light);
+		ufbxi_update_light(scene, *p_light);
 	}
 
 	ufbxi_for_ptr_list(ufbx_camera, p_camera, scene->cameras) {

@@ -429,9 +429,11 @@ namespace UE::Interchange::Private
 
 					if (UInterchangeLightNode* InterchangeLightNode = Cast<UInterchangeLightNode>(BaseLightNode))
 					{
-						InterchangeLightNode->SetCustomAttenuationRadius(FBXSDK_FLOAT_MAX);
-						// #ufbx_todo: doesn't seem to have attenuation radius, only decay type 
-						// ufbx_light_decay DecayType = Light.decay;
+						float CustomAttenuationRadius = Light.decay == UFBX_LIGHT_DECAY_NONE ? FBXSDK_FLOAT_MAX : Light.decay_start;
+						if (CustomAttenuationRadius > 0)
+						{
+							InterchangeLightNode->SetCustomAttenuationRadius(CustomAttenuationRadius);
+						}
 					}
 
 					if (Light.type == UFBX_LIGHT_SPOT )
