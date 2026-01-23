@@ -437,11 +437,6 @@ void UStateTree::PostLoad()
 {
 	Super::PostLoad();
 
-	if (GlobalParameters)
-	{
-		GlobalParameters->ConditionalPostLoad();
-	}
-
 	for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); ++NodeIndex)
 	{
 		FStructView NodeView = Nodes[NodeIndex];
