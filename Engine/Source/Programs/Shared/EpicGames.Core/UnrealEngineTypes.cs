@@ -1253,6 +1253,11 @@ namespace EpicGames.Core
 		AllowSelfReference = 0x1000000000000000,
 
 		/// <summary>
+		/// Use to force native UCLASS properties to be included in the PostConstructLink chain in a derived Blueprint class, regardless of whether it differs from the native class constructor-initialized value
+		/// </summary>
+		ForcePostConstructLink = 0x2000000000000000,
+
+		/// <summary>
 		/// All Native Access Specifier flags
 		/// </summary>
 		NativeAccessSpecifiers = NativeAccessSpecifierPublic | NativeAccessSpecifierProtected | NativeAccessSpecifierPrivate,

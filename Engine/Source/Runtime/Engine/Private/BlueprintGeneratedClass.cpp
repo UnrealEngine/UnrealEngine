@@ -203,9 +203,10 @@ namespace UE::Runtime::Engine::Private
 			const UClass* OwnerClass = Property.GetOwnerClass();
 			const bool bIsConfigProperty = Property.HasAnyPropertyFlags(CPF_Config) && !(OwnerClass && OwnerClass->HasAnyClassFlags(CLASS_PerObjectConfig));
 			const bool bIsTransientProperty = Property.HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient | CPF_NonPIEDuplicateTransient);
+			const bool bIsForcePostConstructLink = Property.HasAnyPropertyFlags(CPF_ForcePostConstructLink);
 
-			// Skip config properties as they're already in the PostConstructLink chain. Also skip transient properties if they contain a reference to an instanced subobjects (as those should not be initialized from defaults).
-			if (!bIsConfigProperty && (!bIsTransientProperty || !Property.ContainsInstancedObjectProperty()))
+			// Skip config and forced post construct link properties as they're already in the PostConstructLink chain. Also skip transient properties if they contain a reference to an instanced subobjects (as those should not be initialized from defaults).
+			if (!bIsConfigProperty && !bIsForcePostConstructLink &&(!bIsTransientProperty || !Property.ContainsInstancedObjectProperty()))
 			{
 				return true;
 			}
