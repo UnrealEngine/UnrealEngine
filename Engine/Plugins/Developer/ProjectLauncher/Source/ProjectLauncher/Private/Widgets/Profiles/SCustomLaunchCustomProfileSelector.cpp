@@ -96,6 +96,7 @@ void SCustomLaunchCustomProfileSelector::Construct(const FArguments& InArgs, con
 	Model->GetProfileManager()->OnProfileRemoved().AddSP(this, &SCustomLaunchCustomProfileSelector::OnCustomProfileRemoved);
 
 	Model->OnProfileSelected().AddSP(this, &SCustomLaunchCustomProfileSelector::OnProfileSelected);
+	OnProfileSelected(Model->GetSelectedProfile(), nullptr);
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 

@@ -31,6 +31,8 @@ namespace ProjectLauncher
 	const FText ProjectLauncherText = LOCTEXT("ProjectLauncherTitle", "Project Launcher");
 	bool bUseClassicView = false;
 
+	const TCHAR* LastProfileKey = TEXT("LastProfileId");
+
 	namespace CmdLineType
 	{
 		const TCHAR* Launch = TEXT("Launch");
@@ -80,7 +82,15 @@ namespace ProjectLauncher
 		DefaultBasicLaunchProfile = CreateBasicLaunchProfile();
 		DefaultCustomLaunchProfile = CreateCustomProfile(TEXT("DefaultCustomProfile"));
 
-
+		FString LastProfileId;
+		if (GConfig->GetString(GetConfigSection(), LastProfileKey, LastProfileId, GetConfigIni()))
+		{
+			ILauncherProfilePtr LastProfile = ProfileManager->GetProfile(FGuid(LastProfileId));
+			if (LastProfile.IsValid())
+			{
+				SelectProfile(LastProfile);
+			}
+		}
 	}
 
 
@@ -123,6 +133,8 @@ namespace ProjectLauncher
 				{
 					EnsureValidBuildTarget(SelectedProfile.ToSharedRef(), BuildCookRun);
 				}
+
+				GConfig->SetString(GetConfigSection(), LastProfileKey, *LexToString(SelectedProfile->GetId()), GetConfigIni());
 			}
 
 			ProfileSelectedDelegate.Broadcast(SelectedProfile, PreviousProfile);

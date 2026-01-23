@@ -28,9 +28,16 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PlatformInfo.h"
+#include "Misc/ConfigCacheIni.h"
 
 
 #define LOCTEXT_NAMESPACE "SCustomLaunchProfilesPanel"
+
+namespace
+{
+	const TCHAR* WasEditorOpenKey = TEXT("WasEditorOpen");
+	bool bIsEditorOpen = false;
+}
 
 
 SCustomLaunchProfilesPanel::SCustomLaunchProfilesPanel()
@@ -110,15 +117,24 @@ void SCustomLaunchProfilesPanel::Construct(const FArguments& InArgs, const TShar
 	];
 
 	// hide profile editor by default
-	SetProfileEditorVisible(false);
+	bIsEditorOpen = GConfig->GetBoolOrDefault(Model->GetConfigSection(), WasEditorOpenKey, false, Model->GetConfigIni());
+	SetProfileEditorVisible(bIsEditorOpen);
 
 
 	Model->OnProfileSelected().AddSP(this, &SCustomLaunchProfilesPanel::OnProfileSelected);
 
-	// wait one tick then select the Basic Launch profile. this should give enough time for the host device proxy to be created
+	// wait one tick then select the last used profile or in case it's missing the Basic Launch Profile. this should give enough time for the host device proxy to be created
 	ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]()
 	{
-		Model->SelectProfile(Model->GetBasicLaunchProfile());
+		ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
+		if (!SelectedProfile.IsValid())
+		{
+			Model->SelectProfile(Model->GetBasicLaunchProfile());
+		}
+		else
+		{
+			PropertyEditor->SetProfile(SelectedProfile);
+		}
 	});
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -900,6 +916,12 @@ void SCustomLaunchProfilesPanel::SetProfileEditorVisible( bool bVisible )
 	
 		ProfileEditorSplitter->SlotAt(0).SetResizable(bVisible);
 		ProfileEditorSplitter->SlotAt(1).SetResizable(bVisible);
+
+		if (bIsEditorOpen != bVisible)
+		{
+			bIsEditorOpen = bVisible;
+			GConfig->SetBool(Model->GetConfigSection(), WasEditorOpenKey, bIsEditorOpen, Model->GetConfigIni());
+		}
 	}
 }
 
