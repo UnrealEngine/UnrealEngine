@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
-#include "AutoRTFM/Defines.h"
 #include "Context.h"
 #include "ExternAPI.h"
 #include "Transaction.h"

@@ -175,9 +175,6 @@ inline constexpr T Log2(T Value)
 
 }  // namespace AutoRTFM
 
-#define AUTORTFM_LIKELY(x) __builtin_expect(!!(x), 1)
-#define AUTORTFM_UNLIKELY(x) __builtin_expect(!!(x), 0)
-
 #define AUTORTFM_REQUIRE_SEMICOLON static_assert(true)
 
 #define AUTORTFM_REPORT_ERROR(Format, ...) \

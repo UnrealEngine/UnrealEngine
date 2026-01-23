@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFM/Defines.h"
 #include "AutoRTFM/ReportHazard.h"
 #include "Context.h"
 #include "HitSet.h"

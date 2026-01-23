@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFM/Defines.h"
 #include "AutoRTFM/Task.h"
 #include "CallNest.h"
 #include "IntrusivePool.h"

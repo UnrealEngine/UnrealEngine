@@ -129,6 +129,12 @@
 // Evaluates to true iff the AutoRTFM sanitizer is enabled.
 #define AUTORTFM_SANITIZER (__has_feature(autortfm_sanitizer))
 
+// Provides a hint to the compiler that the expression is likely to be true
+#define AUTORTFM_LIKELY(x) __builtin_expect(!!(x), 1)
+
+// Provides a hint to the compiler that the expression is unlikely to be true
+#define AUTORTFM_UNLIKELY(x) __builtin_expect(!!(x), 0)
+
 #if AUTORTFM_SANITIZER
 #define AUTORTFM_SANITIZER_ONLY(...) __VA_ARGS__
 #else
@@ -157,6 +163,8 @@
 #define AUTORTFM_MODE_OF_CALL(EXPR_OR_TYPE) autortfm_mode_disable
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE
 #define AUTORTFM_SANITIZER (false)
+#define AUTORTFM_LIKELY(x) (!!(x))
+#define AUTORTFM_UNLIKELY(x) (!!(x))
 
 #endif
 
