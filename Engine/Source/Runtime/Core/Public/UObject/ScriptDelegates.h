@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Concepts/CompleteType.h"
+#include "Concepts/Const.h"
+#include "Concepts/Reference.h"
 #include "Concepts/Scalar.h"
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -269,7 +271,7 @@ namespace UE::Core::Private
 	};
 
 	template <typename T>
-		requires UE::CScalar<std::remove_reference_t<T>>
+		requires (!UE::CReference<T> || UE::CConst<std::remove_reference_t<T>>) && UE::CScalar<std::remove_reference_t<T>>
 	struct TDelegateCallTraits<T>
 	{
 		using Type = std::remove_cv_t<std::remove_reference_t<T>>;

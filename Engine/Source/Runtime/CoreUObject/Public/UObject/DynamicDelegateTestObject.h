@@ -41,6 +41,19 @@ DECLARE_DYNAMIC_DELEGATE_RetVal_FourParams (FString, FTestDynamicDelegateRetStr4
 DECLARE_DYNAMIC_DELEGATE_RetVal_FiveParams (FString, FTestDynamicDelegateRetStr5, int, Int, FString, Str, const UDynamicDelegateTestObject*, Ptr, FName, Name, bool, bBool);
 DECLARE_DYNAMIC_DELEGATE_RetVal_SixParams  (FString, FTestDynamicDelegateRetStr6, int, Int, FString, Str, const UDynamicDelegateTestObject*, Ptr, FName, Name, bool, bBool, TWeakObjectPtr<UDynamicDelegateTestObject>, WeakPtr);
 
+DECLARE_DYNAMIC_DELEGATE_OneParam   (FTestDynamicDelegateOut1, int&, Int);
+DECLARE_DYNAMIC_DELEGATE_TwoParams  (FTestDynamicDelegateOut2, int&, Int, FString&, Str);
+DECLARE_DYNAMIC_DELEGATE_ThreeParams(FTestDynamicDelegateOut3, int&, Int, FString&, Str, FName&, Name);
+DECLARE_DYNAMIC_DELEGATE_FourParams (FTestDynamicDelegateOut4, int&, Int, FString&, Str, FName&, Name, bool&, bBool);
+DECLARE_DYNAMIC_DELEGATE_FiveParams (FTestDynamicDelegateOut5, int&, Int, FString&, Str, FName&, Name, bool&, bBool, TWeakObjectPtr<UDynamicDelegateTestObject>&, WeakPtr);
+
+// Pointer out params aren't currently supported
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam   (FTestDynamicMulticastDelegateOut1, int&, Int);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams  (FTestDynamicMulticastDelegateOut2, int&, Int, FString&, Str);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FTestDynamicMulticastDelegateOut3, int&, Int, FString&, Str, FName&, Name);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams (FTestDynamicMulticastDelegateOut4, int&, Int, FString&, Str, FName&, Name, bool&, bBool);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams (FTestDynamicMulticastDelegateOut5, int&, Int, FString&, Str, FName&, Name, bool&, bBool, TWeakObjectPtr<UDynamicDelegateTestObject>&, WeakPtr);
+
 UCLASS()
 class UDynamicDelegateTestObject : public UObject
 {
@@ -96,6 +109,20 @@ public:
 	UFUNCTION() FString ConstFuncRetStr4(int Int, FString Str, const UDynamicDelegateTestObject* Ptr, FName Name) const;
 	UFUNCTION() FString ConstFuncRetStr5(int Int, FString Str, const UDynamicDelegateTestObject* Ptr, FName Name, bool bBool) const;
 	UFUNCTION() FString ConstFuncRetStr6(int Int, FString Str, const UDynamicDelegateTestObject* Ptr, FName Name, bool bBool, TWeakObjectPtr<UDynamicDelegateTestObject> WeakPtr) const;
+
+	// Pointer out params aren't currently supported
+	UFUNCTION() void FuncOut1(int& Int);
+	UFUNCTION() void FuncOut2(int& Int, FString& Str);
+	UFUNCTION() void FuncOut3(int& Int, FString& Str, FName& Name);
+	UFUNCTION() void FuncOut4(int& Int, FString& Str, FName& Name, bool& bBool);
+	UFUNCTION() void FuncOut5(int& Int, FString& Str, FName& Name, bool& bBool, TWeakObjectPtr<UDynamicDelegateTestObject>& WeakPtr);
+
+	// Pointer out params aren't currently supported
+	UFUNCTION() void ConstFuncOut1(int& Int) const;
+	UFUNCTION() void ConstFuncOut2(int& Int, FString& Str) const;
+	UFUNCTION() void ConstFuncOut3(int& Int, FString& Str, FName& Name) const;
+	UFUNCTION() void ConstFuncOut4(int& Int, FString& Str, FName& Name, bool& bBool) const;
+	UFUNCTION() void ConstFuncOut5(int& Int, FString& Str, FName& Name, bool& bBool, TWeakObjectPtr<UDynamicDelegateTestObject>& WeakPtr) const;
 
 	void RunTests();
 };
