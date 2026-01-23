@@ -38,7 +38,10 @@ void FCacheDataService::UpdateLastValidationForFiles(const FString& InCLId, cons
 
 	for(const FSCFileRef& File : InFiles)
 	{
-		FValidationRecord& ValidationRecord = Data.LastFileValidations.FindOrAdd(File->GetFilename()).LastValidationDateTimes.FindOrAdd(InValidatorId);
+		FString Filename = File->GetFilename();
+		FPaths::NormalizeFilename(Filename);
+
+		FValidationRecord& ValidationRecord = Data.LastFileValidations.FindOrAdd(Filename).LastValidationDateTimes.FindOrAdd(InValidatorId);
 		ValidationRecord.ValidatorConfig = InValidatorConfig;
 		ValidationRecord.LastValidationSuccess = InNewTimestamp;
 	}
