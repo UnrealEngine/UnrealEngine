@@ -6,6 +6,17 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+enum class ERenderCommandCategory : uint8
+{
+	EnterTick, // Only allowed to execute when entering a tick from previous tick. Typically creating resources
+	LoopTick,  // Allowed to be executed multiple times if rendering is looping the same tick
+	LeaveTick, // Only allowed to be executed when leaving a tick to a new one. Typically releasing resources
+
+	Unknown,   // Unknown category. Will not work with state stream path. ALWAYS LAST
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FRenderCommandTag
 {
 public:
@@ -24,15 +35,22 @@ public:
 		return SpecId;
 	}
 
+	ERenderCommandCategory GetCategory() const
+	{
+		return Category;
+	}
+
 protected:
-	FRenderCommandTag(const TCHAR* InName, TStatId InStatId)
+	FRenderCommandTag(const TCHAR* InName, TStatId InStatId, ERenderCommandCategory InCategory)
 		: Name(InName)
 		, StatId(InStatId)
+		, Category(InCategory)
 	{}
 
 private:
 	const TCHAR* Name;
 	TStatId StatId;
+	ERenderCommandCategory Category;
 	mutable uint32 SpecId;
 };
 
@@ -79,17 +97,17 @@ public:
 			}
 		};
 		static FThreadSafeStaticStat<FStatData> Stat;
-		static TRenderCommandTag Tag(TSTR::TStr(), Stat.GetStatId());
+		static TRenderCommandTag Tag(Stat.GetStatId());
 #else
-		static TRenderCommandTag Tag(TSTR::TStr(), TStatId());
+		static TRenderCommandTag Tag({});
 #endif
 
 		return Tag;
 	}
 
 private:
-	TRenderCommandTag(const TCHAR* InName, TStatId InStatId)
-		: FRenderCommandTag(InName, InStatId)
+	TRenderCommandTag(TStatId InStatId)
+		: FRenderCommandTag(TSTR::TStr(), InStatId, TSTR::GetCategory())
 	{}
 };
 
@@ -102,32 +120,33 @@ class TRenderCommandTagNoMarker : public FRenderCommandTag
 public:
 	static const TRenderCommandTagNoMarker& Get()
 	{
-		static TRenderCommandTagNoMarker Tag(TSTR::TStr(), TStatId());
+		static TRenderCommandTagNoMarker Tag;
 		return Tag;
 	}
 
 private:
-	TRenderCommandTagNoMarker(const TCHAR* InName, TStatId InStatId)
-		: FRenderCommandTag(InName, TStatId())
+	TRenderCommandTagNoMarker()
+		: FRenderCommandTag(TSTR::TStr(), TStatId(), TSTR::GetCategory())
 	{
 	}
 };
 
-
 /** Declares a new render command tag type from a name. */
-#define DECLARE_RENDER_COMMAND_TAG(Type, Name) \
+#define DECLARE_RENDER_COMMAND_TAG(Type, Name, ...) \
 	struct UE_JOIN(TSTR_, Name, __LINE__) \
 	{  \
 		static const char* CStr() { return #Name; } \
 		static const TCHAR* TStr() { return TEXT(#Name); } \
+		static constexpr ERenderCommandCategory GetCategory() { return __VA_OPT__(ERenderCommandCategory::__VA_ARGS__;) ERenderCommandCategory::Unknown; } \
 	}; \
 	using Type = TRenderCommandTag<UE_JOIN(TSTR_, Name, __LINE__)>;
 
-#define DECLARE_RENDER_COMMAND_TAG_NOMARKER(Type, Name) \
+#define DECLARE_RENDER_COMMAND_TAG_NOMARKER(Type, Name, ...) \
 	struct UE_JOIN(TSTR_, Name, __LINE__) \
 	{  \
 		static const char* CStr() { return #Name; } \
 		static const TCHAR* TStr() { return TEXT(#Name); } \
+		static constexpr ERenderCommandCategory GetCategory() { return __VA_OPT__(ERenderCommandCategory::__VA_ARGS__;) ERenderCommandCategory::Unknown; } \
 	}; \
 	using Type = TRenderCommandTagNoMarker<UE_JOIN(TSTR_, Name, __LINE__)>;
 

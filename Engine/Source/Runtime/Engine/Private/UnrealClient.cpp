@@ -1555,7 +1555,7 @@ bool FViewport::TakeHighResScreenShot()
 static void HighResScreenshotBeginFrame(FDummyViewport* DummyViewport)
 {
 	GFrameCounter++;
-	ENQUEUE_RENDER_COMMAND(BeginFrameCommand)(
+	ENQUEUE_RENDER_COMMAND(BeginFrameCommand, LoopTick)(
 		[DummyViewport, CurrentFrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
 	{
 		GFrameCounterRenderThread = CurrentFrameCounter;
@@ -1570,7 +1570,7 @@ static void HighResScreenshotBeginFrame(FDummyViewport* DummyViewport)
 
 static void HighResScreenshotEndFrame(FDummyViewport* DummyViewport)
 {
-	ENQUEUE_RENDER_COMMAND(EndFrameCommand)(
+	ENQUEUE_RENDER_COMMAND(EndFrameCommand, LoopTick)(
 		[DummyViewport](FRHICommandListImmediate& RHICmdList)
 	{
 		if (DummyViewport)
@@ -1768,7 +1768,7 @@ FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const
 void FViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
 {
 	FViewport* Viewport = this;
-	ENQUEUE_RENDER_COMMAND(BeginDrawingCommand)(
+	ENQUEUE_RENDER_COMMAND(BeginDrawingCommand, LoopTick)(
 		[Viewport](FRHICommandListImmediate& RHICmdList)
 		{
 			Viewport->BeginRenderFrame(RHICmdList);
@@ -1779,7 +1779,7 @@ void FViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
 void FViewport::EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent)
 {
 	FEndDrawingCommandParams Params = { this, (uint32)bLockToVsync, (uint32)GInputLatencyTimer.GameThreadTrigger, (uint32)(PresentAndStopMovieDelay > 0 ? 0 : bShouldPresent) };
-	ENQUEUE_RENDER_COMMAND(EndDrawingCommand)(
+	ENQUEUE_RENDER_COMMAND(EndDrawingCommand, LoopTick)(
 		[Params](FRHICommandListImmediate& RHICmdList)
 		{
 			ViewportEndDrawing(RHICmdList, Params);

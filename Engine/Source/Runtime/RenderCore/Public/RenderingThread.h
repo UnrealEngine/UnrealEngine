@@ -1082,12 +1082,12 @@ public:
  *  Alternative implementations accept either a reference or pointer to an FRenderCommandPipe instance to schedule on an async
  *  pipe, if enabled.
  */
-#define ENQUEUE_RENDER_COMMAND(Type) \
-	DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, Type, __LINE__), Type) \
+#define ENQUEUE_RENDER_COMMAND(Type, ...) \
+	DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, Type, __LINE__), Type, __VA_ARGS__) \
 	FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, Type, __LINE__)>
 
-#define ENQUEUE_RENDER_COMMAND_NOMARKER(Type) \
-	DECLARE_RENDER_COMMAND_TAG_NOMARKER(UE_JOIN(FRenderCommandTag_, Type, __LINE__), Type) \
+#define ENQUEUE_RENDER_COMMAND_NOMARKER(Type, ...) \
+	DECLARE_RENDER_COMMAND_TAG_NOMARKER(UE_JOIN(FRenderCommandTag_, Type, __LINE__), Type, __VA_ARGS__) \
 	FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, Type, __LINE__)>
 
 ////////////////////////////////////

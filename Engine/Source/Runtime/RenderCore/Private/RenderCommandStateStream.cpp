@@ -18,6 +18,7 @@
 class FRenderCommandStateStream;
 FRenderCommandStateStream* g_renderCommandStateStream;
 
+constexpr uint32 RenderCommandCategoryCount = uint32(ERenderCommandCategory::Unknown) + 1;
 
 class FRenderCommandStateStream : public IStateStream
 {
@@ -59,28 +60,45 @@ public:
 
 #if UE_RENDER_COMMAND_DEBUG_DRAW
 		uint32 X = 500;
-		uint32 Y = 100;
 
-		DebugLine.Reset();
-
-		FScopeLock Lock(&RenderCommandsLock);
-		DebugLine.Appendf(TEXT("Num RenderCommands = %d"), RenderCommands.Num());
-		Renderer.DrawText(X, Y, *DebugLine, FColor::Blue);
-		Y += 20;
-
-		for (auto& Pair : RenderCommands)
+		static const TCHAR* Categories[] = 
 		{
-			if (Y == 1000)
+			TEXT("EnterTick"),
+			TEXT("LoopTick"),
+			TEXT("LeaveTick"),
+			TEXT("Unknown"),
+		};
+		static_assert(UE_ARRAY_COUNT(Categories) == RenderCommandCategoryCount);
+
+		for (uint32 I=0; I!=4; ++I)
+		{
+			uint32 Y = 100;
+			FScopeLock Lock(&RenderCommandsLock[I]);
+			uint32 Num = RenderCommands[I].Num();
+			if (!Num)
 			{
-				Y = 100;
-				X += 300;
+				continue;
 			}
 			DebugLine.Reset();
-			DebugLine.Appendf(TEXT("%s, %d"), *Pair.Key, Pair.Value);
-			Renderer.DrawText(X, Y, *DebugLine, FColor::Orange);
+			DebugLine.Appendf(TEXT("%s RenderCommands = %d"), Categories[I], Num);
+			Renderer.DrawText(X, Y, *DebugLine, FColor::Blue);
 			Y += 20;
+
+			for (auto& Pair : RenderCommands[I])
+			{
+				if (Y == 1000)
+				{
+					Y = 100;
+					X += 300;
+				}
+				DebugLine.Reset();
+				DebugLine.Appendf(TEXT("%s, %d"), *Pair.Key, Pair.Value);
+				Renderer.DrawText(X, Y, *DebugLine, FColor::Orange);
+				Y += 20;
+			}
+			RenderCommands[I].Empty();
+			X += 300;
 		}
-		RenderCommands.Empty();
 #endif
 	}
 
@@ -115,8 +133,8 @@ public:
 			//check(g_renderCommandStateStream->ActiveDefaultLaneId != DefaultLaneId);
 
 #if UE_RENDER_COMMAND_DEBUG_DRAW
-			FScopeLock Lock(&RenderCommandsLock);
-			++RenderCommands.FindOrAdd(Tag.GetName(), 0);
+			FScopeLock Lock(&RenderCommandsLock[(uint32)Tag.GetCategory()]);
+			++RenderCommands[(uint32)Tag.GetCategory()].FindOrAdd(Tag.GetName(), 0);
 #endif
 
 			// These should be added to current tick of RenderCommandStateStream
@@ -138,8 +156,8 @@ public:
 
 	uint32 ActiveDefaultLaneId = DefaultLaneId;
 
-	FCriticalSection RenderCommandsLock;
-	TMap<FString,uint32> RenderCommands;
+	FCriticalSection RenderCommandsLock[RenderCommandCategoryCount];
+	TMap<FString,uint32> RenderCommands[RenderCommandCategoryCount];
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

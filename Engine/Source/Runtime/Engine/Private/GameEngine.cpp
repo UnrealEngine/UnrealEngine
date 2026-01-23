@@ -2140,7 +2140,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		GameAudioDeviceManager->UpdateActiveAudioDevices(bIsAnyNonPreviewWorldUnpaused);
 	}
 
-	ENQUEUE_RENDER_COMMAND(TickPoolElements)([](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(TickPoolElements, LoopTick)([](FRHICommandListImmediate& RHICmdList)
 	{			
 		GRenderTargetPool.TickPoolElements();
 		FRDGBuilder::TickPoolElements();
