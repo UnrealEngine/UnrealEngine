@@ -77,12 +77,12 @@ uint32 FChooserProvider::GetTimelineIndex(uint64 InObjectId)
 	}
 }
 
-void  FChooserProvider::AppendChooserEvaluation(uint64 InChooserId, uint64 InObjectId, TArrayView<const int32> InSelectedIndices, double InRecordingTime)
+void  FChooserProvider::AppendChooserEvaluation(uint64 InChooserId, uint64 InObjectId, int32 InSelectedIndex, double InRecordingTime)
 {
 	Session.WriteAccessCheck();
 
 	TSharedPtr<TraceServices::TPointTimeline<FChooserEvaluationData>> Timeline = ChooserEvaluationTimelines[GetTimelineIndex(InObjectId)];
-	Timeline->AppendEvent(InRecordingTime, { InChooserId, TArray<int32>(InSelectedIndices) });
+	Timeline->AppendEvent(InRecordingTime, { InChooserId, InSelectedIndex });
 }
 
 

@@ -14,7 +14,7 @@ namespace TraceServices { class IAnalysisSession; }
 struct FChooserEvaluationData
 {
 	uint64 ChooserId;
-	TArray<int32> SelectedIndices;
+	int32 SelectedIndex;
 };
 
 struct FChooserValueData
@@ -41,7 +41,7 @@ public:
 
 
 
-	void AppendChooserEvaluation(uint64 InObjectId, uint64 InChooser, TArrayView<const int32> InSelectedIndices, double InRecordingTime);
+	void AppendChooserEvaluation(uint64 InObjectId, uint64 InChooser, int32 InResultId, double InRecordingTime);
 
 	void AppendChooserValue(uint64 InChooserId, uint64 InObjectId, double InRecordingTime, const FName& Key, TArrayView<const uint8> SerializedValue)
     {

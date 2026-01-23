@@ -97,17 +97,6 @@ public:
 	static UE_API void AddChooserStructInput(UPARAM(Ref) FChooserEvaluationContext& Context, int32 Value);
 	
 	DECLARE_FUNCTION(execAddChooserStructInput);
-
-	/**
-	* Add a Struct with output to a ChooserEvaluation context
-	*
-	* @param Context			(in) A struct reference to the chooser evaluation context
-	* @param Object				(in) The Object to add
-	*/
-	UFUNCTION(BlueprintCallable, CustomThunk, meta = (BlueprintThreadSafe, BlueprintInternalUseOnly = "true", CustomStructureParam = "Value"))
-	static UE_API void AddChooserStructInputOutput(UPARAM(Ref) FChooserEvaluationContext& Context, int32 Value);
-	
-	DECLARE_FUNCTION(execAddChooserStructInputOutput);
 	
 	/**
 	* Get a Struct to a ChooserEvaluation context
@@ -119,17 +108,6 @@ public:
 	static UE_API void GetChooserStructOutput(UPARAM(Ref) FChooserEvaluationContext& Context, int Index, int32& Value);
     	
 	DECLARE_FUNCTION(execGetChooserStructOutput);
-
-	/**
-	* Get a Struct to a ChooserEvaluation context
-	*
-	* @param Context			(in) A struct reference to the chooser evaluation context
-	* @param Object				(in) The Object to add
-	*/
-	UFUNCTION(BlueprintPure, CustomThunk, meta = (BlueprintThreadSafe, BlueprintInternalUseOnly = "true", ArrayParm = "Value"))
-	static UE_API void GetChooserStructOutputArray(UPARAM(Ref) FChooserEvaluationContext& Context, int Index, TArray<int32>& Value);
-		
-	DECLARE_FUNCTION(execGetChooserStructOutputArray);
 
 	/**
 	* Create an EvaluateChooser struct

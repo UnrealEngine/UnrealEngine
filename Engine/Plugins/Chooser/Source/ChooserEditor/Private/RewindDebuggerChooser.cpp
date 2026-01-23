@@ -70,7 +70,7 @@ void FRewindDebuggerChooser::Update(float DeltaTime, IRewindDebugger* RewindDebu
 					{
 						if (RootChooser->GetDebugTargetName() == DebugName)
 						{
-							Chooser->SetDebugSelectedRows(ChooserEvaluationData.SelectedIndices);
+							Chooser->SetDebugSelectedRow(ChooserEvaluationData.SelectedIndex);
 							Chooser->SetDebugTestValuesValid(true);
 
 							ChooserProvider->ReadChooserValueTimeline(OwnerId, [StartTime, EndTime, Chooser, &ChooserEvaluationData](const FChooserProvider::ChooserValueTimeline& ValueTimeline)

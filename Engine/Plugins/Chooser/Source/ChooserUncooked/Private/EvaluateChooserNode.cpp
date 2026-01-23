@@ -451,19 +451,13 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 
 					if (StructContext.Direction == EContextObjectDirection::Write || StructContext.Direction == EContextObjectDirection::ReadWrite)
 					{
-						const bool bArrayOutput = StructOutputMode == EEvaluateChooserStructOutputMode::Default && Mode == EEvaluateChooserMode::AllResults;
 						if (UEdGraphPin* Pin = FindPin(StructContext.Struct.GetFName(), EGPD_Output))
 						{
 							Pin->PinType.PinSubCategoryObject = StructContext.Struct;
-							Pin->PinType.ContainerType = bArrayOutput ? EPinContainerType::Array : EPinContainerType::None;
 						}
 						else
 						{
-							UEdGraphNode::FCreatePinParams PinParams;
-							PinParams.ContainerType = bArrayOutput ? EPinContainerType::Array : EPinContainerType::None;
-							PinParams.ValueTerminalType.TerminalCategory = UEdGraphSchema_K2::PC_Struct;
-							
-							CreatePin(EGPD_Output, PinParams.ValueTerminalType.TerminalCategory, StructContext.Struct, StructContext.Struct.GetFName(), PinParams);
+							CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Struct, StructContext.Struct, StructContext.Struct.GetFName(), StructContextPinCreationParams);
 						}
 					}
 
@@ -550,22 +544,13 @@ FText UK2Node_EvaluateChooser2::GetPinDisplayName(const UEdGraphPin* Pin) const
 	return FText::FromName(Pin->PinName);
 }
 
-void UK2Node_EvaluateChooser2::PostPlacedNewNode()
-{
-	// Class default value (Single Struct output mode) is there to not break existing content.
-	// for new nodes, set the default to match the object output mode
-	StructOutputMode = EEvaluateChooserStructOutputMode::Default;
-}
-
 void UK2Node_EvaluateChooser2::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
-	FString PropertyName = PropertyChangedEvent.Property->GetName();
-	
-	if (PropertyName == "Chooser")
+	if (PropertyChangedEvent.Property->GetName() == "Chooser")
 	{
 		ChooserChanged();
 	}
-	if (PropertyName == "Mode" || PropertyName == "StructOutputMode" || PropertyName == "bReturnSoftObjectReference")
+	if (PropertyChangedEvent.Property->GetName() == "Mode" || PropertyChangedEvent.Property->GetName() == "bReturnSoftObjectReference")
 	{
 		ReconstructNode();
 	}
@@ -575,23 +560,11 @@ void UK2Node_EvaluateChooser2::PostEditChangeProperty(struct FPropertyChangedEve
 void UK2Node_EvaluateChooser2::PostLoad()
 {
 	Super::PostLoad();
-
-	bShowModeSetting = false;
 	
 	if (Chooser)
 	{
 		Chooser->OnOutputObjectTypeChanged.AddUObject(this, &UK2Node_EvaluateChooser2::ResultTypeChanged);
 		Chooser->OnContextClassChanged.AddUObject(this, &UK2Node::ReconstructNode);
-		
-		if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
-		{
-			bShowModeSetting = true;
-		}
-		else
-		{
-			// NoPrimaryResult tables only set the output to their first result anyway
-			Mode = EEvaluateChooserMode::FirstResult;
-		}
 	}
 
 	CurrentCallbackChooser = Chooser;
@@ -678,8 +651,6 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 		CompilerContext.MessageLog.NotifyIntermediateObjectCreation(SelfNode, this);
 		SelfNode->AllocateDefaultPins();
 		UEdGraphPin* SelfPin = SelfNode->FindPin(TEXT("self"));
-
-		int OutputStructArrayIndex = 0;
 		
 		if (Chooser)
 		{
@@ -729,16 +700,7 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 						{
 							UK2Node_CallFunction* AddStructFunction = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
 							CompilerContext.MessageLog.NotifyIntermediateObjectCreation(AddStructFunction, this);
-							
-							if (StructContext.Direction == EContextObjectDirection::Read || Mode == EEvaluateChooserMode::FirstResult || StructOutputMode == EEvaluateChooserStructOutputMode::SingleOutputStruct)
-							{
-								AddStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, AddChooserStructInput)));
-							}
-							else
-							{
-								AddStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, AddChooserStructInputOutput)));
-							}
-							
+							AddStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, AddChooserStructInput)));
 							AddStructFunction->AllocateDefaultPins();
 							ContextStructPin->MakeLinkTo(AddStructFunction->FindPin(FName("Context")));
 
@@ -784,20 +746,9 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 										// set up struct output pin
 										UK2Node_CallFunction* GetStructFunction = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
 										CompilerContext.MessageLog.NotifyIntermediateObjectCreation(GetStructFunction, this);
-										
-										if (Mode == EEvaluateChooserMode::FirstResult || StructOutputMode == EEvaluateChooserStructOutputMode::SingleOutputStruct)
-										{
-											GetStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, GetChooserStructOutput)));
-											GetStructFunction->AllocateDefaultPins();
-											GetStructFunction->FindPin(FName("Index"))->DefaultValue = FString::FromInt(ContextDataIndex);
-										}
-										else
-										{
-											GetStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, GetChooserStructOutputArray)));
-											GetStructFunction->AllocateDefaultPins();
-											GetStructFunction->FindPin(FName("Index"))->DefaultValue = FString::FromInt(OutputStructArrayIndex);
-											OutputStructArrayIndex ++;
-										}
+										GetStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, GetChooserStructOutput)));
+										GetStructFunction->AllocateDefaultPins();
+										GetStructFunction->FindPin(FName("Index"))->DefaultValue = FString::FromInt(ContextDataIndex);
 										
 										ContextStructPin->MakeLinkTo(GetStructFunction->FindPin(FName("Context")));
 										UEdGraphPin* ValuePin = GetStructFunction->FindPin(FName("Value"));

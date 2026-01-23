@@ -664,14 +664,20 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 		Algo::Sort(*IndicesOut);
 	}
 	
+	bool bSetOutputs = false;
+	
 	// of the rows that passed all column filters, iterate through them calling the callback until it returns Stop
 	for (FChooserIndexArray::FIndexData& SelectedIndexData : *IndicesOut)
 	{
 		if (ResultsArray->IsValidIndex(SelectedIndexData.Index))
 		{
-			// Set output columns before calling child
-			/// this changes previous behavior, but enables both: child table output columns to override parent table output columns, and capturing multiple output struct values in mult-output mode
+			const FObjectChooserBase& SelectedResult = (*ResultsArray)[SelectedIndexData.Index].Get<FObjectChooserBase>();
+			FObjectChooserBase::EIteratorStatus Status = SelectedResult.ChooseMulti(Context, Callback);
+			if (Status != FObjectChooserBase::EIteratorStatus::Continue)
 			{
+				bSetOutputs = true;
+				// trigger all output columns
+			
 				ScratchAreaStart = 0;
 				for (const FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
 				{
@@ -692,34 +698,41 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 				}
 				check(ScratchAreaStart == TotalScratchAreaSize);
 
+				#if WITH_EDITOR
+				if (Context.DebuggingInfo.bCurrentDebugTarget)
+				{
+					Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
+				}
+				#endif
+				TRACE_CHOOSER_EVALUATION(Chooser, Context, SelectedIndexData.Index);
 			}
-			
-			
-			const FObjectChooserBase& SelectedResult = (*ResultsArray)[SelectedIndexData.Index].Get<FObjectChooserBase>();
-			FObjectChooserBase::EIteratorStatus Status = SelectedResult.ChooseMulti(Context, Callback);
-			
 			if (Status == FObjectChooserBase::EIteratorStatus::Stop)
 			{
 				DeinitializeScratchAreas();
-				TRACE_CHOOSER_EVALUATION(Chooser, Context, SelectedIndexData.Index);
-#if WITH_EDITOR
-				Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
-#endif
 				return FObjectChooserBase::EIteratorStatus::Stop;
 			}
 		}
 	}
 
-	// if no rows passed output fallback result
-	if (IndicesOut->Num() == 0)
+	// if no rows passed, or the ones which passed contained nested choosers which failed,
+	// then return the FallbackResult and output the FallbackValue from each output column
+	if (!bSetOutputs)
 	{
-
+		#if WITH_EDITOR
+		if (Context.DebuggingInfo.bCurrentDebugTarget)
+		{
+			Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
+		}
+		#endif
+		TRACE_CHOOSER_EVALUATION(Chooser, Context, ChooserColumn_SpecialIndex_Fallback);
+	
 		if (Chooser->FallbackResult.IsValid())
 		{
 			const FObjectChooserBase& SelectedResult = Chooser->FallbackResult.Get<FObjectChooserBase>();
 			FObjectChooserBase::EIteratorStatus Status = SelectedResult.ChooseMulti(Context, Callback);
 			if (Status != FObjectChooserBase::EIteratorStatus::Continue)
 			{
+				bSetOutputs = true;
 				// trigger all output columns to set their default output value
 				ScratchAreaStart = 0;
 				for (const FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
@@ -736,41 +749,15 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 			if (Status == FObjectChooserBase::EIteratorStatus::Stop)
 			{
 				DeinitializeScratchAreas();
-				TRACE_CHOOSER_EVALUATION(Chooser, Context, ChooserColumn_SpecialIndex_Fallback);
-#if WITH_EDITOR
-				Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
-#endif
 				return FObjectChooserBase::EIteratorStatus::Stop;
 			}
 		}
 	}
 
-#if WITH_EDITOR
-	if (Context.DebuggingInfo.bCurrentDebugTarget)
-	{
-		TArray<int32> SelectedIndices;
-		SelectedIndices.Reserve(FMath::Max(IndicesOut->Num(), 1u));
-		if (IndicesOut->Num() == 0)
-		{
-			SelectedIndices.Add(ChooserColumn_SpecialIndex_Fallback);
-		}
-		else
-		{
-			for(const FChooserIndexArray::FIndexData& IndexEntry : *IndicesOut)
-			{
-				SelectedIndices.Add(IndexEntry.Index);		
-			}
-		}
-		
-		Chooser->SetDebugSelectedRows(SelectedIndices);
-	}
-#endif
-			
-	TRACE_CHOOSER_EVALUATION(Chooser, Context, *IndicesOut);
-
 	DeinitializeScratchAreas();
 
-	return FObjectChooserBase::EIteratorStatus::Continue;
+	// If this is a nested chooser make sure the parent also sets the output values from the row that contained this chooser
+	return bSetOutputs ? FObjectChooserBase::EIteratorStatus::ContinueWithOutputs : FObjectChooserBase::EIteratorStatus::Continue;
 }
 
 FObjectChooserBase::EIteratorStatus UChooserTable::IterateChooser(const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback)

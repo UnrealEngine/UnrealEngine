@@ -48,22 +48,6 @@ struct FChooserEvaluationInputObject
 	TObjectPtr<UObject> Object;
 };
 
-
-// special context entry for mult-struct output keeps copies of a context struct for each returned result object
-USTRUCT()
-struct FChooserEvaluationOutputArray
-{
-	GENERATED_BODY()
-	FChooserEvaluationOutputArray() {}
-	FChooserEvaluationOutputArray(uint32 InSourceParamIndex)
-	{
-		SourceParamIndex = InSourceParamIndex;	
-	}
-
-	TArray<FInstancedStruct> OutputValues;
-	uint32 SourceParamIndex = 0;
-};
-
 USTRUCT(BlueprintType)
 struct FChooserEvaluationContext
 {
@@ -115,10 +99,7 @@ struct FChooserEvaluationContext
 	TArray<FStructView, TInlineAllocator<4>> Params;
 
 	// storage for Object Params, call AddObjectParam to allocate one FChooserEvaluationInputObject in this array and then add a StructView of it to the Params array
-	TArray<FChooserEvaluationInputObject, TFixedAllocator<2>> ObjectParams;
-	
-	// storage for output struct data in multi-output mode
-	TArray<FChooserEvaluationOutputArray, TFixedAllocator<2>> OutputArrays;
+	TArray<FChooserEvaluationInputObject, TFixedAllocator<4>> ObjectParams;
 
 	FRandomStream* RandomStream = nullptr;
 };
@@ -131,12 +112,7 @@ struct FObjectChooserBase
 public:
 	virtual ~FObjectChooserBase() = default;
 
-	enum class EIteratorStatus
-	{
-		Continue,
-		ContinueWithOutputs,
-		Stop
-	};
+	enum class EIteratorStatus { Continue, ContinueWithOutputs, Stop };
 
 	DECLARE_DELEGATE_RetVal_OneParam( EIteratorStatus, FObjectChooserIteratorCallback, UObject*);
 	DECLARE_DELEGATE_RetVal_OneParam( EIteratorStatus, FObjectChooserSoftObjectIteratorCallback, const TSoftObjectPtr<UObject>&);

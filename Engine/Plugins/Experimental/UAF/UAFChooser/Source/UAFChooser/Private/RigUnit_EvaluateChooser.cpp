@@ -130,7 +130,7 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 						int Index = ArrayHelper.AddValue();
 						TObjectPtr<UObject>* Result = (TObjectPtr<UObject>*)ArrayHelper.GetElementPtr(Index);
 						*Result = InResult;
-						return FObjectChooserBase::EIteratorStatus::Continue;
+						return Index == 0 ? FObjectChooserBase::EIteratorStatus::ContinueWithOutputs : FObjectChooserBase::EIteratorStatus::Continue;
 					}
 				}
 				return FObjectChooserBase::EIteratorStatus::Continue;
