@@ -309,19 +309,25 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 	}
 	else if (TargetMaterial->GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 	{
+		static FName TBasePassPSFNoLightMapPolicyName = TEXT("TBasePassPSFNoLightMapPolicy");
+		static FName TBasePassPSFNoLightMapPolicySkylightName = TEXT("TBasePassPSFNoLightMapPolicySkylight");
+
+		const bool bTranslucent = IsTranslucentBlendMode(TargetMaterial);
 		if (TargetMaterial->GetShadingModels().IsUnlit())
 		{
-			//unlit materials are never lightmapped
-			static FName TBasePassPSFNoLightMapPolicyName = TEXT("TBasePassPSFNoLightMapPolicySkylight");
 			ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
-				.Add(FRepresentativeShaderInfo(ERepresentativeShader::StationarySurface, TBasePassPSFNoLightMapPolicyName, TEXT("Base pass shader without light map")));
+				.Add(FRepresentativeShaderInfo(
+						ERepresentativeShader::StationarySurface, 
+						bTranslucent ? TBasePassPSFNoLightMapPolicySkylightName : TBasePassPSFNoLightMapPolicyName, 
+						bTranslucent ? TBasePassPSFNoLightMapPolicySkylightName.ToString() : TBasePassPSFNoLightMapPolicyName.ToString()));
 		}
 		else
 		{
-			//also show a dynamically lit shader
-			static FName TBasePassPSFNoLightMapPolicyName = TEXT("TBasePassPSFNoLightMapPolicySkylight");
 			ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
-				.Add(FRepresentativeShaderInfo(ERepresentativeShader::DynamicallyLitObject, TBasePassPSFNoLightMapPolicyName, TEXT("Base pass shader with skylight")));
+				.Add(FRepresentativeShaderInfo(
+						ERepresentativeShader::DynamicallyLitObject, 
+						bTranslucent ? TBasePassPSFNoLightMapPolicySkylightName : TBasePassPSFNoLightMapPolicyName, 
+						bTranslucent ? TBasePassPSFNoLightMapPolicySkylightName.ToString() : TBasePassPSFNoLightMapPolicyName.ToString()));
 
 			if (IsStaticLightingAllowed())
 			{
