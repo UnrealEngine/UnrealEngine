@@ -190,7 +190,9 @@ protected:
 	virtual void OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState);
 	
 	/** Distance after which a drag is considered such */
-	float ClickDistanceThreshold = 1.0f;
+	float ClickDistanceThreshold = 2.0f;
+	
+	bool HasMovedEnoughForDrag() const;
 	
 	/** Cached cursor position */
 	FVector2D MouseDownPosition;

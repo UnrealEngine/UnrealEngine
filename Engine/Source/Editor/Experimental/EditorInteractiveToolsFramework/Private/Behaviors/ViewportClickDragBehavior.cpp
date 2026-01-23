@@ -4,6 +4,15 @@
 
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
+namespace UE::Editor::ViewportInteractions
+{
+	TAutoConsoleVariable<float> DragThresholdOverride(
+		TEXT("Editor.ViewportInteractions.DragThresholdOverride"),
+		-1.0f,
+		TEXT("Set to a >= 0 value to override all drag threshold values.")
+	);
+}
+
 void UViewportClickDragBehavior::Initialize(IViewportClickDragBehaviorTarget* InTarget)
 {
 	check(InTarget != nullptr);
@@ -22,12 +31,9 @@ FInputCapturePriority UViewportClickDragBehavior::GetPriority()
 {
 	FInputCapturePriority BasePriority = DefaultPriority;
 	
-	if (const float* TraveledDistance = MouseTraveledDistance.GetPtrOrNull())
+	if (HasMovedEnoughForDrag())
 	{
-		if (*TraveledDistance > ClickDistanceThreshold)
-		{
-			BasePriority = DragConfirmedPriority;
-		}
+		BasePriority = DragConfirmedPriority;
 	}
 	
 	return BasePriority.MakeHigher(ActiveBindingComplexity);
@@ -75,6 +81,7 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 	if (!HitResult.bHit)
 	{
 		MouseTraveledDistance = TOptional<float>();
+		ActiveBindingComplexity = 0;
 		return FInputCaptureRequest::Ignore();
 	}
 	
@@ -110,26 +117,21 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 	
 	if (GetBindingComplexity(EInputStage::Continue, InputState) <= 0)
 	{
-		OnDragEndInternal(InputState, CaptureData);
+		if (bDragging)
+		{
+			OnDragEndInternal(InputState, CaptureData);
+			bDragging = false;
+		}
 		MouseTraveledDistance = TOptional<float>();
-		bDragging = false;
 		return FInputCaptureUpdate::End();
 	}
 	
 	MouseTraveledDistance = static_cast<float>(FVector2D::Distance(MousePosition, MouseDownPosition));
 
-	if (!bDragging)
+	if (!bDragging && HasMovedEnoughForDrag())
 	{
-		if (const float* TraveledDistance = MouseTraveledDistance.GetPtrOrNull())
-		{
-			if (*TraveledDistance > ClickDistanceThreshold)
-			{
-				OnDragStartInternal(InputState);
-
-				// Do not start drag until ClickDistanceThreshold has been reached
-				bDragging = true;
-			}
-		}
+		bDragging = true;
+		OnDragStartInternal(InputState);
 	}
 
 	if (bDragging)
@@ -143,6 +145,7 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 void UViewportClickDragBehavior::ForceEndCapture(const FInputCaptureData& CaptureData)
 {
 	MouseTraveledDistance = TOptional<float>();
+	ActiveBindingComplexity = 0;
 
 	if (bDragging)
 	{
@@ -333,4 +336,20 @@ void UViewportClickDragBehavior::OnDragEndInternal(const FInputDeviceState& Inpu
 void UViewportClickDragBehavior::OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState)
 {
 	Target->OnStateUpdated(InInputDeviceState);
+}
+
+bool UViewportClickDragBehavior::HasMovedEnoughForDrag() const
+{
+	if (const float* TraveledDistance = MouseTraveledDistance.GetPtrOrNull())
+	{
+		const float Override = UE::Editor::ViewportInteractions::DragThresholdOverride.GetValueOnAnyThread();
+		const float EffectiveThreshold = Override >= 0.0f ? Override : ClickDistanceThreshold;
+	
+		if (*TraveledDistance > EffectiveThreshold)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
