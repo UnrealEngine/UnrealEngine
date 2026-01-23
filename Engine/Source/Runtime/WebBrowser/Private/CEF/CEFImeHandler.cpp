@@ -158,7 +158,6 @@ void FCEFImeHandler::UnbindCefBrowser()
 	{
 		DestroyContext();
 	}
-	InternalCefBrowser = nullptr;
 }
 
 
@@ -204,6 +203,18 @@ void FCEFImeHandler::CEFCompositionRangeChanged(const CefRange& SelectionRange, 
 		if (TextInputMethodChangeNotifier.IsValid())
 		{
 			TextInputMethodChangeNotifier->NotifyLayoutChanged(ITextInputMethodChangeNotifier::ELayoutChangeType::Changed);
+		}
+	}
+}
+
+void FCEFImeHandler::CEFTextSelectionChanged(const CefString& SelectedText, const CefRange& SelectionRange)
+{
+	if (TextInputMethodContext.IsValid() &&
+		TextInputMethodContext->CEFTextSelectionChanged(SelectedText, SelectionRange))
+	{
+		if (TextInputMethodChangeNotifier.IsValid())
+		{
+			TextInputMethodChangeNotifier->NotifySelectionChanged();
 		}
 	}
 }

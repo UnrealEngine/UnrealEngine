@@ -228,6 +228,10 @@ public:
 		CefRefPtr<CefBrowser> Browser,
 		const CefRange& SelectionRange,
 		const CefRenderHandler::RectList& CharacterBounds) override;
+	virtual void OnTextSelectionChanged(
+		CefRefPtr<CefBrowser> Browser,
+		const CefString& SelectedText,
+		const CefRange& SelectionRange) override;
 #endif
 
 public:

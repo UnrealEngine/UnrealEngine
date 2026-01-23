@@ -54,7 +54,14 @@ public:
 	* @param CharacterBounds The bounds of each character in view coordinates.
 	*/
 	void CEFCompositionRangeChanged(const CefRange& SelectionRange, const CefRenderHandler::RectList& CharacterBounds);
-	
+
+	/**
+	 * Called when the text selection has changed for a text field in a web page, used for IME.
+	 * @param SelectedText The selected text.
+	 * @param SelectionRange The range of characters that have been selected.
+	 */
+	void CEFTextSelectionChanged(const CefString& SelectedText, const CefRange& SelectionRange);
+
 	/**
 	 * Called when a message was received from the renderer process.
 	 *

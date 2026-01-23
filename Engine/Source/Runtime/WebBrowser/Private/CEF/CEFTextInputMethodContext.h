@@ -52,6 +52,7 @@ public:
 	bool UpdateCachedGeometry(const FGeometry& AllottedGeometry);
 
 	bool CEFCompositionRangeChanged(const CefRange& SelectionRange, const CefRenderHandler::RectList& CharacterBounds);
+	bool CEFTextSelectionChanged(const CefString& SelectedText, const CefRange& SelectionRange);
 
 private:
 	void ResetComposition();
@@ -84,7 +85,6 @@ private:
 	FGeometry CachedGeometry;
 	bool bIsComposing;
 	int32 CompositionBeginIndex;
-	uint32 CompositionLength;
 
 	uint32 SelectionRangeBeginIndex;
 	uint32 SelectionRangeLength;
@@ -92,6 +92,7 @@ private:
 
 	std::vector<CefRect> CefCompositionBounds;
 
+	FString CompositionSequence;
 	FString CompositionString;
 };
 

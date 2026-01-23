@@ -3024,6 +3024,19 @@ void FCEFWebBrowserWindow::OnImeCompositionRangeChanged(
 	}
 }
 
+void FCEFWebBrowserWindow::OnTextSelectionChanged(
+	CefRefPtr<CefBrowser> Browser,
+	const CefString& SelectedText,
+	const CefRange& SelectionRange)
+{
+	if (InternalCefBrowser != nullptr && InternalCefBrowser->IsSame(Browser))
+	{
+#if !PLATFORM_LINUX
+		Ime->CEFTextSelectionChanged(SelectedText, SelectionRange);
+#endif
+	}
+}
+
 void FCEFWebBrowserWindow::UpdateDragRegions(const TArray<FWebBrowserDragRegion>& Regions)
 {
 	DragRegions = Regions;

@@ -18,7 +18,6 @@ FCEFTextInputMethodContext::FCEFTextInputMethodContext(const TSharedRef<FCEFImeH
 	: Owner(InOwner)
 	, bIsComposing(false)
 	, CompositionBeginIndex(0)
-	, CompositionLength(0)
 	, SelectionRangeBeginIndex(0)
 	, SelectionRangeLength(0)
 	, SelectionCaretPosition(ECaretPosition::Ending)
@@ -58,6 +57,25 @@ bool FCEFTextInputMethodContext::CEFCompositionRangeChanged(const CefRange& Sele
 	return false;
 }
 
+bool FCEFTextInputMethodContext::CEFTextSelectionChanged(const CefString& SelectedText, const CefRange& SelectionRange)
+{
+	// We get selection changes while composing as the caret follows the ongoing composition, these can be ignored.
+	// But any other selection change means the user clicked somewhere in the text field, and these must end any ongoing composition.
+	if (bIsComposing &&
+		(SelectionRangeBeginIndex == SelectionRange.from || SelectionRangeBeginIndex == (SelectionRange.from + CompositionString.Len())))
+	{
+		return false;
+	}
+
+	SelectionRangeBeginIndex = SelectionRange.from;
+	SelectionRangeLength = (SelectionRange.to - SelectionRange.from);
+
+	// Clicking anywhere in the textfield starts a new composition sequence
+	CompositionBeginIndex = SelectionRangeBeginIndex;
+	CompositionSequence.Empty();
+	return bIsComposing;
+}
+
 bool FCEFTextInputMethodContext::IsComposing()
 {
 	return bIsComposing;
@@ -70,85 +88,54 @@ bool FCEFTextInputMethodContext::IsReadOnly()
 
 uint32 FCEFTextInputMethodContext::GetTextLength()
 {
-	return CompositionString.Len();
+	return CompositionSequence.Len();
 }
 
 void FCEFTextInputMethodContext::GetSelectionRange(uint32& BeginIndex, uint32& Length, ECaretPosition& CaretPosition)
 {
-	BeginIndex = SelectionRangeBeginIndex;
+	BeginIndex = SelectionRangeBeginIndex - CompositionBeginIndex; // convert from textinput index to composition string index
 	Length = SelectionRangeLength;
 	CaretPosition = SelectionCaretPosition;
 }
 
 void FCEFTextInputMethodContext::SetSelectionRange(const uint32 BeginIndex, const uint32 Length, const ECaretPosition CaretPosition)
 {
-	SelectionRangeBeginIndex = BeginIndex;
+	SelectionRangeBeginIndex = BeginIndex + CompositionBeginIndex; // convert from composition string index to textinput index
 	SelectionRangeLength = Length;
 	SelectionCaretPosition = CaretPosition;
-
-	CefString Str = TCHAR_TO_WCHAR(*CompositionString);
-	std::vector<CefCompositionUnderline> underlines;
-
-	// Prevent CEF's ugly/unreadable default highlighting.
-	CefCompositionUnderline Underline;
-	{
-		Underline.range.from = 0;
-		Underline.range.to = Str.length();
-		Underline.color = 0;
-		Underline.background_color = 0;
-		Underline.thick = 0;
-		Underline.style = CEF_CUS_NONE;
-	}
-	underlines.push_back(Underline);
-	
-	Owner->InternalCefBrowser->GetHost()->ImeSetComposition(
-		Str,
-		underlines,
-		CefRange(UINT32_MAX, UINT32_MAX),
-		CefRange(SelectionRangeBeginIndex, SelectionRangeLength));
 }
 
 void FCEFTextInputMethodContext::GetTextInRange(const uint32 BeginIndex, const uint32 Length, FString& OutString)
 {
-	OutString = CompositionString.Mid(BeginIndex, Length);
+	OutString = CompositionSequence.Mid(BeginIndex, Length);
 }
 
 void FCEFTextInputMethodContext::SetTextInRange(const uint32 BeginIndex, const uint32 Length, const FString& InString)
 {
-	FString NewString;
+	FString NewCompositionSequence;
 	if (BeginIndex > 0)
 	{
-		NewString = CompositionString.Mid(0, BeginIndex);
+		NewCompositionSequence = CompositionSequence.Mid(0, BeginIndex);
 	}
 
-	NewString += InString;
+	NewCompositionSequence += InString;
 
-	if ((int32)(BeginIndex + Length) < CompositionString.Len())
+	if ((int32)(BeginIndex + Length) < CompositionSequence.Len())
 	{
-		NewString += CompositionString.Mid(BeginIndex + Length, CompositionString.Len() - (BeginIndex + Length));
+		NewCompositionSequence += CompositionSequence.Mid(BeginIndex + Length, CompositionSequence.Len() - (BeginIndex + Length));
 	}
-	CompositionString = NewString;
+	// this is the full sequence of chars typed with IME since we've clicked in the text field
+	CompositionSequence = NewCompositionSequence;
+	// this is the last char(s) that was typed with IME
+	CompositionString = InString;
 
 	CefString Str = TCHAR_TO_WCHAR(*CompositionString);
-	std::vector<CefCompositionUnderline> underlines;
 	
-	// Prevent CEF's ugly/unreadable default highlighting.
-	CefCompositionUnderline Underline;
-	{
-		Underline.range.from = 0;
-		Underline.range.to = Str.length();
-		Underline.color = 0;
-		Underline.background_color = 0;
-		Underline.thick = 0;
-		Underline.style = CEF_CUS_NONE;
-	}
-	underlines.push_back(Underline);
-
 	Owner->InternalCefBrowser->GetHost()->ImeSetComposition(
 		Str,
-		underlines,
+		{},
 		CefRange(UINT32_MAX, UINT32_MAX),
-		CefRange(0, Str.length()));
+		CefRange(0, CompositionString.Len())); // this selection range is within the composition string, not the whole text field!
 }
 
 int32 FCEFTextInputMethodContext::GetCharacterIndexFromPoint(const FVector2D& Point)
@@ -255,8 +242,6 @@ void FCEFTextInputMethodContext::BeginComposition()
 
 void FCEFTextInputMethodContext::UpdateCompositionRange(const int32 InBeginIndex, const uint32 InLength)
 {
-	CompositionBeginIndex = InBeginIndex;
-	CompositionLength = InLength;
 }
 
 void FCEFTextInputMethodContext::EndComposition()
@@ -282,11 +267,6 @@ void FCEFTextInputMethodContext::ResetComposition()
 {
 	CompositionString.Empty();
 	CefCompositionBounds.clear();
-	CompositionBeginIndex = 0;
-	CompositionLength = 0;
-
-	SelectionRangeBeginIndex = 0;
-	SelectionRangeLength = 0;
 }
 
 #endif

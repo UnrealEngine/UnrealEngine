@@ -512,6 +512,17 @@ private:
 		const CefRange& SelectionRange,
 		const CefRenderHandler::RectList& CharacterBounds);
 
+	/**
+	 * Called when the text selection has changed for a text field in a web page, used for IME.
+	 * @param Browser The CefBrowser for this window.
+	 * @param SelectedText The selected text.
+	 * @param SelectionRange The range of characters that have been selected.
+	 */
+	void OnTextSelectionChanged(
+		CefRefPtr<CefBrowser> Browser,
+		const CefString& SelectedText,
+		const CefRange& SelectionRange);
+
 	void UpdateDragRegions(const TArray<FWebBrowserDragRegion>& Regions);
 
 public:

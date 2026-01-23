@@ -421,6 +421,18 @@ void FCEFBrowserHandler::OnImeCompositionRangeChanged(
 		BrowserWindow->OnImeCompositionRangeChanged(Browser, SelectionRange, CharacterBounds);
 	}
 }
+
+void FCEFBrowserHandler::OnTextSelectionChanged(
+	CefRefPtr<CefBrowser> Browser,
+	const CefString& SelectedText,
+	const CefRange& SelectionRange)
+{
+	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->OnTextSelectionChanged(Browser, SelectedText, SelectionRange);
+	}
+}
 #endif
 
 
