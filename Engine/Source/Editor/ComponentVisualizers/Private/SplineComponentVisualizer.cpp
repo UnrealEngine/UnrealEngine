@@ -3228,8 +3228,9 @@ void FSplineComponentVisualizer::OnDeleteKey()
 		SplineComp->RemoveSplinePoint(SelectedKeyIndex, false);
 	}
 
-	// Select first key
-	ChangeSelectionState(0, false);
+	// Select the first valid key before the deleted range
+	const int32 LastKeyIndex = SelectedKeysSorted.Last();
+	ChangeSelectionState(LastKeyIndex > 1 ? LastKeyIndex - 1 : 0, false);
 	SelectionState->Modify();
 	SelectionState->ClearSelectedSegmentIndex();
 	SelectionState->ClearSelectedTangentHandle();
