@@ -857,13 +857,17 @@ void FContextImpl::StartComputationWatchdog()
 					continue;
 				}
 
+				// Every 3s, check if the current transaction has exceeded the computation time limit
+				UE::FEventCountToken StopToken = StopWatchdogEvent.PrepareWait();
+				if (!bStopRequested)
+				{
+					StopWatchdogEvent.WaitFor(StopToken, UE::FMonotonicTimeSpan::FromSeconds(3.0f));
+				}
+
 				if (bStopRequested)
 				{
 					return;
 				}
-
-				// Every 3s, check if the current transaction has exceeded the computation time limit
-				FPlatformProcess::Sleep(3.0f);
 
 				if (bVerseIsRunning && VerseHangDetection::IsComputationLimitExceeded(StartTime))
 				{
@@ -894,6 +898,7 @@ void FContextImpl::StopComputationWatchdog()
 	bStopRequested.store(true, std::memory_order_seq_cst);
 	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	WaitForVerseEvent.Notify();
+	StopWatchdogEvent.Notify();
 	if (ComputationWatchdog.IsJoinable())
 	{
 		ComputationWatchdog.Join();

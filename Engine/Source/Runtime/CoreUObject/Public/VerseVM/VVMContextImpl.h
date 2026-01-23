@@ -705,6 +705,7 @@ private:
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bVerseIsRunning = true;
 	UE::FEventCount WaitForVerseEvent;
+	UE::FEventCount StopWatchdogEvent;
 
 #if WITH_EDITORONLY_DATA
 	VWeakCellMap* CellToPackage = nullptr;
