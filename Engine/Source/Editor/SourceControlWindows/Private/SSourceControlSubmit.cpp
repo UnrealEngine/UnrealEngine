@@ -30,7 +30,6 @@
 #include "Virtualization/VirtualizationSystem.h"
 #include "Logging/MessageLog.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
-#include "Bookmarks/BookmarkScoped.h"
 #include "HAL/IConsoleManager.h"
 #include "Algo/AllOf.h"
 #include "ToolMenu.h"
@@ -756,11 +755,6 @@ void SSourceControlSubmitWidget::OnRevert()
 	}
 
 	{
-		FBookmarkScoped BookmarkScoped;
-		FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "RevertAll", "Reverting change(s)..."));
-		SlowTaskScoped.MakeDialog();
-		SlowTaskScoped.EnterProgressFrame(1.f);
-
 		bool bAnyReverted = false;
 		if (PackagesToRevert.Num() > 0)
 		{

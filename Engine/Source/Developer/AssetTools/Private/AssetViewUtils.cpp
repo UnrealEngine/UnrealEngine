@@ -2,6 +2,7 @@
 
 #include "AssetViewUtils.h"
 #include "Algo/Transform.h"
+#include "Bookmarks/BookmarkScoped.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
@@ -1938,7 +1939,15 @@ bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 		});
 
 		// Hot-reload the new packages...
-		UPackageTools::ReloadPackages(LoadedPackages);
+		if (LoadedPackages.Num() > 0)
+		{
+			FBookmarkScoped BookmarkScoped;
+			FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
+			SlowTaskScoped.MakeDialog();
+			SlowTaskScoped.EnterProgressFrame(1.f);
+
+			UPackageTools::ReloadPackages(LoadedPackages);
+		}
 
 		// Unload any deleted packages...
 		TArray<UPackage*> PackageRawPtrsToUnload;
@@ -2122,7 +2131,15 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 		}
 
 		// Hot-reload the new packages...
-		UPackageTools::ReloadPackages(LoadedPackages);
+		if (LoadedPackages.Num() > 0)
+		{
+			FBookmarkScoped BookmarkScoped;
+			FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
+			SlowTaskScoped.MakeDialog();
+			SlowTaskScoped.EnterProgressFrame(1.f);
+
+			UPackageTools::ReloadPackages(LoadedPackages);
+		}
 
 		// Unload any deleted packages...
 		TArray<UPackage*> PackageRawPtrsToUnload;

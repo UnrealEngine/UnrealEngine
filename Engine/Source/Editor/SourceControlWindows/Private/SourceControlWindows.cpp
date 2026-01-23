@@ -17,7 +17,6 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SourceControlSettings.h"
-#include "Bookmarks/BookmarkScoped.h"
 #include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SourceControlWindows)
@@ -439,11 +438,6 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		const bool bSyncNeeded = FSourceControlWindows::CanSyncLatest();
 		if (bSyncNeeded)
 		{
-			FBookmarkScoped BookmarkScoped;
-			FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "SyncLatest", "Syncing latest change(s)..."));
-			SlowTaskScoped.MakeDialog();
-			SlowTaskScoped.EnterProgressFrame(1.f);
-
 			if (!FSourceControlWindows::SyncLatest())
 			{
 				OutResultInfo.Description = LOCTEXT("SCC_Checkin_Aborted_Sync", "File check in aborted because the sync to the latest snapshot failed.");

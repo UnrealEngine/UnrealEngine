@@ -12,7 +12,6 @@
 #include "AssetViewUtils.h"
 #include "LevelEditor.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
-#include "Bookmarks/BookmarkScoped.h"
 
 #define LOCTEXT_NAMESPACE "FSceneOutlinerSCCHandler"
 
@@ -451,11 +450,6 @@ void FSceneOutlinerSCCHandler::ExecuteSCCRevert()
 
 	if (PackagesToRevert.Num() > 0)
 	{
-		FBookmarkScoped BookmarkScoped;
-		FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "RevertAll", "Reverting change(s)..."));
-		SlowTaskScoped.MakeDialog();
-		SlowTaskScoped.EnterProgressFrame(1.f);
-
 		SourceControlHelpers::RevertAndReloadPackages(PackagesToRevert, /*bRevertAll=*/false, /*bReloadWorld=*/true);
 	}
 }

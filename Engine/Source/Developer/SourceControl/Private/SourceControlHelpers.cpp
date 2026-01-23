@@ -7,6 +7,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigContext.h"
+#include "Misc/ScopedSlowTask.h"
 #include "ISourceControlOperation.h"
 #include "SourceControlOperations.h"
 #include "ISourceControlProvider.h"
@@ -27,6 +28,7 @@
 #include "PackageTools.h"
 #include "ObjectTools.h"
 #include "FileHelpers.h"
+#include "Bookmarks/BookmarkScoped.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "SourceControlHelpers"
@@ -1190,6 +1192,12 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	// Hot-reload the new packages...
 	if (LoadedPackages.Num() > 0)
 	{
+		FBookmarkScoped BookmarkScoped;
+		FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
+		SlowTaskScoped.MakeDialog();
+		SlowTaskScoped.EnterProgressFrame(1.f);
+		SlowTaskScoped.ForceRefresh();
+
 		// Split into world and non-world packages and reload them separately.
 		TArray<UPackage*> LoadedWorldPackages;
 		TArray<UPackage*> LoadedNonWorldPackages;
