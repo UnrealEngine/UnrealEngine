@@ -113,81 +113,84 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 		Validators.FindOrAdd(DisplayName).Add(Validator);
 	}
 
-	for(const TPair<FName, TArray<TWeakPtr<const FValidatorBase>>>& Pair : Validators)
-	{
-		bool bInitiallyCollapsed = false;
-		if (!(bListPreSubmitOperations && Pair.Key.IsEqual(ActiveSection)))
-		{
-			bInitiallyCollapsed = !FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(Pair.Key, false);
-		}
-
-		VBox->AddSlot()
-			.Padding(FMargin(0.f, 2.f))
-			.AutoHeight()
-			.AttachWidget
-			(
-				SNew(SExpandableArea)
-				.InitiallyCollapsed(bInitiallyCollapsed)
-				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-				.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-				.OnAreaExpansionChanged_Lambda([DisplayName = Pair.Key](bool bExpanded) { FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(DisplayName, false) = bExpanded; })
-				.BorderBackgroundColor_Lambda([&ValidatorArray = Pair.Value, &DisplayName = Pair.Key, this]
-				{
-					if (DisplayName.IsEqual(InactiveSection))
-					{
-						return FAppStyle::GetColor("ValidatorStateSuccess");
-					}
-
-					bool bRunning = false;
-					bool bValid = true;
-					for(const TWeakPtr<const FValidatorBase>& Validator : ValidatorArray)
-					{
-						bRunning |= Validator.Pin()->GetIsRunning();
-						bValid = bValid && Validator.Pin()->GetHasPassed();
-
-						if(Validator.Pin()->GetValidatorState() == EValidationStates::Failed || 
-							Validator.Pin()->GetValidatorState() == EValidationStates::Timeout)
-						{
-							return FAppStyle::GetColor("ValidatorStateFail");
-						}
-					}
-
-					if(bValid)
-					{
-						return FAppStyle::GetColor("ValidatorStateSuccess");
-					}
-
-					if(bRunning)
-					{
-						return FAppStyle::GetColor("ValidatorStateWarning");
-					}
-
-					return FAppStyle::GetColor("ValidatorStateNormal");})
-				.HeaderPadding(FMargin(4.0f, 2.0f))
-				.Padding(1.0f)
-				.AllowAnimatedTransition(true)
-				.HeaderContent()
-				[
-					SNew(STextBlock)
-					.Text_Lambda([DisplayName = Pair.Key] {return FText::FromName(DisplayName); })
-				]
-				.BodyContent()
-				[
-					SNew(SBox)
-					.Padding(2.5)
-					[
-						SAssignNew(ValidatorsListView, SListView<TWeakPtr<const FValidatorBase>>)
-							.SelectionMode(ESelectionMode::None)
-							.ListItemsSource(&Pair.Value)
-							.HeaderRow(ConstructHeadersRow(Pair.Key))
-							.OnGenerateRow(this, &SValidatorsWidget::GenerateRow)
-							.IsFocusable(false)
-					]
-				]
-			);			
-	}
+	AddValidatorSectionToWidget(VBox, ActiveSection, bListPreSubmitOperations);
+	AddValidatorSectionToWidget(VBox, InactiveSection, bListPreSubmitOperations);
 
 	return VBox;
+}
+
+void SValidatorsWidget::AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InVBox, const FName& InDisplayName, bool InbListPreSubmitOperations)
+{
+	bool bInitiallyCollapsed = false;
+	if (!(InbListPreSubmitOperations && InDisplayName.IsEqual(ActiveSection)))
+	{
+		bInitiallyCollapsed = !FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(InDisplayName, false);
+	}
+
+	InVBox->AddSlot()
+	.Padding(FMargin(0.f, 2.f))
+	.AutoHeight()
+	.AttachWidget
+	(
+		SNew(SExpandableArea)
+		.InitiallyCollapsed(bInitiallyCollapsed)
+		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
+		.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+		.OnAreaExpansionChanged_Lambda([DisplayName = InDisplayName](bool bExpanded) { FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(DisplayName, false) = bExpanded; })
+		.BorderBackgroundColor_Lambda([&ValidatorArray = Validators[InDisplayName], &DisplayName = InDisplayName, this]
+			{
+				if (DisplayName.IsEqual(InactiveSection))
+				{
+					return FAppStyle::GetColor("ValidatorStateSuccess");
+				}
+
+				bool bRunning = false;
+				bool bValid = true;
+				for (const TWeakPtr<const FValidatorBase>& Validator : ValidatorArray)
+				{
+					bRunning |= Validator.Pin()->GetIsRunning();
+					bValid = bValid && Validator.Pin()->GetHasPassed();
+
+					if (Validator.Pin()->GetValidatorState() == EValidationStates::Failed ||
+						Validator.Pin()->GetValidatorState() == EValidationStates::Timeout)
+					{
+						return FAppStyle::GetColor("ValidatorStateFail");
+					}
+				}
+
+				if (bValid)
+				{
+					return FAppStyle::GetColor("ValidatorStateSuccess");
+				}
+
+				if (bRunning)
+				{
+					return FAppStyle::GetColor("ValidatorStateWarning");
+				}
+
+				return FAppStyle::GetColor("ValidatorStateNormal"); })
+		.HeaderPadding(FMargin(4.0f, 2.0f))
+		.Padding(1.0f)
+		.AllowAnimatedTransition(true)
+		.HeaderContent()
+		[
+			SNew(STextBlock)
+				.Text_Lambda([DisplayName = InDisplayName] {return FText::FromName(DisplayName); })
+		]
+		.BodyContent()
+		[
+			SNew(SBox)
+				.Padding(2.5)
+				[
+					SAssignNew(ValidatorsListView, SListView<TWeakPtr<const FValidatorBase>>)
+						.SelectionMode(ESelectionMode::None)
+						.ListItemsSource(&Validators[InDisplayName])
+						.HeaderRow(ConstructHeadersRow(InDisplayName))
+						.OnGenerateRow(this, &SValidatorsWidget::GenerateRow)
+						.IsFocusable(false)
+				]
+		]
+	);
 }
 
 void SValidatorsWidget::RefreshValidatorView(bool bListPreSubmitOperations)
