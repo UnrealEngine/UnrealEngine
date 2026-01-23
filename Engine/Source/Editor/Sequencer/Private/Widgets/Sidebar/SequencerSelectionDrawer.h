@@ -13,6 +13,7 @@ class FText;
 class ISidebarChannelExtension;
 class SVerticalBox;
 class SWidget;
+enum class EActiveTimerReturnType : uint8;
 struct FCurveChannelSectionSidebarExtension;
 struct FKeyEditData;
 
@@ -41,7 +42,9 @@ protected:
 	void BindEvents();
 	void UnbindEvents();
 
-	void OnSequencerSelectionChanged();
+	EActiveTimerReturnType TickContentBox(const double InCurrentTime, const float InDeltaTime);
+
+	void RequestSelectionUpdate();
 	void UpdateFromSelectionNextFrame();
 
 	void BuildKeySelectionDetails(const TSharedRef<UE::Sequencer::FSequencerSelection>& InSelection, FMenuBuilder& MenuBuilder);
@@ -69,7 +72,7 @@ protected:
 
 	TArray<TSharedPtr<ISidebarChannelExtension>> ChannelExtensions;
 
-	bool bWaitingToHandleSelectionChanged = false;
+	bool bRequestSelectionUpdate = false;
 
 	FDelegateHandle ActorAddedToSequencerDelegate;
 	FDelegateHandle MovieSceneDataChangedDelegate;

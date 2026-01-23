@@ -34,4 +34,7 @@ public:
 
 	/** Constructs the content widget for a sidebar drawer. */
 	virtual TSharedRef<SWidget> CreateContentWidget() = 0;
+
+	/** Event that fires when the drawer is opened or closed. */
+	virtual void OnDrawerOpenClose(const bool bOpen) {}
 };

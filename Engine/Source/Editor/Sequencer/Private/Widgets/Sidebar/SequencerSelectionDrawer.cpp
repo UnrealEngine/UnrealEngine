@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerSelectionDrawer.h"
-#include "DetailsViewArgs.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IKeyArea.h"
 #include "ISequencerSection.h"
@@ -18,7 +17,6 @@
 #include "MVVM/ViewModels/SectionOutlinerModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
-#include "PropertyEditorModule.h"
 #include "Sequencer.h"
 #include "SequencerCommonHelpers.h"
 #include "SequencerUtilities.h"
@@ -144,7 +142,9 @@ TSharedRef<SWidget> FSequencerSelectionDrawer::CreateContentWidget()
 			]
 		];
 
-	OnSequencerSelectionChanged();
+	ContentBox->RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &FSequencerSelectionDrawer::TickContentBox));
+
+	RequestSelectionUpdate();
 
 	return OutWidget;
 }
@@ -161,7 +161,7 @@ void FSequencerSelectionDrawer::BindEvents()
 
 	ActorAddedToSequencerDelegate = Sequencer->OnActorAddedToSequencer().AddLambda([this](AActor* InActor, const FGuid InGuid)
 		{
-			OnSequencerSelectionChanged();
+			RequestSelectionUpdate();
 		});
 
 	MovieSceneDataChangedDelegate = Sequencer->OnMovieSceneDataChanged().AddLambda([this](const EMovieSceneDataChangeType InChangeType)
@@ -169,13 +169,13 @@ void FSequencerSelectionDrawer::BindEvents()
 			// Update when a channel is overriden with a curve extension
 			if (InChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemsChanged)
 			{
-				OnSequencerSelectionChanged();
+				RequestSelectionUpdate();
 			}
 		});
 
 	if (const TSharedPtr<FSequencerSelection> SequencerSelection = Private::GetSelection(*Sequencer.Get()))
 	{
-		SequencerSelection->OnChanged.AddSP(this, &FSequencerSelectionDrawer::OnSequencerSelectionChanged);
+		SequencerSelection->OnChanged.AddSP(this, &FSequencerSelectionDrawer::RequestSelectionUpdate);
 	}
 }
 
@@ -216,34 +216,24 @@ void FSequencerSelectionDrawer::ResetContent()
 	ChannelExtensions.Reset();
 }
 
-void FSequencerSelectionDrawer::OnSequencerSelectionChanged()
+EActiveTimerReturnType FSequencerSelectionDrawer::TickContentBox(const double InCurrentTime, const float InDeltaTime)
 {
-	if (!ContentBox.IsValid() || !GEditor)
+	if (ContentBox.IsValid() && bRequestSelectionUpdate)
 	{
-		return;
+		bRequestSelectionUpdate = false;
+		UpdateFromSelectionNextFrame();
 	}
 
-	if (bWaitingToHandleSelectionChanged)
-	{
-		return;
-	}
+	return EActiveTimerReturnType::Continue;
+}
 
-	bWaitingToHandleSelectionChanged = true;
-
-	const TWeakPtr<FSequencerSelectionDrawer> ThisWeak = SharedThis(this);
-	GEditor->GetTimerManager()->SetTimerForNextTick([ThisWeak]()
-		{
-			if (const TSharedPtr<FSequencerSelectionDrawer> This = ThisWeak.Pin())
-			{
-				This->UpdateFromSelectionNextFrame();
-			}
-		});
+void FSequencerSelectionDrawer::RequestSelectionUpdate()
+{
+	bRequestSelectionUpdate = true;
 }
 
 void FSequencerSelectionDrawer::UpdateFromSelectionNextFrame()
 {
-	bWaitingToHandleSelectionChanged = false;
-
 	ResetContent();
 
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();

@@ -231,7 +231,7 @@ bool SSidebar::RegisterDrawerSection(const FName InDrawerId, const TSharedPtr<IS
 		DrawerSection->BuildContent();
 	}
 
-	return false;
+	return true;
 }
 
 bool SSidebar::UnregisterDrawerSection(const FName InDrawerId, const FName InSectionId)
@@ -249,7 +249,7 @@ bool SSidebar::UnregisterDrawerSection(const FName InDrawerId, const FName InSec
 
 	Drawer->ContentSections.Remove(InSectionId);
 
-	return false;
+	return true;
 }
 
 bool SSidebar::TryOpenDrawer(const FName InDrawerId)
@@ -434,8 +434,6 @@ void SSidebar::RemoveDrawer(const TSharedRef<FSidebarDrawer>& InDrawer)
 		Drawers.RemoveAt(IndexToRemove);
 	}
 
-	InDrawer->DrawerClosedDelegate.ExecuteIfBound(DrawerId);
-
 	if (ContainerWidget.IsValid())
 	{
 		ContainerWidget->UpdateDrawerTabAppearance();
@@ -444,7 +442,9 @@ void SSidebar::RemoveDrawer(const TSharedRef<FSidebarDrawer>& InDrawer)
 
 void SSidebar::RemoveAllDrawers()
 {
-	for (const TSharedRef<FSidebarDrawer>& Drawer : Drawers)
+	// Iterate over a copy to avoid modifying the array during iteration
+	const TArray<TSharedRef<FSidebarDrawer>> DrawersCopy = Drawers;
+	for (const TSharedRef<FSidebarDrawer>& Drawer : DrawersCopy)
 	{
 		RemoveDrawer(Drawer);
 	}
