@@ -97,6 +97,7 @@ struct FMassEntityManager : public TSharedFromThis<FMassEntityManager>, public F
 {
 	friend FMassEntityQuery;
 	friend FMassDebugger;
+	friend FMassExecutionContext; // Execution context needs direct access to unsafe api.
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewArchetypeDelegate, const FMassArchetypeHandle&);
 
@@ -366,14 +367,14 @@ public:
 	/**
 	 * Assigns all entities indicated by Collections to a given archetype group.
 	 * Note that depending on their individual composition each entity can end up in a different archetype.
-	 * @paramm GroupHandle indicates the target group. Passing an invalid group handle will get logged as warning and ignored.
+	 * @param GroupHandle indicates the target group. Passing an invalid group handle will get logged as warning and ignored.
 	 */
 	UE_API void BatchGroupEntities(const UE::Mass::FArchetypeGroupHandle GroupHandle, TConstArrayView<FMassArchetypeEntityCollection> Collections);
 
 	/**
 	 * Assigns all entities indicated by InEntities to a given archetype group.
 	 * Note that depending on their individual composition each entity can end up in a different archetype.
-	 * @paramm GroupHandle indicates the target group. Passing an invalid group handle will get logged as warning and ignored.
+	 * @param GroupHandle indicates the target group. Passing an invalid group handle will get logged as warning and ignored.
 	 */
 	UE_API void BatchGroupEntities(const UE::Mass::FArchetypeGroupHandle GroupHandle, TConstArrayView<FMassEntityHandle> InEntities);
 
@@ -769,6 +770,41 @@ private:
 	{
 		static_assert(UE::Mass::CConstSharedFragment<T>, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		return ConstSharedFragmentsContainer.FindOrAdd<T>(Hash, Forward<TArgs>(InArgs)...);
+	}
+
+	/**
+	 * Creates fully built entity ready to be used by the subsystem
+	 * Does not check for synchronous execution and should only be used by processors through the execution context
+	 * This should only ever be used by FMassExecutionContext which will validate data access safety.
+	 * @param ArchetypeHandle the archetype you want this entity to be
+	 * @param SharedFragmentValues to be associated with the entity
+	 * @return FMassEntityHandle id of the newly created entity
+	 */
+	UE_API FMassEntityHandle CreateEntityAsyncUnsafe(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
+	
+	/**
+	 * Fully buils an entity with a reserved handle ready to be used by the subsystem
+	 * Does not check for synchronous execution and should only be used by processors through the execution context
+	 * This should only ever be used by FMassExecutionContext which will validate data access safety.
+	 * @param ArchetypeHandle the archetype you want this entity to be
+	 * @param ReservedEntityHandle the already reserved handle to use for the new enetity
+	 * @param SharedFragmentValues to be associated with the entity
+	 */
+	UE_API void BuildEntityAsyncUnsafe(const FMassArchetypeHandle& ArchetypeHandle, const FMassEntityHandle& ReservedEntityHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
+
+	/**
+	 * A version of CreateEntity that's creating a number of entities (Count) in one go
+	 * Unsafe version only for use in processors via ExecutionContext
+	 * Note: this does not create or return a FEntityCreationContext because it's assumed that observers are already locked by the processing phase.
+	 * @param ArchetypeHandle you want this entity to be
+	 * @param SharedFragmentValues to be associated with the entities
+	 * @param Count number of entities to create
+	 * @param InOutEntities the newly created entities are appended to given array, i.e. the pre-existing content of OutEntities won't be affected by the call
+	 */
+	UE_API void BatchCreateEntitiesAsyncUnsafe(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const int32 Count, TArray<FMassEntityHandle>& InOutEntities);
+	void BatchCreateEntitiesAsyncUnsafe(const FMassArchetypeHandle& ArchetypeHandle, const int32 Count, TArray<FMassEntityHandle>& InOutEntities)
+	{
+		BatchCreateEntitiesAsyncUnsafe(ArchetypeHandle, FMassArchetypeSharedFragmentValues(), Count, InOutEntities);
 	}
 
 public:
@@ -1179,8 +1215,9 @@ private:
 	/** Note that it's the caller's responsibility to ensure `SharedFragmentType` is a kind of FMassSharedFragment */
 	UE_API const FSharedStruct* InternalGetSharedFragmentPtr(FMassEntityHandle EntityHandle, const UScriptStruct* SharedFragmentType) const;
 
-	TSharedRef<FEntityCreationContext> InternalBatchCreateReservedEntities(const FMassArchetypeHandle& ArchetypeHandle,
-		const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FMassEntityHandle> ReservedEntities);
+	TSharedPtr<FMassEntityManager::FEntityCreationContext> InternalBatchCreateReservedEntities(const FMassArchetypeHandle& ArchetypeHandle
+		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FMassEntityHandle> ReservedEntities
+		, const bool bCreateContext);
 
 	UE::Mass::FStorageType& GetEntityStorageInterface() const
 	{

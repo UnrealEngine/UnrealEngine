@@ -26,7 +26,15 @@ bool FProcessingPhasesTestBase::SetUp()
 	{
 		PhaseManager = MakeShareable(new UE::Mass::Testing::FMassTestProcessingPhaseManager());
 
-		EntityManager->Initialize();
+		FMassEntityManagerStorageInitParams InitializationParams;
+#if WITH_MASS_CONCURRENT_RESERVE
+
+		InitializationParams.Emplace<FMassEntityManager_InitParams_Concurrent>();
+#else
+		InitializationParams.Emplace<FMassEntityManager_InitParams_SingleThreaded>();
+#endif // WITH_MASS_CONCURRENT_RESERVE
+
+		EntityManager->Initialize(InitializationParams);
 
 		if (PopulatePhasesConfig())
 		{

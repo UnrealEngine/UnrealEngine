@@ -244,6 +244,21 @@ public:
 	 */
 	UE_API void DebugEnableEntityOwnerLogging();
 
+	void AddCreatedArchetype(const FMassElementBitSet& InComposition)
+	{
+		EntityCreationRequirements.AddCreatedArchetype(InComposition);
+	}
+
+	void AddCreatedArchetype(FMassElementBitSet&& InComposition)
+	{
+		EntityCreationRequirements.AddCreatedArchetype(InComposition);
+	}
+
+	FMassEntityCreationRequirements& GetEntityCreationRequirements()
+	{
+		return EntityCreationRequirements;
+	}
+
 private:
 	/**
 	 * Incrementally sorts all ValidArchetypes to fill OrderedArchetypeIndices with the expected order of archetype processing.
@@ -282,6 +297,8 @@ private:
 	};
 	TArray<FArchetypeGroupingStep> GroupSortingSteps;
 	TArray<TArray<UE::Mass::FArchetypeGroupID>> CachedGroupIDs;
+
+	FMassEntityCreationRequirements EntityCreationRequirements;
 
 	/** 
 	 * Controls whether ParallelForEachEntityChunk created dedicated command buffer for each job. This is required 

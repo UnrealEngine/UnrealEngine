@@ -18,7 +18,16 @@ bool FExecutionTestBase::SetUp()
 {
 	EntityManager = MakeShareable(new FMassEntityManager(bMakeWorldEntityManagersOwner ? FAITestHelpers::GetWorld() : nullptr));
 	EntityManager->SetDebugName(TEXT("MassEntityTestSuite"));
-	EntityManager->Initialize();
+
+	FMassEntityManagerStorageInitParams InitializationParams;
+#if WITH_MASS_CONCURRENT_RESERVE
+
+	InitializationParams.Emplace<FMassEntityManager_InitParams_Concurrent>();
+#else
+	InitializationParams.Emplace<FMassEntityManager_InitParams_SingleThreaded>();
+#endif // WITH_MASS_CONCURRENT_RESERVE
+
+	EntityManager->Initialize(InitializationParams);
 	EntityManager->PostInitialize();
 
 	return true;
@@ -37,12 +46,13 @@ bool FEntityTestBase::SetUp()
 	FExecutionTestBase::SetUp();
 	check(EntityManager);
 
-	const UScriptStruct* FragmentTypes[] = { FTestFragment_Float::StaticStruct(), FTestFragment_Int::StaticStruct() };
+	const UScriptStruct* FragmentTypes[] = { FTestFragment_Float::StaticStruct(), FTestFragment_Int::StaticStruct(), FTestFragment_Large::StaticStruct()};
 
 	EmptyArchetype = EntityManager->CreateArchetype(MakeArrayView<const UScriptStruct*>(nullptr, 0));
 	FloatsArchetype = EntityManager->CreateArchetype(MakeArrayView(&FragmentTypes[0], 1));
 	IntsArchetype = EntityManager->CreateArchetype(MakeArrayView(&FragmentTypes[1], 1));
 	FloatsIntsArchetype = EntityManager->CreateArchetype(MakeArrayView(FragmentTypes, 2));
+	LargeArchetype = EntityManager->CreateArchetype(MakeArrayView(&FragmentTypes[2], 1));
 
 	FTestFragment_Int IntFrag;
 	IntFrag.Value = FTestFragment_Int::TestIntValue;
