@@ -19,7 +19,8 @@
 			[
                 "Win64",
                 "Mac",
-                "Linux"
+                "Linux",
+		"Android"
 			],
 			"PlatformArchitectureDenyList" :
 			[

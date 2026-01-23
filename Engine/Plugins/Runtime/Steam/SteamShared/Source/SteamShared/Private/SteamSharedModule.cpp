@@ -39,6 +39,10 @@ FString FSteamSharedModule::GetSteamModulePath() const
 	
 #elif PLATFORM_MAC
 	return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Mac/");
+
+#elif PLATFORM_ANDROID
+	return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Android/arm64-v8a/");
+
 #else
 
 	return FString();
@@ -64,7 +68,14 @@ bool FSteamSharedModule::CanLoadClientDllsOnServer() const
 
 inline FString GetSteamAppIdFilename()
 {
-	return FString::Printf(TEXT("%s%s"), FPlatformProcess::BaseDir(), STEAMAPPIDFILENAME);
+#if PLATFORM_ANDROID
+	extern FString GExternalFilePath;
+	const FString FileBaseDir = GExternalFilePath + TEXT("/../");
+#else
+	const FString FileBaseDir = FPlatformProcess::BaseDir();
+#endif
+
+	return FString::Printf(TEXT("%s%s"), *FileBaseDir, STEAMAPPIDFILENAME);
 }
 
 /**
@@ -256,11 +267,12 @@ void FSteamSharedModule::LoadSteamModules()
 		}
 	}
 	FPlatformProcess::PopDllDirectory(*RootSteamPath);
-#elif PLATFORM_MAC || (PLATFORM_LINUX && LOADING_STEAM_LIBRARIES_DYNAMICALLY)
+#elif PLATFORM_MAC || (PLATFORM_LINUX && LOADING_STEAM_LIBRARIES_DYNAMICALLY) || (PLATFORM_ANDROID && LOADING_STEAM_LIBRARIES_DYNAMICALLY)
 
 #if PLATFORM_MAC
 	FString SteamModuleFileName("libsteam_api.dylib");
 #else
+	UE_LOG(LogSteamShared, Warning, TEXT("Loading libsteam_api.so"));
 	FString SteamModuleFileName("libsteam_api.so");
 #endif // PLATFORM_MAC
 

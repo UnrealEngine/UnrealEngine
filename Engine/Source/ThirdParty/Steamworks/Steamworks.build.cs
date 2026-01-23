@@ -10,7 +10,7 @@ public class Steamworks : ModuleRules
 	public Steamworks(ReadOnlyTargetRules Target) : base(Target)
 	{
         // The current SDK version number.
-        double SteamVersionNumber = 1.61;
+        double SteamVersionNumber = 1.63;
 
         // Mark the current version of the Steam SDK
         string SteamVersion = String.Format(CultureInfo.InvariantCulture, "v{0}", SteamVersionNumber).Replace(".", "");
@@ -61,8 +61,8 @@ public class Steamworks : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			LibraryPath += "win64/";
-			
-            PublicAdditionalLibraries.Add(LibraryPath + String.Format("steam_api{0}.lib", ArchPlatformPrefix));
+
+			PublicAdditionalLibraries.Add(LibraryPath + String.Format("steam_api{0}.lib", ArchPlatformPrefix));
 			PublicDelayLoadDLLs.Add(String.Format("steam_api{0}.dll", ArchPlatformPrefix));
 			RuntimeDependencies.Add(SteamBinariesDir + String.Format("steam_api{0}.dll", ArchPlatformPrefix));
 		}
@@ -86,12 +86,39 @@ public class Steamworks : ModuleRules
 				LibraryPath += "linux64/libsteam_api.so";
 				PublicDelayLoadDLLs.Add(LibraryPath);
 			}
-			
+
 			SteamBinariesDir += Target.Architecture.LinuxName;
 
 			PrivateRuntimeLibraryPaths.Add(SteamBinariesDir);
 			PublicAdditionalLibraries.Add(SteamBinariesDir + "/libsteam_api.so");
 			RuntimeDependencies.Add(SteamBinariesDir + "/libsteam_api.so");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			SteamBinariesDir += "androidarm64";
+			LibraryPath = LibraryPath + "androidarm64/libsteam_api.so";
+
+			if (!Directory.Exists(SteamBinariesDir))
+			{
+				string Err = string.Format("steamworks bins directory not found in not found in {0}", SteamBinariesDir);
+				System.Console.WriteLine(Err);
+				throw new BuildException(Err);
+			}
+
+			if (!File.Exists(LibraryPath))
+			{
+				string Err = string.Format("steamworks lib not found in not found in {0}", LibraryPath);
+				System.Console.WriteLine(Err);
+				throw new BuildException(Err);
+			}
+
+
+			PrivateRuntimeLibraryPaths.Add(SteamBinariesDir);
+			PublicAdditionalLibraries.Add(LibraryPath);
+			RuntimeDependencies.Add(LibraryPath);
+
+			string PluginPath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(PluginPath, "Steamworks_APL.xml"));
 		}
 	}
 }
