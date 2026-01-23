@@ -13,13 +13,16 @@ struct FFileChangeData;
 
 namespace UE::FileSandboxCore
 {
+class ISandboxInstance;
+class ISandboxManager;
+
 /** Simple directory watcher that detects when sandboxes are added, removed, and metadata file edited. */
 class FWatchedSandboxRepository : public ISandboxRepository, public FNoncopyable
 {
 public:
 	
-	explicit FWatchedSandboxRepository(FString InBaseDirectory);
-	virtual ~FWatchedSandboxRepository();
+	explicit FWatchedSandboxRepository(FString InBaseDirectory, ISandboxManager& InSandboxManager UE_LIFETIMEBOUND);
+	virtual ~FWatchedSandboxRepository() override;
 		
 	//~ Begin ISandboxRepository Interface
 	virtual void ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FSandboxMetaInfo& MetaData)> InProcessSandboxes) override;
@@ -33,6 +36,9 @@ private:
 	
 	/** The base directory in which to look for sandboxes. Only looks at the top-level, i.e. not recursively. */
 	const FString BaseDirectory;
+ 	
+	/** Used to be notified when a sandbox directory is created since the sandbox watcher may not always fire immediately. */
+	ISandboxManager& SandboxManager;
 	
 	struct FSandboxData
 	{
@@ -82,6 +88,8 @@ private:
 	/** Checks whether a change has been reported for the manifest file. */
 	bool DetectManifestFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath);
 	
+	/** Handles a sandbox being created. */
+	void OnSandboxStartup(ISandboxInstance& SandboxInstance);
 	void OnEndOfFrame();
 };	
 }

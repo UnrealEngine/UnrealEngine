@@ -18,7 +18,7 @@ void FFileSandboxCoreModule::StartupModule()
 	SandboxManager = MakeUnique<FSandboxManager>();
 	
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-	DefaultRepository = MakeUnique<FWatchedSandboxRepository>(GetBaseSandboxDirectory());
+	DefaultRepository = MakeUnique<FWatchedSandboxRepository>(GetBaseSandboxDirectory(), *SandboxManager);
 #else
 	DefaultRepository = MakeUnique<FNaiveSandboxRepository>(GetBaseSandboxDirectory(), *SandboxManager);
 #endif

@@ -7,6 +7,8 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "IDirectoryWatcher.h"
+#include "ISandboxInstance.h"
+#include "ISandboxManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Types/EBreakBehavior.h"
@@ -17,8 +19,9 @@
 
 namespace UE::FileSandboxCore
 {
-FWatchedSandboxRepository::FWatchedSandboxRepository(FString InBaseDirectory)
+FWatchedSandboxRepository::FWatchedSandboxRepository(FString InBaseDirectory, ISandboxManager& InSandboxManager)
 	: BaseDirectory(MoveTemp(InBaseDirectory))
+	, SandboxManager(InSandboxManager)
 	, WatchedBaseDirectory([this]()
 	{
 		IDirectoryWatcher* DirectoryWatcher = GetDirectoryWatcher();
@@ -53,11 +56,13 @@ FWatchedSandboxRepository::FWatchedSandboxRepository(FString InBaseDirectory)
 	RescanBaseDirectory();
 	UpdateWatchedDirectories();
 	
+	SandboxManager.OnPostSandboxStartup().AddRaw(this, &FWatchedSandboxRepository::OnSandboxStartup);
 	FCoreDelegates::OnEndFrame.AddRaw(this, &FWatchedSandboxRepository::OnEndOfFrame);
 }
 
 FWatchedSandboxRepository::~FWatchedSandboxRepository()
 {
+	SandboxManager.OnPostSandboxStartup().RemoveAll(this);
 	FCoreDelegates::OnEndFrame.RemoveAll(this);
 }
 	
@@ -338,6 +343,11 @@ void FWatchedSandboxRepository::UpdateWatchedDirectories()
 			PendingDirectoryWatchersToUnregister.Emplace(MoveTemp(WatchedDirectory));
 		}
 	}
+}
+
+void FWatchedSandboxRepository::OnSandboxStartup(ISandboxInstance& SandboxInstance)
+{
+	AddSandboxIfExists(SandboxInstance.GetRootDirectory());
 }
 }
 
