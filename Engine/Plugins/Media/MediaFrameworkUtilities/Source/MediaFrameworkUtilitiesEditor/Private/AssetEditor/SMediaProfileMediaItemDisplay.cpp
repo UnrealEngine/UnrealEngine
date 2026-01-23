@@ -541,6 +541,13 @@ public:
 		AActor* ActorToLockTo = nullptr;
 		if (LockedActors.IsValidIndex(CurrentLockedActor))
 		{
+			if (!LockedActors[CurrentLockedActor].IsValid())
+			{
+				// If the locked actor is no longer valid, abort and set the current locked actor to none
+				CurrentLockedActor = INDEX_NONE;
+				return;
+			}
+			
 			AActor* Actor = LockedActors[CurrentLockedActor].Get();
 			ActorToLockTo = Actor;
 			
