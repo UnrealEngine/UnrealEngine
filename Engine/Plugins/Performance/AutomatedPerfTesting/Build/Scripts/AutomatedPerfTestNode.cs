@@ -1339,6 +1339,11 @@ namespace AutomatedPerfTest
 				"testconfigname=" + Config.TestConfigName,
 			];
 
+			if (!string.IsNullOrEmpty(Config.TestConfigName))
+			{
+				CsvMetadata.Add("deviceconfigoverride=" + Config.TestConfigName);
+			}
+
 			if (!string.IsNullOrEmpty(Context.BuildInfo.Branch) && Context.BuildInfo.Changelist != 0)
 			{
 				CsvMetadata.Add("branch=" + Context.BuildInfo.Branch);
