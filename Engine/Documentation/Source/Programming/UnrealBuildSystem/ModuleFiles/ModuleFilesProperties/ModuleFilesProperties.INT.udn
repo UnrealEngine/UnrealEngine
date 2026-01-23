@@ -206,6 +206,8 @@ $ bUsePrecompiled (Boolean): Whether this module should use precompiled data. Al
 
 $ bAllowConfidentialPlatformDefines (Boolean): Whether this module can use PLATFORM_XXXX style defines, where XXXX is a confidential platform name. This is used to ensure engine or other shared code does not reveal confidential information inside an #if PLATFORM_XXXX block. Licensee game code may want to allow for them, however.
 
+$ bRequiresPlatformSDK (Boolean): Experimental: Whether this module requires platform specific SDK files. Not supported by all platforms yet
+
 $ bDisableAutoRTFMInstrumentation (Boolean): Disables AutoRTFM instrumentation in this module. Only matters when the AutoRTFM compiler is being used. The default value of this depends on whether any `TargetType` can be deduced for the module. It will default to `true` if:
         * The module has `SupportedTargetTypes` specified and `TargetType.Server` is not one of the target types.
         * The module is part of a plugin that has a "Type" that is one of "Editor", "EditorAndProgram", "EditorNoCommandlet", or "UncookedOnly".
