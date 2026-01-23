@@ -183,21 +183,6 @@ namespace ProjectLauncher
 		UE_API virtual void OnAdded() {};
 		UE_API virtual void OnRemoved() {};
 
-		/**
-		 * Broadcast an event to all other extension instances associated to the same profile.
-		 */
-		UE_API virtual void BroadcastEvent(const FString& EventName, void* EventData = nullptr);
-
-		/**
-		 * The listener checks the incoming event name and chooses to handle the event accordingly.
-		 */
-		UE_API virtual void HandleEventCallback(const FString& EventName, void* EventData) {}
-
-		/**
-		 * Search for the extension instances associated with the given profile by name
-		 */
-		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> GetProfileExtensionInstancesByName(const FString& ExtensionName, ILauncherProfileRef InProfile);
-
 	protected:
 
 		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
