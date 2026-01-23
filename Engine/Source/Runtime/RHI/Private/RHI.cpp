@@ -1314,6 +1314,32 @@ bool IsRHIDeviceApple()
     return GRHIVendorId == (uint32) EGpuVendorId::Apple;
 }
 
+EGpuVendorId GetRHIDeviceVendorId()
+{
+	if (IsRHIDeviceAMD())
+	{
+		return EGpuVendorId::Amd;
+	}
+	if (IsRHIDeviceIntel())
+	{
+		return EGpuVendorId::Intel;
+	}
+	if (IsRHIDeviceNVIDIA())
+	{
+		return EGpuVendorId::Nvidia;
+	}
+	if (IsRHIDeviceQualcomm())
+	{
+		return EGpuVendorId::Qualcomm;
+	}
+	if (IsRHIDeviceApple())
+	{
+		return EGpuVendorId::Apple;
+	}
+
+	return EGpuVendorId::Unknown;
+}
+
 uint32 RHIGetMetalShaderLanguageVersion(const FStaticShaderPlatform Platform)
 {
     if (IsMetalPlatform(Platform))

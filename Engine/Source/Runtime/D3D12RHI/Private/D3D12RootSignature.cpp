@@ -437,7 +437,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 	}
 
 #if WITH_NVAPI
-	if (QBSS.RootSignatureType == RS_RayTracingGlobal && IsRHIDeviceNVIDIA())
+	if (QBSS.bNeedsNvIntrinsicsSpace)
 	{
 		check(RootParameterCount < MaxRootParameters);
 

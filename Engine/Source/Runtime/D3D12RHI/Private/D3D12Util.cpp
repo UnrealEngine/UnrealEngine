@@ -1196,6 +1196,22 @@ bool NeedsAgsIntrinsicsSpace(const FD3D12ShaderData& ShaderData)
 	return false;
 }
 
+bool NeedsNvIntrinsicsSpace(const FD3D12ShaderData& ShaderData)
+{
+#if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
+	for (const FShaderCodeVendorExtension& Extension : ShaderData.VendorExtensions)
+	{
+		if (Extension.VendorId == EGpuVendorId::Nvidia)
+		{
+			// https://developer.nvidia.com/unlocking-gpu-intrinsics-hlsl
+			return true;
+		}
+	}
+#endif
+
+	return false;
+}
+
 static void SetBoundShaderStateFlags(FD3D12QuantizedBoundShaderState& OutQBSS, const FD3D12ShaderData* ShaderData)
 {
 	if (ShaderData)
@@ -1224,6 +1240,7 @@ static void QuantizeBoundShaderStateCommon(
 	{
 		FD3D12QuantizedBoundShaderState::InitShaderRegisterCounts(ResourceBindingTier, ShaderData->ResourceCounts, OutQBSS.RegisterCounts[ShaderVisibility], bAllowUAVs);
 		OutQBSS.bNeedsAgsIntrinsicsSpace |= NeedsAgsIntrinsicsSpace(*ShaderData);
+		OutQBSS.bNeedsNvIntrinsicsSpace |= NeedsNvIntrinsicsSpace(*ShaderData);
 	}
 
 	SetBoundShaderStateFlags(OutQBSS, ShaderData);

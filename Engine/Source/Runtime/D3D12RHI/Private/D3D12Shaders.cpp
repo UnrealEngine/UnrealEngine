@@ -134,6 +134,19 @@ static bool ValidateShaderIsUsable(FD3D12ShaderData* InShader, EShaderFrequency 
 	}
 #endif
 
+#if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
+	// At the time that this code was added, we only have AMD, Nvidia and Intel extensions and GetRHIDeviceVendorId handles all these vendors.
+	const EGpuVendorId CurrentVendorId = GetRHIDeviceVendorId();
+
+	for (const FShaderCodeVendorExtension& Extension : InShader->VendorExtensions)
+	{
+		if (Extension.VendorId != CurrentVendorId)
+		{
+			return false;
+		}
+	}
+#endif
+
 	return true;
 }
 

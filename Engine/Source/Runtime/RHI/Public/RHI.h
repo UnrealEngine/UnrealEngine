@@ -45,6 +45,8 @@ RHI_API bool IsRHIDeviceQualcomm();
 // to trigger GPU specific optimizations and fallbacks
 RHI_API bool IsRHIDeviceApple();
 
+RHI_API EGpuVendorId GetRHIDeviceVendorId();
+
 namespace UE::RHI
 {
 	// Returns true when GPU crash debugging is enabled.

@@ -125,11 +125,12 @@ struct FD3D12QuantizedBoundShaderState
 		{
 			uint8 bAllowIAInputLayout : 1;
 			uint8 bNeedsAgsIntrinsicsSpace : 1;
+			uint8 bNeedsNvIntrinsicsSpace : 1;
 			uint8 bUseDiagnosticBuffer : 1;
 			uint8 bUseDirectlyIndexedResourceHeap : 1;
 			uint8 bUseDirectlyIndexedSamplerHeap : 1;
 			uint8 bUseRootConstants : 1;
-			uint8 Padding : 2;
+			uint8 Padding : 1;
 		};
 		uint8 Flags;
 	};
