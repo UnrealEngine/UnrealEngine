@@ -146,6 +146,41 @@ public:
 	{
 	}
 
+	//////////////////////////////////
+	// Start - assignment operators //
+	//////////////////////////////////
+
+	/**
+	 * We need to explicitly implement assignment operators, even though they're equivalent to copying an implicitly-
+	 * constructed temporary, because UE_LIFETIMEBOUND isn't transitive across implicit construction.
+	 */
+
+	/** Construct a view of the null-terminated string pointed to by InData. */
+	UE_REWRITE constexpr TStringView& operator=(const CharType* InData UE_LIFETIMEBOUND)
+	{
+		return *this = TStringView(InData);
+	}
+
+	/** Construct a view of the null-terminated string pointed to by InData. */
+	template <UE::CCompatibleCharType<CharType> OtherCharType>
+	UE_REWRITE constexpr TStringView& operator=(const OtherCharType* InData UE_LIFETIMEBOUND)
+	{
+		return *this = TStringView(InData);
+	}
+
+	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
+	template <UE::CNotCVRefTo<ViewType> CharRangeType>
+		// !std::is_pointer is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType>)
+	UE_REWRITE constexpr TStringView& operator=(const CharRangeType& InRange UE_LIFETIMEBOUND)
+	{
+		return *this = TStringView(InRange);
+	}
+
+	////////////////////////////////
+	// End - assignment operators //
+	////////////////////////////////
+
 	/** Access the character at the given index in the view. */
 	[[nodiscard]] inline const CharType& operator[](int32 Index) const;
 

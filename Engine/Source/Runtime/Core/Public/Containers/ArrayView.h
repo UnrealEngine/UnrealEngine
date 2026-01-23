@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
 #include "Containers/ContainersFwd.h" // IWYU pragma: export
 #include "Misc/AssertionMacros.h"
 #include "Misc/ReverseIterate.h"
@@ -252,11 +253,79 @@ public:
 	 * The caller is responsible for ensuring that the view does not outlive the initializer list.
 	 */
 	[[nodiscard]] constexpr TArrayView(std::initializer_list<ElementType> List UE_LIFETIMEBOUND)
+		requires UE::CConst<ElementType>
 		: DataPtr(GetDataHelper(List))
 		, ArrayNum(GetNum(List))
 	{
-		static_assert(std::is_const_v<ElementType>, "Only views of const elements can bind to initializer lists");
 	}
+
+	//////////////////////////////////
+	// Start - assignment operators //
+	//////////////////////////////////
+
+	/**
+	 * We need to explicitly implement assignment operators, even though they're equivalent to copying an implicitly-
+	 * constructed temporary, because UE_LIFETIMEBOUND isn't transitive across implicit construction.
+	 */
+
+	 /**
+	 * Assign from another range
+	 *
+	 * @param Other The source range to copy
+	 */
+	template <
+		typename OtherRangeType,
+		typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
+		UE_REQUIRES(
+			TAnd<
+				TIsContiguousContainer<CVUnqualifiedOtherRangeType>,
+				TOr<
+					TIsCompatibleRangeType<OtherRangeType>,
+					TIsReinterpretableRangeType<OtherRangeType>
+				>
+			>::Value &&
+			TIsTArrayView_V<CVUnqualifiedOtherRangeType> &&
+			!std::is_same_v<CVUnqualifiedOtherRangeType, TArrayView>
+		)
+	>
+	UE_REWRITE constexpr TArrayView& operator=(OtherRangeType&& Other)
+	{
+		return *this = TArrayView(Forward<OtherRangeType>(Other));
+	}
+	template <
+		typename OtherRangeType,
+		typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
+		UE_REQUIRES(
+			TAnd<
+				TIsContiguousContainer<CVUnqualifiedOtherRangeType>,
+				TOr<
+					TIsCompatibleRangeType<OtherRangeType>,
+					TIsReinterpretableRangeType<OtherRangeType>
+				>
+			>::Value &&
+			!TIsTArrayView_V<CVUnqualifiedOtherRangeType>
+		)
+	>
+	UE_REWRITE constexpr TArrayView& operator=(OtherRangeType&& Other UE_LIFETIMEBOUND)
+	{
+		return *this = TArrayView(Forward<OtherRangeType>(Other));
+	}
+
+	/**
+	 * Assign from an initializer list.
+	 *
+	 * The caller is responsible for ensuring that the view does not outlive the initializer list.
+	 */
+	UE_REWRITE constexpr TArrayView& operator=(std::initializer_list<ElementType> List UE_LIFETIMEBOUND)
+		requires UE::CConst<ElementType>
+	{
+		return *this = TArrayView(List);
+	}
+
+	////////////////////////////////
+	// End - assignment operators //
+	////////////////////////////////
+
 
 	///////////////////////////////////////////////////
 	// Start - intrusive TOptional<TArrayView> state //
