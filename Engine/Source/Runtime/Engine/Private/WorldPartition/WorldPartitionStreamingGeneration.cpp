@@ -505,7 +505,7 @@ void FStreamingGenerationActorDescView::SetForcedNoDataLayers()
 void FStreamingGenerationActorDescView::SetRuntimeDataLayerInstanceNames(const FDataLayerInstanceNames& InRuntimeDataLayerInstanceNames)
 {
 	check(!InRuntimeDataLayerInstanceNames.IsForcedEmptyNonExternalDataLayers() ||
-		(RuntimeDataLayerInstanceNames.IsSet() && (RuntimeDataLayerInstanceNames->IsForcedEmptyNonExternalDataLayers() == InRuntimeDataLayerInstanceNames.IsForcedEmptyNonExternalDataLayers())));
+		(GetRuntimeDataLayerInstanceNames().IsForcedEmptyNonExternalDataLayers() == InRuntimeDataLayerInstanceNames.IsForcedEmptyNonExternalDataLayers()));
 	RuntimeDataLayerInstanceNames = InRuntimeDataLayerInstanceNames;
 	if (bIsForcedNoDataLayers)
 	{
