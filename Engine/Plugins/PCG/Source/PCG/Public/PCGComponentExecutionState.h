@@ -76,6 +76,7 @@ public:
 	virtual void AddLocalSourceCurrentTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceCurrentExecutionTrackingKeys, const TSet<const UPCGSettings*>& LocalSourceCurrentExecutionTrackingSettings) override;
 
 	virtual bool IsRefreshInProgress() const override;
+	virtual bool WasGeneratedThisSession() const override;
 	virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const override;
 #endif // WITH_EDITOR
 

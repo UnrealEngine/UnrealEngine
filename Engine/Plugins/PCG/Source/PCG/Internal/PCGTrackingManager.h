@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "ChangeTracking/PCGChangeTrackingRegistry.h"
 #include "Elements/PCGActorSelector.h"
 #include "Grid/PCGGridDescriptor.h"
 #include "Grid/PCGExecutionSourceOctree.h"

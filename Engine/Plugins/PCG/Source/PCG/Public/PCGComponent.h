@@ -297,6 +297,9 @@ public:
 	/** Compute the runtime cleanup radius for the given grid size. */
 	UE_API double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
+	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
+	UE_API bool UseActorComponentlessGeneration() const;
+
 	/** Called during execution if one or more procedural ISM components are in use. */
 	void NotifyProceduralInstancesInUse() { bProceduralInstancesInUse = true; }
 
@@ -330,6 +333,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RuntimeGeneration, meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime && bOverrideGenerationRadii", EditConditionHides))
 	FPCGRuntimeGenerationRadii GenerationRadii;
 
+public:
 	/** A Scheduling Policy dictates the order in which instances of this component will be scheduled. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, NoClear, Category = RuntimeGeneration, meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))
 	TSubclassOf<UPCGSchedulingPolicyBase> SchedulingPolicyClass;
@@ -813,6 +817,14 @@ private:
 #endif
 
 	mutable FTransactionallySafeCriticalSection GeneratedResourcesLock;
+
+	/** Manual override for the enabling actor componentless generation. */
+	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))
+	bool bOverrideUseActorComponentlessGeneration = false;
+
+	/** [EXPERIMENTAL] Avoids creating partition actors and local PCG components. Any functionality which depends on a target actor/component are not supported in this mode. */
+	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime && bOverrideUseActorComponentlessGeneration", EditConditionHides))
+	bool bUseActorComponentlessGeneration = false;
 
 	// Graph instance
 private:

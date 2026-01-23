@@ -444,6 +444,9 @@ public:
 	/** Gets cleanup radius from grid, considering grid exponential. */
 	UE_API double GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
+	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
+	bool UseActorComponentlessGeneration() const;
+
 #if WITH_EDITOR
 	/** Can be overriden by child class to disable debug globally on all settings. */
 	virtual bool ShouldDisplayDebuggingProperties() const { return true; };
@@ -653,6 +656,11 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph()", EditConditionHides))
 	FPCGRuntimeGenerationRadii GenerationRadii;
+
+	// @todo_pcg: This could be on by default/hidden and graphs which need actors/actor-components could create a target actor on demand when necessary.
+	/** [EXPERIMENTAL] Avoids creating partition actors and local PCG components. Any functionality which depends on a target actor/component are not supported in this mode. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation|Advanced", meta=(EditCondition = "!IsStandaloneGraph()", EditConditionHides))
+	bool bUseActorComponentlessGeneration = false;
 
 	UE_API virtual void OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName) override;
 

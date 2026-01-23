@@ -40,6 +40,7 @@
 #include "ChangeTracking/PCGComponentChangeHandler.h"
 #include "ChangeTracking/PCGLandscapeTracker.h"
 #include "ChangeTracking/PCGMiscTracker.h"
+#include "ChangeTracking/PCGRuntimeGenChangeHandler.h"
 #include "DataVisualizations/PCGBaseTextureDataVisualization.h"
 #include "DataVisualizations/PCGLandscapeDataVisualization.h"
 #include "DataVisualizations/PCGParamDataVisualization.h"
@@ -857,7 +858,7 @@ void FPCGEditorModule::PopulateMenuActions(FMenuBuilder& MenuBuilder)
 			{
 				if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
 				{
-					PCGSubsystem->RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
+					PCGSubsystem->RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
 				}
 			})),
 		NAME_None);
@@ -989,6 +990,7 @@ void FPCGEditorModule::RegisterTrackerFactories()
 	TrackingRegistry.RegisterTrackerFactory(FPCGMiscTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGMiscTracker::MakeInstance));
 
 	TrackingRegistry.RegisterHandlerFactory(FPCGComponentChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGComponentChangeHandler::MakeInstance));
+	TrackingRegistry.RegisterHandlerFactory(FPCGRuntimeGenChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGRuntimeGenChangeHandler::MakeInstance));
 }
 
 void FPCGEditorModule::UnregisterTrackerFactories()
@@ -999,6 +1001,7 @@ void FPCGEditorModule::UnregisterTrackerFactories()
 	TrackingRegistry.UnregisterTrackerFactory(FPCGMiscTracker::GetName());
 
 	TrackingRegistry.UnregisterHandlerFactory(FPCGComponentChangeHandler::GetName());
+	TrackingRegistry.UnregisterHandlerFactory(FPCGRuntimeGenChangeHandler::GetName());
 }
 
 void FPCGEditorModule::RegisterPinColorAndIcons()

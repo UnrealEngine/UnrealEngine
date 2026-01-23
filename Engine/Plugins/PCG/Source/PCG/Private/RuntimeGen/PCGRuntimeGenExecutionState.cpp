@@ -238,6 +238,12 @@ bool FPCGRuntimeGenExecutionState::IsRefreshInProgress() const
 	check(Source);
 	return Source->IsRefreshInProgress();
 }
+
+bool FPCGRuntimeGenExecutionState::WasGeneratedThisSession() const
+{
+	check(Source);
+	return Source->WasGeneratedThisSession();
+}
 #endif // WITH_EDITOR
 
 IPCGGraphExecutionSource* FPCGRuntimeGenExecutionState::GetOriginalSource() const

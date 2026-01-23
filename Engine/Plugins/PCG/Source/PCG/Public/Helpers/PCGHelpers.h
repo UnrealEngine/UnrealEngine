@@ -49,8 +49,8 @@ namespace PCGHelpers
 
 	PCG_API FBox OverlapBounds(const FBox& InBoxA, const FBox& InBoxB);
 
-	/** Returns the bounds of InActor, intersected with the component if InActor is a partition actor */
-	PCG_API FBox GetGridBounds(const AActor* InActor, const UPCGComponent* InComponent);
+	/** Returns the bounds of InActor, intersected with the execution source if InActor is a partition actor */
+	PCG_API FBox GetGridBounds(const AActor* InActor, const IPCGGraphExecutionSource* InSource);
 
 	PCG_API FBox GetActorBounds(const AActor* InActor, bool bIgnorePCGCreatedComponents = true);
 	PCG_API FBox GetActorLocalBounds(const AActor* InActor, bool bIgnorePCGCreatedComponents = true);

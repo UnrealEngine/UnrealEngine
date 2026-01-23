@@ -2,10 +2,11 @@
 
 #include "Nodes/PCGEditorGraphNodeBase.h"
 
-#include "PCGComponent.h"
 #include "PCGEdge.h"
 #include "PCGEngineSettings.h"
 #include "PCGGraph.h"
+#include "PCGGraphExecutionInspection.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGPin.h"
 #include "PCGSettingsWithDynamicInputs.h"
 #include "PCGSubsystem.h"
@@ -524,15 +525,21 @@ void UPCGEditorGraphNodeBase::SetInspected(bool bInIsInspecting)
 			const FPCGEditor* Editor = EditorGraph ? EditorGraph->GetEditor().Pin().Get() : nullptr;
 
 			// Force refresh/regenerate.
-			if (UPCGComponent* Component = Editor ? Cast<UPCGComponent>(Editor->GetPCGSourceBeingInspected()) : nullptr)
+			if (IPCGGraphExecutionSource* Source = Editor ? Editor->GetPCGSourceBeingInspected() : nullptr)
 			{
-				if (Component->IsManagedByRuntimeGenSystem())
+				if (Source->GetExecutionState().IsManagedByRuntimeGenSystem())
 				{
-					Component->Refresh(EPCGChangeType::Node);
+					if (UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(Source->GetExecutionState().GetSubsystem()))
+					{
+						Subsystem->RefreshRuntimeGenExecutionSource(Source, EPCGChangeType::Node);
+					}
 				}
 				else
 				{
-					Component->GenerateLocal(/*bForce=*/true);
+					IPCGGraphExecutionState::FGenerateParams GenerateParams;
+					GenerateParams.bEvenIfAlreadyGenerated = true;
+
+					Source->GetExecutionState().Generate(GenerateParams);
 				}
 			}
 		}
@@ -717,14 +724,13 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(const IPCG
 	const UPCGGraph* TopGraph = bInspecting ? InStackBeingInspected->GetRootGraph() : Graph;
 	const bool HiGenEnabled = TopGraph && TopGraph->IsHierarchicalGenerationEnabled();
 
-	const UPCGComponent* ComponentBeingDebugged = Cast<const UPCGComponent>(InSourceBeingDebugged);
 	// Set the inspected grid size - this is used for grid size visualization.
 	uint32 InspectingGridSize = PCGHiGenGrid::UninitializedGridSize();
 	EPCGHiGenGrid InspectingGrid = EPCGHiGenGrid::Uninitialized;
-	if (TopGraph && TopGraph->IsHierarchicalGenerationEnabled() && ComponentBeingDebugged && (ComponentBeingDebugged->IsPartitioned() || ComponentBeingDebugged->IsLocalComponent()))
+	if (TopGraph && TopGraph->IsHierarchicalGenerationEnabled() && InSourceBeingDebugged && (InSourceBeingDebugged->GetExecutionState().IsPartitioned() || InSourceBeingDebugged->GetExecutionState().IsLocalSource()))
 	{
-		InspectingGridSize = ComponentBeingDebugged->GetGenerationGridSize();
-		InspectingGrid = ComponentBeingDebugged->GetGenerationGrid();
+		InspectingGridSize = InSourceBeingDebugged->GetExecutionState().GetGenerationGridSize();
+		InspectingGrid = InSourceBeingDebugged->GetExecutionState().GetGenerationGrid();
 	}
 
 	if (InspectedGenerationGrid != InspectingGrid)
@@ -743,9 +749,9 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(const IPCG
 		bShouldDisplayAsDisabled = (Graph != TopGraph) || !TopGraph->IsHierarchicalGenerationEnabled();
 
 		// If we're inspecting a component, it must either be a partitioned OC or an LC (because higen requires partitioning).
-		if (!bShouldDisplayAsDisabled && ComponentBeingDebugged)
+		if (!bShouldDisplayAsDisabled && InSourceBeingDebugged)
 		{
-			bShouldDisplayAsDisabled = !ComponentBeingDebugged->IsPartitioned() && !ComponentBeingDebugged->IsLocalComponent();
+			bShouldDisplayAsDisabled = !InSourceBeingDebugged->GetExecutionState().IsPartitioned() && !InSourceBeingDebugged->GetExecutionState().IsLocalSource();
 		}
 	}
 

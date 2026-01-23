@@ -51,6 +51,7 @@ public:
 	virtual void AddLocalSourceDynamicTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceDynamicTrackingKeys) override;
 	virtual void AddLocalSourceCurrentTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceCurrentExecutionTrackingKeys, const TSet<const UPCGSettings*>& LocalSourceCurrentExecutionTrackingSettings) override;
 	virtual bool IsRefreshInProgress() const override;
+	virtual bool WasGeneratedThisSession() const override;
 #endif
 
 	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;

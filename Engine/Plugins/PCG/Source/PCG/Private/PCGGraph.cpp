@@ -62,6 +62,11 @@ namespace PCGGraph
 		TEXT("pcg.Graph.CompileTasksToDetectChanges"),
 		true,
 		TEXT("Recompile graph after edits to detect if compiled tasks changed, to avoid unnecessary graph execution"));
+
+	static TAutoConsoleVariable<bool> CVarEnableActorComponentlessGeneration(
+		TEXT("pcg.RuntimeGeneration.EnableActorComponentlessGeneration"),
+		true,
+		TEXT("Allows executing runtime PCG graphs without partition actors and local PCG components."));
 }
 
 namespace PCGGraphUtils
@@ -1673,6 +1678,11 @@ double UPCGGraph::GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const
 	}
 }
 
+bool UPCGGraph::UseActorComponentlessGeneration() const
+{
+	return bUseActorComponentlessGeneration && PCGGraph::CVarEnableActorComponentlessGeneration.GetValueOnAnyThread();
+}
+
 #if WITH_EDITOR
 void UPCGGraph::DisableNotificationsForEditor()
 {
@@ -2113,7 +2123,8 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSize)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseHierarchicalGeneration)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUse2DGrid)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenExponential))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenExponential)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseActorComponentlessGeneration))
 	{
 		// The higen settings change the structure of the graph (presence or absence of links between grid levels).
 		NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);

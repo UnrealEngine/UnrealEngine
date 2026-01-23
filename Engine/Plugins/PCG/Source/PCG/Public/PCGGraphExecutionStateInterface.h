@@ -203,6 +203,9 @@ public:
 
 	/** Indicates if the current source is waiting for a refresh */
 	virtual bool IsRefreshInProgress() const = 0;
+
+	/** Whether this execution source has been generated at any point during this editor session. */
+	virtual bool WasGeneratedThisSession() const { return false; }
 #endif
 
 	/** If this is a local execution source returns the original execution source, otherwise returns self. */

@@ -800,7 +800,10 @@ void FPCGComponentSelectorSettings::PrepareForFiltering(bool bForce) const
 
 bool FPCGComponentSelectorSettings::FilterComponent(UActorComponent* InComponent) const
 {
-	check(InComponent);
+	if (!InComponent)
+	{
+		return true;
+	}
 
 	if (!ComponentList.IsEmpty() && !ComponentList.Contains(InComponent))
 	{

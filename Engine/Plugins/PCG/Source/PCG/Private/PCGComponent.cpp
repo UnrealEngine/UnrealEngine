@@ -1335,6 +1335,16 @@ double UPCGComponent::GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const
 	return 0;
 }
 
+bool UPCGComponent::UseActorComponentlessGeneration() const
+{
+	if (bOverrideUseActorComponentlessGeneration)
+	{
+		return bUseActorComponentlessGeneration;
+	}
+
+	return GetGraph() && GetGraph()->UseActorComponentlessGeneration();
+}
+
 bool UPCGComponent::MoveResourcesToNewActor(const FPCGMoveResourceParams& Params, bool bCreateChild)
 {
 	// Don't move resources if we are generating or cleaning up
@@ -2154,7 +2164,7 @@ void UPCGComponent::RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGCh
 	{
 		if (UPCGSubsystem* Subsystem = GetSubsystem())
 		{
-			Subsystem->RefreshRuntimeGenComponent(this, ChangeType);
+			Subsystem->RefreshRuntimeGenExecutionSource(this, ChangeType);
 		}
 	}
 	else
@@ -2190,7 +2200,7 @@ void UPCGComponent::PreEditChange(FProperty* PropertyAboutToChange)
 			if (UPCGSubsystem* Subsystem = GetSubsystem())
 			{
 				// When toggling off of GenerateAtRuntime, we should flush the RuntimeGenScheduler state for this component.
-				Subsystem->RefreshRuntimeGenComponent(this, EPCGChangeType::GenerationGrid);
+				Subsystem->RefreshRuntimeGenExecutionSource(this, EPCGChangeType::GenerationGrid);
 			}
 
 			// Reset to the the editing mode we were in before entering GenerateAtRuntime mode.
@@ -2204,7 +2214,7 @@ void UPCGComponent::PreEditChange(FProperty* PropertyAboutToChange)
 			if (UPCGSubsystem* Subsystem = GetSubsystem())
 			{
 				// When toggling IsPartitioned, we should proactively flush the RuntimeGenScheduler.
-				Subsystem->RefreshRuntimeGenComponent(this, EPCGChangeType::GenerationGrid);
+				Subsystem->RefreshRuntimeGenExecutionSource(this, EPCGChangeType::GenerationGrid);
 			}
 		}
 	}
@@ -2413,7 +2423,7 @@ void UPCGComponent::PreEditUndo()
 		// Always flush the runtime gen state before undo/redo to avoid leaking resources or locking grid cells from future generation.
 		if (UPCGSubsystem* Subsystem = GetSubsystem())
 		{
-			Subsystem->RefreshRuntimeGenComponent(this, EPCGChangeType::GenerationGrid);
+			Subsystem->RefreshRuntimeGenExecutionSource(this, EPCGChangeType::GenerationGrid);
 		}
 	}
 
@@ -2664,7 +2674,7 @@ void UPCGComponent::Refresh(EPCGChangeType ChangeType, bool bCancelExistingRefre
 	{
 		if (UPCGSubsystem* Subsystem = GetSubsystem())
 		{
-			Subsystem->RefreshRuntimeGenComponent(this, ChangeType);
+			Subsystem->RefreshRuntimeGenExecutionSource(this, ChangeType);
 		}
 
 		return;
@@ -3093,7 +3103,7 @@ FPCGDataCollection UPCGComponent::CreateActorPCGDataCollection(AActor* Actor, co
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComponent::CreateActorPCGData);
 
 	FPCGGetDataFunctionRegistryParams Params;
-	Params.SourceComponent = Component;
+	Params.Source = Component;
 	Params.bParseActor = bParseActor;
 	Params.DataTypeFilter = InDataFilter;
 

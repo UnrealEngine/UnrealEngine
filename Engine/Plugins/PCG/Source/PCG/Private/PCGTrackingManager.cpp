@@ -438,6 +438,8 @@ bool FPCGTrackingManager::RemapExecutionSource(const IPCGGraphExecutionSource* I
 	RemapTracking(InOldExecutionSource, InNewExecutionSource);
 #endif // WITH_EDITOR
 
+	PCGSubsystem->OnOriginalExecutionSourceReplaced(InOldExecutionSource, InNewExecutionSource);
+
 	return true;
 }
 
@@ -1473,7 +1475,7 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, const TSet<FName>& InRemovedTags, bool bInNoRefreshOwner, TArrayView<const FBox> InBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnSelectionKeyChanged);
-		
+
 	/** First gather all the execution sources that are tracking this key */
 	TSet<IPCGGraphExecutionSource*> CulledTrackedExecutionSources;
 	TSet<IPCGGraphExecutionSource*> AlwaysTrackedExecutionSources;
@@ -1487,11 +1489,11 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 	
 	auto Gather = [InSelectionKey, InOriginatingSelectionKey, &InRemovedTags, &Change](const TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap, TSet<IPCGGraphExecutionSource*>& OutSet)
 	{
-		for (const auto& It : InMap)
+		for (const auto& [SelectionKey, ExecutionSource] : InMap)
 		{
-			if (It.Key.IsMatching(InSelectionKey, InRemovedTags, It.Value, &OutSet) || It.Key.IsMatching(InOriginatingSelectionKey, InRemovedTags, It.Value, &OutSet))
+			if (SelectionKey.IsMatching(InSelectionKey, InRemovedTags, ExecutionSource, &OutSet) || SelectionKey.IsMatching(InOriginatingSelectionKey, InRemovedTags, ExecutionSource, &OutSet))
 			{
-				Change->MatchedKeys.Add(It.Key);
+				Change->MatchedKeys.Add(SelectionKey);
 			}
 		}
 	};

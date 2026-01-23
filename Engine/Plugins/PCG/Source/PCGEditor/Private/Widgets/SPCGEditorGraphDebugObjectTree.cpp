@@ -266,11 +266,10 @@ FString FPCGEditorGraphDebugObjectItem_PCGSource::GetLabel(bool bForSorting) con
 		return LabelOverride.GetValue();
 	}
 
-	//@todo_pcg: Should be part of the interface?
-	const UObject* Source = PCGSource.GetObject();
+	const IPCGGraphExecutionSource* Source = Cast<IPCGGraphExecutionSource>(PCGSource.GetObject());
 	if (Source && PCGGraph.IsValid())
 	{
-		return PCGEditorGraphDebugObjectTree::GetStringFromName(Source->GetFName(), bForSorting) + FString(TEXT(" - ")) + PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting);
+		return Source->GetExecutionState().GetDebugName() + FString(TEXT(" - ")) + PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting);
 	}
 
 	return FString();
@@ -975,6 +974,13 @@ void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack,
 
 		// @todo_pcg: GetOwner might need to be part of the execution source interface.
 		UPCGComponent* PCGComponent = Cast<UPCGComponent>(PCGSource);
+
+		// Don't show actor-componentless components in the tree view, as they will never be generated and won't have anything to inspect.
+		if (PCGComponent && PCGComponent->UseActorComponentlessGeneration())
+		{
+			return;
+		}
+
 		FPCGEditorGraphDebugObjectItemPtr OwnerItem;
 		if (AActor* Actor = PCGComponent ? PCGComponent->GetOwner() : nullptr)
 		{

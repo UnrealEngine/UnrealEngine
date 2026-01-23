@@ -117,7 +117,7 @@ namespace PCGHelpers
 		}
 	}
 
-	FBox GetGridBounds(const AActor* Actor, const UPCGComponent* Component)
+	FBox GetGridBounds(const AActor* Actor, const IPCGGraphExecutionSource* Source)
 	{
 		FBox Bounds(EForceInit::ForceInit);
 
@@ -126,12 +126,12 @@ namespace PCGHelpers
 			// First, get the bounds from the partition actor
 			Bounds = PartitionActor->GetFixedBounds();
 
-			const UPCGComponent* OriginalComponent = Component ? PartitionActor->GetOriginalComponent(Component) : nullptr;
-			if (OriginalComponent)
+			const IPCGGraphExecutionSource* OriginalSource = Source ? Source->GetExecutionState().GetOriginalSource() : nullptr;
+			if (OriginalSource)
 			{
-				if (OriginalComponent->GetOwner() != PartitionActor)
+				if (OriginalSource->GetExecutionState().GetTarget() != PartitionActor)
 				{
-					Bounds = Bounds.Overlap(OriginalComponent->GetGridBounds());
+					Bounds = Bounds.Overlap(OriginalSource->GetExecutionState().GetBounds());
 				}
 			}
 		}

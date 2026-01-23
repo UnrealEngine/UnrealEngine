@@ -391,6 +391,12 @@ bool FPCGComponentExecutionState::IsRefreshInProgress() const
 	return Component->IsRefreshInProgress();
 }
 
+bool FPCGComponentExecutionState::WasGeneratedThisSession() const
+{
+	check(Component);
+	return Component->WasGeneratedThisSession();
+}
+
 FPCGDynamicTrackingPriority FPCGComponentExecutionState::GetDynamicTrackingPriority() const
 {
 	check(Component);

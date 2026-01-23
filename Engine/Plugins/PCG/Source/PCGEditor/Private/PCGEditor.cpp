@@ -282,11 +282,9 @@ void FPCGEditor::UpdateAfterInspectedStackChanged(const FPCGStack& FullStack)
 		
 		if (Source)
 		{
-			UPCGComponent* Component = Cast<UPCGComponent>(Source);
-		
 			// Implementation note: if we're inspecting and have not pre-run the graph, then it probably makes sense to enable inspection by default. 
 			// TODO This could be selected with a cvar though.
-			const bool bHasBeenGeneratedThisSession = Component && Component->bGenerated && Component->WasGeneratedThisSession();
+			const bool bHasBeenGeneratedThisSession = Source->GetExecutionState().IsGenerated() && Source->GetExecutionState().WasGeneratedThisSession();
 			const bool bWasAborted = LastExecutionStatus.IsSet() && LastExecutionStatus.GetValue().Key == Source && LastExecutionStatus.GetValue().Value == EPCGGenerationStatus::Aborted;
 			const bool bWasInspecting = Source->GetExecutionState().GetInspection().IsInspecting();
 			const bool bNeedsInspection = Algo::AnyOf(AttributesWidgets, [](const TSharedPtr<SPCGEditorGraphAttributeListView>& ALV) { return ALV.IsValid() && ALV->GetNodeBeingInspected() != nullptr; });
@@ -298,7 +296,7 @@ void FPCGEditor::UpdateAfterInspectedStackChanged(const FPCGStack& FullStack)
 				// Making sure to not re-trigger a new generation if the previous one was aborted, to avoid infinite loops
 				if (!bWasAborted)
 				{
-					UpdateDebugAfterComponentSelection(Component, Component, true);
+					UpdateDebugAfterSourceSelection(Source, Source, true);
 				}
 			}
 		}
@@ -344,54 +342,57 @@ IPCGGraphExecutionSource* FPCGEditor::GetPCGSourceBeingInspected() const
 	return InspectionDataManager.GetPCGSourceBeingInspected();
 }
 
-void FPCGEditor::UpdateDebugAfterComponentSelection(UPCGComponent* InOldComponent, UPCGComponent* InNewComponent, bool bInNewComponentStartedInspecting)
+void FPCGEditor::UpdateDebugAfterSourceSelection(IPCGGraphExecutionSource* InOldSource, IPCGGraphExecutionSource* InNewSource, bool bInNewSourceStartedInspecting)
 {
 	if (!ensure(PCGGraphBeingEdited))
 	{
 		return;
 	}
 
-	auto RefreshComponent = [](UPCGComponent* Component)
+	auto RefreshSource = [](IPCGGraphExecutionSource* Source)
 	{
-		if (!ensure(Component))
+		if (!ensure(Source))
 		{
 			return;
 		}
 
-		// GenerateAtRuntime components should be refreshed through the runtime gen scheduler.
-		if (Component->IsManagedByRuntimeGenSystem())
+		// GenerateAtRuntime sources should be refreshed through the runtime gen scheduler.
+		if (Source->GetExecutionState().IsManagedByRuntimeGenSystem())
 		{
 			if (UPCGSubsystem* WorldSubsystem = GetWorldSubsystem())
 			{
-				// We don't want to do a full cleanup if we're setting the debug object, since full cleanup destroys the component, which is the debug object itself!
-				WorldSubsystem->RefreshRuntimeGenComponent(Component);
+				// We don't want to do a full cleanup if we're setting the debug object, since full cleanup destroys the source, which is the debug object itself!
+				WorldSubsystem->RefreshRuntimeGenExecutionSource(Source);
 			}
 		}
 		else
 		{
-			Component->GenerateLocal(/*bForce=*/true);
+			IPCGGraphExecutionState::FGenerateParams GenerateParams;
+			GenerateParams.bEvenIfAlreadyGenerated = true;
+
+			Source->GetExecutionState().Generate(GenerateParams);
 		}
 	};
 
-	// If individual component debugging is disabled, just generate the new component if required.
+	// If individual source debugging is disabled, just generate the new source if required.
 	if (!PCGGraphBeingEdited->DebugFlagAppliesToIndividualComponents())
 	{
-		if (InNewComponent && bInNewComponentStartedInspecting)
+		if (InNewSource && bInNewSourceStartedInspecting)
 		{
-			RefreshComponent(InNewComponent);
+			RefreshSource(InNewSource);
 		}
 
 		return;
 	}
 
-	// Trigger necessary generation(s) for per-component debugging.
-	if (!InOldComponent)
+	// Trigger necessary generation(s) for per-source debugging.
+	if (!InOldSource)
 	{
-		if (InNewComponent && bInNewComponentStartedInspecting)
+		if (InNewSource && bInNewSourceStartedInspecting)
 		{
 			// Transition from 'null' to 'any component not already inspecting' - generate to create debug/inspection info.
-			// If we have null selected, all components are displaying debug. Go to Original component so that all refresh.
-			RefreshComponent(InNewComponent->GetOriginalComponent());
+			// If we have null selected, all sources are displaying debug. Go to Original source so that all refresh.
+			RefreshSource(InNewSource->GetExecutionState().GetOriginalSource());
 		}
 	}
 	else
@@ -401,18 +402,18 @@ void FPCGEditor::UpdateDebugAfterComponentSelection(UPCGComponent* InOldComponen
 			return InNode && InNode->GetSettings() && InNode->GetSettings()->bDebug;
 		});
 
-		// Regenerate to clear debug info if switching components, or if changing from a component to null.
-		if (InNewComponent != InOldComponent && (InNewComponent || bDebugFlagSetOnAnyNode))
+		// Regenerate to clear debug info if switching sources, or if changing from a source to null.
+		if (InNewSource != InOldSource && (InNewSource || bDebugFlagSetOnAnyNode))
 		{
-			// Use original component - debug can be displayed both by the local component and parent local components.
-			RefreshComponent(InOldComponent->GetOriginalComponent());
+			// Use original source - debug can be displayed both by the local source and parent local sources.
+			RefreshSource(InOldSource->GetExecutionState().GetOriginalSource());
 		}
 
-		// Debug new component if it wasn't already
-		if (InNewComponent && bInNewComponentStartedInspecting)
+		// Debug new source if it wasn't already
+		if (InNewSource && bInNewSourceStartedInspecting)
 		{
-			// Use original component - debug can be displayed both by the local component and parent local components.
-			RefreshComponent(InNewComponent->GetOriginalComponent());
+			// Use original source - debug can be displayed both by the local source and parent local sources.
+			RefreshSource(InNewSource->GetExecutionState().GetOriginalSource());
 		}
 	}
 }

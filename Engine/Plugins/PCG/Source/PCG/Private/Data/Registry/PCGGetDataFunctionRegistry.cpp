@@ -7,6 +7,7 @@
 #include "PCGContext.h"
 #include "PCGData.h"
 #include "PCGGraph.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGCollisionShapeData.h"
@@ -38,6 +39,8 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Volume.h"
 #include "VT/RuntimeVirtualTexture.h"
+
+#define LOCTEXT_NAMESPACE "PCGGetDataFunctionRegistry"
 
 FPCGGetDataFunctionRegistry::FFunctionHandle FPCGGetDataFunctionRegistry::RegisterDataFromActorFunction(const FPCGGetDataFunctionRegistry::FDataFromActorFunction& InFunction)
 {
@@ -107,7 +110,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 
 	const EPCGDataType InDataFilter = InParams.DataTypeFilter;
 	const bool bParseActor = InParams.bParseActor;
-	const UPCGComponent* Component = InParams.SourceComponent;
+	const IPCGGraphExecutionSource* Source = InParams.Source;
 
 	auto NameTagsToStringTags = [](const FName& InName) { return InName.ToString(); };
 	TSet<FString> ActorTags;
@@ -130,7 +133,15 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 	}
 	else if (PartitionActor)
 	{
-		check(!Component || Component->GetOwner() == Actor); // Invalid processing otherwise because of the this usage
+		// If we have a Partition Actor, the execution source must be a PCG Component.
+		const UPCGComponent* Component = Cast<UPCGComponent>(Source);
+
+		// Invalid processing otherwise because of the this usage
+		if (!Component || Component->GetOwner() != Actor)
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidComponent", "Could not get data from actor {0}, execution source is invalid."), FText::FromString(PartitionActor->GetActorNameOrLabel())), InContext);
+			return 0;
+		}
 
 		UPCGVolumeData* VolumeData = FPCGContext::NewObject_AnyThread<UPCGVolumeData>(InContext);
 		UPCGSpatialData* Result = VolumeData;
@@ -162,14 +173,14 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 	else if (LandscapeActor)
 	{
 		UPCGLandscapeData* Data = FPCGContext::NewObject_AnyThread<UPCGLandscapeData>(InContext);
-		const UPCGGraph* PCGGraph = Component ? Component->GetGraph() : nullptr;
+		const UPCGGraph* PCGGraph = Source ? Source->GetExecutionState().GetGraph() : nullptr;
 
 		FPCGLandscapeDataProps LandscapeDataProps;
 		LandscapeDataProps.bGetHeightOnly = false;
 		LandscapeDataProps.bGetLayerWeights = (!PCGGraph || PCGGraph->bLandscapeUsesMetadata);
 		LandscapeDataProps.bSampleVirtualTextures = false;
 
-		Data->Initialize({ LandscapeActor }, PCGHelpers::GetGridBounds(Actor, Component), LandscapeDataProps);
+		Data->Initialize({ LandscapeActor }, PCGHelpers::GetGridBounds(Actor, Source), LandscapeDataProps);
 
 		FPCGTaggedData& TaggedData = Output.Collection.TaggedData.Emplace_GetRef();
 		TaggedData.Data = Data;
@@ -330,3 +341,5 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromComponent(FPCGContext* InContext
 		return 0;
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -77,6 +77,7 @@ public:
 	void AddLocalSourceDynamicTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceDynamicTrackingKeys);
 	void AddLocalSourceCurrentTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceCurrentExecutionTrackingKeys, const TSet<const UPCGSettings*>& LocalSourceCurrentExecutionTrackingSettings);
 	bool IsRefreshInProgress() const;
+	bool WasGeneratedThisSession() const;
 #endif
 
 	IPCGGraphExecutionSource* GetOriginalSource() const;

@@ -435,6 +435,12 @@ bool UPCGRuntimeGenExecutionSource::IsRefreshInProgress() const
 {
 	return false;
 }
+
+bool UPCGRuntimeGenExecutionSource::WasGeneratedThisSession() const
+{
+	// Runtime gen execution sources are generated right away, so this is always true.
+	return true;
+}
 #endif // WITH_EDITOR
 
 IPCGGraphExecutionSource* UPCGRuntimeGenExecutionSource::GetOriginalSource() const

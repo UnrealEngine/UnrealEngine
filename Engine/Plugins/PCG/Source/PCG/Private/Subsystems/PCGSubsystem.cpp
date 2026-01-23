@@ -79,7 +79,7 @@ namespace PCGSubsystemConsole
 		{
 			if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
 			{
-				PCGSubsystem->RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
+				PCGSubsystem->RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
 			}
 		}));
 
@@ -472,20 +472,15 @@ void UPCGSubsystem::OnPCGQualityLevelChanged()
 				Graph->OnPCGQualityLevelChanged();
 			}
 #else
-			// @todo_pcg: support execution source
-			if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
-			{
-				RefreshRuntimeGenComponent(PCGComponent, EPCGChangeType::GenerationGrid);
-			}
+			RefreshRuntimeGenExecutionSource(InExecutionSource, EPCGChangeType::GenerationGrid);
 #endif
-
 		}
 	});
 }
 
 void UPCGSubsystem::OnScalabilitySettingsChanged(const Scalability::FQualityLevels& QualityLevels)
 {
-	RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
+	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
 }
 
 #if WITH_EDITOR
@@ -677,6 +672,21 @@ void UPCGSubsystem::OnOriginalExecutionSourceUnregistered(IPCGGraphExecutionSour
 		PCGEditorModule->ClearExecutionMetadata(InExecutionSource);
 	}
 #endif
+}
+
+void UPCGSubsystem::OnOriginalExecutionSourceReplaced(const IPCGGraphExecutionSource* InOldExecutionSource, IPCGGraphExecutionSource* InNewExecutionSource)
+{
+	// @todo_pcg: support execution source
+	if (RuntimeGenScheduler)
+	{
+		const UPCGComponent* OldPCGComponent = Cast<UPCGComponent>(InOldExecutionSource);
+		UPCGComponent* NewPCGComponent = Cast<UPCGComponent>(InNewExecutionSource);
+
+		if (OldPCGComponent && NewPCGComponent)
+		{
+			RuntimeGenScheduler->OnOriginalComponentReplaced(OldPCGComponent, NewPCGComponent);
+		}
+	}
 }
 
 UPCGLandscapeCache* UPCGSubsystem::GetLandscapeCache()
@@ -1021,27 +1031,35 @@ void UPCGSubsystem::CancelGenerationInternal(IPCGGraphExecutionSource* Source, b
 	}
 }
 
+// DEPRECATED 5.8
 void UPCGSubsystem::RefreshRuntimeGenComponent(UPCGComponent* RuntimeComponent, EPCGChangeType ChangeType)
 {
-	if (RuntimeComponent && RuntimeComponent->IsManagedByRuntimeGenSystem() && RuntimeGenScheduler)
+	RefreshRuntimeGenExecutionSource(RuntimeComponent, ChangeType);
+}
+
+void UPCGSubsystem::RefreshRuntimeGenExecutionSource(IPCGGraphExecutionSource* ExecutionSource, EPCGChangeType ChangeType)
+{
+	if (ExecutionSource && ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem() && RuntimeGenScheduler)
 	{
 		// Only need to remove PAs if the grid sizes have changed.
 		const bool bRemovePartitionActors = !!(ChangeType & EPCGChangeType::GenerationGrid);
-		RuntimeGenScheduler->RefreshComponent(RuntimeComponent, bRemovePartitionActors);
+		RuntimeGenScheduler->RefreshExecutionSource(ExecutionSource, bRemovePartitionActors);
 	}
 }
 
+// DEPRECATED 5.8
 void UPCGSubsystem::RefreshAllRuntimeGenComponents(EPCGChangeType ChangeType)
 {
-	// @todo_pcg: support execution source
+	RefreshAllRuntimeGenExecutionSources(ChangeType);
+}
+
+void UPCGSubsystem::RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeType)
+{
 	for (IPCGGraphExecutionSource* ExecutionSource : GetAllRegisteredExecutionSources())
 	{
-		if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
+		if (ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem())
 		{
-			if (Component->GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime)
-			{
-				RefreshRuntimeGenComponent(Component, ChangeType);
-			}
+			RefreshRuntimeGenExecutionSource(ExecutionSource, ChangeType);
 		}
 	}
 }
@@ -1909,14 +1927,14 @@ void UPCGSubsystem::OnPreviewPlatformChanged()
 {
 	FlushCache();
 
-	RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
+	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
 }
 
 void UPCGSubsystem::OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type)
 {
 	FlushCache();
 
-	RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
+	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
 }
 
 void UPCGSubsystem::CreatePartitionActorsWithinBounds(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes)
@@ -2187,7 +2205,7 @@ void UPCGSubsystem::ExecuteBeginTickActions()
 
 void UPCGSubsystem::OnGlobalComponentReregisterContextDestroyed()
 {
-	RefreshAllRuntimeGenComponents();
+	RefreshAllRuntimeGenExecutionSources();
 }
 
 void UPCGSubsystem::RegisterPartitionActor(APCGPartitionActor* InActor)
