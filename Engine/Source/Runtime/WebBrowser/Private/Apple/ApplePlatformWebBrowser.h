@@ -55,6 +55,7 @@ class SWebBrowserView;
 	// but read from AppKit/UIKit's UI thread during WebKit
 	// callbacks
 	std::atomic<bool> bShuttingDown;
+	bool bReadyToAddToNativeLayer;
 }
 #if !PLATFORM_TVOS
 @property(strong) WKWebView* WebView;
@@ -110,6 +111,9 @@ enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 -(void)updateWebViewMetalTexture : (id<MTLTexture>)texture;
 -(void)leaveDeadWindow;
 -(bool)inKeyWindow;
+#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+-(bool)isReadyToAddToNativeLayer;
+#endif
 #if !PLATFORM_MAC
 -(CGFloat)getScreenScale;
 #endif
