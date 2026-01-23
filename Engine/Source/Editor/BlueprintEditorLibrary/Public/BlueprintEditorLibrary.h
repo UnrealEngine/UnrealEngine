@@ -194,12 +194,15 @@ public:
 	static UE_API void RenameGraph(UEdGraph* Graph, const FString& NewNameStr = FString(TEXT("NewGraph")));
 
 	/**
-	* Casts the provided Object to a Blueprint - the root asset type of a blueprint asset. Note
-	* that the blueprint asset itself is editor only and not present in cooked assets.
+	* Finds the UBlueprint associated with the object, locally searching the object graph for a
+	* UBlueprint associated with an asset object. If the Object is a UBlueprint this function will 
+	* perform a simple cast. Note that the blueprint object itself is editor only and not present 
+	* in cooked assets.
 	*
 	* @param Object			The object we need to get the UBlueprint from
 	*
-	* @return UBlueprint*	The blueprint type of the given object, nullptr if the object is not a blueprint.
+	* @return UBlueprint*	The blueprint associated with the given object, nullptr if the object has 
+	* no associated blueprint or the blueprint is in another package
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools", meta = (Keywords = "cast"))
 	static UE_API UBlueprint* GetBlueprintAsset(UObject* Object);

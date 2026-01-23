@@ -658,7 +658,48 @@ void UBlueprintEditorLibrary::RenameGraph(UEdGraph* Graph, const FString& NewNam
 
 UBlueprint* UBlueprintEditorLibrary::GetBlueprintAsset(UObject* Object)
 {
-	return Cast<UBlueprint>(Object);
+	if(UBlueprint* BP = Cast<UBlueprint>(Object))
+	{
+		return BP;
+	}
+	else if(UBlueprintGeneratedClass* Class = Cast<UBlueprintGeneratedClass>(Object))
+	{
+		return Cast<UBlueprint>(Class->ClassGeneratedBy);
+	}
+
+	UPackage* Package = nullptr;
+	if(Object->IsAsset() && Object->GetExternalPackage() == nullptr)
+	{
+		Package = Object->GetPackage();
+	}
+	else
+	{
+		Package = Cast<UPackage>(Object);
+	}
+
+	if(Package)
+	{
+		// search for a public root level blueprint:
+		TArray<UObject*> RootObjects;
+		GetObjectsWithOuter(Package, RootObjects, false, RF_Transient, EInternalObjectFlags::Garbage);
+		for(UObject* Obj : RootObjects)
+		{
+			if(!Obj->HasAnyFlags(RF_Public))
+			{
+				continue;
+			}
+			
+			if(UBlueprint* InnerBP = Cast<UBlueprint>(Obj))
+			{
+				return InnerBP;
+			}
+			else if(UBlueprintGeneratedClass* Class = Cast<UBlueprintGeneratedClass>(Obj))
+			{
+				return Cast<UBlueprint>(Class->ClassGeneratedBy);
+			}
+		}
+	}
+	return nullptr;
 }
 
 UBlueprint* UBlueprintEditorLibrary::GetBlueprintForClass(UClass* Class, bool& bDoesClassHaveBlueprint)
