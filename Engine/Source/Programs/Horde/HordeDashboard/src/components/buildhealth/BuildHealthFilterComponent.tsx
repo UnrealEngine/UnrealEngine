@@ -166,9 +166,11 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
     buildHealthFilters.sort((a, b) => a.filterName.localeCompare(b.filterName));
 
     const doptions: IDropdownOption<BuildHealthFilterOptionData>[] = [];
+    const defaultSelectLabel : string = handler.hasBuildHealthFilterWriteAccess ? "(New)" : "Select a Filter";
+    
     doptions.push({
         key: "empty",
-        text: handler.hasBuildHealthFilterWriteAccess ? "(New)" : "Select a Filter",
+        text: defaultSelectLabel,
         data: undefined
     });
 
@@ -206,7 +208,7 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
                     options={doptions}
                     styles={{ dropdown: { width: 300 } }}
                     selectedKey={computedSelectedKey}
-                    placeholder={"(New)"}
+                    placeholder={defaultSelectLabel}
                     calloutProps={{
                         directionalHint: DirectionalHint.rightTopEdge,
                         alignTargetEdge: true,
