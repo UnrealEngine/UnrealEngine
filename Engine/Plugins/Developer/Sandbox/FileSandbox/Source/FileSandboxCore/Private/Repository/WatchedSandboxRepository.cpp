@@ -7,6 +7,7 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "IDirectoryWatcher.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Types/EBreakBehavior.h"
 #include "Types/RepositoryChangedEvent.h"
@@ -51,8 +52,15 @@ FWatchedSandboxRepository::FWatchedSandboxRepository(FString InBaseDirectory)
 {
 	RescanBaseDirectory();
 	UpdateWatchedDirectories();
+	
+	FCoreDelegates::OnEndFrame.AddRaw(this, &FWatchedSandboxRepository::OnEndOfFrame);
 }
 
+FWatchedSandboxRepository::~FWatchedSandboxRepository()
+{
+	FCoreDelegates::OnEndFrame.RemoveAll(this);
+}
+	
 void FWatchedSandboxRepository::ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FSandboxMetaInfo& MetaData)> InProcessSandboxes)
 {
 	for (const FSandboxData& SandboxData : CachedSandboxData)
@@ -228,6 +236,11 @@ bool FWatchedSandboxRepository::DetectManifestFileChange(int32 InSandboxIndex, c
 	}
 }
 
+void FWatchedSandboxRepository::OnEndOfFrame()
+{
+	PendingDirectoryWatchersToUnregister.Reset();
+}
+
 void FWatchedSandboxRepository::UpdateCacheFromChangedBaseDirectory(const TArray<FFileChangeData>& InChanges)
 {
 	const bool bDoFullRescan = Algo::AnyOf(InChanges, [](const FFileChangeData& Change)
@@ -315,6 +328,16 @@ void FWatchedSandboxRepository::UpdateWatchedDirectories()
 			
 		return true;
 	});
+	
+	// UpdateWatchedDirectories may be called by DirectoryWatcher to process changes.
+	// It's not valid to call UnregisterDirectoryChangedCallback_Handle while the DirectoryWatcher module is processing notifications, so defer.
+	for (FScopedWatchedDirectory& WatchedDirectory : Old)
+	{
+		if (WatchedDirectory.IsValid())
+		{
+			PendingDirectoryWatchersToUnregister.Emplace(MoveTemp(WatchedDirectory));
+		}
+	}
 }
 }
 

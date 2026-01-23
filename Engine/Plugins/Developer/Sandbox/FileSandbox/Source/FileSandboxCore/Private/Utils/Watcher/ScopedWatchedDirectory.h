@@ -21,6 +21,7 @@ public:
 	~FScopedWatchedDirectory();
 	
 	const FString& GetWatchedDirectory() const { return WatchedDirectory; }
+	bool IsValid() const { return Handle.IsValid(); }
 
 private:
 	

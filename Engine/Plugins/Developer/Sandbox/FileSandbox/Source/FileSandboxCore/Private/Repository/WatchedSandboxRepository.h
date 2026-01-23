@@ -17,9 +17,10 @@ namespace UE::FileSandboxCore
 class FWatchedSandboxRepository : public ISandboxRepository, public FNoncopyable
 {
 public:
-
+	
 	explicit FWatchedSandboxRepository(FString InBaseDirectory);
-
+	virtual ~FWatchedSandboxRepository();
+		
 	//~ Begin ISandboxRepository Interface
 	virtual void ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FSandboxMetaInfo& MetaData)> InProcessSandboxes) override;
 	virtual int32 NumSandboxes() const override { return CachedSandboxData.Num(); }
@@ -51,6 +52,8 @@ private:
 	 * All directories in the base directory are always watched so we can detect when a new sandbox is created there. 
 	 */
 	TArray<FScopedWatchedDirectory> WatchedSubDirectories;
+	/** The directory that are supposed to be unregistered at end of frame. */
+	TArray<FScopedWatchedDirectory> PendingDirectoryWatchersToUnregister;
 	
 	/** Invoked when the known sandboxes changes (removed, discovered, etc.) */
 	FOnSandboxesChanged OnSandboxesChangedDelegate;
@@ -78,6 +81,8 @@ private:
 	bool DetectMetaDataFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath);
 	/** Checks whether a change has been reported for the manifest file. */
 	bool DetectManifestFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath);
+	
+	void OnEndOfFrame();
 };	
 }
 
