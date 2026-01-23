@@ -631,7 +631,7 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 		MoveTemp(OnCompleted),
 		MoveTemp(OnProgress));
 
-	return FOnDemandInstallRequest(AsWeak(), InstallRequest);
+	return FOnDemandInstallRequest(InstallRequest);
 }
 
 void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
@@ -1765,6 +1765,13 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Releasing content handle, %s"), *LexToString(ContentHandle));
+
+#if !UE_BUILD_SHIPPING
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		Recorder->RecordContentHandleDestroyed(ContentHandle.HandleId());
+	}
+#endif // !UE_BUILD_SHIPPING
 
 	FOnDemandFlushLastAccessArgs FlushLastAccessArgs;
 	FlushLastAccessArgs.bForceLastAccessDirty = false;

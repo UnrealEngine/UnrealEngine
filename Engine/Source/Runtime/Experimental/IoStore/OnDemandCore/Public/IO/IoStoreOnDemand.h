@@ -88,15 +88,15 @@ class FOnDemandContentHandle
 {
 public:
 	/** Creates a new invalid content handle. */ 
-	UE_API FOnDemandContentHandle();
+	FOnDemandContentHandle() = default;
 	/** Destroy the handle and release any referenced content. */ 
-	UE_API ~FOnDemandContentHandle();
+	~FOnDemandContentHandle() = default;
 
-	UE_API FOnDemandContentHandle(const FOnDemandContentHandle& Other);
+	FOnDemandContentHandle(const FOnDemandContentHandle& Other) = default;
 	FOnDemandContentHandle(FOnDemandContentHandle&& Other) = default;
 
-	UE_API FOnDemandContentHandle& operator=(const FOnDemandContentHandle& Other);
-	UE_API FOnDemandContentHandle& operator=(FOnDemandContentHandle&& Other);
+	FOnDemandContentHandle& operator=(const FOnDemandContentHandle& Other) = default;
+	FOnDemandContentHandle& operator=(FOnDemandContentHandle&& Other) = default;
 
 	/** Destroy the handle and release any referenced content. */ 
 	void Reset() { Handle.Reset(); }
@@ -338,13 +338,13 @@ class FOnDemandInstallRequest final
 	friend class FOnDemandIoStore;
 public:
 	/** Creates an invalid install request. */
-	UE_API FOnDemandInstallRequest();
+	FOnDemandInstallRequest() = default;
 	/** Move constructor. */;
-	UE_API FOnDemandInstallRequest(FOnDemandInstallRequest&&);
+	FOnDemandInstallRequest(FOnDemandInstallRequest&&) = default;
 	/** Move assignable. */
-	UE_API FOnDemandInstallRequest& operator=(FOnDemandInstallRequest&&);
+	FOnDemandInstallRequest& operator=(FOnDemandInstallRequest&&) = default;
 	/** Destructor. */
-	UE_API ~FOnDemandInstallRequest();
+	~FOnDemandInstallRequest() = default;
 	/** Returns the current request status. */
 	UE_API virtual EStatus GetStatus() const override;
 	/** Cancel the install request. */
@@ -353,11 +353,12 @@ public:
 	UE_API void UpdatePriority(int32 NewPriority);
 
 private:
-	UE_API FOnDemandInstallRequest(FWeakOnDemandIoStore IoStore, FSharedInternalInstallRequest InternalRequest);
+	FOnDemandInstallRequest(FSharedInternalInstallRequest InternalRequest)
+		: Request(InternalRequest)
+	{}
 	FOnDemandInstallRequest(const FOnDemandInstallRequest&) = delete;
 	FOnDemandInstallRequest& operator=(const FOnDemandInstallRequest&) = delete;
 
-	FWeakOnDemandIoStore IoStore;	
 	FSharedInternalInstallRequest Request;
 };
 

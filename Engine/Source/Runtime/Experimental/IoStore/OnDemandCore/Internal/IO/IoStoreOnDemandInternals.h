@@ -50,10 +50,19 @@ public:
 
 	UE_API ~FOnDemandInternalContentHandle();
 
+	FOnDemandInternalContentHandle(const FOnDemandInternalContentHandle& Other) = default;
+	FOnDemandInternalContentHandle(FOnDemandInternalContentHandle&& Other) = default;
+
+	FOnDemandInternalContentHandle& operator=(const FOnDemandInternalContentHandle& Other) = default;
+	FOnDemandInternalContentHandle& operator=(FOnDemandInternalContentHandle&& Other) = default;
+
 	UPTRINT HandleId() const { return UPTRINT(this); }
 
 	FSharedString			DebugName;
-	FWeakOnDemandIoStore	IoStore;
+
+private:
+	friend class FOnDemandContentInstaller;
+	FWeakOnDemandIoStore	IoStore; // This needs additional syncronization if its read outside the destructor
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -65,6 +74,7 @@ public:
 	explicit FOnDemandInternalInstallRequest(UPTRINT InInstallerRequest)
 		: InstallerRequest(InInstallerRequest) { }
 
+	FWeakOnDemandIoStore	IoStore;
 	UPTRINT					InstallerRequest = 0;
 	std::atomic<EStatus>	Status{EStatus::Pending};
 };
@@ -195,7 +205,7 @@ struct FOnDemandContentInstallReplay
 	static TResult<FOnDemandContentInstallReplay>	Load(const FString& Filename, int64* OutFileSize = nullptr);
 	static TResult<int64>							Save(const FOnDemandContentInstallReplay& Replay, const FString& Filename);
 
-	TArray<FEvent> Events;
+	TArray64<FEvent> Events;
 };
 
 class FOnDemandContentInstallReplayRecorder
@@ -245,7 +255,7 @@ public:
 private:
 	void StartRecordingInternal();
 
-	void Reset();
+	void Reset(bool bInValid = false);
 
 	int64 GetTimeOffset() const;
 
@@ -265,18 +275,10 @@ private:
 	}
 
 private:
-
 	FMutex Mutex;
-
-	struct FContentHandleRecord
-	{
-		int64 EventIndex = -1;
-		uint64 RefCount = 0;
-	};
-
-	TMap<UPTRINT, FContentHandleRecord> ContentHandleEventToIndex;
+	TMap<UPTRINT, int64> ContentHandleEventToIndex;
 	TMap<UPTRINT, int64> InstallEventToIndex;
-	TPagedArray<FOnDemandContentInstallReplay::FEvent, 4096> Events;
+	TPagedArray<FOnDemandContentInstallReplay::FEvent, 16384, FDefaultAllocator64> Events;
 	FDateTime StartTime;
 	bool bValid = true;
 };

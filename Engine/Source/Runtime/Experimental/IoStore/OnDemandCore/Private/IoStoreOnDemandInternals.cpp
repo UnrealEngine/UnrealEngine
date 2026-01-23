@@ -36,6 +36,7 @@ FOnDemandWeakContentHandle FOnDemandWeakContentHandle::FromUnsafeHandle(UPTRINT 
 	};
 }
 
+///////////////////////////////////////////////////////////////////////////////
 FOnDemandInternalContentHandle::FOnDemandInternalContentHandle()
 	: FOnDemandInternalContentHandle(FSharedString(TEXT("NoName")))
 {
@@ -46,7 +47,6 @@ FOnDemandInternalContentHandle::FOnDemandInternalContentHandle(FSharedString InD
 {
 }
 
-///////////////////////////////////////////////////////////////////////////////
 FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 {
 	if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
@@ -56,99 +56,10 @@ FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-FOnDemandContentHandle::FOnDemandContentHandle()
-{
-}
-
-FOnDemandContentHandle::~FOnDemandContentHandle()
-{
-#if !UE_BUILD_SHIPPING
-	if (IsValid())
-	{
-		if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-		{
-			Recorder->RecordContentHandleDestroyed(Handle->HandleId());
-		}
-	}
-#endif // !UE_BUILD_SHIPPING
-}
-
-FOnDemandContentHandle::FOnDemandContentHandle(const FOnDemandContentHandle& Other)
-	: Handle(Other.Handle)
-{
-#if !UE_BUILD_SHIPPING
-	if (IsValid())
-	{
-		if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-		{
-			Recorder->RecordContentHandle(Handle->HandleId(), FString()); // Only need to record debug name on first creation
-		}
-	}
-#endif // !UE_BUILD_SHIPPING
-}
-
-FOnDemandContentHandle& FOnDemandContentHandle::operator=(const FOnDemandContentHandle& Other)
-{
-	if (this == &Other)
-	{
-		return *this;
-	}
-
-#if !UE_BUILD_SHIPPING
-	FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get();
-	if (IsValid() && Recorder)
-	{
-		Recorder->RecordContentHandleDestroyed(Handle->HandleId());
-	}
-#endif // !UE_BUILD_SHIPPING
-
-	Handle = Other.Handle;
-
-#if !UE_BUILD_SHIPPING
-	if (IsValid() && Recorder)
-	{
-		Recorder->RecordContentHandle(Handle->HandleId(), FString()); // Only need to record debug name on first creation
-	}
-#endif // !UE_BUILD_SHIPPING
-
-	return *this;
-}
-
-FOnDemandContentHandle& FOnDemandContentHandle::operator=(FOnDemandContentHandle&& Other)
-{
-	if (this == &Other)
-	{
-		return *this;
-	}
-
-#if !UE_BUILD_SHIPPING
-	if (IsValid())
-	{
-		if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-		{
-			Recorder->RecordContentHandleDestroyed(Handle->HandleId());
-		}
-	}
-#endif // !UE_BUILD_SHIPPING
-
-	Handle = MoveTemp(Other.Handle);
-
-	return *this;
-}
-
 FOnDemandContentHandle FOnDemandContentHandle::Create()
 {
 	FOnDemandContentHandle NewHandle;
 	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>();
-
-#if !UE_BUILD_SHIPPING
-	FSharedString DebugName = NewHandle.Handle->DebugName;
-	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-	{
-		Recorder->RecordContentHandle(NewHandle.Handle->HandleId(), FString::ConstructFromPtrSize(*DebugName, DebugName.Len()));
-	}
-#endif // !UE_BUILD_SHIPPING
-
 	return NewHandle;
 }
 
@@ -156,14 +67,6 @@ FOnDemandContentHandle FOnDemandContentHandle::Create(FSharedString DebugName)
 {
 	FOnDemandContentHandle NewHandle;
 	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>(DebugName);
-
-#if !UE_BUILD_SHIPPING
-	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-	{
-		Recorder->RecordContentHandle(NewHandle.Handle->HandleId(), FString::ConstructFromPtrSize(*DebugName, DebugName.Len()));
-	}
-#endif // !UE_BUILD_SHIPPING
-
 	return NewHandle;
 }
 
@@ -178,45 +81,6 @@ FString LexToString(const FOnDemandContentHandle& Handle)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-FOnDemandInstallRequest::FOnDemandInstallRequest()
-{
-}
-
-FOnDemandInstallRequest::FOnDemandInstallRequest(FWeakOnDemandIoStore InIoStore, FSharedInternalInstallRequest InternalRequest)
-	: IoStore(InIoStore)
-	, Request(InternalRequest)
-{
-	// Unfortunately, request creation is recorded by FOnDemandContentInstaller::FRequest::FInstall::FInstall()
-	// because some of the information needed for the replay event is type erased and we don't have access to it here.
-	// Luckily, this is a move only type, so there are no other places that RecordInstall() needs to be called.
-}
-
-FOnDemandInstallRequest::~FOnDemandInstallRequest()
-{
-#if !UE_BUILD_SHIPPING
-	if (Request)
-	{
-		if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-		{
-			Recorder->RecordInstallDestroyed(UPTRINT(Request.Get()));
-		}
-	}
-#endif // !UE_BUILD_SHIPPING
-}
-
-FOnDemandInstallRequest::FOnDemandInstallRequest(FOnDemandInstallRequest&& Other)
-	: IoStore(MoveTemp(Other.IoStore))
-	, Request(MoveTemp(Other.Request))
-{
-}
-
-FOnDemandInstallRequest& FOnDemandInstallRequest::operator=(FOnDemandInstallRequest&& Other)
-{
-	Request = MoveTemp(Other.Request);
-	IoStore = MoveTemp(Other.IoStore);
-	return *this;
-}
-
 FOnDemandInstallRequest::EStatus FOnDemandInstallRequest::GetStatus() const
 {
 	return Request.IsValid() ? Request->Status.load(std::memory_order_relaxed) : EStatus::None; 
@@ -226,16 +90,9 @@ void FOnDemandInstallRequest::Cancel()
 {
 	if (IsPending())
 	{
-		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
+		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = Request->IoStore.Pin(); Pinned.IsValid())
 		{
 			Pinned->CancelInstallRequest(Request);
-
-#if !UE_BUILD_SHIPPING
-			if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-			{
-				Recorder->RecordCancel(UPTRINT(Request.Get()));
-			}
-#endif // !UE_BUILD_SHIPPING
 		}
 	}
 }
@@ -244,16 +101,9 @@ void FOnDemandInstallRequest::UpdatePriority(int32 NewPriority)
 {
 	if (IsPending())
 	{
-		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
+		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = Request->IoStore.Pin(); Pinned.IsValid())
 		{
 			Pinned->UpdateInstallRequestPriority(Request, NewPriority);
-
-#if !UE_BUILD_SHIPPING
-			if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-			{
-				Recorder->RecordUpdatePriority(UPTRINT(Request.Get()), NewPriority);
-			}
-#endif // !UE_BUILD_SHIPPING
 		}
 	}
 }
@@ -506,7 +356,8 @@ void FOnDemandContentInstallReplayRecorder::StartRecordingInternal()
 {
 	TUniqueLock Lock(Mutex);
 
-	Reset();
+	constexpr bool bRecorderValid = true;
+	Reset(bRecorderValid);
 	StartTime = FDateTime::UtcNow();
 }
 
@@ -529,47 +380,41 @@ TValueOrError<FOnDemandContentInstallReplay, void> FOnDemandContentInstallReplay
 
 void FOnDemandContentInstallReplayRecorder::RecordContentHandle(UPTRINT HandleId, FString&& DebugName)
 {
+	TUniqueLock Lock(Mutex);
+
 	if (ensure(HandleId) == false)
 	{
-		// still valid but this shouldn't happen.
-		return;
+		bValid = false;
 	}
 
-	TUniqueLock Lock(Mutex);
+	if (!IsValid())
+	{
+		return;
+	}
 
 	const int64 EventIndex = AddEvent(
 		FOnDemandContentInstallReplay::FContentHandleEventData{ MoveTemp(DebugName) });
 
-	FContentHandleRecord& Record = ContentHandleEventToIndex.FindOrAdd(HandleId, FContentHandleRecord{ EventIndex, 0 });
-	++Record.RefCount;
+	ContentHandleEventToIndex.Add(HandleId, EventIndex);
 }
 
 void FOnDemandContentInstallReplayRecorder::RecordContentHandleDestroyed(UPTRINT HandleId)
 {
 	TUniqueLock Lock(Mutex);
 
-	FContentHandleRecord* Record = ContentHandleEventToIndex.Find(HandleId);
-	if (ensure(Record) == false)
+	if (!IsValid())
+	{
+		return;
+	}
+
+	int64 ContentHandleEventIndex = -1;
+	if (ensure(ContentHandleEventToIndex.RemoveAndCopyValue(HandleId, ContentHandleEventIndex)) == false)
 	{
 		bValid = false;
 		return;
 	}
 
-	if (ensure(Record->RefCount != 0) == false)
-	{
-		bValid = false;
-		return;
-	}
-
-	--Record->RefCount;
-
-	if (Record->RefCount == 0)
-	{
-		int64 ContentHandleEventIndex = Record->EventIndex;
-		ContentHandleEventToIndex.Remove(HandleId);
-
-		AddEvent(FOnDemandContentInstallReplay::FContentHandleDestroyedEventData{ ContentHandleEventIndex });
-	}
+	AddEvent(FOnDemandContentInstallReplay::FContentHandleDestroyedEventData{ ContentHandleEventIndex });
 }
 
 void FOnDemandContentInstallReplayRecorder::RecordInstall(
@@ -601,30 +446,24 @@ void FOnDemandContentInstallReplayRecorder::RecordInstall(
 	int32 Priority,
 	EOnDemandInstallOptions Options)
 {
+	TUniqueLock Lock(Mutex);
+
 	if (ensure(RequestId) == false)
 	{
-		// still valid but this shouldn't happen.
+		bValid = false;
+	}
+
+	if (!IsValid())
+	{
 		return;
 	}
 
-	TUniqueLock Lock(Mutex);
-
-	int64 ContentHandleEventIndex = -1;
-	if (HandleId)
+	const int64 ContentHandleEventIndex = ContentHandleEventToIndex.FindRef(HandleId, -1);
+	if (ensure(ContentHandleEventIndex >= 0) == false)
 	{
-		// If the content handle is valid, it should exist in the lookup table
-		FContentHandleRecord* Record = ContentHandleEventToIndex.Find(HandleId);
-		if (ensure(Record) == false)
-		{
-			bValid = false;
-			return;
-		}
-
-		ContentHandleEventIndex = Record->EventIndex;
+		bValid = false;
+		return;
 	}
-
-	// If the content handle is invalid, the install request will fail at runtime but the game
-	// still made the request, so we will record it.
 
 	const int64 EventIndex = AddEvent(
 		FOnDemandContentInstallReplay::FInstallEventData
@@ -645,6 +484,11 @@ void FOnDemandContentInstallReplayRecorder::RecordCancel(UPTRINT RequestId)
 {
 	TUniqueLock Lock(Mutex);
 
+	if (!IsValid())
+	{
+		return;
+	}
+
 	const int64 InstallEventIndex = InstallEventToIndex.FindRef(RequestId, -1);
 	if (ensure(InstallEventIndex >= 0) == false)
 	{
@@ -658,6 +502,11 @@ void FOnDemandContentInstallReplayRecorder::RecordCancel(UPTRINT RequestId)
 void FOnDemandContentInstallReplayRecorder::RecordUpdatePriority(UPTRINT RequestId, int32 NewPriority)
 {
 	TUniqueLock Lock(Mutex);
+
+	if (!IsValid())
+	{
+		return;
+	}
 
 	const int64 InstallEventIndex = InstallEventToIndex.FindRef(RequestId, -1);
 	if (ensure(InstallEventIndex >= 0) == false)
@@ -677,6 +526,11 @@ void FOnDemandContentInstallReplayRecorder::RecordInstallDestroyed(UPTRINT Reque
 {
 	TUniqueLock Lock(Mutex);
 
+	if (!IsValid())
+	{
+		return;
+	}
+
 	int64 InstallEventIndex = -1;
 	if (ensure(InstallEventToIndex.RemoveAndCopyValue(RequestId, InstallEventIndex)) == false)
 	{
@@ -687,13 +541,13 @@ void FOnDemandContentInstallReplayRecorder::RecordInstallDestroyed(UPTRINT Reque
 	AddEvent(FOnDemandContentInstallReplay::FInstallDestroyedEventData{ InstallEventIndex });
 }
 
-void FOnDemandContentInstallReplayRecorder::Reset()
+void FOnDemandContentInstallReplayRecorder::Reset(bool bInValid /*= false*/)
 {
 	ContentHandleEventToIndex.Empty();
 	InstallEventToIndex.Empty();
 	Events.Empty();
 	StartTime = FDateTime();
-	bValid = true;
+	bValid = bInValid;
 }
 
 int64 FOnDemandContentInstallReplayRecorder::GetTimeOffset() const

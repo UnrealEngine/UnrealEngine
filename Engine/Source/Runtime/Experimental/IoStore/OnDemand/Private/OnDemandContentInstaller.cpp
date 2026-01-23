@@ -364,25 +364,6 @@ FOnDemandContentInstaller::FRequest::FInstall::FInstall(
 	, OnProgress(MoveTemp(InOnProgress)) 
 	, Request(MakeShared<FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>(InstallerRequest))
 {
-#if !UE_BUILD_SHIPPING
-	// Ideally, this would be in FOnDemandInstallRequest::FOnDemandInstallRequest but that constructor
-	// doesn't have access to all the data because the type erasure we do on the request.
-	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
-	{
-		Recorder->RecordInstall(
-			UPTRINT(Request.Get()),
-			Args.ContentHandle.IsValid() ? Args.ContentHandle.Handle->HandleId() : 0,
-			Args.MountId,
-			Args.TagSets,
-			Args.PackageIds,
-			Args.Priority,
-			Args.Options);
-	}
-
-	// FOnDemandInstallRequest::~FOnDemandInstallRequest will call RecordInstallDestroyed()
-	// In general we want to record the public API calls, not the lifetime of internal data structures.
-	// See comments in FOnDemandInstallRequest::FOnDemandInstallRequest
-#endif // !UE_BUILD_SHIPPING
 }
 
 FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore)
@@ -408,6 +389,7 @@ FSharedInternalInstallRequest FOnDemandContentInstaller::EnqueueInstallRequest(
 	}
 
 	new(Request) FRequest(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
+	Request->AsInstall().Request->IoStore = IoStore.AsWeak();
 
 	FOnDemandContentInstallerStats::OnRequestEnqueued();
 
@@ -485,6 +467,13 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 						return;
 					}
 
+#if !UE_BUILD_SHIPPING
+					if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+					{
+						Recorder->RecordCancel(InstallRequest->InstallerRequest);
+					}
+#endif // !UE_BUILD_SHIPPING
+
 					UE_LOG(LogIoStoreOnDemand, Log, TEXT("Cancelling install request, ContentHandle=(%s)"),
 						*LexToString(Install.Args.ContentHandle));
 
@@ -498,6 +487,13 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 					{
 						return;
 					}
+
+#if !UE_BUILD_SHIPPING
+					if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+					{
+						Recorder->RecordCancel(InstallRequest->InstallerRequest);
+					}
+#endif // !UE_BUILD_SHIPPING
 
 					UE_LOG(LogIoStoreOnDemand, Log, TEXT("Cancelling install request, ContentHandle=(%s)"),
 						*LexToString(Install.Args.ContentHandle));
@@ -531,6 +527,13 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 			{
 				return;
 			}
+
+#if !UE_BUILD_SHIPPING
+			if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+			{
+				Recorder->RecordUpdatePriority(InstallRequest->InstallerRequest, NewPriority);
+			}
+#endif // !UE_BUILD_SHIPPING
 
 			FRequest&			Request	= *reinterpret_cast<FRequest*>(InstallRequest->InstallerRequest);
 			FRequest::FInstall& Install	= Request.AsInstall();
@@ -791,8 +794,34 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	if (ContentHandle->IoStore.IsValid() == false)
 	{
 		// First time this content handle is used
+		// Is this threadsafe? This is read in the ContentHandle destructor which is invoked by the shard ptr
+		// ref controller which uses release/aquire semantics. So I believe it is safe as long as its only read 
+		// in the destructor.
 		ContentHandle->IoStore = IoStore.AsWeak();
+
+#if !UE_BUILD_SHIPPING		
+		if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+		{
+			const FSharedString& DebugName = ContentHandle->DebugName;
+			Recorder->RecordContentHandle(ContentHandle->HandleId(), FString::ConstructFromPtrSize(*DebugName, DebugName.Len()));
+		}
+#endif // !UE_BUILD_SHIPPING
 	}
+
+#if !UE_BUILD_SHIPPING	
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		const FOnDemandInstallArgs& Args = InstallRequest.Args;
+		Recorder->RecordInstall(
+			InstallRequest.Request->InstallerRequest,
+			ContentHandle->HandleId(),
+			Args.MountId,
+			Args.TagSets,
+			Args.PackageIds,
+			Args.Priority,
+			Args.Options);
+	}
+#endif // !UE_BUILD_SHIPPING
 
 	TSet<FSharedOnDemandContainer> ContainersForInstallation;
 	TSet<FPackageId> PackageIdsToInstall;
@@ -1603,6 +1632,13 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	InstallResult.Progress			= InstallRequest.Progress;
 	InstallResult.DurationInSeconds	= DurationInSeconds;
 	InstallResult.Error				= Request.ConsumeError();
+
+#if !UE_BUILD_SHIPPING	
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		Recorder->RecordInstallDestroyed(InstallRequest.Request->InstallerRequest);
+	}
+#endif // !UE_BUILD_SHIPPING
 
 	{
 		TUniqueLock Lock(Mutex);
