@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/OutputMeterDashboardViewFactory.h"
 
+#include "Algo/Find.h"
 #include "AudioDefines.h"
 #include "AudioInsightsStyle.h"
 #include "DSP/Dsp.h"
