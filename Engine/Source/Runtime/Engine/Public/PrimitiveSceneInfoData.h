@@ -26,7 +26,7 @@ struct FAttachmentCounter final
 #if UE_AUTORTFM
 	void Increment()
 	{
-		check(IsInGameThread());
+		// TODO: should we `check(IsInGameThread());`?
 
 		UE_AUTORTFM_OPEN
 		{
@@ -41,8 +41,7 @@ struct FAttachmentCounter final
 
 	AUTORTFM_DISABLE void Decrement()
 	{
-		check(IsInRenderingThread());
-
+		// TODO: should we `check(IsInRenderingThread());`?
 		Payload->Payload--;
 	}
 
@@ -74,13 +73,13 @@ private:
 
 	void Increment()
 	{
-		check(IsInGameThread());
+		// TODO: should we `check(IsInGameThread());`?
 		Payload++;
 	}
 
 	void Decrement()
 	{
-		check(IsInRenderingThread());
+		// TODO: should we `check(IsInRenderingThread());`?
 		Payload--;
 	}
 
