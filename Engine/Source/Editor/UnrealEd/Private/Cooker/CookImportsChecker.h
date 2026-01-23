@@ -233,6 +233,7 @@ private:
 	void Merge(FEDLCookChecker&& Other);
 	bool CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNodeID>& Stack, const FEDLNodeID& Visit, FEDLNodeID& FailNode);
 	void AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID);
+	static void UniquifyNodePrereqsEdgeList(TArray<FEDLNodeID>& EdgeList);
 
 	/**
 	 * All the FEDLNodeDatas that have been created for this checker. These are allocated as elements of an array rather than pointers to reduce cputime and
@@ -241,8 +242,15 @@ private:
 	TArray<FEDLNodeData> Nodes;
 	/** A map to lookup the node for a UObject or for the corresponding node in another thread's FEDLCookChecker. */
 	TMap<FEDLNodeHash, FEDLNodeID> NodeHashToNodeID;
-	/** The graph of dependencies between nodes. */
-	TMultiMap<FEDLNodeID, FEDLNodeID> NodePrereqs;
+	/**
+	 * The graph of dependencies between nodes. Format is a map from Source node to a custom-format edgelist. 
+	 * The custom format edge-list is an optionally (sorted and unique) array of Dest nodes. We make it sorted and unique
+	 * when we read it. This format is performant for our use case, which is a period of unique Source->Target writes
+	 * with no reads followed by a period of reads with no writes. Size of the graph can be very large on large projects
+	 * (20 million vertices, 100 million edges); we use this format to prevent int32 overflow of the allocation size
+	 * of the map buckets and to otherwise be as memory-efficient as possible.
+	 */
+	TMap<FEDLNodeID, TArray<FEDLNodeID>> NodePrereqs;
 	/**
 	 * Packages that were cooked with LegacyIterative and therefore have an unknown set of exports.
 	 * We suppress warnings for exports missing from these packages.
