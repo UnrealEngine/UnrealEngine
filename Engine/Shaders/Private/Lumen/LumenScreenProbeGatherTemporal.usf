@@ -95,12 +95,11 @@ Texture2DArray<TShortRangeAOPacked> ShortRangeAOHistory;
 Texture2DArray<float3> ShortRangeGIHistory;
 Texture2DArray HistoryFastUpdateMode_NumFramesAccumulated;
 
-Texture2D<uint> EncodedReprojectionVectorTexture;
+Texture2D<uint> EncodedHistoryScreenCoordTexture;
 Texture2DArray<uint> PackedPixelDataTexture;
 
-float4 HistoryScreenPositionScaleBias;
-float4 HistoryUVMinMax;
 float4 HistoryBufferSizeAndInvSize;
+float4 HistorySubPixelGridSizeAndInvSize;
 
 float ShortRangeAOTemporalNeighborhoodClampScale;
 
@@ -109,6 +108,7 @@ uint2 IntegrateViewSize;
 
 uint2 ShortRangeAOViewMin;
 uint2 ShortRangeAOViewSize;
+uint2 HistoryScreenCoordDecodeShift;
 
 float PrevSceneColorPreExposureCorrection;
 float InvFractionOfLightingMovingForFastUpdateMode;
@@ -213,11 +213,14 @@ struct Bilinear
 	float2 Weights;
 };
 
-Bilinear GetBilinearFilter(float2 UV, float2 TextureSize)
+Bilinear GetBilinearFilter(uint2 ScreenCoord)
 {
+	uint Encoded = EncodedHistoryScreenCoordTexture[ScreenCoord];
+	float4 Decoded = DecodeHistoryScreenCoord(Encoded, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);
+
 	Bilinear Result;
-	Result.Origin = floor(UV * TextureSize - .5f);
-	Result.Weights = frac(UV * TextureSize - .5f);
+	Result.Origin = Decoded.xy;
+	Result.Weights = Decoded.zw;
 	return Result;
 }
 
@@ -433,20 +436,8 @@ void ScreenProbeTemporalReprojectionCS(
 	const float DeviceZ = SceneDepthTexture[ScreenCoord.SvPosition].x;
 	const float SceneDepth = ConvertFromDeviceZ(DeviceZ);
 
-	float2 HistoryScreenPosition;
-	{
-		uint EncodedReprojectionVector = EncodedReprojectionVectorTexture[ScreenCoord.SvPosition];
-		float2 ScreenVelocity = DecodeReprojectionVector(EncodedReprojectionVector);
-		HistoryScreenPosition = ScreenPosition - ScreenVelocity;
-	}
-
-	float2 HistoryScreenUV = HistoryScreenPosition.xy * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
 	bool bAnyHistoryValid = PackedPixelData.AnyHistoryValid();
-	// Avoid reading NaNs outside the valid viewport, just setting the weight to 0 is not enough
-	HistoryScreenUV = clamp(HistoryScreenUV, HistoryUVMinMax.xy, HistoryUVMinMax.zw);
-	HistoryScreenUV = INVARIANT(HistoryScreenUV);
-
-	const Bilinear BilinearFilterAtHistoryScreenUV = GetBilinearFilter(HistoryScreenUV, HistoryBufferSizeAndInvSize.xy);
+	const Bilinear BilinearFilterAtHistoryScreenUV = GetBilinearFilter(ScreenCoord.SvPosition);
 	float2 HistoryGatherUV = (BilinearFilterAtHistoryScreenUV.Origin + 1.0f) * HistoryBufferSizeAndInvSize.zw;
 
 	const float RandomScalar = BlueNoiseScalar(ScreenCoord.SvPositionFlatten.xy, ScreenProbeGatherStateFrameIndex);

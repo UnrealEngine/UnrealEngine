@@ -39,9 +39,6 @@ public:
 class FScreenProbeGatherTemporalState
 {
 public:
-	FIntRect DiffuseIndirectHistoryViewRect;
-	FVector4f DiffuseIndirectHistoryScreenPositionScaleBias;
-	FVector4f HistoryBufferSizeAndInvSize = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 	TRefCountPtr<IPooledRenderTarget> DiffuseIndirectHistoryRT;
 	TRefCountPtr<IPooledRenderTarget> BackfaceDiffuseIndirectHistoryRT;
 	TRefCountPtr<IPooledRenderTarget> RoughSpecularIndirectHistoryRT; 
@@ -60,8 +57,6 @@ public:
 
 	FScreenProbeGatherTemporalState()
 	{
-		DiffuseIndirectHistoryViewRect = FIntRect(0, 0, 0, 0);
-		DiffuseIndirectHistoryScreenPositionScaleBias = FVector4f(1, 1, 0, 0);
 		ProbeHistoryViewRect = FIntRect(0, 0, 0, 0);
 		ProbeHistoryScreenPositionScaleBias = FVector4f(1, 1, 0, 0);
 		HistoryEffectiveResolution = FIntPoint(0,0);

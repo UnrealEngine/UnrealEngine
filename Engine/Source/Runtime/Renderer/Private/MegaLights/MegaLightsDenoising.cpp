@@ -105,8 +105,7 @@ class FDenoiserTemporalCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedReprojectionVectorTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
+		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLighting::FHistoryScreenParameters, HistoryScreenParameters)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ResolvedDiffuseLighting)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ResolvedSpecularLighting)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ShadingConfidenceTexture)
@@ -115,9 +114,6 @@ class FDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, LightingMomentsHistoryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, NumFramesAccumulatedHistoryTexture)
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
-		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
-		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
-		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
 		SHADER_PARAMETER(float, TemporalNeighborhoodClampScale)
@@ -317,8 +313,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 
 		FDenoiserTemporalCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDenoiserTemporalCS::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
-		PassParameters->EncodedReprojectionVectorTexture = EncodedReprojectionVector;
-		PassParameters->PackedPixelDataTexture = PackedPixelData;
+		PassParameters->HistoryScreenParameters = HistoryScreenParameters;
 		PassParameters->ResolvedDiffuseLighting = ResolvedDiffuseLighting;
 		PassParameters->ResolvedSpecularLighting = ResolvedSpecularLighting;
 		PassParameters->ShadingConfidenceTexture = ShadingConfidence;
@@ -327,9 +322,6 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		PassParameters->LightingMomentsHistoryTexture = LightingMomentsHistory;
 		PassParameters->NumFramesAccumulatedHistoryTexture = NumFramesAccumulatedHistory;
 		PassParameters->TargetFormatQuantizationError = ComputePixelFormatQuantizationError(LightingDataFormat);
-		PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
-		PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
-		PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 		PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
 		PassParameters->TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
 		PassParameters->TemporalNeighborhoodClampScale = CVarMegaLightsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
@@ -418,29 +410,6 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 	if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 	{
 		FMegaLightsViewState::FResources& MegaLightsViewState = InputType == EMegaLightsInput::HairStrands ? View.ViewState->MegaLights.HairStrands : View.ViewState->MegaLights.GBuffer;
-
-		MegaLightsViewState.HistoryScreenPositionScaleBias = View.GetScreenPositionScaleBias(View.GetSceneTexturesConfig().Extent, View.ViewRect);
-
-		const FVector2f InvBufferSize(1.0f / SceneTextures.Config.Extent.X, 1.0f / SceneTextures.Config.Extent.Y);
-
-		MegaLightsViewState.HistoryUVMinMax = FVector4f(
-			View.ViewRect.Min.X * InvBufferSize.X,
-			View.ViewRect.Min.Y * InvBufferSize.Y,
-			View.ViewRect.Max.X * InvBufferSize.X,
-			View.ViewRect.Max.Y * InvBufferSize.Y);
-
-		// Clamp gather4 to a valid bilinear footprint in order to avoid sampling outside of valid bounds
-		MegaLightsViewState.HistoryGatherUVMinMax = FVector4f(
-			(View.ViewRect.Min.X + 0.51f) * InvBufferSize.X,
-			(View.ViewRect.Min.Y + 0.51f) * InvBufferSize.Y,
-			(View.ViewRect.Max.X - 0.51f) * InvBufferSize.X,
-			(View.ViewRect.Max.Y - 0.51f) * InvBufferSize.Y);
-
-		MegaLightsViewState.HistoryBufferSizeAndInvSize = FVector4f(
-			SceneTextures.Config.Extent.X,
-			SceneTextures.Config.Extent.Y,
-			1.0f / SceneTextures.Config.Extent.X,
-			1.0f / SceneTextures.Config.Extent.Y);
 
 		MegaLightsViewState.HistoryVisibleLightHashViewMinInTiles = VisibleLightHashViewMinInTiles;
 		MegaLightsViewState.HistoryVisibleLightHashViewSizeInTiles = VisibleLightHashViewSizeInTiles;

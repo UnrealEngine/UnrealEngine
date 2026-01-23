@@ -34,6 +34,34 @@ namespace StochasticLighting
 	{
 		return CVarStochasticLightingFixedStateFrameIndex.GetValueOnRenderThread() >= 0;
 	}
+
+	void InitDefaultHistoryScreenParameters(FHistoryScreenParameters& OutHistoryScreenParameters)
+	{
+		OutHistoryScreenParameters.EncodedHistoryScreenCoordTexture = nullptr;
+		OutHistoryScreenParameters.PackedPixelDataTexture = nullptr;
+		OutHistoryScreenParameters.HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
+		OutHistoryScreenParameters.HistoryUVMinMax = FVector4f::Zero();
+		OutHistoryScreenParameters.HistoryGatherUVMinMax = FVector4f::Zero();
+		OutHistoryScreenParameters.HistoryBufferSizeAndInvSize = FVector4f::Zero();
+		OutHistoryScreenParameters.HistorySubPixelGridSizeAndInvSize = FVector4f::Zero();
+		OutHistoryScreenParameters.HistoryScreenCoordDecodeShift = FIntPoint::ZeroValue;
+	}
+
+	void GetHistoryScreenCoordCodec(FIntPoint HistoryBufferSize, FVector4f& OutSubPixelGridSizeAndInvSize, FIntPoint& OutDecodeShift)
+	{
+		if (HistoryBufferSize.X <= 0 || HistoryBufferSize.Y <= 0)
+		{
+			OutSubPixelGridSizeAndInvSize = FVector4f::Zero();
+			OutDecodeShift = FIntPoint::ZeroValue;
+		}
+		else
+		{
+			FIntPoint SubPixelGridSize = FIntPoint(MAX_uint16) / HistoryBufferSize;
+			OutDecodeShift = FIntPoint(FMath::FloorLog2(SubPixelGridSize.X), FMath::FloorLog2(SubPixelGridSize.Y));
+			SubPixelGridSize = FIntPoint(1u << OutDecodeShift.X, 1u << OutDecodeShift.Y);
+			OutSubPixelGridSizeAndInvSize = FVector4f(float(SubPixelGridSize.X), float(SubPixelGridSize.Y), 1.0f / SubPixelGridSize.X, 1.0f / SubPixelGridSize.Y);
+		}
+	}
 }
 
 class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
@@ -58,17 +86,14 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth2x2)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledWorldNormal2x1)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledWorldNormal2x2)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWEncodedReprojectionVector)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWEncodedHistoryScreenCoord)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLumenPackedPixelData)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWMegaLightsPackedPixelData)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenScreenProbeGather::FTileClassifyParameters, ScreenProbeGatherTileClassifyParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FTileClassifyParameters, MegaLightsTileClassifyParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLighting::FHistoryScreenParameters, HistoryScreenParameters)
 		SHADER_PARAMETER(uint32, ReflectionPass)
-		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
-		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)
-		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
-		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(FIntPoint, DownsampledViewMin2x1)
 		SHADER_PARAMETER(FIntPoint, DownsampledViewSize2x1)
 		SHADER_PARAMETER(FIntPoint, DownsampledViewMin2x2)
@@ -247,12 +272,12 @@ void StochasticLighting::FContext::Validate(const StochasticLighting::FRunConfig
 
 	if (RunConfig.bReprojectLumen)
 	{
-		check(RunConfig.bTileClassifyLumen && EncodedReprojectionVectorUAV && LumenPackedPixelDataUAV);
+		check(RunConfig.bTileClassifyLumen && EncodedHistoryScreenCoordUAV && LumenPackedPixelDataUAV);
 	}
 
 	if (RunConfig.bReprojectMegaLights)
 	{
-		check(RunConfig.bTileClassifyMegaLights && EncodedReprojectionVectorUAV && MegaLightsPackedPixelDataUAV);
+		check(RunConfig.bTileClassifyMegaLights && EncodedHistoryScreenCoordUAV && MegaLightsPackedPixelDataUAV);
 	}
 }
 
@@ -263,10 +288,9 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 
-	FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
-	FVector4f HistoryUVMinMax = FVector4f::Zero();
-	FVector4f HistoryGatherUVMinMax = FVector4f::Zero();
-	FVector4f HistoryBufferSizeAndInvSize = FVector4f::Zero();
+	FHistoryScreenParameters HistoryScreenParameters;
+	InitDefaultHistoryScreenParameters(HistoryScreenParameters);
+
 	FRDGTextureRef DepthHistoryTexture = nullptr;
 	FRDGTextureRef NormalAndShadingInfoHistory = nullptr;
 	FRDGTextureRef MegaLightsNumFramesAccumulatedHistory = nullptr;
@@ -279,10 +303,14 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 
 		if (!View.bCameraCut && !View.bPrevTransformsReset)
 		{
-			HistoryScreenPositionScaleBias = StochasticLightingViewState.HistoryScreenPositionScaleBias;
-			HistoryUVMinMax = StochasticLightingViewState.HistoryUVMinMax;
-			HistoryGatherUVMinMax = StochasticLightingViewState.HistoryGatherUVMinMax;
-			HistoryBufferSizeAndInvSize = StochasticLightingViewState.HistoryBufferSizeAndInvSize;
+			HistoryScreenParameters.HistoryScreenPositionScaleBias = StochasticLightingViewState.HistoryScreenPositionScaleBias;
+			HistoryScreenParameters.HistoryUVMinMax = StochasticLightingViewState.HistoryUVMinMax;
+			HistoryScreenParameters.HistoryGatherUVMinMax = StochasticLightingViewState.HistoryGatherUVMinMax;
+			HistoryScreenParameters.HistoryBufferSizeAndInvSize = StochasticLightingViewState.HistoryBufferSizeAndInvSize;
+			GetHistoryScreenCoordCodec(
+				FIntPoint(HistoryScreenParameters.HistoryBufferSizeAndInvSize.X, HistoryScreenParameters.HistoryBufferSizeAndInvSize.Y),
+				HistoryScreenParameters.HistorySubPixelGridSizeAndInvSize,
+				HistoryScreenParameters.HistoryScreenCoordDecodeShift);
 
 			if (bIsHairStrands)
 			{
@@ -314,6 +342,16 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 				MegaLightsNumFramesAccumulatedHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.NumFramesAccumulatedHistory);
 			}
 		}
+	}
+
+	if (OutHistoryScreenParameters)
+	{
+		OutHistoryScreenParameters->HistoryScreenPositionScaleBias = HistoryScreenParameters.HistoryScreenPositionScaleBias;
+		OutHistoryScreenParameters->HistoryUVMinMax = HistoryScreenParameters.HistoryUVMinMax;
+		OutHistoryScreenParameters->HistoryGatherUVMinMax = HistoryScreenParameters.HistoryGatherUVMinMax;
+		OutHistoryScreenParameters->HistoryBufferSizeAndInvSize = HistoryScreenParameters.HistoryBufferSizeAndInvSize;
+		OutHistoryScreenParameters->HistorySubPixelGridSizeAndInvSize = HistoryScreenParameters.HistorySubPixelGridSizeAndInvSize;
+		OutHistoryScreenParameters->HistoryScreenCoordDecodeShift = HistoryScreenParameters.HistoryScreenCoordDecodeShift;
 	}
 
 	const bool bTileClassifySubstrate = RunConfig.bTileClassifySubstrate && MaterialSource == EMaterialSource::GBuffer;
@@ -411,17 +449,14 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 	PassParameters->RWDownsampledWorldNormal2x2 = DownsampledWorldNormal2x2UAV;
 	PassParameters->RWLumenTileBitmask = LumenTileBitmaskUAV;
 	PassParameters->RWMegaLightsTileBitmask = MegaLightsTileBitmaskUAV;
-	PassParameters->RWEncodedReprojectionVector = EncodedReprojectionVectorUAV;
+	PassParameters->RWEncodedHistoryScreenCoord = EncodedHistoryScreenCoordUAV;
 	PassParameters->RWLumenPackedPixelData = LumenPackedPixelDataUAV;
 	PassParameters->RWMegaLightsPackedPixelData = MegaLightsPackedPixelDataUAV;
 	LumenScreenProbeGather::SetupTileClassifyParameters(View, PassParameters->ScreenProbeGatherTileClassifyParameters);
 	LumenReflections::SetupCompositeParameters(View, ViewReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
 	MegaLights::SetupTileClassifyParameters(View, PassParameters->MegaLightsTileClassifyParameters);
+	PassParameters->HistoryScreenParameters = HistoryScreenParameters;
 	PassParameters->ReflectionPass = (uint32)(MaterialSource == StochasticLighting::EMaterialSource::FrontLayerGBuffer ? ELumenReflectionPass::FrontLayerTranslucency : ELumenReflectionPass::Opaque);
-	PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
-	PassParameters->HistoryUVMinMax = HistoryUVMinMax;
-	PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
-	PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 	PassParameters->DownsampledViewMin2x1 = DownsampledViewMin2x1;
 	PassParameters->DownsampledViewSize2x1 = DownsampledViewSize2x1;
 	PassParameters->DownsampledViewMin2x2 = DownsampledViewMin2x2;
@@ -509,10 +544,13 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 
 	bool bNeedsClear = true;
 
+	check(FrameTemporaries.HistoryScreenParameters.IsEmpty());
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
 		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+		StochasticLighting::FHistoryScreenParameters* HistoryScreenParameters = nullptr;
 
 		if (InternalRequiresStochasticLightingPass(ViewFamily, ViewPipelineState.DiffuseIndirectMethod, ViewPipelineState.ReflectionsMethod))
 		{
@@ -601,15 +639,15 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 					TEXT("StochasticLighting.MegaLightsTileBitmask"));
 			}
 
-			FRDGTextureRef EncodedReprojectionVector = nullptr;
+			FRDGTextureRef EncodedHistoryScreenCoord = nullptr;
 			FRDGTextureRef LumenPackedPixelData = nullptr;
 			FRDGTextureRef MegaLightsPackedPixelData = nullptr;
 			if (bNeedsReprojection)
 			{
-				EncodedReprojectionVector = FrameTemporaries.EncodedReprojectionVector.CreateSharedRT(GraphBuilder,
+				EncodedHistoryScreenCoord = FrameTemporaries.EncodedHistoryScreenCoord.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.EncodedReprojectionVector"));
+					TEXT("StochasticLighting.EncodedHistoryScreenCoord"));
 
 				if (bLumenDiffuseIndirect)
 				{
@@ -628,6 +666,8 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 				}
 			}
 
+			HistoryScreenParameters = GraphBuilder.AllocParameters<StochasticLighting::FHistoryScreenParameters>();
+
 			FLumenFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
 			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
 			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
@@ -640,7 +680,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			FRDGTextureUAVRef DownsampledWorldNormal2x2UAV = DownsampledWorldNormal2x2 ? GraphBuilder.CreateUAV(DownsampledWorldNormal2x2, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 			FRDGTextureUAVRef LumenTileBitmaskUAV = LumenTileBitmask ? GraphBuilder.CreateUAV(LumenTileBitmask, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 			FRDGTextureUAVRef MegaLightsTileBitmaskUAV = MegaLightsTileBitmask ? GraphBuilder.CreateUAV(MegaLightsTileBitmask, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef EncodedReprojectionVectorUAV = EncodedReprojectionVector ? GraphBuilder.CreateUAV(EncodedReprojectionVector, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+			FRDGTextureUAVRef EncodedHistoryScreenCoordUAV = EncodedHistoryScreenCoord ? GraphBuilder.CreateUAV(EncodedHistoryScreenCoord, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 			FRDGTextureUAVRef LumenPackedPixelDataUAV = LumenPackedPixelData ? GraphBuilder.CreateUAV(LumenPackedPixelData, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 			FRDGTextureUAVRef MegaLightsPackedPixelDataUAV = MegaLightsPackedPixelData ? GraphBuilder.CreateUAV(MegaLightsPackedPixelData, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 
@@ -665,9 +705,10 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			StochasticLightingContext.DownsampledWorldNormal2x2UAV = DownsampledWorldNormal2x2UAV;
 			StochasticLightingContext.LumenTileBitmaskUAV = LumenTileBitmaskUAV;
 			StochasticLightingContext.MegaLightsTileBitmaskUAV = MegaLightsTileBitmaskUAV;
-			StochasticLightingContext.EncodedReprojectionVectorUAV = EncodedReprojectionVectorUAV;
+			StochasticLightingContext.EncodedHistoryScreenCoordUAV = EncodedHistoryScreenCoordUAV;
 			StochasticLightingContext.LumenPackedPixelDataUAV = LumenPackedPixelDataUAV;
 			StochasticLightingContext.MegaLightsPackedPixelDataUAV = MegaLightsPackedPixelDataUAV;
+			StochasticLightingContext.OutHistoryScreenParameters = HistoryScreenParameters;
 
 			if (Lumen::SupportsMultipleClosureEvaluation(View))
 			{
@@ -700,6 +741,8 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 				StochasticLightingContext.Run(View, ViewPipelineState.ReflectionsMethod, OverflowTileRunConfig);
 			}
 		}
+
+		FrameTemporaries.HistoryScreenParameters.Add(HistoryScreenParameters);
 	}
 }
 
@@ -741,12 +784,23 @@ void FDeferredShadingSceneRenderer::QueueExtractStochasticLighting(FRDGBuilder& 
 				View.ViewRect.Max.X * InvBufferSize.X,
 				View.ViewRect.Max.Y * InvBufferSize.Y);
 
-			// Clamp gather4 to a valid bilinear footprint in order to avoid sampling outside of valid bounds
+			// Clamp gather4 to a valid bilinear footprint in order to avoid sampling outside of valid bounds.
+			// Expand the guard band according to encoding precision
+			float GuardBandSizeX = 0.5f;
+			float GuardBandSizeY = 0.5f;
+			{
+				FVector4f SubPixelGridSizeAndInvSize;
+				FIntPoint DecodeShift;
+				StochasticLighting::GetHistoryScreenCoordCodec(SceneTextures.Config.Extent, SubPixelGridSizeAndInvSize, DecodeShift);
+
+				GuardBandSizeX += FMath::Max(SubPixelGridSizeAndInvSize.Z, 1.0f / 512.0f);
+				GuardBandSizeY += FMath::Max(SubPixelGridSizeAndInvSize.W, 1.0f / 512.0f);
+			}
 			ViewState.HistoryGatherUVMinMax = FVector4f(
-				(View.ViewRect.Min.X + 0.51f) * InvBufferSize.X,
-				(View.ViewRect.Min.Y + 0.51f) * InvBufferSize.Y,
-				(View.ViewRect.Max.X - 0.51f) * InvBufferSize.X,
-				(View.ViewRect.Max.Y - 0.51f) * InvBufferSize.Y);
+				(View.ViewRect.Min.X + GuardBandSizeX) * InvBufferSize.X,
+				(View.ViewRect.Min.Y + GuardBandSizeY) * InvBufferSize.Y,
+				(View.ViewRect.Max.X - GuardBandSizeX) * InvBufferSize.X,
+				(View.ViewRect.Max.Y - GuardBandSizeY) * InvBufferSize.Y);
 
 			ViewState.HistoryBufferSizeAndInvSize = FVector4f(
 				SceneTextures.Config.Extent.X,
