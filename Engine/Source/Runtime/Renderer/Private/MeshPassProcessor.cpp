@@ -912,7 +912,8 @@ void FMeshDrawCommand::SetDrawParametersAndFinalize(
 	IndexBuffer = BatchElement.IndexBuffer ? BatchElement.IndexBuffer->IndexBufferRHI.GetReference() : nullptr;
 	FirstIndex = BatchElement.FirstIndex;
 	NumPrimitives = BatchElement.NumPrimitives;
-	NumInstances = BatchElement.NumInstances;
+	// Note: we override the instance count to ensure we hash to the same state bucket for MDCs where we know it will be changed at draw time anyway.
+	NumInstances = BatchElement.bFetchInstanceCountFromScene ? 1 : BatchElement.NumInstances;
 
 	// If the mesh batch has a valid dynamic index buffer, use it instead
 	if (BatchElement.DynamicIndexBuffer.IsValid() &&  BatchElement.DynamicIndexBuffer.IndexBuffer->IsInitialized())
