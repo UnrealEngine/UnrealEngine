@@ -47,10 +47,6 @@ void USceneStateGeneratedClass::PostLoad()
 void USceneStateGeneratedClass::BeginDestroy()
 {
 	Super::BeginDestroy();
-	if (TemplateData)
-	{
-		TemplateData->Reset();
-	}
 }
 
 void USceneStateGeneratedClass::ResolveBindings()
