@@ -26,6 +26,19 @@ namespace ProjectLauncher
 	static FCriticalSection GExtensionsCS;
 	static std::atomic<bool> GExtensionsDestroyed = false;
 
+	TArray<TSharedPtr<FLaunchExtensionInstance>> GetProfileExtensionInstances(ILauncherProfilePtr Profile)
+	{
+		// take a snapshot of the extension instances for this profile
+		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
+		{
+			FScopeLock Lock(&GExtensionsCS);
+			if (GExtensionInstances.Contains(Profile))
+			{
+				ExtensionInstances = GExtensionInstances[Profile];
+			}
+		}
+		return ExtensionInstances;
+	}
 
 	void ShutdownLaunchExtensions()
 	{
@@ -71,16 +84,7 @@ namespace ProjectLauncher
 
 	void ApplyExtensionVariables( const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel, EBuildTargetType InBuildTargetType )
 	{
-		// take a snapshot of the extension instances for this profile
-		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
-		{
-			FScopeLock Lock(&GExtensionsCS);
-			if (GExtensionInstances.Contains(InProfile))
-			{
-				ExtensionInstances = GExtensionInstances[InProfile];
-			}
-		}
-
+		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances = GetProfileExtensionInstances(InProfile);
 
 		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
 		{
@@ -119,16 +123,7 @@ namespace ProjectLauncher
 
 	void ApplyExtensionVariablesForUATCommand( FUATCommandPostProcessParameters& InPostProcessParameters, TSharedRef<FModel> InModel )
 	{
-		// take a snapshot of the extension instances for this profile
-		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
-		{
-			FScopeLock Lock(&GExtensionsCS);
-			if (GExtensionInstances.Contains(InPostProcessParameters.Profile))
-			{
-				ExtensionInstances = GExtensionInstances[InPostProcessParameters.Profile];
-			}
-		}
-
+		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances = GetProfileExtensionInstances(InPostProcessParameters.Profile);
 
 		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
 		{
@@ -366,7 +361,6 @@ namespace ProjectLauncher
 			RemoveExtensionInstancesForProfile(InProfile.ToSharedRef());
 		}
 	}
-
 
 	TArray<TSharedRef<FLaunchExtensionInstance>> FLaunchExtension::GetExtensionInstances(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile)
 	{
@@ -845,6 +839,37 @@ namespace ProjectLauncher
 	const TCHAR* FLaunchExtensionInstance::GetInternalName() const
 	{
 		return Extension->GetInternalName();
+	}
+
+	void FLaunchExtensionInstance::BroadcastEvent(const FString& EventName, void* EventData)
+	{
+		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances = GetProfileExtensionInstances(Profile);
+		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
+		{
+			// Broadcast to all other extension instances associated with the same profile
+			if (ExtensionInstance.IsValid() && ExtensionInstance.Get() != this && ExtensionInstance->GetProfile() == GetProfile())
+			{
+				ExtensionInstance->HandleEventCallback(FString::Printf(TEXT("%s_%s"), GetInternalName(), *EventName), EventData);
+			}		
+		}
+	}
+
+	TArray<TSharedPtr<FLaunchExtensionInstance>> FLaunchExtensionInstance::GetProfileExtensionInstancesByName(const FString& InternalName, ILauncherProfileRef InProfile)
+	{
+		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances = GetProfileExtensionInstances(InProfile);
+		TArray<TSharedPtr<FLaunchExtensionInstance>> MatchedExtensionInstances;
+		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
+		{
+			if (ExtensionInstance.IsValid())
+			{
+				TSharedRef<FLaunchExtension> Extension = ExtensionInstance->GetExtension();
+				if (FString(Extension->GetInternalName()) == InternalName)
+				{
+					MatchedExtensionInstances.Add(ExtensionInstance);
+				}
+			}
+		}
+		return MatchedExtensionInstances;
 	}
 }
 
