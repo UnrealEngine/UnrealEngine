@@ -6,6 +6,7 @@
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelHandle.h"
 #include "EaseCurveToolUtils.h"
+#include "MVVM/ViewModelPtr.h"
 #include "EaseCurveKeySelection.generated.h"
 
 class FCurveModel;
@@ -17,6 +18,7 @@ struct FMovieSceneChannelHandle;
 
 namespace UE::Sequencer
 {
+	class FChannelModel;
 	class FSequencerSelection;
 }
 
@@ -215,7 +217,7 @@ protected:
 		return true;
 	}
 
-	TMap<FName, FEaseCurveChannelKeyCache> SequencerKeyData;
+	TMap<UE::Sequencer::TViewModelPtr<UE::Sequencer::FChannelModel>, FEaseCurveChannelKeyCache> SequencerKeyData;
 	TMap<FCurveModelID, FEaseCurveChannelKeyCache> CurveEditorKeyData;
 
 	int32 TotalSelectedKeys = 0;
