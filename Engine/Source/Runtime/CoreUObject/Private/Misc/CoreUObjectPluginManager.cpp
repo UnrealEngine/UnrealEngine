@@ -290,6 +290,16 @@ namespace UE::CoreUObject::Private
 		}
 	}
 
+	void PluginHandler::OnPluginLoad(IPlugin& Plugin)
+	{
+		check(IsInGameThread());
+
+		if (SuppressGCRefCount > 0)
+		{
+			DeferredPluginsToGC.RemoveSwap(Plugin.GetName());
+		}
+	}
+
 	void PluginHandler::OnPluginUnload(IPlugin& Plugin)
 	{
 		check(IsInGameThread());

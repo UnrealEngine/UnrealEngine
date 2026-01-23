@@ -3530,6 +3530,11 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 	const bool bHasContentOrVerse = (Plugin->CanContainContent() || Plugin->CanContainVerse()) && ensure(RegisterMountPointDelegate.IsBound());
 	if (bHasContentOrVerse)
 	{
+		if (UE::PluginManager::Private::CoreUObjectPluginHandler)
+		{
+			UE::PluginManager::Private::CoreUObjectPluginHandler->OnPluginLoad(*Plugin);
+		}
+
 		if (NewPluginMountedEvent.IsBound())
 		{
 			NewPluginMountedEvent.Broadcast(*Plugin);

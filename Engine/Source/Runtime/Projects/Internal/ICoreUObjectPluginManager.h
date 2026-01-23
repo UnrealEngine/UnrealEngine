@@ -12,6 +12,7 @@ namespace UE::PluginManager::Private
 	class ICoreUObjectPluginManager
 	{
 	public:
+		virtual void OnPluginLoad(IPlugin& Plugin) = 0;
 		virtual void OnPluginUnload(IPlugin& Plugin) = 0;
 
 		/**

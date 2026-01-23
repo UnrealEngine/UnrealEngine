@@ -12,6 +12,7 @@ namespace UE::CoreUObject::Private
 	public:
 		static void Install();
 
+		virtual void OnPluginLoad(IPlugin& Plugin) override;
 		virtual void OnPluginUnload(IPlugin& Plugin) override;
 
 		virtual void SuppressPluginUnloadGC() override;
