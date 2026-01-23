@@ -43,8 +43,8 @@ void FDaylightSavingsCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> 
 				{
 					int YearToUse = CelestialVaultValues.GetValue().Year;
 					
-					if (CelestialVaultValues.GetValue().Mode == EDaylightSavingsMode::Southern ||
-						(CelestialVaultValues.GetValue().Mode == EDaylightSavingsMode::Latitude && CelestialVaultValues.GetValue().Latitude < 0 ))
+					if (CelestialVaultValues.GetValue().Mode == EDaylightSavingsMode::SouthernHemisphere ||
+						(CelestialVaultValues.GetValue().Mode == EDaylightSavingsMode::Automatic && CelestialVaultValues.GetValue().Latitude < 0 ))
 					{
 						// We are in the south hemisphere. But we need to increase the year only for the DaylightSavingsEndDay Property! 
 						if (FProperty* DaylightSavingsRuleProp = LocalHandle->GetProperty())

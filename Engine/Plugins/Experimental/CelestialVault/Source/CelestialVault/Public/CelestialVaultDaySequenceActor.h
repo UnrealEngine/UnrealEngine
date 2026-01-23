@@ -109,13 +109,17 @@ public: // Properties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Date", meta = (EditConditionHides, EditCondition = "!bUseCurrentDate", ClampMin = "1", ClampMax = "31"))
 	int Day = 7;
 
+	/** At runtime, if we cycle over more than one day, we increase this one */
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Date")
+	int SequenceLoopCount = 0;
+	
 #pragma endregion
 
 #pragma region Daylight Saving related Properties
     
 	/** Define how the Daylight Savings are taken into consideration */ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Daylight Savings")
-	EDaylightSavingsMode DaylightSavingsMode = EDaylightSavingsMode::Latitude;
+	EDaylightSavingsMode DaylightSavingsMode = EDaylightSavingsMode::Automatic;
 	
 	/** Rule that applies to determine the Daylight Saving stating day */ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Daylight Savings", meta=(EditConditionHides, EditCondition = "DaylightSavingsMode!=EDaylightSavingsMode::None", DisplayName = "Starts On"))
@@ -243,10 +247,6 @@ public: // Properties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Moons", meta = (ClampMin = "0"))
 	float MoonScale = 2.0f;
 
-	/** Celestial Info for the Moon, at the beginning of the Day */  
-	UPROPERTY(BlueprintReadOnly, Category="Moons")
-	FPlanetaryBody Moon;
-
 	/** If true, the moon Age (Phase) and location can be overriden */  
 	UPROPERTY(EditAnywhere, Category="Moons")
 	bool bManualControl = false;
@@ -271,10 +271,6 @@ public: // Properties
 	UPROPERTY(EditAnywhere, Category="Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Declination", EditCondition = "bManualControl==true", ForceUnits="Degrees", ClampMin = "-45", ClampMax = "45"))
 	float MoonOffset_DEC = 15.0f;
 
-	/** Celestial Info for the Sun, at the beginning of the Day */  
-	UPROPERTY(BlueprintReadOnly, Category="Sun")
-	FStellarBody Sun; 
-
 	/** Base Sun Intensity
 	 * Typically 120000 Lux
 	 */
@@ -293,6 +289,10 @@ protected: // Functions
 	/** BeginPlay and OnConstruction overrides auto-register this actor with the DaySequenceSubsystem. */
 	virtual void BeginPlay() override;
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void Tick(float DeltaTime) override;
+
+	/** Called when the sequence is updated */ 
+	virtual void SequencePlayerUpdated(float CurrentTime, float PreviousTime) override;
 
 public:
 	virtual void PostRegisterAllComponents() override;
@@ -307,15 +307,35 @@ public: // Functions
 	/** Returns the current defined day, with the Time defined by the DaySequence Time of day*/ 
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Date")
 	FDateTime GetDateAndTime() const;
+
+	/** Returns the current defined day, with the Time defined by the DaySequence Time of day*/
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Date")
+	double GetJulianDate() const;
 	
 	/** Returns the Celestial Info for the Sun, at a specific Julian Date */  
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Sun")
-	FStellarBody GetSun(double JulianDate) const; 
+	FStellarBody ComputeSunInfo(double JulianDate) const; 
+
+	/** Returns the Celestial Info for the Sun, at current the Date and Time */  
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Sun")
+	FStellarBody ComputeCurrentSunInfo() const; 
+
+	/** Returns the Celestial Info for the Sun, at a specific Julian Date */  
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Sun")
+	FStellarBody ComputeSunInfo_UsingKnownState(double JulianDate, const FPlanetaryBodyKinematicState& EarthKinematicState) const;
 	
 	/** Returns the Celestial Info for the Moon, at a specific Julian Date */  
-	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Queries")
-	FPlanetaryBody GetMoon(double JulianDate) const;
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Moons")
+	FPlanetaryBody ComputeMoonInfo(double JulianDate) const;
 
+	/** Returns the Celestial Info for the Moon, at current the Date and Time */  
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Moons")
+	FPlanetaryBody ComputeCurrentMoonInfo() const;
+
+	/** Returns the Celestial Info for the Moon, at a specific Julian Date */  
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Moons")
+	FPlanetaryBody ComputeMoonInfo_UsingKnownState(double JulianDate, const FPlanetaryBodyKinematicState& EarthKinematicState) const;
+	
 	/** Manually set the Moon Age (Phase) */  
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Moons")
 	void SetMoonDiscAge(float InMoonAge);
@@ -346,14 +366,44 @@ public: // Functions
 #endif
 
 private:
-	void InitStars();
-	void InitPlanetaryBodies();
-	FPlanetaryBody GetPlanetaryBodyInfo(const FPlanetaryBodyInputData& InputPlanetaryBody, double JulianDay) const;
+	void InitStarsComponent();
+	void InitPlanetsComponent();
+	FPlanetaryBody GetPlanetaryBodyInfo_UsingKnownState(double JulianDay, const FPlanetaryBodyInputData& InputPlanetaryBody, const FPlanetaryBodyKinematicState& EarthKinematicState, bool bIgnoreRelativisticEffect = false) const;
 	void UpdatePlanetCenter();
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category= "Celestial Vault")
 	void RebuildAll();
 
+	// Special behavior for celestial bodies motion: 
+	// The DaySequence system is designed to loop over one single day.
+	// In our case, we want to simulate more than one day, and have for instance the moon properly moving in the sky over midnight.
+	// So we won't use a procedural sequence for the bodies state, but move the body location on demand, when the DaySequence is updated.
+	// To maintain performance, we'll use a local motion cache updated when needed. 
+
+	/** Moves the celestial bodies when the DaySequence is updated
+	 *  The motion cache is automatically build when a state is queried, ensuring we have the proper keyframe around the current time of day 
+	 * **/ 
+	void UpdateBodiesMotion();
+
+	/** Clear the Bodies Motion Cache for the relevant objects - Sun, Moon, Vault **/
+	void ResetBodyMotionCache();
+
+	/** Check if we have the proper keyframes around the desired Time of Day. If not, it will add them */ 
+	void EnsureKeysAroundTimeOfDay(double TimeOfDay);
+
+	/** Compute and Add a new KeyFrame in the cache */ 
+	void AddBodyMotionCacheKey(double CurveKeyTimeHour);
+
+	// Local Interpolable Curves Cache for runtime-moving bodies
+	const unsigned int BodyMotionCacheKeyFramesCount = 24;
+	double BodyMotionCacheMin = 0.0;
+	double BodyMotionCacheMax = 0.0;
+	FInterpCurve<FVector>  MoonDiscLocationCurve;
+	FInterpCurve<FQuat>  MoonDiscRotationCurve;
+	FInterpCurve<FQuat>  MoonLightRotationCurve;
+	FInterpCurve<float>  MoonAgeCurve;
+	FInterpCurve<FQuat>  SunLightRotationCurve;
+	
 #if CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
 
 	const FString CelestialVaultSF = TEXT("CelestialVault");

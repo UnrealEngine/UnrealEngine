@@ -346,13 +346,13 @@ bool CelestialVault_RADEC::RunTest(const FString& Parameters)
 			double DistanceBodyToSunAU = 0.0;
 			double DistanceEarthToSunAU = 0.0;
 
-			// Get expected values
-			UCelestialMaths::GetBodyCelestialCoordinatesAU(Case.JulianDate, BodyCases.VSOP87BodyType, Case.Latitude, Case.Longitude, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
+			// Compute Values
+			UCelestialMaths::GetBodyCelestialCoordinatesAU(Case.JulianDate, BodyCases.VSOP87BodyType, Case.Latitude, Case.Longitude, false,  RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
 			double RAJ2000Degrees = RAJ2000Hours * 15;
 			double RADegrees = RAHours * 15;
 
 			// Check RAJ2000
-			Error = FMath::Abs(RAJ2000Degrees - Case.ExpectedRAJ2000Degrees) / Case.ExpectedRAJ2000Degrees * 100.0f;
+			Error = FMath::Abs((RAJ2000Degrees - Case.ExpectedRAJ2000Degrees) / FMath::Max(Case.ExpectedRAJ2000Degrees, KINDA_SMALL_NUMBER)) * 100.0;
 			++AverageErrorSampleCount;
 			AverageError += (Error - AverageError) / AverageErrorSampleCount;
 			MaxError = FMath::Max(MaxError, Error);
@@ -363,7 +363,7 @@ bool CelestialVault_RADEC::RunTest(const FString& Parameters)
 			}
 
 			// Check DECJ2000
-			Error = FMath::Abs(DECJ2000Degrees - Case.ExpectedDecJ2000Degrees) / Case.ExpectedDecJ2000Degrees * 100.0f;
+			Error = FMath::Abs((DECJ2000Degrees - Case.ExpectedDecJ2000Degrees) /  FMath::Max(Case.ExpectedDecJ2000Degrees, KINDA_SMALL_NUMBER)) * 100.0;
 			++AverageErrorSampleCount;
 			AverageError += (Error - AverageError) / AverageErrorSampleCount;
 			MaxError = FMath::Max(MaxError, Error);
@@ -374,7 +374,7 @@ bool CelestialVault_RADEC::RunTest(const FString& Parameters)
 			}
 
 			// Check RA at Date
-			Error = FMath::Abs(RADegrees - Case.ExpectedRADegrees) / Case.ExpectedRADegrees * 100.0f;
+			Error = FMath::Abs((RADegrees - Case.ExpectedRADegrees) /  FMath::Max(Case.ExpectedRADegrees, KINDA_SMALL_NUMBER)) * 100.0;
 			++AverageErrorSampleCount;
 			AverageError += (Error - AverageError) / AverageErrorSampleCount;
 			MaxError = FMath::Max(MaxError, Error);
@@ -385,7 +385,7 @@ bool CelestialVault_RADEC::RunTest(const FString& Parameters)
 			}
 
 			// Check DEC at Date
-			Error = FMath::Abs(DECDegrees - Case.ExpectedDecDegrees) / Case.ExpectedDecDegrees * 100.0f;
+			Error = FMath::Abs((DECDegrees - Case.ExpectedDecDegrees) /  FMath::Max(Case.ExpectedDecDegrees, KINDA_SMALL_NUMBER)) * 100.0;
 			++AverageErrorSampleCount;
 			AverageError += (Error - AverageError) / AverageErrorSampleCount;
 			MaxError = FMath::Max(MaxError, Error);

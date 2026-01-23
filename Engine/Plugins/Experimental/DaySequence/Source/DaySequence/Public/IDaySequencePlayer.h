@@ -39,6 +39,8 @@ public:
 	virtual FQualifiedFrameTime GetCurrentTime() const = 0;
 	
 	virtual FQualifiedFrameTime GetDuration() const = 0;
+
+	virtual int32 GetCurrentNumLoops() const = 0;
 	
 	virtual void SetIgnorePlaybackReplication(bool bState) = 0;
 

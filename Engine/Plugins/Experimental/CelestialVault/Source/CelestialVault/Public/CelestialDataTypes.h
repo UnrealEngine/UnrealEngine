@@ -161,4 +161,24 @@ struct FPlanetaryBody : public FCelestialBody
 };
 
 
+/**
+ * Runtime structure to store the Kinematic State - Location, Velocity of a Planetary Body, in VSOP87 and FK5J2000 frames
+ */
+USTRUCT(BlueprintInternalUseOnly)
+struct FPlanetaryBodyKinematicState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
+	FVector Location_VSOP87 = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
+	FVector Velocity_VSOP87 = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
+	FVector Location_Heliocentric_FK5J2000 = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category= "Celestial Vault")
+	FVector Velocity_FK5J2000 = FVector::ZeroVector;
+};
 

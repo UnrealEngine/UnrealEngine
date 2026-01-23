@@ -11,10 +11,14 @@
 UENUM(BlueprintType)
 enum class EDaylightSavingsMode : uint8
 {
-	None,       // Do not apply daylight saving time (DST).
-	Latitude,   // Determine hemisphere from the latitude sign (>= 0 = Northern, < 0 = Southern).
-	Northern,   // Force Northern Hemisphere rules (DST typically observed during Apr–Oct, i.e., around June).
-	Southern    // Force Southern Hemisphere rules (DST typically observed during Oct–Mar, i.e., around December).
+	// Do not apply daylight saving time (DST).
+	None,
+	// Automatically determine the Hemisphere from the Latitude sign (>= 0 = Northern, < 0 = Southern). Consider other N/S hemisphere options if your Origin is Geocentric or different from the logic you want to apply. 
+	Automatic,
+	// Northern Hemisphere rules (DST typically observed during Apr–Oct, i.e., around June).
+	NorthernHemisphere,
+	// Southern Hemisphere rules (DST typically observed during Oct–Mar, i.e., around December). The following year is used to compute the end date
+	SouthernHemisphere    
 };
 
 /** Different Daylight Savings rules that apply across the globe*/

@@ -152,14 +152,28 @@ bool UDaylightSavings::IsDaylightSavings(FDateTime DateTime, EDaylightSavingsMod
 
 	int32 EndTimeYear = DateTime.GetYear();
 
-	if (Mode == EDaylightSavingsMode::Southern ||
-		(Mode == EDaylightSavingsMode::Latitude && Latitude < 0))
+	if (Mode == EDaylightSavingsMode::SouthernHemisphere ||
+		(Mode == EDaylightSavingsMode::Automatic && Latitude < 0))
 	{
 		EndTimeYear++;
 	}
 	
-	FDateTime StartTime = ToDate(StartDay, DateTime.GetYear()) + FTimespan::FromHours(SwitchHour);
-	FDateTime EndTime = ToDate(EndDay,  EndTimeYear) + FTimespan::FromHours(SwitchHour);
+	FDateTime StartTime = ToDate(StartDay, DateTime.GetYear());
+	if (StartTime == FDateTime::MinValue())
+	{
+		// invalid Date - return false by default
+		return false;
+	}
+	StartTime += FTimespan::FromHours(SwitchHour);
+
+
+	FDateTime EndTime = ToDate(EndDay,  EndTimeYear);
+	if (EndTime == FDateTime::MinValue())
+	{
+		// invalid Date - return false by default
+		return false;
+	}
+	EndTime += FTimespan::FromHours(SwitchHour);
 
 	return (DateTime >= StartTime && DateTime <= EndTime);
 }

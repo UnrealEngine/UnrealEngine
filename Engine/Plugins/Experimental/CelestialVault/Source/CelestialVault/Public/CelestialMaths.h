@@ -74,24 +74,49 @@ public:
      *       
      * The returned Location and the Observer Body location are expressed in Astronomical Units (AU)
      * The relativistic effects are considered (time taken for the light to reach the Observer body location)
-     * This function therefore returns the location of the Planetary Body as if it was seen from the Observer Body Location
+     * This function therefore returns the location of the Planetary Body as if it was seen from the Observer Body Location at this JulianDate
     */
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|VSOP87")
     static FVector GetSolarSystemBodyLocation_VSOP87_Relativistic(FVector ReferenceBodyLocation_Heliocentric_AU, EVSOP87BodyType VSOP87BodyType, double JulianDate);
 
-	
+	/**
+	* Returns the Body location and velocity in the VSOP87 and FK5J2000 frames
+	*
+	*	This is a convenience function to keep a cache of a Body location (eg. Earth) and accelerate the computations when interested in several other bodies. 
+	*/
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|VSOP87")
+	static FPlanetaryBodyKinematicState GetPlanetaryBodyKinematicState_AU(double JulianDate, EVSOP87BodyType VSOP87BodyType);
+
 #pragma endregion
 
 #pragma region Celestial Bodies
-
+	
     /** Return the location of a Planetary Body relative to the Earth, expressed in Celestial Coordinates (RA, DEC, Distance)
      * It requires the Observer location on Earth for more precise computations
      * This function also returns the distance between bodies, as it can help for Magnitude computations
+     *
+	 * By default, the relativistic effects are considered (time taken for the light to reach the Observer body location)
+	 * This function therefore returns the location of the Planetary Body as if it was seen from the Observer Body Location at this JulianDate
+	 * With bIgnoreRelativisticEffect=true, one can ignore this and have the instant location. It can also save some computation cycles for close bodies like Moon. 
      * **/
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
-    static void GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude,
+    static void GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude, bool bIgnoreRelativisticEffect,
     	double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU);
 
+	/** Return the location of a Planetary Body relative to the Earth, expressed in Celestial Coordinates (RA, DEC, Distance)
+	 * It requires the Observer location on Earth for more precise computations
+	 * This function also returns the distance between bodies, as it can help for Magnitude computations
+	 *
+	 * By default, the relativistic effects are considered (time taken for the light to reach the Observer body location)
+	 * This function therefore returns the location of the Planetary Body as if it was seen from the Observer Body Location at this JulianDate
+	 * With bIgnoreRelativisticEffect=true, one can ignore this and have the instant location. It can also save some computation cycles for close bodies like Moon. 
+	 *
+	 * This override can run faster if we provide it with a cache of the Earth Location and Velocity, because it won't recompute it. 
+	 * **/
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
+	static void GetBodyCelestialCoordinatesAU_UsingKnownState(double JulianDate, EVSOP87BodyType VSOP87BodyType, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude, bool bIgnoreRelativisticEffect,
+		double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU);
+	
     /** Return the Magnitude of a Planetary Body as seen from the Earth **/
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
     static double GetPlanetaryBodyMagnitude(EVSOP87BodyType VSOP87BodyType, double DistanceToSunAU, double DistanceToEarthAU, double DistanceEarthToSunAU, double& PhaseAngle);
@@ -317,6 +342,14 @@ public:
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Sun")
     static FStellarBody GetSunInformation(double JulianDate, double ObserverLatitude, double ObserverLongitude);
 
+	/** Compute all Sun Properties for a specific JulianDate
+	 *
+	 * This override can run faster if we provide it with a cache of the Earth Location and Velocity, because it won't recompute it. 
+	 */ 
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Sun")
+	static FStellarBody GetSunInformation_UsingKnownState(double JulianDate, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude);
+
+	
 	/** Returns the Moon Phase for a specific Date
 	 * 
 	 *  This is an approximate computation using a number of lunar cycles with a synodic month equals to 29.53059 days

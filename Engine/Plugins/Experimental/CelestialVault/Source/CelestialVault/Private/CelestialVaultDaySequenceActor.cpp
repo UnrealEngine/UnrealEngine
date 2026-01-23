@@ -51,7 +51,6 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 {
 	ExponentialHeightFogComponent = CreateOptionalDefaultSubobject<UExponentialHeightFogComponent>(TEXT("ExponentialHeightFog"));
 	ExponentialHeightFogComponent->SetupAttachment(RootComponent);
-	ExponentialHeightFogComponent->bEnableVolumetricFog = true;
 
 	static ConstructorHelpers::FObjectFinder<UCurveFloat> HighlightContrastCurve(TEXT("/CelestialVault/Data/CF_CelestialHighlightContrastCurve.CF_CelestialHighlightContrastCurve"));
 	GlobalPostProcessVolume = CreateOptionalDefaultSubobject<UPostProcessComponent>(TEXT("GlobalPostProcessVolume"));
@@ -132,7 +131,7 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneXMesh(TEXT("/CelestialVault/Meshes/SM_Plane_FacingX.SM_Plane_FacingX"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StarsDefaultMaterial(TEXT("/CelestialVault/Materials/MI_Stars.MI_Stars"));
 	StarsComponent = CreateOptionalDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Stars"));
-	StarsComponent->SetupAttachment(CelestialVaultComponent);
+	StarsComponent->SetupAttachment(DeepSkyComponent);
 	StarsComponent->SetStaticMesh(PlaneXMesh.Object);
 	StarsComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	StarsComponent->SetGenerateOverlapEvents(false);
@@ -140,6 +139,7 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	StarsComponent->SetAffectDynamicIndirectLighting(false);
 	StarsComponent->SetCanEverAffectNavigation(false);
 	StarsComponent->SetMaterial(0, StarsDefaultMaterial.Object);
+	StarsComponent->bUseAttachParentBound = true;
 
 	// Planets ISM
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PlanetsDefaultMaterial(TEXT("/CelestialVault/Materials/MI_SolarSystemPlanets.MI_SolarSystemPlanets"));
@@ -152,6 +152,7 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	PlanetsComponent->SetAffectDynamicIndirectLighting(false);
 	PlanetsComponent->SetCanEverAffectNavigation(false);
 	PlanetsComponent->SetMaterial(0, PlanetsDefaultMaterial.Object);
+	
 
 	// Moon - Disc
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MoonDiscDefaultMaterial(TEXT("/CelestialVault/Materials/MI_Moon.MI_Moon"));
@@ -207,9 +208,8 @@ bool ACelestialVaultDaySequenceActor::IsDaylightSavingsNow() const
 
 bool ACelestialVaultDaySequenceActor::IsDaylightSavingsAtTimeOfDay(double TimeOfDay) const
 {
-	FDateTime Date = GetDate();
-	FTimespan ElapsedTimeOfDay = FTimespan::FromHours(TimeOfDay);
-	return UDaylightSavings::IsDaylightSavings(Date + ElapsedTimeOfDay, DaylightSavingsMode, Latitude, DaylightSavingsStart, DaylightSavingsEnd, DaylightSavingsSwitchHour);
+	FDateTime LocalTime = GetDate() + FTimespan::FromHours(TimeOfDay);
+	return UDaylightSavings::IsDaylightSavings(LocalTime,  DaylightSavingsMode, Latitude, DaylightSavingsStart, DaylightSavingsEnd, DaylightSavingsSwitchHour);
 }
 
 //////// Protected Functions
@@ -225,8 +225,7 @@ void ACelestialVaultDaySequenceActor::BeginPlay()
 		{
 			DaySequenceSubsystem->SetDaySequenceActor(this);
 		}
-
-		//RebuildAll(); // TODO - is it needed? 
+		SequenceLoopCount = 0;
 	}
 }
 
@@ -257,6 +256,45 @@ void ACelestialVaultDaySequenceActor::OnConstruction(const FTransform& Transform
 		}
 		
 		RebuildAll();  
+	}
+}
+
+void ACelestialVaultDaySequenceActor::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+#if WITH_EDITOR
+	// In Editor, DaySequenceUpdated is not called, but the actor is ticked
+	// In this case, we'll update the Bodies motion manually on tick to react to the TimeOfDay Slider changes
+	if (UWorld* World = GetWorld())
+	{
+		// We don't want to update the bodies motion each frame in Game, as the DaySequence actor has a Sequence Update Interval to allow for sliced updates. We don't want to override this feature.   
+		if (!World->IsGameWorld())
+		{
+			// In editor...
+			UpdateBodiesMotion();	
+		}
+	}
+#endif
+}
+
+void ACelestialVaultDaySequenceActor::SequencePlayerUpdated(float CurrentTime, float PreviousTime)
+{
+	Super::SequencePlayerUpdated(CurrentTime, PreviousTime);
+
+	if (IDaySequencePlayer* Player = GetSequencePlayer())
+	{
+		if (Player->GetCurrentNumLoops() != SequenceLoopCount)
+		{
+			SequenceLoopCount = Player->GetCurrentNumLoops(); 
+			UE_LOG(LogCelestialVault, Verbose, TEXT("Day Sequence Loop: We are now on Day %d"), SequenceLoopCount);
+
+			// New day, refresh the Body Motion Cache.  
+			ResetBodyMotionCache();
+		}
+
+		// Update Celestial Bodies Motion.
+		UpdateBodiesMotion();
 	}
 }
 
@@ -314,19 +352,19 @@ void ACelestialVaultDaySequenceActor::DebugDrawCallback(UCanvas* Canvas, APlayer
 		DebugMessage += FString::Printf(TEXT("    Julian Centuries: %.5f"), JulianCenturies) + LINE_TERMINATOR;
 		DebugMessage += FString::Printf(TEXT("    Daylight Savings: %s"), IsDaylightSavingsNow() ? TEXT("Yes") : TEXT("No") ) + LINE_TERMINATOR;
 		
-	DebugMessage += FString::Printf(TEXT("    GMST at 0:00: %s (%.5f)°"), *UCelestialMaths::Conv_DegreesToHMSString(UCelestialMaths::ModPositive(GMST0_Unwrapped,360)), UCelestialMaths::ModPositive(GMST0_Unwrapped,360)) + LINE_TERMINATOR;
+		DebugMessage += FString::Printf(TEXT("    GMST at 0:00: %s (%.5f)°"), *UCelestialMaths::Conv_DegreesToHMSString(UCelestialMaths::ModPositive(GMST0_Unwrapped,360)), UCelestialMaths::ModPositive(GMST0_Unwrapped,360)) + LINE_TERMINATOR;
 		DebugMessage += FString::Printf(TEXT("    GMST: %s (%.5f)°"), *UCelestialMaths::Conv_DegreesToHMSString(GMST), GMST) + LINE_TERMINATOR;
 		DebugMessage += FString::Printf(TEXT("    LMST: %s (%.5f)°"), *UCelestialMaths::Conv_DegreesToHMSString(LMST), LMST) + LINE_TERMINATOR;
 
 		// Sun and Moon Info
 		DebugMessage += LINE_TERMINATOR;
 		DebugMessage += FString("    -- Sun -- \n");
-		FStellarBody SunAtTime = GetSun(JulianDate);
+		FStellarBody SunAtTime = ComputeSunInfo(JulianDate);
 		DebugMessage += SunAtTime.ToString() + LINE_TERMINATOR;
 
 		DebugMessage += FString("    -- Moon -- \n");
-		FPlanetaryBody MoonAtTime = GetMoon(JulianDate);
-		DebugMessage += Moon.ToString() + LINE_TERMINATOR;
+		FPlanetaryBody MoonAtTime = ComputeMoonInfo(JulianDate);
+		DebugMessage += MoonAtTime.ToString() + LINE_TERMINATOR;
 		
 		// Draw
 		Canvas->DrawText(GetDefault<UEngine>()->GetMediumFont(), DebugMessage, 10, 10);
@@ -351,19 +389,40 @@ FDateTime ACelestialVaultDaySequenceActor::GetDate() const
 		return FDateTime(Year, ClampedMonth, ClampedDay, 0,0,0);
 	}
 		
-	return FDateTime(Year, static_cast<int>(Month), Day, 0,0,0);
+	return FDateTime(Year, static_cast<int>(Month), Day, 0,0,0) + FTimespan(SequenceLoopCount, 0,0, 0);;
 }
 
 FDateTime ACelestialVaultDaySequenceActor::GetDateAndTime() const
 {
-	FDateTime Date = GetDate();
-	FTimespan ElapsedTimeOfDay = FTimespan::FromHours(GetTimeOfDay());
-	return Date + ElapsedTimeOfDay;
+	return GetDate() + FTimespan::FromHours(GetTimeOfDay());
 }
 
-FStellarBody ACelestialVaultDaySequenceActor::GetSun(double JulianDate) const
+double ACelestialVaultDaySequenceActor::GetJulianDate() const
 {
-	FStellarBody ResultSunInfo = UCelestialMaths::GetSunInformation(JulianDate, Latitude, Longitude);
+	FDateTime LocalTime = GetDateAndTime();
+	FDateTime UTCTime = UCelestialMaths::LocalTimeToUTCTime(LocalTime, GMT_TimeZone, IsDaylightSavingsNow());
+	return UCelestialMaths::UTCDateTimeToJulianDate(UTCTime);
+}
+
+FStellarBody ACelestialVaultDaySequenceActor::ComputeSunInfo(double JulianDate) const
+{
+	// Compute Earth Reference location
+	FPlanetaryBodyKinematicState EarthKinematicState = UCelestialMaths::GetPlanetaryBodyKinematicState_AU(JulianDate, EVSOP87BodyType::Earth);
+
+	return ComputeSunInfo_UsingKnownState(JulianDate, EarthKinematicState);
+}
+
+FStellarBody ACelestialVaultDaySequenceActor::ComputeCurrentSunInfo() const
+{
+	return ComputeSunInfo(GetJulianDate());
+}
+
+FStellarBody ACelestialVaultDaySequenceActor::ComputeSunInfo_UsingKnownState(double JulianDate, const FPlanetaryBodyKinematicState& EarthKinematicState) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeSunInfo_UsingKnownState);
+
+	
+	FStellarBody ResultSunInfo = UCelestialMaths::GetSunInformation_UsingKnownState(JulianDate, EarthKinematicState, Latitude, Longitude);
 
 	// Location
 	FVector SunLocation = UCelestialMaths::RADECToXYZ_RH(ResultSunInfo.RA * 15.0, ResultSunInfo.DEC, UCelestialMaths::AstronomicalUnitsToMeters(ResultSunInfo.DistanceInAU) * 100); 
@@ -373,15 +432,31 @@ FStellarBody ACelestialVaultDaySequenceActor::GetSun(double JulianDate) const
 	return ResultSunInfo;
 }
 
-FPlanetaryBody ACelestialVaultDaySequenceActor::GetMoon(double JulianDate) const
+FPlanetaryBody ACelestialVaultDaySequenceActor::ComputeMoonInfo(double JulianDate) const
 {
-	double UEDistance = CelestialVaultDistance * UE_ONE_KILOMETER * MoonVaultPercentage / 100.0; 
-	FPlanetaryBody ResultMoonInfo = GetPlanetaryBodyInfo(FPlanetaryBodyInputData::Moon, JulianDate);
+	// Compute Earth Reference location
+	FPlanetaryBodyKinematicState EarthKinematicState = UCelestialMaths::GetPlanetaryBodyKinematicState_AU(JulianDate, EVSOP87BodyType::Earth);
+	
+	return ComputeMoonInfo_UsingKnownState(JulianDate, EarthKinematicState);
+}
+
+FPlanetaryBody ACelestialVaultDaySequenceActor::ComputeCurrentMoonInfo() const
+{
+	return ComputeMoonInfo(GetJulianDate());
+}
+
+FPlanetaryBody ACelestialVaultDaySequenceActor::ComputeMoonInfo_UsingKnownState(double JulianDate, const FPlanetaryBodyKinematicState& EarthKinematicState) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeMoonInfo_UsingKnownState);
+
+	
+	double UEDistance = CelestialVaultDistance * UE_ONE_KILOMETER * MoonVaultPercentage / 100.0;
+	FPlanetaryBody ResultMoonInfo = GetPlanetaryBodyInfo_UsingKnownState(JulianDate, FPlanetaryBodyInputData::Moon,  EarthKinematicState, true); // Ignore the relativistic effects for the moon. It's close to us, and save some iterations in the computations. 
 
 	// Set the Moon specifics, and compute the Transform
 	ResultMoonInfo.Age = UCelestialMaths::GetMoonNormalizedAgeSimple(JulianDate);;
 	ResultMoonInfo.IlluminationPercentage = UCelestialMaths::GetIlluminationPercentage(ResultMoonInfo.Age);
-	ResultMoonInfo.ComputeUELocalTransform();
+	ResultMoonInfo.ComputeUELocalTransform(MoonScale, UEDistance);
 	
 	if (bManualControl) // Override 
 	{
@@ -390,7 +465,7 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::GetMoon(double JulianDate) const
 		ResultMoonInfo.IlluminationPercentage = UCelestialMaths::GetIlluminationPercentage(MoonAge);
 
 		// Location
-		FStellarBody SunInfoTemp = GetSun(JulianDate);
+		FStellarBody SunInfoTemp = ComputeSunInfo_UsingKnownState(JulianDate,  EarthKinematicState);
 		ResultMoonInfo.RA = UCelestialMaths::ModPositive(SunInfoTemp.RA + MoonOffset_RA, 24.0);
 		ResultMoonInfo.DEC = UCelestialMaths::ModPositive(SunInfoTemp.DEC + MoonOffset_DEC + 180.0, 360.0) - 180.0;
 		// We changed the RA, so we need to update the transform
@@ -398,6 +473,7 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::GetMoon(double JulianDate) const
 	}
 	return ResultMoonInfo;
 }
+
 
 void ACelestialVaultDaySequenceActor::SetMoonDiscAge(float InMoonAge)
 {
@@ -438,6 +514,7 @@ bool ACelestialVaultDaySequenceActor::GetClosestStar(FVector ObserverLocation, F
 		FTransform WorldTransform =  StarInfo.UELocalTransform * StarsComponentTransform;
 			
 		FVector DirectionToInstance = WorldTransform.GetLocation() - ObserverLocation;
+		DirectionToInstance.Normalize();
 
 		double CosDeltaAngle = FVector::DotProduct(LookupDirection, DirectionToInstance);
 		if (CosDeltaAngle > CosThresholdAngle && CosDeltaAngle > MinCos)
@@ -456,12 +533,6 @@ bool ACelestialVaultDaySequenceActor::GetClosestStar(FVector ObserverLocation, F
 bool ACelestialVaultDaySequenceActor::GetClosestPlanetaryBody(FVector ObserverLocation, FVector LookupDirection, double ThresholdAngleDegrees, FPlanetaryBody& FoundPlanetaryBodyInfo, FTransform& BodyTransform)
 {
 	BodyTransform = FTransform::Identity;
-	
-	// We query only if we generated the Planet Info  
-	if (!bKeepPlanetsInfos)
-	{
-		return false;
-	}
 	
 	double CosThresholdAngle = FMath::Cos(FMath::DegreesToRadians(ThresholdAngleDegrees));
 	LookupDirection.Normalize();
@@ -482,7 +553,12 @@ bool ACelestialVaultDaySequenceActor::GetClosestPlanetaryBody(FVector ObserverLo
 			// Inside the cone angle. At least we have found the moon. 
 			MinCos = CosDeltaAngle;
 			BodyTransform = MoonDiscComponent->GetComponentTransform();
-			FoundPlanetaryBodyInfo = Moon;
+
+			// Compute the moon info for the exact moment in time
+			FDateTime LocalTime = GetDateAndTime();
+			FDateTime UTCTime = UCelestialMaths::LocalTimeToUTCTime(LocalTime, GMT_TimeZone, IsDaylightSavingsNow());
+			double JulianDate = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime);
+			FoundPlanetaryBodyInfo = ComputeMoonInfo(JulianDate);
 			BodyFound = true;
 		}
 	}
@@ -490,25 +566,34 @@ bool ACelestialVaultDaySequenceActor::GetClosestPlanetaryBody(FVector ObserverLo
 	// Check for planets now
 	if (PlanetsComponent)
 	{
-		FTransform PlanetComponentTransform = PlanetsComponent->GetComponentTransform();
-		for (FPlanetaryBody BodyInfo : Planets)
+		// We query only if we generated the Planet Info  
+		if (bKeepPlanetsInfos)
 		{
-			// We need to compute the world Transform for the body, because the celestial vault has rotated and the Body UE Transform is local to the Sky. 
-			FTransform WorldTransform = BodyInfo.UELocalTransform * PlanetComponentTransform;
-
-			FVector DirectionToInstance = WorldTransform.GetLocation() - ObserverLocation;
-			DirectionToInstance.Normalize();
-
-			double CosDeltaAngle = FVector::DotProduct(LookupDirection, DirectionToInstance);
-			if (CosDeltaAngle > CosThresholdAngle && CosDeltaAngle > MinCos)
+			FTransform PlanetComponentTransform = PlanetsComponent->GetComponentTransform();
+			for (FPlanetaryBody BodyInfo : Planets)
 			{
-				// Inside the cone angle, and closer to latest found body
-				MinCos = CosDeltaAngle;
-				FoundPlanetaryBodyInfo = BodyInfo;
-				BodyTransform = WorldTransform;
-				BodyFound = true;
+				// We need to compute the world Transform for the body, because the celestial vault has rotated and the Body UE Transform is local to the Sky. 
+				FTransform WorldTransform = BodyInfo.UELocalTransform * PlanetComponentTransform;
+
+				FVector DirectionToInstance = WorldTransform.GetLocation() - ObserverLocation;
+				DirectionToInstance.Normalize();
+
+				double CosDeltaAngle = FVector::DotProduct(LookupDirection, DirectionToInstance);
+				if (CosDeltaAngle > CosThresholdAngle && CosDeltaAngle > MinCos)
+				{
+					// Inside the cone angle, and closer to latest found body
+					MinCos = CosDeltaAngle;
+					FoundPlanetaryBodyInfo = BodyInfo;
+					BodyTransform = WorldTransform;
+					BodyFound = true;
+				}
 			}
 		}
+		else
+		{
+			
+		}
+		
 	}
 
 	return BodyFound;
@@ -518,28 +603,32 @@ bool ACelestialVaultDaySequenceActor::GetPlanetaryBodyByVSOP87Type(EVSOP87BodyTy
 {
 	BodyTransform = FTransform::Identity;
 	
-	// We query only if we generated the Planets Info  
-	if (!bKeepPlanetsInfos)
-	{
-		return false;
-	}
-	
 	if (VSOP87Type == EVSOP87BodyType::Moon && MoonDiscComponent) 
 	{
 		BodyTransform = MoonDiscComponent->GetComponentTransform();
-		FoundPlanetaryBodyInfo = Moon;
+
+		// Compute the moon info for the exact moment in time
+		FDateTime LocalTime = GetDateAndTime();
+		FDateTime UTCTime = UCelestialMaths::LocalTimeToUTCTime(LocalTime, GMT_TimeZone, IsDaylightSavingsNow());
+		double JulianDate = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime);
+		FoundPlanetaryBodyInfo = ComputeMoonInfo(JulianDate);
+		
 		return true;
 	}
 	else
 	{
-		for (FPlanetaryBody PlanetaryBodyInfo : Planets)
+		// We query only if we generated the Planets Info  
+		if (bKeepPlanetsInfos)
 		{
-			if (PlanetaryBodyInfo.VSOP87BodyType == VSOP87Type)
+			for (FPlanetaryBody PlanetaryBodyInfo : Planets)
 			{
-				FoundPlanetaryBodyInfo = PlanetaryBodyInfo;
-				return true;
+				if (PlanetaryBodyInfo.VSOP87BodyType == VSOP87Type)
+				{
+					FoundPlanetaryBodyInfo = PlanetaryBodyInfo;
+					return true;
+				}
 			}
-		}	
+		}
 	}
 	return false;
 }
@@ -575,7 +664,8 @@ void ACelestialVaultDaySequenceActor::PostEditChangeProperty(FPropertyChangedEve
 	{
 		if (DeepSkyComponent)
 		{
-			DeepSkyComponent->SetRelativeScale3D(FVector(CelestialVaultDistance*1000.0));	
+			// Sphere mesh 1 meter so 100 units, so to have km, we just have to multiply by 1000. 
+			DeepSkyComponent->SetRelativeScale3D(FVector(CelestialVaultDistance * 1000.0 ));	
 		}
 		
 		// TODO UpdateGeoReferencing();
@@ -644,23 +734,21 @@ void ACelestialVaultDaySequenceActor::PostEditChangeProperty(FPropertyChangedEve
 	
 	if (bBuildAll || bBuildStars)
 	{
-		InitStars();
+		InitStarsComponent();
 	}
 
 	if (bBuildAll || bBuildPlanetaryBodies)
 	{
-		InitPlanetaryBodies();
+		InitPlanetsComponent();
 	}
 
 	if (bRebuildSequence)
 	{
-		RootSequence = nullptr;
-		UpdateRootSequence();
+		ResetBodyMotionCache();
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
-
 
 void ACelestialVaultDaySequenceActor::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
@@ -693,11 +781,11 @@ void ACelestialVaultDaySequenceActor::PostEditChangeChainProperty(FPropertyChang
 }
 #endif
 
-//////// Private  Functions
+//////// Private Functions
 
-void ACelestialVaultDaySequenceActor::InitStars() 
+void ACelestialVaultDaySequenceActor::InitStarsComponent() 
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(ACelestialVaultDaySequenceActor::InitStars);
+	TRACE_CPUPROFILER_EVENT_SCOPE(InitStarsComponent);
 	
 	if (StarsComponent)
 	{
@@ -718,17 +806,19 @@ void ACelestialVaultDaySequenceActor::InitStars()
 			const UScriptStruct* CelestialStarCatalogRowStruct = CelestialStarCatalog->GetRowStruct();
 			if (CelestialStarCatalogRowStruct != FCelestialStarInputData::StaticStruct())
 			{
-				UE_LOG(LogCelestialVault, Warning, TEXT("Invalid DataTable row structure for CelestialStarCatalog! It should be of type %s"), *FCelestialStarInputData::StaticStruct()->GetName() );
+				UE_LOG(LogCelestialVault, Warning, TEXT("Invalid DataTable row structure for CelestialStarCatalog! It should be of type %s"), *FCelestialStarInputData::StaticStruct()->GetName());
 			}
 			else
 			{
 				// Generate Celestial Stars
-				CelestialStarCatalog->ForeachRow<FCelestialStarInputData>("AEarthDaySequenceActor::InitStars", [&](const FName& Key, const FCelestialStarInputData& CelestialStarInputData)
+				CelestialStarCatalog->ForeachRow<FCelestialStarInputData>("AEarthDaySequenceActor::InitStarsComponent", [&](const FName& Key, const FCelestialStarInputData& CelestialStarInputData)
 					{
 						if (CelestialStarInputData.Magnitude <= MaxVisibleMagnitude)
 						{
 							// Location - Convert to UE Left-handed Frame (Invert the Y coordinate)
-							FVector StarLocation = UCelestialMaths::RADECToXYZ_RH(CelestialStarInputData.RA * 15.0, CelestialStarInputData.DEC, CelestialVaultDistance * 1000.0 * StarsVaultPercentage / 100.0) *  FVector(100.0, -100.0, 100.0);
+							// Special case for the Stars. To avoid recomputing the ISM bounds, we use the parent bounds, and therefore inherit from the transformation of the Celestial Vault.
+							// The mesh being 100 units radius, we have a local transform corresponding to a StarsVaultPercentage distance. 
+							FVector StarLocation = UCelestialMaths::RADECToXYZ_RH(CelestialStarInputData.RA * 15.0, CelestialStarInputData.DEC, StarsVaultPercentage) * FVector(1.0, -1.0, 1.0);
 
 							// Color
 							FLinearColor StarColor = UCelestialMaths::BVtoLinearColor(CelestialStarInputData.ColorIndex);
@@ -757,8 +847,8 @@ void ACelestialVaultDaySequenceActor::InitStars()
 								StarInfo.YaleBrightStarID = CelestialStarInputData.YaleBrightStarID;
 								StarInfo.ColorIndex = CelestialStarInputData.ColorIndex;
 
-								double UEBodyDistance = CelestialVaultDistance * UE_ONE_KILOMETER * StarsVaultPercentage / 100.0;
-								StarInfo.ComputeUELocalTransform(1.0f, UEBodyDistance);
+								// Don't compute the UE Local Transform but use the one we use for the ISM component. 
+								StarInfo.UELocalTransform = FTransform(StarLocation);
 								// Maybe add other computed values here... 
 								Stars.Add(StarInfo);
 							}
@@ -783,7 +873,7 @@ void ACelestialVaultDaySequenceActor::InitStars()
 						if (StarInputData.Magnitude <= MaxVisibleMagnitude)
 						{
 							// Location - Convert to UE Left-handed Frame (Invert the Y coordinate)
-							FVector StarLocation = UCelestialMaths::RADECToXYZ_RH(StarInputData.RA * 15.0, StarInputData.DEC, CelestialVaultDistance * 1000.0 * StarsVaultPercentage / 100.0) * FVector(100.0, -100.0, 100.0);
+							FVector StarLocation = UCelestialMaths::RADECToXYZ_RH(StarInputData.RA * 15.0, StarInputData.DEC, StarsVaultPercentage) * FVector(1.0, -1.0, 1.0);
 
 							// Color
 							FLinearColor StarColor = StarInputData.Color;
@@ -807,7 +897,8 @@ void ACelestialVaultDaySequenceActor::InitStars()
 								StarInfo.Name = StarInputData.Name;
 								StarInfo.Magnitude = StarInputData.Magnitude;
 								StarInfo.Color = StarColor;
-								StarInfo.ComputeUELocalTransform();
+								// Don't compute the UE Local Transform but use the one we use for the ISM component. 
+								StarInfo.UELocalTransform = FTransform(StarLocation);
 								Stars.Add(StarInfo);
 							}
 						}
@@ -821,28 +912,15 @@ void ACelestialVaultDaySequenceActor::InitStars()
 	}		
 }
 
-void ACelestialVaultDaySequenceActor::InitPlanetaryBodies()
+void ACelestialVaultDaySequenceActor::InitPlanetsComponent()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(ACelestialVaultDaySequenceActor::InitPlanetaryBodies);
+	TRACE_CPUPROFILER_EVENT_SCOPE(InitPlanetsComponent);
 	
 	// Get the proper Julian day, at Midnight... The Daysequence will rotate the sky vault later 
 	FDateTime LocalTime0 = GetDate();
 	FDateTime UTCTime0 = UCelestialMaths::LocalTimeToUTCTime(LocalTime0, GMT_TimeZone, IsDaylightSavingsNow());
 	double JulianDay = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime0);
 
-	// Init the sun
-	Sun = GetSun(JulianDay);
-	
-	// Init the Moon
-	if (MoonDiscComponent)
-	{
-		// We don't want to use the GetMoonTransform function here because we also want to keep the Moon information for the day.
-		// It has a pitfall because the Moon information will not be adjusted to the current TOD, but that doesn't prevent anyone for doing a manuel query at some point
-		Moon = GetMoon(JulianDay);
-		SetMoonDiscAge(Moon.Age);
-		MoonDiscComponent->SetRelativeTransform(Moon.UELocalTransform);
-	}
-	
 	// Init the Planets from the catalog
 	if (PlanetsComponent)
 	{
@@ -864,12 +942,18 @@ void ACelestialVaultDaySequenceActor::InitPlanetaryBodies()
 			return;
 		}
 
+		// Compute Earth Reference location
+		FPlanetaryBodyKinematicState EarthKinematicState = UCelestialMaths::GetPlanetaryBodyKinematicState_AU(JulianDay, EVSOP87BodyType::Earth);
+
+		
 		// Init from the DataTable
-		PlanetsCatalog->ForeachRow<FPlanetaryBodyInputData>("AEarthDaySequenceActor::InitPlanetaryBodies", [&](const FName& Key, const FPlanetaryBodyInputData& InputPlanetaryBody)
+		PlanetsCatalog->ForeachRow<FPlanetaryBodyInputData>("AEarthDaySequenceActor::InitPlanetsComponent", [&](const FName& Key, const FPlanetaryBodyInputData& InputPlanetaryBody)
 			{
+				// Compute the Body location relative to the Earth reference state for the JuliandDay. 
+				FPlanetaryBody BodyInfo = GetPlanetaryBodyInfo_UsingKnownState(JulianDay, InputPlanetaryBody, EarthKinematicState);
+				
+				// Compute the UE Transform tp locate the Body on the Sphere
 				double UEBodyDistance = CelestialVaultDistance * UE_ONE_KILOMETER * PlanetsVaultPercentage / 100.0;
-				FPlanetaryBody BodyInfo = GetPlanetaryBodyInfo(InputPlanetaryBody, JulianDay);
-				// Compute the Transform
 				BodyInfo.ComputeUELocalTransform(PlanetsScale, UEBodyDistance);
 			
 				// Add the new ISM Instance
@@ -892,7 +976,7 @@ void ACelestialVaultDaySequenceActor::InitPlanetaryBodies()
 	}
 }
 
-FPlanetaryBody ACelestialVaultDaySequenceActor::GetPlanetaryBodyInfo(const FPlanetaryBodyInputData& InputPlanetaryBody, double JulianDay) const
+FPlanetaryBody ACelestialVaultDaySequenceActor::GetPlanetaryBodyInfo_UsingKnownState(double JulianDay, const FPlanetaryBodyInputData& InputPlanetaryBody, const FPlanetaryBodyKinematicState& EarthKinematicState, bool bIgnoreRelativisticEffect) const
 {
 	FPlanetaryBody BodyInfo;
 	BodyInfo.OrbitType = InputPlanetaryBody.OrbitType;
@@ -902,7 +986,7 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::GetPlanetaryBodyInfo(const FPlan
 	// Compute location	
 	double RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU;
 	
-	UCelestialMaths::GetBodyCelestialCoordinatesAU(JulianDay, InputPlanetaryBody.VSOP87BodyType, Latitude, Longitude, RAJ2000Hours, DECJ2000Degrees,RAHours, DECDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU);
+	UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDay, InputPlanetaryBody.VSOP87BodyType, EarthKinematicState, Latitude, Longitude, bIgnoreRelativisticEffect, RAJ2000Hours, DECJ2000Degrees,RAHours, DECDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU);
 	BodyInfo.RAJ2000 = RAJ2000Hours;
 	BodyInfo.DECJ2000 = DECJ2000Degrees;
 	BodyInfo.RA = RAHours;
@@ -947,7 +1031,124 @@ void ACelestialVaultDaySequenceActor::RebuildAll()
 		UpdatePlanetCenter();
 
 		// Rebuild Sky and Sequence
-		InitStars();
-		InitPlanetaryBodies();
+		InitStarsComponent();
+		InitPlanetsComponent();
+		ResetBodyMotionCache();
 	}
 }
+
+void ACelestialVaultDaySequenceActor::UpdateBodiesMotion()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateCelestialBodiesMotion);
+	
+	double TimeOfDay = GetTimeOfDay();
+	TimeOfDay = FMath::Fmod(TimeOfDay, 24.0); // After incrementing the number of loops, the Sequence player returns a TOD that could be 24. Make a FMod to make sure we are at the beginning of the next day  
+		
+	EnsureKeysAroundTimeOfDay(TimeOfDay); 
+	
+	if (MoonDiscComponent)
+	{
+		MoonDiscComponent->SetRelativeLocation(MoonDiscLocationCurve.Eval(TimeOfDay));
+		MoonDiscComponent->SetRelativeRotation(MoonDiscRotationCurve.Eval(TimeOfDay));
+		SetMoonDiscAge(MoonAgeCurve.Eval(TimeOfDay));
+	}
+
+	if ( MoonLightComponent)
+	{
+		MoonLightComponent->SetRelativeRotation(MoonLightRotationCurve.Eval(TimeOfDay));
+	}
+
+	if ( SunLightComponent)
+	{
+		SunLightComponent->SetRelativeRotation(SunLightRotationCurve.Eval(TimeOfDay));
+	}
+
+	// Don't use a curve cache for the Celestial Vault rotation. It's a basic angular rotation. 
+	double VaultYaw = GetCelestialVaultAngle(SequenceLoopCount * 24 + TimeOfDay );
+	CelestialVaultComponent->SetRelativeRotation(FRotator(0.0, VaultYaw, 0.0));
+}
+
+/// Bodies Motion Cache
+void ACelestialVaultDaySequenceActor::ResetBodyMotionCache()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(BuildCurvesCache);
+	UE_LOG(LogCelestialVault, Verbose, TEXT("Reset Body Motion Cache for Day %d"), SequenceLoopCount);
+
+	MoonAgeCurve.Reset();
+	MoonDiscLocationCurve.Reset();
+	MoonDiscRotationCurve.Reset();
+	MoonLightRotationCurve.Reset();
+	SunLightRotationCurve.Reset();
+
+	BodyMotionCacheMax = 0.0;
+	BodyMotionCacheMin = 0.0;
+}
+
+void ACelestialVaultDaySequenceActor::EnsureKeysAroundTimeOfDay(double TimeOfDay)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(EnsureKeysAroundTimeOfDay);
+	
+	// The Cache will be split into even Time Step intervals, using BodyMotionCacheKeyFramesCount
+	const double TimeStep = 24.0 / FMath::Max(static_cast<signed>(BodyMotionCacheKeyFramesCount), 1);
+
+	double LeftKeyValue = FMath::Floor(TimeOfDay / TimeStep) * TimeStep;
+	double RightKeyValue = LeftKeyValue + TimeStep;
+
+	// Nothing in cache, add two points
+	if (BodyMotionCacheMin == 0 && BodyMotionCacheMax == 0)
+	{
+		// First query, we don't have KeyFrames yet, so add them
+		AddBodyMotionCacheKey(LeftKeyValue);
+		AddBodyMotionCacheKey(RightKeyValue);
+	}
+
+	// If needed, Extend left: add ALL intermediate keys at constant Step (this allows for arbitrary jumps in time of day)
+	while (LeftKeyValue < BodyMotionCacheMin)
+	{
+		AddBodyMotionCacheKey(BodyMotionCacheMin - TimeStep);
+	}
+
+	// Same extention to the Right. 
+	while (RightKeyValue > BodyMotionCacheMax)
+	{
+		AddBodyMotionCacheKey(BodyMotionCacheMax + TimeStep);
+	}
+}
+
+void ACelestialVaultDaySequenceActor::AddBodyMotionCacheKey(double TimeOfDay)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AddBodyMotionCacheKey);
+	UE_LOG(LogCelestialVault, Verbose, TEXT("Adding new Keyframe in the BodyMotion Cache, for TOD = %f"), TimeOfDay);
+	
+	// We need the Julian Date for the celestial computation. For this, we need to consider the initial day, the number of times the sequence has looped, and the current time of day.
+	// Compute the Local time
+	FDateTime LocalTime = GetDate() + FTimespan::FromHours(TimeOfDay);
+	
+	// Convert DateTime to Julian Date 
+	FDateTime UTCTime = UCelestialMaths::LocalTimeToUTCTime(LocalTime, GMT_TimeZone, IsDaylightSavingsAtTimeOfDay(TimeOfDay));
+	double JulianDate = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime);
+
+	// Compute Earth Reference location - We'll use it as a cache for Moon/Sun faster computations
+	FPlanetaryBodyKinematicState EarthKinematicState = UCelestialMaths::GetPlanetaryBodyKinematicState_AU(JulianDate, EVSOP87BodyType::Earth);
+		
+	// Get Moon data
+	FPlanetaryBody  MoonInfo = ComputeMoonInfo_UsingKnownState(JulianDate, EarthKinematicState);
+	MoonAgeCurve.AddPoint(TimeOfDay, MoonInfo.Age);
+	MoonDiscLocationCurve.AddPoint(TimeOfDay, MoonInfo.UELocalTransform.GetLocation());
+	MoonDiscRotationCurve.AddPoint(TimeOfDay, MoonInfo.UELocalTransform.GetRotation());
+	MoonLightRotationCurve.AddPoint(TimeOfDay, FQuat::FindBetweenVectors(FVector::ForwardVector, MoonInfo.DirectionTowardEarth));
+	// Scale won't change over time but at least make sure we apply it once
+	if (MoonDiscComponent)
+	{
+		MoonDiscComponent->SetRelativeScale3D(MoonInfo.UELocalTransform.GetScale3D());	
+	}
+	
+	// Get Sun Data
+	FStellarBody SunInfo = ComputeSunInfo_UsingKnownState(JulianDate, EarthKinematicState);
+	SunLightRotationCurve.AddPoint(TimeOfDay, FQuat::FindBetweenVectors(FVector::ForwardVector, SunInfo.DirectionTowardEarth));
+
+	// Update our known interval cache. 
+	BodyMotionCacheMax = FMath::Max(TimeOfDay, BodyMotionCacheMax);
+	BodyMotionCacheMin = FMath::Min(TimeOfDay, BodyMotionCacheMin);
+}
+

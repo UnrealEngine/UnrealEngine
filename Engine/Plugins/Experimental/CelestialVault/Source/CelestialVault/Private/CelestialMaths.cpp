@@ -67,6 +67,8 @@ double UCelestialMaths::GetIlluminationPercentage(double NormalizedAge)
 
 void UCelestialMaths::GetSolarSystemBodyLocationVelocity_VSOP87_AU(EVSOP87BodyType VSOP87BodyType, double JulianDate, FVector& LocationAU, FVector& Velocity)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetSolarSystemBodyLocationVelocity_VSOP87_AU);
+	
 	// Warning - We need to use VSOP 87 Time for these functions! 
 	double VSOPTime = JulianDateToVSOP87Time(JulianDate);
 
@@ -112,6 +114,8 @@ void UCelestialMaths::GetSolarSystemBodyLocationVelocity_VSOP87_AU(EVSOP87BodyTy
 
 FVector UCelestialMaths::GetSolarSystemBodyLocation_VSOP87_Relativistic(FVector ReferenceBodyLocation_Heliocentric_AU, EVSOP87BodyType VSOP87BodyType, double JulianDate)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetSolarSystemBodyLocation_VSOP87_Relativistic);
+	
 	double JulianDateLightAdjusted = JulianDate;
 	FVector BodyPositionAU = FVector::ZeroVector;
 
@@ -131,11 +135,38 @@ FVector UCelestialMaths::GetSolarSystemBodyLocation_VSOP87_Relativistic(FVector 
 
 #pragma region Celestial Bodies
 
-void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude,
-	double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU) 
+FPlanetaryBodyKinematicState UCelestialMaths::GetPlanetaryBodyKinematicState_AU(double JulianDate, EVSOP87BodyType VSOP87BodyType)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UCelestialMaths::GetBodyCelestialCoordinatesAU);
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetPlanetaryBodyKinematicState_AU);
+	
+	FPlanetaryBodyKinematicState BodyKinematicState;
 
+	// Get Body Location in VSOP Rectangular Coordinates (X, Y, Z)
+	GetSolarSystemBodyLocationVelocity_VSOP87_AU(VSOP87BodyType, JulianDate, BodyKinematicState.Location_VSOP87, BodyKinematicState.Velocity_VSOP87);
+
+	// Transform to FK5J2000 Frame
+	BodyKinematicState.Location_Heliocentric_FK5J2000 = VSOPEclipticToFK5Equatorial.TransformVector(BodyKinematicState.Location_VSOP87);
+	BodyKinematicState.Velocity_FK5J2000 = VSOPEclipticToFK5Equatorial.TransformVector(BodyKinematicState.Velocity_VSOP87);
+
+	return BodyKinematicState;
+}
+
+void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude, bool bIgnoreRelativisticEffect, 
+                                                    double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU) 
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetBodyCelestialCoordinatesAU);
+
+	// Compute Earth Reference location
+	FPlanetaryBodyKinematicState EarthKinematicState = GetPlanetaryBodyKinematicState_AU(JulianDate, EVSOP87BodyType::Earth);
+
+	// Call the actual computation method with the Earth as a reference. 
+	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, VSOP87BodyType, EarthKinematicState, ObserverLatitude, ObserverLongitude, bIgnoreRelativisticEffect, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
+}
+
+void UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(double JulianDate, EVSOP87BodyType VSOP87BodyType, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude, bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetBodyCelestialCoordinatesAU_UsingKnownState);
+	
 	// Compute the Precession and Nutation Matrices - The formulas expect a Date in Terrestrial Time
 	double TAISeconds = JulianDateToInternationalAtomicTime(JulianDate);
 	double TTSeconds = InternationalAtomicTimeToTerrestrialTime(TAISeconds);
@@ -162,18 +193,19 @@ void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87Bo
 
 	// When getting the coordinates from any VSOP87 Call, it's important to change the axis frame to FK5J2000 using the VSOPEclipticToFK5Equatorial Matrix
 	// All the locations hereby defined will be using the FK5J2000 Frame, with HelioCentric or GeoCentric to precise the offset due to the Earth location
-	
-	// Get Earth Location in VSOP Rectangular Coordinates (X, Y, Z)
-	FVector EarthVelocity_VSOP87 = FVector::ZeroVector;
-	FVector EarthLocation_VSOP87 = FVector::ZeroVector;
-	GetSolarSystemBodyLocationVelocity_VSOP87_AU(EVSOP87BodyType::Earth, JulianDate, EarthLocation_VSOP87, EarthVelocity_VSOP87);
-	
-	// Transform to the FK5 J2000 Frame 
-	FVector EarthLocation_Heliocentric_FK5J2000 = VSOPEclipticToFK5Equatorial.TransformVector(EarthLocation_VSOP87); 
-	FVector EarthVelocity_FK5J2000 = VSOPEclipticToFK5Equatorial.TransformVector(EarthVelocity_VSOP87);
-	
+
 	// Get Body Location in FK5J2000 Rectangular Coordinates (X, Y, Z)
-	FVector BodyLocation_VSOP87 = GetSolarSystemBodyLocation_VSOP87_Relativistic(EarthLocation_VSOP87, VSOP87BodyType, JulianDate);
+	FVector BodyVelocity_VSOP87 = FVector::ZeroVector;
+	FVector BodyLocation_VSOP87 = FVector::ZeroVector;
+	if (bIgnoreRelativisticEffect)
+	{
+		GetSolarSystemBodyLocationVelocity_VSOP87_AU(VSOP87BodyType, JulianDate, BodyLocation_VSOP87, BodyVelocity_VSOP87);
+	}
+	else
+	{
+		BodyLocation_VSOP87 = GetSolarSystemBodyLocation_VSOP87_Relativistic(EarthKinematicState.Location_VSOP87, VSOP87BodyType, JulianDate);		
+	}
+	
 	FVector BodyLocation_Heliocentric_FK5J2000_AU = VSOPEclipticToFK5Equatorial.TransformVector(BodyLocation_VSOP87);
 
 	// Compute the Observer Location in the same, applying the effects of Precession matrix. 
@@ -200,14 +232,14 @@ void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87Bo
 
 	// Convert the XYZ Coordinates to RA, DEC - This will be the J2000 ones!
 	// Topocentric means “from the point of view of a specific location on Earth.” TopoCentric is not Geocentric! 
-	FVector BodyLocation_TopoCentric_FK5J2000_AU = BodyLocation_Heliocentric_FK5J2000_AU - EarthLocation_Heliocentric_FK5J2000 - ObserverLocationGeoCentric_FK5J2000AU;
+	FVector BodyLocation_TopoCentric_FK5J2000_AU = BodyLocation_Heliocentric_FK5J2000_AU - EarthKinematicState.Location_Heliocentric_FK5J2000 - ObserverLocationGeoCentric_FK5J2000AU;
 	double RAJ2000Degrees; 
 	XYZToRADEC_RH(BodyLocation_TopoCentric_FK5J2000_AU, RAJ2000Degrees, DECJ2000Degrees, DistanceBodyToEarthAU);
     RAJ2000Hours = RAJ2000Degrees / 15.0;
 
 	// Compute the RA and DEC of Date
 	// Transform the Body Topographic location with the Precession and Nutation Matrices at Date. 
-	FVector BodyLocation_TopoCentric_FK5J2000_Aberrated_AU = ComputeAberration(BodyLocation_TopoCentric_FK5J2000_AU, EarthVelocity_FK5J2000);
+	FVector BodyLocation_TopoCentric_FK5J2000_Aberrated_AU = ComputeAberration(BodyLocation_TopoCentric_FK5J2000_AU, EarthKinematicState.Velocity_FK5J2000);
 	FVector BodyLocation_TopoCentric_FK5J2000_Precessed_AU = PrecessionMatrix.InverseTransformVector(BodyLocation_TopoCentric_FK5J2000_Aberrated_AU);
 	FVector BodyLocation_TopoCentric_FK5J2000_OfDate_AU = NutationMatrix.InverseTransformVector(BodyLocation_TopoCentric_FK5J2000_Precessed_AU);
 	
@@ -215,15 +247,25 @@ void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87Bo
 	XYZToRADEC_RH(BodyLocation_TopoCentric_FK5J2000_OfDate_AU, RADegrees, DECDegrees, DistanceBodyToEarthAU);
 	RAHours = RADegrees / 15.0;
 
-	DistanceBodyToEarthAU = (BodyLocation_Heliocentric_FK5J2000_AU - EarthLocation_Heliocentric_FK5J2000).Length();
+	DistanceBodyToEarthAU = (BodyLocation_Heliocentric_FK5J2000_AU - EarthKinematicState.Location_Heliocentric_FK5J2000).Length();
 	DistanceBodyToSunAU = BodyLocation_Heliocentric_FK5J2000_AU.Length();
-	DistanceEarthToSunAU = EarthLocation_Heliocentric_FK5J2000.Length();
+	DistanceEarthToSunAU = EarthKinematicState.Location_Heliocentric_FK5J2000.Length();
 }
+
+
 
 double UCelestialMaths::GetPlanetaryBodyMagnitude(EVSOP87BodyType VSOP87BodyType, double DistanceToSunAU, double DistanceToEarthAU, double DistanceEarthToSunAU, double& PhaseAngle)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetPlanetaryBodyMagnitude);
+	
 	// From Computing Apparent Planetary Magnitudes for The Astronomical Almanac
 	// James L. Hilton US Naval Observatory
+
+	if (VSOP87BodyType == EVSOP87BodyType::Sun)
+	{
+		// Early out for the sun, and also protects again a divide by zero with DistanceToSunAU in the PhaseAngle Computation
+		return -26.74;
+	}
 	
 	// V = 5 log10 ( r d ) + V1(0) + C1 α + C2 α2 + ... with
 	//   r = planet’s distance from the Sun
@@ -231,6 +273,8 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(EVSOP87BodyType VSOP87BodyType
 	//	 a = illumination phase angle (in degrees)
 	//   V1(0) sometimes referred to as the planet’s absolute magnitude or geometric magnitude is the magnitude when observed at α = 0
 	//   ΣnCn αn is called the phase function 
+	
+
 	
 	
 	double DistanceFactor = 5.0 * FMath::LogX(10.0, DistanceToEarthAU * DistanceToSunAU);
@@ -358,6 +402,8 @@ FDateTime UCelestialMaths::UTCTimeToLocalTime(FDateTime UTCTime, double TimeZone
 
 double UCelestialMaths::UTCDateTimeToJulianDate(FDateTime UTCDateTime)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UTCDateTimeToJulianDate);
+	
 	// From https://www.celestialprogramming.com/julian.html
 
 	// Get Individual values for YMD and HMS
@@ -938,6 +984,17 @@ FVector UCelestialMaths::ComputeAberration(const FVector& TopocentricTargetLocat
 
 FStellarBody UCelestialMaths::GetSunInformation(double JulianDate, double ObserverLatitude, double ObserverLongitude)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetSunInformation);
+	
+	// Compute Earth Reference location
+	FPlanetaryBodyKinematicState EarthKinematicState = GetPlanetaryBodyKinematicState_AU(JulianDate, EVSOP87BodyType::Earth);
+
+	return GetSunInformation_UsingKnownState(JulianDate, EarthKinematicState, ObserverLatitude, ObserverLongitude);
+}
+
+FStellarBody UCelestialMaths::GetSunInformation_UsingKnownState(double JulianDate, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetSunInformation_UsingKnownState);
 	// Get the Celestial Body Coordinates
 	double RAJ2000Hours;
 	double DECJ2000Degrees;
@@ -946,7 +1003,7 @@ FStellarBody UCelestialMaths::GetSunInformation(double JulianDate, double Observ
 	double DistanceBodyToEarthAU;
 	double DistanceBodyToSunAU;
 	double DistanceEarthToSunAU;
-	GetBodyCelestialCoordinatesAU(JulianDate, EVSOP87BodyType::Sun, ObserverLatitude, ObserverLongitude, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);  
+	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, EVSOP87BodyType::Sun, EarthKinematicState, ObserverLatitude, ObserverLongitude, false, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);  
 
 	// Set the Sun properties. Some properties can be hardcoded for the Sun (CI, Magnitude, Radius) 
 	FStellarBody SunInfo;
