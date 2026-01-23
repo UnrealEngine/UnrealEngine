@@ -301,9 +301,15 @@ void UWaterMeshComponent::RebuildWaterMesh(float InTileSize, const FIntPoint& In
 
 		UWaterBodyInfoMeshComponent* WaterBodyInfoMeshComponent = WaterBodyComponent->GetWaterInfoMeshComponent();
 		UStaticMesh* StaticMesh = WaterBodyInfoMeshComponent ? WaterBodyInfoMeshComponent->GetStaticMesh().Get() : nullptr;
-		bAnyWaterMeshesNotReady |= StaticMesh && StaticMesh->IsCompiling();
-		FStaticMeshRenderData* StaticMeshRenderData = StaticMesh ? StaticMesh->GetRenderData() : nullptr;
-		if (!ensure(WaterBodyInfoMeshComponent) || !ensure(StaticMesh) || !StaticMeshRenderData)
+
+		if (StaticMesh == nullptr)
+		{
+			return true;
+		}
+
+		bAnyWaterMeshesNotReady |= StaticMesh->IsCompiling();
+		FStaticMeshRenderData* StaticMeshRenderData = StaticMesh->GetRenderData();
+		if (!StaticMeshRenderData)
 		{
 			return true;
 		}

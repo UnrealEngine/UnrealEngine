@@ -1328,6 +1328,16 @@ TArray<TSharedRef<FTokenizedMessage>> UWaterBodyComponent::CheckWaterBodyStatus(
 								FOnActionTokenExecuted::CreateUObject(this, &UWaterBodyComponent::SetWaterBodyStaticMeshEnabled, true), true))
 								);
 					}
+					
+					if (GetWaterInfoMeshComponent() == nullptr || GetWaterInfoMeshComponent()->GetStaticMesh() == nullptr)
+					{
+						Result.Add(FTokenizedMessage::Create(EMessageSeverity::Warning)
+							->AddToken(FUObjectToken::Create(this))
+							->AddToken(FTextToken::Create(FText::Format(
+								LOCTEXT("MapCheck_Message_MissingWaterBodyMesh", "Water body {0} has no mesh information. This is caused by the water spline forming invalid geometry or not having enough spline points to be a valid shape. Adjust the water spline to resolve this issue."),
+								FText::FromString(GetWaterBodyActor()->GetActorLabel()))))
+							);
+					}
 				}
 			}
 

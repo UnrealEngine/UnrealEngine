@@ -54,6 +54,8 @@ void FWaterBodyMeshBuilder::BuildWaterInfoMeshes(UWaterBodyComponent* WaterBodyC
 	{
 		if (DynamicMesh.TriangleCount() == 0)
 		{
+			// if the generated mesh has no information, clear the previous static mesh.
+			MeshComponent->SetStaticMesh(nullptr);
 			return nullptr;
 		}
 
