@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "ARLoader.h"
+#include "ARTypes.h"
 #include "AssetDataGatherer.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryState.h"
@@ -14,23 +16,12 @@
 #include "HAL/CriticalSection.h"
 #include "Math/NumericLimits.h"
 #include "Misc/Optional.h"
-#include "Misc/TransactionallySafeRWLock.h"
-#include "Misc/ScopeRWLock.h"
 #include "ModuleDescriptor.h"
 #include "PackageDependencyData.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
 #include <atomic>
-
-// Disable premade asset registry until the target specifies it in UBT
-#ifdef ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR
-#error "Please use ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR instead of ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR"
-#endif
-
-#ifndef ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR
-#define ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR 0
-#endif
 
 class ITargetPlatform;
 class FDependsNode;
@@ -39,6 +30,7 @@ class FAssetDataGatherer;
 struct FFileChangeData;
 class FPackageReader;
 class UAssetRegistryImpl;
+namespace UE::AssetRegistry::DependsNode { struct FGatherDependencyDataScratchpad; }
 namespace UE::AssetRegistry::Impl { struct FEventContext; }
 namespace UE::AssetRegistry::Premade { enum class ELoadResult : uint8; }
 namespace UE::AssetRegistry::Premade { struct FAsyncConsumer; }
@@ -46,13 +38,6 @@ namespace UE::AssetRegistry::Impl { struct FInitializeContext; }
 namespace UE::AssetRegistry::Impl { struct FScanPathContext; }
 namespace UE::AssetRegistry::Impl { struct FTickContext; }
 namespace UE::AssetRegistry::Impl { struct FClassInheritanceContext; }
-namespace UE::AssetRegistry::Private { class FRWLockWithPriority; }
-namespace UE::AssetRegistry::Private { using FInterfaceRWLock = FRWLockWithPriority; }
-namespace UE::AssetRegistry::DependsNode { struct FGatherDependencyDataScratchpad; }
-namespace UE::AssetRegistry { template <typename TScopeLockType> class TRWScopeLockWithPriority; }
-namespace UE::AssetRegistry { using FInterfaceReadScopeLock = TRWScopeLockWithPriority<UE::TReadScopeLock<Private::FRWLockWithPriority>>; }
-namespace UE::AssetRegistry { using FInterfaceWriteScopeLock = TRWScopeLockWithPriority<UE::TWriteScopeLock<Private::FRWLockWithPriority>>; }
-namespace UE::AssetRegistry { using FInterfaceRWScopeLock = class FRWScopeLockWithPriority; }
 
 #if WITH_EDITOR
 namespace UE::AssetDependencyGatherer::Private { class FRegisteredAssetDependencyGatherer; }
@@ -60,186 +45,6 @@ namespace UE::AssetDependencyGatherer::Private { class FRegisteredAssetDependenc
 
 namespace UE::AssetRegistry
 {
-namespace Premade
-{
-/**
-* A struct to consume a Premade asset registry on an async thread. It supports a cheap Wait() call so that it can be Waited on
-* by frequent AssetRegistry interface calls for the rest of the process.
-*/
-struct FAsyncConsumer
-{
-	~FAsyncConsumer();
-	/** Sets the Consumer into need-to-wait mode; Wait will block until Consume is called. */
-	void PrepareForConsume();
-	/**
-	* Does not return until after the Premade AssetRegistryState has been added into the target AssetRegistry, or it has
-	* been decided not to be used. For performance reasons, this must be called within the WriteScopeLock, and the caller
-	* must handle the possibility that it leaves and reenters the lock.
-	*/
-	void Wait(FInterfaceWriteScopeLock& ScopeLock);
-	/** Callback from the async thread to consume the Premade ARState */
-	void Consume(UAssetRegistryImpl& UARI, UE::AssetRegistry::Impl::FEventContext& EventContext, ELoadResult LoadResult, FAssetRegistryState&& ARState);
-
-private:
-	/**
-	* ReferenceCounter for the Consumed event. Also used to decide whether Waiting is necessary. Read/Write only inside the lock.
-	*/
-	int32 ReferenceCount = 0;
-	/** Event used to Wait for Consume. Allocated/deallocated within the lock. Can be waited on outside the lock if RefCount is held. */
-	FEvent* Consumed = nullptr;
-};
-} // namespace Premade within UE::AssetRegistry
-
-namespace Private
-{
-/** Custom lock class that can prioritize waiters upon request. This is used to allow threads with critical requests
-*  to request that the gatherer thread pause its work and allow the higher pri threads to jump in. Note that for this
-*  to work correctly it must be used with the associated TPriorityScopeLock types
-*  (TScopeLockWithPriority and FRWScopeLockWithPriority)
-*/
-class FRWLockWithPriority
-{
-public:
-	FORCEINLINE void WriteLock()
-	{
-		Mutex.WriteLock();
-	}
-
-	FORCEINLINE void WriteUnlock()
-	{
-		Mutex.WriteUnlock();
-	}
-
-	FORCEINLINE void ReadLock()
-	{
-		Mutex.ReadLock();
-	}
-
-	FORCEINLINE void ReadUnlock()
-	{
-		Mutex.ReadUnlock();
-	}
-
-	bool HasWaiters() const
-	{
-		bool Result;
-		UE_AUTORTFM_OPEN
-		{
-			Result = HighPriorityWaitersCount.load(std::memory_order_relaxed) > 0;
-		};
-		return Result;
-	}
-
-private:
-	friend FInterfaceReadScopeLock;
-	friend FInterfaceWriteScopeLock;
-	friend FInterfaceRWScopeLock;
-	FTransactionallySafeRWLock Mutex;
-	std::atomic<int32> HighPriorityWaitersCount;
-};
-
-enum ELockPriority : uint8
-{
-	PriorityLow,
-	PriorityHigh
-};
-} // namespace Private within namespace UE::AssetRegistry
-
-/**
-* Tracks high-priority waiters on a lock, in an thread- and transactionally-safe manner.
-*/
-class FScopedHighPriorityWaitTracker
-{
-public:
-	FScopedHighPriorityWaitTracker(std::atomic<int32>* InCounter, Private::ELockPriority InPriority)
-		: Counter((InPriority == Private::PriorityHigh) ? InCounter : nullptr)
-	{
-		if (Counter)
-		{
-			UE_AUTORTFM_OPEN
-			{
-				Counter->fetch_add(1, std::memory_order_relaxed);
-			};
-			AutoRTFM::PushOnAbortHandler(this, [this]
-				{
-					Counter->fetch_sub(1, std::memory_order_relaxed);
-				});
-		}
-	}
-
-	~FScopedHighPriorityWaitTracker()
-	{
-		if (Counter)
-		{
-			UE_AUTORTFM_OPEN
-			{
-				Counter->fetch_sub(1, std::memory_order_relaxed);
-			};
-			AutoRTFM::PopOnAbortHandler(this);
-		}
-	}
-
-private:
-	std::atomic<int32>* Counter = nullptr;
-};
-
-/** Keeps a FRWLock read-locked while this scope lives */
-/** This is almost a clone of the existing FReadScopeLock and similar types
-	however this adds an extra flag to help the background processing thread
-	know when a higher priority thread would like to gain access to the protected
-	data */
-template <typename TScopeLockType> class TRWScopeLockWithPriority
-{
-public:
-	UE_NODISCARD_CTOR explicit TRWScopeLockWithPriority(Private::FRWLockWithPriority& InLock,
-		Private::ELockPriority InPriority = Private::PriorityHigh)
-		: Lock(InLock)
-		, Priority(InPriority)
-	{
-		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-		GuardWrapper.Emplace(Lock);
-	}
-
-	TOptional<TScopeLockType> GuardWrapper;
-	UE::AssetRegistry::Private::FRWLockWithPriority& Lock;
-	UE::AssetRegistry::Private::ELockPriority Priority;
-};
-
-class FRWScopeLockWithPriority
-{
-public:
-	UE_NODISCARD_CTOR explicit FRWScopeLockWithPriority(Private::FRWLockWithPriority& InLockObject,
-		FRWScopeLockType InLockType, Private::ELockPriority InPriority = Private::PriorityHigh)
-		: Lock(InLockObject)
-		, Priority(InPriority)
-		, LockType(InLockType)
-	{
-		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-		GuardWrapper.Emplace(Lock, LockType);
-	}
-
-	// NOTE: As the name suggests, this function should be used with caution. 
-	// It releases the read lock _before_ acquiring a new write lock. This is not an atomic operation and the caller should 
-	// not treat it as such. 
-	// E.g. Pointers read from protected data structures prior to this call may be invalid after the function is called. 
-	void ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION()
-	{
-		if (LockType == SLT_ReadOnly)
-		{
-			GuardWrapper.Reset();
-			{
-				FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-				GuardWrapper.Emplace(Lock, SLT_Write);
-			}
-			LockType = SLT_Write;
-		}
-	}
-
-	Private::FRWLockWithPriority& Lock;
-	TOptional<TRWScopeLock<Private::FRWLockWithPriority>> GuardWrapper;
-	Private::ELockPriority Priority;
-	FRWScopeLockType LockType;
-};
 
 namespace Impl
 {

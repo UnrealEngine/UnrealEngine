@@ -1,0 +1,177 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AutoRTFM.h"
+#include "HAL/Platform.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
+
+#include <atomic>
+
+namespace UE::AssetRegistry::Private { class FRWLockWithPriority; }
+namespace UE::AssetRegistry::Private { using FInterfaceRWLock = FRWLockWithPriority; }
+namespace UE::AssetRegistry { template <typename TScopeLockType> class TRWScopeLockWithPriority; }
+namespace UE::AssetRegistry { using FInterfaceReadScopeLock = TRWScopeLockWithPriority<UE::TReadScopeLock<Private::FRWLockWithPriority>>; }
+namespace UE::AssetRegistry { using FInterfaceWriteScopeLock = TRWScopeLockWithPriority<UE::TWriteScopeLock<Private::FRWLockWithPriority>>; }
+namespace UE::AssetRegistry { using FInterfaceRWScopeLock = class FRWScopeLockWithPriority; }
+
+namespace UE::AssetRegistry::Private
+{
+
+/**
+ * Custom lock class that can prioritize waiters upon request. This is used to allow threads with critical requests
+ * to request that the gatherer thread pause its work and allow the higher pri threads to jump in. Note that for this
+ * to work correctly it must be used with the associated TPriorityScopeLock types
+ * (TScopeLockWithPriority and FRWScopeLockWithPriority)
+*/
+class FRWLockWithPriority
+{
+public:
+	FORCEINLINE void WriteLock()
+	{
+		Mutex.WriteLock();
+	}
+
+	FORCEINLINE void WriteUnlock()
+	{
+		Mutex.WriteUnlock();
+	}
+
+	FORCEINLINE void ReadLock()
+	{
+		Mutex.ReadLock();
+	}
+
+	FORCEINLINE void ReadUnlock()
+	{
+		Mutex.ReadUnlock();
+	}
+
+	bool HasWaiters() const
+	{
+		bool Result;
+		UE_AUTORTFM_OPEN
+		{
+			Result = HighPriorityWaitersCount.load(std::memory_order_relaxed) > 0;
+		};
+		return Result;
+	}
+
+private:
+	friend UE::AssetRegistry::FInterfaceReadScopeLock;
+	friend UE::AssetRegistry::FInterfaceWriteScopeLock;
+	friend UE::AssetRegistry::FInterfaceRWScopeLock;
+	FTransactionallySafeRWLock Mutex;
+	std::atomic<int32> HighPriorityWaitersCount { 0 };
+};
+
+enum ELockPriority : uint8
+{
+	PriorityLow,
+	PriorityHigh
+};
+
+} // namespace UE::AssetRegistry::Private
+
+namespace UE::AssetRegistry
+{
+
+/** Tracks high-priority waiters on a lock, in an thread- and transactionally-safe manner. */
+class FScopedHighPriorityWaitTracker
+{
+public:
+	FScopedHighPriorityWaitTracker(std::atomic<int32>* InCounter, Private::ELockPriority InPriority)
+		: Counter((InPriority == Private::PriorityHigh) ? InCounter : nullptr)
+	{
+		if (Counter)
+		{
+			UE_AUTORTFM_OPEN
+			{
+				Counter->fetch_add(1, std::memory_order_relaxed);
+			};
+			AutoRTFM::PushOnAbortHandler(this, [this]
+				{
+					Counter->fetch_sub(1, std::memory_order_relaxed);
+				});
+		}
+	}
+
+	~FScopedHighPriorityWaitTracker()
+	{
+		if (Counter)
+		{
+			UE_AUTORTFM_OPEN
+			{
+				Counter->fetch_sub(1, std::memory_order_relaxed);
+			};
+			AutoRTFM::PopOnAbortHandler(this);
+		}
+	}
+
+private:
+	std::atomic<int32>* Counter = nullptr;
+};
+
+/**
+ * Keeps an FRWLock read-locked while this scope lives.
+ * This is almost a clone of the existing FReadScopeLock and similar types
+ * however this adds an extra flag to help the background processing thread
+ * know when a higher priority thread would like to gain access to the protected
+ * data
+ */
+template <typename TScopeLockType> class TRWScopeLockWithPriority
+{
+public:
+	UE_NODISCARD_CTOR explicit TRWScopeLockWithPriority(Private::FRWLockWithPriority& InLock,
+		Private::ELockPriority InPriority = Private::PriorityHigh)
+		: Lock(InLock)
+		, Priority(InPriority)
+	{
+		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
+		GuardWrapper.Emplace(Lock);
+	}
+
+	TOptional<TScopeLockType> GuardWrapper;
+	UE::AssetRegistry::Private::FRWLockWithPriority& Lock;
+	UE::AssetRegistry::Private::ELockPriority Priority;
+};
+
+class FRWScopeLockWithPriority
+{
+public:
+	UE_NODISCARD_CTOR explicit FRWScopeLockWithPriority(Private::FRWLockWithPriority& InLockObject,
+		FRWScopeLockType InLockType, Private::ELockPriority InPriority = Private::PriorityHigh)
+		: Lock(InLockObject)
+		, Priority(InPriority)
+		, LockType(InLockType)
+	{
+		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
+		GuardWrapper.Emplace(Lock, LockType);
+	}
+
+	// NOTE: As the name suggests, this function should be used with caution. 
+	// It releases the read lock _before_ acquiring a new write lock. This is not an atomic operation and the caller should 
+	// not treat it as such. 
+	// E.g. Pointers read from protected data structures prior to this call may be invalid after the function is called. 
+	void ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION()
+	{
+		if (LockType == SLT_ReadOnly)
+		{
+			GuardWrapper.Reset();
+			{
+				FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
+				GuardWrapper.Emplace(Lock, SLT_Write);
+			}
+			LockType = SLT_Write;
+		}
+	}
+
+	Private::FRWLockWithPriority& Lock;
+	TOptional<TRWScopeLock<Private::FRWLockWithPriority>> GuardWrapper;
+	Private::ELockPriority Priority;
+	FRWScopeLockType LockType;
+};
+
+} // namespace UE::AssetRegistry
