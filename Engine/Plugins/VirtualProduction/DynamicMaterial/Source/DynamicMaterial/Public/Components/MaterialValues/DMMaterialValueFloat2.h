@@ -59,7 +59,7 @@ public:
  
 protected: 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, BlueprintSetter = SetValue, Category = "Material Designer",
-		meta = (AllowPrivateAccess = "true", DisplayName = "Vector2D", AllowPreserveRatio, Delta = 0.001))
+		meta = (AllowPrivateAccess = "true", DisplayName = "Vector2D", Delta = 0.001))
 	FVector2D Value;
  
 #if WITH_EDITORONLY_DATA
