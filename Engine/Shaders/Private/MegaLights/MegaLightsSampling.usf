@@ -62,6 +62,7 @@ float MinSampleWeightEstimate;
 uint2 NumSamplesPerPixel;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
+int bGuideByHistory;
 int bVisualizeLightLoopIterations;
 int DebugMode;
 uint DebugVisualizeLight;
@@ -165,17 +166,17 @@ void SampleLight(
 	FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
 
 	bool bWasVisibleInLastFrame = true;
-
-#if GUIDE_BY_HISTORY
-	if (LightTargetPDF.Weight > Log2MinSampleWeight && PrevForwardLightIndex >= 0)
+	if (bGuideByHistory)
 	{
-		bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
+		if (LightTargetPDF.Weight > Log2MinSampleWeight && PrevForwardLightIndex >= 0)
+		{
+			bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
+		}
+		else
+		{
+			bWasVisibleInLastFrame = false;
+		}
 	}
-	else
-	{
-		bWasVisibleInLastFrame = false;
-	}
-#endif
 
 	if (DebugContext.bIsActive)
 	{
@@ -328,11 +329,12 @@ void GenerateLightSamplesCS(
 
 				const uint LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
 
-				bool bHasValidHistory = true;
+				bool bHasValidHistory = false;
 				uint2 PrevScreenCoord = ScreenCoord;
 
 				#define REPROJECT_HISTORY_FOR_GUIDING 1
-				#if GUIDE_BY_HISTORY && REPROJECT_HISTORY_FOR_GUIDING
+				#if REPROJECT_HISTORY_FOR_GUIDING
+				if (bGuideByHistory)
 				{
 					FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 					uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
@@ -376,14 +378,12 @@ void GenerateLightSamplesCS(
 					Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | LFAtlas | IESAtlas | History"), FontSilver);
 				}
 
-#if GUIDE_BY_HISTORY
 				// Bilinear filtering approximation using stochastic offset
 				const float2 RandomVec2 = BlueNoiseVec2(DownsampledScreenCoord, MegaLightsStateFrameIndex);
 				PrevScreenCoord += (RandomVec2 - 0.5f) * VISIBLE_LIGHT_HASH_TILE_SIZE;
 
 				uint2 PrevScreenTileCoord = clamp(PrevScreenCoord / VISIBLE_LIGHT_HASH_TILE_SIZE, HistoryVisibleLightHashViewMinInTiles, HistoryVisibleLightHashViewMinInTiles + HistoryVisibleLightHashViewSizeInTiles - 1);
 				uint HistoryBufferBase = VISIBLE_LIGHT_HASH_SIZE * (PrevScreenTileCoord.y * HistoryVisibleLightHashViewSizeInTiles.x + PrevScreenTileCoord.x);
-#endif
 
 				uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
 				uint VisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE];
@@ -392,12 +392,11 @@ void GenerateLightSamplesCS(
 					VisibleLightHash[IndexInHash] = 0xFFFFFFFF;
 					VisibleLightMaskHash[IndexInHash] = 0xFFFFFFFF;
 
-					#if GUIDE_BY_HISTORY
+					if (bGuideByHistory)
 					{
 						VisibleLightHash[IndexInHash] = VisibleLightHashHistory[HistoryBufferBase + IndexInHash];
 						VisibleLightMaskHash[IndexInHash] = VisibleLightMaskHashHistory[HistoryBufferBase + IndexInHash];
 					}
-					#endif
 				}
 
 			#if REFERENCE_MODE
@@ -516,7 +515,6 @@ void GenerateLightSamplesCS(
 						LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_TRANSMISSION;
 					}
 
-					#if GUIDE_BY_HISTORY
 					if (bHasValidHistory && ForwardLightData.PrevLocalLightIndex >= 0)
 					{
 						uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, ForwardLightData.PrevLocalLightIndex);
@@ -581,7 +579,6 @@ void GenerateLightSamplesCS(
 							}
 						}
 					}
-					#endif
 
 					if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 					{

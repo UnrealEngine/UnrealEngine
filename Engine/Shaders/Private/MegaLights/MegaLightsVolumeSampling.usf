@@ -22,6 +22,7 @@ float LightHiddenPDFWeight;
 float LightHiddenPDFWeightForHistoryMiss;
 
 uint IsUnifiedVolume;
+int bGuideByHistory;
 
 uint3 VolumeVisibleLightHashTileSize;
 uint3 HistoryVolumeVisibleLightHashViewSizeInTiles;
@@ -56,16 +57,17 @@ void SampleLight(
 
 	bool bWasVisibleInLastFrame = true;
 
-#if GUIDE_BY_HISTORY
-	if (SampleWeight > VolumeMinSampleWeight && PrevForwardLightIndex >= 0)
+	if (bGuideByHistory)
 	{
-		bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
+		if (SampleWeight > VolumeMinSampleWeight && PrevForwardLightIndex >= 0)
+		{
+			bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
+		}
+		else
+		{
+			bWasVisibleInLastFrame = false;
+		}
 	}
-	else
-	{
-		bWasVisibleInLastFrame = false;
-	}
-#endif
 				
 	if (DebugContext.bIsActive)
 	{
@@ -206,7 +208,8 @@ void VolumeGenerateLightSamplesCS(
 			uint3 PrevVolumeCoord = VolumeCoord;
 
 #define REPROJECT_HISTORY_FOR_GUIDING (!TRANSLUCENCY_LIGHTING_VOLUME)
-#if GUIDE_BY_HISTORY && REPROJECT_HISTORY_FOR_GUIDING
+#if REPROJECT_HISTORY_FOR_GUIDING
+			if (bGuideByHistory)
 			{
 				float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
 				NDCPosition.xy /= NDCPosition.w;
@@ -215,10 +218,9 @@ void VolumeGenerateLightSamplesCS(
 				bHasValidHistory = all(HistoryUV >= 0.0f) && all(HistoryUV <= 1.0f);
 				PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize);
 			}
-#endif // GUIDE_BY_HISTORY && REPROJECT_HISTORY_FOR_GUIDING
+#endif // REPROJECT_HISTORY_FOR_GUIDING
 
 			uint3 PrevVisibilityTileCoord = 0;
-#if GUIDE_BY_HISTORY
 			// #ml_todo: disabled as due to a low number of samples results are worse than simple filtering
 			// Bilinear filtering approximation using stochastic offset
 			/*{
@@ -229,18 +231,16 @@ void VolumeGenerateLightSamplesCS(
 
 			PrevVisibilityTileCoord = clamp(PrevVolumeCoord / VolumeVisibleLightHashTileSize, 0u, HistoryVolumeVisibleLightHashViewSizeInTiles - 1);
 			const uint HistoryBufferBase = VISIBLE_LIGHT_HASH_SIZE * ((PrevVisibilityTileCoord.z * HistoryVolumeVisibleLightHashViewSizeInTiles.y + PrevVisibilityTileCoord.y) * HistoryVolumeVisibleLightHashViewSizeInTiles.x + PrevVisibilityTileCoord.x);
-#endif
 
 			uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
 			for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 			{
 				VisibleLightHash[IndexInHash] = 0xFFFFFFFF;
 
-				#if GUIDE_BY_HISTORY
+				if (bGuideByHistory)
 				{
 					VisibleLightHash[IndexInHash] = VolumeVisibleLightHashHistory[HistoryBufferBase + IndexInHash];
 				}
-				#endif
 			}
 
 			uint3 CellIndex = DownsampledVolumeCoord % 2;
