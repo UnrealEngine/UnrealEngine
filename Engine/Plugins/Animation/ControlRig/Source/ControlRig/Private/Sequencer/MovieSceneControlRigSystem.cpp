@@ -1129,7 +1129,11 @@ struct FEvaluateBaseControlRigs
 					InputSettings.bUpdateCurves = true;
 					InputSettings.bUpdatePose = true;
 
-					AnimInstance->UpdateControlRigTrack(ControlRig->GetUniqueID(), Weight, InputSettings, true);
+					// Only update for Absolute sections - additive sections handle weight through control value blending
+					if (InOutBaseEvalData.Section->GetBlendType() == EMovieSceneBlendType::Absolute)
+					{
+						AnimInstance->UpdateControlRigTrack(ControlRig->GetUniqueID(), Weight, InputSettings, true);
+					}
 				}
 			}
 
