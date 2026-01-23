@@ -155,6 +155,15 @@ TAutoConsoleVariable<int32> GVulkanAllowImageRobustness(
 	ECVF_ReadOnly
 );
 
+TAutoConsoleVariable<int32> GVulkanAllowAddressBindingReport(
+	TEXT("r.Vulkan.AllowAddressBindingReport"),
+	0,
+	TEXT("Whether to allow VK_EXT_device_address_binding_report\n")
+	TEXT("0 to disable (default)\n")
+	TEXT("1 to enable"),
+	ECVF_ReadOnly
+);
+
 #if VULKAN_HAS_DEBUGGING_ENABLED
 extern TAutoConsoleVariable<int32> GGPUValidationCvar;
 #endif
@@ -1474,6 +1483,41 @@ private:
 	VkPhysicalDeviceFaultFeaturesEXT DeviceFaultFeatures;
 };
 
+// ***** VK_EXT_device_address_binding_report
+class FVulkanEXTDeviceAddressBindingReportExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanEXTDeviceAddressBindingReportExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+	{
+		bEnabledInCode = bEnabledInCode && UE::RHI::UseGPUCrashDebugging() && GVulkanAllowAddressBindingReport.GetValueOnAnyThread();
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(DeviceAddressBindingReportFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ADDRESS_BINDING_REPORT_FEATURES_EXT);
+		AddToPNext(PhysicalDeviceFeatures2, DeviceAddressBindingReportFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (DeviceAddressBindingReportFeatures.reportAddressBinding == VK_TRUE);
+		ExtensionFlags.HasEXTDeviceAddressBindingReport = bRequirementsPassed;
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, DeviceAddressBindingReportFeatures);
+		}
+	}
+
+private:
+	VkPhysicalDeviceAddressBindingReportFeaturesEXT DeviceAddressBindingReportFeatures;
+};
+
 // ***** VK_EXT_host_query_reset
 class FVulkanEXTHostQueryResetExtension : public FVulkanDeviceExtension
 {
@@ -2561,6 +2605,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTCalibratedTimestampsExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorBuffer);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceFaultExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceAddressBindingReportExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderDemoteToHelperInvocationExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHR16BitStorageExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRShaderFloat16Int8Extension);

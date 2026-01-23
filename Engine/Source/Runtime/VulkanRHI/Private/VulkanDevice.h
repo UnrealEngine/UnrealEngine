@@ -69,6 +69,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTShaderObject : 1;
 			uint64 HasEXTGraphicsPipelineLibrary : 1;
 			uint64 HasEXTDeviceGeneratedCommands : 1;
+			uint64 HasEXTDeviceAddressBindingReport : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -117,13 +118,13 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTLoadStoreOpNone : 1;
 			uint64 HasEXTHostImageCopy : 1;
 		};
-		uint64 Packed;
+		uint64 Packed[2];
 	};
 
 	FOptionalVulkanDeviceExtensions()
 	{
 		static_assert(sizeof(Packed) == sizeof(FOptionalVulkanDeviceExtensions), "More bits needed for Packed!");
-		Packed = 0;
+		FMemory::Memzero(Packed);
 	}
 
 	bool HasGPUCrashDumpExtensions() const

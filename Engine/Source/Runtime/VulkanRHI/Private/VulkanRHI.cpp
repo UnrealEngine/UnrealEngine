@@ -559,7 +559,7 @@ void FVulkanDynamicRHI::Shutdown()
 	HMDVulkanExtensions = nullptr;
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
-	RemoveDebugLayerCallback();
+	RemoveDebugCallbacks();
 #endif
 
 	VulkanRHI::vkDestroyInstance(Instance, VULKAN_CPU_ALLOCATOR);
@@ -755,7 +755,7 @@ void FVulkanDynamicRHI::CreateInstance()
 	}
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
-	SetupDebugLayerCallback();
+	SetupDebugCallbacks();
 #endif
 }
 

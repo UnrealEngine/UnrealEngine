@@ -14,9 +14,6 @@ static FAutoConsoleVariable GCVarUniqueValidationMessages(
 
 #define VULKAN_ENABLE_TRACKING_CALLSTACK			1
 
-#define CREATE_MSG_CALLBACK							"vkCreateDebugReportCallbackEXT"
-#define DESTROY_MSG_CALLBACK						"vkDestroyDebugReportCallbackEXT"
-
 DEFINE_LOG_CATEGORY(LogVulkanRHI);
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
@@ -184,7 +181,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(VkDebugUtilsMessageSeve
 	return VK_FALSE;
 }
 
-void FVulkanDynamicRHI::SetupDebugLayerCallback()
+void FVulkanDynamicRHI::SetupDebugCallbacks()
 {
 	if (ActiveDebugLayerExtension == EActiveDebugLayerExtension::DebugUtilsExtension)
 	{
@@ -206,7 +203,7 @@ void FVulkanDynamicRHI::SetupDebugLayerCallback()
 	}
 }
 
-void FVulkanDynamicRHI::RemoveDebugLayerCallback()
+void FVulkanDynamicRHI::RemoveDebugCallbacks()
 {
 	if (Messenger != VK_NULL_HANDLE)
 	{

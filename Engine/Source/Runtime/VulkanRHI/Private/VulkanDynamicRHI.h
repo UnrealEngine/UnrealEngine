@@ -442,9 +442,10 @@ protected:
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
 	VkDebugUtilsMessengerEXT Messenger = VK_NULL_HANDLE;
+	VkDebugUtilsMessengerEXT AddressBindingMessenger = VK_NULL_HANDLE;
 
-	void SetupDebugLayerCallback();
-	void RemoveDebugLayerCallback();
+	void SetupDebugCallbacks();
+	void RemoveDebugCallbacks();
 #endif
 
 	FCriticalSection LockBufferCS;
