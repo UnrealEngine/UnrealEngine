@@ -175,7 +175,7 @@ private:
 * 3- From Step_EmitSetMaterialPropertyInstructions, this is where we assigne the FrontMaterial IR using BuildCommon function when hidden conversion is enabled.
 *	The result is then assigned to SubstrateFrontMaterial and SubstrateFrontMaterialFullySimplified custom output, similarly to Step2 above.
 *	This is alsowhere we generate the HLSL backend code we need for several substrate element such as front material & local shared bases assignement, 
-*	substrate tree functions, same defines as for hte legacy translator, etc.
+*	substrate tree functions, same defines as for the legacy translator, etc.
 * 4- And from there we are DONE.
 * 
 * Notes:
@@ -247,7 +247,7 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 
 	EShaderPlatform GetShaderPlatform();
 
-	FMaterial* GetMaterial() { return Material; }
+	FMaterial* GetMaterialResource() { return MaterialResource; }
 	FMaterialCompilationOutput& GetMaterialCompilationOutput() { return *MaterialCompilationOutput; }
 
 	void ProcessSubstrateTreeAndTopology(
@@ -310,7 +310,7 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 
 private:
 
-	FMaterial*						Material;
+	FMaterial*						MaterialResource;
 	FMaterialCompilationOutput*		MaterialCompilationOutput;
 	FMaterialCompiler*				CompilerLegacy;
 	MIR::FEmitter*					CompilerNew;

@@ -769,10 +769,10 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		MIR::FValue* FrontMaterialPropertyValue = Emitter.SubstrateDefaultSlab();
 
-		FMaterial* Material = SubstrateTranslatorData.GetMaterial();
-		if (Material)
+		FMaterial* CompilerMaterial = SubstrateTranslatorData.GetMaterialResource();
+		if (CompilerMaterial)
 		{
-			UMaterialInterface* MaterialInterface = Material ? Material->GetMaterialInterface() : nullptr;
+			UMaterialInterface* MaterialInterface = CompilerMaterial ? CompilerMaterial->GetMaterialInterface() : nullptr;
 			UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
 			UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
 
@@ -790,7 +790,7 @@ struct FMaterialIRModuleBuilderImpl
 				//		bHasSSS, SSSProfile,
 				//		*SubstrateTranslatorData.GetClearCoatNormal(), *SubstrateTranslatorData.GetCustomTangent());
 			}
-			else if ((Material->GetMaterialDomain() == MD_Surface || Material->GetMaterialDomain() == MD_RuntimeVirtualTexture || Material->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
+			else if ((CompilerMaterial->GetMaterialDomain() == MD_Surface || CompilerMaterial->GetMaterialDomain() == MD_RuntimeVirtualTexture || CompilerMaterial->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
 			{
 				USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
 				const bool bHasSSS = SSSProfile != nullptr;
@@ -808,7 +808,7 @@ struct FMaterialIRModuleBuilderImpl
 					bHasSSS, SSSProfile,
 					EditorOnlyData);
 			}
-			else if (Material->GetMaterialDomain() == MD_Volume && EditorOnlyData)
+			else if (CompilerMaterial->GetMaterialDomain() == MD_Volume && EditorOnlyData)
 			{
 				check(false); // SUBSTRATE_TODO
 				return FrontMaterialPropertyValue;
@@ -821,19 +821,19 @@ struct FMaterialIRModuleBuilderImpl
 				//		MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
 				//		EditorOnlyData);
 			}
-			else if (Material->GetMaterialDomain() == MD_LightFunction && EditorOnlyData)
+			else if (CompilerMaterial->GetMaterialDomain() == MD_LightFunction && EditorOnlyData)
 			{
 				check(false); // SUBSTRATE_TODO
 				return FrontMaterialPropertyValue;
 				//	return UMaterialExpressionSubstrateLightFunction::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData);
 			}
-			else if (Material->GetMaterialDomain() == MD_PostProcess && EditorOnlyData)
+			else if (CompilerMaterial->GetMaterialDomain() == MD_PostProcess && EditorOnlyData)
 			{
 				check(false); // SUBSTRATE_TODO
 				return FrontMaterialPropertyValue;
 				//	return UMaterialExpressionSubstratePostProcess::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
 			}
-			else if (Material->GetMaterialDomain() == MD_UI && EditorOnlyData)
+			else if (CompilerMaterial->GetMaterialDomain() == MD_UI && EditorOnlyData)
 			{
 				check(false); // SUBSTRATE_TODO
 				return FrontMaterialPropertyValue;
