@@ -951,17 +951,18 @@ namespace uba
 					return ~0u;
 
 				if (!forReuse)
+				{
+					// If there are queued getnext, then we try to hand over running queued processes
+					// Setting the event will wake up the getnext thread.. and If the getnext thread is timing out we will retry
+					if (m_getNextQueueCount)
+					{
+						m_updateThreadWakeup.Set();
+						Sleep(1);
+						return ~0u;
+					}
+
 					m_activeLocalProcessWeight += entry.info->weight;
-			}
-
-
-			// If there are queued getnext, then we try to hand over running queued processes
-			// Setting the event will wake up the getnext thread.. and If the getnext thread is timing out we will retry
-			if (isLocal && !forReuse && m_getNextQueueCount)
-			{
-				m_updateThreadWakeup.Set();
-				Sleep(1);
-				return ~0u;
+				}
 			}
 
 			outPrevStatus = entry.runStatus;
