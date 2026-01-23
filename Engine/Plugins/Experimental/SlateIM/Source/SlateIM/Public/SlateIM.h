@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-
 #include "Framework/Views/ITypedTableView.h"
 #include "Layout/Margin.h"
 #include "Modules/ModuleInterface.h"
@@ -87,6 +86,8 @@ namespace SlateIM
 	/**
 	 * Begins a new floating window root
 	 *
+	 * Please use the method below with the struct parameters.
+	 *
 	 * @param UniqueName a unique name to identify this window
 	 * @param WindowTitle The name of the window. This will also be displayed in the windows title bar
 	 * @param WindowSize The size to open the window at (does not update the size of an existing window)
@@ -97,6 +98,33 @@ namespace SlateIM
 	 * @note Consider using FSlateIMWindowBase to handle creating and updating your Slate IM Window
 	 */
 	SLATEIM_API bool BeginWindowRoot(FName UniqueName, const FStringView& WindowTitle, FVector2f WindowSize, bool bShouldReopen = false);
+
+	struct FWindowParams
+	{
+		// The name of the window. This will also be displayed in the windows title bar
+		FStringView WindowTitle;
+
+		// The size to open the window at (does not update the size of an existing window)
+		FVector2f WindowSize = FVector2f::ZeroVector;
+
+		// If this window was created with a previous call to BeginWindow and then closed, passing in true will reopen the window and false will leave it closed. If the window has never been seen this parameter does nothing and the window will open
+		bool bShouldReopen = false;
+
+		// Window will be create always on top.
+		bool bAlwaysOnTop = false;
+	};
+
+	/**
+	 * Begins a new floating window root
+	 *
+	 * @param UniqueName a unique name to identify this window
+	 * @param Params Configuration parameters for the window.
+	 *
+	 * @return the current window state. True if open, false if closed or not updating
+	 *
+	 * @note Consider using FSlateIMWindowBase to handle creating and updating your Slate IM Window
+	 */
+	SLATEIM_API bool BeginWindowRoot(FName UniqueName, const FWindowParams& Params = {});
 
 #if WITH_ENGINE
 	// TODO - Game viewport widgets might need something to control HitTestability and cursor visibility
@@ -200,19 +228,21 @@ namespace SlateIM
 
 	/**
 	 * Begin a Table container. The contents are automatically scrollable if the table is sized smaller than all its content.
-	 * 
-	 * @param Params Settings for table construction. Not optional for compatibility with the below method.
-	 */
-	SLATEIM_API void BeginTable(const FTableParams& Params);
-
-	/**
-	 * Begin a Table container. The contents are automatically scrollable if the table is sized smaller than all its content.
-	 * 
-	 * @param InStyle (optional) A Table View Style to override the default style. Changes to the style after the first invocation are not reflected,
+	 *
+	 * Please use the below method instead!
+	 *
+	 * @param InStyle A Table View Style to override the default style. Changes to the style after the first invocation are not reflected,
 	 *				  provide a new style object to update the visuals at runtime
 	 * @param InRowStyle (optional) A Table Row Style to override the default table row style. Changing the style only affects new table rows.
 	 */
-	SLATEIM_API void BeginTable(const FTableViewStyle* InStyle = nullptr, const FTableRowStyle* InRowStyle = nullptr);
+	SLATEIM_API void BeginTable(const FTableViewStyle* InStyle, const FTableRowStyle* InRowStyle = nullptr);
+
+	/**
+	 * Begin a Table container. The contents are automatically scrollable if the table is sized smaller than all its content.
+	 *
+	 * @param Params (optional) Settings for table construction.
+	 */
+	SLATEIM_API void BeginTable(const FTableParams& Params = FTableParams());
 
 	/**
 	 * End the current Table container.
