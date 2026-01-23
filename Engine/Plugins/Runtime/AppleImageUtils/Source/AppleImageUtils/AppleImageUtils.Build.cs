@@ -6,6 +6,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public AppleImageUtils(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
             PublicDependencyModuleNames.AddRange(
                 new string[]
                 {

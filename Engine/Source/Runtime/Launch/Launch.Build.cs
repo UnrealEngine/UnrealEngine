@@ -24,6 +24,8 @@ public class Launch : ModuleRules
 	
 	public Launch(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateIncludePathModuleNames.AddRange(new string[] {
 				"AutomationController",
 				"AutomationTest",

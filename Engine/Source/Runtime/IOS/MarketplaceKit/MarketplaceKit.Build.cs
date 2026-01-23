@@ -7,6 +7,8 @@ public class MarketplaceKit : ModuleRules
 {
 	public MarketplaceKit(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateDependencyModuleNames.Add("Swift");
 
 		PrivateDependencyModuleNames.AddRange(new string[]

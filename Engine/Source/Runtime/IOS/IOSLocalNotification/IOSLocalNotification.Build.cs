@@ -6,6 +6,8 @@ public class IOSLocalNotification : ModuleRules
 {
 	public IOSLocalNotification(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		BinariesSubFolder = "IOS";
 
 		PublicIncludePaths.AddRange(new string[]

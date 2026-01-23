@@ -6,6 +6,8 @@ public class Slate : ModuleRules
 {
 	public Slate(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
         PrivateDefinitions.Add("SLATE_MODULE=1");
         SharedPCHHeaderFile = "Public/SlateSharedPCH.h";
 

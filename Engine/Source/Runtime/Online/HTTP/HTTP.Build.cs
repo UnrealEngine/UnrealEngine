@@ -97,6 +97,8 @@ public class HTTP : ModuleRules
 
 	public HTTP(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PublicDefinitions.Add("HTTP_PACKAGE=1");
 
 		PublicDependencyModuleNames.AddRange(

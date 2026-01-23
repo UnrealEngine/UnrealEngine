@@ -6,6 +6,7 @@ public class ApplicationCore : ModuleRules
 {
 	public ApplicationCore(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core"

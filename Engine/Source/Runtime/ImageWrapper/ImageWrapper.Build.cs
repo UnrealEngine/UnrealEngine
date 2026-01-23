@@ -8,6 +8,8 @@ public class ImageWrapper : ModuleRules
 
 	public ImageWrapper(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PublicIncludePathModuleNames.AddRange(new string[] {
 			"ImageCore"
 			}

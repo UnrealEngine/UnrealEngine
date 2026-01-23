@@ -6,6 +6,8 @@ public class OnlineSubsystemIOS : ModuleRules
 {
     public OnlineSubsystemIOS(ReadOnlyTargetRules Target) : base(Target)
     {
+        bRequiresPlatformSDK = true;
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateIncludePaths.AddRange( 
             new string[] {

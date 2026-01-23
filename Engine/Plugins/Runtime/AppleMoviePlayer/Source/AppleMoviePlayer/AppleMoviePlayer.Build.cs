@@ -6,6 +6,7 @@ namespace UnrealBuildTool.Rules
 	{
         public AppleMoviePlayer(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",

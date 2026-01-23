@@ -6,6 +6,8 @@ public class IOSAudio : ModuleRules
 {
 	public IOSAudio(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		BinariesSubFolder = "IOS";
 
 		PrivateIncludePathModuleNames.Add("TargetPlatform");
