@@ -195,7 +195,7 @@ public:
 
 	const FString& GetTitleMessage() const;
 	bool IsIntegrationRequired() const { return bIsStreamLocked; };
-	void RequestIntegration() const;
+	void RequestIntegration();
 	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() { return IntegrationService->GetIntegrationOptions(); }
 	bool ValidateIntegrationOptions(bool bSilent) const	{ return IntegrationService->ValidateIntegrationOptions(bSilent); }
 

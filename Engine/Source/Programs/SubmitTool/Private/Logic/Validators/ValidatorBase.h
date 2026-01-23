@@ -143,6 +143,7 @@ public:
 		}
 
 		State = InbAsFailed ? EValidationStates::Failed : EValidationStates::Not_Run;
+		SetValidationFinished(State);
 	}
 
 	virtual void SetQueued(bool InbForceRun = false)

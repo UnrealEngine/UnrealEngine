@@ -87,6 +87,7 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	ParsePreSubmitOperations();
 
 	OnValidationStateUpdatedHandle = ValidationService->OnTasksRunResultUpdated.Add(FOnTaskRunStateChanged::FDelegate::CreateLambda([this](bool bIsValid) {
+		ReevaluateSubmitToolTag();
 		if (bIsValid)
 		{
 			bool bOptionalFailures = false;
@@ -99,10 +100,11 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 			}
 
 			UE_LOG(LogSubmitTool, Log, TEXT("The required local validation has succeeded, you're ALLOWED TO SUBMIT."))
-				if (ValidationService->GetIsAnyTaskRunning())
-				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("You still have optional validations running you might want to consider waiting for them to finish."))
-				}
+			if (ValidationService->GetIsAnyTaskRunning())
+			{
+				UE_LOG(LogSubmitTool, Warning, TEXT("You still have optional validations running you might want to consider waiting for them to finish."))
+			}
+
 			if (bOptionalFailures)
 			{
 				UE_LOG(LogSubmitTool, Warning, TEXT("You have optional validations that have failed, you can still proceed with the submission if you consider that these failures are not relevant. Please make sure this is the case."))
@@ -469,6 +471,7 @@ void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 			UE_LOG(LogSubmitToolDebug, Log, TEXT("Added Submit Tool tag"));
 			DescriptionCopy.Append(TEXT("\n") + SubmitToolTag);
 			ChangelistService->SetCLDescription(DescriptionCopy, true);
+			TagService->ParseCLDescription();
 		}
 	}
 	else if (HasSubmitToolTag())
@@ -793,15 +796,21 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 	}
 }
 
-void FModelInterface::RequestIntegration() const
+void FModelInterface::RequestIntegration()
 {
-	IntegrationService->RequestIntegration(FOnBooleanValueChanged::CreateLambda([this](bool bSuccess)
-		{
-			if (bSuccess)
+	if (IsCLValid())
+	{
+		EvaluateFailedValidatorsTag();
+		EvaluateDisabledValidatorsTag();
+		UpdateSubmitToolTag(IsCLValid());
+		IntegrationService->RequestIntegration(FOnBooleanValueChanged::CreateLambda([this](bool bSuccess)
 			{
-				ChangeState(ESubmitToolAppState::Finished);
-			}
-		}));
+				if (bSuccess)
+				{
+					ChangeState(ESubmitToolAppState::Finished);
+				}
+			}));
+	}
 }
 void FModelInterface::RefreshStateBasedOnFiles()
 {

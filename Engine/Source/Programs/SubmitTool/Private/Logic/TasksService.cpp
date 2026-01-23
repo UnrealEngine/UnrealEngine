@@ -282,7 +282,7 @@ bool FTasksService::GetIsRunSuccessful(bool bWaitForOptionalCompletes) const
 		}
 		else
 		{
-			if (bWaitForOptionalCompletes && TaskPair.Value->Definition->bRequireCompleteWhenOptional && TaskPair.Value->GetIsRunningOrQueued())
+			if (bWaitForOptionalCompletes && TaskPair.Value->Definition->bRequireCompleteWhenOptional && TaskPair.Value->GetIsRunningOrQueued() && TaskPair.Value->GetState() != EValidationStates::Not_Run)
 			{
 				return false;
 			}
@@ -395,7 +395,7 @@ bool FTasksService::Tick(float InDeltaTime)
 		}
 		else if (Task->Definition->bRequireCompleteWhenOptional)
 		{
-			bCurrentCLValidState = bCurrentCLValidState && !Task->GetIsRunningOrQueued();
+			bCurrentCLValidState = bCurrentCLValidState && !Task->GetIsRunningOrQueued() && Task->GetState() != EValidationStates::Not_Run;
 		}
 
 		bAnyTaskRunningOrQueued = bAnyTaskRunningOrQueued || Task->GetIsRunningOrQueued();
