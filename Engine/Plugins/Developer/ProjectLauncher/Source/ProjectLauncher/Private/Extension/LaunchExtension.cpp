@@ -425,8 +425,15 @@ namespace ProjectLauncher
 	namespace
 	{
 		static const TCHAR* DefaultSectionName = TEXT("Common");
-		static const FText DefaultSectionDisplayName = LOCTEXT("CommonSectionName","General Extensions");
+		static const FText DefaultSectionDisplayName = LOCTEXT("CommonSectionName","Common");
+
+		static const TCHAR* AutoTestSectionName = TEXT("AutoTest");
+		static const FText AutoTestSectionDisplayName = LOCTEXT("AutoTestSectionName", "Automated Tests");
+
+		static const TCHAR* UATCmdsSectionName = TEXT("UATCmds");
+		static const FText UATCmdsSectionDisplayName = LOCTEXT("UATCommandsSubMenu", "Additional Tasks");
 	}
+
 
 	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::None =
 	{
@@ -438,6 +445,7 @@ namespace ProjectLauncher
 		.SectionName = DefaultSectionName,
 		.SectionDisplayName = DefaultSectionDisplayName,
 		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_Section,
+		.bIsDefault = true,
 	};
 
 	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::OwnSection =
@@ -456,21 +464,17 @@ namespace ProjectLauncher
 
 	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::AutomatedTests =
 	{
-		.SectionName = DefaultSectionName,
-		.SubmenuName = TEXT("AutomatedTests"),
-		.SectionDisplayName = DefaultSectionDisplayName,
-		.SubmenuDisplayName = LOCTEXT("AutotestMenuSubMenu", "Automated Tests"),
-		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_SubMenu,
+		.SectionName = AutoTestSectionName,
+		.SectionDisplayName = AutoTestSectionDisplayName,
+		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_Section,
 	};
 
 
 	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::UATCommands =
 	{
-		.SectionName = DefaultSectionName,
-		.SubmenuName = TEXT("UATCommands"),
-		.SectionDisplayName = DefaultSectionDisplayName,
-		.SubmenuDisplayName = LOCTEXT("UATCommandsSubMenu", "More Build Steps"),
-		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_SubMenu,
+		.SectionName = UATCmdsSectionName,
+		.SectionDisplayName = UATCmdsSectionDisplayName,
+		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_Section,
 	};
 
 

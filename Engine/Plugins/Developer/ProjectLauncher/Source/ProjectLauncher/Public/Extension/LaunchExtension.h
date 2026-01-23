@@ -474,6 +474,8 @@ namespace ProjectLauncher
 				Type_SubMenu,		// appears in the extensions menu in a submenu of the SectionName section
 			};
 			EType Type = Type_None;
+
+			bool bIsDefault = false; // default sections should be kept at the top
 		};
 		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const;
 

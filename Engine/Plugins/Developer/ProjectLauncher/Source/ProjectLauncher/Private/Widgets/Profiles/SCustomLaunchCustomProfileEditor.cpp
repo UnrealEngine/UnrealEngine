@@ -959,6 +959,7 @@ void SCustomLaunchCustomProfileEditor::MakeMenu( FMenuBuilder& MenuBuilder, EMen
 		FText DisplayName;
 		TMap<FString,TSharedPtr<FExtensionMenuSubMenu>> SubMenus;
 		TArray<TSharedRef<ProjectLauncher::FLaunchExtension>> Extensions;
+		bool bIsDefault = false;
 	};
 
 	TMap<FString,FExtensionMenuSection> Sections;
@@ -1009,14 +1010,20 @@ void SCustomLaunchCustomProfileEditor::MakeMenu( FMenuBuilder& MenuBuilder, EMen
 		}
 		else
 		{
+			Section->bIsDefault |= ExtensionMenuEntry.bIsDefault;
 			Section->Extensions.Add(Extension);
 		}
 	}
 
 
-	// sort sections alphabetically
+	// sort sections alphabetically, keeping the default section at th top
 	Sections.ValueSort([](const FExtensionMenuSection& A, const FExtensionMenuSection& B)
 	{
+		if (A.bIsDefault != B.bIsDefault)
+		{
+			return A.bIsDefault;
+		}
+
 		return A.DisplayName.CompareToCaseIgnored(B.DisplayName) < 0; 
 	});
 
@@ -1073,7 +1080,7 @@ void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuil
 	if (MenuType == EMenuType::UATCommands && Extension->IsUATCommandManager() && Extension->CanBeCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()) )
 	{
 		MenuBuilder.AddMenuEntry(
-			FText::Format(LOCTEXT("NewUATCmdLabel", "Add New {0}"), Extension->GetDisplayName()),
+			Extension->GetDisplayName(),
 			FText::GetEmpty(),
 			FSlateIcon(Extension->GetIcon()),
 			FUIAction(
