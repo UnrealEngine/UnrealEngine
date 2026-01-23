@@ -1,0 +1,29 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Collections.Generic;
+using System.IO;
+using UnrealBuildTool;
+
+public class MetaHumanCrowdEditor : ModuleRules
+{
+	public MetaHumanCrowdEditor(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+	
+		PublicDependencyModuleNames.AddRange(new string[] 
+		{ 
+			"Core", 
+			"CoreUObject", 
+			"Engine", 
+			"ChaosClothAssetEngine",
+			"ChaosOutfitAssetEngine",
+			"DataflowEngine",
+			"HairStrandsCore",
+			"MetaHumanCharacter",
+			"MetaHumanCharacterEditor",
+			"MetaHumanCharacterPalette",
+			"MetaHumanCharacterPaletteEditor",
+			"MetaHumanCrowd"
+		});
+	}
+}

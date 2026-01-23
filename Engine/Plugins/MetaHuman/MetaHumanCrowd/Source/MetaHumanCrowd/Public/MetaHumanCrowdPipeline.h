@@ -1,0 +1,116 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaHumanCollectionPipeline.h"
+
+#include "Item/MetaHumanCrowdGroomPipeline.h"
+
+#include "MetaHumanCrowdPipeline.generated.h"
+
+#define UE_API METAHUMANCROWD_API
+
+USTRUCT()
+struct FMetaHumanCrowdBodyBuildOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<class USkeletalMesh> BodyMesh;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanCrowdClothingAssemblyOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> OutfitMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanCrowdAssemblyOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> FaceMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> BodyMesh;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<FMetaHumanCrowdClothingAssemblyOutput> Clothing;
+		
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<FMetaHumanCrowdGroomAssemblyOutput> Grooms;
+};
+
+UCLASS(MinimalAPI, Abstract, Blueprintable, EditInlineNew)
+class UMetaHumanCrowdPipeline : public UMetaHumanCollectionPipeline
+{
+	GENERATED_BODY()
+
+public:
+	UMetaHumanCrowdPipeline();
+
+#if WITH_EDITOR
+	virtual void SetDefaultEditorPipeline() override;
+	virtual const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const override;
+	virtual UMetaHumanCollectionEditorPipeline* GetMutableEditorPipeline() override;
+#endif
+
+	virtual void AssembleCollection(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
+		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
+		const FInstancedStruct& AssemblyInput,
+		TNotNull<UObject*> OuterForGeneratedObjects,
+		const FOnAssemblyComplete& OnComplete) const override;
+
+	virtual bool AreSlotSelectionsAllowed(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
+		TArrayView<const FMetaHumanPipelineSlotSelection> SlotSelections,
+		FText& OutDisallowedReason) const override;
+
+	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override
+	{
+		return Specification;
+	}
+
+	virtual const UMetaHumanItemPipeline* GetFallbackItemPipelineForAssetType(const TSoftClassPtr<UObject>& InAssetClass) const override;
+
+	virtual TSubclassOf<AActor> GetActorClass() const override;
+
+	UE_API static const FName HeadSlotName;
+	UE_API static const FName BodySlotName;
+	UE_API static const FName OutfitsSlotName;
+	UE_API static const FName HairSlotName;
+	UE_API static const FName EyebrowsSlotName;
+	UE_API static const FName EyelashesSlotName;
+	UE_API static const FName TopGarmentSlotName;
+	UE_API static const FName BottomGarmentSlotName;
+	UE_API static const FName ShoesSlotName;
+
+private:
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, NoClear, Instanced, Category = "Character", meta = (FullyExpand, AllowedClasses = "/Script/MetaHumanCrowdEditor.MetaHumanCrowdEditorPipeline"))
+	TObjectPtr<UMetaHumanCollectionEditorPipeline> EditorPipeline;
+#endif
+
+	/** The specification that this pipeline implements */
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterPipelineSpecification> Specification;
+
+	UPROPERTY(EditAnywhere, Category = "Character", meta = (MustImplement = "/Script/MetaHumanCharacterPalette.MetaHumanCharacterActorInterface"))
+	TSubclassOf<AActor> ActorClass;
+};
+
+#undef UE_API
