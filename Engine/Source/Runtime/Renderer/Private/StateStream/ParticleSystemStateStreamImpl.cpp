@@ -292,8 +292,7 @@ TArrayView<FParticleEventKismetData> FParticleSystemObjectCascade::GetKismetEven
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FParticleSystemStateStreamCascade::FParticleSystemStateStreamCascade(FSceneInterface& InScene)
-:	Scene(InScene)
+FParticleSystemStateStreamCascade::FParticleSystemStateStreamCascade()
 {
 }
 
@@ -333,6 +332,7 @@ void FParticleSystemStateStreamCascade::Render_OnCreate(const FParticleSystemSta
 	//{
 	//	LocalBounds = Mesh->GetBounds();
 	//}	
+	FSceneInterface& Scene = *LaneUserData;
 
 	Object.PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
 	Object.PrimitiveSceneDesc.AttachmentRootPosition = Transform.GetLocation();
@@ -413,7 +413,7 @@ STATESTREAM_CREATOR_INSTANCE_WITH_FUNC(FParticleSystemStateStreamCascade, [](con
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FParticleSystemHandle FParticleSystemStateStreamImpl::Game_CreateInstance(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds)
+FParticleSystemHandle FParticleSystemStateStreamImpl::Game_CreateInstance(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, uint32 LaneId)
 {
 	if (Cast<UParticleSystem>(Ds.GetSystemAsset()))
 		return CascadeBackend->Game_CreateInstance(Ss, Ds);

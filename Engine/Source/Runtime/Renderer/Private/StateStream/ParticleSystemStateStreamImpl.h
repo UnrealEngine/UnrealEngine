@@ -106,7 +106,7 @@ inline constexpr uint32 ParticleSystemStateStreamCascadeId = 5;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FParticleSystemStateStreamSettingsCascade : TStateStreamSettings<IParticleSystemStateStream, FParticleSystemObjectCascade>
+struct FParticleSystemStateStreamSettingsCascade : TStateStreamSettings<IParticleSystemStateStream, FParticleSystemObjectCascade, FSceneInterface>
 {
 	enum { Id = ParticleSystemStateStreamCascadeId };
 	static inline constexpr const TCHAR* DebugName = TEXT("ParticleSystem(Cascade)");
@@ -117,7 +117,7 @@ struct FParticleSystemStateStreamSettingsCascade : TStateStreamSettings<IParticl
 class FParticleSystemStateStreamCascade final : public TStateStream<FParticleSystemStateStreamSettingsCascade>
 {
 public:
-	FParticleSystemStateStreamCascade(FSceneInterface& InScene);
+	FParticleSystemStateStreamCascade();
 private:
 	void SetTransformObject(FParticleSystemObjectCascade& Object, const FParticleSystemDynamicState& Ds);
 	UE_API virtual void Render_OnCreate(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, FParticleSystemObjectCascade*& UserData, bool IsDestroyedInSameFrame) override;
@@ -126,7 +126,6 @@ private:
 
 	virtual void Render_PostUpdate() override;
 
-	FSceneInterface& Scene;
 	TArray<FParticleSystemObjectCascade*> Objects;
 };
 
@@ -135,13 +134,14 @@ private:
 class FParticleSystemStateStreamImpl final : public IParticleSystemStateStream, public IStateStream
 {
 public:
-	FParticleSystemStateStreamImpl(FSceneInterface& InScene) {}
+	FParticleSystemStateStreamImpl() {}
 
-	virtual FParticleSystemHandle Game_CreateInstance(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds) override;
+	virtual FParticleSystemHandle Game_CreateInstance(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, uint32 LaneId = DefaultLaneId) override;
 	virtual void SetOtherBackend(IParticleSystemStateStream* Other) override;
 
-	virtual void Game_BeginTick() override {}
-	virtual void Game_EndTick(StateStreamTime AbsoluteTime) override {}
+	virtual void Game_BeginTick(uint32 LaneId) override {}
+	virtual void Game_EndTick(StateStreamTime AbsoluteTime, uint32 LaneId) override {}
+	virtual void Game_SetDefaultLane(uint32 LaneId) override {}
 	virtual void Game_Exit() override {}
 	virtual void* Game_GetVoidPointer() override { return this; }
 	virtual void Render_Update(StateStreamTime AbsoluteTime) override {}

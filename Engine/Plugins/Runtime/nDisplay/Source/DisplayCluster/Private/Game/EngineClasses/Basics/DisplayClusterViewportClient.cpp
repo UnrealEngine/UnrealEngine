@@ -755,6 +755,12 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 				Y += 20;
 			}
 
+			virtual void DrawText(uint32 InX, uint32 InY, const FStringView& Text, const FColor& Color) override
+			{
+				Canvas->SetDrawColor(Color);
+				Canvas->DrawText(GEngine->GetSmallFont(), Text, InX, InY);
+			}
+
 			uint32 Y = 200;
 			FViewport* Viewport;
 			UCanvas* Canvas;

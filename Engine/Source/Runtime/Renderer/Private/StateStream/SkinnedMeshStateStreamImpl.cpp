@@ -76,8 +76,7 @@ void FSkinnedMeshObject::OnTransformObjectDirty()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FSkinnedMeshStateStreamImpl::FSkinnedMeshStateStreamImpl(FSceneInterface& InScene)
-:	Scene(InScene)
+FSkinnedMeshStateStreamImpl::FSkinnedMeshStateStreamImpl()
 {
 }
 
@@ -109,6 +108,8 @@ void FSkinnedMeshStateStreamImpl::Render_OnCreate(const FSkinnedMeshStaticState&
 	{
 		return;
 	}
+
+	FSceneInterface& Scene = *LaneUserData;
 
 	FSkinnedMeshObject& Object = *new FSkinnedMeshObject();
 	Object.AddRef();
@@ -211,6 +212,8 @@ void FSkinnedMeshStateStreamImpl::Render_OnDestroy(const FSkinnedMeshStaticState
 void FSkinnedMeshStateStreamImpl::Render_PostUpdate()
 {
 	TStateStream<FSkinnedMeshStateStreamSettings>::Render_PostUpdate();
+
+	FSceneInterface& Scene = *LaneUserData;
 
 	// TODO: Get rid of this entirely.. no need to create these queues of stuff when it can be done directly render side
 	Scene.GetSkeletalMeshUpdater()->PushChangesToStream();

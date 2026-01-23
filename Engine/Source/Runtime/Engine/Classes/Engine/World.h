@@ -1580,6 +1580,7 @@ private:
 #if WITH_STATE_STREAM
 	/** Manager for all existing state streams */
 	IStateStreamManager* StateStreamManager = nullptr;
+	uint32 LaneId;
 #endif
 
 public:
@@ -1604,6 +1605,7 @@ public:
 
 	/** Get statestream manager */
 	IStateStreamManager* GetStateStreamManager() { return StateStreamManager; }
+	uint32 GetLaneId() { return LaneId; }
 
 #endif
 

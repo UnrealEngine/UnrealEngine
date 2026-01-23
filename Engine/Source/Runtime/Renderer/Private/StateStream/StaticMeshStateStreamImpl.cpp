@@ -29,8 +29,7 @@ void FStaticMeshObject::OnTransformObjectDirty()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FStaticMeshStateStreamImpl::FStaticMeshStateStreamImpl(FSceneInterface& InScene)
-:	Scene(InScene)
+FStaticMeshStateStreamImpl::FStaticMeshStateStreamImpl()
 {
 }
 
@@ -61,6 +60,8 @@ void FStaticMeshStateStreamImpl::Render_OnCreate(const FStaticMeshStaticState& S
 	{
 		return;
 	}
+
+	FSceneInterface& Scene = *LaneUserData;
 
 	FStaticMeshObject& Object = *new FStaticMeshObject();
 	Object.AddRef();

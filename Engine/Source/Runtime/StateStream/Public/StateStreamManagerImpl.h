@@ -9,44 +9,6 @@
 #define UE_API STATESTREAM_API
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// State stream debug elements to get information
-// about what remains to convert to state stream 
-
-class FStateStreamDebugElements
-{
-public:
-	// Add N debug elements given a type 
-	void AddDebugElements(const FString& ElementType, const uint32 NumElements)
-	{
-		if (uint32* ElementCount = DebugElementsCounts.Find(ElementType))
-		{
-			*ElementCount += NumElements;
-		}
-		else
-		{
-			DebugElementsCounts.Add(ElementType, NumElements);
-		}
-	}
-	
-	// Reset all the debug elements 
-	void ResetDebugElements()
-	{
-		DebugElementsCounts.Reset();
-	}
-	
-	// Draw the debug elements to the renderer 
-	void DrawDebugElements(const FString& DebubName, IStateStreamDebugRenderer& DebugRenderer) const;
-	
-	// Get the debug elements counts 
-	const TMap<FString,uint32>& GetDebugElements() const { return DebugElementsCounts; }
-
-private : 
-	
-	// Number of debug elements per type 
-	TMap<FString,uint32> DebugElementsCounts;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 // StateStreamManager implementation. 
 // This type should only be known render side.
 
@@ -54,12 +16,16 @@ class FStateStreamManagerImpl : public IStateStreamManager
 {
 public:
 	//~ Begin IStateStreamManager interface
-	UE_API virtual void Game_BeginTick() override;
-	UE_API virtual void Game_EndTick(double AbsoluteTime) override;
+	UE_API virtual uint32 Game_CreateLane();
+	UE_API virtual void Game_SetLaneUserData(uint32 LaneId, void* UserData);
+	UE_API virtual void Game_DestroyLane(uint32 LaneId);
+	UE_API virtual void Game_BeginTick(uint32 LaneId) override;
+	UE_API virtual void Game_EndTick(double AbsoluteTime, uint32 LaneId) override;
 	UE_API virtual void Game_Exit() override;
-	UE_API virtual bool Game_IsInTick() override;
+	UE_API virtual bool Game_IsInTick(uint32 LaneId) override;
+	UE_API virtual uint32 Game_SetDefaultLane(uint32 LaneId) override;
 	UE_API virtual void* Game_GetStreamPointer(uint32 Id) override;
-	UE_API virtual void Game_DebugRender(IStateStreamDebugRenderer& Renderer) override;
+	UE_API virtual void Game_DebugRender(IStateStreamDebugRenderer& Renderer, uint32 LaneId) override;
 	//~ End IStateStreamManager interface
 
 	// Register new state streams into manager.
@@ -84,12 +50,6 @@ public:
 	// Get state stream from id
 	UE_API IStateStream* Render_GetStream(uint32 Id);
 	
-	// Get the debug render commands 
-	UE_API static FStateStreamDebugElements& GetDebugRenderCommands();
-	
-	// Get the debug scene proxies 
-	UE_API FStateStreamDebugElements& GetDebugSceneProxies();
-	
 	UE_API virtual ~FStateStreamManagerImpl() override;
 	
 private:
@@ -107,7 +67,9 @@ private:
 	// List of state streams for each registered state stream id. 
 	// This will allow fast lookup to retrieve a state stream given an id
 	TArray<IStateStream*> StateStreamsLookup;
-	
+
+	uint32 ActiveDefaultLaneId = DefaultLaneId;
+
 	// Bool to check if we are currently in between the begin and the end tick
 	bool bIsInTick = false;
 	
@@ -119,12 +81,6 @@ private:
 
 	// Async task to perform the garbage collection
 	UE::Tasks::FTask GarbageCollectTask;
-	
-	// Render commands debug data to keep track of the remaining commands to be converted to state stream
-	static FStateStreamDebugElements DebugRenderCommands;
-	
-	// Scene proxies debug data to keep track of the remaining proxies to be converted to state stream
-	FStateStreamDebugElements DebugSceneProxies;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

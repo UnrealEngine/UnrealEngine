@@ -46,7 +46,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FSkinnedMeshStateStreamSettings : TStateStreamSettings<ISkinnedMeshStateStream, FSkinnedMeshObject>
+struct FSkinnedMeshStateStreamSettings : TStateStreamSettings<ISkinnedMeshStateStream, FSkinnedMeshObject, FSceneInterface>
 {
 	static inline constexpr bool SkipCreatingDeletes = true;
 };
@@ -57,7 +57,7 @@ struct FSkinnedMeshStateStreamSettings : TStateStreamSettings<ISkinnedMeshStateS
 class FSkinnedMeshStateStreamImpl : public TStateStream<FSkinnedMeshStateStreamSettings>
 {
 public:
-	FSkinnedMeshStateStreamImpl(FSceneInterface& InScene);
+	FSkinnedMeshStateStreamImpl();
 private:
 	void SetTransformObject(FSkinnedMeshObject& Object, const FSkinnedMeshDynamicState& Ds);
 
@@ -66,8 +66,6 @@ private:
 	UE_API virtual void Render_OnCreate(const FSkinnedMeshStaticState& Ss, const FSkinnedMeshDynamicState& Ds, FSkinnedMeshObject*& UserData, bool IsDestroyedInSameFrame) override;
 	UE_API virtual void Render_OnUpdate(const FSkinnedMeshStaticState& Ss, const FSkinnedMeshDynamicState& Ds, FSkinnedMeshObject*& UserData) override;
 	UE_API virtual void Render_OnDestroy(const FSkinnedMeshStaticState& Ss, const FSkinnedMeshDynamicState& Ds, FSkinnedMeshObject*& UserData) override;
-
-	FSceneInterface& Scene;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

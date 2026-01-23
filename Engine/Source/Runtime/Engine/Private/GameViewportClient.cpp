@@ -1991,11 +1991,17 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 				Y += 20;
 			}
 
+			virtual void DrawText(uint32 InX, uint32 InY, const FStringView& Text, const FColor& Color) override
+			{
+				Canvas->SetDrawColor(Color);
+				Canvas->DrawText(GEngine->GetSmallFont(), Text, InX, InY);
+			}
+
 			uint32 Y = 200;
 			FViewport* Viewport;
 			UCanvas* Canvas;
 		} StateStreamDebugRenderer(InViewport, DebugCanvasObject);
-		Manager->Game_DebugRender(StateStreamDebugRenderer);
+		Manager->Game_DebugRender(StateStreamDebugRenderer, 0);
 	}
 #endif
 

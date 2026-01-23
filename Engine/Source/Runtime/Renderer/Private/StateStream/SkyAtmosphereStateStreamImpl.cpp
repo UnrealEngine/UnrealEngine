@@ -7,19 +7,22 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FSkyAtmosphereStateStreamImpl::FSkyAtmosphereStateStreamImpl(FSceneInterface& InScene)
-:	Scene(InScene)
+FSkyAtmosphereStateStreamImpl::FSkyAtmosphereStateStreamImpl()
 {
 }
 
 void FSkyAtmosphereStateStreamImpl::Render_OnCreate(const FSkyAtmosphereStaticState& Ss, const FSkyAtmosphereDynamicState& Ds, FSkyAtmosphereSceneProxy*& UserData, bool IsDestroyedInSameFrame)
 {
+	FSceneInterface& Scene = *LaneUserData;
+
 	UserData = new FSkyAtmosphereSceneProxy(Ds);
 	Scene.AddSkyAtmosphere(UserData, Ds.GetBuilt());
 }
 
 void FSkyAtmosphereStateStreamImpl::Render_OnUpdate(const FSkyAtmosphereStaticState& Ss, const FSkyAtmosphereDynamicState& Ds, FSkyAtmosphereSceneProxy*& UserData)
 {
+	FSceneInterface& Scene = *LaneUserData;
+
 	// For some reason we need to recreate the entire sceneproxy every time
 #if 0
 	UserData->AtmosphereSetup = FAtmosphereSetup(Ds);
@@ -34,6 +37,7 @@ void FSkyAtmosphereStateStreamImpl::Render_OnUpdate(const FSkyAtmosphereStaticSt
 
 void FSkyAtmosphereStateStreamImpl::Render_OnDestroy(const FSkyAtmosphereStaticState& Ss, const FSkyAtmosphereDynamicState& Ds, FSkyAtmosphereSceneProxy*& UserData)
 {
+	FSceneInterface& Scene = *LaneUserData;
 	Scene.RemoveSkyAtmosphere(UserData);
 	delete UserData;
 	UserData = nullptr;

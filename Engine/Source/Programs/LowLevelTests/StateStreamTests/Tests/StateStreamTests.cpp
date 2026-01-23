@@ -84,7 +84,8 @@ TEST_CASE("StateStream::SingleInstance", "[StateStream]")
 	FMockStateStreamImpl MockStateStreamImpl;
 	FStateStreamManagerImpl ManagerImpl;
 	ManagerImpl.Render_Register(MockStateStreamImpl, false);
-
+	uint32 LaneId = ManagerImpl.Game_CreateLane();
+	ManagerImpl.Game_SetDefaultLane(LaneId);
 
 	// Game thread populating ticks
 	{
@@ -92,29 +93,29 @@ TEST_CASE("StateStream::SingleInstance", "[StateStream]")
 		IMockStateStream& Stream = Manager.Game_Get<IMockStateStream>();
 
 		// Tick 1, create an instance
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		FMockHandle Handle = Stream.Game_CreateInstance(FMockStaticState(), FMockDynamicState{0});
-		Manager.Game_EndTick(100);
+		Manager.Game_EndTick(100, LaneId);
 
 		// Tick 2, update the instance. Set Value to 100
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		Handle.Update(FMockDynamicState{100, true});
 		Handle.Update(FMockDynamicState{100});
-		Manager.Game_EndTick(200);
+		Manager.Game_EndTick(200, LaneId);
 
 		// Tick 3, update the instance again. Set Value to 200
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		Handle.Update(FMockDynamicState{200, false});
-		Manager.Game_EndTick(300);
+		Manager.Game_EndTick(300, LaneId);
 
 		// Tick 4, destroy the instance
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		Handle = {};
-		Manager.Game_EndTick(400);
+		Manager.Game_EndTick(400, LaneId);
 
 		// Tick 5, empty
-		Manager.Game_BeginTick();
-		Manager.Game_EndTick(500);
+		Manager.Game_BeginTick(LaneId);
+		Manager.Game_EndTick(500, LaneId);
 	}
 
 
@@ -279,30 +280,32 @@ TEST_CASE("StateStream::MultipleInstances", "[StateStream]")
 	FMockStateStreamImpl MockStateStreamImpl;
 	FStateStreamManagerImpl ManagerImpl;
 	ManagerImpl.Render_Register(MockStateStreamImpl, false);
+	uint32 LaneId = ManagerImpl.Game_CreateLane();
+	ManagerImpl.Game_SetDefaultLane(LaneId);
 
 	{
 		IStateStreamManager& Manager = ManagerImpl;
 		IMockStateStream& Stream = Manager.Game_Get<IMockStateStream>();
 
 		// Tick 1
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		FMockHandle Handle1 = Stream.Game_CreateInstance(FMockStaticState(), FMockDynamicState{0});
 		FMockHandle Handle2 = Stream.Game_CreateInstance(FMockStaticState(), FMockDynamicState{0});
-		Manager.Game_EndTick(100);
+		Manager.Game_EndTick(100, LaneId);
 
 		// Tick 2
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		Handle1 = {};
-		Manager.Game_EndTick(200);
+		Manager.Game_EndTick(200, LaneId);
 
 		// Tick 3
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		Handle2 = {};
-		Manager.Game_EndTick(300);
+		Manager.Game_EndTick(300, LaneId);
 
 		// Tick 4
-		Manager.Game_BeginTick();
-		Manager.Game_EndTick(400);
+		Manager.Game_BeginTick(LaneId);
+		Manager.Game_EndTick(400, LaneId);
 	}
 
 	FStateStreamManagerImpl& Manager = ManagerImpl;
@@ -338,30 +341,32 @@ TEST_CASE("StateStream::GarbageCollect", "[StateStream]")
 	FMockStateStreamImpl MockStateStreamImpl;
 	FStateStreamManagerImpl ManagerImpl;
 	ManagerImpl.Render_Register(MockStateStreamImpl, false);
+	uint32 LaneId = ManagerImpl.Game_CreateLane();
+	ManagerImpl.Game_SetDefaultLane(LaneId);
 
 	{
 		IStateStreamManager& Manager = ManagerImpl;
 		IMockStateStream& Stream = Manager.Game_Get<IMockStateStream>();
 
 		// Tick 1
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		FMockHandle Handle1 = Stream.Game_CreateInstance(FMockStaticState(), FMockDynamicState{0});
 		FMockHandle Handle2 = Stream.Game_CreateInstance(FMockStaticState(), FMockDynamicState{0});
-		Manager.Game_EndTick(100);
+		Manager.Game_EndTick(100, LaneId);
 		CHECK_EQUAL(MockStateStreamImpl.GetUsedInstancesCount(), 2);
-		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicstatesCount(), 2);
+		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicStatesCount(), 2);
 
 		// Tick 2
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		Handle1 = {};
 		Handle2 = {};
-		Manager.Game_EndTick(200);
+		Manager.Game_EndTick(200, LaneId);
 
 		// Tick 3
-		Manager.Game_BeginTick();
-		Manager.Game_EndTick(300);
+		Manager.Game_BeginTick(LaneId);
+		Manager.Game_EndTick(300, LaneId);
 		CHECK_EQUAL(MockStateStreamImpl.GetUsedInstancesCount(), 2);
-		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicstatesCount(), 2);
+		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicStatesCount(), 2);
 	}
 
 	FStateStreamManagerImpl& Manager = ManagerImpl;
@@ -369,15 +374,15 @@ TEST_CASE("StateStream::GarbageCollect", "[StateStream]")
 	{
 		Manager.Render_Update(10);
 		Manager.Render_GarbageCollect();
-		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicstatesCount(), 2);
+		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicStatesCount(), 2);
 
 		Manager.Render_Update(100);
 		Manager.Render_GarbageCollect();
-		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicstatesCount(), 2);
+		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicStatesCount(), 2);
 
 		Manager.Render_Update(110);
 		Manager.Render_GarbageCollect();
-		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicstatesCount(), 2);
+		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicStatesCount(), 2);
 
 		Manager.Render_Update(200);
 		Manager.Render_GarbageCollect();
@@ -385,12 +390,12 @@ TEST_CASE("StateStream::GarbageCollect", "[StateStream]")
 		Manager.Render_Update(210);
 		Manager.Render_GarbageCollect();
 		CHECK_EQUAL(Stream.GetUsedInstancesCount(), 2);
-		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicstatesCount(), 2);
+		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicStatesCount(), 2);
 
 		Manager.Render_Update(300);
 		Manager.Render_GarbageCollect();
 		CHECK_EQUAL(Stream.GetUsedInstancesCount(), 0);
-		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicstatesCount(), 0);
+		CHECK_EQUAL(MockStateStreamImpl.GetUsedDynamicStatesCount(), 0);
 	}
 }
 
@@ -398,10 +403,10 @@ TEST_CASE("StateStream::InternalDependencies", "[StateStream]")
 {
 	FTransformStateStreamImpl TransformStreamImpl;
 
-
 	FStateStreamManagerImpl ManagerImpl;
 	ManagerImpl.Render_Register(TransformStreamImpl, false);
-
+	uint32 LaneId = ManagerImpl.Game_CreateLane();
+	ManagerImpl.Game_SetDefaultLane(LaneId);
 
 	{
 		IStateStreamManager& Manager = ManagerImpl;
@@ -410,29 +415,29 @@ TEST_CASE("StateStream::InternalDependencies", "[StateStream]")
 		FTransformHandle TransformHandle;
 
 		// Tick 1
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		{
 			FTransformDynamicState Ds;
 			Ds.SetParent(TransformStream.Game_CreateInstance(FTransformStaticState(), FTransformDynamicState{}));
 			TransformHandle = TransformStream.Game_CreateInstance(FTransformStaticState(), Ds);
 		}
-		Manager.Game_EndTick(100);
+		Manager.Game_EndTick(100, LaneId);
 		CHECK_EQUAL(TransformStreamImpl.GetUsedInstancesCount(), 2);
-		CHECK_EQUAL(TransformStreamImpl.GetUsedDynamicstatesCount(), 2);
+		CHECK_EQUAL(TransformStreamImpl.GetUsedDynamicStatesCount(), 2);
 
 		// Tick 2
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		{
 			FTransformDynamicState Ds;
 			Ds.SetParent(TransformStream.Game_CreateInstance(FTransformStaticState(), FTransformDynamicState{}));
 			TransformHandle.Update(Ds);
 		}
-		Manager.Game_EndTick(200);
+		Manager.Game_EndTick(200, LaneId);
 
 		// Tick 3
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		TransformHandle = {};
-		Manager.Game_EndTick(300);
+		Manager.Game_EndTick(300, LaneId);
 
 		Manager.Game_Exit();
 	}
@@ -469,6 +474,9 @@ TEST_CASE("StateStream::ExternalDependencies", "[StateStream]")
 	ManagerImpl.Render_Register(TransformStreamImpl, false);
 	ManagerImpl.Render_Register(MockStreamImpl, false);
 
+	uint32 LaneId = ManagerImpl.Game_CreateLane();
+	ManagerImpl.Game_SetDefaultLane(LaneId);
+
 
 	{
 		IStateStreamManager& Manager = ManagerImpl;
@@ -478,31 +486,31 @@ TEST_CASE("StateStream::ExternalDependencies", "[StateStream]")
 		FMockHandle MockHandle;
 
 		// Tick 1
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		{
 			FMockDynamicState Ds;
 			Ds.SetTransform(TransformStream.Game_CreateInstance(FTransformStaticState(), FTransformDynamicState{}));
 			MockHandle = MockStream.Game_CreateInstance(FMockStaticState(), Ds);
 		}
-		Manager.Game_EndTick(100);
+		Manager.Game_EndTick(100, LaneId);
 		CHECK_EQUAL(TransformStreamImpl.GetUsedInstancesCount(), 1);
-		CHECK_EQUAL(TransformStreamImpl.GetUsedDynamicstatesCount(), 1);
+		CHECK_EQUAL(TransformStreamImpl.GetUsedDynamicStatesCount(), 1);
 		CHECK_EQUAL(MockStreamImpl.GetUsedInstancesCount(), 1);
-		CHECK_EQUAL(MockStreamImpl.GetUsedDynamicstatesCount(), 1);
+		CHECK_EQUAL(MockStreamImpl.GetUsedDynamicStatesCount(), 1);
 
 		// Tick 2
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		{
 			FMockDynamicState Ds;
 			Ds.SetTransform(TransformStream.Game_CreateInstance(FTransformStaticState(), FTransformDynamicState{}));
 			MockHandle.Update(Ds);
 		}
-		Manager.Game_EndTick(200);
+		Manager.Game_EndTick(200, LaneId);
 
 		// Tick 3
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		MockHandle = {};
-		Manager.Game_EndTick(300);
+		Manager.Game_EndTick(300, LaneId);
 
 		Manager.Game_Exit();
 	}
@@ -539,26 +547,29 @@ TEST_CASE("StateStream::Interpolation", "[StateStream]")
 	FStateStreamManagerImpl ManagerImpl;
 	ManagerImpl.Render_Register(TransformStreamImpl, false);
 
+	uint32 LaneId = ManagerImpl.Game_CreateLane();
+	ManagerImpl.Game_SetDefaultLane(LaneId);
+
 	{
 		IStateStreamManager& Manager = ManagerImpl;
 		ITransformStateStream& Stream = Manager.Game_Get<ITransformStateStream>();
 
 		// Tick 1
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		FTransformHandle Handle = Stream.Game_CreateInstance(FTransformStaticState(), FTransformDynamicState());
-		Manager.Game_EndTick(0);
+		Manager.Game_EndTick(0, LaneId);
 
 		// Tick 2
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		FTransformDynamicState newState;
 		newState.SetLocalTransform(FTransform(FQuat::Identity, FVector(100, 100, 100)));
 		Handle.Update(newState);
-		Manager.Game_EndTick(100);
+		Manager.Game_EndTick(100, LaneId);
 
 		// Tick 3
-		Manager.Game_BeginTick();
+		Manager.Game_BeginTick(LaneId);
 		Handle = {};
-		Manager.Game_EndTick(200);
+		Manager.Game_EndTick(200, LaneId);
 	}
 
 	FStateStreamManagerImpl& Manager = ManagerImpl;

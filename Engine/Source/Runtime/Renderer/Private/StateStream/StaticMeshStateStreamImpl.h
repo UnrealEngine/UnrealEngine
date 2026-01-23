@@ -34,7 +34,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FStaticMeshStateStreamSettings : TStateStreamSettings<IStaticMeshStateStream, FStaticMeshObject>
+struct FStaticMeshStateStreamSettings : TStateStreamSettings<IStaticMeshStateStream, FStaticMeshObject, FSceneInterface>
 {
 	static inline constexpr bool SkipCreatingDeletes = true;
 };
@@ -44,14 +44,12 @@ struct FStaticMeshStateStreamSettings : TStateStreamSettings<IStaticMeshStateStr
 class FStaticMeshStateStreamImpl : public TStateStream<FStaticMeshStateStreamSettings>
 {
 public:
-	FStaticMeshStateStreamImpl(FSceneInterface& InScene);
+	FStaticMeshStateStreamImpl();
 private:
 	void SetTransformObject(FStaticMeshObject& Object, const FStaticMeshDynamicState& Ds);
 	UE_API virtual void Render_OnCreate(const FStaticMeshStaticState& Ss, const FStaticMeshDynamicState& Ds, FStaticMeshObject*& UserData, bool IsDestroyedInSameFrame) override;
 	UE_API virtual void Render_OnUpdate(const FStaticMeshStaticState& Ss, const FStaticMeshDynamicState& Ds, FStaticMeshObject*& UserData) override;
 	UE_API virtual void Render_OnDestroy(const FStaticMeshStaticState& Ss, const FStaticMeshDynamicState& Ds, FStaticMeshObject*& UserData) override;
-
-	FSceneInterface& Scene;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

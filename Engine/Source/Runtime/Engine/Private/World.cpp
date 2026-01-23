@@ -1585,6 +1585,10 @@ void UWorld::FinishDestroy()
 
 		ReleasePhysicsScene();
 
+#if WITH_STATE_STREAM
+		StateStreamManager->Game_DestroyLane(LaneId);
+#endif
+
 		if (Scene)
 		{
 			Scene->Release();
@@ -1600,7 +1604,6 @@ void UWorld::FinishDestroy()
 #if WITH_STATE_STREAM
 	if (StateStreamManager)
 	{
-		GetRendererModule().FreeStateStream(StateStreamManager);
 		StateStreamManager = nullptr;
 	}
 #endif
@@ -2442,8 +2445,10 @@ void UWorld::InitWorld(const InitializationValues IVS)
 	}
 
 #if WITH_STATE_STREAM
-	StateStreamManager = GetRendererModule().AllocateStateStream(this);
-	StateStreamManager->Game_BeginTick();
+	StateStreamManager = GetRendererModule().GetStateStreamManager();
+	LaneId = StateStreamManager->Game_CreateLane();
+	StateStreamManager->Game_SetLaneUserData(LaneId, Scene);
+	StateStreamManager->Game_BeginTick(LaneId);
 #endif
 
 	// Prepare AI systems
@@ -5914,6 +5919,11 @@ void UWorld::InitializeActorsForPlay(const FURL& InURL, bool bResetTime, FRegist
 	SCOPED_BOOT_TIMING("UWorld::InitializeActorsForPlay");
 	double StartTime = FPlatformTime::Seconds();
 
+
+#if WITH_STATE_STREAM
+	FStateStreamLaneScope LaneScope(StateStreamManager, LaneId);
+#endif
+
 	// Don't reset time for seamless world transitions.
 	if (bResetTime)
 	{
@@ -6320,7 +6330,7 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 #if WITH_STATE_STREAM
 	if (StateStreamManager)
 	{
-		StateStreamManager->Game_EndTick(RealTimeSeconds);
+		StateStreamManager->Game_EndTick(RealTimeSeconds, LaneId);
 	}
 #endif
 
@@ -10102,6 +10112,10 @@ void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcas
 
 		IRendererModule& RendererModule = GetRendererModule();
 		RendererModule.AllocateScene(this, bRequiresHitProxies, bCreateFXSystem, InFeatureLevel);
+		
+#if WITH_STATE_STREAM
+		StateStreamManager->Game_SetLaneUserData(LaneId, Scene);
+#endif
 
 		for (ULevel* Level : Levels)
 		{

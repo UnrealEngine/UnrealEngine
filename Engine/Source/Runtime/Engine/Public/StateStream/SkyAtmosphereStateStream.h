@@ -132,5 +132,5 @@ class ISkyAtmosphereStateStream
 {
 public:
 	DECLARE_STATESTREAM(SkyAtmosphere)
-	virtual FSkyAtmosphereHandle Game_CreateInstance(const FSkyAtmosphereStaticState& Ss, const FSkyAtmosphereDynamicState& Ds) = 0;
+	virtual FSkyAtmosphereHandle Game_CreateInstance(const FSkyAtmosphereStaticState& Ss, const FSkyAtmosphereDynamicState& Ds, uint32 LaneId = DefaultLaneId) = 0;
 };

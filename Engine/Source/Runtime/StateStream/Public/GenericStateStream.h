@@ -28,11 +28,12 @@ DECLARE_STATS_GROUP(TEXT("StateStream"), STATGROUP_StateStream, STATCAT_Advanced
 // Settings struct - Can be inherited to set settings on state stream. It mainly contains all the data types used 
 // by state stream (static state / dynamic state / handle type / interface type) + id and debug name
 
-template<typename TInterfaceType, typename TUserDataType = void>
+template<typename TInterfaceType, typename TInstanceUserDataType = void, typename TLaneUserDataType = void>
 struct TStateStreamSettings
 {
 	using InterfaceType = TInterfaceType;
-	using UserDataType = TUserDataType;
+	using InstanceUserDataType = TInstanceUserDataType;
+	using LaneUserDataType = TLaneUserDataType;
 	enum { Id = InterfaceType::Id };
 	static inline constexpr const TCHAR* DebugName = InterfaceType::Handle::DebugName;
 	static inline constexpr bool SkipCreatingDeletes = false;
@@ -52,11 +53,12 @@ public:
 	using FHandle = typename InterfaceType::Handle;
 	using FStaticState = typename InterfaceType::StaticState;
 	using FDynamicState = typename InterfaceType::DynamicState;
-	using FUserDataType = typename Settings::UserDataType;
+	using FInstanceUserDataType = typename Settings::InstanceUserDataType;
+	using FLaneUserDataType = typename Settings::LaneUserDataType;
 	enum { Id = Settings::Id };
 
 	//~ Begin InterfaceType interface
-	virtual FHandle Game_CreateInstance(const FStaticState& Ss, const FDynamicState& Ds) override final;
+	virtual FHandle Game_CreateInstance(const FStaticState& Ss, const FDynamicState& Ds, uint32 LaneId = DefaultLaneId) override final;
 	//~ End InterfaceType interface
 
 	//~ Begin IStateStreamHandleOwner interface (used by state stream handles on game side)
@@ -68,8 +70,12 @@ public:
 	//~ End IStateStreamHandleOwner interface
 	
 	//~ Begin IStateStream interface (used by StateStreamManagerImpl)
-	virtual void Game_BeginTick() override;
-	virtual void Game_EndTick(StateStreamTime AbsoluteTime) override;
+	virtual void Game_CreateLane() override {}
+	virtual void Game_SetLaneUserData(uint32 LaneId, void* UserData) override { LaneUserData = (FLaneUserDataType*)UserData; }
+	virtual void Game_DestroyLane(uint32 LaneId) override {}
+	virtual void Game_BeginTick(uint32 LaneId) override;
+	virtual void Game_EndTick(StateStreamTime AbsoluteTime, uint32 LaneId) override;
+	virtual void Game_SetDefaultLane(uint32 LaneId) override;
 	virtual void Game_Exit() override;
 	virtual void* Game_GetVoidPointer() override;
 	virtual void Game_DebugRender(IStateStreamDebugRenderer& Renderer) override;
@@ -83,20 +89,20 @@ public:
 	//~ End IStateStream interface
 
 	// Get the instance user data on the render side
-	FUserDataType*& Render_GetUserData(const FHandle& Handle);
+	FInstanceUserDataType*& Render_GetUserData(const FHandle& Handle);
 	
 	// Get the instance interpolated dynamic state on the render side
 	const FDynamicState& Render_GetDynamicState(const FHandle& Handle);
 	
 	// Specialize to do custom things when state has been created / updated or destroyed
-	virtual void Render_OnCreate(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData, bool IsDestroyedInSameFrame) {}
-	virtual void Render_OnUpdate(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData) {}
-	virtual void Render_OnDestroy(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData) {}
+	virtual void Render_OnCreate(const FStaticState& Ss, const FDynamicState& Ds, FInstanceUserDataType*& UserData, bool IsDestroyedInSameFrame) {}
+	virtual void Render_OnUpdate(const FStaticState& Ss, const FDynamicState& Ds, FInstanceUserDataType*& UserData) {}
+	virtual void Render_OnDestroy(const FStaticState& Ss, const FDynamicState& Ds, FInstanceUserDataType*& UserData) {}
 
 	// ... or use template specialization to avoid virtual calls
-	void Render_OnCreateInline(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData, bool IsDestroyedInSameFrame) { Render_OnCreate(Ss, Ds, UserData, IsDestroyedInSameFrame); }
-	void Render_OnUpdateInline(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData) { Render_OnUpdate(Ss, Ds, UserData); }
-	void Render_OnDestroyInline(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData) { Render_OnDestroy(Ss, Ds, UserData); }
+	void Render_OnCreateInline(const FStaticState& Ss, const FDynamicState& Ds, FInstanceUserDataType*& UserData, bool IsDestroyedInSameFrame) { Render_OnCreate(Ss, Ds, UserData, IsDestroyedInSameFrame); }
+	void Render_OnUpdateInline(const FStaticState& Ss, const FDynamicState& Ds, FInstanceUserDataType*& UserData) { Render_OnUpdate(Ss, Ds, UserData); }
+	void Render_OnDestroyInline(const FStaticState& Ss, const FDynamicState& Ds, FInstanceUserDataType*& UserData) { Render_OnDestroy(Ss, Ds, UserData); }
 	
 	// Get the used instance counts within the streams
 	uint32 GetUsedInstancesCount() const { return Instances.GetUsedCount(); }
@@ -119,7 +125,7 @@ protected:
 		uint32 CreateTick = 0;
 		uint32 DeleteTick = ~0u;
 		TOptional<FDynamicState> RendDynamicState;
-		FUserDataType* UserData = nullptr;
+		FInstanceUserDataType* UserData = nullptr;
 	};
 	
 	// Tick produced by game side.
@@ -146,6 +152,10 @@ protected:
 	// Make the state internal in case it has been released by its owner
 	template<typename T>
 	void MakeInternal(T& State);
+
+	uint32 ActiveDefaultLaneId = DefaultLaneId;
+
+	FLaneUserDataType* LaneUserData = nullptr;
 
 	// Lock in order to write into the current tick
 	FRWLock CurrentTickLock;
@@ -190,8 +200,14 @@ protected:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<typename Settings>
-typename TStateStream<Settings>::FHandle TStateStream<Settings>::Game_CreateInstance(const FStaticState& Ss, const FDynamicState& Ds)
+typename TStateStream<Settings>::FHandle TStateStream<Settings>::Game_CreateInstance(const FStaticState& Ss, const FDynamicState& Ds, uint32 LaneId)
 {
+	if (LaneId == DefaultLaneId)
+	{
+		check(ActiveDefaultLaneId != DefaultLaneId);
+		LaneId = ActiveDefaultLaneId;
+	}
+
 	check(CurrentTick);
 
 	// We usually have several dynamic states stored for each instance
@@ -348,7 +364,7 @@ void* TStateStream<Settings>::Render_GetUserData(uint32 HandleId)
 }
 
 template<typename Settings>
-void TStateStream<Settings>::Game_BeginTick()
+void TStateStream<Settings>::Game_BeginTick(uint32 LaneId)
 {
 	check(!CurrentTick);
 	
@@ -365,7 +381,7 @@ void TStateStream<Settings>::Game_BeginTick()
 }
 
 template<typename Settings>
-void TStateStream<Settings>::Game_EndTick(StateStreamTime AbsoluteTime)
+void TStateStream<Settings>::Game_EndTick(StateStreamTime AbsoluteTime, uint32 LaneId)
 {
 	check(CurrentTick);
 
@@ -385,6 +401,12 @@ void TStateStream<Settings>::Game_EndTick(StateStreamTime AbsoluteTime)
 	// is getting updated
 	NewestAvailableTick = CurrentTick;
 	CurrentTick = nullptr;
+}
+
+template<typename Settings>
+void TStateStream<Settings>::Game_SetDefaultLane(uint32 LaneId)
+{
+	ActiveDefaultLaneId = LaneId;
 }
 
 template<typename Settings>
@@ -673,7 +695,7 @@ void TStateStream<Settings>::Game_DebugRender(IStateStreamDebugRenderer& Rendere
 }
 
 template<typename Settings>
-typename TStateStream<Settings>::FUserDataType*& TStateStream<Settings>::Render_GetUserData(const FHandle& Handle)
+typename TStateStream<Settings>::FInstanceUserDataType*& TStateStream<Settings>::Render_GetUserData(const FHandle& Handle)
 {
 	uint32 Id = Handle.GetId();
 	check(Id);

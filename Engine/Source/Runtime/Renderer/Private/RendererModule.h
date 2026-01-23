@@ -20,6 +20,7 @@ class FSceneViewFamily;
 class FSceneViewStateInterface;
 class FViewInfo;
 class FSceneUniformBuffer;
+class FStateStreamManagerImpl;
 struct FMeshBatch;
 struct FSynthBenchmarkResults;
 struct FSceneTextures;
@@ -157,8 +158,8 @@ public:
 	virtual void AddMeshBatchToGPUScene(FGPUScenePrimitiveCollector* Collector, FMeshBatch& MeshBatch) override;
 
 #if WITH_STATE_STREAM
-	virtual IStateStreamManager* AllocateStateStream(UWorld* World) override;
-	virtual void FreeStateStream(IStateStreamManager* Manager) override;
+	virtual IStateStreamManager* GetStateStreamManager() override;
+	virtual void DebugLogRenderProxies(FName Type, uint32 Num) override;
 #endif
 
 	virtual TUniquePtr<ISceneRenderBuilder> CreateSceneRenderBuilder(FSceneInterface* Scene) override;
@@ -169,6 +170,11 @@ private:
 	FOnPostOpaqueRender OverlayRenderDelegate;
 	FOnResolvedSceneColor PostResolvedSceneColorCallbacks;
 	FDelegateHandle StopRenderingThreadDelegate;
+
+#if WITH_STATE_STREAM
+	class FRendererStateStreamManager;
+	FRendererStateStreamManager* StateStreamManager = nullptr;
+#endif
 };
 
 extern ICustomCulling* GCustomCullingImpl;

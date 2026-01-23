@@ -12,7 +12,7 @@ class FSkyAtmosphereSceneProxy;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FSkyAtmosphereStateStreamSettings : TStateStreamSettings<ISkyAtmosphereStateStream, FSkyAtmosphereSceneProxy>
+struct FSkyAtmosphereStateStreamSettings : TStateStreamSettings<ISkyAtmosphereStateStream, FSkyAtmosphereSceneProxy, FSceneInterface>
 {
 	static inline constexpr bool SkipCreatingDeletes = true;
 };
@@ -22,13 +22,11 @@ struct FSkyAtmosphereStateStreamSettings : TStateStreamSettings<ISkyAtmosphereSt
 class FSkyAtmosphereStateStreamImpl : public TStateStream<FSkyAtmosphereStateStreamSettings>
 {
 public:
-	FSkyAtmosphereStateStreamImpl(FSceneInterface& InScene);
+	FSkyAtmosphereStateStreamImpl();
 private:
 	UE_API virtual void Render_OnCreate(const FSkyAtmosphereStaticState& Ss, const FSkyAtmosphereDynamicState& Ds, FSkyAtmosphereSceneProxy*& UserData, bool IsDestroyedInSameFrame) override;
 	UE_API virtual void Render_OnUpdate(const FSkyAtmosphereStaticState& Ss, const FSkyAtmosphereDynamicState& Ds, FSkyAtmosphereSceneProxy*& UserData) override;
 	UE_API virtual void Render_OnDestroy(const FSkyAtmosphereStaticState& Ss, const FSkyAtmosphereDynamicState& Ds, FSkyAtmosphereSceneProxy*& UserData) override;
-
-	FSceneInterface& Scene;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

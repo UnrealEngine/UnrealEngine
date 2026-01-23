@@ -709,8 +709,8 @@ public:
 	virtual void RemoveScene(FSceneInterface* Scene) = 0;
 
 #if WITH_STATE_STREAM
-	virtual IStateStreamManager* AllocateStateStream(UWorld* World) = 0;
-	virtual void FreeStateStream(IStateStreamManager* Manager) = 0;
+	virtual IStateStreamManager* GetStateStreamManager() = 0;
+	virtual void DebugLogRenderProxies(FName Type, uint32 Num) = 0;
 #endif
 
 	/**

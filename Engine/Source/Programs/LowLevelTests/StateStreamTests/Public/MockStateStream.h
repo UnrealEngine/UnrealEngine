@@ -61,5 +61,5 @@ class IMockStateStream
 {
 public:
 	DECLARE_STATESTREAM(Mock)
-	virtual Handle Game_CreateInstance(const FMockStaticState& Ss, const FMockDynamicState& Ds) = 0;
+	virtual Handle Game_CreateInstance(const FMockStaticState& Ss, const FMockDynamicState& Ds, uint32 LaneId = DefaultLaneId) = 0;
 };

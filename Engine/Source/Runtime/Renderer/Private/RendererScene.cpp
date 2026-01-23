@@ -1372,13 +1372,9 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 #if WITH_STATE_STREAM
 	if (IsInGameThread() || IsInParallelGameThread())
 	{
-		if (FStateStreamManagerImpl* StateStreamManager = static_cast<FStateStreamManagerImpl*>(World->GetStateStreamManager()))
+		if (UObject* PrimitiveObject = ToUObject(InPrimitives.Last()))
 		{
-			if (UObject* PrimitiveObject = ToUObject(InPrimitives.Last()))
-			{
-				const FString ObjectType = PrimitiveObject->GetClass()->GetFName().ToString();
-				StateStreamManager->GetDebugSceneProxies().AddDebugElements(ObjectType, InPrimitives.Num());
-			}
+			GetRendererModule().DebugLogRenderProxies(PrimitiveObject->GetClass()->GetFName(), InPrimitives.Num());
 		}
 	}
 #endif
@@ -4371,8 +4367,8 @@ void FScene::Release()
 		ENQUEUE_RENDER_COMMAND(FReleaseStateStream)(
 			[Scene, StateStreamManager](FRHICommandListImmediate& RHICmdList)
 			{
-				StateStreamManager->Render_Exit();
-				GetRendererModule().FreeStateStream(StateStreamManager);
+				//StateStreamManager->Render_Exit();
+				//GetRendererModule().FreeStateStream(StateStreamManager);
 				if (FSkeletalMeshUpdater* Smu = Scene->SkeletalMeshUpdater)
 				{
 					Smu->Shutdown();
@@ -7002,23 +6998,6 @@ void FRendererModule::RemoveScene(FSceneInterface* Scene)
 	check(IsInGameThread());
 	AllocatedScenes.Remove(Scene);
 }
-
-#if WITH_STATE_STREAM
-IStateStreamManager* FRendererModule::AllocateStateStream(UWorld* World)
-{
-	FSceneInterface* Scene = World->Scene;
-	FStateStreamManagerImpl* Manager = new FStateStreamManagerImpl();
-	FStateStreamCreator::RegisterStateStreams(FStateStreamRegisterContext{*Manager, Scene});
-	return Manager;
-}
-
-void FRendererModule::FreeStateStream(IStateStreamManager* Manager)
-{
-	FStateStreamManagerImpl* ManagerImpl = static_cast<FStateStreamManagerImpl*>(Manager);
-	FStateStreamCreator::UnregisterStateStreams(FStateStreamUnregisterContext{*ManagerImpl});
-	delete ManagerImpl;
-}
-#endif
 
 void FRendererModule::UpdateStaticDrawLists()
 {

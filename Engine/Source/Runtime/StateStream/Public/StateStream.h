@@ -13,12 +13,19 @@ class IStateStreamDebugRenderer;
 class IStateStream
 {
 public:
+	virtual void Game_CreateLane() {}
+	virtual void Game_SetLaneUserData(uint32 LaneId, void* UserData) {}
+	virtual void Game_DestroyLane(uint32 LaneId) {}
+
 	// Create current tick data that will be update later on 
-	virtual void Game_BeginTick() = 0;
+	virtual void Game_BeginTick(uint32 LaneId) = 0;
 	
 	// Make the current tick available to the renderer (update oldest/newest ticks) and then reset it 
-	virtual void Game_EndTick(StateStreamTime AbsoluteTime) = 0;
-	
+	virtual void Game_EndTick(StateStreamTime AbsoluteTime, uint32 LaneId) = 0;
+
+	// Set the lane that will be used if provided lane is DefaultLaneId
+	virtual void Game_SetDefaultLane(uint32 LaneId) = 0;
+
 	// Release all the instance/ticks/dynamic states stored within that stream
 	virtual void Game_Exit() = 0;
 	

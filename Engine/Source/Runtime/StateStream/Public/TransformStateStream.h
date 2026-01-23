@@ -65,7 +65,7 @@ class ITransformStateStream
 {
 public:
 	DECLARE_STATESTREAM(Transform)
-	virtual FTransformHandle Game_CreateInstance(const FTransformStaticState& Ss, const FTransformDynamicState& Ds) = 0;
+	virtual FTransformHandle Game_CreateInstance(const FTransformStaticState& Ss, const FTransformDynamicState& Ds, uint32 LaneId = DefaultLaneId) = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

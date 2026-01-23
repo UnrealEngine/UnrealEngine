@@ -13,6 +13,7 @@ class IStateStreamDebugRenderer
 public:
 	// Interface to draw text with a given color for debug purposes
 	virtual void DrawText(const FStringView& Text, const FColor& Color) = 0;
+	virtual void DrawText(uint32 X, uint32 Y, const FStringView& Text, const FColor& Color) = 0;
 	virtual ~IStateStreamDebugRenderer() {}
 };
 

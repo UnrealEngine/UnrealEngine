@@ -109,7 +109,7 @@ class IExponentialHeightFogStateStream
 {
 public:
 	DECLARE_STATESTREAM(ExponentialHeightFog)
-	virtual FExponentialHeightFogHandle Game_CreateInstance(const FExponentialHeightFogStaticState& Ss, const FExponentialHeightFogDynamicState& Ds) = 0;
+	virtual FExponentialHeightFogHandle Game_CreateInstance(const FExponentialHeightFogStaticState& Ss, const FExponentialHeightFogDynamicState& Ds, uint32 LaneId = DefaultLaneId) = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
