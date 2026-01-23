@@ -588,7 +588,6 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 			
 			SyncScope.AddTickRecord(TickRecord);
 
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 #if WITH_EDITORONLY_DATA
 			PreviewBasePose = BlendSpace->PreviewBasePose;
 #endif
@@ -599,8 +598,6 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 			TickRecord.DeltaTimeRecord = &(Proxy->DeltaTimeRecord);
 			
 			SyncScope.AddTickRecord(TickRecord);
-
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 
 			// if it's not looping, just set play to be false when reached to end
 			if (!Proxy->bLooping)
@@ -619,8 +616,6 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 			
 			SyncScope.AddTickRecord(TickRecord);
 
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
-
 			// if it's not looping, just set play to be false when reached to end
 			if (!Proxy->bLooping)
 			{
@@ -637,8 +632,6 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 			TickRecord.DeltaTimeRecord = &(Proxy->DeltaTimeRecord);
 			
 			SyncScope.AddTickRecord(TickRecord);
-
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 
 			// if it's not looping, just set play to be false when reached to end
 			if (!Proxy->bLooping)
@@ -679,8 +672,6 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 			TickRecord.DeltaTimeRecord = &(Proxy->DeltaTimeRecord);
 
 			SyncScope.AddTickRecord(TickRecord);
-
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 		}
 	}
 

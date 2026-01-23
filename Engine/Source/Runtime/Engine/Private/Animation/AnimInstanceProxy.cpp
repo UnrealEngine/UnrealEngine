@@ -1235,9 +1235,27 @@ void FAnimInstanceProxy::UpdateAnimation()
 	}
 
 	UpdateAnimation_WithRoot(Context, RootNode, NAME_AnimGraph);
-
+	
 	// Tick syncing
 	Sync.TickAssetPlayerInstances(*this, CurrentDeltaSeconds);
+	
+	// Now that we have updated our asset players we record their tick records from read buffer (meaning they have up-to-date info).
+#if ANIM_TRACE_ENABLED
+	{
+		for (const TTuple<FName, FAnimGroupInstance>& TickRecordGroup : Sync.GetSyncGroupMapRead())
+		{
+			for (const FAnimTickRecord& TickRecord : TickRecordGroup.Value.ActivePlayers)
+			{
+				TRACE_ANIM_TICK_RECORD(Context, TickRecord)
+			}
+		}
+	
+		for (const FAnimTickRecord& TickRecord : Sync.GetUngroupedActivePlayersRead())
+		{
+			TRACE_ANIM_TICK_RECORD(Context, TickRecord)
+		}
+	}
+#endif
 }
 
 void FAnimInstanceProxy::UpdateAnimation_WithRoot(const FAnimationUpdateContext& InContext, FAnimNode_Base* InRootNode, FName InLayerName)

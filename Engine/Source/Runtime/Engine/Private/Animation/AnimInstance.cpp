@@ -587,7 +587,6 @@ void UAnimInstance::UpdateMontageSyncGroup()
 
 #if ANIM_TRACE_ENABLED
 				FAnimationUpdateContext UpdateContext(&GetProxyOnGameThread<FAnimInstanceProxy>());
-				TRACE_ANIM_TICK_RECORD(UpdateContext, TickRecord);
 #endif
 			}
 			MontageInstance->bDidUseMarkerSyncThisTick = false;

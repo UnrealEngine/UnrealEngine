@@ -633,6 +633,59 @@ void FAnimationProvider::AppendTickRecord(uint64 InAnimInstanceId, double InProf
 	Session.UpdateDurationSeconds(InProfileTime);
 }
 
+void FAnimationProvider::AppendTickRecord(uint64 InAnimInstanceId, double InProfileTime, double InRecordingTime, uint64 InAssetId, int32 InNodeId, float InBlendWeight, float InPlaybackTime, float InRootMotionWeight, float InPlayRate, float InBlendSpacePositionX, float InBlendSpacePositionY, float InBlendSpaceFilteredPositionX, float InBlendSpaceFilteredPositionY, uint16 InFrameCounter, bool bInLooping, bool bInIsBlendSpace, uint32 InSyncGroupName, bool bInIsSyncGroupLeader, float InSyncLeaderScore, float TimeToPrevMarker, float TimeToNextMarker, int32 PrevMarkerIndex, int32 NextMarkerIndex)
+{
+	Session.WriteAccessCheck();
+
+	bHasAnyData = true;
+
+	TSharedPtr<FTickRecordTimelineStorage> TimelineStorage;
+	uint32* TimelineStorageIndexPtr = ObjectIdToTickRecordTimelineStorage.Find(InAnimInstanceId);
+	if(TimelineStorageIndexPtr != nullptr)
+	{
+		TimelineStorage = TickRecordTimelineStorage[*TimelineStorageIndexPtr];
+	}
+	else
+	{
+		ObjectIdToTickRecordTimelineStorage.Add(InAnimInstanceId, TickRecordTimelineStorage.Num());
+		TimelineStorage = TickRecordTimelineStorage.Add_GetRef(MakeShared<FTickRecordTimelineStorage>());
+		TimelineStorage->Timeline = MakeShared<TraceServices::TPointTimeline<FTickRecordMessage>>(Session.GetLinearAllocator());
+		TimelineStorage->Timeline->SetEnumerateOutsideRange(true);
+	}
+
+	check(TimelineStorage.IsValid());
+
+	TimelineStorage->AssetIdAndPlayers.Add(TTuple<uint64, int32>(InAssetId, InNodeId));
+
+	FTickRecordMessage Message;
+	Message.AnimInstanceId = InAnimInstanceId;
+	Message.AssetId = InAssetId;
+	Message.RecordingTime = InRecordingTime;
+	Message.NodeId = InNodeId;
+	Message.BlendWeight = InBlendWeight;
+	Message.PlaybackTime = InPlaybackTime;
+	Message.RootMotionWeight = InRootMotionWeight;
+	Message.PlayRate = InPlayRate;
+	Message.BlendSpacePositionX = InBlendSpacePositionX;
+	Message.BlendSpacePositionY = InBlendSpacePositionY;
+	Message.BlendSpaceFilteredPositionX = InBlendSpaceFilteredPositionX;
+	Message.BlendSpaceFilteredPositionY = InBlendSpaceFilteredPositionY;
+	Message.FrameCounter = InFrameCounter;
+	Message.bLooping = bInLooping;
+	Message.bIsBlendSpace = bInIsBlendSpace;
+	Message.bSyncGroupNameId = InSyncGroupName;
+	Message.bIsSyncGroupLeader = bInIsSyncGroupLeader;
+	Message.SyncLeaderScore = InSyncLeaderScore;
+	Message.PrevMarkerIndex = PrevMarkerIndex;
+	Message.NextMarkerIndex = NextMarkerIndex;
+	Message.TimeToNextMarker = TimeToNextMarker;
+	Message.TimeToPrevMarker = TimeToPrevMarker;
+	
+	TimelineStorage->Timeline->AppendEvent(InProfileTime, Message);
+
+	Session.UpdateDurationSeconds(InProfileTime);
+}
+
 void FAnimationProvider::AppendSkeletalMesh(uint64 InObjectId, uint64 SkeletonId, const TArrayView<const int32>& InParentIndices)
 {
 	Session.WriteAccessCheck();

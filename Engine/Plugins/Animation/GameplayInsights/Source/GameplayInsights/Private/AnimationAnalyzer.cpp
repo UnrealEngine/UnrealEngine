@@ -20,6 +20,7 @@ void FAnimationAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 
 	Builder.RouteEvent(RouteId_TickRecord, "Animation", "TickRecord");
 	Builder.RouteEvent(RouteId_TickRecord2, "Animation", "TickRecord2");
+	Builder.RouteEvent(RouteId_TickRecord3, "Animation", "TickRecord3");
 	Builder.RouteEvent(RouteId_SkeletalMesh, "Animation", "SkeletalMesh");
 	Builder.RouteEvent(RouteId_SkeletalMesh2, "Animation", "SkeletalMesh2");
 	Builder.RouteEvent(RouteId_SkeletalMesh3, "Animation", "SkeletalMesh3");
@@ -67,6 +68,35 @@ bool FAnimationAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 	const auto& EventData = Context.EventData;
 	switch (RouteId)
 	{
+	case RouteId_TickRecord3:
+	{
+		double RecordingTime = EventData.GetValue<double>("RecordingTime");
+		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+		uint64 AnimInstanceId = EventData.GetValue<uint64>("AnimInstanceId");
+		uint64 AssetId = EventData.GetValue<uint64>("AssetId");
+		int32 NodeId = EventData.GetValue<int32>("NodeId");
+		float BlendWeight = EventData.GetValue<float>("BlendWeight");
+		float PlaybackTime = EventData.GetValue<float>("PlaybackTime");
+		float RootMotionWeight = EventData.GetValue<float>("RootMotionWeight");
+		float PlayRate = EventData.GetValue<float>("PlayRate");
+		float BlendSpacePositionX = EventData.GetValue<float>("BlendSpacePositionX");
+		float BlendSpacePositionY = EventData.GetValue<float>("BlendSpacePositionY");
+		float BlendSpaceFilteredPositionX = EventData.GetValue<float>("BlendSpaceFilteredPositionX");
+		float BlendSpaceFilteredPositionY = EventData.GetValue<float>("BlendSpaceFilteredPositionY");
+		uint16 FrameCounter = EventData.GetValue<uint16>("FrameCounter");
+		bool bLooping = EventData.GetValue<bool>("Looping");
+		bool bIsBlendSpace = EventData.GetValue<bool>("IsBlendSpace");
+		uint32 SyncGroupNameId = EventData.GetValue<uint32>("SyncGroupNameId");
+		bool IsSyncGroupLeader = EventData.GetValue<bool>("IsSyncGroupLeader");
+		float SyncLeaderScore = EventData.GetValue<float>("SyncLeaderScore");
+		float TimeToPrevMarker = EventData.GetValue<float>("TimeToPrevMarker");
+		float TimeToNextMarker = EventData.GetValue<float>("TimeToNextMarker");
+		int32 PrevMarkerIndex = EventData.GetValue<int32>("PrevMarkerIndex");
+		int32 NextMarkerIndex = EventData.GetValue<int32>("NextMarkerIndex");
+			
+		AnimationProvider.AppendTickRecord(AnimInstanceId, Context.EventTime.AsSeconds(Cycle), RecordingTime, AssetId, NodeId, BlendWeight, PlaybackTime, RootMotionWeight, PlayRate, BlendSpacePositionX, BlendSpacePositionY, BlendSpaceFilteredPositionX, BlendSpaceFilteredPositionY, FrameCounter, bLooping, bIsBlendSpace, SyncGroupNameId, IsSyncGroupLeader, SyncLeaderScore, TimeToPrevMarker, TimeToNextMarker, PrevMarkerIndex, NextMarkerIndex);
+		break;
+	}
 	case RouteId_TickRecord2:
 	{
 		double RecordingTime = EventData.GetValue<double>("RecordingTime");

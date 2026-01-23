@@ -40,8 +40,6 @@ void FAnimNode_AssetPlayerBase::CreateTickRecordForNode(const FAnimationUpdateCo
 
 	// Add asset player to synchronizer
 	SyncScope.AddTickRecord(TickRecord, GetSyncParams(TickRecord.bRequestedInertialization), UE::Anim::FAnimSyncDebugInfo(Context));
-
-	TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 }
 
 float FAnimNode_AssetPlayerBase::GetAccumulatedTime() const

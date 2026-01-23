@@ -18,9 +18,9 @@ void SBlendWeightsView::GetVariantsAtFrame(const TraceServices::FFrame& InFrame,
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
-		AnimationProvider->ReadTickRecordTimeline(ObjectId, [this, &GameplayProvider, &OutVariants, &InFrame](const FAnimationProvider::TickRecordTimeline& InTimeline)
+		AnimationProvider->ReadTickRecordTimeline(ObjectId, [this, &AnimationProvider, &GameplayProvider, &OutVariants, &InFrame](const FAnimationProvider::TickRecordTimeline& InTimeline)
 		{
-			InTimeline.EnumerateEvents(InFrame.StartTime, InFrame.EndTime, [this, &GameplayProvider, &OutVariants, &InFrame](double InStartTime, double InEndTime, uint32 InDepth, const FTickRecordMessage& InMessage)
+			InTimeline.EnumerateEvents(InFrame.StartTime, InFrame.EndTime, [this, &AnimationProvider, &GameplayProvider, &OutVariants, &InFrame](double InStartTime, double InEndTime, uint32 InDepth, const FTickRecordMessage& InMessage)
 			{
 				if(InStartTime >= InFrame.StartTime && InEndTime <= InFrame.EndTime)
 				{
@@ -40,12 +40,29 @@ void SBlendWeightsView::GetVariantsAtFrame(const TraceServices::FFrame& InFrame,
 					Header->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("PlaybackTime", "Playback Time"), InMessage.PlaybackTime));
 					Header->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("RootMotionWeight", "Root Motion Weight"), InMessage.RootMotionWeight));
 					Header->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("PlayRate", "Play Rate"), InMessage.PlayRate));
+					
 					if(InMessage.bIsBlendSpace)
 					{
 						Header->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("BlendSpacePositionX", "Blend Space Position X"), InMessage.BlendSpacePositionX));
 						Header->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("BlendSpacePositionY", "Blend Space Position Y"), InMessage.BlendSpacePositionY));
 						Header->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("BlendSpaceFilteredPositionX", "Blend Space Filtered Position X"), InMessage.BlendSpaceFilteredPositionX));
 						Header->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("BlendSpaceFilteredPositionY", "Blend Space Filtered Position Y"), InMessage.BlendSpaceFilteredPositionY));
+					}
+
+					static FString NoGroupName(LOCTEXT("NoSyncGroupName", "None").ToString());
+					const TCHAR* CurveName = InMessage.bSyncGroupNameId == 0 ? *NoGroupName : AnimationProvider->GetName(InMessage.bSyncGroupNameId);
+					TSharedRef<FVariantTreeNode> SyncGroup = FVariantTreeNode::MakeString(LOCTEXT("SyncGroupName", "Sync Group Name"), CurveName);
+					Header->AddChild(SyncGroup);
+					
+					// @todo: I'd like to query the name of the sync markers given their index tho I'd prefer to load and cache the related asset in the respective blend weight track to avoid loading it every time here. Additionally, I'd like to add sync groups sub-tracks / curve tracks in a follow up CL.
+					if (InMessage.bSyncGroupNameId != 0)
+					{
+						SyncGroup->AddChild(FVariantTreeNode::MakeBool(LOCTEXT("IsSyncGroupLeader", "Is Sync Group Leader"), InMessage.bIsSyncGroupLeader));
+						SyncGroup->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("SyncLeaderScore", "Sync Leader Score"), InMessage.SyncLeaderScore));
+						SyncGroup->AddChild(FVariantTreeNode::MakeInt32(LOCTEXT("PreviousMarker", "Previous Marker"), InMessage.PrevMarkerIndex));
+						SyncGroup->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("PrevMarkerTime", "Time To Previous Marker"), InMessage.TimeToPrevMarker));
+						SyncGroup->AddChild(FVariantTreeNode::MakeInt32(LOCTEXT("NextMarker", "Next Marker"), InMessage.NextMarkerIndex));
+						SyncGroup->AddChild(FVariantTreeNode::MakeFloat(LOCTEXT("NextMarkerTime", "Time To Next Marker"), InMessage.TimeToNextMarker));
 					}
 				}
 				return TraceServices::EEventEnumerate::Continue;
