@@ -10350,9 +10350,18 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
 			bSetPinDefaultValueSucceeded = true;
 		}
 		// no need to send notifications if not changing the value
-		if(InPin->DefaultValue != ClampedDefaultValue)
+		if(InPin->GetDefaultValue() != ClampedDefaultValue)
 		{
-			InPin->DefaultValue = ClampedDefaultValue;
+			if (InPin->IsUObject())
+			{
+				InPin->DefaultValueObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(ClampedDefaultValue);
+				InPin->DefaultValue.Empty();
+			}
+			else
+			{
+				InPin->DefaultValue = ClampedDefaultValue;
+				InPin->DefaultValueObject = nullptr;
+			}
 			InPin->IncrementVersion();
 			
 			// root trait pin store their default value in a separate property bag so that
@@ -10362,7 +10371,7 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
 				FRigVMTraitDefaultValueStruct* DefaultValueStructPtr = InPin->GetNode()->TraitDefaultValues.Find(InPin->GetName());
 				if (ensure(DefaultValueStructPtr))
 				{
-					DefaultValueStructPtr->SetValue(InPin->DefaultValue);
+					DefaultValueStructPtr->SetValue(ClampedDefaultValue);
 				}
 			}
 			
@@ -10986,7 +10995,7 @@ bool URigVMController::ResetPinDefaultValue(URigVMPin* InPin, bool bSetupUndoRed
 
 	FString DefaultValue = RigVMNode->GetOriginalPinDefaultValue(InPin);
 	PostProcessDefaultValue(InPin, DefaultValue);
-	if(!DefaultValue.IsEmpty() || InPin->IsWildCard())
+	if(!DefaultValue.IsEmpty() || InPin->IsWildCard() || (InPin->IsUObject() && DefaultValue.IsEmpty()))
 	{
 		SetPinDefaultValue(InPin, DefaultValue, true, bSetupUndoRedo, false);
 		return true;
@@ -11930,7 +11939,17 @@ URigVMPin* URigVMController::InsertArrayPin(URigVMPin* ArrayPin, int32 InIndex, 
 		{
 			Pin->DefaultValueType = GetDefaultValueType(Pin, DefaultValue);
 		}
-		Pin->DefaultValue = DefaultValue;
+
+		if (Pin->IsUObject())
+		{
+			Pin->DefaultValueObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(DefaultValue);
+			Pin->DefaultValue.Empty();
+		}
+		else
+		{
+			Pin->DefaultValue = DefaultValue;
+			Pin->DefaultValueObject = nullptr;
+		}
 	}
 
 	// set the array pin's default value type based on the resulting array pin list
@@ -17664,7 +17683,7 @@ FName URigVMController::AddTrait(URigVMNode* InNode, UScriptStruct* InTraitScrip
 	TraitPin->CPPTypeObject = InTraitScriptStruct;
 	TraitPin->CPPTypeObjectPath = *TraitPin->CPPTypeObject->GetPathName();
 	TraitPin->Direction = ERigVMPinDirection::Input;
-	TraitPin->DefaultValue = DefaultValue;
+	TraitPin->DefaultValueObject = TraitPin->CPPTypeObject;
 
 	{
 		const TGuardValue<bool> GuardNotifications(bSuspendNotifications, true);
@@ -18108,10 +18127,20 @@ void URigVMController::AddPinsForStruct(UStruct* InStruct, URigVMNode* InNode, U
 			{
 				FString DefaultValue = *DefaultValuePtr;
 				PostProcessDefaultValue(Pin, DefaultValue);
-				Pin->DefaultValue = DefaultValue;
-				if(Pin->CanProvideDefaultValue() && !Pin->DefaultValue.IsEmpty())
+				if (Pin->IsUObject())
 				{
-					Pin->DefaultValueType = GetDefaultValueType(Pin, Pin->DefaultValue);
+					Pin->DefaultValueObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(DefaultValue);
+					Pin->DefaultValue.Empty();
+				}
+				else
+				{
+					Pin->DefaultValue = DefaultValue;
+					Pin->DefaultValueObject = nullptr;
+				}
+				
+				if(Pin->CanProvideDefaultValue() && !DefaultValue.IsEmpty())
+				{
+					Pin->DefaultValueType = GetDefaultValueType(Pin, DefaultValue);
 				}
 			}
 
@@ -18202,10 +18231,20 @@ void URigVMController::AddPinsForArray(FArrayProperty* InArrayProperty, URigVMNo
 		if (!Pin->IsArray() && !Pin->IsStruct())
 		{
 			PostProcessDefaultValue(Pin, DefaultValue);
-			Pin->DefaultValue = DefaultValue;
-			if(Pin->CanProvideDefaultValue() && !Pin->DefaultValue.IsEmpty())
+			if (Pin->IsUObject())
 			{
-				Pin->DefaultValueType = GetDefaultValueType(Pin, Pin->DefaultValue);
+				Pin->DefaultValueObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(DefaultValue);
+				Pin->DefaultValue.Empty();
+			}
+			else
+			{
+				Pin->DefaultValue = DefaultValue;
+				Pin->DefaultValueObject = nullptr;
+			}
+			
+			if(Pin->CanProvideDefaultValue() && !DefaultValue.IsEmpty())
+			{
+				Pin->DefaultValueType = GetDefaultValueType(Pin, DefaultValue);
 			}
 		}
 	}
@@ -18505,6 +18544,7 @@ void URigVMController::ConfigurePinFromPin(URigVMPin* InOutPin, const URigVMPin*
 	InOutPin->CPPTypeObjectPath = InPin->CPPTypeObjectPath;
 	InOutPin->CPPTypeObject = InPin->CPPTypeObject;
 	InOutPin->DefaultValue = InPin->DefaultValue;
+	InOutPin->DefaultValueObject = InPin->DefaultValueObject;
 	InOutPin->bIsDynamicArray = InPin->bIsDynamicArray;
 	InOutPin->bIsLazy = InPin->bIsLazy;
 	InOutPin->bIsInputVariable = InPin->bIsInputVariable;
@@ -18530,7 +18570,16 @@ void URigVMController::ConfigurePinFromArgument(URigVMPin* InOutPin, const FRigV
 	InOutPin->CPPType = InArgument.CPPType.ToString();
 	InOutPin->CPPTypeObjectPath = *InArgument.CPPTypeObject.ToSoftObjectPath().ToString();
 	InOutPin->CPPTypeObject = InArgument.CPPTypeObject.Get();
-	InOutPin->DefaultValue = InArgument.DefaultValue;
+	if (InOutPin->IsUObject())
+	{
+		InOutPin->DefaultValueObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(InArgument.DefaultValue);
+		InOutPin->DefaultValue.Empty();
+	}
+	else
+	{
+		InOutPin->DefaultValueObject = nullptr;
+		InOutPin->DefaultValue = InArgument.DefaultValue;
+	}
 	InOutPin->bIsDynamicArray = InArgument.bIsArray;
 	if(bCopyDisplayName)
 	{
@@ -20214,7 +20263,14 @@ URigVMPin* URigVMController::CreatePinFromPinInfo(const FRigVMRegistry& InRegist
 	}
 
 	Pin->bIsExpanded = InPinInfo.bIsExpanded;
-	Pin->DefaultValue = InPinInfo.DefaultValue;
+	if (Pin->IsUObject())
+	{
+		Pin->DefaultValueObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(InPinInfo.DefaultValue);
+	}
+	else
+	{
+		Pin->DefaultValue = InPinInfo.DefaultValue;
+	}
 	Pin->DefaultValueType = InPinInfo.DefaultValueType;
 
 	// reuse expansion state and default value
@@ -20223,7 +20279,14 @@ URigVMPin* URigVMController::CreatePinFromPinInfo(const FRigVMRegistry& InRegist
 		if (PreviousPin->TypeIndex == InPinInfo.TypeIndex)
 		{
 			Pin->bIsExpanded = PreviousPin->bIsExpanded;
-			Pin->DefaultValue = PreviousPin->DefaultValue;
+			if (Pin->IsUObject())
+			{
+				Pin->DefaultValueObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(PreviousPin->DefaultValue);
+			}
+			else
+			{
+				Pin->DefaultValue = PreviousPin->DefaultValue;
+			}
 			Pin->DefaultValueType = PreviousPin->DefaultValueType;
 		}
 	}
@@ -20531,6 +20594,21 @@ void URigVMController::PostProcessDefaultValue(const URigVMPin* Pin, FString& Ou
 		if(OutDefaultValue.IsEmpty() && Pin->GetCPPType() == RigVMTypeUtils::FNameType)
 		{
 			OutDefaultValue = FName(NAME_None).ToString();
+		}
+	}
+	else if (OutDefaultValue.IsEmpty())
+	{
+		if (Pin->GetTypeIndex() == RigVMTypeUtils::TypeIndex::Bool)
+		{
+			OutDefaultValue = TEXT("false");
+		}
+		else if (Pin->GetTypeIndex() == RigVMTypeUtils::TypeIndex::Float || Pin->GetTypeIndex() == RigVMTypeUtils::TypeIndex::Double)
+		{
+			OutDefaultValue = TEXT("0.000000");
+		}
+		else if (Pin->GetTypeIndex() == RigVMTypeUtils::TypeIndex::Int32 || Pin->GetTypeIndex() == RigVMTypeUtils::TypeIndex::UInt32)
+		{
+			OutDefaultValue = TEXT("0");
 		}
 	}
 }
@@ -21805,13 +21883,22 @@ bool URigVMController::ChangePinType(URigVMPin* InPin, TRigVMTypeIndex InTypeInd
 		{
 			if(URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(InPin->GetNode()))
 			{
-				InPin->DefaultValue = TemplateNode->GetInitialDefaultValueForPin(InPin->GetFName());
+				const FString InitialDefaultValue = TemplateNode->GetInitialDefaultValueForPin(InPin->GetFName());
+				if (InPin->IsUObject())
+				{
+					InPin->DefaultValueObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(InitialDefaultValue);
+				}
+				else
+				{
+					InPin->DefaultValue = InitialDefaultValue;
+				}
 			}
 		}
 
-		if(!InPin->DefaultValue.IsEmpty())
+		const FString DefaultValue = InPin->GetDefaultValue();
+		if(!DefaultValue.IsEmpty())
 		{
-			InPin->DefaultValueType = GetDefaultValueType(InPin, InPin->DefaultValue);
+			InPin->DefaultValueType = GetDefaultValueType(InPin, DefaultValue);
 		}
 	}
 
@@ -22226,14 +22313,15 @@ void URigVMController::AddNodePin(URigVMNode* InNode, URigVMPin* InPin)
 
 	if(InPin->DefaultValueType == ERigVMPinDefaultValueType::AutoDetect)
 	{
-		if(InPin->DefaultValue.IsEmpty())
+		const FString DefaultValue = InPin->GetDefaultValue();
+		if(DefaultValue.IsEmpty())
 		{
 			InPin->DefaultValueType = ERigVMPinDefaultValueType::Unset;
 		}
 		else
 		{
 			FRigVMDefaultValueTypeGuard _(this, ERigVMPinDefaultValueType::AutoDetect, true);
-			InPin->DefaultValueType = GetDefaultValueType(InPin, InPin->DefaultValue);
+			InPin->DefaultValueType = GetDefaultValueType(InPin, DefaultValue);
 		}
 	}
 
@@ -24340,11 +24428,12 @@ FRigVMClientPatchResult URigVMController::PatchPinDefaultValues()
 				{
 					if(Pin->GetDefaultValueType() == ERigVMPinDefaultValueType::AutoDetect)
 					{
-						if(!Pin->DefaultValue.IsEmpty())
+						const FString DefaultValue = Pin->GetDefaultValue();
+						if(!DefaultValue.IsEmpty())
 						{
 							// this will determine based on the delta if the default value
 							// is unchanged or overridden by the user
-							const ERigVMPinDefaultValueType DefaultValueType = GetDefaultValueType(Pin, Pin->DefaultValue);
+							const ERigVMPinDefaultValueType DefaultValueType = GetDefaultValueType(Pin, DefaultValue);
 							if(Pin->DefaultValueType != DefaultValueType)
 							{
 								Pin->DefaultValueType = DefaultValueType;
@@ -24365,7 +24454,8 @@ FRigVMClientPatchResult URigVMController::PatchPinDefaultValues()
 							{
 								if(Pin->IsValidDefaultValue(OriginalDefaultValue))
 								{
-									if(!Pin->DefaultValue.Equals(OriginalDefaultValue, ESearchCase::CaseSensitive))
+									const FString DefaultValue = Pin->GetDefaultValue();
+									if(!DefaultValue.Equals(OriginalDefaultValue, ESearchCase::CaseSensitive))
 									{
 										FRigVMDefaultValueTypeGuard OverrideGuard(this, ERigVMPinDefaultValueType::Unset, true);
 										if(SetPinDefaultValue(Pin, OriginalDefaultValue, true, false, false))

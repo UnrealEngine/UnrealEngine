@@ -757,5 +757,8 @@ FORTNITE_MAIN_VERSION(SplineComponentReparameterizeOnLoad, 247)
 // Deprecating support for external UPackage storing UAF asset entries
 FORTNITE_MAIN_VERSION(DeprecateUAFExternalPackages, 248)
 
+// RigVM object pins hold an object ptr
+FORTNITE_MAIN_VERSION(RigVMPinDefaultValueObjectPtr, 249)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

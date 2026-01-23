@@ -66,6 +66,8 @@ class UUAFAnimGraph_EditorData : public UUAFSharedVariables_EditorData
 	friend class FAnimationAnimNextEditorTest_GraphManifest;
 
 public:
+	UE_API UUAFAnimGraph_EditorData();
+
 	/** Adds an animation graph to this asset */
 	UE_API UAnimNextAnimationGraphEntry* AddAnimationGraph(FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
@@ -84,6 +86,9 @@ protected:
 	UE_API virtual void OnCompileJobFinished() override;
 	UE_API virtual UClass* GetRigVMEdGraphSchemaClass() const override;
 	UE_API virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
+
+private:
+	void HandleAssetRenamed(const FAssetData& InAssetData, const FString& InOldName);
 };
 
 #undef UE_API

@@ -27,6 +27,7 @@
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMStringUtils.h"
 #include "RigVMDeveloperTypeUtils.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMPin)
 
@@ -64,6 +65,34 @@ URigVMInjectionInfo::FWeakInfo URigVMInjectionInfo::GetWeakInfo() const
 
 const URigVMPin::FPinOverrideMap URigVMPin::EmptyPinOverrideMap;
 const URigVMPin::FPinOverride URigVMPin::EmptyPinOverride = URigVMPin::FPinOverride(FRigVMASTProxy(), EmptyPinOverrideMap);
+
+void URigVMPin::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	Super::Serialize(Ar);
+}
+
+void URigVMPin::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::RigVMPinDefaultValueObjectPtr)
+	{
+		if (IsUObject() && DefaultValueObject == nullptr)
+		{
+			// Patch object default value - value should already be hashed (if not fully loaded) as it is also referenced via the edgraph node
+			FSoftObjectPath SoftObjectPath(DefaultValue.TrimQuotes());
+			DefaultValueObject = SoftObjectPath.ResolveObject();
+			if (!SoftObjectPath.IsNull())
+			{
+				// Make sure we have resolve the object reference (validate the edgraph pin assumption above)
+				ensureAlways(DefaultValueObject != nullptr);
+			}
+			DefaultValue.Empty();
+		}
+	}
+}
 
 bool URigVMPin::SplitPinPathAtStart(const FString& InPinPath, FString& LeftMost, FString& Right)
 {
@@ -107,9 +136,9 @@ FString URigVMPin::GetDefaultValueForArray(TConstArrayView<FString> DefaultValue
 	if (DefaultValues.Num())
 	{
 		Builder << DefaultValues[0];
-		for (const FString& DefaultValue : DefaultValues.Slice(1, DefaultValues.Num() - 1))
+		for (const FString& CurrentDefaultValue : DefaultValues.Slice(1, DefaultValues.Num() - 1))
 		{
-			Builder << TCHAR(',') << DefaultValue;
+			Builder << TCHAR(',') << CurrentDefaultValue;
 		}
 	}
 	Builder << TCHAR(')');
@@ -1079,6 +1108,12 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 		
 		return DefaultValue.IsEmpty() ? EmptyStructDefaultValue : DefaultValue;
 	}
+	else if (IsUObject())
+	{
+		FSoftObjectPath Object(DefaultValueObject);
+		Cache = Object.ToString();
+		return Cache.GetValue();
+	}
 	else if (IsArrayElement() && DefaultValue.IsEmpty())
 	{
 		// array element cannot have an empty default value because when an array pin is
@@ -1094,6 +1129,11 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 	}
 
 	return DefaultValue;
+}
+
+UObject* URigVMPin::GetDefaultValueObject() const
+{
+	return DefaultValueObject;
 }
 
 FString URigVMPin::GetDefaultValueStoredByUserInterface() const

@@ -105,6 +105,9 @@ class URigVMPin : public UObject
 	GENERATED_BODY()
 
 public:
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
 
 	// A struct to store a pin override value
 	struct FPinOverrideValue 
@@ -334,6 +337,9 @@ public:
 
 	// Returns the default value with an additional override ma
 	UE_API FString GetDefaultValue(const FPinOverride& InOverride, bool bAdaptValueForPinType = true) const;
+
+	// Returns the default value object if this pin represents a UObject
+	UE_API UObject* GetDefaultValueObject() const;
 
 	// Returns the default value as stored by the user.
 	UE_API FString GetDefaultValueStoredByUserInterface() const;
@@ -607,6 +613,10 @@ private:
 
 	UPROPERTY()
 	FString DefaultValue;
+
+	/** If the default value for this pin should be an object, we store a pointer to it */
+	UPROPERTY()
+	TObjectPtr<UObject> DefaultValueObject;
 
 	UPROPERTY()
 	ERigVMPinDefaultValueType DefaultValueType;

@@ -11,6 +11,7 @@
 #include "Compilation/AnimNextGetVariableCompileContext.h"
 #include "Compilation/AnimNextProcessGraphCompileContext.h"
 #include "UncookedOnlyUtils.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Curves/CurveFloat.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
@@ -628,6 +629,15 @@ namespace UE::UAF::UncookedOnly::Private
 	}
 }
 
+UUAFAnimGraph_EditorData::UUAFAnimGraph_EditorData()
+{
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		IAssetRegistry& AssetRegistry = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		AssetRegistry.OnAssetRenamed().AddUObject(this, &UUAFAnimGraph_EditorData::HandleAssetRenamed);
+	}
+}
+
 void UUAFAnimGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
 {
 	using namespace UE::UAF::UncookedOnly;
@@ -1025,6 +1035,23 @@ void UUAFAnimGraph_EditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 		}
 	default:
 		break;
+	}
+}
+
+void UUAFAnimGraph_EditorData::HandleAssetRenamed(const FAssetData& InAssetData, const FString& InOldName)
+{
+	for (URigVMGraph* Graph : GetAllModels())
+	{
+		if(UAnimNextController* Controller = Cast<UAnimNextController>(GetController(Graph)))
+		{
+			for (URigVMNode* Node : Graph->GetNodes())
+			{
+				if (UAnimNextTraitStackUnitNode* TraitStack = Cast<UAnimNextTraitStackUnitNode>(Node))
+				{
+					TraitStack->HandleAssetRenamed(Controller, InAssetData, InOldName);
+				}
+			}
+		}
 	}
 }
 

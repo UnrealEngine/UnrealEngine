@@ -123,6 +123,11 @@ public:
 	UE_API void HandlePinDefaultValueChanged(UAnimNextController* Controller, URigVMPin* Pin) const;
 	virtual void HandlePinDefaultValueChanged_Implementation(UAnimNextController* Controller, URigVMPin* Pin) const {}
 
+	// Called in editor when an asset is renamed, e.g. to be used to reconfigure the nodes appearance
+	UFUNCTION(BlueprintNativeEvent, Category = "UAF|Template")
+	UE_API void HandleAssetRenamed(UAnimNextController* Controller, URigVMNode* Node, const FAssetData& AssetData, const FString& OldName) const;
+	virtual void HandleAssetRenamed_Implementation(UAnimNextController* Controller, URigVMNode* Node, const FAssetData& AssetData, const FString& OldName) const {}
+
 	// Get a layout that assigns all trait pins to the default category
 	UFUNCTION(BlueprintCallable, Category = "UAF|Template")
 	UE_API FRigVMNodeLayout GetDefaultCategoryLayout() const;

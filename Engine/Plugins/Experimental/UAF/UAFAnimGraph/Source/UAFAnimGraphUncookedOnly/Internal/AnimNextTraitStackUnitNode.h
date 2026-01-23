@@ -42,6 +42,7 @@ private:
 	friend UE::UAF::Editor::FAnimationGraphMenuExtensions;
 
 	void HandlePinDefaultValueChanged(UAnimNextController* InController, URigVMPin* InPin);
+	void HandleAssetRenamed(UAnimNextController* InController, const FAssetData& InAssetData, const FString& InOldName);
 
 	// The template that defines our behavior
 	UPROPERTY(VisibleAnywhere, Category = "Template")

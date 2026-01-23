@@ -46,13 +46,20 @@ class UUAFGraphNodeTemplate_SequencePlayer : public UUAFGraphNodeTemplate
 	{
 		Super::HandleAssetDropped_Implementation(Controller, Node, Asset);
 
+		const bool bSetupUndoRedo = !GIsTransacting;
 		if (Asset)
 		{
-			Controller->OpenUndoBracket(LOCTEXT("ConfigureNodeOnDrop", "Configure Node On Drop").ToString());
+			if(bSetupUndoRedo)
+			{
+				Controller->OpenUndoBracket(LOCTEXT("ConfigureNodeOnDrop", "Configure Node On Drop").ToString());
+			}
 
-			Controller->SetNodeTitle(Node, FText::Format(LOCTEXT("NodeTitleFormat", "Play {0}"), FText::FromString(Asset->GetName())).ToString(), true, true, true);
+			Controller->SetNodeTitle(Node, FText::Format(LOCTEXT("NodeTitleFormat", "Play {0}"), FText::FromString(Asset->GetName())).ToString(), bSetupUndoRedo, true, true);
 
-			Controller->CloseUndoBracket();
+			if(bSetupUndoRedo)
+			{
+				Controller->CloseUndoBracket();
+			}
 		}
 	}
 
@@ -60,14 +67,42 @@ class UUAFGraphNodeTemplate_SequencePlayer : public UUAFGraphNodeTemplate
 	{
 		Super::HandlePinDefaultValueChanged_Implementation(Controller, Pin);
 
+		const bool bSetupUndoRedo = !GIsTransacting;
 		if (Pin->GetFName() == GET_MEMBER_NAME_CHECKED(UE::UAF::FSequencePlayerData, AnimSequence))
 		{
-			Controller->OpenUndoBracket(LOCTEXT("SetNodeTitle", "Set Node Title").ToString());
+			if (bSetupUndoRedo)
+			{
+				Controller->OpenUndoBracket(LOCTEXT("SetNodeTitle", "Set Node Title").ToString());
+			}
 
 			FSoftObjectPath Path(Pin->GetDefaultValue());
-			Controller->SetNodeTitle(Pin->GetNode(), FText::Format(LOCTEXT("NodeTitleFormat", "Play {0}"), FText::FromString(Path.GetAssetName())).ToString(), true, true, true);
+			Controller->SetNodeTitle(Pin->GetNode(), FText::Format(LOCTEXT("NodeTitleFormat", "Play {0}"), FText::FromString(Path.GetAssetName())).ToString(), bSetupUndoRedo, true, true);
 
-			Controller->CloseUndoBracket();
+			if (bSetupUndoRedo)
+			{
+				Controller->CloseUndoBracket();
+			}
+		}
+	}
+
+	virtual void HandleAssetRenamed_Implementation(UAnimNextController* Controller, URigVMNode* Node, const FAssetData& AssetData, const FString& OldName) const
+	{
+		Super::HandleAssetRenamed_Implementation(Controller, Node, AssetData, OldName);
+
+		// It the asset is not loaded, it cant be our asset so we can safely early out
+		UObject* Object = AssetData.FastGetAsset();
+		if (Object == nullptr)
+		{
+			return;
+		}
+
+		// NOTE: Not making this undo-able as this is an automated process, not a user action on the node specifically
+
+		URigVMPin* Pin = Node->FindPin(GET_PIN_PATH_STRING_CHECKED(FAnimNextSequencePlayerTraitSharedData, AnimSequence));
+		if (Pin && Object == Pin->GetDefaultValueObject())
+		{
+			FSoftObjectPath Path(Object);
+			Controller->SetNodeTitle(Node, FText::Format(LOCTEXT("NodeTitleFormat", "Play {0}"), FText::FromString(Path.GetAssetName())).ToString(), false, true, true);
 		}
 	}
 };
