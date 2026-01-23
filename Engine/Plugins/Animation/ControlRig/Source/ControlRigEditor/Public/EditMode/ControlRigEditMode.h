@@ -797,6 +797,9 @@ private:
 	bool bUpdateNonInteractingRigs = false;
 	void CacheNonInteractingRigsToUpdate();
 	TArray<TWeakObjectPtr<UControlRig>> NonInteractingRigs;
+	
+	FDelegateHandle BuildViewportInteractionsDelegate;
+	FDelegateHandle UnsupportedInteractionsDelegate;
 
 	friend class FControlRigEditorModule;
 	friend class FControlRigBaseEditor;

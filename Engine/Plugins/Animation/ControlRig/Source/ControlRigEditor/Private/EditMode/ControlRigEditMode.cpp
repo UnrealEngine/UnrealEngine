@@ -540,15 +540,28 @@ void FControlRigEditMode::Enter()
 			if (UModeManagerInteractiveToolsContext* const InteractiveToolsContext =
 					LevelEditor->GetEditorModeManager().GetInteractiveToolsContext())
 			{
-				InteractiveToolsContext->OnBuildViewportInteractions().AddSPLambda(this, [](UViewportInteractionsBehaviorSource* Source)
+				if (!BuildViewportInteractionsDelegate.IsValid())
 				{
-					// Add interactions specific to Control Rig
-					Source->AddInteraction<UControlRigFrustumSelectInteraction>();
-				});
+					BuildViewportInteractionsDelegate = InteractiveToolsContext->OnBuildViewportInteractions().AddSPLambda(this, [&DelegateRef = UnsupportedInteractionsDelegate](UViewportInteractionsBehaviorSource* Source)
+					{
+						// Add interactions specific to Control Rig
+						Source->AddInteraction<UControlRigFrustumSelectInteraction>();
+					});
+				}
+
+				if (!UnsupportedInteractionsDelegate.IsValid())
+				{
+					UnsupportedInteractionsDelegate = InteractiveToolsContext->OnGetUnsupportedInteractions().AddLambda([](TArray<FName>& OutInteractions)
+						{
+							// No Alt Duplicate for Control Rig
+							OutInteractions.Add(UE::Editor::ViewportInteractions::DuplicateDrag);
+						}
+					);
+				}
 			}
 		}
 	}
-	
+
 	RegisterPendingFocusMode();
 
 	// initialize the gizmo context
@@ -600,7 +613,8 @@ void FControlRigEditMode::Exit()
 		{
 			if (UModeManagerInteractiveToolsContext* const InteractiveToolsContext = LevelEditor->GetEditorModeManager().GetInteractiveToolsContext())
 			{
-				InteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
+				InteractiveToolsContext->OnBuildViewportInteractions().Remove(BuildViewportInteractionsDelegate);
+				InteractiveToolsContext->OnGetUnsupportedInteractions().Remove(UnsupportedInteractionsDelegate);
 			}
 		}
 	}
