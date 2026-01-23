@@ -1576,6 +1576,9 @@ export type GetBatchResponse = {
 
 	/**Time at which the group finished (UTC) */
 	finishTime?: Date | string;
+
+	/** Human-readable names of lease outcome reasons (only populated when batch has an error) */
+	leaseOutcomeReasons?: string[];
 }
 
 /**Describes the history of a step */
