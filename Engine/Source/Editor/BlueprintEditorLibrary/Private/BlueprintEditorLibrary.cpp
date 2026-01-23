@@ -658,6 +658,11 @@ void UBlueprintEditorLibrary::RenameGraph(UEdGraph* Graph, const FString& NewNam
 
 UBlueprint* UBlueprintEditorLibrary::GetBlueprintAsset(UObject* Object)
 {
+	if(Object == nullptr)
+	{
+		return nullptr;
+	}
+
 	if(UBlueprint* BP = Cast<UBlueprint>(Object))
 	{
 		return BP;
