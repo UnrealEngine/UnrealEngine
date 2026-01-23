@@ -42,17 +42,21 @@ public:
 
 	static UE_API const FName ModularFeatureName;
 
-	/** called when recording has started */
+	/**
+	 * This method is called once the trace connection is established (i.e., FTraceAuxiliary::OnConnection delegate) which can be
+	 * from any thread.
+	 * This is the method to override to enable trace channels specific to the extension.
+	 */
 	virtual void RecordingStarted()
 	{
 	}
 
-	/** called when recording has ended */
+	/** This method is called from the game thread when recording gets stopped */
 	virtual void RecordingStopped()
 	{
 	}
 
-	/** called when recording is unloaded or a new one starts */
+	/** This method is called from the game thread before executing the "start recording" command (i.e., FTraceAuxiliary::Start/Relay methods) */
 	virtual void Clear()
 	{
 	}

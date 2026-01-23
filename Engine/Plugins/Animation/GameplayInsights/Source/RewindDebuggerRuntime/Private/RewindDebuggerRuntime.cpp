@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_TRACE_BASED_DEBUGGERS
 
@@ -83,11 +83,7 @@ namespace RewindDebugger
 
 	void FRewindDebuggerRuntime::OnRecordingStartedInternal()
 	{
-		// Previous implementation calling the following code was executed on the game thread
-		// after calling FTraceAuxiliary::Start, but we are now waiting for the connection
-		// to be ready (i.e. FTraceAuxiliary::OnConnection) which comes from a worker thread.
-		// Extensions code in 'RecordingStarted' might require to run on the Game thread so this
-		// is why we defer the callbacks.
+		// TObjectIterator requires execution on the game thread
 		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]
 			{
 				// trace each play-in-editor world, and all the actors in it.
@@ -103,13 +99,12 @@ namespace RewindDebugger
 						}
 					}
 				}
+			});
 
-				// update extensions
-				IterateExtensions([](IRewindDebuggerRuntimeExtension* Extension)
-					{
-						Extension->RecordingStarted();
-					}
-				);
+		// update extensions so they can enable their channels now that the trace connection is established
+		IterateExtensions([](IRewindDebuggerRuntimeExtension* Extension)
+			{
+				Extension->RecordingStarted();
 			});
 
 		RecordingStarted.Broadcast();

@@ -214,9 +214,6 @@ bool FStateTreeModule::StartTraces(int32& OutTraceId)
 		, nullptr);
 	}
 
-	UE::Trace::ToggleChannel(TEXT("StateTreeDebugChannel"), true);
-	UE::Trace::ToggleChannel(TEXT("FrameChannel"), true);
-
 	bool bAreTracesStarted = false;
 	if (bAlreadyConnected == false)
 	{
@@ -230,6 +227,14 @@ bool FStateTreeModule::StartTraces(int32& OutTraceId)
 		UE_LOG(LogStateTree, Log, TEXT("StateTree traces enabled"));
 		UE::StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::TracesStarted);
 	}
+
+	// Enable channels after starting the trace and notifying listeners so events can't
+	// be traced (on other threads) before this point.
+	// This might not be required most of the time in this case (i.e., legacy StateTreeDebugger)
+	// which is happening from the game thread but this is to be consistent with the RewindDebugger extension
+	// that could enable channels from a worker thread.
+	UE::Trace::ToggleChannel(TEXT("StateTreeDebugChannel"), true);
+	UE::Trace::ToggleChannel(TEXT("FrameChannel"), true);
 
 	return bAreTracesStarted;
 #else

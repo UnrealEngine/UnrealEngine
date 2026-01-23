@@ -14,10 +14,13 @@ namespace UE::StateTreeDebugger
 //----------------------------------------------------------------------//
 void FRewindDebuggerRecordingExtension::RecordingStarted()
 {
+	// Broadcast delegate before enabling the channel so event can't be traced until
+	// the delegate listeners are notified.
+	StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::TracesStarted);
+
 	if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel))
 	{
 		Trace::ToggleChannel(TEXT("StateTreeDebugChannel"), true);
-		StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::TracesStarted);
 	}
 }
 
