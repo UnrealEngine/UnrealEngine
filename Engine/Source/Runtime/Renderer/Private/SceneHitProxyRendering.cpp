@@ -1084,7 +1084,7 @@ int32 FEditorSelectionMeshProcessor::GetStencilValue(const FSceneView* View, con
 	{
 		StencilValue = *ExistingStencilValue;
 	}
-	else if (PrimitiveSceneProxy->IsIndividuallySelected())
+	else if (PrimitiveSceneProxy->IsIndividuallySelected() || PrimitiveSceneProxy->IsHovered())
 	{
 		const int Color = 0;
 		const int UniqueId = ProxyToStencilIndex.Num();
