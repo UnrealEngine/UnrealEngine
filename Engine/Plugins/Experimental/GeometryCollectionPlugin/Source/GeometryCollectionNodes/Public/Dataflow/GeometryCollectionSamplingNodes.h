@@ -3,7 +3,10 @@
 #pragma once 
 
 #include "Dataflow/DataflowEngine.h"
+#include "Dataflow/DataflowDebugDraw.h"
 #include "FractureEngineSampling.h"
+
+#include "Skeletonization/MeshMedialAxisSampling.h"
 
 #include "GeometryCollectionSamplingNodes.generated.h"
 
@@ -326,6 +329,81 @@ public:
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
+
+
+//~ Simple wrapper class to work with medial skeletons in dataflow
+// A set of spheres and associated connectivity corresponding to a sampled medial skeleton of a target mesh
+USTRUCT()
+struct FDataflowMedialSkeleton
+{
+	GENERATED_USTRUCT_BODY()
+
+public:
+	UE::Geometry::MedialAxis::FMedialSkeleton Skeleton;
+};
+
+
+/**
+ *
+ * Sample the medial skeleton of a target mesh
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FMeshMedialSkeletonSamplingDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMeshMedialSkeletonSamplingDataflowNode, "MeshMedialSkeletonSampling", "MedialSkeletonSampling", "")
+
+private:
+	/** Mesh to sample skeleton on */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDynamicMesh> TargetMesh;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowMedialSkeleton MedialSkeleton;
+
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FSphere> MedialSpheres;
+
+	// Stop at this sphere count
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 1))
+	int32 MaxSpheres = 1000;
+
+	// Do not split a cluster if its max error is below this threshold
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = .1, ClampMin = 0.))
+	float MinClusterErrorToSplit = 10.f;
+
+	// Stop when the average squared error at vertices decreases by less than this w/ an added sphere addition
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, UIMin = .1, ClampMin = 0.))
+	float MinErrorDelta = 1.f;
+
+	// Clusters with fewer vertices than this will be discarded
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 1, UIMax = 10))
+	int32 MinClusterSizeToKeep = 4;
+
+	// Whether to test medial skeleton edges for intersection w/ the input surface, and try to refine where these intersections are found
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bSplitClustersIfEdgesIntersectSurface = true;
+
+	// Factor to scale vertex error near skeleton-edge/input-surface intersections
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 1, UIMax = 100))
+	float ErrorScaleNearEdgeSurfaceIntersection = 10.f;
+
+	// Weight for the position error term. Relative to plane error term, which has weight 1.
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, UIMin = .1, ClampMin = .001, UIMax = 2))
+	float PosErrorWt = .2f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
+
+public:
+	FMeshMedialSkeletonSamplingDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
 
 
 namespace UE::Dataflow

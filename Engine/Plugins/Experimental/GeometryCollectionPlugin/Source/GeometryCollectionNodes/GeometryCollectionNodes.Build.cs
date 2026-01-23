@@ -35,7 +35,8 @@ namespace UnrealBuildTool.Rules
 					"DynamicMesh",
 					"MeshConversion",
 					"MeshConversionEngineTypes",
-					"FractureEngine"
+					"FractureEngine",
+					"GeometryAlgorithms"
 				}
 			);
 

@@ -5,6 +5,12 @@
 #include "UDynamicMesh.h"
 #include "Spatial/FastWinding.h"
 
+#include "Dataflow/DataflowDebugDrawInterface.h"
+#include "Dataflow/DataflowDebugDraw.h"
+#if WITH_EDITOR
+#include "Dataflow/DataflowRenderingViewMode.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionSamplingNodes)
 
 namespace UE::Dataflow
@@ -16,7 +22,34 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FNonUniformPointSamplingDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVertexWeightedPointSamplingDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFilterPointSetWithMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshMedialSkeletonSamplingDataflowNode);
 	}
+
+	static void MedialSkeletonDebugDraw(IDataflowDebugDrawInterface& DataflowRenderingInterface, const UE::Geometry::MedialAxis::FMedialSkeleton& ToDrawSkel)
+	{
+		using namespace UE::Geometry;
+
+		DataflowRenderingInterface.SetWorldPriority();
+		DataflowRenderingInterface.SetColor(FLinearColor::Green);
+		for (int32 ClusterIdx = 0; ClusterIdx < ToDrawSkel.ClusterNeighbors.Num(); ++ClusterIdx)
+		{
+			if (!ensure(ToDrawSkel.Spheres.IsValidIndex(ClusterIdx)))
+			{
+				continue;
+			}
+			FVector3d A = ToDrawSkel.Spheres[ClusterIdx].Center;
+			for (int32 NbrIdx : ToDrawSkel.ClusterNeighbors[ClusterIdx])
+			{
+				if (!ensure(ToDrawSkel.Spheres.IsValidIndex(NbrIdx)))
+				{
+					continue;
+				}
+				FVector3d B = ToDrawSkel.Spheres[NbrIdx].Center;
+				DataflowRenderingInterface.DrawLine(A, B);
+			}
+		}
+	}
+
 }
 
 FFilterPointSetWithMeshDataflowNode::FFilterPointSetWithMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -345,4 +378,77 @@ void FVertexWeightedPointSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& 
 	}
 }
 
+
+FMeshMedialSkeletonSamplingDataflowNode::FMeshMedialSkeletonSamplingDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&TargetMesh);
+	RegisterInputConnection(&MaxSpheres).SetCanHidePin(true);
+	RegisterInputConnection(&MinErrorDelta).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinClusterErrorToSplit).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinClusterSizeToKeep).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bSplitClustersIfEdgesIntersectSurface).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ErrorScaleNearEdgeSurfaceIntersection).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&PosErrorWt).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&MedialSkeleton);
+	RegisterOutputConnection(&MedialSpheres);
+}
+
+void FMeshMedialSkeletonSamplingDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&MedialSkeleton) ||
+		Out->IsA(&MedialSpheres))
+	{
+		FDataflowMedialSkeleton OutMedialSkeleton;
+		UE::Geometry::MedialAxis::FMedialSkeleton& Skeleton = OutMedialSkeleton.Skeleton;
+
+		if (TObjectPtr<UDynamicMesh> InTargetMesh = GetValue(Context, &TargetMesh))
+		{
+			const UE::Geometry::FDynamicMesh3& InDynTargetMesh = InTargetMesh->GetMeshRef();
+
+			if (InDynTargetMesh.TriangleCount() > 0)
+			{
+				UE::Geometry::TMeshAABBTree3<FDynamicMesh3> Spatial(&InDynTargetMesh);
+				UE::Geometry::TFastWindingTree<FDynamicMesh3> FWTree(&Spatial);
+				UE::Geometry::MedialAxis::FSkeletonViaSampling SkelSample;
+				SkelSample.MaxSpheres = GetValue(Context, &MaxSpheres);
+				SkelSample.MinErrorDelta = GetValue(Context, &MinErrorDelta);
+				SkelSample.MinClusterErrorToSplit = GetValue(Context, &MinClusterErrorToSplit);
+				SkelSample.MinClusterSizeToKeep = GetValue(Context, &MinClusterSizeToKeep);
+				SkelSample.bSplitClustersIfEdgesIntersectSurface = GetValue(Context, &bSplitClustersIfEdgesIntersectSurface);
+				SkelSample.ErrorScaleNearEdgeSurfaceIntersection = GetValue(Context, &ErrorScaleNearEdgeSurfaceIntersection);
+				SkelSample.PosErrorWt = GetValue(Context, &PosErrorWt);
+
+				Skeleton = SkelSample.ComputeSkeleton(Spatial, 1e-4, &FWTree);
+			}
+		}
+
+		TArray<FSphere> Spheres = Skeleton.Spheres;
+		SetValue(Context, MoveTemp(OutMedialSkeleton), &MedialSkeleton);
+		SetValue(Context, MoveTemp(Spheres), &MedialSpheres);
+	}
+}
+
+#if WITH_EDITOR
+bool FMeshMedialSkeletonSamplingDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FMeshMedialSkeletonSamplingDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	using namespace UE::Geometry;
+
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		if (const FDataflowOutput* SphereCoveringOutput = FindOutput(&MedialSkeleton))
+		{
+			const UE::Geometry::MedialAxis::FMedialSkeleton& ToDrawSkeleton = SphereCoveringOutput->GetValue(Context, MedialSkeleton).Skeleton;
+
+			UE::Dataflow::MedialSkeletonDebugDraw(DataflowRenderingInterface, ToDrawSkeleton);
+		}
+	}
+}
+#endif
 
