@@ -124,7 +124,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void RegisterUBAPathsForDistribution()
+		private static void RegisterUBAPathsForDistribution()
 		{
 			EpicGames.UBA.Utils.RegisterDisallowedPaths(
 				"/usr/bin/",
@@ -427,7 +427,7 @@ namespace UnrealBuildTool
 			base.GetCppStandardCompileArgument(CompileEnvironment, Arguments);
 		}
 
-		protected void GetCompileArguments_ClangModules(List<string> Arguments)
+		protected static void GetCompileArguments_ClangModules(List<string> Arguments)
 		{
 			Arguments.Add("-fmodules");
 			Arguments.Add("-fno-implicit-modules");

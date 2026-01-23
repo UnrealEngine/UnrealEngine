@@ -233,7 +233,7 @@ namespace UnrealBuildTool
 
 		private static int ParseVersionNumber(string VersionString)
 		{
-			int UnderscoreIndex = VersionString.IndexOf('_');
+			int UnderscoreIndex = VersionString.IndexOf('_', StringComparison.Ordinal);
 			string NumericPart = UnderscoreIndex > 1
 				? VersionString.Substring(1, UnderscoreIndex - 1)
 				: VersionString.Substring(1);
