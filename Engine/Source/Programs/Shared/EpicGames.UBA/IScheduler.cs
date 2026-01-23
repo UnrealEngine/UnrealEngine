@@ -134,7 +134,7 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Accumulated weight of all processes that are Queued and can run right now (dependencies are done)
 		/// </summary>
-		double GetProcessWeightThatCanRunRemotelyNow();
+		void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform);
 
 		/// <summary>
 		/// Set callback for when process has finished

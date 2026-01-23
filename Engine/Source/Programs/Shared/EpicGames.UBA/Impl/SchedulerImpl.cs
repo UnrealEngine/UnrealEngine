@@ -124,7 +124,7 @@ namespace EpicGames.UBA.Impl
 		static extern uint Scheduler_EnqueueProcess4(nint scheduler, nint info, float weight, byte canDetour, byte canExecuteRemotely, byte canCrossArchitecture, byte canCrossPlatform, int[]? dependencies, int dependencyCount, byte[]? knownInputs, int knownInputsBytes, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern float Scheduler_GetProcessWeightThatCanRunRemotelyNow(nint scheduler);
+		static extern float Scheduler_GetProcessWeightThatCanRunRemotelyNow2(nint scheduler, out float totalWeight, out float crossArchitecture, out float crossPlatform);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern float Scheduler_SetAllowDisableRemoteExecution(nint scheduler, byte allow);
@@ -185,7 +185,16 @@ namespace EpicGames.UBA.Impl
 
 		public bool IsEmpty => Scheduler_IsEmpty(_schedulerHandle) != 0;
 
-		public double GetProcessWeightThatCanRunRemotelyNow() => (double)Scheduler_GetProcessWeightThatCanRunRemotelyNow(_schedulerHandle);
+		public void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform)
+		{
+			float totalWeight_;
+			float crossArchitecture_;
+			float crossPlatform_;
+			Scheduler_GetProcessWeightThatCanRunRemotelyNow2(_schedulerHandle, out totalWeight_, out crossArchitecture_, out crossPlatform_);
+			totalWeight = totalWeight_;
+			crossArchitecture = crossArchitecture_;
+			crossPlatform = crossPlatform_;
+		}
 
 		public nint GetHandle() => _schedulerHandle;
 

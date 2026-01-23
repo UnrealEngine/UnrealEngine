@@ -978,7 +978,11 @@ namespace UnrealBuildTool
 
 						hordeSession.RemoveCompleteWorkersAsync();
 
-						double queueWeight = scheduler.GetProcessWeightThatCanRunRemotelyNow();
+						double totalWeight;
+						double crossArchitecture;
+						double crossPlatform;
+						scheduler.GetProcessWeightThatCanRunRemotelyNow(out totalWeight, out crossArchitecture, out crossPlatform);
+						double queueWeight = totalWeight;
 
 						int activeCores;
 						int queuedCores;

@@ -798,11 +798,17 @@ namespace UnrealBuildTool
 				}
 			}
 
-			public double GetProcessWeightThatCanRunRemotelyNow()
+			public void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform)
 			{
+				totalWeight = 0;
+				crossArchitecture = 0;
+				crossPlatform = 0;
 				lock (_lockObject)
 				{
-					return _scheduler != null ? _scheduler.GetProcessWeightThatCanRunRemotelyNow() : 0;
+					if (_scheduler != null)
+					{
+						_scheduler.GetProcessWeightThatCanRunRemotelyNow(out totalWeight, out crossArchitecture, out crossPlatform);
+					}
 				}
 			}
 

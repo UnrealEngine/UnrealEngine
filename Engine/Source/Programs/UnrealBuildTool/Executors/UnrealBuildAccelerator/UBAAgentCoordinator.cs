@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 	interface IUbaAgentCoordinatorScheduler
 	{
 		bool IsEmpty { get; }
-		double GetProcessWeightThatCanRunRemotelyNow();
+		void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform);
 		bool AddClient(string ip, int port, string crypto = "");
 	}
 
