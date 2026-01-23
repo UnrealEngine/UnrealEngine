@@ -21,6 +21,11 @@ public:
 #endif
 	//~ End IMediaTextureSample
 
+	//~ Begin FMediaIOCoreTextureSampleBase
+	void CopyConfiguration(const TSharedPtr<FMediaIOCoreTextureSampleBase>& SourceSample) override;
+	virtual void FreeSample() override;
+	//~ End FMediaIOCoreTextureSampleBase
+
 	/**
 	 * Initialize the sample.
 	 * 
