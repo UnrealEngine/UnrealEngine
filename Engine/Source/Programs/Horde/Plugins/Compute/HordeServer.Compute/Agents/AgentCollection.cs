@@ -102,8 +102,8 @@ namespace HordeServer.Agents
 				=> await _collection.TryCreateLeaseAsync(this, options, cancellationToken);
 
 			/// <inheritdoc/>
-			public async Task<IAgent?> TryCancelLeaseAsync(int leaseIdx, CancellationToken cancellationToken = default)
-				=> await _collection.TryCancelLeaseAsync(this, leaseIdx, cancellationToken);
+			public async Task<IAgent?> TryCancelLeaseAsync(int leaseIdx, LeaseOutcomeReason? reason = null, CancellationToken cancellationToken = default)
+				=> await _collection.TryCancelLeaseAsync(this, leaseIdx, reason, cancellationToken);
 
 			/// <inheritdoc/>
 			public async Task<IAgent?> TryDeleteAsync(CancellationToken cancellationToken = default)
@@ -1280,7 +1280,7 @@ namespace HordeServer.Agents
 		}
 
 		/// <inheritdoc/>
-		async Task<Agent?> TryCancelLeaseAsync(Agent agent, int leaseIdx, CancellationToken cancellationToken)
+		async Task<Agent?> TryCancelLeaseAsync(Agent agent, int leaseIdx, LeaseOutcomeReason? reason, CancellationToken cancellationToken)
 		{
 			if (agent.Session == null)
 			{
@@ -1288,13 +1288,33 @@ namespace HordeServer.Agents
 			}
 
 			RpcSession? newSession = new RpcSession(agent.Session);
+			LeaseId leaseId = newSession.Leases[leaseIdx].Id;
+
 			if (newSession.Leases[leaseIdx].State == RpcLeaseState.Pending)
 			{
 				newSession.Leases.RemoveAt(leaseIdx);
+
+				// Record the outcome immediately for pending leases since they'll be removed from the session
+				if (reason.HasValue)
+				{
+					await _leaseCollection.TrySetOutcomeAsync(leaseId, _clock.UtcNow, LeaseOutcome.Cancelled, reason.Value, null, null, cancellationToken);
+				}
 			}
 			else
 			{
 				newSession.Leases[leaseIdx].State = RpcLeaseState.Cancelled;
+
+				// Pre-set the outcome for active leases - this ensures the reason is captured
+				// When the agent reports completion, TryMergeOutcomeReasonsAsync will merge additional reasons
+				if (reason.HasValue)
+				{
+					bool updated = await _leaseCollection.TrySetOutcomeAsync(leaseId, _clock.UtcNow, LeaseOutcome.Cancelled, reason.Value, null, null, cancellationToken);
+					if (!updated)
+					{
+						// Outcome was already set by another path, add our reasons to it
+						await _leaseCollection.TryAddOutcomeReasonsAsync(leaseId, reason.Value, cancellationToken);
+					}
+				}
 			}
 
 			newSession = await _scheduler.TryUpdateSessionAsync(agent.Session, newSession, null, cancellationToken);

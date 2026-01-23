@@ -313,9 +313,10 @@ namespace HordeServer.Agents
 		/// Attempts to cancel a lease
 		/// </summary>
 		/// <param name="leaseIdx">Index of the lease</param>
+		/// <param name="reason">Reason for cancelling the lease</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>New agent state if it succeeded, otherwise null</returns>
-		Task<IAgent?> TryCancelLeaseAsync(int leaseIdx, CancellationToken cancellationToken = default);
+		Task<IAgent?> TryCancelLeaseAsync(int leaseIdx, LeaseOutcomeReason? reason = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Wait for this agent to be updated

@@ -383,7 +383,16 @@ namespace HordeServer.Jobs
 					{
 						if ((batch.Error == JobStepBatchError.Cancelled || batch.Error == JobStepBatchError.NoLongerNeeded) && (batch.State == JobStepBatchState.Starting || batch.State == JobStepBatchState.Running) && batch.AgentId != null && batch.LeaseId != null)
 						{
-							await CancelLeaseAsync(batch.AgentId.Value, batch.LeaseId.Value, cancellationToken);
+							LeaseOutcomeReason reason = LeaseOutcomeReason.ServerInitiated;
+							if (abortedByUserId != null)
+							{
+								reason |= LeaseOutcomeReason.UserInitiated;
+							}
+							if (batch.Error == JobStepBatchError.NoLongerNeeded)
+							{
+								reason |= LeaseOutcomeReason.NoLongerNeeded;
+							}
+							await CancelLeaseAsync(batch.AgentId.Value, batch.LeaseId.Value, reason, cancellationToken);
 						}
 					}
 
@@ -473,13 +482,15 @@ namespace HordeServer.Jobs
 		/// </summary>
 		/// <param name="agentId">The agent to retreive</param>
 		/// <param name="leaseId">The lease id to update</param>
+		/// <param name="reason">Reason for cancelling the lease</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		async Task CancelLeaseAsync(AgentId agentId, LeaseId leaseId, CancellationToken cancellationToken)
+		async Task CancelLeaseAsync(AgentId agentId, LeaseId leaseId, LeaseOutcomeReason reason, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(JobService)}.{nameof(CancelLeaseAsync)}");
 			span.SetAttribute("AgentId", agentId.ToString());
 			span.SetAttribute("LeaseId", leaseId.ToString());
+			span.SetAttribute("Reason", reason.ToString());
 
 			for (; ; )
 			{
@@ -505,7 +516,7 @@ namespace HordeServer.Jobs
 					break;
 				}
 
-				IAgent? newAgent = await agent.TryCancelLeaseAsync(index, cancellationToken);
+				IAgent? newAgent = await agent.TryCancelLeaseAsync(index, reason, cancellationToken);
 				if (newAgent != null)
 				{
 					_jobTaskSource.CancelLongPollForAgent(agent.Id);

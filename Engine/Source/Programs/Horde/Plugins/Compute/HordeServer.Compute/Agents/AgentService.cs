@@ -610,7 +610,7 @@ namespace HordeServer.Agents
 			}
 
 			// Update the agent
-			await agent.TryCancelLeaseAsync(index, cancellationToken);
+			await agent.TryCancelLeaseAsync(index, outcomeReason, cancellationToken);
 			return true;
 		}
 
