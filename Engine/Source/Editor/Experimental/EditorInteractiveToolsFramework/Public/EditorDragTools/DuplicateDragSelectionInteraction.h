@@ -46,6 +46,8 @@ protected:
 private:
 	void OnModifierKeyChanged(bool bInIsDown);
 
+	bool ShouldDuplicate() const;
+
 	bool bModifierKeyIsPressed = false;
 
 	/** Keeps the duplicate + transform transaction alive between gizmo movement begin and end */

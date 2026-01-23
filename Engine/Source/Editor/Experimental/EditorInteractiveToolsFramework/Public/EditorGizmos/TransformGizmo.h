@@ -193,6 +193,10 @@ struct FGizmosParameters
 	UPROPERTY(EditAnywhere, Category = "Experimental")
 	bool bPersistHandleSelection = true;
 
+	/** When enabled, drag duplication will work on both translation and rotation (currently Level Editor only). */
+	UPROPERTY(EditAnywhere, Category=GizmoInteraction)
+	bool bDragDuplicateOnRotation = false;
+
 	UPROPERTY(EditAnywhere, Category = "Transform Gizmo|Development", meta=(ShowOnlyInnerProperties))
 	FGizmoDevParameters DevParameters;
 };

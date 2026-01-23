@@ -7,7 +7,9 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "LevelEditorViewport.h"
 #include "ScopedTransaction.h"
+#include "TransformGizmoEditorSettings.h"
 #include "UnrealEdGlobals.h"
+#include "EditorGizmos/TransformGizmoAccessor.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #define LOCTEXT_NAMESPACE "EditorDuplicateDragSelection"
@@ -49,6 +51,11 @@ void UDuplicateDragSelectionInteraction::OnGizmoMovementBegin(UTransformProxy* I
 		return;
 	}
 
+	if (!ShouldDuplicate())
+	{
+		return;
+	}
+
 	if (bModifierKeyIsPressed && !TransformGizmo->IsIndirectManipulation())
 	{
 		DuplicateTransaction = MakeShared<FScopedTransaction>(LOCTEXT("DuplicateAndTransformTransactionName", "Duplicate and Transform"));
@@ -80,7 +87,7 @@ void UDuplicateDragSelectionInteraction::DuplicateSelection(bool bInSelectNewEle
 
 void UDuplicateDragSelectionInteraction::OnModifierKeyChanged(bool bInIsDown)
 {
-	if (!IsEnabled())
+	if (!ShouldDuplicate())
 	{
 		return;
 	}
@@ -100,6 +107,30 @@ void UDuplicateDragSelectionInteraction::OnModifierKeyChanged(bool bInIsDown)
 		constexpr bool bSelectNewElements = false;
 		DuplicateSelection(bSelectNewElements);
 	}
+}
+
+bool UDuplicateDragSelectionInteraction::ShouldDuplicate() const
+{
+	if (!IsEnabled())
+	{
+		return false;
+	}
+
+	const UEditorTransformGizmo* const TransformGizmo = GetViewportInteractionsBehaviorSource()->GetEditorTransformGizmo();
+	if (!TransformGizmo)
+	{
+		return false;
+	}
+
+	// Always duplicate on Translate. Duplicate on Rotate only if appropriate flag is enabled. Never duplicate on Scale.
+	EGizmoTransformMode TransformMode = UE::Editor::InteractiveToolsFramework::FTransformGizmoAccessor().GetCurrentMode(*TransformGizmo);
+	if ((TransformMode == EGizmoTransformMode::Rotate && !GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation) ||
+		TransformMode == EGizmoTransformMode::Scale)
+	{
+		return false;
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE
