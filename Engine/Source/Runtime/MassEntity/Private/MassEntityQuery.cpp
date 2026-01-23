@@ -817,6 +817,7 @@ void FMassEntityQuery::ExportRequirements(FMassExecutionRequirements& OutRequire
 {
 	FMassSubsystemRequirements::ExportRequirements(OutRequirements);
 	FMassFragmentRequirements::ExportRequirements(OutRequirements);
+	EntityCreationRequirements.ExportRequirements(OutRequirements);
 }
 
 void FMassEntityQuery::DebugEnableEntityOwnerLogging()

@@ -4,10 +4,14 @@
 #include "MassEntityManager.h"
 #include "MassEntityTestTypes.h"
 #include "MassExecutionContext.h"
+#include "MassProcessingPhaseManager.h"
+#include "MassCommands.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
 UE_DISABLE_OPTIMIZATION_SHIP
+
+DEFINE_LOG_CATEGORY_STATIC(LogMassComplexTest, Log, All);
 
 //-----------------------------------------------------------------------------
 // This file contains tests spanning multiple functionalities.
@@ -83,6 +87,710 @@ struct FComplex_AddingFragmentInstancesToDiscontinouousEntitiesCollection : FEnt
 };
 IMPLEMENT_AI_INSTANT_TEST(FComplex_AddingFragmentInstancesToDiscontinouousEntitiesCollection, "System.Mass.Complex.AddingFragmentInstancesToDiscontinouousEntitiesCollection");
 
+//-----------------------------------------------------------------------------
+// Entity creation in scheduled processors
+//-----------------------------------------------------------------------------
+struct FComplex_CreateEntitiesParallel : FProcessingPhasesTestBase
+{
+	using Super = FProcessingPhasesTestBase;
+
+	static constexpr int32 NumToSpawn = 1000000;
+	static constexpr EMassProcessingPhase PhaseToRun = EMassProcessingPhase::PrePhysics;
+
+	TObjectPtr<UMassTestProcessorBase> CreateIntsProcessor = nullptr;
+	TObjectPtr<UMassTestProcessorBase> CreateFloatsProcessor = nullptr;
+	TObjectPtr<UMassTestProcessorBase> CreateLargeProcessor = nullptr;
+
+	FMassElementBitSet IntsComposition;
+	FMassElementBitSet FloatsComposition;
+	FMassElementBitSet LargeComposition;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool SetUp() override
+	{
+		if (!Super::SetUp())
+		{
+			return false;
+		}
+
+		IntsComposition = IntsArchetype.GetCompositionBitSetChecked();
+		CreateIntsProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateIntsProcessor->SetShouldAllowMultipleInstances(true);
+		CreateIntsProcessor->SetProcessingPhase(PhaseToRun);
+		CreateIntsProcessor->GetEntityCreationRequirements().AddCreatedArchetype(IntsComposition);
+		CreateIntsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating IntsArchetype"));
+
+				TArray<FMassEntityHandle> Entities;
+				EntityManager->BatchReserveEntities(NumToSpawn, Entities);
+				for (int32 i = 0; i < NumToSpawn; ++i)
+				{
+					Context.BuildEntity(IntsArchetype, Entities[i]);
+					FMassEntityView EntityView(ExecuteEntityManager, Entities[i]);
+					EntityView.GetFragmentData<FTestFragment_Int>().Value = 1;
+				}
+
+				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating IntsArchetype"));
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateIntsProcessor);
+
+		FloatsComposition = FloatsArchetype.GetCompositionBitSetChecked();
+		CreateFloatsProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateFloatsProcessor->SetShouldAllowMultipleInstances(true);
+		CreateFloatsProcessor->SetProcessingPhase(PhaseToRun);
+		CreateFloatsProcessor->GetEntityCreationRequirements().AddCreatedArchetype(FloatsComposition);
+		CreateFloatsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating FloatsArchetype"));
+
+				TArray<FMassEntityHandle> Entities;
+				EntityManager->BatchReserveEntities(NumToSpawn, Entities);
+				for (int32 i = 0; i < NumToSpawn; ++i)
+				{
+					Context.BuildEntity(FloatsArchetype, Entities[i]);
+					FMassEntityView EntityView(ExecuteEntityManager, Entities[i]);
+					EntityView.GetFragmentData<FTestFragment_Float>().Value = 1.0f;
+				}
+
+				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating FloatsArchetype"));
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateFloatsProcessor);
+
+		LargeComposition = LargeArchetype.GetCompositionBitSetChecked();
+		CreateLargeProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateLargeProcessor->SetShouldAllowMultipleInstances(true);
+		CreateLargeProcessor->SetProcessingPhase(PhaseToRun);
+		CreateLargeProcessor->GetEntityCreationRequirements().AddCreatedArchetype(LargeComposition);
+		CreateLargeProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating LargeArchetype")); 
+
+				TArray<FMassEntityHandle> Entities;
+				EntityManager->BatchReserveEntities(NumToSpawn, Entities);
+				for (int32 i = 0; i < NumToSpawn; ++i)
+				{
+					Context.BuildEntity(LargeArchetype, Entities[i]);
+				}
+
+				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating LargeArchetype"));
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateLargeProcessor);
+
+
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		Super::Update();
+		return true;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+
+		// Verify that entities ended up in IntsArchetype.
+		const int32 IntsCount = EntityManager->DebugGetArchetypeEntitiesCount(IntsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in IntsArchetype"), IntsCount, NumToSpawn);
+
+		const int32 FloatsCount = EntityManager->DebugGetArchetypeEntitiesCount(FloatsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in FloatsArchetype"), FloatsCount, NumToSpawn);
+
+		const int32 LargeCount = EntityManager->DebugGetArchetypeEntitiesCount(LargeArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in LargeArchetype"), LargeCount, NumToSpawn);
+
+		PhaseManager->UnregisterDynamicProcessor(*CreateIntsProcessor);
+		CreateIntsProcessor->MarkAsGarbage();
+		CreateIntsProcessor = nullptr;
+		PhaseManager->UnregisterDynamicProcessor(*CreateFloatsProcessor);
+		CreateFloatsProcessor->MarkAsGarbage();
+		CreateFloatsProcessor = nullptr;
+		PhaseManager->UnregisterDynamicProcessor(*CreateLargeProcessor);
+		CreateLargeProcessor->MarkAsGarbage();
+		CreateLargeProcessor = nullptr;
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FComplex_CreateEntitiesParallel, "System.Mass.Complex.CreateEntitiesParallel");
+
+struct FComplex_CreateEntitiesParallelWithProcessingQueue : public FComplex_CreateEntitiesParallel
+{
+	virtual bool SetUp() override
+	{
+		if (!FComplex_CreateEntitiesParallel::SetUp())
+		{
+			return false;
+		}
+		return true;
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FComplex_CreateEntitiesParallelWithProcessingQueue, "System.Mass.Complex.CreateEntitiesParallelWithProcessingQueue");
+
+//-----------------------------------------------------------------------------
+// Create Entities during query iteration
+//-----------------------------------------------------------------------------
+struct FComplex_CreateEntitiesDuringQuery : FProcessingPhasesTestBase
+{
+	using Super = FProcessingPhasesTestBase;
+
+	static constexpr int32 NumToSpawn = 10;
+	static constexpr EMassProcessingPhase PhaseToRun = EMassProcessingPhase::PrePhysics;
+
+	TObjectPtr<UMassTestProcessorBase> CreateEntitiesProcessor = nullptr;
+	TObjectPtr<UMassTestProcessorBase> TestObserver = nullptr;
+	int32 NumEntitiesObserved = 0;
+
+	FMassElementBitSet FloatsComposition;
+	FMassElementBitSet LargeComposition;
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool SetUp() override
+	{
+		if (!Super::SetUp())
+		{
+			return false;
+		}
+
+		TestObserver = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		TestObserver->EntityQuery.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::CreateEntity, TestObserver);
+		TestObserver->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				UE_LOG(LogMassComplexTest, Log, TEXT("Observing Created Entities"));
+
+				TestObserver->EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+					{
+						for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+						{
+							NumEntitiesObserved++;
+						}
+					});
+
+				UE_LOG(LogMassComplexTest, Log, TEXT("End Observing Created Entities"));
+			};
+
+		TArray<FMassEntityHandle> Created;
+		Created.Reserve(NumToSpawn);
+		EntityManager->BatchCreateEntities(IntsArchetype, NumToSpawn, Created);
+
+		FloatsComposition = FloatsArchetype.GetCompositionBitSetChecked();
+		LargeComposition = LargeArchetype.GetCompositionBitSetChecked();
+
+		CreateEntitiesProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateEntitiesProcessor->SetShouldAllowMultipleInstances(true);
+		CreateEntitiesProcessor->SetProcessingPhase(PhaseToRun);
+		CreateEntitiesProcessor->CallInitialize(GetTransientPackage(), EntityManager->AsShared());
+		CreateEntitiesProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		CreateEntitiesProcessor->EntityQuery.AddCreatedArchetype(FloatsComposition);
+		CreateEntitiesProcessor->EntityQuery.AddCreatedArchetype(LargeComposition);
+
+		CreateEntitiesProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating Entities During Query"));
+
+				CreateEntitiesProcessor->EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+					{
+						for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+						{
+							Context.CreateEntity(FloatsArchetype);
+							Context.CreateEntity(LargeArchetype);
+						}
+					});
+
+				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating Entities During Query"));
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateEntitiesProcessor);
+
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		Super::Update();
+		return true;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+
+		// Verify that entities ended up in IntsArchetype.
+		const int32 IntsCount = EntityManager->DebugGetArchetypeEntitiesCount(IntsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in IntsArchetype"), IntsCount, NumToSpawn);
+
+		const int32 FloatsCount = EntityManager->DebugGetArchetypeEntitiesCount(FloatsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in FloatsArchetype"), FloatsCount, NumToSpawn);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of observed entities to match number created"), FloatsCount, NumEntitiesObserved);
+
+		const int32 LargeCount = EntityManager->DebugGetArchetypeEntitiesCount(LargeArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in LargeArchetype"), LargeCount, NumToSpawn);
+
+		PhaseManager->UnregisterDynamicProcessor(*CreateEntitiesProcessor);
+		CreateEntitiesProcessor->MarkAsGarbage();
+		CreateEntitiesProcessor = nullptr;
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FComplex_CreateEntitiesDuringQuery, "System.Mass.Complex.CreateEntitiesDuringQuery");
+
+//-----------------------------------------------------------------------------
+// Deferred Create Entities during query iteration
+//-----------------------------------------------------------------------------
+struct FComplex_DeferredCreateEntitiesDuringQuery : FProcessingPhasesTestBase
+{
+	using Super = FProcessingPhasesTestBase;
+
+	static constexpr int32 NumToSpawn = 50000;
+	static constexpr EMassProcessingPhase PhaseToRun = EMassProcessingPhase::PrePhysics;
+
+	TObjectPtr<UMassTestProcessorBase> CreateEntitiesProcessor = nullptr;
+
+	FMassElementBitSet FloatsComposition;
+	FMassElementBitSet LargeComposition;
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool SetUp() override
+	{
+		if (!Super::SetUp())
+		{
+			return false;
+		}
+
+		TArray<FMassEntityHandle> Created;
+		Created.Reserve(NumToSpawn);
+		EntityManager->BatchCreateEntities(IntsArchetype, NumToSpawn, Created);
+
+		FloatsComposition = FloatsArchetype.GetCompositionBitSetChecked();
+		LargeComposition = LargeArchetype.GetCompositionBitSetChecked();
+
+		CreateEntitiesProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateEntitiesProcessor->SetShouldAllowMultipleInstances(true);
+		CreateEntitiesProcessor->SetProcessingPhase(PhaseToRun);
+		CreateEntitiesProcessor->CallInitialize(GetTransientPackage(), EntityManager->AsShared());
+		CreateEntitiesProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+
+		CreateEntitiesProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				CreateEntitiesProcessor->EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+					{
+						for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+						{
+							Context.Defer().PushCommand<FMassDeferredCreateCommand>(
+								[this](FMassEntityManager& DeferredEntityManager)
+								{
+									DeferredEntityManager.CreateEntity(FloatsArchetype);
+								}
+							);
+
+							Context.Defer().PushCommand<FMassDeferredCreateCommand>(
+								[this](FMassEntityManager& DeferredEntityManager)
+								{
+									DeferredEntityManager.CreateEntity(LargeArchetype);
+								}
+							);
+						}
+					});
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateEntitiesProcessor);
+
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		Super::Update();
+		return true;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+
+		// Verify that entities ended up in IntsArchetype.
+		const int32 IntsCount = EntityManager->DebugGetArchetypeEntitiesCount(IntsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in IntsArchetype"), IntsCount, NumToSpawn);
+
+		const int32 FloatsCount = EntityManager->DebugGetArchetypeEntitiesCount(FloatsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in FloatsArchetype"), FloatsCount, NumToSpawn);
+
+		const int32 LargeCount = EntityManager->DebugGetArchetypeEntitiesCount(LargeArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in LargeArchetype"), LargeCount, NumToSpawn);
+
+		PhaseManager->UnregisterDynamicProcessor(*CreateEntitiesProcessor);
+		CreateEntitiesProcessor->MarkAsGarbage();
+		CreateEntitiesProcessor = nullptr;
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FComplex_DeferredCreateEntitiesDuringQuery, "System.Mass.Complex.DeferredCreateEntitiesDuringQuery");
+
+
+//-----------------------------------------------------------------------------
+// Batched entity creation in scheduled processors
+//-----------------------------------------------------------------------------
+struct FComplex_BatchedCreateEntitiesParallel : FProcessingPhasesTestBase
+{
+	using Super = FProcessingPhasesTestBase;
+
+	static constexpr int32 NumToSpawn = 1000000;
+	static constexpr EMassProcessingPhase PhaseToRun = EMassProcessingPhase::PrePhysics;
+
+	TObjectPtr<UMassTestProcessorBase> CreateIntsProcessor = nullptr;
+	TObjectPtr<UMassTestProcessorBase> CreateFloatsProcessor = nullptr;
+	TObjectPtr<UMassTestProcessorBase> CreateLargeProcessor = nullptr;
+
+	FMassElementBitSet IntsComposition;
+	FMassElementBitSet FloatsComposition;
+	FMassElementBitSet LargeComposition;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool SetUp() override
+	{
+		if (!Super::SetUp())
+		{
+			return false;
+		}
+
+		IntsComposition = IntsArchetype.GetCompositionBitSetChecked();
+		CreateIntsProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateIntsProcessor->SetShouldAllowMultipleInstances(true);
+		CreateIntsProcessor->SetProcessingPhase(PhaseToRun);
+		CreateIntsProcessor->GetEntityCreationRequirements().AddCreatedArchetype(IntsComposition);
+		CreateIntsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating IntsArchetype"));
+
+				TArray<FMassEntityHandle> Created;
+				Created.Reserve(NumToSpawn);
+				EntityManager->BatchReserveEntities(NumToSpawn, Created);
+				for (int32 i = 0; i < NumToSpawn; ++i)
+				{
+					Context.BuildEntity(IntsArchetype, Created[i]);
+				}
+
+				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating IntsArchetype"));
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateIntsProcessor);
+
+		FloatsComposition = FloatsArchetype.GetCompositionBitSetChecked();
+		CreateFloatsProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateFloatsProcessor->SetShouldAllowMultipleInstances(true);
+		CreateFloatsProcessor->SetProcessingPhase(PhaseToRun);
+		CreateFloatsProcessor->GetEntityCreationRequirements().AddCreatedArchetype(FloatsComposition);
+		CreateFloatsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating FloatsArchetype"));
+
+				TArray<FMassEntityHandle> Created;
+				Created.Reserve(NumToSpawn);
+				EntityManager->BatchReserveEntities(NumToSpawn, Created);
+				for (int32 i = 0; i < NumToSpawn; ++i)
+				{
+					Context.BuildEntity(FloatsArchetype, Created[i]);
+				}
+
+				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating FloatsArchetype"));
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateFloatsProcessor);
+
+		LargeComposition = LargeArchetype.GetCompositionBitSetChecked();
+		CreateLargeProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateLargeProcessor->SetShouldAllowMultipleInstances(true);
+		CreateLargeProcessor->SetProcessingPhase(PhaseToRun);
+		CreateLargeProcessor->GetEntityCreationRequirements().AddCreatedArchetype(LargeComposition);
+		CreateLargeProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating LargeArchetype"));
+
+				TArray<FMassEntityHandle> Created;
+				Created.Reserve(NumToSpawn);
+				EntityManager->BatchReserveEntities(NumToSpawn, Created);
+				for (int32 i = 0; i < NumToSpawn; ++i)
+				{
+					Context.BuildEntity(LargeArchetype, Created[i]);
+				}
+
+				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating LargeArchetype"));
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateLargeProcessor);
+
+
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		Super::Update();
+		return true;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+
+		// Verify that entities ended up in IntsArchetype.
+		const int32 IntsCount = EntityManager->DebugGetArchetypeEntitiesCount(IntsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in IntsArchetype"), IntsCount, NumToSpawn);
+
+		const int32 FloatsCount = EntityManager->DebugGetArchetypeEntitiesCount(FloatsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in FloatsArchetype"), FloatsCount, NumToSpawn);
+
+		const int32 LargeCount = EntityManager->DebugGetArchetypeEntitiesCount(LargeArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in LargeArchetype"), LargeCount, NumToSpawn);
+
+		PhaseManager->UnregisterDynamicProcessor(*CreateIntsProcessor);
+		CreateIntsProcessor->MarkAsGarbage();
+		CreateIntsProcessor = nullptr;
+		PhaseManager->UnregisterDynamicProcessor(*CreateFloatsProcessor);
+		CreateFloatsProcessor->MarkAsGarbage();
+		CreateFloatsProcessor = nullptr;
+		PhaseManager->UnregisterDynamicProcessor(*CreateLargeProcessor);
+		CreateLargeProcessor->MarkAsGarbage();
+		CreateLargeProcessor = nullptr;
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FComplex_BatchedCreateEntitiesParallel, "System.Mass.Complex.BatchedCreateEntitiesParallel");
+
+//-----------------------------------------------------------------------------
+// Deferred entity creation to compare with immediate in processor API
+//-----------------------------------------------------------------------------
+struct FComplex_CreateEntitiesDeferred : FProcessingPhasesTestBase
+{
+	using Super = FProcessingPhasesTestBase;
+
+	static constexpr int32 NumToSpawn = 1000000;
+	static constexpr EMassProcessingPhase PhaseToRun = EMassProcessingPhase::PrePhysics;
+
+	TObjectPtr<UMassTestProcessorBase> CreateIntsProcessor = nullptr;
+	TObjectPtr<UMassTestProcessorBase> CreateFloatsProcessor = nullptr;
+	TObjectPtr<UMassTestProcessorBase> CreateLargeProcessor = nullptr;
+
+	// Keep the descriptors (used to build archetypes) and also store handles.
+	FMassArchetypeCompositionDescriptor IntsComposition;
+	FMassArchetypeCompositionDescriptor FloatsComposition;
+	FMassArchetypeCompositionDescriptor LargeComposition;
+
+	FMassArchetypeHandle IntsArchetypeHandle;
+	FMassArchetypeHandle FloatsArchetypeHandle;
+	FMassArchetypeHandle LargeArchetypeHandle;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool SetUp() override
+	{
+		if (!Super::SetUp())
+		{
+			return false;
+		}
+
+		CreateIntsProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateIntsProcessor->SetShouldAllowMultipleInstances(true);
+		CreateIntsProcessor->SetProcessingPhase(PhaseToRun);
+		CreateIntsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				Context.Defer().PushCommand<FMassDeferredCreateCommand>(
+					[this](FMassEntityManager& DeferredEntityManager)
+					{
+						UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating IntsArchetype"));
+						for (int32 i = 0; i < NumToSpawn; ++i)
+						{
+							DeferredEntityManager.CreateEntity(IntsArchetype);
+						}
+						UE_LOG(LogMassComplexTest, Log, TEXT("End Creating IntsArchetype"));
+					}
+				);
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateIntsProcessor);
+
+		CreateFloatsProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateFloatsProcessor->SetShouldAllowMultipleInstances(true);
+		CreateFloatsProcessor->SetProcessingPhase(PhaseToRun);
+		CreateFloatsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				Context.Defer().PushCommand<FMassDeferredCreateCommand>(
+					[this](FMassEntityManager& DeferredEntityManager)
+					{
+						UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating FloatsArchetype"));
+						for (int32 i = 0; i < NumToSpawn; ++i)
+						{
+							DeferredEntityManager.CreateEntity(FloatsArchetype);
+						}
+						UE_LOG(LogMassComplexTest, Log, TEXT("End Creating FloatsArchetype"));
+					}
+				);
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateFloatsProcessor);
+
+		CreateLargeProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		CreateLargeProcessor->SetShouldAllowMultipleInstances(true);
+		CreateLargeProcessor->SetProcessingPhase(PhaseToRun);
+		CreateLargeProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				for (int32 i = 0; i < NumToSpawn; ++i)
+				{
+					Context.Defer().PushCommand<FMassDeferredCreateCommand>(
+						[this](FMassEntityManager& DeferredEntityManager)
+						{
+							DeferredEntityManager.CreateEntity(LargeArchetype);
+						}
+					);
+				}
+			};
+		PhaseManager->RegisterDynamicProcessor(*CreateLargeProcessor);
+
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		Super::Update();
+		return true;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+
+		// After the phase runs, deferred commands are flushed; verify counts.
+		const int32 IntsCount = EntityManager->DebugGetArchetypeEntitiesCount(IntsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in IntsArchetype"), IntsCount, NumToSpawn);
+
+		const int32 FloatsCount = EntityManager->DebugGetArchetypeEntitiesCount(FloatsArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in FloatsArchetype"), FloatsCount, NumToSpawn);
+
+		const int32 LargeCount = EntityManager->DebugGetArchetypeEntitiesCount(LargeArchetype);
+		AITEST_EQUAL_LATENT(TEXT("Expected number of entities created in LargeArchetype"), LargeCount, NumToSpawn);
+
+		PhaseManager->UnregisterDynamicProcessor(*CreateIntsProcessor);
+		CreateIntsProcessor->MarkAsGarbage();
+		CreateIntsProcessor = nullptr;
+		PhaseManager->UnregisterDynamicProcessor(*CreateFloatsProcessor);
+		CreateFloatsProcessor->MarkAsGarbage();
+		CreateFloatsProcessor = nullptr;
+		PhaseManager->UnregisterDynamicProcessor(*CreateLargeProcessor);
+		CreateLargeProcessor->MarkAsGarbage();
+		CreateLargeProcessor = nullptr;
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FComplex_CreateEntitiesDeferred, "System.Mass.Complex.CreateEntitiesDeferred");
+
+#include "HAL/IConsoleManager.h"
+
+struct FComplex_DestroyEntitiesDuringQuery : FProcessingPhasesTestBase
+{
+	using Super = FProcessingPhasesTestBase;
+
+	static constexpr int32 NumToSpawn = 10;
+	static constexpr EMassProcessingPhase PhaseToRun = EMassProcessingPhase::PrePhysics;
+
+	TObjectPtr<UMassTestProcessorBase> DestroyEntitiesProcessor = nullptr;
+
+	// Store the old CVar state to restore it later
+	bool bOldFullyParallel = true;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool SetUp() override
+	{
+		// 1. Force Mass to run synchronously via CVar before Super::SetUp initializes the PhaseManager.
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.FullyParallel")))
+		{
+			bOldFullyParallel = CVar->GetBool();
+			CVar->Set(false, ECVF_SetByCode);
+		}
+
+		// Now initialize the environment (which reads the CVar)
+		if (!Super::SetUp())
+		{
+			return false;
+		}
+
+		// 2. Spawn entities
+		TArray<FMassEntityHandle> Created;
+		Created.Reserve(NumToSpawn);
+		EntityManager->BatchCreateEntities(IntsArchetype, NumToSpawn, Created);
+
+		// 3. Setup the processor
+		DestroyEntitiesProcessor = NewObject<UMassTestProcessorBase>(GetTransientPackage());
+		DestroyEntitiesProcessor->SetShouldAllowMultipleInstances(true);
+		DestroyEntitiesProcessor->SetProcessingPhase(PhaseToRun);
+		DestroyEntitiesProcessor->CallInitialize(GetTransientPackage(), EntityManager->AsShared());
+
+		// Note: We are NOT setting bRequiresMainThreadExecution = true here.
+		// We rely on "mass.FullyParallel = false" to force the phase to run on the GameThread.
+
+		DestroyEntitiesProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+
+		DestroyEntitiesProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
+			{
+				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Destroying Entities (CVar Synchronous)"));
+
+				DestroyEntitiesProcessor->EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+					{
+						for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+						{
+							FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+
+							// Direct access to EntityManager (Main Buffer).
+							// This is safe because mass.FullyParallel=false ensures this runs on the GameThread.
+							EntityManager->Defer().DestroyEntity(Entity);
+						}
+					});
+
+				UE_LOG(LogMassComplexTest, Log, TEXT("End Destroying Entities (CVar Synchronous)"));
+			};
+
+		PhaseManager->RegisterDynamicProcessor(*DestroyEntitiesProcessor);
+
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		Super::Update();
+		return true;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+
+		const int32 IntsCount = EntityManager->DebugGetArchetypeEntitiesCount(IntsArchetype);
+
+		AITEST_EQUAL_LATENT(TEXT("Expected IntsArchetype count to be 0 after synchronous destruction"), IntsCount, 0);
+
+		PhaseManager->UnregisterDynamicProcessor(*DestroyEntitiesProcessor);
+		DestroyEntitiesProcessor->MarkAsGarbage();
+		DestroyEntitiesProcessor = nullptr;
+
+		// Restore the CVar to avoid side effects on other tests
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.FullyParallel")))
+		{
+			CVar->Set(bOldFullyParallel, ECVF_SetByCode);
+		}
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FComplex_DestroyEntitiesDuringQuery, "System.Mass.Complex.DestroyEntitiesDuringQuery");
 } // namespace FMassComplexTest
 
 UE_ENABLE_OPTIMIZATION_SHIP

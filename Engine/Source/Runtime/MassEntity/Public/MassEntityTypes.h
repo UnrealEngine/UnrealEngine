@@ -30,6 +30,7 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("Mass Total Frame Time"), STAT_Mass_Total, STATGR
 
 struct FMassArchetypeData;
 struct FMassEntityQuery;
+struct FMassArchetypeHandle;
 
 namespace UE::Mass
 {
@@ -122,6 +123,8 @@ struct FMassArchetypeCompositionDescriptor
 	explicit FMassArchetypeCompositionDescriptor(const FMassElementBitSet& InElements)
 		: ElementsBitSet(InElements)
 	{}
+
+	explicit MASSENTITY_API FMassArchetypeCompositionDescriptor(const FMassArchetypeHandle& ArchetypeHandle);
 
 	void Reset()
 	{

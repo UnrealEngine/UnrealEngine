@@ -3,6 +3,7 @@
 #include "MassEntityTypes.h"
 
 #include "MassArchetypeData.h"
+#include "MassArchetypeTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityTypes)
 
@@ -36,6 +37,12 @@ FString LexToString(const EMassObservedOperationFlags Value)
 //-----------------------------------------------------------------------------
 // FMassArchetypeCompositionDescriptor
 //-----------------------------------------------------------------------------
+FMassArchetypeCompositionDescriptor::FMassArchetypeCompositionDescriptor(const FMassArchetypeHandle& ArchetypeHandle)
+{
+	FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+	*this = ArchetypeData.GetCompositionDescriptor();
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 int32 FMassArchetypeCompositionDescriptor::CountStoredTypes() const
 {
