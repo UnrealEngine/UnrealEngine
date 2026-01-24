@@ -68,6 +68,11 @@ public class TextureFormatOodle : ModuleRules
 	{
 		bRequiresPlatformSDK = true;
 		
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			PCHUsage = PCHUsageMode.NoPCHs; 
+		}
+
 		IWYUSupport = IWYUSupport.None;
 
 		ShortName = "TextureFormatOodle";
