@@ -1586,6 +1586,7 @@ const FD3D12RootSignature* FD3D12Adapter::GetGlobalRayTracingRootSignature(const
 	QBSS.ShaderBindingLayout = ShaderBindingLayout;
 	QBSS.RootSignatureType = RS_RayTracingGlobal;
 	QBSS.bUseDiagnosticBuffer = true;
+	QBSS.bNeedsNvIntrinsicsSpace = IsRHIDeviceNVIDIA();
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	QBSS.bUseDirectlyIndexedResourceHeap = GetBindlessDescriptorAllocator().AreResourcesBindless();
