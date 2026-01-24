@@ -16,12 +16,11 @@
 #include "Framework/Text/TextEditHelper.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Internationalization/BreakIterator.h"
-#include "SlateSettings.h"
 #include "HAL/PlatformApplicationMisc.h"
 
 /**
  * Ensure that text transactions are always completed.
- * i.e. never forget to call FinishChangingText();
+ * i.e. never forget to call EndEditTransaction();
  */
 struct FScopedEditableTextTransaction
 {
@@ -29,7 +28,7 @@ public:
 	explicit FScopedEditableTextTransaction(FSlateEditableTextLayout& InEditableTextLayout)
 		: EditableTextLayout(&InEditableTextLayout)
 	{
-		EditableTextLayout->BeginEditTransation();
+		EditableTextLayout->BeginEditTransaction();
 	}
 
 	~FScopedEditableTextTransaction()
@@ -65,7 +64,7 @@ bool IsCharAllowed(const TCHAR InChar)
 
 }
 
-FSlateEditableTextLayout::FSlateEditableTextLayout(ISlateEditableTextWidget& InOwnerWidget, const TAttribute<FText>& InInitialText, FTextBlockStyle InTextStyle, const TOptional<ETextShapingMethod> InTextShapingMethod, const TOptional<ETextFlowDirection> InTextFlowDirection, const FCreateSlateTextLayout& InCreateSlateTextLayout, TSharedRef<ITextLayoutMarshaller> InTextMarshaller, TSharedRef<ITextLayoutMarshaller> InHintTextMarshaller)
+void FSlateEditableTextLayout::Construct(TAttribute<FText> InInitialText, FTextBlockStyle InTextStyle, const TOptional<ETextShapingMethod>& InTextShapingMethod, const TOptional<ETextFlowDirection>& InTextFlowDirection, const FCreateSlateTextLayout& InCreateSlateTextLayout, TSharedRef<ITextLayoutMarshaller> InTextMarshaller, TSharedRef<ITextLayoutMarshaller> InHintTextMarshaller)
 {
 	CreateSlateTextLayout = InCreateSlateTextLayout;
 	if (!CreateSlateTextLayout.IsBound())
@@ -76,12 +75,13 @@ FSlateEditableTextLayout::FSlateEditableTextLayout(ISlateEditableTextWidget& InO
 			});
 	}
 
-	OwnerWidget = &InOwnerWidget;
-	Marshaller = InTextMarshaller;
-	HintMarshaller = InHintTextMarshaller;
-	TextStyle = InTextStyle;
+	const TSharedRef<SWidget> OwnerSlateWidget = OwnerWidget->GetSlateWidget();
+
+	Marshaller = MoveTemp(InTextMarshaller);
+	HintMarshaller = MoveTemp(InHintTextMarshaller);
+	TextStyle = MoveTemp(InTextStyle);
 	HintTextStyle = TextStyle;
-	TextLayout = CreateSlateTextLayout.Execute(&InOwnerWidget.GetSlateWidget().Get(), TextStyle);
+	TextLayout = CreateSlateTextLayout.Execute(&OwnerSlateWidget.Get(), TextStyle);
 
 	WrapTextAt = 0.0f;
 	AutoWrapText = false;
@@ -96,7 +96,7 @@ FSlateEditableTextLayout::FSlateEditableTextLayout(ISlateEditableTextWidget& InO
 
 	GraphemeBreakIterator = GSlateUseSharedBreakIterator ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator();
 
-	BoundText = InInitialText;
+	BoundText = MoveTemp(InInitialText);
 
 	// Set the initial text - the same as SetText, but doesn't call OnTextChanged as that can cause a crash during construction
 	{
@@ -149,7 +149,7 @@ FSlateEditableTextLayout::FSlateEditableTextLayout(ISlateEditableTextWidget& InO
 
 	auto ExecuteDeleteAction = [this]()
 	{
-		BeginEditTransation();
+		BeginEditTransaction();
 		DeleteSelectedText();
 		EndEditTransaction();
 	};
@@ -220,10 +220,10 @@ FSlateEditableTextLayout::~FSlateEditableTextLayout()
 	}
 }
 
-void FSlateEditableTextLayout::SetText(const TAttribute<FText>& InText)
+void FSlateEditableTextLayout::SetText(TAttribute<FText> InText)
 {
 	const FText PreviousText = BoundText.Get(FText::GetEmpty());
-	BoundText = InText;
+	BoundText = MoveTemp(InText);
 	const FText NewText = BoundText.Get(FText::GetEmpty());
 
 	// We need to force an update if the text doesn't match the editable text, as the editable 
@@ -257,7 +257,7 @@ void FSlateEditableTextLayout::SetText(const TAttribute<FText>& InText)
 	}
 }
 
-int32 FSlateEditableTextLayout::GetTextLineCount()
+int32 FSlateEditableTextLayout::GetTextLineCount() const
 {
 	return TextLayout->GetLineCount();
 }
@@ -269,9 +269,9 @@ FText FSlateEditableTextLayout::GetText() const
 	return BoundText.Get(FText::GetEmpty());
 }
 
-void FSlateEditableTextLayout::SetHintText(const TAttribute<FText>& InHintText)
+void FSlateEditableTextLayout::SetHintText(TAttribute<FText> InHintText)
 {
-	HintText = InHintText;
+	HintText = MoveTemp(InHintText);
 
 	// If we have hint text that is either non-empty or bound to a delegate, we'll also need to make the hint text layout
 	if (HintText.IsBound() || !HintText.Get(FText::GetEmpty()).IsEmpty())
@@ -292,11 +292,11 @@ FText FSlateEditableTextLayout::GetHintText() const
 	return HintText.Get(FText::GetEmpty());
 }
 
-void FSlateEditableTextLayout::SetSearchText(const TAttribute<FText>& InSearchText)
+void FSlateEditableTextLayout::SetSearchText(TAttribute<FText> InSearchText)
 {
 	const FText& SearchTextToSet = InSearchText.Get(FText::GetEmpty());
 
-	BoundSearchText = InSearchText;
+	BoundSearchText = MoveTemp(InSearchText);
 	BoundSearchTextLastTick = FTextSnapshot(SearchTextToSet);
 
 	BeginSearch(SearchTextToSet);
@@ -325,6 +325,9 @@ void FSlateEditableTextLayout::SetTextStyle(const FTextBlockStyle& InTextStyle)
 
 	TextLayout->SetDefaultTextStyle(TextStyle);
 	Marshaller->MakeDirty(); // will regenerate the text using the new default style
+
+	// Using Layout as changing text block size can affect the size.
+	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::Layout);
 }
 
 const FTextBlockStyle& FSlateEditableTextLayout::GetTextStyle() const
@@ -332,9 +335,9 @@ const FTextBlockStyle& FSlateEditableTextLayout::GetTextStyle() const
 	return TextStyle;
 }
 
-void FSlateEditableTextLayout::SetHintTextOpacity(const TAttribute<float>& InOpacity)
+void FSlateEditableTextLayout::SetHintTextOpacity(TAttribute<float> InOpacity)
 {
-	HintTextOpacity = InOpacity;
+	HintTextOpacity = MoveTemp(InOpacity);
 }
 
 float FSlateEditableTextLayout::GetHintTextOpacity() const
@@ -467,76 +470,93 @@ FTextSelection FSlateEditableTextLayout::GetSelection() const
 
 void FSlateEditableTextLayout::SetTextShapingMethod(const TOptional<ETextShapingMethod>& InTextShapingMethod)
 {
-	TextLayout->SetTextShapingMethod((InTextShapingMethod.IsSet()) ? InTextShapingMethod.GetValue() : GetDefaultTextShapingMethod());
+	const ETextShapingMethod NewShapingMethod = InTextShapingMethod.Get(GetDefaultTextShapingMethod());
+	if (NewShapingMethod != TextLayout->GetTextShapingMethod())
+	{
+		TextLayout->SetTextShapingMethod(NewShapingMethod);
+
+		OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::Layout);
+	}
 }
 
 void FSlateEditableTextLayout::SetTextFlowDirection(const TOptional<ETextFlowDirection>& InTextFlowDirection)
 {
-	TextLayout->SetTextFlowDirection((InTextFlowDirection.IsSet()) ? InTextFlowDirection.GetValue() : GetDefaultTextFlowDirection());
+	const ETextFlowDirection NewFlowDirection = InTextFlowDirection.Get(GetDefaultTextFlowDirection());
+	if (NewFlowDirection != TextLayout->GetTextFlowDirection())
+	{
+		TextLayout->SetTextFlowDirection(NewFlowDirection);
+
+		OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::Layout);
+	}
 }
 
-void FSlateEditableTextLayout::SetTextWrapping(const TAttribute<float>& InWrapTextAt, const TAttribute<bool>& InAutoWrapText, const TAttribute<ETextWrappingPolicy>& InWrappingPolicy)
+void FSlateEditableTextLayout::SetTextWrapping(TAttribute<float> InWrapTextAt, TAttribute<bool> InAutoWrapText, TAttribute<ETextWrappingPolicy> InWrappingPolicy)
 {
-	WrapTextAt = InWrapTextAt;
-	AutoWrapText = InAutoWrapText;
-	WrappingPolicy = InWrappingPolicy;
+	WrapTextAt = MoveTemp(InWrapTextAt);
+	AutoWrapText = MoveTemp(InAutoWrapText);
+	WrappingPolicy = MoveTemp(InWrappingPolicy);
 
 	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::LayoutAndVolatility);
 }
 
-void FSlateEditableTextLayout::SetWrapTextAt(const TAttribute<float>& InWrapTextAt)
+void FSlateEditableTextLayout::SetWrapTextAt(TAttribute<float> InWrapTextAt)
 {
-	WrapTextAt = InWrapTextAt;
+	WrapTextAt = MoveTemp(InWrapTextAt);
 
 	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::LayoutAndVolatility);
 }
 
-void FSlateEditableTextLayout::SetAutoWrapText(const TAttribute<bool>& InAutoWrapText)
+void FSlateEditableTextLayout::SetAutoWrapText(TAttribute<bool> InAutoWrapText)
 {
-	AutoWrapText = InAutoWrapText;
+	AutoWrapText = MoveTemp(InAutoWrapText);
 
 	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::LayoutAndVolatility);
 }
 
-void FSlateEditableTextLayout::SetWrappingPolicy(const TAttribute<ETextWrappingPolicy>& InWrappingPolicy)
+void FSlateEditableTextLayout::SetWrappingPolicy(TAttribute<ETextWrappingPolicy> InWrappingPolicy)
 {
-	WrappingPolicy = InWrappingPolicy;
+	WrappingPolicy = MoveTemp(InWrappingPolicy);
 
 	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::LayoutAndVolatility);
 }
 
-void FSlateEditableTextLayout::SetMargin(const TAttribute<FMargin>& InMargin)
+void FSlateEditableTextLayout::SetMargin(TAttribute<FMargin> InMargin)
 {
-	Margin = InMargin;
+	Margin = MoveTemp(InMargin);
 
 	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::LayoutAndVolatility);
 }
 
-void FSlateEditableTextLayout::SetJustification(const TAttribute<ETextJustify::Type>& InJustification)
+void FSlateEditableTextLayout::SetJustification(TAttribute<ETextJustify::Type> InJustification)
 {
 	if (!Justification.IdenticalTo(InJustification))
 	{
-		Justification = InJustification;
+		Justification = MoveTemp(InJustification);
 
 		OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::LayoutAndVolatility);
 	}
 }
 
-void FSlateEditableTextLayout::SetLineHeightPercentage(const TAttribute<float>& InLineHeightPercentage)
+ETextJustify::Type FSlateEditableTextLayout::GetJustification() const
 {
-	LineHeightPercentage = InLineHeightPercentage;
+	return Justification.Get(ETextJustify::Left);
+}
+
+void FSlateEditableTextLayout::SetLineHeightPercentage(TAttribute<float> InLineHeightPercentage)
+{
+	LineHeightPercentage = MoveTemp(InLineHeightPercentage);
 
 	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::LayoutAndVolatility);
 }
 
-void FSlateEditableTextLayout::SetApplyLineHeightToBottomLine(const TAttribute<bool>& InApplyLineHeightToBottomLine)
+void FSlateEditableTextLayout::SetApplyLineHeightToBottomLine(TAttribute<bool> InApplyLineHeightToBottomLine)
 {
-	ApplyLineHeightToBottomLine = InApplyLineHeightToBottomLine;
+	ApplyLineHeightToBottomLine = MoveTemp(InApplyLineHeightToBottomLine);
 
 	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::LayoutAndVolatility);
 }
 
-void FSlateEditableTextLayout::SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy)
+void FSlateEditableTextLayout::SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy)
 {
 	if(OverflowPolicyOverride != InOverflowPolicy)
 	{
@@ -830,7 +850,7 @@ float FSlateEditableTextLayout::GetComputedWrappingWidth() const
 
 bool FSlateEditableTextLayout::GetAutoWrapText() const
 {
-	return AutoWrapText.Get();
+	return AutoWrapText.Get(false);
 }
 
 bool FSlateEditableTextLayout::HandleFocusReceived(const FFocusEvent& InFocusEvent)
@@ -3179,7 +3199,7 @@ bool FSlateEditableTextLayout::HasTextChangedFromOriginal() const
 	return bHasChanged;
 }
 
-void FSlateEditableTextLayout::BeginEditTransation()
+void FSlateEditableTextLayout::BeginEditTransaction()
 {
 	NumTransactionsOpened += 1;
 	
@@ -3529,7 +3549,7 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 	// If we're auto-wrapping, we need to hide the scrollbars until the first valid auto-wrap has been performed
 	// If we don't do this, then we can get some nasty layout shuffling as the scrollbars appear for one frame and then vanish again
 	// We also hide the scrollbars for non-multi-line text widgets
-	const EVisibility ScrollBarVisiblityOverride = ((AutoWrapText.Get() && CachedSize.IsZero()) || !OwnerWidget->IsMultiLineTextEdit()) ? EVisibility::Collapsed : EVisibility::Visible;
+	const EVisibility ScrollBarVisibilityOverride = ((AutoWrapText.Get(false) && CachedSize.IsZero()) || !OwnerWidget->IsMultiLineTextEdit()) ? EVisibility::Collapsed : EVisibility::Visible;
 
 	// Try and make sure that the line containing the cursor is in view
 	if (PositionToScrollIntoView.IsSet())
@@ -3579,7 +3599,7 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 
 		// Update the scrollbar with the clamped version of the offset
 		ScrollOffset.X = ViewOffset * ContentSize;
-		ScrollOffset.X = OwnerWidget->UpdateAndClampHorizontalScrollBar(ViewOffset, ViewFraction, ScrollBarVisiblityOverride);
+		ScrollOffset.X = OwnerWidget->UpdateAndClampHorizontalScrollBar(ViewOffset, ViewFraction, ScrollBarVisibilityOverride);
 	}
 
 	{
@@ -3592,15 +3612,15 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 
 		// Update the scrollbar with the clamped version of the offset
 		ScrollOffset.Y = ViewOffset * ContentSize;
-		ScrollOffset.Y = OwnerWidget->UpdateAndClampVerticalScrollBar(ViewOffset, ViewFraction, ScrollBarVisiblityOverride);
+		ScrollOffset.Y = OwnerWidget->UpdateAndClampVerticalScrollBar(ViewOffset, ViewFraction, ScrollBarVisibilityOverride);
 	}
 
 	TextLayout->SetVisibleRegion(AllottedGeometry.Size, FVector2D(ScrollOffset) * TextLayout->GetScale());
 }
 
-int32 FSlateEditableTextLayout::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled)
+int32 FSlateEditableTextLayout::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	// Update the auto-wrap size now that we have computed paint geometry; won't take affect until text frame
+	// Update the auto-wrap size now that we have computed paint geometry; won't take effect until text frame
 	// Note: This is done here rather than in Tick(), because Tick() doesn't get called while resizing windows, but OnPaint() does
 	CachedSize = FVector2f(AllottedGeometry.GetLocalSize());
 
@@ -3627,27 +3647,27 @@ void FSlateEditableTextLayout::CacheDesiredSize(float LayoutScaleMultiplier)
 	const float CaretWidth = FTextEditHelper::CalculateCaretWidth(FontMaxCharHeight);
 
 	// Get the wrapping width and font to see if they have changed
-	float WrappingWidth = WrapTextAt.Get();
+	float WrappingWidth = WrapTextAt.Get(0.0f);
 
 	// Text wrapping can either be used defined (WrapTextAt), automatic (AutoWrapText), or a mixture of both
 	// Take whichever has the smallest value (>1)
-	if (AutoWrapText.Get() && CachedSize.X >= 1.0f)
+	if (AutoWrapText.Get(false) && CachedSize.X >= 1.0f)
 	{
 		WrappingWidth = (WrappingWidth >= 1.0f) ? FMath::Min(WrappingWidth, CachedSize.X) : CachedSize.X;
 	}
 
 	// Append the caret width to the margin to make sure it doesn't get clipped
-	FMargin MarginValue = Margin.Get();
+	FMargin MarginValue = Margin.Get(FMargin(0));
 	MarginValue.Left += CaretWidth;
 	MarginValue.Right += CaretWidth;
 
 	TextLayout->SetScale(LayoutScaleMultiplier);
 	TextLayout->SetWrappingWidth(WrappingWidth);
-	TextLayout->SetWrappingPolicy(WrappingPolicy.Get());
+	TextLayout->SetWrappingPolicy(WrappingPolicy.Get(ETextWrappingPolicy::DefaultWrapping));
 	TextLayout->SetMargin(MarginValue);
-	TextLayout->SetLineHeightPercentage(LineHeightPercentage.Get());
-	TextLayout->SetApplyLineHeightToBottomLine(ApplyLineHeightToBottomLine.Get());
-	TextLayout->SetJustification(Justification.Get());
+	TextLayout->SetLineHeightPercentage(LineHeightPercentage.Get(1.0f));
+	TextLayout->SetApplyLineHeightToBottomLine(ApplyLineHeightToBottomLine.Get(false));
+	TextLayout->SetJustification(Justification.Get(ETextJustify::Left));
 	TextLayout->SetVisibleRegion(FVector2D(CachedSize), FVector2D(ScrollOffset) * TextLayout->GetScale());
 	TextLayout->UpdateIfNeeded();
 }
@@ -3659,7 +3679,7 @@ FVector2D FSlateEditableTextLayout::ComputeDesiredSize(float LayoutScaleMultipli
 	const float FontMaxCharHeight = FTextEditHelper::GetFontHeight(TextStyle.Font);
 	const float CaretWidth = FTextEditHelper::CalculateCaretWidth(FontMaxCharHeight);
 
-	const float WrappingWidth = WrapTextAt.Get();
+	const float WrappingWidth = WrapTextAt.Get(0.0f);
 	float DesiredWidth = 0.0f;
 	float DesiredHeight = 0.0f;
 
@@ -3667,12 +3687,12 @@ FVector2D FSlateEditableTextLayout::ComputeDesiredSize(float LayoutScaleMultipli
 	if (TextLayout->IsEmpty() && HintTextLayout.IsValid())
 	{
 		// Append the caret width to the margin to mimic what happens to the main text layout
-		FMargin MarginValue = Margin.Get();
+		FMargin MarginValue = Margin.Get(FMargin(0));
 		MarginValue.Left += CaretWidth;
 		MarginValue.Right += CaretWidth;
 
 		const FVector2D HintTextSize = HintTextLayout->ComputeDesiredSize(
-			FSlateTextBlockLayout::FWidgetDesiredSizeArgs(HintText.Get(), FText::GetEmpty(), WrapTextAt.Get(), AutoWrapText.Get(), WrappingPolicy.Get(), ETextTransformPolicy::None, MarginValue, LineHeightPercentage.Get(), ApplyLineHeightToBottomLine.Get(), Justification.Get()),
+			FSlateTextBlockLayout::FWidgetDesiredSizeArgs(HintText.Get(FText::GetEmpty()), FText::GetEmpty(), WrappingWidth, AutoWrapText.Get(false), WrappingPolicy.Get(ETextWrappingPolicy::DefaultWrapping), ETextTransformPolicy::None, MarginValue, LineHeightPercentage.Get(1.0f), ApplyLineHeightToBottomLine.Get(false), Justification.Get(ETextJustify::Left)),
 			LayoutScaleMultiplier, HintTextStyle
 			);
 
@@ -4184,7 +4204,7 @@ void FSlateEditableTextLayout::FTextInputMethodContext::BeginComposition()
 	{
 		bIsComposing = true;
 
-		OwnerLayout->BeginEditTransation();
+		OwnerLayout->BeginEditTransaction();
 		OwnerLayout->UpdateCursorHighlight();
 	}
 }

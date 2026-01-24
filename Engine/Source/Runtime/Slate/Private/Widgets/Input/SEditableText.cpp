@@ -4,6 +4,7 @@
 #include "Framework/Text/TextEditHelper.h"
 #include "Framework/Text/PlainTextLayoutMarshaller.h"
 #include "Widgets/Text/SlateEditableTextLayout.h"
+#include "Widgets/Text/SlateTextBlockLayout.h"
 #include "Types/ReflectionMetadata.h"
 #include "Types/TrackedMetaData.h"
 
@@ -12,6 +13,7 @@
 #endif
 
 SEditableText::SEditableText()
+	: SlateEditableTextLayout(*this)
 {
 #if WITH_ACCESSIBILITY
 	AccessibleBehavior = EAccessibleBehavior::Auto;
@@ -19,15 +21,9 @@ SEditableText::SEditableText()
 #endif
 }
 
-SEditableText::~SEditableText()
-{
-	// Needed to avoid "deletion of pointer to incomplete type 'FSlateEditableTextLayout'; no destructor called" error when using TUniquePtr
-}
-
 void SEditableText::Construct( const FArguments& InArgs )
 {
-	bIsReadOnly = InArgs._IsReadOnly;
-	bIsPassword = InArgs._IsPassword;
+	SetIsReadOnly(InArgs._IsReadOnly);
 
 	bIsCaretMovedWhenGainFocus = InArgs._IsCaretMovedWhenGainFocus;
 	bSelectAllTextWhenFocused = InArgs._SelectAllTextWhenFocused;
@@ -40,7 +36,7 @@ void SEditableText::Construct( const FArguments& InArgs )
 	OnTextChangedCallback = InArgs._OnTextChanged;
 	OnTextCommittedCallback = InArgs._OnTextCommitted;
 	OnCursorMovedWithSelectionCallback = InArgs._OnCursorMovedWithSelection;
-	MinDesiredWidth = InArgs._MinDesiredWidth;
+	SetMinDesiredWidth(InArgs._MinDesiredWidth);
 	bSelectAllTextOnCommit = InArgs._SelectAllTextOnCommit;
 	bSelectWordOnMouseDoubleClick = InArgs._SelectWordOnMouseDoubleClick;
 	VirtualKeyboardType = InArgs._VirtualKeyboardType;
@@ -51,10 +47,6 @@ void SEditableText::Construct( const FArguments& InArgs )
 	OnKeyDownHandler = InArgs._OnKeyDownHandler;
 	bEnableIntegratedKeyboard = InArgs._EnableIntegratedKeyboard;
 
-	Font = InArgs._Font;
-	ColorAndOpacity = InArgs._ColorAndOpacity;
-	BackgroundImageSelected = InArgs._BackgroundImageSelected;
-
 	// We use the given style when creating the text layout as it may not be safe to call the override delegates until we've finished being constructed
 	// The first call to SynchronizeTextStyle will apply the correct overrides, and that will happen before the first paint
 	check(InArgs._Style);
@@ -64,25 +56,30 @@ void SEditableText::Construct( const FArguments& InArgs )
 	TextStyle.HighlightShape = InArgs._Style->BackgroundImageSelected;
 
 	PlainTextMarshaller = FPlainTextLayoutMarshaller::Create();
-	PlainTextMarshaller->SetIsPassword(bIsPassword);
 
 	// We use a separate marshaller for the hint text, as that should never be displayed as a password
 	TSharedRef<FPlainTextLayoutMarshaller> HintTextMarshaller = FPlainTextLayoutMarshaller::Create();
 
-	EditableTextLayout = MakeUnique<FSlateEditableTextLayout>(*this, InArgs._Text, TextStyle, InArgs._TextShapingMethod, InArgs._TextFlowDirection, FCreateSlateTextLayout(), PlainTextMarshaller.ToSharedRef(), HintTextMarshaller);
-	EditableTextLayout->SetHintText(InArgs._HintText);
-	EditableTextLayout->SetHintTextOpacity(InArgs._HintTextOpacity);
-	EditableTextLayout->SetSearchText(InArgs._SearchText);
-	EditableTextLayout->SetCursorBrush(InArgs._CaretImage.IsSet() ? InArgs._CaretImage : &InArgs._Style->CaretImage);
-	EditableTextLayout->SetCompositionBrush(InArgs._BackgroundImageComposing.IsSet() ? InArgs._BackgroundImageComposing : &InArgs._Style->BackgroundImageComposing);
-	EditableTextLayout->SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
-	EditableTextLayout->SetJustification(InArgs._Justification);
-	EditableTextLayout->SetOverflowPolicy(InArgs._OverflowPolicy);
-	EditableTextLayout->SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
+	SlateEditableTextLayout.Construct(InArgs._Text, TextStyle, InArgs._TextShapingMethod, InArgs._TextFlowDirection, FCreateSlateTextLayout(), PlainTextMarshaller.ToSharedRef(), MoveTemp(HintTextMarshaller));
+	SlateEditableTextLayout.SetCursorBrush(InArgs._CaretImage.IsSet() ? InArgs._CaretImage : &InArgs._Style->CaretImage);
+	SlateEditableTextLayout.SetCompositionBrush(InArgs._BackgroundImageComposing.IsSet() ? InArgs._BackgroundImageComposing : &InArgs._Style->BackgroundImageComposing);
+	SlateEditableTextLayout.SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
+	SlateEditableTextLayout.SetOverflowPolicy(InArgs._OverflowPolicy);
+	SlateEditableTextLayout.SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
 	if (InArgs._OnAllFontFacesFinishLoading.IsBound())
 	{
-		EditableTextLayout->SetOnAllFontFacesFinishLoadingDelegate(InArgs._OnAllFontFacesFinishLoading);
+		SlateEditableTextLayout.SetOnAllFontFacesFinishLoadingDelegate(InArgs._OnAllFontFacesFinishLoading);
 	}
+
+	SetText(InArgs._Text);
+	SetIsPassword(InArgs._IsPassword);
+	SetHintText(InArgs._HintText);
+	SetHintTextOpacity(InArgs._HintTextOpacity);
+	SetSearchText(InArgs._SearchText);
+	SetFont(InArgs._Font);
+	SetBackgroundImageSelected(InArgs._BackgroundImageSelected);
+	SetColorAndOpacity(InArgs._ColorAndOpacity);
+	SetJustification(InArgs._Justification);
 
 	// build context menu extender
 	MenuExtender = MakeShareable(new FExtender());
@@ -91,31 +88,31 @@ void SEditableText::Construct( const FArguments& InArgs )
 	AddMetadata(MakeShared<FTrackedMetaData>(this, FName("EditableText")));
 }
 
-void SEditableText::SetText( const TAttribute< FText >& InNewText )
+void SEditableText::SetText(TAttribute<FText> InNewText)
 {
-	EditableTextLayout->SetText(InNewText);
+	SlateEditableTextLayout.SetText(MoveTemp(InNewText));
 }
 
 FText SEditableText::GetText() const
 {
-	return EditableTextLayout->GetText();
+	return SlateEditableTextLayout.GetText();
 }
 
 bool SEditableText::SetEditableText(const FText& InNewText)
 {
-	return EditableTextLayout->SetEditableText(InNewText);
+	return SlateEditableTextLayout.SetEditableText(InNewText);
 }
 
-void SEditableText::SetFont( const TAttribute< FSlateFontInfo >& InNewFont )
+void SEditableText::SetFont(TAttribute<FSlateFontInfo> InNewFont)
 {
-	Font = InNewFont;
+	Font = MoveTemp(InNewFont);
 
 	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 FSlateFontInfo SEditableText::GetFont() const
 {
-	return Font.Get();
+	return Font.Get(SlateEditableTextLayout.GetTextStyle().Font);
 }
 
 void SEditableText::SetTextStyle( const FEditableTextStyle& InNewTextStyle )
@@ -131,25 +128,25 @@ void SEditableText::SetTextBlockStyle(const FTextBlockStyle* InTextStyle)
 {
 	if (InTextStyle)
 	{
-		EditableTextLayout->SetTextStyle(*InTextStyle);
+		SlateEditableTextLayout.SetTextStyle(*InTextStyle);
 		Invalidate(EInvalidateWidgetReason::Layout); //Using Layout as changing text block size can affect the size.
 	}
 }
 
 void SEditableText::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	EditableTextLayout->Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	SlateEditableTextLayout.Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
 int32 SEditableText::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
-	const FTextBlockStyle& EditableTextStyle = EditableTextLayout->GetTextStyle();
+	const FTextBlockStyle& EditableTextStyle = SlateEditableTextLayout.GetTextStyle();
 	const FLinearColor ForegroundColor = EditableTextStyle.ColorAndOpacity.GetColor(InWidgetStyle);
 
 	FWidgetStyle TextWidgetStyle = FWidgetStyle(InWidgetStyle)
 		.SetForegroundColor(ForegroundColor);
 
-	LayerId = EditableTextLayout->OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, TextWidgetStyle, ShouldBeEnabled(bParentEnabled));
+	LayerId = SlateEditableTextLayout.OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, TextWidgetStyle, ShouldBeEnabled(bParentEnabled));
 
 	return LayerId;
 }
@@ -157,25 +154,25 @@ int32 SEditableText::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedG
 void SEditableText::CacheDesiredSize(float LayoutScaleMultiplier)
 {
 	SynchronizeTextStyle();
-	EditableTextLayout->CacheDesiredSize(LayoutScaleMultiplier);
+	SlateEditableTextLayout.CacheDesiredSize(LayoutScaleMultiplier);
 	SWidget::CacheDesiredSize(LayoutScaleMultiplier);
 }
 
 FVector2D SEditableText::ComputeDesiredSize(float LayoutScaleMultiplier) const
 {
-	FVector2D TextLayoutSize = EditableTextLayout->ComputeDesiredSize(LayoutScaleMultiplier);
-	TextLayoutSize.X = FMath::Max(TextLayoutSize.X, MinDesiredWidth.Get());
+	FVector2D TextLayoutSize = SlateEditableTextLayout.ComputeDesiredSize(LayoutScaleMultiplier);
+	TextLayoutSize.X = FMath::Max(TextLayoutSize.X, MinDesiredWidth.Get(0.0f));
 	return TextLayoutSize;
 }
 
 FChildren* SEditableText::GetChildren()
 {
-	return EditableTextLayout->GetChildren();
+	return SlateEditableTextLayout.GetChildren();
 }
 
 void SEditableText::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
 {
-	EditableTextLayout->OnArrangeChildren(AllottedGeometry, ArrangedChildren);
+	SlateEditableTextLayout.OnArrangeChildren(AllottedGeometry, ArrangedChildren);
 }
 
 FReply SEditableText::OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
@@ -188,7 +185,7 @@ FReply SEditableText::OnDragOver( const FGeometry& MyGeometry, const FDragDropEv
 			return FReply::Handled();
 		}
 	}
-	
+
 	return FReply::Unhandled();
 }
 
@@ -199,11 +196,11 @@ FReply SEditableText::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent&
 	{
 		if ( DragDropOp->HasText() )
 		{
-			EditableTextLayout->SetText(FText::FromString(DragDropOp->GetText()));
+			SlateEditableTextLayout.SetText(FText::FromString(DragDropOp->GetText()));
 			return FReply::Handled();
 		}
 	}
-	
+
 	return FReply::Unhandled();
 }
 
@@ -214,13 +211,13 @@ bool SEditableText::SupportsKeyboardFocus() const
 
 FReply SEditableText::OnFocusReceived( const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent )
 {
-	EditableTextLayout->HandleFocusReceived(InFocusEvent);
+	SlateEditableTextLayout.HandleFocusReceived(InFocusEvent);
 	return FReply::Handled();
 }
 
 void SEditableText::OnFocusLost( const FFocusEvent& InFocusEvent )
 {
-	EditableTextLayout->HandleFocusLost(InFocusEvent);
+	SlateEditableTextLayout.HandleFocusLost(InFocusEvent);
 }
 
 FReply SEditableText::OnKeyChar( const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent )
@@ -232,10 +229,10 @@ FReply SEditableText::OnKeyChar( const FGeometry& MyGeometry, const FCharacterEv
 	{
 		Reply = OnKeyCharHandler.Execute(MyGeometry, InCharacterEvent);
 	}
-	
+
 	if (!Reply.IsEventHandled())
 	{
-		Reply = EditableTextLayout->HandleKeyChar(InCharacterEvent);
+		Reply = SlateEditableTextLayout.HandleKeyChar(InCharacterEvent);
 	}
 
 	return Reply;
@@ -253,7 +250,7 @@ FReply SEditableText::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& I
 
 	if (!Reply.IsEventHandled())
 	{
-		Reply = EditableTextLayout->HandleKeyDown(InKeyEvent);
+		Reply = SlateEditableTextLayout.HandleKeyDown(InKeyEvent);
 
 		if (!Reply.IsEventHandled())
 		{
@@ -266,27 +263,27 @@ FReply SEditableText::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& I
 
 FReply SEditableText::OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
 {
-	return EditableTextLayout->HandleKeyUp(InKeyEvent);
+	return SlateEditableTextLayout.HandleKeyUp(InKeyEvent);
 }
 
 FReply SEditableText::OnMouseButtonDown( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
 {
-	return EditableTextLayout->HandleMouseButtonDown(InMyGeometry, InMouseEvent);
+	return SlateEditableTextLayout.HandleMouseButtonDown(InMyGeometry, InMouseEvent);
 }
 
 FReply SEditableText::OnMouseButtonUp( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
 {
-	return EditableTextLayout->HandleMouseButtonUp(InMyGeometry, InMouseEvent);
+	return SlateEditableTextLayout.HandleMouseButtonUp(InMyGeometry, InMouseEvent);
 }
 
 FReply SEditableText::OnMouseMove( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
 {
-	return EditableTextLayout->HandleMouseMove(InMyGeometry, InMouseEvent);
+	return SlateEditableTextLayout.HandleMouseMove(InMyGeometry, InMouseEvent);
 }
 
 FReply SEditableText::OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
 {
-	return EditableTextLayout->HandleMouseButtonDoubleClick(InMyGeometry, InMouseEvent);
+	return SlateEditableTextLayout.HandleMouseButtonDoubleClick(InMyGeometry, InMouseEvent);
 }
 
 FCursorReply SEditableText::OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const
@@ -308,7 +305,7 @@ bool SEditableText::ComputeVolatility() const
 {
 	return SWidget::ComputeVolatility()
 		|| HasKeyboardFocus()
-		|| EditableTextLayout->ComputeVolatility()
+		|| SlateEditableTextLayout.ComputeVolatility()
 		|| Font.IsBound()
 		|| ColorAndOpacity.IsBound()
 		|| BackgroundImageSelected.IsBound()
@@ -317,200 +314,202 @@ bool SEditableText::ComputeVolatility() const
 		|| MinDesiredWidth.IsBound();
 }
 
-void SEditableText::SetHintText( const TAttribute< FText >& InHintText )
+void SEditableText::SetHintText(TAttribute<FText> InHintText )
 {
-	EditableTextLayout->SetHintText(InHintText);
+	SlateEditableTextLayout.SetHintText(MoveTemp(InHintText));
 }
 
 FText SEditableText::GetHintText() const
 {
-	return EditableTextLayout->GetHintText();
+	return SlateEditableTextLayout.GetHintText();
 }
 
-void SEditableText::SetHintTextOpacity(const TAttribute<float>& InHintTextOpacity)
+void SEditableText::SetHintTextOpacity(TAttribute<float> InHintTextOpacity)
 {
-	EditableTextLayout->SetHintTextOpacity(InHintTextOpacity);
+	SlateEditableTextLayout.SetHintTextOpacity(MoveTemp(InHintTextOpacity));
 }
 
 float SEditableText::GetHintTextOpacity() const
 {
-	return EditableTextLayout->GetHintTextOpacity();
+	return SlateEditableTextLayout.GetHintTextOpacity();
 }
 
-void SEditableText::SetSearchText(const TAttribute<FText>& InSearchText)
+void SEditableText::SetSearchText(TAttribute<FText> InSearchText)
 {
-	EditableTextLayout->SetSearchText(InSearchText);
+	SlateEditableTextLayout.SetSearchText(MoveTemp(InSearchText));
 }
 
 FText SEditableText::GetSearchText() const
 {
-	return EditableTextLayout->GetSearchText();
+	return SlateEditableTextLayout.GetSearchText();
 }
 
-void SEditableText::SetIsReadOnly( TAttribute< bool > InIsReadOnly )
+void SEditableText::SetIsReadOnly(TAttribute<bool> InIsReadOnly)
 {
-	bIsReadOnly = InIsReadOnly;
+	bIsReadOnly = MoveTemp(InIsReadOnly);
 }
 
-void SEditableText::SetIsPassword( TAttribute< bool > InIsPassword )
+void SEditableText::SetIsPassword(TAttribute<bool> InIsPassword)
 {
-	bIsPassword = InIsPassword;
-	PlainTextMarshaller->SetIsPassword(bIsPassword);
+	PlainTextMarshaller->SetIsPassword(InIsPassword);
+	bIsPassword = MoveTemp(InIsPassword);
 }
 
 void SEditableText::SetColorAndOpacity(TAttribute<FSlateColor> Color)
 {
-	ColorAndOpacity = Color;
+	ColorAndOpacity = MoveTemp(Color);
 }
 
-void SEditableText::SetMinDesiredWidth(const TAttribute<float>& InMinDesiredWidth)
+void SEditableText::SetBackgroundImageSelected(TAttribute<const FSlateBrush*> InBackgroundImageSelected)
 {
-	MinDesiredWidth = InMinDesiredWidth;
+	BackgroundImageSelected = MoveTemp(InBackgroundImageSelected);
 }
 
-void SEditableText::SetIsCaretMovedWhenGainFocus(const TAttribute<bool>& InIsCaretMovedWhenGainFocus)
+void SEditableText::SetMinDesiredWidth(TAttribute<float> InMinDesiredWidth)
 {
-	bIsCaretMovedWhenGainFocus = InIsCaretMovedWhenGainFocus;
+	MinDesiredWidth = MoveTemp(InMinDesiredWidth);
 }
 
-void SEditableText::SetSelectAllTextWhenFocused(const TAttribute<bool>& InSelectAllTextWhenFocused)
+void SEditableText::SetIsCaretMovedWhenGainFocus(TAttribute<bool> InIsCaretMovedWhenGainFocus)
 {
-	bSelectAllTextWhenFocused = InSelectAllTextWhenFocused;
+	bIsCaretMovedWhenGainFocus = MoveTemp(InIsCaretMovedWhenGainFocus);
 }
 
-void SEditableText::SetRevertTextOnEscape(const TAttribute<bool>& InRevertTextOnEscape)
+void SEditableText::SetSelectAllTextWhenFocused(TAttribute<bool> InSelectAllTextWhenFocused)
 {
-	bRevertTextOnEscape = InRevertTextOnEscape;
+	bSelectAllTextWhenFocused = MoveTemp(InSelectAllTextWhenFocused);
 }
 
-void SEditableText::SetClearKeyboardFocusOnCommit(const TAttribute<bool>& InClearKeyboardFocusOnCommit)
+void SEditableText::SetRevertTextOnEscape(TAttribute<bool> InRevertTextOnEscape)
 {
-	bClearKeyboardFocusOnCommit = InClearKeyboardFocusOnCommit;
+	bRevertTextOnEscape = MoveTemp(InRevertTextOnEscape);
 }
 
-void SEditableText::SetSelectAllTextOnCommit(const TAttribute<bool>& InSelectAllTextOnCommit)
+void SEditableText::SetClearKeyboardFocusOnCommit(TAttribute<bool> InClearKeyboardFocusOnCommit)
 {
-	bSelectAllTextOnCommit = InSelectAllTextOnCommit;
+	bClearKeyboardFocusOnCommit = MoveTemp(InClearKeyboardFocusOnCommit);
 }
 
-void SEditableText::SetSelectWordOnMouseDoubleClick(const TAttribute<bool>& InSelectWordOnMouseDoubleClick)
+void SEditableText::SetSelectAllTextOnCommit(TAttribute<bool> InSelectAllTextOnCommit)
 {
-	bSelectWordOnMouseDoubleClick = InSelectWordOnMouseDoubleClick;
+	bSelectAllTextOnCommit = MoveTemp(InSelectAllTextOnCommit);
 }
 
-void SEditableText::SetJustification(const TAttribute<ETextJustify::Type>& InJustification)
+void SEditableText::SetSelectWordOnMouseDoubleClick(TAttribute<bool> InSelectWordOnMouseDoubleClick)
 {
-	EditableTextLayout->SetJustification(InJustification);
+	bSelectWordOnMouseDoubleClick = MoveTemp(InSelectWordOnMouseDoubleClick);
 }
 
-void SEditableText::SetAllowContextMenu(const TAttribute< bool >& InAllowContextMenu)
+void SEditableText::SetJustification(TAttribute<ETextJustify::Type> InJustification)
 {
-	bAllowContextMenu = InAllowContextMenu;
+	SlateEditableTextLayout.SetJustification(MoveTemp(InJustification));
 }
 
-void SEditableText::SetEnableIntegratedKeyboard(const TAttribute<bool>& InEnableIntegratedKeyboard)
+void SEditableText::SetAllowContextMenu(TAttribute<bool> InAllowContextMenu)
 {
-	bEnableIntegratedKeyboard = InEnableIntegratedKeyboard;
+	bAllowContextMenu = MoveTemp(InAllowContextMenu);
 }
 
-void SEditableText::SetVirtualKeyboardDismissAction(TAttribute< EVirtualKeyboardDismissAction > InVirtualKeyboardDismissAction)
+void SEditableText::SetEnableIntegratedKeyboard(TAttribute<bool> InEnableIntegratedKeyboard)
 {
-	VirtualKeyboardDismissAction = InVirtualKeyboardDismissAction;
+	bEnableIntegratedKeyboard = MoveTemp(InEnableIntegratedKeyboard);
+}
+
+void SEditableText::SetVirtualKeyboardDismissAction(TAttribute<EVirtualKeyboardDismissAction> InVirtualKeyboardDismissAction)
+{
+	VirtualKeyboardDismissAction = MoveTemp(InVirtualKeyboardDismissAction);
 }
 
 void SEditableText::SetTextShapingMethod(const TOptional<ETextShapingMethod>& InTextShapingMethod)
 {
-	EditableTextLayout->SetTextShapingMethod(InTextShapingMethod);
+	SlateEditableTextLayout.SetTextShapingMethod(InTextShapingMethod);
 }
 
 void SEditableText::SetTextFlowDirection(const TOptional<ETextFlowDirection>& InTextFlowDirection)
 {
-	EditableTextLayout->SetTextFlowDirection(InTextFlowDirection);
+	SlateEditableTextLayout.SetTextFlowDirection(InTextFlowDirection);
 }
 
-void SEditableText::SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy)
+void SEditableText::SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy)
 {
-	EditableTextLayout->SetOverflowPolicy(InOverflowPolicy);
+	SlateEditableTextLayout.SetOverflowPolicy(InOverflowPolicy);
 }
 
 void SEditableText::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
 {
-	if (EditableTextLayout)
-	{
-		EditableTextLayout->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
-	}
+	SlateEditableTextLayout.SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
 }
 
 bool SEditableText::AnyTextSelected() const
 {
-	return EditableTextLayout->AnyTextSelected();
+	return SlateEditableTextLayout.AnyTextSelected();
 }
 
 void SEditableText::SelectAllText()
 {
-	EditableTextLayout->SelectAllText();
+	SlateEditableTextLayout.SelectAllText();
 }
 
 void SEditableText::ClearSelection()
 {
-	EditableTextLayout->ClearSelection();
+	SlateEditableTextLayout.ClearSelection();
 }
 
 FText SEditableText::GetSelectedText() const
 {
-	return EditableTextLayout->GetSelectedText();
+	return SlateEditableTextLayout.GetSelectedText();
 }
 
 void SEditableText::GoTo(const FTextLocation& NewLocation)
 {
-	EditableTextLayout->GoTo(NewLocation);
+	SlateEditableTextLayout.GoTo(NewLocation);
 }
 
 void SEditableText::GoTo(const ETextLocation NewLocation)
 {
-	EditableTextLayout->GoTo(NewLocation);
+	SlateEditableTextLayout.GoTo(NewLocation);
 }
 
 void SEditableText::ScrollTo(const FTextLocation& NewLocation)
 {
-	EditableTextLayout->ScrollTo(NewLocation);
+	SlateEditableTextLayout.ScrollTo(NewLocation);
 }
 
 void SEditableText::ScrollTo(const ETextLocation NewLocation)
 {
-	EditableTextLayout->ScrollTo(NewLocation);
+	SlateEditableTextLayout.ScrollTo(NewLocation);
 }
 
 void SEditableText::BeginSearch(const FText& InSearchText, const ESearchCase::Type InSearchCase, const bool InReverse)
 {
-	EditableTextLayout->BeginSearch(InSearchText, InSearchCase, InReverse);
+	SlateEditableTextLayout.BeginSearch(InSearchText, InSearchCase, InReverse);
 }
 
 void SEditableText::AdvanceSearch(const bool InReverse)
 {
-	EditableTextLayout->AdvanceSearch(InReverse);
+	SlateEditableTextLayout.AdvanceSearch(InReverse);
 }
 
 void SEditableText::EnableTextInputMethodContext()
 {
-	EditableTextLayout->EnableTextInputMethodContext();
+	SlateEditableTextLayout.EnableTextInputMethodContext();
 }
 
 FTextSelection SEditableText::GetSelection() const
 {
-	return EditableTextLayout->GetSelection();
+	return SlateEditableTextLayout.GetSelection();
 }
 
 void SEditableText::SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation)
 {
-	EditableTextLayout->SelectText(InSelectionStart, InCursorLocation);
+	SlateEditableTextLayout.SelectText(InSelectionStart, InCursorLocation);
 }
 
 void SEditableText::SynchronizeTextStyle()
 {
 	// Has the style used for this editable text changed?
 	bool bTextStyleChanged = false;
-	FTextBlockStyle NewTextStyle = EditableTextLayout->GetTextStyle();
+	FTextBlockStyle NewTextStyle = SlateEditableTextLayout.GetTextStyle();
 
 	// Sync from the font override
 	if (Font.IsSet())
@@ -547,8 +546,8 @@ void SEditableText::SynchronizeTextStyle()
 
 	if (bTextStyleChanged)
 	{
-		EditableTextLayout->SetTextStyle(NewTextStyle);
-		EditableTextLayout->ForceRefreshTextLayout(EditableTextLayout->GetEditableText());
+		SlateEditableTextLayout.SetTextStyle(NewTextStyle);
+		SlateEditableTextLayout.ForceRefreshTextLayout(SlateEditableTextLayout.GetEditableText());
 	}
 }
 
@@ -633,7 +632,7 @@ void SEditableText::EnsureActiveTick()
 	auto DoActiveTick = [this](double InCurrentTime, float InDeltaTime) -> EActiveTimerReturnType
 	{
 		// Continue if we still have focus, otherwise treat as a fire-and-forget Tick() request
-		const bool bShouldAppearFocused = HasKeyboardFocus() || EditableTextLayout->HasActiveContextMenu();
+		const bool bShouldAppearFocused = HasKeyboardFocus() || SlateEditableTextLayout.HasActiveContextMenu();
 		return (bShouldAppearFocused) ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
 	};
 
@@ -686,8 +685,8 @@ TSharedPtr<SWidget> SEditableText::BuildContextMenuContent() const
 	{
 		return OnContextMenuOpening.Execute();
 	}
-	
-	return EditableTextLayout->BuildDefaultContextMenu(MenuExtender);
+
+	return SlateEditableTextLayout.BuildDefaultContextMenu(MenuExtender);
 }
 
 void SEditableText::OnBeginTextEdit(const FText& InText)
@@ -708,17 +707,17 @@ void SEditableText::OnTextCommitted(const FText& InText, const ETextCommit::Type
 void SEditableText::OnCursorMoved(const FTextLocation& InLocation)
 {
 	FTextSelection TextSelection = GetSelection();
-	
+
 	OnCursorMovedWithSelectionCallback.ExecuteIfBound(InLocation, TextSelection);
 	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
-float SEditableText::UpdateAndClampHorizontalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisiblityOverride)
+float SEditableText::UpdateAndClampHorizontalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisibilityOverride)
 {
-	return EditableTextLayout->GetScrollOffset().X;
+	return SlateEditableTextLayout.GetScrollOffset().X;
 }
 
-float SEditableText::UpdateAndClampVerticalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisiblityOverride)
+float SEditableText::UpdateAndClampVerticalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisibilityOverride)
 {
 	return 0.0f;
 }
@@ -737,8 +736,5 @@ TOptional<FText> SEditableText::GetDefaultAccessibleText(EAccessibleType Accessi
 
 void SEditableText::ToggleVirtualKeyboard(bool bShow, const int32 UserIndex)
 {
-	if (EditableTextLayout.IsValid())
-	{
-		EditableTextLayout->ToggleVirtualKeyboard(bShow, UserIndex);
-	}
+	SlateEditableTextLayout.ToggleVirtualKeyboard(bShow, UserIndex);
 }

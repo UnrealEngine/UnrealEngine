@@ -10,20 +10,17 @@
 #include "Framework/Text/TextEditHelper.h"
 #include "Framework/Text/PlainTextLayoutMarshaller.h"
 #include "Widgets/Text/SlateEditableTextLayout.h"
+#include "Widgets/Text/SlateTextBlockLayout.h"
 #include "Types/ReflectionMetadata.h"
 #include "Types/TrackedMetaData.h"
 
 SMultiLineEditableText::SMultiLineEditableText()
-	: bSelectAllTextWhenFocused(false)
+	: SlateEditableTextLayout(*this)
+	, bSelectAllTextWhenFocused(false)
 	, bIsReadOnly(false)
 	, AmountScrolledWhileRightMouseDown(0.0f)
 	, bIsSoftwareCursor(false)
 {
-}
-
-SMultiLineEditableText::~SMultiLineEditableText()
-{
-	// Needed to avoid "deletion of pointer to incomplete type 'FSlateEditableTextLayout'; no destructor called" error when using TUniquePtr
 }
 
 void SMultiLineEditableText::Construct( const FArguments& InArgs )
@@ -53,7 +50,7 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 
 	HScrollBar = InArgs._HScrollBar;
 
-	// Horizontal scroll is unecessary when auto wrap is enabled.
+	// Horizontal scroll is unnecessary when auto wrap is enabled.
 	// Otherwise if allowed, having both enabled will cause a wrap+scroll relayout feedback loop which can result in jittering
 	const bool bAutoWrapEnabled = InArgs._AutoWrapText.IsSet() && InArgs._AutoWrapText.Get();
 
@@ -82,19 +79,19 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 		Marshaller = FPlainTextLayoutMarshaller::Create();
 	}
 
-	EditableTextLayout = MakeUnique<FSlateEditableTextLayout>(*this, InArgs._Text, TextStyle, InArgs._TextShapingMethod, InArgs._TextFlowDirection, InArgs._CreateSlateTextLayout, Marshaller.ToSharedRef(), Marshaller.ToSharedRef());
-	EditableTextLayout->SetHintText(InArgs._HintText);
-	EditableTextLayout->SetSearchText(InArgs._SearchText);
-	EditableTextLayout->SetTextWrapping(InArgs._WrapTextAt, InArgs._AutoWrapText, InArgs._WrappingPolicy);
-	EditableTextLayout->SetMargin(InArgs._Margin);
-	EditableTextLayout->SetJustification(InArgs._Justification);
-	EditableTextLayout->SetLineHeightPercentage(InArgs._LineHeightPercentage);
-	EditableTextLayout->SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
-	EditableTextLayout->SetOverflowPolicy(InArgs._OverflowPolicy);
-	EditableTextLayout->SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
+	SlateEditableTextLayout.Construct(InArgs._Text, TextStyle, InArgs._TextShapingMethod, InArgs._TextFlowDirection, InArgs._CreateSlateTextLayout, Marshaller.ToSharedRef(), Marshaller.ToSharedRef());
+	SlateEditableTextLayout.SetHintText(InArgs._HintText);
+	SlateEditableTextLayout.SetSearchText(InArgs._SearchText);
+	SlateEditableTextLayout.SetTextWrapping(InArgs._WrapTextAt, InArgs._AutoWrapText, InArgs._WrappingPolicy);
+	SlateEditableTextLayout.SetMargin(InArgs._Margin);
+	SlateEditableTextLayout.SetJustification(InArgs._Justification);
+	SlateEditableTextLayout.SetLineHeightPercentage(InArgs._LineHeightPercentage);
+	SlateEditableTextLayout.SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
+	SlateEditableTextLayout.SetOverflowPolicy(InArgs._OverflowPolicy);
+	SlateEditableTextLayout.SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
 	if (InArgs._OnAllFontFacesFinishLoading.IsBound())
 	{
-		EditableTextLayout->SetOnAllFontFacesFinishLoadingDelegate(InArgs._OnAllFontFacesFinishLoading);
+		SlateEditableTextLayout.SetOnAllFontFacesFinishLoadingDelegate(InArgs._OnAllFontFacesFinishLoading);
 	}
 
 	// build context menu extender
@@ -106,198 +103,195 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 
 void SMultiLineEditableText::GetCurrentTextLine(FString& OutTextLine) const
 {
-	EditableTextLayout->GetCurrentTextLine(OutTextLine);
+	SlateEditableTextLayout.GetCurrentTextLine(OutTextLine);
 }
 
 void SMultiLineEditableText::GetTextLine(const int32 InLineIndex, FString& OutTextLine) const
 {
-	EditableTextLayout->GetTextLine(InLineIndex, OutTextLine);
+	SlateEditableTextLayout.GetTextLine(InLineIndex, OutTextLine);
 }
 
-void SMultiLineEditableText::SetText(const TAttribute< FText >& InText)
+void SMultiLineEditableText::SetText(TAttribute<FText> InText)
 {
-	EditableTextLayout->SetText(InText);
+	SlateEditableTextLayout.SetText(MoveTemp(InText));
 }
 
-int32 SMultiLineEditableText::GetTextLineCount()
+int32 SMultiLineEditableText::GetTextLineCount() const
 {
-	return EditableTextLayout->GetTextLineCount();
+	return SlateEditableTextLayout.GetTextLineCount();
 }
 
 FText SMultiLineEditableText::GetText() const
 {
-	return EditableTextLayout->GetText();
+	return SlateEditableTextLayout.GetText();
 }
 
 FText SMultiLineEditableText::GetPlainText() const
 {
-	return EditableTextLayout->GetPlainText();
+	return SlateEditableTextLayout.GetPlainText();
 }
 
-void SMultiLineEditableText::SetHintText(const TAttribute< FText >& InHintText)
+void SMultiLineEditableText::SetHintText(TAttribute<FText> InHintText)
 {
-	EditableTextLayout->SetHintText(InHintText);
+	SlateEditableTextLayout.SetHintText(MoveTemp(InHintText));
 }
 
 FText SMultiLineEditableText::GetHintText() const
 {
-	return EditableTextLayout->GetHintText();
+	return SlateEditableTextLayout.GetHintText();
 }
 
-void SMultiLineEditableText::SetSearchText(const TAttribute<FText>& InSearchText)
+void SMultiLineEditableText::SetSearchText(TAttribute<FText> InSearchText)
 {
-	EditableTextLayout->SetSearchText(InSearchText);
+	SlateEditableTextLayout.SetSearchText(MoveTemp(InSearchText));
 }
 
 FText SMultiLineEditableText::GetSearchText() const
 {
-	return EditableTextLayout->GetSearchText();
+	return SlateEditableTextLayout.GetSearchText();
 }
 
 int32 SMultiLineEditableText::GetSearchResultIndex() const
 {
-	return EditableTextLayout->GetSearchResultIndex();
+	return SlateEditableTextLayout.GetSearchResultIndex();
 }
 
 int32 SMultiLineEditableText::GetNumSearchResults() const
 {
-	return EditableTextLayout->GetNumSearchResults();
+	return SlateEditableTextLayout.GetNumSearchResults();
 }
 
 void SMultiLineEditableText::SetTextStyle(const FTextBlockStyle* InTextStyle)
 {
 	if (InTextStyle)
 	{
-		EditableTextLayout->SetTextStyle(*InTextStyle);
+		SlateEditableTextLayout.SetTextStyle(*InTextStyle);
 	}
 	else
 	{
-		FArguments Defaults;
+		const FArguments Defaults;
 		check(Defaults._TextStyle);
-		EditableTextLayout->SetTextStyle(*Defaults._TextStyle);
+		SlateEditableTextLayout.SetTextStyle(*Defaults._TextStyle);
 	}
 }
 
-void SMultiLineEditableText::SetFont(const TAttribute< FSlateFontInfo >& InNewFont)
+void SMultiLineEditableText::SetFont(TAttribute<FSlateFontInfo> InNewFont)
 {
-	FTextBlockStyle TextStyle = EditableTextLayout->GetTextStyle();
-	TextStyle.SetFont(InNewFont.Get());
-	EditableTextLayout->SetTextStyle(TextStyle);
+	FTextBlockStyle TextStyle = SlateEditableTextLayout.GetTextStyle();
+	TextStyle.SetFont(InNewFont.Get(TextStyle.Font));
+	SlateEditableTextLayout.SetTextStyle(TextStyle);
 }
 
 FSlateFontInfo SMultiLineEditableText::GetFont() const
 {
-	FTextBlockStyle TextStyle = EditableTextLayout->GetTextStyle();
+	FTextBlockStyle TextStyle = SlateEditableTextLayout.GetTextStyle();
 	return TextStyle.Font;
 }
 
 void SMultiLineEditableText::SetTextShapingMethod(const TOptional<ETextShapingMethod>& InTextShapingMethod)
 {
-	EditableTextLayout->SetTextShapingMethod(InTextShapingMethod);
+	SlateEditableTextLayout.SetTextShapingMethod(InTextShapingMethod);
 }
 
 void SMultiLineEditableText::SetTextFlowDirection(const TOptional<ETextFlowDirection>& InTextFlowDirection)
 {
-	EditableTextLayout->SetTextFlowDirection(InTextFlowDirection);
+	SlateEditableTextLayout.SetTextFlowDirection(InTextFlowDirection);
 }
 
-void SMultiLineEditableText::SetWrapTextAt(const TAttribute<float>& InWrapTextAt)
+void SMultiLineEditableText::SetWrapTextAt(TAttribute<float> InWrapTextAt)
 {
-	EditableTextLayout->SetWrapTextAt(InWrapTextAt);
+	SlateEditableTextLayout.SetWrapTextAt(MoveTemp(InWrapTextAt));
 }
 
-void SMultiLineEditableText::SetAutoWrapText(const TAttribute<bool>& InAutoWrapText)
+void SMultiLineEditableText::SetAutoWrapText(TAttribute<bool> InAutoWrapText)
 {
-	EditableTextLayout->SetAutoWrapText(InAutoWrapText);
+	SlateEditableTextLayout.SetAutoWrapText(MoveTemp(InAutoWrapText));
 }
 
-void SMultiLineEditableText::SetWrappingPolicy(const TAttribute<ETextWrappingPolicy>& InWrappingPolicy)
+void SMultiLineEditableText::SetWrappingPolicy(TAttribute<ETextWrappingPolicy> InWrappingPolicy)
 {
-	EditableTextLayout->SetWrappingPolicy(InWrappingPolicy);
+	SlateEditableTextLayout.SetWrappingPolicy(MoveTemp(InWrappingPolicy));
 }
 
-void SMultiLineEditableText::SetLineHeightPercentage(const TAttribute<float>& InLineHeightPercentage)
+void SMultiLineEditableText::SetLineHeightPercentage(TAttribute<float> InLineHeightPercentage)
 {
-	EditableTextLayout->SetLineHeightPercentage(InLineHeightPercentage);
+	SlateEditableTextLayout.SetLineHeightPercentage(MoveTemp(InLineHeightPercentage));
 }
 
-void SMultiLineEditableText::SetApplyLineHeightToBottomLine(const TAttribute<bool>& InApplyLineHeightToBottomLine)
+void SMultiLineEditableText::SetApplyLineHeightToBottomLine(TAttribute<bool> InApplyLineHeightToBottomLine)
 {
-	EditableTextLayout->SetApplyLineHeightToBottomLine(InApplyLineHeightToBottomLine);
+	SlateEditableTextLayout.SetApplyLineHeightToBottomLine(MoveTemp(InApplyLineHeightToBottomLine));
 }
 
-void SMultiLineEditableText::SetMargin(const TAttribute<FMargin>& InMargin)
+void SMultiLineEditableText::SetMargin(TAttribute<FMargin> InMargin)
 {
-	EditableTextLayout->SetMargin(InMargin);
+	SlateEditableTextLayout.SetMargin(MoveTemp(InMargin));
 }
 
-void SMultiLineEditableText::SetJustification(const TAttribute<ETextJustify::Type>& InJustification)
+void SMultiLineEditableText::SetJustification(TAttribute<ETextJustify::Type> InJustification)
 {
-	EditableTextLayout->SetJustification(InJustification);
+	SlateEditableTextLayout.SetJustification(MoveTemp(InJustification));
 }
 
-void SMultiLineEditableText::SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy)
+void SMultiLineEditableText::SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy)
 {
-	EditableTextLayout->SetOverflowPolicy(InOverflowPolicy);
+	SlateEditableTextLayout.SetOverflowPolicy(InOverflowPolicy);
 }
 
-void SMultiLineEditableText::SetAllowContextMenu(const TAttribute< bool >& InAllowContextMenu)
+void SMultiLineEditableText::SetAllowContextMenu(TAttribute<bool> InAllowContextMenu)
 {
-	bAllowContextMenu = InAllowContextMenu;
+	bAllowContextMenu = MoveTemp(InAllowContextMenu);
 }
 
-void SMultiLineEditableText::SetVirtualKeyboardDismissAction(TAttribute< EVirtualKeyboardDismissAction > InVirtualKeyboardDismissAction)
+void SMultiLineEditableText::SetVirtualKeyboardDismissAction(TAttribute<EVirtualKeyboardDismissAction> InVirtualKeyboardDismissAction)
 {
-	VirtualKeyboardDismissAction = InVirtualKeyboardDismissAction;
+	VirtualKeyboardDismissAction = MoveTemp(InVirtualKeyboardDismissAction);
 }
 
-void SMultiLineEditableText::SetIsReadOnly(const TAttribute<bool>& InIsReadOnly)
+void SMultiLineEditableText::SetIsReadOnly(TAttribute<bool> InIsReadOnly)
 {
-	bIsReadOnly = InIsReadOnly;
+	bIsReadOnly = MoveTemp(InIsReadOnly);
 }
 
-void SMultiLineEditableText::SetSelectAllTextWhenFocused(const TAttribute<bool>& InSelectAllTextWhenFocused)
+void SMultiLineEditableText::SetSelectAllTextWhenFocused(TAttribute<bool> InSelectAllTextWhenFocused)
 {
-	bSelectAllTextWhenFocused = InSelectAllTextWhenFocused;
+	bSelectAllTextWhenFocused = MoveTemp(InSelectAllTextWhenFocused);
 }
 
-void SMultiLineEditableText::SetSelectWordOnMouseDoubleClick(const TAttribute<bool>& InSelectWordOnMouseDoubleClick)
+void SMultiLineEditableText::SetSelectWordOnMouseDoubleClick(TAttribute<bool> InSelectWordOnMouseDoubleClick)
 {
-	bSelectWordOnMouseDoubleClick = InSelectWordOnMouseDoubleClick;
+	bSelectWordOnMouseDoubleClick = MoveTemp(InSelectWordOnMouseDoubleClick);
 }
 
-void SMultiLineEditableText::SetClearTextSelectionOnFocusLoss(const TAttribute<bool>& InClearTextSelectionOnFocusLoss)
+void SMultiLineEditableText::SetClearTextSelectionOnFocusLoss(TAttribute<bool> InClearTextSelectionOnFocusLoss)
 {
-	bClearTextSelectionOnFocusLoss = InClearTextSelectionOnFocusLoss;
+	bClearTextSelectionOnFocusLoss = MoveTemp(InClearTextSelectionOnFocusLoss);
 }
 
-void SMultiLineEditableText::SetRevertTextOnEscape(const TAttribute<bool>& InRevertTextOnEscape)
+void SMultiLineEditableText::SetRevertTextOnEscape(TAttribute<bool> InRevertTextOnEscape)
 {
-	bRevertTextOnEscape = InRevertTextOnEscape;
+	bRevertTextOnEscape = MoveTemp(InRevertTextOnEscape);
 }
 
-void SMultiLineEditableText::SetClearKeyboardFocusOnCommit(const TAttribute<bool>& InClearKeyboardFocusOnCommit)
+void SMultiLineEditableText::SetClearKeyboardFocusOnCommit(TAttribute<bool> InClearKeyboardFocusOnCommit)
 {
-	bClearKeyboardFocusOnCommit = InClearKeyboardFocusOnCommit;
+	bClearKeyboardFocusOnCommit = MoveTemp(InClearKeyboardFocusOnCommit);
 }
 
 void SMultiLineEditableText::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
 {
-	if (EditableTextLayout)
-	{
-		EditableTextLayout->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
-	}
+	SlateEditableTextLayout.SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
 }
 
 void SMultiLineEditableText::OnHScrollBarMoved(const float InScrollOffsetFraction)
 {
-	EditableTextLayout->SetHorizontalScrollFraction(InScrollOffsetFraction);
+	SlateEditableTextLayout.SetHorizontalScrollFraction(InScrollOffsetFraction);
 	OnHScrollBarUserScrolled.ExecuteIfBound(InScrollOffsetFraction);
 }
 
 void SMultiLineEditableText::OnVScrollBarMoved(const float InScrollOffsetFraction)
 {
-	EditableTextLayout->SetVerticalScrollFraction(InScrollOffsetFraction);
+	SlateEditableTextLayout.SetVerticalScrollFraction(InScrollOffsetFraction);
 	OnVScrollBarUserScrolled.ExecuteIfBound(InScrollOffsetFraction);
 }
 
@@ -382,7 +376,7 @@ void SMultiLineEditableText::EnsureActiveTick()
 	auto DoActiveTick = [this](double InCurrentTime, float InDeltaTime) -> EActiveTimerReturnType
 	{
 		// Continue if we still have focus, otherwise treat as a fire-and-forget Tick() request
-		const bool bShouldAppearFocused = HasKeyboardFocus() || EditableTextLayout->HasActiveContextMenu();
+		const bool bShouldAppearFocused = HasKeyboardFocus() || SlateEditableTextLayout.HasActiveContextMenu();
 		return (bShouldAppearFocused) ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
 	};
 
@@ -436,7 +430,7 @@ TSharedPtr<SWidget> SMultiLineEditableText::BuildContextMenuContent() const
 		return OnContextMenuOpening.Execute();
 	}
 
-	return EditableTextLayout->BuildDefaultContextMenu(MenuExtender);
+	return SlateEditableTextLayout.BuildDefaultContextMenu(MenuExtender);
 }
 
 void SMultiLineEditableText::OnBeginTextEdit(const FText& InText)
@@ -460,12 +454,12 @@ void SMultiLineEditableText::OnCursorMoved(const FTextLocation& InLocation)
 	Invalidate(EInvalidateWidget::Layout);
 }
 
-float SMultiLineEditableText::UpdateAndClampHorizontalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisiblityOverride)
+float SMultiLineEditableText::UpdateAndClampHorizontalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisibilityOverride)
 {
 	if (HScrollBar.IsValid())
 	{
 		HScrollBar->SetState(InViewOffset, InViewFraction);
-		HScrollBar->SetUserVisibility(InVisiblityOverride);
+		HScrollBar->SetUserVisibility(InVisibilityOverride);
 		if (!HScrollBar->IsNeeded())
 		{
 			// We cannot scroll, so ensure that there is no offset
@@ -473,15 +467,15 @@ float SMultiLineEditableText::UpdateAndClampHorizontalScrollBar(const float InVi
 		}
 	}
 
-	return EditableTextLayout->GetScrollOffset().X;
+	return SlateEditableTextLayout.GetScrollOffset().X;
 }
 
-float SMultiLineEditableText::UpdateAndClampVerticalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisiblityOverride)
+float SMultiLineEditableText::UpdateAndClampVerticalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisibilityOverride)
 {
 	if (VScrollBar.IsValid())
 	{
 		VScrollBar->SetState(InViewOffset, InViewFraction);
-		VScrollBar->SetUserVisibility(InVisiblityOverride);
+		VScrollBar->SetUserVisibility(InVisibilityOverride);
 		if (!VScrollBar->IsNeeded())
 		{
 			// We cannot scroll, so ensure that there is no offset
@@ -489,134 +483,134 @@ float SMultiLineEditableText::UpdateAndClampVerticalScrollBar(const float InView
 		}
 	}
 
-	return EditableTextLayout->GetScrollOffset().Y;
+	return SlateEditableTextLayout.GetScrollOffset().Y;
 }
 
 void SMultiLineEditableText::BeginEditTransaction()
 {
-	EditableTextLayout->BeginEditTransation();
+	SlateEditableTextLayout.BeginEditTransaction();
 }
 
 void SMultiLineEditableText::EndEditTransaction()
 {
-	EditableTextLayout->EndEditTransaction();
+	SlateEditableTextLayout.EndEditTransaction();
 }
 
 FReply SMultiLineEditableText::OnFocusReceived( const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent )
 {
-	EditableTextLayout->HandleFocusReceived(InFocusEvent);
+	SlateEditableTextLayout.HandleFocusReceived(InFocusEvent);
 	return FReply::Handled();
 }
 
 void SMultiLineEditableText::OnFocusLost( const FFocusEvent& InFocusEvent )
 {
 	bIsSoftwareCursor = false;
-	EditableTextLayout->HandleFocusLost(InFocusEvent);
+	SlateEditableTextLayout.HandleFocusLost(InFocusEvent);
 }
 
 bool SMultiLineEditableText::AnyTextSelected() const
 {
-	return EditableTextLayout->AnyTextSelected();
+	return SlateEditableTextLayout.AnyTextSelected();
 }
 
 void SMultiLineEditableText::SelectAllText()
 {
-	EditableTextLayout->SelectAllText();
+	SlateEditableTextLayout.SelectAllText();
 }
 
 void SMultiLineEditableText::SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation)
 {
-	EditableTextLayout->SelectText(InSelectionStart, InCursorLocation);
+	SlateEditableTextLayout.SelectText(InSelectionStart, InCursorLocation);
 }
 
 void SMultiLineEditableText::ClearSelection()
 {
-	EditableTextLayout->ClearSelection();
+	SlateEditableTextLayout.ClearSelection();
 }
 
 FText SMultiLineEditableText::GetSelectedText() const
 {
-	return EditableTextLayout->GetSelectedText();
+	return SlateEditableTextLayout.GetSelectedText();
 }
 
 FTextSelection SMultiLineEditableText::GetSelection() const
 {
-	return EditableTextLayout->GetSelection();
+	return SlateEditableTextLayout.GetSelection();
 }
 
 void SMultiLineEditableText::DeleteSelectedText()
 {
-	EditableTextLayout->DeleteSelectedText();
+	SlateEditableTextLayout.DeleteSelectedText();
 }
 
 void SMultiLineEditableText::InsertTextAtCursor(const FText& InText)
 {
-	EditableTextLayout->InsertTextAtCursor(InText.ToString());
+	SlateEditableTextLayout.InsertTextAtCursor(InText.ToString());
 }
 
 void SMultiLineEditableText::InsertTextAtCursor(const FString& InString)
 {
-	EditableTextLayout->InsertTextAtCursor(InString);
+	SlateEditableTextLayout.InsertTextAtCursor(InString);
 }
 
 void SMultiLineEditableText::InsertRunAtCursor(TSharedRef<IRun> InRun)
 {
-	EditableTextLayout->InsertRunAtCursor(InRun);
+	SlateEditableTextLayout.InsertRunAtCursor(MoveTemp(InRun));
 }
 
 void SMultiLineEditableText::GoTo(const FTextLocation& NewLocation)
 {
-	EditableTextLayout->GoTo(NewLocation);
+	SlateEditableTextLayout.GoTo(NewLocation);
 }
 
 void SMultiLineEditableText::GoTo(const ETextLocation NewLocation)
 {
-	EditableTextLayout->GoTo(NewLocation);
+	SlateEditableTextLayout.GoTo(NewLocation);
 }
 
 void SMultiLineEditableText::ScrollTo(const FTextLocation& NewLocation)
 {
-	EditableTextLayout->ScrollTo(NewLocation);
+	SlateEditableTextLayout.ScrollTo(NewLocation);
 }
 
 void SMultiLineEditableText::ScrollTo(const ETextLocation NewLocation)
 {
-	EditableTextLayout->ScrollTo(NewLocation);
+	SlateEditableTextLayout.ScrollTo(NewLocation);
 }
 
 void SMultiLineEditableText::ApplyToSelection(const FRunInfo& InRunInfo, const FTextBlockStyle& InStyle)
 {
-	EditableTextLayout->ApplyToSelection(InRunInfo, InStyle);
+	SlateEditableTextLayout.ApplyToSelection(InRunInfo, InStyle);
 }
 
 void SMultiLineEditableText::BeginSearch(const FText& InSearchText, const ESearchCase::Type InSearchCase, const bool InReverse)
 {
-	EditableTextLayout->BeginSearch(InSearchText, InSearchCase, InReverse);
+	SlateEditableTextLayout.BeginSearch(InSearchText, InSearchCase, InReverse);
 }
 
 void SMultiLineEditableText::AdvanceSearch(const bool InReverse)
 {
-	EditableTextLayout->AdvanceSearch(InReverse);
+	SlateEditableTextLayout.AdvanceSearch(InReverse);
 }
 
 TSharedPtr<const IRun> SMultiLineEditableText::GetRunUnderCursor() const
 {
-	return EditableTextLayout->GetRunUnderCursor();
+	return SlateEditableTextLayout.GetRunUnderCursor();
 }
 
 TArray<TSharedRef<const IRun>> SMultiLineEditableText::GetSelectedRuns() const
 {
-	return EditableTextLayout->GetSelectedRuns();
+	return SlateEditableTextLayout.GetSelectedRuns();
 }
 
 FTextLocation SMultiLineEditableText::GetCursorLocation() const
 {
-	return EditableTextLayout->GetCursorLocation();
+	return SlateEditableTextLayout.GetCursorLocation();
 }
 
 TCHAR SMultiLineEditableText::GetCharacterAt(const FTextLocation& Location) const
 {
-	return EditableTextLayout->GetCharacterAt(Location);
+	return SlateEditableTextLayout.GetCharacterAt(Location);
 }
 
 TSharedPtr<const SScrollBar> SMultiLineEditableText::GetHScrollBar() const
@@ -631,7 +625,7 @@ TSharedPtr<const SScrollBar> SMultiLineEditableText::GetVScrollBar() const
 
 void SMultiLineEditableText::Refresh()
 {
-	EditableTextLayout->Refresh();
+	SlateEditableTextLayout.Refresh();
 }
 
 void SMultiLineEditableText::ForceScroll(int32 UserIndex, float ScrollAxisMagnitude)
@@ -645,25 +639,25 @@ void SMultiLineEditableText::ForceScroll(int32 UserIndex, float ScrollAxisMagnit
 
 void SMultiLineEditableText::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	EditableTextLayout->Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	SlateEditableTextLayout.Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
 int32 SMultiLineEditableText::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
-	const FTextBlockStyle& EditableTextStyle = EditableTextLayout->GetTextStyle();
+	const FTextBlockStyle& EditableTextStyle = SlateEditableTextLayout.GetTextStyle();
 	const FLinearColor ForegroundColor = EditableTextStyle.ColorAndOpacity.GetColor(InWidgetStyle);
 
 	FWidgetStyle TextWidgetStyle = FWidgetStyle(InWidgetStyle)
 		.SetForegroundColor(ForegroundColor);
 
-	const bool bAutoWrap = EditableTextLayout->GetAutoWrapText();
-	if (bAutoWrap && EditableTextLayout->GetComputedWrappingWidth() == 0)
+	const bool bAutoWrap = SlateEditableTextLayout.GetAutoWrapText();
+	if (bAutoWrap && SlateEditableTextLayout.GetComputedWrappingWidth() == 0)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Slate_AutoWrapRecompute)
 		const_cast<SMultiLineEditableText*>(this)->CacheDesiredSize(GetPrepassLayoutScaleMultiplier());
 	}
 
-	LayerId = EditableTextLayout->OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, TextWidgetStyle, ShouldBeEnabled(bParentEnabled));
+	LayerId = SlateEditableTextLayout.OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, TextWidgetStyle, ShouldBeEnabled(bParentEnabled));
 
 	if (bIsSoftwareCursor)
 	{
@@ -683,23 +677,23 @@ int32 SMultiLineEditableText::OnPaint( const FPaintArgs& Args, const FGeometry& 
 
 void SMultiLineEditableText::CacheDesiredSize(float LayoutScaleMultiplier)
 {
-	EditableTextLayout->CacheDesiredSize(LayoutScaleMultiplier);
+	SlateEditableTextLayout.CacheDesiredSize(LayoutScaleMultiplier);
 	SWidget::CacheDesiredSize(LayoutScaleMultiplier);
 }
 
 FVector2D SMultiLineEditableText::ComputeDesiredSize( float LayoutScaleMultiplier ) const
 {
-	return EditableTextLayout->ComputeDesiredSize(LayoutScaleMultiplier);
+	return SlateEditableTextLayout.ComputeDesiredSize(LayoutScaleMultiplier);
 }
 
 FChildren* SMultiLineEditableText::GetChildren()
 {
-	return EditableTextLayout->GetChildren();
+	return SlateEditableTextLayout.GetChildren();
 }
 
 void SMultiLineEditableText::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const
 {
-	EditableTextLayout->OnArrangeChildren(AllottedGeometry, ArrangedChildren);
+	SlateEditableTextLayout.OnArrangeChildren(AllottedGeometry, ArrangedChildren);
 }
 
 bool SMultiLineEditableText::SupportsKeyboardFocus() const
@@ -719,7 +713,7 @@ FReply SMultiLineEditableText::OnKeyChar( const FGeometry& MyGeometry,const FCha
 
 	if (!Reply.IsEventHandled())
 	{
-		Reply = EditableTextLayout->HandleKeyChar(InCharacterEvent);
+		Reply = SlateEditableTextLayout.HandleKeyChar(InCharacterEvent);
 	}
 
 	return Reply;
@@ -737,7 +731,7 @@ FReply SMultiLineEditableText::OnKeyDown( const FGeometry& MyGeometry, const FKe
 
 	if (!Reply.IsEventHandled())
 	{
-		Reply = EditableTextLayout->HandleKeyDown(InKeyEvent);
+		Reply = SlateEditableTextLayout.HandleKeyDown(InKeyEvent);
 	}
 
 	return Reply;
@@ -745,20 +739,20 @@ FReply SMultiLineEditableText::OnKeyDown( const FGeometry& MyGeometry, const FKe
 
 FReply SMultiLineEditableText::OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
 {
-	return EditableTextLayout->HandleKeyUp(InKeyEvent);
+	return SlateEditableTextLayout.HandleKeyUp(InKeyEvent);
 }
 
-FReply SMultiLineEditableText::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) 
+FReply SMultiLineEditableText::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
 		AmountScrolledWhileRightMouseDown = 0.0f;
 	}
 
-	return EditableTextLayout->HandleMouseButtonDown(MyGeometry, MouseEvent);
+	return SlateEditableTextLayout.HandleMouseButtonDown(MyGeometry, MouseEvent);
 }
 
-FReply SMultiLineEditableText::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) 
+FReply SMultiLineEditableText::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
@@ -774,7 +768,7 @@ FReply SMultiLineEditableText::OnMouseButtonUp( const FGeometry& MyGeometry, con
 		}
 	}
 
-	return EditableTextLayout->HandleMouseButtonUp(MyGeometry, MouseEvent);
+	return SlateEditableTextLayout.HandleMouseButtonUp(MyGeometry, MouseEvent);
 }
 
 FReply SMultiLineEditableText::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -789,11 +783,11 @@ FReply SMultiLineEditableText::OnMouseMove( const FGeometry& MyGeometry, const F
 
 		if (IsRightClickScrolling())
 		{
-			const FVector2f PreviousScrollOffset = EditableTextLayout->GetScrollOffset();
+			const FVector2f PreviousScrollOffset = SlateEditableTextLayout.GetScrollOffset();
 
 			FVector2f NewScrollOffset = PreviousScrollOffset;
 			NewScrollOffset.Y -= ScrollByAmount;
-			EditableTextLayout->SetScrollOffset(NewScrollOffset, MyGeometry);
+			SlateEditableTextLayout.SetScrollOffset(NewScrollOffset, MyGeometry);
 
 			if (!bIsSoftwareCursor)
 			{
@@ -803,7 +797,7 @@ FReply SMultiLineEditableText::OnMouseMove( const FGeometry& MyGeometry, const F
 
 			if (PreviousScrollOffset.Y != NewScrollOffset.Y)
 			{
-				const float ScrollMax = EditableTextLayout->GetSize().Y - MyGeometry.GetLocalSize().Y;
+				const float ScrollMax = SlateEditableTextLayout.GetSize().Y - MyGeometry.GetLocalSize().Y;
 				const float ScrollbarOffset = (ScrollMax != 0.0f) ? NewScrollOffset.Y / ScrollMax : 0.0f;
 				OnVScrollBarUserScrolled.ExecuteIfBound(ScrollbarOffset);
 				SoftwareCursorPosition.Y += (PreviousScrollOffset.Y - NewScrollOffset.Y);
@@ -813,7 +807,7 @@ FReply SMultiLineEditableText::OnMouseMove( const FGeometry& MyGeometry, const F
 		}
 	}
 
-	return EditableTextLayout->HandleMouseMove(MyGeometry, MouseEvent);
+	return SlateEditableTextLayout.HandleMouseMove(MyGeometry, MouseEvent);
 }
 
 FReply SMultiLineEditableText::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -822,15 +816,15 @@ FReply SMultiLineEditableText::OnMouseWheel( const FGeometry& MyGeometry, const 
 	{
 		const float ScrollAmount = -MouseEvent.GetWheelDelta() * GetGlobalScrollAmount();
 
-		const FVector2f PreviousScrollOffset = EditableTextLayout->GetScrollOffset();
-		
+		const FVector2f PreviousScrollOffset = SlateEditableTextLayout.GetScrollOffset();
+
 		FVector2f NewScrollOffset = PreviousScrollOffset;
 		NewScrollOffset.Y += ScrollAmount;
-		EditableTextLayout->SetScrollOffset(NewScrollOffset, MyGeometry);
+		SlateEditableTextLayout.SetScrollOffset(NewScrollOffset, MyGeometry);
 
 		if (PreviousScrollOffset.Y != NewScrollOffset.Y)
 		{
-			const float ScrollMax = EditableTextLayout->GetSize().Y - MyGeometry.GetLocalSize().Y;
+			const float ScrollMax = SlateEditableTextLayout.GetSize().Y - MyGeometry.GetLocalSize().Y;
 			const float ScrollbarOffset = (ScrollMax != 0.0f) ? NewScrollOffset.Y / ScrollMax : 0.0f;
 			OnVScrollBarUserScrolled.ExecuteIfBound(ScrollbarOffset);
 			return FReply::Handled();
@@ -842,7 +836,7 @@ FReply SMultiLineEditableText::OnMouseWheel( const FGeometry& MyGeometry, const 
 
 FReply SMultiLineEditableText::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	return EditableTextLayout->HandleMouseButtonDoubleClick(MyGeometry, MouseEvent);
+	return SlateEditableTextLayout.HandleMouseButtonDoubleClick(MyGeometry, MouseEvent);
 }
 
 FCursorReply SMultiLineEditableText::OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const
@@ -866,7 +860,7 @@ bool SMultiLineEditableText::ComputeVolatility() const
 {
 	return SWidget::ComputeVolatility()
 		|| HasKeyboardFocus()
-		|| EditableTextLayout->ComputeVolatility()
+		|| SlateEditableTextLayout.ComputeVolatility()
 		|| bIsReadOnly.IsBound();
 }
 

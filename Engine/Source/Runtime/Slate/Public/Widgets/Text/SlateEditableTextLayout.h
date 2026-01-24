@@ -36,16 +36,51 @@ enum class EFontFacesLoadingPaintPolicy : uint8;
 class FSlateEditableTextLayout
 {
 public:
-	SLATE_API FSlateEditableTextLayout(ISlateEditableTextWidget& InOwnerWidget, const TAttribute<FText>& InInitialText, FTextBlockStyle InTextStyle, const TOptional<ETextShapingMethod> InTextShapingMethod, const TOptional<ETextFlowDirection> InTextFlowDirection, const FCreateSlateTextLayout& InCreateSlateTextLayout, TSharedRef<ITextLayoutMarshaller> InTextMarshaller, TSharedRef<ITextLayoutMarshaller> InHintTextMarshaller);
+
+	template<typename RealWidgetType>
+	UE_DEPRECATED(5.8, "Use the other base constructor and call Construct during widget construction")
+	FSlateEditableTextLayout(RealWidgetType& InOwnerWidget, TAttribute<FText> InInitialText, FTextBlockStyle InTextStyle, const TOptional<ETextShapingMethod> InTextShapingMethod, const TOptional<ETextFlowDirection> InTextFlowDirection, const FCreateSlateTextLayout& InCreateSlateTextLayout, TSharedRef<ITextLayoutMarshaller> InTextMarshaller, TSharedRef<ITextLayoutMarshaller> InHintTextMarshaller)
+		: FSlateEditableTextLayout(InOwnerWidget)
+	{
+		Construct(MoveTemp(InInitialText), MoveTemp(InTextStyle), InTextShapingMethod, InTextFlowDirection, InCreateSlateTextLayout, MoveTemp(InTextMarshaller), MoveTemp(InHintTextMarshaller));
+	}
+
+
+	template<typename RealWidgetType>
+	FSlateEditableTextLayout(RealWidgetType& InOwnerWidget)
+		: OwnerWidget(&InOwnerWidget)
+		, bWasPasswordLastTick(false)
+		, SearchCase(ESearchCase::IgnoreCase)
+		, CurrentSearchResultIndex(0)
+		, bHasRegisteredTextInputMethodContext(false)
+		, PreferredCursorScreenOffsetInLine(0)
+		, CurrentUndoLevel(0)
+		, NumTransactionsOpened(0)
+		, bIsDragSelecting(false)
+		, bWasFocusedByLastMouseDown(false)
+		, bHasDragSelectedSinceFocused(false)
+		, bTextChangedByVirtualKeyboard(false)
+		, bTextCommittedByVirtualKeyboard(false)
+		, VirtualKeyboardTextCommitType()
+		, bSelectionChangedExternally(false)
+		, ExternalSelectionStart(0)
+		, ExternalSelectionEnd(0)
+	{
+		static_assert(std::is_base_of_v<SWidget, RealWidgetType>, "RealWidgetType must be a Widget type.");
+		static_assert(std::is_base_of_v<ISlateEditableTextWidget, RealWidgetType>, "RealWidgetType must derive from ISlateEditableTextWidget.");
+	}
+
 	SLATE_API ~FSlateEditableTextLayout();
 
-	SLATE_API void SetText(const TAttribute<FText>& InText);
+	SLATE_API void Construct(TAttribute<FText> InInitialText, FTextBlockStyle InTextStyle, const TOptional<ETextShapingMethod>& InTextShapingMethod, const TOptional<ETextFlowDirection>& InTextFlowDirection, const FCreateSlateTextLayout& InCreateSlateTextLayout, TSharedRef<ITextLayoutMarshaller> InTextMarshaller, TSharedRef<ITextLayoutMarshaller> InHintTextMarshaller);
+
+	SLATE_API void SetText(TAttribute<FText> InText);
 	SLATE_API FText GetText() const;
 
-	SLATE_API void SetHintText(const TAttribute<FText>& InHintText);
+	SLATE_API void SetHintText(TAttribute<FText> InHintText);
 	SLATE_API FText GetHintText() const;
 
-	SLATE_API void SetSearchText(const TAttribute<FText>& InSearchText);
+	SLATE_API void SetSearchText(TAttribute<FText> InSearchText);
 	SLATE_API FText GetSearchText() const;
 	
 	/** Get the index of the search result (0 if none) */
@@ -57,11 +92,17 @@ public:
 	SLATE_API void SetTextStyle(const FTextBlockStyle& InTextStyle);
 	SLATE_API const FTextBlockStyle& GetTextStyle() const;
 	
-	SLATE_API void SetHintTextOpacity(const TAttribute<float>& InOpacity);
+	SLATE_API void SetHintTextOpacity(TAttribute<float> InOpacity);
 	SLATE_API float GetHintTextOpacity() const;
 
 	/** Get the number of Text Lines */
-	SLATE_API int32 GetTextLineCount();
+	UE_DEPRECATED(5.8, "Use the const version instead.")
+	int32 GetTextLineCount()
+	{
+		return const_cast<const FSlateEditableTextLayout*>(this)->GetTextLineCount();
+	}
+	/** Get the number of Text Lines */
+	SLATE_API int32 GetTextLineCount() const;
 
 	/** Set the brush to use when drawing the cursor */
 	SLATE_API void SetCursorBrush(const TAttribute<const FSlateBrush*>& InCursorBrush);
@@ -102,31 +143,33 @@ public:
 	SLATE_API void SetTextFlowDirection(const TOptional<ETextFlowDirection>& InTextFlowDirection);
 
 	/** Set the wrapping to use for this document */
-	SLATE_API void SetTextWrapping(const TAttribute<float>& InWrapTextAt, const TAttribute<bool>& InAutoWrapText, const TAttribute<ETextWrappingPolicy>& InWrappingPolicy);
+	SLATE_API void SetTextWrapping(TAttribute<float> InWrapTextAt, TAttribute<bool> InAutoWrapText, TAttribute<ETextWrappingPolicy> InWrappingPolicy);
 
 	/** Set whether text wraps onto a new line when it's length exceeds this width; if this value is zero or negative, no wrapping occurs */
-	SLATE_API void SetWrapTextAt(const TAttribute<float>& InWrapTextAt);
+	SLATE_API void SetWrapTextAt(TAttribute<float> InWrapTextAt);
 
 	/** Set whether to wrap text automatically based on the widget's computed horizontal space */
-	SLATE_API void SetAutoWrapText(const TAttribute<bool>& InAutoWrapText);
+	SLATE_API void SetAutoWrapText(TAttribute<bool> InAutoWrapText);
 
 	/** Set the wrapping policy to use */
-	SLATE_API void SetWrappingPolicy(const TAttribute<ETextWrappingPolicy>& InWrappingPolicy);
+	SLATE_API void SetWrappingPolicy(TAttribute<ETextWrappingPolicy> InWrappingPolicy);
 
 	/** Set the amount of blank space left around the edges of text area */
-	SLATE_API void SetMargin(const TAttribute<FMargin>& InMargin);
+	SLATE_API void SetMargin(TAttribute<FMargin> InMargin);
 
 	/** Set how the text should be aligned with the margin */
-	SLATE_API void SetJustification(const TAttribute<ETextJustify::Type>& InJustification);
+	SLATE_API void SetJustification(TAttribute<ETextJustify::Type> InJustification);
+	/** Get how the text should be aligned with the margin */
+	SLATE_API ETextJustify::Type GetJustification() const;
 
 	/** Set the amount to scale each lines height by */
-	SLATE_API void SetLineHeightPercentage(const TAttribute<float>& InLineHeightPercentage);
+	SLATE_API void SetLineHeightPercentage(TAttribute<float> InLineHeightPercentage);
 
 	/** Set whether to leave extra space below the last line due to line height */
-	SLATE_API void SetApplyLineHeightToBottomLine(const TAttribute<bool>& InApplyLineHeightToBottomLine);
+	SLATE_API void SetApplyLineHeightToBottomLine(TAttribute<bool> InApplyLineHeightToBottomLine);
 
 	/** Set the text overflow policy that should be used to determine what happens to clipped text */
-	SLATE_API void SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy);
+	SLATE_API void SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy);
 
 	/** Set the information used to help identify who owns this text layout in the case of an error */
 	SLATE_API void SetDebugSourceInfo(const TAttribute<FString>& InDebugSourceInfo);
@@ -140,7 +183,7 @@ public:
 	/** Register and activate the IME context for this text layout */
 	SLATE_API void EnableTextInputMethodContext();
 
-	/** Refresh this editable text immediately, rather than wait for the usual caching mechanisms to take affect on the text Tick */
+	/** Refresh this editable text immediately, rather than wait for the usual caching mechanisms to take effect on the text Tick */
 	SLATE_API bool Refresh();
 
 	/** Force the text layout to be updated from the marshaller */
@@ -311,7 +354,7 @@ public:
 	/**
 	 * Given a location and a Direction to offset, return a new location.
 	 *
-	 * @param Location    Cursor location from which to offset
+	 * @param CurrentLocation    Cursor location from which to offset
 	 * @param Direction   Positive means right, negative means left.
 	 */
 	SLATE_API FTextLocation TranslatedLocation(const FTextLocation& CurrentLocation, int8 Direction) const;
@@ -354,8 +397,13 @@ public:
 	/** Returns whether the current text varies from the original */
 	SLATE_API bool HasTextChangedFromOriginal() const;
 
+	UE_DEPRECATED(5.8, "Use the properly spelled version BeginEditTransaction")
+	void BeginEditTransation()
+	{
+		BeginEditTransaction();
+	}
 	/** Called to begin an undoable editable text transaction */
-	SLATE_API void BeginEditTransation();
+	SLATE_API void BeginEditTransaction();
 
 	/** Called to end an undoable editable text transaction */
 	SLATE_API void EndEditTransaction();
@@ -389,7 +437,12 @@ public:
 
 	SLATE_API void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
 
-	SLATE_API int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled);
+	UE_DEPRECATED(5.8, "Use the const version instead.")
+	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled)
+	{
+		return const_cast<const FSlateEditableTextLayout*>(this)->OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	}
+	SLATE_API int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const;
 
 	SLATE_API void CacheDesiredSize(float LayoutScaleMultiplier);
 
@@ -430,19 +483,19 @@ public:
 	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 private:
 	/** Insert the given text at the current cursor position, correctly taking into account new line characters */
-	SLATE_API void InsertTextAtCursorImpl(const FString& InString);
+	void InsertTextAtCursorImpl(const FString& InString);
 
 	/** Insert a new-line at the current cursor position */
-	SLATE_API void InsertNewLineAtCursorImpl();
+	void InsertNewLineAtCursorImpl();
 
 	/** Implementation of Refresh that actually updates the layout. Optionally takes text to set, or will use the current editable text if none if provided */
-	SLATE_API bool RefreshImpl(const FText* InTextToSet, const bool bForce = false);
+	bool RefreshImpl(const FText* InTextToSet, const bool bForce = false);
 
 	/** Create a text or password run using the given text and style */
-	SLATE_API TSharedRef<IRun> CreateTextOrPasswordRun(const FRunInfo& InRunInfo, const TSharedRef<const FString>& InText, const FTextBlockStyle& InStyle);
+	TSharedRef<IRun> CreateTextOrPasswordRun(const FRunInfo& InRunInfo, const TSharedRef<const FString>& InText, const FTextBlockStyle& InStyle);
 
 	/** Called when the active context menu is closed */
-	SLATE_API void OnContextMenuClosed(TSharedRef<IMenu> Menu);
+	void OnContextMenuClosed(TSharedRef<IMenu> Menu);
 	
 	void UpdateTextChangedByVirtualKeyboard();
 
@@ -556,7 +609,7 @@ private:
 	FTextBlockStyle TextStyle;
 
 	/** Style used to draw the hint text (only valid when HintTextLayout is set) */
-	FTextBlockStyle HintTextStyle;
+	mutable FTextBlockStyle HintTextStyle;
 
 	/** The text displayed in this text block */
 	TAttribute<FText> BoundText;
@@ -569,8 +622,8 @@ private:
 
 	/** The text that appears when there is no text in the text box */
 	TAttribute<FText> HintText;
-	
-	/** Override opacity of the hint text */
+
+	/** Opacity of the hint text */
 	TAttribute<float> HintTextOpacity;
 
 	/** The text to be searched for */
@@ -663,7 +716,7 @@ private:
 	/** Current undo state level that we've rolled back to, or INDEX_NONE if we haven't undone. Used for 'Redo'. */
 	int32 CurrentUndoLevel;
 
-	/** Undo state that will be pushed if text is actually changed between calls to BeginEditTransation() and EndEditTransaction() */
+	/** Undo state that will be pushed if text is actually changed between calls to BeginEditTransaction() and EndEditTransaction() */
 	TOptional<SlateEditableTextTypes::FUndoState> StateBeforeChangingText;
 
 	/** Track the number transactions that are opened */
@@ -697,7 +750,7 @@ private:
 	TOptional<ETextOverflowPolicy> OverflowPolicyOverride;
 
 	/** The last known size of the widget from the previous OnPaint, used to recalculate wrapping */
-	FVector2f CachedSize;
+	mutable FVector2f CachedSize;
 
 	/** A list commands to execute if a user presses the corresponding key-binding in the text box */
 	TSharedPtr<FUICommandList> UICommandList;
