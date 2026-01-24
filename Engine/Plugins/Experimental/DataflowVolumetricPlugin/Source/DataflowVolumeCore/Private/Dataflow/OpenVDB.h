@@ -56,7 +56,7 @@ UE_PUSH_MACRO("check")
 #include <openvdb/tools/LevelSetFracture.h>
 #include <openvdb/tools/ParticlesToLevelSet.h>
 #include <openvdb/tools/GridOperators.h>
-
+#include <openvdb/tools/Mask.h>
 #if LOCAL_M_PI
 	#undef M_PI
 #endif

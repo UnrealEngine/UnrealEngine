@@ -27,7 +27,7 @@ namespace UE::DataflowVolume::Private
 
 		int32 GetActiveVoxelCount() const;
 
-		virtual void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const = 0;
+		virtual void GetActiveVoxels(const float InIsovalue, TArray<FBox>& OutActiveVoxels, bool bInteriorMaskOnly = false) const = 0;
 
 		virtual FBox GetVolumeBoundingBox() const = 0;
 

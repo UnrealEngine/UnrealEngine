@@ -8,6 +8,7 @@
 #include "Dataflow/DataflowVolumeUtils.h"
 #include "Dataflow/DataflowVolumeAlgo.h"
 #include "Engine/VolumeTexture.h"
+#include "Dataflow/DataflowVolumeUtils.h"
 
 namespace UE::DataflowVolume::Private
 {
@@ -513,33 +514,13 @@ namespace UE::DataflowVolume::Private
 
 	/* --------------------------------------------------------------------------------------------------------------- */
 
-	void FDataflowFloatVolumeImpl::GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const
+
+	void FDataflowFloatVolumeImpl::GetActiveVoxels(const float InIsovalue, TArray<FBox>& OutActiveVoxels, bool bInteriorMaskOnly) const
 	{
-		const openvdb::Index64 ActiveVoxelCount = FloatGrid->activeVoxelCount();
-		OutActiveVoxels.AddUninitialized(ActiveVoxelCount);
-
-		openvdb::math::Transform T = this->FloatGrid->transform();
-
-		int32 Idx = 0;
-		for (openvdb::FloatGrid::ValueOnCIter iter = this->FloatGrid->cbeginValueOn(); iter.test(); ++iter)
+		if (FloatGrid)
 		{
-			if (iter.isVoxelValue())
-			{
-				openvdb::CoordBBox BBox;
-				iter.getBoundingBox(BBox);
-
-				const openvdb::Vec3d BBoxMin(BBox.min().x() - 0.5, BBox.min().y() - 0.5, BBox.min().z() - 0.5);
-				const openvdb::Vec3d BBoxMax(BBox.max().x() + 0.5, BBox.max().y() + 0.5, BBox.max().z() + 0.5);
-
-				const openvdb::Vec3d BBoxMinWS = FloatGrid->transform().indexToWorld(BBoxMin);
-				const openvdb::Vec3d BBoxMaxWS = FloatGrid->transform().indexToWorld(BBoxMax);
-
-				FVector Min(BBoxMinWS.x(), BBoxMinWS.y(), BBoxMinWS.z());
-				FVector Max(BBoxMaxWS.x(), BBoxMaxWS.y(), BBoxMaxWS.z());
-
-				OutActiveVoxels[Idx++] = FBox(Min, Max);
-			}
-		}
+			UE::DataflowVolumeUtils::GetActiveVoxels<openvdb::FloatGrid>(FloatGrid, InIsovalue, OutActiveVoxels, bInteriorMaskOnly);
+		}	
 	}
 
 	/* --------------------------------------------------------------------------------------------------------------- */

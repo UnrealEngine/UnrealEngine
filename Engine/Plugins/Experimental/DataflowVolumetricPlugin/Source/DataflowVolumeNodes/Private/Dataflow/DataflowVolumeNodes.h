@@ -38,13 +38,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DataflowInput));
 	FVector Center = FVector(0);
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxels = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxelCenters = false;
 
 	/** SDF volume */
@@ -52,15 +54,6 @@ private:
 	FDataflowFloatVolume FloatVolume;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FMakeSDFSphereDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -87,14 +80,16 @@ private:
 	/** The size of voxels in the output VDB volume */
 	UPROPERTY(EditAnywhere, Category = "SDF", meta = (DataflowInput, ClampMin = 0.1f));
 	float VoxelSize = 1.f;
-
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxels = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxelCenters = false;
 
 	/** SDF volume */
@@ -102,15 +97,6 @@ private:
 	FDataflowFloatVolume FloatVolume;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FMakeSDFCubeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -142,13 +128,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "SDF", meta = (DataflowInput, ClampMin = 0.1f));
 	float VoxelSize = 1.f;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxels = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxelCenters = false;
 
 	/** SDF volume */
@@ -156,15 +144,6 @@ private:
 	FDataflowFloatVolume FloatVolume;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FMakeSDFPlatonicSolidDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -262,13 +241,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Closest Surface Point", meta = (DataflowInput));
 	float IsoValue = 0.f;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxels = false;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxelCenters = true;
 
 	/** Float volume */
@@ -280,15 +261,6 @@ private:
 	FDataflowIntVolume FaceIndexVolume;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FCollectionToVolumeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -331,13 +303,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput, ClampMin = 1));
 	int32 InstanceCount = 10000;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawSpheres = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawSphereCenters = false;
 
 	/**  */
@@ -349,15 +323,6 @@ private:
 	TArray<FSphere> Spheres;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FVolumeToSpheresDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -418,13 +383,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, ClampMin = 0, EditCondition = "ScatterType != EDataflowVolumeScatterType::Uniform", EditConditionHides));
 	float MaxNumberOfPointsPerVoxel = 1.f;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawSpheres = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawSphereCenters = false;
 
 	/**  */
@@ -485,13 +452,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Convert", meta = (DisplayName = "Activate Interior Voxels", EditCondition = "ConvertTo == EDataflowVolumeConvertSDFTo::SDF", EditConditionHides));
 	bool bActivateInteriror = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxels = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxelCenters = false;
 
 	/** Collection output */
@@ -500,14 +469,6 @@ private:
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 public:
 	FConvertVolumeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
@@ -546,7 +507,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Volume", meta = (DataflowInput, ClampMin = 0, ClampMax = 1));
 	float Spread = 1.f;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FLinearColor Color = FLinearColor(0.7, 0.0, 1.0, 1.0);
 
 	/** Generated points */
@@ -554,15 +517,6 @@ private:
 	TArray<FVector> Points;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FUniformVolumeScatterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -606,7 +560,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Volume", meta = (DataflowInput, ClampMin = 0, ClampMax = 1));
 	float Spread = 1.f;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FLinearColor Color = FLinearColor(0.7, 0.0, 1.0, 1.0);
 
 	/** Generated points */
@@ -614,15 +570,6 @@ private:
 	TArray<FVector> Points;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FDenseUniformVolumeScatterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -667,7 +614,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Volume", meta = (DataflowInput, ClampMin = 0, ClampMax = 1));
 	float Spread = 1.f;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FLinearColor Color = FLinearColor(0.7, 0.0, 1.0, 1.0);
 
 	/** Generated points */
@@ -675,15 +624,6 @@ private:
 	TArray<FVector> Points;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FNonUniformVolumeScatterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -710,7 +650,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Sampling");
 	EDataflowVolumeSampleType SampleType = EDataflowVolumeSampleType::Float;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FLinearColor Color = FLinearColor(0.2, 1.0, 1.0, 1.0);
 
 	UPROPERTY(EditAnywhere, Category = "Sampling")
@@ -724,14 +666,7 @@ private:
 	FManagedArrayCollection PointsCollection;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
+
 public:
 	FVolumeSampleToPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
@@ -909,13 +844,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Combine", meta = (DisplayName = "Prune Tolerance", UIMin = 0.f, UIMax = 1.f));
 	float PruneTol = 0.f;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	// These properties are not needed anymore as we use the new rendering system. 
+	// Since we don't wan't to version up the node we will just hide them.
+	UPROPERTY()
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxels = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	UPROPERTY()
 	bool bDrawVoxelCenters = false;
 
 	/** Output Float volume */
@@ -923,14 +860,6 @@ private:
 	FDataflowFloatVolume FloatVolume;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 
 public:
 	FVolumeCombineDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -1011,8 +940,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Relaxation");
 	bool bApplyRelaxation = true;
 
-	/** Number of steps in the relaxation */
-	UPROPERTY(EditAnywhere, Category = "Relaxation", meta = (DataflowInput, UIMin = 1, ClampMin = 1, EditCondition = "bApplyRelaxation"));
+	/** Number of iterations for the relaxation */
+	UPROPERTY(EditAnywhere, Category = "Relaxation", meta = (DataflowInput, DisplayName = "Iteration", UIMin = 1, ClampMin = 1, UIMax = 20, EditCondition = "bApplyRelaxation"));
 	int32 Steps = 10;
 
 	/** Scale the displacement applied to separate spheres */
@@ -1036,27 +965,6 @@ private:
 public:
 	FVolumeToSpheresWithRelaxationDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 namespace UE::Dataflow
 {

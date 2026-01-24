@@ -3,6 +3,7 @@
 #include "Dataflow/DataflowBoolVolumeImpl.h"
 #include <Chaos/ArrayND.h>
 #include "Engine/VolumeTexture.h"
+#include "Dataflow/DataflowVolumeUtils.h"
 
 namespace UE::DataflowVolume::Private
 {
@@ -58,35 +59,11 @@ namespace UE::DataflowVolume::Private
 
 	/* --------------------------------------------------------------------------------------------------------------- */
 
-	void FDataflowBoolVolumeImpl::GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const
+	void FDataflowBoolVolumeImpl::GetActiveVoxels(const float InIsovalue, TArray<FBox>& OutActiveVoxels, bool bInteriorMaskOnly) const
 	{
 		if (BoolGrid)
 		{
-			const openvdb::Index64 ActiveVoxelCount = BoolGrid->activeVoxelCount();
-			OutActiveVoxels.AddUninitialized(ActiveVoxelCount);
-
-			openvdb::math::Transform T = this->BoolGrid->transform();
-
-			int32 Idx = 0;
-			for (openvdb::BoolGrid::ValueOnCIter iter = this->BoolGrid->cbeginValueOn(); iter.test(); ++iter)
-			{
-				if (iter.isVoxelValue())
-				{
-					openvdb::CoordBBox BBox;
-					iter.getBoundingBox(BBox);
-
-					const openvdb::Vec3d BBoxMin(BBox.min().x() - 0.5, BBox.min().y() - 0.5, BBox.min().z() - 0.5);
-					const openvdb::Vec3d BBoxMax(BBox.max().x() + 0.5, BBox.max().y() + 0.5, BBox.max().z() + 0.5);
-
-					const openvdb::Vec3d BBoxMinWS = BoolGrid->transform().indexToWorld(BBoxMin);
-					const openvdb::Vec3d BBoxMaxWS = BoolGrid->transform().indexToWorld(BBoxMax);
-
-					FVector Min(BBoxMinWS.x(), BBoxMinWS.y(), BBoxMinWS.z());
-					FVector Max(BBoxMaxWS.x(), BBoxMaxWS.y(), BBoxMaxWS.z());
-
-					OutActiveVoxels[Idx++] = FBox(Min, Max);
-				}
-			}
+			UE::DataflowVolumeUtils::GetActiveVoxels<openvdb::BoolGrid>(BoolGrid, InIsovalue, OutActiveVoxels, bInteriorMaskOnly);
 		}
 	}
 
@@ -108,7 +85,7 @@ namespace UE::DataflowVolume::Private
 
 		const EPixelFormat PixelFormat = EPixelFormat::PF_R16F;
 
-		if (!BoolGrid->empty())
+		if (BoolGrid && !BoolGrid->empty())
 		{
 			openvdb::Coord ActiveVoxelDim = BoolGrid->evalActiveVoxelDim();
 			openvdb::CoordBBox Bbox = BoolGrid->evalActiveVoxelBoundingBox();

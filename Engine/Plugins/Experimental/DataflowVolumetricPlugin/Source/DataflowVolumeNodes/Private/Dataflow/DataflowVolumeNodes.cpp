@@ -82,59 +82,6 @@ void FMakeSDFSphereDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 	}
 }
 
-#if WITH_EDITOR
-bool FMakeSDFSphereDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FMakeSDFSphereDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* FloatVolumeOutput = FindOutput(&FloatVolume);
-		if (FloatVolumeOutput)
-		{
-			const FDataflowFloatVolume& OutFloatVolume = FloatVolumeOutput->GetValue(Context, FloatVolume);
-//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-			DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
-
-			TArray<FBox> ActiveVoxels;
-			OutFloatVolume.GetActiveVoxels(ActiveVoxels);
-			
-			for (const FBox& Voxel : ActiveVoxels)
-			{
-				if (bDrawVoxelCenters)
-				{
-					DataflowRenderingInterface.DrawPoint(0.5 * FVector(Voxel.Max + Voxel.Min));
-				}
-
-				if (bDrawVoxels)
-				{
-					DataflowRenderingInterface.DrawBox(0.5 * FVector(Voxel.Max - Voxel.Min), FQuat::Identity, 0.5 * FVector(Voxel.Min + Voxel.Max), 1.0);
-				}
-			}
-
-			OverlayEvaluateResultString = OutFloatVolume.VolumeInfo();
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
-
 /* --------------------------------------------------------------------------------------------- */
 
 FMakeSDFCubeDataflowNode::FMakeSDFCubeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -167,59 +114,6 @@ void FMakeSDFCubeDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 		SetValue(Context, OutFloatVolume, &FloatVolume);
 	}
 }
-
-#if WITH_EDITOR
-bool FMakeSDFCubeDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FMakeSDFCubeDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* FloatVolumeOutput = FindOutput(&FloatVolume);
-		if (FloatVolumeOutput)
-		{
-			const FDataflowFloatVolume& OutFloatVolume = FloatVolumeOutput->GetValue(Context, FloatVolume);
-			//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-			DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
-
-			TArray<FBox> ActiveVoxels;
-			OutFloatVolume.GetActiveVoxels(ActiveVoxels);
-
-			for (const FBox& Voxel : ActiveVoxels)
-			{
-				if (bDrawVoxelCenters)
-				{
-					DataflowRenderingInterface.DrawPoint(0.5 * FVector(Voxel.Max + Voxel.Min));
-				}
-
-				if (bDrawVoxels)
-				{
-					DataflowRenderingInterface.DrawBox(0.5 * FVector(Voxel.Max - Voxel.Min), FQuat::Identity, 0.5 * FVector(Voxel.Min + Voxel.Max), 1.0);
-				}
-			}
-
-			OverlayEvaluateResultString = OutFloatVolume.VolumeInfo();
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -276,59 +170,6 @@ void FMakeSDFPlatonicSolidDataflowNode::Evaluate(UE::Dataflow::FContext& Context
 		SetValue(Context, OutFloatVolume, &FloatVolume);
 	}
 }
-
-#if WITH_EDITOR
-bool FMakeSDFPlatonicSolidDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FMakeSDFPlatonicSolidDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* FloatVolumeOutput = FindOutput(&FloatVolume);
-		if (FloatVolumeOutput)
-		{
-			const FDataflowFloatVolume& OutFloatVolume = FloatVolumeOutput->GetValue(Context, FloatVolume);
-			//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-			DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
-
-			TArray<FBox> ActiveVoxels;
-			OutFloatVolume.GetActiveVoxels(ActiveVoxels);
-
-			for (const FBox& Voxel : ActiveVoxels)
-			{
-				if (bDrawVoxelCenters)
-				{
-					DataflowRenderingInterface.DrawPoint(0.5 * FVector(Voxel.Max + Voxel.Min));
-				}
-
-				if (bDrawVoxels)
-				{
-					DataflowRenderingInterface.DrawBox(0.5 * FVector(Voxel.Max - Voxel.Min), FQuat::Identity, 0.5 * FVector(Voxel.Min + Voxel.Max), 1.0);
-				}
-			}
-
-			OverlayEvaluateResultString = OutFloatVolume.VolumeInfo();
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -436,59 +277,6 @@ void FCollectionToVolumeDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 	}
 }
 
-#if WITH_EDITOR
-bool FCollectionToVolumeDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FCollectionToVolumeDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* FloatVolumeOutput = FindOutput(&FloatVolume);
-		if (FloatVolumeOutput)
-		{
-			const FDataflowFloatVolume& OutFloatVolume = FloatVolumeOutput->GetValue(Context, FloatVolume);
-			//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-			DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
-
-			TArray<FBox> ActiveVoxels;
-			OutFloatVolume.GetActiveVoxels(ActiveVoxels);
-
-			for (const FBox& Voxel : ActiveVoxels)
-			{
-				if (bDrawVoxelCenters)
-				{
-					DataflowRenderingInterface.DrawPoint(0.5 * FVector(Voxel.Max + Voxel.Min));
-				}
-
-				if (bDrawVoxels)
-				{
-					DataflowRenderingInterface.DrawBox(0.5 * FVector(Voxel.Max - Voxel.Min), FQuat::Identity, 0.5 * FVector(Voxel.Min + Voxel.Max), 1.0);
-				}
-			}
-
-			OverlayEvaluateResultString = OutFloatVolume.VolumeInfo();
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
-
 /* --------------------------------------------------------------------------------------------- */
 
 FVolumeToSpheresDataflowNode::FVolumeToSpheresDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -503,11 +291,6 @@ FVolumeToSpheresDataflowNode::FVolumeToSpheresDataflowNode(const UE::Dataflow::F
 	RegisterInputConnection(&InstanceCount).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&Spheres);
-
-	DebugDrawRenderSettings.RenderType = EDataflowDebugDrawRenderType::Wireframe;
-	DebugDrawRenderSettings.bTranslucent = false;
-	DebugDrawRenderSettings.Color = FLinearColor::Blue;
-	DebugDrawRenderSettings.LineWidthMultiplier = 1.5f;
 }
 
 void FVolumeToSpheresDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -597,75 +380,6 @@ void FVolumeToSpheresDataflowNode::Evaluate(UE::Dataflow::FContext& Context, con
 		SetValue(Context, TArray<FSphere>(), &Spheres);
 	}
 }
-
-#if WITH_EDITOR
-bool FVolumeToSpheresDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FVolumeToSpheresDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* SpheresOutput = FindOutput(&Spheres);
-		if (SpheresOutput)
-		{
-			const TArray<FSphere>& OutSpheres = SpheresOutput->GetValue(Context, Spheres);
-			//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-			DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
-
-			float MinRad = FLT_MAX, MaxRad = -FLT_MAX, SumRad = 0;
-			for (const FSphere& Sphere : OutSpheres)
-			{
-				if (Sphere.W < MinRad)
-				{
-					MinRad = Sphere.W;
-				}
-				if (Sphere.W > MaxRad)
-				{
-					MaxRad = Sphere.W;
-				}
-
-				SumRad += Sphere.W;
-
-				if (bDrawSphereCenters)
-				{
-					DataflowRenderingInterface.DrawPoint(Sphere.Center);
-				}
-
-				if (bDrawSpheres)
-				{
-					DataflowRenderingInterface.DrawSphere(Sphere.Center, Sphere.W);
-				}
-			}
-
-			const int32 NumSpheres = OutSpheres.Num();
-			const float MeanRad = SumRad / (float)NumSpheres;
-
-			OverlayEvaluateResultString.Appendf(TEXT("Number of Spheres: %d\nMin radius: %3.3f\nMax radius: %3.3f\nMedian radius: %3.3f\n"),
-				NumSpheres,
-				MinRad,
-				MaxRad,
-				MeanRad);
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -891,67 +605,6 @@ void FConvertVolumeDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 	}
 }
 
-#if WITH_EDITOR
-bool FConvertVolumeDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FConvertVolumeDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		if (ConvertTo == EDataflowVolumeConvertSDFTo::Volume)
-		{
-			FString OverlayEvaluateResultString;
-
-			const FDataflowOutput* FloatVolumeOutput = FindOutput(&FloatVolume);
-			if (FloatVolumeOutput)
-			{
-				const FDataflowFloatVolume& OutFloatVolume = FloatVolumeOutput->GetValue(Context, FloatVolume);
-				//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-				// Check if grid is empty
-//				if (!OutFloatVolume.GetFloatVolume()->IsGridEmpty())
-				if (0)
-				{
-					DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
-
-					TArray<FBox> ActiveVoxels;
-					OutFloatVolume.GetActiveVoxels(ActiveVoxels);
-
-					for (const FBox& Voxel : ActiveVoxels)
-					{
-						if (bDrawVoxelCenters)
-						{
-							DataflowRenderingInterface.DrawPoint(0.5 * FVector(Voxel.Max + Voxel.Min));
-						}
-
-						if (bDrawVoxels)
-						{
-							DataflowRenderingInterface.DrawBox(0.5 * FVector(Voxel.Max - Voxel.Min), FQuat::Identity, 0.5 * FVector(Voxel.Min + Voxel.Max), 1.0);
-						}
-					}
-
-					OverlayEvaluateResultString = OutFloatVolume.VolumeInfo();
-
-					// ------------------------------------------------------------------------------------------------------
-					// Overlay
-					TArray<FString> OverlayStrArr;
-					OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-					OverlayStrArr.Add(OverlayEvaluateResultString);
-					FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-					DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-					// ------------------------------------------------------------------------------------------------------
-				}
-			}
-		}
-	}
-}
-#endif
-
 /* --------------------------------------------------------------------------------------------- */
 
 FUniformVolumeScatterDataflowNode::FUniformVolumeScatterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -998,49 +651,6 @@ void FUniformVolumeScatterDataflowNode::Evaluate(UE::Dataflow::FContext& Context
 		SetValue(Context, TArray<FVector>(), &Points);
 	}
 }
-
-#if WITH_EDITOR
-bool FUniformVolumeScatterDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FUniformVolumeScatterDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* PointsOutput = FindOutput(&Points);
-		if (PointsOutput)
-		{
-			const TArray<FVector>& OutPoints = PointsOutput->GetValue(Context, Points);
-			//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-			DataflowRenderingInterface.SetWorldPriority();
-			DataflowRenderingInterface.SetColor(Color);
-
-			for (const FVector& Point : OutPoints)
-			{
-				DataflowRenderingInterface.DrawPoint(Point);
-			}
-
-			OverlayEvaluateResultString.Appendf(TEXT("Number of Points: %d\n"), OutPoints.Num());
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -1089,49 +699,6 @@ void FDenseUniformVolumeScatterDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 	}
 }
 
-#if WITH_EDITOR
-bool FDenseUniformVolumeScatterDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FDenseUniformVolumeScatterDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* PointsOutput = FindOutput(&Points);
-		if (PointsOutput)
-		{
-			const TArray<FVector>& OutPoints = PointsOutput->GetValue(Context, Points);
-			//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-			DataflowRenderingInterface.SetWorldPriority();
-			DataflowRenderingInterface.SetColor(Color);
-
-			for (const FVector& Point : OutPoints)
-			{
-				DataflowRenderingInterface.DrawPoint(Point);
-			}
-
-			OverlayEvaluateResultString.Appendf(TEXT("Number of Points: %d\n"), OutPoints.Num());
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
-
 /* --------------------------------------------------------------------------------------------- */
 
 FNonUniformVolumeScatterDataflowNode::FNonUniformVolumeScatterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -1178,49 +745,6 @@ void FNonUniformVolumeScatterDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 		SetValue(Context, TArray<FVector>(), &Points);
 	}
 }
-
-#if WITH_EDITOR
-bool FNonUniformVolumeScatterDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FNonUniformVolumeScatterDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* PointsOutput = FindOutput(&Points);
-		if (PointsOutput)
-		{
-			const TArray<FVector>& OutPoints = PointsOutput->GetValue(Context, Points);
-			//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-			DataflowRenderingInterface.SetWorldPriority();
-			DataflowRenderingInterface.SetColor(Color);
-
-			for (const FVector& Point : OutPoints)
-			{
-				DataflowRenderingInterface.DrawPoint(Point);
-			}
-
-			OverlayEvaluateResultString.Appendf(TEXT("Number of Points: %d\n"), OutPoints.Num());
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -1277,7 +801,7 @@ void FVolumeSampleToPointsDataflowNode::OnPropertyChanged(UE::Dataflow::FContext
 
 void FVolumeSampleToPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&OutArray))
+	if (Out->IsA(&OutArray) || Out->IsA(&PointsCollection))
 	{
 		const FDataflowOutput* OutArrayOutput = FindOutput(&OutArray);
 
@@ -1382,48 +906,23 @@ void FVolumeSampleToPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context
 
 		if (OutArrayOutput)
 		{
-			OutArrayOutput->SetValue<TArray<FVector4>>(TArray<FVector4>(), Context);
+			if (SampleType == EDataflowVolumeSampleType::Float)
+			{
+				OutArrayOutput->SetValue<TArray<float>>(TArray<float>(), Context);
+			}
+			else if (SampleType == EDataflowVolumeSampleType::Int)
+			{
+				OutArrayOutput->SetValue<TArray<int32>>(TArray<int32>(), Context);
+			}
+			else if (SampleType == EDataflowVolumeSampleType::FloatVector)
+			{
+				OutArrayOutput->SetValue<TArray<FVector>>(TArray<FVector>(), Context);
+			}
+
+			SetValue(Context, FManagedArrayCollection(), &PointsCollection);
 		}
 	}
 }
-
-#if WITH_EDITOR
-bool FVolumeSampleToPointsDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FVolumeSampleToPointsDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const TArray<FVector4>& InSamplePoints = GetValue(Context, &SamplePoints);
-
-		DataflowRenderingInterface.SetWorldPriority();
-		DataflowRenderingInterface.SetColor(Color);
-
-		for (const FVector4& Point : InSamplePoints)
-		{
-			DataflowRenderingInterface.DrawPoint(FVector(Point));
-		}
-
-		OverlayEvaluateResultString.Appendf(TEXT("Number of Points: %d\n"), InSamplePoints.Num());
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -1521,20 +1020,6 @@ namespace UE::Dataflow::Volume
 
 		return Points;
 	}
-
-	//static void SetColorBar(const TArray<FLinearColor>& Spectrum, const FDataflowColorRamp ColorRamp)
-	//{
-	//	const int32 NumColors = Spectrum.Num();
-
-	//	for (int32 Idx = 0; Idx < NumColors; ++Idx)
-	//	{
-	//		ColorRamp.ColorRamp.GetCurves()[0].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].R);
-	//		ColorRamp.ColorRamp.GetCurves()[1].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].G);
-	//		ColorRamp.ColorRamp.GetCurves()[2].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].B);
-	//	}
-	//	ColorRamp.ColorRamp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f);
-
-	//}
 
 	static TArray< FLinearColor> GetInfraRedColorSpectrum()
 	{
@@ -1836,11 +1321,11 @@ void FVolumeAnalysisDataflowNode::Evaluate(UE::Dataflow::FContext& Context, cons
 {
 	if (Out->IsA(&OutVolume))
 	{
-		if (IsConnected(&Volume))
-		{
-			const FDataflowOutput* VolumeOutput = FindOutput(&OutVolume);
+		const FDataflowOutput* VolumeOutput = FindOutput(&OutVolume);
 			
-			if (VolumeOutput)
+		if (VolumeOutput)
+		{
+			if (IsConnected(&Volume))
 			{
 				FDataflowBoolVolume* InMaskVolumePtr = nullptr;
 				if (IsConnected(&MaskVolume))
@@ -1850,62 +1335,96 @@ void FVolumeAnalysisDataflowNode::Evaluate(UE::Dataflow::FContext& Context, cons
 				}
 
 				const FDataflowVolume& InVolume = GetValue(Context, &Volume);
-				if (const FDataflowFloatVolume* InFloatVolume = InVolume.Cast<FDataflowFloatVolume>())
+				if (InVolume.GetNumActiveVoxels(0.f, false))
 				{
-					// Scalar -> Vector
-					if (Operator == EDataflowVolumeAnalysisOperator::Gradient)
+					if (const FDataflowFloatVolume* InFloatVolume = InVolume.Cast<FDataflowFloatVolume>())
 					{
-						FDataflowFloatVectorVolume GradientVolume = InFloatVolume->ComputeGradient(OutputName, CustomName, InMaskVolumePtr);
-						VolumeOutput->SetValue<FDataflowFloatVectorVolume>(MoveTemp(GradientVolume), Context);
+						// Scalar -> Vector
+						if (Operator == EDataflowVolumeAnalysisOperator::Gradient)
+						{
+							FDataflowFloatVectorVolume GradientVolume = InFloatVolume->ComputeGradient(OutputName, CustomName, InMaskVolumePtr);
+							VolumeOutput->SetValue<FDataflowFloatVectorVolume>(MoveTemp(GradientVolume), Context);
+							
+							return;
+						}
+						// Scalar -> Scalar
+						else if (Operator == EDataflowVolumeAnalysisOperator::Curvature)
+						{
+							FDataflowFloatVolume CurvatureVolume = InFloatVolume->ComputeCurvature(OutputName, CustomName, InMaskVolumePtr);
+							VolumeOutput->SetValue<FDataflowFloatVolume>(MoveTemp(CurvatureVolume), Context);
+
+							return;
+						}
+						// Scalar -> Scalar
+						else if (Operator == EDataflowVolumeAnalysisOperator::Laplacian)
+						{
+							FDataflowFloatVolume LaplacianVolume = InFloatVolume->ComputeLaplacian(OutputName, CustomName, InMaskVolumePtr);
+							VolumeOutput->SetValue<FDataflowFloatVolume>(MoveTemp(LaplacianVolume), Context);
+
+							return;
+						}
+						// Scalar -> Vector
+						else if (Operator == EDataflowVolumeAnalysisOperator::ClosestPoint)
+						{
+							FDataflowFloatVectorVolume ClosestPointVolume = InFloatVolume->ComputeClosestPoint(OutputName, CustomName, InMaskVolumePtr);
+							VolumeOutput->SetValue<FDataflowFloatVectorVolume>(MoveTemp(ClosestPointVolume), Context);
+
+							return;
+						}
 					}
-					// Scalar -> Scalar
-					else if (Operator == EDataflowVolumeAnalysisOperator::Curvature)
+					else if (const FDataflowFloatVectorVolume* InFloatVectorVolume = InVolume.Cast<FDataflowFloatVectorVolume>())
 					{
-						FDataflowFloatVolume CurvatureVolume = InFloatVolume->ComputeCurvature(OutputName, CustomName, InMaskVolumePtr);
-						VolumeOutput->SetValue<FDataflowFloatVolume>(MoveTemp(CurvatureVolume), Context);
-					}
-					// Scalar -> Scalar
-					else if (Operator == EDataflowVolumeAnalysisOperator::Laplacian)
-					{
-						FDataflowFloatVolume LaplacianVolume = InFloatVolume->ComputeLaplacian(OutputName, CustomName, InMaskVolumePtr);
-						VolumeOutput->SetValue<FDataflowFloatVolume>(MoveTemp(LaplacianVolume), Context);
-					}
-					// Scalar -> Vector
-					else if (Operator == EDataflowVolumeAnalysisOperator::ClosestPoint)
-					{
-						FDataflowFloatVectorVolume ClosestPointVolume = InFloatVolume->ComputeClosestPoint(OutputName, CustomName, InMaskVolumePtr);
-						VolumeOutput->SetValue<FDataflowFloatVectorVolume>(MoveTemp(ClosestPointVolume), Context);
+						// Vector -> Scalar
+						if (Operator == EDataflowVolumeAnalysisOperator::Divergence)
+						{
+							FDataflowFloatVolume DivergenceVolume = InFloatVectorVolume->ComputeDivergence(OutputName, CustomName);
+							//						FDataflowFloatVolume DivergenceVolume = InFloatVectorVolume->ComputeAnalysis<FDataflowFloatVolume, "Divergence">(OutputName, CustomName, InMaskVolumePtr);
+							VolumeOutput->SetValue<FDataflowFloatVolume>(MoveTemp(DivergenceVolume), Context);
+
+							return;
+						}
+						// Vector -> Vector
+						else if (Operator == EDataflowVolumeAnalysisOperator::Curl)
+						{
+							FDataflowFloatVectorVolume CurlVolume = InFloatVectorVolume->ComputeCurl(OutputName, CustomName);
+							//						FDataflowFloatVectorVolume CurlVolume = InFloatVectorVolume->ComputeAnalysis<FDataflowFloatVectorVolume, "Curl">(OutputName, CustomName, InMaskVolumePtr);
+							VolumeOutput->SetValue<FDataflowFloatVectorVolume>(MoveTemp(CurlVolume), Context);
+
+							return;
+						}
+						// Vector -> Scalar
+						else if (Operator == EDataflowVolumeAnalysisOperator::Magnitude)
+						{
+							FDataflowFloatVolume LengthVolume = InFloatVectorVolume->ComputeMagnitude(OutputName, CustomName);
+							VolumeOutput->SetValue<FDataflowFloatVolume>(MoveTemp(LengthVolume), Context);
+
+							return;
+						}
+						// Vector -> Vector
+						else if (Operator == EDataflowVolumeAnalysisOperator::Normalize)
+						{
+							FDataflowFloatVectorVolume NormalVolume = InFloatVectorVolume->ComputeNormalize(OutputName, CustomName);
+							VolumeOutput->SetValue<FDataflowFloatVectorVolume>(MoveTemp(NormalVolume), Context);
+
+							return;
+						}
 					}
 				}
-				else if (const FDataflowFloatVectorVolume* InFloatVectorVolume = InVolume.Cast<FDataflowFloatVectorVolume>())
-				{
-					// Vector -> Scalar
-					if (Operator == EDataflowVolumeAnalysisOperator::Divergence)
-					{
-						FDataflowFloatVolume DivergenceVolume = InFloatVectorVolume->ComputeDivergence(OutputName, CustomName);
-//						FDataflowFloatVolume DivergenceVolume = InFloatVectorVolume->ComputeAnalysis<FDataflowFloatVolume, "Divergence">(OutputName, CustomName, InMaskVolumePtr);
-						VolumeOutput->SetValue<FDataflowFloatVolume>(MoveTemp(DivergenceVolume), Context);
-					}
-					// Vector -> Vector
-					else if (Operator == EDataflowVolumeAnalysisOperator::Curl)
-					{
-						FDataflowFloatVectorVolume CurlVolume = InFloatVectorVolume->ComputeCurl(OutputName, CustomName);
-//						FDataflowFloatVectorVolume CurlVolume = InFloatVectorVolume->ComputeAnalysis<FDataflowFloatVectorVolume, "Curl">(OutputName, CustomName, InMaskVolumePtr);
-						VolumeOutput->SetValue<FDataflowFloatVectorVolume>(MoveTemp(CurlVolume), Context);
-					}
-					// Vector -> Scalar
-					else if (Operator == EDataflowVolumeAnalysisOperator::Magnitude)
-					{
-						FDataflowFloatVolume LengthVolume = InFloatVectorVolume->ComputeMagnitude(OutputName, CustomName);
-						VolumeOutput->SetValue<FDataflowFloatVolume>(MoveTemp(LengthVolume), Context);
-					}
-					// Vector -> Vector
-					else if (Operator == EDataflowVolumeAnalysisOperator::Normalize)
-					{
-						FDataflowFloatVectorVolume NormalVolume = InFloatVectorVolume->ComputeNormalize(OutputName, CustomName);
-						VolumeOutput->SetValue<FDataflowFloatVectorVolume>(MoveTemp(NormalVolume), Context);
-					}
-				}
+			}
+
+			if (Operator == EDataflowVolumeAnalysisOperator::Gradient ||
+				Operator == EDataflowVolumeAnalysisOperator::ClosestPoint ||
+				Operator == EDataflowVolumeAnalysisOperator::Curl ||
+				Operator == EDataflowVolumeAnalysisOperator::Normalize)
+			{
+				VolumeOutput->SetValue<FDataflowFloatVectorVolume>(FDataflowFloatVectorVolume(), Context);
+			}
+			else if (Operator == EDataflowVolumeAnalysisOperator::Curvature ||
+				Operator == EDataflowVolumeAnalysisOperator::Laplacian ||
+				Operator == EDataflowVolumeAnalysisOperator::Divergence ||
+				Operator == EDataflowVolumeAnalysisOperator::Magnitude)
+			{
+				VolumeOutput->SetValue<FDataflowFloatVolume>(FDataflowFloatVolume(), Context);
 			}
 		}
 	}
@@ -1971,58 +1490,6 @@ void FVolumeCombineDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 	}
 }
 
-#if WITH_EDITOR
-bool FVolumeCombineDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FVolumeCombineDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* FloatVolumeOutput = FindOutput(&FloatVolume);
-		if (FloatVolumeOutput)
-		{
-			const FDataflowFloatVolume& OutFloatVolume = FloatVolumeOutput->GetValue(Context, FloatVolume);
-
-			DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
-
-			TArray<FBox> ActiveVoxels;
-			OutFloatVolume.GetActiveVoxels(ActiveVoxels);
-
-			for (const FBox& Voxel : ActiveVoxels)
-			{
-				if (bDrawVoxelCenters)
-				{
-					DataflowRenderingInterface.DrawPoint(0.5 * FVector(Voxel.Max + Voxel.Min));
-				}
-
-				if (bDrawVoxels)
-				{
-					DataflowRenderingInterface.DrawBox(0.5 * FVector(Voxel.Max - Voxel.Min), FQuat::Identity, 0.5 * FVector(Voxel.Min + Voxel.Max), 1.0);
-				}
-			}
-
-			OverlayEvaluateResultString = OutFloatVolume.VolumeInfo();
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
-
 /* --------------------------------------------------------------------------------------------- */
 
 namespace DataflowVolumeNodes::Private
@@ -2080,7 +1547,7 @@ void FVolumeTextureTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Da
 	{
 		const FDataflowVolume& InVolume = GetValue(Context, &Volume);
 
-		if (InVolume.GetNumActiveVoxels() > 0)
+		if (InVolume.GetNumActiveVoxels(0.f, false) > 0)
 		{
 			DataflowVolumeNodes::Private::UpdateVolumeTextureFromVolume(AssetToSet, InVolume);
 		}

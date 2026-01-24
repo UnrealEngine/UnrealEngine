@@ -26,12 +26,12 @@ FString FDataflowVolume::VolumeInfo() const
 
 /* --------------------------------------------------------------------------------------------------------------- */
 
-int32 FDataflowVolume::GetNumActiveVoxels() const
+int32 FDataflowVolume::GetNumActiveVoxels(const float InIsovalue, bool bInteriorMaskOnly) const
 {
 	if (Volume)
 	{
 		TArray<FBox> OutActiveVoxels;
-		Volume->GetActiveVoxels(OutActiveVoxels);
+		Volume->GetActiveVoxels(InIsovalue, OutActiveVoxels, bInteriorMaskOnly);
 
 		return OutActiveVoxels.Num();
 	}
@@ -41,11 +41,11 @@ int32 FDataflowVolume::GetNumActiveVoxels() const
 
 /* --------------------------------------------------------------------------------------------------------------- */
 
-void FDataflowVolume::GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const
+void FDataflowVolume::GetActiveVoxels(const float InIsovalue, TArray<FBox>& OutActiveVoxels, bool bInteriorMaskOnly) const
 {
 	if (Volume)
 	{
-		Volume->GetActiveVoxels(OutActiveVoxels);
+		Volume->GetActiveVoxels(InIsovalue, OutActiveVoxels, bInteriorMaskOnly);
 	}
 }
 

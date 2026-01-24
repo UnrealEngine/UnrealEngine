@@ -697,4 +697,67 @@ namespace UE::DataflowVolumeUtils
 	* Convert a FMatrix to openvdb::Mat4R
 	*/
 	openvdb::Mat4R ConvertMatrixToVDBMatrix(FMatrix& InMatrix);
+
+	template <typename GridType>
+	void GetActiveVoxels(const typename GridType::Ptr& InGridPtr, TArray<FBox>& OutActiveVoxels)
+	{
+		using IterT = typename GridType::ValueOnCIter;
+
+		openvdb::math::Transform Transform = InGridPtr->transform();
+
+		if (!InGridPtr->tree().empty())
+		{
+			for (IterT iter = InGridPtr->cbeginValueOn(); iter.test(); ++iter)
+			{
+				if (iter.isVoxelValue())
+				{
+					openvdb::CoordBBox BBox;
+					iter.getBoundingBox(BBox);
+
+					const openvdb::Vec3d BBoxMin(BBox.min().x() - 0.5, BBox.min().y() - 0.5, BBox.min().z() - 0.5);
+					const openvdb::Vec3d BBoxMax(BBox.max().x() + 0.5, BBox.max().y() + 0.5, BBox.max().z() + 0.5);
+
+					const openvdb::Vec3d BBoxMinWS = Transform.indexToWorld(BBoxMin);
+					const openvdb::Vec3d BBoxMaxWS = Transform.indexToWorld(BBoxMax);
+
+					FVector Min(BBoxMinWS.x(), BBoxMinWS.y(), BBoxMinWS.z());
+					FVector Max(BBoxMaxWS.x(), BBoxMaxWS.y(), BBoxMaxWS.z());
+
+					OutActiveVoxels.Add(FBox(Min, Max));
+				}
+			}
+		}
+	}
+
+	/**
+	* Get active voxels of a volume of any type
+	*/
+	template <typename GridType>
+	void GetActiveVoxels(const typename GridType::Ptr& InGridPtr, const float InIsovalue, TArray<FBox>& OutActiveVoxels, bool bInteriorMaskOnly = false)
+	{
+		if (!InGridPtr->tree().empty())
+		{
+			if (bInteriorMaskOnly)
+			{
+				// Compute a mask of the voxels enclosed by the isosurface
+				auto interiorMaskPtr = [&InGridPtr, &InIsovalue]
+					{
+						if constexpr (std::is_same_v<GridType, openvdb::FloatGrid>)
+						{
+							return openvdb::tools::sdfInteriorMask(*InGridPtr, InIsovalue);
+						}
+						else
+						{
+							return openvdb::tools::interiorMask(*InGridPtr, InIsovalue);
+						}
+					} ();
+
+				GetActiveVoxels<openvdb::BoolGrid>(interiorMaskPtr, OutActiveVoxels);
+			}
+			else
+			{
+				GetActiveVoxels<GridType>(InGridPtr, OutActiveVoxels);
+			}
+		}
+	}
 }

@@ -23,8 +23,8 @@ public:
 	FDataflowVolume() {}
 	virtual ~FDataflowVolume() {}
 
-	DATAFLOWVOLUMECORE_API int32 GetNumActiveVoxels() const;
-	DATAFLOWVOLUMECORE_API void GetActiveVoxels(TArray<FBox>& OutActiveVoxels) const;
+	DATAFLOWVOLUMECORE_API int32 GetNumActiveVoxels(const float InIsovalue, bool bInteriorMaskOnly = false) const;
+	DATAFLOWVOLUMECORE_API void GetActiveVoxels(const float InIsovalue, TArray<FBox>& OutActiveVoxels, bool bInteriorMaskOnly = false) const;
 	DATAFLOWVOLUMECORE_API FBox GetVolumeBoundingBox() const;
 
 	DATAFLOWVOLUMECORE_API bool CreateVolumeTexture(UVolumeTexture* InVolumeTexture) const;
