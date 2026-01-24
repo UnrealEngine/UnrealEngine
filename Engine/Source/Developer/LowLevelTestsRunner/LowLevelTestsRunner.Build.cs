@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public LowLevelTestsRunner(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			PCHUsage = PCHUsageMode.NoPCHs;
 			PrecompileForTargets = PrecompileTargetsType.None;
 			bUseUnity = false;
