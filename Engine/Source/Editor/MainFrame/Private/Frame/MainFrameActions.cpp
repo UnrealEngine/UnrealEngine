@@ -112,7 +112,7 @@ void FMainFrameCommands::RegisterCommands()
 	UI_COMMAND( ViewSnapshotHistory, "Open Branch History", "See all the changes that have been made to this branch over time.", EUserInterfaceActionType::Button, FInputChord());
 	ActionList->MapAction( ViewSnapshotHistory, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewSnapshotHistory ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewSnapshotHistory ) );
 
-	UI_COMMAND( ViewBranchExplorer, "Open Branch Explorer", "See all the branches which this project uses.", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ViewBranchExplorer, "Open Branch Explorer (Beta)", "See all the branches which this project uses.", EUserInterfaceActionType::Button, FInputChord() );
 	ActionList->MapAction( ViewBranchExplorer, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewBranchExplorer ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewBranchExplorer ), FGetActionCheckState(), FIsActionButtonVisible::CreateStatic( &FMainFrameActionCallbacks::IsVisibleBranchExplorer ) );
 
 	UI_COMMAND( SubmitContent, "Submit Content", "Opens a dialog with check in options for content and levels.", EUserInterfaceActionType::Button, FInputChord() );
