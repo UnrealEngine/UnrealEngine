@@ -6,6 +6,8 @@ public class CrashReportClient : ModuleRules
 {
 	public CrashReportClient(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(

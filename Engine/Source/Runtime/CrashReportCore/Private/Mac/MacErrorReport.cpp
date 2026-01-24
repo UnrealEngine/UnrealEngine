@@ -8,6 +8,7 @@
 #include "CrashReportCoreConfig.h"
 
 #if WITH_CRASHREPORTER
+#include "Mac/MacSystemIncludes.h"
 #include "CrashDebugHelper.h"
 #include "CrashDebugHelperModule.h"
 #endif
