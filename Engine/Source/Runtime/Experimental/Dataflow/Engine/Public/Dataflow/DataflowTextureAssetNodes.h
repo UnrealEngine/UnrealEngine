@@ -33,6 +33,36 @@ public:
 };
 
 /*
+* Terminal node to a save a dependent 2D texture
+* The terminal node will create an asset if it does not exists yet 
+*/
+USTRUCT(meta = (DataflowTerminal))
+struct FDataflowTexture2DTerminalNode : public FDataflowTerminalNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowTexture2DTerminalNode, "Texture2DTerminal", "Terminal", "Path Asset Image")
+
+private:
+	/** Image data to store in the texture */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowImage Image;
+
+	/** Path to the texture asset to create or update */
+	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput))
+	FString AssetPath;
+
+	/** Texture asset matching AssetPath and updated with the image data */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UTexture2D> TextureAsset = nullptr;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
+
+public:
+	FDataflowTexture2DTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/*
 * Get a texture asset
 */
 USTRUCT(meta = (DataflowTerminal))
