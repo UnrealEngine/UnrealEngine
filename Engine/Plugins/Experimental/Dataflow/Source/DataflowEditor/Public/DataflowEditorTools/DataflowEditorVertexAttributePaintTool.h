@@ -210,7 +210,61 @@ struct FDataflowEditorVertexAttributePaintToolDisplayProperties
 
 	UPROPERTY()
 	float MaxValue = 100;
+
+	/** Should mesh boundary edges be shown */
+	UPROPERTY()
+	bool bShowBorders = true;
+
+	/** Should mesh uv seam edges be shown */
+	UPROPERTY()
+	bool bShowUVSeams = true;
+
+	/** Should mesh normal seam edges be shown */
+	UPROPERTY()
+	bool bShowNormalSeams = false;
+
+	/** Should mesh tangent seam edges be shown */
+	UPROPERTY()
+	bool bShowTangentSeams = true;
+
+	/** Should mesh color seam edges be shown */
+	UPROPERTY()
+	bool bShowColorSeams = true;
+
+	/** Multiplier on edge thicknesses */
+	UPROPERTY()
+	float ThicknessScale = 0.5f;
+
+	/** Color of mesh wireframe */
+	UPROPERTY()
+	FColor WireframeColor = FColor(128, 128, 128);
+
+	/** Color of mesh boundary edges */
+	UPROPERTY()
+	FColor BoundaryEdgeColor = FColor(164, 73, 164);
+
+	/** Color of mesh UV seam edges */
+	UPROPERTY()
+	FColor UVSeamColor = FColor(240, 160, 15);
+
+	/** Color of mesh normal seam edges */
+	UPROPERTY()
+	FColor NormalSeamColor = FColor(128, 128, 240);
+
+	/** Color of mesh tangent seam edges */
+	UPROPERTY()
+	FColor TangentSeamColor = FColor(64, 240, 240);
+
+	/** Color of mesh color seam edges */
+	UPROPERTY()
+	FColor ColorSeamColor = FColor(46, 204, 113);
+
+	/** Depth bias used to slightly shift depth of lines */
+	UPROPERTY()
+	float DepthBias = 0.2;
 };
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 USTRUCT()
 struct FDataflowEditorVertexAttributePaintToolMirrorProperties
