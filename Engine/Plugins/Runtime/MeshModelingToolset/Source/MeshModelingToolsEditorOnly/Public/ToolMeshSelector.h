@@ -77,6 +77,7 @@ public:
 	// edit selection
 	UE_API void GrowSelection() const;
 	UE_API void ShrinkSelection() const;
+	UE_API void InvertSelection() const;
 	UE_API void FloodSelection() const;
 	UE_API void SelectBorder() const;
 

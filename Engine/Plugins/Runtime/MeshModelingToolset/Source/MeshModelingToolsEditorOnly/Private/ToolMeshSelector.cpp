@@ -303,6 +303,16 @@ void UToolMeshSelector::ShrinkSelection() const
 	PolygonSelectionMechanic->ShrinkSelection(/*bAsTriangleTopology*/ true);
 }
 
+void UToolMeshSelector::InvertSelection() const
+{
+	if (!ensure(PolygonSelectionMechanic))
+	{
+		return;
+	}
+
+	PolygonSelectionMechanic->InvertSelection(/*bAsTriangleTopology*/ true);
+}
+
 void UToolMeshSelector::FloodSelection() const
 {
 	if (!ensure(PolygonSelectionMechanic))

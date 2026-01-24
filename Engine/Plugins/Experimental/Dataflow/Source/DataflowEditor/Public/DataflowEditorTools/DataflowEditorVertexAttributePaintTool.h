@@ -423,6 +423,7 @@ public:
 	UE_API bool HasSelection() const;
 	UE_API void GrowSelection() const;
 	UE_API void ShrinkSelection() const;
+	UE_API void InvertSelection() const;
 	UE_API void FloodSelection() const;
 	UE_API void SelectBorder() const;
 	UE_API void SetComponentSelectionMode(EComponentSelectionMode NewMode);

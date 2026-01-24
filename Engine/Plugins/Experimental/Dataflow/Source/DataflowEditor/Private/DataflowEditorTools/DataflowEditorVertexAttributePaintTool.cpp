@@ -2062,6 +2062,14 @@ void UDataflowEditorVertexAttributePaintTool::ShrinkSelection() const
 	}
 }
 
+void UDataflowEditorVertexAttributePaintTool::InvertSelection() const
+{
+	if (MeshSelector)
+	{
+		MeshSelector->InvertSelection();
+	}
+}
+
 void UDataflowEditorVertexAttributePaintTool::FloodSelection() const
 {
 	if (MeshSelector)

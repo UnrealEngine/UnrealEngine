@@ -367,6 +367,30 @@ void UPolygonSelectionMechanic::ShrinkSelection(bool bAsTriangleTopology)
 	});
 }
 
+void UPolygonSelectionMechanic::InvertSelection(bool bAsTriangleTopology)
+{
+	using namespace UE::Geometry;
+
+	ExecuteActionThroughGeometrySelection(bAsTriangleTopology, LOCTEXT("InvertSelectionChange", "Invert Selection"),
+		[this](FGeometrySelection& GeometrySelection)
+		{
+			FGeometrySelection NewSelection;
+			NewSelection.InitializeTypes(GeometrySelection);
+
+			bool bSuccess = MakeSelectAllSelection(
+				*Topology->GetMesh(), Topology,
+				[](FGeoSelectionID) { return true; },
+				NewSelection);
+
+			bSuccess = bSuccess && CombineSelectionInPlace(NewSelection, GeometrySelection,
+				UE::Geometry::EGeometrySelectionCombineModes::Subtract);
+
+			GeometrySelection = MoveTemp(NewSelection);
+
+			return bSuccess;
+		});
+}
+
 void UPolygonSelectionMechanic::ConvertSelectionToBorderVertices(bool bAsTriangleTopology)
 {
 	using namespace UE::Geometry;

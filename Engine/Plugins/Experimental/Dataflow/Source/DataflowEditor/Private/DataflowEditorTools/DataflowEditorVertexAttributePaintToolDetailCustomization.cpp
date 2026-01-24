@@ -1266,6 +1266,24 @@ namespace UE::Dataflow::Editor
 
 	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeSelectionEditActionsToolbar() const
 	{
+		auto MakeButton = [this](const FText& InText, const FText& InTooltip, const FInputChord& InChord, TFunction<void()> OnClicked)
+			{
+				return SNew(SButton)
+					.IsEnabled_Lambda([this]
+						{
+							return Tool.IsValid() ? Tool->HasSelection() : false;
+						})
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.Text(InText)
+					.ToolTip(MakeTooltipWithShortcut(InTooltip, InChord))
+					.OnClicked_Lambda([OnClicked]()
+						{
+							OnClicked();
+							return FReply::Handled();
+						});
+			};
+
 		// [ GROW / SHRINK / FLOOD ]
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -1275,51 +1293,33 @@ namespace UE::Dataflow::Editor
 				+ SHorizontalBox::Slot()
 				.Padding(2.f, WeightEditVerticalPadding)
 				[
-					SNew(SButton)
-						.IsEnabled_Lambda([this]
-							{
-								return Tool.IsValid() ? Tool->HasSelection() : false;
-							})
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						.Text(LOCTEXT("GrowSelectionButtonLabel", "Grow"))
-						.ToolTip(MakeTooltipWithShortcut(
-							LOCTEXT("GrowSelectionTooltip", "Grow the current selection by adding connected neighbors to current selection."), 
-							UDataflowEditorVertexAttributePaintTool::GrowSelectionInputChord
-							))
-					.OnClicked_Lambda([this]()
-						{
-							if (Tool.IsValid())
-							{
-								Tool->GrowSelection();
-							}
-							return FReply::Handled();
-						})
+					MakeButton(
+						LOCTEXT("GrowSelectionButtonLabel", "Grow"),
+						LOCTEXT("GrowSelectionTooltip", "Grow the current selection by adding connected neighbors to current selection."),
+						UDataflowEditorVertexAttributePaintTool::GrowSelectionInputChord,
+						[this]() { if (Tool.IsValid()) { Tool->GrowSelection(); } }
+					)
 				]
 				+ SHorizontalBox::Slot()
 				.Padding(2.f, WeightEditVerticalPadding)
 				[
-					SNew(SButton)
-					.IsEnabled_Lambda([this]
-						{
-							return Tool.IsValid() ? Tool->HasSelection() : false;
-						})
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.Text(LOCTEXT("ShrinkSelectionButtonLabel", "Shrink"))
-					.ToolTip(MakeTooltipWithShortcut(
+					MakeButton(
+						LOCTEXT("ShrinkSelectionButtonLabel", "Shrink"),
 						LOCTEXT("ShrinkSelectionTooltip", "Shrink the current selection by removing components on the border of the current selection."),
-						UDataflowEditorVertexAttributePaintTool::ShrinkSelectionInputChord
-						))
-					.OnClicked_Lambda([this]()
-						{
-							if (Tool.IsValid())
-							{
-								Tool->ShrinkSelection();
-							}
-							return FReply::Handled();
-						})
+						UDataflowEditorVertexAttributePaintTool::ShrinkSelectionInputChord,
+						[this]() { if (Tool.IsValid()) { Tool->ShrinkSelection(); } }
+					)
 				]
+				+ SHorizontalBox::Slot()
+					.Padding(2.f, WeightEditVerticalPadding)
+					[
+						MakeButton(
+							LOCTEXT("InvertSelectionButtonLabel", "Invert"),
+							LOCTEXT("InvertSelectionTooltip", "Invert the current selection."),
+							FInputChord(),
+							[this]() { if (Tool.IsValid()) { Tool->InvertSelection(); } }
+						)
+					]
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -1328,47 +1328,22 @@ namespace UE::Dataflow::Editor
 				+ SHorizontalBox::Slot()
 				.Padding(2.f, WeightEditVerticalPadding)
 				[
-					SNew(SButton)
-					.IsEnabled_Lambda([this]
-						{
-							return Tool.IsValid() ? Tool->HasSelection() : false;
-						})
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.Text(LOCTEXT("FloodSelectionButtonLabel", "Flood"))
-						.ToolTip(MakeTooltipWithShortcut(
-							LOCTEXT("FloodSelectionTooltip", "Flood the current selection by adding all connected components to the current selection."),
-							UDataflowEditorVertexAttributePaintTool::FloodSelectionInputChord
-						))
-					.OnClicked_Lambda([this]()
-						{
-							if (Tool.IsValid())
-							{
-								Tool->FloodSelection();
-							}
-							return FReply::Handled();
-						})
+					MakeButton(
+						LOCTEXT("FloodSelectionButtonLabel", "Flood"),
+						LOCTEXT("FloodSelectionTooltip", "Flood the current selection by adding all connected components to the current selection."),
+						UDataflowEditorVertexAttributePaintTool::FloodSelectionInputChord,
+						[this]() { if (Tool.IsValid()) { Tool->FloodSelection(); } }
+					)
 				]
 				+ SHorizontalBox::Slot()
 				.Padding(2.f, WeightEditVerticalPadding)
 				[
-					SNew(SButton)
-					.IsEnabled_Lambda([this]
-						{
-							return Tool.IsValid() ? Tool->HasSelection() : false;
-						})
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.Text(LOCTEXT("BorderSelectionButtonLabel", "Convert to Border"))
-					.ToolTipText(LOCTEXT("BorderSelectionTooltip", "Select vertices on the border of the current selection."))
-					.OnClicked_Lambda([this]()
-						{
-							if (Tool.IsValid())
-							{
-								Tool->SelectBorder();
-							}
-							return FReply::Handled();
-						})
+					MakeButton(
+						LOCTEXT("BorderSelectionButtonLabel", "Convert to Border"),
+						LOCTEXT("BorderSelectionTooltip", "Select vertices on the border of the current selection."),
+						FInputChord(),
+						[this]() { if (Tool.IsValid()) { Tool->SelectBorder(); } }
+					)
 				]
 			];
 	}

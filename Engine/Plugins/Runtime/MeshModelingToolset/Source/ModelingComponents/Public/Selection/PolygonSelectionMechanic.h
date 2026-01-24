@@ -61,6 +61,14 @@ public:
 	 */
 	UE_API void ShrinkSelection(bool bAsTriangleTopology);
 
+	/*
+	* Invert selection
+	*
+	* @param bAsTriangleTopology Can be set true if the topology type is FTriangleGroupTopology, to
+	*  perform the operation a bit more efficiently by using the mesh topology directly.
+	*/
+	UE_API void InvertSelection(bool bAsTriangleTopology);
+
 	/**
 	 * Converts selection to a vertex/corner selection of just the boundary vertices/corners
 	 * 
