@@ -38,9 +38,9 @@ struct FLongPackagePathsSingleton
 	FString GameScriptPathRebased;
 	FString GameSavedPathRebased;
 
-	TDirectoryTree<FMountPoint*> RootPathTree;
-	TDirectoryTree<FMountPoint*> ContentPathTree;
-	TArray<TUniquePtr<FMountPoint>> MountPoints;
+	TDirectoryTree<UE::PackageName::FMountPoint*> RootPathTree;
+	TDirectoryTree<UE::PackageName::FMountPoint*> ContentPathTree;
+	TArray<TUniquePtr<UE::PackageName::FMountPoint>> MountPoints;
 
 	// singleton
 	static FLongPackagePathsSingleton& Get();
@@ -52,14 +52,14 @@ struct FLongPackagePathsSingleton
 	 * Given a content path return the consistently-formatted RelativePath and AbsolutePath, suitable for lookup based only on text
 	 * The RelativePath is consistent with FileManager relative paths.
 	 */
-	static FMountPoint ConstructMountPoint(const FString& RootPath, const FString& ContentPath,
-		FMountPoint::EMountFlags Flags);
+	static UE::PackageName::FMountPoint ConstructMountPoint(const FString& RootPath, const FString& ContentPath,
+		UE::PackageName::EMountFlags Flags);
 
 	void InsertMountPoint(const FString& RootPath, const FString& ContentPath);
 
 	/** This will remove a previously inserted mount point. */
 	void RemoveMountPoint(const FString& RootPath, const FString& ContentPath);
-	void RemoveMountPoint(const FMountPoint& MountPoint);
+	void RemoveMountPoint(const UE::PackageName::FMountPoint& MountPoint);
 
 	/** Checks whether the specific root path is a valid mount point. */
 	bool MountPointExists(FStringView RootPath);
