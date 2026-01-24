@@ -24,6 +24,10 @@
 #include "MetalBindlessDescriptors.h"
 #include "MetalTempAllocator.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacGPUDescriptor.h"
+#endif
+
 int32 GMetalSupportsIntermediateBackBuffer = 0;
 static FAutoConsoleVariableRef CVarMetalSupportsIntermediateBackBuffer(
 	TEXT("rhi.Metal.SupportsIntermediateBackBuffer"),

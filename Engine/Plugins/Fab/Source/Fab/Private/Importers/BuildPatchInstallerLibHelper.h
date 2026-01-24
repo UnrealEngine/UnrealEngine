@@ -12,7 +12,7 @@
 #include "Misc/Paths.h"
 
 #if PLATFORM_MAC
-#include "Mac/MacPlatformMisc2.h"
+#include "Mac/MacPlatformMiscEx.h"
 #ifndef RTLD_DEEPBIND
 #define RTLD_DEEPBIND 0
 #endif

@@ -13,7 +13,9 @@
 #include "Misc/EngineVersion.h"
 #include "Mac/MacMallocZone.h"
 #include "Apple/ApplePlatformSymbolication.h"
+#include "Mac/MacGPUDescriptor.h"
 #include "Mac/MacPlatformCrashContext.h"
+#include "Mac/MacPlatformMiscEx.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/PlatformOutputDevices.h"
@@ -258,7 +260,7 @@ struct FMacApplicationInfo
 		
 		MacPlatformGetOSVersion(OSBuild);
 
-		OSXVersion = FMacPlatformMisc::GetNSOperatingSystemVersion();
+		OSXVersion = FMacPlatformMiscEx::GetNSOperatingSystemVersion();
 
 		XcodeVersion.majorVersion = XcodeVersion.minorVersion = XcodeVersion.patchVersion = 0;
 
@@ -841,7 +843,7 @@ void FMacPlatformMisc::NormalizePath(FStringBuilderBase& InPath)
 }
 
 template<typename T>
-FMacPlatformMisc::FGPUDescriptorCommon<T>::~FGPUDescriptorCommon()
+FMacGPUDescriptorCommon<T>::~FMacGPUDescriptorCommon()
 {
 	[GPUName release];
 	[GPUMetalBundle release];
@@ -850,7 +852,7 @@ FMacPlatformMisc::FGPUDescriptorCommon<T>::~FGPUDescriptorCommon()
 }
 
 template<typename T>
-void FMacPlatformMisc::FGPUDescriptorCommon<T>::CopyFrom(FMacPlatformMisc::FGPUDescriptorCommon<T> const& Other)
+void FMacGPUDescriptorCommon<T>::CopyFrom(FMacGPUDescriptorCommon<T> const& Other)
 {
 	if (this != &Other)
 	{
@@ -880,25 +882,25 @@ void FMacPlatformMisc::FGPUDescriptorCommon<T>::CopyFrom(FMacPlatformMisc::FGPUD
 }
 
 template<typename T>
-FMacPlatformMisc::FGPUDescriptorCommon<T>& FMacPlatformMisc::FGPUDescriptorCommon<T>::operator=(FGPUDescriptorCommon<T> const& Other)
+FMacGPUDescriptorCommon<T>& FMacGPUDescriptorCommon<T>::operator=(FMacGPUDescriptorCommon<T> const& Other)
 {
 	CopyFrom(Other);
 	return *this;
 }
 
 template<typename T>
-TMap<FString, float> FMacPlatformMisc::FGPUDescriptorCommon<T>::GetPerformanceStatistics() const
+TMap<FString, float> FMacGPUDescriptorCommon<T>::GetPerformanceStatistics() const
 {
 	return static_cast<T const*>(this)->GetPerformanceStatisticsImpl();
 }
 
 #if PLATFORM_MAC_X86
-FMacPlatformMisc::FGPUDescriptorX86_64::FGPUDescriptorX86_64(FGPUDescriptorX86_64 const& Other)
+FMacGPUDescriptor::FMacGPUDescriptor(FMacGPUDescriptor const& Other)
 {
 	CopyFrom(Other);
 }
 
-FMacPlatformMisc::FGPUDescriptorX86_64::~FGPUDescriptorX86_64()
+FMacGPUDescriptor::~FMacGPUDescriptor()
 {
 	if (PCIDevice)
 	{
@@ -906,9 +908,9 @@ FMacPlatformMisc::FGPUDescriptorX86_64::~FGPUDescriptorX86_64()
 	}
 }
 
-void FMacPlatformMisc::FGPUDescriptorX86_64::CopyFromImpl(FGPUDescriptorCommon<FMacPlatformMisc::FGPUDescriptorX86_64> const& Other)
+void FMacGPUDescriptor::CopyFromImpl(FMacGPUDescriptorCommon<FMacGPUDescriptor> const& Other)
 {
-	FMacPlatformMisc::FGPUDescriptorX86_64 const& ConcreteOther = static_cast<FMacPlatformMisc::FGPUDescriptorX86_64 const&>(Other);
+	FMacGPUDescriptor const& ConcreteOther = static_cast<FMacGPUDescriptor const&>(Other);
 
 	RegistryID = ConcreteOther.RegistryID;
 
@@ -923,7 +925,7 @@ void FMacPlatformMisc::FGPUDescriptorX86_64::CopyFromImpl(FGPUDescriptorCommon<F
 	PCIDevice = ConcreteOther.PCIDevice;
 }
 
-TMap<FString, float> FMacPlatformMisc::FGPUDescriptorX86_64::GetPerformanceStatisticsImpl() const
+TMap<FString, float> FMacGPUDescriptor::GetPerformanceStatisticsImpl() const
 {
 	SCOPED_AUTORELEASE_POOL;
 
@@ -949,23 +951,23 @@ TMap<FString, float> FMacPlatformMisc::FGPUDescriptorX86_64::GetPerformanceStati
 }
 
 #elif PLATFORM_MAC_ARM64
-FMacPlatformMisc::FGPUDescriptorARM64::FGPUDescriptorARM64(FGPUDescriptorARM64 const& Other)
+FMacGPUDescriptor::FMacGPUDescriptor(FMacGPUDescriptor const& Other)
 {
 	CopyFrom(Other);
 }
 
-FMacPlatformMisc::FGPUDescriptorARM64::~FGPUDescriptorARM64()
+FMacGPUDescriptor::~FMacGPUDescriptor()
 {
 }
 
-void FMacPlatformMisc::FGPUDescriptorARM64::CopyFromImpl(FGPUDescriptorCommon<FMacPlatformMisc::FGPUDescriptorARM64> const& Other)
+void FMacGPUDescriptor::CopyFromImpl(FMacGPUDescriptorCommon<FMacGPUDescriptor> const& Other)
 {
-	FMacPlatformMisc::FGPUDescriptorARM64 const& ConcreteOther = static_cast<FMacPlatformMisc::FGPUDescriptorARM64 const&>(Other);
+	FMacGPUDescriptor const& ConcreteOther = static_cast<FMacGPUDescriptor const&>(Other);
 
 	RegistryID = ConcreteOther.RegistryID;
 }
 
-TMap<FString, float> FMacPlatformMisc::FGPUDescriptorARM64::GetPerformanceStatisticsImpl() const
+TMap<FString, float> FMacGPUDescriptor::GetPerformanceStatisticsImpl() const
 {
 	return TMap<FString, float>();
 }
@@ -978,11 +980,11 @@ TMap<FString, float> FMacPlatformMisc::FGPUDescriptorARM64::GetPerformanceStatis
 class FMacPlatformGPUManager
 {
 	FCriticalSection Mutex;
-	TArray<FMacPlatformMisc::FGPUDescriptor> CurrentGPUs;
-	TArray<FMacPlatformMisc::FGPUDescriptor> UpdatedGPUs;
+	TArray<FMacGPUDescriptor> CurrentGPUs;
+	TArray<FMacGPUDescriptor> UpdatedGPUs;
 	TAtomic<bool> bRequiresUpdate;
 
-	void InitializeDescriptorFromDeviceEntryM(FMacPlatformMisc::FGPUDescriptor& Desc, io_registry_entry_t ServiceEntry, CFMutableDictionaryRef ServiceInfo)
+	void InitializeDescriptorFromDeviceEntryM(FMacGPUDescriptor& Desc, io_registry_entry_t ServiceEntry, CFMutableDictionaryRef ServiceInfo)
 	{
 		static CFStringRef IOMatchCategoryRef	= CFSTR("IOMatchCategory");
 		static CFStringRef IOAcceleratorRef		= CFSTR("IOAccelerator");
@@ -1077,7 +1079,7 @@ class FMacPlatformGPUManager
 	}
 
 #if PLATFORM_MAC_X86
-	void InitializeDescriptorFromDeviceEntry(FMacPlatformMisc::FGPUDescriptor& Desc, io_registry_entry_t ServiceEntry, CFMutableDictionaryRef ServiceInfo)
+	void InitializeDescriptorFromDeviceEntry(FMacGPUDescriptor& Desc, io_registry_entry_t ServiceEntry, CFMutableDictionaryRef ServiceInfo)
 	{
 		IOObjectRetain(ServiceEntry);
 		Desc.PCIDevice = (uint32)ServiceEntry;
@@ -1234,7 +1236,7 @@ public:
 							const char* ClassCodeValue = reinterpret_cast<const char*>(CFDataGetBytePtr(ClassCode));
 							if (!strncasecmp(ClassCodeValue, "sgx", 3))
 							{
-								FMacPlatformMisc::FGPUDescriptor Desc;
+								FMacGPUDescriptor Desc;
 #if PLATFORM_MAC_X86
 								// Default initialized to 0 on ARM64, but initialized here for X86 due to
 								// 4.26.0 compatibility requirements.
@@ -1256,7 +1258,7 @@ public:
 							// GPUs are class-code 0x30000 || 0x38000
 							if (ClassCodeValue && (*ClassCodeValue == 0x30000 || *ClassCodeValue == 0x38000))
 							{
-								FMacPlatformMisc::FGPUDescriptor Desc;
+								FMacGPUDescriptor Desc;
 
 								InitializeDescriptorFromDeviceEntry(Desc, ServiceEntry, ServiceInfo);
 
@@ -1282,7 +1284,7 @@ public:
 		UpdatedGPUs = CurrentGPUs;
 	}
 	
-	TArray<FMacPlatformMisc::FGPUDescriptor> const& GetCurrentGPUs()
+	TArray<FMacGPUDescriptor> const& GetCurrentGPUs()
 	{
 		if (bRequiresUpdate)
 		{
@@ -1325,7 +1327,7 @@ public:
 										{
 											FScopeLock Lock(&Mutex);
 											
-											FMacPlatformMisc::FGPUDescriptor Desc;
+											FMacGPUDescriptor Desc;
 											
                                             InitializeDescriptorFromDeviceEntry(Desc, ServiceEntry, ServiceInfo);
 											
@@ -1357,7 +1359,7 @@ public:
 				FScopeLock Lock(&Mutex);
 				for (int32 i = 0; i < UpdatedGPUs.Num(); i++)
 				{
-					FMacPlatformMisc::FGPUDescriptor& Desc = UpdatedGPUs[i];
+					FMacGPUDescriptor& Desc = UpdatedGPUs[i];
 					if (Desc.RegistryID == DeviceRegistryID)
 					{
 						if (Desc.GPUIndex == GMacExplicitRendererID)
@@ -1370,7 +1372,7 @@ public:
 				}
 				for (int32 i = 0; i < UpdatedGPUs.Num(); i++)
 				{
-					FMacPlatformMisc::FGPUDescriptor& Desc = UpdatedGPUs[i];
+					FMacGPUDescriptor& Desc = UpdatedGPUs[i];
 					Desc.GPUIndex = (uint32)i;
 				}
 				bRequiresUpdate = true;
@@ -1390,7 +1392,7 @@ void FMacPlatformMisc::GPUChangeNotification(uint64_t DeviceRegistryID, EMacGPUN
 	FMacPlatformGPUManager::Get().Notify(DeviceRegistryID, Notification);
 }
 
-TArray<FMacPlatformMisc::FGPUDescriptor> const& FMacPlatformMisc::GetGPUDescriptors()
+TArray<FMacGPUDescriptor> const& FMacPlatformMisc::GetGPUDescriptors()
 {
 	return FMacPlatformGPUManager::Get().GetCurrentGPUs();
 }
@@ -1417,11 +1419,11 @@ FString FMacPlatformMisc::GetPrimaryGPUBrand()
 	static FString PrimaryGPU;
 	if(PrimaryGPU.IsEmpty())
 	{
-		TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = GetGPUDescriptors();
+		TArray<FMacGPUDescriptor> const& GPUs = GetGPUDescriptors();
 		
 		if(GPUs.Num() > 1)
 		{
-			for(FMacPlatformMisc::FGPUDescriptor const& GPU : GPUs)
+			for(FMacGPUDescriptor const& GPU : GPUs)
 			{
 				if(!GPU.GPUHeadless && GPU.GPUVendorId != 0x8086)
 				{
@@ -1476,9 +1478,9 @@ FGPUDriverInfo FMacPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescripti
 
 	FGPUDriverInfo Info;
 	TArray<FString> NameComponents;
-	TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = GetGPUDescriptors();
+	TArray<FMacGPUDescriptor> const& GPUs = GetGPUDescriptors();
 	
-	for(FMacPlatformMisc::FGPUDescriptor const& GPU : GPUs)
+	for(FMacGPUDescriptor const& GPU : GPUs)
 	{
 		NameComponents.Empty();
 		bool bMatchesName = FString(GPU.GPUName).TrimStart().ParseIntoArray(NameComponents, TEXT(" ")) > 0;
@@ -1666,7 +1668,7 @@ FString FMacPlatformMisc::GetOSVersion()
 	return OSVersion;
 }
 
-NSOperatingSystemVersion FMacPlatformMisc::GetNSOperatingSystemVersion()
+NSOperatingSystemVersion FMacPlatformMiscEx::GetNSOperatingSystemVersion()
 {
 	FString OSVersionString;
 	NSOperatingSystemVersion SystemVersion = {};
@@ -1821,7 +1823,7 @@ bool FMacPlatformMisc::IsRunningOnBattery()
 	return GMacAppInfo.RunningOnBattery;
 }
 
-int32 FMacPlatformMisc::VersionCompare(const NSOperatingSystemVersion& VersionA, const NSOperatingSystemVersion& VersionB)
+int32 FMacPlatformMiscEx::VersionCompare(const NSOperatingSystemVersion& VersionA, const NSOperatingSystemVersion& VersionB)
 {
 	NSInteger ValuesA[3] = { VersionA.majorVersion, VersionA.minorVersion, VersionA.patchVersion };
 	NSInteger ValuesB[3] = { VersionB.majorVersion, VersionB.minorVersion, VersionB.patchVersion };
@@ -1843,7 +1845,7 @@ int32 FMacPlatformMisc::VersionCompare(const NSOperatingSystemVersion& VersionA,
 
 int32 FMacPlatformMisc::MacOSXVersionCompare(uint8 Major, uint8 Minor, uint8 Revision)
 {
-	return VersionCompare(GMacAppInfo.OSXVersion, {Major, Minor, Revision});
+	return FMacPlatformMiscEx::VersionCompare(GMacAppInfo.OSXVersion, {Major, Minor, Revision});
 }
 
 FString FMacPlatformMisc::GetOperatingSystemId()
@@ -1871,7 +1873,7 @@ FString FMacPlatformMisc::GetXcodePath()
 
 int32 FMacPlatformMisc::XCodeVersionCompare(uint8 Major, uint8 Minor, uint8 Revision)
 {
-	return VersionCompare(GMacAppInfo.XcodeVersion, {Major, Minor, Revision});
+	return FMacPlatformMiscEx::VersionCompare(GMacAppInfo.XcodeVersion, {Major, Minor, Revision});
 }
 
 bool FMacPlatformMisc::IsSupportedXcodeVersionInstalled()
@@ -1960,7 +1962,7 @@ bool FMacPlatformMisc::IsRunningOnRecommendedMinSpecHardware()
 }
 #endif // WITH_EDITOR
 
-CGDisplayModeRef FMacPlatformMisc::GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height)
+CGDisplayModeRef FMacPlatformMiscEx::GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height)
 {
 	CGDisplayModeRef BestMatchingMode = nullptr;
 	uint32 BestWidth = 0;
@@ -2732,11 +2734,11 @@ bool FMacPlatformMisc::HasPlatformFeature(const TCHAR* FeatureName)
                 void* DLLHandle = FPlatformProcess::GetDllHandle(TEXT("/System/Library/Frameworks/Metal.framework/Metal"));
                 if (DLLHandle)
                 {
-                    TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
+                    TArray<FMacGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
                     
                     if (GPUs.Num() > 0)
                     {
-                        for (FMacPlatformMisc::FGPUDescriptor const& GPU : GPUs)
+                        for (FMacGPUDescriptor const& GPU : GPUs)
                         {
                             NSString* GPUName = [GPU.GPUName length] > 0 ? GPU.GPUName : @"Unnamed GPU";
                             NSString* GPUMetalBundle = [GPU.GPUMetalBundle length] > 0 ? GPU.GPUMetalBundle : @"null";
@@ -2900,10 +2902,10 @@ void FMacPlatformMisc::UpdateDriverMonitorStatistics(int32 DeviceIndex)
 {
 	if (DeviceIndex >= 0)
 	{
-		TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
+		TArray<FMacGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
 		if (DeviceIndex < GPUs.Num())
 		{
-			FMacPlatformMisc::FGPUDescriptor const& GPU = GPUs[DeviceIndex];
+			FMacGPUDescriptor const& GPU = GPUs[DeviceIndex];
 			TMap<FString, float> Stats = GPU.GetPerformanceStatistics();
 			
 			float DeviceUtil = GetMacGPUStat<float>(Stats, TEXT("Device Utilization %"));

@@ -6,8 +6,17 @@
 
 #pragma once
 #include "GenericPlatform/GenericPlatformMisc.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Mac/MacSystemIncludes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+#ifdef __OBJC__
+@class Protocol;
+#endif
+
 #include "Apple/ApplePlatformMisc.h"
+
+class FMacGPUDescriptor;
 
 /**
 * Mac implementation of the misc OS functions
@@ -41,7 +50,6 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 	static struct FGPUDriverInfo GetGPUDriverInfo(const FString& DeviceDescription, bool bVerbose = true);
 	static void GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel );
 	static FString GetOSVersion();
-	static NSOperatingSystemVersion GetNSOperatingSystemVersion();
 	static bool HasPlatformFeature(const TCHAR* FeatureName);
 	static bool GetDiskTotalAndFreeSpace(const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes);
 	static bool HasSeparateChannelForDebugOutput();
@@ -102,11 +110,6 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 	static IPlatformChunkInstall* GetPlatformChunkInstall();
 
 	/**
-	 * Returns if A < B returns -1, if A > B returns 1, else A == B and returns 0.
-	 */
-	static int32 VersionCompare(const NSOperatingSystemVersion& VersionA, const NSOperatingSystemVersion& VersionB);
-
-	/**
 	 * Returns if current < target returns 1, if current > target returns 1, else current == target and returns 0.
 	 */
 	static int32 MacOSXVersionCompare(uint8 Major, uint8 Minor, uint8 Revision);
@@ -131,83 +134,6 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 
 	static void MergeDefaultArgumentsIntoCommandLine(FString& CommandLine, FString DefaultArguments);
 	
-	/** Common descriptor of each GPU in the OS that provides stock details about the GPU that are innaccessible from the higher-level rendering APIs and provides a direct link to the GPU in the IORegistry. */
-	template<typename T>
-	class FGPUDescriptorCommon
-	{
-		public:
-			virtual ~FGPUDescriptorCommon();
-
-			FGPUDescriptorCommon& operator=(FGPUDescriptorCommon const& Other);
-
-			TMap<FString, float> GetPerformanceStatistics() const;
-
-		protected:
-			FGPUDescriptorCommon() = default;
-			FGPUDescriptorCommon(FGPUDescriptorCommon const& Other) = delete;
-			FGPUDescriptorCommon(FGPUDescriptorCommon&& Other) = delete;
-
-			void CopyFrom(FGPUDescriptorCommon const& Other);
-
-		public:
-			NSString*	GPUName			= nil;
-			NSString*	GPUMetalBundle	= nil;
-			NSString*	GPUOpenGLBundle	= nil;
-			NSString*	GPUBundleID		= nil;
-			uint32		GPUVendorId		= 0;
-			uint32		GPUDeviceId		= 0;
-			uint32		GPUMemoryMB		= 0;
-			uint32		GPUIndex		= 0;
-
-			bool GPUHeadless			= false;
-	};
-
-#if PLATFORM_MAC_X86
-	/** Intel architecture descriptor of each GPU in the OS that provides stock details about the GPU that are innaccessible from the higher-level rendering APIs and provides a direct link to the GPU in the IORegistry. */
-	typedef class FGPUDescriptorX86_64 : public FGPUDescriptorCommon<FGPUDescriptorX86_64>
-	{
-		friend class FGPUDescriptorCommon<FGPUDescriptorX86_64>;
-
-		public:
-			FGPUDescriptorX86_64() = default;
-			FGPUDescriptorX86_64(FGPUDescriptorX86_64 const& Other);
-
-			virtual ~FGPUDescriptorX86_64();
-
-		protected:
-			void CopyFromImpl(FGPUDescriptorCommon const& Other);
-			TMap<FString, float> GetPerformanceStatisticsImpl() const;
-
-		public:
-			uint64 RegistryID;
-			uint32 PCIDevice; // This is really an io_registry_entry_t which is a mach port name
-
-	} FGPUDescriptor;
-
-#elif PLATFORM_MAC_ARM64
-	typedef class FGPUDescriptorARM64 : public FGPUDescriptorCommon<FGPUDescriptorARM64>
-	{
-		friend class FGPUDescriptorCommon<FGPUDescriptorARM64>;
-
-		public:
-			FGPUDescriptorARM64() = default;
-			FGPUDescriptorARM64(FGPUDescriptorARM64 const& Other);
-
-			virtual ~FGPUDescriptorARM64();
-
-		protected:
-			void CopyFromImpl(FGPUDescriptorCommon const& Other);
-			TMap<FString, float> GetPerformanceStatisticsImpl() const;
-
-		public:
-			uint64 RegistryID = 0;
-
-	} FGPUDescriptor;
-
-#else
-	#error "Undefined Mac platform"
-#endif
-
 	enum class EMacGPUNotification : uint8
 	{
 		Added,
@@ -218,6 +144,8 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 	/** Handle GPU change notifications. */
 	static void GPUChangeNotification(uint64_t DeviceRegistryID, EMacGPUNotification Notification);
 	
+	using FGPUDescriptor = FMacGPUDescriptor;
+
 	/** Returns the static list of GPUs in the current machine. */
 	static TArray<FGPUDescriptor> const& GetGPUDescriptors();
 	
@@ -231,8 +159,6 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 
 	/** Updates variables in GMacAppInfo that cannot be initialized before PlatformPostInit() */
 	static void PostInitMacAppInfoUpdate();
-
-	static CGDisplayModeRef GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height);
 
 	inline static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{

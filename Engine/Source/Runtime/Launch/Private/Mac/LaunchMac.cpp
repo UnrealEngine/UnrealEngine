@@ -7,6 +7,7 @@
 #include "LaunchEngineLoop.h"
 #include "HAL/ExceptionHandling.h"
 #include "Mac/MacPlatformCrashContext.h"
+#include "Mac/MacPlatformMiscEx.h"
 #include "Apple/LaunchCppToSwift.h"
 
 #if WITH_ENGINE
@@ -302,7 +303,7 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 	NSDictionary* InfoDictionary = [[NSBundle mainBundle] infoDictionary];
 	NSString* MinimumSystemVersionString = (NSString*)InfoDictionary[@"LSMinimumSystemVersion"];
 	NSOperatingSystemVersion MinimumSystemVersion = { 0 };
-	NSOperatingSystemVersion CurrentSystemVersion = FMacPlatformMisc::GetNSOperatingSystemVersion();
+	NSOperatingSystemVersion CurrentSystemVersion = FMacPlatformMiscEx::GetNSOperatingSystemVersion();
 	NSOperatingSystemVersion MinSupportedMacOSVersion = { 12, 0, 0 };
 	NSString* MinSupportedMacOSVersionString = @"12.0.0";
 
@@ -312,13 +313,13 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 	MinimumSystemVersion.patchVersion = VersionComponents.count > 2 ? [[VersionComponents objectAtIndex:2] integerValue] : 0;
 
 	// Make sure that the min version in Info.plist is at least 10.14.6, as that's the absolute minimum
-	if (FMacPlatformMisc::VersionCompare(MinimumSystemVersion, MinSupportedMacOSVersion) < 0)
+	if (FMacPlatformMiscEx::VersionCompare(MinimumSystemVersion, MinSupportedMacOSVersion) < 0)
 	{
 		MinimumSystemVersion = MinSupportedMacOSVersion;
 		MinimumSystemVersionString = MinSupportedMacOSVersionString;
 	}
 
-	if (FMacPlatformMisc::VersionCompare(CurrentSystemVersion, MinimumSystemVersion) < 0)
+	if (FMacPlatformMiscEx::VersionCompare(CurrentSystemVersion, MinimumSystemVersion) < 0)
 	{
 		CFDictionaryRef SessionDictionary = CGSessionCopyCurrentDictionary();
 		const bool bIsWindowServerAvailable = SessionDictionary != nullptr;
@@ -373,7 +374,7 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 	
 #if !IS_MONOLITHIC
 	// UE-172403: dlopen crash on Ventura [13.0~13.3)
-	if (FMacPlatformMisc::VersionCompare(CurrentSystemVersion, {13, 0, 0}) >= 0 && FMacPlatformMisc::VersionCompare(CurrentSystemVersion, {13, 3, 0}) < 0)
+	if (FMacPlatformMiscEx::VersionCompare(CurrentSystemVersion, {13, 0, 0}) >= 0 && FMacPlatformMiscEx::VersionCompare(CurrentSystemVersion, {13, 3, 0}) < 0)
 	{
 		CFDictionaryRef SessionDictionary = CGSessionCopyCurrentDictionary();
 		const bool bIsWindowServerAvailable = SessionDictionary != nullptr;

@@ -26,6 +26,8 @@
 #include "IOS/IOSAppDelegate.h"
 #elif PLATFORM_MAC
 #include "Mac/MacApplication.h"
+#include "Mac/MacGPUDescriptor.h"
+#include "Mac/MacPlatformMiscEx.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #endif
@@ -1381,7 +1383,7 @@ void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb
 void FMetalDynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height )
 {
 #if PLATFORM_MAC
-	CGDisplayModeRef DisplayMode = FPlatformApplicationMisc::GetSupportedDisplayMode(kCGDirectMainDisplay, Width, Height);
+	CGDisplayModeRef DisplayMode = FMacPlatformMiscEx::GetSupportedDisplayMode(kCGDirectMainDisplay, Width, Height);
 	if (DisplayMode)
 	{
 		Width = CGDisplayModeGetWidth(DisplayMode);

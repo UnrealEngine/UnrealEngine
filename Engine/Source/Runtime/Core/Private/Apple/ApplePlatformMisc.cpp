@@ -6,7 +6,7 @@
 
 #include "Apple/ApplePlatformMisc.h"
 #if PLATFORM_MAC
-#include "Mac/MacSystemIncludes.h"
+#include "Mac/MacPlatformMiscEx.h"
 #elif PLATFORM_IOS
 #include "IOS/IOSSystemIncludes.h"
 #endif
@@ -357,7 +357,7 @@ bool FApplePlatformMisc::IsOSAtLeastVersion(const uint32 MacOSVersion[3], const 
 {
 	NSOperatingSystemVersion CurrentSystemVersion =
 #if PLATFORM_MAC
-	FMacPlatformMisc::GetNSOperatingSystemVersion();
+	FMacPlatformMiscEx::GetNSOperatingSystemVersion();
 #else
 	[NSProcessInfo processInfo].operatingSystemVersion;
 #endif

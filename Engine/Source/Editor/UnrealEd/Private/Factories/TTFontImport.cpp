@@ -27,7 +27,9 @@
 #endif // WITH_FREETYPE
 
 #if PLATFORM_MAC
-#include "Mac/MacSystemIncludes.h"
+#include "Apple/PreAppleSystemHeaders.h"
+#include <CoreText/CoreText.h>
+#include "Apple/PostAppleSystemHeaders.h"
 #endif
 
 #if PLATFORM_WINDOWS

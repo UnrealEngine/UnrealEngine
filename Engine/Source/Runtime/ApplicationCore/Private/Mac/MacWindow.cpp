@@ -9,6 +9,7 @@
 #include "Mac/CocoaTextView.h"
 #include "Mac/CocoaThread.h"
 #include "Mac/MacPlatformApplicationMisc.h"
+#include "Mac/MacPlatformMiscEx.h"
 
 #include "HAL/PlatformProcess.h"
 
@@ -701,7 +702,7 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 
 		if (WindowedModeSavedState.CapturedDisplayID != kCGNullDirectDisplay)
 		{
-			CGDisplayModeRef DisplayMode = FPlatformApplicationMisc::GetSupportedDisplayMode(WindowedModeSavedState.CapturedDisplayID, Width, Height);
+			CGDisplayModeRef DisplayMode = FMacPlatformMiscEx::GetSupportedDisplayMode(WindowedModeSavedState.CapturedDisplayID, Width, Height);
 			MainThreadCall(^{
 				CGDisplaySetDisplayMode(WindowedModeSavedState.CapturedDisplayID, DisplayMode, nullptr);
 			}, true, UnrealResizeEventMode);
