@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Mac/MacPlatformMemory.h"
+#include "Mac/MacSystemIncludes.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/MallocTBB.h"
 #include "HAL/MallocAnsi.h"

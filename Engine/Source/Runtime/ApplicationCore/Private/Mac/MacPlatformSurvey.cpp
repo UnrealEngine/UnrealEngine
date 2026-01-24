@@ -5,6 +5,7 @@
  =================================================================================*/
 
 #include "Mac/MacPlatformSurvey.h"
+#include "Mac/MacSystemIncludes.h"
 #include "Containers/UnrealString.h"
 #include "SynthBenchmark.h"
 #include "HAL/PlatformTime.h"

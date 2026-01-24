@@ -8,6 +8,8 @@ public class ShaderConductor : ModuleRules
 {
 	public ShaderConductor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		Type = ModuleType.External;
 
 		PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor", "ShaderConductor", "Include"));

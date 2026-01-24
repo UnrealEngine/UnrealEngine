@@ -3,6 +3,7 @@
 #include "VoiceCodecOpus.h"
 #include "Voice.h"
 
+#include "Mac/MacSystemIncludes.h"
 #include <CoreAudio/CoreAudio.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include <AudioUnit/AudioUnit.h>

@@ -7,6 +7,8 @@ public class Zen : ModuleRules
 {
 	public Zen(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "Sockets", "SSL", "Json", "DevHttp",  "StudioTelemetry", "HTTP" });
 		PrivateIncludePathModuleNames.AddRange(new string[] { "DesktopPlatform", "Analytics" });
 		

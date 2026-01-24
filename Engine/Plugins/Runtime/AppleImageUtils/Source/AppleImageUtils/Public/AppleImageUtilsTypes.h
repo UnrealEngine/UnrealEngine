@@ -3,6 +3,9 @@
 #pragma once
 
 #include "UObject/Interface.h"
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
 #if PLATFORM_MAC || PLATFORM_IOS
 	#import <CoreVideo/CoreVideo.h>
 	#import <CoreImage/CoreImage.h>

@@ -7,6 +7,8 @@ public class ShaderCompilerCommon : ModuleRules
 {
 	public ShaderCompilerCommon(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

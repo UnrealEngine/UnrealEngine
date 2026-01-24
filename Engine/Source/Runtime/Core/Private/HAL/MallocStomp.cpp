@@ -8,7 +8,7 @@
 #include "Hash/xxhash.h"
 #include "Math/UnrealMathUtility.h"
 
-#if PLATFORM_UNIX
+#if PLATFORM_UNIX || PLATFORM_MAC
 	#include <sys/mman.h>
 #endif
 

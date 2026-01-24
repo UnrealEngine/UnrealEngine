@@ -7,6 +7,8 @@ public class MetalShaderFormat : ModuleRules
 {
 	public MetalShaderFormat(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PrivateIncludePathModuleNames.Add("TargetPlatform");
 		PublicIncludePathModuleNames.Add("MetalRHI");
 

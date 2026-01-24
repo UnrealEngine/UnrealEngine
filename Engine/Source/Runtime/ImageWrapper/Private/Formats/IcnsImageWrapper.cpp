@@ -6,6 +6,7 @@
 
 #if PLATFORM_MAC
 #include "Apple/ScopeAutoreleasePool.h"
+#include "Mac/MacSystemIncludes.h"
 #endif
 
 

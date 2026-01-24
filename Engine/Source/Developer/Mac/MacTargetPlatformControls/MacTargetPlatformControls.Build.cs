@@ -6,6 +6,8 @@ public class MacTargetPlatformControls : ModuleRules
 {
 	public MacTargetPlatformControls(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		SDKVersionRelevantPlatforms.Add(UnrealTargetPlatform.Mac);
 
 		// We need a short name here since this can run afoul very easily of the `MAX_PATH` limit when

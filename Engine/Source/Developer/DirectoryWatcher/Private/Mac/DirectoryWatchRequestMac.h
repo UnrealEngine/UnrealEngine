@@ -6,8 +6,10 @@
 #include "IDirectoryWatcher.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Array.h"
-#include <CoreServices/CoreServices.h>
 #include "Misc/ScopeRWLock.h"
+
+#include "Mac/MacSystemIncludes.h"
+#include <CoreServices/CoreServices.h>
 
 class FDirectoryWatchRequestMac
 {

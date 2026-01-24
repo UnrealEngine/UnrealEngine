@@ -31,6 +31,10 @@
 #include "BuildPatchUtil.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
+#if PLATFORM_MAC
+#include <sys/stat.h>
+#endif
+
 using namespace BuildPatchServices;
 
 static int32 SleepTimeWhenFileSystemThrottledSeconds = 1;

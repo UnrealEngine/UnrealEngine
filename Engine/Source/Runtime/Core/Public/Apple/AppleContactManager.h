@@ -6,6 +6,10 @@
 
 #if !PLATFORM_TVOS && WITH_APPLE_CONTACTS
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #include <Contacts/Contacts.h>
 
 /**

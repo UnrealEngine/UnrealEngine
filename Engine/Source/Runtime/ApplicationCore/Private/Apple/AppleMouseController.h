@@ -8,6 +8,10 @@
 
 #include "Containers/SpscQueue.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #import "GameController/GCMouse.h"
 
 /**

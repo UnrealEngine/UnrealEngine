@@ -6,6 +6,8 @@ public class ShaderFormatOpenGL : ModuleRules
 {
 	public ShaderFormatOpenGL(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"TargetPlatform",

@@ -19,6 +19,7 @@
 #include "HAL/IConsoleManager.h"
 
 #if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 #include "PLCrashReporter.h"
 #endif
 

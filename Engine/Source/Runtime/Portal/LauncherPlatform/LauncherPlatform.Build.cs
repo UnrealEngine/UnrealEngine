@@ -6,6 +6,8 @@ public class LauncherPlatform : ModuleRules
 {
     public LauncherPlatform(ReadOnlyTargetRules Target) : base(Target)
     {
+		bRequiresPlatformSDK = true;
+
         PrivateDependencyModuleNames.AddRange(
             new string[] {
                 "Core",

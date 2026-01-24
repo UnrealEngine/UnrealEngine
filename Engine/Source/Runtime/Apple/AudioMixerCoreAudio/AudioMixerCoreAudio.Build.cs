@@ -42,6 +42,7 @@ public class AudioMixerCoreAudio : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
+			bRequiresPlatformSDK = true;
 			PublicFrameworks.Add("AudioUnit");
 		}
 

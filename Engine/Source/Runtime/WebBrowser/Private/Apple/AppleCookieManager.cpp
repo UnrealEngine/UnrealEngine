@@ -2,6 +2,10 @@
 
 #include "AppleCookieManager.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #if PLATFORM_IOS || PLATFORM_MAC
 #import <Foundation/Foundation.h>
 #include "Apple/AppleAsyncTask.h"

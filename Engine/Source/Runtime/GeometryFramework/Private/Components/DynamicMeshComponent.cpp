@@ -7,7 +7,6 @@
 #include "Engine/World.h"
 #include "Materials/Material.h"
 #include "Async/Async.h"
-#include "HAL/UESemaphore.h"
 #include "Engine/CollisionProfile.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 

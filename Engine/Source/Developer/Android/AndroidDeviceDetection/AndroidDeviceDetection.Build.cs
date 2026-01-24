@@ -6,6 +6,8 @@ public class AndroidDeviceDetection : ModuleRules
 {
 	public AndroidDeviceDetection( ReadOnlyTargetRules Target ) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		BinariesSubFolder = "Android";
 
         PrivateDependencyModuleNames.AddRange(

@@ -425,7 +425,7 @@ private:
 };
 
 #elif PLATFORM_MAC && WITH_UNREAL_DEVELOPER_TOOLS
-
+#include "Mac/MacSystemIncludes.h"
 #include "Apple/ScopeAutoreleasePool.h"
 
 #import <AVFoundation/AVFoundation.h>

@@ -6,6 +6,7 @@
 #include "HAL/ExceptionHandling.h"
 #include "Misc/CommandLine.h"
 #include "Mac/CocoaThread.h"
+#include "Mac/MacSystemIncludes.h"
 
 @implementation MacProgramDelegate
 

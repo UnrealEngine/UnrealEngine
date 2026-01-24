@@ -5,6 +5,10 @@
 #include "Interfaces/IHttpBase.h"
 #include "AppleHttp.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #import <Foundation/Foundation.h>
 
 /**

@@ -5,6 +5,7 @@
 #include "IWebBrowserWindow.h"
 
 #if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 #include "HAL/PlatformInput.h"
 #endif
 

@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Apple/ApplePlatformHttp.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #include "HAL/IConsoleManager.h"
 #include "Http.h"
 #include "AppleHttpManager.h"

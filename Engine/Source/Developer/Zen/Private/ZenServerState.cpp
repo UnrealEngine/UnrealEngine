@@ -24,6 +24,8 @@
 #	include <sys/sem.h>
 #	include <sys/stat.h>
 #	include <sys/sysctl.h>
+#	include <signal.h>
+#	include <unistd.h>
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenServiceState, Log, All);

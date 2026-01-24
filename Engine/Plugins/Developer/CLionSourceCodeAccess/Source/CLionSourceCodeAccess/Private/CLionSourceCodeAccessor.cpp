@@ -13,6 +13,10 @@
 #include "Windows/AllowWindowsPlatformTypes.h"
 #endif
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "CLionSourceCodeAccessor"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCLionAccessor, Log, All);

@@ -9,6 +9,7 @@
 #include "Misc/Parse.h"
 #include <sys/fcntl.h>
 #include <sys/file.h>
+#include <unistd.h>
 
 
 static int GFileLockDescriptor = -1;

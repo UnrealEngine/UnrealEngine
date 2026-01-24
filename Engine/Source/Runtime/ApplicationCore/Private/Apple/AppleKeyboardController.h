@@ -8,6 +8,10 @@
 
 #include "Templates/SharedPointer.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #import <GameController/GCKeyCodes.h>
 
 class FGenericApplicationMessageHandler;

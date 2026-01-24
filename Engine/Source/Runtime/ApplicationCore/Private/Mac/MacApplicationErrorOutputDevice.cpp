@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacApplicationErrorOutputDevice.h"
+#include "Mac/MacSystemIncludes.h"
 #include "HAL/PlatformApplicationMisc.h"
 
 void FMacApplicationErrorOutputDevice::HandleErrorRestoreUI()

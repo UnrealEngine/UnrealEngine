@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Mac/MacSystemIncludes.h"
 
 OBJC_EXPORT @interface FCocoaMenu : NSMenu
 {

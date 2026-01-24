@@ -66,6 +66,8 @@ public class TextureFormatOodle : ModuleRules
 
 	public TextureFormatOodle(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		IWYUSupport = IWYUSupport.None;
 
 		ShortName = "TextureFormatOodle";

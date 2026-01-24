@@ -5,6 +5,11 @@
 =============================================================================*/
 
 #include "CoreTypes.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #include "Async/EventCount.h"
 #include "HAL/UnrealMemory.h"
 #include "Containers/Array.h"

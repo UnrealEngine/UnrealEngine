@@ -7,6 +7,8 @@
 #include "CoreMinimal.h"
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #include "Misc/Variant.h"
+#include "Mac/MacSystemIncludes.h"
+
 #import <AppKit/AppKit.h>
 
 

@@ -6,7 +6,12 @@
 #include "Misc/CoreMisc.h"
 #include "GenericPlatform/IInputInterface.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
-#import <GameController/GameController.h>
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
+#include <GameController/GameController.h>
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAppleController, Log, All);
 

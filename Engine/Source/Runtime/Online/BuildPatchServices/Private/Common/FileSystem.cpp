@@ -9,6 +9,10 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 
+#if PLATFORM_MAC
+#include <sys/stat.h>
+#endif
+
 #if PLATFORM_WINDOWS
 // Start of region that uses windows types.
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -17,6 +21,7 @@ THIRD_PARTY_INCLUDES_START
 #include <winbase.h>
 #include <winioctl.h>
 THIRD_PARTY_INCLUDES_END
+
 namespace FileSystemHelpers
 {
 	bool PlatformGetAttributes(const TCHAR* Filename, BuildPatchServices::EAttributeFlags& OutFileAttributes)

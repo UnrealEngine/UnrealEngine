@@ -7,7 +7,9 @@
 #include "Misc/DateTime.h"
 #include "Apple/PreAppleSystemHeaders.h"
 #include <mach-o/dyld.h>
+#include <fcntl.h>
 #include <libproc.h>
+#include <unistd.h>
 #include "Apple/PostAppleSystemHeaders.h"
 
 namespace UE

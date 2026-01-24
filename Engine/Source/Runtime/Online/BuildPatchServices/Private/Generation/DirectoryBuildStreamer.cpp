@@ -9,6 +9,11 @@
 #include "Core/RingBuffer.h"
 #include "Common/FileSystem.h"
 
+#if PLATFORM_MAC
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 DECLARE_LOG_CATEGORY_EXTERN(LogBuildStreamer, Log, All);
 DEFINE_LOG_CATEGORY(LogBuildStreamer);
 

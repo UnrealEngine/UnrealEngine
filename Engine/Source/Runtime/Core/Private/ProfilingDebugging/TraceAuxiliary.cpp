@@ -63,6 +63,7 @@
 #if PLATFORM_LINUX || PLATFORM_MAC
 #include <sys/wait.h>
 #include <semaphore.h>
+#include <unistd.h>
 #endif
 
 #if UE_TRACE_MINIMAL_ENABLED

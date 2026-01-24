@@ -6,7 +6,6 @@
 
 #pragma once
 #include "Clang/ClangPlatformMath.h"
-#include "Mac/MacSystemIncludes.h"
 
 
 #if PLATFORM_MAC_X86

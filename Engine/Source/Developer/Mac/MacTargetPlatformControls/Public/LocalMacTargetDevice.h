@@ -12,6 +12,10 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 /**
  * Template for local Mac target devices.
  */

@@ -45,6 +45,10 @@
 #	include <AclAPI.h>
 #endif
 
+#if PLATFORM_MAC
+#	include "Mac/MacSystemIncludes.h"
+#endif
+
 #define ALLOW_SETTINGS_OVERRIDE_FROM_COMMANDLINE			(UE_SERVER || !(UE_BUILD_SHIPPING))
 
 namespace UE::Zen
