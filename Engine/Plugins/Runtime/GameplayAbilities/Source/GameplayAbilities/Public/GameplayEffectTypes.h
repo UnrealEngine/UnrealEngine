@@ -1079,6 +1079,7 @@ struct FGameplayTagCountItem
 	UPROPERTY()
 	int32 Count;
 
+	UPROPERTY()
 	EGameplayTagReplicationState ReplicationState;
 
 	bool operator == (const FGameplayTagCountItem& Other) const
