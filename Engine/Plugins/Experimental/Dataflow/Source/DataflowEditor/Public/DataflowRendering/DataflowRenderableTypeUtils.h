@@ -52,7 +52,7 @@ struct FDataflowColorCommonRenderSettings
 	GENERATED_BODY()
 
 public:
-	FDataflowColorCommonRenderSettings();
+	UE_API FDataflowColorCommonRenderSettings();
 
 	/** Display surface as wireframe */
 	UPROPERTY(EditAnywhere, Category = "Color")
@@ -144,7 +144,7 @@ namespace UE::Dataflow
 
 		int32 GetUVChannelFromInstance(const FRenderableTypeInstance& Instance, int32 DefaultValue = 0);
 
-		FLinearColor GetColor(const int32 InIdx, const FBox& InComponentBoundingBox, const FVector& InCenter, float InSize,
+		UE_API FLinearColor GetColor(const int32 InIdx, const FBox& InComponentBoundingBox, const FVector& InCenter, float InSize,
 			const FDataflowColorCommonRenderSettings& InSettings);
 	}
 }
