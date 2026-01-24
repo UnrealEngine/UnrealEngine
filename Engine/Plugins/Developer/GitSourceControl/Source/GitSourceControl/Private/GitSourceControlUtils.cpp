@@ -12,6 +12,7 @@
 #include "GitSourceControlModule.h"
 
 #if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 #include "Apple/ScopeAutoreleasePool.h"
 #endif
 

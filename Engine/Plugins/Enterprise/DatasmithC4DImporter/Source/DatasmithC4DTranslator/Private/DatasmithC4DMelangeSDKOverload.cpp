@@ -4,6 +4,10 @@
 
 #include "HAL/UnrealMemory.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #include "DatasmithC4DMelangeSDKEnterGuard.h"
 #define DONT_INCLUDE_MEMORY_OVERLOADS
 #include "default_alien_overloads.h"

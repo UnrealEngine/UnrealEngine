@@ -13,6 +13,10 @@
 #include "ProResTypes.h"
 #include "ProResToolboxExtension.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 struct PREncoder
 {
 	VTCompressionSessionRef session = NULL;

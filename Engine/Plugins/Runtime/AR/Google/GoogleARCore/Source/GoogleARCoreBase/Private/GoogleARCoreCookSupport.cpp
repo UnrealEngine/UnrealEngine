@@ -17,6 +17,11 @@
 
 #include "png.h" // todo: remove png.h
 
+#if PLATFORM_MAC
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #if WITH_EDITORONLY_DATA
 
 // Disable warning "interaction between '_setjmp' and C++ object destruction is non-portable"

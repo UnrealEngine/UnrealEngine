@@ -7,6 +7,7 @@
 #include "Misc/ConfigCacheIni.h"
 
 #if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 #elif PLATFORM_IOS || PLATFORM_TVOS
 #include "IOS/IOSAppDelegate.h"
 #endif

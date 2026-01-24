@@ -10,6 +10,10 @@
 #include "ProjectDescriptor.h"
 #include "Interfaces/IProjectManager.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #if PLATFORM_WINDOWS
 #include "Internationalization/Regex.h"
 #include "Windows/AllowWindowsPlatformTypes.h"

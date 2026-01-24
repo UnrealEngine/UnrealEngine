@@ -13,6 +13,10 @@
 #include "NNERuntimeCoreML.h"
 #include "NNERuntimeCoreMLLog.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #if defined(__APPLE__)
 #import <Foundation/Foundation.h>
 #import <CoreML/CoreML.h>

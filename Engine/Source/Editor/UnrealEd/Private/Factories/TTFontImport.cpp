@@ -26,6 +26,10 @@
 	#define WITH_FREETYPE	0
 #endif // WITH_FREETYPE
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 namespace TTFConstants

@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNERuntimeCoreMLNPUHelper.h"
+#include "HAL/Platform.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
 
 #if defined(__APPLE__)
 #include "Apple/ScopeAutoreleasePool.h"

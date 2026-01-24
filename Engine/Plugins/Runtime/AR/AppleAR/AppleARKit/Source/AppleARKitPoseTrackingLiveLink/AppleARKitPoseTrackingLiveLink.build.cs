@@ -6,6 +6,7 @@ public class AppleARKitPoseTrackingLiveLink : ModuleRules
 {
 	public AppleARKitPoseTrackingLiveLink(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
         //OptimizeCode = CodeOptimization.Never;	
 		
 		PublicDependencyModuleNames.AddRange(new string[]

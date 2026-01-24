@@ -704,16 +704,6 @@ void SDataprepGraphTrackNode::OnStartNodeDrag(const TSharedRef<SDataprepGraphBas
 
 	TrackWidgetPtr->OnStartNodeDrag(ActionNode->GetExecutionOrder());
 
-	const FGeometry& PanelGeometry = GetOwnerPanel()->GetTickSpaceGeometry();
-
-	const FVector2f PanelPosition = PanelGeometry.AbsolutePosition;
-	const FVector2D PanelSize = PanelGeometry.GetLocalSize();
-	RECT Boundaries;
-	Boundaries.left = FMath::RoundToInt(PanelPosition.X);
-	Boundaries.top = FMath::RoundToInt(PanelPosition.Y);
-	Boundaries.right = Boundaries.left + FMath::RoundToInt(PanelSize.X);
-	Boundaries.bottom = Boundaries.top + FMath::RoundToInt(PanelSize.Y);
-
 	TSharedPtr<ICursor> PlatformCursor = FSlateApplication::Get().GetPlatformCursor();
 	PlatformCursor->SetType(EMouseCursor::None);
 

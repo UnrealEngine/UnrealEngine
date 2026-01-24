@@ -8,6 +8,10 @@
 #include "IElectraTextureSample.h"
 #include "IMediaTextureSampleConverter.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #import <AVFoundation/AVFoundation.h>
 #import <VideoToolbox/VideoToolbox.h>
 

@@ -9,6 +9,10 @@
 #include "Rendering/SlateDrawBuffer.h"
 #include "Rendering/SlateRenderer.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 class Error;
 class FSlateElementBatcher;
 class FSlateOpenGLRenderingPolicy;

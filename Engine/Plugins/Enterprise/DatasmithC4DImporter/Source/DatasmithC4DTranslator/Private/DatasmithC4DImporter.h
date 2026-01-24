@@ -15,6 +15,10 @@
 #include "Stats/Stats.h"
 #include "UObject/StrongObjectPtr.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #include "DatasmithTranslator.h"
 #include "DatasmithC4DMelangeSDKEnterGuard.h"
 #include "c4d.h"

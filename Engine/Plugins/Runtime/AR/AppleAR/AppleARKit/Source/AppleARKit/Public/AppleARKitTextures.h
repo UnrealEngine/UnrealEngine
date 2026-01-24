@@ -4,6 +4,11 @@
 
 #include "AppleARKitAvailability.h"
 #include "ARTextures.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #if PLATFORM_APPLE
 	#import <CoreVideo/CoreVideo.h>
 	#import <AVFoundation/AVFoundation.h>

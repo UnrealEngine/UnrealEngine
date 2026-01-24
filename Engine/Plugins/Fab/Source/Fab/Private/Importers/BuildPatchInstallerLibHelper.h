@@ -11,9 +11,15 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 
-#if PLATFORM_LINUX || PLATFORM_MAC
-#include <dlfcn.h>
+#if PLATFORM_MAC
+#include "Mac/MacPlatformMisc2.h"
+#ifndef RTLD_DEEPBIND
+#define RTLD_DEEPBIND 0
+#endif
+#endif
 
+#if PLATFORM_LINUX
+#include <dlfcn.h>
 #ifndef RTLD_DEEPBIND
 #define RTLD_DEEPBIND 0
 #endif

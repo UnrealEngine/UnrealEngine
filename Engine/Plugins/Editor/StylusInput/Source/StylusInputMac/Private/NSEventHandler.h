@@ -8,6 +8,10 @@
 #include "MacStats.h"
 #include "MacTabletContext.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #import <IOKit/hid/IOHIDManager.h>
 #import <Foundation/Foundation.h>
 

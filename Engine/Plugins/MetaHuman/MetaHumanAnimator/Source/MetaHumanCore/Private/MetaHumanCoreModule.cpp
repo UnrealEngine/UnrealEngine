@@ -19,8 +19,10 @@
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
-#elif PLATFORM_LINUX || PLATFORM_MAC
+#elif PLATFORM_LINUX
 #include <dlfcn.h>
+#elif PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "MetaHumanCore"

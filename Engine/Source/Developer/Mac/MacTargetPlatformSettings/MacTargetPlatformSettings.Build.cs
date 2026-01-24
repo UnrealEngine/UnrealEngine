@@ -6,6 +6,8 @@ public class MacTargetPlatformSettings : ModuleRules
 {
 	public MacTargetPlatformSettings(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		// We need a short name here since this can run afoul very easily of the `MAX_PATH` limit when
 		// combined with building other targets that make use of this.
 		ShortName = "MacTPSet";

@@ -10,6 +10,10 @@
 #include "Misc/UProjectInfo.h"
 #include "Misc/App.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "XCodeSourceCodeAccessor"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXcodeAccessor, Log, All);

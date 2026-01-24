@@ -8,6 +8,7 @@ public class VTCodecsRHI : ModuleRules
 {
     public VTCodecsRHI(ReadOnlyTargetRules Target) : base(Target)
     {
+		bRequiresPlatformSDK = true;
         bLegacyPublicIncludePaths = false;
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
         

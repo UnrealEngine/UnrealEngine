@@ -13,6 +13,12 @@
 #undef LIGHT_TYPE_MAX
 #endif
 
+#include "HAL/Platform.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 

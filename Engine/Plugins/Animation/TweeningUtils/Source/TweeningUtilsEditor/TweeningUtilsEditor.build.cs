@@ -6,6 +6,8 @@ public class TweeningUtilsEditor : ModuleRules
 {
 	public TweeningUtilsEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		
 		PublicDependencyModuleNames.AddRange(new string[]

@@ -109,6 +109,10 @@
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Async/TaskGraphInterfaces.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #define USE_UNIT_TESTS 0
 
 #define LOCTEXT_NAMESPACE "UnrealEd"

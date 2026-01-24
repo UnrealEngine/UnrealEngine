@@ -7,6 +7,8 @@ public class UnrealEd : ModuleRules
 {
 	public UnrealEd(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		if(!Target.bCompileAgainstEditor)
 		{
 			throw new BuildException("Unable to instantiate UnrealEd module for non-editor targets.");

@@ -12,6 +12,10 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputAudio.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 /*********************************************************************************************************************/
 #include <AudioToolbox/AudioToolbox.h>
 

@@ -3,6 +3,7 @@
 #include "MacGraphicsSwitchingWidget.h"
 #include "MacGraphicsSwitchingModule.h"
 #include "MacGraphicsSwitchingStyle.h"
+#include "Mac/MacPlatformMisc2.h"
 #include "DetailLayoutBuilder.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Misc/ConfigCacheIni.h"
@@ -19,8 +20,8 @@ SMacGraphicsSwitchingWidget::SMacGraphicsSwitchingWidget()
 	FString DefaultDesc = FString(TEXT("System Default: ")) + FPlatformMisc::GetPrimaryGPUBrand();
 	Renderers.Add(MakeShareable(new FRendererItem(FText::FromString(DefaultDesc), -1, 0)));
 	
-	TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
-	for (FMacPlatformMisc::FGPUDescriptor const& GPU : GPUs)
+	TArray<FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
+	for (FGPUDescriptor const& GPU : GPUs)
 	{
 		FString RendererDesc = FString::Printf(TEXT("%d: %s"), GPU.GPUIndex, *FString(GPU.GPUName));
 		
@@ -86,8 +87,8 @@ TSharedRef<SWidget> SMacGraphicsSwitchingWidget::OnGenerateWidget( TSharedPtr<FR
 
 void SMacGraphicsSwitchingWidget::OnComboBoxOpening()
 {
-	TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
-	for (FMacPlatformMisc::FGPUDescriptor const& GPU : GPUs)
+	TArray<FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
+	for (FGPUDescriptor const& GPU : GPUs)
 	{
 		bool bFound = false;
 		for (TSharedPtr<FRendererItem> const& Item : Renderers)
@@ -111,7 +112,7 @@ void SMacGraphicsSwitchingWidget::OnComboBoxOpening()
 	for (auto It = Renderers.CreateIterator(); It; ++It)
 	{
 		bool bFound = false;
-		for (FMacPlatformMisc::FGPUDescriptor const& GPU : GPUs)
+		for (FGPUDescriptor const& GPU : GPUs)
 		{
 			if ((*It)->RegistryID == GPU.RegistryID)
 			{

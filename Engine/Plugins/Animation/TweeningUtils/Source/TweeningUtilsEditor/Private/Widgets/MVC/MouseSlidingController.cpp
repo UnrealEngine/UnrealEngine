@@ -8,6 +8,11 @@
 #include "Framework/Commands/UICommandList.h"
 
 #include "HAL/PlatformMisc.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #if PLATFORM_MICROSOFT
 // Not sure whether this is needed to use RECT since we're already including "HAL/PlatformMisc.h" but other code uses it, too...
 #include "Microsoft/WindowsHWrapper.h"

@@ -5,6 +5,10 @@
 #include "CoreMinimal.h"
 #include "Containers/UnrealString.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 THIRD_PARTY_INCLUDES_START
 #include <VideoToolbox/VideoToolbox.h>
 THIRD_PARTY_INCLUDES_END

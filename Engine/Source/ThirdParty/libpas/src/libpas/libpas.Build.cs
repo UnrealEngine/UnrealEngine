@@ -8,6 +8,8 @@ public class libpas : ModuleRules
 {
 	public libpas(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		// Disable static analysis for now.
 		bDisableStaticAnalysis = true;
 

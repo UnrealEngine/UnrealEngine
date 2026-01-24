@@ -19,6 +19,7 @@
 #if PLATFORM_IOS
 #import <UIKit/UIKit.h>
 #else
+#include "Mac/MacSystemIncludes.h"
 #import <AppKit/AppKit.h>
 #endif
 
