@@ -72,7 +72,7 @@ namespace UE::AIAssistant
 		// The wrapped toolset function library
 		TWeakObjectPtr<UClass> ToolsetClass;
 
-		// Cached tooolset name to allow unregistering even when the wrapped toolset class is no longer
+		// Cached toolset name to allow unregistering even when the wrapped toolset class is no longer
 		// available.
 		FString ToolsetName;
 

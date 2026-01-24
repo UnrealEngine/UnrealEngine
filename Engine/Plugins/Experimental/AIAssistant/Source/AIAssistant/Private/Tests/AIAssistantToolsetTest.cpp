@@ -10,6 +10,7 @@
 #include "IPythonScriptPlugin.h"
 #include "PythonScriptTypes.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -27,6 +28,7 @@ const FString FakeToolsetUpdatesVersionName(TEXT("FakeToolsetUpdatesVersion"));
 const FString FakeToolsetInput(TEXT(R"({"inString":"hello"})"));
 const FString FakeToolName(TEXT("SimpleTool"));
 const FString ReturnValueName(TEXT("returnValue"));
+const FString ErrorValueName(TEXT("error"));
 
 class ToolsetRegistryContainer
 {
@@ -80,7 +82,10 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 		AddRequiredListToSchema(InputSchema, TArray<FString>({ParamName}));
 
 		FJsonDomBuilder::FObject OutputSchema = MakeSchema();
-		AddPropertiesToSchema(OutputSchema, MakeNamedProperty(ReturnValueName, TEXT("string")));
+		FJsonDomBuilder::FObject OutputProperties;
+		OutputProperties.Set(ReturnValueName, MakeProperty(TEXT("string")));
+		OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
+		AddPropertiesToSchema(OutputSchema, OutputProperties);
 		AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 		FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
@@ -100,10 +105,17 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 		AddPropertiesToSchema(InputSchema, Properties);
 		AddRequiredListToSchema(InputSchema, TArray<FString>({ParamName}));
 
-		FJsonDomBuilder::FObject ToolEntry;
-		ToolEntry.Set(TEXT("description"), TEXT("Simple tool that does nothing and returns nothing."));
-		ToolEntry.Set(TEXT("name"), TEXT("FakeToolset.SimpleNoReturnTool"));
-		ToolEntry.Set(TEXT("inputSchema"), InputSchema);
+		FJsonDomBuilder::FObject OutputSchema = MakeSchema();
+		FJsonDomBuilder::FObject OutputProperties;
+		FJsonDomBuilder::FObject NullPropertyType;
+		NullPropertyType.Set(TEXT("type"), nullptr);
+		OutputProperties.Set(ReturnValueName, NullPropertyType);
+		OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
+		AddPropertiesToSchema(OutputSchema, OutputProperties);
+
+		FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
+			TEXT("FakeToolset.SimpleNoReturnTool"), TEXT("Simple tool that does nothing and returns nothing."),
+			InputSchema, OutputSchema);
 
 		AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
 	}
@@ -129,7 +141,10 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema()
 	AddRequiredListToSchema(InputSchema, TArray<FString>({ParamName1}));
 
 	FJsonDomBuilder::FObject OutputSchema = MakeSchema();
-	AddPropertiesToSchema(OutputSchema, MakeNamedProperty(ReturnValueName, TEXT("string")));
+	FJsonDomBuilder::FObject OutputProperties;
+	OutputProperties.Set(ReturnValueName, MakeProperty(TEXT("string")));
+	OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
+	AddPropertiesToSchema(OutputSchema, OutputProperties);
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
@@ -163,6 +178,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema()
 	FJsonDomBuilder::FObject OutputSchema = MakeSchema();
 	FJsonDomBuilder::FObject OutputProperties;
 	OutputProperties.Set(ReturnValueName, MakeArrayProperty(TEXT("number")));
+	OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
 	AddPropertiesToSchema(OutputSchema, OutputProperties);
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
@@ -197,6 +213,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema()
 	FJsonDomBuilder::FObject OutputSchema = MakeSchema();
 	FJsonDomBuilder::FObject OutputProperties;
 	OutputProperties.Set(ReturnValueName, MakeSetProperty(TEXT("number")));
+	OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
 	AddPropertiesToSchema(OutputSchema, OutputProperties);
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
@@ -231,6 +248,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema()
 	FJsonDomBuilder::FObject OutputSchema = MakeSchema();
 	FJsonDomBuilder::FObject OutputProperties;
 	OutputProperties.Set(ReturnValueName, MakeMapProperty(TEXT("number")));
+	OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
 	AddPropertiesToSchema(OutputSchema, OutputProperties);
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
@@ -626,6 +644,52 @@ bool FAIAssistantToolsetValidateToolMethods::RunTest(const FString& UnusedParame
 		return false;
 	}
 	TestEqual("Only \"SimpleTool\" should be valid tool", ToolNames[0], FString("SimpleTool"));
+
+	return true;
+}
+
+// Invoke python tool that produces errors.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantToolsetExecutePythonToolWithError,
+	"AI.Assistant.Toolset.ExecutePythonToolWithError",
+	AIAssistantTest::Flags)
+
+bool FAIAssistantToolsetExecutePythonToolWithError::RunTest(const FString& UnusedParameters)
+{
+	if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
+	{
+		return true;
+	}
+
+	FPythonCommandEx PythonCommand = FPythonCommandEx();
+	PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
+	PythonCommand.Command = TEXT(
+		"from ai_assistant.tests.demo_toolset import ErrorProneToolset\n"
+		"import unreal; unreal.AIAssistantToolsetRegistry.register_toolset_class(ErrorProneToolset)\n");
+	if (!TestTrue("Register ErrorProneToolset", IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand)))
+	{
+		return false;
+	}
+
+	FString Input = TEXT(R"({"msg":"Hi"})");
+	FString Result;
+	FString Error;
+	UAIAssistantToolsetRegistry::ExecuteTool("ErrorProneToolset", "bad_tool", Input, Result, Error);
+	TestTrue("Tool was called correctly", Error.IsEmpty());
+
+	TSharedPtr<FJsonObject> ResultObject;
+	if (TestTrue("Deserialized tool output correctly",
+				 FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Result), ResultObject) &&
+				 ResultObject.IsValid()))
+	{
+		FString ToolError = ResultObject->GetStringField(TEXT("error"));
+		TestFalse("Tool raised internal error", ToolError.IsEmpty());
+	}
+
+	PythonCommand.Command = TEXT(
+		"from ai_assistant.tests.demo_toolset import ErrorProneToolset\n"
+		"import unreal; unreal.AIAssistantToolsetRegistry.unregister_toolset_class(ErrorProneToolset)\n");
+	TestTrue("Unregister ErrorProneToolset", IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand));
 
 	return true;
 }

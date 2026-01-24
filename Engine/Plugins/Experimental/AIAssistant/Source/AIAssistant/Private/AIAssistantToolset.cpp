@@ -10,13 +10,50 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
+#include "Blueprint/BlueprintExceptionInfo.h" 
+#include "AIAssistantDelegateHandle.h"
 
 #include "AIAssistantLog.h"
-#include "AIAssistantSubsystem.h"
 #include "AIAssistantToolCall.h"
 
 namespace UE::AIAssistant
 {
+	namespace
+	{
+		// Register for tracking of script exceptions for the lifetime of this object.
+		class FToolCallScriptExceptionHandler
+		{
+		  public:
+			FToolCallScriptExceptionHandler()
+				: ScriptExceptionHandle(
+					FDelegateHandleRaii::Create(
+						FBlueprintCoreDelegates::OnScriptException,
+						FBlueprintCoreDelegates::OnScriptException.AddRaw(
+							this, &FToolCallScriptExceptionHandler::OnScriptException)))
+			{}
+			~FToolCallScriptExceptionHandler() = default;
+
+			// Track script exceptions and copy into local storage.
+			void OnScriptException(
+				const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
+			{
+				if (Info.GetType() == EBlueprintExceptionType::UserRaisedError)
+				{
+					ScriptException = Info.GetDescription().ToString();
+				}
+			}
+
+			FString GetException() const
+			{
+				return ScriptException;
+			}
+
+		  private:
+			FDelegateHandleRaii ScriptExceptionHandle;
+			FString ScriptException;
+		};
+	}
+
 	TFuture<TValueOrError<FString, FString>> FToolsetLibraryWrapper::ExecuteTool(
 		const FString& ToolName, const FString& JsonInput)
 	{
@@ -67,8 +104,38 @@ namespace UE::AIAssistant
 			check(Function);
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				TSharedPtr<FJsonObject> ToolEntry = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+			TSharedPtr<FJsonObject> ToolEntry = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			// Insert error field into outputSchema, creating it if it doesn't exist.
+			TSharedPtr<FJsonObject> OutputSchemaProperties;
+			TSharedPtr<FJsonObject> OutputSchema;
+			FString OutputSchemaName = TEXT("outputSchema");
+			if (!ToolEntry->HasField(OutputSchemaName))
+			{
+				OutputSchema = MakeShared<FJsonObject>();
+				ToolEntry->SetObjectField(OutputSchemaName, OutputSchema);
+				OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
+				OutputSchemaProperties = MakeShared<FJsonObject>();
+				TSharedPtr<FJsonObject> ReturnValueProperty = MakeShared<FJsonObject>();
+				ReturnValueProperty->SetField(TEXT("type"), MakeShared<FJsonValueNull>());
+				OutputSchemaProperties->SetObjectField(TEXT("returnValue"), ReturnValueProperty);
+				OutputSchema->SetObjectField(TEXT("properties"), OutputSchemaProperties);
+			}
+			else
+			{
+				OutputSchema = ToolEntry->GetObjectField(OutputSchemaName);
+				check(OutputSchema->HasField(TEXT("properties")));
+				OutputSchemaProperties = OutputSchema->GetObjectField(TEXT("properties"));
+			}
+
+			const FString ErrorFieldName = FString(TEXT("error"));
+			if (!OutputSchemaProperties->HasField(ErrorFieldName))
+			{
+				TSharedPtr<FJsonObject> ErrorProperty = MakeShared<FJsonObject>();
+				ErrorProperty->SetStringField(TEXT("type"), TEXT("string"));
+				OutputSchemaProperties->SetObjectField(ErrorFieldName, ErrorProperty);
+			}
 
 			ToolsArray.Add(MakeShared<FJsonValueObject>(ToolEntry));
 		}
@@ -123,6 +190,11 @@ namespace UE::AIAssistant
 		FObjectFunctionToolCall::FFunctionInputParamsJson JsonParams;
 		JsonParams.Set<FString>(JsonInput);
 
+		// Capture script errors raised by the tool during execution.  Note: script errors raised by tools
+		// running outside of the game thread will not be captured correctly.
+		FToolCallScriptExceptionHandler ExceptionHandler;
+		ensureAlways(IsInGameThread());
+
 		FObjectFunctionToolCall::FToolCallResult ToolCallResult = ToolCall->Execute(JsonParams);
 
 		if (ToolCallResult.HasError())
@@ -147,6 +219,13 @@ namespace UE::AIAssistant
 			// There was a returned value, but it was null.
 			ToolCallReturnValue = MakeShared<FJsonObject>();
 			ToolCallReturnValue->SetStringField(FString("returnValue"), FString("null"));
+		}
+
+		// If the tool raised an error, return that.
+		if (FString ScriptException = ExceptionHandler.GetException();
+			!ScriptException.IsEmpty())
+		{
+			ToolCallReturnValue->SetStringField(TEXT("error"), MoveTemp(ScriptException));
 		}
 
 		if (!FJsonSerializer::Serialize(
