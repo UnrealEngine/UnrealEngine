@@ -156,7 +156,6 @@ void UUIFrameworkButtonWidget::BindTriggeringInputActionToClick()
 				{
 					FBindUIActionArgs BindArgs(TriggeringInputAction.Get(), false, FSimpleDelegate::CreateUObject(this, &UUIFrameworkButtonWidget::HandleButtonClicked));
 					BindArgs.bConsumeInput = false;
-					BindArgs.KeyEvent = GetClickMethod() == EButtonClickMethod::MouseDown ? IE_Pressed : IE_Released;
 					TriggeringBindingHandle = ActionRouter->RegisterUIActionBinding(*this, BindArgs);
 				}
 			}
