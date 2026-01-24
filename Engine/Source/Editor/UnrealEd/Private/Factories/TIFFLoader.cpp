@@ -17,6 +17,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #include "Windows/AllowWindowsPlatformTypes.h"
 #endif // PLATFORM_WINDOWS
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h" // This is needed to make sure FreeImage is not typedeffing BOOL
+#endif
+
 THIRD_PARTY_INCLUDES_START
 #include "FreeImage.h"
 THIRD_PARTY_INCLUDES_END
