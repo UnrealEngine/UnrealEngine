@@ -49,6 +49,7 @@ namespace UE::Dataflow::Private
 					SphereTransform.SetScale3D(FVector(Sphere.W) / 50.f);
 
 					Component->SetWorldTransform(SphereTransform);
+					Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 					const UDataflowSphereRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowSphereRenderSettings>();
 					if (Settings)
@@ -100,6 +101,8 @@ namespace UE::Dataflow::Private
 					{
 						ISMComponent->PreAllocateInstancesMemory(NumSpheres);
 						ISMComponent->SetStaticMesh(SphereMesh);
+
+						ISMComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 						FBox ComponentBoundingBox;
 						for (const FSphere& Sphere : SphereArray)

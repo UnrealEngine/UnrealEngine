@@ -50,6 +50,7 @@ namespace UE::Dataflow::Private
 					BoxTransform.SetScale3D(Box.GetExtent() / 50.f);
 
 					Component->SetWorldTransform(BoxTransform);
+					Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 					const UDataflowBoxRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowBoxRenderSettings>();
 					if (Settings)
@@ -101,6 +102,8 @@ namespace UE::Dataflow::Private
 					{
 						ISMComponent->PreAllocateInstancesMemory(NumBoxes);
 						ISMComponent->SetStaticMesh(BoxMesh);
+
+						ISMComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 						FBox ComponentBoundingBox;
 						for (const FBox& Box : BoxArray)
