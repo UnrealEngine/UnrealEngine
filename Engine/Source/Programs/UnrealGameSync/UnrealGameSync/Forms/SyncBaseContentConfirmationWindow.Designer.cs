@@ -154,8 +154,9 @@ namespace UnrealGameSync.Forms
 			// 
 			// SyncBaseContentConfirmationWindow
 			// 
-			AutoScaleMode = System.Windows.Forms.AutoScaleMode.None;
-			ClientSize = new System.Drawing.Size(620, 200);
+			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
+			this.AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
+			ClientSize = new System.Drawing.Size(620, 180);
 			Controls.Add(tableLayoutPanel1);
 			FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
 			Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
