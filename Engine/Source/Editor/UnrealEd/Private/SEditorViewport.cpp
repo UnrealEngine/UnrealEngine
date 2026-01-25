@@ -711,9 +711,18 @@ void SEditorViewport::BindCommands()
 
 	MAP_VIEWMODEPARAM_ACTION( Commands.TexStreamAccMaterialTextureScaleAll, -1 );
 
-	MAP_VIEWMODE_ACTION( Commands.GeometryInspectionClayMode, VMI_Clay );
-	MAP_VIEWMODE_ACTION( Commands.GeometryInspectionFrontBackFaceMode, VMI_FrontBackFace );
-	MAP_VIEWMODE_ACTION( Commands.GeometryInspectionRandomColorMode, VMI_RandomColor );
+	CommandListRef.MapAction( Commands.GeometryInspectionClayMode, 
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetGeometryInspectionViewMode, VMI_Clay ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsViewModeEnabled, VMI_Clay ));
+	CommandListRef.MapAction( Commands.GeometryInspectionFrontBackFaceMode, 
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetGeometryInspectionViewMode, VMI_FrontBackFace ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsViewModeEnabled, VMI_FrontBackFace ));
+	CommandListRef.MapAction( Commands.GeometryInspectionRandomColorMode, 
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetGeometryInspectionViewMode, VMI_RandomColor ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsViewModeEnabled, VMI_RandomColor ));
 	CommandListRef.MapAction( Commands.GeometryInspectionZebraHorizontalMode,
 		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::SetZebraViewMode, true ),
 		FCanExecuteAction(),

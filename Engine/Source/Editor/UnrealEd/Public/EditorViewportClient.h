@@ -1005,6 +1005,13 @@ public:
 	UNREALED_API virtual void SetViewMode(EViewModeIndex InViewModeIndex);
 	
 	/**
+	 * Sets how the viewport is displayed (Geometry Inspection Modes) and displays warning
+	 * 
+	 * @param	InViewModeIndex				View mode to set for the current viewport type
+	 */
+	UNREALED_API virtual void SetGeometryInspectionViewMode(EViewModeIndex InViewModeIndex);
+
+	/**
 	 * Sets the viewport type to Geometry Inspection Zebra mode, horizontal or vertical type
 	 * 
 	 * @param	bHorizontalZebraMode		Controls if this is horizontal or vertical stripe type
@@ -2239,7 +2246,6 @@ protected:
 
 	/** A list of all the stat names which are enabled for this viewport */
 	TArray<FString> EnabledStats;
-
 
 	// Used by the custom temporal upscaler plugin
 public:

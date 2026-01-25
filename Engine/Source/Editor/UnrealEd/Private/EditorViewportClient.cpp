@@ -6462,6 +6462,28 @@ void FEditorViewportClient::SetViewMode(EViewModeIndex InViewModeIndex)
 	Invalidate();
 }
 
+void FEditorViewportClient::SetGeometryInspectionViewMode(EViewModeIndex ViewModeIndex)
+{
+	static const IConsoleVariable* ICNaniteVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
+	
+	const bool bNanitesEnabled = (ICNaniteVar == nullptr || ICNaniteVar->GetBool());
+
+	if (bNanitesEnabled)
+	{
+		const FText WarningText(LOCTEXT("GeometryInspectionViewModesDontWorkWithNanite", "Geometry Inspection view modes only display non-Nanite geometry."));
+		UE_LOG(LogEditorModes, Warning, TEXT("%s"), *WarningText.ToString());
+
+		FNotificationInfo Info(WarningText);
+		Info.Image = FAppStyle::GetBrush("Icons.WarningWithColor");
+		Info.ExpireDuration = 5.0f;
+		Info.SubText = LOCTEXT("GeometryInspectionViewModesDontWorkWithNaniteSubText", "View fallback meshes by disabling Nanite in the Details panel (Rendering -> Disallow Nanite).");
+
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+
+	SetViewMode(ViewModeIndex);
+}
+
 void FEditorViewportClient::SetZebraViewMode(bool bHorizontalZebraMode)
 {
 	if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(GEngine->ZebraMaterialInstance))
@@ -6471,7 +6493,7 @@ void FEditorViewportClient::SetZebraViewMode(bool bHorizontalZebraMode)
 		MaterialInstance->SetVectorParameterValue(GeometryInspectionZebraMaterialParameterNames::Orientation, Color);
 	}
 
-	SetViewMode(VMI_Zebra);
+	SetGeometryInspectionViewMode(VMI_Zebra);
 }
 
 bool FEditorViewportClient::IsZebraViewModeEnabled(bool bHorizontal) const

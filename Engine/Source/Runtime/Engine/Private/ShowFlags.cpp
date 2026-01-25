@@ -576,10 +576,6 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			EngineShowFlags.SetFog(false);
 		}
 
-
-		static TOptional<bool> NanitePreviousValue;
-		static const auto ICNaniteVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
-
 		if (ViewModeIndex == VMI_Clay ||
 			ViewModeIndex == VMI_Zebra ||
 			ViewModeIndex == VMI_FrontBackFace ||
@@ -592,21 +588,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 
 			EngineShowFlags.SetAtmosphere(false);
 			EngineShowFlags.SetFog(false);
-
-			if (ICNaniteVar)
-			{
-				if (!NanitePreviousValue.IsSet())
-				{
-					NanitePreviousValue = ICNaniteVar->GetBool();
-				}
-				ICNaniteVar->Set(false);
-			}
 		}
-		else if (ICNaniteVar && NanitePreviousValue.IsSet())
-		{
-			ICNaniteVar->Set(NanitePreviousValue.GetValue());
-		}
-
 
 		if (ViewModeIndex == VMI_ShadowCasters)
 		{
