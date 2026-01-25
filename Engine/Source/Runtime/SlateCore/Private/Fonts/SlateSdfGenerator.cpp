@@ -15,6 +15,10 @@
 // This option will log the time it took to generate SDF for each glyph
 //#define SLATE_LOG_SDF_GENERATOR_TIME 1
 
+#if PLATFORM_MAC
+#include "TargetConditionals.h"
+#endif
+
 // Only enable Skia-dependent features of MSDFgen for Editor build
 #if WITH_EDITOR
 #define MSDFGEN_USE_SKIA

@@ -2,6 +2,10 @@
 
 #include "Fonts/PreprocessedFontGeometry.h"
 
+#if PLATFORM_MAC
+#include "TargetConditionals.h"
+#endif
+
 // Only enable Skia-dependent features of MSDFgen for Editor build
 #if WITH_EDITOR
 #define MSDFGEN_USE_SKIA
