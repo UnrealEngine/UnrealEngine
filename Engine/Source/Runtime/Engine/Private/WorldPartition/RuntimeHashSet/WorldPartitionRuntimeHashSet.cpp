@@ -1152,6 +1152,17 @@ void UWorldPartitionRuntimeHashSet::FixupHLODSetup(FRuntimePartitionDesc& Runtim
 {
 	if (RuntimePartition.MainLayer)
 	{
+		// By default, HLOD partitions are only loaded on the clients.
+		// However, some HLOD layer configurations might requires them to be loaded on the server (for example, HLOD destruction
+		// requires HLOD actors data to be replicated).
+		auto HLODPartitionMustBeLoadedOnServer = [](const FRuntimePartitionHLODSetup& HLODSetup) -> bool
+		{
+			return Algo::AnyOf(HLODSetup.HLODLayers, [](const UHLODLayer* HLODLayer)
+			{
+				return HLODLayer->MustBeLoadedOnServer();
+			});			
+		};
+
 		TArray<TObjectPtr<const UHLODLayer>> PersistentHLODLayers;
 
 		for (int32 HLODSetupIndex = 0; HLODSetupIndex < RuntimePartition.HLODSetups.Num(); )
@@ -1180,6 +1191,9 @@ void UWorldPartitionRuntimeHashSet::FixupHLODSetup(FRuntimePartitionDesc& Runtim
 
 				// Make sure that HLOD partitions settings are updated to match the main layer settings
 				HLODSetup.PartitionLayer->UpdateHLODRuntimePartitionFrom(RuntimePartition.MainLayer);
+
+				// Only load HLOD on clients unless the HLOD setup requires them on the server too.
+				HLODSetup.PartitionLayer->bClientOnlyVisible = !HLODPartitionMustBeLoadedOnServer(HLODSetup);
 			}
 
 			HLODSetupIndex++;
@@ -1195,6 +1209,7 @@ void UWorldPartitionRuntimeHashSet::FixupHLODSetup(FRuntimePartitionDesc& Runtim
 			PersistentHLODSetup.RowDisplayName = "Non-Spatially Loaded HLODs";
 			PersistentHLODSetup.HLODLayers = MoveTemp(PersistentHLODLayers);
 			PersistentHLODSetup.bIsSpatiallyLoaded = false;
+			PersistentHLODSetup.PartitionLayer->bClientOnlyVisible = !HLODPartitionMustBeLoadedOnServer(PersistentHLODSetup);
 		}
 	}
 }
