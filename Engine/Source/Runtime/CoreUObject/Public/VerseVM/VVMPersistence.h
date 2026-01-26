@@ -6,6 +6,8 @@
 #include "Templates/Function.h"
 #include "VerseVM/VVMValue.h"
 
+#include "VVMPersistence.generated.h"
+
 class FJsonValue;
 class FJsonObject;
 
@@ -133,6 +135,26 @@ struct FUpdatedPersistentPairVM
 	}
 };
 
+// The enumerator values must match `uLang::CDataDefinition::EPersistenceExternalAccess`.
+UENUM()
+enum class EPersistenceExternalAccess : uint8
+{
+	Internal = 0,
+	Read = 1 << 0,
+	Write = 1 << 1,
+	ReadWrite = Read | Write
+};
+
+inline bool IsExternallyWritable(EPersistenceExternalAccess Arg)
+{
+	return static_cast<uint8>(Arg) & static_cast<uint8>(EPersistenceExternalAccess::Write);
+}
+
+inline bool IsExternallyReadable(EPersistenceExternalAccess Arg)
+{
+	return static_cast<uint8>(Arg) & static_cast<uint8>(EPersistenceExternalAccess::Read);
+}
+
 class IVersePersistence
 {
 protected:
@@ -156,16 +178,18 @@ public:
 	 */
 	virtual void SetPersistablePredicate(TPersistablePredicateSave) = 0;
 
+	using EExternalAccess = EPersistenceExternalAccess;
+
 #if WITH_VERSE_BPVM
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, const FMapProperty*, UObject* Container) = 0;
+	virtual void AddPersistentMap(const FString& Path, EExternalAccess, const FMapProperty*, UObject* Container) = 0;
 #else
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, VPersistentMap& Map) = 0;
+	virtual void AddPersistentMap(const FString& Path, EExternalAccess, VPersistentMap& Map) = 0;
 #endif
 
 	/**
@@ -176,7 +200,7 @@ public:
 	/**
 	 * Event indicating when a persistent `var` is constructed (correlating directly with a call to `AddPersistentMap`)
 	 */
-	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentMapConstructed, const FString& Path);
+	DECLARE_EVENT_TwoParams(IVersePersistence, FOnPersistentMapConstructed, const FString& Path, EExternalAccess);
 	virtual FOnPersistentMapConstructed& OnPersistentMapConstructed() = 0;
 
 	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentPairsUpdated, const TArray<FUpdatedPersistentPairSave>&);

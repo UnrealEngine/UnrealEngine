@@ -2493,6 +2493,21 @@ public:
             CompatConstraintDataDefinition.GetType(),
             GetTypeCompatibility(CompatConstraintDataDefinition));
 
+        for (CClass* WebDataSyncServiceAttribute : { _Program->_expose_to_web_data_sync_service_reads, _Program->_expose_to_web_data_sync_service_writes })
+        {
+            if (CompatConstraintDataDefinition.HasAttributeClass(WebDataSyncServiceAttribute, *_Program) &&
+                !DataDefinition.HasAttributeClass(WebDataSyncServiceAttribute, *_Program))
+            {
+                AppendGlitch(
+                    *DataDefinition.GetAstNode(),
+                    EDiagnostic::ErrSemantic_MissingWebDataSyncServiceAttribute,
+                    CUTF8String(
+                        "The published data definition %s is marked with @%s, but the current data definition is not. Removing this attribute is a compatibility breaking change.",
+                        DataDefinition.AsNameCString(),
+                        WebDataSyncServiceAttribute->Definition()->AsNameCString()));
+            }
+        }
+
         // If the data definition is an instance member and the compatibility constraint version has
         // an initializer, the current version of the data definition must also have an initializer.
         if (DataDefinition.IsInstanceMember()
@@ -6869,7 +6884,9 @@ private:
                 IsAttributeHack(Attribute, _Program->_internalClass, *_Program) ||
                 IsAttributeHack(Attribute, _Program->_epicInternalClass, *_Program) ||
                 IsAttributeHack(Attribute, _Program->_scopedClass, *_Program) ||
-                IsAttributeHack(Attribute, _Program->_availableClass, *_Program))
+                IsAttributeHack(Attribute, _Program->_availableClass, *_Program) ||
+                IsAttributeHack(Attribute, _Program->_expose_to_web_data_sync_service_reads, *_Program) ||
+                IsAttributeHack(Attribute, _Program->_expose_to_web_data_sync_service_writes, *_Program))
             {
                 bIsAccessSpecifierType = true;
             }
@@ -18088,14 +18105,10 @@ private:
         const CFlowType& NegativeValueType = _Program->CreateNegativeFlowType();
         ValueType.AddFlowEdge(&NegativeValueType);
         NegativeValueType.AddFlowEdge(&ValueType);
-        const CMapType& WeakMapType = _Program->GetOrCreateWeakMapType(
-            KeyType,
-            ValueType);
-        const CMapType& NegativeWeakMapType = _Program->GetOrCreateWeakMapType(
-            NegativeKeyType,
-            NegativeValueType);
+        const CMapType& WeakMapType = _Program->GetOrCreateWeakMapType(_Program->_falseType, _Program->_falseType);
+        const CMapType& NegativeWeakMapType = _Program->GetOrCreateWeakMapType(NegativeKeyType, NegativeValueType);
         const CPointerType& PointerType = _Program->GetOrCreatePointerType(
-            &NegativeWeakMapType,
+            &_Program->GetOrCreateWeakMapType(_Program->_anyType, _Program->_anyType),
             &WeakMapType);
         const CPointerType& NegativePointerType = _Program->GetOrCreatePointerType(
             &WeakMapType,
@@ -18428,7 +18441,7 @@ private:
         // Analyze the data's type expression in a deferred task (if it has one).
         if (DataDefAst->ValueDomain())
         {
-            auto AnalyzeType = [this, DataDefAst, ExprCtx]
+            auto AnalyzeType = [this, DataDefAst, DefinitionAst = SharedThis(DefinitionAst), ExprCtx]
             {
                 TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
 				_Context._DataMembers.Push(DataDefAst->_DataMember.Get());
@@ -18441,6 +18454,16 @@ private:
                 STypeTypes DataTypes = GetFunctionTypes(*TypeAst);
                 const CTypeBase* NegativeDataType = DataTypes._NegativeType;
                 const CTypeBase* PositiveDataType = DataTypes._PositiveType;
+
+                if (IsExternallyWritable(GetPersistenceExternalAccess(*DefinitionAst, *_Program)))
+                {
+                    if (const CMapType* NegativeMapType = NegativeDataType->GetNormalType().AsNullable<CMapType>())
+                    {
+                        AssertConstrain(&_Program->GetOrCreateMapType(_Program->_falseType, _Program->_falseType, NegativeMapType->IsWeak()), NegativeMapType);
+                        NegativeDataType = &_Program->GetOrCreateMapType(*NegativeMapType->GetKeyType(), _Program->_falseType, NegativeMapType->IsWeak());
+                    }
+                }
+
                 ValidateNonAttributeType(PositiveDataType, TypeAst->GetMappedVstNode());
                 DataDefAst->_DataMember->SetValueDomainEffects(DataTypes._Effects);
 
@@ -18678,10 +18701,11 @@ private:
         //
         // Analyze the data member's attributes in a deferred task.
         CExprVar* Var = ElementAnalysis.VarAst;
-        EnqueueDeferredTask(Deferred_Attributes, [this, DataDefAst, NameAttributes = Move(ElementAnalysis.IdentifierAst->_Attributes), DefAttributes = Move(DefinitionAst._Attributes), Var, DataDefinition, ExprCtx, VarName]
+        EnqueueDeferredTask(Deferred_Attributes, [this, DataDefAst, IdentifierAst = SharedThis(*ElementAnalysis.IdentifierAst), DefinitionAst = SharedThis(DefinitionAst), Var, DataDefinition, ExprCtx, VarName]
         {
             TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
-
+            TArray<SAttribute> NameAttributes = Move(IdentifierAst->_Attributes);
+            TArray<SAttribute> DefAttributes = Move(DefinitionAst->_Attributes);
             DataDefAst->_DataMember->GetAttributes()._Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Data);
             DataDefAst->_DataMember->SetAccessLevel(GetAccessLevelFromAttributes(*DataDefAst->GetMappedVstNode(), DataDefAst->_DataMember->GetAttributes()));
 

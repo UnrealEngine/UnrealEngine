@@ -70,7 +70,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(2302, Warning, WarnSemantic_UnreachableCases,                 "") \
     v(2303, Warning, WarnSemantic_RedundantAttribute,               "") \
     v(2304, Warning, WarnSemantic_UseOfExperimentalDefinition,      "Please note using experimental features in your project will prevent you from publishing that project.") \
-    v(2305, Warning, WarnSemantic_MissingEntitlementDefinition,         "") \
+    v(2305, Warning, WarnSemantic_MissingEntitlementDefinition,     "") \
     v(2306, Warning, WarnSemantic_CaseInsensitiveNames,             "") \
     v(2307, Warning, WarnSemantic_DeprecatedOctalLiteral,           "Octal literals are deprecated, and will be interpreted as a decimal literal in future versions of Verse. " \
                                                                     " To preserve the current meaning of this code in future versions of Verse, you should rewrite it as a decimal literal without any leading zeroes.") \
@@ -273,7 +273,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3668, Error,   ErrSemantic_ScopedUsingExistingSubtype,        "") \
     v(3669, Error,   ErrSemantic_ScopedUsingContextUnsupported,     "") \
     v(3670, Error,   ErrSemantic_IncorrectUseOfAttributeType,       "") \
-    v(3671, Error,   ErrSemantic_CustomClassVarAccessorTypeMismatch,   "") \
+    v(3671, Error,   ErrSemantic_CustomClassVarAccessorTypeMismatch, "") \
     v(3672, Error,   ErrSemantic_LocalMustBeUsedAsQualifier,        "Currently, `(local:)` can only be used as a qualifier.") \
     v(3673, Error,   ErrSemantic_MissingFinalFieldInitializer,      "") \
     v(3674, Error,   ErrSemantic_FinalNonFieldDefinition,           "") \
@@ -285,14 +285,15 @@ enum class EDiagnosticSeverity : uint8_t
     v(3680, Error,   ErrSemantic_MissingAttribute,         	        "") \
     v(3681, Error,   ErrSemantic_DuplicateAttributeNotAllowed,      "") \
     v(3682, Error,   ErrSemantic_SetExprUsedOutsideAssignment,      "") \
-    v(3683, Error,   ErrSemantic_MayNotSkipOutOfWhen,              "May not skip out of `when`.") \
-    v(3684, Error,   ErrSemantic_MayNotSkipOutOfUpon,              "May not skip out of `upon`.") \
-    v(3685, Error,   ErrSemantic_MayNotSkipOutOfSetLive,           "May not skip out of `set live`.") \
-    v(3686, Error,   ErrSemantic_MayNotSkipOutOfVarLive,           "May not skip out of `var live`.") \
-    v(3687, Error,   ErrSemantic_CustomClassVarAccessorNonBareIdentifier,   "") \
-    v(3688, Error,   ErrSemantic_CustomClassVarAccessorNonInstanceAccessor,   "") \
-    v(3689, Error,   ErrSemantic_NonModuleLeaderboardInstantiation,"Leaderboards can only be declared at module scope.") \
+    v(3683, Error,   ErrSemantic_MayNotSkipOutOfWhen,               "May not skip out of `when`.") \
+    v(3684, Error,   ErrSemantic_MayNotSkipOutOfUpon,               "May not skip out of `upon`.") \
+    v(3685, Error,   ErrSemantic_MayNotSkipOutOfSetLive,            "May not skip out of `set live`.") \
+    v(3686, Error,   ErrSemantic_MayNotSkipOutOfVarLive,            "May not skip out of `var live`.") \
+    v(3687, Error,   ErrSemantic_CustomClassVarAccessorNonBareIdentifier, "") \
+    v(3688, Error,   ErrSemantic_CustomClassVarAccessorNonInstanceAccessor, "") \
+    v(3689, Error,   ErrSemantic_NonModuleLeaderboardInstantiation, "Leaderboards can only be declared at module scope.") \
     v(3690, Error,   ErrSemantic_FieldInitializerAfterConstructorInvocation, "All field initializers must come before constructor calls in archetype instantiation.") \
+    v(3691, Error,   ErrSemantic_MissingWebDataSyncServiceAttribute, "") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \

@@ -10,6 +10,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
 #include "UObject/ScriptMacros.h"
+#include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseConstraints.h"
 #include "VerseVM/VVMVerseEffectSet.h"
@@ -38,8 +39,9 @@ struct FVersePersistentVar
 {
 	GENERATED_BODY()
 
-	FVersePersistentVar(FString Path, TFieldPath<FMapProperty> Property)
+	FVersePersistentVar(FString Path, Verse::EPersistenceExternalAccess ExternalAccess, TFieldPath<FMapProperty> Property)
 		: Path(::MoveTemp(Path))
+		, ExternalAccess(ExternalAccess)
 		, Property(::MoveTemp(Property))
 	{
 	}
@@ -48,6 +50,8 @@ struct FVersePersistentVar
 
 	UPROPERTY()
 	FString Path;
+	UPROPERTY()
+	Verse::EPersistenceExternalAccess ExternalAccess;
 	UPROPERTY()
 	TFieldPath<FMapProperty> Property;
 };

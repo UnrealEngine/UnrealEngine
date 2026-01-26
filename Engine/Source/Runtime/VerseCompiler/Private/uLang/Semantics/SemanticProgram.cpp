@@ -1010,6 +1010,22 @@ void CSemanticProgram::PopulateCoreAPI()
     _scopedClass       = MakeAccessLevelAttributeClass("scoped");
     _epicInternalClass = MakeAccessLevelAttributeClass("epic_internal", SAccessLevel::EKind::EpicInternal);
 
+    _expose_to_web_data_sync_service_reads = CreateAttributeClass(
+        VerseModuleBuiltInPart,
+        "expose_to_web_data_sync_service_reads",
+        _attributeClass,
+        SAccessLevel::EKind::EpicInternal);
+    _expose_to_web_data_sync_service_reads->_Definition->AddAttributeClass(_attributeScopeData);
+    _expose_to_web_data_sync_service_reads->_Definition->AddAttributeClass(_attributeScopeAttribute);
+
+    _expose_to_web_data_sync_service_writes = CreateAttributeClass(
+        VerseModuleBuiltInPart,
+        "expose_to_web_data_sync_service_writes",
+        _attributeClass,
+        SAccessLevel::EKind::EpicInternal);
+    _expose_to_web_data_sync_service_writes->_Definition->AddAttributeClass(_attributeScopeData);
+    _expose_to_web_data_sync_service_writes->_Definition->AddAttributeClass(_attributeScopeAttribute);
+
     PopulateEffectDescriptorTable();
 
     _localizes = CreateAttributeClass(VerseModuleBuiltInPart, "localizes", _attributeClass, SAccessLevel::EKind::Public);

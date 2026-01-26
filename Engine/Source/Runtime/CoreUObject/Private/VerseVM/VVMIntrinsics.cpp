@@ -70,7 +70,7 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	FitsInPlayerMap.Set(Context, VNativeFunction::New(Context, 1, &FitsInPlayerMapImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)FitsInPlayerMap"), GlobalFalse()));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)FitsInPlayerMap:)Native"), *FitsInPlayerMap);
 
-	MakePersistentMap.Set(Context, VNativeFunction::New(Context, 3, &MakePersistentMapImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)MakePersistentMap"), GlobalFalse()));
+	MakePersistentMap.Set(Context, VNativeFunction::New(Context, 4, &MakePersistentMapImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)MakePersistentMap"), GlobalFalse()));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MakePersistentMap:)Native"), *MakePersistentMap);
 
 	MakeSessionVar.Set(Context, VNativeFunction::New(Context, 1, &MakeSessionVarImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)MakeSessionVar"), GlobalFalse()));
@@ -143,15 +143,17 @@ FNativeCallResult VIntrinsics::FitsInPlayerMapImpl(FRunningContext Context, VVal
 
 FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
 {
-	checkSlow(Arguments.Num() == 3); // The interpreter already checks this
+	checkSlow(Arguments.Num() == 4); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
 	V_REQUIRE_CONCRETE(Arguments[1]);
 	V_REQUIRE_CONCRETE(Arguments[2]);
+	V_REQUIRE_CONCRETE(Arguments[3]);
 
 	VRef& Out = Arguments[0].StaticCast<VRef>();
-	VValue ValueType = Arguments[1];
-	FString Path = FString(Arguments[2].StaticCast<VUniqueString>().AsStringView());
-	Out.SetNonTransactionally(Context, VPersistentMap::New(Context, ::MoveTemp(Path), ValueType));
+	FString Path = FString(Arguments[1].StaticCast<VUniqueString>().AsStringView());
+	EPersistenceExternalAccess ExternalAccess = static_cast<EPersistenceExternalAccess>(Arguments[2].AsInt32());
+	VValue ValueType = Arguments[3];
+	Out.SetNonTransactionally(Context, VPersistentMap::New(Context, ::MoveTemp(Path), ExternalAccess, ValueType));
 
 	V_RETURN(VValue());
 }

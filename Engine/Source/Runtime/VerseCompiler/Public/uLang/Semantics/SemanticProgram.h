@@ -413,6 +413,9 @@ public:
 
     CClass* _availableClass{nullptr};             // @available - this definition is only available in certain versions
 
+    CClass* _expose_to_web_data_sync_service_reads{nullptr};
+    CClass* _expose_to_web_data_sync_service_writes{nullptr};
+
     // Cached references to some attributes that are defined in code, but commonly interpreted by the compiler.
     template<typename DefinitionType>
     struct TCachedIntrinsicDefinition

@@ -11,6 +11,8 @@
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/Map.h"
 
+#include <cstddef>
+
 #define UE_API VERSECOMPILER_API
 
 namespace uLang
@@ -34,6 +36,27 @@ struct SClassVarAccessorFunctions
         return Getters.Num() && Setters.Num();
     }
 };
+
+// The enumerator values must match `Verse::EPersistenceExternalAccess`.
+enum struct EPersistenceExternalAccess : std::uint8_t
+{
+    Internal = 0,
+    Read = 1 << 0,
+    Write = 1 << 1,
+    ReadWrite = Read | Write
+};
+
+inline bool IsExternallyWritable(EPersistenceExternalAccess Arg)
+{
+    return static_cast<std::uint8_t>(Arg) & static_cast<std::uint8_t>(EPersistenceExternalAccess::Write);
+}
+
+inline bool IsExternallyReadable(EPersistenceExternalAccess Arg)
+{
+    return static_cast<std::uint8_t>(Arg) & static_cast<std::uint8_t>(EPersistenceExternalAccess::Read);
+}
+
+UE_API EPersistenceExternalAccess GetPersistenceExternalAccess(const CAttributable&, const CSemanticProgram&);
 
 /**
  *  Joining structure, making data-members attributable.
@@ -176,6 +199,8 @@ public:
     }
 
     UE_API bool IsModuleScopedVar() const;
+
+    UE_API EPersistenceExternalAccess GetPersistenceExternalAccess() const;
 
     UE_API void MarkPersistenceCompatConstraint() const;
 

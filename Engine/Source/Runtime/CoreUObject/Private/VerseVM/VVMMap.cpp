@@ -392,17 +392,15 @@ FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* 
 
 VPersistentMap& VPersistentMap::New(FAllocationContext Context)
 {
-	std::byte* Cell = Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap));
-	return *(new (Cell) VPersistentMap(Context));
+	return New(Context, {}, {}, {});
 }
 
-VPersistentMap& VPersistentMap::New(FAllocationContext Context, FString Path, VValue ValueType)
+VPersistentMap& VPersistentMap::New(FAllocationContext Context, FString Path, EPersistenceExternalAccess ExternalAccess, VValue ValueType)
 {
-	VPersistentMap& Ret = New(Context);
-	Ret.Path = Path;
-	Ret.ValueType.Set(Context, ValueType);
-	Ret.RegisterWithSaveService();
-	return Ret;
+	std::byte* Buffer = Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap));
+	VPersistentMap& Result = *(new (Buffer) VPersistentMap(Context, Path, ExternalAccess, ValueType));
+	Result.RegisterWithSaveService();
+	return Result;
 }
 
 void VPersistentMap::SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor)
@@ -420,16 +418,20 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 
 	if (Visitor.IsLoading())
 	{
-		FUtf8String ScratchValue;
-		Visitor.Visit(ScratchValue, TEXT("Path"));
-		Path = FString(ScratchValue);
-
+		FUtf8String ScratchPath;
+		Visitor.Visit(ScratchPath, TEXT("Path"));
+		Path = FString(::MoveTemp(ScratchPath));
+		uint8 ScratchExternalAccess;
+		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
+		ExternalAccess = static_cast<EPersistenceExternalAccess>(ScratchExternalAccess);
 		RegisterWithSaveService();
 	}
 	else
 	{
-		FUtf8String ScratchValue = FUtf8String(Path);
-		Visitor.Visit(ScratchValue, TEXT("Path"));
+		FUtf8String ScratchPath(Path);
+		Visitor.Visit(ScratchPath, TEXT("Path"));
+		std::uint8_t ScratchExternalAccess = static_cast<uint8>(ExternalAccess);
+		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
 	}
 }
 
@@ -465,7 +467,7 @@ void VPersistentMap::VisitReferencesImpl(TVisitor& Visitor)
 
 void VPersistentMap::RegisterWithSaveService()
 {
-	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, *this);
+	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, ExternalAccess, *this);
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VMap);

@@ -9,6 +9,20 @@
 
 namespace uLang
 {
+EPersistenceExternalAccess GetPersistenceExternalAccess(const CAttributable& Attributes, const CSemanticProgram& Program)
+{
+    EPersistenceExternalAccess Result = EPersistenceExternalAccess::Internal;
+    if (Attributes.HasAttributeClassHack(Program._expose_to_web_data_sync_service_reads, Program))
+    {
+        Result = static_cast<EPersistenceExternalAccess>(static_cast<std::uint8_t>(Result) | static_cast<std::uint8_t>(EPersistenceExternalAccess::Read));
+    }
+    if (Attributes.HasAttributeClassHack(Program._expose_to_web_data_sync_service_writes, Program))
+    {
+        Result = static_cast<EPersistenceExternalAccess>(static_cast<std::uint8_t>(Result) | static_cast<std::uint8_t>(EPersistenceExternalAccess::Write));
+    }
+    return Result;
+}
+
 void CDataDefinition::SetAstNode(CExprDefinition* AstNode)
 {
     CDefinition::SetAstNode(AstNode);
@@ -94,6 +108,11 @@ bool CDataDefinition::IsModuleScopedVar() const
         return false;
     }
     return true;
+}
+
+EPersistenceExternalAccess CDataDefinition::GetPersistenceExternalAccess() const
+{
+    return uLang::GetPersistenceExternalAccess(GetPrototypeDefinition()->GetAttributes(), _EnclosingScope.GetProgram());
 }
 
 void CDataDefinition::MarkPersistenceCompatConstraint() const

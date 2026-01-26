@@ -245,7 +245,7 @@ struct VPersistentMap : VMutableMap
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VMutableMap);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	AUTORTFM_DISABLE static VPersistentMap& New(FAllocationContext Context, FString Path, VValue ValueType);
+	AUTORTFM_DISABLE static VPersistentMap& New(FAllocationContext Context, FString Path, EPersistenceExternalAccess, VValue ValueType);
 
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor);
 
@@ -256,14 +256,18 @@ struct VPersistentMap : VMutableMap
 	void NotifyKeyUpdate(FAllocationContext Context, VValue Key, VValue Value);
 
 	FString Path;
+	EPersistenceExternalAccess ExternalAccess;
 	TWriteBarrier<VValue> ValueType;
 	TMap<VValue, VValue> UpdatedPairs;
 
 private:
 	AUTORTFM_DISABLE static VPersistentMap& New(FAllocationContext Context);
 
-	AUTORTFM_DISABLE VPersistentMap(FAllocationContext Context)
+	AUTORTFM_DISABLE VPersistentMap(FAllocationContext Context, FString Path, EPersistenceExternalAccess ExternalAccess, VValue ValueType)
 		: VMutableMap(Context, 0, &GlobalTrivialEmergentType.Get(Context))
+		, Path(::MoveTemp(Path))
+		, ExternalAccess(ExternalAccess)
+		, ValueType(Context, ValueType)
 	{
 	}
 

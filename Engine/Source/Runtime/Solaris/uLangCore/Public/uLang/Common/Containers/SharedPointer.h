@@ -50,19 +50,15 @@ protected:
     }
 
 private:
-
     template<class ObjectType, bool AllowNull, class AllocatorType, typename... AllocatorArgsType> friend class TSPtrG;
     template<class ObjectType, bool AllowNull, class AllocatorType, typename... AllocatorArgsType> friend class TSPtrArrayG;
     template<class ObjectType, bool AllowNull, class KeyType, class AllocatorType, typename... AllocatorArgsType> friend class TSPtrSetG;
-
-
 
     void    Reference() const { ++_RefCount; }
     bool    Dereference() const;
 
     /// Number of references to this object
     mutable uint32_t _RefCount;
-
 };
 
 /**
@@ -186,19 +182,22 @@ public:
         Invoke(uLang::ForwardArg<FuncType>(Func), Result, uLang::ForwardArg<ArgTypes>(Args)...);
         return Result;
     }
- 
+
+    ULANG_FORCEINLINE TSPtrG(ObjectType& Object, const AllocatorType& Allocator)
+        : _Object(&Object)
+        , _Allocator(Allocator)
+        , _ReleaseFunc(nullptr)
+    {
+        Object.Reference();
+        EnableRelease();
+    }
+
 protected:
-
-    template<class OtherObjectType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType> friend class TSPtrG;
-    template<class OtherObjectType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType> friend class TSPtrArrayG;
-    template<class OtherObjectType, bool OtherAllowNull, class OtherKeyType, class OtherAllocatorType, typename... OtherAllocatorArgsType> friend class TSPtrSetG;
-
-
     // This is needed for CSharedMix to support SharedThis().
     // `return SharedThis(this)` is an equivalent of `return this` for Shared Pointers.
     friend class CSharedMix;
 
-    ULANG_FORCEINLINE TSPtrG(ObjectType * Object, const AllocatorType & Allocator)
+    ULANG_FORCEINLINE TSPtrG(ObjectType* Object, const AllocatorType& Allocator)
         : _Object(Object)
         , _Allocator(Allocator)
         , _ReleaseFunc(nullptr)
@@ -209,6 +208,10 @@ protected:
             EnableRelease();
         }
     }
+
+    template<class OtherObjectType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType> friend class TSPtrG;
+    template<class OtherObjectType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType> friend class TSPtrArrayG;
+    template<class OtherObjectType, bool OtherAllowNull, class OtherKeyType, class OtherAllocatorType, typename... OtherAllocatorArgsType> friend class TSPtrSetG;
 
     template<class OtherObjectType, bool OtherAllowNull>
     ULANG_FORCEINLINE TSPtrG & AssignCopy(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)
@@ -285,6 +288,12 @@ protected:
     using ReleaseFuncType = void(*)(ObjectType *, const AllocatorType &);
     ReleaseFuncType _ReleaseFunc;
 };
+
+template<class ObjectType>
+decltype(auto) SharedThis(ObjectType&& This)
+{
+    return TSPtrG<std::remove_reference_t<ObjectType>, false, CHeapRawAllocator>(This, {});
+}
 
 /// Shared pointer that allocates object on the heap
 template<class ObjectType>
