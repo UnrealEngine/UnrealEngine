@@ -19,6 +19,20 @@ public:
 
 	/**
 	 * Method for calculating the rest angles of the constraints.
+	 * Use3DRestAngles: Use the 3D rest mesh angle. This will cause any creases and folds to be baked in the simulation.
+	 * FlatnessRatio: Calculate rest angles as a ratio between completely flat and whatever is the 3D rest angle.
+	 *   When FlatnessRatio = 0, this is equivalent to "Use3DRestAngles".
+	 *   When FlatnessRatio = 1, the rest angle will be 0 (completely flat).
+	 *   If a valid weight map is found with the given Weight Map name, then both Low and High values
+	 *   are interpolated with the per particle weight to make the final value used for the simulation.
+	 *   Otherwise all particles are considered to have a zero weight, and only the Low value is meaningful.
+	 * RestAngle: 
+	 *   Set rest angles to be the explicit value set here (in degrees).
+	 *   0 = Flat, Positive values fold away from the edge normal, Negative values fold toward the edge normal.
+	 *   When converting vertex weight values to edge values, the value with the smallest absolute value is selected.
+	 *   If a valid weight map is found with the given Weight Map name, then both Low and High values
+	 *   are interpolated with the per particle weight to make the final value used for the simulation.
+	 *   Otherwise all particles are considered to have a zero weight, and only the Low value is meaningful.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Bending Types")
 	EChaosClothAssetRestAngleConstructionType RestAngleType = EChaosClothAssetRestAngleConstructionType::Use3DRestAngles;

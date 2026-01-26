@@ -164,7 +164,7 @@ void FClothEngineTools::GenerateTethersFromCustomSelectionSets(const TSharedRef<
 				SelectionFacade.HasSelection(CustomDynamicEndSet) && SelectionFacade.GetSelectionGroup(CustomDynamicEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D)
 			{
 				FClothTetherData TetherData;
-				TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), FixedEndSet, SelectionFacade.GetSelectionSet(CustomDynamicEndSet), SelectionFacade.GetSelectionSet(CustomFixedEndSet), bGeodesicTethers);
+				TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), FixedEndSet, SelectionFacade.GetSelectionSet(CustomFixedEndSet), SelectionFacade.GetSelectionSet(CustomDynamicEndSet), bGeodesicTethers);
 				Private::AppendTetherData(ClothFacade, TetherData);
 			}
 		}

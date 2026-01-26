@@ -63,19 +63,26 @@ public:
 	bool bUseGeodesicTethers = true;
 
 	/**
-	* Enable more granular control over tether generation via custom selection sets.
-	* Otherwise, all dynamic particles will be connect to the closest kinematic vertex as defined by FixedEndSet.
-	*/
+	 * Enable more granular control over tether generation via the custom selection sets CustomTetherData.
+	 * When using custom tether generation, FixedEndSet is still required to contain all kinematic vertices.
+	 * It is also not possible to provide CustomFixedEndSet indices that are not part of the FixedEndSet.
+	 * Similarly, it is not possible to provide CustomDynamicEndSet indices that are part of the FixedEndSet.
+	 * Any fixed tether end provided to a CustomFixedEndSet must be directly connected to a dynamic particles
+	 * group (island) where at least one of the CustomDynamicEndSet particles resides in order to be valid.
+	 * When enabling this option, the default tether generation is completely disabled (dynamic particles are
+	 * no longer connected to their closest kinematic vertex as defined by FixedEndSet).
+	 */
 	UPROPERTY(EditAnywhere, Category = "Long Range Attachment Properties")
 	bool bEnableCustomTetherGeneration = false;
 
-	/** The name of the vertex selection set used as fixed tether ends.
-	* When using custom tether generation, this set is still needed to contain all kinematic vertices.
-	*/
+	/**
+	 * The name of the vertex selection set used as fixed tether ends.
+	 * When using custom tether generation, this set is still needed to contain all kinematic vertices.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Long Range Attachment Properties")
 	FChaosClothAssetConnectableIStringValue FixedEndSet = { TEXT("KinematicVertices3D") };
 
-	/** Pairs of vertex selections used for custom tether generation. */
+	/** Pairs of vertex selections used for custom tether generation. See EnableCustomTetherGeneration. */
 	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Long Range Attachment Properties", Meta = (EditCondition = "bEnableCustomTetherGeneration", SkipInDisplayNameChain))
 	TArray<FChaosClothAssetTetherGenerationSet> CustomTetherData;
 
