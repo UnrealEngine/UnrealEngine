@@ -35,6 +35,7 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "OnDemandConfig.h"
+#include "OnDemandContentInstallReplay.h"
 #include "OnDemandHttpClient.h"
 #include "OnDemandHttpIoDispatcher.h"
 #include "OnDemandHttpIoDispatcherBackend.h"

@@ -12,6 +12,7 @@
 #include "Misc/AssertionMacros.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandContentInstaller.h"
+#include "OnDemandContentInstallReplay.h"
 #include "String/Numeric.h"
 
 #if !UE_BUILD_SHIPPING

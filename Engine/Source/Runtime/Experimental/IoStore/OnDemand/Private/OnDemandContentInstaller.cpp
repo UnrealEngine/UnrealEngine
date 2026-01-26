@@ -15,6 +15,7 @@
 #include "IO/OnDemandError.h"
 #include "Misc/App.h"
 #include "Misc/Timespan.h"
+#include "OnDemandContentInstallReplay.h"
 #include "OnDemandInstallCache.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandPackageStoreBackend.h"
