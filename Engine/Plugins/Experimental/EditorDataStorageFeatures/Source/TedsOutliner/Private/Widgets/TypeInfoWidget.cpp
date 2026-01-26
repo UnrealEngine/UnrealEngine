@@ -7,8 +7,6 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Interfaces/Capabilities/TypedElementUiTextCapability.h"
-#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Styling/SlateIconFinder.h"
 #include "TedsTableViewerUtils.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"

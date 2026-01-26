@@ -297,6 +297,9 @@ public:
 	/** @return Returns a string to use for highlighting results in the outliner list */
 	UE_API virtual TAttribute<FText> GetFilterHighlightText() const override;
 
+	/** @return Returns an Event to use for highlighting changes in the outliner list */
+	UE_API SceneOutliner::TreeItemTextFilter::FChangedEvent& OnTextFilterChanged() const;
+
 	/** Set the keyboard focus to the outliner */
 	UE_API virtual void SetKeyboardFocus() override;
 

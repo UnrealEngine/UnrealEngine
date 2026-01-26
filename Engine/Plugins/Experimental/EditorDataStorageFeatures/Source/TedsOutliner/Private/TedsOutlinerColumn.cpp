@@ -3,11 +3,12 @@
 #include "TedsOutlinerColumn.h"
 
 #include "ActorTreeItem.h"
-#include "Elements/Interfaces/Capabilities/TypedElementUiTextCapability.h"
 #include "Modules/ModuleManager.h"
 #include "SceneOutlinerModule.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
+#include "TedsTableViewerWidgetColumns.h"
+#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 
 namespace UE::Editor::Outliner
 {
@@ -122,29 +123,6 @@ namespace UE::Editor::Outliner
 	{
 		return !bHybridMode && TedsOutlinerImpl.IsValid() ? !TedsOutlinerImpl.Pin()->IsSorting() : true;
 	}
-
-	void FTedsOutlinerUiColumn::SetHighlightText(SWidget& Widget)
-	{
-		TSharedPtr<ISceneOutliner> OutlinerPinned = OwningOutliner.Pin();
-
-		if (!OutlinerPinned)
-		{
-			return;
-		}
-
-		if (TSharedPtr<ITypedElementUiTextCapability> TextCapability = Widget.GetMetaData<ITypedElementUiTextCapability>())
-		{
-			TextCapability->SetHighlightText(OutlinerPinned->GetFilterHighlightText());
-		}
-	
-		if (FChildren* ChildWidgets = Widget.GetChildren())
-		{
-			ChildWidgets->ForEachWidget([this](SWidget& ChildWidget)
-				{
-					SetHighlightText(ChildWidget);
-				});
-		}
-	}
 	
 	const TSharedRef<SWidget> FTedsOutlinerUiColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
 	{
@@ -182,7 +160,6 @@ namespace UE::Editor::Outliner
 
 		if (RowWidget)
 		{
-			SetHighlightText(*RowWidget);
 			return RowWidget.ToSharedRef();
 		}
 

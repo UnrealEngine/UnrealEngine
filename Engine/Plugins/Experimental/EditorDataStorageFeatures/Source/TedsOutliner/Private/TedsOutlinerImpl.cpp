@@ -31,6 +31,7 @@
 #include "TedsRowOrderInversionNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TedsRowSortNode.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -148,7 +149,12 @@ namespace LabelWidgetUtils
 		static const FQueryDescription MetaDataQueryRead = Select().ReadOnly<FTypedElementLabelColumn>().Where().Compile();
 	
 		RowHandle WidgetRow = Storage.AddRow(Storage.FindTable(TableViewerUtils::GetWidgetTableName()));
+
 		checkf(WidgetRow != InvalidRowHandle, TEXT("Expected valid row handle!"));
+
+		FHierarchyHandle Hierarchy = Storage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+		Storage.SetParentRow(Hierarchy, WidgetRow, TargetRow);
+
 		if (FTypedElementRowReferenceColumn* RowReference = Storage.GetColumn<FTypedElementRowReferenceColumn>(WidgetRow))
 		{
 			RowReference->Row = TargetRow;
@@ -371,6 +377,9 @@ FTedsOutlinerImpl::~FTedsOutlinerImpl()
 		Storage->RemoveRow(OutlinerRowHandle);
 		Storage->OnUpdateCompleted().RemoveAll(this);
 	}
+
+	SceneOutliner->OnTextFilterChanged().Remove(OnTextFilteredChangedHandle);
+
 	UnregisterQueries();
 	FTSTicker::RemoveTicker(TickerHandle);
 }
@@ -505,7 +514,18 @@ void FTedsOutlinerImpl::RegisterTedsOutliner()
 		{
 			TedsOutlinerColumn->Outliner = StaticCastSharedRef<ISceneOutliner>(SceneOutliner->AsShared());
 		}
-		
+
+		Storage->AddColumn<FTableViewerTag>(OutlinerRowHandle);
+		Storage->AddColumn(OutlinerRowHandle, FHighlightTextColumn{});
+
+		OnTextFilteredChangedHandle = SceneOutliner->OnTextFilterChanged().AddLambda([this]()
+			{
+				if (FHighlightTextColumn* HighlightTextColumn = Storage->GetColumn<FHighlightTextColumn>(OutlinerRowHandle))
+				{
+					HighlightTextColumn->HighlightText = SceneOutliner->GetFilterHighlightText().Get();
+				}
+			});
+
 		if (FTedsOutlinerColumnQueryColumn* ColumnQueryColumn = Storage->GetColumn<FTedsOutlinerColumnQueryColumn>(OutlinerRowHandle))
 		{
 			ColumnQueryColumn->ColumnQueryHandle = CreationParams.ColumnQuery;

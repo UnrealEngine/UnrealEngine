@@ -2318,6 +2318,12 @@ TAttribute<FText> SSceneOutliner::GetFilterHighlightText() const
 	}, TWeakPtr<SceneOutliner::TreeItemTextFilter>(SearchBoxFilter)));
 }
 
+SceneOutliner::TreeItemTextFilter::FChangedEvent& SSceneOutliner::OnTextFilterChanged() const
+{
+	check(SearchBoxFilter.IsValid());
+	return SearchBoxFilter->OnChanged();
+}
+
 void SSceneOutliner::SetKeyboardFocus()
 {
 	if (SupportsKeyboardFocus())

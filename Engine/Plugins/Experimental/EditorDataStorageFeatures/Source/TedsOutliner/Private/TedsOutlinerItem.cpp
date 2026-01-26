@@ -6,6 +6,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "TedsOutlinerImpl.h"
+#include "TedsTableViewerUtils.h"
 
 #include "UObject/PropertyBagRepository.h"
 
@@ -70,7 +71,15 @@ bool FTedsOutlinerTreeItem::CanInteract() const
 TSharedRef<SWidget> FTedsOutlinerTreeItem::GenerateLabelWidget(ISceneOutliner& Outliner,
 	const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
 {
-	return TedsOutlinerImpl.IsValid() ? TedsOutlinerImpl.Pin()->CreateLabelWidgetForItem(RowHandle, *this, InRow, CanInteract()) : SNullWidget::NullWidget;
+	if (TSharedPtr TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+	{
+		ICoreProvider* Storage = TedsOutlinerImplPin->GetStorage();
+		FHierarchyHandle Hierarchy = Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+		Storage->SetParentRow(Hierarchy, RowHandle, TedsOutlinerImplPin->GetOutlinerRowHandle());
+
+		return TedsOutlinerImplPin->CreateLabelWidgetForItem(RowHandle, *this, InRow, CanInteract());
+	}
+	return SNullWidget::NullWidget;
 }
 
 void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner)

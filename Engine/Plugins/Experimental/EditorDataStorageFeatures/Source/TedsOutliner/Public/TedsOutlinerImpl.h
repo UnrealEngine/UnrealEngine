@@ -347,6 +347,9 @@ protected:
 	
 	// Ticker for selection updates so we don't fire the delegate multiple times in one frame for multi select
 	FTSTicker::FDelegateHandle TickerHandle;
+
+	// Handle for OnTextFilteredChanged delegate, so we can remove it upon destruction
+	FDelegateHandle OnTextFilteredChangedHandle;
 	
 	FOnTedsOutlinerSelectionChanged OnTedsOutlinerSelectionChanged;
 

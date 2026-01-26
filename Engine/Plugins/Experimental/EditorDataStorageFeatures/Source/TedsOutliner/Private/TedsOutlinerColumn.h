@@ -63,7 +63,6 @@ namespace UE::Editor::Outliner
 		const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
 		virtual void PopulateSearchStrings( const ISceneOutlinerTreeItem& Item, TArray< FString >& OutSearchStrings ) const override;
 		
-		void SetHighlightText(SWidget& Widget);
 		bool IsRowVisible(const DataStorage::RowHandle InRowHandle) const;
 
 	protected:
