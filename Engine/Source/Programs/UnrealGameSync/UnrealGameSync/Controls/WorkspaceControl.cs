@@ -362,6 +362,15 @@ namespace UnrealGameSync
 				_projectSettings.Save(_logger);
 			}
 
+			if (ProjectInfo.LocalFileName.HasExtension(".uefnproject") && ConfigUtils.GetForceSyncBaseContent(openProjectInfo.LatestProjectConfigFile, SelectedProjectIdentifier, out bool forceSyncBaseContent))
+			{
+				if (forceSyncBaseContent && _workspaceSettings.SyncBaseContent == false)
+				{
+					_workspaceSettings.SyncBaseContent = forceSyncBaseContent;
+					_workspaceSettings.Save(_logger);
+				}
+			}
+
 			_reviewTags.Clear();
 			_preflightTags.Clear();
 
@@ -2046,6 +2055,16 @@ namespace UnrealGameSync
 			if (ConfigUtils.GetForceDefaultPreset(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier, out bool forceDefaultPreset))
 			{
 				return forceDefaultPreset;
+			}
+
+			return false;
+		}
+
+		bool GetForceSyncBaseContent()
+		{
+			if (ConfigUtils.GetForceSyncBaseContent(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier, out bool forceSyncBaseContent))
+			{
+				return forceSyncBaseContent;
 			}
 
 			return false;

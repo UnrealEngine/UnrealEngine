@@ -628,6 +628,27 @@ namespace UnrealGameSync
 			return false;
 		}
 
+		public static bool GetForceSyncBaseContent(ConfigFile? projectConfigFile, string projectIdentifier, out bool forceSyncBaseContent)
+		{
+			forceSyncBaseContent = false;
+
+			if (projectConfigFile == null || String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				return false;
+			}
+
+			if (TryGetProjectSetting(projectConfigFile, projectIdentifier, "ForceSyncBaseContent", out string? setting))
+			{
+				if (Boolean.TryParse(setting, out bool value))
+				{
+					forceSyncBaseContent = value;
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		public static IDictionary<string, Preset> GetPresets(ConfigFile? projectConfigFile, string projectIdentifier)
 		{
 			Dictionary<string, Preset> presetsDictionary = new(StringComparer.OrdinalIgnoreCase);
