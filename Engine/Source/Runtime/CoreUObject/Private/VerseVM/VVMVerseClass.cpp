@@ -869,22 +869,26 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		Context.EnterVM([&] {
 			Verse::VNativeConstructorWrapper& Wrapper = Verse::VNativeConstructorWrapper::New(Context, *Class, InObj);
+
+			// Mark all properties as initialized, including those without default initializers.
+			// TODO(SOL-8957): This is too permissive- some non-default properties may be
+			// initialized via the object's archetype, or by the caller of NewObject, but we should
+			// catch those that are still uninitialized.
 			Verse::VEmergentType* EmergentType = Wrapper.GetEmergentType();
 			Verse::VShape& ClassShape = Shape.Get(Context).StaticCast<Verse::VShape>();
-			int32 BaseIndex = 0;
-			Verse::VClass::WalkArchetypeFields(Context, *Class->Archetype.Get(), *Class, Class->Archetype->NextArchetype.Get(Context).DynamicCast<Verse::VArchetype>(), BaseIndex, {},
-				[&](Verse::VArchetype::VEntry& Entry, int32, Verse::VClass& Class) {
-					if (Entry.HasDefaultValueExpression())
+			for (auto It = ClassShape.CreateFieldsIterator(); It; ++It)
+			{
+				if (It->Value.IsProperty())
+				{
+					int32 FieldIndex = It.GetId().AsInteger();
+					if (!EmergentType->IsFieldCreated(FieldIndex))
 					{
-						int32 FieldIndex = ClassShape.GetFieldIndex(*Entry.Name.Get());
-						if (!EmergentType->IsFieldCreated(FieldIndex))
-						{
-							EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
-							Verse::VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
-							V_DIE_IF(Placeholder);
-						}
+						EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
+						Verse::VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
+						V_DIE_IF(Placeholder);
 					}
-				});
+				}
+			}
 			Wrapper.SetEmergentType(Context, EmergentType);
 
 			// TODO: Consider wrapping the constructor/blocks procedure below with a stub that runs UnifyNativeObject?
