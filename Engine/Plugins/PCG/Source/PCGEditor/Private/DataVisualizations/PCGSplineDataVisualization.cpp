@@ -38,6 +38,7 @@ FPCGTableVisualizerInfo IPCGSplineDataVisualization::GetTableVisualizerInfoWithD
 		// Columns
 		AddPropertyEnumColumnInfo<FTransform>(Info, SplineData, EPCGSplineDataProperties::SplineTransform);
 		AddPropertyEnumColumnInfo<bool>(Info, SplineData, EPCGSplineDataProperties::IsClosed);
+		AddPropertyEnumColumnInfo<double>(Info, SplineData, EPCGSplineDataProperties::Length);
 		
 		// Add Metadata Columns
 		CreateMetadataColumnInfos(SplineData, Info, PCGMetadataDomainID::Data);
