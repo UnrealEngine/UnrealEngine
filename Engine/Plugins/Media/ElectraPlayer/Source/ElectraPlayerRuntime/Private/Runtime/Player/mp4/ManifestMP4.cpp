@@ -10,8 +10,8 @@
 #include "Utilities/HashFunctions.h"
 #include "Utilities/TimeUtilities.h"
 #include "HAL/LowLevelMemTracker.h"
-#include "Utilities/UtilsMP4.h"
 #include "Utilities/BCP47-Helpers.h"
+#include "MediaStreamMetadata.h"
 #include "ElectraPlayerPrivate.h"
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
@@ -116,7 +116,7 @@ void FManifestMP4Internal::GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata,
 	}
 }
 
-void FManifestMP4Internal::UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData)
+void FManifestMP4Internal::UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData)
 {
 	// No-op.
 }
@@ -804,13 +804,13 @@ FErrorDetail FManifestMP4Internal::FTimelineAssetMP4::Build(IPlayerSessionServic
 	{
 		uint32 hdlr = md->GetHandler();
 		uint32 res0 = md->GetReserved(0);
-		TArray<UtilsMP4::FMetadataParser::FBoxInfo> Boxes;
+		TArray<MP4Utilities::FMP4BoxInfo> Boxes;
 		for(int32 i=0, iMax=md->GetNumChildBoxes(); i<iMax; ++i)
 		{
-			Boxes.Emplace(UtilsMP4::FMetadataParser::FBoxInfo(md->GetChildBoxType(i), md->GetChildBoxData(i), md->GetChildBoxDataSize(i)));
+			Boxes.Emplace(MP4Utilities::FMP4BoxInfo({.Data = MakeConstArrayView<uint8>(reinterpret_cast<const uint8*>(md->GetChildBoxData(i)), md->GetChildBoxDataSize(i)), .Type=md->GetChildBoxType(i)}));
 		}
-		MediaMetadata = MakeSharedTS<UtilsMP4::FMetadataParser>();
-		if (MediaMetadata->Parse(hdlr, res0, Boxes) == UtilsMP4::FMetadataParser::EResult::Success)
+		MediaMetadata = MakeSharedTS<FMetadataParser>();
+		if (MediaMetadata->Parse(hdlr, res0, Boxes) == FMetadataParser::EResult::Success)
 		{
 			PlayerSessionServices->SendMessageToPlayer(FPlaylistMetadataUpdateMessage::Create(FTimeValue(), MediaMetadata, false));
 		}

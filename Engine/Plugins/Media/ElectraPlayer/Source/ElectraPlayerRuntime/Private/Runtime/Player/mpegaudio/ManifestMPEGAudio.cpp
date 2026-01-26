@@ -128,9 +128,9 @@ void FManifestMPEGAudioInternal::GetTrackMetadata(TArray<FTrackMetadata>& OutMet
 }
 
 
-void FManifestMPEGAudioInternal::UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData)
+void FManifestMPEGAudioInternal::UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData)
 {
-	TSharedPtr<TMap<FString, TArray<TSharedPtr<IMediaStreamMetadata::IItem, ESPMode::ThreadSafe>>>, ESPMode::ThreadSafe> md = InUpdatedMetaData->GetMediaStreamMetadata();
+	TSharedPtr<TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>, ESPMode::ThreadSafe> md = InUpdatedMetaData->GetMediaStreamMetadata();
 	if (md.IsValid() && MediaAsset.IsValid())
 	{
 		for(auto& it : *md)
@@ -717,7 +717,7 @@ FErrorDetail FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::Build(IPlayerS
 	// Convert metadata, if present.
 	if (MPEGInfoHeader.ID3v2.IsValid())
 	{
-		TSharedPtr<UtilsMP4::FMetadataParser, ESPMode::ThreadSafe> mp = MakeShared<UtilsMP4::FMetadataParser, ESPMode::ThreadSafe>();
+		TSharedPtr<FMetadataParser, ESPMode::ThreadSafe> mp = MakeShared<FMetadataParser, ESPMode::ThreadSafe>();
 
 		for(auto& it : MPEGInfoHeader.ID3v2->GetTags())
 		{
@@ -760,7 +760,7 @@ FErrorDetail FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::Build(IPlayerS
 	}
 	else if (MPEGInfoHeader.HTTPResponseHeaders.Contains(TEXT("icy-name")))
 	{
-		TSharedPtr<UtilsMP4::FMetadataParser, ESPMode::ThreadSafe> mp = MakeShared<UtilsMP4::FMetadataParser, ESPMode::ThreadSafe>();
+		TSharedPtr<FMetadataParser, ESPMode::ThreadSafe> mp = MakeShared<FMetadataParser, ESPMode::ThreadSafe>();
 		TArray<FString> HeaderValues;
 		MPEGInfoHeader.HTTPResponseHeaders.MultiFind(TEXT("icy-name"), HeaderValues);
 		mp->AddItem(TEXT("Album"), HeaderValues[0]);

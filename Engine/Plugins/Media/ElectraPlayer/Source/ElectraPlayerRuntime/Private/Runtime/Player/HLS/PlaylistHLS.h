@@ -14,6 +14,7 @@
 #include "Player/StreamSegmentReaderCommon.h"
 #include "Player/DRM/DRMManager.h"
 #include "PlayerFacility.h"
+#include "MediaStreamMetadata.h"
 #include "ErrorDetail.h"
 
 namespace Electra
@@ -547,7 +548,7 @@ public:
 	TRangeSet<double> GetPossiblePlaybackRates(EPlayRateType InForType) const override;
 	TSharedPtrTS<IProducerReferenceTimeInfo> GetProducerReferenceTimeInfo(int64 InID) const override;
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType InStreamType) const override;
-	void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) override;
+	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	void UpdateDynamicRefetchCounter() override;
 	void PrepareForLooping(int32 InNumLoopsToAdd) override;
 	void TriggerClockSync(EClockSyncType InClockSyncType) override;

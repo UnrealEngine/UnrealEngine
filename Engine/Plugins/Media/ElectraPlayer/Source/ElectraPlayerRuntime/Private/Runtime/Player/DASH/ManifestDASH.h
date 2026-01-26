@@ -37,7 +37,7 @@ public:
 	TRangeSet<double> GetPossiblePlaybackRates(EPlayRateType InForType) const override;
 	TSharedPtrTS<IProducerReferenceTimeInfo> GetProducerReferenceTimeInfo(int64 ID) const override;
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType StreamType) const override;
-	void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) override;
+	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	void UpdateDynamicRefetchCounter() override;
 	void PrepareForLooping(int32 InNumLoopsToAdd) override;
 	void TriggerClockSync(IManifest::EClockSyncType InClockSyncType) override;

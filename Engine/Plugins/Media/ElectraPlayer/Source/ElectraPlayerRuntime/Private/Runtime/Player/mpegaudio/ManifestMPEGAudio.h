@@ -13,6 +13,7 @@
 #include "Utilities/Utilities.h"
 #include "Utilities/URLParser.h"
 #include "Utilities/UtilsMPEG.h"
+#include "MediaStreamMetadata.h"
 
 namespace Electra
 {
@@ -101,7 +102,7 @@ public:
 	void ClearDefaultEndTime() override
 	{ DefaultEndTime.SetToInvalid(); }
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType StreamType) const override;
-	void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) override;
+	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	FTimeValue GetMinBufferTime() const override;
 	FTimeValue GetDesiredLiveLatency() const override;
 	ELiveEdgePlayMode GetLiveEdgePlayMode() const override;

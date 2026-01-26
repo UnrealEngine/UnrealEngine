@@ -14,6 +14,7 @@
 #include "Utilities/URLParser.h"
 #include "StreamTypes.h"
 #include "Player/AdaptiveStreamingPlayerMetrics.h"
+#include "MediaStreamMetadata.h"
 
 
 namespace Electra
@@ -273,7 +274,7 @@ private:
 	void ReportJumpInPlayPosition(const FTimeValue& InToNewTime, const FTimeValue& InFromTime, Metrics::ETimeJumpReason InTimejumpReason) override;
 	void ReportPlaybackStopped() override;
 	void ReportSeekCompleted() override;
-	void ReportMediaMetadataChanged(TSharedPtrTS<UtilsMP4::FMetadataParser> InMetadata) override;
+	void ReportMediaMetadataChanged(TSharedPtrTS<FMetadataParser> InMetadata) override;
 	void ReportError(const FString& InErrorReason) override;
 	void ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds) override;
 	void ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats) override;

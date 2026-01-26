@@ -30,6 +30,7 @@
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
+#include "MediaStreamMetadata.h"
 #include "Misc/TVariant.h"
 #include "BufferedDataReader.h"
 
@@ -3957,13 +3958,13 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleMP4Metadata(const TShared
 		const IParserISO14496_12::IMetadata* md = MoofMetadata ? MoofMetadata : MoovMetadata;
 		uint32 hdlr = md->GetHandler();
 		uint32 res0 = md->GetReserved(0);
-		TArray<UtilsMP4::FMetadataParser::FBoxInfo> Boxes;
+		TArray<MP4Utilities::FMP4BoxInfo> Boxes;
 		for(int32 i=0, iMax=md->GetNumChildBoxes(); i<iMax; ++i)
 		{
-			Boxes.Emplace(UtilsMP4::FMetadataParser::FBoxInfo(md->GetChildBoxType(i), md->GetChildBoxData(i), md->GetChildBoxDataSize(i)));
+			Boxes.Emplace(MP4Utilities::FMP4BoxInfo({.Data = MakeConstArrayView<uint8>(reinterpret_cast<const uint8*>(md->GetChildBoxData(i)), md->GetChildBoxDataSize(i)), .Type=md->GetChildBoxType(i)}));
 		}
-		TSharedPtrTS<UtilsMP4::FMetadataParser> MediaMetadata = MakeSharedTS<UtilsMP4::FMetadataParser>();
-		if (MediaMetadata->Parse(hdlr, res0, Boxes) == UtilsMP4::FMetadataParser::EResult::Success)
+		TSharedPtr<MP4Utilities::FMP4MetadataParser, ESPMode::ThreadSafe> MediaMetadata = MakeShared<MP4Utilities::FMP4MetadataParser, ESPMode::ThreadSafe>();
+		if (MediaMetadata->Parse(hdlr, res0, Boxes) == FMetadataParser::EResult::Success)
 		{
 			FTimeValue StartTime = md == MoofMetadata ? InRequest->GetFirstPTS() : InBaseTime;
 			StartTime.SetSequenceIndex(InRequest->TimestampSequenceIndex);

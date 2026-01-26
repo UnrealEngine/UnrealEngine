@@ -10,7 +10,8 @@ namespace UnrealBuildTool.Rules
 		public MP4Utilities(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] {
-				"Core"
+				"Core",
+                "Media"
             });
 		}
 	}

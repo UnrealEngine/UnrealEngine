@@ -27,7 +27,7 @@
 #include "Player/CMCDHandler.h"
 #include "Player/ABRRules/ABRStatisticTypes.h"
 #include "OutputHandler.h"
-#include "Utilities/UtilsMP4.h"
+#include "MediaStreamMetadata.h"
 #include "ElectraCDM.h"
 #include "InfoLog.h"
 
@@ -714,7 +714,7 @@ struct FMetricEvent
 		};
 		struct FMediaMedataDataChanged
 		{
-			TSharedPtrTS<UtilsMP4::FMetadataParser> NewMetadata;
+			TSharedPtrTS<FMetadataParser> NewMetadata;
 		};
 		FString								URL;
 		Metrics::EBufferingReason			BufferingReason;
@@ -906,7 +906,7 @@ struct FMetricEvent
 		Evt->Param.SeekComplete.bWasAlreadyThere = bWasAlreadyThere;
 		return Evt;
 	}
-	static TSharedPtrTS<FMetricEvent> ReportMediaMetadataChanged(const TSharedPtrTS<UtilsMP4::FMetadataParser>& InNextMetadata)
+	static TSharedPtrTS<FMetricEvent> ReportMediaMetadataChanged(const TSharedPtrTS<FMetadataParser>& InNextMetadata)
 	{
 		TSharedPtrTS<FMetricEvent> Evt = MakeSharedTS<FMetricEvent>();
 		Evt->Type = EType::MediaMetadataChanged;
@@ -2095,7 +2095,7 @@ private:
 			// Do NOT reset the active metadata, but the time it became valid!
 			ActiveSince.SetToInvalid();
 		}
-		void AddEntry(const FTimeValue& InValidFrom, const TSharedPtrTS<UtilsMP4::FMetadataParser>& InMetadata, bool bInTriggerInternalRefresh)
+		void AddEntry(const FTimeValue& InValidFrom, const TSharedPtrTS<FMetadataParser>& InMetadata, bool bInTriggerInternalRefresh)
 		{
 			FEntry& e = NextEntries.Emplace_GetRef();
 			e.ValidFrom = InValidFrom.IsValid() ? InValidFrom : FTimeValue::GetZero();
@@ -2117,7 +2117,7 @@ private:
 			ChangedAndUpdate
 		};
 		EResult Handle(const FTimeValue& InAtTime);
-		TSharedPtrTS<UtilsMP4::FMetadataParser> GetActive() const
+		TSharedPtrTS<FMetadataParser> GetActive() const
 		{
 			return ActiveMetadata;
 		}
@@ -2125,11 +2125,11 @@ private:
 		struct FEntry
 		{
 			FTimeValue ValidFrom;
-			TSharedPtrTS<UtilsMP4::FMetadataParser> Metadata;
+			TSharedPtrTS<FMetadataParser> Metadata;
 			bool bTriggerInternalRefresh = false;
 		};
 		TArray<FEntry> NextEntries;
-		TSharedPtrTS<UtilsMP4::FMetadataParser> ActiveMetadata;
+		TSharedPtrTS<FMetadataParser> ActiveMetadata;
 		FTimeValue ActiveSince;
 	};
 

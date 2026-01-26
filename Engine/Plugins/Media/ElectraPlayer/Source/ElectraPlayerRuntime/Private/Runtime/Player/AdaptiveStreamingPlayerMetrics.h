@@ -9,7 +9,7 @@
 #include "Player/AdaptiveStreamingPlayerABR_State.h"
 #include "Player/Playlist.h"
 #include "ElectraHTTPStream.h"
-#include "Utilities/UtilsMP4.h"
+#include "MediaStreamMetadata.h"
 
 namespace Electra
 {
@@ -409,7 +409,7 @@ public:
 	/**
 	 * Called when the media metadata has changed.
 	 */
-	virtual void ReportMediaMetadataChanged(TSharedPtrTS<UtilsMP4::FMetadataParser> Metadata) = 0;
+	virtual void ReportMediaMetadataChanged(TSharedPtrTS<FMetadataParser> Metadata) = 0;
 
 	/**
 	 * Called when an error occurs. Errors always result in termination of playback.

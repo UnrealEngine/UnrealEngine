@@ -71,7 +71,7 @@ namespace Electra
 		void ReportJumpInPlayPosition(const FTimeValue& ToNewTime, const FTimeValue& FromTime, Metrics::ETimeJumpReason TimejumpReason) override {}
 		void ReportPlaybackStopped() override {}
 		void ReportSeekCompleted() override {}
-		void ReportMediaMetadataChanged(TSharedPtrTS<UtilsMP4::FMetadataParser> Metadata) override {}
+		void ReportMediaMetadataChanged(TSharedPtrTS<FMetadataParser> Metadata) override {}
 		void ReportError(const FString& ErrorReason) override {}
 		void ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& LogMessage, int64 PlayerWallclockMilliseconds) override {}
 		void ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats) override {}
@@ -256,7 +256,7 @@ namespace Electra
 							{
 								return a->Bitrate < b->Bitrate;
 							});
-							
+
 							// Set the lowest and highest bitrate with the CMCD handler
 							PlayerSessionServices->GetCMCDHandler()->SetPlayableBitrateRange(EStreamType::Video, StreamInformationVideo.Num() ? StreamInformationVideo[0]->Bitrate : 0, StreamInformationVideo.Num() ? StreamInformationVideo.Last()->Bitrate : 0);
 							break;

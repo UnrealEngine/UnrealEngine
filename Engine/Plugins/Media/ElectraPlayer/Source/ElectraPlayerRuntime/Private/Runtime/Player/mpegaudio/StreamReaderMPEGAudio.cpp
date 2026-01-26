@@ -9,7 +9,6 @@
 #include "PlaylistReaderMPEGAudio.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/TimeUtilities.h"
-#include "Utilities/UtilsMP4.h"
 #include "Utilities/BCP47-Helpers.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -21,6 +20,7 @@
 #include "Player/mpegaudio/OptionKeynamesMPEGAudio.h"
 #include "Player/PlayerSessionServices.h"
 #include "Player/PlayerStreamFilter.h"
+#include "MediaStreamMetadata.h"
 
 
 DECLARE_CYCLE_STAT(TEXT("FStreamReaderMPEGAudio_HandleRequest"), STAT_ElectraPlayer_MPEGAudio_StreamReader, STATGROUP_ElectraPlayer);
@@ -709,7 +709,7 @@ void FStreamReaderMPEGAudio::HandleRequest()
 											Title.MidInline(1, Title.Len()-2);
 										}
 
-										TSharedPtr<UtilsMP4::FMetadataParser, ESPMode::ThreadSafe> mp = MakeShared<UtilsMP4::FMetadataParser, ESPMode::ThreadSafe>();
+										TSharedPtr<FMetadataParser, ESPMode::ThreadSafe> mp = MakeShared<FMetadataParser, ESPMode::ThreadSafe>();
 										mp->AddItem(TEXT("Title"), Title);
 										PlayerSessionServices->SendMessageToPlayer(FPlaylistMetadataUpdateMessage::Create(NextAUPTS, mp, true));
 									}

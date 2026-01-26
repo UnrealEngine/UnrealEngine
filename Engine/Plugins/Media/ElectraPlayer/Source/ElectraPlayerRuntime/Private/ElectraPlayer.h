@@ -159,7 +159,7 @@ public:
 	void ReportJumpInPlayPosition(const FTimeValue& InToNewTime, const FTimeValue& InFromTime, Metrics::ETimeJumpReason InTimejumpReason) override;
 	void ReportPlaybackStopped() override;
 	void ReportSeekCompleted() override;
-	void ReportMediaMetadataChanged(TSharedPtrTS<Electra::UtilsMP4::FMetadataParser> InMetadata) override;
+	void ReportMediaMetadataChanged(TSharedPtrTS<Electra::FMetadataParser> InMetadata) override;
 	void ReportError(const FString& InErrorReason) override;
 	void ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds) override;
 	void ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats) override;
@@ -220,7 +220,7 @@ private:
 	void HandlePlayerEventJumpInPlayPosition(const FTimeValue& InToNewTime, const FTimeValue& InFromTime, Metrics::ETimeJumpReason InTimejumpReason);
 	void HandlePlayerEventPlaybackStopped();
 	void HandlePlayerEventSeekCompleted();
-	void HandlePlayerMediaMetadataChanged(const TSharedPtrTS<Electra::UtilsMP4::FMetadataParser>& InMetadata);
+	void HandlePlayerMediaMetadataChanged(const TSharedPtrTS<Electra::FMetadataParser>& InMetadata);
 	void HandlePlayerEventError(const FString& InErrorReason);
 	void HandlePlayerEventLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds);
 	void HandlePlayerEventDroppedVideoFrame(const Metrics::FFrameStats& InFrameStats);
@@ -449,8 +449,8 @@ private:
 	};
 	struct FPlayerMetricEvent_MediaMetadataChange : public FPlayerMetricEventBase
 	{
-		FPlayerMetricEvent_MediaMetadataChange(const TSharedPtrTS<Electra::UtilsMP4::FMetadataParser>& InMetadata) : FPlayerMetricEventBase(EType::MediaMetadataChanged), NewMetadata(InMetadata) {}
-		TSharedPtrTS<Electra::UtilsMP4::FMetadataParser> NewMetadata;
+		FPlayerMetricEvent_MediaMetadataChange(const TSharedPtrTS<Electra::FMetadataParser>& InMetadata) : FPlayerMetricEventBase(EType::MediaMetadataChanged), NewMetadata(InMetadata) {}
+		TSharedPtrTS<Electra::FMetadataParser> NewMetadata;
 	};
 	struct FPlayerMetricEvent_Error : public FPlayerMetricEventBase
 	{

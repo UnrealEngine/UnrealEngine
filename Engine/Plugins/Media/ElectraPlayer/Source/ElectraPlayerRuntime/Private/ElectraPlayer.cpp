@@ -19,6 +19,7 @@
 #include "MediaMetaDataDecoderOutput.h"
 #include "IElectraMetadataSample.h"
 #include "IMediaMetadataItem.h"
+#include "MediaStreamMetadata.h"
 
 #include "ElectraDecodersPlatformResources.h"
 
@@ -319,20 +320,6 @@ public:
 	}
 
 	IMetaDataDecoderOutputPtr Metadata;
-};
-
-
-class FStreamMetadataItem : public IMediaMetadataItem
-{
-public:
-	FStreamMetadataItem(const TSharedPtr<Electra::IMediaStreamMetadata::IItem, ESPMode::ThreadSafe>& InItem) : Item(InItem.ToSharedRef())
-	{ }
-	virtual ~FStreamMetadataItem() = default;
-	const FString& GetLanguageCode() const override	{ return Item->GetLanguageCode(); }
-	const FString& GetMimeType() const override		{ return Item->GetMimeType(); }
-	const FVariant& GetValue() const override		{ return Item->GetValue(); }
-private:
-	TSharedRef<Electra::IMediaStreamMetadata::IItem, ESPMode::ThreadSafe> Item;
 };
 
 
@@ -2223,26 +2210,14 @@ void FElectraPlayer::HandlePlayerEventSeekCompleted()
 	MediaStateOnSeekFinished();
 }
 
-void FElectraPlayer::HandlePlayerMediaMetadataChanged(const TSharedPtrTS<Electra::UtilsMP4::FMetadataParser>& InMetadata)
+void FElectraPlayer::HandlePlayerMediaMetadataChanged(const TSharedPtrTS<Electra::FMetadataParser>& InMetadata)
 {
 	if (InMetadata.IsValid())
 	{
-		TSharedPtr<TMap<FString, TArray<TSharedPtr<Electra::IMediaStreamMetadata::IItem, ESPMode::ThreadSafe>>>, ESPMode::ThreadSafe> PlayerMeta = InMetadata->GetMediaStreamMetadata();
+		TSharedPtr<TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>, ESPMode::ThreadSafe> PlayerMeta = InMetadata->GetMediaStreamMetadata();
 		if (PlayerMeta.IsValid())
 		{
-			TSharedPtr<TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>, ESPMode::ThreadSafe> NewMeta(new TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>);
-			for(auto& PlayerMetaItem : *PlayerMeta)
-			{
-				TArray<TUniquePtr<IMediaMetadataItem>>& NewItemList = NewMeta->Emplace(PlayerMetaItem.Key);
-				for(auto& PlayerMetaListItem : PlayerMetaItem.Value)
-				{
-					if (PlayerMetaListItem.IsValid())
-					{
-						NewItemList.Emplace(MakeUnique<FStreamMetadataItem>(PlayerMetaListItem));
-					}
-				}
-			}
-			CurrentStreamMetadata = MoveTemp(NewMeta);
+			CurrentStreamMetadata = MoveTemp(PlayerMeta);
 			DeferredMediaEvents.Enqueue(EMediaEvent::MetadataChanged);
 		}
 	}
@@ -3838,7 +3813,7 @@ void FElectraPlayer::ReportSeekCompleted()
 	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::SeekCompleted));
 }
 
-void FElectraPlayer::ReportMediaMetadataChanged(TSharedPtrTS<Electra::UtilsMP4::FMetadataParser> InMetadata)
+void FElectraPlayer::ReportMediaMetadataChanged(TSharedPtrTS<Electra::FMetadataParser> InMetadata)
 {
 	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_MediaMetadataChange>(InMetadata));
 }

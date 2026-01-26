@@ -509,7 +509,7 @@ void FManifestDASH::GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStrea
 		Manifest->GetPeriods()[0]->GetMetaData(OutMetadata, StreamType);
 	}
 }
-void FManifestDASH::UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData)
+void FManifestDASH::UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData)
 {
 	// No-op.
 }

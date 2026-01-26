@@ -13,6 +13,7 @@
 #include "Utilities/StringHelpers.h"
 #include "Utilities/URLParser.h"
 #include "ParameterDictionary.h"
+#include "MediaStreamMetadata.h"
 
 
 namespace Electra
@@ -420,7 +421,7 @@ void FAdaptiveStreamingPlayer::UpdateManifest()
 
 FAdaptiveStreamingPlayer::FMediaMetadataUpdate::EResult FAdaptiveStreamingPlayer::FMediaMetadataUpdate::Handle(const FTimeValue& InAtTime)
 {
-	TSharedPtrTS<UtilsMP4::FMetadataParser> NextMetadata;
+	TSharedPtrTS<FMetadataParser> NextMetadata;
 	FTimeValue NextActiveTime;
 	bool bTriggerInternalRefresh = false;
 	while(NextEntries.Num())

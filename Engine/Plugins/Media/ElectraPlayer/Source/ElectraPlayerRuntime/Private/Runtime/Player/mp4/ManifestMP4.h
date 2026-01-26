@@ -12,8 +12,8 @@
 #include "ElectraPlayerPrivate.h"
 #include "Player/PlayerStreamReader.h"
 #include "Utilities/URLParser.h"
-#include "Utilities/UtilsMP4.h"
 #include "ElectraCDMClient.h"
+#include "MediaStreamMetadata.h"
 
 namespace Electra
 {
@@ -58,7 +58,7 @@ public:
 	void ClearDefaultEndTime() override
 	{ DefaultEndTime.SetToInvalid(); }
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType StreamType) const override;
-	void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) override;
+	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	FTimeValue GetMinBufferTime() const override;
 	FTimeValue GetDesiredLiveLatency() const override
 	{ return FTimeValue(); }
@@ -269,7 +269,7 @@ public:
 		TArray<TSharedPtrTS<FAdaptationSetMP4>>			SubtitleAdaptationSets;
 		FPlayRangeEndInfo								PlayRangeEndInfo;
 		// Metadata from the 'meta' box, if any.
-		TSharedPtrTS<UtilsMP4::FMetadataParser>			MediaMetadata;
+		TSharedPtrTS<FMetadataParser>			MediaMetadata;
 		TSharedPtrTS<ElectraCDM::IMediaCDMClient>		DrmClient;
 	};
 
