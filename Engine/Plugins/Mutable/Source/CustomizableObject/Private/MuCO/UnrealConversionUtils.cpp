@@ -276,10 +276,25 @@ namespace UnrealConversionUtils
 			// InBoneMaps may contain BoneMaps from other sections. Copy the bones belonging to this mesh.
 			FirstBone += InFirstBoneMapIndex;
 			
-			Section.BoneMap.Reserve(BoneCount);
-			for (int32 BoneMapIndex = 0; BoneMapIndex < BoneCount; ++BoneMapIndex, ++FirstBone)
+			if (InBoneMap.IsValidIndex(FirstBone + BoneCount - 1))
 			{
-				Section.BoneMap.Add(InRefSkeleton.FindBoneIndex(InBoneMap[FirstBone]));
+				Section.BoneMap.Reserve(BoneCount);
+				for (int32 BoneMapIndex = 0; BoneMapIndex < BoneCount; ++BoneMapIndex, ++FirstBone)
+				{
+					const int32 BoneIndex = InRefSkeleton.FindBoneIndex(InBoneMap[FirstBone]);
+					if (BoneIndex != INDEX_NONE)
+					{
+						Section.BoneMap.Add(BoneIndex);
+					}
+					else
+					{
+						Section.BoneMap.Add(0);
+					}
+				}
+			}
+			else
+			{
+				Section.BoneMap.Init(0, BoneCount);
 			}
 		}
 	}
