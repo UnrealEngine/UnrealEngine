@@ -2684,6 +2684,12 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 	bLODsShareStaticLighting = (bRenderDataFlags & LODsShareStaticLightingFlag) != 0;
 	bHasNaniteFallbackMesh = (bRenderDataFlags & HasNaniteFallbackMeshFlag) != 0;
 
+#if WITH_EDITORONLY_DATA
+	// store a copy of NaniteSettings.GenerateFallback in FStaticMeshRenderData
+	// to be used in HasNaniteFallbackMesh(...) since we don't have access to the owner's UStaticMesh at that point
+	bForceGenerateNaniteFallbackMesh = Owner->GetNaniteSettings().GenerateFallback == ENaniteGenerateFallback::Enabled;
+#endif
+
 	if (Ar.IsLoading() && Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::TextureStreamingMeshUVChannelData)
 	{
 		float DummyFactor;
@@ -2763,12 +2769,6 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 		ResolveSectionInfo(Owner);
 	}
 #endif // #if WITH_EDITOR
-
-#if WITH_EDITORONLY_DATA
-	// store a copy of NaniteSettings.GenerateFallback in FStaticMeshRenderData
-	// to be used in HasNaniteFallbackMesh(...) since we don't have access to the owner's UStaticMesh at that point
-	bForceGenerateNaniteFallbackMesh = Owner->GetNaniteSettings().GenerateFallback == ENaniteGenerateFallback::Enabled;
-#endif
 
 	checkf(FApp::CanEverRender() || !FPlatformProperties::RequiresCookedData(), TEXT("RenderData should not initialize resources in headless cooked runs"));
 
