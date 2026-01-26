@@ -266,7 +266,7 @@ void HairTransmittanceCS(
 	const float2 ScreenUV = DownsampledScreenCoordToScreenUV(DownsampledScreenCoord);
 
 #if FAST_CLEAR
-	uint TileBitmask = MegaLightsTileBitmask[ScreenCoord / TILE_SIZE + View.ViewRectMinAndSize.xy / TILE_SIZE];
+	uint TileBitmask = MegaLightsTileBitmask[ScreenCoord / TILE_SIZE];
 	if (TileBitmask == 0)
 	{
 		return;
