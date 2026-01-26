@@ -86,8 +86,8 @@ void URigVMPin::PostLoad()
 			DefaultValueObject = SoftObjectPath.ResolveObject();
 			if (!SoftObjectPath.IsNull())
 			{
-				// Make sure we have resolve the object reference (validate the edgraph pin assumption above)
-				ensureAlways(DefaultValueObject != nullptr);
+				// Log if we couldnt resolve the object reference - this is usually fine as it means the reference didnt exist anyways
+				UE_CLOG(DefaultValueObject == nullptr, LogRigVMDeveloper, Display, TEXT("Could not resolve legacy text pin reference to '%s'"), *SoftObjectPath.ToString());
 			}
 			DefaultValue.Empty();
 		}
