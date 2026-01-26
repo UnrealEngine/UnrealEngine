@@ -149,12 +149,7 @@ bool SScrollBarTrack::IsNeeded() const
 {
 	// We use a small epsilon here to avoid the scroll bar showing up when all of the content is already in view, due to
 	// floating point precision when the scroll bar state is set
-	return ThumbSizeFraction < (1.0f - KINDA_SMALL_NUMBER) || GetIsAlwaysVisible();
-}
-
-bool SScrollBarTrack::GetIsAlwaysVisible() const
-{
-	return bIsAlwaysVisible;
+	return ThumbSizeFraction < (1.0f - KINDA_SMALL_NUMBER) || bIsAlwaysVisible;
 }
 
 float SScrollBarTrack::DistanceFromTop() const

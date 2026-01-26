@@ -212,6 +212,7 @@ protected:
 	float DragGrabOffset;
 	EOrientation Orientation;
 	bool bAlwaysShowScrollbar;
+	bool bAlwaysShowScrollbarTrack;
 	EFocusCause DragFocusCause;
 	bool bHideWhenNotInUse;
 	EVisibility ScrollbarDisabledVisibility = EVisibility::Collapsed;

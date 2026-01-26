@@ -105,7 +105,7 @@ void SScrollBar::Construct(const FArguments& InArgs)
 	SetEnabled(TAttribute<bool>( Track.ToSharedRef(), &SScrollBarTrack::IsNeeded ));
 	SetVisibility(TAttribute<EVisibility>(SharedThis(this), &SScrollBar::ShouldBeVisible));
 	SetScrollBarAlwaysVisible(InArgs._AlwaysShowScrollbar);
-	SetScrollBarTrackAlwaysVisible(InArgs._AlwaysShowScrollbarTrack);
+	bAlwaysShowScrollbarTrack = InArgs._AlwaysShowScrollbarTrack;
 }
 
 void SScrollBar::SetOnUserScrolled( const FOnUserScrolled& InHandler )
@@ -269,7 +269,7 @@ FSlateColor SScrollBar::GetTrackOpacity() const
 	{
 		return FLinearColor(1,1,1,1);
 	}
-	else if ((Track->GetIsAlwaysVisible()  && Track->GetThumbSizeFraction() > KINDA_SMALL_NUMBER) || AlwaysShowScrollbar())
+	else if ((bAlwaysShowScrollbarTrack  && Track->GetThumbSizeFraction() > KINDA_SMALL_NUMBER) || AlwaysShowScrollbar())
 	{
 		return FLinearColor(1, 1, 1, 0.5f);
 	}
@@ -436,11 +436,13 @@ void SScrollBar::SetThickness(TAttribute<FVector2D> InThickness)
 void SScrollBar::SetScrollBarAlwaysVisible(bool InAlwaysVisible)
 {
 	bAlwaysShowScrollbar = InAlwaysVisible;
+
+	Track->SetIsAlwaysVisible(InAlwaysVisible);
 }
 
 void SScrollBar::SetScrollBarTrackAlwaysVisible(bool InAlwaysVisible)
 {
-	Track->SetIsAlwaysVisible(InAlwaysVisible);
+	bAlwaysShowScrollbarTrack = InAlwaysVisible;
 }
 
 void SScrollBar::SetScrollbarDisabledVisibility(EVisibility InVisibility)
