@@ -443,6 +443,9 @@ private:
 	/** Whether to show the filter option to allow filtering of debug draw elements in the viewport. */
 	bool bShowDebugVisualizationOptions;
 
+	/** Wether children can remain selected while their parent is collapsed in the tree */
+	bool bAllowInvisibleItemSelection = false;
+
 	/** Extenders for menus */
 	TSharedPtr<FExtender> Extenders;
 

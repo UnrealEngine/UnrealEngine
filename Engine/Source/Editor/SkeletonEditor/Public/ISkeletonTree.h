@@ -52,6 +52,7 @@ struct FSkeletonTreeArgs
 		, bAllowMeshOperations(true)
 		, bAllowSkeletonOperations(true)
 		, bHideBonesByDefault(false)
+		, bAllowInvisibleItemSelection(false)
 	{}
 
 	/** Delegate called by the tree when a socket is selected */
@@ -92,6 +93,9 @@ struct FSkeletonTreeArgs
 
 	/** Whether to hide bones by default */
 	bool bHideBonesByDefault;
+
+	/** Wether children can remain selected while their parent is collapsed in the tree */
+	bool bAllowInvisibleItemSelection;
 };
 
 /** Interface used to deal with skeleton editing UI */

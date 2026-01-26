@@ -171,6 +171,7 @@ void SSkeletonTree::Construct(const FArguments& InArgs, const TSharedRef<FEditab
 	bAllowMeshOperations = InSkeletonTreeArgs.bAllowMeshOperations;
 	bAllowSkeletonOperations = InSkeletonTreeArgs.bAllowSkeletonOperations;
 	bShowDebugVisualizationOptions = InSkeletonTreeArgs.bShowDebugVisualizationOptions;
+	bAllowInvisibleItemSelection = InSkeletonTreeArgs.bAllowInvisibleItemSelection;
 	Extenders = InSkeletonTreeArgs.Extenders;
 	OnGetFilterText = InSkeletonTreeArgs.OnGetFilterText;
 	Builder = InSkeletonTreeArgs.Builder;
@@ -679,6 +680,7 @@ void SSkeletonTree::CreateTreeColumns()
 		.OnMouseButtonDoubleClick(this, &SSkeletonTree::OnTreeDoubleClick)
 		.OnSetExpansionRecursive(this, &SSkeletonTree::SetTreeItemExpansionRecursive)
 		.HighlightParentNodesForSelection(true)
+		.AllowInvisibleItemSelection(bAllowInvisibleItemSelection)
 		.HeaderRow
 		(
 			TreeHeaderRow
