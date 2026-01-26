@@ -27,9 +27,7 @@ FJsonSchemaMemberPath& FJsonSchemaMemberPath::operator=(const FJsonSchemaMemberP
 	if (this != &Other)
 	{
 		Reset();
-		
-		FJsonSchemaMemberPath& InMemberPathMutable = *const_cast<FJsonSchemaMemberPath*>(&Other); 
-		Append(*InMemberPathMutable);
+		Append(Other.ToView());
 	}
 	
 	return *this;
@@ -95,6 +93,5 @@ bool FJsonSchemaMemberPath::PopSubmember(FStringView SubmemberString)
 
 FText FJsonSchemaMemberPath::ToText() const
 {
-	FJsonSchemaMemberPath& ThisMutable = *const_cast<FJsonSchemaMemberPath*>(this); 
-	return FText::FromString(*ThisMutable);
+	return FText::FromString(FString(ToView()));
 }

@@ -55,9 +55,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 namespace
 {
 	// Gets last member of the member path.
-	FString Last(FJsonSchemaMemberPath& MemberPath)
+	FString Last(const FJsonSchemaMemberPath& MemberPath)
 	{
-		const FString MemberPathString = MemberPath.ToString();
+		const FString MemberPathString(MemberPath.ToView());
 	
 		if (int32 Index = INDEX_NONE;
 			MemberPathString.FindLastChar(FJsonSchemaMemberPath::Delimiter[0], Index))
