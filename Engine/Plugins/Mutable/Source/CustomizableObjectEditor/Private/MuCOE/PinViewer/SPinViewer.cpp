@@ -315,20 +315,14 @@ void SPinViewer::OnFilterTextChanged(const FText& SearchText)
 
 FReply SPinViewer::OnShowAllPressed() const
 {
-	FScopedTransaction Transaction(LOCTEXT("ShowAllPinsTransaction", "Show All Pins"));
-	Node->Modify();
 	Node->SetPinHidden(Node->GetAllNonOrphanPins(), false);
-
 	return FReply::Handled();
 }
 
 
 FReply SPinViewer::OnHideAllPressed() const
 {
-	FScopedTransaction Transaction(LOCTEXT("HideAllPinsTransaction", "Hide All Pins"));
-	Node->Modify();
 	Node->SetPinHidden(Node->GetAllNonOrphanPins(), true);
-
 	return FReply::Handled();
 }
 

@@ -660,16 +660,24 @@ int32 UCustomizableObjectNode::GetLOD() const
 }
 
 
-void UCustomizableObjectNode::SetPinHidden(UEdGraphPin& Pin, bool bHidden)
+void UCustomizableObjectNode::SetPinHidden(UEdGraphPin& InPin, bool bHidden)
 {
-	Pin.SafeSetHidden(bHidden && CanPinBeHidden(Pin));
+	const FText TransactionName = bHidden ? (LOCTEXT("HidePinTransaction", "Hide Pin")) : LOCTEXT("ShowPinTransaction", "Show Pin");
+	FScopedTransaction Transaction(TransactionName);
+	Modify();
+	
+	InPin.SafeSetHidden(bHidden && CanPinBeHidden(InPin));
 	GetGraph()->NotifyGraphChanged();
 }
 
 
-void UCustomizableObjectNode::SetPinHidden(const TArray<UEdGraphPin*>& PinsToHide, bool bHidden)
+void UCustomizableObjectNode::SetPinHidden(const TArray<UEdGraphPin*>& InPins, bool bHidden)
 {
-	for (UEdGraphPin* Pin : PinsToHide)
+	const FText TransactionName = bHidden ? (LOCTEXT("HideAllPinsTransaction", "Hide All Pins")) : LOCTEXT("ShowAllPinsTransaction", "Show All Pins");
+	FScopedTransaction Transaction(TransactionName);
+	Modify();
+	
+	for (UEdGraphPin* Pin : InPins)
 	{
 		Pin->SafeSetHidden(bHidden && CanPinBeHidden(*Pin));
 	}

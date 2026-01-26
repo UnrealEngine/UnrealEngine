@@ -177,8 +177,6 @@ void SPinViewerListRow::SetAdditionalWidgetVisibility(const EVisibility InVisibi
 
 void SPinViewerListRow::OnPinVisibilityCheckStateChanged(ECheckBoxState NewRadioState)
 {
-	FScopedTransaction Transaction(LOCTEXT("ChangedPinVisibilityTransaction", "Changed Pin Visibility"));
-	PinViewer->Node->Modify();
 	PinViewer->Node->SetPinHidden(*PinReference.Get(), NewRadioState == ECheckBoxState::Unchecked);
 }
 

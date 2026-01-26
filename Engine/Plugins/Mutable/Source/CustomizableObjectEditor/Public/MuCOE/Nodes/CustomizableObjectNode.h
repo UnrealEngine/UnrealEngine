@@ -265,7 +265,7 @@ public:
 	UE_API int32 GetLOD() const;
 	
 	/** Set a pin to be hidden or not. */
-	UE_API void SetPinHidden(UEdGraphPin& Pin, bool bHidden);
+	UE_API void SetPinHidden(UEdGraphPin& InPin, bool bHidden);
 
 	/** Set an array of pins to be hidden or not. 
 	 *
