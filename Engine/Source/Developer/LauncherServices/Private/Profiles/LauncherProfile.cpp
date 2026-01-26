@@ -16,13 +16,13 @@ const TCHAR* FLauncherProfileBuildCookRun::TypeName = TEXT("BuildCookRun");
 
 ILauncherProfileUATCommandRef FLauncherProfile::CreateUATCommandInternal(const TCHAR* InternalName, const TCHAR* UserTypeName)
 {
-	ILauncherProfileUATCommandRef UATCommand = MakeShared<FLauncherProfileUATCommand>(InternalName, UserTypeName);
+	ILauncherProfileUATCommandRef UATCommand = MakeShared<FLauncherProfileUATCommand>(this, InternalName, UserTypeName);
 	return UATCommand;
 }
 
 ILauncherProfileAutomatedTestRef FLauncherProfile::CreateAutomatedTestInternal(const TCHAR* InternalName, const TCHAR* UserTypeName)
 {
-	ILauncherProfileAutomatedTestRef AutomatedTest = MakeShared<FLauncherProfileAutomatedTest>(InternalName, UserTypeName);
+	ILauncherProfileAutomatedTestRef AutomatedTest = MakeShared<FLauncherProfileAutomatedTest>(this, InternalName, UserTypeName);
 	return AutomatedTest;
 }
 

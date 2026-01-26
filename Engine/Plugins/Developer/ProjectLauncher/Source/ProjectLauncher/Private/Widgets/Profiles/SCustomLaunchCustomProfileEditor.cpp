@@ -1223,7 +1223,11 @@ void SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenu( FMenuBuilder& Menu
 		FText::GetEmpty(),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateLambda( [UATCommand]() { UATCommand->SetEnabled( !UATCommand->IsEnabled() ); } ),
+			FExecuteAction::CreateLambda( [this, UATCommand]()
+			{
+				UATCommand->SetEnabled( !UATCommand->IsEnabled() ); 
+				TreeBuilder->OnPropertyChanged();
+			}),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateLambda( [UATCommand]() { return UATCommand->IsEnabled(); } )
 		),

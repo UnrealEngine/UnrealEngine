@@ -2511,16 +2511,16 @@ protected:
 		FValidationData& ValidationData = UATCommandValidation.FindChecked(BuildCookRun.ToSharedPtr());
 		ValidationData.Reset();
 
-		// don't verify if this build command is disabled - it won't affect the build
-		if (!BuildCookRun->IsEnabled())
-		{
-			return;
-		}
-
 		// temp. fix : merge in the global validation errors so legacy PL can display them
 		if (BuildCookRun == FirstBuildCookRun)
 		{
 			ValidationData.Errors = ProfileValidation.Errors;
+		}
+
+		// don't verify if this build command is disabled - it won't affect the build
+		if (!BuildCookRun->IsEnabled())
+		{
+			return;
 		}
 
 		// Build: a build configuration must be selected
@@ -3068,5 +3068,8 @@ private:
 	typedef TMap<FString, int32> FPlatformToBuildsMap;
 	static TMap<FString, FPlatformToBuildsMap> PerProjectBuilds;
 
-	friend class FLauncherProfileBuildCookRun; // for legacy serialize
+	// friendship so UAT command specializations can access Validate()
+	friend class FLauncherProfileBuildCookRun; // (also for legacy serialize)
+	friend class FLauncherProfileAutomatedTest;
+	friend class FLauncherProfileUATCommand;
 };

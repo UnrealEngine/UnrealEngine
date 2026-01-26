@@ -1789,6 +1789,10 @@ public:
 	virtual void SetUATCommand( const TCHAR* InUATCommand ) override
 	{
 		UATCommand = InUATCommand;
+		if (Profile)
+		{
+			Profile->Validate();
+		}
 	}
 
 	virtual const FString& GetUATCommand() const override
@@ -1799,6 +1803,10 @@ public:
 	virtual void SetAdditionalUATCommandLine( const TCHAR* InAdditionalCommandLine ) override
 	{
 		UATCommandLine = InAdditionalCommandLine;
+		if (Profile)
+		{
+			Profile->Validate();
+		}
 	}
 	virtual const FString& GetAdditionalUATCommandLine() const override
 	{
@@ -1808,7 +1816,10 @@ public:
 	virtual void SetEnabled( bool bInEnabled ) override
 	{
 		bEnabled = bInEnabled;
-		Validate();
+		if (Profile)
+		{
+			Profile->Validate();
+		}
 	}
 	virtual bool IsEnabled() const override
 	{
@@ -1818,6 +1829,10 @@ public:
 	virtual void SetOrder( int32 InOrder ) override
 	{
 		Order = InOrder;
+		if (Profile)
+		{
+			Profile->Validate();
+		}
 	}
 	virtual int32 GetOrder() const override
 	{
@@ -1832,6 +1847,10 @@ public:
 	virtual void SetUserTypeName(const FString& NewUserTypeName) override
 	{
 		UserTypeName = NewUserTypeName;
+		if (Profile)
+		{
+			Profile->Validate();
+		}
 	}
 
 	virtual FString GetUserTypeName() const override
