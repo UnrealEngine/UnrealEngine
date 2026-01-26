@@ -3,6 +3,7 @@
 #include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 
 #include "Materials/MaterialParameters.h"
+#include "Materials/MaterialInterface.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/CustomizableObjectGraph.h"
