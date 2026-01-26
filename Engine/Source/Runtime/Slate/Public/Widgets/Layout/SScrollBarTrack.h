@@ -104,6 +104,8 @@ public:
 
 	SLATE_API bool IsNeeded() const;
 
+	SLATE_API bool GetIsAlwaysVisible() const;
+
 	SLATE_API float DistanceFromTop() const;
 
 	SLATE_API float DistanceFromBottom() const;
