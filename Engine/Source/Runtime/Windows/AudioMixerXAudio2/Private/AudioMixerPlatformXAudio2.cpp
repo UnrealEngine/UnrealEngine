@@ -71,14 +71,6 @@ static XAUDIO2_PROCESSOR GetXAudio2ProcessorsToUse()
 	return ProcessorsToUse;
 }
 
-#if USE_REDIST_LIB 
-const FString& GetDllName(FName Current = NAME_None) 
-{
-	static const FString XAudio2_9Redist = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Windows/XAudio2_9/x64/xaudio2_9redist.dll");
-	return XAudio2_9Redist;
-}
-#endif //#if USE_REDIST_LIB 
-
 /*
 	Whether or not to enable xaudio2 debugging mode
 	To see the debug output, you need to view ETW logs for this application:
@@ -131,8 +123,7 @@ namespace Audio
 	};
 
 	FMixerPlatformXAudio2::FMixerPlatformXAudio2()
-		: XAudio2Dll(nullptr)
-		, XAudio2System(nullptr)
+		: XAudio2System(nullptr)
 		, OutputAudioStreamMasteringVoice(nullptr)
 		, OutputAudioStreamSourceVoice(nullptr)
 		, TimeSinceNullDeviceWasLastChecked(0.0f)		
@@ -470,26 +461,6 @@ namespace Audio
 			return false;
 		}
 
-#if USE_REDIST_LIB
-		// Work around the fact the x64 version of XAudio2_7.dll does not properly ref count
-		// by forcing it to be always loaded
-
-		// Load the xaudio2 library and keep a handle so we can free it on teardown
-		// Note: windows internally ref-counts the library per call to load library so 
-		// when we call FreeLibrary, it will only free it once the refcount is zero
-		// Also, FPlatformProcess::GetDllHandle should not be used, as it will not increase ref count further if the library is already loaded.
-		// FPaths::ConvertRelativePathToFull is used for parity with how GetDllHandle calls LoadLibrary.
-		XAudio2Dll = LoadLibrary(*FPaths::ConvertRelativePathToFull(GetDllName()));
-
-		// returning null means we failed to load XAudio2, which means everything will fail
-		if (XAudio2Dll == nullptr)
-		{
-			UE_LOG(LogInit, Warning, TEXT("Failed to load XAudio2 dll"));
-			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("Audio", "XAudio2Missing", "XAudio2.7 is not installed. Make sure you have XAudio 2.7 installed. XAudio 2.7 is available in the DirectX End-User Runtime (June 2010)."));
-			return false;
-		}
-#endif // #if PLATFORM_WINDOWS
-
 		const uint32 Flags = GetCreateFlags();
 		if (!XAudio2System && FAILED(XAudio2Create(&XAudio2System, Flags, GetXAudio2ProcessorsToUse())))
 		{
@@ -537,17 +508,6 @@ namespace Audio
 		}
 		SAFE_RELEASE(XAudio2System);
 
-#if PLATFORM_WINDOWS
-		if (XAudio2Dll != nullptr && IsEngineExitRequested())
-		{
-			if (!FreeLibrary(XAudio2Dll))
-			{
-				UE_LOG(LogAudio, Warning, TEXT("Failed to free XAudio2 Dll"));
-			}
-
-			XAudio2Dll = nullptr;
-		}
-#endif
 		bIsInitialized = false;
 
 		return true;

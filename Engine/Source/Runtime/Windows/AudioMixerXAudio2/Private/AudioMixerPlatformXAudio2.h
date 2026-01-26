@@ -4,27 +4,7 @@
 
 #include "AudioMixer.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
-
-// Notes on how the headers and libs are used in UE XAudio2 implementation:
-//   Intel Windows:
-//     Use the MS XAudio2.9 redist header/library/DLL to guarantee 2.9 on any Windows version
-//   Arm64 Windows:
-//     Must use the system XAudio2_9.dll. We could use the Win10 SDK's verison of xaudio2.h, however
-//     UE includes a copy of the DirectX SDK headers, which will interfere with finding the SDK version.
-//     The redist header is usable, however, even tho we are not using the redist libraries. We do not 
-//     need to manually load the DLL because linking with the SDK arm64 .lib, without a DELAYLOAD, 
-//     will make the OS automatically load the DLL correctly.
-//   Consoles:
-//     Similar to the Arm64 above, except the copy of DirectX SDK headers are not used, so consoles
-//     can use the xaudio2.h from the SDK
-#define USE_REDIST_HEADER PLATFORM_WINDOWS
-#define USE_REDIST_LIB PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
-
-#if USE_REDIST_HEADER
-#include <xaudio2redist.h>
-#else
 #include <xaudio2.h>
-#endif
 #include "Windows/HideWindowsPlatformTypes.h"
 
 #include "Async/Future.h"
@@ -166,10 +146,7 @@ namespace Audio
 		 *  FAudioPlatformDeviceInfo rather than looking it up via the requested device Id.
 		 */
 		bool InitDeviceSwapContextInternal(const FString& InRequestedDeviceID, const TCHAR* InReason, const TOptional<FAudioPlatformDeviceInfo>& InDeviceInfo);
-		
-		// Handle to XAudio2DLL
-		HMODULE XAudio2Dll;
-		
+
 		// Bool indicating that the default audio device changed
 		// And that we need to restart the audio device.
 		UE_DEPRECATED(5.6, "bDeviceChanged has been deprecated.")

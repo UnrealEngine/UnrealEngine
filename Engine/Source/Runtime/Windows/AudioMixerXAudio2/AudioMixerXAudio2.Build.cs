@@ -9,8 +9,8 @@ public class AudioMixerXAudio2 : ModuleRules
 		PrivateIncludePathModuleNames.Add("TargetPlatform");
 
 		if (Target.bCompileAgainstEngine)
-        {
-            PrivateDependencyModuleNames.AddRange(
+		{
+			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Engine",
@@ -23,22 +23,21 @@ public class AudioMixerXAudio2 : ModuleRules
 			"Vorbis",
 			"VorbisFile"
 			);
-        }
-        PrivateDependencyModuleNames.AddRange(
+		}
+		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 					"Core",
 					"CoreUObject",
 					"AudioMixer",
 					"AudioMixerCore"
-                }
+				}
 		);
 
 		PrecompileForTargets = PrecompileTargetsType.None;
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target,
-			"DX11Audio",
 			"XAudio2_9"
-        );
+		);
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

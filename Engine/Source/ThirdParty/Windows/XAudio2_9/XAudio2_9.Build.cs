@@ -7,23 +7,14 @@ public class XAudio2_9 : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		string XAudio2_9Dir = Target.UEThirdPartySourceDirectory + "Windows/XAudio2_9";
-
-		PublicSystemIncludePaths.Add(XAudio2_9Dir + "/Include");
-
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			if (!Target.Architecture.bIsX64)
+			PublicSystemLibraries.Add("xaudio2.lib");
+			if (Target.Architecture.bIsX64)
 			{
-				PublicSystemLibraries.Add("xaudio2.lib");
-			}
-			else
-			{
-				PublicDelayLoadDLLs.Add("XAudio2_9redist.dll");
-				PublicAdditionalLibraries.Add(XAudio2_9Dir + "/Lib/x64/xaudio2_9redist.lib");
+				// TODO: Wait for EOS to catch up to fully remove redist.
 				RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/Windows/XAudio2_9/x64/xaudio2_9redist.dll");
 			}
-			//RuntimeDependencies.Add("$(TargetOutputDir)/XAudio2_9redist.pdb", XAudio2_9Dir + "/Lib/x64/XAudio2_9redist.pdb", StagedFileType.DebugNonUFS);
 		}
 	}
 }

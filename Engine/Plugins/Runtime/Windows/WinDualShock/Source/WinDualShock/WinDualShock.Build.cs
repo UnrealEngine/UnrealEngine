@@ -40,7 +40,6 @@ namespace UnrealBuildTool.Rules
 
 					AddEngineThirdPartyPrivateStaticDependencies(Target,
 						"LibScePad",
-						"DX11Audio",
 						"XAudio2_9"
 					);
 					string[] Includes = new string[2];
