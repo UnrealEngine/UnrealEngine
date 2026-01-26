@@ -139,7 +139,8 @@ void FCustomizableObjectInstanceEditor::RegisterTabSpawners(const TSharedRef<cla
 		.SetGroup(MenuStructure.GetToolsCategory());
 
 	InTabManager->RegisterTabSpawner(TextureAnalyzerTabId, FOnSpawnTab::CreateSP(this, &FCustomizableObjectInstanceEditor::SpawnTab_TextureAnalyzer))
-		.SetDisplayName(LOCTEXT("InstanceTextureAnalyzer", "Texture Analyzer"));
+		.SetDisplayName(LOCTEXT("InstanceTextureAnalyzer", "Texture Analyzer"))
+		.SetGroup(MenuStructure.GetToolsCategory());
 }
 
 void FCustomizableObjectInstanceEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
