@@ -607,7 +607,9 @@ EDataValidationResult USceneComponent::IsDataValid(FDataValidationContext& Conte
 	{
 		for (USceneComponent* ChildSceneComponent : GetAttachChildren())
 		{
-			if (ChildSceneComponent && !ChildSceneComponent->IsEditorOnly())
+			if (	ChildSceneComponent 
+				&& !ChildSceneComponent->IsEditorOnly() 
+				&& !(ChildSceneComponent->GetOwner() && ChildSceneComponent->GetOwner()->IsEditorOnly()))
 			{
 				Context.AddError(FText::Format(LOCTEXT("SceneComponent_AttachmentEditorOnlyMismatch",
 					"Component {0} is editor-only but it has an attached child {1} that is not"),
