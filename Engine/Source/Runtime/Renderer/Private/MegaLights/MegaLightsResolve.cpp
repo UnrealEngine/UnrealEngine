@@ -171,6 +171,13 @@ class FShadeLightSamplesCS : public FGlobalShader
 			return EShaderPermutationPrecacheRequest::NotUsed;
 		}
 
+		const FIntPoint DownsampleFactor(PermutationVector.Get<FDownsampleFactorX>(), PermutationVector.Get<FDownsampleFactorY>());
+		const FIntPoint CurrentDownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType, Parameters.Platform);
+		if (DownsampleFactor != CurrentDownsampleFactor)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
 		if (PermutationVector.Get<FDebugMode>())
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
@@ -309,6 +316,15 @@ class FVolumeShadeLightSamplesCS : public FGlobalShader
 			PermutationVector.Set<FDownsampleFactor>(1);
 		}
 
+		if (PermutationVector.Get<FTranslucencyLightingVolume>())
+		{
+			PermutationVector.Set<FLightSoftFading>(false);
+		}
+		else
+		{
+			PermutationVector.Set<FIndirectVoxelDispatch>(false);
+		}
+
 		return PermutationVector;
 	}
 
@@ -343,6 +359,28 @@ class FVolumeShadeLightSamplesCS : public FGlobalShader
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		const bool bTranslucencyLightingVolume = PermutationVector.Get<FTranslucencyLightingVolume>();
+		const bool bUnifiedVolume = PermutationVector.Get<FResampleVolume>();
+
+		const int32 DownsampleFactor = PermutationVector.Get<FDownsampleFactor>();
+		const int32 CurrentDownsampleFactor = bTranslucencyLightingVolume ?
+			MegaLightsTranslucencyVolume::GetDownsampleFactor(Parameters.Platform, bUnifiedVolume) :
+			MegaLightsVolume::GetDownsampleFactor(Parameters.Platform);
+		if (DownsampleFactor != CurrentDownsampleFactor)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+		
+		const int32 NumSamplesPerVoxel1D = PermutationVector.Get<FNumSamplesPerVoxel1d>();
+		const FIntVector CurrentNumSamplesPerVoxel = bTranslucencyLightingVolume ?
+			MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d(bUnifiedVolume) :
+			MegaLightsVolume::GetNumSamplesPerVoxel3d();
+		if (NumSamplesPerVoxel1D != CurrentNumSamplesPerVoxel.X * CurrentNumSamplesPerVoxel.Y * CurrentNumSamplesPerVoxel.Z)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
 
 		if (PermutationVector.Get<FDebugMode>())
 		{
@@ -776,6 +814,7 @@ FMegaLightsVolume FMegaLightsViewContext::ShadeVolumeLightSamples(uint32 Shading
 		PermutationVector.Set<FVolumeShadeLightSamplesCS::FUseLightFunctionAtlas>(bUseLightFunctionAtlas && MegaLightsVolume::UsesLightFunction());
 		PermutationVector.Set<FVolumeShadeLightSamplesCS::FDebugMode>(bVolumeDebug);
 		PermutationVector.Set<FVolumeShadeLightSamplesCS::FReferenceMode>(bReferenceMode);
+		PermutationVector.Set<FVolumeShadeLightSamplesCS::FIndirectVoxelDispatch>(false);
 		auto ComputeShader = View.ShaderMap->GetShader<FVolumeShadeLightSamplesCS>(PermutationVector);
 
 		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumetricFogParamaters.ViewGridSizeInt, FVolumeShadeLightSamplesCS::GetGroupSize());

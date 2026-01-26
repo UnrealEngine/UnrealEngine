@@ -188,6 +188,7 @@ namespace MegaLights
 	EMegaLightsDebugTarget GetVisualizeLightComplexityTarget(const FViewInfo& View);
 	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType);
 
+	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType, EShaderPlatform ShaderPlatform);
 	FIntPoint GetNumSamplesPerPixel2d(EMegaLightsInput InputType);
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d);
 	FIntVector GetNumSamplesPerVoxel3d(int32 NumSamplesPerVoxel1d);
@@ -238,12 +239,16 @@ namespace MegaLights
 
 namespace MegaLightsVolume
 {
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform);
+	FIntVector GetNumSamplesPerVoxel3d();
 	int32 GetDebugMode();
 	bool UsesLightFunction();
 };
 
 namespace MegaLightsTranslucencyVolume
 {
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume);
+	FIntVector GetNumSamplesPerVoxel3d(bool bUnifiedVolume);
 	int32 GetDebugMode();
 	bool UsesLightFunction();
 };

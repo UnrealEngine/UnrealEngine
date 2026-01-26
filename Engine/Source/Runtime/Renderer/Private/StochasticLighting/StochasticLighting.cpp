@@ -168,11 +168,14 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 			if (PermutationVector.Get<FMaterialSource>() == StochasticLighting::EMaterialSource::HairStrands)
 			{
 				PermutationVector.Set<FTileClassifyLumen>(false);
+				PermutationVector.Set<FTileClassifyMegaLights>(true);
+				PermutationVector.Set<FReprojectMegaLights>(true);
 			}
 			else
 			{
 				PermutationVector.Set<FCopyDepthAndNormal>(false);
 				PermutationVector.Set<FStochasticSampleOffset>(StochasticLighting::EStochasticSampleOffset::None);
+				PermutationVector.Set<FTileClassifyLumen>(true);
 				PermutationVector.Set<FTileClassifyMegaLights>(false);
 				PermutationVector.Set<FReprojectLumen>(false);
 			}

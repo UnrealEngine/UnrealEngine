@@ -233,6 +233,15 @@ class FDenoiserTemporalCS : public FGlobalShader
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		const FIntPoint DownsampleFactor(PermutationVector.Get<FDownsampleFactorX>(), PermutationVector.Get<FDownsampleFactorY>());
+		const FIntPoint GBufferDownsampleFactor = MegaLights::GetDownsampleFactorXY(EMegaLightsInput::GBuffer, Parameters.Platform);
+		const FIntPoint HairStrandsDownsampleFactor = MegaLights::GetDownsampleFactorXY(EMegaLightsInput::HairStrands, Parameters.Platform);
+		if (DownsampleFactor != GBufferDownsampleFactor && DownsampleFactor != HairStrandsDownsampleFactor)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
 		if (PermutationVector.Get<FDebugMode>())
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;

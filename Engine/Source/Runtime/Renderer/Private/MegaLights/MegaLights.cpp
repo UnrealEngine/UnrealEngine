@@ -1012,8 +1012,13 @@ namespace MegaLightsVolume
 
 namespace MegaLightsTranslucencyVolume
 {
-	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform)
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume)
 	{
+		if (bUnifiedVolume)
+		{
+			return MegaLightsVolume::GetDownsampleFactor(ShaderPlatform);
+		}
+
 		uint32 DownsampleFactor = FMath::Clamp(CVarMegaLightsTranslucencyVolumeDownsampleFactor.GetValueOnAnyThread(), 1, 2);
 		
 		const bool bReferenceMode = MegaLights::GetReferenceShadingPassCount(ShaderPlatform) > 1u;
@@ -1025,8 +1030,13 @@ namespace MegaLightsTranslucencyVolume
 		return DownsampleFactor;
 	}
 
-	FIntVector GetNumSamplesPerVoxel3d()
+	FIntVector GetNumSamplesPerVoxel3d(bool bUnifiedVolume)
 	{
+		if (bUnifiedVolume)
+		{
+			return MegaLightsVolume::GetNumSamplesPerVoxel3d();
+		}
+
 		return MegaLights::GetNumSamplesPerVoxel3d(CVarMegaLightsTranslucencyVolumeNumSamplesPerVoxel.GetValueOnAnyThread());
 	}
 
@@ -1357,7 +1367,7 @@ void FMegaLightsViewContext::SetupStageOne(
 
 	NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
 	NumSamplesPerVoxel3d = MegaLightsVolume::GetNumSamplesPerVoxel3d();
-	NumSamplesPerTranslucencyVoxel3d = bUnifiedVolume ? NumSamplesPerVoxel3d : MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d();
+	NumSamplesPerTranslucencyVoxel3d = MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d(bUnifiedVolume);
 
 	DownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType, View.GetShaderPlatform());
 		const FIntPoint DownsampledViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
@@ -1429,7 +1439,7 @@ void FMegaLightsViewContext::SetupStageOne(
 			FMath::DivideAndRoundUp(VolumeViewSize.Z, VolumeVisibleLightHashTileSize.Z));
 	VolumeVisibleLightHashBufferSize = VolumeVisibleLightHashSizeInTiles.X * VolumeVisibleLightHashSizeInTiles.Y * VolumeVisibleLightHashSizeInTiles.Z * MegaLights::VisibleLightHashSize;
 
-	TranslucencyVolumeDownsampleFactor = bUnifiedVolume ? VolumeDownsampleFactor : MegaLightsTranslucencyVolume::GetDownsampleFactor(View.GetShaderPlatform());
+	TranslucencyVolumeDownsampleFactor = MegaLightsTranslucencyVolume::GetDownsampleFactor(View.GetShaderPlatform(), bUnifiedVolume);
 	TranslucencyVolumeBufferSize = FIntVector(GetTranslucencyLightingVolumeDim());
 	TranslucencyVolumeDownsampledBufferSize = bUnifiedVolume ? VolumeDownsampledBufferSize : FIntVector::DivideAndRoundUp(TranslucencyVolumeBufferSize, TranslucencyVolumeDownsampleFactor);
 		const FIntVector TranslucencyVolumeDownsampledViewSize = bUnifiedVolume ? VolumeDownsampledViewSize : TranslucencyVolumeDownsampledBufferSize;
