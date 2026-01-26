@@ -174,7 +174,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
     double FloorConstraintScaler = 10.00;
 	
 	// List of bones to pin. Should include all attach bones that may be affected by relative ik bake data 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Pinning", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Settings", meta=(ReinitializeOnEdit))
 	TArray<FPinBoneSettings> PinPropBones;
 	
 	// Maximum distance for which body pair info is baked
@@ -338,7 +338,8 @@ private:
 		FQuat RefRotDelta;
 	};
 	
-	void UpdatePinData(const FIKRetargetProcessor& Processor);
+	void InitializePinData(const FIKRetargetProcessor& Processor);
+	
 	void CachePinBoneTransforms(
 		const FIKRetargetProcessor& Processor,
 		const TArray<FTransform>& InSourceGlobalPose,
@@ -537,7 +538,7 @@ private:
 	float SegmentEndTime;
 };
 
-/* The blueprint/python API for editing a Stride Warping Op */
+/* The blueprint/python API for editing a Relative IK Op */
 UCLASS(MinimalAPI, BlueprintType)
 class UIKRetargetRelativeIKController : public UIKRetargetOpControllerBase
 {

@@ -46,6 +46,12 @@ double RationalSmoothStepdown(double Distance, double DistThreshold, double Dist
 	return (r2) / (r1 + r2);
 }
 
+template double RationalSmoothStepdown<1>(double, double, double);
+template double RationalSmoothStepdown<2>(double, double, double);
+template double RationalSmoothStepdown<3>(double, double, double);
+template double RationalSmoothStepdown<4>(double, double, double);
+template double RationalSmoothStepdown<5>(double, double, double);
+
 const UClass* FIKRetargetRelativeIKOpSettings::GetControllerType() const
 {
 	return UIKRetargetRelativeIKController::StaticClass();
@@ -98,7 +104,7 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	UpdateCacheSkelInfo(InSourceSkeleton, InTargetSkeleton);
 	
 	// Add all pin bones to the source/target skel lookup tables
-	UpdatePinData(InProcessor);
+	InitializePinData(InProcessor);
 
 	// Force update cache info if new anim montage found
 	MontageInstance = nullptr;
@@ -616,7 +622,7 @@ void FIKRetargetRelativeIKOp::ComputeFramePropSpaces(
 	}
 }
 
-void FIKRetargetRelativeIKOp::UpdatePinData(const FIKRetargetProcessor& Processor)
+void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Processor)
 {
 	// get skeletons we are copying from/to
 	const FRetargetSkeleton& SourceSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
@@ -1552,7 +1558,8 @@ double FIKRetargetRelativeIKOp::GetDistanceWeight(EDistanceWeightMode DistanceWe
 
 void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent)
 {
-	if (!bIsInitialized)
+	// TODO: See if we should disable preupdate calls at the processor level?
+	if (!IsEnabled() || !bIsInitialized)
 	{
 		return;
 	}
