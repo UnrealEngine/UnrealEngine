@@ -685,8 +685,8 @@ namespace UnrealBuildTool
 
 			// tell swift to define PLATFORM_FOO, and tell C++ to define PLATFORM_FOO=1
 			// swift doesn't pass it's defines along to C++ when importing a C header, and it also doesn't have values for defines
-			Arguments.Add($"-DPLATFORM_{Target.Platform.ToString().ToUpper()}");
-			Arguments.Add($"-Xcc -DPLATFORM_{Target.Platform.ToString().ToUpper()}=1");
+			Arguments.Add($"-DPLATFORM_{Target.Platform.ToString().ToUpperInvariant()}");
+			Arguments.Add($"-Xcc -DPLATFORM_{Target.Platform.ToString().ToUpperInvariant()}=1");
 			if (bUseSwiftUIMain)
 			{
 				Arguments.Add("-DUE_USE_SWIFT_UI_MAIN");
