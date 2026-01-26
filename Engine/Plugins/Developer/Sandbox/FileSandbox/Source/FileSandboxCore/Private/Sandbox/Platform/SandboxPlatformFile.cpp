@@ -209,6 +209,12 @@ bool FSandboxPlatformFile::DeleteFile(const TCHAR* Filename)
 		if (bPerformedDeleteOp)
 		{
 			NotifyFileDeleted(ResolvedPath);
+
+			const bool bWasEdit = bIsDeletingNonSandboxFile && bIsDeletingFileCreatedInSandbox;
+			const bool bWasAdd = !bIsDeletingNonSandboxFile && bIsDeletingFileCreatedInSandbox;
+
+			const ESandboxFileChange OldState = bWasEdit ? ESandboxFileChange::Edited : (bWasAdd ? ESandboxFileChange::Added : ESandboxFileChange::None);
+			BroadcastFileChange(ResolvedPath, OldState, ESandboxFileChange::Removed);
 		}
 		
 		return bPerformedDeleteOp; 

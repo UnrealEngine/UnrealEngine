@@ -209,32 +209,23 @@ bool FSandboxInstance::DeletedPackageExistsInNonSandbox(const FString& InFilenam
 void FSandboxInstance::OnFileDeletionStateChanged(const FSandboxedPlatformFilePath& InFile, ESandboxFileChange InOldState, ESandboxFileChange InNewState)
 {
 	const FNonSandboxPath NonSandboxPath = InFile.GetNonSandboxPath();
-	
+
+	const ESandboxRefreshFlags CurrentFlags = RefreshFlags.load();
 	const bool bWasDeleted = InNewState == ESandboxFileChange::Removed;
 	if (bWasDeleted)
 	{
 		ManifestContent.ModifiedFiles.Remove(NonSandboxPath);
-		ManifestContent.DeletedFiles.Add(NonSandboxPath);
-		ManifestContent.AddedFiles.Remove(NonSandboxPath);
+		const bool bWasAdded = ManifestContent.AddedFiles.Remove(NonSandboxPath);
+		if (!bWasAdded)
+		{
+			ManifestContent.DeletedFiles.Add(NonSandboxPath);
+		}
 		SaveManifest();
-		
-		// The manifest was updated already. Only need to broadcast at end of tick.
-		const ESandboxRefreshFlags CurrentFlags = RefreshFlags.load();
 		RefreshFlags = CurrentFlags | ESandboxRefreshFlags::BroadcastChanges;
+		return;
 	}
-	
-	const bool bClearedDeleted = InOldState == ESandboxFileChange::Removed;
-	if (bClearedDeleted)
-	{
-		ManifestContent.DeletedFiles.Remove(NonSandboxPath);
-		// At the end of tick, check whether the file was marked for add or edit
-		RefreshFlags = ESandboxRefreshFlags::BroadcastChanges | ESandboxRefreshFlags::UpdateManifest;
-	}
-	else
-	{
-		// At end of tick, rebuild the manifest based on the files in the sandbox directory.
-		RefreshFlags = ESandboxRefreshFlags::BroadcastChanges | ESandboxRefreshFlags::UpdateManifest;
-	}
+
+	RefreshFlags = CurrentFlags | ESandboxRefreshFlags::UpdateManifest | ESandboxRefreshFlags::BroadcastChanges;
 }
 
 bool FSandboxInstance::SaveManifest() const
