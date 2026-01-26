@@ -1186,9 +1186,9 @@ void FAutomationDriverSpec::Define()
 				TEST_EQUAL(Driver->FindElement(By::Id("NotDefined"))->GetText().ToString(), FString());
 			});
 
-			It("should return a empty text if the element displays multiple pieces of text", EAsyncExecution::ThreadPool, [this]()
+			It("should return all text values if the element displays multiple pieces of text", EAsyncExecution::ThreadPool, [this]()
 			{
-				TEST_EQUAL(Driver->FindElement(By::Id("Piano"))->GetText().ToString(), FString());
+				TEST_EQUAL(Driver->FindElement(By::Id("Piano"))->GetText().ToString(), TEXT("Ab/G#\r\nGb/F#\r\nFb/E#\r\nEb/D#\r\nDb/C#\r\nCb/B#\r\nBb/A#\r\nG\r\nF\r\nE\r\nD\r\nC\r\nB\r\nA"));
 			});
 
 			It("should return the text value of the single child text SWidget of the specified element", EAsyncExecution::ThreadPool, [this]()

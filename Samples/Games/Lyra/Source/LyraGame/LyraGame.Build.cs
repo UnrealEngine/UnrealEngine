@@ -96,6 +96,7 @@ public class LyraGame : ModuleRules
 		}
 		else
 		{
+			PrivateDependencyModuleNames.Add("AutomationDriver");
 			PublicDefinitions.Add("WITH_RPC_REGISTRY=1");
 			PublicDefinitions.Add("WITH_HTTPSERVER_LISTENERS=1");
 		}

@@ -236,72 +236,36 @@ public:
 		TArray<TSharedRef<SWidget>> Stack;
 		Stack.Push(RootWidget);
 
-		bool bFoundText = false;
-		FText Result = FText::GetEmpty();
+		TArray<FText> WidgetsText;
 
 		while(Stack.Num() > 0)
 		{
 			const TSharedRef<SWidget> Widget = Stack.Pop();
+			FText WidgetText = FText::GetEmpty();
 
 			if (Widget->GetType() == STextBlockType)
 			{
-				if (bFoundText == true)
-				{
-					return FText::GetEmpty();
-				}
-
-				Result = StaticCastSharedRef<STextBlock, SWidget>(Widget)->GetText();
-				bFoundText = true;
+				WidgetText = StaticCastSharedRef<STextBlock, SWidget>(Widget)->GetText();
 			}
 			else if (Widget->GetType() == SEditableTextType)
 			{
-				if (bFoundText == true)
-				{
-					return FText::GetEmpty();
-				}
-
-				Result = StaticCastSharedRef<SEditableText, SWidget>(Widget)->GetText();
-				bFoundText = true;
+				WidgetText = StaticCastSharedRef<SEditableText, SWidget>(Widget)->GetText();
 			}
 			else if (Widget->GetType() == SEditableTextBoxType)
 			{
-				if (bFoundText == true)
-				{
-					return FText::GetEmpty();
-				}
-
-				Result = StaticCastSharedRef<SEditableTextBox, SWidget>(Widget)->GetText();
-				bFoundText = true;
+				WidgetText = StaticCastSharedRef<SEditableTextBox, SWidget>(Widget)->GetText();
 			}
 			else if (Widget->GetType() == SRichTextBlockType)
 			{
-				if (bFoundText == true)
-				{
-					return FText::GetEmpty();
-				}
-
-				Result = StaticCastSharedRef<SRichTextBlock, SWidget>(Widget)->GetText();
-				bFoundText = true;
+				WidgetText = StaticCastSharedRef<SRichTextBlock, SWidget>(Widget)->GetText();
 			}
 			else if (Widget->GetType() == SMultiLineEditableTextType)
 			{
-				if (bFoundText == true)
-				{
-					return FText::GetEmpty();
-				}
-
-				Result = StaticCastSharedRef<SMultiLineEditableText, SWidget>(Widget)->GetText();
-				bFoundText = true;
+				WidgetText = StaticCastSharedRef<SMultiLineEditableText, SWidget>(Widget)->GetText();
 			}
 			else if (Widget->GetType() == SMultiLineEditableTextBoxType)
 			{
-				if (bFoundText == true)
-				{
-					return FText::GetEmpty();
-				}
-
-				Result = StaticCastSharedRef<SMultiLineEditableTextBox, SWidget>(Widget)->GetText();
-				bFoundText = true;
+				WidgetText = StaticCastSharedRef<SMultiLineEditableTextBox, SWidget>(Widget)->GetText();
 			}
 			else
 			{
@@ -313,9 +277,14 @@ public:
 					Stack.Push(ChildWidgets->GetChildAt(i));
 				}
 			}
+
+			if (!WidgetText.IsEmpty())
+			{
+				WidgetsText.Add(WidgetText);
+			}
 		}
 
-		return Result;
+		return FText::Join(FText::FromString(LINE_TERMINATOR), WidgetsText);
 	}
 
 	virtual TSharedRef<IElementLocator, ESPMode::ThreadSafe> CreateLocator() const override

@@ -38,6 +38,8 @@
 	<Option Name="RunCookSinglePackageByTheBookTest" DefaultValue="$(RunAllCookTests)" Description="To run the cook by the book test with cooksinglepackagenorefs parameter, it is required to specify a map name and the WorldPartitionMap parameter if a map is WorldPartition"/>
 	<Option Name="RunIncrementalCookByTheBookTest" DefaultValue="$(RunAllCookTests)" Description="To run the incremental cook by the book test"/>
 	<Option Name="RunProjectTests" DefaultValue="false" Description="To run all tests under the Project Group"/>
+	<Option Name="RunAllGameTests" DefaultValue="false" Description="To run all Game tests"/>
+	<Option Name="RunEliminationTest" DefaultValue="$(RunAllGameTests)" Description="To run Elimination Game test"/>
 	
 	<Option Name="SourceBuildVersion" DefaultValue="" Description="The source build version for diffing"/>
 	
@@ -75,7 +77,8 @@
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.CookSinglePackageByTheBook(Map=L_Expanse, WorldPartitionMap)" If="$(RunCookSinglePackageByTheBookTest)" />
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.CookSinglePackageByTheBook(Map=L_ShooterGym)" If="$(RunCookSinglePackageByTheBookTest)" />
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.IncrementalCookByTheBook(Map=L_Expanse)" If="$(RunIncrementalCookByTheBookTest)" />
-	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.TargetAutomation(RunTest=Group:Project)" If="$(RunProjectTests)" />
+	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+LyraTest.StartElimination" If="$(RunEliminationTest)" />
+	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.TargetAutomation(RunTest=Group:Project)" If="$(RunProjectTests) Or $(RunAllGameTests)" />
 	<Property Name="DefaultEditorTestList" Value="$(DefaultEditorTestList)+UE.EditorAutomation(RunTest=Group:Project)" If="$(RunProjectTests)" />
 
 	<Include Script="$(RootDir)/Engine/Build/Graph/Tasks/Inc/TestConfigs.xml" />
