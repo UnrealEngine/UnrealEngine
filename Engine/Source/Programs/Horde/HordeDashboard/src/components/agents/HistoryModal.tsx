@@ -276,92 +276,59 @@ const leaseColorsLight = [
    "rgba(186, 85, 211, 0.12)",   // Medium orchid
 ];
 
-// Faint vertical line colors for lease boundaries
+// Lease boundary line colors
 const leaseBorderColorDark = "rgba(200, 200, 200, 0.3)";
 const leaseBorderColorLight = "rgba(80, 80, 80, 0.25)";
 
-const LeaseOverlayRects: React.FC<{ processedLeases: ProcessedLease[], sparkHeight: number, sparkWidth: number, chartId: string }> = ({ processedLeases, sparkHeight, sparkWidth, chartId }) => {
-
-   const colors = dashboard.darktheme ? leaseColorsDark : leaseColorsLight;
-   const borderColor = dashboard.darktheme ? leaseBorderColorDark : leaseBorderColorLight;
-
+/**
+ * Renders colored overlay rectangles and boundary lines for leases on a Sparklines chart.
+ * Each lease gets a distinct color, with vertical lines marking start/end boundaries.
+ */
+const LeaseOverlayRects: React.FC<{
+   processedLeases: ProcessedLease[];
+   sparkHeight: number;
+   sparkWidth: number;
+   chartId: string;
+}> = ({ processedLeases, sparkHeight, sparkWidth, chartId }) => {
    if (!processedLeases.length) {
       return null;
    }
 
-   const elements: JSX.Element[] = [];
+   const colors = dashboard.darktheme ? leaseColorsDark : leaseColorsLight;
+   const borderColor = dashboard.darktheme ? leaseBorderColorDark : leaseBorderColorLight;
+   const margin = 2; // Sparklines default margin
 
-   // Sort leases by start position to properly detect adjacency
+   const elements: JSX.Element[] = [];
    const sortedLeases = [...processedLeases].sort((a, b) => a.startX - b.startX);
 
    sortedLeases.forEach((pl, idx) => {
-      const color = colors[processedLeases.indexOf(pl) % colors.length];
-      let x = pl.startX;
-      let endX = pl.endX !== null ? pl.endX : sparkWidth;
-
-      // Extend to cover gaps: check if previous lease ends near this one's start
-      if (idx > 0) {
-         const prevLease = sortedLeases[idx - 1];
-         const prevEndX = prevLease.endX !== null ? prevLease.endX : sparkWidth;
-         // If there's a small gap (< 2px), extend this rect to fill it
-         if (x - prevEndX > 0 && x - prevEndX < 2) {
-            x = prevEndX;
-         }
-      }
-
-      // Extend end to next lease if there's a small gap
-      if (idx < sortedLeases.length - 1) {
-         const nextLease = sortedLeases[idx + 1];
-         // If there's a small gap (< 2px), extend this rect to fill it
-         if (nextLease.startX - endX > 0 && nextLease.startX - endX < 2) {
-            endX = nextLease.startX;
-         }
-      }
-
+      const x = pl.startX;
+      const endX = pl.endX ?? sparkWidth - margin;
       const width = endX - x;
 
-      if (width > 0) {
-         // Rectangle fill
+      if (width < 1) return;
+
+      const color = colors[processedLeases.indexOf(pl) % colors.length];
+
+      // Lease background rectangle
+      elements.push(
+         <rect key={`${chartId}-lease-${idx}`} x={x} y={0} width={width} height={sparkHeight} fill={color} />
+      );
+
+      // Start boundary line (skip if at chart start or adjacent to previous lease)
+      const prevEndX = idx > 0 ? sortedLeases[idx - 1]?.endX : null;
+      const isAdjacentToPrev = prevEndX !== null && Math.abs(x - prevEndX) < 5;
+      if (pl.startPercent > 0.01 && !isAdjacentToPrev) {
          elements.push(
-            <rect
-               key={`${chartId}-lease-${idx}`}
-               x={x}
-               y={0}
-               width={width}
-               height={sparkHeight}
-               fill={color}
-            />
+            <line key={`${chartId}-start-${idx}`} x1={x} x2={x} y1={0} y2={sparkHeight} stroke={borderColor} strokeWidth={1} />
          );
+      }
 
-         // Start line (only if not at the very beginning)
-         if (pl.startPercent > 0.01) {
-            elements.push(
-               <line
-                  key={`${chartId}-start-${idx}`}
-                  x1={pl.startX}
-                  x2={pl.startX}
-                  y1={0}
-                  y2={sparkHeight}
-                  stroke={borderColor}
-                  strokeWidth={1}
-               />
-            );
-         }
-
-         // End line (only if lease has finished and not at the very end)
-         if (pl.endX !== null && pl.endPercent !== null && pl.endPercent < 0.99) {
-            elements.push(
-               <line
-                  key={`${chartId}-end-${idx}`}
-                  x1={pl.endX}
-                  x2={pl.endX}
-                  y1={0}
-                  y2={sparkHeight}
-                  stroke={borderColor}
-                  strokeWidth={1}
-               />
-            );
-         }
+      // End boundary line (skip if ongoing or at chart end)
+      if (pl.endX !== null && pl.endPercent !== null && pl.endPercent < 0.99) {
+         elements.push(
+            <line key={`${chartId}-end-${idx}`} x1={pl.endX} x2={pl.endX} y1={0} y2={sparkHeight} stroke={borderColor} strokeWidth={1} />
+         );
       }
    });
 
@@ -490,11 +457,13 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
          return;
       }
 
-      let bounds = event.target.getBoundingClientRect();
+      // Use currentTarget to always get the event handler element, not whatever child is under the cursor
+      let bounds = event.currentTarget.getBoundingClientRect();
       let x = event.clientX - bounds.left;
       let y = event.clientY - bounds.top;
 
       // Adjust for padding and border to get position within the actual chart area
+      // Structure: handler div > tooltip div > styled container (border 1px, padding 8px) > inner div > SVGs
       const chartX = x - sparkPadding - 1; // -1 for border
       const percent = chartX / sparkWidth;
 
@@ -584,17 +553,19 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
                <TelemetryTooltip id={"cpu"} cpuKey={cpuKey} />
             </div>
 
-            <div style={{ position: "relative" }}>
-               <Sparklines width={sparkWidth} height={sparkHeight} data={cpuData} min={0} max={100} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
-                  <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
-                  <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
-                  <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
-                  <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-                  <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-               </Sparklines>
-               <svg style={{ position: "absolute", top: sparkPadding + 1, left: sparkPadding + 1, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight}>
-                  <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="cpu" />
-               </svg>
+            <div style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+               <div style={{ position: "relative" }}>
+                  <Sparklines width={sparkWidth} height={sparkHeight} svgWidth={sparkWidth} svgHeight={sparkHeight} data={cpuData} min={0} max={100}>
+                     <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
+                     <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+                     <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
+                     <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                     <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                  </Sparklines>
+                  <svg style={{ position: "absolute", top: 0, left: 0, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight} viewBox={`0 0 ${sparkWidth} ${sparkHeight}`} preserveAspectRatio="none">
+                     <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="cpu" />
+                  </svg>
+               </div>
             </div>
          </div>
       </Stack>
@@ -613,17 +584,19 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             <div style={{ position: "relative" }}>
                <TelemetryTooltip id="ram" />
             </div>
-            <div style={{ position: "relative" }}>
-               <Sparklines width={sparkWidth} height={sparkHeight} data={ramData} min={0} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
-                  <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
-                  <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
-                  <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
-                  <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-                  <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-               </Sparklines>
-               <svg style={{ position: "absolute", top: sparkPadding + 1, left: sparkPadding + 1, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight}>
-                  <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="ram" />
-               </svg>
+            <div style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+               <div style={{ position: "relative" }}>
+                  <Sparklines width={sparkWidth} height={sparkHeight} svgWidth={sparkWidth} svgHeight={sparkHeight} data={ramData} min={0} max={1}>
+                     <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
+                     <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+                     <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
+                     <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                     <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                  </Sparklines>
+                  <svg style={{ position: "absolute", top: 0, left: 0, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight} viewBox={`0 0 ${sparkWidth} ${sparkHeight}`} preserveAspectRatio="none">
+                     <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="ram" />
+                  </svg>
+               </div>
             </div>
          </div>
       </Stack>
@@ -643,17 +616,19 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             <div style={{ position: "relative" }}>
                <TelemetryTooltip id="disk" />
             </div>
-            <div style={{ position: "relative" }}>
-               <Sparklines width={sparkWidth} height={sparkHeight} data={diskData} min={0} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
-                  <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
-                  <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
-                  <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
-                  <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-                  <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-               </Sparklines>
-               <svg style={{ position: "absolute", top: sparkPadding + 1, left: sparkPadding + 1, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight}>
-                  <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="disk" />
-               </svg>
+            <div style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+               <div style={{ position: "relative" }}>
+                  <Sparklines width={sparkWidth} height={sparkHeight} svgWidth={sparkWidth} svgHeight={sparkHeight} data={diskData} min={0} max={1}>
+                     <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
+                     <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+                     <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
+                     <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                     <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                  </Sparklines>
+                  <svg style={{ position: "absolute", top: 0, left: 0, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight} viewBox={`0 0 ${sparkWidth} ${sparkHeight}`} preserveAspectRatio="none">
+                     <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="disk" />
+                  </svg>
+               </div>
             </div>
          </div>
       </Stack>}

@@ -42,6 +42,16 @@ type InfoPanelSubItem = {
    value: string;
 }
 
+/**
+ * Processes lease data to calculate X positions for overlay rendering on Sparklines charts.
+ *
+ * Sparklines renders data points by INDEX (evenly spaced), not by time. This function maps
+ * lease time ranges to sample indices, then calculates pixel positions that align with
+ * how Sparklines positions its data points.
+ *
+ * Leases are padded by one sample width on each side to fully enclose their samples.
+ * Very short leases (those that fall between sample intervals) are filtered out.
+ */
 export function processLeaseData(
    samples: GetAgentTelemetrySampleResponse[],
    leases: GetAgentLeaseResponse[],
@@ -55,81 +65,82 @@ export function processLeaseData(
    const maxTime = samples[samples.length - 1].time;
    const minTimeMs = new Date(minTime).getTime();
    const maxTimeMs = new Date(maxTime).getTime();
-   const timeRangeMs = maxTimeMs - minTimeMs;
 
-   if (timeRangeMs <= 0) {
+   if (maxTimeMs - minTimeMs <= 0) {
       return null;
    }
 
-   const processedLeases: ProcessedLease[] = [];
-
-   // Sparklines distributes points evenly by index, so we need to find which
-   // sample index corresponds to the lease time and interpolate the position
+   // Sparklines uses margin=2, drawing points from x=2 to x=(sparkWidth-2)
+   const sparkMargin = 2;
+   const drawWidth = sparkWidth - 2 * sparkMargin;
    const numSamples = samples.length;
+   const sampleWidth = drawWidth / (numSamples - 1);
 
-   // Helper to find interpolated position for a given time
-   const findInterpolatedPosition = (targetMs: number): number => {
-      // Clamp to visible range
+   // Find first sample index on or after target time
+   const findFirstSampleOnOrAfter = (targetMs: number): number => {
       if (targetMs <= minTimeMs) return 0;
-      if (targetMs >= maxTimeMs) return 1;
-
-      // Find the two samples that bracket the target time
-      for (let i = 0; i < numSamples - 1; i++) {
-         const currentMs = new Date(samples[i].time).getTime();
-         const nextMs = new Date(samples[i + 1].time).getTime();
-
-         if (targetMs >= currentMs && targetMs <= nextMs) {
-            // Interpolate between sample i and i+1
-            const timeFraction = (targetMs - currentMs) / (nextMs - currentMs);
-            const idxFraction = (i + timeFraction) / (numSamples - 1);
-            return idxFraction;
-         }
+      if (targetMs >= maxTimeMs) return numSamples - 1;
+      for (let i = 0; i < numSamples; i++) {
+         if (new Date(samples[i].time).getTime() >= targetMs) return i;
       }
-
-      // Fallback: use time-based percentage
-      return (targetMs - minTimeMs) / timeRangeMs;
+      return numSamples - 1;
    };
+
+   // Find last sample index on or before target time
+   const findLastSampleOnOrBefore = (targetMs: number): number => {
+      if (targetMs <= minTimeMs) return 0;
+      if (targetMs >= maxTimeMs) return numSamples - 1;
+      for (let i = numSamples - 1; i >= 0; i--) {
+         if (new Date(samples[i].time).getTime() <= targetMs) return i;
+      }
+      return 0;
+   };
+
+   // Convert sample index to X position
+   const indexToX = (idx: number): number => {
+      return sparkMargin + (idx / (numSamples - 1)) * drawWidth;
+   };
+
+   const processedLeases: ProcessedLease[] = [];
 
    for (const lease of leases) {
       const leaseStartMs = new Date(lease.startTime).getTime();
       const leaseEndMs = lease.finishTime ? new Date(lease.finishTime).getTime() : null;
 
-      // Skip leases entirely outside the visible range
-      if (leaseEndMs !== null && leaseEndMs < minTimeMs) {
-         continue;
-      }
-      if (leaseStartMs > maxTimeMs) {
+      // Skip leases outside visible range
+      if ((leaseEndMs !== null && leaseEndMs < minTimeMs) || leaseStartMs > maxTimeMs) {
          continue;
       }
 
-      // Calculate start position with interpolation
-      const startPercent = findInterpolatedPosition(leaseStartMs);
-      const startX = startPercent * sparkWidth;
+      const startIdx = findFirstSampleOnOrAfter(leaseStartMs);
+      const endIdx = leaseEndMs !== null ? findLastSampleOnOrBefore(leaseEndMs) : null;
 
-      // Calculate end position with interpolation
-      let endPercent: number | null = null;
-      let endX: number | null = null;
-      if (leaseEndMs !== null) {
-         endPercent = findInterpolatedPosition(leaseEndMs);
-         endX = endPercent * sparkWidth;
+      // Skip leases with no samples in their timeframe
+      if (endIdx !== null && startIdx > endIdx) {
+         continue;
+      }
+
+      // Calculate positions with one sample-width padding for full enclosure
+      const rawStartX = indexToX(startIdx);
+      const rawEndX = endIdx !== null ? indexToX(endIdx) : null;
+      const startX = Math.max(sparkMargin, rawStartX - sampleWidth);
+      const endX = rawEndX !== null ? Math.min(sparkMargin + drawWidth, rawEndX + sampleWidth) : null;
+
+      // Skip leases with no visual width
+      if (endX !== null && endX <= startX) {
+         continue;
       }
 
       processedLeases.push({
          lease,
          startX,
          endX,
-         startPercent,
-         endPercent
+         startPercent: startIdx / (numSamples - 1),
+         endPercent: endIdx !== null ? endIdx / (numSamples - 1) : null
       });
    }
 
-   return {
-      samples,
-      leases,
-      processedLeases,
-      minTime,
-      maxTime
-   };
+   return { samples, leases, processedLeases, minTime, maxTime };
 }
 
 class HistoryModalStore {
