@@ -30,8 +30,8 @@ static TAutoConsoleVariable<int32> CVarEnableOpenXRValidationLayer(
 
 static TAutoConsoleVariable<bool> CVarDisableOpenXROnAndroidWithoutOculus(
 	TEXT("xr.DisableOpenXROnAndroidWithoutOculus"),
-	true,
-	TEXT("If true OpenXR will not initialize on Android unless the project is packaged for Oculus (ProjectSetting->Platforms->Android->Advanced APK Packaging->PackageForOculusMobileDevices list not empty).  Currently defaulted to true because the OpenXR loader we are using hangs during intialization on some devices instead of failing, as it should."),
+	false,
+	TEXT("If true OpenXR will not initialize on Android unless the project is packaged for Oculus (ProjectSetting->Platforms->Android->Advanced APK Packaging->PackageForOculusMobileDevices list not empty)."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<bool> CVarCheckOpenXRInstanceConformance(
