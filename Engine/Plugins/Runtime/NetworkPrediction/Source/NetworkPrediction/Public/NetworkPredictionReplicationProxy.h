@@ -50,7 +50,7 @@ struct FReplicationProxy
 	UE_API void OnPreReplication();	
 	UE_API bool Identical(const FReplicationProxy* Other, uint32 PortFlags) const;
 
-	UE_API int32 GetCachedPendingFrame() const 
+	int32 GetCachedPendingFrame() const 
 	{ 
 		return CachedPendingFrame; 
 	}
@@ -131,11 +131,11 @@ struct FServerReplicationRPCParameter
 
 	// Send flow: ctor(Proxy) -> SerializeToProxy
 	FServerReplicationRPCParameter(FReplicationProxy& InProxy) : Proxy(&InProxy) { }
-	UE_API void SetReplicationProxy(FReplicationProxy& InProxy) { Proxy = &InProxy; }
+	void SetReplicationProxy(FReplicationProxy& InProxy) { Proxy = &InProxy; }
 	UE_API bool SerializeToProxy(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
-	UE_API UPackageMap* GetPackageMap() const
+	UPackageMap* GetPackageMap() const
 	{ 
 		return CachedPackageMap; 
 	}

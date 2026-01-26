@@ -59,7 +59,7 @@ public:
 	/** Debug draws the outlines of the set shape type. */
 	UE_API void DebugDrawBoundingVolume(const FTargetingRequestHandle& TargetingHandle, const FColor& Color, const FOverlapDatum* OverlapDatum = nullptr) const;
 
-	UE_API ETargetingAOEShape GetShapeType() const { return ShapeType; }
+	ETargetingAOEShape GetShapeType() const { return ShapeType; }
 	UE_API void SetShapeType(ETargetingAOEShape InShapeType);
 	UE_API void SetHalfExtent(FVector InHalfExtent);
 	UE_API void SetRadius(FScalableFloat InRadius);
@@ -84,7 +84,7 @@ public:
 	/** Helper method to build the Collision Shape */
 	UE_API FCollisionShape GetCollisionShape() const;
 
-	UE_API bool GetUseRelativeOffset() const { return bUseRelativeOffset; }
+	bool GetUseRelativeOffset() const { return bUseRelativeOffset; }
 
 private:
 	/** Method to process the trace task immediately */

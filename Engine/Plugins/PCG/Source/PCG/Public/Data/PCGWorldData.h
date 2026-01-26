@@ -393,7 +393,7 @@ private:
 
 public:
 	UE_DEPRECATED(5.8, "Use Initialize taking a IPCGGraphExecutionSource parameter instead")
-	PCG_API void Initialize(UWorld* InWorld, const FBox& InBounds = FBox(EForceInit::ForceInit)) {}
+	void Initialize(UWorld* InWorld, const FBox& InBounds = FBox(EForceInit::ForceInit)) {}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "Use GetWorld() instead")
@@ -484,7 +484,7 @@ private:
 
 public:
 	UE_DEPRECATED(5.8, "Use Initialize taking a IPCGGraphExecutionSource parameter instead")
-	PCG_API void Initialize(UWorld* InWorld, const FTransform& InTransform, const FBox& InBounds = FBox(EForceInit::ForceInit), const FBox& InLocalBounds = FBox(EForceInit::ForceInit)) {}
+	void Initialize(UWorld* InWorld, const FTransform& InTransform, const FBox& InBounds = FBox(EForceInit::ForceInit), const FBox& InLocalBounds = FBox(EForceInit::ForceInit)) {}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "Use GetWorld() instead")

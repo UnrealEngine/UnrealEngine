@@ -80,7 +80,7 @@ public:
 	PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	UE_DEPRECATED(5.8, "Use GetInspectionDataPtr/InspectData instead")
-	PCG_API const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const { return nullptr;}
+	const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const { return nullptr;}
 private:
 	int32 InspectionCounter = 0;
 

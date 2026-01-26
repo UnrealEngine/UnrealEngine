@@ -13,7 +13,7 @@ Base class for generic data items held by data managers.
 Niagara Systems, NDCs and potentially external users will hold onto these when they are being used.
 Allows Data Managers to ensure lifetime of their internal data that may be being reference inside Niagara and by external users.
 */
-struct NIAGARA_API FNiagaraSharedData : public TSharedFromThis<FNiagaraSharedData>
+struct FNiagaraSharedData : public TSharedFromThis<FNiagaraSharedData>
 {
 	virtual ~FNiagaraSharedData(){}
 
