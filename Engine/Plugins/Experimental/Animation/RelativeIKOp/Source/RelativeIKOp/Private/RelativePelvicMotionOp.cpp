@@ -589,7 +589,7 @@ void FIKRetargetPelvicMotionOp::ApplyAverageBodyPairTargets(
 	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
 {
 	int32 FindEffectIdx = CacheSourceEffectBones.Find(SourcePelvicBone);
-	if (CacheSourceEffectBones.IsValidIndex(FindEffectIdx))
+	if (!CacheSourceBodyEffectVertIdx.IsValidIndex(FindEffectIdx))
 	{
 		return;
 	}

@@ -75,7 +75,7 @@ struct FIKRetargetPelvicMotionOpSettings : public FIKRetargetOpSettingsBase
 	bool bIgnoreSourceScale = true;
 
 	// Alpha from contact-body to secondary body representation in contribution pairs
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "1"))
 	double RetargetContactAlpha = 0.5;
 
 	// Alpha between primary and secondary pair distance relationship
