@@ -20,7 +20,7 @@ enum class EByteFormatting
  * -run="VirtualizationEditor.GenerateMountPointPayloadManifestCommandlet"
  * 
  * By default the final output will be written to:
-  <project root>/saved/PayloadManifest/mountpoints.csv
+ * <project root>/saved/PayloadManifest/mountpoints.csv
  * 
  * Additional args:
  * -DetailedFilterReasons
