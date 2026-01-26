@@ -204,6 +204,7 @@ namespace UE::Mutable::Private
 
         // Morphs are always single surfaced
         Result->Surfaces.Empty();
+        Result->ClothSections.Empty();
         Result->EnsureSurfaceData();
 	}
 

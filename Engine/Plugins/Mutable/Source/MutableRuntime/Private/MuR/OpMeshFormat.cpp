@@ -719,6 +719,7 @@ namespace UE::Mutable::Private
 		Result->AdditionalPhysicsBodies = Source->AdditionalPhysicsBodies;
 
 		Result->Surfaces = Source->Surfaces;
+		Result->ClothSections = Source->ClothSections;
 
 		Result->ResetStaticFormatFlags();
 		Result->EnsureSurfaceData();

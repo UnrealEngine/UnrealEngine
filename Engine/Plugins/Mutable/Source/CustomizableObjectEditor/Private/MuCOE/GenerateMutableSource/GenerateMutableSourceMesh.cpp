@@ -135,7 +135,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	const bool bHasSkinWeights = !bIgnoreSkinning && MutableBonesPerVertex > 0;
 	const bool bHasVertexColors = SourceMesh.GetHasVertexColors();
 	const bool bHasRealTimeMorphs = !bIgnoreMorphs && Context.Options.bRealTimeMorphTargetsEnabled && SourceMesh.GetMorphTargets().Num();
-	const bool bHasClothing = !bIgnoreSkinning && Context.Options.bClothingEnabled;
+	const bool bHasClothing = !bIgnoreSkinning && SourceMesh.HasActiveClothingAssetsForLOD(LODIndex);
 	const bool bHasSkinWeightProfiles = !bIgnoreSkinning && Context.Options.bSkinWeightProfilesEnabled && LODModel.SkinWeightProfiles.Num();
 
 	int32 MutableBufferCount = 2; // Position & Tangents
@@ -1823,317 +1823,6 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		}
 	}
 
-	// Clothing
-	uint32 ClothingUniqueHash = 0;
-	if (!bIgnoreSkinning && Context.Options.bClothingEnabled)
-	{
-		// Create new asset or find an already created one if the section has clothing assets.
-		// clothing assets are shared among all LODs in a section
-		int32 ClothingAssetIndex = INDEX_NONE;
-		int32 PhysicsAssetIndex = INDEX_NONE;
-
-		Invoke([&](int32& OutClothingAssetIndex, int32& OutPhysicsAssetIndex) -> void
-			{
-				const UClothingAssetBase* ClothingAssetBase = SkeletalMesh->GetSectionClothingAsset(LODIndex, SectionIndex);
-
-				if (!ClothingAssetBase)
-				{
-					return;
-				}
-
-				const UClothingAssetCommon* Asset = Cast<UClothingAssetCommon>(ClothingAssetBase);
-				if (!Asset)
-				{
-					return;
-				}
-
-				OutPhysicsAssetIndex = Context.PhysicsAssets.AddUnique(Asset->PhysicsAsset);
-
-				int32 FoundIndex = Context.ClothingAssetsData.IndexOfByPredicate(
-					[SourceAsset = Asset](const FCustomizableObjectClothingAssetData& Asset)
-					{
-						bool bIsSameAsset =
-							Asset.OriginalAssetGuid == SourceAsset->GetAssetGuid() &&
-							Asset.Name == SourceAsset->GetFName() &&
-							Asset.ReferenceBoneIndex == SourceAsset->ReferenceBoneIndex &&
-							Asset.UsedBoneIndices == SourceAsset->UsedBoneIndices &&
-							Asset.UsedBoneNames == SourceAsset->UsedBoneNames &&
-							Asset.LodMap == SourceAsset->LodMap &&
-							Asset.LodData.Num() == SourceAsset->LodData.Num();
-
-						const int32 LodDataNum = Asset.LodData.Num();
-						for (int32 LodDataIndex = LodDataNum - 1; LodDataIndex >= 0 && bIsSameAsset; --LodDataIndex)
-						{
-							const FClothPhysicalMeshData& DataA = Asset.LodData[LodDataIndex].PhysicalMeshData;
-							const FClothPhysicalMeshData& DataB = SourceAsset->LodData[LodDataIndex].PhysicalMeshData;
-
-							bIsSameAsset = bIsSameAsset && DataA.NumFixedVerts == DataB.NumFixedVerts;
-							bIsSameAsset = bIsSameAsset && DataA.MaxBoneWeights == DataB.MaxBoneWeights;
-							bIsSameAsset = bIsSameAsset && DataA.Vertices == DataB.Vertices;
-							bIsSameAsset = bIsSameAsset && DataA.Normals == DataB.Normals;
-							bIsSameAsset = bIsSameAsset && DataA.Indices == DataB.Indices;
-							bIsSameAsset = bIsSameAsset && DataA.InverseMasses == DataB.InverseMasses;
-							bIsSameAsset = bIsSameAsset && DataA.EuclideanTethers.Tethers == DataB.EuclideanTethers.Tethers;
-							bIsSameAsset = bIsSameAsset && DataA.GeodesicTethers.Tethers == DataB.GeodesicTethers.Tethers;
-
-							bIsSameAsset = bIsSameAsset && DataA.WeightMaps.Num() == DataB.WeightMaps.Num();
-							bIsSameAsset = bIsSameAsset && DataA.SelfCollisionVertexSet.Num() == DataB.SelfCollisionVertexSet.Num();
-							bIsSameAsset = bIsSameAsset && DataA.BoneData.Num() == DataB.BoneData.Num();
-
-							static_assert(std::is_trivially_copyable_v<FClothVertBoneData>);
-							// Assume the FClothVertBoneData does not have any padding. In case there was padding, same assets should
-							// have the same unset memory so false negatives can only happen with different assets that have the 
-							// same data. This reasoning relays on the fact that the data buffers have been copied byte for byte using 
-							// Memcpy or similar.
-							bIsSameAsset = bIsSameAsset && FMemory::Memcmp(
-								DataA.BoneData.GetData(), DataB.BoneData.GetData(), DataA.BoneData.Num() * sizeof(FClothVertBoneData)) == 0;
-
-							if (bIsSameAsset)
-							{
-								for (const TPair<uint32, FPointWeightMap>& WeightMap : DataA.WeightMaps)
-								{
-									const FPointWeightMap* FoundWeightMap = DataB.WeightMaps.Find(WeightMap.Key);
-
-									if (!FoundWeightMap)
-									{
-										bIsSameAsset = false;
-										break;
-									}
-
-									if (FoundWeightMap->Values != WeightMap.Value.Values)
-									{
-										bIsSameAsset = false;
-										break;
-									}
-								}
-							}
-
-							if (bIsSameAsset)
-							{
-								TArray<int32> DataASelfCollisionVertexArray = DataA.SelfCollisionVertexSet.Array();
-								Algo::Sort(DataASelfCollisionVertexArray);
-
-								TArray<int32> DataBSelfCollisionVertexArray = DataB.SelfCollisionVertexSet.Array();
-								Algo::Sort(DataBSelfCollisionVertexArray);
-
-								bIsSameAsset = DataASelfCollisionVertexArray == DataBSelfCollisionVertexArray;
-							}
-						}
-
-						return bIsSameAsset;
-					});
-
-				if (FoundIndex != INDEX_NONE)
-				{
-					OutClothingAssetIndex = FoundIndex;
-					return;
-				}
-
-				OutClothingAssetIndex = Context.ClothingAssetsData.AddDefaulted();
-				FCustomizableObjectClothingAssetData& AssetData = Context.ClothingAssetsData[OutClothingAssetIndex];
-
-				AssetData.LodData = Asset->LodData;
-				AssetData.LodMap = Asset->LodMap;
-				AssetData.ReferenceBoneIndex = Asset->ReferenceBoneIndex;
-				AssetData.UsedBoneIndices = Asset->UsedBoneIndices;
-				AssetData.UsedBoneNames = Asset->UsedBoneNames;
-				AssetData.OriginalAssetGuid = Asset->GetAssetGuid();
-				AssetData.Name = Asset->GetFName();
-
-				// Store raw clothing config serialized raw data, and info to recreate it afterwards.
-				for (const TPair<FName, TObjectPtr<UClothConfigBase>>& ClothConfig : Asset->ClothConfigs)
-				{
-					FCustomizableObjectClothConfigData& ConfigData = AssetData.ConfigsData.AddDefaulted_GetRef();
-					ConfigData.ClassPath = ClothConfig.Value->GetClass()->GetPathName();
-					ConfigData.ConfigName = ClothConfig.Key;
-
-					FMemoryWriter MemoryWriter(ConfigData.ConfigBytes);
-					ClothConfig.Value->Serialize(MemoryWriter);
-				}
-			}, ClothingAssetIndex, PhysicsAssetIndex);
-
-		if (ClothingAssetIndex != INDEX_NONE && MeshSection.ClothMappingDataLODs.IsEmpty())
-		{
-			UE_LOG(LogMutable, Display, TEXT("SkeletalMesh [%s] is missing ClothMappingDataLODs. "), *GetNameSafe(SkeletalMesh));
-		}
-
-		if (ClothingAssetIndex != INDEX_NONE && !MeshSection.ClothMappingDataLODs.IsEmpty())
-		{
-			using namespace UE::Mutable::Private;
-			check(MutableMesh->GetVertexBuffers().GetBufferCount() >= NextBufferIndex + 2);
-
-			// Clothing buffers already initialized by the SetBuffer
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex].Channels.Num() == 1);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex].Channels[0].Semantic == EMeshBufferSemantic::Other);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex].Channels[0].SemanticIndex == 2);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex].Channels[0].Format == EMeshBufferFormat::Int32);
-
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex + 1].Channels.Num() == 1);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex + 1].Channels[0].Semantic == EMeshBufferSemantic::Other);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex + 1].Channels[0].SemanticIndex == 3);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex + 1].Channels[0].Format == EMeshBufferFormat::UInt32);
-
-			TArrayView<int32> ClothSectionIndexView(reinterpret_cast<int32*>(
-				MutableMesh->GetVertexBuffers().GetBufferData(NextBufferIndex)), VertexCount);
-			for (int32& Elem : ClothSectionIndexView)
-			{
-				Elem = -1;
-			}
-
-			constexpr uint32 InvalidResourceId = 0;
-			TArrayView<uint32> ClothSectionResourceIdView(reinterpret_cast<uint32*>(
-				MutableMesh->GetVertexBuffers().GetBufferData(NextBufferIndex + 1)), VertexCount);
-			for (uint32& Elem : ClothSectionResourceIdView)
-			{
-				Elem = InvalidResourceId;
-			}
-
-			const TArray<FMeshToMeshVertData>& ClothMappingData = MeshSection.ClothMappingDataLODs[0];
-
-			// Similar test as the one used on FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitAPEXClothVertexFactories
-			// Here should work as expexted, but in the reference code I'm not sure it always works. It is worth investigate
-			// in that direction if at some point multiple influences don't work as expected.
-			const bool bUseMutlipleInfluences = ClothMappingData.Num() > MeshSection.NumVertices;
-
-			// Constant defined in ClothMeshUtils.cpp with the following comment:
-			// // This must match NUM_INFLUENCES_PER_VERTEX in GpuSkinCacheComputeShader.usf and GpuSkinVertexFactory.ush
-			// // TODO: Make this easier to change in without messing things up
-			// TODO: find a better place to keep this constant.
-			constexpr int32 NumInfluencesPerVertex = 5;
-
-			int32 MeshToMeshDataIndex = 0;
-
-			constexpr int32 MaxSupportedInfluences = 1;
-			for (int32& Elem : ClothSectionIndexView)
-			{
-				Elem = MeshToMeshDataIndex;
-				MeshToMeshDataIndex += MaxSupportedInfluences;
-			}
-
-			const int32 ClothDataIndexBase = 0;
-
-			const int32 ClothDataStride = bUseMutlipleInfluences ? NumInfluencesPerVertex : 1;
-			const int32 NumClothMappingDataVerts = ClothMappingData.Num() / ClothDataStride;
-
-			FClothingMeshDataSource ClothingMeshData;
-
-			const FCustomizableObjectClothingAssetData& ClothingAssetData = Context.ClothingAssetsData[ClothingAssetIndex];
-
-			ClothingMeshData.ClothingAssetIndex = ClothingAssetIndex;
-			ClothingMeshData.ClothingAssetLOD = ClothingAssetData.LodMap[LODIndex];
-			ClothingMeshData.PhysicsAssetIndex = PhysicsAssetIndex;
-			ClothingMeshData.Data.Reserve(NumClothMappingDataVerts * ClothDataStride);
-
-			for (int32 Idx = 0; Idx < NumClothMappingDataVerts * ClothDataStride; Idx += ClothDataStride)
-			{
-				// If bUseMutlipleInfluences we will only take the element with higher weight ignoring the other ones.
-				TArrayView<const FMeshToMeshVertData> Influences(ClothMappingData.GetData() + Idx, ClothDataStride);
-				const FMeshToMeshVertData* MaxInfluence = MaxElement(Influences.begin(), Influences.end(),
-					[](const FMeshToMeshVertData& A, const FMeshToMeshVertData& B) { return A.Weight < B.Weight; });
-
-				ClothingMeshData.Data.Emplace(*MaxInfluence);
-			}
-
-			for (FCustomizableObjectMeshToMeshVertData& ClothingDataElem : ClothingMeshData.Data)
-			{
-				// Currently if the cloth mapping uses multiple influences, these are ignored and only 
-				// the one with the highest weight is used. We set the weight to 1.0, but
-				// this value will be ignored anyway.
-				ClothingDataElem.Weight = 1.0f;
-			}
-
-			const uint32 DataHash = CityHash32(
-				reinterpret_cast<const char*>(ClothingMeshData.Data.GetData()),
-				ClothingMeshData.Data.Num() * sizeof(FCustomizableObjectMeshToMeshVertData));
-
-			ClothingUniqueHash = DataHash == InvalidResourceId ? DataHash + 1 : DataHash;
-
-			const FClothingMeshDataSource* FoundHash = Context.ClothingPerMeshData.Find(ClothingUniqueHash);
-
-			bool bIsDataAlreadyCollected = false;
-
-			auto CompareClothingData = [](const FClothingMeshDataSource& A, const FClothingMeshDataSource& B) -> bool
-				{
-					return A.ClothingAssetIndex == B.ClothingAssetIndex &&
-						A.ClothingAssetLOD == B.ClothingAssetLOD &&
-						A.PhysicsAssetIndex == B.PhysicsAssetIndex &&
-						A.Data.Num() == B.Data.Num() &&
-						FMemory::Memcmp(A.Data.GetData(), B.Data.GetData(), A.Data.Num() * sizeof(FCustomizableObjectMeshToMeshVertData)) == 0;
-				};
-
-			if (FoundHash)
-			{
-				bIsDataAlreadyCollected = CompareClothingData(*FoundHash, ClothingMeshData);
-			}
-
-			// NOTE: This way of unique hash generation guarantees all valid values can be used but given its 
-			// sequential nature a cascade of changes can occur if new meshes are added. Not many hash collisions 
-			// are expected so it should not be problematic.
-			if (FoundHash && !bIsDataAlreadyCollected)
-			{
-				uint32 NumTries = 0;
-				for (; NumTries < TNumericLimits<uint32>::Max(); ++NumTries)
-				{
-					FoundHash = Context.ClothingPerMeshData.Find(ClothingUniqueHash);
-
-					if (!FoundHash)
-					{
-						break;
-					}
-
-					bIsDataAlreadyCollected = CompareClothingData(*FoundHash, ClothingMeshData);
-
-					if (bIsDataAlreadyCollected)
-					{
-						break;
-					}
-
-					ClothingUniqueHash = ClothingUniqueHash + 1 == InvalidResourceId ? InvalidResourceId + 1 : ClothingUniqueHash + 1;
-				}
-
-				if (NumTries == TNumericLimits<uint32>::Max())
-				{
-					UE_LOG(LogMutable, Warning, TEXT("Maximum number of meshes with clothing reached, some cloth meshes may not work as expected."));
-					ClothingUniqueHash = InvalidResourceId;
-				}
-			}
-
-			// fill the resource buffer with the generated unique id.
-			for (uint32& Elem : ClothSectionResourceIdView)
-			{
-				Elem = ClothingUniqueHash;
-			}
-
-			FCustomizableObjectStreameableResourceId StreamedClothResource;
-			StreamedClothResource.Id = ClothingUniqueHash;
-			StreamedClothResource.Type = static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::Clothing);
-
-			MutableMesh->AddStreamedResource(BitCast<uint64>(StreamedClothResource));
-
-			if (!bIsDataAlreadyCollected)
-			{
-				FClothingMeshDataSource& NewClothingMeshData = Context.ClothingPerMeshData.FindOrAdd(ClothingUniqueHash);
-
-				check(NewClothingMeshData.ClothingAssetIndex == INDEX_NONE);
-				check(NewClothingMeshData.Data.IsEmpty());
-
-				NewClothingMeshData.ClothingAssetIndex = ClothingMeshData.ClothingAssetIndex;
-				NewClothingMeshData.ClothingAssetLOD = ClothingMeshData.ClothingAssetLOD;
-				NewClothingMeshData.PhysicsAssetIndex = ClothingMeshData.PhysicsAssetIndex;
-
-				NewClothingMeshData.Data = MoveTemp(ClothingMeshData.Data);
-				NewClothingMeshData.SourceId = MeshId;
-			}
-
-			NextBufferIndex += 2;
-		}
-		else
-		{
-			MutableMesh->VertexBuffers.RemoveBuffer(NextBufferIndex + 1);
-			MutableMesh->VertexBuffers.RemoveBuffer(NextBufferIndex);
-		}
-	}
-
 	if (!bIgnoreSkinning)
 	{
 		if (MeshSection.NumVertices > 0)
@@ -2543,10 +2232,10 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			MutableMesh->AddAdditionalPhysicsBody(MutableBody);
 		}
 	}
-
-
+	
 	// Ensure Surface Data
 	UE::Mutable::Private::FMeshSurface& MeshSurface = MutableMesh->Surfaces.Emplace_GetRef();
+	MutableMesh->ClothSections.AddDefaulted();
 	MeshSurface.BoneMapCount = MutableMesh->BoneMap.Num();
 
 	MeshSurface.SubMeshes.Emplace(
@@ -2563,7 +2252,6 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		FMemory::Memzero(MeshMetadata);
 
 		MeshMetadata.MorphMetadataId = MorphUniqueHash;
-		MeshMetadata.ClothingMetadataId = ClothingUniqueHash;
 		MeshMetadata.SurfaceMetadataId = AddUniqueSurfaceMetadata(Source.Metadata, Context);
 
 		auto HashMeshMetadataFunc = [](const FMutableMeshMetadata& Data) -> uint32
@@ -2590,7 +2278,28 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 
 		MeshSurface.SubMeshes.Last().ExternalId = MeshMetadataUniqueHash;
+	}
+	
+	// Clothing
+	if (!bIgnoreSkinning)
+	{
+		const bool bHasClothData = MeshSection.ClothMappingDataLODs.IsValidIndex(0) && MeshSection.ClothMappingDataLODs[0].Num();
+					
+		UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid));
+		if (bHasClothData && ClothingAsset)
+		{
+			MutableMesh->ClothSections[0].ClothingAsset = Context.PassthroughObjectFactory.Add(*ClothingAsset);
 
+			if (MeshSection.ClothMappingDataLODs.Num() > 1)
+			{
+				UE_LOG(LogMutable, Error, TEXT("\"Mappings to Same LOD\" only supported in Ray Tracing \"Cloth LODBias Mode\" option for [%s] Skeletal Mesh"), *SkeletalMesh->GetName());	
+			}
+			
+			const uint32 NumClothVertices = MeshSection.ClothMappingDataLODs[0].Num();
+			
+			MutableMesh->ClothSections[0].Data.SetNumUninitialized(NumClothVertices);
+			FMemory::Memcpy(MutableMesh->ClothSections[0].Data.GetData(), &MeshSection.ClothMappingDataLODs[0][0], NumClothVertices * sizeof(FMeshToMeshVertData));
+		}
 	}
 
 	MeshConversionContext->Result = MutableMesh;

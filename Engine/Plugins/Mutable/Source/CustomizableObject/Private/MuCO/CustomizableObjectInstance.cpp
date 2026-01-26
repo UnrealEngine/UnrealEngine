@@ -2210,7 +2210,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		}
 
 		BuildOrCopyMorphTargetsData(Context, SkeletalMesh, ComponentIndex);
-		BuildOrCopyClothingData(Context, SkeletalMesh, ModelResources, ComponentIndex, ClothingPhysicsAssets);
+		BuildOrCopyClothingData(Context, SkeletalMesh, ModelResources, ComponentIndex);
 
 		FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
 		ensure(RenderData && RenderData->LODRenderData.Num() > 0);
@@ -3991,54 +3991,16 @@ void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Contex
 	SkeletalMesh->InitMorphTargets(bInKeepEmptyMorphTargets); // True to avoid removing streamed Morph Targets.
 }
 
-namespace 
-{
-	// Only used to be able to create new clothing assets and assign a new guid to them without the factory.
-	class UCustomizableObjectClothingAsset : public UClothingAssetCommon
-	{
-	public:
-		void AssignNewGuid()
-		{
-			AssetGuid = FGuid::NewGuid();
-		}
-	};
-
-}
 
 void BuildOrCopyClothingData(
 		const TSharedRef<FUpdateContextPrivate>& Context, 
 		USkeletalMesh* SkeletalMesh, 
 		const UModelResources& ModelResources,
-		int32 ComponentIndex,
-		const TArray<TObjectPtr<UPhysicsAsset>>& ClothingPhysicsAssets)
+		int32 ComponentIndex)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildOrCopyClothingData);
 
-	struct FSectionClothMetadata
-	{
-		int32 SectionIndex;
-		int32 LODIndex;
-		int32 ClothAssetIndex;
-		int32 ClothAssetLodIndex;
-		uint32 NumVertices; // Upper bound
-	};
-
-	struct FPerClothAssetData
-	{
-		int32 MinLOD = 0;
-		TArray<TArray<int32, TInlineAllocator<8>>, TInlineAllocator<8>> AttachedSections; // Indices in SectionsWithCloth for render sections attached to this ClothAsset.
-		FName Name;
-		UPhysicsAsset* PhysicsAsset = nullptr;
-		UClothingAssetCommon* ClothingAsset = nullptr;
-	};
-	
-	const TArray<FCustomizableObjectClothingAssetData>& ClothingAssetsData = ModelResources.ClothingAssetsData;
-	const TArray<FCustomizableObjectClothConfigData>& ClothSharedConfigsData = ModelResources.ClothSharedConfigsData;
-
-	if (!(ClothingAssetsData.Num() && Context->InstanceUpdateData.ClothingMeshData.Num()))
-	{
-		return;
-	}
+	TArray<UClothingAssetBase*> ClothingAssets;
 
 	const TSharedPtr<FInstanceUpdateData::FComponent>& Component = Context->InstanceUpdateData.Components[ComponentIndex];
 	if (!Component)
@@ -4047,399 +4009,112 @@ void BuildOrCopyClothingData(
 	}
 
 	const FName& ComponentName = Context->ComponentNames[Component->Id];
-
-	TArray<FSectionClothMetadata> SectionClothMetadata; // Sections must be sorted ascending
-	SectionClothMetadata.Reserve(32);
 	
-	TBitArray<> LODsWithClothing;
-	LODsWithClothing.Init(false, Component->LODCount);
-
-	// Keep in mind that clothing does not do the Hacky Mutable Streaming Copy. This is because LOD data can not be shared between LODs.
-	// This means that LOD loops are a bit different form usual. With the hacky Mutable streaming, we must generate the requested and the hacky copied ones.
-	
-	// Metadata
+	// Streamed
+	for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Context->FirstResidentLOD[ComponentName]; ++LODIndex)
 	{
-		int32 NumClothingDataNotFound = 0;
-			
-		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-		{
-			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
+		FSkeletalMeshLODRenderData& RenderLOD = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];
 
-			if (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh)
-			{
-				for (int32 SectionIndex = 0; SectionIndex < MutableMesh->GetSurfaceCount(); ++SectionIndex)
-				{
-					if (!MutableMesh->Surfaces[SectionIndex].SubMeshes.IsValidIndex(0))
-					{
-						continue;
-					}
-					
-					const UE::Mutable::Private::FSurfaceSubMesh& SubMesh = MutableMesh->Surfaces[SectionIndex].SubMeshes[0];
-					const uint32 ClothResourceId = ModelResources.MeshMetadata[SubMesh.ExternalId].ClothingMetadataId;
-
-					if (ClothResourceId == 0)
-					{
-						continue;
-					}
-
-					if (MutableMesh->Surfaces[SectionIndex].SubMeshes.Num() > 1)
-					{
-						UE_LOG(LogMutable, Error, TEXT("Section %d has more than one submesh! Skipping section."), SectionIndex);
-						continue;
-					}
-					
-					FClothingMeshData* SectionClothingData = Context->InstanceUpdateData.ClothingMeshData.Find(ClothResourceId);
-
-					if (!SectionClothingData)
-					{
-						++NumClothingDataNotFound;
-						continue;
-					}
-
-					check(SectionClothingData->ClothingAssetIndex != INDEX_NONE);
-					check(SectionClothingData->ClothingAssetLOD != INDEX_NONE);
-
-					const int32 ClothAssetIndex = SectionClothingData->ClothingAssetIndex;
-					const int32 ClothAssetLodIndex = SectionClothingData->ClothingAssetLOD;
-
-					check(SectionClothingData->ClothingAssetIndex == ClothAssetIndex);
-
-					// Defensive check, this indicates the clothing data might be stale and needs to be recompiled.
-					// Should never happen.
-					if (!ensure(ClothAssetIndex >= 0 && ClothAssetIndex < ClothingAssetsData.Num() && 
-								ClothingAssetsData[ClothAssetIndex].LodData.Num()))
-					{
-						continue;
-					}
-
-					const uint32 NumVertices = SubMesh.VertexEnd - SubMesh.VertexBegin;
-					SectionClothMetadata.Add(FSectionClothMetadata { SectionIndex, LODIndex, ClothAssetIndex, ClothAssetLodIndex, NumVertices });
-
-					LODsWithClothing[LODIndex] = true;
-				}
-			}
-		}
-		
-		if (NumClothingDataNotFound > 0)
-		{
-			UE_LOG(LogMutable, Error, TEXT("Some clothing data could not be loaded properly, clothing assets may not behave as expected."));
-		}
-	}
-
-	// No clothing, early out.
-	if (!SectionClothMetadata.Num())
-	{
-		return;
-	}
-	
-	TMap<int32, FPerClothAssetData> PerClothAssetData;
-	PerClothAssetData.Reserve(32);
-
-	// Per Cloth Asset data
-	{
-		// Gather attached sections clothing asset LOD.
-		for (int32 MetadataIndex = 0; MetadataIndex < SectionClothMetadata.Num(); ++MetadataIndex)
-		{
-			const FSectionClothMetadata& SectionClothing = SectionClothMetadata[MetadataIndex];
-			FPerClothAssetData& AssetData = PerClothAssetData.FindOrAdd(SectionClothing.ClothAssetIndex); 
-
-			AssetData.MinLOD = FMath::Min(AssetData.MinLOD, SectionClothing.ClothAssetLodIndex);
-
-			int32 MaxLOD = FMath::Max<int32>(AssetData.AttachedSections.Num() - 1, SectionClothing.ClothAssetLodIndex);
-
-			AssetData.AttachedSections.SetNum(MaxLOD + 1);
-			AssetData.AttachedSections[SectionClothing.ClothAssetLodIndex].Add(MetadataIndex);
-		}
-
-		for (TPair<int32, FPerClothAssetData>& Data : PerClothAssetData)
-		{
-			int32 ClothAssetIndex = Data.Key;
-			FPerClothAssetData& ClothAssetData = Data.Value; 
-	
-			ClothAssetData.Name = ClothingAssetsData[ClothAssetIndex].Name;
-			ClothAssetData.PhysicsAsset = ClothingPhysicsAssets[ClothAssetIndex];
-		}
-	}
-	
-	TArray<UnrealConversionUtils::FSectionClothData> SectionsClothData; // Sorted by LOD, Section
-	SectionsClothData.Reserve(32);
-	
-	// Data
-	{
-		MUTABLE_CPUPROFILER_SCOPE(DiscoverSectionsWithCloth);
-
-		int32 NumClothingDataNotFound = 0;
-
-		for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-		{
-			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
-
-			if (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh)
-			{
-				GetSectionClothData(*MutableMesh, LODIndex, Context->InstanceUpdateData.ClothingMeshData, SectionsClothData, NumClothingDataNotFound);
-			}
-		}
-
-		if (NumClothingDataNotFound > 0)
-		{
-			UE_LOG(LogMutable, Error, TEXT("Some clothing data could not be loaded properly, clothing assets may not behave as expected."));
-		}
-		
-		CopyMeshToMeshClothData(SectionsClothData);
-	}
-
-	// Create Clothing Assets
-	{ 
-		MUTABLE_CPUPROFILER_SCOPE(CreateClothingAssets)
-
-		auto CreateNewClothConfigFromData = [](UObject* Outer, const FCustomizableObjectClothConfigData& ConfigData) -> UClothConfigCommon* 
-		{
-			UClass* ClothConfigClass = FindObject<UClass>(nullptr, *ConfigData.ClassPath);
-			if (ClothConfigClass)
-			{
-				UClothConfigCommon* ClothConfig = NewObject<UClothConfigCommon>(Outer, ClothConfigClass);
-				if (ClothConfig)
-				{
-					FMemoryReaderView MemoryReader(ConfigData.ConfigBytes);
-					ClothConfig->Serialize(MemoryReader);
-
-					return ClothConfig;
-				}
-			}
-
-			return nullptr;
-		};
-
-		TArray<TTuple<FName, UClothConfigCommon*>> SharedConfigs;
-		SharedConfigs.Reserve(ClothSharedConfigsData.Num());
- 
-		for (const FCustomizableObjectClothConfigData& ConfigData : ClothSharedConfigsData)
-		{
-			UClothConfigCommon* ClothConfig = CreateNewClothConfigFromData(SkeletalMesh, ConfigData);
-			if (ClothConfig)
-			{
-				SharedConfigs.Emplace(ConfigData.ConfigName, ClothConfig);
-			}
-		}
-	
-		bool bAllNamesUnique = true;
-		TArray<FName, TInlineAllocator<8>> UniqueAssetNames;
-
-		for (TPair<int32, FPerClothAssetData>& AssetData : PerClothAssetData)
-		{
-			const int32 PrevNumUniqueElems = UniqueAssetNames.Num();
-			const int32 ElemIndex = UniqueAssetNames.AddUnique(AssetData.Value.Name);
-
-			if (ElemIndex < PrevNumUniqueElems)
-			{
-				bAllNamesUnique = false;
-				break;
-			}
-		}
-
-		for (TPair<int32, FPerClothAssetData>& AssetData : PerClothAssetData)
-		{
-			int32 AssetIndex = AssetData.Key;
-			FPerClothAssetData& ClothAssetData = AssetData.Value;  
-
-			FName ClothingAssetObjectName = bAllNamesUnique 
-					? ClothAssetData.Name
-					: FName(FString::Printf(TEXT("%s_%d"), *ClothAssetData.Name.ToString(), AssetIndex));
-
-			UCustomizableObjectClothingAsset* NewClothingAsset = NewObject<UCustomizableObjectClothingAsset>(SkeletalMesh, ClothingAssetObjectName);
-			NewClothingAsset->AssignNewGuid();
-		
-			const int32 NumClothLODs = ClothingAssetsData[AssetIndex].LodData.Num() - ClothAssetData.MinLOD;
-
-			NewClothingAsset->LodData.SetNum(NumClothLODs);
-			for (int32 LODIndex = 0; LODIndex < NumClothLODs; ++LODIndex)
-			{
-				NewClothingAsset->LodData[LODIndex] = ClothingAssetsData[AssetIndex].LodData[LODIndex + ClothAssetData.MinLOD];
-			}
-
-			// Reconstruct clothing asset lod map.
-			NewClothingAsset->LodMap.Init(INDEX_NONE, Component->LODCount);
-			for (int32 LODIndex = 0; LODIndex < NumClothLODs; ++LODIndex)
-			{
-				for (int32 SectionWithClothIndex : ClothAssetData.AttachedSections[LODIndex])
-				{
-					NewClothingAsset->LodMap[SectionClothMetadata[SectionWithClothIndex].LODIndex] = LODIndex; 
-				}
-			}
-
-			NewClothingAsset->UsedBoneIndices = ClothingAssetsData[AssetIndex].UsedBoneIndices;
-			NewClothingAsset->UsedBoneNames = ClothingAssetsData[AssetIndex].UsedBoneNames;
-			NewClothingAsset->ReferenceBoneIndex = ClothingAssetsData[AssetIndex].ReferenceBoneIndex;
-			NewClothingAsset->RefreshBoneMapping(SkeletalMesh);
-			NewClothingAsset->CalculateReferenceBoneIndex();	
-			NewClothingAsset->PhysicsAsset = ClothAssetData.PhysicsAsset;
-
-			for (const FCustomizableObjectClothConfigData& ConfigData : ClothingAssetsData[AssetIndex].ConfigsData)
-			{
-				UClothConfigCommon* ClothConfig = CreateNewClothConfigFromData(NewClothingAsset, ConfigData);
-				if (ClothConfig)
-				{
-					NewClothingAsset->ClothConfigs.Add(ConfigData.ConfigName, ClothConfig);
-				}
-			}
-
-			for (const TTuple<FName, UClothConfigCommon*>& SharedConfig : SharedConfigs)
-			{
-				NewClothingAsset->ClothConfigs.Add(SharedConfig);
-			}
-
-			ClothAssetData.ClothingAsset = NewClothingAsset;
-			SkeletalMesh->GetMeshClothingAssets().AddUnique(NewClothingAsset);
-		}
-	}
-
-	const bool bAllowClothingPhysicsEdits = !bDisableClothingPhysicsEditsPropagation &&
-		ModelResources.bAllowClothingPhysicsEditsPropagation &&
-		!Context->bStreamMeshLODs;
-	
-	if (bAllowClothingPhysicsEdits)
-	{
-		if (IMutableClothingModule* MutableClothingModule = FModuleManager::GetModulePtr<IMutableClothingModule>(MUTABLE_CLOTHING_MODULE_NAME))
-		{
-			for (TPair<int32, FPerClothAssetData>& Data : PerClothAssetData)
-			{
-				FPerClothAssetData& ClothAssetData = Data.Value; 
-				UClothingAssetCommon* ClothingAsset = ClothAssetData.ClothingAsset;
-			
-				if (!ClothingAsset)
-				{
-					continue;
-				}
-
-				bool bNeedsLodTransitionUpdate = false;
-				for (int32 LODIndex = 0; LODIndex < ClothingAsset->LodData.Num(); ++LODIndex)
-				{
-					TArray<TArrayView<FMeshToMeshVertData>, TInlineAllocator<8>> MeshToMeshDataViews;
-
-					for (int32 AttachedSectionIndex : ClothAssetData.AttachedSections[LODIndex])
-					{
-						MeshToMeshDataViews.Add(MakeArrayView(SectionsClothData[AttachedSectionIndex].MappingData));
-					}
-
-					bool bModified = MutableClothingModule->UpdateClothSimulationLOD(
-							LODIndex, *ClothingAsset, MakeConstArrayView(MeshToMeshDataViews));
-				
-					bNeedsLodTransitionUpdate = bNeedsLodTransitionUpdate || bModified;
-				}
-
-				if (bNeedsLodTransitionUpdate)
-				{
-					// This needs to happen after all LODs have been processed.
-					for (int32 LODIndex = 0; LODIndex < ClothingAsset->LodData.Num(); ++LODIndex)
-					{
-						MutableClothingModule->FixLODTransitionMappings(LODIndex, *ClothingAsset);
-					}
-				}
-			}	
-		}
-		else
-		{
-			UE_LOG(LogMutable, Warning, TEXT("MutableClothing plugin could not be found. Make sure the plugin is enabled if you want to use advanced clothing features."));
-		}
-	}
-
-	TArray<TArray<FMeshToMeshVertData>> ResidentLODMappingData;
-	ResidentLODMappingData.SetNum(Component->LODCount);
-
-	TArray<TArray<FClothBufferIndexMapping>> ResidentLODClothIndexMapping;
-	ResidentLODClothIndexMapping.SetNum(Component->LODCount);
-
-	// Zero all LODs (even those which do not use cloth).
-	for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-	{
 		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 		
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-		if (!MutableMesh)
+		if (!LOD->Mesh->HasClothing())
 		{
 			continue;
 		}
 		
-		ResidentLODClothIndexMapping[LODIndex].SetNumZeroed(MutableMesh->GetSurfaceCount());
-	}
+		TArray<FClothBufferIndexMapping> Mappings;
 
-	// Create the mapping of cloth LODs.
-	for (const UnrealConversionUtils::FSectionClothData& Data : SectionsClothData)
-	{
-		CreateClothMapping(Data, ResidentLODMappingData[Data.LODIndex], ResidentLODClothIndexMapping[Data.LODIndex]);
-	}
-
-	FSkeletalMeshRenderData* RenderResource = SkeletalMesh->GetResourceForRendering();
-	{
-		MUTABLE_CPUPROFILER_SCOPE(InitClothRenderData)
-
-		// Streamed
-		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Context->FirstResidentLOD[ComponentName]; ++LODIndex)
-		{
-			FSkeletalMeshLODRenderData& LODModel = RenderResource->LODRenderData[LODIndex];
-
-			if (LODsWithClothing[LODIndex])
-			{
-				TArray<FClothBufferIndexMapping> ClothIndexMapping;
-				ClothIndexMapping.SetNumZeroed(LODModel.RenderSections.Num());
-
-				int32 Stride = sizeof(FMeshToMeshVertData);
+		constexpr int32 Stride = sizeof(FMeshToMeshVertData);
 			
-				int32 NumVertices = 0; // Upper bound
-				for (const FSectionClothMetadata& Metadata : SectionClothMetadata)
-				{
-					if (Metadata.LODIndex == LODIndex)
-					{
-						// Based on FSkeletalMeshLODModel::GetClothMappingData().
-
-						FSkelMeshRenderSection& RenderSection = LODModel.RenderSections[Metadata.SectionIndex];
-						
-						check(Metadata.NumVertices == RenderSection.NumVertices); // Both values are upper bounds since we can not know the exact number of vertices without executing the code. 
-						
-						ClothIndexMapping[Metadata.SectionIndex].BaseVertexIndex = RenderSection.BaseVertexIndex;
-						ClothIndexMapping[Metadata.SectionIndex].MappingOffset = NumVertices;
-						ClothIndexMapping[Metadata.SectionIndex].LODBiasStride = Metadata.NumVertices;
-						
-						NumVertices += Metadata.NumVertices;
-					}
-				}
-				
-				LODModel.ClothVertexBuffer.SetMetadata(ClothIndexMapping, Stride, NumVertices);
-			}
-		}
-
-
-		// Resident
-		for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Context->NumLODsAvailable[ComponentName]; ++LODIndex)
+		int32 NumVertices = 0; // Upper bound
+			
+		const int32 NumSections = LOD->Mesh->Surfaces.Num();
+		for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
 		{
-			FSkeletalMeshLODRenderData& LODModel = RenderResource->LODRenderData[LODIndex];
+			FSkelMeshRenderSection& RenderSection = RenderLOD.RenderSections[SectionIndex];
+					
+			FClothBufferIndexMapping Mapping;
+			Mapping.BaseVertexIndex = RenderSection.BaseVertexIndex;
+			Mapping.MappingOffset = NumVertices;
+			Mapping.LODBiasStride = RenderSection.NumVertices;
+					
+			Mappings.Add(Mapping);
+						
+			NumVertices += RenderSection.NumVertices;
+		}
+			
+		RenderLOD.ClothVertexBuffer.SetMetadata(Mappings, Stride, NumVertices);
+	}
 	
-			if (LODsWithClothing[LODIndex])
+	// Residents
+	for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Context->NumLODsAvailable[ComponentName]; ++LODIndex)
+	{
+		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+
+		if (!LOD->Mesh->HasClothing())
+		{
+			continue;
+		}
+		
+		FSkeletalMeshLODRenderData& RenderLOD = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];
+		UnrealConversionUtils::ClothVertexBuffers(RenderLOD, *LOD->Mesh);
+	}
+	
+	// Other data
+	const int32 FirstLOD = Context->bStreamMeshLODs ?
+		Context->FirstLODAvailable[ComponentName] :
+		Context->GetFirstRequestedLOD()[ComponentName];
+
+	for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+	{
+		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+	
+		if (!LOD->Mesh->HasClothing())
+		{
+			continue;
+		}
+
+		FSkeletalMeshLODRenderData& RenderLOD = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];
+		
+		const int32 NumSections = LOD->Mesh->Surfaces.Num();
+		for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+		{
+			const UE::Mutable::Private::FCloth& Cloth = LOD->Mesh->ClothSections[SectionIndex];
+			
+			if (!Cloth.IsValid())
 			{
-				LODModel.ClothVertexBuffer.Init(ResidentLODMappingData[LODIndex], ResidentLODClothIndexMapping[LODIndex]);
+				continue;
 			}
+			
+			FSkelMeshRenderSection& RenderSection = RenderLOD.RenderSections[SectionIndex];
+			
+			UClothingAssetCommon* Asset = Cloth.ClothingAsset.Get();
+			const uint32 NumClothVertices = Cloth.Data.Num() ? Cloth.Data.Num() : RenderSection.NumVertices;
+			
+			RenderSection.CorrespondClothAssetIndex = ClothingAssets.AddUnique(Asset);
+
+			RenderSection.ClothMappingDataLODs.AddDefaulted(1);
+			RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices);
+			
+			FClothingSectionData& ClothingData = RenderSection.ClothingData;
+			ClothingData.AssetGuid = Asset->GetAssetGuid();
+			ClothingData.AssetLodIndex = Asset->LodMap[LODIndex];
 		}
 	}
 	
-	for (const FSectionClothMetadata& Metadata : SectionClothMetadata)
+	for (int32 Index = 0; Index < ClothingAssets.Num(); ++Index)
 	{
-		FSkeletalMeshLODRenderData& LODModel = RenderResource->LODRenderData[Metadata.LODIndex];
-		FSkelMeshRenderSection& SectionData = LODModel.RenderSections[Metadata.SectionIndex];
+		UClothingAssetCommon* Asset = CastChecked<UClothingAssetCommon>(ClothingAssets[Index]);
 
-		// Ideally we would copy the data of all LODs, but we do not have this information in the initial generation. In any case,
-		// ClothMappingDataLODs is only used for CPU Skinning, and some engine checks (they only check the array size).
-		// The size must be a multiple of SectionData.NumVertices. Currently Mutable only supports one influence per vertex (NumVertices * 1).
-		SectionData.ClothMappingDataLODs.AddDefaulted(1);
-		SectionData.ClothMappingDataLODs[0].SetNum(SectionData.NumVertices); // = MoveTemp(SectionWithCloth.MappingData);
-
-		FPerClothAssetData& AssetData = PerClothAssetData.FindChecked(Metadata.ClothAssetIndex);
-
-		SectionData.CorrespondClothAssetIndex = SkeletalMesh->GetClothingAssetIndex(AssetData.ClothingAsset);
-		SectionData.ClothingData.AssetGuid = AssetData.ClothingAsset->GetAssetGuid();
-		SectionData.ClothingData.AssetLodIndex = AssetData.ClothingAsset->LodMap[Metadata.LODIndex];
+		Asset = DuplicateObject<UClothingAssetCommon>(Asset, SkeletalMesh);
+		Asset->RefreshBoneMapping(SkeletalMesh);
+		Asset->CalculateReferenceBoneIndex();
+		
+		ClothingAssets[Index] = Asset;
 	}
 	
-	SkeletalMesh->SetHasActiveClothingAssets(!SectionClothMetadata.IsEmpty());
+	SkeletalMesh->SetMeshClothingAssets(ClothingAssets);
+	SkeletalMesh->SetHasActiveClothingAssets(!ClothingAssets.IsEmpty());
 }
 
 
@@ -4718,10 +4393,6 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 
 	TArray<TSharedRef<FInstanceUpdateData::FComponent>>& Components = Context->InstanceUpdateData.Components;
 	
-	const int32 NumClothingAssets = ModelResources.ClothingAssetsData.Num();
-	InstancePrivate->ClothingPhysicsAssets.Reset(NumClothingAssets);
-	InstancePrivate->ClothingPhysicsAssets.SetNum(NumClothingAssets);
-
 	InstancePrivate->GatheredAnimBPs.Empty();
 	InstancePrivate->AnimBPGameplayTags.Reset();
 	InstancePrivate->AnimBpPhysicsAssets.Reset();
@@ -4834,88 +4505,6 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 					}
 
 					LoadMorphTargetsMetadata(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.RealTimeMorphTargetMeshData);
-				}
-			}
-
-			// Cloth
-			{
-				// Data
-				// From FirstResidentLOD instead of FirstRequestedLOD since clothing we generate all LODs, even the hacky streaming copied ones.
-				for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-				{
-					const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-					if (!MutableMesh)
-					{
-						continue;
-					}
-
-					if (bUpdateMeshes)
-					{
-						LoadClothing(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.ClothingMeshData);
-					}
-				}
-
-				// Metadata
-				for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-				{
-					const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-					if (!MutableMesh)
-					{
-						continue;
-					}
-				
-					const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
-
-					for (uint64 ResourceId : StreamedResources)
-					{
-						FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
-
-						if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::Clothing)
-						{
-							check(TypedResourceId.Id != 0 && TypedResourceId.Id <= TNumericLimits<uint32>::Max());
-
-							const TMap<uint32, FClothingStreamable>& ClothingStreamables = ModelStreamableBulkData->ClothingStreamables;
-							if (const FClothingStreamable* ClothingStreamable = ClothingStreamables.Find(TypedResourceId.Id))
-							{
-								FClothingMeshData& ReadDestData = Context->InstanceUpdateData.ClothingMeshData.FindOrAdd(TypedResourceId.Id);
-								ReadDestData.ClothingAssetIndex = ClothingStreamable->ClothingAssetIndex;
-								ReadDestData.ClothingAssetLOD = ClothingStreamable->ClothingAssetLOD;
- 							
-								// TODO: Add async loading of ClothingAsset Data. This could be loaded as an streamead resource similar to and the asset user data.
-								int32 ClothingAssetIndex = ClothingStreamable->ClothingAssetIndex; 
-								int32 PhysicsAssetIndex = ClothingStreamable->PhysicsAssetIndex;					
-								const TSoftObjectPtr<UPhysicsAsset>& PhysicsAsset = ModelResources.PhysicsAssets.IsValidIndex(PhysicsAssetIndex) 
-										? ModelResources.PhysicsAssets[PhysicsAssetIndex] 
-										: nullptr;
-
-								// The entry should always be in the map
-								if (!PhysicsAsset.IsNull())
-								{
-									if (PhysicsAsset.Get())
-									{
-										if (InstancePrivate->ClothingPhysicsAssets.IsValidIndex(ClothingAssetIndex))
-										{
-											InstancePrivate->ClothingPhysicsAssets[ClothingAssetIndex] = PhysicsAsset.Get();
-										}
-											ComponentData.ClothingPhysicsAssetsToStream.Emplace(ClothingAssetIndex, PhysicsAssetIndex);
-									}
-									else
-									{
-										ComponentData.ClothingPhysicsAssetsToStream.Emplace(ClothingAssetIndex, PhysicsAssetIndex);
-										AssetsToStream.AddUnique(PhysicsAsset.ToSoftObjectPath());
-									}
-								}
-							}
-							else
-							{
-								UE_LOG(LogMutable, Error, TEXT("Invalid streamed clothing data block [%llu] found."), TypedResourceId.Id);
-							}
-						}
-					}
 				}
 			}
 		}
@@ -5279,19 +4868,6 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 #endif
 		}
 		PhysicsAssets.PhysicsAssetToLoad.Empty();
-		
-		// Loaded Clothing PhysicsAssets 
-		for ( TPair<int32, int32>& AssetToStream : ComponentData.ClothingPhysicsAssetsToStream )
-		{
-			const int32 AssetIndex = AssetToStream.Key;
-
-			if (InstancePrivate->ClothingPhysicsAssets.IsValidIndex(AssetIndex) && ModelResources.PhysicsAssets.IsValidIndex(AssetToStream.Value))
-			{
-				const TSoftObjectPtr<UPhysicsAsset>& PhysicsAssetPtr = ModelResources.PhysicsAssets[AssetToStream.Value];
-				InstancePrivate->ClothingPhysicsAssets[AssetIndex] = PhysicsAssetPtr.Get();
-			}
-		}
-		ComponentData.ClothingPhysicsAssetsToStream.Empty();
 
 		// Loaded anim BPs
 		for (TPair<FName, TSoftClassPtr<UAnimInstance>>& SlotAnimBP : ComponentData.AnimSlotToBP)

@@ -21,6 +21,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/StrongObjectPtr.h"
 
+struct FMeshToMeshVertData;
 class UTexture;
 class USkeletalMesh;
 
@@ -343,6 +344,9 @@ namespace UE::Mutable::Private
 	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const FName&);
 	MUTABLERUNTIME_API void operator>>(FInputArchive&, FName&);
 
+	//---------------------------------------------------------------------------------------------
+	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const FMeshToMeshVertData&);
+	MUTABLERUNTIME_API void operator>>(FInputArchive&, FMeshToMeshVertData&);
 
 	//---------------------------------------------------------------------------------------------
 	template<typename T, typename Alloc> 

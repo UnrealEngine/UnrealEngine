@@ -15,14 +15,15 @@
 #include "Tasks/Task.h"
 
 
+class UPhysicsAsset;
 struct FClothBufferIndexMapping;
 struct FMeshToMeshVertData;
 struct FCustomizableObjectMeshToMeshVertData;
-struct FClothingMeshData;
 struct FMorphTargetMeshData;
 
 namespace UE::Mutable::Private
 {
+	class FPhysicsBody;
 	class FMesh;
 	class FMeshBufferSet;
 }
@@ -158,12 +159,8 @@ namespace UnrealConversionUtils
 
 	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result);
 
-	void GetSectionClothData(const UE::Mutable::Private::FMesh& MutableMesh, int32 LODIndex, const TMap<uint32, FClothingMeshData>& ClothingMeshData, TArray<FSectionClothData>& SectionsClothData, int32& NumClothingDataNotFound);
+	TSharedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysicsBodyFromAsset(UPhysicsAsset* Asset, const TArray<uint8>& BodySetupRelevancyMap);
 	
-	void CopyMeshToMeshClothData(TArray<FSectionClothData>& SectionsClothData);
-
-	/** Based on FSkeletalMeshLODModel::GetClothMappingData() */
-	void CreateClothMapping(const FSectionClothData& SectionClothData, TArray<FMeshToMeshVertData>& MappingData, TArray<FClothBufferIndexMapping>& ClothIndexMapping);
 	
-	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FClothingMeshData>& ClothingMeshData, int32 LODIndex);
+	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh& MutableMesh);
 }

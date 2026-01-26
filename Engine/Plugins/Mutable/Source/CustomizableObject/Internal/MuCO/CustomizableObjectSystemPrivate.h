@@ -69,17 +69,6 @@ struct FMorphTargetMeshData
 };
 
 
-/** Serialized Cloth data. */
-struct FClothingMeshData
-{
-	int32 ClothingAssetIndex = INDEX_NONE;
-	int32 ClothingAssetLOD = INDEX_NONE;
-
-	/** Per vertex data. */
-	TArray<FCustomizableObjectMeshToMeshVertData> Data;
-};
-
-
 /** Mapping of FMorphTargetVertexData local names to global names. */
 struct FMappedMorphTargetMeshData
 {
@@ -105,14 +94,6 @@ void ReconstructMorphTargets(const UE::Mutable::Private::FMesh& Mesh, const TArr
 void LoadMorphTargetsData(FMutableStreamRequest& MutableDataStreamer, const UE::Mutable::Private::TManagedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
 
 void LoadMorphTargetsMetadata(const FMutableStreamRequest& MutableDataStreamer, const UE::Mutable::Private::TManagedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
-
-
-/** Request the Mutable Data Streamer to load Cloth blocks. Does not stream them.
- *  @param MutableDataStreamer Streamer to request the blocks.
- *  @param Mesh Mutable mesh to obtain which blocks to load.
- *  @param StreamingResult Key is the block. Value is the container where the data will be deserialized once streamed. */
-void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const UE::Mutable::Private::TManagedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FClothingMeshData>& StreamingResult);
-
 
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
@@ -411,9 +392,6 @@ struct FInstanceUpdateData
 	
 	/** Key is the Component Name. Value is the final Morph Target data to copy into the Skeletal Mesh. */
 	TMap<UE::Mutable::Private::FComponentId, FSkeletalMeshMorphTargets> RealTimeMorphTargets;
-
-	/** Key is the Block Id. Value is the LoadAdditionalAssetsAndData read destination. */
-	TMap<uint32, FClothingMeshData> ClothingMeshData;
 
 	struct FSkeletonData
 	{

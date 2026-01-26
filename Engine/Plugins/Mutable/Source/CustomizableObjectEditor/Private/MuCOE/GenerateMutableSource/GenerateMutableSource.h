@@ -46,7 +46,6 @@ class UCustomizableObjectNodeGroupProjectorParameter;
 class UCONodeSkeletalMeshSectionBase;
 class UCustomizableObjectNodeSwitchBase;
 class UCustomizableObjectNodeModifierClipWithMesh;
-struct FCustomizableObjectClothingAssetData;
 
 class FCustomizableObjectCompiler;
 class UTextureLODSettings;
@@ -382,20 +381,6 @@ struct FRealTimeMorphMeshData
 };
 
 
-/** See FClothingMeshData. */
-struct FClothingMeshDataSource
-{
-	int32 ClothingAssetIndex = INDEX_NONE;
-	int32 ClothingAssetLOD = INDEX_NONE;
-	int32 PhysicsAssetIndex = INDEX_NONE;
-	TArray<FCustomizableObjectMeshToMeshVertData> Data;
-
-	/* Used to group data when generating bulk data files. 
-	 * This property should not be taken into consideration when comparing structs.
-	 */
-	uint32 SourceId = 0;
-};
-
 struct FGroupProjectorTempData
 {
 	class UCustomizableObjectNodeGroupProjectorParameter* CustomizableObjectNodeGroupProjectorParameter;
@@ -547,11 +532,7 @@ struct FMutableCompilationContext
 
 	/** Data used for MorphTarget reconstruction. */
 	TMap<uint32, FRealTimeMorphMeshData> RealTimeMorphTargetPerMeshData;
-
-	/** Data used for Clothing reconstruction. */
-	TArray<FCustomizableObjectClothingAssetData> ClothingAssetsData;
-	TMap<uint32, FClothingMeshDataSource> ClothingPerMeshData;
-
+	
 	/** Stores the physics assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
 	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;
 

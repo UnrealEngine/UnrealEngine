@@ -44,9 +44,6 @@ struct FMutableUpdateMeshContext
 	/** Serialized data per block. */
 	TMap<uint32, FMorphTargetMeshData> MorphTargetMeshData;
 
-	/** Serialized data per block. */
-	TMap<uint32, FClothingMeshData> ClothingMeshData;
-
 	/** Task setup during the nominal operation of the mesh streaming system. It will be null in non-streaming operation. */
 	TSharedPtr<UE::Tasks::FTaskEvent> MeshStreamingPrerequisite;
 

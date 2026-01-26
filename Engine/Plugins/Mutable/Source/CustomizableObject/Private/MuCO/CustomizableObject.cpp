@@ -588,6 +588,36 @@ void UModelResources::InitCookData(UObject& InCustomizableObject)
 			Extension->MovePrivateReferencesToContainer(ResourceData.Data, &InCustomizableObject);
 		}
 	}
+	
+	for (TMap<uint32, TSoftObjectPtr<UObject>>::TIterator It = PassthroughObjects.CreateIterator(); It; ++It)
+	{
+		TSoftObjectPtr<UObject>& PassthroughObject = It->Value;
+		
+		UObject* Object = UE::Mutable::Private::LoadObject(PassthroughObject);
+		check(Object);
+		
+		const bool bDuplicate = Object->GetOuter() != &InCustomizableObject && !Object->HasAnyFlags(RF_Public);
+		if (bDuplicate)
+		{
+			UObject* DuplicatedObject = DuplicateObject(Object, &InCustomizableObject);
+
+			PassthroughObject = DuplicatedObject;
+			StolenPrivateObjects.Add(DuplicatedObject);
+
+			if (UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(DuplicatedObject))
+			{
+				for (TMap<FName, TObjectPtr<UClothConfigBase>>::TIterator ConfigIt = ClothingAsset->ClothConfigs.CreateIterator(); ConfigIt; ++ConfigIt)
+				{
+					TObjectPtr<UClothConfigBase>& ClothConfig = ConfigIt->Value;
+					
+					UClothConfigBase* DuplicatedClothConfig = DuplicateObject<UClothConfigBase>(ClothConfig, &InCustomizableObject);
+					
+					ClothConfig = DuplicatedClothConfig;
+					StolenPrivateObjects.Add(DuplicatedClothConfig);
+				}
+			}
+		}
+	}
 }
 
 
@@ -829,7 +859,6 @@ FString GetDataTypeExtension(UE::Mutable::Private::EStreamableDataType DataType)
 	case UE::Mutable::Private::EStreamableDataType::None:	return TEXT(".mut");
 	case UE::Mutable::Private::EStreamableDataType::Model: return TEXT("_M.mut");
 	case UE::Mutable::Private::EStreamableDataType::RealTimeMorph: return TEXT("_RTM.mut");
-	case UE::Mutable::Private::EStreamableDataType::Clothing:	return TEXT("_C.mut");
 	default:
 	{
 		unimplemented();
@@ -1148,14 +1177,6 @@ bool UCustomizableObjectPrivate::IsRealTimeMorphTargetsEnabled() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
 	return GetPublic()->bEnableRealTimeMorphTargets;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-
-bool UCustomizableObjectPrivate::IsClothingEnabled() const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
-	return GetPublic()->bEnableClothing;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -2102,7 +2123,6 @@ void FModelStreamableBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bCoo
 	MUTABLE_CPUPROFILER_SCOPE(FModelStreamableBulkData::Serialize);
 
 	Ar << ModelStreamables;
-	Ar << ClothingStreamables;
 	Ar << RealTimeMorphStreamables;
 
 	if (bCooked)
@@ -2404,7 +2424,6 @@ FCompilationOptions UCustomizableObjectPrivate::GetCompileOptions() const
 	Options.EmbeddedDataBytesLimit = EmbeddedDataBytesLimit;
 	Options.CustomizableObjectNumBoneInfluences = ICustomizableObjectModule::Get().GetNumBoneInfluences();
 	Options.bRealTimeMorphTargetsEnabled = IsRealTimeMorphTargetsEnabled();
-	Options.bClothingEnabled = IsClothingEnabled();
 	Options.b16BitBoneWeightsEnabled = Is16BitBoneWeightsEnabled();
 	Options.bSkinWeightProfilesEnabled = IsAltSkinWeightProfilesEnabled();
 	Options.bPhysicsAssetMergeEnabled = IsPhysicsAssetMergeEnabled();
@@ -2453,16 +2472,6 @@ namespace UE::Mutable::Private
 				const FBlock& Block = Blocks[BlockIndex];
 				check(Block.Offset + Block.Size <= DestSize);
 				PlatformData->MorphStreamableData.Get(Block.Id, TArrayView64<uint8>(DestData.GetData() + Block.Offset, Block.Size), bDropData);
-			}
-		}
-		else if (DataType == EStreamableDataType::Clothing)
-		{
-
-			for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
-			{
-				const FBlock& Block = Blocks[BlockIndex];
-				check(Block.Offset + Block.Size <= DestSize);
-				PlatformData->ClothingStreamableData.Get(Block.Id, TArrayView64<uint8>(DestData.GetData() + Block.Offset, Block.Size), bDropData);
 			}
 		}
 		else
@@ -2592,21 +2601,6 @@ namespace UE::Mutable::Private
 			}
 
 			DefaultBucket.DataSize += RealTimeMorphCategory.DataSize;
-		}
-
-		// Clothing. Iterate clothing streamables to accumulate their sizes.
-		{
-			// Add Clothing to the Default bucket
-			FFileCategory& ClothingCategory = DefaultBucket.Categories.AddDefaulted_GetRef();
-			ClothingCategory.Id.DataType = EStreamableDataType::Clothing;
-			
-			const TMap<uint32, FClothingStreamable>& ClothingStreamables = ModelStreamableBulkData.ClothingStreamables;
-			for (const TPair<uint32, FClothingStreamable>& ClothStreamable : ClothingStreamables)
-			{
-				ClothingCategory.DataSize += ClothStreamable.Value.Size;
-			}
-
-			DefaultBucket.DataSize += ClothingCategory.DataSize;
 		}
 		
 		// Limited number of files in each bucket. Find the ideal file distribution between categories based on the accumulated size of their resources.
@@ -2971,28 +2965,7 @@ namespace UE::Mutable::Private
 				AddNode(RootNode, NumRoms, RealTimeMorphCategory, CurrentBlock);
 			}
 		}
-
-		{
-			const TMap<uint32, FClothingStreamable>& ClothingStreamables = ModelStreamableBulkData.ClothingStreamables;
-
-			const FFileCategoryID ClothingCategory = { EStreamableDataType::Clothing, (uint16)UE::Mutable::Private::EDataType::None, (uint16)EMutableFileFlags::None };
-
-			for (const TPair<uint32, FClothingStreamable>& ClothStreamable : ClothingStreamables)
-			{
-				const uint32 BlockSize = ClothStreamable.Value.Size;
-
-				FBlock CurrentBlock = 
-				{ 
-					.Id = ClothStreamable.Key, 
-					.SourceId = ClothStreamable.Value.SourceId, 
-					.Size = BlockSize, 
-					.Offset = 0 
-				};
-
-				AddNode(RootNode, NumRoms, ClothingCategory, CurrentBlock);
-			}
-		}
-
+		
 		// Create Files list
 		for (TPair<FFileCategoryID, FClassifyNode>& Node : RootNode)
 		{
@@ -3030,19 +3003,6 @@ namespace UE::Mutable::Private
 					SourceOffset += Block.Size;
 
 					FMutableStreamableBlock& StreamableBlock = ModelStreamableBulkData.RealTimeMorphStreamables[Block.Id].Block;
-					StreamableBlock.FileId = FileIndex;
-					StreamableBlock.Offset = Block.Offset;
-				}
-				break;
-			}
-			case EStreamableDataType::Clothing:
-			{
-				for (FBlock& Block : File.Blocks)
-				{
-					Block.Offset = SourceOffset;
-					SourceOffset += Block.Size;
-
-					FMutableStreamableBlock& StreamableBlock = ModelStreamableBulkData.ClothingStreamables[Block.Id].Block;
 					StreamableBlock.FileId = FileIndex;
 					StreamableBlock.Offset = Block.Offset;
 				}
@@ -3121,7 +3081,6 @@ void SerializeCompilationOptionsForDDC(FArchive& Ar, FCompilationOptions& Option
 	Ar << Options.OptimizationLevel;
 	Ar << Options.CustomizableObjectNumBoneInfluences;
 	Ar << Options.bRealTimeMorphTargetsEnabled;
-	Ar << Options.bClothingEnabled;
 	Ar << Options.b16BitBoneWeightsEnabled;
 	Ar << Options.bSkinWeightProfilesEnabled;
 	Ar << Options.bPhysicsAssetMergeEnabled;
@@ -3379,7 +3338,6 @@ void UCustomizableObjectPrivate::LogMemory()
 		{
 			const FModelStreamableBulkData& Bulk = *ModelStreamableData->StreamingData;
 			StreamableData += Bulk.ModelStreamables.GetAllocatedSize();
-			StreamableData += Bulk.ClothingStreamables.GetAllocatedSize();
 			StreamableData += Bulk.RealTimeMorphStreamables.GetAllocatedSize();
 			StreamableData += Bulk.StreamableBulkData.GetAllocatedSize();
 		}
@@ -3404,8 +3362,6 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->SurfaceMetadata;
 				Arch << ModelResources->ParameterUIDataMap;
 				Arch << ModelResources->StateUIDataMap;
-				Arch << ModelResources->ClothSharedConfigsData;
-				Arch << ModelResources->ClothingAssetsData;
 				Arch << ModelResources->ComponentNamesPerObjectComponent;
 				Arch << ModelResources->MinLODs;
 				Arch << ModelResources->MinQualityLevelLODs;

@@ -51,9 +51,6 @@ struct FCompilationOptions
 	// Used to enable the use of real time morph targets.
 	bool bRealTimeMorphTargetsEnabled = false;
 
-	// Used to enable the use of clothing.
-	bool bClothingEnabled = false;
-
 	// Used to enable 16 bit bone weights
 	bool b16BitBoneWeightsEnabled = false;
 

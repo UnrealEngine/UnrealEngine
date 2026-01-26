@@ -3,6 +3,7 @@
 
 #include "MuR/Serialisation.h"
 
+#include "SkeletalMeshTypes.h"
 #include "Containers/Array.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMath.h"
@@ -79,9 +80,35 @@ namespace UE::Mutable::Private
 	    arch >> Temp;
 	    v = FName(Temp);
     }
-	
-	
-	void operator<<(FOutputArchive& Arch, const bool& T)
+
+
+    void operator<<(FOutputArchive& Ar, const FMeshToMeshVertData& Value)
+    {
+    	Ar << Value.PositionBaryCoordsAndDist; 
+    	Ar << Value.NormalBaryCoordsAndDist;
+    	Ar << Value.TangentBaryCoordsAndDist;
+    	Ar << Value.SourceMeshVertIndices[0];
+    	Ar << Value.SourceMeshVertIndices[1];
+    	Ar << Value.SourceMeshVertIndices[2];
+    	Ar << Value.SourceMeshVertIndices[3];
+    	Ar << Value.Weight;
+    }
+
+
+    void operator>>(FInputArchive& Ar, FMeshToMeshVertData& Value)
+    {
+    	Ar >> Value.PositionBaryCoordsAndDist; 
+    	Ar >> Value.NormalBaryCoordsAndDist;
+    	Ar >> Value.TangentBaryCoordsAndDist;
+    	Ar >> Value.SourceMeshVertIndices[0];
+    	Ar >> Value.SourceMeshVertIndices[1];
+    	Ar >> Value.SourceMeshVertIndices[2];
+    	Ar >> Value.SourceMeshVertIndices[3];
+    	Ar >> Value.Weight;
+    }
+
+
+    void operator<<(FOutputArchive& Arch, const bool& T)
     {
     	uint8 S = T ? 1 : 0;
     	Arch.Stream->Write(&S, sizeof(uint8));

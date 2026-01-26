@@ -230,6 +230,7 @@ namespace UE::Mutable::Private
 			if (!Result->Surfaces[I].SubMeshes.Num())
 			{
 				Result->Surfaces.RemoveAt(I, EAllowShrinking::No);
+				Result->ClothSections.RemoveAt(I, EAllowShrinking::No);
 			}
 		}
 
@@ -306,6 +307,35 @@ namespace UE::Mutable::Private
         return -1;
     }
 
+	
+	void CopyMoveBuffer(uint8* BufferData, uint32 ElemSize, int32 NumVertices, const TBitArray<>& UsedVertices)
+	{
+		int32 LastFreeVertexIndex = 0;
+
+		for (int32 VertexIndex = UsedVertices.FindFrom(true, 0); VertexIndex >= 0;)
+		{
+			const int32 UsedSpanBegin = VertexIndex;
+			VertexIndex = UsedVertices.FindFrom(false, VertexIndex);
+			VertexIndex = VertexIndex >= 0 ? VertexIndex : NumVertices;
+			const int32 UsedSpanEnd = VertexIndex;
+
+			VertexIndex = UsedVertices.FindFrom(true, VertexIndex);
+
+			// Copy vertex buffer span.	
+			const int32 UsedSpanSize = UsedSpanEnd - UsedSpanBegin;
+            
+			if (LastFreeVertexIndex != UsedSpanBegin)
+			{
+				FMemory::Memmove(
+						BufferData + LastFreeVertexIndex*ElemSize,
+						BufferData + UsedSpanBegin*ElemSize,
+						UsedSpanSize*ElemSize);
+			}
+
+			LastFreeVertexIndex += UsedSpanSize;
+		}
+	}
+	
 	
     void MeshRemoveVerticesWithCullSet(FMesh* Result, const TBitArray<>& VerticesToCull, bool bRemoveIfAllVerticesCulled)
     { 
@@ -453,6 +483,7 @@ namespace UE::Mutable::Private
         // This data will only be accessed by indices that have been mapped, No need to initialize. 
 		UsedVerticesMap.SetNumUninitialized(NumVertices);
 #endif
+    	
 		FMeshBufferSet& VertexBufferSet = Result->GetVertexBuffers();
 
 		const int32 NumBuffers = VertexBufferSet.GetBufferCount();
@@ -493,38 +524,26 @@ namespace UE::Mutable::Private
         {
             for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
             {
-                uint8* BufferData = VertexBufferSet.GetBufferData(BufferIndex); 
-                const uint32 ElemSize = VertexBufferSet.GetElementSize(BufferIndex);
+            	uint8* BufferData = VertexBufferSet.GetBufferData(BufferIndex); 
+            	const uint32 ElemSize = VertexBufferSet.GetElementSize(BufferIndex);
 
-                int32 LastFreeVertexIndex = 0;
-
-                for (int32 VertexIndex = UsedVertices.FindFrom(true, 0); VertexIndex >= 0;)
-                {
-                    const int32 UsedSpanBegin = VertexIndex;
-                    VertexIndex = UsedVertices.FindFrom(false, VertexIndex);
-                    VertexIndex = VertexIndex >= 0 ? VertexIndex : NumVertices;
-                    const int32 UsedSpanEnd = VertexIndex;
-
-                    VertexIndex = UsedVertices.FindFrom(true, VertexIndex);
-
-                    // Copy vertex buffer span.	
-                    const int32 UsedSpanSize = UsedSpanEnd - UsedSpanBegin;
-                    
-                    if (LastFreeVertexIndex != UsedSpanBegin)
-                    {
-                        FMemory::Memmove(
-                                BufferData + LastFreeVertexIndex*ElemSize,
-                                BufferData + UsedSpanBegin*ElemSize,
-                                UsedSpanSize*ElemSize);
-                    }
-
-                    LastFreeVertexIndex += UsedSpanSize;
-                }
-
-                check(LastFreeVertexIndex == NumVerticesRemaining);
+            	CopyMoveBuffer(BufferData, ElemSize, NumVertices, UsedVertices);
             }
         }
 		Result->GetVertexBuffers().SetElementCount(NumVerticesRemaining);
+    	
+    	check(Result->ClothSections.Num() == 1); // Check that we are only clipping meshes with one section.
+    	
+    	const uint32 NumClothVertices = Result->ClothSections[0].Data.Num();
+    	if (Result->ClothSections[0].IsValid() && NumClothVertices)
+    	{
+    		uint8* BufferData = reinterpret_cast<uint8*>(Result->ClothSections[0].Data.GetData());
+    		const int32 NumInfluences = NumClothVertices / NumVerticesRemaining;
+    		const uint32 ElemSize = sizeof(FMeshToMeshVertData) * NumInfluences;
+
+    		CopyMoveBuffer(BufferData, ElemSize, NumVertices, UsedVertices);
+    		Result->ClothSections[0].Data.SetNum(NumVerticesRemaining * NumInfluences);
+    	}
 
 		int32 LastFreeFaceIndex = 0;
 		if (bHasFaces)

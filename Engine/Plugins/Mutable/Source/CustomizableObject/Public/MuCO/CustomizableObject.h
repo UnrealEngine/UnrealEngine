@@ -281,9 +281,6 @@ private:
 	bool bEnableRealTimeMorphTargets = false;
 
 	UPROPERTY(EditAnywhere, Category = CompileOptions)
-	bool bEnableClothing = false;
-
-	UPROPERTY(EditAnywhere, Category = CompileOptions)
 	bool bEnable16BitBoneWeights = false;
 
 	UPROPERTY(EditAnywhere, Category = CompileOptions)

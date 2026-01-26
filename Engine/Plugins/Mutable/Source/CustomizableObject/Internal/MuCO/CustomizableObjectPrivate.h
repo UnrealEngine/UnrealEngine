@@ -4,7 +4,6 @@
 
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
-#include "MuCO/CustomizableObjectClothingTypes.h"
 #include "MuCO/CustomizableObjectStreamedResourceData.h"
 #include "MuCO/StateMachine.h"
 #include "MuCO/CustomizableObjectUIData.h"
@@ -51,6 +50,7 @@ class UAnimInstance;
 class UAssetUserData;
 class USkeletalMeshLODSettings;
 class UModelResources;
+class ITargetPlatform;
 struct FModelStreamableBulkData;
 struct FObjectAndNameAsStringProxyArchive;
 struct FCustomizableObjectInstanceDescriptor;
@@ -65,109 +65,6 @@ FString CUSTOMIZABLEOBJECT_API GetModelResourcesNameForPlatform(const UCustomiza
 FGuid CUSTOMIZABLEOBJECT_API GenerateDataDistributionIdentifier(const UCustomizableObject& CustomizableObject);
 
 #endif
-
-// A USTRUCT version of FMeshToMeshVertData in SkeletalMeshTypes.h
-// We are taking advantage of the padding data to store from which asset this data comes from
-// maintaining the same memory footprint than the original.
-USTRUCT()
-struct FCustomizableObjectMeshToMeshVertData
-{
-	GENERATED_USTRUCT_BODY()
-
-	FCustomizableObjectMeshToMeshVertData() = default;
-
-	explicit FCustomizableObjectMeshToMeshVertData(const FMeshToMeshVertData& Original)
-		: Weight(Original.Weight)
-	{
-		for (int32 i = 0; i < 4; ++i)
-		{
-			PositionBaryCoordsAndDist[i] = Original.PositionBaryCoordsAndDist[i];
-			NormalBaryCoordsAndDist[i] = Original.NormalBaryCoordsAndDist[i];
-			TangentBaryCoordsAndDist[i] = Original.TangentBaryCoordsAndDist[i];
-			SourceMeshVertIndices[i] = Original.SourceMeshVertIndices[i];
-		}
-	}
-		
-
-	explicit operator FMeshToMeshVertData() const
-	{
-		FMeshToMeshVertData ReturnValue;
-
-		for (int32 i = 0; i < 4; ++i)
-		{
-			ReturnValue.PositionBaryCoordsAndDist[i] = PositionBaryCoordsAndDist[i];
-			ReturnValue.NormalBaryCoordsAndDist[i] = NormalBaryCoordsAndDist[i];
-			ReturnValue.TangentBaryCoordsAndDist[i] = TangentBaryCoordsAndDist[i];
-			ReturnValue.SourceMeshVertIndices[i] = SourceMeshVertIndices[i];
-		}
-		ReturnValue.Weight = Weight;
-		ReturnValue.Padding = 0;
-
-		return ReturnValue;
-	}
-
-	
-	// Barycentric coords and distance along normal for the position of the final vert
-	UPROPERTY()
-	float PositionBaryCoordsAndDist[4] = {0.f};
-
-	// Barycentric coords and distance along normal for the location of the unit normal endpoint
-	// Actual normal = ResolvedNormalPosition - ResolvedPosition
-	UPROPERTY()
-	float NormalBaryCoordsAndDist[4] = {0.f};
-
-	// Barycentric coords and distance along normal for the location of the unit Tangent endpoint
-	// Actual normal = ResolvedNormalPosition - ResolvedPosition
-	UPROPERTY()
-	float TangentBaryCoordsAndDist[4] = {0.f};
-
-	// Contains the 3 indices for verts in the source mesh forming a triangle, the last element
-	// is a flag to decide how the skinning works, 0xffff uses no simulation, and just normal
-	// skinning, anything else uses the source mesh and the above skin data to get the final position
-	UPROPERTY()
-	uint16	 SourceMeshVertIndices[4] = {0u, 0u, 0u, 0u};
-
-	UPROPERTY()
-	float Weight = 0.0f;
-
-	// Non serialized, unused padding. This is present in the FMeshToMeshVertData struct as Padding for alignment.
-	uint32 UnusedPadding = 0;
-
-	/**
-	 * Serializer
-	 *
-	 * @param Ar - archive to serialize with
-	 * @param V - vertex to serialize
-	 * @return archive that was used
-	 */
-	friend FArchive& operator<<(FArchive& Ar, FCustomizableObjectMeshToMeshVertData& V)
-	{
-		Ar << V.PositionBaryCoordsAndDist[0];
-		Ar << V.PositionBaryCoordsAndDist[1];
-		Ar << V.PositionBaryCoordsAndDist[2];
-		Ar << V.PositionBaryCoordsAndDist[3];
-		Ar << V.NormalBaryCoordsAndDist[0];
-		Ar << V.NormalBaryCoordsAndDist[1];
-		Ar << V.NormalBaryCoordsAndDist[2];
-		Ar << V.NormalBaryCoordsAndDist[3];
-		Ar << V.TangentBaryCoordsAndDist[0];
-		Ar << V.TangentBaryCoordsAndDist[1];
-		Ar << V.TangentBaryCoordsAndDist[2];
-		Ar << V.TangentBaryCoordsAndDist[3];
-
-		Ar << V.SourceMeshVertIndices[0];
-		Ar << V.SourceMeshVertIndices[1];
-		Ar << V.SourceMeshVertIndices[2];
-		Ar << V.SourceMeshVertIndices[3];
-
-		Ar << V.Weight;
-
-		return Ar;
-	}
-};
-static_assert(sizeof(FCustomizableObjectMeshToMeshVertData) == sizeof(float)*4*3 + sizeof(uint16)*4 + sizeof(float) + sizeof(uint32));
-template<> struct TCanBulkSerialize<FCustomizableObjectMeshToMeshVertData> { enum { Value = true }; };
-
 
 // Warning! MutableCompiledDataHeader must be the first data serialized in a stream
 struct MutableCompiledDataStreamHeader
@@ -194,7 +91,6 @@ struct FCustomizableObjectStreameableResourceId
 		None                  = 0,
 		AssetUserData         = 1,
 		RealTimeMorphTarget   = 2,
-		Clothing              = 3,
 		Socket	              = 4,
 	};
 
@@ -696,17 +592,13 @@ struct FMutableMeshMetadata
 	
 	UPROPERTY()
 	uint32 MorphMetadataId = 0;
-
-	UPROPERTY()
-	uint32 ClothingMetadataId = 0;
-
+	
 	UPROPERTY()
 	uint32 SurfaceMetadataId = 0;
 
 	friend FArchive& operator<<(FArchive& Ar, FMutableMeshMetadata& Elem)
 	{
 		Ar << Elem.MorphMetadataId;
-		Ar << Elem.ClothingMetadataId;
 		Ar << Elem.SurfaceMetadataId;
 
 		return Ar;
@@ -734,41 +626,6 @@ struct FMutableSurfaceMetadata
 	}
 };
 
-
-USTRUCT()
-struct FClothingStreamable
-{
-	GENERATED_USTRUCT_BODY()
-	
-	UPROPERTY()
-	int32 ClothingAssetIndex = INDEX_NONE;
-	
-	UPROPERTY()
-	int32 ClothingAssetLOD = INDEX_NONE;
-	
-	UPROPERTY()
-	int32 PhysicsAssetIndex = INDEX_NONE;
-
-	UPROPERTY()
-	uint32 Size = 0;
-
-	UPROPERTY()
-	FMutableStreamableBlock Block;
-
-	UPROPERTY()
-	uint32 SourceId = 0;
-
-	friend FArchive& operator<<(FArchive& Ar, FClothingStreamable& Elem)
-	{
-		Ar << Elem.ClothingAssetIndex;
-		Ar << Elem.ClothingAssetLOD;
-		Ar << Elem.PhysicsAssetIndex;
-		Ar << Elem.Size;
-		Ar << Elem.Block;
-		Ar << Elem.SourceId;
-		return Ar;
-	}
-};
 
 USTRUCT()
 struct FMorphTargetVertexData
@@ -925,8 +782,7 @@ namespace UE::Mutable::Private
 		None = 0,
 		Model,
 		RealTimeMorph,
-		Clothing,
-
+		
 		DataTypeCount
 	};
 
@@ -1098,10 +954,7 @@ namespace UE::Mutable::Private
 
 		/** */
 		FModelStreamableData MorphStreamableData;
-
-		/** */
-		FModelStreamableData ClothingStreamableData;
-
+		
 		/** List of files to serialize. Each file has a list of binary blocks to be serialized. */
 		TArray<FFile> BulkDataFiles;
 	};
@@ -1156,9 +1009,7 @@ struct FModelStreamableBulkData
 {
 	/** Map of Hash to Streaming blocks, used to stream a block of data representing a resource from the BulkData */
 	TMap<uint32, FMutableStreamableBlock> ModelStreamables;
-
-	TMap<uint32, FClothingStreamable> ClothingStreamables;
-
+	
 	TMap<uint32, FRealTimeMorphStreamable> RealTimeMorphStreamables;
 
 	TArray<FByteBulkData> StreamableBulkData;
@@ -1180,7 +1031,6 @@ struct FModelStreamableBulkData
 	friend FArchive& operator<<(FArchive& Ar, FModelStreamableBulkData& Data)
 	{
 		Ar << Data.ModelStreamables;
-		Ar << Data.ClothingStreamables;
 		Ar << Data.RealTimeMorphStreamables;
 		Ar << Data.DDCValues;
 		// Don't serialize FByteBulkData manually, the data will be skipped.
@@ -1240,6 +1090,10 @@ public:
 	
 	UPROPERTY()
 	TMap<uint32, TSoftObjectPtr<UObject>> PassthroughObjects;
+
+	/** Objects that we can not directly reference since they are private. Pointing the original package is not of our interest since we would be including unnecessary assets. */
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> StolenPrivateObjects;
 	
 #if WITH_EDITORONLY_DATA
 	/** Runtime referenced textures used by the UE::Mutable::Private::FModel. */
@@ -1293,13 +1147,6 @@ public:
 	TMap<FIntegerParameterOptionKey, FIntegerParameterOptionDataTable> IntParameterOptionDataTable;
 #endif
 	
-	UPROPERTY()
-	TArray<FCustomizableObjectClothConfigData> ClothSharedConfigsData;	
-
-	UPROPERTY()
-	TArray<FCustomizableObjectClothingAssetData> ClothingAssetsData;
-
-
 	/** Currently not used, this option should be selectable from editor maybe as a compilation flag */
 	UPROPERTY()
 	bool bAllowClothingPhysicsEditsPropagation = true;
@@ -1708,6 +1555,8 @@ enum class ECustomizableObjectVersions : int32
 	ComponentId2,
 
 	BackoutGenerateBulkFileWithDataLimit,
+
+	ClothCore,
 	
 	ConvertBoneIdsToBoneNames,
 
@@ -1886,8 +1735,6 @@ public:
 	CUSTOMIZABLEOBJECT_API bool IsTableMaterialsParentCheckDisabled() const;
 
 	CUSTOMIZABLEOBJECT_API bool IsRealTimeMorphTargetsEnabled() const;
-
-	CUSTOMIZABLEOBJECT_API bool IsClothingEnabled() const;
 	
 	CUSTOMIZABLEOBJECT_API bool Is16BitBoneWeightsEnabled() const;
 	

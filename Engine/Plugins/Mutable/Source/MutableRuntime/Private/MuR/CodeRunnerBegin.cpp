@@ -1891,6 +1891,7 @@ namespace UE::Mutable::Private
 					check(!Item.bEvaluate);
 
 					OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
+					PassthroughObjectLoader->Add<UMaterialInterface>(Args.ClothID);
 
 					StoreNone(Item);
 					break;

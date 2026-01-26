@@ -323,8 +323,6 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 
 				LoadMorphTargetsData(StreamRequest, Mesh.ToStrongRef(), RefThis->OperationData->MorphTargetMeshData);
 				LoadMorphTargetsMetadata(StreamRequest, Mesh.ToStrongRef(), RefThis->OperationData->MorphTargetMeshData);
-				
-				LoadClothing(StreamRequest, Mesh.ToStrongRef(), RefThis->OperationData->ClothingMeshData);
 			}
 
 			// Stream data.
@@ -421,7 +419,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get(), Mesh->SurfaceIDs[LODIndexAbsolute], bOutMarkRenderStateDirty);
 		UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(LODResource, *const_cast<UCustomizableObjectSkeletalMesh*>(Mesh), LODIndexAbsolute, MutableMesh.Get(), Mesh->SkinWeightProfileIDs);
 		UnrealConversionUtils::MorphTargetVertexInfoBuffers(LODResource, *Mesh, *MutableMesh.Get(), OperationData->MorphTargetMeshData, LODIndexAbsolute, bGenerateCPUMorphTargetsIfNeeded);
-		UnrealConversionUtils::ClothVertexBuffers(LODResource, *MutableMesh.Get(), OperationData->ClothingMeshData, LODIndexAbsolute);
+		UnrealConversionUtils::ClothVertexBuffers(LODResource, *MutableMesh.Get());
 		
 		UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
 	}

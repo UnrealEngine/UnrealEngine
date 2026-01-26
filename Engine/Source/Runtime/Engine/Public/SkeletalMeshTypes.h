@@ -116,6 +116,18 @@ struct FMeshToMeshVertData
 	uint32	 Padding;
 
 	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FMeshToMeshVertData& V);
+	
+	bool operator==(const FMeshToMeshVertData& Other) const
+	{
+		return PositionBaryCoordsAndDist == Other.PositionBaryCoordsAndDist &&
+			NormalBaryCoordsAndDist == Other.NormalBaryCoordsAndDist &&
+			TangentBaryCoordsAndDist == Other.TangentBaryCoordsAndDist &&
+			SourceMeshVertIndices[0] == Other.SourceMeshVertIndices[0] &&
+			SourceMeshVertIndices[1] == Other.SourceMeshVertIndices[1] &&
+			SourceMeshVertIndices[2] == Other.SourceMeshVertIndices[2] &&
+			SourceMeshVertIndices[3] == Other.SourceMeshVertIndices[3] &&
+			Weight == Other.Weight;
+	}
 };
 
 /**

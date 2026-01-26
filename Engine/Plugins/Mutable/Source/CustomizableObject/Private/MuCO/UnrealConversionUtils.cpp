@@ -1814,181 +1814,131 @@ namespace UnrealConversionUtils
 				{
 					Result->MorphDataBuffer.Append({0, 0, 0});
 				}
-
+					
 				Result->EnsureSurfaceData();
+
+				// Cloth
+				{
+					FSkeletalMeshVertexClothBuffer& ClothVertexBuffer = Context->OriginalLOD->ClothVertexBuffer;
+
+					const TArray<FClothBufferIndexMapping>& SectionClothIndexMappings = ClothVertexBuffer.GetClothIndexMapping();
+
+					const bool bHasClothData = SectionClothIndexMappings.IsValidIndex(SectionIndex);
+					
+					UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid));
+					if (bHasClothData && ClothingAsset)
+					{
+						Result->ClothSections[0].ClothingAsset = UE::Mutable::Private::TPassthroughObjectPtr(ClothingAsset);
+
+						const FClothBufferIndexMapping& SectionClothIndexMapping = ClothVertexBuffer.GetClothIndexMapping()[SectionIndex];
+						
+						const uint32 FirstClothVertex = SectionClothIndexMapping.BaseVertexIndex;
+						
+						uint32 FirstClothVertexNextSection = ClothVertexBuffer.GetNumVertices();
+						for (int32 MappingIndex = SectionIndex + 1; MappingIndex < SectionClothIndexMappings.Num(); ++MappingIndex)
+						{
+							const int32 BaseVertexIndex = SectionClothIndexMappings[MappingIndex].BaseVertexIndex;
+							if (BaseVertexIndex)
+							{
+								FirstClothVertexNextSection = BaseVertexIndex;
+							}
+						}
+						const uint32 NumClothVertex = FirstClothVertexNextSection - FirstClothVertex;
+						const uint32 NumInfluences = SectionClothIndexMapping.LODBiasStride / Section.NumVertices;
+
+						uint32 NumClothLOD = NumClothVertex / (NumInfluences * Section.NumVertices);
+						if (NumClothLOD > 1)
+						{
+							NumClothLOD = 1;
+							UE_LOG(LogMutable, Error, TEXT("\"Mappings to Same LOD\" only supported in Ray Tracing \"Cloth LODBias Mode\" option for [%s] Skeletal Mesh"), *SkeletalMesh->GetName());
+						}
+						
+						uint32 NumVertices = SectionClothIndexMapping.LODBiasStride * NumClothLOD;
+
+						Result->ClothSections[0].Data.SetNumUninitialized(NumVertices);
+						FMemory::Memcpy(Result->ClothSections[0].Data.GetData(), &ClothVertexBuffer.MappingData(SectionClothIndexMapping.BaseVertexIndex), NumVertices * sizeof(FMeshToMeshVertData));
+					}	
+				}
+
+				// Physics Asset
+				{
+					// TODO
+				}
 			},
 			ConversionTask);
 
 		return FinalConversionTask;
 	}
+	
 
-
-	void GetSectionClothData(const UE::Mutable::Private::FMesh& MutableMesh, int32 LODIndex, const TMap<uint32, FClothingMeshData>& ClothingMeshData, TArray<FSectionClothData>& SectionsClothData, int32& NumClothingDataNotFound)
+	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh& MutableMesh)
 	{
-		MUTABLE_CPUPROFILER_SCOPE(GetSectionClothData);
+		const int32 NumSections = MutableMesh.Surfaces.Num();
+		check(NumSections == MutableMesh.ClothSections.Num());
 		
-		const UE::Mutable::Private::FMeshBufferSet& MeshSet = MutableMesh.GetVertexBuffers();
-
-		int32 ClothingIndexBuffer, ClothingIndexChannel;
-		MeshSet.FindChannel(UE::Mutable::Private::EMeshBufferSemantic::Other, 2, &ClothingIndexBuffer, &ClothingIndexChannel);
-
-		int32 ClothingResourceBuffer, ClothingResourceChannel;
-		MeshSet.FindChannel(UE::Mutable::Private::EMeshBufferSemantic::Other, 3, &ClothingResourceBuffer, &ClothingResourceChannel);
-
-		if (ClothingIndexBuffer >= 0 && ClothingResourceBuffer >= 0)
+		if (NumSections == 1) // Single section. No need to reconstruct data.
 		{
-			const int32* const ClothingDataBuffer = reinterpret_cast<const int32*>(MeshSet.GetBufferData(ClothingIndexBuffer));
-			const uint32* const ClothingDataResource = reinterpret_cast<const uint32*>(MeshSet.GetBufferData(ClothingResourceBuffer));
-
-			const int32 SurfaceCount = MutableMesh.GetSurfaceCount();
-			for (int32 SectionIndex = 0; SectionIndex < SurfaceCount; ++SectionIndex)
+			const uint32 NumClothVertices = MutableMesh.ClothSections[0].Data.Num();
+			if (MutableMesh.ClothSections[0].IsValid() && NumClothVertices)
 			{
-				int32 FirstVertex, VerticesCount, FirstIndex, IndicesCount, UnusedBoneIndex, UnusedBoneCount;
-				MutableMesh.GetSurface(SectionIndex, FirstVertex, VerticesCount, FirstIndex, IndicesCount, UnusedBoneIndex, UnusedBoneCount);
+				FClothBufferIndexMapping Mapping;
+				Mapping.BaseVertexIndex = 0;
+				Mapping.MappingOffset = 0;
+				Mapping.LODBiasStride = NumClothVertices;
+		
+				TArray<FClothBufferIndexMapping> Mappings;
+				Mappings.Add(Mapping);
+			
+				TArrayView<const FMeshToMeshVertData> DataView = TArrayView(MutableMesh.ClothSections[0].Data.GetData(), MutableMesh.ClothSections[0].Data.Num());
+				LODResource.ClothVertexBuffer.Init(DataView, Mappings);
+			}
+		}
+		else if (NumSections > 1)
+		{
+			int32 DataSize = 0;
+			for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+			{
+				DataSize += MutableMesh.ClothSections[SectionIndex].Data.Num();
+			}
+		
+			if (DataSize)
+			{
+				TArray<FMeshToMeshVertData> Data;
+				Data.Reserve(DataSize);
 
-				if (VerticesCount == 0 || IndicesCount == 0)
+				for (const UE::Mutable::Private::FCloth& Cloth : MutableMesh.ClothSections)
 				{
-					continue;
+					Data.Append(Cloth.Data);
 				}
-				
-				// A Section has cloth data on all its vertices or it does not have it in any.
-				// It can be determined if this section has clothing data just looking at the 
-				// first vertex of the section.
-				TArrayView<const int32> ClothingDataView(ClothingDataBuffer + FirstVertex, VerticesCount);
-				TArrayView<const uint32> ClothingResourceView(ClothingDataResource + FirstVertex, VerticesCount);
+			
+				TArray<FClothBufferIndexMapping> Mappings;
+				Mappings.SetNum(NumSections);
 
-				const int32 IndexCount = MutableMesh.GetIndexBuffers().GetElementCount();
-
-				TArrayView<const uint16> IndicesView16Bits;
-				TArrayView<const uint32> IndicesView32Bits;
-				
-				if (IndexCount)
+				uint32 VertexOffset = 0;
+				for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
 				{
-					if (MutableMesh.GetIndexBuffers().GetElementSize(0) == 2)
+					const UE::Mutable::Private::FCloth& Cloth = MutableMesh.ClothSections[SectionIndex];
+					const uint32 BaseVertexIndex = LODResource.RenderSections[SectionIndex].BaseVertexIndex;
+				
+					FClothBufferIndexMapping& Mapping = Mappings[SectionIndex];
+					if (Cloth.IsValid())
 					{
-						const uint16* IndexPtr = (const uint16*)MutableMesh.GetIndexBuffers().GetBufferData(0);
-						IndicesView16Bits = TArrayView<const uint16>(IndexPtr + FirstIndex, IndicesCount);
+						Mapping.BaseVertexIndex = BaseVertexIndex; 
+						Mapping.MappingOffset = VertexOffset;
+						Mapping.LODBiasStride = VertexOffset;
+
+						VertexOffset += Cloth.Data.Num();
 					}
 					else
 					{
-						const uint32* IndexPtr = (const uint32*)MutableMesh.GetIndexBuffers().GetBufferData(0);
-						IndicesView32Bits = TArrayView<const uint32>(IndexPtr + FirstIndex, IndicesCount);
+						Mapping.BaseVertexIndex = 0; 
+						Mapping.MappingOffset = 0;
+						Mapping.LODBiasStride = 0;
 					}
 				}
-			
-				if (!ClothingDataView.Num())
-				{
-					continue;
-				}
 
-				const uint32 ClothResourceId = ClothingResourceView[0];
-				if (ClothResourceId == 0)
-				{
-					continue;
-				}
-
-				const FClothingMeshData* SectionClothingData = ClothingMeshData.Find(ClothResourceId);
-
-				if (!SectionClothingData)
-				{
-					++NumClothingDataNotFound;
-					continue;
-				}
-
-				check(SectionClothingData->Data.Num());
-
-				SectionsClothData.Add(FSectionClothData {
-					SectionIndex,
-					LODIndex,
-					FirstVertex,
-					IndicesView16Bits,
-					IndicesView32Bits, 
-					ClothingDataView, 
-					MakeArrayView(SectionClothingData->Data.GetData(), SectionClothingData->Data.Num()),
-					TArray<FMeshToMeshVertData>() });
+				LODResource.ClothVertexBuffer.Init(Data, Mappings);
 			}
 		}
-	}
-
-
-	void CopyMeshToMeshClothData(TArray<FSectionClothData>& SectionsClothData)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(ClothCopyMeshToMeshData)
-		
-		// Copy MeshToMeshData.
-		for (FSectionClothData& SectionWithCloth : SectionsClothData)
-		{
-			const int32 NumVertices = SectionWithCloth.ClothingDataIndicesView.Num();
-
-			TArray<FMeshToMeshVertData>& ClothMappingData = SectionWithCloth.MappingData;
-			ClothMappingData.SetNum(NumVertices);
-
-			// Copy mesh to mesh data indexed by the index stored per vertex at compile time. 
-			for (int32 VertexIdx = 0; VertexIdx < NumVertices; ++VertexIdx)
-			{
-				// Possible Optimization: Gather consecutive indices in ClothingDataView and Memcpy the whole range.
-				// FMeshToMeshVertData and FCustomizableObjectMeshToMeshVertData have the same memory footprint and
-				// bytes in a FCustomizableObjectMeshToMeshVertData form a valid FMeshToMeshVertData (not the other way around).
-
-				static_assert(sizeof(FCustomizableObjectMeshToMeshVertData) == sizeof(FMeshToMeshVertData));
-				static_assert(TIsTrivial<FCustomizableObjectMeshToMeshVertData>::Value);
-				static_assert(TIsTrivial<FMeshToMeshVertData>::Value);
-
-				const int32 VertexDataIndex = SectionWithCloth.ClothingDataIndicesView[VertexIdx];
-				check(VertexDataIndex >= 0);
-
-				const FCustomizableObjectMeshToMeshVertData& SrcData = SectionWithCloth.ClothingDataView[VertexDataIndex];
-
-				FMeshToMeshVertData& DstData = ClothMappingData[VertexIdx];
-				FMemory::Memcpy(&DstData, &SrcData, sizeof(FMeshToMeshVertData));
-			}
-		}
-	}
-
-
-	void CreateClothMapping(const FSectionClothData& SectionClothData, TArray<FMeshToMeshVertData>& MappingData, TArray<FClothBufferIndexMapping>& ClothIndexMapping)
-	{
-		ClothIndexMapping[SectionClothData.SectionIndex] = FClothBufferIndexMapping {
-			static_cast<uint32>(SectionClothData.BaseVertex),
-			static_cast<uint32>(MappingData.Num()),
-			static_cast<uint32>(SectionClothData.MappingData.Num()) };
-		
-		MappingData.Append(SectionClothData.MappingData);
-	}
-
-
-	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FClothingMeshData>& ClothingMeshData, int32 LODIndex)
-	{
-		TArray<FSectionClothData> SectionsClothData;
-		SectionsClothData.Reserve(32);
-
-		int32 NumClothingDataNotFound = 0;
-
-		GetSectionClothData(MutableMesh, LODIndex, ClothingMeshData, SectionsClothData, NumClothingDataNotFound);
-	
-		if (NumClothingDataNotFound > 0)
-		{
-			UE_LOG(LogMutable, Error, TEXT("Some clothing data could not be loaded properly, clothing assets may not behave as expected."));
-		}
-
-		if (!SectionsClothData.Num())
-		{
-			return; // Nothing to do.
-		}
-
-		CopyMeshToMeshClothData(SectionsClothData);
-		
-		TArray<FMeshToMeshVertData> MappingData;
-		MappingData.Reserve(Algo::Accumulate(SectionsClothData, 0, [](int32 Sum, const FSectionClothData& Element){	return Sum + Element.MappingData.Num(); })); // Optimization.
-		
-		TArray<FClothBufferIndexMapping> ClothIndexMapping;
-		ClothIndexMapping.SetNumZeroed(LODResource.RenderSections.Num());
-
-		for (const FSectionClothData& Data : SectionsClothData)
-		{
-			CreateClothMapping(Data, MappingData, ClothIndexMapping);
-		}
-		
-		LODResource.ClothVertexBuffer.Init(MappingData, ClothIndexMapping);
 	}
 }
