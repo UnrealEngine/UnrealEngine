@@ -361,42 +361,6 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorWidget()
 				.Text(LOCTEXT("TasksLabel", "Launch Tasks"))
 			]
 
-			// extensions menu
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Right)
-			.Padding(4,2)
-			[
-				SNew(SComboButton)
-				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-				.ToolTipText(LOCTEXT("ExtensionsToolTip", "Select launcher extensions."))
-				.OnGetMenuContent(PropertyEditor.ToSharedRef(), &SCustomLaunchCustomProfileEditor::MakeExtensionsMenu)
-				.MenuPlacement(MenuPlacement_ComboBoxRight)
-				.ButtonContent()
-				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(1,3)
-					[
-						SNew(SImage)
-						.Image(FProjectLauncherStyle::Get().GetBrush("Icons.Plugins"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(1,3)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("ExtensionsLabel", "Extensions"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-				]
-			]
-
 			// new task button
 			+SHorizontalBox::Slot()
 			.AutoWidth()

@@ -37,7 +37,6 @@ public:
 	void SetProfile( const ILauncherProfilePtr& Profile );
 	ILauncherProfilePtr GetProfile() const { return CurrentProfile; }
 
-	TSharedRef<SWidget> MakeExtensionsMenu();
 	TSharedRef<SWidget> MakeCommandsMenu();
 
 	void RebuildTree();
@@ -70,7 +69,9 @@ private:
 
 	void MakeUATCommandSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileUATCommandRef UATCommand );
 	void MakeExtensionMenu( FMenuBuilder& MenuBuilder, EMenuType MenuType, TSharedRef<ProjectLauncher::FLaunchExtension> Extension, ILauncherProfileBuildCookRunPtr BuildCookRun = nullptr );
-	TSharedRef<SWidget> MakeUATCommandSubMenuWidget(ILauncherProfileUATCommandRef UATCommand);
+
+	void MakeTreeNodeSubMenu( FMenuBuilder& MenuBuilder, ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode);
+	TSharedRef<SWidget> MakeTreeNodeSubMenuWidget(ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode);
 
 	TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> GetExtensionForUATCommand(ILauncherProfileUATCommandRef UATCommand) const;
 	FSlateIcon GetIconForUATCommand(ILauncherProfileUATCommandPtr UATCommand) const;
