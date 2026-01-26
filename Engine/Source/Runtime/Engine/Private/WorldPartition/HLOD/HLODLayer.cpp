@@ -264,11 +264,6 @@ void UHLODLayer::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 	}
 }
 
-bool UHLODLayer::MustBeLoadedOnServer() const
-{
-	return HLODModifierClass && HLODModifierClass->GetDefaultObject<UWorldPartitionHLODModifier>()->MustBeLoadedOnServer();
-}
-
 #endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

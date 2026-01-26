@@ -20,7 +20,6 @@ class UWorldPartitionHLODModifierMeshDestruction : public UWorldPartitionHLODMod
 	UE_API virtual bool CanModifyHLOD(TSubclassOf<UHLODBuilder> InHLODBuilderClass) const override;
 	UE_API virtual void BeginHLODBuild(const FHLODBuildContext& InHLODBuildContext) override;
 	UE_API virtual void EndHLODBuild(TArray<UActorComponent*>&InOutComponents) override;
-	UE_API virtual bool MustBeLoadedOnServer() const override;
 
 private:
 	// Gathers a list of actors included in the merged mesh
