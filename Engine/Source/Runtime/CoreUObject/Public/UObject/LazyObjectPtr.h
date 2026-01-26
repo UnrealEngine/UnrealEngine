@@ -28,7 +28,8 @@ class UObject;
 template <typename T> struct TIsPODType;
 template <typename T> struct TIsWeakPointerType;
 
-#define MAX_PIE_INSTANCES 10
+// Max of 10 PIE instance + 1 Play As Client PIE instance
+#define MAX_PIE_INSTANCES 11
 
 /**
  * Wrapper structure for a GUID that uniquely identifies registered UObjects.
