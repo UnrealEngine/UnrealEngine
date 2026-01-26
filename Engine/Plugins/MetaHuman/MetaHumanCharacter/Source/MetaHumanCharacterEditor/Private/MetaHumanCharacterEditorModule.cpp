@@ -45,9 +45,18 @@ DEFINE_LOG_CATEGORY(LogMetaHumanCharacterEditor)
 
 namespace UE::MetaHuman
 {
+	static TAutoConsoleVariable<bool> CVarMHCSuppressContentWarnings
+	{
+		TEXT("mh.Character.SuppressContentWarnings"),
+		false,
+		TEXT("Set to true to disable warnings for missing Optional MHC Content."),
+		ECVF_Default
+	};
+
 	static void CheckMetaHumanContentInstallation()
 	{
-		if (!FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
+		if (!FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled() &&
+			!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())
 		{
 			static TWeakPtr<SNotificationItem> MetaHumanContentWarningNotification;
 
@@ -113,7 +122,10 @@ bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
 	if (!FPaths::DirectoryExists(MetaHumanContentFolderPath)
 		|| !FPaths::DirectoryExists(MetaHumanBodyTexturesFolderPath))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman Optional Content folder not found. MetaHuman Creator plugin initialized with limited features.");
+		if (!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman Optional Content folder not found. MetaHuman Creator plugin initialized with limited features.");
+		}
 		return false;
 	}
 
@@ -121,7 +133,10 @@ bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
 	FileManager.FindFilesRecursive(FoundFiles, *MetaHumanContentFolderPath, TEXT("*.ar"), /*Files=*/true, /*Directories=*/false);
 	if (FoundFiles.IsEmpty())
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman textures synthesis model data not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		if (!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman textures synthesis model data not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		}
 		return false;
 	}
 
@@ -129,7 +144,10 @@ bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
 	FileManager.FindFiles(FoundFiles, *MetaHumanBodyTexturesFolderPath, TEXT("*.uasset"));
 	if (FoundFiles.IsEmpty())
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman default textures for body skeletal meshes not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		if (!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman default textures for body skeletal meshes not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		}
 		return false;
 	}
 
