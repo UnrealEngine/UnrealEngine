@@ -298,7 +298,8 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 {
 	FMaterialVertexParameters Result = MakeInitializedMaterialVertexParameters();
 	Result.SceneData = Intermediates.SceneData;
-	
+	Result.PrimitiveId = Intermediates.SceneData.PrimitiveId;
+
 	Result.WorldPosition = WorldPosition;
 	if (bIsPreviousFrame)
 	{

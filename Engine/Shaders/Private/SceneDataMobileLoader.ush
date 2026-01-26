@@ -248,6 +248,17 @@ FInstanceSceneData LoadInstanceDataUBO(uint DrawInstanceId)
 	DataIdx += 1u;
 #endif
 
+	// SkinningData
+	{
+		InstanceData.SkinningData = 0;
+		const bool bHasSkinningData = (InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HAS_SKINNING_DATA) != 0u;
+		if (bHasSkinningData)
+		{
+			InstanceData.SkinningData = asuint(LoadInstanceDataElementUBO(DrawInstanceId, DataIdx+0).x);
+		}
+		DataIdx += 1u;
+	}
+
 	// CustomDataCount, TODO: yzw
 	{
 		float4 Data = LoadInstanceDataElementUBO(DrawInstanceId, DataIdx+0);
@@ -267,6 +278,7 @@ float LoadInstanceCustomDataElementUBO(uint DrawInstanceId, uint CustomDataIdx, 
 	#if ALLOW_STATIC_LIGHTING
 		CustomDataFloat4Offset += 1u; // one float4 reserved for pre-computed lighting
 	#endif
+	CustomDataFloat4Offset += 1u; // one float4 reserved for skinning data
 
 	const uint Float4Index = (CustomDataIdx >> 2u);
 	const uint CustomDataCount = asuint(LoadInstanceDataElementUBO(DrawInstanceId, CustomDataFloat4Offset).x);
