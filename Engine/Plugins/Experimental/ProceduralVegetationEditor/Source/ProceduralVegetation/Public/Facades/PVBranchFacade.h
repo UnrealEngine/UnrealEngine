@@ -113,6 +113,35 @@ namespace PV::Facades
 		
 		void FillPlantNumbers(const TArray<int32>& InputArray);
 
+		template<typename T>
+		FORCEINLINE bool GetValueFromAccessor(TManagedArrayAccessor<T> Accessor, T& OutValue, int32 Index, const T DefaultValue) const
+		{
+			if ((Accessor).IsValid() && (Accessor).IsValidIndex(Index))
+			{ 
+				OutValue = (Accessor)[Index]; 
+				return true;; 
+			}
+
+			OutValue = DefaultValue;
+			return false;
+		}
+
+		void GetParents(int32 Index, TArray<int32>& OutValue) const;
+
+		void GetChildren(int32 Index, TArray<int32>& OutValue) const;
+
+		void GetBranchPoints(int32 Index, TArray<int32>& OutValue) const;
+		
+		void GetBranchNumber(int32 Index, int32& OutValue) const;
+		
+		void GetBranchSourceBudNumber(int32 Index, int32& OutValue) const;
+		
+		void GetBranchHierarchyNumber(int32 Index, int32& OutValue) const;
+		
+		void GetBranchParentNumber(int32 Index, int32& OutValue) const;
+		
+		void GetPlantNumber(int32 Index, int32& OutValue) const;
+
 	private:
 		FManagedArrayCollection* Collection = nullptr;
 

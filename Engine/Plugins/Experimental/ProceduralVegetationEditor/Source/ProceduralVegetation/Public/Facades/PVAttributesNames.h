@@ -52,6 +52,8 @@ namespace PV::AttributeNames
 	inline static const FName BudNumber = FName(TEXT("budNumber"));
 	inline static const FName BudHormoneLevels = FName(TEXT("budHormoneLevels"));
 	inline static const FName BudDirection = FName(TEXT("budDirection"));
+	inline static const FName BudStatus = FName(TEXT("budStatus"));
+	inline static const FName BudLateralMeristem = FName(TEXT("budLateralMeristem"));
 	inline static const FName BranchGradient = FName(TEXT("branchGradient"));
 	inline static const FName PlantGradient = FName(TEXT("plantGradient"));
 	inline static const FName NjordPixelIndex = FName(TEXT("njord_pixelIdx"));

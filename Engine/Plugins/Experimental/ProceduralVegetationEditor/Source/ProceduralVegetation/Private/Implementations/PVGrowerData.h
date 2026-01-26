@@ -26,6 +26,8 @@ struct FPVBudDevelopment
 	{
 		return {Generation, BudAge, BranchAge, AgeSenescense, LightSenescense, RelativeBudAge};
 	}
+
+	void SetData(const TArray<int>& InArray);
 };
 
 USTRUCT()
@@ -49,6 +51,8 @@ struct FPVBudDirection
 	{
 		return { FVector3f(Apical), FVector3f(Axillary), FVector3f(LightOptimal), FVector3f(LightSubOptimal), FVector3f(CurveGuide), FVector3f(UpVector)};//-UpVector.X, UpVector.Z, UpVector.Y)};
 	}
+
+	void SetData(const TArray<FVector3f>& InArray);
 };
 
 USTRUCT()
@@ -72,6 +76,8 @@ struct FPVBudHarmoneLevels
 	{
 		return { Apical, Axillary, AxillaryInhibition, Radical, Ethylene, Cykininin };
 	}
+
+	void SetData(const TArray<float>& InArray);
 };
 
 USTRUCT()
@@ -97,6 +103,8 @@ struct FPVBudLateralMeristem
 	{
 		return { LateralMeristem, Multiplier, Inactive, Davinci, ParentDot, RootDistance, Degredation };
 	}
+
+	void SetData(const TArray<float>& InArray);
 };
 
 USTRUCT()
@@ -116,6 +124,8 @@ struct FPVBudLightDetected
 	{
 		return { Available, Resource, Branch, Collision };
 	}
+
+	void SetData(const TArray<float>& InArray);
 };
 
 USTRUCT()
@@ -147,6 +157,8 @@ struct FPVBudStatus
 	{
 		return { ApicalMeristem, Codominant, Axillary, Seed, Dormant, Triggered, NumTriggered, Inactive, BrokenTip, Broken };
 	}
+
+	void SetData(const TArray<int>& InArray);
 };
 
 USTRUCT()
@@ -330,13 +342,24 @@ public:
 	int32 MaxBudNumber = 0;
 
 public:
+	/*
+	 * Add the point to Points list and associate to the branch
+	 * Increments the BudNumber and add point to BudNumberIndexMap
+	 */
 	void AddPoint(TObjectPtr<UPVGrowerPoint> Point, TObjectPtr<UPVGrowerPrimitive> Primitive, bool bAddToBranch = true);
-	
+
+	/*
+	 * Add the point to points list and also add it to BudNumberIndexMap
+	 */
+	void AddPoint(TObjectPtr<UPVGrowerPoint> Point, int32 BudNumber);
+
 	void RemovePoint(int32 BudNumber);
 	
 	int32 GetPointIndex(int32 BudNumber);
 	
 	TObjectPtr<UPVGrowerPoint> GetPoint(int32 BudNumber) const;
+	
+	TObjectPtr<UPVGrowerPoint> GetPointFromIndex(int32 PointIndex) const;
 
 	int32 GetPrimitiveIndex(int32 BranchNumber) const;
 

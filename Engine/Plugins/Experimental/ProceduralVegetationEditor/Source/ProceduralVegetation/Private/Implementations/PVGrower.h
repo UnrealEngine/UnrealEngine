@@ -104,17 +104,27 @@ struct FPVGrower
 {
 	static void Grow(const FPVSeedPoint& SeedPoint, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& InCollection);
 	
+	static void Grow(const FManagedArrayCollection& InCollection, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& Collection);
+
 	static void FillCollection(FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
+	
+	static void FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
+	
+	static void FillPointsFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
+	
+	static void FillBranchesFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
 
 	static float RandomValue(uint32 Seed);
 
 	static void InitializeGrowth(const FPVGrowerParams& InGrowerParams, const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton);
+	
+	static void InitializeGrowth(const FManagedArrayCollection& InCollection, UPVGrowerData* Skeleton);
 
 	static void IterateGrowthCycles(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton);
 
 	static void PrintPoints(UPVGrowerData* Skeleton);
 
-	static void ConvertPointsToMeters(UPVGrowerData* Skeleton);
+	static void ConvertPointsToCentimeters(UPVGrowerData* Skeleton);
 	
 	static void SplitBranchSourcePoints(UPVGrowerData* Skeleton);
 

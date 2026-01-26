@@ -83,9 +83,21 @@ void FPVGrower::Grow(const FPVSeedPoint& SeedPoint, const FPVGrowerParams& InGro
 	TObjectPtr<UPVGrowerData> Skeleton = NewObject<UPVGrowerData>(GetTransientPackage(), UPVGrowerData::StaticClass(),FName("Skeleton"), RF_Public | RF_Transactional);
 	InitializeGrowth(InGrowerParams, SeedPoint, Skeleton);
 	IterateGrowthCycles(InGrowerParams, Skeleton);
-	ConvertPointsToMeters(Skeleton);
+	ConvertPointsToCentimeters(Skeleton);
 	SplitBranchSourcePoints(Skeleton);
 	FillCollection(InCollection, Skeleton);
+	//PrintPoints();
+}
+
+void FPVGrower::Grow(const FManagedArrayCollection& InCollection, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& Collection)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::Grow);
+	TObjectPtr<UPVGrowerData> Skeleton = NewObject<UPVGrowerData>(GetTransientPackage(), UPVGrowerData::StaticClass(),FName("Skeleton"), RF_Public | RF_Transactional);
+	InitializeGrowth(InCollection, Skeleton);
+	IterateGrowthCycles(InGrowerParams, Skeleton);
+	ConvertPointsToCentimeters(Skeleton);
+	SplitBranchSourcePoints(Skeleton);
+	FillCollection(Collection, Skeleton);
 	//PrintPoints();
 }
 
@@ -109,6 +121,8 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 	TArray<int32> BudNumbers;
 	TArray<TArray<float>> BudLightDetected;
 	TArray<TArray<int32>> BudDevelopment;
+	TArray<TArray<int32>> BudStatus;
+	TArray<TArray<float>> BudLateralMeristem;
 	TArray<float> NjordPixelIndices;
 	
 	int PointIndex = 0;
@@ -124,6 +138,8 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 		BudHormoneLevels.Add(Point->Bud.HarmoneLevels.GetDataArray());
 		BudDevelopment.Add(Point->Bud.Development.GetDataArray());
 		BudLightDetected.Add(Point->Bud.LightDetected.GetDataArray());
+		BudStatus.Add(Point->Bud.Status.GetDataArray());
+		BudLateralMeristem.Add(Point->Bud.LateralMeristem.GetDataArray());
 		NjordPixelIndices.Add(PointIndex+1);
 		PointIndex++;
 	}
@@ -137,6 +153,8 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 	PointFacade.FillGroundGradients(GroundGradients);
 	PointFacade.FillPointScales(PointScales);
 	PointFacade.FillBudDirections(BudDirections);
+	PointFacade.FillBudStatus(BudStatus);
+	PointFacade.FillBudLateralMeristem(BudLateralMeristem);
 	PointFacade.FillBranchGradients(BranchGradients);
 	PointFacade.FillBudHormoneLevels(BudHormoneLevels);
 	PointFacade.FillPlantGradients(PlantGradients);
@@ -205,6 +223,177 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 	check(BranchFacade.IsValid());
 }
 
+void FPVGrower::FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton)
+{
+	FillPointsFromCollection(Collection, Skeleton);
+	FillBranchesFromCollection(Collection, Skeleton);
+}
+
+void FPVGrower::FillPointsFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton)
+{
+	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(Collection);
+	const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
+
+	Skeleton->Points.Reserve(Positions.Num());
+
+	for (int i=0; i< Positions.Num(); i++)
+	{
+		int32 BudNumber = PointFacade.GetBudNumber(i);
+
+		// To ignore the Fused points
+		if (Skeleton->GetPointIndex(BudNumber) == INDEX_NONE)
+		{
+			UPVGrowerPoint* Point = NewObject<UPVGrowerPoint>(Skeleton,UPVGrowerPoint::StaticClass(),NAME_None, RF_Transactional);
+
+			FPVBud Bud;
+			Bud.BudNumber = BudNumber;
+
+			Skeleton->MaxBudNumber = FMath::Max(BudNumber, Skeleton->MaxBudNumber);
+			
+			TArray<int> DevelopmentArray;
+			PointFacade.GetBudDevelopment(i, DevelopmentArray);
+			Bud.Development.SetData(DevelopmentArray);
+
+			TArray<int> StatusArray;
+			PointFacade.GetBudStatus(i, StatusArray);
+			Bud.Status.SetData(StatusArray);
+		
+			TArray<float> HormoneLevelsArray;
+			PointFacade.GetBudHormoneLevels(i, HormoneLevelsArray);
+			Bud.HarmoneLevels.SetData(HormoneLevelsArray);
+
+			TArray<FVector3f> DirectionArray;
+			PointFacade.GetBudDirections(i, DirectionArray);
+			Bud.Direction.SetData(DirectionArray);
+		
+			TArray<float> LightDetectedArray;
+			PointFacade.GetBudLightDetected(i, LightDetectedArray);
+			Bud.LightDetected.SetData(LightDetectedArray);
+
+			TArray<float> LateralMeristemArray;
+			PointFacade.GetBudLateralMeristem(i, LateralMeristemArray);
+			Bud.LateralMeristem.SetData(LateralMeristemArray);
+
+			Point->Position = FVector(Positions[i]) * 0.01f;
+		
+			float LengthFromRoot;
+			PointFacade.GetLFR(i, LengthFromRoot);
+			Point->LengthFromRoot = LengthFromRoot;
+
+			float PScale;
+			PointFacade.GetPointScales(i, PScale);
+			Point->PScale = PScale * 0.01f;
+
+			PointFacade.GetBudNumbers(i, Bud.BudNumber);
+
+			Point->Bud = Bud;
+
+			Point->SeedInfo.PScale = 0.1;
+			Point->SeedInfo.PScaleRatio = 1;
+
+			Skeleton->AddPoint(Point, Bud.BudNumber);
+		}
+	}
+}
+
+void FPVGrower::FillBranchesFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton)
+{
+	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(Collection);
+
+	const int32 NumBranches = BranchFacade.GetElementCount();
+	Skeleton->Primitives.Reserve(NumBranches);
+
+	TArray<UPVGrowerPoint*> SplitPoints;
+
+	auto SwapSplitPointWithFusedPoint = [&SplitPoints, Skeleton](TArray<int32>& BranchPoints, int Index, int SourceBudNumber)
+	{
+		if (Index == 0)
+		{
+			UPVGrowerPoint* Point = Skeleton->GetPointFromIndex(BranchPoints[Index]);
+			if (Point && Point->Bud.Status.Seed == 0)
+			{
+				SplitPoints.Add(Point);
+				BranchPoints[Index] = Skeleton->GetPointIndex(SourceBudNumber);
+			}
+		}
+	};
+	
+	for (int i=0; i< NumBranches; i++)
+	{
+		UPVGrowerPrimitive* Primitive = NewObject<UPVGrowerPrimitive>(Skeleton,UPVGrowerPrimitive::StaticClass(),NAME_None, RF_Transactional);
+
+		TArray<int32> BranchPoints;
+		BranchFacade.GetBranchPoints(i, BranchPoints);
+
+		int32 BranchSourceBudNumber;
+		BranchFacade.GetBranchSourceBudNumber(i, BranchSourceBudNumber);
+		Primitive->BranchSourceBudNumber = BranchSourceBudNumber;
+
+		for (int j=0; j< BranchPoints.Num(); j++)
+		{
+			SwapSplitPointWithFusedPoint(BranchPoints, j, BranchSourceBudNumber);
+			
+			UPVGrowerPoint* Point = Skeleton->GetPointFromIndex(BranchPoints[j]);
+			if (Point)
+			{
+				Point->Primitive = Primitive;
+				Primitive->BranchBuds.Add(Point->Bud.BudNumber);
+
+				if (BranchPoints.IsValidIndex(j-1))
+				{
+					UPVGrowerPoint* PrevPoint = Skeleton->GetPointFromIndex(BranchPoints[j - 1]);
+					if (PrevPoint)
+					{
+						Point->Neighbors.AddUnique(PrevPoint);
+					}
+				}
+
+				if (BranchPoints.IsValidIndex(j + 1))
+				{
+					UPVGrowerPoint* NextPoint = Skeleton->GetPointFromIndex(BranchPoints[j + 1]);
+					if (NextPoint)
+					{
+						Point->Neighbors.AddUnique(NextPoint);
+					}
+				}
+			}
+			else
+			{
+				UE_LOG(LogProceduralVegetation, Warning, TEXT("Point Not found for index %i"), BranchPoints[j]);
+			}
+		}
+
+		TArray<int32> BranchParents;
+		BranchFacade.GetParents(i, BranchParents);
+		Primitive->Parents = BranchParents;
+
+		TArray<int32> BranchChildren;
+		BranchFacade.GetChildren(i, BranchChildren);
+		Primitive->Children = BranchChildren;
+
+		int32 BranchNumber = BranchFacade.GetBranchNumber(i);
+		Primitive->BranchNumber = BranchNumber;
+
+		int32 BranchParentNumber;
+		BranchFacade.GetBranchParentNumber(i, BranchParentNumber);
+		Primitive->BranchParentNumber = BranchParentNumber;
+
+		int32 BranchHierarchyNumber;
+		BranchFacade.GetBranchHierarchyNumber(i, BranchHierarchyNumber);
+
+		int32 BranchPlantNumber;
+		BranchFacade.GetPlantNumber(i, BranchPlantNumber);
+		Primitive->PlantNumber = BranchPlantNumber;
+
+		Skeleton->Primitives.Add(Primitive);
+	}
+
+	for (UPVGrowerPoint* Point : SplitPoints)
+	{
+		Skeleton->RemovePoint(Point->Bud.BudNumber);
+	}
+}
+
 float FPVGrower::RandomValue(uint32 Seed)
 {
 	std::default_random_engine RandomSeedEngine(Seed);
@@ -231,6 +420,15 @@ void FPVGrower::InitializeGrowth(const FPVGrowerParams& InGrowerParams, const FP
 	//Calculate MinRootDist from seed points
 }
 
+void FPVGrower::InitializeGrowth(const FManagedArrayCollection& InCollection, UPVGrowerData* Skeleton)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::InitializeGrowth);
+	check(Skeleton);
+
+	FillFromCollection(InCollection, Skeleton);
+	Skeleton->MaxBranchNumber = Skeleton->Primitives.Num();
+}
+
 void FPVGrower::IterateGrowthCycles(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton)
 {
 	FPVColliderMeshData ColliderMeshData;
@@ -252,7 +450,7 @@ void FPVGrower::PrintPoints( UPVGrowerData* Skeleton)
 	}
 }
 
-void FPVGrower::ConvertPointsToMeters(UPVGrowerData* Skeleton)
+void FPVGrower::ConvertPointsToCentimeters(UPVGrowerData* Skeleton)
 {
 	for (auto Point : Skeleton->Points)
 	{

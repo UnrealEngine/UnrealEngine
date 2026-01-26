@@ -4,10 +4,25 @@
 
 #include "CoreMinimal.h"
 #include "IShrinkableFacade.h"
+#include "VisualizeTexture.h"
+#include "Distributions/Distribution.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
 
 namespace PV::Facades
 {
+#define FILL_COLLECTION_ATTRIBUTE(Accessor, InputArray) \
+if (!Accessor.IsValid()) \
+{ \
+Accessor.Add(); \
+} \
+if (Accessor.Num() < InputArray.Num()) \
+{ \
+Accessor.AddElements(InputArray.Num() - Accessor.Num()); \
+} \
+for (int32 i = 0; i < InputArray.Num(); i++) \
+{ \
+Accessor.ModifyAt(i, InputArray[i]); \
+}
 	/**
 	 * FPointFacade is used to access and manipulate the Point Group data from the ProceduralVegetation's FManagedArrayCollection
 	 * Only add the frequently used Point attributes and their access to this facade, for the specific access write a new facade
@@ -144,6 +159,55 @@ namespace PV::Facades
 
 		void FillNjordPixelID(const TArray<float>& InputArray);
 
+		void FillBudStatus(const TArray<TArray<int>>& InputArray);
+
+		void FillBudLateralMeristem(const TArray<TArray<float>>& InputArray);
+
+		template<typename T>
+		FORCEINLINE bool GetValueFromAccessor(TManagedArrayAccessor<T> Accessor, T& OutValue, int32 Index, const T DefaultValue) const
+		{
+			if ((Accessor).IsValid() && (Accessor).IsValidIndex(Index))
+			{ 
+				OutValue = (Accessor)[Index]; 
+				return true;; 
+			}
+
+			OutValue = DefaultValue;
+			return false;
+		}
+		
+		void GetLFR(int32 Index, float& LFR) const;
+
+		void GetPointScaleGradient(int32 Index, float& OutPointScaleGradient) const;
+		
+		void GetHullGradient(int32 Index, float& OutHullGradient) const;
+
+		void GetMainTrunkGradients(int32 Index, float& OutValue) const;
+
+		void GetGroundGradients(int32 Index, float& OutValue) const;
+
+		void GetPointScales(int32 Index, float& OutValue) const;
+
+		void GetBudDirections(int32 Index, TArray<FVector3f>& OutValue) const;
+
+		void GetBranchGradients(int32 Index, float& OutValue) const;
+
+		void GetBudHormoneLevels(int32 Index, TArray<float>& OutValue) const;
+
+		void GetPlantGradients(int32 Index, float& OutValue) const;
+
+		void GetBudNumbers(int32 Index, int32& OutValue) const;
+
+		void GetBudLightDetected(int32 Index, TArray<float>& OutValue) const;
+
+		void GetBudDevelopment(int32 Index, TArray<int>& OutValue) const;
+		
+		void GetNjordPixelID(int32 Index, float& OutValue) const;
+
+		void GetBudStatus(int32 Index, TArray<int>& OutValue) const;
+		
+		void GetBudLateralMeristem(int32 Index, TArray<float>& OutValue) const;
+
 	private:
 		TManagedArrayAccessor<FVector3f> Positions;
 		TManagedArrayAccessor<float> LengthFromRoot;
@@ -153,6 +217,8 @@ namespace PV::Facades
 		TManagedArrayAccessor<float> GroundGradient;
 		TManagedArrayAccessor<float> PointScale;
 		TManagedArrayAccessor<TArray<FVector3f>> BudDirections;
+		TManagedArrayAccessor<TArray<int>> BudStatus;
+		TManagedArrayAccessor<TArray<float>> BudLateralMeristem;
 		TManagedArrayAccessor<float> BranchGradients;
 		TManagedArrayAccessor<TArray<float>> BudHormoneLevels;
 		TManagedArrayAccessor<float> PlantGradients;

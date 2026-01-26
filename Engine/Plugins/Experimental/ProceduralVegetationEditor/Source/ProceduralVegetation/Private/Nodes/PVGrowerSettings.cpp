@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVGrowerSettings.h"
+
+#include "ProceduralVegetationModule.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
@@ -39,7 +41,19 @@ TMap<UObject*, FTransform> UPVGrowerSettings::GetViewportObjects() const
 
 TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 {
-	return TArray<FPCGPinProperties>();
+	TArray<FPCGPinProperties> Properties;
+
+	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, GetInputPinTypeIdentifier());
+	Pin.SetAllowMultipleConnections(false);
+	Pin.SetOverrideOrUserParamPin();
+	Pin.bAllowMultipleData = false;
+
+	return Properties;
+}
+
+FPCGDataTypeIdentifier UPVGrowerSettings::GetInputPinTypeIdentifier() const
+{
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
 FPCGDataTypeIdentifier UPVGrowerSettings::GetOutputPinTypeIdentifier() const
@@ -62,15 +76,39 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 	
 	if (Settings)
 	{
-		FManagedArrayCollection OutCollection;
+		const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+		if (Inputs.IsValidIndex(0))
+		{
+			if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
+			{
+				const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
+
+				FManagedArrayCollection OutCollection;
 		
-		FPVSeedPoint SeedPoint;
-		FPVGrower::Grow(SeedPoint, Settings->GrowerParams, OutCollection);
+				FPVGrower::Grow(SkeletonCollection, Settings->GrowerParams, OutCollection);
 			
-		UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-		OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
+				UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+				OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 		
-		InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
+				InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
+			}
+			else
+			{
+				UE_LOG(LogProceduralVegetation, Log, TEXT("Invalid Input Data for FPVGrowerElement"));
+			}
+		}
+		else
+		{
+			FManagedArrayCollection OutCollection;
+		
+			FPVSeedPoint SeedPoint;
+			FPVGrower::Grow(SeedPoint, Settings->GrowerParams, OutCollection);
+			
+			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
+		
+			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
+		}
 	}
 	else
 	{

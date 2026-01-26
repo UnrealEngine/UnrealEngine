@@ -499,4 +499,44 @@ namespace PV::Facades
 	{
 		FILL_COLLECTION_ATTRIBUTE(PlantNumbers, InputArray);
 	}
+
+	void FBranchFacade::GetParents(int32 Index, TArray<int32>& OutValue) const
+	{
+		GetValueFromAccessor<TArray<int32>>(Parents, OutValue, Index, TArray<int32>());
+	}
+
+	void FBranchFacade::GetChildren(int32 Index, TArray<int32>& OutValue) const
+	{
+		GetValueFromAccessor<TArray<int32>>(Children, OutValue, Index, TArray<int32>());
+	}
+
+	void FBranchFacade::GetBranchPoints(int32 Index, TArray<int32>& OutValue) const
+	{
+		GetValueFromAccessor<TArray<int32>>(BranchPoints, OutValue, Index, TArray<int32>());
+	}
+
+	void FBranchFacade::GetBranchNumber(int32 Index, int32& OutValue) const
+	{
+		GetValueFromAccessor<int32>(BranchNumbers, OutValue, Index, -1);
+	}
+
+	void FBranchFacade::GetBranchSourceBudNumber(int32 Index, int32& OutValue) const
+	{
+		GetValueFromAccessor<int32>(BranchSourceBudNumber, OutValue, Index, -1);
+	}
+
+	void FBranchFacade::GetBranchHierarchyNumber(int32 Index, int32& OutValue) const
+	{
+		GetValueFromAccessor<int32>(BranchHierarchyNumber, OutValue, Index, -1);
+	}
+
+	void FBranchFacade::GetBranchParentNumber(int32 Index, int32& OutValue) const
+	{
+		GetValueFromAccessor<int32>(BranchParentNumbers, OutValue, Index, -1);
+	}
+
+	void FBranchFacade::GetPlantNumber(int32 Index, int32& OutValue) const
+	{
+		GetValueFromAccessor<int32>(PlantNumbers, OutValue, Index, -1);
+	}
 }
