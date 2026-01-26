@@ -664,49 +664,43 @@ void FD3D12StateCache::ApplyResourceTables(const FD3D12RootSignature* const pRoo
 	CBVSlotMask CurrentShaderDirtyCBVSlots[SF_NumStandardFrequencies] = {};
 #endif
 	UAVSlotMask CurrentShaderDirtyUAVSlots[SF_NumStandardFrequencies] = {};
-	uint32 NumUAVs = 0;
+	uint32 NumUAVs[SF_NumStandardFrequencies] = {};
 	uint32 NumSRVs[SF_NumStandardFrequencies] = {};
 #if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-	uint32 NumCBVs[SF_NumStandardFrequencies] ={};
+	uint32 NumCBVs[SF_NumStandardFrequencies] = {};
 #endif
 	uint32 NumViews = 0;
 
-	EShaderFrequency ComputeUAVStages[] = {SF_Compute};
-	EShaderFrequency GraphicsUAVStages[] = {SF_Vertex, SF_Pixel};
-
-	TArrayView<EShaderFrequency> UAVStages = StartStage == SF_Compute ? MakeArrayView(ComputeUAVStages) : MakeArrayView(GraphicsUAVStages);
-
 	for (uint32 iTries = 0; iTries < 2; ++iTries)
 	{
-		if (bUAVs)
-		{
-			for (EShaderFrequency UAVStage : UAVStages)
-			{
-				const UAVSlotMask CurrentShaderUAVRegisterMask = BitMask<UAVSlotMask>(PipelineState.Common.CurrentShaderUAVCounts[UAVStage]);
-				CurrentShaderDirtyUAVSlots[UAVStage] = CurrentShaderUAVRegisterMask & PipelineState.Common.UAVCache.DirtySlotMask[UAVStage];
-				if (CurrentShaderDirtyUAVSlots[UAVStage])
-				{
-					if (ResourceBindingTier <= D3D12_RESOURCE_BINDING_TIER_2)
-					{
-						// Tier 1 and 2 HW requires the full number of UAV descriptors defined in the root signature's descriptor table.
-						NumUAVs = pRootSignature->MaxUAVCount(UAVStage);
-					}
-					else
-					{
-						NumUAVs = PipelineState.Common.CurrentShaderUAVCounts[UAVStage];
-					}
-
-					check(NumUAVs > 0 && NumUAVs <= MAX_UAVS);
-					NumViews += NumUAVs;
-				}
-			}
-		}
-
 		for (uint32 Stage = StartStage; Stage < EndStage; ++Stage)
 		{
 			if (ShouldSkipStage(Stage))
 			{
 				continue;
+			}
+
+			if (bUAVs)
+			{
+				const UAVSlotMask CurrentShaderUAVRegisterMask = BitMask<UAVSlotMask>(PipelineState.Common.CurrentShaderUAVCounts[Stage]);
+				CurrentShaderDirtyUAVSlots[Stage] = CurrentShaderUAVRegisterMask & PipelineState.Common.UAVCache.DirtySlotMask[Stage];
+				if (CurrentShaderDirtyUAVSlots[Stage])
+				{
+					check(D3D12DoesShaderFrequencySupportUAV(static_cast<EShaderFrequency>(Stage)));
+
+					if (ResourceBindingTier <= D3D12_RESOURCE_BINDING_TIER_2)
+					{
+						// Tier 1 and 2 HW requires the full number of UAV descriptors defined in the root signature's descriptor table.
+						NumUAVs[Stage] = pRootSignature->MaxUAVCount(Stage);
+					}
+					else
+					{
+						NumUAVs[Stage] = PipelineState.Common.CurrentShaderUAVCounts[Stage];
+					}
+
+					check(NumUAVs[Stage] > 0 && NumUAVs[Stage] <= MAX_UAVS);
+					NumViews += NumUAVs[Stage];
+				}
 			}
 
 			if (bSRVs)
@@ -775,14 +769,19 @@ void FD3D12StateCache::ApplyResourceTables(const FD3D12RootSignature* const pRoo
 	uint32 ViewHeapSlot = DescriptorCache.GetCurrentViewHeap()->ReserveSlots(NumViews);
 
 	// Unordered access views
+	if (bUAVs)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_D3D12ApplyStateSetUAVTime);
-		for (EShaderFrequency UAVStage : UAVStages)
+		//SCOPE_CYCLE_COUNTER(STAT_D3D12ApplyStateSetUAVTime);
+		FD3D12UnorderedAccessViewCache& UAVCache = PipelineState.Common.UAVCache;
+
+		for (uint32 Index = StartStage; Index < EndStage; Index++)
 		{
-			if (CurrentShaderDirtyUAVSlots[UAVStage])
+			if (CurrentShaderDirtyUAVSlots[Index])
 			{
-				const D3D12_GPU_DESCRIPTOR_HANDLE BindDescriptor = DescriptorCache.BuildUAVTable(UAVStage, pRootSignature, PipelineState.Common.UAVCache, CurrentShaderDirtyUAVSlots[UAVStage], NumUAVs, ViewHeapSlot);
-				DescriptorCache.SetUAVTable(UAVStage, pRootSignature, PipelineState.Common.UAVCache, NumUAVs, BindDescriptor);
+				const EShaderFrequency ShaderFrequency = static_cast<EShaderFrequency>(Index);
+
+				const D3D12_GPU_DESCRIPTOR_HANDLE BindDescriptor = DescriptorCache.BuildUAVTable(ShaderFrequency, pRootSignature, UAVCache, CurrentShaderDirtyUAVSlots[Index], NumUAVs[Index], ViewHeapSlot);
+				DescriptorCache.SetUAVTable(ShaderFrequency, pRootSignature, UAVCache, NumUAVs[Index], BindDescriptor);
 			}
 		}
 	}
@@ -1306,7 +1305,6 @@ void FD3D12StateCache::SetRootConstants(const FUint32Vector4& Constants)
 void FD3D12StateCache::ClearUAVs(EShaderFrequency ShaderStage)
 {
 	FD3D12UnorderedAccessViewCache& Cache = PipelineState.Common.UAVCache;
-	const bool bIsCompute = ShaderStage == SF_Compute;
 
 	for (uint32 i = 0; i < MAX_UAVS; ++i)
 	{
@@ -1318,7 +1316,7 @@ void FD3D12StateCache::ClearUAVs(EShaderFrequency ShaderStage)
 	}
 }
 
-void FD3D12StateCache::SetUAV(EShaderFrequency ShaderStage, uint32 SlotIndex, FD3D12UnorderedAccessView* UAV, uint32 InitialCount)
+void FD3D12StateCache::SetUAV(EShaderFrequency ShaderStage, uint32 SlotIndex, FD3D12UnorderedAccessView* UAV)
 {
 	SCOPE_CYCLE_COUNTER(STAT_D3D12SetUnorderedAccessViewTime);
 

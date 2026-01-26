@@ -451,12 +451,6 @@ void FD3D12CommandContext::SetUAVParameter(EShaderFrequency Frequency, uint32 UA
 	StateCache.SetUAV(Frequency, UAVIndex, UAV);
 }
 
-void FD3D12CommandContext::SetUAVParameter(EShaderFrequency Frequency, uint32 UAVIndex, FD3D12UnorderedAccessView* UAV, uint32 InitialCount)
-{
-	ClearShaderResources(UAV, EShaderParameterTypeMask::SRVMask);
-	StateCache.SetUAV(Frequency, UAVIndex, UAV, InitialCount);
-}
-
 void FD3D12CommandContext::SetSRVParameter(EShaderFrequency Frequency, uint32 SRVIndex, FD3D12ShaderResourceView* SRV)
 {
 	StateCache.SetShaderResourceView(Frequency, SRV, SRVIndex);
@@ -663,13 +657,13 @@ static void SetShaderParametersOnContext(
 	{
 		if (Parameter.Type == FRHIShaderParameterResource::EType::UnorderedAccessView)
 		{
-			if (ShaderFrequency == SF_Pixel || ShaderFrequency == SF_Vertex|| ShaderFrequency == SF_Compute)
+			if (D3D12DoesShaderFrequencySupportUAV(ShaderFrequency))
 			{
 				Binder.SetUAV(static_cast<FRHIUnorderedAccessView*>(Parameter.Resource), Parameter.Index, true);
 			}
 			else
 			{
-				checkf(false, TEXT("TShaderRHI Can't have compute shader to be set. UAVs are not supported tessellation and geometry shaders."));
+				checkf(false, TEXT("UAV set on unsupported shader frequency: %s"), GetShaderFrequencyString(ShaderFrequency));
 			}
 		}
 	}
@@ -754,13 +748,13 @@ static void SetShaderUnbindsOnContext(
 			Context.StateCache.SetShaderResourceView(ShaderFrequency, nullptr, Unbind.Index);
 			break;
 		case FRHIShaderParameterUnbind::EType::UnorderedAccessView:
-			if (ShaderFrequency == SF_Pixel || ShaderFrequency == SF_Vertex || ShaderFrequency == SF_Compute)
+			if (D3D12DoesShaderFrequencySupportUAV(ShaderFrequency))
 			{
 				Context.StateCache.SetUAV(ShaderFrequency, Unbind.Index, nullptr);
 			}
 			else
 			{
-				checkf(false, TEXT("TShaderRHI Can't have compute shader to be set. UAVs are not supported tessellation and geometry shaders."));
+				checkf(false, TEXT("UAV set on unsupported shader frequency: %s"), GetShaderFrequencyString(ShaderFrequency));
 			}
 			break;
 		default:

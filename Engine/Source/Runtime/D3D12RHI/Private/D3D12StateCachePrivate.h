@@ -705,7 +705,7 @@ public:
 
 	void SetRootConstants(const FUint32Vector4& Constants);
 
-	void SetUAV(EShaderFrequency ShaderStage, uint32 SlotIndex, FD3D12UnorderedAccessView* UAV, uint32 InitialCount = -1);
+	void SetUAV(EShaderFrequency ShaderStage, uint32 SlotIndex, FD3D12UnorderedAccessView* UAV);
 
 	void ClearUAVs(EShaderFrequency ShaderStage);
 

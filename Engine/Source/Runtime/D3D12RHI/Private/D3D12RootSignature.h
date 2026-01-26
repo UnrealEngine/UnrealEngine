@@ -25,14 +25,18 @@ enum ERootParameterKeys
 	GS_CBVs,
 	GS_RootCBVs,
 	GS_Samplers,
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 	MS_SRVs,
 	MS_CBVs,
 	MS_RootCBVs,
 	MS_Samplers,
+	MS_UAVs,
 	AS_SRVs,
 	AS_CBVs,
 	AS_RootCBVs,
 	AS_Samplers,
+	AS_UAVs,
+#endif
 	ALL_SRVs,
 	ALL_CBVs,
 	ALL_RootCBVs,
@@ -112,8 +116,10 @@ public:
 		switch (ShaderStage)
 		{
 		case SF_Vertex: return BindSlotMap[VS_Samplers];
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 		case SF_Mesh: return BindSlotMap[MS_Samplers];
 		case SF_Amplification: return BindSlotMap[AS_Samplers];
+#endif
 		case SF_Pixel: return BindSlotMap[PS_Samplers];
 		case SF_Geometry: return BindSlotMap[GS_Samplers];
 		case SF_Compute: return BindSlotMap[ALL_Samplers];
@@ -128,8 +134,10 @@ public:
 		switch (ShaderStage)
 		{
 		case SF_Vertex: return BindSlotMap[VS_SRVs];
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 		case SF_Mesh: return BindSlotMap[MS_SRVs];
 		case SF_Amplification: return BindSlotMap[AS_SRVs];
+#endif
 		case SF_Pixel: return BindSlotMap[PS_SRVs];
 		case SF_Geometry: return BindSlotMap[GS_SRVs];
 		case SF_Compute: return BindSlotMap[ALL_SRVs];
@@ -144,8 +152,10 @@ public:
 		switch (ShaderStage)
 		{
 		case SF_Vertex: return BindSlotMap[VS_CBVs];
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 		case SF_Mesh: return BindSlotMap[MS_CBVs];
 		case SF_Amplification: return BindSlotMap[AS_CBVs];
+#endif
 		case SF_Pixel: return BindSlotMap[PS_CBVs];
 		case SF_Geometry: return BindSlotMap[GS_CBVs];
 		case SF_Compute: return BindSlotMap[ALL_CBVs];
@@ -160,8 +170,10 @@ public:
 		switch (ShaderStage)
 		{
 		case SF_Vertex: return BindSlotMap[VS_RootCBVs];
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 		case SF_Mesh: return BindSlotMap[MS_RootCBVs];
 		case SF_Amplification: return BindSlotMap[AS_RootCBVs];
+#endif
 		case SF_Pixel: return BindSlotMap[PS_RootCBVs];
 		case SF_Geometry: return BindSlotMap[GS_RootCBVs];
 
@@ -181,9 +193,21 @@ public:
 
 	inline uint32 UAVRDTBindSlot(EShaderFrequency ShaderStage) const
 	{
-		check(ShaderStage == SF_Pixel || ShaderStage == SF_Vertex || ShaderStage == SF_Compute);
-		const uint32 MapSlotIndex = ShaderStage == SF_Vertex ? VS_UAVs : ALL_UAVs;
-		return BindSlotMap[MapSlotIndex];
+		switch (ShaderStage)
+		{
+		case SF_Vertex: return BindSlotMap[VS_UAVs];
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		case SF_Mesh: return BindSlotMap[MS_UAVs];
+		case SF_Amplification: return BindSlotMap[AS_UAVs];
+#endif
+		case SF_Pixel: return BindSlotMap[ALL_UAVs];
+
+		case SF_NumFrequencies:
+		case SF_Compute: return BindSlotMap[ALL_UAVs];
+
+		default: check(false);
+			return UINT_MAX;
+		}
 	}
 
 	inline static bool IsValidBindSlot(uint32 BindSlotMapIndex)
@@ -246,8 +270,10 @@ private:
 		switch (SF)
 		{
 		case SF_Vertex: pBindSlot = &BindSlotMap[VS_Samplers]; break;
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 		case SF_Mesh: pBindSlot = &BindSlotMap[MS_Samplers]; break;
 		case SF_Amplification: pBindSlot = &BindSlotMap[AS_Samplers]; break;
+#endif
 		case SF_Pixel: pBindSlot = &BindSlotMap[PS_Samplers]; break;
 		case SF_Geometry: pBindSlot = &BindSlotMap[GS_Samplers]; break;
 
@@ -270,8 +296,10 @@ private:
 		switch (SF)
 		{
 		case SF_Vertex: pBindSlot = &BindSlotMap[VS_SRVs]; break;
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 		case SF_Mesh: pBindSlot = &BindSlotMap[MS_SRVs]; break;
 		case SF_Amplification: pBindSlot = &BindSlotMap[AS_SRVs]; break;
+#endif
 		case SF_Pixel: pBindSlot = &BindSlotMap[PS_SRVs]; break;
 		case SF_Geometry: pBindSlot = &BindSlotMap[GS_SRVs]; break;
 
@@ -294,8 +322,10 @@ private:
 		switch (SF)
 		{
 		case SF_Vertex: pBindSlot = &BindSlotMap[VS_CBVs]; break;
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 		case SF_Mesh: pBindSlot = &BindSlotMap[MS_CBVs]; break;
 		case SF_Amplification: pBindSlot = &BindSlotMap[AS_CBVs]; break;
+#endif
 		case SF_Pixel: pBindSlot = &BindSlotMap[PS_CBVs]; break;
 		case SF_Geometry: pBindSlot = &BindSlotMap[GS_CBVs]; break;
 
@@ -318,8 +348,10 @@ private:
 		switch (SF)
 		{
 		case SF_Vertex: pBindSlot = &BindSlotMap[VS_RootCBVs]; break;
+#if PLATFORM_SUPPORTS_MESH_SHADERS
 		case SF_Mesh: pBindSlot = &BindSlotMap[MS_RootCBVs]; break;
 		case SF_Amplification: pBindSlot = &BindSlotMap[AS_RootCBVs]; break;
+#endif
 		case SF_Pixel: pBindSlot = &BindSlotMap[PS_RootCBVs]; break;
 		case SF_Geometry: pBindSlot = &BindSlotMap[GS_RootCBVs]; break;
 
@@ -338,10 +370,22 @@ private:
 
 	inline void SetUAVRDTBindSlot(EShaderFrequency SF, uint8 RootParameterIndex)
 	{
-		check(SF == SF_Pixel || SF == SF_Vertex || SF == SF_Compute || SF == SF_NumFrequencies);
+		uint8* pBindSlot = nullptr;
+		switch (SF)
+		{
+		case SF_Vertex: pBindSlot = &BindSlotMap[VS_UAVs]; break;
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		case SF_Mesh: pBindSlot = &BindSlotMap[MS_UAVs]; break;
+		case SF_Amplification: pBindSlot = &BindSlotMap[AS_UAVs]; break;
+#endif
+		case SF_Pixel: pBindSlot = &BindSlotMap[ALL_UAVs]; break;
 
-		const uint32 MapSlotIndex = SF == SF_Vertex ? VS_UAVs : ALL_UAVs;
-		uint8* pBindSlot = &BindSlotMap[MapSlotIndex];
+		case SF_Compute:
+		case SF_NumFrequencies: pBindSlot = &BindSlotMap[ALL_UAVs]; break;
+
+		default: check(false);
+			return;
+		}
 
 		check(*pBindSlot == InvalidBindSlotMapIndex);
 		*pBindSlot = RootParameterIndex;

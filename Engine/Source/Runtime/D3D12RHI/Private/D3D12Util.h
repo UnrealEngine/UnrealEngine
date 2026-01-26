@@ -724,3 +724,14 @@ FORCEINLINE_DEBUGGABLE bool CheckResourceStateCompatibility(D3D12_RESOURCE_STATE
 	return true;
 }
 
+inline bool D3D12DoesShaderFrequencySupportUAV(EShaderFrequency ShaderFrequency)
+{
+	return ShaderFrequency == SF_Pixel
+		|| ShaderFrequency == SF_Vertex
+		|| ShaderFrequency == SF_Compute
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		|| ShaderFrequency == SF_Mesh
+		|| ShaderFrequency == SF_Amplification
+#endif
+		;
+}
