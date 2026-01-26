@@ -9,18 +9,17 @@ namespace AutoRTFM
 
 struct FAutoRTFMMetrics
 {
-	int64_t NumTransactionsStarted;
-	int64_t NumTransactionsCommitted;
-
-	int64_t NumTransactionsAborted;
-	int64_t NumTransactionsAbortedByRequest;
-	int64_t NumTransactionsAbortedByLanguage;
+	uint64_t NumTransactionsStarted;
+	uint64_t NumTransactionsCommitted;
+	uint64_t NumTransactionsAborted;
+	uint64_t NumTransactionsAbortedByRequest;
+	uint64_t NumTransactionsAbortedByLanguage;
 };
 
-// reset the internal metrics tracking back to zero
+/** Reset the internal metrics tracking back to zero. */
 void ResetAutoRTFMMetrics();
 
-// get a snapshot of the current internal metrics
+/** Get a snapshot of the current internal metrics. */
 FAutoRTFMMetrics GetAutoRTFMMetrics();
 
 }

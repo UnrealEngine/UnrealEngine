@@ -6,10 +6,10 @@
 #include "ContextInlines.h"
 
 #include "AutoRTFM.h"
-#include "AutoRTFM/Metrics.h"
 #include "CallNestInlines.h"
 #include "ExternAPI.h"
 #include "FunctionMap.h"
+#include "MetricsPriv.h"
 #include "ScopedGuard.h"
 #include "StackRange.h"
 #include "Stats.h"
@@ -20,11 +20,6 @@
 #if AUTORTFM_PLATFORM_WINDOWS
 #include "WindowsHeader.h"
 #endif
-
-namespace
-{
-AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-}
 
 namespace AutoRTFM
 {
@@ -53,17 +48,6 @@ void FContext::Destroy()
 	{
 		AUTORTFM_FATAL("FContext::Destroy() called twice");
 	}
-}
-
-void ResetAutoRTFMMetrics()
-{
-	GAutoRTFMMetrics = FAutoRTFMMetrics{};
-}
-
-// get a snapshot of the current internal metrics
-FAutoRTFMMetrics GetAutoRTFMMetrics()
-{
-	return GAutoRTFMMetrics;
 }
 
 FContext::~FContext()
@@ -125,7 +109,7 @@ void FContext::StartTransaction()
 	AUTORTFM_ENSURE_MSG(CurrentTransaction, "FContext::StartTransaction() can only be called within a scoped transaction");
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 
-	GAutoRTFMMetrics.NumTransactionsStarted++;
+	IncrementNumTransactionsStartedMetric();
 }
 
 void FContext::StartNonDeferredTransaction()
@@ -142,7 +126,7 @@ void FContext::StartNonDeferredTransaction()
 	// This form of transaction is always ultimately within a scoped Transact
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 
-	GAutoRTFMMetrics.NumTransactionsStarted++;
+	IncrementNumTransactionsStartedMetric();
 }
 
 ETransactionResult FContext::CommitTransaction()
@@ -187,14 +171,14 @@ ETransactionResult FContext::CommitTransaction()
 		PopTransaction();
 	}
 
-	GAutoRTFMMetrics.NumTransactionsCommitted++;
+	IncrementNumTransactionsCommittedMetric();
 
 	return Result;
 }
 
 void FContext::RollbackTransaction(EContextStatus NewStatus)
 {
-	GAutoRTFMMetrics.NumTransactionsAborted++;
+	IncrementNumTransactionsAbortedMetric();
 
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 	AUTORTFM_ASSERT(IsStatusAborting(NewStatus));
@@ -640,7 +624,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 void FContext::AbortByRequestAndThrow()
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-	GAutoRTFMMetrics.NumTransactionsAbortedByRequest++;
+	IncrementNumTransactionsAbortedByRequestMetric();
 	RollbackTransaction(EContextStatus::AbortedByRequest);
 	Throw();
 }
@@ -648,7 +632,7 @@ void FContext::AbortByRequestAndThrow()
 void FContext::AbortByLanguageAndThrow()
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-	GAutoRTFMMetrics.NumTransactionsAbortedByLanguage++;
+	IncrementNumTransactionsAbortedByLanguageMetric();
 	RollbackTransaction(EContextStatus::AbortedByLanguage);
 	Throw();
 }
