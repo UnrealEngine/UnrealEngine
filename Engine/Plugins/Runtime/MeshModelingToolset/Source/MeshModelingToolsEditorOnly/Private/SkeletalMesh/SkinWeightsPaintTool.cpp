@@ -4624,17 +4624,46 @@ void UWeightToolSelectionIsolator::RestoreFullMesh()
 		WeightTool->GetWeights().ApplyCurrentWeightsToMesh(FullMesh, PartialIndexToFullIndex);
 	}
 
+	// retain selection (a convenience for the user that allows for easily adjusting the isolation by going back/forth as needed)
+	struct FScopedRetainSelection
+	{
+		FScopedRetainSelection(USkinWeightsPaintTool& InWeightTool, const UE::Geometry::FDynamicSubmesh3& PartialSubMesh)
+		{
+			UToolMeshSelector* MeshSelector = InWeightTool.GetMainMeshSelector();
+			SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
+			if (ensure(SelectionMechanic))
+			{
+				UE::Geometry::FGeometrySelection SelectionInParitalMesh;
+				SelectionMechanic->GetSelection_AsTriangleTopology(SelectionInParitalMesh);
+
+				SelectionInFullMesh = SelectionInParitalMesh;
+				SelectionInFullMesh.Selection.Reset();
+
+				Algo::Transform(SelectionInParitalMesh.Selection, SelectionInFullMesh.Selection,
+					[&PartialSubMesh](const int32 PartialIndex)
+					{
+						return PartialSubMesh.MapTriangleToBaseMesh(PartialIndex);
+					});
+			}
+		}
+
+		~FScopedRetainSelection()
+		{
+			if (SelectionMechanic)
+			{
+				SelectionMechanic->SetSelection_AsTriangleTopology(SelectionInFullMesh);
+			}
+		}
+
+		private:			
+			UE::Geometry::FGeometrySelection SelectionInFullMesh;
+			UPolygonSelectionMechanic* SelectionMechanic = nullptr;
+	};
+	const FScopedRetainSelection RetainSeletionScope(*WeightTool, PartialSubMesh);
+
 	// reinitialize with full mesh
 	// this resizes Weights to the full mesh size
 	WeightTool->UpdateCurrentlyEditedMesh(FullMesh);
-
-	// restore selection (a convenience for the user that allows for easily adjusting the isolation by going back/forth as needed)
-	if (UPolygonSelectionMechanic* SelectionMechanic = WeightTool->GetMainMeshSelector()->GetSelectionMechanic())
-	{
-		SelectionMechanic->SetSelection_AsTriangleTopology(IsolatedSelectionToRestoreVertices);
-		SelectionMechanic->SetSelection_AsTriangleTopology(IsolatedSelectionToRestoreEdges);
-		SelectionMechanic->SetSelection_AsTriangleTopology(IsolatedSelectionToRestoreFaces);
-	}
 
 	PartialSubMesh = {};
 	CurrentlyIsolatedTriangles.Reset();
@@ -4689,23 +4718,22 @@ void UWeightToolSelectionIsolator::CreatePartialMesh()
 	// put into ref pose, BEFORE copying the mesh, so that submesh deformer initializes with vertices in ref pose
 	Weights.Deformer.SetToRefPose(WeightTool);
 
-	// store selection to be restored
-	IsolatedSelectionToRestoreVertices.Reset();
-	IsolatedSelectionToRestoreEdges.Reset();
-	IsolatedSelectionToRestoreFaces.Reset();
-	IsolatedSelectionToRestoreVertices.ElementType = UE::Geometry::EGeometryElementType::Vertex;
-	IsolatedSelectionToRestoreEdges.ElementType = UE::Geometry::EGeometryElementType::Edge;
-	IsolatedSelectionToRestoreFaces.ElementType = UE::Geometry::EGeometryElementType::Face;
-	SelectionMechanic->GetSelection_AsTriangleTopology(IsolatedSelectionToRestoreVertices);
-	SelectionMechanic->GetSelection_AsTriangleTopology(IsolatedSelectionToRestoreEdges);
-	SelectionMechanic->GetSelection_AsTriangleTopology(IsolatedSelectionToRestoreFaces);
-	
 	// create a partial sub-mesh from a subset of triangles on the dynamic mesh
 	PartialSubMesh = UE::Geometry::FDynamicSubmesh3(&FullMesh, CurrentlyIsolatedTriangles);
 
-
 	// reinitialize all mesh data structures
 	WeightTool->UpdateCurrentlyEditedMesh(PartialSubMesh.GetSubmesh());
+	
+	// retain selection (a convenience for the user that allows for easily adjusting the isolation by going back/forth as needed)
+	UE::Geometry::FGeometrySelection SelectionInParitalMesh;
+	SelectionInParitalMesh.ElementType = UE::Geometry::EGeometryElementType::Face;
+	SelectionInParitalMesh.TopologyType = UE::Geometry::EGeometryTopologyType::Triangle;
+	for (int32 TriangleID : PartialSubMesh.GetSubmesh().TriangleIndicesItr())
+	{
+		SelectionInParitalMesh.Selection.Add(TriangleID);
+	}	
+
+	SelectionMechanic->SetSelection_AsTriangleTopology(SelectionInParitalMesh);
 }
 
 

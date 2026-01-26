@@ -615,10 +615,10 @@ private:
 	// when selection is isolated, we hide the full mesh and show a submesh
 	// when islated selection is unhidden, we remap all changes from the submesh back to the full mesh
 	TArray<int32> CurrentlyIsolatedTriangles;
-	UE::Geometry::FGeometrySelection IsolatedSelectionToRestoreVertices;
-	UE::Geometry::FGeometrySelection IsolatedSelectionToRestoreEdges;
-	UE::Geometry::FGeometrySelection IsolatedSelectionToRestoreFaces;
+
+	/** Flag to indicate the isolated mesh needs to be updated, handled on the next OnTick */
 	bool bIsolatedMeshNeedsUpdated = false;
+
 	// isolate selection sub-meshes
 	UE::Geometry::FDynamicSubmesh3 PartialSubMesh;
 };
