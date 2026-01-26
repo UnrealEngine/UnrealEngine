@@ -39,6 +39,8 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_RuntimeVirtualTextureObject: return TEXT("RuntimeVirtualTextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
+		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
+		case VK_Nop: return TEXT("Nop");
 		case VK_Composite: return TEXT("Composite");
 		case VK_SetMaterialOutput: return TEXT("SetMaterialOutput");
 		case VK_Operator: return TEXT("Operator");
@@ -59,7 +61,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_SubstratePromoteToOperator: return TEXT("SubstratePromoteToOperator");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
-		case VK_Nop: return TEXT("Nop");
+		case VK_SetVertexInterpolator: return TEXT("SetVertexInterpolator");
 		case VK_Call: return TEXT("Call");
 		case VK_CallParameterOutput: return TEXT("CallParameterOutput");
 		case VK_PreshaderParameter: return TEXT("PreshaderParameter");
@@ -115,6 +117,8 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_RuntimeVirtualTextureObject: return sizeof(FRuntimeVirtualTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
+		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
+		case VK_Nop: return sizeof(FNop);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
 		case VK_Operator: return sizeof(FOperator);
@@ -135,7 +139,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_SubstratePromoteToOperator: return sizeof(FSubstratePromoteToOperator);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
 		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
-		case VK_Nop: return sizeof(FNop);
+		case VK_SetVertexInterpolator: return sizeof(FSetVertexInterpolator);
 		case VK_Call: return sizeof(FCall);
 		case VK_CallParameterOutput: return sizeof(FCallParameterOutput);
 		case VK_PreshaderParameter: return sizeof(FPreshaderParameter);
@@ -157,6 +161,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 
 	switch (Kind)
 	{
+		case VK_Nop:
+		{
+			auto This = static_cast<const FNop*>(this);
+			return { &This->Arg, FNop::NumStaticUses };
+		}
+
 		case VK_Composite:
 		{
 			auto This = static_cast<const FComposite*>(this);
@@ -277,10 +287,10 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { &This->Arg, FHardwarePartialDerivative::NumStaticUses };
 		}
 
-		case VK_Nop:
+		case VK_SetVertexInterpolator:
 		{
-			auto This = static_cast<const FNop*>(this);
-			return { &This->Arg, FNop::NumStaticUses };
+			auto This = static_cast<const FSetVertexInterpolator*>(this);
+			return { &This->Arg, FSetVertexInterpolator::NumStaticUses };
 		}
 
 		case VK_Call:
@@ -835,6 +845,25 @@ FBlock* FInstruction::GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex
 
 	// By default, dependencies can go in the same block as this instruction
 	return Linkage[EntryPointIndex].Block;
+}
+
+FStringView FInstruction::GetName() const
+{
+	if (const FSetMaterialOutput* SetMaterialOutput = MIR::As<FSetMaterialOutput>(this))
+	{
+		return SetMaterialOutput->Name;
+	}
+	return {};
+}
+
+int32 FInstruction::GetOutputPriority() const
+{
+	if (const FSetMaterialOutput* SetMaterialOutput = MIR::As<FSetMaterialOutput>(this))
+	{
+		return SetMaterialOutput->Priority;
+	}
+	// Otherwise use a large priority based on this instruction kind
+	return 1024 + Kind;
 }
 
 bool IsComparisonOperator(EOperator Op)

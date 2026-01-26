@@ -26,18 +26,6 @@ void BindValueToExpressionOutput(FMaterialIRModuleBuilderImpl* Builder, const FE
 // Computes the hash of a blob of memory. Note: Ptr must be 4 bytes aligned.
 uint32 HashBytes(const void* Ptr, uint32 Size);
 
-/* Other helper functions */
-
-template <typename TKey, typename TValue>
-bool Find(const TMap<TKey, TValue>& Map, const TKey& Key, TValue& OutValue)
-{
-	if (auto ValuePtr = Map.Find(Key)) {
-		OutValue = *ValuePtr;
-		return true;
-	}
-	return false;
-}
-
 } // namespace MIR::Internal
 
 #endif // #if WITH_EDITOR

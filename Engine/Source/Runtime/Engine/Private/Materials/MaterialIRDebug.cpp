@@ -4,7 +4,6 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
-#include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Misc/Paths.h"
@@ -433,7 +432,7 @@ struct FDebugDumpIRState
 	uint32 ReferenceInstruction(const FInstruction* Instr)
 	{
 		uint32 Id;
-		if (!Internal::Find(ValueToIdMap, static_cast<const FValue*>(Instr), Id))
+		if (!MIR::Find(ValueToIdMap, static_cast<const FValue*>(Instr), Id))
 		{
 			Id = InstrIdCounter++;
 			ValueToIdMap.Add(Instr, Id);

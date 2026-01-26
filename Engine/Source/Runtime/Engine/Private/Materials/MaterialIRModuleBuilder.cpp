@@ -20,6 +20,8 @@
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
+#include "Materials/MaterialExpressionCustomOutput.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Material.h"
@@ -181,11 +183,15 @@ struct FMaterialIRModuleBuilderImpl
 		}
 
 		// Push the custom output expressions to the dependency queue too.
-		TArray<UMaterialExpressionCustomOutput*> CustomOutputs;
-		Builder->MaterialInterface->GetMaterial()->GetAllCustomOutputExpressions(CustomOutputs);
-		for (UMaterialExpressionCustomOutput* Expression : CustomOutputs)
+		// Note: unfortunately the vertex interpolator expression derives from custom output (even if it isn't a custom output)
+		// 	     as an artifact of the old translator. We're only interested in actual custom outputs, as vertex interpolators are
+		//       handled differently. When the old translator is removed, make UMaterialExpressionVertexInterpolator a simple UMaterialExpression.
+		for (UMaterialExpression* Expression : Builder->MaterialInterface->GetMaterial()->GetExpressions())
 		{
-			PushDependency(Expression);
+			if (Cast<UMaterialExpressionCustomOutput>(Expression) && !Cast<UMaterialExpressionVertexInterpolator>(Expression))
+			{
+				PushDependency(Expression);
+			}
 		}
 	}
 
@@ -940,35 +946,35 @@ struct FMaterialIRModuleBuilderImpl
 		TSet<MIR::FValue*> VisitedValues{};
 
 		// Analyze the nodes in each entry point.
-		for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); ++EntryPointIndex)
+		// Note: process the vertex stage last so that vertex interpolator getters in the pixel stage are analyzed first,
+		//       adding the setters in the vertex stage entry point outputs. This is done so that only actually used vertex interpolators
+		//       are compiled in.
+		check(Module->GetEntryPoint(0).Stage == MIR::EStage::Stage_Vertex);
+		for (int i = 1; i <= Module->GetNumEntryPoints(); ++i)
 		{
 			// Reset bookkeeping to process new output subgraph
 			ValueStack.Empty(ValueStack.Max());
 			VisitedValues.Empty(Module->Values.Num());
 
+			const int EntryPointIndex = i % Module->GetNumEntryPoints();
 			FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 
-			// Stable sort the outputs in this entry point by their indicated priority.
+			// Stable sort the outputs in this entry point by their indicated priority, then name.
 			// Note: this is needed to support situations where a final entry-point instruction needs to execute
 			//    before another, for instance we want to set the Normal attribute before all others, because the
 			//    others may read back the data. This shouldn't really be done this way, but it is currently a
-			//    restriction of how the HLSL backend works.
-			Algo::StableSort(EntryPoint.Outputs, [](const MIR::FValue* A, const MIR::FValue* B)
-				{
-					const MIR::FSetMaterialOutput* SMOA = MIR::As<MIR::FSetMaterialOutput>(A);
-					const MIR::FSetMaterialOutput* SMOB = MIR::As<MIR::FSetMaterialOutput>(B);
-					int PriorityA = SMOA ? SMOA->Priority : 0;
-					int PriorityB = SMOB ? SMOB->Priority : 0;
-					return PriorityA < PriorityB;
-				});
+			//    restriction of how the material shader works traditionally.
+			Algo::StableSort(EntryPoint.Outputs, [](const MIR::FInstruction* A, const MIR::FInstruction* B)
+			{
+				int32 PriorityA = A->GetOutputPriority();
+				int32 PriorityB = B->GetOutputPriority();
+				return PriorityA != PriorityB ? PriorityA < PriorityB : A->GetName() < B->GetName();
+			});
 
 			// Push this SetOutput instruction the value stack for processing.
 			for (MIR::FValue* Output : EntryPoint.Outputs)
 			{
-				if (Output)
-				{
-					ValueStack.Push(Output);
-				}
+				ValueStack.Push(Output);
 			}
 
 			// Process until the value stack is empty.
@@ -1141,7 +1147,7 @@ struct FMaterialIRModuleBuilderImpl
 		CompilationOutput.UniformExpressionSet.SetParameterCollections(Module->ParameterCollections);
 
 		// NumUsedUVScalars
-		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumPixelTexCoords * 2;
+		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumTexCoords * 2;
 
 		// NumVirtualTextureFeedbackRequests
 		int32 NumVirtualTextureFeedbackRequests = 0;

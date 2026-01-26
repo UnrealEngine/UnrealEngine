@@ -36,11 +36,11 @@ public:
 		// Tracks external inputs used per frequency.
 		TBitArray<> ExternalInputUsedMask[MIR::NumStages]; 
 
-		// Number of vertex texture coordinates used.
-		int32 NumVertexTexCoords;
-
-		// Number of pixel texture coordinates used.
-		int32 NumPixelTexCoords;
+		// Number of texture coordinates used by the material.
+		int32 NumTexCoords;
+		
+		// Total number of user vertex-interpolator float registers used by the material.
+		int32 NumUsedVertexInterpolatorFloatRegisters;
 
 		// Dynamic particle parameter indices used by this material.
 		uint32 DynamicParticleParameterMask;
@@ -62,7 +62,7 @@ public:
 		MIR::FBlock RootBlock;
 
 		// An array of terminal values this entry point evaluates.
-		TArray<MIR::FValue*> Outputs;
+		TArray<MIR::FInstruction*> Outputs;
 	};
 
 	// Models a group of custom outputs contained in the module.

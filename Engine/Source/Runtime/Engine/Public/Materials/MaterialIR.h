@@ -89,8 +89,11 @@ enum class EGraphProperties : uint8
 {
 	None = 0,
 
+	// This value is only meaningful and available in the pixel stage.
+	PixelStageOnly = 1 << 0,
+
 	// Some value reads the pixel normal.
-	ReadsPixelNormal = 1 << 0,
+	ReadsPixelNormal = 1 << 1,
 };
 
 ENUM_CLASS_FLAGS(EGraphProperties);
@@ -110,6 +113,7 @@ enum EValueKind
 	VK_TextureObject,
 	VK_RuntimeVirtualTextureObject,
 	VK_UniformParameter,
+	VK_GetVertexInterpolator,
 
 	// Instructions
 
@@ -136,6 +140,7 @@ enum EValueKind
 	VK_SubstratePromoteToOperator,
 	VK_StageSwitch,
 	VK_HardwarePartialDerivative,
+	VK_SetVertexInterpolator,
 	VK_Call,
 	VK_CallParameterOutput,
 	VK_PreshaderParameter,
@@ -583,6 +588,13 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 	int32 Analysis_UniformParameterIndex;
 };
 
+// Value used to retrieve (in the pixel stage) a value interpolated in the vertex stage.
+struct FGetVertexInterpolator : TValue<VK_GetVertexInterpolator>
+{
+	// Associated Set- instruction create at the time of emission.
+	struct FSetVertexInterpolator* SetInstr;
+};
+
 enum class EScreenTexture : uint8
 {
 	SceneTexture,
@@ -683,6 +695,11 @@ struct FInstruction : FValue
 	// Returns the block this instruction belongs to in specified entry point.
 	const FBlock* GetBlock(int32 EntryPointIndex) const { return Linkage[EntryPointIndex].Block; }
 
+	// Retrieves a user-specified name string if this instruction provides one.
+	FStringView GetName() const;
+
+	// Retrieves the priority if this instruction is used as a entry point output.
+	int32 GetOutputPriority() const;
 };
 
 template <EValueKind TTypeKind, uint32 TNumStaticUses = 0>
@@ -1274,6 +1291,18 @@ struct FHardwarePartialDerivative : TInstruction<VK_HardwarePartialDerivative, 1
 
 	// The source expression that generated this partial derivative (for error reporting)
 	EDerivativeSource Source;
+};
+
+// Instruction executed in the vertex stage that sets the value of some interpolated data, available
+// in the pixel stage via its matching Get- value.
+struct FSetVertexInterpolator : TInstruction<VK_SetVertexInterpolator, 1>
+{
+	// The value being set to the interpolator.
+	FValue* Arg;
+
+	// Interpolator registers are abstracted as an array of float scalars. This field, determined at
+	// analysis time, is assigned to the index of the first float register occupied by this interpolator.
+	uint32 Analysis_BaseInterpolatorFloatRegister;
 };
 
 // Kind of user-specified function.

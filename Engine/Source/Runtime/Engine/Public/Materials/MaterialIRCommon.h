@@ -70,7 +70,7 @@ namespace Internal
 	uint32 HashBytes(const char* Ptr, uint32 Size);
 }
 
-/* Helper structures */
+/* Utilities */
 
 // Use this to efficiently allocate a temporary array using MemStack, instead
 // of using TArray and going through the global allocator. Only declare local variable
@@ -86,6 +86,13 @@ struct TTemporaryArray : public TArrayView<T>
 	: MemMark{ FMemStack::Get() }
 	{
 		*static_cast<TArrayView<T>*>(this) = { (T*)FMemStack::Get().Alloc(sizeof(T) * Num, alignof(T)), Num };
+	}
+
+	TTemporaryArray(TConstArrayView<T> Source)
+	: TTemporaryArray { Source.Num() }
+	{
+		static_assert(std::is_trivially_copyable_v<T>);
+		FMemory::Memcpy(TArrayView<T>::GetData(), Source.GetData(), Source.NumBytes());
 	}
 
 	operator TConstArrayView<T>() const
@@ -106,7 +113,17 @@ void ZeroArray(TArrayView<T> Array)
 	FMemory::Memzero(Array.GetData(), Array.Num() * sizeof(T));
 }
 
+template <typename TKey, typename TValue>
+bool Find(const TMap<TKey, TValue>& Map, const TKey& Key, TValue& OutValue)
+{
+	if (auto ValuePtr = Map.Find(Key)) {
+		OutValue = *ValuePtr;
+		return true;
+	}
+	return false;
 }
+
+} // namespace MIR
 
 #define UE_MIR_UNREACHABLE() { check(!"Unreachable"); UE_ASSUME(false); }
 #define UE_MIR_TODO() UE_MIR_UNREACHABLE()

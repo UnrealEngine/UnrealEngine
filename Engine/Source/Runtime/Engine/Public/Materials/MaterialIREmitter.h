@@ -716,6 +716,11 @@ public:
 	// @return A new FValueRef representing the analytical derivative, or a poison value if invalid.
 	FValueRef AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis);
 
+	// Creates a vertex to pixel interpolator for the given value.
+	// The value is computed in the vertex stage, linearly interpolated across the primitive,
+	// and exposed in the pixel stage. The returned value is thus valid only in the pixel stage.
+	FValueRef VertexInterpolator(FValueRef VertexValue);
+
 	// Emit a new HLSL function inline within the material shader.
 	// @param Type The expected output type of the HLSL code.
 	// @param Code The HLSL code to be emitted.

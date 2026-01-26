@@ -7,7 +7,6 @@
 #include "Engine/Texture2D.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "MaterialDomain.h"
-#include "MaterialIRInternal.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
@@ -16,6 +15,7 @@
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRTypes.h"
+#include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
@@ -371,24 +371,13 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	// Generates the HLSL that sets the outputs of the WPO vertex stage.	
 	void GenerateVertexStageHLSL()
 	{
-		auto GenerateCustomizedUVAssignment = [this]
-		{
-			for (int32 CustomUVIndex = 0; CustomUVIndex < Module->GetStatistics().NumPixelTexCoords; CustomUVIndex++)
-			{
-				Printer << TEXTVIEW("Parameters.MaterialAttributes.CustomizedUV") << CustomUVIndex << TEXTVIEW(" = Parameters.TexCoords[") << CustomUVIndex << TEXTVIEW("].xy;\n");
-			}
-		};
-
 		// Generate current frame vertex stage HLSL
 		GenerateEntryPoint(MIR::Stage_Vertex);
-		GenerateCustomizedUVAssignment();
-	
 		OutputShaderTemplateParams.Add(TEXT("evaluate_vertex_material_attributes"), MoveTemp(Printer.Buffer));
 
 		// Generate previous frame vertex stage HLSL
 		bCompilingPreviousFrame = true;
 		GenerateEntryPoint(MIR::Stage_Vertex);
-		GenerateCustomizedUVAssignment();
 		bCompilingPreviousFrame = false;
 		OutputShaderTemplateParams.Add(TEXT("evaluate_vertex_material_attributes_prev"), MoveTemp(Printer.Buffer));
 	}
@@ -428,7 +417,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			// If this is a inlinable instruction type and it has only one user, instead of allocating a local
 			// and evaluating the instruction into it, simply skip this instruction for now.
 			// It will be generated inlined by its only user later.
-            if (IsFoldable(Instr, CurrentEntryPointIndex) && Instr->GetNumUsers(CurrentEntryPointIndex) == 1)
+            if (Instr->GetNumUsers(CurrentEntryPointIndex) == 1 && IsFoldable(Instr, CurrentEntryPointIndex))
 			{
                 continue;
             }
@@ -500,6 +489,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			else
 			{
 				// Otherwise, this instruction has already been generated before, we emit a reference to the local that stores its result.
+				check(InstrToLocalIndex.Contains(Instr));
 				Printer << TEXTVIEW("_") << InstrToLocalIndex[Instr];
 			}
 			return NoOp;
@@ -515,6 +505,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(Value)); break;
 			case MIR::VK_RuntimeVirtualTextureObject: LowerRuntimeVirtualTextureObject(static_cast<const MIR::FRuntimeVirtualTextureObject*>(Value)); break;
 			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(Value)); break;
+			case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -537,6 +528,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_InlineHLSL: LowerInlineHLSL(static_cast<const MIR::FInlineHLSL*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
 			case MIR::VK_HardwarePartialDerivative: LowerHardwarePartialDerivative(static_cast<const MIR::FHardwarePartialDerivative*>(Instr)); break;
+			case MIR::VK_SetVertexInterpolator: LowerSetVertexInterpolator(static_cast<const MIR::FSetVertexInterpolator*>(Instr)); break;
 			case MIR::VK_Call: LowerCall(static_cast<const MIR::FCall*>(Instr)); break;
 			case MIR::VK_CallParameterOutput: LowerCallOutput(static_cast<const MIR::FCallParameterOutput*>(Instr)); break;
 			case MIR::VK_PreshaderParameter: LowerPreshaderParameter(static_cast<const MIR::FPreshaderParameter*>(Instr)); break;
@@ -809,7 +801,26 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		FlushCodeSubstring(Code.Len());
 	}
 
-	
+	void LowerGetVertexInterpolator(const MIR::FGetVertexInterpolator* GetVertexInterpolator)
+	{
+		if (GetVertexInterpolator->Type.GetPrimitive().NumComponents() > 1)
+		{
+			Printer << GetVertexInterpolator->Type << TEXT('(');
+		}
+		ComputeUserVertexInterpolatorAllocation(GetVertexInterpolator->SetInstr, [this](int32 Index, int32 RegisterIndex, FStringView RegisterSwizzle, FStringView)
+		{
+			if (Index > 0)
+			{
+				Printer << TEXTVIEW(", ");
+			}
+			Printer << TEXTVIEW("Parameters.TexCoords[") << RegisterIndex << TEXTVIEW("].") << RegisterSwizzle;
+		});
+		if (GetVertexInterpolator->Type.GetPrimitive().NumComponents() > 1)
+		{
+			Printer << TEXT(')');
+		}
+	}
+
 	void LowerInlineHLSL(const MIR::FInlineHLSL* ExternalCode)
 	{
 		FStringView FinalCode;
@@ -1967,6 +1978,32 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		}
 	}
 
+	void LowerSetVertexInterpolator(const MIR::FSetVertexInterpolator* SetVertexInterpolator)
+	{
+		// If the argument is foldable, first assign it to a HLSL local variable to avoid getting it evaluated more than once should
+		// the interpolator spill its base TexCoords register to the next.
+		uint32 Local;
+		const MIR::FInstruction* ArgAsInstr = MIR::AsInstruction(SetVertexInterpolator->Arg);
+		if (!ArgAsInstr || !MIR::Find(InstrToLocalIndex, ArgAsInstr, Local))
+		{
+			Local = NumLocals++;
+			Printer << SetVertexInterpolator->Arg->Type << TEXT(" _") << Local << TEXTVIEW(" = ") << LowerValue(SetVertexInterpolator->Arg) << EndOfStatement;
+		}
+
+		ComputeUserVertexInterpolatorAllocation(SetVertexInterpolator, [this, SetVertexInterpolator, Local](int32 Index, int32 RegisterIndex, FStringView RegisterSwizzle, FStringView ArgumentSwizzle)
+		{
+			if (Index > 0)
+			{
+				Printer << EndOfStatement;
+			}
+			Printer << TEXTVIEW("Parameters.TexCoords[") << RegisterIndex << TEXTVIEW("].") << RegisterSwizzle << TEXTVIEW(" = _") << Local;
+			if (!ArgumentSwizzle.IsEmpty())
+			{
+				Printer << TEXTVIEW(".") << ArgumentSwizzle;
+			}
+		});
+	}
+
 	void LowerCall(const MIR::FCall* Call)
 	{
 		int32 ParamLocal = NumLocals;
@@ -2246,6 +2283,52 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		Printer << EndArgs;
 	}
 
+	// Helper function that generates the mappings between the TexCoords float parameters and given VertexInterpolators, taking care of spilling to subsequent registers and appropriate swizzling.
+	//  - Index is the assignment index
+	//  - RegisterIndex is the TexCoords register this mapping
+	//  - RegisterSwizzle is the TexCoords register swizzle for this mapping
+	//  - ArgumentSwizzle is the components of SetVertexInterpolator->Arg for this mapping
+	// For instance, this may generate mappings like so (Arg is a float3)
+	//    0) TexCoords[0].zw <==> Arg.xy
+	//    1) TexCoord[1].x <==> Arg.z
+	void ComputeUserVertexInterpolatorAllocation(const MIR::FSetVertexInterpolator* SetVertexInterpolator, TFunctionRef<void(int32 MappingIndex, int32 RegisterIndex, FStringView RegisterSwizzle, FStringView ArgumentSwizzle)> Function)
+	{
+		static const TCHAR* SwizzleComponents = TEXT("xyzw");
+
+		int MappingIndex = 0;
+
+		const int BaseSlot = SetVertexInterpolator->Analysis_BaseInterpolatorFloatRegister;
+		const int NumComponents = SetVertexInterpolator->Arg->Type.GetPrimitive().NumComponents();
+
+		int SlotBegin = BaseSlot;
+		const int SlotEnd = BaseSlot + NumComponents;
+
+		while (SlotBegin < SlotEnd)
+		{
+			const int RegisterIndex = Module->GetStatistics().NumTexCoords + SlotBegin / 2;
+			const int RegisterSlotOffset = SlotBegin % 2;
+
+			// How many components fit in the current float2 from this offset. The minimum between the remaining
+			// slots in the register and the those remaining to write
+			const int PlaceableSlots = FMath::Min(2 - RegisterSlotOffset, SlotEnd - SlotBegin);
+
+			FStringView RegisterSwizzle{ &SwizzleComponents[RegisterSlotOffset], PlaceableSlots };
+			FStringView ArgumentSwizzle{};
+
+			// If we are writing a subset, swizzle the RHS to match this chunk.
+			const int ArgComponentOffset = SlotBegin - BaseSlot; // 0..NumComponents-1
+			if (!(ArgComponentOffset == 0 && PlaceableSlots == NumComponents))
+			{
+				ArgumentSwizzle = { &SwizzleComponents[ArgComponentOffset], PlaceableSlots };
+			}
+
+			Function(MappingIndex, RegisterIndex, RegisterSwizzle, ArgumentSwizzle);
+
+			SlotBegin += PlaceableSlots;
+			++MappingIndex;
+		}
+	}
+
 	/* Finalization */
 
 	void GenerateCustomOutputDeclarations()
@@ -2254,16 +2337,21 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		// set by the function that calculates all material outputs (e.g. BaseColor).
 		FHLSLPrinter VertexPrinter{ 1 };
 		FHLSLPrinter PixelPrinter{ 1 };
-		for (const MIR::FSetMaterialOutput* CustomOutput : Module->GetCustomOutputs())
+
+		for (const MIR::FSetMaterialOutput* Output : Module->GetCustomOutputs())
 		{
-			FHLSLPrinter& ThePrinter = CustomOutput->Stage == MIR::MaterialOutputStage_Vertex ? VertexPrinter : PixelPrinter;
-			ThePrinter << CustomOutput->Arg->Type << TEXT(' ') << *CustomOutput->Name << EndOfStatement;
+			FHLSLPrinter& ThePrinter = Output->Stage == MIR::MaterialOutputStage_Vertex ? VertexPrinter : PixelPrinter;
+			ThePrinter << Output->Arg->Type << TEXT(' ') << *Output->Name << EndOfStatement;
 		}
-		OutputShaderTemplateParams.Add(TEXT("material_vertex_parameters_extras"), MoveTemp(VertexPrinter.Buffer));
-		OutputShaderTemplateParams.Add(TEXT("material_pixel_parameters_extras"), MoveTemp(PixelPrinter.Buffer));
+		
+		OutputShaderTemplateParams.Add(TEXT("material_vertex_parameter_decls"), MoveTemp(VertexPrinter.Buffer));
+		OutputShaderTemplateParams.Add(TEXT("material_pixel_parameter_decls"), MoveTemp(PixelPrinter.Buffer));
 
 		// The material shader expects a getter function for each custom output. Generate these getter functions
 		// for each FMaterialPixelParameters field, generated above, matching each custom output in each group.
+		// Development Note: this is really just cruft necessary for backwards compatibility with the way the
+		// 	  old translator supported custom outputs and could be removed entirely with a little refactoring
+		//    of MaterialTemplate.ush.
 		Printer = {};
 		for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 		{
@@ -2277,11 +2365,10 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				// Select the right XXXParameters HLSL struct used by this output based on its 
 				FStringView Signature = Instr->Stage == MIR::MaterialOutputStage_Vertex
 					? TEXTVIEW("(inout FMaterialVertexParameters Parameters)")
-				: TEXTVIEW("(inout FMaterialPixelParameters Parameters)");
+					: TEXTVIEW("(inout FMaterialPixelParameters Parameters)");
 
 				// Print the non-LWC get function.
-				Printer << Instr->Arg->Type << TEXTVIEW(" Get") << Instr->Name << Signature
-					<< OpenBlock << TEXTVIEW("return ");
+				Printer << Instr->Arg->Type << TEXTVIEW(" Get") << Instr->Name << Signature << OpenBlock << TEXTVIEW("return ");
 
 				Instr->Arg->Type.IsDouble()
 					? Printer << TEXTVIEW("WSDemote(Parameters.") << Instr->Name << TEXT(')')
@@ -2293,8 +2380,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				if (!Instr->Arg->Type.IsSubstrateData())
 				{
 					MIR::FType ReturnType = Instr->Arg->Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
-					Printer << ReturnType << TEXTVIEW(" Get") << Instr->Name << TEXTVIEW("_LWC") << Signature
-						<< OpenBlock << TEXTVIEW("return ");
+					Printer << ReturnType << TEXTVIEW(" Get") << Instr->Name << TEXTVIEW("_LWC") << Signature << OpenBlock << TEXTVIEW("return ");
 				
 					Instr->Arg->Type.IsDouble()
 						? Printer << TEXTVIEW("Parameters.") << Instr->Name
@@ -2375,7 +2461,6 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	void GenerateOtherTemplateStringParameters()
 	{
 		const FMaterialIRModule::FStatistics ModuleStatistics = Module->GetStatistics();
-
 		const FMaterialIRModule::FSubstrateData& SubstrateData = Module->GetSubstrateData();
 
 		// material_declarations
@@ -2412,23 +2497,26 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 			OutputShaderTemplateParams.Add(TEXT("pixel_material_inputs"), MoveTemp(Printer.Buffer));
 		}
-		
+
+		const int32 NumUserVertexInterpolators = (ModuleStatistics.NumUsedVertexInterpolatorFloatRegisters + 1) / 2; // packed into float2s
+		const int32 ShaderTexCoordsArrayLength = ModuleStatistics.NumTexCoords + NumUserVertexInterpolators;
+
 		// get_material_customized_u_vs
 		{
 			Printer = { 1 };
-			for (int32 CustomUVIndex = 0; CustomUVIndex < ModuleStatistics.NumPixelTexCoords; CustomUVIndex++)
+			for (int32 i = 0; i < ShaderTexCoordsArrayLength; i++)
 			{
-				Printer << TEXTVIEW("OutTexCoords[") << CustomUVIndex << TEXTVIEW("] = Parameters.MaterialAttributes.CustomizedUV") << CustomUVIndex << EndOfStatement;
+				Printer << TEXTVIEW("OutTexCoords[") << i << TEXTVIEW("] = Parameters.TexCoords[") << i << TEXT(']') << EndOfStatement;
 			}
 			OutputShaderTemplateParams.Add(TEXT("get_material_customized_u_vs"), MoveTemp(Printer.Buffer));
 		}
 		
 		// texcoords parameters
 		{
-			OutputShaderTemplateParams.Add(TEXT("num_material_texcoords_vertex"), FString::FromInt(ModuleStatistics.NumVertexTexCoords));
-			OutputShaderTemplateParams.Add(TEXT("num_material_texcoords"), FString::FromInt(ModuleStatistics.NumPixelTexCoords));
-			OutputShaderTemplateParams.Add(TEXT("num_custom_vertex_interpolators"), FString::FromInt(0));
-			OutputShaderTemplateParams.Add(TEXT("num_tex_coord_interpolators"), FString::FromInt(ModuleStatistics.NumPixelTexCoords));
+			OutputShaderTemplateParams.Add(TEXT("num_material_texcoords"), FString::FromInt(ModuleStatistics.NumTexCoords));
+			OutputShaderTemplateParams.Add(TEXT("num_material_texcoords_vertex"), FString::FromInt(ModuleStatistics.NumTexCoords));
+			OutputShaderTemplateParams.Add(TEXT("num_custom_vertex_interpolators"), FString::FromInt(NumUserVertexInterpolators));
+			OutputShaderTemplateParams.Add(TEXT("num_tex_coord_interpolators"), FString::FromInt(ShaderTexCoordsArrayLength));
 		}
 
 		// material properties

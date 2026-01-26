@@ -1211,7 +1211,7 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 	auto RegisterParameter = [] (FMaterialIRModule* InModule, FMaterialParameterInfo InInfo, const FMaterialParameterMetadata& InMetadata) -> uint32
 	{
 		uint32 Id;
-		if (Internal::Find(InModule->ParameterInfoToId, InInfo, Id))
+		if (MIR::Find(InModule->ParameterInfoToId, InInfo, Id))
 		{
 			check(InModule->ParameterIdToData[Id].Get<FMaterialParameterMetadata>().Value == InMetadata.Value);
 			return Id;
@@ -4110,6 +4110,12 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 		}
 
+		case VK_GetVertexInterpolator:
+		{
+			FGetVertexInterpolator* AsVertexInterpolator = Value->As<FGetVertexInterpolator>();
+			return VertexInterpolator(AnalyticalPartialDerivative(AsVertexInterpolator->SetInstr->Arg, Axis));
+		}
+
 		// These values are uniform (constant), thus their value is always zero.
 		case VK_Constant:
 		case VK_UniformParameter:
@@ -4138,6 +4144,26 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		default:
 			UE_MIR_UNREACHABLE();
 	}
+}
+
+FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
+{
+	// Cast the incoming vertex value to a float scalar or vector
+	VertexValue = CastToFloatKind(CheckIsScalarOrVector(VertexValue));
+	if (!VertexValue.IsValid())
+	{
+		return VertexValue;
+	}
+
+	// Create the set/get pair of vertex interpolator instructions
+	FSetVertexInterpolator* SetInstr = EmitNew<FSetVertexInterpolator>(*this, FType::MakeVoid());
+	SetInstr->Arg = VertexValue;
+
+	FGetVertexInterpolator* GetInstr = EmitNew<FGetVertexInterpolator>(*this, VertexValue->Type);
+	GetInstr->SetSubgraphProperties(EGraphProperties::PixelStageOnly);
+	GetInstr->SetInstr = SetInstr;
+
+	return GetInstr;
 }
 
 static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration,

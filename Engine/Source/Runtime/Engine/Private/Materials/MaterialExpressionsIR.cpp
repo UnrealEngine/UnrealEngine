@@ -4703,7 +4703,7 @@ void UMaterialExpressionSpeedTree::Build(MIR::FEmitter& Em)
 		[](FMaterialIRModule* Module, uintptr_t)
 		{
 			Module->AddEnvironmentDefine(TEXT("USES_SPEEDTREE"));
-			Module->GetStatistics().NumVertexTexCoords = FMath::Max(Module->GetStatistics().NumVertexTexCoords, 8);
+			Module->GetStatistics().NumTexCoords = FMath::Max(Module->GetStatistics().NumTexCoords, 8);
 		});
 
 	TStaticArray<FValueRef, MIR::EStage::NumStages> ValuePerStage = {};
@@ -4820,6 +4820,11 @@ void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
 
 	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatVector(4), TEXTVIEW("NeuralTextureOutput(Parameters,$0)"), { ViewportUV }, {}, {}, EnableWithNeuralNetworks));
 	Em.Output(1, Em.InlineHLSL(MIR::FType::MakeFloatVector(4), TEXTVIEW("NeuralBufferOutput(Parameters,$0)"), { BufferIndex }, {}, {}, EnableWithNeuralNetworks));
+}
+
+void UMaterialExpressionVertexInterpolator::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.VertexInterpolator(Em.Input(&Input)));
 }
 
 #endif // WITH_EDITOR

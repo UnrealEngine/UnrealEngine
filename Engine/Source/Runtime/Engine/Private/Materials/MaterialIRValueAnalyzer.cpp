@@ -51,8 +51,7 @@ static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExter
 	if (MIR::IsExternalInputTexCoordOrPartialDerivative(ExternalInput->Id))
 	{
 		int32 TexCoordIndex = MIR::ExternalInputToTexCoordIndex(ExternalInput->Id);
-		Statistics.NumVertexTexCoords = FMath::Max(Statistics.NumVertexTexCoords, TexCoordIndex + 1);
-		Statistics.NumPixelTexCoords = FMath::Max(Statistics.NumPixelTexCoords, TexCoordIndex + 1);
+		Statistics.NumTexCoords = FMath::Max(Statistics.NumTexCoords, TexCoordIndex + 1);
 	}
 	else if (Analyzer.MaterialInterface->IsPostProcessMaterial() && MIR::IsExternalInputWorldPosition(ExternalInput->Id))
 	{
@@ -683,7 +682,7 @@ static uint32 FindOrAddDefaultValueOffset(FMaterialIRValueAnalyzer& Analyzer, co
 	}
 
 	uint32 DefaultValueOffset = 0;
-	if (!MIR::Internal::Find(Analyzer.UniformDefaultValueOffsets, DefaultValue, DefaultValueOffset))
+	if (!MIR::Find(Analyzer.UniformDefaultValueOffsets, DefaultValue, DefaultValueOffset))
 	{
 		FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
 		DefaultValueOffset = UniformExpressionSet.AddDefaultParameterValue(DefaultValue);
@@ -784,12 +783,19 @@ static void AnalyzePreshaderParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::F
 
 static void AnalyzeSetMaterialOutput(FMaterialIRValueAnalyzer& Analyzer, MIR::FSetMaterialOutput* SetMaterialOutput)
 {
-	if (SetMaterialOutput->Property == EMaterialProperty::MP_Normal)
+	// If this output is evaluated in the vertex stage, ensure its input is also valid there.
+	// Inputs marked "PixelStageOnly" cannot be used when generating vertex-stage code
+	if (SetMaterialOutput->Stage == MIR::MaterialOutputStage_Vertex && SetMaterialOutput->Arg->HasSubgraphProperties(MIR::EGraphProperties::PixelStageOnly))
 	{
-		if (SetMaterialOutput->HasSubgraphProperties(MIR::EGraphProperties::ReadsPixelNormal))
-		{
-			Analyzer.Module->AddError(nullptr, TEXT("Cannot set material attribute Normal to a value that depends on reading the pixel normal, as that would create a circular dependency."));
-		}
+		Analyzer.Module->AddError({}, FString::Printf(TEXT("Input to output '%s' is not available during the vertex stage."), *SetMaterialOutput->Name));
+		return;
+	}
+	
+	// Normal output cannot read the pixel normal
+	if (SetMaterialOutput->Property == EMaterialProperty::MP_Normal && SetMaterialOutput->HasSubgraphProperties(MIR::EGraphProperties::ReadsPixelNormal))
+	{
+		Analyzer.Module->AddError(nullptr, TEXT("Cannot set material attribute Normal to a value that depends on reading the pixel normal, as that would create a circular dependency."));
+		return;
 	}
 }
 
@@ -803,6 +809,34 @@ static void AnalyzeMaterialParameterCollection(FMaterialIRValueAnalyzer& Analyze
 	}
 
 	MaterialParameterCollection->Analysis_CollectionIndex = CollectionIndex;
+}
+
+static void AnalyzeGetVertexInterpolator(FMaterialIRValueAnalyzer& Analyzer, MIR::FGetVertexInterpolator* GetVertexInterpolator)
+{
+	// Record in the compilation output that the material is using vertex interpolators
+	Analyzer.Module->GetCompilationOutput().bUsesVertexInterpolator = true;
+
+	// Since this value is being analyzed it means it is actually used by the material to compute some output.
+	// Push its paired set instruction to the list of vertex stage entry points to make it enabled and visible, so that it gets analyzed too.
+	Analyzer.Module->GetEntryPoint(MIR::EStage::Stage_Vertex).Outputs.Push(GetVertexInterpolator->SetInstr);
+}
+
+static void AnalyzeSetVertexInterpolator(FMaterialIRValueAnalyzer& Analyzer, MIR::FSetVertexInterpolator* SetVertexInterpolator)
+{
+	int32& NumInterpRegisters = Analyzer.Module->GetStatistics().NumUsedVertexInterpolatorFloatRegisters;
+
+	// Allocate the appropriat number of slots (float scalars) used by this interpolator.
+	SetVertexInterpolator->Analysis_BaseInterpolatorFloatRegister = NumInterpRegisters;
+	NumInterpRegisters += SetVertexInterpolator->Arg->Type.GetPrimitive().NumComponents();
+
+	// Validate that not too many interpolators are being used.
+	// @massimo.tristano todo: expose a way to control the maximum number of interpolators.
+	const int32 MaxNumVertexInterpolatorSlots = 8 * 2;
+	if (NumInterpRegisters > MaxNumVertexInterpolatorSlots)
+	{
+		Analyzer.Module->AddError({}, FString::Printf(TEXT("Maximum number of vertex interpolator exceeded (%d)."), MaxNumVertexInterpolatorSlots));
+		return;
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -846,6 +880,8 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(InlineHLSL);
 		EXPAND_CASE(ScreenTexture);
 		EXPAND_CASE(ShadingModel);
+		EXPAND_CASE(GetVertexInterpolator);
+		EXPAND_CASE(SetVertexInterpolator);
 		default: break;
 	}
 
