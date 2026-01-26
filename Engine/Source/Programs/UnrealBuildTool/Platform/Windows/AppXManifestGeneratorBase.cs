@@ -195,9 +195,9 @@ namespace UnrealBuildTool
 				return DefaultValue;
 			}
 
-			ResultStr = ResultStr.Trim().ToUpperInvariant();
+			ResultStr = ResultStr.Trim().ToLower();
 
-			return ResultStr == "TRUE" || ResultStr == "1" || ResultStr == "YES";
+			return ResultStr == "true" || ResultStr == "1" || ResultStr == "yes";
 		}
 
 		/// <summary>

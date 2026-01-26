@@ -82,18 +82,14 @@ namespace UnrealBuildTool
 		protected AppleToolChainSettings(string OSPrefix, string? SimulatorOSPrefix, string TargetOSName, string TargetOSVersion, bool bVerbose, ILogger Logger)
 		{
 			this.TargetOSName = TargetOSName;
-#pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
-			PlatformDirName = OSPrefix.ToLowerInvariant();
-#pragma warning restore CA1308
+			PlatformDirName = OSPrefix.ToLower();
 
 			// set up directories
 			SDKDir = ApplePlatformSDK.GetPlatformSDKDirectory(OSPrefix);
 			if (SimulatorOSPrefix != null)
 			{
 				SimulatorSDKDir = ApplePlatformSDK.GetPlatformSDKDirectory(SimulatorOSPrefix);
-#pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
-				SimulatorPlatformDirName = SimulatorOSPrefix.ToLowerInvariant();
-#pragma warning restore CA1308
+				SimulatorPlatformDirName = SimulatorOSPrefix.ToLower();
 			}
 
 			MinTargetVersion = TargetOSVersion;

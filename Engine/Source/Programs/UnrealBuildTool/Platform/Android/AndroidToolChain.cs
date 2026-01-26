@@ -1127,9 +1127,7 @@ namespace UnrealBuildTool
 
 		public static string InlineArchName(string Pathname, UnrealArch Arch, bool bUseShortNames = false)
 		{
-#pragma warning disable CA1308 // Normalize strings to uppercase - file path may be case-sensitive
-			string FinalArch = "-" + Arch.ToString().ToLowerInvariant();
-#pragma warning restore CA1308
+			string FinalArch = "-" + Arch.ToString().ToLower();
 			if (bUseShortNames)
 			{
 				FinalArch = ShortArchNames[FinalArch];

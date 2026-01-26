@@ -706,7 +706,7 @@ namespace UnrealBuildTool
 			StringBuilder Text = new StringBuilder();
 			foreach (KeyValuePair<string, bool> Variable in Context.BoolVariables)
 			{
-				Text.AppendLine(String.Format("\tbool {0} = {1}", Variable.Key, Variable.Value ? "true" : "false"));
+				Text.AppendLine(String.Format("\tbool {0} = {1}", Variable.Key, Variable.Value.ToString().ToLower()));
 			}
 			foreach (KeyValuePair<string, int> Variable in Context.IntVariables)
 			{
@@ -780,7 +780,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				Result = Result.Substring(0, Idx) + (Value ? "true" : "false") + Result.Substring(EndIdx + 1);
+				Result = Result.Substring(0, Idx) + Value.ToString().ToLower() + Result.Substring(EndIdx + 1);
 			}
 			for (int Idx = Result.IndexOf("$I(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$I(", Idx, StringComparison.Ordinal))
 			{
@@ -2566,9 +2566,7 @@ namespace UnrealBuildTool
 							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
 							if (Result != null)
 							{
-#pragma warning disable CA1308 // Normalize strings to uppercase - specifically implementing a method of lowercasing a string
-								string Value = Source.ToLowerInvariant();
-#pragma warning restore CA1308
+								string Value = Source.ToLower();
 								if (Result == "Output")
 								{
 									GlobalContext.StringVariables["Output"] = Value;
@@ -2587,7 +2585,7 @@ namespace UnrealBuildTool
 							string Source = GetAttribute(CurrentContext, Node, "source", true, false, "");
 							if (Result != null)
 							{
-								string Value = Source.ToUpperInvariant();
+								string Value = Source.ToUpper();
 								if (Result == "Output")
 								{
 									GlobalContext.StringVariables["Output"] = Value;

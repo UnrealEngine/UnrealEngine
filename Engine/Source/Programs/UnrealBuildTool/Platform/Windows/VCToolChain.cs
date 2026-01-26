@@ -1666,9 +1666,7 @@ namespace UnrealBuildTool
 				// Embed a dependency on the SxS assembly manifest. this is for dependent runtime DLLs
 				if (!Target.Architecture.bIsX64)
 				{
-#pragma warning disable CA1308 // Normalize strings to uppercase - external argument should use the correct case
-					string AssemblyName = Target.Architecture.ToString().ToLowerInvariant();
-#pragma warning restore CA1308
+					string AssemblyName = Target.Architecture.ToString().ToLower();
 					Arguments.Add($"/MANIFESTDEPENDENCY:\"name='{AssemblyName}' processorArchitecture='arm64' version='1.0.0.0' type='win32'\"");
 				}
 			}
@@ -2657,9 +2655,7 @@ namespace UnrealBuildTool
 		{
 			if (Target.WindowsPlatform.ManifestFile != null && !Target.bShouldCompileAsDLL && !Target.Architecture.bIsX64)
 			{
-#pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
-				string AssemblyName = Target.Architecture.ToString().ToLowerInvariant();
-#pragma warning restore CA1308
+				string AssemblyName = Target.Architecture.ToString().ToLower();
 
 				// collect the DLLs that should be included in the SxS manifest
 				DirectoryReference ManifestDir = DirectoryReference.Combine(MakefileBuilder.Makefile.ExecutableFile.Directory, AssemblyName);
@@ -2777,9 +2773,7 @@ namespace UnrealBuildTool
 			// add a dependency on the SxS manifest
 			if (Target.WindowsPlatform.ManifestFile != null && !Target.bShouldCompileAsDLL && !Target.Architecture.bIsX64)
 			{
-#pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
-				string AssemblyName = Target.Architecture.ToString().ToLowerInvariant();
-#pragma warning restore CA1308
+				string AssemblyName = Target.Architecture.ToString().ToLower();
 				FileReference SrcFile = GetSxSIntermediateManifest(Target, ExeDir);
 				FileReference DstFile = FileReference.Combine(ExeDir, AssemblyName, AssemblyName + ".manifest");
 
