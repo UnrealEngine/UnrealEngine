@@ -112,6 +112,8 @@ private:
 		GpuProfiler_WaitFence,
 
 		//CpuProfiler_EventSpec,
+		//CpuProfiler_MetadataSpec, // added in UE 5.x
+		CpuProfiler_Metadata, // added in UE 5.x
 		CpuProfiler_EventBatchV3, // added in UE 5.6
 		CpuProfiler_EventBatchV2, // backward compatibility; added in UE 5.1, removed in 5.6
 		CpuProfiler_EventBatch, // backward compatibility; removed in UE 5.1
@@ -147,6 +149,14 @@ private:
 		KnownEventCallback Callback = nullptr;
 	};
 
+	struct FThreadInfo
+	{
+		uint32 Id = 0;
+		uint64 LastCycle = 0; // for CpuProfiler.EventBatch decoding
+		uint64 CurrentCycle = 0;
+		double CurrentTime = 0.0;
+	};
+
 public:
 	FTrimAnalyzer(FTrimParameters& InParameters, UE::Trace::FTraceWriter& InTraceWriter);
 	virtual ~FTrimAnalyzer();
@@ -164,9 +174,11 @@ private:
 	void WriteArrayField(uint32 FieldIndex, const UE::Trace::IAnalyzer::FEventFieldInfo& FieldInfo, const UE::Trace::IAnalyzer::FEventData& EventData, UE::Trace::FTraceWriterEventBuilder& EventBuilder);
 	void WriteScalarField(uint32 FieldIndex, const UE::Trace::IAnalyzer::FEventFieldInfo& FieldInfo, const UE::Trace::IAnalyzer::FEventData& EventData, UE::Trace::FTraceWriterEventBuilder& EventBuilder);
 
+	FThreadInfo& GetOrAddThread(uint32 ThreadId);
 	void SetCurrentThread(uint32 ThreadId);
-
-	void UpdatedSessionTime(uint64 Cycle, double Time);
+	void UpdateThreadTime(const FOnEventContext& Context, uint64 Cycle);
+	void UpdateThreadTime(FThreadInfo& Thread, const FOnEventContext& Context, uint64 Cycle);
+	void UpdateSessionTime(uint64 Cycle, double Time);
 
 	bool IsKnownEvent(uint32 EventId, EKnownEvent KnownEvent) const
 	{
@@ -185,7 +197,7 @@ private:
 	uint32 TransportVersion = 4;
 	uint32 ProtocolVersion = 7;
 
-	TMap<uint32, uint64> ThreadMap;
+	TMap<uint32, FThreadInfo> ThreadMap; // ThreadId --> FThreadInfo
 	TMap<uint32, FEventInfo> EventInfos; // EventId --> FEventInfo
 	FEventInfo EmptyEventInfo;
 
