@@ -287,6 +287,20 @@ public:
 
 	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const = 0;
 
+	/**
+	 * Gets the TimerReader provider.
+	 *
+	 * @return A reference to the ITimingProfilerTimerReader object.
+	 *         The reference is valid for the rest of the session lifetime, but it can be used only under a Session Read Scope.
+	 */
+	virtual const ITimingProfilerTimerReader& GetTimerReader() const
+	{
+		const ITimingProfilerTimerReader* TimerReader = nullptr;
+		ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
+		check(TimerReader != nullptr);
+		return *TimerReader;
+	}
+
 	//////////////////////////////////////////////////
 	// Metadata
 
@@ -294,7 +308,7 @@ public:
 	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const { return TArrayView<const uint8>(); } // also in ITimingProfilerTimerReader
 
 	/**
-	 * Get the metadata spec associated with the MetadataSpecId.
+	 * Gets the metadata spec associated with the MetadataSpecId.
 	 *
 	 * @param MetadataSpecId The Metadata spec id.
 	 * @return A pointer to the FMetadataSpec or nullptr if no spec is associated with the provided Id. The pointer is only valid in the same Session Read Scope as the function call.

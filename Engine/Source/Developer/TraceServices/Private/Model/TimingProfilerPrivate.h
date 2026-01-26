@@ -42,6 +42,7 @@ public:
 	// Timers
 
 	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const override;
+	virtual const ITimingProfilerTimerReader& GetTimerReader() const override { return *this; }
 
 	// Metadata
 

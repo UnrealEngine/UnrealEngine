@@ -1731,12 +1731,8 @@ bool FThreadTimingTrackImpl::ReadTimers(TFunctionRef<void(const TraceServices::I
 		if (TimingProfilerProvider)
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-			TimingProfilerProvider->ReadTimers(
-				[&Callback, TimingProfilerProvider]
-				(const TraceServices::ITimingProfilerTimerReader& TimerReader)
-				{
-					Callback(*TimingProfilerProvider, TimerReader);
-				});
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+			Callback(*TimingProfilerProvider, TimerReader);
 			return true;
 		}
 	}

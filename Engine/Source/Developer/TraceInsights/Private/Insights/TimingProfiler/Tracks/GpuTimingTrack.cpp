@@ -341,37 +341,41 @@ void FGpuFencesTimingTrack::PreUpdate(const ITimingTrackUpdateContext& Context)
 	{
 		ClearDirtyFlag();
 
-		using namespace TraceServices;
-		TSharedPtr<const IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid() && ReadTimingProfilerProvider(*Session.Get()))
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		if (Session.IsValid())
 		{
-			FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+			if (TimingProfilerProvider)
+			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-			const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *ReadTimingProfilerProvider(*Session.Get());
+				FGpuFencesTrackBuilder Builder(*this, Viewport, Context.GetGeometry().Scale);
 
-			FGpuFencesTrackBuilder Builder(*this, Viewport, Context.GetGeometry().Scale);
-
-			TimingProfilerProvider.EnumerateGpuFences(GetThreadId(), Viewport.GetStartTime(), Viewport.GetEndTime(), [&Builder](const FGpuFenceWrapper& Fence)
-				{
-					if (Fence.FenceType == EGpuFenceType::SignalFence)
+				TimingProfilerProvider->EnumerateGpuFences(GetThreadId(), Viewport.GetStartTime(), Viewport.GetEndTime(),
+					[&Builder](const TraceServices::FGpuFenceWrapper& Fence)
 					{
-						const FGpuSignalFence* SignalFence = Fence.Fence.Get<const FGpuSignalFence*>();
-						TCHAR Name[32];
-						FCString::Sprintf(Name, TEXT("%ld"), SignalFence->Value);
-						Builder.AddFence(SignalFence->Timestamp, EGpuFenceType::SignalFence, Name);
-					}
-					else if (Fence.FenceType == EGpuFenceType::WaitFence)
-					{
-						const FGpuWaitFence* WaitFence = Fence.Fence.Get<const FGpuWaitFence*>();
-						TCHAR Name[32];
-						FCString::Sprintf(Name, TEXT("%ld"), WaitFence->Value);
-						Builder.AddFence(WaitFence->Timestamp, EGpuFenceType::WaitFence, Name);
-					}
+						using namespace TraceServices;
 
-					return TraceServices::EEnumerateResult::Continue;
-				});
+						if (Fence.FenceType == EGpuFenceType::SignalFence)
+						{
+							const FGpuSignalFence* SignalFence = Fence.Fence.Get<const FGpuSignalFence*>();
+							TCHAR Name[32];
+							FCString::Sprintf(Name, TEXT("%ld"), SignalFence->Value);
+							Builder.AddFence(SignalFence->Timestamp, EGpuFenceType::SignalFence, Name);
+						}
+						else if (Fence.FenceType == EGpuFenceType::WaitFence)
+						{
+							const FGpuWaitFence* WaitFence = Fence.Fence.Get<const FGpuWaitFence*>();
+							TCHAR Name[32];
+							FCString::Sprintf(Name, TEXT("%ld"), WaitFence->Value);
+							Builder.AddFence(WaitFence->Timestamp, EGpuFenceType::WaitFence, Name);
+						}
 
-			Builder.Flush();
+						return TraceServices::EEnumerateResult::Continue;
+					});
+
+				Builder.Flush();
+			}
 		}
 
 		SetNumLanes(TimeMarkerBoxes.Num() ? 1 : 0);

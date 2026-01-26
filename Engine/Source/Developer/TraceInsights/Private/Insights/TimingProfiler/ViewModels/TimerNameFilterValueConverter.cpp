@@ -18,25 +18,26 @@ namespace UE::Insights::TimingProfiler
 bool FTimerNameFilterValueConverter::Convert(const FString& Input, int64& Output, FText& OutError) const
 {
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		uint32 TimerCount = TimerReader->GetTimerCount();
-		for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
 		{
-			const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(TimerIndex);
-			if (Timer && Timer->Name)
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+
+			uint32 TimerCount = TimerReader.GetTimerCount();
+			for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
 			{
-				if (FCString::Strcmp(Timer->Name, *Input) == 0)
+				const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerIndex);
+				if (Timer && Timer->Name)
 				{
-					Output = Timer->Id;
-					return true;
+					if (FCString::Strcmp(Timer->Name, *Input) == 0)
+					{
+						Output = Timer->Id;
+						return true;
+					}
 				}
 			}
 		}

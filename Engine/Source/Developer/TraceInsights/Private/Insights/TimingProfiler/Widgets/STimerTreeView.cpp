@@ -1498,34 +1498,33 @@ void STimerTreeView::SetTree(const TraceServices::FTimingProfilerButterflyNode& 
 	FTimerNodePtr RootTimerNodePtr;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (!Session.IsValid())
+	if (Session.IsValid())
 	{
-		return;
-	}
-	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
-	if (TimingProfilerProvider)
-	{
-		RootTimerNodePtr = CreateTimerNodeRec(Root, *TimingProfilerProvider);
-		if (RootTimerNodePtr)
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
 		{
-			// Mark the hot path. The child nodes are already sorted by InclTime (descending), so we just follow the first child.
-			FTimerNodePtr TimerNodePtr = RootTimerNodePtr;
-			while (TimerNodePtr.IsValid())
+			RootTimerNodePtr = CreateTimerNodeRec(Root, *TimingProfilerProvider);
+			if (RootTimerNodePtr)
 			{
-				TimerNodePtr->SetIsHotPath(true);
-				const TArray<FBaseTreeNodePtr>& Children = TimerNodePtr->GetChildren();
-				if (Children.Num() > 0)
+				// Mark the hot path. The child nodes are already sorted by InclTime (descending), so we just follow the first child.
+				FTimerNodePtr TimerNodePtr = RootTimerNodePtr;
+				while (TimerNodePtr.IsValid())
 				{
-					check(Children[0]->Is<FTimerNode>());
-					TimerNodePtr = StaticCastSharedPtr<FTimerNode>(Children[0]);
+					TimerNodePtr->SetIsHotPath(true);
+					const TArray<FBaseTreeNodePtr>& Children = TimerNodePtr->GetChildren();
+					if (Children.Num() > 0)
+					{
+						check(Children[0]->Is<FTimerNode>());
+						TimerNodePtr = StaticCastSharedPtr<FTimerNode>(Children[0]);
+					}
+					else
+					{
+						TimerNodePtr = nullptr;
+					}
 				}
-				else
-				{
-					TimerNodePtr = nullptr;
-				}
-			}
 
-			TreeNodes.Add(RootTimerNodePtr);
+				TreeNodes.Add(RootTimerNodePtr);
+			}
 		}
 	}
 

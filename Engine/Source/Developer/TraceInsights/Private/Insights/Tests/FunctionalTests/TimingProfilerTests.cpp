@@ -130,35 +130,38 @@ bool EnumerateEventsToFile::RunTest(const FString& Parameters)
 	uint32 TimelineIndex = (uint32)-1;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+			TimelineIndex = FTimingProfilerTests::GetTimelineIndex(TEXT("GameThread"));
 
-		TimelineIndex = FTimingProfilerTests::GetTimelineIndex(TEXT("GameThread"));
+			AddErrorIfFalse(TimelineIndex != (uint32)-1, TEXT("Failed to get track named GameThread"));
 
-		AddErrorIfFalse(TimelineIndex != (uint32)-1, TEXT("Failed to get track named GameThread"));
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
+			FString FilePath = FPaths::ProjectSavedDir() + TEXT("/EnumerateEventsToFile.txt");
+			TUniquePtr<FArchive> ArchiveWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FilePath));
+			TimingProfilerProvider->ReadTimeline(TimelineIndex,
+				[Session, &ArchiveWriter, &TimerReader]
+				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+				{
+					Timeline.EnumerateEvents(-1.0, Session->GetDurationSeconds() + 1.0,
+						[&ArchiveWriter, &TimerReader]
+						(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
+						{
+							const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
 
-		FString FilePath = FPaths::ProjectSavedDir() + TEXT("/EnumerateEventsToFile.txt");
-		TUniquePtr<FArchive> ArchiveWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FilePath));
-		TimingProfilerProvider.ReadTimeline(TimelineIndex,
-			[Session, &ArchiveWriter, TimerReader](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-			{
-				Timeline.EnumerateEvents(-1.0, Session->GetDurationSeconds() + 1.0,
-					[&ArchiveWriter, TimerReader](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
-					{
-						const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(Event.TimerIndex);
+							(*ArchiveWriter) << FString::Printf(TEXT("%s %f %f %d\n"), Timer->Name, EventStartTime, EventEndTime, EventDepth).GetCharArray();
+							return TraceServices::EEventEnumerate::Continue;
+						});
+				});
 
-						(*ArchiveWriter) << FString::Printf(TEXT("%s %f %f %d\n"), Timer->Name, EventStartTime, EventEndTime, EventDepth).GetCharArray();
-						return TraceServices::EEventEnumerate::Continue;
-					});
-			});
-
-		ArchiveWriter->Close();
+			ArchiveWriter->Close();
+		}
 	}
 
 	return !HasAnyErrors();
@@ -171,35 +174,38 @@ bool EnumerateScopesToFile::RunTest(const FString& Parameters)
 	uint32 TimelineIndex = (uint32)-1;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+			TimelineIndex = FTimingProfilerTests::GetTimelineIndex(TEXT("GameThread"));
 
-		TimelineIndex = FTimingProfilerTests::GetTimelineIndex(TEXT("GameThread"));
+			AddErrorIfFalse(TimelineIndex != (uint32)-1, TEXT("Failed to get track named GameThread"));
 
-		AddErrorIfFalse(TimelineIndex != (uint32)-1, TEXT("Failed to get track named GameThread"));
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
+			FString FilePath = FPaths::ProjectSavedDir() + TEXT("/EnumerateScopesToFile.txt");
+			TUniquePtr<FArchive> ArchiveWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FilePath));
+			TimingProfilerProvider->ReadTimeline(TimelineIndex,
+				[Session, &ArchiveWriter, &TimerReader]
+				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+				{
+					Timeline.EnumerateEvents(-1.0, Session->GetDurationSeconds() + 1.0,
+						[&ArchiveWriter, &TimerReader]
+						(bool bStart, double Time, const TraceServices::FTimingProfilerEvent& Event)
+						{
+							const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
 
-		FString FilePath = FPaths::ProjectSavedDir() + TEXT("/EnumerateScopesToFile.txt");
-		TUniquePtr<FArchive> ArchiveWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FilePath));
-		TimingProfilerProvider.ReadTimeline(TimelineIndex,
-			[Session, &ArchiveWriter, TimerReader](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-			{
-				Timeline.EnumerateEvents(-1.0, Session->GetDurationSeconds() + 1.0,
-					[&ArchiveWriter, TimerReader](bool bStart, double Time, const TraceServices::FTimingProfilerEvent& Event)
-					{
-						const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(Event.TimerIndex);
+							(*ArchiveWriter) << FString::Printf(TEXT("%s %d %f\n"), Timer->Name, (int32)bStart, Time).GetCharArray();
+							return TraceServices::EEventEnumerate::Continue;
+						});
+				});
 
-						(*ArchiveWriter) << FString::Printf(TEXT("%s %d %f\n"), Timer->Name, (int32)bStart, Time).GetCharArray();
-						return TraceServices::EEventEnumerate::Continue;
-					});
-			});
-
-		ArchiveWriter->Close();
+			ArchiveWriter->Close();
+		}
 	}
 
 	return !HasAnyErrors();
@@ -351,39 +357,43 @@ void FTimingProfilerTests::RunEnumerateBenchmark(const FEnumerateTestParams& InP
 	uint32 TimelineIndex = (uint32)-1;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+			SessionTime = Session->GetDurationSeconds();
+			OutCheckValues.SessionDuration = SessionTime;
 
-		SessionTime = Session->GetDurationSeconds();
-		OutCheckValues.SessionDuration = SessionTime;
+			const double TimeIncrement = SessionTime / static_cast<double>(InParams.NumEnumerations);
 
-		const double TimeIncrement = SessionTime / static_cast<double>(InParams.NumEnumerations);
+			TimelineIndex = GetTimelineIndex(TEXT("GameThread"));
 
-		TimelineIndex = GetTimelineIndex(TEXT("GameThread"));
-
-		TimingProfilerProvider.ReadTimeline(TimelineIndex,
-			[&OutCheckValues, &InParams, TimeIncrement](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-			{
-				double Time = 0.0;
-				for (int32 Index = 0; Index < InParams.NumEnumerations; ++Index)
+			TimingProfilerProvider->ReadTimeline(TimelineIndex,
+				[&OutCheckValues, &InParams, TimeIncrement]
+				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 				{
-					Timeline.EnumerateEvents(Time, Time + InParams.Interval,
-						[&OutCheckValues](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
-						{
-							EventEndTime = FMath::Min(EventEndTime, OutCheckValues.SessionDuration);
-							OutCheckValues.TotalEventDuration += EventEndTime - EventStartTime;
-							++OutCheckValues.EventCount;
-							OutCheckValues.SumDepth += EventDepth;
-							OutCheckValues.SumTimerIndex += Event.TimerIndex;
-							return TraceServices::EEventEnumerate::Continue;
-						});
+					double Time = 0.0;
+					for (int32 Index = 0; Index < InParams.NumEnumerations; ++Index)
+					{
+						Timeline.EnumerateEvents(Time, Time + InParams.Interval,
+							[&OutCheckValues]
+							(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
+							{
+								EventEndTime = FMath::Min(EventEndTime, OutCheckValues.SessionDuration);
+								OutCheckValues.TotalEventDuration += EventEndTime - EventStartTime;
+								++OutCheckValues.EventCount;
+								OutCheckValues.SumDepth += EventDepth;
+								OutCheckValues.SumTimerIndex += Event.TimerIndex;
+								return TraceServices::EEventEnumerate::Continue;
+							});
 
-					Time += TimeIncrement;
-				}
-			});
+						Time += TimeIncrement;
+					}
+				});
+		}
 	}
 
 	Stopwatch.Stop();
@@ -405,58 +415,64 @@ void FTimingProfilerTests::RunEnumerateAsyncBenchmark(const FEnumerateTestParams
 	uint32 TimelineIndex = (uint32)-1;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-		SessionTime = Session->GetDurationSeconds();
-		OutCheckValues.SessionDuration = SessionTime;
-
-		const double TimeIncrement = SessionTime / static_cast<double>(InParams.NumEnumerations);
-
-		TimelineIndex = GetTimelineIndex(TEXT("GameThread"));
-
-		TArray<FCheckValues> TaskCheckValues;
-
-		TimingProfilerProvider.ReadTimeline(TimelineIndex,
-			[SessionTime, &InParams, TimeIncrement, &TaskCheckValues](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-			{
-				double Time = 0.0;
-				for (int32 Index = 0; Index < InParams.NumEnumerations; ++Index)
-				{
-					TraceServices::ITimeline<TraceServices::FTimingProfilerEvent>::EnumerateAsyncParams Params;
-					Params.IntervalStart = Time;
-					Params.IntervalEnd = Time + InParams.Interval;
-					Params.Resolution = 0.0;
-					Params.SortOrder = InParams.SortOrder;
-					Params.SetupCallback = [&TaskCheckValues](uint32 NumTasks)
-					{
-						TaskCheckValues.AddDefaulted(NumTasks);
-					};
-					Params.EventRangeCallback = [&TaskCheckValues, SessionTime](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
-					{
-						EventEndTime = FMath::Min(EventEndTime, SessionTime);
-						TaskCheckValues[TaskIndex].TotalEventDuration += EventEndTime - EventStartTime;
-						++TaskCheckValues[TaskIndex].EventCount;
-						TaskCheckValues[TaskIndex].SumDepth += EventDepth;
-						TaskCheckValues[TaskIndex].SumTimerIndex += Event.TimerIndex;
-						return TraceServices::EEventEnumerate::Continue;
-					};
-
-					Timeline.EnumerateEventsDownSampledAsync(Params);
-
-					Time += TimeIncrement;
-				}
-			});
-
-		for (auto& CheckValues : TaskCheckValues)
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
 		{
-			OutCheckValues.TotalEventDuration += CheckValues.TotalEventDuration;
-			OutCheckValues.EventCount += CheckValues.EventCount;
-			OutCheckValues.SumDepth += CheckValues.SumDepth;
-			OutCheckValues.SumTimerIndex += CheckValues.SumTimerIndex;
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
+			SessionTime = Session->GetDurationSeconds();
+			OutCheckValues.SessionDuration = SessionTime;
+
+			const double TimeIncrement = SessionTime / static_cast<double>(InParams.NumEnumerations);
+
+			TimelineIndex = GetTimelineIndex(TEXT("GameThread"));
+
+			TArray<FCheckValues> TaskCheckValues;
+
+			TimingProfilerProvider->ReadTimeline(TimelineIndex,
+				[SessionTime, &InParams, TimeIncrement, &TaskCheckValues]
+				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+				{
+					double Time = 0.0;
+					for (int32 Index = 0; Index < InParams.NumEnumerations; ++Index)
+					{
+						TraceServices::ITimeline<TraceServices::FTimingProfilerEvent>::EnumerateAsyncParams Params;
+						Params.IntervalStart = Time;
+						Params.IntervalEnd = Time + InParams.Interval;
+						Params.Resolution = 0.0;
+						Params.SortOrder = InParams.SortOrder;
+						Params.SetupCallback =
+							[&TaskCheckValues](uint32 NumTasks)
+							{
+								TaskCheckValues.AddDefaulted(NumTasks);
+							};
+						Params.EventRangeCallback =
+							[&TaskCheckValues, SessionTime]
+							(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
+							{
+								EventEndTime = FMath::Min(EventEndTime, SessionTime);
+								TaskCheckValues[TaskIndex].TotalEventDuration += EventEndTime - EventStartTime;
+								++TaskCheckValues[TaskIndex].EventCount;
+								TaskCheckValues[TaskIndex].SumDepth += EventDepth;
+								TaskCheckValues[TaskIndex].SumTimerIndex += Event.TimerIndex;
+								return TraceServices::EEventEnumerate::Continue;
+							};
+
+						Timeline.EnumerateEventsDownSampledAsync(Params);
+
+						Time += TimeIncrement;
+					}
+				});
+
+			for (auto& CheckValues : TaskCheckValues)
+			{
+				OutCheckValues.TotalEventDuration += CheckValues.TotalEventDuration;
+				OutCheckValues.EventCount += CheckValues.EventCount;
+				OutCheckValues.SumDepth += CheckValues.SumDepth;
+				OutCheckValues.SumTimerIndex += CheckValues.SumTimerIndex;
+			}
 		}
 	}
 
@@ -479,44 +495,49 @@ void FTimingProfilerTests::RunEnumerateAllTracksBenchmark(const FEnumerateTestPa
 	uint32 TimelineIndex = (uint32)-1;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+			SessionTime = Session->GetDurationSeconds();
+			OutCheckValues.SessionDuration = SessionTime;
 
-		SessionTime = Session->GetDurationSeconds();
-		OutCheckValues.SessionDuration = SessionTime;
+			const double TimeIncrement = SessionTime / static_cast<double>(InParams.NumEnumerations);
 
-		const double TimeIncrement = SessionTime / static_cast<double>(InParams.NumEnumerations);
+			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
+			ThreadProvider.EnumerateThreads(
+				[&TimelineIndex, TimingProfilerProvider, &OutCheckValues, &InParams, TimeIncrement]
+				(const TraceServices::FThreadInfo& ThreadInfo)
+				{
+					TimingProfilerProvider->GetCpuThreadTimelineIndex(ThreadInfo.Id, TimelineIndex);
 
-		const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
-		ThreadProvider.EnumerateThreads(
-			[&TimelineIndex, &TimingProfilerProvider, &OutCheckValues, &InParams, TimeIncrement](const TraceServices::FThreadInfo& ThreadInfo)
-			{
-				TimingProfilerProvider.GetCpuThreadTimelineIndex(ThreadInfo.Id, TimelineIndex);
-
-				TimingProfilerProvider.ReadTimeline(TimelineIndex,
-					[&OutCheckValues, &InParams, TimeIncrement](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-					{
-						double Time = 0.0;
-						for (int32 Index = 0; Index < InParams.NumEnumerations; ++Index)
+					TimingProfilerProvider->ReadTimeline(TimelineIndex,
+						[&OutCheckValues, &InParams, TimeIncrement]
+						(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 						{
-							Timeline.EnumerateEvents(Time, Time + InParams.Interval,
-								[&OutCheckValues](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
-								{
-									EventEndTime = FMath::Min(EventEndTime, OutCheckValues.SessionDuration);
-									OutCheckValues.TotalEventDuration += EventEndTime - EventStartTime;
-									++OutCheckValues.EventCount;
-									OutCheckValues.SumDepth += EventDepth;
-									OutCheckValues.SumTimerIndex += Event.TimerIndex;
-									return TraceServices::EEventEnumerate::Continue;
-								});
+							double Time = 0.0;
+							for (int32 Index = 0; Index < InParams.NumEnumerations; ++Index)
+							{
+								Timeline.EnumerateEvents(Time, Time + InParams.Interval,
+									[&OutCheckValues]
+									(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
+									{
+										EventEndTime = FMath::Min(EventEndTime, OutCheckValues.SessionDuration);
+										OutCheckValues.TotalEventDuration += EventEndTime - EventStartTime;
+										++OutCheckValues.EventCount;
+										OutCheckValues.SumDepth += EventDepth;
+										OutCheckValues.SumTimerIndex += Event.TimerIndex;
+										return TraceServices::EEventEnumerate::Continue;
+									});
 
-							Time += TimeIncrement;
-						}
-					});
-			});
+								Time += TimeIncrement;
+							}
+						});
+				});
+		}
 	}
 
 	Stopwatch.Stop();
@@ -538,65 +559,72 @@ void FTimingProfilerTests::RunEnumerateAsyncAllTracksBenchmark(const FEnumerateT
 	uint32 TimelineIndex = (uint32)-1;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+			SessionTime = Session->GetDurationSeconds();
+			OutCheckValues.SessionDuration = SessionTime;
 
-		SessionTime = Session->GetDurationSeconds();
-		OutCheckValues.SessionDuration = SessionTime;
+			const double TimeIncrement = SessionTime / static_cast<double>(InParams.NumEnumerations);
 
-		const double TimeIncrement = SessionTime / static_cast<double>(InParams.NumEnumerations);
+			TArray<FCheckValues> TaskCheckValues;
 
-		TArray<FCheckValues> TaskCheckValues;
+			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
+			ThreadProvider.EnumerateThreads(
+				[&TimelineIndex, TimingProfilerProvider, &OutCheckValues, &InParams, TimeIncrement, &TaskCheckValues]
+				(const TraceServices::FThreadInfo& ThreadInfo)
+				{
+					TimingProfilerProvider->GetCpuThreadTimelineIndex(ThreadInfo.Id, TimelineIndex);
 
-		const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
-		ThreadProvider.EnumerateThreads(
-			[&TimelineIndex, &TimingProfilerProvider, &OutCheckValues, &InParams, TimeIncrement, &TaskCheckValues](const TraceServices::FThreadInfo& ThreadInfo)
-			{
-				TimingProfilerProvider.GetCpuThreadTimelineIndex(ThreadInfo.Id, TimelineIndex);
-
-				TimingProfilerProvider.ReadTimeline(TimelineIndex,
-					[&OutCheckValues, &InParams, TimeIncrement, &TaskCheckValues](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-					{
-						double Time = 0.0;
-						for (int32 Index = 0; Index < InParams.NumEnumerations; ++Index)
+					TimingProfilerProvider->ReadTimeline(TimelineIndex,
+						[&OutCheckValues, &InParams, TimeIncrement, &TaskCheckValues]
+						(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 						{
-							TraceServices::ITimeline<TraceServices::FTimingProfilerEvent>::EnumerateAsyncParams Params;
-							Params.IntervalStart = Time;
-							Params.IntervalEnd = Time + InParams.Interval;
-							Params.Resolution = 0.0;
-							Params.SortOrder = InParams.SortOrder;
-							Params.SetupCallback = [&TaskCheckValues](uint32 NumTasks)
+							double Time = 0.0;
+							for (int32 Index = 0; Index < InParams.NumEnumerations; ++Index)
 							{
-								TaskCheckValues.AddDefaulted(NumTasks);
-							};
-							Params.EventRangeCallback = [&OutCheckValues, &TaskCheckValues](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
-							{
-								EventEndTime = FMath::Min(EventEndTime, OutCheckValues.SessionDuration);
-								TaskCheckValues[TaskIndex].TotalEventDuration += EventEndTime - EventStartTime;
-								++TaskCheckValues[TaskIndex].EventCount;
-								TaskCheckValues[TaskIndex].SumDepth += EventDepth;
-								TaskCheckValues[TaskIndex].SumTimerIndex += Event.TimerIndex;
-								return TraceServices::EEventEnumerate::Continue;
-							};
+								TraceServices::ITimeline<TraceServices::FTimingProfilerEvent>::EnumerateAsyncParams Params;
+								Params.IntervalStart = Time;
+								Params.IntervalEnd = Time + InParams.Interval;
+								Params.Resolution = 0.0;
+								Params.SortOrder = InParams.SortOrder;
+								Params.SetupCallback =
+									[&TaskCheckValues](uint32 NumTasks)
+									{
+										TaskCheckValues.AddDefaulted(NumTasks);
+									};
+								Params.EventRangeCallback =
+									[&OutCheckValues, &TaskCheckValues]
+									(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
+									{
+										EventEndTime = FMath::Min(EventEndTime, OutCheckValues.SessionDuration);
+										TaskCheckValues[TaskIndex].TotalEventDuration += EventEndTime - EventStartTime;
+										++TaskCheckValues[TaskIndex].EventCount;
+										TaskCheckValues[TaskIndex].SumDepth += EventDepth;
+										TaskCheckValues[TaskIndex].SumTimerIndex += Event.TimerIndex;
+										return TraceServices::EEventEnumerate::Continue;
+									};
 
-							Timeline.EnumerateEventsDownSampledAsync(Params);
+								Timeline.EnumerateEventsDownSampledAsync(Params);
 
-							for (auto& CheckValues : TaskCheckValues)
-							{
-								OutCheckValues.TotalEventDuration += CheckValues.TotalEventDuration;
-								OutCheckValues.EventCount += CheckValues.EventCount;
-								OutCheckValues.SumDepth += CheckValues.SumDepth;
-								OutCheckValues.SumTimerIndex += CheckValues.SumTimerIndex;
+								for (auto& CheckValues : TaskCheckValues)
+								{
+									OutCheckValues.TotalEventDuration += CheckValues.TotalEventDuration;
+									OutCheckValues.EventCount += CheckValues.EventCount;
+									OutCheckValues.SumDepth += CheckValues.SumDepth;
+									OutCheckValues.SumTimerIndex += CheckValues.SumTimerIndex;
+								}
+
+								TaskCheckValues.Empty();
+								Time += TimeIncrement;
 							}
-
-							TaskCheckValues.Empty();
-							Time += TimeIncrement;
-						}
-					});
-			});
+						});
+				});
+		}
 	}
 
 	Stopwatch.Stop();
@@ -609,18 +637,26 @@ void FTimingProfilerTests::RunEnumerateAsyncAllTracksBenchmark(const FEnumerateT
 
 uint32 FTimingProfilerTests::GetTimelineIndex(const TCHAR* InName)
 {
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
-	const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-	const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
 	uint32 TimelineIndex = (uint32)-1;
-	ThreadProvider.EnumerateThreads(
-		[&TimelineIndex, &TimingProfilerProvider, InName](const TraceServices::FThreadInfo& ThreadInfo)
-		{
-			if (!FCString::Strcmp(ThreadInfo.Name, InName))
+
+	// Assumes this is called under FAnalysisSessionReadScope.
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::Insights::FInsightsManager::Get()->GetSession();
+	check(Session.IsValid());
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (TimingProfilerProvider)
+	{
+		const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
+		ThreadProvider.EnumerateThreads(
+			[&TimelineIndex, TimingProfilerProvider, InName]
+			(const TraceServices::FThreadInfo& ThreadInfo)
 			{
-				TimingProfilerProvider.GetCpuThreadTimelineIndex(ThreadInfo.Id, TimelineIndex);
-			}
-		});
+				if (!FCString::Strcmp(ThreadInfo.Name, InName))
+				{
+					TimingProfilerProvider->GetCpuThreadTimelineIndex(ThreadInfo.Id, TimelineIndex);
+				}
+			});
+	}
 
 	return TimelineIndex;
 }

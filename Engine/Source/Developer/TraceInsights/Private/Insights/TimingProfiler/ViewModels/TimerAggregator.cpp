@@ -105,7 +105,8 @@ void FTimerAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancellationToke
 	bool bHasCpuSamplingTimelines = false;
 	if (CpuSamplingThreads.Num() > 0)
 	{
-		if (const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get()))
+		const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get());
+		if (StackSamplesProvider)
 		{
 			TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
 			for (uint32 SystemThreadId : CpuSamplingThreads)

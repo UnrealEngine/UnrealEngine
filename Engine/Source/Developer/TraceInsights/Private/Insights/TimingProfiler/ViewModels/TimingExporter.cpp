@@ -152,33 +152,40 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 
 	// Write values.
 	{
-		StringBuilder.Appendf(UTF8TEXT("%u"), FGpuTimingTrack::Gpu1ThreadId);
-		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("GPU1"));
-		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("GPU"));
-		Writer.AppendLineEnd();
-		++ThreadCount;
+		// Old GPU Profiler tracks
+		{
+			StringBuilder.Appendf(UTF8TEXT("%u"), FGpuTimingTrack::Gpu1ThreadId);
+			Writer.AppendSeparator();
+			StringBuilder.Append(UTF8TEXT("GPU1"));
+			Writer.AppendSeparator();
+			StringBuilder.Append(UTF8TEXT("GPU"));
+			Writer.AppendLineEnd();
+			++ThreadCount;
 
-		StringBuilder.Appendf(UTF8TEXT("%u"), FGpuTimingTrack::Gpu2ThreadId);
-		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("GPU2"));
-		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("GPU"));
-		Writer.AppendLineEnd();
-		++ThreadCount;
+			StringBuilder.Appendf(UTF8TEXT("%u"), FGpuTimingTrack::Gpu2ThreadId);
+			Writer.AppendSeparator();
+			StringBuilder.Append(UTF8TEXT("GPU2"));
+			Writer.AppendSeparator();
+			StringBuilder.Append(UTF8TEXT("GPU"));
+			Writer.AppendLineEnd();
+			++ThreadCount;
+		}
 
-		StringBuilder.Appendf(UTF8TEXT("%u"), FVerseTimingTrack::VerseThreadId);
-		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("VerseSampling"));
-		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Verse"));
-		Writer.AppendLineEnd();
-		++ThreadCount;
+		// Verse track
+		{
+			StringBuilder.Appendf(UTF8TEXT("%u"), FVerseTimingTrack::VerseThreadId);
+			Writer.AppendSeparator();
+			StringBuilder.Append(UTF8TEXT("VerseSampling"));
+			Writer.AppendSeparator();
+			StringBuilder.Append(UTF8TEXT("Verse"));
+			Writer.AppendLineEnd();
+			++ThreadCount;
+		}
 
 		// Iterate the Frame tracks.
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+
 			const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(Session);
 			for (uint32 FrameType = 0; FrameType < (uint32)ETraceFrameType::TraceFrameType_Count; ++FrameType)
 			{
@@ -192,13 +199,13 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 			}
 		}
 
-		// Iterate the Gpu Queues.
+		// Iterate the GPU Queues (new GPU Profiler).
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
-
 			const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(Session);
 			if (TimingProfilerProvider)
 			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+
 				TimingProfilerProvider->EnumerateGpuQueues(
 					[&](const TraceServices::FGpuQueueInfo& QueueInfo)
 					{
@@ -296,54 +303,52 @@ int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimers
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 
-		TimingProfilerProvider->ReadTimers(
-			[&Writer, &StringBuilder, &TimerCount, &TimingProfilerProvider, &Params](const TraceServices::ITimingProfilerTimerReader& TimerReader)
+		const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+
+		TimerCount = TimerReader.GetTimerCount();
+		for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
+		{
+			const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader.GetTimer(TimerIndex));
+			StringBuilder.Appendf(UTF8TEXT("%u"), Timer.Id);
+			Writer.AppendSeparator();
+			switch (Timer.Type)
 			{
-				TimerCount = TimerReader.GetTimerCount();
-				for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
-				{
-					const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader.GetTimer(TimerIndex));
-					StringBuilder.Appendf(UTF8TEXT("%u"), Timer.Id);
-					Writer.AppendSeparator();
-					switch (Timer.Type)
-					{
-					case TraceServices::ETimingProfilerTimerType::GpuScope:
-						StringBuilder.Append(UTF8TEXT("GPU"));
-						break;
-					case TraceServices::ETimingProfilerTimerType::CpuScope:
-						StringBuilder.Append(UTF8TEXT("CPU"));
-						break;
-					case TraceServices::ETimingProfilerTimerType::CpuSampling:
-						StringBuilder.Append(UTF8TEXT("CpuSampling"));
-						break;
-					case TraceServices::ETimingProfilerTimerType::VerseSampling:
-						StringBuilder.Append(UTF8TEXT("VerseSampling"));
-						break;
-					default:
-						StringBuilder.Append(UTF8TEXT("Unknown"));
-						break;
-					}
-					Writer.AppendSeparator();
-					if (Params.bShowFormatInTimerNames)
-					{
-						TStringBuilder<1024> NameStringBuilder;
-						TimingProfilerProvider->MakeTimerDisplayName(Timer, NameStringBuilder);
-						Writer.AppendString(*NameStringBuilder);
-					}
-					else
-					{
-						Writer.AppendString(Timer.Name);
-					}
-					Writer.AppendSeparator();
-					if (Timer.File)
-					{
-						StringBuilder.Append((const UTF8CHAR*)TCHAR_TO_UTF8(Timer.File));
-					}
-					Writer.AppendSeparator();
-					StringBuilder.Appendf(UTF8TEXT("%u"), Timer.Line);
-					Writer.AppendLineEnd();
-				}
-			});
+			case TraceServices::ETimingProfilerTimerType::GpuScope:
+				StringBuilder.Append(UTF8TEXT("GPU"));
+				break;
+			case TraceServices::ETimingProfilerTimerType::CpuScope:
+				StringBuilder.Append(UTF8TEXT("CPU"));
+				break;
+			case TraceServices::ETimingProfilerTimerType::CpuSampling:
+				StringBuilder.Append(UTF8TEXT("CpuSampling"));
+				break;
+			case TraceServices::ETimingProfilerTimerType::VerseSampling:
+				StringBuilder.Append(UTF8TEXT("VerseSampling"));
+				break;
+			default:
+				StringBuilder.Append(UTF8TEXT("Unknown"));
+				break;
+			}
+			Writer.AppendSeparator();
+			if (Params.bShowFormatInTimerNames)
+			{
+				TStringBuilder<1024> NameStringBuilder;
+				TimingProfilerProvider->MakeTimerDisplayName(Timer, NameStringBuilder);
+				Writer.AppendString(*NameStringBuilder);
+			}
+			else
+			{
+				Writer.AppendString(Timer.Name);
+			}
+			Writer.AppendSeparator();
+			if (Timer.File)
+			{
+				StringBuilder.Append((const UTF8CHAR*)TCHAR_TO_UTF8(Timer.File));
+			}
+			Writer.AppendSeparator();
+			StringBuilder.Appendf(UTF8TEXT("%u"), Timer.Line);
+			Writer.AppendLineEnd();
+		}
 	}
 
 	Writer.Flush();
@@ -447,183 +452,164 @@ void FTimingExporter::ExportTimingEvents_WriteHeader(FExportTimingEventsInternal
 
 int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInternalParams& Params) const
 {
-	TMap<uint32, const TCHAR*> Timers; // only used if exporting the TimerName column
-
-	if (Params.Columns.Contains(ExportTimingEvents_TimerNameColumn))
-	{
-		// Iterate the GPU & CPU timers.
-		if (TraceServices::ReadTimingProfilerProvider(Session))
-		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
-
-			const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(Session);
-
-			const TraceServices::ITimingProfilerTimerReader* TimerReader;
-			TimingProfilerProvider.ReadTimers([&TimerReader, &Timers](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-			uint32 TimerCount = TimerReader->GetTimerCount();
-			for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
-			{
-				const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader->GetTimer(TimerIndex));
-				Timers.Add(Timer.Id, Timer.Name);
-			}
-		}
-	}
-
 	int32 TimingEventCount = 0;
 
-	if (TraceServices::ReadTimingProfilerProvider(Session))
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(Session);
+	if (TimingProfilerProvider)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(Session);
+		const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader, &Timers](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		auto TimelineEnumerator = [&Params, &TimingEventCount, &Timers, TimerReader](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-		{
-			// Iterate timing events.
-			Timeline.EnumerateEvents(Params.UserParams.IntervalStartTime, Params.UserParams.IntervalEndTime,
-				[&Params, &TimingEventCount, &Timers, TimerReader](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
-				{
-					if (!Params.UserParams.TimingEventFilter || Params.UserParams.TimingEventFilter(EventStartTime, EventEndTime, EventDepth, Event, TimerReader))
+		auto TimelineEnumerator =
+			[&Params, &TimingEventCount, &TimerReader]
+			(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+			{
+				// Iterate timing events.
+				Timeline.EnumerateEvents(Params.UserParams.IntervalStartTime, Params.UserParams.IntervalEndTime,
+					[&Params, &TimingEventCount, &TimerReader]
+					(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
 					{
-						FUtf8StringBuilder& StringBuilder = Params.Writer.GetStringBuilder();
-						bool bFirst = true;
-						for (const FName& Column : Params.Columns)
+						if (!Params.UserParams.TimingEventFilter || Params.UserParams.TimingEventFilter(EventStartTime, EventEndTime, EventDepth, Event, &TimerReader))
 						{
-							if (Params.Exporter.ExportTimingEventsColumns.Contains(Column))
+							FUtf8StringBuilder& StringBuilder = Params.Writer.GetStringBuilder();
+							bool bFirst = true;
+							for (const FName& Column : Params.Columns)
 							{
-								if (bFirst)
+								if (Params.Exporter.ExportTimingEventsColumns.Contains(Column))
 								{
-									bFirst = false;
-								}
-								else
-								{
-									Params.Writer.AppendSeparator();
-								}
-
-								if (Column == ExportTimingEvents_ThreadIdColumn)
-								{
-									StringBuilder.Appendf(UTF8TEXT("%u"), Params.ThreadId);
-								}
-								else if (Column == ExportTimingEvents_ThreadNameColumn)
-								{
-									Params.Writer.AppendString(Params.ThreadName);
-								}
-								else if (Column == ExportTimingEvents_TimerIdColumn)
-								{
-									uint32 TimerIndex = Event.TimerIndex;
-									if ((int32) TimerIndex < 0)
+									if (bFirst)
 									{
-										TimerIndex = TimerReader->GetOriginalTimerIdFromMetadata(TimerIndex);
+										bFirst = false;
+									}
+									else
+									{
+										Params.Writer.AppendSeparator();
 									}
 
-									StringBuilder.Appendf(UTF8TEXT("%u"), TimerIndex);
-								}
-								else if (Column == ExportTimingEvents_TimerNameColumn)
-								{
-									uint32 TimerIndex = Event.TimerIndex;
-									if ((int32)TimerIndex < 0)
+									if (Column == ExportTimingEvents_ThreadIdColumn)
 									{
-										TimerIndex = TimerReader->GetOriginalTimerIdFromMetadata(TimerIndex);
+										StringBuilder.Appendf(UTF8TEXT("%u"), Params.ThreadId);
 									}
+									else if (Column == ExportTimingEvents_ThreadNameColumn)
+									{
+										Params.Writer.AppendString(Params.ThreadName);
+									}
+									else if (Column == ExportTimingEvents_TimerIdColumn)
+									{
+										uint32 TimerIndex = Event.TimerIndex;
+										if (int32(TimerIndex) < 0)
+										{
+											TimerIndex = TimerReader.GetOriginalTimerIdFromMetadata(TimerIndex);
+										}
 
-									const TCHAR* TimerName = Timers.FindRef(TimerIndex);
-									Params.Writer.AppendString(TimerName);
-								}
-								else if (Column == ExportTimingEvents_StartTimeColumn)
-								{
-									StringBuilder.Appendf(UTF8TEXT("%.9g"), EventStartTime);
-								}
-								else if (Column == ExportTimingEvents_EndTimeColumn)
-								{
-									StringBuilder.Appendf(UTF8TEXT("%.9g"), EventEndTime);
-								}
-								else if (Column == ExportTimingEvents_DurationColumn)
-								{
-									StringBuilder.Appendf(UTF8TEXT("%.9f"), EventEndTime - EventStartTime);
-								}
-								else if (Column == ExportTimingEvents_DepthColumn)
-								{
-									StringBuilder.Appendf(UTF8TEXT("%u"), EventDepth);
+										StringBuilder.Appendf(UTF8TEXT("%u"), TimerIndex);
+									}
+									else if (Column == ExportTimingEvents_TimerNameColumn)
+									{
+										const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
+										if (Timer != nullptr)
+										{
+											Params.Writer.AppendString(Timer->Name);
+										}
+										else
+										{
+											StringBuilder.Appendf(UTF8TEXT("[0x%x]"), Event.TimerIndex);
+										}
+									}
+									else if (Column == ExportTimingEvents_StartTimeColumn)
+									{
+										StringBuilder.Appendf(UTF8TEXT("%.9g"), EventStartTime);
+									}
+									else if (Column == ExportTimingEvents_EndTimeColumn)
+									{
+										StringBuilder.Appendf(UTF8TEXT("%.9g"), EventEndTime);
+									}
+									else if (Column == ExportTimingEvents_DurationColumn)
+									{
+										StringBuilder.Appendf(UTF8TEXT("%.9f"), EventEndTime - EventStartTime);
+									}
+									else if (Column == ExportTimingEvents_DepthColumn)
+									{
+										StringBuilder.Appendf(UTF8TEXT("%u"), EventDepth);
+									}
 								}
 							}
+							Params.Writer.AppendLineEnd();
+							++TimingEventCount;
 						}
-						Params.Writer.AppendLineEnd();
-						++TimingEventCount;
+
+						return TraceServices::EEventEnumerate::Continue;
 					}
+				); // EnumerateEvents
+			};
 
-					return TraceServices::EEventEnumerate::Continue;
-				});
-		};
-
-		auto FrameEnumerator = [&Params, &TimingEventCount](const TraceServices::FFrame& Frame)
-		{
-			FUtf8StringBuilder& StringBuilder = Params.Writer.GetStringBuilder();
-			bool bFirst = true;
-			for (const FName& Column : Params.Columns)
+		auto FrameEnumerator =
+			[&Params, &TimingEventCount]
+			(const TraceServices::FFrame& Frame)
 			{
-				if (Params.Exporter.ExportTimingEventsColumns.Contains(Column))
+				FUtf8StringBuilder& StringBuilder = Params.Writer.GetStringBuilder();
+				bool bFirst = true;
+				for (const FName& Column : Params.Columns)
 				{
-					if (bFirst)
+					if (Params.Exporter.ExportTimingEventsColumns.Contains(Column))
 					{
-						bFirst = false;
-					}
-					else
-					{
-						Params.Writer.AppendSeparator();
-					}
+						if (bFirst)
+						{
+							bFirst = false;
+						}
+						else
+						{
+							Params.Writer.AppendSeparator();
+						}
 
-					if (Column == ExportTimingEvents_ThreadIdColumn)
-					{
-						StringBuilder.Appendf(UTF8TEXT("%u"), Params.ThreadId);
-					}
-					else if (Column == ExportTimingEvents_ThreadNameColumn)
-					{
-						Params.Writer.AppendString(Params.ThreadName);
-					}
-					else if (Column == ExportTimingEvents_TimerIdColumn)
-					{
-						uint32 TimerIndex = (uint32) Frame.Index;
-						StringBuilder.Appendf(UTF8TEXT("%u"), TimerIndex);
-					}
-					else if (Column == ExportTimingEvents_TimerNameColumn)
-					{
-						Params.Writer.AppendString(*FFrameTimingTrack::GetFrameName((uint32)Frame.FrameType, Frame.Index));
-					}
-					else if (Column == ExportTimingEvents_StartTimeColumn)
-					{
-						StringBuilder.Appendf(UTF8TEXT("%.9g"), Frame.StartTime);
-					}
-					else if (Column == ExportTimingEvents_EndTimeColumn)
-					{
-						StringBuilder.Appendf(UTF8TEXT("%.9g"), Frame.EndTime);
-					}
-					else if (Column == ExportTimingEvents_DurationColumn)
-					{
-						StringBuilder.Appendf(UTF8TEXT("%.9f"), Frame.EndTime - Frame.StartTime);
-					}
-					else if (Column == ExportTimingEvents_DepthColumn)
-					{
-						StringBuilder.Appendf(UTF8TEXT("%u"), 1u);
+						if (Column == ExportTimingEvents_ThreadIdColumn)
+						{
+							StringBuilder.Appendf(UTF8TEXT("%u"), Params.ThreadId);
+						}
+						else if (Column == ExportTimingEvents_ThreadNameColumn)
+						{
+							Params.Writer.AppendString(Params.ThreadName);
+						}
+						else if (Column == ExportTimingEvents_TimerIdColumn)
+						{
+							StringBuilder.Appendf(UTF8TEXT("%u"), (uint32)Frame.Index);
+						}
+						else if (Column == ExportTimingEvents_TimerNameColumn)
+						{
+							Params.Writer.AppendString(*FFrameTimingTrack::GetFrameName((uint32)Frame.FrameType, Frame.Index));
+						}
+						else if (Column == ExportTimingEvents_StartTimeColumn)
+						{
+							StringBuilder.Appendf(UTF8TEXT("%.9g"), Frame.StartTime);
+						}
+						else if (Column == ExportTimingEvents_EndTimeColumn)
+						{
+							StringBuilder.Appendf(UTF8TEXT("%.9g"), Frame.EndTime);
+						}
+						else if (Column == ExportTimingEvents_DurationColumn)
+						{
+							StringBuilder.Appendf(UTF8TEXT("%.9f"), Frame.EndTime - Frame.StartTime);
+						}
+						else if (Column == ExportTimingEvents_DepthColumn)
+						{
+							StringBuilder.Appendf(UTF8TEXT("%u"), 1u);
+						}
 					}
 				}
-			}
-			Params.Writer.AppendLineEnd();
-			++TimingEventCount;
-		};
+				Params.Writer.AppendLineEnd();
+				++TimingEventCount;
+			};
 
-		// Iterate the GPU timelines.
+		// Iterate the GPU timelines (old GPU Profiler).
 		{
 			if (!Params.UserParams.ThreadFilter || Params.UserParams.ThreadFilter(FGpuTimingTrack::Gpu1ThreadId))
 			{
 				Params.ThreadId = FGpuTimingTrack::Gpu1ThreadId;
 				Params.ThreadName = TEXT("GPU1");
 				uint32 GpuTimelineIndex1 = 0;
-				TimingProfilerProvider.GetGpuTimelineIndex(GpuTimelineIndex1);
-				TimingProfilerProvider.ReadTimeline(GpuTimelineIndex1, TimelineEnumerator);
+				TimingProfilerProvider->GetGpuTimelineIndex(GpuTimelineIndex1);
+				TimingProfilerProvider->ReadTimeline(GpuTimelineIndex1, TimelineEnumerator);
 			}
 
 			if (!Params.UserParams.ThreadFilter || Params.UserParams.ThreadFilter(FGpuTimingTrack::Gpu2ThreadId))
@@ -631,24 +617,28 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 				Params.ThreadId = FGpuTimingTrack::Gpu2ThreadId;
 				Params.ThreadName = TEXT("GPU2");
 				uint32 GpuTimelineIndex2 = 0;
-				TimingProfilerProvider.GetGpu2TimelineIndex(GpuTimelineIndex2);
-				TimingProfilerProvider.ReadTimeline(GpuTimelineIndex2, TimelineEnumerator);
+				TimingProfilerProvider->GetGpu2TimelineIndex(GpuTimelineIndex2);
+				TimingProfilerProvider->ReadTimeline(GpuTimelineIndex2, TimelineEnumerator);
 			}
 		}
 
-		// Iterate the GPU timelines for the GPU Queues.
-		TimingProfilerProvider.EnumerateGpuQueues([&TimingProfilerProvider, &TimelineEnumerator, &Params](const TraceServices::FGpuQueueInfo& QueueInfo)
-			{
-				if (!Params.UserParams.ThreadFilter || Params.UserParams.ThreadFilter(GetNonCollidingId(QueueInfo.Id)))
+		// Iterate the GPU timelines for the GPU Queues (new GPU Profiler).
+		{
+			TimingProfilerProvider->EnumerateGpuQueues(
+				[TimingProfilerProvider, &TimelineEnumerator, &Params]
+				(const TraceServices::FGpuQueueInfo& QueueInfo)
 				{
-					FString QueueName = QueueInfo.GetDisplayName();
-					Params.ThreadId = GetNonCollidingId(QueueInfo.Id);
-					Params.ThreadName = *QueueName;
-					TimingProfilerProvider.ReadTimeline(QueueInfo.TimelineIndex, TimelineEnumerator);
+					if (!Params.UserParams.ThreadFilter || Params.UserParams.ThreadFilter(GetNonCollidingId(QueueInfo.Id)))
+					{
+						FString QueueName = QueueInfo.GetDisplayName();
+						Params.ThreadId = GetNonCollidingId(QueueInfo.Id);
+						Params.ThreadName = *QueueName;
+						TimingProfilerProvider->ReadTimeline(QueueInfo.TimelineIndex, TimelineEnumerator);
 
-					Params.ThreadName = nullptr; // The pointer would no longer be valid outside this scope.
-				}
-			});
+						Params.ThreadName = nullptr; // The pointer would no longer be valid outside this scope.
+					}
+				});
+		}
 
 		// Iterate the Verse timelines.
 		{
@@ -657,8 +647,8 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 				Params.ThreadId = FVerseTimingTrack::VerseThreadId;
 				Params.ThreadName = TEXT("VerseSampling");
 				uint32 VerseTimelineIndex = 0;
-				TimingProfilerProvider.GetVerseTimelineIndex(VerseTimelineIndex);
-				TimingProfilerProvider.ReadTimeline(VerseTimelineIndex, TimelineEnumerator);
+				TimingProfilerProvider->GetVerseTimelineIndex(VerseTimelineIndex);
+				TimingProfilerProvider->ReadTimeline(VerseTimelineIndex, TimelineEnumerator);
 			}
 		}
 
@@ -679,19 +669,22 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 		}
 
 		// Iterate the CPU threads and their corresponding timelines.
-		const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(Session);
-		ThreadProvider.EnumerateThreads(
-			[&TimelineEnumerator, &Params, &TimingProfilerProvider](const TraceServices::FThreadInfo& ThreadInfo)
-			{
-				if (!Params.UserParams.ThreadFilter || Params.UserParams.ThreadFilter(ThreadInfo.Id))
+		{
+			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(Session);
+			ThreadProvider.EnumerateThreads(
+				[&TimelineEnumerator, &Params, TimingProfilerProvider]
+				(const TraceServices::FThreadInfo& ThreadInfo)
 				{
-					Params.ThreadId = ThreadInfo.Id;
-					Params.ThreadName = ThreadInfo.Name;
-					uint32 CpuTimelineIndex = 0;
-					TimingProfilerProvider.GetCpuThreadTimelineIndex(ThreadInfo.Id, CpuTimelineIndex);
-					TimingProfilerProvider.ReadTimeline(CpuTimelineIndex, TimelineEnumerator);
-				}
-			});
+					if (!Params.UserParams.ThreadFilter || Params.UserParams.ThreadFilter(ThreadInfo.Id))
+					{
+						Params.ThreadId = ThreadInfo.Id;
+						Params.ThreadName = ThreadInfo.Name;
+						uint32 CpuTimelineIndex = 0;
+						TimingProfilerProvider->GetCpuThreadTimelineIndex(ThreadInfo.Id, CpuTimelineIndex);
+						TimingProfilerProvider->ReadTimeline(CpuTimelineIndex, TimelineEnumerator);
+					}
+				});
+		}
 	}
 
 	return TimingEventCount;
@@ -719,7 +712,8 @@ int32 FTimingExporter::ExportTimingEventsAsTextByRegions(const FString& Filename
 	FExportTimingEventsParams RegionParams = Params;
 	RegionParams.Region.Reset();
 	int32 ExportedRegionCount = EnumerateRegions(RegionGroups, FilenamePattern,
-		[this, &RegionParams](const FString& Filename, const FString& RegionName, double IntervalStartTime, double IntervalEndTime)
+		[this, &RegionParams]
+		(const FString& Filename, const FString& RegionName, double IntervalStartTime, double IntervalEndTime)
 		{
 			RegionParams.IntervalStartTime = IntervalStartTime;
 			RegionParams.IntervalEndTime = IntervalEndTime;
@@ -825,7 +819,8 @@ void FTimingExporter::GetRegions(const FString& InRegionNamePattern, TMap<FStrin
 		UE_LOG(TraceInsights, Log, TEXT("Looking for regions: '%s'"), *InRegionNamePattern);
 
 		RegionProvider.GetDefaultTimeline().EnumerateRegions(0.0, std::numeric_limits<double>::max(),
-			[&RegionCount, &RegionNameSpec, &OutRegionGroups](const TraceServices::FTimeRegion& InRegion) -> bool
+			[&RegionCount, &RegionNameSpec, &OutRegionGroups]
+			(const TraceServices::FTimeRegion& InRegion) -> bool
 			{
 				if (InRegion.Timer == nullptr || InRegion.Timer->Name == nullptr)
 				{
@@ -1075,7 +1070,8 @@ int32 FTimingExporter::ExportTimerCalleesByRegions(const FString& FilenamePatter
 	FExportTimerCalleesParams RegionParams = Params;
 	RegionParams.Region.Reset();
 	int32 ExportedRegionCount = EnumerateRegions(RegionGroups, FilenamePattern,
-		[this, &RegionParams](const FString& Filename, const FString& RegionName, double IntervalStartTime, double IntervalEndTime)
+		[this, &RegionParams]
+		(const FString& Filename, const FString& RegionName, double IntervalStartTime, double IntervalEndTime)
 		{
 			RegionParams.IntervalStartTime = IntervalStartTime;
 			RegionParams.IntervalEndTime = IntervalEndTime;
@@ -1174,10 +1170,12 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(Session);
-		FrameProvider.EnumerateFrames(ETraceFrameType::TraceFrameType_Game, Params.IntervalStartTime, Params.IntervalEndTime, [&NumFrames](const TraceServices::FFrame& Frame)
-		{
-			++NumFrames;
-		});
+		FrameProvider.EnumerateFrames(ETraceFrameType::TraceFrameType_Game, Params.IntervalStartTime, Params.IntervalEndTime,
+			[&NumFrames]
+			(const TraceServices::FFrame& Frame)
+			{
+				++NumFrames;
+			});
 	}
 
 	// Write rows
@@ -1244,29 +1242,34 @@ FTimingExporter::FThreadFilterFunc FTimingExporter::MakeThreadFilterInclusive(co
 
 	TMap<FString, uint32> Threads;
 
-	// Add the GPU threads for the old GPU Profiler.
-	Threads.Add(FString("GPU"), FGpuTimingTrack::Gpu1ThreadId);
-	Threads.Add(FString("GPU1"), FGpuTimingTrack::Gpu1ThreadId);
-	Threads.Add(FString("GPU2"), FGpuTimingTrack::Gpu2ThreadId);
-
-	// Add Gpu Queues for the new Gpu Profiler
+	// Add the GPU pseudo-threads (old GPU Profiler).
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+		Threads.Add(FString("GPU"), FGpuTimingTrack::Gpu1ThreadId);
+		Threads.Add(FString("GPU1"), FGpuTimingTrack::Gpu1ThreadId);
+		Threads.Add(FString("GPU2"), FGpuTimingTrack::Gpu2ThreadId);
+	}
 
+	// Add the GPU Queue pseudo-threads (new GPU Profiler).
+	{
 		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(Session);
 		if (TimingProfilerProvider)
 		{
-			TimingProfilerProvider->EnumerateGpuQueues([&Threads](const TraceServices::FGpuQueueInfo& QueueInfo)
-			{
-				Threads.Add(QueueInfo.GetDisplayName(), GetNonCollidingId(QueueInfo.Id));
-			});
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+
+			TimingProfilerProvider->EnumerateGpuQueues(
+				[&Threads](const TraceServices::FGpuQueueInfo& QueueInfo)
+				{
+					Threads.Add(QueueInfo.GetDisplayName(), GetNonCollidingId(QueueInfo.Id));
+				});
 		}
 	}
 
-	// Add the Verse Sampling fake thread.
-	Threads.Add(FString("VerseSampling"), FVerseTimingTrack::VerseThreadId);
+	// Add the Verse Sampling pseudo-thread.
+	{
+		Threads.Add(FString("VerseSampling"), FVerseTimingTrack::VerseThreadId);
+	}
 
-	// Iterate the CPU threads.
+	// Add the CPU threads.
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 
@@ -1279,10 +1282,12 @@ FTimingExporter::FThreadFilterFunc FTimingExporter::MakeThreadFilterInclusive(co
 			});
 	}
 
-	// Add the frame tracks
+	// Add the Frame pseudo-threads.
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+
 		const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(Session);
+
 		for (uint32 FrameType = 0; FrameType < (uint32)ETraceFrameType::TraceFrameType_Count; ++FrameType)
 		{
 			Threads.Add(FFrameTimingTrack::GetFrameTrackName(FrameType), GetFrameTypeNonCollidingId(FrameType));
@@ -1376,46 +1381,29 @@ FTimingExporter::FTimingEventFilterFunc FTimingExporter::MakeTimingEventFilterBy
 
 	OutIncludedTimers.Reset();
 
-	TMultiMap<FString, uint32> Timers;
+	TArray<FString> NamePatterns;
+	InFilterString.ParseIntoArray(NamePatterns, TEXT(","), true);
 
-	// Iterate the GPU & CPU timers.
+	// Iterate the available timers.
 	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(Session);
 	if (TimingProfilerProvider)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 
-		TimingProfilerProvider->ReadTimers(
-			[&Timers](const TraceServices::ITimingProfilerTimerReader& TimerReader)
-			{
-				uint32 TimerCount = TimerReader.GetTimerCount();
-				for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
-				{
-					const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader.GetTimer(TimerIndex));
-					Timers.Add(FString(Timer.Name), Timer.Id);
-				}
-			});
-	}
+		const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-	TArray<FString> Filter;
-	InFilterString.ParseIntoArray(Filter, TEXT(","), true);
-
-	TArray<uint32> Ids;
-	for (const FString& TimerWildcard : Filter)
-	{
-		Ids.Reset();
-
-		Timers.MultiFind(TimerWildcard, Ids, false);
-		if (!Ids.IsEmpty())
+		const uint32 TimerCount = TimerReader.GetTimerCount();
+		for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
 		{
-			OutIncludedTimers.Append(Ids);
-		}
-		else
-		{
-			for (const auto& KeyValuePair : Timers)
+			const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerIndex);
+			check(Timer != nullptr);
+
+			FString TimerName(Timer->Name);
+			for (const FString& Pattern : NamePatterns)
 			{
-				if (KeyValuePair.Key.MatchesWildcard(TimerWildcard))
+				if (TimerName.MatchesWildcard(Pattern))
 				{
-					OutIncludedTimers.Add(KeyValuePair.Value);
+					OutIncludedTimers.Add(Timer->Id);
 				}
 			}
 		}

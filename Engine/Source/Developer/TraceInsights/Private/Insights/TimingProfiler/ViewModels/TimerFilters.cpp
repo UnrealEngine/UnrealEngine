@@ -30,20 +30,24 @@ void FTimerNameFilterState::Update()
 	}
 
 	TimerIds.Empty();
+
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (TimingProfilerProvider)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		uint32 TimerCount = TimerReader->GetTimerCount();
+		uint32 TimerCount = TimerReader.GetTimerCount();
 		for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
 		{
-			const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(TimerIndex);
+			const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerIndex);
 			if (Timer && Timer->Name)
 			{
 				if (SelectedOperator->GetKey() == EFilterOperator::Eq)
@@ -129,19 +133,22 @@ FTimerNameFilter::FTimerNameFilter()
 void FTimerNameFilter::PopulateTimerNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions)
 {
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (TimingProfilerProvider)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		uint32 TimerCount = TimerReader->GetTimerCount();
+		uint32 TimerCount = TimerReader.GetTimerCount();
 		for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
 		{
-			const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(TimerIndex);
+			const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerIndex);
 			if (Timer && Timer->Name)
 			{
 				if (Text.IsEmpty())
@@ -261,33 +268,21 @@ void FMetadataFilterState::Update()
 	ensure(SelectedDataType.IsValid());
 	switch (SelectedDataType->Type)
 	{
-	case EMetadataFilterDataType::Bool:
-	{
-		ConvertedData.Set<bool>(FCString::ToBool(*Term));
-		break;
-	}
-	case EMetadataFilterDataType::Int:
-	{
-		ConvertedData.Set<int64>(FCString::Atoi64(*Term));
-		break;
-	}
-	case EMetadataFilterDataType::Double:
-	{
-		ConvertedData.Set<double>(FCString::Atod(*Term));
-		break;
-	}
-	}
-
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
-	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-		// We can cache the timer reader because ApplyFilters needs to be called from inside a session lock. Acquiring the lock
-		// in ApplyFilter is too expensive.
-		TimingProfilerProvider.ReadTimers([this](const TraceServices::ITimingProfilerTimerReader& Out) { this->TimerReader = &Out; });
+		case EMetadataFilterDataType::Bool:
+		{
+			ConvertedData.Set<bool>(FCString::ToBool(*Term));
+			break;
+		}
+		case EMetadataFilterDataType::Int:
+		{
+			ConvertedData.Set<int64>(FCString::Atoi64(*Term));
+			break;
+		}
+		case EMetadataFilterDataType::Double:
+		{
+			ConvertedData.Set<double>(FCString::Atod(*Term));
+			break;
+		}
 	}
 }
 
@@ -303,17 +298,27 @@ bool FMetadataFilterState::ApplyFilter(const FBaseFilterContext& Context) const
 	uint32 TimerIndex = static_cast<uint32>(Context.GetDataAsInt64(Filter->GetKey()));
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-	TArrayView<const uint8> Metadata = TimerReader->GetMetadata(TimerIndex);
-
-	if (Metadata.Num() > 0)
+	if (Session.IsValid())
 	{
-		if (!bShowAllMetadataEvents)
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
 		{
-			return ApplyFilterToMetadata(Metadata);
-		}
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		return true;
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+
+			TArrayView<const uint8> Metadata = TimerReader.GetMetadata(TimerIndex);
+
+			if (Metadata.Num() > 0)
+			{
+				if (!bShowAllMetadataEvents)
+				{
+					return ApplyFilterToMetadata(Metadata);
+				}
+
+				return true;
+			}
+		}
 	}
 
 	return false;

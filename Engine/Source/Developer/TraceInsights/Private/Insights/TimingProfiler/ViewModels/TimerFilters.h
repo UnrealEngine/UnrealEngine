@@ -156,8 +156,6 @@ private:
 	TArray<TSharedPtr<IFilterOperator>> BoolOperators;
 
 	TSharedPtr<SComboBox<TSharedPtr<IFilterOperator>>> OperatorComboBox;
-
-	const TraceServices::ITimingProfilerTimerReader* TimerReader;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

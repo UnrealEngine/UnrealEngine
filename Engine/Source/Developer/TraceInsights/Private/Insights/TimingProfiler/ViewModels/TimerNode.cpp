@@ -129,17 +129,16 @@ bool FTimerNode::GetSourceFileAndLine(FString& OutFile, uint32& OutLine) const
 	if (GetTimerId() != FTimerNode::InvalidTimerId)
 	{
 		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+		if (Session.IsValid())
 		{
-			const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-			const TraceServices::ITimingProfilerTimerReader* TimerReader = nullptr;
-			TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-			if (TimerReader)
+			const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+			if (TimingProfilerProvider)
 			{
-				const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(GetTimerId());
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
+				const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+
+				const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(GetTimerId());
 				if (Timer && Timer->File)
 				{
 					OutFile = FString(Timer->File);

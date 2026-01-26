@@ -65,89 +65,82 @@ void FTimerGraphSeries::Update(FTimingGraphTrack& GraphTrack, const FTimingTrack
 		CachedCpuSamplingTimelineCount = VisibleCpuSamplingThreads.Num();
 		CachedEvents.Empty();
 
-		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
-		if (!TimingProfilerProvider)
-		{
-			return;
-		}
-
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-		const TraceServices::ITimingProfilerTimerReader* TimerReader = nullptr;
-		TimingProfilerProvider->ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-		if (!TimerReader)
-		{
-			return;
-		}
-
 		uint32 NumTimelinesContainingEvent = 0;
 
-		auto TimelineCallback =
-			[this, SessionDuration, &GraphTrack, TimerReader, &Viewport, &NumTimelinesContainingEvent]
-			(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-			{
-				TArray<TArray<FSimpleTimingEvent>> Events;
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-				TraceServices::ITimingProfilerTimeline::EnumerateAsyncParams Params;
-				Params.IntervalStart = 0;
-				Params.IntervalEnd = SessionDuration;
-				Params.Resolution = 0.0;
-				Params.SetupCallback =
-					[&Events]
-					(uint32 NumTasks)
-					{
-						Events.AddDefaulted(NumTasks);
-					};
-				Params.EventRangeCallback =
-					[this, &Events, TimerReader]
-					(double StartTime, double EndTime, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
-					{
-						const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(Event.TimerIndex);
-						if (ensure(Timer != nullptr))
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+
+			auto TimelineCallback =
+				[this, SessionDuration, &GraphTrack, &TimerReader, &Viewport, &NumTimelinesContainingEvent]
+				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+				{
+					TArray<TArray<FSimpleTimingEvent>> Events;
+
+					TraceServices::ITimingProfilerTimeline::EnumerateAsyncParams Params;
+					Params.IntervalStart = 0;
+					Params.IntervalEnd = SessionDuration;
+					Params.Resolution = 0.0;
+					Params.SetupCallback =
+						[&Events]
+						(uint32 NumTasks)
 						{
-							if (Timer->Id == TimerId)
+							Events.AddDefaulted(NumTasks);
+						};
+					Params.EventRangeCallback =
+						[this, &Events, &TimerReader]
+						(double StartTime, double EndTime, uint32 Depth, const TraceServices::FTimingProfilerEvent& Event, uint32 TaskIndex)
+						{
+							const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
+							if (ensure(Timer != nullptr))
 							{
-								const double Duration = EndTime - StartTime;
-								Events[TaskIndex].Add({ StartTime, Duration });
+								if (Timer->Id == TimerId)
+								{
+									const double Duration = EndTime - StartTime;
+									Events[TaskIndex].Add({ StartTime, Duration });
+								}
 							}
-						}
-						return TraceServices::EEventEnumerate::Continue;
-					};
-				Timeline.EnumerateEventsDownSampledAsync(Params);
+							return TraceServices::EEventEnumerate::Continue;
+						};
+					Timeline.EnumerateEventsDownSampledAsync(Params);
 
-				int32 NumOfCachedEvents = CachedEvents.Num();
-				for (auto& Array : Events) //-V1078
-				{
-					for (auto& Event : Array) //-V1078
+					int32 NumOfCachedEvents = CachedEvents.Num();
+					for (auto& Array : Events) //-V1078
 					{
-						CachedEvents.Add(Event);
+						for (auto& Event : Array) //-V1078
+						{
+							CachedEvents.Add(Event);
+						}
+						Array.Empty();
 					}
-					Array.Empty();
-				}
 
-				if (NumOfCachedEvents != CachedEvents.Num())
-				{
-					++NumTimelinesContainingEvent;
-				}
-			};
+					if (NumOfCachedEvents != CachedEvents.Num())
+					{
+						++NumTimelinesContainingEvent;
+					}
+				};
 
-		// CPU & GPU timelines
-		for (uint32 TimelineIndex : VisibleTimelines)
-		{
-			TimingProfilerProvider->ReadTimeline(TimelineIndex, TimelineCallback);
-		}
-
-		// CPU Sampling timelines
-		if (VisibleCpuSamplingThreads.Num() > 0)
-		{
-			const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get());
-			if (StackSamplesProvider)
+			// CPU & GPU timelines
+			for (uint32 TimelineIndex : VisibleTimelines)
 			{
-				for (uint32 ThreadId : VisibleCpuSamplingThreads)
+				TimingProfilerProvider->ReadTimeline(TimelineIndex, TimelineCallback);
+			}
+
+			// CPU Sampling timelines
+			if (VisibleCpuSamplingThreads.Num() > 0)
+			{
+				const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get());
+				if (StackSamplesProvider)
 				{
-					TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
-					const TraceServices::ITimingProfilerProvider::Timeline& Timeline = *StackSamplesProvider->GetTimeline(ThreadId);
-					TimelineCallback(Timeline);
+					for (uint32 ThreadId : VisibleCpuSamplingThreads)
+					{
+						TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
+						const TraceServices::ITimingProfilerProvider::Timeline& Timeline = *StackSamplesProvider->GetTimeline(ThreadId);
+						TimelineCallback(Timeline);
+					}
 				}
 			}
 		}

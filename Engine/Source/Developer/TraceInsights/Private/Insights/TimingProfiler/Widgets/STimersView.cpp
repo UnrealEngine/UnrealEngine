@@ -2773,7 +2773,8 @@ void STimersView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 
 	if (Session.IsValid())
 	{
-		if (const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
@@ -2788,7 +2789,8 @@ void STimersView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 			bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuScope)] = false;
 		}
 
-		if (const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get()))
+		const TraceServices::IStackSamplesProvider* StackSamplesProvider = TraceServices::ReadStackSamplesProvider(*Session.Get());
+		if (StackSamplesProvider)
 		{
 			TraceServices::FProviderReadScopeLock _(*StackSamplesProvider);
 
@@ -2823,73 +2825,80 @@ void STimersView::RebuildTree(bool bResync)
 		TimerNodes.Empty();
 	}
 
-	const uint32 PreviousNodeCount = TimerNodes.Num();
+	uint32 AddedNodeCount = 0;
 
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		const uint32 TimerCount = TimerReader->GetTimerCount();
-		if (TimerCount != PreviousNodeCount)
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
 		{
-			check(TimerCount > PreviousNodeCount);
-			TimerNodes.Reserve(TimerCount);
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-			TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
-			TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-			// Add nodes only for new timers.
-			for (uint32 TimerIndex = PreviousNodeCount; TimerIndex < TimerCount; ++TimerIndex)
+			const uint32 PreviousNodeCount = TimerNodes.Num();
+			const uint32 TimerCount = TimerReader.GetTimerCount();
+			if (TimerCount != PreviousNodeCount)
 			{
-				const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader->GetTimer(TimerIndex));
-				ensure(Timer.Id == TimerIndex);
-				const ETimerNodeType Type =
-					Timer.Type == TraceServices::ETimingProfilerTimerType::GpuScope ? ETimerNodeType::GpuScope :
-					Timer.Type == TraceServices::ETimingProfilerTimerType::VerseSampling ? ETimerNodeType::VerseSampling :
-					Timer.Type == TraceServices::ETimingProfilerTimerType::CpuScope ? ETimerNodeType::CpuScope :
-					Timer.Type == TraceServices::ETimingProfilerTimerType::CpuSampling ? ETimerNodeType::CpuSampling :
-					ETimerNodeType::InvalidOrMax;
+				check(TimerCount > PreviousNodeCount);
+				TimerNodes.Reserve(TimerCount);
 
-				FTimerNodePtr TimerNodePtr;
-				TStringBuilder<1024> StringBuilder;
-				if (FInsightsManager::Get()->GetSettings().GetShowFormatInTimerNames())
+				TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
+				TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
+
+				// Add nodes only for new timers.
+				for (uint32 TimerIndex = PreviousNodeCount; TimerIndex < TimerCount; ++TimerIndex)
 				{
-					TimingProfilerProvider.MakeTimerDisplayName(Timer, StringBuilder);
+					const TraceServices::FTimingProfilerTimer* TimerPtr = TimerReader.GetTimer(TimerIndex);
+					check(TimerPtr != nullptr);
+					const TraceServices::FTimingProfilerTimer& Timer = *TimerPtr;
+
+					ensure(Timer.Id == TimerIndex);
+
+					const ETimerNodeType Type =
+						Timer.Type == TraceServices::ETimingProfilerTimerType::GpuScope ? ETimerNodeType::GpuScope :
+						Timer.Type == TraceServices::ETimingProfilerTimerType::VerseSampling ? ETimerNodeType::VerseSampling :
+						Timer.Type == TraceServices::ETimingProfilerTimerType::CpuScope ? ETimerNodeType::CpuScope :
+						Timer.Type == TraceServices::ETimingProfilerTimerType::CpuSampling ? ETimerNodeType::CpuSampling :
+						ETimerNodeType::InvalidOrMax;
+
+					FTimerNodePtr TimerNodePtr;
+					TStringBuilder<1024> StringBuilder;
+					if (FInsightsManager::Get()->GetSettings().GetShowFormatInTimerNames())
+					{
+						TimingProfilerProvider->MakeTimerDisplayName(Timer, StringBuilder);
+					}
+					else
+					{
+						StringBuilder.Append(Timer.Name);
+					}
+
+					TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, *StringBuilder, Type, false);
+					TimerNodePtr->SetDefaultSortOrder(TimerIndex + 1);
+
+					const bool bIsTimerAddedToGraphs =
+						(FrameTrack.IsValid() && FrameTrack->HasAnySeriesForTimer(Timer.Id)) ||
+						(GraphTrack.IsValid() && GraphTrack->HasAnySeriesForTimer(Timer.Id));
+					TimerNodePtr->SetAddedToGraphsFlag(bIsTimerAddedToGraphs);
+
+					FLinearColor ColorOverride;
+					TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+					if (ProfilerWindow.IsValid() && ProfilerWindow->GetTimerColor(Timer.Id, ColorOverride))
+					{
+						TimerNodePtr->SetColor(ColorOverride);
+					}
+
+					TimerNodes.Add(TimerNodePtr);
+					++AddedNodeCount;
 				}
-				else
-				{
-					StringBuilder.Append(Timer.Name);
-				}
-
-				TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, *StringBuilder, Type, false);
-				TimerNodePtr->SetDefaultSortOrder(TimerIndex + 1);
-
-				const bool bIsTimerAddedToGraphs =
-					(FrameTrack.IsValid() && FrameTrack->HasAnySeriesForTimer(Timer.Id)) ||
-					(GraphTrack.IsValid() && GraphTrack->HasAnySeriesForTimer(Timer.Id));
-				TimerNodePtr->SetAddedToGraphsFlag(bIsTimerAddedToGraphs);
-
-				FLinearColor ColorOverride;
-				TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
-				if (ProfilerWindow.IsValid() && ProfilerWindow->GetTimerColor(Timer.Id, ColorOverride))
-				{
-					TimerNodePtr->SetColor(ColorOverride);
-				}
-
-				TimerNodes.Add(TimerNodePtr);
+				ensure(TimerNodes.Num() == TimerCount);
 			}
-			ensure(TimerNodes.Num() == TimerCount);
 		}
 	}
 
 	SyncStopwatch.Stop();
 
-	if (bResync || TimerNodes.Num() != PreviousNodeCount)
+	if (bResync || AddedNodeCount > 0)
 	{
 		// Disable sorting if too many items.
 		if (TimerNodes.Num() > 10000)
@@ -2932,7 +2941,7 @@ void STimersView::RebuildTree(bool bResync)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
 		UE_LOG(LogTimingProfiler, Log, TEXT("[Timers] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d timers (%d added)"),
-			TotalTime, SyncTime, TotalTime - SyncTime, TimerNodes.Num(), TimerNodes.Num() - PreviousNodeCount);
+			TotalTime, SyncTime, TotalTime - SyncTime, TimerNodes.Num(), AddedNodeCount);
 	}
 }
 
@@ -3512,30 +3521,35 @@ void STimersView::ContextMenu_ExportTimingEventsSelection_Execute() const
 	if (TimingView.IsValid())
 	{
 		// Add available GPU threads to the ExcludedThreads list.
-		ExcludedThreads.Add(FGpuTimingTrack::Gpu1ThreadId);
-		ExcludedThreads.Add(FGpuTimingTrack::Gpu2ThreadId);
+		{
+			ExcludedThreads.Add(FGpuTimingTrack::Gpu1ThreadId);
+			ExcludedThreads.Add(FGpuTimingTrack::Gpu2ThreadId);
+		}
 
-		// Add Gpu Queues for the new Gpu Profiler
+		// Add GPU Queues for the new GPU Profiler
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-			const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
-			if (TimingProfilerProvider)
-			{
-				TimingProfilerProvider->EnumerateGpuQueues([&ExcludedThreads](const TraceServices::FGpuQueueInfo& QueueInfo)
-					{
-						ExcludedThreads.Add(QueueInfo.Id + (1 << 16));
-					});
-			}
+			TimingProfilerProvider->EnumerateGpuQueues(
+				[&ExcludedThreads](const TraceServices::FGpuQueueInfo& QueueInfo)
+				{
+					ExcludedThreads.Add(QueueInfo.Id + (1 << 16));
+				});
 		}
 
 		// Add the Verse Sampling fake thread to the ExcludedThreads list.
-		ExcludedThreads.Add(FVerseTimingTrack::VerseThreadId);
+		{
+			ExcludedThreads.Add(FVerseTimingTrack::VerseThreadId);
+		}
 
 		// Add available CPU threads to the ExcludedThreads list.
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
 			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(*Session.Get());
+
 			ThreadProvider.EnumerateThreads(
 				[&ExcludedThreads](const TraceServices::FThreadInfo& ThreadInfo)
 				{
@@ -3544,7 +3558,9 @@ void STimersView::ContextMenu_ExportTimingEventsSelection_Execute() const
 		}
 
 		// Move the threads corresponding to visible CPU/GPU tracks to the IncludedThreads list.
-		TimingView->EnumerateAllTracks([&IncludedThreads, &ExcludedThreads](TSharedPtr<FBaseTimingTrack>& Track) -> bool
+		TimingView->EnumerateAllTracks(
+			[&IncludedThreads, &ExcludedThreads]
+			(TSharedPtr<FBaseTimingTrack>& Track) -> bool
 			{
 				if (Track->IsVisible())
 				{

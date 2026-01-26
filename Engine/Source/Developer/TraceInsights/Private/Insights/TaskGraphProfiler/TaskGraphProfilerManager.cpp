@@ -670,32 +670,37 @@ int32 FTaskGraphProfilerManager::GetDepthOfTaskExecution(double TaskStartedTime,
 	}
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-		TimingProfilerProvider.ReadTimeline(Track->GetTimelineIndex(),
-			[TaskStartedTime, TaskFinishedTime, &Depth](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
-			{
-				Timeline.EnumerateEventsDownSampled(TaskStartedTime, TaskFinishedTime, 0, [TaskStartedTime, &Depth](bool IsEnter, double Time, const TraceServices::FTimingProfilerEvent& Event)
-					{
-						if (Time < TaskStartedTime)
+			TimingProfilerProvider->ReadTimeline(Track->GetTimelineIndex(),
+				[TaskStartedTime, TaskFinishedTime, &Depth]
+				(const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+				{
+					Timeline.EnumerateEventsDownSampled(TaskStartedTime, TaskFinishedTime, 0,
+						[TaskStartedTime, &Depth]
+						(bool IsEnter, double Time, const TraceServices::FTimingProfilerEvent& Event)
 						{
-							check(IsEnter);
-							++Depth;
-							return TraceServices::EEventEnumerate::Continue;
-						}
+							if (Time < TaskStartedTime)
+							{
+								check(IsEnter);
+								++Depth;
+								return TraceServices::EEventEnumerate::Continue;
+							}
 
-						if (IsEnter)
-						{
-							++Depth;
-						}
+							if (IsEnter)
+							{
+								++Depth;
+							}
 
-						return TraceServices::EEventEnumerate::Stop;
-					});
-			});
+							return TraceServices::EEventEnumerate::Stop;
+						});
+				});
+		}
 	}
 
 	return Depth;

@@ -728,15 +728,13 @@ void FTaskTimingTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builde
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 	const TraceServices::ITasksProvider* TasksProvider = TraceServices::ReadTasksProvider(*Session.Get());
-
-	if (TasksProvider == nullptr)
+	if (!TasksProvider)
 	{
 		return;
 	}
 
 	const TraceServices::FTaskInfo* Task = TasksProvider->TryGetTask(TaskId);
-
-	if (Task == nullptr)
+	if (!Task)
 	{
 		return;
 	}
@@ -859,8 +857,7 @@ void FTaskTimingTrack::OnTimingEventSelected(TSharedPtr<const ITimingEvent> InSe
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 	const TraceServices::ITasksProvider* TasksProvider = TraceServices::ReadTasksProvider(*Session.Get());
-
-	if (TasksProvider == nullptr)
+	if (!TasksProvider)
 	{
 		return;
 	}
@@ -869,9 +866,9 @@ void FTaskTimingTrack::OnTimingEventSelected(TSharedPtr<const ITimingEvent> InSe
 	GetEventRelations(ThreadEvent);
 
 	uint32 ThreadId = StaticCastSharedRef<const TimingProfiler::FThreadTimingTrack>(ThreadEvent.GetTrack())->GetThreadId();
-	const TraceServices::FTaskInfo* Task = TasksProvider->TryGetTask(ThreadId, ThreadEvent.GetStartTime());
 
-	if (Task != nullptr)
+	const TraceServices::FTaskInfo* Task = TasksProvider->TryGetTask(ThreadId, ThreadEvent.GetStartTime());
+	if (Task)
 	{
 		TaskId = Task->Id;
 		FTaskGraphProfilerManager::Get()->SelectTaskInTaskTable(TaskId);
@@ -914,15 +911,13 @@ const TSharedPtr<const ITimingEvent> FTaskTimingTrack::GetEvent(float InPosX, fl
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 		const TraceServices::ITasksProvider* TasksProvider = TraceServices::ReadTasksProvider(*Session.Get());
-
-		if (TasksProvider == nullptr)
+		if (!TasksProvider)
 		{
 			return TimingEvent;
 		}
 
 		const TraceServices::FTaskInfo* Task = TasksProvider->TryGetTask(TaskId);
-
-		if (Task == nullptr)
+		if (!Task)
 		{
 			return TimingEvent;
 		}
@@ -969,25 +964,29 @@ const TSharedPtr<const ITimingEvent> FTaskTimingTrack::GetEvent(float InPosX, fl
 		}
 		else if (bShowDetailInfoOnTaskTrack)
 		{
-			auto GetEventFromRelations = [&TasksProvider, this, EventTime, Depth, SecondsPerPixel](const TArray<TraceServices::FTaskInfo::FRelationInfo>& Relations, int32 RelationIndex, ETaskEventType EventType) -> TSharedPtr<FTaskTrackEvent>
-			{
-				if (RelationIndex < 0 || Relations.Num() <= RelationIndex)
+			auto GetEventFromRelations =
+				[&TasksProvider, this, EventTime, Depth, SecondsPerPixel]
+				(const TArray<TraceServices::FTaskInfo::FRelationInfo>& Relations, int32 RelationIndex, ETaskEventType EventType) -> TSharedPtr<FTaskTrackEvent>
 				{
-					return nullptr;
-				}
-				const TraceServices::FTaskInfo::FRelationInfo& Relation = Relations[RelationIndex];
-				{
-					const TraceServices::FTaskInfo* TaskInfo = TasksProvider->TryGetTask(Relation.RelativeId);
-					if (TaskInfo && EventTime >= TaskInfo->StartedTimestamp - 2 * SecondsPerPixel && EventTime <= TaskInfo->FinishedTimestamp + 2 * SecondsPerPixel)
+					if (RelationIndex < 0 || Relations.Num() <= RelationIndex)
 					{
-						TSharedPtr<FTaskTrackEvent> NewTimingEvent = MakeShared<FTaskTrackEvent>(SharedThis(this), TaskInfo->StartedTimestamp, TaskInfo->FinishedTimestamp, Depth, EventType);
-						NewTimingEvent->SetTaskId(TaskInfo->Id);
-						return NewTimingEvent;
+						return nullptr;
 					}
-				}
+					const TraceServices::FTaskInfo::FRelationInfo& Relation = Relations[RelationIndex];
+					{
+						const TraceServices::FTaskInfo* TaskInfo = TasksProvider->TryGetTask(Relation.RelativeId);
+						if (TaskInfo &&
+							EventTime >= TaskInfo->StartedTimestamp - 2 * SecondsPerPixel &&
+							EventTime <= TaskInfo->FinishedTimestamp + 2 * SecondsPerPixel)
+						{
+							TSharedPtr<FTaskTrackEvent> NewTimingEvent = MakeShared<FTaskTrackEvent>(SharedThis(this), TaskInfo->StartedTimestamp, TaskInfo->FinishedTimestamp, Depth, EventType);
+							NewTimingEvent->SetTaskId(TaskInfo->Id);
+							return NewTimingEvent;
+						}
+					}
 
-				return nullptr;
-			};
+					return nullptr;
+				};
 
 			TimingEvent = GetEventFromRelations(Task->Prerequisites, Depth - 1, ETaskEventType::PrerequisiteStarted);
 
@@ -1039,15 +1038,13 @@ void FTaskTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITimin
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 	const TraceServices::ITasksProvider* TasksProvider = TraceServices::ReadTasksProvider(*Session.Get());
-
-	if (TasksProvider == nullptr)
+	if (!TasksProvider)
 	{
 		return;
 	}
 
 	const TraceServices::FTaskInfo* Task = TasksProvider->TryGetTask(TaskTrackEvent.GetTaskId());
-
-	if (Task == nullptr)
+	if (!Task)
 	{
 		return;
 	}
@@ -1107,39 +1104,50 @@ void FTaskTimingTrack::GetEventRelations(const FThreadTrackEvent& InSelectedEven
 	double StartTime = InSelectedEvent.GetStartTime();
 	double EndTime = InSelectedEvent.GetEndTime();
 
+	TSharedRef<const TimingProfiler::FThreadTimingTrack> EventTrack = StaticCastSharedRef<const TimingProfiler::FThreadTimingTrack>(InSelectedEvent.GetTrack());
+	uint32 ThreadId = EventTrack->GetThreadId();
+
+	FTaskGraphProfilerManager::Get()->ShowTaskRelations(&InSelectedEvent, ThreadId);
+
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	const TraceServices::ITasksProvider* TasksProvider = TraceServices::ReadTasksProvider(*Session.Get());
-	if (TasksProvider)
+	if (!Session.IsValid())
 	{
-		TSharedPtr<TimingProfiler::STimingView> TimingView = SharedState.GetTimingView();
-		if (!TimingView.IsValid())
+		return;
+	}
+
+	const TraceServices::ITasksProvider* TasksProvider = TraceServices::ReadTasksProvider(*Session.Get());
+	if (!TasksProvider)
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (!TimingProfilerProvider)
+	{
+		return;
+	}
+
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
+		const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+
+		const FThreadTrackEvent& ThreadTrackEvent = *static_cast<const FThreadTrackEvent*>(&InSelectedEvent);
+		const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(ThreadTrackEvent.GetTimerIndex());
+		if (!Timer)
 		{
 			return;
 		}
 
-		TSharedRef<const TimingProfiler::FThreadTimingTrack> EventTrack = StaticCastSharedRef<const TimingProfiler::FThreadTimingTrack>(InSelectedEvent.GetTrack());
-		uint32 ThreadId = EventTrack->GetThreadId();
-
-		FTaskGraphProfilerManager::Get()->ShowTaskRelations(&InSelectedEvent, ThreadId);
-
 		// if it's an event waiting for tasks completeness, add relations to these tasks
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		const FThreadTrackEvent& ThreadTrackEvent = *static_cast<const FThreadTrackEvent*>(&InSelectedEvent);
-		const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(ThreadTrackEvent.GetTimerIndex());
-		check(Timer != nullptr);
-
 		const TraceServices::FWaitingForTasks* Waiting = TasksProvider->TryGetWaiting(Timer->Name, ThreadId, StartTime);
-		if (Waiting != nullptr)
+		if (Waiting)
 		{
 			int32 NumWaitedTasksToShow = FMath::Min(Waiting->Tasks.Num(), MaxTasksToShow);
 			for (int32 TaskIndex = 0; TaskIndex != NumWaitedTasksToShow; ++TaskIndex)
 			{
 				const TraceServices::FTaskInfo* WaitedTask = TasksProvider->TryGetTask(Waiting->Tasks[TaskIndex]);
-				if (WaitedTask != nullptr)
+				if (WaitedTask)
 				{
 					int32 WaitingTaskExecutionDepth = FTaskGraphProfilerManager::Get()->GetDepthOfTaskExecution(WaitedTask->StartedTimestamp, WaitedTask->FinishedTimestamp, WaitedTask->StartedThreadId);
 
@@ -1154,10 +1162,12 @@ void FTaskTimingTrack::GetEventRelations(const FThreadTrackEvent& InSelectedEven
 		for (int32 TaskIndex = 0; TaskIndex != NumTasksToShow; ++TaskIndex)
 		{
 			const TraceServices::FTaskInfo* Task = TasksProvider->TryGetTask(ParallelForTasks[TaskIndex]);
-			int32 TaskExecutionDepth = FTaskGraphProfilerManager::Get()->GetDepthOfTaskExecution(Task->StartedTimestamp, Task->FinishedTimestamp, Task->StartedThreadId);
-
-			FTaskGraphProfilerManager::Get()->AddRelation(&InSelectedEvent, Task->StartedTimestamp, ThreadId, -1, Task->StartedTimestamp, Task->StartedThreadId, TaskExecutionDepth, ETaskEventType::NestedStarted);
-			FTaskGraphProfilerManager::Get()->AddRelation(&InSelectedEvent, Task->CompletedTimestamp, Task->CompletedThreadId, Task->CompletedTimestamp, ThreadId, ETaskEventType::NestedCompleted);
+			if (Task)
+			{
+				int32 TaskExecutionDepth = FTaskGraphProfilerManager::Get()->GetDepthOfTaskExecution(Task->StartedTimestamp, Task->FinishedTimestamp, Task->StartedThreadId);
+				FTaskGraphProfilerManager::Get()->AddRelation(&InSelectedEvent, Task->StartedTimestamp, ThreadId, -1, Task->StartedTimestamp, Task->StartedThreadId, TaskExecutionDepth, ETaskEventType::NestedStarted);
+				FTaskGraphProfilerManager::Get()->AddRelation(&InSelectedEvent, Task->CompletedTimestamp, Task->CompletedThreadId, Task->CompletedTimestamp, ThreadId, ETaskEventType::NestedCompleted);
+			}
 		}
 	}
 }
