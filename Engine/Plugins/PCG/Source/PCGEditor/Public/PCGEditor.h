@@ -320,13 +320,13 @@ private:
 	void OpenDetailsView();
 
 	/** Called when a details view tab is closed */
-	void OnDetailsViewTabClosed(TSharedRef<SDockTab> DockTab, int Index);
+	void OnDetailsViewTabClosed(FName Id, int32 Index);
 
 	/** Called when an attribute list view tab is closed */
-	void OnAttributeListViewTabClosed(TSharedRef<SDockTab> DockTab, int Index);
+	void OnAttributeListViewTabClosed(FName Id, int32 Index);
 
 	/** Called when a viewport view tab is closed */
-	void OnViewportViewTabClosed(TSharedRef<SDockTab> DockTab, int Index);
+	void OnViewportViewTabClosed(FName Id, int32 Index);
 
 	/** Enable/Disable automatic PCG node generation */
 	void OnPauseAutomaticRegeneration_Clicked();

@@ -4,6 +4,8 @@
 
 #include "PCGEditor.h"
 
+#include "Widgets/Docking/SDockTab.h"
+
 #define LOCTEXT_NAMESPACE "PCGGraphEditor"
 
 FPCGGenericTabFactory::FPCGGenericTabFactory(const FPCGGenericTabFactoryParams& InParams)
@@ -13,6 +15,8 @@ FPCGGenericTabFactory::FPCGGenericTabFactory(const FPCGGenericTabFactoryParams& 
 
 	CreateTabBodyFunc = InParams.CreateTabBodyFunc;
 	check(CreateTabBodyFunc.IsSet());
+
+	OnTabClosedDelegate = InParams.OnTabClosed;
 
 	bIsSingleton = InParams.bSingleton;
 
@@ -34,9 +38,27 @@ FPCGGenericTabFactory::FPCGGenericTabFactory(const FPCGGenericTabFactoryParams& 
 	Group = InParams.Group;
 }
 
+TSharedRef<SDockTab> FPCGGenericTabFactory::SpawnTab(const FWorkflowTabSpawnInfo& Info) const
+{
+	TSharedRef<SDockTab> Tab = FWorkflowTabFactory::SpawnTab(Info);
+
+	if (OnTabClosedDelegate.IsBound())
+	{
+		Tab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &FPCGGenericTabFactory::OnTabClosed));
+	}
+
+	return Tab;
+}
+
 TSharedRef<SWidget> FPCGGenericTabFactory::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
 	return CreateTabBodyFunc();
 }
+
+void FPCGGenericTabFactory::OnTabClosed(TSharedRef<SDockTab> DockTab) const
+{
+	OnTabClosedDelegate.ExecuteIfBound(GetIdentifier());
+}
+
 
 #undef LOCTEXT_NAMESPACE

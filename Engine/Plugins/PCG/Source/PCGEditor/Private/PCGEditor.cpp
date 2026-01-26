@@ -913,22 +913,24 @@ void FPCGEditor::OpenDetailsView()
 	}
 }
 
-void FPCGEditor::OnDetailsViewTabClosed(TSharedRef<SDockTab> DockTab, int Index)
+void FPCGEditor::OnDetailsViewTabClosed(FName Id, int32 Index)
 {
 	check(Index >= 0 && Index < PCGEditorTabs::NumPropertyDetailTabs);
+	check(PCGEditorTabs::PropertyDetailsID[Index] == Id);
 
-	TSharedPtr<SPCGEditorGraphDetailsView> DetailsView = PropertyDetailsWidgets[Index];
-	if (DetailsView.IsValid() && DetailsView->IsLocked())
+	if (PropertyDetailsWidgets[Index].IsValid() && PropertyDetailsWidgets[Index]->IsLocked())
 	{
-		DetailsView->SetIsLocked(false);
+		PropertyDetailsWidgets[Index]->SetIsLocked(false);
 	}
 }
 
-void FPCGEditor::OnAttributeListViewTabClosed(TSharedRef<SDockTab> DockTab, int Index)
+void FPCGEditor::OnAttributeListViewTabClosed(FName Id, int32 Index)
 {
 	check(Index >= 0 && Index < PCGEditorTabs::NumAttributeTabs);
+	check(PCGEditorTabs::AttributesID[Index] == Id);
 
 	TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListView = AttributesWidgets[Index];
+
 	if (AttributeListView.IsValid())
 	{
 		if (AttributeListView->IsLocked())
@@ -968,13 +970,14 @@ void FPCGEditor::OnAttributeListViewTabClosed(TSharedRef<SDockTab> DockTab, int 
 	}
 }
 
-void FPCGEditor::OnViewportViewTabClosed(TSharedRef<SDockTab> DockTab, int Index)
+void FPCGEditor::OnViewportViewTabClosed(FName Id, int32 Index)
 {
-	check(Index >= 0 && Index < PCGEditorTabs::NumAttributeTabs);
-
-	if (AttributesWidgets[Index].IsValid())
+	check(Index >= 0 && Index < PCGEditorTabs::NumViewportTabs);
+	check(PCGEditorTabs::ViewportID[Index] == Id);
+	
+	if (ViewportWidgets[Index].IsValid())
 	{
-		AttributesWidgets[Index]->ResetViewport();
+		ViewportWidgets[Index]->ResetScene();
 	}
 }
 
@@ -1886,16 +1889,20 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 	{
 		TArray<UPCGEditorGraphNodeBase*, TInlineAllocator<4>> InspectedNodesAfter;
 
-		for (TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListView : AttributesWidgets)
+		for (int32 Index = 0; Index < PCGEditorTabs::NumAttributeTabs; ++Index)
 		{
-			if (AttributeListView.IsValid())
+			// If not yet created do that now
+			if (!AttributesWidgets[Index].IsValid())
 			{
-				if (!AttributeListView->IsLocked())
-				{
-					AttributeListView->SetNodeBeingInspected(InspectedNode);
-				}
+				GetOrCreateAttributesWidget(Index);
+				check(AttributesWidgets[Index].IsValid());
+			}
 
-				InspectedNodesAfter.Add(AttributeListView->GetNodeBeingInspected());
+			if (!AttributesWidgets[Index]->IsLocked())
+			{
+				AttributesWidgets[Index]->SetNodeBeingInspected(InspectedNode);
+			
+				InspectedNodesAfter.Add(AttributesWidgets[Index]->GetNodeBeingInspected());
 			}
 		}
 
@@ -2942,6 +2949,7 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateAttributesTabFactory(int32 Ind
 	
 	Params.Label = AttributeText[Index];
 	Params.Group = Group;
+	Params.OnTabClosed = FPCGGenericTabClosed::CreateSP(this, &FPCGEditor::OnAttributeListViewTabClosed, Index);
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
@@ -3062,6 +3070,7 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreatePropertyDetailsTabFactory(int3
 
 	Params.Label = PropertyDetailText[Index];
 	Params.Group = Group;
+	Params.OnTabClosed = FPCGGenericTabClosed::CreateSP(this, &FPCGEditor::OnDetailsViewTabClosed, Index);
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
@@ -3100,6 +3109,7 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateViewportTabFactory(int32 Index
 
 	Params.Label = ViewportText[Index];
 	Params.Group = Group;
+	Params.OnTabClosed = FPCGGenericTabClosed::CreateSP(this, &FPCGEditor::OnViewportViewTabClosed, Index);
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
