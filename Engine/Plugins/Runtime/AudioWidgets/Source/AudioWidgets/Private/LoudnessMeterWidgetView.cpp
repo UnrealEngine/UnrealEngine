@@ -32,31 +32,31 @@ namespace AudioWidgets
 		using FLoudnessMetricRef = TSharedRef<const FLoudnessMeterWidgetView::FLoudnessMetric>;
 
 		/**
-		 * Derived meter widget type adds bindable attributes for scale Range and Offset.
+		 * Derived meter widget type adds bindable attributes for scale DisplayRange and Offset.
 		 */
-		class SVariableRangeMeterWidget : public SAudioMeterWidget
+		class SVariableDisplayRangeMeterWidget : public SAudioMeterWidget
 		{
 		public:
-			SLATE_BEGIN_ARGS(SVariableRangeMeterWidget)
+			SLATE_BEGIN_ARGS(SVariableDisplayRangeMeterWidget)
 				: _MeterValueColor(FLinearColor::Green)
-				, _Range(60)
+				, _DisplayRange(60)
 				, _Offset(0)
 				{
 				}
 
 				SLATE_ATTRIBUTE(FSlateColor, MeterValueColor)
 				SLATE_ATTRIBUTE(TArray<FAudioMeterChannelInfo>, MeterChannelInfo)
-				SLATE_ATTRIBUTE(int, Range)
+				SLATE_ATTRIBUTE(int, DisplayRange)
 				SLATE_ATTRIBUTE(int, Offset)
 
 			SLATE_END_ARGS()
 
-			void Construct(const SVariableRangeMeterWidget::FArguments& InArgs)
+			void Construct(const SVariableDisplayRangeMeterWidget::FArguments& InArgs)
 			{
 				AudioMeterWidgetStyle->SetMeterSize({ 700.0, 25.0 }); // MaxLength, Width.
 				AudioMeterWidgetStyle->SetScaleHashHeight(4.0f); // This is the tick mark length.
 
-				Range = InArgs._Range;
+				DisplayRange = InArgs._DisplayRange;
 				Offset = InArgs._Offset;
 
 				SAudioMeterWidget::Construct(
@@ -77,9 +77,9 @@ namespace AudioWidgets
 			virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 			{
 				// Update the style from our attribute bindings:
-				const float RangeValue = Range.Get();
+				const float DisplayRangeValue = DisplayRange.Get();
 				const float OffsetValue = Offset.Get();
-				AudioMeterWidgetStyle->SetValueRangeDb({ OffsetValue - RangeValue, OffsetValue });
+				AudioMeterWidgetStyle->SetValueRangeDb({ OffsetValue - DisplayRangeValue, OffsetValue });
 
 				// Paint the widget using the updated style:
 				return SAudioMeterWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
@@ -88,7 +88,7 @@ namespace AudioWidgets
 		private:
 			const TUniquePtr<FAudioMeterWidgetStyle> AudioMeterWidgetStyle = MakeUnique<FAudioMeterWidgetStyle>(FAudioMeterWidgetStyle::GetDefault());
 			TAttribute<int> Offset;
-			TAttribute<int> Range;
+			TAttribute<int> DisplayRange;
 		};
 
 		/**
@@ -129,15 +129,31 @@ namespace AudioWidgets
 					return LOCTEXT("NegativeInfinity", "-∞");
 				}
 
-				static const FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
-					.SetMinimumFractionalDigits(1)
-					.SetMaximumFractionalDigits(1);
-
 				const float ConvertedValue = ConvertValue(*Value);
-				return FText::AsNumber(ConvertedValue, &NumberFormattingOptions);
+				return FText::AsNumber(ConvertedValue, GetNumberFormattingOptions());
+			}
+
+			FText FormatRangeText(TOptional<FFloatInterval> Range) const
+			{
+				if (!Range.IsSet())
+				{
+					return FText::GetEmpty();
+				}
+
+				// Range size is already relative units, so no need to call ConvertValue.
+				return FText::AsNumber(Range->Size(), GetNumberFormattingOptions());
 			}
 
 		private:
+			static const FNumberFormattingOptions* GetNumberFormattingOptions()
+			{
+				static FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
+					.SetMinimumFractionalDigits(1)
+					.SetMaximumFractionalDigits(1);
+
+				return &NumberFormattingOptions;
+			}		
+
 			TAttribute<bool> bRelativeScale;
 			TAttribute<int> Target;
 		};
@@ -160,7 +176,17 @@ namespace AudioWidgets
 				+ SOverlay::Slot()
 				[
 					SNew(STextBlock)
-						.Text_Lambda([InItem, LoudnessValueConverter]() { return LoudnessValueConverter.FormatNumericValueText(InItem->Value.Get()); })
+						.Text_Lambda([InItem, LoudnessValueConverter]()
+							{
+								if (InItem->IsRanged())
+								{
+									return LoudnessValueConverter.FormatRangeText(InItem->Range.Get());
+								}
+								else
+								{
+									return LoudnessValueConverter.FormatNumericValueText(InItem->Value.Get());
+								}
+							})
 						.Font(FStyleDefaults::GetFontInfo(14))
 						.ColorAndOpacity_Lambda(GetValueColorAndOpacity)
 						.Justification(ETextJustify::Right)
@@ -169,7 +195,7 @@ namespace AudioWidgets
 				.VAlign(EVerticalAlignment::VAlign_Bottom)
 				[
 					SNew(STextBlock)
-						.Text_Lambda([bRelativeScale = LoudnessScaleParams.bRelativeScale]() { return (bRelativeScale.Get()) ? INVTEXT("LU") : INVTEXT("LUFS"); })
+						.Text_Lambda([InItem, bRelativeScale = LoudnessScaleParams.bRelativeScale]() { return (InItem->IsRanged() || bRelativeScale.Get()) ? INVTEXT("LU") : INVTEXT("LUFS"); })
 						.Font(FStyleDefaults::GetFontInfo(6))
 						.ColorAndOpacity_Lambda(GetValueColorAndOpacity)
 						.Justification(ETextJustify::Right)
@@ -226,15 +252,40 @@ namespace AudioWidgets
 				+ SVerticalBox::Slot()
 				.HAlign(EHorizontalAlignment::HAlign_Center)
 				[
-					SNew(SVariableRangeMeterWidget)
+					SNew(SVariableDisplayRangeMeterWidget)
 						.MeterValueColor_Lambda([InItem]() { return InItem->Color.Get(); })
 						.MeterChannelInfo_Lambda([InItem, LoudnessValueConverter]() -> TArray<FAudioMeterChannelInfo>
 							{
 								constexpr float DefaultInvalidValue = MIN_VOLUME_DECIBELS;
-								const TOptional<float> ConvertedValue = LoudnessValueConverter.ConvertValue(InItem->Value.Get());
-								return { { ConvertedValue.Get(DefaultInvalidValue), DefaultInvalidValue, DefaultInvalidValue } };
+								if (InItem->IsRanged())
+								{
+									// Display meter bar as a range:
+									const TOptional<FFloatInterval> Range = InItem->Range.Get();
+									const TOptional<float> ConvertedMin = LoudnessValueConverter.ConvertValue(Range.IsSet() ? Range->Min : TOptional<float>());
+									const TOptional<float> ConvertedMax = LoudnessValueConverter.ConvertValue(Range.IsSet() ? Range->Max : TOptional<float>());
+									return
+									{
+										{
+											.MeterValue = ConvertedMax.Get(DefaultInvalidValue),
+											.PeakValue = DefaultInvalidValue,
+											.MeterValueBarStart = ConvertedMin
+										}
+									};
+								}
+								else
+								{
+									// Display standard meter bar:
+									const TOptional<float> ConvertedValue = LoudnessValueConverter.ConvertValue(InItem->Value.Get());
+									return
+									{
+										{
+											.MeterValue = ConvertedValue.Get(DefaultInvalidValue),
+											.PeakValue = DefaultInvalidValue
+										}
+									};
+								}
 							})
-						.Range(LoudnessScaleParams.Range)
+						.DisplayRange(LoudnessScaleParams.Range)
 						.Offset_Lambda([Offset = LoudnessScaleParams.Offset, LoudnessValueConverter] { return LoudnessValueConverter.ConvertValue(Offset.Get()); })
 				]
 				+ SVerticalBox::Slot()

@@ -14,6 +14,8 @@ TUniquePtr<Audio::IAnalyzerSettings> ULKFSSettings::GetSettings(const int32 InSa
 	Settings->ShortTermLoudnessDuration = ShortTermLoudnessDuration;
 	Settings->IntegratedLoudnessAnalysisPeriod = IntegratedLoudnessAnalysisPeriod;
 	Settings->IntegratedLoudnessDuration = IntegratedLoudnessDuration;
+	Settings->bCalculatePerChannelLoudnessRange = bCalculatePerChannelLoudnessRange;
+	Settings->bCalculateOverallLoudnessRange = bCalculateOverallLoudnessRange;
 
 	return Settings;
 }

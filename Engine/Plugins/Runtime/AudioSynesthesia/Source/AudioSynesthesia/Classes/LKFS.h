@@ -43,6 +43,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=AudioAnalyzer, meta = (ClampMin = "10.00", ClampMax = "3600.00"))
 	float IntegratedLoudnessDuration = Audio::FLKFSSettings::DefaultIntegratedLoudnessDuration;
 
+	/** Should the Loudness Range (LRA) statistic be calculated for each channel? */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
+	bool bCalculatePerChannelLoudnessRange = false;
+
+	/** Should the overall Loudness Range (LRA) statistic be calculated? */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
+	bool bCalculateOverallLoudnessRange = false;
+
 	/** Convert ULKFSSettings to IAnalyzerSettings */
 	UE_API TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const;
 

@@ -100,6 +100,7 @@ namespace AudioWidgets
 		Teardown();
 
 		LKFSSettings = TStrongObjectPtr(NewObject<ULKFSSettings>());
+		LKFSSettings->bCalculateOverallLoudnessRange = true;
 
 		AudioDeviceId = InAudioDeviceId;
 
@@ -192,6 +193,13 @@ namespace AudioWidgets
 				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->Loudness) : NullOpt; }),
 				.bShowValue = false,
 				.bShowMeter = true,
+			},
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, LoudnessRange),
+				.DisplayName = LOCTEXT("LoudnessRangeDisplayName", "Range"),
+				.Range = TAttribute<TOptional<FFloatInterval>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? LatestLoudnessResults->LoudnessRange : NullOpt; }),
+				.bShowValue = true,
+				.bShowMeter = false,
 			}
 		};
 

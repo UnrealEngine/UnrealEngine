@@ -23,6 +23,7 @@ namespace AudioWidgets
 			FName Name;
 			FText DisplayName;
 			TAttribute<TOptional<float>> Value;
+			TAttribute<TOptional<FFloatInterval>> Range;
 			TAttribute<bool> bShowValue = false;
 			TAttribute<bool> bShowMeter = false;
 			FSimpleDelegate OnShowValueToggleRequested;
@@ -31,6 +32,8 @@ namespace AudioWidgets
 			FOnLinearColorValueChanged OnColorChanged;
 			FOnWindowClosed OnColorPickerWindowClosed;
 			FSimpleDelegate OnResetColorRequested;
+
+			bool IsRanged() const { return Range.IsBound() || Range.Get(NullOpt).IsSet(); }
 		};
 
 		struct FTimerPanelParams

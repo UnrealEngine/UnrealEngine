@@ -74,6 +74,76 @@ namespace Audio
 			const float GatedEnergyPass2 = CalculateGatedAverageFromHistory(InHistory, InStartIndex, InEndIndex, InStride, NewThreshold);
 			return FLoudnessAnalyzer::ConvertPerceptualEnergyToLKFS(GatedEnergyPass2);
 		}
+
+		/**
+		 * Implementation copied from FFineGrainedPerformanceTracker::GetPercentileValue(...)
+		 */
+		float GetPercentileValue(TArray<float>& Samples, int32 Percentile)
+		{
+			ensure(Percentile >= 0 && Percentile <= 100);
+
+			int32 Left = 0;
+			int32 Right = Samples.Num() - 1;
+
+			if (Right < 0)
+			{
+				return -1.0f;
+			}
+
+			const int32 PercentileClamped = FMath::Clamp(Percentile, 0, 100);
+			const int32 PercentileOrdinal = FMath::RoundToInt32((float(PercentileClamped) * Right) / 100);
+
+			// this is quickselect (see http://en.wikipedia.org/wiki/Quickselect for details).
+			while (Right != Left)
+			{
+				// partition
+				int32 MovingLeft = Left - 1;
+				int32 MovingRight = Right;
+				float Pivot = Samples[MovingRight];
+				for (; ; )
+				{
+					while (Samples[++MovingLeft] < Pivot);
+					while (Samples[--MovingRight] > Pivot)
+					{
+						if (MovingRight == Left)
+						{
+							break;
+						}
+					}
+
+					if (MovingLeft >= MovingRight)
+					{
+						break;
+					}
+
+					const float Temp = Samples[MovingLeft];
+					Samples[MovingLeft] = Samples[MovingRight];
+					Samples[MovingRight] = Temp;
+				}
+
+				const float Temp = Samples[MovingLeft];
+				Samples[MovingLeft] = Samples[Right];
+				Samples[Right] = Temp;
+
+				// now we're pivoted around MovingLeft
+				// decide what part K-th largest belong to
+				if (MovingLeft > PercentileOrdinal)
+				{
+					Right = MovingLeft - 1;
+				}
+				else if (MovingLeft < PercentileOrdinal)
+				{
+					Left = MovingLeft + 1;
+				}
+				else
+				{
+					// we hit exactly the value we need, no need to sort further
+					break;
+				}
+			}
+
+			return Samples[PercentileOrdinal];
+		}
 	}
 }
 
@@ -174,6 +244,18 @@ namespace Audio
 			AggregateLoudnessStats.Add(ChannelIdx);
 		}
 		AggregateLoudnessStats.Add(FLKFSAnalyzerResult::ChannelIndexOverall);
+
+		if (InAnalyzerSettings.bCalculatePerChannelLoudnessRange)
+		{
+			for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ChannelIdx++)
+			{
+				LoudnessRangeStatePerChannel.Emplace(ChannelIdx, static_cast<uint32>(NumIntegratedHistoryResults));
+			}
+		}
+		if (InAnalyzerSettings.bCalculateOverallLoudnessRange)
+		{
+			LoudnessRangeStatePerChannel.Emplace(FLKFSAnalyzerResult::ChannelIndexOverall, static_cast<uint32>(NumIntegratedHistoryResults));
+		}
 	}
 
 	void FLKFSWorker::Analyze(TArrayView<const float> InAudio, IAnalyzerResult* OutResult) 
@@ -277,7 +359,8 @@ namespace Audio
 					.Loudness=FLoudnessAnalyzer::ConvertPerceptualEnergyToLKFS(Energy),
 					.ShortTermLoudness=Stats.ShortTermLoudness, 
 					.IntegratedLoudness=Stats.IntegratedLoudness,
-					.GatedLoudness=Stats.GatedLoudness
+					.GatedLoudness=Stats.GatedLoudness,
+					.LoudnessRange=Stats.LoudnessRange,
 				}
 			);
 		}
@@ -296,7 +379,8 @@ namespace Audio
 					.Loudness=FLoudnessAnalyzer::ConvertPerceptualEnergyToLKFS(Energy),
 					.ShortTermLoudness=Stats.ShortTermLoudness, 
 					.IntegratedLoudness=Stats.IntegratedLoudness,
-					.GatedLoudness=Stats.GatedLoudness
+					.GatedLoudness=Stats.GatedLoudness,
+					.LoudnessRange=Stats.LoudnessRange,
 				}
 			);
 		}
@@ -313,36 +397,107 @@ namespace Audio
 		for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ChannelIdx++)
 		{
 			FAggregateLoudnessStats& Stats = AggregateLoudnessStats[ChannelIdx];
-			UpdateAggregateLoudnessStats(ChannelEnergyHistory, ChannelIdx, NumChannels, bUpdateIntegratedLoudness, Stats);
+			FLoudnessRange* LoudnessRange = LoudnessRangeStatePerChannel.Find(ChannelIdx);
+			UpdateAggregateLoudnessStats(ChannelEnergyHistory, ChannelIdx, NumChannels, bUpdateIntegratedLoudness, Stats, LoudnessRange);
 		}
 
 		// Overall results
 		{
 			FAggregateLoudnessStats& Stats = AggregateLoudnessStats[FLKFSAnalyzerResult::ChannelIndexOverall];
-			UpdateAggregateLoudnessStats(OverallEnergyHistory, 0 /*offset*/, 1/*stride*/, bUpdateIntegratedLoudness, Stats);
+			FLoudnessRange* LoudnessRange = LoudnessRangeStatePerChannel.Find(FLKFSAnalyzerResult::ChannelIndexOverall);
+			UpdateAggregateLoudnessStats(OverallEnergyHistory, 0 /*offset*/, 1/*stride*/, bUpdateIntegratedLoudness, Stats, LoudnessRange);
 		}
 	}
 
-	void FLKFSWorker::UpdateAggregateLoudnessStats(const TCircularBuffer<float>& InHistory, int32 InOffset, int32 InStride, bool bInUpdateIntegratedLoudness, FAggregateLoudnessStats& OutStats) const
+	void FLKFSWorker::UpdateAggregateLoudnessStats(const TCircularBuffer<float>& InHistory, int32 InOffset, int32 InStride, bool bInUpdateIntegratedLoudness, FAggregateLoudnessStats& OutStats, FLoudnessRange* LoudnessRange) const
 	{
 		const int32 EndIndex = (NumEnergyHistory * InStride) + InOffset;
 
 		// Update short term loudness always.
-		{
-			const int32 StartIndex = InOffset + FMath::Max(0, (NumEnergyHistory - NumShortTermHistoryResults) * InStride);
-			float ShortTermAverageEnergy = LKFSFactoryPrivate::CalculateAverageFromHistory(InHistory, StartIndex, EndIndex, InStride);
-			OutStats.ShortTermLoudness = FLoudnessAnalyzer::ConvertPerceptualEnergyToLKFS(ShortTermAverageEnergy);
-		}
+		const int32 ShortTermLoudnessStartIndex = InOffset + FMath::Max(0, (NumEnergyHistory - NumShortTermHistoryResults) * InStride);
+		const float ShortTermAverageEnergy = LKFSFactoryPrivate::CalculateAverageFromHistory(InHistory, ShortTermLoudnessStartIndex, EndIndex, InStride);
+		OutStats.ShortTermLoudness = FLoudnessAnalyzer::ConvertPerceptualEnergyToLKFS(ShortTermAverageEnergy);
 
 		// Only update long term loudness if flag is set. 
 		if (bInUpdateIntegratedLoudness)
 		{
-			const int32 StartIndex = InOffset + FMath::Max(0, (NumEnergyHistory - NumIntegratedHistoryResults * InStride));
+			const int32 LongTermLoudnessStartIndex = InOffset + FMath::Max(0, (NumEnergyHistory - NumIntegratedHistoryResults * InStride));
 
-			float IntegratedEnergy = LKFSFactoryPrivate::CalculateAverageFromHistory(InHistory, StartIndex, EndIndex, InStride);
+			float IntegratedEnergy = LKFSFactoryPrivate::CalculateAverageFromHistory(InHistory, LongTermLoudnessStartIndex, EndIndex, InStride);
 			OutStats.IntegratedLoudness = FLoudnessAnalyzer::ConvertPerceptualEnergyToLKFS(IntegratedEnergy);
-			OutStats.GatedLoudness = LKFSFactoryPrivate::CalculateGatedLoudnessFromHistory(InHistory, StartIndex, EndIndex, InStride);
+			OutStats.GatedLoudness = LKFSFactoryPrivate::CalculateGatedLoudnessFromHistory(InHistory, LongTermLoudnessStartIndex, EndIndex, InStride);
 		}
+
+		// Update optional loudness range (if we have LoudnessRange state):
+		if (LoudnessRange)
+		{
+			LoudnessRange->AddShortTermEnergyMeasurement(ShortTermAverageEnergy);
+
+			if (bInUpdateIntegratedLoudness)
+			{
+				OutStats.LoudnessRange = LoudnessRange->CalculateLoudnessRange();
+			}
+		}
+	}
+
+	void FLKFSWorker::FLoudnessRange::AddShortTermEnergyMeasurement(float InShortTermEnergy)
+	{
+		ShortTermEnergyHistory[ShortTermWriteIndex++] = InShortTermEnergy;
+		ShortTermHistorySize = FMath::Min<uint32>(ShortTermHistorySize + 1, MaxShortTermHistorySize);
+	}
+
+	TOptional<FFloatInterval> FLKFSWorker::FLoudnessRange::CalculateLoudnessRange() const
+	{
+		// Based on EBU Tech 3342
+		if (ShortTermHistorySize == 0)
+		{
+			return NullOpt;
+		}
+
+		constexpr float AbsoluteThresholdEnergy = 1.17246636e-7f; // -70 LUFS
+		constexpr float RelativeThresholdEnergy = 0.01f;		  // -20 LU 
+
+		const uint32 LoudnessRangeStartIndex = ShortTermWriteIndex - ShortTermHistorySize;
+		const uint32 LoudnessRangeEndIndex   = ShortTermWriteIndex;
+
+		// Apply the absolute-threshold gating
+		const float RefEnergy = LKFSFactoryPrivate::CalculateGatedAverageFromHistory(
+			ShortTermEnergyHistory,
+			static_cast<int32>(LoudnessRangeStartIndex),
+			static_cast<int32>(LoudnessRangeEndIndex),
+			1 /*Stride*/,
+			AbsoluteThresholdEnergy
+		);
+
+		// Apply the relative-threshold gating
+		const float RelGateEnergy = FMath::Max(RefEnergy * RelativeThresholdEnergy, AbsoluteThresholdEnergy);
+
+		TArray<float> ShortTermLoudnessRelGated;
+		ShortTermLoudnessRelGated.Reserve(ShortTermHistorySize);
+
+		for (uint32 Index = LoudnessRangeStartIndex; Index < LoudnessRangeEndIndex; ++Index)
+		{
+			const float ShortTermEnergy = ShortTermEnergyHistory[Index];
+
+			if (ShortTermEnergy >= RelGateEnergy)
+			{
+				ShortTermLoudnessRelGated.Emplace(FLoudnessAnalyzer::ConvertPerceptualEnergyToLKFS(ShortTermEnergy));
+			}
+		}
+
+		if (ShortTermLoudnessRelGated.IsEmpty())
+		{
+			return NullOpt;
+		}
+
+		// Compute the high and low percentiles of the distribution of values in ShortTermLoudnessRelGated
+		static constexpr int32 LowerPercentile = 10;
+		static constexpr int32 UpperPercentile = 95;
+
+		const float LoudnessRangeMin = LKFSFactoryPrivate::GetPercentileValue(ShortTermLoudnessRelGated, LowerPercentile);
+		const float LoudnessRangeMax = LKFSFactoryPrivate::GetPercentileValue(ShortTermLoudnessRelGated, UpperPercentile);
+
+		return FFloatInterval(LoudnessRangeMin, LoudnessRangeMax);
 	}
 
 	/** Name of specific analyzer type. */

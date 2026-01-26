@@ -47,6 +47,10 @@ struct FLKFSResults
 	/** The average gated loudness over a long term window of time in dB. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
 	float GatedLoudness = 0.f;
+
+	/** Loudness Range (LRA), as defined in EBU Tech 3342. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
+	TOptional<FFloatInterval> LoudnessRange;
 };
 
 
@@ -91,6 +95,12 @@ namespace Audio
 
 		/** Duration of audio analyzed for long term loudness. */
 		float IntegratedLoudnessDuration = DefaultIntegratedLoudnessDuration;
+
+		/** Should the Loudness Range (LRA) statistic be calculated for each channel? */
+		bool bCalculatePerChannelLoudnessRange = false;
+
+		/** Should the overall Loudness Range (LRA) statistic be calculated? */
+		bool bCalculateOverallLoudnessRange = false;
 	};
 
 
@@ -141,8 +151,32 @@ namespace Audio
 			float ShortTermLoudness = InvalidLoudness;
 			float IntegratedLoudness = InvalidLoudness;
 			float GatedLoudness = InvalidLoudness;
+			TOptional<FFloatInterval> LoudnessRange;
 		};
 
+		/**
+		 * Holds state for Loudness Range calculation (for a single channel).
+		 */
+		class FLoudnessRange
+		{
+		public:
+			explicit FLoudnessRange(uint32 InMaxShortTermHistorySize)
+				: ShortTermEnergyHistory(InMaxShortTermHistorySize)
+				, MaxShortTermHistorySize(InMaxShortTermHistorySize)
+			{
+			}
+			
+			void AddShortTermEnergyMeasurement(float InShortTermEnergy);
+
+			TOptional<FFloatInterval> CalculateLoudnessRange() const;
+
+		private:
+			TCircularBuffer<float> ShortTermEnergyHistory;
+
+			uint32 MaxShortTermHistorySize = 0;
+			uint32 ShortTermHistorySize = 0;
+			uint32 ShortTermWriteIndex  = 0;
+		};
 
 		void TuneSlidingWindwoHopSize(const int32 InAnalysisHopFrames, const int32 InWindowFrames, int32& OutBestWindowHopFrames, int32& OutBestAnalysisHopWindows) const;
 		void AnalyzeSlidingWindow(TAutoSlidingWindow<float>& InSlidingWindow, FLKFSAnalyzerResult& OutResult);
@@ -151,7 +185,7 @@ namespace Audio
 		void AddCurrentLoudnessDataToHistory();
 		void AddCurrentLoudnessDataToResult(FLKFSAnalyzerResult& OutResult);
 		void UpdateAggregateLoudnessStats();
-		void UpdateAggregateLoudnessStats(const TCircularBuffer<float>& InHistory, int32 InOffset, int32 InStride, bool bInUpdateIntegratedLoudness, FAggregateLoudnessStats& OutStats) const;
+		void UpdateAggregateLoudnessStats(const TCircularBuffer<float>& InHistory, int32 InOffset, int32 InStride, bool bInUpdateIntegratedLoudness, FAggregateLoudnessStats& OutStats, FLoudnessRange* LoudnessRange = nullptr) const;
 
 
 		int32 NumChannels = 0;
@@ -175,8 +209,10 @@ namespace Audio
 		TArray<float> OverallPerceptualEnergy;
 		TArray<float> InternalWindow;
 
-		// Per channel stats for short-term, integrated and gated loudness. 
+		// Per channel stats for short-term, integrated and gated loudness, and optional loudness range. 
 		TSortedMap<int32, FAggregateLoudnessStats> AggregateLoudnessStats;
+		// Per channel state for calculating Loudness Range.
+		TSortedMap<int32, FLoudnessRange> LoudnessRangeStatePerChannel;
 
 		// Channel interleaved history buffer of energy measurements. These are 
 		// taken once per an loudness analysis, not necessarily once per a audio window. 
