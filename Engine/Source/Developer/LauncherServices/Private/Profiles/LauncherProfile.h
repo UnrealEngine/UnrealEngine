@@ -2489,13 +2489,31 @@ protected:
 		ProfileValidation.Reset();
 		RefreshCustomWarningsAndErrors(nullptr);
 
+		TArray<ILauncherProfileBuildCookRunRef> BuildCookRuns = GetBuildCookRunCommands();
+
 		// Build: a project must be selected
 		if (GetProjectPath().IsEmpty())
 		{
 			ProfileValidation.Errors.Add(ELauncherProfileValidationErrors::NoProjectSelected);
 		}
 
-		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : GetBuildCookRunCommands())
+		// Must have an active BuildCookRun to use automated tests (@todo: eventually could add relevent data into each automated test, but maybe an overkill?)
+		bool bHasActiveBuildCookRun = false;
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : BuildCookRuns)
+		{
+			bHasActiveBuildCookRun |= BuildCookRun->IsEnabled();
+		}
+		for (const ILauncherProfileAutomatedTestRef& AutomatedTest : GetAutomatedTests())
+		{
+			if (!bHasActiveBuildCookRun && AutomatedTest->IsEnabled())
+			{
+				ProfileValidation.Errors.Add(ELauncherProfileValidationErrors::AutomatedTestRequiredBuildCookRun);
+				break;
+			}
+		}
+
+		// validate build cook runs
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : BuildCookRuns)
 		{
 			Validate(BuildCookRun);
 		}

@@ -75,7 +75,7 @@ ILauncherProfileBuildCookRunPtr FLauncherProfile::LoadBuildCookRunInternal(const
 
 FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 {
-	static_assert(ELauncherProfileValidationErrors::Count == 31, "GetLocalizedValidationErrorMessage() needs to be updated to account for modified enum values.");
+	static_assert(ELauncherProfileValidationErrors::Count == 32, "GetLocalizedValidationErrorMessage() needs to be updated to account for modified enum values.");
 	switch (Value)
 	{
 		case ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook:
@@ -140,6 +140,8 @@ FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 			return LOCTEXT("CopyToDeviceRequiresNoPackaging", "Deployment by copying to device requires 'Do not package' packaging.").ToString();
 		case ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch:
 			return LOCTEXT("ZenPakStreamingRequiresDeployAndLaunch", "Zen Pak Streaming requires deployment to a device and launching.").ToString();
+		case ELauncherProfileValidationErrors::AutomatedTestRequiredBuildCookRun:
+			return LOCTEXT("AutomatedTestRequiredBuildCookRun", "Automated Tests currently require at least one active BuildCookRun.").ToString();
 		default:
 			return TEXT("Unknown");
 	};

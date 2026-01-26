@@ -262,6 +262,9 @@ namespace ELauncherProfileValidationErrors
 		/** Zen Pak Streaming requires deployment and launching */
 		ZenPakStreamingRequiresDeployAndLaunch,
 
+		/** Automated Tests currently require at least one active BuildCookRun */
+		AutomatedTestRequiredBuildCookRun,
+
 		Count
 	};
 }
