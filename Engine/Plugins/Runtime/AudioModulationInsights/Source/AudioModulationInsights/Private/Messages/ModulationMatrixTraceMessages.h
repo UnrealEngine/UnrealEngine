@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "AudioModulationDataTypes.h"
 #include "Cache/IAudioCachedMessage.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Trace/Analyzer.h"
@@ -9,9 +10,6 @@
 
 namespace AudioModulationInsights
 {
-	using FBusId    = uint32;
-	using FSourceId = uint32;
-
 	enum class EModulationMatrixEntryType : uint8
 	{
 		BusMix,
@@ -38,7 +36,7 @@ namespace AudioModulationInsights
 		FModulationMatrixDashboardEntry() = default;
 		virtual ~FModulationMatrixDashboardEntry() = default;
 
-		FSourceId SourceId = INDEX_NONE;
+		FModulatorId SourceId = INDEX_NONE;
 		EModulationMatrixEntryType EntryType = EModulationMatrixEntryType::None;
 		FString DisplayName;
 
@@ -57,14 +55,14 @@ namespace AudioModulationInsights
 
 			DeviceId  = static_cast<::Audio::FDeviceId>(EventData.GetValue<uint32>("DeviceId"));
 			Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
-			SourceId  = static_cast<FSourceId>(EventData.GetValue<uint32>("SourceId"));
+			SourceId  = static_cast<FModulatorId>(EventData.GetValue<uint32>("SourceId"));
 		}
 
 		// from UE::Audio::Insights::IAudioCachedMessage
 		virtual uint64 GetID() const override { return SourceId; }
 
 		Audio::FDeviceId DeviceId = INDEX_NONE;
-		FSourceId SourceId = INDEX_NONE;
+		FModulatorId SourceId = INDEX_NONE;
 	};
 
 
@@ -78,7 +76,7 @@ namespace AudioModulationInsights
 		{
 			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 
-			ModulatingSourceId = static_cast<FSourceId>(EventData.GetValue<uint32>("ModulatingSourceId"));
+			ModulatingSourceId = static_cast<FModulatorId>(EventData.GetValue<uint32>("ModulatingSourceId"));
 			EventData.GetString("BusName", BusName);
 		}
 
@@ -86,7 +84,7 @@ namespace AudioModulationInsights
 		virtual const FName GetMessageName() const override { return ModulationMatrixMessageNames::BusMixRegisterBus; }
 		virtual uint32 GetSizeOf() const override { return sizeof(FModulationMatrixRegisterBusMessage) + BusName.GetAllocatedSize(); }
 
-		FSourceId ModulatingSourceId = INDEX_NONE;
+		FModulatorId ModulatingSourceId = INDEX_NONE;
 		FString BusName;
 	};
 

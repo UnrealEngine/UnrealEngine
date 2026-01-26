@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ModulationMatrixTraceProvider.h"
 
+#include "AudioModulationDataTypes.h"
 #include "AudioInsightsUtils.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -118,9 +119,9 @@ namespace AudioModulationInsights
 
 		if (bHasRegisterBusMsgs && (bHasBusMixActivateMsgs || bHasGeneratorActivateMsgs))
 		{
-			TMap<FSourceId, TMap<FBusId, FString>> ModulatingSourceIdToBusesInfoMap;
+			TMap<FModulatorId, TMap<FBusId, FString>> ModulatingSourceIdToBusesInfoMap;
 
-			auto UpdateActiveModulatorSourceIds = [&](const Audio::FDeviceId DeviceId, const FSourceId SourceId)
+			auto UpdateActiveModulatorSourceIds = [&](const Audio::FDeviceId DeviceId, const FModulatorId SourceId)
 			{
 				TSet<uint32>& ActiveModulatorSourceIds = DeviceIdToActiveModulatorSourceIdsMap.FindOrAdd(DeviceId);
 

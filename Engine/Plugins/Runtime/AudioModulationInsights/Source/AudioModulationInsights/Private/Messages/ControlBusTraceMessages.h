@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "AudioModulationDataTypes.h"
 #include "Cache/IAudioCachedMessage.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Trace/Analyzer.h"
@@ -9,9 +10,6 @@
 
 namespace AudioModulationInsights
 {
-
-	using FBusId = uint32;
-
 	namespace ControlBusMessageNames
 	{
 		inline const FName Activate(TEXT("ControlBusActivate"));

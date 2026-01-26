@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ModulationMatrixDashboardViewFactory.h"
 
+#include "AudioModulationDataTypes.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "AudioModulationInsightsStyle.h"
@@ -104,7 +105,7 @@ namespace AudioModulationInsights
 					LOCTEXT("ModulationMatrix_SourceIdColumnDisplayName", "Source Id"),
 					[](const IDashboardDataViewEntry& InData)
 					{
-						const FSourceId SourceId = CastEntry(InData).SourceId;
+						const FModulatorId SourceId = CastEntry(InData).SourceId;
 						return SourceId != INDEX_NONE ? FText::AsNumber(SourceId) : FText::GetEmpty();
 					},
 					nullptr	/* GetIconName */,
