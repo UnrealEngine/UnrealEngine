@@ -20,7 +20,15 @@ struct FMeshDeformerInstanceSet;
 struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 {
 	ENGINE_API static FSkeletalMeshObject* CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc);
-	ENGINE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, int32 MinLODIndex);
+	ENGINE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin);
+
+	UE_DEPRECATED(5.8, "MeshDesc now has MinLODLevel and InClampedLODIndex is unused")
+	static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, int32 InClampedLODIndex)
+	{
+		FSkinnedMeshSceneProxyDesc CopyDesc = Desc;
+		CopyDesc.MinLODLevel = InClampedLODIndex;
+		return CreateSceneProxy(CopyDesc, bHideSkin);
+	}
 
 	FSkinnedMeshSceneProxyDesc() = default;
 	ENGINE_API FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component);
@@ -43,6 +51,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	FVector GetComponentScale() const { return ComponentScale; }
 	int32 GetPredictedLODLevel() const { return PredictedLODLevel; }
+	int32 GetMinLODLevel() const { return MinLODLevel; }
 	float GetMaxDistanceFactor() const { return MaxDistanceFactor; }
 
 	void SetLODInfo(TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) { LODInfo = InLODInfo; }
@@ -73,6 +82,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	TArrayView<const TObjectPtr<UMaterialInterface>> OverrideMaterials;
 	TArrayView<const ESkinCacheUsage> SkinCacheUsage{};
 	int32 PredictedLODLevel = 0;
+	int32 MinLODLevel = 0;
 	float MaxDistanceFactor = 1.0f;
 
 	/* SkeletalMesh Archetype Data Begin */

@@ -29,8 +29,9 @@ public:
 	 * @param	Component - skeletal mesh primitive being added
 	 */
 	ENGINE_API FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Component, FSkeletalMeshRenderData* InSkelMeshRenderData);
-	UE_DEPRECATED(5.7, "Pass InClampedLODIndex to FSkeletalMeshSceneProxy constructor.")
 	ENGINE_API FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData);
+
+	UE_DEPRECATED(5.8, "MeshDesc now has MinLODLevel and InClampedLODIndex is unused")
 	ENGINE_API FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, int32 InClampedLODIndex);
 
 	ENGINE_API virtual ~FSkeletalMeshSceneProxy();
@@ -157,7 +158,7 @@ protected:
 	USkinnedAsset* SkinnedAsset;
 	TUniquePtr<FSkinningSceneExtensionProxy> SceneExtensionProxy;
 	FSkeletalMeshRenderData* RenderData;
-	int32 ClampedLODIndex;
+	int32 MinLODLevel;
 	uint8 NumLODs = 1u;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

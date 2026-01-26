@@ -120,6 +120,7 @@ void FFastGeoSkinnedMeshComponentBase::InitializeSceneProxyDescDynamicProperties
 	SceneProxyDesc.SkinCacheUsage = SkinCacheUsage;
 	SceneProxyDesc.MaterialRelevance = GetMaterialRelevance(GetScene()->GetShaderPlatform());
 	SceneProxyDesc.MeshObject = MeshObject;
+	SceneProxyDesc.MinLODLevel = FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
 }
 
 FPrimitiveSceneProxy* FFastGeoSkinnedMeshComponentBase::CreateSceneProxy(ESceneProxyCreationError* OutError)
@@ -274,8 +275,7 @@ FFastGeoSkinnedMeshComponent::FFastGeoSkinnedMeshComponent(int32 InComponentInde
 
 FPrimitiveSceneProxy* FFastGeoSkinnedMeshComponent::AllocateSceneProxy()
 {
-	int32 MinLODIndex = FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
-	return FSkinnedMeshSceneProxyDesc::CreateSceneProxy(SceneProxyDesc, bHideSkin, MinLODIndex);
+	return FSkinnedMeshSceneProxyDesc::CreateSceneProxy(SceneProxyDesc, bHideSkin);
 }
 
 void FFastGeoSkinnedMeshComponent::ApplyWorldTransform(const FTransform& InTransform)

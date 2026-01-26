@@ -517,7 +517,7 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 
 	GetOrCreateInstanceDataSceneProxy();
 
-	Result = FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(FInstancedSkinnedMeshSceneProxyDesc(this), bHideSkin, ShouldNaniteSkin(), IsEnabled(), ComputeMinLOD());
+	Result = FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(FInstancedSkinnedMeshSceneProxyDesc(this), bHideSkin, ShouldNaniteSkin(), IsEnabled());
 
 	// Unclear exactly how this is supposed to work with a non-instanced proxy - will be interesting...
 	// If GPU-only flag set, instance data is entirely GPU driven, don't upload from CPU.

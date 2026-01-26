@@ -19,6 +19,7 @@ FSkeletalMeshObjectStatic::FSkeletalMeshObjectStatic(const USkinnedMeshComponent
 
 FSkeletalMeshObjectStatic::FSkeletalMeshObjectStatic(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 	: FSkeletalMeshObject(InMeshDesc, InSkelMeshRenderData, InFeatureLevel)
+	, MinLODLevel(InMeshDesc.MinLODLevel)
 {
 	// create LODs to match the base mesh
 	for (int32 LODIndex = 0; LODIndex < InSkelMeshRenderData->LODRenderData.Num(); LODIndex++)
@@ -91,8 +92,7 @@ TConstArrayView<FMatrix44f> FSkeletalMeshObjectStatic::GetReferenceToLocalMatric
 
 int32 FSkeletalMeshObjectStatic::GetLOD() const
 {
-	// WorkingMinDesiredLODLevel can be a LOD that's not loaded, so need to clamp it to the first loaded LOD
-	return FMath::Max<int32>(WorkingMinDesiredLODLevel, SkeletalMeshRenderData->CurrentFirstLODIdx);
+	return FMath::Max<int32>(WorkingMinDesiredLODLevel, MinLODLevel);
 }
 
 void FSkeletalMeshObjectStatic::FSkeletalMeshObjectLOD::InitResources(const FSkelMeshComponentLODInfo* CompLODInfo)

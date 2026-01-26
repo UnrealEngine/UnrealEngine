@@ -1272,12 +1272,9 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 			//	without animated, causing random skinning issues
 			// This can happen if your MinLOD is not valid anymore after loading
 			// which causes meshes to be invisible
-			UseLOD = GetPredictedLODLevel();
-			{
-				int32 MinLodIndex = ComputeMinLOD();
-				int32 MaxLODIndex = MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num() - 1;
-				UseLOD = FMath::Clamp(UseLOD, MinLodIndex, MaxLODIndex);
-			}
+			const int32 MinLodIndex = ComputeMinLOD();
+			const int32 MaxLODIndex = MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num() - 1;
+			UseLOD = FMath::Clamp(GetPredictedLODLevel(), MinLodIndex, MaxLODIndex);
 
 			// Clamp to loaded streaming data if available
 			if ((GetSkinnedAsset()->IsStreamable() || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh)) && MeshObject)
@@ -1417,7 +1414,10 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MeshObjectUpdate);
 
-		int32 UseLOD = GetPredictedLODLevel();
+		const int32 MinLodIndex = ComputeMinLOD();
+		const int32 MaxLODIndex = MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num() - 1;
+		int32 UseLOD = FMath::Clamp(GetPredictedLODLevel(), MinLodIndex, MaxLODIndex);
+
 		// Clamp to loaded streaming data if available
 		if ((GetSkinnedAsset()->IsStreamable() || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh)) && MeshObject)
 		{
@@ -4386,12 +4386,14 @@ int32 USkinnedMeshComponent::GetNumLODs() const
 void USkinnedMeshComponent::SetMinLOD(int32 InNewMinLOD)
 {
 	MinLodModel = GetValidMinLOD(InNewMinLOD);
+	MarkRenderStateDirty();
 }
 
 void USkinnedMeshComponent::OverrideMinLOD(int32 InNewMinLOD)
 {
 	MinLodModel = GetValidMinLOD(InNewMinLOD);
 	bOverrideMinLod = true;
+	MarkRenderStateDirty();
 }
 
 int32 USkinnedMeshComponent::ComputeMinLOD() const

@@ -166,7 +166,7 @@ void FSkinnedMeshStateStreamImpl::Render_OnCreate(const FSkinnedMeshStaticState&
 	//Desc.TextureStreamingTransformScale = Transform.GetMaximumAxisScale();
 	#endif
 
-	FPrimitiveSceneProxy* SceneProxy = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, false, 0);
+	FPrimitiveSceneProxy* SceneProxy = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, false);
 	Object.PrimitiveSceneData.SceneProxy = SceneProxy;
 
 	SceneProxy->SetPrimitiveColor(FLinearColor::White);

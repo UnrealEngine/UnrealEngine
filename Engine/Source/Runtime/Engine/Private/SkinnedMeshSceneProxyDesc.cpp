@@ -57,6 +57,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	CapsuleIndirectShadowMinVisibility = InComponent->CapsuleIndirectShadowMinVisibility;
 	OverlayMaterialMaxDrawDistance = InComponent->GetOverlayMaterialMaxDrawDistance();
 	PredictedLODLevel = InComponent->GetPredictedLODLevel();
+	MinLODLevel = InComponent->ComputeMinLOD();
 	MaxDistanceFactor = InComponent->MaxDistanceFactor;
 	ComponentScale = InComponent->GetComponentScale();
 	LODInfo = InComponent->LODInfo;
@@ -271,7 +272,7 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 	return nullptr;
 }
 
-FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, int32 MinLODIndex)
+FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 	ERHIFeatureLevel::Type SceneFeatureLevel = Desc.FeatureLevel;
@@ -287,7 +288,7 @@ FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinne
 		MeshObject)
 	{
 		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
+		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(Desc.MinLODLevel);
 		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
 		if (MaxBonesPerChunk <= MaxSupportedNumBones)
 		{
@@ -298,8 +299,7 @@ FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinne
 			}
 			else
 			{
-				// TODO: MinLODIndex could work for InClampedLODIndex if it's the true minimum. Otherwise we could pass another parameter. Using 0 for now to ensure meshes render.
-				Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData, 0);
+				Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData);
 			}
 		}
 	}

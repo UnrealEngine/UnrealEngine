@@ -60,7 +60,7 @@ FNaniteInstancedSkinnedMeshSceneProxy::FNaniteInstancedSkinnedMeshSceneProxy(con
 }
 
 FInstancedSkinnedMeshSceneProxy::FInstancedSkinnedMeshSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData)
-	: Super(InMeshDesc, InRenderData, 0)
+	: Super(InMeshDesc, InRenderData)
 	, Data(InMeshDesc)
 {
 #if WITH_EDITOR
