@@ -190,6 +190,31 @@ int32 FPCGKernelAttributeTable::AddAttribute(FPCGAttributeIdentifier InIdentifie
 	return AddAttribute(FPCGKernelAttributeKey(InIdentifier, InType));
 }
 
+int32 FPCGKernelAttributeTable::AddAttributeAssumeUnique(const FPCGKernelAttributeKey& Key)
+{
+	if (AttributeTable.Num() < PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS)
+	{
+		return AttributeTable.Add(Key);
+	}
+	else
+	{
+		return INDEX_NONE;
+	}
+}
+
+FPCGKernelAttributeTable::FAttributeKeyToIndexMap FPCGKernelAttributeTable::GetAttributeKeyToIndex() const
+{
+	FAttributeKeyToIndexMap AttributeToIndex;
+	AttributeToIndex.Reserve(AttributeTable.Num());
+
+	for (int Index = 0; Index < AttributeTable.Num(); ++Index)
+	{
+		AttributeToIndex.Add(AttributeTable[Index], Index);
+	}
+
+	return AttributeToIndex;
+}
+
 #if PCG_KERNEL_LOGGING_ENABLED
 void FPCGKernelAttributeTable::DebugLog() const
 {
@@ -503,7 +528,7 @@ FPCGDataDesc FPCGDataDesc::CombineElementCount(const FPCGDataDesc& A, const FPCG
 bool FPCGDataDesc::IsAttributeAllocated(int32 InAttributeId) const
 {
 	// @todo_pcg: Only point properties are supported for single value ranges. All other attributes are fully allocated.
-	if (Type == EPCGDataType::Point && InAttributeId < PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
+	if (Type == FPCGDataTypeInfoPoint::AsId() && InAttributeId < PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
 	{
 		switch (InAttributeId)
 		{
@@ -543,7 +568,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataDesc::InitializeAttributeDescs);
 
-	if (Type == EPCGDataType::Point)
+	if (Type == FPCGDataTypeInfoPoint::AsId())
 	{
 		AttributeDescs.Append(PCGDataDescriptionConstants::PointPropertyDescs, PCGDataCollectionPackingConstants::NUM_POINT_PROPERTIES);
 

@@ -403,6 +403,15 @@ const FPCGDataCollection& UPCGDataBinding::GetOutputDataCollection() const
 
 void UPCGDataBinding::AddInputDataAttributesToTable()
 {
+	if (InputDataCollection.TaggedData.IsEmpty())
+	{
+		return;
+	}
+
+	AttributeTable.Reserve(16); // Heuristic guess at a reasonable upper bound for many cases.
+
+	FPCGKernelAttributeTable::FAttributeKeyToIndexMap AttributeToGraphAttributeIndex = AttributeTable.GetAttributeKeyToIndex();
+
 	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)
 	{
 		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
@@ -422,7 +431,22 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 						continue;
 					}
 
-					const int32 GraphAttributeIndex = AttributeTable.AddAttribute(SourceAttrDesc.GetAttributeKey().GetIdentifier(), SourceAttrDesc.GetAttributeKey().GetType());
+					int32 GraphAttributeIndex = INDEX_NONE;
+					if (int32* FoundGraphAttributeIndex = AttributeToGraphAttributeIndex.Find(SourceAttrDesc.GetAttributeKey()))
+					{
+						GraphAttributeIndex = *FoundGraphAttributeIndex;
+					}
+					else
+					{
+						GraphAttributeIndex = AttributeTable.AddAttributeAssumeUnique(SourceAttrDesc.GetAttributeKey());
+						AttributeToGraphAttributeIndex.Add(SourceAttrDesc.GetAttributeKey(), GraphAttributeIndex);
+					}
+
+					if (GraphAttributeIndex == INDEX_NONE)
+					{
+						UE_LOG(LogPCG, Error, TEXT("Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
+						break;
+					}
 
 					if (GraphAttributeIndex != SourceAttributeTableIndex)
 					{
@@ -457,17 +481,29 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 				{
 					AttributeIdentifier.MetadataDomain = PCGMetadataDomainID::Default;
 				}
-					
-				const EPCGKernelAttributeType AttributeType = PCGDataDescriptionHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
 
-				if (AttributeTable.AddAttribute(AttributeIdentifier, AttributeType) == INDEX_NONE)
+				const EPCGKernelAttributeType AttributeType = PCGDataDescriptionHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
+				const FPCGKernelAttributeKey Key(AttributeIdentifier, AttributeType);
+
+				if (!AttributeToGraphAttributeIndex.Contains(Key))
 				{
-					UE_LOG(LogPCG, Error, TEXT("Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
-					break;
+					const int32 GraphAttributeIndex = AttributeTable.AddAttributeAssumeUnique(Key);
+
+					if (GraphAttributeIndex != INDEX_NONE)
+					{
+						AttributeToGraphAttributeIndex.Add(Key, GraphAttributeIndex);
+					}
+					else
+					{
+						UE_LOG(LogPCG, Error, TEXT("Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
+						break;
+					}
 				}
 			}
 		}
 	}
+
+	AttributeTable.Shrink();
 
 	ensure(AttributeTable.Num() <= PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 }

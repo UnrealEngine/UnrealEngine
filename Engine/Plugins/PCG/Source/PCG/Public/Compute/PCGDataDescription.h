@@ -92,9 +92,20 @@ struct FPCGKernelAttributeTable
 	int32 AddAttribute(const FPCGKernelAttributeKey& Key);
 	int32 AddAttribute(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType);
 
+	/** Caller must not insert the same key twice. */
+	int32 AddAttributeAssumeUnique(const FPCGKernelAttributeKey& Key);
+
 	int32 Num() const { return AttributeTable.Num(); }
 
 	void Empty() { AttributeTable.Empty(); }
+
+	void Reserve(int32 InCapacity) { AttributeTable.Reserve(InCapacity); }
+	void Shrink() { AttributeTable.Shrink(); }
+
+	using FAttributeKeyToIndexMap = TMap<FPCGKernelAttributeKey, int32, TInlineSetAllocator<32>>;
+
+	/** Export a map of keys to attribute indices. */
+	FAttributeKeyToIndexMap GetAttributeKeyToIndex() const;
 
 #if PCG_KERNEL_LOGGING_ENABLED
 	void DebugLog() const;
