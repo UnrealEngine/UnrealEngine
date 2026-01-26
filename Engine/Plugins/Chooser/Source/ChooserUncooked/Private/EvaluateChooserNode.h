@@ -21,6 +21,13 @@ enum class EEvaluateChooserMode
 	AllResults
 };
 
+UENUM()
+enum class EEvaluateChooserStructOutputMode
+{
+	Default,
+	SingleOutputStruct,
+};
+
 /////////////////////////////////////////////////////
 // UK2Node_EvaluateChooser
 // old implementation of this node for backwards compatibility - not currently accessible to create new instances in content
@@ -103,6 +110,7 @@ class UK2Node_EvaluateChooser2 : public UK2Node
 	virtual void PinTypeChanged(UEdGraphPin* Pin) override;
 	virtual FText GetTooltipText() const override;
 	virtual FText GetPinDisplayName(const UEdGraphPin* Pin) const override;
+	virtual void PostPlacedNewNode() override;
 	//~ End UEdGraphNode Interface.
 
 	//~ Begin UK2Node Interface.
@@ -130,13 +138,18 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Chooser")
 	TObjectPtr<UChooserTable> Chooser;
 
-	UPROPERTY(EditAnywhere, Category = "Chooser", Meta = (EditConditionHides, EditCondition="bShowModeSetting"))
+	UPROPERTY(EditAnywhere, Category = "Chooser", Meta = (HideEditConditionToggle, EditCondition="bShowModeSetting"))
 	EEvaluateChooserMode Mode;
 
-	UPROPERTY(EditAnywhere, Category = "Chooser", Meta = (EditConditionHides, EditCondition="bShowModeSetting"))
+	// This property exist for backwards compatibility with old content (where only single output struct was supported).
+	// New content should use "Default" setting to stay in sync with the regular output mode.
+	UPROPERTY(EditAnywhere, Category = "Chooser", Meta = (HideEditConditionToggle, EditCondition="bShowModeSetting"))
+	EEvaluateChooserStructOutputMode StructOutputMode = EEvaluateChooserStructOutputMode::SingleOutputStruct;
+
+	UPROPERTY(EditAnywhere, Category = "Chooser", Meta = (HideEditConditionToggle, EditCondition="bShowModeSetting"))
 	bool bReturnSoftObjectReference = false;
 
-	UPROPERTY(Transient)
+	UPROPERTY()
 	bool bShowModeSetting = false;
 
 	/** Tooltip text for this node. */

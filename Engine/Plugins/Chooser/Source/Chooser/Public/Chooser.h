@@ -58,9 +58,11 @@ public:
 	
 	CHOOSER_API virtual void PostEditUndo() override;
 	CHOOSER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
 	
-	void SetDebugSelectedRow(int32 Index) const { DebugSelectedRow = Index; }
-	int32 GetDebugSelectedRow() const { return DebugSelectedRow; }
+	void SetDebugSelectedRow(int32 Index) const { DebugSelectedRows = { Index }; }
+	void SetDebugSelectedRows(const TArray<int32>& Indices) const { DebugSelectedRows = Indices; }
+	const TArray<int32>& GetDebugSelectedRows() const { return DebugSelectedRows; }
 	bool HasDebugTarget() const { return !DebugTargetName.IsEmpty(); }
 	
 	void SetDebugTarget(FString Name) { DebugTargetName = Name; }
@@ -112,8 +114,8 @@ private:
 	mutable TWeakObjectPtr<const UObject> DebugTarget;
 	FString DebugTargetName;
 	
-	// Row which was selected last time this chooser was evaluated on DebugTarget
-	mutable int32 DebugSelectedRow = -1;
+	// Rows which were selected last time this chooser was evaluated on DebugTarget
+	mutable TArray<int32> DebugSelectedRows;
 
 	TArray<TWeakObjectPtr<UStruct>> CompileDependencies;
 #endif

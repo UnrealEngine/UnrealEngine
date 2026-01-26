@@ -15,6 +15,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Chooser.h"
 
 #include "SChooserCreateRowButton.h"
 
@@ -297,7 +298,7 @@ namespace UE::ChooserEditor
 						SNew(SImage)
 						.Visibility_Lambda([this]()
 						{
-							return Chooser->GetDebugTestValuesValid() && RowIndex->RowIndex == Chooser->GetDebugSelectedRow() ? EVisibility::HitTestInvisible : EVisibility::Hidden;
+							return Chooser->GetDebugTestValuesValid() && Chooser->GetDebugSelectedRows().Contains(RowIndex->RowIndex) ? EVisibility::HitTestInvisible : EVisibility::Hidden;
 						})
 						.Image(FAppStyle::Get().GetBrush("Icons.ArrowRight"))
 					]
@@ -432,11 +433,24 @@ namespace UE::ChooserEditor
 			if (Chooser->ResultType == EObjectChooserResultType::ObjectResult)
 			{
 				bDropSupported = true;
+				FAssetReferenceFilterContext AssetReferenceFilterContext;
+				UObject* Object = static_cast<UObject*>(Chooser);
+				AssetReferenceFilterContext.AddReferencingAssets(TArrayView(&Object, 1));
+				TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;	
 			
 				UChooserTable* ContextOwner = Chooser->GetRootChooser();
-				if (ContextOwner->OutputObjectType) // if OutputObjectType is null, then any kind of object is supported, don't need to check all of them
+				for (const FAssetData& Asset : ContentDragDropOp->GetAssets())
 				{
-					for (const FAssetData& Asset : ContentDragDropOp->GetAssets())
+					if (AssetReferenceFilter.IsValid())
+					{
+						if (!AssetReferenceFilter->PassesFilter(Asset))
+						{
+							bDropSupported = false;
+							break;
+						}
+					}
+					
+					if (ContextOwner->OutputObjectType) // if OutputObjectType is null, then any kind of object is supported, don't need to check all of them
 					{
 						const UClass* AssetClass = Asset.GetClass();
 
