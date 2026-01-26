@@ -51,6 +51,8 @@ public:
 	void Initialize(IPlayerSessionServices* PlayerSessionServices);
 
 	virtual ~FPlaylistReaderDASH();
+	EMediaFormatType GetMediaFormatType() const override
+	{ return EMediaFormatType::DASH; }
 	void Close() override;
 	void HandleOnce() override;
 	const FString& GetPlaylistType() const override

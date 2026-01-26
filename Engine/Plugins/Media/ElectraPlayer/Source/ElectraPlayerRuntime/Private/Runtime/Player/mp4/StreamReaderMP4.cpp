@@ -179,6 +179,11 @@ UEMediaError FStreamReaderMP4::Create(IPlayerSessionServices* InPlayerSessionSer
 	return UEMEDIA_ERROR_OK;
 }
 
+bool FStreamReaderMP4::LoadsMultiplexedTracksSequentially()
+{
+	return true;
+}
+
 void FStreamReaderMP4::Close()
 {
 	if (bIsStarted)

@@ -119,6 +119,11 @@ UEMediaError FStreamReaderMPEGAudio::Create(IPlayerSessionServices* InPlayerSess
 	return UEMEDIA_ERROR_OK;
 }
 
+bool FStreamReaderMPEGAudio::LoadsMultiplexedTracksSequentially()
+{
+	return false;
+}
+
 void FStreamReaderMPEGAudio::Close()
 {
 	if (bIsStarted)

@@ -67,6 +67,27 @@ FErrorDetail FManifestMKVInternal::Build(TSharedPtrTS<IParserMKV> MKVParser, con
 }
 
 
+EMediaFormatType FManifestMKVInternal::GetMediaFormatType() const
+{
+	return EMediaFormatType::MKV;
+}
+
+bool FManifestMKVInternal::ReloadsPlaylistPeriodically() const
+{
+	return false;
+}
+
+bool FManifestMKVInternal::SupportsMultipleTracksPerKind() const
+{
+	return true;
+}
+
+bool FManifestMKVInternal::OrderOfTracksCanChangeDynamically() const
+{
+	return false;
+}
+
+
 //-----------------------------------------------------------------------------
 /**
  * Returns the type of presentation.

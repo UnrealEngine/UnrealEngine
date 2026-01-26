@@ -18,6 +18,10 @@ public:
 	void UpdateInternalManifest(TSharedPtrTS<FManifestDASHInternal> UpdatedManifest);
 
 	virtual ~FManifestDASH();
+	EMediaFormatType GetMediaFormatType() const override;
+	bool ReloadsPlaylistPeriodically() const override;
+	bool SupportsMultipleTracksPerKind() const override;
+	bool OrderOfTracksCanChangeDynamically() const override;
 	EType GetPresentationType() const override;
 	EReplayEventType GetReplayType() const override;
 	TSharedPtrTS<const FLowLatencyDescriptor> GetLowLatencyDescriptor() const override;

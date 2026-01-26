@@ -107,6 +107,7 @@ public:
 	FStreamReaderMKV() = default;
 	virtual ~FStreamReaderMKV();
 	UEMediaError Create(IPlayerSessionServices* PlayerSessionService, const CreateParam &createParam) override;
+	bool LoadsMultiplexedTracksSequentially() override;
 	void Close() override;
 	EAddResult AddRequest(uint32 CurrentPlaybackSequenceID, TSharedPtrTS<IStreamSegment> Request) override;
 	void CancelRequest(EStreamType StreamType, bool bSilent) override;

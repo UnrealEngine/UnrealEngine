@@ -43,6 +43,9 @@ namespace Electra
 		//! Creates the instance internally based on the creation parameters.
 		virtual UEMediaError Create(IPlayerSessionServices* PlayerSessionService, const CreateParam& createParam) = 0;
 
+		//! Returns true if data from all multiplexed tracks is read at the same time in a single sequential read.
+		virtual bool LoadsMultiplexedTracksSequentially() = 0;
+
 		//! Cancels all pending requests and stops processing. The instance can no longer be used after that!
 		virtual void Close() = 0;
 

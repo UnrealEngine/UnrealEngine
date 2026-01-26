@@ -325,17 +325,18 @@ public:
 	FStreamSegmentReaderCommon();
 	virtual ~FStreamSegmentReaderCommon();
 
-	virtual UEMediaError Create(IPlayerSessionServices* PlayerSessionService, const CreateParam& InCreateParam) override;
-	virtual void Close() override;
+	UEMediaError Create(IPlayerSessionServices* PlayerSessionService, const CreateParam& InCreateParam) override;
+	bool LoadsMultiplexedTracksSequentially() override;
+	void Close() override;
 
 	//! Adds a request to read from a stream
-	virtual EAddResult AddRequest(uint32 CurrentPlaybackSequenceID, TSharedPtrTS<IStreamSegment> Request) override;
+	EAddResult AddRequest(uint32 CurrentPlaybackSequenceID, TSharedPtrTS<IStreamSegment> Request) override;
 
 	//! Cancels any ongoing requests of the given stream type. Silent cancellation will not notify OnFragmentClose() or OnFragmentReachedEOS().
-	virtual void CancelRequest(EStreamType StreamType, bool bSilent) override;
+	void CancelRequest(EStreamType StreamType, bool bSilent) override;
 
 	//! Cancels all pending requests.
-	virtual void CancelRequests() override;
+	void CancelRequests() override;
 
 private:
 	ELECTRA_IMPL_DEFAULT_ERROR_METHODS(CommonSegmentReader);

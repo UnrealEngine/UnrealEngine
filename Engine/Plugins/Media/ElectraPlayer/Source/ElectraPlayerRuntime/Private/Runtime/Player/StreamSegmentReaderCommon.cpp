@@ -413,6 +413,11 @@ UEMediaError FStreamSegmentReaderCommon::Create(IPlayerSessionServices* InPlayer
 	return UEMEDIA_ERROR_OK;
 }
 
+bool FStreamSegmentReaderCommon::LoadsMultiplexedTracksSequentially()
+{
+	return false;
+}
+
 void FStreamSegmentReaderCommon::Close()
 {
 	if (bIsStarted)

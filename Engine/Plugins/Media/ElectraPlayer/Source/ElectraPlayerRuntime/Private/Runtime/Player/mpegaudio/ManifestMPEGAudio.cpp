@@ -100,6 +100,28 @@ void FManifestMPEGAudioInternal::LogMessage(IInfoLog::ELevel Level, const FStrin
 }
 
 
+
+EMediaFormatType FManifestMPEGAudioInternal::GetMediaFormatType() const
+{
+	return EMediaFormatType::MPEGAudio;
+}
+
+bool FManifestMPEGAudioInternal::ReloadsPlaylistPeriodically() const
+{
+	return false;
+}
+
+bool FManifestMPEGAudioInternal::SupportsMultipleTracksPerKind() const
+{
+	return false;
+}
+
+bool FManifestMPEGAudioInternal::OrderOfTracksCanChangeDynamically() const
+{
+	return false;
+}
+
+
 //-----------------------------------------------------------------------------
 /**
  * Returns the type of presentation.

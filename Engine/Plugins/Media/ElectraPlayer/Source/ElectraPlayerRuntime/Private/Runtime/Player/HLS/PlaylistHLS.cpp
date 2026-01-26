@@ -2380,6 +2380,27 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::UpdateRunningMetaData(const FStrin
 }
 
 
+EMediaFormatType FActiveHLSPlaylist::GetMediaFormatType() const
+{
+	return EMediaFormatType::HLS;
+}
+
+bool FActiveHLSPlaylist::ReloadsPlaylistPeriodically() const
+{
+	// This is true even for VoD since each variant has its own playlist that gets loaded just in time.
+	return true;
+}
+
+bool FActiveHLSPlaylist::SupportsMultipleTracksPerKind() const
+{
+	return true;
+}
+
+bool FActiveHLSPlaylist::OrderOfTracksCanChangeDynamically() const
+{
+	return false;
+}
+
 
 IManifest::EType FActiveHLSPlaylist::GetPresentationType() const
 {

@@ -271,6 +271,16 @@ namespace Electra
 		//-------------------------------------------------------------------------
 		// Presentation related functions
 		//
+
+		//! Returns the media format of this presentation.
+		virtual EMediaFormatType GetMediaFormatType() const = 0;
+		//! Returns true if the media playlist will be updated periodically, false if not.
+		virtual bool ReloadsPlaylistPeriodically() const = 0;
+		//! Returns true if there could be more than one track per kind to switch between.
+		virtual bool SupportsMultipleTracksPerKind() const = 0;
+		//! Returns true if during playback the order of tracks can change (like in DASH period transitions).
+		virtual bool OrderOfTracksCanChangeDynamically() const = 0;
+
 		//! Returns the type of this presentation, either on-demand or live.
 		virtual EType GetPresentationType() const = 0;
 

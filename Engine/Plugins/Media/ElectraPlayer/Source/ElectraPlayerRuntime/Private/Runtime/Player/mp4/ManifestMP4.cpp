@@ -88,6 +88,27 @@ void FManifestMP4Internal::LogMessage(IInfoLog::ELevel Level, const FString& Mes
 }
 
 
+
+EMediaFormatType FManifestMP4Internal::GetMediaFormatType() const
+{
+	return EMediaFormatType::ISOBMFF;
+}
+
+bool FManifestMP4Internal::ReloadsPlaylistPeriodically() const
+{
+	return false;
+}
+
+bool FManifestMP4Internal::SupportsMultipleTracksPerKind() const
+{
+	return true;
+}
+
+bool FManifestMP4Internal::OrderOfTracksCanChangeDynamically() const
+{
+	return false;
+}
+
 //-----------------------------------------------------------------------------
 /**
  * Returns the type of presentation.

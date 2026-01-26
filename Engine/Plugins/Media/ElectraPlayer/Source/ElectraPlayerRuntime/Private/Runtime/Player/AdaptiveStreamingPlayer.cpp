@@ -60,7 +60,6 @@ FAdaptiveStreamingPlayer::FAdaptiveStreamingPlayer(const IAdaptiveStreamingPlaye
 
 	ExternalPlayerGUID = InCreateParameters.ExternalPlayerGUID;
 	UseSharedWorkerThreads = InCreateParameters.WorkerThreads;
-	ManifestType = EMediaFormatType::Unknown;
 	CurrentState = EPlayerState::eState_Idle;
 	PipelineState = EPipelineState::ePipeline_Stopped;
 	DecoderState = EDecoderState::eDecoder_Paused;
@@ -1910,7 +1909,7 @@ void FAdaptiveStreamingPlayer::HandleSeeking()
 void FAdaptiveStreamingPlayer::HandleMetadataChanges()
 {
 	// The timeline can change dynamically. Refresh it on occasion.
-	if (Manifest.IsValid() && (ManifestType == EMediaFormatType::DASH || ManifestType == EMediaFormatType::HLS))
+	if (Manifest.IsValid() && Manifest->ReloadsPlaylistPeriodically())
 	{
 		PlaybackState.SetSeekableRange(Manifest->GetSeekableTimeRange());
 		PlaybackState.SetTimelineRange(Manifest->GetTotalTimeRange());
@@ -2246,8 +2245,7 @@ bool FAdaptiveStreamingPlayer::HaveEnoughBufferedDataToStartPlayback()
 
 	// When we are dealing with a single multiplexed stream and one buffer is blocked then essentially all buffers
 	// must be considered blocked since demuxing cannot continue.
-	// FIXME: do this more elegant somehow
-	if (ManifestType == EMediaFormatType::ISOBMFF || ManifestType == EMediaFormatType::MKV)
+	if (StreamReaderHandler && StreamReaderHandler->LoadsMultiplexedTracksSequentially())
 	{
 		if (VideoBufferStats.StreamBuffer.bLastPushWasBlocked ||
 			AudioBufferStats.StreamBuffer.bLastPushWasBlocked ||
@@ -2795,7 +2793,7 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 						if (BufferSourceInfoVid.IsValid())
 						{
 							SelectedStreamAttributesVid.UpdateWith(BufferSourceInfoVid->Kind, BufferSourceInfoVid->LanguageTag, BufferSourceInfoVid->Codec, BufferSourceInfoVid->HardIndex);
-							if (ManifestType != EMediaFormatType::ISOBMFF && ManifestType != EMediaFormatType::MKV)
+							if (StreamReaderHandler && !StreamReaderHandler->LoadsMultiplexedTracksSequentially())
 							{
 								StreamSelectionAttributesVid.UpdateIfOverrideSet(BufferSourceInfoVid->Kind, BufferSourceInfoVid->LanguageTag, BufferSourceInfoVid->Codec);
 							}
@@ -2803,7 +2801,7 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 						if (BufferSourceInfoAud.IsValid())
 						{
 							SelectedStreamAttributesAud.UpdateWith(BufferSourceInfoAud->Kind, BufferSourceInfoAud->LanguageTag, BufferSourceInfoAud->Codec, BufferSourceInfoAud->HardIndex);
-							if (ManifestType != EMediaFormatType::ISOBMFF && ManifestType != EMediaFormatType::MKV)
+							if (StreamReaderHandler && !StreamReaderHandler->LoadsMultiplexedTracksSequentially())
 							{
 								StreamSelectionAttributesAud.UpdateIfOverrideSet(BufferSourceInfoAud->Kind, BufferSourceInfoAud->LanguageTag, BufferSourceInfoAud->Codec);
 							}
@@ -2811,7 +2809,7 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 						if (BufferSourceInfoTxt.IsValid())
 						{
 							SelectedStreamAttributesTxt.UpdateWith(BufferSourceInfoTxt->Kind, BufferSourceInfoTxt->LanguageTag, BufferSourceInfoTxt->Codec, BufferSourceInfoTxt->HardIndex);
-							if (ManifestType != EMediaFormatType::ISOBMFF && ManifestType != EMediaFormatType::MKV)
+							if (StreamReaderHandler && !StreamReaderHandler->LoadsMultiplexedTracksSequentially())
 							{
 								StreamSelectionAttributesTxt.UpdateIfOverrideSet(BufferSourceInfoTxt->Kind, BufferSourceInfoTxt->LanguageTag, BufferSourceInfoTxt->Codec);
 							}
@@ -2875,7 +2873,7 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 									Manifest->ClearDefaultStartTime();
 
 									// For DASH Live check if it would be better to start on the next segment.
-									if (ManifestType == EMediaFormatType::DASH &&
+									if (Manifest->GetMediaFormatType() == EMediaFormatType::DASH &&
 										Manifest->GetPresentationType() != IManifest::EType::OnDemand)
 									{
 										struct FSegTime { FTimeValue Start, Into, Duration; };
@@ -3000,9 +2998,9 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingFirstSegmentRequest(const FT
 			NewReceiveBuffers->AudBuffer = MakeSharedTS<FMultiTrackAccessUnitBuffer>(EStreamType::Audio);
 			NewReceiveBuffers->TxtBuffer = MakeSharedTS<FMultiTrackAccessUnitBuffer>(EStreamType::Subtitle);
 
-			if (ManifestType == EMediaFormatType::ISOBMFF || ManifestType == EMediaFormatType::MKV)
+			// Some formats have multiple tracks in a single stream that provide data all at the same time.
+			if (StreamReaderHandler && StreamReaderHandler->LoadsMultiplexedTracksSequentially())
 			{
-				// mp4 and mkv have multiple tracks in a single stream that provide data all at the same time.
 				NewReceiveBuffers->VidBuffer->SetParallelTrackMode();
 				NewReceiveBuffers->AudBuffer->SetParallelTrackMode();
 				NewReceiveBuffers->TxtBuffer->SetParallelTrackMode();
@@ -3424,7 +3422,7 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 								case EStreamType::Video:
 								{
 									SelectedStreamAttributesVid.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->LanguageTag, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
-									if (ManifestType == EMediaFormatType::DASH)
+									if (Manifest->OrderOfTracksCanChangeDynamically())
 									{
 										StreamSelectionAttributesVid.ClearOverrideIndex();
 									}
@@ -3433,7 +3431,7 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 								case EStreamType::Audio:
 								{
 									SelectedStreamAttributesAud.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->LanguageTag, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
-									if (ManifestType == EMediaFormatType::DASH)
+									if (Manifest->OrderOfTracksCanChangeDynamically())
 									{
 										StreamSelectionAttributesAud.ClearOverrideIndex();
 									}
@@ -3442,7 +3440,7 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 								case EStreamType::Subtitle:
 								{
 									SelectedStreamAttributesTxt.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->LanguageTag, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
-									if (ManifestType == EMediaFormatType::DASH)
+									if (Manifest->OrderOfTracksCanChangeDynamically())
 									{
 										StreamSelectionAttributesTxt.ClearOverrideIndex();
 									}
@@ -3707,85 +3705,88 @@ void FAdaptiveStreamingPlayer::InternalHandleSegmentTrackChanges(const FTimeValu
 	bool bChangeMade = false;
 	bool bForceStartover = false;
 
-	if (ManifestType == EMediaFormatType::ISOBMFF || ManifestType == EMediaFormatType::MKV)
+	if (Manifest.IsValid() && Manifest->SupportsMultipleTracksPerKind() && StreamReaderHandler)
 	{
-		auto HandleMultiplexedTrackSelection = [&bChangeMade, this](FStreamSelectionAttributes& OutSelectionAttributes, FInternalStreamSelectionAttributes& InOutSelectedAttributes, EStreamType InType,
-																TSharedPtrTS<FStreamSelectionAttributes>& InPendingSelection, TSharedPtrTS<IManifest::IPlayPeriod> InCurrentPeriod) -> void
+		if (StreamReaderHandler->LoadsMultiplexedTracksSequentially())
 		{
-			if (InPendingSelection.IsValid() && InCurrentPeriod.IsValid())
+			auto HandleMultiplexedTrackSelection = [&bChangeMade, this](FStreamSelectionAttributes& OutSelectionAttributes, FInternalStreamSelectionAttributes& InOutSelectedAttributes, EStreamType InType,
+																	TSharedPtrTS<FStreamSelectionAttributes>& InPendingSelection, TSharedPtrTS<IManifest::IPlayPeriod> InCurrentPeriod) -> void
 			{
-				IManifest::IPlayPeriod::ETrackChangeResult Result = InCurrentPeriod->ChangeTrackStreamPreference(InType, *InPendingSelection);
-				TSharedPtrTS<FBufferSourceInfo> BufferSourceInfo = InCurrentPeriod->GetSelectedStreamBufferSourceInfo(InType);
-				if (Result == IManifest::IPlayPeriod::ETrackChangeResult::Changed)
+				if (InPendingSelection.IsValid() && InCurrentPeriod.IsValid())
 				{
-					TSharedPtrTS<FMultiTrackAccessUnitBuffer> StreamRcvBuf = GetCurrentReceiveStreamBuffer(InType);
-					if (StreamRcvBuf.IsValid())
+					IManifest::IPlayPeriod::ETrackChangeResult Result = InCurrentPeriod->ChangeTrackStreamPreference(InType, *InPendingSelection);
+					TSharedPtrTS<FBufferSourceInfo> BufferSourceInfo = InCurrentPeriod->GetSelectedStreamBufferSourceInfo(InType);
+					if (Result == IManifest::IPlayPeriod::ETrackChangeResult::Changed)
 					{
-						StreamRcvBuf->SelectTrackWhenAvailable(CurrentPlaybackSequenceID[StreamTypeToArrayIndex(InType)], BufferSourceInfo);
+						TSharedPtrTS<FMultiTrackAccessUnitBuffer> StreamRcvBuf = GetCurrentReceiveStreamBuffer(InType);
+						if (StreamRcvBuf.IsValid())
+						{
+							StreamRcvBuf->SelectTrackWhenAvailable(CurrentPlaybackSequenceID[StreamTypeToArrayIndex(InType)], BufferSourceInfo);
+						}
+						OutSelectionAttributes = *InPendingSelection;
+						bChangeMade = true;
 					}
-					OutSelectionAttributes = *InPendingSelection;
-					bChangeMade = true;
+					InOutSelectedAttributes.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->LanguageTag, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
+					InOutSelectedAttributes.Select();
+					InPendingSelection.Reset();
 				}
-				InOutSelectedAttributes.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->LanguageTag, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
-				InOutSelectedAttributes.Select();
-				InPendingSelection.Reset();
-			}
-		};
+			};
 
-		HandleMultiplexedTrackSelection(StreamSelectionAttributesVid, SelectedStreamAttributesVid, EStreamType::Video, PendingTrackSelectionVid, CurrentPlayPeriodVideo);
-		HandleMultiplexedTrackSelection(StreamSelectionAttributesAud, SelectedStreamAttributesAud, EStreamType::Audio, PendingTrackSelectionAud, CurrentPlayPeriodAudio);
-		HandleMultiplexedTrackSelection(StreamSelectionAttributesTxt, SelectedStreamAttributesTxt, EStreamType::Subtitle, PendingTrackSelectionTxt, CurrentPlayPeriodText);
-	}
-	else if (ManifestType == EMediaFormatType::DASH || ManifestType == EMediaFormatType::HLS)
-	{
-		if (PendingStartRequest.IsValid() || PendingFirstSegmentRequest.IsValid())
-		{
-			return;
+			HandleMultiplexedTrackSelection(StreamSelectionAttributesVid, SelectedStreamAttributesVid, EStreamType::Video, PendingTrackSelectionVid, CurrentPlayPeriodVideo);
+			HandleMultiplexedTrackSelection(StreamSelectionAttributesAud, SelectedStreamAttributesAud, EStreamType::Audio, PendingTrackSelectionAud, CurrentPlayPeriodAudio);
+			HandleMultiplexedTrackSelection(StreamSelectionAttributesTxt, SelectedStreamAttributesTxt, EStreamType::Subtitle, PendingTrackSelectionTxt, CurrentPlayPeriodText);
 		}
-
-		auto HandleElementaryStreamTrackSelection = [&bChangeMade, &bForceStartover, this](FStreamSelectionAttributes& OutSelectionAttributes, FInternalStreamSelectionAttributes& InOutSelectedAttributes, EStreamType InType,
-															 TSharedPtrTS<FStreamSelectionAttributes>& InPendingSelection, TSharedPtrTS<IManifest::IPlayPeriod> InCurrentPeriod) -> void
+		else
 		{
-			if (InPendingSelection.IsValid() && InCurrentPeriod.IsValid())
+			if (PendingStartRequest.IsValid() || PendingFirstSegmentRequest.IsValid())
 			{
-				if (InOutSelectedAttributes.IsDeselected() || !InOutSelectedAttributes.IsCompatibleWith(*InPendingSelection))
-				{
-					IManifest::IPlayPeriod::ETrackChangeResult TrackChangeResult = InCurrentPeriod->ChangeTrackStreamPreference(InType, *InPendingSelection);
-					if (TrackChangeResult == IManifest::IPlayPeriod::ETrackChangeResult::NewPeriodNeeded)
-					{
-						// Make sure any finishing current requests will be ignored by increasing the sequence ID.
-						++CurrentPlaybackSequenceID[StreamTypeToArrayIndex(InType)];
-						// Cancel any ongoing segment download now.
-						CancelPendingMediaSegmentRequests(InType);
-
-						OutSelectionAttributes = *InPendingSelection;
-						InOutSelectedAttributes.Select();
-
-						FPendingSegmentRequest NextReq;
-						NextReq.bStartOver = true;
-						NextReq.StartoverPosition.Time = PlaybackState.GetPlayPosition();
-						SetPlaystartOptions(NextReq.StartoverPosition.Options);
-						NextReq.StreamType = InType;
-						NextPendingSegmentRequests->Enqueue(MoveTemp(NextReq));
-
-						bChangeMade = true;
-					}
-					else if (TrackChangeResult == IManifest::IPlayPeriod::ETrackChangeResult::StartOver)
-					{
-						OutSelectionAttributes = *InPendingSelection;
-						InOutSelectedAttributes.Select();
-						bChangeMade = true;
-						bForceStartover = true;
-					}
-				}
-				InOutSelectedAttributes.Select();
-				InPendingSelection.Reset();
+				return;
 			}
-		};
 
-		HandleElementaryStreamTrackSelection(StreamSelectionAttributesVid, SelectedStreamAttributesVid, EStreamType::Video, PendingTrackSelectionVid, CurrentPlayPeriodVideo);
-		HandleElementaryStreamTrackSelection(StreamSelectionAttributesAud, SelectedStreamAttributesAud, EStreamType::Audio, PendingTrackSelectionAud, CurrentPlayPeriodAudio);
-		HandleElementaryStreamTrackSelection(StreamSelectionAttributesTxt, SelectedStreamAttributesTxt, EStreamType::Subtitle, PendingTrackSelectionTxt, CurrentPlayPeriodText);
+			auto HandleElementaryStreamTrackSelection = [&bChangeMade, &bForceStartover, this](FStreamSelectionAttributes& OutSelectionAttributes, FInternalStreamSelectionAttributes& InOutSelectedAttributes, EStreamType InType,
+																 TSharedPtrTS<FStreamSelectionAttributes>& InPendingSelection, TSharedPtrTS<IManifest::IPlayPeriod> InCurrentPeriod) -> void
+			{
+				if (InPendingSelection.IsValid() && InCurrentPeriod.IsValid())
+				{
+					if (InOutSelectedAttributes.IsDeselected() || !InOutSelectedAttributes.IsCompatibleWith(*InPendingSelection))
+					{
+						IManifest::IPlayPeriod::ETrackChangeResult TrackChangeResult = InCurrentPeriod->ChangeTrackStreamPreference(InType, *InPendingSelection);
+						if (TrackChangeResult == IManifest::IPlayPeriod::ETrackChangeResult::NewPeriodNeeded)
+						{
+							// Make sure any finishing current requests will be ignored by increasing the sequence ID.
+							++CurrentPlaybackSequenceID[StreamTypeToArrayIndex(InType)];
+							// Cancel any ongoing segment download now.
+							CancelPendingMediaSegmentRequests(InType);
+
+							OutSelectionAttributes = *InPendingSelection;
+							InOutSelectedAttributes.Select();
+
+							FPendingSegmentRequest NextReq;
+							NextReq.bStartOver = true;
+							NextReq.StartoverPosition.Time = PlaybackState.GetPlayPosition();
+							SetPlaystartOptions(NextReq.StartoverPosition.Options);
+							NextReq.StreamType = InType;
+							NextPendingSegmentRequests->Enqueue(MoveTemp(NextReq));
+
+							bChangeMade = true;
+						}
+						else if (TrackChangeResult == IManifest::IPlayPeriod::ETrackChangeResult::StartOver)
+						{
+							OutSelectionAttributes = *InPendingSelection;
+							InOutSelectedAttributes.Select();
+							bChangeMade = true;
+							bForceStartover = true;
+						}
+					}
+					InOutSelectedAttributes.Select();
+					InPendingSelection.Reset();
+				}
+			};
+
+			HandleElementaryStreamTrackSelection(StreamSelectionAttributesVid, SelectedStreamAttributesVid, EStreamType::Video, PendingTrackSelectionVid, CurrentPlayPeriodVideo);
+			HandleElementaryStreamTrackSelection(StreamSelectionAttributesAud, SelectedStreamAttributesAud, EStreamType::Audio, PendingTrackSelectionAud, CurrentPlayPeriodAudio);
+			HandleElementaryStreamTrackSelection(StreamSelectionAttributesTxt, SelectedStreamAttributesTxt, EStreamType::Subtitle, PendingTrackSelectionTxt, CurrentPlayPeriodText);
+		}
 	}
 	else
 	{

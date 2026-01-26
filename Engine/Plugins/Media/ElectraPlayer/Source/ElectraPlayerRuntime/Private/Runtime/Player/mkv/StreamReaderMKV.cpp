@@ -155,6 +155,11 @@ UEMediaError FStreamReaderMKV::Create(IPlayerSessionServices* InPlayerSessionSer
 	return UEMEDIA_ERROR_OK;
 }
 
+bool FStreamReaderMKV::LoadsMultiplexedTracksSequentially()
+{
+	return true;
+}
+
 void FStreamReaderMKV::Close()
 {
 	if (bIsStarted)

@@ -40,8 +40,10 @@ public:
 
 	virtual ~FPlaylistReaderMP4();
 
-	virtual void Close() override;
-	virtual void HandleOnce() override;
+	EMediaFormatType GetMediaFormatType() const override
+	{ return EMediaFormatType::ISOBMFF; }
+	void Close() override;
+	void HandleOnce() override;
 
 	/**
 	 * Returns the type of playlist format.
@@ -49,7 +51,7 @@ public:
 	 *
 	 * @return "mp4" to indicate this is an mp4 file.
 	 */
-	virtual const FString& GetPlaylistType() const override
+	const FString& GetPlaylistType() const override
 	{
 		static FString Type("mp4");
 		return Type;
@@ -61,21 +63,21 @@ public:
 	 * @param URL URL of the playlist to load
 	 * @param InReplayEventParams URL fragments pertaining to replay event which have been removed from the source URL
 	 */
-	virtual void LoadAndParse(const FString& InURL, const Playlist::FReplayEventParams& InReplayEventParams) override;
+	void LoadAndParse(const FString& InURL, const Playlist::FReplayEventParams& InReplayEventParams) override;
 
 	/**
 	 * Returns the URL from which the playlist was loaded (or supposed to be loaded).
 	 *
 	 * @return The playlist URL
 	 */
-	virtual FString GetURL() const override;
+	FString GetURL() const override;
 
 	/**
 	 * Returns an interface to the manifest created from the loaded mp4 playlists.
 	 *
 	 * @return A shared manifest interface pointer.
 	 */
-	virtual TSharedPtrTS<IManifest> GetManifest() override;
+	TSharedPtrTS<IManifest> GetManifest() override;
 
 private:
 	// Methods from IGenericDataReader

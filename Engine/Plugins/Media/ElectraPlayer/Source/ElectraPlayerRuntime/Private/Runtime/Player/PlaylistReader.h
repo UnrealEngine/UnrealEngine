@@ -6,6 +6,7 @@
 #include "Player/PlayerSessionServices.h"
 #include "StreamTypes.h"
 #include "Player/Playlist.h"
+#include "Player/Manifest.h"
 #include "ParameterDictionary.h"
 #include "HTTP/HTTPManager.h"
 
@@ -20,6 +21,11 @@ namespace Electra
 	{
 	public:
 		virtual ~IPlaylistReader() = default;
+
+		/**
+		 * Returns the media format this reader handles.
+		 */
+		virtual EMediaFormatType GetMediaFormatType() const = 0;
 
 		/**
 		 * Must call Close() before dropping any TShared..<> of this to allow for any internally

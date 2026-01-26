@@ -338,6 +338,26 @@ void FManifestDASH::UpdateInternalManifest(TSharedPtrTS<FManifestDASHInternal> U
 	CurrentManifest = UpdatedManifest;
 }
 
+EMediaFormatType FManifestDASH::GetMediaFormatType() const
+{
+	return EMediaFormatType::DASH;
+}
+
+bool FManifestDASH::ReloadsPlaylistPeriodically() const
+{
+	return true;
+}
+
+bool FManifestDASH::SupportsMultipleTracksPerKind() const
+{
+	return true;
+}
+
+bool FManifestDASH::OrderOfTracksCanChangeDynamically() const
+{
+	return true;
+}
+
 IManifest::EType FManifestDASH::GetPresentationType() const
 {
 	TSharedPtrTS<FManifestDASHInternal> Manifest(CurrentManifest);
