@@ -241,7 +241,7 @@ namespace UnrealGameSync
 		public string ClientFileName => $"//{ClientName}{BranchPath}{ProjectPath}";
 		public string TelemetryProjectIdentifier => PerforceUtils.GetClientOrDepotDirectoryName(ProjectIdentifier);
 		public DirectoryReference EngineDir => DirectoryReference.Combine(LocalRootPath, "Engine");
-		public DirectoryReference? ProjectDir => ProjectPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase) ? LocalFileName.Directory : null;
+		public DirectoryReference? ProjectDir => ProjectPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)|| ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) ? LocalFileName.Directory : null;
 		public DirectoryReference DataFolder => GetDataFolder(LocalRootPath);
 		public DirectoryReference CacheFolder => GetCacheFolder(LocalRootPath);
 		public bool IsUEFNProject => ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase);  // whether it's a UEFN project
@@ -1096,81 +1096,82 @@ namespace UnrealGameSync
 
 						logger.LogInformation("");
 
-						// Get the last code change
-						int codeChangeNumber = Context.CodeChangeNumber ?? 0;
-						if (codeChangeNumber == 0)
-						{
-							using (TelemetryStopwatch findingLastCodeChangeStopwatch = new TelemetryStopwatch("Workspace_Sync_FindingLastCodeChange", project.TelemetryProjectIdentifier))
-							{
-								findingLastCodeChangeStopwatch.AddData(new
-								{
-									MachineName = System.Net.Dns.GetHostName(),
-									DomainName = Environment.UserDomainName,
-									ServerAndPort = perforce.Settings.ServerAndPort,
-									ClientName = perforce.Settings.ClientName,
-									UserName = perforce.Settings.UserName
-								});
-
-								logger.LogInformation("Finding last code change for CL {Number}...", Context.ChangeNumber);
-
-								// If we are syncing to a newer change than the last code change we found (and it is not the first sync in a workspace)
-								// go head and use the last code change we found as the minimum change in our query
-								int? minChangeNumber = null;
-								if ((Context.ChangeNumber >= state.CurrentCodeChangeNumber) && (state.CurrentCodeChangeNumber > 0))
-								{
-									minChangeNumber = state.CurrentCodeChangeNumber;
-								}
-
-								string[] codeRules = Utility.GetCodeFilter(Context.ProjectConfigFile);
-								string[] uefnRules = Utility.GetUEFNFilter(Context.ProjectConfigFile);
-								try
-								{
-									await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, minChangeNumber, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
-									{
-										if (details.ContainsCode)
-										{
-											codeChangeNumber = details.Number;
-											break;
-										}
-									}
-								}
-								catch (EpicGames.Perforce.PerforceException)
-								{
-									logger.LogInformation("Falling back to the slow way of finding last code change for CL {Number}...", Context.ChangeNumber);
-
-									await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, null, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
-									{
-										if (details.ContainsCode)
-										{
-											codeChangeNumber = details.Number;
-											break;
-										}
-									}
-								}
-
-								if (codeChangeNumber == 0)
-								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Could not find any code changes before CL {Context.ChangeNumber}.");
-								}
-
-								logger.LogInformation("Using code CL {Number}", codeChangeNumber);
-								times.Add(new Tuple<string, TimeSpan>("Sync Finding Last Code Change", findingLastCodeChangeStopwatch.Stop("Success")));
-							}
-						}
-
-						// Set the version change
-						if (Context.ProjectConfigFile.GetValue("Options.VersionToLastCodeChange", true))
-						{
-							versionChangeNumber = codeChangeNumber;
-						}
-						else
-						{
-							versionChangeNumber = Context.ChangeNumber;
-						}
-
 						// Update the version files only when a non uefn project is selected
-						if (!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
+						if (!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) 
+						  || project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) && Context.Options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent))
 						{
+							// Get the last code change
+							int codeChangeNumber = Context.CodeChangeNumber ?? 0;
+							if (codeChangeNumber == 0)
+							{
+								using (TelemetryStopwatch findingLastCodeChangeStopwatch = new TelemetryStopwatch("Workspace_Sync_FindingLastCodeChange", project.TelemetryProjectIdentifier))
+								{
+									findingLastCodeChangeStopwatch.AddData(new
+									{
+										MachineName = System.Net.Dns.GetHostName(),
+										DomainName = Environment.UserDomainName,
+										ServerAndPort = perforce.Settings.ServerAndPort,
+										ClientName = perforce.Settings.ClientName,
+										UserName = perforce.Settings.UserName
+									});
+
+									logger.LogInformation("Finding last code change for CL {Number}...", Context.ChangeNumber);
+
+									// If we are syncing to a newer change than the last code change we found (and it is not the first sync in a workspace)
+									// go head and use the last code change we found as the minimum change in our query
+									int? minChangeNumber = null;
+									if ((Context.ChangeNumber >= state.CurrentCodeChangeNumber) && (state.CurrentCodeChangeNumber > 0))
+									{
+										minChangeNumber = state.CurrentCodeChangeNumber;
+									}
+
+									string[] codeRules = Utility.GetCodeFilter(Context.ProjectConfigFile);
+									string[] uefnRules = Utility.GetUEFNFilter(Context.ProjectConfigFile);
+									try
+									{
+										await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, minChangeNumber, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
+										{
+											if (details.ContainsCode)
+											{
+												codeChangeNumber = details.Number;
+												break;
+											}
+										}
+									}
+									catch (EpicGames.Perforce.PerforceException)
+									{
+										logger.LogInformation("Falling back to the slow way of finding last code change for CL {Number}...", Context.ChangeNumber);
+
+										await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, null, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
+										{
+											if (details.ContainsCode)
+											{
+												codeChangeNumber = details.Number;
+												break;
+											}
+										}
+									}
+
+									if (codeChangeNumber == 0)
+									{
+										return (WorkspaceUpdateResult.FailedToSync, $"Could not find any code changes before CL {Context.ChangeNumber}.");
+									}
+
+									logger.LogInformation("Using code CL {Number}", codeChangeNumber);
+									times.Add(new Tuple<string, TimeSpan>("Sync Finding Last Code Change", findingLastCodeChangeStopwatch.Stop("Success")));
+								}
+							}
+
+							// Set the version change
+							if (Context.ProjectConfigFile.GetValue("Options.VersionToLastCodeChange", true))
+							{
+								versionChangeNumber = codeChangeNumber;
+							}
+							else
+							{
+								versionChangeNumber = Context.ChangeNumber;
+							}
+
 							if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioningV2", false))
 							{
 								bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
@@ -1253,7 +1254,8 @@ namespace UnrealGameSync
 						Context.ProjectConfigFile ??= await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, project.ProjectIdentifier, logger);
 
 						// Execute any project specific post-sync steps
-						string[]? postSyncSteps = Context.ProjectConfigFile.GetValues("Sync.Step", null);
+						string[]? postSyncSteps = Context.ProjectConfigFile.GetValues("Sync.Step", null, project.ProjectIdentifier);
+
 						if (postSyncSteps != null)
 						{
 							using (TelemetryStopwatch postSyncStopwatch = new TelemetryStopwatch("Workspace_Sync_PostSyncSteps", project.TelemetryProjectIdentifier))
@@ -1270,8 +1272,13 @@ namespace UnrealGameSync
 								logger.LogInformation("");
 								logger.LogInformation("Executing post-sync steps...");
 
-								Dictionary<string, string> postSyncVariables = ConfigUtils.GetWorkspaceVariables(project, Context.ChangeNumber,
-									versionChangeNumber, null, Context.ProjectConfigFile, perforceSettings);
+								Dictionary<string, string> postSyncVariables = ConfigUtils.GetWorkspaceVariables(
+									project, 
+									Context.ChangeNumber,
+									versionChangeNumber, 
+									null, 
+									Context.ProjectConfigFile, 
+									perforceSettings);
 								foreach (string postSyncStep in postSyncSteps.Select(x => x.Trim()))
 								{
 									ConfigObject postSyncStepObject = new ConfigObject(postSyncStep);
@@ -1329,7 +1336,7 @@ namespace UnrealGameSync
 			}
 
 			// Extract an archive from the depot path
-			if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !project.IsUEFNProject)
+			if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncArchives))
 			{
 				using (TelemetryStopwatch stopwatch = new TelemetryStopwatch("Workspace_SyncArchives", project.TelemetryProjectIdentifier))
 				{
@@ -1337,7 +1344,7 @@ namespace UnrealGameSync
 
 					// Create the directory for extracted archive manifests
 					DirectoryReference manifestDirectoryName;
-					if (project.LocalFileName.HasExtension(".uproject"))
+					if (project.LocalFileName.HasExtension(".uproject") || project.LocalFileName.HasExtension(".uefnproject"))
 					{
 						manifestDirectoryName = DirectoryReference.Combine(project.LocalFileName.Directory, "Saved", "UnrealGameSync");
 					}

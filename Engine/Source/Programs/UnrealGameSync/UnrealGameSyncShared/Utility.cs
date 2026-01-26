@@ -721,7 +721,23 @@ namespace UnrealGameSync
 			}
 			else if (projectFile.Name.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
-				AddLocalConfigPaths_WithExtensionDirs(projectFile.Directory?.Parent, "Build", "UnrealGameSync.ini", searchPaths);
+				// We currently assume that UEFN projects never have their UGS build folder in the same directory as the UEFN project
+				string searchFolder = projectFile.FullName.Substring(0, projectFile.FullName.LastIndexOf(Path.DirectorySeparatorChar));
+
+				string root = Path.GetFullPath($"{engineDir}/..").Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+
+				while (searchFolder.Equals(root, StringComparison.OrdinalIgnoreCase) == false)
+				{
+					int index = searchFolder.LastIndexOf(Path.DirectorySeparatorChar);
+					if (index <= 0)
+					{
+						break;
+					}
+
+					searchFolder = searchFolder.Substring(0, index);
+
+					AddLocalConfigPaths_WithExtensionDirs(new DirectoryInfo(searchFolder), "Build", "UnrealGameSync.ini", searchPaths);
+				}
 			}
 			else
 			{
@@ -730,12 +746,10 @@ namespace UnrealGameSync
 			return searchPaths;
 		}
 
-		/******/
-
 		private static void AddDepotConfigPaths_PlatformFolders(string basePath, string fileName, List<string> searchPaths)
 		{
-			searchPaths.Add(String.Format("{0}/{1}", basePath, fileName));
-			searchPaths.Add(String.Format("{0}/*/{1}", basePath, fileName));
+			searchPaths.Add($"{basePath}/{fileName}");
+			searchPaths.Add($"{basePath}/*/{fileName}");
 		}
 
 		private static void AddDepotConfigPaths_PlatformExtensions(string basePath, string relativePath, string fileName, List<string> searchPaths)
@@ -759,8 +773,7 @@ namespace UnrealGameSync
 				// We currently assume that UEFN projects never have their UGS build folder in the same directory as the UEFN project
 				string searchFolder = projectPath.Substring(0, projectPath.LastIndexOf('/'));
 
-				while (searchFolder.EndsWith("uefnprojects", StringComparison.OrdinalIgnoreCase) == false && 
-					searchFolder.Equals(branchClientPath, StringComparison.OrdinalIgnoreCase) == false)
+				while (searchFolder.Equals(branchClientPath, StringComparison.OrdinalIgnoreCase) == false)
 				{
 					int index = searchFolder.LastIndexOf('/');
 					if (index <= 0)

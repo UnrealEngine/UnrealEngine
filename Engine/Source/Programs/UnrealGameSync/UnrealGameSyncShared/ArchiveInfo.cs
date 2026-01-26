@@ -466,6 +466,12 @@ namespace UnrealGameSync
 				ConfigSection? projectConfigSection = latestProjectConfigFile.FindSection(projectIdentifier);
 				if (projectConfigSection != null)
 				{
+					string? projectOverride = projectConfigSection.GetValue("CloudArchivesProjectOverride", String.Empty);
+					if(!String.IsNullOrWhiteSpace(projectOverride))
+					{
+						projectIdentifier = projectOverride;
+					}
+
 					foreach (string archiveValue in projectConfigSection.GetValues("Archives", Array.Empty<string>()))
 					{
 						CloudArchiveChannel? channel;
