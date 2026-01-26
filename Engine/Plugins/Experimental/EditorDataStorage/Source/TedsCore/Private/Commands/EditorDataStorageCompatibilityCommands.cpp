@@ -493,7 +493,8 @@ namespace UE::Editor::DataStorage
 		, MementoSystem(InStorageCompatibility.Environment->GetMementoSystem())
 	{}
 
-	void FCommandProcessor::SetupRow(RowHandle Row, UObject* Object)
+	void FCommandProcessor::SetupRow(ICoreProvider& Storage, UEditorDataStorageCompatibility& StorageCompatibility, 
+		RowHandle Row, UObject* Object)
 	{
 		Storage.AddColumn(Row, FTypedElementUObjectColumn{ .Object = Object });
 		Storage.AddColumn(Row, FTypedElementUObjectIdColumn
@@ -511,7 +512,8 @@ namespace UE::Editor::DataStorage
 		StorageCompatibility.TriggerOnObjectAdded(Object, Object->GetClass(), Row);
 	}
 
-	void FCommandProcessor::SetupRow(RowHandle Row, void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo)
+	void FCommandProcessor::SetupRow(ICoreProvider& Storage, UEditorDataStorageCompatibility& StorageCompatibility, 
+		RowHandle Row, void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo)
 	{
 		Storage.AddColumn(Row, FTypedElementExternalObjectColumn{ .Object = Object });
 		Storage.AddColumn(Row, FTypedElementScriptStructTypeInfoColumn{ .TypeInfo = TypeInfo });
@@ -568,7 +570,7 @@ namespace UE::Editor::DataStorage
 		Storage.AddRow(Object.Row, Object.Table, 
 			[ObjectPtr, this](RowHandle Row)
 			{
-				SetupRow(Row, ObjectPtr);
+				SetupRow(Storage, StorageCompatibility, Row, ObjectPtr);
 			});
 	}
 
@@ -584,7 +586,7 @@ namespace UE::Editor::DataStorage
 				UObject* ObjectPtr = ObjectIterator->Get();
 				checkf(ObjectPtr, TEXT(
 					"Expected a valid object pointer. If there isn't one here then the filter pass did not correctly clean up this command."));
-				SetupRow(Row, ObjectPtr);
+				SetupRow(Storage, StorageCompatibility, Row, ObjectPtr);
 				ObjectIterator++;
 			});
 	}
@@ -593,7 +595,7 @@ namespace UE::Editor::DataStorage
 	{
 		Storage.AddRow(Object.Row, Object.Table, [&Object, this](RowHandle Row)
 			{
-				SetupRow(Object.Row, Object.Object, Object.TypeInfo);
+				SetupRow(Storage, StorageCompatibility, Object.Row, Object.Object, Object.TypeInfo);
 			});
 	}
 
@@ -607,7 +609,7 @@ namespace UE::Editor::DataStorage
 		Storage.BatchAddRow(Batch.Table, Rows, [&RowIterator, &ObjectIterator, &TypeInfoIterator, this](RowHandle Row)
 			{
 				checkf(Row == *RowIterator++, TEXT("Expecting the same sequence of rows when batch adding object to TEDS Compatibility."));
-				SetupRow(Row, *ObjectIterator++, *TypeInfoIterator++);
+				SetupRow(Storage, StorageCompatibility, Row, *ObjectIterator++, *TypeInfoIterator++);
 			});
 	}
 

@@ -66,6 +66,10 @@ public:
 
 	UE_API bool SupportsExtension(FName Extension) const override;
 	UE_API void ListExtensions(TFunctionRef<void(FName)> Callback) const override;
+
+protected:
+	UE_API void EnterImmediateMode(UE::Editor::DataStorage::FObjectCompatibilityImmediateScope& Scope) override;
+	UE_API void LeaveImmediateMode(UE::Editor::DataStorage::FObjectCompatibilityImmediateScope& Scope) override;
 	
 private:
 	// The below changes expect UEditorDataStorageCompatibility to be the object passed in to StoreUndo.
@@ -200,6 +204,8 @@ private:
 	TArray<TPair<UE::Editor::DataStorage::ObjectAddedCallback, FDelegateHandle>> ObjectAddedCallbackList;
 	TArray<TPair<UE::Editor::DataStorage::ObjectRemovedCallback, FDelegateHandle>> PreObjectRemovedCallbackList;
 
+	static thread_local UE::Editor::DataStorage::FObjectCompatibilityImmediateScope* ImmediateModeTracker;
+	
 	UE::Editor::DataStorage::TableHandle StandardUObjectTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle StandardExternalObjectTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::ICoreProvider* Storage{ nullptr };

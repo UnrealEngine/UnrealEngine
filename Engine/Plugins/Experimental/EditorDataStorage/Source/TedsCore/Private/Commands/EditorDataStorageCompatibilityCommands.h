@@ -301,8 +301,10 @@ namespace UE::Editor::DataStorage
 	{
 		FCommandProcessor(ICoreProvider& InStorage, UEditorDataStorageCompatibility& InStorageCompatibility);
 
-		void SetupRow(RowHandle Row, UObject* Object);
-		void SetupRow(RowHandle Row, void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo);
+		static void SetupRow(ICoreProvider& Storage, UEditorDataStorageCompatibility& StorageCompatibility, 
+			RowHandle Row, UObject* Object);
+		static void SetupRow(ICoreProvider& Storage, UEditorDataStorageCompatibility& StorageCompatibility, 
+			RowHandle Row, void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo);
 		
 		void operator()(FNopCommand&) {}
 		void operator()(FTypeInfoReinstanced&) {}
