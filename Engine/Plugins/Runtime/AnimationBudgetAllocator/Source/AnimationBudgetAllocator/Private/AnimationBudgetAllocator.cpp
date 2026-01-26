@@ -238,6 +238,8 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 	int32 ComponentIndex = 0;
 	for (FAnimBudgetAllocatorComponentData& ComponentData : AllComponentData)
 	{
+		ComponentData.bReducedWorkDueToOffscreen = false;
+
 		if(ComponentData.bTickEnabled)
 		{
 			USkeletalMeshComponentBudgeted* Component = ComponentData.Component;
@@ -271,8 +273,10 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 				if(bShouldTick)
 				{
 					// Push into a separate limited list if we are 'tick even if not rendered'.
-					// Skip offscreen components with a significance of zero or less.
-					if((Component->bUseScreenRenderStateForUpdate ? Component->GetLastRenderTimeOnScreen() : Component->GetLastRenderTime()) <= WorldTime && ComponentData.bTickEvenIfNotRendered && ComponentData.Significance > 0.0f)
+					// Skip offscreen components with a significance of zero or less (or less than zero if GAnimationBudgetComponentsWithZeroSigAreNonRendered is enabled).
+					if((Component->bUseScreenRenderStateForUpdate ? Component->GetLastRenderTimeOnScreen() : Component->GetLastRenderTime()) <= WorldTime && 
+						ComponentData.bTickEvenIfNotRendered && 
+						((GAnimationBudgetComponentsWithZeroSigAreNonRendered && ComponentData.Significance >= 0.0f) || (!GAnimationBudgetComponentsWithZeroSigAreNonRendered && ComponentData.Significance > 0.0f)))
 					{
 						NonRenderedComponentData.Add(ComponentIndex);
 					}
@@ -327,13 +331,18 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 	{
 		auto ReduceWorkForOffscreenComponent = [](FAnimBudgetAllocatorComponentData& InComponentData)
 		{
-			if(InComponentData.bAllowReducedWork && !InComponentData.bReducedWork && InComponentData.Component->OnReduceWork().IsBound())
+			if(InComponentData.bAllowReducedWork) 
 			{
+				InComponentData.bReducedWorkDueToOffscreen = true;
+
+				if (!InComponentData.bReducedWork && InComponentData.Component->OnReduceWork().IsBound())
+				{
 #if WITH_TICK_DEBUG
-				UE_LOG(LogTemp, Warning, TEXT("Force-decreasing offscreen component work (mesh %s) (actor %llx)"), InComponentData.Component->SkeletalMesh ? *InComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)InComponentData.Component->GetOwner());
+					UE_LOG(LogTemp, Warning, TEXT("Force-decreasing offscreen component work (mesh %s) (actor %llx)"), InComponentData.Component->SkeletalMesh ? *InComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)InComponentData.Component->GetOwner());
 #endif
-				InComponentData.Component->OnReduceWork().Execute(InComponentData.Component, true);
-				InComponentData.bReducedWork = true;
+					InComponentData.Component->OnReduceWork().Execute(InComponentData.Component, true);
+					InComponentData.bReducedWork = true;
+				}
 			}
 		};
 
@@ -362,6 +371,20 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 
 			// Offscreen will need state changing ASAP when back onscreen
 			ComponentData.StateChangeThrottle = -1;
+		}
+
+		if (GAnimationBudgetMaintainReduceWorkWhenOffScreen)
+		{
+			// if component ticks were disabled either here of through reduce work, they should be taken out of the sorted component list
+			for (int32 SortedCompIdx = 0 ; SortedCompIdx < AllSortedComponentData.Num() ; ++SortedCompIdx)
+			{
+				FAnimBudgetAllocatorComponentData& SortedComponentData = AllComponentData[AllSortedComponentData[SortedCompIdx]];
+				if (!SortedComponentData.bTickEnabled)
+				{
+					AllSortedComponentData.RemoveAt(SortedCompIdx);
+					--SortedCompIdx;
+				}
+			}
 		}
 
 		// re-sort now we have inserted offscreen components
@@ -635,7 +658,25 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 					for(int32 ReducedWorkComponentIndex : ReducedWorkComponentData)
 					{
 						FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[ReducedWorkComponentIndex];
-						if(ComponentData.bReducedWork && ComponentData.Component->OnReduceWork().IsBound())
+
+						// check if ReducedWorkDueToOffscreen is true from this component or the root component. If so, don't remove reduce work due to budget
+						bool bReducedWorkDueToOffscreen = false;
+						
+						if (GAnimationBudgetMaintainReduceWorkWhenOffScreen)
+						{
+							bReducedWorkDueToOffscreen = ComponentData.bReducedWorkDueToOffscreen;
+							if (ComponentData.RootPrerequisite != nullptr)
+							{
+								const int32 PrerequisiteHandle = ComponentData.RootPrerequisite->GetAnimationBudgetHandle();
+								if (PrerequisiteHandle != INDEX_NONE)
+								{
+									FAnimBudgetAllocatorComponentData& RootPrerequisiteComponentData = AllComponentData[PrerequisiteHandle];
+									bReducedWorkDueToOffscreen |= RootPrerequisiteComponentData.bReducedWorkDueToOffscreen;
+								}
+							}
+						}
+
+						if(ComponentData.bReducedWork && !bReducedWorkDueToOffscreen && ComponentData.Component->OnReduceWork().IsBound())
 						{
 #if WITH_TICK_DEBUG
 							UE_LOG(LogTemp, Warning, TEXT("Increasing component work (mesh %s) (actor %llx)"), ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());

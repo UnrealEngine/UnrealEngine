@@ -51,6 +51,7 @@ struct FAnimBudgetAllocatorComponentData
 		, bTickEvenIfNotRendered(false)
 		, bInterpolate(false)
 		, bReducedWork(false)
+		, bReducedWorkDueToOffscreen(false)
 		, bAllowReducedWork(false)
 		, bAutoCalculateSignificance(false)
 		, bOnScreen(false)
@@ -112,6 +113,9 @@ public:
 
 	/** Whether this component is running 'reduced work' */
 	uint8 bReducedWork : 1;
+
+	/** Whether this component is running 'reduced work' due to being non-rendered offscreen */
+	uint8 bReducedWorkDueToOffscreen : 1;
 
 	/** Whether this component allows 'reduced work' */
 	uint8 bAllowReducedWork : 1;

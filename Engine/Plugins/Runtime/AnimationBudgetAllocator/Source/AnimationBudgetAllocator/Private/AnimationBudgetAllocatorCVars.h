@@ -9,6 +9,10 @@ struct FAnimationBudgetAllocatorParameters;
 /** Enabled/disabled flag */
 extern int32 GAnimationBudgetEnabled;
 
+extern int32 GAnimationBudgetMaintainReduceWorkWhenOffScreen;
+
+extern int32 GAnimationBudgetComponentsWithZeroSigAreNonRendered;
+
 #if ENABLE_DRAW_DEBUG
 /** Debug rendering flag */
 extern int32 GAnimationBudgetDebugEnabled;

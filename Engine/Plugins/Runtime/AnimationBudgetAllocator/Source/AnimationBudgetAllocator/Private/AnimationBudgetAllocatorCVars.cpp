@@ -13,6 +13,26 @@ static FAutoConsoleVariableRef CVarSkelBatch_Enabled(
 	TEXT("Controls whether the skeletal mesh batching system is enabled. Should be set when there are no running skeletal meshes."),
 	ECVF_Scalability);
 
+// some optional changes to behavior in the budgeter
+
+int32 GAnimationBudgetMaintainReduceWorkWhenOffScreen = 0;
+
+static FAutoConsoleVariableRef CVarSkelBatch_MaintainReduceWorkWhenOffScreen(
+	TEXT("a.Budget.MaintainReduceWorkWhenOffScreen"),
+	GAnimationBudgetMaintainReduceWorkWhenOffScreen,
+	TEXT("Values: 0/1\n")
+	TEXT("Whether to enable behavior in the animation budgeter where non-rendered components keep reduce work rather than lose it when budget is available."),
+	ECVF_Scalability);
+
+int32 GAnimationBudgetComponentsWithZeroSigAreNonRendered = 0;
+
+static FAutoConsoleVariableRef CVarSkelBatch_ComponentsWithZeroSigAreNonRendered(
+	TEXT("a.Budget.ComponentsWithZeroSigAreNonRendered"),
+	GAnimationBudgetComponentsWithZeroSigAreNonRendered,
+	TEXT("Values: 0/1\n")
+	TEXT("Control whether components with zero significance can be treated in the animation budgeter as non-rendered."),
+	ECVF_Scalability);
+
 #if ENABLE_DRAW_DEBUG
 int32 GAnimationBudgetDebugEnabled = 0;
 
