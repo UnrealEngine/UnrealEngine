@@ -7,7 +7,7 @@
 #pragma once
 
 // Update this GUID to invalidate shader recompilation for only Metal shaders
-#pragma message("UESHADERMETADATA_VERSION 607C4A09-452C-40D7-9C9C-3DBDEFFB50AD")
+#pragma message("UESHADERMETADATA_VERSION B86865F6-202A-4A70-931B-B344063E4B08")
 
 #if VERTEXSHADER && HULLSHADER
 #ifndef TESSELLATIONSHADER

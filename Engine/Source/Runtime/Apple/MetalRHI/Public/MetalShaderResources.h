@@ -235,7 +235,6 @@ struct FMetalCodeHeader
 	FMetalRayTracingHeader RayTracing;
 	uint8 Frequency;
 	int8 SideTable;
-	uint8 bDeviceFunctionConstants;
 	
 	FMetalCodeHeader()
 	: SourceLen(0)
@@ -247,7 +246,6 @@ struct FMetalCodeHeader
 	, CompileFlags(0)
 	, Frequency(0)
 	, SideTable(-1)
-	, bDeviceFunctionConstants(0)
 	{
 	}
 
@@ -272,7 +270,6 @@ inline FArchive& FMetalCodeHeader::Serialize(FArchive& Ar, FShaderResourceTable&
 	}
 	Ar << CompileFlags;
 	Ar << SideTable;
-	Ar << bDeviceFunctionConstants;
 	
     return Ar;
 }
