@@ -69,7 +69,7 @@ bool AGeometryMaskCanvasActor::TryResolveCanvas()
 	{
 		if (UGeometryMaskWorldSubsystem* Subsystem = GetWorld()->GetSubsystem<UGeometryMaskWorldSubsystem>())
 		{
-			Canvas = Subsystem->GetNamedCanvas(GetLevel(), CanvasName);
+			Canvas = Subsystem->GetNamedCanvas(GetLevel(), CanvasName, this);
 		}
 	}
 	
@@ -104,4 +104,9 @@ void AGeometryMaskCanvasActor::FindWriters()
 	{
 		Canvas->AddWriters(Writers);
 	}
+}
+
+bool AGeometryMaskCanvasActor::ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const
+{
+	return InFunc(CanvasName);
 }

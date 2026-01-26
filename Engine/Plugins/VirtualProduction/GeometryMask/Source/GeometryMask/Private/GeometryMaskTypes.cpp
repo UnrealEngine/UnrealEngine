@@ -200,7 +200,7 @@ bool UGeometryMaskCanvasReferenceComponentBase::TryResolveNamedCanvas(FName InCa
 
 	if (UGeometryMaskWorldSubsystem* Subsystem = GetWorld()->GetSubsystem<UGeometryMaskWorldSubsystem>())
 	{
-		Canvas = Subsystem->GetNamedCanvas(GetComponentLevel(), InCanvasName);
+		Canvas = Subsystem->GetNamedCanvas(GetComponentLevel(), InCanvasName, this);
 
 		CanvasWeak = Canvas;
 		
@@ -225,3 +225,9 @@ bool UGeometryMaskCanvasReferenceComponentBase::Cleanup()
 
 	return true;
 }
+
+bool UGeometryMaskCanvasReferenceComponentBase::ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const
+{
+	return true;
+}
+

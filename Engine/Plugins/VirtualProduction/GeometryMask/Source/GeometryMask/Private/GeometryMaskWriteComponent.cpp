@@ -151,6 +151,11 @@ void UGeometryMaskWriteMeshComponent::OnComponentDestroyed(bool bDestroyingHiera
 	Cleanup();
 }
 
+bool UGeometryMaskWriteMeshComponent::ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const
+{
+	return InFunc(Parameters.CanvasName);
+}
+
 void UGeometryMaskWriteMeshComponent::UpdateCachedData()
 {
 	if (const AActor* Owner = GetOwner())

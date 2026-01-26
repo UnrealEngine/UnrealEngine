@@ -89,34 +89,35 @@ void UAvaMask2DReadModifier::Apply()
 {
 	Super::Apply();
 
-	TOptional<FActorModifierCoreStatus> ModifierStatus;
-	if (AdditionalChannels.Num() > 3)
-	{
-		ModifierStatus = FActorModifierCoreStatus(EActorModifierCoreStatus::Warning, 
-			LOCTEXT("CanvasLimitExceededWarning", "More than 4 channels were gathered.\n"
-				"Only the main channel and the first 3 valid additional channels will be applied."));
-	}
-
 	TArray<TNotNull<const UGeometryMaskCanvas*>, TInlineAllocator<1>> Canvases;
 	if (const UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
 	{
 		Canvases.Add(Canvas);
-	}
 
-	const ULevel* Level = nullptr;
-	if (UGeometryMaskWorldSubsystem* MaskSubsystem = GetGeometryMaskWorldSubsystem(&Level))
-	{
-		for (FName AdditionalChannel : AdditionalChannels)
+		const ULevel* Level = nullptr;
+		if (UGeometryMaskWorldSubsystem* MaskSubsystem = GetGeometryMaskWorldSubsystem(&Level))
 		{
-			if (UGeometryMaskCanvas* Canvas = MaskSubsystem->GetNamedCanvas(Level, AdditionalChannel))
+			for (FName AdditionalChannel : AdditionalChannels)
 			{
-				Canvases.Add(Canvas);
+				if (UGeometryMaskCanvas* AdditionalCanvas = MaskSubsystem->GetNamedCanvas(Level, AdditionalChannel, this))
+				{
+					Canvases.Add(AdditionalCanvas);
+				}
 			}
 		}
 	}
 
 	if (!Canvases.IsEmpty())
 	{
+		if (Canvases.Num() > MaxCanvasCount && UE_LOG_ACTIVE(LogAvaMask, Warning))
+		{
+			const AActor* Actor = GetModifiedActor();
+			UE_LOG(LogAvaMask, Warning, TEXT("%d canvases were found in Masked Layer (Output) for Actor '%s'. Only the first %d (limit) will be considered.")
+				, Canvases.Num()
+				, Actor ? *Actor->GetActorNameOrLabel() : TEXT("(None)")
+				, MaxCanvasCount);
+		}
+
 		for (TPair<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>>& Pair : MaterialContainerStates)
 		{
 			if (Pair.Key)
@@ -225,8 +226,8 @@ bool UAvaMask2DReadModifier::ApplyRead(TNotNull<UObject*> InMaterialContainer, T
 	MaskedState.MaterialParameters.InnerFeatherRadius = InnerFeatherRadius;
 	MaskedState.MaterialParameters.RenderTarget = InCanvases[0]->GetRenderTarget();
 
-	// Fill the mask indices of each of the canvases (max 4 because of linear color)
-	for (int32 Index = 0; Index < 4; ++Index)
+	// Fill the mask indices of each of the canvases
+	for (int32 Index = 0; Index < MaxCanvasCount; ++Index)
 	{
 		float& MaskIndexComponent = MaskedState.MaterialParameters.MaskIndices.Component(Index);
 		if (InCanvases.IsValidIndex(Index) && ensure(InCanvases[Index]->GetRenderTarget() == MaskedState.MaterialParameters.RenderTarget))
@@ -313,6 +314,24 @@ bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InA
 		}
 	}
 	// Ok to continue, just nothing done for this actor
+	return true;
+}
+
+bool UAvaMask2DReadModifier::ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const
+{
+	if (!Super::ForEachUsedCanvasName(InFunc))
+	{
+		return false; 
+	}
+
+	for (FName AdditionalChannel : AdditionalChannels)
+	{
+		if (!InFunc(AdditionalChannel))
+		{
+			return false;
+		}
+	}
+
 	return true;
 }
 

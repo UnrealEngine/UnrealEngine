@@ -11,6 +11,11 @@ void UGeometryMaskReadComponent::SetParameters(FGeometryMaskReadParameters& InPa
 	TryResolveCanvas();
 }
 
+bool UGeometryMaskReadComponent::ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const
+{
+	return InFunc(Parameters.CanvasName);
+}
+
 bool UGeometryMaskReadComponent::TryResolveCanvas()
 {
 	return TryResolveNamedCanvas(Parameters.CanvasName);

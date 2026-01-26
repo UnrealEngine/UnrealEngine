@@ -436,6 +436,11 @@ UAvaMask2DBaseModifier* UAvaMask2DBaseModifier::FindMaskModifierOnActor(const AA
 	return nullptr;
 }
 
+bool UAvaMask2DBaseModifier::ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const
+{
+	return InFunc(GetChannel());
+}
+
 void UAvaMask2DBaseModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata)
 {
 	Super::OnModifierCDOSetup(InMetadata);
@@ -623,7 +628,7 @@ void UAvaMask2DBaseModifier::TryResolveCanvas()
 	const ULevel* Level = nullptr;
 	if (UGeometryMaskWorldSubsystem* MaskSubsystem = GetGeometryMaskWorldSubsystem(&Level))
 	{
-		if (UGeometryMaskCanvas* Canvas = MaskSubsystem->GetNamedCanvas(Level, GetChannel()))
+		if (UGeometryMaskCanvas* Canvas = MaskSubsystem->GetNamedCanvas(Level, GetChannel(), this))
 		{
 			LastResolvedCanvasName = Canvas->GetCanvasName();
 			CanvasWeak = Canvas;

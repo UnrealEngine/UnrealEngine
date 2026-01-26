@@ -44,7 +44,10 @@ class UAvaMask2DReadModifier : public UAvaMask2DBaseModifier
 	GENERATED_BODY()
 
 	friend class UAvaMask2DReadModifierShared;
-	
+
+	/** Limit canvas count to 4 because a single linear color parameter is used to transmit the indices over. */
+	static constexpr int32 MaxCanvasCount = 4;
+
 public:
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -59,6 +62,10 @@ public:
 	UE_API void SetBaseOpacity(float InBaseOpacity);
 
 protected:
+	//~ Begin IGeometryMaskClient
+	UE_API virtual bool ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const override;
+	//~ End IGeometryMaskClient
+
 	//~ Begin UActorModifierCoreBase
 	UE_API virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
 	UE_API virtual void OnModifierEnabled(EActorModifierCoreEnableReason InReason) override;

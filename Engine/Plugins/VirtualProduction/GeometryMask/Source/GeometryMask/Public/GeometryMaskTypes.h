@@ -4,6 +4,7 @@
 
 #include "Components/ActorComponent.h"
 #include "CoreTypes.h"
+#include "IGeometryMaskClient.h"
 #include "UObject/ObjectKey.h"
 
 #include "GeometryMaskTypes.generated.h"
@@ -236,8 +237,7 @@ struct FGeometryMaskWriteParameters
 };
 
 UCLASS(Abstract)
-class GEOMETRYMASK_API UGeometryMaskCanvasReferenceComponentBase
-	: public UActorComponent
+class GEOMETRYMASK_API UGeometryMaskCanvasReferenceComponentBase : public UActorComponent, public IGeometryMaskClient
 {
 	GENERATED_BODY()
 
@@ -267,8 +267,11 @@ protected:
 	bool TryResolveNamedCanvas(FName InCanvasName);
 
 	[[maybe_unused]] virtual bool Cleanup();
-	
-protected:
+
+	//~ Begin IGeometryMaskClient
+	virtual bool ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const override;
+	//~ End IGeometryMaskClient
+
 	FOnGeometryMaskSetCanvasNativeDelegate OnSetCanvasDelegate;
 
 	/** Reference to the Canvas used, identified by CanvasName. */

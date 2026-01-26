@@ -9,6 +9,7 @@
 #include "GeometryMaskCanvasSharedData.h"
 #include "GeometryMaskCanvasUtils.h"
 #include "GeometryMaskSVE.h"
+#include "IGeometryMaskClient.h"
 #include "SceneViewExtension.h"
 
 void UGeometryMaskWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -74,47 +75,128 @@ FGeometryMaskLevelState::FGeometryMaskLevelState()
 {
 }
 
-int32 FGeometryMaskLevelState::AcquireNextSliceIndex()
+int32 FGeometryMaskLevelState::AcquireAvailableSliceIndex()
 {
-	if (RenderTarget)
+	if (!RenderTarget)
 	{
-		const int32 SliceIndex = NextSliceIndex++;
-		if (SliceIndex >= RenderTarget->Slices)
-		{
-			// Update RT size to viewport size
-			RenderTarget->Slices = SliceIndex + 1;
-			UE::GeometryMask::UpdateRenderTarget(RenderTarget);
-		}
-		return SliceIndex;
+		return INDEX_NONE;
 	}
-	return -1;
+
+	CleanupUnusedCanvases();
+
+	// amount of slices that should never be reached for a single level.
+	constexpr int32 MaxSlices = 128;
+
+	for (int32 SliceIndex = 0; SliceIndex < MaxSlices; ++SliceIndex)
+	{
+		bool bSliceIndexAvailable = true;
+
+		for (const TWeakInterfacePtr<const IGeometryMaskClient>& MaskClientWeak : MaskClients)
+		{
+			if (const IGeometryMaskClient* MaskClient = MaskClientWeak.Get())
+			{
+				MaskClient->ForEachUsedCanvasName(
+					[This=this, SliceIndex, &bSliceIndexAvailable](FName InCanvasName)
+					{
+						const UGeometryMaskCanvas* const Canvas = This->NamedCanvases.FindRef(InCanvasName);
+						if (Canvas && SliceIndex == Canvas->GetRenderTargetSliceIndex())
+						{
+							bSliceIndexAvailable = false;
+							return false; // break
+						}
+						return true; // continue
+					});
+			}
+		}
+
+		if (bSliceIndexAvailable)
+		{
+			// Update slices and render target if slice index requires a larger number of slices to be present
+			if (SliceIndex >= RenderTarget->Slices)
+			{
+				RenderTarget->Slices = SliceIndex + 1;
+				UE::GeometryMask::UpdateRenderTarget(RenderTarget);
+			}
+			return SliceIndex;
+		}
+	}
+
+	ensureMsgf(0, TEXT("Unexpectedly found no index available below %d"), MaxSlices);
+	return INDEX_NONE;
+}
+
+void FGeometryMaskLevelState::CleanupUnusedCanvases()
+{
+	TSet<FName> UsedCanvasNames;
+	for (const TWeakInterfacePtr<const IGeometryMaskClient>& MaskClientWeak : MaskClients)
+	{
+		if (const IGeometryMaskClient* MaskClient = MaskClientWeak.Get())
+		{
+			MaskClient->ForEachUsedCanvasName(
+				[&UsedCanvasNames](FName InCanvasName)
+				{
+					UsedCanvasNames.Add(InCanvasName);
+					return true; // continue
+				});
+		}
+	}
+
+	for (TMap<FName, TObjectPtr<UGeometryMaskCanvas>>::TIterator Iter(NamedCanvases); Iter; ++Iter)
+	{
+		if (!UsedCanvasNames.Contains(Iter->Key))
+		{
+			if (Iter->Value)
+			{
+				Iter->Value->Free();
+			}
+			Iter.RemoveCurrent();
+		}
+	}
 }
 
 UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* InLevel, FName InName)
+{
+	return GetNamedCanvas(InLevel, InName, /*MaskClient*/nullptr);
+}
+
+UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* InLevel, FName InName, const IGeometryMaskClient* InMaskClient)
 {
 	if (InName.IsNone() || !InLevel)
 	{
 		return nullptr;
 	}
 
-	if (const FGeometryMaskLevelState* LevelState = FindLevelState(InLevel))
-	{
-		if (const TObjectPtr<UGeometryMaskCanvas>* FoundCanvas = LevelState->NamedCanvases.Find(InName))
+	// Registers the mask client to the level state
+	auto RegisterMaskClient = [InMaskClient](FGeometryMaskLevelState& InLevelState)
 		{
-			return *FoundCanvas;
+			if (InMaskClient)
+			{
+				InLevelState.MaskClients.AddUnique(InMaskClient);
+				InLevelState.CleanupUnusedCanvases();
+			}
+		};
+
+	if (FGeometryMaskLevelState* LevelState = LevelStates.Find(InLevel))
+	{
+		if (UGeometryMaskCanvas* FoundCanvas = LevelState->NamedCanvases.FindRef(InName))
+		{
+			RegisterMaskClient(*LevelState);
+			return FoundCanvas;
 		}
 	}
 
 	const FName ObjectName = MakeUniqueObjectName(this, UGeometryMaskCanvas::StaticClass(), FName(FString::Printf(TEXT("GeometryMaskCanvas_%s_"), *InName.ToString())));
 
 	FGeometryMaskLevelState& LevelState = FindOrAddLevelState(InLevel);
+	RegisterMaskClient(LevelState);
+
 	const TObjectPtr<UGeometryMaskCanvas>& NewCanvas = LevelState.NamedCanvases.Emplace(InName, NewObject<UGeometryMaskCanvas>(this, ObjectName));
 
 	UGeometryMaskCanvas::FInitParams InitParams;
 	InitParams.Level = InLevel;
 	InitParams.CanvasName = InName;
 	InitParams.RenderTarget = LevelState.RenderTarget;
-	InitParams.SliceIndex = LevelState.AcquireNextSliceIndex();
+	InitParams.SliceIndex = LevelState.AcquireAvailableSliceIndex();
 	InitParams.SharedData = LevelState.GetSharedData();
 
 	NewCanvas->Initialize(InitParams);

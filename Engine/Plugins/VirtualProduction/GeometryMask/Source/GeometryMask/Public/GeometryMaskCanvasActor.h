@@ -3,7 +3,7 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
-
+#include "IGeometryMaskClient.h"
 #include "GeometryMaskCanvasActor.generated.h"
 
 class IGeometryMaskWriteInterface;
@@ -13,8 +13,7 @@ class UTextureRenderTarget2DArray;
 
 /** Wraps a GeometryMaskCanvas, and discovers/registers writers. */
 UCLASS(BlueprintType)
-class GEOMETRYMASK_API AGeometryMaskCanvasActor
-	: public AActor
+class GEOMETRYMASK_API AGeometryMaskCanvasActor : public AActor, public IGeometryMaskClient
 {
 	GENERATED_BODY()
 
@@ -47,6 +46,10 @@ protected:
 
 	/** Find writers on child actors and add them to the referenced canvas. */
 	void FindWriters();
+
+	//~ Begin IGeometryMaskClient
+	virtual bool ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const override;
+	//~ End IGeometryMaskClient
 
 	/** Reference to the Canvas used, identified by CanvasName. */
 	UPROPERTY(Transient, DuplicateTransient)

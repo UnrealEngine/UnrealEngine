@@ -5,6 +5,7 @@
 #include "AvaMaskTypes.h"
 #include "AvaPropertyChangeDispatcher.h"
 #include "GeometryMaskTypes.h"
+#include "IGeometryMaskClient.h"
 #include "Modifiers/ActorModifierArrangeBaseModifier.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/ObjectPtr.h"
@@ -56,7 +57,7 @@ struct FAvaMask2DActorData
 
 /** Uses scene actors to create a mask texture and applies it to attached actors */
 UCLASS(Abstract, MinimalAPI)
-class UAvaMask2DBaseModifier : public UActorModifierArrangeBaseModifier
+class UAvaMask2DBaseModifier : public UActorModifierArrangeBaseModifier, public IGeometryMaskClient
 {
 	GENERATED_BODY()
 
@@ -121,6 +122,10 @@ public:
 	UE_API static UAvaMask2DBaseModifier* FindMaskModifierOnActor(const AActor* InActor);
 
 protected:
+	//~ Begin IGeometryMaskClient
+	UE_API virtual bool ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const override;
+	//~ End IGeometryMaskClient
+
 	//~ Begin UActorModifierCoreBase
 	UE_API virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
 	UE_API virtual void OnModifierAdded(EActorModifierCoreEnableReason InReason) override;

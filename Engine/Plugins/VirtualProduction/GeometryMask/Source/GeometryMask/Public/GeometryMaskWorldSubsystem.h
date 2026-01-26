@@ -11,6 +11,7 @@
 #define UE_API GEOMETRYMASK_API
 
 class FGeometryMaskSceneViewExtension;
+class IGeometryMaskClient;
 class ULevel;
 struct FGeometryMaskCanvasSharedData;
 
@@ -28,6 +29,9 @@ struct FGeometryMaskLevelState
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UGeometryMaskCanvas>> NamedCanvases;
 
+	/** All the clients using the mask canvases */
+	TArray<TWeakInterfacePtr<const IGeometryMaskClient>> MaskClients;
+
 	/** The render target where the canvases in the levels draw to */
 	UPROPERTY()
 	TObjectPtr<UTextureRenderTarget2DArray> RenderTarget;
@@ -37,14 +41,13 @@ struct FGeometryMaskLevelState
 		return SharedData;
 	}
 
-	/** Returns the index to the next available slice in the render target */
-	int32 AcquireNextSliceIndex();
+	/** Returns the index to the first available slice in the render target */
+	int32 AcquireAvailableSliceIndex();
+
+	/** Cleans up all canvases that were registered but are no longer being used by any of the registered mask clients */
+	void CleanupUnusedCanvases();
 
 private:
-	/** tracker for what the next available slice index is */
-	UPROPERTY()
-	int32 NextSliceIndex = 0;
-
 	/** Shared data for canvases that use the render target */
 	TSharedRef<FGeometryMaskCanvasSharedData> SharedData;
 };
@@ -58,6 +61,14 @@ class UGeometryMaskWorldSubsystem : public UWorldSubsystem
 public:
 	/** Retrieves a Canvas, uniquely identified by this world and the canvas name. */
 	UE_API UGeometryMaskCanvas* GetNamedCanvas(const ULevel* InLevel, FName InName);
+
+	/** 
+	 * Retrieves a Canvas, uniquely identified by this world and the canvas name.
+	 * @param InLevel the level that the canvas relates to
+	 * @param InName the name of the canvas
+	 * @param InMaskClient the user of the mask (if any)
+	 */
+	UE_API UGeometryMaskCanvas* GetNamedCanvas(const ULevel* InLevel, FName InName, const IGeometryMaskClient* InMaskClient);
 
 	/** Returns all registered canvas names for this world. */
 	UE_API TArray<FName> GetCanvasNames(const ULevel* InLevel);

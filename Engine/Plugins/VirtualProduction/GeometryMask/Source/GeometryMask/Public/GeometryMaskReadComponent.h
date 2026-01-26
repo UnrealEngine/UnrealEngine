@@ -32,6 +32,10 @@ public:
 	//~ End IGeometryMaskReadInterface
 
 protected:
+	//~ Begin IGeometryMaskClient
+	virtual bool ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const override;
+	//~ End IGeometryMaskClient
+
 	//~ Begin UGeometryMaskCanvasReferenceComponentBase
 	virtual bool TryResolveCanvas() override;
 	//~ End UGeometryMaskCanvasReferenceComponentBase
