@@ -15,6 +15,7 @@ import { getHordeStyling } from '../styles/Styles';
 import { getHordeTheme } from '../styles/theme';
 import { BreadcrumbItem, Breadcrumbs } from './Breadcrumbs';
 import { useQuery } from "horde/base/utilities/hooks";
+import { getAliasDisplayName, getStreamDisplayName } from "../base/utilities/streamUtils";
 import { JobSearchSimpleModal } from './JobSearchSimple';
 import { JobView } from './JobView';
 import { JobViewAll } from './JobViewAll';
@@ -337,25 +338,46 @@ const StreamViewInner: React.FC = observer(() => {
    }
 
    let filter = query.get("filter") ? query.get("filter")! : undefined;
+   const aliasParam = query.get("alias");
+
+   // Get the active alias and filter tabs/templates if present
+   const activeAlias = aliasParam ? stream.aliases?.find(a => a.name === aliasParam) : undefined;
+   const aliasTemplateSet = activeAlias ? new Set(activeAlias.templates) : undefined;
+
+   // Filter tabs to only those with templates matching the alias
+   const filteredTabs = aliasTemplateSet
+      ? stream.tabs.filter(tab => {
+         const jobsTab = tab as GetJobsTabResponse;
+         return jobsTab.templates?.some(t => aliasTemplateSet.has(t));
+      })
+      : stream.tabs;
 
    let queryTab = query.get("tab") ?? undefined;
-   const currentTab = stream.tabs.find(t => t.title === queryTab) as JobsTabData | undefined;
+   const currentTab = filteredTabs.find(t => t.title === queryTab) as JobsTabData | undefined;
 
-   if (!queryTab || (queryTab.toLowerCase() !== "summary" && queryTab.toLowerCase() !== "all" && !currentTab)) {
+   // When alias is active, don't allow summary/all tabs
+   const allowSummaryAll = !activeAlias;
+   const validTab = currentTab || (allowSummaryAll && (queryTab?.toLowerCase() === "summary" || queryTab?.toLowerCase() === "all"));
 
-      if (!!stream.tabs.find(t => t.title.toLowerCase() === "incremental")) {
-         return <Navigate to={`/stream/${streamId}?tab=Incremental`} replace={true} />
-      } else if (stream.tabs.length) {
-         return <Navigate to={`/stream/${streamId}?tab=${stream.tabs[0].title}`} replace={true} />
+   if (!queryTab || !validTab) {
+      const aliasQueryParam = aliasParam ? `&alias=${encodeURIComponent(aliasParam)}` : "";
+
+      if (!!filteredTabs.find(t => t.title.toLowerCase() === "incremental")) {
+         return <Navigate to={`/stream/${streamId}?tab=Incremental${aliasQueryParam}`} replace={true} />
+      } else if (filteredTabs.length) {
+         return <Navigate to={`/stream/${streamId}?tab=${filteredTabs[0].title}${aliasQueryParam}`} replace={true} />
+      } else if (allowSummaryAll) {
+         return <Navigate to={`/stream/${streamId}?tab=all${aliasQueryParam}`} replace={true} />
       } else {
-         return <Navigate to={`/stream/${streamId}?tab=all`} replace={true} />
+         // Alias with no matching tabs - show error or redirect to stream without alias
+         return <Navigate to={`/stream/${streamId}`} replace={true} />
       }
    }
 
    const isSummary = queryTab === 'summary';
    const isAllView = queryTab === 'all';
 
-   let crumbText = stream.name;
+   let crumbText = getStreamDisplayName(stream, aliasParam);
 
    if (!isSummary && !isAllView) {
       const templateFilter = query.get("template") ?? undefined;
@@ -385,20 +407,43 @@ const StreamViewInner: React.FC = observer(() => {
       </Stack>
    }
 
-   const pivotItems = stream.tabs.map(tab => {
+   const aliasQueryParam = aliasParam ? `&alias=${encodeURIComponent(aliasParam)}` : "";
+
+   const pivotItems = filteredTabs.map(tab => {
       return <PivotItem headerText={tab.title} itemKey={tab.title} key={tab.title} onRenderItemLink={() => {
          if ((tab as GetJobsTabResponse).title === "Incremental") {
             return <HoverCard cardOpenDelay={250} type={HoverCardType.plain} plainCardProps={{ onRenderPlainCard: onRenderPlainCard, renderData: tab }}>
-               <Link to={`/stream/${streamId}?tab=${encodeURIComponent(tab.title)}`} style={{ color: modeColors.text }}>{tab.title}</Link>
+               <Link to={`/stream/${streamId}?tab=${encodeURIComponent(tab.title)}${aliasQueryParam}`} style={{ color: modeColors.text }}>{tab.title}</Link>
             </HoverCard>
          }
-         return <Link to={`/stream/${streamId}?tab=${encodeURIComponent(tab.title)}`} style={{ color: modeColors.text }}>{tab.title}</Link>
+         return <Link to={`/stream/${streamId}?tab=${encodeURIComponent(tab.title)}${aliasQueryParam}`} style={{ color: modeColors.text }}>{tab.title}</Link>
       }
       } />;
    });
 
-   pivotItems.unshift(<PivotItem headerText="All" itemKey="all" key="pivot_item_all" onRenderItemLink={() => <Link to={`/stream/${streamId}?tab=all`} style={{ color: modeColors.text }}>All</Link>} />)
-   pivotItems.unshift(<PivotItem headerText="Summary" itemKey="summary" key="pivot_item_summary" onRenderItemLink={() => <Link to={`/stream/${streamId}?tab=summary`} style={{ color: modeColors.text }}>Summary</Link>} />)
+   // Show alias indicator when viewing via alias, otherwise show All and Summary tabs
+   if (activeAlias) {
+      const aliasDisplayName = getAliasDisplayName(activeAlias.name);
+      pivotItems.unshift(
+         <PivotItem headerText={aliasDisplayName} itemKey="alias_indicator" key="pivot_item_alias" onRenderItemLink={() =>
+            <HoverCard cardOpenDelay={0} type={HoverCardType.plain} plainCardProps={{
+               onRenderPlainCard: () => (
+                  <Stack style={{ padding: 8 }}>
+                     <Link to={`/stream/${streamId}?tab=summary`} style={{ color: modeColors.text }}>View Full Stream</Link>
+                  </Stack>
+               )
+            }}>
+               <Stack horizontal verticalAlign="center" style={{ cursor: 'pointer' }}>
+                  <Text style={{ color: modeColors.text }}>{aliasDisplayName}</Text>
+                  <FontIcon iconName="ChevronDown" style={{ fontSize: 10, marginLeft: 4, color: modeColors.text }} />
+               </Stack>
+            </HoverCard>
+         } />
+      )
+   } else {
+      pivotItems.unshift(<PivotItem headerText="All" itemKey="all" key="pivot_item_all" onRenderItemLink={() => <Link to={`/stream/${streamId}?tab=all${aliasQueryParam}`} style={{ color: modeColors.text }}>All</Link>} />)
+      pivotItems.unshift(<PivotItem headerText="Summary" itemKey="summary" key="pivot_item_summary" onRenderItemLink={() => <Link to={`/stream/${streamId}?tab=summary${aliasQueryParam}`} style={{ color: modeColors.text }}>Summary</Link>} />)
+   }
 
    let findJobsItems: IContextualMenuProps = { items: [] };
 
@@ -465,7 +510,7 @@ const StreamViewInner: React.FC = observer(() => {
       <Stack className={hordeClasses.horde}>
          <TopNav />
          <Breadcrumbs items={crumbItems} title={crumbTitle} />
-         {shown && newBuildVersion == "2" && <NewBuildV2 streamId={streamId!} jobKey={newBuildTab!} show={true} onClose={(newJobId) => {
+         {shown && newBuildVersion == "2" && <NewBuildV2 streamId={streamId!} jobKey={newBuildTab!} show={true} aliasTemplates={activeAlias?.templates} onClose={(newJobId) => {
             setShown(false);
             if (newJobId) {
                navigate(`/job/${newJobId}`);
@@ -528,10 +573,10 @@ const StreamViewInner: React.FC = observer(() => {
                </Stack>
                <Stack style={{ width: "100%", paddingTop: 12, marginLeft: 4 }} >
                   <Stack >
-                     {!isSummary && !isAllView && !isIncrementalTab && queryTab && <JobView tab={queryTab} filter={simpleFilter} />}
+                     {!isSummary && !isAllView && !isIncrementalTab && queryTab && <JobView tab={queryTab} filter={simpleFilter} aliasTemplates={activeAlias?.templates} />}
                      {isSummary && <StreamSummary />}
                      {isAllView && <JobViewAll filter={simpleFilter} />}
-                     {isIncrementalTab && <JobViewIncremental tab={queryTab} filter={simpleFilter} />}
+                     {isIncrementalTab && <JobViewIncremental tab={queryTab} filter={simpleFilter} aliasTemplates={activeAlias?.templates} />}
                   </Stack>
                </Stack>
 

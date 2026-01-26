@@ -113,6 +113,11 @@ namespace EpicGames.Horde.Streams
 		public List<GetWorkflowResponse> Workflows { get; set; }
 
 		/// <summary>
+		/// Stream aliases for this stream
+		/// </summary>
+		public List<GetStreamAliasResponse> Aliases { get; set; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="stream">The stream to construct from</param>
@@ -135,8 +140,41 @@ namespace EpicGames.Horde.Streams
 			WorkspaceTypes = stream.WorkspaceTypes.ToDictionary(x => x.Key, x => new GetWorkspaceTypeResponse(x.Value));
 			Templates = templates;
 			Workflows = stream.Workflows.ConvertAll(x => new GetWorkflowResponse(x));
+			Aliases = stream.Aliases.Select(x => new GetStreamAliasResponse(x)).ToList();
 			PausedUntil = stream.PausedUntil;
 			PauseComment = stream.PauseComment;
+		}
+	}
+
+	/// <summary>
+	/// Response describing a stream alias
+	/// </summary>
+	public class GetStreamAliasResponse : IStreamAlias
+	{
+		/// <inheritdoc/>
+		public string Name { get; set; }
+
+		/// <inheritdoc cref="IStreamAlias.Templates"/>
+		public List<TemplateId> Templates { get; set; }
+		IReadOnlyList<TemplateId> IStreamAlias.Templates => Templates;
+
+		/// <summary>
+		/// Default constructor for serialization
+		/// </summary>
+		public GetStreamAliasResponse()
+		{
+			Name = String.Empty;
+			Templates = new List<TemplateId>();
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="alias">The stream alias to construct from</param>
+		public GetStreamAliasResponse(IStreamAlias alias)
+		{
+			Name = alias.Name;
+			Templates = alias.Templates.ToList();
 		}
 	}
 

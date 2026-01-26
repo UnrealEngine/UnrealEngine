@@ -88,6 +88,20 @@ export class ProjectStore {
         return stream;
     }
 
+    streamByAliasName(aliasName: string): StreamData | undefined {
+
+        let stream: StreamData | undefined;
+
+        this._projects.forEach(p => {
+            if (stream) {
+                return;
+            }
+            stream = p.streams?.find(s => s.aliases?.find(a => a.name.toLowerCase() === aliasName.toLowerCase()));
+
+        });
+        return stream;
+    }
+
 
     streamByName(project: ProjectData, streamName: string | undefined): StreamData | undefined {
         if (!project || !project.streams) {

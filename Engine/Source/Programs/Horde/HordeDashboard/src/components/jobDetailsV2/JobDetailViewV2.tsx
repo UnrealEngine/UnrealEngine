@@ -9,6 +9,7 @@ import { useWindowSize } from "../../base/utilities/hooks";
 import { getHordeStyling } from "../../styles/Styles";
 import { BreadcrumbItem, Breadcrumbs } from "../Breadcrumbs";
 import { useQuery } from "horde/base/utilities/hooks";
+import { getStreamDisplayName, getStreamLink } from "../../base/utilities/streamUtils";
 import { TopNav } from "../TopNav";
 import { JobArtifactsPanel } from "./JobDetailArtifacts";
 import { BisectionPanel } from "./JobDetailBisection";
@@ -76,13 +77,14 @@ const JobBreadCrumbs: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDe
          return !!jtab.templates?.find(t => t === jobData.templateId);
       });
 
-      let streamLink = `/stream/${stream.id}`;
+      const aliasParam = query.get("alias");
+      let streamLink = getStreamLink(stream.id, aliasParam);
       if (tab) {
-         streamLink += `?tab=${tab.title}`;
+         streamLink += aliasParam ? `&tab=${tab.title}` : `?tab=${tab.title}`;
       }
 
       crumbItems.push({ text: stream.project!.name, link: `/project/${stream.project!.id}` });
-      crumbItems.push({ text: stream.name, link: streamLink });
+      crumbItems.push({ text: getStreamDisplayName(stream, aliasParam), link: streamLink });
 
    }
 

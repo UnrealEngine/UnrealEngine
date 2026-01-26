@@ -178,7 +178,7 @@ const sortJobGroups = (items: JobItem[]): [JobItem[], JobGroup[]] => {
 const commitCache = new CommitCache();
 const jobHandler = new JobHandler(false, undefined, commitCache);
 
-const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ tab, filter }) => {
+const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?: string[] }> = observer(({ tab, filter, aliasTemplates }) => {
 
    const { streamId } = useParams<{ streamId: string }>();
    const query = useQuery();
@@ -222,16 +222,25 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
       return <div />;
    }
 
+   const aliasTemplateSet = aliasTemplates ? new Set(aliasTemplates) : undefined;
+
    const templateNames: Set<string> = new Set();
    jobTab.templates?.forEach(name => {
       if (filterTemplate?.length && filterTemplate !== name) {
+         return;
+      }
+      // Filter by alias templates if present
+      if (aliasTemplateSet && !aliasTemplateSet.has(name)) {
          return;
       }
       templateNames.add(name);
    });
 
    if (!templateNames.size && filterTemplate?.length) {
-      templateNames.add(filterTemplate);
+      // Only add filterTemplate if it's in the alias templates (or no alias filter)
+      if (!aliasTemplateSet || aliasTemplateSet.has(filterTemplate)) {
+         templateNames.add(filterTemplate);
+      }
    }
 
    let jobs = jobHandler.jobs.filter(j => filterJob(j, filter.filterKeyword));
@@ -621,8 +630,8 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
 });
 
-export const JobView: React.FC<{ tab: string; filter: JobFilterSimple }> = ({ tab, filter }) => {
+export const JobView: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?: string[] }> = ({ tab, filter, aliasTemplates }) => {
 
-   return (<JobList tab={tab} filter={filter} />);
+   return (<JobList tab={tab} filter={filter} aliasTemplates={aliasTemplates} />);
 
 };

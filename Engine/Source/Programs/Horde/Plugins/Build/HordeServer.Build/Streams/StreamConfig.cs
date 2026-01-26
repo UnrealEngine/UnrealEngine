@@ -241,6 +241,12 @@ namespace HordeServer.Streams
 		public List<TemplateRefConfig> Templates { get; set; } = new List<TemplateRefConfig>();
 
 		/// <summary>
+		/// Stream aliases configured for this stream.
+		/// Each alias provides a named subset of the stream's templates.
+		/// </summary>
+		public List<StreamAliasConfig> Aliases { get; set; } = new List<StreamAliasConfig>();
+
+		/// <summary>
 		/// Custom permissions for this object
 		/// </summary>
 		public AclConfig Acl { get; set; } = new AclConfig();
@@ -950,6 +956,21 @@ namespace HordeServer.Streams
 		/// </summary>
 		[Required]
 		public string EnvVar { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// Configuration for a stream alias, which represents a named subset of templates
+	/// </summary>
+	public class StreamAliasConfig : IStreamAlias
+	{
+		/// <inheritdoc/>
+		[Required]
+		public string Name { get; set; } = String.Empty;
+
+		/// <inheritdoc cref="IStreamAlias.Templates"/>
+		[Required]
+		public List<TemplateId> Templates { get; set; } = new List<TemplateId>();
+		IReadOnlyList<TemplateId> IStreamAlias.Templates => Templates;
 	}
 
 	/// <summary>

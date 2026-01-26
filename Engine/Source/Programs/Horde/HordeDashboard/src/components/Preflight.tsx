@@ -67,6 +67,7 @@ export const PreflightRedirector: React.FC = () => {
    }
 
    let stream = projectStore.streamByFullname(streamName);
+   let resolvedAlias: string | undefined;
 
    if (!stream) {
 
@@ -74,6 +75,14 @@ export const PreflightRedirector: React.FC = () => {
 
       if (!stream) {
          stream = projectStore.streamByFullname(streamName + "-VS");
+      }
+
+      // Check if the stream name matches a stream alias
+      if (!stream) {
+         stream = projectStore.streamByAliasName(streamName);
+         if (stream) {
+            resolvedAlias = streamName;
+         }
       }
 
    }
@@ -110,27 +119,31 @@ export const PreflightRedirector: React.FC = () => {
          if (result && result.length === 1) {
 
             if (stream.id === result[0].streamId) {
-               
+
                let url = `/job/${result[0].id}?newbuild=true&allowtemplatechange=true&shelvedchange=${change}&p4v=true`;
 
                if (autosubmit === "true") {
                   url += "&autosubmit=true";
                }
-   
+
                if (templateId) {
                   url += `&templateId=${templateId}`;
                }
-   
+
                if (parameters.length) {
                   url += ("&" + parameters.join("&"));
                }
-   
+
                if (version === "2") {
                   url += "&newbuildversion=2"
                }
-   
+
+               if (resolvedAlias) {
+                  url += `&alias=${encodeURIComponent(resolvedAlias)}`;
+               }
+
                navigate(url, { replace: true });
-               return;   
+               return;
             } 
          }
 
@@ -150,6 +163,10 @@ export const PreflightRedirector: React.FC = () => {
 
          if (version === "2") {
             url += "&newbuildversion=2"
+         }
+
+         if (resolvedAlias) {
+            url += `&alias=${encodeURIComponent(resolvedAlias)}`;
          }
 
          navigate(url, { replace: true });

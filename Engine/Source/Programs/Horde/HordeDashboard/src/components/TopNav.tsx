@@ -15,6 +15,7 @@ import { getHordeStyling } from '../styles/Styles';
 import { ArtifactQueryState, FindArtifactsModal } from './artifacts/ArtifactsSearch';
 import { getHordePlugins, getFilteredMounts, MountType } from 'hordePlugins';
 import { SupportModal } from './SupportModal';
+import { getAliasDisplayName, getStreamLink } from '../base/utilities/streamUtils';
 
 const getStyles = () => {
 
@@ -213,7 +214,6 @@ const generateProjectMenu = (store: ProjectStore) => {
             const items = useSubMenu ? catItem.subMenuProps!.items : catItem.sectionProps!.items;
 
             streams.forEach(stream => {
-
                items.push(
                   {
                      style: { color: modeColors.text, fontSize: 12 },
@@ -244,13 +244,36 @@ const generateProjectMenu = (store: ProjectStore) => {
                }
             );
          });
+      }
 
+      // Collect all aliases from all streams
+      const allAliases: IProjectContextualMenuItem[] = [];
+      p.streams?.forEach(stream => {
+         stream.aliases?.forEach(alias => {
+            allAliases.push({
+               style: { color: modeColors.text, fontSize: 12 },
+               key: `${stream.id}_alias_${alias.name}`,
+               text: getAliasDisplayName(alias.name),
+               data: { project: p, stream: stream, alias: alias },
+               link: getStreamLink(stream.id, alias.name)
+            });
+         });
+      });
+
+      if (allAliases.length > 0) {
+         subItems.push({
+            key: `aliases_${p.id}`,
+            text: "Aliases",
+            subMenuProps: {
+               contextualMenuItemAs: ProjectMenuItem,
+               items: allAliases
+            }
+         });
       }
 
       if (!subItems.length) {
          return;
       }
-
 
       const style = { ...menuStyles } as Partial<IContextualMenuStyles>;
 

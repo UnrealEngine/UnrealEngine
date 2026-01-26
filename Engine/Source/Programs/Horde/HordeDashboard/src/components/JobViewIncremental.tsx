@@ -178,7 +178,7 @@ const sortJobGroups = (items: JobItem[]): [JobItem[], JobGroup[]] => {
    return [nitems, groups];
 };
 
-const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ tab, filter }) => {
+const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?: string[] }> = observer(({ tab, filter, aliasTemplates }) => {
 
    const { streamId } = useParams<{ streamId: string }>();
    const { projectStore } = useBackend();
@@ -223,8 +223,14 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
    const startedByName = jobTab.showNames ? "Started By" : "Change";
 
+   const aliasTemplateSet = aliasTemplates ? new Set(aliasTemplates) : undefined;
+
    const templateNames: Set<string> = new Set();
    jobTab.templates?.forEach(name => {
+      // Filter by alias templates if present
+      if (aliasTemplateSet && !aliasTemplateSet.has(name)) {
+         return;
+      }
       templateNames.add(name);
    });
 
@@ -669,8 +675,8 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
 });
 
-export const JobViewIncremental: React.FC<{ tab: string; filter: JobFilterSimple }> = ({ tab, filter }) => {
+export const JobViewIncremental: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?: string[] }> = ({ tab, filter, aliasTemplates }) => {
 
-   return (<JobList tab={tab} filter={filter} />);
+   return (<JobList tab={tab} filter={filter} aliasTemplates={aliasTemplates} />);
 
 };

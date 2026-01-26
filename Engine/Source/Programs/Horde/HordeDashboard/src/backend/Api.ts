@@ -2351,6 +2351,17 @@ export type WorkflowConfig = {
 	triageChannel?: string;
 }
 
+/**Response describing a stream alias */
+export type GetStreamAliasResponse = {
+
+	/**The unique name/identifier for this alias */
+	name: string;
+
+	/**The subset of template IDs available through this alias */
+	templates: string[];
+
+}
+
 /**Response describing a stream */
 export type GetStreamResponse = {
 
@@ -2389,6 +2400,9 @@ export type GetStreamResponse = {
 
 	/** Workflows for this stream */
 	workflows: WorkflowConfig[];
+
+	/** Stream aliases for this stream */
+	aliases?: GetStreamAliasResponse[];
 
 	/** Custom permissions for this object */
 	acl?: GetAclResponse;

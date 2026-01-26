@@ -113,6 +113,12 @@ namespace EpicGames.Horde.Streams
 		IReadOnlyList<IWorkflow> Workflows { get; }
 
 		/// <summary>
+		/// Stream aliases configured for this stream.
+		/// Each alias provides a named subset of the stream's templates.
+		/// </summary>
+		IReadOnlyList<IStreamAlias> Aliases { get; }
+
+		/// <summary>
 		/// Default settings for preflights against this stream
 		/// </summary>
 		IDefaultPreflight? DefaultPreflight { get; }
@@ -386,6 +392,23 @@ namespace EpicGames.Horde.Streams
 		/// Query for the change to use
 		/// </summary>
 		IChangeQuery? Change { get; }
+	}
+
+	/// <summary>
+	/// Represents a named alias for a stream with a subset of its templates
+	/// </summary>
+	public interface IStreamAlias
+	{
+		/// <summary>
+		/// The unique name/identifier for this alias
+		/// </summary>
+		string Name { get; }
+
+		/// <summary>
+		/// The subset of template IDs available through this alias.
+		/// These must be a subset of the enclosing IStream's Templates.
+		/// </summary>
+		IReadOnlyList<TemplateId> Templates { get; }
 	}
 
 	/// <summary>

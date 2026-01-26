@@ -10,6 +10,7 @@ import { projectStore } from '../backend/ProjectStore';
 import { useParams } from 'react-router-dom';
 import { TestDataCollection, TestDataWrapper } from '../backend/TestDataHandler'
 import { useQuery } from "horde/base/utilities/hooks";
+import { getStreamDisplayName, getStreamLink } from "../base/utilities/streamUtils";
 import { getHordeStyling } from '../styles/Styles';
 
 const getFirstComponentFromPlugin = (mount: PluginMount, id: string): React.FC<any> | undefined => {
@@ -45,6 +46,7 @@ const getTestdataBreadcrumbProps = async (testdata: TestDataWrapper) => {
     const changeName = await testdata.getChangeName();
 
     const stream = getStreamData(testdata.streamId);
+    const aliasParam = new URLSearchParams(window.location.search).get("alias");
 
     const crumbItems: BreadcrumbItem[] = [
         {
@@ -52,8 +54,8 @@ const getTestdataBreadcrumbProps = async (testdata: TestDataWrapper) => {
             link: `/project/${stream?.project?.id}`
         },
         {
-            text: stream?.name ?? "Unknown Stream",
-            link: `/stream/${stream?.id}`
+            text: getStreamDisplayName(stream, aliasParam),
+            link: stream ? getStreamLink(stream.id, aliasParam) : undefined
         },
         {
             text: `${changeName}: ${jobName}`,
