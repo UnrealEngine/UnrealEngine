@@ -26,10 +26,10 @@ public:
 	virtual void InitializeController() override final;
 	virtual bool SupportsLocalWorkers() override final;
 	virtual FString CreateUniqueFilePath() override final;
+	virtual bool SupportsVirtualFiles() const override final;
 	virtual TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) override final;
 	virtual bool PollStats(FDistributedBuildStats& OutStats) override final;
 
-	void ReportJobProcessed(const FTaskResponse& InTaskResponse, FDistributedBuildTask* CompileTask);
 	void CleanWorkingDirectory() const;
 
 	const FString& GetRootWorkingDirectory() const { return RootWorkingDirectory; }
@@ -38,6 +38,10 @@ public:
 
 	// Queue of tasks submitted by the engine, but not yet dispatched to the controller.
 	TQueue<FDistributedBuildTask*, EQueueMode::Spsc> PendingRequestedCompilationTasks;
+	std::atomic<uint32> PendingRequestedCompilationCount;
+
+	// Event used to wake the FUbaJobProcessor instance when new tasks are available or a shutdown is requested (the instance will block on this event when out of work)
+	FEventRef ProcessorWakeEvent;
 
 	virtual void SetMaxLocalWorkers(int32 InMaxNumLocalWorkers) override final
 	{

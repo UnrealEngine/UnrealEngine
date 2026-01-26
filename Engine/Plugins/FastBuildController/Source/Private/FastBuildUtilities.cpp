@@ -20,23 +20,6 @@ namespace FASTBuildControllerUtilitiesVariables
         TEXT("0: Do not send along debug information in FASTBuild. \n")
         TEXT("1: Send along debug information in FASTBuild."),
         ECVF_Default);
-
-	int32 SendAllPossibleShaderDependencies = 1;
-	FAutoConsoleVariableRef CVarFASTBuildSendAllPossibleShaderDependencies(
-        TEXT("r.FASTBuildController.SendAllPossibleShaderDependencies"),
-        SendAllPossibleShaderDependencies,
-        TEXT("Send all possible dependencies of the shaders to the remote machines.")
-        TEXT("0: Use dependencies array reported in the task structure.\n")
-        TEXT("1: Brute-force discover all possible dependencies. \n"),
-        ECVF_Default);
-}
-
-FString FastBuildUtilities::GetShaderFullPathOfShaderDependency(const FString& InVirtualPath)
-{
-	FString DependencyFilename = GetShaderSourceFilePath(InVirtualPath);
-	DependencyFilename = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*DependencyFilename);
-	FPaths::NormalizeDirectoryName(DependencyFilename);
-	return DependencyFilename;
 }
 
 void FastBuildUtilities::WriteShaderWorkerDependenciesToFile(FArchive& ScriptFile)
@@ -151,84 +134,6 @@ void FastBuildUtilities::WritePlatformCompilerDependenciesToFile(FArchive& Scrip
 	}
 }
 
-void FastBuildUtilities::WriteDependenciesForShaderToScript(const TArray<FDistributedBuildTask*>& InCompilationTasks, FArchive& ScriptFile)
-{
-	TArray<FString> FullUniqueDependenciesArray;
-	if (FASTBuildControllerUtilitiesVariables::SendAllPossibleShaderDependencies)
-	{
-		// This is kinda a hack because we are sending all possible dependencies
-		FDependencyUniqueArrayEnumerator ShaderUsfDeps = FDependencyUniqueArrayEnumerator(FullUniqueDependenciesArray, nullptr, TEXT(".usf"));
-		FDependencyUniqueArrayEnumerator ShaderUshDeps = FDependencyUniqueArrayEnumerator(FullUniqueDependenciesArray, nullptr, TEXT(".ush"));
-		FDependencyUniqueArrayEnumerator ShaderHeaderDeps = FDependencyUniqueArrayEnumerator(FullUniqueDependenciesArray, nullptr, TEXT(".h"));
-#if PLATFORM_WINDOWS
-		FDependencyUniqueArrayEnumerator ShaderHlsliDeps = FDependencyUniqueArrayEnumerator(FullUniqueDependenciesArray, nullptr, TEXT(".hlsli"));
-#endif
-
-		const TMap<FString, FString> ShaderSourceDirectoryMappings = AllShaderSourceDirectoryMappings();
-		for (auto& ShaderDirectoryMapping : ShaderSourceDirectoryMappings)
-		{
-			IFileManager::Get().IterateDirectoryRecursively(*ShaderDirectoryMapping.Value, ShaderUsfDeps);
-			IFileManager::Get().IterateDirectoryRecursively(*ShaderDirectoryMapping.Value, ShaderUshDeps);
-			IFileManager::Get().IterateDirectoryRecursively(*ShaderDirectoryMapping.Value, ShaderHeaderDeps);
-#if PLATFORM_WINDOWS
-			IFileManager::Get().IterateDirectoryRecursively(*ShaderDirectoryMapping.Value, ShaderHlsliDeps);
-#endif
-		}
-	}
-	else
-	{
-		{
-			for (FDistributedBuildTask* CompilationTask : InCompilationTasks)
-			{
-				for (const FString& Dependency : CompilationTask->CommandData.Dependencies)
-				{
-					FullUniqueDependenciesArray.AddUnique(GetShaderFullPathOfShaderDependency(Dependency));
-				}
-			}
-		}
-	}
-
-#if PLATFORM_MAC
-	const FString MetalIntermediateDir = FPaths::EngineIntermediateDir() + TEXT("/Shaders/metal");
-	FDependencyEnumerator MetalCompilerDeps = FDependencyEnumerator(ScriptFile, nullptr, nullptr);
-	IFileManager::Get().IterateDirectoryRecursively(*MetalIntermediateDir, MetalCompilerDeps);
-#endif
-
-	for (const FString& ExtraDependency : FullUniqueDependenciesArray)
-	{
-		FString SourcePath = ExtraDependency;
-		FString DestinationPath;
-		if (!FPaths::IsUnderDirectory(SourcePath, FPaths::RootDir()))
-		{
-			DestinationPath = FFastBuildControllerModule::Get().RemapPath(SourcePath);
-
-			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-			FDateTime SourceTimeStamp = PlatformFile.GetTimeStamp(*SourcePath);
-			FDateTime DestinationTimeStamp = PlatformFile.GetTimeStamp(*DestinationPath);
-
-			if (SourceTimeStamp != FDateTime::MinValue() && SourceTimeStamp != DestinationTimeStamp)
-			{
-				FString DestinationDirectory = FPaths::GetPath(DestinationPath);
-				if (!PlatformFile.DirectoryExists(*DestinationDirectory))
-				{
-					PlatformFile.CreateDirectoryTree(*DestinationDirectory);
-				}
-				PlatformFile.CopyFile(*DestinationPath, *SourcePath);
-				PlatformFile.SetTimeStamp(*DestinationPath, SourceTimeStamp);
-			}
-
-			DestinationPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*DestinationPath);
-		}
-		else
-		{
-			DestinationPath = SourcePath;
-		}
-
-		const FString ExtraFile = TEXT("\t\t'") + DestinationPath + TEXT("'," LINE_TERMINATOR_ANSI);
-		ScriptFile.Serialize((void*)StringCast<ANSICHAR>(*ExtraFile, ExtraFile.Len()).Get(), sizeof(ANSICHAR) * ExtraFile.Len());
-	}
-}
-
 void FastBuildUtilities::FASTBuildWriteScriptFileHeader(const TArray<FDistributedBuildTask*>& InCompilationTasks, FArchive& ScriptFile, const FString& WorkerName)
 {	
 	static constexpr TCHAR HeaderTemplate[] =
@@ -254,8 +159,6 @@ void FastBuildUtilities::FASTBuildWriteScriptFileHeader(const TArray<FDistribute
 	WritePlatformCompilerDependenciesToFile(ScriptFile);
 
 	WriteShaderWorkerDependenciesToFile(ScriptFile);
-
-	WriteDependenciesForShaderToScript(InCompilationTasks, ScriptFile);
 
 	const FString ExtraFilesFooter =
 		TEXT("\t}" LINE_TERMINATOR_ANSI)

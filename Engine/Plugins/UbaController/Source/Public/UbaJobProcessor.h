@@ -24,12 +24,13 @@ public:
 	
 	/** Aborts the main loop as soon as possible */
 	virtual void Stop() override;
+
+	/** Indicates whether the job processor instance is using the UBA virtual file mechanism */
+	bool IsUsingVirtualFiles() const;
 	
 	/** Creates the threads and starts the main loop */
 	void StartThread();
-	bool ProcessOutputFile(FDistributedBuildTask* CompileTask);
-
-	void HandleUbaJobFinished(FDistributedBuildTask* CompileTask);
+	void HandleUbaJobFinished(FDistributedBuildTask* CompileTask, TArray<uint8>&& OutputFileData, uint32 ExitCode);
 
 	/** Used to know when this thread has finished the main loop */
 	bool IsWorkDone() const { return bIsWorkDone;};

@@ -332,8 +332,11 @@ public:
 					WriteToOutputArchive(*OutputFilePtr, SingleJobs, PipelineJobs, PipelineJobNames);
 				}
 
-				// Change the output file name to requested one
-				IFileManager::Get().Move(*OutputFilePath, *TempFilePath);
+				// Change the output file name to requested one, if we're using a temporary output file
+				if (IsUsingTempOutput())
+				{
+					IFileManager::Get().Move(*OutputFilePath, *TempFilePath);
+				}
 			}
 
 			if (IsUsingXGE())
@@ -762,6 +765,26 @@ private:
 				}
 			};
 
+		uint32 VirtualSourceIndex = 0;
+		TStringBuilder<512> VirtualSourcePath;
+		auto LoadVirtualSourceFile = [&VirtualSourceIndex, &VirtualSourcePath, this](FShaderPreprocessOutput* PreprocessOutput)
+			{
+				if (PreprocessOutput)
+				{
+					FShaderSource& Source = PreprocessOutput->EditSource();
+					// When running via UBA we use the virtual file mechanism to pass source to avoid duplicating it in memory between 
+					// the input file and job object. from SCW's point of view it just needs to check if the compressed data in the source
+					// object is empty or not to detect if this is the current execution path.
+					checkf(Source.IsCompressed(), TEXT("Shader source sent to SCW was not compressed; this is unexpected"));
+					if (Source.GetCompressed().IsEmpty())
+					{
+						VirtualSourcePath.Reset();
+						VirtualSourcePath << InputFilePath << VirtualSourceIndex++;
+						FFileHelper::LoadFileToArray(Source.EditCompressed(), VirtualSourcePath.ToString(), FILEREAD_NoFail);
+					}
+				}
+			};
+
 		// Individual jobs
 		{
 			int32 SingleJobHeader = ShaderCompileWorkerSingleJobHeader;
@@ -783,7 +806,6 @@ private:
 				FShaderCompileJob& Job = OutSingleJobs.AddDefaulted_GetRef();
 				// Deserialize the job's inputs.
 				Job.SerializeWorkerInput(InputFile);
-				Job.Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
 				if (bIsDebugCompile)
 				{
 					bool bHasSecondary = Job.SecondaryPreprocessOutput.IsValid();
@@ -801,6 +823,13 @@ private:
 						SetupDebugCompile(Job, *DebugSourceFiles[0]);
 					}
 				}
+				else
+				{
+					LoadVirtualSourceFile(&Job.PreprocessOutput);
+					LoadVirtualSourceFile(Job.SecondaryPreprocessOutput.Get());
+				}
+
+				Job.Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
 
 				// Process the job.
 				CompileShader(GetShaderFormats(), Job, &GNumProcessedJobs);
@@ -846,14 +875,18 @@ private:
 					// Deserialize the job's inputs.
 					FShaderCompileJob* Job = PipelineJob.StageJobs[StageIndex]->GetSingleShaderJob();
 					Job->SerializeWorkerInput(InputFile);
-					Job->Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
-
 					if (bIsDebugCompile)
 					{
 						const TCHAR* DebugSourceFile = DebugSourceFileIndex < DebugSourceFileCount ? *DebugSourceFiles[DebugSourceFileIndex++] : nullptr;
 						const TCHAR* DebugSecondarySourceFile = (Job->SecondaryPreprocessOutput.IsValid() && (DebugSourceFileIndex < DebugSourceFileCount)) ? *DebugSourceFiles[DebugSourceFileIndex++] : nullptr;
 						SetupDebugCompile(*Job, DebugSourceFile, DebugSecondarySourceFile);
 					}
+					else
+					{
+						LoadVirtualSourceFile(&Job->PreprocessOutput);
+						LoadVirtualSourceFile(Job->SecondaryPreprocessOutput.Get());
+					}
+					Job->Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
 
 					// SCW doesn't run DDPI, GShaderHasCache Initialize is run  at start with no knowledge of the CustomPlatforms
 					// CustomPlatforms are known when we parse the WorkerInput so we populate the Directory here
@@ -867,6 +900,16 @@ private:
 				CompileShaderPipeline(GetShaderFormats(), &PipelineJob, &GNumProcessedJobs);
 			}
 		}
+	}
+
+	bool IsUsingTempOutput()
+	{
+		return !TempFilePath.IsEmpty();
+	}
+
+	const TCHAR* GetOutputArchivePath()
+	{
+		return IsUsingTempOutput() ? *TempFilePath : *OutputFilePath;
 	}
 
 	FArchive* CreateOutputArchive()
@@ -898,26 +941,30 @@ private:
 		}
 
 		// To make sure that the process waiting for results won't read unfinished output file,
-		// we use a temp file name during compilation.
-		do
+		// we use a temp file name during compilation. This is only necessary when not using UBA,
+		// since UBA output files are virtualized.
+		if (!IsUsingUBA())
 		{
-			FGuid Guid;
-			FPlatformMisc::CreateGuid(Guid);
-			TempFilePath = WorkingDirectory + Guid.ToString() + TEXT(".tmp");
-		} while (IFileManager::Get().FileSize(*TempFilePath) != INDEX_NONE);
+			do
+			{
+				FGuid Guid;
+				FPlatformMisc::CreateGuid(Guid);
+				TempFilePath = WorkingDirectory + Guid.ToString() + TEXT(".tmp");
+			} while (IFileManager::Get().FileSize(*TempFilePath) != INDEX_NONE);
+		}
 
 		const double StartTime2 = FPlatformTime::Seconds();
 
 		do 
 		{
 			// Create the output file.
-			OutputFilePtr = IFileManager::Get().CreateFileWriter(*TempFilePath,FILEWRITE_EvenIfReadOnly);
+			OutputFilePtr = IFileManager::Get().CreateFileWriter(GetOutputArchivePath(), FILEWRITE_EvenIfReadOnly);
 		} 
 		while (!OutputFilePtr && (FPlatformTime::Seconds() - StartTime2 < 2));
 			
 		if (!OutputFilePtr)
 		{
-			ExitWithoutCrash(FSCWErrorCode::CantSaveOutputFile, FString::Printf(TEXT("Couldn't save output file %s"), *TempFilePath));
+			ExitWithoutCrash(FSCWErrorCode::CantSaveOutputFile, FString::Printf(TEXT("Couldn't save output file %s"), GetOutputArchivePath()));
 		}
 
 		return OutputFilePtr;

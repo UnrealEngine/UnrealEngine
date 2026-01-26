@@ -436,7 +436,6 @@ protected:
 
 private:
 
-	TArray<FString> GetDependencyFilesForJobs(TArray<FShaderCommonCompileJobPtr>& Jobs);
 	void DispatchShaderCompileJobsBatch(TArray<FShaderCommonCompileJobPtr>& JobsToSerialize);
 
 	virtual const TCHAR* GetThreadName() const override;

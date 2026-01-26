@@ -202,6 +202,7 @@ void FUbaControllerModule::ShutdownModule()
 		}
 
 		PendingRequestedCompilationTasks.Empty();
+		PendingRequestedCompilationCount = 0;
 	}
 
 	CleanWorkingDirectory();
@@ -257,6 +258,11 @@ FString FUbaControllerModule::CreateUniqueFilePath()
 	return FPaths::Combine(WorkingDirectory, FString::FromInt(FolderID), FString::Printf(TEXT("%d.uba"), FileID));
 }
 
+bool FUbaControllerModule::SupportsVirtualFiles() const
+{
+	return JobDispatcherThread != nullptr && JobDispatcherThread->IsUsingVirtualFiles();
+}
+
 TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTaskCommandData& CommandData)
 {
 	check(bSupported);
@@ -268,6 +274,8 @@ TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTa
 	FDistributedBuildTask* Task = new FDistributedBuildTask(NextTaskID++, CommandData, MoveTemp(Promise));
 	{
 		PendingRequestedCompilationTasks.Enqueue(Task);
+		PendingRequestedCompilationCount++;
+		ProcessorWakeEvent->Trigger();
 	}
 
 	return MoveTemp(Future);
@@ -276,14 +284,6 @@ TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTa
 bool FUbaControllerModule::PollStats(FDistributedBuildStats& OutStats)
 {
 	return JobDispatcherThread != nullptr && JobDispatcherThread->PollStats(OutStats);
-}
-
-void FUbaControllerModule::ReportJobProcessed(const FTaskResponse& InTaskResponse, FDistributedBuildTask* CompileTask)
-{
-	if (CompileTask)
-	{
-		CompileTask->Finalize(InTaskResponse.ReturnCode);
-	}
 }
 
 UBACONTROLLER_API FUbaControllerModule& FUbaControllerModule::Get()
@@ -303,6 +303,7 @@ void FUbaControllerModule::StopAndWaitForDispatcherThread()
 	if (JobDispatcherThread)
 	{
 		JobDispatcherThread->Stop();
+		ProcessorWakeEvent->Trigger();
 		// Wait until the thread is done
 		FPlatformProcess::ConditionalSleep([&]() { return !JobDispatcherThread || JobDispatcherThread->IsWorkDone(); }, 0.1f);
 		JobDispatcherThread = nullptr;

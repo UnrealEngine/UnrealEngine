@@ -396,7 +396,7 @@ static void SplitJobsByType(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs
 }
 
 // Serialize Queued Job information
-bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& InTransferFile, EWriteTasksFlags Flags)
+bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& InTransferFile, EWriteTasksFlags Flags, TArray<FMemoryView>* OutCompressedSource)
 {
 	int32 InputVersion = ShaderCompileWorkerInputVersion;
 	InTransferFile << InputVersion;
@@ -428,7 +428,16 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 
 		for (int32 JobIndex = 0; JobIndex < QueuedSingleJobs.Num(); JobIndex++)
 		{
-			QueuedSingleJobs[JobIndex]->Input.GatherSharedInputs(SharedEnvironments, RequestShaderParameterStructures);
+			FShaderCompileJob* Job = QueuedSingleJobs[JobIndex];
+			Job->Input.GatherSharedInputs(SharedEnvironments, RequestShaderParameterStructures);
+			if (OutCompressedSource)
+			{
+				OutCompressedSource->Add(Job->PreprocessOutput.GetCompressedSource());
+				if (Job->SecondaryPreprocessOutput.IsValid())
+				{
+					OutCompressedSource->Add(Job->SecondaryPreprocessOutput->GetCompressedSource());
+				}
+			}
 		}
 
 		for (int32 JobIndex = 0; JobIndex < QueuedPipelineJobs.Num(); JobIndex++)
@@ -438,7 +447,16 @@ bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPt
 
 			for (int32 Index = 0; Index < NumStageJobs; Index++)
 			{
-				PipelineJob->StageJobs[Index]->Input.GatherSharedInputs(SharedEnvironments, RequestShaderParameterStructures);
+				FShaderCompileJob* Job = PipelineJob->StageJobs[Index];
+				Job->Input.GatherSharedInputs(SharedEnvironments, RequestShaderParameterStructures);
+				if (OutCompressedSource)
+				{
+					OutCompressedSource->Add(Job->PreprocessOutput.GetCompressedSource());
+					if (Job->SecondaryPreprocessOutput.IsValid())
+					{
+						OutCompressedSource->Add(Job->SecondaryPreprocessOutput->GetCompressedSource());
+					}
+				}
 			}
 		}
 

@@ -241,6 +241,11 @@ public:
 		return ShaderDiagnosticDatas;
 	}
 
+	FMemoryView GetCompressedSource() const
+	{
+		return PreprocessedSource.GetCompressed();
+	}
+
 	friend FArchive& operator<<(FArchive& Ar, FShaderPreprocessOutput& PreprocessOutput);
 
 private:

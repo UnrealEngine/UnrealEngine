@@ -4335,7 +4335,6 @@ FArchive& operator<<(FArchive& Ar, FShaderCompilerInput& Input)
 	Ar << Input.DebugInfoFlags;
 	Ar << Input.DebugExtension;
 	Ar << Input.DebugGroupName;
-	Ar << Input.DebugDescription;
 	Ar << Input.Hash;
 	Input.Environment.SerializeCompilationDependencies(Ar);
 	Ar << Input.ExtraSettings;
@@ -4741,6 +4740,14 @@ void FShaderCompileJob::SerializeWorkerInputNoSource(FArchive& Ar)
 	FShaderSource SourceTemp = MoveTemp(PreprocessOutput.PreprocessedSource);
 	bool bHasSecondary = SecondaryPreprocessOutput.IsValid();
 	FShaderSource SecondarySourceTemp = bHasSecondary ? MoveTemp(SecondaryPreprocessOutput->PreprocessedSource) : FShaderSource();
+
+	// we still want to serialize the decompressed size so when using source file virtualization via UBA we can just pass the source binary blob
+	// as-is as a virtual input file.
+	PreprocessOutput.PreprocessedSource.DecompressedCharCount = SourceTemp.DecompressedCharCount;
+	if (bHasSecondary)
+	{
+		SecondaryPreprocessOutput->PreprocessedSource.DecompressedCharCount = SecondarySourceTemp.DecompressedCharCount;
+	}
 
 	SerializeWorkerInput(Ar);
 

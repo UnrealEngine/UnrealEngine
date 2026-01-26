@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Memory/MemoryView.h"
 #include "Modules/ModuleInterface.h"
 #include "Features/IModularFeatures.h"
 #include "Async/Async.h"
@@ -10,6 +11,8 @@ struct FDistributedBuildTaskResult
 {
 	int32 ReturnCode;
 	bool bCompleted;
+	// If the distributed controller supports virtual files, the output file data will be populated here instead of being written to a file on disk
+	TArray<uint8> OutputData;
 };
 
 struct FDistributedBuildStats
@@ -25,10 +28,13 @@ struct FTaskCommandData
 	FString InputFileName;
 	FString OutputFileName;
 	FString ExtraCommandArgs;
-	FString Description; // Optional string describing the task. Shows up in UBA trace files for each job.
+	FString Description; 						// Optional string describing the task; can be used by the controller implementation for debug purposes (i.e. UBA breadcrumbs)
 	uint32 DispatcherPID = 0;
-	TArray<FString> Dependencies;
-	TArray<FString> AdditionalOutputFolders; // Optional additional folder(s) which task may write artifacts to
+	TArray<uint8> InputFileData; 				// Optional byte array containing the contents of the input file; only used if the controller supports virtual files
+	TArray <FMemoryView> SourceData; 			// Optional array of memory views containing the compressed source files; only used if the controller supports virtual files 
+												// (note that these are populated from the FShaderSource objects owned by FShaderPreprocessOutput, and so this must remain alive 
+												// for the duration of the build task)
+	TArray<FString> AdditionalOutputFolders; 	// Optional additional folder(s) which task may write artifacts to
 };
 
 struct FDistributedBuildTask
@@ -54,16 +60,15 @@ struct FDistributedBuildTask
 	}
 
 	/** Sets the promised task result to being completed with the specified return code. */
-	void Finalize(int32 InReturnCode)
+	void Finalize(int32 InReturnCode, TArray<uint8>&& OutputData = {})
 	{
 		FDistributedBuildTaskResult Result;
 		Result.ReturnCode = InReturnCode;
 		Result.bCompleted = true;
+		Result.OutputData = MoveTemp(OutputData);
 		Promise.SetValue(Result);
 	}
 };
-
-using FTask UE_DEPRECATED(5.6, "FTask from DistributedBUildControllerInterface.h has been renamed to FDistributedBuildTask in UE5.6") = FDistributedBuildTask;
 
 struct FTaskResponse
 {
@@ -80,6 +85,10 @@ public:
 	virtual bool SupportsLocalWorkers() { return false; }
 	
 	virtual bool RequiresRelativePaths() { return false; }
+
+	// Override to return true if this distributed controller supports file virtualization; by doing so the distributed compilation thread will skip writing input files to disk
+	// and instead populate FTaskCommandData::InputFileData and FTaskCommandData::SourceData, as well as reading results from memory instead of a file on disk
+	virtual bool SupportsVirtualFiles() const { return false; }
 
 	// Sets the maxmium number of local workers. Ignored if this controller does not support local workers.
 	virtual void SetMaxLocalWorkers(int32 InMaxNumLocalWorkers) { /*dummy*/ }
