@@ -1315,7 +1315,7 @@ namespace UE::Audio::Insights
 			// new largest row, position the nodes around X = 0.0
 			PositionRowAroundOrigin(RowToProcess);
 
-			// Propagate change down the hierachy - moving nodes relative to their inputs
+			// Propagate change down the hierarchy - moving nodes relative to their inputs
 			for (int32 PreviousRowsIndex = RowToProcessIndex - 1; PreviousRowsIndex >= 0; --PreviousRowsIndex)
 			{
 				const TArray<int32> PrevRowOfIndexes = NodeIndexRows[PreviousRowsIndex];
