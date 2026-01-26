@@ -53,6 +53,7 @@ class UMovieSceneControlRigParameterTrack
 public:
 
 	CONTROLRIG_API static bool ShouldUseLegacyTemplate();
+	CONTROLRIG_API static bool ShouldCacheLegacyTemplate();
 
 	// UMovieSceneTrack interface
 	virtual FMovieSceneEvalTemplatePtr CreateTemplateForSection(const UMovieSceneSection& InSection) const override;
@@ -301,7 +302,7 @@ private:
 
 struct FScopedLegacyEvaluationTrack
 {
-	FScopedLegacyEvaluationTrack(UMovieSceneControlRigParameterTrack* InTrack);
+	CONTROLRIG_API FScopedLegacyEvaluationTrack(UMovieSceneControlRigParameterTrack* InTrack);
 	CONTROLRIG_API FScopedLegacyEvaluationTrack(const UMovieSceneSection* InSection);
 	CONTROLRIG_API ~FScopedLegacyEvaluationTrack();
 private:

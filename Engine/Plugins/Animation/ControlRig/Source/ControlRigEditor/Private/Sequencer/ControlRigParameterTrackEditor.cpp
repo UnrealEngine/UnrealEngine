@@ -5157,6 +5157,21 @@ void FControlRigParameterTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime
 
 	if (UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
 	{
+		TMap<UMovieSceneControlRigParameterTrack*, TUniquePtr<FScopedLegacyEvaluationTrack>> CachedEvaluationTracks;
+	
+		// Cache the evaluation tracks if requested
+		if (UMovieSceneControlRigParameterTrack::ShouldCacheLegacyTemplate())
+		{
+			IterateTracks([&CachedEvaluationTracks](UMovieSceneControlRigParameterTrack* Track)
+		   {
+			   if (Track && !CachedEvaluationTracks.Contains(Track))
+			   {
+				   CachedEvaluationTracks.Emplace(Track, new FScopedLegacyEvaluationTrack(Track));
+			   }
+			   return true;
+		   });
+		}
+		
 		// Legacy behavior uses all the legacy mechanisms
 		return FKeyframeTrackEditor<UMovieSceneControlRigParameterTrack>::ProcessKeyOperation(InKeyTime, Operation, InSequencer, OutResults);
 	}

@@ -84,6 +84,21 @@ namespace UE::MovieScene
 		return Type != EControlRigControlType::Num && IndexWithinControl != INDEX_NONE;
 	}
 
+	void InterrogateTrack(UMovieSceneTrack* Track, const FMovieSceneContext& Context, FMovieSceneInterrogationData& Container, UObject* BindingOverride)
+	{
+		if (Track)
+		{
+			UMovieSceneControlRigParameterTrack* ControlRigTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
+			if (ControlRigTrack && ControlRigTrack->GetLegacyEvaluationTrack())
+			{
+				return ControlRigTrack->GetLegacyEvaluationTrack()->Interrogate(Context, Container, BindingOverride);
+			}
+
+			FMovieSceneEvaluationTrack EvalTrack = CastChecked<IMovieSceneTrackTemplateProducer>(Track)->GenerateTrackTemplate(Track);
+			return EvalTrack.Interrogate(Context, Container, BindingOverride);
+		}
+	}
+	
 } // namespace UE::MovieScene
 
 #if WITH_EDITOR
@@ -138,12 +153,12 @@ struct FParameterFloatChannelEditorData
 
 		if (Track)
 		{
-			FMovieSceneEvaluationTrack EvalTrack = CastChecked<IMovieSceneTrackTemplateProducer>(Track)->GenerateTrackTemplate(Track);
 			FMovieSceneInterrogationData InterrogationData;
-			RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
-
-			FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
-			EvalTrack.Interrogate(Context, InterrogationData, Object);
+			{
+				RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
+				FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
+				UE::MovieScene::InterrogateTrack(Track, Context, InterrogationData, Object);
+			}
 
 			float Val = 0.0f;
 			for (const FFloatInterrogationData& InVector : InterrogationData.Iterate<FFloatInterrogationData>(UMovieSceneControlRigParameterSection::GetFloatInterrogationKey()))
@@ -340,12 +355,12 @@ struct FParameterVectorChannelEditorData
 
 		if (Track)
 		{
-			FMovieSceneEvaluationTrack EvalTrack = CastChecked<IMovieSceneTrackTemplateProducer>(Track)->GenerateTrackTemplate(Track);
 			FMovieSceneInterrogationData InterrogationData;
-			RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
-
-			FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
-			EvalTrack.Interrogate(Context, InterrogationData, Object);
+			{
+				RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
+				FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
+				UE::MovieScene::InterrogateTrack(Track, Context, InterrogationData, Object);
+			}
 
 			switch (NumChannels)
 			{
@@ -842,14 +857,13 @@ struct FParameterTransformChannelEditorData
 	static void GetValueAndWeight(FName ParameterName, UObject* Object, UMovieSceneSection*  SectionToKey, int32 Index, FFrameNumber KeyTime, FFrameRate TickResolution, FMovieSceneRootEvaluationTemplateInstance& RootTemplate,
 		float& OutValue, float& OutWeight)
 	{
-		UMovieSceneTrack* Track = SectionToKey->GetTypedOuter<UMovieSceneTrack>();
-		FMovieSceneEvaluationTrack EvalTrack = CastChecked<UMovieSceneControlRigParameterTrack>(Track)->GenerateTrackTemplate(Track);
 		FMovieSceneInterrogationData InterrogationData;
-		RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
-
-		FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
-		EvalTrack.Interrogate(Context, InterrogationData, Object);
-
+		{
+			RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
+			FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
+			UE::MovieScene::InterrogateTrack(SectionToKey->GetTypedOuter<UMovieSceneTrack>(), Context, InterrogationData, Object);
+		}
+		
 		FVector CurrentPos = FVector::ZeroVector;
 		FRotator CurrentRot = FRotator::ZeroRotator;
 		FVector CurrentScale = FVector::ZeroVector;

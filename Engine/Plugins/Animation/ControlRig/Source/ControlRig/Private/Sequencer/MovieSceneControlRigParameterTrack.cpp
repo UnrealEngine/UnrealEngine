@@ -64,6 +64,11 @@ bool UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate()
 	return UE::MovieScene::GUseLegacyControlRigTemplate || !UMovieSceneEntitySystem::IsCustomSchedulingEnabled();
 }
 
+bool UMovieSceneControlRigParameterTrack::ShouldCacheLegacyTemplate()
+{
+	return ShouldUseLegacyTemplate() && UE::MovieScene::GUseScopedLegacyControlRigTemplate;
+}
+
 FColor UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor = FColor(65, 89, 194, 65);
 FColor UMovieSceneControlRigParameterTrack::LayeredRigTrackColor = FColor(173, 151, 114);
 
@@ -1612,7 +1617,7 @@ const TUniquePtr<FMovieSceneEvaluationTrack>& UMovieSceneControlRigParameterTrac
 
 FScopedLegacyEvaluationTrack::FScopedLegacyEvaluationTrack(UMovieSceneControlRigParameterTrack* InTrack)
 	: WeakTrack(InTrack)
-	, bCacheTemplate(UE::MovieScene::GUseScopedLegacyControlRigTemplate && UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
+	, bCacheTemplate(UMovieSceneControlRigParameterTrack::ShouldCacheLegacyTemplate())
 {
 	if (InTrack && bCacheTemplate)
 	{
@@ -1638,8 +1643,7 @@ FScopedLegacyEvaluationTrack::~FScopedLegacyEvaluationTrack()
 {
 	if (UMovieSceneControlRigParameterTrack* Track = WeakTrack.Get())
 	{
-		ensure(bCacheTemplate == (UE::MovieScene::GUseScopedLegacyControlRigTemplate && UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate()));
-		
+		ensure(bCacheTemplate == UMovieSceneControlRigParameterTrack::ShouldCacheLegacyTemplate());
 		if (bCacheTemplate)
 		{
 			Track->LegacyEvaluationTrackCount--;
