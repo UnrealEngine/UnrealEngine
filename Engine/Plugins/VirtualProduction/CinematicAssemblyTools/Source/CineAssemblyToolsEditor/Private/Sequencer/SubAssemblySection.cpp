@@ -25,13 +25,24 @@ FText FSubAssemblySection::GetSectionTitle() const
 	return FText::GetEmpty();
 }
 
+float FSubAssemblySection::GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const
+{
+	static constexpr float ShotSectionHeight = 98.0f;
+	static constexpr float SubsequenceSectionHeight = 50.0f;
+
+	return MovieSceneSubAssemblySection->IsCinematicShotSection() ? ShotSectionHeight : SubsequenceSectionHeight;
+}
+
 TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 {
+	const FMargin SectionTextPadding = (MovieSceneSubAssemblySection->IsCinematicShotSection()) ? FMargin(0.0f, 12.0f, 0.0f, 0.0f) : FMargin(0.0f, 2.0f, 0.0f, 0.0f);
+	const FMargin OriginTextPadding = (MovieSceneSubAssemblySection->IsCinematicShotSection()) ? FMargin(0.0f, 15.0f, 0.0f, 0.0f) : FMargin(0.0f, 5.0f, 0.0f, 0.0f);
+
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Top)
-		.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+		.Padding(SectionTextPadding)
 		[
 			// TODO: Validate that the tokenized text could possibly be a valid asset name
 			SAssignNew(EditableTextBlock, SNamingTokensEditableTextBox)
@@ -45,12 +56,43 @@ TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 
 		+ SHorizontalBox::Slot()
 		.FillWidth(1.0f)
-		.Padding(0.0f, 5.0f, 0.0f, 0.0f)
+		.Padding(OriginTextPadding)
 		[
 			SNew(STextBlock)
 				.Text(this, &FSubAssemblySection::GetOriginText)
 				.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
 		];
+}
+
+int32 FSubAssemblySection::OnPaintSection(FSequencerSectionPainter& InPainter) const
+{
+	InPainter.LayerId = InPainter.PaintSectionBackground();
+
+	// Draw the film border used by shot tracks
+	if (MovieSceneSubAssemblySection->IsCinematicShotSection())
+	{
+		static const FSlateBrush* FilmBorder = FAppStyle::GetBrush("Sequencer.Section.FilmBorder");
+
+		FVector2D LocalHeaderSize = InPainter.HeaderGeometry.GetLocalSize();
+
+		FSlateDrawElement::MakeBox(
+			InPainter.DrawElements,
+			InPainter.LayerId++,
+			InPainter.SectionGeometry.ToPaintGeometry(FVector2D(LocalHeaderSize.X - 2.f, 7.f), FSlateLayoutTransform(FVector2D(1.f, 4.f))),
+			FilmBorder,
+			InPainter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect
+		);
+
+		FSlateDrawElement::MakeBox(
+			InPainter.DrawElements,
+			InPainter.LayerId++,
+			InPainter.SectionGeometry.ToPaintGeometry(FVector2D(LocalHeaderSize.X - 2.f, 7.f), FSlateLayoutTransform(FVector2D(1.f, LocalHeaderSize.Y - 11.f))),
+			FilmBorder,
+			InPainter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect
+		);
+	}
+
+	return InPainter.LayerId;
 }
 
 FReply FSubAssemblySection::OnSectionDoubleClicked(const FGeometry& SectionGeometry, const FPointerEvent& MouseEvent)

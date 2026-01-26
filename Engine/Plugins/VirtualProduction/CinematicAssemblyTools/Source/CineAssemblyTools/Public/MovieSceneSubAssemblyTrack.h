@@ -8,9 +8,19 @@
 
 #define UE_API CINEASSEMBLYTOOLS_API
 
+/** 
+ * Indicates the underlying track type for which this track is a placeholder
+ */
+UENUM()
+enum class ESubAssemblyTrackType : uint8
+{
+	SubsequenceTrack,  /** This track is a placeholder for a UMovieSceneSubTrack */
+	CinematicShotTrack /** This track is a placeholder for a UMovieSceneCinematicShotTrack */
+};
+
 /**
- * A Track to hold SubAssemblies within a parent CineAssembly.
- * Used by the Schema Sequencer tool to support custom behavior above and beyond normal SubTracks
+ * The UMovieSceneSubAssemblyTrack is only supported in the Template Assembly of a CineAssemblySchema as a placeholder track.
+ * The Track Type indicates which underlying track should be created in place of this track when creating an Assembly from a Schema Template.
  */
 UCLASS(BlueprintType, MinimalAPI)
 class UMovieSceneSubAssemblyTrack : public UMovieSceneSubTrack
@@ -23,6 +33,31 @@ public:
 	//~ Begin UMovieSceneTrack interface
 	UE_API virtual UMovieSceneSection* CreateNewSection() override;
 	//~ End UMovieSceneTrack interface
+
+	//~ Begin UMovieSceneNameableTrack interface
+#if WITH_EDITOR
+	UE_API virtual FText GetDefaultDisplayName() const override;
+#endif // WITH_EDITOR
+	//~ End UMovieSceneNameableTrack interface
+
+	/** Returns true is this track represents a UMovieSceneSubTrack */
+	UE_API bool IsSubsequenceTrack() const;
+
+	/** Returns true is this track represents a UMovieSceneCinematicShotTrack */
+	UE_API bool IsCinematicShotTrack() const;
+
+	/** Sets the underlying track type that this track is meant to represent */
+	UE_API void SetTrackType(ESubAssemblyTrackType InTrackType);
+
+#if WITH_EDITOR
+	/** Get the icon brush for this track, determined by the track type */
+	UE_API FName GetTrackIconBrush() const;
+#endif // WITH_EDITOR
+
+private:
+	/** Indicates the underlying track type for which this track is a placeholder */
+	UPROPERTY()
+	ESubAssemblyTrackType TrackType = ESubAssemblyTrackType::CinematicShotTrack;
 };
 
 #undef UE_API

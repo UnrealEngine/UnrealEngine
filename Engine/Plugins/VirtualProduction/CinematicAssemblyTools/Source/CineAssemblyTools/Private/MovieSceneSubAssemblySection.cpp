@@ -5,6 +5,7 @@
 #include "CineAssembly.h"
 #include "CineAssemblySchema.h"
 #include "LevelSequence.h"
+#include "MovieSceneSubAssemblyTrack.h"
 
 #define LOCTEXT_NAMESPACE "MovieSceneSubAssemblySection"
 
@@ -17,17 +18,29 @@ UMovieSceneSubAssemblySection::UMovieSceneSubAssemblySection(const FObjectInitia
 {
 }
 
-bool UMovieSceneSubAssemblySection::IsReferenceSection()
+bool UMovieSceneSubAssemblySection::IsReferenceSection() const
 { 
 	return SectionType == ESubAssemblySectionType::Reference; 
 }
 
-bool UMovieSceneSubAssemblySection::IsTemplateSection()
+bool UMovieSceneSubAssemblySection::IsTemplateSection() const
 { 
 	return SectionType == ESubAssemblySectionType::Template;
 }
 
-UObject* UMovieSceneSubAssemblySection::GetAssemblyTemplate()
+bool UMovieSceneSubAssemblySection::IsSubsequenceSection() const
+{
+	UMovieSceneSubAssemblyTrack* SubAssemblyTrack = GetTypedOuter<UMovieSceneSubAssemblyTrack>();
+	return (SubAssemblyTrack && SubAssemblyTrack->IsSubsequenceTrack());
+}
+
+bool UMovieSceneSubAssemblySection::IsCinematicShotSection() const
+{
+	UMovieSceneSubAssemblyTrack* SubAssemblyTrack = GetTypedOuter<UMovieSceneSubAssemblyTrack>();
+	return (SubAssemblyTrack && SubAssemblyTrack->IsCinematicShotTrack());
+}
+
+UObject* UMovieSceneSubAssemblySection::GetAssemblyTemplate() const
 {
 	return AssemblyTemplate;
 }

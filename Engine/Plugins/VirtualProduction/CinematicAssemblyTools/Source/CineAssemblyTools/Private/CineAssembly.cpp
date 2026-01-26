@@ -12,10 +12,12 @@
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
 #include "NamingTokensEngineSubsystem.h"
+#include "Sections/MovieSceneCinematicShotSection.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Tracks/MovieSceneCinematicShotTrack.h"
 #include "Tracks/MovieSceneEventTrack.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UniversalObjectLocator.h"
@@ -134,8 +136,8 @@ ETrackSupport UCineAssembly::IsTrackSupportedImpl(TSubclassOf<class UMovieSceneT
 	if (GetTypedOuter<UCineAssemblySchema>())
 	{
 		// Event tracks are not supported in the Schema Sequencer
-		// Normal Subsequence Tracks are not supported in the Schema Sequencer, because the custom SubAssembly Track is used instead
-		if ((InTrackClass == UMovieSceneEventTrack::StaticClass()) || (InTrackClass == UMovieSceneSubTrack::StaticClass()))
+		// Subsequence Tracks and Cinematic Shot Tracks are not supported in the Schema Sequencer, because the custom SubAssembly Track is used instead
+		if ((InTrackClass == UMovieSceneEventTrack::StaticClass()) || (InTrackClass == UMovieSceneSubTrack::StaticClass()) || (InTrackClass == UMovieSceneCinematicShotTrack::StaticClass()))
 		{
 			return ETrackSupport::NotSupported;
 		}
@@ -215,20 +217,30 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 		}
 
 #if WITH_EDITOR
-		// Replace any SubAssemblyTracks we find with normal SubTracks (and create any SubAssemblies needed by those tracks)
+		// Replace any SubAssemblyTracks we find with either a MovieSceneSubTrack or MovieSceneCinematicShotTrack, depending on the TrackType
 		while (UMovieSceneSubAssemblyTrack* SubAssemblyTrack = MovieScene->FindTrack<UMovieSceneSubAssemblyTrack>())
 		{
-			// Add a new SubTrack to the MovieScene. The SubAssemblyTrack will be removed from the MovieScene at the bottom of this loop.
-			UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(MovieScene->AddTrack(UMovieSceneSubTrack::StaticClass()));
-			SubTrack->SetDisplayName(SubAssemblyTrack->GetDisplayName());
+			// Add a new track to the MovieScene. The SubAssemblyTrack will be removed from the MovieScene at the bottom of this loop.
+			UClass* TrackClass = SubAssemblyTrack->IsSubsequenceTrack() ? UMovieSceneSubTrack::StaticClass() : UMovieSceneCinematicShotTrack::StaticClass();
+			UMovieSceneNameableTrack* NewTrack = Cast<UMovieSceneNameableTrack>(MovieScene->AddTrack(TrackClass));
+
+			NewTrack->SetDisplayName(SubAssemblyTrack->GetDisplayName());
 
 			for (UMovieSceneSection* Section : SubAssemblyTrack->GetAllSections())
 			{
 				if (UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section))
 				{
-					// Create a new SubSection, with the relevant properties copied from the SubAssemblySection, and add it to the new SubTrack
-					UMovieSceneSubSection* NewSubSection = NewObject<UMovieSceneSubSection>(SubTrack, NAME_None, SubAssemblySection->GetFlags(), SubAssemblySection);
-					SubTrack->AddSection(*NewSubSection);
+					// Create a new section, with the relevant properties copied from the SubAssemblySection, and add it to the new track
+					UClass* SectionClass = SubAssemblyTrack->IsSubsequenceTrack() ? UMovieSceneSubSection::StaticClass() : UMovieSceneCinematicShotSection::StaticClass();
+					UMovieSceneSubSection* NewSubSection = NewObject<UMovieSceneSubSection>(NewTrack, SectionClass, NAME_None, SubAssemblySection->GetFlags(), SubAssemblySection);
+
+					NewTrack->AddSection(*NewSubSection);
+
+					// Remove the tint from the section that was used in the Schema editor to differentiate between template and reference sections
+					if (NewSubSection->GetColorTint() == UMovieSceneSubAssemblySection::TemplateSectionColorTint)
+					{
+						NewSubSection->SetColorTint(UMovieSceneSubAssemblySection::ReferenceSectionColorTint);
+					}
 
 					if (SubAssemblySection->IsTemplateSection())
 					{

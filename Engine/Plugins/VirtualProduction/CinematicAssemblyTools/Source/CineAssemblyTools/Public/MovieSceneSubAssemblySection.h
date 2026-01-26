@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Sections/MovieSceneSubSection.h"
+#include "Sections/MovieSceneCinematicShotSection.h"
 
 #include "MovieSceneSubAssemblySection.generated.h"
 
@@ -17,10 +17,11 @@ enum class ESubAssemblySectionType : uint8
 };
 
 /**
- * Implements a section in SubAssembly Tracks
+ * The UMovieSceneSubAssemblySection is only supported in the Template Assembly of a CineAssemblySchema as a placeholder section.
+ * The Track containing this section has a TrackType that indicates which section should be created when creating an Assembly from a Schema Template.
  */
 UCLASS(BlueprintType, MinimalAPI)
-class UMovieSceneSubAssemblySection : public UMovieSceneSubSection
+class UMovieSceneSubAssemblySection : public UMovieSceneCinematicShotSection
 {
 	GENERATED_BODY()
 
@@ -34,13 +35,19 @@ public:
 #endif //WITH_EDITOR
 
 	/** Returns true if this section is used as a reference to an existing sequence */
-	UE_API bool IsReferenceSection();
+	UE_API bool IsReferenceSection() const;
 
 	/** Returns true if this section is used as a template to create a new sequence */
-	UE_API bool IsTemplateSection();
+	UE_API bool IsTemplateSection() const;
+
+	/** Returns true if this section is a placeholder for a UMovieSceneSubSection */
+	UE_API bool IsSubsequenceSection() const;
+
+	/** Returns true if this section is a placeholder for a UMovieSceneCinematicShotSection */
+	UE_API bool IsCinematicShotSection() const;
 
 	/** Returns the Assembly Template object */
-	UE_API UObject* GetAssemblyTemplate();
+	UE_API UObject* GetAssemblyTemplate() const;
 
 #if WITH_EDITOR
 	/** Sets the Assembly Template and updates the SequenceName to match the new template */
@@ -59,14 +66,13 @@ public:
 	/** Name of the protected AssemblyTemplate property */
 	static UE_API const FName AssemblyTemplatePropertyName;
 
+	static const FColor ReferenceSectionColorTint;
+	static const FColor TemplateSectionColorTint;
+
 protected:
 	/** The object that will be used as a template to create a new sequence in this section. Can be a Level Sequence, Cine Assembly, or Schema */
 	UPROPERTY(EditAnywhere, Category = "Sequence")
 	TObjectPtr<UObject> AssemblyTemplate;
-
-private:
-	static const FColor ReferenceSectionColorTint;
-	static const FColor TemplateSectionColorTint;
 };
 
 #undef UE_API

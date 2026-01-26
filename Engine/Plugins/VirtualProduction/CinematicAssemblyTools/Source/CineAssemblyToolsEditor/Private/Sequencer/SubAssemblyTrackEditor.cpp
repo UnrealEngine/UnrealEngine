@@ -11,6 +11,7 @@
 #include "MovieSceneToolsProjectSettings.h"
 #include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 #include "MVVM/Views/ViewUtilities.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "SequencerSettings.h"
@@ -70,12 +71,12 @@ bool FSubAssemblyTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& Targ
 		return false;
 	}
 
-	if (!SupportsSequence(Sequence))
+	if (!Sequence->GetMovieScene())
 	{
 		return false;
 	}
 
-	if (!CanHandleAssetAdded(Sequence))
+	if (!SupportsSequence(Sequence))
 	{
 		return false;
 	}
@@ -115,9 +116,99 @@ TSharedRef<ISequencerSection> FSubAssemblyTrackEditor::MakeSectionInterface(UMov
 	return MakeShared<FSubAssemblySection>(GetSequencer(), SubAssemblySection);
 }
 
+void FSubAssemblyTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
+{
+	// This Track Editor mimics both the Subsequence Track Editor and Cinematic Shot Track Editor for the purpose of creating the Schema's template sequence
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ShotTrackName", "Shot Track"),
+		LOCTEXT("ShotTrackToolTip", "A cinematic shot track."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.CinematicShot"),
+		FUIAction(FExecuteAction::CreateLambda([this]() 
+			{
+				AddSubAssemblyTrack(ESubAssemblyTrackType::CinematicShotTrack);
+			}))
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("SubTrackName", "Subsequence Track"),
+		LOCTEXT("SubTrackToolTip", "A track that can contain other sequences."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Sub"),
+		FUIAction(FExecuteAction::CreateLambda([this]()
+			{
+				AddSubAssemblyTrack(ESubAssemblyTrackType::SubsequenceTrack);
+			}))
+	);
+}
+
+UMovieSceneSubAssemblyTrack* FSubAssemblyTrackEditor::AddSubAssemblyTrack(ESubAssemblyTrackType TrackType)
+{
+	UMovieScene* FocusedMovieScene = GetFocusedMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return nullptr;
+	}
+
+	// Regardless of the track type, a new MovieSceneSubAssemblyTrack is added to the Schema's template sequence
+	UMovieSceneSubAssemblyTrack* NewTrack = Cast<UMovieSceneSubAssemblyTrack>(FocusedMovieScene->AddTrack(UMovieSceneSubAssemblyTrack::StaticClass()));
+	NewTrack->SetTrackType(TrackType);
+
+	if (GetSequencer().IsValid())
+	{
+		GetSequencer()->OnAddTrack(NewTrack, FGuid());
+	}
+
+	return NewTrack;
+}
+
 TSharedPtr<SWidget> FSubAssemblyTrackEditor::BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
 {
 	return UE::Sequencer::MakeAddButton(GetSubTrackName(), FOnGetContent::CreateRaw(this, &FSubAssemblyTrackEditor::BuildAddSubSequenceComboButtonContent, Params.ViewModel.AsWeak()), Params.ViewModel);
+}
+
+TSharedPtr<SWidget> FSubAssemblyTrackEditor::BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName)
+{
+	// This label column widget resembles an SOutlinerItemViewBase, but allows the different track types to each support their own icon and text label
+	if (ColumnName == UE::Sequencer::FCommonOutlinerNames::Label)
+	{
+		UE::Sequencer::TViewModelPtr<UE::Sequencer::ITrackExtension> TrackModel = Params.ViewModel->FindAncestorOfType<UE::Sequencer::ITrackExtension>(true);
+		if (!TrackModel)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		UMovieSceneSubAssemblyTrack* Track = Cast<UMovieSceneSubAssemblyTrack>(TrackModel->GetTrack());
+		if (!Track)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		return SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SExpanderArrow, Params.TreeViewRow)
+					.IndentAmount(10.0f)
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4.0f, 0.0f)
+			[
+				SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush(Track->GetTrackIconBrush()))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+					.Text(Track->GetDefaultDisplayName())
+					.Font(FAppStyle::GetFontStyle("Sequencer.AnimationOutliner.RegularFont"))
+			];
+	}
+
+	return FSubTrackEditor::BuildOutlinerColumnWidget(Params, ColumnName);
 }
 
 TSharedRef<SWidget> FSubAssemblyTrackEditor::BuildAddSubSequenceComboButtonContent(UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel)
@@ -263,6 +354,15 @@ void FSubAssemblyTrackEditor::AddNewSequenceToTrack(UMovieSceneSubAssemblyTrack*
 	UCineAssembly* NewAssembly = NewObject<UCineAssembly>();
 	NewAssembly->Initialize();
 
+	// Set the playback range of the new assembly to match the template object (if possible)
+	if (UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(TemplateObject))
+	{
+		if (NewAssembly->GetMovieScene() && Sequence->GetMovieScene())
+		{
+			NewAssembly->GetMovieScene()->SetPlaybackRange(Sequence->GetMovieScene()->GetPlaybackRange());
+		}
+	}
+
 	FSubTrackEditor::AddSequenceToTrack(NewAssembly, Track);
 
 	// Find the SubAssemblySection in the Track that was just created (i.e. whose Sequence matches the one just created) and set its Assembly Template to be the input template object
@@ -308,17 +408,23 @@ void FSubAssemblyTrackEditor::OnAssetEnterPressedAsReference(const TArray<FAsset
 
 void FSubAssemblyTrackEditor::OnDroppedAsTemplate(UObject* Asset)
 {
-	UMovieScene* FocusedMovieScene = GetFocusedMovieScene();
-	UMovieSceneSubAssemblyTrack* NewTrack = Cast<UMovieSceneSubAssemblyTrack>(FindOrCreateSubTrack(FocusedMovieScene, nullptr));
+	// Determine the appropriate track type for the dropped asset
+	ESubAssemblyTrackType TrackType = ESubAssemblyTrackType::SubsequenceTrack;
+	if (UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(Asset))
+	{
+		TrackType = (Sequence->GetMovieScene()->GetCameraCutTrack()) ? ESubAssemblyTrackType::CinematicShotTrack : ESubAssemblyTrackType::SubsequenceTrack;
+	}
 
+	UMovieSceneSubAssemblyTrack* NewTrack = AddSubAssemblyTrack(TrackType);
 	AddNewSequenceToTrack(NewTrack, Asset);
 }
 
 void FSubAssemblyTrackEditor::OnDroppedAsReference(UMovieSceneSequence* Sequence)
 {
-	UMovieScene* FocusedMovieScene = GetFocusedMovieScene();
-	UMovieSceneSubAssemblyTrack* NewTrack = Cast<UMovieSceneSubAssemblyTrack>(FindOrCreateSubTrack(FocusedMovieScene, nullptr));
+	// Determine the appropriate track type for the dropped sequence
+	ESubAssemblyTrackType TrackType = (Sequence->GetMovieScene()->GetCameraCutTrack()) ? ESubAssemblyTrackType::CinematicShotTrack : ESubAssemblyTrackType::SubsequenceTrack;
 
+	UMovieSceneSubAssemblyTrack* NewTrack = AddSubAssemblyTrack(TrackType);
 	FSubTrackEditor::AddSequenceToTrack(Sequence, NewTrack);
 }
 
