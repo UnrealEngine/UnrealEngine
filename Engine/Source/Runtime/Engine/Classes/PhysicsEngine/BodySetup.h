@@ -28,6 +28,7 @@
 #include "BodySetup.generated.h"
 
 class ITargetPlatform;
+class USkeletalMesh;
 class UPhysicalMaterial;
 class UPhysicalMaterialMask;
 class UPrimitiveComponent;
@@ -224,6 +225,11 @@ class UBodySetup : public UBodySetupCore
 
 	/** Indicates whether this setup has any cooked collision data. This is set when writing to or reading from cooked data, but not authoritative for assets in the editor. */
 	uint8 bHasCookedCollisionData:1;
+	/**
+	 * Reports whether CookedFormatProvider was set and we should give an error when trying to read CookedData if
+	 * the provider is no longer available. Transient flag set in CreateBodySetup.
+	 */
+	uint8 bHasCookedFormatProvider : 1;
 
 	/** 
 	 * Indicates that we will never use convex or trimesh shapes. This is an optimization to skip checking for binary data.
@@ -274,8 +280,12 @@ class UBodySetup : public UBodySetupCore
 	UPROPERTY(EditAnywhere, Category=Collision, meta=(FullyExpand = "true"))
 	FBodyInstance DefaultInstance;
 
-	/** Cooked physics data override. This is needed in cases where some other body setup has the cooked data and you don't want to own it or copy it. See per poly skeletal mesh */
-	FFormatContainer* CookedFormatDataOverride;
+	/**
+	 * Cooked physics data override. This is needed in cases where some other body setup has the
+	 * cooked data and you don't want to own it or copy it. See per poly skeletal mesh.
+	 * This is a transient pointer that can be set during CreateBodySetup.
+	 */
+	TWeakObjectPtr<const USkeletalMesh> CookedFormatProvider;
 
 	/** Build scale for this body setup (static mesh settings define this value) */
 	UPROPERTY()
@@ -332,7 +342,8 @@ public:
 	{
 		NoError,
 		FailedToLock,
-		FailedToCook
+		FailedToCook,
+		DataFormatProviderUnavailable,
 	};
 
 	struct FBodySetupTryCookResult

@@ -279,7 +279,8 @@ void USkeletalMeshComponent::CreateBodySetup()
 		GetSkeletalMeshAsset()->CreateBodySetup();
 		UBodySetup* OriginalBodySetup = SkeletalMeshConst->GetBodySetup();
 		BodySetup->CopyBodyPropertiesFrom(OriginalBodySetup);
-		BodySetup->CookedFormatDataOverride = &OriginalBodySetup->CookedFormatData;
+		BodySetup->CookedFormatProvider = SkeletalMeshConst;
+		BodySetup->bHasCookedFormatProvider = true;
 	}
 
 	BodySetup->CollisionTraceFlag = CTF_UseComplexAsSimple;
