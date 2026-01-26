@@ -10,7 +10,8 @@
 /**
  * Interface to provide access to tool tips on widgets.
  */
-class ITypedElementUiTooltipCapability : public ITypedElementUiCapability
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class UE_DEPRECATED(5.8, "Please use FTypedElementLabelColumn and FAttributeBinder to bind the tooltip attribute to the widget instead") ITypedElementUiTooltipCapability : public ITypedElementUiCapability
 {
 public:
 	SLATE_METADATA_TYPE(ITypedElementUiTooltipCapability, ITypedElementUiCapability)
@@ -27,7 +28,7 @@ public:
 };
 
 template<typename WidgetType>
-class TTypedElementUiTooltipCapability : public ITypedElementUiTooltipCapability
+class UE_DEPRECATED(5.8, "Please use FTypedElementLabelColumn and FAttributeBinder to bind the tooltip attribute to the widget instead") TTypedElementUiTooltipCapability : public ITypedElementUiTooltipCapability
 {
 public:
 	explicit TTypedElementUiTooltipCapability(WidgetType& InWidget) : Widget(InWidget){}
@@ -65,3 +66,4 @@ public:
 private:
 	WidgetType& Widget;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

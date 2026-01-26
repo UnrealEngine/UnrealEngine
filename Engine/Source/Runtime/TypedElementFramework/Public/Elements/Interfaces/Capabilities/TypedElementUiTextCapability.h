@@ -6,6 +6,7 @@
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /**
  * Interface to provide access to widgets that support working with text.
  */
@@ -40,3 +41,4 @@ public:
 private:
 	WidgetType& Widget;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

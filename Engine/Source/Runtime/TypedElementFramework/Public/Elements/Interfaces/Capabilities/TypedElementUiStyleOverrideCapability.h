@@ -7,6 +7,7 @@
 
 struct FSlateColor;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /**
  * Interface to provide access to widgets that support working with style overrides.
  */
@@ -35,3 +36,4 @@ public:
 private:
 	WidgetType& Widget;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
