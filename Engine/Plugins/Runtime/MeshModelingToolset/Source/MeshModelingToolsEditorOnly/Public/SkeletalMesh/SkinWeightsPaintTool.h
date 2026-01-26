@@ -36,6 +36,7 @@ class FEditorViewportClient;
 class UVolumetricBrushStampIndicator;
 class USkeletonModifier;
 class SButton;
+class SReferenceSkeletonTree;
 class FSkeletalMeshNotifierBindScope;
 
 namespace UE::Geometry 
@@ -826,6 +827,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnWeightsChanged);
 	FOnWeightsChanged OnWeightsChanged;
 
+	/** Returns the skeleton tree displayed when using this tool */
+	const TSharedPtr<SReferenceSkeletonTree>& GetToolSkeletonTree() const { return ToolSkeletonTree; }
+
 protected:
 	// UInteractiveTool overrides
 	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
@@ -961,6 +965,9 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UWeightToolSelectionIsolator> SelectionIsolator = nullptr;
 	
+	/** The skeleton tree displayed when using this tool */
+	TSharedPtr<SReferenceSkeletonTree> ToolSkeletonTree;
+
 	// editor state to restore when exiting the paint tool
 	FString PreviewProfileToRestore;
 

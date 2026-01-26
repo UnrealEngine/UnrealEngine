@@ -232,7 +232,7 @@ public:
 	UE_API void GetSelectedBoneNames(TArray<FName>& OutSelectedBoneNames) const;
 	TArray<TSharedPtr<FBoneElement>> GetSelectedItems() const;
 	bool HasSelectedItems() const;
-	void SelectItemFromNames(const TArray<FName>& InBoneNames, bool bFrameSelection = false);
+	UE_API void SelectItemFromNames(const TArray<FName>& InBoneNames, bool bFrameSelection = false);
 
 	UE_API TSharedPtr<ISkeletalMeshNotifier> GetNotifier();
 

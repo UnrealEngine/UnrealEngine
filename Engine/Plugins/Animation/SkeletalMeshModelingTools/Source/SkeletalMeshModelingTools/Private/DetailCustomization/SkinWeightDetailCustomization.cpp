@@ -12,6 +12,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "SkeletalMesh/SReferenceSkeletonTree.h"
 
 #define LOCTEXT_NAMESPACE "SkinWeightToolSettingsEditor"
 
@@ -1310,7 +1311,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 			.ToolTipText(LOCTEXT("PruneButtonTooltip",
 				"Removes influences with weights below the given threshold value.\n"
 				"Pruned bones are removed from the list of bones affecting the given vertex.\n"
-				"Pruned bones will no longer recieve weight when a vertex is normalized.\n"
+				"Pruned bones will no longer receive weight when a vertex is normalized.\n"
 				"This command operates on the selected vertices."))
 			.OnClicked_Lambda([this]()
 			{
@@ -1735,6 +1736,7 @@ void SVertexWeightEditor::Construct(const FArguments& InArgs, USkinWeightsPaintT
 				return Tool.IsValid() && !Tool->GetMainMeshSelector()->GetSelectedVertices().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
 			})
 			.SelectionMode(ESelectionMode::Single)
+			.OnSelectionChanged(this, &SVertexWeightEditor::OnSelectionChanged)
 			.ListItemsSource( &ListViewItems )
 			.OnGenerateRow_Lambda([this](TSharedPtr<FWeightEditorElement> Element, const TSharedRef<STableViewBase>& OwnerTableView)
 			{
@@ -1782,6 +1784,24 @@ void SVertexWeightEditor::RefreshView()
 	}
 	
 	ListView->RequestListRefresh();
+}
+
+void SVertexWeightEditor::OnSelectionChanged(TSharedPtr<FWeightEditorElement> Selection, ESelectInfo::Type SelectInfo)
+{
+	if (!Selection.IsValid() ||
+		!Tool.IsValid())
+	{
+		return;
+	}
+	const USkinWeightsPaintTool& ToolRef = *Tool.Get();
+	
+	if (const TSharedPtr<SReferenceSkeletonTree>& SkeletonTree = ToolRef.GetToolSkeletonTree())
+	{
+		const FName BoneName = ToolRef.GetBoneNameFromIndex(Selection->BoneIndex);
+
+		constexpr bool bFrameSelection = true;
+		SkeletonTree->SelectItemFromNames({ BoneName }, bFrameSelection);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

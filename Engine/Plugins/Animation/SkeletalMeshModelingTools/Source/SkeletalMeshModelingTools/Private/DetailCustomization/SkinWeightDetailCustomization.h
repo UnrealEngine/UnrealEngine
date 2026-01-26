@@ -93,6 +93,8 @@ public:
 	void RefreshView();
 
 private:
+	/** Called when the selection in this editor changed */
+	void OnSelectionChanged(TSharedPtr<FWeightEditorElement> Selection, ESelectInfo::Type SelectInfo);
 
 	// the vertex weight list view
 	TSharedPtr<SWeightEditorListViewType> ListView;

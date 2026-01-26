@@ -4256,7 +4256,7 @@ TSharedPtr<SWidget> USkinWeightsPaintTool::GetCustomSkeletonTreeWidget(TSharedPt
 			return true;
 		});
 	
-	TSharedPtr<SReferenceSkeletonTree> ToolSkeletonTree =
+	ToolSkeletonTree =
 		SNew(SReferenceSkeletonTree)
 		.Modifier(SkeletonReader)
 		.Delegates(Delegates);
