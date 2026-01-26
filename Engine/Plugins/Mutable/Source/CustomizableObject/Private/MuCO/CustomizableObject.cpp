@@ -1036,6 +1036,10 @@ void UCustomizableObjectPrivate::PostCompile()
 	MeshIdRegistry = MakeShared<UE::Mutable::Private::FMeshIdRegistry>();
 	ImageIdRegistry = MakeShared<UE::Mutable::Private::FImageIdRegistry>();
 	
+	MeshCache.Clear();
+	SkeletonCache.Clear();
+	TextureCache.Clear();
+
 	for (TObjectIterator<UCustomizableObjectInstance> It; It; ++It)
 	{
 		if (It->GetCustomizableObject() == this->GetPublic())
@@ -1978,6 +1982,12 @@ void FMeshCache::Add(const TArray<UE::Mutable::Private::FMeshId>& Key, UCustomiz
 }
 
 
+void FMeshCache::Clear()
+{
+	GeneratedMeshes = MakeShared<FMeshCacheRegistry>();
+}
+
+
 USkeleton* FSkeletonCache::Get(const TArray<uint16>& Key)
 {
 	const TWeakObjectPtr<USkeleton>* Result = MergedSkeletons.Find(Key);
@@ -2004,6 +2014,11 @@ void FSkeletonCache::Add(const TArray<uint16>& Key, USkeleton* Value)
 	}
 }
 
+
+void FSkeletonCache::Clear()
+{
+	MergedSkeletons.Empty();
+}
 
 UTexture2D* FTextureCache::Get(const FId& Key)
 {
@@ -2042,6 +2057,12 @@ void FTextureCache::Remove(const UTexture2D& Value)
 			break;
 		}
 	}
+}
+
+
+void FTextureCache::Clear()
+{
+	GeneratedTextures.Empty();
 }
 
 
@@ -3318,16 +3339,18 @@ void UCustomizableObjectPrivate::LogMemory()
 			StringsTotal += Entry.GetAllocatedSize();
 		}
 
+		int32 ConstantNames = Program.ConstantNames.GetAllocatedSize();
+
 		int32 SkeletonsTotal = Program.ConstantSkeletons.GetAllocatedSize();
 		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton>& Entry : Program.ConstantSkeletons)
 		{
-			SkeletonsTotal += sizeof(UE::Mutable::Private::FSkeleton) + Entry->DebugBoneNames.GetAllocatedSize() + Entry->BoneIds.GetAllocatedSize() + Entry->BoneParents.GetAllocatedSize();
+			SkeletonsTotal += sizeof(UE::Mutable::Private::FSkeleton) + Entry->BoneNames.GetAllocatedSize() + Entry->BoneIds.GetAllocatedSize() + Entry->BoneParents.GetAllocatedSize();
 		}
 
 		int32 PhysicsTotal = Program.ConstantPhysicsBodies.GetAllocatedSize();
 		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody>& Entry : Program.ConstantPhysicsBodies)
 		{
-			PhysicsTotal += sizeof(UE::Mutable::Private::FPhysicsBody) + Entry->BoneIds.GetAllocatedSize() + Entry->Bodies.GetAllocatedSize() + Entry->BodiesCustomIds.GetAllocatedSize();
+			PhysicsTotal += sizeof(UE::Mutable::Private::FPhysicsBody) + Entry->BodiesBoneNames.GetAllocatedSize() + Entry->Bodies.GetAllocatedSize() + Entry->BodiesCustomIds.GetAllocatedSize();
 			for (const UE::Mutable::Private::FPhysicsBodyAggregate& Body : Entry->Bodies)
 			{
 				PhysicsTotal += Body.Spheres.GetAllocatedSize() + Body.Boxes.GetAllocatedSize() + Body.Convex.GetAllocatedSize() + Body.Sphyls.GetAllocatedSize() + Body.TaperedCapsules.GetAllocatedSize();
@@ -3346,7 +3369,8 @@ void UCustomizableObjectPrivate::LogMemory()
 
 		int32 ModelTotal = ByteCode + OpAddress + Roms 
 			+ ImageTotal + MeshesTotal 
-			+ StringsTotal + SkeletonsTotal + PhysicsTotal
+			+ StringsTotal + ConstantNames
+			+ SkeletonsTotal + PhysicsTotal
 			+ ParametersTotal;
 
 
@@ -3374,7 +3398,6 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->AnimBPs;
 				Arch << ModelResources->AnimBpOverridePhysiscAssetsInfo;
 				Arch << ModelResources->MaterialSlotNames;
-				Arch << ModelResources->BoneNamesMap;
 				Arch << ModelResources->Sockets;
 				Arch << ModelResources->SkinWeightProfilesInfo;
 				Arch << ModelResources->MeshMetadata;

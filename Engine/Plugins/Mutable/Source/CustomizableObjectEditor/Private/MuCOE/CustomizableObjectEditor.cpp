@@ -62,7 +62,6 @@
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "MuCO/BoneNames.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCOE/CompileRequest.h"
@@ -1461,8 +1460,7 @@ void FCustomizableObjectEditor::CodeViewer() const
 		return;
 	}
 	
-	const TSharedRef<FBoneNames> BoneNames = MakeShared<FBoneNames>(); // TODO DebuggerCompile does not create a UModelResource
-	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>();
 	
 	const TSharedPtr<SDockTab> NewMutableObjectTab = SNew(SDockTab)
 	.Label(LOCTEXT("CodeViewer", "Code Viewer"))

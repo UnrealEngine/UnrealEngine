@@ -22,7 +22,7 @@ class ASTOpMeshTransformWithBone final : public ASTOp
 public:
 	ASTChild SourceMesh;
 	ASTChild Matrix;
-	FBoneName BoneName;
+	FName BoneName = NAME_None;
 	float ThresholdFactor = 0.05f;
 public:
 

@@ -83,14 +83,14 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(BChannelUsage));
 		Result = HashCombineFast(Result, GetTypeHash(AChannelUsage));
 
-		for (const FBoneName& S : BonesToDeform)
+		for (FName Bone : BonesToDeform)
 		{
-			Result = HashCombineFast(Result, GetTypeHash(S.Id));
+			Result = HashCombineFast(Result, GetTypeHash(Bone));
 		}
 
-		for (const FBoneName& S : PhysicsToDeform)
+		for (FName PhysicsBone : PhysicsToDeform)
 		{
-			Result = HashCombineFast(Result, GetTypeHash(S.Id));
+			Result = HashCombineFast(Result, GetTypeHash(PhysicsBone));
 		}
 
 		return Result;
@@ -185,15 +185,15 @@ namespace UE::Mutable::Private
 			AppendCode(program.ByteCode, Args);
 
 			AppendCode(program.ByteCode, (int32)BonesToDeform.Num());
-			for (const FBoneName& S : BonesToDeform)
+			for (FName Bone : BonesToDeform)
 			{
-				AppendCode(program.ByteCode, S);
+				AppendCode(program.ByteCode, program.AddConstant(Bone));
 			}
 
 			AppendCode(program.ByteCode, (int32)PhysicsToDeform.Num());
-			for (const FBoneName& S : PhysicsToDeform)
+			for (FName PhysicsBone : PhysicsToDeform)
 			{
-				AppendCode(program.ByteCode, S);
+				AppendCode(program.ByteCode, program.AddConstant(PhysicsBone));
 			}
 		}
 	}

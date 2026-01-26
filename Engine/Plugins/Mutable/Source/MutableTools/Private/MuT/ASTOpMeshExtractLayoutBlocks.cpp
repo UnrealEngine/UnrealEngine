@@ -11,7 +11,6 @@
 #include "MuT/ASTOpMeshApplyPose.h"
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpMeshMerge.h"
-#include "MuT/ASTOpMeshSetSkeleton.h"
 #include "MuT/ASTOpMeshPrepareLayout.h"
 #include "MuT/ASTOpConstantResource.h"
 #include "MuR/Model.h"
@@ -205,14 +204,6 @@ namespace UE::Mutable::Private
 					newAt = newOp;
 				}
 			}
-			break;
-		}
-
-		case EOpType::ME_SETSKELETON:
-		{
-			Ptr<ASTOpMeshSetSkeleton> NewOp = UE::Mutable::Private::Clone<ASTOpMeshSetSkeleton>(at);
-			NewOp->Source = Visit( NewOp->Source.child(), currentSinkOp);
-			newAt = NewOp;
 			break;
 		}
 

@@ -18,7 +18,6 @@
 #include "UObject/StrongObjectPtr.h"
 #include "GPUSkinVertexFactory.h"
 #include "SkinnedAssetCompiler.h"
-#include "MuCO/BoneNames.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 
@@ -220,8 +219,8 @@ namespace UnrealConversionUtils
 	void SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
 		const UE::Mutable::Private::FMesh* InMutableMesh,
-		const TArray<UE::Mutable::Private::FBoneName>& InBoneMap,
-		const TMap<UE::Mutable::Private::FBoneName, TPair<FName, uint16>>& BoneInfoMap,
+		const FReferenceSkeleton& InRefSkeleton,
+		const TArray<FName>& InBoneMap,
 		const int32 InFirstBoneMapIndex,
 		const TArray<const FMutableSurfaceMetadata*>& SurfacesMetadata)
 	{
@@ -274,20 +273,13 @@ namespace UnrealConversionUtils
 				Section.bCastShadow = SurfacesMetadata[SurfaceIndex]->bCastShadow;
 			}
 
-			// InBoneMaps may contain bonemaps from other sections. Copy the bones belonging to this mesh.
+			// InBoneMaps may contain BoneMaps from other sections. Copy the bones belonging to this mesh.
 			FirstBone += InFirstBoneMapIndex;
 			
 			Section.BoneMap.Reserve(BoneCount);
 			for (int32 BoneMapIndex = 0; BoneMapIndex < BoneCount; ++BoneMapIndex, ++FirstBone)
 			{
-				if (InBoneMap.IsValidIndex(FirstBone))
-				{
-					UE::Mutable::Private::FBoneName FirstBoneName = InBoneMap[FirstBone];
-					if (const TPair<FName, uint16>* Found = BoneInfoMap.Find(FirstBoneName))
-					{
-						Section.BoneMap.Add(Found->Value);
-					}
-				}
+				Section.BoneMap.Add(InRefSkeleton.FindBoneIndex(InBoneMap[FirstBone]));
 			}
 		}
 	}
@@ -1032,7 +1024,7 @@ namespace UnrealConversionUtils
 	}
 
 	
-	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result, const TSharedRef<FBoneNames>& BoneNames)
+	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData);
 
@@ -1071,7 +1063,7 @@ namespace UnrealConversionUtils
 #endif
 
 		UE::Tasks::FTask ConversionTask = UE::Tasks::Launch(TEXT("ConversionTask"),
-			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex, BoneNames]()
+			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex]()
 			{
 				FSkeletalMeshRenderData* Data = SkeletalMesh->GetResourceForRendering();
 
@@ -1150,7 +1142,7 @@ namespace UnrealConversionUtils
 
 		
 		UE::Tasks::FTask FinalConversionTask = UE::Tasks::Launch( TEXT("MutableRuntimeMeshConversionFinal"),
-			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex, Result, BoneNames]()
+			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex, Result]()
 			{
 				MUTABLE_CPUPROFILER_SCOPE(MeshConversion);
 
@@ -1176,14 +1168,10 @@ namespace UnrealConversionUtils
 
 				const FSkelMeshRenderSection& Section = Context->OriginalLOD->RenderSections[SectionIndex];
 					
-				// Skeleton data
-				bool bBoneMapModified = false;
-				TArray<FBoneIndexType> BoneMap;
-				TArray<FBoneIndexType> RemappedBoneMapIndices;
-
 				bool bIgnoreSkeleton = false;
 				if (!bIgnoreSkeleton)
 				{
+					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Skeleton)
 					USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 					if (!Skeleton)
 					{
@@ -1191,43 +1179,23 @@ namespace UnrealConversionUtils
 						return;
 					}
 
-					const TArray<uint16>& SourceRequiredBones = Context->OriginalLOD->RequiredBones;
-
-					// Build RequiredBones array
-					TArray<FBoneIndexType> RequiredBones;
-					RequiredBones.Reserve(SourceRequiredBones.Num());
-
-					for (const FBoneIndexType& RequiredBoneIndex : SourceRequiredBones)
-					{
-						RequiredBones.AddUnique(RequiredBoneIndex);
-					}
-
-					// Rebuild BoneMap
-					const TArray<uint16>& SourceBoneMap = Section.BoneMap;
-					const int32 NumBonesInBoneMap = SourceBoneMap.Num();
-
-					for (int32 BoneIndex = 0; BoneIndex < NumBonesInBoneMap; ++BoneIndex)
-					{
-						const FBoneIndexType FinalBoneIndex = SourceBoneMap[BoneIndex];
-
-						const int32 BoneMapIndex = BoneMap.AddUnique(FinalBoneIndex);
-						RemappedBoneMapIndices.Add(BoneMapIndex);
-
-						bBoneMapModified = bBoneMapModified || SourceBoneMap[BoneIndex] != FinalBoneIndex;
-					}
-
 					// Create the skeleton, poses, and BoneMap for this mesh
 					UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = 
 							UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeleton>();
 					Result->SetSkeleton(MutableSkeleton);
 
+					const TArray<uint16>& RequiredBones = Context->OriginalLOD->RequiredBones;
 					const int32 NumRequiredBones = RequiredBones.Num();
 					Result->SetBonePoseCount(NumRequiredBones);
-					MutableSkeleton->SetBoneCount(NumRequiredBones);
 
-					// MutableBoneMap will not keep an index to the Skeleton, but to the BoneName
-					TArray<UE::Mutable::Private::FBoneName> MutableBoneMap;
-					MutableBoneMap.SetNum(BoneMap.Num());
+					MutableSkeleton->BoneNames.Reserve(NumRequiredBones);
+					MutableSkeleton->BoneParents.Reserve(NumRequiredBones);
+
+					const TArray<uint16>& BoneMap = Section.BoneMap;
+					const int32 NumBonesInBoneMap = BoneMap.Num();
+
+					TArray<UE::Mutable::Private::FBoneIdOrIndex> MutableBoneMap;
+					MutableBoneMap.SetNum(NumBonesInBoneMap);
 
 					TArray<FMatrix> ComposedRefPoseMatrices;
 					ComposedRefPoseMatrices.SetNum(NumRequiredBones);
@@ -1240,22 +1208,14 @@ namespace UnrealConversionUtils
 						const FMeshBoneInfo& BoneInfo = RefBoneInfo[RefSkeletonBoneIndex];
 						const int32 ParentBoneIndex = RequiredBones.Find(BoneInfo.ParentIndex);
 
-						// Set bone hierarchy
-
-						// Get the bone id
-						UE::Mutable::Private::FBoneName BoneName = BoneNames->FindOrAdd(BoneInfo.Name);
-						
-						MutableSkeleton->SetBoneName(BoneIndex, BoneName);
-						MutableSkeleton->SetBoneParent(BoneIndex, ParentBoneIndex);
-
-						// Debug. Will not be serialized
-						MutableSkeleton->SetDebugName(BoneIndex, BoneInfo.Name);
+						UE::Mutable::Private::FBoneIdOrIndex MutableBoneIndex;
+						MutableBoneIndex.Index = MutableSkeleton->AddBone(BoneInfo.Name, ParentBoneIndex);
 
 						// BoneMap: Convert RefSkeletonBoneIndex to BoneId
 						const int32 BoneMapIndex = BoneMap.Find(RefSkeletonBoneIndex);
 						if (BoneMapIndex != INDEX_NONE)
 						{
-							MutableBoneMap[BoneMapIndex] = BoneName;
+							MutableBoneMap[BoneMapIndex] = MutableBoneIndex;
 						}
 
 						if (ParentBoneIndex >= 0)
@@ -1275,7 +1235,7 @@ namespace UnrealConversionUtils
 						EnumAddFlags(BoneUsageFlags, BoneMapIndex != INDEX_NONE ? UE::Mutable::Private::EBoneUsageFlags::Skinning : UE::Mutable::Private::EBoneUsageFlags::None);
 						EnumAddFlags(BoneUsageFlags, ParentBoneIndex == INDEX_NONE ? UE::Mutable::Private::EBoneUsageFlags::Root : UE::Mutable::Private::EBoneUsageFlags::None);
 
-						Result->SetBonePose(BoneIndex, BoneName, BoneTransform, BoneUsageFlags);
+						Result->SetBonePose(BoneIndex, MutableBoneIndex, BoneTransform, BoneUsageFlags);
 					}
 
 					Result->SetBoneMap(MutableBoneMap);
@@ -1293,6 +1253,7 @@ namespace UnrealConversionUtils
 				// Position buffer
 				int32 CurrentVertexBuffer = 0;
 				{
+					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Positions)
 					MutableMeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer, Vertices);
 
 					int32 ElementSize = Vertices.Buffers[CurrentVertexBuffer].ElementSize;
@@ -1306,6 +1267,8 @@ namespace UnrealConversionUtils
 
 				// Tangent buffer
 				{
+					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Tangent)
+
 					bool bIsHighPrecision = Context->DataLOD->StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
 
 					const UE::Mutable::Private::EMeshBufferSemantic Semantics[2] = { UE::Mutable::Private::EMeshBufferSemantic::Tangent, UE::Mutable::Private::EMeshBufferSemantic::Normal };
@@ -1336,6 +1299,8 @@ namespace UnrealConversionUtils
 
 				// Texture coords buffer
 				{
+					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_TexCoords)
+
 					int32 NumTexCoords = Context->OriginalLOD->GetNumTexCoords();
 
 					constexpr int32 MaxChannelCount = 4;
@@ -1369,6 +1334,8 @@ namespace UnrealConversionUtils
 				// Skin buffer
 				if (Section.MaxBoneInfluences > 0)
 				{
+					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Skin)
+
 					const FSkinWeightVertexBuffer* SkinBuffer = Context->DataLOD->GetSkinWeightVertexBuffer();
 					const int32 MaxBoneIndexTypeSizeBytes = SkinBuffer->GetBoneIndexByteSize();
 					const int32 MaxBoneWeightTypeSizeBytes = SkinBuffer->GetBoneWeightByteSize();
@@ -1388,6 +1355,8 @@ namespace UnrealConversionUtils
 				// Colour buffer
 				if (Context->DataLOD->StaticVertexBuffers.ColorVertexBuffer.GetNumVertices() > 0)
 				{
+					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Color)
+
 					const FColorVertexBuffer& ColorBuffer = Context->DataLOD->StaticVertexBuffers.ColorVertexBuffer;
 
 					MutableMeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, Vertices);
@@ -1406,6 +1375,8 @@ namespace UnrealConversionUtils
 
 				// Indices
 				{
+					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Indices)
+
 					int32 FirstIndexIndex = Section.BaseIndex;
 					int32 IndexCount = Section.NumTriangles * 3;
 					int32 ElementSize = Context->DataLOD->MultiSizeIndexContainer.GetDataTypeSize();

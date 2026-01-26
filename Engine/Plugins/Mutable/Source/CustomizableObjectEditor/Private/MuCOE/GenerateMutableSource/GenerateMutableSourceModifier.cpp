@@ -97,7 +97,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		ClipNode->SetParams(TypedNodeClip->B, TypedNodeClip->Exponent);
 		ClipNode->SetMorphEllipse(TypedNodeClip->Radius, TypedNodeClip->Radius2, TypedNodeClip->RotationAngle);
 
-		ClipNode->SetVertexSelectionBone(GenerationContext.CompilationContext->GetBoneUnique(TypedNodeClip->BoneName), TypedNodeClip->MaxEffectRadius);
+		ClipNode->SetVertexSelectionBone(TypedNodeClip->BoneName, TypedNodeClip->MaxEffectRadius);
 
 		ClipNode->MultipleTagsPolicy = TypedNodeClip->MultipleTagPolicy;
 		ClipNode->RequiredTags = TypedNodeClip->GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
@@ -653,7 +653,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifierMeshTransformWithBone> TransformNode = new UE::Mutable::Private::NodeModifierMeshTransformWithBone();
 		Result = TransformNode;
 
-		TransformNode->BoneName = GenerationContext.CompilationContext->GetBoneUnique(*TypedNodeTransformWithBone->BoneName);
+		TransformNode->BoneName = *TypedNodeTransformWithBone->BoneName;
 		TransformNode->ThresholdFactor = TypedNodeTransformWithBone->ThresholdFactor;
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeTransformWithBone->GetTransformPin()))

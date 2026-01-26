@@ -167,6 +167,7 @@ namespace UE::Mutable::Private
 		Result->CustomId = CustomId;
 
 		Result->Bodies = Bodies;
+		Result->BodiesBoneNames = BodiesBoneNames;
 		Result->BoneIds = BoneIds;
 		Result->BodiesCustomIds = BodiesCustomIds;
 
@@ -176,20 +177,10 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
-	void FPhysicsBody::SetCustomId(int32 InCustomId)
-	{
-		CustomId = InCustomId;
-	}
-
-	int32 FPhysicsBody::GetCustomId() const
-	{
-		return CustomId;
-	}
-
 	void FPhysicsBody::SetBodyCount(int32 Count)
 	{
 		Bodies.SetNum(Count);
-		BoneIds.SetNum(Count);
+		BodiesBoneNames.SetNum(Count);
 		BodiesCustomIds.Init(-1, Count);
 	}
 
@@ -198,30 +189,16 @@ namespace UE::Mutable::Private
 		return Bodies.Num();
 	}
 
-	const FBoneName& FPhysicsBody::GetBodyBoneId(int32 B) const
+	void FPhysicsBody::SetBody(int32 BodyIndex, FName InBoneName, int32 InBodyCustomId)
 	{
-		check(BoneIds.IsValidIndex(B));
-		return BoneIds[B];
+		BodiesBoneNames[BodyIndex] = InBoneName;
+		BodiesCustomIds[BodyIndex] = InBodyCustomId;
 	}
 
-	void FPhysicsBody::SetBodyBoneId(int32 B, const FBoneName& BoneId)
+	FName FPhysicsBody::GetBodyBoneName(int32 BodyIndex) const
 	{
-		check(BoneIds.IsValidIndex(B));
-		BoneIds[B] = BoneId;
-	}
-
-	int32 FPhysicsBody::GetBodyCustomId(int32 B) const
-	{
-		check(B >= 0 && B < BodiesCustomIds.Num());
-
-		return BodiesCustomIds[B];
-	}
-
-	void FPhysicsBody::SetBodyCustomId(int32 B, int32 BodyCustomId)
-	{
-		check(B >= 0 && B < BodiesCustomIds.Num());
-
-		BodiesCustomIds[B] = BodyCustomId;
+		check(BodiesBoneNames.IsValidIndex(BodyIndex));
+		return BodiesBoneNames[BodyIndex];
 	}
 
 	int32 FPhysicsBody::GetSphereCount(int32 B) const
@@ -590,6 +567,20 @@ namespace UE::Mutable::Private
 		return Bodies[B].TaperedCapsules[I].Name;
 	}
 
+	void FPhysicsBody::ConvertBoneIdsToNames(const TMap<uint32, FName>& ConstantNames)
+	{
+		if (BodiesBoneNames.IsEmpty())
+		{
+			BodiesBoneNames.Reserve(BoneIds.Num());
+
+			for (uint32 BoneId : BoneIds)
+			{
+				BodiesBoneNames.Add(ConstantNames.FindChecked(BoneId));
+			}
+
+			BoneIds.Empty();
+		}
+	}
 
 	void FPhysicsBody::Serialise(FOutputArchive& Arch) const
 	{
