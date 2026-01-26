@@ -4805,9 +4805,8 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	}
 
 	// Allow HMD to modify the view later, just before rendering
-	const bool bStereoRendering = GEngine->IsStereoscopic3D( InViewport );
-	FCanvas* DebugCanvas = Viewport->GetDebugCanvas();
-	if (DebugCanvas)
+	const bool bStereoRendering = GEngine->IsStereoscopic3D(InViewport);
+	if (FCanvas* DebugCanvas = Viewport->GetDebugCanvas())
 	{
 		DebugCanvas->SetScaledToRenderTarget(bStereoRendering);
 		DebugCanvas->SetStereoRendering(bStereoRendering);
@@ -5063,28 +5062,21 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		}
 	}
 
-	// NOTE: DebugCanvasObject will be created by UDebugDrawService::Draw() if it doesn't already exist.
-	UDebugDrawService::Draw(ViewFamily.EngineShowFlags, Viewport, View, DebugCanvas);
-	UCanvas* DebugCanvasObject = FindObjectChecked<UCanvas>(GetTransientPackage(),TEXT("DebugCanvasObject"));
-	DebugCanvasObject->Canvas = DebugCanvas;
-	DebugCanvasObject->Init( Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, View , DebugCanvas);
-
-
-	// Stats display
-	if( IsRealtime() && ShouldShowStats() && DebugCanvas)
+	if (FCanvas* DebugCanvas = Viewport->GetDebugCanvas())
 	{
-		const int32 XPos = 4;
-		TArray< FDebugDisplayProperty > EmptyPropertyArray;
-		DrawStatsHUD( World, Viewport, DebugCanvas, NULL, EmptyPropertyArray, GetViewLocation(), GetViewRotation() );
-	}
+		// NOTE: DebugCanvasObject will be created by UDebugDrawService::Draw() if it doesn't already exist.
+		UDebugDrawService::Draw(ViewFamily.EngineShowFlags, Viewport, View, DebugCanvas);
+		UCanvas* DebugCanvasObject = FindObjectChecked<UCanvas>(GetTransientPackage(), TEXT("DebugCanvasObject"));
+		DebugCanvasObject->Canvas = DebugCanvas;
+		DebugCanvasObject->Init(Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, View, DebugCanvas);
 
-	if( bStereoRendering && GEngine->XRSystem.IsValid() )
-	{
-#if 0 && !UE_BUILD_SHIPPING // TODO remove DrawDebug from the IHeadmountedDisplayInterface
-		GEngine->XRSystem->DrawDebug(DebugCanvasObject);
-#endif
+		// Stats display
+		if( IsRealtime() && ShouldShowStats() && DebugCanvas)
+		{
+			TArray< FDebugDisplayProperty > EmptyPropertyArray;
+			DrawStatsHUD( World, Viewport, DebugCanvas, NULL, EmptyPropertyArray, GetViewLocation(), GetViewRotation() );
+		}
 	}
-
 
 	Viewport = ViewportBackup;
 }

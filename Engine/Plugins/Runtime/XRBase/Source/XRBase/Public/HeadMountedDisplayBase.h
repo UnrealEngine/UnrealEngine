@@ -63,11 +63,6 @@ public:
 	UE_API virtual FVector2D GetEyeCenterPoint_RenderThread(const int32 ViewIndex) const;
 	// Get the rectangle of the HMD rendertarget for the left eye which seems undistorted enough to be cropped and displayed on the spectator screen.
 	virtual FIntRect GetFullFlatEyeRect_RenderThread(const FRHITextureDesc& EyeTexture) const { return FIntRect(0, 0, 1, 1); }
-	UE_DEPRECATED(5.6, "Use the FRHITextureDesc overload instead")
-	virtual FIntRect GetFullFlatEyeRect_RenderThread(FTextureRHIRef EyeTexture) const final { return FIntRect(0, 0, 1, 1); }
-	// Helper to copy one render target into another for spectator screen display
-	UE_DEPRECATED(5.6, "Call ::AddXRCopyTexturePass instead")
-	UE_API virtual void CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture, FIntRect DstRect, bool bClearBlack, bool bNoAlpha) const;
 
 protected:
 	/**

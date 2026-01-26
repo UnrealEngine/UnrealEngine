@@ -1426,26 +1426,9 @@ void FOpenXRHMD::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	}
 }
 
-void FOpenXRHMD::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
-{
-	check(IsInRenderingThread());
-}
-
 void FOpenXRHMD::PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 {
 	DrawEmulatedLayers_RenderThread(GraphBuilder, InView);
-}
-
-void FOpenXRHMD::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily)
-{
-	check(IsInRenderingThread());
-
-	if (SpectatorScreenController)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SpectatorScreenController->UpdateSpectatorScreenMode_RenderThread();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 }
 
 void FOpenXRHMD::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
@@ -3486,7 +3469,7 @@ void FOpenXRHMD::DrawEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, cons
 		return;
 	}
 
-	if (UE::OpenXR::bRenderEmulatedLayerDepth)
+	if (UE::OpenXR::bRenderEmulatedLayerDepth && PipelinedLayerStateRendering.DepthSwapchain)
 	{
 		DrawAllEmulatedLayers_RenderThread(GraphBuilder, InView);
 	}
