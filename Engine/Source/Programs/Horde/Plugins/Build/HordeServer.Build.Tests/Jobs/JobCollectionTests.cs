@@ -1144,5 +1144,93 @@ namespace HordeServer.Tests.Jobs
 		{
 			return await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), _streamId, _templateId1, _template1.Hash, graph, "jobName", new CommitId(commitId), null, new CreateJobOptions());
 		}
+
+		[TestMethod]
+		public async Task RetryRunningStepShouldAbortOldStepAsync()
+		{
+			// Setup: Create a job with a single step
+			List<NewGroup> newGroups = new List<NewGroup>();
+			NewGroup group = AddGroup(newGroups);
+			AddNode(group, "Step 1", null);
+
+			IGraph graph = await GraphCollection.AppendAsync(null, newGroups, null, null);
+
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=Step 1");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			// Run the batch and start the step (but don't complete it)
+			job = await RunBatchAsync(job, 0);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, JobStepState.Running, JobStepOutcome.Success));
+
+			Assert.AreEqual(JobStepState.Running, job.Batches[0].Steps[0].State);
+
+			// Retry the RUNNING step
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
+
+			// Verify: Old step should be marked for abort and a new batch should be created for the retry
+			Assert.AreEqual(2, job.Batches.Count, "Should have old batch + new retry batch");
+			Assert.IsTrue(job.Batches[0].Steps[0].AbortRequested, "Old running step should be aborted when retried");
+		}
+
+		[TestMethod]
+		public async Task AbortRunningStepShouldSetBatchErrorAsync()
+		{
+			// Setup: Create a job with a single step
+			List<NewGroup> newGroups = new List<NewGroup>();
+			NewGroup group = AddGroup(newGroups);
+			AddNode(group, "Step 1", null);
+
+			IGraph graph = await GraphCollection.AppendAsync(null, newGroups, null, null);
+
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=Step 1");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			// Run the batch and start the step
+			job = await RunBatchAsync(job, 0);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, JobStepState.Running, JobStepOutcome.Success));
+
+			Assert.AreEqual(JobStepState.Running, job.Batches[0].Steps[0].State);
+
+			// Abort the running step
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, newAbortRequested: true, newAbortByUserId: UserId.Anonymous));
+
+			// Verify: Step is aborted and batch error is set
+			Assert.IsTrue(job.Batches[0].Steps[0].AbortRequested, "Step should have AbortRequested=true");
+			Assert.AreEqual(JobStepBatchError.Cancelled, job.Batches[0].Error, "Batch error should be Cancelled when running step is aborted");
+		}
+
+		[TestMethod]
+		public async Task RetryRunningStepShouldMarkOldBatchAsNoLongerNeededAsync()
+		{
+			// Setup: Create a job with a single step
+			List<NewGroup> newGroups = new List<NewGroup>();
+			NewGroup group = AddGroup(newGroups);
+			AddNode(group, "Step 1", null);
+
+			IGraph graph = await GraphCollection.AppendAsync(null, newGroups, null, null);
+
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=Step 1");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			// Run the batch and start the step (but don't complete it)
+			job = await RunBatchAsync(job, 0);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, JobStepState.Running, JobStepOutcome.Success));
+
+			Assert.AreEqual(JobStepState.Running, job.Batches[0].Steps[0].State);
+
+			// Retry the running step
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
+
+			// Verify: Old batch should be marked NoLongerNeeded
+			Assert.AreEqual(2, job.Batches.Count, "Should have old batch + new retry batch");
+			Assert.AreEqual(JobStepBatchError.NoLongerNeeded, job.Batches[0].Error, "Old batch should be marked NoLongerNeeded when step is retried");
+			Assert.AreEqual(JobStepBatchError.None, job.Batches[1].Error, "New batch should have no error");
+		}
 	}
 }

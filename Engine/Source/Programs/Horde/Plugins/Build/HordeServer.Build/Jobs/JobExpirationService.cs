@@ -14,6 +14,11 @@ namespace HordeServer.Jobs
 	/// </summary>
 	public sealed class JobExpirationService : IHostedService, IAsyncDisposable
 	{
+		/// <summary>
+		/// Maximum duration a step can run before being timed out
+		/// </summary>
+		public static readonly TimeSpan StepTimeout = TimeSpan.FromHours(24.0);
+
 		readonly IJobCollection _jobCollection;
 		readonly IClock _clock;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
@@ -45,6 +50,10 @@ namespace HordeServer.Jobs
 		{
 			DateTime currentTime = _clock.UtcNow;
 
+			// Timeout stuck running steps
+			await TimeoutStuckStepsAsync(currentTime, cancellationToken);
+
+			// Expire old jobs
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
 			foreach (StreamConfig streamConfig in buildConfig.Streams)
 			{
@@ -67,6 +76,46 @@ namespace HordeServer.Jobs
 								int age = (int)(currentTime - job.CreateTimeUtc).TotalDays;
 								_logger.LogDebug("Deleted job {JobId} ({NumDays}d >= {ExpireDays}d)", job.Id, age, expireAfterDays);
 							}
+						}
+					}
+				}
+			}
+		}
+
+		async Task TimeoutStuckStepsAsync(DateTime currentTime, CancellationToken cancellationToken)
+		{
+			DateTime maxStepStartTime = currentTime - StepTimeout;
+
+			// Find jobs with running batches that might have stuck steps
+			IReadOnlyList<IJob> jobs = await _jobCollection.FindAsync(
+				new FindJobOptions(BatchState: JobStepBatchState.Running),
+				count: 100,
+				cancellationToken: cancellationToken);
+
+			foreach (IJob job in jobs)
+			{
+				foreach (IJobStepBatch batch in job.Batches)
+				{
+					if (batch.State != JobStepBatchState.Running)
+					{
+						continue;
+					}
+
+					foreach (IJobStep step in batch.Steps)
+					{
+						if (step.State == JobStepState.Running &&
+							step.StartTimeUtc != null &&
+							step.StartTimeUtc.Value < maxStepStartTime &&
+							!step.AbortRequested)
+						{
+							double runningHours = (currentTime - step.StartTimeUtc.Value).TotalHours;
+							_logger.LogWarning("Timing out stuck step {JobId}:{BatchId}:{StepId} (running for {Hours:F1}h)",
+								job.Id, batch.Id, step.Id, runningHours);
+
+							await job.TryUpdateStepAsync(batch.Id, step.Id,
+								newAbortRequested: true,
+								newError: JobStepError.TimedOut,
+								cancellationToken: cancellationToken);
 						}
 					}
 				}

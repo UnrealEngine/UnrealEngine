@@ -1538,6 +1538,20 @@ namespace HordeServer.Jobs
 
 							step.RetriedByUserId = retryByUserId;
 							updates.Add(updateBuilder.Set(x => x.Batches[lambdaBatchIdx].Steps[lambdaStepIdx].RetriedByUserId, step.RetriedByUserId));
+
+							// If the step is currently running, abort it and mark the batch as no longer needed
+							// This ensures the agent stops executing the old step and the lease is cancelled
+							if (step is { State: JobStepState.Running, AbortRequested: false })
+							{
+								step.AbortRequested = true;
+								updates.Add(updateBuilder.Set(x => x.Batches[lambdaBatchIdx].Steps[lambdaStepIdx].AbortRequested, true));
+
+								if (batch.Error == JobStepBatchError.None)
+								{
+									batch.Error = JobStepBatchError.NoLongerNeeded;
+									updates.Add(updateBuilder.Set(x => x.Batches[lambdaBatchIdx].Error, JobStepBatchError.NoLongerNeeded));
+								}
+							}
 						}
 					}
 				}
@@ -1579,6 +1593,12 @@ namespace HordeServer.Jobs
 								{
 									newState = JobStepState.Aborted;
 									newOutcome = JobStepOutcome.Failure;
+								}
+								// If the step IS running, mark the batch for cancellation to trigger lease cancellation
+								else if (step.State == JobStepState.Running && batch.Error == JobStepBatchError.None)
+								{
+									batch.Error = JobStepBatchError.Cancelled;
+									updates.Add(updateBuilder.Set(x => x.Batches[batchIdx].Error, JobStepBatchError.Cancelled));
 								}
 
 								refreshDependentJobSteps = true;
