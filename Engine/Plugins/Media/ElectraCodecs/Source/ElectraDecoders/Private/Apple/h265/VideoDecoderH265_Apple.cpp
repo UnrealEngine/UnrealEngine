@@ -139,9 +139,10 @@ public:
 
 class FElectraVideoDecoderH265_Apple : public IElectraVideoDecoderH265_Apple
 {
-	// The decoder does not output frames in display order. We need to hold back a number of frames
-	// and sort them by PTS to get them in display order.
-	static constexpr int32 kNumReorderFrames = 5;
+	// The decoder may not output frames in display order depending on the presence of B-frames.
+	// We may need to hold back a number of frames and sort them by PTS to get them in display order.
+	// This value can be configured using the "max_output_buffers" additional option.
+	static constexpr int32 kDefaultNumReorderFrames = 5;
 
 public:
 	FElectraVideoDecoderH265_Apple(const TMap<FString, FVariant>& InOptions);
@@ -339,6 +340,8 @@ private:
 
 	EDecodeState DecodeState = EDecodeState::Decoding;
 	bool bNewDecoderRequired = false;
+
+	int32 NumReorderFrames = kDefaultNumReorderFrames;
 };
 
 
@@ -392,6 +395,8 @@ TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Apple:
 FElectraVideoDecoderH265_Apple::FElectraVideoDecoderH265_Apple(const TMap<FString, FVariant>& InOptions)
 {
 	InitialCreationOptions = InOptions;
+	const int32 MaxOutputBuffers = static_cast<int32>(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_output_buffers"), kDefaultNumReorderFrames));
+	NumReorderFrames = FMath::Max(MaxOutputBuffers, 1);
 }
 
 FElectraVideoDecoderH265_Apple::~FElectraVideoDecoderH265_Apple()
@@ -858,7 +863,7 @@ bool FElectraVideoDecoderH265_Apple::CheckForAvailableOutput()
 	}
 
 	FScopeLock lock(&ReadyImageMutex);
-	bool bHaveEnough = ReadyImages.Num() >= kNumReorderFrames || DecodeState == EDecodeState::Draining;
+	bool bHaveEnough = ReadyImages.Num() >= NumReorderFrames || DecodeState == EDecodeState::Draining;
 	return bHaveEnough;
 }
 
