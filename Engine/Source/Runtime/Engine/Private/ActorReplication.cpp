@@ -40,6 +40,9 @@ namespace ActorReplication
 	static ENetRole SavedRole;
 }
 
+static bool GbSendPhysicsAttachRep = true;
+static FAutoConsoleVariableRef CVarSendPhysicsAttachRep(TEXT("Net.RepMovement.SendPhysicsAttachRep"), GbSendPhysicsAttachRep, TEXT("Whether to replicate attachment replication info when the actor is simulating physics"), ECVF_ReadOnly);
+
 using namespace UE::Net;
 
 float AActor::GetNetPriority(const FVector& ViewPos, const FVector& ViewDir, AActor* Viewer, AActor* ViewTarget, UActorChannel* InChannel, float Time, bool bLowBandwidth)
@@ -477,6 +480,30 @@ void AActor::GatherCurrentMovement()
 			{
 				UpdateReplicatePhysicsCondition();
 				bWasRepMovementModified = true;
+			}
+
+			if (GbSendPhysicsAttachRep)
+			{
+				if (RootComponent->GetAttachParent() != nullptr)
+				{
+					// Set the attachment info here to prevent it being detached. If the actor was previously not simulating physics
+					// but now it is and is attached/welded, the attachment should remain
+					AttachmentReplication.AttachParent = RootComponent->GetAttachParentActor();
+					if (AttachmentReplication.AttachParent != nullptr)
+					{
+						if (AttachmentReplication.AttachParent != nullptr)
+						{
+							AttachmentReplication.LocationOffset = RootComponent->GetRelativeLocation();
+							AttachmentReplication.RotationOffset = RootComponent->GetRelativeRotation();
+							AttachmentReplication.RelativeScale3D = RootComponent->GetRelativeScale3D();
+							AttachmentReplication.AttachComponent = RootComponent->GetAttachParent();
+							AttachmentReplication.AttachSocket = RootComponent->GetAttachSocketName();
+
+							// Technically, the values might have stayed the same, but we'll just assume they've changed.
+							bWasAttachmentModified = true;
+						}
+					}
+				}
 			}
 		}
 		else if (RootComponent != nullptr)
