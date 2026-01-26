@@ -43,15 +43,11 @@ void UChaosCharacterMovementMode::OnRegistered(const FName ModeName)
 		QueryRadius = QueryRadiusOverride.GetValue();
 	}
 
-	SharedSettings = GetMoverComponent()->FindSharedSettings<USharedChaosCharacterMovementSettings>();
-	ensureMsgf(SharedSettings, TEXT("Failed to find instance of USharedChaosCharacterMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this));
-}
-
-void UChaosCharacterMovementMode::OnUnregistered()
-{
-	SharedSettings = nullptr;
-
-	Super::OnUnregistered();
+	TObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsPtr = GetMoverComponent()->FindSharedSettings<USharedChaosCharacterMovementSettings>();
+	if (ensureMsgf(SharedSettingsPtr, TEXT("Failed to find instance of USharedChaosCharacterMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this)))
+	{
+		SharedSettingsWeakPtr = TWeakObjectPtr<const USharedChaosCharacterMovementSettings>(SharedSettingsPtr);
+	}
 }
 
 void UChaosCharacterMovementMode::SetTargetHeightOverride(float InTargetHeight)
@@ -106,9 +102,9 @@ void UChaosCharacterMovementMode::UpdateConstraintSettings(Chaos::FCharacterGrou
 
 float UChaosCharacterMovementMode::GetMaxWalkSlopeCosine() const
 {
-	if (const USharedChaosCharacterMovementSettings* SharedSettingsPtr = SharedSettings.Get())
+	if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
 	{
-		return SharedSettingsPtr->GetMaxWalkableSlopeCosine();
+		return SharedSettingsStrongPtr->GetMaxWalkableSlopeCosine();
 	}
 
 	return 0.707f;
@@ -120,9 +116,9 @@ float UChaosCharacterMovementMode::GetMaxSpeed() const
 	{
 		return MaxSpeedOverride.GetValue();
 	}
-	else if (const USharedChaosCharacterMovementSettings* SharedSettingsPtr = SharedSettings.Get())
+	else if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
 	{
-		return SharedSettingsPtr->MaxSpeed;
+		return SharedSettingsStrongPtr->MaxSpeed;
 	}
 
 	UE_LOG(LogChaosMover, Warning, TEXT("Invalid max speed on ChaosCharacterMoverComponent"));
@@ -145,9 +141,9 @@ float UChaosCharacterMovementMode::GetAcceleration() const
 	{
 		return AccelerationOverride.GetValue();
 	}
-	else if (const USharedChaosCharacterMovementSettings* SharedSettingsPtr = SharedSettings.Get())
+	else if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
 	{
-		return SharedSettingsPtr->Acceleration;
+		return SharedSettingsStrongPtr->Acceleration;
 	}
 	
 	UE_LOG(LogChaosMover, Warning, TEXT("Invalid acceleration on ChaosCharacterMoverComponent"));

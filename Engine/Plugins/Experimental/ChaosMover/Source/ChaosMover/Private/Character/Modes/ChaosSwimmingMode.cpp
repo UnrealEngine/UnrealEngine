@@ -51,7 +51,16 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	{
 		return;
 	}
-	
+
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("ChaosSwimmingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
+
 	const float DeltaSeconds = TimeStep.StepMs * 0.001f;	
 	const float HalfHeight = DefaultSimInputs->PawnCollisionHalfHeight;
 	FVector Velocity = StartingSyncState->GetVelocity_WorldSpace();

@@ -69,6 +69,15 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 		return;
 	}
 
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("ChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
+
 	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(StartingSyncState);
 
@@ -229,6 +238,15 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		return;
 	}
 
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
+
 	FProposedMove ProposedMove = Params.ProposedMove;
 	const FMoverDefaultSyncState* StartingSyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(StartingSyncState);
@@ -359,6 +377,10 @@ bool UChaosWalkingMode::CanStepUpOnHitSurface(const FFloorCheckResult& FloorResu
 {
 	const float StepHeight = GetTargetHeight() - FloorResult.FloorDist;
 
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr ? SharedSettingsStrongPtr.Get() : GetDefault<USharedChaosCharacterMovementSettings>();
+	check(SharedSettings);
+
 	bool bWalkable = StepHeight <= SharedSettings->MaxStepHeight;
 	constexpr float MinStepHeight = 2.0f;
 	const bool SteppingUp = StepHeight > MinStepHeight;
@@ -396,6 +418,10 @@ void UChaosWalkingMode::GetFloorAndCheckMovement(const FMoverDefaultSyncState& S
 	{
 		VelocityPadding = FMath::Max(DefaultSimInputs.UpDir.Dot(SyncState.GetVelocity_WorldSpace()) * DeltaSeconds, 0.0f);
 	}
+
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr ? SharedSettingsStrongPtr.Get() : GetDefault<USharedChaosCharacterMovementSettings>();
+	check(SharedSettings);
 
 	UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
 		.ResponseParams = DefaultSimInputs.CollisionResponseParams,
@@ -527,6 +553,15 @@ void UChaosWalkingMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE:
 	{
 		return;
 	}
+
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
 
 	// Try and find the ground particle if there is one in the latest floor result
 	Chaos::FGeometryParticleHandle* GroundParticle = nullptr;

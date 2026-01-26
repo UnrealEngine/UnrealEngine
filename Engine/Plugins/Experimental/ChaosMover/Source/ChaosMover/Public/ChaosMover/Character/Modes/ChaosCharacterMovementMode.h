@@ -34,7 +34,6 @@ public:
 	CHAOSMOVER_API UChaosCharacterMovementMode(const FObjectInitializer& ObjectInitializer);
 
 	CHAOSMOVER_API virtual void OnRegistered(const FName ModeName) override;
-	CHAOSMOVER_API virtual void OnUnregistered() override;
 
 	// IChaosCharacterConstraintMovementModeInterface
 	virtual bool ShouldEnableConstraint() const override
@@ -82,7 +81,7 @@ protected:
 	CHAOSMOVER_API void SetQueryRadiusOverride(float InQueryRadius);
 	CHAOSMOVER_API void ClearQueryRadiusOverride();
 
-	TObjectPtr<const class USharedChaosCharacterMovementSettings> SharedSettings;
+	TWeakObjectPtr<const class USharedChaosCharacterMovementSettings> SharedSettingsWeakPtr;
 
 	// Maximum force the character can apply to reach the motion target
 	UPROPERTY(EditAnywhere, Category = "Constraint Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "Newtons"))

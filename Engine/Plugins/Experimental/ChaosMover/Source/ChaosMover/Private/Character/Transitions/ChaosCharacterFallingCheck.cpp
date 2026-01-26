@@ -28,15 +28,11 @@ void UChaosCharacterFallingCheck::OnRegistered()
 {
 	Super::OnRegistered();
 
-	SharedSettings = GetMoverComponent()->FindSharedSettings<USharedChaosCharacterMovementSettings>();
-	ensureMsgf(SharedSettings, TEXT("Failed to find instance of USharedChaosCharacterMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this));
-}
-
-void UChaosCharacterFallingCheck::OnUnregistered()
-{
-	SharedSettings = nullptr;
-
-	Super::OnUnregistered();
+	TObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsPtr = GetMoverComponent()->FindSharedSettings<USharedChaosCharacterMovementSettings>();
+	if (ensureMsgf(SharedSettingsPtr, TEXT("Failed to find instance of USharedChaosCharacterMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this)))
+	{
+		SharedSettingsWeakPtr = TWeakObjectPtr<const USharedChaosCharacterMovementSettings>(SharedSettingsPtr);
+	}
 }
 
 FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
@@ -69,6 +65,15 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 		{
 			return EvalResult;
 		}
+
+		TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+		if (!SharedSettingsStrongPtr)
+		{
+			UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterFallingCheck unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+			return EvalResult;
+		}
+		const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+		check(SharedSettings);
 
 		if (TStrongObjectPtr<const UBaseMovementMode> BaseMode = Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode).Pin())
 		{

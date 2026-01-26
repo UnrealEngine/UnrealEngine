@@ -42,6 +42,15 @@ void UChaosFlyingMode::GenerateMove_Implementation(const FMoverTickStartData& St
 		return;
 	}
 
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("ChaosFlyingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
+
 	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(StartingSyncState);
 
