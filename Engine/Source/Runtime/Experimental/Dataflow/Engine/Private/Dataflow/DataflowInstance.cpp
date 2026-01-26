@@ -490,10 +490,35 @@ FDataflowInstance::FDataflowInstance(UObject* InOwner, UDataflow* InDataflowAsse
 	, Owner(InOwner)
 {
 #if WITH_EDITOR
+	// If we are in the process of loading, we can't be certain that we aren't already inside one of these delegate's broadcasts
+	if (!IsInAsyncLoadingThread())
+	{
+		BindEditorDelegates();
+	}
+#endif
+}
+
+FDataflowInstance::~FDataflowInstance()
+{
+#if WITH_EDITOR
+	UnbindEditorDelegates();
+#endif
+}
+
+void FDataflowInstance::PostLoad()
+{
+#if WITH_EDITOR
+	BindEditorDelegates();
+#endif
+}
+
+#if WITH_EDITOR
+void FDataflowInstance::BindEditorDelegates()
+{
 	// let listen to property change on the owner so we can listen to our own changes ( because we are a struct )
 	if (Owner)
 	{
-		FDataflowAssetDelegates::OnVariablesChanged.AddWeakLambda(Owner.Get(), 
+		FDataflowAssetDelegates::OnVariablesChanged.AddWeakLambda(Owner.Get(),
 			[this](const UDataflow* InDataflowAsset, FName InVariableName)
 			{
 				if (InDataflowAsset == DataflowAsset)
@@ -503,22 +528,18 @@ FDataflowInstance::FDataflowInstance(UObject* InOwner, UDataflow* InDataflowAsse
 			});
 		OnOwnerPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FDataflowInstance::OnOwnerPostEditChangeProperty);
 	}
-#endif
 }
 
-FDataflowInstance::~FDataflowInstance()
+void FDataflowInstance::UnbindEditorDelegates()
 {
-#if WITH_EDITOR
 	if (Owner)
 	{
 		FDataflowAssetDelegates::OnVariablesChanged.RemoveAll(Owner.Get());
 	}
 	// make sure we remove this outside of the Owner check in case of the Owner changed value since construction
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnOwnerPropertyChangedHandle);
-#endif
 }
 
-#if WITH_EDITOR
 void FDataflowInstance::OnOwnerPostEditChangeProperty(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	if (IsValid(Owner) && IsValid(InObject) && Owner == InObject)

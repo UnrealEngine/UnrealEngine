@@ -34,6 +34,13 @@ FDataflowInstance& UDataflowAttachment::GetDataflowInstance()
 	return Instance;
 }
 
+void UDataflowAttachment::PostLoad()
+{
+	Super::PostLoad();
+
+	Instance.PostLoad();
+}
+
 TObjectPtr<UDataflowBaseContent> UDataflowAttachment::CreateDataflowContent()
 {
 	TObjectPtr<UDataflowBaseContent> BaseContent = NewObject<UPhysicsAssetDataflowContent>();

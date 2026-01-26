@@ -367,6 +367,8 @@ void UChaosClothAssetBase::PostLoad()
 {
 	Super::PostLoad();
 
+	GetDataflowInstance().PostLoad();
+
 #if WITH_EDITORONLY_DATA
 	bHasDataflowAsset = (GetDataflowInstance().GetDataflowAsset() != nullptr);
 

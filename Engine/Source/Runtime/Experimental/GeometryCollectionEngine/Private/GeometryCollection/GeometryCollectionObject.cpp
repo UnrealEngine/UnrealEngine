@@ -2119,6 +2119,8 @@ void UGeometryCollection::PostLoad()
 {
 	Super::PostLoad();
 
+	DataflowInstance.PostLoad();
+
 #if WITH_EDITOR
 	constexpr bool bInitResources = true;
 	EnsureRenderDataIsCooked(bInitResources);

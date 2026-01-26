@@ -619,6 +619,8 @@ void UFleshAsset::PostLoad()
 {
 	Super::PostLoad();
 
+	DataflowInstance.PostLoad();
+
 	// migrate deprecated data if necessary 
 	MigrateDeprecatedDataflowData();
 }

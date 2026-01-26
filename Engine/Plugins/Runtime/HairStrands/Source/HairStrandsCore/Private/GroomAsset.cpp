@@ -1331,6 +1331,8 @@ void UGroomAsset::PostLoad()
 
 	Super::PostLoad();
 
+	DataflowSettings.PostLoad();
+
 	// Early out if hair strands are disabled
 	const bool bIsHairEnabled = IsGroomEnabled();
 	if (!bIsHairEnabled)

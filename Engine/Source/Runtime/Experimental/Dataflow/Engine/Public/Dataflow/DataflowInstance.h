@@ -259,6 +259,9 @@ public:
 	*/
 	DATAFLOWENGINE_API bool UpdateOwnerAsset(bool bUpdateDependentAssets = false) const;
 
+	/** Call as part of the PostLoad of any UObject containing a FDataflowInstance member */
+	DATAFLOWENGINE_API void PostLoad();
+
 #if WITH_EDITOR
 	DATAFLOWENGINE_API TSharedPtr<FStructOnScope> MakeStructOnScope() const;
 #endif 
@@ -286,6 +289,8 @@ private:
 	friend class UE::Dataflow::Private::FVariablesOverridesDetails;
 
 #if WITH_EDITOR
+	void BindEditorDelegates();
+	void UnbindEditorDelegates();
 	void OnOwnerPostEditChangeProperty(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent);
 
 	FDelegateHandle OnOwnerPropertyChangedHandle;
