@@ -112,7 +112,8 @@ registerIcons({
       "Info" : IconContents.INFO_SIGN,
       "Form": IconContents.FORM,
       "Grouped": IconContents.GROUP_OBJECTS,
-      "UnGrouped": IconContents.UNGROUP_OBJECTS
+      "UnGrouped": IconContents.UNGROUP_OBJECTS,
+      "PredictiveAnalysis": IconContents.PREDICTIVE_ANALYSIS
    }
 });
 
