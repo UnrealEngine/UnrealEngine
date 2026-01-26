@@ -4215,7 +4215,7 @@ namespace UnrealBuildTool
 		/// List of top-level folders in the primary project file
 		protected PrimaryProjectFolder RootFolder;
 
-		private bool AllProjectFilesModified = true;
+		protected bool AllProjectFilesModified = true;
 		private readonly List<ProjectFile> AllProjectFilesCached = [];
 	}
 
