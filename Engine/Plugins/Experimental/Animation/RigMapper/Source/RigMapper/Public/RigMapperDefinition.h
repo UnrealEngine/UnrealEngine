@@ -157,7 +157,7 @@ public:
 	FString Name;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper")
-	double Weight;
+	double Weight = 0;
 };
 
 USTRUCT(BlueprintType)
