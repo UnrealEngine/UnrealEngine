@@ -539,6 +539,24 @@ double UNavigationPath::GetPathLength() const
 	return !!bIsValid ? SharedPath->GetLength() : -1.;
 }
 
+double UNavigationPath::GetLengthFromPosition(FVector Position, int32 NextPathPointIndex) const
+{
+	check((SharedPath.IsValid() && SharedPath->IsValid()) == !!bIsValid);
+
+	if (!bIsValid)
+	{
+		return -1.;
+	}
+
+	if (NextPathPointIndex < 0)
+	{
+		UE_LOG(LogNavigation, Warning, TEXT("Negative PathPointIndex passed in (%d)."), NextPathPointIndex);
+		return 0.;
+	}
+
+	return SharedPath->GetLengthFromPosition(Position, NextPathPointIndex);
+}
+
 double UNavigationPath::GetPathCost() const
 {
 	check((SharedPath.IsValid() && SharedPath->IsValid()) == !!bIsValid);

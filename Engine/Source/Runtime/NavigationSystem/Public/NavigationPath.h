@@ -66,6 +66,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation")
 	NAVIGATIONSYSTEM_API double GetPathLength() const;
 
+	/** returns the remaining length of the path from Position, including the distance from Position to the NextPathPoint */
+	UFUNCTION(BlueprintCallable, Category = "AI|Navigation")
+	NAVIGATIONSYSTEM_API double GetLengthFromPosition(FVector Position, int32 NextPathPointIndex) const;
+
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation")
 	NAVIGATIONSYSTEM_API double GetPathCost() const;
 
