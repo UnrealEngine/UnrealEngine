@@ -22,7 +22,6 @@ namespace UE::Audio::Insights
 	namespace SSignalFlowGraphStyle
 	{
 		constexpr float NodeMaxWidth = 200.0f;
-		constexpr float NodeMaxHeight = 50.0f;
 
 		constexpr float NodeRoundedBrushRadius = 12.0f;
 		constexpr float SendLabelRoundedBrushRadius = 8.0f;
@@ -62,10 +61,18 @@ namespace UE::Audio::Insights
 			return NodeMaxWidth + XPaddingBetweenNodes;
 		}
 
-		float GetNodeGraphSlotHeight(const EOrientation GraphOrientation)
+		float GetNodeMaxHeight(const bool bShowNodeDetails)
+		{
+			constexpr float NodeMaxHeight = 50.0f;
+			constexpr float NodeDetailsRowHeight = 20.0f;
+
+			return bShowNodeDetails ? NodeMaxHeight + NodeDetailsRowHeight : NodeMaxHeight;
+		}
+
+		float GetNodeGraphSlotHeight(const EOrientation GraphOrientation, const bool bShowNodeDetails)
 		{
 			const float YPaddingBetweenNodes = GraphOrientation == EOrientation::Orient_Horizontal ? 8.0f : 48.0f;
-			return NodeMaxHeight + YPaddingBetweenNodes;
+			return GetNodeMaxHeight(bShowNodeDetails) + YPaddingBetweenNodes;
 		}
 
 		FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType)
@@ -99,6 +106,67 @@ namespace UE::Audio::Insights
 		{
 			return Orientation == EOrientation::Orient_Horizontal ? FVector2d{ SplineRadius, 0.0f } : FVector2d{ 0.0f, SplineRadius };
 		}
+
+		TOptional<float> GetNodeDetailParamValue(const TSharedPtr<FSignalFlowDashboardEntry>& Entry, const ESignalFlowNodeDetailParam ParamType)
+		{
+			if (!Entry.IsValid())
+			{
+				return NullOpt;
+			}
+
+			switch (ParamType)
+			{
+				case ESignalFlowNodeDetailParam::Amplitude:
+					return Entry->Amplitude;
+
+				default:
+					break;
+			}
+
+			return NullOpt;
+		}
+
+		FSlateColor GetNodeDetailParamColor(const ESignalFlowNodeDetailParam ParamType)
+		{
+			switch (ParamType)
+			{
+				case ESignalFlowNodeDetailParam::Amplitude:
+					return FStyleColors::AccentGreen;
+
+				default:
+					break;
+			}
+
+			return FStyleColors::White;
+		}
+
+		FText GetNodeDetailDisplayName(const ESignalFlowNodeDetailParam ParamType)
+		{
+			switch (ParamType)
+			{
+				case ESignalFlowNodeDetailParam::Amplitude:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_Amplitude", "Amp (peak): {0}");
+
+				default:
+					break;
+			}
+
+			return FText::GetEmpty();
+		}
+
+		const FNumberFormattingOptions* GetNodeDetailNumberFormat(const ESignalFlowNodeDetailParam ParamType)
+		{
+			switch (ParamType)
+			{
+				case ESignalFlowNodeDetailParam::Amplitude:
+					return FSlateStyle::Get().GetLinearVolumeFloatFormat();
+
+				default:
+					break;
+			}
+
+			return FSlateStyle::Get().GetDefaultFloatFormat();
+		}
 	}
 
 	void SSignalFlowGraphNode::Construct(const SSignalFlowGraphNode::FArguments& InArgs)
@@ -111,6 +179,7 @@ namespace UE::Audio::Insights
 		YPos = InArgs._YPos;
 		ZoomScaleFactor = InArgs._ZoomScaleFactor;
 		IsSelected = InArgs._IsSelected;
+		ShowNodeDetails = InArgs._ShowNodeDetails;
 		GraphOrientation = InArgs._GraphOrientation;
 		OnNodeSelected = InArgs._OnNodeSelected;
 
@@ -159,25 +228,38 @@ namespace UE::Audio::Insights
 						.Padding(NodeBorderPadding)
 						.Content()
 						[
-							SNew(SHorizontalBox)
+							SNew(SVerticalBox)
 
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
 							[
-								SNew(SImage)
-								.Image(FSlateStyle::Get().CreateIcon(InArgs._Entry->IconName).GetIcon())
-								.ColorAndOpacity(NodeAccentColor)
+								SNew(SHorizontalBox)
+
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+								[
+									SNew(SImage)
+									.Image(FSlateStyle::Get().CreateIcon(InArgs._Entry->IconName).GetIcon())
+									.ColorAndOpacity(NodeAccentColor)
+								]
+
+								+ SHorizontalBox::Slot()
+								.FillWidth(1.0f)
+								[
+									SNew(STextBlock)
+									.Text(InArgs._DisplayName)
+									.Justification(ETextJustify::Left)
+									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+									.Clipping(EWidgetClipping::ClipToBounds)
+								]
 							]
 
-							+ SHorizontalBox::Slot()
-							.FillWidth(1.0f)
+							+ SVerticalBox::Slot()
+							.Padding(20.0f, 0.0f)
+							.AutoHeight()
 							[
-								SNew(STextBlock)
-								.Text(InArgs._DisplayName)
-								.Justification(ETextJustify::Left)
-								.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-								.Clipping(EWidgetClipping::ClipToBounds)
+								CreateNodeDetails()
 							]
 						]
 					]
@@ -208,7 +290,7 @@ namespace UE::Audio::Insights
 		using namespace SSignalFlowGraphStyle;
 
 		const FVector2D Size = SCompoundWidget::ComputeDesiredSize(InLayoutScaleMultiplier);
-		const FVector2D ClampedSize = { FMath::Min(Size.X, NodeMaxWidth), FMath::Min(Size.Y, NodeMaxHeight) };
+		const FVector2D ClampedSize = { FMath::Min(Size.X, NodeMaxWidth), FMath::Min(Size.Y, GetNodeMaxHeight(ShowNodeDetails.Get())) };
 		return ClampedSize;
 	}
 
@@ -270,6 +352,57 @@ namespace UE::Audio::Insights
 	FVector2D SSignalFlowGraphNode::GetCachedPositionInGraph() const
 	{
 		return CachedPositionInGraph;
+	}
+
+	TSharedRef<SVerticalBox> SSignalFlowGraphNode::CreateNodeDetails() const
+	{
+		return SNew(SVerticalBox)
+				.Visibility_Lambda([this]() { return ShowNodeDetails.Get() ? EVisibility::Visible : EVisibility::Collapsed; })
+
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::Amplitude)
+				];
+	}
+
+	TSharedRef<SHorizontalBox> SSignalFlowGraphNode::CreateNodeDetailsRow(const ESignalFlowNodeDetailParam ParamType) const
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		return SNew(SHorizontalBox)
+				.Visibility_Lambda([this, ParamType]()
+				{
+					return Entry.IsValid() && GetNodeDetailParamValue(Entry, ParamType).IsSet() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+
+				+ SHorizontalBox::Slot()
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				.AutoWidth()
+				[
+					SNew(SImage)
+					.Image(FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SignalFlow.Pill").GetIcon())
+					.ColorAndOpacity(GetNodeDetailParamColor(ParamType))
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					SNew(STextBlock)
+					.Text_Lambda([this, ParamType]()
+					{
+						const TOptional<float> ParamValueOpt = GetNodeDetailParamValue(Entry, ParamType);
+						if (!ParamValueOpt.IsSet())
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::Format(GetNodeDetailDisplayName(ParamType), FText::AsNumber(ParamValueOpt.GetValue(), GetNodeDetailNumberFormat(ParamType)));
+					})
+					.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+					.Justification(ETextJustify::Left)
+				];
 	}
 
 	void SSignalFlowGraphSendLabel::Construct(const SSignalFlowGraphSendLabel::FArguments& InArgs)
@@ -377,6 +510,7 @@ namespace UE::Audio::Insights
 		ActiveAudioDeviceEntry = InArgs._ActiveAudioDeviceEntry;
 		HorizontalScrollBox = InArgs._HorizontalScrollBox;
 		VerticalScrollBox = InArgs._VerticalScrollBox;
+		ShowNodeDetails = InArgs._ShowNodeDetails;
 		OnNodeSelected = InArgs._OnNodeSelected;
 
 		Clipping = EWidgetClipping::ClipToBounds;
@@ -616,7 +750,7 @@ namespace UE::Audio::Insights
 		float GraphHeight = 0.0f;
 
 		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth(GetGraphOrientation());
-		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation());
+		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), ShowNodeDetails.Get());
 
 		for (const auto& [Key, NodeWidget] : NodeWidgets)
 		{
@@ -828,7 +962,7 @@ namespace UE::Audio::Insights
 				{
 					const FVector2D NodeSize = (*Node)->GetDesiredSize();
 					const float NodeGraphSlotWidth = GetNodeGraphSlotWidth(GetGraphOrientation());
-					const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation());
+					const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), ShowNodeDetails.Get());
 
 					const float XOffset = (NodeGraphSlotWidth - NodeSize.X) / 2.0f;
 					const float YOffset = (NodeGraphSlotHeight - NodeSize.Y) / 2.0f;
@@ -858,6 +992,10 @@ namespace UE::Audio::Insights
 			.IsSelected_Lambda([this, EntryKey]()
 			{
 				return (SelectedItem.IsBound() && SelectedItem.Get().IsValid() && SelectedItem.Get()->GetSignalFlowEntryKey() == EntryKey);
+			})
+			.ShowNodeDetails_Lambda([this]()
+			{
+				return ShowNodeDetails.Get();
 			})
 			.GraphOrientation_Lambda([this]()
 			{

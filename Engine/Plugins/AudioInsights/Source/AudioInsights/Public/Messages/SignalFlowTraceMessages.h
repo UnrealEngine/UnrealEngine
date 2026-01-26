@@ -100,6 +100,8 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FSoundToSubmixSendMessage> SoundToSubmixSendMessages;
 		TAnalyzerMessageQueue<FSubmixToSubmixSendMessage> SubmixToSubmixSendMessages;
 
+		TAnalyzerMessageQueue<FSoundEnvelopeMessage> SoundEnvelopeMessages;
+
 		friend class FSignalFlowTraceProvider;
 	};
 
@@ -135,5 +137,7 @@ namespace UE::Audio::Insights
 
 		TSet<FSignalFlowEntryKey> Inputs;
 		TSortedMap<FSignalFlowEntryKey, FSignalFlowOutputData> Outputs;
+
+		TOptional<float> Amplitude;
 	};
 } // namespace UE::Audio::Insights

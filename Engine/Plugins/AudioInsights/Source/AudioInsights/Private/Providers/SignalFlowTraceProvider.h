@@ -16,14 +16,20 @@ namespace UE::Audio::Insights
 		static FName GetName_Static();
 		
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
+		virtual void Reset() override;
 
 		DECLARE_MULTICAST_DELEGATE(FOnRequestGraphRefresh);
 		FOnRequestGraphRefresh OnRequestGraphRefresh;
 
+		DECLARE_MULTICAST_DELEGATE(FOnResetGraph);
+		FOnResetGraph OnResetGraph;
+
 	private:
 		virtual bool ProcessMessages() override;
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
+
 		void CollectSendInfoForTimestamp(const FSignalFlowEntryKey& EntryKey, TSharedPtr<FSignalFlowDashboardEntry>* Entry, const FAudioInsightsCacheManager& CacheManager, const double TimeMarker, const double RangeCheckStart);
+		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const TSet<FSignalFlowEntryKey>& ActiveEntries, const double TimeMarker);
 
 		virtual void OnTimeControlMethodReset() override;
 

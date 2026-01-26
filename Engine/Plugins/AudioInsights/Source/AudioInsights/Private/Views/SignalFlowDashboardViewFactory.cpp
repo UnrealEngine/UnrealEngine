@@ -63,6 +63,7 @@ namespace UE::Audio::Insights
 		};
 
 		SignalFlowProvider->OnRequestGraphRefresh.AddRaw(this, &FSignalFlowDashboardViewFactory::OnRequestGraphRefresh);
+		SignalFlowProvider->OnResetGraph.AddRaw(this, &FSignalFlowDashboardViewFactory::Reset);
 	}
 
 	FSignalFlowDashboardViewFactory::~FSignalFlowDashboardViewFactory()
@@ -71,6 +72,7 @@ namespace UE::Audio::Insights
 		if (Provider.IsValid())
 		{
 			Provider->OnRequestGraphRefresh.RemoveAll(this);
+			Provider->OnResetGraph.RemoveAll(this);
 		}
 	}
 
@@ -134,21 +136,32 @@ namespace UE::Audio::Insights
 
 	FReply FSignalFlowDashboardViewFactory::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 	{
-		if (GraphWidgetContents.IsValid())
+		if (GraphWidgetContents.IsValid() && InKeyEvent.IsControlDown())
 		{
-			if (InKeyEvent.GetKey() == EKeys::H && InKeyEvent.IsControlDown())
+			if (InKeyEvent.GetKey() == EKeys::H)
 			{
 				GraphWidgetContents->ToggleOrientation();
 
 				return FReply::Handled();
 			}
-			else if (InKeyEvent.GetKey() == EKeys::F && InKeyEvent.IsControlDown())
+			else if (InKeyEvent.GetKey() == EKeys::F)
 			{
 				return ScrollGraphViewToSelectedNode(true /*bResetZoom*/);
+			}
+			else if (InKeyEvent.GetKey() == EKeys::D)
+			{
+				ToggleShowNodeDetails();
+
+				return FReply::Handled();
 			}
 		}
 
 		return FReply::Unhandled();
+	}
+
+	void FSignalFlowDashboardViewFactory::Reset()
+	{
+		SetNewSelection(nullptr);
 	}
 
 	void FSignalFlowDashboardViewFactory::SRowWidget::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, TSharedPtr<FSignalFlowDashboardEntry> Entry)
@@ -232,6 +245,11 @@ namespace UE::Audio::Insights
 			return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == Orient_Horizontal ? FSlateColor(FColor::Green) : FSlateColor::UseForeground();
 		};
 
+		TFunction<FSlateColor()> NodeDetailsColorFunc = [this]()
+		{ 
+			return bShowNodeDetails ? FSlateColor(FColor::Green) : FSlateColor::UseForeground();
+		};
+
 		return SNew(SHorizontalBox)
 
 		+ SHorizontalBox::Slot()
@@ -255,6 +273,28 @@ namespace UE::Audio::Insights
 												ButtonTextStyleName,
 												HorizontalFlowColorFunc,
 												[]() { return LOCTEXT("AudioDashboard_SignalFlow_HorizontalFlow", "Horizontal Flow"); },
+												ToolbarButtonHeight)
+			]
+		]
+		
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(ToolbarButtonPaddingX, ToolbarButtonPaddingY)
+		[
+			SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>(ButtonStyleName))
+			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_NodeDetailsTooltip", "Toggles visibility of node details. (Ctrl + d)"))
+			.OnClicked_Lambda([this]()
+			{
+				ToggleShowNodeDetails();
+
+				return FReply::Handled();
+			})
+			[
+				Style.CreateToggleButtonContent("AudioInsights.Icon.SignalFlow.NodeDetails",
+												ButtonTextStyleName,
+												NodeDetailsColorFunc,
+												[]() { return LOCTEXT("AudioDashboard_SignalFlow_NodeDetails", "Node Details"); },
 												ToolbarButtonHeight)
 			]
 		];
@@ -319,6 +359,12 @@ namespace UE::Audio::Insights
 		}
 
 		return FReply::Unhandled();
+	}
+
+	void FSignalFlowDashboardViewFactory::ToggleShowNodeDetails()
+	{
+		bShowNodeDetails = !bShowNodeDetails;
+		OnRequestGraphRefresh();
 	}
 
 	TSharedPtr<FSignalFlowDashboardEntry> FSignalFlowDashboardViewFactory::GetFilteredAudioDeviceEntry() const
@@ -477,6 +523,10 @@ namespace UE::Audio::Insights
 
 						OnSelectionChanged(SelectedNodeEntry, ESelectInfo::OnMouseClick);
 					})
+					.ShowNodeDetails_Lambda([this]()
+					{
+						return bShowNodeDetails;
+					})
 				]
 			]
 		];
@@ -533,13 +583,19 @@ namespace UE::Audio::Insights
 
 	void FSignalFlowDashboardViewFactory::OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo)
 	{
-		if (!ActiveSourcesListView.IsValid() || !ActiveBusesListView.IsValid() || !ActiveSubmixesListView.IsValid())
+		if (SelectInfo == ESelectInfo::Direct)
 		{
 			return;
 		}
 
-		if (SelectInfo == ESelectInfo::Direct)
+		SetNewSelection(InSelectedItem);
+	}
+
+	void FSignalFlowDashboardViewFactory::SetNewSelection(const TSharedPtr<FSignalFlowDashboardEntry>& InSelectedItem)
+	{
+		if (!ActiveSourcesListView.IsValid() || !ActiveBusesListView.IsValid() || !ActiveSubmixesListView.IsValid())
 		{
+			SelectedItem.Reset();
 			return;
 		}
 

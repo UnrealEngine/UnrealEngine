@@ -45,6 +45,7 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 		UE_API FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+		UE_API void Reset();
 
 	private:
 		struct SRowWidget : public STableRow<TSharedPtr<FSignalFlowDashboardEntry>>
@@ -68,6 +69,8 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateToolbarButtonActions();
 
 		FReply ScrollGraphViewToSelectedNode(const bool bResetZoom);
+		void ToggleShowNodeDetails();
+
 		TSharedPtr<FSignalFlowDashboardEntry> GetFilteredAudioDeviceEntry() const;
 
 		TSharedRef<SWidget> CreateSelectionPanel();
@@ -76,6 +79,7 @@ namespace UE::Audio::Insights
 
 		void SetSearchBoxFilterText(const FText& NewText);
 		void OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> SelectedItem, ESelectInfo::Type SelectInfo);
+		void SetNewSelection(const TSharedPtr<FSignalFlowDashboardEntry>& InSelectedItem);
 
 		virtual void ProcessEntries(EProcessReason Reason) override;
 		void BuildSelectionMenus(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, const EProcessReason Reason);
@@ -132,6 +136,7 @@ namespace UE::Audio::Insights
 
 		bool bGraphRequiresRefresh = false;
 		bool bAutoFocusAfterGraphRefresh = false;
+		bool bShowNodeDetails = false;
 	};
 } // namespace UE::Audio::Insights
 

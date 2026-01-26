@@ -101924,6 +101924,7 @@
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SignalFlow/center_view.svg" Hash="ca3434d57483540c1af107ffcea9491d647dd775" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SignalFlow/horizontal_flow.svg" Hash="6cd39ff85d65b5e060049e10cd5bc0f52b012a11" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SignalFlow/node_details.svg" Hash="b093bb495bcc655a1abecfb4c6b98c72964172d5" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/SignalFlow/pill.svg" Hash="2e6d1945cd57b7b779a2be372db23ba57f9f623f" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SignalFlow/settings.svg" Hash="cf4c217e47c25b50fa2c6c2dfb4707128922563c" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/browse.svg" Hash="7a65e8152954f11e3db5312962841ad56af2ba81" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/edit.svg" Hash="f7a0f1cde20baa7b69968c82448fe3b7b919c427" />

@@ -9,7 +9,9 @@
 #define UE_API AUDIOINSIGHTS_API
 
 class SBorder;
+class SHorizontalBox;
 class SScrollBox;
+class SVerticalBox;
 
 namespace UE::Audio::Insights
 {
@@ -35,6 +37,7 @@ namespace UE::Audio::Insights
 			_YPos(0.0f),
 			_ZoomScaleFactor(1.0f),
 			_IsSelected(false),
+			_ShowNodeDetails(false),
 			_GraphOrientation(EOrientation::Orient_Vertical)
 		{
 		}
@@ -47,6 +50,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(float, YPos)
 		SLATE_ATTRIBUTE(float, ZoomScaleFactor)
 		SLATE_ATTRIBUTE(bool, IsSelected)
+		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
 		SLATE_ATTRIBUTE(EOrientation, GraphOrientation)
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 
@@ -73,12 +77,16 @@ namespace UE::Audio::Insights
 		void SetYPos(const float Pos) { YPos = Pos; }
 
 	private:
+		TSharedRef<SVerticalBox> CreateNodeDetails() const;
+		TSharedRef<SHorizontalBox> CreateNodeDetailsRow(const ESignalFlowNodeDetailParam ParamType) const;
+
 		TSharedPtr<FSignalFlowDashboardEntry> Entry;
 		TAttribute<FVector2d> PositionInGraph;
 		TAttribute<float> XPos;
 		TAttribute<float> YPos;
 		TAttribute<float> ZoomScaleFactor;
 		TAttribute<bool> IsSelected;
+		TAttribute<bool> ShowNodeDetails;
 		TAttribute<EOrientation> GraphOrientation;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
@@ -137,14 +145,18 @@ namespace UE::Audio::Insights
 	public:
 		SLATE_BEGIN_ARGS(SSignalFlowGraph)
 			: _ListSource(nullptr)
+			, _ShowNodeDetails(false)
 		{
 		}
 
 		SLATE_ARGUMENT(TArray<TSharedPtr<ISignalFlowNode>>*, ListSource)
+
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, SelectedItem)
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, ActiveAudioDeviceEntry)
 		SLATE_ATTRIBUTE(TWeakPtr<SScrollBox>, HorizontalScrollBox)
 		SLATE_ATTRIBUTE(TWeakPtr<SScrollBox>, VerticalScrollBox)
+		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
+
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 
 		SLATE_END_ARGS()
@@ -215,6 +227,7 @@ namespace UE::Audio::Insights
 		TArray<TSharedPtr<ISignalFlowNode>>* ListSource;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> SelectedItem;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> ActiveAudioDeviceEntry;
+		TAttribute<bool> ShowNodeDetails;
 
 		TAttribute<TWeakPtr<SScrollBox>> HorizontalScrollBox;
 		TAttribute<TWeakPtr<SScrollBox>> VerticalScrollBox;

@@ -23,6 +23,11 @@ namespace UE::Audio::Insights
 		InvalidMax = TNumericLimits<int32>::Max()
 	};
 
+	enum class ESignalFlowNodeDetailParam : uint8
+	{
+		Amplitude = 0u,
+	};
+
 	struct FSignalFlowEntryKey
 	{
 		FSignalFlowEntryKey() = default;

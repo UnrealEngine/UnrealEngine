@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Providers/SignalFlowTraceProvider.h"
 
+#include "Async/ParallelFor.h"
 #include "AudioInsightsModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
 
@@ -84,6 +85,8 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_SoundToBusSend, "Audio", "SoundToBusSend");
 				Builder.RouteEvent(RouteId_SoundToSubmixSend, "Audio", "SoundToSubmixSend");
 				Builder.RouteEvent(RouteId_SubmixToSubmixSend, "Audio", "SubmixToSubmixSend");
+
+				Builder.RouteEvent(RouteId_SoundSourceEnvelope, "Audio", "SoundSourceEnvelope");
 			}
 
 			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
@@ -142,6 +145,12 @@ namespace UE::Audio::Insights
 					case RouteId_SubmixUnloaded:
 					{
 						AddMessageToQueue<FSubmixUnloadedMessage>(Context, Messages.SubmixUnloadedMessages);
+						break;
+					}
+
+					case RouteId_SoundSourceEnvelope:
+					{
+						AddMessageToQueue<FSoundEnvelopeMessage>(Context, Messages.SoundEnvelopeMessages);
 						break;
 					}
 
@@ -209,13 +218,22 @@ namespace UE::Audio::Insights
 
 				RouteId_SoundToBusSend,
 				RouteId_SoundToSubmixSend,
-				RouteId_SubmixToSubmixSend
+				RouteId_SubmixToSubmixSend,
+
+				RouteId_SoundSourceEnvelope
 			};
 
 			TraceServices::IAnalysisSession& Session;
 		};
 
 		return new FSignalFlowTraceAnalyzer(AsShared(), InSession);
+	}
+
+	void FSignalFlowTraceProvider::Reset()
+	{
+		TDeviceDataMapTraceProvider<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>::Reset();
+
+		OnResetGraph.Broadcast();
 	}
 
 	bool FSignalFlowTraceProvider::ProcessMessages()
@@ -236,6 +254,11 @@ namespace UE::Audio::Insights
 		};
 
 		auto GetSoundwaveEntryFromMessage = [this](const FSoundWaveStopMessage& Msg)
+		{
+			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::SoundSource, Msg.WaveInstancePlayOrder });
+		};
+
+		auto GetSoundwaveEntryFromParamMessage = [this](const FSoundParameterMessage& Msg)
 		{
 			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::SoundSource, Msg.WaveInstancePlayOrder });
 		};
@@ -408,6 +431,15 @@ namespace UE::Audio::Insights
 			bForceGraphRefresh = true;
 		}
 
+		ProcessMessageQueue<FSoundEnvelopeMessage>(TraceMessages.SoundEnvelopeMessages, GetSoundwaveEntryFromParamMessage,
+		[this](const FSoundEnvelopeMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			if (OutEntry && OutEntry->IsValid())
+			{
+				(*OutEntry)->Amplitude = Msg.Envelope;
+			}
+		});
+
 		if (bForceGraphRefresh)
 		{
 			OnRequestGraphRefresh.Broadcast();
@@ -570,6 +602,8 @@ namespace UE::Audio::Insights
 			RemoveInputs(RemovedKeys);
 			bForceGraphRefresh = true;
 		}
+
+		CollectParamsForTimestamp(CacheManager, ActiveEntries, TimeMarker);
 				
 		if (bForceGraphRefresh)
 		{
@@ -632,6 +666,42 @@ namespace UE::Audio::Insights
 				break;
 			}
 		}
+	}
+
+	void FSignalFlowTraceProvider::CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const TSet<FSignalFlowEntryKey>& ActiveEntries, const double TimeMarker)
+	{
+		const TArrayView<const FSignalFlowEntryKey> ActiveEntriesView = ActiveEntries.ArrayView();
+
+		ParallelFor(ActiveEntriesView.Num(), [&CacheManager, TimeMarker, &ActiveEntriesView, this](const int32 Index)
+		{
+			const FSignalFlowEntryKey& EntryKey = ActiveEntriesView[Index];
+			if (EntryKey.EntryType != ESignalFlowEntryType::SoundSource
+				&& EntryKey.EntryType != ESignalFlowEntryType::AudioBus
+				&& EntryKey.EntryType != ESignalFlowEntryType::Submix)
+			{
+				return;
+			}
+
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = FindDeviceEntry(EntryKey.DeviceID, EntryKey);
+			if (Entry == nullptr || !Entry->IsValid())
+			{
+				return;
+			}
+
+			if (EntryKey.EntryType == ESignalFlowEntryType::SoundSource)
+			{
+				auto MatchingParamPredicate = [&EntryKey](const FSoundParameterMessage& Msg)
+				{
+					return Msg.WaveInstancePlayOrder == EntryKey.EntryID;
+				};
+
+				const FSoundEnvelopeMessage* EnvelopeMessage = CacheManager.FindClosestMessageByPredicate<FSoundEnvelopeMessage>(SoundMessageNames::EnvelopeParam, TimeMarker, MatchingParamPredicate);
+				if (EnvelopeMessage)
+				{
+					(*Entry)->Amplitude = EnvelopeMessage->Envelope;
+				}
+			}
+		});
 	}
 
 	void FSignalFlowTraceProvider::OnTimeControlMethodReset()
