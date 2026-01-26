@@ -50,11 +50,11 @@ namespace UnrealBuildTool.Modes
 			return path;
 		}
 
-		private Task<int> PrepareFullRepro(ILogger logger)
+		private async Task<int> PrepareFullRepro(ILogger logger)
 		{
 			if (InputCpp == null || OutputDir == null)
 			{
-				return Task.FromResult(1);
+				return 1;
 			}
 
 			FileReference inputDepFile = InputCpp.ChangeExtension(".cpp.dep.json");
@@ -62,19 +62,19 @@ namespace UnrealBuildTool.Modes
 			ClDepends? depends;
 			using (System.IO.FileStream fstream = FileReference.Open(inputDepFile, System.IO.FileMode.Open))
 			{
-				depends = JsonSerializer.Deserialize<ClDepends>(fstream);
+				depends = await JsonSerializer.DeserializeAsync<ClDepends>(fstream);
 			}
 
 			if (depends == null || depends.Data == null || String.IsNullOrEmpty(depends.Data.Source))
 			{
 				logger.LogError("Unable to deserialize {Dep}", inputDepFile);
-				return Task.FromResult(1);
+				return 1;
 			}
 
 			if (!String.IsNullOrEmpty(depends.Data.PCH))
 			{
 				logger.LogError("PCH repro not currently supported, please use -NoPCH when compiling ({Dep})", inputDepFile);
-				return Task.FromResult(1);
+				return 1;
 			}
 
 			FileReference inputRspFile = InputCpp.ChangeExtension(".cpp.obj.rsp");
@@ -131,13 +131,13 @@ namespace UnrealBuildTool.Modes
 			}
 
 			// Update include paths in the rsp files
-			FileReference.WriteAllLines(outputRspFile, FileReference.ReadAllLines(inputRspFile).Select(x => FixPaths(x)));
+			await FileReference.WriteAllLinesAsync(outputRspFile, (await FileReference.ReadAllLinesAsync(inputRspFile)).Select(x => FixPaths(x)));
 			logger.LogInformation("Rewrote absolute paths for {Input} to {Output}", inputRspFile, outputRspFile);
-			FileReference.WriteAllLines(outputSharedRspFile, FileReference.ReadAllLines(inputSharedRspFile).Select(x => FixPaths(x)));
+			await FileReference.WriteAllLinesAsync(outputSharedRspFile, (await FileReference.ReadAllLinesAsync(inputSharedRspFile)).Select(x => FixPaths(x)));
 			logger.LogInformation("Rewrote absolute paths for {Input} to {Output}", inputSharedRspFile, outputSharedRspFile);
 
 			DirectoryReference outputEngineSourceDir = DirectoryReference.Combine(OutputDir, "Engine", "Source");
-			FileReference.WriteAllLines(batchFile, new string[]
+			await FileReference.WriteAllLinesAsync(batchFile, new string[]
 			{
 				$"@echo off",
 				$"setlocal",
@@ -148,7 +148,7 @@ namespace UnrealBuildTool.Modes
 			});
 			logger.LogInformation("Wrote batch file {Batch}", batchFile);
 
-			return Task.FromResult(0);
+			return 0;
 		}
 
 		public override Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)

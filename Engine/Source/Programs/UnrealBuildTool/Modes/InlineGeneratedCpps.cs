@@ -54,7 +54,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 
@@ -129,7 +129,7 @@ namespace UnrealBuildTool
 									}
 									else
 									{
-										string HeaderText = FileReference.ReadAllText(FoundHeader.Location);
+										string HeaderText = await FileReference.ReadAllTextAsync(FoundHeader.Location);
 										if (!IncludeGenHeaderRegex.IsMatch(HeaderText))
 										{
 											continue;
@@ -144,7 +144,7 @@ namespace UnrealBuildTool
 										}
 									}
 
-									List<string> TextLines = FileReference.ReadAllLines(InputFile.Location).ToList();
+									List<string> TextLines = [.. await FileReference.ReadAllLinesAsync(InputFile.Location)];
 									if (TextLines.Any(Text => InlineReflectionMarkupRegex.IsMatch(Text)))
 									{
 										continue;
@@ -239,9 +239,9 @@ namespace UnrealBuildTool
 												Process.StartInfo.FileName = "p4.exe";
 												Process.StartInfo.Arguments = $"edit {InputFile.FullName}";
 												Process.Start();
-												Process.WaitForExit();
+												await Process.WaitForExitAsync();
 											}
-											System.IO.File.WriteAllLines(InputFile.FullName, TextLines);
+											await System.IO.File.WriteAllLinesAsync(InputFile.FullName, TextLines);
 										}
 									}
 									catch (Exception ex)
@@ -257,7 +257,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 	}
 }

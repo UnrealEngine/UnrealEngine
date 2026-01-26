@@ -296,7 +296,7 @@ namespace UnrealBuildTool
 				// Check if anything failed during our run, and act accordingly.
 				ProcessCoreDumps(SaveCrashDumpDirectory, Logger);
 
-				Task.WaitAll(tasks.ToArray());
+				await Task.WhenAll(tasks.ToArray());
 
 				// Save all the caches
 				using (Timeline.ScopeEvent("Saving caches"))
@@ -437,7 +437,7 @@ namespace UnrealBuildTool
 			}
 			finally
 			{
-				Task.WaitAll(tasks.ToArray());
+				await Task.WhenAll(tasks.ToArray());
 			}
 		}
 
@@ -1074,7 +1074,7 @@ namespace UnrealBuildTool
 			}
 			finally
 			{
-				Task.WaitAll(tasks.ToArray());
+				await Task.WhenAll(tasks.ToArray());
 			}
 		}
 

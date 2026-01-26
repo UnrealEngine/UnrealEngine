@@ -1189,7 +1189,7 @@ namespace UnrealBuildTool
 		[CommandLine("-noEntitlements")]
 		public bool bNoEntitlements;
 
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 			Arguments.CheckAllArgumentsUsed();
@@ -1198,13 +1198,11 @@ namespace UnrealBuildTool
 			ApplePostBuildSyncTarget Target;
 			using (FileStream FileStream = FileReference.Open(InputFile!, FileMode.Open, FileAccess.Read, FileShare.Read))
 			{
-				ApplePostBuildSyncTarget? MaybeTarget = JsonSerializer.Deserialize<ApplePostBuildSyncTarget>(FileStream, AppleToolChain.SerializerOptions);
+				ApplePostBuildSyncTarget? MaybeTarget = await JsonSerializer.DeserializeAsync<ApplePostBuildSyncTarget>(FileStream, AppleToolChain.SerializerOptions);
 				Target = MaybeTarget ?? throw new BuildLogEventException("Post-build sync target file '{FilePath}' was invalid", InputFile!);
 			}
 
-			int ExitCode = PostBuildSync(Target, Logger);
-
-			return Task.FromResult(ExitCode);
+			return PostBuildSync(Target, Logger);
 		}
 
 		private static int PostBuildSync(ApplePostBuildSyncTarget Target, ILogger Logger)

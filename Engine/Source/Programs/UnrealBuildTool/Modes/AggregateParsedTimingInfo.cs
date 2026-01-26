@@ -29,10 +29,10 @@ namespace UnrealBuildTool
 		private readonly ConcurrentBag<TimingData> AggregateFunctions = new ConcurrentBag<TimingData>();
 		private readonly object AddFileLock = new object();
 
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			FileReference ManifestFile = Arguments.GetFileReference("-ManifestFile=");
-			string[] ParsedFileNames = FileReference.ReadAllLines(ManifestFile);
+			string[] ParsedFileNames = await FileReference.ReadAllLinesAsync(ManifestFile);
 
 			// Load all the file timing data and summarize them for the aggregate.
 			FileTimingData = new TimingData("Files", TimingDataType.Summary);
@@ -84,10 +84,10 @@ namespace UnrealBuildTool
 					CompileTimes.Add(JsonWriter.EscapeString(TimingData.Key), TimingData.Value.InclusiveDuration);
 				}
 				string JsonCompileTimes = JsonSerializer.Serialize(CompileTimes);
-				FileReference.WriteAllText(CompileTimingFile, JsonCompileTimes);
+				await FileReference.WriteAllTextAsync(CompileTimingFile, JsonCompileTimes);
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 
 		private static void GroupTimingDataOnName(TimingData AggregateData, string TimingName, IEnumerable<TimingData> UngroupedData)

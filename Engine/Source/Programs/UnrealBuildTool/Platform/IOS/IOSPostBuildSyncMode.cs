@@ -83,7 +83,7 @@ namespace UnrealBuildTool
 		[CommandLine("-LegacyXcode")]
 		public bool bLegacyXcode;
 
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 			Arguments.CheckAllArgumentsUsed();
@@ -92,13 +92,13 @@ namespace UnrealBuildTool
 			IOSPostBuildSyncTarget Target;
 			using (FileStream FileStream = FileReference.Open(InputFile!, FileMode.Open, FileAccess.Read, FileShare.Read))
 			{
-				IOSPostBuildSyncTarget? MaybeTarget = JsonSerializer.Deserialize<IOSPostBuildSyncTarget>(FileStream, AppleToolChain.SerializerOptions);
+				IOSPostBuildSyncTarget? MaybeTarget = await JsonSerializer.DeserializeAsync<IOSPostBuildSyncTarget>(FileStream, AppleToolChain.SerializerOptions);
 				Target = MaybeTarget ?? throw new BuildLogEventException("Post-build sync target file '{FilePath}' was invalid", InputFile!);
 			}
 
 			IOSToolChain.PostBuildSync(Target, Logger);
 
-			return Task.FromResult(0);
+			return 0;
 		}
 	}
 }

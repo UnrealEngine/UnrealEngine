@@ -169,10 +169,10 @@ namespace UnrealBuildTool
 
 		private readonly ConcurrentDictionary<FileReference, ClangTrace> ClangTraceCache = new();
 
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			FileReference ManifestFile = Arguments.GetFileReference("-ManifestFile=");
-			IEnumerable<FileReference> SourceFiles = FileReference.ReadAllLines(ManifestFile).Select(x => new FileReference(x));
+			IEnumerable<FileReference> SourceFiles = (await FileReference.ReadAllLinesAsync(ManifestFile)).Select(x => new FileReference(x));
 
 			// Create aggregate summary.
 			FileReference? AggregateFile = Arguments.GetFileReferenceOrDefault("-AggregateFile=", null);
@@ -181,16 +181,16 @@ namespace UnrealBuildTool
 			if (AggregateFile != null)
 			{
 				Task<TraceData[]> Tasks = Task.WhenAll(SourceFiles.Select(x => GetTraceData(x, Logger)));
-				Tasks.Wait();
-				List<TraceData> TraceDatas = Tasks.Result.OrderBy(x => x.Module).ThenBy(x => x.Name).ToList();
+				TraceData[] RawTraceData = await Tasks;
+				List<TraceData> TraceDatas = RawTraceData.OrderBy(x => x.Module).ThenBy(x => x.Name).ToList();
 
 				string TempFilePath = Path.Join(Path.GetTempPath(), AggregateFile.GetFileName() + ".tmp");
 				using (StreamWriter Writer = new StreamWriter(TempFilePath))
 				{
-					Writer.WriteLine(TraceData.CsvHeader);
+					await Writer.WriteLineAsync(TraceData.CsvHeader);
 					foreach (TraceData Data in TraceDatas)
 					{
-						Writer.WriteLine(Data.CsvLine);
+						await Writer.WriteLineAsync(Data.CsvLine);
 					}
 				}
 				File.Move(TempFilePath, AggregateFile.FullName, true);
@@ -199,8 +199,8 @@ namespace UnrealBuildTool
 			if (HeadersFile != null)
 			{
 				Task<ClangTrace[]> Tasks = Task.WhenAll(SourceFiles.Select(x => ParseTimingDataFileAsync(x, Logger)));
-				Tasks.Wait();
-				List<ClangTrace> ClangTraces = Tasks.Result.ToList();
+				ClangTrace[] RawTraceData = await Tasks;
+				List<ClangTrace> ClangTraces = RawTraceData.ToList();
 
 				Dictionary<FileReference, List<long>> Sources = new Dictionary<FileReference, List<long>>();
 				foreach (ClangTrace ClangTrace in ClangTraces.Where(x => x.traceEvents != null))
@@ -220,10 +220,10 @@ namespace UnrealBuildTool
 				string TempFilePath = Path.Join(Path.GetTempPath(), HeadersFile.GetFileName() + ".tmp");
 				using (StreamWriter Writer = new StreamWriter(TempFilePath))
 				{
-					Writer.WriteLine("Source,Count,Total,Min,Max,Average");
+					await Writer.WriteLineAsync("Source,Count,Total,Min,Max,Average");
 					foreach (KeyValuePair<FileReference, List<long>> Data in Sources.OrderBy(x => x.Key.FullName).Where(x => x.Key.HasExtension(".h") || x.Key.HasExtension(".inl")))
 					{
-						Writer.WriteLine($"{Data.Key.FullName},{Data.Value.Count},{Data.Value.Sum()},{Data.Value.Min()},{Data.Value.Max()},{Data.Value.Average()}");
+						await Writer.WriteLineAsync($"{Data.Key.FullName},{Data.Value.Count},{Data.Value.Sum()},{Data.Value.Min()},{Data.Value.Max()},{Data.Value.Average()}");
 					}
 				}
 				File.Move(TempFilePath, HeadersFile.FullName, true);
@@ -255,7 +255,7 @@ namespace UnrealBuildTool
 				File.Move(TempFilePath, ArchiveFile.FullName, true);
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 
 		private async Task<ClangTrace> ParseTimingDataFileAsync(FileReference SourceFile, ILogger Logger)

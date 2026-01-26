@@ -2659,7 +2659,10 @@ namespace UnrealBuildTool
 		{
 			await Task.CompletedTask;
 			(TargetMakefile Makefile, Task? UHTTimestampTask) = BuildMakefile(BuildConfiguration, WorkingSet, TargetDescriptor, Logger, bInitOnly);
-			UHTTimestampTask?.Wait();
+			if (UHTTimestampTask is not null)
+			{
+				await UHTTimestampTask;
+			}
 			return Makefile;
 
 		}

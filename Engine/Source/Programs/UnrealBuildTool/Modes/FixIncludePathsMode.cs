@@ -53,7 +53,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 
@@ -163,7 +163,7 @@ namespace UnrealBuildTool
 							foreach (FileReference InputFile in FileList)
 							{
 								List<int> LinesUpdated = new();
-								string[] Text = FileReference.ReadAllLines(InputFile);
+								string[] Text = await FileReference.ReadAllLinesAsync(InputFile);
 								bool UpdatedText = false;
 
 								for (int i = 0; i < Text.Length; i++)
@@ -327,7 +327,7 @@ namespace UnrealBuildTool
 												Process.StartInfo.FileName = "p4.exe";
 												Process.StartInfo.Arguments = $"edit {InputFile.FullName}";
 												Process.Start();
-												Process.WaitForExit();
+												await Process.WaitForExitAsync();
 											}
 											System.IO.File.WriteAllLines(InputFile.FullName, Text);
 										}
@@ -347,7 +347,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 
 		class HeaderSortComparison : IComparer<string>

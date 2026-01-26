@@ -631,7 +631,7 @@ namespace UnrealBuildTool
 					Logger.LogInformation("Reading TOC from {TOCPath}...", TocReference.FullName);
 					if (FileReference.Exists(TocReference))
 					{
-						TocContent = FileReference.ReadAllLines(TocReference).ToList();
+						TocContent = [.. await FileReference.ReadAllLinesAsync(TocReference)];
 					}
 				}
 
@@ -943,7 +943,7 @@ namespace UnrealBuildTool
 					DirectoryReference.CreateDirectory(TocDir);
 					string TocName = TargetName + ".txt";
 					FileReference TocReference = FileReference.Combine(TocDir, TocName);
-					FileReference.WriteAllLines(TocReference, TocContent);
+					await FileReference.WriteAllLinesAsync(TocReference, TocContent);
 				}
 			}
 

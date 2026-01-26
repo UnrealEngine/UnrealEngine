@@ -75,14 +75,14 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Exit code</returns>
-		private static Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
+		private static async Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Read the target info
 			FileReference FilePath = Arguments.GetFileReference("-Input=");
 			WriteMetadataTargetInfo TargetInfo;
 			using (FileStream FileStream = FileReference.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
 			{
-				WriteMetadataTargetInfo? MaybeTargetInfo = JsonSerializer.Deserialize<WriteMetadataTargetInfo>(FileStream, SerializerOptions);
+				WriteMetadataTargetInfo? MaybeTargetInfo = await JsonSerializer.DeserializeAsync<WriteMetadataTargetInfo>(FileStream, SerializerOptions);
 				TargetInfo = MaybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", FilePath);
 			}
 
@@ -155,7 +155,7 @@ namespace UnrealBuildTool
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
 						if (bNoManifestChanges)
 						{
-							string CurrentText = FileReference.ReadAllText(ManifestFile);
+							string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
 							if (CurrentText != OutputText)
 							{
 								Logger.LogError(
@@ -167,7 +167,7 @@ namespace UnrealBuildTool
 						}
 
 						// Write it to disk
-						FileReference.WriteAllText(ManifestFile, OutputText);
+						await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
 					}
 				}
 			}
@@ -199,7 +199,7 @@ namespace UnrealBuildTool
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
 						if (bNoManifestChanges)
 						{
-							string CurrentText = FileReference.ReadAllText(ManifestFile);
+							string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
 							if (CurrentText != OutputText)
 							{
 								Logger.LogError(
@@ -211,7 +211,7 @@ namespace UnrealBuildTool
 						}
 
 						// Write it to disk
-						FileReference.WriteAllText(ManifestFile, OutputText);
+						await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
 					}
 				}
 			}
@@ -232,7 +232,7 @@ namespace UnrealBuildTool
 				TargetInfo.Receipt.Write(TargetInfo.ReceiptFile);
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 
 		/// <summary>

@@ -579,10 +579,10 @@ namespace UnrealBuildTool
 
 			if (!inputActions.Any())
 			{
-				_cancellationSource.Cancel();
+				await _cancellationSource.CancelAsync();
 			}
 
-			_initTask.Wait();
+			await _initTask;
 
 			_trace?.UpdateStatus(1, 6, "Hits 0 Misses 0", LogEntryType.Info);
 
@@ -635,7 +635,7 @@ namespace UnrealBuildTool
 			}
 			finally
 			{
-				_cancellationSource.Cancel();
+				await _cancellationSource.CancelAsync();
 				_agentCoordinators.ForEach(ac => ac.Stop());
 
 				DisposeCacheClients();
@@ -1130,7 +1130,7 @@ namespace UnrealBuildTool
 				{
 					if (shouldCancel && !_cancellationSource.IsCancellationRequested)
 					{
-						_cancellationSource.Cancel();
+						await _cancellationSource.CancelAsync();
 
 						scheduler.Cancel();
 						foreach (ICacheClient client in cache)
@@ -1151,7 +1151,7 @@ namespace UnrealBuildTool
 							}
 						}
 					}
-					Thread.Sleep(100);
+					await Task.Delay(100);
 				}
 
 				bool noFailedActions = failedActions == 0;
