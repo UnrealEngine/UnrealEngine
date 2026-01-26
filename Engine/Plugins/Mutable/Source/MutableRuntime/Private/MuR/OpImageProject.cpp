@@ -3054,7 +3054,6 @@ void MeshProject(FMesh* Result, const FMesh* pMesh, const FProjector& projector,
 	if (bOutSuccess)
 	{
 		Result->Surfaces.Empty();
-		Result->ClothSections.Empty();
 		Result->EnsureSurfaceData();
 		Result->ResetStaticFormatFlags();
 	}

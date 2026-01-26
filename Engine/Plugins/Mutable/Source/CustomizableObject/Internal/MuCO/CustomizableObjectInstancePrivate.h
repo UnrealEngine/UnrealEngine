@@ -141,6 +141,9 @@ struct FCustomizableInstanceComponentData
 	UPROPERTY(Transient)
 	FReferencedPhysicsAssets PhysicsAssets;
 
+	/** Clothing PhysicsAssets required by the current generated instance. PhysicsAssets to be loaded and merged.*/
+	TArray<TPair<int32, int32>> ClothingPhysicsAssetsToStream;
+
 	FComponentDescriptor LastComponentDescriptor;
 
 	UPROPERTY(Transient)
@@ -345,6 +348,9 @@ public:
 	UPROPERTY(Transient)
 	TArray<FCustomizableInstanceComponentData> ComponentsData;
 	
+	UPROPERTY(Transient)
+	TArray< TObjectPtr<UPhysicsAsset> > ClothingPhysicsAssets;
+
 	// To keep loaded AnimBPs referenced and prevent GC
 	UPROPERTY(Transient, Category = Animation, editfixedsize, VisibleAnywhere)
 	TArray<TSubclassOf<UAnimInstance>> GatheredAnimBPs;
@@ -417,7 +423,7 @@ UE_API USkeleton* MergeSkeletons(UCustomizableObject& CustomizableObject, FCusto
 
 UE_API void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, UE::Mutable::Private::FComponentId ComponentId);
 
-UE_API void BuildOrCopyClothingData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const UModelResources& CustomizableObjectInstance, int32 InstanceComponentIndex);
+UE_API void BuildOrCopyClothingData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const UModelResources& CustomizableObjectInstance, int32 ComponentIndex, const TArray<TObjectPtr<UPhysicsAsset>>& ClothingPhysicsAssets);
 
 UE_API bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh& SkeletalMesh, int32 ComponentIndex);
 

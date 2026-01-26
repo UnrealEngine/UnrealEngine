@@ -580,8 +580,7 @@ namespace UE::Mutable::Private
 		template<class CreateMeshFunc>
         void GetConstant(
 				uint32 MeshConstantIndex, 
-				int32 SkeletonConstantIndex,
-				const TPassthroughObjectPtr<UClothingAssetCommon>& ClothAsset,
+				int32 SkeletonConstantIndex, 
 				TManagedPtr<const FMesh>& OutMesh, 
 				EMeshContentFlags FilterContentFlags, 
 				CreateMeshFunc&& CreateMesh) const
@@ -780,11 +779,6 @@ namespace UE::Mutable::Private
 				Result->ConvertBoneIdsToIndices();
 			}
 
-			if (Result->ClothSections.Num())
-			{
-				Result->ClothSections[0].ClothingAsset = ClothAsset;	
-			}
-			
 			OutMesh = Result;
 		}
 

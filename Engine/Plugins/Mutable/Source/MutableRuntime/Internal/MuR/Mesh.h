@@ -17,13 +17,13 @@
 #include "MuR/Serialisation.h"
 #include "MuR/Skeleton.h"
 #include "MuR/PassthroughObject.h"
-#include "MuR/ManagedPointer.h"
-#include "MuR/Cloth.h"
 #include "Templates/Tuple.h"
+
+#include "MuR/ManagedPointer.h"
+
 #include "UObject/StrongObjectPtr.h"
 
 #include <type_traits>
-
 
 #define UE_API MUTABLERUNTIME_API
 
@@ -192,7 +192,6 @@ namespace UE::Mutable::Private
 		WithAdditionalPhysics = 1 << 15,
 		WithStreamedResources = 1 << 16,
 		WithMorphData = 1 << 17,
-		WithClothData = 1 << 18,
 
 		AllFlags = 0xFFFFFFFF
 	};
@@ -425,9 +424,9 @@ namespace UE::Mutable::Private
         UE_API uint32 GetId() const;
 
     	UE_API bool HasMorphs() const;
+    
+	public:
 
-    	UE_API bool HasClothing() const;
-    	
 		template<typename Type>
 		using TMemoryTrackedArray = TArray<Type, FDefaultMemoryTrackingAllocator<MemoryCounters::FMeshMemoryCounter>>;
 
@@ -467,9 +466,6 @@ namespace UE::Mutable::Private
 		TArray<FMeshSurface> Surfaces;
 
     	FMeshMorph Morph;
-    	
-    	/** Only valid if the mesh is a LOD (has multiple sections). */
-    	TArray<FCloth> ClothSections;
     	
 		/** Externally provided SkeletonIDs of the skeletons required by this mesh. */
 		TArray<uint32> SkeletonIDs;
@@ -600,8 +596,6 @@ namespace UE::Mutable::Private
 				bEqual &= *AdditionalPhysicsBodies[i] == *Other.AdditionalPhysicsBodies[i];
 			}
 
-			if (bEqual) bEqual = ClothSections == Other.ClothSections;
-			
 			return bEqual;
 		}
 

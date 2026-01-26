@@ -27,13 +27,13 @@ namespace UE::Mutable::Private
 		{
 			Resource->Set<PASSTHROUGH_ID>(PASSTHROUGH_ID_INVALID);
 		}
-		
-		TPassthroughObjectPtr(PASSTHROUGH_ID Id) : Resource(MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>())
+
+		explicit TPassthroughObjectPtr(PASSTHROUGH_ID Id) : Resource(MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>())
 		{
 			Resource->Set<PASSTHROUGH_ID>(Id);
 		}
 
-		TPassthroughObjectPtr(T* Object) : Resource(MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>())
+		explicit TPassthroughObjectPtr(T* Object) : Resource(MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>())
 		{
 			Resource->Set<TStrongObjectPtr<UObject>>(TStrongObjectPtr<UObject>(Object));
 		}
@@ -47,21 +47,9 @@ namespace UE::Mutable::Private
 		{
 		}
 
-		TPassthroughObjectPtr(TPassthroughObjectPtr&& Other) : Resource(Other.Resource)
-		{
-			Other.Resource = MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>();
-		}
-		
 		TPassthroughObjectPtr& operator=(const TPassthroughObjectPtr& Other)
 		{
 			Resource = Other.Resource;
-			return *this;
-		}
-		
-		TPassthroughObjectPtr& operator=(TPassthroughObjectPtr&& Other)
-		{
-			Resource = Other.Resource;
-			Other.Resource = MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>();
 			return *this;
 		}
 
@@ -83,18 +71,12 @@ namespace UE::Mutable::Private
 		
 		T* Get() const
 		{
-			if (Resource->IsType<PASSTHROUGH_ID>())
+			if (UObject* Object = Resource->Get<TStrongObjectPtr<UObject>>().Get())
 			{
-				return nullptr;
-			}
-			
-			UObject* Object = Resource->Get<TStrongObjectPtr<UObject>>().Get();
-			if (!Object)
-			{
-				return nullptr;
+				return CastChecked<T>(Object);
 			}
 
-			return CastChecked<T>(Object);
+			return nullptr;
 		}
 
 		PASSTHROUGH_ID GetId() const
@@ -102,22 +84,9 @@ namespace UE::Mutable::Private
 			return Resource->Get<PASSTHROUGH_ID>(); 
 		}
 
-		PASSTHROUGH_ID Reset()
-		{
-			PASSTHROUGH_ID Id = PASSTHROUGH_ID_INVALID; 
-			
-			if (Resource->IsType<PASSTHROUGH_ID>())
-			{
-				Id = Resource->Get<PASSTHROUGH_ID>();
-				}
-			
-			Resource = MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>();
-			return Id; 
-		}
-		
 		bool IsValid() const
 		{
-			return Resource->IsType<TStrongObjectPtr<UObject>>() || Resource->Get<PASSTHROUGH_ID>() != PASSTHROUGH_ID_INVALID;
+			return !Resource->IsType<PASSTHROUGH_ID>() || Resource->Get<PASSTHROUGH_ID>() != PASSTHROUGH_ID_INVALID;
 		}
 		
 		explicit operator bool() const
@@ -134,25 +103,22 @@ namespace UE::Mutable::Private
 	{
 	public:
 		template<typename T>
-		TPassthroughObjectPtr<T> FindChecked(PASSTHROUGH_ID Id)
+		TPassthroughObjectPtr<T> Find(PASSTHROUGH_ID Id)
 		{
-			if (Id == PASSTHROUGH_ID_INVALID)
+			if (TPassthroughObjectPtr<UObject>* Result = PassthroughObjects.Find(Id))
 			{
-				return {};
+				return TPassthroughObjectPtr<T>(*Result);
 			}
 			else
 			{
-				return PassthroughObjects.FindChecked(Id);
+				return {};
 			}
 		}
 		
 		template<typename T>
 		void Add(PASSTHROUGH_ID Id)
 		{
-			if (Id != PASSTHROUGH_ID_INVALID)
-			{
-				PassthroughObjects.Add(Id, TPassthroughObjectPtr<T>(Id));
-			}
+			PassthroughObjects.Add(Id, TPassthroughObjectPtr<T>(Id));
 		}
 
 		MUTABLERUNTIME_API void Load(const TMap<PASSTHROUGH_ID, TSoftObjectPtr<UObject>>& ResolutionMap, TArray<FSoftObjectPath>& AssetsToStream) const;
