@@ -167,12 +167,12 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 
 	for (int32 Index = 0; Index < NumBonesInPose; Index++)
 	{
-		ParentPoseIndices.Add(INDEX_NONE);
+		ParentPoseIndices.AddDefaulted();
 
 		const FCompactPoseBoneIndex ParentBoneIndex = InRequiredBones.GetParentBoneIndex(FCompactPoseBoneIndex(Index));
 		if (ParentBoneIndex.IsValid())
 		{
-			ParentPoseIndices[Index] = ParentBoneIndex.GetInt();
+			ParentPoseIndices[Index] = ParentBoneIndex;
 		}
 		RequiresHierarchyForSpaceConversion.Add(false);
 	}
@@ -435,14 +435,14 @@ const FTransform& FControlRigPoseAdapter::GetLocalTransform(int32 InIndex)
 		}
 		else
 		{
-			const int32 ParentIndex = ParentPoseIndices[InIndex];
-			if (ParentIndex == INDEX_NONE)
+			const FCompactPoseBoneIndex ParentIndex = ParentPoseIndices[InIndex];
+			if (!ParentIndex.IsValid())
 			{
 				LocalPose[InIndex] = GetGlobalTransform(InIndex);
 			}
 			else
 			{
-				LocalPose[InIndex] = GetGlobalTransform(InIndex).GetRelativeTransform(GetGlobalTransform(ParentIndex));
+				LocalPose[InIndex] = GetGlobalTransform(InIndex).GetRelativeTransform(GetGlobalTransform(ParentIndex.GetInt()));
 			}
 			LocalPose[InIndex].NormalizeRotation();
 		}
@@ -472,14 +472,14 @@ const FTransform& FControlRigPoseAdapter::GetGlobalTransform(int32 InIndex)
 		}
 		else
 		{
-			const int32 ParentIndex = ParentPoseIndices[InIndex];
-			if (ParentIndex == INDEX_NONE)
+			const FCompactPoseBoneIndex ParentIndex = ParentPoseIndices[InIndex];
+			if (!ParentIndex.IsValid())
 			{
 				GlobalPose[InIndex] = GetLocalTransform(InIndex);
 			}
 			else
 			{
-				GlobalPose[InIndex] = GetLocalTransform(InIndex) * GetGlobalTransform(ParentIndex);
+				GlobalPose[InIndex] = GetLocalTransform(InIndex) * GetGlobalTransform(ParentIndex.GetInt());
 			}
 			GlobalPose[InIndex].NormalizeRotation();
 		}

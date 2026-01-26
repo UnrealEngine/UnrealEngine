@@ -15,6 +15,7 @@ struct FBoneIndexBase
 	FBoneIndexBase() : BoneIndex(INDEX_NONE) {}
 
 	inline int32 GetInt() const { return BoneIndex; }
+	inline FBoneIndexType GetBoneIndex() const { return static_cast<FBoneIndexType>(BoneIndex); }
 
 	inline bool IsRootBone() const { return BoneIndex == 0; }
 
@@ -65,7 +66,9 @@ inline int32 GetIntFromComp(const FBoneIndexBase& InComp)
 struct FCompactPoseBoneIndex : public FBoneIndexBase
 {
 public:
+	FCompactPoseBoneIndex() = default;
 	explicit FCompactPoseBoneIndex(int32 InBoneIndex) { BoneIndex = InBoneIndex; }
+	explicit FCompactPoseBoneIndex(FBoneIndexType InBoneIndex) { BoneIndex = (InBoneIndex != INVALID_BONE_INDEX) ? InBoneIndex : INDEX_NONE; } // Handle 16bit -> 32bit
 	UE_BONE_INDEX_OPERATORS(FCompactPoseBoneIndex)
 };
 
@@ -73,7 +76,9 @@ public:
 struct FMeshPoseBoneIndex : public FBoneIndexBase
 {
 public:
+	FMeshPoseBoneIndex() = default;
 	explicit FMeshPoseBoneIndex(int32 InBoneIndex) { BoneIndex = InBoneIndex; }
+	explicit FMeshPoseBoneIndex(FBoneIndexType InBoneIndex) { BoneIndex = (InBoneIndex != INVALID_BONE_INDEX) ? InBoneIndex : INDEX_NONE; } // Handle 16bit -> 32bit
 	UE_BONE_INDEX_OPERATORS(FMeshPoseBoneIndex)
 };
 
@@ -81,7 +86,9 @@ public:
 struct FSkeletonPoseBoneIndex : public FBoneIndexBase
 {
 public:
+	FSkeletonPoseBoneIndex() = default;
 	explicit FSkeletonPoseBoneIndex(int32 InBoneIndex) { BoneIndex = InBoneIndex; }
+	explicit FSkeletonPoseBoneIndex(FBoneIndexType InBoneIndex) { BoneIndex = (InBoneIndex != INVALID_BONE_INDEX) ? InBoneIndex : INDEX_NONE; } // Handle 16bit -> 32bit
 	UE_BONE_INDEX_OPERATORS(FSkeletonPoseBoneIndex)
 };
 

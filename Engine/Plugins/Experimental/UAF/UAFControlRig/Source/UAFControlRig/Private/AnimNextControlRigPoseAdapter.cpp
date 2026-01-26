@@ -44,7 +44,7 @@ void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControl
 	ParentPoseIndices.SetNumUninitialized(NumBonesInPose);
 	for (int32 Index = 0; Index < NumBonesInPose; Index++)
 	{
-		ParentPoseIndices[Index] = InRefPose.GetLODParentBoneIndex(InCurentLOD, Index);
+		ParentPoseIndices[Index] = FCompactPoseBoneIndex(InRefPose.GetLODParentBoneIndex(InCurentLOD, Index));
 	}
 	RequiresHierarchyForSpaceConversion.AddDefaulted(NumBonesInPose);
 
@@ -134,7 +134,7 @@ void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControl
 			{
 				const int32 HierarchyParentIndex = InHierarchy->GetFirstParent(BoneElementIndex);
 				const int16 PoseIndex = ElementIndexToPoseIndex.FindChecked(BoneElementIndex);
-				const FBoneIndexType ParentIndex(ParentPoseIndices[PoseIndex]);
+				const FBoneIndexType ParentIndex = ParentPoseIndices[PoseIndex].GetBoneIndex();
 
 				FName HierarchyParentName(NAME_None);
 				FName PoseParentName(NAME_None);
