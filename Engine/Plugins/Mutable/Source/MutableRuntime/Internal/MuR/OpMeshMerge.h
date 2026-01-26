@@ -818,7 +818,7 @@ namespace UE::Mutable::Private
 			else
 			{
 				// Add the BoneMap of the second mesh
-				Result->BoneMap.Append(pSecond->BoneMap);
+				Result->BoneMap.Append(SecondBoneMap);
 
 				// Add pFirst surfaces
 				Result->Surfaces = pFirst->Surfaces;
