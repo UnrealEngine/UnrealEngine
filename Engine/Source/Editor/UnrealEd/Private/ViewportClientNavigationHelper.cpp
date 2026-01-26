@@ -4,8 +4,11 @@
 
 FViewportClientNavigationHelper::FViewportClientNavigationHelper()
 	: bIsMouseLooking(false)
-	, bCameraFollowsGizmo(false)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bCameraFollowsGizmo = false;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	ResetTransformDelta();
 	ResetImpulseData();
 }

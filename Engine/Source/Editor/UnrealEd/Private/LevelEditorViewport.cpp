@@ -33,17 +33,15 @@
 #include "Components/ModelComponent.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Engine/Selection.h"
-#include "UObject/GCObjectScopeGuard.h"
 #include "UObject/UObjectIterator.h"
 #include "EngineUtils.h"
 #include "Editor.h"
 #include "EditorDirectories.h"
-#include "EditorModeRegistry.h"
 #include "EditorModes.h"
-#include "PhysicsManipulationMode.h"
 #include "UnrealEdGlobals.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "EditorSupportDelegates.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -92,11 +90,9 @@
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "ActorGroupingUtils.h"
-#include "ContextObjectStore.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorWorldExtension.h"
 #include "VREditorMode.h"
-#include "EditorWorldExtension.h"
 #include "ViewportWorldInteraction.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "Engine/VolumeTexture.h"
@@ -104,7 +100,6 @@
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
-#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Materials/MaterialExpressionBounds.h"
@@ -114,12 +109,8 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "TextureResource.h"
-#include "ViewportClientNavigationHelper.h"
 #include "Subsystems/PlacementSubsystem.h"
 #include "Subsystems/EditorElementSubsystem.h"
-#include "ViewportSelectionUtilities.h"
-#include "EditorGizmos/EditorTransformGizmoUtil.h"
-#include "ViewportInteractions/ViewportInteraction.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 DEFINE_LOG_CATEGORY(LogEditorViewport);
@@ -3375,41 +3366,12 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				ModeTools->PivotLocation += Drag;
 				ModeTools->SnappedLocation += Drag;
 
-				const bool CameraFollowsGizmo = GetViewportNavigationHelper()->bCameraFollowsGizmo;
-				if ((IsShiftPressed() && !ModeTools->UsesViewportITF()) || CameraFollowsGizmo)
+				if (IsShiftPressed() && !ModeTools->UsesViewportITF())
 				{
 					bApplyCameraSpeedScaleByDistance = false;
 					FVector CameraDelta( Drag );
 					MoveViewportCamera( CameraDelta, FRotator::ZeroRotator );
 					bApplyCameraSpeedScaleByDistance = true;
-
-					// New TRS Gizmos need un updated GizmoViewContext
-					if (CameraFollowsGizmo)
-					{
-						if (ModeTools)
-						{
-							if (const UModeManagerInteractiveToolsContext* const ModeManagerInteractiveContext =
-									ModeTools->GetInteractiveToolsContext())
-							{
-								if (const UContextObjectStore* const ContextObjectStore = ModeManagerInteractiveContext->ContextObjectStore)
-								{
-									if (UGizmoViewContext* const GizmoViewContext = ContextObjectStore->FindContext<UGizmoViewContext>())
-									{
-										FSceneViewFamilyContext ViewFamily(
-											FSceneViewFamily::ConstructionValues(Viewport, GetScene(), EngineShowFlags)
-												.SetRealtimeUpdate(IsRealtime())
-										);
-										// ViewMode defaults to VMI_Lit. Orthographic views can end up with different view matrices depending
-										// on the view mode, so the view mode must be consistent. 
-										ViewFamily.ViewMode = GetViewMode();
- 
-										FSceneView* View = CalcSceneView(&ViewFamily);
-										GizmoViewContext->ResetFromSceneView(*View);
-									}
-								}
-							}
-						}
-					}
 				}
 
 				ModeTools->UpdateInternalData();

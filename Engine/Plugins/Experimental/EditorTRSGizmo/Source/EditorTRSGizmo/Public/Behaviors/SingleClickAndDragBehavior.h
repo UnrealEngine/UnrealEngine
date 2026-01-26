@@ -101,6 +101,11 @@ public:
 	virtual FInputCaptureUpdate BeginCapture(const FInputDeviceState& InInputState, EInputCaptureSide InCaptureSide) override;
 	virtual FInputCaptureUpdate UpdateCapture(const FInputDeviceState& InInputState, const FInputCaptureData& InCaptureData) override;
 	virtual void ForceEndCapture(const FInputCaptureData& InCaptureData) override;
+	
+	virtual FInputDeviceRay GetDeviceRay(const FInputDeviceState& InInputDeviceState) override;
+
+	UE_API bool UsesUnboundedCursor() const;
+	UE_API void SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor);
 
 public:
 	/**
@@ -156,6 +161,8 @@ private:
 
 	// flag used to communicate between WantsCapture and BeginCapture
 	bool bImmediatelyClickInBeginCapture = false;
+	
+	TAttribute<bool> UseUnboundedCursor;
 };
 
 /**

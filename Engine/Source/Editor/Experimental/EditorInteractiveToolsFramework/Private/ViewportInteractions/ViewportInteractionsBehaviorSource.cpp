@@ -511,8 +511,6 @@ void UViewportInteractionsBehaviorSource::SetMouseCursorOverride(EMouseCursor::T
 			ToolsContextCursorAPI->SetCursorOverride(CursorOverride);
 		}
 
-		EditorViewportClient->SetRequiredCursorOverride(true, CursorOverride);
-
 		// In case we hide the cursor, we show it back where it was when clearing the override
 		if (InMouseCursor == EMouseCursor::None)
 		{
@@ -533,8 +531,6 @@ void UViewportInteractionsBehaviorSource::ClearMouseCursorOverride()
 		{
 			ToolsContextCursorAPI->ClearCursorOverride();
 		}
-
-		EditorViewportClient->SetRequiredCursorOverride(false);
 
 		if (bResetMousePos)
 		{
