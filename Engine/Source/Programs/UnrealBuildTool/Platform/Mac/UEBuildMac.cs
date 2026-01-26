@@ -200,11 +200,9 @@ namespace UnrealBuildTool
 			EngineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", SupportKey, out SupportedArchitecture);
 			EngineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", DefaultKey, out DefaultArchitecture);
 			EngineIni.GetBool("/Script/MacTargetPlatform.MacTargetSettings", "bBuildAllSupportedOnBuildMachine", out bBuildAllSupportedOnBuildMachine);
-			SupportedArchitecture = SupportedArchitecture.ToLower();
-			DefaultArchitecture = DefaultArchitecture.ToLower();
 
-			bool bSupportsArm64 = SupportedArchitecture.Contains("universal", StringComparison.Ordinal) || SupportedArchitecture.Contains("apple", StringComparison.Ordinal);
-			bool bSupportsX86 = SupportedArchitecture.Contains("universal", StringComparison.Ordinal) || SupportedArchitecture.Contains("intel", StringComparison.Ordinal);
+			bool bSupportsArm64 = SupportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || SupportedArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase);
+			bool bSupportsX86 = SupportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || SupportedArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase);
 
 			// make sure we found a good value
 			if (!bSupportsArm64 && !bSupportsX86)
@@ -228,12 +226,12 @@ namespace UnrealBuildTool
 					Architectures.Add(UnrealArch.X64);
 				}
 			}
-			else if (DefaultArchitecture.Contains("host", StringComparison.Ordinal))
+			else if (DefaultArchitecture.Contains("host", StringComparison.OrdinalIgnoreCase))
 			{
 				// if we don't support Arm, then always use X64, otherwise use whatever the host arch is
 				Architectures.Add(bSupportsArm64 ? UnrealArch.Host.Value : UnrealArch.X64);
 			}
-			else if (DefaultArchitecture.Contains("apple", StringComparison.Ordinal))
+			else if (DefaultArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase))
 			{
 				if (!bSupportsArm64)
 				{
@@ -241,7 +239,7 @@ namespace UnrealBuildTool
 				}
 				Architectures.Add(UnrealArch.Arm64);
 			}
-			else if (DefaultArchitecture.Contains("intel", StringComparison.Ordinal))
+			else if (DefaultArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase))
 			{
 				if (!bSupportsX86)
 				{

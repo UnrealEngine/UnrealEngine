@@ -754,19 +754,19 @@ namespace UnrealBuildTool
 		private static string FixName(string Name)
 		{
 			// allow for some alternate names
-			switch (Name.ToLower())
+			switch (Name.ToUpperInvariant())
 			{
-				case "a8":
-				case "a":
-				case "-arm64":
+				case "A8":
+				case "A":
+				case "-ARM64":
 					Name = "arm64";
 					break;
 
-				case "x86_64":
-				case "x6":
-				case "x":
-				case "-x64":
-				case "intel":
+				case "X86_64":
+				case "X6":
+				case "X":
+				case "-X64":
+				case "INTEL":
 					Name = "x64";
 					break;
 			}
@@ -2179,8 +2179,8 @@ namespace UnrealBuildTool
 					{
 						foreach (string IncludeFileName in Directory.EnumerateFiles(IncludePath, "*", SearchOption.AllDirectories))
 						{
-							string Extension = Path.GetExtension(IncludeFileName).ToLower();
-							if (Extension == ".h" || Extension == ".inl" || Extension == ".hpp" || Extension == ".ipp" || String.IsNullOrEmpty(Extension))
+							string Extension = Path.GetExtension(IncludeFileName).ToUpperInvariant();
+							if (Extension == ".H" || Extension == ".INL" || Extension == ".HPP" || Extension == ".IPP" || String.IsNullOrEmpty(Extension))
 							{
 								Files.Add(new FileReference(IncludeFileName));
 							}
@@ -6624,7 +6624,9 @@ namespace UnrealBuildTool
 			// tell the compiled code the name of the UBT platform (this affects folder on disk, etc that the game may need to know)
 			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_PLATFORM=" + Platform.ToString()));
 			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_TARGET=" + TargetType.ToString()));
-			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_ARCHITECTURE=" + (Architectures.bIsMultiArch ? "MULTI" : Architectures.SingleArchitecture.ToString().ToLower()) ));
+#pragma warning disable CA1308 // Normalize strings to uppercase - preserve casing of compiler define
+			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_ARCHITECTURE=" + (Architectures.bIsMultiArch ? "MULTI" : Architectures.SingleArchitecture.ToString().ToLowerInvariant()) ));
+#pragma warning restore CA1308
 
 			// Set the global app name
 			GlobalCompileEnvironment.Definitions.Add(String.Format("UE_APP_NAME=\"{0}\"", AppName));

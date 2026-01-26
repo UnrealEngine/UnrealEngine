@@ -418,13 +418,17 @@ namespace UnrealBuildTool
 			Tuple.Create<string, Func<LinkedAction, string>, FBBuildType>
 			(
 				"apple",
-				Action => Action.CommandArguments.ToLower(),
+#pragma warning disable CA1308 // Normalize strings to uppercase - external command may be case-sensitive
+				Action => Action.CommandArguments.ToLowerInvariant(),
+#pragma warning restore CA1308
 				FBBuildType.Apple
 			),
 			Tuple.Create<string, Func<LinkedAction, string>, FBBuildType>
 			(
 				"/bin/sh",
-				Action => Action.CommandPath.FullName.ToLower(),
+#pragma warning disable CA1308 // Normalize strings to uppercase - external command may be case-sensitive
+				Action => Action.CommandPath.FullName.ToLowerInvariant(),
+#pragma warning restore CA1308
 				FBBuildType.Apple
 			),
 			Tuple.Create<string, Func<LinkedAction, string>, FBBuildType>

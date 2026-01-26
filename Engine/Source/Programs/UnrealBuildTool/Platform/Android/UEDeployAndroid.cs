@@ -2215,13 +2215,13 @@ namespace UnrealBuildTool
 
 		private static int ConvertDepthBufferIniValue(string IniValue)
 		{
-			switch (IniValue.ToLower())
+			switch (IniValue.ToUpperInvariant())
 			{
-				case "bits16":
+				case "BITS16":
 					return 16;
-				case "bits24":
+				case "BITS24":
 					return 24;
-				case "bits32":
+				case "BITS32":
 					return 32;
 				default:
 					return 0;
@@ -2230,23 +2230,23 @@ namespace UnrealBuildTool
 
 		private static string ConvertOrientationIniValue(string IniValue)
 		{
-			switch (IniValue.ToLower())
+			switch (IniValue.ToUpperInvariant())
 			{
-				case "portrait":
+				case "PORTRAIT":
 					return "portrait";
-				case "reverseportrait":
+				case "REVERSEPORTRAIT":
 					return "reversePortrait";
-				case "sensorportrait":
+				case "SENSORPORTRAIT":
 					return "sensorPortrait";
-				case "landscape":
+				case "LANDSCAPE":
 					return "landscape";
-				case "reverselandscape":
+				case "REVERSELANDSCAPE":
 					return "reverseLandscape";
-				case "sensorlandscape":
+				case "SENSORLANDSCAPE":
 					return "sensorLandscape";
-				case "sensor":
+				case "SENSOR":
 					return "sensor";
-				case "fullsensor":
+				case "FULLSENSOR":
 					return "fullSensor";
 				default:
 					return "landscape";
@@ -2274,33 +2274,33 @@ namespace UnrealBuildTool
 			bNeedLandscape = false;
 			bNeedPortrait = false;
 
-			switch (GetOrientation(Arch).ToLower())
+			switch (GetOrientation(Arch).ToUpperInvariant())
 			{
-				case "portrait":
+				case "PORTRAIT":
 					bNeedPortrait = true;
 					break;
-				case "reverseportrait":
+				case "REVERSEPORTRAIT":
 					bNeedPortrait = true;
 					break;
-				case "sensorportrait":
+				case "SENSORPORTRAIT":
 					bNeedPortrait = true;
 					break;
 
-				case "landscape":
+				case "LANDSCAPE":
 					bNeedLandscape = true;
 					break;
-				case "reverselandscape":
+				case "REVERSELANDSCAPE":
 					bNeedLandscape = true;
 					break;
-				case "sensorlandscape":
+				case "SENSORLANDSCAPE":
 					bNeedLandscape = true;
 					break;
 
-				case "sensor":
+				case "SENSOR":
 					bNeedPortrait = true;
 					bNeedLandscape = true;
 					break;
-				case "fullsensor":
+				case "FULLSENSOR":
 					bNeedPortrait = true;
 					bNeedLandscape = true;
 					break;
@@ -2653,12 +2653,12 @@ namespace UnrealBuildTool
 
 			string InstallLocation;
 			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "InstallLocation", out InstallLocation);
-			switch (InstallLocation.ToLower())
+			switch (InstallLocation.ToUpperInvariant())
 			{
-				case "preferexternal":
+				case "PREFEREXTERNAL":
 					InstallLocation = "preferExternal";
 					break;
-				case "auto":
+				case "AUTO":
 					InstallLocation = "auto";
 					break;
 				default:
@@ -4635,7 +4635,9 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 					// LLDB (in Android Studio and AGDE) needs to see a file that is matching the filename on the device ("libUnreal.so") to resolve symbols,
 					// otherwise it will try to download libUnreal.so and fail due to adb pull not having permissions to access it.
 					// Newer lldb has "platform.plugin.remote-android.package-name" in lldb to avoid that.
-					string LLDBExtraSymbolsDirectory = Path.Combine(IntermediateAndroidPath, "LLDBSymbolsLibs", Arch.ToString().ToLower());
+#pragma warning disable CA1308 // Normalize strings to uppercase - file path should be created with the correct case
+					string LLDBExtraSymbolsDirectory = Path.Combine(IntermediateAndroidPath, "LLDBSymbolsLibs", Arch.ToString().ToLowerInvariant());
+#pragma warning restore CA1308
 
 					Directory.CreateDirectory(LLDBExtraSymbolsDirectory);
 
@@ -4650,8 +4652,10 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				{
 					string SOName = AndroidToolChain.InlineArchName(OutputPath, Arch);
 					string SONameStripped = Path.Combine(Path.GetDirectoryName(SOName)!, Path.GetFileNameWithoutExtension(SOName) + "-stripped" + Path.GetExtension(SOName));
-					string LLDBExtraSymbolsDirectory = Path.Combine(IntermediateAndroidPath, "LLDBSymbolsLibs", Arch.ToString().ToLower());
-					
+#pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
+					string LLDBExtraSymbolsDirectory = Path.Combine(IntermediateAndroidPath, "LLDBSymbolsLibs", Arch.ToString().ToLowerInvariant());
+#pragma warning restore CA1308
+
 					SafeDeleteFile(SONameStripped);
 					SafeDeleteFile(Path.Combine(LLDBExtraSymbolsDirectory, "libUnreal.so"));
 				}

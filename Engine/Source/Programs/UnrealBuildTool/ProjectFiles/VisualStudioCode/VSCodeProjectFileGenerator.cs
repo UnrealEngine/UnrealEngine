@@ -221,7 +221,7 @@ namespace UnrealBuildTool
 
 			public void AddField(string Name, bool Value)
 			{
-				Lines.Add(TabString + Quoted(JsonWriter.EscapeString(Name)) + ": " + Value.ToString().ToLower() + ",");
+				Lines.Add(TabString + Quoted(JsonWriter.EscapeString(Name)) + ": " + (Value ? "true" : "false") + ",");
 			}
 
 			public void AddField(string Name, string Value)
@@ -1039,7 +1039,9 @@ namespace UnrealBuildTool
 							OutFile.AddField("command", MakePathString(Unreal.DotnetPath));
 							OutFile.BeginArray("args");
 							{
-								OutFile.AddUnnamedField(Command.ToLower());
+#pragma warning disable CA1308 // Normalize strings to uppercase - preserve existing behaviour as it may be case-sensitive
+								OutFile.AddUnnamedField(Command.ToLowerInvariant());
+#pragma warning restore CA1308
 
 								OutFile.AddUnnamedField("--configuration");
 								OutFile.AddUnnamedField(BuildProduct.Config.ToString());
