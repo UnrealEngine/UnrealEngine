@@ -700,15 +700,15 @@ namespace EpicGames.LogMatchers.Tests
 			{
 				List<LogEvent> logEvents = Parse(lines);
 				Assert.AreEqual(4, logEvents.Count);
-				CheckEventGroup(logEvents.Slice(0, 3), 1, 3, LogLevel.Error, KnownLogEvents.Engine_LogChannel);
-				CheckEventGroup(logEvents.Slice(3, 1), 4, 1, LogLevel.Information, KnownLogEvents.Engine_LogChannel);
+				CheckEventGroup(logEvents.Slice(0, 3), 1, 3, LogLevel.Error, KnownLogEvents.Engine_LogChannel, false);
+				CheckEventGroup(logEvents.Slice(3, 1), 4, 1, LogLevel.Information, KnownLogEvents.Engine_LogChannel, false);
 			}
 
 			{
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines).Replace("Error:", "Warning:", StringComparison.Ordinal));
 				Assert.AreEqual(4, logEvents.Count);
-				CheckEventGroup(logEvents.Slice(0, 3), 1, 3, LogLevel.Warning, KnownLogEvents.Engine_LogChannel);
-				CheckEventGroup(logEvents.Slice(3, 1), 4, 1, LogLevel.Information, KnownLogEvents.Engine_LogChannel);
+				CheckEventGroup(logEvents.Slice(0, 3), 1, 3, LogLevel.Warning, KnownLogEvents.Engine_LogChannel, false);
+				CheckEventGroup(logEvents.Slice(3, 1), 4, 1, LogLevel.Information, KnownLogEvents.Engine_LogChannel, false);
 			}
 		}
 
@@ -1489,7 +1489,7 @@ namespace EpicGames.LogMatchers.Tests
 			return logger._events;
 		}
 
-		static void CheckEventGroup(IEnumerable<LogEvent> logEvents, int index, int count, LogLevel level, EventId eventId = default)
+		static void CheckEventGroup(IEnumerable<LogEvent> logEvents, int index, int count, LogLevel level, EventId eventId = default, bool isComplete = true)
 		{
 			IEnumerator<LogEvent> enumerator = logEvents.GetEnumerator();
 			for (int idx = 0; idx < count; idx++)
@@ -1500,7 +1500,14 @@ namespace EpicGames.LogMatchers.Tests
 				Assert.AreEqual(level, logEvent.Level, "Log level mismatch");
 				Assert.AreEqual(eventId, logEvent.Id, "Event ID mismatch");
 				Assert.AreEqual(idx, logEvent.LineIndex, "Line index mismatch");
-				Assert.AreEqual(count, logEvent.LineCount, "Line count mismatch");
+				if (isComplete || idx + 1 == count)
+				{
+					Assert.AreEqual(count, logEvent.LineCount, "Line count mismatch");
+				}
+				else
+				{
+					Assert.IsLessThanOrEqualTo(count, logEvent.LineCount, "Line count is greater than it should be");
+				}
 				Assert.AreEqual(index + idx, logEvent.GetProperty(LogLine));
 			}
 			Assert.IsFalse(enumerator.MoveNext());

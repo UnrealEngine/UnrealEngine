@@ -23,20 +23,14 @@ namespace EpicGames.LogMatchers
 		{
 			if (input.TryMatch(s_pattern, out Match? match))
 			{
-
 				if (input.Contains("There is not enough space on the disk."))
 				{
 					return new LogEventBuilder(input).ToMatch(LogEventPriority.Low, LogLevel.Error, KnownLogEvents.Systemic_OutOfDiskSpace);
 				}
 
-				LogEventBuilder builder = new LogEventBuilder(input);
+				LogEventBuilder builder = new(input);
 				builder.Annotate(match.Groups["channel"], LogEventMarkup.Channel);
 				builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);
-
-				while (builder.IsNextLineHanging())
-				{
-					builder.MoveNext();
-				}
 
 				LogLevel level = match.Groups["severity"].Value switch
 				{
@@ -45,7 +39,7 @@ namespace EpicGames.LogMatchers
 					_ => LogLevel.Information,
 				};
 
-				return builder.ToMatch(LogEventPriority.Low, level, KnownLogEvents.Engine_LogChannel);
+				return builder.ToMatchWithHangingLines(LogEventPriority.Low, level, KnownLogEvents.Engine_LogChannel);
 
 			}
 			return null;

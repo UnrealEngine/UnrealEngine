@@ -38,12 +38,7 @@ namespace EpicGames.LogMatchers
 					level = LogLevel.Warning;
 				}
 
-				LogEventBuilder builder = new LogEventBuilder(cursor);
-				while (builder.IsNextLineHanging())
-				{
-					builder.MoveNext();
-				}
-				return builder.ToMatch(LogEventPriority.Lowest, level, KnownLogEvents.Generic);
+				return new LogEventBuilder(cursor).ToMatchWithHangingLines(LogEventPriority.Lowest, level, KnownLogEvents.Generic);
 			}
 			if (cursor.IsMatch(s_errorPattern))
 			{
