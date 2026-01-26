@@ -7,6 +7,7 @@
 #include "Misc/PackageName.h"
 #include "Persist/DiffUtils.h"
 #include "Persist/LogPersistFeedback.h"
+#include "Platform/SandboxPlatformFile.h"
 #include "Types/Manager/SandboxInitArgs.h"
 #include "Types/Sandbox/DiscardResult.h"
 #include "Types/SandboxFileChange.h"
@@ -224,7 +225,16 @@ void FSandboxInstance::OnFileDeletionStateChanged(const FSandboxedPlatformFilePa
 		RefreshFlags = CurrentFlags | ESandboxRefreshFlags::BroadcastChanges;
 		return;
 	}
-
+	else if (InOldState == ESandboxFileChange::Removed
+  		  && InNewState == ESandboxFileChange::Edited) 
+	{
+		ManifestContent.DeletedFiles.Remove(NonSandboxPath);
+		ManifestContent.ModifiedFiles.Add(NonSandboxPath);
+		SaveManifest();
+		RefreshFlags = CurrentFlags | ESandboxRefreshFlags::BroadcastChanges;
+		return;
+	}
+	
 	RefreshFlags = CurrentFlags | ESandboxRefreshFlags::UpdateManifest | ESandboxRefreshFlags::BroadcastChanges;
 }
 
