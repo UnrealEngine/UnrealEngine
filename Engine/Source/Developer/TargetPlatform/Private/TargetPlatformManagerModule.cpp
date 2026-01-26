@@ -228,7 +228,12 @@ static bool NeedsToRunSetupPlatformsUBT()
 
 	if (!IsAutoSDKsEnabled())
 	{
+		// For Programs always return false if AutoSDK is disabled.
+#if IS_PROGRAM
+		return false;
+#else
 		return true;
+#endif
 	}
 
 	// early out and always return true on builders
