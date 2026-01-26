@@ -510,9 +510,16 @@ void FD3D12PoolAllocator::AllocateResource(
 					ED3D12Access::Unknown :
 					InDefaultD3D12Access;
 
+			// Use default alignment for buffers because mights still be set to sub allocate alignment sizes which isn't valid
+			FD3D12ResourceDesc Desc = InDesc;
+			if (InDesc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
+			{				
+				Desc.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+			}
+
 			VERIFYD3D12RESULT(
 				Adapter->CreateCommittedResource(
-					InDesc,
+					Desc,
 					GetGPUMask(),
 					HeapProps,
 					InInitialD3D12Access,
