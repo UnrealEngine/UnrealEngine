@@ -18,6 +18,9 @@ public:
 		SHADER_PARAMETER(FVector3f, InCenter)
 		SHADER_PARAMETER(float, InRadius)
 		SHADER_PARAMETER(float, InFalloff)
+		// Texture patches apply the assigned edit layer's weightmap alpha to all weightmaps (including visibility)
+		// For consistency, the circle patch similarly applies the edit layer's weightmap alpha to visibility
+		SHADER_PARAMETER(float, InEditLayerWeightmapAlpha)
 		RENDER_TARGET_BINDING_SLOTS() // Holds our output
 	END_SHADER_PARAMETER_STRUCT()
 

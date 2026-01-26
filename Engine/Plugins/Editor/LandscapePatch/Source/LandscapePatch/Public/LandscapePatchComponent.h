@@ -174,7 +174,7 @@ public:
 protected:
 
 #if WITH_EDITOR
-	ULandscapePatchEditLayer* GetBoundEditLayer() { return EditLayer.Get(); }
+	ULandscapePatchEditLayer* GetBoundEditLayer() const { return EditLayer.Get(); }
 #endif
 
 	// Guid of the edit layer to which the patch is bound

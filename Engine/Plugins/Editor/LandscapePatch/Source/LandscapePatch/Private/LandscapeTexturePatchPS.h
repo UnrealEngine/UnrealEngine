@@ -69,6 +69,8 @@ namespace UE::Landscape
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InHeightPatchAlphaTexture)
 			SHADER_PARAMETER(uint32, InAlphaTextureChannel)
 			SHADER_PARAMETER(FMatrix44f, InAlphaTextureTransformToUV)
+			// Assigned edit layer's heightmap alpha range [-1, 1]
+			SHADER_PARAMETER(float, InEditLayerHeightmapAlpha)
 
 			RENDER_TARGET_BINDING_SLOTS() // Holds our output
 		END_SHADER_PARAMETER_STRUCT()
@@ -203,6 +205,8 @@ namespace UE::Landscape
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InWeightPatchAlphaTexture)
 			SHADER_PARAMETER(uint32, InAlphaTextureChannel)
 			SHADER_PARAMETER(FMatrix44f, InAlphaTextureTransformToUV)
+			// Assigned edit layer's weightmap alpha range [0, 1]
+			SHADER_PARAMETER(float, InEditLayerWeightmapAlpha)
 
 			RENDER_TARGET_BINDING_SLOTS() // Holds our output
 		END_SHADER_PARAMETER_STRUCT()
