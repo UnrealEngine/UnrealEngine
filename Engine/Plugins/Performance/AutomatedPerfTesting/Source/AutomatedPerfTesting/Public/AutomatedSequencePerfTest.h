@@ -92,7 +92,7 @@ public:
 	
 	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true) override;
 
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1) override;
+	UE_API void GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	// This function is called on world change to set up the map for the correct map/sequence combo

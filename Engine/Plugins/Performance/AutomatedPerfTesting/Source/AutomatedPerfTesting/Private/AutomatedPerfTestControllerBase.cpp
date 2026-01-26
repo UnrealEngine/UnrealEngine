@@ -169,6 +169,14 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler()
 	return TryStartCSVProfiler(GetCSVFilename(), DestinationFolder);
 }
 
+void UAutomatedPerfTestControllerBase::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
+{
+	OutMetadata.Emplace(TEXT("TestID"), TestID);
+	OutMetadata.Emplace(TEXT("Datetime"), TestDatetime);
+	OutMetadata.Emplace(TEXT("ResX"), FString::FromInt(GSystemResolution.ResX));
+	OutMetadata.Emplace(TEXT("ResY"), FString::FromInt(GSystemResolution.ResY));
+}
+
 bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
 {
 #if CSV_PROFILER
@@ -181,10 +189,12 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, 
 
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Attempting to start CSV Profile to file %s"), *CSVFileName);
 
-		CsvProfiler->SetMetadata(TEXT("TestID"), *TestID);
-		CsvProfiler->SetMetadata(TEXT("Datetime"), *TestDatetime);
-		CsvProfiler->SetMetadata(TEXT("ResX"), *FString::FromInt(GSystemResolution.ResX));
-		CsvProfiler->SetMetadata(TEXT("ResY"), *FString::FromInt(GSystemResolution.ResY));
+		TArray<TPair<FString, FString>> Metadata;
+		GatherTestMetadata(Metadata);
+		for (const TPair<FString, FString>& MetadataPair : Metadata)
+		{
+			CsvProfiler->SetMetadata(*MetadataPair.Key, *MetadataPair.Value);
+		}
 
 		UE_LOG(LogGauntlet, Log, TEXT("CSV Profiler Destination Filename: %s, Destination Folder: %s"), 
 				*CSVFileName, DestinationFolder.IsEmpty()? TEXT("<Default>") : *DestinationFolder);

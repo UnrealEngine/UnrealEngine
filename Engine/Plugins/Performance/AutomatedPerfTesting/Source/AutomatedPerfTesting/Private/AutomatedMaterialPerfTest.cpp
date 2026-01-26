@@ -133,17 +133,11 @@ FString UAutomatedMaterialPerfTest::GetPerfTestTypeID() const
 	return TEXT("Materials");
 }
 
-bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
+void UAutomatedMaterialPerfTest::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
 {
-#if CSV_PROFILER
-	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
-	{
-		CsvProfiler->SetMetadata(TEXT("Material"), *GetCurrentMaterialRegionName());
-		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
-	}
-#endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
-	return false;
+	Super::GatherTestMetadata(OutMetadata);
+
+	OutMetadata.Emplace(TEXT("Material"), GetCurrentMaterialRegionName());
 }
 
 void UAutomatedMaterialPerfTest::SetUpNextMaterial()
@@ -210,7 +204,7 @@ UMaterialInterface* UAutomatedMaterialPerfTest::GetCurrentMaterial() const
 	return CurrentMaterial;
 }
 
-FString UAutomatedMaterialPerfTest::GetCurrentMaterialRegionName()
+FString UAutomatedMaterialPerfTest::GetCurrentMaterialRegionName() const
 {
 	return GetCurrentMaterial()->GetName();
 }

@@ -111,18 +111,12 @@ FString UAutomatedStaticCameraPerfTestBase::GetCSVFilename()
 	return GetTestID() + "_" + GetCurrentMap();
 }
 
-bool UAutomatedStaticCameraPerfTestBase::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
+void UAutomatedStaticCameraPerfTestBase::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
 {
-#if CSV_PROFILER
-	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
-	{
-		CsvProfiler->SetMetadata(TEXT("MapName"), *CurrentMapName);
-		CsvProfiler->SetMetadata(TEXT("CameraName"), *GetCurrentCameraRegionName());
-		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
-	}
-#endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
-	return false;
+	Super::GatherTestMetadata(OutMetadata);
+
+	OutMetadata.Emplace(TEXT("MapName"), CurrentMapName);
+	OutMetadata.Emplace(TEXT("CameraName"), GetCurrentCameraRegionName());
 }
 
 void UAutomatedStaticCameraPerfTestBase::SetUpNextCamera()
@@ -218,7 +212,7 @@ ACameraActor* UAutomatedStaticCameraPerfTestBase::GetCurrentCamera() const
 	return CurrentCamera;
 }
 
-FString UAutomatedStaticCameraPerfTestBase::GetCurrentCameraRegionName()
+FString UAutomatedStaticCameraPerfTestBase::GetCurrentCameraRegionName() const
 {
 	return GetCurrentCamera()->GetActorNameOrLabel();
 }

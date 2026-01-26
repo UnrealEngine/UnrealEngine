@@ -107,8 +107,8 @@ public:
 	UE_API bool TryStartInsightsTrace();
 	UE_API bool TryStopInsightsTrace();
 
-	UE_API virtual bool TryStartCSVProfiler();
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1);
+	UE_API bool TryStartCSVProfiler();
+	UE_API bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1);
 	UE_API bool TryStopCSVProfiler();
 	
 	UE_API bool TryStartFPSChart();
@@ -116,6 +116,12 @@ public:
 
 	UE_API bool TryStartVideoCapture();
 	UE_API bool TryFinalizingVideoCapture(const bool bStopAutoContinue = false);
+
+	// Gather test metadata key-value pairs for profiling instruments.
+	//
+	// Override this method to add controller specific metadata (map names, material names, etc). Always call 
+	// Super::GatherTestMetadata() to include base metadata.
+	UE_API virtual void GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const;
 
 	UE_API virtual void SetupTest();
 	UE_API virtual void RunTest();

@@ -80,7 +80,7 @@ public:
 
 	UE_API virtual FString GetPerfTestTypeID() const override;
 
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1) override;
+	UE_API virtual void GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	UFUNCTION()
@@ -101,7 +101,7 @@ public:
 	UE_API virtual TArray<ACameraActor*> GetMapCameraActors();
 	
 	UE_API ACameraActor* GetCurrentCamera() const;
-	UE_API FString GetCurrentCameraRegionName();
+	UE_API FString GetCurrentCameraRegionName() const;
 	UE_API FString GetCurrentCameraRegionFullName();
 
 	UE_API void MarkCameraStart();

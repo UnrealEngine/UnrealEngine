@@ -165,7 +165,7 @@ void UAutomatedSequencePerfTest::RunTest()
 
 		if (RequestsCSVProfiler())
 		{
-			Super::TryStartCSVProfiler();
+			TryStartCSVProfiler();
 		}
 
 		// trigger a camera cut manually in order to start the region for the first camera cut
@@ -218,17 +218,17 @@ void UAutomatedSequencePerfTest::TeardownTest(bool bExitAfterTeardown)
 	NextMap();
 }
 
-bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
+void UAutomatedSequencePerfTest::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
 {
-#if CSV_PROFILER
-	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
-	{
-		CsvProfiler->SetMetadata(TEXT("MapSequenceComboName"), *CurrentMapSequenceCombo->ComboName.ToString());
-		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
-	}
-#endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
-	return false;
+	Super::GatherTestMetadata(OutMetadata);
+
+	// Called after a test is created. CurrentMapSequenceCombo and ComboName are required invariants of this class's 
+	// implementation. Missing values result in malformed output.
+	checkf(CurrentMapSequenceCombo.IsSet(), TEXT("GatherTestMetadata requires a CurrentMapSequenceCombo."));
+	FString ComboName = CurrentMapSequenceCombo->ComboName.ToString();
+	checkf(!ComboName.IsEmpty(), TEXT("GatherTestMetadata requires a valid ComboName."));
+
+	OutMetadata.Emplace(TEXT("MapSequenceComboName"), ComboName);
 }
 
 void UAutomatedSequencePerfTest::OnCameraCut(UCameraComponent* CameraComponent)

@@ -109,7 +109,7 @@ public:
 
 	UE_API virtual FString GetPerfTestTypeID() const override;
 
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1) override;
+	UE_API virtual void GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	UFUNCTION()
@@ -125,7 +125,7 @@ public:
 	UE_API void ScreenshotMaterial();
 
 	UE_API UMaterialInterface* GetCurrentMaterial() const;
-	UE_API FString GetCurrentMaterialRegionName();
+	UE_API FString GetCurrentMaterialRegionName() const;
 	UE_API FString GetCurrentMaterialRegionFullName();
 
 	UE_API void MarkMaterialStart();
