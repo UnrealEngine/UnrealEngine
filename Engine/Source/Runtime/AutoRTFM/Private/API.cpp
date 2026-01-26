@@ -451,12 +451,6 @@ AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact_then_open(void (*Uninst
 	return TransactThenOpenImpl(UninstrumentedWork, Arg);
 }
 
-AUTORTFM_INTERNAL void RTFM_autortfm_abort()
-{
-	FContext* Context = FContext::Get();
-	Context->AbortByRequestAndThrow();
-}
-
 AUTORTFM_INTERNAL void RTFM_autortfm_abort_transaction()
 {
 	FContext* const Context = FContext::Get();
@@ -812,17 +806,6 @@ extern "C" autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork
 	}
 
 	return TransactThenOpenImpl(UninstrumentedWork, Arg);
-}
-
-extern "C" void autortfm_abort() noexcept
-{
-	if (autortfm_is_closed())
-	{
-		return RTFM_autortfm_abort();
-	}
-
-	AUTORTFM_FATAL_IF(!FContext::Get()->IsTransactional(), "The function `autortfm_abort` was called from outside a transaction");
-	FContext::Get()->AbortByRequestAndThrow();
 }
 
 extern "C" autortfm_transaction_id autortfm_current_transaction_id() noexcept

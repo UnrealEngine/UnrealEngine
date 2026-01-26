@@ -621,14 +621,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	return Result;
 }
 
-void FContext::AbortByRequestAndThrow()
-{
-	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-	IncrementNumTransactionsAbortedByRequestMetric();
-	RollbackTransaction(EContextStatus::AbortedByRequest);
-	Throw();
-}
-
 void FContext::AbortByLanguageAndThrow()
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);

@@ -38,8 +38,6 @@ public:
 
 	EContextStatus CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg);
 
-	void AbortByRequestAndThrow();
-
 	// Open API - no throw
 	void StartTransaction();
 
