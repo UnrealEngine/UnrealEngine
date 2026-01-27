@@ -595,6 +595,13 @@ AUTORTFM_INTERNAL void RTFM_OnCompleteInternal(TTask<void()>&& Work)
 	Context->GetCurrentTransaction()->DeferUntilComplete(std::move(Work));
 }
 
+AUTORTFM_INTERNAL void RTFM_OnRetryInternal(TTask<void()>&& Work)
+{
+	FContext* Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	Context->GetCurrentTransaction()->DeferUntilRetry(std::move(Work));
+}
+
 AUTORTFM_INTERNAL void RTFM_PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
@@ -1067,6 +1074,14 @@ void ForTheRuntime::OnCompleteInternal(TTask<void()>&& Work)
 	if (autortfm_is_closed())
 	{
 		return RTFM_OnCompleteInternal(std::move(Work));
+	}
+}
+
+void ForTheRuntime::OnRetryInternal(TTask<void()>&& Work)
+{
+	if (autortfm_is_closed())
+	{
+		return RTFM_OnRetryInternal(std::move(Work));
 	}
 }
 

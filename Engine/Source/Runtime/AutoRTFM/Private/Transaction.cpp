@@ -69,8 +69,9 @@ void FTransaction::Initialize(FTransaction* InParent, bool bInIsStackScoped, FSt
 	}
 	else
 	{
-		// Root-level transactions require a completion task list.
+		// Root-level transactions require completion and retry task lists.
 		CompletionTasks.emplace(Context->GetTaskPool());
+		RetryTasks.emplace(Context->GetTaskPool());
 	}
 
 	Stats.Collect<EStatsKind::AverageTransactionDepth>(StatDepth);
@@ -87,7 +88,11 @@ void FTransaction::Reset()
 		CompletionTasks->Reset();
 		CompletionTasks = std::nullopt;
 	}
-
+	if (RetryTasks != std::nullopt)
+	{
+		RetryTasks->Reset();
+		RetryTasks = std::nullopt;
+	}
 	HitSet.Reset();
 	NewMemoryTracker.Reset();
 	WriteLog.Reset();
@@ -106,7 +111,8 @@ bool FTransaction::IsFresh() const
 {
 	return HitSet.IsEmpty() && NewMemoryTracker.IsEmpty() && WriteLog.IsEmpty() && CommitTasks.IsEmpty() && PreAbortTasks.IsEmpty()
 		&& AbortTasks.IsEmpty() && (CompletionTasks == std::nullopt || CompletionTasks->IsEmpty())
-		&& DeferredPopOnCommitHandlers.IsEmpty() && DeferredPopOnAbortHandlers.IsEmpty() && DeferredPopAllOnCommitHandlers.IsEmpty()
+		&& (RetryTasks == std::nullopt || RetryTasks->IsEmpty()) && DeferredPopOnCommitHandlers.IsEmpty()
+		&& DeferredPopOnAbortHandlers.IsEmpty() && DeferredPopAllOnCommitHandlers.IsEmpty()
 		&& DeferredPopAllOnAbortHandlers.IsEmpty()
 #if AUTORTFM_SANITIZER
 		&& ClosedWrites.IsEmpty()
@@ -143,7 +149,16 @@ void FTransaction::AbortWithoutThrowing()
 	}
 	else
 	{
-		CompletionTasks->RemoveEachForward([&](TTask<void()>& Task) { Task(); });
+		if (Context->IsRetrying())
+		{
+			CompletionTasks->Reset();
+			RetryTasks->RemoveEachForward([&](TTask<void()>& Task) { Task(); });
+		}
+		else
+		{
+			RetryTasks->Reset();
+			CompletionTasks->RemoveEachForward([&](TTask<void()>& Task) { Task(); });
+		}
 
 		AUTORTFM_ASSERT(Context->IsAborting());
 	}
@@ -208,6 +223,7 @@ void FTransaction::CommitNested()
 {
 	AUTORTFM_ASSERT(Parent);
 	AUTORTFM_ASSERT(CompletionTasks == std::nullopt);
+	AUTORTFM_ASSERT(RetryTasks == std::nullopt);
 
 	// Disable the sanitizer for the scope of this function as we may allocate
 	// memory, which may call autortfm_sanitizer_open_write().
@@ -316,6 +332,7 @@ bool FTransaction::AttemptToCommitOuterNest()
 
 	CommitTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
 
+	RetryTasks->Reset();
 	CompletionTasks->RemoveEachForward([](TTask<void()>& Task) { Task(); });
 
 	return true;

@@ -272,6 +272,22 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilComplete(TTask<void()>&& Ca
 	Transaction->CompletionTasks->Add(std::move(Copy));
 }
 
+UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilRetry(TTask<void()>&& Callback)
+{
+	// Retry tasks are always stored directly on the root level of a transaction.
+	FTransaction* Transaction = this;
+	while (FTransaction* Above = Transaction->Parent)
+	{
+		Transaction = Above;
+	}
+
+	// We explicitly must copy the function here because the original was allocated
+	// within a transactional context, and thus the memory is allocating under
+	// transactionalized conditions. By copying, we create an open copy of the callback.
+	TTask<void()> Copy(Callback);
+	Transaction->RetryTasks->Add(std::move(Copy));
+}
+
 UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilCommitHandler(const void* Key, TTask<void()>&& Callback)
 {
 	// We explicitly must copy the function here because the original was allocated

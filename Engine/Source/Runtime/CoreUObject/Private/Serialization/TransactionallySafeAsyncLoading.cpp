@@ -189,7 +189,7 @@ public:
 							AutoRTFM::OnCommit([this] { DrainTransactionallyDeferredLoadPackages(); });
 							AutoRTFM::OnComplete([this]
 							{
-								if (!AutoRTFM::IsRetrying() && !TransactionallyDeferredLoadPackages.IsEmpty())
+								if (!TransactionallyDeferredLoadPackages.IsEmpty())
 								{
 									for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
 									{
@@ -350,9 +350,8 @@ public:
 
 					const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 					{
-						AutoRTFM::OnComplete([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
+						AutoRTFM::OnRetry([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
 						{
-							check(AutoRTFM::IsRetrying());
 							UE_LOG(LogStreaming, Display, TEXT("A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry."));
 							DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true);
 							UpdateMaxFlushedRequestId(RequestIdsClone);

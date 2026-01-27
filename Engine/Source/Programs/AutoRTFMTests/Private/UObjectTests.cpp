@@ -952,7 +952,7 @@ TEST_CASE("UObject.ReleaseRef")
 
 			if (bFirst)
 			{
-				AutoRTFM::OnComplete([&] 
+				AutoRTFM::OnRetry([&] 
 				{ 
 					bFirst = false; 
 				});

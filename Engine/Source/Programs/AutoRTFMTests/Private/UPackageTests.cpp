@@ -648,7 +648,7 @@ TEST_CASE("UPackage.AsyncLoading")
 				return;
 			}
 
-			AutoRTFM::OnComplete([&] { bFirst = false; });
+			AutoRTFM::OnRetry([&] { bFirst = false; });
 
 			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), CustomName, Delegate));
 		});

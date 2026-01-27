@@ -212,38 +212,19 @@ TEST_CASE("API.autortfm_on_commit")
 
 TEST_CASE("API.autortfm_on_abort")
 {
-	// Too hard to get this test working when retrying nested transactions so bail!
-	if (AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo())
-	{
-		return;
-	}
+	AUTORTFM_SCOPED_DISABLE_RETRY();
 
     bool bOuterTransaction = false;
     bool bInnerTransaction = false;
     bool bInnerTransactionWithAbort = false;
     bool bInnerOpenNest = false;
 
-    REQUIRE(AutoRTFM::ETransactionResult::Committed == AutoRTFM::Transact([&]
+    AutoRTFM::Testing::Commit([&]
     {
-		// If we are retrying transactions, need to reset the test state.
-		AutoRTFM::OnAbort([&]
-		{
-			bOuterTransaction = false;
-			bInnerTransaction = false;
-			bInnerTransactionWithAbort = false;
-			bInnerOpenNest = false;
-		});
-
         autortfm_on_abort([](void* const Arg)
         {
             *static_cast<bool* const>(Arg) = true;
         }, &bOuterTransaction);
-
-        // This should only be modified on the commit!
-        if (bOuterTransaction)
-        {
-            AutoRTFM::AbortTransaction();
-        }
 
         AutoRTFM::Testing::Commit([&]
         {
@@ -253,13 +234,7 @@ TEST_CASE("API.autortfm_on_abort")
             }, &bInnerTransaction);
         });
 
-        // This should only be modified on the commit!
-        if (bInnerTransaction)
-        {
-            AutoRTFM::AbortTransaction();
-        }
-
-        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+        AutoRTFM::Testing::Abort([&]
         {
             autortfm_on_abort([](void* const Arg)
             {
@@ -269,14 +244,6 @@ TEST_CASE("API.autortfm_on_abort")
             AutoRTFM::AbortTransaction();
         });
 
-        REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-
-        // OnAbort runs eagerly on inner abort
-        if (!bInnerTransactionWithAbort)
-        {
-            AutoRTFM::AbortTransaction();
-        }
-
         AutoRTFM::Open([&]
         {
             autortfm_on_abort([](void* const Arg)
@@ -284,13 +251,7 @@ TEST_CASE("API.autortfm_on_abort")
                 *static_cast<bool* const>(Arg) = true;
             }, &bInnerOpenNest);
         });
-
-        // This should only be modified on the commit!
-        if (bInnerOpenNest)
-        {
-            AutoRTFM::AbortTransaction();
-        }
-    }));
+    });
 
     REQUIRE(false == bOuterTransaction);
     REQUIRE(false == bInnerTransaction);
@@ -484,6 +445,7 @@ TEST_CASE("API.IsCommittingOrAborting")
 	bool bInComplete = false;
 	bool bInRetryAbort = false;
 	bool bInRetryComplete = false;
+	bool bInRetryRetry = false;
 
 	AutoRTFM::Testing::Commit([&]
 	{
@@ -513,10 +475,12 @@ TEST_CASE("API.IsCommittingOrAborting")
 		{
 			bInOpenNest = AutoRTFM::IsCommittingOrAborting();
 
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]
+			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 			{
 				bInClosedNestInOpenNest = AutoRTFM::IsCommittingOrAborting();
-			}));
+			});
+
+			REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
 		});
 	});
 
@@ -530,9 +494,13 @@ TEST_CASE("API.IsCommittingOrAborting")
 			{
 				bInRetryAbort = AutoRTFM::IsCommittingOrAborting();
 			});
-			AutoRTFM::OnComplete([&]
+			AutoRTFM::OnAbort([&]
 			{
 				bInRetryComplete = AutoRTFM::IsCommittingOrAborting();
+			});
+			AutoRTFM::OnRetry([&]
+			{
+				bInRetryRetry = AutoRTFM::IsCommittingOrAborting();
 				bAlreadyRetried = true;
 			});
 
@@ -548,86 +516,231 @@ TEST_CASE("API.IsCommittingOrAborting")
 	REQUIRE(true == bInComplete);
 	REQUIRE(true == bInRetryAbort);
 	REQUIRE(true == bInRetryComplete);
+	REQUIRE(true == bInRetryRetry);
 }
 
-
-TEST_CASE("API.IsRetrying")
+TEST_CASE("API.OnRetry")
 {
-	REQUIRE(false == AutoRTFM::IsRetrying());
+	AUTORTFM_SCOPED_DISABLE_RETRY();
 
-	// Set to the opposite of what we expect at the end of function.
-	bool bInTransaction = true;
-	bool bInOpenNest = true;
-	bool bInClosedNestInOpenNest = true;
-	bool bInAbort = true;
-	bool bInCommit = true;
-	bool bInComplete = true;
-	bool bInRetryAbort = false;
-	bool bInRetryComplete = false;
-
-	AutoRTFM::Testing::Commit([&]
+	enum EEvent
 	{
-		bInTransaction = AutoRTFM::IsRetrying();
+		OnStartTransaction,
+		OnEndTransaction,
+		OnAbort1,
+		OnAbort2,
+		OnCommit1,
+		OnCommit2,
+		OnComplete1,
+		OnComplete2,
+		OnRetry1,
+		OnRetry2,
+		OnAbortDestructor1,
+		OnAbortDestructor2,
+		OnCommitDestructor1,
+		OnCommitDestructor2,
+		OnCompleteDestructor1,
+		OnCompleteDestructor2,
+		OnRetryDestructor1,
+		OnRetryDestructor2,
+	};
 
-		AutoRTFM::Testing::Abort([&]
-		{
-			AutoRTFM::OnAbort([&]
-			{
-				bInAbort = AutoRTFM::IsRetrying();
-			});
-
-			AutoRTFM::AbortTransaction();
-		});
-
-		AutoRTFM::OnCommit([&]
-		{
-			bInCommit = AutoRTFM::IsRetrying();
-		});
-
-		AutoRTFM::OnComplete([&]
-		{
-			bInComplete = AutoRTFM::IsRetrying();
-		});
-
-		AutoRTFM::Open([&]
-		{
-			bInOpenNest = AutoRTFM::IsRetrying();
-
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]
-			{
-				bInClosedNestInOpenNest = AutoRTFM::IsRetrying();
-			}));
-		});
-	});
-
-	bool bAlreadyRetried = false;
-
-	AutoRTFM::Testing::Commit([&]
+	enum EMode
 	{
-		if (!bAlreadyRetried)
+		Commit,
+		Abort,
+		Retry,
+	};
+
+	auto Run = [] (EMode Mode) -> std::vector<EEvent>
+	{
+		std::vector<EEvent> Events;
+		auto AddEvent = [&] AUTORTFM_OPEN (EEvent Event){
+			Events.push_back(Event);
+		};
+		struct AUTORTFM_ENABLE FAddEventOnDestruction
 		{
-			AutoRTFM::OnAbort([&]
+			std::vector<EEvent>& Events;
+			EEvent Event;
+			mutable bool bMovedOrCopied = false;
+			FAddEventOnDestruction(std::vector<EEvent>& Events, EEvent Event) : Events{Events}, Event{Event} {}
+			FAddEventOnDestruction(const FAddEventOnDestruction& Other) : Events{Other.Events}, Event{Other.Event}
 			{
-				bInRetryAbort = AutoRTFM::IsRetrying();
-			});
-			AutoRTFM::OnComplete([&]
+				Other.bMovedOrCopied = true;
+			}
+			FAddEventOnDestruction(FAddEventOnDestruction&& Other) : Events{Other.Events}, Event{Other.Event}
 			{
-				bInRetryComplete = AutoRTFM::IsRetrying();
-				bAlreadyRetried = true;
+				Other.bMovedOrCopied = true;
+			}
+			FAddEventOnDestruction& operator = (const FAddEventOnDestruction&) = delete;
+			FAddEventOnDestruction& operator = (FAddEventOnDestruction&&) = delete;
+
+			~FAddEventOnDestruction()
+			{
+				if (!bMovedOrCopied)
+				{
+					AutoRTFM::Open([&] { Events.push_back(Event); });
+				}
+			}
+		};
+
+		bool bHasRetried = false;
+	
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			AddEvent(OnStartTransaction);
+
+			AutoRTFM::OnAbort([&, Dtor = FAddEventOnDestruction{Events, OnAbortDestructor1}]
+			{
+				AddEvent(OnAbort1);
 			});
 
-			AutoRTFM::CascadingRetryTransaction();
+			AutoRTFM::OnCommit([&, Dtor = FAddEventOnDestruction{Events, OnCommitDestructor1}]
+			{
+				AddEvent(OnCommit1);
+			});
+
+			AutoRTFM::OnComplete([&, Dtor = FAddEventOnDestruction{Events, OnCompleteDestructor1}]
+			{
+				AddEvent(OnComplete1);
+			});
+
+			AutoRTFM::OnRetry([&, Dtor = FAddEventOnDestruction{Events, OnRetryDestructor1}]
+			{
+				AddEvent(OnRetry1);
+				bHasRetried = true;
+			});
+
+			AutoRTFM::OnAbort([&, Dtor = FAddEventOnDestruction{Events, OnAbortDestructor2}]
+			{
+				AddEvent(OnAbort2);
+			});
+
+			AutoRTFM::OnCommit([&, Dtor = FAddEventOnDestruction{Events, OnCommitDestructor2}]
+			{
+				AddEvent(OnCommit2);
+			});
+
+			AutoRTFM::OnComplete([&, Dtor = FAddEventOnDestruction{Events, OnCompleteDestructor2}]
+			{
+				AddEvent(OnComplete2);
+			});
+
+			AutoRTFM::OnRetry([&, Dtor = FAddEventOnDestruction{Events, OnRetryDestructor2}]
+			{
+				AddEvent(OnRetry2);
+				bHasRetried = true;
+			});
+
+			switch (Mode)
+			{
+				case Commit:
+					break;
+				case Abort:
+					AutoRTFM::AbortTransaction();
+					break;
+				case Retry:
+					if (!bHasRetried)
+					{
+						AutoRTFM::CascadingRetryTransaction();
+					}
+					break;
+			}
+			
+			AddEvent(OnEndTransaction);
+		});
+		
+		switch (Mode)
+		{
+			case Commit:
+				REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
+				break;
+			case Abort:
+				REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByRequest);
+				break;
+			case Retry:
+				REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
+				break;
 		}
-	});
+		
+		return Events;
+	};
 
-	REQUIRE(false == bInTransaction);
-	REQUIRE(false == bInOpenNest);
-	REQUIRE(false == bInClosedNestInOpenNest);
-	REQUIRE(false == bInAbort);
-	REQUIRE(false == bInCommit);
-	REQUIRE(false == bInComplete);
-	REQUIRE(true == bInRetryAbort);
-	REQUIRE(true == bInRetryComplete);
+	SECTION("Commit")
+	{
+		std::vector<EEvent> Events = Run(Commit);
+		REQUIRE(Events == std::vector<EEvent>{
+			OnStartTransaction,
+			OnEndTransaction,
+			OnAbortDestructor1,
+			OnAbortDestructor2,
+			OnCommit1,
+			OnCommitDestructor1,
+			OnCommit2,
+			OnCommitDestructor2,
+			OnRetryDestructor1,
+			OnRetryDestructor2,
+			OnComplete1,
+			OnCompleteDestructor1,
+			OnComplete2,
+			OnCompleteDestructor2,
+		});
+	}
+
+	SECTION("Abort")
+	{
+		std::vector<EEvent> Events = Run(Abort);
+		REQUIRE(Events == std::vector<EEvent>{
+			OnStartTransaction,
+			OnCommitDestructor1,
+			OnCommitDestructor2,
+			OnAbort2,
+			OnAbortDestructor2,
+			OnAbort1,
+			OnAbortDestructor1,
+			OnRetryDestructor1,
+			OnRetryDestructor2,
+			OnComplete1,
+			OnCompleteDestructor1,
+			OnComplete2,
+			OnCompleteDestructor2,
+		});
+	}
+
+	SECTION("Retry")
+	{
+		std::vector<EEvent> Events = Run(Retry);
+		REQUIRE(Events == std::vector<EEvent>{
+			OnStartTransaction,
+			OnCommitDestructor1,
+			OnCommitDestructor2,
+			OnAbort2,
+			OnAbortDestructor2,
+			OnAbort1,
+			OnAbortDestructor1,
+			OnCompleteDestructor1,
+			OnCompleteDestructor2,
+			OnRetry1,
+			OnRetryDestructor1,
+			OnRetry2,
+			OnRetryDestructor2,
+			// Retry
+			OnStartTransaction,
+			OnEndTransaction,
+			OnAbortDestructor1,
+			OnAbortDestructor2,
+			OnCommit1,
+			OnCommitDestructor1,
+			OnCommit2,
+			OnCommitDestructor2,
+			OnRetryDestructor1,
+			OnRetryDestructor2,
+			OnComplete1,
+			OnCompleteDestructor1,
+			OnComplete2,
+			OnCompleteDestructor2,
+		});
+	}
 }
 
 TEST_CASE("API.Transact")
@@ -1051,11 +1164,7 @@ TEST_CASE("API.OnCommitMacro_WithAbort")
 
 TEST_CASE("API.OnAbort")
 {
-	// Too hard to get this test working when retrying nested transactions so bail!
-	if (AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo())
-	{
-		return;
-	}
+	AUTORTFM_SCOPED_DISABLE_RETRY();
 
     bool bOuterTransaction = false;
     bool bInnerTransaction = false;
@@ -1139,11 +1248,7 @@ TEST_CASE("API.OnAbort")
 
 TEST_CASE("API.OnPreAbort")
 {
-	// Too hard to get this test working when retrying nested transactions so bail!
-	if (AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo())
-	{
-		return;
-	}
+	AUTORTFM_SCOPED_DISABLE_RETRY();
 
     bool bOuterTransaction = false;
     bool bInnerTransaction = false;
@@ -1424,86 +1529,90 @@ TEST_CASE("API.OnCompleteIgnoredOutsideTransaction")
 
 TEST_CASE("API.CascadingRetryTransaction")
 {
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+
+	size_t CallCount = 0;
+	bool bTransactionalWrite = false;
+
 	SECTION("Non-nested committed transaction")
 	{
-		bool bFirst = true;
 		AutoRTFM::Testing::Commit([&]
 		{
-			if (bFirst)
+			bTransactionalWrite = true;
+			if (CallCount == 0)
 			{
-				bFirst = false;
-				AutoRTFM::OnComplete([&]
+				AutoRTFM::OnRetry([&]
 				{
 					// The write above would have been undone.
-					REQUIRE(bFirst);
-					bFirst = false;
+					REQUIRE(!bTransactionalWrite);
+					CallCount++;
 				});
 				AutoRTFM::CascadingRetryTransaction();
 			}
 		});
-		REQUIRE(!bFirst);
+		REQUIRE(bTransactionalWrite);
+		REQUIRE(CallCount == 1);
 	}
 
 	SECTION("Non-nested aborted transaction")
 	{
-		bool bFirst = true;
 		AutoRTFM::Testing::Abort([&]
 		{
-			if (bFirst)
+			bTransactionalWrite = true;
+			if (CallCount == 0)
 			{
-				bFirst = false;
-				AutoRTFM::OnComplete([&]
+				AutoRTFM::OnRetry([&]
 				{
 					// The write above would have been undone.
-					REQUIRE(bFirst);
-					bFirst = false;
+					REQUIRE(!bTransactionalWrite);
+					CallCount++;
 				});
 				AutoRTFM::CascadingRetryTransaction();
 			}
 
 			AutoRTFM::AbortTransaction();
 		});
-		REQUIRE(!bFirst);
+		REQUIRE(!bTransactionalWrite);
+		REQUIRE(CallCount == 1);
 	}
 
 	SECTION("Nested committed transaction")
 	{
-		bool bFirst = true;
 		AutoRTFM::Testing::Commit([&]
 		{
 			AutoRTFM::Testing::Commit([&]
 			{
-				if (bFirst)
+				bTransactionalWrite = true;
+				if (CallCount == 0)
 				{
-					bFirst = false;
-					AutoRTFM::OnComplete([&]
+					AutoRTFM::OnRetry([&]
 					{
 						// The write above would have been undone.
-						REQUIRE(bFirst);
-						bFirst = false;
+						REQUIRE(!bTransactionalWrite);
+						CallCount++;
 					});
 					AutoRTFM::CascadingRetryTransaction();
 				}
 			});
 		});
-		REQUIRE(!bFirst);
+		REQUIRE(bTransactionalWrite);
+		REQUIRE(CallCount == 1);
 	}
 
 	SECTION("Nested aborted transaction")
 	{
-		bool bFirst = true;
 		AutoRTFM::Testing::Commit([&]
 		{
 			AutoRTFM::Testing::Abort([&]
 			{
-				if (bFirst)
+				bTransactionalWrite = true;
+				if (CallCount == 0)
 				{
-					bFirst = false;
-					AutoRTFM::OnComplete([&]
+					AutoRTFM::OnRetry([&]
 					{
 						// The write above would have been undone.
-						REQUIRE(bFirst);
-						bFirst = false;
+						REQUIRE(!bTransactionalWrite);
+						CallCount++;
 					});
 					AutoRTFM::CascadingRetryTransaction();
 				}
@@ -1511,43 +1620,29 @@ TEST_CASE("API.CascadingRetryTransaction")
 				AutoRTFM::AbortTransaction();
 			});
 		});
-		REQUIRE(!bFirst);
+		REQUIRE(!bTransactionalWrite);
+		REQUIRE(CallCount == 1);
 	}
 
-	SECTION("IsTransactional is false during the retry")
+	SECTION("Status query during retry")
 	{
-		bool bFirst = true;
 		AutoRTFM::Testing::Commit([&]
 		{
-			if (bFirst)
+			if (CallCount == 0)
 			{
-				AutoRTFM::OnComplete([&]
+				AutoRTFM::OnRetry([&]
 				{
 					REQUIRE(!AutoRTFM::IsTransactional());
-					bFirst = false;
-				});
-				AutoRTFM::CascadingRetryTransaction();
-			}
-		});
-		REQUIRE(!bFirst);
-	}
-
-	SECTION("IsClosed is false during the retry")
-	{
-		bool bFirst = true;
-		AutoRTFM::Testing::Commit([&]
-		{
-			if (bFirst)
-			{
-				AutoRTFM::OnComplete([&]
-				{
 					REQUIRE(!AutoRTFM::IsClosed());
-					bFirst = false;
+					REQUIRE(!AutoRTFM::IsCommitting());
+					REQUIRE(AutoRTFM::IsRetrying());
+					REQUIRE(AutoRTFM::IsCommittingOrAborting());
+					CallCount++;
 				});
 				AutoRTFM::CascadingRetryTransaction();
 			}
 		});
-		REQUIRE(!bFirst);
+		REQUIRE(CallCount == 1);
 	}
 }
 

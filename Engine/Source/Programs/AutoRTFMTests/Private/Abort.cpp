@@ -191,14 +191,17 @@ TEST_CASE("Abort.TransactionInAbortedOnComplete")
 	});
 }
 
-TEST_CASE("Abort.TransactionInCommittedOnComplete")
+TEST_CASE("Abort.TransactionInOnComplete")
 {
-	bool bGotAbortedDuringCommit = false;
+	AUTORTFM_SCOPED_DISABLE_RETRY();
 
+	size_t CallCount = 0;
 	AutoRTFM::Testing::Commit([&]
 	{
 		AutoRTFM::OnComplete([&]
 		{
+			CallCount++;
+
 			bool bDidSomething = false;
 
 			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
@@ -206,19 +209,42 @@ TEST_CASE("Abort.TransactionInCommittedOnComplete")
 				bDidSomething = true;
 			});
 
-			// The test harness will abort this transaction and retry it when `ShouldRetryNonNestedTransactions`
-			// is set, which unfortunately muddles the test result here since we'd normally expect "transact during
-			// commit" here, not "transact during abort."
-			REQUIRE((InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit ||
-			         InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort));
-
-			bGotAbortedDuringCommit |= (InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit);
 			REQUIRE(!bDidSomething);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit);
 		});
 	});
+	REQUIRE(CallCount == 1);
+}
 
-	// The test only passes if we actually got aborted during commit, so verify that this really happened.
-	REQUIRE(bGotAbortedDuringCommit);
+TEST_CASE("Abort.TransactionInOnRetry")
+{
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+
+	size_t CallCount = 0;
+	AutoRTFM::Testing::Commit([&]
+	{
+		AutoRTFM::OnRetry([&]
+		{
+			CallCount++;
+
+			bool bDidSomething = false;
+
+			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
+			{
+				bDidSomething = true;
+			});
+
+			REQUIRE(!bDidSomething);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort);
+		});
+		
+		if (CallCount == 0)
+		{
+			AutoRTFM::CascadingRetryTransaction();
+		}
+	});
+
+	REQUIRE(CallCount == 1);
 }
 
 TEST_CASE("Abort.AbortInInnerTransaction")
@@ -438,16 +464,18 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
 				{
 					AutoRTFM::OnComplete([&]
 					{
-						REQUIRE(!bTouched);  // Rollbacks must occur before the post-abort callback is invoked.
+						REQUIRE(!bTouched);  // Rollbacks must occur before the complete callback is invoked.
 						bOnCompleteCallbackWasExecuted = true;
 					});
 					AutoRTFM::CascadingAbortTransaction();
 				});
+
+				FAIL("AutoRTFM::Transact() failed to throw after a cascading abort");
 			});
 
 			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
 		});
-		FAIL("AutoRTFM::Open() failed to throw after an abort");
+		FAIL("AutoRTFM::Open() failed to throw after a cascading abort");
 	});
 
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
@@ -493,6 +521,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 					AutoRTFM::CascadingAbortTransaction();
 				});
 			});
+			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
 		}
 
 		bool bTouched = false;
@@ -1124,7 +1153,7 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 	bool WritesUndone = true;
 	bool Success = false;
 
-	const AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
+	AutoRTFM::Testing::Abort([&]
 	{
 		AutoRTFM::Open([&]
 		{
@@ -1185,7 +1214,6 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 	});
 
 	REQUIRE(Success);
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == TransactionResult);
 }
 
 TEST_CASE("Abort.PushOnAbortOrdering")

@@ -89,7 +89,7 @@ enum class ETransactionResult
 	// current transaction was being committed.
 	AbortedByTransactDuringCommit = autortfm_aborted_by_transact_during_commit,
 
-	// The transaction aborted because a new transaction nest was attempted (via OnAbort or OnComplete) while the
+	// The transaction aborted because a new transaction nest was attempted (via OnAbort or OnRetry) while the
 	// current transaction was being aborted.
 	AbortedByTransactDuringAbort = autortfm_aborted_by_transact_during_abort,
 
@@ -236,6 +236,7 @@ UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
 UE_AUTORTFM_API void OnPreAbortInternal(TTask<void()>&& Work);
 UE_AUTORTFM_API void OnAbortInternal(TTask<void()>&& Work);
 UE_AUTORTFM_API void OnCompleteInternal(TTask<void()>&& Work);
+UE_AUTORTFM_API void OnRetryInternal(TTask<void()>&& Work);
 UE_AUTORTFM_API void PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work);
 UE_AUTORTFM_API void PopOnCommitHandlerInternal(const void* Key);
 UE_AUTORTFM_API void PopAllOnCommitHandlersInternal(const void* Key);
@@ -329,14 +330,14 @@ UE_AUTORTFM_CRITICAL_INLINE bool IsCommitting()
 }
 
 // Tells us if we are currently committing or aborting a transaction. This will return true
-// when inside an on-abort, on-commit or on-complete handler.
+// when inside an on-abort, on-commit, on-complete or on-retry handler.
 UE_AUTORTFM_CRITICAL_INLINE bool IsCommittingOrAborting()
 {
 	return autortfm_is_committing_or_aborting();
 }
 
 // Tells us if we are currently retrying a transaction. This will return true when inside an
-// on-abort or on-complete handler that was triggered by CascadingRetryTransaction.
+// on-abort or on-retry handler that was triggered by CascadingRetryTransaction.
 UE_AUTORTFM_CRITICAL_INLINE bool IsRetrying()
 {
 	return autortfm_is_retrying();
@@ -589,7 +590,7 @@ template <typename FunctorType>
 }
 
 // Force a transaction nest to be retried. Once the transaction has aborted,
-// all on-complete handlers will be called before retrying the transaction.
+// all on-retry handlers will be called before retrying the transaction.
 // This is an expensive operation and should thus be used with extreme caution.
 // If this is called outside of a transaction, the call is ignored.
 #if UE_AUTORTFM
@@ -669,10 +670,10 @@ UE_AUTORTFM_CRITICAL_INLINE void OnAbort(FunctorType&&)
 #endif
 
 #if UE_AUTORTFM
-// Have some work happen when the transaction completes, whether that transaction is committed or aborted.
-// In a nested transaction, the work is deferred until the very end of the outermost nest, right before
-// the end of the transaction.
-// The worklist is run in FIFO order, after the OnCommit or OnAbort worklist has finished.
+// Enqueues a task to run after the outermost transaction commits or aborts,
+// after all other OnCommit() or OnAbort() tasks are run, and after any retries
+// of the outermost transaction.
+// The worklist is run in FIFO order.
 // If this is called outside a transaction or from an open nest, then the work is ignored.
 template <typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnComplete(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
@@ -685,6 +686,26 @@ UE_AUTORTFM_CRITICAL_INLINE void OnComplete(AUTORTFM_IMPLICIT_DISABLE FunctorTyp
 #else
 template <typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void OnComplete(FunctorType&&)
+{
+}
+#endif
+
+#if UE_AUTORTFM
+// Enqueues a task to run after the outermost transaction retries due to
+// CascadingRetryTransaction(), after all other OnAbort() tasks are run.
+// The worklist is run in FIFO order.
+// If this is called outside a transaction or from an open nest, then the work is ignored.
+template <typename FunctorType>
+UE_AUTORTFM_CRITICAL_INLINE void OnRetry(AUTORTFM_IMPLICIT_DISABLE FunctorType&& Work)
+{
+	if (autortfm_is_closed())
+	{
+		ForTheRuntime::OnRetryInternal(std::forward<FunctorType>(Work));
+	}
+}
+#else
+template <typename FunctorType>
+UE_AUTORTFM_CRITICAL_INLINE void OnRetry(FunctorType&&)
 {
 }
 #endif

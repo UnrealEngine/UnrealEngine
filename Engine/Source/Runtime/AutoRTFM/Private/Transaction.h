@@ -79,6 +79,7 @@ public:
 	void DeferUntilPreAbort(TTask<void()>&&);
 	void DeferUntilAbort(TTask<void()>&&);
 	void DeferUntilComplete(TTask<void()>&&);
+	void DeferUntilRetry(TTask<void()>&&);
 	void PushDeferUntilCommitHandler(const void* Key, TTask<void()>&&);
 	void PopDeferUntilCommitHandler(const void* Key);
 	void PopAllDeferUntilCommitHandlers(const void* Key);
@@ -179,6 +180,9 @@ private:
 
 	// Completion tasks run at the end of the transaction, in forward order.
 	std::optional<FTaskArray> CompletionTasks;
+
+	// Retry tasks run before retry of the transaction, in forward order.
+	std::optional<FTaskArray> RetryTasks;
 
 	// If a call to `PopOnCommitHandler` could not find a commit to pop, it is deferred
 	// and tried again on the parent transaction.
