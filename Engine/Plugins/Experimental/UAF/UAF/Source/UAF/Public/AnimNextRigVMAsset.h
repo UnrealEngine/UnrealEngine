@@ -110,16 +110,16 @@ public:
 	static UE_API FOnCompileJobEvent& OnCompileJobFinished();
 #endif
 	
+	// Get all the assets whose variables we will reference/instance at runtime
+	TConstArrayView<TObjectPtr<const UUAFRigVMAsset>> GetReferencedVariableAssets() const { return ReferencedVariableAssets; }
+	
+	// Get all the native structs whose variables we will reference/instance at runtime
+   	TConstArrayView<TObjectPtr<const UScriptStruct>> GetReferencedVariableStructs() const { return ReferencedVariableStructs; }
+	
 private:
 	// URigVMHost interface
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
-
-	// Get all the assets whose variables we will reference/instance at runtime
-	TConstArrayView<TObjectPtr<const UUAFRigVMAsset>> GetReferencedVariableAssets() const { return ReferencedVariableAssets; }
-
-	// Get all the native structs whose variables we will reference/instance at runtime
-	TConstArrayView<TObjectPtr<const UScriptStruct>> GetReferencedVariableStructs() const { return ReferencedVariableStructs; }
-
+	
 protected:
 	// The ExtendedExecuteContext object holds the common work data used by the RigVM internals. It is populated during the initial VM initialization.
 	// Each instance of an AnimGraph requires a copy of this context and a call to initialize the VM instance with the context copy, 
