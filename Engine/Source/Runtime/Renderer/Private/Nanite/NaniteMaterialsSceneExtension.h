@@ -64,9 +64,14 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
+	virtual ~FMaterialsSceneExtension();
+
 	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+
+	TSharedPtr<bool> AddPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);
+	void ClearPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);
 
 #if WITH_EDITOR
 	FRDGBufferRef CreateHitProxyIDBuffer(FRDGBuilder& GraphBuilder) const;
@@ -178,6 +183,8 @@ private:
 	TArray<FNaniteMaterialDebugViewInfo> DebugViewData;
 #endif
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
+
+	TMap<const FPrimitiveSceneInfo*, TSharedPtr<bool>> PrimitivesWithPendingRequestStaticMeshUpdate;
 };
 
 } // namespace Nanite

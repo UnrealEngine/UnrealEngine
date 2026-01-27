@@ -44,6 +44,7 @@
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 
 extern int32 GGPUSceneInstanceClearList;
 
@@ -1091,6 +1092,12 @@ void FPrimitiveSceneInfo::RemoveCachedNaniteMaterialBins()
 		NanitePassRasterBins.Reset();
 		NanitePassShadingBins.Reset();
 		NaniteMaterialSlots[MeshPassIndex].Reset();
+	}
+
+	// Primitive doesn't care about pending static mesh updates anymore
+	if (auto MaterialsExtension = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
+	{
+		MaterialsExtension->ClearPendingRequestStaticMeshUpdate(this);
 	}
 
 	bNaniteRasterBinsRenderCustomDepth = false;

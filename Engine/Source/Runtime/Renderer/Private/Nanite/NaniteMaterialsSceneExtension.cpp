@@ -86,6 +86,15 @@ bool FMaterialsSceneExtension::ShouldCreateExtension(FScene& InScene)
 	return DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
 }
 
+FMaterialsSceneExtension::~FMaterialsSceneExtension()
+{
+	// Mark all pending requests as invalid and don't process those request anymore
+	for (auto Iter : PrimitivesWithPendingRequestStaticMeshUpdate)
+	{
+		*(Iter.Value.Get()) = false;
+	}
+}
+
 void FMaterialsSceneExtension::InitExtension(FScene& InScene)
 {
 	// Determine if we want to be initially enabled or disabled
@@ -107,6 +116,26 @@ ISceneExtensionRenderer* FMaterialsSceneExtension::CreateRenderer(FSceneRenderer
 	}
 
 	return new FRenderer(InSceneRenderer, *this);
+}
+
+TSharedPtr<bool> FMaterialsSceneExtension::AddPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+{
+	// Create shared bool which can be used to check if the primitive is still valid when pending task is executed
+	TSharedPtr<bool> RequestValid = MakeShared<bool>(true);
+	check(!PrimitivesWithPendingRequestStaticMeshUpdate.Contains(PrimitiveSceneInfo));
+	PrimitivesWithPendingRequestStaticMeshUpdate.Add(PrimitiveSceneInfo, RequestValid);
+	return RequestValid;
+}
+
+void FMaterialsSceneExtension::ClearPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+{
+	TSharedPtr<bool>* RequestValid = PrimitivesWithPendingRequestStaticMeshUpdate.Find(PrimitiveSceneInfo);
+	if (RequestValid)
+	{
+		// Mark request invalid 
+		*(RequestValid->Get()) = false;
+		PrimitivesWithPendingRequestStaticMeshUpdate.Remove(PrimitiveSceneInfo);
+	}	
 }
 
 #if WITH_EDITOR
