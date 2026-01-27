@@ -28,7 +28,6 @@ public class IasToolTarget : TargetRules
 		bWithLiveCoding = false;
 		bWithServerCode = false;
 
-		// Programs have the Insights trace system disabled by default. Uncomment the line below to enable it.
-		//bEnableTrace = true;
+		bEnableTrace = true;
 	}
 }
