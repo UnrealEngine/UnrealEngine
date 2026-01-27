@@ -269,6 +269,13 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 								SubobjectOuter = GetInstancedSubobject(SourceSubobject->GetOuter(), SourceSubobject->GetOuter(), CurrentObject, Flags);
 
 								checkf(SubobjectOuter && SubobjectOuter != INVALID_OBJECT, TEXT("No corresponding destination object found for '%s' while attempting to instance subobject '%s'"), *SourceSubobject->GetOuter()->GetFullName(), *SourceSubobject->GetFullName());
+
+								// Constructing the outer may have also instanced this subobject - avoid reconstructing it again with the same archetype.
+								InstancedSubobject = GetDestinationObject(SourceSubobject);
+								if (InstancedSubobject != nullptr)
+								{
+									return InstancedSubobject;
+								}
 							}
 
 							FName SubobjectName = SourceSubobject->GetFName();
