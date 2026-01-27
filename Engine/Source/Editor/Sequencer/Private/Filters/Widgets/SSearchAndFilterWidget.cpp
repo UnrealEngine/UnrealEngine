@@ -43,7 +43,7 @@ void SSearchAndFilterWidget::Construct(
 		.VAlign(VAlign_Center)
 		.Padding(2.f, 0.f, 0.f, 0.f)
 		[
-			SNew(SSequencerSearchBox, InFilterBar)
+			SAssignNew(SearchBox, SSequencerSearchBox, InFilterBar)
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerFilterSearch")))
 			.HintText(LOCTEXT("FilterSearch", "Search..."))
 			.ToolTipText(LOCTEXT("FilterSearchHint", "Type here to search"))

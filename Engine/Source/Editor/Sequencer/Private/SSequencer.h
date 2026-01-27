@@ -752,9 +752,6 @@ private:
 	/** The breadcrumb trail widget for this sequencer */
 	TSharedPtr<SBreadcrumbTrail<FSequencerBreadcrumb>> BreadcrumbTrail;
 
-	/** The search box for filtering tracks. */
-	TSharedPtr<SSequencerSearchBox> SearchBox;
-
 	/** The current playback time display. */
 	TSharedPtr<STemporarilyFocusedSpinBox<double>> PlayTimeDisplay;
 

@@ -34,11 +34,17 @@ public:
 		const TSharedRef<FSequencerFilterBar>& InFilterBar,
 		const TSharedRef<FHideIsolateShowViewModel>& InIsolateHideViewModel
 		);
+	
+	/** @return The search box */
+	TSharedPtr<SSequencerSearchBox> GetSearchBox() const { return SearchBox; }
 
 private:
 	
 	/** The filter bar that is being displayed. */
 	TSharedPtr<ISequencerTrackFilters> FilterBar;
+	
+	/** Search box with which the user affects the text filter. */
+	TSharedPtr<SSequencerSearchBox> SearchBox;
 	
 	/** Invoked when the search text changes. */
 	FOnTextChanged OnSearchTextChanged;

@@ -85,7 +85,7 @@ void SSequencerSearchAndFilterRow::Construct(const FArguments& InArgs)
 		.FillWidth(1.f)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SSearchAndFilterWidget, FilterBar, IsolateViewModel)
+			SAssignNew(FilterRow, SSearchAndFilterWidget, FilterBar, IsolateViewModel)
 			.OnSearchTextChanged(this, &SSequencerSearchAndFilterRow::OnSearchTextChanged)
 		]
 		
@@ -99,6 +99,11 @@ void SSequencerSearchAndFilterRow::Construct(const FArguments& InArgs)
 			.Sequencer(InArgs._Sequencer)
 		]
 	];
+}
+
+TSharedPtr<SSequencerSearchBox> SSequencerSearchAndFilterRow::GetActiveSearchBox() const
+{
+	return FilterRow->GetSearchBox();
 }
 
 void SSequencerSearchAndFilterRow::OnSearchTextChanged(const FText& InSearchText)
