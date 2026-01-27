@@ -500,6 +500,19 @@ FLocTextHelper::FLocTextHelper(FString InTargetPath, FString InManifestName, FSt
 	}
 }
 
+FLocTextHelper::FLocTextHelper(TSharedPtr<FInternationalizationManifest> InLoadedManifest, FString InTargetName, FString InTargetPath, FString InNativeCulture, TArray<FString> InForeignCultures, TSharedPtr<ILocFileNotifies> InLocFileNotifies, const ELocTextPlatformSplitMode InPlatformSplitMode)
+	: FLocTextHelper(MoveTemp(InTargetPath),
+		InTargetName + TEXT(".manifest"),
+		InTargetName + TEXT(".archive"),
+		MoveTemp(InNativeCulture),
+		MoveTemp(InForeignCultures),
+		MoveTemp(InLocFileNotifies),
+		InPlatformSplitMode)
+{
+	TargetName = MoveTemp(InTargetName);
+	Manifest = MoveTemp(InLoadedManifest);
+}
+
 bool FLocTextHelper::ShouldSplitPlatformData() const
 {
 	return FLocTextPlatformSplitUtils::ShouldSplitPlatformData(PlatformSplitMode);
