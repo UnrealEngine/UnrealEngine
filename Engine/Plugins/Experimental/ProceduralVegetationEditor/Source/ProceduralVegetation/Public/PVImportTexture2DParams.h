@@ -54,10 +54,10 @@ struct FPVImportTexture2DParams
 	float MinBoundsArea = 0.05f;
 	
 	UPROPERTY(EditAnywhere, Category = "Image Trace", meta=(ClampMin=0, ClampMax=100, UIMin=0, UIMax=10))
-	int32 SmoothingIterations = 1;
+	int32 SmoothingIterations = 2;
 	
-	UPROPERTY(EditAnywhere, Category = "Image Trace", meta=(ClampMin=0, ClampMax=0.1, UIMin=0, UIMax=0.01))
-	float SimplificationEpsilon = 0.001;
+	UPROPERTY(EditAnywhere, Category = "Image Trace", meta=(ClampMin=0, ClampMax=100, UIMin=0, UIMax=10.0))
+	float SimplificationAmount = 1.0;
 
 	UPROPERTY(EditAnywhere, Category = "Texture")
 	TObjectPtr<UTexture2D> Texture2DAsset = nullptr;
