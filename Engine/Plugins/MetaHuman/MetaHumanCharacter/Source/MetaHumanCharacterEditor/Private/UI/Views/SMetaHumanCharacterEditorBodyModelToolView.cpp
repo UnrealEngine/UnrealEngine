@@ -17,6 +17,7 @@
 void SMetaHumanCharacterEditorBodyModelToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorToolWithSubTools* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+	bOptionalMetaHumanContentInstalled = FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled();
 }
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorBodyModelToolView::GetToolProperties() const
@@ -548,18 +549,14 @@ EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetParametricSubToolFixe
 
 EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolViewVisibility() const
 {
-	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));
-	const bool bMetaHumanContentAvailable = FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled();
-	
-	return (bIsVisible && bMetaHumanContentAvailable) ? EVisibility::Visible : EVisibility::Collapsed;
+	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));	
+	return (bIsVisible && bOptionalMetaHumanContentInstalled) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolWarningVisibility() const
 {
-	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));
-	const bool bMetaHumanContentAvailable = FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled();
-	
-	return (bIsVisible && !bMetaHumanContentAvailable) ? EVisibility::Visible : EVisibility::Collapsed;
+	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));		
+	return (bIsVisible && !bOptionalMetaHumanContentInstalled) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE

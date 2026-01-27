@@ -108,4 +108,7 @@ private:
 
 	/** Reference to the fixed compatibility panel. */
 	TSharedPtr<SMetaHumanCharacterEditorFixedCompatibilityPanel> FixedCompatibilityPanel;
+	
+	/* Flag to store if optional content is installed */
+	bool bOptionalMetaHumanContentInstalled = false;
 };
