@@ -787,9 +787,12 @@ private:
 	/** Container for the toolbar, so that we can re-create it as needed. */
 	TSharedPtr<SBox> ToolbarContainer;
 
-	/** Exposing these slot so the equivalent track areas can match their height */
+	/** Exposing these slots so the equivalent track areas can match their height */
 	SVerticalBox::FSlot* OutlinerSearchAndFilterSlot = nullptr;
 	SVerticalBox::FSlot* OutlinerPinnedSlot = nullptr;
+
+	/** Width of the outliner tree. Mainly used while sizing so we don't need to SaveConfig() and query settings, which causes a performance hit */
+	float TreeViewWidth = 0.f;
 
 	/** List of registered outliner columns with their visibility states */
 	TArray<FSequencerOutlinerColumnVisibility> OutlinerColumnVisibilities;

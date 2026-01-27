@@ -686,13 +686,19 @@ TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments
 	const TSharedRef<FSequencerTimeSliderController> TimeSliderControllerRef = TimeSliderController.ToSharedRef();
 	USequencerSettings* const SequencerSettings = GetSequencerSettings();
 
+	TreeViewWidth = SequencerSettings->GetTreeViewWidth();
+
 	return SNew(SSplitter)
+		.OnSplitterFinishedResizing_Lambda([this]()
+			{
+				GetSequencerSettings()->SetTreeViewWidth(TreeViewWidth);
+			})
 		+ SSplitter::Slot()
 		.Resizable(true)
 		.SizeRule(SSplitter::SizeToContent)
-		.OnSlotResized_Lambda([this](float InSlotSize)
+		.OnSlotResized_Lambda([this](const float InSlotSize)
 			{
-				GetSequencerSettings()->SetTreeViewWidth(InSlotSize);
+				TreeViewWidth = InSlotSize;
 			})
 		[
 			SNew(SBox)
@@ -4314,7 +4320,7 @@ FOptionalSize SSequencer::GetOutlinerWidth() const
 		return DefaultOutlinerWidth;
 	}
 
-	float CurrentOutlinerWidth = SequencerSettings->GetTreeViewWidth();
+	float ActualOutlinerWidth = TreeViewWidth;
 
 	if (OutlinerAndTrackAreaContent.IsValid())
 	{
@@ -4325,17 +4331,17 @@ FOptionalSize SSequencer::GetOutlinerWidth() const
 		{
 			// Limit the outliner size to the parent size
 			const float MaxDynamicWidth = LocalSize.X - MinOutlinerWidth;
-			if (CurrentOutlinerWidth > MaxDynamicWidth)
+			if (ActualOutlinerWidth > MaxDynamicWidth)
 			{
-				CurrentOutlinerWidth = MaxDynamicWidth;
+				ActualOutlinerWidth = MaxDynamicWidth;
 			}
 
 			const float MinWidth = FMath::Min<float>(MaxDynamicWidth, MinOutlinerWidth);
-			return FMath::Clamp<float>(CurrentOutlinerWidth, MinWidth, MaxDynamicWidth);
+			return FMath::Clamp<float>(ActualOutlinerWidth, MinWidth, MaxDynamicWidth);
 		}
 	}
 
-	return FMath::Max<float>(CurrentOutlinerWidth, MinOutlinerWidth);
+	return FMath::Max<float>(ActualOutlinerWidth, MinOutlinerWidth);
 }
 
 #undef LOCTEXT_NAMESPACE
