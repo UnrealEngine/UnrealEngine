@@ -47,7 +47,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "ChaosClothAssetEditor",
+			"Name": "ChaosClothAssetEditorCore",
 			"Enabled": true,
 			"TargetAllowList" : [ "Editor" ]
 		}

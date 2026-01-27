@@ -2,9 +2,9 @@
 	"FileVersion": 1,
 	"Version": 1,
 	"VersionName": "0.1",
-	"FriendlyName": "Chaos Cloth Asset Editor",
-	"Description": "Editor for modifying cloth assets",
-	"Category": "Other",
+	"FriendlyName": "Chaos Cloth Asset Editor (Deprecated)",
+	"Description": "Deprecated plugin, please use the Chaos Cloth Asset Editor Core and Chaos Cloth Asset Usd Dataflow Nodes plugins instead.",
+	"Category": "Physics",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
 	"DocsURL": "",
@@ -13,69 +13,14 @@
 	"CanContainContent": true,
 	"IsBetaVersion": true,
 	"Installed": false,
-	"Modules": [
-		{
-			"Name": "ChaosClothAssetEditor",
-			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
-		},
-		{
-			"Name": "ChaosClothAssetEditorTools",
-			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
-		},
-		{
-			"Name": "ChaosClothAssetDataflowNodes",
-			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
-		}
-	],
+	"Modules": [],
 	"Plugins": [
 		{
-			"Name": "GeometryProcessing",
+			"Name": "ChaosClothAssetEditorCore",
 			"Enabled": true
 		},
 		{
-			"Name": "ChaosCaching",
-			"Enabled": true
-		},
-		{
-			"Name": "ChaosClothAsset",
-			"Enabled": true
-		},
-		{
-			"Name": "ChaosCloth",
-			"Enabled": true
-		},
-		{
-			"Name": "MeshModelingToolsetExp",
-			"Enabled": true,
-			"TargetAllowList": [ "Editor" ]
-		},
-		{
-			"Name": "BaseCharacterFXEditor",
-			"Enabled": true,
-			"TargetAllowList": [ "Editor" ]
-		},
-		{
-			"Name": "Dataflow",
-			"Enabled": true
-		},
-		{
-			"Name": "USDImporter",
-			"Enabled": true,
-			"SupportedTargetPlatforms": [
-				"Win64",
-				"Mac",
-				"Linux"
-			]
-		},
-
-		{
-			"Name": "MeshResizing",
+			"Name": "ChaosClothAssetUsdDataflowNodes",
 			"Enabled": true
 		}
 	]

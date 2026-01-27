@@ -164,12 +164,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					.IsChecked_Lambda([WeakHandlePtr]()->ECheckBoxState
 						{
 							bool bValue = false;
-							WeakHandlePtr.Pin()->GetValue(bValue);
+							if (const TSharedPtr<IPropertyHandle> BoolPropertyHandle = WeakHandlePtr.Pin())
+							{
+								BoolPropertyHandle->GetValue(bValue);
+							}
 							return bValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 						})
 					.OnCheckStateChanged_Lambda([WeakHandlePtr](ECheckBoxState CheckBoxState)
 						{
-							WeakHandlePtr.Pin()->SetValue(CheckBoxState == ECheckBoxState::Checked, EPropertyValueSetFlags::DefaultFlags);
+							if (const TSharedPtr<IPropertyHandle> BoolPropertyHandle = WeakHandlePtr.Pin())
+							{
+								BoolPropertyHandle->SetValue(CheckBoxState == ECheckBoxState::Checked, EPropertyValueSetFlags::DefaultFlags);
+							}
 						});
 			}
 		}
@@ -197,9 +203,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			.Value_Lambda([WeakHandlePtr]()
 				{
 					float Value = 0.;
-					return (WeakHandlePtr.Pin()->GetValue(Value) == FPropertyAccess::Success) ?
-						TOptional<float>(Value) :
-						TOptional<float>();  // Value couldn't be accessed, return an unset value
+					if (const TSharedPtr<IPropertyHandle> FloatPropertyHandle = WeakHandlePtr.Pin())
+					{
+						if (FloatPropertyHandle->GetValue(Value) == FPropertyAccess::Success)
+						{
+							return TOptional<float>(Value);
+						}
+					}
+					return TOptional<float>();  // Value couldn't be accessed, return an unset value
 				})
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 			.UndeterminedString(NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values"))
@@ -211,7 +222,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					if (bIsUsingSlider)
 					{
-						WeakHandlePtr.Pin()->SetValue(Value, EPropertyValueSetFlags::InteractiveChange | EPropertyValueSetFlags::NotTransactable);
+						if (const TSharedPtr<IPropertyHandle> FloatPropertyHandle = WeakHandlePtr.Pin())
+						{
+							FloatPropertyHandle->SetValue(Value, EPropertyValueSetFlags::InteractiveChange | EPropertyValueSetFlags::NotTransactable);
+						}
 					}
 				})
 			.OnBeginSliderMovement_Lambda([this]()
