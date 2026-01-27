@@ -19,12 +19,12 @@ namespace UE::Editor::DataStorage
 		// Delegate that is fired when the parent of a row on this hierarchy changes
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnParentChanged, RowHandle);
 		
-		UE_API virtual ~IHierarchyViewerDataInterface() = default;
-		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const = 0;
-		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+		virtual ~IHierarchyViewerDataInterface() = default;
+		virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const = 0;
+		virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
 			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const = 0;
 		
-		UE_API FOnParentChanged& OnHierarchyChangedEvent()
+		FOnParentChanged& OnHierarchyChangedEvent()
 		{
 			return ParentChangedEvent;
 		}
