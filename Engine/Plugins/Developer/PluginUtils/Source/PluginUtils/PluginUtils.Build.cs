@@ -28,6 +28,16 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd"
 				}
 			);
+			
+			if (Target.bBuildEditor && Target.bCompilePython)
+			{
+				PrivateDependencyModuleNames.Add("PythonScriptPlugin");
+				PublicDefinitions.Add("COMPILE_PYTHON=1");
+			}
+			else
+			{
+				PublicDefinitions.Add("COMPILE_PYTHON=0");
+			}
 		}
 	}
 }
