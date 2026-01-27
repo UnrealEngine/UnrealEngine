@@ -69,6 +69,7 @@ public:
 #endif
 
 protected:
+	NAVIGATIONSYSTEM_API virtual void PostLoad() override;
 	NAVIGATIONSYSTEM_API virtual void PostInitProperties() override;
 	NAVIGATIONSYSTEM_API virtual void BeginDestroy() override;
 

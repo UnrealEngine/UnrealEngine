@@ -114,7 +114,8 @@ void ANavLinkProxy::PostInitProperties()
 	Super::PostInitProperties();
 
 #if WITH_EDITOR
-	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject))
+	// During loading, those will be registered to in postload instead for thread-safety
+	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject) && !IsInAsyncLoadingThread())
 	{
 		OnNavAreaRegisteredDelegateHandle = UNavigationSystemBase::OnNavAreaRegisteredDelegate().AddUObject(this, &ANavLinkProxy::OnNavAreaRegistered);
 		OnNavAreaUnregisteredDelegateHandle = UNavigationSystemBase::OnNavAreaUnregisteredDelegate().AddUObject(this, &ANavLinkProxy::OnNavAreaUnregistered);
@@ -225,6 +226,14 @@ void ANavLinkProxy::PostRegisterAllComponents()
 void ANavLinkProxy::PostLoad()
 {
 	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		OnNavAreaRegisteredDelegateHandle = UNavigationSystemBase::OnNavAreaRegisteredDelegate().AddUObject(this, &ANavLinkProxy::OnNavAreaRegistered);
+		OnNavAreaUnregisteredDelegateHandle = UNavigationSystemBase::OnNavAreaUnregisteredDelegate().AddUObject(this, &ANavLinkProxy::OnNavAreaUnregistered);
+	}
+#endif // WITH_EDITOR
 
 	for (FNavigationLink& Link : PointLinks)
 	{
