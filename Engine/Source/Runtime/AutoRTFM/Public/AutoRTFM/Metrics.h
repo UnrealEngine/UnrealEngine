@@ -9,6 +9,7 @@ namespace AutoRTFM
 
 struct FAutoRTFMMetrics
 {
+	uint64_t NumTopLevelTransactionsStarted;
 	uint64_t NumTransactionsStarted;
 	uint64_t NumTransactionsCommitted;
 	uint64_t NumTransactionsAborted;

@@ -6,6 +6,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "Context.h"
+#include "MetricsPriv.h"
 #include "TransactionInlines.h"
 
 namespace AutoRTFM
@@ -64,14 +65,14 @@ UE_AUTORTFM_FORCEINLINE bool FContext::AttemptToCommitTransaction(FTransaction* 
 
 	Status = EContextStatus::Committing;
 
-	const bool bResult = Transaction->AttemptToCommit();
-
-	if (bResult)
+	if (Transaction->AttemptToCommit())
 	{
+		IncrementNumTransactionsCommittedMetric();
 		Status = EContextStatus::OnTrack;
+		return true;
 	}
 
-	return bResult;
+	return false;
 }
 
 }  // namespace AutoRTFM

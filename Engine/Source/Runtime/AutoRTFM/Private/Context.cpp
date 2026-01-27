@@ -93,16 +93,6 @@ bool FContext::IsRetrying() const
 	return GetStatus() == EContextStatus::AbortedByCascadingRetry;
 }
 
-void FContext::MaterializeDeferredTransactions()
-{
-	uint64_t NumToAllocate = GetNumDeferredTransactions();
-	NumDeferredTransactions = 0;
-	for (uint64_t I = 0; I < NumToAllocate; ++I)
-	{
-		StartNonDeferredTransaction();
-	}
-}
-
 void FContext::StartTransaction()
 {
 	NumDeferredTransactions += 1;
@@ -112,21 +102,23 @@ void FContext::StartTransaction()
 	IncrementNumTransactionsStartedMetric();
 }
 
-void FContext::StartNonDeferredTransaction()
+void FContext::MaterializeDeferredTransactions()
 {
-	AUTORTFM_ASSERT(GetNumDeferredTransactions() == 0);
-	AUTORTFM_ENSURE_MSG(
-		CurrentTransaction, "FContext::StartNonDeferredTransaction() can only be called within a scoped transaction");
+	if (uint64_t NumToAllocate = GetNumDeferredTransactions(); NumToAllocate > 0)
+	{
+		// This form of transaction is always ultimately within a scoped Transact
+		AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
+		AUTORTFM_ENSURE_MSG(
+			CurrentTransaction, "FContext::MaterializeDeferredTransactions() can only be called within a scoped transaction");
 
-	PushTransaction(
-		/* Closed */ false,
-		/* bIsScoped */ false,
-		/* StackRange */ CurrentTransaction->GetStackRange());
-
-	// This form of transaction is always ultimately within a scoped Transact
-	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-
-	IncrementNumTransactionsStartedMetric();
+		NumDeferredTransactions = 0;
+		for (uint64_t I = 0; I < NumToAllocate; ++I)
+		{
+			PushTransaction(/* Closed */ false,
+				/* bIsScoped */ false,
+				/* StackRange */ CurrentTransaction->GetStackRange());
+		}
+	}
 }
 
 ETransactionResult FContext::CommitTransaction()
@@ -139,6 +131,7 @@ ETransactionResult FContext::CommitTransaction()
 	{
 		// The optimization worked! We didn't need to allocate an FTransaction for this.
 		NumDeferredTransactions -= 1;
+		IncrementNumTransactionsCommittedMetric();
 	}
 	else
 	{
@@ -170,8 +163,6 @@ ETransactionResult FContext::CommitTransaction()
 		// Parent transaction is now the current transaction
 		PopTransaction();
 	}
-
-	IncrementNumTransactionsCommittedMetric();
 
 	return Result;
 }
@@ -207,6 +198,8 @@ void FContext::RollbackTransaction(EContextStatus NewStatus)
 
 void FContext::AbortTransaction(EContextStatus NewStatus)
 {
+	AUTORTFM_ASSERT(NewStatus != EContextStatus::AbortedByLanguage);  // use AbortByLanguageAndThrow instead
+	IncrementNumTransactionsAbortedByRequestMetric();
 	RollbackTransaction(NewStatus);
 	Throw();
 }
@@ -385,8 +378,13 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 	ETransactionResult Result = ETransactionResult::Committed;  // Initialize to something to make the compiler happy.
 
+	IncrementNumTransactionsStartedMetric();
+
 	if (!CurrentTransaction)
 	{
+		// This is a top-level transaction.
+		IncrementNumTopLevelTransactionsStartedMetric();
+
 		// If exceptions are enabled, then ensure that the transaction is automatically committed if
 		// an exception is thrown inside the transaction and the handler is outside the transaction.
 		struct FAutoCommitter final

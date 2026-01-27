@@ -7,7 +7,12 @@
 namespace AutoRTFM
 {
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
+/** Increments counter for number of top-level transactions started. */
+inline void IncrementNumTopLevelTransactionsStartedMetric()
+{
+	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
+	++GAutoRTFMMetrics.NumTopLevelTransactionsStarted;
+}
 
 /** Increments counter for number of transactions started. */
 inline void IncrementNumTransactionsStartedMetric()
@@ -43,15 +48,5 @@ inline void IncrementNumTransactionsAbortedByLanguageMetric()
 	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
 	++GAutoRTFMMetrics.NumTransactionsAbortedByLanguage;
 }
-
-#else
-
-inline void IncrementNumTransactionsStartedMetric() {}
-inline void IncrementNumTransactionsCommittedMetric() {}
-inline void IncrementNumTransactionsAbortedMetric() {}
-inline void IncrementNumTransactionsAbortedByRequestMetric() {}
-inline void IncrementNumTransactionsAbortedByLanguageMetric() {}
-
-#endif
 
 }  // namespace AutoRTFM

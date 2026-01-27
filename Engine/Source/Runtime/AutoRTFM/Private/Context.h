@@ -177,7 +177,6 @@ private:
 	~FContext();
 
 	void MaterializeDeferredTransactions();
-	void StartNonDeferredTransaction();
 
 	void PushCallNest(FCallNest* NewCallNest);
 	void PopCallNest();
