@@ -80,8 +80,8 @@ FSceneOutlinerTreeItemPtr FFunctionsOutlinerHierarchy::FindOrCreateParentItem(co
 		int32 Index = INDEX_NONE;
 		if (CategoryPath.FindLastChar('|', Index))
 		{
-			ParentCategoryName = CategoryPath.Left(Index);
-			SubCategoryName = CategoryPath.RightChop(Index+1);
+			ParentCategoryName = MakeStringView(CategoryPath).Left(Index);
+			SubCategoryName = MakeStringView(CategoryPath).RightChop(Index+1);
 		}
 		else
 		{

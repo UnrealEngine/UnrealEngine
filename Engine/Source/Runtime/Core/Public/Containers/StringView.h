@@ -49,6 +49,21 @@ namespace UE::Core::Private
 	}
 } // UE::Core::Private
 
+template <typename T> inline constexpr bool TIsTStringView_V                 = false;
+template <typename T> inline constexpr bool TIsTStringView_V<TStringView<T>> = true;
+
+template <typename T> inline constexpr bool TIsTStringView_V<const          T> = TIsTStringView_V<T>;
+template <typename T> inline constexpr bool TIsTStringView_V<      volatile T> = TIsTStringView_V<T>;
+template <typename T> inline constexpr bool TIsTStringView_V<const volatile T> = TIsTStringView_V<T>;
+
+template <typename T>
+struct TIsTStringView
+{
+	static constexpr bool Value = TIsTStringView_V<T>;
+	static constexpr bool value = Value;
+};
+
+
 /**
  * A string view is a non-owning view of a range of characters.
  *
@@ -138,9 +153,19 @@ public:
 
 	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
 	template <UE::CNotCVRefTo<ViewType> CharRangeType>
-		// !std::is_pointer is used here to force the pointer constructor to be used when passed an array or pointer.
-		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType>)
+		// !std::is_pointer_v is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType> && !TIsTStringView_V<std::decay_t<CharRangeType>>)
 	[[nodiscard]] constexpr inline TStringView(const CharRangeType& InRange UE_LIFETIMEBOUND)
+		: DataPtr((const CharType*)GetDataHelper(InRange))
+		, Size(IntCastChecked<int32>(GetNum(InRange)))
+	{
+	}
+
+	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
+	template <UE::CNotCVRefTo<ViewType> CharRangeType>
+	// !std::is_pointer_v is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType> && TIsTStringView_V<std::decay_t<CharRangeType>>)
+	[[nodiscard]] constexpr inline TStringView(const CharRangeType& InRange)
 		: DataPtr((const CharType*)GetDataHelper(InRange))
 		, Size(IntCastChecked<int32>(GetNum(InRange)))
 	{
@@ -170,9 +195,18 @@ public:
 
 	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
 	template <UE::CNotCVRefTo<ViewType> CharRangeType>
-		// !std::is_pointer is used here to force the pointer constructor to be used when passed an array or pointer.
-		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType>)
+		// !std::is_pointer_v is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType> && !TIsTStringView_V<std::decay_t<CharRangeType>>)
 	UE_REWRITE constexpr TStringView& operator=(const CharRangeType& InRange UE_LIFETIMEBOUND)
+	{
+		return *this = TStringView(InRange);
+	}
+
+	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
+	template <UE::CNotCVRefTo<ViewType> CharRangeType>
+	// !std::is_pointer_v is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType> && TIsTStringView_V<std::decay_t<CharRangeType>>)
+	UE_REWRITE constexpr TStringView& operator=(const CharRangeType& InRange)
 	{
 		return *this = TStringView(InRange);
 	}

@@ -164,6 +164,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// New defaults for 5.8:
 		/// * ModuleRules.CppCompileWarningSettings.ReturnTypeWarningLevel = WarningLevel.Error
+		/// * ModuleRules.CppCompileWarningSettings.DanglingWarningLevel = WarningLevel.Error
 		/// </summary>
 		V7,
 
@@ -3696,13 +3697,14 @@ namespace UnrealBuildTool
 				if (BuildSettingsVersion.V6 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V6)
 				{
 					modifiedSettings.Add(Tuple.Create($"{nameof(WindowsPlatform)}.{nameof(WindowsPlatform.bStrictInlineConformance)} = true", "Updates MSVC inline conformance (Remove unreferenced COMDAT) to true (Previously: false)."));
-					modifiedSettings.Add(Tuple.Create(String.Format("{0} = WarningLevel.Error", nameof(CppCompileWarningSettings.UndefinedIdentifierWarningLevel)), "Enables compile-time validation of undefined identifiers in conditional expressions. (Previously: Off)."));
+					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.UndefinedIdentifierWarningLevel)} = WarningLevel.Error", "Enables compile-time validation of undefined identifiers in conditional expressions. (Previously: Off)."));
 				}
 
 				if (BuildSettingsVersion.V7 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V7)
 				{
 					modifiedSettings.Add(Tuple.Create($"{nameof(WindowsPlatform)}.{nameof(WindowsPlatform.bStrictEnumTypesConformance)} = true", "Updates MSVC enum types conformance to true (Previously: false)."));
-					modifiedSettings.Add(Tuple.Create(String.Format("{0} = WarningLevel.Error", nameof(CppCompileWarningSettings.ReturnTypeWarningLevel)), "Validates that non-void functions return a value. (Previously: Off for VCClang, Error for MSVC and non-VC Clang)."));
+					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.ReturnTypeWarningLevel)} = WarningLevel.Error", "Validates that non-void functions return a value. (Previously: Off for VCClang, Error for MSVC and non-VC Clang)."));
+					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.DanglingWarningLevel)} = WarningLevel.Error", "Enables clang warnings related possible dangling references or pointers. (Previously: Off for VCClang, Error for non-VC Clang)."));
 				}
 
 				if (modifiedSettings.Count > 0)
