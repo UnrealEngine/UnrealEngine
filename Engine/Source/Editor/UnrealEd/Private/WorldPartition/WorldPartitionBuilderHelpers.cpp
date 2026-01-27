@@ -90,13 +90,21 @@ bool FSourceControlHelper::Checkout(UPackage* Package) const
 
 bool FSourceControlHelper::Checkout(const FString& Filename) const
 {
-	bool bCheckedOut = PackageHelper.Checkout({ Filename });
+	return Checkout(TArray<FString>({ Filename }));
+}
+
+bool FSourceControlHelper::Checkout(const TArray<FString>& Filenames) const
+{
+	bool bCheckedOut = PackageHelper.Checkout(Filenames);
 	if (bCheckedOut)
 	{
-		const bool bAdded = ModifiedFiles.Get(FBuilderModifiedFiles::EFileOperation::FileAdded).Contains(Filename);
-		if (!bAdded)
+		for (const FString& Filename : Filenames)
 		{
-			ModifiedFiles.Add(FBuilderModifiedFiles::EFileOperation::FileEdited, Filename);
+			const bool bAdded = ModifiedFiles.Get(FBuilderModifiedFiles::EFileOperation::FileAdded).Contains(Filename);
+			if (!bAdded)
+			{
+				ModifiedFiles.Add(FBuilderModifiedFiles::EFileOperation::FileEdited, Filename);
+			}
 		}
 	}
 	return bCheckedOut;
@@ -114,10 +122,15 @@ bool FSourceControlHelper::Add(UPackage* Package) const
 
 bool FSourceControlHelper::Add(const FString& Filename) const
 {
-	bool bAdded = PackageHelper.AddToSourceControl({ Filename });
+	return Add(TArray<FString>({ Filename }));
+}
+
+bool FSourceControlHelper::Add(const TArray<FString>& Filenames) const
+{
+	bool bAdded = PackageHelper.AddToSourceControl(Filenames);
 	if (bAdded)
 	{
-		ModifiedFiles.Add(FBuilderModifiedFiles::EFileOperation::FileAdded, Filename);
+		ModifiedFiles.Append(FBuilderModifiedFiles::EFileOperation::FileAdded, Filenames);
 	}
 	return bAdded;
 }
@@ -153,39 +166,82 @@ bool FSourceControlHelper::Delete(UPackage* Package) const
 	return bDeleted;
 }
 
+bool FSourceControlHelper::Delete(const TArray<UPackage*>& Packages) const
+{
+	TArray<FString> PackageNames;
+	Algo::Transform(Packages, PackageNames, [this](UPackage* Package)
+	{
+		return GetFilename(Package);
+	});
+	
+	bool bDeleted = PackageHelper.Delete(Packages);
+	if (bDeleted)
+	{
+		ModifiedFiles.Append(FBuilderModifiedFiles::FileDeleted, PackageNames);
+	}
+	return bDeleted;
+}
+
 bool FSourceControlHelper::Save(UPackage* Package) const 
 {
-	bool bFileExists = IPlatformFile::GetPlatformPhysical().FileExists(*GetFilename(Package));
+	return Save(TArray<UPackage*>({ Package }));
+}
 
-	// Checkout package
-	Package->MarkAsFullyLoaded();
+bool FSourceControlHelper::Save(const TArray<UPackage*>& Packages) const
+{
+	TArray<FString> PackagesToCheckout;
+	TArray<FString> PackagesToAdd;
 
-	if (bFileExists)
+	for (UPackage* Package : Packages)
 	{
-		if (!Checkout(Package))
+		if (!Package)
 		{
-			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error checking out package %s."), *Package->GetName());
+			return false;
+		}
+
+		FString PackageFileName = GetFilename(Package);
+		if (IPlatformFile::GetPlatformPhysical().FileExists(*PackageFileName))
+		{
+			PackagesToCheckout.Add(PackageFileName);
+		}
+		else
+		{
+			PackagesToAdd.Add(PackageFileName);
+		}
+	}
+	
+	// Checkout packages
+	if (PackagesToCheckout.Num() > 0)
+	{
+		if (!Checkout(PackagesToCheckout))
+		{
+			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error checking out packages"));
 			return false;
 		}
 	}
 
-	// Save package
-	FString PackageFileName = GetFilename(Package);
-	FSavePackageArgs SaveArgs;
-	SaveArgs.TopLevelFlags = RF_Standalone | RF_Public;
-	SaveArgs.SaveFlags = PackageHelper.UseSourceControl() ? ESaveFlags::SAVE_None : ESaveFlags::SAVE_Async;
-	if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
+	// Save packages
+	for (UPackage* Package : Packages)
 	{
-		UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error saving package %s."), *Package->GetName());
-		return false;
+		Package->MarkAsFullyLoaded();
+
+		FString PackageFileName = GetFilename(Package);
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Standalone | RF_Public;
+		SaveArgs.SaveFlags = PackageHelper.UseSourceControl() ? ESaveFlags::SAVE_None : ESaveFlags::SAVE_Async;
+		if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
+		{
+			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error saving package %s."), *Package->GetName());
+			return false;
+		}
 	}
 
-	// Add new package to source control
-	if (!bFileExists)
+	// Add new packages to source control
+	if (PackagesToAdd.Num() > 0)
 	{
-		if (!Add(Package))
+		if (!Add(PackagesToAdd))
 		{
-			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error adding package %s to revision control."), *Package->GetName());
+			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error adding packages to revision control."));
 			return false;
 		}
 	}

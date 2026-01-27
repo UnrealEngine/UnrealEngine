@@ -42,12 +42,16 @@ public:
 	virtual bool Delete(const FString& PackageName) const override;
 	virtual bool Delete(const TArray<FString>& PackageNames) const override;
 	virtual bool Delete(UPackage* Package) const override;
+	virtual bool Delete(const TArray<UPackage*>& Packages) const override;
 	virtual bool Save(UPackage* Package) const override;
+	virtual bool Save(const TArray<UPackage*>& Packages) const override;
 	virtual bool Copy(const FString& SrcFilePath, const FString& DstFilePath) const override;
 
 private:
 	bool Checkout(const FString& Filename) const;
+	bool Checkout(const TArray<FString>& Filenames) const;
 	bool Add(const FString& Filename) const;
+	bool Add(const TArray<FString>& Filenames) const;
 
 private:
 	FPackageSourceControlHelper& PackageHelper;

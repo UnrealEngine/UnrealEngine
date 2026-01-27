@@ -112,6 +112,21 @@ namespace PrivateUtils
 		}
 	}
 
+	static void SavePackages(const TArray<UPackage*>& Packages, ISourceControlHelper* SourceControlHelper)
+	{
+		if (SourceControlHelper)
+		{
+			SourceControlHelper->Save(Packages);
+		}
+		else
+		{
+			for (UPackage* Package : Packages)
+			{
+				SavePackage(Package, SourceControlHelper);
+			}
+		}
+	}
+
 	static void DeletePackage(const FString& PackageName, ISourceControlHelper* SourceControlHelper)
 	{
 		FPackagePath PackagePath = FPackagePath::FromPackageNameChecked(PackageName);
@@ -127,6 +142,29 @@ namespace PrivateUtils
 		}
 	}
 
+	static void DeletePackages(const TArray<FString>& PackageNames, ISourceControlHelper* SourceControlHelper)
+	{
+		TArray<FString> PackagesFullPaths;
+
+		Algo::Transform(PackageNames, PackagesFullPaths, [](const FString& PackageName)
+		{
+			FPackagePath PackagePath = FPackagePath::FromPackageNameChecked(PackageName);
+			return PackagePath.GetLocalFullPath();
+		});
+
+		if (SourceControlHelper)
+		{
+			SourceControlHelper->Delete(PackagesFullPaths);
+		}
+		else
+		{
+			for (const FString& PackageFullPath : PackagesFullPaths)
+			{
+				FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*PackageFullPath);
+			}
+		}
+	}
+
 	static void DeletePackage(UPackage* Package, ISourceControlHelper* SourceControlHelper)
 	{
 		if (SourceControlHelper)
@@ -136,6 +174,21 @@ namespace PrivateUtils
 		else
 		{
 			DeletePackage(Package->GetName(), SourceControlHelper);
+		}
+	}
+
+	static void DeletePackages(const TArray<UPackage*>& Packages, ISourceControlHelper* SourceControlHelper)
+	{
+		if (SourceControlHelper)
+		{
+			SourceControlHelper->Delete(Packages);
+		}
+		else
+		{
+			for (UPackage* Package : Packages)
+			{
+				DeletePackage(Package, SourceControlHelper);
+			}
 		}
 	}
 
@@ -150,6 +203,45 @@ namespace PrivateUtils
 		{
 			DeletePackage(Handle->GetActorPackage().ToString(), SourceControlHelper);
 			WorldPartition->RemoveActor(Handle->GetGuid());
+		}
+	}
+
+	static void DeletePackages(UWorldPartition* WorldPartition, const TArray<FWorldPartitionHandle>& Handles, ISourceControlHelper* SourceControlHelper)
+	{
+		TArray<UPackage*> LoadedPackagesToDelete;
+		TArray<FString> UnloadedPackagesToDelete;
+		TArray<FGuid> UnloadedActorsToRemove;
+
+		for (const FWorldPartitionHandle& Handle : Handles)
+		{
+			if (Handle.IsLoaded())
+			{
+				LoadedPackagesToDelete.Add(Handle.GetActor()->GetPackage());
+			}
+			else
+			{
+				UnloadedPackagesToDelete.Add(Handle->GetActorPackage().ToString());
+				UnloadedActorsToRemove.Add(Handle->GetGuid());
+			}
+		}
+		check(UnloadedPackagesToDelete.Num() == UnloadedActorsToRemove.Num());
+
+		if (LoadedPackagesToDelete.Num())
+		{
+			DeletePackages(LoadedPackagesToDelete, SourceControlHelper);
+			for (UPackage* Package : LoadedPackagesToDelete)
+			{
+				WorldPartition->OnPackageDeleted(Package);
+			}
+		}
+
+		if (UnloadedPackagesToDelete.Num())
+		{
+			DeletePackages(UnloadedPackagesToDelete, SourceControlHelper);
+			for (const FGuid& ActorGuid : UnloadedActorsToRemove)
+			{
+				WorldPartition->RemoveActor(ActorGuid);
+			}
 		}
 	}
 }
@@ -213,6 +305,9 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 	}
 
 	TUniquePtr<IStreamingGenerationContext> CurrentHLODStreamingGenerationContext = MakeUnique<FStreamingGenerationContextProxy>(StreamingGenerationContext);
+
+	TArray<UPackage*> PackagesToSave;
+	TArray<FWorldPartitionReference> ActorsToSaveReferences;
 
 	int32 HLODLevel = 0;
 	while (CurrentHLODStreamingGenerationContext)
@@ -445,7 +540,8 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 						{
 							if (CellHLODActor->GetPackage()->IsDirty())
 							{
-								PrivateUtils::SavePackage(CellHLODActor->GetPackage(), Params.SourceControlHelper);
+								PackagesToSave.Add(CellHLODActor->GetPackage());
+								ActorsToSaveReferences.Emplace(WorldPartition, CellHLODActor->GetActorGuid());
 							}
 						}
 					}
@@ -548,9 +644,18 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 		}
 	}
 
+	if (PackagesToSave.Num() > 0)
+	{
+		PrivateUtils::SavePackages(PackagesToSave, Params.SourceControlHelper);
+	}
+	ActorsToSaveReferences.Empty();
+
 	// Destroy all unreferenced HLOD actors
 	if (!Params.bReportOnly)
 	{
+		TArray<UPackage*> PackagesToDelete;
+		TArray<FWorldPartitionHandle> ActorHandlesToDelete;
+
 		for (const auto& HLODActorPair : HLODCreationContext.HLODActorDescs)
 		{
 			check(HLODActorPair.Value.IsValid());
@@ -572,13 +677,13 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 							{	
 								if (HLODResourcesPackage != HLODActor->GetPackage())
 								{
-									PrivateUtils::DeletePackage(HLODResourcesPackage, Params.SourceControlHelper);
+									PackagesToDelete.Add(HLODResourcesPackage);
 								}
 							}
 						}
 					}
-
-					PrivateUtils::DeletePackage(WorldPartition, HLODActorPair.Value, Params.SourceControlHelper);
+					
+					ActorHandlesToDelete.Add(HLODActorPair.Value);
 				}
 				else
 				{
@@ -591,6 +696,16 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 					HLODActor->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 				}
 			}
+		}
+
+		if (PackagesToDelete.Num())
+		{
+			PrivateUtils::DeletePackages(PackagesToDelete, Params.SourceControlHelper);
+		}
+
+		if (ActorHandlesToDelete.Num())
+		{
+			PrivateUtils::DeletePackages(WorldPartition, ActorHandlesToDelete, Params.SourceControlHelper);
 		}
 	}
 
