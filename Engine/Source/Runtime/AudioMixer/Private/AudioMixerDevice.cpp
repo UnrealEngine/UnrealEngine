@@ -461,7 +461,7 @@ namespace Audio
 
 	void FMixerDevice::SendSubmixesSendLevelTraceMessages()
 	{
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 		if (bChannelEnabled)
 		{
 			auto TraceSubmixToSubmixSendMessage = [this](const FMixerSubmixPtr& InSubmix)

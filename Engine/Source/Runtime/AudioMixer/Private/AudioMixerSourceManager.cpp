@@ -400,7 +400,7 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	void TraceAudioBusStartMessage(const uint32 InDeviceId, const uint32 InObjectId, const FString& InAudioBusName, const int32 InNumChannels)
 	{
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled)
 		{
 			UE_TRACE_LOG(Audio, AudioBusStart, AudioChannel)
@@ -414,7 +414,7 @@ namespace Audio
 
 	void TraceAudioBusIsAlivePingMessage(const uint32 InDeviceId, const uint32 InObjectId, const FString& InAudioBusName, const int32 InNumChannels)
 	{
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled)
 		{
 			UE_TRACE_LOG(Audio, AudioBusIsAlivePing, AudioChannel)
@@ -428,7 +428,7 @@ namespace Audio
 
 	void TraceAudioBusStopMessage(const uint32 InDeviceId, const uint32 InObjectId)
 	{
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled)
 		{
 			UE_TRACE_LOG(Audio, AudioBusStop, AudioChannel)
@@ -561,16 +561,17 @@ namespace Audio
 		constexpr float AttackTime  = 10.0f;
 		constexpr float ReleaseTime = 500.0f;
 
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+
 		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
 		{
 			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
 			{
 				AudioBus->StartEnvelopeFollower(AttackTime, ReleaseTime, MixerDevice->GetSampleRate());
 
-				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 				if (bChannelEnabled && AudioBus->bIsEnvelopeFollowing)
 				{
-					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioChannel)
+					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
 						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
 						<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
 						<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
@@ -586,16 +587,17 @@ namespace Audio
 	{
 		ensure(IsInAudioThread());
 
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+
 		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
 		{
 			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
 			{
 				AudioBus->StopEnvelopeFollower();
 
-				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 				if (bChannelEnabled && !AudioBus->bIsEnvelopeFollowing)
 				{
-					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioChannel)
+					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
 						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
 						<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
 						<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
@@ -2920,7 +2922,8 @@ namespace Audio
 		RenderThreadPhase = ESourceManagerRenderThreadPhase::UpdateBusses;
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		const bool bAudioChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		const bool bAudioMixerChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// Update the bus states post mixing. This flips the current/previous buffer indices.
@@ -2937,10 +2940,10 @@ namespace Audio
 			}
 			
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-			if (bChannelEnabled)
+			if (bAudioChannelEnabled)
 			{
 				const float* AudioBuffer = AudioBus->GetCurrentBusBuffer();
-				const int32 NumSamples   = AudioBus->NumChannels * AudioBus->NumFrames;
+				const int32 NumSamples = AudioBus->NumChannels * AudioBus->NumFrames;
 
 				const bool bIsAudioBufferSilent = IsAudioBufferSilent(AudioBuffer, NumSamples);
 
@@ -2950,25 +2953,28 @@ namespace Audio
 					<< AudioBusHasActivity.Timestamp(FPlatformTime::Cycles64())
 					<< AudioBusHasActivity.HasActivity(!bIsAudioBufferSilent);
 
+				if (BusIsAlivePingTimeSec >= BusIsAlivePingWaitTimeSec)
+				{
+					TraceAudioBusIsAlivePingMessage(MixerDevice->DeviceID, AudioBusKey.ObjectId, AudioBus->BusName, AudioBus->NumChannels);
+				}
+			}
+
+			if (bAudioMixerChannelEnabled)
+			{
 				if (AudioBus->bIsEnvelopeFollowing)
 				{
-					UE_TRACE_LOG(Audio, AudioBusEnvelopeValues, AudioChannel)
+					UE_TRACE_LOG(Audio, AudioBusEnvelopeValues, AudioMixerChannel)
 						<< AudioBusEnvelopeValues.DeviceId(MixerDevice->DeviceID)
 						<< AudioBusEnvelopeValues.AudioBusId(AudioBusKey.ObjectId)
 						<< AudioBusEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
 						<< AudioBusEnvelopeValues.EnvelopeValues(AudioBus->EnvelopeValues, AudioBus->GetNumChannels());
-				}
-
-				if (BusIsAlivePingTimeSec >= BusIsAlivePingWaitTimeSec)
-				{
-					TraceAudioBusIsAlivePingMessage(MixerDevice->DeviceID, AudioBusKey.ObjectId, AudioBus->BusName, AudioBus->NumChannels);
 				}
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		if (bChannelEnabled)
+		if (bAudioChannelEnabled)
 		{
 			if (BusIsAlivePingTimeSec >= BusIsAlivePingWaitTimeSec)
 			{

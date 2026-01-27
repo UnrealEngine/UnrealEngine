@@ -1883,8 +1883,8 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	void FMixerSource::SendSoundWaveStartTraceMessage() const
 	{
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-		if (bChannelEnabled && WaveInstance && WaveInstance->ActiveSound && WaveInstance->SoundClass)
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		if (bChannelEnabled && WaveInstance && WaveInstance->WaveData && WaveInstance->ActiveSound && WaveInstance->SoundClass)
 		{
 			const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
 			if (SoundWaveObjectPtr)
@@ -1892,7 +1892,7 @@ namespace Audio
 				const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
 				const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(*WaveInstance->ActiveSound);
 
-				UE_TRACE_LOG(Audio, SoundWaveStart, AudioMixerChannel)
+				UE_TRACE_LOG(Audio, SoundWaveStart, AudioChannel)
 					<< SoundWaveStart.DeviceId(AudioDevice->DeviceID)
 					<< SoundWaveStart.Timestamp(FPlatformTime::Cycles64())
 					<< SoundWaveStart.PlayOrder(WaveInstance->GetPlayOrder())
@@ -1907,10 +1907,10 @@ namespace Audio
 
 	void FMixerSource::SendSoundWaveStopTraceMessage() const
 	{
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled && MixerDevice && WaveInstance && WaveInstance->ActiveSound)
 		{
-			UE_TRACE_LOG(Audio, SoundWaveStop, AudioMixerChannel)
+			UE_TRACE_LOG(Audio, SoundWaveStop, AudioChannel)
 				<< SoundWaveStop.DeviceId(MixerDevice->DeviceID)
 				<< SoundWaveStop.Timestamp(FPlatformTime::Cycles64())
 				<< SoundWaveStop.PlayOrder(WaveInstance->GetPlayOrder())
@@ -1920,9 +1920,9 @@ namespace Audio
 
 	void FMixerSource::UpdateIsAlivePingTraceMessage() const
 	{
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 
-		if (bChannelEnabled && WaveInstance && WaveInstance->IsPlaying() && WaveInstance->ActiveSound && WaveInstance->SoundClass)
+		if (bChannelEnabled && WaveInstance && WaveInstance->IsPlaying() && WaveInstance->WaveData && WaveInstance->ActiveSound && WaveInstance->SoundClass)
 		{
 			// Occasionally send a ping to Audio Insights to confirm the sound is still playing.
 			// This is to ensure long duration sounds (such as ambiences) will still appear in snapshot files if their start action was before the snapshot start
@@ -1934,7 +1934,7 @@ namespace Audio
 					const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
 					const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(*WaveInstance->ActiveSound);
 
-					UE_TRACE_LOG(Audio, SoundWaveIsAlivePing, AudioMixerChannel)
+					UE_TRACE_LOG(Audio, SoundWaveIsAlivePing, AudioChannel)
 						<< SoundWaveIsAlivePing.DeviceId(AudioDevice->DeviceID)
 						<< SoundWaveIsAlivePing.Timestamp(FPlatformTime::Cycles64())
 						<< SoundWaveIsAlivePing.PlayOrder(WaveInstance->GetPlayOrder())

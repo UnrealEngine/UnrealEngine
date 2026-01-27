@@ -5036,7 +5036,7 @@ void FAudioDevice::UpdateAudioEngineSubsystems()
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSound) const
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 
 	if (bChannelEnabled)
 	{
@@ -5048,7 +5048,7 @@ void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSoun
 
 		const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(InActiveSound);
 
-		UE_TRACE_LOG(Audio, SoundStart, AudioMixerChannel)
+		UE_TRACE_LOG(Audio, SoundStart, AudioChannel)
 			<< SoundStart.DeviceId(InActiveSound.AudioDevice->DeviceID)
 			<< SoundStart.Timestamp(FPlatformTime::Cycles64())
 			<< SoundStart.PlayOrder(InActiveSound.PlayOrder)
@@ -5062,7 +5062,7 @@ void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSoun
 
 void FAudioDevice::SendSoundIsAlivePingTraceMessage(const FActiveSound& InActiveSound) const
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 
 	if (bChannelEnabled)
 	{
@@ -5075,7 +5075,7 @@ void FAudioDevice::SendSoundIsAlivePingTraceMessage(const FActiveSound& InActive
 		const FString SoundBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass());
 		const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(InActiveSound);
 
-		UE_TRACE_LOG(Audio, SoundIsAlivePing, AudioMixerChannel)
+		UE_TRACE_LOG(Audio, SoundIsAlivePing, AudioChannel)
 			<< SoundIsAlivePing.DeviceId(InActiveSound.AudioDevice->DeviceID)
 			<< SoundIsAlivePing.Timestamp(FPlatformTime::Cycles64())
 			<< SoundIsAlivePing.PlayOrder(InActiveSound.PlayOrder)
@@ -6036,13 +6036,13 @@ void FAudioDevice::RemoveActiveSound(FActiveSound* ActiveSound)
 	UAudioComponent::PlaybackCompleted(ComponentID, false);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 	if (bChannelEnabled)
 	{
 		const TObjectPtr<UObject> SoundObjectPtr = Audio::Trace::Util::GetSoundObjectPointer(*ActiveSound);
 		if (SoundObjectPtr)
 		{
-			UE_TRACE_LOG(Audio, SoundStop, AudioMixerChannel)
+			UE_TRACE_LOG(Audio, SoundStop, AudioChannel)
 				<< SoundStop.DeviceId(ActiveSound->AudioDevice->DeviceID)
 				<< SoundStop.Timestamp(FPlatformTime::Cycles64())
 				<< SoundStop.PlayOrder(ActiveSound->PlayOrder)

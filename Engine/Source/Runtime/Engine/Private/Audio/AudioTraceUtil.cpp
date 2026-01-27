@@ -102,7 +102,7 @@ namespace Audio::Trace
 	{
 		void SendActiveSoundEvent(const FActiveSound& InActiveSound, const FString& Event)
 		{
-			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 
 			if (bChannelEnabled && InActiveSound.AudioDevice)
 			{
@@ -124,11 +124,11 @@ namespace Audio::Trace
 
 		void SendEvent(const Audio::FDeviceId AudioDeviceID, const FString& Event, const uint32 AudioObjectID, const FString& AssetPath, const FString& ActorLabel, const FString& ActorIconName, const FString& SoundClassName)
 		{
-			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 
 			if (bChannelEnabled)
 			{
-				UE_TRACE_LOG(Audio, EventLog, AudioMixerChannel)
+				UE_TRACE_LOG(Audio, EventLog, AudioChannel)
 					<< EventLog.DeviceId(AudioDeviceID)
 					<< EventLog.Timestamp(FPlatformTime::Cycles64())
 					<< EventLog.PlayOrder(AudioObjectID)
