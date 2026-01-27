@@ -431,11 +431,12 @@ namespace VulkanRHI
 		uint32 AllocationIndex = 0;
 		uint16 AllocatorIndex = 0;
 		EVulkanAllocationMetaType MetaType = EVulkanAllocationMetaUnknown;
-		uint8 Type : 6;
+		uint8 Type : 5;
 		uint8 bHasOwnership : 1;
 		uint8 bTransient : 1;
+		uint8 bTempBlockAllocator : 1;
 
-		static_assert(EVulkanAllocationSize < 128, "Not enough bits to hold EVulkanAllocationType");
+		static_assert(EVulkanAllocationSize < 32, "Not enough bits to hold EVulkanAllocationType");
 		inline EVulkanAllocationType GetType() const
 		{
 			return (EVulkanAllocationType)Type;
@@ -958,6 +959,7 @@ namespace VulkanRHI
 
 			// Used by owners to suballocate
 			TArray<FVulkanSyncPointRef> SyncPoints;
+			std::atomic<uint32> References = 0;
 			std::atomic<uint32> CurrentOffset = 0;
 		};
 
@@ -971,14 +973,21 @@ namespace VulkanRHI
 		virtual ~FTempBlockAllocator();
 
 		uint8* Alloc(uint32 InSize, FVulkanContextCommon& Context, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset);
-		uint8* Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon& Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo = nullptr);
+		uint8* Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon* Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo = nullptr);
 		uint8* Alloc(uint32 InSize, FVulkanContextCommon& Context, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion);
+
+		uint8* Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon& Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo = nullptr)
+		{
+			return Alloc(InSize, InAlignment, &Context, OutAllocation, OutDescriptorAddressInfo);
+		}
+
+		void FreeReference(const FVulkanAllocation& InAllocation);
 
 		void UpdateBlocks();
 
 	protected:
 		FTempMemoryBlock* AllocBlock();
-		FInternalAlloc InternalAlloc(uint32 InSize, FVulkanContextCommon& Context);
+		FInternalAlloc InternalAlloc(uint32 InSize, FVulkanContextCommon* Context);
 
 		FVulkanDevice& Device;
 

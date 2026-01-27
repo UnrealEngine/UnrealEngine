@@ -3653,7 +3653,8 @@ namespace VulkanRHI
 
 	void FMemoryManager::AllocUniformBuffer(FVulkanAllocation& OutAllocation, uint32 Size)
 	{
-		if (!AllocateBufferPooled(OutAllocation, nullptr, Size, 0, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, EVulkanAllocationMetaUniformBuffer, __FILE__, __LINE__))
+		const int32 UBAlignment = FMath::Max<uint32>(Device.GetLimits().minUniformBufferOffsetAlignment, 16u);
+		if (!AllocateBufferPooled(OutAllocation, nullptr, Size, UBAlignment, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, EVulkanAllocationMetaUniformBuffer, __FILE__, __LINE__))
 		{
 			HandleOOM(false);
 			checkNoEntry();
@@ -3663,7 +3664,14 @@ namespace VulkanRHI
 	}
 	void FMemoryManager::FreeUniformBuffer(FVulkanAllocation& InAllocation)
 	{
-		if (InAllocation.HasAllocation())
+		if (InAllocation.bTempBlockAllocator)
+		{
+			Device.GetDeferredDeletionQueue().EnqueueFunc([InAllocation](FVulkanDevice& Device)
+			{
+				Device.GetTempBlockAllocator().FreeReference(InAllocation);
+			});
+		}
+		else if (InAllocation.HasAllocation())
 		{
 			DEC_MEMORY_STAT_BY(STAT_UniformBufferMemory, InAllocation.Size);
 
@@ -3765,7 +3773,7 @@ namespace VulkanRHI
 	}
 
 	FVulkanAllocation::FVulkanAllocation()
-		: bHasOwnership(0), bTransient(false)
+		: bHasOwnership(0), bTransient(false), bTempBlockAllocator(false)
 	{
 		SetType(EVulkanAllocationEmpty);
 	}
@@ -4784,7 +4792,7 @@ namespace VulkanRHI
 		return NewBlock;
 	}
 
-	FTempBlockAllocator::FInternalAlloc FTempBlockAllocator::InternalAlloc(uint32 InSize, FVulkanContextCommon& Context)
+	FTempBlockAllocator::FInternalAlloc FTempBlockAllocator::InternalAlloc(uint32 InSize, FVulkanContextCommon* Context)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(BlockAlignment < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
@@ -4793,11 +4801,16 @@ namespace VulkanRHI
 		{
 			FReadScopeLock ScopeLock(RWLock);
 
-			if (CurrentBlock->SyncPoints.Contains(Context.GetContextSyncPoint()))
+			if (!Context || CurrentBlock->SyncPoints.Contains(Context->GetContextSyncPoint()))
 			{
 				const uint32 AllocOffset = CurrentBlock->CurrentOffset.fetch_add(AlignedSize);
 				if (AllocOffset + InSize < BlockSize)
 				{
+					if (!Context)
+					{
+						CurrentBlock->References++;
+					}
+
 					return FInternalAlloc{ CurrentBlock, AllocOffset };
 				}
 			}
@@ -4811,7 +4824,14 @@ namespace VulkanRHI
 			uint32 AllocOffset = CurrentBlock->CurrentOffset.fetch_add(AlignedSize);
 			if (AllocOffset + InSize < BlockSize)
 			{
-				CurrentBlock->SyncPoints.AddUnique(Context.GetContextSyncPoint());
+				if (Context)
+				{
+					CurrentBlock->SyncPoints.AddUnique(Context->GetContextSyncPoint());
+				}
+				else
+				{
+					CurrentBlock->References++;
+				}
 				return FInternalAlloc{ CurrentBlock, AllocOffset };
 			}
 
@@ -4826,7 +4846,14 @@ namespace VulkanRHI
 				CurrentBlock = AllocBlock();
 			}
 
-			CurrentBlock->SyncPoints.AddUnique(Context.GetContextSyncPoint());
+			if (Context)
+			{
+				CurrentBlock->SyncPoints.AddUnique(Context->GetContextSyncPoint());
+			}
+			else
+			{
+				CurrentBlock->References++;
+			}
 
 			AllocOffset = CurrentBlock->CurrentOffset.fetch_add(AlignedSize);
 			checkSlow(AllocOffset == 0);
@@ -4837,7 +4864,7 @@ namespace VulkanRHI
 
 	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanContextCommon& Context, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset)
 	{
-		FInternalAlloc Alloc = InternalAlloc(InSize, Context);
+		FInternalAlloc Alloc = InternalAlloc(InSize, &Context);
 
 		ZeroVulkanStruct(OutBindingInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_INFO_EXT);
 		OutBindingInfo.address = Alloc.Block->BufferAddress;
@@ -4846,7 +4873,7 @@ namespace VulkanRHI
 		return Alloc.Block->MappedPointer + Alloc.Offset;
 	}
 
-	uint8* FTempBlockAllocator::Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon& Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo)
+	uint8* FTempBlockAllocator::Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon* Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
@@ -4857,6 +4884,7 @@ namespace VulkanRHI
 		OutAllocation.VulkanHandle = (uint64)Alloc.Block->Buffer;
 		OutAllocation.Size = InSize;
 		OutAllocation.Offset += Alloc.Offset;
+		OutAllocation.bTempBlockAllocator = (Context == nullptr);
 
 		if (OutDescriptorAddressInfo)
 		{
@@ -4874,11 +4902,40 @@ namespace VulkanRHI
 		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
 		checkSlow(OutStridedDeviceAddressRegion);
 
-		FInternalAlloc Alloc = InternalAlloc(InSize, Context);
+		FInternalAlloc Alloc = InternalAlloc(InSize, &Context);
 		OutStridedDeviceAddressRegion->deviceAddress = Alloc.Block->BufferAddress + Alloc.Offset;
 		OutStridedDeviceAddressRegion->size = InSize;
 		OutStridedDeviceAddressRegion->stride = OutStridedDeviceAddressRegion->size;
 		return Alloc.Block->MappedPointer + Alloc.Offset;
+	}
+
+	void FTempBlockAllocator::FreeReference(const FVulkanAllocation& InAllocation)
+	{
+		FReadScopeLock ScopeLock(RWLock);
+
+		if ((InAllocation.VulkanHandle == (uint64)CurrentBlock->Buffer) &&
+			(InAllocation.AllocatorIndex == CurrentBlock->Allocation.AllocatorIndex) &&
+			(InAllocation.AllocationIndex == CurrentBlock->Allocation.AllocationIndex))
+		{
+			CurrentBlock->References--;
+			return;
+		}
+
+		for (int32 Index = 0; Index < BusyBlocks.Num(); ++Index)
+		{
+			FTempMemoryBlock* Block = BusyBlocks[Index];
+			FVulkanAllocation& BlockAllocation = Block->Allocation;
+			if ((InAllocation.VulkanHandle == (uint64)Block->Buffer) &&
+				(InAllocation.AllocatorIndex == BlockAllocation.AllocatorIndex) &&
+				(InAllocation.AllocationIndex == BlockAllocation.AllocationIndex))
+			{
+				check(Block->References > 0);
+				Block->References--;
+				return;
+			}
+		}
+
+		checkf(false, TEXT("Freed allocation's block was not found in the temp allocator!"));
 	}
 
 	void FTempBlockAllocator::UpdateBlocks()
@@ -4889,13 +4946,17 @@ namespace VulkanRHI
 		{
 			FTempMemoryBlock* Block = BusyBlocks[Index];
 
-			bool BlockReady = true;
-			for (FVulkanSyncPointRef& SyncPoint : Block->SyncPoints)
+			bool BlockReady = (Block->References == 0);
+
+			if (BlockReady)
 			{
-				if (!SyncPoint->IsComplete())
+				for (FVulkanSyncPointRef& SyncPoint : Block->SyncPoints)
 				{
-					BlockReady = false;
-					break;
+					if (!SyncPoint->IsComplete())
+					{
+						BlockReady = false;
+						break;
+					}
 				}
 			}
 

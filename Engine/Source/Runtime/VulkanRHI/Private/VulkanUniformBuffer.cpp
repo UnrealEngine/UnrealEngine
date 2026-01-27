@@ -27,56 +27,32 @@ static FAutoConsoleVariableRef CVarVulkanAllowUniformUpload(
 	Uniform buffer RHI object
 -----------------------------------------------------------------------------*/
 
-static void UpdateUniformBufferConstants(FVulkanDevice& Device, void* DestinationData, const void* SourceData, const FRHIUniformBufferLayout* Layout)
+
+void FVulkanUniformBuffer::AllocateMemory(const void* InitialData)
 {
-	UE::RHICore::UpdateUniformBufferConstants(DestinationData, SourceData, *Layout, Device.SupportsBindless());
-}
+	const int32 DataSize = GetLayout().ConstantBufferSize;
 
-static bool UseTemporaryBuffer(EUniformBufferUsage Usage)
-{
-	// Add a cvar to control this behavior?
-	return (Usage == UniformBuffer_SingleDraw || Usage == UniformBuffer_SingleFrame);
-}
+	// Free any previous allocations
+	Device.GetMemoryManager().FreeUniformBuffer(Allocation);
 
-static void UpdateUniformBufferHelper(FVulkanCommandListContext& Context, FVulkanUniformBuffer& VulkanUniformBuffer, const void* Data, bool bUpdateConstants = true)
-{
-	FVulkanCommandBuffer* CmdBuffer = Context.GetActiveCmdBuffer();
-
-	FVulkanDevice& Device = Context.Device;
-	const int32 DataSize = VulkanUniformBuffer.GetLayout().ConstantBufferSize;
-	const int32 DataAlignment = FMath::Max<uint32>(Device.GetLimits().minUniformBufferOffsetAlignment, 16u);
-
-	VulkanRHI::FVulkanAllocation TempAllocation;
-	void* DestinationData = Device.GetTempBlockAllocator().Alloc(DataSize, DataAlignment, Context, TempAllocation);
-
-	if (bUpdateConstants)
+	void* DestinationData = nullptr;
+	if (Usage == UniformBuffer_SingleDraw || Usage == UniformBuffer_SingleFrame)
 	{
-		// Update constants as the data is copied
-		UpdateUniformBufferConstants(Device, DestinationData, Data, VulkanUniformBuffer.GetLayoutPtr());
+		const int32 UBAlignment = FMath::Max<uint32>(Device.GetLimits().minUniformBufferOffsetAlignment, 16u);
+		DestinationData = Device.GetTempBlockAllocator().Alloc(DataSize, UBAlignment, nullptr, Allocation);
 	}
 	else
 	{
-		// Don't touch constant, copy the data as-is
-		FMemory::Memcpy(DestinationData, Data, DataSize);
+		Device.GetMemoryManager().AllocUniformBuffer(Allocation, DataSize);
+		DestinationData = Allocation.GetMappedPointer(&Device);
 	}
 
-	if (UseTemporaryBuffer(VulkanUniformBuffer.Usage))
+	if (DestinationData && InitialData)
 	{
-		VulkanUniformBuffer.UpdateAllocation(TempAllocation);
+		UE::RHICore::UpdateUniformBufferConstants(DestinationData, InitialData, GetLayout(), Device.SupportsBindless());
+		Allocation.FlushMappedMemory(&Device);
 	}
-	else
-	{
-		check(CmdBuffer->IsOutsideRenderPass());
-
-		VkBufferCopy Region;
-		Region.size = DataSize;
-		Region.srcOffset = TempAllocation.Offset;
-		Region.dstOffset = VulkanUniformBuffer.GetOffset();
-		VkBuffer UBBuffer = VulkanUniformBuffer.GetBufferHandle();
-
-		VulkanRHI::vkCmdCopyBuffer(CmdBuffer->GetHandle(), TempAllocation.GetBufferHandle(), UBBuffer, 1, &Region);
-	}
-};
+}
 
 void FVulkanUniformBuffer::SetupUniformBufferView()
 {
@@ -93,8 +69,8 @@ void FVulkanUniformBuffer::SetupUniformBufferView()
 
 FVulkanUniformBuffer::FVulkanUniformBuffer(FVulkanDevice& InDevice, const FRHIUniformBufferLayout* InLayout, const void* Contents, EUniformBufferUsage InUsage, EUniformBufferValidation Validation)
 	: FRHIUniformBuffer(InLayout)
-	, Device(&InDevice)
 	, Usage(InUsage)
+	, Device(InDevice)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanUniformBufferCreateTime);
@@ -137,53 +113,8 @@ FVulkanUniformBuffer::FVulkanUniformBuffer(FVulkanDevice& InDevice, const FRHIUn
 
 	if (InLayout->ConstantBufferSize > 0)
 	{
-		const bool bInRenderingThread = IsInRenderingThread();
-		const bool bInRHIThread = IsInRHIThread();
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (UseTemporaryBuffer(InUsage) && (bInRenderingThread || bInRHIThread)
-			// :todo-jn:  Temporary check until we have a command list arg passed in to avoid a race where the RenderThread
-			// would pick up other tasks (because of task retraction) and execute them as if on the RenderThread.
-			&& !UE::Tasks::Private::IsThreadRetractingTask())
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		{
-			if (Contents)
-			{
-				FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-				int32 DataSize = InLayout->ConstantBufferSize;
-
-				// make sure we allocate from RingBuffer on RHIT
-				const bool bCanAllocOnThisThread = RHICmdList.Bypass() || (!IsRunningRHIInSeparateThread() && bInRenderingThread) || bInRHIThread;
-				if (bCanAllocOnThisThread)
-				{
-					UpdateUniformBufferHelper(Device->GetImmediateContext(), *this, Contents);
-				}
-				else
-				{
-					void* CmdListConstantBufferData = RHICmdList.Alloc(DataSize, 16);
-					UpdateUniformBufferConstants(*Device, CmdListConstantBufferData, Contents, InLayout);
-
-					RHICmdList.EnqueueLambda([UniformBuffer=this, DataSize, CmdListConstantBufferData](FRHICommandList& ExecutingCmdList)
-					{
-						UpdateUniformBufferHelper(FVulkanCommandListContext::Get(ExecutingCmdList), *UniformBuffer, CmdListConstantBufferData, false);
-					});
-
-					RHICmdList.RHIThreadFence(true);
-				}
-			}
-		}
-		else
-		{
-			VulkanRHI::FMemoryManager& ResourceMgr = Device->GetMemoryManager();
-			// Set it directly as there is no previous one
-			ResourceMgr.AllocUniformBuffer(Allocation, InLayout->ConstantBufferSize);
-			if (Contents)
-			{
-				UpdateUniformBufferConstants(*Device, Allocation.GetMappedPointer(Device), Contents, InLayout);
-				Allocation.FlushMappedMemory(Device);
-			}
-			UpdateBindlessHandle();
-		}
+		AllocateMemory(Contents);
+		BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::BufferSRV, GetDeviceAddress(), GetSize());
 	}
 }
 
@@ -191,10 +122,10 @@ FVulkanUniformBuffer::~FVulkanUniformBuffer()
 {
 	if (BindlessHandle.IsValid())
 	{
-		Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
+		Device.GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
 	}
 
-	Device->GetMemoryManager().FreeUniformBuffer(Allocation);
+	Device.GetMemoryManager().FreeUniformBuffer(Allocation);
 }
 
 void FVulkanUniformBuffer::UpdateResourceTable(const FRHIUniformBufferLayout& InLayout, const void* Contents, int32 NumResources)
@@ -208,32 +139,21 @@ void FVulkanUniformBuffer::UpdateResourceTable(const FRHIUniformBufferLayout& In
 	}
 }
 
-void FVulkanUniformBuffer::UpdateResourceTable(FRHIResource** Resources, int32 ResourceNum)
+void FVulkanUniformBuffer::UpdateResourceTable(TArrayView<FRHIResource*> Resources)
 {
-	check(ResourceTable.Num() == ResourceNum);
-
-	for (int32 ResourceIndex = 0; ResourceIndex < ResourceNum; ++ResourceIndex)
+	check(Resources.Num() <= ResourceTable.Num());
+	for (int32 ResourceIndex = 0; ResourceIndex < Resources.Num(); ++ResourceIndex)
 	{
 		ResourceTable[ResourceIndex] = Resources[ResourceIndex];
 	}
 }
 
-void FVulkanUniformBuffer::UpdateBindlessHandle()
+void FVulkanUniformBuffer::UpdateBindlessHandle(const FVulkanContextArray& Contexts)
 {
-	if (Device->GetBindlessDescriptorManager()->IsSupported())
+	if (BindlessHandle.IsValid() && Device.GetBindlessDescriptorManager()->IsSupported())
 	{
-		const VkDeviceAddress CurrentAddress = GetDeviceAddress();
-		if (!BindlessHandle.IsValid() || (CachedDeviceAddress == 0) || (CurrentAddress != CachedDeviceAddress))
-		{
-			if (BindlessHandle.IsValid())
-			{
-				Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
-			}
-
-			BindlessHandle = Device->GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::BufferSRV, CurrentAddress, GetSize());
-
-			CachedDeviceAddress = CurrentAddress;
-		}
+		const VkDeviceAddress BufferAddress = GetDeviceAddress();
+		Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, BufferAddress, GetSize(), false);
 	}
 }
 
@@ -244,7 +164,7 @@ VkDeviceAddress FVulkanUniformBuffer::GetDeviceAddress() const
 		.pNext = nullptr,
 		.buffer = GetBufferHandle()
 	};
-	VkDeviceAddress BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device->GetHandle(), &BufferInfo);
+	VkDeviceAddress BufferAddress = VulkanRHI::vkGetBufferDeviceAddressKHR(Device.GetHandle(), &BufferInfo);
 	BufferAddress += GetOffset();
 	return BufferAddress;
 }
@@ -263,86 +183,52 @@ void FVulkanDynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, 
 	SCOPE_CYCLE_COUNTER(STAT_VulkanUpdateUniformBuffers);
 
 	const FRHIUniformBufferLayout& Layout = UniformBuffer->GetLayout();
-
 	const int32 ConstantBufferSize = Layout.ConstantBufferSize;
-	const int32 NumResources = Layout.Resources.Num();
+	const bool bBypass = RHICmdList.Bypass();
 
-	VulkanRHI::FVulkanAllocation NewUBAlloc;
-	bool bUseUpload = GVulkanAllowUniformUpload && !RHICmdList.IsInsideRenderPass(); //inside renderpasses, a rename is enforced.
-	const bool bUseTempBuffer = UseTemporaryBuffer(UniformBuffer->Usage);
+	TArrayView<FRHIResource*> CmdListResources;
+	if (const int32 NumResources = Layout.Resources.Num())
+	{
+		CmdListResources = bBypass
+			? TArrayView<FRHIResource*>((FRHIResource**)FMemory_Alloca(sizeof(FRHIResource*) * NumResources), NumResources)
+			: RHICmdList.AllocArrayUninitialized<FRHIResource*>(NumResources);
 
-	if (!bUseUpload && !bUseTempBuffer)
+		for (int32 Index = 0; Index < NumResources; Index++)
+		{
+			const FRHIUniformBufferResource& Parameter = Layout.Resources[Index];
+			CmdListResources[Index] = GetShaderParameterResourceRHI(Contents, Parameter.MemberOffset, Parameter.MemberType);
+		}
+	}
+
+	if (!bBypass)
+	{
+		for (FRHIResource* Resource : CmdListResources)
+		{
+			Resource->AddRef();
+		}
+	}
+
+	const void* const TempContents = (bBypass || ConstantBufferSize == 0)
+		? Contents
+		: RHICmdList.AllocCopy(Contents, ConstantBufferSize, 16);
+
+	RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("RHIUpdateUniformBuffer"),
+		[UniformBuffer, TempContents, ConstantBufferSize, bBypass, CmdListResources = MoveTemp(CmdListResources)](const FVulkanContextArray& Contexts)
 	{
 		if (ConstantBufferSize > 0)
 		{
-			SCOPE_CYCLE_COUNTER(STAT_VulkanUpdateUniformBuffersRename);
-			Device->GetMemoryManager().AllocUniformBuffer(NewUBAlloc, ConstantBufferSize);
-			if (Contents)
+			UniformBuffer->AllocateMemory(TempContents);
+			UniformBuffer->UpdateBindlessHandle(Contexts);
+		}
+
+		UniformBuffer->UpdateResourceTable(CmdListResources);
+		if (!bBypass)
+		{
+			for (FRHIResource* Resource : CmdListResources)
 			{
-				UpdateUniformBufferConstants(*Device, NewUBAlloc.GetMappedPointer(Device), Contents, &Layout);
-				NewUBAlloc.FlushMappedMemory(Device);
+				Resource->Release();
 			}
 		}
-	}
-
-	const bool bRHIBypass = RHICmdList.Bypass();
-	if (bRHIBypass)
-	{
-		if (ConstantBufferSize > 0)
-		{
-			if (bUseUpload || bUseTempBuffer)
-			{			
-				FVulkanCommandListContext& Context = Device->GetImmediateContext();
-				UpdateUniformBufferHelper(Context, *UniformBuffer, Contents);
-			}
-			else
-			{
-				UniformBuffer->UpdateAllocation(NewUBAlloc);
-				Device->GetMemoryManager().FreeUniformBuffer(NewUBAlloc);
-			}
-		}
-
-		UniformBuffer->UpdateResourceTable(Layout, Contents, NumResources);
-	}
-	else
-	{
-		FRHIResource** CmdListResources = nullptr;
-		if (NumResources > 0)
-		{
-			CmdListResources = (FRHIResource**)RHICmdList.Alloc(sizeof(FRHIResource*) * NumResources, alignof(FRHIResource*));
-
-			for (int32 Index = 0; Index < NumResources; ++Index)
-			{
-				CmdListResources[Index] = GetShaderParameterResourceRHI(Contents, Layout.Resources[Index].MemberOffset, Layout.Resources[Index].MemberType);
-			}
-		}
-
-		if (bUseUpload || bUseTempBuffer)
-		{
-			void* CmdListConstantBufferData = RHICmdList.Alloc(ConstantBufferSize, 16);
-			FMemory::Memcpy(CmdListConstantBufferData, Contents, ConstantBufferSize);
-
-			RHICmdList.EnqueueLambda([UniformBuffer, CmdListResources, NumResources, ConstantBufferSize, CmdListConstantBufferData](FRHICommandListBase& ExecutingCmdList)
-			{
-				UpdateUniformBufferHelper(FVulkanCommandListContext::Get(ExecutingCmdList), *UniformBuffer, CmdListConstantBufferData);
-				UniformBuffer->UpdateResourceTable(CmdListResources, NumResources);
-			});
-		}
-		else
-		{
-			NewUBAlloc.Disown(); //this releases ownership while its put into the lambda
-			RHICmdList.EnqueueLambda([UniformBuffer, NewUBAlloc, CmdListResources, NumResources](FRHICommandListBase& CmdList)
-			{
-				VulkanRHI::FVulkanAllocation Alloc;
-				Alloc.Reference(NewUBAlloc);
-				Alloc.Own(); //this takes ownership of the allocation
-				UniformBuffer->UpdateAllocation(Alloc);
-				UniformBuffer->Device->GetMemoryManager().FreeUniformBuffer(Alloc);
-				UniformBuffer->UpdateResourceTable(CmdListResources, NumResources);
-			});
-		}
-		
-		RHICmdList.RHIThreadFence(true);
-	}
+	});
 }
 

@@ -972,7 +972,7 @@ public:
 	const TArray<TRefCountPtr<FRHIResource>>& GetResourceTable() const { return ResourceTable; }
 
 	void UpdateResourceTable(const FRHIUniformBufferLayout& InLayout, const void* Contents, int32 ResourceNum);
-	void UpdateResourceTable(FRHIResource** Resources, int32 ResourceNum);
+	void UpdateResourceTable(TArrayView<FRHIResource*> Resources);
 
 	VkBuffer GetBufferHandle() const
 	{
@@ -989,12 +989,6 @@ public:
 		return Allocation;
 	}
 
-	void UpdateAllocation(VulkanRHI::FVulkanAllocation& NewAlloc)
-	{
-		NewAlloc.Swap(Allocation);
-		UpdateBindlessHandle();
-	}
-
 	bool IsUniformView() const
 	{
 		return UniformViewSRV != nullptr;
@@ -1002,23 +996,24 @@ public:
 
 	FRHIDescriptorHandle GetBindlessHandle() const override
 	{
-		checkfSlow(!BindlessHandle.IsValid() || (CachedDeviceAddress == GetDeviceAddress()), TEXT("Uniform Buffer bindless handle is out of date!"));
 		return BindlessHandle;
 	}
 	
-	void UpdateBindlessHandle();
+	void UpdateBindlessHandle(const FVulkanContextArray& Contexts);
 	VkDeviceAddress GetDeviceAddress() const;
 
 	void SetupUniformBufferView();
 
+	void AllocateMemory(const void* InitialData);
+
 public:
-	FVulkanDevice* Device;
 	const EUniformBufferUsage Usage;
 
 protected:
+
+	FVulkanDevice& Device;
 	VulkanRHI::FVulkanAllocation Allocation;
 	FRHIDescriptorHandle BindlessHandle;
-	VkDeviceAddress CachedDeviceAddress = 0;
 	FRHIShaderResourceView* UniformViewSRV = nullptr;
 };
 
