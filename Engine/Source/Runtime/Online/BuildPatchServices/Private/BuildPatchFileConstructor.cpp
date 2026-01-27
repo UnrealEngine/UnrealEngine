@@ -33,6 +33,7 @@
 
 #if PLATFORM_MAC
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 using namespace BuildPatchServices;
