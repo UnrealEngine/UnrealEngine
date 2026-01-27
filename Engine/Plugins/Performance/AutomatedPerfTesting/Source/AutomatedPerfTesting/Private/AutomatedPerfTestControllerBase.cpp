@@ -163,12 +163,6 @@ bool UAutomatedPerfTestControllerBase::TryStopInsightsTrace()
 	return false;
 }
 
-bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler()
-{
-	const FString DestinationFolder = ArtifactOutputPath.IsEmpty() ? FString() : FPaths::Combine(ArtifactOutputPath, "CSV");
-	return TryStartCSVProfiler(GetCSVFilename(), DestinationFolder);
-}
-
 void UAutomatedPerfTestControllerBase::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
 {
 	OutMetadata.Emplace(TEXT("TestID"), TestID);
@@ -196,10 +190,25 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, 
 			CsvProfiler->SetMetadata(*MetadataPair.Key, *MetadataPair.Value);
 		}
 
+		// Select the destination folder for csv files. 
+		FString CSVDestinationFolder;
+		if (!DestinationFolder.IsEmpty())
+		{
+			CSVDestinationFolder = DestinationFolder;
+		}
+		else if (!ArtifactOutputPath.IsEmpty())
+		{
+			CSVDestinationFolder = FPaths::Combine(ArtifactOutputPath, "CSV");
+		}
+		else
+		{
+			CSVDestinationFolder = "";
+		}
+
 		UE_LOG(LogGauntlet, Log, TEXT("CSV Profiler Destination Filename: %s, Destination Folder: %s"), 
-				*CSVFileName, DestinationFolder.IsEmpty()? TEXT("<Default>") : *DestinationFolder);
+				*CSVFileName, CSVDestinationFolder.IsEmpty()? TEXT("<Default>") : *CSVDestinationFolder);
 		
-		CsvProfiler->BeginCapture(Frames, DestinationFolder, CSVFileName);
+		CsvProfiler->BeginCapture(Frames, CSVDestinationFolder, CSVFileName);
 		CsvProfiler->SetDeviceProfileName(GetDeviceProfile());
 
 		// BeginCapture queues a capture to start on a frame boundary. It isn't possible to verify the capture
@@ -526,11 +535,6 @@ void UAutomatedPerfTestControllerBase::MarkProfilingEnd()
 }
 
 FString UAutomatedPerfTestControllerBase::GetInsightsFilename()
-{
-	return GetTestID();
-}
-
-FString UAutomatedPerfTestControllerBase::GetCSVFilename()
 {
 	return GetTestID();
 }

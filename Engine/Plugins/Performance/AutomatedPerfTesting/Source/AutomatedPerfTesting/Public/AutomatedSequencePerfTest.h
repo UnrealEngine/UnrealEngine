@@ -111,7 +111,6 @@ public:
 protected:
 	UE_API virtual void OnInit() override;
 	UE_API virtual void UnbindAllDelegates() override;
-	UE_API virtual FString GetCSVFilename() override;
 
 private:
 	const UAutomatedSequencePerfTestProjectSettings* Settings;

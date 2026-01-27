@@ -165,7 +165,18 @@ void UAutomatedSequencePerfTest::RunTest()
 
 		if (RequestsCSVProfiler())
 		{
-			TryStartCSVProfiler();
+			FString CSVFilename;
+			if (CurrentMapSequenceCombo.IsSet() && !CurrentMapSequenceCombo->ComboName.ToString().IsEmpty())
+			{
+				CSVFilename = GetTestID() + "_" + CurrentMapSequenceCombo->ComboName.ToString();
+			}
+			else
+			{
+				CSVFilename = GetTestID();
+				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Current Map Sequence Combo Name not set"));
+			}
+
+			TryStartCSVProfiler(CSVFilename);
 		}
 
 		// trigger a camera cut manually in order to start the region for the first camera cut
@@ -359,15 +370,4 @@ void UAutomatedSequencePerfTest::UnbindAllDelegates()
 	{
 		World->GetTimerManager().ClearAllTimersForObject(this);
 	}
-}
-
-FString UAutomatedSequencePerfTest::GetCSVFilename()
-{
-	if (!CurrentMapSequenceCombo.IsSet() || CurrentMapSequenceCombo->ComboName.ToString().IsEmpty())
-	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Current Map Sequence Combo Name not set"));
-		return Super::GetCSVFilename();
-	}
-
-	return GetTestID() + "_" + CurrentMapSequenceCombo->ComboName.ToString();
 }

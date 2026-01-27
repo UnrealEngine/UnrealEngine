@@ -209,11 +209,6 @@ FString UAutomatedMaterialPerfTest::GetCurrentMaterialRegionName() const
 	return GetCurrentMaterial()->GetName();
 }
 
-FString UAutomatedMaterialPerfTest::GetCurrentMaterialRegionFullName()
-{
-	return GetTestID() + "_" + GetCurrentMaterialRegionName();
-}
-
 void UAutomatedMaterialPerfTest::MarkMaterialStart()
 {
 	// safety check on the current material
@@ -226,7 +221,8 @@ void UAutomatedMaterialPerfTest::MarkMaterialStart()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			TryStartCSVProfiler(GetCurrentMaterialRegionFullName());
+			FString CSVFilename = GetTestID() + "_" + GetCurrentMaterialRegionName();
+			TryStartCSVProfiler(CSVFilename);
 		}
 #endif
 	}

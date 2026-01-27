@@ -101,16 +101,6 @@ FString UAutomatedStaticCameraPerfTestBase::GetPerfTestTypeID() const
 	return TEXT("StaticCamera");
 }
 
-FString UAutomatedStaticCameraPerfTestBase::GetCSVFilename()
-{
-	if (GetCurrentMap() != CurrentMapPath.GetAssetName())
-	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Current Map is not the expected path. Current: %s, Expected: %s"), *GetCurrentMap(), *CurrentMapPath.GetAssetName());
-	}
-	
-	return GetTestID() + "_" + GetCurrentMap();
-}
-
 void UAutomatedStaticCameraPerfTestBase::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
 {
 	Super::GatherTestMetadata(OutMetadata);
@@ -217,11 +207,6 @@ FString UAutomatedStaticCameraPerfTestBase::GetCurrentCameraRegionName() const
 	return GetCurrentCamera()->GetActorNameOrLabel();
 }
 
-FString UAutomatedStaticCameraPerfTestBase::GetCurrentCameraRegionFullName()
-{
-	return GetTestID() + "_" + GetCurrentCameraRegionName();
-}
-
 void UAutomatedStaticCameraPerfTestBase::MarkCameraStart()
 {
 	// safety check on the current material
@@ -234,7 +219,8 @@ void UAutomatedStaticCameraPerfTestBase::MarkCameraStart()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			TryStartCSVProfiler(GetCurrentCameraRegionFullName());
+			FString CSVFilename = GetTestID() + "_" + GetCurrentCameraRegionName();
+			TryStartCSVProfiler(CSVFilename);
 		}
 #endif
 	}

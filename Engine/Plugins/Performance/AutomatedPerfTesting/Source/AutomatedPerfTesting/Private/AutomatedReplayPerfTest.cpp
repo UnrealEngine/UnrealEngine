@@ -211,7 +211,7 @@ void UAutomatedReplayPerfTest::OnReplayStarted(UWorld* World)
 
 	if (RequestsCSVProfiler())
 	{
-		TryStartCSVProfiler();
+		TryStartCSVProfiler(GetTestID());
 	}
 }
 

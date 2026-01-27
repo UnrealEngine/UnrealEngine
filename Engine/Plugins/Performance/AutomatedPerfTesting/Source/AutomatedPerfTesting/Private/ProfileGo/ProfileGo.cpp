@@ -1286,7 +1286,7 @@ void UProfileGo::RegisterInternalCommandDelegates()
 
 			if (UAutomatedPerfTestControllerBase* const Controller = ProfileGoSubsystem->GetTestController())
 			{
-				FileName = Controller ? Controller->GetCSVFilename() + FileName : FileName;
+				FileName = Controller ? Controller->GetTestID() + FileName : FileName;
 				Controller->TryStartCSVProfiler(FileName, DestinationFolder, CaptureFrames);
 			}
 			else

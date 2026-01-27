@@ -102,7 +102,6 @@ public:
 	
 	UE_API ACameraActor* GetCurrentCamera() const;
 	UE_API FString GetCurrentCameraRegionName() const;
-	UE_API FString GetCurrentCameraRegionFullName();
 
 	UE_API void MarkCameraStart();
 	UE_API void MarkCameraEnd();
@@ -111,8 +110,6 @@ protected:
 	UE_API virtual void OnInit() override;
 	UE_API virtual void UnbindAllDelegates() override;
 	UE_API virtual void TriggerExitAfterDelay() override;
-
-	UE_API virtual FString GetCSVFilename() override;
 
 private:
 	UPROPERTY()

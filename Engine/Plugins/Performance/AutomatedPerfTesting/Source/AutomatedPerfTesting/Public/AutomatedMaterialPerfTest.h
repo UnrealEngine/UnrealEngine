@@ -126,7 +126,6 @@ public:
 
 	UE_API UMaterialInterface* GetCurrentMaterial() const;
 	UE_API FString GetCurrentMaterialRegionName() const;
-	UE_API FString GetCurrentMaterialRegionFullName();
 
 	UE_API void MarkMaterialStart();
 	UE_API void MarkMaterialEnd();

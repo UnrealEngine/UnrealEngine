@@ -107,7 +107,6 @@ public:
 	UE_API bool TryStartInsightsTrace();
 	UE_API bool TryStopInsightsTrace();
 
-	UE_API bool TryStartCSVProfiler();
 	UE_API bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1);
 	UE_API bool TryStopCSVProfiler();
 	
@@ -130,7 +129,6 @@ public:
 	UE_API virtual void Exit();
 
 	UE_API virtual FString GetInsightsFilename();
-	UE_API virtual FString GetCSVFilename();
 
 	UE_API AGameModeBase* GetGameMode() const;
 
