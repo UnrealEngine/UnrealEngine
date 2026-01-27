@@ -1256,6 +1256,23 @@ FTransformGizmoInteraction::FTransformGizmoInteraction()
 	IndirectModifyZ = FInputChord(EModifierKey::Control, EKeys::RightMouseButton);
 }
 
+bool FTransformGizmoInteraction::IsCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem) const
+{
+	return (AdditionalCoordinateSystems & (1 << InCoordinateSystem)) != 0;
+}
+
+void FTransformGizmoInteraction::SetCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem, const bool bInIsEnabled)
+{
+	if (bInIsEnabled)
+	{
+		AdditionalCoordinateSystems |= (1 << InCoordinateSystem);
+	}
+	else
+	{
+		AdditionalCoordinateSystems &= ~(1 << InCoordinateSystem);
+	}
+}
+
 void UEditorTRSGizmo::Setup()
 {
 	if (IsValid(GizmoElementRoot))

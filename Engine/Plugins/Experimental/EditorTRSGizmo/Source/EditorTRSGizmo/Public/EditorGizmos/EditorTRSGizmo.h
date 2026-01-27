@@ -270,6 +270,10 @@ struct FTransformGizmoInteraction
 	UPROPERTY()
 	bool bPersistHandleSelection = true;
 
+	/** Stores additional coordinate systems enabled for this gizmo. By default, all are available. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (Bitmask, BitmaskEnum = "/Script/EditorFramework.ECoordSystem"))
+	int32 AdditionalCoordinateSystems = INDEX_NONE;
+
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ShowOnlyInnerProperties, DisplayPriority = 10))
 	FGizmoElementTranslateInteraction TranslateInteraction;
 
@@ -278,6 +282,12 @@ struct FTransformGizmoInteraction
 
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ShowOnlyInnerProperties, DisplayPriority = 12))
 	FGizmoElementScaleInteraction ScaleInteraction;
+
+	/** Returns true if the given coordinate system is enabled for this gizmo. */
+	UE_API bool IsCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem) const;
+
+	/** Sets wether the given coordinate system is enabled for this gizmo. */
+	UE_API void SetCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem, const bool bInIsEnabled);
 };
 
 /**

@@ -7,6 +7,7 @@
 #include "DetailWidgetRow.h"
 #include "EditorTRSCustomizationUtils.h"
 #include "EditorTRSSettings.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailGroup.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
@@ -14,10 +15,14 @@
 #include "PropertyPath.h"
 #include "Settings/EditorProjectSettings.h"
 #include "Settings/EditorStyleSettings.h"
+#include "Styling/CoreStyle.h"
 #include "TransformGizmoEditorSettings.h"
+#include "UnrealWidgetFwd.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/SCoordinateSystemMask.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "TransformGizmoEditorSettingsCustomization"
@@ -389,6 +394,70 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 		const TSharedPtr<IPropertyHandle> GizmoParametersPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, GizmosParameters));
 
 		TSharedPtr<IPropertyHandle> InteractionPropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorTRSSettings }, GET_MEMBER_NAME_CHECKED(UEditorTRSSettings, Interaction));
+
+		// Additional Coordinate Systems
+		{
+			const TSharedPtr<IPropertyHandle> EnableExplicitPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bEnableExplicit));
+			const TSharedPtr<IPropertyHandle> AdditionalCoordinateSystemsPropertyHandle = InteractionPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoInteraction, AdditionalCoordinateSystems));
+
+			const FText AdditionalCoordinateSystemsDisplayName = LOCTEXT("AdditionalCoordinateSystemsDisplayName", "Additional Coordinate Systems");
+			GizmoInteractionCategory
+			.AddCustomRow(AdditionalCoordinateSystemsDisplayName)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(AdditionalCoordinateSystemsDisplayName)
+				.ToolTipText(LOCTEXT("AdditionalCoordinateSystems_Tooltip", "Select which additional coordinate systems are available for the transform gizmo. World and Local are always enabled."))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				// @todo: remove use of GizmoParameters after EditorTRS -> EditorITF
+				SNew(SCoordinateSystemBitmask)
+				.ValuesToHide({
+					ECoordSystem::COORD_World, 
+					ECoordSystem::COORD_Local
+				})
+				.Value_Lambda([EnableExplicitPropertyHandle]() -> TOptional<int32>
+				{
+					int32 AdditionalCoordinateSystems = INDEX_NONE; // All enabled (all bits on)
+					if (!EnableExplicitPropertyHandle.IsValid())
+					{
+						return TOptional<int32>();
+					}
+
+					bool bIsExplicitEnabled = false;
+					if (EnableExplicitPropertyHandle->GetValue(bIsExplicitEnabled) == FPropertyAccess::Success)
+					{
+						if (bIsExplicitEnabled)
+						{
+							AdditionalCoordinateSystems |= (1 << COORD_Explicit);
+						}
+						else
+						{
+							AdditionalCoordinateSystems &= ~(1 << COORD_Explicit);
+						}
+
+						return AdditionalCoordinateSystems;
+					}
+
+					return TOptional<int32>();
+				})
+				.OnSetValue_Lambda([AdditionalCoordinateSystemsPropertyHandle, EnableExplicitPropertyHandle](int32 InNewValue)
+				{
+					if (AdditionalCoordinateSystemsPropertyHandle.IsValid())
+					{
+						AdditionalCoordinateSystemsPropertyHandle->SetValue(InNewValue);
+						
+						bool bIsExplicitEnabled = (InNewValue & (1 << COORD_Explicit)) != 0;
+						if (EnableExplicitPropertyHandle.IsValid())
+						{
+							EnableExplicitPropertyHandle->SetValue(bIsExplicitEnabled);	
+						}
+					}
+				})
+			];
+		}
 
 		const TSharedPtr<IPropertyHandle> IndirectScaleIsUniformPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bUniformIndirectScale));
 		GizmoInteractionCategory.AddProperty(IndirectScaleIsUniformPropertyHandle);
