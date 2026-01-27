@@ -5427,7 +5427,7 @@ namespace UnrealGameSync
 						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = null;
 						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = selectedArchives.Count > 0;
 
-						if (channels.Count > 1 || channels[0].Type != IArchiveChannel.EditorArchiveType)
+						if (channels.Any())
 						{
 							ToolStripMenuItem disableItem = new ToolStripMenuItem("Unset (no override)");
 							disableItem.Checked = (selectedArchives.Count == 0) && (_projectSettings.ArchivesDeactivated == false);

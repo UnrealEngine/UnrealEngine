@@ -207,7 +207,7 @@ namespace UnrealGameSync
 		public string Type { get; set; } = String.Empty;
 
 		[JsonPropertyName("Order")]
-		public List<string> Order { get; } = new ();
+		public List<string> Order { get; init; } = new ();
 
 		public ArchiveSettings()
 		{
@@ -505,7 +505,7 @@ namespace UnrealGameSync
 		public bool PresetSetByUser { get; set; } = false;
 
 		[JsonPropertyName("Archives")]
-		public List<ArchiveSettings> Archives { get; } = new List<ArchiveSettings>();
+		public List<ArchiveSettings> Archives { get; init; } = new List<ArchiveSettings>();
 
 		[JsonPropertyName("ArchivesDeactivated")]
 		public bool ArchivesDeactivated { get; set; } = false;
