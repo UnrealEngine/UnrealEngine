@@ -154,7 +154,8 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 		Dictionary<string, string> Properties = [];
 		Properties.Add("Platform", "AnyCPU");
 		Properties.Add("Configuration", InConfiguration.ToString());
-		Properties.Add("EngineDirectory", Unreal.EngineDirectory.FullName);
+		Properties.Add("EngineDir", Unreal.EngineDirectory.FullName);
+		Properties.Add("EnginePath", Unreal.EngineDirectory.FullName);
 
 		DotnetProjectInfo Info = DotnetProjectInfo.Read(ProjectFilePath, Properties);
 		_cachedProjectInfo.Add(InConfiguration, Info);

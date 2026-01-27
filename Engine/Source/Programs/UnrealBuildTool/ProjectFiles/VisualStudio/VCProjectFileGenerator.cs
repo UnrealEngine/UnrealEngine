@@ -475,7 +475,7 @@ namespace UnrealBuildTool
 				AutomationProjectFiles.Clear();
 				OtherProjectFiles.Clear();
 
-				AddAutomationProjects(AllGameProjects);
+				AddAutomationProjects(AllGameProjects, Logger);
 
 				using (Timeline.ScopeEvent("Writing automation project files", Logger))
 				{

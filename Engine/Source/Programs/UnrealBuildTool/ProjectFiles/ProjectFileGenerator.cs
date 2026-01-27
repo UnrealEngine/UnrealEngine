@@ -1530,7 +1530,7 @@ namespace UnrealBuildTool
 			// Currently only implemented for Visual Studio.
 		}
 
-		protected void AddAutomationProjects(List<FileReference> AllGameProjects)
+		protected void AddAutomationProjects(List<FileReference> AllGameProjects, ILogger Logger)
 		{
 			using ITimelineEvent AutomationProjectTimer = Timeline.ScopeEvent("Adding Automation Projects");
 
@@ -1550,7 +1550,7 @@ namespace UnrealBuildTool
 
 			while (DotnetProjectTasks.Count != 0)
 			{
-				DotnetProjectTasks = GetDotnetDependencies(RootFolder, DependenciesFolder);
+				DotnetProjectTasks = GetDotnetDependencies(RootFolder, DependenciesFolder, Logger);
 				Task.WaitAll([.. DotnetProjectTasks]);
 			}
 
@@ -1562,7 +1562,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get a single level of dotnet dependency projects. Should be called recursively until it yields no more results.
 		/// </summary>
-		protected List<Task> GetDotnetDependencies(PrimaryProjectFolder FolderToScan, PrimaryProjectFolder FolderToAddTo)
+		protected List<Task> GetDotnetDependencies(PrimaryProjectFolder FolderToScan, PrimaryProjectFolder FolderToAddTo, ILogger Logger)
 		{
 			HashSet<FileReference> ProjectFileReferences = [];
 			HashSet<FileReference> NewProjects = [];
@@ -1581,6 +1581,16 @@ namespace UnrealBuildTool
 					if (!ProjectFileReferences.Contains(ProjectReference) && !NewProjects.Contains(ProjectReference))
 					{
 						NewProjects.Add(ProjectReference);
+
+						if (!FileReference.Exists(ProjectReference))
+						{
+							Logger.LogWarning(
+								"Project file '{Dependency}' is depended on by '{Depender}' but does not exist on disk, skipping.",
+								ProjectReference,
+								Project.ProjectFilePath);
+							continue;
+						}
+
 						ProjectTasks.Add(Task.Run(() =>
 						{
 							using ITimelineEvent _ = Timeline.ScopeEvent(ProjectReference.GetFileName());

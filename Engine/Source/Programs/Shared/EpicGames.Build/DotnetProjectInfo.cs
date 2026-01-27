@@ -131,14 +131,14 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 		ProjectOptions projectOptions = new()
 		{
 			GlobalProperties = globalPropertiesWithDefaults,
-			LoadSettings = ProjectLoadSettings.IgnoreMissingImports | ProjectLoadSettings.IgnoreInvalidImports | ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
+			LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
 			ProjectCollection = projectCollection,
 		};
 		Project project = Project.FromFile(file.FullName, projectOptions);
 
 		Dictionary<string, string> properties = project.Properties.ToDictionary(p => p.Name, p => p.EvaluatedValue);
 
-		DirectoryReference projectDirectory = new(project.DirectoryPath);
+		DirectoryReference projectDirectory = file.Directory;
 		FileReference GetFullPath(string path) =>
 			Path.IsPathFullyQualified(path) ? new FileReference(path) : FileReference.Combine(projectDirectory, path);
 
