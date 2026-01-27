@@ -5,9 +5,7 @@
 #include "MassCommands.h"
 #include "MassEntityManager.h"
 #include "VisualLogger/VisualLogger.h"
-#if WITH_MASSENTITY_DEBUG
 #include "HAL/IConsoleManager.h"
-#endif // WITH_MASSENTITY_DEBUG
 
 namespace UE::Mass
 {
