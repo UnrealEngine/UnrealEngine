@@ -2512,6 +2512,9 @@ public:
 	FProjectExternalContentInterfaceGetter ProjectExternalContentInterfaceGetter;
 
 private:
+	/**  Helper struct to cache the world package dirty state and reset the state for any packages dirtied during the scope. */
+	struct FWorldScopedPackageDirtyGuard;
+
 	UPROPERTY()
 	mutable TObjectPtr<ULevelEditorDragDropHandler> DragDropHandler;
 

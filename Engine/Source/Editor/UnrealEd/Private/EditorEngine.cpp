@@ -4319,6 +4319,48 @@ void UEditorEngine::OnDismissSourceControlFailureNotification()
 	}
 }
 
+struct UEditorEngine::FWorldScopedPackageDirtyGuard final
+{
+	explicit FWorldScopedPackageDirtyGuard(const UWorld* InWorld)
+		: World(InWorld)
+	{
+		const UPackage* const WorldPackage = World->GetPackage();
+
+		bWorldPackageDirty = WorldPackage->IsDirty();
+
+		for (const UPackage* ExternalPackage : WorldPackage->GetExternalPackages())
+		{
+			if (ExternalPackage->IsDirty())
+			{
+				DirtyExternalPackages.Add(ExternalPackage);
+			}
+		}
+	}
+
+	~FWorldScopedPackageDirtyGuard()
+	{
+		UPackage* const WorldPackage = World->GetPackage();
+
+		for (UPackage* ExternalPackage : WorldPackage->GetExternalPackages())
+		{
+			if (ExternalPackage->IsDirty() && !DirtyExternalPackages.Contains(ExternalPackage))
+			{
+				ExternalPackage->SetDirtyFlag(false);
+			}
+		}
+
+		if (WorldPackage->IsDirty() && !bWorldPackageDirty)
+		{
+			WorldPackage->SetDirtyFlag(false);
+		}
+	}
+
+private:
+	const UWorld* const World;
+	bool bWorldPackageDirty;
+	TSet<const UPackage*> DirtyExternalPackages;
+};
+
 bool UEditorEngine::InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool &bOutForceInitialized)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UEditorEngine::InitializePhysicsSceneForSaveIfNecessary);
@@ -4342,6 +4384,9 @@ bool UEditorEngine::InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool
 	// If we didn't find any physics scene we will synthesize one and remove it after save
 	if (!bHasPhysicsScene)
 	{
+		// Capture Dirty packages so we can reset unwanted dirtyness 
+		FWorldScopedPackageDirtyGuard WorldScopedPackageDirtyGuard(World);
+
 		// Clear world components first so that UpdateWorldComponents below properly adds them all to the physics scene
 		World->ClearWorldComponents();
 
@@ -4381,16 +4426,7 @@ bool UEditorEngine::InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool
 void UEditorEngine::CleanupPhysicsSceneThatWasInitializedForSave(UWorld* World, bool bForceInitialized)
 {
 	// Capture Dirty packages so we can reset unwanted dirtyness 
-	TSet<UPackage*> DirtyPackages;
-	const bool bWorldPackageDirty = World->GetPackage()->IsDirty();
-
-	for (UPackage* ExternalPackage : World->GetPackage()->GetExternalPackages())
-	{
-		if (ExternalPackage->IsDirty())
-		{
-			DirtyPackages.Add(ExternalPackage);
-		}
-	}
+	FWorldScopedPackageDirtyGuard WorldScopedPackageDirtyGuard(World);
 
 	// Make sure we clean up the physics scene here. If we leave too many scenes in memory, undefined behavior occurs when locking a scene for read/write.
 	World->ClearWorldComponents();
@@ -4406,20 +4442,6 @@ void UEditorEngine::CleanupPhysicsSceneThatWasInitializedForSave(UWorld* World, 
 	{
 		// Update components again in case it was a world without a physics scene but did have rendered components.
 		World->UpdateWorldComponents(true, true);
-	}
-
-	for (UPackage* ExternalPackage : World->GetPackage()->GetExternalPackages())
-
-	{
-		if (!DirtyPackages.Contains(ExternalPackage) && ExternalPackage->IsDirty())
-		{
-			ExternalPackage->SetDirtyFlag(false);
-		}
-	}
-
-	if (!bWorldPackageDirty && World->GetPackage()->IsDirty())
-	{
-		World->GetPackage()->SetDirtyFlag(false);
 	}
 }
 
