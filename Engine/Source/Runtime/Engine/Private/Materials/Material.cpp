@@ -651,11 +651,11 @@ namespace MaterialImpl
 					}
 				}
 
-				// Now precache PSOs for all the default materials after the default materials are marked initialize
+				// Now precache PSOs for MD_Surface default material after the default materials are marked initialize
 				// PSO precaching can request default materials so they have to marked as initialized to avoid endless recursion
 				if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
 				{
-					UMaterialInterface::PrecacheDefaultMaterialPSOs();
+					UMaterialInterface::PrecacheFallbackMaterialPSOs(GDefaultMaterials[MD_Surface]);
 				}
 			}
 		}
@@ -704,6 +704,11 @@ void UMaterialInterface::InitDefaultMaterials()
 
 void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 {
+	PrecacheFallbackMaterialPSOs(GDefaultMaterials[MD_Surface]);
+}
+
+void UMaterialInterface::PrecacheFallbackMaterialPSOs(UMaterialInterface* MaterialInterface)
+{
 	if (!GIsRHIInitialized)
 	{
 		return;
@@ -718,6 +723,7 @@ void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 
 	FPSOPrecacheParams PrecachePSOParams;
 	PrecachePSOParams.bDefaultMaterial = true;
+	PrecachePSOParams.bRequireRTDynamicGeometryUpdate = true;
 	FPSOPrecacheVertexFactoryDataList AllVertexFactoryTypes;
 	for (TLinkedList<FVertexFactoryType*>::TIterator It(FVertexFactoryType::GetTypeList()); It; It.Next())
 	{
@@ -726,23 +732,17 @@ void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 		AllVertexFactoryTypes.Add(VFData);
 	}
 
-	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+	auto PrecachePSOs = [ & ](EComponentMobility::Type Mobility, bool bReverseCulling)
 	{
-		if (GDefaultMaterials[Domain])
-		{
-			auto PrecachePSOs = [ & ](EComponentMobility::Type Mobility, bool bReverseCulling)
-			{
-				PrecachePSOParams.Mobility = Mobility;			
-				PrecachePSOParams.bReverseCulling = bReverseCulling;
-				GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);			
-			};
+		PrecachePSOParams.Mobility = Mobility;
+		PrecachePSOParams.bReverseCulling = bReverseCulling;
+		MaterialInterface->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
+	};
 
-			PrecachePSOs(EComponentMobility::Static, false /*bReverseCulling*/);
-			PrecachePSOs(EComponentMobility::Movable, false /*bReverseCulling*/);
-			PrecachePSOs(EComponentMobility::Static, true /*bReverseCulling*/);
-			PrecachePSOs(EComponentMobility::Movable, true /*bReverseCulling*/);
-		}
-	}
+	PrecachePSOs(EComponentMobility::Static, false /*bReverseCulling*/);
+	PrecachePSOs(EComponentMobility::Movable, false /*bReverseCulling*/);
+	PrecachePSOs(EComponentMobility::Static, true /*bReverseCulling*/);
+	PrecachePSOs(EComponentMobility::Movable, true /*bReverseCulling*/);
 }
 
 void UMaterialInterface::PostCDOContruct()

@@ -8,6 +8,9 @@
 #include "PipelineStateCache.h"
 #include "PSOPrecacheFwd.h"
 
+#include "PSOPrecacheComponent.generated.h"
+
+UENUM()
 enum class EPSOPrecacheProxyCreationStrategy : uint8
 {
 	// Always create the render proxy regardless of whether the PSO has finished precaching or not. 
@@ -18,10 +21,10 @@ enum class EPSOPrecacheProxyCreationStrategy : uint8
 	// This effectively skips drawing components until the PSO is ready, when the proxy will be created.
 	DelayUntilPSOPrecached = 1, 
 	
-	// Create a render proxy that uses the default material if the PSO has not finished precaching by creation time.
+	// Create a render proxy that uses the fallback material if the PSO has not finished precaching by creation time.
 	// The proxy will be re-created with the actual materials once the PSO is ready.
 	// Currently implemented only for static and skinned mesh components, while Niagara components will skip render proxy creation altogether.
-	UseDefaultMaterialUntilPSOPrecached = 2
+	UseFallbackMaterialUntilPSOPrecached = 2
 };
 
 extern ENGINE_API EPSOPrecacheProxyCreationStrategy GetPSOPrecacheProxyCreationStrategy(int32 OverrideValue = -1);
@@ -29,6 +32,7 @@ extern ENGINE_API EPSOPrecacheProxyCreationStrategy GetPSOPrecacheProxyCreationS
 /**
  * Delay component proxy creation when it's requested PSOs are still precaching
  */
+UE_DEPRECATED(5.8, "ProxyCreationWhenPSOReady is deprecated - pleas use GetPSOPrecacheProxyCreationStrategy")
 extern ENGINE_API bool ProxyCreationWhenPSOReady();
 
 struct FPSOPrecacheComponentData
@@ -73,10 +77,10 @@ struct FPSOPrecacheComponentData
 	}
 #endif // UE_WITH_PSO_PRECACHING
 	
-	bool ShouldRenderProxyFallbackToDefaultMaterial() const
+	bool UsePSOPrecacheFallbackMaterial() const
 	{
 #if UE_WITH_PSO_PRECACHING
-		return IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached;
+		return IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached;
 #else
 		return false;
 #endif // UE_WITH_PSO_PRECACHING

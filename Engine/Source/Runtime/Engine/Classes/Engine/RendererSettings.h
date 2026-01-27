@@ -14,6 +14,7 @@
 #include "RendererSettings.generated.h"
 
 enum class ESkinCacheDefaultBehavior : uint8;
+enum class EPSOPrecacheProxyCreationStrategy : uint8;
 
 struct FPropertyChangedEvent;
 
@@ -1549,6 +1550,18 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "When the VisualizeCalibrationGrayscale show flag is enabled, this path will be used as the post-process material to render. The post-process material's Blendable Location property must be set to \"After Tonemapping\" for proper calibration display.",
 		ConfigRestartRequired = false))
 		FSoftObjectPath VisualizeCalibrationGrayscaleMaterialPath;
+
+	UPROPERTY(config, EditAnywhere, Category = PSOPrecache, meta = (
+		ConsoleVariable = "r.PSOPrecache.ProxyCreationStrategy", DisplayName = "PSOPrecache Proxy Creation Strategy",
+		ToolTip = "Defines what needs to happen when PSOs are still compiling while when a render proxy is created for a component."))
+	EPSOPrecacheProxyCreationStrategy PSOPrecacheProxyCreationStrategy;
+
+	UPROPERTY(config, EditAnywhere, Category = PSOPrecache, meta = (AllowedClasses = "/Script/Engine.Material",
+		DisplayName = "PSOPrecache Fallback Material",
+		ToolTip = "Material to use when PSOs are still compiling for a component and UseFallbackMaterialUntilPSOPrecached is set for EPSOPrecacheProxyCreationStrategy.",
+		AssetBundles="Client",
+		ConfigRestartRequired = false))
+	FSoftObjectPath PSOPrecacheFallbackMaterial;
 
 public:
 
