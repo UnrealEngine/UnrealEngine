@@ -116,6 +116,11 @@ void MarkComponentForEvaluation(const USceneComponent* InSceneComponent, const b
 
 FTransform GetGlobalTransform(USceneComponent* InSceneComponent, const FName InSocketName)
 {
+	return EvaluateGlobalTransform(InSceneComponent, InSocketName);
+}
+	
+FTransform EvaluateGlobalTransform(USceneComponent* InSceneComponent, const FName InSocketName)
+{
 	if (!InSceneComponent)
 	{
 		return FTransform::Identity;
@@ -183,6 +188,93 @@ FTransform GetGlobalTransform(USceneComponent* InSceneComponent, const FName InS
 	return Global;
 }
 
+FTransform GetGlobalTransform(const USceneComponent* InSceneComponent, const FName InSocketName)
+{
+	using namespace UE::Anim;
+	
+	if (!InSceneComponent)
+	{
+		return FTransform::Identity;
+	}
+
+	const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent);	
+	
+	constexpr bool bValidForTransforms = true;
+	FAnimationEvaluationCache& EvaluationCache = FAnimationEvaluationCache::Get();
+	const FAnimationEvaluator& Evaluator = EvaluationCache.FindEvaluator(SkeletalMeshComponent);
+	if (SkeletalMeshComponent && !Evaluator.IsValid(bValidForTransforms))
+	{
+		return InSceneComponent->GetSocketTransform(InSocketName);
+	}
+	
+	const bool bShouldUseEvaluators = [&EvaluationCache, InSceneComponent]()
+	{
+		bool bUseEvaluators = false;
+		
+		const USceneComponent* Parent = InSceneComponent->GetAttachParent();
+		FName AttachSocket = InSceneComponent->GetAttachSocketName();
+		
+		while (Parent)
+		{
+			const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Parent);
+			if (SkeletalMeshComponent && AttachSocket != NAME_None)
+			{
+				constexpr bool bValidForTransforms = true;
+				const FAnimationEvaluator& Evaluator = EvaluationCache.FindEvaluator(SkeletalMeshComponent);
+				bUseEvaluators |= Evaluator.IsValid(bValidForTransforms);
+				if (!bUseEvaluators)
+				{
+					return false;
+				}
+			}
+			
+			AttachSocket = Parent->GetAttachSocketName();
+			Parent = Parent->GetAttachParent();
+		}
+			
+		return bUseEvaluators;
+	}();
+
+	if (!bShouldUseEvaluators)
+	{
+		return InSceneComponent->GetSocketTransform(InSocketName);
+	}
+
+	FTransform Global = SkeletalMeshComponent && Evaluator.IsValid(bValidForTransforms) ?
+		Evaluator.GetRelativeTransform(InSocketName) :
+		InSceneComponent->GetSocketTransform(InSocketName, RTS_Component) * InSceneComponent->GetRelativeTransform();
+	
+	const USceneComponent* Parent = InSceneComponent->GetAttachParent();
+	FName AttachSocket = InSceneComponent->GetAttachSocketName();
+	while (Parent)
+	{
+		const USkeletalMeshComponent* ParentSkeletalMeshComponent = Cast<USkeletalMeshComponent>(Parent);
+
+		bool bFromEvaluator = false;
+		if (ParentSkeletalMeshComponent && AttachSocket != NAME_None)
+		{
+			const FAnimationEvaluator& ParentEvaluator = EvaluationCache.FindEvaluator(ParentSkeletalMeshComponent);
+			if (!ParentEvaluator.IsValid(bValidForTransforms))
+			{
+				return InSceneComponent->GetSocketTransform(InSocketName);
+			}
+			Global = Global * ParentEvaluator.GetRelativeTransform(AttachSocket);
+			bFromEvaluator = true;
+		}
+
+		if (!bFromEvaluator)
+		{
+			FTransform Socket = Parent->GetSocketTransform(AttachSocket, RTS_Component) * Parent->GetRelativeTransform();
+			Global = Global * Socket;
+		}
+
+		AttachSocket = Parent->GetAttachSocketName();
+		Parent = Parent->GetAttachParent();
+	}
+
+	return Global;
+}
+
 const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent)
 {
 	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
@@ -194,7 +286,7 @@ const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneC
 	return Invalid;
 }
 
-CONSTRAINTS_API const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent, const UE::Anim::FAnimationEvaluationTask& InTask)
+const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent, const UE::Anim::FAnimationEvaluationTask& InTask)
 {
 	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
 	{

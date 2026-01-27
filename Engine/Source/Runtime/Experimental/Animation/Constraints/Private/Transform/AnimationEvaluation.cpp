@@ -536,6 +536,17 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 	return NewEvaluator;
 }
 
+const FAnimationEvaluator& FAnimationEvaluationCache::FindEvaluator(const USkeletalMeshComponent* InSkeletalMeshComponent) const
+{
+	if (const FAnimationEvaluator* Found = InSkeletalMeshComponent ? PerSkeletalMeshEvaluator.Find(InSkeletalMeshComponent) : nullptr)
+	{
+		return *Found;
+	}
+	
+	static const FAnimationEvaluator Invalid(nullptr);
+	return Invalid;
+}
+	
 void FAnimationEvaluationCache::RegisterNotifications()
 {
 	if (!ConstraintsNotificationHandle.IsValid())

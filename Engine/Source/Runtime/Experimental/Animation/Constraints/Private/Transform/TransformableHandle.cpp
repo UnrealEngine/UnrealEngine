@@ -188,7 +188,7 @@ FTransform UTransformableComponentHandle::GetGlobalTransform() const
 			return AnimationEvaluator.GetGlobalTransform(SocketName);
 		}
 		
-		return TransformableHandleUtils::GetGlobalTransform(SceneComponent, SocketName);
+		return TransformableHandleUtils::EvaluateGlobalTransform(SceneComponent, SocketName);
 	}
 	
 	return Component.IsValid() ? Component->GetSocketTransform(SocketName) : FTransform::Identity;

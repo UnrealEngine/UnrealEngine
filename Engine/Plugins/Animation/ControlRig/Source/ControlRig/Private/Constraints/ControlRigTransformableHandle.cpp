@@ -209,8 +209,9 @@ void UTransformableControlHandle::SetGlobalTransform(const FTransform& InGlobal)
 		return;
 	}
 	
-	const FRigElementKey& ControlKey = ControlElement->GetKey();
-	const FTransform& ComponentTransform = BoundComponent->GetComponentTransform();
+	const FTransform ComponentTransform = TransformableHandleUtils::SkipTicking() ?
+		TransformableHandleUtils::GetGlobalTransform(BoundComponent, NAME_None) : 
+		BoundComponent->GetComponentTransform();
 
 	static const FRigControlModifiedContext Context(EControlRigSetKey::Never);
 	static constexpr bool bNotify = false, bSetupUndo = false, bPrintPython = false, bFixEulerFlips = false;
@@ -219,6 +220,7 @@ void UTransformableControlHandle::SetGlobalTransform(const FTransform& InGlobal)
 		UE::Private::FControlPoseChangedNotifier Notifier(ControlRig->GetHierarchy(), ControlElement, BoundComponent);
 	
 		//use this function so we don't set the preferred angles
+		const FRigElementKey& ControlKey = ControlElement->GetKey();
 		ControlRig->SetControlGlobalTransform(ControlKey.Name, InGlobal.GetRelativeTransform(ComponentTransform),
 			bNotify, Context, bSetupUndo, bPrintPython, bFixEulerFlips);
 	}

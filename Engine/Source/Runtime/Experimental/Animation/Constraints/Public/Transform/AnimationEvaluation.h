@@ -107,6 +107,12 @@ public:
 	 * Note that calling this function will actually evaluate the animation and the post-evaluation tasks if the evaluator has been previously dirtied.
 	 */
 	const FAnimationEvaluator& GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent, const FAnimationEvaluationTask& InTask);
+	
+	/**
+	 * Returns the evaluator related to InSkeletalMeshComponent if any or an invalid one otherwise.
+	 * Note that calling this function won't update the evaluator so make sure to use FAnimationEvaluator::IsValid after calling that function.  
+	 */
+	const FAnimationEvaluator& FindEvaluator(const USkeletalMeshComponent* InSkeletalMeshComponent) const;
 
 private:
 	FAnimationEvaluationCache() = default;
