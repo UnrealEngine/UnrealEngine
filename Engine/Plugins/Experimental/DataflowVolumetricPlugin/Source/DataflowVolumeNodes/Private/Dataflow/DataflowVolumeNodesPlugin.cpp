@@ -9,6 +9,7 @@
 #include "Dataflow/DataflowVolumeNodeAndPinTypeColors.h"
 #include "Dataflow/DataflowVolumeAnyType.h"
 #include "Dataflow/DataflowColorRampCustomization.h"
+#include "Dataflow/DataflowVolumeRenderableType.h"
 
 void IDataflowVolumetricPlugin::StartupModule()
 {
@@ -19,6 +20,9 @@ void IDataflowVolumetricPlugin::StartupModule()
 
 	UE::Dataflow::RegisterVolumeColors();
 
+	// Register Volume render type
+	UE::Dataflow::Private::RegisterVolumeRenderableTypes();
+
 	FModuleManager::Get().LoadModule("DataflowVolumeCore");
 }
 
@@ -27,4 +31,3 @@ void IDataflowVolumetricPlugin::ShutdownModule()
 }
 
 IMPLEMENT_MODULE(IDataflowVolumetricPlugin, DataflowVolumeNodes)
-
