@@ -114,7 +114,7 @@ FVulkanUniformBuffer::FVulkanUniformBuffer(FVulkanDevice& InDevice, const FRHIUn
 	if (InLayout->ConstantBufferSize > 0)
 	{
 		AllocateMemory(Contents);
-		BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::BufferSRV, GetDeviceAddress(), GetSize());
+		BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::CBV, GetDeviceAddress(), GetSize());
 	}
 }
 
