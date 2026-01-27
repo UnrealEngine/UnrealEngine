@@ -328,12 +328,14 @@ public:
 	/** Compile the state trees if the editor hash data as changed since the last compilation. */
 	UE_API void CompileIfChanged();
 
-	/** Was the GlobalParameters properly saved. */
-	bool WasSavedWithGlobalParametersStruct() const
-	{
-		return bSavedWithGlobalParametersStructType;
-	}
+	/** The expected result of GetAssetSavedVersion. If the values do not match, the UI will suggest saving the asset. */
+	UE_API static const int32 LatestCustomAssetSavedVersion;
 
+	/** Custom asset version to notify the user when the package needs to be resaved. */
+	int32 GetAssetSavedVersion() const
+	{
+		return CustomAssetSavedVersion;
+	}
 #endif
 
 #if WITH_EDITOR || WITH_STATETREE_DEBUG
@@ -496,10 +498,6 @@ private:
 	/** Keep a reference between compilation. GlobalParameters is reset between each compilation. */
 	UPROPERTY(Instanced)
 	TObjectPtr<UUserDefinedStruct> GlobalParametersStructType;
-
-	/**  To know if the new type was saved and the reference can be considered safe to use.  */
-	UPROPERTY()
-	bool bSavedWithGlobalParametersStructType = false;
 #endif
 
 	//~ Data created during linking.
@@ -592,6 +590,10 @@ private:
 #if WITH_EDITORONLY_DATA
 	/** List of Struct that are out of date and waiting to be replaced with the new instance. */
 	TSet<FObjectKey> OutOfDateStructs;
+
+	/** The custom version number the package was last saved with. */
+	UPROPERTY()
+	int32 CustomAssetSavedVersion = 0;
 #endif
 
 private:

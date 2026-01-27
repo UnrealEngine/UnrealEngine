@@ -38,6 +38,12 @@ FCustomVersionRegistration GRegisterStateTreeCustomVersion(FStateTreeCustomVersi
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+#if WITH_EDITOR
+// 0 default
+// 1 with DefaultGlobalParameters
+const int32 UStateTree::LatestCustomAssetSavedVersion = 1;
+#endif
+
 FConstStructView UStateTree::GetDefaultGlobalParameters() const
 {
 	if (GlobalParameters)
@@ -349,7 +355,7 @@ void UStateTree::PreSave(FObjectPreSaveContext Context)
 	const bool bIsEditorAutoSave = Context.IsFromAutoSave();
 	if (bIsUserObject && !bIsEditorAutoSave)
 	{
-		bSavedWithGlobalParametersStructType = true;
+		CustomAssetSavedVersion = LatestCustomAssetSavedVersion;
 	}
 	Super::PreSave(Context);
 }
@@ -436,6 +442,11 @@ void UStateTree::AddReferencedObjects(UObject* InThis, FReferenceCollector& Coll
 void UStateTree::PostLoad()
 {
 	Super::PostLoad();
+
+	if (GlobalParameters)
+	{
+		GlobalParameters->ConditionalPostLoad();
+	}
 
 	for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); ++NodeIndex)
 	{
