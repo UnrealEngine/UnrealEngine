@@ -58,7 +58,7 @@ namespace UnrealGameSyncCmd
 				"ugs clients",
 				"Lists all clients suitable for use on the current machine."
 			),
-				new CommandInfo("run", typeof(RunCommand), null,
+				new CommandInfo("run", typeof(RunCommand), typeof(RunCommandOptions),
 				"ugs run",
 				"Runs the editor for the current branch."
 			),
