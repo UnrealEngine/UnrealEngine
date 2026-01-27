@@ -36,14 +36,8 @@ class AUTORTFM_DISABLE_NO_SANITIZE FTransaction final
 	// Constructor.
 	FTransaction(FContext* const Context);
 
-	// Destructor.
-	~FTransaction();
-
 public:
-	void Initialize(FTransaction* InParent, bool bInIsStackScoped, FStackRange InStackRange);
-
-	// Clears the tracked transaction state and resets back to the default Uninitialized state.
-	void Reset();
+	void Initialize(FTransaction* InParent, FStackRange InStackRange);
 
 	bool IsNested() const
 	{
@@ -70,15 +64,9 @@ public:
 		}
 	}
 
-	inline bool IsScopedTransaction() const
-	{
-		return bIsStackScoped;
-	}
-
 	void DeferUntilCommit(TTask<void()>&&);
 	void DeferUntilPreAbort(TTask<void()>&&);
 	void DeferUntilAbort(TTask<void()>&&);
-	void DeferUntilComplete(TTask<void()>&&);
 	void DeferUntilRetry(TTask<void()>&&);
 	void PushDeferUntilCommitHandler(const void* Key, TTask<void()>&&);
 	void PopDeferUntilCommitHandler(const void* Key);
@@ -87,9 +75,8 @@ public:
 	void PopDeferUntilAbortHandler(const void* Key);
 	void PopAllDeferUntilAbortHandlers(const void* Key);
 
-	[[noreturn]] void AbortAndThrow();
-	void AbortWithoutThrowing();
-	bool AttemptToCommit();
+	void Abort();
+	void Commit();
 
 	// Record that a write is about to occur at the given LogicalAddress of Size bytes.
 	void RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Flags = EWriteFlags::Default);
@@ -105,6 +92,17 @@ public:
 
 	// Returns true if the transaction is in its initial state.
 	bool IsFresh() const;
+
+	// Return true if this transaction is currently active.
+	inline bool IsActive() const
+	{
+		return Context != nullptr;
+	}
+
+	inline TransactionID Identifier() const
+	{
+		return ID;
+	}
 
 	// The stack range represents all stack memory inside the transaction scope
 	inline FStackRange GetStackRange() const
@@ -149,7 +147,7 @@ private:
 	void Undo();
 
 	void CommitNested();
-	bool AttemptToCommitOuterNest();
+	void CommitOuterNest();
 
 	void CollectStats() const;
 
@@ -159,7 +157,7 @@ private:
 	void SanitizerReportConflictingOpenWrite(void* Ptr, size_t Size, FCallstackTree::FHandle ClosedWriteCallstack);
 #endif
 
-	FContext* Context;
+	FContext* Context = nullptr;  // null indicates the transaction is not active
 
 	// This field is used for two purposes:
 	// - When the transaction is active, the Parent field is used to support transaction nesting.
@@ -167,7 +165,7 @@ private:
 	// - When the transaction is "freed"--sitting in the FTransactionPool free list--this field is
 	//   used to point to the next free item, forming a linked list of reusable FTransactions.
 	//   (See GetIntrusiveAddress.)
-	FTransaction* Parent;
+	FTransaction* Parent = nullptr;
 
 	// Commit tasks run on commit in forward order.
 	FTaskArray CommitTasks;
@@ -177,12 +175,6 @@ private:
 
 	// Abort tasks run on abort (post memory rollback) in reverse order.
 	FTaskArray AbortTasks;
-
-	// Completion tasks run at the end of the transaction, in forward order.
-	std::optional<FTaskArray> CompletionTasks;
-
-	// Retry tasks run before retry of the transaction, in forward order.
-	std::optional<FTaskArray> RetryTasks;
 
 	// If a call to `PopOnCommitHandler` could not find a commit to pop, it is deferred
 	// and tried again on the parent transaction.
@@ -210,8 +202,8 @@ private:
 	FWriteLog WriteLog;
 	TStatStorage<uint64_t> StatDepth = 1;
 	FStackRange StackRange;
-	bool bIsStackScoped;
-	bool bIsInAllocateFn;
+	TransactionID ID = 0;
+	bool bIsInAllocateFn = false;
 };
 
 }  // namespace AutoRTFM

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
@@ -188,12 +189,12 @@ TEST_CASE("Delegate.Recursive")
 			{
 				R = X;
 
-				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 				{
 					AutoRTFM::AbortTransaction();	
 				});
 				
-				bAborting = Status != AutoRTFM::EContextStatus::OnTrack;
+				bAborting = AutoRTFM::HasAborted(Status);
 			}
 			else if (AutoRTFM::IsClosed())
 			{
@@ -219,7 +220,7 @@ TEST_CASE("Delegate.Recursive")
 			}
 			else
 			{
-				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 				{
 					int R1, R2;
 					Delegate.Broadcast(X - 1, R1, bAborting);
@@ -227,7 +228,7 @@ TEST_CASE("Delegate.Recursive")
 					R = R1 + R2;
 				});
 
-				bAborting = Status != AutoRTFM::EContextStatus::OnTrack;
+				bAborting = AutoRTFM::HasAborted(Status);
 			}
 		});
 

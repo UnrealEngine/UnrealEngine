@@ -83,10 +83,10 @@ bool VTaskGroup::AddTaskTransactionally(FAllocationContext, VTask& Task)
 
 	FCellUniqueLock Lock(Mutex);
 
-	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Task] {
+	AutoRTFM::ETransactionStatus ContextStatus = AutoRTFM::Close([this, &Task] {
 		ActiveTasks.Emplace(InPlace, Task);
 	});
-	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
+	V_DIE_UNLESS(ContextStatus == AutoRTFM::ETransactionStatus::Executing);
 
 	return true;
 }
@@ -105,10 +105,10 @@ bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 	FCellUniqueLock Lock(Mutex);
 
 	bool bFoundTask = false;
-	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Task, &bFoundTask] {
+	AutoRTFM::ETransactionStatus ContextStatus = AutoRTFM::Close([this, &Task, &bFoundTask] {
 		bFoundTask = ActiveTasks.Remove(TWeakBarrier<VTask>(Task)) > 0;
 	});
-	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
+	V_DIE_UNLESS(ContextStatus == AutoRTFM::ETransactionStatus::Executing);
 
 	return bFoundTask;
 }

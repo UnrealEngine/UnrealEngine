@@ -4,6 +4,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "Constants.h"
+#include "Defines.h"
 
 #include <cstdarg>  // for va_list
 #include <cstddef>  // for size_t
@@ -41,31 +42,32 @@ extern "C"
 	// The C API should not be used directly - it is here purely as an
 	// implementation detail.
 
-	// This must match AutoRTFM::ETransactionResult.
+	// This must match values in AutoRTFM::ETransactionStatus / AutoRTFM::ETransactionResult.
 	typedef enum
 	{
-		autortfm_aborted_by_request = 0,
-		autortfm_aborted_by_language,
-		autortfm_committed,
-		autortfm_aborted_by_transact_during_commit,
-		autortfm_aborted_by_transact_during_abort,
-		autortfm_aborted_by_cascade,
-	} autortfm_result;
+		autortfm_transaction_executing = 0,
+		autortfm_transaction_committed,
+		autortfm_transaction_aborted_by_request,
+		autortfm_transaction_aborted_by_language,
+		autortfm_transaction_aborted_by_transact_during_commit,
+		autortfm_transaction_aborted_by_transact_during_abort,
+		autortfm_transaction_aborted_by_transact_during_retry,
+		autortfm_transaction_aborted_by_transact_during_complete,
+		autortfm_transaction_aborted_by_cascading_abort,
+		autortfm_transaction_aborted_by_cascading_retry,
+	} autortfm_transaction_status;
 
 	// This must match AutoRTFM::EContextStatus.
 	typedef enum
 	{
 		autortfm_status_idle = 0,
-		autortfm_status_ontrack,
-		autortfm_status_aborted_by_failed_lock_aquisition,
-		autortfm_status_aborted_by_language,
-		autortfm_status_aborted_by_request,
+		autortfm_status_on_track,
 		autortfm_status_committing,
-		autortfm_status_aborted_by_cascading_abort,
-		autortfm_status_aborted_by_cascading_retry,
+		autortfm_status_aborting,
+		autortfm_status_retrying,
+		autortfm_status_completing,
 		autortfm_status_in_static_local_initializer,
-		autortfm_status_in_post_abort
-	} autortfm_status;
+	} autortfm_context_status;
 
 	// AutoRTFM logging severity.
 	typedef enum
@@ -230,59 +232,67 @@ UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_transactional(void) AUTORTFM_NOEXCE
 #endif
 
 #if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API bool autortfm_is_committing(void) AUTORTFM_NOEXCEPT;
+	UE_AUTORTFM_API autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT;
 #else
-UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_committing(void) AUTORTFM_NOEXCEPT
+UE_AUTORTFM_CRITICAL_INLINE autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT
 {
-	return false;
+	return autortfm_status_idle;
 }
 #endif
 
 #if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API bool autortfm_is_committing_or_aborting(void) AUTORTFM_NOEXCEPT;
-#else
-UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_committing_or_aborting(void) AUTORTFM_NOEXCEPT
-{
-	return false;
-}
-#endif
-
-#if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API bool autortfm_is_retrying(void) AUTORTFM_NOEXCEPT;
-#else
-UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_retrying(void) AUTORTFM_NOEXCEPT
-{
-	return false;
-}
-#endif
-
-#if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API autortfm_result autortfm_transact(
+	UE_AUTORTFM_API autortfm_transaction_status autortfm_transact(
 		void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg) AUTORTFM_EXCEPT;
 #else
-UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_transact(
+UE_AUTORTFM_CRITICAL_INLINE autortfm_transaction_status autortfm_transact(
 	void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg) AUTORTFM_EXCEPT
 {
 	UE_AUTORTFM_UNUSED(InstrumentedWork);
 	UninstrumentedWork(Arg);
-	return autortfm_committed;
+	return autortfm_transaction_committed;
 }
 #endif
 
 #if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg) AUTORTFM_EXCEPT;
+	UE_AUTORTFM_API autortfm_transaction_status autortfm_transact_then_open(
+		void (*UninstrumentedWork)(void*), void* Arg) AUTORTFM_EXCEPT;
 #else
-UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg) AUTORTFM_EXCEPT
+UE_AUTORTFM_CRITICAL_INLINE autortfm_transaction_status autortfm_transact_then_open(
+	void (*UninstrumentedWork)(void*), void* Arg) AUTORTFM_EXCEPT
 {
 	UninstrumentedWork(Arg);
-	return autortfm_committed;
+	return autortfm_transaction_committed;
 }
 #endif
 
 #if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API void autortfm_abort_transaction() AUTORTFM_NOEXCEPT;
+	UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void autortfm_abort_transaction() AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_abort_transaction() AUTORTFM_NOEXCEPT {}
+#endif
+
+#if UE_AUTORTFM_ENABLED
+	UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void autortfm_cascading_abort_transaction() AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_cascading_abort_transaction() AUTORTFM_NOEXCEPT {}
+#endif
+
+#if UE_AUTORTFM_ENABLED
+	UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void autortfm_cascading_retry_transaction() AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_cascading_retry_transaction() AUTORTFM_NOEXCEPT {}
+#endif
+
+#if UE_AUTORTFM_ENABLED
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_start_transaction() AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_start_transaction() AUTORTFM_NOEXCEPT {}
+#endif
+
+#if UE_AUTORTFM_ENABLED
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_commit_transaction() AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_commit_transaction() AUTORTFM_NOEXCEPT {}
 #endif
 
 #if UE_AUTORTFM_ENABLED
@@ -291,15 +301,6 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_abort_transaction() AUTORTFM_NOEXCEPT 
 UE_AUTORTFM_CRITICAL_INLINE autortfm_transaction_id autortfm_current_transaction_id() AUTORTFM_NOEXCEPT
 {
 	return 0;
-}
-#endif
-
-#if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API autortfm_result autortfm_commit_transaction() AUTORTFM_NOEXCEPT;
-#else
-UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_commit_transaction() AUTORTFM_NOEXCEPT
-{
-	return autortfm_aborted_by_language;
 }
 #endif
 
@@ -322,11 +323,11 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_open_no_sanitize(void (*work)(void* ar
 #endif
 
 #if UE_AUTORTFM_ENABLED
-	[[nodiscard]] UE_AUTORTFM_API autortfm_status autortfm_close(
+	[[nodiscard]] UE_AUTORTFM_API autortfm_transaction_status autortfm_close(
 		void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg);
 #else
 AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS
-[[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE autortfm_status autortfm_close(
+[[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE autortfm_transaction_status autortfm_close(
 	void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
 	UE_AUTORTFM_UNUSED(UninstrumentedWork);
@@ -335,7 +336,7 @@ AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS
 #if defined(__clang__)
 	__builtin_trap();
 #endif
-	return autortfm_status_aborted_by_language;
+	return autortfm_transaction_aborted_by_request;
 }
 AUTORTFM_RESTORE_UNREACHABLE_CODE_WARNINGS
 #endif

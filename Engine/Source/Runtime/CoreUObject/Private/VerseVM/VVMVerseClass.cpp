@@ -1210,8 +1210,8 @@ bool TraverseValueInternal(
 
 			if (bTransactional)
 			{
-				AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Operation(Subobject, CanonicalSubobjectName); });
-				if (Status != AutoRTFM::EContextStatus::OnTrack)
+				AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] { Operation(Subobject, CanonicalSubobjectName); });
+				if (Status != AutoRTFM::ETransactionStatus::Executing)
 				{
 					return false;
 				}
@@ -1268,8 +1268,8 @@ bool TraverseValueInternal(
 		UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*NativeStruct->GetEmergentType());
 		if (bTransactional)
 		{
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { TraverseSubobjectsInternal(InObject, StructAddress, ScriptStruct, NewPrefix, Operation, Flags); });
-			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] { TraverseSubobjectsInternal(InObject, StructAddress, ScriptStruct, NewPrefix, Operation, Flags); });
+			if (Status != AutoRTFM::ETransactionStatus::Executing)
 			{
 				return false;
 			}

@@ -70,15 +70,12 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 	{
 		VFailureContext* Failure = NativeFrame->RootFailureContext();
 
-		// Abort all the transactions owned by the VVM.
-		Failure->Fail(RunningContext);
+		// Abort all the transactions.
+		// This will pop *all* the AutoRTFM transactions from the AutoRTFM transaction stack.
+		AutoRTFM::CascadingAbortTransaction();
 
-		// Cascade-abort the outer transaction. This immediately rolls back
-		// the transaction, but does not immediately pop it from the AutoRTFM
-		// transaction stack. Once execution reaches the open -> closed
-		// boundary, this transaction is popped and all outer transactions will
-		// be aborted.
-		AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
+		// Abort all the transactions owned by the VVM.
+		Failure->Fail<FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted>(RunningContext);
 	}
 
 	// After the rollback, report the runtime error and terminate the active content scope.

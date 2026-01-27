@@ -4224,11 +4224,11 @@ void FObjectInitializer::PostConstructInit()
 		// The Class of the Class may not be available during very early initialization of CoreUObject.
 		if (UClass* ClassClass = Class->GetClass(); ClassClass && ClassClass->IsChildOf<UVerseClass>())
 		{
-			AutoRTFM::EContextStatus Status = AutoRTFM::CloseIfTransactional([&]
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&]
 			{
 				UE::FInitializedPropertyValueState(Obj).ActivateTracking();
 			});
-			check(Status == AutoRTFM::EContextStatus::OnTrack);
+			check(Status == AutoRTFM::ETransactionStatus::Executing);
 		}
 	}
 #endif

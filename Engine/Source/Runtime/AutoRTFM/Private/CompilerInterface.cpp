@@ -424,7 +424,7 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_llvm_missi
 	}
 
 	FContext* Context = FContext::Get();
-	Context->AbortByLanguageAndThrow();
+	Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 }
 
 extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_called_no_autortfm() noexcept

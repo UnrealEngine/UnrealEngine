@@ -3,11 +3,11 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "Transaction.h"
+#include "AutoRTFM.h"
 #include "TransactionInlines.h"
 
 #include "CallNestInlines.h"
 #include "ContextInlines.h"
-#include "ContextStatus.h"
 #include "HitSet.h"
 #include "Utils.h"
 
@@ -24,75 +24,25 @@ namespace AutoRTFM
 
 void FTransaction::Resurrect(FContext* const InContext)
 {
-	AUTORTFM_ASSERT(Context == InContext)
+	static TransactionID NextID = 1;
+
+	AUTORTFM_ASSERT(!IsActive())
 	AUTORTFM_ASSERT(IsFresh());
+	Context = InContext;
 	Parent = nullptr;
 	StatDepth = 1;
-	bIsStackScoped = false;
 	bIsInAllocateFn = false;
+	ID = NextID++;
 }
 
 void FTransaction::Suppress()
 {
-	Reset();
-}
-
-FTransaction** FTransaction::GetIntrusiveAddress()
-{
-	return &Parent;
-}
-
-FTransaction::FTransaction(FContext* InContext)
-	: Context(InContext)
-	, CommitTasks(Context->GetTaskPool())
-	, PreAbortTasks(Context->GetTaskPool())
-	, AbortTasks(Context->GetTaskPool())
-{
-	Resurrect(Context);
-}
-
-FTransaction::~FTransaction()
-{
-	Suppress();
-}
-
-void FTransaction::Initialize(FTransaction* InParent, bool bInIsStackScoped, FStackRange InStackRange)
-{
-	Parent = InParent;
-	bIsStackScoped = bInIsStackScoped;
-	StackRange = InStackRange;
-
-	if (Parent)
-	{
-		// For stats, record the nested depth of the transaction.
-		StatDepth = Parent->StatDepth + 1;
-	}
-	else
-	{
-		// Root-level transactions require completion and retry task lists.
-		CompletionTasks.emplace(Context->GetTaskPool());
-		RetryTasks.emplace(Context->GetTaskPool());
-	}
-
-	Stats.Collect<EStatsKind::AverageTransactionDepth>(StatDepth);
-	Stats.Collect<EStatsKind::MaximumTransactionDepth>(StatDepth);
-}
-
-void FTransaction::Reset()
-{
+	AUTORTFM_ASSERT(IsActive())
+	Context = nullptr;
 	CommitTasks.Reset();
 	PreAbortTasks.Reset();
 	AbortTasks.Reset();
-	if (CompletionTasks != std::nullopt)
-	{
-		CompletionTasks->Reset();
-		CompletionTasks = std::nullopt;
-	}
-	if (RetryTasks != std::nullopt)
-	{
-		RetryTasks->Reset();
-		RetryTasks = std::nullopt;
-	}
+
 	HitSet.Reset();
 	NewMemoryTracker.Reset();
 	WriteLog.Reset();
@@ -102,29 +52,59 @@ void FTransaction::Reset()
 	DeferredPopAllOnCommitHandlers.Reset();
 	DeferredPopAllOnAbortHandlers.Reset();
 
+	ID = 0;
+
+	bIsInAllocateFn = false;
+
 	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
+	AUTORTFM_SANITIZER_ONLY(SanitizerDisableCount = 0);
 
 	AUTORTFM_ASSERT(IsFresh());
+}
+
+FTransaction** FTransaction::GetIntrusiveAddress()
+{
+	return &Parent;
+}
+
+FTransaction::FTransaction(FContext* InContext)
+	: CommitTasks(InContext->GetTaskPool())
+	, PreAbortTasks(InContext->GetTaskPool())
+	, AbortTasks(InContext->GetTaskPool())
+{
+	Resurrect(InContext);
+}
+
+void FTransaction::Initialize(FTransaction* InParent, FStackRange InStackRange)
+{
+	Parent = InParent;
+	StackRange = InStackRange;
+
+	if (Parent)
+	{
+		// For stats, record the nested depth of the transaction.
+		StatDepth = Parent->StatDepth + 1;
+	}
+
+	Stats.Collect<EStatsKind::AverageTransactionDepth>(StatDepth);
+	Stats.Collect<EStatsKind::MaximumTransactionDepth>(StatDepth);
 }
 
 bool FTransaction::IsFresh() const
 {
 	return HitSet.IsEmpty() && NewMemoryTracker.IsEmpty() && WriteLog.IsEmpty() && CommitTasks.IsEmpty() && PreAbortTasks.IsEmpty()
-		&& AbortTasks.IsEmpty() && (CompletionTasks == std::nullopt || CompletionTasks->IsEmpty())
-		&& (RetryTasks == std::nullopt || RetryTasks->IsEmpty()) && DeferredPopOnCommitHandlers.IsEmpty()
-		&& DeferredPopOnAbortHandlers.IsEmpty() && DeferredPopAllOnCommitHandlers.IsEmpty()
-		&& DeferredPopAllOnAbortHandlers.IsEmpty()
+		&& AbortTasks.IsEmpty() && DeferredPopOnCommitHandlers.IsEmpty() && DeferredPopOnAbortHandlers.IsEmpty()
+		&& DeferredPopAllOnCommitHandlers.IsEmpty() && DeferredPopAllOnAbortHandlers.IsEmpty()
 #if AUTORTFM_SANITIZER
-		&& ClosedWrites.IsEmpty()
+		&& ClosedWrites.IsEmpty() && SanitizerDisableCount == 0
 #endif
 		;
 }
 
-void FTransaction::AbortWithoutThrowing()
+void FTransaction::Abort()
 {
-	AUTORTFM_VERBOSE("Aborting '%hs'!", GetContextStatusName(Context->GetStatus()));
-
-	AUTORTFM_ASSERT(Context->IsAborting());
+	AUTORTFM_ASSERT(IsActive());
+	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::Aborting);
 
 	Stats.Collect<EStatsKind::Abort>();
 	CollectStats();
@@ -142,58 +122,30 @@ void FTransaction::AbortWithoutThrowing()
 
 	// Call each of the post memory rollback on-abort handlers.
 	AbortTasks.RemoveEachBackward([&](TTask<void()>& Task) { Task(); });
-
-	if (IsNested())
-	{
-		AUTORTFM_ASSERT(Parent);
-	}
-	else
-	{
-		if (Context->IsRetrying())
-		{
-			CompletionTasks->Reset();
-			RetryTasks->RemoveEachForward([&](TTask<void()>& Task) { Task(); });
-		}
-		else
-		{
-			RetryTasks->Reset();
-			CompletionTasks->RemoveEachForward([&](TTask<void()>& Task) { Task(); });
-		}
-
-		AUTORTFM_ASSERT(Context->IsAborting());
-	}
 }
 
-void FTransaction::AbortAndThrow()
+void FTransaction::Commit()
 {
-	AbortWithoutThrowing();
-	Context->Throw();
-}
-
-bool FTransaction::AttemptToCommit()
-{
+	AUTORTFM_ASSERT(IsActive());
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::Committing);
 	AUTORTFM_ASSERT(Context->GetCurrentTransaction() == this);
 
 	Stats.Collect<EStatsKind::Commit>();
 	CollectStats();
 
-	bool bResult;
 	if (IsNested())
 	{
 		CommitNested();
-		bResult = true;
 	}
 	else
 	{
-		bResult = AttemptToCommitOuterNest();
+		CommitOuterNest();
 	}
-
-	return bResult;
 }
 
 void FTransaction::Undo()
 {
+	AUTORTFM_ASSERT(IsActive());
 	AUTORTFM_VERBOSE("Undoing a transaction...");
 
 	// Prevent custom rollback functions from triggering the AutoRTFM sanitizer
@@ -221,9 +173,8 @@ void FTransaction::Undo()
 
 void FTransaction::CommitNested()
 {
+	AUTORTFM_ASSERT(IsActive());
 	AUTORTFM_ASSERT(Parent);
-	AUTORTFM_ASSERT(CompletionTasks == std::nullopt);
-	AUTORTFM_ASSERT(RetryTasks == std::nullopt);
 
 	// Disable the sanitizer for the scope of this function as we may allocate
 	// memory, which may call autortfm_sanitizer_open_write().
@@ -317,13 +268,10 @@ void FTransaction::CommitNested()
 	Parent->NewMemoryTracker.Merge(NewMemoryTracker);
 }
 
-bool FTransaction::AttemptToCommitOuterNest()
+void FTransaction::CommitOuterNest()
 {
+	AUTORTFM_ASSERT(IsActive());
 	AUTORTFM_ASSERT(!Parent);
-
-	AUTORTFM_VERBOSE("About to run commit tasks!");
-	Context->DumpState();
-	AUTORTFM_VERBOSE("Running commit tasks...");
 
 	PreAbortTasks.Reset();
 	AbortTasks.Reset();
@@ -331,11 +279,6 @@ bool FTransaction::AttemptToCommitOuterNest()
 	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
 
 	CommitTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
-
-	RetryTasks->Reset();
-	CompletionTasks->RemoveEachForward([](TTask<void()>& Task) { Task(); });
-
-	return true;
 }
 
 #if AUTORTFM_SANITIZER

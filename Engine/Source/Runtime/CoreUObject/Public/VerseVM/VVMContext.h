@@ -520,10 +520,10 @@ struct FAccessContext : FContext
 			F);
 	}
 
-	// Called when a native call to C++, via AutoRTFM::Close() returns a status
-	// that is not OnTrack. This function will handle the failure based on the
+	// Called when a native call to C++, via AutoRTFM::Close() returns a result
+	// that is not Executing. This function will handle the failure based on the
 	// failure kind.
-	COREUOBJECT_API FOpResult HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult HandleAutoRTFMFailure(AutoRTFM::ETransactionStatus TransactionResult);
 
 	// Calls Functor in the closed.
 	// If the transaction fails, then the failure status is translated to an
@@ -536,7 +536,7 @@ struct FAccessContext : FContext
 	[[nodiscard]] AUTORTFM_DISABLE FOpResult Close(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
 	{
 		FOpResult Result{FOpResult::Return};
-		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
 			if constexpr (std::is_same_v<FunctorReturnType, FOpResult>)
 			{
 				Result = Functor();
@@ -546,7 +546,7 @@ struct FAccessContext : FContext
 				Functor();
 			}
 		});
-		if (Status != AutoRTFM::EContextStatus::OnTrack)
+		if (Status != AutoRTFM::ETransactionStatus::Executing)
 		{
 			return {HandleAutoRTFMFailure(Status)};
 		}

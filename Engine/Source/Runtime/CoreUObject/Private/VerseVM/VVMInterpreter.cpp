@@ -1274,10 +1274,6 @@ class AUTORTFM_DISABLE FInterpreter
 			FailedContext = Parent;
 		}
 
-		// Clear the AutoRTFM transaction status to end the chain of throws at
-		// open -> closed boundaries, when hitting an AutoRTFM abort.
-		AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-
 		State = FExecutionState(FailedContext->FailurePC, FailedContext->Frame.Get());
 		_FailureContext = FailedContext->Parent.Get();
 		EffectToken.Set(Context, FailedContext->IncomingEffectToken.Get());
@@ -5327,10 +5323,10 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			V_DIE_IF(EffectToken.Get(Context).IsPlaceholder());
 			V_DIE_UNLESS(Context.NativeFrame()->IsCurrent(Context));
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
 				ModuleCDO = Module->GetDefaultObject();
 			});
-			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			if (Status != AutoRTFM::ETransactionStatus::Executing)
 			{
 				FOpResult Result = Context.HandleAutoRTFMFailure(Status);
 				V_DIE_UNLESS(Result.IsError());
@@ -6428,7 +6424,7 @@ public:
 
 	FOpResult::EKind Execute()
 	{
-		V_DIE_UNLESS(AutoRTFM::ForTheRuntime::GetContextStatus() == AutoRTFM::EContextStatus::OnTrack);
+		V_DIE_UNLESS(AutoRTFM::IsTransactional());
 
 		if (CVarTrace.GetValueOnAnyThread())
 		{

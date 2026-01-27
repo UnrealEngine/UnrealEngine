@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "AutoRTFM/Defines.h"
@@ -92,10 +93,10 @@ struct TTaskNativeHookClosed : VTaskNativeHook
 			Context,
 			/*InInvoker*/ [] AUTORTFM_ENABLE(FAllocationContext Context, VTaskNativeHook * This, VTask * Task) { static_cast<TTaskNativeHookClosed*>(This)->Func(Context, Task); },
 			/*InTransactionalInvoker*/ [] AUTORTFM_DISABLE(FAllocationContext Context, VTaskNativeHook * This, VTask * Task) {
-				AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+				AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
 					static_cast<TTaskNativeHookClosed*>(This)->Func(Context, Task);
 				});
-				V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack); },
+				V_DIE_UNLESS(Status == AutoRTFM::ETransactionStatus::Executing); },
 			/*InDestructor*/ [](VTaskNativeHook* This) {
 				// Destroy only what's not already contained in the base class
 				static_cast<TTaskNativeHookClosed*>(This)->Func.~FunctorTypeDecayed(); })

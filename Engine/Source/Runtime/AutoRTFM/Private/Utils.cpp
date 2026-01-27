@@ -104,7 +104,7 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int
 			}
 			if (FContext* const Context = FContext::Get())
 			{
-				Context->AbortByLanguageAndThrow();
+				Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 			}
 			break;
 

@@ -408,10 +408,10 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 	{
 		V_REQUIRE_CONCRETE(Context.NativeFrame()->EffectToken.Follow());
 		V_DIE_UNLESS(Context.NativeFrame()->IsCurrent(Context));
-		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
 			NewUObject();
 		});
-		if (Status != AutoRTFM::EContextStatus::OnTrack)
+		if (Status != AutoRTFM::ETransactionStatus::Executing)
 		{
 			return {Context.HandleAutoRTFMFailure(Status)};
 		}

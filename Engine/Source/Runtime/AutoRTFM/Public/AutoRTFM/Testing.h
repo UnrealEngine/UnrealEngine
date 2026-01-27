@@ -42,7 +42,7 @@ template <typename TFunctor>
 static UE_AUTORTFM_FORCEINLINE void Abort(AUTORTFM_IMPLICIT_ENABLE const TFunctor& Functor)
 {
 	const ETransactionResult Result = Transact(Functor);
-	AUTORTFM_TESTING_ASSERT(ETransactionResult::Committed != Result);
+	AUTORTFM_TESTING_ASSERT(HasAborted(Result));
 }
 
 // Force set the AutoRTFM runtime state. Used in testing. Returns the old value.

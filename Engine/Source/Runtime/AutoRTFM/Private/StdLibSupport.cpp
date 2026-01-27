@@ -95,7 +95,7 @@ AUTORTFM_INTERNAL void ThrowErrorFormatContainsPercentN()
 {
 	AUTORTFM_WARN("AutoRTFM does not support format strings containing '%%n'");
 	FContext* Context = FContext::Get();
-	Context->AbortByLanguageAndThrow();
+	Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 }
 
 // Throws an error if the format string contains a '%n'.
@@ -229,7 +229,7 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API FILE* RTFM___acrt_iob_func(unsigned
 		{
 			AUTORTFM_WARN("Attempt to get file descriptor %d (not 1 or 2) in __acrt_iob_func.", Index);
 			FContext* Context = FContext::Get();
-			Context->AbortByLanguageAndThrow();
+			Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 			return NULL;
 		}
 	}

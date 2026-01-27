@@ -5,25 +5,21 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "CallNest.h"
-#include "Context.h"
 
 namespace AutoRTFM
 {
 
 template <typename TTryFunctor>
-void FCallNest::Try(const TTryFunctor& TryFunctor)
+ETransactionStatus FCallNest::Try(const TTryFunctor& TryFunctor)
 {
 	AbortJump.TryCatch(
 		[&]()
 		{
 			TryFunctor();
-			AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+			AUTORTFM_ASSERT(Status == ETransactionStatus::Executing);
 		},
-		[&]()
-		{
-			AUTORTFM_ASSERT(Context->GetStatus() != EContextStatus::Idle);
-			AUTORTFM_ASSERT(Context->GetStatus() != EContextStatus::OnTrack);
-		});
+		[&]() { AUTORTFM_ASSERT(Status != ETransactionStatus::Executing); });
+	return Status;
 }
 
 }  // namespace AutoRTFM

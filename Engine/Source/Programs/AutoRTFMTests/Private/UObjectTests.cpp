@@ -741,13 +741,13 @@ TEST_CASE("UObject.FUObjectThreadContext")
 		
 		static void CtorCreateInnerClosed(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
 		{
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
 				CreateObjectWithCtor(nullptr);
 				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
 			});
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
+			REQUIRE(AutoRTFM::ETransactionStatus::Executing == Status);
 		}
 		
 		static void CtorCreateInnerTransact(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
@@ -763,12 +763,12 @@ TEST_CASE("UObject.FUObjectThreadContext")
 		static void CtorAbort(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
 		{
 			REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::AbortTransaction();
 				FAIL(/* unreachable */);
 			});
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == Status);
+			REQUIRE(AutoRTFM::ETransactionStatus::AbortedByRequest == Status);
 		}
 	};
 
@@ -797,27 +797,6 @@ TEST_CASE("UObject.FUObjectThreadContext")
 			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 
 			AutoRTFM::AbortTransaction();
-			FAIL(/* unreachable */);
-		});
-
-		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-	}
-
-	SECTION("Transact(Open(UObjectCtor(Rollback)), UObjectCtor(Abort))")
-	{
-		AutoRTFM::Testing::Abort([&]
-		{
-			REQUIRE(AutoRTFM::IsClosed());
-			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-				
-			AutoRTFM::Open([&]
-			{
-				AutoRTFM::ForTheRuntime::RollbackTransaction();
-			});
-
-			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-
-			Fns::CreateObjectWithCtor(Fns::CtorAbort);
 			FAIL(/* unreachable */);
 		});
 
@@ -938,7 +917,7 @@ TEST_CASE("UObject.ReleaseRef")
 		});
 	}
 
-	SECTION("With Cascading Abort")
+	SECTION("With Cascading Retry")
 	{
 		UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>();
 

@@ -71,31 +71,124 @@ static constexpr autortfm_mode DestructorMode = AUTORTFM_MODE_OF_CALL(std::declv
 template <typename Type, typename... ArgTypes>
 static constexpr autortfm_mode ConstructorMode = AUTORTFM_MODE_OF_CALL(::new Type(std::declval<ArgTypes>()...));
 
-// The transaction result provides information on how a transaction completed. This is either Committed,
-// or one of the various AbortedBy* variants to show why an abort occurred.
+// The transaction result provides information on how a transaction completed.
 enum class ETransactionResult
 {
-	// The transaction aborted because of an explicit call to AbortTransaction or RollbackTransaction.
-	AbortedByRequest = autortfm_aborted_by_request,
+	// The transaction committed successfully. For a nested transaction this does not mean that the transaction effects
+	// cannot be undone later if the parent transaction is aborted for any reason.
+	Committed = autortfm_transaction_committed,
+
+	// The transaction aborted because of an explicit call to AbortTransaction.
+	AbortedByRequest = autortfm_transaction_aborted_by_request,
 
 	// The transaction aborted because of unhandled constructs in the code (atomics, unhandled function calls, etc).
-	AbortedByLanguage = autortfm_aborted_by_language,
+	AbortedByLanguage = autortfm_transaction_aborted_by_language,
+
+	// The transaction aborted because a new transaction nest was attempted (via OnCommit) while the
+	// current transaction was being committed.
+	AbortedByTransactDuringCommit = autortfm_transaction_aborted_by_transact_during_commit,
+
+	// The transaction aborted because a new transaction nest was attempted (via OnAbort) while the
+	// current transaction was being aborted.
+	AbortedByTransactDuringAbort = autortfm_transaction_aborted_by_transact_during_abort,
+
+	// The transaction aborted because a new transaction nest was attempted (via OnRetry) while the
+	// current transaction was being retried.
+	AbortedByTransactDuringRetry = autortfm_transaction_aborted_by_transact_during_retry,
+
+	// The transaction aborted because a new transaction nest was attempted (via OnComplete) while the
+	// current transaction was being retried.
+	AbortedByTransactDuringCompletion = autortfm_transaction_aborted_by_transact_during_complete,
+
+	// The transaction aborted because of an explicit call to CascadingAbortTransaction.
+	AbortedByCascadingAbort = autortfm_transaction_aborted_by_cascading_abort,
+};
+
+// The transaction status provides information on how a transaction is currently executing or completed.
+// ETransactionStatus is a superset of ETransactionResult.
+enum class ETransactionStatus
+{
+	// The transaction aborted because of an explicit call to AbortTransaction.
+	Executing = autortfm_transaction_executing,
 
 	// The transaction committed successfully. For a nested transaction this does not mean that the transaction effects
 	// cannot be undone later if the parent transaction is aborted for any reason.
-	Committed = autortfm_committed,
+	Committed = autortfm_transaction_committed,
 
-	// The transaction aborted because a new transaction nest was attempted (via OnCommit or OnComplete) while the
+	// The transaction aborted because of an explicit call to AbortTransaction.
+	AbortedByRequest = autortfm_transaction_aborted_by_request,
+
+	// The transaction aborted because of unhandled constructs in the code (atomics, unhandled function calls, etc).
+	AbortedByLanguage = autortfm_transaction_aborted_by_language,
+
+	// The transaction aborted because a new transaction nest was attempted (via OnCommit) while the
 	// current transaction was being committed.
-	AbortedByTransactDuringCommit = autortfm_aborted_by_transact_during_commit,
+	AbortedByTransactDuringCommit = autortfm_transaction_aborted_by_transact_during_commit,
 
-	// The transaction aborted because a new transaction nest was attempted (via OnAbort or OnRetry) while the
+	// The transaction aborted because a new transaction nest was attempted (via OnAbort) while the
 	// current transaction was being aborted.
-	AbortedByTransactDuringAbort = autortfm_aborted_by_transact_during_abort,
+	AbortedByTransactDuringAbort = autortfm_transaction_aborted_by_transact_during_abort,
+
+	// The transaction aborted because a new transaction nest was attempted (via OnRetry) while the
+	// current transaction was being retried.
+	AbortedByTransactDuringRetry = autortfm_transaction_aborted_by_transact_during_retry,
+
+	// The transaction aborted because a new transaction nest was attempted (via OnComplete) while the
+	// current transaction was being retried.
+	AbortedByTransactDuringCompletion = autortfm_transaction_aborted_by_transact_during_complete,
 
 	// The transaction aborted because of an explicit call to CascadingAbortTransaction.
-	AbortedByCascade = autortfm_aborted_by_cascade
+	AbortedByCascadingAbort = autortfm_transaction_aborted_by_cascading_abort,
+
+	// The transaction aborted because of an explicit call to CascadingRetryTransaction.
+	AbortedByCascadingRetry = autortfm_transaction_aborted_by_cascading_retry,
 };
+
+// Returns true if the given ETransactionStatus or ETransactionResult represents a transaction
+// that has aborted.
+template <typename T>
+requires(std::is_same_v<T, ETransactionStatus> || std::is_same_v<T, ETransactionResult>)
+inline bool HasAborted(T State)
+{
+	if constexpr (std::is_same_v<T, ETransactionStatus>)
+	{
+		if (State == T::AbortedByCascadingRetry)
+		{
+			return true;
+		}
+	}
+	switch (State)
+	{
+		case T::AbortedByRequest:
+		case T::AbortedByLanguage:
+		case T::AbortedByTransactDuringCommit:
+		case T::AbortedByTransactDuringAbort:
+		case T::AbortedByCascadingAbort:
+			return true;
+		default:
+			return false;
+	}
+}
+
+// Returns true if Status is AbortedByCascadingAbort or AbortedByCascadingRetry.
+inline bool IsCascading(ETransactionStatus Status)
+{
+	switch (Status)
+	{
+		case ETransactionStatus::Executing:
+		case ETransactionStatus::Committed:
+		case ETransactionStatus::AbortedByRequest:
+		case ETransactionStatus::AbortedByLanguage:
+		case ETransactionStatus::AbortedByTransactDuringCommit:
+		case ETransactionStatus::AbortedByTransactDuringAbort:
+		case ETransactionStatus::AbortedByTransactDuringRetry:
+		case ETransactionStatus::AbortedByTransactDuringCompletion:
+			return false;
+		case ETransactionStatus::AbortedByCascadingAbort:
+		case ETransactionStatus::AbortedByCascadingRetry:
+			return true;
+	}
+}
 
 // The context status shows what state the AutoRTFM context is currently in.
 enum class EContextStatus : uint8_t
@@ -104,53 +197,24 @@ enum class EContextStatus : uint8_t
 	Idle = autortfm_status_idle,
 
 	// An OnTrack status means we are in transactional code.
-	OnTrack = autortfm_status_ontrack,
+	OnTrack = autortfm_status_on_track,
 
-	// Reserved for a full STM future.
-	AbortedByFailedLockAcquisition = autortfm_status_aborted_by_failed_lock_aquisition,
-
-	// An AbortedByLanguage status means that we found some unhandled constructs in the code
-	// (atomics, unhandled function calls, etc) and are currently aborting because of it.
-	AbortedByLanguage = autortfm_status_aborted_by_language,
-
-	// An AbortedByRequest status means that a call to AbortTransaction or RollbackTransaction occurred,
-	// and we are currently aborting because of it.
-	AbortedByRequest = autortfm_status_aborted_by_request,
-
-	// A Committing status means we are currently attempting to commit a transaction.
+	// We are currently running the on-commit handlers for a transaction.
 	Committing = autortfm_status_committing,
 
-	// An AbortedByCascadingAbort status means that a call to CascadingAbortTransaction or
-	// CascadingRollbackTransaction occurred, and we are currently aborting because of it.
-	AbortedByCascadingAbort = autortfm_status_aborted_by_cascading_abort,
+	// We are currently running the on-abort handlers for a transaction.
+	Aborting = autortfm_status_aborting,
 
-	// An AbortedByCascadingRetry status means that a call to CascadingRetryTransaction occurred,
-	// and we are currently aborting because of it.
-	AbortedByCascadingRetry = autortfm_status_aborted_by_cascading_retry,
+	// We are currently running the on-retry handlers for a transaction stack.
+	Retrying = autortfm_status_retrying,
+
+	// We are currently running the on-complete handlers for a transaction stack.
+	Completing = autortfm_status_completing,
 
 	// Means we are in a static local initializer which always run in the open.
 	// `IsTransactional()` will return `false` when in this state.
 	InStaticLocalInitializer = autortfm_status_in_static_local_initializer,
 };
-
-// Returns true if Status represents one of the "aborting" states.
-inline bool IsStatusAborting(EContextStatus Status)
-{
-	switch (Status)
-	{
-		case EContextStatus::AbortedByFailedLockAcquisition:
-		case EContextStatus::AbortedByLanguage:
-		case EContextStatus::AbortedByRequest:
-		case EContextStatus::AbortedByCascadingAbort:
-		case EContextStatus::AbortedByCascadingRetry:
-			return true;
-		case EContextStatus::Idle:
-		case EContextStatus::OnTrack:
-		case EContextStatus::Committing:
-		case EContextStatus::InStaticLocalInitializer:
-			return false;
-	}
-}
 
 // An opaque unique identifier for a transaction.
 using TransactionID = autortfm_transaction_id;
@@ -230,8 +294,6 @@ private:
 #if UE_AUTORTFM
 namespace ForTheRuntime
 {
-UE_AUTORTFM_API void CascadingAbortTransactionInternal();
-UE_AUTORTFM_API void CascadingRetryTransactionInternal();
 UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
 UE_AUTORTFM_API void OnPreAbortInternal(TTask<void()>&& Work);
 UE_AUTORTFM_API void OnAbortInternal(TTask<void()>&& Work);
@@ -322,25 +384,44 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsClosed()
 	return autortfm_is_closed();
 }
 
-// Tells us if we are currently committing a transaction. This will return true
-// when inside an on-commit handler.
+// Returns the current AutoRTFM context status.
+UE_AUTORTFM_CRITICAL_INLINE EContextStatus ContextStatus()
+{
+	return static_cast<EContextStatus>(autortfm_get_context_status());
+}
+
+// Tells us if we are currently committing a transaction.
+// This will return true when inside an on-abort, on-commit, on-complete or on-retry handler.
 UE_AUTORTFM_CRITICAL_INLINE bool IsCommitting()
 {
-	return autortfm_is_committing();
+	return ContextStatus() == EContextStatus::Committing;
 }
 
-// Tells us if we are currently committing or aborting a transaction. This will return true
-// when inside an on-abort, on-commit, on-complete or on-retry handler.
-UE_AUTORTFM_CRITICAL_INLINE bool IsCommittingOrAborting()
-{
-	return autortfm_is_committing_or_aborting();
-}
-
-// Tells us if we are currently retrying a transaction. This will return true when inside an
-// on-abort or on-retry handler that was triggered by CascadingRetryTransaction.
+// Tells us if we are currently retrying a transaction.
+// This will return true when inside an on-retry handler.
 UE_AUTORTFM_CRITICAL_INLINE bool IsRetrying()
 {
-	return autortfm_is_retrying();
+	return ContextStatus() == EContextStatus::Retrying;
+}
+
+// Tells us if we are currently committing or aborting a transaction.
+// This will return true when inside an on-abort, on-commit, on-complete or on-retry handler.
+// TODO(SOL-8967): This function name is misleading. Rename to something sensible.
+UE_AUTORTFM_CRITICAL_INLINE bool IsCommittingOrAborting()
+{
+	switch (ContextStatus())
+	{
+		case AutoRTFM::EContextStatus::Committing:
+		case AutoRTFM::EContextStatus::Aborting:
+		case AutoRTFM::EContextStatus::Completing:
+		case AutoRTFM::EContextStatus::Retrying:
+			return true;
+		default:
+		case AutoRTFM::EContextStatus::Idle:
+		case AutoRTFM::EContextStatus::OnTrack:
+		case AutoRTFM::EContextStatus::InStaticLocalInitializer:
+			return false;
+	}
 }
 
 // Returns true if the passed-in pointer is on the stack of the currently-executing transaction.
@@ -392,26 +473,62 @@ UE_AUTORTFM_CRITICAL_INLINE ETransactionResult TransactThenOpen(const FunctorTyp
 	return Result;
 }
 
-// Ends a transaction while in the closed, discarding all effects.
-// Sends control to the end of the transaction immediately.
+// Immediately aborts and pop the top-most transaction, discarding all effects.
+// When called from the closed, control will jump to end of the next outer
+// Transact() or Close().
+// When called from the open, execution will continue until the next
+// open -> closed transition, upon which, control will immediately jump to end
+// of the next outer Transact() or Close().
 UE_AUTORTFM_CRITICAL_INLINE void AbortTransaction()
 {
 	autortfm_abort_transaction();
 }
 
-// End a transaction nest in the closed, discarding all effects. This cascades,
-// meaning an abort of a nested transaction will cause all transactions in the
-// nest to abort. Once the transaction has aborted, on-complete callbacks will
-// be invoked. Finally, control will be returned to the end of the outermost
-// Transact.
-#if UE_AUTORTFM
+// Immediately aborts and pops all transactions, discarding all effects.
+// When called from the closed, control will jump to end of the next outer
+// Transact() or Close().
+// When called from the open, execution will continue until the next
+// open -> closed transition, upon which, control will immediately jump to end
+// of the next outer Transact() or Close().
+// This process will repeat until the the outermost transaction is reached,
+// upon which all registered on-complete callbacks will be invoked.
 UE_AUTORTFM_CRITICAL_INLINE void CascadingAbortTransaction()
 {
-	ForTheRuntime::CascadingAbortTransactionInternal();
+	autortfm_cascading_abort_transaction();
 }
-#else
-UE_AUTORTFM_CRITICAL_INLINE void CascadingAbortTransaction() {}
-#endif
+
+// Immediately aborts and pops all transactions, discarding all effects, then
+// retries the outermost transaction.
+// When called from the closed, control will jump to end of the next outer
+// Transact() or Close().
+// When called from the open, execution will continue until the next
+// open -> closed transition, upon which, control will immediately jump to end
+// of the next outer Transact() or Close().
+// This process will repeat until the the outermost transaction is reached,
+// upon which all registered on-retry callbacks will be invoked, then the
+// outermost transaction will be restarted.
+UE_AUTORTFM_CRITICAL_INLINE void CascadingRetryTransaction()
+{
+	autortfm_cascading_retry_transaction();
+}
+
+// Manually create a new transaction from open code and push it as a transaction nest.
+// Can only be called within an already active parent transaction (EG. this cannot start
+// a transaction nest itself).
+// Can only be called from the open.
+AUTORTFM_DISABLE UE_AUTORTFM_CRITICAL_INLINE void StartTransaction()
+{
+	autortfm_start_transaction();
+}
+
+// Manually commit the top transaction nest, popping it from the execution scope.
+// Can only be called within an already active parent transaction (EG. this cannot end
+// a transaction nest itself).
+// Can only be called from the open.
+AUTORTFM_DISABLE UE_AUTORTFM_CRITICAL_INLINE void CommitTransaction()
+{
+	autortfm_commit_transaction();
+}
 
 // Optional flags that can be passed as the first template argument to Open().
 enum class EOpenFlags
@@ -556,22 +673,22 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 // return to the closed as quickly as possible to avoid the risk of the
 // transaction being used in its rolled-back state.
 template <typename FunctorType>
-[[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE EContextStatus Close(AUTORTFM_IMPLICIT_ENABLE const FunctorType& Functor)
+[[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE ETransactionStatus Close(AUTORTFM_IMPLICIT_ENABLE const FunctorType& Functor)
 {
 #if UE_AUTORTFM_ENABLED
 	static constexpr autortfm_mode FunctorAutoRTFMMode = CallMode<FunctorType>;
 	static_assert(FunctorAutoRTFMMode == autortfm_mode_enable,
 		"AutoRTFM mode of functor passed to AutoRTFM::Close() is not autortfm_mode_enable");
 #endif
-	return static_cast<EContextStatus>(autortfm_close(&AutoRTFMFunctorInvoker<FunctorType>,
+	return static_cast<ETransactionStatus>(autortfm_close(&AutoRTFMFunctorInvoker<FunctorType>,
 		AutoRTFMLookupInstrumentedFunctorInvoker<FunctorType>(Functor), const_cast<void*>(static_cast<const void*>(&Functor))));
 }
 
 // Similar to Close(), but can be called from outside of a transaction.
 // If called from outside a transaction then CloseIfTransactional() will
-// call Functor and always return EContextStatus::OnTrack.
+// call Functor and always return ETransactionStatus::Executing.
 template <typename FunctorType>
-[[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE EContextStatus CloseIfTransactional(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
+[[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE ETransactionStatus CloseIfTransactional(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
 {
 #if UE_AUTORTFM_ENABLED
 	if (IsTransactional())
@@ -581,29 +698,13 @@ template <typename FunctorType>
 	else
 	{
 		Functor();
-		return EContextStatus::OnTrack;
+		return ETransactionStatus::Executing;
 	}
 #else
 	Functor();
-	return EContextStatus::OnTrack;
+	return ETransactionStatus::Executing;
 #endif
 }
-
-// Force a transaction nest to be retried. Once the transaction has aborted,
-// all on-retry handlers will be called before retrying the transaction.
-// This is an expensive operation and should thus be used with extreme caution.
-// If this is called outside of a transaction, the call is ignored.
-#if UE_AUTORTFM
-UE_AUTORTFM_CRITICAL_INLINE void CascadingRetryTransaction()
-{
-	if (autortfm_is_closed())
-	{
-		ForTheRuntime::CascadingRetryTransactionInternal();
-	}
-}
-#else
-UE_AUTORTFM_CRITICAL_INLINE void CascadingRetryTransaction() {}
-#endif
 
 #if UE_AUTORTFM
 // Have some work happen when this transaction commits.
@@ -1093,51 +1194,6 @@ UE_AUTORTFM_API bool ShouldRetryNonNestedTransactions();
 
 // Returns true if we should also retry nested transactions.
 UE_AUTORTFM_API bool ShouldRetryNestedTransactionsToo();
-
-// Manually create a new transaction from open code and push it as a transaction nest.
-// Can only be called within an already active parent transaction (EG. this cannot start
-// a transaction nest itself).
-AUTORTFM_DISABLE UE_AUTORTFM_API void StartTransaction();
-
-// Manually commit the top transaction nest, popping it from the execution scope.
-// Can only be called within an already active parent transaction (EG. this cannot end
-// a transaction nest itself).
-AUTORTFM_DISABLE UE_AUTORTFM_API ETransactionResult CommitTransaction();
-
-// Manually clear the status of a user abort from the top transaction in a nest.
-AUTORTFM_DISABLE UE_AUTORTFM_API void ClearTransactionStatus();
-
-// Returns the current transaction status.
-AUTORTFM_DISABLE UE_AUTORTFM_API EContextStatus GetContextStatus();
-
-// RollbackTransaction() aborts the current transaction.
-// If the transaction is scoped, then this is kept on the transaction stack
-// until we return to the closed. Attempting to use this transaction before
-// transitioning to the closed is undefined behaviour.
-// If the transaction is unscoped, then this is popped immediately.
-// RollbackTransaction() sets the transaction status to AbortedByRequest.
-AUTORTFM_DISABLE UE_AUTORTFM_API void RollbackTransaction();
-
-// CascadingAbortRollbackTransaction() rolls back the current scoped
-// transaction, which must be a scoped transaction (i.e. created by
-// AutoRTFM::Transact() and not by StartTransaction()).
-// CascadingAbortRollbackTransaction() sets the transaction status to
-// AbortedByCascadingAbort, which will cause the next open -> closed
-// transition point to abort all transactions on the transaction nest.
-// Attempting to use any transactions in the open while unwinding is
-// undefined behaviour.
-AUTORTFM_DISABLE UE_AUTORTFM_API void CascadingAbortRollbackTransaction();
-
-// CascadingRetryRollbackTransaction() rolls back the current scoped
-// transaction, which must be a scoped transaction (i.e. created by
-// AutoRTFM::Transact() and not by StartTransaction()).
-// CascadingRetryRollbackTransaction() sets the transaction status to
-// AbortedByCascadingRetry, which will cause the next open -> closed
-// transition point to abort all transactions on the transaction nest,
-// and then retry the outermost transaction.
-// Attempting to use any transactions in the open while unwinding is
-// undefined behaviour.
-AUTORTFM_DISABLE UE_AUTORTFM_API void CascadingRetryRollbackTransaction();
 
 // Reserved for future.
 UE_AUTORTFM_CRITICAL_INLINE void RecordOpenRead(void const*, size_t) {}

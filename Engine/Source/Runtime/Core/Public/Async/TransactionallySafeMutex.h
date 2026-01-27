@@ -119,11 +119,11 @@ private:
 	bool InTheClosed()
 	{
 		bool Result;
-		AutoRTFM::EContextStatus Status = AutoRTFM::Close([this, &Result]
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this, &Result]
 		{
 			Result = (this->*Functor)();
 		});
-		check(Status == AutoRTFM::EContextStatus::OnTrack);
+		check(Status == AutoRTFM::ETransactionStatus::Executing);
 		return Result;
 	}
 

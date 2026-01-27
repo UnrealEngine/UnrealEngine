@@ -51,9 +51,8 @@ TEST_CASE("Metrics.TransactionCounts")
 	{
 		AutoRTFM::TransactThenOpen([]
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
-			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
+			AutoRTFM::StartTransaction();
+			AutoRTFM::AbortTransaction();
 		});
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
 		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
@@ -68,9 +67,8 @@ TEST_CASE("Metrics.TransactionCounts")
 	{
 		AutoRTFM::TransactThenOpen([]
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
-			AutoRTFM::ForTheRuntime::CommitTransaction();
-			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
+			AutoRTFM::StartTransaction();
+			AutoRTFM::CommitTransaction();
 		});
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
 		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);

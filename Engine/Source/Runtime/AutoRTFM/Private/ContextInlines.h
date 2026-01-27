@@ -6,7 +6,6 @@
 
 #include "AutoRTFM/Defines.h"
 #include "Context.h"
-#include "MetricsPriv.h"
 #include "TransactionInlines.h"
 
 namespace AutoRTFM
@@ -59,20 +58,26 @@ UE_AUTORTFM_FORCEINLINE void FContext::DidFree(void* LogicalAddress)
 	}
 }
 
-UE_AUTORTFM_FORCEINLINE bool FContext::AttemptToCommitTransaction(FTransaction* const Transaction)
+UE_AUTORTFM_FORCEINLINE void FContext::DeferUntilComplete(TTask<void()>&& Callback)
 {
-	AUTORTFM_ASSERT(EContextStatus::OnTrack == Status);
+	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 
-	Status = EContextStatus::Committing;
+	// We explicitly must copy the function here because the original was allocated
+	// within a transactional context, and thus the memory is allocating under
+	// transactionalized conditions. By copying, we create an open copy of the callback.
+	TTask<void()> Copy(Callback);
+	CompletionTasks.Add(std::move(Copy));
+}
 
-	if (Transaction->AttemptToCommit())
-	{
-		IncrementNumTransactionsCommittedMetric();
-		Status = EContextStatus::OnTrack;
-		return true;
-	}
+UE_AUTORTFM_FORCEINLINE void FContext::DeferUntilRetry(TTask<void()>&& Callback)
+{
+	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 
-	return false;
+	// We explicitly must copy the function here because the original was allocated
+	// within a transactional context, and thus the memory is allocating under
+	// transactionalized conditions. By copying, we create an open copy of the callback.
+	TTask<void()> Copy(Callback);
+	RetryTasks.Add(std::move(Copy));
 }
 
 }  // namespace AutoRTFM

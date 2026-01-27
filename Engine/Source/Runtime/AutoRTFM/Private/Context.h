@@ -36,25 +36,15 @@ public:
 	// This is public API
 	ETransactionResult Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg);
 
-	EContextStatus CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg);
+	ETransactionStatus CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg);
 
-	// Open API - no throw
 	void StartTransaction();
+	void AbortTransaction(ETransactionStatus Reason);
+	void AbortTransactionAndThrow(ETransactionStatus Reason);
 
-	// No throw
-	void RollbackTransaction(EContextStatus NewStatus);
+	void CommitTransaction();
 
-	ETransactionResult CommitTransaction();
-	[[noreturn]] void AbortTransaction(EContextStatus NewStatus);
-	void ClearTransactionStatus();
-	inline bool IsAborting() const
-	{
-		return IsStatusAborting(Status);
-	}
-	bool IsTransactional() const;
-	bool IsCommitting() const;
-	bool IsCommittingOrAborting() const;
-	bool IsRetrying() const;
+	void MaybeThrow();
 
 	// Record that a write is about to occur at the given LogicalAddress of Size bytes.
 	void RecordWrite(void* LogicalAddress, size_t Size);
@@ -66,9 +56,10 @@ public:
 	void DidAllocate(void* LogicalAddress, size_t Size);
 	void DidFree(void* LogicalAddress);
 
-	// The rest of this is internalish.
-	[[noreturn]] void AbortByLanguageAndThrow();
+	inline void DeferUntilComplete(TTask<void()>&& Callback);
+	inline void DeferUntilRetry(TTask<void()>&& Callback);
 
+	// The rest of this is internalish.
 	inline uint64_t GetNumDeferredTransactions() const
 	{
 		return NumDeferredTransactions;
@@ -89,11 +80,6 @@ public:
 	{
 		return CurrentTransaction;
 	}
-
-	inline FCallNest* GetCurrentNest() const
-	{
-		return CurrentNest;
-	}
 	inline bool IsContextThread() const
 	{
 		return CurrentThreadId == FThreadID::GetCurrent();
@@ -102,9 +88,10 @@ public:
 	{
 		return IsContextThread() ? Status : EContextStatus::Idle;
 	}
-	[[noreturn]] void Throw();
-
-	void DumpState() const;
+	inline bool IsTransactional() const
+	{
+		return GetStatus() == EContextStatus::OnTrack;
+	}
 
 	inline void EnteringStaticLocalInitializer()
 	{
@@ -167,6 +154,8 @@ public:
 #endif
 
 private:
+	struct FAutoCommitOnException;
+
 	UE_AUTORTFM_API static FContext* Instance;
 
 	FContext()
@@ -178,16 +167,24 @@ private:
 
 	void MaterializeDeferredTransactions();
 
-	void PushCallNest(FCallNest* NewCallNest);
+	void PushCallNest();
 	void PopCallNest();
 
-	FTransaction* PushTransaction(bool bClosed, bool bIsScoped, FStackRange);
+	FTransaction* PushTransaction(FStackRange);
 	void PopTransaction();
 
-	ETransactionResult ResolveNestedTransaction(FTransaction* NewTransaction);
-	bool AttemptToCommitTransaction(FTransaction* const Transaction);
+	[[noreturn]] void Throw();
 
-	// All of this other stuff ought to be private?
+	void EndScopedTransaction();
+	void CallCompletionTasks();
+
+	// Set the status of all the call nests with the given transaction status.
+	void SetCallNestTransactionCascadingStatus(ETransactionStatus Status);
+
+	// Set the status of all the call nests associated with the transaction with
+	// the given transaction status.
+	void SetCallNestTransactionNonCascadingStatus(ETransactionStatus Status);
+
 	void Reset();
 
 	// We defer allocating FTransactions at the top of the transaction stack.
@@ -203,6 +200,9 @@ private:
 	FTaskPool TaskPool;
 	FTransactionPool TransactionPool;
 	FCallNestPool CallNestPool;
+
+	TTaskArray<TTask<void()>> CompletionTasks{TaskPool};
+	TTaskArray<TTask<void()>> RetryTasks{TaskPool};
 
 #if AUTORTFM_SANITIZER
 	FCallstackTree CallstackTree;

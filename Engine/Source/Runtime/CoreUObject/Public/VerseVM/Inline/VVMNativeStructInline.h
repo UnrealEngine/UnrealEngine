@@ -94,10 +94,10 @@ inline VNativeStruct::~VNativeStruct()
 	VEmergentType* EmergentType = GetEmergentType();
 	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
 
-	AutoRTFM::EContextStatus Status = AutoRTFM::CloseIfTransactional([&] {
+	AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&] {
 		ScriptStruct->DestroyStruct(VObject::GetData(*EmergentType->CppClassInfo));
 	});
-	V_DIE_IF(Status != AutoRTFM::EContextStatus::OnTrack);
+	V_DIE_IF(Status != AutoRTFM::ETransactionStatus::Executing);
 }
 
 } // namespace Verse

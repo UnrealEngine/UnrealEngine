@@ -45,7 +45,7 @@ TEST_CASE("API.autortfm_is_closed")
         {
             bInOpenNest = autortfm_is_closed();
 
-            REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]
+            REQUIRE(AutoRTFM::ETransactionStatus::Executing == AutoRTFM::Close([&]
             {
                 bInClosedNestInOpenNest = autortfm_is_closed();
             }));
@@ -417,10 +417,11 @@ TEST_CASE("API.IsClosed")
         {
             bInOpenNest = AutoRTFM::IsClosed();
 
-            REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]
+            AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
             {
                 bInClosedNestInOpenNest = AutoRTFM::IsClosed();
-            }));
+            });
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::Executing);
         });
     });
 
@@ -475,12 +476,12 @@ TEST_CASE("API.IsCommittingOrAborting")
 		{
 			bInOpenNest = AutoRTFM::IsCommittingOrAborting();
 
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				bInClosedNestInOpenNest = AutoRTFM::IsCommittingOrAborting();
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
+			REQUIRE(AutoRTFM::ETransactionStatus::Executing == Status);
 		});
 	});
 
@@ -888,16 +889,16 @@ TEST_CASE("API.Close")
     AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
     {
         // A closed call inside a transaction does not abort.
-        AutoRTFM::EContextStatus CloseStatusA = AutoRTFM::Close([&] { bInClosedNest = true; });
-        REQUIRE(AutoRTFM::EContextStatus::OnTrack == CloseStatusA);
+        AutoRTFM::ETransactionStatus CloseStatusA = AutoRTFM::Close([&] { bInClosedNest = true; });
+        REQUIRE(AutoRTFM::ETransactionStatus::Executing == CloseStatusA);
 
         AutoRTFM::Open([&]
         {
-            AutoRTFM::EContextStatus CloseStatusB = AutoRTFM::Close([&]
+            AutoRTFM::ETransactionStatus CloseStatusB = AutoRTFM::Close([&]
             {
                 bInClosedNestInOpenNest = true;
             });
-            REQUIRE(AutoRTFM::EContextStatus::OnTrack == CloseStatusB);
+            REQUIRE(AutoRTFM::ETransactionStatus::Executing == CloseStatusB);
 
             bInOpenNest = true;
         });

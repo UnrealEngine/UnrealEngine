@@ -144,10 +144,10 @@ FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSe
 			// Inserting into a TMap may invalidate VNativeRefs to its elements.
 			Context.BumpWriteEpoch();
 
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&NativeValue, Key] { NativeValue.FindOrAdd(Key); });
-			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&NativeValue, Key] { NativeValue.FindOrAdd(Key); });
+			if (Status != AutoRTFM::ETransactionStatus::Executing)
 			{
-				Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Closed write to native field did not yield AutoRTFM::EContextStatus::OnTrack"));
+				Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Closed write to native field did not yield AutoRTFM::ETransactionStatus::Executing"));
 				return {FOpResult::Error};
 			}
 
@@ -514,10 +514,10 @@ AUTORTFM_DISABLE FOpResult WriteImpl(FAllocationContext Context, AUTORTFM_IMPLIC
 {
 	if constexpr (WriteMode == EWriteMode::Transactional)
 	{
-		AutoRTFM::EContextStatus Status = AutoRTFM::Close(F);
-		if (Status != AutoRTFM::EContextStatus::OnTrack)
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close(F);
+		if (Status != AutoRTFM::ETransactionStatus::Executing)
 		{
-			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Closed write to native field did not yield AutoRTFM::EContextStatus::OnTrack"));
+			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Closed write to native field did not yield AutoRTFM::ETransactionStatus::Executing"));
 			return {FOpResult::Error};
 		}
 	}

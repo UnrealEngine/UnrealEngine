@@ -184,7 +184,7 @@ public:
 					// array of them.
 					if (bFirst)
 					{
-						const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+						const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 						{
 							AutoRTFM::OnCommit([this] { DrainTransactionallyDeferredLoadPackages(); });
 							AutoRTFM::OnComplete([this]
@@ -200,7 +200,7 @@ public:
 								}
 							});
 						});
-						ensure(Status == AutoRTFM::EContextStatus::OnTrack);
+						ensure(Status == AutoRTFM::ETransactionStatus::Executing);
 					}
 
 					return PackageCacheMiss;
@@ -302,14 +302,14 @@ public:
 			{
 				if (RequestIds.IsEmpty() && TransactionallyDeferredLoadPackages.IsEmpty())
 				{
-					const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+					const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 					{
 						AutoRTFM::OnCommit([this]
 						{
 							WrappedPackageLoader->FlushLoading({});
 						});
 					});
-					check(Status == AutoRTFM::EContextStatus::OnTrack);
+					check(Status == AutoRTFM::ETransactionStatus::Executing);
 					return;
 				}
 
@@ -348,7 +348,7 @@ public:
 						RequestIdsClone.Add(RequestId);
 					}
 
-					const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+					const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 					{
 						AutoRTFM::OnRetry([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
 						{
@@ -360,7 +360,7 @@ public:
 						});
 						AutoRTFM::CascadingRetryTransaction();
 					});
-					check(Status == AutoRTFM::EContextStatus::AbortedByCascadingRetry);
+					check(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingRetry);
 				}
 			});
 		}
@@ -639,7 +639,6 @@ private:
 	void DrainTransactionallyDeferredLoadPackages(TArray<int32>* RequestIds = nullptr, const bool bLogPackagePaths = false)
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
-
 		const bool bIsRetrying = AutoRTFM::IsRetrying();
 
 		for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)

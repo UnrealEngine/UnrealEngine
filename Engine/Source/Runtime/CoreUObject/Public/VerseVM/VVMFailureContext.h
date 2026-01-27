@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "VVMTransaction.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Misc/ReverseIterate.h"
@@ -21,7 +22,7 @@ namespace Verse
 {
 struct FOp;
 
-struct VFailureContext : VCell
+struct AUTORTFM_DISABLE VFailureContext : VCell
 	, TIntrusiveTree<VFailureContext>
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
@@ -57,7 +58,7 @@ struct VFailureContext : VCell
 	FTrail Trail;
 	FTransaction Transaction;
 
-	AUTORTFM_DISABLE static VFailureContext& New(
+	static VFailureContext& New(
 		FAllocationContext Context,
 		VTask* Task,
 		VFailureContext* Parent,
@@ -83,6 +84,7 @@ struct VFailureContext : VCell
 		Detach(Context);
 	}
 
+	template <FTransaction::EAbortMode AbortMode = FTransaction::EAbortMode::Default>
 	void Fail(FAccessContext Context)
 	{
 		// You can't have two sibling transactions that have started. The successor child
@@ -103,24 +105,20 @@ struct VFailureContext : VCell
 		// (If for some reason we found that we needed to call Abort on the entire failure context
 		// tree, and needed to maintain that children needed to be aborted before parents, we could
 		// just do a post order traversal to achieve that.)
-		uint32 NumStartedTransactions = 0;
+		uint32 NumActiveTransactions = 0;
 		TArray<FTrail*, TInlineAllocator<4>> PreOrder;
 		ForEachInPreOrder([&](VFailureContext& FailureContext) {
 			PreOrder.Push(&FailureContext.Trail);
-			if (FailureContext.Transaction.bHasStarted)
+			if (FailureContext.Transaction.IsActive())
 			{
-				++NumStartedTransactions;
-			}
-			else
-			{
-				FailureContext.Transaction.Abort(Context);
+				++NumActiveTransactions;
 			}
 			FailureContext.bFailed = true;
 		});
 
-		for (uint32 I = 0; I < NumStartedTransactions; ++I)
+		for (uint32 I = 0; I < NumActiveTransactions; ++I)
 		{
-			Context.CurrentTransaction()->Abort(Context);
+			Context.CurrentTransaction()->Abort<AbortMode>(Context);
 		}
 
 		// Backtrack for all children before their parent.

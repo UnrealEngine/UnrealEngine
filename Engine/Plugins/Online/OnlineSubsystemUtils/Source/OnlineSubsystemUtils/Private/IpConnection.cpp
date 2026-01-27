@@ -424,7 +424,7 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 		// possibility of aborting the transaction. (An abort will prevent any network traffic from occurring.)
 		// We aren't allowed to send packets out of order, so we explicitly jump into the closed here; this ensures
 		// that OnCommit takes effect for _all_ transactional packets, not just packets sent in the closed.
-		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+		const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 		{
 			int32 CountBytes = FMath::DivideAndRoundUp(CountBits, 8);
 
@@ -437,7 +437,7 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 			});
 		});
 
-		check(Status == AutoRTFM::EContextStatus::OnTrack);
+		check(Status == AutoRTFM::ETransactionStatus::Executing);
 	}
 	else
 	{

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/VerseValueProperty.h"
+#include "AutoRTFM.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/ObjectInstancingGraph.h"
@@ -117,8 +118,8 @@ AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContex
 		};
 		if (bTransactional)
 		{
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close(VisitObject);
-			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close(VisitObject);
+			if (Status != AutoRTFM::ETransactionStatus::Executing)
 			{
 				return EPropertyVisitorControlFlow::Stop;
 			}
@@ -138,8 +139,8 @@ AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContex
 		};
 		if (bTransactional)
 		{
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close(VisitStruct);
-			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close(VisitStruct);
+			if (Status != AutoRTFM::ETransactionStatus::Executing)
 			{
 				return EPropertyVisitorControlFlow::Stop;
 			}

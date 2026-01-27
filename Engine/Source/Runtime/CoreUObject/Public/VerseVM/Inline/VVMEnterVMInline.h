@@ -124,7 +124,7 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	}
 	else
 	{
-		// `NativeContext.Start` calls `AutoRTFM::ForTheRuntime::StartTransaction()`
+		// `NativeContext.Start` calls `AutoRTFM::StartTransaction()`
 		// which can't start a new transaction stack, so we need to make one first.
 		AutoRTFM::TransactThenOpen([&] { SetupAndRun(); });
 	}

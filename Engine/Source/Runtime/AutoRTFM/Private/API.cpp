@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/CAPI.h"
+#include "AutoRTFM/Defines.h"
 #include "Context.h"
 #include "ExternAPI.h"
 #include "Transaction.h"
@@ -413,7 +415,6 @@ bool ShouldRetryNestedTransactionsToo()
 #include "CallNest.h"
 #include "Context.h"
 #include "ContextInlines.h"
-#include "ContextStatus.h"
 #include "FunctionMapInlines.h"
 #include "Toggles.h"
 #include "TransactionInlines.h"
@@ -434,33 +435,25 @@ AUTORTFM_INTERNAL bool RTFM_autortfm_is_transactional()
 	return true;
 }
 
-AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact(
+AUTORTFM_INTERNAL autortfm_transaction_status RTFM_autortfm_transact(
 	void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
-	FContext* Context = FContext::Get();
-	return static_cast<autortfm_result>(Context->Transact(UninstrumentedWork, InstrumentedWork, Arg));
+	return static_cast<autortfm_transaction_status>(FContext::Get()->Transact(UninstrumentedWork, InstrumentedWork, Arg));
 }
 
-UE_AUTORTFM_FORCEINLINE autortfm_result TransactThenOpenImpl(void (*UninstrumentedWork)(void*), void* Arg)
+UE_AUTORTFM_FORCEINLINE autortfm_transaction_status TransactThenOpenImpl(void (*UninstrumentedWork)(void*), void* Arg)
 {
-	return static_cast<autortfm_result>(AutoRTFM::Transact([&] { autortfm_open(UninstrumentedWork, Arg); }));
+	return static_cast<autortfm_transaction_status>(AutoRTFM::Transact([&] { autortfm_open(UninstrumentedWork, Arg); }));
 }
 
-AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg)
+AUTORTFM_INTERNAL autortfm_transaction_status RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg)
 {
 	return TransactThenOpenImpl(UninstrumentedWork, Arg);
 }
 
-AUTORTFM_INTERNAL void RTFM_autortfm_abort_transaction()
+AUTORTFM_INTERNAL autortfm_transaction_status RTFM_autortfm_close(
+	void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
-	FContext* const Context = FContext::Get();
-	Context->AbortTransaction(EContextStatus::AbortedByRequest);
-}
-
-AUTORTFM_INTERNAL autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
-{
-	FContext* const Context = FContext::Get();
-
 	if (AUTORTFM_LIKELY(InstrumentedWork))
 	{
 		InstrumentedWork(Arg);
@@ -471,7 +464,7 @@ AUTORTFM_INTERNAL autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)
 			GetFunctionDescription(UninstrumentedWork).c_str());
 	}
 
-	return static_cast<autortfm_status>(Context->GetStatus());
+	return autortfm_transaction_executing;
 }
 
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(bool bNoSanitize)
@@ -486,19 +479,20 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(bool bN
 
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open(bool bNoSanitize)
 {
-	FContext* Context = FContext::Get();
+	FContext* const Context = FContext::Get();
+
+	Context->MaybeThrow();
 
 #if AUTORTFM_SANITIZER
 	if (bNoSanitize)
 	{
-		FContext::Get()->GetCurrentTransaction()->EnableSanitizer();
+		// Note: This must come *after* MaybeThrow(), because we'll only throw
+		// if the current transaction at autortfm_pre_open() was aborted and
+		// popped, in which case the current transaction at autortfm_post_open()
+		// will now be an ancestor transaction.
+		Context->GetCurrentTransaction()->EnableSanitizer();
 	}
 #endif  // AUTORTFM_SANITIZER
-
-	if (Context->IsAborting())
-	{
-		Context->Throw();
-	}
 }
 
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_static_local_initializer()
@@ -517,130 +511,85 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_static_loca
 	}
 }
 
-extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed(void (*Work)(void*), void* Arg)
-{
-	Work(Arg);
-
-	FContext* Context = FContext::Get();
-	if (Context->IsAborting())
-	{
-		Context->Throw();
-	}
-}
-
-extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed_no_sanitize(void (*Work)(void*), void* Arg)
-{
-	FContext* Context = FContext::Get();
-
-	FTransaction* Transaction = Context->GetCurrentTransaction();
-
-	AUTORTFM_SANITIZER_ONLY(Transaction->DisableSanitizer());
-
-	Work(Arg);
-
-	if (Context->IsAborting())
-	{
-		Context->Throw();
-	}
-
-	AUTORTFM_ASSERT(Transaction == Context->GetCurrentTransaction());
-
-	AUTORTFM_SANITIZER_ONLY(Transaction->EnableSanitizer());
-}
-
 AUTORTFM_INTERNAL void RTFM_autortfm_record_open_write_err(void*, size_t)
 {
 	AUTORTFM_FATAL("The function `autortfm_record_open_write` was called from closed code");
 }
 
-AUTORTFM_INTERNAL void RTFM_CascadingAbortTransactionInternal()
-{
-	FContext* const Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->AbortTransaction(EContextStatus::AbortedByCascadingAbort);
-}
-
-AUTORTFM_INTERNAL void RTFM_CascadingRetryTransactionInternal()
-{
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->AbortTransaction(EContextStatus::AbortedByCascadingRetry);
-}
-
 AUTORTFM_INTERNAL void RTFM_OnCommitInternal(TTask<void()>&& Work)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
 	Context->GetCurrentTransaction()->DeferUntilCommit(std::move(Work));
 }
 
 AUTORTFM_INTERNAL void RTFM_OnPreAbortInternal(TTask<void()>&& Work)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
 	Context->GetCurrentTransaction()->DeferUntilPreAbort(std::move(Work));
 }
 
 AUTORTFM_INTERNAL void RTFM_OnAbortInternal(TTask<void()>&& Work)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
 	Context->GetCurrentTransaction()->DeferUntilAbort(std::move(Work));
 }
 
 AUTORTFM_INTERNAL void RTFM_OnCompleteInternal(TTask<void()>&& Work)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->GetCurrentTransaction()->DeferUntilComplete(std::move(Work));
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
+	Context->DeferUntilComplete(std::move(Work));
 }
 
 AUTORTFM_INTERNAL void RTFM_OnRetryInternal(TTask<void()>&& Work)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->GetCurrentTransaction()->DeferUntilRetry(std::move(Work));
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
+	Context->DeferUntilRetry(std::move(Work));
 }
 
 AUTORTFM_INTERNAL void RTFM_PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
 	Context->GetCurrentTransaction()->PushDeferUntilCommitHandler(Key, std::move(Work));
 }
 
 AUTORTFM_INTERNAL void RTFM_PopOnCommitHandlerInternal(const void* Key)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
 	Context->GetCurrentTransaction()->PopDeferUntilCommitHandler(Key);
 }
 
 AUTORTFM_INTERNAL void RTFM_PopAllOnCommitHandlersInternal(const void* Key)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
 	Context->GetCurrentTransaction()->PopAllDeferUntilCommitHandlers(Key);
 }
 
 AUTORTFM_INTERNAL void RTFM_PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
 	Context->GetCurrentTransaction()->PushDeferUntilAbortHandler(Key, std::move(Work));
 }
 
 AUTORTFM_INTERNAL void RTFM_PopOnAbortHandlerInternal(const void* Key)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
 	Context->GetCurrentTransaction()->PopDeferUntilAbortHandler(Key);
 }
 
 AUTORTFM_INTERNAL void RTFM_PopAllOnAbortHandlersInternal(const void* Key)
 {
-	FContext* Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	FContext* const Context = FContext::Get();
+	AUTORTFM_ASSERT(Context->IsTransactional());
 	Context->GetCurrentTransaction()->PopAllDeferUntilAbortHandlers(Key);
 }
 
@@ -671,7 +620,7 @@ AUTORTFM_INTERNAL void RTFM_autortfm_pop_on_abort_handler(const void* Key)
 
 AUTORTFM_INTERNAL void* RTFM_autortfm_did_allocate(void* Ptr, size_t Size)
 {
-	FContext* Context = FContext::Get();
+	FContext* const Context = FContext::Get();
 	Context->DidAllocate(Ptr, Size);
 	return Ptr;
 }
@@ -750,46 +699,21 @@ extern "C" bool autortfm_is_transactional() noexcept
 	return false;
 }
 
-extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_committing() noexcept
+extern "C" UE_AUTORTFM_ALWAYS_OPEN autortfm_context_status autortfm_get_context_status() noexcept
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
 		if (FContext* Context = FContext::Get())
 		{
-			return Context->IsCommitting();
+			return static_cast<autortfm_context_status>(Context->GetStatus());
 		}
 	}
 
-	return false;
+	return autortfm_status_idle;
 }
 
-extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_committing_or_aborting() noexcept
-{
-	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
-	{
-		if (FContext* Context = FContext::Get())
-		{
-			return Context->IsCommittingOrAborting();
-		}
-	}
-
-	return false;
-}
-
-extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_retrying() noexcept
-{
-	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
-	{
-		if (FContext* Context = FContext::Get())
-		{
-			return Context->IsRetrying();
-		}
-	}
-
-	return false;
-}
-
-extern "C" autortfm_result autortfm_transact(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
+extern "C" autortfm_transaction_status autortfm_transact(
+	void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
 	if (autortfm_is_closed())
 	{
@@ -798,14 +722,14 @@ extern "C" autortfm_result autortfm_transact(void (*UninstrumentedWork)(void*), 
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		return static_cast<autortfm_result>(FContext::Get()->Transact(UninstrumentedWork, InstrumentedWork, Arg));
+		return static_cast<autortfm_transaction_status>(FContext::Get()->Transact(UninstrumentedWork, InstrumentedWork, Arg));
 	}
 
 	(*UninstrumentedWork)(Arg);
-	return autortfm_committed;
+	return autortfm_transaction_committed;
 }
 
-extern "C" autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg)
+extern "C" autortfm_transaction_status autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg)
 {
 	if (autortfm_is_closed())
 	{
@@ -817,36 +741,66 @@ extern "C" autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork
 
 extern "C" autortfm_transaction_id autortfm_current_transaction_id() noexcept
 {
-	FContext* Context = FContext::Get();
-	return static_cast<autortfm_transaction_id>(reinterpret_cast<uintptr_t>(Context->GetCurrentTransaction()));
+	if (FContext* const Context = FContext::Get())
+	{
+		if (FTransaction* Transaction = Context->GetCurrentTransaction())
+		{
+			return static_cast<autortfm_transaction_id>(Transaction->Identifier());
+		}
+	}
+	return 0;
 }
 
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_abort_transaction_from_closed() noexcept
+{
+	FContext::Get()->AbortTransactionAndThrow(ETransactionStatus::AbortedByRequest);
+}
+
+// Note: Internal.aem maps this to autortfm_abort_transaction_from_closed when called in the closed
 extern "C" void autortfm_abort_transaction() noexcept
 {
-	AUTORTFM_ASSERT(autortfm_is_closed());  // RollbackTransaction should be used when in the open.
-	RTFM_autortfm_abort_transaction();
+	FContext::Get()->AbortTransaction(ETransactionStatus::AbortedByRequest);
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_is_aborting() noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_cascading_abort_transaction_from_closed() noexcept
 {
-	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
-	{
-		return FContext::Get()->IsAborting();
-	}
-
-	return false;
+	FContext::Get()->AbortTransactionAndThrow(ETransactionStatus::AbortedByCascadingAbort);
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_current_nest_throw() noexcept
+// Note: Internal.aem maps this to autortfm_cascading_abort_transaction_from_closed when called in the closed
+extern "C" void autortfm_cascading_abort_transaction() noexcept
 {
-	FContext::Get()->Throw();
-	return true;
+	FContext::Get()->AbortTransaction(ETransactionStatus::AbortedByCascadingAbort);
 }
 
-// Note: Internal.aem maps this to autortfm_open_from_closed_no_sanitize when called in the closed
-extern "C" void autortfm_open_no_sanitize(void (*Work)(void*), void* Arg)
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_cascading_retry_transaction_from_closed() noexcept
 {
+	FContext::Get()->AbortTransactionAndThrow(ETransactionStatus::AbortedByCascadingRetry);
+}
+
+// Note: Internal.aem maps this to autortfm_cascading_retry_transaction_from_closed when called in the closed
+extern "C" void autortfm_cascading_retry_transaction() noexcept
+{
+	FContext::Get()->AbortTransaction(ETransactionStatus::AbortedByCascadingRetry);
+}
+
+extern "C" void autortfm_start_transaction() noexcept
+{
+	FContext::Get()->StartTransaction();
+}
+
+extern "C" void autortfm_commit_transaction() noexcept
+{
+	FContext::Get()->CommitTransaction();
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed(void (*Work)(void*), void* Arg)
+{
+	FContext* const Context = FContext::Get();
+
 	Work(Arg);
+
+	Context->MaybeThrow();
 }
 
 // Note: Internal.aem maps this to autortfm_open_from_closed when called in the closed
@@ -855,14 +809,33 @@ extern "C" void autortfm_open(void (*Work)(void*), void* Arg)
 	Work(Arg);
 }
 
-extern "C" autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed_no_sanitize(void (*Work)(void*), void* Arg)
+{
+	FContext* const Context = FContext::Get();
+
+	AUTORTFM_SANITIZER_ONLY(Context->GetCurrentTransaction()->DisableSanitizer());
+
+	Work(Arg);
+
+	AUTORTFM_SANITIZER_ONLY(Context->GetCurrentTransaction()->EnableSanitizer());
+
+	Context->MaybeThrow();
+}
+
+// Note: Internal.aem maps this to autortfm_open_from_closed_no_sanitize when called in the closed
+extern "C" void autortfm_open_no_sanitize(void (*Work)(void*), void* Arg)
+{
+	Work(Arg);
+}
+
+extern "C" autortfm_transaction_status autortfm_close(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
 	if (autortfm_is_closed())
 	{
 		return RTFM_autortfm_close(UninstrumentedWork, InstrumentedWork, Arg);
 	}
 
-	autortfm_status Result = autortfm_status_ontrack;
+	autortfm_transaction_status Result = autortfm_transaction_executing;
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
@@ -872,7 +845,7 @@ extern "C" autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), voi
 
 		if (AUTORTFM_LIKELY(InstrumentedWork))
 		{
-			Result = static_cast<autortfm_status>(Context->CallClosedNest(InstrumentedWork, Arg));
+			Result = static_cast<autortfm_transaction_status>(Context->CallClosedNest(InstrumentedWork, Arg));
 		}
 		else
 		{
@@ -887,7 +860,7 @@ extern "C" autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), voi
 				AUTORTFM_ENSURE_MSG(!ForTheRuntime::GetEnsureOnInternalAbort(),
 					"Could not find function %p '%s' in autortfm_close()", UninstrumentedWork, FunctionDescription.c_str());
 			}
-			Context->AbortByLanguageAndThrow();
+			Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 		}
 	}
 	else
@@ -904,7 +877,7 @@ extern "C" void autortfm_record_open_write(void* Ptr, size_t Size) noexcept
 	{
 		return RTFM_autortfm_record_open_write_err(Ptr, Size);
 	}
-	else if (FContext* Context = FContext::Get(); Context && Context->IsTransactional())
+	else if (FContext* const Context = FContext::Get(); Context && Context->IsTransactional())
 	{
 		if (FTransaction* CurrentTransaction = Context->GetCurrentTransaction())
 		{
@@ -919,7 +892,7 @@ extern "C" void autortfm_record_open_write_with_flags(void* Ptr, size_t Size, au
 	{
 		return RTFM_autortfm_record_open_write_err(Ptr, Size);
 	}
-	else if (FContext* Context = FContext::Get(); Context && Context->IsTransactional())
+	else if (FContext* const Context = FContext::Get(); Context && Context->IsTransactional())
 	{
 		if (FTransaction* CurrentTransaction = Context->GetCurrentTransaction())
 		{
@@ -982,66 +955,6 @@ extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_on_current_transaction_stack
 		}
 	}
 	return false;
-}
-
-void ForTheRuntime::CascadingAbortTransactionInternal()
-{
-	AUTORTFM_ASSERT(autortfm_is_closed());
-	RTFM_CascadingAbortTransactionInternal();
-}
-
-void ForTheRuntime::CascadingRetryTransactionInternal()
-{
-	if (autortfm_is_closed())
-	{
-		return RTFM_CascadingRetryTransactionInternal();
-	}
-}
-
-void ForTheRuntime::StartTransaction()
-{
-	FContext* Context = FContext::Get();
-	AUTORTFM_FATAL_IF(!Context->IsTransactional(), "The function `StartTransaction()` was called from outside a transact");
-	Context->StartTransaction();
-}
-
-ETransactionResult ForTheRuntime::CommitTransaction()
-{
-	AUTORTFM_FATAL_IF(!FContext::Get()->IsTransactional(), "The function `CommitTransaction()` was called from outside a transact");
-	return FContext::Get()->CommitTransaction();
-}
-
-void ForTheRuntime::ClearTransactionStatus()
-{
-	FContext::Get()->ClearTransactionStatus();
-}
-
-EContextStatus ForTheRuntime::GetContextStatus()
-{
-	return FContext::Get()->GetStatus();
-}
-
-void ForTheRuntime::RollbackTransaction()
-{
-	FContext* const Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == AutoRTFM::EContextStatus::OnTrack);
-	Context->RollbackTransaction(AutoRTFM::EContextStatus::AbortedByRequest);
-}
-
-void ForTheRuntime::CascadingAbortRollbackTransaction()
-{
-	FContext* const Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == AutoRTFM::EContextStatus::OnTrack);
-	AUTORTFM_ASSERT(Context->GetCurrentTransaction()->IsScopedTransaction());
-	Context->RollbackTransaction(AutoRTFM::EContextStatus::AbortedByCascadingAbort);
-}
-
-void ForTheRuntime::CascadingRetryRollbackTransaction()
-{
-	FContext* const Context = FContext::Get();
-	AUTORTFM_ASSERT(Context->GetStatus() == AutoRTFM::EContextStatus::OnTrack);
-	AUTORTFM_ASSERT(Context->GetCurrentTransaction()->IsScopedTransaction());
-	Context->RollbackTransaction(AutoRTFM::EContextStatus::AbortedByCascadingRetry);
 }
 
 void ForTheRuntime::OnCommitInternal(TTask<void()>&& Work)
@@ -1327,14 +1240,11 @@ extern "C" void autortfm_did_free(void* Ptr) noexcept
 	// We only need to process did free if we need to track allocation locations.
 	if constexpr (bTrackAllocationLocations)
 	{
-		if (FContext* Context = FContext::Get(); Context && Context->IsTransactional())
+		// We only care about frees that are occurring when the transaction
+		// is in an on-going state (it's not committing or aborting).
+		if (FContext* const Context = FContext::Get(); Context && Context->IsTransactional())
 		{
-			// We only care about frees that are occurring when the transaction
-			// is in an on-going state (it's not committing or aborting).
-			if (EContextStatus::OnTrack == Context->GetStatus())
-			{
-				Context->DidFree(Ptr);
-			}
+			Context->DidFree(Ptr);
 		}
 	}
 }

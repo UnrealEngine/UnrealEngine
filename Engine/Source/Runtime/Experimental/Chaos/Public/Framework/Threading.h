@@ -1003,7 +1003,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 			if (AutoRTFM::IsTransactional())
 			{
-				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
+				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this]
 					{
 						AutoRTFM::PushOnAbortHandler(this, [this]
 							{
@@ -1011,7 +1011,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 							});
 					});
 
-				ensure(AutoRTFM::EContextStatus::OnTrack == Status);
+				ensure(AutoRTFM::ETransactionStatus::Executing == Status);
 			}
 		}
 
@@ -1019,7 +1019,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 			if (AutoRTFM::IsTransactional())
 			{
-				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
+				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this]
 					{
 						AutoRTFM::PopOnAbortHandler(this);
 
@@ -1031,7 +1031,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 							});
 					});
 
-				ensure(AutoRTFM::EContextStatus::OnTrack == Status);
+				ensure(AutoRTFM::ETransactionStatus::Executing == Status);
 			}
 
 			// As the State was constructed in the open, it must be released in the open.

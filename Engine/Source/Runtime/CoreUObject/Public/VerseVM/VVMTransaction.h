@@ -379,96 +379,103 @@ struct FTransactionLogEntry
 	}
 };
 
-#if UE_BUILD_DEBUG
-#define VERSE_TRANSACTION_HAS_AUTORTFM_ID 1
-#else
-#define VERSE_TRANSACTION_HAS_AUTORTFM_ID 0
-#endif
-
-struct FTransaction
+struct AUTORTFM_DISABLE FTransaction
 {
+	enum class EState
+	{
+		// Initial constructed state.
+		Constructed,
+		// The transaction has begun, and is on transaction stack.
+		// Active can only transition from the Constructed state, and can
+		// only transition to the Committed or Aborted state.
+		Active,
+		// The transaction has completed without failure.
+		// Committed can only transition from the Active state, and is a
+		// terminal state.
+		Committed,
+		// The transaction has completed with failure.
+		// Aborted can only transition from the Active state, and is a terminal
+		// state.
+		Aborted,
+	};
+
+	// Convenience function for returning true iff State is Active.
+	inline bool IsActive() const { return State == EState::Active; }
+
+	// The outer transaction. The outer VM transaction will have a null parent.
 	FTransaction* Parent{nullptr};
-	bool bHasStarted{false};
-	bool bHasCommitted{false};
-	bool bHasAborted{false};
-	bool bHasRolledBackAutoRTFMTransaction{false};
 
-#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
+	// The current VM transaction state.
+	EState State = EState::Constructed;
+
+	// The identifier of the AutoRTFM transaction created with Start()
 	AutoRTFM::TransactionID AutoRTFMTransactionID{0};
-#endif
 
-	// Note: We can Abort before we Start because of how leniency works. For example, we can't
-	// Start the transaction until the effect token is concrete, but the effect token may become
-	// concrete after failure occurs.
+	// Begins the transaction.
+	// Creates and pushes a new AutoRTFM transaction, and sets this FTransaction
+	// as the current transaction with Context.
+	// Must be in EState::Constructed to call.
 	void Start(FRunningContext Context)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
-		V_DIE_IF(bHasCommitted);
-		V_DIE_IF(bHasStarted);
-		V_DIE_IF(Parent);
-		bHasStarted = true;
-
-		if (!bHasAborted)
-		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
-			Parent = Context.CurrentTransaction();
-			Context.SetCurrentTransaction(this);
-#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
-			AutoRTFMTransactionID = AutoRTFM::CurrentTransactionID();
-#endif
-		}
+		V_DIE_UNLESS(State == EState::Constructed);
+		V_DIE_UNLESS(AutoRTFMTransactionID == 0);
+		AutoRTFM::StartTransaction();
+		Parent = Context.CurrentTransaction();
+		Context.SetCurrentTransaction(this);
+		AutoRTFMTransactionID = AutoRTFM::CurrentTransactionID();
+		State = EState::Active;
 	}
 
-	// We can't call Commit before we Start because we serialize Start then Commit via the effect token.
+	// Commits the transaction.
+	// Sets the parent transaction (which may be null) as the current
+	// transaction with Context.
+	// Commits the AutoRTFM transaction which will call on-commit handlers, and
+	// pop the AutoRTFM transaction created with Start() from the AutoRTFM
+	// transaction stack.
+	// Must be in EState::Active to call.
 	void Commit(FRunningContext Context)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
-		V_DIE_UNLESS(bHasStarted);
-		V_DIE_IF(bHasAborted);
-		V_DIE_IF(bHasCommitted);
-		bHasCommitted = true;
-#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
+		V_DIE_UNLESS(State == EState::Active);
 		V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
-		AutoRTFMTransactionID = 0;
-#endif
-		AutoRTFM::ForTheRuntime::CommitTransaction();
+		AutoRTFM::CommitTransaction();
 		Context.SetCurrentTransaction(Parent);
+		State = EState::Committed;
 	}
 
-	// See above comment as to why we might Abort before we start.
+	// Controls the behaviour of FTransaction::Abort()
+	enum class EAbortMode
+	{
+		// Abort() will rollback and pop the current AutoRTFM transaction.
+		Default,
+		// Abort() will not rollback and pop the current AutoRTFM transaction,
+		// as the AutoRTFM transaction was already aborted before calling.
+		AutoRTFMTransactionAlreadyAborted,
+	};
+
+	// Aborts the transaction.
+	// Sets the parent transaction (which may be null) as the current
+	// transaction with Context.
+	// If AbortMode is Default, then aborts the AutoRTFM transaction created
+	// with Start(), which will revert any memory writes, call on-abort handlers
+	// and pop the AutoRTFM transaction from the AutoRTFM transaction stack.
+	// Must be in EState::Active to call.
+	template <EAbortMode AbortMode = EAbortMode::Default>
 	void Abort(FAccessContext Context)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
-		V_DIE_IF(bHasCommitted);
-		V_DIE_IF(bHasAborted);
-		bHasAborted = true;
-		if (bHasStarted)
+		V_DIE_UNLESS(State == EState::Active);
+		State = EState::Aborted;
+		Context.SetCurrentTransaction(Parent);
+		if constexpr (AbortMode == EAbortMode::Default)
 		{
-			V_DIE_UNLESS(Context.CurrentTransaction() == this);
-
-			if (!bHasRolledBackAutoRTFMTransaction)
-			{
-#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
-				V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
-				AutoRTFMTransactionID = 0;
-#endif
-				// Rollback the transaction.
-				AutoRTFM::ForTheRuntime::RollbackTransaction();
-				// Clear the transaction status so the parent transaction(s)
-				// can continue to behave normally.
-				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-				bHasRolledBackAutoRTFMTransaction = true;
-			}
-
-			Context.SetCurrentTransaction(Parent);
+			V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
+			AutoRTFM::AbortTransaction();
 		}
 		else
 		{
-			V_DIE_IF(Parent);
+			// Identifier should not match, as the transaction should be aborted.
+			V_DIE_IF(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
 		}
+		AutoRTFMTransactionID = 0;
 	}
 };
 

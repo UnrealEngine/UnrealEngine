@@ -295,7 +295,7 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 
 	if (bTransactional && (bGrewCapacity || bAddedNewEntry))
 	{
-		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
+		const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
 			// TODO: Check that `this` always lives long enough!
 			AutoRTFM::OnAbort([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
 				// It's safe to do this in a different critical section to reverting the
@@ -320,7 +320,7 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 			});
 		});
 
-		check(AutoRTFM::EContextStatus::OnTrack == Status);
+		check(AutoRTFM::ETransactionStatus::Executing == Status);
 	}
 
 	bool bReplacedExistingEntry = !bAddedNewEntry;
@@ -437,7 +437,7 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 
 void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VValue Value)
 {
-	const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+	const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
 		if (UpdatedPairs.IsEmpty())
 		{
 			AutoRTFM::OnCommit([this] {
@@ -455,7 +455,7 @@ void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VVa
 		}
 		UpdatedPairs.Add(Key, Value);
 	});
-	check(AutoRTFM::EContextStatus::OnTrack == Status);
+	check(AutoRTFM::ETransactionStatus::Executing == Status);
 }
 
 template <typename TVisitor>

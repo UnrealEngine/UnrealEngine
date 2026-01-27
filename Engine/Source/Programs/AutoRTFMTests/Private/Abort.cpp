@@ -183,7 +183,7 @@ TEST_CASE("Abort.TransactionInAbortedOnComplete")
 				bDidSomething = true;
 			});
 
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCompletion);
 			REQUIRE(!bDidSomething);
 		});
 
@@ -210,7 +210,7 @@ TEST_CASE("Abort.TransactionInOnComplete")
 			});
 
 			REQUIRE(!bDidSomething);
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCompletion);
 		});
 	});
 	REQUIRE(CallCount == 1);
@@ -235,7 +235,7 @@ TEST_CASE("Abort.TransactionInOnRetry")
 			});
 
 			REQUIRE(!bDidSomething);
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringRetry);
 		});
 		
 		if (CallCount == 0)
@@ -337,7 +337,7 @@ TEST_CASE("Abort.Cascade")
 		FAIL("Execution should never reach this point");
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(false == bTouched);
 }
 
@@ -362,7 +362,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteCallback")
 		FAIL("Execution should never reach this point");
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!bTouched);
 	REQUIRE(bPostAbortCallbackWasExecuted);
 }
@@ -393,13 +393,13 @@ TEST_CASE("Abort.CascadingAbortMustRunOnAbortsBeforeOnComplete")
 		AutoRTFM::CascadingAbortTransaction();
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(bOnAbortWasCalled);
 	REQUIRE(bOnPreAbortWasCalled);
 	REQUIRE(bPostAbortCallbackWasExecuted);
 }
 
-TEST_CASE("Abort.ForTheRuntime.CascadingAbortRollbackTransaction")
+TEST_CASE("Abort.CascadingAbortRollbackTransaction")
 {
 	bool bTouched = false;
 	bool bExecutedCodeAfterCascadingRollback = false;
@@ -410,13 +410,12 @@ TEST_CASE("Abort.ForTheRuntime.CascadingAbortRollbackTransaction")
 
 		AutoRTFM::Open([&]
 		{
-			AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == AutoRTFM::ForTheRuntime::GetContextStatus());
+			AutoRTFM::CascadingAbortTransaction();
 			bExecutedCodeAfterCascadingRollback = true;
 		});
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!bTouched);
 	REQUIRE(bExecutedCodeAfterCascadingRollback);
 }
@@ -424,27 +423,37 @@ TEST_CASE("Abort.ForTheRuntime.CascadingAbortRollbackTransaction")
 TEST_CASE("Abort.CascadeThroughOpen")
 {
 	bool bTouched = false;
+	bool bOnAbortCallbackWasExecuted = false;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
 		bTouched = true;
 
+		AutoRTFM::OnAbort([&]
+		{
+			REQUIRE(!bTouched);  // Rollbacks must occur before the post-abort callback is invoked.
+			bOnAbortCallbackWasExecuted = true;
+		});
+		
 		AutoRTFM::Open([&]
 		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::Transact([&]
 				{
 					AutoRTFM::CascadingAbortTransaction();
 				});
+
+				FAIL("AutoRTFM::Transact() failed to throw after a cascading abort");
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingAbort);
 		});
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
-	REQUIRE(false == bTouched);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
+	REQUIRE(bOnAbortCallbackWasExecuted);
+	REQUIRE(!bTouched);
 }
 
 TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
@@ -458,7 +467,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
 
 		AutoRTFM::Open([&]
 		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::Transact([&]
 				{
@@ -473,12 +482,12 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
 				FAIL("AutoRTFM::Transact() failed to throw after a cascading abort");
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingAbort);
 		});
 		FAIL("AutoRTFM::Open() failed to throw after a cascading abort");
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!bTouched);
 	REQUIRE(bOnCompleteCallbackWasExecuted);
 }
@@ -509,7 +518,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 
 		void CallCloseTransactCascadingAbort()
 		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::Transact([&]
 				{
@@ -521,7 +530,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 					AutoRTFM::CascadingAbortTransaction();
 				});
 			});
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingAbort);
 		}
 
 		bool bTouched = false;
@@ -566,12 +575,12 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 			FAIL("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION function failed to throw after an abort");
 		});
 	}
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!State.bTouched);
 	REQUIRE(State.bOnCompleteCallbackWasExecuted);
 }
 
-TEST_CASE("Abort.ForTheRuntime.CascadeThroughManualTransaction")
+TEST_CASE("Abort.CascadeThroughManualTransaction")
 {
 	bool bOnCompleteCallbackWasExecuted = false;
 	bool bTouched = false;
@@ -582,9 +591,9 @@ TEST_CASE("Abort.ForTheRuntime.CascadeThroughManualTransaction")
 
 		AutoRTFM::Open([&]
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::OnComplete([&]
 				{
@@ -594,17 +603,11 @@ TEST_CASE("Abort.ForTheRuntime.CascadeThroughManualTransaction")
 				AutoRTFM::CascadingAbortTransaction();
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
-
-			// We need to clear the status ourselves.
-			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-
-			// Before manually starting the cascade again.
-			AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingAbort);
 		});
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
 	REQUIRE(!bTouched);
 	REQUIRE(bOnCompleteCallbackWasExecuted);
 }
@@ -1134,12 +1137,12 @@ TEST_CASE("Abort.LanguageThroughOpen")
 
 		AutoRTFM::Open([&]
 		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				FnHasNoClosed();
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByLanguage == Status);
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByLanguage);
 		});
 	});
 
@@ -1159,7 +1162,7 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 		{
 			std::array<int, 64> Values{};
 
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				// On stack outside transaction.
 				// Should be reverted as part of the abort.
@@ -1173,7 +1176,7 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 				}
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
+			REQUIRE(Status == AutoRTFM::ETransactionStatus::Executing);
 		});
 
 		// If any of the variables on the stack within the Open() get written to
