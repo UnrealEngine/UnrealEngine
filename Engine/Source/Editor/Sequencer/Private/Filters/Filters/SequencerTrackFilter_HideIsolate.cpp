@@ -68,12 +68,12 @@ void FSequencerTrackFilter_HideIsolate::ResetFilter()
 	BroadcastChangedEvent();
 }
 
-TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerTrackFilter_HideIsolate::GetHiddenTracks() const
+const TSet<TWeakViewModelPtr<IOutlinerExtension>>& FSequencerTrackFilter_HideIsolate::GetHiddenTracks() const
 {
 	return HiddenTracks;
 }
 
-TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerTrackFilter_HideIsolate::GetIsolatedTracks() const
+const TSet<TWeakViewModelPtr<IOutlinerExtension>>& FSequencerTrackFilter_HideIsolate::GetIsolatedTracks() const
 {
 	return IsolatedTracks;
 }

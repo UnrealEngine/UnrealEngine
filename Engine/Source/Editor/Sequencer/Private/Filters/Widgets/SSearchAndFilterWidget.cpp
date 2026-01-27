@@ -2,21 +2,24 @@
 
 #include "SSearchAndFilterWidget.h"
 
-#include "Sequencer.h"
 #include "Filters/Menus/SequencerViewOptionsMenu.h"
 #include "Filters/SequencerFilterBar.h"
+#include "Filters/SequencerFilterBar.h"
+#include "Filters/ViewModels/HideIsolateShowViewModel.h"
 #include "Filters/Widgets/SFilterBarIsolateHideShow.h"
 #include "Filters/Widgets/SSequencerSearchBox.h"
 #include "SPositiveActionButton.h"
 #include "SSequencerFilterBar.h"
-#include "Styling/AppStyle.h"
+#include "Sequencer.h"
 
 #define LOCTEXT_NAMESPACE "SSearchAndFilterRow"
 
 namespace UE::Sequencer
 {
 void SSearchAndFilterWidget::Construct(
-	const FArguments& InArgs, const TSharedRef<FSequencerFilterBar>& InFilterBar
+	const FArguments& InArgs, 
+	const TSharedRef<FSequencerFilterBar>& InFilterBar,
+	const TSharedRef<FHideIsolateShowViewModel>& InIsolateHideViewModel
 	)
 {
 	FilterBar = InFilterBar;
@@ -55,7 +58,7 @@ void SSearchAndFilterWidget::Construct(
 		.VAlign(VAlign_Center)
 		.Padding(2.f, 0.f, 0.f, 0.f)
 		[
-			InFilterBar->MakeIsolateHideShowPanel()
+			SNew(SFilterBarIsolateHideShow, InIsolateHideViewModel)
 		]
 	];
 }

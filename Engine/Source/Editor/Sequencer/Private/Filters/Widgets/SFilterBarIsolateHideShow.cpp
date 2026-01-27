@@ -1,8 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SFilterBarIsolateHideShow.h"
+
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
+#include "Filters/ViewModels/HideIsolateShowViewModel.h"
+
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
@@ -12,9 +15,11 @@
 
 #define LOCTEXT_NAMESPACE "SFilterBarIsolateHideShow"
 
-void SFilterBarIsolateHideShow::Construct(const FArguments& InArgs, const TSharedRef<FSequencerFilterBar>& InFilterBar)
+namespace UE::Sequencer
 {
-	WeakFilterBar = InFilterBar;
+void SFilterBarIsolateHideShow::Construct(const FArguments& InArgs, const TSharedRef<FHideIsolateShowViewModel>& InViewModel)
+{
+	ViewModel = InViewModel;
 
 	constexpr float ButtonContentPadding = 2.f;
 	constexpr float ButtonSpacing = 1.f;
@@ -34,12 +39,12 @@ void SFilterBarIsolateHideShow::Construct(const FArguments& InArgs, const TShare
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-			.ToolTipText(this, &SFilterBarIsolateHideShow::GetIsolateTracksButtonTooltipText)
-			.IsEnabled(this, &SFilterBarIsolateHideShow::AreFiltersMuted)
+			.ToolTipText(InViewModel, &FHideIsolateShowViewModel::GetIsolateTracksButtonTooltipText)
+			.IsEnabled(this, &SFilterBarIsolateHideShow::AreFiltersUnmuted)
 			.OnClicked(this, &SFilterBarIsolateHideShow::HandleIsolateTracksClick)
 			[
 				ConstructLayeredImage(TEXT("Sequencer.TrackIsolate")
-					, TAttribute<bool>::CreateSP(this, &SFilterBarIsolateHideShow::HasIsolatedTracks))
+					, TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(InViewModel, &FHideIsolateShowViewModel::HasIsolatedTracks)))
 			]
 		]
 
@@ -54,12 +59,12 @@ void SFilterBarIsolateHideShow::Construct(const FArguments& InArgs, const TShare
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-			.ToolTipText(this, &SFilterBarIsolateHideShow::GetHideTracksButtonTooltipText)
-			.IsEnabled(this, &SFilterBarIsolateHideShow::AreFiltersMuted)
+			.ToolTipText(InViewModel, &FHideIsolateShowViewModel::GetHideTracksButtonTooltipText)
+			.IsEnabled(this, &SFilterBarIsolateHideShow::AreFiltersUnmuted)
 			.OnClicked(this, &SFilterBarIsolateHideShow::HandleHideTracksClick)
 			[
 				ConstructLayeredImage(TEXT("Sequencer.TrackHide")
-					, TAttribute<bool>::CreateSP(this, &SFilterBarIsolateHideShow::HasHiddenTracks))
+					, TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(InViewModel, &FHideIsolateShowViewModel::HasHiddenTracks)))
 			]
 		]
 
@@ -74,8 +79,8 @@ void SFilterBarIsolateHideShow::Construct(const FArguments& InArgs, const TShare
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-			.ToolTipText(this, &SFilterBarIsolateHideShow::GetShowAllTracksButtonTooltipText)
-			.IsEnabled(this, &SFilterBarIsolateHideShow::AreFiltersMuted)
+			.ToolTipText(InViewModel, &FHideIsolateShowViewModel::GetShowAllTracksButtonTooltipText)
+			.IsEnabled(this, &SFilterBarIsolateHideShow::AreFiltersUnmuted)
 			.OnClicked(this, &SFilterBarIsolateHideShow::HandleShowAllTracksClick)
 			[
 				SNew(SImage)
@@ -104,28 +109,23 @@ TSharedRef<SWidget> SFilterBarIsolateHideShow::ConstructLayeredImage(const FName
 	return LayeredImage;
 }
 
-bool SFilterBarIsolateHideShow::AreFiltersMuted() const
+bool SFilterBarIsolateHideShow::AreFiltersUnmuted() const
 {
-	return WeakFilterBar.IsValid() ? !WeakFilterBar.Pin()->AreFiltersMuted() : true;
+	return !ViewModel->AreFiltersMuted();
 }
 
 FReply SFilterBarIsolateHideShow::HandleHideTracksClick()
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return FReply::Handled();
-	}
-
 	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 	const bool bControlDown = ModifierKeys.AreModifersDown(EModifierKey::Control);
 	if (bControlDown)
 	{
-		FilterBar->EmptyHiddenTracks();
+		ViewModel->EmptyHiddenTracks();
 	}
 	else
 	{
-		FilterBar->HideSelectedTracks();
+		const bool bAddToExisting = !FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Shift);
+		ViewModel->HideSelectedTracks(bAddToExisting);
 	}
 
 	return FReply::Handled();
@@ -133,21 +133,16 @@ FReply SFilterBarIsolateHideShow::HandleHideTracksClick()
 
 FReply SFilterBarIsolateHideShow::HandleIsolateTracksClick()
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return FReply::Handled();
-	}
-
 	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 	const bool bControlDown = ModifierKeys.AreModifersDown(EModifierKey::Control);
 	if (bControlDown)
 	{
-		FilterBar->EmptyIsolatedTracks();
+		ViewModel->EmptyIsolatedTracks();
 	}
 	else
 	{
-		FilterBar->IsolateSelectedTracks();
+		const bool bAddToExisting = FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Shift);
+		ViewModel->IsolateSelectedTracks(bAddToExisting);
 	}
 
 	return FReply::Handled();
@@ -155,157 +150,15 @@ FReply SFilterBarIsolateHideShow::HandleIsolateTracksClick()
 
 FReply SFilterBarIsolateHideShow::HandleShowAllTracksClick()
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return FReply::Handled();
-	}
-
-	FilterBar->ShowAllTracks();
-
+	ViewModel->ShowAllTracks();
 	return FReply::Handled();
-}
-
-bool SFilterBarIsolateHideShow::HasIsolatedTracks() const
-{
-	return WeakFilterBar.IsValid() && WeakFilterBar.Pin()->GetIsolatedTracks().Num() > 0;
-}
-
-bool SFilterBarIsolateHideShow::HasHiddenTracks() const
-{
-	return WeakFilterBar.IsValid() && WeakFilterBar.Pin()->GetHiddenTracks().Num() > 0;
 }
 
 FSlateColor SFilterBarIsolateHideShow::GetShowAllTracksButtonTextColor() const
 {
-	if (const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin())
-	{
-		return (FilterBar->GetHiddenTracks().Num() == 0 && FilterBar->GetIsolatedTracks().Num() == 0)
-			? FStyleColors::Foreground : FStyleColors::Warning;
-	}
-	return FStyleColors::Foreground;
+	const bool bHasActiveFilters = ViewModel->HasHiddenTracks() || ViewModel->HasIsolatedTracks();
+	return bHasActiveFilters ? FStyleColors::Warning : FStyleColors::Foreground;
 }
-
-FText SFilterBarIsolateHideShow::GetHideTracksButtonTooltipText() const
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return FText::GetEmpty();
-	}
-
-	FText TooltipText = LOCTEXT("HideTracksButtonToolTip", "Hide selected tracks");
-
-	const TSharedRef<const FInputChord> Chord = FSequencerTrackFilterCommands::Get().HideSelectedTracks->GetFirstValidChord();
-	if (Chord->IsValidChord())
-	{
-		TooltipText = FText::Format(LOCTEXT("HideTracksButtonToolTipExtended", "{0} ({1})")
-			, TooltipText, Chord->GetInputText());
-	}
-
-	const FText SummaryWithTotal = MakeHiddenTracksSummaryText(*FilterBar, true);
-	TooltipText = FText::Format(LOCTEXT("HideTracksButtonToolTipExtendedWithTotal", "{0}\n\n"
-		"Use the Control modifier to reset the hidden track list.\n\n{1}")
-		, TooltipText, SummaryWithTotal);
-
-	return TooltipText;
-}
-
-FText SFilterBarIsolateHideShow::GetIsolateTracksButtonTooltipText() const
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return FText::GetEmpty();
-	}
-
-	FText TooltipText = LOCTEXT("IsolateTracksButtonToolTip", "Isolate selected tracks");
-
-	const TSharedRef<const FInputChord> Chord = FSequencerTrackFilterCommands::Get().IsolateSelectedTracks->GetFirstValidChord();
-	if (Chord->IsValidChord())
-	{
-		TooltipText = FText::Format(LOCTEXT("IsolateTracksButtonToolTipExtended", "{0} ({1})")
-			, TooltipText, Chord->GetInputText());
-	}
-
-	const FText SummaryWithTotal = MakeIsolatedTracksSummaryText(*FilterBar, true);
-	TooltipText = FText::Format(LOCTEXT("IsolateTracksButtonToolTipExtendedWithTotal", "{0}\n\n"
-		"Use the Shift modifier to additively isolate.\n"
-		"Use the Control modifier to reset the isolated track list.\n\n{1}")
-		, TooltipText, SummaryWithTotal);
-
-	return TooltipText;
-}
-
-FText SFilterBarIsolateHideShow::GetShowAllTracksButtonTooltipText() const
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return FText::GetEmpty();
-	}
-
-	FText TooltipText = LOCTEXT("ShowAllTracksButtonToolTip", "Show all tracks");
-
-	const TSharedRef<const FInputChord> Chord = FSequencerTrackFilterCommands::Get().ShowAllTracks->GetFirstValidChord();
-	if (Chord->IsValidChord())
-	{
-		TooltipText = FText::Format(LOCTEXT("ShowAllTracksButtonToolTipExtended", "{0} ({1})")
-			, TooltipText, Chord->GetInputText());
-	}
-
-	const FText SummaryText = MakeLongDisplaySummaryText(*FilterBar);
-	TooltipText = FText::Format(LOCTEXT("ShowAllTracksButtonToolTipExtendedWithSummary", "{0}\n\n{1}")
-		, TooltipText, SummaryText);
-
-	return TooltipText;
-}
-
-FText SFilterBarIsolateHideShow::MakeHiddenTracksSummaryText(FSequencerFilterBar& InFilterBar, const bool bInShowTotalCount)
-{
-	FText Summary = FText::Format(LOCTEXT("HiddenTracksSummary", "{0} hidden tracks")
-		, InFilterBar.GetHiddenTracks().Num());
-
-	if (bInShowTotalCount)
-	{
-		Summary = FText::Format(LOCTEXT("HiddenTracksSummaryWithTotal", "{0} of {1} total tracks")
-			, Summary, InFilterBar.GetFilterData().GetTotalNodeCount());
-	}
-
-	return Summary;
-}
-
-FText SFilterBarIsolateHideShow::MakeIsolatedTracksSummaryText(FSequencerFilterBar& InFilterBar, const bool bInShowTotalCount)
-{
-	FText Summary = FText::Format(LOCTEXT("IsolatedTracksSummary", "{0} isolated tracks")
-		, InFilterBar.GetIsolatedTracks().Num());
-
-	if (bInShowTotalCount)
-	{
-		Summary = FText::Format(LOCTEXT("IsolatedTracksSummaryWithTotal", "{0} of {1} total tracks")
-			, Summary, InFilterBar.GetFilterData().GetTotalNodeCount());
-	}
-
-	return Summary;
-}
-
-FText SFilterBarIsolateHideShow::MakeHideIsolateTracksSummaryText(FSequencerFilterBar& InFilterBar)
-{
-	const FText HiddenTracksSummary = MakeHiddenTracksSummaryText(InFilterBar, false);
-	const FText IsolatedTracksSummary = MakeIsolatedTracksSummaryText(InFilterBar, false);
-	return FText::Format(LOCTEXT("HideIsolateSummary", "{0}, {1}")
-		, HiddenTracksSummary, IsolatedTracksSummary);
-}
-
-FText SFilterBarIsolateHideShow::MakeLongDisplaySummaryText(FSequencerFilterBar& InFilterBar)
-{
-	const FSequencerFilterData& FilterData = InFilterBar.GetFilterData();
-	const int32 FilteredCount = FilterData.GetDisplayNodeCount();
-	const int32 TotalCount = FilterData.GetTotalNodeCount();
-	const FText HideIsolateSummary = MakeHideIsolateTracksSummaryText(InFilterBar);
-
-	return FText::Format(LOCTEXT("LongDisplaySummary", "Showing {0} of {1} total tracks\n{2}"),
-		FilteredCount, TotalCount, HideIsolateSummary);
-}
+} // namespace UE::Sequencer
 
 #undef LOCTEXT_NAMESPACE

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MVVM/ViewModelPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -11,6 +12,8 @@ class FSequencerFilterBar;
 
 namespace UE::Sequencer
 {
+class IOutlinerExtension;
+
 /** The row of widgets displayed above the Sequence tree view. */
 class SSequencerSearchAndFilterRow : public SCompoundWidget
 {
@@ -33,7 +36,11 @@ private:
 	/** Used to update Sequencer's filters. */
 	TWeakPtr<FSequencer> WeakSequencer;
 	
+	/** Propagates changes in the search widget to the filter system */
 	void OnSearchTextChanged(const FText& InSearchText);
+	
+	/** Handles request to scroll the item into view. */
+	void ScrollIntoView(const TWeakViewModelPtr<IOutlinerExtension>& InItem);
 };
 } // namespace UE::Sequencer
 

@@ -4,9 +4,14 @@
 
 #include "Filters/Menus/SequencerViewOptionsMenu.h"
 #include "Filters/SequencerFilterBar.h"
+#include "Filters/Utils/HideIsolateViewModelUtils.h"
+#include "Filters/ViewModels/HideIsolateShowViewModel.h"
 #include "Filters/Widgets/SFilterBarIsolateHideShow.h"
 #include "Filters/Widgets/SSearchAndFilterWidget.h"
 #include "Filters/Widgets/SSequencerSearchBox.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/Views/SOutlinerView.h"
+#include "SSequencer.h"
 #include "Sequencer.h"
 #include "Widgets/Sequencer/SAddToSequencerButton.h"
 #include "Widgets/Sequencer/SSequencerViewOptionsButton.h"
@@ -15,12 +20,51 @@
 
 namespace UE::Sequencer
 {
+namespace FilterRowDetail
+{
+using FOutlinerExtensionsAttr = TAttribute<TSet<TWeakViewModelPtr<IOutlinerExtension>>>; 
+
+static FOutlinerExtensionsAttr MakeSelectedTracksAttr(const TSharedRef<FSequencer>& InSequencer)
+{
+	return FOutlinerExtensionsAttr::CreateLambda([WeakSequencer = InSequencer.ToWeakPtr()]() -> TSet<TWeakViewModelPtr<IOutlinerExtension>>
+	{
+		const TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin();
+		if (!SequencerPin)
+		{
+			return {};
+		}
+			
+		const TSharedPtr<FSequencerSelection> Selection = SequencerPin->GetViewModel()->GetSelection();
+		if (!Selection)
+		{
+			return {};
+		}
+			
+		return Selection->Outliner.GetSelected();
+	});
+}
+
+static FOutlinerExtensionsAttr MakeAllTracksAttr(const TSharedRef<FSequencer>& InSequencer)
+{
+	return FOutlinerExtensionsAttr::CreateLambda([WeakSequencer = InSequencer.ToWeakPtr()]()
+	{
+		const TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin();
+		return SequencerPin ? GetAllTracks(*SequencerPin->GetViewModel()) : TSet<TWeakViewModelPtr<IOutlinerExtension>>();
+	});
+}
+}
 void SSequencerSearchAndFilterRow::Construct(const FArguments& InArgs)
 {
 	WeakSequencer = InArgs._Sequencer;
 	
-	const TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin();
-	check(SequencerPin);
+	const TSharedRef<FSequencer> SequencerPin = WeakSequencer.Pin().ToSharedRef();
+	
+	const TSharedRef<FSequencerFilterBar> FilterBar = SequencerPin->GetFilterBar();
+	const TSharedRef<FHideIsolateShowViewModel> IsolateViewModel = MakeShared<FHideIsolateShowViewModel>(
+		FilterBar, FilterBar->GetHideIsolateFilter(),
+		FilterRowDetail::MakeSelectedTracksAttr(SequencerPin), FilterRowDetail::MakeAllTracksAttr(SequencerPin)
+		);
+	IsolateViewModel->OnRequestScrollToView().AddSP(this, &SSequencerSearchAndFilterRow::ScrollIntoView);
 	
 	ChildSlot
 	[
@@ -41,7 +85,7 @@ void SSequencerSearchAndFilterRow::Construct(const FArguments& InArgs)
 		.FillWidth(1.f)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SSearchAndFilterWidget, SequencerPin->GetFilterBar())
+			SNew(SSearchAndFilterWidget, FilterBar, IsolateViewModel)
 			.OnSearchTextChanged(this, &SSequencerSearchAndFilterRow::OnSearchTextChanged)
 		]
 		
@@ -62,6 +106,15 @@ void SSequencerSearchAndFilterRow::OnSearchTextChanged(const FText& InSearchText
 	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
 	{
 		Sequencer->GetNodeTree()->SetTextFilterString(InSearchText.ToString());
+	}
+}
+
+void SSequencerSearchAndFilterRow::ScrollIntoView(const TWeakViewModelPtr<IOutlinerExtension>& InItem)
+{
+	if (const TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin())
+	{
+		const TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(SequencerPin->GetSequencerWidget());
+		SequencerWidget->GetTreeView()->RequestScrollIntoView(InItem);
 	}
 }
 } // namespace UE::Sequencer

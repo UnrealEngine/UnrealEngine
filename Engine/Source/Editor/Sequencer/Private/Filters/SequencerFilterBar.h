@@ -65,26 +65,19 @@ public:
 	FSequencerFiltersChanged& OnFiltersChanged() { return FiltersChangedEvent; }
 
 	TSharedRef<FSequencerTrackFilter_Text> GetTextFilter() const;
+	TSharedRef<FSequencerTrackFilter_HideIsolate> GetHideIsolateFilter() const;
 	FText GetFilterErrorText() const;
 
 	/** Hide/Isolate/Show Filter Functions */
-
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetHiddenTracks() const;
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetIsolatedTracks() const;
 
 	void HideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks, const bool bInAddToExisting);
 	void UnhideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks);
 
 	void IsolateTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks, const bool bInAddToExisting);
 	void UnisolateTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks);
-
-	void ShowAllTracks();
-
+	
 	bool HasHiddenTracks() const;
 	bool HasIsolatedTracks() const;
-
-	void EmptyHiddenTracks();
-	void EmptyIsolatedTracks();
 
 	TSharedPtr<FSequencerTrackFilter> FindFilterByDisplayName(const FString& InFilterName) const;
 	TSharedPtr<FSequencerTrackFilter_CustomText> FindCustomTextFilterByDisplayName(const FString& InFilterName) const;
@@ -219,8 +212,6 @@ public:
 
 	/** Misc Functions */
 
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;
-
 	void SetTrackParentsExpanded(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode, const bool bInExpanded);
 
 	UWorld* GetWorld() const;
@@ -229,7 +220,6 @@ public:
 
 	bool ShouldUpdateOnTrackValueChanged() const;
 
-	TSharedRef<SFilterBarIsolateHideShow> MakeIsolateHideShowPanel();
 	TSharedRef<SComboButton> MakeAddFilterButton();
 
 	virtual bool ShouldShowFilterBarWidget() const override;
@@ -310,8 +300,12 @@ protected:
 	FMuteStateChangedDelegate OnMuteFiltersChangedEvent;
 
 private:
+	
 	static int32 InstanceCount;
-
+	
+	/** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */
+	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;
+	
 	/** Do not call directly! Should only be called by FilterNodes(). */
 	bool FilterNodesRecursive(const bool bInHasActiveFilter, const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode);
 	

@@ -2,17 +2,24 @@
 
 #pragma once
 
+#include "MVVM/ViewModelPtr.h"
 #include "SSequencerCustomTextFilterDialog.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FSequencerFilterBar;
-class ISequencerFilterBar;
+class ISequencerTrackFilters;
 class SSequencerSearchBox;
 
 namespace UE::Sequencer
 {
-/** Contains widgets for searching and filtering the Sequencer tree view. */
+class FHideIsolateShowViewModel;
+class IOutlinerExtension;
+
+/** 
+ * Contains widgets for searching and filtering a tree view displaying IOutlinerExtensions. 
+ * This view is intentionally engineered to be used independent of SSequencer.
+ */
 class SSearchAndFilterWidget : public SCompoundWidget
 {
 public:
@@ -22,12 +29,16 @@ public:
 		SLATE_EVENT(FOnTextChanged, OnSearchTextChanged)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<FSequencerFilterBar>& InFilterBar);
+	void Construct(
+		const FArguments& InArgs, 
+		const TSharedRef<FSequencerFilterBar>& InFilterBar,
+		const TSharedRef<FHideIsolateShowViewModel>& InIsolateHideViewModel
+		);
 
 private:
 	
 	/** The filter bar that is being displayed. */
-	TSharedPtr<FSequencerFilterBar> FilterBar;
+	TSharedPtr<ISequencerTrackFilters> FilterBar;
 	
 	/** Invoked when the search text changes. */
 	FOnTextChanged OnSearchTextChanged;

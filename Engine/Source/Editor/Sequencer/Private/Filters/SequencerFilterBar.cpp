@@ -36,6 +36,7 @@
 #include "SSequencer.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
+#include "Utils/HideIsolateViewModelUtils.h"
 
 using namespace UE::Sequencer;
 
@@ -368,19 +369,14 @@ TSharedRef<FSequencerTrackFilter_Text> FSequencerFilterBar::GetTextFilter() cons
 	return TextFilter;
 }
 
+TSharedRef<FSequencerTrackFilter_HideIsolate> FSequencerFilterBar::GetHideIsolateFilter() const
+{
+	return HideIsolateFilter;
+}
+
 FText FSequencerFilterBar::GetFilterErrorText() const
 {
 	return TextFilter->GetFilterErrorText();
-}
-
-TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerFilterBar::GetHiddenTracks() const
-{
-	return HideIsolateFilter->GetHiddenTracks();
-}
-
-TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerFilterBar::GetIsolatedTracks() const
-{
-	return HideIsolateFilter->GetIsolatedTracks();
 }
 
 void FSequencerFilterBar::HideTracks(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InTracks, const bool bInAddToExisting)
@@ -403,23 +399,6 @@ void FSequencerFilterBar::UnisolateTracks(const TSet<TWeakViewModelPtr<IOutliner
 	HideIsolateFilter->UnisolateTracks(InTracks);
 }
 
-void FSequencerFilterBar::ShowAllTracks()
-{
-	HideIsolateFilter->ShowAllTracks();
-
-	if (const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget()))
-	{
-		const TSharedPtr<FSequencerSelection> Selection = Sequencer.GetViewModel()->GetSelection();
-		const TArray<TWeakViewModelPtr<IOutlinerExtension>> SelectedTracks = Selection->Outliner.GetSelected().Array();
-		if (SelectedTracks.Num() > 0)
-		{
-			SequencerWidget->GetTreeView()->RequestScrollIntoView(SelectedTracks[0]);
-		}
-	}
-
-	RequestFilterUpdate();
-}
-
 bool FSequencerFilterBar::HasHiddenTracks() const
 {
 	return HideIsolateFilter->HasHiddenTracks();
@@ -428,20 +407,6 @@ bool FSequencerFilterBar::HasHiddenTracks() const
 bool FSequencerFilterBar::HasIsolatedTracks() const
 {
 	return HideIsolateFilter->HasIsolatedTracks();
-}
-
-void FSequencerFilterBar::EmptyHiddenTracks()
-{
-	HideIsolateFilter->EmptyHiddenTracks();
-
-	RequestFilterUpdate();
-}
-
-void FSequencerFilterBar::EmptyIsolatedTracks()
-{
-	HideIsolateFilter->EmptyIsolatedTracks();
-
-	RequestFilterUpdate();
 }
 
 void FSequencerFilterBar::RequestFilterUpdate()
@@ -1596,29 +1561,7 @@ void FSequencerFilterBar::HandleTextFilterChanged()
 TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerFilterBar::GetSelectedTracksOrAll() const
 {
 	TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = GetSequencer().GetViewModel();
-	if (!SequencerViewModel.IsValid())
-	{
-		return {};
-	}
-
-	const TSharedPtr<FSequencerSelection> Selection = SequencerViewModel->GetSelection();
-	if (!Selection.IsValid())
-	{
-		return {};
-	}
-
-	const TSet<TWeakViewModelPtr<IOutlinerExtension>> SelectedSet = Selection->Outliner.GetSelected();
-	if (SelectedSet.IsEmpty())
-	{
-		TSet<TWeakViewModelPtr<IOutlinerExtension>> OutTracks;
-		for (const TViewModelPtr<IOutlinerExtension>& TrackModel : SequencerViewModel->GetRootModel()->GetDescendantsOfType<IOutlinerExtension>())
-		{
-			OutTracks.Add(TrackModel);
-		}
-		return OutTracks;
-	}
-
-	return SelectedSet;
+	return SequencerViewModel ? ::GetSelectedTracksOrAll(*SequencerViewModel) : TSet<TWeakViewModelPtr<IOutlinerExtension>>();
 }
 
 bool FSequencerFilterBar::HasSelectedTracks() const
@@ -1707,11 +1650,6 @@ bool FSequencerFilterBar::ShouldUpdateOnTrackValueChanged() const
 	return false;
 }
 
-TSharedRef<SFilterBarIsolateHideShow> FSequencerFilterBar::MakeIsolateHideShowPanel()
-{
-	return SNew(SFilterBarIsolateHideShow, SharedThis(this));
-}
-
 TSharedRef<SComboButton> FSequencerFilterBar::MakeAddFilterButton()
 {
 	const TSharedPtr<SLayeredImage> FilterImage = SNew(SLayeredImage)
@@ -1737,15 +1675,16 @@ TSharedRef<SComboButton> FSequencerFilterBar::MakeAddFilterButton()
 			return FAppStyle::Get().GetBrush(TEXT("Icons.Badge"));
 		}));
 
-	const TSharedRef<SToolBarButtonBlock> asdf = SNew(SToolBarButtonBlock);
 	const TSharedRef<SComboButton> ComboButton = SNew(SComboButton)
 		.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>(TEXT("SimpleComboButtonWithIcon")))
 		.ForegroundColor(FSlateColor::UseStyle())
 		.ToolTipText_Lambda([this]()
 			{
-				return FText::Format(LOCTEXT("AddFilterToolTip", "Open the Add Filter Menu to add or manage filters\n\n"
-					"Shift + Click to temporarily mute all active filters\n\n{0}")
-					, SFilterBarIsolateHideShow::MakeLongDisplaySummaryText(*this));
+				return FText::Format(
+					LOCTEXT("AddFilterToolTip", "Open the Add Filter Menu to add or manage filters\n\n"
+					"Shift + Click to temporarily mute all active filters\n\n{0}"), 
+					MakeHiddenAndIsolatedCountText_WithTotal(FilterData, *HideIsolateFilter)
+					);
 			})
 		.OnComboBoxOpened_Lambda([this]()
 			{
