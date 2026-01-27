@@ -82,13 +82,6 @@ bool UEditorTransformGizmoSource::GetVisible(const EViewportContext InViewportCo
 			return false;
 		}
 
-		if (InViewportContext == EViewportContext::Hovered)
-		{
-			// Always show for hover even in game mode
-			constexpr bool bCanHoverInGameMode = true;
-			return bCanHoverInGameMode;
-		}
-		
 		return CanInteract(InViewportContext);
 	}
 	return false;

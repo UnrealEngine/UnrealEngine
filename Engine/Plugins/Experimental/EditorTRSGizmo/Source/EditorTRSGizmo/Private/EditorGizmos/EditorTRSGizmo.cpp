@@ -1616,10 +1616,9 @@ void UEditorTRSGizmo::SetupMaterials()
 
 void UEditorTRSGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	if (CanInteract() && GizmoElementRoot && RenderAPI && RenderAPI->GetSceneView())
+	if (CanRender(RenderAPI))
 	{
 		UGizmoElementBase::FRenderTraversalState RenderState;
-
 		RenderState.Initialize(UE::GizmoRenderingUtil::FSceneViewWrapper(*RenderAPI->GetSceneView()), GetGizmoTransform(), RenderAPI->GetCameraState().DPIScale);
 
 		bool bRenderGizmos = IsVisible();
@@ -1640,7 +1639,7 @@ void UEditorTRSGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 
 void UEditorTRSGizmo::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
-	if (CanInteract() && GizmoElementRoot && RenderAPI && RenderAPI->GetSceneView())
+	if (CanRender(RenderAPI))
 	{
 		UGizmoElementBase::FRenderTraversalState RenderState;
 		RenderState.Initialize(UE::GizmoRenderingUtil::FSceneViewWrapper(*RenderAPI->GetSceneView()), GetGizmoTransform());
@@ -5153,6 +5152,31 @@ void UEditorTRSGizmo::RestoreCursorPosition() const
 			Viewport->SetMouse(CachedCursorPosition.X, CachedCursorPosition.Y);
 		}
 	}
+}
+
+bool UEditorTRSGizmo::CanRender(IToolsContextRenderAPI* InRenderAPI) const
+{
+	if (!InRenderAPI || !GizmoElementRoot || !CanInteract())
+	{
+		return false;
+	}
+
+	const FSceneView* SceneView = InRenderAPI->GetSceneView();
+	if (!ensure(SceneView))
+	{
+		return false;
+	}
+
+	const FSceneViewFamily* SceneViewFamily = SceneView->Family;
+	if (!ensure(SceneViewFamily))
+	{
+		return false;
+	}
+
+	// We ignore game mode, @see: UE-314407
+	const bool bEngineShowFlagsModeWidget = SceneViewFamily->EngineShowFlags.ModeWidgets;
+
+	return bEngineShowFlagsModeWidget;
 }
 
 EToolContextCoordinateSystem UEditorTRSGizmo::GetCurrentPartCoordinateSystem() const

@@ -818,6 +818,9 @@ protected:
 	void CacheCursorPosition();
 	void RestoreCursorPosition() const;
 	
+	/** Returns true if the gizmo should be rendered. */
+	UE_API virtual bool CanRender(IToolsContextRenderAPI* InRenderAPI) const;
+
 private:
 
 	/** Get's the coordinate system for the current part, in case of override - ie. uniform translate is always in screen-space. */
