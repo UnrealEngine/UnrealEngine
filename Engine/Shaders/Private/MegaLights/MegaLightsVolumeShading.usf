@@ -154,8 +154,9 @@ void VolumeShadeLightSamplesCS(
 		DistanceBiasSqr *= DistanceBiasSqr;
 #endif
 
+		bool bShadeSamples = true;
+
 #if RESAMPLE_VOLUME
-		bool bValidResample = false;
 		{
 			float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredTranslatedWorldToClip);
 			NDCPosition.xy /= NDCPosition.w;
@@ -163,18 +164,7 @@ void VolumeShadeLightSamplesCS(
 			float3 ResampleUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeNormalizedZSliceFromDepth(ResampleVolumeZParams, ResampleVolumeInvBufferSize.z, NDCPosition.w));
 			VolumeCoord = floor(saturate(ResampleUV) * ResampleVolumeViewSize);
 
-			bValidResample = ResampleUV.z <= 1.0f;
-		}
-
-		if (!bValidResample)
-		{
-#			if TRANSLUCENCY_LIGHTING_VOLUME
-				RWTranslucencyVolumeResolvedLightingAmbient[OutputVolumeCoord] = 0.0f;
-				RWTranslucencyVolumeResolvedLightingDirectional[OutputVolumeCoord] = 0.0f;
-#			else // !TRANSLUCENCY_LIGHTING_VOLUME
-				RWVolumeResolvedLighting[OutputVolumeCoord] = 0.0f;
-#			endif // !TRANSLUCENCY_LIGHTING_VOLUME
-			return;
+			bShadeSamples &= ResampleUV.z <= 1.0f;
 		}
 #endif
 
@@ -211,8 +201,10 @@ void VolumeShadeLightSamplesCS(
 
 #if !TRANSLUCENCY_LIGHTING_VOLUME
 		const float FroxelFootprintMargin = 0.5f; // trilinear interpolation
-		if (IsFroxelVisible(OutputVolumeCoord, FroxelFootprintMargin))
+		bShadeSamples &= IsFroxelVisible(OutputVolumeCoord, FroxelFootprintMargin);
 #endif
+
+		if (bShadeSamples)
 		{
 #if VOLUME_DOWNSAMPLE_FACTOR == 2
 			// Stochastic sample interpolation. Need to use at least samples 2 for good quality.
@@ -337,6 +329,11 @@ void VolumeShadeLightSamplesCS(
 		{
 			float FinalLerpFactor = GetBorderLerpFactor(OutputVolumeCoord, TranslucencyVolumeCascadeIndex);
 
+			if (!bShadeSamples)
+			{
+				FinalLerpFactor = 0.0f;
+			}
+
 			if (FinalLerpFactor < 1)
 			{
 				float4 FallbackAmbient = 0;
@@ -361,7 +358,7 @@ void VolumeShadeLightSamplesCS(
 
 					const float DirectionalLightContribution = 1.0f;
 					AccumulateSHLighting(LightData.Direction, Lighting, DirectionalLightContribution, FallbackAmbient, FallbackDirectional);
-				}			
+				}
 
 				LightAmbient = lerp(FallbackAmbient, LightAmbient, FinalLerpFactor);
 				LightDirectional = lerp(FallbackDirectional, LightDirectional, FinalLerpFactor);
