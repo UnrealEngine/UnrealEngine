@@ -90,14 +90,6 @@ namespace UE::NNERuntimeORT::Private::Details
 		}();
 		return bIsDirectMLAvailable && bIsRHID3D12Available;
 	}
-	bool IsAvailableNPU(bool bIsDirectMLAvailable)
-	{
-		static bool bIsD3D12DeviceNPUAvailable = []() -> bool
-		{
-			return UE::NNERuntimeORT::Private::IsD3D12DeviceNPUAvailable();
-		}();
-		return bIsDirectMLAvailable && bIsD3D12DeviceNPUAvailable;
-	}
 } // namespace UE::NNERuntimeORT::Private::Details
 
 UNNERuntimeORTCpu::ECanCreateModelDataStatus UNNERuntimeORTCpu::CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
@@ -345,35 +337,6 @@ virtual TSharedPtr<UE::NNE::IModelRDG> CreateModelRDG(TObjectPtr<UNNEModelData> 
 #endif // PLATFORM_WINDOWS
 }
 
-virtual ECanCreateModelNPUStatus CanCreateModelNPU(const TObjectPtr<UNNEModelData> ModelData) const override
-{
-	if (!ensureMsgf(UE::NNERuntimeORT::Private::Details::IsAvailableNPU(bIsDirectMLAvailable), TEXT("NPU interface should not be available!")))
-	{
-		return ECanCreateModelCommonStatus::Fail;
-	}
-
-	return CanCreateModelCommon(ModelData) == ECanCreateModelCommonStatus::Ok ? ECanCreateModelNPUStatus::Ok : ECanCreateModelNPUStatus::Fail;
-}
-
-virtual TSharedPtr<UE::NNE::IModelNPU> CreateModelNPU(const TObjectPtr<UNNEModelData> ModelData) override
-{
-#if PLATFORM_WINDOWS
-	check(ModelData);
-
-	if (CanCreateModelNPU(ModelData) != ECanCreateModelRDGStatus::Ok)
-	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Cannot create a model NPU from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
-		return {};
-	}
-
-	const TSharedRef<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(GetRuntimeName()).ToSharedRef();
-
-	return MakeShared<UE::NNERuntimeORT::Private::FModelORTNpu>(Environment.ToSharedRef(), SharedData);
-#else // PLATFORM_WINDOWS
-	return {};
-#endif // PLATFORM_WINDOWS
-}
-
 private:
 ECanCreateModelCommonStatus CanCreateModelCommon(const TObjectPtr<UNNEModelData> ModelData, bool bRHID3D12Required = true) const
 {
@@ -438,25 +401,19 @@ TWeakObjectPtr<UNNERuntimeORTDmlProxy> MakeRuntimeDml(bool bDirectMLAvailable)
 	// 
 	// Therefore, at this moment we exceptionally assume D3D12 "is present" and will do the check later in CanCreateModelGPU()
 	const bool bRHID3D12Available = IsRHID3D12Available();
-	const bool bD3D12DeviceNPUAvailable = IsD3D12DeviceNPUAvailable();
 
 	const bool bIsAvailableRDG = bDirectMLAvailable && bRHID3D12Available;
-	const bool bIsAvailableNPU = bDirectMLAvailable && bD3D12DeviceNPUAvailable;
 
 	UE_LOG(LogNNERuntimeORT, Log, TEXT("MakeRuntimeORTDml:"));
 	UE_LOG(LogNNERuntimeORT, Log, TEXT("  DirectML:  %s"), (bDirectMLAvailable ? TEXT("yes") : TEXT("no")));
 	UE_LOG(LogNNERuntimeORT, Log, TEXT("  RHI D3D12: %s"), (bRHID3D12Available ? TEXT("yes") : TEXT("no")));
 	UE_LOG(LogNNERuntimeORT, Log, TEXT("  D3D12:     n/a (checked in CanCreateModelGPU)"));
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("  NPU:       %s"), (bD3D12DeviceNPUAvailable ? TEXT("yes") : TEXT("no")));
 
 	UE_LOG(LogNNERuntimeORT, Log, TEXT("Interface availability:"));
 	UE_LOG(LogNNERuntimeORT, Log, TEXT("  GPU: n/a (checked in CanCreateModelGPU)"));
 	UE_LOG(LogNNERuntimeORT, Log, TEXT("  RDG: %s"), (bIsAvailableRDG ? TEXT("yes") : TEXT("no")));
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("  NPU: %s"), (bIsAvailableNPU ? TEXT("yes") : TEXT("no")));
 
-	if (bIsAvailableRDG && bIsAvailableNPU) return NewObject<UNNERuntimeORTDml_GPU_RDG_NPU>();
-	else if (bIsAvailableRDG) return NewObject<UNNERuntimeORTDml_GPU_RDG>();
-	else if (bIsAvailableNPU) return NewObject<UNNERuntimeORTDml_GPU_NPU>();
+	if (bIsAvailableRDG) return NewObject<UNNERuntimeORTDml_GPU_RDG>();
 	else if (bDirectMLAvailable) return NewObject<UNNERuntimeORTDml_GPU>();
 
 #if WITH_EDITOR

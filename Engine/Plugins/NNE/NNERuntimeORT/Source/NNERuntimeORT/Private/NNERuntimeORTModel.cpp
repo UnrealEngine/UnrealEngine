@@ -1158,43 +1158,6 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 
 	return EEnqueueRDGStatus::Ok;
 }
-
-TSharedPtr<NNE::IModelInstanceNPU> FModelORTNpu::CreateModelInstanceNPU()
-{
-	const FRuntimeConf RuntimeConfig = Detail::MakeRuntimeConfigFromSettings(GetDefault<UNNERuntimeORTSettings>());
-
-	TSharedPtr<FModelInstanceORTNpu> ModelInstance = MakeShared<FModelInstanceORTNpu>(RuntimeConfig, Environment);
-	if (!ModelInstance->Init(ModelData->GetView()))
-	{
-		return {};
-	}
-
-	return ModelInstance;
-}
-
-FModelORTNpu::FModelORTNpu(TSharedRef<FEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InModelData) :
-	Environment(InEnvironment), ModelData(InModelData)
-{
-}
-
-bool FModelInstanceORTNpu::InitializedAndConfigureMembers()
-{
-	if (!FModelInstanceORTRunSync::InitializedAndConfigureMembers())
-	{
-		return false;
-	}
-
-	SessionOptions = CreateSessionOptionsForDirectMLNpu(Environment);
-	if (!SessionOptions.IsValid())
-	{
-		return false;
-	}
-
-	SessionOptions->SetExecutionMode(RuntimeConf.ExecutionMode);
-	SessionOptions->SetGraphOptimizationLevel(GetGraphOptimizationLevelForDML(true));
-
-	return true;
-}
 #endif //PLATFORM_WINDOWS
 	
 } // namespace UE::NNERuntimeORT::Private
