@@ -402,6 +402,7 @@ void FModelInterface::EvaluateDisabledValidatorsTag()
 
 	if (bUpdateDescription)
 	{
+		FSlateApplication::Get().ClearKeyboardFocus();
 		ChangelistService->SetCLDescription(DescriptionCopy, true);
 		TagService->ParseCLDescription();
 	}
@@ -448,6 +449,7 @@ void FModelInterface::EvaluateFailedValidatorsTag()
 
 	if (bUpdateDescription)
 	{
+		FSlateApplication::Get().ClearKeyboardFocus();
 		ChangelistService->SetCLDescription(DescriptionCopy, true);
 		TagService->ParseCLDescription();
 	}
@@ -468,6 +470,7 @@ void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 	{
 		if (!HasSubmitToolTag())
 		{
+			FSlateApplication::Get().ClearKeyboardFocus();
 			UE_LOG(LogSubmitToolDebug, Log, TEXT("Added Submit Tool tag"));
 			DescriptionCopy.Append(TEXT("\n") + SubmitToolTag);
 			ChangelistService->SetCLDescription(DescriptionCopy, true);
@@ -480,6 +483,7 @@ void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 
 		if (RemoveTagFromDescription(VersionlessTag, DescriptionCopy))
 		{
+			FSlateApplication::Get().ClearKeyboardFocus();
 			ChangelistService->SetCLDescription(DescriptionCopy, true);
 			TagService->ParseCLDescription();
 		}

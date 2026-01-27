@@ -68,6 +68,7 @@ void SubmitToolWidget::HandleApplicationActivationStateChanged(bool bActive)
 	}
 	else
 	{
+		FSlateApplication::Get().ClearKeyboardFocus();
 		ModelInterface->SendDescriptionToP4();
 	}
 }
