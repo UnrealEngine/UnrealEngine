@@ -49,10 +49,19 @@ private:
 	uint32 Id = 0;
 };
 
+enum class ERemoteWorkType
+{
+	Migration = 0,
+	Normal = 1
+};
+
+COREUOBJECT_API const TCHAR* EnumToString(ERemoteWorkType WorkType);
+
 struct FRemoteWorkPriority
 {
 	// the data is packed in a uint64 to allow passing by value in a register
-	// [63:32] : FRemoteServerId RootServerId
+	// [63]    : 0 if this priority represents transactional migration work, 1 otherwise
+	// [62:32] : FRemoteServerId RootServerId
 	// [31:24] : uint8 WorkDepth
 	// [23:0]  : FRemoteTransactionId RootWorkTransactionId
 	//
@@ -66,13 +75,23 @@ struct FRemoteWorkPriority
 	static_assert(sizeof(FRemoteServerId) == 4);
 	static_assert(sizeof(FRemoteTransactionId) == 4);
 
-	FRemoteServerId GetRootServerId() const { return FRemoteServerId::FromIdNumber(static_cast<uint32>(PackedData >> 32)); }
+	FRemoteServerId GetRootServerId() const { return FRemoteServerId::FromIdNumber(static_cast<uint32>((PackedData >> 32) & 0x7FFFFFFFu)); }
 	uint32 GetWorkDepth() const { return (PackedData >> 24) & 0xFFu; }
 	FRemoteTransactionId GetRootWorkTransactionId() const { return FRemoteTransactionId(PackedData & 0xFFFFFFu); }
-
+	ERemoteWorkType GetWorkType() const { return !(PackedData >> 63) ? ERemoteWorkType::Migration : ERemoteWorkType::Normal; }
 	bool IsValid() const { return GetRootServerId().IsValid(); }
 
-	COREUOBJECT_API static FRemoteWorkPriority CreateRootWorkPriority(FRemoteServerId ServerId, FRemoteTransactionId TransactionId);
+	FRemoteWorkPriority()
+		: FRemoteWorkPriority(ERemoteWorkType::Normal)
+	{
+	}
+	
+	explicit FRemoteWorkPriority(ERemoteWorkType WorkType)
+		: PackedData(static_cast<uint64>(WorkType) << 63)
+	{
+	}
+
+	COREUOBJECT_API static FRemoteWorkPriority CreateRootWorkPriority(FRemoteServerId ServerId, FRemoteTransactionId TransactionId, ERemoteWorkType WorkType = ERemoteWorkType::Normal);
 
 	// creates a copy of this priority with the WorkDepth decreased by 1
 	COREUOBJECT_API FRemoteWorkPriority CreateDependentWorkPriority() const;
