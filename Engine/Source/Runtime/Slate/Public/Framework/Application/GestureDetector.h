@@ -18,7 +18,7 @@ class FGestureDetector
 {
 public:
 	/** The amount of time in seconds you hold a finger down before it's detected as a long press. */
-	static double LongPressSeconds;
+	static SLATE_API double LongPressSeconds;
 
 	/**
 	 * The amount of movement allowed before the finger is no longer considered valid for a long press, 
