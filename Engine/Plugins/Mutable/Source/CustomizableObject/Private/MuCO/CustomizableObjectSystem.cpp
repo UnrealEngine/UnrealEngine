@@ -2272,6 +2272,8 @@ namespace impl
 		{
 			OperationData->MutableSystem->SetImagePixelConversionOverride( OperationData->PixelFormatOverride );
 		}
+
+		check(OperationData->LiveInstance);
 		
 		// Prevent the usage of the already cached elements by fully clearing the cache.
 		if (!CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread())
@@ -2279,14 +2281,10 @@ namespace impl
 			OperationData->LiveInstance->Cache->Clear();
 		}
 		
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(OperationData->LiveInstance.ToSharedRef(),
-			OperationData->OldParameters,
-			OperationData->OldState,
-			UE::Mutable::Private::FSystem::AllLODs);
-
-		// This data is no longer useful
-		OperationData->OldParameters = nullptr;
-		OperationData->OldState = -1;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(
+			OperationData->LiveInstance.ToSharedRef(),
+			UE::Mutable::Private::FSystem::AllLODs,
+			OperationData->bClearCacheLayer1);
 		
 		OperationData->MutableInstance = Instance;
 		
@@ -3029,7 +3027,7 @@ namespace impl
 		}
 		else
 		{
-			Operation->bNeverStreamMips = StateData ? StateData->bDisableTextureStreaming : false;
+			Operation->bNeverStreamMips = StateData ? StateData->bLiveUpdateMode || StateData->bDisableTextureStreaming : false;
 		}
 #else
 		Operation->bNeverStreamMips = true;
@@ -3085,7 +3083,6 @@ namespace impl
 		
 		// Task: Mutable Update and GetMesh
 		//-------------------------------------------------------------
-		Operation->bStreamMeshLODs = IsStreamingEnabled(*Object, State);
 
 #if WITH_EDITOR
 		Operation->PixelFormatOverride = SystemPrivate->ImageFormatOverrideFunc;
@@ -3164,14 +3161,13 @@ namespace impl
 
 			Operation->bLiveUpdateMode = SystemPrivate->EnableMutableLiveUpdate && (StateData ? StateData->bLiveUpdateMode : false);
 		
-			// todo : make the stream settings in Operation respond to the settings in Operation->bLiveUpdateMode
-			if (Operation->bLiveUpdateMode && 
-				(Operation->bStreamMeshLODs || !Operation->bNeverStreamMips || Operation->MipsToSkip > 0))
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Instance LiveUpdateMode does not yet support progressive streaming of Mutable textures or meshes. Disabling LiveUpdateMode for this update."));
-				Operation->bLiveUpdateMode = false;
-			}
-
+			Operation->bStreamMeshLODs = Operation->bLiveUpdateMode ? false : IsStreamingEnabled(*Object, State);
+			
+			// Ensure that in the case of running with the live update enabled we have mesh and mip streaming disabled
+			check(!Operation->bLiveUpdateMode || Operation->bNeverStreamMips);
+			check(!Operation->bLiveUpdateMode || Operation->MipsToSkip == 0);
+			check(!Operation->bLiveUpdateMode || !Operation->bStreamMeshLODs);
+			
 			Operation->LiveInstance = MutableSystem->NewInstance(
 				Operation->Model,
 				ObjectPrivate->MeshIdRegistry,
@@ -3188,12 +3184,15 @@ namespace impl
 			{
 				if (Instance->GetPrivate()->LiveInstance.IsValid())
 				{
+					// If we allow the cache to be reused then grab the one from the old instance and prepare it for this one
 					// Reuse the cache of the live instance that was added during a previous update
 					Operation->LiveInstance->Cache = Instance->GetPrivate()->LiveInstance->Cache;
-				
-					// Keep the old params and state to be able to later determine if the reused cache requires clearing before being used
-					Operation->OldParameters = Instance->GetPrivate()->LiveInstance->Parameters;
-					Operation->OldState = Instance->GetPrivate()->LiveInstance->State;
+					
+					const TSharedPtr<const UE::Mutable::Private::FParameters> PreviousParameters = Instance->GetPrivate()->LiveInstance->Parameters;
+					const int32 PreviousState = Instance->GetPrivate()->LiveInstance->State;
+					
+					Operation->bClearCacheLayer1 = PreviousState != Operation->LiveInstance->State || 
+						UE::Mutable::Private::FSystem::CheckForUpdatedParameters(Operation->LiveInstance.ToSharedRef(), PreviousParameters);
 				}
 				
 				Instance->GetPrivate()->LiveInstance = Operation->LiveInstance;

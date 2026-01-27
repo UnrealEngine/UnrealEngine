@@ -145,11 +145,8 @@ namespace Impl
 			{
 				LiveInstance->Cache->Clear();
 			}
-			
-			Instance = System->BeginUpdate_MutableThread(LiveInstance,
-				LiveInstance->Parameters,
-				LiveInstance->State,
-				LODMask);
+
+			Instance = System->BeginUpdate_MutableThread(LiveInstance, LODMask, false);
 			
 			check(Instance);
 		}

@@ -493,10 +493,17 @@ namespace UE::Mutable::Private
 			return uint32_t(m_usedRangeIndices.Num()) - 1;
 		}
 
-		
-		void Prepare(const FProgram& InProgram, int32 InState);
 
-		
+		/**
+		 * Sets up the Cache so it can be used by the CodeRunner
+		 * @param InProgram The mutable program
+		 * @param InState The state you want the cache to be "bound" to. It is used to determine which operations should be locked and which not.
+		 * @note When determining which Ops gets locked the state is used as the ones that are part of the current state will be left unlocked while
+		 * the ones from other states will get marked as locked.
+		 */
+		MUTABLERUNTIME_API void Prepare(const UE::Mutable::Private::FProgram& InProgram, int32 InState);
+
+
 		void Init(uint32 Size)
 		{
 			// This clear would prevent live update cache reuse
@@ -791,6 +798,7 @@ namespace UE::Mutable::Private
 			return Data->DataTypeIndex != 0;
 		}
 
+		
 		float GetScalar(FCacheAddress Address)
 		{
 			if (!Address.At)
@@ -808,6 +816,7 @@ namespace UE::Mutable::Private
 			return Data->ScalarResult;
 		}
 
+		
 		int32 GetInt(FCacheAddress Address)
 		{
 			if (!Address.At)
@@ -826,6 +835,7 @@ namespace UE::Mutable::Private
 			return Data->DataTypeIndex;
 		}
 
+		
 		FVector4f GetColor(FCacheAddress Address)
 		{
 			if (!Address.At) 
@@ -843,6 +853,7 @@ namespace UE::Mutable::Private
 			return ColorResults[Data->DataTypeIndex];
 		}
 
+		
 		FMatrix44f GetMatrix(FCacheAddress Address)
 		{
 			if (!Address.At)
@@ -860,6 +871,7 @@ namespace UE::Mutable::Private
 			return MatrixResults[Data->DataTypeIndex];
 		}
 
+		
 		TManagedPtr<const FMaterial> GetMaterial(FCacheAddress at)
 		{
 			if (!at.At)
@@ -884,6 +896,7 @@ namespace UE::Mutable::Private
 			return FoundMaterial;
 		}
 
+		
 		FProjector GetProjector(FCacheAddress at)
 		{
 			if (!at.At) return FProjector();
@@ -960,6 +973,7 @@ namespace UE::Mutable::Private
 			return Result;
 		}
 
+		
 		TManagedPtr<const FMesh> GetMesh(FCacheAddress Address)
 		{
 			if (!Address.At || Address.At >= OpExecutionData.size_code()) 
@@ -980,7 +994,7 @@ namespace UE::Mutable::Private
 			check(Data->OpHitCount > 0);
 
 			--Data->OpHitCount;
-			if (Data->OpHitCount == 0 && !Data->IsCacheLocked)
+			if (Data->OpHitCount == 0)
 			{
 				// If this is the last cached reference, now Result is the only reference, which is given 
 				// to the calling code. 
@@ -1081,6 +1095,7 @@ namespace UE::Mutable::Private
 			return ExtensionDataResults[Data->DataTypeIndex].Pin();
 		}
 		
+		
 		TManagedPtr<const FInstancedStruct> GetInstancedStruct(FCacheAddress Address)
 		{
 			if (!Address.At) 
@@ -1112,6 +1127,7 @@ namespace UE::Mutable::Private
 			Data.IsDescCacheValid = true;
 		}
 
+		
 		void SetBool(FCacheAddress at, bool v)
 		{
 			check(at.At < OpExecutionData.size_code());
@@ -1122,6 +1138,7 @@ namespace UE::Mutable::Private
 			Data->IsValueValid = true;
 		}
 
+		
 		void SetInt(FCacheAddress at, int32 v)
 		{
 			check(at.At < OpExecutionData.size_code());
@@ -1132,6 +1149,7 @@ namespace UE::Mutable::Private
 			Data->IsValueValid = true;
 		}
 
+		
 		void SetScalar(FCacheAddress Address, float v)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1142,6 +1160,7 @@ namespace UE::Mutable::Private
 			Data->IsValueValid = true;
 		}
 
+		
 		void SetColour(FCacheAddress Address, const FVector4f& v)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1162,6 +1181,7 @@ namespace UE::Mutable::Private
 			check(Data->DataTypeIndex != 0);
 		}
 
+		
 		void SetMatrix(FCacheAddress Address, const FMatrix44f& v)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1182,6 +1202,7 @@ namespace UE::Mutable::Private
 			check(Data->DataTypeIndex != 0);
 		}
 
+		
 		void SetMaterial(FCacheAddress Address, const TManagedPtr<const FMaterial>& Value)
 		{
 			check(Value);		// All material pointers provided must be valid
@@ -1203,6 +1224,7 @@ namespace UE::Mutable::Private
 			check(Data->DataTypeIndex != 0);
 		}
 		
+		
 		void SetProjector(FCacheAddress Address, const FProjector& v)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1223,6 +1245,7 @@ namespace UE::Mutable::Private
 			check(Data->DataTypeIndex != 0);
 		}
 
+		
 		void SetInstance(FCacheAddress Address, const TManagedPtr<const FInstance>& Value)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1244,6 +1267,7 @@ namespace UE::Mutable::Private
 			check(Data->DataTypeIndex != 0);
 		}
 
+		
 		void SetExtensionData(FCacheAddress Address, const TManagedPtr<const FExtensionData>& Value)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1264,6 +1288,7 @@ namespace UE::Mutable::Private
 			check(Data->DataTypeIndex != 0);
 		}
 
+		
 		void SetInstancedStruct(FCacheAddress Address, const TManagedPtr<const FInstancedStruct>& Value)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1283,6 +1308,7 @@ namespace UE::Mutable::Private
 			}
 			check(Data->DataTypeIndex != 0);
 		}
+		
 		
 		void SetImage(FCacheAddress Address, const TManagedPtr<const FImage>& Value)
 		{
@@ -1321,6 +1347,7 @@ namespace UE::Mutable::Private
 			UE::Mutable::Private::UpdateLLMStats();
 		}
 
+		
 		void SetMesh(FCacheAddress Address, const TManagedPtr<const FMesh>& Value)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1360,6 +1387,7 @@ namespace UE::Mutable::Private
 			UE::Mutable::Private::UpdateLLMStats();
 		}
 
+		
 		void SetSkeletalMesh(FCacheAddress Address, const TManagedPtr<const FSkeletalMesh>& Value)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1382,6 +1410,7 @@ namespace UE::Mutable::Private
 			UE::Mutable::Private::UpdateLLMStats();
 		}
 
+		
 		void SetLayout(FCacheAddress Address, const TManagedPtr<const FLayout>& Value)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1404,6 +1433,7 @@ namespace UE::Mutable::Private
 			UE::Mutable::Private::UpdateLLMStats();
 		}
 
+		
 		void SetString(FCacheAddress Address, const TManagedPtr<const String>& Value)
 		{
 			check(Address.At < OpExecutionData.size_code());
@@ -1897,9 +1927,8 @@ namespace UE::Mutable::Private
 
 		/** Potentially expensive. Must be called in the Mutable Thread. */
 		UE_API TManagedPtr<const FInstance> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance,
-			const TSharedPtr<const FParameters>& InOldParameters,
-			int32 InOldState,
-			uint32 InLodMask);
+			uint32 InLodMask,
+			bool bClearCacheLayer1);
 		
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
@@ -1986,7 +2015,7 @@ namespace UE::Mutable::Private
 		/** Increased each time a rom is loaded. Used to keep track of which roms to evict. */
 		static uint64 RomTick;
 		
-		bool CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>&);
+		MUTABLERUNTIME_API static bool CheckForUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>& InOldParameters);
 		
 		void RunCode(
 			const TSharedRef<FLiveInstance>& InLiveInstance,

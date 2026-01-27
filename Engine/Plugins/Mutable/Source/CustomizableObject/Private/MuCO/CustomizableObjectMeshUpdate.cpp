@@ -249,10 +249,7 @@ namespace impl
 		
 		// Main instance generation step
 		// note: as this method has already been run we provide the param and stats of the instance to prevent the full clearing of its contents
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = System->BeginUpdate_MutableThread(LiveInstance,
-			OperationData->LiveInstance->Parameters,
-			OperationData->LiveInstance->State,
-			LODMask);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = System->BeginUpdate_MutableThread(LiveInstance, LODMask, false);
 		
 		check(Instance);
 

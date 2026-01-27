@@ -212,9 +212,7 @@ namespace UE::Mutable::Private
 
 	
     TManagedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance,
-		const TSharedPtr<const FParameters>& InOldParameters,
-		int32 InOldState,
-		uint32 InLodMask)
+		uint32 InLodMask, bool bClearCacheLayer1)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_MutableThread);
@@ -228,9 +226,9 @@ namespace UE::Mutable::Private
 
 		const FProgram& Program = LiveInstance->Model->Program;
 
-    	const int32 NewState = LiveInstance->State;
+    	const int32 LiveInstanceState = LiveInstance->State;
     	
-		bool bValidState = NewState >= 0 && NewState < (int32)Program.States.Num();
+		const bool bValidState = LiveInstanceState >= 0 && LiveInstanceState < (int32)Program.States.Num();
 		if (!bValidState)
 		{
 			UE_LOG(LogMutableCore, Error, TEXT("Invalid state in mutable update."));
@@ -239,43 +237,44 @@ namespace UE::Mutable::Private
 
 		// This may free resources that allow us to use less memory.
 		LiveInstance->Instance = nullptr;
-    	
-    	// Remove cached data
-		{
+
+    	// Program cache setup
+    	{
+			// Remove all unlocked data (data from the state used to Prepare the cache)
 			LiveInstance->Cache->ClearLayer0();
-    	
-			// If we changed the state or the parameters that are not in this state, we need to rebuild all.
-			if (InOldState != NewState || CheckUpdatedParameters(LiveInstance, InOldParameters))
+			
+			if (bClearCacheLayer1)
 			{
+				// Remove all locked data (data from other states)
 				LiveInstance->Cache->ClearLayer1();
 			}
-		}
+			
+			// Prepare instance cache
+			LiveInstance->Cache->Prepare(Program, LiveInstance->State);
+    	}
 
+    	
+    	TManagedPtr<const FInstance> Result;
 		WorkingMemoryManager.BeginRunnerThread();
-    	
-		// Prepare instance cache
-    	LiveInstance->Cache->Prepare(Program, NewState);
-    	
-		OP::ADDRESS RootAt = Program.States[NewState].Root;
-		RunCode(LiveInstance, RootAt, InLodMask);
-
-		TManagedPtr<const FInstance> Result;
-
-		if (!bUnrecoverableError)
 		{
-			Result = LiveInstance->Cache->GetInstance(FCacheAddress(RootAt, 0, 0));
+			const OP::ADDRESS RootAt = Program.States[LiveInstanceState].Root;
+			
+			RunCode(LiveInstance, RootAt, InLodMask);
+			if (!bUnrecoverableError)
+			{
+				Result = LiveInstance->Cache->GetInstance(FCacheAddress(RootAt, 0, 0));
+			}
+
+			// Debug check to see if we managed the op-hit-counts correctly
+			LiveInstance->Cache->CheckHitCountsCleared();
+			LiveInstance->Instance = Result;
+
+			if (!Result)
+			{
+				// In case of failure return an empty instance, to prevent following code to have to check it every time
+				Result = MakeManaged<FInstance>();
+			}
 		}
-
-		// Debug check to see if we managed the op-hit-counts correctly
-		LiveInstance->Cache->CheckHitCountsCleared();
-		LiveInstance->Instance = Result;
-
-    	if (!Result)
-		{
-			// In case of failure return an empty instance, to prevent following code to have to check it every time
-			Result = MakeManaged<FInstance>();
-		}
-
 		WorkingMemoryManager.EndRunnerThread(LiveInstance);
     	
 		return Result;
@@ -905,7 +904,7 @@ namespace UE::Mutable::Private
     }
 
 	
-	bool FSystem::CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>& InOldParameters)
+	bool FSystem::CheckForUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>& InOldParameters)
     {
         bool bFullBuild = false;
 
@@ -914,7 +913,7 @@ namespace UE::Mutable::Private
 			return true;
 		}
 
-    	const TSharedPtr<const FParameters> NewParameters = LiveInstance->Parameters.ToSharedRef();
+    	const TSharedRef<const FParameters> NewParameters = LiveInstance->Parameters.ToSharedRef();
 
         // check what parameters have changed
         const FProgram& Program = LiveInstance->Model->Program;
@@ -1301,7 +1300,6 @@ namespace UE::Mutable::Private
     	}
 	}
 	
-
 
 	int64 FWorkingMemoryManager::GetCurrentMemoryBytes() const
 	{

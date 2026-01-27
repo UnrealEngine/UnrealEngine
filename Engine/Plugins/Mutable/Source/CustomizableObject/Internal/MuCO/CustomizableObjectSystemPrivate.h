@@ -570,9 +570,6 @@ public:
 	/** Manage loading Passthrough Objects discovered on the StartUpdate. */
 	TSharedPtr<UE::Mutable::Private::FPassthroughObjectLoader> PassthroughObjectLoader;
 	
-	/** The parameters the Live Instance had before being reused. */
-	TSharedPtr<const UE::Mutable::Private::FParameters> OldParameters;
-	
 	/** Weak reference to the instance we are operating on.
 	 *It is weak because we don't want to lock it in case it becomes irrelevant in the game while operations are pending and it needs to be destroyed. */
 	TWeakObjectPtr<UCustomizableObjectInstance> Instance;
@@ -604,9 +601,6 @@ public:
 	
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
-	
-	/** The state the Live Instance had before being reused. */
-	int32 OldState = -1;
 	
 	EQueuePriorityType PriorityType = EQueuePriorityType::Low;
 
@@ -661,6 +655,11 @@ public:
 
 	/** true if the update has been optimized (skips all Tasks and calls FinishUpdateGlobal directly on the Enqueue). */
 	uint8 bOptimizedUpdate : 1 = false;
+	
+	/** Determines if the Cachelayer1 (locked and unlocked data) should be cleared or not during the execution of the BeginUpdate_MutableThread. 
+	 * It is only useful during the initial generation as we do not need to consider clearing the layer one during LOD or MIP generation
+	 */
+	bool bClearCacheLayer1 = false;
 };
 
 

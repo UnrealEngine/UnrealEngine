@@ -40,11 +40,11 @@ struct FCustomizableObjectState
 	ETextureCompressionStrategy TextureCompressionStrategy = ETextureCompressionStrategy::None;
 
 	/** If this is enabled, Mesh streaming won't be used for this state, and all LODs will be generated when an instance is first updated. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (EditCondition="!bLiveUpdateMode"))
 	bool bDisableMeshStreaming = false;
 
 	/** If this is enabled, texture streaming won't be used for this state, and full images will be generated when an instance is first updated. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (EditCondition="!bLiveUpdateMode"))
 	bool bDisableTextureStreaming = false;
 
 	/** LiveUpdateMode will reuse instance temp. data between updates and speed up update times, but spend much more memory. Good for customization screens, not for actual gameplay modes. */
