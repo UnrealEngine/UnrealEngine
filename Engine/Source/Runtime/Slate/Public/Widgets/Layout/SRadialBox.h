@@ -100,6 +100,7 @@ public:
 	void SetStartingAngle(float InStartingAngle) { StartingAngle = InStartingAngle; }
 	void SetAngleBetweenItems(float InAngleBetweenItems) { AngleBetweenItems = InAngleBetweenItems; }
 	void SetDistributeItemsEvenly(bool bInDistributeItemsEvenly) { bDistributeItemsEvenly = bInDistributeItemsEvenly; }
+	void SetClockwiseOrder(bool bInClockwiseOrder) { bClockwiseOrder = bInClockwiseOrder; }
 	SLATE_API void SetSectorCentralAngle(float InSectorCentralAngle);
 
 	SLATE_API void SetUseAllottedWidth(bool bInUseAllottedWidth);
