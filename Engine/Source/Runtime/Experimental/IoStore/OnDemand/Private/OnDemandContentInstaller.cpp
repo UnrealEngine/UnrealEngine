@@ -240,7 +240,7 @@ void ResolveChunksToInstall(
 					ResolvedPackageIds.Add(PackageId);
 					if (PackageStoreEntry.ShaderMapHashes.IsEmpty() == false)
 					{
-						FCoreInternalDelegates::ResolvePackageShaderMaps.ExecuteIfBound(
+						FCoreDelegates::ResolvePackageShaderMaps.ExecuteIfBound(
 							PackageStoreEntry.ShaderMapHashes,
 							[&ShaderMapChunkIds](const FIoChunkId& ChunkId)
 							{

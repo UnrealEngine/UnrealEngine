@@ -41,16 +41,4 @@ struct FCoreInternalDelegates
 	static CORE_API FMountOperationPak& GetOnPakMountOperation();
 
 	static CORE_API FCurrentlyMountedPaksDelegate& GetCurrentlyMountedPaksDelegate();
-
-	/** Callback triggered when a shader map hash has been resolved to an I/O store chunk ID. */
-	using FIoChunkIdResolvedFunc = TFunctionRef<void(const class FIoChunkId&)>;
-
-	/**
-	 * Callback to resolve I/O store chunk IDs from shader code hashes.
-	 * Used when installing content on-demand.
-	 *
-	 * @param	Hashes		Array of hashes that should be resolved.
-	 * @param	Callback	Callback triggered for reach resolved chunk ID.
-	 */
-	static CORE_API TDelegate<void(TArrayView<const FSHAHash>, FIoChunkIdResolvedFunc)> ResolvePackageShaderMaps;
 };

@@ -586,6 +586,19 @@ public:
 		}
 	};
 	
+
+	/** Callback triggered when a shader map hash has been resolved to an I/O store chunk ID. */
+	using FIoChunkIdResolvedFunc = TFunctionRef<void(const class FIoChunkId&)>;
+
+	/**
+	 * Callback to resolve I/O store chunk IDs from shader code hashes.
+	 * Used when installing content on-demand.
+	 *
+	 * @param	Hashes		Array of hashes that should be resolved.
+	 * @param	Callback	Callback triggered for each resolved chunk ID.
+	 */
+	static CORE_API TDelegate<void(TArrayView<const FSHAHash>, FIoChunkIdResolvedFunc)> ResolvePackageShaderMaps;
+
 	static CORE_API TTSMulticastDelegate<void(FExtraBinaryConfigData&)>& TSAccessExtraBinaryConfigData();
 
 	using FAttachShaderReadRequestFunc = TFunctionRef<class FIoRequest(const class FIoChunkId&, FGraphEventRef)>;
