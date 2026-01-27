@@ -4186,9 +4186,7 @@ void SSequencer::RebuildSearchAndFilterRow()
 	const TSharedRef<FSequencerFilterBar> FilterBar = GetFilterBar().ToSharedRef();
 	FilterBarWidget = SNew(SSequencerFilterBar, FilterBar)
 		.FilterBarLayout(GetFilterBarLayout())
-		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
-		.FilterSearchBox(SearchBox);
-	FilterBarWidget->SetMuted(FilterBar->AreFiltersMuted());
+		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")));
 
 	if (IsFilterBarVisible() && GetFilterBarLayout() == EFilterBarLayout::Horizontal)
 	{

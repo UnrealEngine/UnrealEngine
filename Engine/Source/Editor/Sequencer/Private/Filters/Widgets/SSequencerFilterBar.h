@@ -25,11 +25,6 @@ public:
 		, _FilterPillStyle(EFilterPillStyle::Default)
 		, _UseSectionsForCategories(true)
 	{}
-		/** An SFilterSearchBox that can be attached to this filter bar. When provided along with a CreateTextFilter
-		 *  delegate, allows the user to save searches from the Search Box as text filters for the filter bar.
-		 *	NOTE: Will bind a delegate to SFilterSearchBox::OnClickedAddSearchHistoryButton */
-		SLATE_ARGUMENT(TSharedPtr<SSequencerSearchBox>, FilterSearchBox)
-
 		/** The layout that determines how the filters are laid out */
 		SLATE_ARGUMENT(EFilterBarLayout, FilterBarLayout)
 
@@ -58,16 +53,7 @@ public:
 	EFilterBarLayout GetLayout() const;
 	void SetLayout(const EFilterBarLayout InFilterBarLayout);
 
-	void AttachFilterSearchBox(const TSharedPtr<SSequencerSearchBox>& InFilterSearchBox);
-
 	bool HasAnyFilterWidgets() const;
-
-	void CreateAddCustomTextFilterWindowFromSearch(const FText& InSearchText);
-
-	TWeakPtr<SSequencerSearchBox> GetSearchBox() const;
-
-	// Set the state of the filter bar. Muted means that the filters are muted, but the context menu is still enabled and accessible.
-	void SetMuted(bool bInMuted);
 
 protected:
 	void AddWidgetToLayout(const TSharedRef<SWidget>& InWidget);
@@ -107,8 +93,6 @@ protected:
 	void ActivateAllButThis(const bool bInActive, const TSharedRef<FSequencerTrackFilter> InFilter);
 
 	TWeakPtr<FSequencerFilterBar> WeakFilterBar;
-
-	TWeakPtr<SSequencerSearchBox> WeakSearchBox;
 
 	TSharedPtr<SWidgetSwitcher> FilterBoxWidget;
 	TSharedPtr<SFilterBarClippingHorizontalBox> HorizontalContainerWidget;

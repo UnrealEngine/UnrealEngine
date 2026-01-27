@@ -78,6 +78,7 @@ void SSearchAndFilterWidget::OnOutlinerSearchCommitted(const FText& InSearchText
 void SSearchAndFilterWidget::OnOutlinerSearchSaved(const FText& InSearchText)
 {
 	FCustomTextFilterData CustomTextFilterData;
+	CustomTextFilterData.FilterLabel = LOCTEXT("NewFilterName", "New Filter Name");
 	CustomTextFilterData.FilterString = InSearchText;
 	SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(FilterBar.ToSharedRef(), CustomTextFilterData);
 }

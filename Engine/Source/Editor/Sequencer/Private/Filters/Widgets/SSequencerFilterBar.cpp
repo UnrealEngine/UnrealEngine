@@ -39,7 +39,6 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 {
 	WeakFilterBar = InFilterBar;
 
-	WeakSearchBox = InArgs._FilterSearchBox;
 	FilterBarLayout = InArgs._FilterBarLayout;
 	bCanChangeOrientation = InArgs._CanChangeOrientation;
 	FilterPillStyle = InArgs._FilterPillStyle;
@@ -80,13 +79,13 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 				})
 		]
 	];
-
-	AttachFilterSearchBox(InArgs._FilterSearchBox);
-
+	
 	CreateFilterWidgetsFromConfig();
 
 	InFilterBar->OnFiltersChanged().AddSP(this, &SSequencerFilterBar::OnFiltersChanged);
 	InFilterBar->OnMuteFiltersChanged().AddSP(this, &SSequencerFilterBar::OnMuteStateChanged);
+	
+	OnMuteStateChanged(InFilterBar->AreFiltersMuted());
 }
 
 FReply SSequencerFilterBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -138,17 +137,6 @@ void SSequencerFilterBar::SetLayout(const EFilterBarLayout InFilterBarLayout)
 	for (const TPair<TSharedRef<FSequencerTrackFilter>, TSharedRef<SSequencerFilter>>& FilterPair : FilterWidgets)
 	{
 		AddWidgetToLayout(FilterPair.Value);
-	}
-}
-
-void SSequencerFilterBar::AttachFilterSearchBox(const TSharedPtr<SSequencerSearchBox>& InFilterSearchBox)
-{
-	if (InFilterSearchBox)
-	{
-		WeakSearchBox = InFilterSearchBox;
-
-		InFilterSearchBox->SetOnSaveSearchHandler(
-			 SFilterSearchBox::FOnSaveSearchClicked::CreateSP(this, &SSequencerFilterBar::CreateAddCustomTextFilterWindowFromSearch));
 	}
 }
 
@@ -414,29 +402,6 @@ UWorld* SSequencerFilterBar::GetWorld() const
 	return PlaybackContext->GetWorld();
 }
 
-TWeakPtr<SSequencerSearchBox> SSequencerFilterBar::GetSearchBox() const
-{
-	return WeakSearchBox;
-}
-
-void SSequencerFilterBar::SetMuted(bool bInMuted)
-{
-	if (HorizontalContainerWidget.IsValid())
-	{
-		HorizontalContainerWidget->SetEnabled(!bInMuted);
-	}
-
-	if (VerticalContainerWidget.IsValid())
-	{
-		VerticalContainerWidget->SetEnabled(!bInMuted);
-	}
-
-	if (WeakSearchBox.IsValid())
-	{
-		WeakSearchBox.Pin()->SetEnabled(!bInMuted);
-	}
-}
-
 void SSequencerFilterBar::OnFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter)
 {
 	switch (InChangeType)
@@ -464,25 +429,16 @@ void SSequencerFilterBar::OnFiltersChanged(const ESequencerFilterChange InChange
 
 void SSequencerFilterBar::OnMuteStateChanged(bool bNewIsMuted)
 {
-	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
+	const bool bIsEnabled = !bNewIsMuted;
+	if (HorizontalContainerWidget.IsValid())
 	{
-		SetMuted(bNewIsMuted);
-	}
-}
-
-void SSequencerFilterBar::CreateAddCustomTextFilterWindowFromSearch(const FText& InSearchText)
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
+		HorizontalContainerWidget->SetEnabled(bIsEnabled);
 	}
 
-	FCustomTextFilterData CustomTextFilterData;
-	CustomTextFilterData.FilterLabel = LOCTEXT("NewFilterName", "New Filter Name");
-	CustomTextFilterData.FilterString = InSearchText;
-
-	SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(FilterBar.ToSharedRef(), MoveTemp(CustomTextFilterData));
+	if (VerticalContainerWidget.IsValid())
+	{
+		VerticalContainerWidget->SetEnabled(bIsEnabled);
+	}
 }
 
 void SSequencerFilterBar::CreateFilterWidgetsFromConfig()

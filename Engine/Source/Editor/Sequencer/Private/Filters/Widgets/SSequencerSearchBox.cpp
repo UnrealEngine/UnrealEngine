@@ -89,6 +89,10 @@ void SSequencerSearchBox::Construct(const FArguments& InArgs, const TWeakPtr<ISe
 	const TSharedPtr<ISequencerFilterBar> FilterBarPin = WeakFilterBar.Pin();
 	check(FilterBarPin);
 	FilterBarPin->OnTextFilterTextChanged().AddSP(this, &SSequencerSearchBox::OnFilterTextChanged);
+	FilterBarPin->OnMuteFiltersChanged().AddSP(this, &SSequencerSearchBox::OnMuteStateChanged);
+	
+	OnFilterTextChanged();
+	OnMuteStateChanged(FilterBarPin->AreFiltersMuted());
 }
 
 TSharedRef<SWidget> SSequencerSearchBox::GetSuggestionListMenuContent()
@@ -666,6 +670,11 @@ void SSequencerSearchBox::OnFilterTextChanged()
 		const FText NewText = FText::FromString(FilterBarPin->GetTextFilterString());
 		SetText(NewText);
 	}
+}
+
+void SSequencerSearchBox::OnMuteStateChanged(bool bIsMuted)
+{
+	SetEnabled(!bIsMuted);
 }
 
 bool SSequencerSearchBox::IsOperatorToken(const FExpressionToken& InToken)
