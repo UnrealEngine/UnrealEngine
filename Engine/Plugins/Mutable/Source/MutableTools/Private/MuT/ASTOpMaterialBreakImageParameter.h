@@ -18,7 +18,7 @@ namespace UE::Mutable::Private
 	public:
 
 		FParameterDesc MaterialParameter;
-		FName ParameterName;
+		FParameterKey ParameterKey;
 
 	public:
 

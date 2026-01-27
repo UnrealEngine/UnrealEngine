@@ -5,6 +5,7 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
+#include "MuR/Material.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -14,7 +15,7 @@ namespace UE::Mutable::Private
 	{
 	public:
 
-		FName ImageParameterName;
+		FParameterKey ImageParameterKey;
 
 	public:
 

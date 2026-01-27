@@ -1251,7 +1251,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 				GenerationOptions.ReferenceTextureSize = ReferenceTextureSize;
 
 				// Generate the material that is going to be broken into parameters
-				GenerationContext.MaterialBreakParameterStack.Add(FMaterialBreakParameter{ ParameterName, Pin->PinType.PinCategory, LayerIndex });
+				GenerationContext.MaterialBreakParameterStack.Add(FMaterialBreakParameter{ {ParameterName, LayerIndex}, Pin->PinType.PinCategory});
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> LinkedNode = GenerateMutableSourceMaterial(LinkedMaterial, GenerationContext, GenerationOptions);
 				MaterialBreak->MaterialSource = LinkedNode;
 				GenerationContext.MaterialBreakParameterStack.Pop();
@@ -1262,7 +1262,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 				}
 				else
 				{
-					GenerationContext.Log(LOCTEXT("MaterialBreakNodeError", "Something went wrong generation the Material Node linked to the Material Break Node."), Node);
+					GenerationContext.Log(LOCTEXT("MaterialBreakNodeError", "An error occurred generating the Material Source."), Node, EMessageSeverity::Error);
 				}
 			}
 			else

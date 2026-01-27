@@ -8739,7 +8739,12 @@ namespace UE::Mutable::Private
 			// Get the parameter texture from the UMaterial
 			if (MaterialInterface)
 			{
-				MaterialInterface->GetTextureParameterValue(FName(ParameterName), Image);
+				FHashedMaterialParameterInfo ParameterInfo;
+				ParameterInfo.Name = FScriptName(FName(ParameterName));
+				ParameterInfo.Index = Args.LayerIndex;
+				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+				MaterialInterface->GetTextureParameterValue(ParameterInfo, Image);
 			}
 
 			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);

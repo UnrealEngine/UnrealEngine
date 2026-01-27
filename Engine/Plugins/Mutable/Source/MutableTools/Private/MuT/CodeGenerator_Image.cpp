@@ -1994,7 +1994,7 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpImageFromMaterialParameter> ImageOp = new ASTOpImageFromMaterialParameter();
 		ImageOp->MaterialParameter = InOptions.MaterialParameter;
-		ImageOp->ParameterName = InNode->ImageParameterName;
+		ImageOp->ParameterKey = InNode->ImageParameterKey;
 
 		Result.op = ImageOp;
 	}

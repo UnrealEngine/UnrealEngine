@@ -398,8 +398,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			if (!CurrentBreakParameter.ParameterType.IsNone())
 			{
 				FHashedMaterialParameterInfo ParameterInfo;
-				ParameterInfo.Name = FScriptName(CurrentBreakParameter.ParameterName);
-				ParameterInfo.Index = CurrentBreakParameter.LayerIndex;
+				ParameterInfo.Name = FScriptName(CurrentBreakParameter.ParameterKey.ParameterName);
+				ParameterInfo.Index = CurrentBreakParameter.ParameterKey.LayerIndex;
 				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 				if (!TypedNodeMaterialConstant->Material)
@@ -434,7 +434,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 							if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> FinalNodeImag = ResizeTextureByNumMips(ConstantImageNode, MipsToSkip))
 							{
-								MaterialNode->ImageValues.Add({CurrentBreakParameter.ParameterName, CurrentBreakParameter.LayerIndex}, FinalNodeImag);
+								MaterialNode->ImageValues.Add(CurrentBreakParameter.ParameterKey, FinalNodeImag);
 							}
 						}
 					}
@@ -449,7 +449,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						{
 							UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ImageNode = new UE::Mutable::Private::NodeImageConstant();
 							ImageNode->Image = GenerateImageConstant(PassthroughTexture, GenerationContext, true);
-							MaterialNode->ImageValues.Add({CurrentBreakParameter.ParameterName, CurrentBreakParameter.LayerIndex}, ImageNode);
+							MaterialNode->ImageValues.Add(CurrentBreakParameter.ParameterKey, ImageNode);
 						}
 					}
 
@@ -458,7 +458,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						FLinearColor Color;
 						if (Material->GetVectorParameterValue(ParameterInfo, Color))
 						{
-							MaterialNode->ColorValues.Add({CurrentBreakParameter.ParameterName, CurrentBreakParameter.LayerIndex}, Color);
+							MaterialNode->ColorValues.Add(CurrentBreakParameter.ParameterKey, Color);
 						}
 					}
 
@@ -467,7 +467,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						float Scalar;
 						if (Material->GetScalarParameterValue(ParameterInfo, Scalar))
 						{
-							MaterialNode->ScalarValues.Add({CurrentBreakParameter.ParameterName, CurrentBreakParameter.LayerIndex}, Scalar);
+							MaterialNode->ScalarValues.Add(CurrentBreakParameter.ParameterKey, Scalar);
 						}
 					}
 				}
@@ -588,7 +588,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 		// Store the parameter that needs to be processed
 		const FMaterialBreakParameter CurrentBreakParameter = GenerationContext.GetCurrentMaterialBreakParameter();
-		if (!CurrentBreakParameter.ParameterType.IsNone())
+		
+		if (!CurrentBreakParameter.ParameterType.IsNone() && CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
 		{
 			if (!MaterialParameterNode->ReferenceValue)
 			{
@@ -598,42 +599,39 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			{
 				// Data to find the parameter value inside the material
 				FHashedMaterialParameterInfo ParameterInfo;
-				ParameterInfo.Name = FScriptName(CurrentBreakParameter.ParameterName);
-				ParameterInfo.Index = CurrentBreakParameter.LayerIndex;
+				ParameterInfo.Name = FScriptName(CurrentBreakParameter.ParameterKey.ParameterName);
+				ParameterInfo.Index = CurrentBreakParameter.ParameterKey.LayerIndex;
 				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
-				if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
+				//TODO(Max - GM): Move this to the generatemutablesourceimage?
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFromMaterialParameter> TextureNode = new UE::Mutable::Private::NodeImageFromMaterialParameter();
+				TextureNode->ImageParameterKey = CurrentBreakParameter.ParameterKey;
+
+				// Resize image node.
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageResize> ResizeNode = new UE::Mutable::Private::NodeImageResize();
+				ResizeNode->Base = TextureNode;
+				ResizeNode->bRelative = false;
+
+				UE::Mutable::Private::FImageSize TextureSize(1);
+
+				//Find reference Texture from the material parameter
+				UTexture* Texture = nullptr;
+				bool bParameterFound = MaterialParameterNode->ReferenceValue->GetTextureParameterValue(ParameterInfo, Texture);
+				UTexture2D* ReferenceTexture = Cast<UTexture2D>(Texture);
+
+				if (bParameterFound && ReferenceTexture)
 				{
-					//TODO(Max - GM): Move this to the generatemutablesourceimage?
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFromMaterialParameter> TextureNode = new UE::Mutable::Private::NodeImageFromMaterialParameter();
-					TextureNode->ImageParameterName = CurrentBreakParameter.ParameterName;
-
-					// Resize image node.
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageResize> ResizeNode = new UE::Mutable::Private::NodeImageResize();
-					ResizeNode->Base = TextureNode;
-					ResizeNode->bRelative = false;
-
-					UE::Mutable::Private::FImageSize TextureSize(1);
-
-					//Find reference Texture from the material parameter
-					UTexture* Texture = nullptr;
-					bool bParameterFound = MaterialParameterNode->ReferenceValue->GetTextureParameterValue(ParameterInfo, Texture);
-					UTexture2D* ReferenceTexture = Cast<UTexture2D>(Texture);
-
-					if (bParameterFound && ReferenceTexture)
-					{
-						const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture, nullptr, MaterialOptions.ReferenceTextureSize);
-						TextureSize.X = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
-						TextureSize.Y = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
-					}
-
-					ResizeNode->SizeX = TextureSize.X;
-					ResizeNode->SizeY = TextureSize.Y;
-
-					// Force the same format that the default texture if any.
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> FormatNode = GenerateMutableImageFormat(ResizeNode, ReferenceTexture, GenerationContext, Node);
-					MaterialNode->ImageParametersToCompile.Add({ FName(ParameterInfo.Name), ParameterInfo.Index }, FormatNode);
+					const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture, nullptr, MaterialOptions.ReferenceTextureSize);
+					TextureSize.X = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
+					TextureSize.Y = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
 				}
+
+				ResizeNode->SizeX = TextureSize.X;
+				ResizeNode->SizeY = TextureSize.Y;
+
+				// Force the same format that the default texture if any.
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> FormatNode = GenerateMutableImageFormat(ResizeNode, ReferenceTexture, GenerationContext, Node);
+				MaterialNode->ImageParametersToCompile.Add(CurrentBreakParameter.ParameterKey, FormatNode);
 			}
 		}
 
@@ -643,8 +641,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	else if (const UCONodeSkeletalMeshBreak* TypedSkeletalMeshBreakNode = Cast<UCONodeSkeletalMeshBreak>(Node))
 	{
 		const UCONodeSkeletalMeshBreakPinData& OverrideMaterialPinData = TypedSkeletalMeshBreakNode->GetPinData<UCONodeSkeletalMeshBreakPinData>(*Pin);
-
 		const FName TargetSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
+
 		if (!TargetSlotName.IsNone())
 		{
 			if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshBreakNode->InputPassthroughMesh.Get()))
@@ -654,6 +652,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				MaterialFromSlotNode->SlotName = TargetSlotName;
 
 				Result = MaterialFromSlotNode;
+
+				// Log unsuported textures error if needed
+				const FMaterialBreakParameter CurrentBreakParameter = GenerationContext.GetCurrentMaterialBreakParameter();
+				if (!CurrentBreakParameter.ParameterType.IsNone() && CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
+				{
+					FText Msg = FText::Format(LOCTEXT("NodeSKMBreak_UnsupportedOperation", "Breaking the Skeletal Mesh Material parameter [{0}] into a Mutable Texture is currently unsupported. Use it as a passthrough texture."),
+						FText::FromName(CurrentBreakParameter.ParameterKey.ParameterName));
+					GenerationContext.Log(Msg, Node, EMessageSeverity::Error);
+
+					Result = nullptr;
+				}
 			}
 		}
 	}

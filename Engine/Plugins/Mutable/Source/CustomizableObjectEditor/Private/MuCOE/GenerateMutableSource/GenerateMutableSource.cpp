@@ -412,9 +412,8 @@ uint32 GetTypeHash(const FGeneratedKey& Key)
 
 uint32 GetTypeHash(const FMaterialBreakParameter& MaterialBreakParameter)
 {
-	uint32 Hash = GetTypeHash(MaterialBreakParameter.ParameterName.ToString());
+	uint32 Hash = GetTypeHash(MaterialBreakParameter.ParameterKey);
 	Hash = HashCombine(Hash, GetTypeHash(MaterialBreakParameter.ParameterType));
-	Hash = HashCombine(Hash, GetTypeHash(MaterialBreakParameter.LayerIndex));
 	return Hash;
 }
 

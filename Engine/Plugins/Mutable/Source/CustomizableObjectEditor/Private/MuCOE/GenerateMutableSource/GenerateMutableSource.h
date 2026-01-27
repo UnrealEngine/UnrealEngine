@@ -146,14 +146,11 @@ struct FMorphNodeData
 /** Representation of the root of a Material Break node compilation branch. */
 struct FMaterialBreakParameter 
 {
-	/** The name of the material parameter. */
-	FName ParameterName;
+	/** Name and Layer Index of the material parameter. */
+	UE::Mutable::Private::FParameterKey ParameterKey;
 	
 	/** The type of data this parameter relates to. */
 	FName ParameterType;
-	
-	/** The index of the parameter layer. */
-	int32 LayerIndex;
 
 	bool operator==(const FMaterialBreakParameter& OtherItem) const = default;
 };

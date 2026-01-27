@@ -1207,6 +1207,7 @@ namespace UE::Mutable::Private
 		{
 			ADDRESS MaterialParameter;
 			CONSTANT_STRING_INDEX ParameterName;
+			int32 LayerIndex;
 		};
 
     	struct ExternalArgs

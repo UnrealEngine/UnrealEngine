@@ -29,7 +29,7 @@ namespace UE::Mutable::Private
 		//** Ranges adding dimensions to this parameter. */
 		TArray<FRangeData> Ranges;
 
-		/** Image Parameters are evaluated at runtime. */
+		/** Image Parameters which are evaluated at runtime. */
 		TMap<FParameterKey, ASTChild> ImageOperations;
 
 		/** Index of the parameter in the final program parameter list. 
