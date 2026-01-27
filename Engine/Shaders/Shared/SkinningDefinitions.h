@@ -102,6 +102,7 @@ struct FLeafBonePathNode
 	uint bIsLeaf   : 1;
 };
 SKINNING_STATIC_ASSERT(sizeof(FLeafBonePathNode) == 4, "FLeafBonePathNode must be 4 bytes");
+
 struct FConcatenateBlockHeader
 {
 	uint TransformBufferOffset;

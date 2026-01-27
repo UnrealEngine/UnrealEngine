@@ -416,6 +416,9 @@ protected:
 	bool IsValidFor(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const;
 
 private:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
+	TObjectPtr<USkinnedAsset> SkinnedAsset;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
 	TArray<struct FAnimSequenceTransformProviderSequence> Sequences;
 

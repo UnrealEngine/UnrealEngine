@@ -368,7 +368,18 @@ bool UAnimSequenceTransformProviderData::IsReadyForFinishDestroy()
 
 bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const
 {
-	const USkinnedAsset* SkinnedAsset = ExtensionProxy->GetSkinnedAsset();
+	if (!SkinnedAsset || !ExtensionProxy->GetSkinnedAsset())
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: null skinned asset for provider '%s'"), *GetPathName());
+		return false;
+	}
+
+	if (SkinnedAsset != ExtensionProxy->GetSkinnedAsset())
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: SkinnedAsset '%s' in provider '%s' doesn't match SkinnedAsset on InstancedSkinnedMesh: '%s'"),
+			*SkinnedAsset->GetPathName(), *GetPathName(), *ExtensionProxy->GetSkinnedAsset()->GetPathName());
+		return false;
+	}
 
 	for (const FAnimSequenceTransformProviderSequence& Sequence : Sequences)
 	{
@@ -376,25 +387,25 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 		{
 			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Invalid null sequence in provider '%s' for skinned asset '%s'"),
 				*GetPathName(),
-				SkinnedAsset ? *SkinnedAsset->GetPathName() : TEXT("None"));
+				*SkinnedAsset->GetPathName());
 			return false;
 		}
 
 		const USkeleton* SourceSkeleton = Sequence.Sequence->GetSkeleton();
-		const USkeleton* TargetSkeleton = SkinnedAsset ? SkinnedAsset->GetSkeleton() : nullptr;
+		const USkeleton* TargetSkeleton = SkinnedAsset->GetSkeleton();
 
 		if (SourceSkeleton == nullptr)
 		{
 			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Sequence '%s' has no skeleton, cannot use with skinned asset '%s'"),
 				*Sequence.Sequence->GetPathName(),
-				SkinnedAsset ? *SkinnedAsset->GetPathName() : TEXT("None"));
+				*SkinnedAsset->GetPathName());
 			return false;
 		}
 
 		if (TargetSkeleton == nullptr)
 		{
 			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Skinned asset '%s' has no skeleton, cannot use with sequence '%s'"),
-				SkinnedAsset ? *SkinnedAsset->GetPathName() : TEXT("None"),
+				*SkinnedAsset->GetPathName(),
 				*Sequence.Sequence->GetPathName());
 			return false;
 		}
@@ -679,6 +690,7 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 
 void UAnimSequenceTransformProviderDataInstance::Initialize(UAnimSequenceTransformProviderData* ProviderData)
 {
+	SkinnedAsset = ProviderData->SkinnedAsset;
 	Parent    = ProviderData;
 	Sequences = ProviderData->Sequences;
 	bEnabled  = ProviderData->bEnabled;

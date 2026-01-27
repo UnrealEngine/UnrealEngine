@@ -108,6 +108,5 @@ private:
 
 	/** Render data for each LOD */
 	TArray<FSkeletalMeshObjectLOD> LODs;
-	int32 MinLODLevel = 0;
 };
 

@@ -19,7 +19,6 @@ FSkeletalMeshObjectStatic::FSkeletalMeshObjectStatic(const USkinnedMeshComponent
 
 FSkeletalMeshObjectStatic::FSkeletalMeshObjectStatic(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 	: FSkeletalMeshObject(InMeshDesc, InSkelMeshRenderData, InFeatureLevel)
-	, MinLODLevel(InMeshDesc.MinLODLevel)
 {
 	// create LODs to match the base mesh
 	for (int32 LODIndex = 0; LODIndex < InSkelMeshRenderData->LODRenderData.Num(); LODIndex++)

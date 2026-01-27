@@ -33,16 +33,39 @@ private:
 	void ProvideGPUTransforms(FSkinningTransformProvider::FProviderContext& Context);
 	void ProvideCPUTransforms(FSkinningTransformProvider::FProviderContext& Context);
 
-	struct FBoneRetargetingTables
+	struct FBoneTables
+	{
+		TArray<int32> TransformToMesh;
+		TArray<int32> MeshToCompact;
+		TArray<int32> CompactToMesh;
+		TArray<int32> CompactToParent;
+		TArray<int32> CompactToTargetSkeleton;
+		uint32 NumTransforms = 0;
+		uint32 NumMeshBones = 0;
+		uint32 NumCompactBones = 0;
+	};
+
+	void BuildBoneTables(
+		FBoneTables& BoneTables,
+		EBoneTransformStorageMode TransformStorageMode,
+		const USkinnedAsset* SkinnedMesh,
+		const FSkeletalMeshLODRenderData& LODRenderData);
+
+	struct FRetargetingTables
 	{
 		TArray<EBoneTranslationRetargetingMode::Type> Mode;
 		TArray<FTransform3f> Transform;
-		TArray<int32> AnimBoneIndex;
 		TArray<TTuple<FQuat4f, FQuat4f>> RefPoseRetargetQuats;
+		TArray<int32> CompactToAnim;
+		TArray<int32> AnimToCompact;
 		bool bRequiresRefPoseRetarget = false;
 	};
 
-	void BuildBoneRetargetingTables(FBoneRetargetingTables& BoneRetargetingTables, USkeleton* AnimSkeleton, const USkinnedAsset* MeshAsset);
+	void BuildRetargetingTables(
+		FRetargetingTables& RetargetingTables,
+		USkeleton* AnimSkeleton,
+		const USkinnedAsset* MeshAsset,
+		const FBoneTables& BoneTables);
 
 	struct FLeafBonePathData
 	{
@@ -50,7 +73,7 @@ private:
 		uint32 NumLeafBones;
 	};
 
-	void BuildLeafBonePathData(FLeafBonePathData& OutLeafBonePathData, const FReferenceSkeleton& RefSkeleton);
+	void BuildLeafBonePathData(FLeafBonePathData& OutLeafBonePathData, const FBoneTables& RemappingTables);
 
 	struct FBufferAllocation
 	{
@@ -103,22 +126,24 @@ private:
 	{
 		FMappingRegistryKey() = default;
 
-		FMappingRegistryKey(const USkeleton* InSourceSkeleton, const USkinnedAsset* InSkinnedAsset)
+		FMappingRegistryKey(const USkeleton* InSourceSkeleton, const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex)
 			: SourceSkeleton(InSourceSkeleton)
 			, SkinnedAsset(InSkinnedAsset)
+			, LODIndex(InLODIndex)
 		{}
 
 		const USkeleton* SourceSkeleton = nullptr;
 		const USkinnedAsset* SkinnedAsset = nullptr;
+		uint32 LODIndex = 0;
 
 		bool operator==(const FMappingRegistryKey& Other) const
 		{
-			return SourceSkeleton == Other.SourceSkeleton && SkinnedAsset == Other.SkinnedAsset;
+			return SourceSkeleton == Other.SourceSkeleton && SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex;
 		}
 
 		friend uint32 GetTypeHash(const FMappingRegistryKey& Key)
 		{
-			return PointerHash(Key.SourceSkeleton, PointerHash(Key.SkinnedAsset));
+			return PointerHash(Key.SourceSkeleton, PointerHash(Key.SkinnedAsset, Key.LODIndex));
 		}
 	};
 
@@ -164,17 +189,18 @@ private:
 
 	struct FMapping
 	{
-		FMappingRegistryKey RegistryKey;
 		FBufferAllocation MappingTransformBufferAllocation;
 		FBufferAllocation RetargetingDataBufferAllocation;
 		TArray<FTransform3f> InvGlobalRefPoseTransforms;
 		uint32 RetargetingTransformBufferOffset = 0;
 		uint32 InvGlobalRefPoseTransformBufferOffset = 0;
-		FBoneRetargetingTables BoneRetargetingTables;
+		FRetargetingTables RetargetingTables;
 		const USkeleton* SourceSkeleton = nullptr;
 		const USkinnedAsset* SkinnedAsset = nullptr;
-		uint32 RefCount = 0;
+		uint32 LODIndex = 0;
 		uint32 NumMeshBones = 0;
+		uint32 NumCompactBones = 0;
+		uint32 RefCount = 0;
 	};
 
 	class FTrackHistory
@@ -228,25 +254,39 @@ private:
 	public:
 		FProxyUserData(FAnimSequenceTransformProviderProxy* Proxy);
 
-		const FMapping& GetMapping(const FAnimSequenceTrackPackedData& Data) const
-		{
-			const int32 SequenceIndex = SequenceToMappingTable.IsValidIndex(Data.GetSequenceIndex()) ? Data.GetSequenceIndex() : 0;
-			return *SequenceToMappingTable[SequenceIndex];
-		}
-
 		FSequence& GetSequence(const FAnimSequenceTrackPackedData& Data) const
 		{
 			return *Sequences[Sequences.IsValidIndex(Data.GetSequenceIndex()) ? Data.GetSequenceIndex() : 0];
 		}
 
+		const FMapping& GetMapping(const FAnimSequenceTrackPackedData& Data, uint32 LODIndex) const
+		{
+			const int32 SequenceIndex = SequenceToMappingTable.IsValidIndex(Data.GetSequenceIndex()) ? Data.GetSequenceIndex() : 0;
+			return *SequenceToMappingTable[SequenceIndex * LODs.Num() + LODIndex];
+		}
+
+		struct FLOD
+		{
+			FBoneTables BoneTables;
+			FLeafBonePathData LeafBonePathData;
+			FBufferAllocation LeafBonePathBufferAllocation;
+			int32 BoneMapBufferOffset = 0;
+			TArray<int32> SectionBoneMaps;
+
+			bool IsValid() const
+			{
+				return BoneTables.NumCompactBones != 0;
+			}
+		};
+
 		FAnimSequenceTrackRenderPool& Tracks;
 		TArray<FTrackHistory> TrackHistories;
 		const FInstancedSkinningSceneExtensionProxy& SceneExtensionProxy;
 		TArray<FSequence*> Sequences;
-		TArray<FMapping*> SequenceToMappingTable;
 		TArray<FMapping*> Mappings;
-		FLeafBonePathData LeafBonePathData;
-		FBufferAllocation LeafBonePathBufferAllocation;
+		TArray<FMapping*> SequenceToMappingTable;
+		TArray<FLOD> LODs;
+		uint32 MinLODLevel = 0;
 		uint32 NumMeshBones = 0;
 		const EBoneTransformStorageMode TransformStorageMode;
 	};

@@ -417,6 +417,9 @@ public:
 	 */
 	int32 MinDesiredLODLevel;
 
+	/** The minimum allowed LOD level for this mesh. */
+	const int32 MinLODLevel;
+
 	/** 
 	 *	High (best) DistanceFactor that was desired for rendering this SkeletalMesh last frame. Represents how big this mesh was in screen space  
 	 *	This should only ever be WRITTEN by the RENDER thread (in FSkeletalMeshProxy::PreRenderView) and READ by the GAME thread (in USkeletalMeshComponent::UpdateSkelPose).
