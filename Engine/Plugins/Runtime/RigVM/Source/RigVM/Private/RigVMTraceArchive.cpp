@@ -106,7 +106,6 @@ bool FRigVMTraceArchive::Decompress()
 		CurrentHeader.CompressedSize = INDEX_NONE;
 		CurrentHeader.bIsCompressed = false;
 		
-		verify(CurrentHeader.CompressedSize == INDEX_NONE);
 		verify(CurrentHeader.UncompressedSize != INDEX_NONE);
 		verify(CurrentHeader.UncompressedSize == PayloadNum());
 		return true;
