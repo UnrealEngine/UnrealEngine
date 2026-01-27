@@ -77,6 +77,15 @@ namespace UE::Learning
 			check(LhsStarts.Num() == LhsLengths.Num());
 			check(RhsStarts.Num() == RhsLengths.Num());
 
+#if UE_LEARNING_ISPC
+			return ispc::LearningRangesEqual(
+				LhsStarts.GetData(),
+				LhsLengths.GetData(),
+				RhsStarts.GetData(),
+				RhsLengths.GetData(),
+				LhsStarts.Num(),
+				RhsStarts.Num());
+#else
 			if (LhsStarts.Num() != RhsStarts.Num()) { return false; }
 
 			const int32 RangeNum = LhsStarts.Num();
@@ -89,6 +98,7 @@ namespace UE::Learning
 			}
 
 			return true;
+#endif
 		}
 
 		static inline bool RangesContains(
@@ -98,6 +108,13 @@ namespace UE::Learning
 		{
 			check(Starts.Num() == Lengths.Num());
 
+#if UE_LEARNING_ISPC
+			return ispc::LearningRangesContains(
+				Starts.GetData(),
+				Lengths.GetData(),
+				Frame,
+				Starts.Num());
+#else
 			const int32 RangeNum = Starts.Num();
 			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 			{
@@ -107,6 +124,7 @@ namespace UE::Learning
 				}
 			}
 			return false;
+#endif
 		}
 
 		static inline bool RangesIntersectsRange(
@@ -117,6 +135,14 @@ namespace UE::Learning
 		{
 			check(Starts.Num() == Lengths.Num());
 
+#if UE_LEARNING_ISPC
+			return ispc::LearningRangesIntersectsRange(
+				Starts.GetData(),
+				Lengths.GetData(),
+				Start,
+				Length,
+				Starts.Num());
+#else
 			const int32 RangeNum = Starts.Num();
 			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 			{
@@ -126,6 +152,7 @@ namespace UE::Learning
 				}
 			}
 			return false;
+#endif
 		}
 
 		static inline bool RangesContainsRange(
@@ -136,6 +163,14 @@ namespace UE::Learning
 		{
 			check(Starts.Num() == Lengths.Num());
 
+#if UE_LEARNING_ISPC
+			return ispc::LearningRangesContainsRange(
+				Starts.GetData(),
+				Lengths.GetData(),
+				Start,
+				Length,
+				Starts.Num());
+#else
 			const int32 RangeNum = Starts.Num();
 			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 			{
@@ -145,6 +180,7 @@ namespace UE::Learning
 				}
 			}
 			return false;
+#endif
 		}
 
 		static inline bool RangesContainsTime(
@@ -178,6 +214,15 @@ namespace UE::Learning
 		{
 			check(Starts.Num() == Lengths.Num());
 
+#if UE_LEARNING_ISPC
+			return ispc::LearningRangesFind(
+				OutRangeIdx,
+				OutRangeFrame,
+				Starts.GetData(),
+				Lengths.GetData(),
+				Frame,
+				Starts.Num());
+#else
 			const int32 RangeNum = Starts.Num();
 			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 			{
@@ -192,6 +237,7 @@ namespace UE::Learning
 			OutRangeIdx = INDEX_NONE;
 			OutRangeFrame = INDEX_NONE;
 			return false;
+#endif
 		}
 
 		static inline bool RangesFindTime(

@@ -1493,6 +1493,69 @@ namespace UE::Learning
 			}
 		}
 
+		static inline void TransformConstantApply(
+			TLearningArrayView<2, float> Out,
+			const FTransform3f& Lhs,
+			const TLearningArrayView<2, const float> Rhs)
+		{
+			check(Out.Num<0>() == 3);
+			check(Rhs.Num<0>() == 3);
+			check(Out.Num<1>() == Rhs.Num<1>());
+
+			const int32 ValueNum = Rhs.Num<1>();
+
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FVector3f V = Lhs.TransformPosition(FVector3f(Rhs[0][ValueIdx], Rhs[1][ValueIdx], Rhs[2][ValueIdx]));
+
+				Out[0][ValueIdx] = V.X;
+				Out[1][ValueIdx] = V.Y;
+				Out[2][ValueIdx] = V.Z;
+			}
+		}
+
+		static inline void TransformConstantApplyNoTranslation(
+			TLearningArrayView<2, float> Out,
+			const FTransform3f& Lhs,
+			const TLearningArrayView<2, const float> Rhs)
+		{
+			check(Out.Num<0>() == 3);
+			check(Rhs.Num<0>() == 3);
+			check(Out.Num<1>() == Rhs.Num<1>());
+
+			const int32 ValueNum = Rhs.Num<1>();
+
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FVector3f V = Lhs.TransformVector(FVector3f(Rhs[0][ValueIdx], Rhs[1][ValueIdx], Rhs[2][ValueIdx]));
+
+				Out[0][ValueIdx] = V.X;
+				Out[1][ValueIdx] = V.Y;
+				Out[2][ValueIdx] = V.Z;
+			}
+		}
+
+		static inline void TransformConstantApplyNoTranslationScale(
+			TLearningArrayView<2, float> Out,
+			const FTransform3f& Lhs,
+			const TLearningArrayView<2, const float> Rhs)
+		{
+			check(Out.Num<0>() == 3);
+			check(Rhs.Num<0>() == 3);
+			check(Out.Num<1>() == Rhs.Num<1>());
+
+			const int32 ValueNum = Rhs.Num<1>();
+
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FVector3f V = Lhs.TransformVectorNoScale(FVector3f(Rhs[0][ValueIdx], Rhs[1][ValueIdx], Rhs[2][ValueIdx]));
+
+				Out[0][ValueIdx] = V.X;
+				Out[1][ValueIdx] = V.Y;
+				Out[2][ValueIdx] = V.Z;
+			}
+		}
+
 		static inline void TransformMul(
 			TLearningArrayView<1, float> OutPosX,
 			TLearningArrayView<1, float> OutPosY,
@@ -4434,6 +4497,53 @@ namespace UE::Learning
 		{
 			check(In.GetChannelNum() == 10);
 			Slice(Out, In, 7, 3);
+		}
+
+		void TransformConstantApply(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs)
+		{
+			check(Rhs.GetChannelNum() == 3);
+
+			UnaryOp(Out, Rhs.GetChannelNum(), Rhs, [Lhs](
+				UE::Learning::FFrameAttribute& Out,
+				const UE::Learning::FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::TransformConstantApply(
+						Out.GetAttributeData(),
+						Lhs,
+						In.GetAttributeData());
+				});
+		}
+
+		void TransformConstantApplyNoTranslation(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs)
+		{
+			UnaryOp(Out, Rhs.GetChannelNum(), Rhs, [Lhs](
+				UE::Learning::FFrameAttribute& Out,
+				const UE::Learning::FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::TransformConstantApplyNoTranslation(
+						Out.GetAttributeData(),
+						Lhs,
+						In.GetAttributeData());
+				});
+		}
+
+		void TransformConstantApplyNoTranslationScale(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs)
+		{
+			UnaryOp(Out, Rhs.GetChannelNum(), Rhs, [Lhs](
+				UE::Learning::FFrameAttribute& Out,
+				const UE::Learning::FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::TransformConstantApplyNoTranslationScale(
+						Out.GetAttributeData(),
+						Lhs,
+						In.GetAttributeData());
+				});
 		}
 
 	}

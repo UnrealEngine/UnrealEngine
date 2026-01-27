@@ -705,6 +705,100 @@ export void LearningKMeansComputeClusteredIndex(
 	}
 }
 
+export uniform bool LearningRangesEqual(
+	uniform const int32 LhsStarts[],
+	uniform const int32 LhsLengths[],
+	uniform const int32 RhsStarts[],
+	uniform const int32 RhsLengths[],
+	uniform int LhsRangeNum,
+	uniform int RhsRangeNum)
+{
+	if (LhsRangeNum != RhsRangeNum) { return false; }
+
+	for (uniform int RangeIdx = 0; RangeIdx < LhsRangeNum; RangeIdx++)
+	{
+		if (LhsStarts[RangeIdx] != RhsStarts[RangeIdx] || LhsLengths[RangeIdx] != RhsLengths[RangeIdx])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+export uniform bool LearningRangesContains(
+	uniform const int32 Starts[],
+	uniform const int32 Lengths[],
+	uniform const int32 Frame,
+	uniform const int RangeNum)
+{
+	for (uniform int RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+	{
+		if (Frame >= Starts[RangeIdx] && Frame < Starts[RangeIdx] + Lengths[RangeIdx])
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+export uniform bool LearningRangesFind(
+	uniform int32& OutRangeIdx,
+	uniform int32& OutRangeFrame,
+	uniform const int32 Starts[],
+	uniform const int32 Lengths[],
+	uniform const int32 Frame,
+	uniform const int RangeNum)
+{
+	for (uniform int RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+	{
+		if (Frame >= Starts[RangeIdx] && Frame < Starts[RangeIdx] + Lengths[RangeIdx])
+		{
+			OutRangeIdx = RangeIdx;
+			OutRangeFrame = Frame - Starts[RangeIdx];
+			return true;
+		}
+	}
+
+	OutRangeIdx = INDEX_NONE;
+	OutRangeFrame = INDEX_NONE;
+	return false;
+}
+
+export uniform bool LearningRangesIntersectsRange(
+	uniform const int32 Starts[],
+	uniform const int32 Lengths[],
+	uniform const int32 Start,
+	uniform const int32 Length,
+	uniform const int RangeNum)
+{
+	for (uniform int RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+	{
+		if (Starts[RangeIdx] < Start + Length && Start < Starts[RangeIdx] + Lengths[RangeIdx])
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+export uniform bool LearningRangesContainsRange(
+	uniform const int32 Starts[],
+	uniform const int32 Lengths[],
+	uniform const int32 Start,
+	uniform const int32 Length,
+	uniform const int RangeNum)
+{
+	for (uniform int RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+	{
+		if (Starts[RangeIdx] <= Start && Start + Length <= Starts[RangeIdx] + Lengths[RangeIdx])
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 export void LearningFilterGaussian(
 	uniform float Out[], 
 	uniform const float In[], 

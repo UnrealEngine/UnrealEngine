@@ -546,6 +546,15 @@ namespace UE::Learning
 
 		/** Gets the scale part of a transform. Argument is assumed to have 10 channels. */
 		UE_API void TransformScale(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Applies the transform to a vector */
+		UE_API void TransformConstantApply(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs);
+
+		/** Applies the transform to a vector without translation (i.e. rotation and scale only) */
+		UE_API void TransformConstantApplyNoTranslation(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs);
+
+		/** Applies the transform to a vector without translation or scale (i.e. rotation only) */
+		UE_API void TransformConstantApplyNoTranslationScale(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs);
 	}
 }
 

@@ -86,7 +86,7 @@ int32 ULearningSocketPPOTrainerServerCommandlet::Main(const FString& Commandline
 	UE::Learning::FSocketTrainerServerProcess ServerProcess(
 		TEXT("Training"),
 		UE::Learning::Trainer::GetProjectPythonContentPath(),
-		TEXT("learning_agents.train_ppo"),
+		TEXT("learning_core.train_ppo"),
 		PythonExecutiblePath,
 		PythonContentPath,
 		IntermediatePath,
