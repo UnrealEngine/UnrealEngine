@@ -108,8 +108,6 @@ void SMetaHumanCharacterEditorSkinToolView::NotifyPostChange(const FPropertyChan
 	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
 }
 
-FUNC_DECLARE_DELEGATE(FOnMetaHumanCharacterGetSelectedString, FText, int32)
-
 TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSkinSection()
 {
 	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());

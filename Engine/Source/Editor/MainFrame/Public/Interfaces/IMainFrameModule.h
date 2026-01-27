@@ -28,7 +28,7 @@ struct FMainFrameDeveloperTool
 	TAttribute<FText> Value;
 };
 
-FUNC_DECLARE_DELEGATE(FShowProjectBrowser, void, bool /*bAllowProjectOpening*/, bool /*bAllowProjectCreate*/);
+using FShowProjectBrowser = TDelegate<void(bool bAllowProjectOpening, bool bAllowProjectCreate)>;
 
 /**
  * Interface for main frame modules.

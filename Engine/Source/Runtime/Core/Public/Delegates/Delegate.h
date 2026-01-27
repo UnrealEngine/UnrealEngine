@@ -202,15 +202,15 @@
  * @note: The last parameter is variadic and is used as the 'template args' for this delegate's classes (__VA_ARGS__)
  * @note: To avoid issues with macro expansion breaking code navigation, make sure the type/class name macro params are unique across all of these macros
  */
-#define FUNC_DECLARE_DELEGATE( DelegateName, ReturnType, ... ) \
+#define UE_PRIVATE_DECLARE_DELEGATE(DelegateName, ReturnType, ...) \
 	typedef TDelegate<ReturnType(__VA_ARGS__)> DelegateName;
 
 /** Declares a broadcast delegate that can bind to multiple native functions simultaneously */
-#define FUNC_DECLARE_MULTICAST_DELEGATE( MulticastDelegateName, ReturnType, ... ) \
+#define UE_PRIVATE_DECLARE_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ...) \
 	typedef TMulticastDelegate<ReturnType(__VA_ARGS__)> MulticastDelegateName;
 
 /** Declares a broadcast thread-safe delegate that can bind to multiple native functions simultaneously */
-#define FUNC_DECLARE_TS_MULTICAST_DELEGATE( MulticastDelegateName, ReturnType, ... ) \
+#define UE_PRIVATE_DECLARE_TS_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ...) \
 	typedef TMulticastDelegate<ReturnType(__VA_ARGS__), FDefaultTSDelegateUserPolicy> MulticastDelegateName;
 
 /**
@@ -218,18 +218,18 @@
  *
  * @note: This behavior is not enforced and this type should be considered deprecated for new delegates, use normal multicast instead
  */
-#define FUNC_DECLARE_EVENT( OwningType, EventName, ReturnType, ... ) \
+#define UE_PRIVATE_DECLARE_EVENT(OwningType, EventName, ReturnType, ...) \
 	class EventName : public TMulticastDelegate<ReturnType(__VA_ARGS__)> \
 	{ \
 		friend class OwningType; \
 	};
 
 /** Declares a derived event delegate that works the same as its parent type but is intended to be used by a different owning type */
-#define DECLARE_DERIVED_EVENT( OwningType, BaseTypeEvent, EventName ) \
+#define DECLARE_DERIVED_EVENT(OwningType, BaseTypeEvent, EventName) \
 	class EventName : public BaseTypeEvent { friend class OwningType; };
 
 /** Declare user's dynamic delegate, with wrapper proxy method for executing the delegate */
-#define FUNC_DECLARE_DYNAMIC_DELEGATE( DynamicDelegateClassName, ... ) \
+#define UE_PRIVATE_DECLARE_DYNAMIC_DELEGATE(DynamicDelegateClassName, ...) \
 	class DynamicDelegateClassName : public TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
 	{ \
 	public: \
@@ -237,12 +237,20 @@
 	};
 
 /** Declare user's dynamic multi-cast delegate, with wrapper proxy method for executing the delegate */
-#define FUNC_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ...) \
+#define UE_PRIVATE_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ...) \
 class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
 	{ \
 	public: \
 		using TBaseDynamicMulticastDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>::TBaseDynamicMulticastDelegate; \
 	};
+
+// These macros were an implementation detail and should not be used by user code.  The appropriate DECLARE_* macro in DelegateCombinations.h should be used instead.
+#define FUNC_DECLARE_DELEGATE(DelegateName, ReturnType, ...)                            UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_DELEGATE has been deprecated.")                   UE_PRIVATE_DECLARE_DELEGATE(DelegateName, ReturnType, ##__VA_ARGS__)
+#define FUNC_DECLARE_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ...)         UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_MULTICAST_DELEGATE has been deprecated.")         UE_PRIVATE_DECLARE_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ##__VA_ARGS__)
+#define FUNC_DECLARE_TS_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ...)      UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_TS_MULTICAST_DELEGATE has been deprecated.")      UE_PRIVATE_DECLARE_TS_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ##__VA_ARGS__)
+#define FUNC_DECLARE_EVENT(OwningType, EventName, ReturnType, ...)                      UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_EVENT has been deprecated.")                      UE_PRIVATE_DECLARE_EVENT(OwningType, EventName, ReturnType, ##__VA_ARGS__)
+#define FUNC_DECLARE_DYNAMIC_DELEGATE(DynamicDelegateClassName, ...)                    UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_DYNAMIC_DELEGATE has been deprecated.")           UE_PRIVATE_DECLARE_DYNAMIC_DELEGATE(DynamicDelegateClassName, ##__VA_ARGS__)
+#define FUNC_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ...) UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_DYNAMIC_MULTICAST_DELEGATE has been deprecated.") UE_PRIVATE_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ##__VA_ARGS__)
 
 namespace UE::Core::Private
 {

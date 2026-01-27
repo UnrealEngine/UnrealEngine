@@ -16,8 +16,8 @@ namespace UE::Insights::TimingProfiler
 class FTimeMarker;
 class STimingView;
 
-FUNC_DECLARE_DELEGATE(FOnGetTimingView, TSharedPtr<STimingView>, TSharedRef<FTimeMarker>);
-FUNC_DECLARE_DELEGATE(FOnTimeMarkerChanged, void, TSharedRef<FTimeMarker>);
+using FOnGetTimingView = TDelegate<TSharedPtr<STimingView>(TSharedRef<FTimeMarker>)>;
+using FOnTimeMarkerChanged = TDelegate<void(TSharedRef<FTimeMarker>)>;
 
 class STimeMarkerEditBlock : public SCompoundWidget
 {

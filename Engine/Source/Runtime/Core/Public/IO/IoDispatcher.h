@@ -357,16 +357,10 @@ class FIoDispatcher final
 {
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	DECLARE_EVENT_OneParam(
-		FIoDispatcher,
-		UE_DEPRECATED(5.8, "FIoContainerMountedEvent is deprecated")
-		FIoContainerMountedEvent,
-		const FIoDispatcherMountedContainer&);
-	DECLARE_EVENT_OneParam(
-		FIoDispatcher,
-		UE_DEPRECATED(5.8, "FIoContainerUnmountedEvent is deprecated")
-		FIoContainerUnmountedEvent,
-		const FIoDispatcherMountedContainer&);
+	using FIoContainerMountedEvent UE_DEPRECATED(5.8, "FIoContainerMountedEvent is deprecated") =
+		TMulticastDelegate<void(const FIoDispatcherMountedContainer&)>;
+	using FIoContainerUnmountedEvent UE_DEPRECATED(5.8, "FIoContainerUnmountedEvent is deprecated") =
+		TMulticastDelegate<void(const FIoDispatcherMountedContainer&)>;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	CORE_API						FIoDispatcher();

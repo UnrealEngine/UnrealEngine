@@ -187,13 +187,13 @@ struct FDataTableRowData
 };
 
 // Delegate for filling the sheet data with headers for the given property based on the default property name built up from its parentage, returning the number of columns used
-FUNC_DECLARE_DELEGATE(FFillHeadersFromProperty, int32, FSheetData& /*SheetData*/, const FProperty* /*InProperty*/, const FString& /*DefaultPropName*/);
+using FFillHeadersFromProperty = TDelegate<int32(FSheetData& SheetData, const FProperty* InProperty, const FString& DefaultPropName)>;
 
 // Delegate for filling the sheet data with cell values for the given property starting at the specified starting position, returning the number of rows used
-FUNC_DECLARE_DELEGATE(FFillCellsFromProperty, int32, FSheetData& /*SheetData*/, const FIntPoint /*StartingPosition*/, void* /*InObject*/, UObject* /*Parent*/, const FProperty* /*InProperty*/);
+using FFillCellsFromProperty = TDelegate<int32(FSheetData& SheetData, const FIntPoint StartingPosition, void* InObject, UObject* Parent, const FProperty* InProperty)>;
 
 // Delegate for setting the value of the given property based on cells from the sheet data at the specified starting position
-FUNC_DECLARE_DELEGATE(FSetPropertyFromCells, void, FSheetData& /*SheetData*/, const FIntPoint /*StartingPosition*/, int32 /*ObjectRowCount*/, void* /*InObject*/, UObject* /*Parent*/, const FProperty* /*InProperty*/);
+using FSetPropertyFromCells = TDelegate<void(FSheetData& SheetData, const FIntPoint StartingPosition, int32 ObjectRowCount, void* InObject, UObject* Parent, const FProperty* InProperty)>;
 
 //////////////////////////////////////////////////////////////////////////
 // USheetSerializationSubSystem
