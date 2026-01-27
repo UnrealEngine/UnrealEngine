@@ -826,7 +826,11 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 								auto* PassParameters = GraphBuilder.AllocParameters<FCaptureSkyMeshReflectionPassParameters>();
 								PassParameters->View = CubeView.GetShaderParameters();
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
-								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, 0, {}, {}, false, true);
+
+								const int32 ViewIndex = 0;
+								const bool bEnableSkylight = Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/false);
+								const bool bForRealtimeSkyCapture = true;
+								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, ViewIndex, {}, {}, bEnableSkylight, bForRealtimeSkyCapture);
 					
 								// Setup the depth buffer
 								if (bUseDepthBuffer)

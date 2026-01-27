@@ -72,13 +72,11 @@ bool FSkyPassMeshProcessor::Process(
 			TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
 			TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> SkyPassShaders;
 
-		const bool bRenderSkylight = false;
 		if (!GetBasePassShaders<LightMapPolicyType>(
 			MaterialResource,
 			VertexFactory->GetType(),
 			NoLightmapPolicy,
 			FeatureLevel,
-			bRenderSkylight,
 			false, // 128bit
 			false, // bIsDebug
 			GBL_Default,
@@ -199,13 +197,11 @@ void FSkyPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& S
 			TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
 			TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> SkyPassShaders;
 				
-		const bool bRenderSkylight = false;
 		if (GetBasePassShaders<LightMapPolicyType>(
 			Material,
 			VertexFactoryData.VertexFactoryType,
 			NoLightmapPolicy,
 			FeatureLevel,
-			bRenderSkylight,
 			false, // 128bit
 			false, // bIsDebug
 			GBL_Default,

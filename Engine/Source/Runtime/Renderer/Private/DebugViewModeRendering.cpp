@@ -517,14 +517,7 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 			FMaterialShaderTypes ShaderTypes;
 			ShaderTypes.AddShaderType<TBasePassVS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>>>();
 
-			if (InBatchMaterial->GetBlendMode() == EBlendMode::BLEND_Translucent)
-			{
-				ShaderTypes.AddShaderType<TBasePassPS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>, true, GBL_Default>>();
-			}
-			else
-			{
-				ShaderTypes.AddShaderType<TBasePassPS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>, false, GBL_Default>>();
-			}
+			ShaderTypes.AddShaderType<TBasePassPS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>, GBL_Default>>();
 
 			FMaterialShaders Shaders;
 			if (InBatchMaterial->TryGetShaders(ShaderTypes, InVertexFactoryType, Shaders))

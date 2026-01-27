@@ -205,7 +205,6 @@ void FWaterInfoTexturePassMeshProcessor::CollectPSOInitializers(const FSceneText
 				VertexFactoryData.VertexFactoryType,
 				FUniformLightMapPolicy(LMP_NO_LIGHTMAP),
 				FeatureLevel,
-				false, // bRenderSkylight
 				false, // 128bit
 				false, // bIsDebug
 				GBL_Default, // Currently only Nanite supports non-default layout
@@ -288,7 +287,6 @@ bool FWaterInfoTexturePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTR
 				VertexFactory->GetType(),
 				FUniformLightMapPolicy(LMP_NO_LIGHTMAP),
 				FeatureLevel,
-				false, // bRenderSkylight
 				false, // 128bit
 				false, // bIsDebug
 				GBL_Default, // Currently only Nanite uses non-default layout

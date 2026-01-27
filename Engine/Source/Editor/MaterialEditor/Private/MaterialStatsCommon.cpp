@@ -310,7 +310,6 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 	else if (TargetMaterial->GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 	{
 		static FName TBasePassPSFNoLightMapPolicyName = TEXT("TBasePassPSFNoLightMapPolicy");
-		static FName TBasePassPSFNoLightMapPolicySkylightName = TEXT("TBasePassPSFNoLightMapPolicySkylight");
 
 		const bool bTranslucent = IsTranslucentBlendMode(TargetMaterial);
 		if (TargetMaterial->GetShadingModels().IsUnlit())
@@ -318,16 +317,16 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 			ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
 				.Add(FRepresentativeShaderInfo(
 						ERepresentativeShader::StationarySurface, 
-						bTranslucent ? TBasePassPSFNoLightMapPolicySkylightName : TBasePassPSFNoLightMapPolicyName, 
-						bTranslucent ? TBasePassPSFNoLightMapPolicySkylightName.ToString() : TBasePassPSFNoLightMapPolicyName.ToString()));
+						TBasePassPSFNoLightMapPolicyName, 
+						TBasePassPSFNoLightMapPolicyName.ToString()));
 		}
 		else
 		{
 			ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
 				.Add(FRepresentativeShaderInfo(
 						ERepresentativeShader::DynamicallyLitObject, 
-						bTranslucent ? TBasePassPSFNoLightMapPolicySkylightName : TBasePassPSFNoLightMapPolicyName, 
-						bTranslucent ? TBasePassPSFNoLightMapPolicySkylightName.ToString() : TBasePassPSFNoLightMapPolicyName.ToString()));
+						TBasePassPSFNoLightMapPolicyName, 
+						TBasePassPSFNoLightMapPolicyName.ToString()));
 
 			if (IsStaticLightingAllowed())
 			{

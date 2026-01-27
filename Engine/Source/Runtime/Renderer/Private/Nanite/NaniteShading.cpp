@@ -789,8 +789,6 @@ bool LoadBasePassPipeline(
 		}
 	}
 
-	bool bRenderSkylight = false;
-
 	const bool bUseWorkGraphShaders = UseWorkGraphForNaniteShading(Scene.GetShaderPlatform());
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>> BasePassShader;
 
@@ -803,7 +801,6 @@ bool LoadBasePassPipeline(
 				*ShadingMaterial.GetFriendlyName(), *GetBlendModeString(ShadingMaterial.GetBlendMode()));
 
 		const FMaterialShadingModelField ShadingModels = ShadingMaterial.GetShadingModels();
-		bRenderSkylight = Scene.ShouldRenderSkylightInBasePass(IsTranslucentBlendMode(ShadingMaterial.GetBlendMode())) && ShadingModels != MSM_Unlit;
 
 		if (LightCacheInterface)
 		{
@@ -815,7 +812,6 @@ bool LoadBasePassPipeline(
 				NaniteVertexFactoryType,
 				FUniformLightMapPolicy(LightMapPolicyType),
 				FeatureLevel,
-				bRenderSkylight,
 				bVoxel,
 				Scene.RequiresDebugMaterials(),
 				bUseWorkGraphShaders ? SF_WorkGraphComputeNode : SF_Compute,
@@ -1262,8 +1258,14 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 
 	Result.View = View.GetShaderParameters(); // To get VTFeedbackBuffer
 	Result.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+	
+	// Skip base pass skylight if Lumen GI is enabled, as Lumen handles the skylight.
+	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
+	const bool bShouldRenderSkylightInBasePass = Scene ? Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/false) : true;
 	const bool bLumenGIEnabled = SceneRenderer.IsLumenGIEnabled(View);
-	Result.BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, 0, {}, *SceneTextures.DBufferTextures, bLumenGIEnabled);
+	const bool bEnableSkylight = bShouldRenderSkylightInBasePass && !bLumenGIEnabled;
+	
+	Result.BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, 0, {}, *SceneTextures.DBufferTextures, bEnableSkylight);
 
 	FComputeShadingOutputs* ShadingOutputs = GraphBuilder.AllocParameters<FComputeShadingOutputs>();
 
@@ -2105,7 +2107,7 @@ void CollectBasePassShadingPSOInitializers(
 {
 	TArray<ELightMapPolicyType, TInlineAllocator<2>> UniformLightMapPolicyTypes = FBasePassMeshProcessor::GetUniformLightMapPolicyTypeForPSOCollection(FeatureLevel, Material);
 
-	auto CollectBasePass = [&](bool bRenderSkyLight)
+	auto CollectBasePass = [&]()
 	{
 		for (uint32 Voxel = 0; Voxel < 2; Voxel++)
 		{
@@ -2119,7 +2121,6 @@ void CollectBasePassShadingPSOInitializers(
 					VertexFactoryData.VertexFactoryType,
 					FUniformLightMapPolicy(UniformLightMapPolicyType),
 					FeatureLevel,
-					bRenderSkyLight,
 					bVoxel,
 					false, // bIsDebug
 					SF_Compute,
@@ -2148,8 +2149,7 @@ void CollectBasePassShadingPSOInitializers(
 		}
 	};
 
-	CollectBasePass(true);
-	CollectBasePass(false);
+	CollectBasePass();
 }
 
 } // Nanite

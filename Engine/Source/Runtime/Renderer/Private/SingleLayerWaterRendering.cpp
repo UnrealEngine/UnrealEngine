@@ -1851,6 +1851,8 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 		DepthStencilBinding = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
 	}
 
+	const bool bEnableSkylight = Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/true);
+
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = InViews[ViewIndex];
@@ -1872,7 +1874,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 		FSingleLayerWaterPassParameters* PassParameters = GraphBuilder.AllocParameters<FSingleLayerWaterPassParameters>();
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->ReflectionCapture = View.ReflectionCaptureUniformBuffer;
-		PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, ViewIndex);
+		PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, ViewIndex, {}, {}, bEnableSkylight);
 		PassParameters->VirtualShadowMapSamplingParameters = VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, ViewIndex);
 		PassParameters->SingleLayerWater = GraphBuilder.CreateUniformBuffer(SLWUniformParameters);
 		PassParameters->RenderTargets = GetRenderTargetBindings(ERenderTargetLoadAction::ELoad, BasePassTexturesView);
@@ -2015,13 +2017,11 @@ bool FSingleLayerWaterPassMeshProcessor::Process(
 		TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> WaterPassShaders;
 
 	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
-	const bool bRenderSkylight = true;
 	if (!GetBasePassShaders<LightMapPolicyType>(
 		MaterialResource,
 		VertexFactory->GetType(),
 		NoLightmapPolicy,
 		FeatureLevel,
-		bRenderSkylight,
 		false, // 128bit
 		false, // bIsDebug
 		GetSingleLayerWaterGBufferLayout(),
@@ -2069,13 +2069,11 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 			TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> WaterPassShaders;
 
 		const EGBufferLayout GBufferLayout = GetSingleLayerWaterGBufferLayout(true /*bIsGameThread*/);
-		const bool bRenderSkylight = true;
 		if (!GetBasePassShaders<LightMapPolicyType>(
 			Material,
 			VertexFactoryData.VertexFactoryType,
 			NoLightmapPolicy,
 			FeatureLevel,
-			bRenderSkylight,
 			false, // 128bit
 			false, // bIsDebug
 			GBufferLayout,

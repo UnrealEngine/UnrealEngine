@@ -1171,10 +1171,11 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip="Screen radius at which wireframe objects are culled. Larger values can improve performance when viewing a scene in wireframe."))
 	float WireframeCullThreshold;
 
-	/**
-	"Stationary skylight requires permutations of the basepass shaders.  Disabling will reduce the number of shader permutations required per material. Changing this setting requires restarting the editor."
-	"For a mobile renderer disabling this option does not reduce shader permutations, but may increse GPU performance. It's recommended to disable it if your project does not requiure Stationary or Movable skylights."
-	*/
+	/** 
+	 * Enables support for stationary skylight. 
+	 * Disabling this option can simplify base pass shaders to increase GPU performance. 
+	 * It's recommended to disable if your project does not require Stationary skylights.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = ShaderPermutationReduction, meta = (
 		ConsoleVariable = "r.SupportStationarySkylight", DisplayName = "Support Stationary Skylight",
 		ConfigRestartRequired = true))

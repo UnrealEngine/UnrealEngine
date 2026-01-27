@@ -4051,10 +4051,6 @@ public:
 			FName("TMobileBasePassPSFNoLightMapPolicyLOCAL_LIGHTS_DISABLED"),
 			FName("TMobileBasePassVSFNoLightMapPolicy"),
 
-			// Forward shading required
-			FName("TBasePassPSFCachedPointIndirectLightingPolicySkylight"),
-			FName("TBasePassPSFNoLightMapPolicySkylight"),
-
 			// Runtime virtual texture
 			FName("TVirtualTextureVSBaseColor"),
 			FName("TVirtualTextureVSBaseColorNormal"),
@@ -4090,13 +4086,10 @@ public:
 			FName("TLightMapDensityPSTLightMapPolicyLQ"),
 			FName("TLightMapDensityVSTLightMapPolicyLQ"),
 			FName("TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQ"),
-			FName("TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQSkylight"),
 			FName("TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ"),
 			FName("TBasePassPSTLightMapPolicyHQ"),
-			FName("TBasePassPSTLightMapPolicyHQSkylight"),
 			FName("TBasePassVSTLightMapPolicyHQ"),
 			FName("TBasePassPSTLightMapPolicyLQ"),
-			FName("TBasePassPSTLightMapPolicyLQSkylight"),
 			FName("TBasePassVSTLightMapPolicyLQ"),
 
 			// Debug materials : 
@@ -4118,18 +4111,14 @@ public:
 
 			FName("TBasePassVSFCachedVolumeIndirectLightingPolicy"),
 			FName("TBasePassPSFCachedVolumeIndirectLightingPolicy"),
-			FName("TBasePassPSFCachedVolumeIndirectLightingPolicySkylight"),
-			FName("TBasePassPSFPrecomputedVolumetricLightmapLightingPolicySkylight"),
 			FName("TBasePassVSFPrecomputedVolumetricLightmapLightingPolicy"),
 			FName("TBasePassPSFPrecomputedVolumetricLightmapLightingPolicy"),
 
 			FName("TBasePassVSFCachedPointIndirectLightingPolicy"),
 			FName("TBasePassVSFSelfShadowedCachedPointIndirectLightingPolicy"),
 			FName("TBasePassPSFSelfShadowedCachedPointIndirectLightingPolicy"),
-			FName("TBasePassPSFSelfShadowedCachedPointIndirectLightingPolicySkylight"),
 			FName("TBasePassVSFSelfShadowedTranslucencyPolicy"),
 			FName("TBasePassPSFSelfShadowedTranslucencyPolicy"),
-			FName("TBasePassPSFSelfShadowedTranslucencyPolicySkylight"),
 
 			FName("TShadowDepthVSVertexShadowDepth_PerspectiveCorrect"),
 			FName("TShadowDepthVSVertexShadowDepth_OutputDepth"),
@@ -4164,7 +4153,6 @@ public:
 			FName("TBasePassVSTLightMapPolicyHQ"),
 			FName("TBasePassVSTLightMapPolicyLQ"),
 			FName("TBasePassPSFSelfShadowedVolumetricLightmapPolicy"),
-			FName("TBasePassPSFSelfShadowedVolumetricLightmapPolicySkylight"),
 			FName("TBasePassVSFSelfShadowedVolumetricLightmapPolicy"),
 
 			// No need for velocity in thumbnails
