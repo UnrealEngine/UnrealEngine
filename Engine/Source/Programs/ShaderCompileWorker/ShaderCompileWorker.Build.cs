@@ -7,6 +7,7 @@ public class ShaderCompileWorker : ModuleRules
 {
 	public ShaderCompileWorker(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
 		bTreatAsEngineModule = true;
 
 		PrivateDependencyModuleNames.AddRange(

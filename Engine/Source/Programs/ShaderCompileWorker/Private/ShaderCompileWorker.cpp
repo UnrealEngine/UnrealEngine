@@ -24,6 +24,7 @@
 #include "SocketSubsystem.h"
 
 #if PLATFORM_MAC
+#include <dlfcn.h>
 #include <mach-o/dyld.h>
 #elif PLATFORM_LINUX
 #include <link.h>
