@@ -364,6 +364,7 @@ public:
 	/** Initializes from a raw struct type and optional data. */
 	void InitializeAsScriptStruct(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
 	{
+		checkf(InScriptStruct, TEXT("ScriptStruct cannot be nullptr"));
 		checkf(InScriptStruct->IsChildOf(TBaseStructure<BaseStructT>::Get()), TEXT("ScriptStruct must be a child of BaseStruct!"));
 		InstancedStruct.InitializeAs(InScriptStruct, InStructMemory);
 	}
@@ -401,6 +402,22 @@ public:
 		This.InstancedStruct.template InitializeAs<T>(Forward<TArgs>(InArgs)...);
 		return This;
 	}
+
+	/**
+	 * Cast directly to FInstancedStruct.
+	 * Intended for compatibility with functions that require FInstancedStruct.
+	 * Be sure you know what you're doing, as this will discard some type-checking safeguards!
+	 */
+	explicit operator const FInstancedStruct&() const &
+	{
+		return InstancedStruct;
+	}
+
+	/**
+	 * Deleted overload to prevent accidental dangling refs to temps, such as
+	 * const FInstancedStruct& BadRef = static_cast<const FInstancedStruct&>(TInstancedStruct<T>::Make());
+	 */
+	explicit operator const FInstancedStruct&() && = delete;
 
 	/** Returns struct type. */
 	const UScriptStruct* GetScriptStruct() const
