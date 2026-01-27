@@ -3,6 +3,7 @@
 #pragma once
 
 #include <type_traits>
+#include <objc/NSObject.h>
 
 /**
  * RAII wrapper type that encapsulates manual memory management for Objective-C instances:

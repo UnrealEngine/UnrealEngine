@@ -5,7 +5,6 @@
 #if UE_WITH_STORE_KIT
 
 #include "Interfaces/OnlinePurchaseInterface.h"
-#import <Foundation/Foundation.h>
 #include "RetainedObjCInstance.h"
 
 enum class EPurchaseTransactionState : uint8;
