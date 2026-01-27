@@ -175,7 +175,7 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 				*Referencer.ToString(), *Referenced.ToString());
 		}
 
-		LLM_SCOPE_BYNAME(TEXTVIEW("PackageBuildDependencyTracker"));
+		LLM_SCOPE_BYNAME("PackageBuildDependencyTracker");
 
 		FBuildDependencyAccessData AccessData{ Referenced, AccumulatedScopeData->TargetPlatform };
 		UE::TUniqueLock RecordsScopeLock(Singleton.RecordsLock);

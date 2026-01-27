@@ -510,7 +510,7 @@ class FPackageStoreLazyDatabase final
 				{
 					FPackageId PackageId = FPackageId::FromName(Data.PackageName);
 					{
-						LLM_SCOPE(TEXT("MemoryUsageQueries"));
+						LLM_SCOPE_BYNAME("MemoryUsageQueries");
 						Database.FindOrAdd(PackageId, Data.PackageName);
 						Names.Add(Data.PackageName);
 					}
@@ -540,7 +540,7 @@ class FPackageStoreLazyDatabase final
 				{
 					FPackageId PackageId = FPackageId::FromName(PackageName);
 					{
-						LLM_SCOPE(TEXT("MemoryUsageQueries"));
+						LLM_SCOPE_BYNAME("MemoryUsageQueries");
 						Database.FindOrAdd(PackageId, PackageName);
 						Names.Add(PackageName);
 					}
@@ -676,7 +676,7 @@ class FPackageDependenciesLazyDatabase final
 
 	bool InsertPackage(const FPackageId RootPackageId)
 	{
-		LLM_SCOPE(TEXT("MemoryUsageQueries"));
+		LLM_SCOPE_BYNAME("MemoryUsageQueries");
 
 		TArray<FPackageId, TInlineAllocator<2048>> Stack;
 

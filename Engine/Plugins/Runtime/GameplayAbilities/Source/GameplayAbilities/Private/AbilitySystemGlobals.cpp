@@ -69,7 +69,7 @@ void UAbilitySystemGlobals::InitGlobalData()
 	}
 	bInitialized = true;
 
-	LLM_SCOPE(TEXT("AbilitySystem"));
+	LLM_SCOPE_BYNAME(TEXT("AbilitySystem"));
 	GetGlobalCurveTable();
 	GetGlobalAttributeMetaDataTable();
 	

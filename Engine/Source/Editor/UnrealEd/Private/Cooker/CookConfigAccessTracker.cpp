@@ -332,7 +332,7 @@ void FCookConfigAccessTracker::StaticOnConfigValueRead(UE::ConfigAccessTracking:
 	}
 #endif
 
-	LLM_SCOPE_BYNAME(TEXTVIEW("ConfigAccessTracking"));
+	LLM_SCOPE_BYNAME("ConfigAccessTracking");
 	FConfigAccessData AccessData(ConfigFile->LoadType, ConfigPlatform, FileName, SectionName, ValueName, RequestedPlatform);
 	uint32 ReferencerHash = GetTypeHash(Referencer);
 	uint32 AccessDataHash = GetTypeHash(AccessData);
