@@ -29,6 +29,14 @@ namespace UE::Audio::Insights
 		{
 			return (static_cast<uint64>(ActiveSoundPlayOrder) << 32) + static_cast<uint64>(WaveInstancePlayOrder);
 		}
+
+		bool IsPriorityValueSetToMax(const float PriorityValue)
+		{
+			// Max priority as defined in SoundWave.cpp
+			static constexpr float VolumeWeightedMaxPriority = TNumericLimits<float>::Max() / MAX_VOLUME;
+
+			return PriorityValue >= VolumeWeightedMaxPriority;
+		}
 	};
 
 	FSoundMessageBase::FSoundMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext)

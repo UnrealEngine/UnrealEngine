@@ -21,7 +21,7 @@ namespace UE::Audio::Insights
 {
 	namespace SSignalFlowGraphStyle
 	{
-		constexpr float NodeMaxWidth = 200.0f;
+		constexpr float NodeMaxWidth = 240.0f;
 
 		constexpr float NodeRoundedBrushRadius = 12.0f;
 		constexpr float SendLabelRoundedBrushRadius = 8.0f;
@@ -64,9 +64,10 @@ namespace UE::Audio::Insights
 		float GetNodeMaxHeight(const bool bShowNodeDetails)
 		{
 			constexpr float NodeMaxHeight = 50.0f;
-			constexpr float NodeDetailsRowHeight = 20.0f;
+			constexpr float NodeDetailsRowHeight = 24.0f;
+			constexpr uint32 MaxNumNodeDetails = 9; // TODO - Scale this with the number enabled in settings when UE-358203 is implemented
 
-			return bShowNodeDetails ? NodeMaxHeight + NodeDetailsRowHeight : NodeMaxHeight;
+			return bShowNodeDetails ? NodeMaxHeight + (NodeDetailsRowHeight * MaxNumNodeDetails) : NodeMaxHeight;
 		}
 
 		float GetNodeGraphSlotHeight(const EOrientation GraphOrientation, const bool bShowNodeDetails)
@@ -119,6 +120,30 @@ namespace UE::Audio::Insights
 				case ESignalFlowNodeDetailParam::Amplitude:
 					return Entry->Amplitude;
 
+				case ESignalFlowNodeDetailParam::Volume:
+					return Entry->Volume;
+
+				case ESignalFlowNodeDetailParam::Pitch:
+					return Entry->Pitch;
+
+				case ESignalFlowNodeDetailParam::LPFFreq:
+					return Entry->LPFFreq;
+
+				case ESignalFlowNodeDetailParam::HPFFreq:
+					return Entry->HPFFreq;
+
+				case ESignalFlowNodeDetailParam::Priority:
+					return Entry->Priority;
+
+				case ESignalFlowNodeDetailParam::Distance:
+					return Entry->Distance;
+
+				case ESignalFlowNodeDetailParam::Attenuation:
+					return Entry->Attenuation;
+
+				case ESignalFlowNodeDetailParam::RelativeRenderCost:
+					return Entry->RelativeRenderCost;
+
 				default:
 					break;
 			}
@@ -132,6 +157,30 @@ namespace UE::Audio::Insights
 			{
 				case ESignalFlowNodeDetailParam::Amplitude:
 					return FStyleColors::AccentGreen;
+
+				case ESignalFlowNodeDetailParam::Volume:
+					return FStyleColors::AccentYellow;
+
+				case ESignalFlowNodeDetailParam::Pitch:
+					return FStyleColors::AccentOrange;
+
+				case ESignalFlowNodeDetailParam::LPFFreq:
+					return FStyleColors::AccentBrown;
+
+				case ESignalFlowNodeDetailParam::HPFFreq:
+					return FStyleColors::AccentRed;
+
+				case ESignalFlowNodeDetailParam::Priority:
+					return FStyleColors::AccentPink;
+
+				case ESignalFlowNodeDetailParam::Distance:
+					return FStyleColors::AccentPurple;
+
+				case ESignalFlowNodeDetailParam::Attenuation:
+					return FStyleColors::AccentBlue;
+
+				case ESignalFlowNodeDetailParam::RelativeRenderCost:
+					return FStyleColors::AccentGray;
 
 				default:
 					break;
@@ -147,6 +196,30 @@ namespace UE::Audio::Insights
 				case ESignalFlowNodeDetailParam::Amplitude:
 					return LOCTEXT("SignalFlowGraph_NodeDetails_Amplitude", "Amp (peak): {0}");
 
+				case ESignalFlowNodeDetailParam::Volume:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_Volume", "Volume: {0}");
+
+				case ESignalFlowNodeDetailParam::Pitch:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_Pitch", "Pitch: {0}");
+
+				case ESignalFlowNodeDetailParam::LPFFreq:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_LPFFreq", "LPF Freq (Hz): {0}");
+
+				case ESignalFlowNodeDetailParam::HPFFreq:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_HPFFreq", "HPF Freq (Hz): {0}");
+
+				case ESignalFlowNodeDetailParam::Priority:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_Priority", "Priority: {0}");
+
+				case ESignalFlowNodeDetailParam::Distance:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_Distance", "Distance: {0}");
+
+				case ESignalFlowNodeDetailParam::Attenuation:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_Attenuation", "Distance/Occlusion: {0}");
+
+				case ESignalFlowNodeDetailParam::RelativeRenderCost:
+					return LOCTEXT("SignalFlowGraph_NodeDetails_RekativeRenderCost", "Rel. Render Cost: {0}");
+
 				default:
 					break;
 			}
@@ -160,6 +233,30 @@ namespace UE::Audio::Insights
 			{
 				case ESignalFlowNodeDetailParam::Amplitude:
 					return FSlateStyle::Get().GetLinearVolumeFloatFormat();
+
+				case ESignalFlowNodeDetailParam::Volume:
+					return FSlateStyle::Get().GetLinearVolumeFloatFormat();
+
+				case ESignalFlowNodeDetailParam::Pitch:
+					return FSlateStyle::Get().GetPitchFloatFormat();
+
+				case ESignalFlowNodeDetailParam::LPFFreq:
+					return FSlateStyle::Get().GetFreqFloatFormat();
+
+				case ESignalFlowNodeDetailParam::HPFFreq:
+					return FSlateStyle::Get().GetFreqFloatFormat();
+
+				case ESignalFlowNodeDetailParam::Priority:
+					return FSlateStyle::Get().GetLinearVolumeFloatFormat();
+
+				case ESignalFlowNodeDetailParam::Distance:
+					return FSlateStyle::Get().GetDefaultFloatFormat();
+
+				case ESignalFlowNodeDetailParam::Attenuation:
+					return FSlateStyle::Get().GetLinearVolumeFloatFormat();
+
+				case ESignalFlowNodeDetailParam::RelativeRenderCost:
+					return FSlateStyle::Get().GetRelativeRenderCostFormat();
 
 				default:
 					break;
@@ -189,7 +286,6 @@ namespace UE::Audio::Insights
 		}
 
 		NodeEntryKey = Entry->GetSignalFlowEntryKey();
-		const FSlateColor NodeAccentColor = GetNodeAccentColor(NodeEntryKey.EntryType);
 
 		ChildSlot
 		[
@@ -213,7 +309,7 @@ namespace UE::Audio::Insights
 					.BorderImage(&GetNodeRoundedBoxBrush())
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Fill)
-					.BorderBackgroundColor(NodeAccentColor)
+					.BorderBackgroundColor(GetNodeAccentColor(NodeEntryKey.EntryType))
 					.Padding(NodeBorderThickness)
 					.Content()
 					[
@@ -233,26 +329,7 @@ namespace UE::Audio::Insights
 							+ SVerticalBox::Slot()
 							.AutoHeight()
 							[
-								SNew(SHorizontalBox)
-
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-								[
-									SNew(SImage)
-									.Image(FSlateStyle::Get().CreateIcon(InArgs._Entry->IconName).GetIcon())
-									.ColorAndOpacity(NodeAccentColor)
-								]
-
-								+ SHorizontalBox::Slot()
-								.FillWidth(1.0f)
-								[
-									SNew(STextBlock)
-									.Text(InArgs._DisplayName)
-									.Justification(ETextJustify::Left)
-									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-									.Clipping(EWidgetClipping::ClipToBounds)
-								]
+								CreateNodeName(InArgs)
 							]
 
 							+ SVerticalBox::Slot()
@@ -354,6 +431,32 @@ namespace UE::Audio::Insights
 		return CachedPositionInGraph;
 	}
 
+	TSharedRef<SHorizontalBox> SSignalFlowGraphNode::CreateNodeName(const SSignalFlowGraphNode::FArguments& InArgs) const
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		return SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SImage)
+				.Image(FSlateStyle::Get().CreateIcon(InArgs._Entry->IconName).GetIcon())
+				.ColorAndOpacity(GetNodeAccentColor(NodeEntryKey.EntryType))
+			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			[
+				SNew(STextBlock)
+				.Text(InArgs._DisplayName)
+				.Justification(ETextJustify::Left)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.Clipping(EWidgetClipping::ClipToBounds)
+			];
+	}
+
 	TSharedRef<SVerticalBox> SSignalFlowGraphNode::CreateNodeDetails() const
 	{
 		return SNew(SVerticalBox)
@@ -364,6 +467,62 @@ namespace UE::Audio::Insights
 				.AutoHeight()
 				[
 					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::Amplitude)
+				]
+			
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::Volume)
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::Pitch)
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::LPFFreq)
+				]
+			
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::HPFFreq)
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::Priority)
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::Distance)
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::Attenuation)
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					CreateNodeDetailsRow(ESignalFlowNodeDetailParam::RelativeRenderCost)
 				];
 	}
 
@@ -396,6 +555,11 @@ namespace UE::Audio::Insights
 						if (!ParamValueOpt.IsSet())
 						{
 							return FText::GetEmpty();
+						}
+
+						if (ParamType == ESignalFlowNodeDetailParam::Priority && SoundMessageUtils::IsPriorityValueSetToMax(ParamValueOpt.GetValue()))
+						{
+							return FText::Format(GetNodeDetailDisplayName(ParamType), LOCTEXT("SignalFlowGraph_NodeDetails_Max", "MAX"));
 						}
 
 						return FText::Format(GetNodeDetailDisplayName(ParamType), FText::AsNumber(ParamValueOpt.GetValue(), GetNodeDetailNumberFormat(ParamType)));

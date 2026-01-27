@@ -61,6 +61,7 @@ namespace UE::Audio::Insights
 	namespace SoundMessageUtils
 	{
 		uint64 GeneratePlayOrderUniqueID(const uint32 ActiveSoundPlayOrder, const uint32 WaveInstancePlayOrder);
+		bool IsPriorityValueSetToMax(const float PriorityValue);
 	};
 
 	// Trace messages

@@ -1930,10 +1930,7 @@ namespace UE::Audio::Insights
 
 						const float PriorityValue = SoundDashboardEntry.PriorityDataPoint;
 
-						// Max priority as defined in SoundWave.cpp
-						static constexpr float VolumeWeightedMaxPriority = TNumericLimits<float>::Max() / MAX_VOLUME;
-
-						return PriorityValue >= VolumeWeightedMaxPriority 
+						return SoundMessageUtils::IsPriorityValueSetToMax(PriorityValue)
 							? LOCTEXT("AudioDashboard_Sounds_Max", "MAX") 
 							: FText::AsNumber(PriorityValue, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}

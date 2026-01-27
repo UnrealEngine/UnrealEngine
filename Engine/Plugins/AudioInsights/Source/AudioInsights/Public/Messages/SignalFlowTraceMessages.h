@@ -101,6 +101,17 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FSubmixToSubmixSendMessage> SubmixToSubmixSendMessages;
 
 		TAnalyzerMessageQueue<FSoundEnvelopeMessage> SoundEnvelopeMessages;
+		TAnalyzerMessageQueue<FSoundVolumeMessage> SoundVolumeMessages;
+		TAnalyzerMessageQueue<FSoundPitchMessage> SoundPitchMessages;
+		TAnalyzerMessageQueue<FSoundLPFFreqMessage> SoundLPFFreqMessages;
+		TAnalyzerMessageQueue<FSoundHPFFreqMessage> SoundHPFFreqMessages;
+		TAnalyzerMessageQueue<FSoundPriorityMessage> SoundPriorityMessages;
+		TAnalyzerMessageQueue<FSoundDistanceMessage> SoundDistanceMessages;
+		TAnalyzerMessageQueue<FSoundDistanceAttenuationMessage> SoundAttenuationMessages;
+		TAnalyzerMessageQueue<FSoundRelativeRenderCostMessage> SoundRelativeRenderCostMessages;
+
+		TAnalyzerMessageQueue<FAudioBusEnvelopeValuesMessage> AudioBusEnvelopeMessages;
+		TAnalyzerMessageQueue<FSubmixEnvelopeValuesMessage> SubmixEnvelopeMessages;
 
 		friend class FSignalFlowTraceProvider;
 	};
@@ -139,5 +150,13 @@ namespace UE::Audio::Insights
 		TSortedMap<FSignalFlowEntryKey, FSignalFlowOutputData> Outputs;
 
 		TOptional<float> Amplitude;
+		TOptional<float> Volume;
+		TOptional<float> Pitch;
+		TOptional<float> LPFFreq;
+		TOptional<float> HPFFreq;
+		TOptional<float> Priority;
+		TOptional<float> Distance;
+		TOptional<float> Attenuation;
+		TOptional<float> RelativeRenderCost;
 	};
 } // namespace UE::Audio::Insights

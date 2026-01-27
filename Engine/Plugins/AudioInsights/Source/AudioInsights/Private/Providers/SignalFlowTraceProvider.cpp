@@ -89,6 +89,16 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_SubmixToSubmixSend, "Audio", "SubmixToSubmixSend");
 
 				Builder.RouteEvent(RouteId_SoundSourceEnvelope, "Audio", "SoundSourceEnvelope");
+				Builder.RouteEvent(RouteId_SoundSourceVolume, "Audio", "SoundVolume");
+				Builder.RouteEvent(RouteId_SoundSourcePitch, "Audio", "SoundPitch");
+				Builder.RouteEvent(RouteId_SoundSourceFilters, "Audio", "SoundSourceFilters");
+				Builder.RouteEvent(RouteId_SoundSourcePriority, "Audio", "SoundPriority");
+				Builder.RouteEvent(RouteId_SoundSourceDistance, "Audio", "SoundDistance");
+				Builder.RouteEvent(RouteId_SoundSourceAttenuation, "Audio", "SoundDistanceAttenuation");
+				Builder.RouteEvent(RouteId_SoundSourceRelativeRenderCost, "Audio", "SoundRelativeRenderCost");
+
+				Builder.RouteEvent(RouteId_AudioBusEnvelope, "Audio", "AudioBusEnvelopeValues");
+				Builder.RouteEvent(RouteId_SubmixEnvelope, "Audio", "SubmixEnvelopeValues");
 			}
 
 			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
@@ -153,6 +163,61 @@ namespace UE::Audio::Insights
 					case RouteId_SoundSourceEnvelope:
 					{
 						AddMessageToQueue<FSoundEnvelopeMessage>(Context, Messages.SoundEnvelopeMessages);
+						break;
+					}
+
+					case RouteId_SoundSourceVolume:
+					{
+						AddMessageToQueue<FSoundVolumeMessage>(Context, Messages.SoundVolumeMessages);
+						break;
+					}
+
+					case RouteId_SoundSourcePitch:
+					{
+						AddMessageToQueue<FSoundPitchMessage>(Context, Messages.SoundPitchMessages);
+						break;
+					}
+
+					case RouteId_SoundSourceFilters:
+					{
+						AddMessageToQueue<FSoundLPFFreqMessage>(Context, Messages.SoundLPFFreqMessages);
+						AddMessageToQueue<FSoundHPFFreqMessage>(Context, Messages.SoundHPFFreqMessages);
+						break;
+					}
+
+					case RouteId_SoundSourcePriority:
+					{
+						AddMessageToQueue<FSoundPriorityMessage>(Context, Messages.SoundPriorityMessages);
+						break;
+					}
+
+					case RouteId_SoundSourceDistance:
+					{
+						AddMessageToQueue<FSoundDistanceMessage>(Context, Messages.SoundDistanceMessages);
+						break;
+					}
+
+					case RouteId_SoundSourceAttenuation:
+					{
+						AddMessageToQueue<FSoundDistanceAttenuationMessage>(Context, Messages.SoundAttenuationMessages);
+						break;
+					}
+
+					case RouteId_SoundSourceRelativeRenderCost:
+					{
+						AddMessageToQueue<FSoundRelativeRenderCostMessage>(Context, Messages.SoundRelativeRenderCostMessages);
+						break;
+					}
+
+					case RouteId_AudioBusEnvelope:
+					{
+						AddMessageToQueue<FAudioBusEnvelopeValuesMessage>(Context, Messages.AudioBusEnvelopeMessages);
+						break;
+					}
+
+					case RouteId_SubmixEnvelope:
+					{
+						AddMessageToQueue<FSubmixEnvelopeValuesMessage>(Context, Messages.SubmixEnvelopeMessages);
 						break;
 					}
 
@@ -222,7 +287,16 @@ namespace UE::Audio::Insights
 				RouteId_SoundToSubmixSend,
 				RouteId_SubmixToSubmixSend,
 
-				RouteId_SoundSourceEnvelope
+				RouteId_SoundSourceEnvelope,
+				RouteId_SoundSourceVolume,
+				RouteId_SoundSourcePitch,
+				RouteId_SoundSourceFilters,
+				RouteId_SoundSourcePriority,
+				RouteId_SoundSourceDistance,
+				RouteId_SoundSourceAttenuation,
+				RouteId_SoundSourceRelativeRenderCost,
+				RouteId_AudioBusEnvelope,
+				RouteId_SubmixEnvelope
 			};
 
 			TraceServices::IAnalysisSession& Session;
@@ -440,6 +514,90 @@ namespace UE::Audio::Insights
 			{
 				(*OutEntry)->Amplitude = Msg.Envelope;
 			}
+		});
+
+		ProcessMessageQueue<FSoundVolumeMessage>(TraceMessages.SoundVolumeMessages, GetSoundwaveEntryFromParamMessage,
+		[this](const FSoundVolumeMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			if (OutEntry && OutEntry->IsValid())
+			{
+				(*OutEntry)->Volume = Msg.Volume;
+			}
+		});
+
+		ProcessMessageQueue<FSoundPitchMessage>(TraceMessages.SoundPitchMessages, GetSoundwaveEntryFromParamMessage,
+		[this](const FSoundPitchMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			if (OutEntry && OutEntry->IsValid())
+			{
+				(*OutEntry)->Pitch = Msg.Pitch;
+			}
+		});
+
+		ProcessMessageQueue<FSoundLPFFreqMessage>(TraceMessages.SoundLPFFreqMessages, GetSoundwaveEntryFromParamMessage,
+		[this](const FSoundLPFFreqMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			if (OutEntry && OutEntry->IsValid())
+			{
+				(*OutEntry)->LPFFreq = Msg.LPFFrequency;
+			}
+		});
+
+		ProcessMessageQueue<FSoundHPFFreqMessage>(TraceMessages.SoundHPFFreqMessages, GetSoundwaveEntryFromParamMessage,
+		[this](const FSoundHPFFreqMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			if (OutEntry && OutEntry->IsValid())
+			{
+				(*OutEntry)->HPFFreq = Msg.HPFFrequency;
+			}
+		});
+
+		ProcessMessageQueue<FSoundPriorityMessage>(TraceMessages.SoundPriorityMessages, GetSoundwaveEntryFromParamMessage,
+		[this](const FSoundPriorityMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			if (OutEntry && OutEntry->IsValid())
+			{
+				(*OutEntry)->Priority = Msg.Priority;
+			}
+		});
+
+		ProcessMessageQueue<FSoundDistanceMessage>(TraceMessages.SoundDistanceMessages, GetSoundwaveEntryFromParamMessage,
+		[this](const FSoundDistanceMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			if (OutEntry && OutEntry->IsValid())
+			{
+				(*OutEntry)->Distance = Msg.Distance;
+			}
+		});
+
+		ProcessMessageQueue<FSoundDistanceAttenuationMessage>(TraceMessages.SoundAttenuationMessages, GetSoundwaveEntryFromParamMessage,
+		[this](const FSoundDistanceAttenuationMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			if (OutEntry && OutEntry->IsValid())
+			{
+				(*OutEntry)->Attenuation = Msg.DistanceAttenuation;
+			}
+		});
+
+		ProcessMessageQueue<FSoundRelativeRenderCostMessage>(TraceMessages.SoundRelativeRenderCostMessages, GetSoundwaveEntryFromParamMessage,
+		[this](const FSoundRelativeRenderCostMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			if (OutEntry && OutEntry->IsValid())
+			{
+				(*OutEntry)->RelativeRenderCost = Msg.RelativeRenderCost;
+			}
+		});
+
+		ProcessMessageQueue<FAudioBusEnvelopeValuesMessage>(TraceMessages.AudioBusEnvelopeMessages, GetBusEntry,
+		[this](const FAudioBusEnvelopeValuesMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			ProcessMultiChannelEnvelopeMessage(OutEntry, Msg.EnvelopeValues);
+		});
+
+		ProcessMessageQueue<FSubmixEnvelopeValuesMessage>(TraceMessages.SubmixEnvelopeMessages, GetSubmixEntry,
+		[this](const FSubmixEnvelopeValuesMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			ProcessMultiChannelEnvelopeMessage(OutEntry, Msg.EnvelopeValues);
 		});
 
 		if (bForceGraphRefresh)
@@ -702,6 +860,70 @@ namespace UE::Audio::Insights
 				{
 					(*Entry)->Amplitude = EnvelopeMessage->Envelope;
 				}
+
+				const FSoundVolumeMessage* VolumeMessage = CacheManager.FindClosestMessageByPredicate<FSoundVolumeMessage>(SoundMessageNames::VolumeParam, TimeMarker, MatchingParamPredicate);
+				if (VolumeMessage)
+				{
+					(*Entry)->Volume = VolumeMessage->Volume;
+				}
+
+				const FSoundPitchMessage* PitchMessage = CacheManager.FindClosestMessageByPredicate<FSoundPitchMessage>(SoundMessageNames::PitchParam, TimeMarker, MatchingParamPredicate);
+				if (PitchMessage)
+				{
+					(*Entry)->Pitch = PitchMessage->Pitch;
+				}
+
+				const FSoundLPFFreqMessage* LPFMessage = CacheManager.FindClosestMessageByPredicate<FSoundLPFFreqMessage>(SoundMessageNames::LPFFreqParam, TimeMarker, MatchingParamPredicate);
+				if (LPFMessage)
+				{
+					(*Entry)->LPFFreq = LPFMessage->LPFFrequency;
+				}
+
+				const FSoundHPFFreqMessage* HPFMessage = CacheManager.FindClosestMessageByPredicate<FSoundHPFFreqMessage>(SoundMessageNames::HPFFreqParam, TimeMarker, MatchingParamPredicate);
+				if (HPFMessage)
+				{
+					(*Entry)->HPFFreq = HPFMessage->HPFFrequency;
+				}
+
+				const FSoundPriorityMessage* PriorityMessage = CacheManager.FindClosestMessageByPredicate<FSoundPriorityMessage>(SoundMessageNames::PriorityParam, TimeMarker, MatchingParamPredicate);
+				if (PriorityMessage)
+				{
+					(*Entry)->Priority = PriorityMessage->Priority;
+				}
+
+				const FSoundDistanceMessage* DistanceMessage = CacheManager.FindClosestMessageByPredicate<FSoundDistanceMessage>(SoundMessageNames::DistanceParam, TimeMarker, MatchingParamPredicate);
+				if (DistanceMessage)
+				{
+					(*Entry)->Distance = DistanceMessage->Distance;
+				}
+
+				const FSoundDistanceAttenuationMessage* AttenuationMessage = CacheManager.FindClosestMessageByPredicate<FSoundDistanceAttenuationMessage>(SoundMessageNames::DistanceAttenuationParam, TimeMarker, MatchingParamPredicate);
+				if (AttenuationMessage)
+				{
+					(*Entry)->Attenuation = AttenuationMessage->DistanceAttenuation;
+				}
+
+				const FSoundRelativeRenderCostMessage* RelativeRenderCostMessage = CacheManager.FindClosestMessageByPredicate<FSoundRelativeRenderCostMessage>(SoundMessageNames::RelativeRenderCostParam, TimeMarker, MatchingParamPredicate);
+				if (RelativeRenderCostMessage)
+				{
+					(*Entry)->RelativeRenderCost = RelativeRenderCostMessage->RelativeRenderCost;
+				}
+			}
+			else if (EntryKey.EntryType == ESignalFlowEntryType::AudioBus)
+			{
+				const FAudioBusEnvelopeValuesMessage* AudioBusEnvelopeMessage = CacheManager.FindClosestMessage<FAudioBusEnvelopeValuesMessage>(AudioBusMessageNames::EnvelopeValues, TimeMarker, EntryKey.EntryID);
+				if (AudioBusEnvelopeMessage)
+				{
+					ProcessMultiChannelEnvelopeMessage(Entry, AudioBusEnvelopeMessage->EnvelopeValues);
+				}
+			}
+			else if (EntryKey.EntryType == ESignalFlowEntryType::Submix)
+			{
+				const FSubmixEnvelopeValuesMessage* SubmixEnvelopeMessage = CacheManager.FindClosestMessage<FSubmixEnvelopeValuesMessage>(SubmixMessageNames::EnvelopeValues, TimeMarker, EntryKey.EntryID);
+				if (SubmixEnvelopeMessage)
+				{
+					ProcessMultiChannelEnvelopeMessage(Entry, SubmixEnvelopeMessage->EnvelopeValues);
+				}
 			}
 		});
 	}
@@ -873,6 +1095,25 @@ namespace UE::Audio::Insights
 			}
 
 			LinkInput(**OutEntry, OutputEntryKey, (*OutEntry)->DeviceId);
+		}
+	}
+
+	void FSignalFlowTraceProvider::ProcessMultiChannelEnvelopeMessage(TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, const TArray<float>& EnvelopeValues)
+	{
+		if (OutEntry == nullptr || !OutEntry->IsValid() || EnvelopeValues.IsEmpty())
+		{
+			return;
+		}
+
+		float MaxPeakAmp = TNumericLimits<float>::Lowest();
+		for (const float AmpValue : EnvelopeValues)
+		{
+			MaxPeakAmp = FMath::Max(MaxPeakAmp, AmpValue);
+		}
+
+		if (MaxPeakAmp > TNumericLimits<float>::Lowest())
+		{
+			(*OutEntry)->Amplitude = MaxPeakAmp;
 		}
 	}
 

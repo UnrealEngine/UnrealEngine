@@ -26,6 +26,14 @@ namespace UE::Audio::Insights
 	enum class ESignalFlowNodeDetailParam : uint8
 	{
 		Amplitude = 0u,
+		Volume,
+		Pitch,
+		LPFFreq,
+		HPFFreq,
+		Priority,
+		Distance,
+		Attenuation,
+		RelativeRenderCost
 	};
 
 	struct FSignalFlowEntryKey
