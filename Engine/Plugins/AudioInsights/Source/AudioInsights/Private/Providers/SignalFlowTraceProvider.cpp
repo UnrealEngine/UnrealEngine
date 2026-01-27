@@ -4,6 +4,8 @@
 #include "Async/ParallelFor.h"
 #include "AudioInsightsModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
