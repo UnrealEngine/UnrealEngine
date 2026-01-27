@@ -25,6 +25,8 @@ public class EOSShared : ModuleRules
 		
 		Type = ModuleType.CPlusPlus;
 
+		bRequiresPlatformSDK = true;
+
 		PublicDefinitions.Add("UE_WITH_EOS_SDK_APIVERSION_WARNINGS=" + (EnableApiVersionWarnings ? "1" : "0"));
 
 		PublicDependencyModuleNames.AddRange(

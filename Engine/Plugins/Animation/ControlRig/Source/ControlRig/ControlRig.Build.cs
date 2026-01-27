@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
         {
 			NumIncludedBytesPerUnityCPPOverride = 688128; // best unity size found from using UBT ProfileUnitySizes mode
 
+			bRequiresPlatformSDK = true;
+
             PrivateDependencyModuleNames.AddRange(
                 new string[]
                 {

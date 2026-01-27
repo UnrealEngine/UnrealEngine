@@ -11,6 +11,7 @@ public class WebAuth : ModuleRules
 		
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		bRequiresPlatformSDK = true;
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

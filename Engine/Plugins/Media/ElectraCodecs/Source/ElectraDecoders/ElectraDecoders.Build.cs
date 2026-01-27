@@ -25,6 +25,8 @@ namespace UnrealBuildTool.Rules
 			//
 			bLegalToDistributeObjectCode = true;
 
+			bRequiresPlatformSDK = true;
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",

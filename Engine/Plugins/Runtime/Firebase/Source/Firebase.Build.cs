@@ -8,6 +8,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public Firebase(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
 			PrivateDependencyModuleNames.AddRange(new string[] {
                     "Core",
                     "CoreUObject",
