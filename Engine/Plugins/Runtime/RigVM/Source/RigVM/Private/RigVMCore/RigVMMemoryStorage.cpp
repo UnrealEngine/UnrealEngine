@@ -196,6 +196,11 @@ void URigVMMemoryStorageGeneratorClass::PostLoad()
 	// rebuild property list and property path list
 	RefreshLinkedProperties();
 	RefreshPropertyPaths();
+
+	// Mark the class as deprecated so it doesn't show up in asset searches
+	// and UI elements. This also avoids the call into
+	// GetStructPathName / GetClassPathName during asset registry searches.
+	ClassFlags |= CLASS_Deprecated;
 }
 
 const FString& URigVMMemoryStorageGeneratorClass::GetClassName(ERigVMMemoryType InMemoryType)
