@@ -2245,6 +2245,9 @@ protected:
 	FOnConsiderListUpdate OnProcessConsiderListOverride;
 #endif
 
+	/** Version of RemoveNetworkActor where the actor pointer must be assumed to be inaccessible. */
+	ENGINE_API virtual void RemoveInvalidNetworkActor(const AActor* BadActor);
+
 	/** Used to handle any NetDriver specific cleanup once a level has been removed from the world. */
 	ENGINE_API virtual void OnLevelRemovedFromWorld(class ULevel* Level, class UWorld* World);
 

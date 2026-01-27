@@ -1968,7 +1968,12 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 			const float RecordHzWhenNotRelevant = CVarDemoRecordHzWhenNotRelevant.GetValueOnAnyThread();
 			const float UpdateDelayWhenNotRelevant = RecordHzWhenNotRelevant > 0.0f ? 1.0f / RecordHzWhenNotRelevant : 0.5f;
 
-			TArray<AActor*, TInlineAllocator<128>> ActorsToRemove;
+			struct FActorRemoveInfo
+			{
+				AActor* Actor = nullptr;
+				bool bIsValidActor = false;
+			};
+			TArray<FActorRemoveInfo, TInlineAllocator<128>> ActorsToRemove;
 
 			FDemoActorPriority DemoActorPriority;
 			FActorPriority& ActorPriority = DemoActorPriority.ActorPriority;
@@ -1991,7 +1996,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 
 					if (!ActorInfo->WeakActor.IsValid())
 					{
-						ActorsToRemove.Add(Actor);
+						ActorsToRemove.Add({.Actor = Actor, .bIsValidActor = false});
 						continue;
 					}
 
@@ -1999,19 +2004,19 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 					// we still need to replicate it one more time so that the recorded replay knows it's been torn-off as well.
 					if (Actor->GetRemoteRole() == ROLE_None && !Actor->GetTearOff())
 					{
-						ActorsToRemove.Add(Actor);
+						ActorsToRemove.Add({.Actor = Actor, .bIsValidActor = true});
 						continue;
 					}
 
 					if (IsDormInitialStartupActor(Actor))
 					{
-						ActorsToRemove.Add(Actor);
+						ActorsToRemove.Add({.Actor = Actor, .bIsValidActor = true});
 						continue;
 					}
 
 					if (!Actor->bRelevantForNetworkReplays)
 					{
-						ActorsToRemove.Add(Actor);
+						ActorsToRemove.Add({.Actor = Actor, .bIsValidActor = true});
 						continue;
 					}
 
@@ -2098,9 +2103,16 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 				SCOPED_NAMED_EVENT(UDemoNetDriver_PrioritizeRemoveActors, FColor::Green);
 
 				// Always remove necessary actors, don't time slice this.
-				for (AActor* Actor : ActorsToRemove)
+				for (FActorRemoveInfo& RemoveInfo : ActorsToRemove)
 				{
-					RemoveNetworkActor(Actor);
+					if (RemoveInfo.bIsValidActor)
+					{
+						RemoveNetworkActor(RemoveInfo.Actor);
+					}
+					else
+					{
+						RemoveInvalidNetworkActor(RemoveInfo.Actor);
+					}
 				}
 			}
 		}
@@ -2116,7 +2128,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 			}
 			else
 			{
-				UE_LOG(LogDemo, Verbose, TEXT("Consider time exhaused without processing destruction infos"));
+				UE_LOG(LogDemo, Verbose, TEXT("Consider time exhausted without processing destruction infos"));
 			}
 		}
 		else

@@ -4589,6 +4589,26 @@ void UNetDriver::RemoveNetworkActor(AActor* Actor)
 	GetNetworkObjectList().Remove(Actor);
 }
 
+void UNetDriver::RemoveInvalidNetworkActor(const AActor* BadActor)
+{
+	LLM_SCOPE_BYTAG(NetDriver);
+
+	if (ReplicationDriver)
+	{
+		ensureMsgf(false, TEXT("Not calling UReplicationDriver::RemoveNetworkActor with bad actor pointer: %p"), BadActor);
+	}
+
+	// In case a network actor is removed while the ConsiderList is in use, remove the stale entries.
+	// This can happen when bReplicateTransactionally is true and ServerReplicateActors_ForConnection aborts.
+	CurrentConsiderList.RemoveAllSwap([BadActor](const FNetworkObjectInfo* Info)
+		{
+			return Info->Actor == BadActor;
+		},
+		EAllowShrinking::No);
+
+	GetNetworkObjectList().RemoveInvalid(BadActor);
+}
+
 void UNetDriver::DeleteSubObjectOnClients(AActor* Actor, UObject* SubObject)
 {
 	if (ReplicationSystem)

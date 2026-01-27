@@ -122,7 +122,7 @@ TSharedPtr<FNetworkObjectInfo>* FNetworkObjectList::FindOrAdd(AActor* const Acto
 	return NetworkObjectInfo;
 }
 
-void FNetworkObjectList::Remove(AActor* const Actor)
+void FNetworkObjectList::Remove(const AActor* const Actor)
 {
 	if (Actor == nullptr)
 	{
@@ -195,6 +195,91 @@ void FNetworkObjectList::Remove(AActor* const Actor)
 			if (FullyDormant->Num() == 0)
 			{
 				FullyDormantObjectsByLevel.Remove(PackageName);
+			}
+		}
+	}
+
+	check((ActiveNetworkObjects.Num() + ObjectsDormantOnAllConnections.Num()) == AllNetworkObjects.Num());
+}
+
+void FNetworkObjectList::RemoveInvalid(const AActor* const BadActor)
+{
+	if (BadActor == nullptr)
+	{
+		return;
+	}
+
+	TSharedPtr<FNetworkObjectInfo>* NetworkObjectInfoPtr = AllNetworkObjects.Find(BadActor);
+
+	if (NetworkObjectInfoPtr == nullptr)
+	{
+		// Sanity check that we're not on the other lists either
+		check(!ActiveNetworkObjects.Contains(BadActor));
+		check(!ObjectsDormantOnAllConnections.Contains(BadActor));
+		check((ActiveNetworkObjects.Num() + ObjectsDormantOnAllConnections.Num()) == AllNetworkObjects.Num());
+		return;
+	}
+
+	FNetworkObjectInfo* NetworkObjectInfo = NetworkObjectInfoPtr->Get();
+
+	// Lower the dormant object count for each connection this object is dormant on
+	for (auto ConnectionIt = NetworkObjectInfo->DormantConnections.CreateIterator(); ConnectionIt; ++ConnectionIt)
+	{
+		UNetConnection* Connection = (*ConnectionIt).Get();
+
+		if (Connection == nullptr || Connection->GetConnectionState() == USOCK_Closed)
+		{
+			if (UE::Net::Private::bTrackDormantObjectsByLevel)
+			{
+				DormantObjectsPerConnection.Remove(Connection);
+			}
+
+			ConnectionIt.RemoveCurrent();
+			continue;
+		}
+
+		int32& NumDormantObjectsPerConnectionRef = NumDormantObjectsPerConnection.FindOrAdd(Connection);
+		check(NumDormantObjectsPerConnectionRef > 0);
+		NumDormantObjectsPerConnectionRef--;
+
+		// Remove the actor from all connection specific dormancy object sets
+		if (UE::Net::Private::bTrackDormantObjectsByLevel)
+		{
+			if (TMap<FName, FNetworkObjectSet>* DormantObjectsByLevel = DormantObjectsPerConnection.Find(Connection))
+			{
+				for (TMap<FName, FNetworkObjectSet>::TIterator It = DormantObjectsByLevel->CreateIterator(); It; ++It)
+				{
+					FNetworkObjectSet& ObjectSet = It.Value();
+					// If we found the correct object set to remove the actor from we're done
+					if (ObjectSet.Remove(BadActor) > 0)
+					{
+						// There's no point in keeping empty sets around
+						if (ObjectSet.IsEmpty())
+						{
+							It.RemoveCurrent();
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	// Remove this object from all lists
+	AllNetworkObjects.Remove(BadActor);
+	ActiveNetworkObjects.Remove(BadActor);
+	ObjectsDormantOnAllConnections.Remove(BadActor);
+
+	// Remove the actor from the fully dormant object sets
+	if (UE::Net::Private::bTrackDormantObjectsByLevel)
+	{
+		for (TMap<FName, FNetworkObjectSet>::TIterator It = FullyDormantObjectsByLevel.CreateIterator(); It; ++It)
+		{
+			FNetworkObjectSet& ObjectSet = It.Value();
+			ObjectSet.Remove(BadActor);
+			if (ObjectSet.IsEmpty())
+			{
+				It.RemoveCurrent();
 			}
 		}
 	}
