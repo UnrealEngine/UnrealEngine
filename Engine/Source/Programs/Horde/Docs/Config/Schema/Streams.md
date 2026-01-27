@@ -29,6 +29,7 @@ Name | Description
 `agentTypes` | `string` `->` [AgentConfig](#agentconfig)<br>Map of agent name to type
 `workspaceTypes` | `string` `->` [WorkspaceConfig](#workspaceconfig)<br>Map of workspace name to type
 `templates` | [TemplateRefConfig](#templaterefconfig)`[]`<br>List of templates to create
+`aliases` | [StreamAliasConfig](#streamaliasconfig)`[]`<br>Stream aliases configured for this stream. Each alias provides a named subset of the stream's templates.
 `acl` | [AclConfig](#aclconfig)<br>Custom permissions for this object
 `pausedUntil` | `string`<br>Pause stream builds until specified date
 `pauseComment` | `string`<br>Reason for pausing builds of the stream
@@ -449,6 +450,15 @@ Name | Description
 `default` | `boolean`<br>Whether this argument is enabled by default
 `scheduleOverride` | `boolean`<br>Override for this parameter in scheduled builds
 `toolTip` | `string`<br>Tool tip text to display
+
+## StreamAliasConfig
+
+Configuration for a stream alias, which represents a named subset of templates
+
+Name | Description
+---- | -----------
+`name` | `string`<br>The unique name/identifier for this alias
+`templates` | `string[]`<br>The subset of template IDs available through this alias. These must be a subset of the enclosing IStream's Templates.
 
 ## ReplicatorConfig
 
