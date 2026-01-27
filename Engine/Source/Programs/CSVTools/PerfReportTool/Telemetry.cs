@@ -167,8 +167,10 @@ namespace PerfReportTool
 		/// Posts a rowData data's SummaryTableMetric to the Horde event stream, asynchronously.
 		/// </summary>
 		/// <param name="rowData">The rowData data to post.</param>
+		/// <param name="sessionLabel">Optional session label used to correlate telemetry events.</param>
+		/// <param name="dataSource">Optional data source used to group telemetry events.</param>
 		/// <returns>True if telemetry was emitted successfully, false otherwise.</returns>
-		internal async static Task<bool> PostSummaryTableMetricEventAsync(SummaryTableRowData rowData, string sessionLabel = null)
+		internal async static Task<bool> PostSummaryTableMetricEventAsync(SummaryTableRowData rowData, string sessionLabel = null, string dataSource = null)
 		{
 			if (HordeClient == null)
 			{
@@ -180,7 +182,7 @@ namespace PerfReportTool
 
 			try
 			{
-				telemetryPayload = CreatePayload(rowData);
+				telemetryPayload = CreatePayload(rowData, sessionLabel, dataSource);
 			}
 			catch (InvalidOperationException ex)
 			{
@@ -188,7 +190,7 @@ namespace PerfReportTool
 				return false;
 			}
 
-			return await EmitPayloadsAsync([telemetryPayload], sessionLabel);
+			return await EmitPayloadsAsync([telemetryPayload]);
 		}
 
 		/// <summary>
@@ -196,8 +198,9 @@ namespace PerfReportTool
 		/// </summary>
 		/// <param name="rowData">The rowData data to post.</param>
 		/// <param name="sessionLabel">Optional session label used to correlate telemetry events.</param>
+		/// <param name="dataSource">Optional data source used to group telemetry events.</param>
 		/// <returns>A readonly list containing the queued tasks.</returns>
-		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(SummaryTableRowData rowData, string sessionLabel = null)
+		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(SummaryTableRowData rowData, string sessionLabel = null, string dataSource = null)
 		{
 			if (HordeClient == null)
 			{
@@ -207,7 +210,7 @@ namespace PerfReportTool
 
 			lock (_lock)
 			{
-				_queuedRequests.Add(PostSummaryTableMetricEventAsync(rowData, sessionLabel));
+				_queuedRequests.Add(PostSummaryTableMetricEventAsync(rowData, sessionLabel, dataSource));
 			}
 
 			return _queuedRequests;
@@ -218,8 +221,9 @@ namespace PerfReportTool
 		/// </summary>
 		/// <param name="rowData">The rowData data to post.</param>
 		/// <param name="sessionLabel">Optional session label used to correlate telemetry events.</param>
+		/// <param name="dataSource">Optional data source used to group telemetry events.</param>
 		/// <returns>True if telemetry was emitted successfully, false otherwise.</returns>
-		internal static bool PostSummaryTableMetricEvent(SummaryTableRowData rowData, string sessionLabel = null)
+		internal static bool PostSummaryTableMetricEvent(SummaryTableRowData rowData, string sessionLabel = null, string dataSource = null)
 		{
 			if (HordeClient == null)
 			{
@@ -231,7 +235,7 @@ namespace PerfReportTool
 
 			try
 			{
-				telemetryPayload = CreatePayload(rowData);
+				telemetryPayload = CreatePayload(rowData, sessionLabel, dataSource);
 			}
 			catch (InvalidOperationException ex)
 			{
@@ -239,10 +243,10 @@ namespace PerfReportTool
 				return false;
 			}
 
-			return EmitPayloadsAsync([telemetryPayload], sessionLabel).GetAwaiter().GetResult();
+			return EmitPayloadsAsync([telemetryPayload]).GetAwaiter().GetResult();
 		}
 
-		private static Hashtable CreatePayload(SummaryTableRowData rowData, string sessionLabel = null)
+		private static Hashtable CreatePayload(SummaryTableRowData rowData, string sessionLabel = null, string dataSource = null)
 		{
 			Dictionary<string, dynamic> jsonDict = rowData.ToJsonDict(false, false);
 			string metadataMetricKey = SummaryTableElement.Type.CsvMetadata.ToString();
@@ -286,6 +290,11 @@ namespace PerfReportTool
 
 			telemetryPayload = StandardTelemetryMetadata.SanitizeHashtable(telemetryPayload);
 
+			if (!telemetryPayload.ContainsKey("DataSource") && !String.IsNullOrEmpty(dataSource))
+			{
+				telemetryPayload["DataSource"] = dataSource;
+			}
+
 			HordeContextTelemetryRecord telemetryRecord = new HordeContextTelemetryRecord($"{EventName}.Global", CurrentSchemaVersion, _sessionId, sessionLabel);
 			telemetryPayload = AnalyticsTelemetryHelpers.MergeLeftCopy(telemetryPayload, telemetryRecord.ToHashtable());
 
@@ -326,8 +335,9 @@ namespace PerfReportTool
 		/// <param name="tableData">The table to post as an event.</param>
 		/// <param name="isCollated">If the table represents collated data or not.</param>
 		/// <param name="sessionLabel">Optional session label used to correlate telemetry events.</param>
+		/// <param name="dataSource">Optional data source used to group telemetry events.</param>
 		/// <returns>A readonly list containing the queued tasks.</returns>
-		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(string summaryTableName, SummaryTable tableData, bool isCollated, string sessionLabel = null)
+		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(string summaryTableName, SummaryTable tableData, bool isCollated, string sessionLabel = null, string dataSource = null)
 		{
 			if (String.IsNullOrEmpty(summaryTableName))
 			{
@@ -352,6 +362,12 @@ namespace PerfReportTool
 				}
 
 				telemetryPayload["SummaryName"] = summaryTableName;
+
+				if (!telemetryPayload.ContainsKey("DataSource") && !String.IsNullOrEmpty(dataSource))
+				{
+					telemetryPayload["DataSource"] = dataSource;
+				}
+
 				telemetryPayload["Collated"] = isCollated;
 
 				telemetryPayload = StandardTelemetryMetadata.SanitizeHashtable(telemetryPayload);
@@ -362,7 +378,7 @@ namespace PerfReportTool
 
 			lock (_lock)
 			{
-				_queuedRequests.Add(EmitPayloadsAsync(emissionPayloads.ToArray(), sessionLabel));
+				_queuedRequests.Add(EmitPayloadsAsync(emissionPayloads.ToArray()));
 			}
 
 			return _queuedRequests;
@@ -372,7 +388,7 @@ namespace PerfReportTool
 
 		#region -- Payload Emission --
 
-		private static async Task<bool> EmitPayloadsAsync(Hashtable[] telemetryPayloads, string sessionLabel = null)
+		private static async Task<bool> EmitPayloadsAsync(Hashtable[] telemetryPayloads)
 		{
 			if (telemetryPayloads == null || telemetryPayloads.Length == 0)
 			{
