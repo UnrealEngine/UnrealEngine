@@ -2059,17 +2059,6 @@ namespace UnrealGameSync
 
 			return false;
 		}
-
-		bool GetForceSyncBaseContent()
-		{
-			if (ConfigUtils.GetForceSyncBaseContent(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier, out bool forceSyncBaseContent))
-			{
-				return forceSyncBaseContent;
-			}
-
-			return false;
-		}
-
 		ISet<string> GetBaseContentPaths()
 		{
 			return ConfigUtils.GetBaseContentPaths(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier);

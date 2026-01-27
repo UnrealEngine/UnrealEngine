@@ -46,9 +46,6 @@ namespace UnrealGameSync
 		private readonly IPerforceSettings _perforceSettings;
 		private readonly ILogger _logger;
 
-		[GeneratedRegex("^[A-Za-z]+:")]
-		private static partial Regex SectionRegex();
-
 		[GeneratedRegex("^\\s*import\\s+\\.\\.\\.")]
 		private static partial Regex ImportRegex();
 
