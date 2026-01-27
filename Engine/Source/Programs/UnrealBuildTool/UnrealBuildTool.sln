@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.3.32901.215
+# Visual Studio Version 18
+VisualStudioVersion = 18.2.11415.280 d18.0
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "UnrealBuildTool", "UnrealBuildTool.csproj", "{241BABD5-53D3-4238-9E8E-5F649C10FB90}"
 EndProject
@@ -49,6 +49,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Perforce", "..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj", "{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Build.Tests", "..\Shared\EpicGames.Build.Tests\EpicGames.Build.Tests.csproj", "{AA6DD464-6F68-94C2-6E05-FC59BEEDFAA0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Analytics.Telemetry", "..\Shared\EpicGames.Analytics.Telemetry\EpicGames.Analytics.Telemetry.csproj", "{277117C4-0725-0D37-C883-94566840D04F}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -218,6 +220,14 @@ Global
 		{AA6DD464-6F68-94C2-6E05-FC59BEEDFAA0}.Development|Any CPU.Build.0 = Development|Any CPU
 		{AA6DD464-6F68-94C2-6E05-FC59BEEDFAA0}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{AA6DD464-6F68-94C2-6E05-FC59BEEDFAA0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Development|Any CPU.Build.0 = Development|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -242,6 +252,7 @@ Global
 		{45DF6424-E889-F26A-A2DE-17ED15F316BA} = {1B42297D-AEA0-48F6-A9C6-C69C43427C6B}
 		{D7D120CD-35AC-3B32-02DD-7D21ABB69B0E} = {46FDC727-E9B0-4447-952A-03AD8073600F}
 		{AA6DD464-6F68-94C2-6E05-FC59BEEDFAA0} = {1B42297D-AEA0-48F6-A9C6-C69C43427C6B}
+		{277117C4-0725-0D37-C883-94566840D04F} = {46FDC727-E9B0-4447-952A-03AD8073600F}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {56720C8D-2BBE-45D5-85A3-8E12E06D51DC}
