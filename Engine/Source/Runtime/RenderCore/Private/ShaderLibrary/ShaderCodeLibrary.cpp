@@ -1802,31 +1802,51 @@ public:
 		return bOK;
 	}
 
-	void DumpShaderTypeStats(const FString& DebugInfoDir, const FString& MetaDataDir)
+	/**
+	 * Returns true if the specified shader type is referenced by any asset for staging,
+	 * and optionally reports referencers.
+	 */
+	bool IsShaderTypeReferencedByStaging(int32 PlatformId, uint64 InShaderTypeHash,
+		TArray<FName>* OutAssetNames = nullptr, int32 MaxNumAssetNames = 1)
 	{
-		// Returns true if the specified shader type is referenced by any asset for staging
-		auto IsShaderTypeReferencedByStaging = [this](int32 PlatformId, uint64 InShaderTypeHash) -> bool
-			{
-				bool bOutIsReferencedByStaging = false;
-				if (FEditorShaderCodeArchive* ShaderArchive = this->EditorShaderCodeArchive[PlatformId])
+		bool bOutIsReferencedByStaging = false;
+		if (OutAssetNames)
+		{
+			OutAssetNames->Empty();
+		}
+		if (FEditorShaderCodeArchive* ShaderArchive = this->EditorShaderCodeArchive[PlatformId])
+		{
+			ShaderArchive->ForEachAssetReferencingShaderType(
+				InShaderTypeHash,
+				[&bOutIsReferencedByStaging, OutAssetNames, MaxNumAssetNames]
+				(FName AssetName, const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
 				{
-					ShaderArchive->ForEachAssetReferencingShaderType(
-						InShaderTypeHash,
-						[&bOutIsReferencedByStaging](FName AssetName, const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
+					if (AssetData.bReferencedByStaging)
+					{
+						bOutIsReferencedByStaging = true;
+						if (OutAssetNames)
 						{
-							if (AssetData.bReferencedByStaging)
+							OutAssetNames->Add(AssetName);
+							if (MaxNumAssetNames >= 1 && OutAssetNames->Num() >= MaxNumAssetNames)
 							{
-								// Mark shader type as referenced and stop iterating through further assets
-								bOutIsReferencedByStaging = true;
-								return false;
+								return false; // stop iterating
 							}
-							return true;
 						}
-					);
+						else
+						{
+							return false; // stop iterating
+						}
+					}
+					return true; // keep iterating
 				}
-				return bOutIsReferencedByStaging;
-			};
+			);
+		}
+		return bOutIsReferencedByStaging;
+	};
 
+	void DumpShaderTypeStats(const FString& DebugInfoDir, const FString& MetaDataDir,
+		TFunctionRef<void(FName AssetName, bool& bImplemented, bool& bOutReferenced, bool& bOutRecooked)> GetCookStatus)
+	{
 		for (int32 PlatformId = 0; PlatformId < EShaderPlatform::SP_NumPlatforms; ++PlatformId)
 		{
 			const FShaderCodeStats& PlatformCodeStats = EditorShaderCodeStats[PlatformId];
@@ -1846,9 +1866,45 @@ public:
 					{
 						// This error needs to be suppressed for data used by ShaderMaps or Shaders
 						// that are not referenced by any assets that have bReferencedByStaging.
-						checkf(!IsShaderTypeReferencedByStaging(PlatformId, Pair.Key),
-							TEXT("Shader library contains a reference to an FShaderType with hash %llu which does not exist.\n")
-							TEXT("If it has been removed or renamed, please bump CookIncrementalVersion to force a rebuild"), Pair.Key);
+						TArray<FName> AssetNames;
+						bool bReferencedbyStaging = IsShaderTypeReferencedByStaging(PlatformId, Pair.Key,
+							&AssetNames, 1 /* MaxNumAssetNames */);
+						if (bReferencedbyStaging)
+						{
+							FString CookStatus = TEXT("It is unknown whether this asset was incrementally skipped in the current cook.");
+							if (!AssetNames.IsEmpty())
+							{
+								bool bImplemented = false;
+								bool bReferenced = false;
+								bool bRecooked = false;
+								GetCookStatus(AssetNames[0], bImplemented, bReferenced, bRecooked);
+								if (bImplemented)
+								{
+									if (!bReferenced)
+									{
+										CookStatus = TEXT("This asset was not referenced in the current cook; ")
+											TEXT("there is a Cooker bug that reported it to the ShaderCodeLibrary as referenced by staging.");
+									}
+									else if (bRecooked)
+									{
+										CookStatus = TEXT("This asset was referenced and recooked in the current cook; ")
+											TEXT("there is a Cooker or ShaderCodeLibrary bug that failed to remove its now-stale previously cooked shader that uses the removed or renamed ShaderType.");
+									}
+									else
+									{
+										CookStatus = TEXT("This asset was referenced but was incrementally skipped in the current cook; ")
+											TEXT("the change that removed or renamed the ShaderType is missing a version bump that triggers the recook of the asset.");
+									}
+								}
+							}
+
+							checkf(false,
+								TEXT("Shader library contains a reference to an FShaderType with hash %" UINT64_FMT " which does not exist.\n")
+								TEXT("Removed or renamed ShaderTypes are supposed to be impossible to stage; recooks should not be able ")
+								TEXT("to reference them and incremental cooks are supposed to recook assets that use them.\n")
+								TEXT("This shadertype however is referenced by an asset which is being staged: \"%s\". %s"),
+								Pair.Key, AssetNames.IsEmpty() ? TEXT("<Unknown>") : *AssetNames[0].ToString(), *CookStatus);
+						}
 					}
 				}
 				
@@ -2420,11 +2476,12 @@ void FShaderLibraryCooker::AddShaderStableKeyValue(EShaderPlatform ShaderPlatfor
 	}
 }
 
-void FShaderLibraryCooker::DumpShaderTypeStats(const FString& DebugInfoDir, const FString& MetaDataDir)
+void FShaderLibraryCooker::DumpShaderTypeStats(const FString& DebugInfoDir, const FString& MetaDataDir,
+	TFunctionRef<void(FName AssetName, bool& bImplemented, bool& bOutReferenced, bool& bOutRecooked)> GetCookStatus)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
-		FShaderLibrariesCollection::Impl->DumpShaderTypeStats(DebugInfoDir, MetaDataDir);
+		FShaderLibrariesCollection::Impl->DumpShaderTypeStats(DebugInfoDir, MetaDataDir, GetCookStatus);
 	}
 }
 

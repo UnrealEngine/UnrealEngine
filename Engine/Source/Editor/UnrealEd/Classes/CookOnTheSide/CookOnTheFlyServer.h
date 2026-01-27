@@ -1117,7 +1117,7 @@ private:
 	void ShutdownShaderLibraryCookerAndCompilers(const FString& ProjectShaderLibraryName);
 
 	/** Log shader stats during CookByTheBookFinished. */
-	void DumpShaderTypeStats(const FString& PlatformNameString);
+	void DumpShaderTypeStats(const ITargetPlatform* TargetPlatform, const FString& PlatformNameString);
 
 	/**
 	 * Calls the ShaderPipelineCacheToolsCommandlet to build a upipelinecache file from the stable pipeline cache

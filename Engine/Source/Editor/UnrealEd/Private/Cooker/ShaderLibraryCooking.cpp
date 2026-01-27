@@ -6,6 +6,7 @@
 #include "Commandlets/ShaderPipelineCacheToolsCommandlet.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
+#include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/CookWorkerClient.h"
@@ -635,11 +636,30 @@ void UCookOnTheFlyServer::ShutdownShaderLibraryCookerAndCompilers(const FString&
 	ShutdownShaderCompilers(PlatformManager->GetSessionPlatforms());
 }
 
-void UCookOnTheFlyServer::DumpShaderTypeStats(const FString& PlatformNameString)
+void UCookOnTheFlyServer::DumpShaderTypeStats(const ITargetPlatform* TargetPlatform, const FString& PlatformNameString)
 {
+	using namespace UE::Cook;
+
+	auto GetCookStatus = [this, TargetPlatform]
+	(FName AssetName, bool& bOutImplemented, bool& bOutReferenced, bool& bOutRecooked)
+		{
+			bOutImplemented = true;
+			bOutReferenced = false;
+			bOutRecooked = false;
+
+			FPackageData* PackageData = PackageDatas->FindPackageDataByPackageName(AssetName);
+			if (!PackageData)
+			{
+				return;
+			}
+			FPackagePlatformData& PlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+			bOutReferenced = PlatformData.IsCookSucceeded();
+			bOutRecooked = !PlatformData.IsIncrementallySkipped();
+		};
 	FShaderLibraryCooker::DumpShaderTypeStats(
 		GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory(),
-		ConvertToFullSandboxPath(GetMetadataDirectory(), true, PlatformNameString));
+		ConvertToFullSandboxPath(GetMetadataDirectory(), true, PlatformNameString),
+		GetCookStatus);
 }
 
 bool UCookOnTheFlyServer::RecompileChangedShaders(const TArray<const ITargetPlatform*>& TargetPlatforms)

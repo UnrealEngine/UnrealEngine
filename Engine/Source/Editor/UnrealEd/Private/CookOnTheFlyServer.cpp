@@ -9613,7 +9613,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			// Save shader code map
 			SaveShaderLibrary(TargetPlatform, LibraryName);
 			CreatePipelineCache(TargetPlatform, LibraryName);
-			DumpShaderTypeStats(PlatformNameString);
+			DumpShaderTypeStats(TargetPlatform, PlatformNameString);
 		}
 
 		if (FParse::Param(FCommandLine::Get(), TEXT("fastcook")))
