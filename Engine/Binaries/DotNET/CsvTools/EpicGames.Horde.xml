@@ -530,13 +530,14 @@
             <param name="Ephemeral"> Whether the agent is ephemeral </param>
             <param name="RequestConform"> Request a conform be performed using the current agent set </param>
             <param name="RequestFullConform"> Request that a full conform be performed, removing all intermediate files </param>
+            <param name="RequestConformSkipWhenAvailableFreeDiskSpace"> Request that a conform can be skipped when the machine already has the available free disk space needed </param>
             <param name="RequestRestart"> Request the machine be restarted </param>
             <param name="RequestShutdown"> Request the machine be shut down </param>
             <param name="RequestForceRestart"> Request the machine be restarted without waiting for leases to complete </param>
             <param name="Pools"> Pools for this agent </param>
             <param name="Comment"> New comment </param>
         </member>
-        <member name="M:EpicGames.Horde.Agents.UpdateAgentRequest.#ctor(System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Collections.Generic.List{System.String},System.String)">
+        <member name="M:EpicGames.Horde.Agents.UpdateAgentRequest.#ctor(System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Collections.Generic.List{System.String},System.String)">
             <summary>
             Parameters to update an agent
             </summary>
@@ -544,6 +545,7 @@
             <param name="Ephemeral"> Whether the agent is ephemeral </param>
             <param name="RequestConform"> Request a conform be performed using the current agent set </param>
             <param name="RequestFullConform"> Request that a full conform be performed, removing all intermediate files </param>
+            <param name="RequestConformSkipWhenAvailableFreeDiskSpace"> Request that a conform can be skipped when the machine already has the available free disk space needed </param>
             <param name="RequestRestart"> Request the machine be restarted </param>
             <param name="RequestShutdown"> Request the machine be shut down </param>
             <param name="RequestForceRestart"> Request the machine be restarted without waiting for leases to complete </param>
@@ -561,6 +563,9 @@
         </member>
         <member name="P:EpicGames.Horde.Agents.UpdateAgentRequest.RequestFullConform">
             <summary> Request that a full conform be performed, removing all intermediate files </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.UpdateAgentRequest.RequestConformSkipWhenAvailableFreeDiskSpace">
+            <summary> Request that a conform can be skipped when the machine already has the available free disk space needed </summary>
         </member>
         <member name="P:EpicGames.Horde.Agents.UpdateAgentRequest.RequestRestart">
             <summary> Request the machine be restarted </summary>
@@ -727,6 +732,7 @@
             <param name="Deleted">Whether this agent has expired</param>
             <param name="PendingConform">Whether a conform job is pending</param>
             <param name="PendingFullConform">Whether a full conform job is pending</param>
+            <param name="PendingConformSkipWhenDiskFreeSpaceIsAvailable">Whether a conform can be skipped when the agent already has the available disk free space needed</param>
             <param name="PendingRestart">Whether a restart is pending</param>
             <param name="PendingShutdown">Whether a shutdown is pending</param>
             <param name="LastShutdownReason">The reason for the last shutdown</param>
@@ -744,7 +750,7 @@
             <param name="Workspaces">Current workspaces synced on the agent</param>
             <param name="Comment">Comment for this agent</param>
         </member>
-        <member name="M:EpicGames.Horde.Agents.GetAgentResponse.#ctor(EpicGames.Horde.Agents.AgentId,System.String,System.Boolean,EpicGames.Horde.Agents.AgentStatus,System.Nullable{System.Double},System.Nullable{EpicGames.Horde.Agents.Sessions.SessionId},System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.String,System.DateTime,System.Nullable{System.Int32},System.Nullable{System.DateTime},System.String,System.Collections.Generic.List{System.String},System.Collections.Generic.Dictionary{System.String,System.Int32},System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Collections.Generic.List{System.String},System.Object,System.Collections.Generic.List{EpicGames.Horde.Agents.GetAgentLeaseResponse},System.Collections.Generic.List{EpicGames.Horde.Agents.GetAgentWorkspaceResponse},System.String)">
+        <member name="M:EpicGames.Horde.Agents.GetAgentResponse.#ctor(EpicGames.Horde.Agents.AgentId,System.String,System.Boolean,EpicGames.Horde.Agents.AgentStatus,System.Nullable{System.Double},System.Nullable{EpicGames.Horde.Agents.Sessions.SessionId},System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.String,System.DateTime,System.Nullable{System.Int32},System.Nullable{System.DateTime},System.String,System.Collections.Generic.List{System.String},System.Collections.Generic.Dictionary{System.String,System.Int32},System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Collections.Generic.List{System.String},System.Object,System.Collections.Generic.List{EpicGames.Horde.Agents.GetAgentLeaseResponse},System.Collections.Generic.List{EpicGames.Horde.Agents.GetAgentWorkspaceResponse},System.String)">
             <summary>
             Information about an agent
             </summary>
@@ -759,6 +765,7 @@
             <param name="Deleted">Whether this agent has expired</param>
             <param name="PendingConform">Whether a conform job is pending</param>
             <param name="PendingFullConform">Whether a full conform job is pending</param>
+            <param name="PendingConformSkipWhenDiskFreeSpaceIsAvailable">Whether a conform can be skipped when the agent already has the available disk free space needed</param>
             <param name="PendingRestart">Whether a restart is pending</param>
             <param name="PendingShutdown">Whether a shutdown is pending</param>
             <param name="LastShutdownReason">The reason for the last shutdown</param>
@@ -808,6 +815,9 @@
         </member>
         <member name="P:EpicGames.Horde.Agents.GetAgentResponse.PendingFullConform">
             <summary>Whether a full conform job is pending</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Agents.GetAgentResponse.PendingConformSkipWhenDiskFreeSpaceIsAvailable">
+            <summary>Whether a conform can be skipped when the agent already has the available disk free space needed</summary>
         </member>
         <member name="P:EpicGames.Horde.Agents.GetAgentResponse.PendingRestart">
             <summary>Whether a restart is pending</summary>
@@ -15856,7 +15866,7 @@
             <param name="cacheTime">Max allowed age for a cached value to be returned</param>
             <param name="cancellationToken">Cancellation token for the operation</param>
         </member>
-        <member name="M:EpicGames.Horde.HordeHttpClient.PostTelemetryAsync(System.String,System.Int32,System.String,System.Object[],System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.HordeHttpClient.PostTelemetryAsync(System.String,System.Int32,System.String,System.Object[],System.String,System.Threading.CancellationToken)">
             <summary>
             Posts telemetry to Horde.
             </summary>
@@ -15864,6 +15874,7 @@
             <param name="appVersion">The version of the App.</param>
             <param name="appEnvironment">The environment.</param>
             <param name="payloads">A list of payloads to write as telemetry events.</param>
+            <param name="sessionId">The session id which this telemetry is a part of.</param>
             <param name="cancellationToken">The cancellation token to use throughout.</param>
             <returns>The HttpResponseMessage.</returns>
             <remarks>BadRequest can be returned under circusmtances where the payload is not serializable (primitive or null payload, <see cref="T:System.NotSupportedException"/>, and <see cref="T:System.Text.Json.JsonException"/>).</remarks>
@@ -15925,6 +15936,22 @@
             <param name="stepMetaData"></param>
             <param name="cancellationToken"></param>
             <returns></returns>
+        </member>
+        <member name="M:EpicGames.Horde.HordeHttpClient.GetJobsAsync(EpicGames.Horde.Streams.StreamId,System.Collections.Generic.IEnumerable{EpicGames.Horde.Jobs.Templates.TemplateId},System.Collections.Generic.List{System.String},EpicGames.Horde.Commits.CommitId,EpicGames.Horde.Commits.CommitId,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Boolean,System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            Get a list of job information for given stream ID and template IDs. Returns maximum count results or fewer.
+            </summary>
+            <param name="streamId">Stream ID to filter jobs</param>
+            <param name="templateIds">List of job template IDs to filter by</param>
+            <param name="filters">A list of filter fields to return for each Job in the results. Defaults to id, name, change, preflightChange, createTime</param>
+            <param name="minChange">Minimum commit number</param>
+            <param name="maxChange">Maximum commit number</param>
+            <param name="minCreateTime">Minimum job creation time</param>
+            <param name="maxCreateTime">Maximum job creation time</param>
+            <param name="includePreflight">Whether to include preflight jobs</param>		
+            <param name="count">Maximum number of results to return</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+            <returns>GetJobResponse List</returns>
         </member>
         <member name="M:EpicGames.Horde.HordeHttpClient.GetSearchLogAsync(EpicGames.Horde.Logs.LogId,System.String,System.Int32,System.Threading.CancellationToken)">
             <summary>
@@ -27297,8 +27324,9 @@
             <param name="Description">Optional description of the plugin</param>
             <param name="Loaded">Whether the plugin is loaded</param>
             <param name="Version">The version of the plugin assembly</param>
+            <param name="UserAcls">List of ACL actions the current user has for this plugin</param>
         </member>
-        <member name="M:EpicGames.Horde.Server.ServerPluginInfoResponse.#ctor(System.String,System.String,System.Boolean,System.String)">
+        <member name="M:EpicGames.Horde.Server.ServerPluginInfoResponse.#ctor(System.String,System.String,System.Boolean,System.String,System.String[])">
             <summary>
             Information about a server plugin
             </summary>
@@ -27306,6 +27334,7 @@
             <param name="Description">Optional description of the plugin</param>
             <param name="Loaded">Whether the plugin is loaded</param>
             <param name="Version">The version of the plugin assembly</param>
+            <param name="UserAcls">List of ACL actions the current user has for this plugin</param>
         </member>
         <member name="P:EpicGames.Horde.Server.ServerPluginInfoResponse.Name">
             <summary>Name of the plugin</summary>
@@ -27318,6 +27347,9 @@
         </member>
         <member name="P:EpicGames.Horde.Server.ServerPluginInfoResponse.Version">
             <summary>The version of the plugin assembly</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Server.ServerPluginInfoResponse.UserAcls">
+            <summary>List of ACL actions the current user has for this plugin</summary>
         </member>
         <member name="T:EpicGames.Horde.ServiceAccounts.ServiceAccountId">
             <summary>
@@ -28811,6 +28843,104 @@
             
             This function only handles the BigMSF format.
             </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord">
+            <summary>
+            Record that describes telemetry that can contain common Horde context (and whether it is within a build context or not).
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.IsBuildMachine">
+            <summary>
+            Whether context is build machine, or not.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.HordeUrlStr">
+            <summary>
+            The Horde URL.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.StreamId">
+            <summary>
+            The stream id.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.TemplateId">
+            <summary>
+            The template id.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.JobId">
+            <summary>
+            The Horde job id.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.StepId">
+            <summary>
+            The Horde step id.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.CommitIdOrdered">
+            <summary>
+            The ordered commit id.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.CommitId">
+            <summary>
+            The unordered commit id.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.#ctor">
+            <summary>
+            No arg constructor for ORM construction.
+            </summary>
+            <remarks>used for ORM instantiation.</remarks>
+        </member>
+        <member name="M:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.#ctor(System.String,System.Int32,System.String,System.String,System.Boolean,System.Uri,System.Nullable{EpicGames.Horde.Streams.StreamId},System.Nullable{EpicGames.Horde.Jobs.Templates.TemplateId},System.Nullable{EpicGames.Horde.Jobs.JobId},System.Nullable{EpicGames.Horde.Jobs.JobStepId},System.Nullable{System.Int32},System.String)">
+            <summary>
+            Constructor for standard Horde context.
+            </summary>
+            <param name="eventName">The event name.</param>
+            <param name="schemaVersion">The schema version.</param>
+            <param name="sessionId">The id used to correlate telemetry emitted in the same session.</param>
+            <param name="sessionLabel">The label used to correlate telemetry emitted across multiple sessions.</param>
+            <param name="isBuildMachine">True whether this is a build machine context, false otherwise.</param>
+            <param name="hordeUrlStr">The horde url.</param>
+            <param name="streamId">The stream id.</param>
+            <param name="templateId">The template id.</param>
+            <param name="jobId">The Horde job id.</param>
+            <param name="stepId">The Horde step id.</param>
+            <param name="commitIdOrdered">The ordered commitId.</param>
+            <param name="commitId">The commitId.</param>
+        </member>
+        <member name="M:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.#ctor(System.String,System.Int32,System.String,System.String,System.Boolean,System.String,System.String,System.String,System.String,System.String,System.Nullable{System.Int32},System.String)">
+            <summary>
+            Constructor for standard Horde context.
+            </summary>
+            <param name="eventName">The event name.</param>
+            <param name="schemaVersion">The schema version.</param>
+            <param name="sessionId">The id used to correlate telemetry emitted in the same session.</param>
+            <param name="sessionLabel">The label used to correlate telemetry emitted across multiple sessions.</param>
+            <param name="isBuildMachine">True whether this is a build machine context, false otherwise.</param>
+            <param name="hordeUrlStr">The horde url.</param>
+            <param name="streamId">The stream id.</param>
+            <param name="templateId">The template id.</param>
+            <param name="jobId">The Horde job id.</param>
+            <param name="stepId">The Horde step id.</param>
+            <param name="commitIdOrdered">The ordered commitId.</param>
+            <param name="commitId">The commitId.</param>
+        </member>
+        <member name="M:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.#ctor(System.String,System.Int32,System.String,System.String)">
+            <summary>
+            Constructs a standard Horde context from environment variables.
+            </summary>
+            <param name="eventName">The event name.</param>
+            <param name="schemaVersion">The schema version.</param>
+            <param name="sessionId">The id used to correlate telemetry emitted in the same session.</param>
+            <param name="sessionLabel">The label used to correlate telemetry emitted across multiple sessions.</param>
+            <returns>A instance of standard context created from environment variables.</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Telemetry.HordeContextTelemetryRecord.WriteProperties(System.Collections.Hashtable)">
+            <inheritdoc/>
         </member>
         <member name="T:EpicGames.Horde.Telemetry.Metrics.MetricId">
             <summary>
