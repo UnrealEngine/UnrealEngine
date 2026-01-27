@@ -51,7 +51,7 @@ namespace UnrealGameSyncCmd.Commands
 
 			if (context.GlobalSettings != null)
 			{
-				BuildStep.MergeBuildStepObjects(buildStepObjects, projectConfig.GetValues("Build.Step", Array.Empty<string>()).Select(x => new ConfigObject(x)));
+				BuildStep.MergeBuildStepObjects(buildStepObjects, projectConfig.GetValues("Build.Step", [], projectInfo.ProjectIdentifier).Select(x => new ConfigObject(x)));
 				BuildStep.MergeBuildStepObjects(buildStepObjects, projectSettings.BuildSteps);
 			}
 

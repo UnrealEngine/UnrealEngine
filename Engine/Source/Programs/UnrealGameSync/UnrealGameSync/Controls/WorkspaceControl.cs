@@ -6886,7 +6886,7 @@ namespace UnrealGameSync
 			string editorTargetName = editorTargetFile.GetFileNameWithoutAnyExtensions();
 
 			Dictionary<Guid, ConfigObject> projectBuildSteps = ConfigUtils.GetDefaultBuildStepObjects(ProjectInfo, editorTargetName, _settings.CompiledEditorBuildConfig, projectConfigFile, ShouldSyncPrecompiledEditor);
-			foreach (string line in projectConfigFile.GetValues("Build.Step", Array.Empty<string>()))
+			foreach (string line in projectConfigFile.GetValues("Build.Step", [], ProjectInfo.ProjectIdentifier))
 			{
 				AddOrUpdateBuildStep(projectBuildSteps, new ConfigObject(line));
 			}
