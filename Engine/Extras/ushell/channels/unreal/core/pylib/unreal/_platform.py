@@ -119,8 +119,9 @@ class Platform(object):
                 if version := sdk_info.get("AutoSDKDirectory", None):
                     return version
 
-            if version := sdk_info.get(key, None):
-                return version
+            for candidate in (key, "MainVersion"):
+                if version := sdk_info.get(candidate, None):
+                    return version
 
             # ...or traverse up the platform forest
             for upward_key in ("ParentSDKFile", "IncludeSDKFile"):
