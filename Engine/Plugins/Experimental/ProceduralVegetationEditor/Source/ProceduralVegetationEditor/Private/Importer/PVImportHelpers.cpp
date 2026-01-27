@@ -738,13 +738,11 @@ void PV::Import::Helper::CreateEmptyGrowthData(FManagedArrayCollection& OutColle
 	auto& FoliagePathAttribute = OutCollection.AddAttribute<FString>(PV::AttributeNames::FoliagePath, PV::GroupNames::DetailsGroup);
 	auto& TrunkMaterialPathAttribute = OutCollection.AddAttribute<FString>(PV::AttributeNames::TrunkMaterialPath, PV::GroupNames::DetailsGroup);
 	auto& TrunkURangeAttribute = OutCollection.AddAttribute<TArray<FVector2f>>(PV::AttributeNames::TrunkURange, PV::GroupNames::DetailsGroup);
-	auto& GuidAttribute = OutCollection.AddAttribute<FGuid>(PV::AttributeNames::Guid, PV::GroupNames::DetailsGroup);
 	auto& LeafPhyllotaxyAttribute = OutCollection.AddAttribute<TArray<float>>(PV::AttributeNames::LeafPhyllotaxy, PV::GroupNames::DetailsGroup);
 
 	FoliagePathAttribute[0] = TEXT("");
 	TrunkMaterialPathAttribute[0] = 0;
 	TrunkURangeAttribute[0] = { };
-	GuidAttribute[0] = FGuid::NewGuid();
 	LeafPhyllotaxyAttribute[0] = { 0, 200, 50, 1, 1, 0, 0, 0 };
 }
 
