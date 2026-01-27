@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AnimNextModule.h"
+#include "Module/AnimNextModule.h"
 #include "AnimNextPoolHandle.h"
 #include "Variables/UAFInstanceVariableDataProxy.h"
 #include "UAFAssetInstance.h"

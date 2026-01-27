@@ -193,10 +193,13 @@ public:
 
 	TConstStructView<FUAFSystemFactoryAsset> GetAssetData() const { return AssetData; }
 
+	// can only be called when component is not registered
+	UAF_API void SetAsset(TInstancedStruct<FUAFSystemFactoryAsset>&& AssetData);
+
 private:
 	UAF_API void SetAssetFromObject(const UObject* InAsset);
-	UAF_API void SetAsset(TInstancedStruct<FUAFSystemFactoryAsset>&& AssetData);
-	UAF_API void SetAsset(TConstStructView<FUAFSystemFactoryAsset> AssetData);
+	UAF_API void SetAssetInternal(TConstStructView<FUAFSystemFactoryAsset> AssetData);
+	UAF_API void SetAssetInternal(TInstancedStruct<FUAFSystemFactoryAsset>&& AssetData);
 
 	UAF_API void RegisterSystem();
 	UAF_API void UnregisterSystem();

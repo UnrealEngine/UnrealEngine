@@ -470,6 +470,14 @@ FUAFWeakSystemReference UUAFComponent::GetSystemReference() const
 	return FUAFWeakSystemReference(SystemReference);
 }
 
+void UUAFComponent::SetAsset(TInstancedStruct<FUAFSystemFactoryAsset>&& InAssetData)
+{
+	if (ensure(!IsRegistered()))
+	{
+		SetAssetInternal(InAssetData);
+	}
+}
+
 void UUAFComponent::SetAssetFromObject(const UObject* InObject)
 {
 	TInstancedStruct<FUAFSystemFactoryAsset> AssetDataFromFactory = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFSystemFactoryAsset>(InObject);
@@ -479,12 +487,12 @@ void UUAFComponent::SetAssetFromObject(const UObject* InObject)
 	}
 }
 
-void UUAFComponent::SetAsset(UE::UAF::FSystemAssetHandle&& InAssetData)
+void UUAFComponent::SetAssetInternal(UE::UAF::FSystemAssetHandle&& InAssetData)
 {
 	AssetData = MoveTemp(InAssetData);
 }
 
-void UUAFComponent::SetAsset(TConstStructView<FUAFSystemFactoryAsset> InAssetData)
+void UUAFComponent::SetAssetInternal(TConstStructView<FUAFSystemFactoryAsset> InAssetData)
 {
 	AssetData = InAssetData;
 }

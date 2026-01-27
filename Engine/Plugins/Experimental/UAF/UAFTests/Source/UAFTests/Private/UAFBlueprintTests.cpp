@@ -94,7 +94,7 @@ TEST_CLASS(FAssetBlueprintTests, "Animation.UAF.Functional")
 			.Then(TEXT("Set the UAF Module and add the AnimNext Component to the Character Blueprint and Open in Editor"), [&]()
 			{
 				TArray<UActorComponent*> Components;
-				AnimNextComponent->SetAsset(FUAFSystemFactoryAsset_System(Cast<UUAFSystem>(UAFAsset)));
+				AnimNextComponent->SetAssetInternal(FUAFSystemFactoryAsset_System(Cast<UUAFSystem>(UAFAsset)));
 				Components.Add(AnimNextComponent);
 				FKismetEditorUtilities::AddComponentsToBlueprint(Blueprint, Components);
 				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(Blueprint)));

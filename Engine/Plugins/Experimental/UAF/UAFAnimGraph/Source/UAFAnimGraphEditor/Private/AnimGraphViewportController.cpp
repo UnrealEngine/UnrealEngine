@@ -35,7 +35,7 @@ namespace UE::UAF::Editor
 
 				UUAFComponent* UAFComponent = NewObject<UUAFComponent>(PreviewActor);
 				PreviewActor->AddInstanceComponent(UAFComponent);
-				UAFComponent->SetAsset(FUAFSystemFactoryAsset_System(Module));
+				UAFComponent->SetAssetInternal(FUAFSystemFactoryAsset_System(Module));
 				UAFComponent->RegisterComponent();
 				UAFComponent->InitializeComponent();
 
