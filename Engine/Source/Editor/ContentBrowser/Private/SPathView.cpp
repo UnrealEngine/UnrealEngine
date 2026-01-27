@@ -1446,16 +1446,20 @@ void SPathView::SetPluginPathFilterActive(const TSharedRef<FContentBrowserPlugin
 
 	if (FPathViewConfig* PathViewConfig = GetPathViewConfig())
 	{
+		const FString FilterName = Filter->GetName();
 		if (bActive)
 		{
-			PathViewConfig->PluginFilters.Add(Filter->GetName());
+			if (!PathViewConfig->PluginFilters.Contains(FilterName))
+			{
+				PathViewConfig->PluginFilters.Add(FilterName);
+				UContentBrowserConfig::Get()->SaveEditorConfig();
+			}
 		}
 		else
 		{
-			PathViewConfig->PluginFilters.Remove(Filter->GetName());
+			PathViewConfig->PluginFilters.Remove(FilterName);
+			UContentBrowserConfig::Get()->SaveEditorConfig();
 		}
-		
-		UContentBrowserConfig::Get()->SaveEditorConfig();
 	}
 }
 
