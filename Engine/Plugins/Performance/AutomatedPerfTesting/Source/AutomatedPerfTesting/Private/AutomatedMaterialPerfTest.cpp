@@ -199,14 +199,9 @@ void UAutomatedMaterialPerfTest::ScreenshotMaterial()
 	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedMaterialPerfTest::SetUpNextMaterial, 1.0, false, .1);
 }
 
-UMaterialInterface* UAutomatedMaterialPerfTest::GetCurrentMaterial() const
-{
-	return CurrentMaterial;
-}
-
 FString UAutomatedMaterialPerfTest::GetCurrentMaterialRegionName() const
 {
-	return GetCurrentMaterial()->GetName();
+	return CurrentMaterial->GetName();
 }
 
 void UAutomatedMaterialPerfTest::MarkMaterialStart()

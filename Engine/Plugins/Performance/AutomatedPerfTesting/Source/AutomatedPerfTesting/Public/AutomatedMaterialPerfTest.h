@@ -124,7 +124,6 @@ public:
 	UFUNCTION()
 	UE_API void ScreenshotMaterial();
 
-	UE_API UMaterialInterface* GetCurrentMaterial() const;
 	UE_API FString GetCurrentMaterialRegionName() const;
 
 	UE_API void MarkMaterialStart();
