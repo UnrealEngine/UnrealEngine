@@ -6,11 +6,53 @@
 #include "TedsQueryStackInterfaces.h"
 #include "Widgets/STedsFilterBar.h"
 #include "Widgets/STedsSearchBox.h"
+#include "Widgets/Input/SComboButton.h"
+
+#define LOCTEXT_NAMESPACE "TedsCompositeHierarchyViewer"
 
 namespace UE::Editor::DataStorage
 {
+
+	FTedsCompositeHierarchyViewerShowOption::FTedsCompositeHierarchyViewerShowOption(const FText& InShowSettingTitle, const FText& InShowSettingTitleToolTip, bool bInActive)
+		: ShowOptionTitle(InShowSettingTitle)
+		, ShowOptionToolTip(InShowSettingTitleToolTip)
+		, bActive(bInActive)
+	{
+	}
+
+	bool FTedsCompositeHierarchyViewerShowOption::IsActive() const
+	{
+		return bActive;
+	}
+
+	void FTedsCompositeHierarchyViewerShowOption::ToggleIsActive()
+	{
+		bActive = !bActive;
+		OnToggleEvent.Broadcast(bActive);
+	}
+
+	void FTedsCompositeHierarchyViewerShowOption::AddMenu(FMenuBuilder& InMenuBuilder)
+	{
+		TSharedRef<FTedsCompositeHierarchyViewerShowOption> SharedThis = AsShared();
+
+		InMenuBuilder.AddMenuEntry(
+			ShowOptionTitle,
+			ShowOptionToolTip,
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(SharedThis, &FTedsCompositeHierarchyViewerShowOption::ToggleIsActive),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(SharedThis, &FTedsCompositeHierarchyViewerShowOption::IsActive)
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+	}
+
 	void STedsCompositeHierarchyViewer::Construct(const FArguments& InArgs, TSharedPtr<IHierarchyViewerDataInterface> InHierarchyInterface)
 	{
+		ShowOptions = InArgs._ShowOptions;
+
 		TSharedPtr<SVerticalBox> ContentWidget = SNew(SVerticalBox);
 
 		const bool bFilteringEnabled = InArgs._EnableFiltering;
@@ -101,6 +143,23 @@ namespace UE::Editor::DataStorage
 					FilterBar.ToSharedRef()
 				];
 			}
+
+			// View mode combo button
+			FilterSearchBar->AddSlot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SAssignNew(SettingsComboButton, SComboButton)
+					.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButtonWithIcon") // Use the tool bar item style for this button
+					.OnGetMenuContent(this, &STedsCompositeHierarchyViewer::GetSettingsButtonContent)
+					.HasDownArrow(false)
+					.ButtonContent()
+					[
+						SNew(SImage)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
+					]
+			];
 		}
 
 		HierarchyViewerArgs.AllNodeProvider(QueryStackNode);
@@ -256,4 +315,24 @@ namespace UE::Editor::DataStorage
 	{
 		HierarchyViewer->SetDropHandler(MoveTemp(InDropHandler));
 	}
+
+	TSharedRef<SWidget> STedsCompositeHierarchyViewer::GetSettingsButtonContent()
+	{
+		FMenuBuilder MenuBuilder(true, nullptr);
+
+		MenuBuilder.BeginSection("Show", LOCTEXT("ShowHeading", "Show"));
+
+		for (TSharedPtr<FTedsCompositeHierarchyViewerShowOption>& ShowOption : ShowOptions)
+		{
+			ShowOption->AddMenu(MenuBuilder);
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
 } // namespace UE::Editor::DataStorage
+
+
+#undef LOCTEXT_NAMESPACE

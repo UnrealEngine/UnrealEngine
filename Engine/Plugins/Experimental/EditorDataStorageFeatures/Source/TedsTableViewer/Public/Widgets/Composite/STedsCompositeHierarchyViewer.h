@@ -12,10 +12,40 @@ namespace UE::Editor::DataStorage
 	class STedsFilterBar;
 	class STedsSearchBox;
 }
+class SComboButton;
 
 namespace UE::Editor::DataStorage
 {
 	class FTedsTableViewerColumn;
+
+	/**
+	* A class corresponding to one "show" boolean option (e.g. "Show Components"). An array of these objects can be passed into the 
+	* STedsCompositeHierarchyViewer and it will auto-populate a menu containing toggle buttons for each object.
+	*/
+	class FTedsCompositeHierarchyViewerShowOption : public TSharedFromThis<FTedsCompositeHierarchyViewerShowOption>
+	{
+	public:
+
+		TEDSTABLEVIEWER_API FTedsCompositeHierarchyViewerShowOption(const FText& InShowSettingTitle, const FText& InShowSettingTitleToolTip, bool bInActive);
+
+		TEDSTABLEVIEWER_API bool IsActive() const;
+
+		TEDSTABLEVIEWER_API void ToggleIsActive();
+
+		TEDSTABLEVIEWER_API void AddMenu(FMenuBuilder& InMenuBuilder);
+
+		DECLARE_EVENT_OneParam(FTedsCompositeHierarchyViewerShowOption, FOnToggle, bool);
+		TEDSTABLEVIEWER_API FOnToggle& OnToggle() { return OnToggleEvent; }
+
+	private:
+
+		FText ShowOptionTitle;
+		FText ShowOptionToolTip;
+		bool bActive;
+
+		FOnToggle OnToggleEvent;
+	};
+
 
 	/*
 	 * A hierarchy viewer widget can be used to show a visual representation of data in TEDS. This composite widget adds features in a 'default' layout
@@ -60,6 +90,9 @@ namespace UE::Editor::DataStorage
 		// Array of class filters to add to the filter bar *OR Filters
 		SLATE_ARGUMENT(TArray<UClass*>, ClassFilters)
 		
+		// Array of boolean option objects used to populate a visibility menu
+		SLATE_ARGUMENT(TArray<TSharedPtr<FTedsCompositeHierarchyViewerShowOption>>, ShowOptions)
+
 		// Whether to use submenus or sections for categories in the filter menu
 		SLATE_ARGUMENT(bool, UseSectionsForCategories)
 
@@ -127,6 +160,14 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
 		
 	private:
+
+		// Build a menu of Toggle Buttons from the ShowOptions objects
+		TSharedRef<SWidget> GetSettingsButtonContent();
+
+
+		// Option objects used to construct the "Show" menu
+		TArray<TSharedPtr<FTedsCompositeHierarchyViewerShowOption>> ShowOptions;
+
 		// Row Node passed to the SearchBox that receives the searched result
 		TSharedPtr<QueryStack::IRowNode> SearchNode;
 
@@ -138,7 +179,10 @@ namespace UE::Editor::DataStorage
 
 		// The filter bar widget (uses MakeAddFilterButton to create the menu dropdown)
 		TSharedPtr<STedsFilterBar> FilterBar;
-		
+
+		// Button used to bring up the settings menu
+		TSharedPtr<SComboButton> SettingsComboButton;
+
 		// The actual HierarchyViewer widget that displays the rows
 		TSharedPtr<SHierarchyViewer> HierarchyViewer;
 	};
