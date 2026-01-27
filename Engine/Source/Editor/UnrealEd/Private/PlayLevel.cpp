@@ -806,7 +806,7 @@ void UEditorEngine::TeardownPlaySession(FWorldContext& PieWorldContext)
 	GIsPlayInEditorWorld = true;
 	
 	// Remember Simulating flag so that we know if OnSimulateSessionFinished is required after everything has been cleaned up. 
-	bool bWasSimulatingInEditor = PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor;
+	bool bWasSimulatingInEditor = PlayInEditorSessionInfo.IsSet() ? PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor : false;
 	
 	// Stop all audio and remove references to temp level.
 	if (FAudioDevice* AudioDevice = PlayWorld->GetAudioDeviceRaw())
