@@ -9,6 +9,7 @@
 #include "Styling/SlateColor.h"
 #include "Input/CursorReply.h"
 #include "Input/Reply.h"
+#include "Input/NavigationMethod.h"
 #include "Input/NavigationReply.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SPanel.h"
@@ -394,7 +395,11 @@ public:
 	SLATE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	SLATE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return bIsFocusable; }
+	SLATE_API virtual FSlateRect GetHitTestBoundingRect() const override;
 	// End of SWidget interface
+
+private:
+	FNavigationReply OnNavigation_Default(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
 
 protected:
 	SLATE_API void OnClippingChanged();
@@ -645,7 +650,7 @@ public:
 	{
 	}
 
-	void Construct(const FArguments& InArgs, TArray<SScrollBox::FSlot::FSlotArguments> InSlots);
+	void Construct(const FArguments& InArgs, TArray<SScrollBox::FSlot::FSlotArguments> InSlots, TSharedRef<SScrollBox> InScrollBox);
 
 public:
 
@@ -661,6 +666,7 @@ public:
 	}
 
 	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	virtual FChildren* GetChildren() override
 	{
@@ -675,13 +681,32 @@ public:
 	float PhysicalOffset;
 	TPanelChildren<SScrollBox::FSlot> Children;
 
+public:
+	struct FArrangedWidgetsCache
+	{
+		uint32 UserIndex;
+		TArray<TSharedRef<SWidget>> Children;
+		TSharedPtr<SWidget> UserFocusedWidget;
+		TMap<TSharedRef<const SWidget>, FArrangedWidget> WidgetsToArranged;
+	};
+
+public:
+	TSharedPtr<SWidget> GetNextWidgetForFocus(
+		const FGeometry& MyGeometry,
+		const EUINavigation InNavigation,
+		const FArrangedWidgetsCache& InArrangedWidgets,
+		FNavigationMethod* InNavigationMethod,
+		TArray<FNavigationMethod::FDebugWidgetResult>& OutDebugResults) const;
+
+	FArrangedWidgetsCache GetArrangedWidgetsForFocus(const FGeometry& MyGeometry, uint32 InUserIndex) const;
+
 protected:
 	// Begin SWidget overrides.
 	virtual FVector2D ComputeDesiredSize(float) const override;
 	// End SWidget overrides.
 
 private:
-
+	TWeakPtr<SScrollBox> OwningScrollBox;
 	EOrientation Orientation;
 	bool BackPadScrolling;
 	bool FrontPadScrolling;

@@ -639,6 +639,7 @@ public:
 	 * @param InNavigationEvent	The navigation event generated
 	 */
 	SLATECORE_API virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
+	SLATECORE_API FNavigationReply OnNavigation(const FGeometry& MyGeometry, const EUINavigation Type);
 
 	/**
 	 * Called when the mouse is moved over the widget's window, to determine if we should report whether
@@ -705,6 +706,11 @@ public:
 	 * @return the culling rect that should be used going forward.
 	 */
 	SLATECORE_API FSlateRect CalculateCullingAndClippingRules(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, bool& bClipToBounds, bool& bAlwaysClip, bool& bIntersectClipBounds) const;
+
+	/**
+	 * @return the SlateRect that FHittestGrid would use to test for hit bounds
+	 */
+	SLATECORE_API virtual FSlateRect GetHitTestBoundingRect() const;
 
 	bool HasAnyUpdateFlags(EWidgetUpdateFlags FlagsToCheck) const
 	{

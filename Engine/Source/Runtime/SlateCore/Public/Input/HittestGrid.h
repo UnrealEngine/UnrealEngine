@@ -82,7 +82,7 @@ public:
 	UE::Slate::FDeprecateVector2DResult GetGridWindowOrigin() const { return GridWindowOrigin; }
 
 	/** Get the screen space rectangle that corresponds to the painted area of the widget **/
-	SLATECORE_API FSlateRect GetWidgetRenderBoundingRect(const TSharedPtr<SWidget>& Widget) const;
+	SLATECORE_API FSlateRect GetWidgetRenderBoundingRect(const TSharedPtr<const SWidget>& Widget) const;
 
 	/** Returns true if the CellCoordinates are within the grid **/
 	SLATECORE_API bool IsValidCellCoord(const FIntPoint& CellCoord) const;

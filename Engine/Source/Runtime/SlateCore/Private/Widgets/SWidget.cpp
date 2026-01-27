@@ -643,7 +643,11 @@ void SWidget::OnFinishedKeyInput()
 
 FNavigationReply SWidget::OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent)
 {
-	EUINavigation Type = InNavigationEvent.GetNavigationType();
+	return OnNavigation(MyGeometry, InNavigationEvent.GetNavigationType());
+}
+
+FNavigationReply SWidget::OnNavigation(const FGeometry& MyGeometry, const EUINavigation Type)
+{
 	TSharedPtr<FNavigationMetaData> NavigationMetaData = GetMetaData<FNavigationMetaData>();
 	if (NavigationMetaData.IsValid())
 	{
@@ -1425,6 +1429,11 @@ FSlateRect SWidget::CalculateCullingAndClippingRules(const FGeometry& AllottedGe
 	}
 
 	return IncomingCullingRect;
+}
+
+FSlateRect SWidget::GetHitTestBoundingRect() const
+{
+	return GetPaintSpaceGeometry().GetLayoutBoundingRect();
 }
 
 int32 SWidget::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
