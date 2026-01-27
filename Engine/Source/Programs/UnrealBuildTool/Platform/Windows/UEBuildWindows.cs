@@ -148,9 +148,14 @@ namespace UnrealBuildTool
 		VisualStudio2022,
 
 		/// <summary>
-		/// Visual Studio 2026 (Visual C++ 19.0)
+		/// Visual Studio 2026 (Visual C++ 19.0) or older
 		/// </summary>
 		VisualStudio2026,
+
+		/// <summary>
+		/// Any version of Visual Studio available
+		/// </summary>
+		VisualStudio = VisualStudio2026, // Should be set to the latest version of VisualStudio
 
 		/// <summary>
 		/// Unsupported Visual Studio
