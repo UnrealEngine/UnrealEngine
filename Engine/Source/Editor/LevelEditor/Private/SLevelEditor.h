@@ -370,7 +370,7 @@ private:
 	FOnActiveViewportChanged OnActiveViewportChangedDelegate;
 
 	/** If this flag is raised we will force refresh on next selection update. */
-	bool bNeedsRefresh : 1;
+	std::atomic<bool> bNeedsRefresh;
 
 	TMap<FName, TSharedPtr<FLevelEditorModeUILayer>> ModeUILayers;
 
