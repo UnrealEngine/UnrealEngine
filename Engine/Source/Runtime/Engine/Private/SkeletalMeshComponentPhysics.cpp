@@ -3262,13 +3262,10 @@ void USkeletalMeshComponent::CopyClothCollisionsToChildren()
 
 	for (const TObjectPtr<USceneComponent>& AttachedChild : AttachedChildren)
 	{
-		if (USkeletalMeshComponent* const Child = Cast<USkeletalMeshComponent>(AttachedChild))
+		if (USkeletalMeshComponent* const Child = Cast<USkeletalMeshComponent>(AttachedChild);
+			Child && Child->ClothingSimulationInstances.Num() > 0)
 		{
-			for (const FClothingSimulationInstance& ClothingSimulationInstance : Child->ClothingSimulationInstances)
-			{
-				ClothChildren.Add(Child);
-				break;
-			}
+			ClothChildren.Add(Child);
 		}
 	}
 

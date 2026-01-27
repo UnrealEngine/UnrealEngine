@@ -625,7 +625,7 @@ void FCharacterMovementComponentAsyncInput::UpdateBasedMovement(float DeltaSecon
 		Output.DeltaPosition = ConstrainDirectionToPlane(NewWorldPos - UpdatedComponentInput->GetPosition());
 
 		// move attached actor
-		if (false)//bFastAttachedMove) // TODO bFastAttachedMove
+		#if (0)//bFastAttachedMove) // TODO bFastAttachedMove
 		{
 			// we're trusting no other obstacle can prevent the move here
 			//	UpdatedComponent->SetWorldLocationAndRotation(NewWorldPos, FinalQuat, false);
@@ -633,7 +633,7 @@ void FCharacterMovementComponentAsyncInput::UpdateBasedMovement(float DeltaSecon
 			UpdatedComponentInput->SetPosition(NewWorldPos);
 			UpdatedComponentInput->SetRotation(FinalQuat);
 		}
-		else
+		#else
 		{
 			// hack - transforms between local and world space introducing slight error FIXMESTEVE - discuss with engine team: just skip the transforms if no rotation?
 			FVector BaseMoveDelta = NewBaseLocation - OldBaseLocation;
@@ -652,6 +652,7 @@ void FCharacterMovementComponentAsyncInput::UpdateBasedMovement(float DeltaSecon
 				//OnUnableToFollowBaseMove(DeltaPosition, OldLocation, MoveOnBaseHit);
 			}
 		}
+		#endif
 
 		MovementBaseAsyncData.Validate(Output); // ensure we haven't changed movement base
 		if (MovementBaseAsyncData.bMovementBaseIsSimulatedCached /*MovementBase->IsSimulatingPhysics() && CharacterOwner->GetMesh()*/)
@@ -737,12 +738,13 @@ void FCharacterMovementComponentAsyncInput::PhysWalking(float deltaTime, int32 I
 	FVector& Acceleration = Output.Acceleration;
 
 	// TODO Fix? We ensure when filling inputs that we have controller and owner, os this can't be hit atm.
-	if (false)//!CharacterOwner || (!CharacterOwner->Controller && !bRunPhysicsWithNoController && !Output.RootMotionParams.bHasRootMotion && !Output.CurrentRootMotion.HasOverrideVelocity() && (LocalRole != ROLE_SimulatedProxy)))
+	#if (0)//!CharacterOwner || (!CharacterOwner->Controller && !bRunPhysicsWithNoController && !Output.RootMotionParams.bHasRootMotion && !Output.CurrentRootMotion.HasOverrideVelocity() && (LocalRole != ROLE_SimulatedProxy)))
 	{
 		Acceleration = FVector::ZeroVector;
 		Velocity = FVector::ZeroVector;
 		return;
 	}
+	#endif
 
 	if (!UpdatedComponentInput->bIsQueryCollisionEnabled)
 	{
@@ -1805,17 +1807,18 @@ void FCharacterMovementComponentAsyncInput::FindFloor(const FVector& CapsuleLoca
 
 			//const bool IsActorBasePendingKill = BaseActor && !IsValid(BaseActor);
 
-			if (false)//!bForceNextFloorCheck && !IsActorBasePendingKill && MovementBase)
+			#if (0)//!bForceNextFloorCheck && !IsActorBasePendingKill && MovementBase)
 			{
 				//UE_LOG(LogCharacterMovement, Log, TEXT("%s SKIP check for floor"), *CharacterOwner->GetName());
 				OutFloorResult = Output.CurrentFloor;
 				bNeedToValidateFloor = false;
 			}
-			else
+			#else
 			{
 				Output.bForceNextFloorCheck = false;
 				ComputeFloorDist(CapsuleLocation, FloorLineTraceDist, FloorSweepTraceDist, OutFloorResult, Output.ScaledCapsuleRadius, Output, DownwardSweepResult);
 			}
+			#endif
 		}
 	}
 
@@ -2703,7 +2706,7 @@ bool FUpdatedComponentAsyncInput::MoveComponent(const FVector& Delta, const FQua
 						UPrimitiveComponent* OverlapComponent = TestHit.Component.Get();
 
 						// Overlaps are speculative, this flag will be chcked when applying outputs.
-						if (OverlapComponent && (true/*OverlapComponent->GetGenerateOverlapEvents()*/ || bForceGatherOverlaps))
+						if (OverlapComponent /*&& (OverlapComponent->GetGenerateOverlapEvents() || bForceGatherOverlaps)*/)
 						{
 							if (!FUpdatedComponentAsyncInput::ShouldIgnoreOverlapResult(Input.World, nullptr/*Actor*/, *UpdatedComponent, TestHit.GetActor(), *OverlapComponent /*bCheckOverlapFlags=!bForceGatherOverlaps*/))
 							{
@@ -2933,6 +2936,7 @@ bool FUpdatedComponentAsyncInput::ShouldIgnoreHitResult(const UWorld* InWorld, F
 	if (TestHit.bBlockingHit)
 	{
 		// check "ignore bases" functionality
+		#if 0
 		if ((MoveFlags & MOVECOMP_IgnoreBases) && false/*MovingActor*/)	//we let overlap components go through because their overlap is still needed and will cause beginOverlap/endOverlap events
 		{
 			// ignore if there's a base relationship between moving actor and hit actor
@@ -2946,6 +2950,7 @@ bool FUpdatedComponentAsyncInput::ShouldIgnoreHitResult(const UWorld* InWorld, F
 				}
 			}
 		}
+		#endif
 
 		// If we started penetrating, we may want to ignore it if we are moving out of penetration.
 		// This helps prevent getting stuck in walls.

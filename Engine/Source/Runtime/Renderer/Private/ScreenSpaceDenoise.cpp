@@ -2553,7 +2553,7 @@ public:
 
 		// Denoise the entire integrand signal.
 		// TODO(Denoiser): this assume all the lights are going into lowest frequency harmonic.
-		if (1)
+		#if (1)
 		{
 			const int32 HarmonicId = IScreenSpaceDenoiser::kMultiPolychromaticPenumbraHarmonics - 1;
 
@@ -2589,13 +2589,14 @@ public:
 				PrevHistories, NewHistories,
 				/* out */ &ComposePassParameters->SignalIntegrand);
 		}
-		else
+		#else
 		{
 			ComposePassParameters->SignalIntegrand.Textures[0] = WhiteDummy;
 			ComposePassParameters->SignalIntegrand.Textures[1] = BlackDummy;
 			ComposePassParameters->SignalIntegrand.Textures[2] = WhiteDummy;
 			ComposePassParameters->SignalIntegrand.Textures[3] = BlackDummy;
 		}
+		#endif
 
 		// Merges the different harmonics.
 		FSSDSignalTextures ComposedHarmonics;

@@ -146,10 +146,11 @@ struct FShaderParameterStructBindingContext
 				FString ElementShaderBindingName;
 				if (bIsResourceArray)
 				{
-					if (0) // HLSLCC does not support array of resources.
+					#if 0 // HLSLCC does not support array of resources.
 						ElementShaderBindingName = FString::Printf(TEXT("%s[%d]"), *ShaderBindingName, ArrayElementId);
-					else
+					#else
 						ElementShaderBindingName = FString::Printf(TEXT("%s_%d"), *ShaderBindingName, ArrayElementId);
+					#endif
 				}
 				else
 				{

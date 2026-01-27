@@ -513,7 +513,7 @@ bool floatTetWild::CutMesh::get_intersecting_edges_and_points(std::vector<Vector
 
 bool floatTetWild::CutMesh::checkMesh() {
     return true;
-
+#if 0
     bool is_good = true;
     for (auto &m:map_v_ids) {
         int gv_id = m.first;
@@ -526,4 +526,5 @@ bool floatTetWild::CutMesh::checkMesh() {
         }
     }
     return is_good;
+#endif
 }

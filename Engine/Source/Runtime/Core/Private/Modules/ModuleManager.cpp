@@ -1533,27 +1533,24 @@ bool FModuleManager::IsModuleSafeToUse(const FName InModuleName) const
 		return true;
 	}
 
-	else
-	{
 #if UE_MERGED_MODULES
-
-		const FString& ModuleLibrary = ModulePathsCache[InModuleName];
-		if (LibraryHandles.Contains(ModuleLibrary))
-		{
-			// The merged library for this module is currently live
-			return true;
-		}
-
-#else
-
-		// Just check if the module is loaded
-		return IsModuleLoaded(InModuleName);
-
-#endif // UE_MERGED_MODULES
+	const FString& ModuleLibrary = ModulePathsCache[InModuleName];
+	if (LibraryHandles.Contains(ModuleLibrary))
+	{
+		// The merged library for this module is currently live
+		return true;
 	}
 
 	// Module is neither compiled-in, nor currently loaded
 	return false;
+
+#else
+
+	// Just check if the module is loaded
+	return IsModuleLoaded(InModuleName);
+
+#endif // UE_MERGED_MODULES
+
 }
 
 bool FModuleManager::Exec_Dev( UWorld* Inworld, const TCHAR* Cmd, FOutputDevice& Ar )

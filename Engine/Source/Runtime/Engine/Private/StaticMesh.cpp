@@ -8870,12 +8870,12 @@ bool UStaticMesh::BuildFromMeshDescriptions(const TArray<const FMeshDescription*
 		for (int32 LOD = 0; LOD < NewNumLODs; ++LOD)
 		{
 			// @todo: some way of customizing LOD screen size and/or calculate it based on mesh bounds
-			if (true)
+			#if 1
 			{
 				const float LODPowerBase = 0.75f;
 				GetRenderData()->ScreenSize[LOD].Default = FMath::Pow(LODPowerBase, LOD);
 			}
-			else
+			#else
 			{
 				// Possible model for flexible LODs
 				const float MaxDeviation = 100.0f; // specify
@@ -8890,6 +8890,7 @@ bool UStaticMesh::BuildFromMeshDescriptions(const TArray<const FMeshDescription*
 
 				GetRenderData()->ScreenSize[LOD].Default = ComputeBoundsScreenSize(FVector::ZeroVector, GetRenderData()->Bounds.SphereRadius, FVector(0.0f, 0.0f, ViewDistance + GetRenderData()->Bounds.SphereRadius), ProjMatrix);
 			}
+			#endif
 		}
 
 		// Set up physics-related data

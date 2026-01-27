@@ -1898,6 +1898,7 @@ void UCharacterMovementComponent::SimulatedTick(float DeltaSeconds)
 
 #if !(UE_BUILD_SHIPPING)
 			// debug
+			#if 0
 			if (CharacterOwner && false)
 			{
 				const FRotator OldRotation = OldRotationQuat.Rotator();
@@ -1909,6 +1910,7 @@ void UCharacterMovementComponent::SimulatedTick(float DeltaSeconds)
 				UE_LOG(LogRootMotion, Log,  TEXT("UCharacterMovementComponent::SimulatedTick DeltaMovement Translation: %s, Rotation: %s, MovementBase: %s"),
 					*(NewLocation - OldLocation).ToCompactString(), *(NewRotation - OldRotation).GetNormalized().ToCompactString(), *GetNameSafe(CharacterOwner->GetMovementBase()) );
 			}
+			#endif
 #endif // !(UE_BUILD_SHIPPING)
 		}
 
@@ -2998,7 +3000,7 @@ void UCharacterMovementComponent::PerformMovement(float DeltaSeconds)
 
 #if !(UE_BUILD_SHIPPING)
 			// debug
-			if (false)
+			#if 0
 			{
 				const FRotator OldActorRotation = OldActorRotationQuat.Rotator();
 				const FVector ResultingLocation = UpdatedComponent->GetComponentLocation();
@@ -3019,6 +3021,7 @@ void UCharacterMovementComponent::PerformMovement(float DeltaSeconds)
 				UE_LOG(LogRootMotion, Warning,  TEXT("PerformMovement Resulting DeltaError Translation: %s, Rotation: %s"),
 					*(ResultingLocation - OldLocation - RMTranslation).ToCompactString(), *(ResultingRotation - OldActorRotation - RMRotation).GetNormalized().ToCompactString() );
 			}
+			#endif
 #endif // !(UE_BUILD_SHIPPING)
 
 			// Root Motion has been used, clear
@@ -11282,6 +11285,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation(
 	UE_LOG(LogRootMotion, Log,  TEXT("ClientAdjustRootMotionPosition_Implementation TimeStamp: %f, ServerMontageTrackPosition: %f, ServerLocation: %s, ServerRotation: %s, ServerVelZ: %f, ServerBase: %s"),
 		TimeStamp, ServerMontageTrackPosition, *ServerLocation.ToCompactString(), *DecompressedRot.ToCompactString(), ServerVelZ, *GetNameSafe(ServerBase) );
 
+#if 0
 	// DEBUG - get some insight on where errors came from
 	if( false )
 	{
@@ -11293,6 +11297,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation(
 		UE_LOG(LogRootMotion, Log,  TEXT("\tErrors DeltaLocation: %s, DeltaRotation: %s, DeltaTrackPosition: %f"),
 			*DeltaLocation.ToCompactString(), *DeltaRotation.ToCompactString(), DeltaTrackPosition );
 	}
+#endif
 
 	// Server disagrees with Client on the Root Motion AnimMontage Track position.
 	if( CharacterOwner->bClientResimulateRootMotion || (ServerMontageTrackPosition != ClientData->LastAckedMove->RootMotionTrackPosition) )
@@ -11367,7 +11372,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionSourcePosition_Implement
 	if (bHasAnimRootMotion)
 	{
 		// DEBUG - get some insight on where errors came from
-		if( false )
+		#if 0
 		{
 			const FVector DeltaLocation = ServerLocation - ClientData->LastAckedMove->SavedLocation;
 			const FRotator DeltaRotation = (DecompressedRot - ClientData->LastAckedMove->SavedRotation).GetNormalized();
@@ -11377,6 +11382,7 @@ void UCharacterMovementComponent::ClientAdjustRootMotionSourcePosition_Implement
 			UE_LOG(LogRootMotion, Log,  TEXT("\tErrors DeltaLocation: %s, DeltaRotation: %s, DeltaTrackPosition: %f"),
 				*DeltaLocation.ToCompactString(), *DeltaRotation.ToCompactString(), DeltaTrackPosition );
 		}
+		#endif
 
 		// Server disagrees with Client on the Root Motion AnimMontage Track position.
 		if( CharacterOwner->bClientResimulateRootMotion || (ServerMontageTrackPosition != ClientData->LastAckedMove->RootMotionTrackPosition) )

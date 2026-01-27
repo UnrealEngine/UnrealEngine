@@ -320,7 +320,11 @@ static void CopyDebugNames(const FName* In, TArrayView<FMemberDeclaration> Out)
 {
 	for (FMemberDeclaration& Member : Out)
 	{
-		Member.DebugName = UE_GC_DEBUGNAMES ? *In++ : ToName(Member.Type);
+#if UE_GC_DEBUGNAMES
+		Member.DebugName = *In++;
+#else
+		Member.DebugName = ToName(Member.Type);
+#endif
 	}
 }
 

@@ -244,7 +244,7 @@ bool floatTetWild::is_seg_tri_cutted_2d(const std::array<Vector2, 2> &seg, const
         return false;
 
     return true;
-
+#if 0
     //////////
 
     std::array<int, 3> tri_seg;
@@ -282,6 +282,7 @@ bool floatTetWild::is_seg_tri_cutted_2d(const std::array<Vector2, 2> &seg, const
     }
 
     return false;
+#endif
 }
 
 bool floatTetWild::is_p_inside_tri_2d(const Vector2& p, const std::array<Vector2, 3> &tri) {

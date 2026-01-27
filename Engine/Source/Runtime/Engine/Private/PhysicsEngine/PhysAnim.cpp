@@ -754,13 +754,13 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 				FSkinWeightVertexBuffer& SkinWeightBuffer = *GetSkinWeightBuffer(0);
 				TArray<FMatrix44f> RefToLocals;
 				TArray<FVector3f> NewPositions;
-				if (true)
+				#if 1
 				{
 					SCOPE_CYCLE_COUNTER(STAT_SkinPerPolyVertices);
 					CacheRefToLocalMatrices(RefToLocals);
 					ComputeSkinnedPositions(this, NewPositions, RefToLocals, LODData, SkinWeightBuffer);
 				}
-				else	//keep old way around for now - useful for comparing performance
+				#else	//keep old way around for now - useful for comparing performance
 				{
 					NewPositions.AddUninitialized(LODData.GetNumVertices());
 					{
@@ -771,6 +771,7 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 						}
 					}
 				}
+				#endif
 				BodyInstance.UpdateTriMeshVertices(UE::LWC::ConvertArrayType<FVector>(NewPositions));
 			}
 			

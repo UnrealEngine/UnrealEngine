@@ -4262,9 +4262,9 @@ public:
 		FIntPoint Extent = FIntPoint(Width, Height);
 
 		const TCHAR* EmulateStereoSwapchainDebugName = TEXT("EmulateStereoSwapchainImage");
-		FRHITextureCreateDesc SwapchainImageDesc = true ?
-			FRHITextureCreateDesc::Create2DArray(EmulateStereoSwapchainDebugName).SetArraySize(2) :
-			FRHITextureCreateDesc::Create2D(EmulateStereoSwapchainDebugName);
+		FRHITextureCreateDesc SwapchainImageDesc = //true ?
+			FRHITextureCreateDesc::Create2DArray(EmulateStereoSwapchainDebugName).SetArraySize(2); //:
+			//FRHITextureCreateDesc::Create2D(EmulateStereoSwapchainDebugName);
 
 		SwapchainImageDesc.SetExtent(Width, Height);
 		SwapchainImageDesc.SetFormat(static_cast<EPixelFormat>(ActualFormat));

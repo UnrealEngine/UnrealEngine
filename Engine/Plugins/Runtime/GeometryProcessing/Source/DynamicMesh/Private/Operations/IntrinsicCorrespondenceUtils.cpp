@@ -147,11 +147,13 @@ void IntrinsicCorrespondenceUtils::FMeshConnection::Reset(const FDynamicMesh3& S
 				}
 				else
 				{
+					PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 					for (int32 EID : SurfMesh.VtxEdgesItr(VID))
 					{
 						RefEID = EID;
 						break;
 					}
+					PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 				}
 				VIDToReferenceEID[VID] = RefEID;
 			}

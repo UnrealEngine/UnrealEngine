@@ -123,10 +123,12 @@ int FDynamicMesh3::GetVtxSingleTriangle(int VertexID) const
 		return FDynamicMesh3::InvalidID;
 	}
 
+	PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 	for (int EID : VertexEdgeLists.Values(VertexID))
 	{
 		return Edges[EID].Tri[0];
 	}
+	PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
 	return FDynamicMesh3::InvalidID;
 }

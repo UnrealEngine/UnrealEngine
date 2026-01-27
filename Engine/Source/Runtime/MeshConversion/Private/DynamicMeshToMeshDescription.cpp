@@ -280,7 +280,7 @@ void FDynamicMeshToMeshDescription::UpdateAttributes(const FDynamicMesh3* MeshIn
 
 				MeshOut.ResumeUVIndexing();
 
-				if (0)
+				#if 0
 				{ 
 					// Verify the shared UVs and per-vertexinstance UVs match
 					for (int UVLayerIndex = 0; UVLayerIndex < NumLayers; UVLayerIndex++)
@@ -300,6 +300,7 @@ void FDynamicMeshToMeshDescription::UpdateAttributes(const FDynamicMesh3* MeshIn
 						}
 					}
 				}
+				#endif
 			}
 			else
 			{
@@ -839,7 +840,7 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 		bCopyGroupToPolyGroup = true;
 	}
 
-	// We register skeletal attributes if either bone names or skinning infomation is available
+	// We register skeletal attributes if either bone names or skinning information is available
 	if (bHasBones || bHasSkinWeightsAttributes)
 	{
 		FSkeletalMeshAttributes MeshOutAttributes(MeshOut);
