@@ -2,7 +2,6 @@
 
 #include "Widgets/Layout/SScrollBox.h"
 #include "Rendering/DrawElements.h"
-#include "Types/NavigationMetaData.h"
 #include "Types/SlateConstants.h"
 #include "Layout/LayoutUtils.h"
 #include "Widgets/SOverlay.h"
@@ -11,37 +10,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SScrollBox)
 
-namespace
-{
-static void AppendFocusableChildren(TArray<TSharedRef<SWidget>>& OutChildren, TSharedRef<SWidget> InWidget, TSharedPtr<SWidget>& OutFocusedWidget, uint32 InUserIndex)
-{
-	FChildren* InWidgetChildren = InWidget->GetChildren();
-	if (InWidgetChildren)
-	{
-		for (int32 SlotIndex = 0; SlotIndex < InWidgetChildren->Num(); ++SlotIndex)
-		{
-			TSharedRef<SWidget> Child = InWidgetChildren->GetChildAt(SlotIndex);
-			if (Child->GetVisibility().IsVisible())
-			{
-				if (Child->SupportsKeyboardFocus())
-				{
-					OutChildren.Add(Child);
-					const bool bHasUserFocus = Child->HasUserFocus(InUserIndex).IsSet() || Child->HasUserFocusedDescendants(InUserIndex);
-					if (bHasUserFocus)
-					{
-						ensureMsgf(!OutFocusedWidget.IsValid(), TEXT("This should only be set once"));
-						OutFocusedWidget = Child.ToSharedPtr();
-					}
-				}
-				else
-				{
-					AppendFocusableChildren(OutChildren, Child, OutFocusedWidget, InUserIndex);
-				}
-			}
-		}
-	}
-}
-}
 
 void SScrollBox::FSlot::Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
 {
@@ -67,9 +35,8 @@ void SScrollPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& Attribu
 	SScrollBox::FSlot::RegisterAttributes(Initializer);
 }
 
-void SScrollPanel::Construct(const FArguments& InArgs, TArray<SScrollBox::FSlot::FSlotArguments> InSlots, TSharedRef<SScrollBox> InScrollBox)
+void SScrollPanel::Construct(const FArguments& InArgs, TArray<SScrollBox::FSlot::FSlotArguments> InSlots)
 {
-	OwningScrollBox = InScrollBox;
 	PhysicalOffset = 0;
 	Children.AddSlots(MoveTemp(InSlots));
 	Orientation = InArgs._Orientation;
@@ -90,118 +57,6 @@ void SScrollPanel::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrange
 	else
 	{
 		ArrangeChildrenInStack<EOrientation::Orient_Vertical, TPanelChildren<SScrollBox::FSlot>, SScrollBox::FSlot>(GSlateFlowDirection, this->Children, AllottedGeometry, ArrangedChildren, ChildrenOffset, bAllowContentToShrink, ArrangedSize);
-	}
-}
-
-
-SScrollPanel::FArrangedWidgetsCache SScrollPanel::GetArrangedWidgetsForFocus(const FGeometry& MyGeometry, uint32 InUserIndex) const
-{
-	FArrangedWidgetsCache ReturnValue;
-
-	ReturnValue.UserIndex = InUserIndex;
-
-	// Find the Focused Child Widget, if it exists
-	AppendFocusableChildren(ReturnValue.Children, const_cast<SScrollPanel*>(this)->AsShared(), ReturnValue.UserFocusedWidget, InUserIndex);
-	if (ReturnValue.UserFocusedWidget.IsValid())
-	{
-		// Get FArrangedWidget for `UserFocusedWidget`
-		TMap<TSharedRef<SWidget>, FArrangedWidget> FocusToArranged;
-		if (FindChildGeometries(MyGeometry, { ReturnValue.UserFocusedWidget.ToSharedRef() }, FocusToArranged))
-		{
-			for (const TPair<TSharedRef<SWidget>, FArrangedWidget>& It : FocusToArranged)
-			{
-				ReturnValue.WidgetsToArranged.Emplace(It.Key, It.Value);
-			}
-		}
-	}
-
-	// Get FArrangedWidget for `ScrollBox`
-	TSharedPtr<SScrollBox> PinnedScrollBox = OwningScrollBox.IsValid() ? OwningScrollBox.Pin() : nullptr;
-	TSharedPtr<SWidget> ScrollBoxParent = PinnedScrollBox.IsValid() ? PinnedScrollBox->GetParentWidget() : nullptr;
-	if (ScrollBoxParent.IsValid())
-	{
-		FArrangedChildren ArrangedChildren(EVisibility::Visible);
-		ScrollBoxParent->ArrangeChildren(MyGeometry, ArrangedChildren);
-
-		// Get FArrangedWidget for `ScrollBox`
-		const TSharedRef<const SWidget> SelfRef = PinnedScrollBox.ToSharedRef();
-		if (FArrangedWidget* FoundSelfArranged = ArrangedChildren.GetInternalArray().FindByPredicate([SelfRef](const FArrangedWidget& WidgetIt) { return SelfRef == WidgetIt.Widget; }))
-		{
-			ReturnValue.WidgetsToArranged.Emplace(FoundSelfArranged->Widget, *FoundSelfArranged);
-		}
-	}
-
-	return ReturnValue;
-}
-
-TSharedPtr<SWidget> SScrollPanel::GetNextWidgetForFocus(
-	const FGeometry& MyGeometry,
-	const EUINavigation InNavigation,
-	const FArrangedWidgetsCache& InArrangedWidgets,
-	FNavigationMethod* InNavigationMethod,
-	TArray<FNavigationMethod::FDebugWidgetResult>& OutDebugResults) const
-{
-	TSharedPtr<SWidget> ReturnWidget;
-
-	FHittestGrid HitTestGrid;
-
-	if (InArrangedWidgets.UserFocusedWidget.IsValid())
-	{
-		const TSharedPtr<FNavigationMetaData> FocusWidgetNavMetaData = InArrangedWidgets.UserFocusedWidget->GetMetaData<FNavigationMetaData>();
-		const TSharedPtr<SWidget> ExplicitNextWidget = FocusWidgetNavMetaData.IsValid() ? FocusWidgetNavMetaData->GetFocusRecipient(InNavigation).Pin() : nullptr;
-		if (ExplicitNextWidget.IsValid())
-		{
-			return ExplicitNextWidget;
-		}
-	}
-
-	const TSharedPtr<const SScrollBox> OwningScrollBoxWidget = OwningScrollBox.IsValid() ? OwningScrollBox.Pin() : nullptr;
-
-	// If we have the FArrangedWidget for the focused widget and the owning scroll box 
-	const bool bFoundAllArrangedWidgets = OwningScrollBoxWidget.IsValid() && InArrangedWidgets.UserFocusedWidget.IsValid() &&
-		InArrangedWidgets.WidgetsToArranged.Contains(InArrangedWidgets.UserFocusedWidget.ToSharedRef()) && InArrangedWidgets.WidgetsToArranged.Contains(OwningScrollBoxWidget.ToSharedRef());
-	if (InNavigationMethod && bFoundAllArrangedWidgets)
-	{
-		// Use `this` widget's navigation rule to navigate
-		const FGeometry& ScrollBoxGeometry = OwningScrollBoxWidget->GetTickSpaceGeometry();
-		const FSlateRect Rect = ScrollBoxGeometry.GetRenderBoundingRect();
-
-		HitTestGrid.SetHittestArea(Rect.GetTopLeft(), OwningScrollBoxWidget->GetScrollPanelContentSize());
-
-		for (const TSharedRef<SWidget>& ScrollBoxChild : InArrangedWidgets.Children)
-		{
-			HitTestGrid.AddWidget(&ScrollBoxChild.Get(), 0, 0, FSlateInvalidationWidgetSortOrder());
-		}
-
-		check(InArrangedWidgets.UserFocusedWidget.IsValid());
-		InNavigationMethod->Initialize(&HitTestGrid, nullptr);
-			
-		const FNavigationReply FocusedNavigationReply = InArrangedWidgets.UserFocusedWidget->OnNavigation(MyGeometry, InNavigation);
-		ReturnWidget = InNavigationMethod->FindNextFocusableWidget(
-			InArrangedWidgets.WidgetsToArranged[InArrangedWidgets.UserFocusedWidget.ToSharedRef()], InNavigation, FocusedNavigationReply, InArrangedWidgets.WidgetsToArranged[OwningScrollBoxWidget.ToSharedRef()], InArrangedWidgets.UserIndex);
-	}
-
-	return ReturnWidget;
-}
-int32 SScrollPanel::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
-{
-	TSharedPtr<FNavigationMetaData> NavMetaData = OwningScrollBox.IsValid() ? OwningScrollBox.Pin()->GetMetaData<FNavigationMetaData>() : nullptr;
-	TInstancedStruct<FNavigationMethod> EmptyInstance;
-	TInstancedStruct<FNavigationMethod>& NavigationMethodInstance = NavMetaData.IsValid() ? NavMetaData->GetMutableNavigationMethodStruct() : EmptyInstance;
-	FNavigationMethod* NavigationMethod = NavigationMethodInstance.IsValid() ? NavigationMethodInstance.GetMutablePtr() : nullptr;
-
-	if (NavigationMethod)
-	{
-		// Use the content size of the scrollbox to navigate to offscreen rendered widgets
-		const FVector2D ScrollPanelSize = FVector2D::Max(AllottedGeometry.Size, GetArrangedSize());
-		const FGeometry ScrollBoxGeometry = AllottedGeometry.MakeChild(ScrollPanelSize, FSlateLayoutTransform());
-		const FSlateRect BoundingRect =  OwningScrollBox.IsValid() ? OwningScrollBox.Pin()->GetHitTestBoundingRect() : GetHitTestBoundingRect();
-
-		return SPanel::OnPaint(Args, ScrollBoxGeometry, BoundingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-	}
-	else
-	{
-		return SPanel::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	}
 }
 
@@ -306,7 +161,7 @@ void SScrollBox::Construct( const FArguments& InArgs )
 		bScrollBarIsExternal = false;
 	}
 
-	SAssignNew(ScrollPanel, SScrollPanel, MoveTemp(const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots)), StaticCastSharedRef<SScrollBox>(AsShared()))
+	SAssignNew(ScrollPanel, SScrollPanel, MoveTemp(const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots)))
 		.Clipping(InArgs._Clipping)
 		.Orientation(Orientation)
 		.BackPadScrolling(BackPadScrolling)
@@ -1278,30 +1133,6 @@ void SScrollBox::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 
 FNavigationReply SScrollBox::OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent)
 {
-	TSharedPtr<FNavigationMetaData> NavMetaData = GetMetaData<FNavigationMetaData>();
-	TInstancedStruct<FNavigationMethod> EmptyInstance;
-	TInstancedStruct<FNavigationMethod>& NavigationMethodInstance = NavMetaData.IsValid() ? NavMetaData->GetMutableNavigationMethodStruct() : EmptyInstance;
-	FNavigationMethod* NavigationMethod = NavigationMethodInstance.IsValid() ? NavigationMethodInstance.GetMutablePtr() : nullptr;
-
-	if (NavigationMethod)
-	{
-		SScrollPanel::FArrangedWidgetsCache ArrangedWidgets = ScrollPanel->GetArrangedWidgetsForFocus(MyGeometry, InNavigationEvent.GetUserIndex());
-		TArray<FNavigationMethod::FDebugWidgetResult> DebugResults;
-		const EUINavigation NavigationType = InNavigationEvent.GetNavigationType();
-
-		TSharedPtr<SWidget> NextFocusableChild = ScrollPanel->GetNextWidgetForFocus(MyGeometry, NavigationType, ArrangedWidgets, NavigationMethod, DebugResults);
-		if (NextFocusableChild.IsValid())
-		{
-			InternalScrollDescendantIntoView(MyGeometry, NextFocusableChild, false, NavigationDestination, NavigationScrollPadding);
-			return FNavigationReply::Explicit(NextFocusableChild);
-		}
-	}
-
-	return OnNavigation_Default(MyGeometry, InNavigationEvent);
-}
-
-FNavigationReply SScrollBox::OnNavigation_Default(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent)
-{
 	TSharedPtr<SWidget> FocusedChild;
 	int32 FocusedChildIndex = -1;
 	int32 FocusedChildDirection = 0;
@@ -1381,29 +1212,6 @@ FNavigationReply SScrollBox::OnNavigation_Default(const FGeometry& MyGeometry, c
 	}
 
 	return SCompoundWidget::OnNavigation(MyGeometry, InNavigationEvent);
-}
-
-FSlateRect SScrollBox::GetHitTestBoundingRect() const
-{
-	const FGeometry WidgetGeo = GetPaintSpaceGeometry();
-	FSlateRect RenderRect = WidgetGeo.GetLayoutBoundingRect();
-
-	const FVector2f ContentSize = GetScrollPanelContentSize();
-	const FVector2f TransformedContentSize = WidgetGeo.GetAccumulatedLayoutTransform().TransformVector(ContentSize);
-
-	RenderRect.Bottom = RenderRect.Top + TransformedContentSize.Y;
-	RenderRect.Right = RenderRect.Left + TransformedContentSize.X;
-
-	if (Orientation == EOrientation::Orient_Vertical)
-	{
-		RenderRect.Top -= DesiredScrollOffset;
-	}
-	else
-	{
-		RenderRect.Left -= DesiredScrollOffset;
-	}
-
-	return RenderRect;
 }
 
 FReply SScrollBox::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)

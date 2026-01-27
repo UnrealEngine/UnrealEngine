@@ -128,11 +128,6 @@ public:
 		NavigationMethodStruct = InNavigationMethodStruct;
 	}
 
-	TInstancedStruct<FNavigationMethod>& GetMutableNavigationMethodStruct()
-	{
-		return NavigationMethodStruct;
-	}
-
 	const TInstancedStruct<FNavigationMethod>& GetNavigationMethodStruct() const
 	{
 		return NavigationMethodStruct;

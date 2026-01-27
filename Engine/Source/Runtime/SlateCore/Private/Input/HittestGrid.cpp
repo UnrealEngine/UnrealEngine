@@ -699,14 +699,15 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetExperimental(const FArr
 	return NextFocusedWidget;
 }
 
-FSlateRect FHittestGrid::GetWidgetRenderBoundingRect(const TSharedPtr<const SWidget>& Widget) const
+FSlateRect FHittestGrid::GetWidgetRenderBoundingRect(const TSharedPtr<SWidget>& Widget) const
 {
 	if (!Widget.IsValid())
 	{
 		return FSlateRect();
 	}
-
-	return Widget->GetHitTestBoundingRect().OffsetBy(-GridWindowOrigin);
+	FGeometry WidgetGeo = Widget->GetPaintSpaceGeometry();
+	WidgetGeo.AppendTransform(FSlateLayoutTransform(-GridWindowOrigin));
+	return WidgetGeo.GetRenderBoundingRect();
 }
 
 FIntPoint FHittestGrid::GetCellCoordinate(UE::Slate::FDeprecateVector2DParameter Position) const
