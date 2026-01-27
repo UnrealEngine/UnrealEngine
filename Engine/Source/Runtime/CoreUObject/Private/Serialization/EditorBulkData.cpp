@@ -190,10 +190,38 @@ const FLinkerLoad* GetLinkerLoadFromOwner(UObject* Owner)
 	}
 }
 
-/** Utility for finding the FPackageTrailer associated with a given UObject */
-static const FPackageTrailer* GetTrailerFromOwner(UObject* Owner)
+/** Utility for finding the package path associated with a given UObject */
+static FPackagePath GetPackagePathFromOwner(UObject* Owner)
 {
 	const FLinkerLoad* Linker = GetLinkerLoadFromOwner(Owner);
+
+	if (Linker != nullptr)
+	{
+		return Linker->GetPackagePath();
+	}
+	else
+	{
+		return FPackagePath();
+	}
+}
+
+bool GCVarAllowLinkerFromArchive = true;
+static FAutoConsoleVariableRef CVar_AllowLinkerFromArchive(
+	TEXT("Serialization.AllowLinkerFromArchive"),
+	GCVarAllowLinkerFromArchive,
+	TEXT("When enabled we can attempt to find a FLinkerLoad from the archive as well as the UObject. Set to false for the old behavior")
+);
+
+/** Utility for finding the FPackageTrailer associated from either a UObject or FArchive */
+static const FPackageTrailer* FindPackageTrailer(UObject* Owner, FArchive& Ar)
+{
+	const FLinkerLoad* Linker = GetLinkerLoadFromOwner(Owner);
+
+	if (Linker == nullptr && GCVarAllowLinkerFromArchive)
+	{
+		Linker = Cast<FLinkerLoad>(Ar.GetLinker());
+	}
+
 	if (Linker != nullptr)
 	{
 		return Linker->GetPackageTrailer();
@@ -204,10 +232,15 @@ static const FPackageTrailer* GetTrailerFromOwner(UObject* Owner)
 	}
 }
 
-/** Utility for finding the package path associated with a given UObject */
-static FPackagePath GetPackagePathFromOwner(UObject* Owner)
+/** Utility for finding the package path associated from either a UObject or FArchive */
+static FPackagePath FindPackagePath(UObject* Owner, FArchive& Ar)
 {
 	const FLinkerLoad* Linker = GetLinkerLoadFromOwner(Owner);
+
+	if (Linker == nullptr && GCVarAllowLinkerFromArchive)
+	{
+		Linker = Cast<FLinkerLoad>(Ar.GetLinker());
+	}
 
 	if (Linker != nullptr)
 	{
@@ -1171,8 +1204,8 @@ void FEditorBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAllowRegiste
 			OffsetInFile = INDEX_NONE;
 			PackagePath.Empty();
 
-			const FPackageTrailer* Trailer = GetTrailerFromOwner(Owner);
-				
+			const FPackageTrailer* Trailer = FindPackageTrailer(Owner, Ar);
+
 			if (IsStoredInPackageTrailer())
 			{
 				checkf(Trailer != nullptr, TEXT("Payload was stored in a package trailer, but there no trailer loaded. [%s]"), *GetDebugNameFromOwner(Owner));
@@ -1219,7 +1252,7 @@ void FEditorBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAllowRegiste
 				FArchive* CacheableArchive = Ar.GetCacheableArchive();
 				if (Ar.IsAllowingLazyLoading() && CacheableArchive != nullptr)
 				{
-					PackagePath = GetPackagePathFromOwner(Owner);
+					PackagePath = FindPackagePath(Owner, Ar);
 				}
 				else
 				{
