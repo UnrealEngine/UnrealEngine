@@ -14,7 +14,6 @@
 #include "HAL/FileManager.h"
 #include "MuCO/CustomizableObjectSystem.h"		// For defines related to memory function replacements.
 #include "MuCO/CustomizableObjectInstanceUsage.h"
-#include "MuCO/CustomizableSkeletalMeshActor.h"
 #include "MuCO/ICustomizableObjectModule.h"		// For instance editor command utility function
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuCOE/CustomizableInstanceDetails.h"
@@ -1122,8 +1121,11 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 
 	TArray<const UCustomizableObject*> VisitedObjects;
     UCustomizableObjectNodeObject* RootNode = GraphTraversal::GetFullGraphRootNode(Object, VisitedObjects);
-
-	GraphTraversal::VisitNodes(*RootNode, Visit);
+	
+	if (RootNode)
+	{
+		GraphTraversal::VisitNodes(*RootNode, Visit);
+	}
 	
 	// Done
 	return Result;

@@ -65,7 +65,11 @@ bool GetParentsUntilRoot(const UCustomizableObject* Object, TArray<UCustomizable
 /** Returns true if the Candidate is parent of the current Customizable Object */
 bool HasCandidateAsParent(UCustomizableObjectNodeObject* Node, UCustomizableObject* ParentCandidate);
 
-/** Return the full graph Customizable Object root of the given node. */
+/** Return the full graph Customizable Object root of the given node.
+ * @param Node The CO Node we want to get its root CO
+ * @param VisitedObjects List of objects used to record the search path already taken. It is used to determine if a cycle has been found.
+ * return The root CO. It can be null if a cycle has been found.
+ */
 UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject* Node, TArray<UCustomizableObject*>& VisitedObjects);
 
 namespace GraphTraversal
@@ -82,6 +86,14 @@ namespace GraphTraversal
 		 * object does not have any parent.	*/
 	CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObject* GetRootObject(UCustomizableObject* ChildObject);
 	CUSTOMIZABLEOBJECTEDITOR_API const UCustomizableObject* GetRootObject(const UCustomizableObject* ChildObject);
+
+	/**
+	 * Provided a CO it looks for cylindrical references while going up in search of the root CO. It is quite similar with GetRootObject but, instead
+	 * of returning the root CO will instead return you the CO that was found to be referencing the provided node
+	 * @param ChildObject The object where to start the search for cylindrical references.
+	 * @return The CO that is referencing the provided one.
+	 */
+	CUSTOMIZABLEOBJECTEDITOR_API const UCustomizableObject* GetCylindricallyReferencedObject(const UCustomizableObject* ChildObject);
 	
 	/** Return the full graph Customizable Object Node root of the node given as parameter */
 	UCustomizableObjectNodeObject* GetFullGraphRootNode(const UCustomizableObject* Object, TArray<const UCustomizableObject*>& VisitedObjects);

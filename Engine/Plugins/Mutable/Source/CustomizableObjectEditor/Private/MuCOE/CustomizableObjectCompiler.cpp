@@ -284,25 +284,33 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	
 	if (!UCustomizableObjectSystem::IsActive())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to compile Customizable Object [%s]. Mutable is disabled. To enable it set the CVar Mutable.Enabled to true."), *CurrentObject->GetName());
+		CompilerLog( LOCTEXT("CompilationFailure_MutableIsDisabled","Failed to compile Customizable Object. Mutable is disabled. To enable it set the CVar Mutable.Enabled to true."), CurrentObject, EMessageSeverity::Warning);
 		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
 		return;
 	}
 
-	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CurrentObject);
-	check(RootObject);
+	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CurrentObject);
+	if (!RootObject)
+	{
+		const UCustomizableObject* OtherObject = GraphTraversal::GetCylindricallyReferencedObject(CurrentObject);
+		check(OtherObject);
+
+		CompilerLog( LOCTEXT("CompilationFailure_COCircularReferenceFound", "Failed to compile Customizable Object. A circular reference between this and another CO was found."), {CurrentObject, OtherObject}, EMessageSeverity::Warning);
+		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
+		return;
+	}
 
 	if (RootObject->VersionBridge && !RootObject->VersionBridge->GetClass()->ImplementsInterface(UCustomizableObjectVersionBridgeInterface::StaticClass()))
 	{
-		UE_LOG(LogMutable, Warning, TEXT("In Customizable Object [%s], the VersionBridge asset [%s] does not implement the required UCustomizableObjectVersionBridgeInterface."),
-			*RootObject->GetName(), *RootObject->VersionBridge.GetName());
+		const FText WarningText = FText::Format(LOCTEXT("CompilationFailure_RootNotImplementingVersionBridgeInterface", "Failed to compile Customizable Object. The VersionBridge asset {0} does not implement the required UCustomizableObjectVersionBridgeInterface"),  FText::FromString(RootObject->VersionBridge.GetName()));
+		CompilerLog( WarningText, {RootObject, RootObject->VersionBridge}, EMessageSeverity::Warning);
 		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
 		return;
 	}
 
 	if (!CurrentOptions.bIsCooking && IsRunningCookCommandlet())
 	{
-		UE_LOG(LogMutable, Display, TEXT("Editor compilation suspended for Customizable Object [%s]. Can not compile COs when the cook commandlet is running. "), *CurrentObject->GetName());
+		CompilerLog( LOCTEXT("CompilationSuspended_CookInProgress", "Editor compilation suspended. Can not compile COs when the cook commandlet is running."), CurrentObject, EMessageSeverity::Info);
 		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
 		return;
 	}

@@ -12,7 +12,6 @@
 #include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialParameter.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackApplication.h"
@@ -24,7 +23,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
@@ -302,7 +300,7 @@ bool GetParentsUntilRoot(const UCustomizableObject* Object, TArray<UCustomizable
 		}
 		else
 		{
-			// This object has already been visted which means that there is a Cycle between Customizable Objects
+			// This object has already been visited which means that there is a Cycle between Customizable Objects
 			return false;
 		}
 
@@ -371,6 +369,30 @@ UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject*
 }
 
 
+UCustomizableObject* GetCylindricallyReferencedObject(const UCustomizableObjectNodeObject* Node, TArray<UCustomizableObject*>& VisitedObjects)
+{
+	if (Node->ParentObject != nullptr)
+	{
+		VisitedObjects.Add(Node->ParentObject);
+
+		UCustomizableObjectNodeObject* Root = GetRootNode(Node->ParentObject);
+		check(Root);
+		
+		if (VisitedObjects.Contains(Root->ParentObject))
+		{
+			//There is a cycle so report about what node is the cause
+			return Root->ParentObject;
+		}
+		else
+		{
+			return GetCylindricallyReferencedObject(Root, VisitedObjects);
+		}
+	}
+
+	return nullptr;
+}
+
+
 UCustomizableObject* GraphTraversal::GetObject(const UCustomizableObjectNode& Node)
 {
 	if (Node.IsInMacro())
@@ -403,6 +425,22 @@ const UCustomizableObject* GraphTraversal::GetRootObject(const UCustomizableObje
 	// No parent object found, return input as the parent of the graph
 	// This can also mean the ObjectRootNode does not exist because it has not been opened yet (so no nodes have been generated)
 	return ChildObject;
+}
+
+
+const UCustomizableObject* GraphTraversal::GetCylindricallyReferencedObject(const UCustomizableObject* ChildObject)
+{
+	// Grab a node to start the search -> Get the root since it should be always present
+	UCustomizableObjectNodeObject* ObjectRootNode = GetRootNode(ChildObject);
+
+	if (ObjectRootNode && ObjectRootNode->ParentObject)
+	{
+		TArray<UCustomizableObject*> VisitedNodes;
+		return GetCylindricallyReferencedObject(ObjectRootNode, VisitedNodes);
+	}
+
+	// No parent object found so there can be no cycle
+	return nullptr;
 }
 
 
@@ -777,7 +815,7 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetR
 {
 	MUTABLE_CPUPROFILER_SCOPE(GetNodeGroupObjectNodeMappingImmersive);
 	
-	if (Visited.Contains(Object))
+	if (!Object || Visited.Contains(Object))
 	{
 		return;
 	}

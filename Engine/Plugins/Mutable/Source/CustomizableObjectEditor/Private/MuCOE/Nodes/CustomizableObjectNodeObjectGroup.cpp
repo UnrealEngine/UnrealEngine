@@ -59,7 +59,8 @@ void UCustomizableObjectNodeObjectGroup::PostEditChangeProperty(FPropertyChanged
 					TArray<const UCustomizableObject*> VisitedObjects;
 					CurrentRootNode = GraphTraversal::GetFullGraphRootNode(CurrentRootNode->ParentObject, VisitedObjects);
 				}
-				if (!CurrentRootNode->ParentObject)
+				
+				if (CurrentRootNode && !CurrentRootNode->ParentObject)
 				{
 					for (FCustomizableObjectState& State : CurrentRootNode->States)
 					{
