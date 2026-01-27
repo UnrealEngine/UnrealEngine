@@ -178,9 +178,17 @@ FAnimNextParamType FAnimNextParamType::FromProperty(const FProperty* InProperty)
 	{
 		Type.ValueType = EPropertyBagPropertyType::Bool;
 	}
-	else if (InProperty->IsA<FByteProperty>())
+	else if (const FByteProperty* ByteProperty = CastField<const FByteProperty>(InProperty))
 	{
-		Type.ValueType = EPropertyBagPropertyType::Byte;
+		if (ByteProperty->Enum != nullptr)
+		{
+			Type.ValueType = EPropertyBagPropertyType::Enum;
+			Type.ValueTypeObject = ByteProperty->Enum;
+		}
+		else
+		{
+			Type.ValueType = EPropertyBagPropertyType::Byte;
+		}
 	}
 	else if (InProperty->IsA<FIntProperty>())
 	{
@@ -647,7 +655,12 @@ FAnimNextParamType FAnimNextParamType::FromString(const FString& InString)
 			ObjectInnerString = InTypeString.RightChop(1).TrimStartAndEnd();
 			ObjectValueType = EValueType::Enum;
 		}
-		
+		else if(InTypeString.StartsWith(TEXT("TEnumAsByte<U"), ESearchCase::CaseSensitive))
+		{
+			ObjectInnerString = InTypeString.RightChop(13).LeftChop(1).TrimStartAndEnd();
+			ObjectValueType = EValueType::Enum;
+		}
+
 		if(UObject* ObjectType = FindFirstObject<UObject>(*ObjectInnerString, EFindFirstObjectOptions::NativeFirst))
 		{
 			OutType.ValueType = ObjectValueType;

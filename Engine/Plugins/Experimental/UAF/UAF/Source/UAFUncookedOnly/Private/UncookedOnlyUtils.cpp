@@ -804,7 +804,6 @@ FEdGraphPinType FUtils::GetPinTypeFromParamType(const FAnimNextParamType& InPara
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Text;
 		break;
 	case EPropertyBagPropertyType::Enum:
-		// @todo: some pin coloring is not correct due to this (byte-as-enum vs enum). 
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Enum;
 		PinType.PinSubCategoryObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
 		break;

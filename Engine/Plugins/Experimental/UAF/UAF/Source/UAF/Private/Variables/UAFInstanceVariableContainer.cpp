@@ -76,11 +76,22 @@ namespace UE::UAF::Private
 		}
 		case EPropertyBagPropertyType::Enum:
 		{
-			const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(InProperty);
-			const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-			check(UnderlyingProperty);
-			OutValue = UnderlyingProperty->GetSignedIntPropertyValue(Address);
-			return EPropertyBagResult::Success;
+			if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+			{
+				const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+				check(UnderlyingProperty);
+				OutValue = UnderlyingProperty->GetSignedIntPropertyValue(Address);
+				return EPropertyBagResult::Success;
+			}
+			else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
+			{
+				if (ByteProperty->Enum != nullptr)
+				{
+					OutValue = ByteProperty->GetPropertyValue(Address);
+					return EPropertyBagResult::Success;
+				}
+			}
+			return EPropertyBagResult::TypeMismatch;
 		}
 		default:
 			return EPropertyBagResult::TypeMismatch;
@@ -144,11 +155,22 @@ namespace UE::UAF::Private
 		}
 		case EPropertyBagPropertyType::Enum:
 		{
-			const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(InProperty);
-			const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-			check(UnderlyingProperty);
-			OutValue = UnderlyingProperty->GetUnsignedIntPropertyValue(Address);
-			return EPropertyBagResult::Success;
+			if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+			{
+				const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+				check(UnderlyingProperty);
+				OutValue = UnderlyingProperty->GetUnsignedIntPropertyValue(Address);
+				return EPropertyBagResult::Success;
+			}
+			else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
+			{
+				if (ByteProperty->Enum != nullptr)
+				{
+					OutValue = ByteProperty->GetPropertyValue(Address);
+					return EPropertyBagResult::Success;
+				}
+			}
+			return EPropertyBagResult::TypeMismatch;
 		}
 		default:
 			return EPropertyBagResult::TypeMismatch;
@@ -212,11 +234,22 @@ namespace UE::UAF::Private
 		}
 		case EPropertyBagPropertyType::Enum:
 		{
-			const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(InProperty);
-			const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-			check(UnderlyingProperty);
-			OutValue = static_cast<double>(UnderlyingProperty->GetSignedIntPropertyValue(Address));
-			return EPropertyBagResult::Success;
+			if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+			{
+				const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+				check(UnderlyingProperty);
+				OutValue = static_cast<double>(UnderlyingProperty->GetSignedIntPropertyValue(Address));
+				return EPropertyBagResult::Success;
+			}
+			else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
+			{
+				if (ByteProperty->Enum != nullptr)
+				{
+					OutValue = ByteProperty->GetPropertyValue(Address);
+					return EPropertyBagResult::Success;
+				}
+			}
+			return EPropertyBagResult::TypeMismatch;
 		}
 		default:
 			return EPropertyBagResult::TypeMismatch;
@@ -251,18 +284,32 @@ namespace UE::UAF::Private
 			return EPropertyBagResult::TypeMismatch;
 		}
 
-		const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(InProperty);
-		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-		check(UnderlyingProperty);
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+		{
+			const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+			check(UnderlyingProperty);
 
-		if (RequestedEnum != EnumProperty->GetEnum())
+			if (RequestedEnum != EnumProperty->GetEnum())
+			{
+				return EPropertyBagResult::TypeMismatch;
+			}
+
+			OutValue = static_cast<uint8>(UnderlyingProperty->GetUnsignedIntPropertyValue(Address));
+			return EPropertyBagResult::Success;
+		}
+		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
+		{
+			if (RequestedEnum != ByteProperty->Enum)
+			{
+				return EPropertyBagResult::TypeMismatch;
+			}
+			OutValue = ByteProperty->GetPropertyValue(Address);
+			return EPropertyBagResult::Success;
+		}
+		else
 		{
 			return EPropertyBagResult::TypeMismatch;
 		}
-
-		OutValue = static_cast<uint8>(UnderlyingProperty->GetUnsignedIntPropertyValue(Address));
-
-		return EPropertyBagResult::Success;
 	}
 
 	EPropertyBagResult GetPropertyValueAsStruct(const FProperty* InProperty, EPropertyBagPropertyType InValueType, const void* Address, const UScriptStruct* RequestedStruct, uint8* OutValue)
