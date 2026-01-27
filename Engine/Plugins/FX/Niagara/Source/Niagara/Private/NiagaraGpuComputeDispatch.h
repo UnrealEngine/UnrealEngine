@@ -300,11 +300,11 @@ private:
 	{
 		bool								bCacheValid = false;
 		bool								bValidForPass = false;
-		FTextureRHIRef						PageAtlasTexture;
-		FTextureRHIRef						CoverageAtlasTexture;
-		TRefCountPtr<FRDGPooledBuffer>		PageObjectGridBuffer;
-		FTextureRHIRef						PageTableTexture;
-		FTextureRHIRef						MipTexture;
+		FRHITexture*						PageAtlasTexture = nullptr;
+		FRHITexture*						CoverageAtlasTexture = nullptr;
+		FRDGPooledBuffer*					PageObjectGridBuffer = nullptr;
+		FRHITexture*						PageTableTexture = nullptr;
+		FRHITexture*						MipTexture = nullptr;
 		FGlobalDistanceFieldParameterData	GDFParameterData;
 	};
 	FCachedDistanceFieldData			CachedGDFData;

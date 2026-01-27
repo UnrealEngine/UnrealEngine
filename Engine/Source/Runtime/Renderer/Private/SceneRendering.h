@@ -640,14 +640,14 @@ public:
 
 	FGlobalDistanceFieldParameterData ParameterData;
 
-	TRefCountPtr<FRDGPooledBuffer> PageFreeListAllocatorBuffer;
-	TRefCountPtr<FRDGPooledBuffer> PageFreeListBuffer;
-	TRefCountPtr<IPooledRenderTarget> PageAtlasTexture;
-	TRefCountPtr<IPooledRenderTarget> CoverageAtlasTexture;
-	TRefCountPtr<FRDGPooledBuffer> PageObjectGridBuffer;
-	TRefCountPtr<IPooledRenderTarget> PageTableCombinedTexture;
-	TRefCountPtr<IPooledRenderTarget> PageTableLayerTextures[GDF_Num];
-	TRefCountPtr<IPooledRenderTarget> MipTexture;
+	FRDGPooledBuffer* PageFreeListAllocatorBuffer = nullptr;
+	FRDGPooledBuffer* PageFreeListBuffer = nullptr;
+	IPooledRenderTarget* PageAtlasTexture = nullptr;
+	IPooledRenderTarget* CoverageAtlasTexture = nullptr;
+	FRDGPooledBuffer* PageObjectGridBuffer = nullptr;
+	IPooledRenderTarget* PageTableCombinedTexture = nullptr;
+	IPooledRenderTarget* PageTableLayerTextures[GDF_Num] = {};
+	IPooledRenderTarget* MipTexture = nullptr;
 
 	void UpdateParameterData(float MaxOcclusionDistance, bool bLumenEnabled, float LumenSceneViewDistance, FVector PreViewTranslation);
 };

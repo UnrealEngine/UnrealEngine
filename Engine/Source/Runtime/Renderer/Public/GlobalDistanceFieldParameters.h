@@ -17,7 +17,6 @@ class FShaderParameterMap;
 class FGlobalDistanceFieldParameterData
 {
 public:
-
 	FGlobalDistanceFieldParameterData()
 	{
 		FPlatformMemory::Memzero(this, sizeof(FGlobalDistanceFieldParameterData));
@@ -31,7 +30,7 @@ public:
 	float MipTransition;
 	FRHITexture* PageAtlasTexture;
 	FRHITexture* CoverageAtlasTexture;
-	TRefCountPtr<FRDGPooledBuffer> PageObjectGridBuffer;
+	FRDGPooledBuffer* PageObjectGridBuffer;
 	FRHITexture* PageTableTexture;
 	FRHITexture* MipTexture;
 	int32 ClipmapSizeInPages;
