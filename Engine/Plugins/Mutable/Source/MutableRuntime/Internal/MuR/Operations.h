@@ -490,6 +490,8 @@ namespace UE::Mutable::Private
             // If not negative, index of the skeleton to set to the mesh from the skeleton
             // constant array.
             int32 Skeleton;
+        	
+        	PASSTHROUGH_ID ClothID;
         };
 
     	struct MaterialConstantArgs

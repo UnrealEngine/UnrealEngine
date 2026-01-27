@@ -1095,8 +1095,10 @@ namespace UE::Mutable::Private
 			OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
 			EMeshContentFlags MeshContentFlags = (EMeshContentFlags)Item.ExecutionOptions;
 
+			const TPassthroughObjectPtr<UClothingAssetCommon> ClothAsset = FindPassthrough<UClothingAssetCommon>(Args.ClothID);
+        		
 			TManagedPtr<const FMesh> Source;
-			Program.GetConstant(Args.Value, Args.Skeleton, Source, MeshContentFlags, 
+			Program.GetConstant(Args.Value, Args.Skeleton, ClothAsset, Source, MeshContentFlags, 
 					[this](int32 BudgetReserve){ return CreateMesh(BudgetReserve); });
 			
 			if (!Source)

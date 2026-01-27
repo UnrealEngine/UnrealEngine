@@ -114,7 +114,8 @@ namespace UE::Mutable::Private
 						EMeshCopyFlags::WithSurfaces      | 
 						EMeshCopyFlags::WithVertexBuffers |
 						EMeshCopyFlags::WithIndexBuffers  |
-						EMeshCopyFlags::WithLayouts;
+						EMeshCopyFlags::WithLayouts		  |
+						EMeshCopyFlags::WithClothData;
 
 				TManagedPtr<FMesh> MeshGeometryData = MeshData->Clone(GeometryDataCopyFlags);
 
@@ -453,6 +454,8 @@ namespace UE::Mutable::Private
 					check(!MeshValue->PassthroughObject);
 					
 					Args.Value = AddConstantMesh(Program, MeshValue, *Options);
+					Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAsset.Reset() : PASSTHROUGH_ID_INVALID;
+
 					int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
 					check(DataDescIndex == Args.Value);
 
@@ -534,9 +537,7 @@ namespace UE::Mutable::Private
 						MaterialValue->ImageParameters.Add(ImageOperation.Key, ImageParameterData);
 					}
 
-					Args.ID = MaterialValue->PassthroughObject.GetId();
-					MaterialValue->PassthroughObject = {}; // Not serialized but compared. Set to invalid to avoid duplicating it.
-					
+					Args.ID = MaterialValue->PassthroughObject.Reset(); // Not serialized but compared. Set to invalid to avoid duplicating it.
 					Args.Value = Program.AddConstant(MaterialValue);
 					
 					linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();

@@ -24,7 +24,6 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
-#include "ClothingAsset.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 

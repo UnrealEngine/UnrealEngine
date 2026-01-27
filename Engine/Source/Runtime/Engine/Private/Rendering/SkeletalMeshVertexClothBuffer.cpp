@@ -174,7 +174,7 @@ void FSkeletalMeshVertexClothBuffer::SerializeMetaData(FArchive& Ar)
 * Initializes the buffer with the given vertices.
 * @param InVertices - The vertices to initialize the buffer with.
 */
-void FSkeletalMeshVertexClothBuffer::Init(const TArray<FMeshToMeshVertData>& InMappingData, const TArray<FClothBufferIndexMapping>& InClothIndexMapping)
+void FSkeletalMeshVertexClothBuffer::Init(const TArrayView<const FMeshToMeshVertData>& InMappingData, const TArrayView<const FClothBufferIndexMapping>& InClothIndexMapping)
 {
 	// Allocate new data
 	AllocateData();

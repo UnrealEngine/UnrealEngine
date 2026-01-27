@@ -603,10 +603,7 @@ namespace  UE::Mutable::Private
 		{
 			if (LiveInstance->PassthroughObjectLoader)
 			{
-				TPassthroughObjectPtr<T> PassthroughObject = LiveInstance->PassthroughObjectLoader->Find<T>(Id);
-				check(PassthroughObject); // Object not discovered in the CodeRunnerBegin.
-				
-				return PassthroughObject;
+				return LiveInstance->PassthroughObjectLoader->FindChecked<T>(Id);
 			}
 			else
 			{

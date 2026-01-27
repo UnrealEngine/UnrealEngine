@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuR/PassthroughObject.h"
 
@@ -22,7 +22,7 @@ namespace UE::Mutable::Private
 
 	void FPassthroughObjectLoader::Load(const TMap<PASSTHROUGH_ID, TSoftObjectPtr<UObject>>& ResolutionMap, TArray<FSoftObjectPath>& AssetsToStream) const
 	{
-		for (const TPair<PASSTHROUGH_ID, TPassthroughObjectPtr<UObject>>& Pair:  PassthroughObjects)
+		for (const TPair<PASSTHROUGH_ID, TPassthroughObjectPtr<UObject>>& Pair : PassthroughObjects)
 		{
 			const TPassthroughObjectPtr<UObject>& ExternalObject = Pair.Value;
 				
@@ -33,10 +33,7 @@ namespace UE::Mutable::Private
 			}
 
 			const PASSTHROUGH_ID ID = ExternalObject.Resource->Get<PASSTHROUGH_ID>();
-			if (ID == PASSTHROUGH_ID_INVALID)
-			{
-				continue;
-			}
+			check(ID != PASSTHROUGH_ID_INVALID);
 
 			const TSoftObjectPtr<UObject>* Result = ResolutionMap.Find(ID);
 			if (!Result)
@@ -63,11 +60,7 @@ namespace UE::Mutable::Private
 			}
 
 			const PASSTHROUGH_ID ID = ExternalObject.Resource->Get<PASSTHROUGH_ID>();
-			if (ID == PASSTHROUGH_ID_INVALID)
-			{
-				ExternalObject.Resource->Set<TStrongObjectPtr<UObject>>(nullptr);
-				continue;
-			}
+			check(ID != PASSTHROUGH_ID_INVALID);
 			
 			const TSoftObjectPtr<UObject>* Result = ResolutionMap.Find(ID);
 			if (!Result)

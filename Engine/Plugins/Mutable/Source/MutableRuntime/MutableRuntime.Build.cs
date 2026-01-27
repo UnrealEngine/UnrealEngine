@@ -21,7 +21,8 @@ namespace UnrealBuildTool.Rules
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"ImageCore"
+				"ImageCore",
+				"ClothingSystemRuntimeCommon",
 				}
 			);
 

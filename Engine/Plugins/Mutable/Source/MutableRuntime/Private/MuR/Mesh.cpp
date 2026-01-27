@@ -9,6 +9,7 @@
 #include "HAL/UnrealMemory.h"
 #include "MuR/MeshPrivate.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/Serialisation.h"
 #include "MuR/OpMeshClipWithMesh.h"
 #include "Spatial/PointHashGrid3.h"
 #include "Engine/SkeletalMesh.h"
@@ -182,6 +183,11 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 		Morph = From.Morph;
 		MorphDataBuffer = From.MorphDataBuffer;	
 	}
+	
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithClothData))
+	{
+		ClothSections = From.ClothSections;
+	}
 }
 
 
@@ -194,6 +200,20 @@ uint32 FMesh::GetId() const
 bool FMesh::HasMorphs() const
 {
 	return Morph.NumTotalBatches != 0;
+}
+
+
+bool FMesh::HasClothing() const
+{
+	for (const FCloth& Cloth : ClothSections)
+	{
+		if (Cloth.IsValid())
+		{
+			return true;
+		}
+	}
+	
+	return false;
 }
 
 
@@ -675,6 +695,11 @@ int32 FMesh::GetDataSize() const
 		AdditionalBuffersSize += AdditionalBuffer.Value.GetDataSize();
 	}
 
+	for (const FCloth& ClothSection : ClothSections)
+	{
+		AdditionalBuffersSize += ClothSection.GetDataSize();
+	}
+	
 	return sizeof(FMesh)
 		+ IndexBuffers.GetDataSize()
 		+ VertexBuffers.GetDataSize()
@@ -879,6 +904,7 @@ void FMesh::EnsureSurfaceData()
 	if (!Surfaces.Num() && VertexBuffers.GetElementCount())
 	{
 		FMeshSurface& NewSurface = Surfaces.Emplace_GetRef();
+		ClothSections.AddDefaulted();
 
 		FSurfaceSubMesh& SubMesh = NewSurface.SubMeshes.Emplace_GetRef();
 		SubMesh.VertexBegin = 0;
@@ -939,6 +965,7 @@ void FMesh::FBonePose::Unserialise(FInputArchive& Arch)
 void FMesh::Serialise(FOutputArchive& Arch) const
 {
 	check(!IsReference());
+	check(ClothSections.Num() <= 1);
 	
 	Arch << IndexBuffers;
 	Arch << VertexBuffers;
@@ -962,6 +989,8 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 	Arch << AdditionalPhysicsBodies;
 
 	Arch << MeshIDPrefix;
+	
+	Arch << ClothSections;
 }
 
 
@@ -992,6 +1021,8 @@ void FMesh::Unserialise(FInputArchive& Arch)
 	Arch >> AdditionalPhysicsBodies;
 
 	Arch >> MeshIDPrefix;
+	
+	Arch >> ClothSections;
 }
 
 
@@ -1039,6 +1070,8 @@ bool FMesh::IsSimilar(const FMesh& Other) const
 	{
 		bEqual = VertexBuffers.IsSimilarRobust(Other.VertexBuffers, false);
 	}
+	
+	bEqual = bEqual && (ClothSections == Other.ClothSections);
 
 	return bEqual;
 }

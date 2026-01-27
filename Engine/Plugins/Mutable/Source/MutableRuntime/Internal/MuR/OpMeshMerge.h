@@ -7,21 +7,23 @@
 #include "MuR/MutableMath.h"
 #include "MuR/OpMeshFormat.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/MutableRuntimeModule.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/MorphTargetVertexCodec.h"
+#include "Rendering/SkeletalMeshVertexBuffer.h"
 
 #include "UObject/StrongObjectPtr.h"
 
 namespace UE::Mutable::Private
 {
-
 	struct FMeshMergeScratchMeshes
 	{
 		TManagedPtr<FMesh> FirstReformat;
 		TManagedPtr<FMesh> SecondReformat;
 	};
 
+	
 	inline void FixMorphIndices(FMesh& Result, int32 VertexIndexOffset)
 	{
         MUTABLE_CPUPROFILER_SCOPE(CompressedMorphs_Merge_FixMorphIndices)
@@ -57,6 +59,7 @@ namespace UE::Mutable::Private
 		}
 	}
 
+	
 	inline void MergeMorphs(FMesh& Result, const FMesh& MeshA, const FMesh& MeshB)
 	{
         MUTABLE_CPUPROFILER_SCOPE(CompressedMorphs_Merge_Merge)
@@ -283,6 +286,61 @@ namespace UE::Mutable::Private
 		}
 	}
 
+	
+	/** Copy cloth from MeshA. MeshB only required to for data integrity. */
+	inline void CopyClothFirst(FMesh& Result, const FMesh& MeshA, const FMesh& MeshB)
+	{
+		Result.ClothSections[0].ClothingAsset = MeshA.ClothSections[0].ClothingAsset;
+			
+		const uint32 NumClothVerticesA = MeshA.ClothSections[0].Data.Num();
+		if (!NumClothVerticesA)
+		{
+			return;
+		}
+
+		const int32 NumInfluences = MeshA.ClothSections[0].Data.Num() / MeshA.VertexBuffers.GetElementCount();
+		const uint32 NumClothVerticesB = NumInfluences * MeshB.VertexBuffers.GetElementCount();
+		
+		Result.ClothSections[0].Data.Reserve(NumClothVerticesA + NumClothVerticesB);
+
+		Result.ClothSections[0].Data.Append(MeshA.ClothSections[0].Data);
+		
+		// Add MeshB vertices without simulation. See FMeshToMeshVertData::SourceMeshVertIndices.
+		for (uint32 VertexIndex = 0; VertexIndex < NumClothVerticesB; ++VertexIndex)
+		{
+			FMeshToMeshVertData& Data = Result.ClothSections[0].Data.AddZeroed_GetRef();
+			Data.SourceMeshVertIndices[3] = static_cast<uint16>(0xffff);
+		}
+	}
+	
+	
+	/** Copy cloth from MeshB. MeshA only required to for data integrity. */
+	inline void CopyClothSecond(FMesh& Result, const FMesh& MeshA, const FMesh& MeshB)
+	{
+		Result.ClothSections[0].ClothingAsset = MeshB.ClothSections[0].ClothingAsset;
+
+		const uint32 NumClothVerticesB = MeshB.ClothSections[0].Data.Num();
+		if (!NumClothVerticesB)
+		{
+			return;
+		}
+		
+		const int32 NumInfluences = MeshB.ClothSections[0].Data.Num() / MeshB.VertexBuffers.GetElementCount();
+		const uint32 NumClothVerticesA =  NumInfluences * MeshA.VertexBuffers.GetElementCount();
+
+		Result.ClothSections[0].Data.Reserve(NumClothVerticesA + NumClothVerticesB);
+		
+		// Add MeshA vertices without simulation. See FMeshToMeshVertData::SourceMeshVertIndices.
+		for (uint32 VertexIndex = 0; VertexIndex < NumClothVerticesA; ++VertexIndex)
+		{
+			FMeshToMeshVertData& Data = Result.ClothSections[0].Data.AddZeroed_GetRef();
+			Data.SourceMeshVertIndices[3] = static_cast<uint16>(0xffff);					
+		}
+		
+		Result.ClothSections[0].Data.Append(MeshB.ClothSections[0].Data);
+	}
+	
+	
 	//---------------------------------------------------------------------------------------------
 	//! Merge two meshes into one new mesh
 	//---------------------------------------------------------------------------------------------
@@ -726,6 +784,7 @@ namespace UE::Mutable::Private
 				}
 
 				FMeshSurface& NewSurface = Result->Surfaces.AddDefaulted_GetRef();
+				Result->ClothSections.AddDefaulted();
 				NewSurface.BoneMapCount = Result->BoneMap.Num();
 
 				int32 NumFirstSubMeshes = 0;
@@ -763,7 +822,7 @@ namespace UE::Mutable::Private
 
 				// Add pFirst surfaces
 				Result->Surfaces = pFirst->Surfaces;
-
+				
 				const int32 FirstVertexEnd = pFirst->GetVertexCount();
 				const int32 FirstIndexEnd = pFirst->GetIndexCount();
 
@@ -779,6 +838,8 @@ namespace UE::Mutable::Private
 				}
 
 				NewSurface.BoneMapIndex += NumFirstBonesInBoneMap;
+				
+				Result->ClothSections.SetNum(Result->Surfaces.Num());
 			}
 
 			for (const FMeshSurface& Surface : Result->Surfaces)
@@ -1369,8 +1430,7 @@ namespace UE::Mutable::Private
 			Result->SkeletalMeshes.AddUnique(pSecond->SkeletalMeshes[Index]);
 		}
 
-		// Mesh morphs.
-		
+		// Morphs
 		if (pFirst->HasMorphs() && !pSecond->HasMorphs())
 		{
 			Result->Morph = pFirst->Morph;
@@ -1387,5 +1447,35 @@ namespace UE::Mutable::Private
 		{
 			MergeMorphs(*Result, *pFirst, *pSecond);	
 		}
-	}	
+
+		// Cloth
+		if (bMergeSurfaces)
+		{
+			if (pFirst->ClothSections[0].IsValid() && !pSecond->ClothSections[0].IsValid())
+			{
+				CopyClothFirst(*Result, *pFirst, *pSecond);	
+			}
+			else if (!pFirst->ClothSections[0].IsValid() && pSecond->ClothSections[0].IsValid())
+			{
+				CopyClothSecond(*Result, *pFirst, *pSecond);
+			}
+			else if (pFirst->ClothSections[0].IsValid() && pSecond->ClothSections[0].IsValid())
+			{
+				UE_LOG(LogMutableCore, Error, TEXT("Merging two mesh sections with cloth is not supported."));
+				CopyClothFirst(*Result, *pFirst, *pSecond);
+			}
+		}
+		else
+		{
+			for (int32 SectionIndexFirst = 0; SectionIndexFirst < pFirst->ClothSections.Num(); ++SectionIndexFirst)
+			{
+				Result->ClothSections[SectionIndexFirst] = pFirst->ClothSections[SectionIndexFirst];
+			}
+
+			for (int32 SectionIndexSecond = 0; SectionIndexSecond < pSecond->ClothSections.Num(); ++SectionIndexSecond)
+			{
+				Result->ClothSections[pFirst->Surfaces.Num() + SectionIndexSecond] = pSecond->ClothSections[SectionIndexSecond];
+			}
+		}
+	}
 }

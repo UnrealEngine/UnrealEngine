@@ -46,7 +46,7 @@ public:
 	* @param InVertices - The vertices to initialize the buffer with.
 	* @param InClothIndexMapping - The cloth deformer mapping data offset for a specific section/LODBias.
 	*/
-	ENGINE_API void Init(const TArray<FMeshToMeshVertData>& InMappingData, const TArray<FClothBufferIndexMapping>& InClothIndexMapping);
+	ENGINE_API void Init(const TArrayView<const FMeshToMeshVertData>& InMappingData, const TArrayView<const FClothBufferIndexMapping>& InClothIndexMapping);
 
 
 	/**

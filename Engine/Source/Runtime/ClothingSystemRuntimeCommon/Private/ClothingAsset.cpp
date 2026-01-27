@@ -1361,9 +1361,11 @@ void UClothingAssetCommon::PostLoad()
 		ClothingCachedDataFlags |= EClothingCachedDataFlagsCommon::Tethers;
 
 		// ReferenceBoneIndex is only required when rebinding the cloth.
-		USkeletalMesh* const OwnerMesh = CastChecked<USkeletalMesh>(GetOuter());
-		RefreshBoneMapping(OwnerMesh);
-		CalculateReferenceBoneIndex();
+		if (USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(GetOuter()))
+		{
+			RefreshBoneMapping(OwnerMesh);
+			CalculateReferenceBoneIndex();
+		}
 	}
 
 	// After fixing the content, we are ready to call functions that rely on it

@@ -1479,14 +1479,6 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 							}
 							break;
 						}
-						case UE::Mutable::Private::EStreamableDataType::Clothing:
-						{
-							for (const UE::Mutable::Private::FBlock& Block : File->Blocks)
-							{
-								PlatformData->ClothingStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
-							}
-							break;
-						}
 
 						default:
 							unimplemented();
@@ -1569,7 +1561,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> FCustomizableObjectCompile
 
 	FCompilationOptions CompilerOptions = InCompilerOptions;
 	CompilerOptions.bRealTimeMorphTargetsEnabled = Object->GetPrivate()->IsRealTimeMorphTargetsEnabled();
-	CompilerOptions.bClothingEnabled = Object->GetPrivate()->IsClothingEnabled();
 	CompilerOptions.b16BitBoneWeightsEnabled = Object->GetPrivate()->Is16BitBoneWeightsEnabled();
 	CompilerOptions.bSkinWeightProfilesEnabled = Object->GetPrivate()->IsAltSkinWeightProfilesEnabled();
 	CompilerOptions.bPhysicsAssetMergeEnabled = Object->GetPrivate()->IsPhysicsAssetMergeEnabled();
@@ -1699,77 +1690,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 
 			MeshData.Value.Data.Empty();
 		}
-
-		ModelStreamableBulkData->ClothingStreamables.Empty(32);
-
-		uint64 ClothingDataOffsetInBytes = 0;
-		for (TPair<uint32, FClothingMeshDataSource>& MeshData : CompilationContext->ClothingPerMeshData)
-		{
-			const uint32 DataSizeInBytes = (uint32)MeshData.Value.Data.Num() * sizeof(FCustomizableObjectMeshToMeshVertData);
-			FClothingStreamable& ResourceMeshData = ModelStreamableBulkData->ClothingStreamables.FindOrAdd(MeshData.Key);
-
-			check(ResourceMeshData.ClothingAssetIndex == INDEX_NONE);
-			check(ResourceMeshData.ClothingAssetLOD == INDEX_NONE);
-			check(ResourceMeshData.Size == 0);
-
-			ResourceMeshData.ClothingAssetIndex = MeshData.Value.ClothingAssetIndex;
-			ResourceMeshData.ClothingAssetLOD = MeshData.Value.ClothingAssetLOD;
-			ResourceMeshData.PhysicsAssetIndex = MeshData.Value.PhysicsAssetIndex;
-			ResourceMeshData.Size = DataSizeInBytes;
-			EMutableFileFlags Flags = EMutableFileFlags::None;
-			ResourceMeshData.Block = FMutableStreamableBlock{ .FileId = uint32(0), .Flags = uint16(Flags), .Offset = ClothingDataOffsetInBytes };
-			ResourceMeshData.SourceId = MeshData.Value.SourceId;
-
-			ClothingDataOffsetInBytes += DataSizeInBytes;
-
-			PlatformData->ClothingStreamableData.Set(
-				MeshData.Key,
-				reinterpret_cast<uint8*>(MeshData.Value.Data.GetData()),
-				DataSizeInBytes);
-
-			MeshData.Value.Data.Empty();
-		}
-
-		ModelResources->ClothingAssetsData = MoveTemp(CompilationContext->ClothingAssetsData);
-
-		// A clothing backend, e.g. Chaos cloth, can use 2 config files, one owned by the asset, and another that is shared 
-		// among all assets in a SkeletalMesh. When merging different assets in a skeletalmesh we need to make sure only one of 
-		// the shared is used. In that case we will keep the first visited of a type and will be stored separated from the asset.
-		// TODO: Shared configs, which typically controls the quality of the simulation (iterations, etc), probably should be specified 
-		// somewhere else to give more control with which config ends up used. 
-		auto IsSharedConfigData = [](const FCustomizableObjectClothConfigData& ConfigData) -> bool
-			{
-				const UClass* ConfigClass = FindObject<UClass>(nullptr, *ConfigData.ClassPath);
-				return ConfigClass ? static_cast<bool>(Cast<UClothSharedConfigCommon>(ConfigClass->GetDefaultObject())) : false;
-			};
-
-		// Find shared configs to be used (One of each type) 
-		for (FCustomizableObjectClothingAssetData& ClothingAssetData : ModelResources->ClothingAssetsData)
-		{
-			for (FCustomizableObjectClothConfigData& ClothConfigData : ClothingAssetData.ConfigsData)
-			{
-				if (IsSharedConfigData(ClothConfigData))
-				{
-					FCustomizableObjectClothConfigData* FoundConfig = ModelResources->ClothSharedConfigsData.FindByPredicate(
-						[Name = ClothConfigData.ConfigName](const FCustomizableObjectClothConfigData& Other)
-						{
-							return Name == Other.ConfigName;
-						});
-
-					if (!FoundConfig)
-					{
-						ModelResources->ClothSharedConfigsData.AddDefaulted_GetRef() = ClothConfigData;
-					}
-				}
-			}
-		}
-
-		// Remove shared configs
-		for (FCustomizableObjectClothingAssetData& ClothingAssetData : ModelResources->ClothingAssetsData)
-		{
-			ClothingAssetData.ConfigsData.RemoveAllSwap(IsSharedConfigData);
-		}
-
+		
 		ModelResources->SurfaceMetadata = MoveTemp(CompilationContext->SurfaceMetadata);
 		ModelResources->MeshMetadata = MoveTemp(CompilationContext->MeshMetadata);
 	}
