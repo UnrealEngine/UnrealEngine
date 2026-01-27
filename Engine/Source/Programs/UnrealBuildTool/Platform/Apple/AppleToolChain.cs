@@ -606,6 +606,8 @@ namespace UnrealBuildTool
 				return;
 			}
 
+			Arguments.Add("-Xclang -fno-validate-pch"); // Needed since pch is actually portable but there is a check in clang that prevents it
+			
 			Arguments.Add("-nostdinc");
 
 			// FreeBSD math.h compatibility
