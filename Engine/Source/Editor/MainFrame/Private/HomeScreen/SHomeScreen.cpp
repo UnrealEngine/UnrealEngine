@@ -476,7 +476,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 						[
 							SNew(SVerticalBox)
 							+ SVerticalBox::Slot()
-							.Padding(0.f, 64.f, 0.f, 16.f)
+							.Padding(0.f, 64.f, 0.f, 48.f)
 							[
 								SNew(SHorizontalBox)
 							
@@ -490,19 +490,25 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 									.Font(FAppStyle::GetFontStyle("HomeScreen.Font.RecentProject"))
 									.ColorAndOpacity(FStyleColors::White)
 								]
-							
+
+								+ SHorizontalBox::Slot()
+								[
+									SNew(SSpacer)
+								]
+
 								+ SHorizontalBox::Slot()
 								.AutoWidth()
 								.VAlign(VAlign_Center)
+								.HAlign(HAlign_Right)
 								[
 									SNew(SButton)
 									.ButtonStyle(FAppStyle::Get(), "HomeScreen.SeeAllProjectsButton")
 									.OnClicked(this, &SHomeScreen::OnCreateProjectDialog, /** bInAllowProjectOpening */true, /** bInAllowProjectCreation */false)
-									.ContentPadding(FMargin(18, 10))
+									.ContentPadding(FMargin(16, 8))
 									[
 										SNew(STextBlock)
-										.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
-										.Text(LOCTEXT("SeeAllProjects", "See All Projects"))
+										.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultBoldSize"))
+										.Text(LOCTEXT("SeeAllProjects", "See all projects"))
 									]
 								]
 							]
@@ -515,12 +521,7 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 								.BorderImage(FAppStyle::GetBrush("HomeScreen.RecentProjects.Background"))
 								.Padding(24.f)
 								[
-									SNew(SVerticalBox)
-
-									+ SVerticalBox::Slot()
-									[
-										InArgs._RecentProjectList
-									]
+									InArgs._RecentProjectList
 								]
 							]
 						]

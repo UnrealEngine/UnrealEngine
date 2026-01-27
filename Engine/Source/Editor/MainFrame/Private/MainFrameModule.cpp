@@ -198,12 +198,15 @@ namespace HomeScreenHelper
 	{
 		constexpr bool bIsEmbedded = true;
 		return SNew(SBox)
-			.HeightOverride(172.f)
-			.Padding(0.f)
+			.Padding(8.f)
 			[
-				// Embedded should not show the HeaderBar and should not allow scrolling
-				FGameProjectGenerationModule::Get()
-					.CreateProjectBrowser(!bIsEmbedded /** ShowHeaderBar */, !bIsEmbedded /** AllowScrolling */)
+				SNew(SBox)
+				.HeightOverride(172.f)
+				[
+					// Embedded should not show the HeaderBar and should not allow scrolling
+					FGameProjectGenerationModule::Get()
+						.CreateProjectBrowser(!bIsEmbedded /** ShowHeaderBar */, !bIsEmbedded /** AllowScrolling */)
+				]
 			];
 	}
 

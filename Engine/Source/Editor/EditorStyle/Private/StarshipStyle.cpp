@@ -8559,7 +8559,7 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 	FSlateFontInfo DefaultBoldFontSize = DEFAULT_FONT("Bold", 12);
 	Set("HomeScreen.Font.DefaultBoldSize", DefaultBoldFontSize);
 
-	FSlateFontInfo RecentProjectFont = DEFAULT_FONT("Bold", 20);
+	FSlateFontInfo RecentProjectFont = DEFAULT_FONT("Bold", 18);
 	Set("HomeScreen.Font.RecentProject", RecentProjectFont);
 
 	FComboButtonStyle LoadOnStartupStyle = FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton");
@@ -8604,11 +8604,11 @@ void FStarshipEditorStyle::FStyle::SetupHomeScreenStyles()
 	Set("HomeScreen.MyFolderButton", MyFolderButton);
 
 	FButtonStyle SeeAllProjectsButton = FButtonStyle()
-		.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f, COLOR("FFFFFF59"), 1.f))
-		.SetHovered(FSlateRoundedBoxBrush(COLOR("FFFFFF0D"), 4.0f, COLOR("FFFFFF59"), 1.f))
-		.SetPressed(FSlateRoundedBoxBrush(COLOR("FFFFFF1A"), 4.0f, COLOR("FFFFFF59"), 1.f))
+		.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, 8.0f, COLOR("565659FF"), 1.f))
+		.SetHovered(FSlateRoundedBoxBrush(COLOR("404044FF"), 8.0f, COLOR("FFFFFFFF"), 1.f))
+		.SetPressed(FSlateRoundedBoxBrush(COLOR("404044FF"), 8.0f, COLOR("FFFFFFFF"), 1.f))
 		.SetHoveredForeground(FStyleColors::White)
-		.SetNormalForeground(FStyleColors::White)
+		.SetNormalForeground(COLOR("EDEDEDFF"))
 		.SetPressedForeground(FStyleColors::White)
 		.SetNormalPadding(FMargin(0.f, 4.0f))
 		.SetPressedPadding(FMargin(0.f, 4.0f));
