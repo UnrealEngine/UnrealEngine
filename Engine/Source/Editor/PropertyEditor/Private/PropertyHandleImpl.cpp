@@ -3872,7 +3872,7 @@ bool FPropertyHandleInt::Supports( TSharedRef<FPropertyNode> PropertyNode )
 		return false;
 	}
 
-	const bool bIsInteger = 
+	bool bIsSupported = 
 			Property->IsA<FInt8Property>()
 		||	Property->IsA<FInt16Property>()
 		||  Property->IsA<FIntProperty>()
@@ -3881,13 +3881,34 @@ bool FPropertyHandleInt::Supports( TSharedRef<FPropertyNode> PropertyNode )
 		||  Property->IsA<FUInt32Property>()
 		||  Property->IsA<FUInt64Property>();
 
-	// The value is an integer
-	return bIsInteger;
+	if (!bIsSupported)
+	{
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+		{
+			// We only support an enum if it's underlying type is NOT uint8, which is instead handled by FPropertyHandleByte
+			const FProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+			bIsSupported = UnderlyingProperty && !UnderlyingProperty->IsA<FByteProperty>();
+		}
+	}
+
+	// The value is an integer (or enum that isn't uint8-based)
+	return bIsSupported;
 }
 
 template <typename PropertyClass, typename ValueType>
 ValueType GetIntegerValue(void* PropValue, FPropertyValueImpl& Implementation )
 {
+	if (Implementation.IsPropertyTypeOf(FEnumProperty::StaticClass()))
+	{
+		const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Implementation.GetPropertyNode()->GetProperty());
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		const bool bIsSignedInteger = UnderlyingProperty->CanHoldValue(-1);
+		if (bIsSignedInteger)
+		{
+			return static_cast<ValueType>(UnderlyingProperty->GetSignedIntPropertyValue(PropValue));	
+		}
+		return static_cast<ValueType>(UnderlyingProperty->GetUnsignedIntPropertyValue(PropValue));
+	}
 	check( Implementation.IsPropertyTypeOf( PropertyClass::StaticClass() ) );
 	return Implementation.GetPropertyValue<PropertyClass>(PropValue);
 }
@@ -3988,7 +4009,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const int8& NewValue, EProp
 	// Clamp the value from any meta data ranges stored on the property value
 	int8 FinalValue = ClampIntegerValueFromMetaData<int8>( NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProp = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProp->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 
 	return Res;
@@ -4001,7 +4030,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const int16& NewValue, EPro
 	// Clamp the value from any meta data ranges stored on the property value
 	int16 FinalValue = ClampIntegerValueFromMetaData<int16>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 
 	return Res;
@@ -4014,7 +4051,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue( const int32& NewValue, EPr
 	// Clamp the value from any meta data ranges stored on the property value
 	int32 FinalValue = ClampIntegerValueFromMetaData<int32>( NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText( ValueStr, Flags );
 
 	return Res;
@@ -4027,7 +4072,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const int64& NewValue, EPro
 	// Clamp the value from any meta data ranges stored on the property value
 	int64 FinalValue = ClampIntegerValueFromMetaData<int64>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 	return Res;
 }
@@ -4038,7 +4091,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const uint16& NewValue, EPr
 	// Clamp the value from any meta data ranges stored on the property value
 	uint16 FinalValue = ClampIntegerValueFromMetaData<uint16>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 
 	return Res;
@@ -4051,7 +4112,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const uint32& NewValue, EPr
 	// Clamp the value from any meta data ranges stored on the property value
 	uint32 FinalValue = ClampIntegerValueFromMetaData<uint32>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProp = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProp->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 
 	return Res;
@@ -4063,7 +4132,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const uint64& NewValue, EPr
 	// Clamp the value from any meta data ranges stored on the property value
 	uint64 FinalValue = ClampIntegerValueFromMetaData<uint64>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 	return Res;
 }
