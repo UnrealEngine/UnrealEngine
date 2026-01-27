@@ -83,7 +83,7 @@ public:
 	void AddPoint(const FVector& PointLocation, float PointSize, const FLinearColor& InColor = FLinearColor::White,
 		const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World);
 
-	void AddPoints(const TArray<TPair<FVector, float>>& InPoints, const FLinearColor& InColor = FLinearColor::White,
+	void AddPoints(const TArray<TTuple<FVector, float, FLinearColor>>& InPoints,
 		const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World);
 
 	void Flush();

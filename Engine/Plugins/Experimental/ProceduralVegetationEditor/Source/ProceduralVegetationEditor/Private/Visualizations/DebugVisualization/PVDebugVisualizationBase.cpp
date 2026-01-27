@@ -12,6 +12,8 @@
 
 #include "Engine/StaticMesh.h"
 
+#include "Materials/MaterialInstance.h"
+
 #include "UObject/Package.h"
 
 #include "Visualizations/PVLineBatchComponent.h"
@@ -615,6 +617,30 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 			}
 			break;
 		}
+		case EPVDebugValueVisualizationMode::ColorRamp:
+		{
+			using namespace PVE::AttributeToScalar;
+
+			TArray<double> AttributeAsScalar = ConvertAttributeToScalar(Collection, AttributeName, GroupName);
+			if (AttributeAsScalar.Num() != NumElements)
+			{
+				break;
+			}
+
+			const double MaxValue = *Algo::MaxElement(AttributeAsScalar);
+			const double MinValue = *Algo::MinElement(AttributeAsScalar);
+			const double Range = MaxValue - MinValue;
+
+			for (int32 i = 0; i < NumElements; i++)
+			{
+				FVector3f OutPos;
+				float OutScale;
+				GetPivot(Collection, i, OutPos, OutScale);
+
+				AddDrawAsPoint(static_cast<FVector>(OutPos), OutScale, PV::Utilities::GetRandomHueColor(AttributeAsScalar[i] - MinValue) / Range);
+			}
+			break;
+		}
 		case EPVDebugValueVisualizationMode::Vector:
 			ensureMsgf(false, TEXT("Unexpected visualization mode"));
 			return;
@@ -624,29 +650,22 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 	{
 		if (VisualizationSettings.bDrawPointAsMesh)
 		{
-			TArray<FTransform> PointTransforms;
-			PointTransforms.Reserve(PointsToDraw.Num());
-			for (const auto& It : PointsToDraw)
-			{
-				PointTransforms.Add(FTransform(FRotator::ZeroRotator, It.Key, FVector(It.Value * 0.005f)));
-			}
-
-			DrawAsMeshPoints(GetOrCreatePointComponent(InContext.SceneSetupParams), PointTransforms);
+			DrawAsMeshPoints(GetOrCreatePointComponent(InContext.SceneSetupParams), PointsToDraw);
 		}
 		else
 		{
-			DrawAsPoints(GetOrCreateLineComponent(InContext.SceneSetupParams), PointsToDraw, VisualizationSettings.Color);
+			DrawAsPoints(GetOrCreateLineComponent(InContext.SceneSetupParams), PointsToDraw);
 		}
 
 		PointsToDraw.Reset();
 	}
 }
 
-void FPVDebugVisualizationBase::AddDrawAsPoint(const FVector& InPos, float PointScale)
+void FPVDebugVisualizationBase::AddDrawAsPoint(const FVector& InPos, float PointScale, const FLinearColor& InColor)
 {
 	if (!FMath::IsNearlyZero(PointScale))
 	{
-		PointsToDraw.Add({ InPos, PointScale });
+		PointsToDraw.Add({ InPos, PointScale, InColor });
 	}
 }
 
@@ -678,10 +697,13 @@ void FPVDebugVisualizationBase::DrawAsSphere(UPVLineBatchComponent* LineBatchCom
 	LineBatchComponent->AddSphere(InPos, Radius, InColor);
 }
 
-void FPVDebugVisualizationBase::DrawAsPoints(UPVLineBatchComponent* LineBatchComponent, const TArray<TPair<FVector, float>>& InPoints, const FLinearColor& InColor)
+void FPVDebugVisualizationBase::DrawAsPoints(UPVLineBatchComponent* LineBatchComponent, const TArray<TTuple<FVector, float, FLinearColor>>& InPoints)
 {
 	check(LineBatchComponent);
-	LineBatchComponent->AddPoints(InPoints, InColor);
+	for (const auto& [Position,Size,Color] : InPoints)
+	{
+		LineBatchComponent->AddPoint(Position, Size * 10.0f, Color, SDPG_Foreground);
+	}
 }
 
 void FPVDebugVisualizationBase::DrawAsMeshPoints(UInstancedStaticMeshComponent* InstancedStaticMeshComponent, const TArray<FTransform>& InTransforms, const FLinearColor& InColor)
@@ -693,6 +715,20 @@ void FPVDebugVisualizationBase::DrawAsMeshPoints(UInstancedStaticMeshComponent* 
 	
 	check(InstancedStaticMeshComponent != nullptr);
 	InstancedStaticMeshComponent->AddInstances(InTransforms, false);
+}
+
+void FPVDebugVisualizationBase::DrawAsMeshPoints(UInstancedStaticMeshComponent* InstancedStaticMeshComponent,
+	TArray<TTuple<FVector, float, FLinearColor>> InPoints)
+{
+	check(InstancedStaticMeshComponent != nullptr);
+	for (const auto& [Position, Size, Color] : InPoints)
+	{
+		const int32 InstanceIndex = InstancedStaticMeshComponent->AddInstance(FTransform(FRotator::ZeroRotator, Position, FVector(Size * 0.005f)));
+		InstancedStaticMeshComponent->SetCustomDataValue(InstanceIndex, 0, Color.R, false);
+		InstancedStaticMeshComponent->SetCustomDataValue(InstanceIndex, 1, Color.G, false);
+		InstancedStaticMeshComponent->SetCustomDataValue(InstanceIndex, 2, Color.B, false);
+	}
+	InstancedStaticMeshComponent->MarkRenderStateDirty();
 }
 
 UPVLineBatchComponent* FPVDebugVisualizationBase::GetOrCreateLineComponent(FPCGSceneSetupParams& InOutParams)
@@ -723,6 +759,7 @@ UInstancedStaticMeshComponent* FPVDebugVisualizationBase::GetOrCreatePointCompon
 		InstancedStaticMeshComponent = NewObject<UInstancedStaticMeshComponent>(GetTransientPackage(), NAME_None);
 		InstancedStaticMeshComponent->SetStaticMesh(PointSphere);
 		InstancedStaticMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		InstancedStaticMeshComponent->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/FoliageAttachmentPointMaterial.FoliageAttachmentPointMaterial")));
 
 		AddToScene(InOutParams, InstancedStaticMeshComponent);
 	}

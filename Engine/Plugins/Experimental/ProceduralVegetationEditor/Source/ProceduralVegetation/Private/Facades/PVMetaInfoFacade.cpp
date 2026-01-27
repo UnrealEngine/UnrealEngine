@@ -9,6 +9,9 @@ namespace PV::Facades
 		: ConstCollection(InCollection)
 		, Collection(&InCollection)
 		, GuidAttribute(InCollection, AttributeNames::Guid, GroupNames::DetailsGroup)
+		, LeafGrowthAttribute(InCollection, AttributeNames::LeafGrowth, GroupNames::DetailsGroup)
+		, AbscissionSenescenseAttribute(InCollection, AttributeNames::AbscissionSenescense, GroupNames::DetailsGroup)
+		, LateralElongationAttribute(InCollection, AttributeNames::LateralElongation, GroupNames::DetailsGroup)
 	{
 		DefineSchema(InitialSize);
 	}
@@ -17,6 +20,9 @@ namespace PV::Facades
 		: ConstCollection(InCollection)
 		, Collection(nullptr)
 		, GuidAttribute(InCollection, AttributeNames::Guid, GroupNames::DetailsGroup)
+		, LeafGrowthAttribute(InCollection, AttributeNames::LeafGrowth, GroupNames::DetailsGroup)
+		, AbscissionSenescenseAttribute(InCollection, AttributeNames::AbscissionSenescense, GroupNames::DetailsGroup)
+		, LateralElongationAttribute(InCollection, AttributeNames::LateralElongation, GroupNames::DetailsGroup)
 	{}
 
 	void FMetaInfoFacade::DefineSchema(const int32 InitialSize)
@@ -58,5 +64,38 @@ namespace PV::Facades
 		}
 
 		return FGuid::NewGuid();
+	}
+
+	const TArray<float>& FMetaInfoFacade::GetLeafGrowth() const
+	{
+		if(LeafGrowthAttribute.IsValid() && LeafGrowthAttribute.IsValidIndex(0))
+		{
+			return LeafGrowthAttribute[0];
+		}
+
+		static TArray<float> DefaultLeafGrowthArray;
+		return DefaultLeafGrowthArray;
+	}
+
+	const TArray<float>& FMetaInfoFacade::GetAbscissionSenescense() const
+	{
+		if(AbscissionSenescenseAttribute.IsValid() && AbscissionSenescenseAttribute.IsValidIndex(0))
+		{
+			return AbscissionSenescenseAttribute[0];
+		}
+
+		static TArray<float> DefaultAbscissionSenescenseArray;
+		return DefaultAbscissionSenescenseArray;
+	}
+	
+	const TArray<float>& FMetaInfoFacade::GetLateralElongation() const
+	{
+		if(LateralElongationAttribute.IsValid() && LateralElongationAttribute.IsValidIndex(0))
+		{
+			return LateralElongationAttribute[0];
+		}
+
+		static TArray<float> DefaultLateralElongationArray;
+		return DefaultLateralElongationArray;
 	}
 }

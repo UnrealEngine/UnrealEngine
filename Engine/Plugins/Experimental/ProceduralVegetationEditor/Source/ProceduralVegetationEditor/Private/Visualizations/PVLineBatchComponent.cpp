@@ -43,12 +43,12 @@ void FPVLineSceneProxy::GetDynamicMeshElements(
 
 			if (Line.PointDrawSettings == EPointDrawSettings::Start || Line.PointDrawSettings == EPointDrawSettings::Both)
 			{
-				PDI->DrawPoint(Line.StartPos, FLinearColor::White, PointSize, Line.DepthPriorityGroup);
+				PDI->DrawPoint(Line.StartPos, Line.Color, PointSize, Line.DepthPriorityGroup);
 			}
 
 			if (Line.PointDrawSettings == EPointDrawSettings::End || Line.PointDrawSettings == EPointDrawSettings::Both)
 			{
-				PDI->DrawPoint(Line.EndPos, FLinearColor::White, PointSize, Line.DepthPriorityGroup);
+				PDI->DrawPoint(Line.EndPos, Line.Color, PointSize, Line.DepthPriorityGroup);
 			}
 		}
 	};
@@ -184,12 +184,12 @@ void UPVLineBatchComponent::AddPoint(const FVector& PointLocation, float InPoint
 	MarkRenderStateDirty();
 }
 
-void UPVLineBatchComponent::AddPoints(const TArray<TPair<FVector, float>>& InPoints, const FLinearColor& InColor, const ESceneDepthPriorityGroup InDepthPriorityGroup)
+void UPVLineBatchComponent::AddPoints(const TArray<TTuple<FVector, float, FLinearColor>>& InPoints, const ESceneDepthPriorityGroup InDepthPriorityGroup)
 {
-	for (const auto& It: InPoints)
+	for (const auto& [Position, Scale, Color] : InPoints)
 	{
-		Points.Emplace(It.Key, It.Value, InColor, InDepthPriorityGroup);
-		BBox += It.Key;
+		Points.Emplace(Position, Scale, Color, InDepthPriorityGroup);
+		BBox += Position;
 	}
 	MarkRenderStateDirty();
 }

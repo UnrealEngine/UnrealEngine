@@ -81,6 +81,8 @@ Accessor.ModifyAt(i, InputArray[i]); \
 
 		void SetBudHormoneLevels(int32 Index, TArray<float> InBudHormoneLevels);
 
+		const TArray<float>& GetBudLateralMeristem(int32 Index) const;
+
 		float GetBranchGradient(int32 Index) const;
 
 		void SetBranchGradient(int32 Index, float InBranchGradient);
@@ -88,7 +90,7 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		float GetPlantGradient(int32 Index) const;
 
 		void SetPlantGradient(int32 Index, float InPlantGradient);
-
+	
 		float GetNjordPixelIndex(int32 Index) const;
 
 		void SetNjordPixelIndex(int32 Index, float InNjordPixelIndex);

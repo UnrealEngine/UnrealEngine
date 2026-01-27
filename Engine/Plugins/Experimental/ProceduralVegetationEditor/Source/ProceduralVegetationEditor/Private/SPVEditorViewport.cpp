@@ -33,7 +33,9 @@
 
 #include "Visualizations/PVScaleVisualizationComponent.h"
 
+#include "Widgets/SPVGradientBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SSlider.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -294,6 +296,66 @@ void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 									];
 							}
 					)
+				]
+			]
+		];
+	
+	Overlay
+		->AddSlot()
+		.VAlign(VAlign_Bottom)
+		.HAlign(HAlign_Right)
+		.Padding(6.0f, 25.f)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("FloatingBorder"))
+			.Visibility_Lambda([this]
+				{
+					return SkeletonVisualizerComponent && SkeletonVisualizerComponent->GetVisualizationMode() != ESkeletonVisualizationModes::None
+						? EVisibility::Visible
+						: EVisibility::Collapsed;
+				})
+			.Padding(6.0f, 4.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.Justification(ETextJustify::Center)
+					.Text_Lambda([this]()
+						{
+							if (SkeletonVisualizerComponent)
+							{
+								return StaticEnum<ESkeletonVisualizationModes>()->GetDisplayNameTextByIndex(
+									static_cast<int32>(SkeletonVisualizerComponent->GetVisualizationMode())
+								);
+							}
+							return FText::GetEmpty();
+						})
+				]
+				+ SVerticalBox::Slot()
+				[
+					SNew(SPVGradientBox)
+					.BoxSize(160.0f)
+				]
+				+ SVerticalBox::Slot()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					[
+						SNew(STextBlock)
+						.Justification(ETextJustify::Left)
+						.Text(FText::FromString(TEXT("Min")))
+					]
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					[
+						SNew(STextBlock)
+						.Justification(ETextJustify::Right)
+
+						.Text(FText::FromString(TEXT("Max")))
+					]
 				]
 			]
 		];
@@ -682,6 +744,11 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 
 				LabelAttribute = TAttribute<FText>::CreateSPLambda(this, [this]
 					{
+						if (SkeletonVisualizerComponent && SkeletonVisualizerComponent->GetVisualizationMode() != ESkeletonVisualizationModes::None)
+						{
+							const UEnum* EnumPtr = StaticEnum<ESkeletonVisualizationModes>();
+							return EnumPtr->GetDisplayNameTextByIndex(static_cast<int32>(SkeletonVisualizerComponent->GetVisualizationMode()));
+						}
 						const UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
 						return EnumPtr->GetDisplayNameTextByIndex(static_cast<int>(CurrentVisualizationMode));
 					}
@@ -705,7 +772,7 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 								for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++) // last entry is _MAX or hidden
 								{
 									FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
-									EPVVisualizationMode Mode = static_cast<EPVVisualizationMode>(EnumPtr->GetValueByIndex(i));
+									const EPVVisualizationMode Mode = static_cast<EPVVisualizationMode>(EnumPtr->GetValueByIndex(i));
 
 									RenderModeSelectionSection.AddMenuEntry(
 										NAME_None,
@@ -744,6 +811,61 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 									);
 								}
 							}
+
+							RenderModeSelectionSection.AddSubMenu(
+								TEXT("DebugModeSection"),
+								LOCTEXT("DebugModeSelectionSubSectionLabel", "Debug Visualizations"),
+								LOCTEXT("DebugModeSelectionSubSectionLabel", "Toggle Debug Visualizations"),
+								FNewToolMenuDelegate::CreateSPLambda(this,
+									[this](UToolMenu* SubMenu)
+										{
+											UEnum* EnumPtr = StaticEnum<ESkeletonVisualizationModes>();
+											if (EnumPtr)
+											{
+												for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++)
+												{
+													const FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
+													const FString Category = EnumPtr->GetMetaData(TEXT("Category"), i);
+													const ESkeletonVisualizationModes Mode = static_cast<ESkeletonVisualizationModes>(EnumPtr->GetValueByIndex(i));
+
+													FToolMenuSection& DebugModeSelectionSection = SubMenu->FindOrAddSection(*Category, FText::FromString(Category));
+
+													DebugModeSelectionSection.AddMenuEntry(
+														NAME_None,
+														ModeName,
+														FText(),
+														FSlateIcon(),
+														FUIAction(
+															FExecuteAction::CreateSPLambda(
+																this, [this, Mode]
+																	{
+																		if (SkeletonVisualizerComponent)
+																		{
+																			SkeletonVisualizerComponent->SetVisualizationMode(Mode);
+																		}
+																	}
+															),
+															FCanExecuteAction::CreateSPLambda(
+																this, [this, Mode]
+																	{
+																		return SkeletonVisualizerComponent != nullptr;
+																	}
+															),
+															FIsActionChecked::CreateSPLambda(
+																this, [this, Mode]
+																	{
+																		return SkeletonVisualizerComponent && SkeletonVisualizerComponent->
+																			GetVisualizationMode() == Mode;
+																	}
+															)
+														),
+														EUserInterfaceActionType::RadioButton
+													);
+												}
+											}
+										}
+								)
+							);
 						}
 					),
 					false,
@@ -828,6 +950,11 @@ void SPVEditorViewport::AddInstancedFoliageComponent(TObjectPtr<UMeshComponent> 
 {
 	FoliageComponents->Add(Component);
 	Component->SetVisibility(FoliageVisibility->FindOrAdd(Component->GetName(), true), true);
+}
+
+void SPVEditorViewport::SetSkeletonVisualizerComponent(TObjectPtr<UPVSkeletonVisualizerComponent> InSkeletonVisualizerComponent)
+{
+	SkeletonVisualizerComponent = InSkeletonVisualizerComponent;
 }
 
 #undef LOCTEXT_NAMESPACE

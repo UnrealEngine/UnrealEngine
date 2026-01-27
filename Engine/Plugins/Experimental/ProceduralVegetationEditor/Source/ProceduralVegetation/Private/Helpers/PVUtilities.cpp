@@ -280,13 +280,7 @@ namespace PV::Utilities
 	{
 		Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
 		const float HueDeg = 240.f * Alpha;
-		const FRandomStream Rand(Alpha * 255);
-		const float V = FMath::GetMappedRangeValueUnclamped(
-			FVector2f{0.0f, 1.0f},
-			FVector2f{0.25f, 1.0f},
-			Rand.FRand()
-		);
-		return FLinearColor(HueDeg, 0.9, V).HSVToLinearRGB();
+		return FLinearColor(HueDeg, 1, 1).HSVToLinearRGB();
 	};
  
 	bool IsValidPVData(const FManagedArrayCollection& Collection)

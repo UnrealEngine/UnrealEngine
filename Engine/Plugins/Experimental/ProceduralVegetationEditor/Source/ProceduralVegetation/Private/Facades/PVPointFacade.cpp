@@ -297,6 +297,17 @@ namespace PV::Facades
 		}
 	}
 
+	const TArray<float>& FPointFacade::GetBudLateralMeristem(int32 Index) const
+	{
+		if (BudLateralMeristem.IsValid() && BudLateralMeristem.IsValidIndex(Index))
+		{
+			return BudLateralMeristem[Index];
+		}
+
+		static const TArray<float> EmptyArray;
+		return EmptyArray;
+	}
+
 	float FPointFacade::GetBranchGradient(int32 Index) const
 	{
 		if (BranchGradients.IsValid() && BranchGradients.IsValidIndex(Index))

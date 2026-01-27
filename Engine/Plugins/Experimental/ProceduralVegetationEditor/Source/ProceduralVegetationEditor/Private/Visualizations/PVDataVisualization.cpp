@@ -10,7 +10,9 @@
 #include "PlanarCut.h"
 #include "PVBoneComponent.h"
 #include "SPVEditorViewport.h"
- 
+
+#include "Algo/Unique.h"
+
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/LineBatchComponent.h"
@@ -193,6 +195,11 @@ void FPVDataVisualization::SkeletonRenderer(const FManagedArrayCollection& InCol
 		GetTransientPackage(), NAME_None, RF_Transient);
 	VisualizerComponent->SetCollection(&InCollection);
 	VisualizerComponent->UpdateBounds();
+
+	const TSharedPtr<SPVEditorViewport> ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(
+		InOutParams.EditorViewportClient->GetEditorViewportWidget());
+	
+	ViewportWidget->SetSkeletonVisualizerComponent(VisualizerComponent);
  
 	InOutParams.ManagedResources.Add(VisualizerComponent);
 	InOutParams.Scene->AddComponent(VisualizerComponent, FTransform::Identity);

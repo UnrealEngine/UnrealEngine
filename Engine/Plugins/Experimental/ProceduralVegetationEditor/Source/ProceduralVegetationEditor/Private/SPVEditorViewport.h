@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#include "Visualizations/PVSkeletonVisualizerComponent.h"
+
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 #include "Widgets/Text/SRichTextBlock.h"
 
@@ -74,8 +76,7 @@ public:
 	void PopulateLegendOverlayText(const TArrayView<TPair<FColor, FText>> LegendItems);
 
 	void AddInstancedFoliageComponent(TObjectPtr<UMeshComponent> Component);
-
-	
+	void SetSkeletonVisualizerComponent(TObjectPtr<UPVSkeletonVisualizerComponent> InSkeletonVisualizerComponent);
 
 protected:
 	//~ Begin SEditorViewport Interface
@@ -128,6 +129,7 @@ protected:
 private:
 	TObjectPtr<UStaticMeshComponent> MannequinComponent = nullptr;
 	TObjectPtr<UPVScaleVisualizationComponent> ScaleVisualizationComponent = nullptr;
+	TObjectPtr<UPVSkeletonVisualizerComponent> SkeletonVisualizerComponent = nullptr;
 
 	TSharedPtr<TArray<TObjectPtr<UMeshComponent>>> FoliageComponents;
 	TSharedPtr<TMap<FString, bool>> FoliageVisibility;
@@ -136,6 +138,7 @@ private:
 	TSharedPtr<SRichTextBlock> OverlayText;
 	TSharedPtr<SRichTextBlock> StatsOverlayText;
 	TArray<TSharedPtr<FText>> LegendData;
+	ESkeletonVisualizationModes DebugVisualizationMode = ESkeletonVisualizationModes::None;
 
 	TSharedPtr<FSlateBrush> PreviewNodeBackgroundBrush;
 };

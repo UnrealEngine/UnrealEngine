@@ -46,7 +46,8 @@ enum class EPVDebugValueVisualizationMode
 	Sphere,
 	Vector,
 	Point,
-	Curve
+	Curve,
+	ColorRamp
 };
 
 USTRUCT()

@@ -4,7 +4,31 @@
 
 #include "CoreMinimal.h"
 
+#include "UObject/ObjectMacros.h"
+
+#include "PVTreeFacade.generated.h"
+
 struct FManagedArrayCollection;
+
+UENUM()
+enum class ESkeletonVisualizationModes : uint8
+{
+	None UMETA(Category=""),
+	GravitationalStress UMETA(Category="Gravity"),
+	CellDensity UMETA(Category="Gravity"),
+	CellWeight UMETA(Category="Gravity"),
+	LightSenescence UMETA(Category="Light"),
+	BranchLight UMETA(Category="Light"),
+	LightAbscissionRetention UMETA(Category="Light"),
+	AgeSenescence UMETA(Category="Age"),
+	AgeAbscissionRetention UMETA(Category="Age"),
+	Apical UMETA(Category="Auxin"),
+	Auxin UMETA(Category="Auxin"),
+	Radical UMETA(Category="Auxin"),
+	Ethylene UMETA(Category="Ethlyene"),
+	AuxinRetention UMETA(Category="Ethlyene"),
+	Cytokinin UMETA(Category="Cytokinin")
+};
 
 namespace PV::Facades
 {
@@ -31,6 +55,8 @@ namespace PV::Facades
 		static void RemoveBranches(const FBranchFacade& InBranchFacade, TArray<int>& InBranchesToRemove, FManagedArrayCollection& OutCollection);
 		
 		static int32 GetGenerationNumberFromSourceBud(const FManagedArrayCollection& Collection, int32 BranchIndex);
+		
+		static TArray<float> GetVisualizationValues(const FManagedArrayCollection& Collection, ESkeletonVisualizationModes VisualizationMode);
 	private:
 		static void GatherChildBranches(const FBranchFacade& InBranchFacade, const int InParentIndex, TArray<int32>& OutBranchesToRemove);
 	};

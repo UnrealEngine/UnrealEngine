@@ -42,6 +42,7 @@ namespace PV::AttributeNames
 	inline static const FName LengthFromSeed = FName(TEXT("lengthFromSeed"));
 	inline static const FName BudLightDetected = FName(TEXT("budLightDetected"));
 	inline static const FName BudDevelopment = FName(TEXT("budDevelopment"));
+	inline static const FName BudLateralMeristem = FName(TEXT("budLateralMeristem"));
 	inline static const FName TextureCoordV = FName(TEXT("uv_v"));
 	inline static const FName TextureCoordUOffset = FName(TEXT("uv_uOffset"));
 	inline static const FName URange = FName(TEXT("uv_uRange"));
@@ -53,7 +54,6 @@ namespace PV::AttributeNames
 	inline static const FName BudHormoneLevels = FName(TEXT("budHormoneLevels"));
 	inline static const FName BudDirection = FName(TEXT("budDirection"));
 	inline static const FName BudStatus = FName(TEXT("budStatus"));
-	inline static const FName BudLateralMeristem = FName(TEXT("budLateralMeristem"));
 	inline static const FName BranchGradient = FName(TEXT("branchGradient"));
 	inline static const FName PlantGradient = FName(TEXT("plantGradient"));
 	inline static const FName NjordPixelIndex = FName(TEXT("njord_pixelIdx"));
@@ -75,6 +75,9 @@ namespace PV::AttributeNames
 	inline static const FName LeafPhyllotaxy = FName(TEXT("phyllotaxyLeaf"));
 	inline static const FName FoliagePath = FName(TEXT("FoliagePath"));
 	inline static const FName Guid = FName(TEXT("Guid"));
+	inline static const FName LeafGrowth = FName(TEXT("leafGrowth"));
+	inline static const FName AbscissionSenescense = FName(TEXT("abscissionSenescense"));
+	inline static const FName LateralElongation = FName(TEXT("lateralElongation"));
 
 	//PlantProfiles Attributes
 	inline static const FName ProfilePoints = FName(TEXT("ProfilePoints"));
