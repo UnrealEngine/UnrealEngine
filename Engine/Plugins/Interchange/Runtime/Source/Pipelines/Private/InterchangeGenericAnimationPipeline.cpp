@@ -200,7 +200,7 @@ void UInterchangeGenericAnimationPipeline::AdjustSettingsForContext(const FInter
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetReImport)
 	{
 		bImportAnimations = false;
-		CommonSkeletalMeshesAndAnimationsProperties->Skeleton = nullptr;
+		CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Reset();
 		CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = false;
 	}
 	
@@ -540,7 +540,7 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 		return;
 	}
 
-	if (CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations && !CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid())
+	if (CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations && !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 	{
 		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericAnimationPipeline: Cannot execute pre-import pipeline because importing animation only requires a valid skeleton."));
 		return;
@@ -642,9 +642,14 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	//If we import anim only and we do not have meshes and skeleton. We need to create a skeleton factory node
 	//base on the specified skeleton
 	bool bSkeletonCompatible = true;
-	if (bImportOnlyAnimation && !SkeletonFactoryNode && CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid())
+	if (bImportOnlyAnimation && !SkeletonFactoryNode && CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 	{
-		TWeakObjectPtr<USkeleton> Skeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton;
+		TWeakObjectPtr<USkeleton> Skeleton(nullptr);
+		if (USkeleton* LoadedSkeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous())
+		{
+			Skeleton = TWeakObjectPtr<USkeleton>(LoadedSkeleton);
+		}
+
 		TPair<int32, FString> SkeletonRootNodeUidAndBoneIndex = TPair<int32, FString>(INDEX_NONE, FString());
 		BaseNodeContainer->IterateNodesOfType<UInterchangeSceneNode>([&SkeletonRootNodeUidAndBoneIndex, BaseNodeContainerClosure = BaseNodeContainer, Skeleton, bRigidAnimationConverted](const FString& NodeUid, UInterchangeSceneNode* Node)
 		{
@@ -675,12 +680,12 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 			SkeletonFactoryNode = CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid);
 		}
 		
-		bSkeletonCompatible = UE::Interchange::Private::DoesSkeletalAnimationTargetSkeleton(BaseNodeContainer, TrackNode, CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get());
+		bSkeletonCompatible = UE::Interchange::Private::DoesSkeletalAnimationTargetSkeleton(BaseNodeContainer, TrackNode, Skeleton.Get());
 		if (!bSkeletonCompatible)
 		{
 			UInterchangeResultDisplay_Generic* Message = AddMessage<UInterchangeResultDisplay_Generic>();
 			Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericAnimationPipeline", "IncompatibleSkeleton", "Incompatible skeleton {0} when importing AnimSequence {1}."),
-				FText::FromString(CommonSkeletalMeshesAndAnimationsProperties->Skeleton->GetName()),
+				FText::FromString(Skeleton->GetName()),
 				FText::FromString(TrackNode.GetDisplayLabel()));
 
 			return;
@@ -945,27 +950,36 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		}
 	}
 
-	if (CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid())
+	if (CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 	{
-		//TODO: support skeleton helper in runtime
-#if WITH_EDITOR
-		bSkeletonCompatible = bSkeletonCompatible && UE::Interchange::Private::FSkeletonHelper::IsCompatibleSkeleton(CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get()
-			, RootJointUid
-			, BaseNodeContainer
-			, CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh
-			, false /*bCheckForIdenticalSkeleton*/
-			, CommonMeshesProperties->bImportSockets);
-#endif
-		if (bSkeletonCompatible)
+		if (USkeleton* Skeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous())
 		{
-			FSoftObjectPath SkeletonSoftObjectPath(CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get());
-			AnimSequenceFactoryNode->SetCustomSkeletonSoftObjectPath(SkeletonSoftObjectPath);
+			//TODO: support skeleton helper in runtime
+#if WITH_EDITOR
+			bSkeletonCompatible = bSkeletonCompatible && UE::Interchange::Private::FSkeletonHelper::IsCompatibleSkeleton(Skeleton
+				, RootJointUid
+				, BaseNodeContainer
+				, CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh
+				, false /*bCheckForIdenticalSkeleton*/
+				, CommonMeshesProperties->bImportSockets);
+#endif
+			if (bSkeletonCompatible)
+			{
+				AnimSequenceFactoryNode->SetCustomSkeletonSoftObjectPath(CommonSkeletalMeshesAndAnimationsProperties->Skeleton.ToSoftObjectPath());
+			}
+			else
+			{
+				UInterchangeResultDisplay_Generic* Message = AddMessage<UInterchangeResultDisplay_Generic>();
+				Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericAnimationPipeline", "IncompatibleSkeleton", "Incompatible skeleton {0} when importing AnimSequence {1}."),
+					FText::FromString(Skeleton->GetName()),
+					FText::FromString(TrackNode.GetDisplayLabel()));
+			}
 		}
 		else
 		{
-			UInterchangeResultDisplay_Generic* Message = AddMessage<UInterchangeResultDisplay_Generic>();
-			Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericAnimationPipeline", "IncompatibleSkeleton", "Incompatible skeleton {0} when importing AnimSequence {1}."),
-				FText::FromString(CommonSkeletalMeshesAndAnimationsProperties->Skeleton->GetName()),
+			UInterchangeResultWarning_Generic* Warning = AddMessage<UInterchangeResultWarning_Generic>();
+			Warning->Text = FText::Format(NSLOCTEXT("UInterchangeGenericAnimationPipeline", "InvalidSkeleton", "Failed to load skeleton at path {0} to test compatibility when importing AnimSequence {1}."),
+				FText::FromString(CommonSkeletalMeshesAndAnimationsProperties->Skeleton.ToString()),
 				FText::FromString(TrackNode.GetDisplayLabel()));
 		}
 	}

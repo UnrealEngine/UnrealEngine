@@ -3,6 +3,9 @@
 
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GeometryCache.h"
@@ -22,6 +25,41 @@
 #include "InterchangeCustomVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGenericMeshPipeline)
+
+//////////////////////////////////////////// COMMON SKELETAL MESH AND ANIMATION PROPERTIES //////////////////////////////////////////////////
+
+#if WITH_EDITOR
+void UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties, bTryAutoSelectSkeleton))
+	{
+		if (!IsSkeletonValid() && bTryAutoSelectSkeleton)
+		{
+
+			if (UInterchangePipelineBase* MostOuterPipeline = GetMostPipelineOuter())
+			{
+				//Search if there is a valid skeleton in this path
+				FARFilter Filter;
+				Filter.PackagePaths.Add(*(MostOuterPipeline->ContentImportPath));
+				Filter.ClassPaths.Add(USkeleton::StaticClass()->GetClassPathName());
+
+				IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+				TArray<FAssetData> SkeletonAssets;
+				AssetRegistry.GetAssets(Filter, SkeletonAssets);
+				if (SkeletonAssets.Num() > 0)
+				{
+					Skeleton = CastChecked<USkeleton>(SkeletonAssets[0].GetAsset());
+				}
+			}
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
+
+
+//////////////////////////////////////////// GENERIC MESH PIPELINE //////////////////////////////////////////////////
 
 FString UInterchangeGenericMeshPipeline::GetPipelineCategory(UClass* AssetClass)
 {
@@ -93,7 +131,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			bImportVertexAttributes = false;
 			bUpdateSkeletonReferencePose = false;
 			SkeletalMeshImportContentType = EInterchangeSkeletalMeshContentType::All;
-			CommonSkeletalMeshesAndAnimationsProperties->Skeleton = nullptr;
+			CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Reset();
 			CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = false;
 		}
 		else if (ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetImport
@@ -315,7 +353,7 @@ void UInterchangeGenericMeshPipeline::GetSupportAssetClasses(TArray<UClass*>& Pi
 		PipelineSupportAssetClasses.Add(UPhysicsAsset::StaticClass());
 	}
 
-	if (CommonSkeletalMeshesAndAnimationsProperties.IsValid() && CommonSkeletalMeshesAndAnimationsProperties->Skeleton == nullptr)
+	if (CommonSkeletalMeshesAndAnimationsProperties.IsValid() && !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 	{
 		PipelineSupportAssetClasses.Add(USkeleton::StaticClass());
 	}

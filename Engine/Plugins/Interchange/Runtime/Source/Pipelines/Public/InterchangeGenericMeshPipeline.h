@@ -175,7 +175,7 @@ public:
 	 * If set, replaces the distance field for all imported meshes with the distance field of the specified Static Mesh.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build"))
-	TWeakObjectPtr<class UStaticMesh> DistanceFieldReplacementMesh = nullptr;
+	TSoftObjectPtr<class UStaticMesh> DistanceFieldReplacementMesh = nullptr;
 	
 	/** 
 	 * The maximum number of Lumen mesh cards to generate for this mesh.
@@ -241,7 +241,7 @@ public:
 
 	/** If set, use the specified PhysicsAsset. If not set and the Create Physics Asset setting is not enabled, the importer will not generate or set any physics asset. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (editcondition = "!bCreatePhysicsAsset"))
-	TWeakObjectPtr<UPhysicsAsset> PhysicsAsset;
+	TSoftObjectPtr<UPhysicsAsset> PhysicsAsset;
 
 	/** If enabled, imported skin weights use 16 bits instead of 8 bits. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build"))

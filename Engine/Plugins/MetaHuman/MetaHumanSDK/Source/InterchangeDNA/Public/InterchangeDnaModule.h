@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/SoftObjectPtr.h"
 
 #define UE_API INTERCHANGEDNA_API
 
@@ -24,7 +25,7 @@ public:
 	UE_API void SetSkelMeshDNAData(TNotNull<class USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader);
 
 	/** DNAInterchangeModule implementation */
-	UE_API class USkeletalMesh* ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TWeakObjectPtr<class USkeleton> InSkeleton);
+	UE_API class USkeletalMesh* ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TSoftObjectPtr<class USkeleton> InSkeleton);
 	
 };
 

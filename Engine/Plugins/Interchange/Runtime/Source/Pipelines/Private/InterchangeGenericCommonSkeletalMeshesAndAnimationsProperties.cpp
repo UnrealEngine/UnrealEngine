@@ -55,10 +55,13 @@ UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnima
 	}
 
 	//If we have a specified skeleton
-	if (Skeleton.IsValid())
+	if (IsSkeletonValid())
 	{
-		SkeletonFactoryNode->SetEnabled(false);
-		SkeletonFactoryNode->SetCustomReferenceObject(FSoftObjectPath(Skeleton.Get()));
+		if (USkeleton* LoadedSkeleton = Skeleton.LoadSynchronous())
+		{
+			SkeletonFactoryNode->SetEnabled(false);
+			SkeletonFactoryNode->SetCustomReferenceObject(Skeleton.ToSoftObjectPath());
+		}
 	}
 #if WITH_EDITOR
 	//Iterate all joints to set the meta data value in the skeleton node
@@ -70,4 +73,14 @@ UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnima
 #endif //WITH_EDITOR
 
 	return SkeletonFactoryNode;
+}
+
+bool UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::IsSkeletonValid() const
+{
+	if (Skeleton.IsNull())
+	{
+		return false;
+	}
+
+	return Skeleton.LoadSynchronous() != nullptr;
 }

@@ -70,7 +70,7 @@ void FInterchangeDnaModule::SetSkelMeshDNAData(TNotNull<USkeletalMesh*> InSkelMe
 	FaceDnaToSkelMeshMap->MapJoints(InDNAReader.Get());
 }
 
-USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TWeakObjectPtr<USkeleton> InSkeleton)
+USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TSoftObjectPtr<USkeleton> InSkeleton)
 {
 	USkeletalMesh* ImportedMesh = nullptr;
 
@@ -103,9 +103,9 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 
 			PipeAsset->MeshPipeline->bCreatePhysicsAsset = false;
 			PipeAsset->MeshPipeline->MorphThresholdPosition = 0.00001f;
-			// Default theshold for morph target deltas in Interchange mesh pipeline is 0.015 which is too low for DNA blend shapes.
+			// Default threshold for morph target deltas in Interchange mesh pipeline is 0.015 which is too low for DNA blend shapes.
 
-			if (InSkeleton.IsValid())
+			if (!InSkeleton.IsNull() && InSkeleton.LoadSynchronous() != nullptr)
 			{
 				PipeAsset->CommonSkeletalMeshesAndAnimationsProperties->Skeleton = InSkeleton;
 				PipeAsset->CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton = false;

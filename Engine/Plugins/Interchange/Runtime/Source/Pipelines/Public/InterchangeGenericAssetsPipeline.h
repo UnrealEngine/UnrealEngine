@@ -151,10 +151,6 @@ public:
 		TArray<TSharedPtr<FSkeletonJoint>> Children;
 	};
 
-	//We need to store the adjusted content path existing skeleton to restore it in PreDialogCleanup
-	UPROPERTY(meta = (AlwaysResetToDefault = "True"))
-	FSoftObjectPath ContentPathExistingSkeleton;
-
 	//We need to store the adjusted import only animation boolean to restore it in PreDialogCleanup
 	UPROPERTY(meta = (AlwaysResetToDefault = "True"))
 	bool bImportOnlyAnimationAdjusted = false;

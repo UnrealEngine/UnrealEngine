@@ -679,8 +679,12 @@ namespace UE::Interchange::Private
 		{
 			DestinationData->bAutomatedImportShouldDetectType = true;
 		}
-		DestinationData->Skeleton = GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get();
-
+		
+		if (GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
+		{
+			DestinationData->Skeleton = GenericAssetPipeline->CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous();
+		}
+		
 		return DestinationData;
 	}
 

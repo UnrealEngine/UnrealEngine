@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Animation/Skeleton.h"
 #include "InterchangePipelineBase.h"
 #include "Math/Color.h"
 #include "Math/Rotator.h"
@@ -12,13 +13,13 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "InterchangeGenericAssetsPipelineSharedSettings.generated.h"
 
 #define UE_API INTERCHANGEPIPELINES_API
 
 class UInterchangeSkeletonFactoryNode;
-class USkeleton;
 
 /** Enumerates the options for importing all meshes as one type. */
 UENUM(BlueprintType)
@@ -181,10 +182,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations")
 	bool bImportOnlyAnimations = false;
 
-	/** Skeleton to use for imported asset. When importing a skeletal mesh, leaving this as "None" will create a new skeleton. When importing an animation, this must be specified. */
+	/** If enabled, the pipeline will try to find a skeleton asset at the import location if available and set the skeleton property to use that asset. A new skeleton will be created if no skeleton asset is found. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations")
-	TWeakObjectPtr<USkeleton> Skeleton;
+	bool bTryAutoSelectSkeleton = false;
 
+	/** Skeleton to use for imported asset. When importing a skeletal mesh, leaving this as "None" will create a new skeleton. When importing an animation, this must be specified. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations", meta = (EditCondition = "!bTryAutoSelectSkeleton"))
+	TSoftObjectPtr<USkeleton> Skeleton;
+	
 	/** 
 	 * If enabled, meshes nested in bone hierarchies will be imported as meshes instead of being converted to bones. If the meshes are not skinned, they are
 	 * added to the skeletal mesh and removed from the list of static meshes.
@@ -222,10 +227,13 @@ public:
 
 		return Super::IsPropertyChangeNeedRefresh(PropertyChangedEvent);
 	}
+
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
 #endif //WITH_EDITOR
 	virtual bool IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const override
 	{
-		if (bImportOnlyAnimations && !Skeleton.IsValid())
+		if (bImportOnlyAnimations && !IsSkeletonValid())
 		{
 			OutInvalidReason = NSLOCTEXT("UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties", "SkeletonMustBeSpecified", "When importing only animations, a valid skeleton must be set.");
 			return false;
@@ -235,6 +243,8 @@ public:
 
 	/** Create a UInterchangeSkeletonFactorynode */
 	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid);
+
+	UE_API bool IsSkeletonValid() const;
 };
 
 #undef UE_API

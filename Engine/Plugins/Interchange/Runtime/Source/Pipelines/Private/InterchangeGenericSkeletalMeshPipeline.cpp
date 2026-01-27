@@ -479,29 +479,39 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 
 	SkeletalMeshFactoryNode->SetCustomAddCurveMetadataToSkeleton(CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton);
 	//If we have a specified skeleton
-	if (CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid())
+	if (CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 	{
-		bool bSkeletonCompatible = false;
-
-		//TODO: support skeleton helper in runtime
-#if WITH_EDITOR
-		bSkeletonCompatible = UE::Interchange::Private::FSkeletonHelper::IsCompatibleSkeleton(CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get()
-			, RootJointNode->GetUniqueID()
-			, BaseNodeContainer
-			, CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh
-			, false /*bCheckForIdenticalSkeleton*/
-			, CommonMeshesProperties->bImportSockets);
-#endif
-		if (bSkeletonCompatible)
+		if (USkeleton* Skeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous())
 		{
-			FSoftObjectPath SkeletonSoftObjectPath(CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get());
-			SkeletalMeshFactoryNode->SetCustomSkeletonSoftObjectPath(SkeletonSoftObjectPath);
+			bool bSkeletonCompatible = false;
+
+			//TODO: support skeleton helper in runtime
+#if WITH_EDITOR
+			bSkeletonCompatible = UE::Interchange::Private::FSkeletonHelper::IsCompatibleSkeleton(Skeleton
+				, RootJointNode->GetUniqueID()
+				, BaseNodeContainer
+				, CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh
+				, false /*bCheckForIdenticalSkeleton*/
+				, CommonMeshesProperties->bImportSockets
+			);
+#endif
+			if (bSkeletonCompatible)
+			{
+				SkeletalMeshFactoryNode->SetCustomSkeletonSoftObjectPath(CommonSkeletalMeshesAndAnimationsProperties->Skeleton.ToSoftObjectPath());
+			}
+			else
+			{
+				UInterchangeResultDisplay_Generic* Message = AddMessage<UInterchangeResultDisplay_Generic>();
+				Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericMeshPipeline", "IncompatibleSkeleton", "Incompatible skeleton {0} when importing skeletalmesh {1}."),
+					FText::FromString(Skeleton->GetName()),
+					FText::FromString(DisplayLabel));
+			}
 		}
 		else
 		{
-			UInterchangeResultDisplay_Generic* Message = AddMessage<UInterchangeResultDisplay_Generic>();
-			Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericMeshPipeline", "IncompatibleSkeleton", "Incompatible skeleton {0} when importing skeletalmesh {1}."),
-				FText::FromString(CommonSkeletalMeshesAndAnimationsProperties->Skeleton->GetName()),
+			UInterchangeResultWarning_Generic* Warning = AddMessage<UInterchangeResultWarning_Generic>();
+			Warning->Text = FText::Format(NSLOCTEXT("UInterchangeGenericMeshPipeline", "InvalidSkeleton", "Failed to load skeleton at path {0} to test compatibility when importing skeletalmesh {1}."),
+				FText::FromString(CommonSkeletalMeshesAndAnimationsProperties->Skeleton.ToString()),
 				FText::FromString(DisplayLabel));
 		}
 	}
@@ -719,7 +729,11 @@ void UInterchangeGenericMeshPipeline::PostImportSkeletalMesh(UObject* CreatedAss
 
 	//If we import only the geometry we do not want to update the skeleton reference pose.
 	const bool bImportGeometryOnlyContent = SkeletalMeshImportContentType == EInterchangeSkeletalMeshContentType::Geometry;
-	if (!bImportGeometryOnlyContent && bUpdateSkeletonReferencePose && CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid() && SkeletalMesh->GetSkeleton() == CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get())
+	USkeleton* Skeleton = CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid() 
+							? CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous() 
+							: nullptr;
+
+	if (!bImportGeometryOnlyContent && bUpdateSkeletonReferencePose && Skeleton && SkeletalMesh->GetSkeleton() == Skeleton)
 	{
 		SkeletalMesh->GetSkeleton()->UpdateReferencePoseFromMesh(SkeletalMesh);
 		//TODO: notify editor the skeleton has change
@@ -824,7 +838,7 @@ void UInterchangeGenericMeshPipeline::ImplementUseSourceNameForAssetOptionSkelet
 		if (const UInterchangeSkeletalMeshLodDataNode* SkeletalMeshLodDataNode = Cast<const UInterchangeSkeletalMeshLodDataNode>(BaseNodeContainer->GetFactoryNode(LodDataUids[0])))
 		{
 			//If the user did not specify any skeleton
-			if (!CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid())
+			if (!CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 			{
 				FString SkeletalMeshSkeletonUid;
 				SkeletalMeshLodDataNode->GetCustomSkeletonUid(SkeletalMeshSkeletonUid);

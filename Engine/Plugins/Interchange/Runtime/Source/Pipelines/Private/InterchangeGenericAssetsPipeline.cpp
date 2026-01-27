@@ -86,16 +86,6 @@ UInterchangeGenericAssetsPipeline::UInterchangeGenericAssetsPipeline()
 void UInterchangeGenericAssetsPipeline::PreDialogCleanup(const FName PipelineStackName)
 {
 	check(CommonSkeletalMeshesAndAnimationsProperties);
-	//Don't touch the skeleton property if we are a override pipeline or a re-import pipeline
-	if (!IsFromReimportOrOverride())
-	{
-		//Set the pipeline skeleton using what we found in AdjustSettingsForContext
-		CommonSkeletalMeshesAndAnimationsProperties->Skeleton = nullptr;
-		if (ContentPathExistingSkeleton.IsValid())
-		{
-			CommonSkeletalMeshesAndAnimationsProperties->Skeleton = Cast<USkeleton>(ContentPathExistingSkeleton.TryLoad());
-		}
-	}
 
 	CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = bImportOnlyAnimationAdjusted;
 
@@ -166,7 +156,9 @@ void UInterchangeGenericAssetsPipeline::AdjustSettingsForContext(const FIntercha
 
 	if (ContextParams.ContextType == EInterchangePipelineContext::AssetImport)
 	{
-		if (!CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid())
+		if (CommonSkeletalMeshesAndAnimationsProperties
+			&& CommonSkeletalMeshesAndAnimationsProperties->bTryAutoSelectSkeleton
+			&& !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 		{
 			//Search if there is a valid skeleton in this path
 			FARFilter Filter;
@@ -179,7 +171,6 @@ void UInterchangeGenericAssetsPipeline::AdjustSettingsForContext(const FIntercha
 			if (SkeletonAssets.Num() > 0)
 			{
 				CommonSkeletalMeshesAndAnimationsProperties->Skeleton = CastChecked<USkeleton>(SkeletonAssets[0].GetAsset());
-				ContentPathExistingSkeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get();
 			}
 		}
 	}
@@ -1066,7 +1057,9 @@ TArray<FInterchangeConflictInfo> UInterchangeGenericAssetsPipeline::GetConflictI
 	ConflictInfos.Reset();
 
 #if WITH_EDITOR
-	USkeleton* SpecifiedSkeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid() ? CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get() : nullptr;
+	USkeleton* SpecifiedSkeleton = CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid() 
+									? CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous() 
+									: nullptr;
 	UStaticMesh* StaticMesh = Cast<UStaticMesh>(ReimportObject);
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ReimportObject);
 	if (!StaticMesh && !SkeletalMesh && !SpecifiedSkeleton)
@@ -1130,7 +1123,20 @@ void UInterchangeGenericAssetsPipeline::ShowConflictDialog(const FGuid& Conflict
 					//Grab all skeleton reference so user can know the impact of changing the skeleton
 					TArray<TSharedPtr<FString>> AssetReferencingSkeleton;
 					USkeletalMesh* ReimportSkeletalMesh = Cast<USkeletalMesh>(SkeletonConflictData.ReimportObject);
-					USkeleton* Skeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid() ? CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get() : ReimportSkeletalMesh ? ReimportSkeletalMesh->GetSkeleton() : nullptr;
+					USkeleton* Skeleton = [this, ReimportSkeletalMesh]() -> USkeleton* {
+						if (CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
+						{
+							return CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous();
+						}
+
+						if (ReimportSkeletalMesh)
+						{
+							return ReimportSkeletalMesh->GetSkeleton();
+						}
+						
+						return nullptr;
+					}();
+
 					if (Skeleton)
 					{
 						//Get in memory reference
