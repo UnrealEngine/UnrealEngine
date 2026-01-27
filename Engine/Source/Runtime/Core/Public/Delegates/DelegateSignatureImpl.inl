@@ -1143,8 +1143,8 @@ template <typename DelegateSignature>
 using TTSMulticastDelegate = TMulticastDelegate<DelegateSignature, FDefaultTSDelegateUserPolicy>;
 
 
-template <typename FuncType, typename ThreadSafetyMode = FNotThreadSafeDelegateMode>
-class TDynamicMulticastDelegate;
+template <typename ThreadSafetyMode, typename RetValType, typename... ParamTypes>
+class TBaseDynamicMulticastDelegate;
 
 template <typename MulticastDelegate, typename OwningClass, typename DelegateInfoClass>
 struct TSparseDynamicDelegate;
@@ -1154,16 +1154,13 @@ struct TSparseDynamicDelegate;
  * macros to create the actual delegate type, templated to the function signature the delegate is compatible with.
  * Then, you can create an instance of that class when you want to assign functions to the delegate.
  */
-template <typename FuncType, typename ThreadSafetyMode = FNotThreadSafeDelegateMode>
-class TDynamicDelegate;
-
-template <typename RetValType, typename... ParamTypes, typename ThreadSafetyMode>
-class TDynamicDelegate<RetValType(ParamTypes...), ThreadSafetyMode> : public TScriptDelegate<ThreadSafetyMode>
+template <typename ThreadSafetyMode, typename RetValType, typename... ParamTypes>
+class TBaseDynamicDelegate : public TScriptDelegate<ThreadSafetyMode>
 {
-	template <typename, typename>
-	friend class TDynamicMulticastDelegate;
+	template <typename, typename, typename...>
+	friend class TBaseDynamicMulticastDelegate;
 
-	/** Sparse version of TDynamicDelegate */
+	/** Sparse version of TBaseDynamicDelegate */
 	template <typename, typename, typename>
 	friend struct TSparseDynamicDelegate;
 
@@ -1171,19 +1168,16 @@ public:
 	/**
 	 * Default constructor
 	 */
-	TDynamicDelegate()
-	{
-	}
+	TBaseDynamicDelegate() { }
 
 	/**
 	 * Construction from an FScriptDelegate must be explicit.  This is really only used by UObject system internals.
 	 *
 	 * @param	InScriptDelegate	The delegate to construct from by copying
 	 */
-	explicit TDynamicDelegate(const TScriptDelegate<ThreadSafetyMode>& InScriptDelegate)
-		: TScriptDelegate<ThreadSafetyMode>(InScriptDelegate)
-	{
-	}
+	explicit TBaseDynamicDelegate( const TScriptDelegate<ThreadSafetyMode>& InScriptDelegate )
+		: TScriptDelegate<ThreadSafetyMode>( InScriptDelegate )
+	{ }
 
 	/**
 	 * Templated helper class to define a typedef for user's method pointer, then used below
@@ -1284,29 +1278,26 @@ public:
  * signature the delegate is compatible with.   Then, you can create an instance of that class when you
  * want to assign functions to the delegate.
  */
-template <typename RetValType, typename... ParamTypes, typename ThreadSafetyMode>
-class TDynamicMulticastDelegate<RetValType(ParamTypes...), ThreadSafetyMode> : public TMulticastScriptDelegate<ThreadSafetyMode>
+template <typename ThreadSafetyMode, typename RetValType, typename... ParamTypes>
+class TBaseDynamicMulticastDelegate : public TMulticastScriptDelegate<ThreadSafetyMode>
 {
 public:
 	/** The actual single-cast delegate class for this multi-cast delegate */
-	using FDelegate = TDynamicDelegate<RetValType(ParamTypes...), ThreadSafetyMode>;
+	typedef TBaseDynamicDelegate<ThreadSafetyMode, RetValType, ParamTypes...> FDelegate;
 
 	/**
 	 * Default constructor
 	 */
-	TDynamicMulticastDelegate()
-	{
-	}
+	TBaseDynamicMulticastDelegate() { }
 
 	/**
 	 * Construction from an FMulticastScriptDelegate must be explicit.  This is really only used by UObject system internals.
 	 *
 	 * @param	InScriptDelegate	The delegate to construct from by copying
 	 */
-	explicit TDynamicMulticastDelegate(const TMulticastScriptDelegate<ThreadSafetyMode>& InMulticastScriptDelegate)
-		: TMulticastScriptDelegate<ThreadSafetyMode>(InMulticastScriptDelegate)
-	{
-	}
+	explicit TBaseDynamicMulticastDelegate( const TMulticastScriptDelegate<ThreadSafetyMode>& InMulticastScriptDelegate )
+		: TMulticastScriptDelegate<ThreadSafetyMode>( InMulticastScriptDelegate )
+	{ }
 
 private:
 	template <typename UserClass, typename... VarTypes>
