@@ -30,13 +30,13 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Viewmodel", meta = (DisplayName = "Create Instance"))
 	UE_API TScriptInterface<INotifyFieldValueChanged> K2_CreateInstance(const UClass* ExpectedType, const UUserWidget* UserWidget) const;
 
-	virtual void DestroyInstance(const UObject* ViewModel, const UMVVMView* View) const
+	virtual void DestroyInstance(UObject* ViewModel, const UMVVMView* View) const
 	{
 		K2_DestroyInstance(ViewModel, View);
 	}
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Viewmodel", meta = (DisplayName = "Destroy Instance"))
-	UE_API void K2_DestroyInstance(const UObject* ViewModel, const UMVVMView* View) const;
+	UE_API void K2_DestroyInstance(UObject* ViewModel, const UMVVMView* View) const;
 
 public:
 #if WITH_EDITOR
