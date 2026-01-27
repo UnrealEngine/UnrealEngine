@@ -1939,6 +1939,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 								// Serialize the value if it contains a struct or enum because only those may contain an unknown property.
 								if (bSerializeValue)
 								{
+									TGuardValue<bool> ScopedLoadingUnknownPropertyTree(SerializeContext->bIsLoadingToUnknownPropertyTree, true);
 									UnderlyingArchive.Seek(StartOfProperty);
 									FStructuredArchive::FSlot ValueSlotCopy = PropertyRecord.EnterField(TEXT("Value"));
 									void* TempData = TempProperty->AllocateAndInitializeValue();

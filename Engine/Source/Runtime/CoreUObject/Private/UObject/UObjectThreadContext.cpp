@@ -67,6 +67,7 @@ FUObjectSerializeContext::FUObjectSerializeContext()
 	, bTrackUnknownEnumNames(false)
 	, bImpersonateProperties(false)
 	, bIsLoadingToPropertyBagObject(false)
+	, bIsLoadingToUnknownPropertyTree(false)
 #endif
 {
 }
