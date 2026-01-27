@@ -3,6 +3,9 @@
 #pragma once
 
 #include "AutoRTFM/Metrics.h"
+#include "MemoryStats.h"
+
+#if (defined(__AUTORTFM) && __AUTORTFM)
 
 namespace AutoRTFM
 {
@@ -49,4 +52,12 @@ inline void IncrementNumTransactionsAbortedByLanguageMetric()
 	++GAutoRTFMMetrics.NumTransactionsAbortedByLanguage;
 }
 
+/** Updates the peak memory usage metrics with the passed-in value, if it's higher than the current peak value. */
+void UpdatePeakMemoryUsageMetrics(size_t MemoryUsed = FMemoryStats::GetTotalBytesAllocated());
+
+/** Updates the memory histogram metric, and resets the current-transaction peak memory usage metric. */
+void UpdateMemoryUsageHistogram();
+
 }  // namespace AutoRTFM
+
+#endif

@@ -9,6 +9,7 @@
 #include "CallNestInlines.h"
 #include "ContextInlines.h"
 #include "HitSet.h"
+#include "MetricsPriv.h"
 #include "Utils.h"
 
 #if PLATFORM_WINDOWS
@@ -108,6 +109,12 @@ void FTransaction::Abort()
 
 	Stats.Collect<EStatsKind::Abort>();
 	CollectStats();
+
+	UpdatePeakMemoryUsageMetrics();
+	if (!IsNested())
+	{
+		UpdateMemoryUsageHistogram();
+	}
 
 	// Call the destructors of all the OnCommit functors before undoing the transactional memory and
 	// calling the OnAbort callbacks. This is important as the callback functions may have captured
@@ -227,6 +234,11 @@ void FTransaction::CommitNested()
 	}
 #endif
 
+	// This point is likely the high-water mark for this transactional nest's memory usage.
+	// It's after we've cloned our write log and hit set into the parent transaction,
+	// but before we've cleared our deferred-task list.
+	UpdatePeakMemoryUsageMetrics();
+
 	// For all the deferred calls to `PopOnCommitHandler` that we couldn't
 	// process (because our transaction nest didn't `PushOnCommitHandler`)
 	// we need to move these to the parent now to handle them.
@@ -272,6 +284,9 @@ void FTransaction::CommitOuterNest()
 {
 	AUTORTFM_ASSERT(IsActive());
 	AUTORTFM_ASSERT(!Parent);
+
+	UpdatePeakMemoryUsageMetrics();
+	UpdateMemoryUsageHistogram();
 
 	PreAbortTasks.Reset();
 	AbortTasks.Reset();
