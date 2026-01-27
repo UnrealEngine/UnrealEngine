@@ -39,9 +39,6 @@ void STraceControl::Construct(const FArguments& InArgs, TSharedPtr<ITraceControl
 
 	UICommandList = MakeShareable(new FUICommandList);
 
-	TraceController->SendStatusUpdateRequest();
-	TraceController->SendChannelUpdateRequest();
-
 	SessionFilterService = MakeShareable(new FSessionTraceControllerFilterService(InTraceController));
 
 	ChildSlot
@@ -84,14 +81,47 @@ void STraceControl::Construct(const FArguments& InArgs, TSharedPtr<ITraceControl
 	}
 }
 
+void STraceControl::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	AccumulatedTime += InDeltaTime;
+
+	constexpr double UpdateTime = 1.0f;
+
+	if (InstanceId.IsValid() && AccumulatedTime > UpdateTime)
+	{
+		TraceController->WithInstance(InstanceId, [](const FTraceStatus& Status, ITraceControllerCommands& Commands)
+		{
+			Commands.SendStatusUpdateRequest();
+			Commands.SendChannelUpdateRequest();
+		});
+
+		if (!SessionFilterService->HasSettings())
+		{
+			TraceController->WithInstance(InstanceId, [](const FTraceStatus& Status, ITraceControllerCommands& Commands)
+			{
+				Commands.SendSettingsUpdateRequest();
+			});
+		}
+
+		AccumulatedTime = 0.0f;
+	}
+}
+
 void STraceControl::SetInstanceId(const FGuid& Id)
 {
+	InstanceId = Id;
 	Toolbar->SetInstanceId(Id);
 	SessionFilterService->SetInstanceId(Id);
 
-	if (Id.IsValid())
+	if (InstanceId.IsValid())
 	{
 		TraceController->SendDiscoveryRequest(FGuid(), Id);
+
+		TraceController->WithInstance(InstanceId, [](const FTraceStatus& Status, ITraceControllerCommands& Commands)
+		{
+			Commands.SendStatusUpdateRequest();
+			Commands.SendChannelUpdateRequest();
+		});
 	}
 
 #if !WITH_EDITOR

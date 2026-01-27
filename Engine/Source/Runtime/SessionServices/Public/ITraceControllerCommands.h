@@ -101,5 +101,20 @@ public:
 	 * @param bEnabled The value to assign to the StatNamedEvents flag.
 	 */
 	virtual void SetStatNamedEventsEnabled(bool bEnabled) = 0;
+
+	/**
+	 * Request update of the status.
+	 */
+	virtual void SendStatusUpdateRequest() = 0;
+
+	/**
+	 * Request update of channel status.
+	 */
+	virtual void SendChannelUpdateRequest() = 0;
+
+	/**
+	 * Request update of setting state.
+	*/
+	virtual void SendSettingsUpdateRequest() = 0;
 };
 

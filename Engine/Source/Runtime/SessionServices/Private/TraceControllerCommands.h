@@ -7,6 +7,7 @@
 class IMessageBus;
 class FMessageEndpoint;
 struct FTraceControlChannelsDesc;
+class FTraceController;
 
 /**
  * Logic for sending commands to a specific remote trace service.
@@ -34,6 +35,9 @@ private:
 	virtual void Screenshot(FStringView Name, bool bShowUI) override;
 	virtual void SetStatNamedEventsEnabled(bool bEnabled) override;
 	virtual void SendSecure(FStringView Channels, bool bExcludeTail) override;
+	virtual void SendStatusUpdateRequest() override;
+	virtual void SendChannelUpdateRequest() override;
+	virtual void SendSettingsUpdateRequest() override;
 
 private:
 	/** Address of the remote trace service to control */
@@ -44,4 +48,7 @@ private:
 
 	/** List of channels (hash of their name) that is possible to set (not read-only). */
 	TMap<uint64, uint32> SettableChannels;
+
+	/** The current known channel count. */
+	int32 ChannelCount = 0;
 };
