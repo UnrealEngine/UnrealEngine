@@ -101,9 +101,24 @@ export function processLeaseData(
       return sparkMargin + (idx / (numSamples - 1)) * drawWidth;
    };
 
-   const processedLeases: ProcessedLease[] = [];
+   // Sort leases by start time to properly detect adjacent leases
+   const sortedLeases = [...leases].sort((a, b) =>
+      new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+   );
 
-   for (const lease of leases) {
+   // First pass: calculate raw positions for all leases
+   type IntermediateLease = {
+      lease: GetAgentLeaseResponse;
+      rawStartX: number;
+      rawEndX: number | null;
+      startX: number;
+      endX: number | null;
+      startIdx: number;
+      endIdx: number | null;
+   };
+   const intermediateLeases: IntermediateLease[] = [];
+
+   for (const lease of sortedLeases) {
       const leaseStartMs = new Date(lease.startTime).getTime();
       const leaseEndMs = lease.finishTime ? new Date(lease.finishTime).getTime() : null;
 
@@ -120,7 +135,7 @@ export function processLeaseData(
          continue;
       }
 
-      // Calculate positions with one sample-width padding for full enclosure
+      // Calculate raw positions (without padding) and initial padded positions
       const rawStartX = indexToX(startIdx);
       const rawEndX = endIdx !== null ? indexToX(endIdx) : null;
       const startX = Math.max(sparkMargin, rawStartX - sampleWidth);
@@ -131,13 +146,59 @@ export function processLeaseData(
          continue;
       }
 
-      processedLeases.push({
+      intermediateLeases.push({
          lease,
+         rawStartX,
+         rawEndX,
          startX,
          endX,
-         startPercent: startIdx / (numSamples - 1),
-         endPercent: endIdx !== null ? endIdx / (numSamples - 1) : null
+         startIdx,
+         endIdx
       });
+   }
+
+   // Second pass: adjust boundaries for adjacent leases to prevent visual overlap
+   // Adjacent leases are those where the current lease starts near where the previous ends
+   const processedLeases: ProcessedLease[] = [];
+
+   for (let i = 0; i < intermediateLeases.length; i++) {
+      const current = intermediateLeases[i];
+      const prev = i > 0 ? intermediateLeases[i - 1] : null;
+
+      let adjustedStartX = current.startX;
+      let adjustedEndX = current.endX;
+
+      // Check if this lease is adjacent to the previous one (their padded regions overlap)
+      if (prev && prev.endX !== null) {
+         // Calculate where their raw boundaries meet
+         const prevRawEnd = prev.rawEndX!;
+         const currRawStart = current.rawStartX;
+
+         // If the raw positions are close (within 2 sample widths), they're adjacent
+         // This means their padded regions would overlap
+         if (currRawStart - prevRawEnd < sampleWidth * 2) {
+            // Calculate the midpoint between the two raw positions
+            const midpoint = (prevRawEnd + currRawStart) / 2;
+
+            // Adjust the previous lease's end to the midpoint
+            if (processedLeases.length > 0) {
+               processedLeases[processedLeases.length - 1].endX = midpoint;
+            }
+
+            // Adjust current lease's start to the midpoint
+            adjustedStartX = midpoint;
+         }
+      }
+
+      const processedLease: ProcessedLease = {
+         lease: current.lease,
+         startX: adjustedStartX,
+         endX: adjustedEndX,
+         startPercent: current.startIdx / (numSamples - 1),
+         endPercent: current.endIdx !== null ? current.endIdx / (numSamples - 1) : null
+      };
+
+      processedLeases.push(processedLease);
    }
 
    return { samples, leases, processedLeases, minTime, maxTime };
