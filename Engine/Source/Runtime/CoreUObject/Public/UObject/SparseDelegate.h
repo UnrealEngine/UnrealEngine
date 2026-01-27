@@ -192,7 +192,7 @@ protected:
 	bool bIsBound;
 };
 
-/** Sparse version of TBaseDynamicDelegate */
+/** Sparse version of TDynamicDelegate */
 template <typename MulticastDelegate, typename OwningClass, typename DelegateInfoClass>
 struct TSparseDynamicDelegate : public FSparseDelegate
 {
