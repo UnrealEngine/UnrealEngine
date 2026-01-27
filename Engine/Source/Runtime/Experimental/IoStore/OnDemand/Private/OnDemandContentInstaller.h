@@ -58,21 +58,14 @@ void VisitPackageDependencies(
 	FPackageStoreReadScope* InReadScope = nullptr);
 
 ////////////////////////////////////////////////////////////////////////////////
-void ResolvePackageDependencies(
-	const TSet<FPackageId>& PackageIds,
-	bool bIncludeSoftReferences,
-	TSet<FPackageId>& OutResolved,
-	TSet<FPackageId>& OutMissing,
-	FPackageStoreReadScope* ReadScope = nullptr);
-
-////////////////////////////////////////////////////////////////////////////////
 void ResolveChunksToInstall(
+	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FSharedOnDemandContainer>& Containers,
 	const TSet<FPackageId>& PackageIds,
 	bool bIncludeSoftReferences,
 	bool bIncludeOptionalBulkData,
 	TArray<FResolvedContainerChunks>& OutResolvedContainerChunks,
-	TSet<FPackageId>& OutMissing);
+	TSet<FIoChunkId>& OutMissing);
 
 } // namespace Private
 

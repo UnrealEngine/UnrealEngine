@@ -79,6 +79,8 @@ FCurrentlyMountedPaksDelegate& FCoreInternalDelegates::GetCurrentlyMountedPaksDe
 	return Delegate;
 }
 
+TDelegate<void(TArrayView<const FSHAHash>, FCoreInternalDelegates::FIoChunkIdResolvedFunc)> FCoreInternalDelegates::ResolvePackageShaderMaps;
+
 //} // namespace UE::Core
 
 TMulticastDelegate<void(bool, int32, int32)> FCoreDelegates::OnUserLoginChangedEvent;

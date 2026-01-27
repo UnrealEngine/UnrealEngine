@@ -14,6 +14,7 @@
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandError.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegatesInternal.h"
 #include "Misc/Timespan.h"
 #include "OnDemandContentInstallReplay.h"
 #include "OnDemandInstallCache.h"
@@ -188,82 +189,68 @@ void VisitPackageDependencies(
 		}
 	}
 }
-
 ////////////////////////////////////////////////////////////////////////////////
-void ResolvePackageDependencies(
-	const TSet<FPackageId>& PackageIds,
-	bool bIncludeSoftReferences,
-	TSet<FPackageId>& OutResolved,
-	TSet<FPackageId>& OutMissing,
-	FPackageStoreReadScope* InReadScope /*= nullptr*/)
+static bool IsPackageStoreEntryMissing(EPackageStoreEntryStatus EntryStatus)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ResolvePackageDependencies);
-
-	auto Visitor = [&OutResolved, &OutMissing](
-		FPackageId PackageId,
-		EPackageStoreEntryStatus EntryStatus,
-		const FPackageStoreEntry& PackageStoreEntry,
-		const TSharedPtr<IPackageStoreBackend>& Backend) -> bool
-	{
 #if !UE_BUILD_SHIPPING
-		if (UE::IoStore::CVars::IoStoreChunkMissingErrorChance > 0.0f)
-		{
-			if (FMath::RandRange(0.0f, 100.0f) < UE::IoStore::CVars::IoStoreChunkMissingErrorChance)
-			{
-				EntryStatus = EPackageStoreEntryStatus::Missing;
-			}
-		}
+	const float ErrorChance = UE::IoStore::CVars::IoStoreChunkMissingErrorChance;
+	if (ErrorChance > 0.0f && (FMath::RandRange(0.0f, 100.0f) < ErrorChance))
+	{
+		EntryStatus = EPackageStoreEntryStatus::Missing;
+	}
 #endif
-		if (EntryStatus != EPackageStoreEntryStatus::Missing)
-		{
-			OutResolved.Add(PackageId);
-		}
-		else
-		{
-			OutMissing.Add(PackageId);
-		}
-
-		return true;
-	};
-
-	VisitPackageDependencies(PackageIds, bIncludeSoftReferences, Visitor, InReadScope);
+	return EntryStatus == EPackageStoreEntryStatus::Missing;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void ResolveChunksToInstall(
+	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FSharedOnDemandContainer>& Containers,
 	const TSet<FPackageId>& PackageIds,
 	bool bIncludeSoftReferences,
 	bool bIncludeOptionalBulkData,
 	TArray<FResolvedContainerChunks>& OutResolvedContainerChunks,
-	TSet<FPackageId>& OutMissing)
+	TSet<FIoChunkId>& OutMissing)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ResolveChunksToInstall);
-
-	// For now we always download these required chunks
-	// TODO: only add these if we ref packages from that container
+	
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
 		FResolvedContainerChunks& ResolvedChunks = OutResolvedContainerChunks.AddDefaulted_GetRef();
 		ResolvedChunks.Container = Container;
-
-		for (int32 EntryIndex = 0; const FIoChunkId& ChunkId : Container->ChunkIds)
-		{
-			switch(ChunkId.GetChunkType())
-			{
-				case EIoChunkType::ExternalFile:
-				case EIoChunkType::ShaderCodeLibrary:
-				case EIoChunkType::ShaderCode:
-				{
-					ResolvedChunks.EntryIndices.Emplace(EntryIndex); 
-					ResolvedChunks.TotalSize += Container->ChunkEntries[EntryIndex].GetDiskSize();
-				}
-				default:
-					break;
-			}
-			++EntryIndex;
-		}
 	}
+
+	TSet<FPackageId> ResolvedPackageIds;
+	TSet<FIoChunkId> ShaderMapChunkIds;
+	VisitPackageDependencies(
+		PackageIds,
+		bIncludeSoftReferences,
+		[&ResolvedPackageIds, &ShaderMapChunkIds, &OutMissing, &OnDemandPackageStore](
+			FPackageId PackageId,
+			EPackageStoreEntryStatus EntryStatus,
+			const FPackageStoreEntry& PackageStoreEntry,
+			const TSharedPtr<IPackageStoreBackend>& Backend)
+			{
+				if (IsPackageStoreEntryMissing(EntryStatus))
+				{
+					OutMissing.Add(CreatePackageDataChunkId(PackageId));
+				}
+				else if (Backend.Get() == OnDemandPackageStore.Get())
+				{
+					ResolvedPackageIds.Add(PackageId);
+					if (PackageStoreEntry.ShaderMapHashes.IsEmpty() == false)
+					{
+						FCoreInternalDelegates::ResolvePackageShaderMaps.ExecuteIfBound(
+							PackageStoreEntry.ShaderMapHashes,
+							[&ShaderMapChunkIds](const FIoChunkId& ChunkId)
+							{
+								ShaderMapChunkIds.Add(ChunkId);
+							});
+					}
+				}
+
+				return true;
+			});
 
 	auto FindChunkEntry = [&OutResolvedContainerChunks](const FIoChunkId& ChunkId, int32& OutIndex) -> FResolvedContainerChunks*
 	{
@@ -277,28 +264,38 @@ void ResolveChunksToInstall(
 		return nullptr; 
 	};
 
-	TSet<FPackageId> ResolvedPackageIds;
-	ResolvePackageDependencies(
-		PackageIds,
-		bIncludeSoftReferences,
-		ResolvedPackageIds,
-		OutMissing);
+	// Resolve shader map chunks
+	for (const FIoChunkId& ChunkId : ShaderMapChunkIds)
+	{
+		int32 EntryIndex = INDEX_NONE;
+		if (FResolvedContainerChunks* ResolvedChunks = FindChunkEntry(ChunkId, EntryIndex))
+		{
+			check(EntryIndex != INDEX_NONE);
+			FOnDemandContainer& Container = *ResolvedChunks->Container;
+			ResolvedChunks->EntryIndices.Emplace(EntryIndex); 
+			ResolvedChunks->TotalSize += Container.ChunkEntries[EntryIndex].GetDiskSize();
+		}
+		else
+		{
+			OutMissing.Add(ChunkId);
+		}
+	}
 
 	// Resolve all chunk entries from the resolved package ID's
 	for (const FPackageId& PackageId : ResolvedPackageIds)
 	{
 		const FIoChunkId PackageChunkId				= CreatePackageDataChunkId(PackageId);
-		int32 EntryIndex							= INDEX_NONE; 
+		int32 EntryIndex							= INDEX_NONE;
 		FResolvedContainerChunks* ResolvedChunks	= FindChunkEntry(PackageChunkId, EntryIndex);
 
-		if (ResolvedChunks == nullptr) 
+		if (ResolvedChunks == nullptr)
 		{
-			// The chunk resides in a base game container
+			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Failed to resolve I/O store chunk for package ID '%s'"), *LexToString(PackageId));
 			continue;
 		}
 
 		check(EntryIndex != INDEX_NONE);
-		FOnDemandContainer& Container	= *ResolvedChunks->Container; 
+		FOnDemandContainer& Container = *ResolvedChunks->Container;
 
 		ResolvedChunks->EntryIndices.Emplace(EntryIndex); 
 		ResolvedChunks->TotalSize += Container.ChunkEntries[EntryIndex].GetDiskSize();
@@ -866,10 +863,11 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		return CompleteInstallRequest(Request);
 	}
 
-	TSet<FPackageId> Missing;
+	TSet<FIoChunkId> Missing;
 	const bool bIncludeSoftReferences	= EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::InstallSoftReferences);
 	const bool bIncludeOptionalBulkData = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::InstallOptionalBulkData);
 	Private::ResolveChunksToInstall(
+		IoStore.PackageStoreBackend,
 		ContainersForInstallation,
 		PackageIdsToInstall,
 		bIncludeSoftReferences,
@@ -882,15 +880,14 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	{
 		FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
 		TArray<FIoChunkId> MissingChunkIds;
-		for (const FPackageId& PackageId : Missing)
+		for (const FIoChunkId& ChunkId : Missing)
 		{
-			const FIoChunkId ChunkId = CreatePackageDataChunkId(PackageId);
 			if (IoDispatcher.DoesChunkExist(ChunkId) == false)
 			{
 				UE_CLOG(MissingChunkIds.Num() == 0, LogIoStoreOnDemand, Warning, TEXT("Failed to resolve the following chunk(s) for content handle '%s':"),
 					*LexToString(InstallRequest.Args.ContentHandle));
 
-				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("\tChunkId='%s'"), *LexToString(ChunkId));
+				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("\tChunkId='%s' (%s)"), *LexToString(ChunkId), *LexToString(ChunkId.GetChunkType()));
 				MissingChunkIds.Add(ChunkId);
 			}
 		}
