@@ -115,7 +115,22 @@ void FAllocationGroup::ReleaseThread()
 
 bool FAllocationGroup::IsReferenced() const
 {
-	return ActiveAllocs != 0 || ThreadRefCount.load(std::memory_order_relaxed) != 0;
+	if (ActiveAllocs != 0)
+	{
+		return true;
+	}
+	for (uint64 Size : TrackerSizes)
+	{
+		if (Size != 0)
+		{
+			return true;
+		}
+	}
+	if (ThreadRefCount.load(std::memory_order_relaxed) != 0)
+	{
+		return true;
+	}
+	return false;
 }
 
 void FAllocationGroupTrackingData::ConditionalInitialize(FAllocationGroup* InGroup, bool bReferenceTrack)
