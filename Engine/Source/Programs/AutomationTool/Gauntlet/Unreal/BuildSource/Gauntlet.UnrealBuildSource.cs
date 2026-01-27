@@ -10,7 +10,6 @@ using System.Linq;
 using EpicGames.Core;
 using System.Text.Json.Serialization;
 using System.Text.Json;
-using UnrealGame;
 
 namespace Gauntlet
 {
@@ -346,7 +345,8 @@ namespace Gauntlet
 
 			if (string.IsNullOrEmpty(OutBuildName) || OutBuildPaths == null)
 			{
-				Log.Error("Unable to resolve build argument '{0}'", InBuildReference);
+				Log.Error("Unable to resolve build argument '{BuildReference}'", InBuildReference);
+				Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.BuildNotFound);
 				return false;
 			}
 
