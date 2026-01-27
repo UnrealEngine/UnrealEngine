@@ -39,7 +39,11 @@ TAutoConsoleVariable<bool> CVarRigVMEnablePinOverrides(TEXT("RigVM.EnablePinOver
 
 URigVMGraph* URigVMInjectionInfo::GetGraph() const
 {
-	return GetPin()->GetGraph();
+	if(URigVMPin* Pin = GetPin())
+	{
+		return Pin->GetGraph();
+	}
+	return nullptr;
 }
 
 URigVMPin* URigVMInjectionInfo::GetPin() const
