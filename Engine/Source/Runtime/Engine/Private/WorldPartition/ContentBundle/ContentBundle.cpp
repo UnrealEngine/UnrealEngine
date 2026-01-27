@@ -51,7 +51,7 @@ void FContentBundle::DoInitialize()
 	}
 	else
 	{
-		UE_LOG(LogContentBundle, Log, TEXT("%s Has no content for the current World (this can happen if the ContentBundle has no Actors for the current World)."), *ContentBundle::Log::MakeDebugInfoString(*this));
+		UE_LOG(LogContentBundle, Log, TEXT("%s Has no content for the current World (this can happen if the ContentBundle has no Actors for the current World, or if the GameFeaturePlugin containing the CB is not yet mounted)."), *ContentBundle::Log::MakeDebugInfoString(*this));
 	}
 #endif
 
