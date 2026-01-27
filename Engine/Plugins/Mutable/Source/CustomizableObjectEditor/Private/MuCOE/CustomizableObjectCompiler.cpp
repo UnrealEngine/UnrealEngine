@@ -35,6 +35,8 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #include "MuR/External/Operation.h"
+#include "IMessageLogListing.h"
+
 
 class UTexture2D;
 
@@ -281,6 +283,12 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	CurrentRequest = InCompileRequest.ToSharedPtr();
 	CurrentObject = Object;
 	CurrentOptions = InCompileRequest->Options;
+
+	// If it's compiling inside an editor, clear any previous message of the terminal
+	if (CurrentRequest->EditorCustomLogListPtr)
+	{
+		CurrentRequest->EditorCustomLogListPtr->MessageLogListing->ClearMessages();
+	}
 	
 	if (!UCustomizableObjectSystem::IsActive())
 	{
@@ -1807,7 +1815,7 @@ void FCustomizableObjectCompiler::AddCompileNotification(const FText& Compilatio
 	.Notification(!CurrentRequest->bSilentCompilation)
 	.CustomNotification()
 	.FixNotification()
-	.Log();
+	.Log(CurrentRequest->EditorCustomLogListPtr);
 }
 
 
@@ -1849,12 +1857,18 @@ void FCustomizableObjectCompiler::NotifyCompilationErrors() const
 		:
 		FText::Format(LOCTEXT("CompilationFinished_WithoutIgnoreds", "{0} finished compiling with {1} {1}|plural(one=warning,other=warnings) and {2} {2}|plural(one=error,other=errors)."), Prefix, NumWarnings, NumErrors);
 	
+	// Open the Stats tab if it was previously closed an there are errors/warnings
+	if (CurrentRequest->EditorCustomLogListPtr && !NoWarningsOrErrors)
+	{
+		CurrentRequest->EditorCustomLogListPtr->DisplayStatesTab();
+	}
+
 	FCustomizableObjectEditorLogger::CreateLog(Message)
 	.Category(ELoggerCategory::Compilation)
 	.Severity(Severity)
 	.Notification(!CurrentRequest->bSilentCompilation || !NoWarningsOrErrors)
 	.CustomNotification()
-	.Log();
+	.Log(CurrentRequest->EditorCustomLogListPtr);
 }
 
 
@@ -1862,12 +1876,12 @@ void FCustomizableObjectCompiler::CompilerLog(const FText& Message, const TArray
 {
 	if (CompilationLogsContainer.AddMessage(Message, Context, MessageSeverity, SpamBin)) // Cache the message for later reference
 	{
-		FCustomizableObjectEditorLogger::CreateLog(Message)
+			FCustomizableObjectEditorLogger::CreateLog(Message)
 			.Severity(MessageSeverity)
 			.Context(Context)
 			.BaseObject(bAddBaseObjectInfo)
 			.SpamBin(SpamBin)
-			.Log();
+			.Log(CurrentRequest ? CurrentRequest->EditorCustomLogListPtr : nullptr); // Compilations from a debugger do not have a compilation request
 	}
 }
 

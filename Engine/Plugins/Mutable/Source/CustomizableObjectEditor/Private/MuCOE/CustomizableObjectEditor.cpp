@@ -66,6 +66,7 @@
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectInstanceFactory.h"
+#include "MessageLogModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectEditor)
 
@@ -89,6 +90,7 @@ const FName FCustomizableObjectEditor::PerformanceAnalyzerTabId(TEXT("Customizab
 const FName FCustomizableObjectEditor::TagExplorerTabId(TEXT("CustomizableObjectEditor_TagExplorer"));
 const FName FCustomizableObjectEditor::ObjectDebuggerTabId(TEXT("CustomizableObjectEditor_ObjectDebugger"));
 const FName FCustomizableObjectEditor::PopulationClassTagManagerTabId(TEXT("CustomizableObjectEditor_PopulationClassTabManager"));
+const FName FCustomizableObjectEditor::StatsTabId(TEXT("CustomizableObjectEditor_StatsTabManager"));
 
 
 void UUpdateClassWrapper::DelegatedCallback(UCustomizableObjectInstance* Instance)
@@ -135,6 +137,10 @@ void FCustomizableObjectEditor::RegisterTabSpawners(const TSharedRef<class FTabM
 	InTabManager->RegisterTabSpawner(TagExplorerTabId, FOnSpawnTab::CreateSP(this, &FCustomizableObjectEditor::SpawnTab_TagExplorer))
 		.SetDisplayName(LOCTEXT("TagExplorerTab", "Tag Explorer"))
 		.SetGroup(WorkspaceMenuCategoryRef);
+	
+	InTabManager->RegisterTabSpawner(StatsTabId, FOnSpawnTab::CreateSP(this, &FCustomizableObjectEditor::SpawnTab_Stats))
+		.SetDisplayName(LOCTEXT("StatsTab", "Mutable Log"))
+		.SetGroup(WorkspaceMenuCategoryRef);
 }
 
 
@@ -147,6 +153,7 @@ void FCustomizableObjectEditor::UnregisterTabSpawners(const TSharedRef<class FTa
 	InTabManager->UnregisterTabSpawner( AdvancedPreviewSettingsTabId );
 	InTabManager->UnregisterTabSpawner( TextureAnalyzerTabId );
 	InTabManager->UnregisterTabSpawner( PerformanceAnalyzerTabId );
+	InTabManager->UnregisterTabSpawner( StatsTabId );
 }	
 
 
@@ -236,16 +243,31 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	CustomizableObjectEditorAdvancedPreviewSettings->LoadProfileEnvironment();
 	AdvancedPreviewSettingsWidget = CustomizableObjectEditorAdvancedPreviewSettings;
 
-	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout( "Standalone_CustomizableObjectEditor_Layout_v1.4" )
+	COEditorLogList = MakeShareable(new FCustomizableObjectCustomLogList(SharedThis(this), StatsWidget));
+
+	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout( "Standalone_CustomizableObjectEditor_Layout_v1.5" )
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
 		->Split
 		(
-			FTabManager::NewStack()
+			FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
 			->SetSizeCoefficient(0.6f)
-			->SetHideTabWell(true)
-			->AddTab(GraphTabId, ETabState::OpenedTab)
+			->Split
+			(
+				FTabManager::NewStack()
+				->SetHideTabWell(true)
+				->SetSizeCoefficient(0.8f)
+				->AddTab(GraphTabId, ETabState::OpenedTab)
+				->SetForegroundTab(GraphTabId)
+			)
+			->Split
+			(
+				FTabManager::NewStack()
+				->SetSizeCoefficient(0.2f)
+				->AddTab(StatsTabId, ETabState::OpenedTab)
+				->SetForegroundTab(StatsTabId)
+			)
 		)
 		->Split
 		(
@@ -1310,6 +1332,7 @@ void FCustomizableObjectEditor::CompileObject(bool bOnlySelectedParameters, bool
 	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
 	CompileRequest->bSilentCompilation = false;
 	CompileRequest->Options.bGatherReferences = bGatherReferences;
+	CompileRequest->EditorCustomLogListPtr = COEditorLogList;
 
 	if (bOnlySelectedParameters)
 	{
@@ -1843,6 +1866,18 @@ TSharedRef<SDockTab> FCustomizableObjectEditor::SpawnTab_TagExplorer(const FSpaw
 }
 
 
+TSharedRef<SDockTab> FCustomizableObjectEditor::SpawnTab_Stats(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == StatsTabId);
+
+	return SNew(SDockTab)
+	.Label(LOCTEXT("StatsTabLabel", "Stats"))
+	[
+		StatsWidget.ToSharedRef()
+	];
+}
+
+
 UCustomizableObject* FCustomizableObjectEditor::GetAbsoluteCOParent(const UCustomizableObjectNodeObject* const Root)
 {
 	if (Root->ParentObject != nullptr)
@@ -1904,6 +1939,7 @@ void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableO
 			CompileRequest->bSkipIfNotOutOfDate = true;
 			CompileRequest->bSilentCompilation = false;
 			CompileRequest->SetDerivedDataCachePolicy(GetDerivedDataCachePolicyForEditor());
+			CompileRequest->EditorCustomLogListPtr = COEditorLogList;
 
 			ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 		}
@@ -1915,5 +1951,40 @@ void FCustomizableObjectEditor::OnChangeDebugPlatform(TSharedPtr<FString> NewSel
 {
 	DebugTargetPlatformName = NewSelection;
 }
+
+
+//---------------------------------------------------------------
+
+FCustomizableObjectCustomLogList::FCustomizableObjectCustomLogList(TSharedPtr<FAssetEditorToolkit> InEditorPtr, TSharedPtr<SWidget>& StatsWidget)
+{
+	EditorPtr = InEditorPtr;
+
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	FMessageLogInitializationOptions LogOptions;
+	// Show Pages so that user is never allowed to clear log messages
+	LogOptions.bShowPages = false;
+	LogOptions.bShowFilters = false;
+	LogOptions.bAllowClear = false;
+	LogOptions.MaxPageCount = 1;
+
+	MessageLogListing = MessageLogModule.CreateLogListing("MutableEditorLog", LogOptions);
+	check(MessageLogListing);
+
+	StatsWidget = MessageLogModule.CreateLogListingWidget(MessageLogListing.ToSharedRef());
+}
+
+
+void FCustomizableObjectCustomLogList::DisplayStatesTab()
+{
+	TSharedPtr<FAssetEditorToolkit> Editor = EditorPtr.Pin();
+
+	if (!Editor || !Editor->GetTabManager())
+	{
+		return;
+	}
+
+	Editor->GetTabManager()->TryInvokeTab(FCustomizableObjectEditor::StatsTabId);
+}
+
 
 #undef LOCTEXT_NAMESPACE

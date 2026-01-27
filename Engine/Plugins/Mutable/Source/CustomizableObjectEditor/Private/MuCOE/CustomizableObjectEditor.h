@@ -10,6 +10,8 @@
 #include "MuT/Node.h"
 #include "Widgets/Input/SNumericDropDown.h"
 
+#include "IMessageLogListing.h"
+
 #include "CustomizableObjectEditor.generated.h"
 
 struct FMutableSourceTextureData;
@@ -76,6 +78,30 @@ public:
 	void DelegatedCallback(UCustomizableObjectInstance* Instance);
 
 	FCreatePreviewInstanceFlagDelegate Delegate;
+};
+
+/** 
+* Class that adds a stats tab to the CustomizableObjectEditor
+* Also allows the managment of this tab
+*/
+class FCustomizableObjectCustomLogList
+{
+public:
+
+	FCustomizableObjectCustomLogList(TSharedPtr<FAssetEditorToolkit> InEditorPtr, TSharedPtr<SWidget>& StatsWidget);
+
+	/** Tries to reopen the States tab if it's been closed (and needs to be reopened) to show a compilation error or warning */
+	void DisplayStatesTab();
+
+public:
+
+	TSharedPtr<IMessageLogListing> MessageLogListing;
+
+private:
+
+	/** Pointer to the editor that contains this Stats */
+	TWeakPtr<FAssetEditorToolkit> EditorPtr;
+
 };
 
 
@@ -193,6 +219,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_TextureAnalyzer(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_PerformanceAnalyzer(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_TagExplorer(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_Stats(const FSpawnTabArgs& Args);
 	
 	/** Binds commands associated with the Static Mesh Editor. */
 	void BindCommands();
@@ -274,8 +301,10 @@ public:
 	static const FName TagExplorerTabId;
 	static const FName ObjectDebuggerTabId;
 	static const FName PopulationClassTagManagerTabId;
+	static const FName StatsTabId;
 
 private:
+
 	/** The currently viewed object. */
 	TObjectPtr<UCustomizableObject> CustomizableObject = nullptr;
 	TObjectPtr<UCustomizableObjectInstance> PreviewInstance = nullptr;
@@ -334,6 +363,10 @@ private:
 	TSharedPtr<FString> DebugTargetPlatformName;
 	
 	bool bDebugForceLargeLODBias = false;
+
+	TSharedPtr<FCustomizableObjectCustomLogList> COEditorLogList;
+	
+	TSharedPtr<SWidget> StatsWidget;
 
 protected:
 	/** @return the documentation location for this editor */

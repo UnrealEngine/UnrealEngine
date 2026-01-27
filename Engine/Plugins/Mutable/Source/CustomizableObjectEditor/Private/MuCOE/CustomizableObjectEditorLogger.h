@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Logging/TokenizedMessage.h"
+#include "MuCOE/CustomizableObjectEditor.h"
 
 class UCustomizableObjectNode;
 
@@ -57,7 +58,7 @@ public:
 	FLogParameters& SpamBin(ELoggerSpamBin SpamBin);
 	
 	/** Actually display the log. */
-	void Log();
+	void Log(TSharedPtr<FCustomizableObjectCustomLogList> MessageLogListing = nullptr);
 	
 private:
 	/** Constructor. Contains all required parameters. */
@@ -102,7 +103,7 @@ public:
 	static FLogParameters CreateLog(FText&& Text);
 
 	/** Display the log. Equivalent to FLogParameters::Log(). */
-	void Log(FLogParameters& LogParameters);
+	void Log(FLogParameters& LogParameters, TSharedPtr<FCustomizableObjectCustomLogList> MessageLogListing = nullptr);
 
 	/** Dismiss a fixed notification. */
 	static void DismissNotification(ELoggerCategory Category);

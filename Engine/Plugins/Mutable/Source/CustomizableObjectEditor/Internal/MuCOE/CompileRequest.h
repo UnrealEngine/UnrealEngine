@@ -7,7 +7,7 @@
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
 class UCustomizableObject;
-
+class FCustomizableObjectCustomLogList;
 
 struct FCompilationRequest
 {
@@ -50,6 +50,8 @@ public:
 	bool bSkipIfCompiled = false;
 	bool bSkipIfNotOutOfDate = false;
 	bool bSilentCompilation = true;
+
+	TSharedPtr<FCustomizableObjectCustomLogList> EditorCustomLogListPtr;
 };
 
 #undef UE_API

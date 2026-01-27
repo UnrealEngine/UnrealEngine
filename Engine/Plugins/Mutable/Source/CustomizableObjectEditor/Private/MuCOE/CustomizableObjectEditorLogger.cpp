@@ -15,6 +15,9 @@
 #include "Toolkits/ToolkitManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include "IMessageLogListing.h"
+
+
 #define LOCTEXT_NAMESPACE "CustomizableObject"
 
 
@@ -227,9 +230,9 @@ FLogParameters& FLogParameters::SpamBin(const ELoggerSpamBin SpamBin)
 }
 
 
-void FLogParameters::Log()
+void FLogParameters::Log(TSharedPtr<FCustomizableObjectCustomLogList> MessageLogListing)
 {
-	Logger.Log(*this);
+	Logger.Log(*this, MessageLogListing);
 }
 
 
@@ -246,7 +249,7 @@ FLogParameters FCustomizableObjectEditorLogger::CreateLog(FText&& Text)
 }
 
 
-void FCustomizableObjectEditorLogger::Log(FLogParameters& LogParameters)
+void FCustomizableObjectEditorLogger::Log(FLogParameters& LogParameters, TSharedPtr<FCustomizableObjectCustomLogList> MessageLogListing)
 {
 	FMessageLog MessageLog(LOG_NAME);
 	const TSharedRef<FTokenizedMessage> Message = MessageLog.Message(LogParameters.ParamSeverity);
@@ -277,6 +280,14 @@ void FCustomizableObjectEditorLogger::Log(FLogParameters& LogParameters)
 			Message->AddToken(FTextToken::Create(FText::FromString(TEXT(" "))));
 			Message->AddToken(FUObjectToken::Create(Context)->OnMessageTokenActivated(FOnMessageTokenActivated::CreateStatic(&OnMessageLogLinkActivated)));
 		}
+	}
+
+	if (MessageLogListing)
+	{
+		MessageLogListing->MessageLogListing->AddMessage(Message);
+
+		// Since we are compiling from an editor, we do not need to send any popup notification 
+		return;
 	}
 
 	if (LogParameters.bParamNotification)
