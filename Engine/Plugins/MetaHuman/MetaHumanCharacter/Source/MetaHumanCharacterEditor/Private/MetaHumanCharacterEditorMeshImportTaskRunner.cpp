@@ -35,7 +35,46 @@ void FMeshImportTaskRunner::Start(const TSharedRef<FMetaHumanCharacterBodyIdenti
     {   
 		if (TSharedPtr<FMeshImportTaskRunner> ThisTaskRunner = WeakTaskRunnerPtr.Pin())
 		{
-			ThisTaskRunner->bSuccess = ThisTaskRunner->BodyState->ConformTarget(InConformTargetParams);
+			ThisTaskRunner->bSuccess = true;
+			if (!InConformTargetParams.BodyVertices.IsEmpty())
+			{
+				ThisTaskRunner->bSuccess = ThisTaskRunner->BodyState->ConformTarget(InConformTargetParams);
+
+				if (ThisTaskRunner->bSuccess)
+				{
+					// Update face state from body			
+					const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();			
+					ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
+					ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
+					ThisTaskRunner->FaceState->Evaluate();
+				}
+			}
+
+			if (!InConformTargetParams.HeadVertices.IsEmpty())
+			{
+				constexpr int32 HeadMeshIndex = 0;
+				constexpr int32 LeftEyeMeshIndex = 3;
+				constexpr int32 RightEyeMeshIndex = 4;
+				constexpr int32 TeethMeshIndex = 1;
+				
+				TMap<int32, TArray<FVector3f>> HeadParts;
+				HeadParts.Add(HeadMeshIndex, InConformTargetParams.HeadVertices);
+
+				if (!InConformTargetParams.LeftEyeVertices.IsEmpty())
+				{
+					HeadParts.Add(LeftEyeMeshIndex, InConformTargetParams.LeftEyeVertices);
+				}
+				if (!InConformTargetParams.RightEyeVertices.IsEmpty())
+				{
+					HeadParts.Add(RightEyeMeshIndex, InConformTargetParams.RightEyeVertices);
+				}
+				if (!InConformTargetParams.TeethVertices.IsEmpty())
+				{
+					HeadParts.Add(TeethMeshIndex, InConformTargetParams.TeethVertices);
+				}
+
+				ThisTaskRunner->bSuccess &= ThisTaskRunner->FaceState->FitToTarget(HeadParts, InConformTargetParams.HeadFitToTargetOptions);
+			}
 		}
     },
     [WeakTaskRunnerPtr]()
@@ -45,7 +84,7 @@ void FMeshImportTaskRunner::Start(const TSharedRef<FMetaHumanCharacterBodyIdenti
 		{
     		if (TSharedPtr<FMeshImportTaskRunner> ThisTaskRunner = WeakTaskRunnerPtr.Pin())
     		{
-    			ThisTaskRunner->MeshImportFinishDelegate.ExecuteIfBound(ThisTaskRunner->bSuccess, ThisTaskRunner->BodyState.ToSharedRef());
+    			ThisTaskRunner->MeshImportFinishDelegate.ExecuteIfBound(ThisTaskRunner->bSuccess, ThisTaskRunner->BodyState.ToSharedRef(), ThisTaskRunner->FaceState.ToSharedRef());
     		}
 		});
     });

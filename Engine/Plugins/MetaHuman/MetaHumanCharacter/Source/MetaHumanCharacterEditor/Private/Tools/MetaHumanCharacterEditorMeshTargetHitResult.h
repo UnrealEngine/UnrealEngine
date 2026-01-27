@@ -11,7 +11,8 @@ UENUM()
 enum class EHitMeshType : uint8
 {
 	None,
-	TargetMesh,
+	TargetBody,
+	TargetHead,
 	CharacterBody,
 	CharacterHead
 };

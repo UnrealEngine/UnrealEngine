@@ -40,6 +40,15 @@ private:
 
 	/** Gets the displayed text of the Import button. */
 	FText GetImportButtonText() const;
+	
+	/** True if the Track face button is enabled. */
+	bool IsTrackFaceButtonEnabled() const;
+	
+	/** Called when the Track Face button is clicked. */
+	FReply OnTrackFaceButtonClicked();
+	
+	/** Gets the displayed text of the track face button. */
+	FText GetTrackFaceButtonText() const;
 
 private:
 	/** Creates the section widget for showing the import section. */

@@ -8,7 +8,8 @@
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorMeshEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorMeshTarget3DKeyPointMechanic.h"
-#include "DynamicMesh/DynamicMeshAABBTree3.h"
+#include "Tools/MetaHumanCharacterEditorMeshTargetContourMechanic.h"
+#include "MetaHumanCharacterEditorMeshImportTargetScene.h"
 
 #include "MetaHumanCharacterEditorMeshImportTool.generated.h"
 
@@ -40,24 +41,40 @@ class UMetaHumanCharacterEditorMeshImportToolProperties : public UInteractiveToo
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(EditAnywhere, Category = "Import Meshes")
+	bool bUseCharacterParts = false;
+	
 	// Static/skeletal mesh used as target for mesh/skeleton.
-	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
-	TSoftObjectPtr<UObject> Mesh;
+	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "bUseCharacterParts==false", EditConditionHides))
+	TSoftObjectPtr<UObject> CombinedMesh;
+	
+	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "bUseCharacterParts==true", EditConditionHides))
+	TSoftObjectPtr<UObject> BodyMesh;
+	
+	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "bUseCharacterParts==true", EditConditionHides))
+	TSoftObjectPtr<UObject> HeadMesh;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization")
-	FVector MeshOffset = {-100.0, 0.0, 0.0};
+	FVector MeshOffset = {0.0, 0.0, 0.0};
 
-	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = "Visualization")
+	bool bUseTranslucencyMaterial = false;
+	
+	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseTranslucencyMaterial==true", EditConditionHides))
 	float MeshTranslucency = 0.0f;
 
 public:
 	void StartMeshConform();
-
 	bool CanStartMeshConform() const;
 	
 	void OnAsyncConformComplete(bool bInSuccess);
 	
 	TMap<int32, FVector3f> GetKeyPointCorrespondencesFromCharacter() const;
+	
+	FMetaHumanCharacterTargetMeshKey GetTargetMeshKey() const;
+	
+	void TrackFace();
+	bool CanTrackFace() const;
 	
 private:
 	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
@@ -96,44 +113,31 @@ protected:
 	
 private:
 	void OnTargetMeshChange();
-	void OnTargetMeshTranslucencyChanged();
 	void UpdateMeshLocationFromOffset() const;
 	void OnCharacterStateChanged();
 	void Initialize3DKeyPoints();
-	
-	bool HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, FMetaHumanTargetHitResult& OutHitResult);
-	
-	void RebuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices);
-	
+
 private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorMeshImportToolProperties> MeshImportProperties;
 	
 	UPROPERTY()
 	TObjectPtr<UMeshTarget3DKeyPointMechanic> KeyPointsMechanic3D;
-
-	UPROPERTY()
-	TObjectPtr<AInternalToolFrameworkActor> PreviewMeshActor = nullptr;
-
-	UPROPERTY()
-	TObjectPtr<UDynamicMeshComponent> DynamicMeshComponent = nullptr;
 	
+	UPROPERTY()
+	TObjectPtr<UMeshTargetContourMechanic> ContourMechanic;
+	
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> MeshTargetScene;
+
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacter> MetaHumanCharacter = nullptr;
 
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> ImportMeshMaterial = nullptr;
-	
-	TUniquePtr<UE::Geometry::FDynamicMesh3> CharacterBodyDynamicMesh;
-	TUniquePtr<UE::Geometry::FDynamicMesh3> CharacterFaceDynamicMesh;
-	
-	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> TargetMeshAABBTree;
-	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> CharacterBodyAABBTree;
-	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> CharacterFaceAABBTree;
-	
 	FDelegateHandle OnAsyncConformIterationDelegateHandle;
 	FDelegateHandle OnAsyncConformCompleteDelegateHandle;
 	FDelegateHandle OnBodyStateChangedDelegateHandle;
 	
 	FMetaHumanTargetHitResult LastHitResult;
+
+	friend class UMetaHumanCharacterEditorMeshImportToolProperties;
 };

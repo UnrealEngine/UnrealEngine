@@ -25,6 +25,7 @@ class UMetaHumanFaceContourTrackerAsset : public UObject
 	GENERATED_BODY()
 
 public:
+	UE_API static TObjectPtr<UMetaHumanFaceContourTrackerAsset> LoadDefaultTracker();
 
 	//~Begin UObject interface
 #if WITH_EDITOR

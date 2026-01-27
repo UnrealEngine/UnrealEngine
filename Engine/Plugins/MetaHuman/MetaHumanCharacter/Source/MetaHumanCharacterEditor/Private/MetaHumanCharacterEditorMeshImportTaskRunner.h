@@ -17,7 +17,7 @@ public:
 		const FMetaHumanRigEvaluatedState& /*FaceVerticesAndNormals*/,
 		const TArray<FVector3f>& /*LocalBodyJointPositions*/,
 		const TArray<FRotator3f>& /*LocalBodyJointRotations*/)
-	DECLARE_DELEGATE_TwoParams(FOnMeshImportFinish, bool /* bSuccess*/, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& /*State*/)
+	DECLARE_DELEGATE_ThreeParams(FOnMeshImportFinish, bool /* bSuccess*/, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& /*BodyState*/, const TSharedRef<FMetaHumanCharacterIdentity::FState>& /*FaceState*/)
 
 public:
 	FOnMeshImportIteration& OnMeshImportIteration();
@@ -53,7 +53,7 @@ private:
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
 
 	int32 IterationCount = 0;
-	bool bSuccess = false;
+	bool bSuccess = true;
 
 	FCriticalSection UpdateVerticesMutex;
 	FMetaHumanRigEvaluatedState IterationBodyVerticesAndNormals;

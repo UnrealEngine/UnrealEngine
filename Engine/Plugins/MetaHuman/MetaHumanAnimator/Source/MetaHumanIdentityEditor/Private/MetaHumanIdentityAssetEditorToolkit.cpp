@@ -907,17 +907,25 @@ void FMetaHumanIdentityAssetEditorToolkit::LoadGenericFaceContourTracker()
 		if (!Tracker)
 		{
 			// If neutral pose promoted frames were not found, load generic default tracker.
-			static constexpr const TCHAR* GenericTrackerPath = TEXT("/" UE_PLUGIN_NAME "/GenericTracker/GenericFaceContourTracker.GenericFaceContourTracker");
-			Tracker = LoadObject<UMetaHumanFaceContourTrackerAsset>(GetTransientPackage(), GenericTrackerPath);
+			Tracker = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker();
 		}
-		const bool bShowProgress = true;
-		Tracker->LoadTrackers(bShowProgress, [=](bool bTrackersLoaded)
+
+		if (Tracker)
 		{
-			if (!bTrackersLoaded)
+			const bool bShowProgress = true;
+			Tracker->LoadTrackers(bShowProgress, [=](bool bTrackersLoaded)
 			{
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load trackers"));
-			}
-		});
+				if (!bTrackersLoaded)
+				{
+					UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load trackers"));
+				}
+			});
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load face tracker asset"));
+		}
+		
 	}
 }
 

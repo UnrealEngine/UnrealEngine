@@ -1,0 +1,364 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanCharacterEditorMeshTargetContourMechanic.h"
+
+#include "ContextObjectStore.h"
+#include "InteractiveToolManager.h"
+#include "InteractiveToolObjects.h"
+#include "LandmarkConfigIdentityHelper.h"
+#include "MetaHumanCharacterEditorActorInterface.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterEditorLandmarkTracker.h"
+#include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacterEditorMeshImportTargetScene.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
+#include "MetaHumanIdentityPose.h"
+#include "BaseGizmos/GizmoViewContext.h"
+#include "Components/DynamicMeshComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetRenderingLibrary.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterMeshTargetContourMechanic"
+
+void UMeshTargetContourMechanic::Setup(UInteractiveTool* InParentTool)
+{
+	Super::Setup(InParentTool);
+	
+	if (UInteractiveToolManager* ToolManager = ParentTool->GetToolManager())
+	{
+		if (IToolsContextQueriesAPI* QueriesAPI = ToolManager->GetContextQueriesAPI())
+		{
+			TargetWorld = QueriesAPI->GetCurrentEditingWorld();
+		}
+	}
+
+	if (TargetWorld)
+	{
+		UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		RenderTarget->InitAutoFormat(DefaultTrackingImageWidth, DefaultTrackingImageHeight);
+		RenderTarget->UpdateResourceImmediate(false);
+
+		SceneCaptureComponent = NewObject<USceneCaptureComponent2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		SceneCaptureComponent->TextureTarget = RenderTarget;
+		SceneCaptureComponent->CaptureSource = ESceneCaptureSource::SCS_FinalToneCurveHDR;
+		SceneCaptureComponent->bCaptureEveryFrame = false;
+		SceneCaptureComponent->bCaptureOnMovement = false;
+		SceneCaptureComponent->bAlwaysPersistRenderingState = true;
+		
+		SceneCaptureComponent->RegisterComponentWithWorld(TargetWorld);
+	}
+	
+	LandmarkTracker = NewObject<UMetaHumanCharacterEditorLandmarkTracker>(this);
+	LandmarkTracker->LoadTrackers();
+	
+	if (TargetWorld)
+	{
+		SplinesActor = TargetWorld->SpawnActor<AInternalToolFrameworkActor>(FVector::ZeroVector, FRotator::ZeroRotator);
+	}
+}
+
+void UMeshTargetContourMechanic::Shutdown()
+{
+	Super::Shutdown();
+
+	if (SceneCaptureComponent)
+	{
+		SceneCaptureComponent->DestroyComponent();
+		SceneCaptureComponent = nullptr;
+	}
+	
+	if (SplinesActor != nullptr)
+	{
+		SplinesActor->Destroy();
+		SplinesActor = nullptr;
+	}
+}
+
+void UMeshTargetContourMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter,
+	TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> InMeshTargetScene)
+{
+	MetaHumanCharacter = InMetaHumanCharacter;
+	MeshTargetScene = InMeshTargetScene;
+}
+
+bool UMeshTargetContourMechanic::TrackFaceInCurrentView()
+{
+	FViewCameraState ViewState;
+	GetParentTool()->GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(ViewState);
+	
+	if (!SceneCaptureComponent)
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Error capturing scene to track face landmarks"));
+		return false;
+	}
+
+	SceneCaptureComponent->SetWorldRotation(ViewState.Orientation.Rotator());
+	if (ViewState.bIsOrthographic)
+	{
+		SceneCaptureComponent->ProjectionType = ECameraProjectionMode::Orthographic;
+		SceneCaptureComponent->OrthoWidth = ViewState.OrthoWorldCoordinateWidth;
+		
+		constexpr float BackUpDist = 1000.0f; 
+		SceneCaptureComponent->SetWorldLocation(ViewState.Position - SceneCaptureComponent->GetForwardVector() * BackUpDist);
+	}
+	else
+	{
+		SceneCaptureComponent->ProjectionType = ECameraProjectionMode::Perspective;
+		SceneCaptureComponent->FOVAngle = ViewState.HorizontalFOVDegrees;
+		SceneCaptureComponent->SetWorldLocation(ViewState.Position);
+	}
+
+	// Hide character from scene capture
+	if (const TSharedRef<FMetaHumanCharacterEditorData>* EditorData = UMetaHumanCharacterEditorSubsystem::Get()->GetMetaHumanCharacterEditorData(MetaHumanCharacter))
+	{
+		for (TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> CharacterActor : (*EditorData)->CharacterActorList)
+		{
+			if (CharacterActor.IsValid())
+			{
+				TScriptInterface<IMetaHumanCharacterEditorActorInterface> MetaHumanCharacterActor = CharacterActor.ToScriptInterface();
+				const USkeletalMeshComponent* FaceSkelMeshComponent = MetaHumanCharacterActor->GetFaceComponent();
+				const USkeletalMeshComponent* BodySkelMeshComponent = MetaHumanCharacterActor->GetBodyComponent();
+				
+				SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(FaceSkelMeshComponent));
+				SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(BodySkelMeshComponent));
+			}
+		}
+	}
+
+
+	SceneCaptureComponent->CaptureScene();
+	
+	TArray<FColor> ImageToTrack;
+	if (UKismetRenderingLibrary::ReadRenderTarget(SceneCaptureComponent, SceneCaptureComponent->TextureTarget, ImageToTrack))
+	{
+		FFrameTrackingContourData TrackingContourData = LandmarkTracker->TrackImage(ImageToTrack, DefaultTrackingImageWidth, DefaultTrackingImageHeight);
+		
+		if (TrackingContourData.ContainsData())
+		{
+			Set2DContourData(TrackingContourData);
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to track face landmarks from image captured from scene"));
+			return false;
+		}
+		
+	}
+	else
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Error capturing scene to track face landmarks"));
+		return false;
+	}
+	
+	return true;
+}
+
+void UMeshTargetContourMechanic::Set2DContourData(const FFrameTrackingContourData& InTrackingContourData)
+{
+	check(MeshTargetScene);
+
+	Clear();
+
+	TrackingContours = LandmarkTracker->GetTrackingContours(InTrackingContourData);
+	ProjectTo3DPoints();	
+}
+
+void UMeshTargetContourMechanic::ProjectTo3DPoints()
+{
+	if (!SceneCaptureComponent)
+	{
+		return;
+	}
+		
+	FMinimalViewInfo ViewInfo;
+	SceneCaptureComponent->GetCameraView(0.0f, ViewInfo);
+	const float Aspect = (float)SceneCaptureComponent->TextureTarget->SizeX / (float)SceneCaptureComponent->TextureTarget->SizeY;
+	ViewInfo.AspectRatio = Aspect;
+	FMatrix ViewMatrix, ProjectionMatrix, ViewProjectionMatrix;
+	UGameplayStatics::GetViewProjectionMatrix(ViewInfo, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
+	FMatrix InvViewProjMatrix = ViewProjectionMatrix.Inverse();
+	
+	for (TPair<FString, TArray<FVector2D>> TrackingContour : TrackingContours)
+	{
+		const FString& CurveName = TrackingContour.Key;
+		const TArray<FVector2D>& DensePoints = TrackingContour.Value;
+		
+		TArray<FVector> TrackingContour3D;
+		for (const FVector2D& ContourPoint : DensePoints)
+		{
+			FVector Origin, Dir;
+			{
+				const float NormalizedX = ContourPoint.X / ((float)SceneCaptureComponent->TextureTarget->SizeX);
+				const float NormalizedY = ContourPoint.Y / ((float)SceneCaptureComponent->TextureTarget->SizeY);
+				const float ScreenSpaceX = (NormalizedX - 0.5f) * 2.0f;
+				const float ScreenSpaceY = ((1.0f - NormalizedY) - 0.5f) * 2.0f;
+				const FVector4 RayStartProjectionSpace = FVector4(ScreenSpaceX, ScreenSpaceY, 1.0f, 1.0f);
+				const FVector4 RayEndProjectionSpace = FVector4(ScreenSpaceX, ScreenSpaceY, 0.01f, 1.0f);
+				const FVector4 HGRayStartWorldSpace = InvViewProjMatrix.TransformFVector4(RayStartProjectionSpace);
+				const FVector4 HGRayEndWorldSpace = InvViewProjMatrix.TransformFVector4(RayEndProjectionSpace);
+				FVector RayStartWorldSpace(HGRayStartWorldSpace.X, HGRayStartWorldSpace.Y, HGRayStartWorldSpace.Z);
+				FVector RayEndWorldSpace(HGRayEndWorldSpace.X, HGRayEndWorldSpace.Y, HGRayEndWorldSpace.Z);
+				if (HGRayStartWorldSpace.W != 0.0f)
+				{
+					RayStartWorldSpace /= HGRayStartWorldSpace.W;
+				}
+				if (HGRayEndWorldSpace.W != 0.0f)
+				{
+					RayEndWorldSpace /= HGRayEndWorldSpace.W;
+				}
+				const FVector RayDirWorldSpace = (RayEndWorldSpace - RayStartWorldSpace).GetSafeNormal();
+				Origin = RayStartWorldSpace;
+				Dir = RayDirWorldSpace;
+			}
+			
+			bool bProjectOnPlane = true;
+			if (bProjectOnPlane)
+			{
+				const FVector ViewDir    = ViewInfo.Rotation.Vector();
+				const FVector PlanePoint = ViewInfo.Location + ViewDir * 10.f;
+				FPlane DrawingPlane(PlanePoint, ViewDir);
+				
+				const FVector WorldPointPlane = FMath::RayPlaneIntersection(Origin, Dir, DrawingPlane);
+				FVector ComponentPos = TargetComponentTransform.Inverse().TransformPosition(WorldPointPlane);
+				TrackingContour3D.Add(ComponentPos);
+			}
+			else
+			{
+				FRay ContourPointRay(Origin, Dir);
+				
+				constexpr bool bTestTarget = true;
+				constexpr bool bTestChar = false;
+				FMetaHumanTargetHitResult HitTestResult;
+				if (MeshTargetScene->HitTestMesh(ContourPointRay, bTestTarget, bTestChar, HitTestResult))
+				{
+					FVector ComponentPos = TargetComponentTransform.Inverse().TransformPosition(HitTestResult.HitResult.Location);
+					TrackingContour3D.Add(ComponentPos);
+				}
+			}
+		}
+
+		if (!TrackingContour3D.IsEmpty() && SplinesActor)
+		{
+			TrackingContours3D.Add(CurveName, TrackingContour3D);		
+
+			TObjectPtr<USplineComponent> SplineComponent = NewObject<USplineComponent>(SplinesActor);
+			SplineComponent->SetupAttachment(SplinesActor->GetRootComponent());
+			SplineComponent->RegisterComponent();
+		
+			SplineComponent->ClearSplinePoints(false);
+		
+			TArray<FVector> WorldPoints;
+			WorldPoints.SetNumUninitialized(TrackingContour3D.Num());
+			for (int i = 0; i < TrackingContour3D.Num(); i++)
+			{
+				WorldPoints[i] = TargetComponentTransform.TransformPosition(TrackingContour3D[i]);
+			}			
+		
+			SplineComponent->SetSplinePoints(WorldPoints, ESplineCoordinateSpace::World);
+			SplineComponent->UpdateSpline();
+			ContourSplines.Add(CurveName, SplineComponent);
+
+		}
+	}
+}
+
+void UMeshTargetContourMechanic::Clear()
+{
+	TrackingContours.Empty();
+	TrackingContours3D.Empty();
+	for (TPair<FString, TObjectPtr<USplineComponent>>& ContourSpline: ContourSplines)
+	{
+		USplineComponent* Spline = ContourSpline.Value;
+		if (Spline)
+		{
+			Spline->UnregisterComponent();
+			Spline->DestroyComponent();
+		}
+	}
+	ContourSplines.Empty();
+}
+
+void UMeshTargetContourMechanic::UpdateComponentTransform()
+{
+	if (MeshTargetScene)
+	{
+		TargetComponentTransform = MeshTargetScene->IsUsingCharacterParts() ? MeshTargetScene->GetHeadComponentTransform() : MeshTargetScene->GetBodyComponentTransform();	
+	}
+	
+	for (const TPair<FString, TArray<FVector>>& TrackingContour3D : TrackingContours3D)
+	{
+		const FString& CurveName = TrackingContour3D.Key;
+		if (ContourSplines.Contains(CurveName))
+		{
+			TArray<FVector> WorldPoints;
+			WorldPoints.SetNumUninitialized(TrackingContour3D.Value.Num());
+			for (int i = 0; i < TrackingContour3D.Value.Num(); i++)
+			{
+				WorldPoints[i] = TargetComponentTransform.TransformPosition(TrackingContour3D.Value[i]);
+			}			
+			
+			USplineComponent* SplineComponent = ContourSplines[CurveName];
+			SplineComponent->SetSplinePoints(WorldPoints, ESplineCoordinateSpace::World);
+			SplineComponent->UpdateSpline();
+		}
+	}
+}
+
+void UMeshTargetContourMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
+{
+	Super::Render(InRenderAPI);
+
+	if (FPrimitiveDrawInterface* PDI = InRenderAPI->GetPrimitiveDrawInterface())
+	{
+		bool bRender3DSplines = true;
+		bool bRender3DPoints = false;
+		if (bRender3DSplines)
+		{
+			for (const TPair<FString, TObjectPtr<USplineComponent>>& ContourSpline: ContourSplines)
+			{
+				int32 NumPoints = ContourSpline.Value->GetNumberOfSplinePoints();
+				if (NumPoints > 1)
+				{
+					// Draw as polyline samples along the spline (more stable than point-to-point for curves).
+					// Increase samples for smoother curves.
+					constexpr int32 SamplesPerSegment = 16;
+
+					const float SplineLen = ContourSpline.Value->GetSplineLength();
+					if (SplineLen <= KINDA_SMALL_NUMBER)
+						continue;
+
+					const int32 TotalSamples = FMath::Max(2, (NumPoints - 1) * SamplesPerSegment + 1);
+
+					FVector Prev = ContourSpline.Value->GetLocationAtDistanceAlongSpline(0.f, ESplineCoordinateSpace::World);
+			
+					for (int32 i = 1; i < TotalSamples; ++i)
+					{
+						const float T = (float)i / (float)(TotalSamples - 1);
+						const float D = T * SplineLen;
+
+						const FVector Curr = ContourSpline.Value->GetLocationAtDistanceAlongSpline(D, ESplineCoordinateSpace::World);
+
+						// Thickness is in screen space for PDI lines; keep it modest.
+						PDI->DrawLine(Prev, Curr, FLinearColor::Yellow, SDPG_Foreground, /*Thickness=*/0.0f);
+
+						Prev = Curr;
+					}
+				}
+			}
+		}
+		else if (bRender3DPoints)
+		{
+			for (const TPair<FString, TArray<FVector>>& TrackingContour : TrackingContours3D)
+			{
+				for (const FVector& Point : TrackingContour.Value)
+				{
+					PDI->DrawPoint(Point, FLinearColor::Yellow, 1.0f, SDPG_Foreground);
+				}
+			}
+		}
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

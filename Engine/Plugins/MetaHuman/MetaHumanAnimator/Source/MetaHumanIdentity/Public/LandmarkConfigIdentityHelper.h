@@ -14,7 +14,8 @@ enum class ECurvePresetType : uint8
 	Invalid = 0,
 	Identity_NeutralPose,
 	Identity_TeethPose,
-	Performance
+	Performance,
+	NeutralPose_NoBrowsNoIris
 };
 
 /** persistent data for curves, loaded from json */
@@ -87,6 +88,9 @@ private:
 
 	TSet<FString> PerformanceCurveList;
 	TSet<FString> PerformanceCurveGroups;
+	
+	TSet<FString> NeutralNoBrowsIrisPoseCurveExclusionList;
+	TSet<FString> NeutralNoBrowsPoseGroupExclusionList;
 
 	UE_API const static FString ConfigGroupFileName;
 };

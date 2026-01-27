@@ -320,15 +320,20 @@ FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
 
 FApplyStateCommandChange::FApplyStateCommandChange(
 		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldFaceState,
 		TNotNull<UMetaHumanCharacter*> InCharacter)
 	: OldBodyState{ InOldBodyState }
 	, NewBodyState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(InCharacter)}
+	, OldFaceState{ InOldFaceState }
+	, NewFaceState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceState(InCharacter)}
 {}
 
 void FApplyStateCommandChange::ApplyChange(UObject* InObject,
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState)
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
 {
 	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
+	UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceState(Character, InFaceState);
 	UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, InBodyState);
 }
 
@@ -5578,7 +5583,7 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate(float InPer
 	CharacterData->OnAsyncMeshConformIterationDelegate.Broadcast(InBodyVerticesAndNormals, InFaceVerticesAndNormals);
 }
 
-void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InState, TNotNull<UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InState, const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState, TNotNull<UMetaHumanCharacter*> InCharacter)
 {
 	FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InCharacter);
 	if (!MeshImportContext)
@@ -5614,11 +5619,14 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, con
 		InCharacter->Modify();
 
 		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OriginalBodyState = CharacterDataMap[InCharacter]->BodyState;
+		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CharacterDataMap[InCharacter]->FaceState;
 	
 		CommitBodyState(InCharacter, InState, EBodyMeshUpdateMode::Full);
+		CommitFaceState(InCharacter, InFaceState);
 
 		TUniquePtr<FApplyStateCommandChange> CommandChange = MakeUnique<FApplyStateCommandChange>(
 			OriginalBodyState,
+			OriginalFaceState,
 			InCharacter);
 
 		if (GUndo != nullptr)
@@ -6817,7 +6825,7 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 	return false;
 }
 
-bool UMetaHumanCharacterEditorSubsystem::ConformBodyTargetMeshAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
+bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
 		const FConformTargetParams& InConformTargetParams)
 {
 	if (!IsValid(InMetaHumanCharacter))

@@ -16,13 +16,18 @@ struct FMetaHumanCharacterTargetKeyPoints
 	TMap<FName, int32> CharacterHeadVertexIndexes;
 	
 	UPROPERTY(EditAnywhere, Category = "Key Points")
-	TMap<FName, FVector3f> TargetPositions;
+	TMap<FName, FVector3f> TargetBodyPositions;
 	
+	UPROPERTY(EditAnywhere, Category = "Key Points")
+	TMap<FName, FVector3f> TargetHeadPositions;
+
+
 	bool operator==(const FMetaHumanCharacterTargetKeyPoints& Other) const
 	{
 		return CharacterBodyVertexIndexes.OrderIndependentCompareEqual(Other.CharacterBodyVertexIndexes) && 
 			CharacterHeadVertexIndexes.OrderIndependentCompareEqual(Other.CharacterHeadVertexIndexes) && 
-			TargetPositions.OrderIndependentCompareEqual(Other.TargetPositions);
+			TargetBodyPositions.OrderIndependentCompareEqual(Other.TargetBodyPositions) &&
+			TargetHeadPositions.OrderIndependentCompareEqual(Other.TargetHeadPositions);
 	}
 	
 	bool operator!=(const FMetaHumanCharacterTargetKeyPoints& Other) const

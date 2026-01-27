@@ -6,7 +6,9 @@
 #include "InteractionMechanic.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorMeshEditingTools.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterEditorMeshImportTargetScene.h"
 #include "Tools/MetaHumanCharacterEditorMeshTargetHitResult.h"
 
 #include "MetaHumanCharacterEditorMeshTarget3DKeyPointMechanic.generated.h"
@@ -36,13 +38,14 @@ struct FKeyPointData
 	int32 GetTargetManipulatorIndex(const FName& InName) const;
 	int32 GetCorrespondingManipulatorIndex(int32 InManipulatorIndex) const;
 	
-	void AddTargetKeyPoint(const FName& InName, const FVector& InTargetWorldPosition, const FTransform& InWorldToLocalTransform);
+	void AddTargetKeyPoint(const FName& InName, bool bInIsHead, const FVector& InTargetWorldPosition, const FTransform& InWorldToLocalTransform);
 	void AddCharacterKeyPoint(const FName& InName, int32 InCharacterVertexID, bool bInIsHead, const FVector& InCharacterPointPosition);
 	void RemoveKeyPoint(int32 InManipulatorIndex);
 	
 	void CopyToKeyPointCorrespondences(TMap<int32, FVector3f>& OutKeyPointCorrespondences) const;	
 	bool GetKeyPointNameForManipulatorIndex(int32 InManipulatorIndex, FName& OutKeyPointName) const;
-	TArray<FVector> RebuildManipulatorPositions(const FTransform& InComponentTransform,
+	TArray<FVector> RebuildManipulatorPositions(const FTransform& InBodyComponentTransform,
+		const FTransform& InHeadComponentTransform,
 		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState,
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
 	
@@ -55,9 +58,6 @@ UCLASS(MinimalAPI)
 class UMeshTarget3DKeyPointMechanic : public UInteractionMechanic
 {
 	GENERATED_BODY()
-public:
-	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnIsManipulatorOccluded, const FVector& /*Origin*/, const FVector& /*ManipulatorPosition*/);
-	FOnIsManipulatorOccluded OnIsManipulatorOccludedDelegate;
 	
 public:
 	virtual void Setup(UInteractiveTool* InParentTool) override;
@@ -65,9 +65,9 @@ public:
 	
 	void Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter,
 		const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
-		const FTransform& InComponentTransform,
 		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
- 		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
+ 		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState,
+ 		TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> InMeshTargetScene);
 	
 	void RebuildKeyPointData(TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
 	 TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
@@ -87,7 +87,7 @@ public:
 	EHitMeshType GetDraggingManipulatorHitMeshType() const;
 	void UpdateDraggingManipulatorPosition(const FMetaHumanTargetHitResult& InHitResult);
 
-	void UpdateComponentTransform(const FTransform& InTransform);
+	void UpdateComponentTransform();
 	void UpdateCharacterManipulatorPositions(const TArray<FVector3f>& InBodyVertices, 
 		const TArray<FVector3f>& InFaceVertices,
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
@@ -107,7 +107,7 @@ protected:
 	
 protected:
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacter> MetaHumanCharacter = nullptr;
+	TObjectPtr<UMetaHumanCharacter> MetaHumanCharacter;
 		
 	UPROPERTY()
 	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
@@ -116,20 +116,20 @@ protected:
 	FKeyPointData KeyPointData;
 	
 	UPROPERTY()
-	TObjectPtr<class AInternalToolFrameworkActor> ManipulatorsActor = nullptr;
+	TObjectPtr<AInternalToolFrameworkActor> ManipulatorsActor;
 	
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> ManipulatorComponents;
 	
 	UPROPERTY()
-	TObjectPtr<UWorld> TargetWorld = nullptr;
-
+	TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> MeshTargetScene;
+	
 	UPROPERTY()
-	FTransform ComponentTransform;
+	TObjectPtr<UWorld> TargetWorld;
 	
 	// Mesh editing property set 
 	UPROPERTY()
-	TObjectPtr<class UMetaHumanCharacterEditorMeshEditingToolProperties> MeshEditingToolProperties;
+	TObjectPtr<UMetaHumanCharacterEditorMeshEditingToolProperties> MeshEditingToolProperties;
 	
 	bool bCtrlToggledOnBeginDrag = false;
 	FMetaHumanCharacterTargetKeyPoints BeginDragTargetKeyPoints;
@@ -142,4 +142,7 @@ protected:
 	
 	// Index of currently selected manipulator
 	int32 SelectedManipulator = INDEX_NONE;
+	
+	FTransform TargetBodyComponentTransform;
+	FTransform TargetHeadComponentTransform;
  };

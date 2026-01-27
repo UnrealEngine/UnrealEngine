@@ -109,6 +109,30 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 					]
 				]
 			]
+
+			// Track face button face
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.HeightOverride(50.f)
+				.HAlign(HAlign_Fill)
+				.Padding(10.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
+					.ForegroundColor(FLinearColor::White)
+					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsTrackFaceButtonEnabled)
+					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnTrackFaceButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(this, &SMetaHumanCharacterEditorMeshImportToolView::GetTrackFaceButtonText)
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					]
+				]
+			]
 		];
 
 	return ImportSectionWidget;
@@ -139,6 +163,33 @@ FText SMetaHumanCharacterEditorMeshImportToolView::GetImportButtonText() const
 {
 	FText ImportButtonText = LOCTEXT("ImportButtonText", "Import");
 	return ImportButtonText;
+}
+
+/** True if the Track face button is enabled. */
+bool SMetaHumanCharacterEditorMeshImportToolView::IsTrackFaceButtonEnabled() const
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		return MeshImportProperties->CanTrackFace();
+	}
+
+	return false;
+}
+
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnTrackFaceButtonClicked()
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		MeshImportProperties->TrackFace();
+	}
+
+	return FReply::Handled();
+}
+
+FText SMetaHumanCharacterEditorMeshImportToolView::GetTrackFaceButtonText() const
+{
+	FText TrackFaceButtonText = LOCTEXT("TrackFaceButtonText", "Track Face");
+	return TrackFaceButtonText;
 }
 
 

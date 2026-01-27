@@ -61,9 +61,8 @@ bool FMetaHumanIdentityTest::RunTest(const FString& InTestCommand)
 		UTEST_NULL("Newly created pose doesn't have a capture data scene component", Pose->CaptureDataSceneComponent);
 		UTEST_FALSE("Newly created pose has eye fitting disabled", Pose->bFitEyes);
 		UTEST_EQUAL("Newly create pose has identity pose transform", Pose->PoseTransform, FTransform::Identity);
-
-		static constexpr const TCHAR* GenericTrackerPath = TEXT("/" UE_PLUGIN_NAME "/GenericTracker/GenericFaceContourTracker.GenericFaceContourTracker");
-		UMetaHumanFaceContourTrackerAsset* DefaultTracker = LoadObject<UMetaHumanFaceContourTrackerAsset>(nullptr, GenericTrackerPath);
+		
+		UMetaHumanFaceContourTrackerAsset* DefaultTracker = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker();
 		UTEST_NOT_NULL("Default tracker is valid", DefaultTracker);
 
 		UTEST_TRUE("Newly created pose should load the default tracker", Pose->DefaultTracker == DefaultTracker);

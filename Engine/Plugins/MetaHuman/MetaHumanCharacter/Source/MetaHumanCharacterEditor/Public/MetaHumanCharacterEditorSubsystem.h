@@ -58,6 +58,7 @@ class FApplyStateCommandChange : public FCommandChange
 public:
 	FApplyStateCommandChange(
 		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldFaceState,
 		TNotNull<UMetaHumanCharacter*> InCharacter);
 
 	//~Begin FCommandChange interface
@@ -68,12 +69,12 @@ public:
 
 	virtual void Apply(UObject* InObject) override
 	{
-		ApplyChange(InObject, NewBodyState);
+		ApplyChange(InObject, NewBodyState, NewFaceState);
 	}
 
 	virtual void Revert(UObject* InObject) override
 	{
-		ApplyChange(InObject, OldBodyState);
+		ApplyChange(InObject, OldBodyState, OldFaceState);
 	}
 	//~End FCommandChange interface
 
@@ -82,10 +83,14 @@ public:
 protected:
 
 	void ApplyChange(UObject* InObject,
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState);
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
 
 	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> OldBodyState;
 	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> NewBodyState;
+	
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> OldFaceState;
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> NewFaceState;
 };
 
 class FRemoveRigCommandChange : public FCommandChange
@@ -1431,7 +1436,6 @@ private:
 	 */
 	static void UpdateFaceMeshInternal(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption);
 
-
 	/**
 	 * Get the data for performing import from template mesh
 	 */
@@ -1603,8 +1607,8 @@ public:
 	/* Conforms the body mesh to target parameters */
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
-	/* Conforms the body mesh to target mesh */
-	bool ConformBodyTargetMeshAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FConformTargetParams& InConformTargetParams);
+	/* Conforms the body and head meshes to target meshes */
+	bool ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FConformTargetParams& InConformTargetParams);
 	
 	/* Returns if Async Conform process is pending */
 	bool IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const;
@@ -1810,7 +1814,7 @@ private:
 		TNotNull<UMetaHumanCharacter*> InCharacter);
 
 	/* Called on async conform completion to commit state */ 
-	void OnMeshImportComplete(bool bSuccess, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InState, TNotNull<UMetaHumanCharacter*> InCharacter);
+	void OnMeshImportComplete(bool bSuccess, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InState, const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState, TNotNull<UMetaHumanCharacter*> InCharacter);
 	
 	/* Called on async conform failure cases to set notifications */
 	void OnMeshImportCancelNotifications(TNotNull<UMetaHumanCharacter*> InCharacter);

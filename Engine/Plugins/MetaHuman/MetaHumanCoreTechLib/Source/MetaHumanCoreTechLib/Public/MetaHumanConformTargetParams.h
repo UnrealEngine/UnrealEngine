@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MetaHumanCharacterIdentity.h"
 #include "Containers/Array.h"        
 #include "Containers/Map.h"        
 #include "Math/Vector.h"          
@@ -34,4 +35,19 @@ struct FConformTargetParams
 
 	UPROPERTY()
 	bool bEstimateBodyJointsFromMesh = false;
+	
+	UPROPERTY()
+	TArray<FVector3f> HeadVertices;
+	
+	UPROPERTY()
+	TArray<FVector3f> LeftEyeVertices;
+	
+	UPROPERTY()
+	TArray<FVector3f> RightEyeVertices;
+	
+	UPROPERTY()
+	TArray<FVector3f> TeethVertices;
+	
+	UPROPERTY()
+	FFitToTargetOptions HeadFitToTargetOptions;
 };
