@@ -688,6 +688,13 @@ bool FStateTreeCompiler::CreateParameters()
 	{
 		StateTree->Parameters = EditorData->GetRootParametersPropertyBag();
 
+		// Previous version didn't handle the duplicate the struct properly.
+		if (StateTree->GlobalParametersStructType
+			&& StateTree->GlobalParametersStructType->GetPackage() != StateTree->GetPackage())
+		{
+			StateTree->GlobalParametersStructType = nullptr;
+		}
+
 		// Copy parameters from EditorData
 		const FInstancedPropertyBag& PropertyBag = EditorData->GetRootParametersPropertyBag();
 		if (StateTree->GlobalParametersStructType)

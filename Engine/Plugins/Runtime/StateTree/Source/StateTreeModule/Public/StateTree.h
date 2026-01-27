@@ -494,7 +494,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/** Keep a reference between compilation. GlobalParameters is reset between each compilation. */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UUserDefinedStruct> GlobalParametersStructType;
 
 	/**  To know if the new type was saved and the reference can be considered safe to use.  */
