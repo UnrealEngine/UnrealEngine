@@ -38,6 +38,8 @@ struct APPLICATIONCORE_API FMacPlatformApplicationMisc : public FGenericPlatform
 	static void ClipboardPaste(class FString& Dest);
 	
 	// MAC ONLY
+	static void ProcessAsyncTasks();
+	static bool IsMainThread();
 
 	static MacApplicationExternalCb UpdateCachedMacMenuStateCb;
 	static MacApplicationExternalCb PostInitMacMenuStartupCb;

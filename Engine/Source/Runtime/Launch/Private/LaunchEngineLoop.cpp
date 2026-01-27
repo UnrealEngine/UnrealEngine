@@ -251,10 +251,6 @@
 	#include "Tests/RHIUnitTests.h"
 #endif
 
-#if PLATFORM_MAC
-	#include "Apple/AppleAsyncTask.h"
-#endif
-
 class FSlateRenderer;
 class SViewport;
 class IPlatformFile;
@@ -2022,7 +2018,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		
 		// UE-230629: On mac UnrealLightmass this would cause assert on main thread
 #if PLATFORM_MAC
-		if (![NSThread isMainThread])
+		if (!FMacPlatformApplicationMisc::IsMainThread())
 		{
 #endif
 		FTaskTagScope scope(ETaskTag::EStaticInit);
@@ -6177,7 +6173,7 @@ void FEngineLoop::Tick()
 	
 #if PLATFORM_MAC
 	// drain the apple async task queue from the game thread
-	[FAppleAsyncTask ProcessAsyncTasks];
+	FMacPlatformApplicationMisc::ProcessAsyncTasks();
 #endif
 }
 

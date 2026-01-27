@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacPlatformApplicationMisc.h"
+#include "Apple/AppleAsyncTask.h"
 #include "Mac/MacPlatformMisc.h"
 #include "Mac/MacApplication.h"
 #include "Math/Color.h"
@@ -591,6 +592,15 @@ void FMacPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 	{
 		Result = TEXT("");
 	}
+}
+
+void FMacPlatformApplicationMisc::ProcessAsyncTasks()
+{
+	[FAppleAsyncTask ProcessAsyncTasks];
+}
+bool FMacPlatformApplicationMisc::IsMainThread()
+{
+	return [NSThread isMainThread];
 }
 
 void FMacPlatformApplicationMisc::ActivateApplication()
