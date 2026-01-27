@@ -3,14 +3,13 @@
 using System.IO;
 using System.Collections.Generic;
 using AutomationTool;
-using System.Linq;
 
 
 namespace Gauntlet
 {
 	public static class CSVParser
 	{
-		public static List<Dictionary<string, string>> Load(string File, string DefaultForMissingColumns = null)
+		public static List<Dictionary<string, string>> Load(string File)
 		{
 			List<Dictionary<string, string>> Rows = new List<Dictionary<string, string>>();
 			// Parse csv file
@@ -27,16 +26,6 @@ namespace Gauntlet
 					string Line = Reader.ReadLine();
 					LineNumber++;
 					string[] Values = Line.Split(',');
-
-					if (DefaultForMissingColumns != null)
-					{
-						if (Values.Length < HeaderValues.Length)
-						{
-							
-							Values = Enumerable.Concat(Values,Enumerable.Repeat(DefaultForMissingColumns, HeaderValues.Length - Values.Length)).ToArray();
-						}
-					}
-
 					if (Values.Length >= HeaderValues.Length)
 					{
 						for (int i = 0; i < HeaderValues.Length; i++)
