@@ -277,7 +277,7 @@ public:
 	static CONTROLRIG_API FColor LayeredRigTrackColor;
 
 public:
-	CONTROLRIG_API UControlRig* GetGameWorldControlRig(UWorld* InWorld);
+	CONTROLRIG_API UControlRig* GetGameWorldControlRig(UWorld* InWorld, UObject* InBoundObject);
 	bool IsAGameInstance(const UControlRig* InControlRig, const bool bCheckValidWorld = false) const;
 	
 	CONTROLRIG_API const TUniquePtr<FMovieSceneEvaluationTrack>& GetLegacyEvaluationTrack() const;

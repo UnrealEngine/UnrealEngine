@@ -30,49 +30,55 @@ bool FRigVMTraceArchive::IsPayloadEmpty() const
 	return PayloadNum() == 0;
 }
 
-void FRigVMTraceArchive::Compress()
+bool FRigVMTraceArchive::Compress()
 {
 	if(IsCompressed())
 	{
-		return;
+		return false;
 	}
 
 	if(IsPayloadEmpty())
 	{
-		return;
+		return false;
 	}
 
-	FHeader& H = Header();
-	H.UncompressedSize = PayloadNum();
+	const FHeader OriginalHeader = Header();
+	verify(OriginalHeader.UncompressedSize != INDEX_NONE);
+	verify(OriginalHeader.UncompressedSize == PayloadNum());
 	
 	// It is possible for compression to actually increase the size of the data, so we over allocate here to handle that.
-	H.CompressedSize = FCompression::CompressMemoryBound(NAME_Oodle, H.UncompressedSize);
+	const int32 UpperCompressedSizePayloadOnly = FCompression::CompressMemoryBound(NAME_Oodle, OriginalHeader.UncompressedSize);
+	const int32 UpperCompressedSizeIncludingHeader = UpperCompressedSizePayloadOnly + sizeof(FHeader);
 
 	TArray<uint8> CompressedBuffer;
-	CompressedBuffer.SetNumUninitialized(H.CompressedSize + sizeof(FHeader));
-	FMemory::Memcpy(CompressedBuffer.GetData(), GetOverallData(), sizeof(FHeader));
-	
-	if (FCompression::CompressMemory(NAME_Oodle, CompressedBuffer.GetData() + sizeof(FHeader), H.CompressedSize, GetPayloadData(), PayloadNum(), COMPRESS_BiasMemory))
+	CompressedBuffer.SetNumUninitialized(UpperCompressedSizeIncludingHeader);
+
+	int32 CompressedSizePayloadOnly = UpperCompressedSizePayloadOnly;
+
+	// compress the payload only
+	if (FCompression::CompressMemory(NAME_Oodle, CompressedBuffer.GetData() + sizeof(FHeader), CompressedSizePayloadOnly, GetPayloadData(), PayloadNum(), COMPRESS_BiasMemory))
 	{
 		// In the case that compressing it actually increases the size, we leave it uncompressed
-		if (H.CompressedSize < H.UncompressedSize)
+		if (CompressedSizePayloadOnly < OriginalHeader.UncompressedSize)
 		{
-			const int32 CompressedSize = H.CompressedSize;
-			CompressedBuffer.SetNum(CompressedSize + sizeof(FHeader));
+			CompressedBuffer.SetNum(CompressedSizePayloadOnly + sizeof(FHeader));
 			Buffer = MoveTemp(CompressedBuffer);
 			Buffer.Shrink();
-			Header().CompressedSize = CompressedSize;
-			Header().bIsCompressed = true;
-		}
-		else
-		{
-			H.CompressedSize = INDEX_NONE;
+
+			FHeader& CurrentHeader = Header();
+			CurrentHeader = OriginalHeader;
+			CurrentHeader.CompressedSize = CompressedSizePayloadOnly;
+			CurrentHeader.bIsCompressed = true;
+			
+			verify(CurrentHeader.CompressedSize != INDEX_NONE);
+			verify(CurrentHeader.CompressedSize == PayloadNum());
+			verify(CurrentHeader.UncompressedSize != INDEX_NONE);
+			verify(CurrentHeader.UncompressedSize > CurrentHeader.CompressedSize);
+			return true;
 		}
 	}
-	else
-	{
-		H.CompressedSize = INDEX_NONE;
-	}
+
+	return false;
 }
 
 bool FRigVMTraceArchive::Decompress()
@@ -82,17 +88,27 @@ bool FRigVMTraceArchive::Decompress()
 		return true;
 	}
 
-	FHeader& H = Header();
-	H.CompressedSize = PayloadNum();
+	const FHeader OriginalHeader = Header();
+	verify(OriginalHeader.CompressedSize != INDEX_NONE);
+	verify(OriginalHeader.UncompressedSize != INDEX_NONE);
+	verify(OriginalHeader.UncompressedSize > OriginalHeader.CompressedSize);
+	verify(OriginalHeader.CompressedSize == PayloadNum());
 	
 	TArray<uint8> UncompressedBuffer;
-	UncompressedBuffer.SetNumUninitialized(H.UncompressedSize + sizeof(FHeader));
-	FMemory::Memcpy(UncompressedBuffer.GetData(), GetOverallData(), sizeof(FHeader));
+	UncompressedBuffer.SetNumUninitialized(OriginalHeader.UncompressedSize + sizeof(FHeader));
 
-	if (FCompression::UncompressMemory(NAME_Oodle, UncompressedBuffer.GetData() + sizeof(FHeader), H.UncompressedSize, GetPayloadData(), PayloadNum()))
+	if (FCompression::UncompressMemory(NAME_Oodle, UncompressedBuffer.GetData() + sizeof(FHeader), OriginalHeader.UncompressedSize, GetPayloadData(), PayloadNum()))
 	{
 		Buffer = MoveTemp(UncompressedBuffer);
-		Header().bIsCompressed = false;
+		
+		FHeader& CurrentHeader = Header();
+		CurrentHeader = OriginalHeader;
+		CurrentHeader.CompressedSize = INDEX_NONE;
+		CurrentHeader.bIsCompressed = false;
+		
+		verify(CurrentHeader.CompressedSize == INDEX_NONE);
+		verify(CurrentHeader.UncompressedSize != INDEX_NONE);
+		verify(CurrentHeader.UncompressedSize == PayloadNum());
 		return true;
 	}
 
@@ -170,9 +186,30 @@ void FRigVMTraceArchive::SetOverallBuffer(const TArrayView<const uint8>& InBuffe
 
 void FRigVMTraceArchive::SetOverallBuffer(const TArrayView<uint8>& InBuffer)
 {
+	if (InBuffer.IsEmpty())
+	{
+		Reset();
+		return;
+	}
+	
 	check(InBuffer.Num() >= sizeof(FHeader));
 	Buffer.Reset();
 	Buffer.Append(InBuffer);
+
+	FHeader& H = Header();
+		
+	if (H.bIsCompressed)
+	{
+		verify(H.CompressedSize != INDEX_NONE);
+		verify(H.UncompressedSize != INDEX_NONE);
+		verify(H.CompressedSize < H.UncompressedSize)
+	}
+	else
+	{
+		verify(H.CompressedSize == INDEX_NONE);
+	}
+
+	verify(H.VersionsOffset < H.UncompressedSize)
 }
 
 FRigVMTraceArchiveWriter::FRigVMTraceArchiveWriter(FRigVMTraceArchive& InArchive)
@@ -190,6 +227,11 @@ FRigVMTraceArchiveWriter::~FRigVMTraceArchiveWriter()
 	if (IsSaving())
 	{
 		WriteVersions();
+		
+		FRigVMTraceArchive::FHeader& H = Archive.Header();
+		verify(!H.bIsCompressed);
+		verify(H.CompressedSize == INDEX_NONE);
+		H.UncompressedSize = Archive.PayloadNum();
 	}
 }
 
@@ -310,6 +352,8 @@ FArchive& FRigVMTraceArchiveWriter::operator<<(FText& Value)
 
 void FRigVMTraceArchiveWriter::WriteVersions()
 {
+	verify(!Archive.Header().bIsCompressed);
+	
 	const FCustomVersionContainer& Versions = GetCustomVersions();
 	FCustomVersionArray VersionArray = Versions.GetAllVersions();
 	if (VersionArray.IsEmpty())
@@ -438,10 +482,14 @@ FArchive& FRigVMTraceArchiveReader::operator<<(FText& Value)
 
 void FRigVMTraceArchiveReader::ReadVersions()
 {
-	const int32 NumVersions = Archive.Header().NumVersions; 
+	const FRigVMTraceArchive::FHeader Header = Archive.Header();
+	verify(!Header.bIsCompressed);
+	verify(Header.CompressedSize == INDEX_NONE);
+	
+	const int32 NumVersions = Header.NumVersions; 
 	if (NumVersions > 0)
 	{
-		const int64 VersionOffset = Archive.Header().VersionsOffset;
+		const int64 VersionOffset = Header.VersionsOffset;
 		check(VersionOffset != INDEX_NONE);
 
 		TGuardValue<int64> OffsetGuard(Offset, Offset);

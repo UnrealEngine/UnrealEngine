@@ -16,6 +16,7 @@
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "Transform/TransformConstraint.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "ControlRigObjectBinding.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -1455,12 +1456,22 @@ FInstancedPropertyBag UMovieSceneControlRigParameterTrack::BuildNewRigSettings(c
 	return Result;
 }
 
-UControlRig* UMovieSceneControlRigParameterTrack::GetGameWorldControlRig(UWorld* InWorld) 
+UControlRig* UMovieSceneControlRigParameterTrack::GetGameWorldControlRig(UWorld* InWorld, UObject* InBoundObject) 
 {
 	if (GameWorldControlRigs.Find(InWorld) == nullptr && ControlRig)
 	{
 		UControlRig* NewGameWorldControlRig = NewObject<UControlRig>(this, ControlRig->GetClass(), NAME_None, RF_Transient);
 		BindGameWorldControlRigDelegates(NewGameWorldControlRig);
+
+		if (!ControlRig->IsA<UFKControlRig>())
+		{
+			if (InBoundObject)
+			{
+				NewGameWorldControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
+				NewGameWorldControlRig->GetObjectBinding()->BindToObject(InBoundObject);
+			}
+		}
+		
 		NewGameWorldControlRig->Initialize();
 		if (UFKControlRig* FKControlRig = Cast<UFKControlRig>(Cast<UControlRig>(ControlRig)))
 		{

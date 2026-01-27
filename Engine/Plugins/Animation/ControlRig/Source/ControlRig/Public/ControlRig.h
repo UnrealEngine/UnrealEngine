@@ -565,6 +565,10 @@ protected:
 	CONTROLRIG_API virtual void EmitPostConstructionEventFinished();
 
 #if RIGVM_TRACE_ENABLED
+public:
+	CONTROLRIG_API virtual UObject* GetBoundOuterForTrace() const override;
+	
+protected:
 	CONTROLRIG_API virtual void TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const override;
 	CONTROLRIG_API virtual void LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive) override;
 #endif

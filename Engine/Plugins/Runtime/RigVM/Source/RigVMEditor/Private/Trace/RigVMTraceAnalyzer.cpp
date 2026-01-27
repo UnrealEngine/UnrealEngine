@@ -47,6 +47,7 @@ bool FRigVMTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 			ConstantData.RecordingTime = EventData.GetValue<double>("RecordingTime");
 			ConstantData.RigVMObjectVersion = EventData.GetValue<int32>("RigVMObjectVersion");
 			ConstantData.HostId = HostId;
+			ConstantData.BoundOuterId = EventData.GetValue<uint64>("BoundOuterId");;
 			ConstantData.VMHash = EventData.GetValue<uint32>("VMHash");
 			ConstantData.ByteCodeHash = EventData.GetValue<uint32>("ByteCodeHash");
 			ConstantData.LiteralMemory.SetOverallBuffer(EventData.GetArrayView<uint8>("LiteralMemory"));

@@ -37,6 +37,11 @@ URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	, bAccumulateTime(true)
 #if WITH_EDITOR
 	, bIsBeingDebugged(false)
+#endif
+#if RIGVM_TRACE_ENABLED
+	, bIsPlayingRewindDebugTrace(false)
+#endif
+#if WITH_EDITOR
 	, RigVMLog(nullptr)
 	, bEnableLogging(true)
 #endif
@@ -253,7 +258,7 @@ bool URigVMHost::CanExecute() const
 
 void URigVMHost::Initialize(bool bRequestInit)
 {
-	TRACE_OBJECT_LIFETIME_BEGIN(this);
+	TRACE_OBJECT_LIFETIME_BEGIN_WITH_OUTER(this, GetBoundOuterForTrace());
 
 	if(IsInitializing())
 	{
@@ -329,9 +334,9 @@ void URigVMHost::Evaluate_AnyThread()
 	
 	// The EventQueueToRun should only be modified in this function
 	ensureMsgf(EventQueueToRun.IsEmpty(), TEXT("Detected a recursive call to the control rig evaluation function %s"), *GetPackage()->GetPathName());
-
+	
 	// make sure to only evaluate if we have valid evaluations left	
-	if (EvaluationsLeft >= 0)
+	if (EvaluationsLeft >= 0 && !IsReadOnly())
 	{
 		if (EvaluationsLeft == 0)
 		{
@@ -370,6 +375,57 @@ void URigVMHost::Evaluate_AnyThread()
 	{
 		EvaluationsLeft--;
 	}
+}
+
+bool URigVMHost::IsReadOnly() const
+{
+#if RIGVM_TRACE_ENABLED
+	return IsPlayingRewindDebugTrace();
+#else
+	return false;
+#endif
+}
+
+#if RIGVM_TRACE_ENABLED
+
+bool URigVMHost::IsPlayingRewindDebugTrace() const
+{
+	return bIsPlayingRewindDebugTrace;
+}
+
+void URigVMHost::StartPlayingRewindDebugTrace()
+{
+	bIsPlayingRewindDebugTrace = true;
+
+	if (RigVMExtendedExecuteContext)
+	{
+#if WITH_EDITOR
+		RigVMExtendedExecuteContext->InstructionVisitInfo = &InstructionVisitInfo;
+		RigVMExtendedExecuteContext->ProfilingInfo = &ProfilingInfo;
+		RigVMExtendedExecuteContext->DebugInfoWeak = DebugInfo.ToWeakPtr();
+#endif
+	}
+}
+
+void URigVMHost::StopPlayingRewindDebugTrace()
+{
+	bIsPlayingRewindDebugTrace = false;
+
+	if (RigVMExtendedExecuteContext)
+	{
+#if WITH_EDITOR
+		RigVMExtendedExecuteContext->InstructionVisitInfo = nullptr;
+		RigVMExtendedExecuteContext->ProfilingInfo = nullptr;
+		RigVMExtendedExecuteContext->DebugInfoWeak.Reset();
+#endif
+	}
+}
+
+#endif
+
+UObject* URigVMHost::GetBoundOuterForTrace() const
+{
+	return GetOuter();
 }
 
 TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariables() const
@@ -505,6 +561,9 @@ bool URigVMHost::Execute(const FName& InEventName)
 #if WITH_EDITOR
 	PublicContext.SetHostBeingDebugged(bIsBeingDebugged);
 #endif
+#if RIGVM_TRACE_ENABLED
+	PublicContext.SetHostPlayingRewindDebugTrace(bIsPlayingRewindDebugTrace);
+#endif
 	PublicContext.SetOwningComponent(GetOwningSceneComponent());
 #if UE_RIGVM_DEBUG_EXECUTION
 	PublicContext.bDebugExecution = bDebugExecutionEnabled;
@@ -533,7 +592,10 @@ bool URigVMHost::Execute(const FName& InEventName)
 	// setup the draw interface for debug drawing
 	if(!bIsEventInQueue || bIsEventFirstInQueue)
 	{
-		DrawInterface.Reset();
+		if (!IsReadOnly())
+		{
+			DrawInterface.Reset();
+		}
 	}
 	PublicContext.SetDrawInterface(&DrawInterface);
 
@@ -642,6 +704,11 @@ bool URigVMHost::MatchesTracedConstantData(FRigVMTraceArchiveReader& InArchive) 
 	return VMHash == ExpectedVMHash && ByteCodeHash == ExpectedByteCodeHash;
 }
 
+void URigVMHost::LoadTracedConstantData(FRigVMTraceArchiveReader& InArchive)
+{
+	// nothing to do for the base implementation
+}
+
 void URigVMHost::TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const
 {
 	InArchive.UsingCustomVersion(FRigVMObjectVersion::GUID);
@@ -658,8 +725,7 @@ void URigVMHost::LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive)
 
 	TArray<FName> CurrentEventQueue;
 	InArchive << CurrentEventQueue;
-
-	// todo: load the data onto the host.
+	EventQueue = CurrentEventQueue;
 }
 
 #endif
@@ -682,6 +748,11 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 	if (VM == nullptr)
 	{
 		return false;
+	}
+
+	if (IsReadOnly())
+	{
+		return true;
 	}
 
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
@@ -1048,6 +1119,18 @@ const FString URigVMHost::GetDebugExecutionString()
 #endif
 #endif
 
+void URigVMHost::SetRigVMExtendedExecuteContext(FRigVMExtendedExecuteContext* InRigVMExtendedExecuteContext)
+{
+	if (RigVMExtendedExecuteContext)
+	{
+		RigVMExtendedExecuteContext->Host = nullptr;
+	}
+	RigVMExtendedExecuteContext = InRigVMExtendedExecuteContext;
+	if (RigVMExtendedExecuteContext)
+	{
+		RigVMExtendedExecuteContext->Host = this;
+	}
+}
 
 UObject* URigVMHost::ResolveUserDefinedTypeById(const FString& InTypeName) const
 {

@@ -521,8 +521,12 @@ public:
 
 	/* Set the control rig for this section */
 	UE_API void SetControlRig(UControlRig* InControlRig);
+
 	/* Get the control rig for this section, by default in non-game world */
-	UE_API UControlRig* GetControlRig(UWorld* InGameWorld = nullptr) const;
+	UE_API UControlRig* GetControlRig() const;
+
+	/* Get the control rig for this section - given a gameworld and an optional bound object (pass nullptr to auto-determine) */
+	UE_API UControlRig* GetControlRig(UWorld* InGameWorld, UObject* InBoundObject) const;
 
 	/** Whether or not to key currently, maybe evaluating so don't*/
 	void  SetDoNotKey(bool bIn) const { bDoNotKey = bIn; }

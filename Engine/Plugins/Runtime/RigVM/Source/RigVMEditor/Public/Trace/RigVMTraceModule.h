@@ -46,6 +46,8 @@ public:
 private:
 
 	double LastTraceTime = 0.0;
+	double LastLogTime = 0.0;
+	TMap<uint64,TWeakObjectPtr<URigVMHost>> AffectedHosts; 
 };
 
 #undef UE_API

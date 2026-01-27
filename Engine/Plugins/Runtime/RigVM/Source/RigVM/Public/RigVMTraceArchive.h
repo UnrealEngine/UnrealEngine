@@ -30,7 +30,7 @@ public:
 	UE_API void Reset();
 	UE_API void Empty();
 	UE_API bool IsPayloadEmpty() const;
-	UE_API void Compress();
+	UE_API bool Compress();
 	UE_API bool Decompress();
 
 	UE_API const FHeader& GetHeader() const;

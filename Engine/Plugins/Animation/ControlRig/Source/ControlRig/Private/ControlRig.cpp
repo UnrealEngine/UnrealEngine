@@ -255,6 +255,11 @@ void UControlRig::ApplyElementOverrides()
 	{
 		return;
 	}
+
+	if (IsReadOnly())
+	{
+		return;
+	}
 	
 	URigHierarchy* Hierarchy = GetHierarchy();
 	if(!Hierarchy)
@@ -334,7 +339,7 @@ UWorld* UControlRig::GetWorld() const
 
 void UControlRig::Initialize(bool bRequestInit)
 {
-	TRACE_OBJECT_LIFETIME_BEGIN(this);
+	TRACE_OBJECT_LIFETIME_BEGIN_WITH_OUTER(this, GetBoundOuterForTrace());
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ControlRig_Initialize);
@@ -539,33 +544,36 @@ void UControlRig::Evaluate_AnyThread()
 		URigHierarchy* Hierarchy = GetHierarchy();
 
 		// Reset all control local transforms to initial, and switch to default parents
-		Hierarchy->ForEach([Hierarchy](FRigBaseElement* Element) -> bool
+		if (!IsReadOnly())
 		{
-			if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
+			Hierarchy->ForEach([Hierarchy](FRigBaseElement* Element) -> bool
 			{
-				if (Control->CanTreatAsAdditive())
+				if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
 				{
-					if (Hierarchy->GetActiveParent(Control->GetKey()) != URigHierarchy::GetDefaultParentKey())
+					if (Control->CanTreatAsAdditive())
 					{
-						Hierarchy->SwitchToDefaultParent(Control);
+						if (Hierarchy->GetActiveParent(Control->GetKey()) != URigHierarchy::GetDefaultParentKey())
+						{
+							Hierarchy->SwitchToDefaultParent(Control);
+						}
+						Hierarchy->SetTransform(Control, Hierarchy->GetTransform(Control, ERigTransformType::InitialLocal), ERigTransformType::CurrentLocal, true);
 					}
-					Hierarchy->SetTransform(Control, Hierarchy->GetTransform(Control, ERigTransformType::InitialLocal), ERigTransformType::CurrentLocal, true);
 				}
-			}
-			else if (FRigNullElement* NullElement = Cast<FRigNullElement>(Element))
-			{
-				Hierarchy->SetTransform(NullElement, Hierarchy->GetTransform(NullElement, ERigTransformType::InitialLocal), ERigTransformType::CurrentLocal, true);
-			}
-			return true;
-		});
-
+				else if (FRigNullElement* NullElement = Cast<FRigNullElement>(Element))
+				{
+					Hierarchy->SetTransform(NullElement, Hierarchy->GetTransform(NullElement, ERigTransformType::InitialLocal), ERigTransformType::CurrentLocal, true);
+				}
+				return true;
+			});
+		}
+		
 		if (PoseBeforeBackwardsSolve.Num() == 0)
 		{
 			// If the pose is empty, this is an indication that a new pose is coming in
 			uint8 Types = (uint8)ERigElementType::Bone | (uint8)ERigElementType::Curve;
 			PoseBeforeBackwardsSolve = Hierarchy->GetPose(false, (ERigElementType)Types, TArrayView<const FRigElementKey>());
 		}
-		else
+		else if (!IsReadOnly())
 		{
 			// Restore the pose from the anim sequence
 			Hierarchy->SetPose(PoseBeforeBackwardsSolve);
@@ -591,13 +599,16 @@ void UControlRig::Evaluate_AnyThread()
 		}
 
 		// Switch parents
-		for (TPair<FRigElementKey, FRigSwitchParentInfo>& Pair : SwitchParentValues)
+		if (!IsReadOnly())
 		{
-			if (FRigBaseElement* Element = Hierarchy->Find(Pair.Key))
+			for (TPair<FRigElementKey, FRigSwitchParentInfo>& Pair : SwitchParentValues)
 			{
-				if (FRigBaseElement* NewParent = Hierarchy->Find(Pair.Value.NewParent))
+				if (FRigBaseElement* Element = Hierarchy->Find(Pair.Key))
 				{
-					Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren);
+					if (FRigBaseElement* NewParent = Hierarchy->Find(Pair.Value.NewParent))
+					{
+						Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren);
+					}
 				}
 			}
 		}
@@ -610,47 +621,50 @@ void UControlRig::Evaluate_AnyThread()
 		{
 			PreAdditiveValuesApplicationEvent.Broadcast(this, TEXT("Additive"));
 		}
-		
-		// Apply additive controls
-		for (TPair<FRigElementKey, FRigSetControlValueInfo>& Value : ControlValues)
+
+		if (!IsReadOnly())
 		{
-			if (FRigBaseElement* Element = Hierarchy->Find(Value.Key))
+			// Apply additive controls
+			for (TPair<FRigElementKey, FRigSetControlValueInfo>& Value : ControlValues)
 			{
-				if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
+				if (FRigBaseElement* Element = Hierarchy->Find(Value.Key))
 				{
-					FRigSetControlValueInfo& Info = Value.Value;
-
-					// A bool/enum value is not an additive property. We just overwrite the value.
-					if (!Control->CanTreatAsAdditive())
+					if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
 					{
-						const bool bSetupUndo = false; // Rely on the sequencer track to handle undo/redo
-						Hierarchy->SetControlValue(Control, Info.Value, ERigControlValueType::Current, bSetupUndo, false, Info.bPrintPythonCommnds, false);
-					}
-					else
-					{
-						// Transform from animation
-						const FRigControlValue PreviousValue = Hierarchy->GetControlValue(Control, ERigControlValueType::Current, false);
-						const FTransform PreviousTransform = PreviousValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+						FRigSetControlValueInfo& Info = Value.Value;
 
-						// Additive transform from controls
-						const FRigControlValue& AdditiveValue = Info.Value;
-						const FTransform AdditiveTransform = AdditiveValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+						// A bool/enum value is not an additive property. We just overwrite the value.
+						if (!Control->CanTreatAsAdditive())
+						{
+							const bool bSetupUndo = false; // Rely on the sequencer track to handle undo/redo
+							Hierarchy->SetControlValue(Control, Info.Value, ERigControlValueType::Current, bSetupUndo, false, Info.bPrintPythonCommnds, false);
+						}
+						else
+						{
+							// Transform from animation
+							const FRigControlValue PreviousValue = Hierarchy->GetControlValue(Control, ERigControlValueType::Current, false);
+							const FTransform PreviousTransform = PreviousValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
 
-						// Add them to find the final value
-						FTransform FinalTransform = AdditiveTransform * PreviousTransform;
-						FinalTransform.SetRotation(FinalTransform.GetRotation().GetNormalized());
+							// Additive transform from controls
+							const FRigControlValue& AdditiveValue = Info.Value;
+							const FTransform AdditiveTransform = AdditiveValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
 
-						FRigControlValue FinalValue;
-						FinalValue.SetFromTransform(FinalTransform, Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+							// Add them to find the final value
+							FTransform FinalTransform = AdditiveTransform * PreviousTransform;
+							FinalTransform.SetRotation(FinalTransform.GetRotation().GetNormalized());
 
-						const bool bSetupUndo = false; // Rely on the sequencer track to handle undo/redo
-						Hierarchy->SetControlValue(Control, FinalValue, ERigControlValueType::Current, bSetupUndo, false, Info.bPrintPythonCommnds, false);
-					}
+							FRigControlValue FinalValue;
+							FinalValue.SetFromTransform(FinalTransform, Control->Settings.ControlType, Control->Settings.PrimaryAxis);
 
-					if (Info.bNotify && OnControlModified.IsBound())
-					{
-						OnControlModified.Broadcast(this, Control, Info.Context);
-						Info.bNotify = false;
+							const bool bSetupUndo = false; // Rely on the sequencer track to handle undo/redo
+							Hierarchy->SetControlValue(Control, FinalValue, ERigControlValueType::Current, bSetupUndo, false, Info.bPrintPythonCommnds, false);
+						}
+
+						if (Info.bNotify && OnControlModified.IsBound())
+						{
+							OnControlModified.Broadcast(this, Control, Info.Context);
+							Info.bNotify = false;
+						}
 					}
 				}
 			}
@@ -889,7 +903,7 @@ bool UControlRig::Execute(const FName& InEventName)
 	// 					InEventName != FRigUnit_PostBeginExecution::EventName, TEXT("Requested execution of invalid event %s on top level rig in %s"), *InEventName.ToString(), *GetPackage()->GetPathName());
 
 	bool bJustRanInit = false;
-	if(bRequiresInitExecution)
+	if(bRequiresInitExecution && !IsReadOnly())
 	{
 		const TGuardValue<float> AbsoluteTimeGuard(AbsoluteTime, AbsoluteTime);
 		const TGuardValue<float> DeltaTimeGuard(DeltaTime, DeltaTime);
@@ -941,32 +955,36 @@ bool UControlRig::Execute(const FName& InEventName)
 #if WITH_EDITOR
 	PublicContext.SetHostBeingDebugged(bIsBeingDebugged);
 #endif
+#if RIGVM_TRACE_ENABLED
+	PublicContext.SetHostPlayingRewindDebugTrace(bIsPlayingRewindDebugTrace);
+#endif
 
 #if UE_RIGVM_DEBUG_EXECUTION
 	PublicContext.bDebugExecution = bDebugExecutionEnabled;
 #endif
-
-	ExtendedExecuteContext.Host = this;
 	
 #if WITH_EDITOR
-	ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
-
-	if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+	if (!IsReadOnly())
 	{
-		// Copy the breakpoints. This will not override the state of the breakpoints
-		DebugInfo->CopyFrom(CDO->DebugInfo.Get());
-	}
+		ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
 
-	ExtendedExecuteContext.SetDebugInfo(DebugInfo);
-	
-	if (IsProfilingEnabled())
-    {
-    	ExtendedExecuteContext.SetProfilingInfo(&ProfilingInfo);
-    }
-    else
-    {
-    	ExtendedExecuteContext.SetProfilingInfo(nullptr);
-    }
+		if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+		{
+			// Copy the breakpoints. This will not override the state of the breakpoints
+			DebugInfo->CopyFrom(CDO->DebugInfo.Get());
+		}
+
+		ExtendedExecuteContext.SetDebugInfo(DebugInfo);
+		
+		if (IsProfilingEnabled())
+		{
+			ExtendedExecuteContext.SetProfilingInfo(&ProfilingInfo);
+		}
+		else
+		{
+			ExtendedExecuteContext.SetProfilingInfo(nullptr);
+		}
+	}
 #endif
 
 	FRigUnitContext& Context = PublicContext.UnitContext;
@@ -974,7 +992,7 @@ bool UControlRig::Execute(const FName& InEventName)
 	bool bEnableDrawInterface = false;
 #if WITH_EDITOR
 	const bool bEnabledDuringGame = CVarControlRigEnableDrawInterfaceInGame->GetInt() != 0;
-	if (bEnabledDuringGame || !bIsRunningInPIE)
+	if (bEnabledDuringGame || !bIsRunningInPIE || UE_TRACE_CHANNELEXPR_IS_ENABLED(RigVMChannel))
 	{
 		bEnableDrawInterface = true;
 	}	
@@ -986,7 +1004,10 @@ bool UControlRig::Execute(const FName& InEventName)
 		// only reset the draw interface if we are not running the rig during interaction with simulation present. 
 		if(InEventName != FRigUnit_InteractionExecution::EventName || !bEvaluationTriggeredFromInteraction || !ContainsSimulation())
 		{
-			DrawInterface.Reset();
+			if (!IsReadOnly())
+			{
+				DrawInterface.Reset();
+			}
 		}
 	}
 
@@ -1106,7 +1127,7 @@ bool UControlRig::Execute(const FName& InEventName)
 #endif
 
 	URigHierarchy* Hierarchy = GetHierarchy();
-	if(Hierarchy)
+	if(Hierarchy && !IsReadOnly())
 	{
 		Hierarchy->UpdateReferences(&PublicContext);
 
@@ -1196,7 +1217,7 @@ bool UControlRig::Execute(const FName& InEventName)
 			{
 				FRigPose CurrentPose;
 				// We might want to reset the input pose after construction
-				if (bResetCurrentTransformsAfterConstruction)
+				if (bResetCurrentTransformsAfterConstruction && !IsReadOnly())
 				{
 					CurrentPose = Hierarchy->GetPose(false, ERigElementType::ToResetAfterConstructionEvent, FRigElementKeyCollection());
 				}
@@ -1205,8 +1226,8 @@ bool UControlRig::Execute(const FName& InEventName)
 					// Copy the hierarchy from the default object onto this one
 #if WITH_EDITOR
 					FTransientControlScope TransientControlScope(Hierarchy);
-	#endif
-					if (!bHierarchyInitializedThisFrame)
+#endif
+					if (!bHierarchyInitializedThisFrame && !IsReadOnly())
 					{
 						if ((bCopyHierarchyBeforeConstruction || bResetInitialTransformsBeforeConstruction))
 						{
@@ -1266,7 +1287,7 @@ bool UControlRig::Execute(const FName& InEventName)
 				}
 
 				// Reset the input pose after construction
-				if (CurrentPose.Num() > 0)
+				if (CurrentPose.Num() > 0 && !IsReadOnly())
 				{
 					const TGuardValue<bool> DisableRecordingCurveChanges(Hierarchy->GetRecordCurveChangesFlag(), false);
 					Hierarchy->SetPose(CurrentPose, ERigTransformType::CurrentLocal);
@@ -1279,7 +1300,7 @@ bool UControlRig::Execute(const FName& InEventName)
 			
 		} // destroy DisableSelectionNotifications
 
-		if (bConstructionModeEnabled)
+		if (bConstructionModeEnabled && !IsReadOnly())
 		{
 #if WITH_EDITOR
 			TUniquePtr<FTransientControlPoseScope> TransientControlPoseScope;
@@ -1453,7 +1474,10 @@ bool UControlRig::Execute(const FName& InEventName)
 
 	if (PublicContext.GetDrawInterface() && PublicContext.GetDrawContainer() && bIsEventLastInQueue) 
 	{
-		PublicContext.GetDrawInterface()->Instructions.Append(PublicContext.GetDrawContainer()->Instructions);
+		if (!IsReadOnly())
+		{
+			PublicContext.GetDrawInterface()->Instructions.Append(PublicContext.GetDrawContainer()->Instructions);
+		}
 
 		FRigHierarchyValidityBracket ValidityBracket(Hierarchy);
 		
@@ -1713,7 +1737,7 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 	// called without a call to ::Execute. This is already tackled by
 	// the UModularRig::ExecuteQueue, but added it here as well nevertheless
 	// to avoid crashes in the future.
-	if(bRequiresInitExecution)
+	if(bRequiresInitExecution && !IsReadOnly())
 	{
 		const TGuardValue<float> AbsoluteTimeGuard(AbsoluteTime, AbsoluteTime);
 		const TGuardValue<float> DeltaTimeGuard(DeltaTime, DeltaTime);
@@ -1733,6 +1757,11 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 #endif
 			return false;
 		}
+	}
+
+	if (IsReadOnly())
+	{
+		return true;
 	}
 	
 	if (VM)
@@ -2639,6 +2668,18 @@ void UControlRig::EmitPostConstructionEventFinished()
 
 #if RIGVM_TRACE_ENABLED
 
+UObject* UControlRig::GetBoundOuterForTrace() const
+{
+	if (ObjectBinding.IsValid())
+	{
+		if (UObject* Owner = ObjectBinding->GetBoundObject())
+		{
+			return Owner;
+		}
+	}
+	return Super::GetBoundOuterForTrace();
+}
+
 void UControlRig::TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const
 {
 	InArchive.UsingCustomVersion(FControlRigObjectVersion::GUID);
@@ -3259,6 +3300,11 @@ void UControlRig::ApplyTransformOverrideForUserCreatedBones()
 	{
 		return;
 	}
+
+	if (IsReadOnly())
+	{
+		return;
+	}
 	
 	for (const auto& Entry : TransformOverrideForUserCreatedBones)
 	{
@@ -3268,6 +3314,11 @@ void UControlRig::ApplyTransformOverrideForUserCreatedBones()
 
 void UControlRig::ApplySelectionPoseForConstructionMode(const FName& InEventName)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+	
 	FRigControlModifiedContext ControlValueContext;
 	ControlValueContext.EventName = InEventName;
 
@@ -3526,6 +3577,11 @@ const TArray<UAssetUserData*>* UControlRig::GetAssetUserDataArray() const
 
 void UControlRig::CopyPoseFromOtherRig(UControlRig* Subject)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(DynamicHierarchy);
 	check(Subject);
 	URigHierarchy* OtherHierarchy = Subject->GetHierarchy();
@@ -3561,6 +3617,11 @@ void UControlRig::CopyPoseFromOtherRig(UControlRig* Subject)
 
 void UControlRig::SetBoneInitialTransformsFromAnimInstance(UAnimInstance* InAnimInstance)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	FMemMark Mark(FMemStack::Get());
 	FCompactPose OutPose;
 	OutPose.ResetToRefPose(InAnimInstance->GetRequiredBones());
@@ -3569,6 +3630,11 @@ void UControlRig::SetBoneInitialTransformsFromAnimInstance(UAnimInstance* InAnim
 
 void UControlRig::SetBoneInitialTransformsFromAnimInstanceProxy(const FAnimInstanceProxy* InAnimInstanceProxy)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	FMemMark Mark(FMemStack::Get());
 	FCompactPose OutPose;
 	OutPose.ResetToRefPose(InAnimInstanceProxy->GetRequiredBones());
@@ -3577,6 +3643,11 @@ void UControlRig::SetBoneInitialTransformsFromAnimInstanceProxy(const FAnimInsta
 
 void UControlRig::SetBoneInitialTransformsFromSkeletalMeshComponent(USkeletalMeshComponent* InSkelMeshComp, bool bUseAnimInstance)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(InSkelMeshComp);
 	check(DynamicHierarchy);
 	
@@ -3593,6 +3664,11 @@ void UControlRig::SetBoneInitialTransformsFromSkeletalMeshComponent(USkeletalMes
 
 void UControlRig::SetBoneInitialTransformsFromSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	if (ensure(InSkeletalMesh))
 	{ 
 		SetBoneInitialTransformsFromRefSkeleton(InSkeletalMesh->GetRefSkeleton());
@@ -3601,6 +3677,11 @@ void UControlRig::SetBoneInitialTransformsFromSkeletalMesh(USkeletalMesh* InSkel
 
 void UControlRig::SetBoneInitialTransformsFromRefSkeleton(const FReferenceSkeleton& InReferenceSkeleton)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(DynamicHierarchy);
 
 	DynamicHierarchy->ForEach<FRigBoneElement>([this, InReferenceSkeleton](FRigBoneElement* BoneElement) -> bool
@@ -3623,6 +3704,11 @@ void UControlRig::SetBoneInitialTransformsFromRefSkeleton(const FReferenceSkelet
 
 void UControlRig::SetBoneInitialTransformsFromCompactPose(FCompactPose* InCompactPose)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(InCompactPose);
 
 	if(!InCompactPose->IsValid())
@@ -3680,6 +3766,11 @@ const FRigControlElementCustomization* UControlRig::GetControlCustomization(cons
 
 void UControlRig::SetControlCustomization(const FRigElementKey& InControl, const FRigControlElementCustomization& InCustomization)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(InControl.Type == ERigElementType::Control);
 	
 	ControlCustomizations.FindOrAdd(InControl) = InCustomization;
@@ -3719,10 +3810,13 @@ USceneComponent* UControlRig::GetOwningSceneComponent()
 		const FControlRigExecuteContext& PublicContext = GetRigVMExtendedExecuteContext().GetPublicDataSafe<FControlRigExecuteContext>();
 		const FRigUnitContext& Context = PublicContext.UnitContext;
 
-		USceneComponent* SceneComponentFromRegistry = Context.DataSourceRegistry->RequestSource<USceneComponent>(UControlRig::OwnerComponent);
-		if (SceneComponentFromRegistry)
+		if (Context.DataSourceRegistry)
 		{
-			OuterSceneComponent = SceneComponentFromRegistry;
+			USceneComponent* SceneComponentFromRegistry = Context.DataSourceRegistry->RequestSource<USceneComponent>(UControlRig::OwnerComponent);
+			if (SceneComponentFromRegistry)
+			{
+				OuterSceneComponent = SceneComponentFromRegistry;
+			}
 		}
 
 		if(OuterSceneComponent == nullptr)
@@ -3955,6 +4049,11 @@ const FRigPhysicsSimulationBase* UControlRig::GetPhysicsSimulation(const FRigCom
 
 bool UControlRig::RegisterPhysicsSimulation(TSharedPtr<FRigPhysicsSimulationBase> InPhysicsSimulation, const FRigComponentKey& InComponentKey)
 {
+	if (IsReadOnly())
+	{
+		return false;
+	}
+
 	if(!InPhysicsSimulation.IsValid())
 	{
 		return false;
@@ -4059,6 +4158,11 @@ bool UControlRig::IsReplayEnabled() const
 
 void UControlRig::SetReplay(UControlRigReplay* InReplay)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	if(InReplay == nullptr)
 	{
 		DisableReplay();

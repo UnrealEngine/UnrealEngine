@@ -59,7 +59,7 @@ UControlRig* GetControlRig(UMovieSceneControlRigParameterTrack* Track, UObject* 
 {
 	UWorld* GameWorld = (BoundObject && BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
 
-	UControlRig* ControlRig = GameWorld ? Track->GetGameWorldControlRig(GameWorld) : Track->GetControlRig();
+	UControlRig* ControlRig = GameWorld ? Track->GetGameWorldControlRig(GameWorld, BoundObject) : Track->GetControlRig();
 	if (!ControlRig)
 	{
 		return nullptr;
@@ -2132,7 +2132,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	{
 		if (GameWorld)
 		{
-			ControlRig = Track->GetGameWorldControlRig(GameWorld);
+			ControlRig = Track->GetGameWorldControlRig(GameWorld, BoundObject);
 		}
 		else
 		{

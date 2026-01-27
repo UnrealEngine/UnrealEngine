@@ -111,6 +111,34 @@ public:
 	/** Lock for editing the event queue to run once */
 	FTransactionallySafeCriticalSection& GetEventQueueToRunOnceMutex() const { return EventQueueToRunOnceMutex; };
 
+	/** 
+	 * Returns true if this host is read only - so if it's not support to be mutated / changed
+	 */
+	UE_API virtual bool IsReadOnly() const;
+	
+#if RIGVM_TRACE_ENABLED
+	/**
+	 * Returns true if this host is currently playing back a rewind debugger trace
+	 */
+	UE_API virtual bool IsPlayingRewindDebugTrace() const;
+
+	/**
+	 * Starts a potentially connected rewind debug trace for playback
+	 */
+	UE_API virtual void StartPlayingRewindDebugTrace();
+
+	/**
+	 * Stops a potentially connected rewind debug trace from playing back
+	 */
+	UE_API virtual void StopPlayingRewindDebugTrace();
+
+#endif
+
+	/**
+	 * Returns the bound outer this host is nested under.
+	 */
+	UE_API virtual UObject* GetBoundOuterForTrace() const;
+	
 	/** Returns the member properties as an external variable array */
 	UE_API TArray<FRigVMExternalVariable> GetExternalVariables() const;
 
@@ -204,6 +232,7 @@ protected:
 #if RIGVM_TRACE_ENABLED
 	UE_API virtual void TraceConstantData(FRigVMTraceArchiveWriter& InArchive) const;
 	UE_API virtual bool MatchesTracedConstantData(FRigVMTraceArchiveReader& InArchive) const;
+	UE_API virtual void LoadTracedConstantData(FRigVMTraceArchiveReader& InArchive);
 	UE_API virtual void TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const;
 	UE_API virtual void LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive);
 #endif
@@ -344,10 +373,7 @@ public:
 		return DummyContext;
 	};
 
-	inline void SetRigVMExtendedExecuteContext(FRigVMExtendedExecuteContext* InRigVMExtendedExecuteContext)
-	{
-		RigVMExtendedExecuteContext = InRigVMExtendedExecuteContext;
-	}
+	UE_API void SetRigVMExtendedExecuteContext(FRigVMExtendedExecuteContext* InRigVMExtendedExecuteContext);
 
 	inline FRigVMExtendedExecuteContext& GetRigVMExtendedExecuteContext()
 	{
@@ -385,6 +411,11 @@ protected:
 #if WITH_EDITOR
 	/** true if the instance is being debugged in an asset editor */
 	bool bIsBeingDebugged;
+#endif
+
+#if RIGVM_TRACE_ENABLED
+	/** true if this instance is playing back a rewind debug trace */
+	bool bIsPlayingRewindDebugTrace;
 #endif
 
 	UPROPERTY(Transient)
@@ -613,6 +644,7 @@ protected:
 	friend class URigVMBlueprintGeneratedClass;
 	friend class FRigVMCompileSettingsDetails;
 	friend class FRigVMTrace;
+	friend class FRewindDebuggerForRigVM;
 	friend class URigVM;
 	friend class URigVMRuntimeAsset;
 	friend class URigVMEditorAsset;

@@ -22,6 +22,36 @@ bool FRigVMTraceProvider::HasConstantData(uint64 InObjectId) const
 	return ObjectIdToConstantData.Contains(InObjectId);
 }
 
+bool FRigVMTraceProvider::ReadConstantData(uint64 InObjectId, TFunctionRef<void(const FRigVMTraceConstantData&)> Callback) const
+{
+	Session.ReadAccessCheck();
+
+	const uint32* IndexPtr = ObjectIdToConstantData.Find(InObjectId);
+	if(IndexPtr != nullptr)
+	{
+		if (*IndexPtr < static_cast<uint32>(ConstantData.Num()))
+		{
+			Callback(ConstantData[*IndexPtr]);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FRigVMTraceProvider::EnumerateConstantData(TFunctionRef<void(uint64 OwnerId, const FRigVMTraceConstantData&)> Callback) const
+{
+	Session.ReadAccessCheck();
+
+	for (TTuple<uint64, uint32> Entry : ObjectIdToConstantData)
+	{
+		if (Entry.Value < static_cast<uint32>(ConstantData.Num()))
+		{
+			Callback(Entry.Key, ConstantData[Entry.Value]);
+		}
+	}
+}
+
 bool FRigVMTraceProvider::ReadExecuteTimeline(uint64 InObjectId, TFunctionRef<void(const ExecuteTimeline&)> Callback) const
 {
 	Session.ReadAccessCheck();

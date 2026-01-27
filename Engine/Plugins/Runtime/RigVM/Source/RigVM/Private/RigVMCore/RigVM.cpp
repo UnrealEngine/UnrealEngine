@@ -1713,7 +1713,7 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 		Context.SliceOffsets.AddZeroed(Instructions.Num());
 	}
 
-	TGuardValue<URigVM*> VMInContext(Context.VM, this);
+	ensure(Context.GetVM() == this);
 
 	if(bIsRootEntry)
 	{
@@ -1768,11 +1768,11 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 		ContextPublicData.NumExecutions++;
 	}
 
-#if WITH_EDITOR
 	if(Context.bCurrentlyRunningRootEntry)
 	{
 		StartProfiling(Context);
 	}
+#if WITH_EDITOR
 	
 #if UE_RIGVM_DEBUG_EXECUTION
 	if (CVarControlRigDebugAllVMExecutions->GetBool() || ContextPublicData.bDebugExecution)
@@ -1865,10 +1865,18 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 
 ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Context, int32 InFirstInstruction, int32 InLastInstruction)
 {
+	FRigVMExecuteContext& ContextPublicData = Context.GetPublicData<>();
+	
+#if RIGVM_TRACE_ENABLED
+	if (ContextPublicData.IsHostPlayingRewindDebugTrace())
+	{
+		return ERigVMExecuteResult::Succeeded;
+	}
+#endif
+	
 	// make we are already executing this VM
 	check(!Context.CurrentVMMemory.IsEmpty());
 
-	FRigVMExecuteContext& ContextPublicData = Context.GetPublicData<>();
 	TGuardValue<int32> InstructionIndexGuard(ContextPublicData.InstructionIndex, InFirstInstruction);
 #if WITH_EDITOR
 	FInstructionBracketGuard InstructionBracket(Context, InFirstInstruction, InLastInstruction);
@@ -3528,6 +3536,10 @@ void URigVM::StartProfiling(FRigVMExtendedExecuteContext& Context)
 		RigVMProfilingInfo->StartProfiling(true);
 	}
 #endif
+
+	// if we are going to trace the VM for Rewind Debugger
+	// we should set up the debug memory and prepare the host.
+	TRACE_SETUP_RIGVM_EVALUATION(Context);
 }
 
 void URigVM::StopProfiling(FRigVMExtendedExecuteContext& Context)

@@ -2,6 +2,7 @@
 
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMCore/RigVM.h"
+#include "RigVMHost.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMExecuteContext)
 
@@ -131,7 +132,7 @@ void FRigVMExtendedExecuteContext::ResetExecutionState()
 		ExecuteContext->Reset();
 		ExecuteContext->ExtendedExecuteContext = this;
 	}
-	
+
 	VM = nullptr;
 	Slices.Reset();
 	Slices.Add(FRigVMSlice());
@@ -167,7 +168,6 @@ FRigVMExtendedExecuteContext& FRigVMExtendedExecuteContext::operator =(const FRi
 		SetDefaultNameCache();
 	}
 
-	VM = Other.VM;
 	Slices = Other.Slices;
 	SliceOffsets = Other.SliceOffsets;
 
@@ -190,9 +190,33 @@ int32 FRigVMExtendedExecuteContext::GetInstructionIndex() const
 	return GetPublicData<>().InstructionIndex;
 }
 
+const URigVM* FRigVMExtendedExecuteContext::GetVM() const
+{
+	URigVM* MutableVM = const_cast<FRigVMExtendedExecuteContext*>(this)->GetVM();
+	return MutableVM;
+}
+
+URigVM* FRigVMExtendedExecuteContext::GetVM()
+{
+	if (VM)
+	{
+		return VM;
+	}
+	if (Host)
+	{
+		return Host->GetVM();
+	}
+	return nullptr;
+}
+
 FString FRigVMExtendedExecuteContext::GetVMPathName() const
 {
-	return VM ? VM->GetPathName() : TEXT("Unknown VM");
+	return GetVM() ? GetVM()->GetPathName() : TEXT("Unknown VM");
+}
+
+void FRigVMExtendedExecuteContext::SetVM(URigVM* InVM)
+{
+	VM = InVM;
 }
 
 const FRigVMOperand* FRigVMExtendedExecuteContext::GetDebugOperandForOperand(const FRigVMOperand& InOperand) const
@@ -231,6 +255,12 @@ void FRigVMExtendedExecuteContext::MarkAllOperandsForDebugging(bool bEnableDebug
 {
 	if (bEnableDebugging)
 	{
+		// if the count matches we'll assume for now that it's already mapped.
+		if (DebuggedOperands.Num() == OperandToDebugRegister.Num())
+		{
+			return;
+		}
+		
 		DebuggedOperands.Reset();
 		DebuggedOperands.Reserve(OperandToDebugRegister.Num());
 		OperandToDebugRegister.GetKeys(DebuggedOperands);

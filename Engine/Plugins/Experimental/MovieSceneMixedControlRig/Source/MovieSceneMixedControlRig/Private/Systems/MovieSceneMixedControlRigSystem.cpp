@@ -114,7 +114,7 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 						OutBoundObjectKeys[Index] = BoundObject;
 
 						UWorld* GameWorld = (BoundObject && BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
-						UControlRig* ControlRig = GameWorld ? ControlRigSource.Track->GetGameWorldControlRig(GameWorld) : ControlRigSource.Track->GetControlRig();
+						UControlRig* ControlRig = GameWorld ? ControlRigSource.Track->GetGameWorldControlRig(GameWorld, BoundObject) : ControlRigSource.Track->GetControlRig();
 
 						if (ControlRig)
 						{
@@ -215,7 +215,7 @@ struct FUpdateBaseControlRigs
 				return;
 			}
 
-			UControlRig* ControlRig = GameWorld ? Track->GetGameWorldControlRig(GameWorld) : Track->GetControlRig();
+			UControlRig* ControlRig = GameWorld ? Track->GetGameWorldControlRig(GameWorld, BoundObject) : Track->GetControlRig();
 
 			if (ControlRig == nullptr)
 			{

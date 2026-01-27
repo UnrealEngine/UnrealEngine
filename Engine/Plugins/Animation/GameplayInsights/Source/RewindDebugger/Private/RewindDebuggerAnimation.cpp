@@ -207,7 +207,13 @@ FRewindDebuggerAnimation::FSpawnedMeshComponentInfo* FRewindDebuggerAnimation::S
 			MeshComponentInfo->Actor->SetActorLabel(FString(TEXT("RewindDebugger: ") + FString(ActorInfo->Name)));
 		}
 
-		MeshComponentInfo->Component = NewObject<USkeletalMeshComponent>(MeshComponentInfo->Actor.Get());
+		FName ComponentName = NAME_None;
+		if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(ObjectId))
+		{
+			ComponentName = ObjectInfo->Name;
+		}
+		
+		MeshComponentInfo->Component = NewObject<USkeletalMeshComponent>(MeshComponentInfo->Actor.Get(), ComponentName);
 		MeshComponentInfo->Component->PrimaryComponentTick.bStartWithTickEnabled = false;
 		MeshComponentInfo->Component->PrimaryComponentTick.bCanEverTick = false;
 

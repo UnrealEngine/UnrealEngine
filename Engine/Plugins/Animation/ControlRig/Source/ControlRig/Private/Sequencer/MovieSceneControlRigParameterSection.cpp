@@ -3508,7 +3508,7 @@ void UMovieSceneControlRigParameterSection::SetControlRig(UControlRig* InControl
 }
 
 void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FName& InControlName, const  TOptional<EEulerRotationOrder>& OldOrder,
-	const  TOptional<EEulerRotationOrder>& NewOrder, EMovieSceneKeyInterpolation Interpolation)
+                                                                       const  TOptional<EEulerRotationOrder>& NewOrder, EMovieSceneKeyInterpolation Interpolation)
 {
 	FChannelMapInfo* pChannelIndex = ControlChannelMap.Find(InControlName);
 	if (pChannelIndex == nullptr || GetControlRig() == nullptr)
@@ -4636,15 +4636,20 @@ void UMovieSceneControlRigParameterSection::RemoveAllKeys(bool bIncludeSpaceKeys
 	}
 }
 
-UControlRig* UMovieSceneControlRigParameterSection::GetControlRig(UWorld* InGameWorld) const
+UControlRig* UMovieSceneControlRigParameterSection::GetControlRig() const
+{
+	return GetControlRig(nullptr, nullptr);
+}
+
+UControlRig* UMovieSceneControlRigParameterSection::GetControlRig(UWorld* InGameWorld, UObject* InBoundObject) const
 {
 	if (InGameWorld == nullptr)
 	{
 		return ControlRig;
 	}
-	else if (UMovieSceneControlRigParameterTrack* Track = GetTypedOuter<UMovieSceneControlRigParameterTrack>())
+	if (UMovieSceneControlRigParameterTrack* Track = GetTypedOuter<UMovieSceneControlRigParameterTrack>())
 	{
-		return Track->GetGameWorldControlRig(InGameWorld);
+		return Track->GetGameWorldControlRig(InGameWorld, InBoundObject);
 	}
 	return nullptr;
 }
@@ -4811,9 +4816,9 @@ TOptional<FMovieSceneControlRigSpaceBaseKey> UMovieSceneControlRigParameterSecti
 
 UObject* UMovieSceneControlRigParameterSection::GetImplicitObjectOwner()
 {
-	if (GetControlRig())
+	if (UControlRig* CR = GetControlRig())
 	{
-		return GetControlRig();
+		return CR;
 	}
 	return Super::GetImplicitObjectOwner();
 }

@@ -445,9 +445,9 @@ void FRigDispatch_FromString::Execute(FRigVMExtendedExecuteContext& InContext, F
 			}
 #endif
 			FString ObjectPath;
-			if(InContext.VM)
+			if(InContext.GetVM())
 			{
-				ObjectPath = InContext.VM->GetName();
+				ObjectPath = InContext.GetVM()->GetName();
 			}
 			
 			static constexpr TCHAR ErrorLogFormat[] = TEXT("%s: [%04d] %s");

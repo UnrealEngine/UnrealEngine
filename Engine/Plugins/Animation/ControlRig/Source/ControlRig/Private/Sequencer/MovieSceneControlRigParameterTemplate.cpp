@@ -1123,10 +1123,10 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 
 };
 
-static UControlRig* GetControlRig(const UMovieSceneControlRigParameterSection* Section,UObject* BoundObject)
+static UControlRig* GetControlRig(const UMovieSceneControlRigParameterSection* Section, UObject* BoundObject)
 {
 	UWorld* GameWorld = (BoundObject && BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
-	UControlRig* ControlRig =  Section->GetControlRig(GameWorld);
+	UControlRig* ControlRig =  Section->GetControlRig(GameWorld, BoundObject);
 	if (ControlRig && ControlRig->GetObjectBinding())
 	{
 		if (UControlRigComponent* ControlRigComponent = Cast<UControlRigComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
@@ -1262,7 +1262,7 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 		if (Sequence && BoundObject)
 		{
 			UWorld* GameWorld = (BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
-			ControlRig = Section->GetControlRig(GameWorld);
+			ControlRig = Section->GetControlRig(GameWorld, BoundObject);
 			if (!ControlRig)
 			{
 				return;
@@ -1997,8 +1997,9 @@ void FMovieSceneControlRigParameterTemplate::Evaluate(const FMovieSceneEvaluatio
 			TArrayView<TWeakObjectPtr<>> BoundObjects = PersistentData.GetMovieScenePlayer().FindBoundObjects(Operand);
 			if(BoundObjects.Num() > 0 && BoundObjects[0].IsValid() && BoundObjects[0].Get()->GetWorld() && BoundObjects[0].Get()->GetWorld()->IsGameWorld()) //just support one bound object per control rig
 			{
-				UWorld* GameWorld =  BoundObjects[0].Get()->GetWorld();
-				ControlRig = Section->GetControlRig(GameWorld);
+				UObject* BoundObject = BoundObjects[0].Get();
+				UWorld* GameWorld =  BoundObject->GetWorld();
+				ControlRig = Section->GetControlRig(GameWorld, BoundObject);
 				if (ControlRig == nullptr)
 				{
 					return;

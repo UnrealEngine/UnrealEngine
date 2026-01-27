@@ -138,14 +138,14 @@ void FRigVMDispatch_Print::Execute(FRigVMExtendedExecuteContext& InContext, FRig
 	ValueProperty->ExportText_Direct(String, Value, Value, nullptr, PPF_None, nullptr);
 
 	FString ObjectPath;
-	if(InContext.VM)
+	if(InContext.GetVM())
 	{
-		ObjectPath = InContext.VM->GetName();
+		ObjectPath = InContext.GetVM()->GetName();
 	}
 
 	static constexpr TCHAR LogFormat[] = TEXT("%s[%04d] %s%s");
 	InContext.GetPublicData<>().Logf({EMessageSeverity::Info, false}, LogFormat, *ObjectPath, InContext.GetPublicData<>().GetInstructionIndex(), *Prefix, *String);
-	const UObject* WorldObject = (const UObject*)InContext.VM;
+	const UObject* WorldObject = (const UObject*)InContext.GetVM();
 
 	if(ScreenDuration >= 0.0f && WorldObject)
 	{

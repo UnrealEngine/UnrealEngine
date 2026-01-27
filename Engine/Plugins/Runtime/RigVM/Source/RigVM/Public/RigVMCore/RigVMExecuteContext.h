@@ -289,6 +289,9 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 #if WITH_EDITOR
 		, bHostBeingDebugged(false)
 #endif
+#if RIGVM_TRACE_ENABLED
+		, bHostPlayingRewindDebugTrace(false)
+#endif
 		, RuntimeSettings()
 		, NameCache(nullptr)
 #if WITH_EDITOR
@@ -359,6 +362,11 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 #if WITH_EDITOR
 	bool IsHostBeingDebugged() const { return bHostBeingDebugged; }
 	void SetHostBeingDebugged(bool InIsHostBeingDebugged) { bHostBeingDebugged = InIsHostBeingDebugged; }
+#endif
+
+#if RIGVM_TRACE_ENABLED
+	bool IsHostPlayingRewindDebugTrace() const { return bHostPlayingRewindDebugTrace; }
+	void SetHostPlayingRewindDebugTrace(bool InIsHostPlayingRewindDebugTrace) { bHostPlayingRewindDebugTrace = InIsHostPlayingRewindDebugTrace; }
 #endif
 
 	/** The current transform going from rig (global) space to world space */
@@ -525,6 +533,10 @@ protected:
 	bool bHostBeingDebugged;
 #endif
 
+#if RIGVM_TRACE_ENABLED
+	bool bHostPlayingRewindDebugTrace;
+#endif
+
 	FRigVMRuntimeSettings RuntimeSettings;
 
 	mutable FRigVMNameCache* NameCache;
@@ -600,6 +612,8 @@ struct FRigVMExternalVariableRuntimeData
 USTRUCT(Blueprintable)
 struct FRigVMExtendedExecuteContext
 {
+public:
+
 	GENERATED_BODY()
 
 	FRigVMExtendedExecuteContext()
@@ -821,7 +835,10 @@ struct FRigVMExtendedExecuteContext
 	}
 
 	UE_API int32 GetInstructionIndex() const;
+	UE_API const URigVM* GetVM() const;
+	UE_API URigVM* GetVM();
 	UE_API FString GetVMPathName() const;
+	UE_API void SetVM(URigVM* InVM);
 
 	uint32 VMHash = 0;
 
@@ -843,7 +860,10 @@ struct FRigVMExtendedExecuteContext
 
 	FStructOnScope PublicDataScope;
 	URigVMHost* Host = nullptr;
+private:
 	URigVM* VM = nullptr;
+
+public:
 	TArray<FRigVMSlice> Slices;
 	TArray<uint16> SliceOffsets;
 	const FRigVMDispatchFactory* Factory = nullptr;
@@ -953,6 +973,8 @@ struct FRigVMExtendedExecuteContext
 	TArray<TTuple<int32, int32>> InstructionBrackets;
 
 #endif // WITH_EDITOR
+
+	friend class URigVMNativized;
 };
 
 #undef UE_API

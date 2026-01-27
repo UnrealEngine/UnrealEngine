@@ -60,6 +60,7 @@ private:
 
 	friend class URigVMHost;
 	friend struct FFirstEntryEventGuard;
+	friend class FRigVMTrace;
 };
 
 struct FFirstEntryEventGuard

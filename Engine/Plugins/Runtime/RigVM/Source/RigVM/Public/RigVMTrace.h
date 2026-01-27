@@ -56,6 +56,7 @@ UE_API UE_TRACE_EVENT_BEGIN_EXTERN(RigVM, Literals)
 	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(int32, RigVMObjectVersion)
 	UE_TRACE_EVENT_FIELD(uint64, HostId)
+	UE_TRACE_EVENT_FIELD(uint64, BoundOuterId)
 	UE_TRACE_EVENT_FIELD(uint32, VMHash)
 	UE_TRACE_EVENT_FIELD(uint32, ByteCodeHash)
 	UE_TRACE_EVENT_FIELD(uint8[], LiteralMemory)
@@ -72,6 +73,7 @@ struct FRigVMTraceConstantData : FRigVMTraceBaseData
 	FRigVMTraceConstantData()
 		: FRigVMTraceBaseData()
 		, HostId(0)
+		, BoundOuterId(0)
 		, VMHash(0)
 		, ByteCodeHash(0)
 	{
@@ -79,6 +81,8 @@ struct FRigVMTraceConstantData : FRigVMTraceBaseData
 	
 	// The object id of the traced RigVM Host
 	uint64 HostId;
+	// The object id of the actor / component this host owned by
+	uint64 BoundOuterId;
 	// The hash of the traced VM
 	uint32 VMHash;
 	// The hash of the traced bytecode
@@ -160,13 +164,21 @@ public:
 	UE_API virtual void RecordingStarted() override;
 	UE_API virtual void RecordingStopped() override;
 
+	static UE_API void SetupRigVMEvaluation(FRigVMExtendedExecuteContext& InContext);
 	static UE_API void TraceRigVMEvaluation(const FRigVMExtendedExecuteContext& InContext);
+	static UE_API bool RestoreRigVMConstantData(FRigVMExtendedExecuteContext& InOutContext, const FRigVMTraceConstantData& InConstantData);
+	static UE_API bool RestoreRigVMExecuteData(FRigVMExtendedExecuteContext& InOutContext, const FRigVMTraceExecuteData& InExecuteData);
 };
+
+#define TRACE_SETUP_RIGVM_EVALUATION(InContext) \
+	FRigVMTrace::SetupRigVMEvaluation(InContext)
 
 #define TRACE_RIGVM_EVALUATION(InContext) \
 	FRigVMTrace::TraceRigVMEvaluation(InContext)
+
 #else
 
+#define TRACE_SETUP_RIGVM_EVALUATION(...)
 #define TRACE_RIGVM_EVALUATION(...)
 
 #endif
