@@ -198,7 +198,7 @@ FBox FWorldPartitionActorDescInstance::GetLocalEditorBounds(bool bInForceCompute
 	return ActorDesc->GetEditorBounds();
 }
 
-void FWorldPartitionActorDescInstance::OnUpdating()
+void FWorldPartitionActorDescInstance::OnPreUpdate()
 {
 	// Invalidate cached bounds
 	if (IsChildContainerInstance())

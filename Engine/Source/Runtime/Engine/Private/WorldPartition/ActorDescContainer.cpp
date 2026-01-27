@@ -386,6 +386,28 @@ bool UActorDescContainer::IsActorDescHandled(const AActor* InActor, bool bInUseL
 	return false;
 }
 
+void UActorDescContainer::ReassignActorDesc(TUniquePtr<FWorldPartitionActorDesc>& DescToUpdate, TFunctionRef<void(TUniquePtr<FWorldPartitionActorDesc>& ActorDesc)> UpdateAction)
+{
+	// 1 - Prepare users of the actor desc
+	OnActorDescPreUpdate(DescToUpdate.Get());
+	// 2 - Apply the transform, which is a function that depends on the context of the change, and which may have created a new ActorDesc and destroyed the old one, updating the passed-in unique ptr
+	UpdateAction(DescToUpdate);
+	// 3 - Update the pointer when needed, on all container instances, before proceeding with computing actor hashes, etc. because this may involve using other containers
+	OnActorDescUpdating(DescToUpdate.Get());
+	// 4 - Carry on processing the new actor desc
+	OnActorDescUpdated(DescToUpdate.Get());
+}
+
+void UActorDescContainer::UpdateActorDesc(FWorldPartitionActorDesc* ActorDesc, TFunctionRef<void(FWorldPartitionActorDesc* ActorDesc)> UpdateAction)
+{
+	// 1 - Prepare users of the actor desc
+	OnActorDescPreUpdate(ActorDesc);
+	// 2 - Apply the transform, which is a function that depends on the context of the change, and which may have created a new ActorDesc and destroyed the old one, updating the passed-in unique ptr
+	UpdateAction(ActorDesc);
+	// 3 - Carry on processing the modified actor desc
+	OnActorDescUpdated(ActorDesc);
+}
+
 bool UActorDescContainer::IsActorDescHandled(const AActor* InActor) const
 {
 	return IsActorDescHandled(InActor, false);
@@ -519,9 +541,15 @@ void UActorDescContainer::OnObjectPreSave(UObject* Object, FObjectPreSaveContext
 				{
 					// Existing actor
 					RemoveChildActorFromParentMap(ExistingActorDesc->Get());
-					OnActorDescUpdating(ExistingActorDesc->Get());
-					FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActor(Actor, *ExistingActorDesc);
-					OnActorDescUpdated(ExistingActorDesc->Get());
+
+					ReassignActorDesc(*ExistingActorDesc,
+						[Actor](TUniquePtr<FWorldPartitionActorDesc>& ActorDesc)
+						{
+							// This changes the actor desc pointer
+							FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActor(Actor, ActorDesc);
+						}
+					);
+
 					AddChildActorToParentMap(ExistingActorDesc->Get());
 
 					PropagateActorToWorldUpdate(ExistingActorDesc->Get());
@@ -608,9 +636,13 @@ void UActorDescContainer::OnClassDescriptorUpdated(const FWorldPartitionActorDes
 			{
 				if (TUniquePtr<FWorldPartitionActorDesc>* ExistingActorDesc = GetActorDescriptor(NewActorDesc->GetGuid()))
 				{
-					OnActorDescUpdating(ExistingActorDesc->Get());
-					FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActorDescriptor(NewActorDesc, *ExistingActorDesc);
-					OnActorDescUpdated(ExistingActorDesc->Get());
+					ReassignActorDesc(*ExistingActorDesc,
+						[&NewActorDesc](TUniquePtr<FWorldPartitionActorDesc>& ActorDesc)
+						{
+							// This changes the actor desc pointer
+							FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActorDescriptor(NewActorDesc, ActorDesc);
+						}
+					);
 				}
 			}
 		}
@@ -668,13 +700,21 @@ void UActorDescContainer::OnActorDescRemoved(FWorldPartitionActorDesc* ActorDesc
 	OnActorDescRemovedEvent.Broadcast(ActorDesc);
 }
 
+void UActorDescContainer::OnActorDescPreUpdate(FWorldPartitionActorDesc* ActorDesc)
+{
+	// Pass to prepare for change to the ActorDesc
+	OnActorDescPreUpdateEvent.Broadcast(ActorDesc);
+}
+
 void UActorDescContainer::OnActorDescUpdating(FWorldPartitionActorDesc* ActorDesc)
 {
+	// Pass to update all pointers, because the previous pointer is now deleted
 	OnActorDescUpdatingEvent.Broadcast(ActorDesc);
 }
 
 void UActorDescContainer::OnActorDescUpdated(FWorldPartitionActorDesc* ActorDesc)
 {
+	// Pass to process the new ActorDesc, which may include using other containers which must also point to the updated ActorDesc
 	OnActorDescUpdatedEvent.Broadcast(ActorDesc);
 }
 
@@ -743,9 +783,12 @@ void UActorDescContainer::PropagateActorToWorldUpdate(FWorldPartitionActorDesc* 
 	{
 		if (FWorldPartitionActorDesc* ChildActor = GetActorDesc(ChildActorGuid))
 		{
-			OnActorDescUpdating(ChildActor);
-			ChildActor->UpdateActorToWorld();
-			OnActorDescUpdated(ChildActor);
+			UpdateActorDesc(ChildActor,
+				[](FWorldPartitionActorDesc* ActorDesc)
+				{
+					ActorDesc->UpdateActorToWorld();
+				}
+			);
 		}
 	});
 }

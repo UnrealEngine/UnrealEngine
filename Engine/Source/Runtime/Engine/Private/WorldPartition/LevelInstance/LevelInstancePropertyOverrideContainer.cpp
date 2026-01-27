@@ -115,11 +115,15 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 					ParentTransform = ParentActorDesc->GetActorTransform();
 				}
 			}
+
 			// Always pass parent transform (even when Identity) because we don't want UpdateActorToWorld to resolve
 			// the parent by itself, as it misses the context (InContainerPath) to properly resolve the actordesc.
-			OnActorDescUpdating(MutableActorDesc);
-			MutableActorDesc->UpdateActorToWorld(&ParentTransform);
-			OnActorDescUpdated(MutableActorDesc);
+			UpdateActorDesc(MutableActorDesc,
+				[&ParentTransform](FWorldPartitionActorDesc* ActorDesc)
+				{
+					ActorDesc->UpdateActorToWorld(&ParentTransform);
+				}
+			);
 		}
 	};
 
@@ -196,6 +200,7 @@ void ULevelInstancePropertyOverrideContainer::UnregisterBaseContainerDelegates()
 	UActorDescContainer* BaseContainer = GetBaseContainer();
 	check(BaseContainer);
 	BaseContainer->OnActorDescRemovedEvent.RemoveAll(this);
+	BaseContainer->OnActorDescPreUpdateEvent.RemoveAll(this);
 	BaseContainer->OnActorDescUpdatingEvent.RemoveAll(this);
 	BaseContainer->OnActorDescUpdatedEvent.RemoveAll(this);
 }
@@ -206,6 +211,7 @@ void ULevelInstancePropertyOverrideContainer::RegisterBaseContainerDelegates()
 	UActorDescContainer* BaseContainer = PropertyOverrideDesc->GetBaseContainer();
 	check(BaseContainer);
 	BaseContainer->OnActorDescRemovedEvent.AddUObject(this, &ULevelInstancePropertyOverrideContainer::OnBaseContainerActorDescRemoved);
+	BaseContainer->OnActorDescPreUpdateEvent.AddUObject(this, &ULevelInstancePropertyOverrideContainer::OnBaseContainerActorDescPreUpdate);
 	BaseContainer->OnActorDescUpdatingEvent.AddUObject(this, &ULevelInstancePropertyOverrideContainer::OnBaseContainerActorDescUpdating);
 	BaseContainer->OnActorDescUpdatedEvent.AddUObject(this, &ULevelInstancePropertyOverrideContainer::OnBaseContainerActorDescUpdated);
 }
@@ -213,6 +219,11 @@ void ULevelInstancePropertyOverrideContainer::RegisterBaseContainerDelegates()
 void ULevelInstancePropertyOverrideContainer::OnBaseContainerActorDescRemoved(FWorldPartitionActorDesc* InActorDesc)
 {
 	OnActorDescRemoved(InActorDesc);
+}
+
+void ULevelInstancePropertyOverrideContainer::OnBaseContainerActorDescPreUpdate(FWorldPartitionActorDesc* InActorDesc)
+{
+	OnActorDescPreUpdate(InActorDesc);
 }
 
 void ULevelInstancePropertyOverrideContainer::OnBaseContainerActorDescUpdating(FWorldPartitionActorDesc* InActorDesc)

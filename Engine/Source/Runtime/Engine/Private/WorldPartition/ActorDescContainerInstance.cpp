@@ -270,6 +270,7 @@ void UActorDescContainerInstance::RegisterDelegates()
 	// even in Instanced worlds (Level Instances)
 	Container->OnActorDescRemovedEvent.AddUObject(this, &UActorDescContainerInstance::OnActorDescRemoved);
 		
+	Container->OnActorDescPreUpdateEvent.AddUObject(this, &UActorDescContainerInstance::OnActorDescPreUpdate);
 	Container->OnActorDescUpdatingEvent.AddUObject(this, &UActorDescContainerInstance::OnActorDescUpdating);
 	Container->OnActorDescUpdatedEvent.AddUObject(this, &UActorDescContainerInstance::OnActorDescUpdated);
 }
@@ -282,6 +283,7 @@ void UActorDescContainerInstance::UnregisterDelegates()
 	check(Container);
 	Container->OnActorDescAddedEvent.RemoveAll(this);
 	Container->OnActorDescRemovedEvent.RemoveAll(this);
+	Container->OnActorDescPreUpdateEvent.RemoveAll(this);
 	Container->OnActorDescUpdatingEvent.RemoveAll(this);
 	Container->OnActorDescUpdatedEvent.RemoveAll(this);
 
@@ -579,7 +581,7 @@ void UActorDescContainerInstance::OnActorDescRemoved(FWorldPartitionActorDesc* I
 	RemoveActor(InActorDesc->GetGuid());
 }
 
-void UActorDescContainerInstance::OnActorDescUpdating(FWorldPartitionActorDesc* InActorDesc)
+void UActorDescContainerInstance::OnActorDescPreUpdate(FWorldPartitionActorDesc* InActorDesc)
 {
 	// It is possible for a container instance with an instancing context to listen to updates but not newly added actors
 	// so it might not find the actor if it was newly added (through the edit of a different instance of the same Level Instance)
@@ -599,21 +601,30 @@ void UActorDescContainerInstance::OnActorDescUpdating(FWorldPartitionActorDesc* 
 			WorldPartition->OnActorDescInstanceUpdating(ActorDescInstance);
 		}
 
-		ActorDescInstance->OnUpdating();
+		ActorDescInstance->OnPreUpdate();
 
 		OnActorDescInstanceUpdatingEvent.Broadcast(ActorDescInstance);
 	}
 }
 
-void UActorDescContainerInstance::OnActorDescUpdated(FWorldPartitionActorDesc* InActorDesc)
+void UActorDescContainerInstance::OnActorDescUpdating(FWorldPartitionActorDesc* InActorDesc)
 {
-	// See comment in UActorDescContainerInstance::OnActorDescUpdating
+	// See comment in UActorDescContainerInstance::OnActorDescPreUpdate
 	if (TUniquePtr<FWorldPartitionActorDescInstance>* ActorDescInstance = GetActorDescInstancePtr(InActorDesc->GetGuid()))
 	{
 		check(ActorDescInstance->IsValid());
 
-		// Update instance desc
+		// Update instance desc pointer
 		ActorDescInstance->Get()->UpdateActorDesc(InActorDesc);
+	}
+}
+
+void UActorDescContainerInstance::OnActorDescUpdated(FWorldPartitionActorDesc* InActorDesc)
+{
+	// See comment in UActorDescContainerInstance::OnActorDescPreUpdate
+	if (TUniquePtr<FWorldPartitionActorDescInstance>* ActorDescInstance = GetActorDescInstancePtr(InActorDesc->GetGuid()))
+	{
+		check(ActorDescInstance->IsValid());
 
 		// Re-register container
 		if (bCreateChildContainerHierarchy && ActorDescInstance->Get()->IsChildContainerInstance())

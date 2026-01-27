@@ -174,6 +174,7 @@ private:
 
 	void OnActorDescAdded(FWorldPartitionActorDesc* InActorDesc);
 	void OnActorDescRemoved(FWorldPartitionActorDesc* InActorDesc);
+	void OnActorDescPreUpdate(FWorldPartitionActorDesc* InActorDesc);
 	void OnActorDescUpdating(FWorldPartitionActorDesc* InActorDesc);
 	void OnActorDescUpdated(FWorldPartitionActorDesc* InActorDesc);
 

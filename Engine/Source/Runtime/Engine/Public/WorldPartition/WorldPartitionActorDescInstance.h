@@ -177,8 +177,8 @@ protected:
 	virtual ENGINE_API void UpdateChildContainerInstance();
 
 private:
-	/** Called by UActorDescContainerInstance::OnActorDescUpdating */
-	void OnUpdating();
+	/** Called by UActorDescContainerInstance::OnActorDescPreUpdate */
+	void OnPreUpdate();
 	void InvalidateCachedBounds();
 
 protected:

@@ -63,6 +63,7 @@ private:
 	void UnregisterBaseContainerDelegates();
 
 	void OnBaseContainerActorDescRemoved(FWorldPartitionActorDesc* InActorDesc);
+	void OnBaseContainerActorDescPreUpdate(FWorldPartitionActorDesc* InActorDesc);
 	void OnBaseContainerActorDescUpdating(FWorldPartitionActorDesc* InActorDesc);
 	void OnBaseContainerActorDescUpdated(FWorldPartitionActorDesc* InActorDesc);
 

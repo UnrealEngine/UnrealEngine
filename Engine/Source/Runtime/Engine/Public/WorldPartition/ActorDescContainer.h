@@ -83,9 +83,15 @@ public:
 	DECLARE_EVENT_OneParam(UActorDescContainer, FActorDescRemovedEvent, FWorldPartitionActorDesc*);
 	FActorDescRemovedEvent OnActorDescRemovedEvent;
 
+	// Pre update event, before the ActorDesc gets updated
 	DECLARE_EVENT_OneParam(UActorDescContainer, FActorDescUpdatingEvent, FWorldPartitionActorDesc*);
-	FActorDescUpdatingEvent OnActorDescUpdatingEvent;
+	FActorDescUpdatingEvent OnActorDescPreUpdateEvent;
 
+	// Update event, to update to the new pointer
+	DECLARE_EVENT_OneParam(UActorDescContainer, FOnActorDescUpdatingEvent, FWorldPartitionActorDesc*);
+	FOnActorDescUpdatingEvent OnActorDescUpdatingEvent;
+
+	// Post update event, when the new pointer is now safe to use across instance containers
 	DECLARE_EVENT_OneParam(UActorDescContainer, FActorDescUpdatedEvent, FWorldPartitionActorDesc*);
 	FActorDescUpdatedEvent OnActorDescUpdatedEvent;
 
@@ -101,6 +107,7 @@ public:
 
 	ENGINE_API void OnActorDescAdded(FWorldPartitionActorDesc* NewActorDesc);
 	ENGINE_API void OnActorDescRemoved(FWorldPartitionActorDesc* ActorDesc);
+	ENGINE_API void OnActorDescPreUpdate(FWorldPartitionActorDesc* ActorDesc);
 	ENGINE_API void OnActorDescUpdating(FWorldPartitionActorDesc* ActorDesc);
 	ENGINE_API void OnActorDescUpdated(FWorldPartitionActorDesc* ActorDesc);
 
@@ -160,6 +167,13 @@ protected:
 
 	ENGINE_API bool ShouldHandleActorEvent(const AActor* Actor, bool bInUseLoadedPath) const;
 	ENGINE_API bool IsActorDescHandled(const AActor* InActor, bool bInUseLoadedPath) const;
+
+	// Updater for the ActorDesc which allows UpdateAction to change the pointer
+	void ReassignActorDesc(TUniquePtr<FWorldPartitionActorDesc>& DescToUpdate, TFunctionRef<void(TUniquePtr<FWorldPartitionActorDesc>& ActorDesc)> UpdateAction);
+
+	// Updater for the ActorDesc which only allows updating the contents of the descriptor
+	void UpdateActorDesc(FWorldPartitionActorDesc* DescToUpdate, TFunctionRef<void(FWorldPartitionActorDesc* ActorDesc)> UpdateAction);
+
 private:
 	// GetWorld() should never be called on an ActorDescContainer to avoid any confusion as it can be used as a template
 	UWorld* GetWorld() const override { return nullptr; }
