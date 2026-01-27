@@ -6,7 +6,7 @@
 #include "OnlineSubsystemIOSTypes.h"
 
 #include <GameKit/GKLeaderboard.h>
-#include <Gamekit/GKPlayer.h>
+#include <GameKit/GKPlayer.h>
 
 class FOnlineLeaderboardsIOS : public IOnlineLeaderboards
 {

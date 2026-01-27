@@ -6,7 +6,7 @@ public class OnlineSubsystemIOS : ModuleRules
 {
     public OnlineSubsystemIOS(ReadOnlyTargetRules Target) : base(Target)
     {
-        bRequiresPlatformSDK = true;
+		bRequiresPlatformSDK = true;
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateIncludePaths.AddRange( 
@@ -33,7 +33,7 @@ public class OnlineSubsystemIOS : ModuleRules
             }
             );
 
-		PublicWeakFrameworks.Add("Cloudkit");
+		PublicWeakFrameworks.Add("CloudKit");
 		SwiftInteropHeader = System.IO.Path.Combine(ModuleDirectory, "Private/StoreKitSwiftInterop.h");
 		
 		if (Target.Platform == UnrealTargetPlatform.IOS)

@@ -6,6 +6,9 @@ public class BackgroundHTTP : ModuleRules
 {
     public BackgroundHTTP(ReadOnlyTargetRules Target) : base(Target)
     {
+		bRequiresPlatformSDK = true;
+
+
         PublicIncludePathModuleNames.AddRange(
             new string[] {
                 "HTTP",

@@ -5,7 +5,9 @@ namespace UnrealBuildTool.Rules
 	public class IOSAdvertising : ModuleRules
 	{
 		public IOSAdvertising( ReadOnlyTargetRules Target ) : base(Target)
-		{			
+		{
+			bRequiresPlatformSDK = true;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{

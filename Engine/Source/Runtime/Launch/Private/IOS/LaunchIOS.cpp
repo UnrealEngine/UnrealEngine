@@ -722,7 +722,7 @@ int main(int argc, char *argv[])
 #endif
 
 
-#include "Apple/LaunchCppToSwift.h"
+#include "Apple/LaunchCPPToSwift.h"
 
 #if PLATFORM_VISIONOS
 

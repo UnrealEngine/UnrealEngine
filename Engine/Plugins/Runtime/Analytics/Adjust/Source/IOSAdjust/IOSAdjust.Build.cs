@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public IOSAdjust(ReadOnlyTargetRules Target) : base(Target)
         {
+			bRequiresPlatformSDK = true;
+		
 			BinariesSubFolder = "NotForLicensees";
 
 			PublicDependencyModuleNames.AddRange(
