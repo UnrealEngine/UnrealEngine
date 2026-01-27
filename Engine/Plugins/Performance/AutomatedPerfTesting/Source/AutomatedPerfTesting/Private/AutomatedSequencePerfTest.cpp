@@ -306,16 +306,6 @@ FString UAutomatedSequencePerfTest::GetCameraCutID()
 	return "";
 }
 
-FString UAutomatedSequencePerfTest::GetCameraCutFullName()
-{
-	// the full name for the camera cut should include the TestID so that the data can be 
-	if(CurrentCamera != nullptr)
-	{
-		return GetTestID() + "_" + GetCameraCutID(); 
-	}
-	return GetTestID();
-}
-
 void UAutomatedSequencePerfTest::OnInit()
 {
 	Super::OnInit();

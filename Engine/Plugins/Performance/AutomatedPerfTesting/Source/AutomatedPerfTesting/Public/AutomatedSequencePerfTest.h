@@ -41,7 +41,6 @@ struct FAutomatedPerfTestMapSequenceCombo
 	 */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Sequence Perf Test", meta=(AllowedClasses="/Script/GameFramework.GameModeBase"))
 	FString GameModeOverride;
-	
 };
 
 
@@ -106,7 +105,6 @@ public:
 	UE_API void OnCameraCut(UCameraComponent* CameraComponent);
 	
 	UE_API FString GetCameraCutID();
-	UE_API FString GetCameraCutFullName();
 	
 protected:
 	UE_API virtual void OnInit() override;
