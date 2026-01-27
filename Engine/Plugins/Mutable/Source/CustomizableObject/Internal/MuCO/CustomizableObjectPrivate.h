@@ -1563,7 +1563,9 @@ enum class ECustomizableObjectVersions : int32
 	AddLayerIndexToMatParamTextures,
 
 	ClothCoreSerializationIssue,
-	
+
+	ClothCoreSerializationIssue2,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

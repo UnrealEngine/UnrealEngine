@@ -762,6 +762,7 @@ namespace UE::Mutable::Private
 						Result->VertexBuffers = MetaDataMesh->VertexBuffers;
 						Result->IndexBuffers = MetaDataMesh->IndexBuffers;
 						Result->Surfaces = MetaDataMesh->Surfaces;
+						Result->ClothSections.SetNum(MetaDataMesh->Surfaces.Num());
 					}
 
 					Result->Tags = MetaDataMesh->Tags; 
