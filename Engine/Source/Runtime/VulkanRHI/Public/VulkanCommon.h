@@ -18,13 +18,6 @@
 // ONLY used for debugging binding table/descriptor set bugs/mismatches.
 #define VULKAN_ENABLE_BINDING_DEBUG_NAMES						0
 
-// Bindless uses one descriptor set per resource type plus one for single use UBs, for a total of 9.
-// On platforms that have a maximum below 9, use mutable descriptors to lower total count to 6 by
-// creating a descriptor set per resource type rather than per descriptor type.  On most platforms,
-// these descriptors have the same size and should still be packed tightly.
-// NOTE: Should invalidate Vulkan shaders when changing this value (for example, update VulkanCommon GUID).
-#define VULKAN_REDUCE_BINDLESS_DESCRIPTOR_SET_COUNT				0
-
 namespace ShaderStage
 {
 	// There should be one value for each value in EShaderFrequency.
@@ -108,27 +101,16 @@ namespace VulkanBindless
 	{
 		BindlessSamplerSet = 0,
 
-#if VULKAN_REDUCE_BINDLESS_DESCRIPTOR_SET_COUNT
 		BindlessStorageBufferSet = 1,
 		BindlessUniformBufferSet = 1,
 
-		BindlessStorageImageSet = 2,
-		BindlessSampledImageSet = 2,
+		BindlessStorageImageSet = 1,
+		BindlessSampledImageSet = 1,
 
-		BindlessStorageTexelBufferSet = 3,
-		BindlessUniformTexelBufferSet = 3,
-#else
-		BindlessStorageBufferSet,
-		BindlessUniformBufferSet,
+		BindlessStorageTexelBufferSet = 1,
+		BindlessUniformTexelBufferSet = 1,
 
-		BindlessStorageImageSet,
-		BindlessSampledImageSet,
-
-		BindlessStorageTexelBufferSet,
-		BindlessUniformTexelBufferSet,
-#endif
-
-		BindlessAccelerationStructureSet,
+		BindlessAccelerationStructureSet = 1,
 
 		// Number of sets reserved for samplers/resources
 		NumBindlessSets,

@@ -41,7 +41,7 @@ public:
 	FRHIDescriptorHandle AllocateDescriptor(VkSampler VulkanSampler);
 
 	void FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
-	void FreeDescriptors(FRHIDescriptorAllocation Allocation, VkDescriptorType DescriptorType);
+	void FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorType DescriptorType);
 
 	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkSampler VulkanSampler);
 	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkImageView VulkanImage, bool bIsDepthStencil, bool bImmediateUpdate = true);
@@ -86,8 +86,6 @@ private:
 	ERHIBindlessConfiguration Configuration{};
 	ERHIPipeline              ConfiguredPipelines = ERHIPipeline::None;
 
-	VkDescriptorSetLayout EmptyDescriptorSetLayout = VK_NULL_HANDLE;
-
 	struct BindlessSetState
 	{
 		~BindlessSetState()
@@ -95,6 +93,13 @@ private:
 			if (CPUDescriptorMemory)
 			{
 				FMemory::Free(CPUDescriptorMemory);
+				CPUDescriptorMemory = nullptr;
+			}
+
+			if (Allocator)
+			{
+				delete Allocator;
+				Allocator = nullptr;
 			}
 		}
 
@@ -123,7 +128,7 @@ private:
 	TStaticArray<VkDescriptorSetLayout, VulkanBindless::MaxNumSets> BindlessDescriptorSetLayouts;
 	static const VkPushConstantRange PushConstantRanges[(uint8)EPushConstantRangeType::Count];
 
-	BindlessSetState& GetBindlessState(ERHIDescriptorType DescriptorType);
+	BindlessSetState& GetBindlessState(ERHIDescriptorType RHIDescriptorType);
 	BindlessSetState& GetBindlessState(VkDescriptorType DescriptorType);
 
 	void UpdateDescriptorInternal(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkDescriptorDataEXT DescriptorData, bool bImmediateUpdate);
