@@ -52,6 +52,7 @@ namespace UE::MovieScene
 		{
 			FComponentTypeID RequiresBlending;
 			FComponentTypeID Transition;
+			FComponentTypeID SkipPoseWeight;
 		} Tags;
 
 

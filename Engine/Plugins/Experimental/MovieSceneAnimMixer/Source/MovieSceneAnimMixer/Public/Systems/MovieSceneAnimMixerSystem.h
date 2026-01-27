@@ -37,6 +37,7 @@ struct FMovieSceneAnimMixerEntry
 	int32 Priority = 0;
 	bool bAdditive = false;
 	bool bRequiresBlend = true;
+	bool bSkipPoseWeight = false;
 	TObjectPtr<UMirrorDataTable> MirrorTable;
 	UE::MovieScene::FMovieSceneEntityID EntityID;
 	UE::MovieScene::FInstanceHandle InstanceHandle;

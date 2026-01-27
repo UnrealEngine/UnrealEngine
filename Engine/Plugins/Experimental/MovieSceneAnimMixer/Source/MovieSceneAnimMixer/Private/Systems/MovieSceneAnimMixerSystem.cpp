@@ -66,7 +66,10 @@ namespace UE::MovieScene
 			if (MixerEntry)
 			{
 				MixerEntry->EvalTask = Task;
-				MixerEntry->PoseWeight = WeightAndEasings ? *WeightAndEasings : 1.0;
+
+				// If bSkipPoseWeight is set, use 1.0 for weight
+				MixerEntry->PoseWeight = (MixerEntry->bSkipPoseWeight || !WeightAndEasings) ? 1.0 : *WeightAndEasings;
+
 				if (RootMotionSettings)
 				{
 					MixerEntry->RootMotionSettings = *RootMotionSettings;
@@ -215,6 +218,10 @@ namespace UE::MovieScene
 				{
 					TSharedPtr<FMovieSceneAnimMixerEntry> NextMixerEntry = Mixer->WeakEntries[NextIndex].Pin();
 					if (!ensure(NextMixerEntry))
+					{
+						continue;
+					}
+					if (!NextMixerEntry->EvalTask.IsValid())
 					{
 						continue;
 					}
@@ -859,6 +866,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				const FComponentMask& Type = Linker->EntityManager.GetEntityType(EntityID);
 				Entry->bAdditive = Type.Contains(BuiltInComponents->Tags.AdditiveAnimation);
 				Entry->bRequiresBlend = Type.Contains(AnimMixerComponents->Tags.RequiresBlending);
+				Entry->bSkipPoseWeight = Type.Contains(AnimMixerComponents->Tags.SkipPoseWeight);
 				Entry->MirrorTable = OptMirrorDataTable ? *OptMirrorDataTable : nullptr;
 				Entry->bIsTransition = Type.Contains(AnimMixerComponents->Tags.Transition);
 
