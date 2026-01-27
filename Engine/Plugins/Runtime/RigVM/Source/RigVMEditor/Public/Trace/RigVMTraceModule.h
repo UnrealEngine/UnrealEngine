@@ -11,6 +11,8 @@
 #include "SEventTimelineView.h"
 #include "RigVMTrace.h"
 
+class URigVMHost;
+
 #if RIGVM_TRACE_ENABLED
 
 #define UE_API RIGVMEDITOR_API

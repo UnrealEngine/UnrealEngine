@@ -231,7 +231,9 @@ protected:
 
 #if RIGVM_TRACE_ENABLED
 	UE_API virtual void TraceConstantData(FRigVMTraceArchiveWriter& InArchive) const;
+public:
 	UE_API virtual bool MatchesTracedConstantData(FRigVMTraceArchiveReader& InArchive) const;
+protected:
 	UE_API virtual void LoadTracedConstantData(FRigVMTraceArchiveReader& InArchive);
 	UE_API virtual void TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const;
 	UE_API virtual void LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive);
@@ -644,7 +646,6 @@ protected:
 	friend class URigVMBlueprintGeneratedClass;
 	friend class FRigVMCompileSettingsDetails;
 	friend class FRigVMTrace;
-	friend class FRewindDebuggerForRigVM;
 	friend class URigVM;
 	friend class URigVMRuntimeAsset;
 	friend class URigVMEditorAsset;
