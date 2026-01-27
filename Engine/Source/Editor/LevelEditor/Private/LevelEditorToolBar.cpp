@@ -75,8 +75,8 @@ int32 CVarLevelEditorToolbarSettingsValue = 0;
 static FAutoConsoleVariableRef CVarToolMenusViewportToolbars(
 	TEXT("LevelEditorToolbarSettings"),
 	UE::Editor::Private::CVarLevelEditorToolbarSettingsValue,
-	TEXT("Control whether the level editor Settings menu is visible in the toolbar. Set to 1 (default) to show it and "
-		 "0 to hide it."),
+	TEXT("Control whether the level editor Settings menu is visible in the toolbar. Set to 1 to show it and "
+		 "0 (default) to hide it."),
 	ECVF_Default
 );
 
