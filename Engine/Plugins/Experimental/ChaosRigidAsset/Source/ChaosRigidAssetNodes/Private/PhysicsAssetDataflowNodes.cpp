@@ -828,6 +828,9 @@ void FDataflowPhysicsAssetMakeState::Evaluate(UE::Dataflow::FContext& Context, c
 			}
 		}
 
+		// Make sure we have initialised the mesh in order to get vertex data
+		InTarget->CalculateInvRefMatrices();
+
 		SetValue(Context, FPhysicsAssetDataflowState{ InTarget->GetSkeleton(), InTarget }, &State);
 	}
 }
