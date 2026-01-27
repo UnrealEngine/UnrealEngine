@@ -62,6 +62,7 @@ public:
 	UHLODLayer* GetLinkedLayer() const { return LinkedLayer; }
 	ENGINE_API bool DoesRequireWarmup() const;
 	ENGINE_API void ComputeHLODHash(FHLODHashBuilder& InHLODHashBuilder) const;
+	ENGINE_API bool MustBeLoadedOnServer() const;
 
 	UE_DEPRECATED(5.7, "Deprecated. These streaming grid properties are now specified in the partition's settings.")
 	ENGINE_API FName GetRuntimeGrid(uint32 InHLODLevel) const;

@@ -295,3 +295,9 @@ void UWorldPartitionHLODModifierMeshDestruction::EndHLODBuild(TArray<UActorCompo
 
 	DestructionMeshMergeExtension.Reset();
 }
+
+bool UWorldPartitionHLODModifierMeshDestruction::MustBeLoadedOnServer() const
+{
+	// As HLOD destruction needs to be replicated, HLOD actors which supports destruction must be loaded on the server.
+	return true;
+}
