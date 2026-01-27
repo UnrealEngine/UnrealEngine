@@ -8,7 +8,7 @@
 #include "HAL/ExceptionHandling.h"
 #include "Mac/MacPlatformCrashContext.h"
 #include "Mac/MacPlatformMiscEx.h"
-#include "Apple/LaunchCppToSwift.h"
+#include "Apple/LaunchCPPToSwift.h"
 
 #if WITH_ENGINE
 	#include "Engine/Engine.h"

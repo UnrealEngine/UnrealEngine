@@ -11,7 +11,7 @@
 #include "Apple/PreAppleSystemHeaders.h"
 #include <AVFoundation/AVFoundation.h>
 #if PLATFORM_MAC
-	#include <Appkit/Appkit.h>
+	#include <AppKit/AppKit.h>
 #endif
 #include "Apple/PostAppleSystemHeaders.h"
 
