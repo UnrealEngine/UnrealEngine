@@ -1520,7 +1520,7 @@ public:
     Integer _ElemIdx;
 
     // Expression used to determine index - currently must be an integer literal CExprNumber.
-    // `_ElemIdx` is resolved form. This is stored just to track source information in VST nodes.
+    // `_ElemIdx` is resolved form.
     TSPtr<CExpressionBase> _ElemIdxExpr;
 
     CExprTupleElement(CExprInvocation& Invocation) : _TupleExpr(Invocation.TakeCallee()), _ElemIdx(-1) { Invocation.GetMappedVstNode()->AddMapping(this); }
@@ -1531,6 +1531,7 @@ public:
     virtual void VisitImmediates(SAstVisitor& Visitor) const override         { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("ElemIdx", _ElemIdx); }
     virtual EAstNodeType   GetNodeType() const override                       { return EAstNodeType::Invoke_TupleElement; }
     virtual CUTF8String    GetErrorDesc() const override                      { return "tuple element access"; }
+    virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { const CExpressionBase* AsyncExpr = _TupleExpr->FindFirstAsyncSubExpr(Program); return AsyncExpr ? AsyncExpr : _ElemIdxExpr->FindFirstAsyncSubExpr(Program); }
 };
 
 
@@ -2003,6 +2004,7 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_NewPointer; }
     virtual CUTF8String GetErrorDesc() const override { return "pointer new"; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Value", _Value); }
+    virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return _Value->FindFirstAsyncSubExpr(Program); }
     //~ End CExpressionBase interface
 };
 
