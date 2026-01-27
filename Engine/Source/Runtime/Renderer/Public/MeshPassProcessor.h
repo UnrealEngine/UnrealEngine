@@ -1553,6 +1553,11 @@ struct FPersistentPrimitiveIndex
 	{
 		return Index == B.Index;
 	}
+
+	friend uint32 GetTypeHash(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
+	{
+		return GetTypeHash(PersistentPrimitiveIndex.Index);
+	}
 };
 
 /**
