@@ -332,20 +332,24 @@ UEdGraph* UBlueprintEditorLibrary::FindGraph(UBlueprint* Blueprint, FName GraphN
 	return nullptr;
 }
 
-TArray<FName> UBlueprintEditorLibrary::ListGraphs(UBlueprint* Blueprint)
+TArray<UEdGraph*> UBlueprintEditorLibrary::ListGraphs(UBlueprint* Blueprint)
 {
-	TArray<FName> GraphNames;
+	TArray<UEdGraph*> Graphs;
 	if (Blueprint)
 	{
 		TArray<UEdGraph*> AllGraphs;
 		Blueprint->GetAllGraphs(AllGraphs);
 
-		for (UEdGraph* CurrentGraph : AllGraphs)
+		for (UEdGraph* Graph : AllGraphs)
 		{
-			GraphNames.Add(CurrentGraph->GetFName());
+			if (!IsValid(Graph) || Graph->HasAnyFlags(RF_Transient))
+			{
+				continue;
+			}
+			Graphs.Add(Graph);
 		}
 	}
-	return GraphNames;
+	return Graphs;
 }
 
 UK2Node_PromotableOperator* CreateOpNode(const FName OpName, UEdGraph* Graph, const int32 AdditionalPins)

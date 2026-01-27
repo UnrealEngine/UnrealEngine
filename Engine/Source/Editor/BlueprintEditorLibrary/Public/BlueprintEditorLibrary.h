@@ -130,14 +130,14 @@ public:
 	static UE_API UEdGraph* FindGraph(UBlueprint* Blueprint, FName GraphName);
 
 	/**
-	* Lists the names of the graphs that a Blueprint contains.
+	* Lists all of the graphs that a Blueprint contains.
 	*
 	* @param Blueprint			Blueprint to enumerate	
 	*
-	* @return TArray<FName>		A list of the names of the graphs in the blueprint.
+	* @return TArray<FName>		A list of the graphs in the blueprint.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
-	static UE_API TArray<FName> ListGraphs(UBlueprint* Blueprint);
+	static UE_API TArray<UEdGraph*> ListGraphs(UBlueprint* Blueprint);
 
 	/**
 	* Replace any old operator nodes (float + float, vector + float, int + vector, etc)
