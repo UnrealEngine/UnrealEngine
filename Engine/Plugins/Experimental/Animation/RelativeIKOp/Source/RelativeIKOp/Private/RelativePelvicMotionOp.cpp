@@ -90,7 +90,7 @@ bool FIKRetargetPelvicMotionOp::Initialize(
 	if (SourcePelvicBone == NAME_None || ApplyBodyMap(SourcePelvicBone) != Settings.TargetPelvicBone)
 	{
 		InLog.LogWarning( FText::Format(
-		LOCTEXT("InvalidPelvicBone", "{0}: Valid source/target mapping for pelvic bone must be specified. "), FText::FromName(GetName())));
+		LOCTEXT("InvalidPelvicMapping", "{0}: Valid source/target mapping for pelvic bone must be specified. "), FText::FromName(GetName())));
 		return false;
 	}
 	
