@@ -474,7 +474,7 @@ void UUAFComponent::SetAsset(TInstancedStruct<FUAFSystemFactoryAsset>&& InAssetD
 {
 	if (ensure(!IsRegistered()))
 	{
-		SetAssetInternal(InAssetData);
+		SetAssetInternal(MoveTemp(InAssetData));
 	}
 }
 
