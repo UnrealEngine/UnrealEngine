@@ -306,10 +306,11 @@ bool UFXSystemComponent::RequiresLWCTileRecache(const FVector3f CurrentTile, con
 void UFXSystemComponent::PrecacheAssetPSOs(UFXSystemAsset* FXSystemAsset)
 {
 #if UE_WITH_PSO_PRECACHING
-	if (!FApp::CanEverRender() || (!IsComponentPSOPrecachingEnabled()) || FXSystemAsset == nullptr)
+	if (!FApp::CanEverRender() || (!IsComponentPSOPrecachingEnabled()) || FXSystemAsset == nullptr || bPSOPrecacheCalled)
 	{
 		return;
 	}
+	bPSOPrecacheCalled = true;
 
 	FGraphEventRef GraphEvent = FXSystemAsset->GetPrecachePSOsEvent();
 

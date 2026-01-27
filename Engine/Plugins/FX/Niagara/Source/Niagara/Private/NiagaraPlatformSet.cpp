@@ -10,6 +10,7 @@
 #include "NiagaraSystemImpl.h"
 #include "NiagaraSettings.h"
 #include "UObject/UObjectIterator.h"
+#include "NiagaraScalabilitySettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraPlatformSet)
 
@@ -1010,6 +1011,14 @@ void FNiagaraPlatformSet::RefreshScalability()
 
 		//We've done a full scalability so clear these out as we wont need to do a targeted refresh.
 		ChangedCVars.Reset();
+
+		//Always refresh our scalability settings. Can we be more targeted here?
+		for (TObjectIterator<UNiagaraSettingsProfileSet> It; It; ++It)
+		{
+			UNiagaraSettingsProfileSet* Settings = *It;
+			check(Settings);
+			Settings->OnScalabilityUpdate();
+		}
 	}
 
 	bool bNeedsRefresh = ChangedCVars.Num() > 0;//Other reasons to refresh deferred like this?
@@ -1017,6 +1026,14 @@ void FNiagaraPlatformSet::RefreshScalability()
 	if (bNeedsRefresh)
 	{
 		InvalidateCachedData();
+
+		//Always refresh our scalability settings. Can we be more targeted here?
+		for (TObjectIterator<UNiagaraSettingsProfileSet> It; It; ++It)
+		{
+			UNiagaraSettingsProfileSet* Settings = *It;
+			check(Settings);
+			Settings->OnScalabilityUpdate();
+		}
 
 		//Find any systems relying on a changed CVar and refresh it's scalability settings.
 		for (TObjectIterator<UNiagaraSystem> It; It; ++It)

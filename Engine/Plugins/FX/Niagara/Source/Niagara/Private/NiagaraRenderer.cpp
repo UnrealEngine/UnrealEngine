@@ -464,6 +464,10 @@ bool FNiagaraRenderer::IsRendererEnabled(const UNiagaraRendererProperties* InPro
 			}
 		}
 	}
+	if (Emitter->IsWaitingForPSOCaching())
+	{
+		return false;
+	}
 	return true;
 }
 

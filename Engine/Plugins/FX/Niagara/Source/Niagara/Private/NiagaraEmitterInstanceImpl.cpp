@@ -252,7 +252,7 @@ void FNiagaraEmitterInstanceImpl::Init(int32 InEmitterIndex)
 		ExecutionState = ENiagaraExecutionState::Disabled;
 		return;
 	}
-
+	
 	const TArray<TSharedRef<const FNiagaraEmitterCompiledData>>& EmitterCompiledDatas = ParentSystemInstance->GetSystem()->GetEmitterCompiledData();
 	if (EmitterCompiledDatas.IsValidIndex(EmitterIndex) == false)
 	{
@@ -440,7 +440,9 @@ void FNiagaraEmitterInstanceImpl::Init(int32 InEmitterIndex)
 				GPUExecContext->CombinedParamStore.Bind(&RendererBindings);
 			}
 		}
-	}	
+	}
+
+	UpdatePSOStatus();
 
 	MaxInstanceCount = EmitterData->GetMaxInstanceCount();
 	ParticleDataSet->SetMaxInstanceCount(MaxInstanceCount);
@@ -614,6 +616,34 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 			return;
 		}
 	}
+}
+
+void FNiagaraEmitterInstanceImpl::UpdatePSOStatus()
+{
+	bWaitingForPSO = false;
+#if UE_WITH_PSO_PRECACHING
+	UNiagaraSystem* ParentSystem = ParentSystemInstance->GetSystem();
+	const FNiagaraEmitterHandle& EmitterHandle = GetEmitterHandle();
+	if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+	{
+		FMaterialInterfacePSOPrecacheParamsList PSOPrecacheList;
+		EmitterHandle.ForEachEnabledRendererWithIndex([&PSOPrecacheList, this](const UNiagaraRendererProperties* Properties, int32)
+		{
+			Properties->CollectPSOPrecacheData(this, PSOPrecacheList);
+		});
+		for (FMaterialInterfacePSOPrecacheParams& PSOPrecacheParams : PSOPrecacheList)
+		{
+			if (ParentSystem->IsLoadingPSOCache(PSOPrecacheParams.MaterialInterface))
+			{
+				if (EmitterData->Importance != ENiagaraEmitterImportance::Normal || ParentSystem->GetReadinessSettings().PSOPrecacheSettings.DelayMode != ENiagaraSystemPSOPrecachingDelayMode::None)
+				{
+					bWaitingForPSO = true;
+					break;
+				}
+			}
+		}
+	}
+#endif
 }
 
 void FNiagaraEmitterInstanceImpl::DirtyDataInterfaces()
@@ -966,6 +996,11 @@ void FNiagaraEmitterInstanceImpl::PostTick()
 					}
 				}
 			}
+		}
+		
+		if (bWaitingForPSO)
+		{
+			UpdatePSOStatus();
 		}
 
 #if STATS

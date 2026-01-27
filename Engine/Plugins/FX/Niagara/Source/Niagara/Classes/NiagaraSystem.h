@@ -837,6 +837,9 @@ public:
 	NIAGARA_API const FNiagaraSystemScalabilityOverride& GetCurrentOverrideSettings() const;
 	inline bool NeedsSortedSignificanceCull()const{ return bNeedsSortedSignificanceCull; }
 
+	const FNiagaraReadinessSettings& GetReadinessSettings() const;
+	ENiagaraEmitterImportance GetHighestEmitterImportance() const { return MaxEmitterImportance; }
+
 	inline void GetMaxInstanceCounts(int32& OutSystemInstanceMax, int32& OutFXTypeInstanceMax, bool bBudgetAdjusted)const;
 	
 	FNiagaraPlatformSet& GetScalabilityPlatformSet() { return Platforms; }
@@ -943,7 +946,7 @@ private:
 	NIAGARA_API void UpdateHasGPUEmitters();
 
 	void PostLoadScriptRuntimeData();
-
+	
 protected:
 	/** An effect types defines settings shared between systems, for example scalability and validation rules.
 	 * Things like environment fx usually have a different effect type than gameplay relevant fx such as weapon impacts.
@@ -1110,6 +1113,9 @@ protected:
 	TObjectPtr<UNiagaraBakerSettings> BakerGeneratedSettings;
 #endif
 
+	UPROPERTY()
+	ENiagaraEmitterImportance MaxEmitterImportance = ENiagaraEmitterImportance::Low;
+	
 	/** Array of emitter indices sorted by execution priority. The emitters will be ticked in this order. Please note that some indices may have the top bit set (kStartNewOverlapGroupBit)
 	* to indicate synchronization points in parallel execution, so mask it out before using the values as indices in the emitters array.
 	*/
@@ -1172,7 +1178,7 @@ protected:
 
 	UPROPERTY()
 	uint32 bSystemStateFastPathEnabled : 1 = true;
-
+	
 #if WITH_EDITORONLY_DATA
 	/* In some cases we can not run validation as the data has been stripped.  This is a temporary workaround to skip validation in those cases. */
 	uint32 bAllowValidation : 1 = true;
@@ -1202,7 +1208,7 @@ protected:
 
 	UPROPERTY()
 	FInstancedStruct SystemStateDataStruct;
-
+	
 	FRenderCommandFence WaitRenderCommandsFence;
 };
 

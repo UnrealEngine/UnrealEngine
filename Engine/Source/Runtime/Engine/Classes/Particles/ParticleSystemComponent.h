@@ -477,6 +477,10 @@ public:
 
 protected:
 	ENGINE_API void PrecacheAssetPSOs(UFXSystemAsset* FXSystemAsset);
+
+private:
+	/** Helper flag to check if PSOs have been precached already */
+	uint8 bPSOPrecacheCalled : 1 = 0;
 };
 
 

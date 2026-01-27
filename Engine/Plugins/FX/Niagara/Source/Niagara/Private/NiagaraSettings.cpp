@@ -74,3 +74,14 @@ void UNiagaraSettings::PostInitProperties()
 	}
 #endif
 }
+
+const FNiagaraReadinessSettingsProfile* UNiagaraSettings::FindReadinessSettingsProfile(FGameplayTag Profile) const
+{
+	if (UNiagaraSystemReadinessSettings* ReadinessSettingsPtr = Cast<UNiagaraSystemReadinessSettings>(ReadinessSettings.TryLoad()))
+	{
+		FGameplayTag ProfileToUse = Profile.IsValid() ? Profile : DefaultReadinessProfile;
+		return ReadinessSettingsPtr->Find(ProfileToUse);
+	}
+
+	return nullptr;
+}

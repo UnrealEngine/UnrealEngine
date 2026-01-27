@@ -9,6 +9,9 @@
 #include "NiagaraValidationRule.h"
 #include "NiagaraValidationRuleSet.h"
 #include "Particles/ParticlePerfStats.h"
+
+#include "NiagaraScalabilitySettings.h"
+
 #include "NiagaraEffectType.generated.h"
 
 #define DEBUG_SCALABILITY_STATE (!UE_BUILD_SHIPPING)
@@ -443,6 +446,14 @@ class UNiagaraEffectType : public UObject
 	
 	UPROPERTY(EditAnywhere, Category = "Scalability")
 	FNiagaraEmitterScalabilitySettingsArray EmitterScalabilitySettings;
+	
+	/** Readiness Settings used by systems using this Effect Type. If unset, the defaults in the project settings will be used. */
+	UPROPERTY(EditAnywhere, Category = "Scalability")
+	TObjectPtr<UNiagaraSystemReadinessSettings> ReadinessSettings;
+
+	/** How urgent it is that System's using this Effect Type are ready in time for activation and rendering. Settings controlling readiness and possible delays in rendering can be found in ReadinessSettings. */
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (DisplayInScalabilityValuesBar, Categories = "Niagara.ScalabilityProfile"))
+	FGameplayTag ReadinessProfile = TAG_Niagara_ScalabilityProfile_Medium;
 
 #if WITH_EDITORONLY_DATA
 	/** A set of rules to apply when checking content. To create your own rules, write a custom class that extends UNiagaraValidationRule. */
@@ -482,6 +493,7 @@ class UNiagaraEffectType : public UObject
 	template<typename TAction>
 	void ForEachPlatformSet(TAction Func);
 
+	const FNiagaraReadinessSettingsProfile* FindReadinessSettingsProfile(FGameplayTag Profile)const;
 private:
 
 	/** Controls generation of performance baseline data for this effect type. */

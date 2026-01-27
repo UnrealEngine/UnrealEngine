@@ -82,6 +82,8 @@ public:
 	void SetFixedBounds(const FBox& InLocalBounds);
 	[[nodiscard]] FBox GetFixedBounds() const;
 	
+	[[nodiscard]] bool IsWaitingForPSOCaching() const { return bWaitingForPSO; }
+	
 #if WITH_EDITORONLY_DATA
 	uint32 GetTickTimeCycles() const { return TickTimeCycles; }
 	NIAGARA_API bool IsDisabledFromIsolation() const;
@@ -229,6 +231,7 @@ protected:
 	ENiagaraExecutionState				ExecutionState = ENiagaraExecutionState::Active;
 
 	bool								bCachedBoundsDynamic = false;
+	bool								bWaitingForPSO = false;
 	FBox								CachedBounds = FBox(ForceInit);
 	FBox								CachedSystemFixedBounds = FBox(ForceInit);
 

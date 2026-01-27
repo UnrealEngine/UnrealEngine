@@ -1583,7 +1583,8 @@ void UNiagaraSystem::PostLoad()
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime >= 3)
+	const FNiagaraReadinessSettings& CurrentReadinessSettings = GetReadinessSettings();
+	if (CurrentReadinessSettings.PSOPrecacheSettings.bCacheOnLoad)
 	{
 		PrecachePSOs();
 	}
@@ -1806,9 +1807,13 @@ bool UNiagaraSystem::IsReadyToRunInternal() const
 
 bool UNiagaraSystem::IsReadyToRun() const
 {
-	if (PSOPrecacheCompletionEvent.IsValid() && !PSOPrecacheCompletionEvent->IsComplete())
+	const FNiagaraReadinessSettings& CurrentReadinessSettings = GetReadinessSettings();
+	if (CurrentReadinessSettings.PSOPrecacheSettings.DelayMode == ENiagaraSystemPSOPrecachingDelayMode::DelayActivation)
 	{
-		return false;
+		if (PSOPrecacheCompletionEvent.IsValid() && !PSOPrecacheCompletionEvent->IsComplete())
+		{
+			return false;
+		}
 	}
 	return FPlatformProperties::RequiresCookedData() ? bIsReadyToRunCached : IsReadyToRunInternal();
 }
@@ -4153,6 +4158,26 @@ const FNiagaraSystemScalabilityOverride& UNiagaraSystem::GetCurrentOverrideSetti
 	return Dummy;
 }
 
+const FNiagaraReadinessSettings& UNiagaraSystem::GetReadinessSettings()const
+{
+	const FNiagaraReadinessSettingsProfile* SettingsProfile = nullptr;
+	if (UNiagaraEffectType* FXType = GetEffectType())
+	{
+		SettingsProfile = FXType->FindReadinessSettingsProfile(FGameplayTag());
+	}
+	else
+	{
+		SettingsProfile = GetDefault<UNiagaraSettings>()->FindReadinessSettingsProfile(FGameplayTag());
+	}
+
+	if (SettingsProfile)
+	{
+		return SettingsProfile->Get();
+	}
+	static FNiagaraReadinessSettings Fallback;
+	return Fallback;
+}
+
 #if WITH_EDITOR
 void UNiagaraSystem::SetEffectType(UNiagaraEffectType* InEffectType)
 {
@@ -4295,6 +4320,19 @@ void UNiagaraSystem::ResolveScalabilitySettings()
 			}
 		};
 		ForEachScript(ScriptUsesSigIndex);
+	}
+	
+	//resolve emitter importance
+	MaxEmitterImportance = ENiagaraEmitterImportance::Low;
+	for (const FNiagaraEmitterHandle& EmitterHandle : GetEmitterHandles())
+	{
+		if (EmitterHandle.GetIsEnabled())
+		{
+			if (FVersionedNiagaraEmitterData* Data = EmitterHandle.GetEmitterData())
+			{
+				MaxEmitterImportance = MaxEmitterImportance < Data->Importance ? MaxEmitterImportance : Data->Importance;
+			}
+		}
 	}
 
 	FNiagaraWorldManager::RequestInvalidateCachedSystemScalabilityDataForAllWorlds();

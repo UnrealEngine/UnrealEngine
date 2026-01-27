@@ -36,6 +36,13 @@ void UFXSystemAsset::LaunchPSOPrecaching(const FMaterialInterfacePSOPrecachePara
 	if (IsComponentPSOPrecachingEnabled())
 	{
 		PrecacheMaterialPSOs(PSOPrecacheParamsList, MaterialPSOPrecacheRequestIDs, PrecachePSOsEvents);
+		for (const FMaterialInterfacePSOPrecacheParams& MaterialPSOPrecacheParams : PSOPrecacheParamsList)
+		{
+			if (MaterialPSOPrecacheParams.MaterialInterface)
+			{
+				MaterialPSORequests.Add(MaterialPSOPrecacheParams.MaterialInterface, PrecachePSOsEvents.Last());
+			}
+		}
 	} 
 
 	// Create task to signal that the PSO precache events are done by adding them as prerequisite to the task.
@@ -57,6 +64,7 @@ void UFXSystemAsset::LaunchPSOPrecaching(const FMaterialInterfacePSOPrecachePara
 				if (UFXSystemAsset* Asset = WeakOwnerAsset.Get())
 				{
 					Asset->PrecachePSOsEvent = nullptr;
+					Asset->MaterialPSORequests.Empty();
 				}
 			}
 
@@ -70,6 +78,15 @@ void UFXSystemAsset::LaunchPSOPrecaching(const FMaterialInterfacePSOPrecachePara
 	}
 
 	PSOPrecachingLaunched = true;
+}
+
+bool UFXSystemAsset::IsLoadingPSOCache(UMaterialInterface* Material) const
+{
+	if (!PSOPrecachingLaunched || MaterialPSORequests.IsEmpty() || !MaterialPSORequests.Contains(Material))
+	{
+		return false;
+	}
+	return MaterialPSORequests[Material]->IsCompleted() == false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

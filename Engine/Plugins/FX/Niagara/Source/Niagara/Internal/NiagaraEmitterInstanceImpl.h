@@ -114,6 +114,7 @@ public:
 
 private:
 	void CheckForErrors();
+	void UpdatePSOStatus();
 
 	void BuildConstantBufferTable(
 		const FNiagaraScriptExecutionContext& ExecContext,

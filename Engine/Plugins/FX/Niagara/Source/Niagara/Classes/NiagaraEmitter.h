@@ -334,6 +334,13 @@ struct FVersionedNiagaraEmitterData
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter", meta = (SegmentedDisplay))
 	ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim;
+	
+	// Determines how important this emitter is for the runtime and rendering of the system.
+	// An emitter with low priority does not block system execution or other emitters from rendering if its own materials are not yet done compiling.
+	// A critical emitter can block both activation and rendering of the system until it's ready.
+	// See also: readiness settings in the effect type.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter")
+	ENiagaraEmitterImportance Importance = ENiagaraEmitterImportance::Normal;
 
 	/**
 	How should we calculate bounds for the emitter.

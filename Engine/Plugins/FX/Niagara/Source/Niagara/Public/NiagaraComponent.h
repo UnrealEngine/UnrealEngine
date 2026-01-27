@@ -13,6 +13,9 @@
 #include "Particles/ParticlePerfStats.h"
 #include "Particles/ParticleSystemComponent.h"
 
+
+#include "NiagaraSettings.h"
+
 #include "NiagaraComponent.generated.h"
 
 class FMeshElementCollector;
@@ -309,6 +312,15 @@ public:
 private:
 	NIAGARA_API bool RequiresSoloMode() const;
 	NIAGARA_API void UpdateInstanceSoloMode();
+
+
+	const FNiagaraReadinessSettings& GetReadinessSettings() const;
+	ENiagaraEmitterImportance GetHighestEmitterImportance() const;
+	
+	// returns true if the pso job is still running
+	bool CheckEmitterPSOStillRunning() const;
+	bool CheckPSOCacheIsReadyToRun();
+
 public:
 
 	UFUNCTION(BlueprintCallable, Category = Niagara)

@@ -1239,7 +1239,8 @@ bool UNiagaraComponent::InitializeSystem()
 			}
 		}
 
-		if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime > 1)
+		const FNiagaraReadinessSettings& ReadinessSettings = GetReadinessSettings();
+		if (ReadinessSettings.PSOPrecacheSettings.PrecachingTime == ENiagaraPSOPrecachingTime::OnInitialize)
 		{
 			PrecachePSOs();
 		}
@@ -1349,7 +1350,10 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 	}
 #endif
 	
-	if (!Asset->IsReadyToRun() || !IsWorldReadyToRun())
+	bool bIsReady = Asset->IsReadyToRun() && IsWorldReadyToRun();
+	bIsReady &= CheckPSOCacheIsReadyToRun();
+
+	if (!bIsReady)
 	{
 		bAwaitingActivationDueToNotReady = true;
 		bActivateShouldResetWhenReady = bReset;
@@ -1537,6 +1541,7 @@ void UNiagaraComponent::Deactivate()
 void UNiagaraComponent::DeactivateInternal(bool bIsScalabilityCull /* = false */)
 {
 	bool bWasCulledByScalabiltiy = bIsCulledByScalability;
+	bAwaitingActivationDueToNotReady = false;
 
 	if (bIsScalabilityCull)
 	{
@@ -1757,7 +1762,8 @@ void UNiagaraComponent::PostSystemTick_GameThread()
 
 	if (bRecachePSOs)
 	{
-		if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime > 1)
+		const FNiagaraReadinessSettings& ReadinessSettings = GetReadinessSettings();
+		if (ReadinessSettings.PSOPrecacheSettings.PrecachingTime != ENiagaraPSOPrecachingTime::None && UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime > 1)
 		{
 			PrecachePSOs();
 		}
@@ -2443,23 +2449,29 @@ FPrimitiveSceneProxy* UNiagaraComponent::CreateSceneProxy()
 	if (Asset != nullptr)
 	{
 		// If we are relying on proxy creation PSOs only then call precache PSOs here because asset doesn't have collected PSO precache data
-		if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime == 1)
+		const FNiagaraReadinessSettings& ReadinessSettings = GetReadinessSettings();
+		if (ReadinessSettings.PSOPrecacheSettings.PrecachingTime == ENiagaraPSOPrecachingTime::OnRenderStateCreation)
 		{
 			PrecachePSOs();
 		}
 
-		// If PSOs not precached yet then rely on PSOs reuqested by the shared asset itself - this will make sure
+		// If PSOs not precached yet then rely on PSOs requested by the shared asset itself - this will make sure
 		// those pending requests are boosted if still pending
 		if (!PSOPrecacheComponentData.IsPSOPrecacheCalled())
 		{
 			PrecacheAssetPSOs(Asset);
 		} 		
 
-		EPSOPrecachePriority PSOPrecachePriority = NiagaraComponentPrivate::GBoostPSOPrecacheHighest ? EPSOPrecachePriority::Highest : EPSOPrecachePriority::High;
-		if (CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+		//Settings can opt to not delay rendering and just render the default material. In most cases we'll delay here until the PSO is ready.
+		bool bCanDelayRender = ReadinessSettings.PSOPrecacheSettings.DelayMode == ENiagaraSystemPSOPrecachingDelayMode::DelayRendering;
+		EPSOPrecachePriority PSOPrecachePriority = ReadinessSettings.PSOPrecacheSettings.GetPriorityBoost();
+		if (bCanDelayRender)
 		{
-			UE_LOG(LogNiagara, Verbose, TEXT("Skipping CreateSceneProxy for UNiagaraComponent %s (UNiagaraSystem PSOs are still compiling)"), *GetFullName());
-			return nullptr;
+			if (CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+			{
+				UE_LOG(LogNiagara, Verbose, TEXT("Skipping CreateSceneProxy for UNiagaraComponent %s (UNiagaraSystem PSOs are still compiling)"), *GetFullName());
+				return nullptr;
+			}
 		}
 	}
 #endif // UE_WITH_PSO_PRECACHING
@@ -4647,6 +4659,98 @@ void UNiagaraComponent::UpdateInstanceSoloMode()
 	{
 		SetComponentTickEnabled(bRequireSoloMode);
 	}
+}
+
+const FNiagaraReadinessSettings& UNiagaraComponent::GetReadinessSettings() const
+{
+	if (UNiagaraSystem* Sys = GetAsset())
+	{
+		return Sys->GetReadinessSettings();
+	}
+
+	static FNiagaraReadinessSettings Dummy;
+	return Dummy;
+}
+
+ENiagaraEmitterImportance UNiagaraComponent::GetHighestEmitterImportance() const
+{
+	if (UNiagaraSystem* Sys = GetAsset())
+	{
+		return Sys->GetHighestEmitterImportance();
+	}
+	return ENiagaraEmitterImportance::Low;
+}
+
+bool UNiagaraComponent::CheckEmitterPSOStillRunning() const
+{
+	if (UNiagaraSystem* Sys = GetAsset())
+	{
+		FMaterialInterfacePSOPrecacheParamsList PSOPrecacheList;
+		for (const FNiagaraEmitterHandle& EmitterHandle : Sys->GetEmitterHandles())
+		{
+			if (EmitterHandle.GetIsEnabled())
+			{
+				if (FVersionedNiagaraEmitterData* Data = EmitterHandle.GetEmitterData())
+				{
+					if (Data->Importance == ENiagaraEmitterImportance::Critical)
+					{
+						EmitterHandle.ForEachEnabledRendererWithIndex([&PSOPrecacheList](const UNiagaraRendererProperties* Properties, int32)
+						{
+							Properties->CollectPSOPrecacheData(nullptr, PSOPrecacheList);
+						});
+					}
+				}
+			}
+		}
+		for (FMaterialInterfacePSOPrecacheParams& PSOPrecacheParams : PSOPrecacheList)
+		{
+			if (Sys->IsLoadingPSOCache(PSOPrecacheParams.MaterialInterface))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool UNiagaraComponent::CheckPSOCacheIsReadyToRun()
+{
+#if UE_WITH_PSO_PRECACHING
+	const FNiagaraReadinessSettings& ReadinessSettings = GetReadinessSettings();
+	ENiagaraEmitterImportance EmitterImportance = GetHighestEmitterImportance();
+	bool bDelayIfPSONotReady = ReadinessSettings.PSOPrecacheSettings.DelayMode == ENiagaraSystemPSOPrecachingDelayMode::DelayActivation;
+	bool bPrecachePSOs = bDelayIfPSONotReady || ReadinessSettings.PSOPrecacheSettings.PrecachingTime == ENiagaraPSOPrecachingTime::OnActivated || EmitterImportance == ENiagaraEmitterImportance::Critical;	
+	if (bPrecachePSOs)
+	{
+		PrecachePSOs();
+	
+		// check if the system as a whole needs to have all pso jobs finished before it can be activated
+		if (bDelayIfPSONotReady)
+		{
+			//If we're going to delay here and boost our PSO pri, ensure we also include the asset's PSO jobs.
+			PrecacheAssetPSOs(Asset);
+
+			EPSOPrecachePriority PSOPrecachePriorityBoost = ReadinessSettings.PSOPrecacheSettings.GetPriorityBoost();
+			if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate && CheckPSOPrecachingAndBoostPriority(PSOPrecachePriorityBoost))
+			{
+				UE_LOG(LogNiagara, Verbose, TEXT("Skipping Niagara Activation for UNiagaraComponent %s (%s) (UNiagaraSystem PSOs are still compiling)"), *GetFullName(), *GetFullNameSafe(Asset));
+				return false;
+			}
+		}
+		// check if we have one or more critical emitters waiting to be activated
+		else if (EmitterImportance == ENiagaraEmitterImportance::Critical)
+		{
+			PrecacheAssetPSOs(Asset);
+			if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate && CheckEmitterPSOStillRunning())
+			{
+				UE_LOG(LogNiagara, Verbose, TEXT("Skipping Niagara Activation for UNiagaraComponent %s (%s) (PSOs are still compiling for critical emitters)"), *GetFullName(), *GetFullNameSafe(Asset));
+				return false;
+			}
+		}
+	}
+#endif
+	
+	return true;
 }
 
 void UNiagaraComponent::SetGpuComputeDebug(bool bEnableDebug)

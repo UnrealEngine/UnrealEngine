@@ -77,6 +77,7 @@ private:
 
 private:
 	TArray<FNiagaraPlatformSetConflictInfo> CachedConflicts;
+	TSharedPtr<IPropertyHandle> PlatformSetArrayProperty;
 	TSharedPtr<IPropertyHandleArray> PlatformSetArray;
 	int32 PlatformSetArrayIndex;
 

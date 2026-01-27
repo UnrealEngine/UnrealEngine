@@ -123,6 +123,19 @@ const FNiagaraEmitterScalabilitySettings& UNiagaraEffectType::GetActiveEmitterSc
 	return Dummy;
 }
 
+const FNiagaraReadinessSettingsProfile* UNiagaraEffectType::FindReadinessSettingsProfile(FGameplayTag Profile)const
+{
+	FGameplayTag ProfileToUse = Profile.IsValid() ? Profile : ReadinessProfile;
+	if (ReadinessSettings)
+	{
+		return ReadinessSettings->Find(ProfileToUse);
+	}
+	else
+	{
+		return GetDefault<UNiagaraSettings>()->FindReadinessSettingsProfile(ProfileToUse);
+	}
+}
+
 #if WITH_PER_FXTYPE_PARTICLE_PERF_STATS
 void UNiagaraEffectType::PopulatePerfStatNames()
 {
