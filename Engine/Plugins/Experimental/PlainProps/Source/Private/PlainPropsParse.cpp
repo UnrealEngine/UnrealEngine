@@ -1076,7 +1076,7 @@ bool FEnumSchemaParser::ParseEnumSchema(FParsedEnumSchema& Out)
 				(void)ScopedReader.GrabToken();
 			}
 		}
-		else if (Token.Token == EToken::BeginRange)
+		else if (Token.Token == EToken::BeginStruct)
 		{
 			checkf(Token.Value() == GLiterals.Constants,
 				TEXT("Invalid range '%s' for enum"), *Print(Token));
@@ -1186,7 +1186,7 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 				(void)ScopedReader.GrabToken();
 			}
 		}
-		else if (Token.Token == EToken::BeginRange)
+		else if (Token.Token == EToken::BeginStruct)
 		{
 			checkf(Token.Value() == GLiterals.Members,
 				TEXT("Invalid range '%s' for struct"), *Print(Token));
@@ -2022,7 +2022,7 @@ void FBatchParser::Tokenize()
 			continue;
 		}
 
-		if (Token->Depth == 1 && Token->Token == EToken::BeginRange)
+		if (Token->Depth == 1 && Token->Token == EToken::BeginStruct)
 		{
 			if (Token->Value() == GLiterals.Structs)
 			{
@@ -2032,7 +2032,11 @@ void FBatchParser::Tokenize()
 			{
 				EnumsIdx = Tokens.Num();
 			}
-			else if (Token->Value() == GLiterals.Objects)
+		}
+
+		else if (Token->Depth == 1 && Token->Token == EToken::BeginRange)
+		{
+			if (Token->Value() == GLiterals.Objects)
 			{
 				ObjectsIdx = Tokens.Num();
 			}
