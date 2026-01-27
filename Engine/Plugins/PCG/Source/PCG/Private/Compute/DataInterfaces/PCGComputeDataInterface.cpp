@@ -68,8 +68,7 @@ void UPCGComputeDataProvider::Initialize(const UComputeDataInterface* InDataInte
 	++GenerationCounter;
 
 	const UPCGComputeDataInterface* DataInterface = CastChecked<UPCGComputeDataInterface>(InDataInterface);
-	ResolvedProducerSettings = DataInterface->GetProducerSettings();
-	ProducerSettings = ResolvedProducerSettings;
+	ProducerSettings = DataInterface->GetProducerSettings();
 	bProducedByCPU = DataInterface->IsProducedByCPU();
 	GraphBindingIndex = DataInterface->GetGraphBindingIndex();
 	ProducerKernel = DataInterface->GetProducerKernel();
@@ -95,7 +94,6 @@ void UPCGComputeDataProvider::Reset()
 
 	ProducerKernel = nullptr;
 	ProducerSettings = nullptr;
-	ResolvedProducerSettings = nullptr;
 	GraphBindingIndex = INDEX_NONE;
 	OutputPinLabel = NAME_None;
 	OutputPinLabelAlias = NAME_None;
@@ -105,27 +103,12 @@ void UPCGComputeDataProvider::Reset()
 
 const UPCGSettings* UPCGComputeDataProvider::GetProducerSettings() const
 {
-	if (!ResolvedProducerSettings)
-	{
-		FGCScopeGuard Guard;
-		ResolvedProducerSettings = ProducerSettings.Get();
-	}
-
-	return ResolvedProducerSettings;
+	return ProducerSettings;
 }
 
 void UPCGComputeDataProvider::SetProducerSettings(const UPCGSettings* InSettings)
 {
 	ProducerSettings = InSettings;
-	ResolvedProducerSettings = InSettings;
-}
-
-void UPCGComputeDataProvider::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	Super::AddReferencedObjects(InThis, Collector);
-
-	UPCGComputeDataProvider* This = CastChecked<UPCGComputeDataProvider>(InThis);
-	Collector.AddReferencedObject(This->ResolvedProducerSettings);
 }
 
 #if WITH_EDITOR

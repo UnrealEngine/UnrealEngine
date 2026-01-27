@@ -107,8 +107,6 @@ public:
 	const TArray<FName>& GetDownstreamInputPinLabelAliases() const { return DownstreamInputPinLabelAliases; }
 	int64 GetGenerationCounter() const { return GenerationCounter; }
 
-	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-
 protected:
 #if WITH_EDITOR
 	PCG_API void NotifyProducerUploadedData(UPCGDataBinding* InBinding);
@@ -121,14 +119,12 @@ private:
 	TArray<FName> DownstreamInputPinLabelAliases;
 	bool bProducedByCPU = false;
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
 
 	/** Settings of node that produces this data, normally the upstream node. */
-	UPROPERTY()
-	TSoftObjectPtr<const UPCGSettings> ProducerSettings;
-
-	mutable TObjectPtr<const UPCGSettings> ResolvedProducerSettings = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<const UPCGSettings> ProducerSettings;
 
 	/** Bumped each time the data provider is initialized or reset, so that async callbacks can detect if they originated from a previous usage of the data provider and no-op. */
 	std::atomic<uint64> GenerationCounter = 0;
