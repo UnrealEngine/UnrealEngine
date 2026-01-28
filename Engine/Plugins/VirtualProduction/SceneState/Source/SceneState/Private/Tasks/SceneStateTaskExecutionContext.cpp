@@ -13,15 +13,6 @@ namespace UE::SceneState
 namespace Private
 {
 
-FExecutionContextHandle GetContextHandle(const FSceneStateExecutionContext& InContext)
-{
-	if (TSharedPtr<const FExecutionContextRegistry> ContextRegistry = InContext.GetContextRegistry())
-	{
-		return ContextRegistry->FindHandle(InContext);
-	}
-	return FExecutionContextHandle();
-}
-
 uint16 GetStateInstanceId(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InContext)
 {
 	if (FSceneStateInstance* StateInstance = InContext.FindStateInstance(InTask.GetParentStateIndex()))
@@ -50,7 +41,7 @@ FTaskExecutionContext::FTaskExecutionContext()
 }
 
 FTaskExecutionContext::FTaskExecutionContext(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InContext)
-	: ContextHandle(Private::GetContextHandle(InContext))
+	: ContextHandle(InContext.GetContextHandle())
 	, ContextRegistryWeak(InContext.GetContextRegistry())
 	, TaskIndex(InTask.GetTaskIndex())
 	, StateIndex(InTask.GetParentStateIndex())

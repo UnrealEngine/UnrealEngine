@@ -7,9 +7,18 @@
 class USceneStateBlueprint;
 struct FAssetOpenArgs;
 
-namespace UE::SceneState::Editor
+namespace UE::SceneState
 {
-	class SStateMachineMenu;
+	class FDebugger;
+
+	namespace Editor
+	{
+		class SStateMachineMenu;
+	}
+	namespace Graph
+	{
+		struct FBlueprintDebugObjectChange;
+	}
 }
 
 namespace UE::SceneState::Editor
@@ -21,7 +30,10 @@ class FSceneStateBlueprintEditor : public FBlueprintEditor
 public:
 	using Super = FBlueprintEditor;
 
-	static const FName SelectionState_StateMachine;
+	static const FLazyName SelectionState_StateMachine;
+
+	FSceneStateBlueprintEditor();
+	virtual ~FSceneStateBlueprintEditor() override;
 
 	void Init(USceneStateBlueprint* InBlueprint, const FAssetOpenArgs& InOpenArgs);
 
@@ -30,6 +42,9 @@ public:
 	TSharedRef<SWidget> CreateStateMachineMenu();
 
 	void AddBlueprintExtensions(USceneStateBlueprint& InBlueprint);
+
+	/** Called when the debug object has changed */
+	void OnDebugObjectChanged(const Graph::FBlueprintDebugObjectChange& InDebugObjectChange);
 
 	//~ Begin IBlueprintEditor
 	virtual void RefreshEditors(ERefreshBlueprintEditorReason::Type InReason) override;
@@ -53,7 +68,13 @@ public:
 	//~ End IToolkit Interface
 
 private:
+	/** The current active debugger, or null if no debugger is attached */
+	TSharedPtr<UE::SceneState::FDebugger> Debugger;
+
 	TSharedPtr<SStateMachineMenu> StateMachineMenu;
+
+	/** Handle to the delegate called when the debug object has changed */
+	FDelegateHandle OnDebugObjectChangedHandle;
 };
 
 } // UE::SceneState::Editor

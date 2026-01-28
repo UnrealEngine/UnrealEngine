@@ -33,7 +33,6 @@ void FSceneState::Enter(const FSceneStateExecutionContext& InContext) const
 
 	UE_LOG(LogSceneState, Verbose, TEXT("State (%s) receiving enter"), GetStateName(InContext).GetData());
 
-	Instance.ElapsedTime = 0.f;
 	InContext.SetStateStatus(*this, Instance, EExecutionStatus::Running);
 
 	// Apply Event Handlers before anything else starts so the Event Data becomes available to substate machines and tasks
@@ -83,8 +82,6 @@ void FSceneState::Tick(const FSceneStateExecutionContext& InContext, float InDel
 	}
 
 	UE_LOG(LogSceneState, VeryVerbose, TEXT("State (%s) receiving tick"), GetStateName(InContext).GetData());
-
-	Instance->ElapsedTime += InDeltaSeconds;
 
 	UpdateActiveTasks(InContext);
 
@@ -140,7 +137,6 @@ void FSceneState::Exit(const FSceneStateExecutionContext& InContext) const
 	}
 
 	InContext.SetStateStatus(*this, *Instance, EExecutionStatus::Finished);
-	Instance->ElapsedTime = 0.f;
 
 	InContext.RemoveStateInstance(*this);
 	InContext.RemoveTaskInstanceContainer(*this);

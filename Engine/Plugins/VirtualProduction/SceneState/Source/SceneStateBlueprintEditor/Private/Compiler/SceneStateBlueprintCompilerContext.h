@@ -42,6 +42,9 @@ private:
 	/** Sets the Task Index and Parent State Index of each Task */
 	void UpdateTaskIndices();
 
+	/** Sets the indices of each mapped type (State, StateMachine, Task) to their editor node for debugging */
+	void SetCompiledIndices();
+
 	void CompileBindings();
 
 	USceneStateGeneratedClass* NewGeneratedClass = nullptr;

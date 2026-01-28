@@ -73,21 +73,31 @@ public:
 	UE_API const FSceneStateTask* FindTaskFromNode(FObjectKey InTaskNode) const;
 
 	/**
-	 * For a given root state and state node retrieves the mapped state instances
+	 * For a given root state and state index retrieves the mapped state instances
 	 * @param InContextRegistry the registry containing all the execution contexts
-	 * @param InStateNode the state node to look for 
+	 * @param InStateIndex the state index to look for
 	 * @param InFunctor the functor to run for each state instance
 	 */
+	UE_API void ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
+		, uint16 InStateIndex
+		, TFunctionRef<void(const FSceneStateInstance&)> InFunctor) const;
+
+	UE_DEPRECATED(5.8, "ForEachStateInstance deprecated. No longer supported. Use the overload that takes in a state index instead")
 	UE_API void ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
 		, FObjectKey InStateNode
 		, TFunctionRef<void(const FSceneStateInstance&)> InFunctor) const;
 
 	/**
-	 * For a given root state and task node retrieves the mapped task instances
+	 * For a given root state and task index retrieves the mapped task instances
 	 * @param InContextRegistry the registry containing all the execution contexts
-	 * @param InTaskNode the task node to look for
+	 * @param InTaskIndex the task index to look for
 	 * @param InFunctor the functor to run for each task instance
 	 */
+	UE_API void ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
+		, uint16 InTaskIndex
+		, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const;
+
+	UE_DEPRECATED(5.8, "ForEachTaskInstance deprecated. No longer supported. Use the overload that takes in a task index instead")
 	UE_API void ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
 		, FObjectKey InTaskNode
 		, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const;
@@ -176,13 +186,22 @@ public:
 	UPROPERTY()
 	TArray<FSceneStateTransitionMetadata> TransitionMetadata;
 
-	/** Map of a State Node to its State Index */
+	/** 
+	 * Map of a State Node to its State Index.
+	 * Set after a compilation occurs.
+	 */
 	TMap<FObjectKey, uint16> StateNodeToIndex;
 
-	/** Map of a State Machine Graph to its State Machine Index */
+	/** 
+	 * Map of a State Machine Graph to its State Machine Index.
+	 * Set after a compilation occurs.
+	 */
 	TMap<FObjectKey, uint16> StateMachineGraphToIndex;
 
-	/** Map of a Task Node to its Task Index */
+	/** 
+	 * Map of a Task Node to its Task Index.
+	 * Set after a compilation occurs.
+	 */
 	TMap<FObjectKey, uint16> TaskNodeToIndex;
 #endif
 };

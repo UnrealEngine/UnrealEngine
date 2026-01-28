@@ -168,42 +168,54 @@ const FSceneStateTask* USceneStateTemplateData::FindTaskFromNode(FObjectKey InTa
 	return nullptr;
 }
 
-void USceneStateTemplateData::ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
-	, FObjectKey InStateNode
-	, TFunctionRef<void(const FSceneStateInstance&)> InFunctor) const
+void USceneStateTemplateData::ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry, uint16 InStateIndex, TFunctionRef<void(const FSceneStateInstance&)> InFunctor) const
 {
-	const uint16* StateIndex = StateNodeToIndex.Find(InStateNode);
-	if (!StateIndex)
+	if (!States.IsValidIndex(InStateIndex))
 	{
 		return;
 	}
 
 	InContextRegistry->ForEachExecutionContext(
-		[StateIndex, &InFunctor](const FSceneStateExecutionContext& InExecutionContext)
+		[InStateIndex, &InFunctor](const FSceneStateExecutionContext& InExecutionContext)
 		{
-			if (const FSceneStateInstance* StateInstance = InExecutionContext.FindStateInstance(*StateIndex))
+			if (const FSceneStateInstance* StateInstance = InExecutionContext.FindStateInstance(InStateIndex))
 			{
 				InFunctor(*StateInstance);
 			}
 		});
 }
 
-void USceneStateTemplateData::ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry, FObjectKey InTaskNode, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const
+void USceneStateTemplateData::ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry, FObjectKey InStateNode, TFunctionRef<void(const FSceneStateInstance&)> InFunctor) const
 {
-	const uint16* TaskIndex = TaskNodeToIndex.Find(InTaskNode);
-	if (!TaskIndex)
+	if (const uint16* StateIndex = StateNodeToIndex.Find(InStateNode))
+	{
+		ForEachStateInstance(InContextRegistry, *StateIndex, InFunctor);
+	}
+}
+
+void USceneStateTemplateData::ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry, uint16 InTaskIndex, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const
+{
+	if (!Tasks.IsValidIndex(InTaskIndex))
 	{
 		return;
 	}
 
 	InContextRegistry->ForEachExecutionContext(
-		[TaskIndex, &InFunctor](const FSceneStateExecutionContext& InExecutionContext)
+		[InTaskIndex, &InFunctor](const FSceneStateExecutionContext& InExecutionContext)
 		{
-			if (const FSceneStateTaskInstance* TaskInstance = InExecutionContext.FindTaskInstance(*TaskIndex).GetPtr<const FSceneStateTaskInstance>())
+			if (const FSceneStateTaskInstance* TaskInstance = InExecutionContext.FindTaskInstance(InTaskIndex).GetPtr<const FSceneStateTaskInstance>())
 			{
 				InFunctor(*TaskInstance);
 			}
 		});
+}
+
+void USceneStateTemplateData::ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry, FObjectKey InTaskNode, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const
+{
+	if (const uint16* TaskIndex = TaskNodeToIndex.Find(InTaskNode))
+	{
+		ForEachTaskInstance(InContextRegistry, *TaskIndex, InFunctor);
+	}
 }
 
 void USceneStateTemplateData::OnObjectsReinstanced(const UClass* InOwnerClass, const TMap<UObject*, UObject*>& InReplacementMap)

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "SceneStateEnums.h"
 #include "SSceneStateMachineNode.h"
 
 class USceneStateMachineStateNode;
@@ -42,9 +43,18 @@ private:
 	TSharedPtr<SOverlay> OutputPinOverlay;
 
 	FLinearColor ActiveColor = FLinearColor(ForceInit);
+	FLinearColor FinishedColor = FLinearColor(ForceInit);
 	FLinearColor InactiveColor = FLinearColor(ForceInit);
 
-	mutable bool bIsActiveState = false;
+	/**
+	 * Represents how 'active' the state is 
+	 * 1 means fully active, 0 means fully inactive.
+	 * When multiple instances are active, it will use the highest value.
+	 */
+	mutable float ActivePercentage = 0.f;
+
+	/** Whether the state should show the finish color instead of the active color */
+	mutable TOptional<EExecutionStatus> StateStatus;
 };
 
 } // UE::SceneState::Editor

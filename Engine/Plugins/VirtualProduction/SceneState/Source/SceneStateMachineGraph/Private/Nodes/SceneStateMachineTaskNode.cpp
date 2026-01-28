@@ -84,6 +84,16 @@ bool USceneStateMachineTaskNode::FindDataViewById(const FGuid& InStructId, FStru
 	return false;
 }
 
+TOptional<uint16> USceneStateMachineTaskNode::GetCompiledIndex() const
+{
+	return CompiledIndex;
+}
+
+void USceneStateMachineTaskNode::SetCompiledIndex(uint16 InCompiledIndex)
+{
+	CompiledIndex = InCompiledIndex;
+}
+
 void USceneStateMachineTaskNode::AllocateDefaultPins()
 {
 	CreatePin(EGPD_Input, USceneStateMachineGraphSchema::PC_Task, USceneStateMachineGraphSchema::PN_In);

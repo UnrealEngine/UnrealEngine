@@ -67,7 +67,10 @@ struct FSceneStateExecutionContext
 	UE_API ~FSceneStateExecutionContext();
 
 	/** Gets the registry that this context is registered to */
-	TSharedPtr<const UE::SceneState::FExecutionContextRegistry> GetContextRegistry() const;
+	TWeakPtr<const UE::SceneState::FExecutionContextRegistry> GetContextRegistry() const;
+
+	/** Gets the context handle for this execution context, if any */
+	UE::SceneState::FExecutionContextHandle GetContextHandle() const;
 
 	const USceneStateTemplateData* GetTemplateData() const
 	{
@@ -81,7 +84,7 @@ struct FSceneStateExecutionContext
 	UE_API const FString& GetExecutionContextName() const;
 
 	/** Retrieves the Root Object of this Execution */
-	UE_API UObject* GetRootObject() const;
+	UE_API USceneStateObject* GetRootObject() const;
 
 	/** Retrieves the Context Object for this Execution */
 	UE_API UObject* GetContextObject() const;
@@ -107,7 +110,7 @@ struct FSceneStateExecutionContext
 		/** Template data object holding all the state machines, states, etc. */
 		const USceneStateTemplateData* TemplateData = nullptr;
 		/** Root object instance */
-		UObject* RootObject = nullptr;
+		USceneStateObject* RootObject = nullptr;
 		/** Context object for utility purposes (e.g. to get world from context, etc) */
 		UObject* ContextObject = nullptr;
 		/** Event stream to use for execution */
@@ -202,6 +205,9 @@ struct FSceneStateExecutionContext
 	/** Removes the State Instance of this context for the given state */
 	void RemoveStateInstance(const FSceneState& InState) const;
 
+	/** Iterates the active state instances of this context */
+	void ForEachStateInstance(TFunctionRef<void(uint16, const FSceneStateInstance&)> InFunc) const;
+
 	/** Returns the Task of this context for the given task absolute index. Returns an invalid view if not found */
 	FConstStructView FindTask(uint16 InAbsoluteIndex) const;
 
@@ -268,7 +274,6 @@ struct FSceneStateExecutionContext
 	/** Called to set the status of the given state */
 	void SetStateStatus(const FSceneState& InState, FSceneStateInstance& InStateInstance, UE::SceneState::EExecutionStatus InStatus) const;
 
-private:
 	/** Retrieves the parent execution context if existing. Can be null */
 	const FSceneStateExecutionContext* FindParentContext() const;
 
@@ -284,6 +289,7 @@ private:
 	/** Retrieves the Absolute Index of a Conduit in the Conduits array */
 	uint16 GetConduitIndex(const FSceneStateConduit& InConduit) const;
 
+private:
 	/** Weak ptr to the context holding this execution */
 	UPROPERTY()
 	TWeakObjectPtr<UObject> ContextObjectWeak;
@@ -292,9 +298,9 @@ private:
 	UPROPERTY()
 	TWeakObjectPtr<USceneStateEventStream> EventStreamWeak;
 
-	/** Weak ptr to the root object owning this execution */
+	/** Pointer to the root object owning this execution */
 	UPROPERTY()
-	TObjectPtr<UObject> RootObject;
+	TObjectPtr<USceneStateObject> RootObject;
 
 	/** Description of the context */
 	UPROPERTY()
@@ -354,6 +360,9 @@ private:
 	 * It's allocated when its owner is setup, and removed on the owners exit
 	 */
 	mutable TMap<uint16, FStructView> FunctionInstanceViews;
+
+	/** Context handle to this execution. */
+	UE::SceneState::FExecutionContextHandle ContextHandle;
 
 	/** Context handle to the parent execution context. Can be invalid. */
 	UE::SceneState::FExecutionContextHandle ParentHandle;

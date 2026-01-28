@@ -27,6 +27,7 @@ FStateMachineEditorStyle::FStateMachineEditorStyle()
 
 	Set("SpillColor.State.Inactive", FLinearColor(0.08f, 0.08f, 0.08f));
 	Set("SpillColor.State.Active", FLinearColor(1.f, 0.6f, 0.35f));
+	Set("SpillColor.State.Finished", FLinearColor(0.25, 1.f, 0.25f));
 	Set("SpillColor.Conduit", FLinearColor(0.38f, 0.45f, 0.21f));
 
 	Set("SpillColor.Task.Inactive", FLinearColor(0.08f, 0.08f, 0.08f));

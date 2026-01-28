@@ -21,7 +21,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSceneStateInstance& operator=(FSceneStateInstance&&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/** Time elapsed since the state entered */
+	UE_DEPRECATED(5.8, "ElapsedTime is deprecated, it is no longer in use.")
 	float ElapsedTime = 0.f;
 
 	/** Gets the execution status of the state instance */
@@ -35,7 +35,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE::SceneState::EExecutionStatus Status = UE::SceneState::EExecutionStatus::NotStarted;
 
 	/** Get an identifier for this instance */
-	uint16 GetInstanceId() const;
+	UE_INTERNAL UE_API uint16 GetInstanceId() const;
 
 private:
 	/** The id for this instance. This is used to differentiate state instances for a same state and consequently task instances for a same task*/

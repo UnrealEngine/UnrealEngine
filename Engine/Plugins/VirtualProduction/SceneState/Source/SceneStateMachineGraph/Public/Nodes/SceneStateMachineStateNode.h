@@ -7,6 +7,8 @@
 #include "SceneStateMachineNode.h"
 #include "SceneStateMachineStateNode.generated.h"
 
+#define UE_API SCENESTATEMACHINEGRAPH_API
+
 UCLASS(MinimalAPI, meta=(ToolTip="State node in a State Machine"))
 class USceneStateMachineStateNode : public USceneStateMachineNode, public ISceneStateEventHandlerProvider
 {
@@ -24,6 +26,12 @@ public:
 	{
 		return EventHandlers;
 	}
+
+	/** Gets the index to the state this node compiled to last */
+	UE_INTERNAL UE_API TOptional<uint16> GetCompiledIndex() const;
+
+	/** Sets the index to the state this node compiled to last */
+	UE_INTERNAL UE_API void SetCompiledIndex(uint16 InCompiledIndex);
 
 	//~ Begin ISceneStateEventHandlerProvider
 	virtual bool FindEventHandlerId(const FSceneStateEventSchemaHandle& InEventSchemaHandle, FGuid& OutHandlerId) const override;
@@ -51,4 +59,11 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Events", meta=(NoBinding))
 	TArray<FSceneStateEventHandler> EventHandlers;
+
+private:
+	/** Index to the state this state node compiled to last. */
+	UPROPERTY()
+	TOptional<uint16> CompiledIndex;
 };
+
+#undef UE_API

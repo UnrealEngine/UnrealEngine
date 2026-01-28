@@ -15,6 +15,16 @@ USceneStateMachineStateNode::USceneStateMachineStateNode()
 	bCanRenameNode = true;
 }
 
+TOptional<uint16> USceneStateMachineStateNode::GetCompiledIndex() const
+{
+	return CompiledIndex;
+}
+
+void USceneStateMachineStateNode::SetCompiledIndex(uint16 InCompiledIndex)
+{
+	CompiledIndex = InCompiledIndex;
+}
+
 bool USceneStateMachineStateNode::FindEventHandlerId(const FSceneStateEventSchemaHandle& InEventSchemaHandle, FGuid& OutHandlerId) const
 {
 	for (const FSceneStateEventHandler& EventHandler : EventHandlers)

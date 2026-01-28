@@ -178,13 +178,19 @@ void SStateMachineTaskNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArra
 {
 	TaskStatus = EExecutionStatus::NotStarted;
 
-	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(GraphNode);
+	const USceneStateMachineTaskNode* const Node = Cast<USceneStateMachineTaskNode>(GraphNode);
+	if (!Node || !Node->GetCompiledIndex().IsSet())
+	{
+		return;
+	}
+
+	const UBlueprint* const Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(GraphNode);
 	if (!Blueprint)
 	{
 		return;
 	}
 
-	USceneStateObject* RootState = Cast<USceneStateObject>(Blueprint->GetObjectBeingDebugged());
+	const USceneStateObject* const RootState = Cast<USceneStateObject>(Blueprint->GetObjectBeingDebugged());
 	if (!RootState)
 	{
 		return;
@@ -198,7 +204,7 @@ void SStateMachineTaskNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArra
 
 	TOptional<EExecutionStatus> ResultStatus;
 
-	TemplateData->ForEachTaskInstance(RootState->GetContextRegistry(), GraphNode,
+	TemplateData->ForEachTaskInstance(RootState->GetContextRegistry(), *Node->GetCompiledIndex(),
 		[&OutPopups, &ResultStatus, &StatusColors = StatusColors](const FSceneStateTaskInstance& InTaskInstance)
 		{
 			// Get the lowest status to show

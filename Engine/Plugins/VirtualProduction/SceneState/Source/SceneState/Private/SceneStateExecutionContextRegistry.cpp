@@ -7,7 +7,7 @@
 namespace UE::SceneState
 {
 
-void FExecutionContextRegistry::RegisterContext(const FSceneStateExecutionContext* InContext)
+FExecutionContextHandle FExecutionContextRegistry::RegisterContext(const FSceneStateExecutionContext* InContext)
 {
 	check(InContext && !bIterating);
 
@@ -25,6 +25,7 @@ void FExecutionContextRegistry::RegisterContext(const FSceneStateExecutionContex
 	const int32 HandleIndex = Handles.Add(Handle);
 	const int32 ContextIndex = Contexts.Add(InContext);
 	check(HandleIndex == ContextIndex);
+	return Handle;
 }
 
 void FExecutionContextRegistry::UnregisterContext(const FSceneStateExecutionContext* InContext)

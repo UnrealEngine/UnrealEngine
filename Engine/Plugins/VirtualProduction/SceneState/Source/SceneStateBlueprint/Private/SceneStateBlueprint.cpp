@@ -270,7 +270,7 @@ void USceneStateBlueprint::SetObjectBeingDebugged(UObject* InNewObject)
 
 	Graph::FBlueprintDebugObjectChange Change;
 	Change.Blueprint = this;
-	Change.DebugObject = InNewObject;
+	Change.DebugObject = CurrentObjectBeingDebugged.Get();
 
 	Graph::OnBlueprintDebugObjectChanged.Broadcast(Change);
 }

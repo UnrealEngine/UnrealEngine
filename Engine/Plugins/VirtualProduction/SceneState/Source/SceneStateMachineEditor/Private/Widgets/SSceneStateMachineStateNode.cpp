@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSceneStateMachineStateNode.h"
+#include "Debug/SceneStateDebugStateContext.h"
+#include "Debug/SceneStateDebugger.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Nodes/SceneStateMachineStateNode.h"
 #include "SGraphPanel.h"
@@ -30,6 +32,7 @@ void SStateMachineStateNode::Construct(const FArguments& InArgs, USceneStateMach
 	const FStateMachineEditorStyle& Style = FStateMachineEditorStyle::Get();
 
 	ActiveColor = Style.GetColor("SpillColor.State.Active");
+	FinishedColor = Style.GetColor("SpillColor.State.Finished");
 	InactiveColor = Style.GetColor("SpillColor.State.Inactive");
 
 	GraphNode = InNode;
@@ -87,7 +90,25 @@ TSharedRef<SWidget> SStateMachineStateNode::MakeNodeInnerWidget()
 
 FSlateColor SStateMachineStateNode::GetStateBackgroundColor() const
 {
-	return bIsActiveState ? ActiveColor : InactiveColor;
+	if (!StateStatus.IsSet())
+	{
+		return InactiveColor;
+	}
+
+	const FLinearColor* TargetColor = &InactiveColor;
+
+	switch (*StateStatus)
+	{
+	case EExecutionStatus::Running:
+		TargetColor = &ActiveColor;
+		break;
+
+	case EExecutionStatus::Finished:
+		TargetColor = &FinishedColor;
+		break;
+	}
+
+	return FMath::Lerp(InactiveColor, *TargetColor, ActivePercentage);
 }
 
 void SStateMachineStateNode::UpdateGraphNode()
@@ -176,37 +197,61 @@ TSharedPtr<SToolTip> SStateMachineStateNode::GetComplexTooltip()
 
 void SStateMachineStateNode::GetNodeInfoPopups(FNodeInfoContext* InContext, TArray<FGraphInformationPopupInfo>& OutPopups) const
 {
-	bIsActiveState = false;
+	ActivePercentage = 0.f;
+	StateStatus.Reset();
 
-	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(GraphNode);
+	const USceneStateMachineStateNode* const StateNode = Cast<USceneStateMachineStateNode>(GraphNode);
+	if (!StateNode || !StateNode->GetCompiledIndex().IsSet())
+	{
+		return;
+	}
+
+	const UBlueprint* const Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(GraphNode);
 	if (!Blueprint)
 	{
 		return;
 	}
 
-	USceneStateObject* RootState = Cast<USceneStateObject>(Blueprint->GetObjectBeingDebugged());
+	const USceneStateObject* const RootState = Cast<USceneStateObject>(Blueprint->GetObjectBeingDebugged());
 	if (!RootState)
 	{
 		return;
 	}
 
-	const USceneStateTemplateData* TemplateData = RootState->GetTemplateData();
-	if (!TemplateData)
+	const TSharedPtr<UE::SceneState::FDebugger> Debugger = RootState->GetDebugger();
+	if (!Debugger.IsValid())
 	{
 		return;
 	}
 
-	bIsActiveState = false;
-
-	TemplateData->ForEachStateInstance(RootState->GetContextRegistry(), GraphNode,
-		[&OutPopups, &bIsActiveState = bIsActiveState, &ActiveColor = ActiveColor](const FSceneStateInstance& InInstance)
+	Debugger->ForEachDebugInstanceOfState(*StateNode->GetCompiledIndex(),
+		[&OutPopups, This=this](const FDebugStateInstance& InDebugInstance)
 		{
-			bIsActiveState = true;
+			const float CurrentActivePercentage = InDebugInstance.GetActivePercentage();
+			This->ActivePercentage = FMath::Max(This->ActivePercentage, CurrentActivePercentage);
 
-			FText StateText = FText::Format(LOCTEXT("StateStatusFormat", "Active for {0} s")
-				, FText::AsNumber(InInstance.ElapsedTime, &FStateMachineEditorStyle::Get().GetDefaultNumberFormat()));
+			switch (InDebugInstance.GetExecutionStatus())
+			{
+			case EExecutionStatus::Running:
+				{
+					This->StateStatus = EExecutionStatus::Running;
 
-			OutPopups.Emplace(nullptr, ActiveColor, StateText.ToString());
+					const FText StateText = FText::Format(LOCTEXT("StateStatusFormat", "Active for {0} s")
+						, FText::AsNumber(InDebugInstance.GetStatusElapsedTime(), &FStateMachineEditorStyle::Get().GetDefaultNumberFormat()));
+
+					OutPopups.Emplace(/*Icon*/nullptr
+						, FMath::Lerp(This->InactiveColor, This->ActiveColor, CurrentActivePercentage)
+						, StateText.ToString());
+				}
+				break;
+
+			case EExecutionStatus::Finished:
+				if (!This->StateStatus.IsSet())
+				{
+					This->StateStatus = EExecutionStatus::Finished;
+				}
+				break;
+			}
 		});
 }
 

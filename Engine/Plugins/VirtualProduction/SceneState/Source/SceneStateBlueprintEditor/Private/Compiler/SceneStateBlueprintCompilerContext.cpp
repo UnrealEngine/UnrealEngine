@@ -2,6 +2,8 @@
 
 #include "SceneStateBlueprintCompilerContext.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
+#include "Nodes/SceneStateMachineStateNode.h"
+#include "Nodes/SceneStateMachineTaskNode.h"
 #include "SceneStateBindingCompiler.h"
 #include "SceneStateBlueprint.h"
 #include "SceneStateGeneratedClass.h"
@@ -185,6 +187,7 @@ void FBlueprintCompilerContext::MergeUbergraphPagesIn(UEdGraph* InUbergraph)
 	NewGeneratedClass->TemplateData->StateMachineGraphToIndex.Append(MoveTemp(StateMachineGraphToIndex));
 
 	UpdateTaskIndices();
+	SetCompiledIndices();
 	CompileBindings();
 }
 
@@ -249,6 +252,29 @@ void FBlueprintCompilerContext::UpdateTaskIndices()
 			Task.TaskIndex = TaskIndex;
 			Task.ParentStateIndex = StateIndex;
 		}
+	}
+}
+
+void FBlueprintCompilerContext::SetCompiledIndices()
+{
+	check(NewGeneratedClass->TemplateData);
+
+	for (TPair<FObjectKey, uint16>& Pair : NewGeneratedClass->TemplateData->StateNodeToIndex)
+	{
+		USceneStateMachineStateNode* const StateNode = CastChecked<USceneStateMachineStateNode>(Pair.Key.ResolveObjectPtr());
+		StateNode->SetCompiledIndex(Pair.Value);
+	}
+
+	for (TPair<FObjectKey, uint16>& Pair : NewGeneratedClass->TemplateData->StateMachineGraphToIndex)
+	{
+		USceneStateMachineGraph* const StateMachineGraph = CastChecked<USceneStateMachineGraph>(Pair.Key.ResolveObjectPtr());
+		StateMachineGraph->SetCompiledIndex(Pair.Value);
+	}
+
+	for (TPair<FObjectKey, uint16>& Pair : NewGeneratedClass->TemplateData->TaskNodeToIndex)
+	{
+		USceneStateMachineTaskNode* const TaskNode = CastChecked<USceneStateMachineTaskNode>(Pair.Key.ResolveObjectPtr());
+		TaskNode->SetCompiledIndex(Pair.Value);
 	}
 }
 

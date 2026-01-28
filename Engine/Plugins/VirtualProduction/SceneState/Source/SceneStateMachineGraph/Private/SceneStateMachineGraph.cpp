@@ -59,6 +59,16 @@ bool USceneStateMachineGraph::IsRootStateMachine() const
 	return !!Cast<UBlueprint>(GetOuter());
 }
 
+TOptional<uint16> USceneStateMachineGraph::GetCompiledIndex() const
+{
+	return CompiledIndex;
+}
+
+void USceneStateMachineGraph::SetCompiledIndex(uint16 InCompiledIndex)
+{
+	CompiledIndex = InCompiledIndex;
+}
+
 void USceneStateMachineGraph::AddNode(UEdGraphNode* InNodeToAdd, bool bInUserAction, bool bInSelectNewNode)
 {
 	if (!InNodeToAdd)

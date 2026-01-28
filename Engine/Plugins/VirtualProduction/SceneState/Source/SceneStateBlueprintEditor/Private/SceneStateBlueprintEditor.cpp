@@ -3,6 +3,7 @@
 #include "SceneStateBlueprintEditor.h"
 #include "AppModes/SceneStateAppModes.h"
 #include "AppModes/SceneStateBlueprintEditorMode.h"
+#include "Debug/SceneStateDebugger.h"
 #include "DetailsView/SceneStateBindingsChildrenCustomization.h"
 #include "DetailsView/SceneStateMachineTaskNodeCustomization.h"
 #include "DetailsView/SceneStatePropertyBindingExtension.h"
@@ -10,10 +11,12 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Nodes/SceneStateMachineTaskNode.h"
 #include "SceneStateBlueprint.h"
+#include "SceneStateBlueprintDelegates.h"
 #include "SceneStateBlueprintEditorCommands.h"
 #include "SceneStateBlueprintExtension.h"
 #include "SceneStateBlueprintFactory.h"
 #include "SceneStateMachineGraph.h"
+#include "SceneStateObject.h"
 #include "SceneStateTransitionGraph.h"
 #include "ScopedTransaction.h"
 #include "Tools/BaseAssetToolkit.h"
@@ -24,13 +27,26 @@
 namespace UE::SceneState::Editor
 {
 
-const FName FSceneStateBlueprintEditor::SelectionState_StateMachine(TEXT("StateMachine"));
+const FLazyName FSceneStateBlueprintEditor::SelectionState_StateMachine(TEXT("StateMachine"));
+
+FSceneStateBlueprintEditor::FSceneStateBlueprintEditor()
+	: Debugger(MakeShared<FDebugger>())
+{
+}
+
+FSceneStateBlueprintEditor::~FSceneStateBlueprintEditor()
+{
+	Graph::OnBlueprintDebugObjectChanged.Remove(OnDebugObjectChangedHandle);
+	OnDebugObjectChangedHandle.Reset();
+}
 
 void FSceneStateBlueprintEditor::Init(USceneStateBlueprint* InBlueprint, const FAssetOpenArgs& InOpenArgs)
 {
 	check(InBlueprint);
 
 	AddBlueprintExtensions(*InBlueprint);
+
+	OnDebugObjectChangedHandle = Graph::OnBlueprintDebugObjectChanged.AddSP(this, &FSceneStateBlueprintEditor::OnDebugObjectChanged);
 
 	Super::InitBlueprintEditor(InOpenArgs.GetToolkitMode()
 		, InOpenArgs.ToolkitHost
@@ -62,6 +78,17 @@ void FSceneStateBlueprintEditor::AddBlueprintExtensions(USceneStateBlueprint& In
 	{
 		USceneStateBlueprintExtension* BlueprintExtension = NewObject<USceneStateBlueprintExtension>(&InBlueprint);
 		InBlueprint.AddExtension(BlueprintExtension);
+	}
+}
+
+void FSceneStateBlueprintEditor::OnDebugObjectChanged(const Graph::FBlueprintDebugObjectChange& InDebugObjectChange)
+{
+	Debugger.Reset();
+
+	if (USceneStateObject* Object = Cast<USceneStateObject>(InDebugObjectChange.DebugObject))
+	{
+		Debugger = MakeShared<FDebugger>();
+		Debugger->AttachTo(Object);
 	}
 }
 

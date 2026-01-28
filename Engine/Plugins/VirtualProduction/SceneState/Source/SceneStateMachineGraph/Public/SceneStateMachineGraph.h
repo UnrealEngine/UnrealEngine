@@ -34,6 +34,12 @@ public:
 	/** Returns whether the state machine is at the root level (i.e. directly under the blueprint and not nested under a state node) */
 	UE_API bool IsRootStateMachine() const;
 
+	/** Get the index to the state machine this node compiled to last */
+	UE_INTERNAL UE_API TOptional<uint16> GetCompiledIndex() const;
+
+	/** Sets the index to the state machine this node compiled to last */
+	UE_INTERNAL UE_API void SetCompiledIndex(uint16 InCompiledIndex);
+
 	//~ Begin UEdGraph
 	UE_API virtual void AddNode(UEdGraphNode* InNodeToAdd, bool bInUserAction, bool bInSelectNewNode) override;
 	//~ End UEdGraph
@@ -65,6 +71,10 @@ public:
 	ESceneStateMachineRunMode RunMode = ESceneStateMachineRunMode::Auto;
 
 private:
+	/** Index to the state machine this graph compiled to last. */
+	UPROPERTY()
+	TOptional<uint16> CompiledIndex;
+
 	static FOnParametersChanged OnParametersChangedDelegate;
 };
 

@@ -8,6 +8,8 @@
 #include "Templates/SubclassOf.h"
 #include "SceneStateMachineTaskNode.generated.h"
 
+#define UE_API SCENESTATEMACHINEGRAPH_API
+
 class USceneStateBlueprintableTask;
 struct FSceneStateTaskDescContext;
 struct FSceneStateTaskDescMutableContext;
@@ -41,16 +43,22 @@ public:
 		return OnPostEditTaskDelegate;
 	}
 
-	SCENESTATEMACHINEGRAPH_API bool SetTaskStruct(const UScriptStruct* InTaskStruct);
+	UE_API bool SetTaskStruct(const UScriptStruct* InTaskStruct);
 
-	SCENESTATEMACHINEGRAPH_API void SetTaskBlueprintClass(TSubclassOf<USceneStateBlueprintableTask> InTaskClass);
+	UE_API void SetTaskBlueprintClass(TSubclassOf<USceneStateBlueprintableTask> InTaskClass);
 
-	SCENESTATEMACHINEGRAPH_API bool FindDataViewById(const FGuid& InStructId, FStructView& OutDataView);
+	UE_API bool FindDataViewById(const FGuid& InStructId, FStructView& OutDataView);
 
 	const FGuid& GetTaskId() const
 	{
 		return TaskId;
 	}
+
+	/** Gets the index to the task this node compiled to last */
+	UE_INTERNAL UE_API TOptional<uint16> GetCompiledIndex() const;
+
+	/** Sets the index to the task this node compiled to last */
+	UE_INTERNAL UE_API void SetCompiledIndex(uint16 InCompiledIndex);
 
 	//~ Begin UEdGraphNode
 	virtual void AllocateDefaultPins() override;
@@ -112,6 +120,10 @@ private:
 	UPROPERTY(EditAnywhere, Category="Task", meta=(StructTypeConst))
 	TInstancedStruct<FSceneStateTaskInstance> TaskInstance;
 
+	/** Index to the task this task node compiled to last. */
+	UPROPERTY()
+	TOptional<uint16> CompiledIndex;
+
 	UPROPERTY()
 	FGuid TaskId;
 
@@ -119,3 +131,5 @@ private:
 
 	mutable FText CachedTaskDisplayName;
 };
+
+#undef UE_API
