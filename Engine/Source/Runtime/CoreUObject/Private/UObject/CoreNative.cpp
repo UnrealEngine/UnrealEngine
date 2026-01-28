@@ -314,8 +314,9 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 										// Keep the existing base name and scope in case some other property was overridden and serialized this reference.
 										// If nothing else winds up referencing this object after load, the export will be garbage collected (which would
 										// happen whether or not we renamed the object below - that is being done in order to free up the name for instancing).
+										// Also, don't reset the linker as this object may still be pending load/PostLoad, and we are not changing its package.
 										FName NewName = MakeUniqueObjectName(SubobjectOuter, ExistingObject->GetClass(), SubobjectName);
-										ExistingObject->Rename(*NewName.ToString(), nullptr, REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors);
+										ExistingObject->Rename(*NewName.ToString(), nullptr, REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 									}
 								}
 							}
