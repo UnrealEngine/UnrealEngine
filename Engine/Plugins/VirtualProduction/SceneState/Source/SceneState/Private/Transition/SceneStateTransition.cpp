@@ -7,6 +7,7 @@
 #include "SceneStateEventStream.h"
 #include "SceneStateExecutionContext.h"
 #include "SceneStateMachine.h"
+#include "SceneStateObject.h"
 #include "SceneStateUtils.h"
 #include "Transition/SceneStateTransitionEvaluation.h"
 #include "Transition/SceneStateTransitionInstance.h"
