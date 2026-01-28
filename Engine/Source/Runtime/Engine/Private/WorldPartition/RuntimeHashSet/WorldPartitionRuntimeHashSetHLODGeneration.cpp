@@ -552,6 +552,13 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			}
 		}
 
+		if (PackagesToSave.Num() > 0)
+		{
+			PrivateUtils::SavePackages(PackagesToSave, Params.SourceControlHelper);
+			PackagesToSave.Empty();
+		}
+		ActorsToSaveReferences.Empty();
+
 		CurrentHLODStreamingGenerationContext.Reset();
 
 		// Build the next HLOD generation context
@@ -643,12 +650,6 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			HLODLevel++;
 		}
 	}
-
-	if (PackagesToSave.Num() > 0)
-	{
-		PrivateUtils::SavePackages(PackagesToSave, Params.SourceControlHelper);
-	}
-	ActorsToSaveReferences.Empty();
 
 	// Destroy all unreferenced HLOD actors
 	if (!Params.bReportOnly)
