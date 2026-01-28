@@ -867,7 +867,9 @@ void UDataflowEditorVertexAttributePaintTool::UpdateMirrorPlaneMesh()
 	{
 		FTransform PlaneMeshTransform = FTransform::Identity;
 
-		MirrorPlaneMesh->SetVisible(IsBrushMirroringEnabled() && IsInBrushMode());
+		const bool bIsBrushMirrorVisible = IsInBrushMode() && IsBrushMirroringEnabled() && IsMirrorPlaneWidgetVisible() && !bIsMirrorHiddenBecauseOfBrushStroke;
+		const bool bIsMeshMirrorVisible = !IsInBrushMode() && IsMirrorPlaneWidgetVisible();
+		MirrorPlaneMesh->SetVisible(bIsBrushMirrorVisible || bIsMeshMirrorVisible);
 
 		if (IsBrushMirroringEnabled())
 		{
@@ -1129,11 +1131,30 @@ bool UDataflowEditorVertexAttributePaintTool::IsBrushMirroringEnabled() const
 	return bBrushMirroringEnabled;
 }
 
+void UDataflowEditorVertexAttributePaintTool::SetMirrorPlaneWidgetVisible(bool bVisible)
+{
+	bMirrorPlaneWidgetVisible = bVisible;
+	UpdateMirrorPlaneMesh();
+}
+
+bool UDataflowEditorVertexAttributePaintTool::IsMirrorPlaneWidgetVisible()
+{
+	return bMirrorPlaneWidgetVisible;
+}
+
 bool UDataflowEditorVertexAttributePaintTool::IsBrushMirroringInObjectSpace() const
 {
 	return ToolProperties ? ToolProperties->MirrorProperties.bObjectSpace : false;
 }
 
+void UDataflowEditorVertexAttributePaintTool::SetMirrorAxis(EAxis::Type InAxis)
+{
+	if (ToolProperties)
+	{
+		ToolProperties->MirrorProperties.MirrorAxis = InAxis;
+		UpdateMirrorPlaneMesh();
+	}
+}
 
 EAxis::Type UDataflowEditorVertexAttributePaintTool::GetMirrorAxis() const
 {
@@ -1465,6 +1486,8 @@ void UDataflowEditorVertexAttributePaintTool::OnBeginStroke(const FRay& WorldRay
 		return;
 	}
 
+	bIsMirrorHiddenBecauseOfBrushStroke = (ToolProperties && ToolProperties->MirrorProperties.bHideOnBrushStroke);
+
 	UpdateBrushPosition(WorldRay);
 
 	if (PaintBrushOpProperties)
@@ -1508,6 +1531,8 @@ void UDataflowEditorVertexAttributePaintTool::OnEndStroke()
 	{
 		return;
 	}
+
+	bIsMirrorHiddenBecauseOfBrushStroke = false;
 
 	GetActiveBrushOp()->EndStroke(GetSculptMesh(), LastStamp, VertexROI);
 

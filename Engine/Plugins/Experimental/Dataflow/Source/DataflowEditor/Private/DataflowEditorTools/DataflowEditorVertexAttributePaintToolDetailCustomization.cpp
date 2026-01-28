@@ -142,10 +142,13 @@ namespace UE::Dataflow::Editor
 					})
 				.OnValueChanged_Lambda([this](EDataflowEditorToolEditMode Mode)
 					{
-						if (ToolProperties.IsValid())
+						if (Tool.IsValid() && ToolProperties.IsValid())
 						{
 							ToolProperties->EditingMode = Mode;
-							// TODO(ccaillaud) ==>> ToolProperties->OwnerTool->ToggleEditingMode();
+							if (Mode == EDataflowEditorToolEditMode::Mesh)
+							{
+								Tool->SetMirrorPlaneWidgetVisible(false);
+							}
 							if (CurrentDetailBuilder)
 							{
 								CurrentDetailBuilder->ForceRefreshDetails();
@@ -1111,7 +1114,35 @@ namespace UE::Dataflow::Editor
 			]
 			.ValueContent()
 			[
-				MakeMirrorAxisWidget()
+				MakeMirrorShowAndAxisWidget()
+			];
+	}
+
+	void FVertexAttributePaintToolDetailCustomization::AddBrushMirrorHideOnBrushStrokeRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		BrushCategory.AddCustomRow(LOCTEXT("BrushMirrorHideOnBrushStrokeCategory", "Brush Mirror Hide On Brush Stroke"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("BrushMirrorHideOnBrushStrokeLabel", "Hide Plane When Painting"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("BrushMirrorHideOnBrushStrokeTooltip", "When painting, hide the mirror plane widget in the viewport."))
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([ToolProperties = ToolProperties]()
+					{
+						const bool bIsChecked = (ToolProperties.IsValid() && ToolProperties->MirrorProperties.bHideOnBrushStroke);
+						return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
+					{
+						if (ToolProperties.IsValid())
+						{
+							ToolProperties->MirrorProperties.bHideOnBrushStroke = (InCheckBoxState == ECheckBoxState::Checked);
+						}
+					})
 			];
 	}
 
@@ -1123,7 +1154,7 @@ namespace UE::Dataflow::Editor
 				SNew(STextBlock)
 					.Text(LOCTEXT("BrushMirrorObjectSpaceLabel", "Object Space"))
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					.ToolTipText(LOCTEXT("BrushMirrorObjectSpaceTooltip", "When checked, the planes will be centered on the object bounds."))
+					.ToolTipText(LOCTEXT("BrushMirrorObjectSpaceTooltip", "When checked, the mirror plane widget will be centered on the object bounds."))
 			]
 			.ValueContent()
 			[
@@ -1138,6 +1169,8 @@ namespace UE::Dataflow::Editor
 			AddBrushMirrorEnableRow(BrushCategory);
 
 			AddBrushMirrorPlaneRow(BrushCategory);
+
+			AddBrushMirrorHideOnBrushStrokeRow(BrushCategory);
 
 			AddBrushMirrorObjectSpaceRow(BrushCategory);
 		}
@@ -1745,13 +1778,13 @@ namespace UE::Dataflow::Editor
 				"Z: copies weights across the XY plane."))
 			.Value_Lambda([this]()
 				{
-					return ToolProperties.IsValid() ? ToolProperties->MirrorProperties.MirrorAxis : TEnumAsByte<EAxis::Type>(EAxis::X);
+					return Tool.IsValid()? Tool->GetMirrorAxis(): EAxis::X;
 				})
 			.OnValueChanged_Lambda([this](EAxis::Type Mode)
 				{
-					if (ToolProperties.IsValid())
+					if (Tool.IsValid())
 					{
-						ToolProperties->MirrorProperties.MirrorAxis = Mode;
+						Tool->SetMirrorAxis(Mode);
 					}
 				})
 			+ SSegmentedControl<EAxis::Type>::Slot(EAxis::X)
@@ -1760,6 +1793,49 @@ namespace UE::Dataflow::Editor
 			.Text(LOCTEXT("MirrorYLabel", "Y"))
 			+ SSegmentedControl<EAxis::Type>::Slot(EAxis::Z)
 			.Text(LOCTEXT("MirrorZLabel", "Z"));
+	}
+
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorShowAndAxisWidget() const
+	{
+		TSharedRef<SWidget> ShowButton = SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+			.ToolTipText(LOCTEXT("MirrorPlaneShowHide", "Toggle the mirror plane visibility in the viewport."))
+			.HAlign(HAlign_Center)
+			.Padding(2)
+			.IsChecked_Lambda([this]()-> ECheckBoxState
+			{
+				return (Tool.IsValid() && Tool->IsMirrorPlaneWidgetVisible())? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
+			{
+				if (Tool.IsValid())
+				{
+					Tool->SetMirrorPlaneWidgetVisible(NewState == ECheckBoxState::Checked);
+				}
+			})
+			[
+				SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FAppStyle::GetBrush("Level.VisibleIcon16x"))
+			];
+
+		auto AxisWidgetIsEnabled = [this]()
+			{
+				return (Tool.IsValid() && ((Tool->IsInBrushMode() && Tool->IsBrushMirroringEnabled()) || !Tool->IsInBrushMode()));
+			};
+
+		return SNew(SHorizontalBox)
+			.IsEnabled_Lambda(AxisWidgetIsEnabled)
+			+ SHorizontalBox::Slot()
+			.FillWidth(.25f)
+			[
+				ShowButton
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(.75f)
+			[
+				MakeMirrorAxisWidget()
+			];
 	}
 
 	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorDirectionButtonsWidget() const
@@ -1788,7 +1864,7 @@ namespace UE::Dataflow::Editor
 
 	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeMirrorPlaneWidget(bool bShowDirection) const
 	{
-		TSharedRef<SWidget> XYZButtonsWidget = MakeMirrorAxisWidget();
+		TSharedRef<SWidget> XYZButtonsWidget = MakeMirrorShowAndAxisWidget();
 		TSharedRef<SWidget> MirrorDirectionButtonsWidget =
 			bShowDirection
 			? MakeMirrorDirectionButtonsWidget()
@@ -1809,11 +1885,13 @@ namespace UE::Dataflow::Editor
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.FillWidth(0.5f)
 				[
 					XYZButtonsWidget
 				]
 
 				+ SHorizontalBox::Slot()
+				.FillWidth(0.5f)
 				[
 					MirrorDirectionButtonsWidget
 				]

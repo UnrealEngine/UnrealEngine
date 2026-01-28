@@ -51,6 +51,7 @@ namespace UE::Dataflow::Editor
 		TSharedRef<SWidget> MakeBrushMirrorEnableWidget() const;
 		void AddBrushMirrorEnableRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushMirrorPlaneRow(IDetailCategoryBuilder& BrushCategory) const;
+		void AddBrushMirrorHideOnBrushStrokeRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushMirrorObjectSpaceRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushMirrorUI(IDetailLayoutBuilder& DetailBuilder) const;
 
@@ -73,6 +74,7 @@ namespace UE::Dataflow::Editor
 		void MakeSelectionCopyAndPasteRow(IDetailCategoryBuilder& EditValuesCategory) const;
 		
 		TSharedRef<SWidget> MakeMirrorAxisWidget() const;
+		TSharedRef<SWidget> MakeMirrorShowAndAxisWidget() const;
 		TSharedRef<SWidget> MakeMirrorDirectionButtonsWidget() const;
 		TSharedRef<SWidget> MakeMirrorPlaneWidget(bool bShowDirection) const;
 		TSharedRef<SWidget> MakeMirrorObjectSpaceCheckboxWidget() const;

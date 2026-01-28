@@ -275,6 +275,10 @@ struct FDataflowEditorVertexAttributePaintToolMirrorProperties
 	UPROPERTY()
 	bool bObjectSpace = true;
 
+	/* if true, the mirror planes will be hidden when actively painting */
+	UPROPERTY()
+	bool bHideOnBrushStroke = false;
+
 	UPROPERTY()
 	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::X;
 
@@ -543,8 +547,12 @@ protected:
 	void EnableBrushMirroring(bool bEnable);
 	bool IsBrushMirroringEnabled() const;
 
+	void SetMirrorPlaneWidgetVisible(bool bVisible);
+	bool IsMirrorPlaneWidgetVisible();
+
 	bool IsBrushMirroringInObjectSpace() const;
 
+	void SetMirrorAxis(EAxis::Type InAxis);
 	EAxis::Type GetMirrorAxis() const;
 
 	void InitializeMirrorIndicator();
@@ -640,6 +648,8 @@ protected:
 	bool bPendingPickWeight = false;
 	bool bBrushIsHoverMesh = false;
 	bool bBrushMirroringEnabled = false;
+	bool bMirrorPlaneWidgetVisible = true;
+	bool bIsMirrorHiddenBecauseOfBrushStroke = false;
 
 	TArray<int32> ROITriangleBuffer;
 	TArray<double> ROIWeightValueBuffer;
