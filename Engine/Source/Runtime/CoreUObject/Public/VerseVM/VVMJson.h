@@ -14,7 +14,9 @@ struct VValue;
 // constants for Persistence JSON
 namespace Persistence
 {
+// Only needed until PDSS no longer needs this field.
 constexpr TCHAR PackageNameKey[] = TEXT("$package_name");
+// Only needed until PDSS no longer needs this field.
 constexpr TCHAR ClassNameKey[] = TEXT("$class_name");
 constexpr TCHAR KeyKey[] = TEXT("k");
 constexpr TCHAR ValueKey[] = TEXT("v");

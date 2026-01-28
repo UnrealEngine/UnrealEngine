@@ -190,8 +190,6 @@ TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFo
 		VPackage& Package = NamedType.GetPackage();
 		FUtf8String PackageName{Verse::Names::GetUPackagePath<UTF8CHAR>(Package.GetName().AsStringView())};
 		FUtf8String ClassName{NamedType.GetFullName()};
-		// This information is only needed by the BPVM, as the Verse VM has enough
-		// context from the VClass.
 		JsonObject->SetField(Persistence::PackageNameKey, MakeShared<TJsonValueString<UTF8CHAR>>(::MoveTemp(PackageName)));
 		JsonObject->SetField(Persistence::ClassNameKey, MakeShared<TJsonValueString<UTF8CHAR>>(::MoveTemp(ClassName)));
 	}
