@@ -1955,6 +1955,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		GraphInstance->SetGraph(Graph_DEPRECATED);
 		Graph_DEPRECATED = nullptr;
 	}
+	
+	GenerationRadii.ApplyDeprecation();
 
 	SetupCallbacksOnCreation();
 

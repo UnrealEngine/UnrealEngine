@@ -624,6 +624,8 @@ void UPCGGraph::PostLoad()
 		FixInvalidEdges();
 	}
 
+	GenerationRadii.ApplyDeprecation();
+
 	GraphCustomization.Graph = this;
 #endif // WITH_EDITOR
 }
@@ -1774,8 +1776,9 @@ bool UPCGGraph::Recompile()
 
 void UPCGGraph::OnPCGQualityLevelChanged()
 {
-	bool bContainsQualityControlFlowNode = false;
+	// No need to broadcast a refresh here since relevant execution sources will be refreshed from UPCGSubsystem::OnPCGQualityLevelChanged()
 
+	// If we have a quality branch/select node we need to broadcast a cosmetic change to update the pin visualization.
 	for (UPCGNode* Node : Nodes)
 	{
 		if (!Node)
@@ -1788,13 +1791,7 @@ void UPCGGraph::OnPCGQualityLevelChanged()
 		if (Settings && (Settings->IsA<UPCGQualityBranchSettings>() || Settings->IsA<UPCGQualitySelectSettings>()))
 		{
 			Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
-			bContainsQualityControlFlowNode = true;
 		}
-	}
-
-	if (bContainsQualityControlFlowNode)
-	{
-		OnGraphChangedDelegate.Broadcast(this, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
 	}
 }
 

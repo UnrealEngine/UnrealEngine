@@ -471,9 +471,9 @@ void UPCGSubsystem::OnPCGQualityLevelChanged()
 			{
 				Graph->OnPCGQualityLevelChanged();
 			}
-#else
-			RefreshRuntimeGenExecutionSource(InExecutionSource, EPCGChangeType::GenerationGrid);
 #endif
+
+			RefreshRuntimeGenExecutionSource(InExecutionSource, EPCGChangeType::GenerationGrid);
 		}
 	});
 }

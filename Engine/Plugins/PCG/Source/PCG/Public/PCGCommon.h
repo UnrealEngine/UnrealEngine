@@ -4,6 +4,7 @@
 
 #include "PCGPointPropertiesTraits.h"
 
+#include "PerQualityLevelProperties.h"
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
 #include "Async/SharedMutex.h"
@@ -574,49 +575,92 @@ public:
 
 	UE_API bool operator==(const FPCGRuntimeGenerationRadii& Other) const;
 
+#if WITH_EDITOR
+	UE_API void ApplyDeprecation();
+#endif
+
+	friend UE_API uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& In);
+
 	static constexpr double DefaultGenerationRadiusMultiplier = 2.0;
 	static constexpr double DefaultCleanupRadiusMultiplier = 1.1;
 
+protected:
 	/** The distance (in centimeters) at which the component will be considered for generation by the RuntimeGenerationScheduler. For partitioned components, this also acts as the unbounded generation radius. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius = PCGHiGenGrid::UnboundedGridSize() * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat RadiusUnbounded = PCGHiGenGrid::UnboundedGridSize() * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid4) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid4) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid8) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid8) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius1600 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid16) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius1600 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid16) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius3200 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid32) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius3200 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid32) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius6400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid64) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius6400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid64) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius12800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid128) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius12800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid128) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius25600 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid256) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius25600 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid256) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius51200 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid512) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius51200 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid512) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius102400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid1024) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius102400 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid1024) * DefaultGenerationRadiusMultiplier;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
-	double GenerationRadius204800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid2048) * DefaultGenerationRadiusMultiplier;
+	FPerQualityLevelFloat Radius204800 = PCGHiGenGrid::GridToGridSize(EPCGHiGenGrid::Grid2048) * DefaultGenerationRadiusMultiplier;
 
 	/** Multiplier on the GenerationRadius to control the distance at which runtime generated components will be cleaned up. Applied per grid size. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta = (UIMin = "1.0", ClampMin = "1.0"))
-	double CleanupRadiusMultiplier = DefaultCleanupRadiusMultiplier;
-};
+	FPerQualityLevelFloat CleanupRadiusScalar = DefaultCleanupRadiusMultiplier;
 
-UE_API uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& InGenerationRadii);
+	// Deprecated section
+public:
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use RadiusUnbounded instead"))
+	double GenerationRadius = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius400 instead"))
+	double GenerationRadius400 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius800 instead"))
+	double GenerationRadius800 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius1600 instead"))
+	double GenerationRadius1600 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius3200 instead"))
+	double GenerationRadius3200 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius6400 instead"))
+	double GenerationRadius6400 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius12800 instead"))
+	double GenerationRadius12800 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius25600 instead"))
+	double GenerationRadius25600 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius51200 instead"))
+	double GenerationRadius51200 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius102400 instead"))
+	double GenerationRadius102400 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Radius204800 instead"))
+	double GenerationRadius204800 = 0.0;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use CleanupRadiusScalar instead"))
+	double CleanupRadiusMultiplier = 0.0;
+};
 
 struct FInstancedPropertyBag;
 
