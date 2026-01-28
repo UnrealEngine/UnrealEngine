@@ -6,15 +6,28 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentBuilderRegistry.h"
+#include "MetasoundFrontendSearchEngine.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaSound"
 
 bool FMetaSoundFrontendDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
+	using namespace Metasound::Frontend;
+
+	TSharedRef<FDocumentModifyDelegates> ModifyDelegates = MakeShared<FDocumentModifyDelegates>(OutBuilder.GetDocumentDelegates());
+	OutBuilder.ClearDocument(ModifyDelegates);
+
 #if WITH_EDITORONLY_DATA
 	OutBuilder.SetIsGraphEditable(false);
 #endif // WITH_EDITORONLY_DATA
+
+	// Add required interfaces, but disable editing to ensure document maintains valid state
+	// (ex. MetaSound sources need  the source interface to properly initialize a null-rendering
+	// MetaSound generator.)
+	TArray<FMetasoundFrontendVersion> InitVersions = ISearchEngine::Get().FindUClassDefaultInterfaceVersions(OutBuilder.GetBuilderClassPath());
+	FModifyInterfaceOptions Options({ }, MoveTemp(InitVersions));
+	OutBuilder.ModifyInterfaces(MoveTemp(Options));
 
 	return true;
 }

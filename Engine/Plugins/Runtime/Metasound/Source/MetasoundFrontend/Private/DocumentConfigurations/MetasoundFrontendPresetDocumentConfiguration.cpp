@@ -86,7 +86,10 @@ bool FMetaSoundFrontendPresetDocumentConfiguration::ConfigureDocument(FMetaSound
 		}
 	}
 
-	return false;
+	// Need to return default document configuration when reference is invalid as by default, no referenced parent is set and
+	// configuration must be valid when default constructed for testing purposes.  Data Validation provides place to surface
+	// error (i.e. when saving).
+	return Super::ConfigureDocument(OutBuilder);
 }
 
 EDataValidationResult FMetaSoundFrontendPresetDocumentConfiguration::IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const

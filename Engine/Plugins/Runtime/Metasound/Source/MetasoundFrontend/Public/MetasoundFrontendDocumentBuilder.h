@@ -859,6 +859,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	};
 #endif // WITH_EDITORONLY_DATA
 
+	UE_API const FTopLevelAssetPath GetBuilderClassPath() const;
+
 private:
 	bool bInDocConfigScope = false;
 
@@ -944,8 +946,6 @@ private:
 
 	void IterateNodesConnectedWithVertex(const FMetasoundFrontendVertexHandle& Vertex, TFunctionRef<void(const FMetasoundFrontendEdge&, FMetasoundFrontendNode&)> NodeIndexIterFunc, const FGuid& InPageID);
 
-	const FTopLevelAssetPath GetBuilderClassPath() const;
-	
 	UE_API FMetasoundFrontendDocument& GetDocumentChecked() const;
 	UE_API IMetaSoundDocumentInterface& GetDocumentInterfaceChecked() const;
 
