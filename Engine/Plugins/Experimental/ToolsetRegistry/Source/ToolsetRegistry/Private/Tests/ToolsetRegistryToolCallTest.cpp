@@ -15,6 +15,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 #define DEBUG_PRINT_JSONS_TO_LOG 0
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 namespace UE::ToolsetRegistry
 {
 	namespace
@@ -35,8 +37,6 @@ namespace UE::ToolsetRegistry
 			}
 		}
 	}
-
-#if WITH_DEV_AUTOMATION_TESTS
 
 	// Test function with required param.
 
