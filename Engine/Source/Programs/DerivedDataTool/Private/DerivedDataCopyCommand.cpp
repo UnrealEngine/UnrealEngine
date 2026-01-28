@@ -17,7 +17,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheReplay.h"
-#include "DerivedDataCacheRequestTraits.h"
+#include "DerivedDataCacheTraits.h"
 #include "DerivedDataConfig.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataSerialization.h"
@@ -811,19 +811,9 @@ uint32 FCopyContext::Find(uint32 HeadValueIndex, const FValue& SearchValue) cons
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline static const FCacheKey& GetKeyFromResponse(const FCacheGetResponse& Response)
-{
-	return Response.Record.GetKey();
-}
-
 inline static TConstArrayView<FValueWithId> GetValuesFromResponse(const FCacheGetResponse& Response)
 {
 	return Response.Record.GetValues();
-}
-
-inline static const FCacheKey& GetKeyFromResponse(const FCacheGetValueResponse& Response)
-{
-	return Response.Key;
 }
 
 inline static const FValue& GetValuesFromResponse(const FCacheGetValueResponse& Response)
@@ -911,7 +901,7 @@ public:
 		for (const FCachePutRequest& Request : Requests)
 		{
 			const FCachePutResponse& Response = Responses[Index++];
-			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Key))
+			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Request.Record.GetKey()))
 			{
 				AddRecord(Request.Name, Request.Record.GetKey(), Request.Record.GetValues());
 			}
@@ -1341,13 +1331,13 @@ private:
 			{
 				Request.Flags.TargetMissingMask.fetch_or(uint32(1) << TargetIndex, std::memory_order_relaxed);
 				UE_LOGFMT(LogDerivedDataTool, Verbose, "Value in target '{Target}' missing for {Key} from '{Name}'.",
-					Context.TargetNames[TargetIndex], GetKeyFromResponse(Response), Response.Name);
+					Context.TargetNames[TargetIndex], GetCacheKey(Response), Response.Name);
 			}
 			else if (Context.Find(Index, GetValuesFromResponse(Response)) == MAX_uint32)
 			{
 				Request.Flags.TargetDiffersMask.fetch_or(uint32(1) << TargetIndex, std::memory_order_relaxed);
 				UE_LOGFMT(LogDerivedDataTool, Display, "Value in target '{Target}' differs for {Key} from '{Name}'.",
-					Context.TargetNames[TargetIndex], GetKeyFromResponse(Response), Response.Name);
+					Context.TargetNames[TargetIndex], GetCacheKey(Response), Response.Name);
 			}
 
 			Batch.Complete();
@@ -1456,19 +1446,19 @@ private:
 			{
 				Request.Flags.SourceMask.fetch_or(FCopyFlags::SourceMissingFlag, std::memory_order_relaxed);
 				UE_LOGFMT(LogDerivedDataTool, Error, "Value in source missing for {Key} from '{Name}'.",
-					GetKeyFromResponse(Response), Response.Name);
+					GetCacheKey(Response), Response.Name);
 			}
 			else if (!HasDataInResponse(Response))
 			{
 				Request.Flags.SourceMask.fetch_or(FCopyFlags::SourceMissingFlag, std::memory_order_relaxed);
 				UE_LOGFMT(LogDerivedDataTool, Error, "Value in source missing data for {Key} from '{Name}'.",
-					GetKeyFromResponse(Response), Response.Name);
+					GetCacheKey(Response), Response.Name);
 			}
 			else if (Context.Find(Index, GetValuesFromResponse(Response)) == MAX_uint32)
 			{
 				Request.Flags.SourceMask.fetch_or(FCopyFlags::SourceDiffersFlag, std::memory_order_relaxed);
 				UE_LOGFMT(LogDerivedDataTool, Error, "Value in source differs for {Key} from '{Name}'.",
-					GetKeyFromResponse(Response), Response.Name);
+					GetCacheKey(Response), Response.Name);
 			}
 			else
 			{
@@ -1598,7 +1588,7 @@ private:
 			if (Response.Status != EStatus::Ok && !Context.Params.bDebugSkipPut)
 			{
 				UE_LOGFMT(LogDerivedDataTool, Warning, "Failed to store to '{Target}' for {Key} from '{Name}'.",
-					Context.TargetNames[TargetIndex], Response.Key, Response.Name);
+					Context.TargetNames[TargetIndex], GetCacheKey(Response), Response.Name);
 			}
 			else
 			{

@@ -5,7 +5,7 @@
 #include "Async/Mutex.h"
 #include "Containers/ContainersFwd.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheRequestTraits.h"
+#include "DerivedDataCacheTraits.h"
 #include "Misc/MonotonicTime.h"
 #include "Templates/DontCopy.h"
 
