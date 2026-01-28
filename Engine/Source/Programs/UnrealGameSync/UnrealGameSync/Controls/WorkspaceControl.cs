@@ -1104,110 +1104,131 @@ namespace UnrealGameSync
 			StartWorkspaceUpdate(changeNumber, options, null, skipKnownChangeLists);
 		}
 
-		void StartWorkspaceUpdate(int changeNumber, WorkspaceUpdateOptions options, WorkspaceUpdateCallback? callback, bool skipKnownChangeLists)
+		async void StartWorkspaceUpdate(int changeNumber, WorkspaceUpdateOptions options, WorkspaceUpdateCallback? callback, bool skipKnownChangeLists)
 		{
-			if ((options & (WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.Build)) != 0 && GetProcessesRunningInWorkspace().Length > 0)
+			try
 			{
-				if ((options & WorkspaceUpdateOptions.ScheduledBuild) != 0)
+				if ((options & (WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.Build)) != 0 && GetProcessesRunningInWorkspace().Length > 0)
 				{
-					SyncLog.Clear();
-					SyncLog.AppendLine("Editor is open; scheduled sync has been aborted.");
-					return;
-				}
-				else
-				{
-					if (!WaitForProgramsToFinish())
+					if ((options & WorkspaceUpdateOptions.ScheduledBuild) != 0)
 					{
+						SyncLog.Clear();
+						SyncLog.AppendLine("Editor is open; scheduled sync has been aborted.");
 						return;
 					}
-				}
-			}
-
-			// add the base content for uefn projects
-			if (ProjectInfo.IsUEFNProject && _workspaceSettings.SyncBaseContent)
-			{
-				options |= WorkspaceUpdateOptions.SyncBaseContent;
-			}
-
-			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(
-				GetSyncCategories(), 
-				_projectSettings.Preset, 
-				GetPresets(), 
-				_settings.Global.Filter, 
-				_workspaceSettings.Filter, 
-				_perforceMonitor.LatestPerforceConfigSection());
-
-			WorkspaceUpdateContext context = new WorkspaceUpdateContext(
-				changeNumber,
-				options,
-				GetEditorBuildConfig(),
-				combinedSyncFilter,
-				_projectSettings.BuildSteps,
-				null);
-
-			if (options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent) && ProjectInfo.IsUEFNProject)
-			{
-				context.BaseContentPaths = GetBaseContentPaths();
-			}
-
-			if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !ProjectInfo.IsUEFNProject && !_projectSettings.ArchivesDeactivated)
-			{
-				IReadOnlyList<IArchiveChannel> archives = GetArchiveChannels();
-				foreach (IArchiveChannel archive in archives)
-				{
-					context.ArchiveTypeToArchive[archive.Type] = null;
-				}
-
-				List<IArchiveChannel> selectedArchiveChannels = GetSelectedArchiveChannels(archives);
-
-				// check if there is any project override and take precedence on the global archive
-				List<IArchiveChannel> selectedProjectOverrideArchiveChannels = GetSelectedProjectOverrideArchiveChannels(archives);
-				if (selectedProjectOverrideArchiveChannels.Any())
-				{
-					selectedArchiveChannels = selectedProjectOverrideArchiveChannels;
-				}
-
-				foreach (IArchiveChannel archiveChannel in selectedArchiveChannels)
-				{
-					IArchive? archivePath = GetArchiveForChangeNumber(archiveChannel, changeNumber, skipKnownChangeLists);
-					if (archivePath == null)
+					else
 					{
-						MessageBox.Show(String.Format("There are no compiled \"{0}\" binaries for this change. To sync it, you must disable syncing of precompiled editor binaries.", archiveChannel.Name));
-						return;
-					}
-
-					if (archiveChannel.Type == IArchiveChannel.EditorArchiveType)
-					{
-						context.Options &= ~(WorkspaceUpdateOptions.Build | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.OpenSolutionAfterSync);
-					}
-
-					string[]? zippedBinariesSyncFilter;
-					if (TryGetProjectSetting(_perforceMonitor.LatestProjectConfigFile, "ZippedBinariesSyncFilter", out zippedBinariesSyncFilter) && zippedBinariesSyncFilter.Length > 0)
-					{
-						context.SyncFilter.AddRange(zippedBinariesSyncFilter);
-					}
-
-					context.ArchiveTypeToArchive[archiveChannel.Type] = archivePath;
-				}
-
-				if ((selectedArchiveChannels.Count == 1) && (!selectedArchiveChannels[0].IgnoreRequiredBadges) && (_projectSettings.RequiredBadges.Count > 0))
-				{
-					if (!CanSyncChange(changeNumber, skipKnownChangeLists))
-					{
-						MessageBox.Show(String.Format("This change has not passed the required tests \"{0}\". To sync it, you must disable syncing of precompiled editor binaries.", String.Join(", ", _projectSettings.RequiredBadges)));
-						return;
+						if (!WaitForProgramsToFinish())
+						{
+							return;
+						}
 					}
 				}
-			}
 
-			if (options.HasFlag(WorkspaceUpdateOptions.ImportSnapshots))
+				// add the base content for uefn projects
+				if (ProjectInfo.IsUEFNProject && _workspaceSettings.SyncBaseContent)
+				{
+					options |= WorkspaceUpdateOptions.SyncBaseContent;
+				}
+
+				string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(
+					GetSyncCategories(),
+					_projectSettings.Preset,
+					GetPresets(),
+					_settings.Global.Filter,
+					_workspaceSettings.Filter,
+					_perforceMonitor.LatestPerforceConfigSection());
+
+				WorkspaceUpdateContext context = new WorkspaceUpdateContext(
+					changeNumber,
+					options,
+					GetEditorBuildConfig(),
+					combinedSyncFilter,
+					_projectSettings.BuildSteps,
+					null);
+
+				if (options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent) && ProjectInfo.IsUEFNProject)
+				{
+					context.BaseContentPaths = GetBaseContentPaths();
+				}
+
+				if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !_projectSettings.ArchivesDeactivated)
+				{
+					IReadOnlyList<IArchiveChannel> archives = GetArchiveChannels();
+					foreach (IArchiveChannel archive in archives)
+					{
+						context.ArchiveTypeToArchive[archive.Type] = null;
+					}
+
+					List<IArchiveChannel> selectedArchiveChannels = GetSelectedArchiveChannels(archives);
+
+					// check if there is any project override and take precedence on the global archive
+					List<IArchiveChannel> selectedProjectOverrideArchiveChannels = GetSelectedProjectOverrideArchiveChannels(archives);
+					if (selectedProjectOverrideArchiveChannels.Any())
+					{
+						selectedArchiveChannels = selectedProjectOverrideArchiveChannels;
+					}
+
+					int archivesChangeNumber = changeNumber;
+
+					ConfigSection? projectSection = _perforceMonitor.LatestProjectConfigFile.FindSection(SelectedProjectIdentifier);
+					if (projectSection != null)
+					{
+						string changeListOverride = projectSection.GetValue("ArchivesChangeListOverride", String.Empty);
+						if (!String.IsNullOrWhiteSpace(changeListOverride))
+						{
+							archivesChangeNumber = await ArchiveOverrideFactory.Create(changeListOverride, _perforceSettings, _logger).GetChangelistAsync(changeNumber);
+							skipKnownChangeLists = true;
+							SyncLog.AppendLine($"Using CL override '{changeNumber}' -> '{archivesChangeNumber}' for '{SelectedProjectIdentifier}'");
+						}
+					}
+
+					foreach (IArchiveChannel archiveChannel in selectedArchiveChannels)
+					{
+						IArchive? archivePath = GetArchiveForChangeNumber(archiveChannel, archivesChangeNumber, skipKnownChangeLists);
+						if (archivePath == null)
+						{
+							MessageBox.Show(String.Format("There are no compiled \"{0}\" binaries for this change. To sync it, you must disable syncing of precompiled editor binaries.", archiveChannel.Name));
+							return;
+						}
+
+						if (archiveChannel.Type == IArchiveChannel.EditorArchiveType)
+						{
+							context.Options &= ~(WorkspaceUpdateOptions.Build | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.OpenSolutionAfterSync);
+						}
+
+						string[]? zippedBinariesSyncFilter;
+						if (TryGetProjectSetting(_perforceMonitor.LatestProjectConfigFile, "ZippedBinariesSyncFilter", out zippedBinariesSyncFilter) && zippedBinariesSyncFilter.Length > 0)
+						{
+							context.SyncFilter.AddRange(zippedBinariesSyncFilter);
+						}
+
+						context.ArchiveTypeToArchive[archiveChannel.Type] = archivePath;
+					}
+
+					if ((selectedArchiveChannels.Count == 1) && (!selectedArchiveChannels[0].IgnoreRequiredBadges) && (_projectSettings.RequiredBadges.Count > 0))
+					{
+						if (!CanSyncChange(changeNumber, skipKnownChangeLists))
+						{
+							MessageBox.Show(String.Format("This change has not passed the required tests \"{0}\". To sync it, you must disable syncing of precompiled editor binaries.", String.Join(", ", _projectSettings.RequiredBadges)));
+							return;
+						}
+					}
+				}
+
+				if (options.HasFlag(WorkspaceUpdateOptions.ImportSnapshots))
+				{
+					context.Snapshots.AddRange(_settings.Snapshots);
+					context.SnapshotHost = _settings.SnapshotHost;
+					context.SnapshotNamespace = _settings.SnapshotNamespace;
+				}
+
+				StartWorkspaceUpdate(context, callback);
+			}
+			catch (Exception e)
 			{
-				context.Snapshots.AddRange(_settings.Snapshots);
-				context.SnapshotHost = _settings.SnapshotHost;
-				context.SnapshotNamespace = _settings.SnapshotNamespace;
+				_logger.LogError(e, "Exception raised in StartWorkspaceUpdate");
 			}
-
-			StartWorkspaceUpdate(context, callback);
 		}
 
 		void StartWorkspaceUpdate(WorkspaceUpdateContext context, WorkspaceUpdateCallback? callback)
@@ -2059,6 +2080,7 @@ namespace UnrealGameSync
 
 			return false;
 		}
+
 		ISet<string> GetBaseContentPaths()
 		{
 			return ConfigUtils.GetBaseContentPaths(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier);
@@ -2460,9 +2482,8 @@ namespace UnrealGameSync
 				return false;
 			}
 
-			// We do not support pcb's when a UEFN project is selected, so we can sync any changelist
 			// if the PCBS are deactivated for this project we can sync any changelist
-			if (ProjectInfo.IsUEFNProject || _projectSettings.ArchivesDeactivated)
+			if (_projectSettings.ArchivesDeactivated)
 			{
 				return true;
 			}
@@ -5364,34 +5385,22 @@ namespace UnrealGameSync
 			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Clear();
 			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Clear();
 
-			if (ProjectInfo.IsUEFNProject)
-			{
-				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
-				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = "Precompiled binaries are not available for UEFN projects";
-				OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
-
-				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
-				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = "Precompiled binaries are not available for UEFN projects";
-				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
-			}
-			else
-			{
 				IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
-				if (channels == null || channels.Count == 0)
+			if (channels.Count == 0)
 				{
 					OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
-					OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = String.Format("Precompiled binaries are not available for {0}", SelectedProjectIdentifier);
+				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = $@"Precompiled binaries are not available for {SelectedProjectIdentifier}";
 					OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
 
 					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
-					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = String.Format("Precompiled binaries are not available for {0}", SelectedProjectIdentifier);
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = $@"Precompiled binaries are not available for {SelectedProjectIdentifier}";
 					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
 				}
 				else
 				{
 					// setup global archives channels
 					{
-						List<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(channels);
+					IReadOnlyList<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(channels);
 
 						OptionsContextMenu_SyncPrecompiledBinaries.Enabled = true;
 						OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = null;
@@ -5421,7 +5430,7 @@ namespace UnrealGameSync
 
 					// setup project archives channels
 					{
-						List<IArchiveChannel> selectedArchives = GetSelectedProjectOverrideArchiveChannels(channels);
+					IReadOnlyList<IArchiveChannel> selectedArchives = GetSelectedProjectOverrideArchiveChannels(channels);
 
 						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = true;
 						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = null;
@@ -5454,7 +5463,6 @@ namespace UnrealGameSync
 						}
 					}
 				}
-			}
 
 			OptionsContextMenu_EditorBuildConfiguration.Enabled = !ShouldSyncPrecompiledEditor;
 			UpdateCheckedBuildConfig();
@@ -6353,12 +6361,11 @@ namespace UnrealGameSync
 				}
 				else
 				{
-					WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.ScheduledBuild;
-
-					if (ProjectInfo.IsUEFNProject == false)
-					{
-						options |= WorkspaceUpdateOptions.SyncArchives | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.Build;
-					}
+					WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync
+												 | WorkspaceUpdateOptions.ScheduledBuild
+												 | WorkspaceUpdateOptions.SyncArchives
+												 | WorkspaceUpdateOptions.GenerateProjectFiles
+												 | WorkspaceUpdateOptions.Build;
 
 					if (_settings.Global.AutoResolveConflicts)
 					{
@@ -6846,11 +6853,6 @@ namespace UnrealGameSync
 
 		private bool ShouldSyncPrecompiledEditor_Impl()
 		{
-			if (ProjectInfo.IsUEFNProject)
-			{
-				return false;
-			}
-
 			IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
 			if (channels.Any(x => x.Type == "Editor"))
 			{
@@ -6890,6 +6892,7 @@ namespace UnrealGameSync
 			{
 				AddOrUpdateBuildStep(projectBuildSteps, new ConfigObject(line));
 			}
+
 			return projectBuildSteps;
 		}
 
