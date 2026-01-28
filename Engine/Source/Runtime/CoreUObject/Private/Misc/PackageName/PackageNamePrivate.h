@@ -40,7 +40,17 @@ struct FLongPackagePathsSingleton
 
 	TDirectoryTree<UE::PackageName::FMountPoint*> RootPathTree;
 	TDirectoryTree<UE::PackageName::FMountPoint*> ContentPathTree;
-	TArray<TUniquePtr<UE::PackageName::FMountPoint>> MountPoints;
+	/**
+	 * Set of all MountPoints, possibly unmounted, looked up by SearchKey={LongPackageName,LocalPath}. 
+	 * Elements added later are assigned a higher priority and will be the ones findable in RootPathTree
+	 * and ContentPathTree if they have the same LongPackageName or LocalPath as another MountPoint.
+	 * This override system allows aliasing both of two LocalPaths that go to the same LongPackageName and two
+	 * LongPackageNames that go to the same LocalPath.
+	 */
+	TSet<UE::PackageName::FMountPointKeyByPtr> MountPoints;
+
+	/** Assigned and incremented to each new mountpoint, to establish override priority. */
+	uint32 NextMountOrder = 0;
 
 	// singleton
 	static FLongPackagePathsSingleton& Get();
@@ -49,17 +59,22 @@ struct FLongPackagePathsSingleton
 	void OnCoreUObjectInitialized();
 
 	/**
-	 * Given a content path return the consistently-formatted RelativePath and AbsolutePath, suitable for lookup based only on text
-	 * The RelativePath is consistent with FileManager relative paths.
+	 * Given LongPackageName and LocalPath, return the consistently-formatted LongPackageName, LocalPathStandard, and
+	 * LocalPathAbsolute, suitable for lookup in our maps of string to MountPoint.
+	 * LocalPathStandard is a relative path and is consistent with FileManager relative paths.
+	 * @return false if the input strings are not recognizable as mountpoint strings, else true.
 	 */
-	static UE::PackageName::FMountPoint ConstructMountPoint(const FString& RootPath, const FString& ContentPath,
-		UE::PackageName::EMountFlags Flags);
+	bool TryNormalizePaths(const FString& InLongPackageName, const FString& InLocalPath,
+		FString& OutLongPackageName, FString& OutLocalPathStandard, FString& OutLocalPathAbsolute, bool bSilenceLogs);
+	bool TryNormalizeLongPackageNamePath(const FString& InLongPackageName, FString& OutLongPackageName,
+		bool bSilenceLogs);
+	bool TryNormalizeLocalPath(const FString& InLocalPath, FString& OutLocalPathStandard,
+		FString& OutLocalPathAbsolute, bool bSilenceLogs);
 
 	void InsertMountPoint(const FString& RootPath, const FString& ContentPath);
 
 	/** This will remove a previously inserted mount point. */
 	void RemoveMountPoint(const FString& RootPath, const FString& ContentPath);
-	void RemoveMountPoint(const UE::PackageName::FMountPoint& MountPoint);
 
 	/** Checks whether the specific root path is a valid mount point. */
 	bool MountPointExists(FStringView RootPath);
@@ -72,6 +87,7 @@ private:
 #endif
 	
 	FLongPackagePathsSingleton();
+	void ReassignMountOrders();
 
 #if !UE_BUILD_SHIPPING
 	void ExecDumpMountPoints(const TArray<FString>& Args);

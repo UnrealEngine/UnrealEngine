@@ -17,6 +17,7 @@
 #include "HAL/PlatformMath.h"
 #include "Internationalization/Text.h"
 #include "Logging/LogMacros.h"
+#include "Misc/MountPoint.h"
 #include "Misc/PackagePath.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
