@@ -118,12 +118,19 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 	switch (Reason)
 	{
 		case ETransactionStatus::AbortedByLanguage:
-			IncrementNumTransactionsAbortedByLanguageMetric();
+			IncrementNumTransactionalViolationsMetric();
 			break;
 		case ETransactionStatus::AbortedByRequest:
-			IncrementNumTransactionsAbortedByRequestMetric();
+			IncrementNumRequestedAbortsMetric();
 			break;
-		default:
+		case ETransactionStatus::AbortedByCascadingAbort:
+			IncrementNumRequestedCascadingAbortsMetric();
+			break;
+		case ETransactionStatus::AbortedByCascadingRetry:
+			IncrementNumRequestedCascadingRetriesMetric();
+			break;
+		[[unlikely]] default:
+			AUTORTFM_FATAL("invalid Reason in AbortTransaction: %d", static_cast<int>(Reason));
 			break;
 	}
 
@@ -467,6 +474,10 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				Status = EContextStatus::Retrying;
 				CompletionTasks.Reset();
 				RetryTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
+
+				// A retry is treated as a new top-level transaction.
+				IncrementNumTopLevelTransactionsStartedMetric();
+				IncrementNumTransactionsStartedMetric();
 				continue;
 
 			default:

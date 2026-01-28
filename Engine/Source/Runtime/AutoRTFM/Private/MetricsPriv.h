@@ -38,18 +38,32 @@ inline void IncrementNumTransactionsAbortedMetric(size_t Amount = 1)
 	GAutoRTFMMetrics.NumTransactionsAborted += Amount;
 }
 
-/** Increments counter for number of transactions aborted via user request (AbortTransaction). */
-inline void IncrementNumTransactionsAbortedByRequestMetric(size_t Amount = 1)
+/** Increments counter for number of calls to AbortTransaction. */
+inline void IncrementNumRequestedAbortsMetric(size_t Amount = 1)
 {
 	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-	GAutoRTFMMetrics.NumTransactionsAbortedByRequest += Amount;
+	GAutoRTFMMetrics.NumRequestedAborts += Amount;
 }
 
-/** Increments counter for number of transactions aborted due to violating transactionality (e.g. calling a non-closed function). */
-inline void IncrementNumTransactionsAbortedByLanguageMetric(size_t Amount = 1)
+/** Increments counter for number of CascadingAbortTransaction calls. */
+inline void IncrementNumRequestedCascadingAbortsMetric(size_t Amount = 1)
 {
 	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-	GAutoRTFMMetrics.NumTransactionsAbortedByLanguage += Amount;
+	GAutoRTFMMetrics.NumRequestedCascadingAborts += Amount;
+}
+
+/** Increments counter for number of CascadingRetryTransaction calls. */
+inline void IncrementNumRequestedCascadingRetriesMetric(size_t Amount = 1)
+{
+	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
+	GAutoRTFMMetrics.NumRequestedCascadingRetries += Amount;
+}
+
+/** Increments counter for number of transactional aborts caused by violating transactionality (unsupported calls or API misuse). */
+inline void IncrementNumTransactionalViolationsMetric(size_t Amount = 1)
+{
+	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
+	GAutoRTFMMetrics.NumTransactionalViolations += Amount;
 }
 
 /** Updates the peak memory usage metrics with the passed-in value, if it's higher than the current peak value. */

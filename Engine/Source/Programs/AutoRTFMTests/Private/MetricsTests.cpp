@@ -8,6 +8,7 @@
 #include "Utils.h"
 
 #include <algorithm>
+#include <stdio.h>
 
 TEST_CASE("Metrics.TransactionCounts")
 {
@@ -26,8 +27,10 @@ TEST_CASE("Metrics.TransactionCounts")
 		REQUIRE(Metrics.NumTransactionsStarted == 2);
 		REQUIRE(Metrics.NumTransactionsCommitted == 1);
 		REQUIRE(Metrics.NumTransactionsAborted == 1);
-		REQUIRE(Metrics.NumTransactionsAbortedByRequest == 1);
-		REQUIRE(Metrics.NumTransactionsAbortedByLanguage == 0);
+		REQUIRE(Metrics.NumRequestedAborts == 1);
+		REQUIRE(Metrics.NumRequestedCascadingAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingRetries == 0);
+		REQUIRE(Metrics.NumTransactionalViolations == 0);
 	}
 
 	SECTION("Nesting")
@@ -47,8 +50,10 @@ TEST_CASE("Metrics.TransactionCounts")
 		REQUIRE(Metrics.NumTransactionsStarted == 5);
 		REQUIRE(Metrics.NumTransactionsCommitted == 5);
 		REQUIRE(Metrics.NumTransactionsAborted == 0);
-		REQUIRE(Metrics.NumTransactionsAbortedByRequest == 0);
-		REQUIRE(Metrics.NumTransactionsAbortedByLanguage == 0);
+		REQUIRE(Metrics.NumRequestedAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingRetries == 0);
+		REQUIRE(Metrics.NumTransactionalViolations == 0);
 	}
 
 	SECTION("Scoped rollback")
@@ -63,8 +68,10 @@ TEST_CASE("Metrics.TransactionCounts")
 		REQUIRE(Metrics.NumTransactionsStarted == 2);
 		REQUIRE(Metrics.NumTransactionsCommitted == 1);
 		REQUIRE(Metrics.NumTransactionsAborted == 1);
-		REQUIRE(Metrics.NumTransactionsAbortedByRequest == 1);
-		REQUIRE(Metrics.NumTransactionsAbortedByLanguage == 0);
+		REQUIRE(Metrics.NumRequestedAborts == 1);
+		REQUIRE(Metrics.NumRequestedCascadingAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingRetries == 0);
+		REQUIRE(Metrics.NumTransactionalViolations == 0);
 	}
 
 	SECTION("Scoped commit")
@@ -79,8 +86,102 @@ TEST_CASE("Metrics.TransactionCounts")
 		REQUIRE(Metrics.NumTransactionsStarted == 2);
 		REQUIRE(Metrics.NumTransactionsCommitted == 2);
 		REQUIRE(Metrics.NumTransactionsAborted == 0);
-		REQUIRE(Metrics.NumTransactionsAbortedByRequest == 0);
-		REQUIRE(Metrics.NumTransactionsAbortedByLanguage == 0);
+		REQUIRE(Metrics.NumRequestedAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingRetries == 0);
+		REQUIRE(Metrics.NumTransactionalViolations == 0);
+	}
+
+	SECTION("Cascading abort")
+	{
+		AutoRTFM::Transact([]
+		{
+			AutoRTFM::Transact([]
+			{
+				AutoRTFM::CascadingAbortTransaction();
+			});
+		});
+		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
+		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTransactionsStarted == 2);
+		REQUIRE(Metrics.NumTransactionsCommitted == 0);
+		REQUIRE(Metrics.NumTransactionsAborted == 2);
+		REQUIRE(Metrics.NumRequestedAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingAborts == 1);
+		REQUIRE(Metrics.NumRequestedCascadingRetries == 0);
+		REQUIRE(Metrics.NumTransactionalViolations == 0);
+	}
+
+	SECTION("Cascading retry")
+	{
+		bool bShouldRetry = true;
+
+		AutoRTFM::Transact([&]
+		{
+			AutoRTFM::OnRetry([&]
+			{
+				bShouldRetry = false;
+			});
+
+			AutoRTFM::Transact([&]
+			{
+				if (bShouldRetry)
+				{
+					AutoRTFM::CascadingRetryTransaction();
+				}
+			});
+		});
+		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
+		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 2);
+		REQUIRE(Metrics.NumTransactionsStarted == 4);
+		REQUIRE(Metrics.NumTransactionsCommitted == 2);
+		REQUIRE(Metrics.NumTransactionsAborted == 2);
+		REQUIRE(Metrics.NumRequestedAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingRetries == 1);
+		REQUIRE(Metrics.NumTransactionalViolations == 0);
+	}
+
+	SECTION("Transactional violation - no closed function")
+	{
+		AutoRTFMTestUtils::FScopedInternalAbortAction Scoped1(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort);
+		AutoRTFMTestUtils::FScopedEnsureOnInternalAbort Scoped2(false);
+
+		AutoRTFM::Transact([]
+		{
+			(void)fopen("fopen() is not supported in a closed transaction", "rb");
+		});
+
+		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
+		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTransactionsCommitted == 0);
+		REQUIRE(Metrics.NumTransactionsAborted == 1);
+		REQUIRE(Metrics.NumRequestedAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingRetries == 0);
+		REQUIRE(Metrics.NumTransactionalViolations == 1);
+	}
+
+	SECTION("Transactional violation - unreachable")
+	{
+		AutoRTFMTestUtils::FScopedInternalAbortAction Scoped1(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort);
+		AutoRTFMTestUtils::FScopedEnsureOnInternalAbort Scoped2(false);
+
+		AutoRTFM::Transact([]
+		{
+			AutoRTFM::UnreachableIfClosed();
+		});
+
+		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
+		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTransactionsCommitted == 0);
+		REQUIRE(Metrics.NumTransactionsAborted == 1);
+		REQUIRE(Metrics.NumRequestedAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingAborts == 0);
+		REQUIRE(Metrics.NumRequestedCascadingRetries == 0);
+		REQUIRE(Metrics.NumTransactionalViolations == 1);
 	}
 }
 
