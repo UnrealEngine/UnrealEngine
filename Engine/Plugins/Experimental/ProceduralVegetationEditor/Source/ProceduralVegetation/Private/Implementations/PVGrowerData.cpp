@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVGrowerData.h"
+#include "ProceduralVegetationModule.h"
 
 void FPVBudDevelopment::SetData(const TArray<int>& InArray)
 {
@@ -83,52 +84,91 @@ void FPVBudStatus::SetData(const TArray<int>& InArray)
 	}
 }
 
+void UPVGrowerPrimitive::AddBranchBud(UPVGrowerPoint* Point)
+{
+	if (Point && !BranchBuds.Contains(Point->GetBudNumber()))
+	{
+		BranchBuds.Add(Point->GetBudNumber());
+		Point->RefCount++;
+	}
+}
+
+void UPVGrowerPrimitive::InsertBranchBud(UPVGrowerPoint* Point, int32 Index)
+{
+	if (Point && !BranchBuds.Contains(Point->GetBudNumber()))
+	{
+		BranchBuds.Insert(Point->GetBudNumber(),Index);
+		Point->RefCount++;
+	}
+}
+
 void UPVGrowerData::AddPoint(TObjectPtr<UPVGrowerPoint> Point, TObjectPtr<UPVGrowerPrimitive> Primitive, bool bAddToBranch /*= true*/)
 {
 	MaxBudNumber += 1;
 	Point->Bud.BudNumber = MaxBudNumber;
 	if (bAddToBranch)
 	{
-		Primitive->BranchBuds.Add(MaxBudNumber);
+		Primitive->AddBranchBud(Point);
 	}
+	
 	Point->Primitive = Primitive;
-	Points.Add(Point);
-	BudNumberIndexMap.Add(MaxBudNumber , Points.Num() - 1);
+	AddPoint(Point, MaxBudNumber);
 }
 
 void UPVGrowerData::AddPoint(TObjectPtr<UPVGrowerPoint> Point, int32 BudNumber)
 {
-	Points.Add(Point);
-	BudNumberIndexMap.Add(BudNumber , Points.Num() - 1);
+	if (ensureMsgf(!BudNumberIndexMap.Contains(BudNumber), TEXT("A Point already exist with same BudNumber %i, BudNumber must be unique.s"), BudNumber))
+	{
+		Points.Add(Point);
+		BudNumberIndexMap.Add(BudNumber , Points.Num() - 1);
+	}
 }
 
-void UPVGrowerData::RemovePoint(int32 BudNumber)
+void UPVGrowerData::RemovePoint(TObjectPtr<UPVGrowerPrimitive> Primitive, int32 BudNumber)
 {
-	if (!BudNumberIndexMap.Contains(BudNumber))
+	if (TObjectPtr<UPVGrowerPoint> Point = GetPoint(BudNumber))
 	{
-		return;
+		if (Primitive)
+		{
+			Primitive->BranchBuds.Remove(Point->GetBudNumber());
+		}
+
+		Point->RefCount--;
+
+		if (Point->RefCount <= 0)
+		{
+			RemovePoint(Point);
+		}
+	}
+	else
+	{
+		UE_LOG(LogProceduralVegetation, Warning, TEXT("Cannot find Point with BudNumber %i while removing the point"), BudNumber);
+	}
+}
+
+void UPVGrowerData::RemovePoint(TObjectPtr<UPVGrowerPoint> Point)
+{
+	for (TObjectPtr<UPVGrowerPoint> Neighbor : Point->Neighbors)
+	{
+		Neighbor->Neighbors.Remove(Point);
 	}
 
-	UPVGrowerPoint* Point = Points[BudNumberIndexMap[BudNumber]];
-
-	if (Point && Point->Primitive)
+	if (ensure(BudNumberIndexMap.Contains(Point->GetBudNumber())))
 	{
-		Point->Primitive->BranchBuds.Remove(BudNumber);
-	}
-	
-	int32 Index = BudNumberIndexMap[BudNumber];
-	int LastIndex = Points.Num() - 1;
+		int32 Index = BudNumberIndexMap[Point->GetBudNumber()];
+		int LastIndex = Points.Num() - 1;
 
-	if (Index != LastIndex)
-	{
-		TObjectPtr<UPVGrowerPoint> LastPoint = Points[LastIndex];
-		Points.Swap(Index, LastIndex);
+		if (Index != LastIndex)
+		{
+			TObjectPtr<UPVGrowerPoint> LastPoint = Points[LastIndex];
+			Points.Swap(Index, LastIndex);
 
-		BudNumberIndexMap[LastPoint->Bud.BudNumber] = Index;
+			BudNumberIndexMap[LastPoint->Bud.BudNumber] = Index;
+		}
+
+		Points.RemoveAt(LastIndex);
+		BudNumberIndexMap.Remove(Point->GetBudNumber());
 	}
-	
-	Points.RemoveAt(LastIndex);
-	BudNumberIndexMap.Remove(BudNumber);
 }
 
 int32 UPVGrowerData::GetPointIndex(int32 BudNumber)
@@ -164,29 +204,102 @@ TObjectPtr<UPVGrowerPoint> UPVGrowerData::GetPointFromIndex(int32 PointIndex) co
 int32 UPVGrowerData::GetPrimitiveIndex(int32 BranchNumber) const
 {
 	return Primitives.IndexOfByPredicate([BranchNumber](UPVGrowerPrimitive* Primitive)
-		{
-			return Primitive->BranchNumber == BranchNumber;
-		});
+	{
+		return Primitive->BranchNumber == BranchNumber;
+	});
+}
+
+void UPVGrowerData::AddPrimitive(TObjectPtr<UPVGrowerPrimitive> Primitive)
+{
+	MaxBranchNumber += 1;
+	Primitive->BranchNumber = MaxBranchNumber;
+	AddPrimitive(Primitive, MaxBranchNumber);
+}
+
+void UPVGrowerData::AddPrimitive(TObjectPtr<UPVGrowerPrimitive> Primitive,const int32 BranchNumber)
+{
+	//check(!Primitives.Contains(Primitive));
+	if (ensureMsgf(!PrimitiveNumberIndexMap.Contains(BranchNumber), TEXT("A Primitive already exist with same branch Number %i, BranchNumber must be unique.s"), BranchNumber))
+	{
+		Primitives.Add(Primitive);
+		PrimitiveNumberIndexMap.Add(BranchNumber , Primitives.Num() - 1);
+	}
+	//check(Primitives.Num() == PrimitiveNumberIndexMap.Num());
 }
 
 UPVGrowerPrimitive* UPVGrowerData::GetPrimitive(int32 BranchNumber) const
 {
-	auto Primitive = Primitives.FindByPredicate([BranchNumber](UPVGrowerPrimitive* Primitive)
-		{
-			return Primitive->BranchNumber == BranchNumber;
-		});
-
-	if (Primitive)
+	if (!PrimitiveNumberIndexMap.Contains(BranchNumber))
 	{
-		return *Primitive;
+		return nullptr;
 	}
-
-	return nullptr;
+	
+	return Primitives[PrimitiveNumberIndexMap[BranchNumber]];
 }
 
 void UPVGrowerData::RemovePrimitive(UPVGrowerPrimitive* RemoveItem)
 {
-	Primitives.Remove(RemoveItem);
+	RemovePrimitive(RemoveItem->BranchNumber);
+}
+
+void UPVGrowerData::RemovePrimitive(int32 PrimitiveNumber, bool bRemoveChildren)
+{
+	if (UPVGrowerPrimitive* Primitive = GetPrimitive(PrimitiveNumber))
+	{
+		auto BranchBuds = Primitive->BranchBuds;
+		for (auto BudNumber : BranchBuds)
+		{
+			RemovePoint(Primitive, BudNumber);
+		}
+
+		RemovePrimitiveReferences(Primitive, bRemoveChildren);
+		RemovePrimitiveInternal(PrimitiveNumber);
+	}
+}
+
+void UPVGrowerData::RemovePrimitiveReferences(TObjectPtr<UPVGrowerPrimitive> Primitive, bool bRemoveChildren)
+{
+	for (auto Parent : Primitive->Parents)
+	{
+		if (UPVGrowerPrimitive* ParentPrimitive = GetPrimitive(Parent))
+		{
+			ParentPrimitive->Children.Remove(Primitive->BranchNumber);
+		}
+	}
+
+	if (bRemoveChildren)
+	{
+		TArray<int32> Children = Primitive->Children;
+		for (int32 Child : Children)
+		{
+			if (UPVGrowerPrimitive* ChildPrimitive = GetPrimitive(Child))
+			{
+				RemovePrimitive(ChildPrimitive->BranchNumber);
+			}
+		}
+	}
+}
+
+void UPVGrowerData::RemovePrimitiveInternal(int32 PrimitiveNumber)
+{
+	if (!PrimitiveNumberIndexMap.Contains(PrimitiveNumber))
+	{
+		return;
+	}
+	
+	int32 Index = PrimitiveNumberIndexMap[PrimitiveNumber];
+	int LastIndex = Primitives.Num() - 1;
+
+	if (Index != LastIndex)
+	{
+		TObjectPtr<UPVGrowerPrimitive> LastPrimitive = Primitives[LastIndex];
+		Primitives.Swap(Index, LastIndex);
+
+		PrimitiveNumberIndexMap[LastPrimitive->BranchNumber] = Index;
+	}
+	
+	Primitives.RemoveAt(LastIndex);
+	PrimitiveNumberIndexMap.Remove(PrimitiveNumber);
 }
 
 TArray<UPVGrowerPrimitive*> UPVGrowerData::GetPointPrimitives(UPVGrowerPoint* Point) const
@@ -197,7 +310,7 @@ TArray<UPVGrowerPrimitive*> UPVGrowerData::GetPointPrimitives(UPVGrowerPoint* Po
 		PointPrimitives.AddUnique(NeighborPoint->Primitive);
 	}
 
-	return PointPrimitives;
+	return PointPrimitives; 
 }
 
 TArray<UPVGrowerPrimitive*> UPVGrowerData::GetSourceBudPrimitives(int32 SourceBudNumber) const

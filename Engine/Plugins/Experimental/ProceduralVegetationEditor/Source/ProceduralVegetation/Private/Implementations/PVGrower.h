@@ -201,10 +201,6 @@ struct FPVGrower
 	static void FindAdopters(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& Adopters);
 	
 	static void AdoptOrphans(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& Adopters);
-	
-	static void RemoveLeftOverBranches(UPVGrowerData* Skeleton);
-
-	static void RemoveLeftOverPoints(UPVGrowerData* Skeleton);
 
 	static void CleanHierarchyForAdoption(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter,const TArray<UPVGrowerPrimitive*>& OrphanBranches);
 

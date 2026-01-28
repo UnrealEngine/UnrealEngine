@@ -245,17 +245,24 @@ public:
 	int32 BranchSourceBudNumber = 1;
 	
 	int32 PlantNumber = 1;
-	
+
+	//Stores the Bud Numbers of the Points
 	TArray<int32> BranchBuds;
-	
+
+	//Stores the BranchNumbers of Children
 	TArray<int32> Children;
 
+	//Stores the BranchNumbers of parents
 	TArray<int32> Parents;
 
 	bool bNewBranch = false;
 
 	UPROPERTY()
 	FPVPrimitiveSenescence Senescence;
+
+	void AddBranchBud(UPVGrowerPoint* Point);
+	
+	void InsertBranchBud(UPVGrowerPoint* Point, int32 Index);
 };
 
 UCLASS()
@@ -318,6 +325,10 @@ public:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UPVGrowerPoint>> Neighbors;
+
+	int32 RefCount = 0;
+
+	int32 GetBudNumber() const { return Bud.BudNumber; }
 };
 
 UCLASS()
@@ -334,6 +345,9 @@ public:
 
 	UPROPERTY()
 	TMap<int32, int32> BudNumberIndexMap;
+
+	UPROPERTY()
+	TMap<int32, int32> PrimitiveNumberIndexMap;
 
 	float MinLengthFromRoot = 0.0;
 
@@ -353,7 +367,9 @@ public:
 	 */
 	void AddPoint(TObjectPtr<UPVGrowerPoint> Point, int32 BudNumber);
 
-	void RemovePoint(int32 BudNumber);
+	void RemovePoint(TObjectPtr<UPVGrowerPrimitive> Primitive, int32 BudNumber);
+
+	void RemovePoint(TObjectPtr<UPVGrowerPoint> Point);
 	
 	int32 GetPointIndex(int32 BudNumber);
 	
@@ -362,10 +378,20 @@ public:
 	TObjectPtr<UPVGrowerPoint> GetPointFromIndex(int32 PointIndex) const;
 
 	int32 GetPrimitiveIndex(int32 BranchNumber) const;
+	
+	void AddPrimitive(TObjectPtr<UPVGrowerPrimitive> Primitive);
+	
+	void AddPrimitive(TObjectPtr<UPVGrowerPrimitive> Primitive, int32 BranchNumber);
 
 	UPVGrowerPrimitive* GetPrimitive(int32 BranchNumber) const;
 	
 	void RemovePrimitive(UPVGrowerPrimitive* RemoveItem);
+	
+	void RemovePrimitive(int32 PrimitiveNumber, bool bRemoveChildren = true);
+	
+	void RemovePrimitiveReferences(TObjectPtr<UPVGrowerPrimitive> Primitive, bool bRemoveChildren);
+
+	void RemovePrimitiveInternal(int32 PrimitiveNumber);
 
 	TArray<UPVGrowerPrimitive*> GetPointPrimitives(UPVGrowerPoint* Point) const;
 
