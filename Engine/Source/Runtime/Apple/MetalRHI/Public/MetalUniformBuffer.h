@@ -45,6 +45,10 @@ public:
 									EUniformBufferUsage Usage, EUniformBufferValidation Validation);
     ~FMetalSuballocatedUniformBuffer();
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	virtual FRHIDescriptorHandle GetBindlessHandle() const;
+#endif
+
 	void Update(FRHICommandListBase& RHICmdList, const void* Contents);
 
 private:

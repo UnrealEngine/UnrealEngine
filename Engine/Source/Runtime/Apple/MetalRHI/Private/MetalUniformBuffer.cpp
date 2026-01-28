@@ -77,6 +77,13 @@ FMetalSuballocatedUniformBuffer::~FMetalSuballocatedUniformBuffer()
 	FMemory::Free(Shadow);
 }
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+FRHIDescriptorHandle FMetalSuballocatedUniformBuffer::GetBindlessHandle() const
+{
+	return BindlessHandle;
+}
+#endif
+
 void FMetalSuballocatedUniformBuffer::Update(FRHICommandListBase& RHICmdList, const void* Contents)
 {
     UE::RHICore::UpdateUniformBufferConstants(Shadow, Contents, GetLayout());
