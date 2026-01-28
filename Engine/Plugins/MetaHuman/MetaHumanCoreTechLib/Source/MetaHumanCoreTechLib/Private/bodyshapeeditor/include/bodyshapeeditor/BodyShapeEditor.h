@@ -23,6 +23,19 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
+class JsonElement;
+
+struct Constraint2D
+{
+    Eigen::Vector2f screenPosition;  // Normalized screen coords [-1,1]
+    int index;                        // Joint or vertex index
+    bool isJoint; 
+    float weight = 1.0f;
+};
+
+// <projection matrix, list of constraints>
+using ViewportConstraints2D = std::pair<Eigen::Matrix4f, std::vector<Constraint2D>>;
+
 class BodyShapeEditor
 {
 public:
@@ -82,6 +95,9 @@ public:
 
     std::shared_ptr<BodyLogic<float>> GetBodyLogic() const;
 
+    const std::vector<std::string>& GetGuiControlNames() const;
+    const std::vector<std::string>& GetRawControlNames() const;
+
     //! Estimate Gui from Raw controls
     void UpdateGuiFromRawControls(State& state) const;
 
@@ -106,12 +122,80 @@ public:
                         float,
                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
+    struct SolveConfiguration {
+        struct {
+            float icp = 0.001f;
+            float keypoint = 0.0f;
+            float joint = 10.0f;
+            float constraint2D = 8.67f;
+            struct {
+                float globalControls = 0.086f;
+                float localControls = 0.155f;
+                float pose = 0.301f;
+            } regularization;
+        } weights;
+
+        struct RefinementSettings {
+            float laplacian = 0.0f;
+            float bending = 0.0f;
+            float strain = 0.053f;
+
+            int vertexIterations = 2;
+            float vertexReg = 1e-4f;
+            float vertexEpsilon = 1e-4f;
+        };
+
+        RefinementSettings refinement;
+
+        bool useICP = true;
+        bool usePoint2Point = false;
+        bool usePoint2Surface = true;
+        float icpSearchTolerance = 20.0f;
+        float icpNormalCompatibility = 0.92f;
+
+        int iterations = 9;
+        int innerIterations = 1;
+        int minIterations = 3;
+        float epsilon1 = 1e-3f;
+        float epsilon2 = 1e-3f;
+
+        bool enforceAnatomicalPose = false;
+        bool solveForPose = true;
+    };
+
+    Vector<float> SolveForArbitraryMeshWithICP(
+        State& state,
+        const Mesh<float>& targetMesh,
+        const std::vector<std::pair<int, Eigen::Vector3f>>& keypointCorrespondences,
+        const SolveConfiguration& options,
+        av::ConstArrayView<float> inJointRotations = {},
+        const std::vector<int>& lockedControlIndices = {},
+        const std::vector<std::pair<int, Eigen::Vector3f>>& jointCorrespondences = {},
+        const std::vector<ViewportConstraints2D>& viewportConstraints2D = {},
+        IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
+                                        const Eigen::Matrix<float, 3, -1>&,
+                                        int,
+                                        float,
+                                        std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
+
+    static bool SaveSolverConfiguration(const SolveConfiguration& config, const std::string& filePath);
+
+    static bool LoadSolverConfiguration(SolveConfiguration& config, const JsonElement& json);
+    static bool LoadSolverConfiguration(SolveConfiguration& config, const std::string& jsonString);
+
+    void RefineVertices(
+        State& state,
+        const Mesh<float>& targetMesh,
+        const SolveConfiguration::RefinementSettings& refinementSettings);
+
     void SetNeutralJointRotations(State& state, av::ConstArrayView<float> inJointRotations);
 
     void VolumetricallyFitHandAndFeetJoints(State& state);
 
     void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints);
     void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh);
+    
+    void ResetPoseGuiControls(State& State);
 
     const BodyJointEstimator& JointEstimator();
 
@@ -173,10 +257,9 @@ public:
 
     const Mesh<float>& GetMesh(int lod) const;
     const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& GetJointBindMatrices() const;
+    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& GetWorldMatrices() const;
     const Eigen::VectorX<float>& GetNamedConstraintMeasurements() const;
     const Eigen::VectorX<float>& GetCustomPose() const;
-    const Eigen::VectorX<float>& GetPCACoeff() const;
-
     Eigen::Matrix3Xf GetContourVertices(int ConstraintIndex) const;
     Eigen::Matrix3Xf GetContourDebugVertices(int ConstraintIndex) const;
 
@@ -194,6 +277,9 @@ public:
     float VertexDeltaScale() const;
     void SetVertexDeltaScale(float VertexDeltaScale);
 
+    const Eigen::Matrix<float, 3, -1>& GetVertexDeltas() const;
+    void SetVertexDeltas(const Eigen::Matrix<float, 3, -1>& vertexDeltas);
+
     void SetSymmetry(const bool sym);
     bool GetSymmetric() const;
     void SetSemanticWeight(float weight);
@@ -201,6 +287,14 @@ public:
 
     bool GetApplyFloorOffset() const;
     void SetApplyFloorOffset(bool floorOffset);
+
+    void SetGuiControls(const Eigen::VectorXf& guiControls);
+    const Eigen::VectorXf& GetGuiControls() const;
+    const Eigen::VectorXf& GetRawControls() const;
+
+    void SetLockedControlIndices(const std::vector<int>& indices);
+    void ClearLockedControls();
+    const std::vector<int>& GetLockedControlIndices() const;
 
 public:
     State(State&&) = delete;

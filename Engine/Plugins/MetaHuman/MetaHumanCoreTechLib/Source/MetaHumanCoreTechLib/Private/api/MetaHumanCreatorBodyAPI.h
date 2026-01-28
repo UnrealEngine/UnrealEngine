@@ -121,6 +121,8 @@ public:
 
     TITAN_API void SetNeutralJointRotations(State& State, av::ConstArrayView<float> inJointRotations) const;
 
+    TITAN_API void ResetPose(State& State) const;
+
     TITAN_API void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const;
 
     TITAN_API av::ConstArrayView<int> CoreJoints() const;
@@ -140,6 +142,12 @@ public:
     //! @returns all region names
     TITAN_API const std::vector<std::string>& GetRegionNames() const;
 
+    //! @returns all gui control names
+    TITAN_API const std::vector<std::string>& GetGuiControlNames() const;
+
+    //! @returns all raw control names
+    TITAN_API const std::vector<std::string>& GetRawControlNames() const;
+
     /**
      * Blend region @p RegionIndex (all regions if -1) to @p States.
      * @p Type defines whether skeleton, shaping, or both are blended.
@@ -156,7 +164,7 @@ public:
     {
         bool isAPose{false};
         bool enforceAnatomicalPose {false};
-        int iterations = 20;
+        int iterations = 9;
     };
 	
     using IterationFunc = std::function<void(const av::ConstArrayView<float> /*vertices*/, const av::ConstArrayView<float> /*normals*/, av::ConstArrayView<float> /*bindpose*/, int)>;
@@ -168,6 +176,14 @@ public:
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,
         const dna::Reader* InDnaReader) const;
+    
+    TITAN_API bool FitToArbitraryTarget(State& state,
+       const FitToTargetOptions& options,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices, 
+       av::ConstArrayView<float> jointRotations = {},
+       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
+       IterationFunc iterationFunc = {}) const;
 
     //! Calculate measurements on the combined body vertices
     TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
@@ -205,6 +221,8 @@ public:
     av::ConstArrayView<float> GetMeshNormals(int lod) const;
     av::ConstArrayView<float> GetBindPose() const;
     av::ConstArrayView<float> GetMeasurements() const;
+    av::ConstArrayView<float> GetGuiControls() const;
+    av::ConstArrayView<float> GetRawControls() const;
 
     void SetCustomVertexInfluenceWeightsLOD0(const TITAN_NAMESPACE::SparseMatrix<float>& vertexInfluenceWeights); 
     
@@ -218,6 +236,7 @@ public:
     bool RemoveConstraintTarget(int ConstraintIndex);
 
     bool SetApplyFloorOffset(bool floorOffset);
+    bool GetApplyFloorOffset() const;
 
     float VertexDeltaScale() const;
 

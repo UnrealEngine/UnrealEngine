@@ -843,11 +843,25 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount);
 	};
 	
-	// To-do use new API
-	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())}, IterationUpdate))
+	std::vector<std::pair<int, Eigen::Vector3f>> keyPointCorrespondences;
+	for (const TPair<int32, FVector3f>& KeyTargetPair : ConformTargetParams.KeyPointTargets)
+	{
+		int Index = KeyTargetPair.Key;
+		Eigen::Vector3f TargetPos(KeyTargetPair.Value[0], KeyTargetPair.Value[2], KeyTargetPair.Value[1]);
+		keyPointCorrespondences.push_back({Index, TargetPos});
+	}
+
+	if (!Impl->MHCBodyAPI->FitToArbitraryTarget(*NewBodyState, 
+												options, 
+												VerticesEigen,
+												VertexIndicesEigen,
+												{JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())},
+												keyPointCorrespondences,
+												IterationUpdate))
 	{
 		return false;
 	}
+
 	if (ConformTargetParams.bEstimateBodyJointsFromMesh)
 	{
 		Impl->MHCBodyAPI->VolumetricallyFitHandAndFeetJoints(*NewBodyState);
