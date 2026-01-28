@@ -181,7 +181,7 @@ namespace UnrealBuildTool
 			// Clang modules depend on SDK paths unavailable on remote workers
 			if (bIsUsingPortableSDK)
 			{
-				AddPortableToolchainIncludePaths(Arguments);
+				AddPortableToolchainIncludePaths(CompileEnvironment, Arguments);
 			}
 			else
 			{

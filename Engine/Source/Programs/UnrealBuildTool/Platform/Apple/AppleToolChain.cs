@@ -120,6 +120,7 @@ namespace UnrealBuildTool
 			if (ToolChainInfo.IsValid)
 			{
 				PortableToolchain = ToolChainInfo;
+				Logger.LogInformation("Portable toolchain initialized: {Version}", ToolChainInfo.SDKVersion);
 				RegisterUBAPathsForDistribution();
 			}
 		}
@@ -195,6 +196,15 @@ namespace UnrealBuildTool
 
 				// Xcode sdk files are not allowed to be transferred over the network, ensure UBA will not do so
 				EpicGames.UBA.Utils.RegisterDisallowedPaths(XcodeAppDir.FullName);
+			}
+
+			if (PortableToolchain != null)
+			{
+				// In the current setup, the parent directory of the clang binary, contains both clang, and apple oss header directories 
+				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PortableToolchain", PortableToolchain.ClangBasePath!.ParentDirectory!.FullName));
+				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PortableToolchain", PortableToolchain.ClangBasePath!.ParentDirectory!.FullName));
+				
+				EpicGames.UBA.Utils.RegisterPathHash(PortableToolchain.ClangBasePath!.ParentDirectory!.FullName, PortableToolchain.SDKVersion!);
 			}
 		}
 
@@ -592,7 +602,7 @@ namespace UnrealBuildTool
 		/// Adds include paths for portable toolchain compilation with Apple OSS headers.
 		/// Used for distributed compilation on non-Apple workers.
 		/// </summary>
-		protected void AddPortableToolchainIncludePaths(List<string> Arguments)
+		protected void AddPortableToolchainIncludePaths(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			if (PortableToolchain == null || PortableToolchain.OSSHeadersPath == null)
 			{
@@ -623,7 +633,7 @@ namespace UnrealBuildTool
 			// libc++ headers must come first for #include_next to work
 			if (PortableToolchain.LibCxxIncludePath != null && DirectoryReference.Exists(PortableToolchain.LibCxxIncludePath))
 			{
-				Arguments.Add($"-isystem \"{PortableToolchain.LibCxxIncludePath.FullName}\"");
+				Arguments.Add($"-isystem \"{NormalizeCommandLinePath(PortableToolchain.LibCxxIncludePath, CompileEnvironment.RootPaths)}\"");
 			}
 			else
 			{
@@ -633,7 +643,7 @@ namespace UnrealBuildTool
 			// Clang builtin headers (stddef.h, stdarg.h, intrinsics)
 			if (PortableToolchain.ClangBuiltinIncludePath != null && DirectoryReference.Exists(PortableToolchain.ClangBuiltinIncludePath))
 			{
-				Arguments.Add($"-isystem \"{PortableToolchain.ClangBuiltinIncludePath.FullName}\"");
+				Arguments.Add($"-isystem \"{NormalizeCommandLinePath(PortableToolchain.ClangBuiltinIncludePath,  CompileEnvironment.RootPaths)}\"");
 			}
 			else
 			{
@@ -641,7 +651,7 @@ namespace UnrealBuildTool
 			}
 
 			// Apple OSS headers
-			Arguments.Add($"-isystem \"{OSSHeadersDir.FullName}\"");
+			Arguments.Add($"-isystem \"{NormalizeCommandLinePath(OSSHeadersDir,CompileEnvironment.RootPaths)}\"");
 		}
 
 		/// <summary>

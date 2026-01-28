@@ -15,6 +15,7 @@ namespace UnrealBuildTool
 		public DirectoryReference? ClangBasePath { get; }
 		public DirectoryReference? LibCxxIncludePath { get; }
 		public DirectoryReference? ClangBuiltinIncludePath { get; }
+		public string? SDKVersion { get; }
 
 		public ApplePortableToolChainInfo(ILogger Logger)
 		{
@@ -43,14 +44,14 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			string? Version = ResolveVersion(AppleToolchainDir, Logger);
-			if (Version == null)
+			SDKVersion = ResolveVersion(AppleToolchainDir, Logger);
+			if (SDKVersion == null)
 			{
 				Logger.LogDebug("No valid Apple portable toolchain version found in {Path}", AppleToolchainDir);
 				return;
 			}
 
-			DirectoryReference VersionDir = DirectoryReference.Combine(AppleToolchainDir, Version);
+			DirectoryReference VersionDir = DirectoryReference.Combine(AppleToolchainDir, SDKVersion);
 			FileReference Clang = FileReference.Combine(VersionDir, ClangSubdir);
 			DirectoryReference OssHeaders = DirectoryReference.Combine(VersionDir, OssHeadersSubdir);
 
@@ -98,7 +99,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			Logger.LogInformation("Found Apple portable toolchain: {Version}", Version);
+			Logger.LogInformation("Found Apple portable toolchain: {Version}", SDKVersion);
 
 			ClangPath = Clang;
 			OSSHeadersPath = OssHeaders;
@@ -222,7 +223,6 @@ namespace UnrealBuildTool
 				string DirName = Dir.GetDirectoryName();
 				if (DirName.StartsWith(ToolchainPrefix + "_", StringComparison.OrdinalIgnoreCase))
 				{
-					Logger.LogInformation("Selected portable toolchain: {Dir}", DirName);
 					return DirName;
 				}
 			}
