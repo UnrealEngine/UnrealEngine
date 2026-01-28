@@ -77,6 +77,12 @@ static bool DoDebugDraw()
 	return false;
 }
 
+TAutoConsoleVariable<bool> CVarScreenspaceOrtho(
+	TEXT("Editor.Gizmo.ScreenspaceOrtho"),
+	false,
+	TEXT("When enabled, orthographic manipulations are always in screen space")
+);
+
 }
 
 extern ENGINE_API float GAverageFPS;
@@ -1403,6 +1409,14 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	// Add middle mouse input behavior for indirect manipulation
 	ULocalViewportClickDragBehavior* MiddleClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	MiddleClickDragBehavior->Initialize();
+	MiddleClickDragBehavior->SetUsesUnboundedCursor(
+		TAttribute<bool>::CreateLambda(
+			[this]()
+			{
+				return CameraFollowsMovement();
+			}
+		)
+	);
 	MiddleClickDragBehavior->SetBindings({
 		FButtonBinding(EKeys::MiddleMouseButton).TriggersStart()
 	});
@@ -1448,6 +1462,14 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	// Add left/right mouse input behavior for indirect manipulation
 	IndirectClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	IndirectClickDragBehavior->Initialize();
+	IndirectClickDragBehavior->SetUsesUnboundedCursor(
+		TAttribute<bool>::CreateLambda(
+			[this]()
+			{
+				return CameraFollowsMovement();
+			}
+		)
+	);
 
 	IndirectClickDragBehavior->SetBindings({
 		FButtonBinding(EKeys::LeftControl),
@@ -3790,54 +3812,6 @@ void UEditorTRSGizmo::InitializeScreenSpaceTranslate(const FInputDeviceRay& InPr
 	SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
 }
 
-void UEditorTRSGizmo::ApplyScreenSpaceTranslate(const FInputDeviceRay& InDragPos)
-{
-	const FVector2D PreviousScreenPos = InteractionScreenCurrPos;
-	const FVector2D DragDir = InDragPos.ScreenPosition - PreviousScreenPos;
-
-	FVector2D XAxisDir = FVector2D::ZeroVector;
-	FVector2D YAxisDir = FVector2D::ZeroVector;
-	FVector2D ZAxisDir = FVector2D::ZeroVector;
-
-	const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), true);
-
-	if (Interaction.TranslateInteraction.Direction.IsSet())
-	{
-		FVector2D ScreenDirectionToUse = Interaction.TranslateInteraction.Direction.GetValue() * FVector2D(1,- 1);
-		XAxisDir = ScreenDirectionToUse;
-		YAxisDir = ScreenDirectionToUse;
-		ZAxisDir = ScreenDirectionToUse;
-	}
-	else
-	{
-		XAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::XAxisVector, CurrentTransform);
-		YAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::YAxisVector, CurrentTransform);
-		ZAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
-	}
-
-	FVector Delta((GetInteractionAxisList() & EAxisList::X) || GetInteractionAxisList() == EAxisList::Screen ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
-				  (GetInteractionAxisList() & EAxisList::Y) || GetInteractionAxisList() == EAxisList::Screen ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
-				  (GetInteractionAxisList() & EAxisList::Z) || GetInteractionAxisList() == EAxisList::Screen ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
-
-	Delta = CurrentRotation * Delta;
-
-	FTransform CurrentTransformCopy = GetActiveTransform();
-	CurrentTransformCopy.AddToTranslation(Delta);
-
-	SnapTranslate(Delta, GetInteractionAxisList(), InDragPos.WorldRay);
-
-	ApplyTranslateDelta(Delta);
-
-	if (CameraFollowsMovement())
-	{
-		if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
-		{
-			EditorViewportClient->TranslateViewportCamera(Delta);
-		}
-	}
-	InteractionScreenCurrPos = Delta.IsNearlyZero() ? PreviousScreenPos : InDragPos.ScreenPosition;
-}
-
 void UEditorTRSGizmo::ResetDragTranslate(const FInputDeviceRay& DragPos)
 {
 	if (CameraFollowsMovement())
@@ -4602,6 +4576,12 @@ void UEditorTRSGizmo::OnClickPress(const FInputDeviceRay& PressPos)
 	check(OnClickPressFunctions.Num() == static_cast<int>(ETransformGizmoPartIdentifier::Max));
 
 	const ETransformGizmoPartIdentifier ModeLastHitPart = GetCurrentModeLastHitPart();
+	
+	if (GizmoLocals::CVarScreenspaceOrtho.GetValueOnAnyThread() && !GizmoViewContext->IsPerspectiveProjection())
+	{
+		// Force indirect (i.e. screen space) manipulations
+		bIndirectManipulation = true;
+	}
 
 	if (OnClickPressFunctions[static_cast<int>(LastHitPart)])
 	{
@@ -5344,7 +5324,7 @@ void UEditorTRSGizmo::OnClickReleaseTranslateAxis(const FInputDeviceRay& InRelea
 
 void UEditorTRSGizmo::OnClickPressTranslatePlanar(const FInputDeviceRay& PressPos)
 {
-	if (CameraFollowsMovement())
+	if (CameraFollowsMovement() || bIndirectManipulation)
 	{
 		InitializeScreenSpaceTranslate(PressPos);
 	}
@@ -5370,34 +5350,68 @@ void UEditorTRSGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
 		bResetDragTranslate = false;
 	}
 
-	if (CameraFollowsMovement())
+	const FVector CurrentLocation = CurrentTransform.GetLocation();
+	FRay Ray = DragPos.WorldRay;
+	
+	if (bIndirectManipulation || CameraFollowsMovement())
 	{
-		ApplyScreenSpaceTranslate(DragPos);
+		// Indirect manipulation moves relative to the target center
+		InteractionPlanarCurrPoint = CurrentLocation;
+		InteractionPlanarOrigin = CurrentLocation;
+		
+		const FVector2D CurrentPixels = GizmoViewContext->WorldToPixel(CurrentLocation);
+		const FVector2D DragDelta = DragPos.ScreenPosition - InteractionScreenCurrPos;
+
+		Ray = GizmoViewContext->PixelToScreenRay(CurrentPixels + DragDelta, false);
+	}
+	
+	TOptional<FVector> ComputedDelta;
+	
+	FVector::FReal HitDepth;
+	if (GetRayParamIntersectionWithPlane(Ray, InteractionPlanarOrigin, InteractionPlanarNormal, HitDepth))
+	{
+		const FVector HitPoint = Ray.Origin + Ray.Direction * HitDepth;
+		ComputedDelta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
 	}
 	else
 	{
-		FVector::FReal HitDepth;
-		if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
+		// Fallback to projecting a guess onto the plane. This allows movements beyond the horizon to still be responsive.
+		const float PixelScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentLocation, true);
+		const FVector2D DragDelta = DragPos.ScreenPosition - InteractionScreenCurrPos;
+		const FVector CameraDelta = GizmoViewContext->GetViewRight() * DragDelta.X * PixelScale + GizmoViewContext->GetViewUp() * DragDelta.Y * PixelScale;
+		const FVector NewLocation = FVector::PointPlaneProject(CurrentLocation + CameraDelta, CurrentLocation, InteractionPlanarNormal);
+		ComputedDelta = NewLocation - CurrentLocation;
+	}
+	
+	if (ComputedDelta.IsSet())
+	{
+		FVector Delta = ComputedDelta.GetValue();
+			
+		SnapTranslate(Delta, GetInteractionAxisList(), Ray);
+		ApplyTranslateDelta(Delta);
+
+		// Update cached transform
+		CurrentTransform = GetActiveTransform();
+				
+		if (CameraFollowsMovement())
 		{
-			const FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
-			FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
-
-			FTransform CurrentTransformCopy = GetActiveTransform();
-			CurrentTransformCopy.AddToTranslation(Delta);
-
-			SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
-			ApplyTranslateDelta(Delta);
-
-			// Update cached transform
-			CurrentTransform = GetActiveTransform();
-
-			InteractionPlanarCurrPoint += Delta;
-
-			// Update Debug
-			if (GizmoLocals::DoDebugDraw())
+			if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 			{
-				DebugData.InteractionCurrent.SetLocation(InteractionPlanarCurrPoint);
+				EditorViewportClient->TranslateViewportCamera(Delta);
 			}
+		}
+		
+		InteractionPlanarCurrPoint += Delta;
+
+		// Update Debug
+		if (GizmoLocals::DoDebugDraw())
+		{
+			DebugData.InteractionCurrent.SetLocation(InteractionPlanarCurrPoint);
+		}
+				
+		if (!Delta.IsNearlyZero())
+		{
+			InteractionScreenCurrPos = DragPos.ScreenPosition;
 		}
 	}
 
@@ -5442,7 +5456,7 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceTranslate(const FInputDeviceRay& Pr
 		BeginTranslateDelta();
 	}
 
-	if (CameraFollowsMovement())
+	if (CameraFollowsMovement() || bIndirectManipulation)
 	{
 		InitializeScreenSpaceTranslate(PressPos);
 	}

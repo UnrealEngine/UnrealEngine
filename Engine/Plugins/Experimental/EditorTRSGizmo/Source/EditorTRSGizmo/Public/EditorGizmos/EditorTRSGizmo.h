@@ -884,7 +884,6 @@ private:
 	ETransformGizmoPartIdentifier GetPartForAxisList(const EAxisList::Type InAxisList) const;
 
 	void InitializeScreenSpaceTranslate(const FInputDeviceRay& InPressPos);
-	void ApplyScreenSpaceTranslate(const FInputDeviceRay& InDragPos);
 	void ResetDragTranslate(const FInputDeviceRay& DragPos);
 	bool CameraFollowsMovement() const;
 

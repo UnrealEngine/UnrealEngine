@@ -6219,15 +6219,15 @@ void FEditorViewportClient::ConditionalCheckHoveredHitProxy()
 
 void FEditorViewportClient::TranslateViewportCamera(const FVector& InTranslation)
 {
+	SetViewLocation(GetViewLocation() + InTranslation);
+	
 	if (IsPerspective())
 	{
-		MoveViewportPerspectiveCamera(InTranslation, FRotator::ZeroRotator);
+		SetLookAtLocation(GetLookAtLocation() + InTranslation);	
+		PerspectiveCameraMoved();
 	}
 	else if (IsOrtho())
 	{
-		const FVector ViewLocationAdjustment = InTranslation;
-		SetViewLocation(GetViewLocation() + ViewLocationAdjustment);
-
 		// Update any linked orthographic viewports.
 		UpdateLinkedOrthoViewports();
 	}
