@@ -2520,7 +2520,7 @@ bool FMetaSoundFrontendDocumentBuilder::ConformObjectToDocument()
 	return GetDocumentInterfaceChecked().ConformObjectToDocument();
 }
 
-bool FMetaSoundFrontendDocumentBuilder::ConfigureDocument(bool bLogFailure)
+bool FMetaSoundFrontendDocumentBuilder::ConfigureDocument()
 {
 	using namespace Metasound::Frontend;
 
@@ -2535,7 +2535,7 @@ bool FMetaSoundFrontendDocumentBuilder::ConfigureDocument(bool bLogFailure)
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
 	if (FMetaSoundFrontendDocumentConfiguration* DocConfig = Document.Configuration.GetMutablePtr())
 	{
-		if (DocConfig->ConfigureDocument(*this, bLogFailure))
+		if (DocConfig->ConfigureDocument(*this))
 		{
 			GetDocumentInterfaceChecked().ConformObjectToDocument();
 
@@ -2631,7 +2631,7 @@ bool FMetaSoundFrontendDocumentBuilder::ConvertToPreset(const FMetaSoundFrontend
 	FPresetConfigStruct NewConfig = FPresetConfigStruct::Make<FMetaSoundFrontendPresetDocumentConfiguration>();
 	NewConfig.GetMutable().Parent = &InReferencedDocumentBuilder.CastDocumentObjectChecked<UObject>();
 	SetDocumentConfiguration(MoveTemp(NewConfig));
-	ConfigureDocument(true /* bLogFailure */);
+	ConfigureDocument();
 
 	return true;
 }

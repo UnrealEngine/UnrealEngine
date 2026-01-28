@@ -194,14 +194,14 @@ namespace Metasound::Editor
 					TSharedPtr<IPropertyHandle> DocConfigHandle = DetailLayout.GetProperty(GetDocConfigPropertyPath());
 					if (DocConfigHandle.IsValid())
 					{
-						FSimpleDelegate OnConfigChanged = FSimpleDelegate::CreateLambda([this]()
+						FSimpleDelegate OnConfigChanged = FSimpleDelegate::CreateSPLambda(AsShared(), [this]()
 						{
 							if (Builder.IsValid())
 							{
 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 								if (DocBuilder.IsValid())
 								{
-									DocBuilder.ConfigureDocument(true /* bLogFailure */);
+									DocBuilder.ConfigureDocument();
 									DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::Struct });
 								}
 							}
@@ -217,7 +217,7 @@ namespace Metasound::Editor
 								{
 									if (FDocumentConfiguration* Config = DocBuilder.GetDocumentConfiguration().GetPtr())
 									{
-										DocBuilder.ConfigureDocument(true /* bLogFailure */);
+										DocBuilder.ConfigureDocument();
 										Config->OnPropertyChanged(InEvent, DocBuilder);
 										DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::Property });
 									}

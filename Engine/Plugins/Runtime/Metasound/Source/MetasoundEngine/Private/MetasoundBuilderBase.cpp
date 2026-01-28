@@ -1354,7 +1354,7 @@ void UMetaSoundBuilderBase::SetConfiguration(TInstancedStruct<FMetaSoundFrontend
 	Builder.SetDocumentConfiguration(MoveTemp(Configuration));
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	Builder.ConfigureDocument(true /* bLogFailure */);
+	Builder.ConfigureDocument();
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }
 
@@ -1363,7 +1363,7 @@ void UMetaSoundBuilderBase::SetConfigurationProperties(TFunctionRef<void(TStruct
 	Builder.SetDocumentConfigurationProperties(SetPropertyFunction);
 
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	Builder.ConfigureDocument(true /* bLogFailure */);
+	Builder.ConfigureDocument();
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }
 

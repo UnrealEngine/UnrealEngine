@@ -204,6 +204,15 @@ namespace Metasound::Engine
 					ErrorIfMissing(PageID, FText::Format(LOCTEXT("InputPageDefaultDescriptorFormat", "input '{0}' default value"), FText::FromName(ClassInput.Name)));
 				});
 			}
+
+			if (const FMetaSoundFrontendDocumentConfiguration* DocConfig = Document.Configuration.GetPtr())
+			{
+				FDocumentBuilderRegistry& BuilderRegistry = FDocumentBuilderRegistry::GetChecked();
+				UObject* MetaSoundObject = FAssetData(&MetaSound).GetAsset();
+				check(MetaSoundObject);
+				const UMetaSoundBuilderBase& Builder = BuilderRegistry.FindOrBeginBuilding(*MetaSoundObject);
+				CombineDataValidationResults(Result, DocConfig->IsDataValid(Builder.GetConstBuilder(), InOutContext));
+			}
 			return Result;
 		}
 

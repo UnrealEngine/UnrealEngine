@@ -492,7 +492,7 @@ public:
 		if (bConfigUpdated)
 		{
 			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			GetBuilder().ConfigureDocument(true /* bLogFailure */);
+			GetBuilder().ConfigureDocument();
 			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 		return bConfigUpdated;

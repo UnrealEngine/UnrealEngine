@@ -285,7 +285,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 	UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
-	UE_API bool ConfigureDocument(bool bLogFailure = false);
+	UE_API bool ConfigureDocument();
 
 	UE_API bool ConformObjectToDocument();
 

@@ -23,7 +23,7 @@ struct FMetaSoundRandomizerDocumentConfiguration : public FMetaSoundFrontendDocu
 	virtual ~FMetaSoundRandomizerDocumentConfiguration() = default;
 
 #if WITH_EDITORONLY_DATA
-	UE_INTERNAL UE_API virtual bool ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder, bool bLogFailure) override;
+	UE_INTERNAL UE_API virtual bool ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR

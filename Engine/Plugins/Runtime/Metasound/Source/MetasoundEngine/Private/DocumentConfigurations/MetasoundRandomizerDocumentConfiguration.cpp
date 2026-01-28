@@ -193,7 +193,7 @@ namespace Metasound::Engine
 } // namespace Metasound::Engine
 
 #if WITH_EDITORONLY_DATA
-bool FMetaSoundRandomizerDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder, bool bLogFailure)
+bool FMetaSoundRandomizerDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	using namespace Metasound;
 	using namespace Metasound::Engine;

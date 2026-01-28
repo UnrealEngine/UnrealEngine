@@ -68,7 +68,7 @@ namespace Metasound::Frontend::PresetDocConfigPrivate
 } // namespace Metasound::Frontend::PresetDocConfigPrivate
 
 #if WITH_EDITORONLY_DATA
-bool FMetaSoundFrontendPresetDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder, bool bLogFailure)
+bool FMetaSoundFrontendPresetDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	using namespace Metasound::Frontend;
 
@@ -84,20 +84,34 @@ bool FMetaSoundFrontendPresetDocumentConfiguration::ConfigureDocument(FMetaSound
 			FRebuildPresetRootGraph RebuildPresetRootGraph(ParentBuilder);
 			return RebuildPresetRootGraph.Transform(OutBuilder);
 		}
-		else
-		{
-			if (bLogFailure)
-			{
-				UE_LOG(LogMetaSound, Error, TEXT("The referenced node type must match the base MetaSound class when converting builder '%s' to a preset (ex. source preset must reference another source)"), *OutBuilder.GetDebugName());
-			}
-		}
-	}
-	else if (bLogFailure)
-	{
-		UE_LOG(LogMetaSound, Error, TEXT("Preset '%s' generation failed: Referenced class not set."), *OutBuilder.GetDebugName());
 	}
 
 	return false;
+}
+
+EDataValidationResult FMetaSoundFrontendPresetDocumentConfiguration::IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const
+{
+	using namespace Metasound::Frontend;
+
+	EDataValidationResult Result = EDataValidationResult::Valid;
+	if (UObject* RefObject = Parent.GetObject())
+	{
+		if (!RefObject->IsA(&Builder.GetConstDocumentInterfaceChecked().GetBaseMetaSoundUClass()))
+		{
+			Result = EDataValidationResult::Invalid;
+			InOutContext.AddError(FText::Format(LOCTEXT("MetaSoundPreset_InvalidReferenceTypeFormat", "The referenced node type must match the base MetaSound class when converting "
+				"builder '{0}' to a preset (ex. source preset must reference another source)"),
+				FText::FromString(Builder.GetDebugName())
+			));
+		}
+	}
+	else
+	{
+		Result = EDataValidationResult::Invalid;
+		InOutContext.AddError(FText::Format(LOCTEXT("MetaSoundPreset_ReferenceUnsetFormat", "Preset '%s' generation failed: Referenced class not set."), FText::FromString(Builder.GetDebugName())));
+	}
+
+	return Result;
 }
 #endif // WITH_EDITORONLY_DATA
 

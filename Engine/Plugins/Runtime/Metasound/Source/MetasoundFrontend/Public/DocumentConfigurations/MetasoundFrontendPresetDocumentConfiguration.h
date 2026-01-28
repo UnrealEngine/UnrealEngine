@@ -23,12 +23,15 @@ struct FMetaSoundFrontendPresetDocumentConfiguration final : public FMetaSoundFr
 	virtual ~FMetaSoundFrontendPresetDocumentConfiguration() = default;
 
 #if WITH_EDITORONLY_DATA
-	UE_INTERNAL UE_API virtual bool ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder, bool bLogFailure) override;
+	UE_INTERNAL UE_API virtual bool ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
 	UE_API virtual const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& GetEditorOptions() const override;
+
+	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+	UE_API EDataValidationResult IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const override;
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
 	UE_API virtual void OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder) override;

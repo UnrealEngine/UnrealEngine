@@ -5,6 +5,7 @@
 
 #if WITH_EDITOR
 #include "Delegates/DelegateCombinations.h"
+#include "Misc/DataValidation.h"
 #endif // WITH_EDITOR
 
 #include "Internationalization/Text.h"
@@ -44,8 +45,9 @@ struct FMetaSoundFrontendDocumentConfiguration
 
 	virtual ~FMetaSoundFrontendDocumentConfiguration() = default;
 
-	// Executes document configuration. Returns true if document configuration was successful, false if not.
-	UE_INTERNAL UE_API virtual bool ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder, bool bLogFailure);
+	// Executes document configuration. Returns true if document configuration applied, false if not
+	// (resulting in a follow-up call to reset the document).
+	UE_INTERNAL UE_API virtual bool ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder);
 
 #if WITH_EDITOR
 	struct FEditorOptions
@@ -96,6 +98,10 @@ struct FMetaSoundFrontendDocumentConfiguration
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
 	UE_API virtual const FEditorOptions& GetEditorOptions() const;
+
+#if WITH_EDITOR
+	UE_API virtual EDataValidationResult IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const;
+#endif // WITH_EDITOR
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
 	UE_API virtual void OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder);

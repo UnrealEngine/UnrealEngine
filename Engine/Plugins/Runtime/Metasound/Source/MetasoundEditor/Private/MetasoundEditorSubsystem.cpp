@@ -383,7 +383,7 @@ void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UMetaSoundEdi
 		FMetaSoundFrontendDocumentBuilder& DocBuilder = Frontend::IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&InNewMetaSound);
 		DocBuilder.SetDocumentConfiguration(MoveTemp(InitAssetArgs.DocumentConfiguration));
 		DocConfig->OnAssetInitialized(MoveTemp(InitAssetArgs.SelectedObjects), DocBuilder);
-		DocBuilder.ConfigureDocument(true /* bLogFailure */);
+		DocBuilder.ConfigureDocument();
 	}
 }
 

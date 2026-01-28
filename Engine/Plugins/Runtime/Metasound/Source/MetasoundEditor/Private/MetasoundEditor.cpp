@@ -2558,9 +2558,8 @@ namespace Metasound
 							check(ConfigStruct);
 							ConfigInstance.InitializeAsScriptStruct(ConfigStruct);
 
-							constexpr bool bLogErrors = true;
 							DocBuilder->SetDocumentConfiguration(MoveTemp(ConfigInstance));
-							DocBuilder->ConfigureDocument(bLogErrors);
+							DocBuilder->ConfigureDocument();
 
 							ReloadAllDocConfigTabs();
 							UpdateEnabledTabs();

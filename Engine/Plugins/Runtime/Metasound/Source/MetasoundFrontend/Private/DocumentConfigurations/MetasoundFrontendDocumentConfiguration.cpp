@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "MetaSound"
 
-bool FMetaSoundFrontendDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder, bool bLogFailure)
+bool FMetaSoundFrontendDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 #if WITH_EDITORONLY_DATA
 	OutBuilder.SetIsGraphEditable(false);
@@ -34,6 +34,11 @@ const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundFronten
 const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundFrontendDocumentConfiguration::GetEditorOptions() const
 {
 	return FEditorOptions::GetDefaultOptions();
+}
+
+EDataValidationResult FMetaSoundFrontendDocumentConfiguration::IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const
+{
+	return EDataValidationResult::Valid;
 }
 
 void FMetaSoundFrontendDocumentConfiguration::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
