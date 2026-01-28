@@ -200,6 +200,8 @@ namespace UE::Interchange::Private
 			SceneNode->SetCustomIsSceneRoot(true);
 		}
 
+		SceneNode->SetCustomActorVisibility(InNode.visible);
+
 		const FTransform GeometryTransform = Convert::ConvertTransform(InNode.geometry_transform);
 		if (!GeometryTransform.Equals(FTransform::Identity))
 		{
