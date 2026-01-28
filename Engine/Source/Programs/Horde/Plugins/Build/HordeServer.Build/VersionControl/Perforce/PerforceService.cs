@@ -1226,12 +1226,12 @@ namespace HordeServer.VersionControl.Perforce
 				}
 			}
 
-			public IAsyncEnumerable<ICommit> FindAsync(CommitId? minChange = null, bool includeMinChange = true, CommitId? maxChange = null, bool includeMaxChange = true, int? maxResults = null, IReadOnlyList<CommitTag>? tags = null, CancellationToken cancellationToken = default)
+			public IAsyncEnumerable<ICommit> FindAsync(CommitId? minChange = null, bool includeMinChange = true, CommitId? maxChange = null, bool includeMaxChange = true, int? maxResults = null, IReadOnlyList<CommitTag>? tags = null, CommitSortOrder sortOrder = CommitSortOrder.Descending, CancellationToken cancellationToken = default)
 			{
-				return FindAsync(minChange?.GetPerforceChange(), includeMinChange, maxChange?.GetPerforceChange(), includeMaxChange, maxResults, tags, cancellationToken);
+				return FindAsync(minChange?.GetPerforceChange(), includeMinChange, maxChange?.GetPerforceChange(), includeMaxChange, maxResults, tags, sortOrder, cancellationToken);
 			}
 
-			public virtual async IAsyncEnumerable<ICommit> FindAsync(int? minChange, bool includeMinChange, int? maxChange, bool includeMaxChange, int? maxResults, IReadOnlyList<CommitTag>? tags, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+			public virtual async IAsyncEnumerable<ICommit> FindAsync(int? minChange, bool includeMinChange, int? maxChange, bool includeMaxChange, int? maxResults, IReadOnlyList<CommitTag>? tags, CommitSortOrder sortOrder, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 			{
 				if (minChange != null && minChange.Value > 0 && !includeMinChange)
 				{
@@ -1247,16 +1247,24 @@ namespace HordeServer.VersionControl.Perforce
 				span.SetAttribute("minChange", minChange ?? -2);
 				span.SetAttribute("maxChange", maxChange ?? -2);
 				span.SetAttribute("maxResults", maxResults ?? -1);
+				span.SetAttribute("sortOrder", sortOrder.ToString());
 
 				using (PooledConnectionHandle perforce = await PerforceService.ConnectWithStreamClientAsync(StreamConfig, null, cancellationToken))
 				{
 					InfoRecord info = await perforce.GetInfoAsync(cancellationToken);
 
+					// Apply sort order - Reverse flag gives oldest first (ascending)
+					ChangesOptions changesOptions = ChangesOptions.IncludeTimes | ChangesOptions.LongOutput;
+					if (sortOrder == CommitSortOrder.Ascending)
+					{
+						changesOptions |= ChangesOptions.Reverse;
+					}
+
 					if (tags == null || tags.Count == 0)
 					{
 						string filter = GetFilter($"//{perforce.Settings.ClientName}/...", minChange, maxChange);
 
-						List<ChangesRecord> changes = await perforce.GetChangesAsync(ChangesOptions.IncludeTimes | ChangesOptions.LongOutput, maxResults ?? -1, ChangeStatus.Submitted, filter, cancellationToken);
+						List<ChangesRecord> changes = await perforce.GetChangesAsync(changesOptions, maxResults ?? -1, ChangeStatus.Submitted, filter, cancellationToken);
 						foreach (ChangesRecord change in changes)
 						{
 							ICommit commit = await PerforceService.CreateCommitAsync(StreamConfig, change, info, cancellationToken);
@@ -1265,7 +1273,8 @@ namespace HordeServer.VersionControl.Perforce
 					}
 					else
 					{
-						// Do the query in batches
+						// Do the query in batches, navigating in the appropriate direction based on sort order
+						ChangesOptions tagChangesOptions = sortOrder == CommitSortOrder.Ascending ? ChangesOptions.Reverse : ChangesOptions.None;
 						int numResults = maxResults ?? Int32.MaxValue;
 						while (numResults > 0)
 						{
@@ -1273,7 +1282,7 @@ namespace HordeServer.VersionControl.Perforce
 
 							const int BatchSize = 20;
 
-							List<ChangesRecord> changesRecords = await perforce.GetChangesAsync(ChangesOptions.None, null, BatchSize, ChangeStatus.Submitted, null, filter, cancellationToken);
+							List<ChangesRecord> changesRecords = await perforce.GetChangesAsync(tagChangesOptions, null, BatchSize, ChangeStatus.Submitted, null, filter, cancellationToken);
 							if (changesRecords.Count == 0)
 							{
 								break;
@@ -1296,7 +1305,15 @@ namespace HordeServer.VersionControl.Perforce
 								}
 							}
 
-							maxChange = changesRecords[^1].Number - 1;
+							// Navigate in the appropriate direction for the next batch
+							if (sortOrder == CommitSortOrder.Ascending)
+							{
+								minChange = changesRecords[^1].Number + 1;
+							}
+							else
+							{
+								maxChange = changesRecords[^1].Number - 1;
+							}
 						}
 					}
 				}

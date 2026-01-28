@@ -244,9 +244,17 @@ namespace HordeServer.Tests.Stubs.Services
 				throw new NotImplementedException();
 			}
 
-			public async IAsyncEnumerable<ICommit> FindAsync(CommitId? minChange, bool includeMinChange, CommitId? maxChange, bool includeMaxChange, int? maxResults, IReadOnlyList<CommitTag>? tags, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+			public async IAsyncEnumerable<ICommit> FindAsync(CommitId? minChange, bool includeMinChange, CommitId? maxChange, bool includeMaxChange, int? maxResults, IReadOnlyList<CommitTag>? tags, CommitSortOrder sortOrder = CommitSortOrder.Descending, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 			{
-				foreach (ICommit commit in await _owner.GetChangesAsync(_streamConfig, minChange?.GetPerforceChange(), includeMinChange, maxChange?.GetPerforceChange(), includeMaxChange, null, cancellationToken))
+				IEnumerable<ICommit> commits = await _owner.GetChangesAsync(_streamConfig, minChange?.GetPerforceChange(), includeMinChange, maxChange?.GetPerforceChange(), includeMaxChange, null, cancellationToken);
+
+				// Handle sort order - the test stub stores in descending order by default
+				if (sortOrder == CommitSortOrder.Ascending)
+				{
+					commits = commits.Reverse();
+				}
+
+				foreach (ICommit commit in commits)
 				{
 					if (tags != null && tags.Count > 0)
 					{

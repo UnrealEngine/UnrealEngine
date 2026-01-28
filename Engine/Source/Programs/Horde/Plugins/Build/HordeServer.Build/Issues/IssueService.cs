@@ -191,11 +191,6 @@ namespace HordeServer.Issues
 			public override string ToString() => Fingerprint.ToString();
 		}
 
-		/// <summary>
-		/// Maximum number of changes to query from Perforce in one go
-		/// </summary>
-		const int MaxChanges = 500;
-
 		record class CompleteStep(JobId JobId, JobStepBatchId BatchId, JobStepId StepId);
 
 		readonly JobService _jobService;
@@ -1421,8 +1416,52 @@ namespace HordeServer.Issues
 					}
 
 					// Get the submitted changes before this job
-					List<ICommit> changes = await _commitService.GetCollection(streamConfig).FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, MaxChanges, tags, cancellationToken: cancellationToken).ToListAsync(cancellationToken);
-					LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)], "Found {NumResults} changes", changes.Count);
+					int maxChanges = _buildConfig.CurrentValue.IssueFindSuspectsMaxChanges;
+					List<ICommit> changes;
+
+					if (_buildConfig.CurrentValue.IssueFindSuspectsEnableBidirectionalQuery)
+					{
+						// Bidirectional query: Get commits from both ends of the range to capture
+						// both recent commits (likely to fix) and old commits (likely root cause)
+						int halfLimit = maxChanges / 2;
+
+						// Query from firstFailure going backwards (descending - newest first near the failure)
+						List<ICommit> recentChanges = await _commitService.GetCollection(streamConfig)
+							.FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, halfLimit, tags, CommitSortOrder.Descending, cancellationToken)
+							.ToListAsync(cancellationToken);
+
+						// Query from lastSuccess going forwards (ascending - oldest first near the last success)
+						List<ICommit> oldChanges = await _commitService.GetCollection(streamConfig)
+							.FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, halfLimit, tags, CommitSortOrder.Ascending, cancellationToken)
+							.ToListAsync(cancellationToken);
+
+						// Merge and deduplicate, maintaining descending order by commit number
+						HashSet<int> seenChanges = new HashSet<int>();
+						changes = new List<ICommit>();
+						foreach (ICommit commit in recentChanges.Concat(oldChanges).OrderByDescending(c => c.Id.Order))
+						{
+							if (seenChanges.Add(commit.Id.GetPerforceChange()))
+							{
+								changes.Add(commit);
+							}
+						}
+
+						LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)],
+							"Found {NumResults} changes using bidirectional query (recent: {RecentCount}, old: {OldCount})",
+							changes.Count, recentChanges.Count, oldChanges.Count);
+
+						span.SetAttribute("horde.suspects.bidirectional_query", true);
+						span.SetAttribute("horde.suspects.recent_commits_count", recentChanges.Count);
+						span.SetAttribute("horde.suspects.old_commits_count", oldChanges.Count);
+					}
+					else
+					{
+						// Standard single-direction query (descending - newest first)
+						// Explicitly pass CommitSortOrder.Descending to ensure original behavior when bidirectional is disabled
+						changes = await _commitService.GetCollection(streamConfig).FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, maxChanges, tags, CommitSortOrder.Descending, cancellationToken).ToListAsync(cancellationToken);
+						LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)], "Found {NumResults} changes", changes.Count);
+						span.SetAttribute("horde.suspects.bidirectional_query", false);
+					}
 
 					// Get all the parameters used to rank suspects
 					FileFilter filter = new FileFilter(fingerprint.ChangeFilter.Split(";", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
@@ -1472,46 +1511,151 @@ namespace HordeServer.Issues
 
 					// Get the filter for changes to include in the suspect list
 					int maxRank = -1;
-					foreach (ICommit commit in changes)
-					{
-						TimeSpan scoringDuration = DateTime.Now - scoringStart;
-						if (scoringDuration.TotalSeconds >= _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds)
-						{
-							LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Information)], "Scoring suspect commits took longer than {ScoringSeconds} seconds, giving up", _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds);
-							break;
-						}
 
-						int rank = -1;
+					if (_buildConfig.CurrentValue.IssueFindSuspectsEnableParallelScoring)
+					{
+						// Phase 1: Score all commits in parallel
+						int maxParallelism = _buildConfig.CurrentValue.IssueFindSuspectsMaxParallelism;
+						using SemaphoreSlim semaphore = new SemaphoreSlim(maxParallelism);
+						using CancellationTokenSource timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(_buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds));
+						using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+
+						// Track errors to avoid log flooding from parallel tasks
+						int scoringErrorCount = 0;
+
+						List<Task<(ICommit commit, int rank)>> scoringTasks = changes.Select(async commit =>
+						{
+							await semaphore.WaitAsync(linkedCts.Token);
+							try
+							{
+								int rank = -1;
+								try
+								{
+									rank = await GetChangeScoreAsync(commit, filter, suspectFiles, suspectNotes, suspectSymbols, _tracer, issueLogger);
+								}
+								catch (NullReferenceException)
+								{
+									Interlocked.Increment(ref scoringErrorCount);
+								}
+								catch (EpicGames.Perforce.PerforceException perforceEx)
+								{
+									Interlocked.Increment(ref scoringErrorCount);
+									if (!perforceEx.Message.Contains("does not contain any files in", System.StringComparison.OrdinalIgnoreCase))
+									{
+										throw;
+									}
+								}
+								return (commit, rank);
+							}
+							finally
+							{
+								semaphore.Release();
+							}
+						}).ToList();
+
+						(ICommit commit, int rank)[] scoredCommits;
 						try
 						{
-							rank = await GetChangeScoreAsync(commit, filter, suspectFiles, suspectNotes, suspectSymbols, _tracer, issueLogger);
+							scoredCommits = await Task.WhenAll(scoringTasks);
 						}
-						catch (NullReferenceException nullRefEx)
+						catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
 						{
-							LoggerUtils.MultiLog([(_logger, LogLevel.Error), (issueLogger, LogLevel.Information)], "Exception ranking suspect change {CommitId}: {Message} - {Callstack}", commit.Id, nullRefEx.Message, nullRefEx.StackTrace);
-
+							LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Information)], "Parallel scoring timed out after {ScoringSeconds} seconds", _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds);
+							scoredCommits = scoringTasks
+								.Where(t => t.IsCompletedSuccessfully)
+								.Select(t => t.Result)
+								.ToArray();
 						}
-						catch (EpicGames.Perforce.PerforceException perforceEx)
-						{
-							LoggerUtils.MultiLog([(_logger, LogLevel.Error), (issueLogger, LogLevel.Information)], "Exception ranking suspect change {CommitId}: {Message} - {Callstack}", commit.Id, perforceEx.Message, perforceEx.StackTrace);
 
-							// re-throw any perforce exceptions that aren't known or expected here
-							if (!perforceEx.Message.Contains("does not contain any files in", System.StringComparison.OrdinalIgnoreCase))
+						// Log error summary instead of individual errors to avoid log flooding
+						if (scoringErrorCount > 0)
+						{
+							LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Information)], "Parallel scoring encountered {ErrorCount} errors out of {TotalCount} commits", scoringErrorCount, changes.Count);
+						}
+
+						// Phase 2: Find max rank and filter (sequential, fast)
+						if (scoredCommits.Length > 0)
+						{
+							maxRank = scoredCommits.Max(x => x.rank);
+							if (maxRank >= 0)
 							{
-								throw;
+								foreach ((ICommit commit, int rank) in scoredCommits.Where(x => x.rank == maxRank))
+								{
+									NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.AuthorId == UserId.Empty || commit.AuthorId == UserId.Anonymous ? commit.OwnerId : commit.AuthorId);
+									suspect.SourceCommitId = commit.OriginalCommitId;
+									suspects.Add(suspect);
+								}
 							}
 						}
-						if (rank > maxRank)
+
+						span.SetAttribute("horde.suspects.parallel_scoring", true);
+						span.SetAttribute("horde.suspects.max_parallelism", maxParallelism);
+						span.SetAttribute("horde.suspects.scoring_errors", scoringErrorCount);
+					}
+					else
+					{
+						// Sequential scoring (original implementation)
+						bool earlyExitEnabled = _buildConfig.CurrentValue.IssueFindSuspectsEnableEarlyExit;
+						int theoreticalMaxScore = earlyExitEnabled ? CalculateTheoreticalMaxScore(suspectFiles, suspectSymbols) : int.MaxValue;
+						bool earlyExitTriggered = false;
+
+						foreach (ICommit commit in changes)
 						{
-							suspects.Clear();
-							maxRank = rank;
+							TimeSpan scoringDuration = DateTime.Now - scoringStart;
+							if (scoringDuration.TotalSeconds >= _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds)
+							{
+								LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Information)], "Scoring suspect commits took longer than {ScoringSeconds} seconds, giving up", _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds);
+								break;
+							}
+
+							int rank = -1;
+							try
+							{
+								rank = await GetChangeScoreAsync(commit, filter, suspectFiles, suspectNotes, suspectSymbols, _tracer, issueLogger);
+							}
+							catch (NullReferenceException nullRefEx)
+							{
+								LoggerUtils.MultiLog([(_logger, LogLevel.Error), (issueLogger, LogLevel.Information)], "Exception ranking suspect change {CommitId}: {Message} - {Callstack}", commit.Id, nullRefEx.Message, nullRefEx.StackTrace);
+
+							}
+							catch (EpicGames.Perforce.PerforceException perforceEx)
+							{
+								LoggerUtils.MultiLog([(_logger, LogLevel.Error), (issueLogger, LogLevel.Information)], "Exception ranking suspect change {CommitId}: {Message} - {Callstack}", commit.Id, perforceEx.Message, perforceEx.StackTrace);
+
+								// re-throw any perforce exceptions that aren't known or expected here
+								if (!perforceEx.Message.Contains("does not contain any files in", System.StringComparison.OrdinalIgnoreCase))
+								{
+									throw;
+								}
+							}
+							if (rank > maxRank)
+							{
+								suspects.Clear();
+								maxRank = rank;
+							}
+
+							if (rank == maxRank)
+							{
+								NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.AuthorId == UserId.Empty || commit.AuthorId == UserId.Anonymous ? commit.OwnerId : commit.AuthorId);
+								suspect.SourceCommitId = commit.OriginalCommitId;
+								suspects.Add(suspect);
+							}
+
+							// Early exit ONLY if we've achieved the theoretical maximum score
+							if (earlyExitEnabled && maxRank >= theoreticalMaxScore && suspects.Count > 0)
+							{
+								LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)], "Early exit: achieved theoretical max score {MaxRank} with {Count} suspects", maxRank, suspects.Count);
+								earlyExitTriggered = true;
+								break;
+							}
 						}
 
-						if (rank == maxRank)
+						span.SetAttribute("horde.suspects.parallel_scoring", false);
+						span.SetAttribute("horde.suspects.early_exit_enabled", earlyExitEnabled);
+						span.SetAttribute("horde.suspects.early_exit_triggered", earlyExitTriggered);
+						if (earlyExitEnabled)
 						{
-							NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.AuthorId == UserId.Empty || commit.AuthorId == UserId.Anonymous ? commit.OwnerId : commit.AuthorId);
-							suspect.SourceCommitId = commit.OriginalCommitId;
-							suspects.Add(suspect);
+							span.SetAttribute("horde.suspects.theoretical_max_score", theoreticalMaxScore);
 						}
 					}
 
@@ -1524,6 +1668,16 @@ namespace HordeServer.Issues
 					}
 
 					issueLogger?.LogDebug("Max rank of {MaxRank} achieved during suspect finding", maxRank);
+
+					// Add telemetry attributes for suspect finding metrics
+					span.SetAttribute("horde.suspects.commits_examined", changes.Count);
+					span.SetAttribute("horde.suspects.max_changes_limit", maxChanges);
+					span.SetAttribute("horde.suspects.truncated", changes.Count >= maxChanges);
+					span.SetAttribute("horde.suspects.found_count", suspects.Count);
+					span.SetAttribute("horde.suspects.max_rank", maxRank);
+					span.SetAttribute("horde.suspects.scoring_duration_ms", totalScoringDuration.TotalMilliseconds);
+					span.SetAttribute("horde.suspects.stream_id", streamConfig.Id.ToString());
+					span.SetAttribute("horde.suspects.fingerprint_type", fingerprint.Type);
 				}
 			}
 			catch (Exception ex)
@@ -1578,6 +1732,33 @@ namespace HordeServer.Issues
 		}
 
 		/// <summary>
+		/// Calculate the theoretical maximum score for a fingerprint.
+		/// Used for early exit optimization when the best possible score has been achieved.
+		/// </summary>
+		/// <param name="suspectFiles">Set of files to match</param>
+		/// <param name="suspectSymbols">Set of symbols to match</param>
+		/// <returns>The theoretical maximum score</returns>
+		static int CalculateTheoreticalMaxScore(HashSet<string> suspectFiles, HashSet<string> suspectSymbols)
+		{
+			int maxScore = 0;
+
+			// File match = 20
+			if (suspectFiles.Count > 0)
+			{
+				maxScore = 20;
+			}
+
+			// Symbol matches add to score: 10 + (10 * numMatches)
+			// Assume all symbols could match in one file
+			if (suspectSymbols.Count > 0)
+			{
+				maxScore += 10 + (10 * suspectSymbols.Count);
+			}
+
+			return Math.Max(maxScore, 20); // At least file match level
+		}
+
+		/// <summary>
 		/// Find an existing issue that may match one of the given suspect changes
 		/// </summary>
 		/// <param name="span">The span to find an issue for</param>
@@ -1628,6 +1809,18 @@ namespace HordeServer.Issues
 			}
 
 			IIssue? issue = existingIssues.FirstOrDefault(x => x.VerifiedAt == null && x.Fingerprints.Any(y => y.IsMatch(span.Fingerprint)));
+
+			// Fingerprint-based fallback: When no suspects found and no matching issue at the commit,
+			// search for recent issues with matching fingerprints to prevent duplicates
+			if (issue == null && span.Suspects.Count == 0 && _buildConfig.CurrentValue.IssueFindSuspectsEnableFingerprintFallback)
+			{
+				issue = await TryFindIssueByFingerprintFallbackAsync(span, issueLogger, cancellationToken);
+				if (issue != null)
+				{
+					tracerSpan.SetAttribute("horde.issue.fingerprint_fallback_matched", true);
+				}
+			}
+
 			if (issue == null)
 			{
 				string summary = GetSummary(span.Fingerprint, span.FirstFailure.Severity);
@@ -1639,6 +1832,99 @@ namespace HordeServer.Issues
 				LoggerUtils.MultiLog([(_logger, LogLevel.Information), (issueLogger, LogLevel.Information)], "Matched to issue {IssueId}", issue.Id);
 			}
 			return issue;
+		}
+
+		/// <summary>
+		/// Attempt to find a matching issue by fingerprint when no suspects were found.
+		/// This helps prevent duplicate issues when the commit range exceeds MaxChanges.
+		/// </summary>
+		async Task<IIssue?> TryFindIssueByFingerprintFallbackAsync(NewIssueSpanData span, ILogger? issueLogger, CancellationToken cancellationToken)
+		{
+			// Don't use fingerprint fallback for generic issue types that match too broadly
+			List<string> excludedTypes = _buildConfig.CurrentValue.IssueFingerprintFallbackExcludedTypes;
+			if (excludedTypes.Any(t => span.Fingerprint.Type.Equals(t, StringComparison.OrdinalIgnoreCase)))
+			{
+				LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)],
+					"Skipping fingerprint fallback for generic type: {Type}", span.Fingerprint.Type);
+				return null;
+			}
+
+			// Search for recent unresolved issues with matching fingerprints
+			int maxAgeDays = _buildConfig.CurrentValue.IssueFingerprintFallbackMaxAgeDays;
+			DateTime cutoffTime = DateTime.UtcNow.AddDays(-maxAgeDays);
+
+			IReadOnlyList<IIssue> recentIssues = await _issueCollection.FindIssuesAsync(
+				streamId: span.StreamId,
+				resolved: false,
+				cancellationToken: cancellationToken);
+
+			// Filter to issues created after cutoff and match fingerprint
+			foreach (IIssue candidateIssue in recentIssues)
+			{
+				if (candidateIssue.CreatedAt < cutoffTime)
+				{
+					continue;
+				}
+
+				if (candidateIssue.VerifiedAt != null)
+				{
+					continue;
+				}
+
+				foreach (IIssueFingerprint fingerprint in candidateIssue.Fingerprints)
+				{
+					int matchScore = CalculateFingerprintMatchScore(span.Fingerprint, fingerprint);
+					if (matchScore >= _buildConfig.CurrentValue.IssueFingerprintFallbackMinScore)
+					{
+						LoggerUtils.MultiLog([(_logger, LogLevel.Information), (issueLogger, LogLevel.Information)],
+							"Fingerprint fallback matched issue {IssueId} with score {Score} (type: {Type})",
+							candidateIssue.Id, matchScore, span.Fingerprint.Type);
+						return candidateIssue;
+					}
+				}
+			}
+
+			LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)],
+				"No fingerprint fallback match found for type {Type}", span.Fingerprint.Type);
+			return null;
+		}
+
+		/// <summary>
+		/// Calculate a match score between two fingerprints.
+		/// Higher scores indicate stronger matches.
+		/// </summary>
+		static int CalculateFingerprintMatchScore(IIssueFingerprint spanFingerprint, IIssueFingerprint issueFingerprint)
+		{
+			// Must be the same type
+			if (!spanFingerprint.Type.Equals(issueFingerprint.Type, StringComparison.OrdinalIgnoreCase))
+			{
+				return 0;
+			}
+
+			int score = 0;
+
+			// Type match gives base score
+			score += 20;
+
+			// Check for matching keys
+			HashSet<IssueKey> spanKeys = new HashSet<IssueKey>(spanFingerprint.Keys);
+			HashSet<IssueKey> issueKeys = new HashSet<IssueKey>(issueFingerprint.Keys);
+			int matchingKeys = spanKeys.Intersect(issueKeys).Count();
+			int totalKeys = Math.Max(spanKeys.Count, issueKeys.Count);
+
+			if (totalKeys > 0)
+			{
+				// More matching keys = higher score
+				score += (matchingKeys * 60) / totalKeys;
+			}
+
+			// Bonus for exact key match
+			if (spanKeys.SetEquals(issueKeys))
+			{
+				score += 20;
+			}
+
+			return score;
 		}
 
 		/// <summary>

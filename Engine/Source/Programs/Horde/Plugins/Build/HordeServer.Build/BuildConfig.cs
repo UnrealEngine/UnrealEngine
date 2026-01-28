@@ -121,6 +121,63 @@ namespace HordeServer
 		/// </summary>
 		public int IssueFindSuspectsMaxScoringSeconds { get; set; } = 60;
 
+		#region Issue Suspect Finding Optimization Configuration
+
+		/// <summary>
+		/// Maximum number of commits to examine for suspects.
+		/// Previously hardcoded as const MaxChanges = 500.
+		/// </summary>
+		public int IssueFindSuspectsMaxChanges { get; set; } = 500;
+
+		/// <summary>
+		/// Enable parallel scoring of commits for suspect finding.
+		/// When enabled, commits are scored concurrently up to MaxParallelism.
+		/// </summary>
+		public bool IssueFindSuspectsEnableParallelScoring { get; set; } = false;
+
+		/// <summary>
+		/// Maximum concurrent commit file lookups when parallel scoring is enabled.
+		/// Higher values improve speed but increase Perforce server load.
+		/// </summary>
+		public int IssueFindSuspectsMaxParallelism { get; set; } = 50;
+
+		/// <summary>
+		/// Enable early exit when theoretical maximum score is achieved.
+		/// Only exits early if the best possible score has been found.
+		/// </summary>
+		public bool IssueFindSuspectsEnableEarlyExit { get; set; } = false;
+
+		/// <summary>
+		/// Enable bidirectional commit query to capture both recent and old commits.
+		/// Queries half the limit from each end of the commit range.
+		/// </summary>
+		public bool IssueFindSuspectsEnableBidirectionalQuery { get; set; } = false;
+
+		/// <summary>
+		/// Enable fingerprint-based fallback when no suspects are found.
+		/// Helps prevent duplicate issues when commit range exceeds MaxChanges.
+		/// </summary>
+		public bool IssueFindSuspectsEnableFingerprintFallback { get; set; } = false;
+
+		/// <summary>
+		/// Minimum score required for fingerprint fallback matching.
+		/// Higher values are more conservative (fewer false matches).
+		/// </summary>
+		public int IssueFingerprintFallbackMinScore { get; set; } = 50;
+
+		/// <summary>
+		/// Maximum age in days for issues to be considered in fingerprint fallback.
+		/// </summary>
+		public int IssueFingerprintFallbackMaxAgeDays { get; set; } = 14;
+
+		/// <summary>
+		/// Fingerprint types excluded from fallback matching (too generic).
+		/// </summary>
+		public List<string> IssueFingerprintFallbackExcludedTypes { get; set; } =
+			new() { "Default", "ExitCode", "Generic" };
+
+		#endregion
+
 		private readonly Dictionary<ProjectId, ProjectConfig> _projectLookup = new Dictionary<ProjectId, ProjectConfig>();
 		private readonly Dictionary<StreamId, StreamConfig> _streamLookup = new Dictionary<StreamId, StreamConfig>();
 

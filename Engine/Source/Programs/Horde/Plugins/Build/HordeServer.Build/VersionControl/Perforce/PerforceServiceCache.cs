@@ -641,7 +641,7 @@ namespace HordeServer.VersionControl.Perforce
 				_owner = owner;
 			}
 
-			public override async IAsyncEnumerable<ICommit> FindAsync(int? minChange = null, bool includeMinChange = true, int? maxChange = null, bool includeMaxChange = true, int? maxResults = null, IReadOnlyList<CommitTag>? tags = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+			public override async IAsyncEnumerable<ICommit> FindAsync(int? minChange = null, bool includeMinChange = true, int? maxChange = null, bool includeMaxChange = true, int? maxResults = null, IReadOnlyList<CommitTag>? tags = null, CommitSortOrder sortOrder = CommitSortOrder.Descending, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 			{
 				if (minChange != null && !includeMinChange)
 				{
@@ -665,6 +665,7 @@ namespace HordeServer.VersionControl.Perforce
 				span.SetAttribute("minChange", minChange ?? -2);
 				span.SetAttribute("maxChange", maxChange ?? -2);
 				span.SetAttribute("maxResults", maxResults ?? -1);
+				span.SetAttribute("sortOrder", sortOrder.ToString());
 
 				CacheState state = await _owner._mongoService.GetSingletonAsync<CacheState>(cancellationToken);
 				if (state.Clusters.TryGetValue(StreamConfig.ClusterName, out ClusterState? clusterState))
@@ -704,7 +705,11 @@ namespace HordeServer.VersionControl.Perforce
 							filter &= Builders<CachedCommitDoc>.Filter.Gte(x => x.Number, minReplicatedChange);
 						}
 
-						using (IAsyncCursor<CachedCommitDoc> cursor = await _owner._commits.Find(filter).SortByDescending(x => x.Number).Limit(maxResults).ToCursorAsync(cancellationToken))
+						IFindFluent<CachedCommitDoc, CachedCommitDoc> query = _owner._commits.Find(filter);
+						query = sortOrder == CommitSortOrder.Ascending
+							? query.SortBy(x => x.Number)
+							: query.SortByDescending(x => x.Number);
+						using (IAsyncCursor<CachedCommitDoc> cursor = await query.Limit(maxResults).ToCursorAsync(cancellationToken))
 						{
 							while (await cursor.MoveNextAsync(cancellationToken))
 							{
@@ -744,7 +749,7 @@ namespace HordeServer.VersionControl.Perforce
 								maxUnfilteredResults = 2 * maxResults.Value;
 							}
 
-							await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxUnfilteredResults, null, cancellationToken))
+							await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxUnfilteredResults, null, sortOrder, cancellationToken))
 							{
 								CachedCommitDoc cachedCommit = await CachedCommitDoc.FromCommitAsync(commit, cancellationToken);
 								cachedCommit.PostLoad(_owner, StreamConfig);
@@ -775,7 +780,7 @@ namespace HordeServer.VersionControl.Perforce
 				{
 					_owner._logger.LogDebug("Querying Perforce server for {StreamId} commits from {MinChange} to {MaxChange} (max: {MaxResults}, tags: {Tags})", StreamConfig.Id, minChange ?? -2, maxChange ?? -2, maxResults ?? -1, (tags == null || tags.Count == 0) ? "none" : String.Join("/", tags.Select(x => x.ToString())));
 
-					await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxResults, tags, cancellationToken))
+					await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxResults, tags, sortOrder, cancellationToken))
 					{
 						yield return commit;
 					}

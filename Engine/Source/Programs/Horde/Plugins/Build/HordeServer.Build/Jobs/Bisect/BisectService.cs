@@ -129,7 +129,7 @@ namespace HordeServer.Jobs.Bisect
 			}
 
 			ICommitCollection commitCollection = _commitService.GetCollection(streamConfig);
-			List<ICommit> commits = await commitCollection.FindAsync(previousJobStepRef.CommitId, includeMinCommit: false, bisectTask.CurrentCommitId, includeMaxCommit: false, 100, bisectTask.CommitTags, cancellationToken).ToListAsync(cancellationToken);
+			List<ICommit> commits = await commitCollection.FindAsync(previousJobStepRef.CommitId, includeMinCommit: false, bisectTask.CurrentCommitId, includeMaxCommit: false, 100, bisectTask.CommitTags, CommitSortOrder.Descending, cancellationToken).ToListAsync(cancellationToken);
 			commits.RemoveAll(x => bisectTask.IgnoreCommitIds.Contains(x.Id));
 
 			if (commits.Count == 0)
