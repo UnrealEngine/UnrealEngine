@@ -86,6 +86,7 @@ private:
 	// Store the original geometry and flags in the allocation object so it can be used to build the lookup key again used for deduplication
 	const FRHIRayTracingGeometry* Geometry = nullptr;
 	FRayTracingCachedMeshCommandFlags Flags;
+	bool bDeduplicate = false;
 };
 
 using FRayTracingPersistentShaderBindingTableID = uint32;

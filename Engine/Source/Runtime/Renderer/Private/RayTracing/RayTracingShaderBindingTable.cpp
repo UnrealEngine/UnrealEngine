@@ -450,7 +450,6 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRangeInte
 FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags)
 {
 	ensure(!bStaticAllocationsLocked);
-	check(Geometry != nullptr);
 
 	// No allocation if we are not rendering decals and all segments are decals
 	if (RayTracing::ShouldExcludeDecals() && Flags.bAllSegmentsDecal)
@@ -484,6 +483,7 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uin
 	if (Allocation.RefCount == 0)
 	{		
 		Allocation.Allocation = AllocateStaticRangeInternal(AllocatedLayers, SegmentCount, Geometry, Flags);
+		Allocation.Allocation->bDeduplicate = true;
 	}
 	else
 	{
@@ -507,8 +507,7 @@ void FRayTracingShaderBindingTable::FreeStaticRange(FRayTracingSBTAllocation* Al
 
 	TotalStaticAllocationCount--;
 
-	// If geometry is stored then it could have been deduplicated and we can build the allocation key again
-	if (Allocation->Geometry)
+	if (Allocation->bDeduplicate)
 	{
 		FAllocationKey Key;
 		Key.Geometry = Allocation->Geometry;
