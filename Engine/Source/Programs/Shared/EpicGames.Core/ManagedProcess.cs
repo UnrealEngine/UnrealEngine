@@ -122,7 +122,7 @@ namespace EpicGames.Core
 		/// Handle to the native job object that this process is added to. This handle is closed by the Dispose() method (and will automatically be closed by the OS on process exit),
 		/// resulting in the child process being killed.
 		/// </summary>
-		internal SafeFileHandle? JobHandle
+		public SafeFileHandle? JobHandle
 		{
 			get;
 			private set;
