@@ -571,6 +571,7 @@ namespace UE::ChooserEditor
 					}
 
 					Chooser->ResultsStructs.Insert(NewResults, InsertRowIndex);
+					Chooser->DisabledRows.InsertZeroed(InsertRowIndex, NewResults.Num());
 					
 					// Make sure each column has the same number of row datas as there are results
 					for(FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
