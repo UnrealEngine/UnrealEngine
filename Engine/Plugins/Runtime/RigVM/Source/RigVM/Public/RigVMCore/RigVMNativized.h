@@ -101,7 +101,7 @@ protected:
 		UpdateExternalVariables(Context);
 	
 		Context.ResetExecutionState();
-		Context.VM = this;
+		Context.SetVM(this);
 		Context.SliceOffsets.AddZeroed(InNumberInstructions);
 		Context.GetPublicData<ExecuteContextType>().EventName = InEntryName;
 		return Context.GetPublicData<ExecuteContextType>();

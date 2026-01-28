@@ -1712,6 +1712,7 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	if(bIsRootEntry)
 	{
 		Context.ResetExecutionState();
+		Context.SetVM(this);
 		Context.SliceOffsets.AddZeroed(Instructions.Num());
 	}
 
