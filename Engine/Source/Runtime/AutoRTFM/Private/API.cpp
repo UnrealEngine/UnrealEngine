@@ -430,11 +430,6 @@ namespace
 {
 
 // Internal closed-variant implementations.
-AUTORTFM_INTERNAL bool RTFM_autortfm_is_transactional()
-{
-	return true;
-}
-
 AUTORTFM_INTERNAL autortfm_transaction_status RTFM_autortfm_transact(
 	void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
@@ -679,26 +674,6 @@ extern "C" void autortfm_shutdown() noexcept
 	FContext::Destroy();
 }
 
-// Each function will be forked by the compiler into an open and closed variant.
-// autortfm_is_closed() is used to branch to the closed variants declared above.
-extern "C" bool autortfm_is_transactional() noexcept
-{
-	if (autortfm_is_closed())
-	{
-		return RTFM_autortfm_is_transactional();
-	}
-
-	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
-	{
-		if (FContext* Context = FContext::Get())
-		{
-			return Context->IsTransactional();
-		}
-	}
-
-	return false;
-}
-
 extern "C" UE_AUTORTFM_ALWAYS_OPEN autortfm_context_status autortfm_get_context_status() noexcept
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
@@ -710,6 +685,11 @@ extern "C" UE_AUTORTFM_ALWAYS_OPEN autortfm_context_status autortfm_get_context_
 	}
 
 	return autortfm_status_idle;
+}
+
+extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_context_status(autortfm_context_status Status) noexcept
+{
+	return autortfm_get_context_status() == Status;
 }
 
 extern "C" autortfm_transaction_status autortfm_transact(

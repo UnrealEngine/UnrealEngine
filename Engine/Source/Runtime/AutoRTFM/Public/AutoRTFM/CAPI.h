@@ -57,18 +57,6 @@ extern "C"
 		autortfm_transaction_aborted_by_cascading_retry,
 	} autortfm_transaction_status;
 
-	// This must match AutoRTFM::EContextStatus.
-	typedef enum
-	{
-		autortfm_status_idle = 0,
-		autortfm_status_on_track,
-		autortfm_status_committing,
-		autortfm_status_aborting,
-		autortfm_status_retrying,
-		autortfm_status_completing,
-		autortfm_status_in_static_local_initializer,
-	} autortfm_context_status;
-
 	// AutoRTFM logging severity.
 	typedef enum
 	{
@@ -223,20 +211,29 @@ UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_closed(void) AUTORTFM_NOEXCEPT
 #endif
 
 #if UE_AUTORTFM_ENABLED
-	UE_AUTORTFM_API bool autortfm_is_transactional(void) AUTORTFM_NOEXCEPT;
-#else
-UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_transactional(void) AUTORTFM_NOEXCEPT
-{
-	return false;
-}
-#endif
-
-#if UE_AUTORTFM_ENABLED
+	// Returns the current AutoRTFM context status.
+	// This function is handled specially in the compiler and will be constant
+	// folded as autortfm_status_on_track in closed code, or preserved as a
+	// function call in open code.
 	UE_AUTORTFM_API autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT
 {
 	return autortfm_status_idle;
+}
+#endif
+
+#if UE_AUTORTFM_ENABLED
+	// Returns true if the AutoRTFM context status is equal to Status.
+	// This is equivallent to (autortfm_get_context_status() == Status) and exists
+	// as a constant-folding optimization for non-optimized builds.
+	// This function is handled specially in the compiler and will be constant
+	// folded if possible.
+	UE_AUTORTFM_API bool autortfm_is_context_status(autortfm_context_status Status) AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_context_status(autortfm_context_status Status) AUTORTFM_NOEXCEPT
+{
+	return Status == autortfm_status_idle;
 }
 #endif
 

@@ -10,6 +10,18 @@
 extern "C"
 {
 #endif
+	// An enumerator of AutoRTFM context status modes.
+	// This must match AutoRTFM::EContextStatus.
+	typedef enum
+	{
+		autortfm_status_idle = 0,
+		autortfm_status_on_track,
+		autortfm_status_committing,
+		autortfm_status_aborting,
+		autortfm_status_retrying,
+		autortfm_status_completing,
+		autortfm_status_in_static_local_initializer,
+	} autortfm_context_status;
 
 	// An enumerator of AutoRTFM sanitizer modes.
 	// The AutoRTFM sanitizer is used to detect modification by open-code to memory that was written by

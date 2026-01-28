@@ -389,14 +389,6 @@ UE_AUTORTFM_API void Shutdown();
 UE_AUTORTFM_CRITICAL_INLINE void Shutdown() {}
 #endif
 
-// Tells if we are currently running in a transaction. This will return true in an open nest
-// (see `Open`). This function is handled specially in the compiler and will be constant folded
-// as true in closed code, or preserved as a function call in open code.
-UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsTransactional()
-{
-	return autortfm_is_transactional();
-}
-
 // Tells if we are currently running in the closed nest of a transaction. By default,
 // transactional code is in a closed nest; the only way to be in an open nest is to request it
 // via `Open`. This function is handled specially in the compiler and will be constant folded
@@ -407,29 +399,39 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsClosed()
 }
 
 // Returns the current AutoRTFM context status.
+// Note: autortfm_get_context_status() is handled specially in the compiler and
+// will be constant folded as EContextStatus::OnTrack when called in the closed.
 UE_AUTORTFM_CRITICAL_INLINE EContextStatus ContextStatus()
 {
 	return static_cast<EContextStatus>(autortfm_get_context_status());
 }
 
-// Tells us if we are currently committing a transaction.
-// This will return true when inside an on-abort, on-commit, on-complete or on-retry handler.
-UE_AUTORTFM_CRITICAL_INLINE bool IsCommitting()
+// Returns true if we are currently running in a transaction, and outside of an
+// on-commit, on-abort, on-retry or on-complete handler.
+// This will constant folded by the compiler to true when called in the closed.
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsTransactional()
 {
-	return ContextStatus() == EContextStatus::Committing;
+	return autortfm_is_context_status(autortfm_status_on_track);
 }
 
-// Tells us if we are currently retrying a transaction.
-// This will return true when inside an on-retry handler.
-UE_AUTORTFM_CRITICAL_INLINE bool IsRetrying()
+// Returns true if we are currently committing a transaction.
+// This will return true when inside an on-commit handler.
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsCommitting()
 {
-	return ContextStatus() == EContextStatus::Retrying;
+	return autortfm_is_context_status(autortfm_status_committing);
+}
+
+// Returns true if we are currently retrying a transaction.
+// This will return true when inside an on-retry handler.
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsRetrying()
+{
+	return autortfm_is_context_status(autortfm_status_retrying);
 }
 
 // Returns true when inside an on-abort, on-commit, on-complete, on-retry handler
 // or inside a static initializer.
 // TODO(SOL-8967): This function name is misleading. Rename to something sensible.
-UE_AUTORTFM_CRITICAL_INLINE bool IsCommittingOrAborting()
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsCommittingOrAborting()
 {
 	switch (ContextStatus())
 	{

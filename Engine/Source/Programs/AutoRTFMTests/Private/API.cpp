@@ -7,27 +7,6 @@
 #include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 
-TEST_CASE("API.autortfm_is_transactional")
-{
-    REQUIRE(false == autortfm_is_transactional());
-
-    bool bInTransaction = false;
-    bool bInOpenNest = false;
-
-    AutoRTFM::Testing::Commit([&]
-    {
-        bInTransaction = autortfm_is_transactional();
-
-        AutoRTFM::Open([&]
-        {
-            bInOpenNest = autortfm_is_transactional();
-        });
-    });
-
-    REQUIRE(true == bInTransaction);
-    REQUIRE(true == bInOpenNest);
-}
-
 TEST_CASE("API.autortfm_is_closed")
 {
     REQUIRE(false == autortfm_is_closed());
