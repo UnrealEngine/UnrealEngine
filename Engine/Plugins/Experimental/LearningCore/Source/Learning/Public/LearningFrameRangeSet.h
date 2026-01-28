@@ -123,6 +123,9 @@ namespace UE::Learning
 		/** Checks if the given Entry of this FrameRangeSet fully contains a range */
 		UE_API bool EntryContainsRange(const int32 EntryIdx, const int32 Start, const int32 Length) const;
 
+		/** Checks if the given Entry of this FrameRangeSet intersects any part of a range */
+		UE_API bool EntryIntersectsRange(const int32 EntryIdx, const int32 Start, const int32 Length) const;
+
 		/** Checks if this FrameRangeSet contains a given sequence and time in that sequence */
 		UE_API bool ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime) const;
 

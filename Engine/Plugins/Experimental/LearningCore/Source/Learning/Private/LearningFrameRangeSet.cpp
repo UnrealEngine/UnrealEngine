@@ -1514,6 +1514,15 @@ namespace UE::Learning
 			Start, Length);
 	}
 
+	bool FFrameRangeSet::EntryIntersectsRange(const int32 EntryIdx, const int32 Start, const int32 Length) const
+	{
+		return FrameRangeSet::Private::RangesIntersectsRange(
+			GetEntryRangeStarts(EntryIdx),
+			GetEntryRangeLengths(EntryIdx),
+			Start,
+			Length);
+	}
+
 	bool FFrameRangeSet::ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime) const
 	{
 		const int32 EntryIdx = FindSequenceEntry(Sequence);
