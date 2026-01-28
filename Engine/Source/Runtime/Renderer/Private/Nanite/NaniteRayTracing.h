@@ -56,7 +56,8 @@ namespace Nanite
 			return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(AuxiliaryDataBuffer));
 		}
 
-		FRHIRayTracingGeometry* GetRayTracingGeometry(FPrimitiveSceneInfo* SceneInfo) const;
+		FRHIRayTracingGeometry* GetRayTracingGeometry(const FPrimitiveSceneInfo* SceneInfo) const;
+		uint32 GetRayTracingGeometrySegmentCount(const FPrimitiveSceneInfo* SceneInfo) const;
 
 		bool CheckModeChanged();
 		float GetCutError() const;

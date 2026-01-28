@@ -1291,7 +1291,7 @@ namespace Nanite
 		return bAnyBlasRebuilt;
 	}
 
-	FRHIRayTracingGeometry* FRayTracingManager::GetRayTracingGeometry(FPrimitiveSceneInfo* SceneInfo) const
+	FRHIRayTracingGeometry* FRayTracingManager::GetRayTracingGeometry(const FPrimitiveSceneInfo* SceneInfo) const
 	{
 		auto NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(SceneInfo->Proxy);
 
@@ -1306,6 +1306,21 @@ namespace Nanite
 
 		return Data->RayTracingGeometryRHI;
 	}
+
+	uint32 FRayTracingManager::GetRayTracingGeometrySegmentCount(const FPrimitiveSceneInfo* SceneInfo) const
+	{
+		auto NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(SceneInfo->Proxy);
+
+		const uint32 Id = NaniteProxy->GetRayTracingId();
+
+		if (Id == INDEX_NONE)
+		{
+			return 0;
+		}
+
+		return Geometries[Id]->NumSegments;
+	}
+
 
 	bool FRayTracingManager::CheckModeChanged()
 	{

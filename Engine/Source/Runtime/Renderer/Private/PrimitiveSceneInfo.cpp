@@ -452,7 +452,7 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(FRayTracingInstanceData& Instanc
 		RayTracingGeometry = InstanceData.RayTracingGeometry->GetRHI();
 		SegmentCount = InstanceData.RayTracingGeometry->Initializer.Segments.Num();
 	}
-	else if (CachedRayTracingInstanceGeometryRHI)
+	else
 	{
 		// If we have a valid cached raytracing instance geometry then use this one
 		RayTracingGeometry = CachedRayTracingInstanceGeometryRHI;
@@ -463,7 +463,7 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(FRayTracingInstanceData& Instanc
 		checkf(InstanceData.NumCachedMeshCommands <= (int32)SegmentCount, TEXT("Number of cached ray tracing mesh commands (%d), should be lower or equal to number of segments (%d)."), InstanceData.NumCachedMeshCommands, (int32)SegmentCount);
 	}
 
-	if (RayTracingGeometry && SegmentCount > 0)
+	if (SegmentCount > 0)
 	{
 		InstanceData.SBTAllocation = Scene->RayTracingSBT.AllocateStaticRange(SegmentCount, RayTracingGeometry, InstanceData.CachedMeshCommandFlags);
 
@@ -503,7 +503,7 @@ void FPrimitiveSceneInfo::CacheRayTracingShaderBindingData(FRayTracingInstanceDa
 		RayTracingGeometry = InstanceData.RayTracingGeometry->GetRHI();
 		bDynamicRayTracingGeometry = InstanceData.RayTracingGeometry->Initializer.bAllowUpdate;
 	}
-	else if (CachedRayTracingInstanceGeometryRHI)
+	else
 	{
 		// this path is only used by Nanite Ray Tracing so bDynamicRayTracingGeometry = false
 		RayTracingGeometry = CachedRayTracingInstanceGeometryRHI;
@@ -1381,14 +1381,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 								}
 
 								// Allocate SBT data now that the LOD data is fully setup
-								if (DeferredInstanceData.Instance.GeometryRHI)
-								{
-									Entry.SceneInfo->AllocateRayTracingSBT(RayTracingInstanceData, DeferredInstanceData.Instance.GeometryRHI, DeferredInstanceData.SegmentCount);
-								}
-								else
-								{
-									Entry.SceneInfo->AllocateRayTracingSBT(RayTracingInstanceData, nullptr, 0);
-								}
+								Entry.SceneInfo->AllocateRayTracingSBT(RayTracingInstanceData, DeferredInstanceData.Instance.GeometryRHI, DeferredInstanceData.SegmentCount);
 
 								Entry.SceneInfo->CacheRayTracingShaderBindingData(RayTracingInstanceData, DeferredInstanceData.Instance.GeometryRHI);
 
@@ -1431,11 +1424,7 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* Sce
 		// if not ready, this pointer will be patched as soon as it is
 
 		OutCachedRayTracingInstance.GeometryRHI = Nanite::GRayTracingManager.GetRayTracingGeometry(SceneInfo);
-
-		if (OutCachedRayTracingInstance.GeometryRHI)
-		{
-			OutSegmentCount = OutCachedRayTracingInstance.GeometryRHI->GetInitializer().Segments.Num();
-		}
+		OutSegmentCount = Nanite::GRayTracingManager.GetRayTracingGeometrySegmentCount(SceneInfo);
 	}
 	else
 	{
