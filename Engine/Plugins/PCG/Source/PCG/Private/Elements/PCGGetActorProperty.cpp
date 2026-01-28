@@ -188,17 +188,16 @@ void FPCGGetActorPropertyElement::GetDependenciesCrc(const FPCGGetDependenciesCr
 			return;
 		}
 
-		UPCGComponent* PCGComponent = Cast<UPCGComponent>(InParams.ExecutionSource);
-		if (PCGComponent)
+		if (InParams.ExecutionSource)
 		{
 			const bool bDependsOnSelfOrHierarchy = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Self || Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original);
-			UPCGComponent* ComponentToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? PCGComponent->GetOriginalComponent() : PCGComponent;
+			IPCGGraphExecutionSource* ExecutionSourceToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? InParams.ExecutionSource->GetExecutionState().GetOriginalSource() : InParams.ExecutionSource;
 
 			// If it is depending on Self, we need to CRC the tags (as they will be passed to the output data)
 			// and also the owner path.
-			if (bDependsOnSelfOrHierarchy && ComponentToCheck)
+			if (bDependsOnSelfOrHierarchy && ExecutionSourceToCheck)
 			{
-				if (const AActor* Owner = ComponentToCheck->GetOwner())
+				if (const AActor* Owner = ExecutionSourceToCheck->GetExecutionState().GetTypedTarget<AActor>())
 				{
 					Crc.Combine(UPCGActorHelpers::ComputeHashFromActorTagsAndReference(Owner, /*bIncludeTags=*/true, /*bIncludeActorReference=*/true));
 				}

@@ -1136,21 +1136,20 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGGetDependenciesCrcPa
 		const bool bDependsOnSelfOrHierarchy = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Self || Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original);
 		const bool bDependsOnSelfBounds = Settings->ActorSelector.bMustOverlapSelf;
 
-		UPCGComponent* PCGComponent = Cast<UPCGComponent>(InParams.ExecutionSource);
-		if (PCGComponent && (bDependsOnSelfOrHierarchy || bDependsOnSelfBounds))
+		if (InParams.ExecutionSource && (bDependsOnSelfOrHierarchy || bDependsOnSelfBounds))
 		{
-			UPCGComponent* ComponentToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? PCGComponent->GetOriginalComponent() : PCGComponent;
-			const UPCGData* ActorData = ComponentToCheck ? ComponentToCheck->GetActorPCGData() : nullptr;
+			IPCGGraphExecutionSource* ExecutionSourceToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? InParams.ExecutionSource->GetExecutionState().GetOriginalSource() : InParams.ExecutionSource;
+			const UPCGData* SelfData = ExecutionSourceToCheck ? ExecutionSourceToCheck->GetExecutionState().GetSelfData() : nullptr;
 
-			if (ActorData)
+			if (SelfData)
 			{
-				Crc.Combine(ActorData->GetOrComputeCrc(/*bFullDataCrc=*/false));
+				Crc.Combine(SelfData->GetOrComputeCrc(/*bFullDataCrc=*/false));
 
 				// Also if it is depending on Self, we need to CRC the tags (as they will be passed to the output data)
 				// Same with anything that would pull the actor reference.
-				if (bDependsOnSelfOrHierarchy && ComponentToCheck)
+				if (bDependsOnSelfOrHierarchy && ExecutionSourceToCheck)
 				{
-					if (const AActor* Owner = ComponentToCheck->GetOwner())
+					if (const AActor* Owner = ExecutionSourceToCheck->GetExecutionState().GetTypedTarget<AActor>())
 					{
 						const bool bOutputActorReference = Settings->bAlsoOutputSinglePointData
 							|| Settings->Mode == EPCGGetDataFromActorMode::GetActorReference
@@ -1164,9 +1163,9 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGGetDependenciesCrcPa
 
 			// Include isolated actors when relevant.
 			// @todo_pcg : is this a good idea if this isn't on the GT?
-			if (Settings->ActorSelector.IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore && ComponentToCheck)
+			if (Settings->ActorSelector.IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore && ExecutionSourceToCheck)
 			{
-				TArray<APCGIsolatedActor*> IsolatedActors = UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(ComponentToCheck->GetOwner());
+				TArray<APCGIsolatedActor*> IsolatedActors = UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(ExecutionSourceToCheck->GetExecutionState().GetTypedTarget<AActor>());
 				for (APCGIsolatedActor* IsolatedActor : IsolatedActors)
 				{
 					Crc.Combine(GetTypeHash(IsolatedActor->GetPathName()));
@@ -1177,9 +1176,9 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGGetDependenciesCrcPa
 		const bool bDependsOnComponentData = Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents;
 		const bool bDependsOnLocalComponentBounds = Settings->bComponentsMustOverlapSelf || !Settings->bGetDataOnAllGrids;
 
-		if (PCGComponent && bDependsOnComponentData && bDependsOnLocalComponentBounds)
+		if (InParams.ExecutionSource && bDependsOnComponentData && bDependsOnLocalComponentBounds)
 		{
-			if (const UPCGData* LocalActorData = PCGComponent->GetActorPCGData())
+			if (const UPCGData* LocalActorData = InParams.ExecutionSource->GetExecutionState().GetSelfData())
 			{
 				Crc.Combine(LocalActorData->GetOrComputeCrc(/*bFullDataCrc=*/false));
 			}
