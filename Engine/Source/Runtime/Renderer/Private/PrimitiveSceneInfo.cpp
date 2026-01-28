@@ -879,7 +879,7 @@ void FPrimitiveSceneInfo::CacheNaniteMaterialBins(FScene* Scene, const TArrayVie
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FPrimitiveSceneInfo_CacheNaniteMaterialBins);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CacheNaniteMaterialBins);
 
-	const bool bNaniteEnabled = DoesPlatformSupportNanite(GMaxRHIShaderPlatform);
+	const bool bNaniteEnabled = DoesPlatformSupportNanite(Scene->GetShaderPlatform());
 	if (bNaniteEnabled)
 	{
 		const bool bLumenEnabled = DoesPlatformSupportLumenGI(GetFeatureLevelShaderPlatform(Scene->GetFeatureLevel()));
