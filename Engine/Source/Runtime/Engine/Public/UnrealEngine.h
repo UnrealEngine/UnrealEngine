@@ -459,12 +459,7 @@ struct FSystemResolution
 	// when the console variable sinks are called
 	static ENGINE_API void RequestResolutionChange(int32 InResX, int32 InResY, EWindowMode::Type InWindowMode);
 
-	void ForceRefresh()
-	{
-		SetMonitorIndex(MonitorIndex);
-		RequestResolutionChange(ResX, ResY, WindowMode);
-		bForceRefresh = true;
-	}
+	ENGINE_API void ForceRefresh();
 };
 
 ENGINE_API extern FSystemResolution GSystemResolution;
