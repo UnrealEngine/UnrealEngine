@@ -45,6 +45,20 @@
 #define UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE (0)
 #endif
 
+// Can't load these journal versions
+#if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+#define UE_ONDEMANDINSTALLCACHE_BAD_JOURNAL_VERSIONS EVersion::Invalid, EVersion::Initial
+#define UE_ONDEMANDINSTALLCACHE_BAD_SNAPSHOT_VERSIONS EVersion::Invalid, EVersion::Initial, EVersion::AddModificationTime
+#endif
+
+#ifndef UE_ONDEMANDINSTALLCACHE_BAD_JOURNAL_VERSIONS
+#define UE_ONDEMANDINSTALLCACHE_BAD_JOURNAL_VERSIONS EVersion::Invalid
+#endif
+
+#ifndef UE_ONDEMANDINSTALLCACHE_BAD_SNAPSHOT_VERSIONS
+#define UE_ONDEMANDINSTALLCACHE_BAD_SNAPSHOT_VERSIONS EVersion::Invalid
+#endif
+
 #ifndef UE_ONDEMANDINSTALLCACHE_USE_MODTIME
 #define UE_ONDEMANDINSTALLCACHE_USE_MODTIME (1)
 #endif
@@ -201,6 +215,8 @@ struct FCasJournal
 		Invalid = 0,
 		Initial,
 
+		FixSwitchBuild,
+
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
 	};
@@ -345,6 +361,16 @@ bool FCasJournal::FHeader::IsValid() const
 	if (static_cast<uint32>(Version) > static_cast<uint32>(EVersion::Latest))
 	{
 		return false;
+	}
+
+	// Versions that can no longer be loaded. The cache must be dropped instead.
+	const EVersion BadVersions[] = { UE_ONDEMANDINSTALLCACHE_BAD_JOURNAL_VERSIONS };
+	for (EVersion BadVersion : BadVersions)
+	{
+		if (Version == BadVersion)
+		{
+			return false;
+		}
 	}
 
 	return true;
@@ -1485,7 +1511,9 @@ struct FCasSnapshot
 	{
 		Invalid = 0,
 		Initial,
+
 		AddModificationTime,
+		FixSwitchBuild,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -1562,6 +1590,16 @@ bool FCasSnapshot::FHeader::IsValid() const
 	if (static_cast<uint32>(Version) > static_cast<uint32>(EVersion::Latest))
 	{
 		return false;
+	}
+
+	// Versions that can no longer be loaded. The cache must be dropped instead.
+	const EVersion BadVersions[] = { UE_ONDEMANDINSTALLCACHE_BAD_SNAPSHOT_VERSIONS };
+	for (EVersion BadVersion : BadVersions)
+	{
+		if (Version == BadVersion)
+		{
+			return false;
+		}
 	}
 
 	return true;
@@ -1744,6 +1782,11 @@ TResult<FCasSnapshot> FCasSnapshot::Load(const FString& SnapshotFile, int64* Out
 	using namespace UE::UnifiedError::IoStoreOnDemand;
 
 	IFileManager& Ifm = IFileManager::Get();
+
+	if (Ifm.FileExists(*SnapshotFile) == false)
+	{
+		return MakeSnapshotError<FCasSnapshot>(ECasErrorCode::LoadSnapshotFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Failed to find snapshot '%s'"), *SnapshotFile));
+	}
 
 	TUniquePtr<FArchive> Ar(Ifm.CreateFileReader(*SnapshotFile));
 	if (Ar.IsValid() == false)
@@ -2156,9 +2199,9 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		else if (const FCasErrorContext* Ctx = SnapshotResult.GetError().GetErrorContext<FCasErrorContext>())
 		{
 			// It's ok for the snapshot to not exist, other errors are significant
-			if (Ctx->IoErrorCode == EIoErrorCode::NotFound)
+			if (Ctx->IoErrorCode != EIoErrorCode::NotFound)
 			{
-				InitResult = MakeValue();
+				InitResult = MakeError(SnapshotResult.GetError());
 			}
 		}
 	}
