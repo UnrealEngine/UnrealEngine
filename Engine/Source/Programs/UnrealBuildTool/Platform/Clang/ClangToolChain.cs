@@ -1462,7 +1462,8 @@ namespace UnrealBuildTool
 			}
 
 			// Adds the response file to the compiler input.
-			FileItem CompilerResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, ResponseFileContents);
+			CompileAction.ResponseFileContents = [.. ResponseFileContents];
+			FileItem CompilerResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, CompileAction.ResponseFileContents);
 			string CommandArguments = GetResponseFileArgument(CompilerResponseFileItem, CompileEnvironment.RootPaths);
 
 			if (bMergeModules && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)

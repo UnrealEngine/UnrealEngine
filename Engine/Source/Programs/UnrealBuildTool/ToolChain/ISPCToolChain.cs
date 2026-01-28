@@ -625,7 +625,8 @@ namespace UnrealBuildTool
 				Arguments.AddRange(GlobalArguments);
 
 				FileReference ResponseFileName = GetResponseFileName(ISPCIncludeHeaderFile);
-				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, Arguments.Select(x => Utils.ExpandVariables(x)));
+				CompileAction.ResponseFileContents = [.. Arguments.Select(x => Utils.ExpandVariables(x))];
+				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, CompileAction.ResponseFileContents);
 				CompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(ResponseFileName, RootPaths)}\"";
 				CompileAction.PrerequisiteItems.Add(ResponseFileItem);
 
@@ -863,7 +864,8 @@ namespace UnrealBuildTool
 				CompileAction.ProducedItems.UnionWith(CompiledISPCObjFiles);
 
 				FileReference ResponseFileName = GetResponseFileName(CompiledISPCObjFileNoISA);
-				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, Arguments.Select(x => Utils.ExpandVariables(x)));
+				CompileAction.ResponseFileContents = [.. Arguments.Select(x => Utils.ExpandVariables(x))];
+				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, CompileAction.ResponseFileContents);
 
 				string AdditionalArguments = "";
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
@@ -921,7 +923,8 @@ namespace UnrealBuildTool
 
 							// Write the args to a response file
 							FileReference PostCompileResponseFileName = GetResponseFileName(FinalCompiledISPCObjFile);
-							FileItem PostCompileResponseFileItem = Graph.CreateIntermediateTextFile(PostCompileResponseFileName, PostCompileArgs.Select(x => Utils.ExpandVariables(x)));
+							PostCompileAction.ResponseFileContents = [.. PostCompileArgs.Select(x => Utils.ExpandVariables(x))];
+							FileItem PostCompileResponseFileItem = Graph.CreateIntermediateTextFile(PostCompileResponseFileName, PostCompileAction.ResponseFileContents);
 							PostCompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(PostCompileResponseFileName, RootPaths)}\"{AdditionalArguments}";
 							PostCompileAction.PrerequisiteItems.Add(PostCompileResponseFileItem);
 

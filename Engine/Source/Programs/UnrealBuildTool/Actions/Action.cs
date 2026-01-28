@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -119,6 +120,12 @@ namespace UnrealBuildTool
 		/// Command-line parameters to pass to the program
 		/// </summary>
 		string CommandArguments { get; }
+
+		/// <summary>
+		/// Any arguments used in a response file to specify arguments to the executable.
+		/// The response file is expected to be passed as part of <see cref="CommandArguments"/>.
+		/// </summary>
+		ImmutableArray<string> ResponseFileContents { get; }
 
 		/// <summary>
 		/// Version of the command used for this action. This will be considered a dependency.
@@ -279,6 +286,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public string CommandArguments { get; set; } = null!;
 
+		public ImmutableArray<string> ResponseFileContents { get; set; } = ImmutableArray<string>.Empty;
+
 		/// <summary>
 		/// Version of the command used for this action. This will be considered a dependency.
 		/// </summary>
@@ -366,7 +375,7 @@ namespace UnrealBuildTool
 		IEnumerable<FileItem> IExternalAction.PrerequisiteItems => PrerequisiteItems;
 		IEnumerable<FileItem> IExternalAction.ProducedItems => ProducedItems;
 		IEnumerable<FileItem> IExternalAction.DeleteItems => DeleteItems;
-        public Action(ActionType InActionType)
+		public Action(ActionType InActionType)
 		{
 			ActionType = InActionType;
 
@@ -389,6 +398,7 @@ namespace UnrealBuildTool
 			WorkingDirectory = InOther.WorkingDirectory;
 			CommandPath = InOther.CommandPath;
 			CommandArguments = InOther.CommandArguments;
+			ResponseFileContents = InOther.ResponseFileContents;
 			CommandVersion = InOther.CommandVersion;
 			CommandDescription = InOther.CommandDescription;
 			StatusDescription = InOther.StatusDescription;
@@ -416,6 +426,7 @@ namespace UnrealBuildTool
 			WorkingDirectory = Reader.ReadDirectoryReferenceNotNull();
 			CommandPath = Reader.ReadFileReference();
 			CommandArguments = Reader.ReadString()!;
+			ResponseFileContents = [.. Reader.ReadList(() => Reader.ReadString()!)!];
 			CommandVersion = Reader.ReadString()!;
 			CommandDescription = Reader.ReadString()!;
 			StatusDescription = Reader.ReadString()!;
@@ -451,6 +462,7 @@ namespace UnrealBuildTool
 			Writer.WriteDirectoryReference(WorkingDirectory);
 			Writer.WriteFileReference(CommandPath);
 			Writer.WriteString(CommandArguments);
+			Writer.WriteList(ResponseFileContents, Writer.WriteString);
 			Writer.WriteString(CommandVersion);
 			Writer.WriteString(CommandDescription);
 			Writer.WriteString(StatusDescription);
@@ -502,6 +514,11 @@ namespace UnrealBuildTool
 			if (Object.TryGetStringField("CommandArguments", out string? CommandArguments))
 			{
 				Action.CommandArguments = CommandArguments;
+			}
+
+			if (Object.TryGetStringArrayField("ResponseFileContents", out string[]? ResponseFileContents))
+			{
+				Action.ResponseFileContents = [.. ResponseFileContents];
 			}
 
 			if (Object.TryGetStringField("CommandVersion", out string? CommandVersion))
@@ -663,6 +680,7 @@ namespace UnrealBuildTool
 			Writer.WriteValue("WorkingDirectory", Action.WorkingDirectory.FullName);
 			Writer.WriteValue("CommandPath", Action.CommandPath.FullName);
 			Writer.WriteValue("CommandArguments", Action.CommandArguments);
+			Writer.WriteStringArrayField("ResponseFileContents", Action.ResponseFileContents);
 			Writer.WriteValue("CommandVersion", Action.CommandVersion);
 			Writer.WriteValue("CommandDescription", Action.CommandDescription);
 			Writer.WriteValue("StatusDescription", Action.StatusDescription);
@@ -787,6 +805,7 @@ namespace UnrealBuildTool
 		public DirectoryReference WorkingDirectory => Inner.WorkingDirectory;
 		public FileReference CommandPath => Inner.CommandPath;
 		public string CommandArguments => Inner.CommandArguments;
+		public ImmutableArray<string> ResponseFileContents => Inner.ResponseFileContents;
 		public string CommandVersion => Inner.CommandVersion;
 		public string CommandDescription => Inner.CommandDescription;
 		public string StatusDescription => Inner.StatusDescription;

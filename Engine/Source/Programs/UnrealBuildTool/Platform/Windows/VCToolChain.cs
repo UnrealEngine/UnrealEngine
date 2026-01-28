@@ -3041,7 +3041,10 @@ namespace UnrealBuildTool
 
 			AddIncludePathArguments(CompileEnvironment, EnvVars.ToolChain, Arguments);
 
-			FileItem ResponseFile = Graph.CreateIntermediateTextFile(OutputFile.ChangeExtension(ResponseExt), Arguments, false);
+			// Create the batch file action that will compile then touch the output file
+			Action CompileAction = Graph.CreateAction(ActionType.Compile);
+			CompileAction.ResponseFileContents = [.. Arguments];
+			FileItem ResponseFile = Graph.CreateIntermediateTextFile(OutputFile.ChangeExtension(ResponseExt), CompileAction.ResponseFileContents, false);
 
 			// Build the command for touching the output file(s) to update the time stamp
 			string OutfileTlhFullName = NormalizeCommandLinePath(OutputFile, RootPaths).Replace('/', '\\'); // Must be backward slash
@@ -3058,8 +3061,6 @@ namespace UnrealBuildTool
 
 			FileItem BatchFile = Graph.CreateIntermediateTextFile(OutputFile.ChangeExtension(".bat"), BatchFileContents.ToString(), false);
 
-			// Create the batch file action that will compile then touch the output file
-			Action CompileAction = Graph.CreateAction(ActionType.Compile);
 			CompileAction.CommandDescription = "GenerateTLH";
 			CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(EnvVars.ToolchainCompilerPath));
 			CompileAction.PrerequisiteItems.Add(TypeLibraryFile);
@@ -3491,16 +3492,18 @@ namespace UnrealBuildTool
 				ProducedItems.AddRange(additional);
 			}
 
+			// Create an action that invokes the linker.
+			Action LinkAction = Graph.CreateAction(ActionType.Link);
+
 			// Create a response file for the linker, unless we're generating IntelliSense data
 			FileReference ResponseFileName = GetResponseFileName(LinkEnvironment, OutputFile);
 			if (!ProjectFileGenerator.bGenerateProjectFiles)
 			{
-				FileItem ResponseFile = Graph.CreateIntermediateTextFile(ResponseFileName, Arguments);
+				LinkAction.ResponseFileContents = [.. Arguments];
+				FileItem ResponseFile = Graph.CreateIntermediateTextFile(ResponseFileName, LinkAction.ResponseFileContents);
 				PrerequisiteItems.Add(ResponseFile);
 			}
 
-			// Create an action that invokes the linker.
-			Action LinkAction = Graph.CreateAction(ActionType.Link);
 			LinkAction.RootPaths = LinkEnvironment.RootPaths;
 			string ReadableArch = UnrealArchitectureConfig.ForPlatform(LinkEnvironment.Platform).ConvertToReadableArchitecture(LinkEnvironment.Architecture);
 			LinkAction.CommandDescription += $"Link [{ReadableArch}]";

@@ -488,13 +488,14 @@ namespace UnrealBuildTool
 			{
 				ResponseFileName = GetResponseFileName(LinkEnvironment, OutputFile);
 			}
-			
-			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, LinkArguments);
-			string ResponsFileArgument = GetResponseFileArgument(ResponseFileItem, LinkEnvironment.RootPaths);
+
+			LinkAction.ResponseFileContents = [.. LinkArguments];
+			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, LinkAction.ResponseFileContents);
+			string ResponseFileArgument = GetResponseFileArgument(ResponseFileItem, LinkEnvironment.RootPaths);
 
 			LinkAction.PrerequisiteItems.Add(ResponseFileItem);
 
-			LinkAction.CommandArguments = ResponsFileArgument;
+			LinkAction.CommandArguments = ResponseFileArgument;
 
 			// Only execute linking on the local PC.
 			LinkAction.bCanExecuteRemotely = false;

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using EpicGames.Core;
 using UnrealBuildBase;
 
@@ -340,6 +341,9 @@ namespace UnrealBuildTool
 		string IExternalAction.CommandArguments => UsingClFilter ? GetClFilterArguments() : GetClArguments();
 
 		/// <inheritdoc/>
+		ImmutableArray<string> IExternalAction.ResponseFileContents => GetResponseFileContents();
+
+		/// <inheritdoc/>
 		string IExternalAction.CommandVersion =>
 			CompilerType.IsMSVC()
 				? CompilerVersion
@@ -617,6 +621,15 @@ namespace UnrealBuildTool
 				responseFileString = ResponseFile.FullName;
 			}
 			return $"@{Utils.MakePathSafeToUseWithCommandLine(responseFileString)} {String.Join(' ', Arguments)}";
+		}
+
+		private ImmutableArray<string> GetResponseFileContents()
+		{
+			if (ResponseFile != null)
+			{
+				return [.. GetCompilerArguments()];
+			}
+			return [];
 		}
 
 		string GetClFilterArguments()
