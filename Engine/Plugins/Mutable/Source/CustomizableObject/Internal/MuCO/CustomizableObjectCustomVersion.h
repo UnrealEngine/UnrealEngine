@@ -215,6 +215,8 @@ struct FCustomizableObjectCustomVersion
 		PassthroughParameter,
 		
 		MeshSectionNodeInputPinsAsReferences,
+		
+		WrongVariationNodeInputOrderAfterSerializationFix,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
