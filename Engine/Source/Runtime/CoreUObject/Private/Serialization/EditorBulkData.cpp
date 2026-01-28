@@ -113,23 +113,6 @@ static bool ShouldLogCookedStatus()
 	return ConfigSetting.bEnabled;
 }
 
-#if UE_ENABLE_VIRTUALIZATION_TOGGLE
-bool ShouldAllowVirtualizationOptOut()
-{
-	static struct FAllowVirtualizationOptOut
-	{
-		bool bEnabled = true;
-
-		FAllowVirtualizationOptOut()
-		{
-			GConfig->GetBool(TEXT("Core.System.Experimental"), TEXT("AllowVirtualizationOptOut"), bEnabled, GEngineIni);
-		}
-	} AllowVirtualizationOptOut;
-
-	return AllowVirtualizationOptOut.bEnabled;
-}
-#endif // UE_ENABLE_VIRTUALIZATION_TOGGLE
-
 /** Utility for logging extended error messages when we fail to open a package for reading */
 static void LogPackageOpenFailureMessage(const FPackagePath& PackagePath, EPackageSegment PackageSegment)
 {
@@ -1984,13 +1967,6 @@ void FEditorBulkData::SerializeToPackageTrailer(FLinkerSave& LinkerSave, FCompre
 		PayloadFilter = UE::Virtualization::IVirtualizationSystem::Get().FilterPayload(Owner);
 	}
 
-#if UE_ENABLE_VIRTUALIZATION_TOGGLE
-	if (bSkipVirtualization)
-	{
-		PayloadFilter |= UE::Virtualization::EPayloadFilterReason::Asset;
-	}
-#endif //UE_ENABLE_VIRTUALIZATION_TOGGLE
-
 	LinkerSave.PackageTrailerBuilder->AddPayload(PayloadContentId, MoveTemp(PayloadToSerialize), PayloadFilter, MoveTemp(OnPayloadWritten));
 }
 
@@ -2301,19 +2277,6 @@ bool FEditorBulkData::LocationMatches(const FEditorBulkData& Other) const
 		return PayloadContentId == Other.PayloadContentId;
 	}
 }
-
-
-#if UE_ENABLE_VIRTUALIZATION_TOGGLE
-
-void FEditorBulkData::SetVirtualizationOptOut(bool bOptOut)
-{
-	if (ShouldAllowVirtualizationOptOut())
-	{
-		bSkipVirtualization = bOptOut;
-	}	
-}
-
-#endif //UE_ENABLE_VIRTUALIZATION_TOGGLE
 
 void FEditorBulkData::UpdateKeyIfNeeded()
 {
