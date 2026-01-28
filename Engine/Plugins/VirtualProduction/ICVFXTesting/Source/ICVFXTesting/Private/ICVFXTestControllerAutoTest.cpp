@@ -17,9 +17,11 @@
 #include "Logging/LogVerbosity.h"
 #include "PlatformFeatures.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Render/Viewport/IDisplayClusterViewportManager.h"
 #include "VideoRecordingSystem.h"
 #include "Roles/LiveLinkTransformRole.h"
 #include "UObject/SoftObjectPtr.h"
+
 
 CSV_DEFINE_CATEGORY(ICVFXTest, true);
 
@@ -411,6 +413,127 @@ void UICVFXTestControllerAutoTest::SetTestLocations(const TArray<AActor*> InTest
 {
 	TestLocations = InTestLocations;
 	StateTimeouts[(uint8)EICVFXAutoTestState::TraverseTestLocations] = TestLocations.Num() * TimePerTestLocation;
+}
+
+void UICVFXTestControllerAutoTest::InitializeLiveLink()
+{
+	if (!IsValid(DisplayClusterActor))
+	{
+		return;
+	}
+
+	// LL preset is located in the same (ICVFXTesting) plugin, therefore must always exist
+	ULiveLinkPreset* LLPreset = LoadObject<ULiveLinkPreset>(NULL, TEXT("/ICVFXTesting/AutomationPreset"));
+	if (!IsValid(LLPreset))
+	{
+		check(false);
+		return;
+	}
+
+	UDisplayClusterICVFXCameraComponent* const Component = DisplayClusterActor->FindComponentByClass<UDisplayClusterICVFXCameraComponent>();
+	if (!IsValid(Component))
+	{
+		return;
+	}
+
+	const FDisplayClusterConfigurationICVFX_CameraSettings& CameraSettings = Component->GetCameraSettingsICVFX();
+	ACineCameraActor* const CameraActor = CameraSettings.ExternalCameraActor.Get();
+	if (!IsValid(CameraActor))
+	{
+		return;
+	}
+
+	ULiveLinkComponentController* LiveLinkComponentController = NewObject<ULiveLinkComponentController>(CameraActor);
+	LiveLinkComponentController->bUpdateInEditor = true;
+	LiveLinkComponentController->bEvaluateLiveLink = true;
+
+	CameraActor->AddInstanceComponent(LiveLinkComponentController);
+	LiveLinkComponentController->RegisterComponentWithWorld(CameraActor->GetWorld());
+
+	FName LLVirtualSubjectName;
+	if (LLPreset->GetSubjectPresets().Num())
+	{
+		LLVirtualSubjectName = LLPreset->GetSubjectPresets()[0].Key.SubjectName.Name;
+	}
+
+	LLPreset->ApplyToClientLatent([LiveLinkComponentController, LLVirtualSubjectName, CameraActor](bool bSuccess)
+		{
+			if (!IsValid(LiveLinkComponentController) || !IsValid(CameraActor))
+			{
+				return;
+			}
+
+			if (bSuccess)
+			{
+				FLiveLinkSubjectRepresentation SubjectRepresentation;
+				SubjectRepresentation.Role = ULiveLinkTransformRole::StaticClass();
+				SubjectRepresentation.Subject = LLVirtualSubjectName;
+
+				LiveLinkComponentController->SetSubjectRepresentation(SubjectRepresentation);
+				LiveLinkComponentController->SetControlledComponent(ULiveLinkTransformRole::StaticClass(), CameraActor->GetCineCameraComponent());
+
+				if (TObjectPtr<ULiveLinkControllerBase>* Controller = LiveLinkComponentController->ControllerMap.Find(ULiveLinkTransformRole::StaticClass()))
+				{
+					if (ULiveLinkTransformController* TransformController = Cast<ULiveLinkTransformController>(*Controller))
+					{
+						TransformController->TransformData.bUseLocation = false;
+					}
+				}
+			}
+		});
+}
+
+void UICVFXTestControllerAutoTest::UpdateInnerGPUIndex()
+{
+	TArray<UDisplayClusterICVFXCameraComponent*> CameraComponents;
+	ADisplayClusterRootActor* RootActor = Cast<ADisplayClusterRootActor>(DisplayClusterActor);
+	if (!IsValid(RootActor))
+	{
+		return;
+	}
+
+	constexpr bool bIncludeChildActors = false;
+	RootActor->GetComponents<UDisplayClusterICVFXCameraComponent>(CameraComponents, bIncludeChildActors);
+
+	UWorld* CurrentWorld = RootActor->GetWorld();
+
+	for (UDisplayClusterICVFXCameraComponent* CameraComponent : CameraComponents)
+	{
+		CameraComponent->CameraSettings.RenderSettings.AdvancedRenderSettings.GPUIndex = GetInnerGPUIndex();
+	}
+
+	if (IDisplayClusterViewportManager* ViewportManager = RootActor->GetViewportManager())
+	{
+		const FString NodeId = IDisplayCluster::Get().GetClusterMgr()->GetNodeId();
+		const EDisplayClusterRenderFrameMode RenderMode = EDisplayClusterRenderFrameMode::Mono;
+
+		ViewportManager->GetConfiguration().UpdateConfigurationForClusterNode(RenderMode, CurrentWorld, NodeId);
+	}
+}
+
+void UICVFXTestControllerAutoTest::UpdateTestLocations()
+{
+	UClass* TestLocationClass = AICVFXTestLocation::StaticClass();
+
+	TestLocations.Reset();
+
+	for (TActorIterator<AActor> ItActor = TActorIterator<AActor>(GetWorld(), TestLocationClass); ItActor; ++ItActor)
+	{
+		TestLocations.Add(*ItActor);
+	}
+
+	if (TestLocations.Num())
+	{
+		UE_LOG(LogICVFXTest, Display, TEXT("Found %d test locations."), TestLocations.Num());
+	}
+	else
+	{
+		UE_LOG(LogICVFXTest, Display, TEXT("Could not find test locations, defaulting to display cluster position."));
+		// Todo: If no uobject path passed to us, default on the first display cluster actor we find?
+		TestLocations.Add(DisplayClusterActor);
+	}
+
+	SetTestLocations(TestLocations);
 }
 
 void UICVFXTestControllerAutoTest::EndICVFXTest(const int32 ExitCode /*= 0*/)
