@@ -45,7 +45,7 @@ public:
 
 protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, BlueprintSetter = SetValue, Category = "Material Designer",
-		meta = (AllowPrivateAccess = "true", DisplayName = "Vector3D", AllowPreserveRatio, Delta = 0.001))
+		meta = (AllowPrivateAccess = "true", DisplayName = "Vector3D", Delta = 0.001))
 	FVector Value;
 
 	//~ Begin IDMParameterContainer
