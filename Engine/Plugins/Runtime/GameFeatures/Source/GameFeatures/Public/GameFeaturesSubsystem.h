@@ -9,6 +9,7 @@
 #include "GameFeaturePluginOperationResult.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Stats/StatsMisc.h"
+#include "Templates/PimplPtr.h"
 
 #include "GameFeaturesSubsystem.generated.h"
 
@@ -17,7 +18,11 @@
 namespace UE::GameFeatures
 {
 	class FPackageLoadTracker;
+	class FRealtimeMode;
+	class FStateMachineExecutor;
 	struct FResult;
+
+	bool TickUnloadPluginAssets(float DeltaTime);
 }
 
 class UGameFeaturePluginStateMachine;
@@ -472,6 +477,8 @@ class UGameFeaturesSubsystem : public UEngineSubsystem
 	GENERATED_BODY()
 
 public:
+	UGameFeaturesSubsystem(const FObjectInitializer& ObjectInitializer);
+
 	//~UEngineSubsystem interface
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
@@ -964,10 +971,22 @@ private:
 
 	UE_API bool TickBatchProcessing();
 
+	friend class UE::GameFeatures::FRealtimeMode;
+	friend bool UE::GameFeatures::TickUnloadPluginAssets(float DeltaTime);
+	void TryUpdateStateMachineImmediate(int64 Id);
+
 private:
-	/** The list of all game feature plugin state machine objects */
+	/** The list of all game feature plugin state machine objects addressed by FGameFeaturePluginStateMachineProperties::Id */
 	UPROPERTY(Transient)
-	TMap<FString, TObjectPtr<UGameFeaturePluginStateMachine>> GameFeaturePluginStateMachines;
+	TMap<int64, TObjectPtr<UGameFeaturePluginStateMachine>> GameFeaturePluginStateMachines;
+
+	/** Lookup of game feature plugins by FGameFeaturePluginIdentifier::GetIdentifyingString */
+	UPROPERTY(Transient)
+	TMap<FString, TObjectPtr<UGameFeaturePluginStateMachine>> GameFeaturesByIdentifier;
+
+	/** Private type controlling execution of state machine transitions when UE::GameFeatures::bUseNewExecutor */
+	TPimplPtr<UE::GameFeatures::FStateMachineExecutor> StateMachineExecutor;
+	friend class UE::GameFeatures::FStateMachineExecutor;
 
 	/** The tick handle if currently registered for a tick */
 	FTSTicker::FDelegateHandle TickHandle;
@@ -1018,6 +1037,11 @@ private:
 
 	static UE_API TSet<FString> DlcPlugins;
 
+	/**
+	 * Next identifier to be used for a GFP state machine.
+	 * Identifiers are not reused, and when a GFP is terminated and later recreated, a new identifier is assigned.
+	 */
+	int64 NextInstanceId = 0;
 
 private:
 	/**
@@ -1028,7 +1052,7 @@ private:
 	 */
 
 	/** Initializes the state machine and assigns the URL for the plugin it manages. This sets the machine to the 'UnknownStatus' state. */
-	void InitStateMachine(UGameFeaturePluginStateMachine* This, FGameFeaturePluginIdentifier InPluginIdentifier, const FGameFeatureProtocolOptions& InProtocolOptions);
+	void InitStateMachine(UGameFeaturePluginStateMachine* This, int64 Id, FGameFeaturePluginIdentifier InPluginIdentifier, const FGameFeatureProtocolOptions& InProtocolOptions);
 
 	/** Asynchronously transitions the state machine to the destination state range and reports when it is done. 
 	  * DestinationState must be of type EGameFeaturePluginStateType::Destination.
@@ -1090,7 +1114,7 @@ private:
 	FGameFeaturePluginStateRange GetDestination(const UGameFeaturePluginStateMachine* This) const;
 
 	/** Returns information about the current state */
-	const FGameFeaturePluginStateInfo& GetCurrentStateInfo(const UGameFeaturePluginStateMachine* This) const;
+	FGameFeaturePluginStateInfo GetCurrentStateInfo(const UGameFeaturePluginStateMachine* This) const;
 
 	/** Returns true if attempting to reach a new destination state */
 	bool IsRunning(const UGameFeaturePluginStateMachine* This) const;
@@ -1147,10 +1171,7 @@ private:
 	bool IsValidErrorState(const UGameFeaturePluginStateMachine* This, EGameFeaturePluginState InDestinationState) const;
 
 	/** Processes the current state and looks for state transitions */
-	void UpdateStateMachine(UGameFeaturePluginStateMachine* This);
-
-	/** Update Progress for current state */
-	void UpdateCurrentStateProgress(UGameFeaturePluginStateMachine* This, float Progress) const;
+	void UpdateStateMachine(UGameFeaturePluginStateMachine* This, TOptional<int32> MaxTransitions = {});
 
 	/** Helper to register the state machine with the manager as a state machine in transiton */
 	void RegisterAsTransitioningStateMachine(UGameFeaturePluginStateMachine* This);

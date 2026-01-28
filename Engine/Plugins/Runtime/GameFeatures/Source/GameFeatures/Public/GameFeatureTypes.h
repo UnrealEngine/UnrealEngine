@@ -6,6 +6,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/EnumRange.h"
 
+class FCbWriter;
 class FString;
 
 /** 
@@ -53,6 +54,8 @@ class FString;
 	XSTATE(Active,							NSLOCTEXT("GameFeatures", "ActiveStateDisplayName", "Active"))													/* Plugin is fully loaded and active. It is affecting the game.  */ 
 
 #define GAME_FEATURE_PLUGIN_STATE_ENUM(inEnum, inText) inEnum,
+// EGameFeaturePluginState defines the list of public states for game feature plugins.
+// Internally, GFP state machines may use additional states to manage transitions between public states
 namespace GameFeaturePluginStatePrivate
 {
 	enum EGameFeaturePluginState : uint8
@@ -63,6 +66,9 @@ namespace GameFeaturePluginStatePrivate
 }
 using EGameFeaturePluginState = GameFeaturePluginStatePrivate::EGameFeaturePluginState;
 #undef GAME_FEATURE_PLUGIN_STATE_ENUM
+ENUM_RANGE_BY_COUNT(EGameFeaturePluginState, EGameFeaturePluginState::MAX);
+
+GAMEFEATURES_API void SerializeForLog(FCbWriter& Writer, EGameFeaturePluginState State);
 
 namespace UE::GameFeatures
 {

@@ -18,6 +18,8 @@ enum class EInstallBundleReleaseResult : uint32;
 namespace UE::GameFeatures
 {
 	extern TAutoConsoleVariable<bool> CVarAllowMissingOnDemandDependencies;
+	extern bool bUseNewExecutor;
+	extern bool bLoadBuiltin_DeferExecution;
 }
 
 /*
@@ -172,6 +174,76 @@ Transition states are expected to transition the machine to another state after 
                              +--------------------+
 */
 
+namespace UE::GameFeatures
+{
+	class FStateMachineExecutor
+	{
+		// State machines are addressed by FGameFeaturePluginStateMachineProperties::Id
+		using FStateMachineId = int64;
+
+		// Lists of state machines requiring updates stored by the order in which a deferred update request was made
+		TArray<FStateMachineId> OrderedUpdateQueue;
+		UGameFeaturesSubsystem* OwningSubsystem = nullptr;
+
+		/** 
+		 * If this is true, state machine update requests through TryUpdateStateMachineImmediate will be queued as if
+		 * QueueUpdateStateMachine had been called instead 
+		 */
+		bool bPauseImmediateExecution = false;
+
+		/** Update a set of state machines which are expected to be in the same state */
+		void UpdateStateMachinesGrouped(EGameFeaturePluginState State, TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines);
+		template<EGameFeaturePluginState State>
+		void UpdateStateMachinesGrouped(TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines);
+
+	public:
+		FStateMachineExecutor(UGameFeaturesSubsystem* InOwningSubsystem);
+		~FStateMachineExecutor();
+		UE_NONCOPYABLE(FStateMachineExecutor);
+
+		/** Update all state machines which are not at their target state and are not waiting on async work to complete */
+		bool UpdateStateMachines(int32 MaxIterations = 10000);	
+
+		/** 
+		 * Pause immediate execution of state machine updates and return whether it was already paused.
+		 * The return value should be passed back to TryResumeExecution from a scoped object. 
+		 */
+		bool PauseExecution();
+
+		/** 
+		 * Try and resume immediately executing state machines.
+		 * If the argument is false, execution is resumed and any queued updates are performed.
+		 */
+		void TryResumeExecution(bool bInStayPaused);
+
+		/**
+		 * Store the given state machine as needing to be updated to transition to the next state 
+		 * TODO: Do we need a delay timer, or can that be replaced with proper events?
+		 */
+		void QueueUpdateStateMachine(FGameFeaturePluginStateMachineProperties& InProperties);
+
+		/**
+		 * If immediate execution is allowed, update the given state machine.
+		 * Otherwise queue it for deferred execution.
+		 */
+		void TryUpdateStateMachineImmediate(FGameFeaturePluginStateMachineProperties& InProperties);
+		void TryUpdateStateMachineImmediate(int64 Id);
+	};
+
+	struct FScopedPauseStateMachineExecution
+	{
+		FScopedPauseStateMachineExecution(FStateMachineExecutor* InExecutor);
+		~FScopedPauseStateMachineExecution();
+		UE_NONCOPYABLE(FScopedPauseStateMachineExecution);
+	
+	private:
+		FStateMachineExecutor* Executor = nullptr;
+		bool bOldPaused = false;
+	};
+
+}
+
+/* Represents an inclusive range of states which it is acceptable for a GFP to be in */
 struct FGameFeaturePluginStateRange
 {
 	EGameFeaturePluginState MinState = EGameFeaturePluginState::Uninitialized;
@@ -189,16 +261,19 @@ struct FGameFeaturePluginStateRange
 
 	bool IsValid() const { return MinState <= MaxState; }
 
+	/* Returns whether a given single state is inside this range */
 	bool Contains(EGameFeaturePluginState InState) const
 	{
 		return InState >= MinState && InState <= MaxState;
 	}
 
+	/* Returns whether there are any states in common between this range and another range */
 	bool Overlaps(const FGameFeaturePluginStateRange& Other) const
 	{
 		return Other.MinState <= MaxState && Other.MaxState >= MinState;
 	}
 
+	/* If there are any states in common between this range and another range, return a new range representing those states. */
 	TOptional<FGameFeaturePluginStateRange> Intersect(const FGameFeaturePluginStateRange& Other) const
 	{
 		TOptional<FGameFeaturePluginStateRange> Intersection;
@@ -275,6 +350,21 @@ struct FGameFeaturePluginStateMachineProperties
 	GENERATED_BODY()
 
 	/** 
+	 * Integer identifier for this plugin when the UGameFeaturePluginStateMachine was created.
+	 * Is not stable across termination and recreation of the state machine for this plugin. 
+	 */
+	int64 Id = 0;
+
+	/** Current state of the state machine. Should not be modified by states themselves, only by UpdateStateMachine or FStateMachineExecutor */
+	EGameFeaturePluginState CurrentState = EGameFeaturePluginState::Uninitialized;
+	
+	/** Whether this GFP is in the queue in FStateMachineExecutor */
+	bool bQueuedForUpdate = false;
+
+	/** The progress of the current state. Relevant only for transition states. */
+	float StateProgress = 0.0f;
+
+	/** 
 	* The Identifier used to find this Plugin. Parsed from the supplied PluginURL at creation.
 	* Every protocol will have its own style of identifier URL that will get parsed to generate this.
 	* For example, if the file is simply on disk, you can use file:../../../YourGameModule/Plugins/MyPlugin/MyPlugin.uplugin
@@ -324,18 +414,13 @@ struct FGameFeaturePluginStateMachineProperties
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTransitionCanceled, UGameFeaturePluginStateMachine* /*Machine*/);
 	FOnTransitionCanceled OnTransitionCanceled;
 
-	/** Delegate to request the state machine be updated. */
-	FGameFeaturePluginRequestUpdateStateMachine OnRequestUpdateStateMachine;
-
-	/** Delegate for when a feature state needs to update progress. */
-	FGameFeatureStateProgressUpdate OnFeatureStateProgressUpdate;
-
 	FGameFeaturePluginStateMachineProperties() = default;
 	FGameFeaturePluginStateMachineProperties(
+		int64 InId,
 		FGameFeaturePluginIdentifier InPluginIdentifier,
-		const FGameFeaturePluginStateRange& DesiredDestination,
-		const FGameFeaturePluginRequestUpdateStateMachine& RequestUpdateStateMachineDelegate,
-		const FGameFeatureStateProgressUpdate& FeatureStateProgressUpdateDelegate);
+		EGameFeaturePluginState InitialState,
+		UE::GameFeatures::FStateMachineExecutor* Executor,
+		const FGameFeaturePluginRequestUpdateStateMachine& RequestUpdateStateMachineDelegate);
 
 	EGameFeaturePluginProtocol GetPluginProtocol() const;
 
@@ -353,6 +438,22 @@ struct FGameFeaturePluginStateMachineProperties
 	bool CanBatchProcess() const;
 	bool IsWaitingForBatchProcessing() const;
 	bool WasBatchProcessed() const;
+
+	void UpdateStateMachineImmediate();
+	/** 
+	 * Queues an update for this state machine in the executor if it is being used and returns true.
+	 * Returns false if the executor is not being used 
+	 */
+	bool UpdateStateMachineDeferred(float Delay);
+
+private:
+	friend class UGameFeaturesSubsystem;
+
+	/** Delegate to request the state machine be updated. */
+	FGameFeaturePluginRequestUpdateStateMachine OnRequestUpdateStateMachine;
+	
+	/* Object responsible for scheduling state machine updates when UE::GameFeatures::bUseNewExecutor is true */
+	UE::GameFeatures::FStateMachineExecutor* Executor = nullptr;
 };
 
 /** Input and output information for a state's UpdateState */
@@ -459,8 +560,16 @@ struct FDestinationGameFeaturePluginState : public FGameFeaturePluginState
 {
 	using FGameFeaturePluginState::FGameFeaturePluginState;
 
+	/** Called when this state is no longer the active state */
+	virtual void EndState() override final;
+	/** Attempt to cancel any pending state transition. */
+	virtual void TryCancelState() override final;
+
 	/** Returns the type of state this is */
 	virtual EGameFeaturePluginStateType GetStateType() const override { return EGameFeaturePluginStateType::Destination; }
+
+	/** Process the state's logic to decide if there should be a state transition. */
+	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override final;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDestinationStateReached, UGameFeaturePluginStateMachine* /*Machine*/, const UE::GameFeatures::FResult& /*Result*/);
 	FOnDestinationStateReached OnDestinationStateReached;
@@ -485,7 +594,11 @@ struct FGameFeaturePluginStateInfo
 	float Progress = 0.0f;
 
 	FGameFeaturePluginStateInfo() = default;
-	explicit FGameFeaturePluginStateInfo(EGameFeaturePluginState InState) : State(InState) {}
+	explicit FGameFeaturePluginStateInfo(EGameFeaturePluginState InState, float InProgress = 0.0f)
+		: State(InState)
+		, Progress(InProgress)
+	{
+	}
 };
 
 /** A state machine to manage transitioning a game feature plugin from just a URL into a fully loaded and active plugin, including registering its contents with other game systems */
@@ -499,8 +612,6 @@ public:
 
 	FDestinationGameFeaturePluginState* AsDestinationState(FGameFeaturePluginState* InState);
 
-	/** Information about the current state */
-	FGameFeaturePluginStateInfo CurrentStateInfo;
 
 	/** The common properties that can be accessed by the states of the state machine */
 	UPROPERTY(transient)
@@ -508,6 +619,9 @@ public:
 
 	/** All state machine state objects */
 	TUniquePtr<FGameFeaturePluginState> AllStates[EGameFeaturePluginState::MAX];
+
+	/* Object responsible for scheduling state machine updates when UE::GameFeatures::bUseNewExecutor is true */
+	UE::GameFeatures::FStateMachineExecutor* Executor = nullptr;
 
 	/** True when we are currently executing UpdateStateMachine, to avoid reentry */
 	bool bInUpdateStateMachine;

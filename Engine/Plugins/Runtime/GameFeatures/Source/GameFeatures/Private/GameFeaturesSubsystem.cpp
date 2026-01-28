@@ -505,6 +505,15 @@ FGameFeatureProtocolOptions::FGameFeatureProtocolOptions(FNull InOptions)
 	SetSubtype<FNull>(InOptions);
 }
 
+UGameFeaturesSubsystem::UGameFeaturesSubsystem(const FObjectInitializer& ObjectInitializer)
+	: Super()
+{
+	if (UE::GameFeatures::bUseNewExecutor && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		StateMachineExecutor = MakePimpl<UE::GameFeatures::FStateMachineExecutor>(this);
+	}
+}
+
 void UGameFeaturesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	UE_LOG(LogGameFeatures, Log, TEXT("Initializing game features subsystem"));
@@ -699,7 +708,7 @@ void UGameFeaturesSubsystem::Deinitialize()
 
 	// Delete all state objects so that they don't try to run destructor logic during GC/shutdown in a way that could access 
 	// already-deleted objects (e.g. GEngine, this subsystem)
-	for (TPair<FString, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GameFeaturePluginStateMachines)
+	for (TPair<int64, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GameFeaturePluginStateMachines)
 	{
 		if (Pair.Value)
 		{
@@ -2834,6 +2843,8 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TShare
 	}
 	else
 	{
+		// Conditionally defer execution if the new executor is being used and deferred execution is enabled 
+		UE::GameFeatures::FScopedPauseStateMachineExecution PauseExecution(UE::GameFeatures::bLoadBuiltin_DeferExecution ? StateMachineExecutor.Get() : nullptr);
 		for (const TSharedRef<IPlugin>& Plugin : Plugins)
 		{
 			FBuiltInPluginLoadTimeTrackerScope TrackerScope(PluginLoadTimeTracker, Plugin);
@@ -3788,7 +3799,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 
 		TArray<FName> ReleaseList;
 		TSet<FName> KeepList;
-		for (const TPair<FString, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GFPSubSys.GameFeaturePluginStateMachines)
+		for (const TPair<int64, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GFPSubSys.GameFeaturePluginStateMachines)
 		{
 			UGameFeaturePluginStateMachine* Machine = Pair.Value;
 			if (Machine &&
@@ -3850,7 +3861,7 @@ UGameFeaturePluginStateMachine* UGameFeaturesSubsystem::FindGameFeaturePluginSta
 	const FStringView ShortUrl = PluginIdentifier.GetIdentifyingString();
 
 	TObjectPtr<UGameFeaturePluginStateMachine> const* ExistingStateMachine = 
-		GameFeaturePluginStateMachines.FindByHash(GetTypeHash(PluginIdentifier.GetIdentifyingString()), PluginIdentifier.GetIdentifyingString());
+		GameFeaturesByIdentifier.FindByHash(GetTypeHash(PluginIdentifier.GetIdentifyingString()), PluginIdentifier.GetIdentifyingString());
 	if (ExistingStateMachine)
 	{
 		EGameFeaturePluginProtocol ExpectedProtocol = GetPluginIdentifier(*ExistingStateMachine).GetPluginProtocol();
@@ -3872,7 +3883,7 @@ UGameFeaturePluginStateMachine* UGameFeaturesSubsystem::FindOrCreateGameFeatureP
 	TRACE_CPUPROFILER_EVENT_SCOPE(GFP_FindOrCreateStateMachine);
 	FGameFeaturePluginIdentifier PluginIdentifier(PluginURL);
 	TObjectPtr<UGameFeaturePluginStateMachine> const* ExistingStateMachine =
-		GameFeaturePluginStateMachines.FindByHash(GetTypeHash(PluginIdentifier.GetIdentifyingString()), PluginIdentifier.GetIdentifyingString());
+		GameFeaturesByIdentifier.FindByHash(GetTypeHash(PluginIdentifier.GetIdentifyingString()), PluginIdentifier.GetIdentifyingString());
 
 	if (bOutFoundExisting)
 	{
@@ -3901,8 +3912,10 @@ UGameFeaturePluginStateMachine* UGameFeaturesSubsystem::FindOrCreateGameFeatureP
 #endif
 
 	UGameFeaturePluginStateMachine* NewStateMachine = NewObject<UGameFeaturePluginStateMachine>(this);
-	GameFeaturePluginStateMachines.Add(FString(PluginIdentifier.GetIdentifyingString()), NewStateMachine);
-	InitStateMachine(NewStateMachine, MoveTemp(PluginIdentifier), ProtocolOptions);
+	const int64 Id = NextInstanceId++;
+	GameFeaturePluginStateMachines.Add(Id, NewStateMachine);
+	GameFeaturesByIdentifier.Add(FString(PluginIdentifier.GetIdentifyingString()), NewStateMachine);
+	InitStateMachine(NewStateMachine, Id, MoveTemp(PluginIdentifier), ProtocolOptions);
 
 	return NewStateMachine;
 }
@@ -4002,7 +4015,8 @@ void UGameFeaturesSubsystem::BeginTermination(UGameFeaturePluginStateMachine* Ma
 	FStringView Identifer = GetPluginIdentifier(Machine).GetIdentifyingString();
 
 	UE_LOG(LogGameFeatures, Verbose, TEXT("BeginTermination of GameFeaturePlugin. Identifier:%.*s URL:%s"), Identifer.Len(), Identifer.GetData(), *GetPluginURL(Machine));
-	GameFeaturePluginStateMachines.RemoveByHash(GetTypeHash(Identifer), Identifer);
+	GameFeaturePluginStateMachines.Remove(Machine->StateProperties.Id);
+	GameFeaturesByIdentifier.RemoveByHash(GetTypeHash(Identifer), Identifer);
 	TerminalGameFeaturePluginStateMachines.Add(Machine);
 }
 
@@ -4010,6 +4024,7 @@ void UGameFeaturesSubsystem::FinishTermination(UGameFeaturePluginStateMachine* M
 {
 	UE_LOG(LogGameFeatures, Verbose, TEXT("FinishTermination of GameFeaturePlugin. Identifier:%.*s URL:%s"), GetPluginIdentifier(Machine).GetIdentifyingString().Len(), GetPluginIdentifier(Machine).GetIdentifyingString().GetData(), *GetPluginURL(Machine));
 	TerminalGameFeaturePluginStateMachines.RemoveSwap(Machine);
+	Machine->Executor = nullptr;
 }
 
 bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FString& PluginURL, const FGameFeaturePluginStateMachineProperties& InStateProperties, TArray<UGameFeaturePluginStateMachine*>& OutDependencyMachines)
@@ -4548,6 +4563,11 @@ bool UGameFeaturesSubsystem::Tick(float DeltaTime)
 	TRACE_CPUPROFILER_EVENT_SCOPE(GFP_GameFeaturesSubsystem_Tick);
 
 	bool bContinueTicking = TickBatchProcessing();
+	if (StateMachineExecutor)
+	{
+		bContinueTicking = StateMachineExecutor->UpdateStateMachines() || bContinueTicking;
+	}
+	
 	if (!bContinueTicking)
 	{
 		DisableTick();
@@ -4621,7 +4641,7 @@ TSet<FString> UGameFeaturesSubsystem::GetActivePluginNames() const
 {
 	TSet<FString> ActivePluginNames;
 
-	for (const TPair<FString, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GameFeaturePluginStateMachines)
+	for (const TPair<int64, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GameFeaturePluginStateMachines)
 	{
 		UGameFeaturePluginStateMachine* StateMachine = Pair.Value;
 		if (GetCurrentState(StateMachine) == EGameFeaturePluginState::Active &&
