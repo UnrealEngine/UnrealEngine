@@ -1399,6 +1399,15 @@ namespace EpicGames.MCP.Automation
 			/// Tag sets to be compared between manifests 
 			/// </summary>
 			public List<HashSet<string>> CompareTagSets;
+			// If the set of tags associated with the install has changed, pass the new set here and the old set in CompareTagSets.
+			// This will report the patch between those sets.
+			public List<HashSet<string>> CompareNewTagSet;
+			
+			// If an optional optimized delta is required, pass it here.
+			public string DeltaFilenameTrailer;
+			
+			// If we expect an optimized delta in the patch, pass this to ensure a failure to avoid looking at unrepresentative data.
+			public bool bRequireOptimizedDelta;
 		}
 
 		public class ManifestDiffOutput
@@ -1632,6 +1641,12 @@ namespace EpicGames.MCP.Automation
 			/// Specifies additional arguments to be passed to BPT
 			/// </summary>
 			public string AdditionalArguments;
+
+			// If a custom optimized delta is required, specify it here.
+			public string DeltaFilenameTrailer;
+			
+			// If we are packaging the chunks for an optimized delta, pass this to make sure if the optimized delta is missing the operation fails.
+			public bool RequireOptimizedDelta;
 		}
 
 		public class PackageChunksOutput
@@ -1664,7 +1679,46 @@ namespace EpicGames.MCP.Automation
 			/// Specifies in bytes, an upper limit for original diffs to try to enhance.
 			/// </summary>
 			public ulong DiffAbortThreshold;
+
+			// If the patch matcher should find matches from more than one tag, pass the set of tags here.
+			// This should be a single entry with the list of tags to match across, e.g.
+			// SourceManifestAliases.Add("MyAliasedTag", {"Tag1", "Tag2"})
+			// The destination manifest can have a different set of tags associated with the alias.
+			public Dictionary<string, List<string>> SourceManifestAliases;
+			public Dictionary<string, List<string>> DestinationManifestAliases;
+			
+			// If generating with a custom optimized delta, specify it here.
+			public string DeltaFilenameTrailer;
 		}
+
+		public class ManifestMetadataOptions
+		{
+			public string SourceManifestFilename;
+			public string OutputFilename; // This can be empty, a temp path will be used instead.
+		}
+		public class ManifestMetadataOutput
+		{
+			public string FeatureLevel;
+			public ulong AppId;
+			public string AppName;
+			public string VersionString;
+			public string UniqueBuildId;
+			public string LaunchExe;
+			public string LaunchCommand;
+			public ulong DownloadSize;
+			public ulong BuildSize;
+			public List<string> FileTagList;
+
+			public class ManifestMetadataOutputFile
+			{
+				public string Filename;
+				public List<string> Tags;
+				public string SHA1;
+				public ulong FileSize;
+			}
+			public List<ManifestMetadataOutputFile> Files;
+		}
+
 
 		static BuildPatchToolBase Handler = null;
 
@@ -1692,6 +1746,9 @@ namespace EpicGames.MCP.Automation
 			}
 			return Handler;
 		}
+
+		// Runs BPT to request information about the given metadata.
+		public abstract void Execute(ManifestMetadataOptions Opts, out ManifestMetadataOutput Output, ToolVersion Version = ToolVersion.Live);
 
 		/// <summary>
 		/// Runs the Build Patch Tool executable to generate patch data using the supplied parameters.

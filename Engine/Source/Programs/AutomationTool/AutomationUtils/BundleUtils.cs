@@ -28,7 +28,9 @@ namespace AutomationUtils.Automation
 			public bool	UseChunkDBs { get; set; }
 			public bool UseDetailedInstallSizes { get; set; } // default is true
 			public string ExecFileName { get; set; } // TODO: We never used this.  Clean this up.
-			public string CloudAppNameOverride { get; set; }
+			public string CloudAppNameOverride { get; set; }			
+			public List<string> VirtualBundleChildren { get; set; } // Bundles with children should never get files assigned to them, but they still generate chunkdb inis and such.
+			public List<string> VirtualBundleParents { get; set; } // These are the virtual bundles we belong to. We have to be in the entry for the virtual bundle, and they have to be in our entry, to try and avoid mistakes.
 		}
 
 		public class BundleSubsetSettings
@@ -92,6 +94,41 @@ namespace AutomationUtils.Automation
 					else 
 					{
 						Bundle.Tags = new List<string>(); 
+					}
+				}
+				{
+					List<string> Aliases;
+					if (BundleConfig.GetArray(SectionName, "VirtualChildren", out Aliases))
+					{
+						if (Bundle.Name.Contains("virtual", StringComparison.OrdinalIgnoreCase) == false)
+						{
+							throw new AutomationException("Bundle name {0} doesn't contain keyword Virtual in the name but has virtual children", Bundle.Name);
+						}
+						Bundle.VirtualBundleChildren = Aliases;
+						Console.WriteLine($"{Bundle.Name} has children: {string.Join(",", Aliases)}");
+					}
+					else 
+					{
+						Bundle.VirtualBundleChildren = new List<string>(); 
+					}
+				}
+				{
+					List<string> VirtualParents;
+					if (BundleConfig.GetArray(SectionName, "VirtualParents", out VirtualParents))
+					{
+						foreach (string VirtualParent in VirtualParents)
+						{
+							if (VirtualParent.Contains("virtual", StringComparison.OrdinalIgnoreCase) == false)
+							{
+								throw new AutomationException("Bundle name {0} has a non virtual virtual parent (must contain Virtual in the name): {1}", Bundle.Name, VirtualParent);
+							}
+						}
+						Bundle.VirtualBundleParents = VirtualParents;
+						Console.WriteLine($"{Bundle.Name} has parents: {string.Join(",", VirtualParents)}");
+					}
+					else 
+					{
+						Bundle.VirtualBundleParents = new List<string>(); 
 					}
 				}
 				{
@@ -190,6 +227,35 @@ namespace AutomationUtils.Automation
 
 			// Use OrderBy and not Sort because OrderBy is stable
 			Bundles = Results.OrderBy(b => b.Order).ToDictionary(b => b.Name, b => b);
+			
+						
+			// Iterate over the bundles and ensure that all virtual bundles have a two way mapping to try and prevent
+			// changes making busted patch sizes.
+			foreach (TPlatformBundleSettings Bundle in Bundles.Values)
+			{
+				foreach (string VirtualBundleChild in Bundle.VirtualBundleChildren)
+				{
+					TPlatformBundleSettings ChildBundle;
+					if (!Bundles.TryGetValue(VirtualBundleChild, out ChildBundle))
+					{
+						throw new AutomationException("Virtual bundle {0} references child bundle that doesn't exist: {1}", Bundle.Name, VirtualBundleChild);
+					}
+					bool bFound = false;
+					Console.WriteLine($"{Bundle.Name} Checking parents for {ChildBundle.Name}: {string.Join(",", ChildBundle.VirtualBundleParents)}");
+					foreach (string VirtualBundleParent in ChildBundle.VirtualBundleParents)
+					{
+						if (Bundle.Name.Equals(VirtualBundleParent, StringComparison.OrdinalIgnoreCase))
+						{
+							bFound =  true;
+							break;
+						}
+					}
+					if (!bFound)
+					{
+						throw new AutomationException("Virtual bundle {0} references child bundle that doesn't reference it back: {1}", Bundle.Name, VirtualBundleChild);
+					}
+				}
+			}
 		}
 
 		public static void LoadBundleConfig<TPlatformBundleSettings>(DirectoryReference ProjectDir, UnrealTargetPlatform Platform, string CustomConfig,
