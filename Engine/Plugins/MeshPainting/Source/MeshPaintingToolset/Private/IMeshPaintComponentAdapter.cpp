@@ -423,9 +423,33 @@ namespace UE::MeshPaintingToolset
 
 		const ERHIFeatureLevel::Type FeatureLevel = InMeshComponent->GetWorld()->GetFeatureLevel();
 
+		TSet<UMaterialInterface*> MaterialsToOverride;
+
 		// Applying the texture override to all materials shows live update throughout the scene not just on painted component.
 		FObjectCacheContextScope ObjectCacheScope;
 		for (UMaterialInterface* Material : ObjectCacheScope.GetContext().GetMaterialsAffectedByTexture(SourceTexture))
+		{
+			// Texture overrides are stored on the static resources so walk to first parent with static permutation.
+			UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Material);
+			while (MaterialInstance)
+			{
+				if (MaterialInstance->bHasStaticPermutationResource)
+				{
+					break;
+				}
+				MaterialInstance = Cast<UMaterialInstance>(MaterialInstance->Parent);
+			}
+			if (MaterialInstance)
+			{
+				MaterialsToOverride.Add(MaterialInstance);
+			}
+			else if (UMaterial* BaseMaterial = Material->GetMaterial())
+			{
+				MaterialsToOverride.Add(BaseMaterial);
+			}
+		}
+
+		for (UMaterialInterface* Material : MaterialsToOverride)
 		{
 			bool bMaterialUpdated = false;
 			
