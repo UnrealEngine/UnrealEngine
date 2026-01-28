@@ -1758,6 +1758,7 @@ namespace UnrealBuildTool
 		/// Adds header files in included modules to the build.
 		/// </summary>
 		[CommandLine("-IncludeHeaders")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bIncludeHeaders
 		{
 			get => bIncludeHeadersPrivate || bIWYU;
