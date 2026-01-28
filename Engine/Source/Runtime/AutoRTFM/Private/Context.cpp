@@ -113,15 +113,6 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 	AUTORTFM_ASSERT(HasAborted(Reason));
-
-	IncrementNumTransactionsAbortedMetric();
-
-	if (NumDeferredTransactions)
-	{
-		NumDeferredTransactions--;
-		return;
-	}
-
 	AUTORTFM_ASSERT(CurrentMaterializedTransaction);
 
 	switch (Reason)
@@ -143,22 +134,37 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 		// Set the status of all the call nests with the cascading failure.
 		SetCallNestTransactionCascadingStatus(Reason);
 
+		// Cancel out any deferred transactions.
+		IncrementNumTransactionsAbortedMetric(NumDeferredTransactions);
+		NumDeferredTransactions = 0;
+
 		// Immediately abort and pop the entire transaction stack.
 		while (CurrentMaterializedTransaction)
 		{
+			IncrementNumTransactionsAbortedMetric();
 			CurrentMaterializedTransaction->Abort();
 			PopTransaction();
 		}
 	}
 	else
 	{
-		// Set the status of all the call nests associated with the transaction
-		// with the cascading failure.
-		SetCallNestTransactionNonCascadingStatus(Reason);
+		if (NumDeferredTransactions > 0)
+		{
+			// The topmost transaction was never materialized, so an abort is trivial.
+			NumDeferredTransactions--;
+			IncrementNumTransactionsAbortedMetric();
+		}
+		else
+		{
+			// Set the status of all the call nests associated with the transaction
+			// with the (non-cascading) failure.
+			SetCallNestTransactionNonCascadingStatus(Reason);
 
-		// Abort and pop the top most transaction.
-		CurrentMaterializedTransaction->Abort();
-		PopTransaction();
+			// Abort and pop the top most transaction.
+			IncrementNumTransactionsAbortedMetric();
+			CurrentMaterializedTransaction->Abort();
+			PopTransaction();
+		}
 	}
 
 	Status = EContextStatus::OnTrack;

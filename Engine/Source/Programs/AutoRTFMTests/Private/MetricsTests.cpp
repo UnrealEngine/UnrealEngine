@@ -63,7 +63,7 @@ TEST_CASE("Metrics.TransactionCounts")
 		REQUIRE(Metrics.NumTransactionsStarted == 2);
 		REQUIRE(Metrics.NumTransactionsCommitted == 1);
 		REQUIRE(Metrics.NumTransactionsAborted == 1);
-		REQUIRE(Metrics.NumTransactionsAbortedByRequest == 0);
+		REQUIRE(Metrics.NumTransactionsAbortedByRequest == 1);
 		REQUIRE(Metrics.NumTransactionsAbortedByLanguage == 0);
 	}
 

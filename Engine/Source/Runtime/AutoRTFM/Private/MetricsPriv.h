@@ -11,45 +11,45 @@ namespace AutoRTFM
 {
 
 /** Increments counter for number of top-level transactions started. */
-inline void IncrementNumTopLevelTransactionsStartedMetric()
+inline void IncrementNumTopLevelTransactionsStartedMetric(size_t Amount = 1)
 {
 	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-	++GAutoRTFMMetrics.NumTopLevelTransactionsStarted;
+	GAutoRTFMMetrics.NumTopLevelTransactionsStarted += Amount;
 }
 
 /** Increments counter for number of transactions started. */
-inline void IncrementNumTransactionsStartedMetric()
+inline void IncrementNumTransactionsStartedMetric(size_t Amount = 1)
 {
 	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-	++GAutoRTFMMetrics.NumTransactionsStarted;
+	GAutoRTFMMetrics.NumTransactionsStarted += Amount;
 }
 
 /** Increments counter for number of transactions committed. */
-inline void IncrementNumTransactionsCommittedMetric()
+inline void IncrementNumTransactionsCommittedMetric(size_t Amount = 1)
 {
 	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-	++GAutoRTFMMetrics.NumTransactionsCommitted;
+	GAutoRTFMMetrics.NumTransactionsCommitted += Amount;
 }
 
 /** Increments counter for number of transactions aborted. */
-inline void IncrementNumTransactionsAbortedMetric()
+inline void IncrementNumTransactionsAbortedMetric(size_t Amount = 1)
 {
 	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-	++GAutoRTFMMetrics.NumTransactionsAborted;
+	GAutoRTFMMetrics.NumTransactionsAborted += Amount;
 }
 
 /** Increments counter for number of transactions aborted via user request (AbortTransaction). */
-inline void IncrementNumTransactionsAbortedByRequestMetric()
+inline void IncrementNumTransactionsAbortedByRequestMetric(size_t Amount = 1)
 {
 	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-	++GAutoRTFMMetrics.NumTransactionsAbortedByRequest;
+	GAutoRTFMMetrics.NumTransactionsAbortedByRequest += Amount;
 }
 
 /** Increments counter for number of transactions aborted due to violating transactionality (e.g. calling a non-closed function). */
-inline void IncrementNumTransactionsAbortedByLanguageMetric()
+inline void IncrementNumTransactionsAbortedByLanguageMetric(size_t Amount = 1)
 {
 	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-	++GAutoRTFMMetrics.NumTransactionsAbortedByLanguage;
+	GAutoRTFMMetrics.NumTransactionsAbortedByLanguage += Amount;
 }
 
 /** Updates the peak memory usage metrics with the passed-in value, if it's higher than the current peak value. */

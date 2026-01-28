@@ -1528,6 +1528,20 @@ TEST_CASE("API.OnCompleteIgnoredOutsideTransaction")
 	}
 }
 
+TEST_CASE("API.CascadingAbortTransaction_WithinUnscopedTransaction")
+{
+	AutoRTFM::Transact([]
+	{
+		AutoRTFM::TransactThenOpen([]
+		{
+			AutoRTFM::StartTransaction();
+			AutoRTFM::CascadingAbortTransaction();
+		});
+
+		FAIL("unreachable");
+	});
+}
+
 TEST_CASE("API.CascadingRetryTransaction")
 {
 	AUTORTFM_SCOPED_DISABLE_RETRY();
