@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DataStorage/CommonTypes.h"
+#include "Elements/Framework/TypedElementHandle.h"
 #include "TedsOperationInput.h"
 
 #include "DropOperationInput.generated.h"
@@ -45,6 +46,14 @@ struct FDropOperationPreviewTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+USTRUCT(meta = (DisplayName = "Drop Operation Typed Element Result"))
+struct FDropOperationTypedElementResultColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TArray<FTypedElementHandle> Elements;
+};
+
 namespace UE::Editor::DataStorage::Operations
 {
 /** Holds the target row of the drop operation (e.g. a level). */	
@@ -57,6 +66,8 @@ using FDropNameColumn = FDropOperationNameColumn;
 using FDropTransformColumn = FDropOperationTransformColumn;
 /** Holds the folder path that should be used by the operation. */
 using FDropFolderColumn = FDropOperationFolderColumn;
+/** Holds the TEv1 handles created by the operation. */
+using FDropTypedElementResultColumn = FDropOperationTypedElementResultColumn;
 
 namespace Utilities
 {

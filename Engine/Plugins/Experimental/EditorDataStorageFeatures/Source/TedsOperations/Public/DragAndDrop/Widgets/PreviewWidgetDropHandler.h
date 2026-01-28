@@ -6,6 +6,8 @@
 
 #define UE_API TEDSOPERATIONS_API
 
+struct FTypedElementHandle;
+
 namespace UE::Editor
 {
 
@@ -39,6 +41,8 @@ protected:
 	
 protected:
 	DataStorage::FRowHandleArray PreviewInputRows;
+
+	TArray<FTypedElementHandle> PreviewElements;
 };
 
 }
