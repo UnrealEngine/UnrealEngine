@@ -18,6 +18,8 @@ namespace UE::ToolsetRegistry
 					MakeValue(SUCCESSFUL_RESULT))));
 	}
 
+	FFakeToolset::~FFakeToolset() = default;
+
 	TFuture<TValueOrError<FString, FString>> FFakeToolset::ExecuteTool(
 		const FString& ToolName, const FString& JsonInput)
 	{

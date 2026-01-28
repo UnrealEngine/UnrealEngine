@@ -16,6 +16,9 @@
 
 namespace UE::ToolsetRegistry
 {
+	FToolsetRegistry::FToolsetRegistry() = default;
+	FToolsetRegistry::~FToolsetRegistry() = default;
+
 	TValueOrError<FToolDescriptor, FString> FToolDescriptor::FromString(
 		const FString& ToolsetAndToolName, bool LogErrors)
 	{

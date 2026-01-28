@@ -22,6 +22,7 @@ public:
 	static const inline FString SUCCESSFUL_RESULT = FString(TEXT(R"({"result": "success"})"));
 
 	FFakeToolset(const FString& Name);
+	virtual ~FFakeToolset();
 
 	TFuture<TValueOrError<FString, FString>> ExecuteTool(
 		const FString& ToolName, const FString& JsonInput) override;

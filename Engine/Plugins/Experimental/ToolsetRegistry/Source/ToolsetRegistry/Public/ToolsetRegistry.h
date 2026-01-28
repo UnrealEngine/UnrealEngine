@@ -27,6 +27,9 @@ namespace UE::ToolsetRegistry
 	// tools from toolsets.
 	class TOOLSETREGISTRY_API FToolsetRegistry {
 	public:
+		FToolsetRegistry();
+		~FToolsetRegistry();
+
 		// Register a toolset handler. Returns true if registration was successful.
 		bool RegisterToolset(TSharedPtr<IToolsetHandler> ToolsetHandler);
 
