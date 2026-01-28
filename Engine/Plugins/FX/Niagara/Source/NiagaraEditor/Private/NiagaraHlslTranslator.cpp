@@ -9807,13 +9807,20 @@ FName FNiagaraHlslTranslator::GetDataInterfaceName(FName BaseName, const FString
 	return BaseName;
 }
 
-FString FNiagaraHlslTranslator::GetFunctionIncludeStatement(const FNiagaraCustomHlslInclude& Include) const
+FString FNiagaraHlslTranslator::GetFunctionIncludeStatement(const FNiagaraCustomHlslInclude& Include)
 {
 	TStringBuilder<128> IncludeStatement;
 
 	if (Include.bIsVirtual)
 	{
-		IncludeStatement.Appendf(TEXT("#include \"%s\"\n"), *Include.FilePath);
+		if ( !CheckVirtualShaderFilePath(Include.FilePath) )
+		{
+			Error(FText::FromString("Invalid virtual include " + Include.FilePath));
+		}
+		else
+		{
+			IncludeStatement.Appendf(TEXT("#include \"%s\"\n"), *Include.FilePath);
+		}
 	}
 	else if (FString FileContents; FFileHelper::LoadFileToString(FileContents, *Include.FilePath))
 	{
