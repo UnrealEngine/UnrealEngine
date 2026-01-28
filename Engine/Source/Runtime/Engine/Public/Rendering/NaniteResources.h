@@ -202,6 +202,26 @@ struct FPackedCluster
 	}
 };
 
+struct FPageInfo
+{
+	uint32 GPUPageIndex;
+	uint32 NumClusters;
+	uint32 RuntimeResourceID;
+
+	bool operator==(const FPageInfo& Other) const
+	{
+		return GPUPageIndex == Other.GPUPageIndex
+			&& NumClusters == Other.NumClusters
+			&& RuntimeResourceID == Other.RuntimeResourceID;
+	}
+
+	/** Hash function. */
+	friend uint32 GetTypeHash(const FPageInfo& In)
+	{
+		return HashCombine(HashCombine(In.GPUPageIndex, In.NumClusters), In.RuntimeResourceID);
+	}
+};
+
 struct FPageStreamingState
 {
 	uint32			BulkOffset;

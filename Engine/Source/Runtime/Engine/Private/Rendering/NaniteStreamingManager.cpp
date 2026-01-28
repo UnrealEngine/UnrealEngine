@@ -637,7 +637,8 @@ void FStreamingManager::ResetStreamingStateCPU()
 
 	NumPendingPages = 0;
 	NextPendingPageIndex = 0;
-	ModifiedResources.Empty();
+
+	// TODO: Need to do anything about ModifiedResources / InstalledPages / UninstalledPages here?
 
 	PendingPageStagingAllocator->Reset();
 }
@@ -852,9 +853,9 @@ void FStreamingManager::Remove( FResources* Resources )
 		Hierarchy.Allocator.Free( Resources->HierarchyOffset, Resources->NumHierarchyDwords );
 		Resources->HierarchyOffset = INDEX_NONE;
 
-		const uint32 RootPageIndex = Resources->RootPageIndex;
+		const uint32 BaseRootPageIndex = Resources->RootPageIndex;
 		const uint32 NumRootPages = Resources->NumRootPages;
-		ClusterPageData.Allocator.Free( RootPageIndex, NumRootPages);
+		ClusterPageData.Allocator.Free(BaseRootPageIndex, NumRootPages);
 		Resources->RootPageIndex = INDEX_NONE;
 
 		if (Resources->ImposterIndex != INDEX_NONE)
@@ -874,7 +875,7 @@ void FStreamingManager::Remove( FResources* Resources )
 		
 		StatNumRootPages -= NumRootPages;
 		
-		const uint32 VirtualPageRangeStart = RootPageInfos[RootPageIndex].VirtualPageRangeStart;
+		const uint32 VirtualPageRangeStart = RootPageInfos[BaseRootPageIndex].VirtualPageRangeStart;
 		
 		// Move all registered pages to the free list. No need to properly uninstall them as they are no longer referenced from the hierarchy.
 		for( uint32 PageIndex = NumRootPages; PageIndex < NumResourcePages; PageIndex++ )
@@ -896,9 +897,22 @@ void FStreamingManager::Remove( FResources* Resources )
 			}
 		}
 
-		for (uint32 i = 0; i < NumRootPages; i++)
+		for (uint32 LocalPageIndex = 0; LocalPageIndex < NumRootPages; LocalPageIndex++)
 		{
-			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex + i];
+			const uint32 RootPageIndex = BaseRootPageIndex + LocalPageIndex;
+			const uint32 GPUPageIndex = MaxStreamingPages + RootPageIndex;
+
+			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
+
+			if (RootPageInfo.FixupChunk)
+			{
+				FPageInfo PageInfo{ GPUPageIndex, RootPageInfo.FixupChunk->Header.NumClusters, Resources->RuntimeResourceID };
+				if (InstalledPages.Remove(PageInfo) == 0)
+				{
+					UninstalledPages.Add(PageInfo);
+				}
+			}
+
 			FMemory::Free(RootPageInfo.FixupChunk);
 
 			if (RootPageInfo.MaxHierarchyDepth != 0xFFu)
@@ -1376,10 +1390,19 @@ void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStr
 			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, true, true, false);
 		}
 
-		Resources.NumResidentClusters -= ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
+		const uint32 NumClusters = ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
+
+		Resources.NumResidentClusters -= NumClusters;
 		check(Resources.NumResidentClusters > 0);
 		check(Resources.NumResidentClusters <= Resources.NumClusters);
 		ModifiedResources.Add(ResidentPage.Key.RuntimeResourceID, Resources.NumResidentClusters);
+		{
+			FPageInfo PageInfo{ GPUPageIndex, NumClusters, ResidentPage.Key.RuntimeResourceID };
+			if (InstalledPages.Remove(PageInfo) == 0)
+			{
+				UninstalledPages.Add(PageInfo);
+			}
+		}
 
 		if (ResidentPageFixupChunks[GPUPageIndex]->GetSize() <= 1024)
 		{
@@ -1610,6 +1633,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			check(Resources.NumResidentClusters > 0);
 			check(Resources.NumResidentClusters <= Resources.NumClusters);
 			ModifiedResources.Add(PendingPage.InstallKey.RuntimeResourceID, Resources.NumResidentClusters);
+			InstalledPages.Add(FPageInfo{ PendingPage.GPUPageIndex, FixupChunk->Header.NumClusters, PendingPage.InstallKey.RuntimeResourceID });
 
 			// Build list of GPU page dependencies
 			GPUPageDependencies.Reset();
@@ -1776,11 +1800,25 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 			const uint32 NumClusterUpdates = ClusterScatterUpdates->Num();
 
 			// Reinstall root pages
-			for (uint32 i = 0; i < (uint32)RootPageInfos.Num(); i++)
+			for (uint32 RootPageIndex = 0; RootPageIndex < (uint32)RootPageInfos.Num(); RootPageIndex++)
 			{
-				if (RootPageInfos[i].RuntimeResourceID != INDEX_NONE && RootPageInfos[i].FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
+				const FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
+				if (RootPageInfo.RuntimeResourceID != INDEX_NONE && RootPageInfo.FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
 				{
-					ApplyFixups(*RootPageInfos[i].FixupChunk, *RootPageInfos[i].Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfos[i].VirtualPageRangeStart, false, false, true);
+					ApplyFixups(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfo.VirtualPageRangeStart, false, false, true);
+
+					FPageInfo PageInfo;
+					PageInfo.GPUPageIndex = OldMaxStreamingPages + RootPageIndex; // Old GPUPageIndex
+					PageInfo.NumClusters = RootPageInfo.FixupChunk->Header.NumClusters;
+					PageInfo.RuntimeResourceID = RootPageInfo.RuntimeResourceID;
+
+					if (InstalledPages.Remove(PageInfo) == 0)
+					{
+						UninstalledPages.Add(PageInfo);
+					}
+
+					PageInfo.GPUPageIndex = MaxStreamingPages + RootPageIndex; // New GPUPageIndex
+					InstalledPages.Add(PageInfo);
 				}
 			}
 
@@ -1968,6 +2006,8 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 			}
 
 			Resources->NumResidentClusters += NumClusters; // clusters in root pages are always streamed in
+
+			InstalledPages.Add(FPageInfo{ GPUPageIndex, NumClusters, Resources->RuntimeResourceID });
 		}
 
 		ModifiedResources.Add(Resources->RuntimeResourceID, Resources->NumResidentClusters);

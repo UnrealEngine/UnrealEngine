@@ -116,6 +116,12 @@ public:
 		return MoveTemp(ModifiedResources);
 	}
 
+	void GetAndClearModifiedPages(TSet<FPageInfo>& OutInstalledPages, TSet<FPageInfo>& OutUninstalledPages)
+	{
+		OutInstalledPages = MoveTemp(InstalledPages);
+		OutUninstalledPages = MoveTemp(UninstalledPages);
+	}
+
 	ENGINE_API void		PrefetchResource(const FResources* Resource, uint32 NumFramesUntilRender);
 	ENGINE_API void		RequestNanitePages(TArrayView<uint32> RequestData);
 #if WITH_EDITOR
@@ -300,6 +306,8 @@ private:
 	TMultiMap<uint32, FResources*>		PersistentHashResourceMap;			// TODO: MultiMap to handle potential collisions and issues with there temporarily being two meshes with the same hash because of unordered add/remove.
 	
 	TMap<uint32, uint32>				ModifiedResources;					// Key = RuntimeResourceID, Value = NumResidentClusters
+	TSet<FPageInfo>						InstalledPages;
+	TSet<FPageInfo>						UninstalledPages;
 
 	FSpanAllocator						VirtualPageAllocator;
 	TArray<FRegisteredVirtualPage>		RegisteredVirtualPages;
