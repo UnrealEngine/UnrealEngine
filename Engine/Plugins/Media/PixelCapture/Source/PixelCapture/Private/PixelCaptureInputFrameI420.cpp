@@ -7,7 +7,6 @@ FPixelCaptureInputFrameI420::FPixelCaptureInputFrameI420(TSharedPtr<FPixelCaptur
 	: IPixelCaptureInputFrame(UserData)
 	, I420Buffer(Buffer)
 {
-	Metadata.SourceTime = rtc::TimeMillis();
 }
 
 int32 FPixelCaptureInputFrameI420::GetType() const

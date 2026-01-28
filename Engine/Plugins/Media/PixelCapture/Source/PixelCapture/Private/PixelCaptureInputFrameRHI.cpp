@@ -7,7 +7,6 @@ FPixelCaptureInputFrameRHI::FPixelCaptureInputFrameRHI(FTextureRHIRef InFrameTex
 	: IPixelCaptureInputFrame(UserData)
 	, FrameTexture(InFrameTexture)
 {
-	Metadata.SourceTime = rtc::TimeMillis();
 }
 
 int32 FPixelCaptureInputFrameRHI::GetType() const

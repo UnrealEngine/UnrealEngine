@@ -7,7 +7,6 @@ FPixelCaptureInputFrameNV12::FPixelCaptureInputFrameNV12(TSharedPtr<FPixelCaptur
 	: IPixelCaptureInputFrame(UserData)
 	, NV12Buffer(Buffer)
 {
-	Metadata.SourceTime = rtc::TimeMillis();
 }
 
 int32 FPixelCaptureInputFrameNV12::GetType() const
