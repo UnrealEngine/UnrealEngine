@@ -182,6 +182,26 @@ namespace UE::Net::Private
 		}
 	};
 	typedef TUniquePtr<FReplicationInstanceProtocol, FReplicationInstanceProtocolDeleter> FReplicationInstanceProtocolPtr;
+
+	FOnRootObjectPostInit::RegistrationType& FObjectReplicationBridgeDelegates::GetRootObjectPostInitDelegate(UObjectReplicationBridge* Bridge)
+	{
+		return Bridge->OnRootObjectPostInit;
+	}
+
+	FOnRootObjectDetached::RegistrationType& FObjectReplicationBridgeDelegates::GetRootObjectDetachedDelegate(UObjectReplicationBridge* Bridge)
+	{
+		return Bridge->OnRootObjectDetached;
+	}
+
+	FOnSubObjectPostInit::RegistrationType& FObjectReplicationBridgeDelegates::GetSubObjectPostInitDelegate(UObjectReplicationBridge* Bridge)
+	{
+		return Bridge->OnSubObjectPostInit;
+	}
+
+	FOnSubObjectDetached::RegistrationType& FObjectReplicationBridgeDelegates::GetSubObjectDetachedDelegate(UObjectReplicationBridge* Bridge)
+	{
+		return Bridge->OnSubObjectDetached;
+	}
 }
 
 UObjectReplicationBridge::UObjectReplicationBridge()
@@ -1425,6 +1445,11 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 			.Reason = DetachReason,
 		};
 
+		if (OnSubObjectDetached.IsBound())
+		{
+			OnSubObjectDetached.Broadcast(SubObjectHandle, DetachContext.DetachedInstance, RootObjectHandle, RootObjectInstance, DetachReason);
+		}
+
 		// Tell the root object he will lose this subobject
 		RootObjectFactory->SubObjectDetachedFromReplication(DetachContext, SubObjectDetachContext);
 
@@ -1465,6 +1490,11 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	*/
+
+	if (OnRootObjectDetached.IsBound())
+	{
+		OnRootObjectDetached.Broadcast(RootObjectHandle, RootObjectInstance, DetachReason);
+	}
 	
 	const UNetObjectFactory::FDetachContext DetachContext
 	{
@@ -1510,6 +1540,11 @@ void UObjectReplicationBridge::DetachSubObjectFromRemote(FNetRefHandle DetachedS
 	const FNetRefHandle RootObjectHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex);
 	UObject* RootObjectInstance = GetObjectFromReferenceHandle(RootObjectHandle);
 	const FNetRefHandleManager::FReplicatedObjectData& RootObjectData = NetRefHandleManager->GetReplicatedObjectData(RootObjectIndex);
+
+	if (OnSubObjectDetached.IsBound())
+	{
+		OnSubObjectDetached.Broadcast(DetachedSubObjectHandle, DetachedSubObjectInstance, RootObjectHandle, RootObjectInstance, DetachReason);
+	}
 
 	const UNetObjectFactory::FDetachContext DetachContext
 	{
@@ -1940,7 +1975,8 @@ void UObjectReplicationBridge::PostApplyInitialState(UE::Net::Private::FInternal
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	const FNetObjectFactoryId FactoryId = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex).NetFactoryId;
+	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
+	const FNetObjectFactoryId FactoryId = ObjectData.NetFactoryId;
 	UNetObjectFactory* Factory = GetNetFactory(FactoryId);
 	check(Factory);
 	const UNetObjectFactory::FPostInitContext Context 
@@ -1949,6 +1985,23 @@ void UObjectReplicationBridge::PostApplyInitialState(UE::Net::Private::FInternal
 		.Handle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(InternalObjectIndex)
 	};
 	Factory->PostInit(Context);
+
+	if (ObjectData.IsRootObject())
+	{
+		if (OnRootObjectPostInit.IsBound())
+		{
+			OnRootObjectPostInit.Broadcast(Context.Handle, Context.Instance, FactoryId);
+		}
+	}
+	else
+	{
+		if (OnSubObjectPostInit.IsBound())
+		{
+			const FNetRefHandle RootObjectHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(ObjectData.SubObjectRootIndex);
+			UObject* RootObject = NetRefHandleManager->GetReplicatedObjectInstance(ObjectData.SubObjectRootIndex);
+			OnSubObjectPostInit.Broadcast(Context.Handle, Context.Instance, RootObjectHandle, RootObject, FactoryId);
+		}
+	}
 }
 
 void UObjectReplicationBridge::PreSendUpdateSingleHandle(FNetRefHandle RefHandle)

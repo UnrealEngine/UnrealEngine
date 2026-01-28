@@ -79,8 +79,21 @@ FReplicationSystemTestClient* FReplicationSystemProxyTestFixture::CreateClient()
 void FReplicationSystemProxyTestFixture::ConnectProxyToBackendServer(FReplicationSystemTestProxy* Proxy, FReplicationSystemTestServer* BackendServer)
 {
 	FReplicationSystemTestClient* BackendClient = Proxy->CreateAndConnectBackendClient(BackendServer);
+	if (BackendClient == nullptr)
+	{
+		return;
+	}
+
 	TArray<FReplicationSystemTestClient*>& ServerClients = ServerToProxyClients.FindOrAdd(BackendServer);
 	ServerClients.Add(BackendClient);
+
+	UObjectReplicationBridge* BackendBridge = Cast<UObjectReplicationBridge>(GetProxyClientForBackendServer(BackendServer, Proxy)->GetReplicationBridge());
+	UObjectReplicationBridge* FrontendBridge = Cast<UObjectReplicationBridge>(Proxy->GetFrontendServer()->GetReplicationBridge());
+	
+	if (ensure(BackendBridge) && ensure(FrontendBridge))
+	{
+		BindProxyFrontendAndBackend(FrontendBridge, BackendBridge);
+	}
 }
 
 void FReplicationSystemProxyTestFixture::ConnectClientToProxy(FReplicationSystemTestClient* Client, FReplicationSystemTestProxy* Proxy)
@@ -165,6 +178,61 @@ FReplicationSystemTestClient* FReplicationSystemProxyTestFixture::GetProxyClient
 	}
 
 	return nullptr;
+}
+
+FOnRootObjectPostInit::RegistrationType& FReplicationSystemProxyTestFixture::GetRootObjectPostInitDelegate(UObjectReplicationBridge* Bridge)
+{
+	return UE::Net::Private::FObjectReplicationBridgeDelegates::GetRootObjectPostInitDelegate(Bridge);
+}
+
+FOnRootObjectDetached::RegistrationType& FReplicationSystemProxyTestFixture::GetRootObjectDetachedDelegate(UObjectReplicationBridge* Bridge)
+{
+	return UE::Net::Private::FObjectReplicationBridgeDelegates::GetRootObjectDetachedDelegate(Bridge);
+}
+
+FOnSubObjectPostInit::RegistrationType& FReplicationSystemProxyTestFixture::GetSubObjectPostInitDelegate(UObjectReplicationBridge* Bridge)
+{
+	return UE::Net::Private::FObjectReplicationBridgeDelegates::GetSubObjectPostInitDelegate(Bridge);
+}
+
+FOnSubObjectDetached::RegistrationType& FReplicationSystemProxyTestFixture::GetSubObjectDetachedDelegate(UObjectReplicationBridge* Bridge)
+{
+	return UE::Net::Private::FObjectReplicationBridgeDelegates::GetSubObjectDetachedDelegate(Bridge);
+}
+
+void FReplicationSystemProxyTestFixture::BindProxyFrontendAndBackend(UObjectReplicationBridge* FrontendBridge, UObjectReplicationBridge* BackendBridge)
+{
+	GetRootObjectPostInitDelegate(BackendBridge).AddLambda(
+		[FrontendBridge](UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
+		{
+			FrontendBridge->StartReplicatingRootObject(RootObject, UObjectReplicationBridge::FRootObjectReplicationParams(), FactoryId);
+		});
+
+	GetRootObjectDetachedDelegate(BackendBridge).AddLambda(
+		[FrontendBridge](UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::EDetachReason Reason)
+		{
+			const EEndReplicationFlags Flags = (Reason == UE::Net::EDetachReason::TornOff) ? EEndReplicationFlags::TearOff : EEndReplicationFlags::Destroy;
+			FrontendBridge->StopReplicatingNetObject(RootObject, Flags);
+		});
+
+	GetSubObjectPostInitDelegate(BackendBridge).AddLambda(
+		[FrontendBridge](UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
+		{
+			UE::Net::FNetRefHandle FrontendRootObjectHandle = FrontendBridge->GetReplicatedRefHandle(RootObject);
+			if (ensure(FrontendRootObjectHandle.IsValid()))
+			{
+				UObjectReplicationBridge::FSubObjectReplicationParams Params;
+				Params.RootObjectHandle = FrontendRootObjectHandle;
+				FrontendBridge->StartReplicatingSubObject(SubObject, Params, FactoryId);
+			}
+		});
+
+	GetSubObjectDetachedDelegate(BackendBridge).AddLambda(
+		[FrontendBridge](UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::EDetachReason Reason)
+		{
+			const EEndReplicationFlags Flags = (Reason == UE::Net::EDetachReason::TornOff) ? EEndReplicationFlags::TearOff : EEndReplicationFlags::Destroy;
+			FrontendBridge->StopReplicatingNetObject(SubObject, Flags);
+		});
 }
 
 }

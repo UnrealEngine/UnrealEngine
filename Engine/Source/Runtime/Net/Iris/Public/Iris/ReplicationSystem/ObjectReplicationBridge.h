@@ -23,6 +23,8 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogIrisFilterConfig, Log, All);
 
+class UProxyBackendNetDriver;
+
 namespace UE::Net
 {
 	enum class ENetRefHandleError : uint32;
@@ -48,6 +50,13 @@ namespace UE::Net
 		class FReplicationSystemImpl;
 		class FBridgeSerialization;
 	}
+
+	class FReplicationSystemProxyTestFixture;
+
+	using FOnRootObjectPostInit = TMulticastDelegate<void(FNetRefHandle RootObjectHandle, UObject* RootObject, FNetObjectFactoryId FactoryId)>;
+	using FOnRootObjectDetached = TMulticastDelegate<void(FNetRefHandle RootObjectHandle, UObject* RootObject, EDetachReason DetachReason)>;
+	using FOnSubObjectPostInit = TMulticastDelegate<void(FNetRefHandle SubObjectHandle, UObject* SubObject, FNetRefHandle RootObjectHandle, UObject* RootObject, FNetObjectFactoryId FactoryId)>;
+	using FOnSubObjectDetached = TMulticastDelegate<void(FNetRefHandle SubObjectHandle, UObject* SubObject, FNetRefHandle RootObjectHandle, UObject* RootObject, EDetachReason DetachReason)>;
 }
 
 namespace UE::Net::Private
@@ -67,6 +76,30 @@ struct FStaticDestructionInfo
 
 	/** The repindex assigned to this destruction info */
 	UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex;
+};
+
+/** 
+ * Delegates that are triggered as part of root object and sub-object lifecycles in the replication bridge.
+ *
+ * These delegates are currently used to enable a proxy server to start and stop replicating objects in the frontend
+ * replication system when they are attached or detached from a backend replication system.
+ */
+class FObjectReplicationBridgeDelegates
+{
+private:
+
+	/** (Client only) After a root object has been attached and initialized. */
+	IRISCORE_API static FOnRootObjectPostInit::RegistrationType& GetRootObjectPostInitDelegate(UObjectReplicationBridge* Bridge);
+	/** (Client only) Before a root object is detached; any sub-objects that are part of this root will also be detached before the root. */
+	IRISCORE_API static FOnRootObjectDetached::RegistrationType& GetRootObjectDetachedDelegate(UObjectReplicationBridge* Bridge);
+	/** (Client only) After a sub-object has been attached and initialized. */
+	IRISCORE_API static FOnSubObjectPostInit::RegistrationType& GetSubObjectPostInitDelegate(UObjectReplicationBridge* Bridge);
+	/** (Client only) Before a sub-object is detached, either on it's own or before it's parent root object is detached. */
+	IRISCORE_API static FOnSubObjectDetached::RegistrationType& GetSubObjectDetachedDelegate(UObjectReplicationBridge* Bridge);
+
+	friend class ::UProxyBackendNetDriver;
+	friend class UE::Net::FReplicationSystemProxyTestFixture;
+
 };
 
 } // end namespace UE::Net::Private
@@ -598,6 +631,8 @@ private:
 	friend UE::Net::Private::FObjectPoller;
 	friend UE::Net::Private::FReplicationSystemImpl;
 	
+	friend UE::Net::Private::FObjectReplicationBridgeDelegates;
+
 	friend UReplicationSystem;
 
 	TMap<const UClass*, FName> ConfigClassPathNameCache;
@@ -711,6 +746,11 @@ private:
 	/** Protects access to CachedCreationHeaders inside WriteNetRefHandleCreationInfo */
 	FCriticalSection WriteNetRefHandleCreationCS;
 #endif // UE_SUPPORT_PARALLEL_IRIS
+
+	UE::Net::FOnRootObjectPostInit OnRootObjectPostInit;
+	UE::Net::FOnRootObjectDetached OnRootObjectDetached;
+	UE::Net::FOnSubObjectPostInit OnSubObjectPostInit;
+	UE::Net::FOnSubObjectDetached OnSubObjectDetached;
 };
 
 //------------------------------------------------------------------------

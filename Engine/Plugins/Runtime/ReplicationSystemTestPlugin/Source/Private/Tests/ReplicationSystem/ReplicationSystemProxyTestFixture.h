@@ -70,6 +70,16 @@ protected:
 	// Map of frontend proxy server nodes to their corresponding client nodes
 	// Stores non-owning pointers, do not delete them!
 	TMap<FReplicationSystemTestServer*, TArray<FReplicationSystemTestClient*>> ProxyFrontendToClients;
+	
+	static FOnRootObjectPostInit::RegistrationType& GetRootObjectPostInitDelegate(UObjectReplicationBridge* Bridge);
+	static FOnRootObjectDetached::RegistrationType& GetRootObjectDetachedDelegate(UObjectReplicationBridge* Bridge);
+	static FOnSubObjectPostInit::RegistrationType& GetSubObjectPostInitDelegate(UObjectReplicationBridge* Bridge);
+	static FOnSubObjectDetached::RegistrationType& GetSubObjectDetachedDelegate(UObjectReplicationBridge* Bridge);
+
+private:
+
+	// Setup delegates to start and stop replicating objects between the backend and frontend replication systems.
+	void BindProxyFrontendAndBackend(UObjectReplicationBridge* FrontendBridge, UObjectReplicationBridge* BackendBridge);
 };
 
 }

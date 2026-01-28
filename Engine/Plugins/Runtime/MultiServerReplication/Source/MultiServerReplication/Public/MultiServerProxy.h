@@ -6,6 +6,8 @@
 #include "Engine/ChildConnection.h"
 #include "Engine/PackageMapClient.h"
 #include "GameFramework/OnlineReplStructs.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "IpNetDriver.h"
 #include "IpConnection.h"
 #include "MultiServerProxy.generated.h"
@@ -279,6 +281,7 @@ public:
 	TObjectPtr<UProxyNetDriver> GetProxyNetDriver();
 
 	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error);
+	virtual void Shutdown() override;
 	virtual void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms) override;
 	virtual bool ShouldSkipRepNotifies() const override;
 	virtual bool ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason) const;
@@ -288,8 +291,18 @@ public:
 
 private:
 
+	void OnIrisRootObjectPostInit(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId);
+	void OnIrisRootObjectDetached(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::EDetachReason Reason);
+	void OnIrisSubObjectPostInit(UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId);
+	void OnIrisSubObjectDetached(UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::EDetachReason Reason);
+
 	UPROPERTY()
 	TObjectPtr<UProxyNetDriver> ProxyNetDriver;
+
+	FDelegateHandle OnIrisRootObjectPostInitHandle;
+	FDelegateHandle OnIrisRootObjectDetachedHandle;
+	FDelegateHandle OnIrisSubObjectPostInitHandle;
+	FDelegateHandle OnIrisSubObjectDetachedHandle;
 };
 
 /**

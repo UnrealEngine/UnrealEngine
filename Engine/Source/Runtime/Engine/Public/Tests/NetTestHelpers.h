@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "Engine/NetDriver.h"
+#include "UObject/UObjectIterator.h"
 
 #include "Containers/Array.h"
 #include "GameFramework/PlayerController.h"
@@ -43,6 +44,21 @@ int32 NumActors(UWorld* World)
 	TArray<AActor*> Actors;
 	UGameplayStatics::GetAllActorsOfClass(Cast<UObject>(World), T::StaticClass(), Actors);
 	return Actors.Num();
+}
+
+template<class T>
+int32 NumObjects(UWorld* World)
+{
+	int32 Count = 0;
+	for (TObjectIterator<T> It; It; ++It)
+	{
+		if (IsValid(*It) && It->GetWorld() == World)
+		{
+			Count++;
+		}
+	}
+
+	return Count;
 }
 
 /*

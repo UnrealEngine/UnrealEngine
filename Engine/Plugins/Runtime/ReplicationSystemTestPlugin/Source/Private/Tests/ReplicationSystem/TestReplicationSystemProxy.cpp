@@ -7,6 +7,89 @@
 namespace UE::Net::Private
 {
 
+UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReplicationDelegates)
+{
+	// Add a backend server
+	FReplicationSystemTestServer* Server = CreateServer();
+
+	// Add a proxy server
+	FReplicationSystemTestProxy* Proxy = CreateProxy();
+
+	// Make connections
+	ConnectProxyToBackendServer(Proxy, Server);
+
+	struct FDelegateCounter
+	{
+		uint32 RootObjectCreate = 0;
+		uint32 RootObjectDetach = 0;
+		uint32 SubObjectCreate = 0;
+		uint32 SubObjectDetach = 0;	
+	};
+
+	FDelegateCounter DelegateCounter;
+
+	// Track the amount of times each delegate is called.
+	UObjectReplicationBridge* BackendBridge = Cast<UObjectReplicationBridge>(GetProxyClientForBackendServer(Server, Proxy)->GetReplicationBridge());
+
+	FDelegateHandle RootObjectPostInitHandle = GetRootObjectPostInitDelegate(BackendBridge).AddLambda(
+		[&DelegateCounter](UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId) 
+		{
+			DelegateCounter.RootObjectCreate++; 
+		});
+	FDelegateHandle RootObjectDetachHandle = GetRootObjectDetachedDelegate(BackendBridge).AddLambda(
+		[&DelegateCounter](UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::EDetachReason Reason)
+		{
+			DelegateCounter.RootObjectDetach++; 
+		});
+	FDelegateHandle SubObjectPostInitHandle = GetSubObjectPostInitDelegate(BackendBridge).AddLambda(
+		[&DelegateCounter](UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
+		{
+			DelegateCounter.SubObjectCreate++;
+		});
+	FDelegateHandle SubObjectDetachedHandle = GetSubObjectDetachedDelegate(BackendBridge).AddLambda(
+		[&DelegateCounter](UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::EDetachReason Reason)
+		{
+			DelegateCounter.SubObjectDetach++;
+		});
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject();
+	UpdateAndSendServerToAllProxies(Server);
+	UE_NET_ASSERT_EQ(DelegateCounter.RootObjectCreate, 1U);
+	UE_NET_ASSERT_EQ(DelegateCounter.RootObjectDetach, 0U);
+	UE_NET_ASSERT_EQ(DelegateCounter.SubObjectCreate, 0U);
+	UE_NET_ASSERT_EQ(DelegateCounter.SubObjectDetach, 0U);
+
+	// Spawn sub-object on server
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle);
+	UpdateAndSendServerToAllProxies(Server);
+	UE_NET_ASSERT_EQ(DelegateCounter.RootObjectCreate, 1U);
+	UE_NET_ASSERT_EQ(DelegateCounter.RootObjectDetach, 0U);
+	UE_NET_ASSERT_EQ(DelegateCounter.SubObjectCreate, 1U);
+	UE_NET_ASSERT_EQ(DelegateCounter.SubObjectDetach, 0U);
+
+	// Destroy sub-object on server
+	Server->DestroyObject(ServerSubObject);
+	UpdateAndSendServerToAllProxies(Server);
+	UE_NET_ASSERT_EQ(DelegateCounter.RootObjectCreate, 1U);
+	UE_NET_ASSERT_EQ(DelegateCounter.RootObjectDetach, 0U);
+	UE_NET_ASSERT_EQ(DelegateCounter.SubObjectCreate, 1U);
+	UE_NET_ASSERT_EQ(DelegateCounter.SubObjectDetach, 1U);
+
+	// Destroy object on server
+	Server->DestroyObject(ServerObject);
+	UpdateAndSendServerToAllProxies(Server);
+	UE_NET_ASSERT_EQ(DelegateCounter.RootObjectCreate, 1U);
+	UE_NET_ASSERT_EQ(DelegateCounter.RootObjectDetach, 1U);
+	UE_NET_ASSERT_EQ(DelegateCounter.SubObjectCreate, 1U);
+	UE_NET_ASSERT_EQ(DelegateCounter.SubObjectDetach, 1U);
+
+	GetRootObjectPostInitDelegate(BackendBridge).Remove(RootObjectPostInitHandle);
+	GetRootObjectDetachedDelegate(BackendBridge).Remove(RootObjectDetachHandle);
+	GetSubObjectPostInitDelegate(BackendBridge).Remove(SubObjectPostInitHandle);
+	GetSubObjectDetachedDelegate(BackendBridge).Remove(SubObjectDetachedHandle);
+}
+
 UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReplicateAndDestroySingleObject)
 {
 	// Add a backend server
@@ -28,13 +111,14 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReplicateAndDestroySingl
 	// Send and deliver packet, server -> proxy
 	UpdateAndSendServerToAllProxies(Server);
 
-	// Verify that created server handle now also exists on the proxy
+	// Verify that created server handle now also exists on the proxy backend
 	FReplicationSystemTestClient* ProxyClient = GetProxyClientForBackendServer(Server, Proxy);
-	UTestReplicatedIrisObject* ProxyTestObject = ProxyClient->GetObjectAs<UTestReplicatedIrisObject>(ServerObject->NetRefHandle);
-	UE_NET_ASSERT_NE(ProxyTestObject, nullptr);
+	UTestReplicatedIrisObject* ProxyBackendTestObject = ProxyClient->GetObjectAs<UTestReplicatedIrisObject>(ServerObject->NetRefHandle);
+	UE_NET_ASSERT_NE(ProxyBackendTestObject, nullptr);
 
-	// Let the proxy replicate the object to its clients
-	Proxy->GetFrontendServer()->GetReplicationBridge()->BeginReplication(ProxyTestObject);
+	// Verify the create server handle now also exists in the proxy frontend
+	UTestReplicatedIrisObject* ProxyFrontendTestObject = Proxy->GetFrontendServer()->GetObjectAs<UTestReplicatedIrisObject>(ServerObject->NetRefHandle);
+	UE_NET_ASSERT_NE(ProxyFrontendTestObject, nullptr);
 
 	// Send and deliver packet, proxy -> client
 	UpdateAndSendProxyToAllClients(Proxy);
@@ -50,9 +134,6 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReplicateAndDestroySingl
 
 	// Verify that object now is destroyed on proxy as well
 	UE_NET_ASSERT_FALSE(ProxyClient->IsValidNetRefHandle(ServerObject->NetRefHandle));
-
-	// Have the proxy destroy the object on its clients
-	Proxy->GetFrontendServer()->GetReplicationBridge()->StopReplicatingNetRefHandle(ServerObject->NetRefHandle, EEndReplicationFlags::Destroy);
 
 	// Send and deliver packet, proxy -> client
 	UpdateAndSendProxyToAllClients(Proxy);
@@ -96,7 +177,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, TestTwoServers)
 	UpdateAndSendServerToAllProxies(Server1);
 	UpdateAndSendServerToAllProxies(Server2);
 
-	// Verify that objects have been spawned on the proxy
+	// Verify that objects have been spawned on the proxy backend
 	FReplicationSystemTestClient* ProxyBackendClient1 = GetProxyClientForBackendServer(Server1, Proxy);
 	FReplicationSystemTestClient* ProxyBackendClient2 = GetProxyClientForBackendServer(Server2, Proxy);
 	UTestReplicatedIrisObject* ProxyObject1 = ProxyBackendClient1->GetObjectAs<UTestReplicatedIrisObject>(ServerObject1->NetRefHandle);
@@ -109,9 +190,9 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, TestTwoServers)
 	UE_NET_ASSERT_EQ(ProxyObject1->IntA, IntServer1);
 	UE_NET_ASSERT_EQ(ProxyObject2->IntA, IntServer2);
 
-	// Let the proxy replicate the object to its clients
-	Proxy->GetFrontendServer()->GetReplicationBridge()->BeginReplication(ProxyObject1);
-	Proxy->GetFrontendServer()->GetReplicationBridge()->BeginReplication(ProxyObject2);
+	// Verify that objects have been added to the proxy frontend
+	UE_NET_ASSERT_TRUE(Proxy->GetFrontendServer()->IsValidNetRefHandle(ProxyObject1->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Proxy->GetFrontendServer()->IsValidNetRefHandle(ProxyObject2->NetRefHandle));
 
 	// Send and deliver packet, proxy -> client
 	UpdateAndSendProxyToAllClients(Proxy);
@@ -177,10 +258,10 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReuseObjectPropertyRepli
 	// Check property values on the proxy
 	UE_NET_ASSERT_EQ(ProxyRootObject->IntA, RootObjectInt);
 	UE_NET_ASSERT_EQ(ProxySubObject->IntA, SubObjectInt);
-
-	// Let the proxy replicate the object to its client
-	Proxy->GetFrontendServer()->GetReplicationBridge()->BeginReplication(ProxyRootObject);
-	Proxy->GetFrontendServer()->GetReplicationBridge()->BeginReplication(ProxyRootObject->NetRefHandle, ProxySubObject);
+	
+	// Verify that objects have been added to the proxy frontend
+	UE_NET_ASSERT_TRUE(Proxy->GetFrontendServer()->IsValidNetRefHandle(ProxyRootObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Proxy->GetFrontendServer()->IsValidNetRefHandle(ProxySubObject->NetRefHandle));
 
 	// Send and deliver packet, proxy -> client
 	UpdateAndSendProxyToAllClients(Proxy);
@@ -300,10 +381,6 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReuseObjectDestruction)
 	UE_NET_ASSERT_NE(ProxySubObject, nullptr);
 	UE_NET_ASSERT_NE(ProxySubObject, Server1SubObject);
 
-	// Let the proxy replicate the object to its client
-	Proxy->GetFrontendServer()->GetReplicationBridge()->BeginReplication(ProxyRootObject);
-	Proxy->GetFrontendServer()->GetReplicationBridge()->BeginReplication(ProxyRootObject->NetRefHandle, ProxySubObject);
-
 	// Send and deliver packet, proxy -> client
 	UpdateAndSendProxyToAllClients(Proxy);
 
@@ -374,9 +451,6 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReuseObjectDestruction)
 	UE_NET_ASSERT_EQ(ProxySubObjectAfterSubObjectDestruction, nullptr);
 	UE_NET_ASSERT_FALSE(WeakProxySubObject.IsValid());
 
-	// Explicitly stop replicating on the proxy frontend
-	Proxy->GetFrontendServer()->GetReplicationBridge()->StopReplicatingNetRefHandle(SavedSubObjectHandle, EEndReplicationFlags::Destroy);
-
 	// Send and deliver packet, proxy -> client
 	UpdateAndSendProxyToAllClients(Proxy);
 
@@ -401,9 +475,6 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReuseObjectDestruction)
 	UTestReplicatedIrisObject* ProxyRootObjectAfterRootObjectDestruction = ProxyBackendClient2->GetObjectAs<UTestReplicatedIrisObject>(SavedRootObjectHandle);
 	UE_NET_ASSERT_EQ(ProxyRootObjectAfterRootObjectDestruction, nullptr);
 	UE_NET_ASSERT_FALSE(WeakProxyRootObject.IsValid());
-
-	// Explicitly stop replicating on the proxy frontend
-	Proxy->GetFrontendServer()->GetReplicationBridge()->StopReplicatingNetRefHandle(SavedRootObjectHandle, EEndReplicationFlags::Destroy);
 
 	// Send and deliver packet, proxy -> client
 	UpdateAndSendProxyToAllClients(Proxy);

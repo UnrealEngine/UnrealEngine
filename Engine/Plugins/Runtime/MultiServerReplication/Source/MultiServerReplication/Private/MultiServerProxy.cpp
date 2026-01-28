@@ -510,11 +510,40 @@ bool UProxyBackendNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 	{
 		NetConnectionClass = UProxyBackendNetConnection::StaticClass();
 		ChildNetConnectionClass = UProxyBackendChildNetConnection::StaticClass();
+
+		if (GetReplicationSystem())
+		{
+			if (UObjectReplicationBridge* Bridge = GetReplicationSystem()->GetReplicationBridge())
+			{
+				using namespace UE::Net::Private;
+
+				OnIrisRootObjectPostInitHandle = FObjectReplicationBridgeDelegates::GetRootObjectPostInitDelegate(Bridge).AddUObject(this, &UProxyBackendNetDriver::OnIrisRootObjectPostInit);
+				OnIrisRootObjectDetachedHandle = FObjectReplicationBridgeDelegates::GetRootObjectDetachedDelegate(Bridge).AddUObject(this, &UProxyBackendNetDriver::OnIrisRootObjectDetached);
+				OnIrisSubObjectPostInitHandle = FObjectReplicationBridgeDelegates::GetSubObjectPostInitDelegate(Bridge).AddUObject(this, &UProxyBackendNetDriver::OnIrisSubObjectPostInit);
+				OnIrisSubObjectDetachedHandle = FObjectReplicationBridgeDelegates::GetSubObjectDetachedDelegate(Bridge).AddUObject(this, &UProxyBackendNetDriver::OnIrisSubObjectDetached);
+			}
+		}
 	}
 
 	SetReplicateTransactionally(false);
 
 	return bSuccess;
+}
+
+void UProxyBackendNetDriver::Shutdown()
+{
+	if (GetReplicationSystem())
+	{
+		if (UObjectReplicationBridge* Bridge = GetReplicationSystem()->GetReplicationBridge())
+		{
+			UE::Net::Private::FObjectReplicationBridgeDelegates::GetRootObjectPostInitDelegate(Bridge).Remove(OnIrisRootObjectPostInitHandle);
+			UE::Net::Private::FObjectReplicationBridgeDelegates::GetRootObjectDetachedDelegate(Bridge).Remove(OnIrisRootObjectDetachedHandle);
+			UE::Net::Private::FObjectReplicationBridgeDelegates::GetSubObjectPostInitDelegate(Bridge).Remove(OnIrisSubObjectPostInitHandle);
+			UE::Net::Private::FObjectReplicationBridgeDelegates::GetSubObjectDetachedDelegate(Bridge).Remove(OnIrisSubObjectDetachedHandle);
+		}
+	}
+
+	Super::Shutdown();
 }
 
 void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms)
@@ -613,6 +642,136 @@ bool UProxyBackendNetDriver::ShouldRegisterMetricsDatabaseListeners() const
 	// and reported to the metrics database listeners.
 
 	return false;
+}
+
+void UProxyBackendNetDriver::OnIrisRootObjectPostInit(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
+{
+	if (!GetReplicationSystem())
+	{
+		return;
+	}
+
+	if (!ProxyNetDriver || !ProxyNetDriver->GetReplicationSystem())
+	{
+		return;
+	}
+	
+	UObjectReplicationBridge* BackendBridge = GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!BackendBridge)
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* FrontendBridge = ProxyNetDriver->GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!FrontendBridge)
+	{
+		return;
+	}
+
+	UE_LOG(LogNetProxy, Verbose, TEXT("[%s] Attaching root object %s (%s) to %s"), *GetNameSafe(this), *GetNameSafe(RootObject), *RootHandle.ToString(), *GetNameSafe(ProxyNetDriver));
+	FrontendBridge->StartReplicatingRootObject(RootObject, UObjectReplicationBridge::FRootObjectReplicationParams(), FactoryId);
+}
+
+void UProxyBackendNetDriver::OnIrisRootObjectDetached(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::EDetachReason Reason)
+{
+	if (!GetReplicationSystem())
+	{
+		return;
+	}
+
+	if (!ProxyNetDriver || !ProxyNetDriver->GetReplicationSystem())
+	{
+		return;
+	}
+	
+	UObjectReplicationBridge* BackendBridge = GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!BackendBridge)
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* FrontendBridge = ProxyNetDriver->GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!FrontendBridge)
+	{
+		return;
+	}
+
+	UE_LOG(LogNetProxy, Verbose, TEXT("[%s] Detaching root object %s (%s) from %s"), *GetNameSafe(this), *GetNameSafe(RootObject), *RootHandle.ToString(), *GetNameSafe(ProxyNetDriver));
+	const EEndReplicationFlags Flags = (Reason == UE::Net::EDetachReason::TornOff) ? EEndReplicationFlags::TearOff : EEndReplicationFlags::Destroy;
+	FrontendBridge->StopReplicatingNetObject(RootObject, Flags);
+}
+
+void UProxyBackendNetDriver::OnIrisSubObjectPostInit(UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
+{
+	if (!GetReplicationSystem())
+	{
+		return;
+	}
+
+	if (!ProxyNetDriver || !ProxyNetDriver->GetReplicationSystem())
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* BackendBridge = GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!BackendBridge)
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* FrontendBridge = ProxyNetDriver->GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!FrontendBridge)
+	{
+		return;
+	}
+	
+	UE::Net::FNetRefHandle FrontendRootObjectHandle = FrontendBridge->GetReplicatedRefHandle(RootObject);
+	if (FrontendRootObjectHandle.IsValid())
+	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("[%s] Attaching sub-object %s (%s) to %s (%s) on %s"), 
+			   *GetNameSafe(this), 
+			   *GetNameSafe(SubObject), *SubObjectHandle.ToString(), 
+			   *GetNameSafe(RootObject), *RootObjectHandle.ToString(), 
+			   *GetNameSafe(ProxyNetDriver));
+
+		UObjectReplicationBridge::FSubObjectReplicationParams Params;
+		Params.RootObjectHandle = FrontendRootObjectHandle;
+		FrontendBridge->StartReplicatingSubObject(SubObject, Params, FactoryId);
+	}
+}
+
+void UProxyBackendNetDriver::OnIrisSubObjectDetached(UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::EDetachReason Reason)
+{
+	if (!GetReplicationSystem())
+	{
+		return;
+	}
+
+	if (!ProxyNetDriver || !ProxyNetDriver->GetReplicationSystem())
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* BackendBridge = GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!BackendBridge)
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* FrontendBridge = ProxyNetDriver->GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!FrontendBridge)
+	{
+		return;
+	}
+
+	UE_LOG(LogNetProxy, Verbose, TEXT("[%s] Detaching sub-object %s (%s) from %s (%s) on %s"), 
+		   *GetNameSafe(this), 
+		   *GetNameSafe(SubObject), *SubObjectHandle.ToString(),
+		   *GetNameSafe(RootObject), *RootObjectHandle.ToString(),
+		   *GetNameSafe(ProxyNetDriver));
+
+	const EEndReplicationFlags Flags = (Reason == UE::Net::EDetachReason::TornOff) ? EEndReplicationFlags::TearOff : EEndReplicationFlags::Destroy;
+	FrontendBridge->StopReplicatingNetObject(SubObject, Flags);
 }
 
 void UProxyNetDriver::RegisterGameServer(const FURL& GameServerURL)
@@ -1013,8 +1172,11 @@ void UProxyNetDriver::Shutdown()
 
 	for (FGameServerConnectionState& ConnectionState : GameServerConnections)
 	{
-		GEngine->DestroyNamedNetDriver(ConnectionState.World, ConnectionState.NetDriverName);
-		ConnectionState.GameServerNotify->NetDriver = nullptr;
+		if (ConnectionState.NetDriver)
+		{
+			GEngine->DestroyNamedNetDriver(ConnectionState.World, ConnectionState.NetDriverName);
+			ConnectionState.GameServerNotify->NetDriver = nullptr;
+		}
 	}
 
 	GameServerConnections.Reset();
