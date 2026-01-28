@@ -308,6 +308,7 @@ namespace UnrealGameSync
 			GenerateP4ConfigCheckbox.Text = "Generate P4Config file";
 			GenerateP4ConfigToolTip.SetToolTip(GenerateP4ConfigCheckbox, "When enabled UGS will generate a P4CONFIG file at the root of the project's workspace contianing the current perforce connection settings");
 			GenerateP4ConfigCheckbox.UseVisualStyleBackColor = true;
+			GenerateP4ConfigCheckbox.Click += GenerateP4ConfigCheckbox_Click;
 			// 
 			// OpenProjectWindow
 			// 
