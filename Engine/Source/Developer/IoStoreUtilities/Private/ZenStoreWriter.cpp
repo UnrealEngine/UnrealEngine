@@ -497,24 +497,6 @@ void FZenStoreWriter::WriteProjectStoreFile()
 	ProjectStoreWriter.Write(ServiceHostName, ServicePort, IsLocalConnection, *ProjectId, *OplogId, TargetPlatformFName);
 }
 
-// TODO: Move this into FPathViews and change it to take flags instead of bools
-FStringView FPathViewsGetExtension(const FStringView& InPath, bool bIncludeDot, bool bIncludeCompoundExtension)
-{
-	if (!bIncludeCompoundExtension)
-	{
-		return FPathViews::GetExtension(InPath, bIncludeDot);
-	}
-	else
-	{
-		if (const TCHAR* Dot = Algo::Find(FPathViews::GetCleanFilename(InPath), TEXT('.')))
-		{
-			const TCHAR* Extension = bIncludeDot ? Dot : Dot + 1;
-			return FStringView(Extension, UE_PTRDIFF_TO_INT32(InPath.GetData() + InPath.Len() - Extension));
-		}
-		return FStringView();
-	}
-}
-
 void FZenStoreWriter::Initialize(const FCookInfo& Info)
 {
 	CookMode = Info.CookMode;
@@ -633,8 +615,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 							// cook and use the ZenCookArtifactReader instead, and allow the cooker to delete files
 							// from the ZenCookArtifactReader when it deletes them from local disk, see UE-351803
 							// and UE-352816.
-							FStringView Extension = FPathViewsGetExtension(ClientPath, false /* bIncludeDot */,
-								true /* bIncludeCompoundExtension */);
+							FStringView Extension = FPathViews::GetExtension(ClientPath, UE::Paths::EFlags::AllowCompoundExtension);
 							if (!CopyFromPreviousCookDenyListExtensions.ContainsByHash(
 								GetTypeHash(Extension), Extension))
 							{

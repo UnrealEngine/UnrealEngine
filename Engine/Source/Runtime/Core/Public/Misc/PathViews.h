@@ -4,6 +4,7 @@
 
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
+#include "Misc/PathTypes.h"
 
 class FName;
 class FString;
@@ -71,23 +72,34 @@ public:
 	static CORE_API FStringView GetPath(const FStringView& InPath);
 
 	/**
-	 * Returns the portion of the path after the last dot following the last separator, optionally including the dot.
-	 *
+	 * Returns the portion of the path after the last dot following the last separator,
+	 * optionally including the dot, optionally allowing compound extensions.
+	 * 
 	 * Examples: (Using '/' but '\' is valid too.)
-	 * "A/B.C.D" -> "D" (bIncludeDot=false) or ".D" (bIncludeDot=true)
-	 * "A/B/C.D" -> "D" (bIncludeDot=false) or ".D" (bIncludeDot=true)
-	 * "A/B/.D"  -> "D" (bIncludeDot=false) or ".D" (bIncludeDot=true)
-	 * ".D"      -> "D" (bIncludeDot=false) or ".D" (bIncludeDot=true)
+	 * "A/B.C.D" -> "D"    (EFlags::IncludeDot == 0, EFlags::AllowCompoundExtension == 0)
+	 *           -> ".D"   (EFlags::IncludeDot == 1, EFlags::AllowCompoundExtension == 0)
+	 *           -> "C.D"  (EFlags::IncludeDot == 0, EFlags::AllowCompoundExtension == 1)
+	 *           -> ".C.D" (EFlags::IncludeDot == 1, EFlags::AllowCompoundExtension == 1)
+	 * "A/B/C.D" -> "D" (EFlags::IncludeDot == 0) or ".D" (EFlags::IncludeDot == 1)
+	 * "A/B/.D"  -> "D" (EFlags::IncludeDot == 0) or ".D" (EFlags::IncludeDot == 1)
+	 * ".D"      -> "D" (EFlags::IncludeDot == 0) or ".D" (EFlags::IncludeDot == 1)
 	 * "A/B/C"   -> ""
 	 * "A.B/C"   -> ""
 	 * "A.B/"    -> ""
 	 * "A"       -> ""
+	 * "A.B/C.D" -> "D" (EFlags::IncludeDot) or ".D" (EFlags::IncludeDot), even if EFlags::AllowCompoundExtension == 1.
 	 *
-	 * @param bIncludeDot Whether to include the leading dot in the returned view.
+	 * Default: Dot is not included, compound extensions are not allowed.
+	 * @param Flags
+	 *		EFlags::IncludeDot Includes the leading dot in the result.
+	 *		EFlags::AllowCompoundExtension Allows compound extensions (.a.b) in the result.
 	 *
 	 * @return The portion of the path after the last dot following the last separator, optionally including the dot.
 	 */
-	static CORE_API FStringView GetExtension(const FStringView& InPath, bool bIncludeDot=false);
+	static CORE_API FStringView GetExtension(const FStringView& InPath,
+		UE::Paths::EFlags Flags = UE::Paths::EFlags::None);
+	/** Legacy version of GetExtension that uses a bool to specify bIncludeDot. EFlags::AllowCompoundExtension == 0. */
+	static CORE_API FStringView GetExtension(const FStringView& InPath, bool bIncludeDot);
 
 	/**
 	 * Returns the last non-empty path component.

@@ -952,16 +952,27 @@ FString FPaths::FindCorrectCase(const FString& Path)
 #endif
 }
 
-FString FPaths::GetExtension( const FString& InPath, bool bIncludeDot )
+FString FPaths::GetExtension(const FString& InPath, UE::Paths::EFlags Flags)
 {
-	const FString Filename = GetCleanFilename(InPath);
-	int32 DotPos = Filename.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	using namespace UE::Paths;
+
+	const FString CleanFilename = GetCleanFilename(InPath);
+	int32 DotPos = !EnumHasAnyFlags(Flags, EFlags::AllowCompoundExtension)
+		? CleanFilename.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromEnd)
+		: CleanFilename.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromStart);
 	if (DotPos != INDEX_NONE)
 	{
-		return Filename.Mid(DotPos + (bIncludeDot ? 0 : 1));
+		return CleanFilename.Mid(DotPos + (EnumHasAnyFlags(Flags, EFlags::IncludeDot) ? 0 : 1));
 	}
 
 	return TEXT("");
+}
+
+FString FPaths::GetExtension(const FString& InPath, bool bIncludeDot)
+{
+	using namespace UE::Paths;
+
+	return GetExtension(InPath, bIncludeDot ? EFlags::IncludeDot : EFlags::None);
 }
 
 FString FPaths::GetCleanFilename(const FString& InPath)

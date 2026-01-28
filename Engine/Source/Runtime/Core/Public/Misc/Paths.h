@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/PathTypes.h"
 #include "Templates/UnrealTemplate.h"
 
 #include <type_traits>
@@ -525,12 +526,17 @@ public:
 
 	/**
 	 * Gets the extension for this filename.
-	 *
-	 * @param	bIncludeDot		if true, includes the leading dot in the result
+	 * 
+	 * Default: Dot is not included, compound extensions are not allowed.
+	 * @param Flags
+	 *		EFlags::IncludeDot Includes the leading dot in the result.
+	 *		EFlags::AllowCompoundExtension Allows compound extensions (.a.b) in the result.
 	 *
 	 * @return	the extension of this filename, or an empty string if the filename doesn't have an extension.
 	 */
-	static CORE_API FString GetExtension( const FString& InPath, bool bIncludeDot=false );
+	static CORE_API FString GetExtension(const FString& InPath, UE::Paths::EFlags Flags = UE::Paths::EFlags::None);
+	/** Legacy version of GetExtension that uses a bool to specify bIncludeDot. EFlags::AllowCompoundExtension == 0. */
+	static CORE_API FString GetExtension(const FString& InPath, bool bIncludeDot);
 
 	// Returns the filename (with extension), minus any path information.
 	static CORE_API FString GetCleanFilename(const FString& InPath);
