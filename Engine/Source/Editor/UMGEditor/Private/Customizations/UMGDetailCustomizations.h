@@ -46,6 +46,8 @@ public:
 	 */
 	static bool HasPropertyBindings(TWeakPtr<FWidgetBlueprintEditor> InEditor, const TSharedRef<IPropertyHandle>& InPropertyHandle, bool bOnlyEditableValue = false);
 
+	static bool IsBindableEvent(const FProperty* Property);
+
 private:
 	void PerformBindingCustomization(IDetailLayoutBuilder& DetailLayout, const TArrayView<UWidget*> Widgets);
 
