@@ -5702,12 +5702,18 @@ void UMaterialInstance::DumpDebugInfo(FOutputDevice& OutputDevice) const
 
 TObjectPtr<UObject> UMaterialInstance::GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard)
 {
+#if WITH_EDITORONLY_DATA
+	const TArray<TObjectPtr<UObject>>& UsedTextures = GetDefaultTextures();
+#else
+	const TArray<TObjectPtr<UObject>>& UsedTextures = ReferencedDefaultTextures;
+#endif
+
 	// We also look through the Parents in case there's a texture that has been forced to 
 	// remain there because it is Project Private (PKG_NotExternallyReferenceable)
 
-	if (ReferencedDefaultTextures.IsValidIndex(InIdx) && ReferencedDefaultTextures[InIdx] != nullptr)
+	if (UsedTextures.IsValidIndex(InIdx) && UsedTextures[InIdx] != nullptr)
 	{
-		return ReferencedDefaultTextures[InIdx];
+		return UsedTextures[InIdx];
 	}
 
 	if (Parent && !RecursionGuard.Contains(this))
