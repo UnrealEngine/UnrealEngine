@@ -48,6 +48,7 @@ void FUAFRigVMComponent::OnBindToInstance()
 
 	// Now initialize the 'instance', cache memory handles etc. in the context
 	VM->InitializeInstance(ExtendedExecuteContext);
+	ExtendedExecuteContext.SetVM(VM);
 
 #if DO_CHECK
 	bIsInitialized = true;
