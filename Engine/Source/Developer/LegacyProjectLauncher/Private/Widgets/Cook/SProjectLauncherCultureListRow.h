@@ -76,6 +76,8 @@ public:
 
 private:
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	// Callback for changing the checked state of the check box.
 	void HandleCheckBoxCheckStateChanged( ECheckBoxState NewState )
 	{
@@ -106,6 +108,8 @@ private:
 
 		return ECheckBoxState::Unchecked;
 	}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 

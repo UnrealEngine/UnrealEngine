@@ -88,7 +88,7 @@ public:
 	}
 
 	/** Callback for when a device proxy has been removed from the device proxy manager. */
-	void HandleDeviceProxyManagerProxyRemoved(const TSharedRef<ITargetDeviceProxy>& RemovedProxy);
+	void HandleDeviceProxyManagerProxyRemoved(const TSharedRef<ITargetDeviceProxy>& RemovedProxy, ILauncherProfileUATCommandPtr UnifiedUATCommand);
 
 	/**
 	 * Set the app id running on the device
@@ -113,7 +113,7 @@ protected:
 	 */
 	void CreateAndExecuteTasks( const ILauncherProfileRef& InProfile );
 
-	void OnTaskStarted(const FString& TaskName);
+	void OnTaskStarted(const FString& TaskName, ILauncherProfileUATCommandPtr UnifiedUATCommand);
 	void OnTaskCompleted(const FString& TaskName);
 
 	struct FCommandAdjustments
@@ -131,7 +131,7 @@ protected:
 	TArray<FString> FinalizePlatforms( const TArray<FString>& CookPlatforms, const ILauncherDeviceGroupPtr& DeviceGroup, bool bPreferCookedPlatforms ) const;
 
 	//start listening to the device discovery routine
-	void EnableDeviceDiscoveryListener();
+	void EnableDeviceDiscoveryListener(ILauncherProfileUATCommandPtr UnifiedUATCommand);
 
 	//stop listening to the device discovery routine
 	void DisableDeviceDiscoveryListener();

@@ -27,6 +27,8 @@ namespace IOSProfileConstants
 	const FString DLCName(TEXT("DLC1.0"));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 static void SetupIOSAppProfile(ILauncherProfileRef& AppProfile, const FProfileParameters& Params, const FString& ProjectPath)
 {
 	AppProfile->SetProjectSpecified(true);
@@ -170,6 +172,8 @@ static void CreateIOSProfiles(const FProfileParameters& Params, FString ProjectP
 	ProfileManager->ChangeProfileName(DLCProfile, DLCProfileNameUnique);
 	ProfileManager->SaveJSONProfile(DLCProfile);
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FIOSProfileWizard::HandleCreateLauncherProfile(const ILauncherProfileManagerRef& ProfileManager)
 {

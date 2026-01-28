@@ -159,6 +159,7 @@ void SProjectLauncherLaunchPage::Construct(const FArguments& InArgs, const TShar
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 void SProjectLauncherLaunchPage::Refresh()
 {
@@ -319,5 +320,6 @@ EVisibility SProjectLauncherLaunchPage::HandleValidationErrorIconVisibility(ELau
 	return EVisibility::Collapsed;
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

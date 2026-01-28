@@ -315,6 +315,7 @@ public:
 	 * @param PlatformName The name of the platform to deploy.
 	 * @return true if the platform is deployable, false otherwise.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsDeployablePlatform( const FString& PlatformName ) = 0;
 
 	/**
@@ -392,6 +393,7 @@ public:
 	 * @return Build configuration name.
 	 * @see SetBuildConfigurationName
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual EBuildConfiguration GetBuildConfiguration( ) const = 0;
 
 	/**
@@ -399,6 +401,7 @@ public:
 	 *
 	 * @return true if the profile specifies a build target.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool HasBuildTargetSpecified() const = 0;
 
 	/**
@@ -407,7 +410,7 @@ public:
 	 * @Return Target name to build/run (it would match a .Target.cs file)
 	 * @see SetBuildTarget
 	 */
-	UE_DEPRECATED(5.8, "Use GetBuildTargets instead")
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version and GetBuildTargets")
 	virtual FString GetBuildTarget() const = 0;
 
 	/**
@@ -416,6 +419,7 @@ public:
 	 * @return Cook configuration name.
 	 * @see SetCookConfigurationName
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual EBuildConfiguration GetCookConfiguration( ) const = 0;
 
 	/**
@@ -423,6 +427,7 @@ public:
 	 *
 	 * @return Cook mode.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual ELauncherProfileCookModes::Type GetCookMode( ) const = 0;
 
 	/**
@@ -430,9 +435,11 @@ public:
 	 *
 	 * @return Cook options string.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const FString& GetCookOptions( ) const = 0;
 
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const bool GetSkipCookingEditorContent() const = 0; 
 
 	/**
@@ -441,6 +448,7 @@ public:
 	 * 
 	 * @param InSkipCookingEditorContent
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetSkipCookingEditorContent(const bool InSkipCookingEditorContent) = 0;
 
 
@@ -450,6 +458,7 @@ public:
 	 * @return Collection of culture names.
 	 * @see AddCookedCulture, ClearCookedCultures, RemoveCookedCulture
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const TArray<FString>& GetCookedCultures( ) const = 0;
 
 	/**
@@ -459,6 +468,7 @@ public:
 	 *
 	 * @see AddCookedMap, ClearCookedMaps, RemoveCookedMap
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const TArray<FString>& GetCookedMaps( ) const = 0;
 
 	/**
@@ -468,6 +478,7 @@ public:
 	 *
 	 * @see AddCookedPlatform, ClearCookedPlatforms, RemoveCookedPlatform
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const TArray<FString>& GetCookedPlatforms( ) const = 0;
 
 	/**
@@ -475,6 +486,7 @@ public:
 	 *
 	 * @return A reference to the default launch role.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const ILauncherProfileLaunchRoleRef& GetDefaultLaunchRole( ) const = 0;
 
 	/**
@@ -483,12 +495,14 @@ public:
 	 * @return The device group, or NULL if none was configured.
 	 * @see SetDeployedDeviceGroup
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual ILauncherDeviceGroupPtr GetDeployedDeviceGroup( ) = 0;
 
 	/**
 	* Gets the default platforms to deploy if no specific devices were selected.
 	*	
 	*/
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const FName GetDefaultDeployPlatform() const = 0;
 
 	/**
@@ -497,6 +511,7 @@ public:
 	 * @return The deployment mode.
 	 * @see SetDeploymentMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual ELauncherProfileDeploymentModes::Type GetDeploymentMode( ) const = 0;
 
     /**
@@ -505,6 +520,7 @@ public:
      * @return The close mode.
      * @see SetForceClose
      */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
     virtual bool GetForceClose() const = 0;
     
 	/**
@@ -513,6 +529,7 @@ public:
 	 * @return The launch mode.
 	 * @see SetLaunchMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual ELauncherProfileLaunchModes::Type GetLaunchMode( ) const = 0;
 
 	/**
@@ -521,6 +538,7 @@ public:
 	 * @return A read-only collection of launch roles.
 	 * @see CreateLaunchRole, RemoveLaunchRole
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const TArray<ILauncherProfileLaunchRolePtr>& GetLaunchRoles( ) const = 0;
 
 	/**
@@ -529,6 +547,7 @@ public:
 	 * @param DeviceId The identifier of the device.
 	 * @param OutRoles Will hold the assigned roles, if any.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const int32 GetLaunchRolesFor( const FString& DeviceId, TArray<ILauncherProfileLaunchRolePtr>& OutRoles ) = 0;
 
 	/**
@@ -537,6 +556,7 @@ public:
 	 * @return The packaging mode.
 	 * @see SetPackagingMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual ELauncherProfilePackagingModes::Type GetPackagingMode( ) const = 0;
 
 	/**
@@ -545,6 +565,7 @@ public:
 	 * @return The packaging directory.
 	 * @see SetPackageDirectory
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetPackageDirectory( ) const = 0;
 
 	/**
@@ -552,6 +573,7 @@ public:
 	 *
 	 * @see SetArchive
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsArchiving( ) const = 0;
 
 	/**
@@ -560,6 +582,7 @@ public:
 	 * @return The archive directory.
 	 * @see SetArchiveDirectory
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetArchiveDirectory( ) const = 0;
 
 	/**
@@ -595,6 +618,7 @@ public:
 	 * @return The additional command line parameters
 	 * @see SetAdditionalCommandLineParameters
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetAdditionalCommandLineParameters() const = 0;
 
 	/**
@@ -604,6 +628,7 @@ public:
 	 * @return The additional command line parameters
 	 * @see SetAdditionalTargetCommandLineParameters
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetAdditionalTargetCommandLineParameters( EBuildTargetType BuildTargetType ) const = 0;
 
     /**
@@ -612,12 +637,14 @@ public:
      * @return The timeout time.
      * @see SetTimeout
      */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
     virtual uint32 GetTimeout() const = 0;
 	
 	/**
 	 * Are we going to generate a patch (Source content patch needs to be specified)
 	 * @Seealso GetPatchSourceContentPath	 * @Seealso SetPatchSourceContentPath
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsGeneratingPatch() const = 0;
 	
 	/**
@@ -637,6 +664,7 @@ public:
 	 * @return The current build mode.
 	 * @see SetBuildMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual ELauncherProfileBuildModes::Type GetBuildMode() const = 0;
 
 	/**
@@ -645,6 +673,7 @@ public:
 	 * @return The current build mode.
 	 * @see SetBuildMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool ShouldBuild() = 0;
 
 	/**
@@ -653,6 +682,7 @@ public:
 	 * @return true if fast iterate is enabled, false otherwise.
 	 * @see SetFastIterate
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsFastIterate() const = 0;
 	
 	/**
@@ -669,6 +699,7 @@ public:
 	 * @return true if cooking incrementally, false otherwise.
 	 * @see SetIncrementalCooking
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsCookingIncrementally( ) const = 0;
 
 	/**
@@ -677,10 +708,10 @@ public:
 	 * @return incremental cook mode
 	 * @see SetIncrementalCookMode
 	 */ 
-	UE_DEPRECATED(5.8, "Use IsCookingIncrementally again instead")
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version and IsCookingIncrementally again instead")
 	virtual ELauncherProfileIncrementalCookMode::Type GetIncrementalCookMode() const = 0;
 
-
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsIterateSharedCookedBuild() const =0;
 
 	/**
@@ -689,6 +720,7 @@ public:
 	 * @return true if compression is enabled
 	 * @see SetCompressed
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsCompressed( ) const = 0;
 
 	/**
@@ -696,6 +728,7 @@ public:
 	 * 
 	 * @return true if encrypting ini files is enabled
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsEncryptingIniFiles() const = 0;
 
 	/**
@@ -703,6 +736,7 @@ public:
 	 *
 	 * @return true if encrypting ini files is enabled
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsForDistribution() const = 0;
 
 	/**
@@ -711,6 +745,7 @@ public:
 	 * @return true if cooking unversioned, false otherwise.
 	 * @see SetUnversionedCooking
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsCookingUnversioned( ) const = 0;
 
 	/**
@@ -719,6 +754,7 @@ public:
 	 * @return true if deploying incrementally, false otherwise.
 	 * @see SetIncrementalDeploying
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsDeployingIncrementally( ) const = 0;
 
 	/**
@@ -727,6 +763,7 @@ public:
 	 * @return true if the file server should be hidden, false otherwise.
 	 * @see SetHideFileServer
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsFileServerHidden( ) const = 0;
 
 	/**
@@ -735,6 +772,7 @@ public:
 	 * @return true if the file server is streaming, false otherwise.
 	 * @see SetStreamingFileServer
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsFileServerStreaming( ) const = 0;
 
 	/**
@@ -743,6 +781,7 @@ public:
 	 * @return true if UnrealPak is used, false otherwise.
 	 * @see SetPackageWithUnrealPak
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsPackingWithUnrealPak( ) const = 0;
 
 	/**
@@ -751,6 +790,7 @@ public:
 	 * @return true if prerequisites are to be included, false otherwise.
 	 * @see SetIncludePrerequisites
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsIncludingPrerequisites() const = 0;
 
 	/**
@@ -758,6 +798,7 @@ public:
 	 *
 	 * @return true if Chunks will be generated, false otherwise.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsGeneratingChunks() const = 0;
 	
 	/**
@@ -765,6 +806,7 @@ public:
 	 *
 	 * @return true if data will be generated, false otherwise.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsGenerateHttpChunkData() const = 0;
 	
 	/**
@@ -772,6 +814,7 @@ public:
 	 *
 	 * @return true if data will be generated, false otherwise.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetHttpChunkDataDirectory() const = 0;
 	
 	/**
@@ -779,6 +822,7 @@ public:
 	 *
 	 * @return true if data will be generated, false otherwise.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetHttpChunkDataReleaseName() const = 0;
 
 	/**
@@ -811,6 +855,7 @@ public:
 	 *
 	 * @see ClearCookedCultures, GetCookedCultures, RemoveCookedCulture
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void AddCookedCulture( const FString& CultureName ) = 0;
 
 	/**
@@ -820,6 +865,7 @@ public:
 	 *
 	 * @see ClearCookedMaps, GetCookedMaps, RemoveCookedMap
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void AddCookedMap( const FString& MapName ) = 0;
 
 	/**
@@ -829,6 +875,7 @@ public:
 	 *
 	 * @see ClearCookedPlatforms, GetCookedPlatforms, RemoveCookedPlatform
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void AddCookedPlatform( const FString& PlatformName ) = 0;
 
 	/**
@@ -838,6 +885,7 @@ public:
 	*
 	* @param PlatformName The name of the platform to add.		
 	*/
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetDefaultDeployPlatform(const FName PlatformName) = 0;
 
 	/**
@@ -845,6 +893,7 @@ public:
 	 *
 	 * @see AddCookedCulture, GetCookedCulture, RemoveCookedCulture
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void ClearCookedCultures( ) = 0;
 
 	/**
@@ -852,6 +901,7 @@ public:
 	 *
 	 * @see AddCookedMap, GetCookedMap, RemoveCookedMap
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void ClearCookedMaps( ) = 0;
 
 	/**
@@ -859,6 +909,7 @@ public:
 	 *
 	 * @see AddCookedPlatform, GetCookedPlatforms, RemoveCookedPlatform
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void ClearCookedPlatforms( ) = 0;
 
 	/**
@@ -867,6 +918,7 @@ public:
 	 * @return The created role.
 	 * @see GetLaunchRoles, RemoveLaunchRole
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual ILauncherProfileLaunchRolePtr CreateLaunchRole( ) = 0;
 
 	/**
@@ -875,6 +927,7 @@ public:
 	 * @param CultureName The name of the culture to remove.
 	 * @see AddCookedCulture, ClearCookedCultures, GetCookedCultures
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void RemoveCookedCulture( const FString& CultureName ) = 0;
 
 	/**
@@ -883,6 +936,7 @@ public:
 	 * @param MapName The name of the map to remove.
 	 * @see AddCookedMap, ClearCookedMaps, GetCookedMaps
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void RemoveCookedMap( const FString& MapName ) = 0;
 
 	/**
@@ -891,6 +945,7 @@ public:
 	 * @param PlatformName The name of the platform to remove.
 	 * @see AddBuildPlatform, ClearCookedPlatforms, GetBuildPlatforms
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void RemoveCookedPlatform( const FString& PlatformName ) = 0;
 
 	/**
@@ -899,6 +954,7 @@ public:
 	 * @param Role The role to remove.
 	 * @see CreateLaunchRole, GetLaunchRoles
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void RemoveLaunchRole( const ILauncherProfileLaunchRoleRef& Role ) = 0;
 
 	/**
@@ -907,6 +963,7 @@ public:
 	 * @param Mode Whether the game should be built.
 	 * @see GetBuildMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetBuildMode(ELauncherProfileBuildModes::Type Mode) = 0;
 
 	/**
@@ -915,6 +972,7 @@ public:
 	 * @param Enable fast iterate.
 	 * @see IsFastIterate
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetFastIterate(bool Enable) = 0;
 
 	/**
@@ -931,6 +989,7 @@ public:
 	 * @param ConfigurationName The build configuration name to set.
 	 * @see GetBuildConfigurationName
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetBuildConfiguration( EBuildConfiguration Configuration ) = 0;
 
 	/**
@@ -938,6 +997,7 @@ public:
 	 * 
 	 * @param Specified Whether a build target is specified.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetBuildTargetSpecified(bool Specified) = 0;
 
 	/** Notifies the profile that the fallback build target changed. */
@@ -949,7 +1009,7 @@ public:
 	 * @param TargetName The target name to set (it would match a .Target.cs file)
 	 * @see GetBuildTarget
 	 */
-	UE_DEPRECATED(5.8, "Use AddBuildTarget instead")
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version and AddBuildTarget instead")
 	virtual void SetBuildTarget( const FString& TargetName ) = 0;
 
 	/**
@@ -958,6 +1018,7 @@ public:
 	 * @param Configuration The cooker's build configuration to set.
 	 * @see GetCookConfiguration
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetCookConfiguration( EBuildConfiguration Configuration ) = 0;
 
 	/**
@@ -966,6 +1027,7 @@ public:
 	 * @param Mode The cook mode.
 	 * @see GetCookMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetCookMode( ELauncherProfileCookModes::Type Mode ) = 0;
 
 	/**
@@ -974,6 +1036,7 @@ public:
 	 * @param Options The cook options.
 	 * @see GetCookOptions
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetCookOptions(const FString& Options) = 0;
 
 	/**
@@ -982,6 +1045,7 @@ public:
 	 * @param UseUnrealPak Whether UnrealPak should be used.
 	 * @see IsPackingWithUnrealPak
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetDeployWithUnrealPak( bool UseUnrealPak ) = 0;
 
 	/**
@@ -989,24 +1053,28 @@ public:
 	 *
 	 * @param true if Chunks should be generated, false otherwise.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetGenerateChunks(bool bGenerateChunks) = 0;
 	/**
 	 * Set whether packaging will use chunk data to generate http chunk install data.
 	 *
 	 * @param true if data should be generated, false otherwise.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetGenerateHttpChunkData(bool bGenerateHttpChunkData) = 0;
 	/**
 	 * Set where generated http chunk install data will be stored.
 	 *
 	 * @return the directory path to use.
 	 */	
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetHttpChunkDataDirectory(const FString& InHttpChunkDataDirectory ) = 0;
 	/**
 	 * Set what name to tag the generated http chunk install data with.
 	 *
 	 * @param the name to use.
 	 */	
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetHttpChunkDataReleaseName(const FString& InHttpChunkDataReleaseName ) = 0;
 
 	/**
@@ -1015,6 +1083,7 @@ public:
 	 * @param DeviceGroup The device group, or NULL to reset this setting.
 	 * @see GetDeployedDeviceGroup
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetDeployedDeviceGroup( const ILauncherDeviceGroupPtr& DeviceGroup ) = 0;
 
 	/**
@@ -1023,34 +1092,47 @@ public:
 	 * @param Mode The deployment mode to set.
 	 * @see GetDeploymentMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetDeploymentMode( ELauncherProfileDeploymentModes::Type Mode ) = 0;
 
 	/**
 	 * Creating a release version of the cooked content 
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsCreatingReleaseVersion() const = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetCreateReleaseVersion(bool InCreateReleaseVersion) = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetCreateReleaseVersionName() const = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetCreateReleaseVersionName(const FString& InCreateReleaseVersionName) = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetBasedOnReleaseVersionName() const = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetBasedOnReleaseVersionName(const FString& InBasedOnReleaseVersion) = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetOriginalReleaseVersionName() const = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetOriginalReleaseVersionName(const FString& InOriginalReleaseVersion) = 0;
 
 	/**
 	* Provides a database of compressed iostore chunks to reuse during the
 	* staging process. See IoStoreUtilities.cpp ReferenceContainerGlobalFileName.
 	*/
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetReferenceContainerGlobalFileName() const = 0;
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetReferenceContainerGlobalFileName(const FString& InReferenceContainerGlobalFileName) = 0;
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetReferenceContainerCryptoKeysFileName() const = 0;
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetReferenceContainerCryptoKeysFileName(const FString& InReferenceContainerCryptoKeysFileName) = 0;
 
 	/**
@@ -1059,18 +1141,26 @@ public:
 	 * @param InShouldGeneratePatch enable generating patch
 	 * @seealso IsGeneratingPatch
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetGeneratePatch( bool InShouldGeneratePatch ) = 0;
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetAddPatchLevel( bool InAddPatchLevel) = 0;
 	UE_DEPRECATED(5.6, "ShouldStageBaseReleasePaks is no longer used")
 	virtual void SetStageBaseReleasePaks(bool InStageBaseReleasePaks) = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsCreatingDLC() const = 0;
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetCreateDLC(bool InBuildDLC) = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetDLCName() const = 0;
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetDLCName(const FString& InDLCName) = 0;
 
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsDLCIncludingEngineContent() const = 0;
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetDLCIncludeEngineContent(bool InDLCIncludeEngineContent) = 0;
 
 
@@ -1080,6 +1170,7 @@ public:
      * @param Close the close mode to set.
      * @see GetForceClose
      */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
     virtual void SetForceClose( bool Close ) = 0;
     
 	/**
@@ -1088,6 +1179,7 @@ public:
 	 * @param Hide Whether to hide the window.
 	 * @see GetHideFileServerWindow
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetHideFileServerWindow( bool Hide ) = 0;
 
 	/**
@@ -1096,6 +1188,7 @@ public:
 	 * @param Incremental Whether cooking should be incremental.
 	 * @see IsCookingIncrementally
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetIncrementalCooking( bool Incremental ) = 0;
 
 	/**
@@ -1104,10 +1197,10 @@ public:
 	 * @param Mode the incremental cooking mode to use
 	 * @see GetIncrementalCookMode
 	 */
-	UE_DEPRECATED(5.8, "Use SetIncrementalCooking again instead")
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version with SetIncrementalCooking again instead")
 	virtual void SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode ) = 0;
 
-
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetIterateSharedCookedBuild( bool IterateSharedCookedBuild ) = 0;
 
 	/**
@@ -1116,6 +1209,7 @@ public:
 	 * @param Enable compression
 	 * @see IsCompressed
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetCompressed( bool Enable ) = 0;
 
 
@@ -1125,6 +1219,7 @@ public:
 	 * @param Enable encrypt ini files
 	 * @see IsEncryptIniFiles
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetEncryptingIniFiles(bool Enabled) = 0;
 
 	/**
@@ -1133,6 +1228,7 @@ public:
 	* @param enable for distribution
 	* @see IsForDistribution
 	*/
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetForDistribution(bool Enabled) = 0;
 	
 
@@ -1142,6 +1238,7 @@ public:
 	 * @param Incremental Whether deploying should be incremental.
 	 * @see IsDeployingIncrementally
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetIncrementalDeploying( bool Incremental ) = 0;
 
 	/**
@@ -1150,6 +1247,7 @@ public:
 	 * @param Mode The launch mode to set.
 	 * @see GetLaunchMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetLaunchMode( ELauncherProfileLaunchModes::Type Mode ) = 0;
 
 	/**
@@ -1158,6 +1256,7 @@ public:
 	 * @param Mode The packaging mode to set.
 	 * @see GetPackagingMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetPackagingMode( ELauncherProfilePackagingModes::Type Mode ) = 0;
 
 	/**
@@ -1166,6 +1265,7 @@ public:
 	 * @param Dir The packaging directory to set.
 	 * @see GetPackageDirectory
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetPackageDirectory( const FString& Dir ) = 0;
 
 	/**
@@ -1173,6 +1273,7 @@ public:
 	 *
 	 * @see GetArchiveMode
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetArchive( bool bArchive ) = 0;
 
 	/**
@@ -1181,6 +1282,7 @@ public:
 	 * @param Dir The archive directory to set.
 	 * @see GetArchiveDirectory
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetArchiveDirectory( const FString& Dir ) = 0;
 
 	/**
@@ -1208,6 +1310,7 @@ public:
 	 * @param	Params	The additional command line parameters to use
 	 * @see GetAdditionalCommandLineParameters
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetAdditionalCommandLineParameters(const FString& Params) = 0;
 
 	/**
@@ -1217,6 +1320,7 @@ public:
 	 * @param	BuildTargetType	The type of build target to modify
 	 * @see GetAdditionalTargetCommandLineParameters
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetAdditionalTargetCommandLineParameters(const FString& Params, EBuildTargetType BuildTargetType ) = 0;
 
 
@@ -1226,6 +1330,7 @@ public:
 	 * @param Streaming Whether a streaming server should be used.
 	 * @see GetStreamingFileServer
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetStreamingFileServer( bool Streaming ) = 0;
 
 	/**
@@ -1234,6 +1339,7 @@ public:
 	 * @param Value Whether prerequisites should be used.
 	 * @see IsIncludingPrerequisites
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetIncludePrerequisites(bool InValue) = 0;
 
     /**
@@ -1242,6 +1348,7 @@ public:
      * @param InTime Amount of time to wait before timing out.
      * @see GetTimeout
      */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
     virtual void SetTimeout(uint32 InTime) = 0;
     
 	/**
@@ -1250,6 +1357,7 @@ public:
 	 * @param Unversioned Whether cooking is unversioned.
 	 * @see IsCookingUnversioned
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetUnversionedCooking( bool Unversioned ) = 0;
 
 	/**
@@ -1284,6 +1392,7 @@ public:
 	 * Sets whether to use I/O store for optimized loading.
 	 * @param bUseIoStore Whether to use I/O store
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetUseIoStore(bool bUseIoStore) = 0;
 
 	/**
@@ -1291,12 +1400,14 @@ public:
 	 *
 	 * @return true if using I/O store
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsUsingIoStore() const = 0;
 
 	/**
 	 * Sets whether to use the Zen storage server. Note, this property is ignored if the project itself is configured to use Zen store (via UProjectPackagingSettings::bUseZenStore)
 	 * @param bUseZenStore Whether to use the Zen storage server
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetUseZenStore(bool bUseZenStore) = 0;
 
 	/**
@@ -1304,6 +1415,7 @@ public:
 	 *
 	 * @return true if using Zen storage server
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsUsingZenStore() const = 0;
 
 	/**
@@ -1318,6 +1430,7 @@ public:
 	 * 
 	 * @param Import Whether to import a Zen snapshot
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetImportingZenSnapshot( bool Import ) = 0;
 
 	/**
@@ -1325,6 +1438,7 @@ public:
 	 * 
 	 * @return true if importing a Zen snapshot, false otherwise
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsImportingZenSnapshot() const = 0;
 
 	/**
@@ -1332,6 +1446,7 @@ public:
 	 * 
 	 * @param UseZenPakStreaming Whether use Zen pak streaming.
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetUseZenPakStreaming( bool UseZenPakStreaming ) = 0;
 
 	/**
@@ -1339,6 +1454,7 @@ public:
 	 * 
 	 * @return true if using Zen pak streaming, false otherwise
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsUsingZenPakStreaming() const = 0;
 
 	/**
@@ -1347,6 +1463,7 @@ public:
 	 * 
 	 * @param Path Path to the build to use for Zen pak streaming
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetZenPakStreamingPath( const FString& Path ) = 0;
 
 	/**
@@ -1354,18 +1471,21 @@ public:
 	 * 
 	 * @return current Zen pak streaming path, if any
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual FString GetZenPakStreamingPath() const = 0;
 
 	/**
 	 * Sets whether to make a binary config file during packaging
 	 * @param bMakeBinaryConfig Whether to make a binary config file during staging
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetMakeBinaryConfig(bool bMakeBinaryConfig) = 0;
 	/**
 	 * Make binary config file during staging or not.
 	 *
 	 * @return true to make binary config file
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool MakeBinaryConfig() const = 0;
 
 	/**
@@ -1381,41 +1501,49 @@ public:
 	/**
 	 * Sets whether or not the Device is a Simulator
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetDeviceIsASimulator(bool bInIsDeviceASimualtor) = 0;
 
 	/**
 	 * Whether or not the Device is a Simulator
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual bool IsDeviceASimulator() const = 0;
 
 	/** 
 	 * Sets the client architecture(s) to build (x64, arm64 etc). Leave empty to use the default
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetClientArchitectures( const TArray<FString>& InArchitectures ) = 0;
 
 	/**
 	 * Returns the client architecture(s) that will be build. empty means the default will be used
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const TArray<FString>& GetClientArchitectures() const = 0;
 	
 	/** 
 	 * Sets the server architecture(s) to build (x64, arm64 etc). Leave empty to use the default
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetServerArchitectures( const TArray<FString>& InArchitectures ) = 0;
 
 	/**
 	 * Returns the server architecture(s) that will be build. empty means the default will be used
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const TArray<FString>& GetServerArchitectures() const = 0;
 
 	/** 
 	 * Sets the editor architecture(s) to build (x64, arm64 etc). Leave empty to use the default
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void SetEditorArchitectures( const TArray<FString>& InArchitectures ) = 0;
 
 	/**
 	 * Returns the editor architecture(s) that will be build. empty means the default will be used
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual const TArray<FString>& GetEditorArchitectures() const = 0;
 
 
@@ -1529,24 +1657,28 @@ public:
 	 * Gets the names of the build targets
 	 * @see AddBuildTarget, RemoveBuildTarget, ClearBuildTargets
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual TArray<FString> GetBuildTargets() const = 0;
 
 	/**
 	 * Add a build target to the list
 	 * @see GetBuildTargets, RemoveBuildTarget, ClearBuildTargets
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void AddBuildTarget( const FString& InBuildTarget ) = 0;
 
 	/**
 	 * Remove a build target from the list
 	 * @see GetBuildTargets, AddBuildTarget, ClearBuildTargets
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void RemoveBuildTarget( const FString& InBuildTarget ) = 0;
 
 	/**
 	 * Clears the list of build targets
 	 * @see GetBuildTargets, AddBuildTarget, RemoveBuildTarget
 	 */
+	UE_DEPRECATED(5.8, "use GetFirstBuildCookRun version")
 	virtual void ClearBuildTargets() = 0;
 
 

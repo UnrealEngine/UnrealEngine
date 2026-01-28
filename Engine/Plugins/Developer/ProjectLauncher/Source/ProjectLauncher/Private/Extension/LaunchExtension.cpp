@@ -599,13 +599,17 @@ namespace ProjectLauncher
 
 	FString FLaunchExtensionInstance::GetCommandLine() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Profile->GetAdditionalCommandLineParameters();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FLaunchExtensionInstance::SetCommandLine( const FString& CommandLine )
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Profile->SetAdditionalCommandLineParameters(CommandLine);
 		BroadcastPropertyChanged();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FName FLaunchExtensionInstance::GetLaunchPlatformName() const

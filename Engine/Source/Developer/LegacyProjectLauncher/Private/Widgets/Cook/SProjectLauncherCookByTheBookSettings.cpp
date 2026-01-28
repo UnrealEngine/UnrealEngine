@@ -1161,6 +1161,7 @@ void SProjectLauncherCookByTheBookSettings::RefreshCultureList()
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 void SProjectLauncherCookByTheBookSettings::RefreshMapList()
 {
@@ -2037,5 +2038,6 @@ ECheckBoxState SProjectLauncherCookByTheBookSettings::HandleDontIncludeEditorCon
 	return ECheckBoxState::Unchecked;
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

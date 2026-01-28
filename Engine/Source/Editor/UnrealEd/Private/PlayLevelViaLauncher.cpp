@@ -213,17 +213,18 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 
 	// Setup launch profile, keep the setting here to a minimum.
 	ILauncherProfileRef LauncherProfile = LauncherServicesModule.CreateProfile(TEXT("Launch On Device"));
-	LauncherProfile->SetBuildMode(BuildMode);
-	LauncherProfile->SetBuildConfiguration(BuildConfiguration);
-	LauncherProfile->SetFastIterate(true);
+	ILauncherProfileBuildCookRunPtr BuildCookRun = LauncherProfile->GetFirstBuildCookRun();
+	BuildCookRun->SetBuildMode(BuildMode);
+	BuildCookRun->SetBuildConfiguration(BuildConfiguration);
+	BuildCookRun->SetFastIterate(true);
 	if (InRequestParams.EditorPlaySettings && !InRequestParams.EditorPlaySettings->AdditionalLaunchParameters.IsEmpty())
 	{
-		LauncherProfile->SetAdditionalCommandLineParameters(InRequestParams.EditorPlaySettings->AdditionalLaunchParameters);
+		BuildCookRun->SetAdditionalCommandLineParameters(InRequestParams.EditorPlaySettings->AdditionalLaunchParameters);
 	}
 
-	LauncherProfile->AddCookedPlatform(LaunchPlatformName);
+	BuildCookRun->AddCookedPlatform(LaunchPlatformName);
 
-	LauncherProfile->SetDeviceIsASimulator(InRequestParams.LauncherTargetDevice->bIsSimulator);
+	BuildCookRun->SetDeviceIsASimulator(InRequestParams.LauncherTargetDevice->bIsSimulator);
 
 	// select the quickest cook mode based on which in editor cook mode is enabled
 	const UCookerSettings& CookerSettings = *GetDefault<UCookerSettings>();
@@ -234,14 +235,14 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	ELauncherProfileCookModes::Type CurrentLauncherCookMode = ELauncherProfileCookModes::ByTheBook;
 	if (!CookerSettings.bCookOnTheFlyForLaunchOn)
 	{
-		bInEditorCooking = Algo::AllOf(LauncherProfile->GetCookedPlatforms(),
+		bInEditorCooking = Algo::AllOf(BuildCookRun->GetCookedPlatforms(),
 			[this](const FString& PlatformName) { return CanCookByTheBookInEditor(PlatformName); });
 		CurrentLauncherCookMode = bInEditorCooking ? ELauncherProfileCookModes::ByTheBookInEditor: ELauncherProfileCookModes::ByTheBook;
 	}
 	else
 	{
 		bCookOnTheFly = true;
-		bInEditorCooking = Algo::AllOf(LauncherProfile->GetCookedPlatforms(),
+		bInEditorCooking = Algo::AllOf(BuildCookRun->GetCookedPlatforms(),
 			[this](const FString& PlatformName) { return CanCookOnTheFlyInEditor(PlatformName); });
 		CurrentLauncherCookMode = bInEditorCooking ? ELauncherProfileCookModes::OnTheFlyInEditor : ELauncherProfileCookModes::OnTheFly;
 	}
@@ -272,7 +273,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	}
 
 	TStringBuilder<256> CookOptions;
-	CookOptions << LauncherProfile->GetCookOptions();
+	CookOptions << BuildCookRun->GetCookOptions();
 	ensure(CookOptions.Len() == 0);
 	auto SetCookOption = [&CookOptions](FStringView Option, bool bOptionOn)
 	{
@@ -292,26 +293,26 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		const FTargetInfo* TargetInfo = GetDefault<UPlatformsMenuSettings>()->GetLaunchOnTargetInfo();
 		if (TargetInfo != nullptr)
 		{
-			LauncherProfile->ClearBuildTargets();
-			LauncherProfile->AddBuildTarget(TargetInfo->Name);
-			LauncherProfile->SetBuildTargetSpecified(true);
+			BuildCookRun->ClearBuildTargets();
+			BuildCookRun->AddBuildTarget(TargetInfo->Name);
+			BuildCookRun->SetBuildTargetSpecified(true);
 		}
 	}
-	LauncherProfile->SetCookMode(CurrentLauncherCookMode);
-	LauncherProfile->SetUnversionedCooking(!bIncrementalCooking || !bLegacyIterative); // Unversioned cooking is not allowed with legacy incremental cooking
-	LauncherProfile->SetIncrementalCooking(bIncrementalCooking);
+	BuildCookRun->SetCookMode(CurrentLauncherCookMode);
+	BuildCookRun->SetUnversionedCooking(!bIncrementalCooking || !bLegacyIterative); // Unversioned cooking is not allowed with legacy incremental cooking
+	BuildCookRun->SetIncrementalCooking(bIncrementalCooking);
 	SetCookOption(TEXTVIEW("-IgnoreIniSettingsOutOfDate"), bIncrementalCooking && CookerSettings.bIgnoreIniSettingsOutOfDateForIteration);
 	SetCookOption(TEXTVIEW("-IgnoreScriptPackagesOutOfDate"), bIncrementalCooking && CookerSettings.bIgnoreScriptPackagesOutOfDateForIteration);
 	SetCookOption(TEXTVIEW("-IterateSharedCookedbuild"), bIncrementalCooking && ExperimentalSettings.bSharedCookedBuilds);
-	LauncherProfile->SetDeployedDeviceGroup(DeviceGroup);
-	LauncherProfile->SetIncrementalDeploying(bIncrementalCooking);
+	BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
+	BuildCookRun->SetIncrementalDeploying(bIncrementalCooking);
 	LauncherProfile->SetEditorExe(FUnrealEdMisc::Get().GetExecutableForCommandlets());
 	LauncherProfile->SetShouldUpdateDeviceFlash(InRequestParams.LauncherTargetDevice->bUpdateDeviceFlash);
-	LauncherProfile->SetCookOptions(*CookOptions);
+	BuildCookRun->SetCookOptions(*CookOptions);
 
 	if (!InRequestParams.LauncherTargetDevice->Architecture.IsEmpty())
 	{
-		LauncherProfile->SetClientArchitectures({&InRequestParams.LauncherTargetDevice->Architecture, 1});
+		BuildCookRun->SetClientArchitectures({&InRequestParams.LauncherTargetDevice->Architecture, 1});
 	}
 	
 	if (LauncherProfile->IsBuildingUAT() && !GetDefault<UEditorPerProjectUserSettings>()->bAlwaysBuildUAT && bUATSuccessfullyCompiledOnce)
@@ -326,11 +327,11 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	if ((LaunchPlatformName != TEXT("IOS") && LaunchPlatformName != TEXT("TVOS")) ||
 		(!LauncherSessionInfo->PlayUsingLauncherDeviceName.Contains(DummyIOSDeviceName) && !LauncherSessionInfo->PlayUsingLauncherDeviceName.Contains(DummyTVOSDeviceName)))
 	{
-		LauncherProfile->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
+		BuildCookRun->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
 	}
 
 	const bool bUseZenStore = GetDefault<UProjectPackagingSettings>()->GetUseZenStoreEffective();
-	LauncherProfile->SetUseZenStore(bUseZenStore);
+BuildCookRun->SetUseZenStore(bUseZenStore);
 #if UE_WITH_ZEN
 	if (bUseZenStore)
 	{
@@ -338,9 +339,9 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	}
 #endif
 
-	if (bUseZenStore || LauncherProfile->GetCookMode() == ELauncherProfileCookModes::OnTheFlyInEditor || LauncherProfile->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
+	if (bUseZenStore || BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFlyInEditor || BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
 	{
-		LauncherProfile->SetDeploymentMode(ELauncherProfileDeploymentModes::FileServer);
+		BuildCookRun->SetDeploymentMode(ELauncherProfileDeploymentModes::FileServer);
 	}
 
 	switch(EditorPlaySettings->PackFilesForLaunch)
@@ -349,12 +350,12 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	case EPlayOnPakFileMode::NoPak:
 		break;
 	case EPlayOnPakFileMode::PakNoCompress:
-		LauncherProfile->SetCompressed( false );
-		LauncherProfile->SetDeployWithUnrealPak( true );
+		BuildCookRun->SetCompressed( false );
+		BuildCookRun->SetDeployWithUnrealPak( true );
 		break;
 	case EPlayOnPakFileMode::PakCompress:
-		LauncherProfile->SetCompressed( true );
-		LauncherProfile->SetDeployWithUnrealPak( true );
+		BuildCookRun->SetCompressed( true );
+		BuildCookRun->SetDeployWithUnrealPak( true );
 		break;
 	}
 
@@ -375,24 +376,24 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		InitialMapName = MapNames[0];
 	}
 
-	LauncherProfile->GetDefaultLaunchRole()->SetInitialMap(InitialMapName);
+	BuildCookRun->GetDefaultLaunchRole()->SetInitialMap(InitialMapName);
 
 	for (const FString& MapName : MapNames)
 	{
-		LauncherProfile->AddCookedMap(MapName);
+		BuildCookRun->AddCookedMap(MapName);
 	}
 
-	if (LauncherProfile->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)
+	if (BuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)
 	{
 		TArray<ITargetPlatform*> TargetPlatforms;
-		for (const FString& PlatformName : LauncherProfile->GetCookedPlatforms())
+		for (const FString& PlatformName : BuildCookRun->GetCookedPlatforms())
 		{
 			ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PlatformName);
 			// todo pass in all the target platforms instead of just the single platform
 			// crashes if two requests are inflight but we can support having multiple platforms cooking at once
 			TargetPlatforms.Add(TargetPlatform);
 		}
-		const TArray<FString> &CookedMaps = LauncherProfile->GetCookedMaps();
+		const TArray<FString> &CookedMaps = BuildCookRun->GetCookedMaps();
 
 		// const TArray<FString>& CookedMaps = ChainState.Profile->GetCookedMaps();
 		TArray<FString> CookDirectories;

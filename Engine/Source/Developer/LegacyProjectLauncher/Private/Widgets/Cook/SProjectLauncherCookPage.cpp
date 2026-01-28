@@ -108,6 +108,8 @@ void SProjectLauncherCookPage::Construct(const FArguments& InArgs, const TShared
 /* SProjectLauncherCookPage callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 EVisibility SProjectLauncherCookPage::HandleCookByTheBookSettingsVisibility() const
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -186,5 +188,6 @@ void SProjectLauncherCookPage::HandleProfileManagerProfileSelected(const ILaunch
 	// reload settings
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

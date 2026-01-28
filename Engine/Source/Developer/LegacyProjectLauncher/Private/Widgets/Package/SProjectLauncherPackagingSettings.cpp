@@ -245,6 +245,7 @@ void SProjectLauncherPackagingSettings::Construct(const FArguments& InArgs, cons
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 void SProjectLauncherPackagingSettings::UpdatePackagingModeWidgets()
 {
@@ -610,5 +611,7 @@ FReply SProjectLauncherPackagingSettings::HandleRefChunkCryptoBrowseButtonClicke
 
 	return FReply::Handled();
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

@@ -47,6 +47,8 @@ void SProjectLauncherSimpleCookPage::Construct(const FArguments& InArgs, const T
 /* SProjectLauncherSimpleCookPage callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 EVisibility SProjectLauncherSimpleCookPage::HandleCookByTheBookSettingsVisibility() const
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -125,5 +127,6 @@ void SProjectLauncherSimpleCookPage::HandleProfileManagerProfileSelected(const I
 	// reload settings
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

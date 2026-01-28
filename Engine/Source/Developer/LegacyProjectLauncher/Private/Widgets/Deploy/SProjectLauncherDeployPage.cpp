@@ -188,6 +188,8 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 /* SProjectLauncherDevicesPage callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FText SProjectLauncherDeployPage::HandleDeploymentModeComboButtonContentText() const
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -297,5 +299,6 @@ EVisibility SProjectLauncherDeployPage::HandleValidationErrorIconVisibility(ELau
 	return EVisibility::Collapsed;
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

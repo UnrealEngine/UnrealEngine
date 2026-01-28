@@ -87,9 +87,11 @@ public:
 
 		SimpleProfile = Model->GetProfileManager()->FindOrAddSimpleProfile(DeviceProxy->GetName());
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		LaunchProfile = Model->GetProfileManager()->CreateUnsavedProfile(DeviceProxy->GetName());
 		LaunchProfile->SetProjectSpecified(false); // device launch profiles should always use the fallback project & build target
 		LaunchProfile->SetBuildTargetSpecified(false);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UpdateProfile();
 
 		TSharedRef<SUniformGridPanel> NameGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(0.0f, 1.0f));
@@ -365,6 +367,7 @@ private:
 		}
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void UpdateProfile()
 	{
 		check(DeviceProxy.IsValid());
@@ -412,6 +415,7 @@ private:
 			}
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ILauncherProfilePtr GetLaunchProfile() const
 	{

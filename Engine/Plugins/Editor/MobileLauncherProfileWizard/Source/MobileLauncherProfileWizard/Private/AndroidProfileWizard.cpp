@@ -27,6 +27,8 @@ namespace AndroidProfileConstants
 	const FString DLCName(TEXT("DLC1.0"));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 static void SetupAndroidAppProfile(ILauncherProfileRef& AppProfile, const FProfileParameters& Params, const FString& ProjectPath)
 {
 	AppProfile->SetProjectSpecified(true);
@@ -174,6 +176,8 @@ static void CreateAndroidProfiles(const FProfileParameters& Params, FString Proj
 	ProfileManager->ChangeProfileName(DLCProfile, DLCProfileNameUnique);
 	ProfileManager->SaveJSONProfile(DLCProfile);
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FAndroidProfileWizard::HandleCreateLauncherProfile(const ILauncherProfileManagerRef& ProfileManager)
 {

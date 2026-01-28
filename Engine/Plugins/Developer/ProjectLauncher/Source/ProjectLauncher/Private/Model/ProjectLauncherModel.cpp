@@ -68,7 +68,7 @@ namespace ProjectLauncher
 
 		// prepare profiles
 		BasicLaunchProfile = CreateBasicLaunchProfile();
-		bHasSetBasicLaunchProfilePlatform = (BasicLaunchProfile->GetDeployedDeviceGroup()->GetDeviceIDs().Num() > 0);
+		bHasSetBasicLaunchProfilePlatform = (BasicLaunchProfile->GetFirstBuildCookRun()->GetDeployedDeviceGroup()->GetDeviceIDs().Num() > 0);
 
 		AllProfiles = ProfileManager->GetAllProfiles();
 		for (const ILauncherProfilePtr& Profile : AllProfiles)
@@ -225,9 +225,9 @@ namespace ProjectLauncher
 
 	const PlatformInfo::FTargetPlatformInfo* FModel::GetPlatformInfo(const ILauncherProfilePtr& Profile)
 	{
-		if (Profile.IsValid() && Profile->GetCookedPlatforms().Num() > 0)
+		if (Profile.IsValid() && Profile->GetFirstBuildCookRun() && Profile->GetFirstBuildCookRun()->GetCookedPlatforms().Num() > 0)
 		{
-			FString SelectedPlatform = Profile->GetCookedPlatforms()[0];
+			FString SelectedPlatform = Profile->GetFirstBuildCookRun()->GetCookedPlatforms()[0];
 			return PlatformInfo::FindPlatformInfo(FName(SelectedPlatform));
 		}
 
@@ -306,9 +306,9 @@ namespace ProjectLauncher
 
 	bool FModel::IsHostPlatform(const ILauncherProfilePtr& Profile)
 	{
-		if (Profile.IsValid() && Profile->GetCookedPlatforms().Num() > 0)
+		if (Profile.IsValid() && Profile->GetFirstBuildCookRun() && Profile->GetFirstBuildCookRun()->GetCookedPlatforms().Num() > 0)
 		{
-			FString SelectedPlatform = Profile->GetCookedPlatforms()[0];
+			FString SelectedPlatform = Profile->GetFirstBuildCookRun()->GetCookedPlatforms()[0];
 			return IsHostPlatform(FName(SelectedPlatform));
 		}
 
@@ -490,7 +490,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (!bHasSetBasicLaunchProfilePlatform && DeviceProxy->HasTargetPlatform(FPlatformProperties::IniPlatformName()) && ensure(BasicLaunchProfile->GetFirstBuildCookRun().IsValid()))
 		{
 			UpdatedCookedPlatformsFromDeployDeviceProxy(BasicLaunchProfile.ToSharedRef(), BasicLaunchProfile->GetFirstBuildCookRun().ToSharedRef(), DeviceProxy);
-			bHasSetBasicLaunchProfilePlatform = (BasicLaunchProfile->GetDeployedDeviceGroup()->GetDeviceIDs().Num() > 0);
+			bHasSetBasicLaunchProfilePlatform = (BasicLaunchProfile->GetFirstBuildCookRun()->GetDeployedDeviceGroup()->GetDeviceIDs().Num() > 0);
 		}
 	}
 
@@ -587,7 +587,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ILauncherProfileRef Profile = CreateCustomProfile(*BasicLaunchProfileName.ToString());
 		Profile->SetDescription(*BasicLaunchProfileDescription.ToString());
 		Profile->SetProjectSpecified(false);
-		Profile->SetBuildTargetSpecified(false);
+		Profile->GetFirstBuildCookRun()->SetBuildTargetSpecified(false);
 
 		return Profile;
 	}
@@ -745,11 +745,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				NewProfile->AssignId(true);
 
 				// create a new device group because these are not serialized
-				ILauncherDeviceGroupRef DeployDeviceGroup = ProfileManager->AddNewDeviceGroup();
-				NewProfile->SetDeployedDeviceGroup(DeployDeviceGroup);
-				for (const FString& DeviceID : Profile->GetDeployedDeviceGroup()->GetDeviceIDs())
+				for (ILauncherProfileBuildCookRunRef NewBuildCookRun : NewProfile->GetBuildCookRunCommands())
 				{
-					DeployDeviceGroup->AddDevice(DeviceID);
+					ILauncherDeviceGroupRef DeployDeviceGroup = ProfileManager->AddNewDeviceGroup();
+					NewBuildCookRun->SetDeployedDeviceGroup(DeployDeviceGroup);
+
+					ILauncherProfileBuildCookRunPtr BuildCookRun = Profile->GetBuildCookRunCommand(NewBuildCookRun->GetInternalName());
+					if (BuildCookRun.IsValid())
+					{
+						for (const FString& DeviceID : BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs())
+						{
+							DeployDeviceGroup->AddDevice(DeviceID);
+						}
+					}
 				}
 
 				return NewProfile;

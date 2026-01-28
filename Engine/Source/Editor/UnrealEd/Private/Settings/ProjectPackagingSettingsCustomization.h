@@ -490,6 +490,11 @@ protected:
 		ILauncherServicesModule& LauncherServicesModule = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices");
 		for (const ILauncherProfilePtr& LauncherProfilePtr : LauncherServicesModule.GetProfileManager()->GetAllProfiles())
 		{
+			if (!LauncherProfilePtr->GetFirstBuildCookRun().IsValid())
+			{
+				continue;
+			}
+
 			MenuBuilder.AddMenuEntry(
 				FText::FromString(LauncherProfilePtr->GetName()),
 				FText::FromString(LauncherProfilePtr->GetDescription()),
@@ -508,6 +513,12 @@ protected:
 	void ImportFromLauncherProfile( const ILauncherProfilePtr LauncherProfilePtr, TSharedPtr<IPropertyUtilities> PropertyUtilities )
 	{
 		ILauncherServicesModule& LauncherServicesModule = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices");
+
+		const ILauncherProfileBuildCookRunPtr BuildCookRunPtr = LauncherProfilePtr->GetFirstBuildCookRun();
+		if (BuildCookRunPtr == nullptr)
+		{
+			return;
+		}
 
 		// grab the project packaging settings
 		UProjectPackagingSettings* ProjectPackagingSettings = UProjectPackagingSettings::StaticClass()->GetDefaultObject<UProjectPackagingSettings>();
@@ -528,10 +539,10 @@ protected:
 		FProjectBuildSettings& ProjectBuildSettings = ProjectPackagingSettings->ProjectCustomBuilds.AddDefaulted_GetRef();
 		ProjectBuildSettings.Name               = ProfileName;
 		ProjectBuildSettings.HelpText           = LauncherProfilePtr->GetDescription().IsEmpty() ? LauncherProfilePtr->GetName() : LauncherProfilePtr->GetDescription();
-		ProjectBuildSettings.SpecificPlatforms  = LauncherProfilePtr->GetCookedPlatforms();
-		if (ProjectBuildSettings.SpecificPlatforms.Num() == 0 && !LauncherProfilePtr->GetDefaultDeployPlatform().IsNone())
+		ProjectBuildSettings.SpecificPlatforms  = BuildCookRunPtr->GetCookedPlatforms();
+		if (ProjectBuildSettings.SpecificPlatforms.Num() == 0 && !BuildCookRunPtr->GetDefaultDeployPlatform().IsNone())
 		{
-			ProjectBuildSettings.SpecificPlatforms.Add(LauncherProfilePtr->GetDefaultDeployPlatform().ToString());
+			ProjectBuildSettings.SpecificPlatforms.Add(BuildCookRunPtr->GetDefaultDeployPlatform().ToString());
 		}
 		ProjectBuildSettings.BuildCookRunParams = LauncherServicesModule.GetProfileManager()->MakeBuildCookRunParamsForProjectCustomBuild(LauncherProfilePtr.ToSharedRef(), ProjectBuildSettings.SpecificPlatforms);
 

@@ -105,6 +105,8 @@ FText SProjectLauncherBuildTargetSelector::GetBuildTargetText( FString BuildTarg
 	return LOCTEXT("NoBuildTargetText", "Default");
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FText SProjectLauncherBuildTargetSelector::HandleBuildTargetComboButtonText() const
 {
 	FString BuildTarget;
@@ -255,5 +257,7 @@ ILauncherProfilePtr SProjectLauncherBuildTargetSelector::GetProfile() const
 
 	return nullptr;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

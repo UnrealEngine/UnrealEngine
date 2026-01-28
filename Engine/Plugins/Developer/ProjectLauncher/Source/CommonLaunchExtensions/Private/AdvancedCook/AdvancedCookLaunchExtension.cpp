@@ -47,9 +47,9 @@ bool FAdvancedCookLaunchExtensionInstance::CanToggleBuildCookRunExtension( const
 FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::FBuildCookRunInstance( const FArgs& InArgs )
 	: ProjectLauncher::FBuildCookRunExtension( InArgs )
 {
-	MapOption = GetProfile()->GetCookedMaps().Num() > 0 ? EMapOption::Selected : EMapOption::Startup;
+	MapOption = GetBuildCookRun()->GetCookedMaps().Num() > 0 ? EMapOption::Selected : EMapOption::Startup;
 
-	CachedCulturesToCook = GetProfile()->GetCookedCultures();
+	CachedCulturesToCook = GetBuildCookRun()->GetCookedCultures();
 	CultureOption = (CachedCulturesToCook.Num() == 1 && CachedCulturesToCook.Contains(TEXT("en"))) ? ECultureOption::Default : ECultureOption::Custom;
 }
 
@@ -58,7 +58,7 @@ void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::CustomizeTree(
 {
 	auto IsVisible = [this]()
 	{
-		return (GetProfile()->GetCookMode() == ELauncherProfileCookModes::ByTheBook);
+		return (GetBuildCookRun()->GetCookMode() == ELauncherProfileCookModes::ByTheBook);
 	};
 
 	AddDefaultHeading(ProfileTreeNode)

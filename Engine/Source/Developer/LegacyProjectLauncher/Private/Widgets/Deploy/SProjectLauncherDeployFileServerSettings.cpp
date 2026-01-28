@@ -93,6 +93,8 @@ void SProjectLauncherDeployFileServerSettings::Construct(const FArguments& InArg
 /* SProjectLauncherDeployFileServerSettings callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 void SProjectLauncherDeployFileServerSettings::HandleHideWindowCheckBoxCheckStateChanged(ECheckBoxState NewState)
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -146,5 +148,6 @@ ECheckBoxState SProjectLauncherDeployFileServerSettings::HandleStreamingServerCh
 	return ECheckBoxState::Unchecked;
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

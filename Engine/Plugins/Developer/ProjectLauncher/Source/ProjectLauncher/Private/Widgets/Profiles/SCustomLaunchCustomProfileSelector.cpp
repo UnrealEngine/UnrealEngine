@@ -526,10 +526,20 @@ void SCustomLaunchCustomProfileSelector::OnCustomProfileEditDescriptionClicked(I
 
 void SCustomLaunchCustomProfileSelector::OnDeviceRemoved( const FString DeviceID, ILauncherProfilePtr Profile)
 {
-	if (ensure(Profile->GetDeployedDeviceGroup() != nullptr) && Profile->GetDeployedDeviceGroup()->GetDeviceIDs().Contains(DeviceID))
-	{
-		Profile->GetDeployedDeviceGroup()->RemoveDevice(DeviceID);
+	//@todo: not sure whether this is needed?
 
+	bool bModified = false;
+	for (ILauncherProfileBuildCookRunRef BuildCookRun : Profile->GetBuildCookRunCommands())
+	{
+		if (ensure(BuildCookRun->GetDeployedDeviceGroup() != nullptr) && BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs().Contains(DeviceID))
+		{
+			BuildCookRun->GetDeployedDeviceGroup()->RemoveDevice(DeviceID);
+			bModified = true;
+		}
+	}
+
+	if (bModified)
+	{
 		OnProfileModified.ExecuteIfBound(Profile);
 	}
 }
@@ -538,14 +548,17 @@ void SCustomLaunchCustomProfileSelector::SetSelectedDevices( const TArray<FStrin
 {
 	check(Model->IsBasicLaunchProfile(Profile));
 
-	if (ensure(Profile->GetDeployedDeviceGroup() != nullptr))
+	ILauncherProfileBuildCookRunPtr BuildCookRun = Profile->GetFirstBuildCookRun();
+	check(BuildCookRun.IsValid());
+
+	if (ensure(BuildCookRun->GetDeployedDeviceGroup() != nullptr))
 	{
-		Profile->GetDeployedDeviceGroup()->RemoveAllDevices();
+		BuildCookRun->GetDeployedDeviceGroup()->RemoveAllDevices();
 		for (const FString& DeviceID : DeviceIDs)
 		{
-			Profile->GetDeployedDeviceGroup()->AddDevice(DeviceID);
+			BuildCookRun->GetDeployedDeviceGroup()->AddDevice(DeviceID);
 		}
-		Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile.ToSharedRef(), Profile->GetFirstBuildCookRun().ToSharedRef());
+		Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile.ToSharedRef(), BuildCookRun.ToSharedRef());
 
 		OnProfileModified.ExecuteIfBound(Profile);
 	}
@@ -553,9 +566,14 @@ void SCustomLaunchCustomProfileSelector::SetSelectedDevices( const TArray<FStrin
 
 TArray<FString> SCustomLaunchCustomProfileSelector::GetSelectedDevices(const ILauncherProfilePtr Profile) const
 {
-	if (ensure(Profile->GetDeployedDeviceGroup() != nullptr))
+	check(Model->IsBasicLaunchProfile(Profile));
+
+	ILauncherProfileBuildCookRunPtr BuildCookRun = Profile->GetFirstBuildCookRun();
+	check(BuildCookRun.IsValid());
+
+	if (ensure(BuildCookRun->GetDeployedDeviceGroup() != nullptr))
 	{
-		return Profile->GetDeployedDeviceGroup()->GetDeviceIDs();
+		return BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs();
 	}
 
 	return TArray<FString>();

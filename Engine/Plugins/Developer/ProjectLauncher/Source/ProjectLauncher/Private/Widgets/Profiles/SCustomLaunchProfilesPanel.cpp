@@ -702,27 +702,27 @@ const FSlateBrush* SCustomLaunchProfilesPanel::GetLaunchButtonImage() const
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Launch");
 	}	
 	// @fixme: figure out what the icon is like for multiple BCR steps
-	else if (Profile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch)
+	else if (Profile->GetFirstBuildCookRun()->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Launch");
 	}
-	else if (Profile->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
+	else if (Profile->GetFirstBuildCookRun()->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Deploy");
 	}
-	else if (Profile->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage)
+	else if (Profile->GetFirstBuildCookRun()->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Package");
 	}
-	else if (Profile->GetCookMode() != ELauncherProfileCookModes::DoNotCook)
+	else if (Profile->GetFirstBuildCookRun()->GetCookMode() != ELauncherProfileCookModes::DoNotCook)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Cook");
 	}
-	else if (Profile->GetBuildMode() != ELauncherProfileBuildModes::DoNotBuild)
+	else if (Profile->GetFirstBuildCookRun()->GetBuildMode() != ELauncherProfileBuildModes::DoNotBuild)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Build");
 	}
-	else if (Profile->IsImportingZenSnapshot())
+	else if (Profile->GetFirstBuildCookRun()->IsImportingZenSnapshot())
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Zen");
 	}

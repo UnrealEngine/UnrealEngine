@@ -160,6 +160,8 @@ void SProjectLauncherDeployTargets::RefreshDeviceProxyList()
 /* SSessionSProjectLauncherDeployTargets callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 ILauncherDeviceGroupPtr SProjectLauncherDeployTargets::HandleDeviceListRowDeviceGroup() const
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -322,5 +324,6 @@ void SProjectLauncherDeployTargets::HandlePlatformComboBoxSelectionChanged(TShar
 	} 	
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

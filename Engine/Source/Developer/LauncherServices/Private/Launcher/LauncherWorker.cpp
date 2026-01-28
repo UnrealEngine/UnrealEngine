@@ -231,14 +231,14 @@ int32 FLauncherWorker::GetTasks( TArray<ILauncherTaskPtr>& OutTasks ) const
 }
 
 
-void FLauncherWorker::OnTaskStarted(const FString& TaskName)
+void FLauncherWorker::OnTaskStarted(const FString& TaskName, ILauncherProfileUATCommandPtr UnifiedUATCommand)
 {
 	StageStartTime = FPlatformTime::Seconds();
 	StageStarted.Broadcast(TaskName);
 	// look for disconnected devices only after displaying "Running on..."
 	if(TaskName.Contains(TEXT("Run Task")))
 	{
-		EnableDeviceDiscoveryListener();
+		EnableDeviceDiscoveryListener(UnifiedUATCommand);
 	}
 }
 
@@ -248,12 +248,12 @@ void FLauncherWorker::OnTaskCompleted(const FString& TaskName)
 	StageCompleted.Broadcast(TaskName, FPlatformTime::Seconds() - StageStartTime);
 }
 
-static void AddDeviceToLaunchCommand(const FString& DeviceId, TSharedPtr<ITargetDeviceProxy> DeviceProxy, const ILauncherProfileRef& InProfile, FString& DeviceNames, FString& RoleCommands, bool& bVsyncAdded)
+static void AddDeviceToLaunchCommand(const FString& DeviceId, TSharedPtr<ITargetDeviceProxy> DeviceProxy, const ILauncherProfileBuildCookRunRef& InBuildCookRun, const ILauncherProfileRef& InProfile, FString& DeviceNames, FString& RoleCommands, bool& bVsyncAdded)
 {
 	// add the platform
 	DeviceNames += TEXT("+\"") + DeviceId + TEXT("\"");
 	TArray<ILauncherProfileLaunchRolePtr> Roles;
-	if (InProfile->GetLaunchRolesFor(DeviceId, Roles) > 0)
+	if (InBuildCookRun->GetLaunchRolesFor(DeviceId, Roles) > 0)
 	{
 		for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); RoleIndex++)
 		{
@@ -564,7 +564,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 				TSharedPtr<ITargetDeviceProxy> DeviceProxy = DeviceProxyManager->FindProxyDeviceForTargetDevice(DeviceId);
 				if (DeviceProxy.IsValid())
 				{
-					AddDeviceToLaunchCommand(DeviceId, DeviceProxy, InProfile, DeviceNames, RoleCommands, bVsyncAdded);
+					AddDeviceToLaunchCommand(DeviceId, DeviceProxy, InBuildCookRun, InProfile, DeviceNames, RoleCommands, bVsyncAdded);
 
 					// also add the credentials, if necessary
 					FString DeviceUser = DeviceProxy->GetDeviceUser();
@@ -1224,22 +1224,49 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 	{
 		return FString();
 	}
-
+	
 	ILauncherProfileManagerRef LauncherProfileManager = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices").GetProfileManager();
+
+
+	// @todo: could potentially add BuildConfiguation, LocalExecutable, Command Line, DeviceIDs and Platforms to each automated test so they can be run without a BCR... but maybe an overkill?
+	// ...for now, generate values based on unified values from the BuildCookRuns
+	EBuildConfiguration BuildConfiguration = EBuildConfiguration::Development;
+	bool bUsingLocalExecutables = false;
+	FString LaunchCommandLineParameters;
+	TArray<FString> DeviceIDs;
+	TArray<FString> SelectedPlatforms = InPlatforms;
+	for (ILauncherProfileBuildCookRunRef BuildCookRun : InProfile->GetBuildCookRunCommands())
+	{
+		if (BuildCookRun->IsEnabled())
+		{
+			BuildConfiguration = FMath::Max( BuildCookRun->GetBuildConfiguration(), BuildConfiguration );
+			LaunchCommandLineParameters += TEXT(" ");
+			LaunchCommandLineParameters += BuildCookRun->GetAdditionalCommandLineParameters();
+			bUsingLocalExecutables |= BuildCookRun->ShouldBuild();
+			if (BuildCookRun->GetDeployedDeviceGroup().IsValid())
+			{
+				for (const FString& DeviceID : BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs())
+				{
+					DeviceIDs.AddUnique(DeviceID);
+				}
+			}
+		}
+	}
+	LaunchCommandLineParameters.TrimStartInline();
 
 
 	// basic command parameters
 	FString AutomatedTestCommand = FString::Printf( TEXT("%s -utf8output -nop4 "), *InAutomatedTest->GetUATCommand() );
 	AutomatedTestCommand += FString::Printf(TEXT("-project=\"%s\" "), *FPaths::ConvertRelativePathToFull(InProfile->GetProjectPath()));
-	AutomatedTestCommand += FString::Printf(TEXT("-configuration=%s "), LexToString(InProfile->GetBuildConfiguration()) );
+	AutomatedTestCommand += FString::Printf(TEXT("-configuration=%s "), LexToString(BuildConfiguration) );
 	AutomatedTestCommand += FString::Printf(TEXT("-tests=%s "), *InAutomatedTest->GetTests());
 
 	// collect platforms
 	FString ServerPlatforms = TEXT("");
 	FString Platforms = TEXT("");
-	for (int32 PlatformIndex = 0; PlatformIndex < InPlatforms.Num(); ++PlatformIndex)
+	for (int32 PlatformIndex = 0; PlatformIndex < SelectedPlatforms.Num(); ++PlatformIndex)
 	{
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(*InPlatforms[PlatformIndex]));
+		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(*SelectedPlatforms[PlatformIndex]));
 		if (ensure(PlatformInfo))
 		{
 			FString& PlatformString = (PlatformInfo->PlatformType == EBuildTargetType::Server) ? ServerPlatforms : Platforms;
@@ -1267,7 +1294,7 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 	}
 
 	// use the local executables we just made if necessary
-	if (InProfile->ShouldBuild())
+	if (bUsingLocalExecutables)
 	{
 		AutomatedTestCommand += TEXT("-dev ");
 	}
@@ -1287,11 +1314,10 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 	};
 
 	// specify the devices to use
-	ILauncherDeviceGroupPtr DeviceGroup = InProfile->GetDeployedDeviceGroup();
-	if (DeviceGroup.IsValid() && DeviceGroup->GetNumDevices() > 0)
+	if (DeviceIDs.Num() > 0)
 	{
 		FString DeviceNames;
-		for (const FString& DeviceId : DeviceGroup->GetDeviceIDs())
+		for (const FString& DeviceId : DeviceIDs)
 		{
 			FString FinalDeviceId = DeviceId.TrimStartAndEnd().Replace(TEXT("@"), TEXT(":"));
 			if (!FinalDeviceId.IsEmpty())
@@ -1309,11 +1335,11 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 	// it exists in the automated test equivalent which is -Args. 
 	FString AdditionalCommandLine;
 
-	// Append the profile command line parameters
-	FString ProfileAdditionalCommandLine = InProfile->GetAdditionalCommandLineParameters();
-	if (!ProfileAdditionalCommandLine.IsEmpty())
+	// Append the tests command line parameters
+	FString LaunchAdditionalCommandLine = LaunchCommandLineParameters;
+	if (!LaunchAdditionalCommandLine.IsEmpty())
 	{
-		AdditionalCommandLine = FString::Printf(TEXT("-Args=\"%s\""), *ProfileAdditionalCommandLine.Replace(TEXT("\""), TEXT("\\\"")));
+		AdditionalCommandLine = FString::Printf(TEXT("-Args=\"%s\""), *LaunchAdditionalCommandLine.Replace(TEXT("\""), TEXT("\\\"")));
 	}
 
 	// Append the tests additional command line parameters
@@ -1422,10 +1448,13 @@ FString FLauncherWorker::MakeBuildCookRunParamsForProjectCustomBuild(const ILaun
 {
 	// this function can only support one build cook run command (aka "classic launcher profiles")
 	TArray<ILauncherProfileBuildCookRunRef> AllBuildCookRunCmds = InProfile->GetBuildCookRunCommands();
-	if (AllBuildCookRunCmds.Num() == 0)
+	if (AllBuildCookRunCmds.Num() != 1)
 	{
 		return FString();
 	}
+	ILauncherProfileBuildCookRunRef BuildCookRun = AllBuildCookRunCmds[0];
+	
+
 
 	// get the basic UAT command line
 	FLauncherWorker TempWorker(NoInit);
@@ -1451,17 +1480,17 @@ FString FLauncherWorker::MakeBuildCookRunParamsForProjectCustomBuild(const ILaun
 	}
 
 	// optional device
-	if ( InProfile->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice || 
-		 InProfile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch ||
-		 InProfile->GetDeployedDeviceGroup() != nullptr )
+	if ( BuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyToDevice || 
+		 BuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch ||
+		 BuildCookRun->GetDeployedDeviceGroup() != nullptr )
 	{
 		BuildCookRunParams += TEXT(" -device={DeviceId}");
 	}
 
 	// configuration
-	if (InProfile->GetBuildConfiguration() != EBuildConfiguration::Unknown)
+	if (BuildCookRun->GetBuildConfiguration() != EBuildConfiguration::Unknown)
 	{
-		BuildCookRunParams += FString::Printf( TEXT(" -configuration=%s"), LexToString(InProfile->GetBuildConfiguration()) );
+		BuildCookRunParams += FString::Printf( TEXT(" -configuration=%s"), LexToString(BuildCookRun->GetBuildConfiguration()) );
 	}
 
 	return BuildCookRunParams;
@@ -1652,9 +1681,9 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 
 	// create task chains
 	TSharedPtr<FLauncherTask> NextTask;
-	auto AddTask = [this, &NextTask](TSharedPtr<FLauncherTask> NewTask)
+	auto AddTask = [this, &NextTask](TSharedPtr<FLauncherTask> NewTask, ILauncherProfileUATCommandPtr UnifiedUATCommand = nullptr)
 	{
-		NewTask->OnStarted().AddRaw(this, &FLauncherWorker::OnTaskStarted);
+		NewTask->OnStarted().AddRaw(this, &FLauncherWorker::OnTaskStarted, UnifiedUATCommand);
 		NewTask->OnCompleted().AddRaw(this, &FLauncherWorker::OnTaskCompleted);
 
 		if (NextTask.IsValid())
@@ -1724,7 +1753,7 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 	}
 	else
 	{
-		// disable run in BuidCookRun commands if there is multiple BuildCookRun commands that want to run - in this case, they're gathered together and run in a separate unified run command at the end
+		// disable run in BuildCookRun commands if there is multiple BuildCookRun commands that want to run - in this case, they're gathered together and run in a separate unified run command at the end
 		UnifiedRunUATCommand = MakeTemporaryUnifiedRunCommand(InProfile);
 		if (UnifiedRunUATCommand.IsValid())
 		{
@@ -1773,7 +1802,7 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 
 
 	TSharedPtr<FLauncherTask> LaunchTask = MakeShareable(new FLauncherUATTask(UATCommandString, TEXT("Launch Task"), TEXT("Launching UAT..."), ReadPipe, WritePipe, ProcHandle, this, StartString));
-	AddTask(LaunchTask);
+	AddTask(LaunchTask, UnifiedRunUATCommand);
 	for (int32 Index = 0; Index < Commands.Num(); ++Index)
 	{
 		class FLauncherWaitTask : public FLauncherTask
@@ -1831,31 +1860,51 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 }
 
 /** Callback for when a device proxy has been removed from the device proxy manager. */
-void FLauncherWorker::HandleDeviceProxyManagerProxyRemoved(const TSharedRef<ITargetDeviceProxy>& RemovedProxy)
+void FLauncherWorker::HandleDeviceProxyManagerProxyRemoved(const TSharedRef<ITargetDeviceProxy>& RemovedProxy, ILauncherProfileUATCommandPtr UnifiedUATCommand)
 {
 	FString TargetDeviceId = RemovedProxy->GetTargetDeviceId(NAME_None);
-	
-	// determine deployment devices
-	ILauncherDeviceGroupPtr DeviceGroup = Profile->GetDeployedDeviceGroup();
 
-	if (DeviceGroup.IsValid() && DeviceGroup->GetNumDevices() > 0)
+	TArray<ILauncherProfileUATCommandRef> UATCommands = Profile->GetUATCommands();
+	if (UnifiedUATCommand.IsValid())
 	{
-		// remove disconnected device from the list
-		DeviceGroup->RemoveDevice(TargetDeviceId);
-		if (DeviceGroup->GetNumDevices() == 0)
+		UATCommands.Add(UnifiedUATCommand.ToSharedRef());
+	}
+
+	for (const ILauncherProfileUATCommandRef& UATCommand : UATCommands)
+	{
+		if (!UATCommand->IsEnabled())
 		{
-			// this was the last device running, stop working
-			Stop();
+			continue;
+		}
+
+		if (ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun())
+		{
+			if (BuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && (!UnifiedUATCommand.IsValid() || UnifiedUATCommand == UATCommand))
+			{
+				ILauncherDeviceGroupPtr DeviceGroup = BuildCookRun->GetDeployedDeviceGroup();
+
+				if (DeviceGroup.IsValid() && DeviceGroup->GetNumDevices() > 0)
+				{
+					// remove disconnected device from the list
+					DeviceGroup->RemoveDevice(TargetDeviceId);
+					if (DeviceGroup->GetNumDevices() == 0)
+					{
+						// this was the last device running, stop working
+						Stop();
+						break;
+					}
+				}
+			}
 		}
 	}
 }
 
 // start looking for disconnected devices
-void FLauncherWorker::EnableDeviceDiscoveryListener()
+void FLauncherWorker::EnableDeviceDiscoveryListener(ILauncherProfileUATCommandPtr UnifiedUATCommand)
 {
 	if (!OnProxyRemovedDelegateHandle.IsValid())
 	{
-		OnProxyRemovedDelegateHandle = DeviceProxyManager->OnProxyRemoved().AddRaw(this, &FLauncherWorker::HandleDeviceProxyManagerProxyRemoved);
+		OnProxyRemovedDelegateHandle = DeviceProxyManager->OnProxyRemoved().AddRaw(this, &FLauncherWorker::HandleDeviceProxyManagerProxyRemoved, UnifiedUATCommand);
 	}
 }
 
@@ -1873,15 +1922,23 @@ void FLauncherWorker::DisableDeviceDiscoveryListener()
 //Cancel the currently running application on all devices
 bool FLauncherWorker::TerminateLaunchedProcess()
 {
-	// determine deployment devices
-	ILauncherDeviceGroupPtr DeviceGroup = Profile->GetDeployedDeviceGroup();
-	FName Variant = NAME_None;
-
-	// device list
-	FString DeviceNamesParam = TEXT("");
-	if (DeviceGroup.IsValid())
+	for (const ILauncherProfileUATCommandRef& UATCommand : Profile->GetUATCommands())
 	{
-		const TArray<FString>& Devices = DeviceGroup->GetDeviceIDs();
+		TArray<FString> Devices;
+		if (const ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun())
+		{
+			// determine deployment devices
+			ILauncherDeviceGroupPtr DeviceGroup = BuildCookRun->GetDeployedDeviceGroup();
+			FName Variant = NAME_None;
+
+			// device list
+			FString DeviceNamesParam = TEXT("");
+			if (DeviceGroup.IsValid())
+			{
+				Devices = DeviceGroup->GetDeviceIDs();
+			}
+		}
+
 		// cancel the app onr each device
 		for (int32 DeviceIndex = 0; DeviceIndex < Devices.Num(); ++DeviceIndex)
 		{
