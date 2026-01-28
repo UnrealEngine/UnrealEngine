@@ -15,8 +15,11 @@
 
 template <typename FuncType> class TFunctionRef;
 
-namespace UE::DerivedData::Private { class ICacheRecordPolicyShared; }
+namespace UE::DerivedData { class FCacheRecord; }
 namespace UE::DerivedData { class FOptionalCacheRecordPolicy; }
+namespace UE::DerivedData { class FValue; }
+namespace UE::DerivedData { class FValueWithId; }
+namespace UE::DerivedData::Private { class ICacheRecordPolicyShared; }
 
 namespace UE::DerivedData
 {
@@ -33,7 +36,10 @@ namespace UE::DerivedData
  * Get(Default | SkipData): Check for existence in any cache. Store the response to any caches if missing.
  * Get(Default | PartialRecord): Fetch from any cache, and return a partial record if values are missing data.
  *
- * Put(Default): Store to every cache, and do not overwrite existing valid records or values.
+ * Put(Default | SkipData): Store to every cache, do not overwrite existing valid records or values, and skip fetching
+ *                          values from conflicting existing records for the record returned in the response.
+ * Put(Default): Store to every cache, and do not overwrite existing valid records or values, and fetch values
+ *               from conflicting existing records for the record returned in the response.
  * Put(Store): Store to every cache, and overwrite existing records or values.
  * Put(Local): Store to every local cache, skipping remote caches.
  * Put(Default | PartialRecord): Store to every cache, even if the record has missing data for its values.
@@ -257,6 +263,13 @@ public:
 
 	inline void Reset() { *this = FOptionalCacheRecordPolicy(); }
 };
+
+/** Apply the policy to the value by removing data if SkipData is present. */
+UE_API FValue ApplySkipPolicy(const FValue& Value, ECachePolicy Policy);
+/** Apply the policy to the value by removing data if SkipData is present. */
+UE_API FValueWithId ApplySkipPolicy(const FValueWithId& Value, ECachePolicy Policy);
+/** Apply the policy to the record by removing data if SkipData is present and metadata if SkipMeta is present. */
+UE_API FCacheRecord ApplySkipPolicy(const FCacheRecord& Record, const FCacheRecordPolicy& Policy);
 
 } // UE::DerivedData
 

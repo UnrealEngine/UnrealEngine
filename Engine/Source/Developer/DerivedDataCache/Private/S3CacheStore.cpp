@@ -1426,7 +1426,7 @@ bool FS3CacheStore::GetCacheContent(
 
 	if (Value.HasData())
 	{
-		OutValue = EnumHasAnyFlags(Policy, ECachePolicy::SkipData) ? Value.RemoveData() : Value;
+		OutValue = ApplySkipPolicy(Value, Policy);
 		return true;
 	}
 

@@ -3,10 +3,14 @@
 #include "DerivedDataCachePolicy.h"
 
 #include "Algo/Accumulate.h"
+#include "Algo/AnyOf.h"
 #include "Algo/BinarySearch.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
+#include "DerivedDataCacheRecord.h"
+#include "DerivedDataValue.h"
 #include "Misc/StringBuilder.h"
+#include "Serialization/CompactBinary.h"
 #include "String/ParseTokens.h"
 #include "Templates/Function.h"
 
@@ -232,6 +236,53 @@ FCacheRecordPolicy FCacheRecordPolicyBuilder::Build()
 		Policy.Shared = MoveTemp(Shared);
 	}
 	return Policy;
+}
+
+FValue ApplySkipPolicy(const FValue& Value, ECachePolicy Policy)
+{
+	return EnumHasAnyFlags(Policy, ECachePolicy::SkipData) ? Value.RemoveData() : Value;
+}
+
+FValueWithId ApplySkipPolicy(const FValueWithId& Value, ECachePolicy Policy)
+{
+	return EnumHasAnyFlags(Policy, ECachePolicy::SkipData) ? Value.RemoveData() : Value;
+}
+
+FCacheRecord ApplySkipPolicy(const FCacheRecord& Record, const FCacheRecordPolicy& Policy)
+{
+	const ECachePolicy RecordPolicy = Policy.GetRecordPolicy();
+	const bool bMightSkipMeta = EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta);
+	const bool bMightSkipData = EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipData) || !Policy.IsUniform();
+
+	const FCbObject& Meta = Record.GetMeta();
+	const TConstArrayView<FValueWithId> Values = Record.GetValues();
+
+	const bool bSkippedMeta = bMightSkipMeta && Meta;
+	if (bSkippedMeta || (bMightSkipData && Algo::AnyOf(Values, &FValueWithId::HasData)))
+	{
+		FCbObject NewMeta;
+		if (!bMightSkipMeta && Meta)
+		{
+			NewMeta = Meta;
+		}
+
+		bool bSkippedData = false;
+		TArray<FValueWithId> NewValues;
+		NewValues.Reserve(Values.Num());
+		for (const FValueWithId& Value : Values)
+		{
+			const bool bSkipData = EnumHasAnyFlags(Policy.GetValuePolicy(Value.GetId()), ECachePolicy::SkipData);
+			NewValues.Add(bSkipData ? Value.RemoveData() : Value);
+			bSkippedData |= bSkipData & Value.HasData();
+		}
+
+		if ((bSkippedMeta | bSkippedData))
+		{
+			return FCacheRecord::CreateByMove(Record.GetKey(), MoveTemp(NewMeta), MoveTemp(NewValues));
+		}
+	}
+
+	return Record;
 }
 
 } // UE::DerivedData

@@ -1280,35 +1280,12 @@ FCacheGetResponse FCacheStoreHierarchy::FCacheRecordBatchParams::FilterResponseB
 	const FCacheGetResponse& Response,
 	const FCacheGetRequest& Request)
 {
-	const ECachePolicy RecordPolicy = Request.Policy.GetRecordPolicy();
-	if (Response.Status != EStatus::Ok && !EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
-	{
-		FCacheRecordBuilder Builder(Response.Record.GetKey());
-		return {Response.Name, Builder.Build(), Response.UserData, Response.Status};
-	}
-	const bool bMightSkipData = EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipData) || !Request.Policy.IsUniform();
-	if ((bMightSkipData && Algo::AnyOf(Response.Record.GetValues(), &FValue::HasData)) ||
-		(EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta) && Response.Record.GetMeta()))
-	{
-		FCacheRecordBuilder Builder(Response.Record.GetKey());
-		if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta))
-		{
-			Builder.SetMeta(CopyTemp(Response.Record.GetMeta()));
-		}
-		for (const FValueWithId& Value : Response.Record.GetValues())
-		{
-			if (EnumHasAnyFlags(Request.Policy.GetValuePolicy(Value.GetId()), ECachePolicy::SkipData))
-			{
-				Builder.AddValue(Value.GetId(), Value.RemoveData());
-			}
-			else
-			{
-				Builder.AddValue(Value);
-			}
-		}
-		return {Response.Name, Builder.Build(), Response.UserData, Response.Status};
-	}
-	return Response;
+	const bool bCreateEmptyRecord =
+		Response.Status != EStatus::Ok &&
+		!EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::PartialRecord) &&
+		(Response.Record.GetMeta() || !Response.Record.GetValues().IsEmpty());
+	FCacheRecord Record(bCreateEmptyRecord ? FCacheRecord(Response.Record.GetKey()) : ApplySkipPolicy(Response.Record, Request.Policy));
+	return {Response.Name, MoveTemp(Record), Response.UserData, Response.Status};
 }
 
 template <>
