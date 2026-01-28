@@ -14,6 +14,46 @@
 
 #define LOCTEXT_NAMESPACE "SDockingArea"
 
+namespace UE::Slate::Private
+{
+	void SetAreaNodeWindowPlacementValues(TSharedPtr<FTabManager::FArea>& AreaToSet, const SWindow& InWindow)
+	{
+		bool bIsWindowMaximized = InWindow.IsWindowMaximized();
+		FSlateRect WindowRect;
+		if (bIsWindowMaximized)
+		{
+			WindowRect = InWindow.GetNonMaximizedRectInScreen();
+		}
+		else
+		{
+			WindowRect = InWindow.GetRectInScreen();
+		}
+
+		// In order to restore SWindows to their correct size, we need to save areas as 
+		// client area sizes, since the Constructor for SWindow uses a client size
+		if (!InWindow.HasOSWindowBorder())
+		{
+			const FMargin WindowBorder = InWindow.GetWindowBorderSize();
+			WindowRect.Right -= WindowBorder.Left + WindowBorder.Right;
+			WindowRect.Bottom -= WindowBorder.Top + WindowBorder.Bottom;
+		}
+
+		// Remove DPI Scale when saving layout so that the saved size is DPI independent
+		float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowRect.Left, WindowRect.Top);
+
+		if (AreaToSet)
+		{
+			AreaToSet->SetWindowSize(WindowRect.GetSize() / DPIScale);
+		}
+		else
+		{
+			AreaToSet = FTabManager::NewArea(WindowRect.GetSize() / DPIScale);
+		}
+		AreaToSet->SetWindow(FVector2D(WindowRect.Left, WindowRect.Top) / DPIScale, bIsWindowMaximized);
+	}
+}
+
+
 void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabManager>& InTabManager, const TSharedRef<FTabManager::FArea>& PersistentNode )
 {
 	MyTabManager = InTabManager;
@@ -351,22 +391,7 @@ TSharedPtr<FTabManager::FLayoutNode> SDockingArea::GatherPersistentLayout() cons
 	TSharedPtr<SWindow> ParentWindow = ParentWindowPtr.Pin();
 	if ( ParentWindow.IsValid() && bManageParentWindow )
 	{
-		FSlateRect WindowRect = ParentWindow->GetNonMaximizedRectInScreen();
-
-		// In order to restore SWindows to their correct size, we need to save areas as 
-		// client area sizes, since the Constructor for SWindow uses a client size
-		if (!ParentWindow->HasOSWindowBorder())
-		{
-			const FMargin WindowBorder = ParentWindow->GetWindowBorderSize();
-			WindowRect.Right -= WindowBorder.Left + WindowBorder.Right;
-			WindowRect.Bottom -= WindowBorder.Top + WindowBorder.Bottom;
-		}
-
-		// Remove DPI Scale when saving layout so that the saved size is DPI independent
-		float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowRect.Left, WindowRect.Top);
-
-		PersistentNode = FTabManager::NewArea( WindowRect.GetSize() / DPIScale );
-		PersistentNode->SetWindow( FVector2D( WindowRect.Left, WindowRect.Top ) / DPIScale, ParentWindow->IsWindowMaximized() );
+		UE::Slate::Private::SetAreaNodeWindowPlacementValues(PersistentNode, *ParentWindow.Get());
 	}
 	else
 	{

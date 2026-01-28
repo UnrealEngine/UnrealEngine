@@ -693,9 +693,26 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		{
 				friend class FTabManager;
 		
-			public:
+			protected:
 				/** An enum which specifies how content appears within a window. */
-				enum EWindowPlacement
+				enum class EWindowPlacementInternal : uint8
+				{
+					/** The content is docked within a primary window. */
+					Placement_NoWindow,
+
+					/** The content is docked within a primary window, but determine the placement of the primary window */
+					Placement_ParentSpecified,
+
+					/** The content is docked within a floating window that is initially automatically positioned. */
+					Placement_Automatic,
+
+					/** The content is docked within a floating window with positioning specified by an FArea. */
+					Placement_Specified
+				};
+
+			public:
+
+				enum UE_DEPRECATED(5.8, "This enum will removed from the engine") EWindowPlacement
 				{
 					/** The content is docked within a primary window. */
 					Placement_NoWindow,
@@ -706,7 +723,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					/** The content is docked within a floating window with positioning specified by an FArea. */
 					Placement_Specified
 				};
-
+	
 				TSharedRef<FArea> Split( TSharedRef<FLayoutNode> InNode )
 				{
 					ChildNodes.Add(InNode);
@@ -726,9 +743,15 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return SharedThis(this);
 				}
 
+				TSharedRef<FArea> SetWindowSize( FVector2D InSize )
+				{
+					UnscaledWindowSize = InSize;
+					return SharedThis(this);
+				}
+
 				TSharedRef<FArea> SetWindow( FVector2D InPosition, bool IsMaximized )
 				{
-					WindowPlacement = Placement_Specified;
+					WindowPlacement = EWindowPlacementInternal::Placement_Specified;
 					UnscaledWindowPosition = InPosition;
 					bIsMaximized = IsMaximized;
 					return SharedThis(this);
@@ -777,19 +800,19 @@ class FTabManager : public TSharedFromThis<FTabManager>
 			*/
 			bool DefinesPositionallySpecifiedFloatingWindow()const
 			{
-				return WindowPlacement == Placement_Specified;
+				return WindowPlacement == EWindowPlacementInternal::Placement_Specified;
 			}
 
 			protected:
 				FArea( const float InWidth, const float InHeight )
-				: WindowPlacement(Placement_Automatic)
+				: WindowPlacement(EWindowPlacementInternal::Placement_Automatic)
 				, UnscaledWindowPosition(FVector2D(0.0, 0.0))
 				, UnscaledWindowSize(InWidth, InHeight)
 				, bIsMaximized( false )
 				{
 				}
 
-				EWindowPlacement WindowPlacement;
+				EWindowPlacementInternal WindowPlacement;
 				FVector2D UnscaledWindowPosition;
 				FVector2D UnscaledWindowSize;
 				bool bIsMaximized;
@@ -928,7 +951,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		static TSharedRef<FArea> NewPrimaryArea()
 		{
 			TSharedRef<FArea>Area = MakeShareable( new FArea(0,0) );
-			Area->WindowPlacement = FArea::Placement_NoWindow;
+			Area->WindowPlacement = FArea::EWindowPlacementInternal::Placement_NoWindow;
 			return Area;
 		}
 

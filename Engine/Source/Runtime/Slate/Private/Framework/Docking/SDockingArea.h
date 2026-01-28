@@ -15,6 +15,11 @@
 
 class STabSidebar;
 
+namespace UE::Slate::Private
+{
+	void SetAreaNodeWindowPlacementValues(TSharedPtr<FTabManager::FArea>& AreaToSet, const SWindow& InWindow);
+}
+
 /** List of tabs that should be in each sidebar */
 struct FSidebarTabLists
 {
