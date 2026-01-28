@@ -48,7 +48,7 @@ private:
 	void CreateSingleGroupWidget(struct FEditorParameterGroup& ParameterGroup, TSharedPtr<IPropertyHandle> ParameterGroupProperty, class IDetailGroup& DetailGroup, int32 GroupIndex = -1, bool bForceShowParam = false);
 
 	/** Enable/Disable all parameter properties in a group */
-	static void EnableGroupParameters(struct FEditorParameterGroup& ParameterGroup, bool ShouldEnable);
+	void EnableGroupParameters(TArray<int32> ParameterGroupIndices, bool bShouldEnable);
 
 	/** Called to check if an asset can be set as a parent */
 	bool OnShouldSetAsset(const FAssetData& InAssetData) const;
@@ -74,22 +74,22 @@ private:
 	 * Copy all parameter values in a parameter group to the clipboard
 	 * in the format "Param1=\"Value1\"\nParams2=\"Value2\"..."
 	 */
-	void OnCopyParameterValues(int32 ParameterGroupIndex);
+	void OnCopyParameterValues(TArray<int32> ParameterGroupIndices);
 
 	/** Whether it is possible to copy parameter values for the given parent group index */
-	bool CanCopyParameterValues(int32 ParameterGroupIndex);
+	bool CanCopyParameterValues(TArray<int32> ParameterGroupIndices);
 
 	/**
 	 * Paste parameter values from the clipboard, assumed to be
 	 * in the format copied by CopyParameterValues.
 	 */
-	void OnPasteParameterValues(int32 ParameterGroupIndex);
+	void OnPasteParameterValues(TArray<int32> ParameterGroupIndices);
 
 	/**
 	 * Whether it is possible to paste parameter values onto the given group index,
 	 * and if there is anything on the clipboard to paste from.
 	 */
-	bool CanPasteParameterValues(int32 ParameterGroupIndex);
+	bool CanPasteParameterValues(TArray<int32> ParameterGroupIndices);
 
 	/** Creates all the lightmass property override widgets. */
 	void CreateLightmassOverrideWidgets(IDetailLayoutBuilder& DetailLayout);
