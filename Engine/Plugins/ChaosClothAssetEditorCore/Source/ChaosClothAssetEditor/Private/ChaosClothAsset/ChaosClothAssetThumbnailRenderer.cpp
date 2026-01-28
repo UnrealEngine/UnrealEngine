@@ -1,5 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+// UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.")
+// TODO: Remove these files in 5.10.
+
 #include "ChaosClothAsset/ChaosClothAssetThumbnailRenderer.h"
 
 #include "ChaosClothAsset/ClothAsset.h"
@@ -32,7 +35,9 @@ namespace UE::Chaos::ClothAsset
 		SpawnInfo.bNoFail = true;
 		SpawnInfo.ObjectFlags = RF_Transient;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.") 
 		PreviewActor = GetWorld()->SpawnActor<AChaosClothPreviewActor>( SpawnInfo );
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		PreviewActor->SetActorEnableCollision(false);
 
 		check(PreviewActor);
@@ -40,7 +45,9 @@ namespace UE::Chaos::ClothAsset
 
 	void FThumbnailScene::SetClothAsset(UChaosClothAssetBase* InClothAsset)
 	{
-		UChaosClothComponent* ClothComponent = PreviewActor->GetClothComponent();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.") 
+		UChaosClothComponent* const ClothComponent = PreviewActor->GetClothComponent();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		check(ClothComponent);
 		
 		ClothComponent->SetAsset(InClothAsset);
@@ -49,7 +56,9 @@ namespace UE::Chaos::ClothAsset
 	void FThumbnailScene::GetViewMatrixParameters(const float InFOVDegrees, FVector& OutOrigin, float& OutOrbitPitch, float& OutOrbitYaw,
 		float& OutOrbitZoom) const
 	{	
-		UChaosClothComponent* ClothComponent = PreviewActor->GetClothComponent();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.") 
+		UChaosClothComponent* const ClothComponent = PreviewActor->GetClothComponent();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		check(ClothComponent);
 
 		FBoxSphereBounds Bounds = ClothComponent->Bounds;
@@ -87,7 +96,9 @@ void UChaosClothAssetThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, 
 		return;
 	}
 	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.") 
 	TSharedRef<UE::Chaos::ClothAsset::FThumbnailScene> ThumbnailScene = ClothThumbnailSceneCache.EnsureThumbnailScene(Object);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Check if the cloth asset has render data, if not render the sim mesh instead
 	FSkeletalMeshRenderData* const RenderData = ClothAsset->GetResourceForRendering();
@@ -125,12 +136,16 @@ void UChaosClothAssetThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, 
 		const TArray<TSharedRef<const FManagedArrayCollection>> ClothCollectionsCopy = { MoveTemp(CollectionCopy) };
 
 		ClothAssetCopy->Build(ClothCollectionsCopy);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.") 
 		ThumbnailScene->SetClothAsset(ClothAssetCopy);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
 		// Render render mesh
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.") 
 		ThumbnailScene->SetClothAsset(ClothAsset);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues( Viewport, ThumbnailScene->GetScene(), FEngineShowFlags(ESFIM_Game) )
@@ -141,8 +156,10 @@ void UChaosClothAssetThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, 
 	ViewFamily.EngineShowFlags.MotionBlur = 0;
 	ViewFamily.EngineShowFlags.LOD = 0;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "This class will be moved to the internal section of the ChaosClothAsset module.") 
 	RenderViewFamily(Canvas, &ViewFamily, ThumbnailScene->CreateView(&ViewFamily, X, Y, Width, Height));
 	ThumbnailScene->SetClothAsset(nullptr);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UChaosClothAssetThumbnailRenderer::CanVisualizeAsset(UObject* Object)

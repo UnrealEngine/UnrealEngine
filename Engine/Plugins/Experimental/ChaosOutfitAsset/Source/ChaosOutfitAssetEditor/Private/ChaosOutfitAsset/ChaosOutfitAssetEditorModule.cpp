@@ -3,7 +3,7 @@
 #include "ChaosOutfitAsset/AssetDefinition_OutfitAsset.h"
 #include "Algo/AllOf.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "ChaosClothAsset/ChaosClothAssetThumbnailRenderer.h"
+#include "ChaosClothAsset/ClothAssetThumbnailRenderer.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosOutfitAsset/OutfitAssetEditorStyle.h"
 #include "ChaosOutfitAsset/OutfitEditorCommands.h"
@@ -38,7 +38,7 @@ namespace UE::Chaos::OutfitAsset
 			StartupCallbackDelegateHandle = UToolMenus::RegisterStartupCallback(
 				FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FOutfitAssetEditorModule::RegisterMenus));
 
-			UThumbnailManager::Get().RegisterCustomRenderer(UChaosOutfitAsset::StaticClass(), UChaosClothAssetThumbnailRenderer::StaticClass());
+			UThumbnailManager::Get().RegisterCustomRenderer(UChaosOutfitAsset::StaticClass(), UChaosClothAssetThumbnailRenderer_Internal::StaticClass());
 
 			// TODO Register visualizations (see FChaosClothAssetEditorModule::StartupModule() in ChaosClothAssetEditorModule.cpp)
 		}
@@ -51,6 +51,8 @@ namespace UE::Chaos::OutfitAsset
 
 				UToolMenus::UnRegisterStartupCallback(StartupCallbackDelegateHandle);
 				FOutfitEditorCommands::Unregister();
+
+				UThumbnailManager::Get().UnregisterCustomRenderer(UChaosOutfitAsset::StaticClass());
 			}
 		}
 		//~ End IModuleInterface interface

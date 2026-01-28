@@ -5,16 +5,15 @@ using UnrealBuildTool;
 public class ChaosClothAssetEditor : ModuleRules
 {
 	public ChaosClothAssetEditor(ReadOnlyTargetRules Target) : base(Target)
-	{		
+	{
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				// ... add other public dependencies that you statically link with here ...
 				
 			}
-			);
-			
-		
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -74,6 +73,8 @@ public class ChaosClothAssetEditor : ModuleRules
 				"DeveloperSettings"
 				// ... add private dependencies that you statically link with here ...	
 			}
-			);
+		);
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));  // For thumbnail renderer
 	}
 }

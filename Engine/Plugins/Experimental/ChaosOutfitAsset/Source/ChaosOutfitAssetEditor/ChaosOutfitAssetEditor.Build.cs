@@ -15,7 +15,7 @@ public class ChaosOutfitAssetEditor : ModuleRules
 				"BaseCharacterFXEditor",
 				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
-				"ChaosClothAssetEditor",
+				"ChaosClothAssetTools",
 				"ChaosOutfitAssetEngine",
 				"ContentBrowser",
 				"Core",
@@ -33,5 +33,7 @@ public class ChaosOutfitAssetEditor : ModuleRules
 				"UnrealEd"
 			}
 		);
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("ChaosClothAssetTools"), "Internal"));  // For thumbnail renderer
 	}
 }

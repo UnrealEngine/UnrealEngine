@@ -42,5 +42,7 @@ public class ChaosClothAssetTools : ModuleRules
 				"SkeletalMeshUtilitiesCommon"
 			}
 		);
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("ChaosClothAssetTools"), "Internal"));
 	}
 }

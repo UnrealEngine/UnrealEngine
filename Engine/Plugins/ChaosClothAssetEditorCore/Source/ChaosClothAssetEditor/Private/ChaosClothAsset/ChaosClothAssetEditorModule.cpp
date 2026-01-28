@@ -4,7 +4,6 @@
 
 
 #include "ChaosClothAsset/AssetDefinition_ClothAsset.h"
-#include "ChaosClothAsset/ChaosClothAssetThumbnailRenderer.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/ClothDataflowConstructionVisualization.h"
@@ -163,8 +162,6 @@ namespace UE::Chaos::ClothAsset
 
 		ClothAssetComponentBroker = MakeShareable(new FClothAssetComponentBroker);
 		FComponentAssetBrokerage::RegisterBroker(ClothAssetComponentBroker, UChaosClothComponent::StaticClass(), true, true);
-
-		UThumbnailManager::Get().RegisterCustomRenderer(UChaosClothAsset::StaticClass(), UChaosClothAssetThumbnailRenderer::StaticClass());
 	}
 
 	void FChaosClothAssetEditorModule::ShutdownModule()

@@ -2,13 +2,16 @@
 
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
+#include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothAssetEditorStyle.h"
 #include "ChaosClothAsset/ClothAssetSKMClothingAssetFactory.h"
+#include "ChaosClothAsset/ClothAssetThumbnailRenderer.h"
 #include "ChaosClothAsset/ClothComponentEditorStyle.h"
 #include "ChaosClothAsset/ClothingAssetToClothAssetExporter.h"
 #include "ChaosClothAsset/SkeletalMeshConverter.h"
 #include "ChaosClothAsset/ClothAssetSKMSimulationEditorExtender.h"
 #include "ClothingSystemEditorInterfaceModule.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 
 namespace UE::Chaos::ClothAsset
 {
@@ -33,6 +36,8 @@ namespace UE::Chaos::ClothAsset
 			IModularFeatures::Get().RegisterModularFeature(IClothingAssetFactoryProvider::FeatureName, static_cast<IClothingAssetFactoryProvider*>(this));
 			IModularFeatures::Get().RegisterModularFeature(FClothingSystemEditorInterfaceModule::ExtenderFeatureName, &SKMSimulationEditorExtender);
 
+			// Register thumbnail renderer
+			UThumbnailManager::Get().RegisterCustomRenderer(UChaosClothAsset::StaticClass(), UChaosClothAssetThumbnailRenderer_Internal::StaticClass());
 		}
 
 		virtual void ShutdownModule() override
@@ -44,6 +49,9 @@ namespace UE::Chaos::ClothAsset
 				IModularFeatures::Get().UnregisterModularFeature(IClothAssetSkeletalMeshConverterClassProvider::FeatureName, static_cast<IClothAssetSkeletalMeshConverterClassProvider*>(this));
 				IModularFeatures::Get().UnregisterModularFeature(IClothingAssetFactoryProvider::FeatureName, static_cast<IClothingAssetFactoryProvider*>(this));
 				IModularFeatures::Get().UnregisterModularFeature(FClothingSystemEditorInterfaceModule::ExtenderFeatureName, &SKMSimulationEditorExtender);
+
+				// Unregister thumbnail renderer
+				UThumbnailManager::Get().UnregisterCustomRenderer(UChaosClothAsset::StaticClass());
 			}
 		}
 
