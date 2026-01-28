@@ -781,6 +781,11 @@ namespace UE
 	{
 		bool bResult = false;
 
+		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::DoNotRestrictMissingTypeImports))
+		{
+			return true;
+		}
+
 		if (ClassKind)
 		{
 			// @todo - Expand to other import types (e.g. non-prefab BPs) later; for now restricted to Verse class objects and entity prefabs.

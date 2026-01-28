@@ -148,6 +148,8 @@ public:
 		ReplaceMissingReinstancedTypes,
 		/** Replace dead class types after a script compile with a placeholder type so that data is not lost after a script build failure */
 		ReplaceDeadClassInstanceTypes,
+		/** Always replace missing type imports with a placeholder type on load, regardless of the underlying UClass derivative type */
+		DoNotRestrictMissingTypeImports,
 	};
 
 	// query for whether or not the given struct/class is a placeholder type
