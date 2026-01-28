@@ -63,5 +63,8 @@ FORTNITE_RELEASE_VERSION(CommonUIPlatformNamingUpgradeOption, 17)
 // Add new fictitious forces modes to the cloth simulation
 FORTNITE_RELEASE_VERSION(ChaosClothAddNewFictitiousForcesModes, 18)
 
+// Updated how blend spaces calculate the effective animation length of the sample point
+FORTNITE_RELEASE_VERSION(BlendSpaceUpdatedSamplePointAnimationLengthDerivation, 19)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_RELEASE_VERSION

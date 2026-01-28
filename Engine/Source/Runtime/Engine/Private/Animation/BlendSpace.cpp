@@ -15,6 +15,7 @@
 #include "Animation/SkeletonRemapping.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Math/UnrealMathUtility.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectIterator.h"
@@ -65,15 +66,21 @@ void UBlendSpace::PostLoad()
 #if WITH_EDITOR	
 	// Only do this during editor time (could alter the blendspace data during runtime otherwise) 
 	ValidateSampleData();
-#endif // WITH_EDITOR
 
 	InitializePerBoneBlend();
+
+	if (GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::BlendSpaceUpdatedSamplePointAnimationLengthDerivation)
+	{
+		bUseLegacySamplePointAnimationLengthCalculations = true;
+	}
+#endif // WITH_EDITOR
 }
 
 void UBlendSpace::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
 	Super::Serialize(Ar);
 
 #if WITH_EDITOR
@@ -2037,27 +2044,64 @@ void UBlendSpace::TickFollowerSamples(TArray<FBlendSampleData>& SampleDataList, 
 
 float UBlendSpace::GetAnimationLengthFromSampleData(const TArray<FBlendSampleData>& SampleDataList) const
 {
-	float BlendAnimLength = 0.f;
-	for (int32 I = 0; I < SampleDataList.Num(); ++I)
+	if (bUseLegacySamplePointAnimationLengthCalculations)
 	{
-		const int32 SampleDataIndex = SampleDataList[I].SampleDataIndex;
-		if (SampleData.IsValidIndex(SampleDataIndex))
+		float BlendAnimLength = 0.f;
+		for (int32 I = 0; I < SampleDataList.Num(); ++I)
 		{
-			const FBlendSample& Sample = SampleData[SampleDataIndex];
-			if (Sample.Animation)
+			const int32 SampleDataIndex = SampleDataList[I].SampleDataIndex;
+			if (SampleData.IsValidIndex(SampleDataIndex))
 			{
-				//Use the SamplePlayRate from the SampleDataList, not the RateScale from SampleData as SamplePlayRate might contain
-				//Multiple samples contribution which we would otherwise lose
-				const float MultipliedSampleRateScale = Sample.Animation->RateScale * SampleDataList[I].SamplePlayRate;
-				// apply rate scale to get actual playback time
-				BlendAnimLength += (Sample.GetSamplePlayLength() / ((MultipliedSampleRateScale) != 0.0f ? FMath::Abs(MultipliedSampleRateScale) : 1.0f)) * SampleDataList[I].GetClampedWeight();
+				const FBlendSample& Sample = SampleData[SampleDataIndex];
+				if (Sample.Animation)
+				{
+					//Use the SamplePlayRate from the SampleDataList, not the RateScale from SampleData as SamplePlayRate might contain
+					//Multiple samples contribution which we would otherwise lose
+					const float MultipliedSampleRateScale = Sample.Animation->RateScale * SampleDataList[I].SamplePlayRate;
+					// apply rate scale to get actual playback time
+					BlendAnimLength += (Sample.GetSamplePlayLength() / ((MultipliedSampleRateScale) != 0.0f ? FMath::Abs(MultipliedSampleRateScale) : 1.0f)) * SampleDataList[I].GetClampedWeight();
 
-				UE_LOG(LogAnimation, Verbose, TEXT("[%d] - Sample Animation(%s) : Weight(%0.5f) "), I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
+					UE_LOG(LogAnimation, Verbose, TEXT("[%d] - Sample Animation(%s) : Weight(%0.5f) "), I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
+				}
 			}
 		}
-	}
 
-	return BlendAnimLength;
+		return BlendAnimLength;
+	}
+	else
+	{
+		float BlendedNormalizedSpeed = 0.0f;
+
+		for (int32 I = 0; I < SampleDataList.Num(); ++I)
+		{
+			const int32 SampleDataIndex = SampleDataList[I].SampleDataIndex;
+			if (SampleData.IsValidIndex(SampleDataIndex))
+			{
+				const FBlendSample& Sample = SampleData[SampleDataIndex];
+				if (Sample.Animation)
+				{
+					const float SamplePlayRate = Sample.Animation->RateScale * SampleDataList[I].SamplePlayRate;
+					const float SampleAnimLength = Sample.GetSamplePlayLength();
+					const float SampleWeight = SampleDataList[I].GetClampedWeight();
+
+					const float SampleNormalizedSpeed = (SampleAnimLength != 0.0f) ? (SamplePlayRate / SampleAnimLength) : 0.0f;
+					BlendedNormalizedSpeed += SampleNormalizedSpeed * SampleWeight;
+
+					UE_LOG(LogAnimation, Verbose, TEXT("[%d] - Sample Animation(%s) : Weight(%0.5f) "), I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
+				}
+			}
+		}
+
+		if (BlendedNormalizedSpeed == 0.0f)
+		{
+			return 0.0f;
+		}
+		else
+		{
+			const float BlendedAnimLength = 1.0f / BlendedNormalizedSpeed;
+			return BlendedAnimLength;
+		}
+	}
 }
 
 FVector UBlendSpace::GetClampedBlendInput(const FVector& BlendInput)  const

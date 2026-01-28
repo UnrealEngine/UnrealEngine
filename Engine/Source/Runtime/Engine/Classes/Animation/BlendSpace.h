@@ -839,6 +839,14 @@ public:
 	/** If true, all follower samples will pass the same amount of markers the leader sample has passed to match its sync phase. Otherwise, followers samples will only match their next valid sync position. */
 	UPROPERTY(EditAnywhere, Category = Animation)
 	bool bShouldMatchSyncPhases = false;
+
+	/** Enable to use the old method for calculating the sample point's effective animation length.
+	The legacy method was to calculate each sample's effective animation length and perform a weighted blend to calculate the animation length for the preview.
+	This means the result is non-linear with respect to each sample's play rate as play rate is the inverse of animation length.
+	The new method is to perform a weighted blend on the play rates directly and then derive the animation length.
+	*/
+	UPROPERTY(EditAnywhere, Category = Animation)
+	bool bUseLegacySamplePointAnimationLengthCalculations = false;
 	
 #if WITH_EDITORONLY_DATA
 	/** Preview Base pose for additive BlendSpace **/
