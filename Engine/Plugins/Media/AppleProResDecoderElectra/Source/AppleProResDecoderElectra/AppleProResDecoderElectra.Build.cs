@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public AppleProResDecoderElectra(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",

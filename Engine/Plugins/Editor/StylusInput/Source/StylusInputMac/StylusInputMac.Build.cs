@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public StylusInputMac(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			PrivateDependencyModuleNames.AddRange(
 				[
 					"Core",

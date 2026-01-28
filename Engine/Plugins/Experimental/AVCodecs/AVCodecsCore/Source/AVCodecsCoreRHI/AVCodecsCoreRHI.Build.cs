@@ -8,6 +8,7 @@ public class AVCodecsCoreRHI : ModuleRules
 {
 	public AVCodecsCoreRHI(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
 		bLegacyPublicIncludePaths = false;
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		

@@ -7,6 +7,8 @@ public class AppleARKit : ModuleRules
 {
 	public AppleARKit(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PrivateIncludePaths.AddRange(new string[]
 		{
 		});

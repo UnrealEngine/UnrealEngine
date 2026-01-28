@@ -11,6 +11,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public PixelStreamingBlueprintEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			var EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
 
 			PublicIncludePaths.AddRange(

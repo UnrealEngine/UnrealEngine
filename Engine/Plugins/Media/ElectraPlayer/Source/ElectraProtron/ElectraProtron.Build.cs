@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public ElectraProtron(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			DynamicallyLoadedModuleNames.AddRange(
 				new string[] {
 					"Media",

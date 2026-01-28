@@ -6,6 +6,8 @@ public class AppleARKitFaceSupport : ModuleRules
 {
 	public AppleARKitFaceSupport(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

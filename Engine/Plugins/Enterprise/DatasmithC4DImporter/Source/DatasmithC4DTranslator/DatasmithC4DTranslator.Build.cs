@@ -8,6 +8,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public DatasmithC4DTranslator(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
 			bLegalToDistributeObjectCode = true;
 			bUseUnity = false;
 

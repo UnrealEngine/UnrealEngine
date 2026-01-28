@@ -20,6 +20,8 @@ public class TextToSpeech : ModuleRules
 
 	public TextToSpeech(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PublicDependencyModuleNames.AddRange(
 			new string[] 
 			{
