@@ -581,38 +581,7 @@ namespace UE::Mutable::Private
 				return false;
 			}
 		}
-
-		/** */
-		void CheckHitCountsCleared()
-		{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			//MUTABLE_CPUPROFILER_SCOPE(CheckHitCountsCleared);
-
-			//int32 IncorrectCount = 0;
-			//CodeContainer<int>::iterator it = m_opHitCount.begin();
-			//for (; it.IsValid(); ++it)
-			//{
-			//	int32 Count = *it;
-			//	if (Count>0 && Count < UE_MUTABLE_CACHE_COUNT_LIMIT)
-			//	{
-			//		// We don't manage the hitcounts of small types that don't use much memory
-			//		if (m_resources[it.get_address()].Key==2)
-			//		{
-			//			// Op hitcount should have reached 0, otherwise, it means we requested an operation but never read 
-			//			// the result.
-			//			++IncorrectCount;
-			//		}
-			//	}
-			//}
-
-			//if (IncorrectCount > 0)
-			//{
-			//	UE_LOG(LogMutableCore, Log, TEXT("The op-hit-count didn't hit 0 for %5d operations. This may mean that too much memory is cached."), IncorrectCount);
-			//	//check(false);
-			//}
-#endif
-		}
-
+		
 
 		void Clear()
 		{
@@ -1776,88 +1745,8 @@ namespace UE::Mutable::Private
 
     		return Result;
     	}
-
-
+    	
 		void LogWorkingMemory(const class CodeRunner* CurrentRunner) const;
-
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		static constexpr uint64 InvalidRunnerId = 0;
-		std::atomic<uint64> DebugCurrentRunnerId {1};
-		
-		/** Temp variable with the ID of the thread running code, for debugging. */
-		uint32 DebugRunnerThreadID = FThread::InvalidThreadId;
-		uint64 DebugRunnerID = InvalidRunnerId;
-#endif
-
-		/** This is a development-only check to make sure calls to resource management happen in the correct thread. */
-		FORCEINLINE void BeginRunnerThread()
-		{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			// If this check fails it means have not set up correctly all the paths to debug threading for resource management.
-			check(DebugRunnerThreadID == FThread::InvalidThreadId);
-			check(DebugRunnerID == InvalidRunnerId)
-
-			DebugRunnerThreadID = FPlatformTLS::GetCurrentThreadId();
-			DebugRunnerID = ++DebugCurrentRunnerId;
-#endif
-		}
-
-		/** This is a development-only check to make sure calls to resource management happen in the correct thread. */
-		FORCEINLINE void ResetRunnerThread()
-		{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			// If this check fails it means have not set up correctly all the paths to debug threading for resource management.
-			check(DebugRunnerThreadID == FThread::InvalidThreadId);
-			check(DebugRunnerID != InvalidRunnerId)
-
-			DebugRunnerThreadID = FPlatformTLS::GetCurrentThreadId();
-#endif
-		}
-
-		/** This is a development-only check to make sure calls to resource management happen in the correct thread. */
-		FORCEINLINE void InvalidateRunnerThread()
-		{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			// If this check fails it means have not set up correctly all the paths to debug threading for resource management.
-			check(DebugRunnerThreadID != FThread::InvalidThreadId);
-			check(DebugRunnerID != InvalidRunnerId)
-
-			DebugRunnerThreadID = FThread::InvalidThreadId;
-#endif
-		}
-
-		/** This is a development-only check to make sure calls to resource management happen in the correct thread. */
-		FORCEINLINE void CheckRunnerThread()
-		{
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			// If this check fails it means have not set up correctly all the paths to debug threading for resource management.
-			check(DebugRunnerThreadID != FThread::InvalidThreadId);
-			check(DebugRunnerID != InvalidRunnerId);
-
-			// If this check fails it means we are doing resource management from a thread that is not the CodeRunner::RunCode
-			// thread, and this is not allowed.
-			check(DebugRunnerThreadID == FPlatformTLS::GetCurrentThreadId());
-			check(DebugRunnerID == DebugCurrentRunnerId);
-#endif
-		}
-
-
-		/** This is a development-only check to make sure calls to resource management happen in the correct thread. */
-		FORCEINLINE void EndRunnerThread(const TSharedRef<FLiveInstance>& InLiveInstance)
-		{
-			InLiveInstance->Cache->CheckHitCountsCleared();
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			// If this check fails it means have not set up correctly all the paths to debug threading for resource management.
-			check(DebugRunnerThreadID != FThread::InvalidThreadId);
-			check(DebugRunnerID != InvalidRunnerId);
-
-			DebugRunnerThreadID = FThread::InvalidThreadId;
-			DebugRunnerID = InvalidRunnerId;
-#endif
-		}
-
 	};
 	
 	

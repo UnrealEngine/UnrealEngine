@@ -9,6 +9,8 @@
 #include "Containers/Queue.h"
 
 
+extern TAutoConsoleVariable<bool> CVarEnableParallelUpdates;
+
 /** Mutable Tasks System.
  *
  * Allows launching tasks in different threads:
@@ -61,6 +63,12 @@ public:
 	/** Create and launch a task on the Mutable Thread with Normal priority. */
 	UE::Tasks::FTask AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 
+	UE::Tasks::FTask AddGenerationTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+
+	UE::Tasks::FTask AddImageStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+
+	UE::Tasks::FTask AddMeshStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	
 	/** Create and launch a task on the Mutable Thread with Low priority. */
 	uint32 AddMutableThreadTaskLowPriority(const TCHAR* DebugName, TFunction<void()>&& TaskBody);
 
@@ -148,5 +156,13 @@ private:
 	 *  Completed = Mutable Thread lock has been requested. May not be locked due to tasks still running (see LastMutableTaskBeforeLock).
 	 *  Not Completed = Mutable Thread unlocked. */
 	UE::Tasks::FTaskEvent MutableThreadUnlockEvent { UE_SOURCE_LOCATION };
+	
+	mutable FCriticalSection CriticalSectionLastGenerationTask;
+	mutable FCriticalSection CriticalSectionLastImageStreaming;
+	mutable FCriticalSection CriticalSectionLastMeshStreamingTask;
+	
+	UE::Tasks::FTask LastGenerationTask;
+	UE::Tasks::FTask LastImageStreamingTask;
+	UE::Tasks::FTask LastMeshStreamingTask;
 };
 

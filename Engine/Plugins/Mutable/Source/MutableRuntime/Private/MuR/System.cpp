@@ -255,7 +255,6 @@ namespace UE::Mutable::Private
 
     	
     	TManagedPtr<const FInstance> Result;
-		WorkingMemoryManager.BeginRunnerThread();
 		{
 			const OP::ADDRESS RootAt = Program.States[LiveInstanceState].Root;
 			
@@ -266,7 +265,6 @@ namespace UE::Mutable::Private
 			}
 
 			// Debug check to see if we managed the op-hit-counts correctly
-			LiveInstance->Cache->CheckHitCountsCleared();
 			LiveInstance->Instance = Result;
 
 			if (!Result)
@@ -275,8 +273,6 @@ namespace UE::Mutable::Private
 				Result = MakeManaged<FInstance>();
 			}
 		}
-		WorkingMemoryManager.EndRunnerThread(LiveInstance);
-    	
 		return Result;
 	}
 
@@ -349,8 +345,6 @@ namespace UE::Mutable::Private
     	UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImage"),
 		[Context, System = this, RootAddress, LiveInstance, MipsToSkip]()
 		{
-			System->WorkingMemoryManager.BeginRunnerThread();
-
 			Context->Runner = CodeRunner::Create(
 				LiveInstance,
 				System->Settings,
@@ -382,8 +376,6 @@ namespace UE::Mutable::Private
 			{
 				Result = MakeManaged<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
 			}
-
-			System->WorkingMemoryManager.EndRunnerThread(LiveInstance);
 			
 			return Result;
 		},
@@ -430,7 +422,6 @@ namespace UE::Mutable::Private
 		if (GetOpDataType(OpType) == EDataType::Image)
 		{
 			// GetImageDesc may call normal execution paths where meshes are computed.
-			WorkingMemoryManager.BeginRunnerThread();
 					
 			int8 executionOptions = 0;
 			TSharedRef<CodeRunner> Runner = CodeRunner::Create(
@@ -448,8 +439,6 @@ namespace UE::Mutable::Private
 			Runner->StartRun(bForceInlineExecution);
 
 			Result = Runner->GetImageDescResult(RootAddress);
-
-			WorkingMemoryManager.EndRunnerThread(LiveInstance);
 		}
 		
 		return Result;
@@ -505,8 +494,6 @@ namespace UE::Mutable::Private
 				LiveInstance->Cache->ClearDescCache();
 			}
 
-			System->WorkingMemoryManager.BeginRunnerThread();
-
 			// GetImageDesc may call normal execution paths where meshes are computed.
 			int8 ExecutionOptions = 0;
 			Context->Runner = CodeRunner::Create(
@@ -531,7 +518,6 @@ namespace UE::Mutable::Private
 		{
 			FExtendedImageDesc Result = Context->Runner->GetImageDescResult(RootAddress);
 
-			System->WorkingMemoryManager.EndRunnerThread(LiveInstance);
 			return Result;
 		},
 		UE::Tasks::Prerequisites(RunnerTask),
@@ -608,8 +594,6 @@ namespace UE::Mutable::Private
 		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetMesh"),
 		[Context, System = this, RootAddress, LiveInstance, MeshContentFilter]()
 		{
-			System->WorkingMemoryManager.BeginRunnerThread();
-			
 			uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
@@ -638,8 +622,6 @@ namespace UE::Mutable::Private
 			{
 				Result = Context->Runner->LoadMesh(FCacheAddress(RootAddress, 0, static_cast<uint8>(MeshContentFilter)));
 			}
-			
-			System->WorkingMemoryManager.EndRunnerThread(LiveInstance);
 			
 			return Result;
 		},
@@ -690,8 +672,6 @@ namespace UE::Mutable::Private
 		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMesh"),
 		[Context, System = this, RootAddress, LiveInstance, SkeletalMeshContentFilter]()
 		{
-			System->WorkingMemoryManager.BeginRunnerThread();
-
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
 					System->Settings,
@@ -719,8 +699,6 @@ namespace UE::Mutable::Private
 			{
 				Result = Context->Runner->LoadSkeletalMesh(FCacheAddress(RootAddress, 0, static_cast<uint8>(SkeletalMeshContentFilter)));
 			}
-			
-			System->WorkingMemoryManager.EndRunnerThread(LiveInstance);
 			
 			return Result;
 		},
@@ -771,8 +749,6 @@ namespace UE::Mutable::Private
 		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetMaterial"),
 		[Context, System = this, RootAddress, LiveInstance]()
 		{
-			System->WorkingMemoryManager.BeginRunnerThread();
-				
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
 					System->Settings,
@@ -801,8 +777,6 @@ namespace UE::Mutable::Private
 				Result = Context->Runner->LoadMaterial(FCacheAddress(RootAddress, 0, 0));
 			}
 			
-			System->WorkingMemoryManager.EndRunnerThread(LiveInstance);
-			
 			return Result;
 		},
 		UE::Tasks::Prerequisites(RunnerTask),
@@ -817,9 +791,6 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(EndUpdate);
 
 		LiveInstance->Instance = nullptr;
-
-		// Debug check to see if we managed the op-hit-counts correctly
-		LiveInstance->Cache->CheckHitCountsCleared();
 
 		// We don't want to clear the cache layer 1 because it contains data that can be useful for a 
 		// future update (same states, just runtime parameters changed).
@@ -964,8 +935,6 @@ namespace UE::Mutable::Private
 	
 	bool FSystem::BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
     {
-    	WorkingMemoryManager.BeginRunnerThread();
-    	
     	RunCode(InLiveInstance, InAddress);
 	
     	bool bResult = false;
@@ -974,16 +943,12 @@ namespace UE::Mutable::Private
     		bResult = InLiveInstance->Cache->GetBool(FCacheAddress(InAddress, 0, 0));
     	}
 	
-    	WorkingMemoryManager.EndRunnerThread(InLiveInstance);
-	
     	return bResult;    
     }
 	
 	
 	int32 FSystem::BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
-		WorkingMemoryManager.BeginRunnerThread();
-    	
 		RunCode(InLiveInstance, InAddress);
 
 		int32 Result = 0;
@@ -992,16 +957,12 @@ namespace UE::Mutable::Private
 			Result = InLiveInstance->Cache->GetInt(FCacheAddress(InAddress, 0, 0));
 		}
 
-		WorkingMemoryManager.EndRunnerThread(InLiveInstance);
-
 		return Result;
 	}
 
 	
 	float FSystem::BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
-    	WorkingMemoryManager.BeginRunnerThread();
-    	
     	RunCode(InLiveInstance, InAddress);
 
     	float Result = 0.0f;		
@@ -1010,16 +971,12 @@ namespace UE::Mutable::Private
     		Result = InLiveInstance->Cache->GetScalar(FCacheAddress(InAddress, 0, 0));
     	}
 
-    	WorkingMemoryManager.EndRunnerThread(InLiveInstance);
-
     	return Result;
 	}
 
 
 	FVector4f FSystem::BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
-		WorkingMemoryManager.BeginRunnerThread();
-
 		FVector4f Result(0,0,0,1);
     	
 		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
@@ -1032,16 +989,12 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		WorkingMemoryManager.EndRunnerThread(InLiveInstance);
-
 		return Result;
 	}
 
 	
 	FProjector FSystem::BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
-		WorkingMemoryManager.BeginRunnerThread();
-    	
     	RunCode(InLiveInstance, InAddress);
 
 		FProjector Result;
@@ -1050,16 +1003,12 @@ namespace UE::Mutable::Private
 			Result = InLiveInstance->Cache->GetProjector(FCacheAddress(InAddress, 0, 0));
 		}
 
-		WorkingMemoryManager.EndRunnerThread(InLiveInstance);
-
 		return Result;
 	}
 
 
 	TManagedPtr<const FImage> FSystem::BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress, int32 MipsToSkip)
 	{
-		WorkingMemoryManager.BeginRunnerThread();
-
 		TManagedPtr<const FImage> Result;
     	
 		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
@@ -1072,16 +1021,12 @@ namespace UE::Mutable::Private
 			}			
 		}
 
-		WorkingMemoryManager.EndRunnerThread(InLiveInstance);
-
 		return Result;
 	}
 
 
 	TManagedPtr<const FMesh> FSystem::BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter)
 	{
-		WorkingMemoryManager.BeginRunnerThread();
-
 		TManagedPtr<const FMesh> Result;
     	
 		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InRootAddress);
@@ -1095,16 +1040,12 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		WorkingMemoryManager.EndRunnerThread(InLiveInstance);
-
 		return Result;
 	}
 
 
 	TManagedPtr<const FInstance> FSystem::BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
-		WorkingMemoryManager.BeginRunnerThread();
-
 		TManagedPtr<const FInstance> Result;
     	
 		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
@@ -1117,16 +1058,12 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		WorkingMemoryManager.EndRunnerThread(InLiveInstance);
-
 		return Result;
 	}
 
 
 	TManagedPtr<const FLayout> FSystem::BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
-		WorkingMemoryManager.BeginRunnerThread();
-
 		TManagedPtr<const FLayout> Result;
     	
 		if (InLiveInstance->Model->Program.States[0].Root)
@@ -1142,16 +1079,12 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		WorkingMemoryManager.EndRunnerThread(InLiveInstance);
-
 		return Result;
 	}
 
 
 	TManagedPtr<const String> FSystem::BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
-		WorkingMemoryManager.BeginRunnerThread();
-
 		TManagedPtr<const String> Result;
     	
 		if (InLiveInstance->Model->Program.States[0].Root)
@@ -1166,8 +1099,6 @@ namespace UE::Mutable::Private
 				}
 			}
 		}
-
-		WorkingMemoryManager.EndRunnerThread(InLiveInstance);
 
 		return Result;
 	}

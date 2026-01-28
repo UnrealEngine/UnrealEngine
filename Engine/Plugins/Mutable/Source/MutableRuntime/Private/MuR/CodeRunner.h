@@ -550,8 +550,6 @@ namespace  UE::Mutable::Private
 
 		inline TManagedPtr<FImage> CloneOrTakeOver(TManagedPtr<const FImage>&& Resource)
 		{
-			System.WorkingMemoryManager.CheckRunnerThread();
-	
 			TManagedPtr<FImage> Result;
 			if (!Resource.IsUniqueReference())
 			{
@@ -570,8 +568,6 @@ namespace  UE::Mutable::Private
 
 		[[nodiscard]] inline TManagedPtr<FMesh> CreateMesh(int32 BudgetReserveSize = 0)
 		{
-			System.WorkingMemoryManager.CheckRunnerThread();
-
 			EnsureBudgetBelow(BudgetReserveSize);
 
 			TManagedPtr<FMesh> Result = MakeManaged<FMesh>();
@@ -580,8 +576,6 @@ namespace  UE::Mutable::Private
 
 		[[nodiscard]] inline TManagedPtr<FMesh> CloneOrTakeOver(TManagedPtr<const FMesh>&& Resource)
 		{
-			System.WorkingMemoryManager.CheckRunnerThread();
-
 			TManagedPtr<FMesh> Result;
 			if (!Resource.IsUniqueReference())
 			{
@@ -632,8 +626,6 @@ namespace  UE::Mutable::Private
     	
     	inline TManagedPtr<FImage> CreateImageImp(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
     	{
-    		System.WorkingMemoryManager.CheckRunnerThread();
-			
     		// Make room in the budget
     		uint32 DataSize = FImage::CalculateDataSize(SizeX, SizeY, Lods, Format);
     		EnsureBudgetBelow(DataSize);

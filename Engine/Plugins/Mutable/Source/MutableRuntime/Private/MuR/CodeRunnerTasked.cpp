@@ -398,13 +398,9 @@ namespace UE::Mutable::Private
 						}
 					}
 
-					System.WorkingMemoryManager.InvalidateRunnerThread();
-
 					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromIssuedTasksTask"),
 						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
 						{
-							Runner->System.WorkingMemoryManager.ResetRunnerThread();
-
 							constexpr bool bForceInlineExecution = false;
 							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
 						},
@@ -432,13 +428,9 @@ namespace UE::Mutable::Private
 			{
 				if (FTimespan::FromSeconds(FPlatformTime::Seconds()) > TimeOut)
 				{
-					System.WorkingMemoryManager.InvalidateRunnerThread();
-
 					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromTimeoutTask"),
 						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
 						{
-							Runner->System.WorkingMemoryManager.ResetRunnerThread();
-
 							constexpr bool bForceInlineExecution = false;
 							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
 						},

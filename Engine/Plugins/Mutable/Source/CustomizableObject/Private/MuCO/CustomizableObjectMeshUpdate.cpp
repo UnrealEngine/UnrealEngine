@@ -295,12 +295,24 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 	
 	TaskSynchronization.Increment();
 
-	MutableTaskId = CustomizableObjectSystem->MutableTaskGraph.AddMutableThreadTaskLowPriority(
-		TEXT("Mutable_MeshUpdate"),
-		[SharedOperationData = OperationData, RefThis = TRefCountPtr<FCustomizableObjectMeshStreamIn>(this)]() mutable
-		{
-			impl::Task_Mutable_UpdateMesh(SharedOperationData, RefThis);
-		});
+	if (CVarEnableParallelUpdates.GetValueOnAnyThread())
+	{
+		CustomizableObjectSystem->MutableTaskGraph.AddMeshStreamingTask(
+			TEXT("Mutable_MeshUpdate"),
+			[SharedOperationData = OperationData, RefThis = TRefCountPtr<FCustomizableObjectMeshStreamIn>(this)]() mutable
+			{
+				impl::Task_Mutable_UpdateMesh(SharedOperationData, RefThis);
+			});
+	}
+	else
+	{
+		MutableTaskId = CustomizableObjectSystem->MutableTaskGraph.AddMutableThreadTaskLowPriority(
+			TEXT("Mutable_MeshUpdate"),
+			[SharedOperationData = OperationData, RefThis = TRefCountPtr<FCustomizableObjectMeshStreamIn>(this)]() mutable
+			{
+				impl::Task_Mutable_UpdateMesh(SharedOperationData, RefThis);
+			});
+	}
 
 	// Stream data (morphs, clothing...).
 	check(OperationData->MeshStreamingPrerequisite.IsValid())

@@ -31,6 +31,12 @@ static TAutoConsoleVariable<bool> CVarEnableMutableTaskLowPriority(
 	TEXT("Enable or disable Mutable Tasks with Low priority. If disabled, all task will have the same priority. "),
 	ECVF_Scalability);
 
+TAutoConsoleVariable<bool> CVarEnableParallelUpdates(
+	TEXT("mutable.EnableParallelUpdates"),
+	false,
+	TEXT("Allow initial generation, Mips and LODs to be run in parallel."),
+	ECVF_Scalability);
+
 
 /** Status of the Mutable Thread lock. Only used for Insights Regions. */
 enum class ERegionLockStatus
@@ -79,17 +85,70 @@ void FMutableTaskGraph::AddGameThreadTask(const TCHAR* DebugName, TUniqueFunctio
 
 UE::Tasks::FTask FMutableTaskGraph::AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
 {
-	FScopeLock Lock(&MutableTaskLock);
+	if (CVarEnableParallelUpdates.GetValueOnAnyThread())
+	{
+		return AddGenerationTask(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), InPrerequisites);
+	}
+	else
+	{
+		FScopeLock Lock(&MutableTaskLock);
 
-	TArray<UE::Tasks::FTask, TInlineAllocator<2>> Prerequisites = LastMutableTask.IsValid() 
-		? TArray<UE::Tasks::FTask, TInlineAllocator<2>>{LastMutableTask, MutableThreadUnlockEvent } 
-		: TArray<UE::Tasks::FTask, TInlineAllocator<2>>{};
+		TArray<UE::Tasks::FTask, TInlineAllocator<2>> Prerequisites = LastMutableTask.IsValid() ?
+			TArray<UE::Tasks::FTask, TInlineAllocator<2>>{ LastMutableTask, MutableThreadUnlockEvent } :
+			TArray<UE::Tasks::FTask, TInlineAllocator<2>>{};
+
+		Prerequisites.Append(InPrerequisites);
+	
+		LastMutableTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	
+		return LastMutableTask;
+	}
+}
+
+
+UE::Tasks::FTask FMutableTaskGraph::AddGenerationTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
+{
+	FScopeLock Lock(&CriticalSectionLastGenerationTask);
+	
+	TArray<UE::Tasks::FTask, TInlineAllocator<1>> Prerequisites = LastMutableTask.IsValid() 
+		? TArray<UE::Tasks::FTask, TInlineAllocator<1>>{ LastMutableTask } 
+		: TArray<UE::Tasks::FTask, TInlineAllocator<1>>{};
 
 	Prerequisites.Append(InPrerequisites);
 	
-	LastMutableTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	LastGenerationTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	return LastGenerationTask;
+}
+
+
+UE::Tasks::FTask FMutableTaskGraph::AddImageStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
+{
+	FScopeLock Lock(&CriticalSectionLastImageStreaming);
 	
-	return LastMutableTask;
+	TArray<UE::Tasks::FTask, TInlineAllocator<1>> Prerequisites = LastImageStreamingTask.IsValid() 
+		? TArray<UE::Tasks::FTask, TInlineAllocator<1>>{ LastImageStreamingTask } 
+		: TArray<UE::Tasks::FTask, TInlineAllocator<1>>{};
+
+	Prerequisites.Append(InPrerequisites);
+  
+	LastImageStreamingTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	return LastImageStreamingTask;
+}
+
+
+UE::Tasks::FTask FMutableTaskGraph::AddMeshStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
+{
+	FScopeLock Lock(&CriticalSectionLastMeshStreamingTask);
+	
+	TArray<UE::Tasks::FTask, TInlineAllocator<1>> Prerequisites = LastMeshStreamingTask.IsValid() 
+		? TArray<UE::Tasks::FTask, TInlineAllocator<1>>{ LastMeshStreamingTask } 
+		: TArray<UE::Tasks::FTask, TInlineAllocator<1>>{};
+
+	Prerequisites.Append(InPrerequisites);
+	
+	
+	LastMeshStreamingTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	return LastMeshStreamingTask;
 }
 
 
