@@ -265,7 +265,7 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 	// add task to schedule a static mesh update when the PSO compilation is done.
 	TMap<FPrimitiveSceneInfo*, FGraphEventArray> AsyncPSOCompileEventsPerPrimitiveSceneIndex;
 
-	Nanite::FMaterialsSceneExtension& MaterialsExtension = Scene.GetExtension<Nanite::FMaterialsSceneExtension>();
+	Nanite::FMaterialsSceneExtension* MaterialsExtension = Scene.GetExtensionPtr<Nanite::FMaterialsSceneExtension>();
 
 	for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
 	{
@@ -280,7 +280,10 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 			FNaniteVisibility::PrimitiveShadingBinType* ShadingBins = Visibility.GetShadingBinReferences(PrimitiveSceneInfo);
 			
 			// Clear the previous request if set (can be marked pending again if still compiling)
-			MaterialsExtension.ClearPendingRequestStaticMeshUpdate(PrimitiveSceneInfo);
+			if (MaterialsExtension)
+			{
+				MaterialsExtension->ClearPendingRequestStaticMeshUpdate(PrimitiveSceneInfo);
+			}
 
 			check((PipelinesCommand.RasterPipelines.Num() == PipelinesCommand.TriangleShadingPipelines.Num()));
 			const int32 MaterialSectionCount = PipelinesCommand.RasterPipelines.Num();
@@ -296,7 +299,7 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 					// Make sure PSOs are not compiling anymore	- if so fallback to fixed function until both primary and optional fallback are compiled				
 					FNaniteRasterPipeline FixedFunctionRasterPipeline;					
 					FGraphEventArray AsyncPSOCompileEvents;
-					if (RasterPipeline.IsPSOPrecaching(Scene.GetFeatureLevel(), FixedFunctionRasterPipeline, AsyncPSOCompileEvents))
+					if (MaterialsExtension && RasterPipeline.IsPSOPrecaching(Scene.GetFeatureLevel(), FixedFunctionRasterPipeline, AsyncPSOCompileEvents))
 					{
 						// Accumulate all the async graph events for primitive scene info so we wait for all them to be finished
 						AsyncPSOCompileEventsPerPrimitiveSceneIndex.FindOrAdd(PrimitiveSceneInfo).Append(AsyncPSOCompileEvents);
@@ -364,7 +367,9 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 		FGraphEventArray AsyncPSOCompileEvents = Iter.Value;
 		check(!AsyncPSOCompileEvents.IsEmpty());
 
-		TSharedPtr<bool> RequestValid = MaterialsExtension.AddPendingRequestStaticMeshUpdate(PrimitiveSceneInfo);
+		// Nanite Material extention should be valid when there async PSO outstanding
+		check(MaterialsExtension);
+		TSharedPtr<bool> RequestValid = MaterialsExtension->AddPendingRequestStaticMeshUpdate(PrimitiveSceneInfo);
 
 		FFunctionGraphTask::CreateAndDispatchWhenReady(
 			[&Scene, RequestValid, PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex()]()
