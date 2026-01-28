@@ -7763,7 +7763,7 @@ void UCharacterMovementComponent::ApplyImpactPhysicsForces(const FHitResult& Imp
 
 				float PushForceModificator = 1.0f;
 
-				const FVector ComponentVelocity = ImpactComponent->GetPhysicsLinearVelocity();
+				const FVector ComponentVelocity = ImpactComponent->GetPhysicsLinearVelocity(Impact.BoneName);
 				const FVector VirtualVelocity = ImpactAcceleration.IsZero() ? ImpactVelocity : ImpactAcceleration.GetSafeNormal() * GetMaxSpeed();
 
 				float Dot = 0.0f;
