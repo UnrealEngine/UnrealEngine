@@ -414,7 +414,7 @@ struct FReplaceReferenceHelper
 				const uint8* ValuePtr = Prop->ContainerPtrToValuePtr<uint8>(Container, ArrayIdx);
 				ForEachSubObject(Prop, Container, ValuePtr, [&OutObjects, Root](const UObject* Ref)
 					{
-						if (!OutObjects.Contains(Ref) && Ref->IsIn(Root))
+						if (Ref && !OutObjects.Contains(Ref) && Ref->IsIn(Root))
 						{
 							OutObjects.Add(const_cast<UObject*>(Ref)); // consumer is not const correct
 							GetOwnedSubobjectsRecursive(Ref, OutObjects, Root);
