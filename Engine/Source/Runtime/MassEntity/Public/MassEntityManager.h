@@ -407,7 +407,7 @@ public:
 	 * Adds ElementType to the entities, treating it accordingly based on which element type it represents (i.e. Fragment or Tag).
 	 * The function will assert on unhandled types.
 	 */
-	void AddElementToEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType);
+	UE_API void BatchAddElementToEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType);
 
 	/**
 	 * Adds ElementType to the entity, treating it accordingly based on which element type it represents (i.e. Fragment or Tag).
@@ -419,7 +419,7 @@ public:
 	 * Removes ElementType from the entities, treating it accordingly based on which element type it represents (i.e. Fragment or Tag).
 	 * The function will assert on unhandled types.
 	 */
-	void RemoveElementFromEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType);
+	UE_API void BatchRemoveElementFromEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType);
 
 	/*
 	 * Removes ElementType from the entity, treating it accordingly based on which element type it represents (i.e. Fragment or Tag).
@@ -428,7 +428,7 @@ public:
 	void RemoveElementFromEntity(FMassEntityHandle Entity, TNotNull<const UScriptStruct*> ElementType);
 
 	/** @return whether Entity has an element of ElementType */
-	bool DoesEntityHaveElement(FMassEntityHandle Entity, TNotNull<const UScriptStruct*> ElementType) const;
+	UE_API bool DoesEntityHaveElement(FMassEntityHandle Entity, TNotNull<const UScriptStruct*> ElementType) const;
 
 	/** 
 	 * Adds a new const shared fragment to the given entity. Note that it only works if the given entity doesn't have
@@ -1402,6 +1402,21 @@ private:
 	};
 
 	EInitializationState InitializationState = EInitializationState::Uninitialized;
+
+public:
+	//-----------------------------------------------------------------------------
+	// DEPRECATED
+	//-----------------------------------------------------------------------------
+	UE_DEPRECATED(5.8, "Use BatchAddElementToEntities instead")
+	void AddElementToEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType)
+	{
+		BatchAddElementToEntities(Entities, ElementType);
+	}
+	UE_DEPRECATED(5.8, "Use BatchRemoveElementFromEntities instead")
+	void RemoveElementFromEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType)
+	{
+		BatchRemoveElementFromEntities(Entities, ElementType);
+	}
 };
 
 //-----------------------------------------------------------------------------

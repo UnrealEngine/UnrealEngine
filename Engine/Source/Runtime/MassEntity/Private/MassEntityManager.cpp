@@ -848,10 +848,10 @@ TSharedPtr<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Inter
 
 	UE_TRACE_MASS_ENTITIES_CREATED(ReservedEntities, *ArchetypeData)
 
-		if (bCreateContext)
-		{
-			return ObserverManager.GetOrMakeCreationContext(ReservedEntities, FMassArchetypeEntityCollection(ArchetypeHandle, MoveTemp(TargetArchetypeEntityRanges)));
-		}
+	if (bCreateContext)
+	{
+		return ObserverManager.GetOrMakeCreationContext(ReservedEntities, FMassArchetypeEntityCollection(ArchetypeHandle, MoveTemp(TargetArchetypeEntityRanges)));
+	}
 
 	return nullptr;
 }
@@ -1390,7 +1390,7 @@ bool FMassEntityManager::DoesEntityHaveElement(FMassEntityHandle Entity, TNotNul
 	return CurrentArchetype->GetCompositionDescriptor().Contains(ElementType);
 }
 
-void FMassEntityManager::AddElementToEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType)
+void FMassEntityManager::BatchAddElementToEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType)
 {
 	CHECK_ELEMENT(ElementType);
 
@@ -1407,21 +1407,21 @@ void FMassEntityManager::AddElementToEntities(TConstArrayView<FMassEntityHandle>
 	}
 }
 
-void FMassEntityManager::AddElementToEntity(FMassEntityHandle Entity, TNotNull<const UScriptStruct*> ElementType)
+void FMassEntityManager::AddElementToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
 {
 	CHECK_ELEMENT(ElementType);
 
 	if (UE::Mass::IsA<FMassTag>(ElementType))
 	{
-		AddTagToEntity(Entity, ElementType);
+		AddTagToEntity(EntityHandle, ElementType);
 	}
 	else
 	{
-		AddFragmentToEntity(Entity, ElementType);
+		AddFragmentToEntity(EntityHandle, ElementType);
 	}
 }
 
-void FMassEntityManager::RemoveElementFromEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType)
+void FMassEntityManager::BatchRemoveElementFromEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType)
 {
 	CHECK_ELEMENT(ElementType);
 

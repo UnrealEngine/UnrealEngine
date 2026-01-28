@@ -271,8 +271,8 @@ namespace UE::Mass
 		}
 		else
 		{
-			EntityManager.AddElementToEntities(Objects, ObjectElement);
-			EntityManager.AddElementToEntities(Subjects, SubjectElement);
+			EntityManager.BatchAddElementToEntities(Objects, ObjectElement);
+			EntityManager.BatchAddElementToEntities(Subjects, SubjectElement);
 		}
 
 		if (RelationData.Traits.bHierarchical)

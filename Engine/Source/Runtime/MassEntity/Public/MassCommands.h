@@ -456,7 +456,7 @@ protected:
 };
 
 /**
- * Command capable of adding any element type, be it a fragment or a tag.
+ * Command adds any element type to entities, be it a fragment or a tag, including sparse element types
  * Note that this type of command can only be added via PushUniqueCommand
  */
 struct FMassCommandAddElement : public FMassBatchedEntityCommand
@@ -472,7 +472,7 @@ protected:
 	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddElement_Execute);
-		EntityManager.AddElementToEntities(TargetEntities, ElementType);
+		EntityManager.BatchAddElementToEntities(TargetEntities, ElementType);
 	}
 
 	TNotNull<const UScriptStruct*> ElementType;
@@ -485,7 +485,39 @@ struct UE::Mass::Command::TCommandTraits<FMassCommandAddElement> final
 	{
 		RequiresUniqueHandling = true
 	};
-};;
+};
+
+/**
+ * Command removes any element type from entities, be it a fragment or a tag, including sparse element types
+ * Note that this type of command can only be added via PushUniqueCommand
+ */
+struct FMassCommandRemoveElement : public FMassBatchedEntityCommand
+{
+	using Super = FMassBatchedEntityCommand;
+
+	FMassCommandRemoveElement(const TNotNull<const UScriptStruct*> InElementType)
+		: Super(EMassCommandOperationType::Remove DEBUG_NAME("RemoveElement"))
+		, ElementType(InElementType)
+	{}
+
+protected:
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddElement_Execute);
+		EntityManager.BatchRemoveElementFromEntities(TargetEntities, ElementType);
+	}
+
+	TNotNull<const UScriptStruct*> ElementType;
+};
+
+template<>
+struct UE::Mass::Command::TCommandTraits<FMassCommandRemoveElement> final
+{
+	enum
+	{
+		RequiresUniqueHandling = true
+	};
+};
 
 template<typename... TOthers>
 struct FMassCommandBuildEntity : public FMassCommandAddFragmentInstances<TOthers...>
