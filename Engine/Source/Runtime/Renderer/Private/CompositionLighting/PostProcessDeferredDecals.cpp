@@ -18,6 +18,7 @@
 #include "RenderCore.h"
 #include "VariableRateShadingImageManager.h"
 #include "PSOPrecacheValidation.h"
+#include "Rendering/CustomRenderPass.h"
 
 static TAutoConsoleVariable<float> CVarStencilSizeThreshold(
 	TEXT("r.Decal.StencilSizeThreshold"),
@@ -55,16 +56,16 @@ static TAutoConsoleVariable<bool> CVarDBufferDecalNormalReprojectionEnabled(
 	TEXT("in depth prepass is enabled as well (r.VelocityOutputPass=0). Otherwise the fallback is the normal extracted from the depth buffer."),
 	ECVF_RenderThreadSafe);
 
-bool AreDecalsEnabled(const FSceneViewFamily& ViewFamily)
+bool AreDecalsEnabled(const FViewInfo& View)
 {
-	return ViewFamily.EngineShowFlags.Decals && !ViewFamily.EngineShowFlags.VisualizeLightCulling;
+	const FSceneViewFamily& ViewFamily = *View.Family;
+	return ViewFamily.EngineShowFlags.Decals && !ViewFamily.EngineShowFlags.VisualizeLightCulling && !ViewFamily.EngineShowFlags.HitProxies &&
+		(!View.CustomRenderPass || View.CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthAndBasePass);
 }
 
 bool IsDBufferEnabled(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform)
 {
-	return IsUsingDBuffers(ShaderPlatform)
-		&& AreDecalsEnabled(ViewFamily)
-		&& !ViewFamily.EngineShowFlags.ShaderComplexity;
+	return IsUsingDBuffers(ShaderPlatform) && !ViewFamily.EngineShowFlags.ShaderComplexity;
 }
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDecalPassUniformParameters, "DecalPass", SceneTextures);
@@ -114,10 +115,10 @@ FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	// Mobile deferred renderer does not use dbuffer 
 	if (!bIsMobile)
 	{
-		PassTextures.GBufferA = (*SceneTextures.UniformBuffer)->GBufferATexture;
-		PassTextures.GBufferB = (*SceneTextures.UniformBuffer)->GBufferBTexture;
-		PassTextures.GBufferC = (*SceneTextures.UniformBuffer)->GBufferCTexture;
-		PassTextures.GBufferE = (*SceneTextures.UniformBuffer)->GBufferETexture;
+		PassTextures.GBufferA = SceneTextures.GBufferA;
+		PassTextures.GBufferB = SceneTextures.GBufferB;
+		PassTextures.GBufferC = SceneTextures.GBufferC;
+		PassTextures.GBufferE = SceneTextures.GBufferE;
 	}
 
 	PassTextures.DBufferTextures = DBufferTextures;
@@ -250,20 +251,34 @@ void GetDeferredDecalPassParameters(
 	{
 		check(Textures.DBufferTextures);
 
-		const FDBufferTextures& DBufferTextures = *Textures.DBufferTextures;
+		FDBufferTextures& DBufferTextures = *Textures.DBufferTextures;
 
-		const bool bDBufferAProduced = DBufferTextures.DBufferA ? DBufferTextures.DBufferA->HasBeenProduced() : false;
-		const bool bDBufferTexArrayAProduced = DBufferTextures.DBufferATexArray ? DBufferTextures.DBufferATexArray->HasBeenProduced() : false;
 		const bool bUseTextureArrays = View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled();
-		const ERenderTargetLoadAction LoadAction = (bUseTextureArrays ? bDBufferTexArrayAProduced : bDBufferAProduced)
+		const ERenderTargetLoadAction LoadAction = (bUseTextureArrays ? DBufferTextures.bDBufferTexArrayProduced : DBufferTextures.bDBufferProduced)
 			? ERenderTargetLoadAction::ELoad
 			: ERenderTargetLoadAction::EClear;
+
+		if (bUseTextureArrays)
+		{
+			if (DBufferTextures.DBufferATexArray)
+			{
+				DBufferTextures.bDBufferTexArrayProduced = true;
+			}
+		}
+		else
+		{
+			if (DBufferTextures.DBufferA)
+			{
+				DBufferTextures.bDBufferProduced = true;
+			}
+		}
 
 		AddColorTarget(DBufferTextures.DBufferA, LoadAction, DBufferTextures.DBufferATexArray, bUseTextureArrays);
 		AddColorTarget(DBufferTextures.DBufferB, LoadAction, DBufferTextures.DBufferBTexArray, bUseTextureArrays);
 		AddColorTarget(DBufferTextures.DBufferC, LoadAction, DBufferTextures.DBufferCTexArray, bUseTextureArrays);
 
-		if (DBufferTextures.DBufferMask)
+		const EDecalDBufferMaskTechnique DBufferMaskTechnique = GetDBufferMaskTechnique(View.Family->GetShaderPlatform());
+		if (DBufferMaskTechnique == EDecalDBufferMaskTechnique::PerPixel)
 		{
 			AddColorTarget(DBufferTextures.DBufferMask, LoadAction);
 		}

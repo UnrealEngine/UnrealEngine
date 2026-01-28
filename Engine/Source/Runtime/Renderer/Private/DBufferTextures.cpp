@@ -12,7 +12,7 @@
 bool FDBufferTextures::IsValid() const
 {
 	check((!DBufferA || (DBufferB && DBufferC)) || (!DBufferATexArray || (DBufferBTexArray && DBufferCTexArray)));
-	return HasBeenProduced(DBufferA) || HasBeenProduced(DBufferATexArray);
+	return bDBufferProduced || bDBufferTexArrayProduced;
 }
 
 EDecalDBufferMaskTechnique GetDBufferMaskTechnique(EShaderPlatform ShaderPlatform)

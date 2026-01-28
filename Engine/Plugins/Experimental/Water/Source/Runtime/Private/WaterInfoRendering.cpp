@@ -575,6 +575,7 @@ void UpdateWaterInfoRendering_CustomRenderPass(
 	PassInput.ViewRotationMatrix.RemoveScaling();
 	PassInput.ProjectionMatrix = BuildOrthoMatrix(ZoneExtent.X, ZoneExtent.Y);
 	PassInput.ViewActor = Context.ZoneToRender;
+	PassInput.EngineShowFlags.Decals = 0;
 
 	TSet<FPrimitiveComponentId> ComponentsToRenderInDepthPass;
 	if (Context.GroundPrimitiveComponents.Num() > 0)

@@ -1976,13 +1976,19 @@ void AddSubstrateDBufferBasePass(
 		return;
 	}
 
+	int32 DecalViewOffset = DecalVisibility->GetViewOffset(Views);
+	if (DecalViewOffset == INDEX_NONE)
+	{
+		return;
+	}
+
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, IsSubstrateEnabled() && Views.Num() > 0, "Substrate::DBufferBasePass");
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
 
-		const bool bEnableDecals = IsDBufferPassEnabled(View.GetShaderPlatform()) && DecalVisibility->HasStage(ViewIndex, EDecalRenderStage::BeforeBasePass);
+		const bool bEnableDecals = IsDBufferPassEnabled(View.GetShaderPlatform()) && DecalVisibility->HasStage(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeBasePass);
 		if (bEnableDecals)
 		{
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
@@ -1990,7 +1996,7 @@ void AddSubstrateDBufferBasePass(
 
 			View.BeginRenderView();
 			FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, InSceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
-			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibility->FinishRelevantDecals(ViewIndex, EDecalRenderStage::BeforeBasePass);
+			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibility->FinishRelevantDecals(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeBasePass);
 			AddDeferredDecalPass(GraphBuilder, View, SortedDecals, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
 		}
 	}

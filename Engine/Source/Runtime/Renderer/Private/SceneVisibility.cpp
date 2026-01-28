@@ -5894,10 +5894,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 	}
 #endif
 
-	if (!ViewFamily.EngineShowFlags.HitProxies)
-	{
-		TaskDatas.Decals = FDecalVisibilityTaskData::Launch(GraphBuilder, *Scene, Views);
-	}
+	TaskDatas.Decals = FDecalVisibilityTaskData::Launch(GraphBuilder, *Scene, AllViews);
 
 	// Attempt to launch dynamic shadow tasks early before finalizing visibility.
 	if (bRendererOutputFinalSceneColor)

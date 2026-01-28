@@ -492,9 +492,14 @@ FCompositionLighting::FCompositionLighting(FDecalVisibilityTaskData* InDecalVisi
 
 FCompositionLighting::~FCompositionLighting()
 {
-	if (DecalVisibility)
+	const int32 DecalViewOffset = DecalVisibility ? DecalVisibility->GetViewOffset(Views) : INDEX_NONE;
+
+	if (DecalViewOffset != INDEX_NONE)
 	{
-		DecalVisibility->Finish();
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			DecalVisibility->Finish(DecalViewOffset, ViewIndex);
+		}
 	}
 }
 
@@ -549,6 +554,8 @@ void FCompositionLighting::ProcessBeforeBasePass(FRDGBuilder& GraphBuilder, FDBu
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, CompositionBeforeBasePass, "CompositionBeforeBasePass");
 
+	const int32 DecalViewOffset = DecalVisibility ? DecalVisibility->GetViewOffset(Views) : INDEX_NONE;
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
@@ -556,7 +563,7 @@ void FCompositionLighting::ProcessBeforeBasePass(FRDGBuilder& GraphBuilder, FDBu
 
 		const bool bRunDbufferBeforeBasePass = !Substrate::IsDBufferPassEnabled(View.GetShaderPlatform());
 		const bool bEnableSSAO = ViewConfig.SSAOLocation == ESSAOLocation::BeforeBasePass;
-		const bool bEnableDecals = bRunDbufferBeforeBasePass && DecalVisibility && DecalVisibility->HasStage(ViewIndex, EDecalRenderStage::BeforeBasePass);
+		const bool bEnableDecals = bRunDbufferBeforeBasePass && DecalViewOffset != INDEX_NONE && DecalVisibility->HasStage(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeBasePass);
 
 		if (!bEnableDecals && !bEnableSSAO)
 		{
@@ -572,7 +579,7 @@ void FCompositionLighting::ProcessBeforeBasePass(FRDGBuilder& GraphBuilder, FDBu
 		if (bEnableDecals)
 		{
 			FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, SceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
-			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibility->FinishRelevantDecals(ViewIndex, EDecalRenderStage::BeforeBasePass);
+			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibility->FinishRelevantDecals(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeBasePass);
 			AddDeferredDecalPass(GraphBuilder, View, SortedDecals, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
 		}
 
@@ -601,6 +608,8 @@ void FCompositionLighting::ProcessAfterBasePass(FRDGBuilder& GraphBuilder, FInst
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, CompositionPreLighting, "LightCompositionTasks_PreLighting");
 
+	const int32 DecalViewOffset = DecalVisibility ? DecalVisibility->GetViewOffset(Views) : INDEX_NONE;
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
@@ -613,12 +622,12 @@ void FCompositionLighting::ProcessAfterBasePass(FRDGBuilder& GraphBuilder, FInst
 
 		const auto AddDeferredDecalPassLambda = [&] (const FDeferredDecalPassTextures& DecalPassTextures, EDecalRenderStage Stage)
 		{
-			AddDeferredDecalPass(GraphBuilder, View, DecalVisibility->FinishRelevantDecals(ViewIndex, Stage), DecalPassTextures, InstanceCullingManager, Stage);
+			AddDeferredDecalPass(GraphBuilder, View, DecalVisibility->FinishRelevantDecals(DecalViewOffset, ViewIndex, Stage), DecalPassTextures, InstanceCullingManager, Stage);
 		};
 
-		if (DecalVisibility)
+		if (DecalViewOffset != INDEX_NONE)
 		{
-			if (DecalVisibility->HasStage(ViewIndex, EDecalRenderStage::BeforeLighting) && Mode != EProcessAfterBasePassMode::SkipBeforeLightingDecals)
+			if (DecalVisibility->HasStage(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeLighting) && Mode != EProcessAfterBasePassMode::SkipBeforeLightingDecals)
 			{
 				// We can disable this pass if using DBuffer decals
 				// Decals are before AmbientOcclusion so the decal can output a normal that AO is affected by
@@ -626,7 +635,7 @@ void FCompositionLighting::ProcessAfterBasePass(FRDGBuilder& GraphBuilder, FInst
 				AddDeferredDecalPassLambda(DecalPassTextures, EDecalRenderStage::BeforeLighting);
 			}
 
-			if (DecalVisibility->HasStage(ViewIndex, EDecalRenderStage::Emissive) && Mode != EProcessAfterBasePassMode::OnlyBeforeLightingDecals)
+			if (DecalVisibility->HasStage(DecalViewOffset, ViewIndex, EDecalRenderStage::Emissive) && Mode != EProcessAfterBasePassMode::OnlyBeforeLightingDecals)
 			{
 				// DBuffer decals with emissive component
 				FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, SceneTextures, nullptr, EDecalRenderStage::Emissive);
@@ -655,7 +664,7 @@ void FCompositionLighting::ProcessAfterBasePass(FRDGBuilder& GraphBuilder, FInst
 					AmbientOcclusion = AddPostProcessingGTAOPostAsync(GraphBuilder, View, Parameters, GTAOHorizons, FinalTarget);
 
 					ensureMsgf(
-						!DecalVisibility || !DecalVisibility->HasStage(ViewIndex, EDecalRenderStage::AmbientOcclusion),
+						DecalViewOffset == INDEX_NONE || !DecalVisibility->HasStage(DecalViewOffset, ViewIndex, EDecalRenderStage::AmbientOcclusion),
 						TEXT("Ambient occlusion decals are not supported with Async compute SSAO."));
 				}
 				else
@@ -671,7 +680,7 @@ void FCompositionLighting::ProcessAfterBasePass(FRDGBuilder& GraphBuilder, FInst
 						AmbientOcclusion = AddPostProcessingAmbientOcclusion(GraphBuilder, View, Parameters, FinalTarget);
 					}
 
-					if (DecalVisibility)
+					if (DecalViewOffset != INDEX_NONE)
 					{
 						FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, SceneTextures, nullptr, EDecalRenderStage::AmbientOcclusion);
 						DecalPassTextures.ScreenSpaceAO = AmbientOcclusion.Texture;

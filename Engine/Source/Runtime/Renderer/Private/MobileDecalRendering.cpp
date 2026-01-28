@@ -47,7 +47,7 @@ static bool DoesPlatformSupportDecals(EShaderPlatform ShaderPlatform)
 
 void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const FDecalViewInfo& DecalViewInfo, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
 {
-	if (!DoesPlatformSupportDecals(View.GetShaderPlatform()) || !ViewFamily.EngineShowFlags.Decals || View.bIsPlanarReflection)
+	if (!DoesPlatformSupportDecals(View.GetShaderPlatform()) || !View.Family->EngineShowFlags.Decals || View.bIsPlanarReflection)
 	{
 		return;
 	}
@@ -73,7 +73,7 @@ void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& 
 
 void FMobileSceneRenderer::RenderDeferredDecalsMobile(FRHICommandList& RHICmdList, const FViewInfo& View, const FDecalViewInfo& DecalViewInfo)
 {
-	TConstArrayView<const FVisibleDecal*> RelevantDecals = DecalVisibilityTaskData->FinishRelevantDecals(DecalViewInfo.ViewIndex, DecalViewInfo.RenderStage);
+	TConstArrayView<const FVisibleDecal*> RelevantDecals = DecalVisibilityTaskData->FinishRelevantDecals(DecalViewInfo.ViewOffset, DecalViewInfo.ViewIndex, DecalViewInfo.RenderStage);
 	FRelevantDecalList SortedDecals;
 
 	for (const FVisibleDecal* VisibleDecal : RelevantDecals)
@@ -140,25 +140,27 @@ void FMobileSceneRenderer::RenderDeferredDecalsMobile(FRHICommandList& RHICmdLis
 	}
 }
 
-void FMobileSceneRenderer::RenderDBuffer(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, FDBufferTextures& DBufferTextures, FInstanceCullingManager& InstanceCullingManager)
+void FMobileSceneRenderer::RenderDBuffer(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, FDBufferTextures& DBufferTextures, FInstanceCullingManager& InstanceCullingManager)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "RenderDBuffer");
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderDBuffer);
 
-	const EShaderPlatform Platform = GetViewFamilyInfo(Views).GetShaderPlatform();
+	const EShaderPlatform Platform = GetViewFamilyInfo(InViews).GetShaderPlatform();
 
-	if (DecalVisibilityTaskData != nullptr)
-	{ 
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	int32 DecalViewOffset = GetDecalViewOffset(InViews);
+
+	if (DecalViewOffset != INDEX_NONE)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
 		{
-			FViewInfo& View = Views[ViewIndex];
+			FViewInfo& View = InViews[ViewIndex];
 
 			if (!View.ShouldRenderView())
 			{
 				continue;
 			}
 
-			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibilityTaskData->FinishRelevantDecals(ViewIndex, EDecalRenderStage::BeforeBasePass);
+			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibilityTaskData->FinishRelevantDecals(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeBasePass);
 			FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, SceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
 			AddDeferredDecalPass(GraphBuilder, View, SortedDecals, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
 		}

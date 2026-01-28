@@ -46,28 +46,29 @@ FVisibleDecal::FVisibleDecal(const FDeferredDecalProxy& InDecalProxy, float InCo
 	BlendDesc = DecalRendering::ComputeDecalBlendDesc(ShaderPlatform, MaterialResource);
 }
 
-FDecalVisibilityTaskData* FDecalVisibilityTaskData::Launch(FRDGBuilder& GraphBuilder, const FScene& Scene, TConstArrayView<FViewInfo> Views)
+FDecalVisibilityTaskData* FDecalVisibilityTaskData::Launch(FRDGBuilder& GraphBuilder, const FScene& Scene, TConstArrayView<FViewInfo*> Views)
 {
-	const FSceneViewFamily& ViewFamily = *Views[0].Family;
-	if (AreDecalsEnabled(ViewFamily) && !HasRayTracedOverlay(ViewFamily))
+	// Allocate decal visibility task data if any view needs decals
+	for (FViewInfo* View : Views)
 	{
-		const bool bDBufferEnabled = ::IsDBufferEnabled(ViewFamily, ViewFamily.GetShaderPlatform());
-		const bool bGBufferEnabled = IsUsingGBuffers(ViewFamily.GetShaderPlatform());
-
-		return GraphBuilder.AllocObject<FDecalVisibilityTaskData>(Scene, Views, bDBufferEnabled, bGBufferEnabled);
+		if (AreDecalsEnabled(*View) && !HasRayTracedOverlay(*View->Family))
+		{
+			return GraphBuilder.AllocObject<FDecalVisibilityTaskData>(Scene, Views);
+		}
 	}
 	return nullptr;
 }
 
-FDecalVisibilityTaskData::FDecalVisibilityTaskData(const FScene& Scene, TConstArrayView<FViewInfo> Views, bool bInDBufferEnabled, bool bInGBufferEnabled)
-	: bDBufferEnabled(bInDBufferEnabled)
-	, bGBufferEnabled(bInGBufferEnabled)
+FDecalVisibilityTaskData::FDecalVisibilityTaskData(const FScene& Scene, TConstArrayView<FViewInfo*> Views)
 {
 	ViewPackets.Reserve(Views.Num());
 
-	for (const FViewInfo& View : Views)
+	for (const FViewInfo* View : Views)
 	{
-		ViewPackets.Emplace(*this, Scene, View);
+		if (AreDecalsEnabled(*View) && !HasRayTracedOverlay(*View->Family))
+		{
+			ViewPackets.Emplace(*this, Scene, *View);
+		}
 	}
 }
 
@@ -97,14 +98,18 @@ FDecalVisibilityViewPacket::FDecalVisibilityViewPacket(const FDecalVisibilityTas
 		AllTasksEvent.AddPrerequisites(RelevantDecals.Task);
 	};
 
+	EShaderPlatform ShaderPlatform = View.Family->GetShaderPlatform();
+	const bool bDBufferEnabled = ::IsDBufferEnabled(*View.Family, ShaderPlatform);
+	const bool bGBufferEnabled = IsUsingGBuffers(ShaderPlatform);
+
 	// DBuffer Passes
-	if (TaskData.bDBufferEnabled)
+	if (bDBufferEnabled)
 	{
 		LaunchRelevantDecalTask(EDecalRenderStage::BeforeBasePass);
 		LaunchRelevantDecalTask(EDecalRenderStage::Emissive);
 	}
 	// GBuffer Passes
-	else if (TaskData.bGBufferEnabled)
+	else if (bGBufferEnabled)
 	{
 		LaunchRelevantDecalTask(EDecalRenderStage::BeforeLighting);
 	}

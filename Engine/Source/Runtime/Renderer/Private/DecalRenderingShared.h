@@ -89,51 +89,52 @@ private:
 	TMap<EDecalRenderStage, FRelevantDecals> RelevantDecalsMap;
 	UE::Tasks::FTaskEvent AllTasksEvent{ UE_SOURCE_LOCATION };
 	bool bFinishCalled = false;
+
+	friend class FDecalVisibilityTaskData;
 };
 
 class FDecalVisibilityTaskData
 {
 public:
-	static FDecalVisibilityTaskData* Launch(FRDGBuilder& GraphBuilder, const FScene& Scene, TConstArrayView<FViewInfo> Views);
+	static FDecalVisibilityTaskData* Launch(FRDGBuilder& GraphBuilder, const FScene& Scene, TConstArrayView<FViewInfo*> Views);
 
-	TConstArrayView<FVisibleDecal> FinishVisibleDecals(int32 ViewIndex)
+	// Custom Render Passes have their own array of FViewInfo, outside the scene renderer's Views array.  When accessing decal visibility
+	// for a specific view array, an offset must be added to account for where the relevant data is located in the visibility task data.
+	// To enforce this, the view offset is passed separately to the accessor functions below.  INDEX_NONE is returned if decals are disabled
+	// for the given array of Views, where the task data constructor won't have added them to the list.  It's up to the caller to check for
+	// INDEX_NONE and skip decal rendering (the accessors will assert if INDEX_NONE is passed in for ViewOffset).
+	int32 GetViewOffset(TConstArrayView<FViewInfo> Views) const
 	{
-		return ViewPackets[ViewIndex].FinishVisibleDecals();
-	}
-
-	TConstArrayView<const FVisibleDecal*> FinishRelevantDecals(int32 ViewIndex, EDecalRenderStage Stage)
-	{
-		return ViewPackets[ViewIndex].FinishRelevantDecals(Stage);
-	}
-
-	bool HasStage(int32 ViewIndex, EDecalRenderStage Stage) const
-	{
-		return ViewPackets[ViewIndex].HasStage(Stage);
-	}
-
-	void Finish()
-	{
-		for (FDecalVisibilityViewPacket& ViewPacket : ViewPackets)
+		for (int32 ViewIndex = 0; ViewIndex < ViewPackets.Num(); ViewIndex++)
 		{
-			ViewPacket.Finish();
+			if (&ViewPackets[ViewIndex].View == Views.GetData())
+			{
+				return ViewIndex;
+			}
 		}
+		return INDEX_NONE;
 	}
 
-	bool IsDBufferEnabled() const
+	TConstArrayView<const FVisibleDecal*> FinishRelevantDecals(int32 ViewOffset, int32 ViewIndex, EDecalRenderStage Stage)
 	{
-		return bDBufferEnabled;
+		check(ViewOffset != INDEX_NONE);
+		return ViewPackets[ViewOffset + ViewIndex].FinishRelevantDecals(Stage);
 	}
 
-	bool IsGBufferEnabled() const
+	bool HasStage(int32 ViewOffset, int32 ViewIndex, EDecalRenderStage Stage) const
 	{
-		return bGBufferEnabled;
+		check(ViewOffset != INDEX_NONE);
+		return ViewPackets[ViewOffset + ViewIndex].HasStage(Stage);
+	}
+
+	void Finish(int32 ViewOffset, int32 ViewIndex)
+	{
+		check(ViewOffset != INDEX_NONE);
+		ViewPackets[ViewOffset + ViewIndex].Finish();
 	}
 
 private:
-	FDecalVisibilityTaskData(const FScene& Scene, TConstArrayView<FViewInfo> Views, bool bInDBufferEnabled, bool bInGBufferEnabled);
-
-	const bool bDBufferEnabled;
-	const bool bGBufferEnabled;
+	FDecalVisibilityTaskData(const FScene& Scene, TConstArrayView<FViewInfo*> Views);
 
 	TArray<FDecalVisibilityViewPacket, FRDGArrayAllocator> ViewPackets;
 
@@ -143,12 +144,14 @@ private:
 
 struct FDecalViewInfo
 {
-	FDecalViewInfo(int32 InViewIndex, EDecalRenderStage InRenderStage, EDecalRenderTargetMode InRenderTargetMode) :
+	FDecalViewInfo(int32 InViewOffset, int32 InViewIndex, EDecalRenderStage InRenderStage, EDecalRenderTargetMode InRenderTargetMode) :
+		ViewOffset(InViewOffset),
 		ViewIndex(InViewIndex),
 		RenderStage(InRenderStage),
 		RenderTargetMode(InRenderTargetMode)
 	{
 	}
+	int32 ViewOffset;
 	int32 ViewIndex;
 	EDecalRenderStage RenderStage;
 	EDecalRenderTargetMode RenderTargetMode;

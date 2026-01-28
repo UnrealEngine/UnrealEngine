@@ -42,6 +42,12 @@ struct FDBufferTextures
 	FRDGTextureRef DBufferBTexArray = nullptr;
 	FRDGTextureRef DBufferCTexArray = nullptr;
 	FRDGTextureRef DBufferMask = nullptr;
+
+	// We use an external flag to test whether the render targets have been produced, rather than "HasBeenProduced()", for the purpose of deciding whether
+	// the render targets need to be cleared.  This is necessary for Custom Render Passes, where the render targets need to be cleared again when the main
+	// view renders.  Without this, decals from Custom Render Passes will still be in the buffer and incorrectly render on top of the main view.
+	bool bDBufferProduced = false;
+	bool bDBufferTexArrayProduced = false;
 };
 
 FDBufferTexturesDesc GetDBufferTexturesDesc(FIntPoint Extent, EShaderPlatform ShaderPlatform);
