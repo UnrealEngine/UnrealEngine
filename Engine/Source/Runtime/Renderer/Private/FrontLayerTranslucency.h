@@ -53,3 +53,5 @@ extern bool CanMaterialRenderInFrontLayerTranslucencyGBufferPass(
 	const FSceneViewFamily& ViewFamily,
 	const FPrimitiveSceneProxy& PrimitiveSceneProxy,
 	const FMaterial& Material);
+
+bool ShouldRenderFrontLayerTranslucency(const FViewInfo& View);

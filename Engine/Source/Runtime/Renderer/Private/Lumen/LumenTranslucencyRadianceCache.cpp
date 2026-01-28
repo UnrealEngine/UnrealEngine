@@ -189,12 +189,9 @@ void FLumenTranslucencyRadianceCacheMarkMeshProcessor::AddMeshBatch(const FMeshB
 		return;
 	}
 
-	const bool bIsTranslucencyMarkPassNeeded = ShouldRenderLumenDiffuseGI(Scene, *ViewIfDynamicMeshCommand) || IsTranslucencyLightingVolumeUsingVoxelMarking();
+	check(ShouldRenderLumenDiffuseGI(Scene, *ViewIfDynamicMeshCommand) || IsTranslucencyLightingVolumeUsingVoxelMarking());
 
-	if (MeshBatch.bUseForMaterial 
-		&& PrimitiveSceneProxy
-		//@todo - this filter should be done at a higher level
-		&& bIsTranslucencyMarkPassNeeded)
+	if (MeshBatch.bUseForMaterial && PrimitiveSceneProxy)
 	{
 		const FMaterialRenderProxy* MaterialRenderProxy = MeshBatch.MaterialRenderProxy;
 		while (MaterialRenderProxy)

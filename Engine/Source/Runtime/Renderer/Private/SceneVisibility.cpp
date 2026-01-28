@@ -36,6 +36,7 @@
 #include "GPUScene.h"
 #include "TranslucentRendering.h"
 #include "TranslucentLighting.h"
+#include "FrontLayerTranslucency.h"
 #include "Async/ParallelFor.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "HairStrands/HairStrandsData.h"
@@ -1418,7 +1419,9 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	bTranslucentSurfaceLighting = false;
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene.GetFeatureLevel());
 	const bool bHairStrandsEnabled = IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene.GetShaderPlatform());
+	const bool bIsLumenTranslucencyRadianceCacheEnabled = ShouldRenderLumenDiffuseGI(&Scene, View);
 	const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
+	const bool bIsFrontLayerTranslucencyEnabled = ShouldRenderFrontLayerTranslucency(View);
 
 	int32 NumVisibleStaticMeshElements = 0;
 	FViewInfo& WriteView = const_cast<FViewInfo&>(View);
@@ -1811,12 +1814,12 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyHoldout);
 							}
 
-							if (ViewRelevance.bTranslucentSurfaceLighting || bIsTLVUsingVoxelMarking)
+							if ((ViewRelevance.bTranslucentSurfaceLighting && bIsLumenTranslucencyRadianceCacheEnabled) || bIsTLVUsingVoxelMarking)
 							{
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::LumenTranslucencyRadianceCacheMark);
 							}
 
-							if (ViewRelevance.bTranslucentSurfaceLighting)
+							if (ViewRelevance.bTranslucentSurfaceLighting && bIsFrontLayerTranslucencyEnabled)
 							{
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::FrontLayerTranslucencyGBuffer);
 							}
@@ -2377,7 +2380,9 @@ void FComputeAndMarkRelevance::Finalize()
 static void ComputeDynamicMeshRelevance(
 	EShadingPath ShadingPath,
 	bool bAddLightmapDensityCommands,
+	bool bIsLumenTranslucencyRadianceCacheEnabled,
 	bool bIsTLVUsingVoxelMarking,
+	bool bIsFrontLayerTranslucencyEnabled,
 	const FPrimitiveViewRelevance& ViewRelevance,
 	const FMeshBatchAndRelevance& MeshBatch,
 	FViewInfo& View,
@@ -2536,13 +2541,13 @@ static void ComputeDynamicMeshRelevance(
 			View.NumVisibleDynamicMeshElements[EMeshPass::TranslucencyHoldout] += NumElements;
 		}
 
-		if (ViewRelevance.bTranslucentSurfaceLighting || bIsTLVUsingVoxelMarking)
+		if ((ViewRelevance.bTranslucentSurfaceLighting && bIsLumenTranslucencyRadianceCacheEnabled) || bIsTLVUsingVoxelMarking)
 		{
 			PassMask.Set(EMeshPass::LumenTranslucencyRadianceCacheMark);
 			View.NumVisibleDynamicMeshElements[EMeshPass::LumenTranslucencyRadianceCacheMark] += NumElements;
 		}
 
-		if (ViewRelevance.bTranslucentSurfaceLighting)
+		if (ViewRelevance.bTranslucentSurfaceLighting && bIsFrontLayerTranslucencyEnabled)
 		{
 			PassMask.Set(EMeshPass::FrontLayerTranslucencyGBuffer);
 			View.NumVisibleDynamicMeshElements[EMeshPass::FrontLayerTranslucencyGBuffer] += NumElements;
@@ -4679,9 +4684,18 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 	{
 		SCOPED_NAMED_EVENT(DynamicRelevance, FColor::Magenta);
 
+		TArray<bool, TInlineAllocator<LUMEN_MAX_VIEWS>> IsLumenTranslucencyRadianceCacheEnabledForView;
+		IsLumenTranslucencyRadianceCacheEnabledForView.Reserve(Views.Num());
+
+		TArray<bool, TInlineAllocator<LUMEN_MAX_VIEWS>> IsFrontLayerTranslucencyEnabledForView;
+		IsFrontLayerTranslucencyEnabledForView.Reserve(Views.Num());
+
 		for (FViewInfo* View : Views)
 		{
 			View->DynamicMeshElementsPassRelevance.SetNum(View->DynamicMeshElements.Num());
+
+			IsLumenTranslucencyRadianceCacheEnabledForView.Add(ShouldRenderLumenDiffuseGI(&Scene, *View));
+			IsFrontLayerTranslucencyEnabledForView.Add(ShouldRenderFrontLayerTranslucency(*View));
 		}
 
 		const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
@@ -4693,12 +4707,26 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 			FViewInfo& View = *Views[DynamicPrimitive.ViewIndex];
 			const FPrimitiveViewRelevance& ViewRelevance = View.PrimitiveViewRelevanceMap[DynamicPrimitive.PrimitiveIndex];
 
+			const bool bIsLumenTranslucencyRadianceCacheEnabled = IsLumenTranslucencyRadianceCacheEnabledForView[DynamicPrimitive.ViewIndex];
+			const bool bIsFrontLayerTranslucencyEnabled = IsFrontLayerTranslucencyEnabledForView[DynamicPrimitive.ViewIndex];
+
 			for (int32 ElementIndex = DynamicPrimitive.StartElementIndex; ElementIndex < DynamicPrimitive.EndElementIndex; ++ElementIndex)
 			{
 				const FMeshBatchAndRelevance& MeshBatch = View.DynamicMeshElements[ElementIndex];
 				FMeshPassMask& PassRelevance = View.DynamicMeshElementsPassRelevance[ElementIndex];
 
-				ComputeDynamicMeshRelevance(ShadingPath, bAddLightmapDensityCommands, bIsTLVUsingVoxelMarking, ViewRelevance, MeshBatch, View, PassRelevance, PrimitiveSceneInfo, Bounds);
+				ComputeDynamicMeshRelevance(
+					ShadingPath,
+					bAddLightmapDensityCommands,
+					bIsLumenTranslucencyRadianceCacheEnabled,
+					bIsTLVUsingVoxelMarking,
+					bIsFrontLayerTranslucencyEnabled,
+					ViewRelevance,
+					MeshBatch,
+					View,
+					PassRelevance,
+					PrimitiveSceneInfo,
+					Bounds);
 			}
 		}
 	}
