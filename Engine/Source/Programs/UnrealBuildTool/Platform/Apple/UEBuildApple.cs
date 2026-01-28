@@ -70,7 +70,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-UsePortableToolchain")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[ConfigFile(ConfigHierarchyType.Game, "/Script/AppleTargetPlatform.AppleTargetSettings", "bUsePortableToolchain")]
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings", "bUsePortableToolchain")]
 		public bool bUsePortableToolchain = false;
 	}
 
