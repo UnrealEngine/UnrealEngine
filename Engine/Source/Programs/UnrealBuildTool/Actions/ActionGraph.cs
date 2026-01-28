@@ -558,10 +558,7 @@ namespace UnrealBuildTool
 						{
 							ActionIsNonCyclical.Add(Action, true);
 							bFoundNewNonCyclicalAction = true;
-							if (CyclicActions.ContainsKey(Action))
-							{
-								CyclicActions.Remove(Action);
-							}
+							CyclicActions.Remove(Action);
 						}
 					}
 				}
