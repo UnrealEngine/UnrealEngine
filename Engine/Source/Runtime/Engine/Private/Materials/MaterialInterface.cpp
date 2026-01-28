@@ -400,7 +400,11 @@ void UMaterialInterface::GetQualityLevelUsage(TArray<bool, TInlineAllocator<EMat
 
 TArrayView<const TObjectPtr<UObject>> UMaterialInterface::GetReferencedTextures() const
 {
+#if WITH_EDITORONLY_DATA
+	return GetDefaultTextures();
+#else
 	return ReferencedDefaultTextures;
+#endif
 }
 
 TConstArrayView<TObjectPtr<UTextureCollection>> UMaterialInterface::GetReferencedTextureCollections() const
