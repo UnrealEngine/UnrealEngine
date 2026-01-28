@@ -177,6 +177,7 @@ private:
 		TSharedPtr<FCachedTypefaceData> CachedTypeface;
 	};
 
+	static TArray<FCachedCompositeFontData::FCachedFontRange> NormalizeFontRanges(const TArray<FCachedCompositeFontData::FCachedFontRange>& InFontRanges);
 	/** Constants for indexing into CachedTypefaces */
 	static const int32 CachedTypeface_DefaultIndex = 0;
 	static const int32 CachedTypeface_FallbackIndex = 1;
