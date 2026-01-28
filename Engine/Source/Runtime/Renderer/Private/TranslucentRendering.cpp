@@ -87,6 +87,15 @@ static TAutoConsoleVariable<int32> CVarTranslucencyUpperBoundQuantization(
 	TEXT("Only recommended for use with the transient allocator (on supported platforms) with a large transient texture cache (e.g RHI.TransientAllocator.TextureCacheSize=512)"),
 	ECVF_RenderThreadSafe | ECVF_Default);
 
+static int32 GTranslucencyHoldoutComposition = static_cast<int32>(ETranslucentHoldoutCompositionType::BeforeDOF);
+static FAutoConsoleVariableRef CVarTranslucencyHoldoutLocation(
+	TEXT("r.Translucency.Holdout.Location"),
+	GTranslucencyHoldoutComposition,
+	TEXT("Control the location of translucent holdout composition into scene color alpha.\n")
+	TEXT(" 0: BeforeDOF (default)\n")
+	TEXT(" 1: AfterDOF\n"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<float> CVarVolumetricCloudSoftBlendingDistanceOnTranslucent(
 	TEXT("r.VolumetricCloud.SoftBlendingDistanceOnTranslucent"), 0.5,
 	TEXT("The soft blending in distance in kilometer used to soft blend in cloud over translucent from the evaluated start depth."),
@@ -388,6 +397,32 @@ FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const
 	}
 
 	return SceneColorCopyTexture;
+}
+
+void AddTranslucentHoldoutToSceneColorAlphaPass(FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FRDGTextureRef SceneColorTexture,
+	FRDGTextureRef SceneDepthTexture, 
+	FTranslucencyPassResources& TranslucencyPassResources)
+{
+	const ETranslucencyPass::Type PassType = TranslucencyPassResources.Pass;
+	check(PassType == ETranslucencyPass::TPT_TranslucencyHoldout);
+
+	FTranslucencyComposition TranslucencyComposition;
+	TranslucencyComposition.Operation = FTranslucencyComposition::EOperation::ComposeToSceneColorAlpha;
+	TranslucencyComposition.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, FScreenPassTexture(SceneColorTexture, View.ViewRect));
+	TranslucencyComposition.SceneDepth = FScreenPassTexture(SceneDepthTexture, View.ViewRect);
+	TranslucencyComposition.OutputViewport = FScreenPassTextureViewport(SceneDepthTexture, View.ViewRect);
+
+	FScreenPassTexture UpscaledTranslucency = TranslucencyComposition.AddPass(
+		GraphBuilder, View, TranslucencyPassResources);
+
+	ensure(View.ViewRect == UpscaledTranslucency.ViewRect);
+	ensure(UpscaledTranslucency.Texture == SceneColorTexture);
+
+	//Invalidate.
+	TranslucencyPassResources = FTranslucencyPassResources();
+	TranslucencyPassResources.Pass = PassType;
 }
 
 static void AddCopySceneColorAlphaPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureRef SourceTexture, FRDGTextureRef TargetTexture, bool bSkipIfUnderwater)
@@ -934,6 +969,16 @@ FRDGTextureMSAA CreatePostDOFTranslucentTexture(
 		kTranslucencyColorTextureMultisampledName[int32(TranslucencyPass)],
 		kTranslucencyColorTextureName[int32(TranslucencyPass)],
 		bIsModulate ? GFastVRamConfig.SeparateTranslucencyModulate : GFastVRamConfig.SeparateTranslucency);
+}
+
+ETranslucentHoldoutCompositionType GetTranslucentHoldoutComposition()
+{
+	switch (GTranslucencyHoldoutComposition)
+	{
+	case 0: return ETranslucentHoldoutCompositionType::BeforeDOF;
+	case 1: return ETranslucentHoldoutCompositionType::AfterDOF;
+	default: return ETranslucentHoldoutCompositionType::BeforeDOF;
+	}
 }
 
 void SetupDownsampledTranslucencyViewParameters(
@@ -1695,7 +1740,6 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, InViews.Num() > 1, "View%d", ViewIndex);
 			
 			const FScreenPassTextureViewport SeparateTranslucencyViewport = SeparateTranslucencyDimensions.GetInstancedStereoViewport(View);
-			const bool bCompositeBackToSceneColor = true;
 			const bool bLumenGIEnabled = Renderer.GetViewPipelineState(View).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 
 			/** Separate translucency color is either composited immediately or later during post processing. If done immediately, it's because the view doesn't support
@@ -1721,10 +1765,10 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			}
 
 			// No scale is needed
-			const float ViewportScale = 1.0f;
-
+			constexpr float ViewportScale = 1.0f;
 			// Simply load as we have already initialized the texture.
-			const ERenderTargetLoadAction SeparateTranslucencyColorLoadAction = ERenderTargetLoadAction::ELoad;
+			constexpr ERenderTargetLoadAction SeparateTranslucencyColorLoadAction = ERenderTargetLoadAction::ELoad;
+			constexpr bool bResolveColorTexture = false;
 
 			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeparateTranslucency);
 
@@ -1739,7 +1783,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 				SeparateTranslucencyDepthTexture.Target,
 				CreateTranslucentBasePassUniformBuffer(GraphBuilder, Scene, View, ViewIndex, TranslucentLightingVolumeTextures, SceneColorCopyTexture, SceneTextureSetupMode, bLumenGIEnabled, OITData, TranslucencyPass),
 				TranslucencyPass,
-				!bCompositeBackToSceneColor,
+				bResolveColorTexture,
 				bRenderInParallel,
 				InstanceCullingManager);
 
@@ -1755,35 +1799,13 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 				OIT::AddOITComposePass(GraphBuilder, View, OITData, SeparateTranslucencyColorTexture.Target);
 			}
 
-			if (bCompositeBackToSceneColor)
+			::AddResolveSceneDepthPass(GraphBuilder, View, SeparateTranslucencyDepthTexture);
+
+			if (GetTranslucentHoldoutComposition() == ETranslucentHoldoutCompositionType::BeforeDOF)
 			{
-				FRDGTextureRef SeparateTranslucencyDepthResolve = nullptr;
-				FRDGTextureRef SceneDepthResolve = nullptr;
-				
-				{
-					::AddResolveSceneDepthPass(GraphBuilder, View, SeparateTranslucencyDepthTexture);
-
-					SeparateTranslucencyDepthResolve = SeparateTranslucencyDepthTexture.Resolve;
-					SceneDepthResolve = SceneTextures.Depth.Resolve;
-				}
-
 				FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
 
-				FTranslucencyComposition TranslucencyComposition;
-				TranslucencyComposition.Operation = FTranslucencyComposition::EOperation::ComposeToSceneColorAlpha;
-				TranslucencyComposition.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, FScreenPassTexture(SceneTextures.Color.Target, View.ViewRect));
-				TranslucencyComposition.SceneDepth = FScreenPassTexture(SceneTextures.Depth.Resolve, View.ViewRect);
-				TranslucencyComposition.OutputViewport = FScreenPassTextureViewport(SceneTextures.Depth.Resolve, View.ViewRect);
-
-				FScreenPassTexture UpscaledTranslucency = TranslucencyComposition.AddPass(
-					GraphBuilder, View, TranslucencyPassResources);
-
-				ensure(View.ViewRect == UpscaledTranslucency.ViewRect);
-				ensure(UpscaledTranslucency.Texture == SceneTextures.Color.Target);
-
-				//Invalidate.
-				TranslucencyPassResources = FTranslucencyPassResources();
-				TranslucencyPassResources.Pass = TranslucencyPass;
+				AddTranslucentHoldoutToSceneColorAlphaPass(GraphBuilder, View, SceneTextures.Color.Target, SceneTextures.Depth.Resolve, TranslucencyPassResources);
 			}
 
 			++NumProcessedViews;

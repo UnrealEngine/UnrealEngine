@@ -38,6 +38,15 @@ DECLARE_GPU_DRAWCALL_STAT_EXTERN(Translucency);
 /** Add Copy SceneColor Pass. */
 FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureMSAA SceneColor, bool WithAlpha = false, bool bSkipIfUnderwater = true);
 
+/** Add pass to compose holdout to scene color alpha. */
+void AddTranslucentHoldoutToSceneColorAlphaPass(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FRDGTextureRef SceneColorTexture,
+	FRDGTextureRef SceneDepthTexture,
+	FTranslucencyPassResources& TranslucencyPassResources
+);
+
 /** Converts the the translucency pass into the respective mesh pass. */
 EMeshPass::Type TranslucencyPassToMeshPass(ETranslucencyPass::Type TranslucencyPass);
 
@@ -88,3 +97,13 @@ struct FTranslucencyComposition
 		const FViewInfo& View,
 		const FTranslucencyPassResources& TranslucencyTextures) const;
 };
+
+/** Location of the translucent holdout composition into scene color alpha. */
+enum class ETranslucentHoldoutCompositionType : uint8
+{
+	BeforeDOF,
+	AfterDOF,
+};
+
+/** Get the location of the translucent holdout composition into scene color alpha. */
+ETranslucentHoldoutCompositionType GetTranslucentHoldoutComposition();

@@ -922,6 +922,15 @@ void AddPostProcessingPasses(
 			{
 				RenderHairComposition(GraphBuilder, View, SceneColor.Texture, SceneDepth.Texture, Velocity.Texture);
 			}
+
+			if (GetTranslucentHoldoutComposition() == ETranslucentHoldoutCompositionType::AfterDOF)
+			{
+				FTranslucencyPassResources HoldoutTranslucencyResources = Inputs.TranslucencyViewResourcesMap.Get(ETranslucencyPass::TPT_TranslucencyHoldout);
+				if (HoldoutTranslucencyResources.IsValid())
+				{
+					AddTranslucentHoldoutToSceneColorAlphaPass(GraphBuilder, View, SceneColor.Texture, SceneDepth.Texture, HoldoutTranslucencyResources);
+				}
+			}
 		}
 
 		// Allows for the scene color to be the slice of an array between temporal upscaler and tonemaper.
