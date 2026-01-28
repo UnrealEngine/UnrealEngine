@@ -736,6 +736,8 @@ FBlueprintCompileReinstancer::~FBlueprintCompileReinstancer()
 			CompiledBlueprintsToSave.Empty();		
 		}
 	}
+
+	UnregisterGCObject();
 }
 
 class FReinstanceFinalizer : public TSharedFromThis<FReinstanceFinalizer>
