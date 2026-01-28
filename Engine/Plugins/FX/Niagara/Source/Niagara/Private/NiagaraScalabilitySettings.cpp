@@ -64,7 +64,7 @@ const FNiagaraReadinessSettingsProfile* UNiagaraSystemReadinessSettings::Find(FG
 
 EPSOPrecachePriority FNiagaraSystemPSOPrecacheSettings::GetPriorityBoost()const
 {
-	if (PreCachePriortyBoost == ENiagaraSystemPSOPrecachingPriorityBoost::Highest) return EPSOPrecachePriority::Highest;
-	else if (PreCachePriortyBoost == ENiagaraSystemPSOPrecachingPriorityBoost::High) return EPSOPrecachePriority::High;
+	if (PreCachePriorityBoost == ENiagaraSystemPSOPrecachingPriorityBoost::Highest) return EPSOPrecachePriority::Highest;
+	else if (PreCachePriorityBoost == ENiagaraSystemPSOPrecachingPriorityBoost::High) return EPSOPrecachePriority::High;
 	else return EPSOPrecachePriority::Medium;
 }

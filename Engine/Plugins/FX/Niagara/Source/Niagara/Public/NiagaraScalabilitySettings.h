@@ -91,7 +91,7 @@ struct FNiagaraSystemPSOPrecacheSettings
 
 	/** The PSO pre caching priority boost when the FX are used and potentially delayed. */
 	UPROPERTY(EditAnywhere, Category = "PSO Precache Settings")
-	ENiagaraSystemPSOPrecachingPriorityBoost PreCachePriortyBoost = ENiagaraSystemPSOPrecachingPriorityBoost::Highest;
+	ENiagaraSystemPSOPrecachingPriorityBoost PreCachePriorityBoost = ENiagaraSystemPSOPrecachingPriorityBoost::Highest;
 
 	/** Determines when a Niagara FX should precache its PSOs. */
 	UPROPERTY(EditAnywhere, Category = "PSO Precache Settings")

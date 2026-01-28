@@ -296,20 +296,14 @@ class UNiagaraSettings : public UDeveloperSettings
 
 	UPROPERTY(config, EditAnywhere, Category = Scalability)
 	TArray<FNiagaraPlatformSetRedirect> PlatformSetRedirects;
-
-	/** Settings profiles controlling how  Niagara Systems can be delayed to deal with latent required data such as PSOs. */
-	UPROPERTY(config, EditAnywhere, Category = Scalability, meta = (AllowedClasses = "/Script/Niagara.NiagaraSystemReadinessSettings"))
-	FSoftObjectPath ReadinessSettings;
-
-	UPROPERTY(config, EditAnywhere, Category = Scalability, meta = (Categories = "Niagara.ScalabilityProfile"))
-	FGameplayTag DefaultReadinessProfile = TAG_Niagara_ScalabilityProfile_Medium;
+	
+	UPROPERTY(config, EditAnywhere, Category = Scalability)
+	FNiagaraSystemPSOPrecacheSettings DefaultPSOPrecacheSettings;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(config, EditAnywhere, Category = Niagara)
 	bool bGenerateMetaDataOnCompile = false;
 #endif // WITH_EDITORONLY_DATA
-
-	NIAGARA_API const FNiagaraReadinessSettingsProfile* FindReadinessSettingsProfile(FGameplayTag Profile) const;
 
 	// Begin UDeveloperSettings Interface
 	NIAGARA_API virtual FName GetCategoryName() const override;

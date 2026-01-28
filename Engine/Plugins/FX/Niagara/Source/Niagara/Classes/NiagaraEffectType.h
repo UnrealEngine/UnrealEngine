@@ -493,7 +493,7 @@ class UNiagaraEffectType : public UObject
 	template<typename TAction>
 	void ForEachPlatformSet(TAction Func);
 
-	const FNiagaraReadinessSettingsProfile* FindReadinessSettingsProfile(FGameplayTag Profile)const;
+	const FNiagaraReadinessSettingsProfile* FindReadinessSettingsProfile(FGameplayTag Profile = FGameplayTag()) const;
 private:
 
 	/** Controls generation of performance baseline data for this effect type. */

@@ -130,10 +130,8 @@ const FNiagaraReadinessSettingsProfile* UNiagaraEffectType::FindReadinessSetting
 	{
 		return ReadinessSettings->Find(ProfileToUse);
 	}
-	else
-	{
-		return GetDefault<UNiagaraSettings>()->FindReadinessSettingsProfile(ProfileToUse);
-	}
+	
+	return nullptr;
 }
 
 #if WITH_PER_FXTYPE_PARTICLE_PERF_STATS

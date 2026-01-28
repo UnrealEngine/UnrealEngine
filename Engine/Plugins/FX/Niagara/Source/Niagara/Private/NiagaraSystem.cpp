@@ -4158,23 +4158,18 @@ const FNiagaraSystemScalabilityOverride& UNiagaraSystem::GetCurrentOverrideSetti
 	return Dummy;
 }
 
-const FNiagaraReadinessSettings& UNiagaraSystem::GetReadinessSettings()const
+const FNiagaraReadinessSettings& UNiagaraSystem::GetReadinessSettings() const
 {
-	const FNiagaraReadinessSettingsProfile* SettingsProfile = nullptr;
 	if (UNiagaraEffectType* FXType = GetEffectType())
 	{
-		SettingsProfile = FXType->FindReadinessSettingsProfile(FGameplayTag());
+		if (const FNiagaraReadinessSettingsProfile* SettingsProfile = FXType->FindReadinessSettingsProfile())
+		{
+			return SettingsProfile->Get();
+		}
 	}
-	else
-	{
-		SettingsProfile = GetDefault<UNiagaraSettings>()->FindReadinessSettingsProfile(FGameplayTag());
-	}
-
-	if (SettingsProfile)
-	{
-		return SettingsProfile->Get();
-	}
+	
 	static FNiagaraReadinessSettings Fallback;
+	Fallback.PSOPrecacheSettings = GetDefault<UNiagaraSettings>()->DefaultPSOPrecacheSettings;
 	return Fallback;
 }
 
