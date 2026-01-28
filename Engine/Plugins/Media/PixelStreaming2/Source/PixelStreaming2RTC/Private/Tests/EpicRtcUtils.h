@@ -101,7 +101,7 @@ namespace UE::PixelStreaming2
 		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnDataTrackState, EpicRtcDataTrackInterface*, const EpicRtcTrackState);
 		FOnDataTrackState OnDataTrackStateNative;
 
-		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnDataTrackMessage, EpicRtcDataTrackInterface*);
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnDataTrackMessage, EpicRtcDataTrackInterface*, const EpicRtcDataFrame&);
 		FOnDataTrackMessage OnDataTrackMessageNative;
 
 		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnDataTrackError, EpicRtcDataTrackInterface*, const EpicRtcErrorCode);
@@ -208,9 +208,9 @@ namespace UE::PixelStreaming2
 		{
 			OnDataTrackStateNative.Broadcast(DataTrack, State);
 		}
-		virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override
+		virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame) override
 		{
-			OnDataTrackMessageNative.Broadcast(DataTrack);
+			OnDataTrackMessageNative.Broadcast(DataTrack, DataFrame);
 		}
 		virtual void OnDataTrackError(EpicRtcDataTrackInterface* DataTrack, const EpicRtcErrorCode Error) override
 		{

@@ -475,6 +475,11 @@ namespace UE::PixelStreaming2
 			._id = EpicRtcStringView{ ._ptr = reinterpret_cast<const char*>(*Utf8TargetStreamerId), ._length = static_cast<uint64_t>(Utf8TargetStreamerId.Len()) },
 			._connectionConfig = ConnectionConfig,
 			._ticket = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
+			._joinParameters = EpicRtcSignallingJoinParameters{
+				._options = nullptr,
+				._reservedAudioStreamsMaxPoolSize = 0,
+				._audioOnly = false
+			},
 			._observer = RoomObserver,
 			._audioTrackObserverFactory = AudioTrackObserverFactory,
 			._dataTrackObserverFactory = DataTrackObserverFactory,
@@ -646,7 +651,7 @@ namespace UE::PixelStreaming2
 	{
 	}
 
-	void FPixelStreaming2RTCStreamPlayer::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack)
+	void FPixelStreaming2RTCStreamPlayer::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame)
 	{
 	}
 

@@ -8,6 +8,7 @@
 #include "epic_rtc/core/audio/audio_track_observer.h"
 #include "epic_rtc/core/data_track_observer.h"
 #include "epic_rtc/core/video/video_track_observer.h"
+#include "epic_rtc/plugins/signalling/join_parameters.h"
 
 #pragma pack(push, 8)
 
@@ -36,6 +37,11 @@ struct EpicRtcRoomConfig
      */
     EpicRtcStringView _ticket;
 
+    /**
+     * Join parameters specific to this room.
+     */
+    EpicRtcSignallingJoinParameters _joinParameters;
+
     EpicRtcRoomObserverInterface* _observer;
 
     EpicRtcAudioTrackObserverFactoryInterface* _audioTrackObserverFactory;
@@ -43,6 +49,6 @@ struct EpicRtcRoomConfig
     EpicRtcVideoTrackObserverFactoryInterface* _videoTrackObserverFactory;
 };
 
-static_assert(sizeof(EpicRtcRoomConfig) == 16 + 16 + 64 + 16 + 8 + 8 + 8 + 8);  // Ensure EpicRtcRoomConfig is expected size on all platforms
+static_assert(sizeof(EpicRtcRoomConfig) == 16 + 16 + 64 + 16 + 16 + 8 + 8 + 8 + 8);  // Ensure EpicRtcRoomConfig is expected size on all platforms
 
 #pragma pack(pop)

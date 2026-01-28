@@ -19,11 +19,11 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcDataTrackObserver::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack)
+	void FEpicRtcDataTrackObserver::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame)
 	{
 		if (UserObserver)
 		{
-			UserObserver->OnDataTrackMessage(DataTrack);
+			UserObserver->OnDataTrackMessage(DataTrack, DataFrame);
 		}
 	}
 

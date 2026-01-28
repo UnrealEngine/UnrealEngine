@@ -1,14 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
+
 #include <string>
 #include <map>
 #include <vector>
 
 // epic_rtc
 #include "epic_rtc/containers/epic_rtc_array.h"
-#include "epic_rtc/containers/epic_rtc_string_view.h"
 #include "epic_rtc_helper/memory/ref_count_ptr.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
+
+// epic_rtc_helper
+#include "epic_rtc_helper/containers/string.h"
+#include "epic_rtc_helper/containers/parameter_pair.h"
 
 namespace EpicRtc
 {
@@ -23,40 +28,43 @@ namespace EpicRtc
         }
 
         // EpicRtcParameterPairArrayInterface implementation
-        const EpicRtcParameterPair* Get() const override
+        EpicRtcParameterPairInterface* const* Get() const override
         {
-            return _data_view.data();
+            return _data.data();
         }
-        EpicRtcParameterPair* Get() override
+        EpicRtcParameterPairInterface** Get() override
         {
-            return _data_view.data();
+            return _data.data();
         }
         uint64_t Size() const override
         {
-            return _data_view.size();
+            return _data.size();
         }
 
     private:
-        explicit ParametersArrayImpl(const std::map<std::string, std::string>& inData)
-            : _data(inData)
+        explicit ParametersArrayImpl(const std::map<std::string, std::string>& parameters)
         {
-            _data_view.reserve(_data.size());
-            for (auto& [key, value] : _data)
+            _data.reserve(parameters.size());
+            for (auto& [key, value] : parameters)
             {
-                EpicRtcStringView keyView{ key.c_str(), key.size() };
-                EpicRtcStringView valueView{ value.c_str(), value.size() };
-                EpicRtcParameterPair pair;
-                pair._key = keyView;
-                pair._value = valueView;
-                _data_view.push_back(pair);
+                _data.push_back(MakeRefCountPtr<ParameterPairImpl>(key, value).Free());
             }
         }
 
         ParametersArrayImpl() = delete;
-        virtual ~ParametersArrayImpl() = default;
+        virtual ~ParametersArrayImpl() override
+        {
+            for (EpicRtcParameterPairInterface*& pair : _data)
+            {
+                if (pair != nullptr)
+                {
+                    pair->Release();
+                    pair = nullptr;
+                }
+            }
+        }
 
-        std::map<std::string, std::string> _data;
-        std::vector<EpicRtcParameterPair> _data_view;
+        std::vector<EpicRtcParameterPairInterface*> _data;
 
         EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
     };

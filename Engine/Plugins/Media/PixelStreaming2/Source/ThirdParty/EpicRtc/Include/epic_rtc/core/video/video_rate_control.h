@@ -11,6 +11,8 @@
 class EpicRtcVideoBitrateAllocationInterface
 {
 public:
+    virtual ~EpicRtcVideoBitrateAllocationInterface() = default;
+
     virtual EPICRTC_API EpicRtcBool HasBitrate(uint64_t spatialIndex, uint64_t temporalIndex) const = 0;
 
     virtual EPICRTC_API uint32_t GetBitrate(uint64_t spatialIndex, uint64_t temporalIndex) const = 0;

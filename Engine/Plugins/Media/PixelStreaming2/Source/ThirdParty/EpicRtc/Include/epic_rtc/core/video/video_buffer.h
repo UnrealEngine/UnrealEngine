@@ -18,6 +18,7 @@ public:
     virtual EPICRTC_API EpicRtcPixelFormat GetFormat() = 0;
     virtual EPICRTC_API int32_t GetWidth() = 0;
     virtual EPICRTC_API int32_t GetHeight() = 0;
+    virtual EPICRTC_API EpicRtcVideoBufferInterface* ToI420() = 0;
 
     EpicRtcVideoBufferInterface(const EpicRtcVideoBufferInterface&) = delete;
     EpicRtcVideoBufferInterface& operator=(const EpicRtcVideoBufferInterface&) = delete;

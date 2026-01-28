@@ -3,7 +3,9 @@
 
 #include <cstdint>
 
+#include "epic_rtc/common/defines.h"
 #include "epic_rtc/containers/epic_rtc_string_view.h"
+#include "epic_rtc/core/ref_count.h"
 
 #pragma pack(push, 8)
 
@@ -48,12 +50,19 @@ struct EpicRtcLogMessage
 
 static_assert(sizeof(EpicRtcLogMessage) == 64);  // Ensure EpicRtcLogMessage is expected size on all platforms
 
-class EpicRtcLoggerInterface
+class EpicRtcLoggerInterface : public EpicRtcRefCountInterface
 {
 public:
-    virtual ~EpicRtcLoggerInterface() = default;
-
     virtual void Log(const EpicRtcLogMessage& message) = 0;
+
+    // Prevent copying
+    EpicRtcLoggerInterface(const EpicRtcLoggerInterface&) = delete;
+    EpicRtcLoggerInterface& operator=(const EpicRtcLoggerInterface&) = delete;
+
+protected:
+    // Only class Implementation can be constructed or destroyed
+    EPICRTC_API EpicRtcLoggerInterface() = default;
+    virtual EPICRTC_API ~EpicRtcLoggerInterface() = default;
 };
 
 #pragma pack(pop)

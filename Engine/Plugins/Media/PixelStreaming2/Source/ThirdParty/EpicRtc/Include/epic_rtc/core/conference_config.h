@@ -171,9 +171,6 @@ struct EpicRtcConfig
 
     static_assert(sizeof(Logging) == 16);  // Ensure Logging is expected size on all platforms
 
-    /* Additional parameters */
-    EpicRtcParameterPairArrayInterface* _parameters;
-
     struct Stats
     {
         /**
@@ -194,6 +191,6 @@ struct EpicRtcConfig
     static_assert(sizeof(Stats) == 24);  // Ensure Stats is expected size on all platforms
 };
 
-static_assert(sizeof(EpicRtcConfig) == 232);  // Ensure EpicRtcConfig is expected size on all platforms
+static_assert(sizeof(EpicRtcConfig) == 224);  // Ensure EpicRtcConfig is expected size on all platforms
 
 #pragma pack(pop)

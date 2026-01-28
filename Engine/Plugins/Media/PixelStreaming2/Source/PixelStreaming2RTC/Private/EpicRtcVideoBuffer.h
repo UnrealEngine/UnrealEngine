@@ -36,6 +36,11 @@ namespace UE::PixelStreaming2
 			return EpicRtcPixelFormat::Native;
 		}
 
+		virtual EpicRtcVideoBufferInterface* ToI420() override
+		{
+			return nullptr;
+		}
+
 	public:
 		// Begin EpicRtcRefCountInterface
 		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE

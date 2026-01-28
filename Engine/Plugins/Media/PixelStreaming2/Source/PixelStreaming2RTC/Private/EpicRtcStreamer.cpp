@@ -1195,6 +1195,11 @@ namespace UE::PixelStreaming2
 					._id = ToEpicRtcStringView(Utf8StreamerId),
 					._connectionConfig = ConnectionConfig,
 					._ticket = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
+					._joinParameters = EpicRtcSignallingJoinParameters{
+						._options = nullptr,
+						._reservedAudioStreamsMaxPoolSize = 0,
+						._audioOnly = false
+					},
 					._observer = RoomObserver,
 					._audioTrackObserverFactory = AudioTrackObserverFactory,
 					._dataTrackObserverFactory = DataTrackObserverFactory,
@@ -1999,18 +2004,19 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcStreamer::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack)
+	void FEpicRtcStreamer::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame)
 	{
-		FString									DataTrackId = ToString(DataTrack->GetId());
-		TRefCountPtr<EpicRtcDataFrameInterface> DataFrame;
-		if (!DataTrack->PopFrame(DataFrame.GetInitReference()))
+		const uint8_t* Data = DataFrame._data;
+		uint32_t	   DataSize = DataFrame._size;
+
+		if (DataSize == 0)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnDataTrackMessage(Failed to PopFrame [%s])"), *DataTrackId);
 			return;
 		}
-		FString									 PlayerId;
-		const uint8_t*							 Data = DataFrame->Data();
-		uint32_t								 DataSize = DataFrame->Size();
+
+		FString DataTrackId = ToString(DataTrack->GetId());
+		FString PlayerId;
+
 		uint8									 Type = Data[0];
 		TSharedPtr<IPixelStreaming2DataProtocol> ToStreamerProtocol = InputHandler->GetToStreamerProtocol();
 		if (Type == ToStreamerProtocol->Find(EPixelStreaming2ToStreamerMessage::Multiplexed)->GetID())
@@ -2019,6 +2025,11 @@ namespace UE::PixelStreaming2
 			Data++;
 			DataSize--;
 			PlayerId = ReadString(Data, DataSize);
+
+			if (DataSize == 0)
+			{
+				return;
+			}
 			Type = Data[0];
 			UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FEpicRtcStreamer::OnDataTrackMessage(Received multiplexed message of type [%d] with PlayerId [%s])"), Type, *PlayerId);
 		}

@@ -4,6 +4,7 @@
 
 #include "epic_rtc/common/defines.h"
 #include "epic_rtc/common/common.h"
+#include "epic_rtc/containers/epic_rtc_array.h"
 
 #include "epic_rtc/core/audio/audio_source.h"
 #include "epic_rtc/core/connection_config.h"
@@ -75,6 +76,12 @@ public:
      * @param enabled Enable/disable flag
      */
     virtual EPICRTC_API EpicRtcErrorCode SetStatsEnabled(const EpicRtcStringView& inParticipantId, EpicRtcBool enabled) = 0;
+
+    /**
+     * Sets the preferred codecs used for this connection. The default value is the order of codecs returned by the EpicRtcVideoEncoderInitializerInterface/EpicRtcVideoDecoderInitializerInterface,
+     * but this method can be used to update the preferred codecs if you are using the inbuilt codecs and have no control over the order of codecs returned by the initializer
+     */
+    virtual EPICRTC_API EpicRtcErrorCode SetPreferredVideoCodecs(const EpicRtcStringView& inParticipantId, EpicRtcVideoCodecInfoArrayInterface* inPreferredVideoCodecs) = 0;
 
     // Prevent copying
     EpicRtcConnectionInterface(const EpicRtcConnectionInterface&) = delete;

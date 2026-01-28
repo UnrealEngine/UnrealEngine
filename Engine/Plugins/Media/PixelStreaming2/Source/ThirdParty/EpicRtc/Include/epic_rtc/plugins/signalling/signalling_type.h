@@ -26,7 +26,7 @@ enum class EpicRtcSignallingType : uint8_t
      */
     EntropyP2P,
 
-#if REFERENCE_PLUGIN_ENABLED
+#if defined(REFERENCE_PLUGIN_ENABLED) && REFERENCE_PLUGIN_ENABLED
     /**
      * The reference signalling type. Used for tests
      */
@@ -36,7 +36,7 @@ enum class EpicRtcSignallingType : uint8_t
      * MediaServer reference signalling used for tests
      */
     ReferenceMs,
-#endif  // REFERENCE_PLUGIN_ENABLED
+#endif // defined(REFERENCE_PLUGIN_ENABLED) && REFERENCE_PLUGIN_ENABLED
 };
 
 #pragma pack(pop)

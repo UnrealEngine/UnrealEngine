@@ -65,9 +65,9 @@ namespace UE::PixelStreaming2
 
 	bool FEpicRtcDataTrack::Send(TArray<uint8>& Buffer) const
 	{
-		EpicRtcDataFrameInput DataFrame{
+		EpicRtcDataFrame DataFrame{
 			._data = Buffer.GetData(),
-			._size = (uint32_t)Buffer.Num(),
+			._size = static_cast<uint32_t>(Buffer.Num()),
 			._binary = true
 		};
 

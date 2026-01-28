@@ -162,7 +162,7 @@ public:
 
 	// Begin IPixelStreaming2DataTrackObserver
 	virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) override;
-	virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override;
+	virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame) override;
 	virtual void OnDataTrackError(EpicRtcDataTrackInterface* DataTrack, const EpicRtcErrorCode Error) override;
 	// End IPixelStreaming2DataTrackObserver
 

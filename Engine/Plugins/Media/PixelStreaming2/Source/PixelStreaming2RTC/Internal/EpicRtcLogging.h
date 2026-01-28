@@ -7,6 +7,7 @@
 #include "Logging/LogMacros.h"
 
 #include "epic_rtc/common/logging.h"
+#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 #define UE_API PIXELSTREAMING2RTC_API
 
@@ -91,6 +92,11 @@ namespace UE::PixelStreaming2
 
 	private:
 		TSharedPtr<ILogManipulator> LogManipulator;
+
+	public:
+		// Begin EpicRtcRefCountInterface
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
+		// End EpicRtcRefCountInterface
 	};
 } // namespace UE::PixelStreaming2
 

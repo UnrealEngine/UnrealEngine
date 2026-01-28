@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "EpicRtcVideoCommon.h"
+#include "EpicRtcContainers.h"
 #include "Logging.h"
 #include "UtilsVideo.h"
 
@@ -187,7 +187,7 @@ namespace UE::PixelStreaming2
 		return ProfileString;
 	}
 
-	inline FEpicRtcVideoParameterPairArray* CreateH264Format(EH264Profile Profile, EH264Level Level)
+	inline FEpicRtcParameterPairArray* CreateH264Format(EH264Profile Profile, EH264Level Level)
 	{
 		TOptional<FString> ProfileString = H264ProfileLevelToString(Profile, Level);
 		if (!ProfileString.IsSet())
@@ -196,7 +196,7 @@ namespace UE::PixelStreaming2
 			return nullptr;
 		}
 
-		return new FEpicRtcVideoParameterPairArray(
+		return new FEpicRtcParameterPairArray(
 			{
 				new FEpicRtcParameterPair(new FEpicRtcString(TEXT("profile-level-id")), new FEpicRtcString(*ProfileString)),  //
 				new FEpicRtcParameterPair(new FEpicRtcString(TEXT("packetization-mode")), new FEpicRtcString(TEXT("1"))),	  //
@@ -205,10 +205,10 @@ namespace UE::PixelStreaming2
 	}
 
 	using namespace UE::AVCodecCore::VP9;
-	inline FEpicRtcVideoParameterPairArray* CreateVP9Format(EProfile Profile)
+	inline FEpicRtcParameterPairArray* CreateVP9Format(EProfile Profile)
 	{
 		FString ProfileIdString = FString::Printf(TEXT("%d"), Profile);
-		return new FEpicRtcVideoParameterPairArray(
+		return new FEpicRtcParameterPairArray(
 			{
 				new FEpicRtcParameterPair(new FEpicRtcString(TEXT("profile-id")), new FEpicRtcString(ProfileIdString)) //
 			});

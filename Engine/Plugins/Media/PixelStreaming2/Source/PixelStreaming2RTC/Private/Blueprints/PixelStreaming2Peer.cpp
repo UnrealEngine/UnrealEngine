@@ -172,6 +172,11 @@ bool UPixelStreaming2Peer::Subscribe(const FString& StreamerId)
 		._id = EpicRtcStringView{ ._ptr = reinterpret_cast<const char*>(*SubscribedStream), ._length = static_cast<uint64_t>(SubscribedStream.Len()) },
 		._connectionConfig = ConnectionConfig,
 		._ticket = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
+		._joinParameters = EpicRtcSignallingJoinParameters{
+			._options = nullptr,
+			._reservedAudioStreamsMaxPoolSize = 0,
+			._audioOnly = false
+		},
 		._observer = RoomObserver,
 		._audioTrackObserverFactory = AudioTrackObserverFactory,
 		._dataTrackObserverFactory = DataTrackObserverFactory,
@@ -448,7 +453,7 @@ void UPixelStreaming2Peer::OnDataTrackState(EpicRtcDataTrackInterface* DataTrack
 {
 }
 
-void UPixelStreaming2Peer::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack)
+void UPixelStreaming2Peer::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame)
 {
 }
 

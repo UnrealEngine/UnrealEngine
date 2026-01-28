@@ -3,10 +3,9 @@
 #pragma once
 
 #include "epic_rtc/common/common.h"
-
 #include "epic_rtc/containers/epic_rtc_string_view.h"
-
 #include "epic_rtc/core/ref_count.h"
+#include "data_track.h"
 
 #pragma pack(push, 8)
 
@@ -16,7 +15,7 @@ class EpicRtcDataTrackObserverInterface : public EpicRtcRefCountInterface
 {
 public:
     virtual void OnDataTrackState(EpicRtcDataTrackInterface*, const EpicRtcTrackState) = 0;
-    virtual void OnDataTrackMessage(EpicRtcDataTrackInterface*) = 0;
+    virtual void OnDataTrackMessage(EpicRtcDataTrackInterface*, const EpicRtcDataFrame&) = 0;
     virtual void OnDataTrackError(EpicRtcDataTrackInterface*, const EpicRtcErrorCode) = 0;
 };
 

@@ -210,6 +210,11 @@ namespace UE::PixelStreaming2
 			._id = ToEpicRtcStringView(TargetStreamer),
 			._connectionConfig = ConnectionConfig,
 			._ticket = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
+			._joinParameters = EpicRtcSignallingJoinParameters{
+				._options = nullptr,
+				._reservedAudioStreamsMaxPoolSize = 0,
+				._audioOnly = false
+			},
 			._observer = RoomObserver,
 			._audioTrackObserverFactory = AudioTrackObserverFactory,
 			._dataTrackObserverFactory = DataTrackObserverFactory,
@@ -332,22 +337,15 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FMockPlayer::OnDataTrackMessage(EpicRtcDataTrackInterface* InDataTrack)
+	void FMockPlayer::OnDataTrackMessage(EpicRtcDataTrackInterface* InDataTrack, const EpicRtcDataFrame& InDataFrame)
 	{
-		TRefCountPtr<EpicRtcDataFrameInterface> DataFrame;
-		if (!InDataTrack->PopFrame(DataFrame.GetInitReference()))
-		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("FMockPlayer::OnDataTrackMessage Failed to PopFrame"));
-			return;
-		}
-
 		// Broadcast must be done on the GameThread because the GameThread can remove the delegates.
 		// If removing and broadcast happens simultaneously it causes a datarace failure.
 		TWeakPtr<FMockPlayer> WeakPlayer = AsShared();
-		AsyncTask(ENamedThreads::GameThread, [WeakPlayer, DataFrame]() {
+		const TArray<uint8> Data(InDataFrame._data, InDataFrame._size);
+		AsyncTask(ENamedThreads::GameThread, [WeakPlayer, Data]() {
 			if (TSharedPtr<FMockPlayer> PinnedPlayer = WeakPlayer.Pin())
 			{
-				const TArray<uint8> Data(DataFrame->Data(), DataFrame->Size());
 				PinnedPlayer->OnMessageReceived.Broadcast(Data);
 			}
 		});

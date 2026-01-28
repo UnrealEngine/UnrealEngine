@@ -8,6 +8,7 @@
 
 #include "epic_rtc/core/video/video_buffer.h"
 #include "epic_rtc/core/video/video_codec_info.h"
+#include "epic_rtc/plugins/signalling/join_options.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 FORCEINLINE bool operator==(const EpicRtcVideoResolution& Lhs, const EpicRtcVideoResolution& Rhs)
@@ -67,51 +68,6 @@ namespace UE::PixelStreaming2
 		// End EpicRtcRefCountInterface
 	};
 
-	class FEpicRtcParameterPairArray : public EpicRtcParameterPairArrayInterface
-	{
-	public:
-		FEpicRtcParameterPairArray() = default;
-		virtual ~FEpicRtcParameterPairArray() = default;
-
-		FEpicRtcParameterPairArray(const TArray<EpicRtcParameterPair>& ParameterPairs)
-			: Data(ParameterPairs)
-		{
-		}
-
-		FEpicRtcParameterPairArray(std::initializer_list<EpicRtcParameterPair> ParameterPairs)
-			: Data(ParameterPairs)
-		{
-		}
-
-		virtual const EpicRtcParameterPair* Get() const override
-		{
-			return Data.GetData();
-		}
-
-		virtual EpicRtcParameterPair* Get() override
-		{
-			return Data.GetData();
-		}
-
-		virtual uint64_t Size() const override
-		{
-			return Data.Num();
-		}
-
-		void Append(std::initializer_list<EpicRtcParameterPair> ParameterPairs)
-		{
-			Data.Append(ParameterPairs);
-		}
-
-	private:
-		TArray<EpicRtcParameterPair> Data;
-
-	public:
-		// Begin EpicRtcRefCountInterface
-		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
-		// End EpicRtcRefCountInterface
-	};
-
 	class FEpicRtcParameterPair : public EpicRtcParameterPairInterface
 	{
 	public:
@@ -141,12 +97,12 @@ namespace UE::PixelStreaming2
 		// End EpicRtcRefCountInterface
 	};
 
-	class FEpicRtcVideoParameterPairArray : public EpicRtcVideoParameterPairArrayInterface
+	class FEpicRtcParameterPairArray : public EpicRtcParameterPairArrayInterface
 	{
 	public:
-		FEpicRtcVideoParameterPairArray() = default;
+		FEpicRtcParameterPairArray() = default;
 
-		virtual ~FEpicRtcVideoParameterPairArray()
+		virtual ~FEpicRtcParameterPairArray()
 		{
 			for (auto& ParameterPair : Data)
 			{
@@ -157,7 +113,7 @@ namespace UE::PixelStreaming2
 			}
 		}
 
-		FEpicRtcVideoParameterPairArray(const TArray<TRefCountPtr<EpicRtcParameterPairInterface>>& ParameterPairs)
+		FEpicRtcParameterPairArray(const TArray<TRefCountPtr<EpicRtcParameterPairInterface>>& ParameterPairs)
 		{
 			for (auto& ParameterPair : ParameterPairs)
 			{
@@ -169,7 +125,7 @@ namespace UE::PixelStreaming2
 			}
 		}
 
-		FEpicRtcVideoParameterPairArray(const TArray<EpicRtcParameterPairInterface*>& ParameterPairs)
+		FEpicRtcParameterPairArray(const TArray<EpicRtcParameterPairInterface*>& ParameterPairs)
 		{
 			for (auto& ParameterPair : ParameterPairs)
 			{
@@ -181,7 +137,7 @@ namespace UE::PixelStreaming2
 			}
 		}
 
-		FEpicRtcVideoParameterPairArray(std::initializer_list<EpicRtcParameterPairInterface*> ParameterPairs)
+		FEpicRtcParameterPairArray(std::initializer_list<EpicRtcParameterPairInterface*> ParameterPairs)
 		{
 			for (auto& ParameterPair : ParameterPairs)
 			{
@@ -285,7 +241,7 @@ namespace UE::PixelStreaming2
 	class FEpicRtcVideoCodecInfo : public EpicRtcVideoCodecInfoInterface
 	{
 	public:
-		FEpicRtcVideoCodecInfo(EpicRtcVideoCodec Codec, EpicRtcVideoParameterPairArrayInterface* Parameters = new FEpicRtcVideoParameterPairArray(), EpicRtcVideoScalabilityModeArrayInterface* ScalabilityModes = new FEpicRtcScalabilityModeArray())
+		FEpicRtcVideoCodecInfo(EpicRtcVideoCodec Codec, EpicRtcParameterPairArrayInterface* Parameters = new FEpicRtcParameterPairArray(), EpicRtcVideoScalabilityModeArrayInterface* ScalabilityModes = new FEpicRtcScalabilityModeArray())
 			: Codec(Codec)
 			, Parameters(Parameters)
 			, ScalabilityModes(ScalabilityModes)
@@ -299,7 +255,7 @@ namespace UE::PixelStreaming2
 			return Codec;
 		}
 
-		virtual EpicRtcVideoParameterPairArrayInterface* GetParameters() override
+		virtual EpicRtcParameterPairArrayInterface* GetParameters() override
 		{
 			return Parameters;
 		}
@@ -311,7 +267,7 @@ namespace UE::PixelStreaming2
 
 	private:
 		EpicRtcVideoCodec										Codec;
-		TRefCountPtr<EpicRtcVideoParameterPairArrayInterface>	Parameters;
+		TRefCountPtr<EpicRtcParameterPairArrayInterface>		Parameters;
 		TRefCountPtr<EpicRtcVideoScalabilityModeArrayInterface> ScalabilityModes;
 
 	public:
@@ -969,6 +925,46 @@ namespace UE::PixelStreaming2
 		TRefCountPtr<FEpicRtcInt32Array>			DecodeTargetProtectedByChain;
 		TRefCountPtr<FEpicRtcVideoResolutionArray>	Resolutions;
 		TRefCountPtr<FEpicRtcGenericFrameInfoArray> Templates;
+
+	public:
+		// Begin EpicRtcRefCountInterface
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
+		// End EpicRtcRefCountInterface
+	};
+
+	class FEpicRtcSignallingJoinOptionsArray : public EpicRtcSignallingJoinOptionsArrayInterface
+	{
+	public:
+		FEpicRtcSignallingJoinOptionsArray() = default;
+		virtual ~FEpicRtcSignallingJoinOptionsArray() = default;
+
+		FEpicRtcSignallingJoinOptionsArray(const TArray<EpicRtcSignallingJoinOptions>& SignallingJoinOptions)
+			: Data(SignallingJoinOptions)
+		{
+		}
+
+		FEpicRtcSignallingJoinOptionsArray(std::initializer_list<EpicRtcSignallingJoinOptions> SignallingJoinOptions)
+			: Data(SignallingJoinOptions)
+		{
+		}
+
+		virtual const EpicRtcSignallingJoinOptions* Get() const override
+		{
+			return Data.GetData();
+		}
+
+		virtual EpicRtcSignallingJoinOptions* Get() override
+		{
+			return Data.GetData();
+		}
+
+		virtual uint64_t Size() const override
+		{
+			return Data.Num();
+		}
+
+	private:
+		TArray<EpicRtcSignallingJoinOptions> Data;
 
 	public:
 		// Begin EpicRtcRefCountInterface

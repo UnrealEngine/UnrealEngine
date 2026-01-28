@@ -5,7 +5,7 @@
 #include "EpicRtcVideoBufferI420.h"
 #include "EpicRtcVideoBufferMultiFormat.h"
 #include "EpicRtcVideoBufferRHI.h"
-#include "EpicRtcVideoCommon.h"
+#include "EpicRtcContainers.h"
 #include "Logging.h"
 #include "PixelCaptureBufferFormat.h"
 #include "PixelCaptureOutputFrameI420.h"

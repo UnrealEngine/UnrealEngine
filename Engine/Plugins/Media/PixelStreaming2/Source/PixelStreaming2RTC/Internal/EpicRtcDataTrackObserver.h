@@ -23,7 +23,7 @@ class IPixelStreaming2DataTrackObserver
 
 public:
 	virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) = 0;
-	virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) = 0;
+	virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame) = 0;
 	virtual void OnDataTrackError(EpicRtcDataTrackInterface*, const EpicRtcErrorCode) = 0;
 };
 
@@ -38,7 +38,7 @@ namespace UE::PixelStreaming2
 	private:
 		// Begin EpicRtcDataTrackObserverInterface
 		UE_API virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) override;
-		UE_API virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override;
+		UE_API virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame) override;
 		UE_API virtual void OnDataTrackError(EpicRtcDataTrackInterface*, const EpicRtcErrorCode) override;
 		// End EpicRtcDataTrackObserverInterface
 

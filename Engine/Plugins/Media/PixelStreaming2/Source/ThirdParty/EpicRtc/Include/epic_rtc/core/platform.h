@@ -3,6 +3,10 @@
 
 #include <cstdint>
 
+#if defined(ANDROID)
+    #include <jni.h>
+#endif
+
 #include "epic_rtc/common/memory.h"
 #include "epic_rtc/core/callstack_api.h"
 #include "epic_rtc/core/conference.h"
@@ -24,13 +28,29 @@ protected:
     virtual EPICRTC_API ~EpicRtcPlatformInterface() = default;
 };
 
+#if defined(ANDROID)
+class EpicRtcAndroidPlatformInterface
+{
+public:
+    virtual JavaVM* GetJavaVM() = 0;
+    virtual ~EpicRtcAndroidPlatformInterface() = default;
+};
+#endif
+
 struct EpicRtcPlatformConfig
 {
     EpicRtcMemoryInterface* _memory;
     EpicRtcCallstackInterface* _callstack;
+#if defined(ANDROID)
+    EpicRtcAndroidPlatformInterface* _android;
+#endif
 };
 
-static_assert(sizeof(EpicRtcPlatformConfig) == 16);  // Ensure EpicRtcPlatformConfig is expected size on all platforms
+#if defined(ANDROID)
+    static_assert(sizeof(EpicRtcPlatformConfig) == 24);  // Ensure EpicRtcPlatformConfig is expected size on all platforms
+#else
+    static_assert(sizeof(EpicRtcPlatformConfig) == 16);  // Ensure EpicRtcPlatformConfig is expected size on all platforms
+#endif
 
 // Global function for accessing EpicRtcPlatformInferface
 extern "C" EPICRTC_API EpicRtcErrorCode GetOrCreatePlatform(const EpicRtcPlatformConfig& inConfig, EpicRtcPlatformInterface** outPlatform);

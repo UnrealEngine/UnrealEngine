@@ -70,7 +70,8 @@ namespace UnrealBuildTool.Rules
                 "EpicRtc",
                 "AVCodecsCore",
                 "PixelStreaming2",
-                "PixelStreaming2Core"
+                "PixelStreaming2Core",
+                "TraceLog",
             });
 
             PrivateDependencyModuleNames.AddRange(new string[]

@@ -12,13 +12,13 @@
 
 #pragma pack(push, 8)
 
-struct EpicRtcDataFrameInput
+struct EpicRtcDataFrame
 {
     /**
      * Data buffer
      * User of the API has ownership of this data and should free once done
      */
-    uint8_t* _data;
+    const uint8_t* _data;
 
     /**
      * Size of the data buffer
@@ -31,35 +31,7 @@ struct EpicRtcDataFrameInput
     EpicRtcBool _binary;
 };
 
-static_assert(sizeof(EpicRtcDataFrameInput) == 16);  // Ensure EpicRtcDataFrameInput is expected size on all platforms
-
-class EpicRtcDataFrameInterface : public EpicRtcRefCountInterface
-{
-public:
-    /**
-     * Data buffer
-     */
-    virtual const uint8_t* Data() const = 0;
-
-    /**
-     * Size of the data buffer
-     */
-    virtual uint32_t Size() const = 0;
-
-    /**
-     * Indicates this is a binary data frame (not a string)
-     */
-    virtual EpicRtcBool IsBinary() const = 0;
-
-    // Prevent copying
-    EpicRtcDataFrameInterface(const EpicRtcDataFrameInterface&) = delete;
-    EpicRtcDataFrameInterface& operator=(const EpicRtcDataFrameInterface&) = delete;
-
-protected:
-    // Only class Implementation can be constructed or destroyed
-    EPICRTC_API EpicRtcDataFrameInterface() = default;
-    virtual EPICRTC_API ~EpicRtcDataFrameInterface() = default;
-};
+static_assert(sizeof(EpicRtcDataFrame) == 16);  // Ensure EpicRtcDataFrame is expected size on all platforms
 
 /**
  * Represents the data track. Exposes methods to send and receive custom data.
@@ -80,18 +52,11 @@ public:
     virtual EPICRTC_API EpicRtcStringView GetLabel() = 0;
 
     /**
-     * Pop frame for processing. The user must call release on the frame else it will leak.
-     * @param outFrame next available frame. The user must call release on the frame.
-     * @return False if no frame was available or failed to pop the frame
-     */
-    virtual EPICRTC_API EpicRtcBool PopFrame(EpicRtcDataFrameInterface** outFrame) = 0;
-
-    /**
      * Supply frame for processing.
      * @param InFrame Frame to process.
      * @return False if error pushing frame.
      */
-    virtual EPICRTC_API EpicRtcBool PushFrame(const EpicRtcDataFrameInput& inFrame) = 0;
+    virtual EPICRTC_API EpicRtcBool PushFrame(const EpicRtcDataFrame& inFrame) = 0;
 
     /**
      * Indicates the track belongs to the remote participant.

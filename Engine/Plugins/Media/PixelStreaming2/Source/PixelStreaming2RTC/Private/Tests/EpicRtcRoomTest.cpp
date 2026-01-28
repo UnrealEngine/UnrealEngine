@@ -79,6 +79,11 @@ namespace UE::PixelStreaming2
 						._id = ToEpicRtcStringView(RoomId),
 						._connectionConfig = ConnectionConfig,
 						._ticket = { ._ptr = nullptr, ._length = 0 },
+						._joinParameters = EpicRtcSignallingJoinParameters{
+							._options = nullptr,
+							._reservedAudioStreamsMaxPoolSize = 0,
+							._audioOnly = false
+						},
 						._observer = Manager->GetRoomObserver(),
 						._audioTrackObserverFactory = Manager->GetAudioTrackObserverFactory(),
 						._dataTrackObserverFactory = Manager->GetDataTrackObserverFactory(),

@@ -6,7 +6,9 @@
 
 #include "EpicRtcAllocator.h"
 #include "EpicRtcAudioCapturer.h"
+#include "EpicRtcCallstack.h"
 #include "EpicRtcLogging.h"
+#include "EpicRtcTrace.h"
 #include "EpicRtcVideoEncoderInitializer.h"
 #include "EpicRtcVideoDecoderInitializer.h"
 #include "EpicRtcWebsocketFactory.h"
@@ -320,7 +322,10 @@ namespace UE::PixelStreaming2
 		EpicRtcVideoDecoderInitializers = { new FEpicRtcVideoDecoderInitializer() };
 
 		EpicRtcPlatformConfig PlatformConfig{
-			._memory = new FEpicRtcAllocator()
+			._memory = new FEpicRtcAllocator(),
+#if ENABLE_EPICRTC_TRACING
+			._callstack = new FEpicRtcCallstack(),
+#endif
 		};
 
 		EpicRtcErrorCode Result = GetOrCreatePlatform(PlatformConfig, EpicRtcPlatform.GetInitReference());

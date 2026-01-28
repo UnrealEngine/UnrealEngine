@@ -483,12 +483,12 @@ struct EpicRtcCommon
     // Use symbols of ASCII format (for example FourValueEnum('O', 'P', 'U', 'S'))
     static constexpr uint32_t FourValueEnumBigEndian(char a, char b, char c, char d)
     {
-        return d | (c << 8) | (b << 16) | (a << 24);
+        return static_cast<uint32_t>(d | (c << 8) | (b << 16) | (a << 24));
     }
     // Use symbols of ASCII format (for example FourValueEnum('O', 'P', 'U', 'S'))
     static constexpr uint32_t FourValueEnumLittleEndian(char a, char b, char c, char d)
     {
-        return a | (b << 8) | (c << 16) | (d << 24);
+        return static_cast<uint32_t>(a | (b << 8) | (c << 16) | (d << 24));
     }
 
     // Use symbols of ASCII format (for example FourValueEnum('O', 'P', 'U', 'S'))

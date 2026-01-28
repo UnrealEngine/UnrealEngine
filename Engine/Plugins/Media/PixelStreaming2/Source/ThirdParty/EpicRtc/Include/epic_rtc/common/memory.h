@@ -3,7 +3,7 @@
 
 //
 // Interface passing custom memory allocator to EpicRtc, note that new and delete still need to be overridden to use it
-// See also callstack.h which makes use of hooks in the allocator interface to allow a caller to include epicrtc allocations 
+// See also callstack_api.h which makes use of hooks in the allocator interface to allow a caller to include epicrtc allocations 
 // in it's own tracking system (eg Unreal Insights). A default system is also provided (default_memory_impl.h) to allow 
 // tracking and leak detection for anything statically linking epicrtc (eg tests).
 //
