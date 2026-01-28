@@ -202,26 +202,25 @@
  * @note: The last parameter is variadic and is used as the 'template args' for this delegate's classes (__VA_ARGS__)
  * @note: To avoid issues with macro expansion breaking code navigation, make sure the type/class name macro params are unique across all of these macros
  */
-#define UE_PRIVATE_DECLARE_DELEGATE(DelegateName, ReturnType, ...) \
-	typedef TDelegate<ReturnType(__VA_ARGS__)> DelegateName;
+#define UE_PRIVATE_DECLARE_DELEGATE(DelegateName, FuncType) \
+	typedef TDelegate<FuncType> DelegateName;
 
 /** Declares a broadcast delegate that can bind to multiple native functions simultaneously */
-#define UE_PRIVATE_DECLARE_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ...) \
-	typedef TMulticastDelegate<ReturnType(__VA_ARGS__)> MulticastDelegateName;
+#define UE_PRIVATE_DECLARE_MULTICAST_DELEGATE(MulticastDelegateName, FuncType) \
+	typedef TMulticastDelegate<FuncType> MulticastDelegateName;
 
 /** Declares a broadcast thread-safe delegate that can bind to multiple native functions simultaneously */
-#define UE_PRIVATE_DECLARE_TS_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ...) \
-	typedef TMulticastDelegate<ReturnType(__VA_ARGS__), FDefaultTSDelegateUserPolicy> MulticastDelegateName;
+#define UE_PRIVATE_DECLARE_TS_MULTICAST_DELEGATE(MulticastDelegateName, FuncType) \
+	typedef TMulticastDelegate<FuncType, FDefaultTSDelegateUserPolicy> MulticastDelegateName;
 
 /**
  * Declares a multicast delegate that is meant to only be activated from OwningType
  *
  * @note: This behavior is not enforced and this type should be considered deprecated for new delegates, use normal multicast instead
  */
-#define UE_PRIVATE_DECLARE_EVENT(OwningType, EventName, ReturnType, ...) \
-	class EventName : public TMulticastDelegate<ReturnType(__VA_ARGS__)> \
+#define UE_PRIVATE_DECLARE_EVENT(OwningType, EventName, FuncType) \
+	class EventName : public TMulticastDelegate<FuncType> \
 	{ \
-		friend class OwningType; \
 	};
 
 /** Declares a derived event delegate that works the same as its parent type but is intended to be used by a different owning type */
@@ -229,19 +228,19 @@
 	class EventName : public BaseTypeEvent { friend class OwningType; };
 
 /** Declare user's dynamic delegate, with wrapper proxy method for executing the delegate */
-#define UE_PRIVATE_DECLARE_DYNAMIC_DELEGATE(DynamicDelegateClassName, ...) \
-	class DynamicDelegateClassName : public TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
+#define UE_PRIVATE_DECLARE_DYNAMIC_DELEGATE(DynamicDelegateClassName, FuncType) \
+	class DynamicDelegateClassName : public TDynamicDelegate<FuncType> \
 	{ \
 	public: \
-		using TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>::TBaseDynamicDelegate; \
+		using TDynamicDelegate<FuncType>::TDynamicDelegate; \
 	};
 
 /** Declare user's dynamic multi-cast delegate, with wrapper proxy method for executing the delegate */
-#define UE_PRIVATE_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ...) \
-class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
+#define UE_PRIVATE_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, FuncType) \
+	class DynamicMulticastDelegateClassName : public TDynamicMulticastDelegate<FuncType> \
 	{ \
 	public: \
-		using TBaseDynamicMulticastDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>::TBaseDynamicMulticastDelegate; \
+		using TDynamicMulticastDelegate<FuncType>::TDynamicMulticastDelegate; \
 	};
 
 // These macros were an implementation detail and should not be used by user code.  The appropriate DECLARE_* macro in DelegateCombinations.h should be used instead.
