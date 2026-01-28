@@ -95,6 +95,16 @@ static FAutoConsoleCommand GSetAudioMixerSourceFadeMin(
 	)
 );
 
+#if ENABLE_AUDIO_DEBUG
+static float RelativeRenderCostLogThresholdCVar = -1.f;
+FAutoConsoleVariableRef CVarRelativeRenderCostLogThreshold(
+	TEXT("au.RelativeRenderCostLogThresholdCVar"),
+	RelativeRenderCostLogThresholdCVar,
+	TEXT("Log (verbose) if the Relative Render Cost of a playing wave exceeds this threshold. " \
+		"Default: -1.f (disabled), Enabled for values >= 0"),
+	ECVF_Default);
+#endif // if ENABLE_AUDIO_DEBUG
+
 namespace Audio
 {
 	namespace MixerSourcePrivate
@@ -1848,6 +1858,19 @@ namespace Audio
 			{
 				FScopeLock DebugInfoLock(&DebugInfo->CS);
 				DebugInfo->RelativeRenderCost = RelativeRenderCost;
+
+				// au.RelativeRenderCostLogThresholdCVar logging
+				static constexpr float RelativeRenderCostLogTolerance = 0.1f;
+				if (RelativeRenderCostLogThresholdCVar >= 0 &&
+					RelativeRenderCost > RelativeRenderCostLogThresholdCVar &&
+					RelativeRenderCost - DebugInfo->MaxLoggedRelativeRenderCost > RelativeRenderCostLogTolerance)
+				{
+					UE_LOG(LogAudioMixer, Verbose, TEXT("New peak Relative Render Cost: %f (exceeds log threshold %f) for wave %s."),
+						RelativeRenderCost,
+						RelativeRenderCostLogThresholdCVar,
+						*WaveInstance->GetName());
+					DebugInfo->MaxLoggedRelativeRenderCost = RelativeRenderCost;
+				}
 			}
 #endif // if ENABLE_AUDIO_DEBUG
 

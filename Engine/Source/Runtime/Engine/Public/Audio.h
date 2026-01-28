@@ -883,6 +883,10 @@ public:
 		/** Relative cost to render wave. */
 		float RelativeRenderCost = 1.f;
 
+		/** Max relative render cost already logged for this sound 
+		(used to limit log spam from RelativeRenderCostLogThresholdCVar) */
+		float MaxLoggedRelativeRenderCost = 0.f;
+
 		/** Basic CS so we can pass this around safely. */
 		FCriticalSection CS;
 	};
