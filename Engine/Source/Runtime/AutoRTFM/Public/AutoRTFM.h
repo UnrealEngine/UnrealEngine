@@ -215,7 +215,8 @@ inline bool IsCascading(ETransactionStatus Status)
 // The context status shows what state the AutoRTFM context is currently in.
 enum class EContextStatus : uint8_t
 {
-	// An Idle status means we are not in transactional code.
+	// An Idle status means we are not in transactional code - i.e. the
+	// transaction stack is empty, or queried on a non-transactional thread.
 	Idle = autortfm_status_idle,
 
 	// An OnTrack status means we are in transactional code.
@@ -412,6 +413,13 @@ UE_AUTORTFM_CRITICAL_INLINE EContextStatus ContextStatus()
 UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsTransactional()
 {
 	return autortfm_is_context_status(autortfm_status_on_track);
+}
+
+// Returns true if we are currently outside of transactional code - i.e. the
+// transaction stack is empty, or called from a non-transactional thread.
+UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsIdle()
+{
+	return autortfm_is_context_status(autortfm_status_idle);
 }
 
 // Returns true if we are currently committing a transaction.

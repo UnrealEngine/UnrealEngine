@@ -40,7 +40,7 @@ struct FTransactionallySafeRecursiveMutexDefinition final
 
 	void Lock()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			UE_AUTORTFM_OPEN
 			{
@@ -77,7 +77,7 @@ struct FTransactionallySafeRecursiveMutexDefinition final
 
 	void Unlock()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-commit is hit.
@@ -102,7 +102,7 @@ struct FTransactionallySafeRecursiveMutexDefinition final
 
 	[[nodiscard]] bool TryLock()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			// TODO: implement transactional TryLock. #jira SOL-8303
 			return false;

@@ -52,7 +52,7 @@ struct FTransactionallySafeSharedMutexDefinition
 
 	void LockShared()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			// Transactionally pessimise LockShared -> Lock.
 			Lock();
@@ -66,7 +66,7 @@ struct FTransactionallySafeSharedMutexDefinition
 
 	void UnlockShared()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			// Transactionally pessimise UnlockShared -> Unlock.
 			Unlock();
@@ -80,7 +80,7 @@ struct FTransactionallySafeSharedMutexDefinition
 
 	void Lock()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			UE_AUTORTFM_OPEN
 			{
@@ -110,7 +110,7 @@ struct FTransactionallySafeSharedMutexDefinition
 
 	void Unlock()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-commit is hit.
@@ -128,7 +128,7 @@ struct FTransactionallySafeSharedMutexDefinition
 
 	[[nodiscard]] bool TryLock()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			bool Ret = false;
 

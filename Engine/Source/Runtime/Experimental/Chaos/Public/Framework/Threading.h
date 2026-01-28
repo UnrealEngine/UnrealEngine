@@ -1040,7 +1040,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 		void ReadLock()
 		{
-			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+			if (!AutoRTFM::IsIdle())
 			{
 				// Transactionally pessimise ReadLock -> WriteLock.
 				WriteLock();
@@ -1054,7 +1054,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 		void ReadUnlock()
 		{
-			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+			if (!AutoRTFM::IsIdle())
 			{
 				// Transactionally pessimise ReadUnlock -> WriteUnlock.
 				WriteUnlock();
@@ -1068,7 +1068,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 		void WriteLock()
 		{
-			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+			if (!AutoRTFM::IsIdle())
 			{
 				UE_AUTORTFM_OPEN
 					{
@@ -1105,7 +1105,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 		void WriteUnlock()
 		{
-			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+			if (!AutoRTFM::IsIdle())
 			{
 				// We explicitly copy the state here for the case that `this` was stack
 				// allocated and has already died before the on-commit is hit.

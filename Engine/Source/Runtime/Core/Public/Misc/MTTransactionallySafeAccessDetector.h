@@ -48,7 +48,7 @@ private:
 	 */
 	inline bool AcquireReadAccess() const
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			const bool bResult = AutoRTFM::Open([&]
 				{
@@ -92,7 +92,7 @@ private:
 	 */
 	inline bool ReleaseReadAccess() const
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			RegisterOnCommitRelease();
 
@@ -113,7 +113,7 @@ private:
 	 */
 	inline bool AcquireWriteAccess() const
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			const bool bResult = AutoRTFM::Open([&]
 				{
@@ -166,7 +166,7 @@ private:
 	 */
 	inline bool ReleaseWriteAccess() const
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			RegisterOnCommitRelease();
 

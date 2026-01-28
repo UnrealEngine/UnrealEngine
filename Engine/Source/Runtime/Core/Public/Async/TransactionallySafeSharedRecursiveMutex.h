@@ -52,7 +52,7 @@ struct FTransactionallySafeSharedRecursiveMutexDefinition
 
 	void LockShared(Core::Private::FSharedRecursiveMutexLink& Link)
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			// Transactionally pessimise LockShared -> Lock.
 			Lock();
@@ -66,7 +66,7 @@ struct FTransactionallySafeSharedRecursiveMutexDefinition
 
 	void UnlockShared(Core::Private::FSharedRecursiveMutexLink& Link)
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			// Transactionally pessimise UnlockShared -> Unlock.
 			Unlock();
@@ -80,7 +80,7 @@ struct FTransactionallySafeSharedRecursiveMutexDefinition
 
 	void Lock()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			UE_AUTORTFM_OPEN
 			{
@@ -117,7 +117,7 @@ struct FTransactionallySafeSharedRecursiveMutexDefinition
 
 	void Unlock()
 	{
-		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
+		if (!AutoRTFM::IsIdle())
 		{
 			// We explicitly copy the state here for the case that `this` was stack
 			// allocated and has already died before the on-commit is hit.
