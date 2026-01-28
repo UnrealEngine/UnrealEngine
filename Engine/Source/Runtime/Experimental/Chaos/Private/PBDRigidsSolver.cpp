@@ -428,8 +428,16 @@ namespace Chaos
 		bool bRemoveParticleFromMovingKinematicsOnDisable = true;
 		FAutoConsoleVariableRef CVarChaosRemoveParticleFromMovingKinematicsOnDisable(TEXT("p.Chaos.RemoveParticleFromMovingKinematicsOnDisable"), bRemoveParticleFromMovingKinematicsOnDisable, TEXT(""));
 
-		bool bSingleThreadPullData = false;
+		bool bSingleThreadPullData = true;
 		FAutoConsoleVariableRef CVarChaosSingleThreadPushData(TEXT("p.Chaos.SingleThreadPullData"), bSingleThreadPullData, TEXT("Run pull Data in Single Thread."));
+	}
+
+	namespace Private
+	{
+		bool IsUsingSingleThreadPullData()
+		{
+			return CVars::bSingleThreadPullData;
+		}
 	}
 }
 

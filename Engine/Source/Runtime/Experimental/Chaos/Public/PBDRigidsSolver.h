@@ -50,6 +50,8 @@ namespace ChaosTest
 namespace Chaos::Private
 {
 	class FTaskDispatcherSolver;
+
+	UE_INTERNAL CHAOS_API bool IsUsingSingleThreadPullData();
 }
 /**
 *

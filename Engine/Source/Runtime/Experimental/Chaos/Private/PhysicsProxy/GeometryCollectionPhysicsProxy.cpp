@@ -4045,6 +4045,15 @@ static void UpdateParticleHandleTransform(Chaos::FPBDRigidsSolver& CurrentSolver
 	Handle.SetX(NewTransform.GetTranslation());
 	Handle.SetR(NewTransform.GetRotation());
 	Handle.UpdateWorldSpaceState(NewTransform, Chaos::FVec3{0});
+
+	// Temporary fix for the bug where player looses collision with partial clusters after using remove on sleep/break 
+	// Issue was introduced at CL 45952481
+	// Current temporary fix is to re-enable Single Thread Pull Data on the solver and when doing so we can safely update the dirty particle from this proxy
+	// Proper fix will require marking the dirty particle in a thread safe way via a potentially new API and having the actual dirtying happening as apost process to pull data when we use multi threaded pull data
+	if (Chaos::Private::IsUsingSingleThreadPullData())
+	{
+		CurrentSolver.GetEvolution()->DirtyParticle(Handle);
+	}
 }
 
 static void UpdateParticleHandleTransformIfNeeded(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform)
