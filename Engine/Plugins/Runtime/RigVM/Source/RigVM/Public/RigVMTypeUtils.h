@@ -68,7 +68,13 @@ private:
 	UE_API void OnPluginMounted(IPlugin& InPlugin);
 	UE_API void OnPluginUnmounted(IPlugin& InPlugin);
 	
-	TMap<FString, FString> CachedPluginPrefixes;
+	struct FRigVMPluginReferences
+	{
+		FString PluginName;
+		uint16 Count = 0;
+	};
+	
+	TMap<FString, FRigVMPluginReferences> CachedPluginPrefixes;
 	bool bInitialized = false;
 	mutable FRWLock CacheLock;
 	
