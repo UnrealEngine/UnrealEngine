@@ -67,7 +67,7 @@ namespace UnrealGameSyncCmd.Commands
 
 			if (options.UseEditorArgsFromSettings)
 			{
-				foreach (LockableEditorArgument editorArgument in GetEditorArgumentsWithDefaults(context))
+				foreach (LockableEditorArgument editorArgument in GetEditorArgumentsWithDefaults(context).Where(e => e.Enabled))
 				{
 					launchArguments.Add(editorArgument.Name);
 				}
