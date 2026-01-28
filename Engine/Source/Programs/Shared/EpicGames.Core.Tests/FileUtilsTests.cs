@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -82,6 +83,46 @@ namespace EpicGames.Core.Tests
 			string tempDir = Path.Join(Path.GetTempPath(), "epicgames-core-tests-" + Guid.NewGuid().ToString()[..8]);
 			Directory.CreateDirectory(tempDir);
 			return new DirectoryReference(tempDir);
+		}
+
+		[TestMethod]
+		public void GetFileLockInfoWin32_ReturnsCommandLineAndParentInfo()
+		{
+			if (!OperatingSystem.IsWindows())
+			{
+				Assert.Inconclusive("This test only runs on Windows");
+				return;
+			}
+
+			string tempFile = Path.Combine(_tempDir.FullName, "locked_file.txt");
+			File.WriteAllText(tempFile, "test content");
+
+			// Create a file and lock it from this process and verify we can detect the lock
+			using FileStream lockedStream = new (tempFile, FileMode.Open, FileAccess.Read, FileShare.None);
+			List<FileLockInfoWin32> lockInfoList = FileUtils.GetFileLockInfoWin32(tempFile);
+			Assert.IsNotEmpty(lockInfoList);
+
+			// Find our process (the current test runner)
+			int currentPid = Environment.ProcessId;
+			FileLockInfoWin32? ourLock = lockInfoList.Find(l => l.ProcessId == currentPid);
+			Assert.IsNotNull(ourLock);
+
+			// Verify command line is present (should contain dotnet or testhost)
+			Assert.IsNotNull(ourLock.CommandLine);
+			Assert.IsGreaterThan(0, ourLock.CommandLine.Length);
+
+			// Verify parent process info is present
+			Assert.IsGreaterThan(0, ourLock.ParentProcessId);
+
+			// Verify ToString() includes all the info in a readable format
+			string lockString = ourLock.ToString();
+			Assert.IsTrue(lockString.Contains(ourLock.ProcessId.ToString(), StringComparison.Ordinal));
+			Assert.IsTrue(lockString.Contains("Command line:", StringComparison.Ordinal));
+			Assert.IsTrue(lockString.Contains("Parent:", StringComparison.Ordinal));
+
+			// Check multi-line formatting
+			string[] lines = lockString.Split('\n');
+			Assert.IsGreaterThanOrEqualTo(2, lines.Length);
 		}
 	}
 }
