@@ -131,6 +131,24 @@ void Attributes::AccumulateAttributes(const FStackAttributeContainer& SourceAttr
 		Operator->Accumulate(AttributeBlendData, &OutAttributes);
 	}	
 }
+	
+void Attributes::AccumulateAttributesWithOverrideWeights(const FStackAttributeContainer& SourceAttributes, FStackAttributeContainer& OutAttributes, const TMap<FAttributeId, float>& AttributeWeightOverrides, float Weight, EAdditiveAnimationType AdditiveType)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_AccumulateAttributesWithOverrideWeights);
+
+	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
+	UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
+	UniqueStructs.Append(OutAttributes.GetUniqueTypes());
+
+	const FStackAttributeContainer* Array[] = { &SourceAttributes };
+	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	{
+		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleAdditiveContainerWithOverrideWeights(Array, AttributeWeightOverrides, Weight, AdditiveType, WeakScriptStruct.Get());
+		Operator->AccumulateWithOverrideWeights(AttributeBlendData, &OutAttributes);
+	}	
+}
+
 
 void Attributes::ConvertToAdditive(const FStackAttributeContainer& BaseAttributes, FStackAttributeContainer& OutAdditiveAttributes)
 {

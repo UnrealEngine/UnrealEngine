@@ -22,6 +22,7 @@ namespace UE
 		public:
 			/** Begin IAttributeBlendOperator overrides */
 			virtual void Accumulate(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { Accumulate_Internal<AttributeType>(BlendData, OutAttributes); }
+			virtual void AccumulateWithOverrideWeights(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { AccumulateWithOverrideWeights_Internal<AttributeType>(BlendData, OutAttributes); }
 			virtual void Interpolate(const void* FromData, const void* ToData, float Alpha, void* InOutData) const final { Interpolate_Internal<AttributeType>(FromData, ToData, Alpha, InOutData); }
 			virtual void Override(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { Override_Internal<AttributeType>(BlendData, OutAttributes); }
 			virtual void Blend(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { Blend_Internal<AttributeType>(BlendData, OutAttributes); }
@@ -347,6 +348,73 @@ namespace UE
 					}
 				});
 			}
+			
+			/* Accumulate operation for blendable attribute types with optional per attribute weight overrides */
+			template <typename Type>
+			inline typename TEnableIf<TAttributeTypeTraits<Type>::IsBlendable, void>::Type AccumulateWithOverrideWeights_Internal(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const
+			{
+				BlendData.ForEachUniqueAttribute<AttributeType>([OutAttributes](typename FAttributeBlendData::template TSingleIterator<AttributeType>& It) -> void
+				{
+					while (It.Next())
+					{
+						const AttributeType& Attribute = It.GetValue();
+						const FAttributeId& Identifier = It.GetIdentifier();
+						const int32 ExistingIndex = OutAttributes->IndexOfByKey<AttributeType>(Identifier);
+						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+						AttributeType& OutAttribute = *OutAttributePtr;
+						
+						float AttributeWeight = It.GetWeightOverride(Identifier);
+						if (AttributeWeight <= -1.0)
+						{
+							AttributeWeight = It.GetWeight();
+						}
+						
+						// Accumulate with weighted add
+						if (ExistingIndex != INDEX_NONE)
+						{						
+							OutAttribute.Accumulate(Attribute, AttributeWeight, It.GetAdditiveType());
+						}
+						else
+						{
+							OutAttribute = Attribute.Multiply(AttributeWeight);							
+						}
+
+						if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::RequiresNormalization)
+						{
+							OutAttribute.Normalize();
+						}
+					}
+				});
+			}
+
+			/* Accumulate operation for non-blendable attribute types with optional per attribute weight overrides */
+			template <typename Type>
+			inline typename TEnableIf<!TAttributeTypeTraits<Type>::IsBlendable, void>::Type AccumulateWithOverrideWeights_Internal(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const
+			{
+				BlendData.ForEachUniqueAttribute<AttributeType>([OutAttributes](typename FAttributeBlendData::template TSingleIterator<AttributeType>& It) -> void
+				{
+					while (It.Next())
+					{						
+						const AttributeType& Attribute = It.GetValue();
+						const FAttributeId& Identifier = It.GetIdentifier();
+						const int32 ExistingIndex = OutAttributes->IndexOfByKey<AttributeType>(Identifier);
+						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+						AttributeType& OutAttribute = *OutAttributePtr;
+						
+						float AttributeWeight = It.GetWeightOverride(Identifier);
+						if (AttributeWeight <= -1.0)
+						{
+							AttributeWeight = It.GetWeight();
+						}
+						
+						// 'Accumulate' value if the attribute did not yet exist, or based upon being the highest weighted attribute
+						if (ExistingIndex == INDEX_NONE || AttributeWeight > 0.5f)
+						{
+							AttributeType::StaticStruct()->CopyScriptStruct(OutAttributePtr, &Attribute);
+						}
+					}
+				});
+			}
 
 			/* Make additive operation for blendable attribute types */
 			template <typename Type>
@@ -450,6 +518,33 @@ namespace UE
 					}
 				});
 			};
+			
+			virtual void AccumulateWithOverrideWeights(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final
+			{
+				BlendData.ForEachUniqueAttribute([&, OutAttributes](FAttributeBlendData::TSingleRawIterator& It) -> void
+				{
+					while (It.Next())
+					{						
+						const uint8* Attribute= It.GetValuePtr();
+						const FAttributeId& Identifier = It.GetIdentifier();
+						const int32 ExistingIndex = OutAttributes->IndexOfByKey(ScriptStructPtr.Get(), Identifier);
+						uint8* OutAttributePtr = OutAttributes->FindOrAdd(ScriptStructPtr.Get(), Identifier);
+
+						float AttributeWeight = It.GetWeightOverride(Identifier);
+						if (AttributeWeight <= -1.0)
+						{
+							AttributeWeight = It.GetWeight();
+						}
+						
+						// 'Accumulate' value if the attribute did not yet exist, or based upon being the highest weighted attribute
+						if (ExistingIndex == INDEX_NONE || AttributeWeight > 0.5f)
+						{
+							ScriptStructPtr.Get()->CopyScriptStruct(OutAttributePtr, Attribute);
+						}
+					}
+				});
+			};
+			
 			virtual void Interpolate(const void* FromData, const void* ToData, float Alpha, void* InOutData) const final
 			{
 				// Determine stepped value to copy
