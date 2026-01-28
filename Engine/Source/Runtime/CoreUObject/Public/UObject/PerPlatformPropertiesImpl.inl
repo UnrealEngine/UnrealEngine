@@ -14,19 +14,37 @@
 
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "Misc/ConfigCacheIni.h"
 #endif
 
 /** Serializer to cook out the most appropriate platform override */
 template<typename StructType, typename ValueType, EName BasePropertyName>
 FArchive& operator<<(FArchive& Ar, TPerPlatformProperty<StructType, ValueType, BasePropertyName>& Property)
 {
-	bool bCooked = false;
+	bool bStripSerializeAllProperties = true;
 #if WITH_EDITOR
-	// we don't want to lose this EditorOnly property when saving an Optional object (which normally would be stripped out when cooking)
+	bool bClientUsePreviewPPXData = false;
+	if(Ar.IsCooking())
+	{
+		bool bIsClientOnly = Ar.CookingTarget()->IsClientOnly();
+		bool bIsServerOnly = Ar.CookingTarget()->IsServerOnly();
+		bool bHasEditorOnlyData = Ar.CookingTarget()->HasEditorOnlyData();
+		if(bIsClientOnly || !(bIsClientOnly || bIsServerOnly || bHasEditorOnlyData))
+		{
+			bClientUsePreviewPPXData = Ar.CookingTarget()->GetConfigSystem()->GetBoolOrDefault(TEXT("CookedPreviewData"), TEXT("bClientUsePreviewPPXData"), false, GEngineIni);		
+		}
+	}
+	bStripSerializeAllProperties = !bClientUsePreviewPPXData && Ar.IsCooking() && !Ar.IsSavingOptionalObject();
+#elif WITH_PREVIEW_PPX_DATA
+	bStripSerializeAllProperties = false;
+#endif
+	
+	StructType* This = StaticCast<StructType*>(&Property);
+	Ar << bStripSerializeAllProperties;
+#if WITH_EDITOR
 	if (Ar.IsCooking() && !Ar.IsSavingOptionalObject())
 	{
-		bCooked = true;
-		Ar << bCooked;
 		// Save out platform override if it exists and Default otherwise
 		ValueType Value = Property.GetValueForPlatform(*Ar.CookingTarget()->IniPlatformName());
 		Ar << Value;
@@ -34,18 +52,39 @@ FArchive& operator<<(FArchive& Ar, TPerPlatformProperty<StructType, ValueType, B
 	else
 #endif
 	{
-		StructType* This = StaticCast<StructType*>(&Property);
-		Ar << bCooked;
 		Ar << This->Default;
+	}
+
+	if (!bStripSerializeAllProperties)
+	{	
 #if WITH_EDITORONLY_DATA
-		if (!bCooked)
+		if (Ar.IsCooking() && !Ar.IsSavingOptionalObject())
 		{
-			using MapType = decltype(This->PerPlatform);
-			using KeyFuncs = typename PerPlatformProperty::Private::KeyFuncs<MapType>;
-			KeyFuncs::SerializePerPlatformMap(Ar, This->PerPlatform);
+			TMap<FName, ValueType> ToBeCookedPerPlatform(This->PerPlatform);
+			for (auto It = ToBeCookedPerPlatform.CreateIterator(); It; ++It)
+			{
+				if (FDataDrivenPlatformInfoRegistry::GetPlatformInfo(It.Key()).bIsConfidential)
+				{
+					It.RemoveCurrent();
+				}
+			}
+			Ar << ToBeCookedPerPlatform;
 		}
+		else
+		{
+			Ar << This->PerPlatform;
+		}
+#elif WITH_PREVIEW_PPX_DATA
+		{
+			Ar << This->PerPlatform;
+		}
+#else
+		// If we have old assets that were serialized with a PerPlatform map, but we no longer need it.
+		TMap<FName, ValueType> TempPerPlatform;
+		Ar << TempPerPlatform;
 #endif
 	}
+
 	return Ar;
 }
 
@@ -53,32 +92,65 @@ FArchive& operator<<(FArchive& Ar, TPerPlatformProperty<StructType, ValueType, B
 template<typename StructType, typename ValueType, EName BasePropertyName>
 void operator<<(FStructuredArchive::FSlot Slot, TPerPlatformProperty<StructType, ValueType, BasePropertyName>& Property)
 {
-	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
+	FArchive& Ar = Slot.GetUnderlyingArchive();
 	FStructuredArchive::FRecord Record = Slot.EnterRecord();
-
-	bool bCooked = false;
+	bool bStripSerializeAllProperties = true;
 #if WITH_EDITOR
-	if (UnderlyingArchive.IsCooking())
+	bool bClientUsePreviewPPXData = false;
+	if (Ar.IsCooking())
 	{
-		bCooked = true;
-		Record << SA_VALUE(TEXT("bCooked"), bCooked);
+		bool bIsClientOnly = Ar.CookingTarget()->IsClientOnly();
+		bool bIsServerOnly = Ar.CookingTarget()->IsServerOnly();
+		bool bHasEditorOnlyData = Ar.CookingTarget()->HasEditorOnlyData();
+		if (bIsClientOnly || !(bIsClientOnly || bIsServerOnly || bHasEditorOnlyData))
+		{
+			bClientUsePreviewPPXData = Ar.CookingTarget()->GetConfigSystem()->GetBoolOrDefault(TEXT("CookedPreviewData"), TEXT("bClientUsePreviewPPXData"), false, GEngineIni);
+		}
+	}
+	bStripSerializeAllProperties = !bClientUsePreviewPPXData && Ar.IsCooking() && !Ar.IsSavingOptionalObject();
+#elif WITH_PREVIEW_PPX_DATA
+	bStripSerializeAllProperties = false;
+#endif
+	StructType* This = StaticCast<StructType*>(&Property);
+	Record << SA_VALUE(TEXT("bCooked"), bStripSerializeAllProperties);
+#if WITH_EDITOR
+	if (Ar.IsCooking() && !Ar.IsSavingOptionalObject())
+	{
 		// Save out platform override if it exists and Default otherwise
-		ValueType Value = Property.GetValueForPlatform(*UnderlyingArchive.CookingTarget()->IniPlatformName());
+		ValueType Value = Property.GetValueForPlatform(*Ar.CookingTarget()->IniPlatformName());
 		Record << SA_VALUE(TEXT("Value"), Value);
 	}
 	else
 #endif
 	{
-		StructType* This = StaticCast<StructType*>(&Property);
-		Record << SA_VALUE(TEXT("bCooked"), bCooked);
 		Record << SA_VALUE(TEXT("Value"), This->Default);
+	}
+
+	if (!bStripSerializeAllProperties)
+	{
 #if WITH_EDITORONLY_DATA
-		if (!bCooked)
+		if (Ar.IsCooking() && !Ar.IsSavingOptionalObject())
 		{
-			using MapType = decltype(This->PerPlatform);
-			using KeyFuncs = typename PerPlatformProperty::Private::KeyFuncs<MapType>;
-			KeyFuncs::SerializePerPlatformMap(UnderlyingArchive, Record, This->PerPlatform);
+			TMap<FName, ValueType> ToBeCookedPerPlatform(This->PerPlatform);
+			for (auto It = ToBeCookedPerPlatform.CreateIterator(); It; ++It)
+			{
+				if (FDataDrivenPlatformInfoRegistry::GetPlatformInfo(It.Key()).bIsConfidential)
+				{
+					It.RemoveCurrent();
+				}
+			}
+			Record << SA_VALUE(TEXT("PerPlatform"), ToBeCookedPerPlatform);
 		}
+		else
+		{
+			Record << SA_VALUE(TEXT("PerPlatform"), This->PerPlatform);
+		}
+#elif WITH_PREVIEW_PPX_DATA
+		Record << SA_VALUE(TEXT("PerPlatform"), This->PerPlatform);
+#else
+		// If we have old assets that were serialized with a PerPlatform map, but we no longer need it.
+		TMap<FName, ValueType> TempPerPlatform;
+		Record << SA_VALUE(TEXT("PerPlatform"), TempPerPlatform);
 #endif
 	}
 }

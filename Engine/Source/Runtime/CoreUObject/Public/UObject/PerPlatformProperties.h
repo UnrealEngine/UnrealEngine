@@ -16,8 +16,14 @@ PerPlatformProperties.h: Property types that can be overridden on a per-platform
 #include "Misc/FrameRate.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
-
+#include "Misc/Parse.h"
+#include "Misc/CommandLine.h"
 #include "PerPlatformProperties.generated.h"
+
+// This is an unsupported feature.
+#ifndef WITH_PREVIEW_PPX_DATA
+#define WITH_PREVIEW_PPX_DATA 0
+#endif
 
 namespace PerPlatformProperty::Private
 {
@@ -48,64 +54,18 @@ namespace PerPlatformProperty::Private
 		}
 	};
 
-	template<>
-	struct FNameFuncs<FMemoryImageName>
-	{
-		static FMemoryImageName NameToKey(FName Name) { return FMemoryImageName(Name); }
-
-		template<typename ValueType>
-		static void SerializePerPlatformMap(FArchive& Ar, TMemoryImageMap<FMemoryImageName, ValueType>& Map)
-		{
-			if( Ar.IsLoading())
-			{
-				TMemoryImageMap<FName, ValueType> TempMap;
-				Ar << TempMap;
-				Map.Reset();
-				for( TPair<FName, ValueType>& Pair : TempMap)
-				{
-					Map.Add(FMemoryImageName(Pair.Key), Pair.Value);
-				}
-			}
-			else
-			{
-				TMemoryImageMap<FName, ValueType> TempMap;
-				for (TPair<FMemoryImageName, ValueType>& Pair : Map)
-				{
-					TempMap.Add(FName(Pair.Key), Pair.Value);
-				}
-				Ar << TempMap;
-			}
-		}
-
-		template<typename ValueType>
-		static void SerializePerPlatformMap(FArchive& UnderlyingArchive, FStructuredArchive::FRecord& Record, TMemoryImageMap<FMemoryImageName, ValueType>& Map)
-		{
-			if (UnderlyingArchive.IsLoading())
-			{
-				TMemoryImageMap<FName, ValueType> TempMap;
-
-				Record << SA_VALUE(TEXT("PerPlatform"), TempMap);
-				Map.Reset();
-				for (TPair<FName, ValueType>& Pair : TempMap)
-				{
-					Map.Add(FMemoryImageName(Pair.Key), Pair.Value);
-				}
-			}
-			else
-			{
-				TMemoryImageMap<FName, ValueType> TempMap;
-				for (TPair<FMemoryImageName, ValueType>& Pair : Map)
-				{
-					TempMap.Add(FName(Pair.Key), Pair.Value);
-				}
-				Record << SA_VALUE(TEXT("PerPlatform"), TempMap);
-			}
-		}
-	};
-
 	template<typename MapType>
 	using KeyFuncs = FNameFuncs<typename TGetKeyType<MapType>::Type>;
 }
+
+#if WITH_PREVIEW_PPX_DATA
+struct PPXPreviewOverrides
+{
+	static FName PerPlatformOverride;
+	static FName PerPlatformGroupOverride;
+	static void SetPPXPreviewOverrides(FName& InPerPlatformOverride, FName& InPerPlatformGroupOverride);
+};
+#endif
 
 /** TPerPlatformProperty - template parent class for per-platform properties 
  *  Implements Serialize function to replace value at cook time, and 
@@ -117,24 +77,31 @@ struct TPerPlatformProperty
 	typedef _ValueType ValueType;
 	typedef _StructType StructType;
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_PREVIEW_PPX_DATA
 	/** Get the value for the given platform (using standard "ini" name, so Windows, not Win64 or WindowsClient), which can be used to lookup the group */
 	_ValueType GetValueForPlatform(FName PlatformName) const
 	{
 		const _StructType* This = StaticCast<const _StructType*>(this);
-
 		using MapType = decltype(This->PerPlatform);
 		using KeyFuncs = typename PerPlatformProperty::Private::KeyFuncs<MapType>;
 
-		const _ValueType* Ptr = This->PerPlatform.Find(KeyFuncs::NameToKey(PlatformName));
-
+		const _ValueType* Ptr = PlatformName != NAME_None ? This->PerPlatform.Find(PlatformName) : nullptr;
 		if (Ptr == nullptr)
 		{
+#if WITH_EDITOR
 			const FDataDrivenPlatformInfo& Info = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformName);
 			if (Info.PlatformGroupName != NAME_None)
 			{
-				Ptr = This->PerPlatform.Find(KeyFuncs::NameToKey(Info.PlatformGroupName));
+				Ptr = This->PerPlatform.Find(Info.PlatformGroupName);
 			}
+#else 
+			#if WITH_PREVIEW_PPX_DATA
+			if(PPXPreviewOverrides::PerPlatformGroupOverride != NAME_None)
+			{
+				Ptr = This->PerPlatform.Find(PPXPreviewOverrides::PerPlatformGroupOverride);
+			}
+			#endif
+#endif
 		}
 
 		return Ptr ? *Ptr : This->Default;
@@ -160,8 +127,17 @@ struct TPerPlatformProperty
 		else		
 #endif
 		{
-			const _StructType* This = StaticCast<const _StructType*>(this);
-			return This->Default;
+#if WITH_PREVIEW_PPX_DATA
+			if (PPXPreviewOverrides::PerPlatformOverride != NAME_None || PPXPreviewOverrides::PerPlatformGroupOverride != NAME_None)
+			{
+				return GetValueForPlatform(PPXPreviewOverrides::PerPlatformOverride);
+			}
+			else
+#endif
+			{
+				const _StructType* This = StaticCast<const _StructType*>(this);
+				return This->Default;
+			}
 		}
 	}
 
@@ -194,13 +170,10 @@ struct TPerPlatformProperty
 	}
 };
 
-
 template<typename _StructType, typename _ValueType, EName _BasePropertyName>
 FArchive& operator<<(FArchive& Ar, TPerPlatformProperty<_StructType, _ValueType, _BasePropertyName>& P);
 template<typename _StructType, typename _ValueType, EName _BasePropertyName>
 void operator<<(FStructuredArchive::FSlot Slot, TPerPlatformProperty<_StructType, _ValueType, _BasePropertyName>& P);
-
-struct FFreezablePerPlatformInt;
 
 /** FPerPlatformInt - int32 property with per-platform overrides */
 USTRUCT(BlueprintType)
@@ -214,7 +187,7 @@ struct FPerPlatformInt
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = PerPlatform)
 	int32 Default;
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA || WITH_PREVIEW_PPX_DATA
 	UPROPERTY(EditAnywhere, Category = PerPlatform, meta = (AllowedInOptional))
 	TMap<FName, int32> PerPlatform;
 #endif
@@ -231,52 +204,7 @@ struct FPerPlatformInt
 
 	COREUOBJECT_API FString ToString() const;
 
-	FPerPlatformInt(const FFreezablePerPlatformInt& Other);
 };
-
-USTRUCT()
-struct FFreezablePerPlatformInt
-#if CPP
-	: public TPerPlatformProperty<FFreezablePerPlatformInt, int32, NAME_IntProperty>
-#endif
-{
-	DECLARE_TYPE_LAYOUT(FFreezablePerPlatformInt, NonVirtual);
-
-	GENERATED_USTRUCT_BODY()
-
-public:
-	using KeyType = FMemoryImageName;
-	using FPerPlatformMap = TMemoryImageMap<FMemoryImageName, int32>;
-
-	LAYOUT_FIELD(int32, Default);
-	LAYOUT_FIELD_EDITORONLY(FPerPlatformMap, PerPlatform);
-
-	FFreezablePerPlatformInt() : Default(0) {}
-	FFreezablePerPlatformInt(int32 InDefaultValue) : Default(InDefaultValue) {}
-	FFreezablePerPlatformInt(const FPerPlatformInt& Other)
-		: Default(Other.Default)
-	{
-#if WITH_EDITORONLY_DATA
-		for (const TPair<FName, int32>& Pair : Other.PerPlatform)
-		{
-			PerPlatform.Add(FMemoryImageName(Pair.Key), Pair.Value);
-		}
-#endif
-	}
-
-	COREUOBJECT_API FString ToString() const;
-};
-
-inline FPerPlatformInt::FPerPlatformInt(const FFreezablePerPlatformInt& Other)
-	: Default(Other.Default)
-{
-#if WITH_EDITORONLY_DATA
-	for (const TPair<FMemoryImageName, int32>& Pair : Other.PerPlatform)
-	{
-		PerPlatform.Add(FName(Pair.Key), Pair.Value);
-	}
-#endif
-}
 
 extern template COREUOBJECT_API FArchive& operator<<(FArchive&, TPerPlatformProperty<FPerPlatformInt, int32, NAME_IntProperty>&);
 extern template COREUOBJECT_API void operator<<(FStructuredArchive::FSlot Slot, TPerPlatformProperty<FPerPlatformInt, int32, NAME_IntProperty>&);
@@ -293,8 +221,6 @@ struct TStructOpsTypeTraits<FPerPlatformInt>
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 
-struct FFreezablePerPlatformFloat;
-
 /** FPerPlatformFloat - float property with per-platform overrides */
 USTRUCT(BlueprintType, meta = (CanFlattenStruct))
 struct FPerPlatformFloat
@@ -307,7 +233,7 @@ struct FPerPlatformFloat
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = PerPlatform)
 	float Default;
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA || WITH_PREVIEW_PPX_DATA
 	UPROPERTY(EditAnywhere, Category = PerPlatform, meta = (AllowedInOptional))
 	TMap<FName, float> PerPlatform;
 #endif
@@ -322,46 +248,8 @@ struct FPerPlatformFloat
 	{
 	}
 
-	FPerPlatformFloat(const FFreezablePerPlatformFloat& Other);
 };
 extern template COREUOBJECT_API FArchive& operator<<(FArchive&, TPerPlatformProperty<FPerPlatformFloat, float, NAME_FloatProperty>&);
-
-struct FFreezablePerPlatformFloat
-#if CPP
-	: public TPerPlatformProperty<FFreezablePerPlatformFloat, float, NAME_FloatProperty>
-#endif
-{
-	DECLARE_TYPE_LAYOUT(FFreezablePerPlatformFloat, NonVirtual);
-public:
-	using FPerPlatformMap = TMemoryImageMap<FMemoryImageName, float>;
-	
-	LAYOUT_FIELD(float, Default);
-	LAYOUT_FIELD_EDITORONLY(FPerPlatformMap, PerPlatform);
-
-	FFreezablePerPlatformFloat() : Default(0.0f) {}
-	FFreezablePerPlatformFloat(float InDefaultValue) : Default(InDefaultValue) {}
-	FFreezablePerPlatformFloat(const FPerPlatformFloat& Other)
-		: Default(Other.Default)
-	{
-#if WITH_EDITORONLY_DATA
-		for (const TPair<FName, float>& Pair : Other.PerPlatform)
-		{
-			PerPlatform.Add(FMemoryImageName(Pair.Key), Pair.Value);
-		}
-#endif
-}
-};
-
-inline FPerPlatformFloat::FPerPlatformFloat(const FFreezablePerPlatformFloat& Other)
-	: Default(Other.Default)
-{
-#if WITH_EDITORONLY_DATA
-	for (const TPair<FMemoryImageName, float>& Pair : Other.PerPlatform)
-	{
-		PerPlatform.Add(FName(Pair.Key), Pair.Value);
-	}
-#endif
-}
 
 template<>
 struct TStructOpsTypeTraits<FPerPlatformFloat>
@@ -387,7 +275,7 @@ struct FPerPlatformBool
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = PerPlatform)
 	bool Default;
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA || WITH_PREVIEW_PPX_DATA
 	UPROPERTY(EditAnywhere, Category = PerPlatform, meta = (AllowedInOptional))
 	TMap<FName, bool> PerPlatform;
 #endif
@@ -428,7 +316,7 @@ struct FPerPlatformFrameRate
 	UPROPERTY(EditAnywhere, Category = PerPlatform)
 	FFrameRate Default;
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA || WITH_PREVIEW_PPX_DATA
 	UPROPERTY(EditAnywhere, Category = PerPlatform, meta = (AllowedInOptional))
 	TMap<FName, FFrameRate> PerPlatform;
 #endif
