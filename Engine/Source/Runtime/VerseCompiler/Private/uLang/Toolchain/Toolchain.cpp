@@ -83,71 +83,68 @@ namespace Private_ToolchainImpl
                     const bool bAQExclude = (MacroName == "auto_qualify_todo");
                     if (bBPOnly || bVMOnly || bULExclude || bULOnly || bAQExclude)
                     {
-                        // Validate the macro has a single clause containing 1+ children.
                         if (MacroNode.GetChildCount() != 2)
                         {
                             BuildContext._Diagnostics->AppendGlitch(
                                 SGlitchResult(EDiagnostic::ErrSemantic_Internal,
                                     CUTF8String("'%s' macro must have exactly 1 clause.", *MacroName)),
                                 SGlitchLocus(&MacroNode));
+                            continue;
                         }
-                        else if (MacroNode.GetClause(0)->GetChildCount() == 0)
-                        {
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                    CUTF8String("'%s' macro clause must contain at least one expression.", *MacroName)),
-                                SGlitchLocus(MacroNode.GetClause(0)));
-                        }
-                        else if (MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_none)
+                        if (MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_none)
                         {
                             BuildContext._Diagnostics->AppendGlitch(
                                 SGlitchResult(EDiagnostic::ErrSemantic_Internal,
                                     CUTF8String("'%s' macro clause must not be preceded by a keyword.", *MacroName)),
                                 SGlitchLocus(MacroNode.GetClause(0)));
+                            continue;
                         }
-                        else
-                        {
-                            TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
 
-                            auto ShouldInclude = [&] {
-                                if (bBPOnly && BuildContext._Params._TargetVM != SBuildParams::EWhichVM::BPVM)
-                                {
-                                    return false;
-                                }
-                                if (bVMOnly && BuildContext._Params._TargetVM != SBuildParams::EWhichVM::VerseVM)
-                                {
-                                    return false;
-                                }
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
 
-                                if (bULExclude && BuildContext._Params._bUObjectLeniency)
-                                {
-                                    return false;
-                                }
-                                if (bULOnly && !BuildContext._Params._bUObjectLeniency)
-                                {
-                                    return false;
-                                }
-
-                                if (bAQExclude && BuildContext._Params._bQualifyIdentifiers)
-                                {
-                                    return false;
-                                }
-
-                                return true;
-                            };
-
-                            if (ShouldInclude())
+                        auto ShouldInclude = [&] {
+                            if (MacroNode.GetClause(0)->GetChildCount() == 0)
                             {
-                                // Hoist remaining children of this macro up to the top level
-                                NodeArray ClauseChildren = MacroNode.GetClause(0)->TakeChildren();
-                                // Need to keep any new lines before/after macro to make it possible to parse pretty printed code. 
-                                ClauseChildren[0]->SetNumNewLinesBefore(ClauseChildren[0]->NumNewLinesBefore() + MacroNode.NumNewLinesBefore());
-                                ClauseChildren[ClauseChildren.Num() - 1]->SetNumNewLinesAfter(ClauseChildren[ClauseChildren.Num() - 1]->NumNewLinesAfter() + MacroNode.NumNewLinesAfter());
-                                Vst->AccessChildren().Reserve(Vst->GetChildCount() + ClauseChildren.Num());
-                                for (const TSRef<Node>& Child : ClauseChildren)
-                                {
-                                    Vst->AppendChildAt(Child, ++TopLevelChildIndex);
-                                }
+                                return false;
+                            }
+
+                            if (bBPOnly && BuildContext._Params._TargetVM != SBuildParams::EWhichVM::BPVM)
+                            {
+                                return false;
+                            }
+                            if (bVMOnly && BuildContext._Params._TargetVM != SBuildParams::EWhichVM::VerseVM)
+                            {
+                                return false;
+                            }
+
+                            if (bULExclude && BuildContext._Params._bUObjectLeniency)
+                            {
+                                return false;
+                            }
+                            if (bULOnly && !BuildContext._Params._bUObjectLeniency)
+                            {
+                                return false;
+                            }
+
+                            if (bAQExclude && BuildContext._Params._bQualifyIdentifiers)
+                            {
+                                return false;
+                            }
+
+                            return true;
+                        };
+
+                        if (ShouldInclude())
+                        {
+                            // Hoist remaining children of this macro up to the top level
+                            NodeArray ClauseChildren = MacroNode.GetClause(0)->TakeChildren();
+                            // Need to keep any new lines before/after macro to make it possible to parse pretty printed code.
+                            ClauseChildren[0]->SetNumNewLinesBefore(ClauseChildren[0]->NumNewLinesBefore() + MacroNode.NumNewLinesBefore());
+                            ClauseChildren[ClauseChildren.Num() - 1]->SetNumNewLinesAfter(ClauseChildren[ClauseChildren.Num() - 1]->NumNewLinesAfter() + MacroNode.NumNewLinesAfter());
+                            Vst->AccessChildren().Reserve(Vst->GetChildCount() + ClauseChildren.Num());
+                            for (const TSRef<Node>& Child : ClauseChildren)
+                            {
+                                Vst->AppendChildAt(Child, ++TopLevelChildIndex);
                             }
                         }
                     }
@@ -503,7 +500,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                             {
                                 ULANG_LOGF(Error,
                                     "Unexpected node type in VST package generated: %s, expected a "
-                                    "module/(nippet instead.",
+                                    "module/snippet instead.",
                                     Descendant->GetElementName());
                             }
                         }
