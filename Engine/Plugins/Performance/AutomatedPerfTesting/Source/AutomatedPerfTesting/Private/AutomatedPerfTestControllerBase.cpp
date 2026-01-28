@@ -149,7 +149,7 @@ bool UAutomatedPerfTestControllerBase::RequestsLockedDynRes() const
 
 bool UAutomatedPerfTestControllerBase::TryStartInsightsTrace()
 {
-	const FString TraceFileName = GetInsightsFilename() + ".utrace";
+	const FString TraceFileName = GetTestID() + ".utrace";
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Attempting to start insights trace to file %s with channels %s"), *TraceFileName, *GetTraceChannels());
 	return FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *TraceFileName, *GetTraceChannels());
 }
@@ -532,11 +532,6 @@ void UAutomatedPerfTestControllerBase::MarkProfilingEnd()
 			TRACE_END_REGION_WITH_ID(InsightsRegionID);
 		}
 	}
-}
-
-FString UAutomatedPerfTestControllerBase::GetInsightsFilename()
-{
-	return GetTestID();
 }
 
 void UAutomatedPerfTestControllerBase::OnInit()

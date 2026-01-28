@@ -128,8 +128,6 @@ public:
 	UE_API virtual void TriggerExitAfterDelay();
 	UE_API virtual void Exit();
 
-	UE_API virtual FString GetInsightsFilename();
-
 	UE_API AGameModeBase* GetGameMode() const;
 
 	UE_API void TakeScreenshot(FString ScreenshotName);
