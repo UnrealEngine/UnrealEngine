@@ -533,7 +533,9 @@ protected:
 	void LoadBrushConfig(EDataflowEditorToolEditOperation BrushMode);
 
 	virtual bool SharesBrushPropertiesChanges() const override { return false; }
+	virtual void InitializeIndicator() override;
 	// end UMeshSculptToolBase API
+
 
 	void EnableValuePicker(bool bEnable);
 	bool IsValuePickerEnabled() const;

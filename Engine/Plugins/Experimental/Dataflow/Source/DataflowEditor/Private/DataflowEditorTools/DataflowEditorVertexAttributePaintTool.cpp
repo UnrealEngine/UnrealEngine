@@ -809,12 +809,22 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 
 }
 
+void UDataflowEditorVertexAttributePaintTool::InitializeIndicator()
+{
+	UMeshSculptToolBase::InitializeIndicator();
+	if (BrushIndicatorMesh)
+	{
+		BrushIndicatorMesh->SetOverrideWireframeRenderMaterial(BrushIndicatorMaterial);
+	}
+}
+
 void UDataflowEditorVertexAttributePaintTool::InitializeMirrorIndicator()
 {
 	// register and spawn brush indicator gizmo
 	GetToolManager()->GetPairedGizmoManager()->RegisterGizmoType(UE::DataflowEditorVertexAttributePaintTool::Private::MirrorBrushGizmoType, NewObject<UBrushStampIndicatorBuilder>());
 	MirrorBrushIndicator = GetToolManager()->GetPairedGizmoManager()->CreateGizmo<UBrushStampIndicator>(UE::DataflowEditorVertexAttributePaintTool::Private::MirrorBrushGizmoType, FString(), this);
 	MirrorBrushIndicatorMesh = MakeBrushIndicatorMesh(this, TargetWorld);
+	MirrorBrushIndicatorMesh->SetOverrideWireframeRenderMaterial(BrushIndicatorMaterial);
 	MirrorBrushIndicator->AttachedComponent = MirrorBrushIndicatorMesh->GetRootComponent();
 	MirrorBrushIndicator->LineThickness = 1.0;
 	MirrorBrushIndicator->bDrawIndicatorLines = true;
@@ -837,7 +847,7 @@ void UDataflowEditorVertexAttributePaintTool::InitializeMirrorIndicator()
 	Gen.Generate();
 	FDynamicMesh3 PlaneMesh(&Gen);
 	MirrorPlaneMesh->UpdatePreview(&PlaneMesh);
-	BrushIndicatorMaterial = ToolSetupUtil::GetDefaultBrushVolumeMaterial(GetToolManager());
+	//BrushIndicatorMaterial = ToolSetupUtil::GetDefaultBrushVolumeMaterial(GetToolManager());
 	if (BrushIndicatorMaterial)
 	{
 		MirrorPlaneMesh->SetMaterial(BrushIndicatorMaterial);
@@ -846,6 +856,7 @@ void UDataflowEditorVertexAttributePaintTool::InitializeMirrorIndicator()
 	// make sure raytracing is disabled on the brush indicator
 	Cast<UDynamicMeshComponent>(MirrorPlaneMesh->GetRootComponent())->SetEnableRaytracing(false);
 	MirrorPlaneMesh->SetShadowsEnabled(false);
+	MirrorPlaneMesh->SetOverrideWireframeRenderMaterial(BrushIndicatorMaterial);
 
 	UpdateMirrorPlaneMesh();
 }
