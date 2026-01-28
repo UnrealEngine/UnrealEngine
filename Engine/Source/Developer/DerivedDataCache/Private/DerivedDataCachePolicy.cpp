@@ -273,7 +273,7 @@ FCacheRecord ApplySkipPolicy(const FCacheRecord& Record, const FCacheRecordPolic
 		{
 			const bool bSkipData = EnumHasAnyFlags(Policy.GetValuePolicy(Value.GetId()), ECachePolicy::SkipData);
 			NewValues.Add(bSkipData ? Value.RemoveData() : Value);
-			bSkippedData |= bSkipData & Value.HasData();
+			bSkippedData |= bSkipData && Value.HasData();
 		}
 
 		if ((bSkippedMeta | bSkippedData))
