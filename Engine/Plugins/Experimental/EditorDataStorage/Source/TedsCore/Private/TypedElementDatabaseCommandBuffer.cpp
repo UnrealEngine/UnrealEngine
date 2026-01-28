@@ -83,6 +83,48 @@ namespace UE::Editor::DataStorage::Legacy
 		}
 	}
 
+	template <typename T>
+	concept HasRow = requires(T t) { t.Row; } && 
+		std::is_same_v<std::remove_cvref_t<decltype(std::declval<T>().Row)>, RowHandle>;
+
+	template <typename T>
+	concept HasRowsView = requires(T t) { t.Rows; } && 
+		(
+			std::is_same_v<std::remove_cvref_t<decltype(std::declval<T>().Rows)>, TArrayView<RowHandle>> ||
+			std::is_same_v<std::remove_cvref_t<decltype(std::declval<T>().Rows)>, TArrayView<const RowHandle>>
+		);
+
+	struct FCheckForRowVisitor
+	{
+		RowHandle Row;
+		
+		template<typename T>
+		bool operator()(T& Command) requires (!HasRowsView<T> && HasRow<T>)
+		{
+			return Command.Row == Row;
+		}
+
+		template<typename T>
+		bool operator()(T& Command) requires (HasRowsView<T> && !HasRow<T>)
+		{
+			int32 Index;
+			if (Command.Rows.Find(Row, Index))
+			{
+				// Swap the index and the last, then reduce the size of the array by one to remove the row without
+				// resizing the array as that's a fixed allocation plus it's short lived so not worth resizing.
+				Command.Rows[Index] = Command.Rows.Last();
+				Command.Rows.LeftChopInline(1);
+			}
+			return Command.Rows.IsEmpty();
+		}
+
+		template<typename T>
+		bool operator()(T& Command)
+		{
+			static_assert(sizeof(T) == 0, "Command requires either `RowHandle Row` or `TArrayView<RowHandle> Rows`.");
+		}
+	};
+
 	void FCommandBuffer::Clear(RowHandle Row)
 	{
 		for (TMap<PendingColumnMappingKey, void*>::TIterator It = PendingColumns.CreateIterator(); It; ++It)
@@ -93,11 +135,13 @@ namespace UE::Editor::DataStorage::Legacy
 			}
 		}
 
-		for (TArray<FCommand>::TIterator It = Commands.CreateIterator(); It; ++It)
+		FCheckForRowVisitor Visitor;
+		Visitor.Row = Row;
+		for (TArray<CommandData>::TIterator It = Commands.CreateIterator(); It; ++It)
 		{
-			if (It->Row == Row)
+			if (Visit(Visitor, *It))
 			{
-				It.RemoveCurrent(); // Don't swap as the order of commands is important.
+				It.RemoveCurrent();
 			}
 		}
 	}
@@ -116,8 +160,9 @@ namespace UE::Editor::DataStorage::Legacy
 
 	void FCommandBuffer::Queue_AddColumnCommand(RowHandle Row, const UScriptStruct* ColumnType)
 	{
-		AddCommand(Row, FAddColumnCommand
+		AddCommand(FAddColumnCommand
 			{
+				.Row = Row,
 				.ColumnType = ColumnType
 			});
 		PendingColumns.FindOrAdd(PendingColumnMappingKey(Row, ColumnType), nullptr);
@@ -135,8 +180,9 @@ namespace UE::Editor::DataStorage::Legacy
 			// Initialize to zero to replicate the default from Mass.
 			void* Data = Environment.GetScratchBuffer().AllocateZeroInitialized(ColumnType->GetStructureSize(), ColumnType->GetMinAlignment());
 			PendingColumns.Add(PendingColumnMappingKey(Row, ColumnType), Data);
-			AddCommand(Row, FAddDataColumnCommand
+			AddCommand(FAddDataColumnCommand
 				{
+					.Row = Row,
 					.ColumnType = ColumnType,
 					.Relocator = Relocator,
 					.Data = Data
@@ -160,8 +206,9 @@ namespace UE::Editor::DataStorage::Legacy
 		FragmentsToAdd.ExportTypes(AddColumn);
 		TagsToAdd.ExportTypes(AddColumn);
 
-		AddCommand(Row, FAddColumnsCommand
+		AddCommand(FAddColumnsCommand
 			{
+				.Row = Row,
 				.FragmentsToAdd = MoveTemp(FragmentsToAdd),
 				.TagsToAdd = MoveTemp(TagsToAdd)
 			});
@@ -169,15 +216,15 @@ namespace UE::Editor::DataStorage::Legacy
 
 	void FCommandBuffer::Queue_RemoveColumnCommand(RowHandle Row, const UScriptStruct* ColumnType)
 	{
-		AddCommand(Row, FRemoveColumnCommand
+		AddCommand(FRemoveColumnCommand
 			{
+				.Row = Row,
 				.ColumnType = ColumnType
 			});
 		PendingColumns.Remove(PendingColumnMappingKey(Row, ColumnType));
 	}
 
-	void FCommandBuffer::Queue_RemoveColumnsCommand(RowHandle Row,
-		FMassFragmentBitSet FragmentsToRemove, FMassTagBitSet TagsToRemove)
+	void FCommandBuffer::Queue_RemoveColumnsCommand(RowHandle Row, FMassFragmentBitSet FragmentsToRemove, FMassTagBitSet TagsToRemove)
 	{
 		auto RemoveColumn = [this, Row](const UScriptStruct* ColumnType)
 		{
@@ -187,10 +234,42 @@ namespace UE::Editor::DataStorage::Legacy
 		FragmentsToRemove.ExportTypes(RemoveColumn);
 		TagsToRemove.ExportTypes(RemoveColumn);
 
-		AddCommand(Row, FRemoveColumnsCommand
+		AddCommand(FRemoveColumnsCommand
 			{
+				.Row = Row,
 				.FragmentsToRemove = MoveTemp(FragmentsToRemove),
 				.TagsToRemove = MoveTemp(TagsToRemove)
+			});
+	}
+
+	void FCommandBuffer::Queue_AddRemoveColumnsCommand(TConstArrayView<RowHandle> Rows, FMassElementBitSet ColumnsToAdd, FMassElementBitSet ColumnsToRemove)
+	{
+		for (RowHandle Row : Rows)
+		{
+			auto AddColumn = [this, Row](const UScriptStruct* ColumnType)
+				{
+					PendingColumns.FindOrAdd(PendingColumnMappingKey(Row, ColumnType), nullptr);
+					return true;
+				};
+			ColumnsToAdd.ExportTypes(AddColumn);
+
+			auto RemoveColumn = [this, Row](const UScriptStruct* ColumnType)
+				{
+					PendingColumns.Remove(PendingColumnMappingKey(Row, ColumnType));
+					return true;
+				};
+			ColumnsToRemove.ExportTypes(RemoveColumn);
+		}
+
+		int32 RowCount = Rows.Num();
+		TArrayView<RowHandle> LocalRows = Environment.GetScratchBuffer().AllocateUninitializedArray<RowHandle>(RowCount);
+		FMemory::Memcpy(LocalRows.GetData(), Rows.GetData(), RowCount * sizeof(RowHandle));
+
+		AddCommand(FAddRemoveColumnsCommand
+			{
+				.Rows = LocalRows,
+				.ElementsToAdd = MoveTemp(ColumnsToAdd),
+				.ElementsToRemove = MoveTemp(ColumnsToRemove)
 			});
 	}
 
@@ -213,7 +292,7 @@ namespace UE::Editor::DataStorage::Legacy
 		RowHandle Row,
 		const UScriptStruct* ColumnType)
 	{
-		if (ColumnType)
+		if (ColumnType && Execute_IsRowAssigned(MassEntityManager, Row))
 		{
 			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 			if (UE::Mass::IsA<FMassTag>(ColumnType))
@@ -236,7 +315,7 @@ namespace UE::Editor::DataStorage::Legacy
 		FMassEntityManager& MassEntityManager, RowHandle Row, const UScriptStruct* ColumnType,
 		void* Data, ColumnCopyOrMoveCallback Relocator)
 	{
-		if (ColumnType)
+		if (ColumnType && Execute_IsRowAssigned(MassEntityManager, Row))
 		{
 			checkf(UE::Mass::IsA<FMassFragment>(ColumnType),
 				TEXT("Trying to create a data column for '%s' from a deferred command that isn't a data column."), *ColumnType->GetName());
@@ -261,7 +340,7 @@ namespace UE::Editor::DataStorage::Legacy
 
 	void FCommandBuffer::Execute_AddSharedColumnCommand(FMassEntityManager& MassEntityManager, RowHandle Row, const FConstSharedStruct& SharedColumn)
 	{
-		if (SharedColumn.IsValid())
+		if (SharedColumn.IsValid() && Execute_IsRowAssigned(MassEntityManager, Row))
 		{
 			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 			MassEntityManager.AddConstSharedFragmentToEntity(Entity, SharedColumn);
@@ -270,7 +349,7 @@ namespace UE::Editor::DataStorage::Legacy
 
 	void FCommandBuffer::Execute_RemoveSharedColumnCommand(FMassEntityManager& MassEntityManager, RowHandle Row, const UScriptStruct& ColumnType)
 	{
-		if (ColumnType.IsChildOf(FTedsSharedColumn::StaticStruct()))
+		if (ColumnType.IsChildOf(FTedsSharedColumn::StaticStruct()) && Execute_IsRowAssigned(MassEntityManager, Row))
 		{
 			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 			MassEntityManager.RemoveConstSharedFragmentFromEntity(Entity, ColumnType);
@@ -283,9 +362,12 @@ namespace UE::Editor::DataStorage::Legacy
 		FMassFragmentBitSet FragmentsToAdd,
 		FMassTagBitSet TagsToAdd)
 	{
-		FMassArchetypeCompositionDescriptor AddComposition(
-			MoveTemp(FragmentsToAdd), MoveTemp(TagsToAdd), FMassChunkFragmentBitSet(), FMassSharedFragmentBitSet(), FMassConstSharedFragmentBitSet());
-		MassEntityManager.AddCompositionToEntity_GetDelta(FMassEntityHandle::FromNumber(Row), AddComposition);
+		if (Execute_IsRowAssigned(MassEntityManager, Row))
+		{
+			FMassArchetypeCompositionDescriptor AddComposition(
+				MoveTemp(FragmentsToAdd), MoveTemp(TagsToAdd), FMassChunkFragmentBitSet(), FMassSharedFragmentBitSet(), FMassConstSharedFragmentBitSet());
+			MassEntityManager.AddCompositionToEntity_GetDelta(FMassEntityHandle::FromNumber(Row), AddComposition);
+		}
 	}
 
 	void FCommandBuffer::Execute_RemoveColumnCommand(
@@ -293,7 +375,7 @@ namespace UE::Editor::DataStorage::Legacy
 		RowHandle Row,
 		const UScriptStruct* ColumnType)
 	{
-		if (ColumnType)
+		if (ColumnType && Execute_IsRowAssigned(MassEntityManager, Row))
 		{
 			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 			if (UE::Mass::IsA<FMassTag>(ColumnType))
@@ -313,9 +395,45 @@ namespace UE::Editor::DataStorage::Legacy
 		FMassFragmentBitSet FragmentsToRemove,
 		FMassTagBitSet TagsToRemove)
 	{
-		FMassArchetypeCompositionDescriptor RemoveComposition(
-			MoveTemp(FragmentsToRemove), MoveTemp(TagsToRemove), FMassChunkFragmentBitSet(), FMassSharedFragmentBitSet(), FMassConstSharedFragmentBitSet());
-		MassEntityManager.RemoveCompositionFromEntity(FMassEntityHandle::FromNumber(Row), RemoveComposition);
+		if (Execute_IsRowAssigned(MassEntityManager, Row))
+		{
+			FMassArchetypeCompositionDescriptor RemoveComposition(
+				MoveTemp(FragmentsToRemove), MoveTemp(TagsToRemove), FMassChunkFragmentBitSet(), FMassSharedFragmentBitSet(), FMassConstSharedFragmentBitSet());
+			MassEntityManager.RemoveCompositionFromEntity(FMassEntityHandle::FromNumber(Row), RemoveComposition);
+		}
+	}
+
+	void FCommandBuffer::Execute_AddRemoveColumnsCommand(FMassEntityManager& MassEntityManager, TArrayView<RowHandle> Rows,
+		FMassElementBitSet ElementsToAdd, FMassElementBitSet ElementsToRemove)
+	{
+		using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
+		using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
+		using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
+
+		EntityArchetypeLookup LookupTable;
+		for (RowHandle EntityId : Rows)
+		{
+			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(EntityId);
+			if (MassEntityManager.IsEntityActive(Entity))
+			{
+				FMassArchetypeHandle Archetype = MassEntityManager.GetArchetypeForEntity(Entity);
+				EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
+				EntityCollection.Add(Entity);
+			}
+		}
+
+		if (!LookupTable.IsEmpty())
+		{
+			// Construct table (archetype) specific row (entity) collections.
+			ArchetypeEntityArray EntityCollections;
+			EntityCollections.Reserve(LookupTable.Num());
+			for (auto It = LookupTable.CreateConstIterator(); It; ++It)
+			{
+				EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
+			}
+
+			MassEntityManager.BatchChangeCompositionForEntities(EntityCollections, ElementsToAdd, ElementsToRemove);
+		}
 	}
 
 	void FCommandBuffer::ProcessCommands()
@@ -323,23 +441,37 @@ namespace UE::Editor::DataStorage::Legacy
 		struct FProcessor
 		{
 			FMassEntityManager& EntityManager;
-			RowHandle Row;
-			void operator()(const FAddColumnCommand& Command) { Execute_AddColumnCommand(EntityManager, Row, Command.ColumnType.Get()); }
-			void operator()(const FAddDataColumnCommand& Command) { Execute_AddDataColumnCommand(EntityManager, Row, Command.ColumnType.Get(), Command.Data, Command.Relocator); }
-			void operator()(const FAddColumnsCommand& Command) { Execute_AddColumnsCommand(EntityManager, Row, Command.FragmentsToAdd, Command.TagsToAdd); }
-			void operator()(const FRemoveColumnCommand& Command) { Execute_RemoveColumnCommand(EntityManager, Row, Command.ColumnType.Get()); }
-			void operator()(const FRemoveColumnsCommand& Command) { Execute_RemoveColumnsCommand(EntityManager, Row, Command.FragmentsToRemove, Command.TagsToRemove); }
+			void operator()(FAddColumnCommand&& Command) 
+			{ 
+				Execute_AddColumnCommand(EntityManager, Command.Row, Command.ColumnType.Get());
+			}
+			void operator()(FAddDataColumnCommand&& Command) 
+			{ 
+				Execute_AddDataColumnCommand(EntityManager, Command.Row, Command.ColumnType.Get(), Command.Data, Command.Relocator);
+			}
+			void operator()(FAddColumnsCommand&& Command)
+			{ 
+				Execute_AddColumnsCommand(EntityManager, Command.Row, MoveTemp(Command.FragmentsToAdd), MoveTemp(Command.TagsToAdd));
+			}
+			void operator()(FRemoveColumnCommand&& Command) 
+			{ 
+				Execute_RemoveColumnCommand(EntityManager, Command.Row, Command.ColumnType.Get());
+			}
+			void operator()(FRemoveColumnsCommand&& Command) 
+			{ 
+				Execute_RemoveColumnsCommand(EntityManager, Command.Row, MoveTemp(Command.FragmentsToRemove), MoveTemp(Command.TagsToRemove));
+			}
+			void operator()(FAddRemoveColumnsCommand&& Command) 
+			{ 
+				Execute_AddRemoveColumnsCommand(EntityManager, Command.Rows, MoveTemp(Command.ElementsToAdd), MoveTemp(Command.ElementsToRemove));
+			}
 		};
 
 		FMassEntityManager& EntityManager = Environment.GetMassEntityManager();
 		FProcessor Processor{ .EntityManager = EntityManager };
-		for (FCommand& Command : Commands)
+		for (CommandData& Command : Commands)
 		{
-			if (Execute_IsRowAssigned(EntityManager, Command.Row))
-			{
-				Processor.Row = Command.Row;
-				Visit(Processor, Command.Data);
-			}
+			Visit(Processor, MoveTemp(Command));
 		}
 
 		PendingColumns.Reset();
@@ -357,11 +489,10 @@ namespace UE::Editor::DataStorage::Legacy
 	//
 
 	template<typename T>
-	void FCommandBuffer::AddCommand(RowHandle Row, T&& Args)
+	void FCommandBuffer::AddCommand(T&& Args)
 	{
-		FCommand Command;
-		Command.Row = Row;
-		Command.Data.Emplace<T>(Forward<T>(Args));
+		CommandData Command;
+		Command.Emplace<T>(Forward<T>(Args));
 		Commands.Add(MoveTemp(Command));
 	}
 } // namespace UE::Editor::DataStorage::Legacy

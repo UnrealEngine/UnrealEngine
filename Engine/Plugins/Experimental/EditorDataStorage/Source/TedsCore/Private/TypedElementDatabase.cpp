@@ -113,6 +113,22 @@ namespace UE::Editor::DataStorage::Private
 		
 		bool MustUpdate() const { return bMustUpdateFragments || bMustUpdateTags; }
 	};
+
+	void ColumnsToBitSets(TConstArrayView<const UScriptStruct*> Columns, FMassElementBitSet& Elements)
+	{
+		for (const UScriptStruct* ColumnType : Columns)
+		{
+			Elements.Add(*ColumnType);
+		}
+	}
+
+	FMassElementBitSet ColumnsToBitSets(TConstArrayView<const UScriptStruct*> Columns)
+	{
+		FMassElementBitSet Result;
+		ColumnsToBitSets(Columns, Result);
+		return Result;
+	}
+
 	ColumnsToBitSetsResult ColumnsToBitSets(TConstArrayView<const UScriptStruct*> Columns, FMassFragmentBitSet& Fragments, FMassTagBitSet& Tags)
 	{
 		ColumnsToBitSetsResult Result;
@@ -850,51 +866,41 @@ void UEditorDataStorage::AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row
 void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
 	TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
 {	
-	if (ActiveEditorEntityManager)
-	{
-		FMassFragmentBitSet FragmentsToAdd;
-		FMassFragmentBitSet FragmentsToRemove;
+	using namespace UE::Editor::DataStorage;
+	
+	using RowHandleArray = TArray<RowHandle, TInlineAllocator<32>>;
+	using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
+	using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
+	using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
 
-		FMassTagBitSet TagsToAdd;
-		FMassTagBitSet TagsToRemove;
-
-		using namespace UE::Editor::DataStorage;
-
-		Private::ColumnsToBitSetsResult AddResult = Private::ColumnsToBitSets(ColumnsToAdd, FragmentsToAdd, TagsToAdd);
-		Private::ColumnsToBitSetsResult RemoveResult = Private::ColumnsToBitSets(ColumnsToRemove, FragmentsToRemove, TagsToRemove);
-		
-		if (AddResult.MustUpdate() || RemoveResult.MustUpdate())
-		{
-			using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
-			using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
-			using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
-
-			Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
+	if (ActiveEditorEntityManager && !Rows.IsEmpty() && (!ColumnsToAdd.IsEmpty() || !ColumnsToRemove.IsEmpty()))
+	{	
+		FMassElementBitSet ElementsToAdd = Private::ColumnsToBitSets(ColumnsToAdd);
+		FMassElementBitSet ElementsToRemove = Private::ColumnsToBitSets(ColumnsToRemove);
 			
-			// Sort rows (entities) into to matching table (archetype) bucket.
-			EntityArchetypeLookup LookupTable;
-			for (RowHandle EntityId : Rows)
+		Legacy::FCommandBuffer& CommandBuffer = Environment->GetDirectDeferredCommands();
+			
+		// Sort rows (entities) into to matching table (archetype) bucket. If a row hasn't been constructed yet, but
+		// only reserved, then queue the command for later execution.
+		EntityArchetypeLookup LookupTable;
+		RowHandleArray DelayedRows;
+		for (RowHandle EntityId : Rows)
+		{
+			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(EntityId);
+			if (ActiveEditorEntityManager->IsEntityActive(Entity))
 			{
-				FMassEntityHandle Entity = FMassEntityHandle::FromNumber(EntityId);
-				if (ActiveEditorEntityManager->IsEntityActive(Entity))
-				{
-					FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
-					EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
-					EntityCollection.Add(Entity);
-				}
-				else
-				{
-					if (AddResult.MustUpdate())
-					{
-						CommandBuffer.Queue_AddColumnsCommand(EntityId, FragmentsToAdd, TagsToAdd);
-					}
-					if (RemoveResult.MustUpdate())
-					{
-						CommandBuffer.Queue_RemoveColumnsCommand(EntityId, FragmentsToRemove, TagsToRemove);
-					}
-				}
+				FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
+				EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
+				EntityCollection.Add(Entity);
 			}
+			else
+			{
+				DelayedRows.Add(EntityId);
+			}
+		}
 		
+		if (!LookupTable.IsEmpty())
+		{
 			// Construct table (archetype) specific row (entity) collections.
 			ArchetypeEntityArray EntityCollections;
 			EntityCollections.Reserve(LookupTable.Num());
@@ -903,15 +909,12 @@ void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataS
 				EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
 			}
 
-			// Batch update using the appropriate fragment/bit sets.
-			if (AddResult.bMustUpdateFragments || RemoveResult.bMustUpdateFragments)
-			{
-				ActiveEditorEntityManager->BatchChangeFragmentCompositionForEntities(EntityCollections, FragmentsToAdd, FragmentsToRemove);
-			}
-			if (AddResult.bMustUpdateTags || RemoveResult.bMustUpdateTags)
-			{
-				ActiveEditorEntityManager->BatchChangeTagsForEntities(EntityCollections, TagsToAdd, TagsToRemove);
-			}
+			ActiveEditorEntityManager->BatchChangeCompositionForEntities(EntityCollections, ElementsToAdd, ElementsToRemove);
+		}
+
+		if (!DelayedRows.IsEmpty())
+		{
+			CommandBuffer.Queue_AddRemoveColumnsCommand(DelayedRows, ElementsToAdd, ElementsToRemove);
 		}
 	}
 }
