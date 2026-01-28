@@ -215,7 +215,7 @@ void PrintSchema(FUtf8Builder& Out, const IdsType& Ids, FUnpackedLeafType Leaf, 
 	else
 	{
 		Out.Append(ToString(Leaf));
-	}	
+	}
 }
 
 template<typename IdsType, typename OptionalId>
@@ -254,7 +254,7 @@ void PrintMemberSchema(FUtf8Builder& Out, const FIds& Ids, FMemberSchema Member)
 		{
 			PrintRangeType(Out, Inner.AsRange());
 		}
-	}	
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -364,7 +364,7 @@ public:
 	uint16					GetVersion() const		{ return Version; }
 
 	bool					HasMore() const			{ return MemberIdx < NumMembers; }
-	
+
 	FOptionalMemberId		PeekName() const;		// @pre HasMore()
 	EMemberKind				PeekKind() const;		// @pre HasMore()
 	FMemberType				PeekType() const;		// @pre HasMore()
@@ -496,7 +496,7 @@ private:
 	bool IsUnicodeString(const FRangeView& RangeView);
 	void PrintUnicodeLeafValue(FLeafView LeafView);
 	void PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, FRangeType RangeType, const FRangeView& RangeView);
-	
+
 	template<typename MemberType, typename SchemaType>
 	void PrintSchemaComment(MemberType Type, SchemaType Schema)
 	{
@@ -506,7 +506,7 @@ private:
 			TextBuilder.AddComment(Tmp);
 			Tmp.Reset();
 		}
-	}	
+	}
 
 	FYamlBuilder& TextBuilder;
 	const FBatchIds& Ids;
@@ -1361,7 +1361,7 @@ void FMemberPrinter::PrintUnicodeRangeAsLeaf(FOptionalMemberId Id, FRangeType Ra
 		case ELeafWidth::B32:	AddUnicodeRangeLeaf<UTF32CHAR>(TextBuilder, Id, LeafRange.AsUtf32());	break;
 		case ELeafWidth::B64:	check(false);															break;
 	};
-	
+
 	PrintSchemaComment(FRangeType(RangeType), GetSchema(RangeView));
 }
 
@@ -1409,7 +1409,7 @@ void FIdsBase::AppendString(FUtf8Builder& Out, FTypenameId Typename) const
 	{
 		FParametricTypeView ParametricType = Resolve(Typename.AsParametric());
 		TConstArrayView<FType> Parameters = ParametricType.GetParameters();
-	
+
 		if (ParametricType.Name)
 		{
 			AppendString(Out, ParametricType.Name.Get().Id);
@@ -1623,11 +1623,11 @@ void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff)
 	{
 		if (Node.Type.IsStruct())
 		{
-			Ids.AppendString(Out, Ids.Resolve(Node.Meta.Struct).Name);		
+			Ids.AppendString(Out, Ids.Resolve(Node.Meta.Struct).Name);
 		}
 		else if (Node.Type.IsRange())
 		{
-			Ids.AppendString(Out, FTypenameId(Node.Meta.Range.GetBindName()));	
+			Ids.AppendString(Out, FTypenameId(Node.Meta.Range.GetBindName()));
 		}
 		else if (FOptionalEnumId Enum = Node.Meta.Leaf)
 		{
