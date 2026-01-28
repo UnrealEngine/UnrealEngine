@@ -3028,6 +3028,28 @@ public:
 		return ServiceLocator.ToSharedRef();
 	}
 
+	/**
+	 * Disables garbage collection until the time limit or free memory threshold are exceeded, or ResumeGarbageCollection is called
+	 * Cvars gc.PauseGCTimeLimitSeconds and gc.PauseGCFreeMemThresholdMB can be used to specify time and memory thresholds for
+	 * auto-resume.
+	 *
+	 */
+	ENGINE_API void PauseGarbageCollection();
+
+	/**
+	 * Re-enables garbage collection following a call to PauseGarbageCollection
+	 *
+	 * @return true if garbage collection was paused or false otherwise
+	 */
+	ENGINE_API bool ResumeGarbageCollection();
+
+	/**
+	 * Checks if GC is paused
+	 *
+	 * @return true if garbage collection is paused or false otherwise
+	 */
+	ENGINE_API bool IsGarbageCollectionPaused();
+
 protected:
 
 	/** Portal RPC client. */
