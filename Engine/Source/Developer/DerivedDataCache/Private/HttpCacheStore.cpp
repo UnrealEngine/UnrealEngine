@@ -1206,7 +1206,7 @@ void FHttpCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const 
 		UE_LOG(LogDerivedDataCache, VeryVerbose,
 			TEXT("%s: Skipped get of %s from '%s' because this cache store is not available"),
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
-		return InOnComplete({FCacheRecordBuilder(Key).Build(), EStatus::Error});
+		return InOnComplete({FCacheRecord(Key), EStatus::Error});
 	}
 
 	// Skip the request if querying the cache is disabled.
@@ -1214,14 +1214,14 @@ void FHttpCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const 
 	{
 		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%s' due to cache policy"),
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
-		return InOnComplete({FCacheRecordBuilder(Key).Build(), EStatus::Error});
+		return InOnComplete({FCacheRecord(Key), EStatus::Error});
 	}
 
 	if (CacheStore.DebugOptions.ShouldSimulateGetMiss(Key))
 	{
 		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%s'"),
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
-		return InOnComplete({FCacheRecordBuilder(Key).Build(), EStatus::Error});
+		return InOnComplete({FCacheRecord(Key), EStatus::Error});
 	}
 
 	OnRecordComplete = MoveTemp(InOnComplete);
@@ -1267,7 +1267,7 @@ void FHttpCacheStore::FGetRecordOp::EndGetRef(TUniquePtr<FHttpOperation> Operati
 		Operation.Reset();
 		if (Record.IsNull())
 		{
-			Record = FCacheRecordBuilder(Key).Build();
+			Record = FCacheRecord(Key);
 		}
 		RequestTimer.Stop();
 		// Ensuring that the OnRecordComplete method is destroyed by the time we exit this method by moving it to a local scope variable
@@ -2107,7 +2107,7 @@ void FHttpCacheStore::FExistsRecordBatchOp::EndRequest(const FCacheGetRequest& R
 	RequestStats.Status = Status;
 	if (Record.IsNull())
 	{
-		Record = FCacheRecordBuilder(Request.Key).Build();
+		Record = FCacheRecord(Request.Key);
 	}
 	OnComplete({Request.Name, MoveTemp(Record).Get(), Request.UserData, Status});
 	if (CacheStore.StoreStats)

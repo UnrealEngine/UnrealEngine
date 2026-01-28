@@ -1672,7 +1672,7 @@ void FFileSystemCacheStore::Get(
 			}
 			else
 			{
-				Record = FCacheRecordBuilder(Request.Key).Build();
+				Record = FCacheRecord(Request.Key);
 			}
 		}
 		RequestStats.AddLogicalRead(Record.Get());
@@ -2123,36 +2123,30 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecord(
 
 	OutStatus = EStatus::Ok;
 
-	FCacheRecordBuilder RecordBuilder(Key);
+	FCbObject Meta;
+	TArray<FValueWithId> Values(Record.Get().GetValues());
 
 	const ECachePolicy RecordPolicy = Policy.GetRecordPolicy();
 	if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta))
 	{
-		RecordBuilder.SetMeta(FCbObject(Record.Get().GetMeta()));
+		Meta = Record.Get().GetMeta();
 	}
 
-	for (const FValueWithId& Value : Record.Get().GetValues())
+	for (FValueWithId& Value : Values)
 	{
 		const FValueId& Id = Value.GetId();
 		const ECachePolicy ValuePolicy = Policy.GetValuePolicy(Id);
-		FValue Content;
-		if (GetCacheContent(Name, Key, Id, Value, ValuePolicy, Content, Stats))
-		{
-			RecordBuilder.AddValue(Id, MoveTemp(Content));
-		}
-		else if (EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
+		if (!GetCacheContent(Name, Key, Id, Value, ValuePolicy, Value, Stats))
 		{
 			OutStatus = EStatus::Error;
-			RecordBuilder.AddValue(Value);
-		}
-		else
-		{
-			OutStatus = EStatus::Error;
-			return FOptionalCacheRecord();
+			if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
+			{
+				return {};
+			}
 		}
 	}
 
-	return RecordBuilder.Build();
+	return FCacheRecord::CreateByMove(Key, MoveTemp(Meta), MoveTemp(Values));
 }
 
 bool FFileSystemCacheStore::PutCacheValue(

@@ -701,7 +701,7 @@ void FPakFileCacheStore::Get(
 			}
 			else
 			{
-				Record = FCacheRecordBuilder(Request.Key).Build();
+				Record = FCacheRecord(Request.Key);
 			}
 		}
 		RequestStats.AddLogicalRead(Record.Get());

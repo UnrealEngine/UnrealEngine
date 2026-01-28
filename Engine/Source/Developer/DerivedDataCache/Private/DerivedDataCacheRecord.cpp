@@ -166,6 +166,11 @@ FCacheRecord CreateCacheRecord(ICacheRecordInternal* Record)
 namespace UE::DerivedData
 {
 
+FCacheRecord::FCacheRecord(const FCacheKey& Key)
+	: Record(new Private::FCacheRecordInternal(Key, {}, {}))
+{
+}
+
 FCbPackage FCacheRecord::Save() const
 {
 	FCbPackage Package;

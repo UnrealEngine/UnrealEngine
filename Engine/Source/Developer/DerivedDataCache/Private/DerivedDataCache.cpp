@@ -234,7 +234,7 @@ FCachePutResponse FCachePutRequest::MakeResponse(const EStatus Status) const
 
 FCacheGetResponse FCacheGetRequest::MakeResponse(const EStatus Status) const
 {
-	return {Name, FCacheRecordBuilder(Key).Build(), UserData, Status};
+	return {Name, FCacheRecord(Key), UserData, Status};
 }
 
 FCachePutValueResponse FCachePutValueRequest::MakeResponse(const EStatus Status) const

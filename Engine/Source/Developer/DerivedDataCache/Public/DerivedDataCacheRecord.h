@@ -72,6 +72,9 @@ namespace UE::DerivedData
 class FCacheRecord
 {
 public:
+	/** Construct a cache record for the key with no metadata or values. */
+	UE_API explicit FCacheRecord(const FCacheKey& Key);
+
 	/** Returns the key that identifies this record in the cache. */
 	inline const FCacheKey& GetKey() const { return Record->GetKey(); }
 
