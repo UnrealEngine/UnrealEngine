@@ -166,6 +166,7 @@ class FOnDemandInstallCacheStats
 {
 public:
 	static void OnStartupError(const FResult& Result) IAS_STATISTICS_IMPL()
+	static void OnPutChunk(uint64 ChunkSize) IAS_STATISTICS_IMPL()
 	static void OnFlush(const FResult& Result, int64 ByteCount, bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnJournalCommit(const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
@@ -190,7 +191,7 @@ public:
 		uint64 ReferencedSize,
 		uint64 FragmentedSize,
 		int64 OldestBlockAccess) IAS_STATISTICS_IMPL()
-	static void OnReadCompleted(EIoErrorCode ErrorCode) IAS_STATISTICS_IMPL()
+	static void OnReadCompleted(EIoErrorCode ErrorCode, uint64 EncodedSize) IAS_STATISTICS_IMPL()
 };
 
 #undef IAS_STATISTICS_IMPL

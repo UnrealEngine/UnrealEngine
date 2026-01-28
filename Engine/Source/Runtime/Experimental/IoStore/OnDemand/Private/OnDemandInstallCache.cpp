@@ -2534,7 +2534,6 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 		const FString Filename = Cas.GetBlockFilename(CasLoc.BlockId);
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open CAS block '%s' for async reading, reason '%s'"), *Filename, *FileOpenResult.GetError().GetMessage());
 		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
-		FOnDemandInstallCacheStats::OnReadCompleted(EIoErrorCode::FileOpenFailed);
 		CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
 		return true;
 	}
@@ -2655,6 +2654,7 @@ TResult<bool> FOnDemandInstallCache::PutChunk(FIoBuffer&& Chunk, const FIoHash& 
 
 	TUniqueLock Lock(PendingChunks.SharedMutex);
 
+	FOnDemandInstallCacheStats::OnPutChunk(Chunk.GetSize());
 	PendingChunks.Append(MoveTemp(Chunk), ChunkHash);
 	return MakeValue(true);
 }
@@ -4003,11 +4003,13 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 
 void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status)
 {
+	uint64 EncodedSize = 0;
 	if (Status == EIoErrorCode::Ok && !Request->IsCancelled())
 	{
 		FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
 		const FOnDemandChunkInfo& ChunkInfo = ChunkRequest.ChunkInfo;
 		FIoBuffer EncodedChunk = MoveTemp(ChunkRequest.EncodedChunk);
+		EncodedSize = EncodedChunk.GetSize();
 
 		if (EncodedChunk.GetSize() > 0)
 		{
@@ -4046,7 +4048,7 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCod
 	{
 		UE::TUniqueLock Lock(Mutex);
 		CompletedRequests.AddTail(Request);
-		FOnDemandInstallCacheStats::OnReadCompleted(Status);
+		FOnDemandInstallCacheStats::OnReadCompleted(Status, EncodedSize);
 	}
 
 	BackendContext->WakeUpDispatcherThreadDelegate.Execute();

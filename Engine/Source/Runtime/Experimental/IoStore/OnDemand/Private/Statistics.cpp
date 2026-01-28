@@ -602,6 +602,31 @@ FMutex FInstallCacheAnalytics::Mutex;
 static FInstallCacheAnalytics InstallCacheAnalytics;
 
 ////////////////////////////////////////////////////////////////////////////////
+struct FInstallCacheCounters
+{
+	FInstallCacheCounters()
+		: MaxCacheSize(TEXT("Iad/MaxCacheSize"), TraceCounterDisplayHint_Memory)
+		, CacheSize(TEXT("Iad/CacheSize"), TraceCounterDisplayHint_Memory)
+		, FlushedBytes(TEXT("Iad/FlushedBytes"), TraceCounterDisplayHint_Memory)
+		, FlushCount(TEXT("Iad/FlushCount"), TraceCounterDisplayHint_None)
+		, InMemoryBytes(TEXT("Iad/InMemoryBytes"), TraceCounterDisplayHint_Memory)
+		, InMemoryCount(TEXT("Iad/InMemoryCount"), TraceCounterDisplayHint_None)
+		, ReadBytes(TEXT("Iad/ReadBytes"), TraceCounterDisplayHint_Memory)
+		, ReadCount(TEXT("Iad/ReadCount"), TraceCounterDisplayHint_None)
+	{ }
+
+	FCounterAtomicInt MaxCacheSize;
+	FCounterAtomicInt CacheSize;
+	FCounterAtomicInt FlushedBytes;
+	FCounterAtomicInt FlushCount;
+	FCounterAtomicInt InMemoryBytes;
+	FCounterAtomicInt InMemoryCount;
+	FCounterAtomicInt ReadBytes;
+	FCounterAtomicInt ReadCount;
+};
+FInstallCacheCounters InstallCacheCounters;
+
+////////////////////////////////////////////////////////////////////////////////
 static FOnDemandIoBackendStats* GStatistics = nullptr;
 
 FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
@@ -962,10 +987,10 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 	}
 #endif //#if UE_TRACK_CDN_HIT_STATUS
 
-	// Print IAS Cache
+	// Print Streaming Cache
 	{
 		TStringBuilder<256> CachingText;
-		CachingText << TEXT("IAS Cache: ");
+		CachingText << TEXT("Streaming Cache: ");
 		if (BackendStatus.IsCacheEnabled())
 		{
 			const float CacheUsagePercent = GCacheMaxBytes > 0 ? 100.f * (float(GCacheCachedBytes.Get()) / float(GCacheMaxBytes)) : 0.f;
@@ -992,23 +1017,35 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 		}
 		else
 		{
-			CachingText << TEXTVIEW("Caching Disabled");
+			CachingText << TEXTVIEW("Streaming Cache: Disabled");
 		}
 
 		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(CachingText.ToView()));
 	}
 
-	// Print IAS errors
+	// Print Streaming Cache errors
 	if (GHttpDecodeErrorCount[(uint8)EHttpRequestType::Streaming].Get() > 0 || GCacheDecodeErrorCount.Get() > 0 || GHttpErrorCount[(uint8)EHttpRequestType::Streaming].Get() > 0)
 	{
 		TStringBuilder<256> Builder;
-		Builder.Appendf(TEXT("IAS Errors: Cache Decode: %d | Http Decode: %d | Http: %d"),
+		Builder.Appendf(TEXT("Streaming Cache Errors: Cache Decode: %d | Http Decode: %d | Http: %d"),
 			GCacheDecodeErrorCount.Get(),
 			GHttpDecodeErrorCount[(uint8)EHttpRequestType::Streaming].Get(),
 			GHttpErrorCount[(uint8)EHttpRequestType::Streaming].Get()
 		);
 
 		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::FromStringView(Builder.ToView()));
+	}
+
+	// Print Install Cache
+	{
+		TStringBuilder<256> Sb;
+		Sb << TEXT("Install Cache: ");
+		Sb << TEXT(" Memory: ") << FText::AsMemory(InstallCacheCounters.InMemoryBytes.Get()).ToString();
+		Sb << TEXT(" (") << InstallCacheCounters.InMemoryCount.Get() << TEXT(")");
+		Sb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
+		Sb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
+		Sb << TEXT(" | Read: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
+		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Sb.ToView()));
 	}
 
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
@@ -1683,12 +1720,24 @@ void FOnDemandInstallCacheStats::OnStartupError(const FResult& Result)
 	}
 }
 
+void FOnDemandInstallCacheStats::OnPutChunk(uint64 ByteCount)
+{
+	InstallCacheCounters.InMemoryBytes.Add(ByteCount);
+	InstallCacheCounters.InMemoryCount.Increment();
+}
+
 void FOnDemandInstallCacheStats::OnFlush(const FResult& Result, int64 ByteCount, bool bFromDefrag)
 {
+	InstallCacheCounters.InMemoryBytes.Set(0);
+	InstallCacheCounters.InMemoryCount.Set(0);
+
 	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
+
+	InstallCacheCounters.FlushedBytes.Add(ByteCount);
+	InstallCacheCounters.FlushCount.Increment();
 
 	UE::TUniqueLock Lock(InstallCacheAnalytics);
 
@@ -1862,6 +1911,9 @@ void FOnDemandInstallCacheStats::OnCacheUsage(
 	uint64 FragmentedSize,
 	int64 OldestBlockAccess)
 {
+	InstallCacheCounters.MaxCacheSize.Set(MaxCacheSize);
+	InstallCacheCounters.CacheSize.Set(CacheSize);
+
 	UE::TUniqueLock Lock(InstallCacheAnalytics);
 	InstallCacheAnalytics.MaxCacheSize				= MaxCacheSize; 
 	InstallCacheAnalytics.MaxCacheUsageSize			= FMath::Max(InstallCacheAnalytics.MaxCacheUsageSize, CacheSize);
@@ -1871,12 +1923,15 @@ void FOnDemandInstallCacheStats::OnCacheUsage(
 	InstallCacheAnalytics.OldestBlockAccess			= FMath::Min(InstallCacheAnalytics.OldestBlockAccess, OldestBlockAccess);
 }
 
-void FOnDemandInstallCacheStats::OnReadCompleted(EIoErrorCode ErrorCode)
+void FOnDemandInstallCacheStats::OnReadCompleted(EIoErrorCode ErrorCode, uint64 EncodedSize)
 {
 	if (ErrorCode == EIoErrorCode::Cancelled)
 	{
 		return;
 	}
+
+	InstallCacheCounters.ReadBytes.Add(EncodedSize);
+	InstallCacheCounters.ReadCount.Increment();
 
 	UE::TUniqueLock Lock(InstallCacheAnalytics);
 	if (ErrorCode != EIoErrorCode::Ok)
