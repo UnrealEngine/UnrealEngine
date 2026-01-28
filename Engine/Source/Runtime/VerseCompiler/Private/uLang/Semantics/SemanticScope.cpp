@@ -233,6 +233,10 @@ T* CScope::GetCaptureScope(U* This)
         {
             return static_cast<std::conditional_t<std::is_const_v<T>, const CFunction, CFunction>*>(Scope);
         }
+        if (Scope->_Kind == uLang::Cases<EKind::Class, EKind::Interface, EKind::Type>)
+        {
+            continue;
+        }
         return nullptr;
     }
     return nullptr;

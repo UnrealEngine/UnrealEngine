@@ -11735,6 +11735,10 @@ private:
 
     void MaybeAddCapture(const CDefinition& Definition)
     {
+        if (Definition.IsInstanceMember())
+        {
+            return;
+        }
         CCaptureScope* CaptureScope = _Context._Scope->GetCaptureScope();
         if (!CaptureScope)
         {
@@ -12130,6 +12134,11 @@ private:
             MaybeAppendAttributesNotAllowedError(Identifier);
 
             ULANG_ASSERTF(_CurrentTaskPhase >= Deferred_Type, "Should not reach here until after type definitions are analyzed");
+
+            if (TypeVariable->_ExplicitParam)
+            {
+                MaybeAddCapture(*TypeVariable->_ExplicitParam);
+            }
 
             TSRef<CExprIdentifierTypeVariable> TypeVariableIdentifier = TSRef<CExprIdentifierTypeVariable>::New(*TypeVariable, Move(Context), Move(Qualifier));
             return ReplaceMapping(Identifier, Move(TypeVariableIdentifier));
