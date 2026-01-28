@@ -39,8 +39,9 @@ struct FVersePersistentVar
 {
 	GENERATED_BODY()
 
-	FVersePersistentVar(FString Path, Verse::EPersistenceExternalAccess ExternalAccess, TFieldPath<FMapProperty> Property)
+	FVersePersistentVar(FString Path, FString RelativePath, Verse::EPersistenceExternalAccess ExternalAccess, TFieldPath<FMapProperty> Property)
 		: Path(::MoveTemp(Path))
+		, RelativePath(::MoveTemp(RelativePath))
 		, ExternalAccess(ExternalAccess)
 		, Property(::MoveTemp(Property))
 	{
@@ -50,6 +51,8 @@ struct FVersePersistentVar
 
 	UPROPERTY()
 	FString Path;
+	UPROPERTY()
+	FString RelativePath;
 	UPROPERTY()
 	Verse::EPersistenceExternalAccess ExternalAccess;
 	UPROPERTY()

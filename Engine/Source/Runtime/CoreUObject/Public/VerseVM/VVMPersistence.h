@@ -45,6 +45,8 @@ struct FUpdatedPersistentPairSave
 {
 	// Verse path of the update persistent `var` `weak_map`
 	FString Path;
+	// Package-relative Verse path of the update persistent `var` `weak_map`
+	FString RelativePath;
 	// Key of the updated value in the map.
 	void* Key;
 	// Updated value in the map.
@@ -67,6 +69,8 @@ struct FUpdatedPersistentPairVM
 {
 	// Verse path of the update persistent `var` `weak_map`
 	FString Path;
+	// Package-relative verse path of the update persistent `var` `weak_map`
+	FString RelativePath;
 #if WITH_VERSE_BPVM
 	// `FProperty` of the related persistent `var` `weak_map`
 	const FMapProperty* MapProperty;
@@ -83,16 +87,18 @@ struct FUpdatedPersistentPairVM
 #endif
 
 #if WITH_VERSE_BPVM
-	FUpdatedPersistentPairVM(FString Path, const FMapProperty* MapProperty, void* Key, void* Value)
+	FUpdatedPersistentPairVM(FString Path, FString RelativePath, const FMapProperty* MapProperty, void* Key, void* Value)
 		: Path(::MoveTemp(Path))
+		, RelativePath(::MoveTemp(RelativePath))
 		, MapProperty(MapProperty)
 		, Key(Key)
 		, Value(Value)
 	{
 	}
 #else
-	FUpdatedPersistentPairVM(FString Path, VValue Key, VValue Value)
+	FUpdatedPersistentPairVM(FString Path, FString RelativePath, VValue Key, VValue Value)
 		: Path(::MoveTemp(Path))
+		, RelativePath(::MoveTemp(RelativePath))
 		, Key(Key)
 		, Value(Value)
 	{
@@ -184,12 +190,12 @@ public:
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, EExternalAccess, const FMapProperty*, UObject* Container) = 0;
+	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FMapProperty*, UObject* Container) = 0;
 #else
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, EExternalAccess, VPersistentMap& Map) = 0;
+	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, VPersistentMap& Map) = 0;
 #endif
 
 	/**
@@ -200,7 +206,7 @@ public:
 	/**
 	 * Event indicating when a persistent `var` is constructed (correlating directly with a call to `AddPersistentMap`)
 	 */
-	DECLARE_EVENT_TwoParams(IVersePersistence, FOnPersistentMapConstructed, const FString& Path, EExternalAccess);
+	DECLARE_EVENT_ThreeParams(IVersePersistence, FOnPersistentMapConstructed, const FString& Path, const FString& RelativePath, EExternalAccess);
 	virtual FOnPersistentMapConstructed& OnPersistentMapConstructed() = 0;
 
 	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentPairsUpdated, const TArray<FUpdatedPersistentPairSave>&);

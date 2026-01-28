@@ -392,13 +392,13 @@ FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* 
 
 VPersistentMap& VPersistentMap::New(FAllocationContext Context)
 {
-	return New(Context, {}, {}, {});
+	return New(Context, {}, {}, {}, {});
 }
 
-VPersistentMap& VPersistentMap::New(FAllocationContext Context, FString Path, EPersistenceExternalAccess ExternalAccess, VValue ValueType)
+VPersistentMap& VPersistentMap::New(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, VValue ValueType)
 {
 	std::byte* Buffer = Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap));
-	VPersistentMap& Result = *(new (Buffer) VPersistentMap(Context, Path, ExternalAccess, ValueType));
+	VPersistentMap& Result = *(new (Buffer) VPersistentMap(Context, Path, RelativePath, ExternalAccess, ValueType));
 	Result.RegisterWithSaveService();
 	return Result;
 }
@@ -421,6 +421,9 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 		FUtf8String ScratchPath;
 		Visitor.Visit(ScratchPath, TEXT("Path"));
 		Path = FString(::MoveTemp(ScratchPath));
+		FUtf8String ScratchRelativePath;
+		Visitor.Visit(ScratchRelativePath, TEXT("RelativePath"));
+		RelativePath = FString(::MoveTemp(ScratchRelativePath));
 		uint8 ScratchExternalAccess;
 		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
 		ExternalAccess = static_cast<EPersistenceExternalAccess>(ScratchExternalAccess);
@@ -430,6 +433,8 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 	{
 		FUtf8String ScratchPath(Path);
 		Visitor.Visit(ScratchPath, TEXT("Path"));
+		FUtf8String ScratchRelativePath(RelativePath);
+		Visitor.Visit(ScratchRelativePath, TEXT("RelativePath"));
 		std::uint8_t ScratchExternalAccess = static_cast<uint8>(ExternalAccess);
 		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
 	}
@@ -445,7 +450,7 @@ void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key, VVa
 				Pairs.Reserve(UpdatedPairs.Num());
 				for (auto It : UpdatedPairs)
 				{
-					Pairs.Add(FUpdatedPersistentPairVM(Path, It.Key, It.Value));
+					Pairs.Add(FUpdatedPersistentPairVM(Path, RelativePath, It.Key, It.Value));
 				}
 				VerseVM::GetEngineEnvironment()->GetPersistence()->UpdatePersistentPairs(
 					Pairs.GetData(), Pairs.GetData() + Pairs.Num());
@@ -467,7 +472,7 @@ void VPersistentMap::VisitReferencesImpl(TVisitor& Visitor)
 
 void VPersistentMap::RegisterWithSaveService()
 {
-	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, ExternalAccess, *this);
+	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, RelativePath, ExternalAccess, *this);
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VMap);

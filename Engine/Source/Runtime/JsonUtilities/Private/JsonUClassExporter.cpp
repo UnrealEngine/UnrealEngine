@@ -887,6 +887,7 @@ void WriteUField(const UField* Field, FJsonUETypeWriter& Writer)
 					Writer.WriteObjectStart();
 
 					Writer.WriteValue(TEXT("Path"), PersistentVar.Path);
+					Writer.WriteValue(TEXT("RelativePath"), PersistentVar.RelativePath);
 					Writer.WriteValue(TEXT("Property"), PersistentVar.Property.ToString());
 
 					Writer.WriteObjectEnd();
