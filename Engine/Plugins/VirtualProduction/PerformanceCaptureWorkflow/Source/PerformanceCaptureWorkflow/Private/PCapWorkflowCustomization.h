@@ -51,10 +51,23 @@ class PERFORMANCECAPTUREWORKFLOW_API UPCapWorkflowCustomization : public UPrimar
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MocapManager")
 	TArray<FMocapManagerPhase> WorkflowPhases;
+	
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPCapCustomizationModified);
+	UPROPERTY(BlueprintAssignable, Transient, Category="Performance Capture|Customization")
+	FOnPCapCustomizationModified OnPCapCustomizationModified;
+	
+	//~ UObject interface
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+#endif
+	//~ End UObject interface
 
 private:
 	UFUNCTION()
 	static TArray<UClass*> GetAllowedPanelWidgetClasses();
+	
+
 	
 };
 

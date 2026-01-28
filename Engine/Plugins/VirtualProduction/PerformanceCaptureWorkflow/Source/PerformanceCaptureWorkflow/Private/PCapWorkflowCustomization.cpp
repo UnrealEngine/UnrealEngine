@@ -14,3 +14,16 @@ TArray<UClass*> UPCapWorkflowCustomization::GetAllowedPanelWidgetClasses()
 	}
 	return AllowedClasses;
 }
+
+#if WITH_EDITOR
+void UPCapWorkflowCustomization::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	if(PropertyChangedEvent.Property != nullptr)
+	{
+		OnPCapCustomizationModified.Broadcast();
+	}
+}
+#endif
+
