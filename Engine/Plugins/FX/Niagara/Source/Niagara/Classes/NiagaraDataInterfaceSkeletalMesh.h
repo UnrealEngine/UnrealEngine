@@ -329,6 +329,12 @@ enum class ENDISkeletalMesh_SourceMode : uint8
 
 	/** Only use the "Default Mesh" specified. */
 	DefaultMeshOnly,
+
+	/**
+	Search for the component as a child of the Niagara component.
+	It does not recurse the hierarchy, only looking for direct children.
+	*/
+	ChildrenOnly,
 };
 
 UENUM()

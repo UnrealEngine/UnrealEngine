@@ -1675,6 +1675,7 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 	const bool bTrySource = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::Source;
 	const bool bTryAttachParent = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::AttachParent;
 	const bool bTryDefaultMesh = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::DefaultMeshOnly;
+	const bool bTryChildren = SourceMode == ENDISkeletalMesh_SourceMode::ChildrenOnly;
 
 	if (MeshUserParameter.Parameter.IsValid() && InstData && SystemInstance != nullptr)
 	{
@@ -1742,6 +1743,18 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 				// Final fall-back, look for any mesh component on our root actor or any of its parents
 				FoundSkinnedComponent = FindActorSkelMeshComponent(Actor, true);
 			}
+		}
+	}
+	else if (bTryChildren && AttachComponent)
+	{
+		const int32 NumChildren = AttachComponent->GetNumChildrenComponents();
+		for (int32 iChild = 0; iChild < NumChildren; ++iChild)
+		{
+			if (USkinnedMeshComponent* SkinnedComponent = ConvertToValidComponent(AttachComponent->GetChildComponent(iChild)))
+			{
+				FoundSkinnedComponent = SkinnedComponent;
+				break;
+			}				
 		}
 	}
 
