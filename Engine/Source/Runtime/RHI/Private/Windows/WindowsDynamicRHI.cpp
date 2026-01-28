@@ -384,6 +384,121 @@ TOptional<EWindowsRHI> ParseDefaultWindowsRHI()
 	return DefaultRHI;
 }
 
+struct FWindowsGPUInfo
+{
+	uint32 VendorId = 0;
+	uint32 DeviceId = 0;
+	uint64 DedicatedVideoMemory = 0;
+	FString AdapterName;
+};
+
+static void GetGPUInfo(FWindowsGPUInfo& Info)
+{
+	DXGI_ADAPTER_DESC BestDesc = {};
+	TRefCountPtr<IDXGIFactory1> DXGIFactory1;
+	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(DXGIFactory1.GetInitReference()))))
+	{
+		TRefCountPtr<IDXGIAdapter> TempAdapter;
+		for (uint32 AdapterIndex = 0; DXGIFactory1->EnumAdapters(AdapterIndex, TempAdapter.GetInitReference()) != DXGI_ERROR_NOT_FOUND; ++AdapterIndex)
+		{
+			if (TempAdapter)
+			{
+				DXGI_ADAPTER_DESC Desc;
+				TempAdapter->GetDesc(&Desc);
+
+				if (Desc.DedicatedVideoMemory > BestDesc.DedicatedVideoMemory || AdapterIndex == 0)
+				{
+					BestDesc = Desc;
+				}
+			}
+		}
+	}
+
+	Info.VendorId = BestDesc.VendorId;
+	Info.DeviceId = BestDesc.DeviceId;
+	Info.DedicatedVideoMemory = BestDesc.DedicatedVideoMemory;
+	Info.AdapterName = BestDesc.Description;
+
+	if (Info.AdapterName.IsEmpty())
+	{
+		Info.AdapterName = FPlatformMisc::GetPrimaryGPUBrand();
+	}
+}
+
+static bool IsGPUInHardwareListForRHI(const FWindowsGPUInfo& BestGPUInfo, const TCHAR* const ConfigKey, const TCHAR* const MatchingRHIName)
+{
+	TArray<FString> DeviceRHIList;
+	GConfig->GetArray(TEXT("Devices"), ConfigKey, DeviceRHIList, GHardwareIni);
+
+	const FString& GPUBrand = BestGPUInfo.AdapterName;
+	for (const FString& DeviceRHIString : DeviceRHIList)
+	{
+		const TCHAR* Line = *DeviceRHIString;
+
+		ensure(Line[0] == TCHAR('('));
+
+		FString RHIName;
+		FParse::Value(Line + 1, TEXT("RHI="), RHIName);
+
+		FString DeviceName;
+		FParse::Value(Line + 1, TEXT("DeviceName="), DeviceName);
+
+		if (RHIName.Compare(MatchingRHIName, ESearchCase::IgnoreCase) == 0 && GPUBrand.Compare(DeviceName, ESearchCase::IgnoreCase) == 0)
+		{
+			UE_LOG(LogRHI, Log, TEXT("%s: Found RHIName %s with DeviceName %s"), ConfigKey, *RHIName, *DeviceName);
+			return true;
+		}
+
+		FString VendorId;
+		FParse::Value(Line + 1, TEXT("VendorId="), VendorId);
+		uint32 VendorIdInt = FParse::HexNumber(*VendorId);
+
+		FString DeviceId;
+		const bool bSpecificDevice = FParse::Value(Line + 1, TEXT("DeviceId="), DeviceId);
+		uint32 DeviceIdInt = FParse::HexNumber(*DeviceId);
+
+		if (BestGPUInfo.VendorId && (BestGPUInfo.VendorId == VendorIdInt))
+		{
+			if (!bSpecificDevice || (BestGPUInfo.DeviceId && (BestGPUInfo.DeviceId == DeviceIdInt)))
+			{
+				if (RHIName.Compare(MatchingRHIName, ESearchCase::IgnoreCase) == 0)
+				{
+					UE_LOG(LogRHI, Log, TEXT("%s: Found RHIName %s with DeviceName %s, VendorId %s, and DeviceId %s"), ConfigKey, *RHIName, *DeviceName, *VendorId, *DeviceId);
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+static bool ShouldAvoidD3D11_SM5()
+{
+	bool bAvoidD3D11SM5 = false;
+
+	static TOptional<bool> AvoidD3D11SM5;
+	if (AvoidD3D11SM5.IsSet())
+	{
+		bAvoidD3D11SM5 = AvoidD3D11SM5.GetValue();
+	}
+	else
+	{
+		FWindowsGPUInfo BestGPUInfo;
+		GetGPUInfo(BestGPUInfo);
+
+		bAvoidD3D11SM5 = IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceAvoidRHIList"), TEXT("D3D11_SM5"));
+		if (bAvoidD3D11SM5)
+		{
+			UE_LOG(LogRHI, Log, TEXT("Avoiding feature level D3D11 %s"), GetLogName(ERHIFeatureLevel::SM5));
+		}
+
+		AvoidD3D11SM5 = bAvoidD3D11SM5;
+	}
+
+	return bAvoidD3D11SM5;
+}
+
 static TArray<EShaderPlatform> ParseShaderPlatformsConfig(const TCHAR* InSettingName)
 {
 	TArray<FString> TargetedShaderFormats;
@@ -397,11 +512,29 @@ static TArray<EShaderPlatform> ParseShaderPlatformsConfig(const TCHAR* InSetting
 		ShaderPlatforms.AddUnique(ShaderFormatToLegacyShaderPlatform(FName(*ShaderFormat)));
 	}
 
-	ShaderPlatforms.RemoveAll(
-		[](EShaderPlatform ShaderPlatform)
+	if (GIsEditor)
+	{
+		ShaderPlatforms.RemoveAll(
+			[](EShaderPlatform ShaderPlatform)
+			{
+				return FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform) < ERHIFeatureLevel::SM5;
+			});
+	}
+	else if (FCString::Strcmp(InSettingName, TEXT("D3D11TargetedShaderFormats")) == 0)
+	{
+		bool bUseSM5AvoidGPUList = false;
+		if (GConfig->GetBool(TEXT("D3D11_SM5"), TEXT("bUseSM5AvoidGPUList"), bUseSM5AvoidGPUList, GEngineIni))
 		{
-			return GIsEditor && (FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform) < ERHIFeatureLevel::SM5);
-		});
+			if (bUseSM5AvoidGPUList && ShouldAvoidD3D11_SM5())
+			{
+				ShaderPlatforms.RemoveAll(
+					[](EShaderPlatform ShaderPlatform)
+					{
+						return FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform) == ERHIFeatureLevel::SM5;
+					});
+			}
+		}
+	}
 
 	return ShaderPlatforms;
 }
@@ -458,91 +591,6 @@ FParsedWindowsDynamicRHIConfig ParseWindowsDynamicRHIConfig()
 	return Config;
 }
 
-struct FWindowsGPUInfo
-{
-	uint32 VendorId = 0;
-	uint32 DeviceId = 0;
-	uint64 DedicatedVideoMemory = 0;
-	FString AdapterName;
-};
-
-static void GetGPUInfo(FWindowsGPUInfo& Info)
-{
-	DXGI_ADAPTER_DESC BestDesc = {};
-	TRefCountPtr<IDXGIFactory1> DXGIFactory1;
-	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(DXGIFactory1.GetInitReference()))))
-	{
-		TRefCountPtr<IDXGIAdapter> TempAdapter;
-		for (uint32 AdapterIndex = 0; DXGIFactory1->EnumAdapters(AdapterIndex, TempAdapter.GetInitReference()) != DXGI_ERROR_NOT_FOUND; ++AdapterIndex)
-		{
-			if (TempAdapter)
-			{
-				DXGI_ADAPTER_DESC Desc;
-				TempAdapter->GetDesc(&Desc);
-
-				if (Desc.DedicatedVideoMemory > BestDesc.DedicatedVideoMemory || AdapterIndex == 0)
-				{
-					BestDesc = Desc;
-				}
-			}
-		}
-	}
-
-	Info.VendorId = BestDesc.VendorId;
-	Info.DeviceId = BestDesc.DeviceId;
-	Info.DedicatedVideoMemory = BestDesc.DedicatedVideoMemory;
-	Info.AdapterName = BestDesc.Description;
-
-	if (Info.AdapterName.IsEmpty())
-	{
-		Info.AdapterName = FPlatformMisc::GetPrimaryGPUBrand();
-	}
-}
-
-static bool IsGPUInHardwareListForD3D11_ES31(const FWindowsGPUInfo& BestGPUInfo, const TCHAR* const ConfigKey)
-{
-	TArray<FString> DeviceRHIList;
-	GConfig->GetArray(TEXT("Devices"), ConfigKey, DeviceRHIList, GHardwareIni);
-
-	const FString& GPUBrand = BestGPUInfo.AdapterName;
-	for (const FString& DeviceRHIString : DeviceRHIList)
-	{
-		const TCHAR* Line = *DeviceRHIString;
-
-		ensure(Line[0] == TCHAR('('));
-
-		FString RHIName;
-		FParse::Value(Line + 1, TEXT("RHI="), RHIName);
-
-		FString DeviceName;
-		FParse::Value(Line + 1, TEXT("DeviceName="), DeviceName);
-
-		if (RHIName.Compare("D3D11_ES31", ESearchCase::IgnoreCase) == 0 && GPUBrand.Compare(DeviceName, ESearchCase::IgnoreCase) == 0)
-		{
-			UE_LOG(LogRHI, Log, TEXT("%s: Found RHIName %s with DeviceName %s"), ConfigKey, *RHIName, *DeviceName);
-			return true;
-		}
-
-		FString VendorId;
-		FParse::Value(Line + 1, TEXT("VendorId="), VendorId);
-		uint32 VendorIdInt = FParse::HexNumber(*VendorId);
-
-		FString DeviceId;
-		FParse::Value(Line + 1, TEXT("DeviceId="), DeviceId);
-		uint32 DeviceIdInt = FParse::HexNumber(*DeviceId);
-
-		if (BestGPUInfo.VendorId && BestGPUInfo.DeviceId &&
-			BestGPUInfo.VendorId == VendorIdInt && BestGPUInfo.DeviceId == DeviceIdInt &&
-			RHIName.Compare("D3D11_ES31", ESearchCase::IgnoreCase) == 0)
-		{
-			UE_LOG(LogRHI, Log, TEXT("%s: Found RHIName %s with DeviceName %s, VendorId %s, and DeviceId %s"), ConfigKey, *RHIName, *DeviceName, *VendorId, *DeviceId);
-			return true;
-		}
-	}
-
-	return false;
-}
-
 static bool IsForcedToD3D11_ES31()
 {
 	bool bRequireD3D11ES31 = false;
@@ -557,7 +605,7 @@ static bool IsForcedToD3D11_ES31()
 		FWindowsGPUInfo BestGPUInfo;
 		GetGPUInfo(BestGPUInfo);
 
-		bRequireD3D11ES31 = IsGPUInHardwareListForD3D11_ES31(BestGPUInfo, TEXT("DeviceForceRHIList"));
+		bRequireD3D11ES31 = IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceForceRHIList"), TEXT("D3D11_ES31"));
 		if (bRequireD3D11ES31)
 		{
 			UE_LOG(LogRHI, Log, TEXT("Forced feature level to D3D11 %s"), GetLogName(ERHIFeatureLevel::ES3_1));
@@ -584,7 +632,7 @@ static bool ShouldDefaultToPerformanceMode(bool& bOutForceD3D11)
 	FWindowsGPUInfo BestGPUInfo;
 	GetGPUInfo(BestGPUInfo);
 
-	if (IsGPUInHardwareListForD3D11_ES31(BestGPUInfo, TEXT("DeviceDefaultRHIList")))
+	if (IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceDefaultRHIList"), TEXT("D3D11_ES31")))
 	{
 		UE_LOG(LogRHI, Log, TEXT("Default feature level to %s"), GetLogName(ERHIFeatureLevel::ES3_1));
 
