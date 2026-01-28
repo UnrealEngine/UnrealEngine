@@ -39,7 +39,7 @@ public class GameApplication extends Application implements LifecycleObserver //
 	public void onCreate() {
 		super.onCreate();
 		GameApplication.context = getApplicationContext();
-//$${gameApplicationOnCreateAdditions}$$
+//$${gameApplicationOnCreateAdditionsAlways}$$
 
 		ProcessLifecycleOwner.get().getLifecycle().addObserver(this);
 
@@ -64,6 +64,7 @@ public class GameApplication extends Application implements LifecycleObserver //
 		
 		if (!processName.contains("psoprogramservice"))
 		{
+//$${gameApplicationOnCreateAdditions}$$
 			NetworkChangedManager.getInstance().initNetworkCallback(this);
 		}
 	}

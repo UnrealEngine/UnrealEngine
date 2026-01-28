@@ -437,6 +437,12 @@ namespace UnrealBuildTool
 	 * 	<!-- optional additional interfaces that GameApplication can implement in GameApplication.java (must start with a comma and list interfaces using commas) -->
 	 * 	<gameApplicationImplementsAdditions> </gameApplicationImplementsAdditions>
 	 * 	
+	 *	<!-- optional additions to GameApplication onCreate in GameApplication.java (all processes) -->
+	 *	<gameApplicationOnCreateAdditionsAlways> </gameApplicationOnCreateAdditionsAlways>
+	 *  
+	 *	<!-- optional additions to GameApplication onCreate in GameApplication.java (non-PSO processes) -->
+	 *	<gameApplicationOnCreateAdditions> </gameApplicationOnCreateAdditions>
+	 *  
 	 * 	<!-- optional libraries to load in GameActivity.java before libUnreal.so -->
 	 * 	<soLoadLibrary>	</soLoadLibrary>
 	 * 	
