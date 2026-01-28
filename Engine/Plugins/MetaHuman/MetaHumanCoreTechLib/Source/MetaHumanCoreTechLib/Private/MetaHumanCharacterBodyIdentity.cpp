@@ -129,17 +129,25 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 			
 			TArray<uint8> LegacyDNABuffer;
 			FFileHelper::LoadFileToArray(LegacyDNABuffer, *LegacyCombinedDNAPath);
-			TSharedPtr<IDNAReader> LegacyCombinedDNAReader = ReadDNAFromBuffer(&LegacyDNABuffer, EDNADataLayer::All);
 
-			std::string StdStringBodyTypeName(TCHAR_TO_UTF8(*BodyTypeName));
-			if (LegacyCombinedDNAReader)
+			if (!LegacyDNABuffer.IsEmpty())
 			{
-				MHCBodyAPI->AddLegacyBody(LegacyCombinedDNAReader->Unwrap(), StdStringBodyTypeName);
-				BodyTypeLegacyIndexMap.Add(BodyType, MHCBodyAPI->NumLegacyBodies() - 1);
+				TSharedPtr<IDNAReader> LegacyCombinedDNAReader = ReadDNAFromBuffer(&LegacyDNABuffer, EDNADataLayer::All);
+
+				std::string StdStringBodyTypeName(TCHAR_TO_UTF8(*BodyTypeName));
+				if (LegacyCombinedDNAReader)
+				{
+					MHCBodyAPI->AddLegacyBody(LegacyCombinedDNAReader->Unwrap(), StdStringBodyTypeName);
+					BodyTypeLegacyIndexMap.Add(BodyType, MHCBodyAPI->NumLegacyBodies() - 1);
+				}
+				else
+				{
+					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC legacy body type %s"), *BodyTypeName);
+				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC legacy body type %s"), *BodyTypeName);
+				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Failed to load MHC legacy body type %s dna file. Please make sure the file exists."), *BodyTypeName);
 			}
 		}
 	}
