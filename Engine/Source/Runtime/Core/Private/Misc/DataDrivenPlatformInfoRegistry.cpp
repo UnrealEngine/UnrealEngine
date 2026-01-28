@@ -258,6 +258,7 @@ static inline FName GetSectionString(const FConfigSection& Section, FName Key, F
 #if DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
 static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 {
+#if UE_ENABLE_CONFIG_SYSTEM
 	if (!FParse::Param(FCommandLine::Get(), TEXT("NoPreviewPlatforms")))
 	{
 		// walk over the file looking for PreviewPlatform sections
@@ -348,8 +349,9 @@ static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 			}
 		}
 	}
+#endif // UE_ENABLE_CONFIG_SYSTEM
 }
-#endif
+#endif // DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
 
 static void LoadDDPIIniSettings(const FConfigFile& IniFile, FDataDrivenPlatformInfo& Info, FName PlatformName)
 {

@@ -232,6 +232,8 @@ public class Core : ModuleRules
 		}
 		PublicDefinitions.Add("UE_ENABLE_ICU=" + (Target.bCompileICU ? "1" : "0")); // Enable/disable (=1/=0) ICU usage in the codebase. NOTE: This flag is for use while integrating ICU and will be removed afterward.
 
+		PublicDefinitions.Add($"UE_ENABLE_CONFIG_SYSTEM={(Target.bEnableConfigSystem ? 1 : 0)}");
+
 		// If we're compiling with the engine, then add Core's engine dependencies
 		if (Target.bCompileAgainstEngine && !Target.bBuildRequiresCookedData)
 		{

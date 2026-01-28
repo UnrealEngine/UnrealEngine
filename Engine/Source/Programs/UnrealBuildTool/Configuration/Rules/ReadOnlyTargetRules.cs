@@ -168,6 +168,8 @@ namespace UnrealBuildTool
 
 		public bool bCompilePython => Inner.bCompilePython;
 
+		public bool bEnableConfigSystem => Inner.bEnableConfigSystem;
+
 		public bool bBuildEditor => Inner.bBuildEditor;
 
 		public bool bBuildRequiresCookedData => Inner.bBuildRequiresCookedData;

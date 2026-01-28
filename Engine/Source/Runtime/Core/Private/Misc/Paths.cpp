@@ -686,10 +686,9 @@ const TArray<FString>& FPaths::GetEngineLocalizationPaths()
 		if(GConfig && GConfig->IsReadyForUse())
 		{
 			GConfig->GetArray( TEXT("Internationalization"), TEXT("LocalizationPaths"), StaticData.EngineLocalizationPaths, GEngineIni );
-			if(!StaticData.EngineLocalizationPaths.Num())
-			{
-				UE_LOG(LogInit, Warning, TEXT("No paths for engine localization data were specifed in the engine configuration."));
-			}
+#if UE_ENABLE_ICU
+			UE_CLOG(!StaticData.EngineLocalizationPaths.Num(), LogInit, Warning, TEXT("No paths for engine localization data were specifed in the engine configuration."));
+#endif
 			StaticData.bEngineLocalizationPathsInitialized = true;
 		}
 		else
@@ -782,10 +781,9 @@ const TArray<FString>& FPaths::GetGameLocalizationPaths()
 		if(GConfig && GConfig->IsReadyForUse())
 		{
 			GConfig->GetArray( TEXT("Internationalization"), TEXT("LocalizationPaths"), StaticData.GameLocalizationPaths, GGameIni );
-			if(!StaticData.GameLocalizationPaths.Num()) // Failed to find localization path.
-			{
-				UE_LOG(LogPaths, Warning, TEXT("No paths for game localization data were specifed in the game configuration."));
-			}
+#if UE_ENABLE_ICU
+			UE_CLOG(!StaticData.GameLocalizationPaths.Num(), LogPaths, Warning, TEXT("No paths for game localization data were specifed in the game configuration."));
+#endif
 			StaticData.bGameLocalizationPathsInitialized = true;
 		}
 	}

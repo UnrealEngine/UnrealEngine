@@ -39,9 +39,9 @@
 #include "Logging/MessageLog.h"
 #include <limits>
 
-// if set to 1, this will make sure FCOnfigCacheIni::GetString (and friends) is thread safe from dynamic layer loading, and SafeReload
+// if set to 1, this will make sure FConfigCacheIni::GetString (and friends) is thread safe from dynamic layer loading, and SafeReload
 // if set to 0, this will behave as 2025 and before (no safety for GetString)
-// note that if you bypass FConfigCache::Get* and use FCOnfigFile::Get*, then it will not be threadsafe
+// note that if you bypass FConfigCache::Get* and use FConfigFile::Get*, then it will not be threadsafe
 #define UE_THREAD_SAFETY_PROTECT_GETSTRING 1
 
 // if set to 1, GetString (GetInt, etc) will be slower, but SafeUnload will unload more memory
@@ -6649,6 +6649,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 		// create GConfig
 		GConfig = new FConfigCacheIni(EConfigCacheType::DiskBacked, FPlatformProperties::IniPlatformName(), true /* bInGloballyRegistered */);
 
+	#if UE_ENABLE_CONFIG_SYSTEM
 		// create a context object that we will use for all of the main ini files
 		FConfigContext Context = FConfigContext::ReadIntoGConfig();
 
@@ -6680,6 +6681,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 
 		// load editor, etc config files
 		LoadRemainingConfigFiles(Context);
+	#endif // UE_ENABLE_CONFIG_SYSTEM
 	}
 
 	FCoreDelegates::TSOnConfigSectionsChanged().AddStatic(OnConfigSectionsChanged);
