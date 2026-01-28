@@ -53,12 +53,30 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	UE_API void SetWrapping(bool InWrapping);
+	UE_API void SetAutoWrap(bool InAutoWrap);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
-	bool GetWrapping() const
+	bool GetAutoWrap() const
 	{
-		return Wrapping;
+		return AutoWrap;
+	}
+
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
+	UE_API void SetWrapWidth(float InWrapWidth);
+
+	UFUNCTION(BlueprintCallable, Category = "UI Framework")
+	float GetWrapWidth() const
+	{
+		return WrapWidth;
+	}
+
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
+	UE_API void SetWrappingPolicy(ETextWrappingPolicy InWrappingPolicy);
+
+	UFUNCTION(BlueprintCallable, Category = "UI Framework")
+	ETextWrappingPolicy GetWrappingPolicy() const
+	{
+		return WrappingPolicy;
 	}
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
@@ -92,7 +110,13 @@ private:
 	UE_API void OnRep_TextSize();
 
 	UFUNCTION()
-	UE_API void OnRep_Wrapping();
+	UE_API void OnRep_AutoWrap();
+
+	UFUNCTION()
+	UE_API void OnRep_WrapWidth();
+
+	UFUNCTION()
+	UE_API void OnRep_WrappingPolicy();
 
 	UFUNCTION()
 	UE_API void OnRep_Justification();
@@ -112,7 +136,13 @@ protected:
 	virtual void SetTextSizeToWidget(float)
 	{
 	}
-	virtual void SetWrappingToWidget(bool)
+	virtual void SetAutoWrapToWidget(bool)
+	{
+	}
+	virtual void SetWrapWidthToWidget(float)
+	{
+	}
+	virtual void SetWrappingPolicyToWidget(ETextWrappingPolicy)
 	{
 	}
 	virtual void SetJustificationToWidget(ETextJustify::Type)
@@ -135,8 +165,14 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_TextSize)
 	float TextSize = 24.0;
 
-	UPROPERTY(ReplicatedUsing = OnRep_Wrapping)
-	bool Wrapping = false;
+	UPROPERTY(ReplicatedUsing = OnRep_AutoWrap)
+	bool AutoWrap = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_WrapWidth)
+	float WrapWidth = 0.0f;
+
+	UPROPERTY(ReplicatedUsing = OnRep_WrappingPolicy)
+	ETextWrappingPolicy WrappingPolicy;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Justification)
 	TEnumAsByte<ETextJustify::Type> Justification;
@@ -188,7 +224,9 @@ protected:
 	UE_API virtual void SetOverflowPolicyToWidget(ETextOverflowPolicy) override;
 	UE_API virtual void SetTextColorToWidget(FLinearColor) override;
 	UE_API virtual void SetTextSizeToWidget(float) override;
-	UE_API virtual void SetWrappingToWidget(bool) override;
+	UE_API virtual void SetAutoWrapToWidget(bool) override;
+	UE_API virtual void SetWrapWidthToWidget(float) override;
+	UE_API virtual void SetWrappingPolicyToWidget(ETextWrappingPolicy) override;
 	UE_API virtual void SetShadowOffsetToWidget(FVector2f);
 	UE_API virtual void SetShadowColorToWidget(FLinearColor);
 
