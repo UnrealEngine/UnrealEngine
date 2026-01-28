@@ -221,6 +221,9 @@ public class Core : ModuleRules
 			PrivateDefinitions.Add("UE_MB3_MAX_SMALL_POOL_SIZE=14336");
 			PrivateDefinitions.Add("UE_MBC_MAX_LISTED_SMALL_POOL_SIZE=14336");
 			PrivateDefinitions.Add("UE_MBC_NUM_LISTED_SMALL_POOLS=48");
+
+			PrivateDependencyModuleNames.Add("mimalloc212");
+			PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
 		}
 
 		if (Target.bCompileICU == true)

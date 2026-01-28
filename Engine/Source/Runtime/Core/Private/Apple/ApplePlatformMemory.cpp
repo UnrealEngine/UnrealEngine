@@ -27,6 +27,7 @@
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocBinned2.h"
 #include "HAL/MallocBinned3.h"
+#include "HAL/MallocMimalloc.h"
 #include "CoreGlobals.h"
 
 #include <stdlib.h>
@@ -221,45 +222,54 @@ void FApplePlatformMemory::Init()
 	
 }
 
-void FApplePlatformMemory::SetAllocatorToUse()
+#ifndef UE_APPLE_USE_MIMALLOC_MIN_FREE_RAM_MB
+#	define UE_APPLE_USE_MIMALLOC_MIN_FREE_RAM_MB 0
+#endif
+
+void SelectAllocatorToUse(const FPlatformMemoryStats& MemStats)
 {
     // force Ansi allocator in particular cases
     if(getenv("UE4_FORCE_MALLOC_ANSI") != nullptr)
     {
 		NSLog(@"UE4_FORCE_MALLOC_ANSI is set, using Ansi allocator.\n");
-        AllocatorToUse = EMemoryAllocatorToUse::Ansi;
+        FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Ansi;
         return;
     }
     if (FORCE_ANSI_ALLOCATOR)
     {
 		NSLog(@"FORCE_ANSI_ALLOCATOR defined, using Ansi allocator.\n");
-        AllocatorToUse = EMemoryAllocatorToUse::Ansi;
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Ansi;
         return;
     }
-
+	if (UE_APPLE_USE_MIMALLOC_MIN_FREE_RAM_MB && ((MemStats.AvailablePhysical / 1024 / 1024) >= UE_APPLE_USE_MIMALLOC_MIN_FREE_RAM_MB))
+	{
+		NSLog(@"Using mimalloc allocator.\n");
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Mimalloc;
+		return;
+	}
 	if (USE_MALLOC_BINNED3)
 	{
-		if (!CanOverallocateVirtualMemory())
+		if (!FApplePlatformMemory::CanOverallocateVirtualMemory())
 		{
 			NSLog(@"MallocBinned3 requested but com.apple.developer.kernel.extended-virtual-addressing entitlement not found. Check your entitlements. Falling back to Ansi.\n");
-			AllocatorToUse = EMemoryAllocatorToUse::Ansi;
+			FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Ansi;
 			return;
 		}
 
 		NSLog(@"Using MallocBinned3 allocator.\n");
-		AllocatorToUse = EMemoryAllocatorToUse::Binned3;
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Binned3;
 		return;
 	}
     else if (USE_MALLOC_BINNED2)
     {
 		NSLog(@"Using MallocBinned2 allocator.\n");
-        AllocatorToUse = EMemoryAllocatorToUse::Binned2;
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Binned2;
         return;
     }
     else
     {
 		NSLog(@"Defaulting to Ansi allocator.\n");
-        AllocatorToUse = EMemoryAllocatorToUse::Ansi;
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Ansi;
         return;
     }
 }
@@ -272,13 +282,13 @@ FMalloc* FApplePlatformMemory::BaseAllocator()
 		return Instance;
 	}
 
-	FPlatformMemoryStats MemStats = FApplePlatformMemory::GetStats();
+	const FPlatformMemoryStats MemStats = FApplePlatformMemory::GetStats();
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FLowLevelMemTracker::Get().SetProgramSize(MemStats.UsedPhysical);
 #endif
 	FPlatformMemory::ProgramSize = MemStats.UsedPhysical;
 
-    SetAllocatorToUse();
+	SelectAllocatorToUse(MemStats);
     
     switch (AllocatorToUse)
     {
@@ -287,6 +297,12 @@ FMalloc* FApplePlatformMemory::BaseAllocator()
             Instance = new FMallocAnsi();
             break;
         }
+
+		case EMemoryAllocatorToUse::Mimalloc:
+		{
+			Instance = new FMallocMimalloc();
+			break;
+		}
 
 		case EMemoryAllocatorToUse::Binned3:
 		{

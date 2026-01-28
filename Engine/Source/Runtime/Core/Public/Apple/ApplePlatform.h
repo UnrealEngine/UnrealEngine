@@ -27,6 +27,7 @@
 #define PLATFORM_SUPPORTS_TEXTURE_STREAMING				1
 #define PLATFORM_SUPPORTS_STACK_SYMBOLS					1
 #define PLATFORM_IS_ANSI_MALLOC_THREADSAFE				1
+#define PLATFORM_SUPPORTS_MIMALLOC						1
 
 #define PLATFORM_BREAK()                                __builtin_debugtrap()
 
