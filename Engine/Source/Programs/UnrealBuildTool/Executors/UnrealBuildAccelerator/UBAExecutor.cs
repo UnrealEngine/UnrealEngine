@@ -115,33 +115,60 @@ namespace UnrealBuildTool
 		// Event invoked when ISessionServer is created. Can be used to for example register virtual files etc
 		public event SessionCreatedDelegate? OnSessionCreated;
 
-		public static DirectoryReference UbaBinariesDir
+		public static OSPlatform GetHostPlatform()
 		{
-			get
+			if (OperatingSystem.IsLinux())
 			{
-				if (OperatingSystem.IsWindows())
-				{
-					#pragma warning disable CA1308 // Normalize strings to uppercase
-					return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator", RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant());
-					#pragma warning restore CA1308 // Normalize strings to uppercase
-				}
-				else if (OperatingSystem.IsLinux())
-				{
-					if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
-					{
-						return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", "UnrealBuildAccelerator");
-					}
-					else if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
-					{
-						return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "LinuxArm64", "UnrealBuildAccelerator");
-					}
-				}
-				else if (OperatingSystem.IsMacOS())
-				{
-					return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Mac", "UnrealBuildAccelerator");
-				}
-				throw new PlatformNotSupportedException();
+				return OSPlatform.Linux;
 			}
+			if (OperatingSystem.IsWindows())
+			{
+				return OSPlatform.Windows;
+			}
+			return OSPlatform.OSX;
+		}
+
+		public static string GetPlatformName(OSPlatform platform)
+		{
+			if (platform == OSPlatform.Windows)
+			{
+				return "Win64";
+			}
+			if (platform == OSPlatform.Linux)
+			{
+				return "Linux";
+			}
+			if (platform == OSPlatform.OSX)
+			{
+				return "Mac";
+			}
+			throw new PlatformNotSupportedException();
+		}
+
+		public static DirectoryReference GetUbaBinariesDir(OSPlatform platform)
+		{
+			if (platform == OSPlatform.Windows)
+			{
+				#pragma warning disable CA1308 // Normalize strings to uppercase
+				return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator", RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant());
+				#pragma warning restore CA1308 // Normalize strings to uppercase
+			}
+			else if (platform == OSPlatform.Linux)
+			{
+				//if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+				{
+					return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", "UnrealBuildAccelerator");
+				}
+				//else if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
+				//{
+				//	return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "LinuxArm64", "UnrealBuildAccelerator");
+				//}
+			}
+			else if (platform == OSPlatform.OSX)
+			{
+				return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Mac", "UnrealBuildAccelerator");
+			}
+			throw new PlatformNotSupportedException();
 		}
 
 		internal static UnrealBuildAcceleratorConfig GetAppliedConfig(IEnumerable<TargetDescriptor> targetDescriptors)
@@ -190,6 +217,7 @@ namespace UnrealBuildTool
 
 			if (!UBAConfig.bForceNoCache)
 			{
+				// These are non-coordinator cache servers. Coordinators can also provide cache servers
 				const string ProviderPrefix = "Uba.CacheProvider";
 
 				IEnumerable<string> providers = Unreal.IsBuildMachine()
@@ -302,7 +330,9 @@ namespace UnrealBuildTool
 			DirectoryReference.CreateDirectory(ubaTraceFile.Directory);
 			Log.BackupLogFile(ubaTraceFile);
 
-			FileReference configFile = FileReference.Combine(UbaBinariesDir, "UbaHost.toml");
+			DirectoryReference ubaBinariesDir = GetUbaBinariesDir(GetHostPlatform());
+
+			FileReference configFile = FileReference.Combine(ubaBinariesDir, "UbaHost.toml");
 			_config = EpicGames.UBA.IConfig.LoadConfig(configFile.FullName);
 			if (!String.IsNullOrEmpty(UBAConfig.CompressionLevel))
 			{
@@ -414,7 +444,7 @@ namespace UnrealBuildTool
 
 			if (!UBAConfig.bDisableRemote)
 			{
-				_server.SetClientsConfig(FileReference.Combine(UbaBinariesDir, "UbaAgent.toml").FullName);
+				_server.SetClientsConfig(FileReference.Combine(ubaBinariesDir, "UbaAgent.toml").FullName);
 
 				_server.StartServer(UBAConfig.Host, UBAConfig.Port, Crypto);
 			}
@@ -655,7 +685,7 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		static void LaunchVisualizerWin()
 		{
-			FileReference visualizerPath = FileReference.Combine(UbaBinariesDir, "UbaVisualizer.exe");
+			FileReference visualizerPath = FileReference.Combine(GetUbaBinariesDir(OSPlatform.Windows), "UbaVisualizer.exe");
 			FileReference tempPath = FileReference.Combine(new DirectoryReference(System.IO.Path.GetTempPath()), visualizerPath.GetFileName());
 			if (!FileReference.Exists(visualizerPath))
 			{
@@ -698,7 +728,7 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("macos")]
 		static void LaunchVisualizerMac()
 		{
-			DirectoryReference visualizerPath = DirectoryReference.Combine(UbaBinariesDir, "UbaVisualizer.app");
+			DirectoryReference visualizerPath = DirectoryReference.Combine(GetUbaBinariesDir(OSPlatform.OSX), "UbaVisualizer.app");
 			if (!DirectoryReference.Exists(visualizerPath))
 			{
 				return;

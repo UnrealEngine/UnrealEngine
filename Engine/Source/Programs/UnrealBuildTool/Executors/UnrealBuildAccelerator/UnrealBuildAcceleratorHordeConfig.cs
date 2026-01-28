@@ -236,6 +236,10 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaCacheDesiredConnectionCount")]
 		[CommandLine("-UBAHordeCacheDesiredConnectionCount=")]
 		public int CacheDesiredConnectionCount { get; set; } = 1;
+
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaAgentPlatform")]
+		[XmlConfigFile(Category = "Horde", Name = "AgentPlatform")]
+		public string? AgentPlatform { get; set; }
 	}
 
 	#region Extension methods
