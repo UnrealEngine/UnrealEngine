@@ -110,7 +110,7 @@ namespace Metasound::Engine
 				TArray<FString> PathStrings;
 				Algo::Transform(TagDatas, PathStrings, [](const FMetaSoundAssetClassInfo& WarnInfo) { return WarnInfo.AssetPath.ToString(); });
 				UE_LOG(LogMetaSound, Warning,
-					TEXT("MetaSoundAssetManager has registered multiple assets with key '%s':\n%s\n"),
+					TEXT("MetaSoundAssetManager has registered multiple assets with key '%s':\n%s\n. Reassign the class name of colliding assets by using the Reassign Asset Class Guid asset action in the right click -> Asset Actions menu of the MetaSound."),
 					*AssetKey.ToString(),
 					*FString::Join(PathStrings, TEXT("\n")));
 			}
@@ -1056,6 +1056,54 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 #if WITH_EDITOR
+	bool FMetaSoundAssetManager::ReplaceReferencesInAssetInternal(UObject* MetaSoundObject, const TMap<FNodeRegistryKey, FNodeRegistryKey>& InOldToNewReferenceKeys) const
+	{
+		MetaSoundObject->Modify();
+		FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSoundObject);
+		const bool bDependencyUpdated = Builder.UpdateDependencyRegistryData(InOldToNewReferenceKeys);
+		if (bDependencyUpdated)
+		{
+			Builder.RemoveUnusedDependencies();
+			if (FMetasoundAssetBase* AssetBase = GetAsAsset(*MetaSoundObject); ensure(AssetBase))
+			{
+				AssetBase->RebuildReferencedAssetClasses();
+			}
+			return true;
+		}
+		return false;
+	}
+	
+	bool FMetaSoundAssetManager::ReplaceReferencesInAsset(TScriptInterface<IMetaSoundDocumentInterface> InMetaSound, const Frontend::FNodeRegistryKey& OldClassKey, const Frontend::FNodeRegistryKey& NewClassKey) const
+	{
+		using namespace Frontend;
+
+		bool bReferencesReplaced = false;
+
+#if WITH_EDITORONLY_DATA
+		if (!NewClassKey.IsValid())
+		{
+			return bReferencesReplaced;
+		}
+		
+		if (UObject* MetaSoundObject = InMetaSound.GetObject())
+		{
+			FMetaSoundClassInfo ClassInfo;
+			const bool bNewClassExists = ISearchEngine::Get().FindClassWithHighestVersion(NewClassKey.ClassName, ClassInfo);
+			if (bNewClassExists)
+			{
+				TMap<FNodeRegistryKey, FNodeRegistryKey> OldToNewReferenceKeys = { { OldClassKey, NewClassKey } };
+				bReferencesReplaced = ReplaceReferencesInAssetInternal(MetaSoundObject, OldToNewReferenceKeys);
+			}
+			else
+			{
+				UE_LOG(LogMetaSound, Display, TEXT("Cannot replace references in MetaSound asset '%s': NewClass '%s' does not exist"), *InMetaSound.GetObject()->GetFullName(), *NewClassKey.ToString());
+			}
+		}
+		
+#endif // WITH_EDITORONLY_DATA
+		return bReferencesReplaced;
+	}
+	
 	bool FMetaSoundAssetManager::ReplaceReferencesInDirectory(const TArray<FMetaSoundAssetDirectory>& InDirectories, const Frontend::FNodeRegistryKey& OldClassKey, const Frontend::FNodeRegistryKey& NewClassKey) const
 	{
 		using namespace Frontend;
@@ -1080,18 +1128,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if (UObject* MetaSoundObject = AssetData.GetAsset())
 				{
-					MetaSoundObject->Modify();
-					FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSoundObject);
-					const bool bDependencyUpdated = Builder.UpdateDependencyRegistryData(OldToNewReferenceKeys);
-					if (bDependencyUpdated)
-					{
-						bReferencesReplaced = true;
-						Builder.RemoveUnusedDependencies();
-						if (FMetasoundAssetBase* AssetBase = GetAsAsset(*MetaSoundObject); ensure(AssetBase))
-						{
-							AssetBase->RebuildReferencedAssetClasses();
-						}
-					}
+					bReferencesReplaced |= ReplaceReferencesInAssetInternal(MetaSoundObject, OldToNewReferenceKeys);
 				}
 			});
 		}

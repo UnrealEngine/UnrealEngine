@@ -96,6 +96,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API void RegisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
 
 #if WITH_EDITOR
+		UE_API bool ReplaceReferencesInAsset(TScriptInterface<IMetaSoundDocumentInterface> InMetaSound, const Frontend::FNodeRegistryKey& OldClassKey, const Frontend::FNodeRegistryKey& NewClassKey) const;
 		UE_API bool ReplaceReferencesInDirectory(const TArray<FMetaSoundAssetDirectory>& InDirectories, const FNodeRegistryKey& OldClassKey, const FNodeRegistryKey& NewClassKey) const;
 #endif // WITH_EDITOR
 
@@ -188,9 +189,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(int32 InLoadID);
 		void RemoveLoadingDependencies(int32 InLoadID);
 		void OnReferencedAssetsLoaded(int32 InLoadID);
+
 #endif // WITH_EDITORONLY_DATA
 
 		bool GetReferencedPresetHierarchyInternal(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const;
+
+#if WITH_EDITOR
+		bool ReplaceReferencesInAssetInternal(UObject* MetaSoundObject, const TMap<FNodeRegistryKey, FNodeRegistryKey>& InOldToNewReferenceKeys) const;
+#endif // WITH_EDITOR
 
 		struct FPackageLoadedArgs
 		{

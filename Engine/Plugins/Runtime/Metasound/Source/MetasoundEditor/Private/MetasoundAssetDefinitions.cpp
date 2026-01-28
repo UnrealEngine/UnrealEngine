@@ -165,7 +165,112 @@ namespace Metasound::Editor
 				}
 			}
 		}
+		
+		void ExecuteReassignClassName(const FToolMenuContext& MenuContext)
+		{
+			using namespace Frontend;
+			using namespace Engine;
+			if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(MenuContext))
+			{
+				FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
+				UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+				check(AssetEditorSubsystem);
+				const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
+				TArray<UPackage*> PackagesToCheckout;
+				
+				// MetaSound asset filter
+				TArray<FTopLevelAssetPath> ClassNames;
+				IMetasoundUObjectRegistry::Get().IterateRegisteredUClasses([&ClassNames](UClass& InClass)
+				{
+					ClassNames.Add(InClass.GetClassPathName());
+				});
+
+				FARFilter MetaSoundFilter;
+				MetaSoundFilter.ClassPaths = ClassNames;
+				MetaSoundFilter.bRecursiveClasses = true;
+
+				// Get selected objects
+				const TArray<UObject*> Objects = Context->LoadSelectedObjects<UObject>();
+				for (UObject* SelectedObject : Objects)
+				{
+					if (!SelectedObject)
+					{
+						continue;
+					}
+					
+					// Get all assets that reference this one, filtered to MetaSounds
+					const FTopLevelAssetPath MetaSoundPath(SelectedObject);
+					TArray<FName> OnDiskReferencers;
+					AssetRegistry.GetReferencers(MetaSoundPath.GetPackageName(), OnDiskReferencers);
+					
+					TArray<FAssetData> MetaSoundReferencers;
+					if (!OnDiskReferencers.IsEmpty())
+					{
+						MetaSoundFilter.PackageNames = OnDiskReferencers;
+						AssetRegistry.GetAssets(MetaSoundFilter, MetaSoundReferencers);
+					}
+
+					TArray<UObject*> ReferencingObjects;
+					Algo::TransformIf(MetaSoundReferencers, ReferencingObjects,
+					[](const FAssetData& InAssetData)
+					{
+						return InAssetData.GetAsset() != nullptr;
+					},	
+					[](const FAssetData& InAssetData)
+					{
+						return InAssetData.GetAsset();
+					});
+
+					// Close open editors to prevent editor graph errors before reference fixup 
+					for (UObject* ReferencingObject : ReferencingObjects)
+					{
+						AssetEditorSubsystem->CloseAllEditorsForAsset(ReferencingObject);
+					}
+
+					// Reassign class name
+					const TScriptInterface<IMetaSoundDocumentInterface> DocInterface(SelectedObject);
+					if (const IMetaSoundDocumentInterface* Interface = DocInterface.GetInterface())
+					{
+						const FMetasoundFrontendClassMetadata& RootGraphMetadata = Interface->GetConstDocument().RootGraph.Metadata;
+						const FMetasoundFrontendVersionNumber& Version = RootGraphMetadata.GetVersion();
+						const FNodeRegistryKey OldRegistryKey(EMetasoundFrontendClassType::External, RootGraphMetadata.GetClassName(), Version);
+						
+						if (AssetManager.ReassignClassName(DocInterface))
+						{
+							SelectedObject->MarkPackageDirty();
+							PackagesToCheckout.Emplace(SelectedObject->GetPackage());
+
+							// Replace references in objects referencing the asset
+							const FNodeRegistryKey NewRegistryKey(EMetasoundFrontendClassType::External, RootGraphMetadata.GetClassName(), Version);
+							for (UObject* ReferencingObject : ReferencingObjects)
+							{
+								if (AssetManager.ReplaceReferencesInAsset(ReferencingObject, OldRegistryKey, NewRegistryKey))
+								{
+									ReferencingObject->MarkPackageDirty();
+									PackagesToCheckout.Emplace(ReferencingObject->GetPackage());
+								}
+								else
+								{
+									UE_LOG(LogMetaSound, Warning, TEXT("Could not replace references in MetaSound '%s' after reassigning class name of MetaSound '%s'"), *ReferencingObject->GetFullName(), *SelectedObject->GetFullName());								
+								}
+							}
+						}
+						else
+						{
+							UE_LOG(LogMetaSound, Warning, TEXT("Could not reassign class name of MetaSound '%s'"), *SelectedObject->GetFullName());								
+						}
+					}
+				}
+
+				// Save/checkout
+				if (!PackagesToCheckout.IsEmpty())
+				{
+					FEditorFileUtils::PromptToCheckoutPackages(false, PackagesToCheckout);
+				}
+			}
+		}
+		
 		void RegisterAndSetObjectSettings(IMetasoundEditorModule& MetaSoundEditorModule, UMetaSoundEditorSubsystem& EditorSubsystem, UMetaSoundPatch& NewMetaSound, UMetaSoundPatch& ParentMetaSound)
 		{
 			if (MetaSoundEditorModule.IsRestrictedMode())
@@ -260,9 +365,9 @@ namespace Metasound::Editor
 						{
 							constexpr bool bCheckDirty = false;
 							constexpr bool bPromptToSave = false;
-							TArray<UPackage*> OutermostPackagesToSave;
-							OutermostPackagesToSave.Add(InObject->GetOutermost());
-							FEditorFileUtils::PromptForCheckoutAndSave(OutermostPackagesToSave, bCheckDirty, bPromptToSave);
+							TArray<UPackage*> OutermostPackagesToCheckout;
+							OutermostPackagesToCheckout.Add(InObject->GetOutermost());
+							FEditorFileUtils::PromptForCheckoutAndSave(OutermostPackagesToCheckout, bCheckDirty, bPromptToSave);
 						}
 					};
 				}
@@ -1036,6 +1141,31 @@ namespace MenuExtension_MetaSoundTemplate
 				const UClass* MetaSoundClass = UMetaSoundPatch::StaticClass();
 				check(MetaSoundClass);
 				AssetDefinitionsPrivate::AddPresetActions(AssetIcon, *MetaSoundClass, *MetaSoundClass, MoveTemp(CreateAction), FPresetDocumentConfiguration::StaticStruct()->GetDisplayNameText());
+			}
+
+			// Asset actions
+			{
+				const FNewToolMenuSectionDelegate AssetActionsSectionDelegate = FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				{
+					InSection.AddMenuEntry(
+						"ReassignClassName",
+						LOCTEXT("ReassignClassNameTitle", "Reassign Asset Class Guid"),
+						LOCTEXT("ReassignClassNameTooltipText", "Reassigns class name (asset class guid) on selected assets and fixes up asset references.\n" \
+									"Useful for fixing up asset key errors caused by MetaSound assets with duplicate class names, \n " \
+									"which can occur when assets are duplicated outside of the editor."),
+						FSlateIcon(),
+						FToolMenuExecuteAction::CreateStatic(&AssetDefinitionsPrivate::ExecuteReassignClassName)
+					);
+				});
+
+				Metasound::IMetasoundUObjectRegistry::Get().IterateRegisteredUClasses([&AssetActionsSectionDelegate](UClass& InClass)
+				{
+					const FString MenuName = TEXT("ContentBrowser.AssetContextMenu.") + InClass.GetName() + TEXT(".AssetActionsSubMenu");
+					UToolMenu* AssetActionsMenu = UToolMenus::Get()->ExtendMenu(FName(MenuName));
+					FToolMenuSection& MetaSoundAssetActionsMenu = AssetActionsMenu->AddSection("MetaSoundAssetContextActions", LOCTEXT("MetaSoundAssetContextActionsMenuHeading", "MetaSound"));
+
+					MetaSoundAssetActionsMenu.AddDynamicEntry(NAME_None, AssetActionsSectionDelegate);
+				});
 			}
  		}));
 	});
