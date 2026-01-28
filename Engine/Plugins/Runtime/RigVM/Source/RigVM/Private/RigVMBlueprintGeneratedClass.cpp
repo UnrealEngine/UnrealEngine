@@ -24,8 +24,8 @@ uint8* URigVMBlueprintGeneratedClass::GetPersistentUberGraphFrame(UObject* Obj, 
 
 void URigVMBlueprintGeneratedClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph)
 {
-	// Skip SKEL classes.
-	if (InObj->GetName().StartsWith(TEXT("SKEL_")) || InObj->GetName().StartsWith(TEXT("Default__SKEL_")))
+	// Skip internal classes, such as skeleton and reinstancing.
+	if (IsInternalClass())
 	{
 		return;
 	}
@@ -55,22 +55,9 @@ void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 		return;
 	}
 
-	// If we're the blueprint skeleton class, we don't need the VM. We should be an empty vessel. Ideally there should
-	// be a class flag to check for this, but there isn't, so we're left with name matching. 
-	auto IsSkeletonClass = [](const UClass* InClass)
-	{
-#if WITH_EDITOR 
-		return InClass->ClassGeneratedBy &&
-			(InClass->GetName().StartsWith(TEXT("SKEL_")) || InClass->GetName().StartsWith(TEXT("REINST_SKEL_")));
-#else
-		// For non-editor targets, this is all irrelevant, since the skeleton class will never exist for them.
-		return false;
-#endif
-	};
-
 	URigVM* VM = NewObject<URigVM>(GetTransientPackage());
 
-	if (!IsSkeletonClass(this))
+	if (!IsInternalClass())
 	{
 		if (URigVMHost* CDO = Cast<URigVMHost>(GetDefaultObject(true)))
 		{
@@ -86,7 +73,7 @@ void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	VM->Serialize(Ar);
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("VM"));
 
-	if (!IsSkeletonClass(this))
+	if (!IsInternalClass())
 	{
 		if (URigVMHost* CDO = Cast<URigVMHost>(GetDefaultObject(false)))
 		{

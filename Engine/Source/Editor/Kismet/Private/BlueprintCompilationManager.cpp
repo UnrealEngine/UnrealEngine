@@ -3413,6 +3413,9 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 		Ret = CompilerContext.NewClass;
 		Ret->SetFlags(RF_Transient);
 		CompilerContext.NewClass = OriginalNewClass;
+		
+		// Mark this class as being an internal class to ease filtering when enumerating all BP classes.
+		Ret->bIsInternalClass = true;
 	}
 	else
 	{

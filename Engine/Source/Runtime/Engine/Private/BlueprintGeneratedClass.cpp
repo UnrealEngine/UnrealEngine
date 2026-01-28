@@ -406,6 +406,7 @@ UBlueprintGeneratedClass::UBlueprintGeneratedClass(const FObjectInitializer& Obj
 	bSupportsDynamicInstancedReference = false;
 	bCustomPropertyListForPostConstructionInitialized = false;
 #if WITH_EDITORONLY_DATA
+	bIsInternalClass = false;
 	bIsSparseClassDataSerializable = false;
 #endif
 }

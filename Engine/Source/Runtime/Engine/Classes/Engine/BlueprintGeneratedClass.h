@@ -455,6 +455,14 @@ private:
 	/** Flag to make sure the custom property list has been initialized */
 	uint8 bCustomPropertyListForPostConstructionInitialized:1;
 
+#if WITH_EDITORONLY_DATA
+	/** Flag to mark this generated class as an internal class, not for public consumption, such as a temporary skeleton or reinstancing class. 
+	 *  Marked as a UPROPERTY so that it carries over during object duplication.
+	 */
+	UPROPERTY()
+	uint8 bIsInternalClass:1;
+#endif
+	
 public:
 	/** Array of objects containing information for dynamically binding delegates to functions in this blueprint */
 	UPROPERTY()
@@ -688,6 +696,19 @@ public:
 
 	/** Whether or not to use "fast path" component instancing. */
 	ENGINE_API bool UseFastPathComponentInstancing();
+	
+	/** Returns true if this is an internal BP class, either a skeleton or a reinstancing class, which are not meant to be shown to the user.
+	 *  @return true if this class is an internal BP class.
+	 */
+	bool IsInternalClass() const
+	{
+#if WITH_EDITORONLY_DATA
+		return bIsInternalClass;
+#else
+		// Internal BP classes will never show up in non-editor builds.
+		return false;
+#endif
+	}
 
 #if WITH_EDITORONLY_DATA
 	FBlueprintDebugData DebugData;
@@ -758,4 +779,8 @@ private:
 	TWeakObjectPtr<UScriptStruct> SparseClassDataPendingConformStruct = nullptr;
 	void* SparseClassDataPendingConform = nullptr;
 #endif // WITH_EDITORONLY_DATA
+	
+	// Also set on UClass, but friend-ness is not an inherited attribute in C++.
+	friend class FBlueprintCompileReinstancer;
+	friend struct FBlueprintCompilationManagerImpl;
 };

@@ -2046,6 +2046,12 @@ void FBlueprintCompileReinstancer::MoveDependentSkelToReinst(UClass* const Owner
 		ReinstClass->Bind();
 		ReinstClass->StaticLink(true);
 
+		// Mark this class as being an internal class to ease filtering when enumerating all BP classes. 
+		if (UBlueprintGeneratedClass* BPReinstClass = Cast<UBlueprintGeneratedClass>(ReinstClass))
+		{
+			BPReinstClass->bIsInternalClass = true;
+		}
+		
 		if (!ReinstClass->GetSparseClassDataStruct())
 		{
 			if (UScriptStruct* SparseClassDataStructArchetype = ReinstClass->GetSparseClassDataArchetypeStruct())
@@ -2148,6 +2154,9 @@ UClass* FBlueprintCompileReinstancer::MoveCDOToNewClass(UClass* OwnerClass, cons
 	CopyOfOwnerClass->Bind();
 	CopyOfOwnerClass->StaticLink(true);
 
+	// Mark this class as being an internal class to ease filtering when enumerating all BP classes. 
+	BPGDuplicatedClass->bIsInternalClass = true;
+	
 	// make sure we've bound to our native sparse data - this should have been done in
 	// link but don't want to destabilize early adopters:
 	if (!CopyOfOwnerClass->GetSparseClassDataStruct())

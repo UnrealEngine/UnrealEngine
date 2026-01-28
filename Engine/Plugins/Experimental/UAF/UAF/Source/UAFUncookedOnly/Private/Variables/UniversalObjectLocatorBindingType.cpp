@@ -12,6 +12,7 @@
 #include "UniversalObjectLocatorFragmentType.h"
 #include "Component/AnimNextComponent.h"
 #include "Components/VerticalBox.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/PropertyViewer/IFieldExpander.h"
 #include "Framework/PropertyViewer/IFieldIterator.h"
@@ -196,11 +197,11 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 
 					if(LibraryClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
 					{
+						const UBlueprintGeneratedClass* BPClass = Cast<UBlueprintGeneratedClass>(LibraryClass);
+						
 						// Make sure we skip any out-of-date or skeleton classes
-						// It appears that the only way to detect skeleton classes is via the SKEL_ prefix
 						if(LibraryClass->HasAnyClassFlags(CLASS_NewerVersionExists) ||
-							LibraryClass->GetName().Contains(TEXT("SKEL_")) ||
-							LibraryClass->GetName().Contains(TEXT("REINST_")))
+							(BPClass && BPClass->IsInternalClass()))
 						{
 							continue;
 						}
