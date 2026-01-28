@@ -704,4 +704,33 @@ namespace PV::Facades
 	{
 		GetValueFromAccessor<TArray<float>>(BudLateralMeristem, OutValue, Index, TArray<float>());
 	}
+	const TManagedArray<TArray<float>>& FPointFacade::GetBudLightDetectedArrays() const
+	{
+		return BudLightDetected.Get();
+	}
+
+	void FPointFacade::SetBudLightDetectedArraysFromIndex(const TArray<TArray<float>>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(BudLightDetected, InputArray, StartIndex);
+	}
+	
+	void FPointFacade::SetPositionsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(Positions, InputArray, StartIndex);
+	}
+
+	void FPointFacade::SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(LengthFromRoot, InputArray, StartIndex);
+	}
+
+	const TManagedArray<float>& FPointFacade::GetLengthFromSeedsArray() const
+	{
+		return LengthFromSeed.Get();
+	}
+
+	void FPointFacade::SetLengthFromSeedsArrayFromIndex(const TArray<float>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(LengthFromSeed, InputArray, StartIndex);
+	}
 }

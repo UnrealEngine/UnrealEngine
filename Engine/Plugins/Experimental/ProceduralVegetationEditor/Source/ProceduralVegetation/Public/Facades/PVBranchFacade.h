@@ -44,12 +44,18 @@ namespace PV::Facades
 		int32 GetParentBranchNumber(int32 BranchIndex) const;
 		
 		void SetParentBranchNumber(int32 BranchIndex, int32 InParentBranchNumber);
+		
+		const TManagedArray<int32>& GetParentBranchNumbers() const;
 
 		void SetParents(int32 Index, TArray<int32> InParents);
 
 		int32 GetBranchNumber(int32 Index) const;
 
 		void SetBranchNumber(int32 Index, int32 InBranchNumber);
+		
+		const TArray<int32>& GetBranchFoliageIDs(int32 Index) const;
+		
+		void SetBranchFoliageIDs(int32 Index, TArray<int32> InBranchFoliageIDs);
 
 		int32 GetBranchPlantNumber(int32 Index) const;
 
@@ -72,6 +78,8 @@ namespace PV::Facades
 		void SetBranchUVMaterial(int32 Index, int32 InMaterial);
 		
 		int32 GetBranchHierarchyNumber(int32 Index) const;
+		
+		const TManagedArray<int32>& GetBranchHierarchyNumbers() const;
 
 		void SetBranchHierarchyNumber(int32 Index, int32 InBranchHierarchyNumber);
 
@@ -112,6 +120,12 @@ namespace PV::Facades
 		void FillBranchParentNumbers(const TArray<int32>& InputArray);
 		
 		void FillPlantNumbers(const TArray<int32>& InputArray);
+		
+		void SetBranchNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
+		
+		void SetParentBranchNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
+		
+		void SetBranchHierarchyNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
 
 		template<typename T>
 		FORCEINLINE bool GetValueFromAccessor(TManagedArrayAccessor<T> Accessor, T& OutValue, int32 Index, const T DefaultValue) const

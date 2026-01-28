@@ -66,15 +66,19 @@ namespace PV::Facades
 		int32 GetFoliageBranchId(int32 Index) const;
  
 		int32 NumFoliageNames() const { return FoliageInfoNamesAttribute.Num(); };
+		
 		void SetFoliageBranchId(int32 Index, int32 InputId);
 		
 		const FString GetFoliageName(int32 Index) const;
  
 		TArray<FString> GetFoliageNames() const;
+		
+		void SetFoliageNamesFromIndex(const TArray<FString>& InputArray, const int32 StartIndex);
  
 		int32 NumFoliageInfo() const { return FoliageInfoNamesAttribute.Num(); };
  
 		FPVFoliageInfo GetFoliageInfo(const int32 Index) const;
+		
 		const FVector3f& GetPivotPoint(int32 Index) const;
  
 		TArray<FPVFoliageInfo> GetFoliageInfos() const;
@@ -113,7 +117,33 @@ namespace PV::Facades
  
 		const TManagedArray<FVector3f>& GetPivotPositions() const;
 		
+		void SetPivotPositionsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
+		
 		TManagedArray<FVector3f>& ModifyPivotPositions();
+		
+		const TManagedArray<int32>& GetFoliageNameIDs() const;
+		
+		void SetFoliageNameIDsFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<int32>& GetFoliageBranchIDs() const;
+		
+		void SetFoliageBranchIDsFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<FVector3f>& GetUpVectors() const;
+		
+		void SetUpVectorsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<FVector3f>& GetNormalVectors() const;
+		
+		void SetNormalVectorsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<float>& GetScales() const;
+		
+		void SetScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<float>& GetLFRs() const;
+		
+		void SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
  
 	protected:
 		void DefineSchema(int32 InitialSize = 0);

@@ -3,6 +3,7 @@
 #include "Facades/PVFoliageFacade.h"
  
 #include "ProceduralVegetationModule.h"
+#include "PVFacadeCommon.h"
 #include "PVFoliageAttributesNames.h"
 #include "VisualizeTexture.h"
 #include "Chaos/Deformable/MuscleActivationConstraints.h"
@@ -463,7 +464,12 @@ namespace PV::Facades
  
 		return FoliageNames;
 	}
-	
+
+	void FFoliageFacade::SetFoliageNamesFromIndex(const TArray<FString>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(FoliageInfoNamesAttribute, InputArray, StartIndex);
+	}
+
 	void FFoliageFacade::SetFoliageNames(const TArray<FString>& InputNames)
 	{
 		check(!IsConst());
@@ -588,9 +594,74 @@ namespace PV::Facades
 	{
 		return PivotPointsAttribute.Get();
 	}
- 
+
+	void FFoliageFacade::SetPivotPositionsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(PivotPointsAttribute, InputArray, StartIndex);
+	}
+
 	TManagedArray<FVector3f>& FFoliageFacade::ModifyPivotPositions()
 	{
 		return PivotPointsAttribute.Modify();
+	}
+
+	const TManagedArray<int32>& FFoliageFacade::GetFoliageNameIDs() const
+	{
+		return NameIdsAttribute.Get();
+	}
+
+	void FFoliageFacade::SetFoliageNameIDsFromIndex(const TArray<int32>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(NameIdsAttribute, InputArray, StartIndex);
+	}
+
+	const TManagedArray<int32>& FFoliageFacade::GetFoliageBranchIDs() const
+	{
+		return BranchIdsAttribute.Get();
+	}
+
+	void FFoliageFacade::SetFoliageBranchIDsFromIndex(const TArray<int32>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(BranchIdsAttribute, InputArray, StartIndex);
+	}
+
+	const TManagedArray<FVector3f>& FFoliageFacade::GetUpVectors() const
+	{
+		return UpVectorsAttribute.Get();
+	}
+
+	void FFoliageFacade::SetUpVectorsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(UpVectorsAttribute, InputArray, StartIndex);
+	}
+
+	const TManagedArray<FVector3f>& FFoliageFacade::GetNormalVectors() const
+	{
+		return NormalVectorsAttribute.Get();
+	}
+
+	void FFoliageFacade::SetNormalVectorsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(NormalVectorsAttribute, InputArray, StartIndex);
+	}
+
+	const TManagedArray<float>& FFoliageFacade::GetScales() const
+	{
+		return ScalesAttribute.Get();
+	}
+
+	void FFoliageFacade::SetScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(ScalesAttribute, InputArray, StartIndex);
+	}
+
+	const TManagedArray<float>& FFoliageFacade::GetLFRs() const
+	{
+		return LengthFromRootAttribute.Get();
+	}
+
+	void FFoliageFacade::SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(LengthFromRootAttribute, InputArray, StartIndex);
 	}
 }

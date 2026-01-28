@@ -156,6 +156,11 @@ namespace PV::Facades
 		}
 	}
 
+	const TManagedArray<int32>& FBranchFacade::GetParentBranchNumbers() const
+	{
+		return BranchParentNumbers.Get();
+	}
+
 	void FBranchFacade::SetParents(int32 Index, TArray<int32> InParents)
 	{
 		if (Parents.IsValid() && Parents.IsValidIndex(Index))
@@ -179,6 +184,25 @@ namespace PV::Facades
 		if (BranchNumbers.IsValid() && BranchNumbers.IsValidIndex(Index))
 		{
 			BranchNumbers.ModifyAt(Index, InBranchNumber);
+		}
+	}
+
+	const TArray<int32>& FBranchFacade::GetBranchFoliageIDs(int32 Index) const
+	{
+		if (BranchFoliageIDs.IsValid() && BranchFoliageIDs.IsValidIndex(Index))
+		{
+			return BranchFoliageIDs[Index];
+		}
+
+		static const TArray<int32> EmptyChildren;
+		return EmptyChildren;
+	}
+
+	void FBranchFacade::SetBranchFoliageIDs(int32 Index, TArray<int32> InBranchFoliageIDs)
+	{
+		if (BranchFoliageIDs.IsValid() && BranchFoliageIDs.IsValidIndex(Index))
+		{
+			BranchFoliageIDs.Modify()[Index] = MoveTemp(InBranchFoliageIDs);
 		}
 	}
 
@@ -294,6 +318,11 @@ namespace PV::Facades
 		}
 
 		return INDEX_NONE;
+	}
+
+	const TManagedArray<int32>& FBranchFacade::GetBranchHierarchyNumbers() const
+	{
+		return BranchHierarchyNumber.Get();
 	}
 
 	void FBranchFacade::SetBranchHierarchyNumber(int32 Index, int32 InBranchHierarchyNumber)
@@ -538,5 +567,19 @@ namespace PV::Facades
 	void FBranchFacade::GetPlantNumber(int32 Index, int32& OutValue) const
 	{
 		GetValueFromAccessor<int32>(PlantNumbers, OutValue, Index, -1);
+	}
+	void FBranchFacade::SetBranchNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(BranchNumbers, InputArray, StartIndex);
+	}
+
+	void FBranchFacade::SetParentBranchNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(BranchParentNumbers, InputArray, StartIndex);
+	}
+
+	void FBranchFacade::SetBranchHierarchyNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(BranchHierarchyNumber, InputArray, StartIndex);
 	}
 }

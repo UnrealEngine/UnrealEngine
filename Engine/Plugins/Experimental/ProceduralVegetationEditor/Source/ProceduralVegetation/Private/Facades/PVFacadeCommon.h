@@ -20,4 +20,13 @@ namespace PV::Facades
 	Accessor.ModifyAt(i, InputArray[i]); \
 	}
 	
+	#define FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(Accessor, InputArray, StartIndex) \
+	if (Accessor.Num() - StartIndex < InputArray.Num()) \
+	{ \
+		Accessor.AddElements(InputArray.Num() - (Accessor.Num() - StartIndex)); \
+	} \
+	for (int32 i = 0; i < InputArray.Num(); i++) \
+	{ \
+		Accessor.ModifyAt(i + StartIndex, InputArray[i]); \
+	}
 }

@@ -160,6 +160,14 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		void FillBudDevelopment(const TArray<TArray<int>>& InputArray);
 
 		void FillNjordPixelID(const TArray<float>& InputArray);
+		
+		void SetPositionsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
+		
+		void SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<float>& GetLengthFromSeedsArray() const;
+		
+		void SetLengthFromSeedsArrayFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
 
 		void FillBudStatus(const TArray<TArray<int>>& InputArray);
 
@@ -201,6 +209,10 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		void GetBudNumbers(int32 Index, int32& OutValue) const;
 
 		void GetBudLightDetected(int32 Index, TArray<float>& OutValue) const;
+		
+		const TManagedArray<TArray<float>>& GetBudLightDetectedArrays() const;
+		
+		void SetBudLightDetectedArraysFromIndex(const TArray<TArray<float>>& InputArray, const int32 StartIndex);
 
 		void GetBudDevelopment(int32 Index, TArray<int>& OutValue) const;
 		
