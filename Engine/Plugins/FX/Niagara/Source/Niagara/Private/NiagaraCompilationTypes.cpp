@@ -183,7 +183,6 @@ public:
 		TaskStartTime = FPlatformTime::Seconds();
 		bForced = Options.bForced;
 
-		FNiagaraSystemAsyncCompileResults NewCompileRequest;
 		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
 
 		CompileRequestHandle = NiagaraModule.RequestCompileSystem(Options.System, bForced, Options.TargetPlatform);
