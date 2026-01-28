@@ -22,7 +22,6 @@
 #include "MeshCardBuild.h"
 #include "SkinningDefinitions.h"
 #include "ComponentRecreateRenderStateContext.h"
-#include "PSOPrecacheSettings.h"
 
 #if WITH_EDITOR
 #include "Components/BrushComponent.h"
@@ -169,7 +168,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		bAlwaysHasVelocity = true;
 	}
 
-	const bool bUsePSOPrecacheFallbackMaterial = InMeshDesc.UsePSOPrecacheFallbackMaterial();
+	const bool bForceDefaultMaterial = InMeshDesc.ShouldRenderProxyFallbackToDefaultMaterial();
 
 	// Enable dynamic triangle reordering to remove/reduce sorting issue when rendered with a translucent material (i.e., order-independent-transparency)
 	bSupportsSortedTriangles = InMeshDesc.bSortTriangles;
@@ -210,10 +209,9 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 
 			// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
 			UMaterialInterface* Material = InMeshDesc.GetMaterial(UseMaterialIndex);
-			bool bUseDefaultMaterial = (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material));
-			if (bUsePSOPrecacheFallbackMaterial || bUseDefaultMaterial)
+			if (bForceDefaultMaterial || (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material)))
 			{
-				Material = bUseDefaultMaterial ? UMaterial::GetDefaultMaterial(MD_Surface) : UPSOPrecacheSettingsManager::GetFallbackMaterial();
+				Material = UMaterial::GetDefaultMaterial(MD_Surface);
 				MaterialRelevance |= Material->GetRelevance(GetScene().GetShaderPlatform());
 			}
 
@@ -260,7 +258,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 					UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material per section with missing usage flag was applied to skeletal mesh[%s] LOD %d, section index %d."), *InMeshDesc.GetSkinnedAsset()->GetPathName(), LODIdx, SectionIndex);
 					FMaterialOverlayHelper::ForceMaterial(MaterialSlotsOverlayMaterial, UseMaterialIndex, SectionOverlayMaterial);
 				}
-				else if (bUsePSOPrecacheFallbackMaterial)
+				else if (bForceDefaultMaterial)
 				{
 					SectionOverlayMaterial = nullptr;
 					FMaterialOverlayHelper::ForceMaterial(MaterialSlotsOverlayMaterial, UseMaterialIndex, SectionOverlayMaterial);
@@ -291,7 +289,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 			bInvalidUsage = true;
 			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing mesh deformer usage flag was applied to skeletal mesh %s"), *InMeshDesc.GetSkinnedAsset()->GetPathName());
 		}
-		if (bInvalidUsage || bUsePSOPrecacheFallbackMaterial)
+		if (bInvalidUsage || bForceDefaultMaterial)
 		{
 			OverlayMaterial = nullptr;
 		}

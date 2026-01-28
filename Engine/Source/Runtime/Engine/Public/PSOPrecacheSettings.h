@@ -7,12 +7,9 @@
 #pragma once
 
 #include "Engine/EngineTypes.h"
-#include "UObject/StrongObjectPtrTemplates.h"
 #include "PSOPrecacheFwd.h"
 
 #include "PSOPrecacheSettings.generated.h"
-
-class UMaterial;
 
 /**
  * Settings used to configure what should be precached at runtime
@@ -110,7 +107,7 @@ struct FPSOPrecacheSettings
 
 	/** Make nanite raster programmable raster PSOs required before the component can be rendered with desired material or fallback to fixed function untill programmable raster PSOs are ready **/
 	UPROPERTY()
-	bool bNaniteProgrammableRasterRequired = false;
+	bool bNaniteProgrammableRasterRequired = false;	
 };
 
 
@@ -123,13 +120,8 @@ public:
 
 	static ENGINE_API const FPSOPrecacheSettings& GetSettings();
 
-	static ENGINE_API void SetupFallbackMaterial();
-	static ENGINE_API UMaterial* GetFallbackMaterial();
-
 private:
 	
 	UPROPERTY(globalconfig)
 	TArray<FPSOPrecacheSettings> Settings;
-
-	static TStrongObjectPtr<UMaterial> FallbackMaterial;
 };

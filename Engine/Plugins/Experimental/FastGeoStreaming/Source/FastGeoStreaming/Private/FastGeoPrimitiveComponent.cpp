@@ -203,7 +203,7 @@ void FFastGeoPrimitiveComponent::ResetSceneProxyDescUnsupportedProperties()
 	SceneProxyDesc.FeatureLevel = ERHIFeatureLevel::Num;
 	SceneProxyDesc.RuntimeVirtualTextures = TArrayView<URuntimeVirtualTexture*>();
 	SceneProxyDesc.bIsVisible = false;
-	SceneProxyDesc.bUsePSOPrecacheFallbackMaterial = false;
+	SceneProxyDesc.bShouldRenderProxyFallbackToDefaultMaterial = false;
 #if MESH_DRAW_COMMAND_STATS
 	SceneProxyDesc.MeshDrawCommandStatsCategory = NAME_None;
 #endif
@@ -259,7 +259,7 @@ void FFastGeoPrimitiveComponent::InitializeSceneProxyDescDynamicProperties()
 	SceneProxyDesc.FeatureLevel = SceneProxyDesc.Scene->GetFeatureLevel();
 	TArray<URuntimeVirtualTexture*> const& VirtualTextures = GetRuntimeVirtualTextures();
 	SceneProxyDesc.RuntimeVirtualTextures = MakeArrayView(const_cast<URuntimeVirtualTexture**>(VirtualTextures.GetData()), VirtualTextures.Num());
-	SceneProxyDesc.bUsePSOPrecacheFallbackMaterial = UsePSOPrecacheFallbackMaterial();
+	SceneProxyDesc.bShouldRenderProxyFallbackToDefaultMaterial = ShouldRenderProxyFallbackToDefaultMaterial();
 #if MESH_DRAW_COMMAND_STATS
 	static FName NAME_FastGeoPrimitiveComponent(TEXT("FastGeoPrimitiveComponent"));
 	SceneProxyDesc.MeshDrawCommandStatsCategory = NAME_FastGeoPrimitiveComponent;
@@ -603,10 +603,10 @@ void FFastGeoPrimitiveComponent::InitializeDynamicProperties()
 #endif
 }
 
-bool FFastGeoPrimitiveComponent::UsePSOPrecacheFallbackMaterial() const
+bool FFastGeoPrimitiveComponent::ShouldRenderProxyFallbackToDefaultMaterial() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	return PSOPrecacheComponentData.IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached;
+	return PSOPrecacheComponentData.IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached;
 #else
 	return false;
 #endif

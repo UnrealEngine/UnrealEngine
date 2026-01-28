@@ -35,7 +35,6 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "WorldCollision.h"
-#include "PSOPrecacheComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEmitter)
 
@@ -85,7 +84,7 @@ static FAutoConsoleVariableRef CVarNiagaraEmitterComputePSOPrecacheMode(
 	GNiagaraEmitterComputePSOPrecacheMode,
 	TEXT("Controlls how PSO precaching should be done for Niagara compute shaders\n")
 	TEXT("0 = Disabled (Default).\n")
-	TEXT("1 = Enabled if r.PSOPrecaching is also enabled. Emitters are not allowed to run until they complete if r.PSOPrecache.ProxyCreationStrategy is not set to AlwaysCreate\n")
+	TEXT("1 = Enabled if r.PSOPrecaching is also enabled. Emitters are not allowed to run until they complete if r.PSOPrecache.ProxyCreationWhenPSOReady=1\n")
 	TEXT("2 = Force Enabled.\n")
 	TEXT("3 = Force Enabled, emitters are not allowed to run until they complete."),
 	ECVF_Scalability
@@ -3623,8 +3622,8 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 	// In this mode we either force them to cache or respect that precaching is enabled
 	else if (GNiagaraEmitterComputePSOPrecacheMode == 2 || PipelineStateCache::IsPSOPrecachingEnabled() )
 	{
-		EPSOPrecacheProxyCreationStrategy ProxyCreationStrategy = GetPSOPrecacheProxyCreationStrategy();
-		bool bAddToPSOReadyGraphTasks = GNiagaraEmitterComputePSOPrecacheMode == 1 && ProxyCreationStrategy != EPSOPrecacheProxyCreationStrategy::AlwaysCreate;
+		static IConsoleVariable* CVarPSOProxyCreationWhenPSOReady = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.ProxyCreationWhenPSOReady"));
+		bool bAddToPSOReadyGraphTasks = GNiagaraEmitterComputePSOPrecacheMode == 1 && CVarPSOProxyCreationWhenPSOReady && CVarPSOProxyCreationWhenPSOReady->GetInt() != 0;
 		for (int32 i=0; i < ShaderScript->GetNumPermutations(); ++i)
 		{
 			FNiagaraShaderRef ShaderRef = ShaderScript->GetShaderGameThread(i);

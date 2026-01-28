@@ -1266,11 +1266,8 @@ public:
 	ENGINE_API static bool IsDefaultMaterialInitialized();
 
 	/**
-	 * Precache PSOs for fallback material usage.
+	 * Precache PSOs for all default materials.
 	 */
-	ENGINE_API static void PrecacheFallbackMaterialPSOs(UMaterialInterface* Material);
-
-	UE_DEPRECATED(5.8, "Please use PrecacheFallbackMaterialPSOs which provides a MaterialInterface")
 	ENGINE_API static void PrecacheDefaultMaterialPSOs();
 
 	/** Checks to see if an input property should be active, based on the state of the material */

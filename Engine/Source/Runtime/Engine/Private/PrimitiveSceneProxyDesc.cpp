@@ -69,7 +69,7 @@ FPrimitiveSceneProxyDesc::FPrimitiveSceneProxyDesc()
 	bHasValidSettingsForStaticLighting = false;
 	bIsPrecomputedLightingValid = false;
 	bShadowIndirectOnly = false;
-	bUsePSOPrecacheFallbackMaterial = false;
+	bShouldRenderProxyFallbackToDefaultMaterial = false;
 	bShouldRenderSelected = false;
 	bWantsEditorEffects = false;
 
@@ -214,7 +214,7 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	HiddenEditorViews = InComponent->GetHiddenEditorViews();
 	OverlayColor = InComponent->OverlayColor;
 #endif
-	bUsePSOPrecacheFallbackMaterial = InComponent->GetPSOPrecacheComponentData().UsePSOPrecacheFallbackMaterial();
+	bShouldRenderProxyFallbackToDefaultMaterial = InComponent->GetPSOPrecacheComponentData().ShouldRenderProxyFallbackToDefaultMaterial();
 
 	AdditionalStatObjectPtr = InComponent->AdditionalStatObject();
 	StatId = AdditionalStatObjectPtr ? AdditionalStatObjectPtr->GetStatID(true) : InComponent->GetStatID(true);

@@ -191,7 +191,7 @@ protected:
 #endif
 
 private:
-	bool UsePSOPrecacheFallbackMaterial() const;
+	bool ShouldRenderProxyFallbackToDefaultMaterial() const;
 
 	friend class FFastGeoComponentCluster;
 	friend class FPrimitiveComponentHelper;

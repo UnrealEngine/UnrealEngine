@@ -13,7 +13,6 @@
 #include "PrimitiveSceneInfo.h"
 #include "PSOPrecacheValidation.h"
 #include "PSOPrecacheComponent.h"
-#include "UnrealEngine.h"
 
 int32 GPSOPrecacheComponents = 1;
 static FAutoConsoleVariableRef CVarPSOPrecacheComponents(
@@ -31,62 +30,23 @@ static FAutoConsoleVariableRef CVarPSOPrecacheResources(
 	ECVF_ReadOnly
 );
 
-int32 GPSOPrecacheProxyCreationStrategy = 1;
-static FAutoConsoleVariableRef CVarPSOPrecacheProxyCreationStrategy(
-	TEXT("r.PSOPrecache.ProxyCreationStrategy"), 
-	GPSOPrecacheProxyCreationStrategy, 
-	TEXT(" 0 : Always create the proxy even when PSOs are still compiling\n")
-	TEXT(" 1 : Delay proxy creation when PSOs are still compiling (default)\n")
-	TEXT(" 2 : Use fallback material when PSOs are still compiling"),
-	ECVF_ReadOnly);
-
-int32 GDeprecated_PSOProxyCreationWhenPSOReady = 1;
-int32 GDeprecated_PSOProxyCreationDelayStrategy = 0;
-
-static void TranslateOldProxyCreationCVarValueToNew()
-{
-	if (GDeprecated_PSOProxyCreationWhenPSOReady == 1)
-	{
-		if (GDeprecated_PSOProxyCreationDelayStrategy == 1)
-		{
-			CVarPSOPrecacheProxyCreationStrategy->Set((int32)EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached);
-		}
-		else
-		{
-			CVarPSOPrecacheProxyCreationStrategy->Set((int32)EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached);
-		}
-	}
-	else
-	{
-		CVarPSOPrecacheProxyCreationStrategy->Set((int32)EPSOPrecacheProxyCreationStrategy::AlwaysCreate);
-	}
-
-	UE_LOG(LogEngine, Warning, TEXT("CVar 'r.PSOPrecache.ProxyCreationWhenPSOReady' and 'r.PSOPrecache.ProxyCreationDelayStrategy' are deprecated. Please use 'r.PSOPrecache.ProxyCreationStrategy'."));
-}
-
+int32 GPSOProxyCreationWhenPSOReady = 1;
 static FAutoConsoleVariableRef CVarPSOProxyCreationWhenPSOReady(
 	TEXT("r.PSOPrecache.ProxyCreationWhenPSOReady"),
-	GDeprecated_PSOProxyCreationWhenPSOReady,
+	GPSOProxyCreationWhenPSOReady,
 	TEXT("Delay the component proxy creation when the requested PSOs for precaching are still compiling.\n")
 	TEXT(" 0: always create regardless of PSOs status (default)\n")
 	TEXT(" 1: delay the creation of the render proxy depending on the specific strategy controlled by r.PSOPrecache.ProxyCreationDelayStrategy\n"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* CVar)
-    {
-		TranslateOldProxyCreationCVarValueToNew();
-    }),
 	ECVF_ReadOnly
 );
 
+int32 GPSOProxyCreationDelayStrategy = 0;
 static FAutoConsoleVariableRef CVarPSOProxyCreationDelayStrategy(
 	TEXT("r.PSOPrecache.ProxyCreationDelayStrategy"),
-	GDeprecated_PSOProxyCreationDelayStrategy,
+	GPSOProxyCreationDelayStrategy,
 	TEXT("Control the component proxy creation strategy when the requested PSOs for precaching are still compiling. Ignored if r.PSOPrecache.ProxyCreationWhenPSOReady = 0.\n")
 	TEXT(" 0: delay creation until PSOs are ready (default)\n")
 	TEXT(" 1: create a proxy using the default material until PSOs are ready. Currently implemented for static and skinned meshes - Niagara components will delay creation instead"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* CVar)
-    {
-		TranslateOldProxyCreationCVarValueToNew();
-    }),
 	ECVF_ReadOnly
 );
 
@@ -96,16 +56,16 @@ static FAutoConsoleVariableRef CVarPSOComponentBoostStrategy(
 	GPSODrawnComponentBoostStrategy,
 	TEXT("Increase priority of queued precache PSOs which are also required by the component for rendering.\n")
 	TEXT("0 do not increase priority of drawn PSOs (default)\n")
-	TEXT("1 if the component has been rendered then increase the priority of it's PSO precache requests. (this requires r.PSOPrecache.ProxyCreationStrategy > 0.)"),
+	TEXT("1 if the component has been rendered then increase the priority of it's PSO precache requests. (this requires r.PSOPrecache.ProxyCreationDelayStrategy == 1.)"),
 	ECVF_ReadOnly
 );
 
-static bool bFallbackMaterialDelayStratCanIgnorePSOPrioBoost = false;
+static bool bDefaultMaterialDelayStratCanIgnorePSOPrioBoost = false;
 static FAutoConsoleVariableRef CVarDefaultMaterialDelayStratCanIgnorePSOPrioBoost(
-	TEXT("r.PSOPrecache.FallbackMaterialDelayStratCanIgnorePSOPrioBoost"),
-	bFallbackMaterialDelayStratCanIgnorePSOPrioBoost,
+	TEXT("r.PSOPrecache.DefaultMaterialDelayStratCanIgnorePSOPrioBoost"),
+	bDefaultMaterialDelayStratCanIgnorePSOPrioBoost,
 	TEXT("false: PSO precache requests are boosted during proxy create. (default) \n")
-	TEXT("true: When r.PSOPrecache.ProxyCreationStrategy is set to UseFallbackMaterialUntilPSOPrecached, priority boost during proxy create will be ignored."));
+	TEXT("true: When r.PSOPrecache.ProxyCreationDelayStrategy and r.PSOPrecache.DrawnComponentBoostStrategy are in use, priority boost during proxy create will be ignored."));
 
 int32 GPSOPrecacheMode = 0;
 static FAutoConsoleVariableRef CVarPSOPrecacheMode(
@@ -158,12 +118,25 @@ EPSOPrecacheProxyCreationStrategy GetPSOPrecacheProxyCreationStrategy(int32 Over
 		return EPSOPrecacheProxyCreationStrategy(OverrideValue);
 	}
 
-	return EPSOPrecacheProxyCreationStrategy(GPSOPrecacheProxyCreationStrategy);
+	if (GPSOProxyCreationWhenPSOReady != 1)
+	{
+		return EPSOPrecacheProxyCreationStrategy::AlwaysCreate;
+	}
+
+	switch (GPSOProxyCreationDelayStrategy)
+	{
+	case 1:
+		return EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached;
+	case 0:
+		[[fallthrough]];
+	default:
+		return EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached;
+	}
 }
 
 bool ProxyCreationWhenPSOReady()
 {
-	return FApp::CanEverRender() && (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled()) && GPSOPrecacheProxyCreationStrategy > 0 && !GIsEditor;
+	return FApp::CanEverRender() && (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled()) && GPSOProxyCreationWhenPSOReady && !GIsEditor;
 }
 
 void BoostPrecachedPSORequestsOnDraw(const FPrimitiveSceneInfo* SceneInfo)
@@ -280,9 +253,9 @@ bool FPSOPrecacheComponentData::CheckPSOPrecachingAndBoostPriority(EPSOPrecacheP
 	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled);
 	check(NewPSOPrecachePriority == EPSOPrecachePriority::High || NewPSOPrecachePriority == EPSOPrecachePriority::Highest);
 
-	const bool bIgnoringBoostDueToFallbackMaterialStrat = bFallbackMaterialDelayStratCanIgnorePSOPrioBoost && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached && ShouldBoostPSOPrecachePriorityOnDraw();
+	const bool bIgnoringBoostDueToDefaultMaterialStrat = bDefaultMaterialDelayStratCanIgnorePSOPrioBoost && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached && ShouldBoostPSOPrecachePriorityOnDraw();
 
-	if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority && !bIgnoringBoostDueToFallbackMaterialStrat)
+	if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority && !bIgnoringBoostDueToDefaultMaterialStrat)
 	{
 		BoostPSOPriority(NewPSOPrecachePriority, MaterialPSOPrecacheRequestIDs);
 		PSOPrecacheRequestPriority = NewPSOPrecachePriority;
@@ -385,7 +358,7 @@ private:
 				// and precache the same PSO initializer and thus should get the same hash with StateAndRequestData
 				FRWScopeLock WriteLock(RWLock, SLT_Write);
 				FPrecacheStateAndRequestData* StateAndRequestData = CachedPSOPrecacheResults.Find(PSOInitializerHash);
-				check(StateAndRequestData && StateAndRequestData->RequestData.RequestID == ActiveRequestData.RequestData.RequestID);
+				check(StateAndRequestData && StateAndRequestData->RequestData == ActiveRequestData.RequestData);
 				StateAndRequestData->bIsPrecached = true;
 				StateAndRequestData->RequestData.AsyncCompileEvent = nullptr;
 

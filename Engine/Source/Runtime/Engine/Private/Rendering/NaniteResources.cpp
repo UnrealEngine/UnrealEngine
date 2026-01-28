@@ -37,7 +37,6 @@
 #include "MeshCardBuild.h"
 #include "Engine/RendererSettings.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "PSOPrecacheSettings.h"
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "StaticMeshSceneProxyDesc.h"
@@ -986,10 +985,9 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 			}
 		}
 
-		if (ShadingMaterial == nullptr || ProxyDesc.UsePSOPrecacheFallbackMaterial())
+		if (ShadingMaterial == nullptr || ProxyDesc.ShouldRenderProxyFallbackToDefaultMaterial())
 		{
-			UMaterialInterface* FallbackMaterial = ProxyDesc.UsePSOPrecacheFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
-			ShadingMaterial = MaterialSection.bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : FallbackMaterial;
+			ShadingMaterial = MaterialSection.bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface);
 		}
 
 		MaterialSection.ShadingMaterialProxy = ShadingMaterial->GetRenderProxy();

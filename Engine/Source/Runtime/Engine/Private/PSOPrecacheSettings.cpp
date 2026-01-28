@@ -8,9 +8,6 @@
 #include "HAL/IConsoleManager.h"
 #include "RHIShaderPlatform.h"
 #include "RHIStrings.h"
-#include "Engine/RendererSettings.h"
-#include "Materials/Material.h"
-#include "MaterialDomain.h"
 
 static int32 GPSOPrecacheGlobalShaders = -1;
 static FAutoConsoleVariableRef CVarPSOPrecacheGlobalShaders(
@@ -223,32 +220,4 @@ const FPSOPrecacheSettings& UPSOPrecacheSettingsManager::GetSettings()
 		return Settings;
 	}();
 	return PSOPrecacheSettings;
-}
-
-TStrongObjectPtr<UMaterial> UPSOPrecacheSettingsManager::FallbackMaterial;
-
-void UPSOPrecacheSettingsManager::SetupFallbackMaterial()
-{
-#if UE_WITH_PSO_PRECACHING
-	UMaterial* Material = UMaterial::GetDefaultMaterial(MD_Surface);
-
-	const URendererSettings* RendererSettings = GetDefault<URendererSettings>();
-	check(RendererSettings);
-	if (RendererSettings->PSOPrecacheFallbackMaterial.IsValid())
-	{
-		if (UMaterial* SettingsMaterial = Cast<UMaterial>(RendererSettings->PSOPrecacheFallbackMaterial.TryLoad()))
-		{
-			Material = SettingsMaterial;
-		}
-	}
-
-	UMaterialInterface::PrecacheFallbackMaterialPSOs(Material);
-
-	FallbackMaterial = TStrongObjectPtr(Material);
-#endif // UE_WITH_PSO_PRECACHING
-}
-
-UMaterial* UPSOPrecacheSettingsManager::GetFallbackMaterial()
-{
-	return FallbackMaterial.Get(); 
 }

@@ -95,7 +95,7 @@ struct FPrimitiveSceneProxyDesc
 	uint32 bHasValidSettingsForStaticLighting : 1;
 	uint32 bIsPrecomputedLightingValid : 1;
 	uint32 bShadowIndirectOnly: 1;
-	uint32 bUsePSOPrecacheFallbackMaterial:1;	
+	uint32 bShouldRenderProxyFallbackToDefaultMaterial:1;	
 #if WITH_EDITOR
 	uint32 bIsOwnedByFoliage:1;
 #endif
@@ -204,9 +204,9 @@ struct FPrimitiveSceneProxyDesc
 		return bIsOwnerEditorOnly;
 	}
 
-	bool UsePSOPrecacheFallbackMaterial() const
+	bool ShouldRenderProxyFallbackToDefaultMaterial() const
 	{
-		return bUsePSOPrecacheFallbackMaterial;
+		return bShouldRenderProxyFallbackToDefaultMaterial;
 	}
 
 	bool SupportsWorldPositionOffsetVelocity() const
@@ -333,11 +333,5 @@ struct FPrimitiveSceneProxyDesc
 	ULevel* GetComponentLevel() const
 	{
 		return GetLevel();
-	}
-	
-	UE_DEPRECATED(5.8, "Use FPrimitiveSceneProxyDesc::UsePSOPrecacheFallbackMaterial() instead.")
-	bool ShouldRenderProxyFallbackToDefaultMaterial() const
-	{
-		return UsePSOPrecacheFallbackMaterial();
 	}
 };
