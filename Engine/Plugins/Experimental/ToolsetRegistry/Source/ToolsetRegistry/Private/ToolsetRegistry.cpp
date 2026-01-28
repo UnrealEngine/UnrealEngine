@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AIAssistantToolsetRegistry.h"
+#include "ToolsetRegistry.h"
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -11,12 +11,10 @@
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 
-#include "AIAssistant.h"
-#include "AIAssistantPythonExecutor.h"
-#include "AIAssistantToolsetHandler.h"
-#include "AIAssistantWebBrowser.h"
+#include "ToolsetRegistryToolsetHandler.h"
+#include "ToolsetRegistryModule.h"
 
-namespace UE::AIAssistant
+namespace UE::ToolsetRegistry
 {
 	TValueOrError<FToolDescriptor, FString> FToolDescriptor::FromString(
 		const FString& ToolsetAndToolName, bool LogErrors)
@@ -32,7 +30,7 @@ namespace UE::AIAssistant
 				*ToolsetAndToolName);
 			if (LogErrors)
 			{
-				UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Message);
+				UE_LOG(LogToolsetRegistry, Error, TEXT("%s"), *Message);
 			}
 			return MakeError(Message);
 		}
@@ -43,13 +41,13 @@ namespace UE::AIAssistant
 	{
 		if (!ToolsetHandler.IsValid())
 		{
-			UE_LOG(LogAIAssistant, Warning, TEXT("Toolset must not be null"));
+			UE_LOG(LogToolsetRegistry, Warning, TEXT("Toolset must not be null"));
 			return false;
 		}
 		if (ToolsetHandlers.Contains(ToolsetHandler->GetToolsetName()))
 		{
 			UE_LOG(
-				LogAIAssistant, Warning, TEXT("Toolset '%s' already registered."),
+				LogToolsetRegistry, Warning, TEXT("Toolset '%s' already registered."),
 				*ToolsetHandler->GetToolsetName());
 			return false;
 		}
@@ -62,13 +60,13 @@ namespace UE::AIAssistant
 	{
 		if (!ToolsetHandler.IsValid())
 		{
-			UE_LOG(LogAIAssistant, Warning, TEXT("Toolset must not be null"));
+			UE_LOG(LogToolsetRegistry, Warning, TEXT("Toolset must not be null"));
 			return false;
 		}
 		if (ToolsetHandlers.Remove(ToolsetHandler->GetToolsetName()) == 0)
 		{
 			UE_LOG(
-				LogAIAssistant, Warning, TEXT("Toolset '%s' not registered"),
+				LogToolsetRegistry, Warning, TEXT("Toolset '%s' not registered"),
 				*ToolsetHandler->GetToolsetName());
 			return false;
 		}
@@ -76,25 +74,29 @@ namespace UE::AIAssistant
 		return true;
 	}
 
-	TSharedPtr<IToolsetHandler>* FToolsetRegistry::Find(
+	TSharedPtr<IToolsetHandler> FToolsetRegistry::Find(
 		const FString& ToolsetName, bool LogErrors, FString* ErrorMessage)
 	{
-		TSharedPtr<IToolsetHandler>* ToolsetHandler = ToolsetHandlers.Find(ToolsetName);
-		if (ToolsetHandler == nullptr)
+		TSharedPtr<IToolsetHandler> ToolsetHandler;
+		TSharedPtr<IToolsetHandler>* FoundToolsetHandler = ToolsetHandlers.Find(ToolsetName);
+		if (FoundToolsetHandler != nullptr)
+		{
+			ToolsetHandler = *FoundToolsetHandler;
+		}
+		else
 		{
 			if (LogErrors || ErrorMessage)
 			{
 				FString Message = FString::Printf(TEXT("Toolset '%s' not found"), *ToolsetName);
 				if (LogErrors)
 				{
-					UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Message);
+					UE_LOG(LogToolsetRegistry, Error, TEXT("%s"), *Message);
 				}
 				if (ErrorMessage != nullptr)
 				{
 					*ErrorMessage = Message;
 				}
 			}
-			return nullptr;
 		}
 		return ToolsetHandler;
 	}
@@ -119,7 +121,7 @@ namespace UE::AIAssistant
 		const FToolDescriptor& ToolDescriptor, const FString& JsonInput)
 	{
 		FString ErrorMessage;
-		TSharedPtr<IToolsetHandler>* ToolsetHandler =
+		TSharedPtr<IToolsetHandler> ToolsetHandler =
 			Find(ToolDescriptor.ToolsetName, true, &ErrorMessage);
 		if (!ToolsetHandler)
 		{
@@ -128,7 +130,7 @@ namespace UE::AIAssistant
 		}
 
 		// Execute the tool.
-		return (*ToolsetHandler)->ExecuteTool(ToolDescriptor.ToolName, JsonInput);
+		return ToolsetHandler->ExecuteTool(ToolDescriptor.ToolName, JsonInput);
 	}
 
 	FString FToolsetRegistry::GetToolsetJsonSchemas() const

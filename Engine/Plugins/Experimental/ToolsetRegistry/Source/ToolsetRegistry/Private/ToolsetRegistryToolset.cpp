@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AIAssistantToolset.h"
+#include "ToolsetRegistryToolset.h"
 
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
@@ -11,12 +11,12 @@
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
 #include "Blueprint/BlueprintExceptionInfo.h" 
-#include "AIAssistantDelegateHandle.h"
+#include "ToolsetRegistryDelegateHandle.h"
 
-#include "AIAssistantLog.h"
-#include "AIAssistantToolCall.h"
+#include "ToolsetRegistryToolCall.h"
+#include "ToolsetRegistryModule.h"
 
-namespace UE::AIAssistant
+namespace UE::ToolsetRegistry
 {
 	namespace
 	{
@@ -82,7 +82,7 @@ namespace UE::AIAssistant
 				TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&OutputString)))
 		{
 			UE_LOG(
-				LogAIAssistant, Warning,
+				LogToolsetRegistry, Warning,
 				TEXT("Failed to generate valid toolset schema for toolset %s"), *GetToolsetName());
 		}
 

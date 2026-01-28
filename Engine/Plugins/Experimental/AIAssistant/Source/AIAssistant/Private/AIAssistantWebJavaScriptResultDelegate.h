@@ -12,7 +12,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 
-#include "AIAssistantDelegateHandle.h"
+#include "ToolsetRegistryDelegateHandle.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 
 #include "AIAssistantWebJavaScriptResultDelegate.generated.h"
@@ -138,7 +138,7 @@ private:
 	UE::FMutex PendingPromisesByIdLock; // Guards PendingPromisesById
 	TMap<FString, TPromise<FResult>> PendingPromisesById;
 
-	UE::AIAssistant::FDelegateHandleRaii OnPreExitDelegateHandle;
+	UE::ToolsetRegistry::FDelegateHandleRaii OnPreExitDelegateHandle;
 
 private:
 	// Create a handler ID.

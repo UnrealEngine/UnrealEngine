@@ -8,7 +8,7 @@
 #include "Misc/CoreDelegates.h"
 
 #include "AIAssistantConfig.h"
-#include "AIAssistantDelegateHandle.h"
+#include "ToolsetRegistryDelegateHandle.h"
 
 namespace UE::AIAssistant
 {
@@ -62,7 +62,7 @@ namespace UE::AIAssistant
 		TSharedPtr<const FConfig> Config;
 		std::atomic<bool> bIsExiting;
 		FSimpleMulticastDelegate& OnPreExitDelegate;
-		FDelegateHandleRaii OnPreExitDelegateHandle;
+		UE::ToolsetRegistry::FDelegateHandleRaii OnPreExitDelegateHandle;
 		bool bIsEnabled = true;
 	};
 

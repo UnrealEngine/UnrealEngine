@@ -1,29 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AIAssistantFakeToolsetHandler.h"
+#include "Tests/ToolsetRegistryFakeToolsetHandler.h"
+
+#include "Templates/UnrealTemplate.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace UE::AIAssistant
+namespace UE::ToolsetRegistry
 {
 	FFakeToolset::FFakeToolset(const FString& Name) :
 		Name(Name)
 	{
 		ToolPromises.Add(
 			TEXT("SomeTool"),
-			MakeFulfilledPromise<TValueOrError<FString, FString>>(MakeValue(SUCCESSFUL_RESULT)));
+			MakeShared<TPromise<TValueOrError<FString, FString>>>(
+				MakeFulfilledPromise<TValueOrError<FString, FString>>(
+					MakeValue(SUCCESSFUL_RESULT))));
 	}
 
 	TFuture<TValueOrError<FString, FString>> FFakeToolset::ExecuteTool(
 		const FString& ToolName, const FString& JsonInput)
 	{
-		if (!ToolPromises.Contains(ToolName))
+		TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise;
+		if (!ToolPromises.RemoveAndCopyValue(ToolName, Promise) || !Promise)
 		{
-			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
-				MakeError(FString(TEXT("Tool not found")))).GetFuture();
+			Promise =
+				MakeShared<TPromise<TValueOrError<FString, FString>>>(
+					MakeFulfilledPromise<TValueOrError<FString, FString>>(
+						MakeError(FString(TEXT("Tool not found")))));
 		}
-
-		return ToolPromises[ToolName].GetFuture();
+		return Promise->GetFuture();
 	}
 
 	FString FFakeToolset::GetToolsetJsonSchema() const
@@ -51,6 +57,14 @@ namespace UE::AIAssistant
 	FString FFakeToolset::GetToolsetVersion() const
 	{
 		return TEXT("1.0");
+	}
+
+	TSharedPtr<TPromise<TValueOrError<FString, FString>>> FFakeToolset::AddFakeToolCall(
+		const FString& ToolName,
+		TPromise<TValueOrError<FString, FString>>&& Promise)
+	{
+		return ToolPromises.Add(
+			ToolName, MakeShared<TPromise<TValueOrError<FString, FString>>>(MoveTemp(Promise)));
 	}
 }
 

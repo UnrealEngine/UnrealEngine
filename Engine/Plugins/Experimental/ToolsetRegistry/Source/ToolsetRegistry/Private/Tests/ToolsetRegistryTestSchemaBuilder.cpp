@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AIAssistantTestSchemaBuilder.h"
+#include "ToolsetRegistryTestSchemaBuilder.h"
 
 #include "CoreMinimal.h"
 #include "JsonDomBuilder.h"

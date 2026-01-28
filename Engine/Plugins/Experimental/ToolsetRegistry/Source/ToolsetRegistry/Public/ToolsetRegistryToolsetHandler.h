@@ -6,10 +6,10 @@
 #include "Containers/UnrealString.h"
 #include "Templates/ValueOrError.h"
 
-namespace UE::AIAssistant
+namespace UE::ToolsetRegistry
 {
 	// Universal interface that all toolsets must implement.
-	class IToolsetHandler
+	class TOOLSETREGISTRY_API IToolsetHandler
 	{
 	public:
 		virtual ~IToolsetHandler() = default;

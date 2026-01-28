@@ -7,7 +7,7 @@
 #include "Dom/JsonObject.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 
-#include "AIAssistantToolsetTest.generated.h"
+#include "ToolsetRegistryToolsetTest.generated.h"
 
 /** Fake Toolset that does nothing. */
 UCLASS(Blueprintable)

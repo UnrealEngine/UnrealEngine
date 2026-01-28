@@ -5,7 +5,7 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
-namespace UE::AIAssistant
+namespace UE::ToolsetRegistry
 {
 	// Delegate handle RAII container.
 	class FDelegateHandleRaiiBase
@@ -74,7 +74,8 @@ namespace UE::AIAssistant
 		// Create an instance of a delegate handle RAII container.
 		//
 		// For example:
-		// auto Handle = FDelegateHandleRaii::Create(
+		// auto HandleRaii = FDelegateHandleRaii::Create(
+		//      OnSomeMulticastDelegate,
 		//      OnSomeMulticastDelegate.AddLambda([]() -> void { /* do something */ }));
 		template<typename DelegateRegistrationT>
 		static FDelegateHandleRaii Create(

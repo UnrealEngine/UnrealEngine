@@ -11,9 +11,9 @@ namespace UE::AIAssistant
 {
 	FCurrentConfig::FCurrentConfig(const FConstructorArgs& Args) :
 		bIsExiting(false),
-		OnPreExitDelegate(*Args.OnPreExit),
+		OnPreExitDelegate(Args.OnPreExit ? *Args.OnPreExit : FCoreDelegates::OnPreExit),
 		OnPreExitDelegateHandle(
-			FDelegateHandleRaii::Create(
+			UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 				OnPreExitDelegate,
 				OnPreExitDelegate.AddRaw(this, &FCurrentConfig::OnPreExitHandler)))
 	{

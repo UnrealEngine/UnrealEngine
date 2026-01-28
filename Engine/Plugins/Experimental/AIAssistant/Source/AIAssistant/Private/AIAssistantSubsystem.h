@@ -9,8 +9,6 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/ObjectPtr.h"
 
-#include "AIAssistantToolsetRegistry.h"
-
 #include "AIAssistantSubsystem.generated.h"
 
 
@@ -52,7 +50,4 @@ public:
 	static FAIAssistantModule& GetAIAssistantModule();
 	// Get the assistant web browser.
 	static TSharedPtr<SAIAssistantWebBrowser> GetAIAssistantWebBrowserWidget();
-
-	// The set of registered toolset handlers.
-	UE::AIAssistant::FToolsetRegistry ToolsetRegistry;
 };

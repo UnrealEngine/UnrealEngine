@@ -1,0 +1,29 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/UnrealString.h"
+#include "EditorSubsystem.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/ObjectPtr.h"
+
+#include "ToolsetRegistry.h"
+
+#include "ToolsetRegistrySubsystem.generated.h"
+
+UCLASS(BlueprintType)
+class TOOLSETREGISTRY_API UToolsetRegistrySubsystem : public UEditorSubsystem
+{
+	GENERATED_BODY()
+
+public:
+
+	// Get the toolset registry subsystem.  Optionally log a warning if passed a non-empty string (the warning
+	// message will start with the passed-in string).
+	static TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> Get(const FString& WarningMessage = FString());
+
+	// The set of registered toolset handlers.
+	UE::ToolsetRegistry::FToolsetRegistry ToolsetRegistry;
+};
+

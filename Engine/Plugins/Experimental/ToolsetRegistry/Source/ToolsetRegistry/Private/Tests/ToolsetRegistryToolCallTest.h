@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-#include "AIAssistantToolCallTest.generated.h"
+#include "ToolsetRegistryToolCallTest.generated.h"
 
 UCLASS(BlueprintType)
 class UToolCallFakeClass : public UObject

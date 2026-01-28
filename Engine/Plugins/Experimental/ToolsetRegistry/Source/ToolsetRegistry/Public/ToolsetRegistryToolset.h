@@ -8,15 +8,15 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Templates/SharedPointer.h"
 
-#include "AIAssistantToolsetHandler.h"
+#include "ToolsetRegistryToolsetHandler.h"
 
 
-namespace UE::AIAssistant
+namespace UE::ToolsetRegistry
 {
-	class FObjectFunctionToolCall;
+	class TOOLSETREGISTRY_API FObjectFunctionToolCall;
 
-	// Wraps a Blueprint Function Library for use as an AIAssistant Toolset.
-	class FToolsetLibraryWrapper : public IToolsetHandler
+	// Wraps a Blueprint Function Library for use as a Toolset.
+	class TOOLSETREGISTRY_API FToolsetLibraryWrapper : public IToolsetHandler
 	{
 	  public:
 		FToolsetLibraryWrapper(UClass* LibraryClass) : ToolsetClass(LibraryClass)

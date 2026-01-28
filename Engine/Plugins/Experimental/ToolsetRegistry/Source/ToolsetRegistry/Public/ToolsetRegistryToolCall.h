@@ -10,12 +10,12 @@
 #include "Dom/JsonObject.h"
 
 //
-// AI::AIAssistant::FObjectFunctionToolCall
+// UE::ToolsetRegistry::FObjectFunctionToolCall
 //
 
-namespace UE::AIAssistant
+namespace UE::ToolsetRegistry
 {
-	class FObjectFunctionToolCall
+	class TOOLSETREGISTRY_API FObjectFunctionToolCall
 	{
 	public:
 

@@ -15,13 +15,12 @@
 
 #include "AIAssistantConsole.h"
 #include "AIAssistantConversationReadyExecutor.h"
-#include "AIAssistantDelegateHandle.h"
 #include "AIAssistantLog.h"
-#include "AIAssistantToolsetRegistry.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
 
+#include "ToolsetRegistry.h"
 
 namespace UE::AIAssistant
 {
@@ -133,7 +132,7 @@ namespace UE::AIAssistant
 
 	protected:
 		// Get the toolset registry. This is virtual to allow overriding in tests.
-		virtual FToolsetRegistry& GetToolsetRegistry();
+		virtual UE::ToolsetRegistry::FToolsetRegistry& GetToolsetRegistry();
 
 		// Handle updates to the conversation.
 		TFuture<TValueOrError<void, FString>> OnConversationUpdate(const FConversationId& ConversationId);
@@ -156,7 +155,7 @@ namespace UE::AIAssistant
 		// Subscription to a cvar that controls the mode of the assistant.
 		TOptional<FUefnModeSubscription> UefnModeSubscription;
 		// Reference to a culture change notification delegate.
-		FDelegateHandleRaii CultureChangeDelegateHandle;
+		UE::ToolsetRegistry::FDelegateHandleRaii CultureChangeDelegateHandle;
 
 		// Handle for conversation update registration.
 		TOptional<FWebApi::FConversationUpdateHandle> OnConversationUpdateHandle;
@@ -187,7 +186,7 @@ namespace UE::AIAssistant
 		// State of the application.
 		ELoadState LoadState = ELoadState::NotLoaded;
 
-		FDelegateHandleRaii OnToolsetRegisteredCallbackHandle;
+		UE::ToolsetRegistry::FDelegateHandleRaii OnToolsetRegisteredCallbackHandle;
 
 	public:
 		// Create a factory for web API instances.

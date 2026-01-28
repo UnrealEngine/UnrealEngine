@@ -8,14 +8,13 @@
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 
-#include "AIAssistantToolsetHandler.h"
-#include "AIAssistantDelegateHandle.h"
+#include "ToolsetRegistryToolsetHandler.h"
 
-namespace UE::AIAssistant
+namespace UE::ToolsetRegistry
 {
 
 	// Descriptor for a tool within a toolset.
-	struct FToolDescriptor
+	struct TOOLSETREGISTRY_API FToolDescriptor
 	{
 		FString ToolsetName;
 		FString ToolName;
@@ -24,9 +23,9 @@ namespace UE::AIAssistant
 			const FString& ToolsetAndToolName, bool LogErrors = false);
 	};
 
-	// Registry for AI Assistant toolsets. Allows registering, unregistering, finding, and executing
+	// Registry for AI toolsets. Allows registering, unregistering, finding, and executing
 	// tools from toolsets.
-	class FToolsetRegistry {
+	class TOOLSETREGISTRY_API FToolsetRegistry {
 	public:
 		// Register a toolset handler. Returns true if registration was successful.
 		bool RegisterToolset(TSharedPtr<IToolsetHandler> ToolsetHandler);
@@ -35,7 +34,7 @@ namespace UE::AIAssistant
 		bool UnregisterToolset(TSharedPtr<IToolsetHandler> ToolsetHandler);
 
 		// Find a registered toolset handler by name, and optionally log errors.
-		TSharedPtr<IToolsetHandler>* Find(
+		TSharedPtr<IToolsetHandler> Find(
 			const FString& ToolsetName, bool LogErrors = false, FString* ErrorMessasge = nullptr);
 
 		// Execute a tool from a registered toolset handler.

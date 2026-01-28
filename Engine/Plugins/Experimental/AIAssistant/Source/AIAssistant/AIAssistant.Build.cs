@@ -31,6 +31,7 @@ public class AIAssistant : ModuleRules
 			new string[]
 			{
 				"Core",
+				"ToolsetRegistry",
 			}
 			);
 			

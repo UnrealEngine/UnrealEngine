@@ -5,11 +5,11 @@
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 
-#include "AIAssistantBPToolsetRegistry.generated.h"
+#include "BPToolsetRegistry.generated.h"
 
-// Blueprint-accessible wrapper to allow queries against the AI Assistant Toolset Registry.
+// Blueprint-accessible wrapper to allow queries against the AI Toolset Registry.
 UCLASS()
-class AIASSISTANT_API UAIAssistantToolsetRegistry : public UBlueprintFunctionLibrary
+class TOOLSETREGISTRY_API UToolsetRegistry : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -31,7 +31,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
 	static bool IsToolsetRegistered(const FString& InToolsetName);
 
-	// Execute a registered tool given a toolset and tool name as if it was being executed by the Assistant.
+	// Execute a registered tool given a toolset and tool name as if it was being executed by an AI assistant.
 	// Meant for use while testing.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
 	static void ExecuteTool(

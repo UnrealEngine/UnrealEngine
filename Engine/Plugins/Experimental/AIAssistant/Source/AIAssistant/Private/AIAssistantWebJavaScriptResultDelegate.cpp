@@ -19,7 +19,7 @@ void UAIAssistantWebJavaScriptResultDelegate::Bind(
 {
 	ScopedWebJavaScriptDelegateBinder.Emplace(
 		WebJavaScriptDelegateBinder, GetName(), this, true /* bIsPermanent */);
-	OnPreExitDelegateHandle = UE::AIAssistant::FDelegateHandleRaii::Create(
+	OnPreExitDelegateHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 		UnbindDelegate,
 		UnbindDelegate.AddUObject(
 			this, &UAIAssistantWebJavaScriptResultDelegate::Unbind));

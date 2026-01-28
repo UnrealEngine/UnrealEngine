@@ -13,6 +13,8 @@
 #include "AIAssistantTextMessage.h"
 #include "AIAssistantToolResponse.h"
 
+#include "ToolsetRegistrySubsystem.h"
+
 namespace UE::AIAssistant
 {
 	static const TCHAR* WebApplicationShutDownMessage = TEXT("WebApplication Shut Down");
@@ -172,13 +174,13 @@ namespace UE::AIAssistant
 			});
 	}
 
-	FToolsetRegistry& FWebApplication::GetToolsetRegistry()
+	UE::ToolsetRegistry::FToolsetRegistry& FWebApplication::GetToolsetRegistry()
 	{
 		check(GEditor);
-		UAIAssistantSubsystem* AIAssistantSubsystem =
-			GEditor->GetEditorSubsystem<UAIAssistantSubsystem>();
-		check(AIAssistantSubsystem);
-		return AIAssistantSubsystem->ToolsetRegistry;
+		UToolsetRegistrySubsystem* ToolsetRegistrySubsystem =
+			GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
+		check(ToolsetRegistrySubsystem);
+		return ToolsetRegistrySubsystem->ToolsetRegistry;
 	}
 
 	TFuture<TValueOrError<void, FString>> FWebApplication::OnConversationUpdate(
@@ -265,7 +267,7 @@ namespace UE::AIAssistant
 	TFuture<TValueOrError<void, FString>> FWebApplication::ProcessToolCallContent(
 		const FToolCallContent& ToolCall)
 	{
-		FToolsetRegistry& ToolsetRegistry = GetToolsetRegistry();
+		UE::ToolsetRegistry::FToolsetRegistry& ToolsetRegistry = GetToolsetRegistry();
 		auto ToolCallId = ToolCall.ToolCallId;
 		auto Name = ToolCall.Name;
 		// Tool call must have an ID if a response is required.
@@ -302,7 +304,7 @@ namespace UE::AIAssistant
 		if (!CultureChangeDelegateHandle.IsValid())
 		{
 			auto& OnCultureChanged = FInternationalization::Get().OnCultureChanged();
-			CultureChangeDelegateHandle = FDelegateHandleRaii::Create(
+			CultureChangeDelegateHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 				OnCultureChanged,
 				OnCultureChanged.AddSP(SharedThis(this), &FWebApplication::OnCultureChanged));
 		}
@@ -326,7 +328,7 @@ namespace UE::AIAssistant
 				if (!This) return;
 				
 				auto& Delegate = This->GetToolsetRegistry().OnToolsetRegistered();
-				This->OnToolsetRegisteredCallbackHandle = FDelegateHandleRaii::Create(
+				This->OnToolsetRegisteredCallbackHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 						Delegate,
 						Delegate.AddLambda([WeakThis]()
 						{
