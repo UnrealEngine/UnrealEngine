@@ -1224,11 +1224,12 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	return CharacterData;
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
+bool UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
 {
 	const FName FaceMeshName = MakeUniqueObjectName(InGeneratedAssetsOuter, USkeletalMesh::StaticClass(), TEXT("FaceMesh"), EUniqueObjectNameOptions::GloballyUnique);
 	const FString FullPackagePath = InGeneratedAssetsOuter->GetPackage()->GetName();
-	
+
+	bool bCreatedFaceMesh = false;
 	USkeletalMesh* CreatedFaceMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(InDNAReader, FullPackagePath, FaceMeshName.ToString(), EMetaHumanImportDNAType::Face);
 	if (CreatedFaceMesh)
 	{
@@ -1246,11 +1247,16 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull
 				Actor->UpdateFaceComponentMesh(OutCharacterData->FaceMesh);
 				Actor->OnFaceMeshUpdated();
 			});
+
+		bCreatedFaceMesh = true;
 	}
 	else
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to generate Face Skeletal Mesh from DNA");
+		const FText Message = LOCTEXT("FailedToGenSkelMesh", "Failed to generate Face Skeletal Mesh from DNA. If PIE is running stop PIE and try again, otherwise check log for details.");
+		UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Fail, /* InExpireDuration */ 5.f);
 	}
+
+	return bCreatedFaceMesh;
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateCharacterBodyMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
@@ -2365,9 +2371,10 @@ bool UMetaHumanCharacterEditorSubsystem::CompareBodyState(const UMetaHumanCharac
 
 
 
-TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA)
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool& bOutUpdatedFaceMesh, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA)
 {
 	bool bDnaApplied = false;
+	bOutUpdatedFaceMesh = false;
 
 	UE::MetaHuman::ERigType RigType = UE::MetaHuman::ERigType::JointsOnly;
 
@@ -2434,11 +2441,11 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 
 			// this is needed to update the normals
 			UpdateFaceMeshInternal(CharacterData, VerticesAndNormals, InLodUpdateOption);
-
+			bOutUpdatedFaceMesh = true;
 		}
 		else
 		{
-			UpdateCharacterFaceMeshFromDNA(GetTransientPackage(), Dna, CharacterData);
+			bOutUpdatedFaceMesh = UpdateCharacterFaceMeshFromDNA(GetTransientPackage(), Dna, CharacterData);
 		}
 		bDnaApplied = true;
 	}
@@ -2449,6 +2456,12 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 	}
 
 	return nullptr;
+}
+
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA)
+{
+	bool bOutUpdatedFaceMesh = false;
+	return ApplyFaceDNA(InCharacter, InFaceDNAReader, bOutUpdatedFaceMesh, InLodUpdateOption, bInResettingToArchetypeDNA);
 }
 
 void UMetaHumanCharacterEditorSubsystem::EnableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter)
@@ -3051,6 +3064,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 	const double ElapsedTime = FPlatformTime::Seconds() - CloudRequests.AutoRiggingStartTime;
 
 	bool bDnaApplied = false;
+	bool bOutUpdatedFaceMesh = false;
 
 	if (InResponse.IsValid())
 	{
@@ -3060,10 +3074,9 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		TArray<uint8> DNABuffer = Character->GetFaceDNABuffer();
 		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CopyFaceState(Character);
 
+		TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(Character, InResponse.Dna, bOutUpdatedFaceMesh, ELodUpdateOption::All);
 
-		TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(Character, InResponse.Dna, ELodUpdateOption::All);
-
-		if (OutDna.IsValid())
+		if (bOutUpdatedFaceMesh && OutDna.IsValid())
 		{
 			TArray<uint8> BodyDNABuffer = Character->GetBodyDNABuffer();
 			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OriginalBodyState = CopyBodyState(Character);
@@ -3109,7 +3122,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 
 			bDnaApplied = true;
 		}
-		else
+		else if (!OutDna.IsValid())
 		{
 			UE::MetaHuman::ShowNotification(LOCTEXT("AutoRiggingCheckDNAFailed", "Auto-Rigging failed due to incompatible DNA"), SNotificationItem::CS_Fail);
 		}

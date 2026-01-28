@@ -575,9 +575,14 @@ private:
 		UE::Tasks::FTask InFaceTextureSynthesizerLoadTask = {});
 
 	/**
-	* Creates facial SkeletalMesh from DNA through DNA Interchange system and attaches it to CharacterData->FaceMesh.
-	*/
-	static void UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData);
+	 * Updates character face by creating facial SkeletalMesh from DNA through DNA Interchange system and attaches it to CharacterData->FaceMesh.
+	 *
+	 * @param InGeneratedAssetsOuter Outer package for created facial skeletal mesh
+	 * @param InDNAReader DNA to create skeletal mesh from
+	 * @param OutCharacterData CharacterData to update face mesh for
+	 * @return True if updated successfully, else false
+	 */
+	static bool UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData);
 
 	/**
 	* Creates body SkeletalMesh from DNA through DNA Interchange system and attaches it to CharacterData->BodyMesh.
@@ -1123,10 +1128,17 @@ public:
 
 	/**
 	 * Updates the face editing state and SkelMesh with the given DNA. Returns a ptr to the updated DNA if succeeds, nullptr otherwise
-	 * InLodUpdateOption allows you choose which lods in the SkelMesh are updated.
-	 * bInResettingToArchetypeDNA allows you to pass a special flag which indicates if we are resetting to the archetype placeholder DNA, in which case, we do not need
+	 *
+	 * @param InCharacter Character to update face DNA for
+	 * @param InFaceDNAReader Dna to apply
+	 * @param bOutUpdatedFaceMesh True if face mesh updated successfully, else false
+	 * @param InLodUpdateOption allows you to choose which lods in the SkelMesh are updated.
+	 * @param bInResettingToArchetypeDNA allows you to pass a special flag which indicates if we are resetting to the archetype placeholder DNA, in which case, we do not need
 	 * the face state to match the DNA
+	 * @return Updated Character DNA
 	 */
+	TSharedPtr<IDNAReader> ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool& bOutUpdatedFaceMesh, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All, bool bInResettingToArchetypeDNA = false);
+
 	TSharedPtr<IDNAReader> ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All, bool bInResettingToArchetypeDNA = false);
 
 	/**
