@@ -370,11 +370,6 @@ namespace UE
 				AppConfig.CommandLine += string.Format(" -LogCmds=\"{0}\"", LogCmdsString);
 			}
 
-			if (!string.IsNullOrEmpty(TagFilter))
-			{
-				AppConfig.CommandLine += string.Format(" -ExecCmds=\"Automation SetTagFilter {0}\"", TagFilter);
-			}
-
 		}
 	}
 
