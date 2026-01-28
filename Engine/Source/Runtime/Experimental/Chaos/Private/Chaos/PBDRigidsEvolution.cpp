@@ -61,7 +61,7 @@ namespace Chaos
 																Pruning the acceleration structure is an optimization technique that speed up the spatial acceleration update which is a normally a single threaded process by using several threads to prune data to avoid some unecessary update. \
 																In single worker physics it would be better to disable it."));
 
-	bool bSafeDisconnectConstraints = false;
+	bool bSafeDisconnectConstraints = true;
 	FAutoConsoleVariableRef CVarSafeDisconnectConstraints(TEXT("p.Chaos.SafeDisconnectConstraints"), bSafeDisconnectConstraints, TEXT("Additional check in DisconnectConstraints to be sure all MidPhase's collision constraints have been removed from the Island Manager."));
 
 	CHAOS_API FBroadPhaseConfig BroadPhaseConfig;
