@@ -2,7 +2,6 @@
 
 #include "PVGrower.h"
 #include <random>
-
 #include "ProceduralVegetationModule.h"
 #include "Algo/Accumulate.h"
 #include "Facades/PVBranchFacade.h"
@@ -540,6 +539,7 @@ void FPVGrower::ExecuteGrowthCycle(const FPVGrowerParams& InGrowerParams, UPVGro
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::ExecuteGrowthCycle);
 	UpdateAge(Skeleton);
 	DetectLight(Skeleton, InColliderMeshData);
+	AbscissionSenescence(InGrowerParams, Skeleton, InCycle);
 	CreateSprout(InGrowerParams, Skeleton, InCycle);
 }
 
@@ -2677,6 +2677,192 @@ float FPVGrower::GetLengthFromTrunk(const UPVGrowerPoint* InPoint, float NextElo
 {
 	check(InPoint);
 	return InPoint->LengthFromTrunk + NextElongation;
+}
+
+void FPVGrower::AbscissionSenescence(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, int32 Cycle)
+{
+	TArray<int32> AbscissionPrimitives;
+	for (UPVGrowerPrimitive* Primitive : Skeleton->Primitives)
+	{
+		if(Primitive && Primitive->BranchBuds.Num() >= 2)
+		{
+			UPVGrowerPoint* Point = Skeleton->GetPoint(Primitive->BranchBuds[1]);
+			check(Point);
+			FPVBud& Bud = Point->Bud;
+
+			if (Bud.Development.Generation == 1 || Bud.Development.BudAge == 1 || Bud.Status.Codominant == 1)
+			{
+				continue;
+			}
+
+			bool bDeactivate = false;
+			if (Bud.Status.Broken == 0)
+			{
+				//Add Light Senescence here
+				bDeactivate = LightSenescence(InGrowerParams, Skeleton, Bud, Primitive);
+			}
+
+			bDeactivate |= ApplyAgeSenescence(InGrowerParams, Point);
+			SetSenescence(Skeleton, Point, bDeactivate);
+
+			if (Primitive->Senescence.bAbscission)
+			{
+				AbscissionPrimitives.Add(Primitive->BranchNumber);
+			}
+		}
+
+		if (Primitive && Primitive->Senescence.bDegradation)
+		{
+			SetDegradationAmount(InGrowerParams, Skeleton, Primitive, Cycle);
+		}
+
+		if (Primitive && Primitive->Senescence.bInactive)
+		{
+			DeActivateSenescenceChildren(Skeleton, Primitive);
+		}
+	}
+	
+	RemoveBrokenBranches(Skeleton, AbscissionPrimitives);
+}
+
+bool FPVGrower::LightSenescence(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, FPVBud& Bud, UPVGrowerPrimitive* Primitive)
+{
+	bool Deactivate = false;
+
+	FRandomStream RandomStream(Primitive->BranchNumber);
+	const float RandomThreshold = RandomStream.FRand();
+	
+	float LateralMaristem = Bud.LateralMeristem.LateralMeristem;
+	int32 AbscissionThreshold = int32(rint(FMath::GetMappedRangeValueClamped(FVector2f(0,1),
+		FVector2f(InGrowerParams.LightSenescence.AbscissionMin,InGrowerParams.LightSenescence.AbscissionMax), RandomThreshold)));
+	float RetentionThreshold = (InGrowerParams.LateralParams.Elongation * 100) * (1- InGrowerParams.LightSenescence.ScaleRetention);
+	int LightRetention = LateralMaristem > RetentionThreshold ? 1 :0;
+    
+	if (Bud.LightDetected.Branch < InGrowerParams.LightSenescence.Threshold)
+	{
+		Bud.Development.LightSenescense +=1;
+		Deactivate = true;
+	}    
+	if (Bud.Development.LightSenescense > 0 && Bud.Development.LightSenescense > AbscissionThreshold && LightRetention == 0)
+	{
+		Primitive->Senescence.bAbscission = true;
+		Primitive->Senescence.AbscissionType = EPVAbscissionType::Light;
+	}
+
+	return Deactivate;
+}
+
+void FPVGrower::DeActivateSenescenceChildren(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitive)
+{
+	for (int32 Child : Primitive->Children)
+	{
+		UPVGrowerPrimitive* ChildPrimitive = Skeleton->GetPrimitive(Child);
+
+		if (ChildPrimitive)
+		{
+			for (int32 BudNumber : ChildPrimitive->BranchBuds)
+			{
+				UPVGrowerPoint* Point = Skeleton->GetPoint(BudNumber);
+				if (Point)
+				{
+					FPVBud& Bud = Point->Bud;
+					Bud.Status.Inactive = 1;
+					Bud.LateralMeristem.Multiplier = 1.0;
+				}
+			}
+		}
+	}
+}
+
+void FPVGrower::SetDegradationAmount(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitive, int32 Cycle)
+{
+	for (int32 BudNumber : Primitive->BranchBuds)
+	{
+		if (BudNumber != Primitive->BranchSourceBudNumber)
+		{
+			UPVGrowerPoint* Point = Skeleton->GetPoint(BudNumber);
+			check(Point);
+			FPVBud& Bud = Point->Bud;
+
+			float Denominator = (InGrowerParams.LateralParams.Elongation * Cycle);
+			Denominator = Denominator < KINDA_SMALL_NUMBER ? KINDA_SMALL_NUMBER : Denominator;
+			float Retention = Bud.LateralMeristem.LateralMeristem / Denominator;
+			float AdditionalDegradation = RandomValue(BudNumber + Cycle) - Retention;
+			AdditionalDegradation = FMath::Clamp(AdditionalDegradation,0,1);
+			AdditionalDegradation *= Primitive->Senescence.DegradationAmount;
+			Bud.LateralMeristem.Inactive = 1.0;
+			Bud.LateralMeristem.Degredation += AdditionalDegradation;
+			Bud.Status.Inactive = 1;
+		}
+	}
+}
+
+void FPVGrower::SetSenescence(UPVGrowerData* Skeleton, UPVGrowerPoint* Point, const bool bDeactivate)
+{
+	check(Point);
+	if (!bDeactivate)
+	{
+		return;
+	}
+
+	if (!Point->Primitive)
+	{
+		return;
+	}
+
+	UPVGrowerPrimitive* Primitive = Point->Primitive;
+	Primitive->Senescence.bInactive = bDeactivate;
+	
+	for (int32 BudNumber : Primitive->BranchBuds)
+	{
+		UPVGrowerPoint* PrimPoint = Skeleton->GetPoint(BudNumber);
+		if (PrimPoint && BudNumber != Primitive->BranchSourceBudNumber)
+		{
+			 FPVBud& Bud = PrimPoint->Bud;
+			Bud.Development.AgeSenescense = Point->Bud.Development.AgeSenescense;
+			Bud.Development.LightSenescense = Point->Bud.Development.LightSenescense;
+			Bud.Status.Inactive = 1;
+			Bud.LateralMeristem.Inactive = 1.0; 
+		}
+	}
+}
+
+bool FPVGrower::ApplyAgeSenescence(const FPVGrowerParams& InGrowerParams, UPVGrowerPoint* Point)
+{
+	FPVBud& Bud = Point->Bud;
+	bool bDeactivate = false;
+
+	int AbscissionThreshold = int(rint(FMath::GetMappedRangeValueClamped(FVector2f(0,1),
+		FVector2f(InGrowerParams.AgeSenescence.AbscissionMin,InGrowerParams.AgeSenescence.AbscissionMax), RandomValue(Bud.BudNumber))));
+	float RetentionThreshold = (InGrowerParams.LateralParams.Elongation * 100) * (1- InGrowerParams.AgeSenescence.ScaleRetention);
+	int AgeRetention = Bud.LateralMeristem.LateralMeristem > RetentionThreshold ? 1 : 0;
+    
+	if (Bud.Development.BranchAge < InGrowerParams.AgeSenescence.Threshold)
+	{
+		return bDeactivate;
+	}
+
+	Bud.Development.AgeSenescense += 1;
+	
+	bDeactivate = true;
+	
+	if (AgeRetention==1)
+	{
+		return bDeactivate;
+	}
+	
+	if (InGrowerParams.AgeSenescence.Mode == EPVAbscissionMode::Degrade)
+	{
+		Point->Primitive->Senescence.bDegradation = true;
+		Point->Primitive->Senescence.DegradationAmount = InGrowerParams.AgeSenescence.DegradationAmount;
+	}
+	else if (InGrowerParams.AgeSenescence.Mode == EPVAbscissionMode::Kill && Bud.Development.AgeSenescense > AbscissionThreshold)
+	{
+		Point->Primitive->Senescence.AbscissionType = EPVAbscissionType::Age;
+		Point->Primitive->Senescence.bAbscission = true;
+	}
+
+	return bDeactivate;
 }
 
 #undef LOCTEXT_NAMESPACE

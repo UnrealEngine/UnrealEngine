@@ -116,7 +116,7 @@ struct FPVGrowerGravityParams
 	float GravitationalForce = 9.8f;
 
 	UPROPERTY(EditAnywhere , Category = "Gravity", meta=(UIMin=0.0f, UIMax=1.0f))
-	float BranchWeightBreakThreshold = 0.1f;
+	float BranchWeightBreakThreshold = 0.33f;
 
 	UPROPERTY(EditAnywhere , Category = "Gravity", meta=(UIMin=0.0f, UIMax=10.0f))
 	EPVHitGroundBehaviour HitGroundBehaviour = EPVHitGroundBehaviour::Kill;
@@ -378,7 +378,7 @@ struct FPVSenescenceSettings
 	int AbscissionMax = 5;
 
 	UPROPERTY(EditAnywhere , Category = "SenescenceSettings" , meta=(UIMin=0.0f, UIMax=1.0f))
-	int ScaleRetention = 0;
+	float ScaleRetention = 0;
 };
 
 USTRUCT()
@@ -391,6 +391,9 @@ struct FPVAgeSenescenceSettings : public FPVSenescenceSettings
 
 	UPROPERTY(EditAnywhere , Category = "SenescenceSettings")
 	EPVAbscissionMode Mode = EPVAbscissionMode::Kill;
+
+	UPROPERTY(EditAnywhere , Category = "SenescenceSettings" , meta=(UIMin=0.0f, UIMax=1.0f))
+	float DegradationAmount = 0;
 };
 
 USTRUCT()

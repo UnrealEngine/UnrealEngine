@@ -80,6 +80,9 @@ public:
 	UPROPERTY(EditAnywhere , Category = "Grower")
 	FPVAgeSenescenceSettings AgeSenescence;
 
+	UPROPERTY(EditAnywhere , Category = "Light Senescence")
+	FPVLightSenescenceSettings LightSenescence;
+
 	UPROPERTY()
 	FPVGuideParams GuideSettings;
 
@@ -229,4 +232,16 @@ struct FPVGrower
 	static void OnGrowthCycleEnd(UPVGrowerData* Skeleton);
 
 	static float GetLengthFromTrunk(const UPVGrowerPoint* InPoint, float NextElongation);
+
+	static void AbscissionSenescence(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, int32 Cycle);
+	
+	static bool LightSenescence(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, FPVBud& Bud, UPVGrowerPrimitive* Primitive);
+
+	static void DeActivateSenescenceChildren(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitive);
+	
+	static void SetDegradationAmount(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitive, int32 Cycle);
+	
+	static void SetSenescence(UPVGrowerData* Skeleton, UPVGrowerPoint* Point, bool bDeactivate);
+	
+	static bool ApplyAgeSenescence(const FPVGrowerParams& InGrowerParams, UPVGrowerPoint* Point);
 };
