@@ -15,6 +15,8 @@ import com.android.billingclient.api.BillingFlowParams;
 import com.android.billingclient.api.BillingResult;
 import com.android.billingclient.api.AcknowledgePurchaseParams;
 import com.android.billingclient.api.AcknowledgePurchaseResponseListener;
+import com.android.billingclient.api.AlternativeBillingOnlyAvailabilityListener;
+import com.android.billingclient.api.AlternativeBillingOnlyInformationDialogListener;
 import com.android.billingclient.api.ConsumeParams;
 import com.android.billingclient.api.ConsumeResponseListener;
 import com.android.billingclient.api.GetBillingConfigParams;
@@ -48,13 +50,19 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 	// Flag that determines whether the store is ready to use.
 	private boolean bIsIapSetup = false;
 
+	// Flag of if alternative billing only was set up
+	private boolean bIsAlternativeBillingOnlyActive = false;
+
+	// Cached result of isAlternativeBillingOnlyAvailableAsync
+	private boolean bIsAlternativeBillingOnlyAvailable = false;
+
 	// Output device for log messages.
 	private final Logger Log;
 
 	// Cache access to the games activity.
 	private final GameActivity MainActivity;
 
-	public GooglePlayStoreHelper(GameActivity InGameActivity, Logger InLog)
+	public GooglePlayStoreHelper(GameActivity InGameActivity, Logger InLog, boolean InEnableAlternativeBillingOnly)
 	{
 		Log = InLog;
 		Log.debug("[GooglePlayStoreHelper] - GooglePlayStoreHelper");
@@ -65,10 +73,18 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 			.enableOneTimeProducts()
 			.build();
 
-		Client = BillingClient.newBuilder(MainActivity)
+		BillingClient.Builder BillingClientBuilder = BillingClient.newBuilder(MainActivity)
 			.setListener(this)
 			.enablePendingPurchases(PendingPurchases)
-			.enableAutoServiceReconnection()
+			.enableAutoServiceReconnection();
+		
+		if (InEnableAlternativeBillingOnly)
+		{
+			bIsAlternativeBillingOnlyActive = true;
+			BillingClientBuilder.enableAlternativeBillingOnly();
+		}
+		
+		Client = BillingClientBuilder
 			.build();
 
 		Client.startConnection(new BillingClientStateListener() {
@@ -92,6 +108,19 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 							}
 						}
 					});
+
+					if (bIsAlternativeBillingOnlyActive)
+					{
+						Client.isAlternativeBillingOnlyAvailableAsync(new AlternativeBillingOnlyAvailabilityListener() {
+							@Override
+							public void onAlternativeBillingOnlyAvailabilityResponse(
+								BillingResult billingResult) 
+								{
+									bIsAlternativeBillingOnlyAvailable = billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK;
+									Log.debug("[GooglePlayStoreHelper] - bIsAlternativeBillingOnlyAvailable: " + bIsAlternativeBillingOnlyAvailable + " error " + TranslateBillingResult(billingResult));
+								}
+						});
+					}
 				}
 				else
 				{
@@ -118,6 +147,41 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 		}
 		Log.debug("[GooglePlayStoreHelper] - ClientBillingConfig is invalid. Can't get the country code.");
 		return "";
+	}
+
+	@Override
+	public boolean GetIsAlternativeBillingOnlyAvailable()
+	{
+		Log.debug("[GooglePlayStoreHelper] - GetIsAlternativeBillingOnlyAvailable");
+		
+		return bIsAlternativeBillingOnlyAvailable;
+	}
+
+	@Override
+	public boolean ShowAlternativeBillingOnlyInformationDialog()
+	{
+		if (!bIsAlternativeBillingOnlyActive)
+		{
+			return true;
+		}
+
+		AlternativeBillingOnlyInformationDialogListener listener =
+			new AlternativeBillingOnlyInformationDialogListener() {
+				@Override
+				public void onAlternativeBillingOnlyInformationDialogResponse(
+					BillingResult billingResult) {
+						Log.debug("[GooglePlayStoreHelper] - NativeAlternativeBillingOnlyInformationDialogComplete");
+						NativeAlternativeBillingOnlyInformationDialogComplete(billingResult.getResponseCode());
+					}
+			};
+
+		Log.debug("[GooglePlayStoreHelper] - showAlternativeBillingOnlyInformationDialog");
+		BillingResult billingResult =
+			Client.showAlternativeBillingOnlyInformationDialog(MainActivity,
+				listener);
+
+		Log.debug("[GooglePlayStoreHelper] - showAlternativeBillingOnlyInformationDialog return " + TranslateBillingResult(billingResult));
+		return billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK;
 	}
 
 	///////////////////////////////////////////////////////
@@ -903,4 +967,5 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 	public native void NativeQueryExistingPurchasesComplete(int ResponseCode, String[][] ProductIds, int[] PurchaseState, String[] ProductTokens, String[] ReceiptsData, String[] Signatures);
 	public native void NativeConsumeComplete(int ResponseCode, String PurchaseToken);
 	public native void NativeAcknowledgeComplete(int ResponseCode, String PurchaseToken);
+	public native void NativeAlternativeBillingOnlyInformationDialogComplete(int ResponseCode);
 }

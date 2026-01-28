@@ -6393,7 +6393,7 @@ Trace.endSection();
 	}
 	
 	// In app purchase functionality
-	public void AndroidThunkJava_IapSetupService(String InProductKey)
+	public void AndroidThunkJava_IapSetupService(String InProductKey, boolean InEnableAlternativeBillingOnly)
 	{
 //$${gameActivityIapSetupServiceAdditions}$$
 	}
@@ -6437,6 +6437,30 @@ Trace.endSection();
 		}
 		Log.debug("Invalid IapStoreHelper.");
 		return "";
+	}
+
+	public boolean AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable");
+		if (IapStoreHelper != null)
+		{
+			return IapStoreHelper.GetIsAlternativeBillingOnlyAvailable();
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+		return true;
+	}
+
+	public boolean AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog");
+		if (IapStoreHelper != null)
+		{
+			return IapStoreHelper.ShowAlternativeBillingOnlyInformationDialog();
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+		return false;
 	}
 
 	@Override

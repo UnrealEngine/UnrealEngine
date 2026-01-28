@@ -158,7 +158,7 @@ import java.security.NoSuchAlgorithmException;
 						<insert>
 		if (getPackageManager().checkPermission("com.android.vending.BILLING", getPackageName()) == getPackageManager().PERMISSION_GRANTED)
 		{
-			IapStoreHelper = new GooglePlayStoreHelper(this, Log);
+			IapStoreHelper = new GooglePlayStoreHelper(this, Log, InEnableAlternativeBillingOnly);
 			if (IapStoreHelper != null)
 			{
 				Log.debug("[JAVA] - AndroidThunkJava_IapSetupService - Setup started");

@@ -236,6 +236,11 @@ DECLARE_DELEGATE_TwoParams(FOnPurchaseRedeemCodeComplete, const FOnlineError& /*
 DECLARE_DELEGATE_OneParam(FOnQueryReceiptsComplete, const FOnlineError& /*Result*/);
 
 /**
+ * Delegate called when the information dialog shows and completes
+ */
+DECLARE_DELEGATE_OneParam(FOnShowAlternativeBillingInformationDialogComplete, const FOnlineError& /*Result*/);
+
+/**
 * Delegate called when receipt validation completes
 */
 DECLARE_DELEGATE_TwoParams(FOnFinalizeReceiptValidationInfoComplete, const FOnlineError& /*Result*/, const FString& /*ValidationInfo*/);
@@ -344,6 +349,13 @@ public:
 	virtual void GetReceipts(const FUniqueNetId& UserId, TArray<FPurchaseReceipt>& OutReceipts) const = 0;
 
 	virtual void FinalizeReceiptValidationInfo(const FUniqueNetId& UserId, FString& InReceiptValidationInfo, const FOnFinalizeReceiptValidationInfoComplete& Delegate) = 0;
+
+	/**
+	 * If the underlying IAP service requires an informational dialog to be shown, show it and trigger 
+	 * the delegate on completion with the status
+	 * @param Delegate completion callback (guaranteed to be called)
+	 */
+	virtual void ShowAlternativeBillingInformationDialog(const FOnShowAlternativeBillingInformationDialogComplete& Delegate) {}
 
 	/**
 	 * Delegate fired when the local system tells us of a new completed purchase we may not have initiated in-game.

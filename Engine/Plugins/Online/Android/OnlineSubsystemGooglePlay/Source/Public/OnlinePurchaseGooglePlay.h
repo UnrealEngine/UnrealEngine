@@ -117,6 +117,12 @@ public:
 	/** Initialize the interface */
 	void Init();
 
+	/** Show the required Google Play system alternative billing informational dialog */
+	virtual void ShowAlternativeBillingInformationDialog(const FOnShowAlternativeBillingInformationDialogComplete& Delegate) override;
+
+	/** Handle response from showing the Google Play alternative billing only information dialog **/
+	void OnAlternativeBillingOnlyInformationDialogComplete(EGooglePlayBillingResponseCode InResponseCode);
+
 	/** Handle Java side transaction completed notification */
 	void OnTransactionCompleteResponse(EGooglePlayBillingResponseCode InResponseCode, const FGoogleTransactionData& InTransactionData);
 
@@ -151,6 +157,12 @@ private:
 	
 	/** Transient delegate to fire when query receipts has completed */
 	FOnQueryReceiptsComplete QueryReceiptsComplete;
+
+	/** Is the system dialog already being shown */
+	bool bRequestedAlternativeBillingOnlyInformationDialog = false;
+
+	/** Delegate to call when the system dialog is finished */
+	FOnShowAlternativeBillingInformationDialogComplete AlternativeBillingOnlyInformationDialogComplete;
 
 	/** Keeps track of pending user transactions */
 	TSharedPtr<FOnlinePurchaseInProgressTransaction> InProgressTransaction;

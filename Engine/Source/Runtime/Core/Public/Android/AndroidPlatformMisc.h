@@ -67,6 +67,7 @@ struct FAndroidMisc : public FGenericPlatformMisc
 	static CORE_API bool DeleteStoredSection(const FString& InStoreId, const FString& InSectionName);
 
 	static CORE_API FString GetBillingConfigCountryCode();
+	static CORE_API bool GetIsAlternativeBillingOnlyAvailable();
 
 public:
 

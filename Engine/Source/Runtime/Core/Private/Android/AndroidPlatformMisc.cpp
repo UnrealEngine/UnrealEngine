@@ -916,6 +916,15 @@ FString FAndroidMisc::GetBillingConfigCountryCode()
 	return FString();
 }
 
+bool FAndroidMisc::GetIsAlternativeBillingOnlyAvailable()
+{
+#if USE_ANDROID_JNI
+	extern bool AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable();
+	return AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable();
+#endif
+	return true;
+}
+
 bool FAndroidMisc::UseRenderThread()
 {
 	// if we in general don't want to use the render thread due to commandline, etc, then don't

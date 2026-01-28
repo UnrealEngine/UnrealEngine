@@ -14,5 +14,7 @@ public interface StoreHelper
 	public void ConsumePurchase(String purchaseToken);
 	public boolean QueryExistingPurchases();
 	public String GetBillingCountryCode();
+	public boolean GetIsAlternativeBillingOnlyAvailable();
+	public boolean ShowAlternativeBillingOnlyInformationDialog();
 	public void	onDestroy();
 }
