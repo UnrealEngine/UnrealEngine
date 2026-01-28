@@ -2203,6 +2203,7 @@ namespace UnrealBuildTool
 		/// Warning, this option is not currently compatitable with PGO or the the cl-clang linker as those are not detoured and linking will fail.
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bStoreObjFilesCompressed")]
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bStoreObjFilesCompressed")]
 		[CommandLine("-UBAStoreObjFilesCompressed", Value = "true", MarkUsed = false)]
 		[RequiresUniqueBuildEnvironment]
 		public bool bAllowUbaCompression { get; set; }

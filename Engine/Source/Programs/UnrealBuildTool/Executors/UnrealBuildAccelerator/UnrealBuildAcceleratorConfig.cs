@@ -244,6 +244,7 @@ namespace UnrealBuildTool
 		/// Store object (.obj) compressed on disk. Requires uba to do link step where it will decompress obj files again
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bStoreObjFilesCompressed")]
 		[CommandLine("-UBAStoreObjFilesCompressed", Value = "true")]
 		[CommandLine("-UBADisableStoreObjFilesCompressed", Value = "false")]
 		[CommandLine("-nocompress", Value = "false")]
