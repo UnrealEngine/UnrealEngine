@@ -72,7 +72,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	case EMoveInputType::Invalid:
 	default:
 		{
-			UE_LOG(LogMover, Warning, TEXT("Unhandled MoveInputType %i in USpringWalkingMode"), MoveInputType);
+			UE_LOG(LogMover, Warning, TEXT("Unhandled MoveInputType %i in USimpleWalkingMode"), MoveInputType);
 			DesiredVelocity = FVector::ZeroVector;
 			OutProposedMove.DirectionIntent = FVector::ZeroVector;
 		}
@@ -90,16 +90,13 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	}
 
 	OutProposedMove.LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
-	FVector AngularVelocityDegrees = StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
+	OutProposedMove.AngularVelocityDegrees = StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
 	
 	// Hack const_cast stuff
 	// Why is this needed?
 	// Because some modes want to mutate their data inside the generate walk move
 	USimpleWalkingMode* MutableSimpleWalkMode  = const_cast<USimpleWalkingMode*>(this);
-	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, DesiredVelocity, DesiredFacing, CurrentFacing, AngularVelocityDegrees, OutProposedMove.LinearVelocity);
-
-	// Calc angular velocity from final facing
-	OutProposedMove.AngularVelocityDegrees = AngularVelocityDegrees;
+	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, DesiredVelocity, DesiredFacing, CurrentFacing, OutProposedMove.AngularVelocityDegrees, OutProposedMove.LinearVelocity);
 }
 
 void USimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
