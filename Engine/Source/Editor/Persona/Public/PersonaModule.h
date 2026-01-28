@@ -165,10 +165,10 @@ struct FBlendSpacePreviewArgs
 {
 	TAttribute<const UBlendSpace*> PreviewBlendSpace;
 
-	// Allows the target preview position to be programatically driven
+	// Allows the target preview position to be programmatically driven
 	TAttribute<FVector> PreviewPosition;
 
-	// Allows the current preview position to be programatically driven
+	// Allows the current preview position to be programmatically driven
 	TAttribute<FVector> PreviewFilteredPosition;
 
 	// Called to get the overridden name of a blend sample
@@ -380,8 +380,8 @@ public:
 	virtual TSharedRef<FWorkflowTabFactory> CreateCurveViewerTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedPtr<class IEditableSkeleton>& InEditableSkeleton, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, FSimpleMulticastDelegate& InOnPostUndo, FOnObjectsSelected InOnObjectsSelected) const;
 
 	/** Create a skeleton curve viewer tab factory */
-	virtual TSharedRef<FWorkflowTabFactory> CreateCurveViewerTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedPtr<class IEditableSkeleton>& InEditableSkeleton, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, FOnObjectsSelected InOnObjectsSelected) const;
-
+	virtual TSharedRef<FWorkflowTabFactory> CreateCurveViewerTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedPtr<class IEditableSkeleton>& InEditableSkeleton, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, FOnObjectsSelected InOnObjectsSelected, bool bInReadOnlyCurveViewer = true) const;
+	
 	/** Create a skeleton curve metadata editor tab factory */
 	virtual TSharedRef<FWorkflowTabFactory> CreateCurveMetadataEditorTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, UObject* InMetadataHost, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, FOnObjectsSelected InOnObjectsSelected) const;
 
@@ -398,10 +398,10 @@ public:
 	/** Create a tab factory for editing a single object (like an animation asset) */
 	virtual TSharedRef<FWorkflowTabFactory> CreateAssetDetailsTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, FOnGetAsset InOnGetAsset, FOnDetailsCreated InOnDetailsCreated) const;
 
-	/** Create a tab factory for for previewing morph targets */
+	/** Create a tab factory for previewing morph targets */
 	virtual TSharedRef<FWorkflowTabFactory> CreateMorphTargetTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<IPersonaPreviewScene>& InPreviewScene, FSimpleMulticastDelegate& OnPostUndo) const;
 
-	/** Create a tab factory for for previewing morph targets */
+	/** Create a tab factory for previewing morph targets */
 	virtual TSharedRef<FWorkflowTabFactory> CreateMorphTargetTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, TSharedRef<IMorphTargetViewer> InViewerWidget) const;
 
 	/** Create the default morph target viewer widget*/
@@ -596,7 +596,7 @@ public:
 	virtual uint32 GetNotifyHostAssetVersion() const;
 
 public:
-	// Register a new blend provider provider in the editor picker for FBlendProfileInterfaceWrapper
+	// Register a new blend provider in the editor picker for FBlendProfileInterfaceWrapper
 	PERSONA_API void RegisterBlendProfilePickerExtender(TSharedPtr<IBlendProfilePickerExtender> Extender);
 
 	PERSONA_API void UnregisterBlendProfilePickerExtender(const FName ExtenderId);
