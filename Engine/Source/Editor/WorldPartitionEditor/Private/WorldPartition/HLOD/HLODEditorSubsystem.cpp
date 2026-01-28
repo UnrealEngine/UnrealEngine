@@ -203,14 +203,7 @@ void UWorldPartitionHLODEditorSubsystem::ApplyHLODSettingsFiltering()
 	{
 		for (const TPair<TSoftObjectPtr<UStruct>, TSet<FName>>& StructProperties : StructsPropertiesVisibility.FindOrAdd(EHLODSettingsVisibility::BasicSettings))
 		{
-			FNamePermissionList PermissionList;
-
-			for (FName PropertyName : StructProperties.Value)
-			{
-				PermissionList.AddAllowListItem(PropertyPermissionListOwnerName, PropertyName);
-			}
-
-			FPropertyEditorPermissionList::Get().AddPermissionList(StructProperties.Key, PermissionList, EPropertyPermissionListRules::UseExistingPermissionList, { PropertyPermissionListOwnerName });
+			FPropertyEditorPermissionList::Get().AddToAllowList(StructProperties.Key, StructProperties.Value.Array(), PropertyPermissionListOwnerName);
 		}
 	}
 }
