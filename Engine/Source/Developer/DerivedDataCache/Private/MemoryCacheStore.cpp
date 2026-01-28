@@ -230,11 +230,6 @@ void FMemoryCacheStore::Put(
 
 		FRequestTimer RequestTimer(RequestStats);
 
-		if (Algo::NoneOf(Values, &FValue::HasData))
-		{
-			continue;
-		}
-
 		if (bCanBeDisabled && DebugOptions.ShouldSimulatePutMiss(Key))
 		{
 			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%s'"),
@@ -245,8 +240,16 @@ void FMemoryCacheStore::Put(
 		const bool bReplaceExisting = !EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::QueryLocal);
 
 		FWriteScopeLock ScopeLock(SynchronizationObject);
-		FCacheRecordComponents& Components = CacheRecords.FindOrAdd(Key);
-		const bool bHasExisting = !Components.Values.IsEmpty();
+		bool bHasExisting = false;
+		FCacheRecordComponents& Components = [this, &Key, &bHasExisting]() -> FCacheRecordComponents&
+		{
+			if (FCacheRecordComponents* Existing = CacheRecords.Find(Key))
+			{
+				bHasExisting = true;
+				return *Existing;
+			}
+			return CacheRecords.Add(Key);
+		}();
 		Status = EStatus::Ok;
 
 		if (bHasExisting && !bReplaceExisting && Algo::AllOf(Components.Values, &FValue::HasData))
@@ -317,7 +320,7 @@ void FMemoryCacheStore::Put(
 				     "CurrentSize %" UINT64_FMT " KiB / MaxSize: %" UINT64_FMT " KiB"),
 				CurrentCacheSize / 1024, MaxCacheSize / 1024);
 			bMaxSizeExceeded = true;
-			Status = EStatus::Ok;
+			Status = EStatus::Error;
 			continue;
 		}
 
