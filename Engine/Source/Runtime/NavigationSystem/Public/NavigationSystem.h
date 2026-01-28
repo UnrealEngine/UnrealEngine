@@ -1441,7 +1441,10 @@ protected:
 	 */
 	NAVIGATIONSYSTEM_API ERuntimeGenerationType GetRuntimeGenerationType() const;
 
+	UE_DEPRECATED(5.8, "Use LogNavDataRegistrationResult receiving ANavigationData* instead.")
 	NAVIGATIONSYSTEM_API void LogNavDataRegistrationResult(ERegistrationResult);
+	
+	NAVIGATIONSYSTEM_API void LogNavDataRegistrationResult(ERegistrationResult, const ANavigationData* NavigationData) const;
 
 	/** Whether Navigation System is allowed to rebuild the navmesh
 	 *  Depends on runtime generation settings of each navigation data, always true in the editor
