@@ -39,29 +39,9 @@ class AUTORTFM_DISABLE_NO_SANITIZE FTransaction final
 public:
 	void Initialize(FTransaction* InParent, FStackRange InStackRange);
 
-	bool IsNested() const
-	{
-		return !!Parent;
-	}
 	FTransaction* GetParent() const
 	{
 		return Parent;
-	}
-
-	// This should just use type displays or ranges. Maybe ranges could even work out great.
-	bool IsNestedWithin(const FTransaction* Other) const
-	{
-		for (const FTransaction* Current = this;; Current = Current->Parent)
-		{
-			if (!Current)
-			{
-				return false;
-			}
-			else if (Current == Other)
-			{
-				return true;
-			}
-		}
 	}
 
 	void DeferUntilCommit(TTask<void()>&&);

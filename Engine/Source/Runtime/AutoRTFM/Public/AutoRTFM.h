@@ -104,6 +104,28 @@ enum class ETransactionResult
 	AbortedByCascadingAbort = autortfm_transaction_aborted_by_cascading_abort,
 };
 
+// Returns true if the given ETransactionResult represents a transaction that
+// has aborted.
+inline bool HasAborted(ETransactionResult State)
+{
+	// Note: Intentionally verbose so that the compiler will error if new enumerators are added.
+	switch (State)
+	{
+		case ETransactionResult::Committed:
+			return false;
+
+		case ETransactionResult::AbortedByRequest:
+		case ETransactionResult::AbortedByLanguage:
+		case ETransactionResult::AbortedByTransactDuringCommit:
+		case ETransactionResult::AbortedByTransactDuringAbort:
+		case ETransactionResult::AbortedByTransactDuringRetry:
+		case ETransactionResult::AbortedByTransactDuringCompletion:
+		case ETransactionResult::AbortedByCascadingAbort:
+			break;
+	}
+	return true;
+}
+
 // The transaction status provides information on how a transaction is currently executing or completed.
 // ETransactionStatus is a superset of ETransactionResult.
 enum class ETransactionStatus
@@ -144,37 +166,39 @@ enum class ETransactionStatus
 	AbortedByCascadingRetry = autortfm_transaction_aborted_by_cascading_retry,
 };
 
-// Returns true if the given ETransactionStatus or ETransactionResult represents a transaction
-// that has aborted.
-template <typename T>
-requires(std::is_same_v<T, ETransactionStatus> || std::is_same_v<T, ETransactionResult>)
-inline bool HasAborted(T State)
+// Returns true if the given ETransactionStatus represents a transaction that has aborted.
+inline bool HasAborted(ETransactionStatus State)
 {
-	if constexpr (std::is_same_v<T, ETransactionStatus>)
-	{
-		if (State == T::AbortedByCascadingRetry)
-		{
-			return true;
-		}
-	}
+	// Note: Intentionally verbose so that the compiler will error if new enumerators are added.
 	switch (State)
 	{
-		case T::AbortedByRequest:
-		case T::AbortedByLanguage:
-		case T::AbortedByTransactDuringCommit:
-		case T::AbortedByTransactDuringAbort:
-		case T::AbortedByCascadingAbort:
-			return true;
-		default:
+		case ETransactionStatus::Executing:
+		case ETransactionStatus::Committed:
 			return false;
+
+		case ETransactionStatus::AbortedByRequest:
+		case ETransactionStatus::AbortedByLanguage:
+		case ETransactionStatus::AbortedByTransactDuringCommit:
+		case ETransactionStatus::AbortedByTransactDuringAbort:
+		case ETransactionStatus::AbortedByTransactDuringRetry:
+		case ETransactionStatus::AbortedByTransactDuringCompletion:
+		case ETransactionStatus::AbortedByCascadingAbort:
+		case ETransactionStatus::AbortedByCascadingRetry:
+			break;
 	}
+	return true;
 }
 
 // Returns true if Status is AbortedByCascadingAbort or AbortedByCascadingRetry.
 inline bool IsCascading(ETransactionStatus Status)
 {
+	// Note: Intentionally verbose so that the compiler will error if new enumerators are added.
 	switch (Status)
 	{
+		case ETransactionStatus::AbortedByCascadingAbort:
+		case ETransactionStatus::AbortedByCascadingRetry:
+			return true;
+
 		case ETransactionStatus::Executing:
 		case ETransactionStatus::Committed:
 		case ETransactionStatus::AbortedByRequest:
@@ -183,11 +207,9 @@ inline bool IsCascading(ETransactionStatus Status)
 		case ETransactionStatus::AbortedByTransactDuringAbort:
 		case ETransactionStatus::AbortedByTransactDuringRetry:
 		case ETransactionStatus::AbortedByTransactDuringCompletion:
-			return false;
-		case ETransactionStatus::AbortedByCascadingAbort:
-		case ETransactionStatus::AbortedByCascadingRetry:
-			return true;
+			break;
 	}
+	return false;
 }
 
 // The context status shows what state the AutoRTFM context is currently in.

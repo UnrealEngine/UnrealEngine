@@ -111,7 +111,7 @@ void FTransaction::Abort()
 	CollectStats();
 
 	UpdatePeakMemoryUsageMetrics();
-	if (!IsNested())
+	if (!Parent)
 	{
 		UpdateMemoryUsageHistogram();
 	}
@@ -140,7 +140,7 @@ void FTransaction::Commit()
 	Stats.Collect<EStatsKind::Commit>();
 	CollectStats();
 
-	if (IsNested())
+	if (Parent)
 	{
 		CommitNested();
 	}

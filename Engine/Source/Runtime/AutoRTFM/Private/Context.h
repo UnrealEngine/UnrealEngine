@@ -38,12 +38,35 @@ public:
 
 	ETransactionStatus CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg);
 
+	// Begins an unscoped transaction.
+	// It is common for a transaction to be started and then immediately aborted
+	// without actually being used. As a performance optimization,
+	// StartTransaction() increments NumDeferredTransactions, which represents
+	// the number of "deferred" transactions at the top of the transaction
+	// stack. Deferred transactions will be lazily backed by an FTransaction on
+	// the first call to MaterializeDeferredTransactions() or
+	// GetCurrentTransaction().
 	void StartTransaction();
+
+	// Ends a scoped or unscoped transaction, undoing all writes recorded by the
+	// transaction and calling all registered on-abort handlers.
+	// If the current transaction is materialized, then the FTransaction is
+	// popped from the transaction stack, otherwise NumDeferredTransactions is
+	// decremented.
 	void AbortTransaction(ETransactionStatus Reason);
+
+	// Convenience function for calling AbortTransaction() followed by Throw().
 	void AbortTransactionAndThrow(ETransactionStatus Reason);
 
+	// Ends a scoped or unscoped transaction, calling all registered on-commit
+	// handlers.
+	// If the current transaction is materialized, then the FTransaction is
+	// popped from the transaction stack, otherwise NumDeferredTransactions is
+	// decremented.
 	void CommitTransaction();
 
+	// Throws if the current (most-nested) FCallNest has a status that is not
+	// ETransactionStatus::Executing.
 	void MaybeThrow();
 
 	// Record that a write is about to occur at the given LogicalAddress of Size bytes.
@@ -59,35 +82,54 @@ public:
 	inline void DeferUntilComplete(TTask<void()>&& Callback);
 	inline void DeferUntilRetry(TTask<void()>&& Callback);
 
-	// The rest of this is internalish.
+	// The number of deferred transactions that have yet to be materialized into
+	// a FTransaction.
 	inline uint64_t GetNumDeferredTransactions() const
 	{
 		return NumDeferredTransactions;
 	}
+
+	// Returns true if the current (most-nested) transaction is deferred.
+	// For more information about deferred transactions, see StartTransaction()
+	// and AbortTransaction().
 	inline bool MustMaterializeDeferredTransactions() const
 	{
 		return (AUTORTFM_UNLIKELY(0 < GetNumDeferredTransactions()));
 	}
+
+	// Returns the current (most-nested) transaction, materializing the
+	// transaction stack if one or more transactions are deferred.
+	// For more information about deferred transactions, see StartTransaction()
+	// and AbortTransaction().
 	inline FTransaction* GetCurrentTransaction()
 	{
 		if (MustMaterializeDeferredTransactions())
 		{
 			MaterializeDeferredTransactions();
 		}
-		return CurrentTransaction;
+		return CurrentMaterializedTransaction;
 	}
+
+	// Returns the most-nested materialized transaction.
+	// For more information about deferred transactions, see StartTransaction()
+	// and AbortTransaction().
 	inline FTransaction* GetMaterializedTransaction()
 	{
-		return CurrentTransaction;
+		return CurrentMaterializedTransaction;
 	}
+
+	// Returns true if the caller's thread is the same as the thread associated
+	// with the transaction stack.
 	inline bool IsContextThread() const
 	{
 		return CurrentThreadId == FThreadID::GetCurrent();
 	}
+
 	inline EContextStatus GetStatus() const
 	{
 		return IsContextThread() ? Status : EContextStatus::Idle;
 	}
+
 	inline bool IsTransactional() const
 	{
 		return GetStatus() == EContextStatus::OnTrack;
@@ -136,6 +178,7 @@ public:
 	{
 		return TaskPool;
 	}
+
 	inline FTransactionPool& GetTransactionPool()
 	{
 		return TransactionPool;
@@ -190,7 +233,7 @@ private:
 	// We defer allocating FTransactions at the top of the transaction stack.
 	// This allows us to make starting a transaction in the open a load, some math, and a store.
 	uint64_t NumDeferredTransactions{0};
-	FTransaction* CurrentTransaction{nullptr};
+	FTransaction* CurrentMaterializedTransaction{nullptr};
 	FCallNest* CurrentNest{nullptr};
 
 	FStackRange Stack;

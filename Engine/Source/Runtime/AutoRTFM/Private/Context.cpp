@@ -63,7 +63,7 @@ FContext::~FContext()
 void FContext::StartTransaction()
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-	AUTORTFM_ENSURE_MSG(CurrentTransaction, "FContext::StartTransaction() cannot be used for the outermost transaction");
+	AUTORTFM_ENSURE_MSG(CurrentMaterializedTransaction, "FContext::StartTransaction() cannot be used for the outermost transaction");
 
 	NumDeferredTransactions += 1;
 
@@ -76,12 +76,12 @@ void FContext::MaterializeDeferredTransactions()
 	{
 		// This form of transaction is always ultimately within a scoped Transact
 		AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-		AUTORTFM_ENSURE_MSG(
-			CurrentTransaction, "FContext::MaterializeDeferredTransactions() can only be called within a scoped transaction");
+		AUTORTFM_ENSURE_MSG(CurrentMaterializedTransaction,
+			"FContext::MaterializeDeferredTransactions() can only be called within a scoped transaction");
 		NumDeferredTransactions = 0;
 		for (uint64_t I = 0; I < NumToAllocate; ++I)
 		{
-			PushTransaction(CurrentTransaction->GetStackRange());
+			PushTransaction(CurrentMaterializedTransaction->GetStackRange());
 		}
 	}
 }
@@ -90,18 +90,20 @@ void FContext::CommitTransaction()
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 
+	IncrementNumTransactionsCommittedMetric();
+
 	if (NumDeferredTransactions)
 	{
 		NumDeferredTransactions--;
-		IncrementNumTransactionsCommittedMetric();
 		return;
 	}
 
+	AUTORTFM_ASSERT(CurrentMaterializedTransaction);
+
 	Status = EContextStatus::Committing;
 	{
-		IncrementNumTransactionsCommittedMetric();
 		SetCallNestTransactionNonCascadingStatus(ETransactionStatus::Committed);
-		CurrentTransaction->Commit();
+		CurrentMaterializedTransaction->Commit();
 		PopTransaction();
 	}
 	Status = EContextStatus::OnTrack;
@@ -120,7 +122,7 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 		return;
 	}
 
-	AUTORTFM_ASSERT(CurrentTransaction);
+	AUTORTFM_ASSERT(CurrentMaterializedTransaction);
 
 	switch (Reason)
 	{
@@ -142,9 +144,9 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 		SetCallNestTransactionCascadingStatus(Reason);
 
 		// Immediately abort and pop the entire transaction stack.
-		while (CurrentTransaction)
+		while (CurrentMaterializedTransaction)
 		{
-			CurrentTransaction->Abort();
+			CurrentMaterializedTransaction->Abort();
 			PopTransaction();
 		}
 	}
@@ -155,7 +157,7 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 		SetCallNestTransactionNonCascadingStatus(Reason);
 
 		// Abort and pop the top most transaction.
-		CurrentTransaction->Abort();
+		CurrentMaterializedTransaction->Abort();
 		PopTransaction();
 	}
 
@@ -174,9 +176,11 @@ void FContext::SetCallNestTransactionCascadingStatus(ETransactionStatus Transact
 void FContext::SetCallNestTransactionNonCascadingStatus(ETransactionStatus TransactionStatus)
 {
 	AUTORTFM_ASSERT_DEBUG(!IsCascading(TransactionStatus));
+	AUTORTFM_ASSERT(CurrentMaterializedTransaction);
+
 	for (FCallNest* Nest = CurrentNest; Nest; Nest = Nest->Parent)
 	{
-		if (Nest->Transaction == CurrentTransaction->Identifier())
+		if (Nest->Transaction == CurrentMaterializedTransaction->Identifier())
 		{
 			Nest->Status = TransactionStatus;
 		}
@@ -205,7 +209,8 @@ ETransactionStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), v
 
 void FContext::PushCallNest()
 {
-	CurrentNest = CallNestPool.Take(CurrentNest, CurrentTransaction->Identifier());
+	MaterializeDeferredTransactions();
+	CurrentNest = CallNestPool.Take(CurrentNest, CurrentMaterializedTransaction->Identifier());
 }
 
 void FContext::PopCallNest()
@@ -223,10 +228,10 @@ FTransaction* FContext::PushTransaction(FStackRange StackRange)
 
 	FTransaction* NewTransaction = TransactionPool.Take(this);
 	NewTransaction->Initialize(
-		/* Parent */ CurrentTransaction,
+		/* Parent */ CurrentMaterializedTransaction,
 		/* StackRange */ StackRange);
 
-	CurrentTransaction = NewTransaction;
+	CurrentMaterializedTransaction = NewTransaction;
 
 	// Collect stats that we've got a new transaction.
 	Stats.Collect<EStatsKind::Transaction>();
@@ -237,9 +242,9 @@ FTransaction* FContext::PushTransaction(FStackRange StackRange)
 void FContext::PopTransaction()
 {
 	AUTORTFM_ASSERT(NumDeferredTransactions == 0);
-	AUTORTFM_ASSERT(CurrentTransaction != nullptr);
-	FTransaction* OldTransaction = CurrentTransaction;
-	CurrentTransaction = CurrentTransaction->GetParent();
+	AUTORTFM_ASSERT(CurrentMaterializedTransaction != nullptr);
+	FTransaction* OldTransaction = CurrentMaterializedTransaction;
+	CurrentMaterializedTransaction = CurrentMaterializedTransaction->GetParent();
 	TransactionPool.Return(OldTransaction);
 }
 
@@ -319,21 +324,21 @@ private:
 
 ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg)
 {
-	if (AUTORTFM_UNLIKELY(EContextStatus::Committing == Status))
+	switch (Status)
 	{
-		return ETransactionResult::AbortedByTransactDuringCommit;
-	}
-	if (AUTORTFM_UNLIKELY(EContextStatus::Aborting == Status))
-	{
-		return ETransactionResult::AbortedByTransactDuringAbort;
-	}
-	if (AUTORTFM_UNLIKELY(EContextStatus::Retrying == Status))
-	{
-		return ETransactionResult::AbortedByTransactDuringRetry;
-	}
-	if (AUTORTFM_UNLIKELY(EContextStatus::Completing == Status))
-	{
-		return ETransactionResult::AbortedByTransactDuringCompletion;
+		[[unlikely]] case EContextStatus::Committing:
+			return ETransactionResult::AbortedByTransactDuringCommit;
+		[[unlikely]] case EContextStatus::Aborting:
+			return ETransactionResult::AbortedByTransactDuringAbort;
+		[[unlikely]] case EContextStatus::Retrying:
+			return ETransactionResult::AbortedByTransactDuringRetry;
+		[[unlikely]] case EContextStatus::Completing:
+			return ETransactionResult::AbortedByTransactDuringCompletion;
+
+		case EContextStatus::Idle:
+		case EContextStatus::OnTrack:
+		case EContextStatus::InStaticLocalInitializer:
+			break;
 	}
 
 	if (!InstrumentedFunction)
@@ -350,7 +355,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 	IncrementNumTransactionsStartedMetric();
 
-	if (CurrentTransaction)
+	if (CurrentMaterializedTransaction)
 	{
 		// Nested transaction
 		AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
@@ -371,18 +376,19 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	AUTORTFM_ASSERT(Stack.Contains(&TransactStackStart));
 	FStackRange const StackRange{Stack.Low, &TransactStackStart};
 
-	FTransaction* const ParentTransaction = CurrentTransaction;
+	FTransaction* const ParentTransaction = CurrentMaterializedTransaction;
 
 	ETransactionResult Result{};
 
-	bool const bShouldRetryTransaction = CurrentTransaction ? AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo()
-															: AutoRTFM::ForTheRuntime::ShouldRetryNonNestedTransactions();
+	bool const bShouldRetryTransaction = CurrentMaterializedTransaction
+										   ? AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo()
+										   : AutoRTFM::ForTheRuntime::ShouldRetryNonNestedTransactions();
 	bool bTriedToRunOnce = false;
 
 	for (;;)
 	{
 		Status = EContextStatus::OnTrack;
-		AUTORTFM_ASSERT(CurrentTransaction == ParentTransaction);
+		AUTORTFM_ASSERT(CurrentMaterializedTransaction == ParentTransaction);
 
 		FTransaction* const Transaction = PushTransaction(StackRange);
 		PushCallNest();
@@ -396,7 +402,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 		if (AUTORTFM_UNLIKELY(bShouldRetryTransaction) && !bTriedToRunOnce && TransactionStatus == ETransactionStatus::Executing)
 		{
-			AUTORTFM_ASSERT(CurrentTransaction == Transaction);
+			AUTORTFM_ASSERT(CurrentMaterializedTransaction == Transaction);
 			bTriedToRunOnce = true;
 			AbortTransaction(ETransactionStatus::AbortedByRequest);
 			if (!ParentTransaction)
@@ -409,7 +415,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		switch (TransactionStatus)
 		{
 			case ETransactionStatus::Executing:
-				AUTORTFM_ASSERT(CurrentTransaction == Transaction);
+				AUTORTFM_ASSERT(CurrentMaterializedTransaction == Transaction);
 				CommitTransaction();
 				Result = ETransactionResult::Committed;
 				break;
@@ -427,7 +433,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				break;
 
 			case ETransactionStatus::AbortedByCascadingAbort:
-				AUTORTFM_ASSERT(CurrentTransaction == nullptr);
+				AUTORTFM_ASSERT(CurrentMaterializedTransaction == nullptr);
 				if (CurrentNest)
 				{
 					Throw();
@@ -436,7 +442,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				break;
 
 			case ETransactionStatus::AbortedByCascadingRetry:
-				AUTORTFM_ASSERT(CurrentTransaction == nullptr);
+				AUTORTFM_ASSERT(CurrentMaterializedTransaction == nullptr);
 				if (CurrentNest)
 				{
 					Throw();
@@ -473,7 +479,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 void FContext::EndScopedTransaction()
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-	if (CurrentTransaction == nullptr)
+	if (CurrentMaterializedTransaction == nullptr)
 	{
 		// No more transactions in flight.
 		RetryTasks.Reset();
@@ -485,7 +491,7 @@ void FContext::EndScopedTransaction()
 void FContext::CallCompletionTasks()
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-	AUTORTFM_ASSERT(CurrentTransaction == nullptr);
+	AUTORTFM_ASSERT(CurrentMaterializedTransaction == nullptr);
 	Status = EContextStatus::Completing;
 	CompletionTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
 	Status = EContextStatus::OnTrack;
@@ -497,7 +503,7 @@ void FContext::Reset()
 
 	CurrentThreadId = FThreadID::Invalid;
 	Stack = {};
-	CurrentTransaction = nullptr;
+	CurrentMaterializedTransaction = nullptr;
 	CurrentNest = nullptr;
 	Status = EContextStatus::Idle;
 	StackLocalInitializerDepth = 0;
