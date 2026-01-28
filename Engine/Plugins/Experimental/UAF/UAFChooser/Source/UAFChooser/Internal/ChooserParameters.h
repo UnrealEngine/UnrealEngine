@@ -120,6 +120,10 @@ public:
 					{
 						return EnumProperty->GetEnum();
 					}
+					if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+					{
+						return ByteProperty->Enum;
+					}
 				}
 			}
 		}
