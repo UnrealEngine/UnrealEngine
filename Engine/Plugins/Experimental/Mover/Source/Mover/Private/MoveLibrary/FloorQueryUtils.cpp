@@ -43,9 +43,15 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 	// TODO: pluggable shapes
 	float PawnRadius = 0.0f;
 	float PawnHalfHeight = 0.0f;
-	UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedComponent);
-	CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
-	//MovingComps.UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
+	if (UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedComponent))
+	{
+		CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
+	}
+	else if (MovingComps.UpdatedPrimitive.IsValid())
+	{
+		MovingComps.UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
+	}
+
 	FVector UpDirection = MovingComps.MoverComponent->GetUpDirection();
 
 	bool bBlockingHit = false;
