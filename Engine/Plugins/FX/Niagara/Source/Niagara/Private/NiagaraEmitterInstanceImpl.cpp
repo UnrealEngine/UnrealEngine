@@ -635,11 +635,8 @@ void FNiagaraEmitterInstanceImpl::UpdatePSOStatus()
 		{
 			if (ParentSystem->IsLoadingPSOCache(PSOPrecacheParams.MaterialInterface))
 			{
-				if (EmitterData->Importance != ENiagaraEmitterImportance::Normal || ParentSystem->GetReadinessSettings().PSOPrecacheSettings.DelayMode != ENiagaraSystemPSOPrecachingDelayMode::None)
-				{
-					bWaitingForPSO = true;
-					break;
-				}
+				bWaitingForPSO = true;
+				break;
 			}
 		}
 	}

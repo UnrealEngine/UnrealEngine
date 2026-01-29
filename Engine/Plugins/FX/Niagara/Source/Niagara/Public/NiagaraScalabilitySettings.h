@@ -20,8 +20,6 @@ NIAGARA_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Niagara_ScalabilityProfile_Low);
 UENUM()
 enum class ENiagaraSystemPSOPrecachingDelayMode : uint8
 {
-	/** The Niagara System is never delayed and will simulate and render immediately. Can cause incorrect rendering / default material if the PSO is not ready. */
-	None,
 	/** The Niagara System will delay its rendering until the PSO is ready. Simulation will still occur but will not be rendered until the PSO is ready. */
 	DelayRendering,
 	/** The Niagara System will delay its activation until the PSO is ready. No simulation or rendering will occur until the PSO is ready. */
