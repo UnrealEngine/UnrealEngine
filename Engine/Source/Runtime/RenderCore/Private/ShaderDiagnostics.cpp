@@ -157,12 +157,25 @@ bool IsShaderDevelopmentModeEnabled()
 	return (CVarShaderDevelopmentMode.GetValueOnAnyThread() != 0);
 }
 
-bool ShouldShowWarnings()
+bool ShouldShowShaderWarnings()
 {
 	// show warnings if explicitly requested via the r.ShowShaderCompilerWarnings cvar, or if shader dev mode is enabled.
 	// in either case additional optional filtering happens at the job level via r.ShaderCompilerWarningsFilter (this can
 	// be used to show just only global shader warnings, or disable warning prints entirely for shader dev mode)
 	return (CVarShowShaderWarnings.GetValueOnAnyThread() != 0) || IsShaderDevelopmentModeEnabled();
+}
+
+// Returns true if the shader compile job or pipeline compile job requested to always log its diagnostic messages.
+static bool AreDiagnosticMessagesForced(const FShaderCommonCompileJob& InJob)
+{
+	bool bOutAreDiagnosticMessagesForced = false;
+	InJob.ForEachSingleShaderJob([&bOutAreDiagnosticMessagesForced](const FShaderCompileJob& SingleJob) {
+		if (SingleJob.Output.bForceLogDiagnosticMessages)
+		{
+			bOutAreDiagnosticMessagesForced = true;
+		}
+	});
+	return bOutAreDiagnosticMessagesForced;
 }
 
 FShaderDiagnosticInfo::FShaderDiagnosticInfo(const TArray<FShaderCommonCompileJobPtr>& Jobs)
@@ -174,7 +187,7 @@ FShaderDiagnosticInfo::FShaderDiagnosticInfo(const TArray<FShaderCommonCompileJo
 		{
 			AddAndProcessErrorsForJob(*Job);
 		}
-		else if (ShouldShowWarnings())
+		else if (ShouldShowShaderWarnings() || AreDiagnosticMessagesForced(*Job))
 		{
 			AddWarningsForJob(*Job);
 		}

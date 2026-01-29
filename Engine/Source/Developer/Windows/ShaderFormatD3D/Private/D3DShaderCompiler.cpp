@@ -837,8 +837,17 @@ static bool CompileAndProcessD3DShaderFXCExt(
 		}
 
 		// Some materials give FXC a hard time to optimize and the compiler fails with an internal error.
-		if (bPrecompileWithDXC || Result == HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW) || Result == E_OUTOFMEMORY || Result == E_FAIL || (Result != S_OK && CompileErrorsContainInternalError(Errors.GetReference())))
+		const bool bFxcCompilerFailed = Result == HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW) || Result == E_OUTOFMEMORY || Result == E_FAIL || (Result != S_OK && CompileErrorsContainInternalError(Errors.GetReference()));
+		if (bPrecompileWithDXC || bFxcCompilerFailed)
 		{
+			// If we're cross-compiling HLSL to simplified HLSL due to an FXC error, force diagnostics output and dump debug information.
+			// This is meant to help track down potential issues that only occur at PSO creation time.
+			if (bFxcCompilerFailed)
+			{
+				Output.bForceDumpDebugInfo = true;
+				Output.bForceLogDiagnosticMessages = true;
+			}
+
 			// If we ran out of memory, it's likely the next attempt will crash, too.
 			// Report the error now in case CompileHlslToSpirv throws an exception.
 			if (Result == E_OUTOFMEMORY)
@@ -973,7 +982,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 				}
 			}
 
-			if (!bPrecompileWithDXC && SUCCEEDED(Result))
+			if (bFxcCompilerFailed && SUCCEEDED(Result))
 			{
 				// Reset our previously set error code
 				FSCWErrorCode::Reset();

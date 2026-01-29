@@ -26,4 +26,5 @@ private:
 
 RENDERCORE_API FString GetSingleJobCompilationDump(const FShaderCompileJob* SingleJob);
 RENDERCORE_API bool IsShaderDevelopmentModeEnabled();
+RENDERCORE_API bool ShouldShowShaderWarnings();
 

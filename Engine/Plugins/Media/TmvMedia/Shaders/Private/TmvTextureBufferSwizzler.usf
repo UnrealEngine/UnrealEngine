@@ -33,7 +33,7 @@ float AlphaScale;
 
 float4 MipTint;
 
-float SampleComponent(Texture2D<> InTexture, float2 UV)
+float SampleComponent(Texture2D InTexture, float2 UV)
 {
 	return Texture2DSample(InTexture, InPlaneTextureSampler, UV).r;
 }

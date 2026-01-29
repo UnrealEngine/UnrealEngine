@@ -619,7 +619,7 @@ void WaterTileClassificationBuildListsCS(
 					#if DOWNSAMPLE_FACTOR_X == 2
 						Mask |= select(FullTileCoord.x + 1 < FullTiledViewRes.x, Mask << 1u, Mask);
 					#endif
-						bTileUsed |= (MaskDword & Mask) != 0;
+						bTileUsed = bTileUsed || (MaskDword & Mask) != 0;
 
 						if (bTileUsed)
 						{

@@ -811,6 +811,8 @@ void MobileFetchGBuffer(in float2 UV, out half4 GBufferA, out half4 GBufferB, ou
 	GBufferC = VulkanSubpassFetch3();
 	#if MOBILE_EXTENDED_GBUFFER
 		GBufferD = VulkanSubpassFetch4();
+	#else
+		GBufferD = 0;
 	#endif
 #elif (METAL_ES3_1_PROFILE && !MAC && FRAMEBUFFER_FETCH_ACCESS)
 	GBufferA = SubpassFetchRGBA_1(); 
@@ -818,6 +820,8 @@ void MobileFetchGBuffer(in float2 UV, out half4 GBufferA, out half4 GBufferB, ou
 	GBufferC = SubpassFetchRGBA_3(); 
 	#if MOBILE_EXTENDED_GBUFFER
 		GBufferD = SubpassFetchRGBA_4();
+	#else
+		GBufferD = 0;
 	#endif
 #elif (USE_GLES_FBF_DEFERRED && FRAMEBUFFER_FETCH_ACCESS)
 	GBufferA = GLSubpassFetch1(); 
@@ -830,6 +834,8 @@ void MobileFetchGBuffer(in float2 UV, out half4 GBufferA, out half4 GBufferB, ou
 	GBufferC = Texture2DSampleLevel(MobileSceneTextures.GBufferCTexture, MobileSceneTextures.GBufferCTextureSampler, UV, 0);
 	#if MOBILE_EXTENDED_GBUFFER
 		GBufferD = Texture2DSampleLevel(MobileSceneTextures.GBufferDTexture, MobileSceneTextures.GBufferDTextureSampler, UV, 0);
+	#else
+		GBufferD = 0;
 	#endif
 #endif
 

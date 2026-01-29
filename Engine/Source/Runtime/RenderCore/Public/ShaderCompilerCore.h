@@ -496,6 +496,8 @@ struct FShaderCompilerOutput
 	,	bSupportsQueryingUsedAttributes(false)
 	,	bSerializingForCache(false)
 	,	bInterpolatorRemovalFailed(false)
+	,	bForceDumpDebugInfo(false)
+	,	bForceLogDiagnosticMessages(false)
 	{
 	}
 
@@ -512,7 +514,25 @@ struct FShaderCompilerOutput
 	bool bSucceeded;
 	bool bSupportsQueryingUsedAttributes;
 	bool bSerializingForCache;
+
+	/** Specifies that the interpolator removal optimization failed for this job.
+	 * If the job still succeeded, then all other shaders for the associated pipeline job
+	 * must also skip interpolator removal to avoid mismatch between interpolators of shader stages.
+	 */
 	bool bInterpolatorRemovalFailed;
+
+	/** Specifies to always dump debug information for this job output.
+	 * If the compile job was successful, this allows to dump debug information to diagnose failed intermediate results, regardless of r.DumpShaderDebugInfo configuration.
+	 * This is primarily used when the cross-compilation pipeline is triggered due to internal compiler errors (usually with FXC).
+	 */
+	bool bForceDumpDebugInfo;
+
+	/** Specifies to always log diagnostic messages.
+	 * If the compile job was successful, this will be printed with Display verbosity.
+	 * If r.ShaderDevelopmentMode is enabled, this will be printed with Warning verbosity.
+	 */
+	bool bForceLogDiagnosticMessages;
+
 	TArray<FString> UsedAttributes;
 
 	TArray<FShaderCodeValidationStride> ParametersStrideToValidate;
@@ -608,6 +628,8 @@ struct FShaderCompilerOutput
 			Ar << Output.CompileTime;
 		}
 		Ar << Output.bInterpolatorRemovalFailed;
+		Ar << Output.bForceDumpDebugInfo;
+		Ar << Output.bForceLogDiagnosticMessages;
 		Ar << Output.OutputHash;
 		Ar << Output.NumInstructions;
 		Ar << Output.NumTextureSamplers;

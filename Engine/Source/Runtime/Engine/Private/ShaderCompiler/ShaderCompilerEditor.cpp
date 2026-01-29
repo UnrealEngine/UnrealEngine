@@ -619,7 +619,14 @@ void ProcessCompiledGlobalShaders(const TArray<FShaderCommonCompileJobPtr>& Comp
 
 	for (const FString& WarningString : ShaderDiagInfo.UniqueWarnings)
 	{
-		UE_LOGFMT_NSLOC(LogShaders, Warning, "Shaders", "GlobalShaderCompileWarning", "{WarningMessage}", ("WarningMessage", WarningString));
+		if (ShouldShowShaderWarnings())
+		{
+			UE_LOGFMT_NSLOC(LogShaders, Warning, "Shaders", "GlobalShaderCompileWarning", "{WarningMessage}", ("WarningMessage", WarningString));
+		}
+		else
+		{
+			UE_LOGFMT_NSLOC(LogShaders, Display, "Shaders", "GlobalShaderCompileWarning", "{WarningMessage}", ("WarningMessage", WarningString));
+		}
 	}
 
 	TArray<EShaderPlatform> ShaderPlatformsProcessed;

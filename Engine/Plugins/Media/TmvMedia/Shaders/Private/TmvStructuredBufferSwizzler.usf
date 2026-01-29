@@ -120,6 +120,9 @@ void GetBufferPositions_PartialTiles(in int2 InPixelPos, out int4 OutBufferPosit
 
 	int xTileCoord = (InPixelPos.x) % TileSize.x;
 	int yTileCoord = (InPixelPos.y) % TileSize.y;
+	
+	// Always default initialize `out` parameters to avoid error X3508 in FXC
+	OutBufferPositions = 0;
 
 	// Luminance is always full size.
 	OutBufferPositions[0] = TileDesc.Offsets[0] + yTileCoord * TileDesc.Strides[0] + xTileCoord;
@@ -146,6 +149,9 @@ void GetBufferPositions_RenderTiles(in int2 InPixelPos, out int4 OutBufferPositi
 
 	int TileBufferOffset = TileY * NumTiles.x + TileX * TileBufferFullStride;
 
+	// Always default initialize `out` parameters to avoid error X3508 in FXC
+	OutBufferPositions = 0;
+	
 	// Luminance is always full size.
 	OutBufferPositions[0] = TileBufferOffset + TileBufferOffsets[0] + yTileCoord * TileBufferStrides[0] + xTileCoord;
 
@@ -162,6 +168,9 @@ void GetBufferPositions_RenderTiles(in int2 InPixelPos, out int4 OutBufferPositi
 /** Calculate the buffer "position" of the given pixel for all planes (channels). */
 void GetBufferPositions_Planar(in int2 InPixelPos, out int4 OutBufferPositions)
 {
+	// Always default initialize `out` parameters to avoid error X3508 in FXC
+	OutBufferPositions = 0;
+	
 	// Luminance is always full size.
 	OutBufferPositions[0] = PlaneBufferOffsets[0] + InPixelPos.y * PlaneBufferStrides[0] + InPixelPos.x;
 	

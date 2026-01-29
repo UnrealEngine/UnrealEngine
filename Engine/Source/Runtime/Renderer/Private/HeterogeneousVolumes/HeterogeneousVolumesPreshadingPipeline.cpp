@@ -290,8 +290,10 @@ class FRenderSingleScatteringWithPreshadingCS : public FGlobalShader
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		}
 
-		// This shader takes a very long time to compile with FXC, so we pre-compile it with DXC first and then forward the optimized HLSL to FXC.
-		//OutEnvironment.CompilerFlags.Add(CFLAG_PrecompileWithDXC);
+		// This shader does not compile with FXC, due to the following error,
+		// so we pre-compile it with DXC first and then forward the optimized HLSL to FXC.
+		//   /Engine/Private/Common.ush(307,9-83): error X3538: Sampler parameter must come from a literal expression.
+		OutEnvironment.CompilerFlags.Add(CFLAG_PrecompileWithDXC);
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);

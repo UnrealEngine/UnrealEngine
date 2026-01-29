@@ -1489,7 +1489,7 @@ bool FShaderCompilingManager::ShouldRecompileToDumpShaderDebugInfo(const FShader
 		{
 			return bShouldDump && (bErrors);
 		}
-		else if (DumpShaderDebugInfo == EDumpShaderDebugInfo::OnErrorOrWarning)
+		else if (DumpShaderDebugInfo == EDumpShaderDebugInfo::OnErrorOrWarning || Output.bForceDumpDebugInfo)
 		{
 			return bShouldDump && (bErrors || bWarnings);
 		}
@@ -2243,12 +2243,29 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 
 					if (ErrorInfo.UniqueWarnings.Num() > 0)
 					{
-						UE_LOG(LogShaderCompilers, Warning, TEXT("Warnings while compiling Material %s for platform %s:"),
-							*Material->GetDebugName(),
-							*LegacyShaderPlatformToShaderFormat(CompilingShaderMap->GetShaderPlatform()).ToString());
+						const FName ShaderPlatformName = LegacyShaderPlatformToShaderFormat(CompilingShaderMap->GetShaderPlatform());
+						if (ShouldShowShaderWarnings())
+						{
+							UE_LOG(LogShaderCompilers, Warning, TEXT("Warnings while compiling Material %s for platform %s:"),
+								*Material->GetDebugName(), *ShaderPlatformName.ToString());
+						}
+						else
+						{
+							UE_LOG(LogShaderCompilers, Display, TEXT("Diagnostic messages while compiling Material %s for platform %s:"),
+								*Material->GetDebugName(), *ShaderPlatformName.ToString());
+						}
+
 						for (const FString& UniqueWarning : ErrorInfo.UniqueWarnings)
 						{
-							UE_LOG(LogShaders, Warning, TEXT("  %s"), *UniqueWarning);
+							// Use structured logs to avoid build machine string matching heuristic that will cause a cook to fail
+							if (ShouldShowShaderWarnings())
+							{
+								UE_LOGFMT(LogShaderCompilers, Warning, "  {DiagnosticMessage}", UniqueWarning);
+							}
+							else
+							{
+								UE_LOGFMT(LogShaderCompilers, Display, "  {DiagnosticMessage}", UniqueWarning);
+							}
 						}
 					}
 				}
@@ -2286,13 +2303,11 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 
 					for (const FString& UniqueError : ErrorInfo.UniqueErrors)
 					{
-						FString ErrorMessage = UniqueError;
-						// Work around build machine string matching heuristics that will cause a cook to fail
-						ErrorMessage.ReplaceInline(TEXT("error "), TEXT("err0r "), ESearchCase::CaseSensitive);
-						ErrorString += FString::Printf(TEXT("%s\n"), *ErrorMessage);
+						ErrorString += FString::Printf(TEXT("%s\n"), *UniqueError);
 					}
 
-					UE_LOG(LogShaderCompilers, Warning, TEXT("%s"), *ErrorString);
+					// Use structured logs to avoid build machine string matching heuristic that will cause a cook to fail
+					UE_LOGFMT(LogShaderCompilers, Warning, "{DiagnosticMessage}", ErrorString);
 				}
 
 				if (bReleaseCompilingId)
