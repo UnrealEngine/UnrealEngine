@@ -132,7 +132,7 @@ void FCustomizableObjectMeshStreamIn::DoConvertResources(const FContext& Context
 
 	if (bMarkRenderStateDirty)
 	{
-		PushTask(Context, TT_GameThread, SRA_UPDATE_CALLBACK(MarkRenderStateDirty), TT_None, SRA_UPDATE_CALLBACK(DoCancel));
+		PushTask(Context, TT_GameThread, SRA_UPDATE_CALLBACK(MarkRenderStateDirty), (EThreadType)Context.CurrentThread, SRA_UPDATE_CALLBACK(DoCancel));
 	}
 	else
 	{
