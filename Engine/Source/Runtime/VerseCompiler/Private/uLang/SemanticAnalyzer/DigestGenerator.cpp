@@ -2317,7 +2317,30 @@ private:
         if (!_CurrentModule->IsSameOrChildOf(UsingModule)
             && UsingModule != _Program._VerseModule)
         {
-            CUTF8String UsingVersePath = UsingModule->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+            CUTF8String UsingVersePath;
+            const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(UsingModule);
+            if (!ModuleHierarchyLimitedByAvailable.IsEmpty())
+            {
+                const CModule* ModuleInAvailableHierarchy = ModuleHierarchyLimitedByAvailable.Last();
+                if (const CScope* ModuleParentScope = ModuleInAvailableHierarchy->GetParentScope())
+                {
+                    UsingVersePath = ModuleParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+                }
+                else
+                {
+                    _Diagnostics->AppendGlitch(
+                        SGlitchResult(
+                            EDiagnostic::ErrDigest_DisallowedUsing,
+                            uLang::CUTF8String("Expecting `%s` to have an enclosing module since it is using the @available attribute.",
+                                *ModuleInAvailableHierarchy->GetName().AsString())),
+                        _CurrentGlitchAst);
+                }
+            }
+            else
+            {
+                UsingVersePath = UsingModule->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+            }
+
             if (_Usings.Find(UsingVersePath) == IndexNone)
             {
                 const CAstPackage* UsingPackage = Scope.GetPackage();
@@ -2346,13 +2369,48 @@ private:
         }
     }
 
-    TSRef<Verse::Vst::Node> GenerateForQualifier(const SQualifier& Qualifier) const
+    bool GetModuleHierarchyLimitedByAvailableAttributeImpl(const CModule* CurrentModule, TArray<const CModule*>& ModulesOut) const
+    {
+        if (!CurrentModule)
+        {
+            return false;
+        }
+        
+        ModulesOut.Add(CurrentModule);
+        
+        if (CurrentModule->GetAttributes().FindAttribute(_Program._availableClass, _Program))
+        {
+            return true;
+        }
+
+        if (const CScope* C = CurrentModule->GetParentScope())
+        {
+            return GetModuleHierarchyLimitedByAvailableAttributeImpl(C->GetModule(), ModulesOut);
+        }
+
+        return false;
+    }
+
+    // Returns the enclosing modules to `InModule` up to and including the closest enclosing module to `InModule` that is using the @available attribute (either explicitly or implicitly), in reverse order.
+    // I.e. the first element in the array is the leaf module `InModule`. If no module in this chain of enclosing scopes is using @available the returned array is empty.
+    TArray<const CModule*> GetModuleHierarchyLimitedByAvailableAttribute(const CModule* InModule) const
+    {
+        TArray<const CModule*> ModulesOut;
+        if (GetModuleHierarchyLimitedByAvailableAttributeImpl(InModule, ModulesOut))
+        {
+            return ModulesOut;
+        }
+
+        return {};
+    }
+
+    TSRef<Verse::Vst::Node> GenerateForQualifier(TSRef<Verse::Vst::Identifier> Identifier, const SQualifier& Qualifier, const CScope* Scope) const
     {
         if (Qualifier._Type == SQualifier::EType::Local)
         {
             return GenerateUseOfIntrinsic("local");
         }
-        const CLogicalScope* LogicalScope;
+        const CScope* LogicalScope;
         if (Qualifier._Type == SQualifier::EType::NominalType)
         {
             ULANG_ASSERTF(Qualifier.GetNominalType(), "Invalid qualifier state encountered.");
@@ -2360,12 +2418,28 @@ private:
             // logic to use the minimum qualification path possible.
             const CDefinition* Definition = Qualifier.GetNominalType()->Definition();
             LogicalScope = Definition->DefinitionAsLogicalScopeNullable();
+            
+            // Only ever use the "MyModule." way of qualifying things outside of the MyModule itself.
+            const CModule* Module = LogicalScope->GetModule();
+            const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(Module);
+            if (!ModuleHierarchyLimitedByAvailable.IsEmpty()
+                && Scope 
+                &&!Scope->IsSameOrChildOf(Module))
+            {
+                for (const CModule* ModuleInAvailableHierarchy : ModuleHierarchyLimitedByAvailable)
+                {
+                    CUTF8String IdentifierPrefix = ModuleInAvailableHierarchy->GetName().AsString();
+                    Identifier->_OriginalCode = IdentifierPrefix + "." + Identifier->_OriginalCode;
+                    LogicalScope = ModuleInAvailableHierarchy->GetParentScope();
+                }
+            }
         }
         else
         {
             ULANG_ASSERT(Qualifier._Type == SQualifier::EType::LogicalScope);
             LogicalScope = Qualifier.GetLogicalScope();
         }
+
         ULANG_ASSERT(LogicalScope);
         CUTF8String QualifierPath = LogicalScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
         return TSRef<Verse::Vst::PathLiteral>::New(QualifierPath, NullWhence());
@@ -2404,6 +2478,15 @@ private:
                     }
                 }
             }
+
+            const CModule* EnclosingModule = UnambiguousResolution->_EnclosingScope.GetModule();
+            const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(EnclosingModule);
+            if (!ModuleHierarchyLimitedByAvailable.IsEmpty()
+                && UnambiguousResolution->DefinitionAsLogicalScopeNullable()
+                && EnclosingModule && !Scope->IsSameOrChildOf(EnclosingModule))
+            {
+                return true;
+            }
         }
         return false;
     }
@@ -2419,9 +2502,10 @@ private:
         {
             if (!bNeverQualify && NeedsQualification(SymbolToResolve, Scope))
             {
-                QualifierNode = GenerateForQualifier(ImplicitQualifier);
+                QualifierNode = GenerateForQualifier(IdentifierNode, ImplicitQualifier, Scope);
             }
         }
+
         if (QualifierNode)
         {
             IdentifierNode->AppendChild(QualifierNode.AsRef());
