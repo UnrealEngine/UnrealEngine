@@ -596,6 +596,15 @@ bool SColorPicker::SetNewTargetColorRGB( const FLinearColor& NewValue, bool bFor
 }
 
 
+TSharedRef<SButton> SColorPicker::CreateStandaloneEyeDropperButton(const FEyeDropperButtonArgs& InArgs)
+{
+	return SNew(SEyeDropperButton)
+		.OnValueChanged(InArgs.OnValueChanged)
+		.OnBegin(InArgs.OnBegin)
+		.OnComplete(InArgs.OnComplete)
+		.DisplayGamma(InArgs.DisplayGamma);
+}
+
 bool SColorPicker::ApplyNewTargetColor( bool bForceUpdate /*= false*/ )
 {
 	bool bUpdated = false;

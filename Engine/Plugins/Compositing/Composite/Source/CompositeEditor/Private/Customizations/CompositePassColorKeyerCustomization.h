@@ -25,6 +25,9 @@ public:
 private:
 	void CaptureMediaTexture();
 
+	/** Raised when the PlateTexturePreviewSize property changes values */
+	void OnPreviewSizeChanged();
+	
 	/** Creates the custom RGB single row widget, which contains color-coded numeric spinners for each component */
 	TSharedRef<SWidget> CreateRGBNumericEntryWidget();
 	
@@ -65,6 +68,9 @@ private:
 	/** Property handle for UCompositePassColorKeyer.KeyerSource property */
 	TSharedPtr<IPropertyHandle> KeyerSourceHandle;
 
+	/** Property handle for UCompositePassColorKeyer.PlateTexturePreviewSize property */
+	TSharedPtr<IPropertyHandle> PreviewSizeHandle;
+	
 	/** Property handle for UCompositePassKeyer.CleanPlateCountdown property */
 	TSharedPtr<IPropertyHandle> CountdownHandle;
 

@@ -24,6 +24,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "SceneView.h"
+#include "Components/CompositePlateTexturePreviewComponent.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
@@ -273,6 +274,10 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 
 	ViewProjectionComponent = CreateDefaultSubobject<UCompositeViewProjectionComponent>(TEXT("CameraViewProjectionComponent"));
 	AddInstanceComponent(ViewProjectionComponent);
+
+#if WITH_EDITOR
+	PlatePreviewComponent = CreateEditorOnlyDefaultSubobject<UCompositePlateTexturePreviewComponent>(TEXT("EditorPreviewComponent"));
+#endif
 }
 
 ACompositeActor::~ACompositeActor() = default;
@@ -694,6 +699,23 @@ void ACompositeActor::SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers)
 
 	CompositeLayers = MoveTemp(InLayers);
 }
+
+#if WITH_EDITOR
+bool ACompositeActor::ShowPlatePreview(TObjectPtr<class UCompositePassColorKeyer> InRequestingKeyer)
+{
+	return PlatePreviewComponent->ShowPreview(InRequestingKeyer);
+}
+
+void ACompositeActor::HidePlatePreview()
+{
+	PlatePreviewComponent->HidePreview();
+}
+
+bool ACompositeActor::IsPlatePreviewActive() const
+{
+	return PlatePreviewComponent->IsPreviewActive();
+}
+#endif
 
 template<>
 UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex, FName InBaseName)

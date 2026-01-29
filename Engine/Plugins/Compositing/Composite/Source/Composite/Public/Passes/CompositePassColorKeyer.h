@@ -88,6 +88,10 @@ public:
 	/** Setting that controls how long to delay before capturing a clean plate */
 	UPROPERTY(EditAnywhere, Category = "", meta = (PropertyGroup = "Keyer Settings", EditCondition = "KeyerSource == ECompositeKeyerSource::CleanPlate", EditConditionHides, ClampMin=0.0, UIMin=0.0, ClampMax=60.0, UIMax=60.0))
 	float CleanPlateCountdown = 0.0f;
+
+	/** Setting that determines how large to display the plate texture 'picture-in-picture' preview in the level editor when using the eye dropper color picker */
+	UPROPERTY(EditAnywhere, Category = "", meta = (PropertyGroup = "Keyer Settings", EditCondition = "KeyerSource == ECompositeKeyerSource::Color", EditConditionHides, ClampMin=1.0, UIMin=1.0, ClampMax=10.0, UIMax=10.0))
+	float PlateTexturePreviewSize = 5.0f;
 #endif
 	
 	/** Weight of the foreground red channel contributing to the key matte hardness. */

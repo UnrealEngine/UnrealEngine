@@ -3,6 +3,7 @@
 #include "CompositePassColorKeyerCustomization.h"
 
 #include "AssetToolsModule.h"
+#include "CompositeActor.h"
 #include "CompositeEditorModule.h"
 #include "CompositeEditorStyle.h"
 #include "ContentBrowserModule.h"
@@ -14,16 +15,22 @@
 #include "FileHelpers.h"
 #include "IContentBrowserSingleton.h"
 #include "IDetailGroup.h"
+#include "IPropertyUtilities.h"
+#include "LevelEditorViewport.h"
 #include "MediaTexture.h"
 #include "NumericPropertyParams.h"
 #include "ScopedTransaction.h"
+#include "SLevelViewport.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Composite/Private/Components/CompositePlateTexturePreviewComponent.h"
+#include "Customizations/ColorStructCustomization.h"
 #include "Engine/Texture2D.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Passes/CompositePassColorKeyer.h"
+#include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SVectorInputBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -172,8 +179,251 @@ void FCompositePassColorKeyerCustomization::CustomizeDetails(const TSharedPtr<ID
 	IDetailCustomization::CustomizeDetails(DetailBuilder);
 }
 
+/**
+ * Custom color struct customization that adds an inline eye dropper button, as well as hooking the opening and closing of the full color picker to displaying
+ * the plate texture preview in the level editor
+ */
+class FKeyerColorStructCustomization : public FColorStructCustomization
+{
+public:
+	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override
+	{
+		// Find the keyer pass being customized, and store a pointer to it
+		const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = CustomizationUtils.GetPropertyUtilities()->GetSelectedObjects();
+		if (SelectedObjects.Num() > 0)
+		{
+			Keyer = Cast<UCompositePassColorKeyer>(SelectedObjects[0]);
+		}
+		
+		FColorStructCustomization::CustomizeHeader(PropertyHandle, HeaderRow, CustomizationUtils);
+	}
+
+	virtual void MakeHeaderRow(TSharedRef<IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row) override
+	{
+		TSharedPtr<SWidget> ColorWidget;
+		float ContentWidth = 125.0f;
+
+		TWeakPtr<IPropertyHandle> StructWeakHandlePtr = StructPropertyHandle;
+		ColorWidget = CreateColorWidget(StructWeakHandlePtr);
+		
+		SColorPicker::FEyeDropperButtonArgs ButtonArgs;
+		ButtonArgs.OnBegin.BindSP(this, &FKeyerColorStructCustomization::OnBeginEyeDropper);
+		ButtonArgs.OnComplete.BindSP(this, &FKeyerColorStructCustomization::OnEndEyeDropper);
+		ButtonArgs.OnValueChanged.BindSP(this, &FKeyerColorStructCustomization::OnSetColorFromColorPicker);
+		
+		TSharedRef<SButton> EyeDropperButton = SColorPicker::CreateStandaloneEyeDropperButton(ButtonArgs);
+		EyeDropperButton->SetButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"));
+		
+		Row.NameContent()
+		[
+			StructPropertyHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		.MinDesiredWidth(ContentWidth)
+		[
+			SNew(SHorizontalBox)
+
+			+SHorizontalBox::Slot()
+			[
+				ColorWidget.ToSharedRef()
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+			[
+				EyeDropperButton
+			]
+		];
+	}
+
+private:
+	// Copy and hide the following original FColorStructCustomization methods with slight variations that allow the plate texture preview to be displayed or hidden
+	// whenever the color picker is open or closed.
+
+	TSharedRef<SWidget> CreateColorWidget(TWeakPtr<IPropertyHandle> StructWeakHandlePtr)
+	{
+		return
+			SNew(SBox)
+			.Padding(FMargin(0,0,4.0f,0.0f))
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(ColorWidgetBackgroundBorder, SBorder)
+				.Padding(1)
+				.BorderImage(FAppStyle::Get().GetBrush("ColorPicker.RoundedSolidBackground"))
+				.BorderBackgroundColor(this, &FKeyerColorStructCustomization::GetColorWidgetBorderColor)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot()
+					.VAlign(VAlign_Center)
+					[
+						SAssignNew(ColorPickerParentWidget, SColorBlock)
+						.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
+						.Color(this, &FKeyerColorStructCustomization::OnGetColorForColorBlock)
+						.ShowBackgroundForAlpha(true)
+						.AlphaDisplayMode(bIgnoreAlpha ? EColorBlockAlphaDisplayMode::Ignore : EColorBlockAlphaDisplayMode::Separate)
+						.OnMouseButtonDown(this, &FKeyerColorStructCustomization::OnMouseButtonDownColorBlock)
+						.Size(FVector2D(70.0f, 20.0f))
+						.CornerRadius(FVector4(4.0f,4.0f,4.0f,4.0f))
+						.IsEnabled(this, &FKeyerColorStructCustomization::IsValueEnabled, StructWeakHandlePtr)
+					]
+					+ SOverlay::Slot()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SBorder)
+						.Visibility(this, &FKeyerColorStructCustomization::GetMultipleValuesTextVisibility)
+						.BorderImage(FAppStyle::Get().GetBrush("ColorPicker.MultipleValuesBackground"))
+						.VAlign(VAlign_Center)
+						.ForegroundColor(FAppStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox").ForegroundColor)
+						.Padding(FMargin(12.0f, 2.0f))
+						[
+							SNew(STextBlock)
+							.Text(NSLOCTEXT("PropertyEditor", "MultipleValues", "Multiple Values"))
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+						]
+					]
+				]
+			];
+	}
+
+	FReply OnMouseButtonDownColorBlock(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+		{
+			return FReply::Unhandled();
+		}
+	
+		bool CanShowColorPicker = true;
+		if (StructPropertyHandle.IsValid() && StructPropertyHandle->GetProperty() != nullptr)
+		{
+			CanShowColorPicker = !StructPropertyHandle->IsEditConst();
+		}
+		if (CanShowColorPicker)
+		{
+			CreateColorPicker(true /*bUseAlpha*/);
+		}
+
+		return FReply::Handled();
+	}
+	
+	void CreateColorPicker(bool bUseAlpha)
+	{
+		TransactionIndex = GEditor->BeginTransaction(FText::Format(LOCTEXT("SetColorProperty", "Edit {0}"), StructPropertyHandle->GetPropertyDisplayName()));
+
+		GatherSavedPreColorPickerColors();
+
+		FLinearColor InitialColor;
+		GetColorAsLinear(InitialColor);
+
+		const bool bRefreshOnlyOnOk = bDontUpdateWhileEditing || StructPropertyHandle->HasMetaData("DontUpdateWhileEditing");
+		const bool bOnlyRefreshOnMouseUp = StructPropertyHandle->HasMetaData("OnlyUpdateOnInteractionEnd");
+
+		FColorPickerArgs PickerArgs;
+		{
+			PickerArgs.bUseAlpha = !bIgnoreAlpha;
+			PickerArgs.bOnlyRefreshOnMouseUp = bOnlyRefreshOnMouseUp;
+			PickerArgs.bOnlyRefreshOnOk = bRefreshOnlyOnOk;
+			PickerArgs.sRGBOverride = sRGBOverride;
+			PickerArgs.DisplayGamma = TAttribute<float>::Create(TAttribute<float>::FGetter::CreateUObject(GEngine, &UEngine::GetDisplayGamma));
+			PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &FKeyerColorStructCustomization::OnSetColorFromColorPicker);
+			PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &FKeyerColorStructCustomization::OnColorPickerCancelled);
+			PickerArgs.OnColorPickerWindowClosed = FOnWindowClosed::CreateSP(this, &FKeyerColorStructCustomization::OnColorPickerWindowClosed);
+			PickerArgs.OnInteractivePickBegin = FSimpleDelegate::CreateSP(this, &FKeyerColorStructCustomization::OnColorPickerInteractiveBegin);
+			PickerArgs.OnInteractivePickEnd = FSimpleDelegate::CreateSP(this, &FKeyerColorStructCustomization::OnColorPickerInteractiveEnd);
+			PickerArgs.InitialColor = InitialColor;
+			PickerArgs.ParentWidget = ColorPickerParentWidget;
+			PickerArgs.OptionalOwningDetailsView = ColorPickerParentWidget;
+			FWidgetPath ParentWidgetPath;
+			if (FSlateApplication::Get().FindPathToWidget(ColorPickerParentWidget.ToSharedRef(), ParentWidgetPath))
+			{
+				PickerArgs.bOpenAsMenu = FSlateApplication::Get().FindMenuInWidgetPath(ParentWidgetPath).IsValid();
+			}
+		}
+
+		if (OpenColorPicker(PickerArgs))
+		{
+			if (TStrongObjectPtr<UCompositePassColorKeyer> PinnedKeyer = Keyer.Pin())
+			{
+				if (ACompositeActor* CompositeActor = PinnedKeyer->GetTypedOuter<ACompositeActor>())
+				{
+					CompositeActor->ShowPlatePreview(PinnedKeyer.Get());
+				}
+			}
+		}
+	}
+
+	void OnColorPickerWindowClosed(const TSharedRef<SWindow>& Window)
+	{
+		// Transact only at the end to avoid opening a lingering transaction. Reset value before transacting.
+		if (!LastPickerColorString.IsEmpty())
+		{
+			StructPropertyHandle->SetValueFromFormattedString(LastPickerColorString);
+		}
+
+		GEditor->EndTransaction();
+		TransactionIndex.Reset();
+
+		if (TStrongObjectPtr<UCompositePassColorKeyer> PinnedKeyer = Keyer.Pin())
+		{
+			if (ACompositeActor* CompositeActor = PinnedKeyer->GetTypedOuter<ACompositeActor>())
+			{
+				CompositeActor->HidePlatePreview();
+			}
+		}
+	}
+
+	/** Raised when the inline eye dropper button is clicked */
+	void OnBeginEyeDropper()
+	{
+		TransactionIndex = GEditor->BeginTransaction(FText::Format(LOCTEXT("SetColorProperty", "Edit {0}"), StructPropertyHandle->GetPropertyDisplayName()));
+		
+		if (TStrongObjectPtr<UCompositePassColorKeyer> PinnedKeyer = Keyer.Pin())
+		{
+			if (ACompositeActor* CompositeActor = PinnedKeyer->GetTypedOuter<ACompositeActor>())
+			{
+				CompositeActor->ShowPlatePreview(PinnedKeyer.Get());
+			}
+		}
+	}
+
+	/** Raised when the inline eye dropper is completed, either by a color being selected or cancelled */
+	void OnEndEyeDropper(bool bCancelled)
+	{
+		if (!bCancelled)
+		{
+			GEditor->EndTransaction();
+			TransactionIndex.Reset();
+		}
+		else
+		{
+			GEditor->CancelTransaction(0);
+			TransactionIndex.Reset();
+		}
+		
+		if (TStrongObjectPtr<UCompositePassColorKeyer> PinnedKeyer = Keyer.Pin())
+		{
+			if (ACompositeActor* CompositeActor = PinnedKeyer->GetTypedOuter<ACompositeActor>())
+			{
+				CompositeActor->HidePlatePreview();
+			}
+		}
+	}
+
+private:
+	/** Reference to the keyer pass whose keyer color property is being customized */
+	TWeakObjectPtr<UCompositePassColorKeyer> Keyer = nullptr;
+};
+
 void FCompositePassColorKeyerCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
+		NAME_LinearColor,
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+		{
+			return MakeShared<FKeyerColorStructCustomization>();
+		}));
+	
 	// All UCompositePassColorKeyer properties reside in the default category (Category = ""). If this changes, will need to update this category 
 	IDetailCategoryBuilder& DefaultCategory = DetailBuilder.EditCategoryAllowNone(NAME_None);
 
@@ -190,6 +440,10 @@ void FCompositePassColorKeyerCustomization::CustomizeDetails(IDetailLayoutBuilde
 	KeyerSettingsGroup.AddPropertyRow(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, KeyColor)));
 	KeyerSettingsGroup.AddPropertyRow(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, CleanPlate)));
 
+	PreviewSizeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, PlateTexturePreviewSize));
+	KeyerSettingsGroup.AddPropertyRow(PreviewSizeHandle.ToSharedRef());
+	PreviewSizeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCompositePassColorKeyerCustomization::OnPreviewSizeChanged));
+	
 	CountdownHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassColorKeyer, CleanPlateCountdown));
 	KeyerSettingsGroup.AddPropertyRow(CountdownHandle.ToSharedRef());
 
@@ -338,6 +592,45 @@ void FCompositePassColorKeyerCustomization::CaptureMediaTexture()
 
 			FPropertyChangedEvent ChangedEvent(CleanPlateProperty, EPropertyChangeType::ValueSet, { PinnedKeyer.Get() });
 			PinnedKeyer->PostEditChangeProperty(ChangedEvent);
+		}
+	}
+}
+
+void FCompositePassColorKeyerCustomization::OnPreviewSizeChanged()
+{
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
+	{
+		return;
+	}
+	
+	TArray<TWeakObjectPtr<UCompositePassColorKeyer>> Keyers = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositePassColorKeyer>();
+	if (Keyers.Num() != 1)
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UCompositePassColorKeyer> PinnedKeyer = Keyers[0].Pin();
+	if (!PinnedKeyer.IsValid())
+	{
+		return;
+	}
+
+	ACompositeActor* CompositeActor = PinnedKeyer->GetTypedOuter<ACompositeActor>();
+	if (!CompositeActor)
+	{
+		return;
+	}
+
+	if (CompositeActor->IsPlatePreviewActive())
+	{
+		float PreviewSize;
+		if (PreviewSizeHandle->GetValue(PreviewSize) == FPropertyAccess::Success)
+		{
+			if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+			{
+				ViewportSettings->CameraPreviewSize = FMath::Clamp(PreviewSize, 1.0f, 10.0f);
+			}
 		}
 	}
 }

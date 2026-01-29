@@ -20,11 +20,13 @@ public class CompositeEditor : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
+				"AppFramework",
 				"ColorGradingEditor",
 				"CompositeCore",
 				"ConcertSyncClient",
 				"ContentBrowserData",
 				"CoreUObject",
+				"DetailCustomizations",
 				"EditorWidgets",
 				"EditorScriptingUtilities",
 				"Engine",

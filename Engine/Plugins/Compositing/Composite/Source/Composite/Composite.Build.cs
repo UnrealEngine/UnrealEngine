@@ -41,6 +41,7 @@ public class Composite : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"LevelEditor",
 					"UnrealEd",
 					"Slate",
 					"SlateCore",

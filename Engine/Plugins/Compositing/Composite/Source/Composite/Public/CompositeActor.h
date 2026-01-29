@@ -120,10 +120,31 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers);
 
+#if WITH_EDITOR
+	/**
+	 * Displays the plate texture preview in the level editor's 'picture-in-picture'
+	 * @param InRequestingKeyer The keyer pass on the plate layer that is requesting the preview be displayed
+	 * @return true if the preview was started
+	 */
+	UE_API bool ShowPlatePreview(TObjectPtr<class UCompositePassColorKeyer> InRequestingKeyer);
+
+	/** Hides the plate texture preview */
+	UE_API void HidePlatePreview();
+
+	/** Gets whether the plate texture preview is currently being displayed */
+	UE_API bool IsPlatePreviewActive() const;
+#endif
+
 private:
 	/** Component responsible for continuously updating a material parameter collection with the composite camera view projection matrix. */
 	UPROPERTY(Instanced)
 	TObjectPtr<class UCompositeViewProjectionComponent> ViewProjectionComponent;
+
+#if WITH_EDITORONLY_DATA
+	/** Component used to preview a plate layer texture in the level viewport */
+	UPROPERTY(Transient)
+	TObjectPtr<class UCompositePlateTexturePreviewComponent> PlatePreviewComponent;
+#endif
 
 	/** Whether or not the composite behavior is active locally - used primarily for multi-user. */
 	UPROPERTY(NonTransactional, EditInstanceOnly, BlueprintGetter = IsActive, BlueprintSetter = SetActive, Category = "Composite", meta = (AllowPrivateAccess = true))
