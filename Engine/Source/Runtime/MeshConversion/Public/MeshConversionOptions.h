@@ -36,6 +36,9 @@ public:
 	/** Should normal seams be tagged as hard edges in the mesh description */
 	bool bSetHardEdgesFromNormalSeams = true;
 
+	/** If non-negative, sets the max valid material ID to assign -- IDs higher than this will be reset to 0. Ignored if negative. */
+	int32 MaxValidMaterialID = INDEX_NONE;
+
 	//
 	// utility functions for common configuration cases
 	//

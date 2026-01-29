@@ -95,6 +95,17 @@ struct FGeometryScriptNaniteOptions
 	float FallbackRelativeError = 0.0f;
 };
 
+// Options for how to use the NewMaterials array when copying materials to a mesh asset
+UENUM(BlueprintType)
+enum class ECopyMeshToAssetUseNewMaterialsOptions : uint8
+{
+	// Fully replace asset materials list with the provided set
+	ReplaceAssetMaterials = 0,
+	// Use the provided new materials as the material for the newly-set LOD, only adding asset materials as-needed
+	SetLODMaterials = 1 UMETA(DisplayName = "Set LOD Materials")
+};
+
+
 
 USTRUCT(BlueprintType)
 struct FGeometryScriptCopyMeshToAssetOptions
@@ -131,13 +142,13 @@ struct FGeometryScriptCopyMeshToAssetOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bUseBuildScale = true;
 	
-	// Whether to replace the materials on the asset with those in the New Materials array
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	// Whether to update the materials on the asset with those in the New Materials array
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta=(DisplayName = "Use New Materials"))
 	bool bReplaceMaterials = false;
 
-	// Whether to generate lightmap UVs
+	// If using New Materials, whether to use them as a full replacement of all asset materials, or just to update the target LOD
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	EGeometryScriptGenerateLightmapUVOptions GenerateLightmapUVs = EGeometryScriptGenerateLightmapUVOptions::MatchTargetLODSetting;
+	ECopyMeshToAssetUseNewMaterialsOptions NewMaterialUsage = ECopyMeshToAssetUseNewMaterialsOptions::ReplaceAssetMaterials;
 
 	// New materials to set if Replace Materials is enabled. Ignored otherwise.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
@@ -146,6 +157,14 @@ struct FGeometryScriptCopyMeshToAssetOptions
 	// Optional slot names for the New Materials. Ignored if not the same length as the New Materials array.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	TArray<FName> NewMaterialSlotNames;
+
+	// Whether to apply a cleanup pass to assigned materials -- fixing invalid material assignments
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bCleanAssignedMaterials = false;
+
+	// Whether to generate lightmap UVs
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptGenerateLightmapUVOptions GenerateLightmapUVs = EGeometryScriptGenerateLightmapUVOptions::MatchTargetLODSetting;
 
 	/** If enabled, NaniteSettings will be applied to the target Asset if possible */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)

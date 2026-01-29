@@ -141,6 +141,14 @@ namespace DynamicMeshToMeshDescriptionConversionHelper
 			}
 		}
 	}
+
+	void ValidateMaterialID(int32& MaterialID, int32 MaxValidMaterialID)
+	{
+		if (MaxValidMaterialID > INDEX_NONE && (MaterialID < 0 || MaterialID > MaxValidMaterialID))
+		{
+			MaterialID = 0;
+		}
+	}
 }
 
 
@@ -663,6 +671,7 @@ void FDynamicMeshToMeshDescription::Convert_SharedInstances(const FDynamicMesh3*
 			{
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
+			DynamicMeshToMeshDescriptionConversionHelper::ValidateMaterialID(MaterialID, ConversionOptions.MaxValidMaterialID);
 			MaxPolygonGroupID = FMath::Max(MaterialID, MaxPolygonGroupID);
 		}
 		if (MaxPolygonGroupID == 0)
@@ -774,6 +783,7 @@ void FDynamicMeshToMeshDescription::Convert_SharedInstances(const FDynamicMesh3*
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
 			MaterialID = FMath::Max(0, MaterialID);
+			DynamicMeshToMeshDescriptionConversionHelper::ValidateMaterialID(MaterialID, ConversionOptions.MaxValidMaterialID);
 			UsePolygonGroupID = FPolygonGroupID(MaterialID);
 		}
 
@@ -1033,6 +1043,7 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 			{
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
+			DynamicMeshToMeshDescriptionConversionHelper::ValidateMaterialID(MaterialID, ConversionOptions.MaxValidMaterialID);
 			MaxPolygonGroupID = FMath::Max(MaterialID, MaxPolygonGroupID);
 		}
 		if (MaxPolygonGroupID == 0)
@@ -1080,6 +1091,7 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
 			MaterialID = FMath::Max(0, MaterialID);
+			DynamicMeshToMeshDescriptionConversionHelper::ValidateMaterialID(MaterialID, ConversionOptions.MaxValidMaterialID);
 			UsePolygonGroupID = FPolygonGroupID(MaterialID);
 		}
 
