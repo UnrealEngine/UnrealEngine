@@ -39,7 +39,9 @@
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "PSOPrecacheMaterial.h"
+#include "PSOPrecacheSettings.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
 #include "ObjectCacheContext.h"
 #include "AutoRTFM.h"
 #include "Streaming/AsyncRegisterLevelContext.h"
@@ -532,8 +534,15 @@ FGlobalComponentRecreateRenderStateContext::~FGlobalComponentRecreateRenderState
 		//if (--ActiveGlobalRecreateRenderStateContextCount == 0)
 		{
 			// Clear the PSO material request cache to make sure PSO collection happens again on possible changed data
-			ClearMaterialPSORequests();
-			UMaterialInterface::PrecacheDefaultMaterialPSOs();
+			if (GPrecachePSOsOnComponentRecreateRenderContext)
+			{
+				ClearMaterialPSORequests();
+				UMaterial* PSOPrecacheFallbackMaterial = UPSOPrecacheSettingsManager::GetFallbackMaterial();
+				if (PSOPrecacheFallbackMaterial)
+				{
+					UMaterialInterface::PrecacheFallbackMaterialPSOs(PSOPrecacheFallbackMaterial);
+				}
+			}
 
 			ComponentContexts.Empty();
 

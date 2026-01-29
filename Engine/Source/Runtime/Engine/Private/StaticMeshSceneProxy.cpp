@@ -50,6 +50,7 @@
 #include "MaterialCache/MaterialCache.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "Rendering/NaniteResourcesHelper.h"
+#include "PSOPrecacheSettings.h"
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -305,7 +306,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	}
 #endif
 
-	bool bForceDefaultMaterial = InProxyDesc.ShouldRenderProxyFallbackToDefaultMaterial();
+	bool bUsePSOPrecacheFallbackMaterial = InProxyDesc.UsePSOPrecacheFallbackMaterial();
 
 	// Find the first LOD with any vertices (ie that haven't been stripped)
 	int FirstAvailableLOD = 0;
@@ -317,9 +318,13 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 		}
 	}
 
-	if (bForceDefaultMaterial || GForceDefaultMaterial)
+	if (GForceDefaultMaterial)
 	{
 		MaterialRelevance |= UMaterial::GetDefaultMaterial(MD_Surface)->GetRelevance(ShaderPlatform);
+	}
+	else if (bUsePSOPrecacheFallbackMaterial)
+	{
+		MaterialRelevance |= UPSOPrecacheSettingsManager::GetFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial()->GetRelevance(ShaderPlatform) : FMaterialRelevance();
 	}
 
 	check(FirstAvailableLOD < RenderData->LODResources.Num())
@@ -362,7 +367,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 		}
 	}
 
-	if (bForceDefaultMaterial)
+	if (bUsePSOPrecacheFallbackMaterial)
 	{
 		OverlayMaterial = nullptr;
 
@@ -2532,7 +2537,7 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		SetGlobalVolumeLightmap(true);
 	}
 
-	bool bForceDefaultMaterial = InProxyDesc.ShouldRenderProxyFallbackToDefaultMaterial();
+	bool bUsePSOPrecacheFallbackMaterial = InProxyDesc.UsePSOPrecacheFallbackMaterial();
 
 	bool bMeshMapBuildDataOverriddenByLightmapPreview = false;
 
@@ -2658,12 +2663,14 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		SectionInfo.OverlayMaterial = FMaterialOverlayHelper::GetOverlayMaterial(ProxyMaterialSlotsOverlayMaterial, Section.MaterialIndex);
 		SectionInfo.MaterialIndex = Section.MaterialIndex;
 		
-		if (bForceDefaultMaterial || (GForceDefaultMaterial && SectionInfo.Material && !IsTranslucentBlendMode(*SectionInfo.Material)))
+		bool bUseDefaultMaterial = (GForceDefaultMaterial && SectionInfo.Material && !IsTranslucentBlendMode(*SectionInfo.Material));
+		if (bUsePSOPrecacheFallbackMaterial || bUseDefaultMaterial)
 		{
-			SectionInfo.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+			UMaterial* FallbackMaterial = (bUseDefaultMaterial || UPSOPrecacheSettingsManager::GetFallbackMaterial() == nullptr) ? UMaterial::GetDefaultMaterial(MD_Surface) : UPSOPrecacheSettingsManager::GetFallbackMaterial();			
+			SectionInfo.Material = FallbackMaterial;
 			if (SectionInfo.OverlayMaterial)
 			{
-				SectionInfo.OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+				SectionInfo.OverlayMaterial = FallbackMaterial;
 			}
 		}
 
@@ -2742,7 +2749,7 @@ FStaticMeshSceneProxy::FRayTracingLODInfo::FRayTracingLODInfo(const FStaticMeshS
 	FStaticMeshRenderData* MeshRenderData = InProxyDesc.GetStaticMesh()->GetRenderData();
 	FStaticMeshRayTracingProxyLOD& LOD = MeshRenderData->RayTracingProxy->LODs[LODIndex];
 
-	bool bForceDefaultMaterial = InProxyDesc.ShouldRenderProxyFallbackToDefaultMaterial();
+	bool bUsePSOPrecacheFallbackMaterial = InProxyDesc.UsePSOPrecacheFallbackMaterial();
 
 	// Gather the materials applied to the LOD.
 	Sections.Empty(LOD.Sections->Num());
@@ -2753,10 +2760,11 @@ FStaticMeshSceneProxy::FRayTracingLODInfo::FRayTracingLODInfo(const FStaticMeshS
 
 		// Determine the material applied to this element of the LOD.
 		SectionInfo.Material = InProxyDesc.GetMaterial(Section.MaterialIndex);
-
-		if (bForceDefaultMaterial || (GForceDefaultMaterial && SectionInfo.Material && !IsTranslucentBlendMode(*SectionInfo.Material)))
+		
+		bool bUseDefaultMaterial = (GForceDefaultMaterial && SectionInfo.Material && !IsTranslucentBlendMode(*SectionInfo.Material));
+		if (bUsePSOPrecacheFallbackMaterial || bUseDefaultMaterial)
 		{
-			SectionInfo.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+			SectionInfo.Material = (bUseDefaultMaterial || UPSOPrecacheSettingsManager::GetFallbackMaterial() == nullptr) ? UMaterial::GetDefaultMaterial(MD_Surface) : UPSOPrecacheSettingsManager::GetFallbackMaterial();
 		}
 
 		// If there isn't an applied material, fall back to the default material.

@@ -132,6 +132,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include <exception>
 #include "AssetCompilingManager.h"
 #include "UObject/UObjectSerializeContext.h"
+#include "PSOPrecacheSettings.h"
 
 #include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
@@ -2451,6 +2452,8 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 #if WITH_EDITOR
 	FModuleManager::Get().LoadModule("WorldPartitionEditor");
 #endif
+
+	UPSOPrecacheSettingsManager::SetupFallbackMaterial();
 
 	InitializeObjectReferences();
 

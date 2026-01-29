@@ -680,8 +680,8 @@ bool AWaterZone::UpdateWaterInfoTexture()
 		// Ensure that all the PSOs for the water info materials have been pre-cached before attempting to render the water info
 		// This is necessary if we have enabled the option to delay proxy creation until precache PSOs are ready, in which case
 		// we'd try to render the mesh components and end up skipping the creation of the proxy (or creating a temporary proxy
-		// with the default material fallback).
-		if (IsComponentPSOPrecachingEnabled() && ProxyCreationWhenPSOReady())
+		// with the fallback material fallback).
+		if (IsComponentPSOPrecachingEnabled() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 		{
 			bool bHaveAllPSOsBeenCached = true;
 

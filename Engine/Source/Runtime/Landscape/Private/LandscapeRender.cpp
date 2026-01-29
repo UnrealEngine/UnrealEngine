@@ -57,6 +57,7 @@ LandscapeRender.cpp: New terrain rendering
 #include "LandscapeUtils.h"
 #include "LandscapeUtilsPrivate.h"
 #include "SceneRendererInterface.h"
+#include "PSOPrecacheSettings.h"
 
 #if WITH_EDITOR
 #include "LandscapeEditResourcesSubsystem.h"
@@ -245,7 +246,7 @@ static FAutoConsoleVariableRef CVarLandscapePSOPrecacheProxyCreationStrategy(
 	TEXT("-1 : Use global PSOPrecache settings (default)\n")
 	TEXT(" 0 : Always create the proxy even when PSOs are still compiling\n")
 	TEXT(" 1 : Delay proxy creation when PSOs are still compiling\n")
-	TEXT(" 2 : Use default material when PSOs are still compiling"),
+	TEXT(" 2 : Use fallback material when PSOs are still compiling"),
 	ECVF_ReadOnly);
 
 static int32 GLandscapePSOPrecacheMeshProxyCreationStrategy = 1;
@@ -255,7 +256,7 @@ static FAutoConsoleVariableRef CVarLandscapePSOPrecacheMeshProxyCreationStrategy
 	TEXT("-1 : Use global PSOPrecache settings\n")
 	TEXT(" 0 : Always create the proxy even when PSOs are still compiling\n")
 	TEXT(" 1 : Delay proxy creation when PSOs are still compiling (default)\n")
-	TEXT(" 2 : Use default material when PSOs are still compiling"),
+	TEXT(" 2 : Use fallback material when PSOs are still compiling"),
 	ECVF_ReadOnly);
 
 #if WITH_EDITOR
@@ -1663,9 +1664,9 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 
 	const bool bHasStaticLighting = ComponentLightInfo->GetLightMap() || ComponentLightInfo->GetShadowMap();
 	
-	bool bForceDefaultMaterial = false;
+	bool bUsePSOPrecacheFallbackMaterial = false;
 #if UE_WITH_PSO_PRECACHING
-	bForceDefaultMaterial = InComponent->GetPSOPrecacheComponentData().IsPSOPrecaching() && UE::Landscape::GetLandscapePSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached;
+	bUsePSOPrecacheFallbackMaterial = InComponent->GetPSOPrecacheComponentData().IsPSOPrecaching() && UE::Landscape::GetLandscapePSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached;
 #endif // UE_WITH_PSO_PRECACHING
 
 	check(AvailableMaterialInterfaces.Num() == AvailableMaterials.Num());
@@ -1691,10 +1692,10 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 				bIsValidMaterial &= !bHasStaticLighting || MaterialInterface->CheckMaterialUsage_Concurrent(MATUSAGE_StaticLighting);
 			}
 
-			if (!bIsValidMaterial || bForceDefaultMaterial)
+			if (!bIsValidMaterial || bUsePSOPrecacheFallbackMaterial)
 			{
-				// Replace the landscape material by the default material : 
-				MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+				// Replace the landscape material by the default material or fallback PSO precaching material 
+				MaterialInterface = (bUsePSOPrecacheFallbackMaterial && UPSOPrecacheSettingsManager::GetFallbackMaterial()) ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 				AvailableMaterialInterfaces[Index] = MaterialInterface;
 				AvailableMaterials[Index] = MaterialInterface->GetRenderProxy();
 			}
