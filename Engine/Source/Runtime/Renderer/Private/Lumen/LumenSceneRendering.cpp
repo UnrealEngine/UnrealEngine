@@ -309,6 +309,11 @@ int32 GetMaxLumenSceneCardCapturesPerFrame()
 
 namespace LumenScene
 {
+	bool UseGPUDrivenUpdate()
+	{
+		return CVarLumenSceneGPUDrivenUpdate.GetValueOnRenderThread() != 0;
+	}
+
 	bool AllowSurfaceCacheCardSharing()
 	{
 		return CVarLumenSceneSurfaceCacheAllowCardSharing.GetValueOnRenderThread() != 0 && !LumenScene::CullUndergroundTexels();
@@ -2072,7 +2077,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 	const FLumenSceneReadback::FAddOp* SceneAddOpsReadbackData = nullptr;
 	const FLumenSceneReadback::FRemoveOp* SceneRemoveOpsReadbackData = nullptr;
 
-	if (CVarLumenSceneGPUDrivenUpdate.GetValueOnRenderThread() != 0)
+	if (LumenScene::UseGPUDrivenUpdate())
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(LockSceneReadbackBuffer);
 
@@ -2147,7 +2152,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 
 			TArray<FSurfaceCacheRequest, SceneRenderingAllocator> SurfaceCacheRequests;
 
-			if (CVarLumenSceneGPUDrivenUpdate.GetValueOnRenderThread() != 0)
+			if (LumenScene::UseGPUDrivenUpdate())
 			{
 				ProcessSceneRemoveOpsReadbackData(LumenSceneData, SceneRemoveOpsReadbackData);
 				ProcessSceneAddOpsReadbackData(LumenSceneData, SceneAddOpsReadbackData);
@@ -2265,25 +2270,33 @@ void UpdateLumenCardSceneUniformBuffer(
 	UniformParameters->InvPhysicalAtlasSize = FVector2f(1.0f) / UniformParameters->PhysicalAtlasSize;
 	UniformParameters->IndirectLightingAtlasDownsampleFactor = LumenRadiosity::GetAtlasDownsampleFactor();
 
+	FRDGBufferSRVRef DefaultSRV = nullptr;
+	auto GetDefaultSRV = [&GraphBuilder, &DefaultSRV]()
+	{
+		if (!DefaultSRV)
+		{
+			DefaultSRV = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f)));
+		}
+		return DefaultSRV;
+	};
+
 	if (FrameTemporaries.CardBufferSRV)
 	{
 		UniformParameters->CardData = FrameTemporaries.CardBufferSRV;
 		UniformParameters->MeshCardsData = FrameTemporaries.MeshCardsBufferSRV;
 		UniformParameters->HeightfieldData = FrameTemporaries.HeightfieldBufferSRV;
-		UniformParameters->PrimitiveGroupData = FrameTemporaries.PrimitiveGroupBufferSRV;
+		UniformParameters->PrimitiveGroupData = FrameTemporaries.PrimitiveGroupBufferSRV ? FrameTemporaries.PrimitiveGroupBufferSRV : GetDefaultSRV();
 		UniformParameters->SceneInstanceIndexToMeshCardsIndexBuffer = FrameTemporaries.SceneInstanceIndexToMeshCardsIndexBufferSRV;
 		UniformParameters->PageTableBuffer = FrameTemporaries.PageTableBufferSRV;
 		UniformParameters->CardPageData = FrameTemporaries.CardPageBufferSRV;
 	}
 	else
 	{
-		FRDGBufferSRVRef DefaultSRV = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f)));
-
-		UniformParameters->CardData = DefaultSRV;
-		UniformParameters->MeshCardsData = DefaultSRV;
-		UniformParameters->HeightfieldData = DefaultSRV;
-		UniformParameters->CardPageData = DefaultSRV;
-		UniformParameters->PrimitiveGroupData = DefaultSRV;
+		UniformParameters->CardData = GetDefaultSRV();
+		UniformParameters->MeshCardsData = GetDefaultSRV();
+		UniformParameters->HeightfieldData = GetDefaultSRV();
+		UniformParameters->CardPageData = GetDefaultSRV();
+		UniformParameters->PrimitiveGroupData = GetDefaultSRV();
 		UniformParameters->PageTableBuffer = UniformParameters->SceneInstanceIndexToMeshCardsIndexBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(FVector4f)));
 	}
 
@@ -2617,7 +2630,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 		UploadBuilder.Execute(GraphBuilder);
 
-		if (CVarLumenSceneGPUDrivenUpdate.GetValueOnRenderThread() != 0)
+		if (LumenScene::UseGPUDrivenUpdate())
 		{
 			LumenScene::GPUDrivenUpdate(GraphBuilder, Scene, Views, FrameTemporaries);
 		}
@@ -3087,13 +3100,15 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 		}
 	}
 
-	GraphBuilder.AddPostExecuteCallback([&LumenSceneData, LumenSlack]
+	const bool bGPUDrivenUpdate = LumenScene::UseGPUDrivenUpdate();
+
+	GraphBuilder.AddPostExecuteCallback([&LumenSceneData, LumenSlack, bGPUDrivenUpdate]
 	{
 		LumenSceneData.CardIndicesToUpdateInBuffer.Empty(LumenSlack);
 		LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Empty(LumenSlack);
 		LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Empty(LumenSlack);
 		LumenSceneData.PrimitivesToUpdateMeshCards.Empty(LumenSlack);
-		LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Empty(LumenSlack);
+		LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Empty(bGPUDrivenUpdate ? LumenSlack : 0);
 		LumenSceneData.PageTableIndicesToUpdateInBuffer.Empty(LumenSlack);
 	});
 }

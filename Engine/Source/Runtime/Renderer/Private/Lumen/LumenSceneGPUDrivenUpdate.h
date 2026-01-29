@@ -68,5 +68,6 @@ namespace LumenScene
 	float GetFarFieldCardMaxDistance();
 	int32 GetCardMinResolution(bool bOrthographicCamera, float LumenSceneDetail, float SurfaceCacheResolution);
 
+	bool UseGPUDrivenUpdate();
 	void GPUDrivenUpdate(FRDGBuilder& GraphBuilder, const FScene* Scene, TArray<FViewInfo>& Views, const FLumenSceneFrameTemporaries& FrameTemporaries);
 };

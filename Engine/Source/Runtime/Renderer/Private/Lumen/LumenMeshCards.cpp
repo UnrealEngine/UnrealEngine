@@ -303,7 +303,10 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 		{
 			LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Add(i);
 		}
+	}
 
+	if (LumenScene::UseGPUDrivenUpdate() && (LumenSceneData.bReuploadSceneRequest || !LumenSceneData.PrimitiveGroupBuffer))
+	{
 		LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Reset();
 		for (int32 i = 0; i < LumenSceneData.PrimitiveGroups.GetMaxSize(); ++i)
 		{
@@ -312,6 +315,7 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 	}
 
 	// Upload primitive groups
+	if (LumenScene::UseGPUDrivenUpdate())
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(UpdatePrimitiveGroups);
 
@@ -355,6 +359,13 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 				}
 			});
 		}
+	}
+	else
+	{
+		LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Empty(0);
+		LumenSceneData.PrimitiveGroupUploadBuffer.Release();
+		LumenSceneData.PrimitiveGroupBuffer.SafeRelease();
+		FrameTemporaries.PrimitiveGroupBufferSRV = nullptr;
 	}
 
 	// Upload MeshCards
@@ -592,6 +603,14 @@ int32 FLumenSceneData::GetMeshCardsIndex(const FPrimitiveSceneInfo* PrimitiveSce
 	}
 
 	return -1;
+}
+
+void FLumenSceneData::UpdatePrimitiveGroupGPUBufferEntry(int32 PrimitiveGroupIndex)
+{
+	if (LumenScene::UseGPUDrivenUpdate())
+	{
+		PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
+	}
 }
 
 FLumenPrimitiveGroupCullingInfo& FLumenSceneData::GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel)
@@ -920,7 +939,7 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 		{
 			// Can't spawn mesh cards, mark this primitive as invalid
 			PrimitiveGroup.bValidMeshCards = false;
-			PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
+			UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 			CullingInfo.bValidMeshCards = false;
 		}
 	}
@@ -1044,7 +1063,7 @@ void FLumenSceneData::AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const
 
 			MeshCardsInstance.UpdateLookup(Cards);
 
-			PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
+			UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 		}
 	}
 }
@@ -1083,7 +1102,7 @@ void FLumenSceneData::RemoveMeshCards(int32 PrimitiveGroupIndex, bool bUpdateCul
 		PrimitiveGroup.MeshCardsIndex = -1;
 		PrimitiveGroup.HeightfieldIndex = -1;
 
-		PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
+		UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 
 		if (bUpdateCullingInfo)
 		{
