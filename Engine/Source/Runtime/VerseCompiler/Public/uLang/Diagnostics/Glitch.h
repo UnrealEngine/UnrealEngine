@@ -293,7 +293,10 @@ enum class EDiagnosticSeverity : uint8_t
     v(3688, Error,   ErrSemantic_CustomClassVarAccessorNonInstanceAccessor, "") \
     v(3689, Error,   ErrSemantic_NonModuleLeaderboardInstantiation, "Leaderboards can only be declared at module scope.") \
     v(3690, Error,   ErrSemantic_FieldInitializerAfterConstructorInvocation, "All field initializers must come before constructor calls in archetype instantiation.") \
-    v(3691, Error,   ErrSemantic_MissingWebDataSyncServiceAttribute, "") \
+    v(3691, Error,   ErrSemantic_MayNotSkipOutOfRace,               "May not skip/return out of `race`.") \
+    v(3692, Error,   ErrSemantic_MayNotSkipOutOfRush,               "May not skip/return out of `rush`.") \
+    v(3693, Error,   ErrSemantic_MayNotSkipOutOfSync,               "May not skip/return out of `sync`.") \
+    v(3694, Error,   ErrSemantic_MissingWebDataSyncServiceAttribute, "") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \
