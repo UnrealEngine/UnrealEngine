@@ -366,6 +366,9 @@ struct FMetaHumanCharacterEditorData
 	FOnNotifyLightingEnvironmentChanged NotifyLightingEnvironmentChangedDelegate;
 	FOnStudioLightRotationChanged EnvironmentLightRotationChangedDelegate;
 	FOnStudioBackgroundColorChanged EnvironmentBackgroundColorChangedDelegate;
+
+	// Delegate used for preview material change used in Import Tool
+	FSimpleMulticastDelegate OnPreviewMaterialChangedFromGrayDelegate;
 };
 
 /** 
@@ -908,6 +911,16 @@ public:
 	 * Update the currently active preview material for the character
 	 */
 	void UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial) const;
+
+	/*
+	* Update translucency on gray material used in Import Tool
+	*/
+	void UpdateTranslucencyOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, float InTranslucency);
+
+	/*
+	* Update overlay for MetaHuman when using Import Tool
+	*/
+	void UpdateOverlayOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool InOverlay);
 
 	/**
 	* Compare the face textures for the two supplied characters
@@ -1885,6 +1898,8 @@ public:
 	FOnStudioLightRotationChanged& OnLightRotationChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	FOnStudioBackgroundColorChanged& OnBackgroundColorChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	FSimpleMulticastDelegate& OnPreviewMaterialChangedFromGray(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/*
 	* !!!!DEPRECATED!!!!

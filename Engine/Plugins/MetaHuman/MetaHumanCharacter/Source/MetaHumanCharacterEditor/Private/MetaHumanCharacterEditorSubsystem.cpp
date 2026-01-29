@@ -3461,7 +3461,35 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	}
 
+	if(InPreviewMaterial != EMetaHumanCharacterSkinPreviewMaterial::Gray)
+	{
+		CharacterDataMap[InCharacter]->OnPreviewMaterialChangedFromGrayDelegate.Broadcast();
+	}
+
 	UpdateCharacterPreviewMaterialHiddenFacesMask(InCharacter);
+}
+
+void UMetaHumanCharacterEditorSubsystem::UpdateTranslucencyOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, float InTranslucency)
+{
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = CharacterDataMap[InCharacter]->HeadMaterials;
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterDataMap[InCharacter]->BodyMaterial;
+
+	HeadMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[InTranslucency](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetScalarParameterValue(TEXT("Opacity"), 1.f - InTranslucency);
+		}
+	);
+
+	BodyPreviewMaterialInstance->SetScalarParameterValue(TEXT("Opacity"), 1.f - InTranslucency);
+}
+
+void UMetaHumanCharacterEditorSubsystem::UpdateOverlayOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool InOverlay)
+{
+	ForEachCharacterActor(CharacterDataMap[InCharacter], [InOverlay](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+		{
+			Actor->SetOverlayForActor(InOverlay);
+		});
 }
 
 void UMetaHumanCharacterEditorSubsystem::StoreSynthesizedTextures(TNotNull<UMetaHumanCharacter*> InCharacter) const
@@ -5760,6 +5788,12 @@ FOnStudioBackgroundColorChanged& UMetaHumanCharacterEditorSubsystem::OnBackgroun
 {
 	check(CharacterDataMap.Contains(InCharacter));
 	return CharacterDataMap[InCharacter]->EnvironmentBackgroundColorChangedDelegate;
+}
+
+FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnPreviewMaterialChangedFromGray(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	return CharacterDataMap[InCharacter]->OnPreviewMaterialChangedFromGrayDelegate;
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateLightingEnvironment(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterEnvironment InLightingEnvironment) const

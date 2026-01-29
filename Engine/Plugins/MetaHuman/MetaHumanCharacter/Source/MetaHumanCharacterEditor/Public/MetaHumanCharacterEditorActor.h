@@ -63,6 +63,7 @@ public:
 	virtual void SetShowTangentsOnBody(const bool InShowTangents) override;
 	virtual void SetShowBinormalsOnFace(const bool InShowBinormals) override;
 	virtual void SetShowBinormalsOnBody(const bool InShowBinormals) override;
+	virtual void SetOverlayForActor(bool bOverlayInFront) override;
 	// End IMetaHumanCharacterEditorActorInterface
 
 protected:

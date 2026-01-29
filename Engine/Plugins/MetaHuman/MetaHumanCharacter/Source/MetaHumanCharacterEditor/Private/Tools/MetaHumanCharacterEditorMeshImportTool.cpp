@@ -367,6 +367,11 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	{
 		OnCharacterStateChanged();
 	});
+
+	OnPreviewMaterialChangedFromGrayDelagateHandle = MetaHumanSubsystem->OnPreviewMaterialChangedFromGray(MetaHumanCharacter).AddWeakLambda(this, [this] 
+	{
+		MeshImportProperties->bUseGrayMaterialOnMetaHuman = false;
+	});
 	
 	MeshTargetScene = NewObject<UMetaHumanCharacterEditorMeshImportTargetScene>(this);
 	if (TStrongObjectPtr<UWorld> TargetWorldPtr = TargetWorld.Pin())
@@ -401,6 +406,11 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 	if (OnBodyStateChangedDelegateHandle.IsValid())
 	{
 		UMetaHumanCharacterEditorSubsystem::Get()->OnBodyStateChanged(MetaHumanCharacter).Remove(OnBodyStateChangedDelegateHandle);
+	}
+
+	if (OnPreviewMaterialChangedFromGrayDelagateHandle.IsValid())
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->OnPreviewMaterialChangedFromGray(MetaHumanCharacter).Remove(OnPreviewMaterialChangedFromGrayDelagateHandle);
 	}
 
 	MeshImportProperties->SaveProperties(this);
@@ -492,12 +502,13 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 	{
 		OnTargetMeshChange();
 	}
-	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseTranslucencyMaterial))
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMesh))
 	{
-		if (MeshImportProperties->bUseTranslucencyMaterial)
+		if (MeshImportProperties->bUseGrayMaterialOnMesh)
 		{
 			MeshTargetScene->SetTargetTranslucentMaterial();
 			MeshTargetScene->SetMaterialTranslucency(MeshImportProperties->MeshTranslucency);
+			MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
 		}
 		else
 		{
@@ -514,9 +525,59 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 			}
 		}
 	}
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMetaHuman))
+	{
+		if(MeshImportProperties->bUseGrayMaterialOnMetaHuman)
+		{
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			if(MetaHumanCharacter->PreviewMaterialType != EMetaHumanCharacterSkinPreviewMaterial::Gray)
+			{
+				LastUsedPreviewMaterial = MetaHumanCharacter->PreviewMaterialType;
+			}
+			Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Gray);
+		}
+		else
+		{
+			if(LastUsedPreviewMaterial.IsSet() && MetaHumanCharacter->PreviewMaterialType != LastUsedPreviewMaterial)
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, LastUsedPreviewMaterial.GetValue());
+			}
+		}
+	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshTranslucency))
 	{
 		MeshTargetScene->SetMaterialTranslucency(MeshImportProperties->MeshTranslucency);
+	}
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanTranslucency))
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->UpdateTranslucencyOnActor(MetaHumanCharacter, MeshImportProperties->MetaHumanTranslucency);
+	}
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshColor))
+	{
+		MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
+	}
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, Overlay))
+	{
+		switch (MeshImportProperties->Overlay)
+		{
+			case EMetaHumanCharacterOverlay::OverlayMesh:
+				MeshTargetScene->SetMeshOverlay(true);
+				UMetaHumanCharacterEditorSubsystem::Get()->UpdateOverlayOnActor(MetaHumanCharacter, false);
+				break;
+			case EMetaHumanCharacterOverlay::OverlayMetaHuman:
+				MeshTargetScene->SetMeshOverlay(false);
+				UMetaHumanCharacterEditorSubsystem::Get()->UpdateOverlayOnActor(MetaHumanCharacter, true);
+				break;
+			case EMetaHumanCharacterOverlay::NoOverlay:
+				MeshTargetScene->SetMeshOverlay(false);
+				UMetaHumanCharacterEditorSubsystem::Get()->UpdateOverlayOnActor(MetaHumanCharacter, false);
+				break;
+			default:
+				break;
+		}
+
+		
 	}
 
 	UpdateMeshLocationFromOffset();
@@ -584,12 +645,12 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 	{
 		UObject* BodyMesh = MeshImportProperties->BodyMesh.LoadSynchronous();
 		UObject* HeadMesh = MeshImportProperties->HeadMesh.LoadSynchronous();
-		bTargetMeshesBuilt = MeshTargetScene->BuildTargetDynamicMeshes(BodyMesh, HeadMesh, MeshImportProperties->MeshOffset, MeshImportProperties->bUseTranslucencyMaterial);
+		bTargetMeshesBuilt = MeshTargetScene->BuildTargetDynamicMeshes(BodyMesh, HeadMesh, MeshImportProperties->MeshOffset, MeshImportProperties->bUseGrayMaterialOnMesh);
 	}
 	else
 	{
 		UObject* Mesh = MeshImportProperties->CombinedMesh.LoadSynchronous();
-		bTargetMeshesBuilt = MeshTargetScene->BuildTargetDynamicMeshes(Mesh, MeshImportProperties->MeshOffset, MeshImportProperties->bUseTranslucencyMaterial);
+		bTargetMeshesBuilt = MeshTargetScene->BuildTargetDynamicMeshes(Mesh, MeshImportProperties->MeshOffset, MeshImportProperties->bUseGrayMaterialOnMesh);
 	}
 	
 	if (bTargetMeshesBuilt)

@@ -15,7 +15,18 @@
 
 class AInternalToolFrameworkActor;
 class UDynamicMeshComponent;
+enum class EMetaHumanCharacterSkinPreviewMaterial : uint8;
 namespace UE::Geometry{class FDynamicMesh3;}
+
+UENUM()
+enum class EMetaHumanCharacterOverlay : uint8
+{
+	NoOverlay,
+	OverlayMesh,
+	OverlayMetaHuman,
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterOverlay, EMetaHumanCharacterOverlay::Count);
 
 UCLASS()
 class UMetaHumanCharacterEditorMeshImportToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
@@ -54,14 +65,26 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "bUseCharacterParts==true", EditConditionHides))
 	TSoftObjectPtr<UObject> HeadMesh;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization")
+	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
 	FVector MeshOffset = {0.0, 0.0, 0.0};
 
-	UPROPERTY(EditAnywhere, Category = "Visualization")
-	bool bUseTranslucencyMaterial = false;
+	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
+	bool bUseGrayMaterialOnMesh = false;
 	
-	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseTranslucencyMaterial==true", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMesh==true", EditConditionHides))
 	float MeshTranslucency = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (EditCondition = "bUseGrayMaterialOnMesh==true"))
+	FLinearColor MeshColor = FLinearColor(0.045, 0.045,0.045, 1);
+
+	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman")
+	bool bUseGrayMaterialOnMetaHuman = false;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMetaHuman==true"))
+	float MetaHumanTranslucency = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman", meta = (EditCondition = "bUseGrayMaterialOnMesh==true && bUseGrayMaterialOnMetaHuman==true"))
+	EMetaHumanCharacterOverlay Overlay = EMetaHumanCharacterOverlay::NoOverlay;
 
 public:
 	void StartMeshConform();
@@ -136,8 +159,11 @@ private:
 	FDelegateHandle OnAsyncConformIterationDelegateHandle;
 	FDelegateHandle OnAsyncConformCompleteDelegateHandle;
 	FDelegateHandle OnBodyStateChangedDelegateHandle;
+	FDelegateHandle OnPreviewMaterialChangedFromGrayDelagateHandle;
 	
 	FMetaHumanTargetHitResult LastHitResult;
+
+	TOptional<EMetaHumanCharacterSkinPreviewMaterial> LastUsedPreviewMaterial;
 
 	friend class UMetaHumanCharacterEditorMeshImportToolProperties;
 };

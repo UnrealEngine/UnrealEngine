@@ -198,4 +198,6 @@ public:
 
 	virtual void SetShowBinormalsOnFace(const bool InShowBinormals) = 0;
 	virtual void SetShowBinormalsOnBody(const bool InShowBinormals) = 0;
+
+	virtual void SetOverlayForActor(bool bOverlayInFront) = 0;
 };

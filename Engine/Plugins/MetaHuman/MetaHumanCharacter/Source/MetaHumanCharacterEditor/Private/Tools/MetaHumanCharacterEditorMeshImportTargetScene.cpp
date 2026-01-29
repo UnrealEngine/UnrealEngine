@@ -150,7 +150,8 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::Initialize(TObjectPtr<UMeta
 	CharacterBodyDynamicMesh = MakeUnique<UE::Geometry::FDynamicMesh3>();
 	CharacterHeadDynamicMesh = MakeUnique<UE::Geometry::FDynamicMesh3>();
 	
-	ImportMeshMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_ImportToolMesh.M_ImportToolMesh'"));
+	ImportMeshFaceMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_M2M_Head.MI_M2M_Head'"));
+	ImportMeshBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_M2M_Body.MI_M2M_Body'"));
 }
 
 void UMetaHumanCharacterEditorMeshImportTargetScene::Shutdown()
@@ -316,18 +317,18 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::BuildTargetDynamicMeshes(UO
 
 void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetTranslucentMaterial()
 {
-	if (BodyDynamicMeshComponent && ImportMeshMaterial)
+	if (BodyDynamicMeshComponent && ImportMeshFaceMaterial)
 	{
-		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshMaterial, BodyDynamicMeshComponent);
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshFaceMaterial, BodyDynamicMeshComponent);
 		for (int32 Slot = 0; Slot < BodyDynamicMeshComponent->GetMaterials().Num(); ++Slot)
 		{
 			BodyDynamicMeshComponent->SetMaterial(Slot, MID);
 		}
 	}
 	
-	if (HeadDynamicMeshComponent && ImportMeshMaterial)
+	if (HeadDynamicMeshComponent && ImportMeshBodyMaterial)
 	{
-		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshMaterial, HeadDynamicMeshComponent);
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshBodyMaterial, HeadDynamicMeshComponent);
 		for (int32 Slot = 0; Slot < HeadDynamicMeshComponent->GetMaterials().Num(); ++Slot)
 		{
 			HeadDynamicMeshComponent->SetMaterial(Slot, MID);
@@ -343,7 +344,7 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetMaterialTranslucency(flo
 		{
 			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(BodyDynamicMeshComponent->GetMaterial(Slot)))
 			{
-				MID->SetScalarParameterValue(TEXT("Opacity"), InTranslucency);
+				MID->SetScalarParameterValue(TEXT("Opacity"), 1.f - InTranslucency);
 			}
 		}
 	}
@@ -354,11 +355,36 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetMaterialTranslucency(flo
 		{
 			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(HeadDynamicMeshComponent->GetMaterial(Slot)))
 			{
-				MID->SetScalarParameterValue(TEXT("Opacity"), InTranslucency);
+				MID->SetScalarParameterValue(TEXT("Opacity"), 1.f - InTranslucency);
 			}
 		}
 	}
 	
+}
+
+void UMetaHumanCharacterEditorMeshImportTargetScene::SetMaterialColor(FLinearColor InColor)
+{
+	if (BodyDynamicMeshComponent)
+	{
+		for (int32 Slot = 0; Slot < BodyDynamicMeshComponent->GetMaterials().Num(); ++Slot)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(BodyDynamicMeshComponent->GetMaterial(Slot)))
+			{
+				MID->SetVectorParameterValue(TEXT("BaseColor"), InColor);
+			}
+		}
+	}
+
+	if (HeadDynamicMeshComponent)
+	{
+		for (int32 Slot = 0; Slot < HeadDynamicMeshComponent->GetMaterials().Num(); ++Slot)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(HeadDynamicMeshComponent->GetMaterial(Slot)))
+			{
+				MID->SetVectorParameterValue(TEXT("BaseColor"), InColor);
+			}
+		}
+	}
 }
 
 void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetMaterialFromMesh(UObject* InMesh)
@@ -370,6 +396,12 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetMaterialsFromMeshe
 {
 	UE::MetaHuman::SetMeshMaterialOnComponent(InBodyMesh, BodyDynamicMeshComponent);
 	UE::MetaHuman::SetMeshMaterialOnComponent(InHeadMesh, HeadDynamicMeshComponent);
+}
+
+void UMetaHumanCharacterEditorMeshImportTargetScene::SetMeshOverlay(bool bShouldOverlay)
+{
+	HeadDynamicMeshComponent->SetTranslucentSortPriority(bShouldOverlay? 10 : 0);
+	BodyDynamicMeshComponent->SetTranslucentSortPriority(bShouldOverlay ? 10 : 0);
 }
 
 bool UMetaHumanCharacterEditorMeshImportTargetScene::HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, FMetaHumanTargetHitResult& OutHitResult)

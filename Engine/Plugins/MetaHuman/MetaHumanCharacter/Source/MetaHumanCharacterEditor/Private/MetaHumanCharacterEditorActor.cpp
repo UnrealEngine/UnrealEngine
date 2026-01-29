@@ -285,3 +285,9 @@ void AMetaHumanCharacterEditorActor::SetShowBinormalsOnBody(const bool InShowBin
 	BodyComponent->bDrawBinormals = InShowBinormals;
 	BodyComponent->MarkRenderStateDirty();
 }
+
+void AMetaHumanCharacterEditorActor::SetOverlayForActor(bool bOverlayInFront)
+{
+	FaceComponent->SetTranslucentSortPriority(bOverlayInFront? 10 : 0);
+	BodyComponent->SetTranslucentSortPriority(bOverlayInFront ? 10 : 0);
+}

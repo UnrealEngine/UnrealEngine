@@ -12,6 +12,7 @@
 
 class AInternalToolFrameworkActor;
 class UDynamicMeshComponent;
+class UMetaHumanCharacter;
 namespace UE::Geometry{class FDynamicMesh3;}
 
 UCLASS()
@@ -29,8 +30,10 @@ public:
 	
 	void SetTargetTranslucentMaterial();
 	void SetMaterialTranslucency(float InTranslucency);
+	void SetMaterialColor(FLinearColor InColor);
 	void SetTargetMaterialFromMesh(UObject* InMesh);
 	void SetTargetMaterialsFromMeshes(UObject* InBodyMesh, UObject* InHeadMesh);
+	void SetMeshOverlay(bool bShouldOverlay);
 	
 	bool HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, FMetaHumanTargetHitResult& OutHitResult);
 	
@@ -49,7 +52,10 @@ public:
 	TObjectPtr<UMetaHumanCharacter> MetaHumanCharacter;
 	
 	UPROPERTY()
-	TObjectPtr<UMaterialInterface> ImportMeshMaterial;
+	TObjectPtr<UMaterialInterface> ImportMeshFaceMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> ImportMeshBodyMaterial;
 	
 private:
 	UPROPERTY()
