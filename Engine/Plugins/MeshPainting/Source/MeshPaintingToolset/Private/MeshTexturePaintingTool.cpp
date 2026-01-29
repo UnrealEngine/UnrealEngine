@@ -1237,9 +1237,10 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 	// Need to invalidate runtime virtual textures if paint texture is used in a material that writes to one.
 	if (bRequiresRuntimeVirtualTextureUpdates)
 	{
+		FBoxSphereBounds BrushBounds(FSphere(InParams.BrushPosition, InParams.InnerBrushRadius + InParams.BrushRadialFalloffRange));
 		for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
 		{
-			It->Invalidate(It->Bounds, EVTInvalidatePriority::High);
+			It->Invalidate(BrushBounds, EVTInvalidatePriority::High);
 		}
 	}
 }
