@@ -297,7 +297,7 @@ public class WindowsProcessMemoryTrackerTests
 
 	[TestMethod]
 	[TestCategory("Windows")]
-	public async Task TrackerThrowsWhenStartedTwiceAsync()
+	public void TrackerThrowsWhenStartedTwice()
 	{
 		if (!OperatingSystem.IsWindows())
 		{
