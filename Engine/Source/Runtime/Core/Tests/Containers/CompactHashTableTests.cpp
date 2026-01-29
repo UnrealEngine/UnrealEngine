@@ -188,7 +188,7 @@ TEST_CASE_NAMED(FStaticCompactHashTableTest, "System::Core::Containers::CompactH
 	}
 }
 
-TEST_CASE_NAMED(FDynamicCompactHashTableTest, "System::Core::Containers::CompactHashTable::Dynamic", "[Core][Containers][CompactHashTable]")
+TEST_CASE_NAMED(FCompactHashTableViewTest, "System::Core::Containers::CompactHashTable::Dynamic", "[Core][Containers][CompactHashTable]")
 {
 	SECTION("Constructor Behavior")
 	{

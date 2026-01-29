@@ -30,9 +30,9 @@
 
 namespace UE::Core::CompactHashTable::Private
 {
-	// Remove an element from the list and patch up any next index references, after this the spot is empty and needs to be filled
+	// The reference to the given index in chain of a given hash key and return a pointer to it
 	template<typename IndexType>
-	inline IndexType RemoveInternal(const uint32 Index, const uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
+	inline IndexType* FindLookupEntry(const uint32 Index, const uint32 Key, IndexType* HashData, const uint32 HashCount, IndexType* NextIndexData, const uint32 NextIndexCount)
 	{
 		const uint32 HashIndex = Key & (HashCount - 1);
 
@@ -40,14 +40,12 @@ namespace UE::Core::CompactHashTable::Private
 		{
 			if (*Lookup == Index)
 			{
-				// Next = Next->Next
-				*Lookup = NextIndexData[Index];
-				return *Lookup;
+				return Lookup;
 			}
 		}
 
-		checkf(false, TEXT("Failed to find object to remove from set.")); // This usually indicates that something changed in the entry that affected the hash so it no longer matches up.
-		return (IndexType)INDEX_NONE;
+		checkf(false, TEXT("Failed to find entry from set.")); // This usually indicates that something changed in the entry that affected the hash so it no longer matches up.
+		return nullptr; // will crash
 	}
 }
 
@@ -164,28 +162,22 @@ namespace UE::Core::CompactHashTable
 	{
 		checkSlow(LastIndex < NextIndexCount && Index <= LastIndex);
 
-		IndexType NextIndex = UE::Core::CompactHashTable::Private::RemoveInternal<IndexType>(Index, Key, HashData, HashCount, NextIndexData, NextIndexCount);
+		// Next = Next->Next
+		IndexType* LookupEntry = UE::Core::CompactHashTable::Private::FindLookupEntry<IndexType>(Index, Key, HashData, HashCount, NextIndexData, NextIndexCount);
+		*LookupEntry = NextIndexData[Index];
 
 		if (Index != LastIndex)
 		{
 			// Remap the last element into the now empty spot
-			const uint32 HashIndex = OptLastKey & (HashCount - 1);
+			IndexType* LastLookupEntry = UE::Core::CompactHashTable::Private::FindLookupEntry<IndexType>(LastIndex, OptLastKey, HashData, HashCount, NextIndexData, NextIndexCount);
+			*LastLookupEntry = (IndexType)Index;
 
-			for (IndexType* Lookup = &HashData[HashIndex]; *Lookup < NextIndexCount; Lookup = &NextIndexData[*Lookup])
-			{
-				if (*Lookup == LastIndex)
-				{
-					// Fixup to look at now empty slot
-					*Lookup = (IndexType)Index;
-					// Now empty slot looks where the last item looked
-					NextIndexData[Index] = NextIndexData[LastIndex];
-					break;
-				}
-			}
+			// Move the last elements next index into the new slot as well
+			NextIndexData[Index] = NextIndexData[LastIndex];
 		}
 
-		// If the next index points to the last element, then it will get relocated into the current element so return the current instead of the next
-		return NextIndex == LastIndex ? Index : IndexTypeToSizeType(NextIndex);
+		// Return whatever next is at the original lookup entry that we fixed up. If it happened to be the last index the the previous block would have fixed it up for us
+		return IndexTypeToSizeType(*LookupEntry);
 	}
 
 	/* Remove an element from the list, shift all indexes down to preserve the order of elements in a list
@@ -207,8 +199,12 @@ namespace UE::Core::CompactHashTable
 			}
 		};
 
-		IndexType NextIndex = UE::Core::CompactHashTable::Private::RemoveInternal<IndexType>(Index, Key, HashData, HashCount, NextIndexData, NextIndexCount);
-		FixIndex(NextIndex);
+		IndexType* LookupEntry = UE::Core::CompactHashTable::Private::FindLookupEntry<IndexType>(Index, Key, HashData, HashCount, NextIndexData, NextIndexCount);
+		*LookupEntry = NextIndexData[Index];
+		FixIndex(*LookupEntry);
+
+		// Cache return value here since the memory location could move if it was a 'next index' that's located after where Index is
+		const uint32 NextIndex = IndexTypeToSizeType(*LookupEntry);
 
 		// For the hash indexes, just decrement any that are bigger than the removed element
 		for (uint32 HashIndex = 0; HashIndex < HashCount; ++HashIndex)
@@ -236,7 +232,7 @@ namespace UE::Core::CompactHashTable
 			}
 		}
 
-		return IndexTypeToSizeType(NextIndex);
+		return NextIndex;
 	}
 }
 
