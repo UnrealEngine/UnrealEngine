@@ -307,7 +307,7 @@ class FFeedbackContext;
 #define WITH_CONFIG_PATCHING 0
 #endif
 
-#if PLATFORM_IOS || PLATFORM_TVOS
+#if WITH_APPLICATION_CORE && (PLATFORM_IOS || PLATFORM_TVOS)
 #include "IOS/IOSAppDelegate.h"
 #endif
 
@@ -6749,7 +6749,7 @@ bool FEngineLoop::AppInit( )
 	// Put the command line and config info into the suppression system (before plugins start loading)
 	FLogSuppressionInterface::Get().ProcessConfigAndCommandLine();
 
-#if PLATFORM_IOS || PLATFORM_TVOS
+#if WITH_APPLICATION_CORE && (PLATFORM_IOS || PLATFORM_TVOS)
 	// Now that the config system is ready, init the audio system.
 	[[IOSAppDelegate GetDelegate] InitializeAudioSession];
 #endif
