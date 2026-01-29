@@ -184,6 +184,7 @@ private:
 		}
 
 		TSharedPtr<FScopedTransaction> AddActorsTransaction = nullptr;
+		int32 LastModifiedIndex = INDEX_NONE;
 
 		for (AActor* SelectedActor : SelectedActors)
 		{
@@ -201,11 +202,12 @@ private:
 			}
 
 			ActorListRef.ActorList->Add(SelectedActor);
+			LastModifiedIndex = ActorListRef.ActorList->Num() - 1;
 		}
 
 		if (AddActorsTransaction.IsValid())
 		{
-			ActorListRef.NotifyPostEditChangeList(EPropertyChangeType::ArrayAdd);
+			ActorListRef.NotifyPostEditChangeList(EPropertyChangeType::ArrayAdd, LastModifiedIndex);
 			OnActorListChanged.ExecuteIfBound();
 		}
 	}
@@ -360,7 +362,7 @@ void FCompositeActorPickerListRef::NotifyPreEditChange()
 	}
 }
 
-void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType::Type InChangeType)
+void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType::Type InChangeType, int32 LastModifiedIndex)
 {
 	if (!IsValid())
 	{
@@ -370,6 +372,14 @@ void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType:
 	if (TStrongObjectPtr<UObject> PinnedOwner = ActorListOwner.Pin())
 	{
 		FPropertyChangedEvent ChangedEvent(ActorListProperty, InChangeType);
+		
+		// TODO: Full implementation would require an FPropertyChangedChainEvent
+
+		TMap<FString, int32> ArrayIndexPerObject;
+		ArrayIndexPerObject.Add(ActorListPropertyName.ToString(), LastModifiedIndex);
+		ChangedEvent.ObjectIteratorIndex = 0;
+		ChangedEvent.SetArrayIndexPerObject(MakeArrayView(&ArrayIndexPerObject, 1));
+
 		PinnedOwner->PostEditChangeProperty(ChangedEvent);
 	}
 }
@@ -664,6 +674,7 @@ FReply SCompositeActorPickerTable::OnListDropped(const FGeometry& Geometry, cons
 	}
 			
 	TSharedPtr<FScopedTransaction> AddActorsTransaction = nullptr;
+	int32 LastModifiedIndex = INDEX_NONE;
 	for (AActor* DroppedActor : DroppedActors)
 	{
 		if (ActorListRef.ActorList->Contains(DroppedActor))
@@ -680,11 +691,12 @@ FReply SCompositeActorPickerTable::OnListDropped(const FGeometry& Geometry, cons
 		}
 
 		ActorListRef.ActorList->Add(DroppedActor);
+		LastModifiedIndex = ActorListRef.ActorList->Num() - 1;
 	}
 
 	if (AddActorsTransaction.IsValid())
 	{
-		ActorListRef.NotifyPostEditChangeList(EPropertyChangeType::ArrayAdd);
+		ActorListRef.NotifyPostEditChangeList(EPropertyChangeType::ArrayAdd, LastModifiedIndex);
 		FillActorList();
 	}
 

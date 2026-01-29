@@ -26,7 +26,7 @@ public:
 	void NotifyPreEditChange();
 
 	/** Raises the owner's PostEditchange event for the actor list property */
-	void NotifyPostEditChangeList(EPropertyChangeType::Type InChangeType);
+	void NotifyPostEditChangeList(EPropertyChangeType::Type InChangeType, int32 LastModifiedIndex = INDEX_NONE);
 
 	/** Finds the localized tooltip or native tooltip as a fallback. */
 	FText GetToolTipText(bool bShortTooltip = false) const;

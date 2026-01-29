@@ -187,11 +187,13 @@ void SCompositeActorPickerSceneOutliner::OnActorSelected(AActor* InActor, bool b
 	PinnedListOwner->Modify();
 
 	ActorListRef.NotifyPreEditChange();
+	int32 LastModifiedIndex = INDEX_NONE;
 
 	EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified;
 	if (bIsAdding)
 	{
 		ActorListRef.ActorList->Add(InActor);
+		LastModifiedIndex = ActorListRef.ActorList->Num() - 1;
 		ChangeType = EPropertyChangeType::ArrayAdd;
 	}
 	else if (bIsRemoving)
@@ -200,7 +202,7 @@ void SCompositeActorPickerSceneOutliner::OnActorSelected(AActor* InActor, bool b
 		ChangeType = EPropertyChangeType::ArrayRemove;
 	}
 
-	ActorListRef.NotifyPostEditChangeList(ChangeType);
+	ActorListRef.NotifyPostEditChangeList(ChangeType, LastModifiedIndex);
 	OnActorListChanged.ExecuteIfBound();
 }
 
