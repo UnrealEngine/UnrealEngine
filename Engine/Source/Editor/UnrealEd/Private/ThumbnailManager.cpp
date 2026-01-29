@@ -42,6 +42,7 @@ UThumbnailManager::UThumbnailManager(const FObjectInitializer& ObjectInitializer
 			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorSphereMesh;
 			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorCylinderMesh;
 			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorPlaneMesh;
+			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorShaderBallMesh;
 			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorSkySphereMesh;
 			ConstructorHelpers::FObjectFinder<UMaterial> FloorPlaneMaterial;
 			ConstructorHelpers::FObjectFinder<UTextureCube> DaylightAmbientCubemap;
@@ -51,6 +52,7 @@ UThumbnailManager::UThumbnailManager(const FObjectInitializer& ObjectInitializer
 				, EditorSphereMesh(TEXT("/Engine/EditorMeshes/EditorSphere"))
 				, EditorCylinderMesh(TEXT("/Engine/EditorMeshes/EditorCylinder"))
 				, EditorPlaneMesh(TEXT("/Engine/EditorMeshes/EditorPlane"))
+				, EditorShaderBallMesh(TEXT("/Engine/EditorMeshes/EditorShaderBall"))
 				, EditorSkySphereMesh(TEXT("/Engine/EditorMeshes/EditorSkySphere"))
 				, FloorPlaneMaterial(TEXT("/Engine/EditorMaterials/Thumbnails/FloorPlaneMaterial"))
 				, DaylightAmbientCubemap(TEXT("/Engine/MapTemplates/Sky/DaylightAmbientCubemap"))
@@ -63,6 +65,7 @@ UThumbnailManager::UThumbnailManager(const FObjectInitializer& ObjectInitializer
 		EditorSphere = ConstructorStatics.EditorSphereMesh.Object;
 		EditorCylinder = ConstructorStatics.EditorCylinderMesh.Object;
 		EditorPlane = ConstructorStatics.EditorPlaneMesh.Object;
+		EditorShaderBall = ConstructorStatics.EditorShaderBallMesh.Object;
 		EditorSkySphere = ConstructorStatics.EditorSkySphereMesh.Object;
 		FloorPlaneMaterial = ConstructorStatics.FloorPlaneMaterial.Object;
 		AmbientCubemap = ConstructorStatics.DaylightAmbientCubemap.Object;

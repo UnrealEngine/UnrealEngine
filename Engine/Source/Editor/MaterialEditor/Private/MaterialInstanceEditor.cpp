@@ -73,6 +73,7 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #include "DiffTool/Widgets/SMaterialRevisionMenu.h"
+#include "Preferences/MaterialEditorOptions.h"
 
 #define LOCTEXT_NAMESPACE "MaterialInstanceEditor"
 
@@ -525,11 +526,10 @@ void FMaterialInstanceEditor::InitMaterialInstanceEditor( const EToolkitMode::Ty
 
 		if ( InstanceConstant->Parent == nullptr || !SetPreviewAssetByName( *InstanceConstant->Parent->PreviewMesh.ToString() ) )
 		{
-			USceneThumbnailInfoWithPrimitive* ThumbnailInfoWithPrim = Cast<USceneThumbnailInfoWithPrimitive>( InstanceConstant->ThumbnailInfo );
-
-			if ( ThumbnailInfoWithPrim != nullptr )
+			// Fallback on the default material editor preview mesh
+			if (const UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
 			{
-				SetPreviewAssetByName( *ThumbnailInfoWithPrim->PreviewMesh.ToString() );
+				SetPreviewAsset(MaterialEditorOptions->GetPreviewMesh());
 			}
 		}
 	}
@@ -1366,12 +1366,20 @@ void FMaterialInstanceEditor::RefreshPreviewAsset()
 	UObject* PreviewAsset = MaterialEditorInstance->SourceInstance->PreviewMesh.TryLoad();
 	if (!PreviewAsset)
 	{
-		// Attempt to use the parent material's preview mesh if the instance's preview mesh is invalid, and use a default
-		//	sphere instead if the parent's mesh is also invalid
+		// Attempt to use the parent material's preview mesh if the instance's preview mesh is invalid, and use the default
+		//	preview mesh instead if the parent's mesh is also invalid
 		UMaterialInterface* ParentMaterial = MaterialEditorInstance->SourceInstance->Parent;
 
-		UObject* ParentPreview = ParentMaterial != nullptr ? ParentMaterial->PreviewMesh.TryLoad() : nullptr;
-		PreviewAsset = ParentPreview != nullptr ? ParentPreview : ToRawPtr(GUnrealEd->GetThumbnailManager()->EditorSphere);
+		PreviewAsset = ParentMaterial != nullptr ? ParentMaterial->PreviewMesh.TryLoad() : nullptr;
+
+		if (!PreviewAsset)
+		{
+			// Fallback on the default material editor preview mesh
+			if (const UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+			{
+				PreviewAsset = MaterialEditorOptions->GetPreviewMesh();
+			}
+		}
 
 		USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(MaterialEditorInstance->SourceInstance->ThumbnailInfo);
 		if (ThumbnailInfo)
@@ -1752,15 +1760,17 @@ void FMaterialInstanceEditor::SaveAssetAs_Execute()
 void FMaterialInstanceEditor::SaveSettings()
 {
 	GConfig->SetBool(TEXT("MaterialInstanceEditor"), TEXT("bDrawGrid"), PreviewVC->IsRealtime(), GEditorPerProjectIni);
-	GConfig->SetInt(TEXT("MaterialInstanceEditor"), TEXT("PrimType"), PreviewVC->PreviewPrimType, GEditorPerProjectIni);
+
+	if (UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+	{
+		MaterialEditorOptions->SaveConfig();
+	}
 }
 
 void FMaterialInstanceEditor::LoadSettings()
 {
 	bool bRealtime=false;
-	int32 PrimType=static_cast<EThumbnailPrimType>( TPT_Sphere );
 	GConfig->GetBool(TEXT("MaterialInstanceEditor"), TEXT("bDrawGrid"), bRealtime, GEditorPerProjectIni);
-	GConfig->GetInt(TEXT("MaterialInstanceEditor"), TEXT("PrimType"), PrimType, GEditorPerProjectIni);
 
 	if(PreviewVC.IsValid())
 	{
@@ -1768,8 +1778,6 @@ void FMaterialInstanceEditor::LoadSettings()
 		{
 			PreviewVC->OnToggleRealtime();
 		}
-
-		PreviewVC->OnSetPreviewPrimitive( static_cast<EThumbnailPrimType>(PrimType), true);
 	}
 }
 

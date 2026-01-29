@@ -383,6 +383,10 @@ void FMaterialThumbnailScene::SetMaterialInterface(UMaterialInterface* InMateria
 			Transform.SetRotation(FQuat(FRotator(0, -90, 0)));
 			PreviewActor->GetStaticMeshComponent()->SetStaticMesh(GUnrealEd->GetThumbnailManager()->EditorPlane);
 			break;
+			
+		case TPT_ShaderBall:
+			PreviewActor->GetStaticMeshComponent()->SetStaticMesh(GUnrealEd->GetThumbnailManager()->EditorShaderBall);
+			break;
 
 		default:
 			check(0);

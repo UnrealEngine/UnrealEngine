@@ -687,13 +687,6 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 
 	// Load editor settings from disk.
 	LoadEditorSettings();
-	
-	// Set the preview mesh for the material.  This call must occur after the toolbar is initialized.
-	if (!SetPreviewAssetByName(*Material->PreviewMesh.ToString()))
-	{
-		// The material preview mesh couldn't be found or isn't loaded.  Default to the one of the primitive types.
-		SetPreviewAsset( GUnrealEd->GetThumbnailManager()->EditorSphere );
-	}
 
 	// Initialize expression previews.
 	if (MaterialFunction)
@@ -2472,7 +2465,7 @@ void FMaterialEditor::RefreshPreviewViewport()
 
 void FMaterialEditor::LoadEditorSettings()
 {
-	EditorOptions = NewObject<UMaterialEditorOptions>();
+	EditorOptions = UMaterialEditorOptions::Get();
 	
 	if (EditorOptions->bHideUnusedConnectorsSetting) {OnHideConnectors();}
 	if (bLivePreview != EditorOptions->bLivePreviewUpdate)
@@ -2495,11 +2488,11 @@ void FMaterialEditor::LoadEditorSettings()
 		ToggleHideUnrelatedNodes();
 	}
 
-	// Primitive type
-	int32 PrimType;
-	if(GConfig->GetInt(TEXT("MaterialEditor"), TEXT("PrimType"), PrimType, GEditorPerProjectIni))
+	// Set the preview mesh for the material.  This call must occur after the toolbar is initialized.
+	if (!SetPreviewAssetByName(*Material->PreviewMesh.ToString()))
 	{
-		PreviewViewport->OnSetPreviewPrimitive((EThumbnailPrimType)PrimType);
+		// The material preview mesh couldn't be found or isn't loaded. Default to the saved editor preview mesh.
+		SetPreviewAsset(EditorOptions->GetPreviewMesh());
 	}
 }
 
@@ -2518,8 +2511,6 @@ void FMaterialEditor::SaveEditorSettings()
 		EditorOptions->bHideUnrelatedNodes          = bHideUnrelatedNodes;
 		EditorOptions->SaveConfig();
 	}
-
-	GConfig->SetInt(TEXT("MaterialEditor"), TEXT("PrimType"), PreviewViewport->PreviewPrimType, GEditorPerProjectIni);
 }
 
 void FMaterialEditor::RegenerateCodeView(bool bForce)
@@ -7244,10 +7235,13 @@ void FMaterialEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyCha
 			(NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterial, bUsedWithSkeletalMesh)))
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
-			// Revert to a sphere static mesh preview when usage isn't supported.
+			// Revert to editor preview mesh when usage isn't supported.
 			if (!SetPreviewAssetByName(*Material->PreviewMesh.ToString()))
 			{
-				SetPreviewAsset(GUnrealEd->GetThumbnailManager()->EditorSphere);
+				if (EditorOptions)
+				{
+					SetPreviewAsset(EditorOptions->GetPreviewMesh());
+				}
 			}
 		}
 		else if( NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterial, MaterialDomain) ||

@@ -102,13 +102,18 @@ void UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
 	FToolMenuEntryToolBarData ToolbarData;
 	ToolbarData.BlockGroupName = "PreviewMeshOptions";
 	ToolbarData.ResizeParams.ClippingPriority = 2000;
+	
+	const FMaterialEditorCommands& MaterialEditorCommands = FMaterialEditorCommands::Get();
+	const TArray<TSharedPtr<FUICommandInfo>> PreviewMeshCommands
+	{
+		MaterialEditorCommands.SetSpherePreview,
+		MaterialEditorCommands.SetCylinderPreview,
+		MaterialEditorCommands.SetPlanePreview,
+		MaterialEditorCommands.SetCubePreview,
+		MaterialEditorCommands.SetShaderBallPreview
+	};
 
-	for (const TSharedPtr<FUICommandInfo>& Command : {
-			 FMaterialEditorCommands::Get().SetSpherePreview,
-			 FMaterialEditorCommands::Get().SetCylinderPreview,
-			 FMaterialEditorCommands::Get().SetPlanePreview,
-			 FMaterialEditorCommands::Get().SetCubePreview,
-		 })
+	for (const TSharedPtr<FUICommandInfo>& Command : PreviewMeshCommands)
 	{
 		FToolMenuEntry& Entry = PreviewMeshSection.AddMenuEntry(Command);
 		Entry.SetShowInToolbarTopLevel(true);
@@ -116,7 +121,7 @@ void UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
 	}
 
 	FToolMenuEntry& MeshFromSelectionEntry =
-		PreviewMeshSection.AddMenuEntry(FMaterialEditorCommands::Get().SetPreviewMeshFromSelection);
+		PreviewMeshSection.AddMenuEntry(MaterialEditorCommands.SetPreviewMeshFromSelection);
 	MeshFromSelectionEntry.Label = LOCTEXT("SetPreviewMeshFromSelectionLabel", "Static Mesh in Content Browser");
 	MeshFromSelectionEntry.Icon = FSlateIconFinder::FindIconForClass(UStaticMesh::StaticClass());
 	MeshFromSelectionEntry.SetShowInToolbarTopLevel(true);

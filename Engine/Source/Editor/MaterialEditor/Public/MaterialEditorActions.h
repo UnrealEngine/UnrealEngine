@@ -73,6 +73,9 @@ public:
 	/** Sets the preview mesh to a cube */
 	TSharedPtr< FUICommandInfo > SetCubePreview;
 	
+	/** Sets the preview mesh to a shader ball */
+	TSharedPtr< FUICommandInfo > SetShaderBallPreview;
+	
 	/** Sets the preview mesh to the current selection in the level editor */
 	TSharedPtr< FUICommandInfo > SetPreviewMeshFromSelection;
 	

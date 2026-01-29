@@ -1,18 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/**
- *
- * A configuration class used by the UMaterial Editor to save editor
- * settings across sessions.
- */
-
 #pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
+#include "UObject/SoftObjectPath.h"
 #include "MaterialEditorOptions.generated.h"
 
+/**
+ * A configuration class used by the UMaterial Editor to save editor
+ * settings across sessions.
+ */
 UCLASS(hidecategories=Object, config=EditorPerProjectUserSettings, MinimalAPI)
 class UMaterialEditorOptions : public UObject
 {
@@ -49,5 +48,18 @@ class UMaterialEditorOptions : public UObject
 	/** The users favorite material expressions. */
 	UPROPERTY(EditAnywhere, config, Category=Options)
 	TArray<FString> FavoriteExpressions;
+	
+	/** Preview mesh used in material editor viewport */
+	UPROPERTY(EditAnywhere, config, Category=Options, meta=(AllowedClasses="/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh", ExactClass="true"))
+	FSoftObjectPath PreviewMesh;
+
+public:
+	UNREALED_API static UMaterialEditorOptions* Get();
+
+	/** Loads and returns the preview mesh or default preview mesh if none */
+	UNREALED_API UObject* GetPreviewMesh() const;
+
+	/** Changes the preview mesh */
+	UNREALED_API void SetPreviewMesh(UObject* InPreviewMesh);
 };
 

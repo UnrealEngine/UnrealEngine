@@ -84,7 +84,7 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 		static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
 		const bool bMaterialTranslatorEnableNew = CVarMaterialTranslatorEnableNew->GetValueOnAnyThread();
 
-		UMaterialEditorOptions* TempEditorOptions = NewObject<UMaterialEditorOptions>();
+		UMaterialEditorOptions* EditorOptions = UMaterialEditorOptions::Get();
 		UClass* BaseType = UMaterialExpression::StaticClass();
 		if( BaseType )
 		{
@@ -157,9 +157,9 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 							}
 
 							// See if it is in the favorites array...
-							for (int32 FavoriteIndex = 0; FavoriteIndex < TempEditorOptions->FavoriteExpressions.Num(); FavoriteIndex++)
+							for (int32 FavoriteIndex = 0; FavoriteIndex < EditorOptions->FavoriteExpressions.Num(); FavoriteIndex++)
 							{
-								if (Class->GetName() == TempEditorOptions->FavoriteExpressions[FavoriteIndex])
+								if (Class->GetName() == EditorOptions->FavoriteExpressions[FavoriteIndex])
 								{
 									FavoriteExpressionClasses.AddUnique(MaterialExpression);
 								}

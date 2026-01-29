@@ -53,6 +53,7 @@
 #include "PreviewProfileController.h"
 #include "SMaterialEditorTopologyWidget.h"
 #include "UnrealWidget.h"
+#include "Preferences/MaterialEditorOptions.h"
 
 /** Viewport Client for the preview viewport */
 class FMaterialEditorViewportClient : public FEditorViewportClient
@@ -281,7 +282,11 @@ void SMaterialEditor3DPreviewViewport::Construct(const FArguments& InArgs)
 			SetPreviewMaterial(Material);
 		}
 
-	SetPreviewAsset( GUnrealEd->GetThumbnailManager()->EditorSphere );
+	// Set default preview mesh
+	if (const UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+	{
+		SetPreviewAsset(MaterialEditorOptions->GetPreviewMesh());
+	}
 
 	OnPropertyChangedHandle = FCoreUObjectDelegates::FOnObjectPropertyChanged::FDelegate::CreateRaw(this, &SMaterialEditor3DPreviewViewport::OnPropertyChanged);
 	OnPropertyChangedHandleDelegateHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.Add(OnPropertyChangedHandle);
@@ -351,7 +356,14 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 		return false;
 	}
 
+	// This should never occur since we are comparing a mesh against a component...
 	if (PreviewMeshComponent == InAsset)
+	{
+		// No change
+		return true;
+	}
+
+	if (PreviewMeshComponent && FComponentAssetBrokerage::GetAssetFromComponent(PreviewMeshComponent) == InAsset)
 	{
 		// No change
 		return true;
@@ -390,17 +402,17 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 		else if (StaticMesh == GUnrealEd->GetThumbnailManager()->EditorPlane)
 		{
 			PreviewPrimType = TPT_Plane;
+			// Update the rotation of the plane mesh so that it is front facing to the viewport camera's default forward view.
+			const FRotator PlaneRotation(0.0f, 180.0f, 0.0f);
+			Transform.SetRotation(FQuat(PlaneRotation));
+		}
+		else if (StaticMesh == GUnrealEd->GetThumbnailManager()->EditorShaderBall)
+		{
+			PreviewPrimType = TPT_ShaderBall;
 		}
 		else
 		{
 			PreviewPrimType = TPT_None;
-		}
-
-		// Update the rotation of the plane mesh so that it is front facing to the viewport camera's default forward view.
-		if (PreviewPrimType == TPT_Plane)
-		{
-			const FRotator PlaneRotation(0.0f, 180.0f, 0.0f);
-			Transform.SetRotation(FQuat(PlaneRotation));
 		}
 	}
 	else if (InAsset != nullptr)
@@ -731,33 +743,40 @@ void SMaterialEditor3DPreviewViewport::BindCommands()
 
 	if(MaterialEditorPtr.IsValid())
 	{
-	CommandList->Append(MaterialEditorPtr.Pin()->GetToolkitCommands());
+		CommandList->Append(MaterialEditorPtr.Pin()->GetToolkitCommands());
 	}
 
 	// Add the commands to the toolkit command list so that the toolbar buttons can find them
+	constexpr bool bInitialLoad = false;
 	CommandList->MapAction(
 		Commands.SetCylinderPreview,
-		FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive, TPT_Cylinder, false ),
+		FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive, TPT_Cylinder, bInitialLoad ),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP( this, &SMaterialEditor3DPreviewViewport::IsPreviewPrimitiveChecked, TPT_Cylinder ) );
 
 	CommandList->MapAction(
 		Commands.SetSpherePreview,
-		FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive, TPT_Sphere, false ),
+		FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive, TPT_Sphere, bInitialLoad ),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP( this, &SMaterialEditor3DPreviewViewport::IsPreviewPrimitiveChecked, TPT_Sphere ) );
 
 	CommandList->MapAction(
 		Commands.SetPlanePreview,
-		FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive, TPT_Plane, false ),
+		FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive, TPT_Plane, bInitialLoad ),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP( this, &SMaterialEditor3DPreviewViewport::IsPreviewPrimitiveChecked, TPT_Plane ) );
 
 	CommandList->MapAction(
 		Commands.SetCubePreview,
-		FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive, TPT_Cube, false ),
+		FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive, TPT_Cube, bInitialLoad ),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP( this, &SMaterialEditor3DPreviewViewport::IsPreviewPrimitiveChecked, TPT_Cube ) );
+
+	CommandList->MapAction(
+    	Commands.SetShaderBallPreview,
+    	FExecuteAction::CreateSP( this, &SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive, TPT_ShaderBall, bInitialLoad ),
+    	FCanExecuteAction(),
+    	FIsActionChecked::CreateSP( this, &SMaterialEditor3DPreviewViewport::IsPreviewPrimitiveChecked, TPT_ShaderBall ) );
 
 	CommandList->MapAction(
 		Commands.SetPreviewMeshFromSelection,
@@ -789,18 +808,38 @@ void SMaterialEditor3DPreviewViewport::OnSetPreviewPrimitive(EThumbnailPrimType 
 {
 	if (SceneViewport.IsValid())
 	{
-		UStaticMesh* Primitive = nullptr;
+		UObject* Primitive = nullptr;
 		switch (PrimType)
 		{
-		case TPT_Cylinder: Primitive = GUnrealEd->GetThumbnailManager()->EditorCylinder; break;
+		case TPT_None:
+			{
+				if (const UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+				{
+					Primitive = MaterialEditorOptions->GetPreviewMesh();
+					
+					// If invalid, take the next preview mesh otherwise break
+					if (!!Primitive)
+					{
+						break;
+					}
+				}
+			}
 		case TPT_Sphere: Primitive = GUnrealEd->GetThumbnailManager()->EditorSphere; break;
-		case TPT_Plane: Primitive = GUnrealEd->GetThumbnailManager()->EditorPlane; break;
 		case TPT_Cube: Primitive = GUnrealEd->GetThumbnailManager()->EditorCube; break;
+		case TPT_Plane: Primitive = GUnrealEd->GetThumbnailManager()->EditorPlane; break;
+		case TPT_Cylinder: Primitive = GUnrealEd->GetThumbnailManager()->EditorCylinder; break;
+		case TPT_ShaderBall: Primitive = GUnrealEd->GetThumbnailManager()->EditorShaderBall; break;
 		}
 
 		if (Primitive != nullptr)
 		{
 			SetPreviewAsset(Primitive);
+			
+			// Save the preview mesh as default
+			if (UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+			{
+				MaterialEditorOptions->SetPreviewMesh(Primitive);
+			}
 			
 			// Clear the thumbnail preview mesh
 			if (UMaterialInterface* MaterialInterface = GetPreviewingMaterialInterface())
@@ -842,6 +881,13 @@ void SMaterialEditor3DPreviewViewport::OnSetPreviewMeshFromSelection()
 				{
 					SetPreviewAsset(TestAsset);
 					MaterialInterface->PreviewMesh = TestAsset->GetPathName();
+
+					// Save the preview mesh as default
+					if (UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+					{
+						MaterialEditorOptions->SetPreviewMesh(TestAsset);
+					}
+
 					bFoundPreviewMesh = true;
 				}
 			}
