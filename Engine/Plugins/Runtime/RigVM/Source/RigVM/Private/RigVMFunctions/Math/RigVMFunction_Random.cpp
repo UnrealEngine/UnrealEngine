@@ -16,6 +16,28 @@ float FRigVMFunction_Random_Helper(int32& Seed)
 	return FPlatformMath::Fractional(Result.f);
 }
 
+FRigVMFunction_RandomInt_Execute()
+{
+
+	if (Seed != BaseSeed)
+	{
+		LastSeed = BaseSeed = Seed;
+	}
+
+	TimeLeft = TimeLeft - ExecuteContext.GetDeltaTime<float>();
+	if (TimeLeft > 0.f)
+	{
+		Result = LastResult;
+		return;
+	}
+
+	LastSeed = (LastSeed * 196314165) + 907633515;
+
+	Result = Minimum + ((uint32)LastSeed) % (FMath::Max(Maximum - Minimum, 0) + 1);
+	TimeLeft = Duration < -SMALL_NUMBER ? FLT_MAX : Duration;
+	LastResult = Result;
+}
+
 FRigVMFunction_RandomFloat_Execute()
 {
 
