@@ -1359,6 +1359,11 @@ const FNiagaraDataSet* FNiagaraDebugHud::GetParticleDataSet(FNiagaraSystemInstan
 {
 	using namespace NiagaraDebugLocal;
 
+	if (EmitterInstance == nullptr || SystemInstance == nullptr)
+	{
+		return nullptr;
+	}
+
 	// For GPU context we need to readback and cache the data
 	if (EmitterInstance->GetSimTarget() == ENiagaraSimTarget::GPUComputeSim)
 	{
@@ -1374,6 +1379,12 @@ const FNiagaraDataSet* FNiagaraDebugHud::GetParticleDataSet(FNiagaraSystemInstan
 			GpuCachedData = &GpuEmitterData.Emplace(SystemInstance->GetId());
 			GpuCachedData->CurrentEmitterData.AddDefaulted(NumEmitters);
 			GpuCachedData->PendingEmitterData.AddDefaulted(NumEmitters);
+		}
+		else if (!GpuCachedData->PendingEmitterData.IsValidIndex(iEmitter))
+		{
+			// In case we didn't get the change notification make sure we update the arrays
+			GpuCachedData->CurrentEmitterData.SetNum(iEmitter + 1);
+			GpuCachedData->PendingEmitterData.SetNum(iEmitter + 1);
 		}
 		GpuCachedData->LastAccessedCycles = FPlatformTime::Cycles64();
 
