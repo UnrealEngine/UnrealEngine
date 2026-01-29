@@ -14,8 +14,10 @@
 #  include "include/cef_version.h"
 #  if CEF3_USE_EXPERIMENTAL_VERSION
 #    define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
+#    define CEF_VERSION_SUFFIX TEXT("+v2")
 #  else
 #    define CEF_VERSION_DIR TEXT("")
+#    define CEF_VERSION_SUFFIX TEXT("")
 #  endif
 
 #  if PLATFORM_MAC
@@ -72,7 +74,7 @@ namespace CEF3Utils
 	#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/WinArm64"), CEF_VERSION_DIR);
 	#else
-		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/Win64"), CEF_VERSION_DIR);
+		DllPath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/CEF3/Win64"), CEF_VERSION_DIR CEF_VERSION_SUFFIX);
 	#endif
 
 		FPlatformProcess::PushDllDirectory(*DllPath);

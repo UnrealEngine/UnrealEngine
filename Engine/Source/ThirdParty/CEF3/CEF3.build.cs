@@ -24,11 +24,15 @@ public class CEF3 : ModuleRules
 		{
 			if (Target.Architecture == UnrealArch.Arm64)
 			{
+				CEFVersion = "128.4.13+ge76af7e+chromium-128.0.6613.138";
 				RuntimePlatform = "WinArm64";
 				// WinArm64 is only available with the experimental version
 				bUseExperimentalVersion = true;
 			}
-			CEFVersion = bUseExperimentalVersion ? "128.4.13+ge76af7e+chromium-128.0.6613.138" : "90.6.7+g19ba721+chromium-90.0.4430.212";
+			else
+			{
+				CEFVersion = bUseExperimentalVersion ? "128.4.13+ge76af7e+chromium-128.0.6613.138+v2" : "90.6.7+g19ba721+chromium-90.0.4430.212";
+			}
 			CEFPlatform = Target.Architecture == UnrealArch.Arm64 ? "windowsarm64" : "windows64";
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
