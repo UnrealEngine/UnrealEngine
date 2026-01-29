@@ -421,14 +421,15 @@ void URigVMPin::GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins,
 		// Add target pins connected to the current pin
 		for (URigVMLink* Link : Current->GetTargetLinks())
 		{
-			URigVMPin* TargetPin = Link->GetTargetPin();
-
-			// Variable nodes do not share the operand with their source link
-			if (TargetPin->GetNode()->IsA<URigVMVariableNode>())
+			if (URigVMPin* TargetPin = Link->GetTargetPin())
 			{
-				continue;
+				// Variable nodes do not share the operand with their source link
+				if (TargetPin->GetNode()->IsA<URigVMVariableNode>())
+				{
+					continue;
+				}
+				ToProcess.Push(TargetPin);
 			}
-			ToProcess.Push(TargetPin);
 		}
 
 		// If pin is on a collapse node, add entry pin
@@ -1112,13 +1113,7 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 		
 		return DefaultValue.IsEmpty() ? EmptyStructDefaultValue : DefaultValue;
 	}
-	else if (IsUObject())
-	{
-		FSoftObjectPath Object(DefaultValueObject);
-		Cache = Object.ToString();
-		return Cache.GetValue();
-	}
-	else if (IsArrayElement() && DefaultValue.IsEmpty())
+	else if (IsArrayElement() && ((!IsUObject() && DefaultValue.IsEmpty()) || (IsUObject() && DefaultValueObject == nullptr)))
 	{
 		// array element cannot have an empty default value because when an array pin is
 		// added as a property to a memory storage class, its default value needs to reflect 
@@ -1129,6 +1124,12 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 		// Thus in this block, we have to return something like 0.0 instead of empty string
 
 		Cache = URigVMController::GetPinInitialDefaultValue(this);
+		return Cache.GetValue();
+	}
+	else if (IsUObject())
+	{
+		FSoftObjectPath Object(DefaultValueObject);
+		Cache = Object.ToString();
 		return Cache.GetValue();
 	}
 
