@@ -12,6 +12,7 @@ IMPLEMENT_APPLICATION(UnrealMultiUserServer, "UnrealMultiUserServer");
 
 #if PLATFORM_MAC // On Mac, to get a properly logging console that play nice, we need to build a mac application (.app) rather than a console application.
 
+#include "Mac/MacSystemIncludes.h"
 #include "Apple/ScopeAutoreleasePool.h"
 
 class CommandLineArguments
