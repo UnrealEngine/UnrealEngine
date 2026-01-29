@@ -290,7 +290,13 @@ void VTask::TerminateRecursively(FAllocationContext Context)
 	Phase = EPhase::Canceled;
 
 	// If anything was awaiting this task's completion, now is the time!
-	// This loop is structured similarly to ExecNativeAwaits, but the hooks are invoked non-transactionally.
+	// These loops are structured similarly to ExecNativeDefer and ExecNativeAwaits, but the hooks are invoked non-transactionally.
+	if (NativeDefer)
+	{
+		VTaskNativeHook& Hook = *NativeDefer;
+		NativeDefer.Reset();
+		Hook.Invoke(Context, this);
+	}
 	while (NativeAwaitsHead)
 	{
 		VTaskNativeHook& Hook = *NativeAwaitsHead;
@@ -304,7 +310,6 @@ void VTask::TerminateRecursively(FAllocationContext Context)
 	ResumePC = nullptr;
 	YieldFrame.Reset();
 	YieldPC = nullptr;
-	NativeDefer.Reset();
 	ResumeSlot.Reset();
 	YieldTask.Reset();
 

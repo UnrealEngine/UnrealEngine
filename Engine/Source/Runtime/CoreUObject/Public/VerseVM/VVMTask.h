@@ -186,26 +186,22 @@ struct VTask : VValueObject
 		NextTask.ResetTransactionally();
 	}
 
-	template <
-		typename FunctorType
-			UE_REQUIRES(
-				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)>
+	template <typename FunctorType>
+		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
 	AUTORTFM_DISABLE void Defer(FAllocationContext Context, FunctorType&& Func)
 	{
 		V_DIE_IF(NativeDefer);
 
-		NativeDefer.SetTransactionally(Context, VTaskNativeHook::New(Context, Func));
+		NativeDefer.SetTransactionally(Context, VTaskNativeHook::New(Context, Forward<FunctorType>(Func)));
 	}
 
-	template <
-		typename FunctorType
-			UE_REQUIRES(
-				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)>
+	template <typename FunctorType>
+		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
 	AUTORTFM_DISABLE void DeferOpen(FAllocationContext Context, FunctorType&& Func)
 	{
 		V_DIE_IF(NativeDefer);
 
-		NativeDefer.SetTransactionally(Context, VTaskNativeHook::NewOpen(Context, Func));
+		NativeDefer.SetTransactionally(Context, VTaskNativeHook::NewOpen(Context, Forward<FunctorType>(Func)));
 	}
 
 	void ClearDefer()
