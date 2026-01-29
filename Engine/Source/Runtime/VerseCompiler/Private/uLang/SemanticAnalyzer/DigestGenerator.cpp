@@ -2479,13 +2479,16 @@ private:
                 }
             }
 
-            const CModule* EnclosingModule = UnambiguousResolution->_EnclosingScope.GetModule();
-            const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(EnclosingModule);
-            if (!ModuleHierarchyLimitedByAvailable.IsEmpty()
-                && UnambiguousResolution->DefinitionAsLogicalScopeNullable()
-                && EnclosingModule && !Scope->IsSameOrChildOf(EnclosingModule))
+            if (UnambiguousResolution)
             {
-                return true;
+                const CModule* EnclosingModule = UnambiguousResolution->_EnclosingScope.GetModule();
+                const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(EnclosingModule);
+                if (!ModuleHierarchyLimitedByAvailable.IsEmpty()
+                    && UnambiguousResolution->DefinitionAsLogicalScopeNullable()
+                    && EnclosingModule && !Scope->IsSameOrChildOf(EnclosingModule))
+                {
+                    return true;
+                }
             }
         }
         return false;
