@@ -575,9 +575,9 @@ void UChaosClothComponent::GetAdditionalRequiredBonesForLeader(int32 LeaderLODIn
 
 			for (const FBoneIndexType RequiredBone : SkeletalMeshRenderData->LODRenderData[LODIndex].RequiredBones)
 			{
-				if (LeaderBoneMap.IsValidIndex(RequiredBone))
+				if (GetLeaderBoneMap().IsValidIndex(RequiredBone))
 				{
-					const int32 FollowerRequiredLeaderBone = LeaderBoneMap[RequiredBone];
+					const int32 FollowerRequiredLeaderBone = GetLeaderBoneMap()[RequiredBone];
 					if (FollowerRequiredLeaderBone != INDEX_NONE)
 					{
 						RequiredBones.Add((FBoneIndexType)FollowerRequiredLeaderBone);

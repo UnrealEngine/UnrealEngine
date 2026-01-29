@@ -21,7 +21,8 @@ namespace UE::Anim
 void ConvertLocalSpaceToComponentSpace(
 	const USkinnedMeshComponent* InComponent,
 	const UE::UAF::FLODPoseHeap& InLODPose,
-	TArrayView<FTransform> OutComponentSpaceTransforms)
+	TArrayView<FTransform> OutComponentSpaceTransforms,
+	TBitArray<>& OutValidMeshPoseTransforms)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_ConvertLocalSpaceToComponentSpace);
 
@@ -33,6 +34,8 @@ void ConvertLocalSpaceToComponentSpace(
 	checkf(LODBoneIndexToMeshBoneIndexMap.Num() == InLODPose.GetNumBones(), TEXT("Buffer mismatch: %d:%d"), LODBoneIndexToMeshBoneIndexMap.Num(), InLODPose.GetNumBones());
 	checkf(MeshBoneIndexToParentMeshBoneIndexMap.Num() == OutComponentSpaceTransforms.Num(), TEXT("Buffer mismatch: %d:%d"), MeshBoneIndexToParentMeshBoneIndexMap.Num(), OutComponentSpaceTransforms.Num());
 
+	OutValidMeshPoseTransforms.Init(false, OutComponentSpaceTransforms.Num());
+
 	const int32 NumPoseLODBones = InLODPose.GetNumBones();
 	const FBoneIndexType* RESTRICT MeshBoneIndexToParentMeshBoneIndexMapPtr = MeshBoneIndexToParentMeshBoneIndexMap.GetData();
 	const FBoneIndexType* RESTRICT LODBoneIndexToMeshBoneIndexMapPtr = LODBoneIndexToMeshBoneIndexMap.GetData();
@@ -42,6 +45,7 @@ void ConvertLocalSpaceToComponentSpace(
 	{
 		check(LODBoneIndexToMeshBoneIndexMap[0] == 0);
 		OutComponentSpaceTransforms[0] = InLODPose.LocalTransformsView[0];
+		OutValidMeshPoseTransforms[0] = true;
 	}
 
 	for (int32 LODBoneIndex = 1; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
@@ -56,6 +60,8 @@ void ConvertLocalSpaceToComponentSpace(
 		FTransform* RESTRICT ComponentSpaceTransform = ComponentSpaceData + MeshBoneIndex;
 
 		FTransform::Multiply(ComponentSpaceTransform, &LocalSpaceTransform, ParentComponentSpaceTransform);
+
+		OutValidMeshPoseTransforms[MeshBoneIndex] = true;
 
 		ComponentSpaceTransform->NormalizeRotation();
 
@@ -90,6 +96,8 @@ void ConvertLocalSpaceToComponentSpace(
 
 			ComponentSpaceTransform->NormalizeRotation();
 
+			OutValidMeshPoseTransforms[MeshBoneIndex] = true;
+
 			checkSlow(ComponentSpaceTransform->IsRotationNormalized());
 			checkSlow(!ComponentSpaceTransform->ContainsNaN());
 		}
@@ -107,7 +115,8 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 	TArrayView<FTransform> ComponentSpaceTransforms = InComponent->GetEditableComponentSpaceTransforms();
 	if (ComponentSpaceTransforms.Num() > 0)
 	{
-		ConvertLocalSpaceToComponentSpace(InComponent, InLODPose, ComponentSpaceTransforms);
+		ConvertLocalSpaceToComponentSpace(InComponent, InLODPose, ComponentSpaceTransforms, InComponent->GetMutableValidMeshPoseTransforms());
+		InComponent->bValidMeshPoseTransformsUpToDate = true;
 
 		// Flag buffer for flip
 		InComponent->bNeedToFlipSpaceBaseBuffers = true;

@@ -62,6 +62,14 @@
 DEFINE_LOG_CATEGORY_STATIC(LogSkinnedMeshComp, Log, All);
 #define LOCTEXT_NAMESPACE "SkinnedMeshComponent"
 
+namespace UE::Anim
+{
+	bool bUseSafeMeshPoseIndices = false;
+	FAutoConsoleVariableRef CVarUseSafeMeshPoseIndices(TEXT("a.UseSafeMeshPoseIndices"), bUseSafeMeshPoseIndices
+		, TEXT("Whether to compute and use valid mesh pose indices on skeletal mesh components. This allows us to safely reset missing bones in leader/follower setups. This has a small additional cost.")
+		, ECVF_Default);
+}
+
 #if !UE_BUILD_SHIPPING
 int32 GSkeletalMeshForceLOD = -1;
 FAutoConsoleVariableRef CVarSkeletalMeshForceLOD(
@@ -482,6 +490,7 @@ USkinnedMeshComponent::USkinnedMeshComponent(const FObjectInitializer& ObjectIni
 	CurrentEditableComponentTransforms = 0;
 	CurrentReadComponentTransforms = 1;
 	bNeedToFlipSpaceBaseBuffers = false;
+	bValidMeshPoseTransformsUpToDate = false;
 	bBoneVisibilityDirty = false;
 
 	bCanEverAffectNavigation = false;
@@ -2229,9 +2238,9 @@ FMatrix USkinnedMeshComponent::GetBoneMatrix(int32 BoneIdx) const
 	const USkinnedMeshComponent* const LeaderPoseComponentInst = LeaderPoseComponent.Get();
 	if(LeaderPoseComponentInst)
 	{
-		if(BoneIdx < LeaderBoneMap.Num())
+		if(BoneIdx < GetLeaderBoneMap().Num())
 		{
-			int32 ParentBoneIndex = LeaderBoneMap[BoneIdx];
+			int32 ParentBoneIndex = GetLeaderBoneMap()[BoneIdx];
 
 			// If ParentBoneIndex is valid, grab matrix from LeaderPoseComponent.
 			if(	ParentBoneIndex != INDEX_NONE && 
@@ -2290,9 +2299,9 @@ FTransform USkinnedMeshComponent::GetBoneTransform(int32 BoneIdx, const FTransfo
 			// isn't valid so for now return identity
 			return FTransform::Identity;
 		}
-		if(BoneIdx >= 0 && BoneIdx < LeaderBoneMap.Num())
+		if(BoneIdx >= 0 && BoneIdx < GetLeaderBoneMap().Num())
 		{
-			const int32 LeaderBoneIndex = LeaderBoneMap[BoneIdx];
+			const int32 LeaderBoneIndex = GetLeaderBoneMap()[BoneIdx];
 			const int32 NumLeaderTransforms = LeaderPoseComponentInst->GetNumComponentSpaceTransforms();
 
 			// If LeaderBoneIndex is valid, grab matrix from LeaderPoseComponent.
@@ -3314,7 +3323,7 @@ bool USkinnedMeshComponent::GetMissingLeaderBoneRelativeTransform(int32 InBoneIn
 		CommonAncestorBoneIndex = FollowerRefSkeleton.GetParentIndex(CommonAncestorBoneIndex);
 		if(CommonAncestorBoneIndex != INDEX_NONE)
 		{
-			OutInfo.CommonAncestorBoneIndex = LeaderBoneMap[CommonAncestorBoneIndex];
+			OutInfo.CommonAncestorBoneIndex = GetLeaderBoneMap()[CommonAncestorBoneIndex];
 			if(OutInfo.CommonAncestorBoneIndex != INDEX_NONE)
 			{
 				OutInfo.RelativeTransform = RelativeTransform;
@@ -3330,7 +3339,7 @@ bool USkinnedMeshComponent::GetMissingLeaderBoneRelativeTransform(int32 InBoneIn
 
 void USkinnedMeshComponent::UpdateLeaderBoneMap()
 {
-	LeaderBoneMap.Reset();
+	GetMutableLeaderBoneMap().Reset();
 	MissingLeaderBoneMap.Reset();
 
 	if (GetSkinnedAsset())
@@ -3616,9 +3625,9 @@ FQuat USkinnedMeshComponent::GetBoneQuaternion(FName BoneName, EBoneSpaces::Type
 		const USkinnedMeshComponent* const LeaderPoseComponentInst = LeaderPoseComponent.Get();
 		if(LeaderPoseComponentInst)
 		{
-			if(BoneIndex < LeaderBoneMap.Num())
+			if(BoneIndex < GetLeaderBoneMap().Num())
 			{
-				int32 ParentBoneIndex = LeaderBoneMap[BoneIndex];
+				int32 ParentBoneIndex = GetLeaderBoneMap()[BoneIndex];
 				// If ParentBoneIndex is valid, grab matrix from LeaderPoseComponent.
 				if(	ParentBoneIndex != INDEX_NONE && 
 					ParentBoneIndex < LeaderPoseComponentInst->GetNumComponentSpaceTransforms())
@@ -3666,9 +3675,9 @@ FVector USkinnedMeshComponent::GetBoneLocation(FName BoneName, EBoneSpaces::Type
 		const USkinnedMeshComponent* const LeaderPoseComponentInst = LeaderPoseComponent.Get();
 		if(LeaderPoseComponentInst)
 		{
-			if(BoneIndex < LeaderBoneMap.Num())
+			if(BoneIndex < GetLeaderBoneMap().Num())
 			{
-				int32 ParentBoneIndex = LeaderBoneMap[BoneIndex];
+				int32 ParentBoneIndex = GetLeaderBoneMap()[BoneIndex];
 				// If ParentBoneIndex is valid, grab transform from LeaderPoseComponent.
 				if(	ParentBoneIndex != INDEX_NONE && 
 					ParentBoneIndex < LeaderPoseComponentInst->GetNumComponentSpaceTransforms())

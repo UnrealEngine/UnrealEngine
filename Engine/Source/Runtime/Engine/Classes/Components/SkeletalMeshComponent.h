@@ -1783,6 +1783,12 @@ public:
 	  * @param	LODIndex	Index of LOD [0-(MaxLOD-1)]
 	*/
 	ENGINE_API void ComputeRequiredBones(TArray<FBoneIndexType>& OutRequiredBones, TArray<FBoneIndexType>& OutFillComponentSpaceTransformsRequiredBones, int32 LODIndex, bool bIgnorePhysicsAsset) const;
+	
+	/** Computes a dense bit array of valid bone transforms, based on a list of required bones.
+	 * The bit array is sized to the full number of bones of our RefSkeleton.
+	 * This can be used to check our component space bone transforms for validity, without iterating over the full required bones list.
+	 */
+	ENGINE_API void ComputeValidMeshPoseTransforms(TArray<FBoneIndexType>& InRequiredBones, TBitArray<>& OutValidTransforms) const;
 
 	// Get the required virtual bones from the SkeletalMesh Reference Skeleton
 	static ENGINE_API void GetRequiredVirtualBones(const USkeletalMesh* SkeletalMesh, TArray<FBoneIndexType>& OutRequiredBones);

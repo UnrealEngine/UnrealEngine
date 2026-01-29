@@ -55,6 +55,7 @@ namespace Nanite
 namespace UE::Anim
 {
 	struct FSkinnedMeshComponentExtensions;
+	ENGINE_API extern bool bUseSafeMeshPoseIndices;
 }
 
 DECLARE_DELEGATE_OneParam(FOnAnimUpdateRateParamsCreated, FAnimUpdateRateParameters*)
@@ -436,6 +437,12 @@ private:
 	/** Temporary array of of component-space bone matrices, update each frame and used for rendering the mesh. */
 	TArray<FTransform> ComponentSpaceTransformsArray[2];
 
+	/**
+	 * Mesh Pose (sized to our skinned asset's ref skeleton) bit array of valid bone indices. 
+	 * This should be populated by derived classes to avoid children copying invalid transforms through i.e. leader pose/copy pose.
+	 */
+	TBitArray<> ValidMeshPoseTransforms;
+
 #if WITH_STATE_STREAM_ACTOR
 	FSkinnedMeshHandle MeshHandle;
 #endif
@@ -537,6 +544,7 @@ protected:
 
 public:
 	const TArray<int32>& GetLeaderBoneMap() const { return LeaderBoneMap; }
+	TArray<int32>& GetMutableLeaderBoneMap() { return LeaderBoneMap; }
 
 	UE_DEPRECATED(5.1, "This method has been deprecated. Please use the GetLeaderBoneMap.")
 	const TArray<int32>& GetMasterBoneMap() const { return GetLeaderBoneMap(); }
@@ -767,6 +775,9 @@ protected:
 protected:
 	/** used to cache previous bone transform or not */
 	uint8 bHasValidBoneTransform:1;
+
+	/** used to cache our valid mesh pose transform list for the current animation update. */
+	uint8 bValidMeshPoseTransformsUpToDate : 1;
 
 	/** Whether or not a Skin Weight profile is currently set for this component */
 	uint8 bSkinWeightProfileSet:1;
@@ -1633,6 +1644,8 @@ protected:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	inline TBitArray<>& GetMutableValidMeshPoseTransforms() { return ValidMeshPoseTransforms; }
+
 public:
 	virtual void UpdateVisualizeLODString(FString& DebugString) {}
 
@@ -1682,6 +1695,8 @@ public:
 	{ 
 		return GetComponentSpaceTransforms().Num(); 
 	}
+
+	inline const TBitArray<>& GetValidMeshPoseTransforms() const { return ValidMeshPoseTransforms; }
 
 	/** Access BoneVisibilityStates for reading */
 	const TArray<uint8>& GetBoneVisibilityStates() const 

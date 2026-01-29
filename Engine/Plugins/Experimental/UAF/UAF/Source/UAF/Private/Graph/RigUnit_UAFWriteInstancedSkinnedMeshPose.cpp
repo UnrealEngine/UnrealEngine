@@ -21,7 +21,8 @@ namespace UE::Anim
 extern void ConvertLocalSpaceToComponentSpace(
 	const USkinnedMeshComponent* InComponent,
 	const UE::UAF::FLODPoseHeap& InLODPose,
-	TArrayView<FTransform> OutComponentSpaceTransforms);
+	TArrayView<FTransform> OutComponentSpaceTransforms,
+	TBitArray<>& OutValidMeshPoseTransforms);
 
 }
 
@@ -58,7 +59,9 @@ FRigUnit_UAFWriteInstancedSkinnedMeshPose_Execute()
 	TArray<FCompressedBoneTransform> ReferenceToLocalTransforms;
 	ComponentSpaceTransforms.SetNumUninitialized(RefBasesInvMatrix.Num());
 	ReferenceToLocalTransforms.SetNumUninitialized(RefBasesInvMatrix.Num());
-	UE::Anim::ConvertLocalSpaceToComponentSpace(SkinnedMeshComponent, Pose.LODPose, ComponentSpaceTransforms);
+
+	TBitArray<> DummyValidMeshPoseTransforms;
+	UE::Anim::ConvertLocalSpaceToComponentSpace(SkinnedMeshComponent, Pose.LODPose, ComponentSpaceTransforms, DummyValidMeshPoseTransforms);
 
 	for (int32 Index = 0; Index < ComponentSpaceTransforms.Num(); ++Index)
 	{

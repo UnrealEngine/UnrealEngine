@@ -144,6 +144,7 @@ struct FSkinnedMeshSceneProxyDynamicData
 	FTransform GetComponentTransform() const { return ComponentWorldTransform; }
 	const TSharedPtr<FSkelMeshRefPoseOverride>& GetRefPoseOverride() const { return RefPoseOverride; }
 	const TArrayView<const int32>& GetLeaderBoneMap() const { return LeaderBoneMap; }
+	const TBitArray<>* GetLeaderValidMeshPoseTransforms() const { return LeaderValidMeshPoseTransforms; }
 
 	uint32 GetBoneTransformRevisionNumber() const { return CurrentBoneTransformRevisionNumber; }
 	uint32 GetPreviousBoneTransformRevisionNumber() const { return PreviousBoneTransformRevisionNumber; }
@@ -164,6 +165,7 @@ struct FSkinnedMeshSceneProxyDynamicData
 	TArrayView<const uint8> PreviousBoneVisibilityStates{};
 
 	TArrayView<const int32> LeaderBoneMap{};
+	const TBitArray<>* LeaderValidMeshPoseTransforms = nullptr;
 	TArrayView<const ESkinCacheUsage> SkinCacheUsage{};
 
 	TArrayView<const FMatrix44f> ReferenceToLocalMatrices;

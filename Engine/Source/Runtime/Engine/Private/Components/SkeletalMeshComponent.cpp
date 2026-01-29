@@ -499,6 +499,7 @@ USkeletalMeshComponent::USkeletalMeshComponent(const FObjectInitializer& ObjectI
 
 	bAllowClothActors = true;
 	bPostEvaluatingAnimation = false;
+	bValidMeshPoseTransformsUpToDate = false;
 	bDisableAnimDynamicsAnimNode = false;
 	bAllowAnimCurveEvaluation = true;
 	bDisablePostProcessBlueprint = false;
@@ -1769,6 +1770,7 @@ bool USkeletalMeshComponent::UpdateLODStatus()
 	if (Super::UpdateLODStatus())
 	{
 		bRequiredBonesUpToDate = false;
+		bValidMeshPoseTransformsUpToDate = false;
 		return true;
 	}
 
@@ -2225,6 +2227,15 @@ void USkeletalMeshComponent::ComputeRequiredBones(TArray<FBoneIndexType>& OutReq
 	NeededBonesForFillComponentSpaceTransforms.Sort();
 	MergeInBoneIndexArrays(OutFillComponentSpaceTransformsRequiredBones, NeededBonesForFillComponentSpaceTransforms);
 	FAnimationRuntime::EnsureParentsPresent(OutFillComponentSpaceTransformsRequiredBones, SkelMesh->GetRefSkeleton());
+}
+
+void USkeletalMeshComponent::ComputeValidMeshPoseTransforms(TArray<FBoneIndexType>& InRequiredBones, TBitArray<>& OutValidTransforms) const
+{
+	OutValidTransforms.Init(false, GetNumComponentSpaceTransforms());
+	for (int32 i = 0; i < InRequiredBones.Num(); ++i)
+	{
+		OutValidTransforms[InRequiredBones[i]] = true; 
+	}
 }
 
 /*static*/ void USkeletalMeshComponent::GetRequiredVirtualBones(const USkeletalMesh* SkeletalMesh, TArray<FBoneIndexType>& OutRequiredBones)
@@ -2705,7 +2716,7 @@ void USkeletalMeshComponent::WritebackClothingSimulationData()
 			OverrideComponent = LeaderPoseComponent.Get();
 
 			// Check if our bone map is actually valid, if not there is no clothing data to build
-			if (LeaderBoneMap.Num() == 0)
+			if (GetLeaderBoneMap().Num() == 0)
 			{
 				CurrentSimulationData.Reset();
 				return;
@@ -3522,12 +3533,16 @@ bool USkeletalMeshComponent::AllocateTransformData()
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+		GetMutableValidMeshPoseTransforms().Init(false, GetNumComponentSpaceTransforms());
+		bValidMeshPoseTransformsUpToDate = false;
+
 		return true;
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	BoneSpaceTransforms.Empty();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	GetMutableValidMeshPoseTransforms().Empty();
 	return false;
 }
 
@@ -5054,6 +5069,12 @@ bool USkeletalMeshComponent::DoCustomNavigableGeometryExport(FNavigableGeometryE
 void USkeletalMeshComponent::FinalizeBoneTransform() 
 {
 	Super::FinalizeBoneTransform();
+
+	if (UE::Anim::bUseSafeMeshPoseIndices && bValidMeshPoseTransformsUpToDate == false)
+	{
+		ComputeValidMeshPoseTransforms(FillComponentSpaceTransformsRequiredBones, GetMutableValidMeshPoseTransforms());
+		bValidMeshPoseTransformsUpToDate = true;
+	}
 
 	// After pose has been finalized, dispatch AnimNotifyEvents in case they want to use up to date pose.
 	// (For example attaching particle systems to up to date sockets).

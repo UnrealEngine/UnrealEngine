@@ -162,6 +162,11 @@ void FAnimNode_CopyPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstance)
 			SourceMeshTransformArray.Reset();
 			SourceMeshTransformArray.Append((bUROInSync || bUsingExternalInterpolation) && bArraySizesMatch ? CachedComponentSpaceTransforms : CurrentMeshComponent->GetComponentSpaceTransforms());
 
+			if (UE::Anim::bUseSafeMeshPoseIndices)
+			{
+				SourceMeshValidMeshPoseTransforms = CurrentMeshComponent->GetValidMeshPoseTransforms();
+			}
+
 			// Ref skeleton is need for parent index lookups later, so store it now
 			CurrentlyUsedMesh = CurrentMeshComponent->GetSkeletalMeshAsset();
 
@@ -232,8 +237,11 @@ void FAnimNode_CopyPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 				const int32* Value = BoneMapToSource.Find(MeshBoneIndex.GetInt());
  				if (Value && SourceMeshTransformArray.IsValidIndex(*Value))
 				{
-					const int32 SourceBoneIndex = *Value;
-					MeshPoses.SetComponentSpaceTransform(PoseBoneIndex, SourceMeshTransformArray[SourceBoneIndex]);
+					if ((!UE::Anim::bUseSafeMeshPoseIndices || (SourceMeshValidMeshPoseTransforms.IsValidIndex(*Value) && SourceMeshValidMeshPoseTransforms[*Value])))
+					{
+						const int32 SourceBoneIndex = *Value;
+						MeshPoses.SetComponentSpaceTransform(PoseBoneIndex, SourceMeshTransformArray[SourceBoneIndex]);
+					}
 				}
 			}
 
@@ -247,19 +255,22 @@ void FAnimNode_CopyPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 				const int32* Value = BoneMapToSource.Find(MeshBoneIndex.GetInt());
 				if (Value && SourceMeshTransformArray.IsValidIndex(*Value))
 				{
-					const int32 SourceBoneIndex = *Value;
-					const int32 ParentIndex = CurrentMesh->GetRefSkeleton().GetParentIndex(SourceBoneIndex);
-					const FCompactPoseBoneIndex MyParentIndex = RequiredBones.GetParentBoneIndex(PoseBoneIndex);
-					// only apply if I also have parent, otherwise, it should apply the space bases
-					if (SourceMeshTransformArray.IsValidIndex(ParentIndex) && MyParentIndex != INDEX_NONE)
+					if ((!UE::Anim::bUseSafeMeshPoseIndices || (SourceMeshValidMeshPoseTransforms.IsValidIndex(*Value) && SourceMeshValidMeshPoseTransforms[*Value])))
 					{
-						const FTransform& ParentTransform = SourceMeshTransformArray[ParentIndex];
-						const FTransform& ChildTransform = SourceMeshTransformArray[SourceBoneIndex];
-						OutPose[PoseBoneIndex] = ChildTransform.GetRelativeTransform(ParentTransform);
-					}
-					else
-					{
-						OutPose[PoseBoneIndex] = SourceMeshTransformArray[SourceBoneIndex];
+						const int32 SourceBoneIndex = *Value;
+						const int32 ParentIndex = CurrentMesh->GetRefSkeleton().GetParentIndex(SourceBoneIndex);
+						const FCompactPoseBoneIndex MyParentIndex = RequiredBones.GetParentBoneIndex(PoseBoneIndex);
+						// only apply if I also have parent, otherwise, it should apply the space bases
+						if (SourceMeshTransformArray.IsValidIndex(ParentIndex) && MyParentIndex != INDEX_NONE)
+						{
+							const FTransform& ParentTransform = SourceMeshTransformArray[ParentIndex];
+							const FTransform& ChildTransform = SourceMeshTransformArray[SourceBoneIndex];
+							OutPose[PoseBoneIndex] = ChildTransform.GetRelativeTransform(ParentTransform);
+						}
+						else
+						{
+							OutPose[PoseBoneIndex] = SourceMeshTransformArray[SourceBoneIndex];
+						}
 					}
 				}
 			}

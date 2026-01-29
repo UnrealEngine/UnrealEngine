@@ -454,6 +454,7 @@ FSkinnedMeshSceneProxyDynamicData::FSkinnedMeshSceneProxyDynamicData(const USkin
 	, BoneVisibilityStates(InLeaderPoseComponent != nullptr ? InLeaderPoseComponent->GetBoneVisibilityStates() : InSkinnedMeshComponent->GetBoneVisibilityStates())
 	, PreviousBoneVisibilityStates(InLeaderPoseComponent != nullptr ? InLeaderPoseComponent->GetPreviousBoneVisibilityStates() : InSkinnedMeshComponent->GetPreviousBoneVisibilityStates()) 
 	, LeaderBoneMap(InSkinnedMeshComponent->GetLeaderBoneMap())
+	, LeaderValidMeshPoseTransforms(InLeaderPoseComponent != nullptr ? &InLeaderPoseComponent->GetValidMeshPoseTransforms() : nullptr)
 	, SkinCacheUsage(InSkinnedMeshComponent->SkinCacheUsage)
 	, ComponentWorldTransform(InSkinnedMeshComponent->GetComponentTransform())
 	, CurrentBoneTransformRevisionNumber(InSkinnedMeshComponent->GetBoneTransformRevisionNumber())
