@@ -1861,7 +1861,14 @@ void FZenStoreWriter::WriteManifestEntryToPackageWriter(FCbPackage& Pkg, FCbWrit
 	}
 	else
 	{
-		const FString AbsPath = ZenFileSystemManifest->ServerRootPath() / Entry.ServerPath;
+		FString AbsPath = Entry.ServerPath;
+		// The path can be a full path if the file was on another drive than engine's working directory,
+		// if that's the  case ServerPath will be a fullpath, hence we don't prepend server root. 
+		if (FPaths::IsRelative(Entry.ServerPath))
+		{
+			AbsPath = ZenFileSystemManifest->ServerRootPath() / AbsPath;
+		}
+
 		TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*AbsPath, 0));
 		if (Reader)
 		{

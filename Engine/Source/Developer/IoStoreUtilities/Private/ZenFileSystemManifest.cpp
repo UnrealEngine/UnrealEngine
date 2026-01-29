@@ -585,8 +585,13 @@ void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString&
 	ClientPath = FPaths::Combine(ClientRoot, ClientPath);
 
 	FString ServerRelativePath(LocalFilePath);
-	FPaths::MakePathRelativeTo(ServerRelativePath, *(UnrealEngineRootDir / TEXT("")));
-	ServerRelativePath = FString(TEXT("/")) + ServerRelativePath;
+
+	// MakePathRelative returns false if Target and Source are on different drives. If that's the case 
+	// we use the full path. Otherwise, we make the path relative to the root dir. 
+	if (FPaths::MakePathRelativeTo(ServerRelativePath, *(UnrealEngineRootDir / TEXT(""))))
+	{
+		ServerRelativePath = FString(TEXT("/")) + ServerRelativePath;
+	}
 
 	const FIoChunkId FileChunkId = CreateExternalFileChunkId(ClientPath);
 	Manifest.AddManifestEntry(
