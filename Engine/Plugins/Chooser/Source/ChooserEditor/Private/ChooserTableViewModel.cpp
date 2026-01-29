@@ -52,6 +52,9 @@
 #include "SPositiveActionButton.h"
 #include "ChooserTableEditor.h"
 #include "SChooserTableWidget.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "UObject/AssetRegistryTagsContext.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChooserTableViewModel)
 
@@ -229,8 +232,8 @@ void FChooserTableViewModel::RefreshAll()
 	{
 		SelectRows(CachedSelectedRows);
 	}
-	
-	// RefreshNestedObjectTree();
+
+	RefreshAssetRegistry();
 }
 
 void FChooserTableViewModel::QueueRefreshAll()
@@ -1377,7 +1380,16 @@ void FChooserTableViewModel::SelectRows(const TConstArrayView<int32>& Rows)
 {
 	SelectRowsDelegate.ExecuteIfBound(Rows);
 }
-	
+
+void FChooserTableViewModel::RefreshAssetRegistry()
+{
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		// this causes the UAF workspace outliner to refresh
+		AssetRegistry->AssetUpdateTags(RootChooser, EAssetRegistryTagsCaller::Fast);
+	}	
+}
+
 void FChooserTableViewModel::ClearSelectedRows()
 {
 	SelectRows({});

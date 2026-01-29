@@ -139,7 +139,8 @@ namespace UE::ChooserEditor
 		void RefreshRowSelectionDetails();
 		ESelectionType GetCurrentSelectionType() const { return CurrentSelectionType; }
 		void SetCurrentSelectionType(ESelectionType SelectionType) { CurrentSelectionType = SelectionType; }
-		
+
+		void RefreshAssetRegistry(); // update nested chooser info in asset registry
 
 		void ClearSelectedRows();
 		void SelectRows(const TConstArrayView<int32>& Rows);		// called internally to change row selection after operations
