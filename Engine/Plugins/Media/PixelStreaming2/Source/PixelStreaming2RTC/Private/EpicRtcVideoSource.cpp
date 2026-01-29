@@ -44,6 +44,15 @@ namespace UE::PixelStreaming2
 		static uint16_t FrameId = 1;
 
 		TRefCountPtr<EpicRtcVideoBufferInterface> FrameBuffer = VideoCapturer->GetFrameBuffer();
+#if PLATFORM_ANDROID
+		// Android uses the internal EpicRtc coders which require I420 frames
+		TRefCountPtr<EpicRtcVideoBufferInterface> OldFrameBuffer = FrameBuffer;
+		FrameBuffer = OldFrameBuffer->ToI420();
+		if (!FrameBuffer)
+		{
+			return;
+		}
+#endif
 
 		EpicRtcVideoFrame Frame = {
 			._id = FrameId++,

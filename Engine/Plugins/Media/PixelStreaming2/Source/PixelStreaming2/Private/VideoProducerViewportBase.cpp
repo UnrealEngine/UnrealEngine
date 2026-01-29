@@ -130,7 +130,7 @@ namespace UE::PixelStreaming2
 				AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VideoProducerViewportBaseCropped"), View, OutputViewport, InputViewport, VertexShader, PixelShader, PixelShaderParameters);
 			}
 
-#if PLATFORM_MAC
+#if PLATFORM_APPLE
 			// On Mac specifically, we need to add one more pass to render to a cpu readable texture for AVCodecs
 			FRDGTextureRef StagingTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(CroppedTexture->Desc.Extent, EPixelFormat::PF_B8G8R8A8, FClearValueBinding::None, ETextureCreateFlags::CPUReadback), TEXT("VideoProducerViewportBaseCropped Mac Staging"));
 

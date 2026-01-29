@@ -1094,6 +1094,7 @@ namespace UE::PixelStreaming2
 		Stats.Add(PixelStreaming2StatNames::PacketsLost, FStat({ .Name = PixelStreaming2StatNames::PacketsLost }, 0.f));
 		Stats.Add(PixelStreaming2StatNames::Jitter, FStat({ .Name = PixelStreaming2StatNames::Jitter }, 0.f));
 		Stats.Add(PixelStreaming2StatNames::RoundTripTime, FStat({ .Name = PixelStreaming2StatNames::RoundTripTime }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::DecoderImplementation, FStat({ .Name = PixelStreaming2StatNames::DecoderImplementation }, FString(TEXT(""))));
 
 		// These are values used to calculate extra values (stores time deltas etc)
 		Stats.Add(PixelStreaming2StatNames::TargetBitrate, FStat({ .Name = PixelStreaming2StatNames::TargetBitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
@@ -1322,6 +1323,10 @@ namespace UE::PixelStreaming2
 			else if (Tuple.Key == PixelStreaming2StatNames::Jitter)
 			{
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._jitter);
+			}
+			else if (Tuple.Key == PixelStreaming2StatNames::DecoderImplementation)
+			{
+				NewValue = FStatVariant(TInPlaceType<FString>(), ToString(InStats._local._decoderImplementation));
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::RoundTripTime)
 			{

@@ -8,6 +8,7 @@
 #include "EpicRtcAudioCapturer.h"
 #include "EpicRtcCallstack.h"
 #include "EpicRtcLogging.h"
+#include "EpicRtcPlatform.h"
 #include "EpicRtcTrace.h"
 #include "EpicRtcVideoEncoderInitializer.h"
 #include "EpicRtcVideoDecoderInitializer.h"
@@ -44,6 +45,32 @@ namespace UE::PixelStreaming2
 		UE_LOGFMT(LogPixelStreaming2RTC, Log, "[{0}]({1}) = {2}", PlayerId, StatName.ToString(), StatValue);
 	}
 
+#if PLATFORM_ANDROID
+	/**
+	 * As we use Android WebRTC through a static library as opposed to the aar (.so) typically used, we have to manually "call" these JNI methods
+	 * to ensure that the symbols are exported by libUnreal.so and therefore available when libwebrtc.a tries to use them.
+	 */
+	extern "C" JNIEXPORT jlong JNICALL Java_org_webrtc_SoftwareVideoEncoderFactory_nativeCreateFactory(JNIEnv*, jclass);
+	extern "C" JNIEXPORT jlong JNICALL Java_org_webrtc_SoftwareVideoDecoderFactory_nativeCreateFactory(JNIEnv*, jclass);
+	extern "C" JNIEXPORT jlong JNICALL Java_org_webrtc_VideoDecoderFallback_nativeCreateDecoder(JNIEnv*, jclass, jobject, jobject);
+	extern "C" JNIEXPORT jlong JNICALL Java_org_webrtc_JniCommon_nativeAllocateByteBuffer(JNIEnv*, jclass, jint);
+	extern "C" JNIEXPORT jlong JNICALL Java_org_webrtc_YuvHelper_nativeCopyPlane(JNIEnv*, jclass, jobject, jint, jobject, jint, jint, jint);
+	extern "C" JNIEXPORT jlong JNICALL Java_org_webrtc_H264Utils_nativeIsSameH264Profile(JNIEnv*, jclass, jobject, jobject);
+
+	// We must disable optimizations here to prevent the compiler from optimizing out these function calls and not linking the required symbols
+	UE_DISABLE_OPTIMIZATION_SHIP
+	void ForceWebRtcSymbolLink()
+	{
+		Java_org_webrtc_SoftwareVideoEncoderFactory_nativeCreateFactory(nullptr, nullptr);
+		Java_org_webrtc_SoftwareVideoDecoderFactory_nativeCreateFactory(nullptr, nullptr);
+		Java_org_webrtc_VideoDecoderFallback_nativeCreateDecoder(nullptr, nullptr, nullptr, nullptr);
+		Java_org_webrtc_JniCommon_nativeAllocateByteBuffer(nullptr, nullptr, 0);
+		Java_org_webrtc_YuvHelper_nativeCopyPlane(nullptr, nullptr, nullptr, 0, nullptr, 0, 0, 0);
+		Java_org_webrtc_H264Utils_nativeIsSameH264Profile(nullptr, nullptr, nullptr, nullptr);
+	}
+	UE_ENABLE_OPTIMIZATION_SHIP
+#endif
+
 	/**
 	 * IModuleInterface implementation
 	 */
@@ -67,9 +94,9 @@ namespace UE::PixelStreaming2
 		// only D3D11/D3D12/Vulkan is supported
 		if (!(RHIType == ERHIInterfaceType::D3D11 || RHIType == ERHIInterfaceType::D3D12 || RHIType == ERHIInterfaceType::Vulkan || RHIType == ERHIInterfaceType::Metal))
 		{
-#if !WITH_DEV_AUTOMATION_TESTS
+	#if !WITH_DEV_AUTOMATION_TESTS
 			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("Only D3D11/D3D12/Vulkan/Metal Dynamic RHI is supported. Detected %s"), GDynamicRHI != nullptr ? GDynamicRHI->GetName() : TEXT("[null]"));
-#endif
+	#endif
 			return;
 		}
 
@@ -78,6 +105,23 @@ namespace UE::PixelStreaming2
 
 		// By calling InitDefaultStreamer post engine init we can use pixel streaming in standalone editor mode
 		IPixelStreaming2Module::Get().OnReady().AddLambda([this](IPixelStreaming2Module& CoreModule) {
+	#if !PLATFORM_ANDROID
+			// Android uses the EpicRtc internal coders so no need to check AVCodecs compatibility
+			const EVideoCodec SelectedCodec = UE::PixelStreaming2::GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
+			if ((SelectedCodec == EVideoCodec::H264 && !IsHardwareEncoderSupported<FVideoEncoderConfigH264>())
+				|| (SelectedCodec == EVideoCodec::AV1 && !IsHardwareEncoderSupported<FVideoEncoderConfigAV1>()))
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Could not setup hardware encoder. This is usually a driver issue or hardware limitation, try reinstalling your drivers.");
+				UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Falling back to VP8 software video encoding.");
+				UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->SetWithCurrentPriority(*UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8));
+				if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+				{
+					Delegates->OnFallbackToSoftwareEncoding.Broadcast();
+					Delegates->OnFallbackToSoftwareEncodingNative.Broadcast();
+				}
+			}
+	#endif
+
 			// Need to initialize after other modules have initialized such as NVCodec.
 			if (!InitializeEpicRtc())
 			{
@@ -322,11 +366,14 @@ namespace UE::PixelStreaming2
 		EpicRtcVideoDecoderInitializers = { new FEpicRtcVideoDecoderInitializer() };
 
 		EpicRtcPlatformConfig PlatformConfig{
-			._memory = new FEpicRtcAllocator(),
-#if ENABLE_EPICRTC_TRACING
-			._callstack = new FEpicRtcCallstack(),
-#endif
+			._memory = new FEpicRtcAllocator()
 		};
+#if ENABLE_EPICRTC_TRACING
+		PlatformConfig._callstack = new FEpicRtcCallstack();
+#endif
+#if PLATFORM_ANDROID
+		PlatformConfig._android = new FEpicRtcAndroidPlatform();
+#endif
 
 		EpicRtcErrorCode Result = GetOrCreatePlatform(PlatformConfig, EpicRtcPlatform.GetInitReference());
 		if (Result != EpicRtcErrorCode::Ok && Result != EpicRtcErrorCode::FoundExistingPlatform)
@@ -355,15 +402,28 @@ namespace UE::PixelStreaming2
 				._enableBuiltInAudioCodecs = true,
 			},
 			._videoConfig = {
+#if PLATFORM_ANDROID
+				// Android uses the inbuilt video codecs as AVCodecs doesn't support hardware acceleration on Android
+				._videoEncoderInitializers = {
+					._ptr = nullptr,
+					._size = 0
+				},
+				._videoDecoderInitializers = {
+					._ptr = nullptr,
+					._size = 0
+				},
+				._enableBuiltInVideoCodecs = true
+#else
 				._videoEncoderInitializers = {
 					._ptr = const_cast<const EpicRtcVideoEncoderInitializerInterface**>(EpicRtcVideoEncoderInitializers.GetData()),
-					._size = (uint64_t)EpicRtcVideoEncoderInitializers.Num()
+					._size = static_cast<uint64_t>(EpicRtcVideoEncoderInitializers.Num())
 				},
 				._videoDecoderInitializers = {
 					._ptr = const_cast<const EpicRtcVideoDecoderInitializerInterface**>(EpicRtcVideoDecoderInitializers.GetData()),
-					._size = (uint64_t)EpicRtcVideoDecoderInitializers.Num()
+					._size = static_cast<uint64_t>(EpicRtcVideoDecoderInitializers.Num())
 				},
 				._enableBuiltInVideoCodecs = false
+#endif
 			},
 			._fieldTrials = {
 				._fieldTrials = ToEpicRtcStringView(EpicRtcFieldTrials),

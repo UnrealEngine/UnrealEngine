@@ -9,6 +9,10 @@
 
 #include "CodecUtilsH264.generated.h"
 
+// MAC is degined a "1" on the Mac platform. This conflicts with EH264VideoFormat::MAC = 4. 
+#pragma push_macro("MAC")
+#undef MAC
+
 struct FH264ProfileDefinition;
 struct FVideoPacket;
 
@@ -561,3 +565,5 @@ namespace UE::AVCodecCore::H264
 
 	FAVResult ParseSEI(FBitstreamReader& Bitstream, FNaluH264 const& InNaluInfo, SEI_t& OutSEI);
 } // namespace UE::AVCodecCore::H264
+
+#pragma pop_macro("MAC")

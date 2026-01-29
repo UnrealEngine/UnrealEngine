@@ -30,27 +30,47 @@ namespace UnrealBuildTool.Rules
             {
                 return "Linux";
             }
+            else if (Platform == UnrealTargetPlatform.IOS)
+            {
+                return "IOS";
+            }
+            else if (Platform == UnrealTargetPlatform.Android)
+            {
+                return "Android";
+            }
 
             return "";
         }
 
-        protected string GetPlatformArchitecture(UnrealTargetPlatform Platform)
+        protected string[] GetPlatformArchitectures(UnrealTargetPlatform Platform)
         {
             if (Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Linux)
             {
-                return "x86_64";
+                return [ "x86_64" ];
             }
             else if (Platform == UnrealTargetPlatform.Mac)
             {
                 // Uses fatlib containing symbols for aarch64 and x86_64, so don't bother with an arch folder
-                return "";
+                return [ "" ];
             }
             else if (Platform == UnrealTargetPlatform.LinuxArm64)
             {
-                return "aarch64";
+                return [ "aarch64" ];
+            }
+            else if (Platform == UnrealTargetPlatform.IOS)
+            {
+                return [ "aarch64" ];
+            }
+            else if (Platform == UnrealTargetPlatform.Android)
+            {
+                return [
+                    "arm64-v8a",
+                    "x86_64" 
+                ];
             }
 
-            return "";
+
+            return [ "" ];
         }
 
         protected string GetPlatformExtension(UnrealTargetPlatform Platform)
@@ -66,7 +86,11 @@ namespace UnrealBuildTool.Rules
                     return ".lib";
                 }
             }
-            else if (Platform == UnrealTargetPlatform.Mac || Platform == UnrealTargetPlatform.Linux || Platform == UnrealTargetPlatform.LinuxArm64)
+            else if (Platform == UnrealTargetPlatform.Mac 
+                || Platform == UnrealTargetPlatform.IOS
+                || Platform == UnrealTargetPlatform.Linux 
+                || Platform == UnrealTargetPlatform.LinuxArm64
+                || Platform == UnrealTargetPlatform.Android)
             {
                 if (bIsLinkedDynamic)
                 {
@@ -100,7 +124,7 @@ namespace UnrealBuildTool.Rules
             PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "Include"));
 
             string PlatformName = GetPlatformName(Target.Platform);
-            string PlatformArchitecture = GetPlatformArchitecture(Target.Platform);
+            string[] PlatformArchitectures = GetPlatformArchitectures(Target.Platform);
             string PlatformFileExtension = GetPlatformExtension(Target.Platform);
 
             if (PlatformName == "")
@@ -110,37 +134,46 @@ namespace UnrealBuildTool.Rules
             }
 
             string LibraryName = "libepicrtc" + PlatformFileExtension;
-            string LibrarySourcePath = Path.Combine(ModuleDirectory, "Lib", PlatformName, PlatformArchitecture, ConfigPath, LibraryName);
+            PublicDefinitions.Add(PlatformName.ToUpper());
 
-            if (bIsLinkedDynamic)
+            foreach (string PlatformArchitecture in PlatformArchitectures)
             {
-                string RuntimeLibraryTargetPath = Path.Combine("$(TargetOutputDir)", LibraryName);
+                string LibrarySourcePath = Path.Combine(ModuleDirectory, "Lib", PlatformName, PlatformArchitecture, ConfigPath, LibraryName);
+                if (bIsLinkedDynamic)
+                {
+                    string RuntimeLibraryTargetPath = Path.Combine("$(TargetOutputDir)", LibraryName);
 
-                PublicAdditionalLibraries.Add(LibrarySourcePath);
+                    PublicAdditionalLibraries.Add(LibrarySourcePath);
 
-                RuntimeDependencies.Add(
-                    RuntimeLibraryTargetPath,
-                    LibrarySourcePath,
-                    StagedFileType.NonUFS);
+                    RuntimeDependencies.Add(
+                        RuntimeLibraryTargetPath,
+                        LibrarySourcePath,
+                        StagedFileType.NonUFS);
 
-                PublicSystemLibraryPaths.Add(LibrarySourcePath);
-                PublicRuntimeLibraryPaths.Add("$(TargetOutputDir)");
-                PublicDelayLoadDLLs.Add(LibraryName);
-
-                // TODO we likely need to load additional modules here
+                    PublicSystemLibraryPaths.Add(LibrarySourcePath);
+                    PublicRuntimeLibraryPaths.Add("$(TargetOutputDir)");
+                    PublicDelayLoadDLLs.Add(LibraryName);
+                    
+                    // TODO we likely need to load additional modules here
+                }
+                else
+                {
+                    PublicAdditionalLibraries.Add(LibrarySourcePath);
+                }
             }
-            else
+
+
+            if (!bIsLinkedDynamic)
             {
                 PublicDefinitions.Add("EMRTC_STATIC");
-
-                PublicAdditionalLibraries.Add(LibrarySourcePath);
-
+ 
+ 
                 if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
                 {
                     // Additional System library
                     PublicSystemLibraries.Add("Secur32.lib");
                 }
-
+                AddEngineThirdPartyPrivateStaticDependencies(Target, "WebRTC");
                 AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
                 AddEngineThirdPartyPrivateStaticDependencies(Target, "libOpus");
             }

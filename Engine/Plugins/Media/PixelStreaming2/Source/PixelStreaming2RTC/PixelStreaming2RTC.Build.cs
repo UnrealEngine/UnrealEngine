@@ -132,6 +132,11 @@ namespace UnrealBuildTool.Rules
                 AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
             }
 
+            if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
+            {
+                PublicDependencyModuleNames.Add("Launch");
+            }
+
             // When we build a Game target we also package the servers with it as runtime dependencies
             if (Target.Type == TargetType.Game && Target.ProjectFile != null)
             {

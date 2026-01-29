@@ -9,6 +9,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2MediaIOCapture)
 
+BEGIN_SHADER_PARAMETER_STRUCT(FWriteFenceParameters, )
+SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Texture)
+END_SHADER_PARAMETER_STRUCT()
+
 void UPixelStreaming2MediaIOCapture::OnRHIResourceCaptured_RenderingThread(
 	FRHICommandListImmediate& /* RHICmdList */,
 	const FCaptureBaseData&								   InBaseData,
@@ -28,12 +32,6 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 	FVector2D											   CropU,
 	FVector2D											   CropV)
 {
-	FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelStreaming2MediaIOCapture Fence"));
-	if (UseExperimentalScheduling() && ShouldCaptureRHIResource())
-	{
-		Fences.Add(reinterpret_cast<uintptr_t>(OutputTexture->GetRHI()), Fence);
-	}
-
 	bool bRequiresFormatConversion = InSourceTexture->Desc.Format != OutputTexture->Desc.Format;
 	if (InSourceTexture->Desc.Format == OutputTexture->Desc.Format
 		&& InSourceTexture->Desc.Extent.X == OutputTexture->Desc.Extent.X
@@ -49,7 +47,7 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 	}
 	else
 	{
-#if PLATFORM_MAC
+#if PLATFORM_APPLE
 		// Create a staging texture that is the same size and format as the final.
 		FRDGTextureRef			   StagingTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(OutputTexture->Desc.Extent.X, OutputTexture->Desc.Extent.Y), OutputTexture->Desc.Format, OutputTexture->Desc.ClearValue, ETextureCreateFlags::RenderTargetable), TEXT("PixelStreamingMediaIOCapture Staging"));
 		FScreenPassTextureViewport StagingViewport(StagingTexture);
@@ -73,7 +71,7 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 		FModifyAlphaSwizzleRgbaPS::FParameters*	 PixelShaderParameters = PixelShader->AllocateAndSetParameters(
 			 GraphBuilder,
 			 InSourceTexture,
-#if PLATFORM_MAC
+#if PLATFORM_APPLE
 			StagingTexture
 #else
 			OutputTexture
@@ -87,7 +85,7 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 			GraphBuilder,
 			RDG_EVENT_NAME("PixelStreaming2MediaIOCapture Swizzle"),
 			FScreenPassViewInfo(),
-#if PLATFORM_MAC
+#if PLATFORM_APPLE
 			StagingViewport,
 #else
 			OutputViewport,
@@ -98,7 +96,7 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 			PixelShader,
 			PixelShaderParameters);
 
-#if PLATFORM_MAC
+#if PLATFORM_APPLE
 		// Now we can be certain the formats are the same and size are the same. simple copy
 		AddDrawTexturePass(
 			GraphBuilder,
@@ -109,14 +107,28 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 #endif
 	}
 
-	// clang-format off
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("UPixelStreaming2MediaIOCapture WriteFence"), 
-		ERDGPassFlags::NeverCull,									 
-		[Fence](FRDGAsyncTask, FRHICommandList& RHICmdList) {
-			RHICmdList.WriteGPUFence(Fence);
+	if (UseExperimentalScheduling() && ShouldCaptureRHIResource())
+	{
+		TWeakObjectPtr<UPixelStreaming2MediaIOCapture> WeakThis(this);
+
+		FWriteFenceParameters* PassParams = GraphBuilder.AllocParameters<FWriteFenceParameters>();
+		PassParams->Texture = OutputTexture;
+
+		// clang-format off
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("UPixelStreaming2MediaIOCapture WriteFence"), 
+			PassParams,
+			ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,								
+			[WeakThis, PassParams](FRDGAsyncTask, FRHICommandList& RHICmdList) {
+				if (TStrongObjectPtr<UPixelStreaming2MediaIOCapture> This = WeakThis.Pin())
+				{
+					FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelStreaming2MediaIOCapture Fence"));
+					This->Fences.Add(reinterpret_cast<uintptr_t>(PassParams->Texture->GetRHI()), Fence);
+					RHICmdList.WriteGPUFence(Fence);
+				}
 		});
-	// clang-format on
+		// clang-format on
+	}
 }
 
 bool UPixelStreaming2MediaIOCapture::InitializeCapture()
@@ -137,7 +149,7 @@ void UPixelStreaming2MediaIOCapture::StopCaptureImpl(bool bAllowPendingFrameToBe
 
 ETextureCreateFlags UPixelStreaming2MediaIOCapture::GetOutputTextureFlags() const
 {
-#if PLATFORM_MAC
+#if PLATFORM_APPLE
 	return TexCreate_CPUReadback;
 #else
 	ETextureCreateFlags Flags = TexCreate_RenderTargetable | TexCreate_UAV;
@@ -157,16 +169,36 @@ ETextureCreateFlags UPixelStreaming2MediaIOCapture::GetOutputTextureFlags() cons
 
 void UPixelStreaming2MediaIOCapture::WaitForGPU(FRHITexture* InRHITexture)
 {
-	FGPUFenceRHIRef Fence;
-	if (!Fences.RemoveAndCopyValue(reinterpret_cast<uintptr_t>(InRHITexture), Fence))
+	constexpr double SleepTimeSeconds = 50 * 1E-6;
+	FGPUFenceRHIRef	 Fence;
+
+	double MaxWaitTime = FPlatformTime::Seconds() + 0.1;
+	while (!Fences.RemoveAndCopyValue(reinterpret_cast<uintptr_t>(InRHITexture), Fence))
 	{
-		UE_LOGFMT(LogPixelStreaming2, Error, "UPixelStreaming2MediaIOCapture::WaitForGPU: No associating fence!");
+		if (FPlatformTime::Seconds() >= MaxWaitTime)
+		{
+			UE_LOGFMT(LogPixelStreaming2, Error, "UPixelStreaming2MediaIOCapture::WaitForGPU: Timed out waiting for fence to be added in pass!");
+			return;
+		}
+
+		FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+	}
+
+	if (!Fence.IsValid())
+	{
+		UE_LOGFMT(LogPixelStreaming2, Error, "UPixelStreaming2MediaIOCapture::WaitForGPU: Found fence is invalid!");
 		return;
 	}
 
+	MaxWaitTime = FPlatformTime::Seconds() + 0.1;
 	while (!Fence->Poll())
 	{
-		constexpr float SleepTimeSeconds = 50 * 1E-6;
+		if (FPlatformTime::Seconds() >= MaxWaitTime)
+		{
+			UE_LOGFMT(LogPixelStreaming2, Error, "UPixelStreaming2MediaIOCapture::WaitForGPU: Timed out waiting for fence to be written!");
+			return;
+		}
+
 		FPlatformProcess::SleepNoStats(SleepTimeSeconds);
 	}
 }

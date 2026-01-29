@@ -1634,6 +1634,22 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
+		TArray<TRefCountPtr<EpicRtcVideoCodecInfoInterface>> PreferredCodecs;
+		for (auto& Codec : UPixelStreaming2PluginSettings::GetCodecPreferences())
+		{
+			TRefCountPtr<EpicRtcVideoCodecInfoInterface> CodecInfo(new FEpicRtcVideoCodecInfo(ToEpicRtcVideoCodec(Codec)));
+			PreferredCodecs.Add(CodecInfo);
+		}
+
+		TRefCountPtr<EpicRtcVideoCodecInfoArrayInterface> VideoCodecInfoArray(new FVideoCodecInfoArray(PreferredCodecs));
+		Result = ConnectionInterface->SetPreferredVideoCodecs(ToEpicRtcStringView(Utf8ParticipantId), VideoCodecInfoArray);
+		if (Result != EpicRtcErrorCode::Ok)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to set preferred video codecs. SetPreferredVideoCodecs returned {0}", *ToString(Result));
+			return;
+		}
+
+
 		Result = ConnectionInterface->StartNegotiation(ToEpicRtcStringView(Utf8ParticipantId));
 		if (Result != EpicRtcErrorCode::Ok)
 		{

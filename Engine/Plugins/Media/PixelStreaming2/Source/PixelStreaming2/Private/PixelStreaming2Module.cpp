@@ -73,20 +73,6 @@ namespace UE::PixelStreaming2
 				StopStreaming();
 			});
 
-			const EVideoCodec SelectedCodec = UE::PixelStreaming2::GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
-			if ((SelectedCodec == EVideoCodec::H264 && !IsHardwareEncoderSupported<FVideoEncoderConfigH264>())
-				|| (SelectedCodec == EVideoCodec::AV1 && !IsHardwareEncoderSupported<FVideoEncoderConfigAV1>()))
-			{
-				UE_LOG(LogPixelStreaming2, Warning, TEXT("Could not setup hardware encoder. This is usually a driver issue or hardware limitation, try reinstalling your drivers."));
-				UE_LOG(LogPixelStreaming2, Warning, TEXT("Falling back to VP8 software video encoding."));
-				UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->SetWithCurrentPriority(*UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8));
-				if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
-				{
-					Delegates->OnFallbackToSoftwareEncoding.Broadcast();
-					Delegates->OnFallbackToSoftwareEncodingNative.Broadcast();
-				}
-			}
-
 			FApp::SetUnfocusedVolumeMultiplier(1.0f);
 
 			// HACK (Eden.Harris): Until or if we ever find a workaround for fencing, we need to ensure capture always uses a fence.

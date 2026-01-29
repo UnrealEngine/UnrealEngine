@@ -19,7 +19,7 @@
 			"Name": "PixelStreaming2Core",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"TargetDenyList": []
 		},
@@ -27,7 +27,7 @@
 			"Name": "PixelStreaming2",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"TargetDenyList": []
 		},
@@ -35,7 +35,7 @@
 			"Name": "PixelStreaming2Settings",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"TargetDenyList": []
 		},
@@ -43,7 +43,7 @@
 			"Name": "PixelStreaming2RTC",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"TargetDenyList": []
 		},
@@ -51,7 +51,7 @@
 			"Name": "PixelStreaming2Servers",
 			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"TargetDenyList": []
 		},
@@ -59,7 +59,7 @@
 			"Name": "PixelStreaming2Editor",
 			"Type": "Editor",
 			"LoadingPhase": "PreDefault",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"TargetDenyList": [ "Server" ]
 		},
@@ -67,7 +67,7 @@
 			"Name": "PixelStreaming2HMD",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"TargetDenyList": [ "Server" ]
 		},
@@ -75,7 +75,7 @@
 			"Name": "PixelStreaming2Input",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ],
 			"TargetDenyList": [ "Server" ]
 		}
@@ -93,7 +93,7 @@
     {
       "Name": "AVCodecsCore",
       "Enabled": true,
-      "PlatformAllowList": [ "Win64", "Linux", "Mac" ]
+      "PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ]
     },
 		{
 			"Name": "NVCodecs",
@@ -108,12 +108,12 @@
         {
 			"Name": "VTCodecs",
 			"Enabled": true,
-			"PlatformAllowList": [ "Mac" ]
+			"PlatformAllowList": [ "Mac", "IOS" ]
 		},
 		{
 			"Name": "LibVpxCodecs",
 			"Enabled": true,
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ]
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ]
 		},
 		{
 			"Name": "WebSocketNetworking",

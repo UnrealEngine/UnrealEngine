@@ -15,173 +15,94 @@
 #include "epic_rtc/core/stats.h"
 #include "epic_rtc/core/video/video_common.h"
 
+#define BEGIN_ENUM_TO_STRING(EnumType, Value) \
+	using Type = EnumType;                   \
+    switch (Value) {                         
+
+#define ENUM_CASE_TO_STRING(Name) case Type::Name: return TEXT(#Name);
+
+#define END_ENUM_TO_STRING() \
+    default: return TEXT("Unknown"); \
+    }
+
 namespace UE::PixelStreaming2
 {
+	inline FString ToString(EpicRtcPixelFormat Format)
+	{
+		BEGIN_ENUM_TO_STRING(EpicRtcPixelFormat, Format)
+		ENUM_CASE_TO_STRING(Native)
+		ENUM_CASE_TO_STRING(I420)
+		ENUM_CASE_TO_STRING(I420A)
+		ENUM_CASE_TO_STRING(I422)
+		ENUM_CASE_TO_STRING(I444)
+		ENUM_CASE_TO_STRING(I010)
+		ENUM_CASE_TO_STRING(I210)
+		ENUM_CASE_TO_STRING(NV12)
+		END_ENUM_TO_STRING()
+	}
+
 	inline FString ToString(EpicRtcErrorCode Error)
 	{
-		switch (Error)
-		{
-			case EpicRtcErrorCode::Ok:
-			{
-				return TEXT("Ok");
-			}
-			case EpicRtcErrorCode::GeneralError:
-			{
-				return TEXT("GeneralError");
-			}
-			case EpicRtcErrorCode::BadState:
-			{
-				return TEXT("BadState");
-			}
-			case EpicRtcErrorCode::Timeout:
-			{
-				return TEXT("Timeout");
-			}
-			case EpicRtcErrorCode::Unsupported:
-			{
-				return TEXT("Unsupported");
-			}
-			case EpicRtcErrorCode::PlatformError:
-			{
-				return TEXT("PlatformError");
-			}
-			case EpicRtcErrorCode::FoundExistingPlatform:
-			{
-				return TEXT("FoundExistingPlatform");
-			}
-			case EpicRtcErrorCode::ConferenceAlreadyExists:
-			{
-				return TEXT("ConferenceAlreadyExists");
-			}
-			case EpicRtcErrorCode::ConferenceDoesNotExists:
-			{
-				return TEXT("ConferenceDoesNotExists");
-			}
-			case EpicRtcErrorCode::ImATeapot:
-			{
-				return TEXT("ImATeapot");
-			}
-			case EpicRtcErrorCode::ConferenceError:
-			{
-				return TEXT("ConferenceError");
-			}
-			case EpicRtcErrorCode::SessionAlreadyExists:
-			{
-				return TEXT("SessionAlreadyExists");
-			}
-			case EpicRtcErrorCode::SessionDoesNotExist:
-			{
-				return TEXT("SessionDoesNotExist");
-			}
-			case EpicRtcErrorCode::SessionError:
-			{
-				return TEXT("SessionError");
-			}
-			case EpicRtcErrorCode::SessionCannotConnect:
-			{
-				return TEXT("SessionCannotConnect");
-			}
-			case EpicRtcErrorCode::SessionDisconnected:
-			{
-				return TEXT("SessionDisconnected");
-			}
-			case EpicRtcErrorCode::SessionCannotCreateRoom:
-			{
-				return TEXT("SessionCannotCreateRoom");
-			}
-			default:
-			{
-				return TEXT("Unknown");
-			}
-		}
+		BEGIN_ENUM_TO_STRING(EpicRtcErrorCode, Error)
+		ENUM_CASE_TO_STRING(Ok)
+		ENUM_CASE_TO_STRING(GeneralError)
+		ENUM_CASE_TO_STRING(BadState)
+		ENUM_CASE_TO_STRING(Timeout)
+		ENUM_CASE_TO_STRING(Unsupported)
+		ENUM_CASE_TO_STRING(PlatformError)
+		ENUM_CASE_TO_STRING(FoundExistingPlatform)
+		ENUM_CASE_TO_STRING(ConferenceAlreadyExists)
+		ENUM_CASE_TO_STRING(ConferenceDoesNotExists)
+		ENUM_CASE_TO_STRING(ImATeapot)
+		ENUM_CASE_TO_STRING(ConferenceError)
+		ENUM_CASE_TO_STRING(SessionAlreadyExists)
+		ENUM_CASE_TO_STRING(SessionDoesNotExist)
+		ENUM_CASE_TO_STRING(SessionError)
+		ENUM_CASE_TO_STRING(SessionCannotConnect)
+		ENUM_CASE_TO_STRING(SessionDisconnected)
+		ENUM_CASE_TO_STRING(SessionCannotCreateRoom)
+		END_ENUM_TO_STRING()
 	}
 
 	inline FString ToString(EpicRtcQualityLimitationReason Reason)
 	{
-		switch (Reason)
-		{
-			case EpicRtcQualityLimitationReason::None:
-			{
-				return TEXT("None");
-			}
-			case EpicRtcQualityLimitationReason::CPU:
-			{
-				return TEXT("CPU");
-			}
-			case EpicRtcQualityLimitationReason::Bandwidth:
-			{
-				return TEXT("Bandwidth");
-			}
-			case EpicRtcQualityLimitationReason::Other:
-			{
-				return TEXT("Other");
-			}
-			default:
-			{
-				return TEXT("Unknown");
-			}
-		}
+		BEGIN_ENUM_TO_STRING(EpicRtcQualityLimitationReason, Reason)
+		ENUM_CASE_TO_STRING(None)
+		ENUM_CASE_TO_STRING(CPU)
+		ENUM_CASE_TO_STRING(Bandwidth)
+		ENUM_CASE_TO_STRING(Other)
+		END_ENUM_TO_STRING()
 	}
 
 	inline FString ToString(EpicRtcVideoCodec Codec)
 	{
-		switch (Codec)
-		{
-			case EpicRtcVideoCodec::AV1:
-			{
-				return TEXT("AV1");
-			}
-			case EpicRtcVideoCodec::H264:
-			{
-				return TEXT("H264");
-			}
-			case EpicRtcVideoCodec::VP8:
-			{
-				return TEXT("VP8");
-			}
-			case EpicRtcVideoCodec::VP9:
-			{
-				return TEXT("VP9");
-			}
-			default:
-			{
-				return TEXT("Unknown");
-			}
-		}
+		BEGIN_ENUM_TO_STRING(EpicRtcVideoCodec, Codec)
+		ENUM_CASE_TO_STRING(AV1)
+		ENUM_CASE_TO_STRING(H264)
+		ENUM_CASE_TO_STRING(VP8)
+		ENUM_CASE_TO_STRING(VP9)
+		END_ENUM_TO_STRING()
 	}
 
 	inline FString ToString(EpicRtcRoomState State)
 	{
-		switch (State)
-		{
-			case EpicRtcRoomState::New:
-				return TEXT("New");
-			case EpicRtcRoomState::Pending:
-				return TEXT("Pending");
-			case EpicRtcRoomState::Joined:
-				return TEXT("Joined");
-			case EpicRtcRoomState::Left:
-				return TEXT("Left");
-			case EpicRtcRoomState::Failed:
-				return TEXT("Failed");
-			case EpicRtcRoomState::Exiting:
-				return TEXT("Exiting");
-		}
-		return TEXT("Unknown");
+		BEGIN_ENUM_TO_STRING(EpicRtcRoomState, State)
+		ENUM_CASE_TO_STRING(New)
+		ENUM_CASE_TO_STRING(Pending)
+		ENUM_CASE_TO_STRING(Joined)
+		ENUM_CASE_TO_STRING(Left)
+		ENUM_CASE_TO_STRING(Failed)
+		ENUM_CASE_TO_STRING(Exiting)
+		END_ENUM_TO_STRING()
 	}
 
 	inline FString ToString(EpicRtcTrackState State)
 	{
-		switch (State)
-		{
-			case EpicRtcTrackState::New:
-				return TEXT("New");
-			case EpicRtcTrackState::Active:
-				return TEXT("Active");
-			case EpicRtcTrackState::Stopped:
-				return TEXT("Stopped");
-		}
-		return TEXT("Unknown");
+		BEGIN_ENUM_TO_STRING(EpicRtcTrackState, State)
+		ENUM_CASE_TO_STRING(New)
+		ENUM_CASE_TO_STRING(Active)
+		ENUM_CASE_TO_STRING(Stopped)
+		END_ENUM_TO_STRING()
 	}
 
 	inline FString ToString(const TSharedPtr<FJsonObject>& JsonObj, bool bPretty = true)
@@ -229,3 +150,7 @@ namespace UE::PixelStreaming2
 		return Message;
 	}
 } // namespace UE::PixelStreaming2
+
+#undef BEGIN_ENUM_TO_STRING
+#undef ENUM_CASE_TO_STRING
+#undef END_ENUM_TO_STRING
