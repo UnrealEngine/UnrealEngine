@@ -1257,7 +1257,21 @@ void FProjectedShadowInfo::RenderDepth(
 
 float FProjectedShadowInfo::GetLODDistanceFactor() const
 {
-	return CascadeSettings.bFarShadowCascade ? GFarShadowLODDistanceFactor : GShadowLODDistanceFactor + CascadeSettings.ShadowSplitIndex * GShadowLODDistanceFactorCascadeScale;
+	float Result = GFarShadowLODDistanceFactor;
+	if (CascadeSettings.bFarShadowCascade)
+	{
+		Result = GFarShadowLODDistanceFactor;
+	}
+	else
+	{
+		Result = GShadowLODDistanceFactor;
+		// Make sure values are in a reasonable range (Local lights set SplitIndex to -1 and VSM to 1000)
+		if (CascadeSettings.ShadowSplitIndex > 0 && CascadeSettings.ShadowSplitIndex < 16)
+		{
+			Result += CascadeSettings.ShadowSplitIndex * GShadowLODDistanceFactorCascadeScale;
+		}
+	}
+	return Result;
 }
 
 void FProjectedShadowInfo::ModifyViewForShadow(FViewInfo* FoundView) const

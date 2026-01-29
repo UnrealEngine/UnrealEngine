@@ -1190,6 +1190,7 @@ void FShadowSceneRenderer::CreateNaniteViewsForPass(
 				check(Shadow->bShouldRenderVSM);
 				
 				VirtualShadowMapArray.AddRenderViews(
+					FVirtualShadowMapArray::ERenderPassType::Nanite,
 					Shadow,
 					Views,
 					ShadowsLODScaleFactor,

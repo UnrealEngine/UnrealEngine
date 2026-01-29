@@ -292,6 +292,13 @@ enum class EVSMVisualizationPostPass
 class FVirtualShadowMapArray
 {
 public:	
+	enum class ERenderPassType
+	{
+		Nanite,
+		NonNanite,
+		NUM
+	};
+
 	FVirtualShadowMapArray(FScene& InScene);
 	~FVirtualShadowMapArray();
 
@@ -444,9 +451,10 @@ public:
 
 	// Add render views, and mark shadow maps as rendered for a given clipmap or set of VSMs
 	void AddRenderViews(
+		ERenderPassType RenderPassType,
 		const FProjectedShadowInfo* ProjectedShadowInfo,
-		TConstArrayView<FViewInfo> Views,
-		float LODScaleFactor,
+		TConstArrayView<FViewInfo> SceneRendererViews,
+		float NaniteLODScaleFactor,
 		bool bSetHzbParams,
 		bool bUpdateHZBMetaData,
 		TArray<Nanite::FPackedView,	SceneRenderingAllocator>& OutVirtualShadowViews) const;
@@ -555,16 +563,16 @@ private:
 
 	void AddRenderViewsLocal(
 		const FProjectedShadowInfo* ProjectedShadowInfo,
-		TConstArrayView<FViewInfo> Views,
-		float LODScaleFactor,
+		TConstArrayView<FViewInfo> CullingViews,
+		float NaniteLODScaleFactor,
 		bool bSetHzbParams,
 		bool bUpdateHZBMetaData,
 		TArray<Nanite::FPackedView,	SceneRenderingAllocator>& OutVirtualShadowViews) const;
 
 	void AddRenderViewsClipmap(
 		const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap,
-		const FViewInfo* CullingView,
-		float LODScaleFactor,
+		const FViewInfo& CullingView,
+		float NaniteLODScaleFactor,
 		bool bSetHzbParams,
 		bool bUpdateHZBMetaData,
 		TArray<Nanite::FPackedView,
