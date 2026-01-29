@@ -62,9 +62,9 @@ namespace UE::Dataflow::Private
 		return PreviewMaterialInstance;
 	}
 
-	static UTexture2D* CreateTexture2DFromImage(const FImage& InImage)
+	static UTexture2D* CreateTexture2DFromImage(const FImage& InImage, FRenderableComponents& Components)
 	{
-		UTexture2D* NewTexture = NewObject<UTexture2D>();
+		UTexture2D* NewTexture = Components.MakeNewObject<UTexture2D>();
 		if (NewTexture)
 		{
 			// convert to the BGRA8
@@ -144,7 +144,7 @@ namespace UE::Dataflow::Private
 			}
 			else
 			{
-				TextureObject = CreateTexture2DFromImage(Image.GetImage());
+				TextureObject = CreateTexture2DFromImage(Image.GetImage(), OutComponents);
 			}
 			Instance.CacheValue(TextureObject);
 

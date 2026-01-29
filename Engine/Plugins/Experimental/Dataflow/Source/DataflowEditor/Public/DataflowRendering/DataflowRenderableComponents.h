@@ -42,6 +42,12 @@ namespace UE::Dataflow
 			return NewComponent;
 		}
 
+		template<typename T UE_REQUIRES(TIsDerivedFrom<T, UObject>::Value)>
+		T* MakeNewObject(FName ObjectName = NAME_None)
+		{
+			return NewObject<T>(RootActor);
+		}
+
 		const TArray<UPrimitiveComponent*>& GetComponents() const { return Components; }
 
 	private:
