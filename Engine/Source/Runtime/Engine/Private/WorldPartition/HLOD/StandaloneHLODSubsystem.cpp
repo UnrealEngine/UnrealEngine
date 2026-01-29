@@ -340,7 +340,6 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 			AWorldPartitionStandaloneHLOD* HLODActor = GetWorld()->SpawnActor<AWorldPartitionStandaloneHLOD>(AWorldPartitionStandaloneHLOD::StaticClass(), InStandaloneHLODActorParams.Transform, SpawnParams);
 			HLODActor->SetWorldAsset(TSoftObjectPtr<UWorld>(LODWorldPackagePath));
 			HLODActor->SetActorLabel(ActorLabel);
-			HLODActor->SetRuntimeGrid(RuntimeGrid);
 			HLODActor->SetFolderPath(TEXT("HLOD"));
 			HLODActor->RegisterAllComponents();
 
