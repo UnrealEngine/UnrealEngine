@@ -45,15 +45,8 @@ static void ErrorUnlessFeatureLevelSupported(FMaterialIRModule* Module, ERHIFeat
 static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExternalInput* ExternalInput)
 {
 	FMaterialIRModule::FStatistics& Statistics = Analyzer.Module->GetStatistics();
-	Statistics.ExternalInputUsedMask[MIR::Stage_Vertex][(int)ExternalInput->Id] = true;
-	Statistics.ExternalInputUsedMask[MIR::Stage_Pixel][(int)ExternalInput->Id] = true;
 
-	if (MIR::IsExternalInputTexCoordOrPartialDerivative(ExternalInput->Id))
-	{
-		int32 TexCoordIndex = MIR::ExternalInputToTexCoordIndex(ExternalInput->Id);
-		Statistics.NumTexCoords = FMath::Max(Statistics.NumTexCoords, TexCoordIndex + 1);
-	}
-	else if (Analyzer.MaterialInterface->IsPostProcessMaterial() && MIR::IsExternalInputWorldPosition(ExternalInput->Id))
+	if (Analyzer.MaterialInterface->IsPostProcessMaterial() && MIR::IsExternalInputWorldPosition(ExternalInput->Id))
 	{
 		Analyzer.CompilationOutput->SetIsSceneTextureUsed(PPI_SceneDepth);
 	}
@@ -74,6 +67,20 @@ static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExter
 	else if (ExternalInput->Id == MIR::EExternalInput::DistanceCullFade)
 	{
 		Analyzer.CompilationOutput->bUsesDistanceCullFade = true;
+	}
+}
+
+static void AnalyzeInStageExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExternalInput* ExternalInput, MIR::EStage Stage)
+{
+	FMaterialIRModule::FStatistics& Statistics = Analyzer.Module->GetStatistics();
+
+	if (MIR::IsExternalInputTexCoordOrPartialDerivative(ExternalInput->Id) && Stage != MIR::EStage::Stage_Vertex)
+	{
+		// @massimo.tristano this follows the logic in the old translator. A better way would instead be to **allocate** an index
+		// to a texture coordinate based on usage and map that index here. 
+		int32 TexCoordIndex = MIR::ExternalInputToTexCoordIndex(ExternalInput->Id);
+		Statistics.NumInterpolatedTexCoords = FMath::Max(Statistics.NumInterpolatedTexCoords, TexCoordIndex + 1);
+		Statistics.InterpolatedTexCoordsMask |= 1 << TexCoordIndex;
 	}
 }
 
@@ -785,7 +792,7 @@ static void AnalyzeSetMaterialOutput(FMaterialIRValueAnalyzer& Analyzer, MIR::FS
 {
 	// If this output is evaluated in the vertex stage, ensure its input is also valid there.
 	// Inputs marked "PixelStageOnly" cannot be used when generating vertex-stage code
-	if (SetMaterialOutput->Stage == MIR::MaterialOutputStage_Vertex && SetMaterialOutput->Arg->HasSubgraphProperties(MIR::EGraphProperties::PixelStageOnly))
+	if (SetMaterialOutput->Frequency == MIR::EMaterialOutputFrequency::PerVertex && SetMaterialOutput->Arg->HasSubgraphProperties(MIR::EGraphProperties::PixelStageOnly))
 	{
 		Analyzer.Module->AddError({}, FString::Printf(TEXT("Input to output '%s' is not available during the vertex stage."), *SetMaterialOutput->Name));
 		return;
@@ -794,9 +801,12 @@ static void AnalyzeSetMaterialOutput(FMaterialIRValueAnalyzer& Analyzer, MIR::FS
 	// Normal output cannot read the pixel normal
 	if (SetMaterialOutput->Property == EMaterialProperty::MP_Normal && SetMaterialOutput->HasSubgraphProperties(MIR::EGraphProperties::ReadsPixelNormal))
 	{
-		Analyzer.Module->AddError(nullptr, TEXT("Cannot set material attribute Normal to a value that depends on reading the pixel normal, as that would create a circular dependency."));
+		Analyzer.Module->AddError(nullptr, TEXT("Cannot set material attribute %s to a value that depends on reading the pixel normal, as that would create a circular dependency."));
 		return;
 	}
+
+	// Register the material output argument into the module. This "declares" the final output value of a material property.
+	Analyzer.Module->SetPropertyValue(SetMaterialOutput->Property, SetMaterialOutput->Arg);
 }
 
 static void AnalyzeMaterialParameterCollection(FMaterialIRValueAnalyzer& Analyzer, MIR::FMaterialParameterCollection* MaterialParameterCollection)
@@ -859,10 +869,10 @@ void FMaterialIRValueAnalyzer::Setup(UMaterialInterface* InMaterialInterface, FM
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
-	#define EXPAND_CASE(ValueType, ...) \
+	#define EXPAND_CASE(ValueType) \
 		case MIR::VK_##ValueType: \
 		{ \
-			Analyze##ValueType(*this, static_cast<MIR::F##ValueType*>(Value) , ## __VA_ARGS__); \
+			Analyze##ValueType(*this, static_cast<MIR::F##ValueType*>(Value)); \
 			break; \
 		}
 
@@ -900,6 +910,7 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 	// IMPORTANT: Before adding a case here, read the FMaterialIRValueAnalyzer documentation.
 	switch (Value->Kind)
 	{
+		EXPAND_CASE(ExternalInput);
 		EXPAND_CASE(InlineHLSL);
 		EXPAND_CASE(VTPageTableRead);
 		EXPAND_CASE(ScreenTexture);

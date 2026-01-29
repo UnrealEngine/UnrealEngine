@@ -92,31 +92,41 @@ public:
 
 public:
 #if WITH_EDITOR
-
-	static const TConstArrayView<EMaterialProperty> GetMaterialAttributesProperties();
-
-	// Returns a reference to the global material attributes aggregate used by the engine.
-	static const UMaterialAggregate* GetMaterialAttributes();
-
-	// Returns a single cached aggregate for the specified material property.
-	static const FMaterialAggregateAttribute* GetMaterialAttribute(EMaterialProperty Property);
-
-	// Maps a material property to the corresponding attribute index in the aggregate.
-	static int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property);
-
-	// Maps an attribute index back to the corresponding material property.
-	static EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex);
-
-	static inline bool IsMaterialPropertyEnabled(EMaterialProperty Property)
-	{
-		return MaterialPropertyToAttributeIndex(Property) != INDEX_NONE;
-	}
-
 	// Finds the index of an attribute in the aggregate by name.
 	int32 FindAttributeIndexByName(FName Name) const;
 
 	virtual void PostLoad() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-
 #endif // #if WITH_EDITOR
 };
+
+
+#if WITH_EDITOR
+
+// Aggregate APIs specific for the MaterialAttributes data type.
+namespace MaterialAttributesAggregate
+{
+
+// Returns an array of all the MaterialAttributes properties.
+const TConstArrayView<EMaterialProperty> GetMaterialProperties();
+
+// Returns a reference to the global material attributes aggregate used by the engine.
+const UMaterialAggregate* Get();
+
+// Returns a single cached aggregate for the specified material property.
+const FMaterialAggregateAttribute* GetAttribute(EMaterialProperty Property);
+
+// Maps a material property to the corresponding attribute index in the aggregate.
+int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property);
+
+// Maps an attribute index back to the corresponding material property.
+EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex);
+
+// Returns whether specified material Property is enabled in a MaterialAttributes aggregate with given number of custom UVs enabled.
+inline bool IsPropertyEnabled(EMaterialProperty Property)
+{
+	return MaterialPropertyToAttributeIndex(Property) != INDEX_NONE;
+}
+
+} // MaterialAttributesAggregate
+#endif // #if WITH_EDITOR

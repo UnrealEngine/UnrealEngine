@@ -70,7 +70,7 @@ EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 		case EMaterialAggregateAttributeType::SubstrateData: return MCT_Substrate;
 
 		case EMaterialAggregateAttributeType::Aggregate:
-			return Aggregate.Get() == UMaterialAggregate::GetMaterialAttributes() ? MCT_MaterialAttributes : MCT_Unknown;
+			return Aggregate.Get() == MaterialAttributesAggregate::Get() ? MCT_MaterialAttributes : MCT_Unknown;
 		
 		default:
 			checkNoEntry();
@@ -135,130 +135,6 @@ static void ClearCyclicDependencies(UMaterialAggregate* Aggregate, bool bDisplay
 	}
 }
 
-static FMaterialAggregateAttribute MakeAttributeFromMaterialProperty(EMaterialProperty Property)
-{ 
-	FMaterialAggregateAttribute Attribute;
-	Attribute.Name = (Property == MP_SubsurfaceColor) ? TEXT("Subsurface") : *FMaterialAttributeDefinitionMap::GetAttributeName(Property);
-	Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType((Property == MP_SubsurfaceColor) ? MCT_Float4 : FMaterialAttributeDefinitionMap::GetValueType(Property));
-	
-	//ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
-	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property); // Should that be changed for substrate?
-	
-	return Attribute;
-}
-
-struct FMaterialAttributePropertyIndexMap
-{
-	// Constant time lookups for Property/Index mapping
-	EMaterialProperty IndexToProperty[MP_MAX];
-	int PropertyToIndex[MP_MAX];
-
-	int NumAttributes = 0;
-
-	static const FMaterialAttributePropertyIndexMap& Get()
-	{
-		static const FMaterialAttributePropertyIndexMap MaterialAttributeProperties;
-		return MaterialAttributeProperties;
-	}
-
-	// This map is the ground truth for which material properties we compile in the new compiler.
-	// Dynamically extendable whilst retaining constant time referencing.
-	FMaterialAttributePropertyIndexMap()
-	{
-		//Initialise all empty values to defaults so we aren't referencing incorrect data after creating the maps
-		for (int32 ArrayIndex = 0; ArrayIndex < MP_MAX; ArrayIndex++)
-		{
-			IndexToProperty[ArrayIndex] = MP_MAX;
-			PropertyToIndex[ArrayIndex] = INDEX_NONE;
-		}
-
-		// The normal input is read back from the value set in the material attribute.
-		// For this reason, the normal attribute is evaluated and set first, ensuring that
-		// other inputs can read its value.
-		PushAttribute(MP_Normal);
-
-		PushAttribute(MP_BaseColor);
-		PushAttribute(MP_Metallic);
-		PushAttribute(MP_Specular);
-		PushAttribute(MP_Roughness);
-		PushAttribute(MP_Anisotropy);
-		PushAttribute(MP_EmissiveColor);
-		PushAttribute(MP_Opacity);
-		PushAttribute(MP_OpacityMask);
-		PushAttribute(MP_Tangent);
-		PushAttribute(MP_WorldPositionOffset);
-		PushAttribute(MP_SubsurfaceColor);
-		PushAttribute(MP_CustomData0);
-		PushAttribute(MP_CustomData1);
-		PushAttribute(MP_AmbientOcclusion);
-		PushAttribute(MP_Refraction);
-		PushAttribute(MP_PixelDepthOffset);
-		PushAttribute(MP_ShadingModel);
-		PushAttribute(MP_Displacement);
-
-		// Bridge legacy material attributes to Substrate's inputs last (when required)
-		if (Substrate::IsSubstrateEnabled())
-		{			
-			PushAttribute(MP_FrontMaterial);
-			PushAttribute(MP_SurfaceThickness);
-		}
-	}
-
-	void PushAttribute(EMaterialProperty Property)
-	{
-		IndexToProperty[NumAttributes] = Property;
-		PropertyToIndex[Property] = NumAttributes++;
-	}
-
-	bool IsValidIndex(int32 Index) const
-	{
-		return Index >= 0 && Index < NumAttributes;
-	}
-};
-
-const TConstArrayView<EMaterialProperty> UMaterialAggregate::GetMaterialAttributesProperties()
-{
-	return { FMaterialAttributePropertyIndexMap::Get().IndexToProperty, FMaterialAttributePropertyIndexMap::Get().NumAttributes };
-}
-
-const UMaterialAggregate* UMaterialAggregate::GetMaterialAttributes()
-{
-	static TObjectPtr<UMaterialAggregate> Instance = []
-	{
-		TObjectPtr<UMaterialAggregate> MA = NewObject<UMaterialAggregate>(GetTransientPackage());
-		MA->Rename(TEXT("MaterialAttributes"));
-		MA->AddToRoot();
-		for (EMaterialProperty Property : GetMaterialAttributesProperties())
-		{
-			MA->Attributes.Add(MakeAttributeFromMaterialProperty(Property));
-		}
-		return MA;
-	}();
-	return Instance.Get();
-}
-
-const FMaterialAggregateAttribute* UMaterialAggregate::GetMaterialAttribute(EMaterialProperty Property)
-{
-	int32 PropertyIndex = MaterialPropertyToAttributeIndex(Property);
-	if (FMaterialAttributePropertyIndexMap::Get().IsValidIndex(PropertyIndex))
-	{
-		return &GetMaterialAttributes()->Attributes[PropertyIndex];
-	}
-	return nullptr;
-}
-
-int32 UMaterialAggregate::MaterialPropertyToAttributeIndex(EMaterialProperty Property)
-{
-	check(Property < MP_MAX);
-	return (Property < MP_MAX) ? FMaterialAttributePropertyIndexMap::Get().PropertyToIndex[Property] : INDEX_NONE;
-}
-
-EMaterialProperty UMaterialAggregate::AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex)
-{
-	ensure(FMaterialAttributePropertyIndexMap::Get().IsValidIndex(MaterialAttributeIndex));
-	return FMaterialAttributePropertyIndexMap::Get().IndexToProperty[MaterialAttributeIndex];
-}
-
 int32 UMaterialAggregate::FindAttributeIndexByName(FName Name) const
 {
 	return Attributes.IndexOfByPredicate([Name](const FMaterialAggregateAttribute& Attribute)
@@ -301,4 +177,149 @@ void UMaterialAggregate::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	}
 }
 
-#endif // WITH_EDITOR
+#endif // #if WITH_EDITOR
+
+#if WITH_EDITOR
+namespace MaterialAttributesAggregate
+{
+
+static FMaterialAggregateAttribute MakeAttributeFromProperty(EMaterialProperty Property)
+{ 
+	FMaterialAggregateAttribute Attribute;
+	Attribute.Name = (Property == MP_SubsurfaceColor) ? TEXT("Subsurface") : *FMaterialAttributeDefinitionMap::GetAttributeName(Property);
+	Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType((Property == MP_SubsurfaceColor) ? MCT_Float4 : FMaterialAttributeDefinitionMap::GetValueType(Property));
+	
+	//ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
+	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property); // Should that be changed for substrate?
+	
+	return Attribute;
+}
+
+struct FAttributePropertyIndexMap
+{
+	static const uint32 NumMaxCustomizedUVs = 8;
+
+	// Constant time lookups for Property/Index mapping
+	EMaterialProperty IndexToProperty[MP_MAX];
+
+	//
+	int PropertyToIndex[MP_MAX];
+
+	//
+	int NumAttributes = 0;
+
+	static const FAttributePropertyIndexMap& Get()
+	{
+		static const FAttributePropertyIndexMap Instance;
+		return Instance;
+	}
+
+	// This map is the ground truth for which material properties we compile in the new compiler.
+	// Dynamically extendable whilst retaining constant time referencing.
+	FAttributePropertyIndexMap()
+	{
+		//Initialise all empty values to defaults so we aren't referencing incorrect data after creating the maps
+		for (int32 ArrayIndex = 0; ArrayIndex < MP_MAX; ArrayIndex++)
+		{
+			IndexToProperty[ArrayIndex] = MP_MAX;
+			PropertyToIndex[ArrayIndex] = INDEX_NONE;
+		}
+
+		// The normal input is read back from the value set in the material attribute.
+		// For this reason, the normal attribute is evaluated and set first, ensuring that
+		// other inputs can read its value.
+		PushAttribute(MP_Normal);
+
+		PushAttribute(MP_BaseColor);
+		PushAttribute(MP_Metallic);
+		PushAttribute(MP_Specular);
+		PushAttribute(MP_Roughness);
+		PushAttribute(MP_Anisotropy);
+		PushAttribute(MP_EmissiveColor);
+		PushAttribute(MP_Opacity);
+		PushAttribute(MP_OpacityMask);
+		PushAttribute(MP_Tangent);
+		PushAttribute(MP_WorldPositionOffset);
+		PushAttribute(MP_SubsurfaceColor);
+		PushAttribute(MP_CustomData0);
+		PushAttribute(MP_CustomData1);
+		PushAttribute(MP_AmbientOcclusion);
+		PushAttribute(MP_Refraction);
+		PushAttribute(MP_CustomizedUVs0);
+		PushAttribute(MP_CustomizedUVs1);
+		PushAttribute(MP_CustomizedUVs2);
+		PushAttribute(MP_CustomizedUVs3);
+		PushAttribute(MP_CustomizedUVs4);
+		PushAttribute(MP_CustomizedUVs5);
+		PushAttribute(MP_CustomizedUVs6);
+		PushAttribute(MP_CustomizedUVs7);
+		PushAttribute(MP_PixelDepthOffset);
+		PushAttribute(MP_ShadingModel);
+		PushAttribute(MP_Displacement);
+
+		// Bridge legacy material attributes to Substrate's inputs last (when required)
+		if (Substrate::IsSubstrateEnabled())
+		{			
+			PushAttribute(MP_FrontMaterial);
+			PushAttribute(MP_SurfaceThickness);
+		}
+	}
+
+	void PushAttribute(EMaterialProperty Property)
+	{
+		IndexToProperty[NumAttributes] = Property;
+		PropertyToIndex[Property] = NumAttributes++;
+	}
+
+	bool IsValidIndex(int32 Index) const
+	{
+		return Index >= 0 && Index < NumAttributes;
+	}
+};
+
+const TConstArrayView<EMaterialProperty> GetMaterialProperties()
+{
+	const auto& Properties = FAttributePropertyIndexMap::Get();
+	return { Properties.IndexToProperty, Properties.NumAttributes };
+}
+
+const UMaterialAggregate* Get()
+{
+	static const TObjectPtr<UMaterialAggregate> Instance = [] () {
+		TObjectPtr<UMaterialAggregate> MA = NewObject<UMaterialAggregate>(GetTransientPackage());
+		MA->Rename(TEXT("MaterialAttributes"));
+		MA->AddToRoot();
+		for (EMaterialProperty Property : GetMaterialProperties())
+		{
+			MA->Attributes.Add(MakeAttributeFromProperty(Property));
+		}
+		return MA;
+	}();
+	return Instance.Get();
+}
+
+const FMaterialAggregateAttribute* GetAttribute(EMaterialProperty Property)
+{
+	int32 PropertyIndex = MaterialPropertyToAttributeIndex( Property);
+	if (FAttributePropertyIndexMap::Get().IsValidIndex(PropertyIndex))
+	{
+		return &Get()->Attributes[PropertyIndex];
+	}
+	return nullptr;
+}
+
+int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property)
+{
+	check(Property < MP_MAX);
+	return (Property < MP_MAX) ? FAttributePropertyIndexMap::Get().PropertyToIndex[Property] : INDEX_NONE;
+}
+
+EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex)
+{
+	ensure(FAttributePropertyIndexMap::Get().IsValidIndex(MaterialAttributeIndex));
+	return FAttributePropertyIndexMap::Get().IndexToProperty[MaterialAttributeIndex];
+}
+
+} // MaterialAttributesAggregate
+#endif // #if WITH_EDITOR
+

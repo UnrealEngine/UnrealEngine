@@ -23254,7 +23254,7 @@ const UMaterialAggregate* UMaterialExpressionAggregate::GetAggregate() const
 {
 	switch (Kind)
 	{
-		case EMaterialExpressionMakeAggregateKind::MaterialAttributes: return UMaterialAggregate::GetMaterialAttributes();
+		case EMaterialExpressionMakeAggregateKind::MaterialAttributes: return MaterialAttributesAggregate::Get();
 		case EMaterialExpressionMakeAggregateKind::UserDefined: return UserAggregate;
 		default: checkNoEntry(); return nullptr;
 	}
@@ -23273,6 +23273,23 @@ const FMaterialAggregateAttribute* UMaterialExpressionAggregate::GetAggregateAtt
 	return nullptr;
 }
 
+static bool IsAggregateAttributeEnabled(const UMaterial* Material, const UMaterialAggregate* Aggregate, int AttributeIndex, const TArray<FName>& UsedAttributeNames)
+{
+	if (Aggregate == MaterialAttributesAggregate::Get())
+	{
+		EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(AttributeIndex);
+		if (Property <= MP_CustomizedUVs7 && Property >= MP_CustomizedUVs0 + Material->NumCustomizedUVs)
+		{
+			return false;
+		}
+	}
+	if (UsedAttributeNames.Contains(Aggregate->Attributes[AttributeIndex].Name))
+	{
+		return false;
+	}
+	return true;
+}
+
 TArray<FString> UMaterialExpressionAggregate::GetPossibleAttributeNames() const
 {
 	TArray<FString> Values;
@@ -23280,7 +23297,7 @@ TArray<FString> UMaterialExpressionAggregate::GetPossibleAttributeNames() const
 	{
 		for (int32 i = 0; i < Aggregate->Attributes.Num(); ++i)
 		{
-			if (!AttributeNames.Contains(Aggregate->Attributes[i].Name))
+			if (IsAggregateAttributeEnabled(Material, Aggregate, i, AttributeNames))
 			{
 				Values.Add(Aggregate->Attributes[i].Name.ToString());
 			}
@@ -23335,7 +23352,7 @@ static EMaterialValueType GetPinValueType(const UMaterialExpressionAggregate* Ex
 	check(PinIndex >= 0);
 	if (PinIndex == 0)
 	{
-		return Expr->GetAggregate() == UMaterialAggregate::GetMaterialAttributes() ? MCT_MaterialAttributes : MCT_Unknown;
+		return Expr->GetAggregate() == MaterialAttributesAggregate::Get() ? MCT_MaterialAttributes : MCT_Unknown;
 	}
 	if (const FMaterialAggregateAttribute* Attribute = Expr->GetAggregateAttribute(PinIndex - 1))
 	{
@@ -23366,13 +23383,13 @@ void UMaterialExpressionAggregate::PreEditChange(FProperty* PropertyAboutToChang
 	PreEditData.Entries = Entries;
 }
 
-static FName PickAvailableAttribute(const UMaterialAggregate* Aggregate, const TArray<FName>& AttributeNames)
+static FName PickAvailableAttribute(const UMaterial* Material, const UMaterialAggregate* Aggregate, const TArray<FName>& AttributeNames)
 {
 	if (Aggregate)
 	{
 		for (int i = 0; i < Aggregate->Attributes.Num(); ++i)
 		{
-			if (!AttributeNames.Contains(Aggregate->Attributes[i].Name))
+			if (IsAggregateAttributeEnabled(Material, Aggregate, i, AttributeNames))
 			{
 				return Aggregate->Attributes[i].Name;
 			}
@@ -23404,7 +23421,7 @@ void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent&
         {
             if (AttributeNames[i] == NAME_None)
             {
-                AttributeNames[i] = PickAvailableAttribute(Aggregate, AttributeNames);
+                AttributeNames[i] = PickAvailableAttribute(Material, Aggregate, AttributeNames);
                 if (AttributeNames[i] == NAME_None)
                 {
                     AttributeNames.RemoveAt(i);

@@ -2985,12 +2985,12 @@ void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
 		PushAttributeAssignment(EMaterialProperty(MP_CustomizedUVs0 + i), &CustomizedUVs[i]);
 	}
 
-	Em.Output(0, Em.Aggregate(UMaterialAggregate::GetMaterialAttributes(), {}, Assignments.Left(NumAssignments)));
+	Em.Output(0, Em.Aggregate(MaterialAttributesAggregate::Get(), {}, Assignments.Left(NumAssignments)));
 }
 
 void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 {
-	FValueRef Prototype = Em.CheckIsAggregate(Em.Input(&MaterialAttributes), UMaterialAggregate::GetMaterialAttributes());
+	FValueRef Prototype = Em.CheckIsAggregate(Em.Input(&MaterialAttributes), MaterialAttributesAggregate::Get());
 	UE_MIR_CHECKPOINT(Em);
 
 	static const EMaterialProperty Properties[] = {
@@ -3017,7 +3017,7 @@ void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Properties); ++Index)
 	{
-		Em.Output(Index, Em.Subscript(Prototype, UMaterialAggregate::MaterialPropertyToAttributeIndex(Properties[Index])));
+		Em.Output(Index, Em.Subscript(Prototype, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Properties[Index])));
 	}
 }
 
@@ -3047,13 +3047,13 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	CheckMaterialAttributesExpression(Em, AttributeGetTypes);
 
-	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&MaterialAttributes), UMaterialAggregate::GetMaterialAttributes());
+	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&MaterialAttributes), MaterialAttributesAggregate::Get());
 	
 	UE_MIR_CHECKPOINT(Em);
 	
 	Em.Output(0, Prototype);
 
-	const UMaterialAggregate* MaterialAttributesAggregate = UMaterialAggregate::GetMaterialAttributes();
+	const UMaterialAggregate* MaterialAttributesAggregate = MaterialAttributesAggregate::Get();
 	for (int32 i = 0; i < AttributeGetTypes.Num(); ++i)
 	{
 		EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(AttributeGetTypes[i]);
@@ -3069,11 +3069,11 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	CheckMaterialAttributesExpression(Em, AttributeSetTypes);
 	
-	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&Inputs[0]), UMaterialAggregate::GetMaterialAttributes());
+	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&Inputs[0]), MaterialAttributesAggregate::Get());
 	
 	UE_MIR_CHECKPOINT(Em);
 
-	const UMaterialAggregate* MaterialAttributesAggregate = UMaterialAggregate::GetMaterialAttributes();
+	const UMaterialAggregate* MaterialAttributesAggregate = MaterialAttributesAggregate::Get();
 	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ AttributeSetTypes.Num() };
 	int32 NumAssignments = 0;
 
@@ -3088,7 +3088,7 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 		}
 	}
 
-	Prototype = Em.Aggregate(UMaterialAggregate::GetMaterialAttributes(), Prototype, Assignments.Left(NumAssignments));
+	Prototype = Em.Aggregate(MaterialAttributesAggregate::Get(), Prototype, Assignments.Left(NumAssignments));
 
 	Em.Output(0, Prototype);
 }
@@ -3096,7 +3096,7 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 // Utility to input a MaterialAttributes value, or return the default instance (with each attribute set to zero). 
 static FValueRef InputDefaultMaterialAttributes(MIR::FEmitter& Em, FExpressionInput* Input)
 {
-	const UMaterialAggregate* MaterialAttributes = UMaterialAggregate::GetMaterialAttributes();
+	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
 	FValueRef Value = Em.CheckIsAggregate(Em.TryInput(Input), MaterialAttributes);
 	return Value ? Value : Em.Aggregate(MaterialAttributes);
 }
@@ -3130,9 +3130,9 @@ static FValueRef BlendAggregate(MIR::FEmitter& Em,
 	for (int32 i = 0; i < MaterialAggregate->Attributes.Num(); ++i)
 	{
 		EMaterialExpressionBlendMode BlendMode = PixelAttributesBlendMode;
-		if (MaterialAggregate == UMaterialAggregate::GetMaterialAttributes())
+		if (MaterialAggregate == MaterialAttributesAggregate::Get())
 		{
-			EMaterialProperty Property = UMaterialAggregate::AttributeIndexToMaterialProperty(i);
+			EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i);
 			BlendMode = (Property == MP_WorldPositionOffset) ? VertexAttributesBlendMode : PixelAttributesBlendMode;
 		}
 
@@ -3195,7 +3195,7 @@ static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttr
 
 void UMaterialExpressionBlendMaterialAttributes::Build(MIR::FEmitter& Em)
 {
-	const UMaterialAggregate* MaterialAttributes = UMaterialAggregate::GetMaterialAttributes();
+	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
 	
 	FValueRef AValue = InputDefaultMaterialAttributes(Em, &A);
 	FValueRef BValue = InputDefaultMaterialAttributes(Em, &B);
@@ -3789,7 +3789,7 @@ static MIR::FType CustomMaterialOutputTypeToMIR(ECustomMaterialOutputType Type)
 		case CMOT_Float2: return MIR::FType::MakeFloatVector(2);
 		case CMOT_Float3: return MIR::FType::MakeFloatVector(3);
 		case CMOT_Float4: return MIR::FType::MakeFloatVector(4);
-		case CMOT_MaterialAttributes: return MIR::FType::MakeAggregate(UMaterialAggregate::GetMaterialAttributes());
+		case CMOT_MaterialAttributes: return MIR::FType::MakeAggregate(MaterialAttributesAggregate::Get());
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -4240,31 +4240,31 @@ void UMaterialExpressionSwitch::Build(MIR::FEmitter& Em)
 void UMaterialExpressionTangentOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 1);
-	Em.SetCustomOutputs(TEXTVIEW("TangentOutput"), { &InputValue, 1 }, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("TangentOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionBentNormalCustomOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
-	Em.SetCustomOutputs(TEXTVIEW("BentNormal"), { &InputValue, 1 }, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("BentNormal"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionClearCoatNormalCustomOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
-	Em.SetCustomOutputs(TEXTVIEW("ClearCoatBottomNormal"), { &InputValue, 1 }, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("ClearCoatBottomNormal"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionFirstPersonOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&FirstPersonInterpolationAlpha, ConstFirstPersonInterpolationAlpha), 1);
-	Em.SetCustomOutputs(TEXTVIEW("FirstPersonOutput"), { &InputValue, 1 }, MIR::MaterialOutputStage_Vertex);
+	Em.SetCustomOutputs(TEXTVIEW("FirstPersonOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerVertex);
 }
 
 void UMaterialExpressionMotionVectorWorldOffsetOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
-	Em.SetCustomOutputs(TEXTVIEW("MotionVectorWorldOffsetOutput"), { &InputValue, 1 }, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("MotionVectorWorldOffsetOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)
@@ -4287,8 +4287,7 @@ void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)
 		PhaseGValue ? Em.CastToFloat(PhaseGValue, 1) : Em.ConstantFloat(0.f),
 		Em.CastToFloat(Em.InputDefaultFloat(&ColorScaleBehindWater, 0.f), 1),
 	};
-	  
-	Em.SetCustomOutputs(TEXTVIEW("SingleLayerWaterMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("SingleLayerWaterMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionSubsurfaceMediumMaterialOutput::Build(MIR::FEmitter& Em)
@@ -4298,7 +4297,7 @@ void UMaterialExpressionSubsurfaceMediumMaterialOutput::Build(MIR::FEmitter& Em)
 		Em.CastToFloat(Em.Input(&MeanFreePath), 3),
 		Em.CastToFloat(Em.Input(&ScatteringDistribution), 1),
 	};
-	Em.SetCustomOutputs(TEXTVIEW("SubsurfaceMediumMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("SubsurfaceMediumMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionThinTranslucentMaterialOutput::Build(MIR::FEmitter& Em)
@@ -4308,7 +4307,7 @@ void UMaterialExpressionThinTranslucentMaterialOutput::Build(MIR::FEmitter& Em)
 		Em.CastToFloat(Em.InputDefaultFloat3(&TransmittanceColor, {0.5f, 0.5f, 0.5f}), 3),
 		Em.CastToFloat(Em.InputDefaultFloat(&SurfaceCoverage, 1.0f), 1),
 	};
-	Em.SetCustomOutputs(TEXTVIEW("ThinTranslucentMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("ThinTranslucentMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionVolumetricAdvancedMaterialInput::Build(MIR::FEmitter& Em)
@@ -4330,7 +4329,7 @@ void UMaterialExpressionVolumetricAdvancedMaterialOutput::Build(MIR::FEmitter& E
 		Em.CastToFloat(Em.InputDefaultFloat(&MultiScatteringEccentricity, ConstMultiScatteringEccentricity), 1),
 		Em.CastToFloat(Em.InputDefaultFloat4(&ConservativeDensity, FVector4f{ 1.0f, 1.0f, 1.0f, 1.0f }), 4),
 	};
-	Em.SetCustomOutputs(TEXTVIEW("VolumetricAdvancedMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("VolumetricAdvancedMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(MIR::FEmitter& Em)
@@ -4339,7 +4338,7 @@ void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(MIR::FEmitter& Em)
 	{
 		Em.CastToFloat(Em.InputDefaultFloat3(&TransmittanceColor, { 1.0f, 1.0f, 1.0f }), 3),
 	};
-	Em.SetCustomOutputs(TEXTVIEW("AbsorptionMediumMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("AbsorptionMediumMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionDecalMipmapLevel::Build(MIR::FEmitter& Em)
@@ -4703,7 +4702,7 @@ void UMaterialExpressionSpeedTree::Build(MIR::FEmitter& Em)
 		[](FMaterialIRModule* Module, uintptr_t)
 		{
 			Module->AddEnvironmentDefine(TEXT("USES_SPEEDTREE"));
-			Module->GetStatistics().NumTexCoords = FMath::Max(Module->GetStatistics().NumTexCoords, 8);
+			Module->GetStatistics().NumInterpolatedTexCoords = FMath::Max(Module->GetStatistics().NumInterpolatedTexCoords, 8);
 		});
 
 	TStaticArray<FValueRef, MIR::EStage::NumStages> ValuePerStage = {};
@@ -4789,7 +4788,7 @@ void UMaterialExpressionNeuralNetworkInput::Build(MIR::FEmitter& Em)
 		Em.CastToFloat(Em.InputDefaultFloat(&Mask, 1.0f), 1)
 	};
 
-	Em.SetCustomOutputs(TEXTVIEW("NeuralInput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+	Em.SetCustomOutputs(TEXTVIEW("NeuralInput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
@@ -4888,14 +4887,14 @@ FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLoca
 
 	SubstrateSharedNormalParamName = FString(TEXT("SubstrateNormal"));
 	SubstrateSharedNormalParamName.AppendInt(FinalSharedLocalBasisIndex);
-	Em->SetCustomOutputs(SubstrateSharedNormalParamName, { NormalArg, 1 }, MIR::MaterialOutputStage_Pixel);
+	Em->SetCustomOutputs(SubstrateSharedNormalParamName, { NormalArg, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 	SubstrateSharedNormalParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedNormalParamName);
 
 	// Always write tangent even if not used later for now.
 	SubstrateSharedTangentParamName = FString(TEXT("SubstrateTangent"));
 	SubstrateSharedTangentParamName.AppendInt(FinalSharedLocalBasisIndex);
 	FValueRef DefaultTangent = EmitVertexTangent(*Em);
-	Em->SetCustomOutputs(SubstrateSharedTangentParamName, { TangentArg ? TangentArg : &DefaultTangent, 1}, MIR::MaterialOutputStage_Pixel);
+	Em->SetCustomOutputs(SubstrateSharedTangentParamName, { TangentArg ? TangentArg : &DefaultTangent, 1}, MIR::EMaterialOutputFrequency::PerPixel);
 	SubstrateSharedTangentParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedTangentParamName);
 
 	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];

@@ -59,9 +59,9 @@ enum class EValueFlags : uint8
 	// Value has been analyzed for the compute stage.
 	AnalyzedForStageCompute = 1 << 2,
 
-	// Value has been analyzed in some stage.
-	AnalyzedInAnyStage = 1 << 3,
-
+	// Mask that includes all the analyzed flag in all stages.
+	AnalyzedInAllStagesMask = AnalyzedForStageVertex | AnalyzedForStagePixel | AnalyzedForStageCompute,
+	
 	// Whether to substitute abstract tokens like "<PREV>" in code expressions of InlineHLSL instructions.
 	SubstituteTags = 1 << 4,
 
@@ -743,10 +743,10 @@ struct TComposite : FComposite
 };
 
 // Whether a material output should be computed per-vertex or per-pixel.
-enum EMaterialOutputStage
+enum class EMaterialOutputFrequency
 {
-	MaterialOutputStage_Vertex,
-	MaterialOutputStage_Pixel,
+	PerVertex,
+	PerPixel,
 };
 
 // Instruction that sets material attribute (i.e., "BaseColor") to its value.
@@ -756,7 +756,7 @@ struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput, 1>
 	EMaterialProperty Property : 16;
 	
 	// Whether this output is evaluated per-vertex or per-pixel.
-	EMaterialOutputStage Stage : 16;
+	EMaterialOutputFrequency Frequency : 16;
 
 	// The name of this material output (e.g. "BaseColor")
 	FSimpleStringView Name;

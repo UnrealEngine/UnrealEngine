@@ -33,17 +33,17 @@ public:
 	// Stores information about the resources used by the translated material.
 	struct FStatistics
 	{
-		// Tracks external inputs used per frequency.
-		TBitArray<> ExternalInputUsedMask[MIR::NumStages]; 
+		// Mask to identify which TexCoord indices are actually used in the pixel/compute stages.
+		int32 InterpolatedTexCoordsMask{};
 
-		// Number of texture coordinates used by the material.
-		int32 NumTexCoords;
+		// Number of texture coordinates used by the material in the pixel/compute stages.
+		int32 NumInterpolatedTexCoords{};
 		
 		// Total number of user vertex-interpolator float registers used by the material.
-		int32 NumUsedVertexInterpolatorFloatRegisters;
+		int32 NumUsedVertexInterpolatorFloatRegisters{};
 
 		// Dynamic particle parameter indices used by this material.
-		uint32 DynamicParticleParameterMask;
+		uint32 DynamicParticleParameterMask{};
 	};
 
 	// An entry point is a sequence of instructions that evaluates a set of "output" instructions.

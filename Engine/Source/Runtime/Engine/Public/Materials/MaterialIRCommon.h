@@ -123,6 +123,14 @@ bool Find(const TMap<TKey, TValue>& Map, const TKey& Key, TValue& OutValue)
 	return false;
 }
 
+// Returns whether given property is a customized UV.
+static inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
+{
+	return Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7;
+}
+
+static constexpr int MaxNumCustomizedUVs = 8;
+
 } // namespace MIR
 
 #define UE_MIR_UNREACHABLE() { check(!"Unreachable"); UE_ASSUME(false); }

@@ -504,7 +504,7 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 		case EMaterialAggregateAttributeType::Float2: return FType::MakeVector(EScalarKind::Float, 2);
 		case EMaterialAggregateAttributeType::Float3: return FType::MakeVector(EScalarKind::Float, 3);
 		case EMaterialAggregateAttributeType::Float4: return FType::MakeVector(EScalarKind::Float, 4);
-		case EMaterialAggregateAttributeType::MaterialAttributes: return FType::MakeAggregate(UMaterialAggregate::GetMaterialAttributes());
+		case EMaterialAggregateAttributeType::MaterialAttributes: return FType::MakeAggregate(MaterialAttributesAggregate::Get());
 		case EMaterialAggregateAttributeType::SubstrateData: return FType::MakeSubstrateData();
 		case EMaterialAggregateAttributeType::Aggregate: return FType::MakeAggregate(Aggregate->Attributes[AttributeIndex].Aggregate.Get());
 		default: UE_MIR_UNREACHABLE();
@@ -1397,7 +1397,7 @@ FValueRef FEmitter::ScreenTexture(EScreenTexture TextureKind)
 
 // Helper function to create a single SetMaterialOutput instruction. It is used to create
 // the final instruction for both base material attributes and custom outputs.
-static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputStage Stage, FValueRef Arg)
+static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg)
 {
 	// Material attributes is not a real material attribute, the translator should never create a SetMaterialOutput on this property.
 	check(Property != MP_MaterialAttributes); 
@@ -1405,7 +1405,7 @@ static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModu
 	// Create the set material output instruction.
 	FSetMaterialOutput* Instr = EmitNew<FSetMaterialOutput>(Em, FType::MakeVoid());
 	Instr->Property           = Property;
-	Instr->Stage	          = Stage;
+	Instr->Frequency	      = Frequency;
 	Instr->Name               = Module->InternString(Name);
 	Instr->Arg                = Arg;
 
@@ -1415,7 +1415,7 @@ static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModu
                     : 1; 								// All other attributes (BaseColor, Emissive, etc)
 
 	// Add the instruction to list of outputs of the stages it is evaluated in.
-	if (Stage == MaterialOutputStage_Vertex)
+	if (Frequency == EMaterialOutputFrequency::PerVertex)
 	{
 		Module->GetEntryPoint(MIR::Stage_Vertex).Outputs.Push(Instr);
 	}
@@ -1428,17 +1428,23 @@ static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModu
 	return Instr;
 }
 
+static bool IsVertexStageMaterialProperty(EMaterialProperty Property)
+{
+	return Property == MP_WorldPositionOffset
+		|| (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7);
+}
+
 void FEmitter::Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg)
 {
 	checkf(Property != MP_CustomOutput, TEXT("This API does not support CustomOutputs, use SetCustomOutput() instead."));
 
-	FString Name         = UMaterialAggregate::GetMaterialAttribute(Property)->Name.ToString();
-	EMaterialOutputStage Stage = (Property == MP_WorldPositionOffset) ? MIR::MaterialOutputStage_Vertex : MIR::MaterialOutputStage_Pixel;
+	const FString Name          	 	= MaterialAttributesAggregate::GetAttribute(Property)->Name.ToString();
+	const EMaterialOutputFrequency Freq = IsVertexStageMaterialProperty(Property) ? MIR::EMaterialOutputFrequency::PerVertex : MIR::EMaterialOutputFrequency::PerPixel;
 
-	CreateSetMaterialOutput(*this, Module, Name, Property, Stage, Arg);
+	CreateSetMaterialOutput(*this, Module, Name, Property, Freq, Arg);
 }
 
-void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputStage Stage)
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency)
 {
 	// If this is a custom output, check that its name is unique.
 	for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
@@ -1472,7 +1478,7 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 		int32 NameLen = Name.Len() + FCString::Snprintf(TempNameBuffer.GetData() + Name.Len(), TempNameBuffer.Num() - Name.Len(), TEXT("%d"), i);
 
 		// Create the SetMaterialOutput instruction
-		FSetMaterialOutput* Instr = CreateSetMaterialOutput(*this, Module, { TempNameBuffer.GetData(), NameLen }, MP_CustomOutput, Stage, Args[i]);
+		FSetMaterialOutput* Instr = CreateSetMaterialOutput(*this, Module, { TempNameBuffer.GetData(), NameLen }, MP_CustomOutput, Frequency, Args[i]);
 	
 		// Push the instruction to the custom outputs in the module
 		Module->AddCustomOutput(Instr);
@@ -1644,7 +1650,7 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate)
 	return Aggregate(InAggregate, {}, TConstArrayView<FValueRef>{});
 }
 
-static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, const UMaterialInterface* Material, const FMaterialAggregateAttribute& Attribute)
+static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, UMaterialInterface* Material, const FMaterialAggregateAttribute& Attribute)
 {
 	switch (Attribute.Type)
 	{
@@ -1661,7 +1667,7 @@ static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, const UMaterialInt
 		case EMaterialAggregateAttributeType::Float3: return Emitter.ConstantFloat3({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y, (TFloat)Attribute.DefaultValue.Z });
 		case EMaterialAggregateAttributeType::Float4: return Emitter.ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
 		case EMaterialAggregateAttributeType::ShadingModel: return Emitter.ConstantInt((TInteger)Material->GetShadingModels().GetFirstShadingModel());
-		case EMaterialAggregateAttributeType::MaterialAttributes: return Emitter.Aggregate(UMaterialAggregate::GetMaterialAttributes());
+		case EMaterialAggregateAttributeType::MaterialAttributes: return Emitter.Aggregate(MaterialAttributesAggregate::Get());
 		case EMaterialAggregateAttributeType::SubstrateData: return Emitter.SubstrateDefaultSlab();
 		case EMaterialAggregateAttributeType::Aggregate: return Emitter.Aggregate(Attribute.Aggregate);
 		default: UE_MIR_UNREACHABLE();
@@ -4231,7 +4237,7 @@ FValueRef FEmitter::InlineHLSL(const FMaterialExternalCodeDeclaration* InExterna
 	}
 
 	check(InExternalCodeDeclaration != nullptr);
-	FType ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
+	FType ReturnType = FType::FromMaterialValueType( InExternalCodeDeclaration->GetReturnTypeValue());
 	return EmitInlineHLSL(*this, ReturnType, InExternalCodeDeclaration, {}, InputValues, ValueFlags, UsedGraphProperties);
 }
 

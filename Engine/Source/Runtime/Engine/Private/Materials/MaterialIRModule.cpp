@@ -39,12 +39,6 @@ void FMaterialIRModule::Empty()
 	CustomOutputGroups.Empty();
 	SubstrateData = {};
 	Allocator.Flush();
-
-	// Initialize statistics used external input usage mask.
-	for (int i = 0; i < MIR::NumStages; ++i)
-	{
-		Statistics.ExternalInputUsedMask[i].Init(false, (int)MIR::EExternalInput::Count);
-	}
 }
 
 int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint)

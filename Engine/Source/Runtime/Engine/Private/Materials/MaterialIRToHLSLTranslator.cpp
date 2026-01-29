@@ -1176,8 +1176,16 @@ struct FEntryPointCodeGen
 
 	void LowerSetMaterialOutput(const MIR::FSetMaterialOutput* SetMaterialOutput)
 	{
-		Printer << (CurrentStage != MIR::Stage_Vertex && SetMaterialOutput->Property != MP_CustomOutput ? TEXTVIEW("PixelMaterialInputs.") : TEXTVIEW("Parameters."))
-				<< SetMaterialOutput->Name.ToView() << TEXTVIEW(" = ") << LowerValue(SetMaterialOutput->Arg);
+		if (SetMaterialOutput->Property >= MP_CustomizedUVs0 && SetMaterialOutput->Property <= MP_CustomizedUVs7)
+		{
+			Printer << TEXTVIEW("Parameters.CustomizedUVs[") << (int)(SetMaterialOutput->Property - MP_CustomizedUVs0) << TEXT(']');
+		}
+		else
+		{
+			Printer << (CurrentStage != MIR::Stage_Vertex && SetMaterialOutput->Property != MP_CustomOutput ? TEXTVIEW("PixelMaterialInputs.") : TEXTVIEW("Parameters.")) << SetMaterialOutput->Name.ToView();
+		}
+
+		Printer << TEXTVIEW(" = ") << LowerValue(SetMaterialOutput->Arg);
 		
 		bLastInstructionWasSetMaterialOutput = true;
 	}
@@ -2189,7 +2197,7 @@ struct FEntryPointCodeGen
 
 		while (SlotBegin < SlotEnd)
 		{
-			const int RegisterIndex = Module->GetStatistics().NumTexCoords + SlotBegin / 2;
+			const int RegisterIndex = Module->GetStatistics().NumInterpolatedTexCoords + SlotBegin / 2;
 			const int RegisterSlotOffset = SlotBegin % 2;
 
 			// How many components fit in the current float2 from this offset. The minimum between the remaining
@@ -2270,7 +2278,7 @@ static void GenerateStageEntryPoints(const FMaterialIRModule* Module, TMap<FStri
 
 	// Generate pixel stage HLSL
 	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Pixel);
-	Result.NonNormalHLSL += TEXTVIEW(TAB "PixelMaterialInputs.Subsurface = 0;\n");
+	Result.NonNormalHLSL += TEXTVIEW("PixelMaterialInputs.Subsurface = 0;\n");
 	Result.NonNormalHLSL += CodeGen.Module->GetSubstrateData().PixelInputInitializerValuesHLSL;
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_normal"), MoveTemp(Result.NormalAttributeHLSL));
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_other_inputs"), MoveTemp(Result.NonNormalHLSL));
@@ -2281,17 +2289,23 @@ static void GenerateStageEntryPoints(const FMaterialIRModule* Module, TMap<FStri
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), MoveTemp(Result.NormalAttributeHLSL));
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), MoveTemp(Result.NonNormalHLSL));
 }
-	
-static void GenerateCustomOutputDeclarations(const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters)
+
+static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters)
 {
 	// Generate the custom output fields of the struct FMaterialPixelParameters. These fields will be computed and 
 	// set by the function that calculates all material outputs (e.g. BaseColor).
 	FHLSLPrinter VertexPrinter{ 1 };
 	FHLSLPrinter PixelPrinter{ 1 };
 
+	const int NumCustomizedUVs = Material->GetNumCustomizedUVs();
+	if (NumCustomizedUVs > 0)
+	{
+		VertexPrinter << TEXTVIEW("MaterialFloat2 CustomizedUVs[") << NumCustomizedUVs << TEXT(']') << EndOfStatement;
+	}
+
 	for (const MIR::FSetMaterialOutput* Output : Module->GetCustomOutputs())
 	{
-		FHLSLPrinter& ThePrinter = Output->Stage == MIR::MaterialOutputStage_Vertex ? VertexPrinter : PixelPrinter;
+		FHLSLPrinter& ThePrinter = Output->Frequency == MIR::EMaterialOutputFrequency::PerVertex ? VertexPrinter : PixelPrinter;
 		ThePrinter << Output->Arg->Type << TEXT(' ') << *Output->Name << EndOfStatement;
 	}
 		
@@ -2314,7 +2328,7 @@ static void GenerateCustomOutputDeclarations(const FMaterialIRModule* Module, TM
 			Printer << TEXTVIEW("#define HAVE_Get") << *Instr->Name << TEXTVIEW(" 1") << NewLine << NewLine;
 				
 			// Select the right XXXParameters HLSL struct used by this output based on its 
-			FStringView Signature = Instr->Stage == MIR::MaterialOutputStage_Vertex
+			FStringView Signature = Instr->Frequency == MIR::EMaterialOutputFrequency::PerVertex
 				? TEXTVIEW("(inout FMaterialVertexParameters Parameters)")
 				: TEXTVIEW("(inout FMaterialPixelParameters Parameters)");
 
@@ -2431,13 +2445,13 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 	// pixel_material_inputs (field declarations of the FPixelMaterialInputs struct)
 	{
 		FHLSLPrinter Printer = { 1 };
-		for (EMaterialProperty Property : UMaterialAggregate::GetMaterialAttributesProperties())
+		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
-			if (Property == MP_WorldPositionOffset) // todo: fixme
+			if (Property == MP_WorldPositionOffset || (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)) // todo: fixme
 			{
 				continue;
 			}
-			if (const FMaterialAggregateAttribute* PropertyAggregate = UMaterialAggregate::GetMaterialAttribute(Property))
+			if (const FMaterialAggregateAttribute* PropertyAggregate = MaterialAttributesAggregate::GetAttribute(Property))
 			{
 				Printer << MIR::FType::FromMaterialValueType(PropertyAggregate->ToMaterialValueType()) << TEXT(' ') << *PropertyAggregate->Name.ToString() << EndOfStatement;
 			}
@@ -2450,22 +2464,25 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 	}
 
 	const int32 NumUserVertexInterpolators = (ModuleStatistics.NumUsedVertexInterpolatorFloatRegisters + 1) / 2; // packed into float2s
-	const int32 ShaderTexCoordsArrayLength = ModuleStatistics.NumTexCoords + NumUserVertexInterpolators;
+	const int32 ShaderTexCoordsArrayLength = ModuleStatistics.NumInterpolatedTexCoords + NumUserVertexInterpolators;
 
 	// get_material_customized_u_vs
 	{
 		FHLSLPrinter Printer = { 1 };
 		for (int32 i = 0; i < ShaderTexCoordsArrayLength; i++)
 		{
-			Printer << TEXTVIEW("OutTexCoords[") << i << TEXTVIEW("] = Parameters.TexCoords[") << i << TEXT(']') << EndOfStatement;
+			const bool bIsCustomizedUV = i < MIR::MaxNumCustomizedUVs && Module->IsMaterialPropertyUsed((EMaterialProperty)(MP_CustomizedUVs0 + i));
+			Printer << TEXTVIEW("OutTexCoords[") << i << TEXTVIEW("] = Parameters.");
+			Printer << (bIsCustomizedUV ? TEXTVIEW("CustomizedUVs[") : TEXTVIEW("TexCoords["));
+			Printer << i << TEXT(']') << EndOfStatement;
 		}
 		OutParameters.Add(TEXT("get_material_customized_u_vs"), MoveTemp(Printer.Buffer));
 	}
 		
 	// texcoords parameters
 	{
-		OutParameters.Add(TEXT("num_material_texcoords"), FString::FromInt(ModuleStatistics.NumTexCoords));
-		OutParameters.Add(TEXT("num_material_texcoords_vertex"), FString::FromInt(ModuleStatistics.NumTexCoords));
+		OutParameters.Add(TEXT("num_material_texcoords"), FString::FromInt(ModuleStatistics.NumInterpolatedTexCoords));
+		OutParameters.Add(TEXT("num_material_texcoords_vertex"), FString::FromInt(ModuleStatistics.NumInterpolatedTexCoords));
 		OutParameters.Add(TEXT("num_custom_vertex_interpolators"), FString::FromInt(NumUserVertexInterpolators));
 		OutParameters.Add(TEXT("num_tex_coord_interpolators"), FString::FromInt(ShaderTexCoordsArrayLength));
 	}
@@ -2742,7 +2759,7 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutShaderParamete
 	OutShaderParameters.Empty();
 
 	GenerateStageEntryPoints(Module, OutShaderParameters);
-	GenerateCustomOutputDeclarations(Module, OutShaderParameters);
+	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters);
 	GenerateCustomFunctionsHLSL(Module, OutShaderParameters);
 	GenerateOtherTemplateStringParameters(Material, Module, OutShaderParameters);
 	GetShaderCompilerEnvironment(Material, Module, TargetPlatform, OutEnvironment);

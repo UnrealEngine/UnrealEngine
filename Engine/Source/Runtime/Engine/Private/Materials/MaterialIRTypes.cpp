@@ -115,7 +115,7 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Float3x3: return FType::MakeFloat(3, 3);
 		case MCT_Float4x4: return FType::MakeFloat(4, 4);
 		case MCT_LWCMatrix: return FType::MakeDouble(4, 4);
-		case MCT_MaterialAttributes: return FType::MakeAggregate(UMaterialAggregate::GetMaterialAttributes());
+		case MCT_MaterialAttributes: return FType::MakeAggregate(MaterialAttributesAggregate::Get());
 		case MCT_Substrate: return FType::MakeSubstrateData();
 		default: UE_MIR_UNREACHABLE();
 	}

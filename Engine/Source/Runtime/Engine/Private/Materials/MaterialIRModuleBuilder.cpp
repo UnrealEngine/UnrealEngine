@@ -109,7 +109,7 @@ struct FMaterialIRModuleBuilderImpl
 		Module->AddEntryPoint(TEXTVIEW("VertexStage"), MIR::Stage_Vertex, 1);
 
 		// Declare the entry points to evaluate both the pixel and compute stages.
-		int32 Num = UMaterialAggregate::GetMaterialAttributesProperties().Num();
+		int32 Num = MaterialAttributesAggregate::GetMaterialProperties().Num();
 		Module->AddEntryPoint(TEXTVIEW("PixelStage"), MIR::Stage_Pixel, Num);
 		Module->AddEntryPoint(TEXTVIEW("ComputeStage"), MIR::Stage_Compute, Num);
 
@@ -123,13 +123,16 @@ struct FMaterialIRModuleBuilderImpl
 		Emitter.Initialize();
 
 		// Create an IR value to hold the material attributes aggregate default
-		DefaultMaterialAggregate = Emitter.Aggregate(UMaterialAggregate::GetMaterialAttributes());
+		DefaultMaterialAggregate = Emitter.Aggregate(MaterialAttributesAggregate::Get());
 
 		// Push the root analysis context
 		AnalysisContextStack.Emplace();
 
 		// Set the preview input expression
 		PreviewInput.Expression = Builder->PreviewExpression;
+
+
+		// SUBSTRATE INITIALIZATION
 
 		// Setup Substrate translator data to process the Substrate tree and simplification.
 		FSubstrateCompilationConfig* SubstrateCompilationConfig = nullptr;	// SUBSTRATE_TODO: forward SubstrateCompilationConfig from compilation step to make substrate tab simplification preview work.
@@ -160,9 +163,20 @@ struct FMaterialIRModuleBuilderImpl
 		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, MaterialGraphNodePreviewExpression, bDoClearFunctionStack);
 	}
 
+	// Some properties may be deactivated in the material, such as CustomizedUVx properties. This function returns whether given
+	// property is active in the translating material.
+	bool PropertyIsActiveInMaterial(const EMaterialProperty Property)
+	{
+		if (MIR::IsMaterialPropertyCustomizedUV(Property) && Property >= MP_CustomizedUVs0 + Emitter.BaseMaterial->NumCustomizedUVs)
+		{
+			return false;
+		}
+		return true;
+	}
+
 	void Step_PushRootExpressionDependencies()
 	{
-		//If we are processing from the Material Attributes output node, push the dependency here.
+		//If we are processing from the Material Attributes output node, push that dependency here.
 		if (Builder->MaterialInterface->GetMaterial()->bUseMaterialAttributes)
 		{
 			FMaterialInputDescription Input;
@@ -171,8 +185,15 @@ struct FMaterialIRModuleBuilderImpl
 		}
 		else
 		{
-			for (EMaterialProperty Property : UMaterialAggregate::GetMaterialAttributesProperties())
+			// Otherwise iterate over each individual material attribute pin and push its connected expression as a dependency.
+			for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 			{
+				// Ignore deactivated properties.
+				if (!PropertyIsActiveInMaterial(Property))
+				{
+					continue;
+				}
+
 				// Read the material input associated to this property
 				FMaterialInputDescription Input;
 				GetExpressionInputDescription(Property, Input);
@@ -233,7 +254,7 @@ struct FMaterialIRModuleBuilderImpl
 		{
 			// Save the the FrontMaterial to a custom output.
 			MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(AnalysisContextStack.Last().GetOutputValue(SubstrateTranslatorData.FrontMaterialExpr->GetOutput(0))); // SUBSTRATE_TODO always assuming output 0 for now but this can be wrong for some material function
-			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputStage::MaterialOutputStage_Pixel);
+			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 		}
 
 		// Remove all substrate nodes and function calls from all the contexts.
@@ -299,7 +320,7 @@ struct FMaterialIRModuleBuilderImpl
 			{
 				// Save the output to the FrontMaterial, now fully simplified, to the custom output representing fully simplified.
 				MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(AnalysisContextStack.Last().GetOutputValue(SubstrateTranslatorData.FrontMaterialExpr->GetOutput(0)));
-				Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputStage::MaterialOutputStage_Pixel);
+				Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 
 				SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
 			}
@@ -653,7 +674,7 @@ struct FMaterialIRModuleBuilderImpl
 		// First, if the material is flagged to use the material attributes aggregate, read its value now
 		// so that we can extract its individual attributes later.
 		MIR::FValue* MaterialAttributesValue = nullptr;
-		if (Builder->MaterialInterface->GetMaterial()->bUseMaterialAttributes)
+		if (Emitter.BaseMaterial->bUseMaterialAttributes)
 		{
 			FMaterialInputDescription InputDesc;
 			GetExpressionInputDescription(MP_MaterialAttributes, InputDesc);
@@ -667,11 +688,17 @@ struct FMaterialIRModuleBuilderImpl
 			}
 
 			// Make sure a valid value is present and it is of the correct type.
-			check(!MaterialAttributesValue->IsPoison() && MaterialAttributesValue->Type.AsAggregate() == UMaterialAggregate::GetMaterialAttributes());
+			check(!MaterialAttributesValue->IsPoison() && MaterialAttributesValue->Type.AsAggregate() == MaterialAttributesAggregate::Get());
 		}
 
-		for (EMaterialProperty Property : UMaterialAggregate::GetMaterialAttributesProperties())
+		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
+			// Ignore CustomUVs properties that haven't been enabled in the base material.
+			if (!PropertyIsActiveInMaterial(Property))
+			{
+				continue;
+			}
+
 			// Get the input description of this material property (input, type, default value, etc).
 			FMaterialInputDescription InputDesc;
 			GetExpressionInputDescription(Property, InputDesc);
@@ -683,7 +710,7 @@ struct FMaterialIRModuleBuilderImpl
 			// and manually flow it into the this property material expression input pin.
 			if (MaterialAttributesValue)
 			{
-				PropertyValue = Emitter.Subscript(MaterialAttributesValue, UMaterialAggregate::MaterialPropertyToAttributeIndex(Property));
+				PropertyValue = Emitter.Subscript(MaterialAttributesValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
 			}
 			else
 			{
@@ -708,7 +735,7 @@ struct FMaterialIRModuleBuilderImpl
 						PropertyValue = Emitter.Vector3(PropertyValue, Zero, Zero);
 					}
 				}
-				else if (Property == MP_FrontMaterial )
+				else if (Property == MP_FrontMaterial)
 				{
 					// Just check that we get a struct for now. 
 					// SUBSTRATE_TODO We should probably add a proper SubstrateData struct enum?
@@ -724,6 +751,13 @@ struct FMaterialIRModuleBuilderImpl
 					PropertyValue = Emitter.Cast(PropertyValue, OutputArgType);
 				}
 			}
+			else if (MIR::IsMaterialPropertyCustomizedUV(Property))
+			{
+				// To keep backwards compatibility with the old translator, a CustomUV attribute pin with no given value
+				// does not default to (0,0) (as it should) but to the uncustomized texture coordinate. If we find a customized UV
+				// attribute with no value, simply don't emit it entirely. This will default to the default texture coordinates.
+				continue;
+			}
 			else if (Property == MP_FrontMaterial && PropertyValue == nullptr && SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion)
 			{
 				PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion();
@@ -736,7 +770,7 @@ struct FMaterialIRModuleBuilderImpl
 			else
 			{
 				// Otherwise, fallback to assigning this material output to its default value.
-				PropertyValue = Emitter.Subscript(DefaultMaterialAggregate, UMaterialAggregate::MaterialPropertyToAttributeIndex(Property));
+				PropertyValue = Emitter.Subscript(DefaultMaterialAggregate, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
 			}
 			
 			// Quit if some error occurred in the operations above.
@@ -757,9 +791,6 @@ struct FMaterialIRModuleBuilderImpl
 				MIR::FValue* SelectionColor = Emitter.Parameter(NAME_SelectionColor, ParameterMetadata);
 				PropertyValue = Emitter.Lerp(PropertyValue, Emitter.Swizzle(SelectionColor, MIR::FSwizzleMask::XYZ()), Emitter.Subscript(SelectionColor, 3));
 			}
-
-			// Set this property value onto the module
-			Module->SetPropertyValue(Property, PropertyValue);
 
 			// Emit the SetMaterialProperty instruction
 			Emitter.Private_SetMaterialOutput(Property, PropertyValue);
@@ -850,8 +881,8 @@ struct FMaterialIRModuleBuilderImpl
 			// When we are running hidden conversion (bMaterialUsesRootNodeToSubstrateHiddenConversion),
 			// We know that we will only ever have a single BSDF and shared local bases. So simply use the same non-fully-simplified as the fully-simplified version of the material too.
 			MIR::FValueRef PropertyValueRef = MIR::FValueRef(FrontMaterialPropertyValue);
-			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputStage::MaterialOutputStage_Pixel);
-			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputStage::MaterialOutputStage_Pixel);
+			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 			// We also copy the copy the shared local bases structure from within GeneratePixelInputInitializerHLSLCode.
 		}
 		else
@@ -872,12 +903,12 @@ struct FMaterialIRModuleBuilderImpl
 			const bool bValid = SubstrateTranslatorData.GenerateSubstrateTreeHLSLCode(bSubstrateFrontMaterialProvided);
 			Module->SubstrateData.TreeHLSL = SubstrateTranslatorData.SubstrateTreeHLSL;
 
-			// TOOD add that back
-			//			if (!bValid)
-			//			{
-			//				TranslationResult = EHLSLMaterialTranslatorResult::Failure;
-			//				return;
-			//			}
+			// TODO add that back
+			// if (!bValid)
+			// {
+			// 	TranslationResult = EHLSLMaterialTranslatorResult::Failure;
+			// 	return;
+			// }
 		}
 
 		// SUBSTRATE_TODO export context
@@ -945,19 +976,32 @@ struct FMaterialIRModuleBuilderImpl
 		TArray<MIR::FValue*> ValueStack{};
 		TSet<MIR::FValue*> VisitedValues{};
 
-		// Analyze the nodes in each entry point.
-		// Note: process the vertex stage last so that vertex interpolator getters in the pixel stage are analyzed first,
-		//       adding the setters in the vertex stage entry point outputs. This is done so that only actually used vertex interpolators
-		//       are compiled in.
-		check(Module->GetEntryPoint(0).Stage == MIR::EStage::Stage_Vertex);
-		for (int i = 1; i <= Module->GetNumEntryPoints(); ++i)
+		// The analysis of several vertex values (e.g. interpolators, customized UVs) depend on other non-vertex values
+		// values analysis results. For this reason, analyze stages in reverse order of execution (compute/pixel stages first,
+		// vertex stage last). For example, the entire subgraph evaluating a CustomizedUV can be optimized out if it is found
+		// that during pixel/compute stages that relative texture coordinate isn't actually used.
+		MIR::TTemporaryArray<int32> SortedEntryPointIndices { Module->GetNumEntryPoints() };
+		for (int32 i = 0; i < Module->GetNumEntryPoints(); ++i)
+		{
+			SortedEntryPointIndices[i] = i;
+		}
+		SortedEntryPointIndices.StableSort([this](int32 A, int32 B)
+		{
+			return Module->GetEntryPoint(A).Stage > Module->GetEntryPoint(B).Stage;
+		});
+
+		// Analyze all the nodes in each entry point starting from their root outputs and walking backwards along the Use edges.
+		for (int32 EntryPointIndex : SortedEntryPointIndices)
 		{
 			// Reset bookkeeping to process new output subgraph
 			ValueStack.Empty(ValueStack.Max());
 			VisitedValues.Empty(Module->Values.Num());
 
-			const int EntryPointIndex = i % Module->GetNumEntryPoints();
 			FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
+
+			// If the analysis of previous stages resulted in some outputs in this stage to be actually unnecessary, remove
+			// these optimized out root outputs now.
+			RemoveDisabledEntryPointsOutputs(EntryPoint);
 
 			// Stable sort the outputs in this entry point by their indicated priority, then name.
 			// Note: this is needed to support situations where a final entry-point instruction needs to execute
@@ -1022,10 +1066,8 @@ struct FMaterialIRModuleBuilderImpl
 
 				// If this is the first time this value is analyzed in any entry point, let the analyzer process it.
 				// Note that individual value processing is independent from the stage it runs on so we can perform it only once.
-				if (!Value->HasFlags(MIR::EValueFlags::AnalyzedInAnyStage))
+				if ((Value->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask) == MIR::EValueFlags::None)
 				{
-					Value->SetFlags(MIR::EValueFlags::AnalyzedInAnyStage);
-
 					// Flow the graph properties downstream from the value's uses into this value.
 					for (MIR::FValue* Use : Value->GetUses())
 					{
@@ -1060,6 +1102,21 @@ struct FMaterialIRModuleBuilderImpl
 		}
 
 		return Module->IsValid();
+	}
+
+	// Remove instructions from the given entry point outputs that, due to semantic analysis of previous other, are found not to contribute to the end result.
+	void RemoveDisabledEntryPointsOutputs(FMaterialIRModule::FEntryPoint& EntryPoint)
+	{
+		if (EntryPoint.Stage == MIR::Stage_Vertex)
+		{
+			EntryPoint.Outputs.RemoveAllSwap([this](const MIR::FInstruction* Instr)
+			{
+				const MIR::FSetMaterialOutput* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Instr);
+				return SetMaterialOutput
+					&& MIR::IsMaterialPropertyCustomizedUV(SetMaterialOutput->Property)
+					&& (Module->GetStatistics().InterpolatedTexCoordsMask & (1 << (SetMaterialOutput->Property - MP_CustomizedUVs0))) == 0;
+			});
+		}
 	}
 
 	bool Step_PerformModuleWideAnalysis()
@@ -1147,7 +1204,7 @@ struct FMaterialIRModuleBuilderImpl
 		CompilationOutput.UniformExpressionSet.SetParameterCollections(Module->ParameterCollections);
 
 		// NumUsedUVScalars
-		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumTexCoords * 2;
+		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumInterpolatedTexCoords * 2;
 
 		// NumVirtualTextureFeedbackRequests
 		int32 NumVirtualTextureFeedbackRequests = 0;
@@ -1205,16 +1262,19 @@ struct FMaterialIRModuleBuilderImpl
 			// This function walks the instruction graph and puts each instruction into the inner most possible block.
 			InstructionStack.Empty(InstructionStack.Max());
 
-			FMaterialIRModule::FEntryPoint& Procedure = Module->GetEntryPoint(EntryPointIndex);
+			FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
 
 			// Push all entry point final outputs onto the instruction stack to begin.
 			// Note: the first output on the stack will be the first to be evaluated in the entry point root block.
-			for (MIR::FValue* Output : Procedure.Outputs)
+			for (MIR::FValue* Output : EntryPoint.Outputs)
 			{
-				if (MIR::FInstruction* Instr = MIR::AsInstruction(Output))
+				if (Output->Kind != MIR::EValueKind::VK_Nop)
 				{
-					Instr->Linkage[EntryPointIndex].Block = &Procedure.RootBlock;
-					InstructionStack.Push(Instr);
+					if (MIR::FInstruction* Instr = MIR::AsInstruction(Output))
+					{
+						Instr->Linkage[EntryPointIndex].Block = &EntryPoint.RootBlock;
+						InstructionStack.Push(Instr);
+					}
 				}
 			}
 
@@ -1227,17 +1287,16 @@ struct FMaterialIRModuleBuilderImpl
 				Instr->Linkage[EntryPointIndex].Next = InstrBlock->Instructions;
 				InstrBlock->Instructions = Instr;
 
-				//
+				// NOP instructions uses are only analyzed but not evaluated. Ignore them.
 				if (Instr->As<MIR::FNop>())
 				{
 					continue;
 				}
 
-				TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesForStage(Procedure.Stage);
+				TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesForStage(EntryPoint.Stage);
 				for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 				{
 					MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
-
 					if (!UseInstr)
 					{
 						continue;
@@ -1261,7 +1320,6 @@ struct FMaterialIRModuleBuilderImpl
 						: TargetBlock;
 
 					// Increase the number of times this dependency instruction has been considered.
-					// When all of its users have processed, we can carry on visiting this instruction.
 					++UseLinkage.NumProcessedUsers;
 					check(UseLinkage.NumProcessedUsers <= UseLinkage.NumUsers);
 
@@ -1394,7 +1452,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	// visited expression in order to emit the IR values that implement that expression
 	// semantics. At the end of this step the IR values graph has been built, but is still
 	// missing the root SetMaterialProperty instructions.
-	if(!Impl.Step_BuildMaterialExpressionsToIRGraph())
+	if (!Impl.Step_BuildMaterialExpressionsToIRGraph())
 	{
 		return false;
 	}

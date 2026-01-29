@@ -180,7 +180,7 @@ void FSubstrateCompilationContext::SubstrateEvaluateSharedLocalBases(
 
 			SubstrateSharedNormalParamName += ParameterSharedLocalBasesName;
 			SubstrateSharedNormalParamName.AppendInt(FinalSharedLocalBasisIndex);
-			Em->SetCustomOutputs(SubstrateSharedNormalParamName, { &SubstrateSharedLocalBasesInfo.NormalArg, 1 }, MIR::MaterialOutputStage_Pixel);
+			Em->SetCustomOutputs(SubstrateSharedNormalParamName, { &SubstrateSharedLocalBasesInfo.NormalArg, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 			SubstrateSharedNormalParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedNormalParamName);
 
 			if (SubstrateSharedLocalBasesInfo.TangentArg.IsValid())
@@ -189,7 +189,7 @@ void FSubstrateCompilationContext::SubstrateEvaluateSharedLocalBases(
 
 				SubstrateSharedTangentParamName += ParameterSharedLocalBasesName;
 				SubstrateSharedTangentParamName.AppendInt(FinalSharedLocalBasisIndex);
-				Em->SetCustomOutputs(SubstrateSharedTangentParamName, { &SubstrateSharedLocalBasesInfo.TangentArg, 1 }, MIR::MaterialOutputStage_Pixel);
+				Em->SetCustomOutputs(SubstrateSharedTangentParamName, { &SubstrateSharedLocalBasesInfo.TangentArg, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 				SubstrateSharedTangentParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedTangentParamName);
 			}
 
