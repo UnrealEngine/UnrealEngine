@@ -119,7 +119,6 @@ void SampleLight(
 	uint2 ScreenCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
-	uint LightingChannelMask,
 	uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE],
 	bool bHasValidHistory, 
 	uint ForwardLightIndex,
@@ -129,7 +128,7 @@ void SampleLight(
 	inout FLightSampler LightSampler,
 	inout FShaderPrintContext DebugContext)
 {
-	if ((LightingChannelMask & LightLightingChannelMask) == 0)
+	if ((Material.LightingChannelMask & LightLightingChannelMask) == 0)
 	{
 		return;
 	}
@@ -212,7 +211,6 @@ void SampleLocalLight(
 	uint2 ScreenCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
-	uint LightingChannelMask,
 	uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE],
 	bool bHasValidHistory,
 	uint LocalLightIndex,
@@ -229,7 +227,6 @@ void SampleLocalLight(
 			ScreenCoord, 
 			TranslatedWorldPosition,
 			Material,
-			LightingChannelMask,
 			VisibleLightHash,
 			bHasValidHistory,
 			LocalLightIndex,
@@ -246,7 +243,6 @@ void SampleDirectionalLight(
 	uint2 ScreenCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
-	uint LightingChannelMask,
 	uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE],
 	bool bHasValidHistory,
 	inout FLightSampler LightSampler,
@@ -263,7 +259,6 @@ void SampleDirectionalLight(
 		ScreenCoord,
 		TranslatedWorldPosition,
 		Material,
-		LightingChannelMask,
 		VisibleLightHash,
 		bHasValidHistory,
 		LightIndex,
@@ -314,7 +309,7 @@ void GenerateLightSamplesCS(
 			DebugContext.bIsActive = DebugContext.bIsActive && !bVisualizeLightLoopIterations;
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-			const FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading);
+			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading);
 			const float SceneDepth = Material.Depth;
 
 			if (SceneDepth > 0)
@@ -326,8 +321,6 @@ void GenerateLightSamplesCS(
 				const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 				const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell());
 				const uint NumLocalLights = GetNumLocalLights();
-
-				const uint LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
 
 				bool bHasValidHistory = false;
 				uint2 PrevScreenCoord = ScreenCoord;
@@ -428,7 +421,7 @@ void GenerateLightSamplesCS(
 						
 						++GridLightIndex;
 						++LightLoopIterationCount;
-						SampleLocalLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
+						SampleLocalLight(ScreenCoord, TranslatedWorldPosition, Material, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
 					}
 				}
 				else
@@ -448,7 +441,7 @@ void GenerateLightSamplesCS(
 						if (LocalLightIndex == VectorLocalLightIndex)
 						{
 							++GridLightIndex;
-							SampleLocalLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
+							SampleLocalLight(ScreenCoord, TranslatedWorldPosition, Material, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
 						}
 					}
 				}
@@ -456,7 +449,7 @@ void GenerateLightSamplesCS(
 				// sample directional lights
 				for (uint Index = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; Index < ForwardLightStruct.NumDirectionalLights; ++Index)
 				{
-					SampleDirectionalLight(Index, ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LightSampler, DebugContext);
+					SampleDirectionalLight(Index, ScreenCoord, TranslatedWorldPosition, Material, VisibleLightHash, bHasValidHistory, LightSampler, DebugContext);
 				}
 
 				if (DebugContext.bIsActive)

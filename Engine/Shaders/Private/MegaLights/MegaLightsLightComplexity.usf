@@ -37,7 +37,6 @@ FLightTargetPDF GetLightTargetPDF(
 	float3 VolumeCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
-	uint LightingChannelMask,
 	FDeferredLightData LightData,
 	FForwardLightData ForwardLightData,
 	float AssumedTransmissionThickness,
@@ -84,7 +83,7 @@ FLightTargetPDF GetLightTargetPDF(
 #else
 	uint LightLightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 
-	if ((LightingChannelMask & LightLightingChannelMask) == 0)
+	if ((Material.LightingChannelMask & LightLightingChannelMask) == 0)
 	{
 		return (FLightTargetPDF)0;
 	}
@@ -104,7 +103,6 @@ FLightTargetPDF GetDirectionalLightTargetPDF(
 	float3 VolumeCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
-	uint LightingChannelMask,
 	FDeferredLightData LightData,
 	FForwardLightData ForwardLightData,
 	float AssumedTransmissionThickness,
@@ -113,7 +111,7 @@ FLightTargetPDF GetDirectionalLightTargetPDF(
 	LightData.bRadialLight = false;
 	LightData.bInverseSquared = false;
 
-	return GetLightTargetPDF(ScreenCoord, VolumeCoord, TranslatedWorldPosition, Material, LightingChannelMask, LightData, ForwardLightData, AssumedTransmissionThickness, DebugContext);
+	return GetLightTargetPDF(ScreenCoord, VolumeCoord, TranslatedWorldPosition, Material, LightData, ForwardLightData, AssumedTransmissionThickness, DebugContext);
 }
 
 float GetMaxSceneDepthForInvalidPixels()
@@ -343,8 +341,6 @@ void MegaLightsSortLightsForDisplayCS(
 
 	if (Material.IsValid())
 	{
-		uint LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
-
 	#if IS_VISUALIZING_VOLUME
 		VolumeCoord = ComputeTranslatedWorldPointCellCoord(TranslatedWorldPosition);
 	#endif
@@ -370,7 +366,6 @@ void MegaLightsSortLightsForDisplayCS(
 				VolumeCoord,
 				TranslatedWorldPosition,
 				Material,
-				LightingChannelMask,
 				LightData,
 				ForwardLightData,
 				TransmissionSampleWeight,
@@ -397,7 +392,6 @@ void MegaLightsSortLightsForDisplayCS(
 					VolumeCoord,
 					TranslatedWorldPosition,
 					Material,
-					LightingChannelMask,
 					LightData,
 					LocalLightData.Internal,
 					TransmissionSampleWeight,
@@ -1571,8 +1565,6 @@ void MegaLightsEstimateLightSamplingCostCS(
 
 			MaterialCostAdd += bUseHairComplexTransmittance != 0 && Material.bNeedsComplexTransmittance ? 0.25f : 0.0f;
 
-			uint LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
-
 			uint CellIndex = ComputeLightGridCellIndex(ScreenCoord - View.ViewRectMinAndSize.xy, Material.Depth, 0 /*EyeIndex*/);
 			FCulledLightsGridHeader CellHeader = GetCulledLightsGridHeader(CellIndex);
 
@@ -1582,7 +1574,7 @@ void MegaLightsEstimateLightSamplingCostCS(
 				FForwardLightData ForwardLightData = GetForwardLightData(ForwardLightIndex, 0 /*EyeIndex*/);
 				FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
-				SamplingCostEstimate += GetLightSamplingCostEstimate(MaterialCostAdd, LightingChannelMask, LightData, ForwardLightData);
+				SamplingCostEstimate += GetLightSamplingCostEstimate(MaterialCostAdd, Material.LightingChannelMask, LightData, ForwardLightData);
 			}
 
 			uint NumLocalLights = min(CellHeader.NumMegaLights, GetMaxLightsPerCell());
@@ -1597,7 +1589,7 @@ void MegaLightsEstimateLightSamplingCostCS(
 				FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);
 				FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-				SamplingCostEstimate += GetLightSamplingCostEstimate(MaterialCostAdd, LightingChannelMask, LightData, LocalLightData.Internal);
+				SamplingCostEstimate += GetLightSamplingCostEstimate(MaterialCostAdd, Material.LightingChannelMask, LightData, LocalLightData.Internal);
 			}
 		}
 

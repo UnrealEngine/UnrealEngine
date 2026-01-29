@@ -79,7 +79,7 @@ void DenoiserSpatialCS(
 		{
 			// For hair, we don't apply proper spatial filtering at the moment.
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
-			if (Material.bIsValid)
+			if (Material.IsValid())
 			{
 				float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
 

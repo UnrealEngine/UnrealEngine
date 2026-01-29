@@ -113,7 +113,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	const uint TotalNodeCount = HairStrands.HairSampleCount[0];
 	const uint2 Resolution = GetHairSampleResolution(TotalNodeCount);
 
-	if (Out.bIsValid)
+	if (Out.IsValid())
 	{
 		{
 			const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[NodeDesc.Offset + SampleIt]);
@@ -164,6 +164,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		Out.Depth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(ScreenCoord, 0)).r);
 		Out.Roughness = SampledMaterial.Roughness;
 		Out.bAllowSpatialFilter = SampledMaterial.bAllowSpatialFilter;
+		Out.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
 
 		Out.bIsValid = SampledMaterial.bIsValid;
 		Out.bIsSimple = SampledMaterial.bIsSimple;
@@ -193,6 +194,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		Out.Depth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(ScreenCoord, 0)).r);
 		Out.Roughness = TopLayerData.Roughness;
 		Out.bAllowSpatialFilter = true;
+		Out.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
 		Out.ClosureIndex = 0;
 		Out.PDF = 1.f;
 		Out.Coverage = 1;
@@ -296,6 +298,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	Out.SpecularColor = GBuffer.SpecularColor;
 	Out.GBuffer = GBuffer;
 	Out.bAllowSpatialFilter = true;
+	Out.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
 	Out.Coverage = 1;
 
 	if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)

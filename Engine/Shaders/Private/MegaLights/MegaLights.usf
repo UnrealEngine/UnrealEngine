@@ -276,7 +276,7 @@ void HairTransmittanceCS(
 	if (all(SampleCoord < SampleViewMin + SampleViewSize))
 	{
 		const FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);	
-		if (Material.bIsValid)
+		if (Material.IsValid())
 		{
 			const uint2 PixelCoord		= ScreenCoord;
 			const float2 UV				= (PixelCoord.xy + float2(0.5f, 0.5f)) / float2(View.BufferSizeAndInvSize.xy);

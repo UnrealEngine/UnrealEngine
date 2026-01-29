@@ -211,10 +211,6 @@ void ShadeLightSamplesCS(
 			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading, ShadingSampleIndex);
 
-			#if INPUT_TYPE == INPUT_TYPE_GBUFFER
-			Material.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
-			#endif
-
 			// #ml_todo: handle this path when shadows are disabled
 			float ScreenSpaceAO = 1.0f;//Texture2DSampleLevel(SceneTexturesStruct.ScreenSpaceAOTexture, SceneTexturesStruct_ScreenSpaceAOTextureSampler, ScreenUV, 0).x;
 
