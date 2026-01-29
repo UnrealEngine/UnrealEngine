@@ -64,7 +64,7 @@ void ULearningAgentsRecorder::FAgentRecordBuffer::Push(
 	const TLearningArrayView<1, const float> Observation,
 	const TLearningArrayView<1, const float> Action)
 {
-	if (StepNum / ChunkSize <= Observations.Num())
+	if (StepNum % ChunkSize == 0)
 	{
 		Observations.AddDefaulted_GetRef().SetNumUninitialized({ ChunkSize, Observation.Num() });
 		Actions.AddDefaulted_GetRef().SetNumUninitialized({ ChunkSize, Action.Num() });
