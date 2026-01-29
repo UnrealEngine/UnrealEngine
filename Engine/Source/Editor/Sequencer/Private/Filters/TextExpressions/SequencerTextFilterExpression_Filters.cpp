@@ -43,6 +43,15 @@ bool FSequencerTextFilterExpression_Filters::TestComplexExpression(const FName& 
 		return true;
 	}
 
+	// This expression tries to expose the names of common filters as expression.
+	// If the expression is an actual expression, like "Lock", "Locked", etc., then ignore it. We'll only handle actual common filter names.
+	const FString FilterName = InKey.ToString();
+	const bool bIsCommonFilter = FilterInterface.IsCommonFilterName(FilterName);
+	if (!bIsCommonFilter)
+	{
+		return true;
+	}
+
 	const bool bPassesFilter = FilterInterface.DoesCommonFilterPass(FilterItem.ImplicitCast(), InKey.ToString());
 	return CompareFStringForExactBool(InValue, InComparisonOperation, bPassesFilter);
 }

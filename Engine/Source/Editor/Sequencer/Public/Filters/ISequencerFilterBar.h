@@ -135,6 +135,9 @@ public:
 	 */
 	virtual void GetCommonFilterValueSuggestions(const FString& InFilterName, TArray<FSequencerFilterSuggestion>& OutSuggestions) const = 0;
 
+	/** @return Whether there is a common filter with InFilterName. */
+	virtual bool IsCommonFilterName(const FString& InFilterName) const = 0;
+
 protected:
 	/** Internal implementation to bypass template limitations in virtual functions */
 	virtual void GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const = 0;

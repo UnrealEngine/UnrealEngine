@@ -1849,6 +1849,20 @@ void FNavigationToolFilterBar::GetCommonFilterValueSuggestions(const FString& In
 	}
 }
 
+bool FNavigationToolFilterBar::IsCommonFilterName(const FString& InFilterName) const
+{
+	bool bFoundFilter = false;
+
+	CommonFilters->ForEachFilter([&InFilterName, &bFoundFilter](const TSharedRef<FNavigationToolFilter>& InFilter)
+		{
+			bFoundFilter = InFilter->GetName().Equals(InFilterName, ESearchCase::IgnoreCase);
+			const bool bContinue = !bFoundFilter;
+			return bContinue;
+		});
+
+	return bFoundFilter;
+}
+
 } // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

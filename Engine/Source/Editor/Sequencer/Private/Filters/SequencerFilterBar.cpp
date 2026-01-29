@@ -1882,4 +1882,18 @@ void FSequencerFilterBar::GetCommonFilterValueSuggestions(const FString& InKey, 
 	}
 }
 
+bool FSequencerFilterBar::IsCommonFilterName(const FString& InFilterName) const
+{
+	bool bFoundFilter = false;
+
+	CommonFilters->ForEachFilter([&InFilterName, &bFoundFilter](const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+			bFoundFilter = InFilter->GetName().Equals(InFilterName, ESearchCase::IgnoreCase);
+			const bool bContinue = !bFoundFilter;
+			return bContinue;
+		});
+
+	return bFoundFilter;
+}
+
 #undef LOCTEXT_NAMESPACE
