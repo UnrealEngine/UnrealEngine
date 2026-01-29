@@ -453,9 +453,7 @@ static void RenderVirtualShadowMapProjectionCommon(
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->TileListData);
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->IndirectDispatchArgs);
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutStatsBuffer);
-		#if VSM_ENABLE_VISUALIZATION
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutVisualize);
-		#endif
 
 		if (!bHasHairStrandsData)
 		{
