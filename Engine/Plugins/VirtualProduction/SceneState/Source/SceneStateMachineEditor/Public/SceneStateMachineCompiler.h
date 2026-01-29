@@ -11,6 +11,8 @@
 #include "UObject/ObjectKey.h"
 #include "UObject/ObjectMacros.h"
 
+#define UE_API SCENESTATEMACHINEEDITOR_API
+
 class UBlueprint;
 class UObject;
 class USceneStateMachineConduitNode;
@@ -32,9 +34,9 @@ namespace UE::SceneState::Editor
 class FStateMachineCompiler
 {
 public:
-	SCENESTATEMACHINEEDITOR_API explicit FStateMachineCompiler(USceneStateMachineGraph* InGraph, IStateMachineCompilerContext& InCompilerContext);
+	UE_API explicit FStateMachineCompiler(USceneStateMachineGraph* InGraph, IStateMachineCompilerContext& InCompilerContext);
 
-	SCENESTATEMACHINEEDITOR_API FSceneStateMachine Compile();
+	UE_API FSceneStateMachine Compile();
 
 private:
 	/** Compiles a single state (compiles state's tasks, substate machines) */
@@ -110,3 +112,5 @@ private:
 };
 
 } // UE::SceneState::Editor
+
+#undef UE_API

@@ -5,6 +5,9 @@
 #include "SceneStatePlayer.h"
 #include "SceneStateComponentPlayer.generated.h"
 
+#define UE_API SCENESTATEGAMEPLAY_API
+
+class AActor;
 class USceneStateComponent;
 
 /** Scene State Player for Scene State Components */
@@ -14,10 +17,12 @@ class USceneStateComponentPlayer : public USceneStatePlayer
 	GENERATED_BODY()
 
 protected:
-	SCENESTATEGAMEPLAY_API AActor* GetActor() const;
+	UE_API AActor* GetActor() const;
 
 	//~ Begin USceneStatePlayer
-	SCENESTATEGAMEPLAY_API virtual bool OnGetContextName(FString& OutContextName) const override;
-	SCENESTATEGAMEPLAY_API virtual bool OnGetContextObject(UObject*& OutContextObject) const override;
+	UE_API virtual bool OnGetContextName(FString& OutContextName) const override;
+	UE_API virtual bool OnGetContextObject(UObject*& OutContextObject) const override;
 	//~ End USceneStatePlayer
 };
+
+#undef UE_API

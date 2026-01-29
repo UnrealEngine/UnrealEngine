@@ -5,6 +5,8 @@
 #include "Delegates/Delegate.h"
 #include "UObject/ObjectPtr.h"
 
+#define UE_API SCENESTATEBLUEPRINT_API
+
 class UObject;
 class USceneStateBlueprint;
 
@@ -25,6 +27,8 @@ struct FBlueprintDebugObjectChange
  * UBlueprint::DebuggingWorldRegistrationHelper is closer to what is needed, but still requires a valid UWorld to have been found.
  * This delegate solves this by broadcasting in USceneStateBlueprint::SetObjectBeingDebugged without requiring a valid world.
  */
-extern SCENESTATEBLUEPRINT_API TMulticastDelegate<void(const FBlueprintDebugObjectChange&)> OnBlueprintDebugObjectChanged;
+extern UE_API TMulticastDelegate<void(const FBlueprintDebugObjectChange&)> OnBlueprintDebugObjectChanged;
 
 } // UE::SceneState
+
+#undef UE_API

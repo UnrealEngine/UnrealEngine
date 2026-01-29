@@ -6,6 +6,8 @@
 #include "StructUtils/InstancedStruct.h"
 #include "SceneStateEventTemplate.generated.h"
 
+#define UE_API SCENESTATEEVENT_API
+
 /** Defines a handle to an event schema and the payload event data to copy to events to push */
 USTRUCT(BlueprintType)
 struct FSceneStateEventTemplate
@@ -24,7 +26,7 @@ struct FSceneStateEventTemplate
 
 #if WITH_EDITOR
 	/** Syncs the event data to match the event schema struct */
-	SCENESTATEEVENT_API void SyncEventData();
+	UE_API void SyncEventData();
 #endif
 
 	static FName GetEventSchemaHandlePropertyName()
@@ -46,3 +48,5 @@ private:
 	UPROPERTY(EditAnywhere, Category="Event", meta=(StructTypeConst))
 	FInstancedStruct EventData;
 };
+
+#undef UE_API

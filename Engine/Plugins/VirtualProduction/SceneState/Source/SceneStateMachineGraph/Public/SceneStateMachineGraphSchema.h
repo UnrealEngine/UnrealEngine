@@ -5,6 +5,8 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "SceneStateMachineGraphSchema.generated.h"
 
+#define UE_API SCENESTATEMACHINEGRAPH_API
+
 class USceneStateMachineNode;
 class USceneStateMachineStateNode;
 
@@ -15,20 +17,20 @@ class USceneStateMachineGraphSchema : public UEdGraphSchema
 
 public:
 	/** Pin Names */
-	SCENESTATEMACHINEGRAPH_API static const FName PN_In;
-	SCENESTATEMACHINEGRAPH_API static const FName PN_Out;
-	SCENESTATEMACHINEGRAPH_API static const FName PN_Task;
+	UE_API static const FName PN_In;
+	UE_API static const FName PN_Out;
+	UE_API static const FName PN_Task;
 
 	/** Pin Categories */
-	SCENESTATEMACHINEGRAPH_API static const FName PC_Transition;
-	SCENESTATEMACHINEGRAPH_API static const FName PC_Task;
+	UE_API static const FName PC_Transition;
+	UE_API static const FName PC_Task;
 
 	/** Pin Category Colors */
-	SCENESTATEMACHINEGRAPH_API static const FLinearColor PCC_Transition;
-	SCENESTATEMACHINEGRAPH_API static const FLinearColor PCC_Task;
+	UE_API static const FLinearColor PCC_Transition;
+	UE_API static const FLinearColor PCC_Task;
 
 	/** Attempts to find the State Node connected to the given Task Node */
-	SCENESTATEMACHINEGRAPH_API static USceneStateMachineStateNode* FindConnectedStateNode(const UEdGraphNode* InTaskNode);
+	UE_API static USceneStateMachineStateNode* FindConnectedStateNode(const UEdGraphNode* InTaskNode);
 
 	//~ Begin UEdGraphSchema
 	virtual EGraphType GetGraphType(const UEdGraph* InGraph) const override;
@@ -57,3 +59,5 @@ public:
 	};
 	void CreateConnectionWithTransition(const FTransitionConnectionParams& InParams) const;
 };
+
+#undef UE_API

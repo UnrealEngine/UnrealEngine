@@ -8,6 +8,8 @@
 #include "UObject/Object.h"
 #include "SceneStateEventStream.generated.h"
 
+#define UE_API SCENESTATEEVENT_API
+
 struct FSceneStateEventHandler;
 struct FSceneStateEventSchemaHandle;
 
@@ -19,31 +21,31 @@ class USceneStateEventStream : public UObject
 
 public:
 	/** Registers the Event Stream to the Event Subsystem to listen to Broadcast Events */
-	SCENESTATEEVENT_API bool Register();
+	UE_API bool Register();
 
 	/** Registers the Event Stream from the Event Subsystem */
-	SCENESTATEEVENT_API void Unregister();
+	UE_API void Unregister();
 
 	/** Pushes a new event into the stream */
-	SCENESTATEEVENT_API void PushEvent(FSharedStruct&& InEvent);
+	UE_API void PushEvent(FSharedStruct&& InEvent);
 
 	/** Pushes a new event into the stream */
-	SCENESTATEEVENT_API void PushEvent(const FSharedStruct& InEvent);
+	UE_API void PushEvent(const FSharedStruct& InEvent);
 
 	/** Consumes the first (oldest) Event that was pushed that matches the given Schema */
-	SCENESTATEEVENT_API bool ConsumeEventBySchema(const FSceneStateEventSchemaHandle& InEventSchemaHandle);
+	UE_API bool ConsumeEventBySchema(const FSceneStateEventSchemaHandle& InEventSchemaHandle);
 
 	/** Finds the first (oldest) Event that was pushed that matches the given Schema */
-	SCENESTATEEVENT_API const FSceneStateEvent* FindEventBySchema(const FSceneStateEventSchemaHandle& InEventSchemaHandle) const;
+	UE_API const FSceneStateEvent* FindEventBySchema(const FSceneStateEventSchemaHandle& InEventSchemaHandle) const;
 
 	/** Finds the event that is captured by the Handler with the given Id */
-	SCENESTATEEVENT_API FSceneStateEvent* FindCapturedEvent(const FGuid& InHandlerId);
+	UE_API FSceneStateEvent* FindCapturedEvent(const FGuid& InHandlerId);
 
 	/** Removes the Events (first/oldest) that match the given Event Handlers and moves them to the Captured Event map */
-	SCENESTATEEVENT_API void CaptureEvents(TConstArrayView<FSceneStateEventHandler> InEventHandlers);
+	UE_API void CaptureEvents(TConstArrayView<FSceneStateEventHandler> InEventHandlers);
 
 	/** Cleanup the Captured Events that match the given Event Handlers */
-	SCENESTATEEVENT_API void ResetCapturedEvents(TConstArrayView<FSceneStateEventHandler> InEventHandlers);
+	UE_API void ResetCapturedEvents(TConstArrayView<FSceneStateEventHandler> InEventHandlers);
 
 private:
 	/** Returns the index of the first event matching the event schema */
@@ -57,3 +59,5 @@ private:
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TMap<FGuid, FSharedStruct> CapturedEvents;
 };
+
+#undef UE_API

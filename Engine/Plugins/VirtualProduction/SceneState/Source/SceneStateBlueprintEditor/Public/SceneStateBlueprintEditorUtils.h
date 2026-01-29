@@ -5,6 +5,8 @@
 #include "PropertyEditorModule.h"
 #include "Templates/SharedPointerFwd.h"
 
+#define UE_API SCENESTATEBLUEPRINTEDITOR_API
+
 class IDetailChildrenBuilder;
 class IPropertyHandle;
 class UClass;
@@ -14,7 +16,7 @@ struct FInstancedPropertyBag;
 namespace UE::SceneState::Editor
 {
 	/** Finds the Task Id for a given Property Handle by first finding the outer Task Node and returning its Task id. */
-	SCENESTATEBLUEPRINTEDITOR_API FGuid FindTaskId(const TSharedRef<IPropertyHandle>& InPropertyHandle);
+	UE_API FGuid FindTaskId(const TSharedRef<IPropertyHandle>& InPropertyHandle);
 
 	/**
 	 * Returns whether a given property is an object property of a given class
@@ -22,7 +24,7 @@ namespace UE::SceneState::Editor
 	 * @param InClass the class to check
 	 * @return true if the property is an object property of the given class
 	 */
-	SCENESTATEBLUEPRINTEDITOR_API bool IsObjectPropertyOfClass(const FProperty* InProperty, const UClass* InClass);
+	UE_API bool IsObjectPropertyOfClass(const FProperty* InProperty, const UClass* InClass);
 
 	/**
 	 * Returns whether a given property is of a given struct type
@@ -30,7 +32,7 @@ namespace UE::SceneState::Editor
 	 * @param InStruct the type to check
 	 * @return true if the property is a struct property of the given struct type  
 	 */
-	SCENESTATEBLUEPRINTEDITOR_API bool IsStruct(const FProperty* InProperty, const UScriptStruct* InStruct);
+	UE_API bool IsStruct(const FProperty* InProperty, const UScriptStruct* InStruct);
 
 	/**
 	 * Gets the Guid value from the Property Handle.
@@ -38,14 +40,14 @@ namespace UE::SceneState::Editor
 	 * @param OutGuid the returned guid if the operation was successful
 	 * @return whether the guid was obtained successfully, or whether it failed or had multiple values
 	 */
-	SCENESTATEBLUEPRINTEDITOR_API FPropertyAccess::Result GetGuid(const TSharedRef<IPropertyHandle>& InGuidPropertyHandle, FGuid& OutGuid);
+	UE_API FPropertyAccess::Result GetGuid(const TSharedRef<IPropertyHandle>& InGuidPropertyHandle, FGuid& OutGuid);
 
 	/**
 	 * Tries to create a structure data provider for the given instanced struct property handle
 	 * @param InStructHandle the instanced struct property handle to create a struct data provider for
 	 * @return the created struct data provider
 	 */
-	SCENESTATEBLUEPRINTEDITOR_API TSharedRef<IStructureDataProvider> CreateInstancedStructDataProvider(const TSharedRef<IPropertyHandle>& InStructHandle);
+	UE_API TSharedRef<IStructureDataProvider> CreateInstancedStructDataProvider(const TSharedRef<IPropertyHandle>& InStructHandle);
 
 	/**
 	 * Compares the structure layout of two property bags
@@ -53,13 +55,13 @@ namespace UE::SceneState::Editor
 	 * @param InParametersB the second property bag comparand
 	 * @return true if both have the same number of properties with same names and compatible types.
 	 */
-	SCENESTATEBLUEPRINTEDITOR_API bool CompareParametersLayout(const FInstancedPropertyBag& InParametersA, const FInstancedPropertyBag& InParametersB);
+	UE_API bool CompareParametersLayout(const FInstancedPropertyBag& InParametersA, const FInstancedPropertyBag& InParametersB);
 
 	/** Sets the Instance Meta-data of a given property handle to a Task Id guid */
-	SCENESTATEBLUEPRINTEDITOR_API void AssignBindingId(const TSharedRef<IPropertyHandle>& InPropertyHandle, const FGuid& InTaskId);
+	UE_API void AssignBindingId(const TSharedRef<IPropertyHandle>& InPropertyHandle, const FGuid& InTaskId);
 
 	/** Finds the Common Class for all the Objects within the Object Property Handle */
-	SCENESTATEBLUEPRINTEDITOR_API UClass* FindCommonBase(const TSharedRef<IPropertyHandle>& InPropertyHandle);
+	UE_API UClass* FindCommonBase(const TSharedRef<IPropertyHandle>& InPropertyHandle);
 
 	/**
 	 * Helper function to add the Common properties of the object property handle to the Child Builder
@@ -67,6 +69,8 @@ namespace UE::SceneState::Editor
 	 * @param InChildBuilder the builder to add the properties to
 	 * @param InDisallowedFlags filter flags. Any property with any of these flags will be skipped 
 	 */
-	SCENESTATEBLUEPRINTEDITOR_API bool AddObjectProperties(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, uint64 InDisallowedFlags = CPF_DisableEditOnInstance);
+	UE_API bool AddObjectProperties(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, uint64 InDisallowedFlags = CPF_DisableEditOnInstance);
 
 } // UE::SceneState::Editor
+
+#undef UE_API

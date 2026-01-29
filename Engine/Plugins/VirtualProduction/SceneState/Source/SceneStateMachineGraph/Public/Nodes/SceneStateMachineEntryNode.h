@@ -5,6 +5,8 @@
 #include "SceneStateMachineNode.h"
 #include "SceneStateMachineEntryNode.generated.h"
 
+#define UE_API SCENESTATEMACHINEGRAPH_API
+
 class USceneStateMachineStateNode;
 
 UCLASS(MinimalAPI, meta=(ToolTip="Entry point for state machine"))
@@ -16,7 +18,7 @@ public:
 	USceneStateMachineEntryNode();
 
 	/** Retrieves the first State Node in the State Machine */
-	SCENESTATEMACHINEGRAPH_API USceneStateMachineStateNode* GetStateNode() const;
+	UE_API USceneStateMachineStateNode* GetStateNode() const;
 
 	//~ Begin USceneStateMachineNode
 	virtual UEdGraphPin* GetInputPin() const override;
@@ -28,3 +30,5 @@ public:
 	virtual void AllocateDefaultPins() override;
 	//~ End UEdGraphNode
 };
+
+#undef UE_API

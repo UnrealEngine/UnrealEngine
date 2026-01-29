@@ -5,6 +5,8 @@
 #include "SceneStateBindingReference.h"
 #include "SceneStatePropertyReferenceUtils.h"
 
+#define UE_API SCENESTATE_API
+
 struct FSceneStateExecutionContext;
 struct FSceneStatePropertyReference;
 
@@ -24,7 +26,7 @@ namespace UE::SceneState
 	 * @param OutResult if successful, a result containing a valid resolved reference and a valid value address.
 	 * @return whether the operation succeeded
 	 */
-	SCENESTATE_API bool ResolveProperty(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference, FResolvePropertyResult& OutResult);
+	UE_API bool ResolveProperty(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference, FResolvePropertyResult& OutResult);
 
 	template<class T>
 	T* ResolveProperty(const FSceneStateExecutionContext& InContext, const FSceneStatePropertyReference& InPropertyReference)
@@ -38,3 +40,5 @@ namespace UE::SceneState
 	}
 
 } // UE::SceneState
+
+#undef UE_API

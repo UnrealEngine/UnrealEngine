@@ -6,6 +6,8 @@
 #include "Misc/Guid.h"
 #include "UObject/ObjectPtr.h"
 
+#define UE_API SCENESTATEBINDING_API
+
 class UObject;
 
 namespace UE::SceneState
@@ -20,7 +22,9 @@ namespace UE::SceneState
 		TMap<FGuid, FGuid> OldToNewStructIdMap;
 	};
 	/** Delegate called when a struct id has changed */
-	extern SCENESTATEBINDING_API TMulticastDelegate<void(const FStructIdChange&)> OnStructIdChanged;
+	extern UE_API TMulticastDelegate<void(const FStructIdChange&)> OnStructIdChanged;
 #endif
 
 } // UE::SceneState
+
+#undef UE_API

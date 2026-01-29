@@ -7,6 +7,8 @@
 #include "SceneStateExecutionContext.h"
 #include "SceneStatePropertyUtils.h"
 
+#define UE_API SCENESTATETASKS_API
+
 struct FSceneStatePropertyReference;
 
 namespace UE::SceneState
@@ -19,7 +21,7 @@ namespace UE::SceneState
 	 * @param InArrayIndex the array index to set within the destination property (necessary if property has an Array Dim > 1, 0 otherwise)
 	 * @return true if the setter call was made
 	 */
-	SCENESTATETASKS_API bool CallValueSetter(uint8* InDestValuePtr, const FSceneStateBindingResolvedReference& InPropertyReference, const uint8* InSourceValuePtr, int32 InArrayIndex = 0);
+	UE_API bool CallValueSetter(uint8* InDestValuePtr, const FSceneStateBindingResolvedReference& InPropertyReference, const uint8* InSourceValuePtr, int32 InArrayIndex = 0);
 
 	/** A Setter Task Instance is valid if it has a valid 'Value' member, as well as a 'Target' FSceneStatePropertyReference member */
 	template<typename InTaskInstanceType>
@@ -75,3 +77,5 @@ namespace UE::SceneState
 	}
 
 } // UE::SceneState
+
+#undef UE_API

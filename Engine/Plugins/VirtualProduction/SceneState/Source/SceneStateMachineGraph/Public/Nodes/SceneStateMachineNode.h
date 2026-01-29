@@ -6,6 +6,8 @@
 #include "EdGraph/EdGraphNode.h"
 #include "SceneStateMachineNode.generated.h"
 
+#define UE_API SCENESTATEMACHINEGRAPH_API
+
 class USceneStateMachineTransitionNode;
 
 UCLASS(MinimalAPI, Abstract)
@@ -15,7 +17,7 @@ class USceneStateMachineNode : public UEdGraphNode
 
 public:
 	/** Gathers and returns all the transition nodes connected to this state (including bi-directional transitions) */
-    SCENESTATEMACHINEGRAPH_API TArray<USceneStateMachineTransitionNode*> GatherTransitions(bool bInSortList = false) const;
+    UE_API TArray<USceneStateMachineTransitionNode*> GatherTransitions(bool bInSortList = false) const;
 
 	FName GetNodeName() const
 	{
@@ -27,7 +29,7 @@ public:
 		return NodeType;
 	}
 
-	SCENESTATEMACHINEGRAPH_API UEdGraph* GetBoundGraph() const;
+	UE_API UEdGraph* GetBoundGraph() const;
 
 	TConstArrayView<UEdGraph*> GetBoundGraphs() const
 	{
@@ -96,3 +98,5 @@ protected:
 	UPROPERTY(Instanced)
 	TArray<TObjectPtr<UEdGraph>> BoundGraphs;
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "StructUtils/StructView.h"
 #include "SceneStateTaskDesc.generated.h"
 
+#define UE_API SCENESTATEEDITOR_API
+
 struct FSceneStateTask;
 struct FSceneStateTaskInstance;
 
@@ -44,7 +46,7 @@ struct FSceneStateTaskDesc
 {
 	GENERATED_BODY()
 
-	SCENESTATEEDITOR_API FSceneStateTaskDesc();
+	UE_API FSceneStateTaskDesc();
 
 	virtual ~FSceneStateTaskDesc() = default;
 
@@ -55,16 +57,16 @@ struct FSceneStateTaskDesc
 	}
 
 	/** Gets the display name of the task */
-	SCENESTATEEDITOR_API FText GetDisplayName(const FSceneStateTaskDescContext& InContext) const;
+	UE_API FText GetDisplayName(const FSceneStateTaskDescContext& InContext) const;
 
 	/** Gets the tooltip of the task */
-	SCENESTATEEDITOR_API FText GetTooltip(const FSceneStateTaskDescContext& InContext) const;
+	UE_API FText GetTooltip(const FSceneStateTaskDescContext& InContext) const;
 
 	/** Gets the target object to go to on node double click */
-	SCENESTATEEDITOR_API UObject* GetJumpTarget(const FSceneStateTaskDescContext& InContext) const;
+	UE_API UObject* GetJumpTarget(const FSceneStateTaskDescContext& InContext) const;
 
 	/** Called when struct ids have been changed, to be handled by tasks individually */
-	SCENESTATEEDITOR_API void NotifyStructIdsChanged(const FSceneStateTaskDescMutableContext& InContext, const UE::SceneState::FStructIdChange& InChange) const;
+	UE_API void NotifyStructIdsChanged(const FSceneStateTaskDescMutableContext& InContext, const UE::SceneState::FStructIdChange& InChange) const;
 
 	/** Set the task struct to support */
 	template<typename T UE_REQUIRES(std::is_base_of_v<FSceneStateTask, T>)>
@@ -105,9 +107,11 @@ private:
 	bool IsValidContext(const FSceneStateTaskDescMutableContext& InContext) const;
 
 	/** Set the task struct to support */
-	SCENESTATEEDITOR_API void SetSupportedTask(UScriptStruct* InSupportedTask);
+	UE_API void SetSupportedTask(UScriptStruct* InSupportedTask);
 
 	/** The task struct to support */
 	UPROPERTY()
 	TObjectPtr<const UScriptStruct> SupportedTask = nullptr;
 };
+
+#undef UE_API

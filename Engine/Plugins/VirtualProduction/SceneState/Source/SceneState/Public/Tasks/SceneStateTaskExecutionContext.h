@@ -6,6 +6,8 @@
 #include "SceneStateRange.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SCENESTATE_API
+
 struct FConstStructView;
 struct FSceneStateExecutionContext;
 struct FSceneStateTask;
@@ -26,21 +28,21 @@ namespace UE::SceneState
  */
 struct FTaskExecutionContext
 {
-	SCENESTATE_API FTaskExecutionContext();
+	UE_API FTaskExecutionContext();
 
-	SCENESTATE_API explicit FTaskExecutionContext(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InContext);
+	UE_API explicit FTaskExecutionContext(const FSceneStateTask& InTask, const FSceneStateExecutionContext& InContext);
 
 	/** Resolves the execution context if it still exists */
-	SCENESTATE_API const FSceneStateExecutionContext* GetExecutionContext() const;
+	UE_API const FSceneStateExecutionContext* GetExecutionContext() const;
 
 	/** Retrieves the FSceneStateTask view for this context, if the task instance this context got created for is still valid. An invalid view is returned otherwise */
-	SCENESTATE_API FConstStructView GetTask() const;
+	UE_API FConstStructView GetTask() const;
 
 	/** Retrieves the FSceneStateTaskInstance view for this context, if the task instance this context got created for is still valid. An invalid view is returned otherwise */
-	SCENESTATE_API FStructView GetTaskInstance() const;
+	UE_API FStructView GetTaskInstance() const;
 
 	/** Helper function to Finish the Task / Task Instance for this context if these are still valid */
-	SCENESTATE_API void FinishTask() const;
+	UE_API void FinishTask() const;
 
 private:
 	FString GetDebugString() const;
@@ -66,3 +68,5 @@ private:
 };
 
 } // UE::SceneState
+
+#undef UE_API

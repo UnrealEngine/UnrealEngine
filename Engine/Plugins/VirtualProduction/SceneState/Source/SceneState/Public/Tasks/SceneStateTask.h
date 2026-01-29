@@ -7,6 +7,8 @@
 #include "SceneStateRange.h"
 #include "SceneStateTask.generated.h"
 
+#define UE_API SCENESTATE_API
+
 struct FSceneStateBindingDesc;
 struct FSceneStateExecutionContext;
 struct FSceneStateTaskBindingExtension;
@@ -43,55 +45,55 @@ struct FSceneStateTask
 	 * Called in-editor to get the task instance type
 	 * @return the task instance struct. Must derive from FSceneStateTaskInstance
 	 */
-	SCENESTATE_API const UScriptStruct* GetTaskInstanceType() const;
+	UE_API const UScriptStruct* GetTaskInstanceType() const;
 
 	/**
 	 * Called to init properties (e.g. Guids) or instances objects within the task instance
 	 * @param InOuter the outer to use for instanced objects
 	 * @param InTaskInstance the task instance to build
 	 */
-	SCENESTATE_API void BuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const;
+	UE_API void BuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const;
 
 	/**
 	 * Called when a property within a task or task instance has changed
 	 * @param InEditChange the edit change information (property changed event, outer)
 	 * @param InTaskInstance the task instance paired with the task
 	 */
-	SCENESTATE_API void PostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance);
+	UE_API void PostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance);
 #endif
 
 	/** Called to get the optional Binding Extension for a Task */
-	SCENESTATE_API const FSceneStateTaskBindingExtension* GetBindingExtension() const;
+	UE_API const FSceneStateTaskBindingExtension* GetBindingExtension() const;
 
 	/** Finds the Task Instance for the given Execution Instance */
-	SCENESTATE_API FStructView FindTaskInstance(const FSceneStateExecutionContext& InContext) const;
+	UE_API FStructView FindTaskInstance(const FSceneStateExecutionContext& InContext) const;
 
 	/**
 	 * Called when the State holding the Task first starts.
 	 * This is called for all tasks held by the state even if these tasks end up not running, or run at a later time.
 	 */
-	SCENESTATE_API void Setup(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
+	UE_API void Setup(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
 
 	/**
 	 * Called once the State processes that the Task has all its prerequisites met.
 	 * Applies and property bindings to the task and calls OnStart().
 	 */
-	SCENESTATE_API void Start(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
+	UE_API void Start(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
 
 	/**
 	 * Called by the State each Tick.
 	 * OnTick() gets called if the Task is running and set to Tickable (see TaskFlags)
 	 */
-	SCENESTATE_API void Tick(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, float InDeltaSeconds) const;
+	UE_API void Tick(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, float InDeltaSeconds) const;
 
 	/**
 	 * Called to Stop the Task, because it either finished or was forcibly stopped by the state
 	 * @see ESceneStateTaskStopReason
 	 */
-	SCENESTATE_API void Stop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const;
+	UE_API void Stop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const;
 
 	/** Calls Stop with stop reason being that the task has finished */
-	SCENESTATE_API void Finish(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
+	UE_API void Finish(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const;
 
 	uint16 GetParentStateIndex() const
 	{
@@ -109,9 +111,9 @@ struct FSceneStateTask
 	}
 
 protected:
-	SCENESTATE_API void SetFlags(ESceneStateTaskFlags InFlags);
+	UE_API void SetFlags(ESceneStateTaskFlags InFlags);
 
-	SCENESTATE_API void ClearFlags(ESceneStateTaskFlags InFlags);
+	UE_API void ClearFlags(ESceneStateTaskFlags InFlags);
 
 #if WITH_EDITOR
 	/**
@@ -204,3 +206,5 @@ private:
 	friend UE::SceneState::Editor::FStateMachineCompiler;
 	friend UE::SceneState::Editor::FStateMachineTaskCompiler;
 };
+
+#undef UE_API

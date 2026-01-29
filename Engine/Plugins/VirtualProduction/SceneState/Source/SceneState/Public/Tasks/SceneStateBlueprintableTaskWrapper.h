@@ -7,6 +7,8 @@
 #include "Templates/SubclassOf.h"
 #include "SceneStateBlueprintableTaskWrapper.generated.h"
 
+#define UE_API SCENESTATE_API
+
 class USceneStateBlueprintableTask;
 
 USTRUCT()
@@ -32,9 +34,9 @@ struct FSceneStateBlueprintableTaskWrapper : public FSceneStateTask
 
 	using FInstanceDataType = FSceneStateBlueprintableTaskInstance;
 
-	SCENESTATE_API FSceneStateBlueprintableTaskWrapper();
+	UE_API FSceneStateBlueprintableTaskWrapper();
 
-	SCENESTATE_API bool SetTaskClass(TSubclassOf<USceneStateBlueprintableTask> InTaskClass);
+	UE_API bool SetTaskClass(TSubclassOf<USceneStateBlueprintableTask> InTaskClass);
 
 	TSubclassOf<USceneStateBlueprintableTask> GetTaskClass() const
 	{
@@ -57,3 +59,5 @@ private:
 	UPROPERTY()
 	TSubclassOf<USceneStateBlueprintableTask> TaskClass;
 };
+
+#undef UE_API
