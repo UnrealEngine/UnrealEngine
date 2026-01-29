@@ -665,9 +665,19 @@ end:
 
 void SSequencerSearchBox::OnFilterTextChanged()
 {
-	if (const TSharedPtr<ISequencerFilterBar> FilterBarPin = WeakFilterBar.Pin())
+	const TSharedPtr<ISequencerFilterBar> FilterBar = WeakFilterBar.Pin();
+	if (!FilterBar)
 	{
-		const FText NewText = FText::FromString(FilterBarPin->GetTextFilterString());
+		return;
+	}
+
+	// If the filter was changed externally, keep the widget in sync.
+	// Skip SetText if the change was instantiated by this widget: when focused and calling SetText it can cause the cursor location to change.
+	const FString FilterString = FilterBar->GetTextFilterString();
+	const bool bHasChanged = GetText().ToString() != FilterString;
+	if (bHasChanged)
+	{
+		const FText NewText = FText::FromString(FilterString);
 		SetText(NewText);
 	}
 }
