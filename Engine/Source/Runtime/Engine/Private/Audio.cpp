@@ -1909,7 +1909,6 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 
 				SampleDataEnd = SampleDataEnd - ExtraBytes;
 				SampleDataSize = SampleDataEnd - SampleDataStart;
-				RiffChunk->ChunkLen = INTEL_ORDER32(SampleDataSize);
 			}
 		}
 
