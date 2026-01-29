@@ -127,14 +127,24 @@ protected:
 		}
 	};
 
-	void BeginSlice(FRigVMExtendedExecuteContext& Context, int32 InCount, int32 InRelativeIndex = 0)
+	void BeginLoopSlice(FRigVMExtendedExecuteContext& Context, int32 InCount, int32 InRelativeIndex = 0)
 	{
-		Context.BeginSlice(InCount, InRelativeIndex);
+		Context.BeginLoopSlice(InCount, InRelativeIndex);
 	}
 
-	void EndSlice(FRigVMExtendedExecuteContext& Context)
+	void EndLoopSlice(FRigVMExtendedExecuteContext& Context)
 	{
-		Context.EndSlice();
+		Context.EndLoopSlice();
+	}
+
+	void BeginCallableSlice(FRigVMExtendedExecuteContext& Context)
+	{
+		Context.BeginCallableSlice();
+	}
+
+	void EndCallableSlice(FRigVMExtendedExecuteContext& Context)
+	{
+		Context.EndCallableSlice();
 	}
 
 	bool IsValidArraySize(const FRigVMExtendedExecuteContext& Context, int32 InArraySize) const

@@ -2233,13 +2233,13 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 
 				const int32 Count = (*((int32*)CountHandle.GetInputData()));
 				const int32 Index = (*((int32*)IndexHandle.GetInputData()));
-				Context.BeginSlice(Count, Index);
+				Context.BeginLoopSlice(Count, Index);
 				ContextPublicData.InstructionIndex++;
 				break;
 			}
 			case ERigVMOpCode::EndBlock:
 			{
-				Context.EndSlice();
+				Context.EndLoopSlice();
 				ContextPublicData.InstructionIndex++;
 				break;
 			}
