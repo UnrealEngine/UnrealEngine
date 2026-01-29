@@ -21,9 +21,9 @@ struct FMaterialIRToHLSLTranslation
 	// The translation target platform.
 	const ITargetPlatform* TargetPlatform{};
 	
-	// Executes the translation process, filling the material shader template parameters in OutParameters and configuring OutEnvironment for shader compilation.
+	// Executes the translation process, filling the material shader template parameters in OutShaderParameters and configuring OutEnvironment for shader compilation.
 	// After this call, interpolate the MaterialTemplate shader with the list of parameters to get the final HLSL shader.
-	void Run(TMap<FString, FString>& OutParameters, FShaderCompilerEnvironment& OutEnvironment);
+	void Run(TMap<FString, FString>& OutShaderParameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
 #endif // #if WITH_EDITOR
