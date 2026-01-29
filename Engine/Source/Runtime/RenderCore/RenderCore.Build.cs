@@ -19,13 +19,13 @@ public class RenderCore : ModuleRules
 		PrivateDependencyModuleNames.Add("BuildSettings");
 
 		if (Target.bBuildEditor == true)
-        {
+		{
 			DynamicallyLoadedModuleNames.Add("TargetPlatform");
 			PrivateIncludePathModuleNames.Add("IoStoreUtilities");
 		}
 		// shader runtime usage visualization requires ability to create images - it is only used in non-editor desktop development targets
 		// UE_BUILD_DEVELOPMENT is also defined for DebugGame
-		else if ((Target.Configuration == UnrealTargetConfiguration.Development || Target.Configuration == UnrealTargetConfiguration.DebugGame) && Array.IndexOf(Utils.GetPlatformsInClass(UnrealPlatformClass.Desktop), Target.Platform) >= 0)
+		else if (Target.Type != TargetType.Program && (Target.Configuration == UnrealTargetConfiguration.Development || Target.Configuration == UnrealTargetConfiguration.DebugGame) && Array.IndexOf(Utils.GetPlatformsInClass(UnrealPlatformClass.Desktop), Target.Platform) >= 0)
 		{
 			PrivateDependencyModuleNames.Add("ImageWrapper");
 		}
@@ -36,7 +36,14 @@ public class RenderCore : ModuleRules
 			RuntimeDependencies.Add(Path.Combine(Unreal.EngineDirectory.ToString(), "Extras/GPUDumpViewer/..."), StagedFileType.DebugNonUFS);
 		}
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "Projects", "ApplicationCore", "TraceLog", "CookOnTheFly", "StateStream" });
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"Projects",
+			"ApplicationCore",
+			"TraceLog",
+			"StateStream",
+		});
 		
 		PublicIncludePathModuleNames.AddRange(new string[] { "RHI" });
 

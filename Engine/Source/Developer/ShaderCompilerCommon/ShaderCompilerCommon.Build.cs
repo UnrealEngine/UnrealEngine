@@ -14,12 +14,16 @@ public class ShaderCompilerCommon : ModuleRules
 				"Core",
 				"RenderCore",
 				"ShaderPreprocessor",
-				"TargetPlatform",
 			}
 			);
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"HlslParser",
+			}
+			);
+		PublicIncludePathModuleNames.AddRange(
+			new string[] {
+				"TargetPlatform",
 			}
 			);
 		if (Target.bCompileAgainstEngine)

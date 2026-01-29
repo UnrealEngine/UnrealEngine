@@ -4,8 +4,6 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/FileManager.h"
 #include "ILauncherServicesModule.h"
-#include "ISourceCodeAccessor.h"
-#include "ISourceCodeAccessModule.h"
 #include "ITargetDeviceProxy.h"
 #include "ITargetDeviceProxyManager.h"
 #include "ITurnkeyIOModule.h"

@@ -954,22 +954,19 @@ namespace UnrealBuildTool
 			{
 				// For Windows we use the MetalDeveloperTools and we will check if the toolchain is present at runtime
 				bool bBuildShaderFormats = Target.bForceBuildShaderFormats || Target.Platform == UnrealTargetPlatform.Win64;
-				if (!Target.bBuildRequiresCookedData)
+				if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
 				{
 					if (ModuleName == "Engine")
 					{
-						if (Target.bBuildDeveloperTools)
-						{
-							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformSettings");
-							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformSettings");
+						Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformSettings");
+						Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformSettings");
 
-							if (bIsPlatformAvailableForTargetWithSDK)
-							{
-								Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatform");
-								Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformControls");
-								Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatform");
-								Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformControls");
-							}
+						if (bIsPlatformAvailableForTargetWithSDK)
+						{
+							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatform");
+							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformControls");
+							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatform");
+							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformControls");
 						}
 					}
 					else if (ModuleName == "TargetPlatform")
@@ -979,7 +976,7 @@ namespace UnrealBuildTool
 							bBuildShaderFormats = true;
 							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
 							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");
-							if (Target.bBuildDeveloperTools && Target.bCompileAgainstEngine)
+							if (Target.bCompileAgainstEngine)
 							{
 								Rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");
 							}

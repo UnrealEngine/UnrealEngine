@@ -42,7 +42,7 @@ class FCbWriter;
 #endif
 
 // enable visualization in the desktop Development builds only as it has a memory hit and writes files
-#define UE_SCA_VISUALIZE_SHADER_USAGE			(!WITH_EDITOR && UE_BUILD_DEVELOPMENT && PLATFORM_DESKTOP)
+#define UE_SCA_VISUALIZE_SHADER_USAGE			(!WITH_EDITOR && !IS_PROGRAM && UE_BUILD_DEVELOPMENT && PLATFORM_DESKTOP)
 
 // enable deep, manual debugging of leaked preload groups. This level of information slows the engine down and is only needed when chasing tricky bugs
 #define UE_SCA_DEBUG_PRELOADING					(0)

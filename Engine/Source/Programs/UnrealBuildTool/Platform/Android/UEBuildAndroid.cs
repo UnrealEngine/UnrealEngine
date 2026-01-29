@@ -343,28 +343,21 @@ namespace UnrealBuildTool
 			if ((Target.Platform == UnrealTargetPlatform.Win64) || (Target.Platform == UnrealTargetPlatform.Mac) || (Target.Platform == UnrealTargetPlatform.Linux))
 			{
 				bool bBuildShaderFormats = Target.bForceBuildShaderFormats;
-				if (!Target.bBuildRequiresCookedData)
+				if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
 				{
 					if (ModuleName == "Engine")
 					{
-						if (Target.bBuildDeveloperTools)
-						{
-							Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatform");
-							Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformSettings");
-							Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
-						}
+						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatform");
+						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformSettings");
+						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
 					}
 					else if (ModuleName == "TargetPlatform")
 					{
 						bBuildShaderFormats = true;
-
-						if (Target.bBuildDeveloperTools)
-						{
-							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
-							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
-							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");  // ETC2 
-							//Rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");	//@todo android: android audio
-						}
+						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
+						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
+						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");  // ETC2 
+						//Rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");	//@todo android: android audio
 					}
 				}
 
