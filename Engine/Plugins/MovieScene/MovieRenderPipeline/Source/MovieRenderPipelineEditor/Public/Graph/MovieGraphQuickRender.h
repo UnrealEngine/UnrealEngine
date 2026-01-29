@@ -69,10 +69,19 @@ private:
 		TArray<TWeakObjectPtr<UActorComponent>> TemporarilyNonTransientComponents;
 
 		/** The actor that the viewport is locked to (also referred to as the pilot camera). Nullptr if no actor lock is active. */
-		TWeakObjectPtr<AActor> ViewportActorLock = nullptr;
+		TStrongObjectPtr<AActor> ViewportActorLock = nullptr;
 
-		/** If the viewport is locked to an actor (see ViewportLockActor), this is the specific camera component that it is locked to. May be nullptr if the viewport is locked to a non-camera actor (like a light). */
-		UCameraComponent* ViewportActorLockCameraComponent = nullptr;
+		/** Cached world transform of the viewport actor lock (pilot camera). */
+		FTransform ViewportActorLockWorldTransform = FTransform::Identity;
+
+		/** Whether the viewport actor lock world transform should actually be used. */
+		bool bUseViewportActorLockWorldTransform = false;
+
+		/**
+		 * If the viewport is locked to an actor (see ViewportActorLock), this is the specific camera component that it is locked to. May be
+		 * nullptr if the viewport is locked to a non-camera actor (like a light).
+		 */
+		TStrongObjectPtr<UCameraComponent> ViewportActorLockCameraComponent = nullptr;
 	};
 	
 	/**

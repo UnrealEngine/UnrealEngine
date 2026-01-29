@@ -77,6 +77,7 @@ public class MovieRenderPipelineEditor : ModuleRules
 				"UEOpenExr",	// out of the ImageSequenceOutputNode header at some point so these dependencies can be removed.
 				"Projects",		// For IPluginManager
 				"NamingTokensUI",
+				"CinematicCamera",
 			}
         );
 

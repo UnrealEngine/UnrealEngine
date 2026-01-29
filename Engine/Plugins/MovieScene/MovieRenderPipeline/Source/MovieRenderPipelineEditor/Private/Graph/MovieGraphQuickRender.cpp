@@ -3,6 +3,7 @@
 #include "Graph/MovieGraphQuickRender.h"
 
 #include "Camera/CameraActor.h"
+#include "CineCameraActor.h"
 #include "Editor.h"
 #include "Engine/LevelStreaming.h"
 #include "EngineUtils.h"
@@ -916,10 +917,21 @@ void UMovieGraphQuickRenderSubsystem::CachePrePieData(UWorld* InEditorWorld)
 		const FLevelViewportActorLock& ActorLock = ViewportClient->IsLockedToCinematic() ? ViewportClient->GetCinematicActorLock() : ViewportClient->GetActorLock();
 		if (ActorLock.HasValidLockedActor())
 		{
-			CachedPrePieData.ViewportActorLock = ActorLock.LockedActor;
+			// Duplicate the pilot cam because it may be spawned by Sequencer. If that's the case, it'll be null by the time PIE starts up again.
+			CachedPrePieData.ViewportActorLock.Reset(DuplicateObject<AActor>(ActorLock.LockedActor.Get(), this));
+
+			// Cache the pilot cam's current world position. Needs to be cached out now because Sequencer will potentially change it
+			// once PIE starts up.
+			CachedPrePieData.bUseViewportActorLockWorldTransform = true;
+			CachedPrePieData.ViewportActorLockWorldTransform = GetWorldSpaceCameraTransform(ActorLock.LockedActor.Get());
 		}
 		
-		CachedPrePieData.ViewportActorLockCameraComponent = ViewportClient->GetCameraComponentForView();
+		// Duplicate the pilot cam component if there is one. As soon as PIE starts, the component's values will change to reflect the PIE world, so
+		// we duplicate it in order to be able to reference the pre-PIE property values.
+		if (const UCameraComponent* PilotCamComponent = ViewportClient->GetCameraComponentForView())
+		{
+			CachedPrePieData.ViewportActorLockCameraComponent.Reset(DuplicateObject<UCameraComponent>(PilotCamComponent, this));
+		}
 	}
 }
 
@@ -975,7 +987,8 @@ void UMovieGraphQuickRenderSubsystem::RestorePreRenderState()
 	CachedPrePieData.TemporarilyNonTransientComponents.Empty();
 	CachedPrePieData.TemporarilyNonTransientActors.Empty();
 	CachedPrePieData.ViewportActorLock.Reset();
-	CachedPrePieData.ViewportActorLockCameraComponent = nullptr;
+	CachedPrePieData.ViewportActorLockCameraComponent.Reset();
+	CachedPrePieData.bUseViewportActorLockWorldTransform = false;
 }
 
 ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence() const
@@ -1261,19 +1274,42 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 		// If the viewport is piloting a camera (and not another type of non-camera actor), we should just duplicate it. We can't just copy over
 		// the basic transform + FOV, etc because this may be a cine camera with many properties set on it (like auto-exposure).
 		// Note that this supports "cinematic locks" (like cameras piloted via Sequencer) and normal piloted cameras.
-		if (CachedPrePieData.ViewportActorLock.IsValid() && IsValid(CachedPrePieData.ViewportActorLockCameraComponent))
+		if (CachedPrePieData.ViewportActorLock.IsValid() && CachedPrePieData.ViewportActorLockCameraComponent.IsValid())
 		{
-			AActor* ViewportPilotActor = CachedPrePieData.ViewportActorLock.Get();
-			if (ViewportPilotActor->IsA<ACameraActor>())
+			if (ACameraActor* ViewportPilotActor = Cast<ACameraActor>(CachedPrePieData.ViewportActorLock.Get()))
 			{
 				// Use the current pilot cam as the template
 				CameraSpawnParams.Template = ViewportPilotActor;
 
-				ACameraActor* SpawnedCamera =
-					Cast<ACameraActor>(PieWorld->SpawnActor(ViewportPilotActor->GetClass(), nullptr, CameraSpawnParams));
+				ACameraActor* SpawnedCamera = Cast<ACameraActor>(PieWorld->SpawnActor(ViewportPilotActor->GetClass(), nullptr, CameraSpawnParams));
 				if (SpawnedCamera)
 				{
-					SpawnedCamera->SetActorTransform(GetWorldSpaceCameraTransform(ViewportPilotActor));
+					// Copy over cine camera components to the spawned camera if the viewport was piloted by a cine cam
+					if (ACineCameraActor* SpawnedCineCam = Cast<ACineCameraActor>(SpawnedCamera))
+					{
+						UCineCameraComponent* CachedCineCamComponent = Cast<UCineCameraComponent>(CachedPrePieData.ViewportActorLockCameraComponent.Get());
+						UCineCameraComponent* DestCineCamComponent = SpawnedCineCam->GetCineCameraComponent();
+
+						// Copy over the cine cam properties to the destination component. Unfortunately UEngine::CopyPropertiesForUnrelatedObjects()
+						// does not appear to work here for some reason, but luckily the component has its settings grouped together for easy copying.
+						if (CachedCineCamComponent && DestCineCamComponent)
+						{
+							DestCineCamComponent->SetFilmback(CachedCineCamComponent->Filmback);
+							DestCineCamComponent->SetLensSettings(CachedCineCamComponent->LensSettings);
+							DestCineCamComponent->SetFocusSettings(CachedCineCamComponent->FocusSettings);
+							DestCineCamComponent->SetCropSettings(CachedCineCamComponent->CropSettings);
+							DestCineCamComponent->SetCurrentFocalLength(CachedCineCamComponent->CurrentFocalLength);
+							DestCineCamComponent->SetCurrentAperture(CachedCineCamComponent->CurrentAperture);
+							DestCineCamComponent->CurrentFocusDistance = CachedCineCamComponent->CurrentFocusDistance;
+							DestCineCamComponent->ExposureMethod = CachedCineCamComponent->ExposureMethod;
+						}
+					}
+
+					// Ensure the spawned camera has the correct world-space transform
+					const FTransform CameraTransform = CachedPrePieData.bUseViewportActorLockWorldTransform
+						? CachedPrePieData.ViewportActorLockWorldTransform
+						: GetWorldSpaceCameraTransform(ViewportPilotActor);
+					SpawnedCamera->SetActorTransform(CameraTransform);
 				}
 
 				return SpawnedCamera;
@@ -1297,13 +1333,10 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 			
 			// If the viewport is being piloted, then we should use the properties of that to render from instead of the viewport's
 			// non-piloted camera properties. Note that this only covers non-camera pilot actors; camera pilot actors are covered above.
-			if (CachedPrePieData.ViewportActorLock.IsValid())
+			if (CachedPrePieData.bUseViewportActorLockWorldTransform)
 			{
-				const TStrongObjectPtr<AActor> LockedActorPin = CachedPrePieData.ViewportActorLock.Pin();
-
-				const FTransform WorldTransform = GetWorldSpaceCameraTransform(LockedActorPin.Get());
-				CameraPosition = WorldTransform.GetTranslation();
-				CameraRotation = WorldTransform.GetRotation().Rotator();
+				CameraPosition = CachedPrePieData.ViewportActorLockWorldTransform.GetTranslation();
+				CameraRotation = CachedPrePieData.ViewportActorLockWorldTransform.GetRotation().Rotator();
 			}
 			else
 			{
