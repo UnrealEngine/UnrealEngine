@@ -142,6 +142,7 @@ void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCus
 		GroomComponent->ComponentTags.Add(GroomComponentTag);
 		
 		GroomComponent->AttachToComponent(AttachParent, FAttachmentTransformRules::KeepRelativeTransform);
+		GroomComponent->PrecachePSOs();
 		GroomComponent->RegisterComponent();
 
 		UpdateGroomComponents.Add(GroomComponent);
