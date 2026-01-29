@@ -588,6 +588,9 @@ void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString&
 
 	// MakePathRelative returns false if Target and Source are on different drives. If that's the case 
 	// we use the full path. Otherwise, we make the path relative to the root dir. 
+	// TODO: Absolute paths are not valid for use in paths on the zenserver , because they are supposed to be 
+	// transferable. We will need to add an ExternalProjectRoot token to ZenServer paths, which will require 
+	// some changes in zenserver to support.
 	if (FPaths::MakePathRelativeTo(ServerRelativePath, *(UnrealEngineRootDir / TEXT(""))))
 	{
 		ServerRelativePath = FString(TEXT("/")) + ServerRelativePath;

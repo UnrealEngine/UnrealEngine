@@ -10,6 +10,7 @@
 #include <afunix.h>
 
 // MSG_WAITALL is 0x8 on Windows, but 0x100 on other platforms.
+// NOTE: copies low-level TranslateFlags from Sockets\Private\SocketSubsystemBSDPrivate.h.
 inline int TranslateFlags(ESocketReceiveFlags::Type Flags)
 {
 	int TranslatedFlags = 0;
