@@ -1038,8 +1038,10 @@ void FBatchPrinter::PrintEnumConstants(
 void FMemberPrinter::PrintMembers(FStructView StructView)
 {
 	const FStructSchema& Schema = StructView.Schema.Resolve();
+	TextBuilder.BeginStruct();
 	TextBuilder.BeginStruct(*FPrintId<128>(Ids, Schema.Type));
 	PrintMembersInternal({ EMemberKind::Struct }, StructView, Schema);
+	TextBuilder.EndStruct();
 }
 
 void FMemberPrinter::PrintLeaf(FMemberId Id, FLeafView LeafView)

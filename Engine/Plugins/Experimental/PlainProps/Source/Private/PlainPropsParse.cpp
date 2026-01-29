@@ -2100,8 +2100,21 @@ void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 	FScopedTokenReader ScopedReader(TokenIt);
 	while (ScopedReader.HasMore())
 	{
+		// Each item in the "Objects" range is a struct with one leaf, where the
+		// leaf's key is the object type and it's value a struct of the object;
+		//
+		//   [ {"<type>": { ... }}, {"<type>": ...etc
+		//
+		// So we've two structs and depths to fetch.
+
 		FToken Token;
 		if (!GrabToNextBeginStruct(Token, ScopedReader))
+		{
+			break;
+		}
+
+		FScopedTokenReader StructReader(TokenIt);
+		if (!GrabToNextBeginStruct(Token, StructReader))
 		{
 			break;
 		}
