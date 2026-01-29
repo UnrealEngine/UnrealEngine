@@ -1853,7 +1853,7 @@ namespace HordeServer.Issues
 						{
 							_logger.LogError(ex, "RCA processing failed for issue {IssueId}", issue.Id);
 						}
-					});
+					}, CancellationToken.None);
 				}
 			}
 			else
