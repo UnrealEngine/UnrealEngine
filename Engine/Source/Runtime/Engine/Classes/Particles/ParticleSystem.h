@@ -150,7 +150,7 @@ protected:
 	bool PSOPrecachingLaunched = false;
 	FGraphEventRef PrecachePSOsEvent;
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
-	TMap<FObjectKey, FGraphEventRef> MaterialPSORequests;
+	TMap<FObjectKey, FGraphEventArray> MaterialPSORequests;
 };
 
 /**
