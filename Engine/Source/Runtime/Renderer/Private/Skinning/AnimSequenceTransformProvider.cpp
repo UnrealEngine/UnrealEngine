@@ -58,7 +58,7 @@ static TAutoConsoleVariable<float> CVarAnimSequenceTransformProviderTimeScale(
 
 static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderGPU(
 	TEXT("r.AnimSequenceTransformProvider.GPU"),
-	false,
+	true,
 	TEXT(""),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
@@ -877,16 +877,16 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 	RetargetingDataAllocator.Consolidate();
 	LeafBonePathAllocator.Consolidate();
 
-	uint32 MaxTotalSubTracks = 0;
+	uint32 MaxTotalActiveTracks = 0;
 
 	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
 	{
 		FInstancedSkinningSceneExtensionProxy* ExtensionProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Context.Proxies[Indirection.Index]);
 		FProxyUserData& ProxyUserData = static_cast<FProxyUserData&>(ExtensionProxy->GetUserDataChecked());
-		MaxTotalSubTracks += 2 * ProxyUserData.Tracks.GetNumActiveTracks();
+		MaxTotalActiveTracks += ProxyUserData.Tracks.GetNumActiveTracks();
 	}
 
-	if (!MaxTotalSubTracks)
+	if (!MaxTotalActiveTracks)
 	{
 		return;
 	}
@@ -907,9 +907,14 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 		}
 	};
 
-	TArray<FTrackUpdateRequest, SceneRenderingAllocator> TrackUpdateRequests;
-	TrackUpdateRequests.Reserve(MaxTotalSubTracks);
+	const float GlobalTimeScale = CVarAnimSequenceTransformProviderTimeScale.GetValueOnRenderThread();
+	const double WorldTime = Context.ViewFamily.Time.GetWorldTimeSeconds() * GlobalTimeScale;
+	const float DeltaTime = Context.ViewFamily.Time.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
 
+	TArray<FTrackUpdateRequest, SceneRenderingAllocator> TrackUpdateRequests;
+	TrackUpdateRequests.Reserve(MaxTotalActiveTracks);
+
+	uint32 NumTotalSubTracks = 0;
 	uint32 NumTotalIntermediateTransforms = 0;
 	uint32 NumTotalEvaluateBlockHeaders = 0;
 	uint32 NumTotalEvaluateBlendBlockHeaders = 0;
@@ -928,7 +933,7 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 		const uint32 NumEvaluateBlockHeaders    = FMath::DivideAndRoundUp(LOD.BoneTables.NumCompactBones, BonesPerGroup);
 		const uint32 NumScatterBlockHeaders     = FMath::DivideAndRoundUp(LOD.BoneTables.NumTransforms, BonesPerGroup);
 		const uint32 NumConcatenateBlockHeaders = FMath::DivideAndRoundUp(LOD.LeafBonePathData.NumLeafBones, BonesPerGroup);
-		const uint32 CurrentTransformSlot = Indirection.CurrentTransformOffset < Indirection.PreviousTransformOffset ? 0 : 1;
+		const uint32 CurrentTransformSlot       = Indirection.CurrentTransformOffset < Indirection.PreviousTransformOffset ? 0 : 1;
 	
 		int32 NumSubTracks = 0;
 		int32 NumEvaluateSubTracks = 0;
@@ -936,18 +941,14 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 
 		Tracks.EnumerateActiveTracks([&] (int32 TrackIndex)
 		{
-			const FAnimSequenceTrackRenderData& Data   = Tracks.GetData(TrackIndex);
-			const FAnimSequenceTrackPackedData& Source = Data.GetSource();
-			const FAnimSequenceTrackPackedData& Target = Data.GetTarget();
-			const float SourcePosition                 = Source.GetPosition();
-			const float SourcePreviousPosition         = Source.GetPreviousPosition();
-			const float TargetPosition                 = Target.GetPosition();
-			const float TargetPreviousPosition         = Target.GetPreviousPosition();
-			const float BlendWeight                    = Data.GetBlendWeight();
+			const FAnimSequenceTrackRenderData& Data = Tracks.GetData(TrackIndex);
+			const FTrackData SourceTrack             = ProxyUserData.GetTrackData(Data.GetSource(), WorldTime, LODIndex);
+			const FTrackData TargetTrack             = ProxyUserData.GetTrackData(Data.GetTarget(), WorldTime, LODIndex);
+			const float BlendWeight                  = Data.GetBlendWeight();
 
 			// Dirty previous transforms means the whole allocation is dirty. Rebuild everything.
 			const bool bForceUpdateAll = EnumHasAnyFlags(Indirection.DirtyBoneTransforms, EDirtyBoneTransforms::Previous);
-			FTrackHistory::FUpdateResult UpdateResult = ProxyUserData.TrackHistories[TrackIndex].Update(Data, CurrentTransformSlot, bForceUpdateAll);
+			FTrackHistory::FUpdateResult UpdateResult = ProxyUserData.TrackHistories[TrackIndex].Update(SourceTrack, TargetTrack, CurrentTransformSlot, bForceUpdateAll);
 
 			FTrackUpdateRequest UpdateRequest;
 			UpdateRequest.SetUpdateMode(EPreviousBoneTransformUpdateMode::None);
@@ -955,7 +956,7 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 
 			if (UpdateResult.bNeedsPrevious)
 			{
-				UpdateRequest.UpdateMode = uint8(UpdateResult.bNeedsCurrent && UpdateResult.bNeedsPrevious && TargetPosition == TargetPreviousPosition && SourcePosition == SourcePreviousPosition
+				UpdateRequest.UpdateMode = uint8(UpdateResult.bNeedsCurrent && UpdateResult.bNeedsPrevious && TargetTrack.Position == TargetTrack.PreviousPosition && SourceTrack.Position == SourceTrack.PreviousPosition
 					? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
 					: EPreviousBoneTransformUpdateMode::UpdatePrevious);
 			}
@@ -969,11 +970,17 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 			TrackUpdateRequests.Emplace(UpdateRequest);
 		});
 
+		NumTotalSubTracks                 += NumSubTracks;
 		NumTotalIntermediateTransforms    += NumSubTracks * LOD.BoneTables.NumCompactBones;
 		NumTotalEvaluateBlockHeaders      += NumEvaluateSubTracks * NumEvaluateBlockHeaders;
 		NumTotalEvaluateBlendBlockHeaders += NumEvaluateBlendSubTracks * NumEvaluateBlockHeaders;
 		NumTotalScatterBlockHeaders       += NumSubTracks * NumScatterBlockHeaders;
 		NumTotalConcatenateBlockHeaders   += NumSubTracks * NumConcatenateBlockHeaders;
+	}
+
+	if (!NumTotalSubTracks)
+	{
+		return;
 	}
 
 	uint32 NumTotalSequenceTransforms = 0;
@@ -1056,7 +1063,8 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 	UE::Tasks::FTask ProcessTask = GraphBuilder.AddSetupTask(
 		[
 			  this
-			, &ViewFamily = Context.ViewFamily
+			, WorldTime
+			, DeltaTime
 			, Indirections = Context.Indirections
 			, Proxies = Context.Proxies
 			, &NumTotalFramesRequested
@@ -1215,8 +1223,6 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 			IntermediateTransformOffset += SourceMapping.NumCompactBones * sizeof(FBoneTransformWithScale);
 		};
 
-		const float GlobalTimeScale = CVarAnimSequenceTransformProviderTimeScale.GetValueOnRenderThread();
-		const float DeltaTime = ViewFamily.Time.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
 		uint32 UpdateResultIndex = 0;
 
 		for (const FSkinningTransformProvider::FProviderIndirection Indirection : Indirections)
@@ -1234,23 +1240,11 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 			Tracks.EnumerateActiveTracks([&] (int32 TrackIndex)
 			{
 				FAnimSequenceTrackRenderData& Data = Tracks.GetData(TrackIndex);
-
-				const FAnimSequenceTrackPackedData& Source = Data.GetSource();
-				const FAnimSequenceTrackPackedData& Target = Data.GetTarget();
-
-				const FMapping& SourceMapping = ProxyUserData.GetMapping(Source, LODIndex);
-				const FMapping& TargetMapping = ProxyUserData.GetMapping(Target, LODIndex);
-				FSequence& SourceSequence = ProxyUserData.GetSequence(Source);
-				FSequence& TargetSequence = ProxyUserData.GetSequence(Target);
-
-				const FTrackUpdateRequest UpdateRequest = TrackUpdateRequests[UpdateResultIndex++];
-	
-				const float SourcePosition         = Source.GetPosition();
-				const float SourcePreviousPosition = Source.GetPreviousPosition();
-				const float TargetPosition         = Target.GetPosition();
-				const float TargetPreviousPosition = Target.GetPreviousPosition();
+				const FTrackData SourceTrack       = ProxyUserData.GetTrackData(Data.GetSource(), WorldTime, LODIndex);
+				const FTrackData TargetTrack       = ProxyUserData.GetTrackData(Data.GetTarget(), WorldTime, LODIndex);
 				const float BlendWeight            = Data.GetBlendWeight();
 
+				const FTrackUpdateRequest UpdateRequest   = TrackUpdateRequests[UpdateResultIndex++];
 				const uint32 TrackTransformOffset         = TrackIndex * LOD.BoneTables.NumTransforms * 2 * sizeof(FCompressedBoneTransform);
 				const uint32 TrackCurrentTransformOffset  = TrackTransformOffset + CurrentTransformOffset;
 				const uint32 TrackPreviousTransformOffset = TrackTransformOffset + PreviousTransformOffset;
@@ -1263,9 +1257,9 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 					EvaluateAnimSequence(
 						Indirection,
 						LOD,
-						SourceMapping, TargetMapping,
-						SourceSequence, TargetSequence,
-						SourcePosition, TargetPosition,
+						SourceTrack.Mapping, TargetTrack.Mapping,
+						SourceTrack.Sequence, TargetTrack.Sequence,
+						SourceTrack.Position, TargetTrack.Position,
 						BlendWeight,
 						LOD.BoneTables.NumTransforms,
 						OutputTransformOffset1, OutputTransformOffset2);
@@ -1278,9 +1272,9 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 					EvaluateAnimSequence(
 						Indirection,
 						LOD,
-						SourceMapping, TargetMapping,
-						SourceSequence, TargetSequence,
-						SourcePreviousPosition, TargetPreviousPosition,
+						SourceTrack.Mapping, TargetTrack.Mapping,
+						SourceTrack.Sequence, TargetTrack.Sequence,
+						SourceTrack.PreviousPosition, TargetTrack.PreviousPosition,
 						BlendWeight,
 						LOD.BoneTables.NumTransforms,
 						TrackPreviousTransformOffset, TrackPreviousTransformOffset);
@@ -1288,7 +1282,7 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 					NumPreviousTransformUpdates++;
 				}
 
-				Data.Tick(SourceSequence.PlayLength, TargetSequence.PlayLength, DeltaTime);
+				Data.Tick(DeltaTime, SourceTrack.Position, TargetTrack.Position);
 				NumActiveTracks++;
 			});
 		}
@@ -1928,6 +1922,7 @@ void FAnimSequenceTransformProvider::ProvideCPUTransforms(FSkinningTransformProv
 		};
 
 		const float GlobalTimeScale = CVarAnimSequenceTransformProviderTimeScale.GetValueOnRenderThread();
+		const double WorldTime = ViewFamily.Time.GetWorldTimeSeconds() * GlobalTimeScale;
 		const float DeltaTime = ViewFamily.Time.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
 
 		uint32 NumActiveTracks = 0;
@@ -1959,30 +1954,21 @@ void FAnimSequenceTransformProvider::ProvideCPUTransforms(FSkinningTransformProv
 			{
 				FAnimSequenceTrackRenderData& Data = Tracks.GetData(TrackIndex);
 
-				const FAnimSequenceTrackPackedData& Source = Data.GetSource();
-				const FAnimSequenceTrackPackedData& Target = Data.GetTarget();
+				const FTrackData SourceTrack = ProxyUserData.GetTrackData(Data.GetSource(), WorldTime, LODIndex);
+				const FTrackData TargetTrack = ProxyUserData.GetTrackData(Data.GetTarget(), WorldTime, LODIndex);
 
-				const FMapping& SourceMapping = ProxyUserData.GetMapping(Source, LODIndex);
-				const FMapping& TargetMapping = ProxyUserData.GetMapping(Target, LODIndex);
-				FSequence& SourceSequence = ProxyUserData.GetSequence(Source);
-				FSequence& TargetSequence = ProxyUserData.GetSequence(Target);
-				
 				// Dirty previous transforms means the whole allocation is dirty. Rebuild everything.
 				const bool bDirtyTransformAllocation = EnumHasAnyFlags(Indirection.DirtyBoneTransforms, EDirtyBoneTransforms::Previous);
-				const FTrackHistory::FUpdateResult UpdateResult = ProxyUserData.TrackHistories[TrackIndex].Update(Data, CurrentTransformSlot, bDirtyTransformAllocation);
+				const FTrackHistory::FUpdateResult UpdateResult = ProxyUserData.TrackHistories[TrackIndex].Update(SourceTrack, TargetTrack, CurrentTransformSlot, bDirtyTransformAllocation);
 	
-				const float SourcePosition         = Source.GetPosition();
-				const float SourcePreviousPosition = Source.GetPreviousPosition();
-				const float TargetPosition         = Target.GetPosition();
-				const float TargetPreviousPosition = Target.GetPreviousPosition();
-				const float BlendWeight            = Data.GetBlendWeight();
+				const float BlendWeight = Data.GetBlendWeight();
 
 				EPreviousBoneTransformUpdateMode UpdateMode = EPreviousBoneTransformUpdateMode::None;
 				TArrayView<FCompressedBoneTransform> DstTransformsPrevious;
 
 				if (UpdateResult.bNeedsPrevious)
 				{
-					UpdateMode = UpdateResult.bNeedsCurrent && UpdateResult.bNeedsPrevious && TargetPosition == TargetPreviousPosition && SourcePosition == SourcePreviousPosition
+					UpdateMode = UpdateResult.bNeedsCurrent && UpdateResult.bNeedsPrevious && TargetTrack.Position == TargetTrack.PreviousPosition && SourceTrack.Position == SourceTrack.PreviousPosition
 						? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
 						: EPreviousBoneTransformUpdateMode::UpdatePrevious;
 
@@ -1997,9 +1983,9 @@ void FAnimSequenceTransformProvider::ProvideCPUTransforms(FSkinningTransformProv
 						ExtensionProxy,
 						DstTransforms,
 						UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious ? DstTransformsPrevious : TArrayView<FCompressedBoneTransform>{},
-						SourceSequence, TargetSequence,
-						SourceMapping, TargetMapping,
-						SourcePosition, TargetPosition,
+						SourceTrack.Sequence, TargetTrack.Sequence,
+						SourceTrack.Mapping, TargetTrack.Mapping,
+						SourceTrack.Position, TargetTrack.Position,
 						BlendWeight);
 
 					NumCurrentTransformUpdates++;
@@ -2012,15 +1998,15 @@ void FAnimSequenceTransformProvider::ProvideCPUTransforms(FSkinningTransformProv
 						ExtensionProxy,
 						DstTransformsPrevious,
 						{},
-						SourceSequence, TargetSequence,
-						SourceMapping, TargetMapping,
-						SourcePreviousPosition, TargetPreviousPosition,
+						SourceTrack.Sequence, TargetTrack.Sequence,
+						SourceTrack.Mapping, TargetTrack.Mapping,
+						SourceTrack.PreviousPosition, TargetTrack.PreviousPosition,
 						BlendWeight);
 
 					NumPreviousTransformUpdates++;
 				}
 
-				Data.Tick(SourceSequence.PlayLength, TargetSequence.PlayLength, DeltaTime);
+				Data.Tick(DeltaTime, SourceTrack.Position, TargetTrack.Position);
 				NumActiveTracks++;
 			});
 		}

@@ -46,13 +46,13 @@ struct FAnimSequenceTrackAutoPlayData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	float PlayRate = 1.0f;
 
-	// The mode to control looping behavior.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
-
 	// The duration of the blend transition in seconds. Use 0 for an instance switch.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ClampMin = "0.0"))
 	float BlendTime = 0.0f;
+
+	// The mode to control looping behavior.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
 };
 
 USTRUCT(BlueprintType)
@@ -75,6 +75,10 @@ struct FAnimSequenceTrackManualData
 	// A time position to update previous frame transforms.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (EditCondition = "bHasPreviousPosition", EditConditionHides))
 	float PreviousPosition = 0.0f;
+
+	// The mode to control looping behavior for when the position is not within the sequence bounds.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
 };
 
 USTRUCT(BlueprintType)
@@ -85,13 +89,13 @@ struct FAnimSequenceTransformProviderSequence
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	TObjectPtr<class UAnimSequence> Sequence;
 
-	// The rate multiplier to play the animation.
+	// The default rate multiplier to play the animation.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	float PlayRate = 1.0f;
 
-	// The mode to control looping behavior.
+	// The default position to start playing the animation.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
+	float Position = 0.0f;
 };
 
 class FAnimSequenceTransformProviderProxy;
@@ -111,18 +115,19 @@ public:
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 	// AutoPlay
 
-	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData)
+	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData, double WorldTime)
 	{
 		FAnimSequenceTrackPackedData Data;
 		Data.SequenceIndex = AutoPlayData.SequenceIndex;
 		Data.bAutoPlay = 1;
 		Data.LoopMode = static_cast<uint32>(AutoPlayData.LoopMode);
 		Data.PatchFlags = 0;
-		Data.bHasPreviousPosition = true;
-		Data.Position = AutoPlayData.Position;
-		Data.PreviousPosition = AutoPlayData.Position;
-		Data.PlayRate = AutoPlayData.PlayRate;
-		Data.BlendTime = AutoPlayData.BlendTime;
+		Data.bHasPreviousPosition = false;
+		Data.Auto.ReferenceTimestamp = GetTimestamp(WorldTime, AutoPlayData.Position, AutoPlayData.PlayRate);
+		Data.Auto.Position = AutoPlayData.Position;
+		Data.Auto.PreviousPosition = AutoPlayData.Position;
+		Data.Auto.PlayRate = AutoPlayData.PlayRate;
+		Data.Auto.BlendTime = AutoPlayData.BlendTime;
 		return Data;
 	}
 
@@ -131,52 +136,25 @@ public:
 		return bAutoPlay;
 	}
 
-	FAnimSequenceTrackAutoPlayData UnpackAutoPlay() const
-	{
-		check(IsAutoPlay());
-
-		FAnimSequenceTrackAutoPlayData Data;
-		Data.SequenceIndex = SequenceIndex;
-		Data.Position = Position;
-		Data.PlayRate = PlayRate;
-		Data.BlendTime = BlendTime;
-		Data.LoopMode = static_cast<EAnimSequenceTrackLoopMode>(LoopMode);
-		return Data;
-	}
-
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 	// Manual
 
-	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackManualData ManualData)
+	static FAnimSequenceTrackPackedData Pack(FAnimSequenceTrackManualData ManualData, float SequenceLength)
 	{
 		FAnimSequenceTrackPackedData Data;
 		Data.SequenceIndex = ManualData.SequenceIndex;
 		Data.bAutoPlay = 0;
-		Data.LoopMode = 0;
+		Data.LoopMode = static_cast<uint32>(ManualData.LoopMode);
 		Data.PatchFlags = 0;
 		Data.bHasPreviousPosition = ManualData.bHasPreviousPosition;
-		Data.Position = ManualData.Position;
-		Data.PreviousPosition = ManualData.bHasPreviousPosition ? ManualData.PreviousPosition : ManualData.Position;
-		Data.PlayRate = 0.0f;
-		Data.BlendTime = 0.0f;
+		Data.Manual.Position = GetPosition(ManualData.LoopMode, ManualData.Position, SequenceLength);
+		Data.Manual.PreviousPosition = ManualData.bHasPreviousPosition ? GetPosition(ManualData.LoopMode, ManualData.PreviousPosition, SequenceLength) : Data.Manual.Position;
 		return Data;
 	}
 
 	bool IsManual() const
 	{
 		return !bAutoPlay;
-	}
-
-	FAnimSequenceTrackManualData UnpackManual() const
-	{
-		check(IsManual());
-
-		FAnimSequenceTrackManualData Data;
-		Data.SequenceIndex = SequenceIndex;
-		Data.Position = Position;
-		Data.PreviousPosition = PreviousPosition;
-		Data.bHasPreviousPosition = bHasPreviousPosition;
-		return Data;
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////////////////////
@@ -186,14 +164,19 @@ public:
 		return SequenceIndex;
 	}
 
-	float GetPosition() const
+	float GetPosition(double WorldTime, double SequenceLength) const
 	{
-		return Position;
+		if (bAutoPlay)
+		{
+			const double Position = (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate;
+			return GetPosition(GetLoopMode(), Position, SequenceLength);
+		}
+		return Manual.Position;
 	}
 
 	float GetPreviousPosition() const
 	{
-		return PreviousPosition;
+		return bAutoPlay ? Auto.PreviousPosition : Manual.PreviousPosition;
 	}
 
 	bool HasPreviousPosition() const
@@ -214,7 +197,7 @@ public:
 
 	float GetBlendTime() const
 	{
-		return BlendTime;
+		return IsAutoPlay() ? Auto.BlendTime : 0.0f;
 	}
 
 	void ResetPatchFlags()
@@ -227,34 +210,95 @@ public:
 		return static_cast<EAnimSequenceTrackPatchFlags>(PatchFlags);
 	}
 
-	void SetPlayRate(float NewPlayRate)
+	void SetPlayRate(float NewPlayRate, double WorldTime)
 	{
-		PlayRate = NewPlayRate;
+		check(IsAutoPlay());
+		const double Position = (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate;
+		Auto.ReferenceTimestamp = GetTimestamp(WorldTime, Position, NewPlayRate);
+		Auto.PlayRate = NewPlayRate;
 		PatchFlags |= (uint32)EAnimSequenceTrackPatchFlags::PlayRate;
 	}
 
 	float GetPlayRate() const
 	{
-		return PlayRate;
+		return IsAutoPlay() ? Auto.PlayRate : 0.0f;
 	}
-
-	ENGINE_API void Tick(float SequenceLength, float DeltaTime);
-
-	ENGINE_API void Wrap(float SequenceLength);
 
 	ENGINE_API void Serialize(FArchive& Ar);
 
+	void PostLoad(double WorldTime)
+	{
+		if (IsAutoPlay())
+		{
+			Auto.ReferenceTimestamp = GetTimestamp(WorldTime, Auto.Position, Auto.PlayRate);
+		}
+	}
+
+	void Tick(float Position)
+	{
+		if (IsAutoPlay())
+		{
+			Auto.PreviousPosition = Position;
+			bHasPreviousPosition = true;
+		}
+	}
+
 private:
+	static float GetPosition(EAnimSequenceTrackLoopMode LoopMode, float Position, float SequenceLength)
+	{
+		if (LoopMode == EAnimSequenceTrackLoopMode::Loop)
+		{
+			if (SequenceLength >= 0.0)
+			{
+				Position = SequenceLength == 0.0 ? 0.0 : FMath::Fmod(Position, SequenceLength);
+
+				// Returns a negative range if input is negative.
+				if (Position < 0.0)
+				{
+					Position += SequenceLength;
+				}
+			}
+		}
+		else
+		{
+			Position = FMath::Clamp(Position, 0.0, SequenceLength);
+		}
+		return Position;
+	}
+
+	static double GetTimestamp(double WorldTime, float Position, float PlayRate)
+	{
+		if (FMath::Abs(PlayRate) > UE_SMALL_NUMBER)
+		{
+			return WorldTime - static_cast<double>(Position / PlayRate);
+		}
+		return WorldTime;
+	}
+
 	uint32 SequenceIndex : 20;
 	uint32 LoopMode : 1;
 	uint32 bAutoPlay : 1;
 	uint32 bHasPreviousPosition : 1;
 	uint32 PatchFlags : 8;
 	uint32 Unused : 1 = 0;
-	float Position;
-	float PreviousPosition;
-	float PlayRate;
-	float BlendTime;
+
+	union
+	{
+		struct
+		{
+			double ReferenceTimestamp;
+			float Position;
+			float PreviousPosition;
+			float PlayRate;
+			float BlendTime;
+		} Auto;
+
+		struct
+		{
+			float Position;
+			float PreviousPosition;
+		} Manual;
+	};
 
 	friend class FAnimSequenceTransformProvider;
 };
@@ -297,10 +341,10 @@ public:
 
 	const FAnimSequenceTrackPackedData& GetSource() const { return Source; }
 	const FAnimSequenceTrackPackedData& GetTarget() const { return Target; }
-	
-	ENGINE_API void Patch(const FAnimSequenceTrackPackedData& Request, bool bWasActive);
 
-	ENGINE_API void Tick(float SourceSequenceLength, float TargetSequenceLength, float DeltaTime);
+	ENGINE_API void Patch(const FAnimSequenceTrackPackedData& Request, double WorldTime, bool bWasActive);
+
+	ENGINE_API void Tick(float DeltaTime, float SourcePosition, float TargetPosition);
 
 private:
 	FAnimSequenceTrackPackedData Source;
@@ -316,7 +360,7 @@ public:
 	ENGINE_API ~FAnimSequenceTransformProviderRenderData();
 
 private:
-	void Patch(FAnimSequenceTrackPool::FPatch&& Patch);
+	void Patch(FAnimSequenceTrackPool::FPatch&& Patch, double WorldTime);
 	void InsertProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
 	void RemoveProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
 
@@ -422,6 +466,8 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
 	TArray<struct FAnimSequenceTransformProviderSequence> Sequences;
 
+	double GetWorldTime() const;
+
 	FRenderCommandFence DestroyFence;
 
 	friend class UAnimSequenceTransformProviderDataInstance;
@@ -439,6 +485,7 @@ public:
 	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
 	virtual void BeginDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
+	virtual void SubmitChanges() override;
 	virtual UTransformProviderData* GetRootTransformProvider() override;
 
 public:
@@ -466,13 +513,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API bool DeallocateTrack(int32 TrackIndex);
 
-	// Submits all pending changes to rendering.
-	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API virtual void SubmitChanges() override;
-
 	// Get the sequence index currently playing on a track
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API int32 GetTrackSequenceIndex(int32 TrackIndex) const;
+	ENGINE_API int32 GetSequenceIndex(int32 TrackIndex) const;
 
 	// Assigns a new play rate to an existing track.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
@@ -490,6 +533,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API EAnimSequenceTrackLoopMode GetLoopMode(int32 TrackIndex) const;
 
+	// Get current position of a track.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API float GetPosition(int32 TrackIndex) const;
+
 private:
 	void Initialize(UAnimSequenceTransformProviderData* ProviderData);
 	void MarkOwnerRenderStateDirty();
@@ -503,6 +550,9 @@ private:
 
 	// Prevents redundant MarkRenderDynamicDataDirty calls within a frame.
 	bool bPendingRenderStateDirty = false;
+
+	// Defers initialization of timestamps after serialization until the world is available.
+	bool bNeedsPostLoadInit = false;
 
 	FAnimSequenceTrackPool Tracks;
 	TUniquePtr<FAnimSequenceTransformProviderRenderData> RenderData{ new FAnimSequenceTransformProviderRenderData };

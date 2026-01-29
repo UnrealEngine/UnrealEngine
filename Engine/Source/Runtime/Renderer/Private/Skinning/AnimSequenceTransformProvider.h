@@ -203,6 +203,16 @@ private:
 		uint32 RefCount = 0;
 	};
 
+	struct FTrackData
+	{
+		const FMapping& Mapping;
+		FSequence& Sequence;
+		int32 SequenceIndex;
+		float Position;
+		float PreviousPosition;
+		bool bHasPreviousPosition;
+	};
+
 	class FTrackHistory
 	{
 	public:
@@ -214,32 +224,32 @@ private:
 			uint8 bNeedsPrevious : 1 = 0;
 		};
 
-		FUpdateResult Update(const FAnimSequenceTrackRenderData& RenderData, int32 SlotIndex, bool bForceUpdate)
+		FUpdateResult Update(const FTrackData& SourceTrack, const FTrackData& TargetTrack, int32 SlotIndex, bool bForceUpdate)
 		{
 			FUpdateResult Result;
-			Result.bNeedsCurrent  = bForceUpdate;
+			Result.bNeedsCurrent = bForceUpdate;
 			Result.bNeedsPrevious = bForceUpdate;
-			UpdateSlot(SourceSequenceIndex, SourceSlots, RenderData.GetSource(), SlotIndex, Result);
-			UpdateSlot(TargetSequenceIndex, TargetSlots, RenderData.GetTarget(), SlotIndex, Result);
+			UpdateSlot(SourceSequenceIndex, SourceSlots, SourceTrack, SlotIndex, Result);
+			UpdateSlot(TargetSequenceIndex, TargetSlots, TargetTrack, SlotIndex, Result);
 			return Result;
 		}
 
 	private:
-		void UpdateSlot(int32& SequenceIndex, FVector2f& Slots, const FAnimSequenceTrackPackedData& Data, int32 InCurrentSlot, FUpdateResult& Result)
+		void UpdateSlot(int32& SequenceIndex, FVector2f& Slots, const FTrackData& Track, int32 InCurrentSlot, FUpdateResult& Result)
 		{
-			if (SequenceIndex != Data.GetSequenceIndex())
+			if (SequenceIndex != Track.SequenceIndex)
 			{
-				SequenceIndex = Data.GetSequenceIndex();
+				SequenceIndex = Track.SequenceIndex;
 				Slots = FVector2f{ Invalid, Invalid };
 			}
 
-			Result.bNeedsCurrent  |= Slots[ InCurrentSlot] != Data.GetPosition();
-			Result.bNeedsPrevious |= Slots[!InCurrentSlot] != Data.GetPreviousPosition() && Data.HasPreviousPosition();
-			Slots[InCurrentSlot] = Data.GetPosition();
+			Result.bNeedsCurrent  |= Slots[ InCurrentSlot] != Track.Position;
+			Result.bNeedsPrevious |= Slots[!InCurrentSlot] != Track.PreviousPosition && Track.bHasPreviousPosition;
+			Slots[InCurrentSlot] = Track.Position;
 
-			if (Data.HasPreviousPosition())
+			if (Track.bHasPreviousPosition)
 			{
-				Slots[!InCurrentSlot] = Data.GetPreviousPosition();
+				Slots[!InCurrentSlot] = Track.PreviousPosition;
 			}
 		}
 
@@ -261,8 +271,26 @@ private:
 
 		const FMapping& GetMapping(const FAnimSequenceTrackPackedData& Data, uint32 LODIndex) const
 		{
-			const int32 SequenceIndex = SequenceToMappingTable.IsValidIndex(Data.GetSequenceIndex()) ? Data.GetSequenceIndex() : 0;
+			check(LODIndex >= MinLODLevel && LODIndex < (uint32)LODs.Num());
+			const int32 SequenceIndex = Sequences.IsValidIndex(Data.GetSequenceIndex()) ? Data.GetSequenceIndex() : 0;
 			return *SequenceToMappingTable[SequenceIndex * LODs.Num() + LODIndex];
+		}
+
+		FTrackData GetTrackData(const FAnimSequenceTrackPackedData& Data, double WorldTime, uint32 LODIndex) const
+		{
+			FSequence& Sequence = GetSequence(Data);
+			const float Position = Data.GetPosition(WorldTime, Sequence.PlayLength);
+			const float PreviousPosition = Data.HasPreviousPosition() ? Data.GetPreviousPosition() : Position;
+
+			return FTrackData
+			{
+				  .Mapping  = GetMapping(Data, LODIndex)
+				, .Sequence = Sequence
+				, .SequenceIndex = Data.GetSequenceIndex()
+				, .Position = Position
+				, .PreviousPosition = PreviousPosition
+				, .bHasPreviousPosition = Data.HasPreviousPosition()
+			};
 		}
 
 		struct FLOD

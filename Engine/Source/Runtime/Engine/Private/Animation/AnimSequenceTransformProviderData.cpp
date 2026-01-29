@@ -8,8 +8,8 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "SceneInterface.h"
-#include "UObject/AnimObjectVersion.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "ObjectCacheContext.h"
 
 #if WITH_EDITOR
@@ -28,48 +28,6 @@ static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderBlending(
 );
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-
-static float GetAnimSequenceTrackLoopedPosition(float Position, float TrackLength)
-{
-	if (TrackLength >= 0.0f)
-	{
-		Position = TrackLength == 0.0f ? 0.0f : FMath::Fmod(Position, TrackLength);
-
-		// Returns a negative range if input is negative.
-		if (Position < 0.0f)
-		{
-			Position += TrackLength;
-		}
-	}
-	return Position;
-}
-
-void FAnimSequenceTrackPackedData::Tick(float SequenceLength, float DeltaTime)
-{
-	if (bAutoPlay)
-	{
-		PreviousPosition = Position;
-		Position += PlayRate * DeltaTime;
-		bHasPreviousPosition = false;
-		Wrap(SequenceLength);
-	}
-}
-
-void FAnimSequenceTrackPackedData::Wrap(float SequenceLength)
-{
-	const EAnimSequenceTrackLoopMode LoopModeEnum = GetLoopMode();
-
-	if (LoopModeEnum == EAnimSequenceTrackLoopMode::Loop)
-	{
-		Position = GetAnimSequenceTrackLoopedPosition(Position, SequenceLength);
-		PreviousPosition = GetAnimSequenceTrackLoopedPosition(PreviousPosition, SequenceLength);
-	}
-	else
-	{
-		Position = FMath::Clamp(Position, 0.0f, SequenceLength);
-		PreviousPosition = FMath::Clamp(PreviousPosition, 0.0f, SequenceLength);
-	}
-}
 
 void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 {
@@ -93,22 +51,25 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 	uint32 PackedBits;
 	if (Ar.IsSaving())
 	{
+		const uint8 bManual = !bAutoPlay;
+
 		PackedBits =
 			(SequenceIndex & SequenceIndexMask)
 			| ((LoopMode & LoopModeMask) << LoopModeShift)
 			| ((bAutoPlay & AutoPlayMask) << AutoPlayShift)
-			| ((bHasPreviousPosition & HasPreviousPositionMask) << HasPreviousPositionShift);
+			| ((bManual & bHasPreviousPosition & HasPreviousPositionMask) << HasPreviousPositionShift);
 		Ar << PackedBits;
-		Ar << Position;
 
 		if (bAutoPlay)
 		{
-			Ar << PlayRate;
-			Ar << BlendTime;
+			Ar << Auto.Position;
+			Ar << Auto.PlayRate;
+			Ar << Auto.BlendTime;
 		}
 		else
 		{
-			Ar << PreviousPosition;
+			Ar << Manual.Position;
+			Ar << Manual.PreviousPosition;
 		}
 	}
 	else
@@ -119,32 +80,54 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 		bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
 		bHasPreviousPosition = (PackedBits >> HasPreviousPositionShift) & HasPreviousPositionMask;
 		PatchFlags = 0;
-		Ar << Position;
 
-		if (bAutoPlay)
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTrackTimestamps)
 		{
-			Ar << PlayRate;
-			Ar << BlendTime;
-			PreviousPosition = 0.0f;
+			if (bAutoPlay)
+			{
+				Ar << Auto.Position;
+				Ar << Auto.PlayRate;
+				Ar << Auto.BlendTime;
+				Auto.PreviousPosition = Auto.Position;
+			}
+			else
+			{
+				Ar << Manual.Position;
+				Ar << Manual.PreviousPosition;
+			}
 		}
 		else
 		{
-			Ar << PreviousPosition;
+			float Position;
+			Ar << Position;
+
+			if (bAutoPlay)
+			{
+				Auto.Position = Position;
+				Auto.PreviousPosition = Auto.Position;
+				Ar << Auto.PlayRate;
+				Ar << Auto.BlendTime;
+			}
+			else
+			{
+				Manual.Position = Position;
+				Ar << Manual.PreviousPosition;
+			}
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Data, bool bWasActive)
+void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Data, double WorldTime, bool bWasActive)
 {
 	// Only patching specific flags.
 	if (Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::None)
 	{
 		if (EnumHasAnyFlags(Data.GetPatchFlags(), EAnimSequenceTrackPatchFlags::PlayRate))
 		{
-			Source.SetPlayRate(Data.GetPlayRate());
-			Target.SetPlayRate(Data.GetPlayRate());
+			Source.SetPlayRate(Data.GetPlayRate(), WorldTime);
+			Target.SetPlayRate(Data.GetPlayRate(), WorldTime);
 		}
 
 		if (EnumHasAnyFlags(Data.GetPatchFlags(), EAnimSequenceTrackPatchFlags::LoopMode))
@@ -159,7 +142,7 @@ void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Dat
 	// Patching the entire struct. Starts a new animation.
 	else
 	{
-		if (Data.GetBlendTime() <= 0.0f || !bWasActive)
+		if (Data.GetBlendTime() <= 0.0f || !bWasActive || !CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
 		{
 			Source = Data;
 		}
@@ -173,14 +156,8 @@ void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Dat
 	}
 }
 
-void FAnimSequenceTrackRenderData::Tick(float SourceSequenceLength, float TargetSequenceLength, float DeltaTime)
+void FAnimSequenceTrackRenderData::Tick(float DeltaTime, float SourcePosition, float TargetPosition)
 {
-	Source.Tick(SourceSequenceLength, DeltaTime);
-	Source.Wrap(SourceSequenceLength);
-
-	Target.Tick(TargetSequenceLength, DeltaTime);
-	Target.Wrap(TargetSequenceLength);
-
 	const float BlendTime = Target.GetBlendTime();
 
 	if (BlendTime > 0.0f && BlendWeight < 1.0f)
@@ -193,6 +170,9 @@ void FAnimSequenceTrackRenderData::Tick(float SourceSequenceLength, float Target
 			Source = Target;
 		}
 	}
+
+	Source.Tick(SourcePosition);
+	Target.Tick(TargetPosition);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -212,7 +192,7 @@ void FAnimSequenceTransformProviderRenderData::RemoveProxy(FInstancedSkinningSce
 	Proxies.Remove(Proxy);
 }
 
-void FAnimSequenceTransformProviderRenderData::Patch(FAnimSequenceTrackPool::FPatch&& Patch)
+void FAnimSequenceTransformProviderRenderData::Patch(FAnimSequenceTrackPool::FPatch&& Patch, double WorldTime)
 {
 	if (Patch.GetNumTracks() != Tracks.GetNumTracks())
 	{
@@ -222,9 +202,9 @@ void FAnimSequenceTransformProviderRenderData::Patch(FAnimSequenceTrackPool::FPa
 		}
 	}
 
-	Tracks.Patch<FAnimSequenceTrackPackedData>(MoveTemp(Patch), [](FAnimSequenceTrackRenderData& Dst, const FAnimSequenceTrackPackedData& Src, bool bWasActive)
+	Tracks.Patch<FAnimSequenceTrackPackedData>(MoveTemp(Patch), [WorldTime](FAnimSequenceTrackRenderData& Dst, const FAnimSequenceTrackPackedData& Src, bool bWasActive)
 	{
-		Dst.Patch(Src, bWasActive);
+		Dst.Patch(Src, WorldTime, bWasActive);
 	});
 }
 
@@ -244,10 +224,10 @@ FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstA
 
 		FAnimSequenceTrackAutoPlayData Data;
 		Data.SequenceIndex = SequenceIndex;
-		Data.LoopMode = Sequence.LoopMode;
+		Data.Position = Sequence.Position;
 		Data.PlayRate = Sequence.PlayRate;
 
-		TrackAllocator->AllocateTrack(FAnimSequenceTrackPackedData::Pack(Data));
+		TrackAllocator->AllocateTrack(FAnimSequenceTrackPackedData::Pack(Data, 0.0));
 	}
 }
 
@@ -452,6 +432,45 @@ const TArray<FAnimSequenceTransformProviderSequence>& UAnimSequenceTransformProv
 	return Sequences;
 }
 
+namespace AnimSequenceTrackTime
+{
+	float GetTimeScale()
+	{
+		static const auto* CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.AnimSequenceTransformProvider.TimeScale"));
+		return CVar ? CVar->GetValueOnAnyThread() : 1.0f;
+	}
+
+	thread_local struct FTime
+	{
+		UWorld* World = nullptr;
+		uint64 Frame = INDEX_NONE;
+		double WorldTime = 0.0;
+
+	} GTimeCache;
+
+	double GetTime(UWorld* World)
+	{
+		if (World)
+		{
+			if (GTimeCache.Frame != GFrameCounter || GTimeCache.World != World)
+			{
+				GTimeCache = { World, GFrameCounter, World->GetTimeSeconds() * GetTimeScale() };
+			}
+			return GTimeCache.WorldTime;
+		}
+		return 0.0;
+	}
+}
+
+double UAnimSequenceTransformProviderData::GetWorldTime() const
+{
+#if WITH_ENGINE
+	return AnimSequenceTrackTime::GetTime(GetWorld());
+#else
+	return 0.0;
+#endif
+}
+
 #if WITH_EDITOR
 
 void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -506,10 +525,7 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 		return nullptr;
 	}
 
-	UAnimSequenceTransformProviderData* NewProviderData = NewObject<UAnimSequenceTransformProviderData>(
-		NewPackage,
-		*NewAssetName,
-		RF_Public | RF_Standalone);
+	UAnimSequenceTransformProviderData* NewProviderData = NewObject<UAnimSequenceTransformProviderData>(NewPackage, *NewAssetName, RF_Public | RF_Standalone);
 
 	if (!NewProviderData)
 	{
@@ -521,13 +537,18 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 		FAnimSequenceTransformProviderSequence Sequence;
 		if (BankItem.BankAsset)
 		{
+			if (!NewProviderData->SkinnedAsset)
+			{
+				NewProviderData->SkinnedAsset = BankItem.BankAsset->Asset;
+			}
+
 			const TArray<FAnimBankSequence>& BankSequences = BankItem.BankAsset->Sequences;
 			if (BankSequences.IsValidIndex(BankItem.SequenceIndex))
 			{
 				const FAnimBankSequence& BankSequence = BankSequences[BankItem.SequenceIndex];
 				Sequence.Sequence = BankSequence.Sequence;
-				Sequence.LoopMode = BankSequence.bLooping ? EAnimSequenceTrackLoopMode::Loop : EAnimSequenceTrackLoopMode::Clamp;
 				Sequence.PlayRate = BankSequence.PlayRate;
+				Sequence.Position = BankSequence.Position;
 			}
 		}
 		NewProviderData->Sequences.Add(Sequence);
@@ -561,10 +582,7 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 		return nullptr;
 	}
 
-	UAnimSequenceTransformProviderData* NewProviderData = NewObject<UAnimSequenceTransformProviderData>(
-		NewPackage,
-		*NewAssetName,
-		RF_Public | RF_Standalone);
+	UAnimSequenceTransformProviderData* NewProviderData = NewObject<UAnimSequenceTransformProviderData>(NewPackage, *NewAssetName, RF_Public | RF_Standalone);
 
 	if (!NewProviderData)
 	{
@@ -575,11 +593,12 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 	{
 		FAnimSequenceTransformProviderSequence Sequence;
 		Sequence.Sequence = BankSequence.Sequence;
-		Sequence.LoopMode = BankSequence.bLooping ? EAnimSequenceTrackLoopMode::Loop : EAnimSequenceTrackLoopMode::Clamp;
 		Sequence.PlayRate = BankSequence.PlayRate;
+		Sequence.Position = BankSequence.Position;
 		NewProviderData->Sequences.Add(Sequence);
 	}
 
+	NewProviderData->SkinnedAsset = InAnimBank->Asset;
 	NewProviderData->MarkPackageDirty();
 	FAssetRegistryModule::AssetCreated(NewProviderData);
 	return NewProviderData;
@@ -672,6 +691,19 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 	// SubmitChanges is called during the ISKM instance data update. Guard against multiple concurrent updates.
 	UE::TScopeLock Lock(SubmitChangesMutex);
 
+	if (bNeedsPostLoadInit)
+	{
+		const double WorldTime = GetWorldTime();
+
+		Tracks.EnumerateActiveTracks([&](int32 TrackIndex)
+		{
+			Tracks.GetData(TrackIndex).PostLoad(WorldTime);
+			Tracks.SetDirty(TrackIndex);
+		});
+
+		bNeedsPostLoadInit = false;
+	}
+
 	bPendingRenderStateDirty = false;
 
 	if (Tracks.GetNumDirtyTracks() > 0)
@@ -681,9 +713,9 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 			Data.ResetPatchFlags();
 		});
 
-		ENQUEUE_RENDER_COMMAND(AnimSequenceDataInstanceSubmit)([&RenderData = *RenderData, Patch = MoveTemp(Patch)](FRHICommandList&) mutable
+		ENQUEUE_RENDER_COMMAND(AnimSequenceDataInstanceSubmit)([&RenderData = *RenderData, Patch = MoveTemp(Patch), WorldTime = GetWorldTime()](FRHICommandList&) mutable
 		{
-			RenderData.Patch(MoveTemp(Patch));
+			RenderData.Patch(MoveTemp(Patch), WorldTime);
 		});
 	}
 }
@@ -698,29 +730,26 @@ void UAnimSequenceTransformProviderDataInstance::Initialize(UAnimSequenceTransfo
 
 void UAnimSequenceTransformProviderDataInstance::Serialize(FArchive& Ar)
 {
-	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	Super::Serialize(Ar);
 	Tracks.Serialize(Ar);
 
 	if (Ar.IsLoading())
 	{
-		check(RenderData);
-		RenderData->Tracks = Tracks;
 		if (Parent)
 		{
 			Initialize(Parent);
 		}
+
+		bNeedsPostLoadInit = true;
 	}
 }
 
 int32 UAnimSequenceTransformProviderDataInstance::AllocateAutoPlayTrack(const FAnimSequenceTrackAutoPlayData& Data)
 {
-	FAnimSequenceTrackPackedData PackedData = FAnimSequenceTrackPackedData::Pack(Data);
-
 	if (Sequences.IsValidIndex(Data.SequenceIndex))
 	{
-		PackedData.Wrap(GetSequencePlayLength(Data.SequenceIndex));
-		int32 TrackIndex = Tracks.AllocateTrack(PackedData);
+		int32 TrackIndex = Tracks.AllocateTrack(FAnimSequenceTrackPackedData::Pack(Data, GetWorldTime()));
 		if (TrackIndex != INDEX_NONE)
 		{
 			MarkOwnerRenderStateDirty();
@@ -733,12 +762,9 @@ int32 UAnimSequenceTransformProviderDataInstance::AllocateAutoPlayTrack(const FA
 
 int32 UAnimSequenceTransformProviderDataInstance::AllocateManualTrack(const FAnimSequenceTrackManualData& Data)
 {
-	FAnimSequenceTrackPackedData PackedData = FAnimSequenceTrackPackedData::Pack(Data);
-
 	if (Sequences.IsValidIndex(Data.SequenceIndex))
 	{
-		PackedData.Wrap(GetSequencePlayLength(Data.SequenceIndex));
-		int32 TrackIndex = Tracks.AllocateTrack(PackedData);
+		int32 TrackIndex = Tracks.AllocateTrack(FAnimSequenceTrackPackedData::Pack(Data, GetSequencePlayLength(Data.SequenceIndex)));
 		if (TrackIndex != INDEX_NONE)
 		{
 			MarkOwnerRenderStateDirty();
@@ -751,12 +777,9 @@ int32 UAnimSequenceTransformProviderDataInstance::AllocateManualTrack(const FAni
 
 bool UAnimSequenceTransformProviderDataInstance::UpdateAutoPlayTrack(int32 TrackIndex, const FAnimSequenceTrackAutoPlayData& Data)
 {
-	FAnimSequenceTrackPackedData PackedData = FAnimSequenceTrackPackedData::Pack(Data);
-
 	if (Sequences.IsValidIndex(Data.SequenceIndex))
 	{
-		PackedData.Wrap(GetSequencePlayLength(Data.SequenceIndex));
-		if (Tracks.UpdateTrack(TrackIndex, PackedData))
+		if (Tracks.UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(Data, GetWorldTime())))
 		{
 			MarkOwnerRenderStateDirty();
 			return true;
@@ -768,12 +791,9 @@ bool UAnimSequenceTransformProviderDataInstance::UpdateAutoPlayTrack(int32 Track
 
 bool UAnimSequenceTransformProviderDataInstance::UpdateManualTrack(int32 TrackIndex, const FAnimSequenceTrackManualData& Data)
 {
-	FAnimSequenceTrackPackedData PackedData = FAnimSequenceTrackPackedData::Pack(Data);
-
 	if (Sequences.IsValidIndex(Data.SequenceIndex))
 	{
-		PackedData.Wrap(GetSequencePlayLength(Data.SequenceIndex));
-		if (Tracks.UpdateTrack(TrackIndex, PackedData))
+		if (Tracks.UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(Data, GetSequencePlayLength(Data.SequenceIndex))))
 		{
 			MarkOwnerRenderStateDirty();
 			return true;
@@ -810,10 +830,14 @@ bool UAnimSequenceTransformProviderDataInstance::SetPlayRate(int32 TrackIndex, f
 {
 	if (Tracks.IsActiveIndex(TrackIndex))
 	{
-		Tracks.GetData(TrackIndex).SetPlayRate(PlayRate);
-		Tracks.SetDirty(TrackIndex);
-		MarkOwnerRenderStateDirty();
-		return true;
+		FAnimSequenceTrackPackedData& Data = Tracks.GetData(TrackIndex);
+		if (Data.IsAutoPlay())
+		{
+			Data.SetPlayRate(PlayRate, GetWorldTime());
+			Tracks.SetDirty(TrackIndex);
+			MarkOwnerRenderStateDirty();
+			return true;
+		}
 	}
 
 	return false;
@@ -825,6 +849,7 @@ float UAnimSequenceTransformProviderDataInstance::GetPlayRate(int32 TrackIndex) 
 	{
 		return Tracks.GetData(TrackIndex).GetPlayRate();
 	}
+
 	return 1.0f;
 }
 
@@ -834,14 +859,28 @@ EAnimSequenceTrackLoopMode UAnimSequenceTransformProviderDataInstance::GetLoopMo
 	{
 		return Tracks.GetData(TrackIndex).GetLoopMode();
 	}
+
 	return EAnimSequenceTrackLoopMode::Loop;
 }
 
-int32 UAnimSequenceTransformProviderDataInstance::GetTrackSequenceIndex(int32 TrackIndex) const
+int32 UAnimSequenceTransformProviderDataInstance::GetSequenceIndex(int32 TrackIndex) const
 {
 	if (Tracks.IsActiveIndex(TrackIndex))
 	{
 		return Tracks.GetData(TrackIndex).GetSequenceIndex();
 	}
+
 	return INDEX_NONE;
+}
+
+float UAnimSequenceTransformProviderDataInstance::GetPosition(int32 TrackIndex) const
+{
+	if (Tracks.IsActiveIndex(TrackIndex))
+	{
+		const FAnimSequenceTrackPackedData& PackedData = Tracks.GetData(TrackIndex);
+		const float SequenceLength = GetSequencePlayLength(PackedData.GetSequenceIndex());
+		return PackedData.GetPosition(GetWorldTime(), SequenceLength);
+	}
+
+	return 0.0f;
 }
