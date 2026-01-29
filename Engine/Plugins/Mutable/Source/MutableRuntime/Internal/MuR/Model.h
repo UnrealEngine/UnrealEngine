@@ -419,6 +419,8 @@ namespace UE::Mutable::Private
 
 		UE_API uint32 AddConstant(const FName& InName);
 
+		UE_API OP::ADDRESS AddConstant(const TArray<FName>& NameList);
+
         UE_API OP::CONSTANT_MATRIX_INDEX AddConstant(const FMatrix44f& Constant);
     	
         UE_API OP::CONSTANT_SHAPE_INDEX AddConstant(const FShape& Constant);

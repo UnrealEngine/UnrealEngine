@@ -417,6 +417,7 @@ namespace UE::Mutable::Private
 	    return (OP::CONSTANT_STRING_INDEX)ConstantStrings.AddUnique(Str);
     }
 
+
 	uint32 FProgram::AddConstant(const FName& InName)
 	{
 		const FString NameString = InName.ToString().ToLower();
@@ -432,6 +433,23 @@ namespace UE::Mutable::Private
 
 		return NameId;
 	}
+
+
+	OP::ADDRESS FProgram::AddConstant(const TArray<FName>& NameList)
+	{
+		const int32 NumNames = NameList.Num();
+
+		TArray<uint32> NameAddrs;
+		NameAddrs.SetNumUninitialized(NumNames);
+
+		for (int32 NameIndex = 0; NameIndex < NumNames; ++NameIndex)
+		{
+			NameAddrs[NameIndex] = AddConstant(NameList[NameIndex]);
+		}
+
+		return (OP::ADDRESS)AddConstant(NameAddrs);
+	}
+
 
     OP::ADDRESS FProgram::AddConstant(const TArray<uint32>& UInt32List)
     {

@@ -1215,14 +1215,14 @@ namespace UE::Mutable::Private
 		{
 			ADDRESS Material;
 			CONSTANT_STRING_INDEX ParameterName;
-			int32 LayerIndex;
+			int8 LayerIndex;
 		};
 
 		struct MaterialBreakImageParameterArgs
 		{
 			ADDRESS MaterialParameter;
 			CONSTANT_STRING_INDEX ParameterName;
-			int32 LayerIndex;
+			int8 LayerIndex;
 		};
 
     	struct ExternalArgs

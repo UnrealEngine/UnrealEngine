@@ -168,13 +168,16 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			const UEdGraphPin* ImagePin = TypedNodeMaterialBase->GetParameterPin(EMaterialParameterType::Texture, ImageIndex);
 			const FName ImageName = TypedNodeMaterialBase->GetParameterName(EMaterialParameterType::Texture, ImageIndex);
 			const int32 LayerIndex = TypedNodeMaterialBase->GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
+			check(LayerIndex <= MAX_int8);
+
+			UE::Mutable::Private::FParameterKey ImageKey = { ImageName, (int8)LayerIndex };
+
 			const bool bIsImagePinLinked = ImagePin && FollowInputPin(*ImagePin);
 
 			if (bIsImagePinLinked && !TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
 			{
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ImagePin))
 				{
-					UE::Mutable::Private::FParameterKey ImageKey = { ImageName, LayerIndex };
 					FGeneratedImageProperties Props = GenerateImageProperties(TypedNodeMaterialBase, nullptr, ImageKey, true, GenerationContext);
 
 					// This is a connected pass-through texture that simply has to be passed to the core
@@ -239,8 +242,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						}
 					}
 
-					// Generate image key to identify it
-					UE::Mutable::Private::FParameterKey ImageKey = { ImageName, LayerIndex };
+					// Generate image properties
 					FGeneratedImageProperties Props = GenerateImageProperties(TypedNodeMaterialBase, ReferenceTexture, ImageKey, false, GenerationContext);
 
 					// Generate the texture nodes
@@ -342,15 +344,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					FName VectorName = TypedNodeMaterialBase->GetParameterName(EMaterialParameterType::Vector, VectorIndex);
 					FNodeMaterialParameterId VectorId = TypedNodeMaterialBase->GetParameterId(EMaterialParameterType::Vector, VectorIndex);
 					const int32 LayerIndex = TypedNodeMaterialBase->GetParameterLayerIndex(EMaterialParameterType::Vector, VectorIndex);
+					check(LayerIndex <= MAX_int8);
 
 					// Store info to generate colors from the material of a table node
 					GenerationContext.CurrentMaterialTableParameter = VectorName.ToString();
 					GenerationContext.CurrentMaterialParameterId = VectorId.ParameterId.ToString();
 
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
-					UE::Mutable::Private::FParameterKey ColorKey = { VectorName, LayerIndex };
-
-					BaseMaterial->ColorParameters.Add(ColorKey, ColorNode);
+					BaseMaterial->ColorParameters.Add({ VectorName, (int8)LayerIndex }, ColorNode);
 				}
 			}
 		}
@@ -369,15 +370,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					FName ScalarName = TypedNodeMaterialBase->GetParameterName(EMaterialParameterType::Scalar, ScalarIndex);
 					FNodeMaterialParameterId ScalarId = TypedNodeMaterialBase->GetParameterId(EMaterialParameterType::Scalar, ScalarIndex);
 					const int32 LayerIndex = TypedNodeMaterialBase->GetParameterLayerIndex(EMaterialParameterType::Scalar, ScalarIndex);
+					check(LayerIndex <= MAX_int8);
 					
 					// Store info to generate scalars from the material of a table
 					GenerationContext.CurrentMaterialTableParameter = ScalarName.ToString();
 					GenerationContext.CurrentMaterialParameterId = ScalarId.ParameterId.ToString();
 
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-					UE::Mutable::Private::FParameterKey ScalarKey = { ScalarName, LayerIndex };
-
-					BaseMaterial->ScalarParameters.Add(ScalarKey, ScalarNode);
+					BaseMaterial->ScalarParameters.Add({ ScalarName, (int8)LayerIndex }, ScalarNode);
 				}
 			}
 		}
@@ -399,7 +399,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			{
 				FHashedMaterialParameterInfo ParameterInfo;
 				ParameterInfo.Name = FScriptName(CurrentBreakParameter.ParameterKey.ParameterName);
-				ParameterInfo.Index = CurrentBreakParameter.ParameterKey.LayerIndex;
+				ParameterInfo.Index = (int32)CurrentBreakParameter.ParameterKey.LayerIndex;
 				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 				if (!TypedNodeMaterialConstant->Material)
@@ -600,7 +600,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				// Data to find the parameter value inside the material
 				FHashedMaterialParameterInfo ParameterInfo;
 				ParameterInfo.Name = FScriptName(CurrentBreakParameter.ParameterKey.ParameterName);
-				ParameterInfo.Index = CurrentBreakParameter.ParameterKey.LayerIndex;
+				ParameterInfo.Index = (int32)CurrentBreakParameter.ParameterKey.LayerIndex;
 				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 				//TODO(Max - GM): Move this to the generatemutablesourceimage?
@@ -720,7 +720,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			}
 			
 			const int32 LayerIndex = TypedNodeMaterialModify->GetPinParameterLayerIndex(*InputPin);
-			UE::Mutable::Private::FParameterKey ParameterKey = { ParameterName, LayerIndex };
+			check(LayerIndex <= MAX_int8);
+
+			UE::Mutable::Private::FParameterKey ParameterKey = { ParameterName, (int8)LayerIndex };
 
 			const FName PinType = InputPin->PinType.PinCategory;
 			if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture)
@@ -760,8 +762,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
 				{
-					UE::Mutable::Private::FParameterKey ImageKey = { ParameterName, LayerIndex };
-					FGeneratedImageProperties Props = GenerateImageProperties(TypedNodeMaterialBase, nullptr, ImageKey, true, GenerationContext);
+					FGeneratedImageProperties Props = GenerateImageProperties(Node, nullptr, ParameterKey, true, GenerationContext);
 
 					// This is a connected pass-through texture that simply has to be passed to the core
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> PassThroughImagePtr = GenerateMutableSourceImage(ConnectedPin, GenerationContext, 0);

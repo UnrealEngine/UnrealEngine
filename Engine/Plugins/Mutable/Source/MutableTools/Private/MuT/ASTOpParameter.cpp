@@ -113,11 +113,11 @@ namespace UE::Mutable::Private
 				Args.Variable = (OP::ADDRESS)LinkedParameterIndex;
 				
 				// Images
-				TArray<FString> ImageParameterNames;
+				TArray<FName> ImageParameterNames;
 				TArray<uint32> ImageParameterOperations;
 				for (const TPair<FParameterKey, ASTChild>& Element : ImageOperations)
 				{
-					ImageParameterNames.Add(Element.Key.ParameterName.ToString());
+					ImageParameterNames.Add(Element.Key.ParameterName);
 					ImageParameterOperations.Add(Element.Value->linkedAddress);
 		 		}
 

@@ -328,9 +328,9 @@ namespace UE::Mutable::Private
 				FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
 				Data += sizeof(OP::ADDRESS);
 
-				uint32 LayerIndex;
-				FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
-				Data += sizeof(int32);
+				int8 LayerIndex;
+				FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+				Data += sizeof(int8);
 
 				OP::ADDRESS NewParameterOperation;
 				FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));

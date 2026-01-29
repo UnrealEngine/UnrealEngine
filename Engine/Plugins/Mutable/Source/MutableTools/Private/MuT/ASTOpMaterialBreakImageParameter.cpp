@@ -84,7 +84,7 @@ namespace UE::Mutable::Private
 			FMemory::Memzero(Args);
 
 			Args.MaterialParameter = OP::ADDRESS(LinkedParameterIndex);
-			Args.ParameterName = Program.AddConstant(ParameterKey.ParameterName.ToString());
+			Args.ParameterName = Program.AddConstant(ParameterKey.ParameterName);
 			Args.LayerIndex = ParameterKey.LayerIndex;
 
 			AppendCode(Program.ByteCode, Args);

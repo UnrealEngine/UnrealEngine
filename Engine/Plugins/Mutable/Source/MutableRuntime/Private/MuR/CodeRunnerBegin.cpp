@@ -2811,10 +2811,8 @@ namespace UE::Mutable::Private
 						case 1:
 						{
 							TManagedPtr<const FMaterial> Material = LoadMaterial(Args.Material);
-
-							check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-							const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-							const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+							const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+							const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 							const EOpType InputOpType = Program.GetOpType(Item.At);
 							const EDataType InputDataType = GetOpDataType(InputOpType);
 
@@ -2980,9 +2978,9 @@ namespace UE::Mutable::Private
 							FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
 							Data += sizeof(OP::ADDRESS);
 
-							uint32 LayerIndex;
-							FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
-							Data += sizeof(int32);
+							int8 LayerIndex;
+							FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+							Data += sizeof(int8);
 
 							OP::ADDRESS NewParameterOperation;
 							FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));
@@ -3024,9 +3022,9 @@ namespace UE::Mutable::Private
 							FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
 							Data += sizeof(OP::ADDRESS);
 
-							uint32 LayerIndex;
-							FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
-							Data += sizeof(int32);
+							int8 LayerIndex;
+							FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+							Data += sizeof(int8);
 
 							OP::ADDRESS ParameterOperation;
 							FMemory::Memcpy(&ParameterOperation, Data, sizeof(OP::ADDRESS));

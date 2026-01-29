@@ -129,12 +129,12 @@ namespace UE::Mutable::Private
 			for (const TPair<FParameterKey, ASTChild>& Parameter : ParametersToModify)
 			{
 				//Parameter Name
-				AppendCode(Program.ByteCode,Program.AddConstant(Parameter.Key.ParameterName.ToString()));
+				AppendCode(Program.ByteCode,Program.AddConstant(Parameter.Key.ParameterName));
 				
 				// Layer Index
 				AppendCode(Program.ByteCode, Parameter.Key.LayerIndex);
 
-				// Check if the exist a child operation
+				// Check if exists a child operation
 				if (Parameter.Value)
 				{
 					AppendCode(Program.ByteCode, Parameter.Value->linkedAddress);

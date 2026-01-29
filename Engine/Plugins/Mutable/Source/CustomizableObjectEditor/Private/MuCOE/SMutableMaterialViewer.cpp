@@ -434,7 +434,7 @@ void SMutableMaterialViewer::SetMaterial(const UE::Mutable::Private::TManagedPtr
 				TSharedPtr<FMutableMaterialImageParameterElement> ImageParameter = MakeShared<FMutableMaterialImageParameterElement>();
 				ImageParameter->Index = ImageParameterIndex++;
 				ImageParameter->ParameterName = ImageParameterTuple.Key.ParameterName;
-				ImageParameter->LayerIndex = ImageParameterTuple.Key.LayerIndex;
+				ImageParameter->LayerIndex = (int32)ImageParameterTuple.Key.LayerIndex;
 				ImageParameter->Value = ImageParameterTuple.Value;
 				ImageParameters.Add(ImageParameter);
 			}
@@ -447,7 +447,7 @@ void SMutableMaterialViewer::SetMaterial(const UE::Mutable::Private::TManagedPtr
 				TSharedPtr<FMutableMaterialColorParameterElement> ColorParameter = MakeShared<FMutableMaterialColorParameterElement>();
 				ColorParameter->Index = ColorParameterIndex++;
 				ColorParameter->ParameterName = ColorParameterTuple.Key.ParameterName;
-				ColorParameter->LayerIndex = ColorParameterTuple.Key.LayerIndex;
+				ColorParameter->LayerIndex = (int32)ColorParameterTuple.Key.LayerIndex;
 				ColorParameter->Value = ColorParameterTuple.Value;
 				ColorParameters.Add(ColorParameter);
 			}
@@ -460,7 +460,7 @@ void SMutableMaterialViewer::SetMaterial(const UE::Mutable::Private::TManagedPtr
 				TSharedPtr<FMutableMaterialScalarParameterElement> ScalarParameter = MakeShared<FMutableMaterialScalarParameterElement>();
 				ScalarParameter->Index = ScalarParameterIndex++;
 				ScalarParameter->ParameterName = ScalarParameterTuple.Key.ParameterName;
-				ScalarParameter->LayerIndex = ScalarParameterTuple.Key.LayerIndex;
+				ScalarParameter->LayerIndex = (int32)ScalarParameterTuple.Key.LayerIndex;
 				ScalarParameter->Value = ScalarParameterTuple.Value;
 				ScalarParameters.Add(ScalarParameter);
 			}

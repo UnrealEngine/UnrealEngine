@@ -403,13 +403,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 			FName ParameterName = TypedNodeMaterialBreak->GetPinParameterName(*Pin);
 			if (!ParameterName.IsNone())
 			{
-				int32 LayerIndex = TypedNodeMaterialBreak->GetPinParameterLayerIndex(*Pin);
+				const int32 LayerIndex = TypedNodeMaterialBreak->GetPinParameterLayerIndex(*Pin);
+				check(LayerIndex <= MAX_int8);
 
-				// Set the name of the parameter that represents the pin
-				MaterialBreak->ParameterKey = {ParameterName, LayerIndex};
+				// Set the key of the parameter that represents the pin
+				MaterialBreak->ParameterKey = {ParameterName, (int8)LayerIndex};
 
 				// Generate the material that is going to be broken into parameters
-				GenerationContext.MaterialBreakParameterStack.Add(FMaterialBreakParameter{ {ParameterName, LayerIndex}, Pin->PinType.PinCategory });
+				GenerationContext.MaterialBreakParameterStack.Add(FMaterialBreakParameter{ MaterialBreak->ParameterKey, Pin->PinType.PinCategory });
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> LinkedNode = GenerateMutableSourceMaterial(LinkedMaterial, GenerationContext, FGenerationMaterialOptions());
 				MaterialBreak->MaterialSource = LinkedNode;
 				GenerationContext.MaterialBreakParameterStack.Pop();

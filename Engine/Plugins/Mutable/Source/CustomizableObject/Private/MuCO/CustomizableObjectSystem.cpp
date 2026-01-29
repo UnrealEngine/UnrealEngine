@@ -2209,7 +2209,7 @@ namespace impl
 				{
 					FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars.AddDefaulted_GetRef();
 					Scalar.Name = ScalarParameter.Key.ParameterName;
-					Scalar.MaterialLayer = ScalarParameter.Key.LayerIndex;
+					Scalar.MaterialLayer = (int32)ScalarParameter.Key.LayerIndex;
 					Scalar.Scalar = ScalarParameter.Value;
 					
 				}
@@ -2221,7 +2221,7 @@ namespace impl
 				{
 					FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors.AddDefaulted_GetRef();
 					Vector.Name = VectorParameter.Key.ParameterName;
-					Vector.MaterialLayer = VectorParameter.Key.LayerIndex;
+					Vector.MaterialLayer = (int32)VectorParameter.Key.LayerIndex;
 					Vector.Vector = VectorParameter.Value;
 				}
 
@@ -2234,7 +2234,7 @@ namespace impl
 					
 					TSharedRef<FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
 					Image->ParameterName = ImageParameter.Key.ParameterName;
-					Image->MaterialLayer = ImageParameter.Key.LayerIndex;
+					Image->MaterialLayer = (int32)ImageParameter.Key.LayerIndex;
 					Image->ImageID = UE::Mutable::Private::FSystem::GetImageId(Context->LiveInstance->ImageIdRegistry, *Context->Model.Get(), *Context->Parameters.Get(), Address);
 					Image->FullImageSizeX = 0;
 					Image->FullImageSizeY = 0;

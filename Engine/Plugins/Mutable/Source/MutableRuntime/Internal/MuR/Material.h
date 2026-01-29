@@ -23,7 +23,7 @@ namespace UE::Mutable::Private
 	struct FParameterKey
 	{
 		FName ParameterName;
-		int32 LayerIndex = -1;
+		int8 LayerIndex = -1;
 
 		inline void Serialise(FOutputArchive& arch) const;
 		inline void Unserialise(FInputArchive& arch);

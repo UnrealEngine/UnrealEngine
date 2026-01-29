@@ -5689,9 +5689,8 @@ namespace UE::Mutable::Private
 			{
 				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
 
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
 				bool bParameterFound = false;
 
@@ -5717,8 +5716,8 @@ namespace UE::Mutable::Private
 				{
 					UTexture* ParameterValue = nullptr;
 					FHashedMaterialParameterInfo ParameterInfo;
-					ParameterInfo.Name = FScriptName(FName(ParameterName));
-					ParameterInfo.Index = ParameterKey.LayerIndex;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)ParameterKey.LayerIndex;
 					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 					// Find image using the parameter info
@@ -5735,7 +5734,7 @@ namespace UE::Mutable::Private
 				
 				if(!bParameterFound)
 				{
-					UE_LOG(LogMutableCore, Error, TEXT("Expected Texture parameter [%s] not found in Break Material node."), *ParameterName);
+					UE_LOG(LogMutableCore, Error, TEXT("Expected Texture parameter [%s] not found in Break Material node."), *ParameterName.ToString());
 					AbortRun();
 				}
 
@@ -5744,10 +5743,8 @@ namespace UE::Mutable::Private
 			case 2:
 			{
 				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
-
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
 
 				if (!ImageParameterData)
@@ -6221,10 +6218,8 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
-				
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const float* Value = Material->ScalarParameters.Find(ParameterKey);
 				bool bParameterFound = false;
 
@@ -6239,8 +6234,8 @@ namespace UE::Mutable::Private
 					float ParameterValue = 0.0f;
 
 					FHashedMaterialParameterInfo ParameterInfo;
-					ParameterInfo.Name = FScriptName(FName(ParameterName));
-					ParameterInfo.Index = ParameterKey.LayerIndex;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)ParameterKey.LayerIndex;
 					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 					// Find float using the parameter info
@@ -6254,7 +6249,7 @@ namespace UE::Mutable::Private
 
 				if(!bParameterFound)
 				{
-					UE_LOG(LogMutableCore, Error, TEXT("Expected Scalar parameter [%s] not found in Break Material node."), *ParameterName);
+					UE_LOG(LogMutableCore, Error, TEXT("Expected Scalar parameter [%s] not found in Break Material node."), *ParameterName.ToString());
 					AbortRun();
 				}
 
@@ -6561,10 +6556,8 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
-
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const FVector4f* Value = Material->ColorParameters.Find(ParameterKey);
 				bool bParameterFound = false;
 
@@ -6579,8 +6572,8 @@ namespace UE::Mutable::Private
 					FLinearColor ParameterValue;
 
 					FHashedMaterialParameterInfo ParameterInfo;
-					ParameterInfo.Name = FScriptName(FName(ParameterName));
-					ParameterInfo.Index = ParameterKey.LayerIndex;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)ParameterKey.LayerIndex;
 					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 					// Find float using the parameter info
@@ -6594,7 +6587,7 @@ namespace UE::Mutable::Private
 
 				if(!bParameterFound)
 				{
-					UE_LOG(LogMutableCore, Error, TEXT("Expected Color parameter [%s] not found in Break Material node."), *ParameterName);
+					UE_LOG(LogMutableCore, Error, TEXT("Expected Color parameter [%s] not found in Break Material node."), *ParameterName.ToString());
 					AbortRun();
 				}
 
@@ -6717,17 +6710,17 @@ namespace UE::Mutable::Private
 				for (int32 ParameterIndex = 0; ParameterIndex < ImageParameterNames.Num(); ++ParameterIndex)
 				{
 					// Get Image Parameter Name
-					const FString& ParameterName = Program.ConstantStrings[ImageParameterNames[ParameterIndex]];
-					
+					const FName& ParameterName = Program.ConstantNames[ImageParameterNames[ParameterIndex]];
+
 					// Get Image Parameter Layer
-					int32 LayerIndex;
-					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
-					Data += sizeof(int32);
+					int8 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+					Data += sizeof(int8);
 
 					// Construct image parameter info
 					FHashedMaterialParameterInfo ImageParameterInfo;
-					ImageParameterInfo.Name = FScriptName(FName(ParameterName));
-					ImageParameterInfo.Index = LayerIndex;
+					ImageParameterInfo.Name = FScriptName(ParameterName);
+					ImageParameterInfo.Index = (int32)LayerIndex;
 					ImageParameterInfo.Association = ImageParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 					// Find Texture using the parameter info
@@ -6743,7 +6736,7 @@ namespace UE::Mutable::Private
 						FMaterial::FImageParameterData NewImageParameter;
 						NewImageParameter.ImageParameter = NewParameterImage;
 
-						Material->ImageParameters.Add({FName(ImageParameterInfo.Name), ImageParameterInfo.Index}, NewImageParameter);
+						Material->ImageParameters.Add({ParameterName, LayerIndex}, NewImageParameter);
 					}
 				}
 			}
@@ -6780,9 +6773,9 @@ namespace UE::Mutable::Private
 					FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
 					Data += sizeof(OP::ADDRESS);
 
-					uint32 LayerIndex;
-					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
-					Data += sizeof(int32);
+					int8 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+					Data += sizeof(int8);
 
 					OP::ADDRESS NewParameterOperation;
 					FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));
@@ -6806,7 +6799,7 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				TArray<OP::ADDRESS> ParameterNames;
-				TArray<int32> ParameterLayerIndex;
+				TArray<int8> ParameterLayerIndex;
 				TArray<OP::ADDRESS> ParameterOperations;
 				TArray<int32> ImageParameterIndexArray;
 
@@ -6817,10 +6810,10 @@ namespace UE::Mutable::Private
 					ParameterNames.Add(NewName);
 					Data += sizeof(OP::ADDRESS);
 
-					uint32 LayerIndex;
-					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
+					int8 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
 					ParameterLayerIndex.Add(LayerIndex);
-					Data += sizeof(int32);
+					Data += sizeof(int8);
 
 					OP::ADDRESS NewParameterOperation;
 					FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));
@@ -6849,10 +6842,10 @@ namespace UE::Mutable::Private
 					for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
 					{
 						// Get the parameter name from the constant string
-						const FName ParameterName = FName(Program.ConstantStrings[ParameterNames[ParameterIndex]]);
+						const FName& ParameterName = Program.ConstantNames[ParameterNames[ParameterIndex]];
 
 						// Construct the parameter key
-						FParameterKey ParameterKey = { ParameterName, ParameterLayerIndex[ParameterIndex] };						
+						FParameterKey ParameterKey = { ParameterName, ParameterLayerIndex[ParameterIndex] };
 						EDataType OperationType = GetOpDataType(Program.GetOpType(ParameterOperations[ParameterIndex]));
 
 						switch (OperationType)
@@ -8647,10 +8640,8 @@ namespace UE::Mutable::Private
 				CacheMaterialOp.Type = FScheduledOp::EType::Full;
 
 				TManagedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
-
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
 				bool bParameterFound = false;
 
@@ -8677,8 +8668,8 @@ namespace UE::Mutable::Private
 				{
 					UTexture* ParameterValue = nullptr;
 					FHashedMaterialParameterInfo ParameterInfo;
-					ParameterInfo.Name = FScriptName(FName(ParameterName));
-					ParameterInfo.Index = ParameterKey.LayerIndex;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)ParameterKey.LayerIndex;
 					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 					// Find image using the parameter info
@@ -8707,10 +8698,8 @@ namespace UE::Mutable::Private
 				CacheMaterialOp.Type = FScheduledOp::EType::Full;
 
 				TManagedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
-
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
 					
 				if (ImageParameterData)
@@ -8744,8 +8733,7 @@ namespace UE::Mutable::Private
 			UMaterialInterface* MaterialInterface = Parameters.GetMaterialValue(Args.MaterialParameter, Index.Get());
 
 			// Get the texture parameter name
-			check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-			const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+			const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
 
 			UTexture* Image = nullptr;
 
@@ -8753,8 +8741,8 @@ namespace UE::Mutable::Private
 			if (MaterialInterface)
 			{
 				FHashedMaterialParameterInfo ParameterInfo;
-				ParameterInfo.Name = FScriptName(FName(ParameterName));
-				ParameterInfo.Index = Args.LayerIndex;
+				ParameterInfo.Name = FScriptName(ParameterName);
+				ParameterInfo.Index = (int32)Args.LayerIndex;
 				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 				MaterialInterface->GetTextureParameterValue(ParameterInfo, Image);

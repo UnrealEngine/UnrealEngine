@@ -95,7 +95,7 @@ namespace UE::Mutable::Private
 				Args.Material = Material->linkedAddress;
 			}
 
-			Args.ParameterName = Program.AddConstant(ParameterKey.ParameterName.ToString());
+			Args.ParameterName = Program.AddConstant(ParameterKey.ParameterName);
 			Args.LayerIndex = ParameterKey.LayerIndex;
 
 			AppendCode(Program.ByteCode, Args);

@@ -2566,15 +2566,19 @@ namespace UE::Mutable::Private
 			// Get material parameter from the array of parameters
 			UMaterialInterface* Material = Parameters.GetMaterialValue(Args.MaterialParameter, Index.Get());
 
-			// Get the texture parameter name
-			check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-			const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-
 			// Get the parameter texture from the UMaterial
 			if (Material)
 			{
+				// Get the texture parameter name
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+
+				FHashedMaterialParameterInfo ParameterInfo;
+				ParameterInfo.Name = FScriptName(ParameterName);
+				ParameterInfo.Index = (int32)Args.LayerIndex;
+				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
 				UTexture* Texture;
-				bool bParameterFound = Material->GetTextureParameterValue(FName(ParameterName), Texture);
+				bool bParameterFound = Material->GetTextureParameterValue(ParameterInfo, Texture);
 
 				if (bParameterFound && Texture)
 				{

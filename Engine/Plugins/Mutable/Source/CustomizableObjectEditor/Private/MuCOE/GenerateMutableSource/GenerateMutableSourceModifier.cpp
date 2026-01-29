@@ -320,8 +320,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 			{
 				UE::Mutable::Private::NodeImagePtr ImageNode;
-				FName MaterialParameterName = TypedNodeExt->GetParameterName(EMaterialParameterType::Texture, ImageIndex);
-				int32 MaterialParameterLayerIndex = TypedNodeExt->GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
+				const FName& MaterialParameterName = TypedNodeExt->GetParameterName(EMaterialParameterType::Texture, ImageIndex);
+				const int32 MaterialParameterLayerIndex = TypedNodeExt->GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
+				check(MaterialParameterLayerIndex <= MAX_int8);
 
 				if (!ImageNode) // If
 				{
@@ -356,7 +357,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 				{
 					UE::Mutable::Private::NodeModifierSurfaceEdit::FTexture Texture;
 					Texture.Extend = ImageNode;
-					Texture.MaterialParameterKey = UE::Mutable::Private::FParameterKey(MaterialParameterName, MaterialParameterLayerIndex);
+					Texture.MaterialParameterKey = UE::Mutable::Private::FParameterKey(MaterialParameterName, (int8)MaterialParameterLayerIndex);
 
 					SurfNode->LODs[LODIndex].Textures.Add(Texture);
 				}
@@ -465,11 +466,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 					//check(ParentMaterialNode->IsImageMutableMode(ImageIndex)); // Ensured at graph time. If it fails, something is wrong.
 
 					const UEdGraphPin* ConnectedImagePin = FollowInputPin(*TypedNodeEdit->GetUsedImagePin(ImageId));
-					FName MaterialParameterName = TypedNodeEdit->GetParameterName(EMaterialParameterType::Texture, ImageIndex);
-					int32 MaterialParameterLayerIndex = TypedNodeEdit->GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
+					const FName& MaterialParameterName = TypedNodeEdit->GetParameterName(EMaterialParameterType::Texture, ImageIndex);
+					const int32 MaterialParameterLayerIndex = TypedNodeEdit->GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
+					check(MaterialParameterLayerIndex <= MAX_int8);
 					
 					UE::Mutable::Private::NodeModifierSurfaceEdit::FTexture ImagePatch;
-					ImagePatch.MaterialParameterKey = UE::Mutable::Private::FParameterKey(MaterialParameterName, MaterialParameterLayerIndex);
+					ImagePatch.MaterialParameterKey = UE::Mutable::Private::FParameterKey(MaterialParameterName,  (int8)MaterialParameterLayerIndex);
 					// \todo: expose these two options?
 					ImagePatch.PatchBlendType = UE::Mutable::Private::EBlendType::BT_BLEND;
 					ImagePatch.bPatchApplyToAlpha = true;
