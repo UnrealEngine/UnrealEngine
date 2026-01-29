@@ -139,7 +139,7 @@ struct FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
 
-	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
 	bool Serialize(FArchive& Ar);
 };
 
