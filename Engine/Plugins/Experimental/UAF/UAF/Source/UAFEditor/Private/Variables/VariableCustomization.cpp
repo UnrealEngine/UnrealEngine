@@ -123,6 +123,30 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 			]
 		];
 	}
+	
+	// Register modified notify callback to force update the details customization (handle mismatch of property value widget vs new type) 
+	for (const TWeakObjectPtr<UObject>& CustomizedObject : Objects)
+	{
+		if (CustomizedObject.Get())
+		{
+			if (UUAFRigVMAssetEditorData* OuterEditorData = CustomizedObject->GetTypedOuter<UUAFRigVMAssetEditorData>())
+			{
+				if (WeakLayoutBuilder.IsValid())
+				{
+					OuterEditorData->ModifiedDelegate.AddSPLambda(this, [LocalWeakLayoutBuilder = WeakLayoutBuilder, WeakObject = CustomizedObject](UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, const UObject* InSubject)
+					{
+						if (InType == EAnimNextEditorDataNotifType::VariableTypeChanged && WeakObject.Get() == InSubject) 
+						{
+							if (auto SharedLayoutBuilder = LocalWeakLayoutBuilder.Pin())
+							{
+								SharedLayoutBuilder->ForceRefreshDetails();
+							}
+						}
+					});
+				}
+			}
+		}
+	}
 
 	// Don't customize default value if we have multi-selection
 	if(Objects.Num() > 1)
@@ -169,6 +193,7 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 void FVariableCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) 
 {
+	WeakLayoutBuilder = DetailBuilder;
 	CustomizeDetails(*DetailBuilder);
 }
 

@@ -46,6 +46,7 @@ private:
 	TArray<TWeakObjectPtr<UAnimNextVariableEntry>> Variables;
 	TWeakObjectPtr<UUAFRigVMAsset> OuterRigVMAsset;
 
+	TWeakPtr<IDetailLayoutBuilder> WeakLayoutBuilder;
 	FString DefaultCategoryName;
 };
 
