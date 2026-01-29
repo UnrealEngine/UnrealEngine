@@ -272,7 +272,7 @@ void MainCS(
 	
 	const FNaniteShadingBinMeta ShadingBinMeta = GetShadingBinMeta(ShadingBin);
 
-	Material = GetMaterialConstants(ShadingBinMeta.MaterialCBIndex);
+	Material = GetMaterialConstants(WaveReadLaneFirst(ShadingBinMeta.MaterialCBIndex));
 
 	const uint PixelIndex = ((GroupID - ShadingBinMeta.FirstThreadGroup) * COMPUTE_MATERIAL_GROUP_SIZE) + ThreadIndex;
 #else

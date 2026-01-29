@@ -372,8 +372,8 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 	FTriRange TriRange = ClusterRef.TriRange;
 
 #if NANITE_BINDLESS
-	SetBindlessMaterial(USE_MATERIAL_VS_UB ? RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexCS_Compact :
-											 RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexCS);
+	SetBindlessMaterial(WaveReadLaneFirst(USE_MATERIAL_VS_UB ?  RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexCS_Compact :
+																RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexCS));
 #endif
 
 	// Should be all scalar.
@@ -849,7 +849,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 		ResolvedView = ResolveView(NaniteView);
 
 	#if NANITE_BINDLESS
-		SetBindlessMaterial(RasterBinMeta[Patches_RasterBin].MaterialCBIndexCS);
+		SetBindlessMaterial(WaveReadLaneFirst(RasterBinMeta[Patches_RasterBin].MaterialCBIndexCS));
 	#endif
 #endif
 
@@ -1683,7 +1683,7 @@ void ClusterTraceBricks( uint GroupID, uint GroupThreadIndex )
 	const FClusterRef ClusterRef = FetchClusterRef<false>(GroupID);
 
 #if NANITE_BINDLESS
-	SetBindlessMaterial(RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexCS);
+	SetBindlessMaterial(WaveReadLaneFirst(RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexCS));
 #endif
 
 	FVisibleCluster VisibleCluster = GetVisibleCluster( ClusterRef.VisibleIndex, VIRTUAL_TEXTURE_TARGET );
@@ -2102,8 +2102,8 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 	FTriRange TriRange = ClusterRef.TriRange;
 
 #if NANITE_BINDLESS
-		SetBindlessMaterial(USE_MATERIAL_VS_UB ? RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS_Compact :
-												 RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS);
+		SetBindlessMaterial(WaveReadLaneFirst(USE_MATERIAL_VS_UB ?	RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS_Compact :
+																	RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS));
 #endif
 
 #if NANITE_BINDLESS_EXPORT
@@ -2373,8 +2373,8 @@ void HWRasterizeMS(
 	FClusterRef ClusterRef = FetchClusterRef<true>(DrawClusterIndex);
 
 #if NANITE_BINDLESS
-	SetBindlessMaterial(USE_MATERIAL_VS_UB ? RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS_Compact :
-											 RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS);
+	SetBindlessMaterial(WaveReadLaneFirst(USE_MATERIAL_VS_UB ?	RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS_Compact :
+																RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS));
 #endif
 
 #if NANITE_BINDLESS_EXPORT
@@ -2468,8 +2468,8 @@ VSOut HWRasterizeVS(
 	FTriRange TriRange = ClusterRef.TriRange;
 
 #if NANITE_BINDLESS
-	SetBindlessMaterial(USE_MATERIAL_VS_UB ? RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS_Compact :
-											 RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS);
+	SetBindlessMaterial(WaveReadLaneFirst(USE_MATERIAL_VS_UB ?	RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS_Compact :
+																RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS));
 #endif
 
 #if NANITE_BINDLESS_EXPORT

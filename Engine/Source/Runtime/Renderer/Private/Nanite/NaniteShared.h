@@ -539,8 +539,7 @@ public:
 		// Use the spline mesh texture when possible for performance
 		OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
 
-		const bool bBindless =	!Parameters.MaterialParameters.bIsDefaultMaterial && 
-								IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform)) &&
+		const bool bBindless =	IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform)) &&
 								NaniteBindlessRasterizationSupported() &&
 								(NaniteBindlessPixelProgrammableSupported() || !IsPixelProgrammable(Parameters.MaterialParameters));
 		
