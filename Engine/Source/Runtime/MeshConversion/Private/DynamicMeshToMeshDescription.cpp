@@ -773,6 +773,7 @@ void FDynamicMeshToMeshDescription::Convert_SharedInstances(const FDynamicMesh3*
 			{
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
+			MaterialID = FMath::Max(0, MaterialID);
 			UsePolygonGroupID = FPolygonGroupID(MaterialID);
 		}
 
@@ -1078,6 +1079,7 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 			{
 				MaterialID = MaterialIDToPolygroupIDMap[MaterialID];
 			}
+			MaterialID = FMath::Max(0, MaterialID);
 			UsePolygonGroupID = FPolygonGroupID(MaterialID);
 		}
 

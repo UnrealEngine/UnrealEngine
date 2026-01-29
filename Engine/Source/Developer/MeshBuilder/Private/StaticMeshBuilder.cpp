@@ -1637,7 +1637,11 @@ void BuildVertexBuffer(
 	for (const FTriangleID TriangleID : MeshDescription.Triangles().GetElementIDs())
 	{
 		const FPolygonGroupID PolygonGroupID = MeshDescription.GetTrianglePolygonGroup(TriangleID);
-		const int32 SectionIndex = PolygonGroupToSectionIndex[PolygonGroupID];
+		
+		const int32* FoundSectionIndex = PolygonGroupToSectionIndex.Find(PolygonGroupID);
+		const int32 SectionIndex = 
+			ensureMsgf(FoundSectionIndex, TEXT("Static mesh builder found mesh description triangle with invalid polygon group ID not in the mesh description polygon groups list: %d"), PolygonGroupID.GetValue()) 
+			? *FoundSectionIndex : 0;
 		TArray<uint32>& SectionIndices = OutPerSectionIndices[SectionIndex];
 
 		TArrayView<const FVertexID> VertexIDs = MeshDescription.GetTriangleVertices(TriangleID);
