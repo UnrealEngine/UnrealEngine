@@ -984,7 +984,12 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::ApplyGameplayEffectSpecToSe
 
 	FScopeCurrentGameplayEffectBeingApplied ScopedGEApplication(&Spec, this);
 
-	const bool bIsNetAuthority = IsOwnerActorAuthoritative();
+	// Check if the Spec definition is valid
+	if (Spec.Def == nullptr)
+	{
+		ABILITY_LOG(Verbose, TEXT("UAbilitySystemComponent::ApplyGameplayEffectSpecToSelf called with a Null effect definition"));
+		return FActiveGameplayEffectHandle();
+	}
 
 	// Check Network Authority
 	if (!HasNetworkAuthorityToApplyGameplayEffect(PredictionKey))
