@@ -98,15 +98,15 @@ void MainCS(
 	BRANCH
 	if(ScreenType == 0)
 	{
-		Result = RedScreenKeyer(Result.rgb, Background, ChannelWeights[1], ChannelWeights[2]);
+		Result = RedScreenKeyer(Result, Background, ChannelWeights[1], ChannelWeights[2]);
 	}
 	else if(ScreenType == 1)
 	{
-		Result = GreenScreenKeyer(Result.rgb, Background, ChannelWeights[0], ChannelWeights[2]);
+		Result = GreenScreenKeyer(Result, Background, ChannelWeights[0], ChannelWeights[2]);
 	}
 	else if(ScreenType == 2)
 	{
-		Result = BlueScreenKeyer(Result.rgb, Background, ChannelWeights[0], ChannelWeights[1]);
+		Result = BlueScreenKeyer(Result, Background, ChannelWeights[0], ChannelWeights[1]);
 	}
 
 	BRANCH
