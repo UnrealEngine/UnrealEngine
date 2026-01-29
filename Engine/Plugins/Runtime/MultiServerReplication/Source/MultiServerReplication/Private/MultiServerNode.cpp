@@ -229,7 +229,10 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 	{
 		Params.World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
 			{
-				OnAllServersConnectedEvent.Broadcast(this);
+				UE_AUTORTFM_ONCOMMIT(this)
+				{
+					BroadcastAllServersConnected();
+				};
 			}));
 	}
 
