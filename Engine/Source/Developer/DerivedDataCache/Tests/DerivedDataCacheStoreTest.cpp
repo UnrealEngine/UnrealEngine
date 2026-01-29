@@ -570,7 +570,9 @@ static void TestCacheRecords(ICache& Cache)
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Key == Key);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		});
 		BlockingOwner.Wait();
 	}
@@ -721,7 +723,9 @@ static void TestPartialCacheRecords(ICache& Cache)
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Key == Key);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		});
 		BlockingOwner.Wait();
 	}
@@ -743,7 +747,9 @@ static void TestPartialCacheRecords(ICache& Cache)
 			CHECK(Response.Status == EStatus::Ok);
 			CHECK(Response.UserData == UserData);
 			CHECK(Response.Name == Name);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 			CHECK(Response.Key == Key);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		});
 		BlockingOwner.Wait();
 	}

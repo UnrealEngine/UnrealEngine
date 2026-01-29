@@ -39,7 +39,7 @@ public:
 			Execute(COOK_STAT(&FDerivedDataCacheUsageStats::TimePut,) Requests, Owner,
 				[this, OnComplete = MoveTemp(OnComplete)](FCachePutResponse&& Response)
 				{
-					MemoryCache->Delete(Response.Key, Response.Name);
+					MemoryCache->Delete(Response.Record.GetKey(), Response.Name);
 					OnComplete(MoveTemp(Response));
 				}, &ICacheStore::Put);
 		}

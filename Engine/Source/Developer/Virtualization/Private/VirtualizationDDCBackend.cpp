@@ -109,7 +109,6 @@ bool FDDCBackend::PushData(TArrayView<FPushRequest> Requests, EPushFlags Flags)
 			UE::DerivedData::FCacheRecordBuilder RecordBuilder(Key);
 			RecordBuilder.AddValue(ToDerivedDataValueId(Request.GetIdentifier()), DerivedDataValue);
 
-			UE::DerivedData::FCachePutResponse Result;
 			auto Callback = [&Request, &bWasSuccess](UE::DerivedData::FCachePutResponse&& Response)
 			{
 				if (Response.Status == UE::DerivedData::EStatus::Ok)

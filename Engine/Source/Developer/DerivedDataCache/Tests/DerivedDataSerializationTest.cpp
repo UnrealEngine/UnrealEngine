@@ -16,6 +16,28 @@
 namespace UE::DerivedData
 {
 
+static FCbField ReverseObjectFields(const FCbField& MaybeObject)
+{
+	if (!MaybeObject.IsObject())
+	{
+		return MaybeObject;
+	}
+
+	TArray<FCbField> Fields;
+	for (const FCbField& Field : MaybeObject)
+	{
+		Fields.Add(Field);
+	}
+	FCbWriter Writer;
+	Writer.BeginObject();
+	for (const FCbField& Field : ReverseIterate(Fields))
+	{
+		Writer.AddField(Field.GetName(), ReverseObjectFields(Field));
+	}
+	Writer.EndObject();
+	return Writer.Save();
+}
+
 TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 {
 	const FSharedString Name(TEXT("Name"));
@@ -25,6 +47,7 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 		TCbWriter<64> Writer;
 		Writer.BeginObject();
 		Writer.AddString(ANSITEXTVIEW("Key"), ANSITEXTVIEW("Value"));
+		Writer.AddString(ANSITEXTVIEW("Name"), ANSITEXTVIEW("Test"));
 		Writer.EndObject();
 		return Writer.Save().AsObject();
 	}();
@@ -49,6 +72,17 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 	const FSharedBuffer EmptyBuffer = FUniqueBuffer::Alloc(0).MoveToShared();
 	const FIoHash EmptyBufferHash = FIoHash::HashBuffer(EmptyBuffer);
 
+	const FCbObject DiffMeta = ReverseObjectFields(Meta.AsField()).AsObject();
+	const FIoHash DiffMetaHash = DiffMeta.GetHash();
+	const FValue DiffValue = FValue::Compress(FSharedBuffer::MakeView(MakeMemoryView<uint8>({0, 1, 2, 3, 4, 5, 6, 7, 8})));
+	const FCacheRecord DiffRecord = [&]
+	{
+		FCacheRecordBuilder Builder(Key);
+		Builder.SetMeta(CopyTemp(DiffMeta));
+		Builder.AddValue(ValueId, DiffValue);
+		return Builder.Build();
+	}();
+
 	const auto LoadAttachment = [&](const FIoHash& Hash) -> FCbAttachment
 	{
 		if (Hash == Value.GetRawHash())
@@ -63,6 +97,14 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 		{
 			return FCbAttachment(EmptyBuffer);
 		}
+		if (Hash == DiffValue.GetRawHash())
+		{
+			return FCbAttachment(DiffValue.GetData());
+		}
+		if (Hash == DiffMetaHash)
+		{
+			return FCbAttachment(DiffMeta);
+		}
 		return FCbAttachment();
 	};
 
@@ -70,24 +112,6 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 	{
 		const FIoHash Hash = Attachment.GetHash();
 		CHECK((Hash == Value.GetRawHash() || Hash == MetaHash || Hash == EmptyBufferHash));
-	};
-
-	const auto ReverseObjectFields = [&](const FCbField& ObjectField) -> FCbField
-	{
-		REQUIRE(ObjectField.IsObject());
-		TArray<FCbFieldView> Fields;
-		for (FCbFieldView Field : ObjectField)
-		{
-			Fields.Add(Field);
-		}
-		FCbWriter Writer;
-		Writer.BeginObject();
-		for (FCbFieldView Field : ReverseIterate(Fields))
-		{
-			Writer.AddField(Field.GetName(), Field);
-		}
-		Writer.EndObject();
-		return Writer.Save();
 	};
 
 	SECTION("CachePutRequest")
@@ -135,7 +159,54 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 	SECTION("CachePutResponse")
 	{
 		const FCachePutRequest Request{Name, Record, RecordPolicy, UserData};
-		const FCachePutResponse Response{Name, Key, UserData, EStatus::Canceled};
+		const FCachePutResponse Response{Name, Key, Record, UserData, EStatus::Canceled};
+
+		const FCbField OriginalField = [&]
+		{
+			TCbWriter<512> Writer;
+			SaveToCompactBinary(Writer, Request, &Response);
+			return Writer.Save();
+		}();
+		const FCbField ReversedField = ReverseObjectFields(OriginalField);
+		const FCbField Field = GENERATE_COPY(OriginalField, ReversedField);
+
+		{
+			TOptional<FCachePutRequest> LoadedRequest;
+			TOptional<FCachePutResponse> LoadedResponse;
+			CHECK(LoadFromCompactBinary(Field, LoadedRequest, &LoadedResponse));
+			CHECKED_IF(LoadedResponse)
+			{
+				CHECK(LoadedResponse->Name == Response.Name);
+				CHECK(LoadedResponse->Record.GetKey() == Response.Record.GetKey());
+				CHECK_FALSE(LoadedResponse->Record.GetMeta());
+				CHECK(LoadedResponse->Record.GetValue(ValueId) == Value);
+				CHECK_FALSE(LoadedResponse->Record.GetValue(ValueId).HasData());
+				CHECK(LoadedResponse->UserData == Response.UserData);
+				CHECK(LoadedResponse->Status == Response.Status);
+			}
+		}
+
+		{
+			TOptional<FCachePutRequest> LoadedRequest;
+			TOptional<FCachePutResponse> LoadedResponse;
+			CHECK(LoadFromCompactBinary(Field, LoadedRequest, &LoadedResponse, LoadAttachment));
+			CHECKED_IF(LoadedResponse)
+			{
+				CHECK(LoadedResponse->Name == Response.Name);
+				CHECK(LoadedResponse->Record.GetKey() == Response.Record.GetKey());
+				CHECK(LoadedResponse->Record.GetMeta().Equals(Response.Record.GetMeta()));
+				CHECK(LoadedResponse->Record.GetValue(ValueId) == Value);
+				CHECK(LoadedResponse->Record.GetValue(ValueId).HasData());
+				CHECK(LoadedResponse->UserData == Response.UserData);
+				CHECK(LoadedResponse->Status == Response.Status);
+			}
+		}
+	}
+
+	SECTION("CachePutRequestResponse")
+	{
+		const FCachePutRequest Request{Name, Record, RecordPolicy, UserData};
+		const FCachePutResponse Response{Name, Key, DiffRecord, UserData, EStatus::Canceled};
 
 		const FCbField OriginalField = [&]
 		{
@@ -147,12 +218,27 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 		const FCbField Field = GENERATE_COPY(OriginalField, ReversedField);
 
 		TOptional<FCachePutRequest> LoadedRequest;
-		FCachePutResponse LoadedResponse;
-		CHECK(LoadFromCompactBinary(Field, LoadedRequest, &LoadedResponse));
-		CHECK(LoadedResponse.Name == Response.Name);
-		CHECK(LoadedResponse.Key == Response.Key);
-		CHECK(LoadedResponse.UserData == Response.UserData);
-		CHECK(LoadedResponse.Status == Response.Status);
+		TOptional<FCachePutResponse> LoadedResponse;
+		CHECK(LoadFromCompactBinary(Field, LoadedRequest, &LoadedResponse, LoadAttachment));
+		CHECKED_IF(LoadedRequest)
+		{
+			CHECK(LoadedRequest->Name == Request.Name);
+			CHECK(LoadedRequest->Record.GetKey() == Request.Record.GetKey());
+			CHECK(LoadedRequest->Record.GetMeta().Equals(Meta));
+			CHECK(LoadedRequest->Record.GetValue(ValueId) == Value);
+			CHECK(LoadedRequest->Record.GetValue(ValueId).HasData());
+			CHECK(LoadedRequest->UserData == Request.UserData);
+		}
+		CHECKED_IF(LoadedResponse)
+		{
+			CHECK(LoadedResponse->Name == Response.Name);
+			CHECK(LoadedResponse->Record.GetKey() == Response.Record.GetKey());
+			CHECK(LoadedResponse->Record.GetMeta().Equals(Response.Record.GetMeta()));
+			CHECK(LoadedResponse->Record.GetValue(ValueId) == DiffValue);
+			CHECK(LoadedResponse->Record.GetValue(ValueId).HasData());
+			CHECK(LoadedResponse->UserData == Response.UserData);
+			CHECK(LoadedResponse->Status == Response.Status);
+		}
 	}
 
 	SECTION("CacheGetRequest")
@@ -261,7 +347,46 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 	SECTION("CachePutValueResponse")
 	{
 		const FCachePutValueRequest Request{Name, Key, Value, ValuePolicy, UserData};
-		const FCachePutValueResponse Response{Name, Key, UserData, EStatus::Canceled};
+		const FCachePutValueResponse Response{Name, Key, Value.RemoveData(), UserData, EStatus::Canceled};
+
+		const FCbField OriginalField = [&]
+		{
+			TCbWriter<512> Writer;
+			SaveToCompactBinary(Writer, Request, &Response);
+			return Writer.Save();
+		}();
+		const FCbField ReversedField = ReverseObjectFields(OriginalField);
+		const FCbField Field = GENERATE_COPY(OriginalField, ReversedField);
+
+		{
+			FCachePutValueRequest LoadedRequest;
+			FCachePutValueResponse LoadedResponse;
+			CHECK(LoadFromCompactBinary(Field, LoadedRequest, &LoadedResponse));
+			CHECK(LoadedResponse.Name == Response.Name);
+			CHECK(LoadedResponse.Key == Response.Key);
+			CHECK(LoadedResponse.Value == Response.Value);
+			CHECK_FALSE(LoadedResponse.Value.HasData());
+			CHECK(LoadedResponse.UserData == Response.UserData);
+			CHECK(LoadedResponse.Status == Response.Status);
+		}
+
+		{
+			FCachePutValueRequest LoadedRequest;
+			FCachePutValueResponse LoadedResponse;
+			CHECK(LoadFromCompactBinary(Field, LoadedRequest, &LoadedResponse, LoadAttachment));
+			CHECK(LoadedResponse.Name == Response.Name);
+			CHECK(LoadedResponse.Key == Response.Key);
+			CHECK(LoadedResponse.Value == Response.Value);
+			CHECK(LoadedResponse.Value.HasData());
+			CHECK(LoadedResponse.UserData == Response.UserData);
+			CHECK(LoadedResponse.Status == Response.Status);
+		}
+	}
+
+	SECTION("CachePutValueRequestResponse")
+	{
+		const FCachePutValueRequest Request{Name, Key, Value, ValuePolicy, UserData};
+		const FCachePutValueResponse Response{Name, Key, DiffValue, UserData, EStatus::Canceled};
 
 		const FCbField OriginalField = [&]
 		{
@@ -274,9 +399,16 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 
 		FCachePutValueRequest LoadedRequest;
 		FCachePutValueResponse LoadedResponse;
-		CHECK(LoadFromCompactBinary(Field, LoadedRequest, &LoadedResponse));
+		CHECK(LoadFromCompactBinary(Field, LoadedRequest, &LoadedResponse, LoadAttachment));
+		CHECK(LoadedRequest.Name == Request.Name);
+		CHECK(LoadedRequest.Key == Request.Key);
+		CHECK(LoadedRequest.Value == Request.Value);
+		CHECK(LoadedRequest.Value.HasData());
+		CHECK(LoadedRequest.UserData == Request.UserData);
 		CHECK(LoadedResponse.Name == Response.Name);
 		CHECK(LoadedResponse.Key == Response.Key);
+		CHECK(LoadedResponse.Value == Response.Value);
+		CHECK(LoadedResponse.Value.HasData());
 		CHECK(LoadedResponse.UserData == Response.UserData);
 		CHECK(LoadedResponse.Status == Response.Status);
 	}

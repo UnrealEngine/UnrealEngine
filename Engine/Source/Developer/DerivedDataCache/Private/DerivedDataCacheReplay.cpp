@@ -460,7 +460,19 @@ static bool LoadBatchArraysFromCompactBinary(
 	TArray<TCacheResponseFor<RequestType>, TInlineAllocator<16>>& OutResponses)
 {
 	using ResponseType = TCacheResponseFor<RequestType>;
-	if constexpr (!std::is_default_constructible_v<RequestType>)
+	if constexpr (!std::is_default_constructible_v<RequestType> && !std::is_default_constructible_v<ResponseType>)
+	{
+		TOptional<RequestType> Request;
+		TOptional<ResponseType> Response;
+		if (LoadFromCompactBinary(Field, Request, &Response))
+		{
+			OutRequests.Emplace(MoveTemp(Request.GetValue()));
+			OutResponses.Emplace(MoveTemp(Response.GetValue()));
+			return true;
+		}
+		return false;
+	}
+	else if constexpr (!std::is_default_constructible_v<RequestType>)
 	{
 		TOptional<RequestType> Request;
 		ResponseType& Response = OutResponses.AddDefaulted_GetRef();

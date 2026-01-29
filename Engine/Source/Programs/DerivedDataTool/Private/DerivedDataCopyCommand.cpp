@@ -901,7 +901,7 @@ public:
 		for (const FCachePutRequest& Request : Requests)
 		{
 			const FCachePutResponse& Response = Responses[Index++];
-			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Request.Record.GetKey()))
+			if (Response.Status == EStatus::Ok && Filter && Filter.IsMatch(Response.Record.GetKey()))
 			{
 				AddRecord(Request.Name, Request.Record.GetKey(), Request.Record.GetValues());
 			}

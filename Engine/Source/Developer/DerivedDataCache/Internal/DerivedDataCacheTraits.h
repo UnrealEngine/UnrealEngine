@@ -74,7 +74,7 @@ struct TCacheRequestResponseTraits<FCachePutResponse>
 	using FOnComplete = FOnCachePutComplete;
 	constexpr static ECacheMethod Method = ECacheMethod::Put;
 	constexpr static void (ICache::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICache::Put;
-	static const FCacheKey& GetKey(const FCachePutResponse& Response) { return Response.Key; }
+	static const FCacheKey& GetKey(const FCachePutResponse& Response) { return Response.Record.GetKey(); }
 };
 
 template <>

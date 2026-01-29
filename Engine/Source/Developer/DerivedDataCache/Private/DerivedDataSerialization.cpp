@@ -2,6 +2,7 @@
 
 #include "DerivedDataSerialization.h"
 
+#include "Algo/Compare.h"
 #include "Algo/IsSorted.h"
 #include "Algo/Sort.h"
 #include "DerivedDataCache.h"
@@ -104,11 +105,78 @@ bool LoadMetaFromCompactBinary(FCbFieldView Field, FCbObject& OutMeta, FLoadAtta
 	return false;
 }
 
+template <CIntegral FoundMaskType, FoundMaskType FoundMeta, FoundMaskType FoundMetaHash, FoundMaskType FoundMetaSize>
+inline void LoadMetaFromCompactBinaryIterator(
+	FoundMaskType& FoundMask,
+	FCbFieldViewIterator& It,
+	FCbValue& MetaObjectValue,
+	FCbValue& MetaHashValue,
+	FCbValue& MetaSizeValue)
+{
+	if (!(FoundMask & FoundMeta) && It.GetName() == ANSITEXTVIEW("Meta"))
+	{
+		MetaObjectValue = It;
+		FoundMask |= FoundMeta;
+		++It;
+	}
+	else
+	{
+		if (!(FoundMask & FoundMetaHash) && It.GetName() == ANSITEXTVIEW("MetaHash"))
+		{
+			MetaHashValue = It;
+			FoundMask |= FoundMetaHash;
+			++It;
+		}
+		if (!(FoundMask & FoundMetaSize) && It.GetName() == ANSITEXTVIEW("MetaSize"))
+		{
+			MetaSizeValue = It;
+			FoundMask |= FoundMetaSize;
+			++It;
+		}
+	}
+}
+
+inline bool LoadMetaFromCompactBinaryValues(
+	FCbValue& MetaObjectValue,
+	FCbValue& MetaHashValue,
+	FCbValue& MetaSizeValue,
+	FCbObject& OutMeta,
+	FLoadAttachmentFn LoadAttachment)
+{
+	if (MetaObjectValue)
+	{
+		return LoadMetaFromObject(MetaObjectValue, OutMeta);
+	}
+	else if (LoadAttachment && MetaHashValue && MetaSizeValue)
+	{
+		return LoadMetaFromHashAndSize(MetaHashValue, MetaSizeValue, OutMeta, LoadAttachment);
+	}
+	return false;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+[[nodiscard]] inline bool LoadValuesFromCompactBinary(FCbArrayView ValuesArray, TArray<FValueWithId>& OutValues, FLoadAttachmentFn LoadAttachment)
+{
+	bool bOk = true;
+	OutValues.Reset(int32(ValuesArray.Num()));
+	for (FCbFieldView ValueField : ValuesArray)
+	{
+		FValueWithId& Value = OutValues.AddDefaulted_GetRef();
+		bOk &= LoadFromCompactBinary(ValueField, Value, LoadAttachment);
+	}
+	if (UNLIKELY(!Algo::IsSorted(OutValues)))
+	{
+		Algo::Sort(OutValues);
+	}
+	return bOk;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void SaveToCompactBinary(FCbWriter& Writer, const FCachePutRequest& Request, const FCachePutResponse* Response, FSaveAttachmentFn SaveAttachment)
 {
-	check(!Response || Request.Record.GetKey() == Response->Key);
+	check(!Response || Request.Record.GetKey() == Response->Record.GetKey());
 	check(!Response || Request.UserData == Response->UserData);
 	Writer.BeginObject();
 	if (!Request.Name.IsEmpty())
@@ -138,10 +206,30 @@ void SaveToCompactBinary(FCbWriter& Writer, const FCachePutRequest& Request, con
 	{
 		Writer << ANSITEXTVIEW("Status") << Response->Status;
 	}
+	if (Response)
+	{
+		const bool bMetaConflict = !Response->Record.GetMeta().Equals(Request.Record.GetMeta());
+		const bool bValueConflict = !Algo::Compare(Response->Record.GetValues(), Request.Record.GetValues());
+		if (bMetaConflict || bValueConflict)
+		{
+			Writer.BeginObject(ANSITEXTVIEW("Conflict"));
+			SaveMetaToCompactBinary(Writer, Response->Record.GetMeta(), EMetaSaveFormat::Attachment, SaveAttachment);
+			if (const TConstArrayView<FValueWithId> Values = Response->Record.GetValues(); !Values.IsEmpty())
+			{
+				Writer.BeginArray(ANSITEXTVIEW("Values"));
+				for (const FValueWithId& Value : Values)
+				{
+					SaveToCompactBinary(Writer, Value, SaveAttachment);
+				}
+				Writer.EndArray();
+			}
+			Writer.EndObject();
+		}
+	}
 	Writer.EndObject();
 }
 
-bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutRequest, FCachePutResponse* OutResponse, FLoadAttachmentFn LoadAttachment)
+bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutRequest, TOptional<FCachePutResponse>* OutResponse, FLoadAttachmentFn LoadAttachment)
 {
 	bool bOk = Field.IsObject();
 
@@ -155,6 +243,11 @@ bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutR
 	uint64 UserData = 0;
 	EStatus Status = EStatus::Ok;
 
+	FCbValue ConflictMetaObjectValue;
+	FCbValue ConflictMetaHashValue;
+	FCbValue ConflictMetaSizeValue;
+	FCbArrayView ConflictValuesArray;
+
 	constexpr static uint32 FoundName     = 1 << 0;
 	constexpr static uint32 FoundKey      = 1 << 1;
 	constexpr static uint32 FoundMeta     = 1 << 2;
@@ -164,6 +257,12 @@ bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutR
 	constexpr static uint32 FoundPolicy   = 1 << 6;
 	constexpr static uint32 FoundUserData = 1 << 7;
 	constexpr static uint32 FoundStatus   = 1 << 8;
+	constexpr static uint32 FoundConflict = 1 << 9;
+
+	constexpr static uint32 FoundConflictMeta     = 1 << 28;
+	constexpr static uint32 FoundConflictMetaHash = 1 << 29;
+	constexpr static uint32 FoundConflictMetaSize = 1 << 30;
+	constexpr static uint32 FoundConflictValues   = 1 << 31;
 
 	uint32 FoundMask = 0;
 	for (FCbFieldViewIterator It = Field.CreateViewIterator(); It;)
@@ -181,27 +280,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutR
 			FoundMask |= FoundKey;
 			++It;
 		}
-		if (!(FoundMask & FoundMeta) && It.GetName() == ANSITEXTVIEW("Meta"))
-		{
-			MetaObjectValue = It;
-			FoundMask |= FoundMeta;
-			++It;
-		}
-		else
-		{
-			if (!(FoundMask & FoundMetaHash) && It.GetName() == ANSITEXTVIEW("MetaHash"))
-			{
-				MetaHashValue = It;
-				FoundMask |= FoundMetaHash;
-				++It;
-			}
-			if (!(FoundMask & FoundMetaSize) && It.GetName() == ANSITEXTVIEW("MetaSize"))
-			{
-				MetaSizeValue = It;
-				FoundMask |= FoundMetaSize;
-				++It;
-			}
-		}
+		LoadMetaFromCompactBinaryIterator<uint32, FoundMeta, FoundMetaHash, FoundMetaSize>(FoundMask, It, MetaObjectValue, MetaHashValue, MetaSizeValue);
 		if (!(FoundMask & FoundValues) && It.GetName() == ANSITEXTVIEW("Values"))
 		{
 			ValuesArray = It.AsArrayView();
@@ -226,6 +305,27 @@ bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutR
 			FoundMask |= FoundStatus;
 			++It;
 		}
+		if (!(FoundMask & FoundConflict) && It.GetName() == ANSITEXTVIEW("Conflict"))
+		{
+			for (FCbFieldViewIterator ConflictIt = It.CreateViewIterator(); ConflictIt;)
+			{
+				const uint32 LastFoundConflictMask = FoundMask;
+				LoadMetaFromCompactBinaryIterator<uint32, FoundConflictMeta, FoundConflictMetaHash, FoundConflictMetaSize>(
+					FoundMask, ConflictIt, ConflictMetaObjectValue, ConflictMetaHashValue, ConflictMetaSizeValue);
+				if (!(FoundMask & FoundConflictValues) && ConflictIt.GetName() == ANSITEXTVIEW("Values"))
+				{
+					ConflictValuesArray = ConflictIt.AsArrayView();
+					FoundMask |= FoundConflictValues;
+					++ConflictIt;
+				}
+				if (LastFoundConflictMask == FoundMask)
+				{
+					++ConflictIt;
+				}
+			}
+			FoundMask |= FoundConflict;
+			++It;
+		}
 		if (LastFoundMask == FoundMask)
 		{
 			++It;
@@ -233,37 +333,38 @@ bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutR
 	}
 
 	FCbObject Meta;
-	if (MetaObjectValue)
-	{
-		LoadMetaFromObject(MetaObjectValue, Meta);
-	}
-	else if (LoadAttachment && MetaHashValue && MetaSizeValue)
-	{
-		LoadMetaFromHashAndSize(MetaHashValue, MetaSizeValue, Meta, LoadAttachment);
-	}
+	LoadMetaFromCompactBinaryValues(MetaObjectValue, MetaHashValue, MetaSizeValue, Meta, LoadAttachment);
 
 	TArray<FValueWithId> Values;
-	Values.Reserve(int32(ValuesArray.Num()));
-	for (FCbFieldView ValueField : ValuesArray)
+	bOk &= LoadValuesFromCompactBinary(ValuesArray, Values, LoadAttachment);
+
+	const bool bConflict = !!(FoundMask & FoundConflict);
+	FCbObject ConflictMeta;
+	TArray<FValueWithId> ConflictValues;
+	if (OutResponse && bConflict)
 	{
-		FValueWithId& Value = Values.AddDefaulted_GetRef();
-		bOk &= LoadFromCompactBinary(ValueField, Value, LoadAttachment);
-	}
-	if (UNLIKELY(!Algo::IsSorted(Values)))
-	{
-		Algo::Sort(Values);
+		LoadMetaFromCompactBinaryValues(ConflictMetaObjectValue, ConflictMetaHashValue, ConflictMetaSizeValue, ConflictMeta, LoadAttachment);
+		bOk &= LoadValuesFromCompactBinary(ConflictValuesArray, ConflictValues, LoadAttachment);
 	}
 
 	if (bOk)
 	{
+		FCacheRecord Record = FCacheRecord::CreateByMove(Key, MoveTemp(Meta), MoveTemp(Values));
 		if (OutResponse)
 		{
-			*OutResponse = {Name, Key, UserData, Status};
+			FCacheRecord ResponseRecord = bConflict ? FCacheRecord::CreateByMove(Key, MoveTemp(ConflictMeta), MoveTemp(ConflictValues)) : Record;
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			*OutResponse = {Name, Key, MoveTemp(ResponseRecord), UserData, Status};
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		}
-		OutRequest = {Name, FCacheRecord::CreateByMove(Key, MoveTemp(Meta), MoveTemp(Values)), Policy, UserData};
+		OutRequest = {Name, MoveTemp(Record), Policy, UserData};
 	}
 	else
 	{
+		if (OutResponse)
+		{
+			OutResponse->Reset();
+		}
 		OutRequest.Reset();
 	}
 
@@ -344,27 +445,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetRequest& OutRequest, TOp
 			FoundMask |= FoundKey;
 			++It;
 		}
-		if (!(FoundMask & FoundMeta) && It.GetName() == ANSITEXTVIEW("Meta"))
-		{
-			MetaObjectValue = It;
-			FoundMask |= FoundMeta;
-			++It;
-		}
-		else
-		{
-			if (!(FoundMask & FoundMetaHash) && It.GetName() == ANSITEXTVIEW("MetaHash"))
-			{
-				MetaHashValue = It;
-				FoundMask |= FoundMetaHash;
-				++It;
-			}
-			if (!(FoundMask & FoundMetaSize) && It.GetName() == ANSITEXTVIEW("MetaSize"))
-			{
-				MetaSizeValue = It;
-				FoundMask |= FoundMetaSize;
-				++It;
-			}
-		}
+		LoadMetaFromCompactBinaryIterator<uint32, FoundMeta, FoundMetaHash, FoundMetaSize>(FoundMask, It, MetaObjectValue, MetaHashValue, MetaSizeValue);
 		if (!(FoundMask & FoundValues) && It.GetName() == ANSITEXTVIEW("Values"))
 		{
 			ValuesArray = It.AsArrayView();
@@ -398,26 +479,10 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetRequest& OutRequest, TOp
 	if (OutResponse)
 	{
 		FCbObject Meta;
-		if (MetaObjectValue)
-		{
-			LoadMetaFromObject(MetaObjectValue, Meta);
-		}
-		else if (LoadAttachment && MetaHashValue && MetaSizeValue)
-		{
-			LoadMetaFromHashAndSize(MetaHashValue, MetaSizeValue, Meta, LoadAttachment);
-		}
+		LoadMetaFromCompactBinaryValues(MetaObjectValue, MetaHashValue, MetaSizeValue, Meta, LoadAttachment);
 
 		TArray<FValueWithId> Values;
-		Values.Reserve(int32(ValuesArray.Num()));
-		for (FCbFieldView ValueField : ValuesArray)
-		{
-			FValueWithId& Value = Values.AddDefaulted_GetRef();
-			bOk &= LoadFromCompactBinary(ValueField, Value, LoadAttachment);
-		}
-		if (UNLIKELY(!Algo::IsSorted(Values)))
-		{
-			Algo::Sort(Values);
-		}
+		bOk &= LoadValuesFromCompactBinary(ValuesArray, Values, LoadAttachment);
 
 		if (bOk)
 		{
@@ -461,6 +526,16 @@ void SaveToCompactBinary(FCbWriter& Writer, const FCachePutValueRequest& Request
 	{
 		Writer << ANSITEXTVIEW("Status") << Response->Status;
 	}
+	if (Response && Request.Value != Response->Value)
+	{
+		Writer.BeginObject(ANSITEXTVIEW("Conflict"));
+		if (Response->Value != FValue::Null)
+		{
+			Writer.SetName(ANSITEXTVIEW("Value"));
+			SaveToCompactBinary(Writer, Response->Value, SaveAttachment);
+		}
+		Writer.EndObject();
+	}
 	Writer.EndObject();
 }
 
@@ -468,6 +543,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCachePutValueRequest& OutRequest
 {
 	bool bOk = Field.IsObject();
 
+	FValue ConflictValue;
 	EStatus Status = EStatus::Ok;
 
 	constexpr static uint32 FoundName     = 1 << 0;
@@ -476,6 +552,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCachePutValueRequest& OutRequest
 	constexpr static uint32 FoundPolicy   = 1 << 3;
 	constexpr static uint32 FoundUserData = 1 << 4;
 	constexpr static uint32 FoundStatus   = 1 << 5;
+	constexpr static uint32 FoundConflict = 1 << 6;
 
 	uint32 FoundMask = 0;
 	for (FCbFieldViewIterator It = Field.CreateViewIterator(); It;)
@@ -517,6 +594,18 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCachePutValueRequest& OutRequest
 			FoundMask |= FoundStatus;
 			++It;
 		}
+		if (!(FoundMask & FoundConflict) && It.GetName() == ANSITEXTVIEW("Conflict"))
+		{
+			if (OutResponse)
+			{
+				if (FCbFieldViewIterator ConflictIt = It.CreateViewIterator(); ConflictIt && ConflictIt.GetName() == ANSITEXTVIEW("Value"))
+				{
+					LoadFromCompactBinary(ConflictIt, ConflictValue, LoadAttachment);
+				}
+			}
+			FoundMask |= FoundConflict;
+			++It;
+		}
 		if (LastFoundMask == FoundMask)
 		{
 			++It;
@@ -525,7 +614,8 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCachePutValueRequest& OutRequest
 
 	if (OutResponse)
 	{
-		*OutResponse = {OutRequest.Name, OutRequest.Key, OutRequest.UserData, Status};
+		FValue ResponseValue = (FoundMask & FoundConflict) ? MoveTemp(ConflictValue) : CopyTemp(OutRequest.Value);
+		*OutResponse = {OutRequest.Name, OutRequest.Key, MoveTemp(ResponseValue), OutRequest.UserData, Status};
 	}
 
 	return bOk;
@@ -1046,19 +1136,9 @@ bool LoadFromCompactBinary(FCbFieldView Field, FOptionalCacheRecord& OutRecord, 
 		}
 	}
 
-	FCbArrayView ValuesArray = Field[ANSITEXTVIEW("Values")].AsArrayView();
-	Values.Reserve(int32(ValuesArray.Num()));
-	for (FCbFieldView ValueField : ValuesArray)
+	if (!LoadValuesFromCompactBinary(Field[ANSITEXTVIEW("Values")].AsArrayView(), Values, LoadAttachment))
 	{
-		FValueWithId& Value = Values.AddDefaulted_GetRef();
-		if (!LoadFromCompactBinary(ValueField, Value, LoadAttachment))
-		{
-			return false;
-		}
-	}
-	if (UNLIKELY(!Algo::IsSorted(Values)))
-	{
-		Algo::Sort(Values);
+		return false;
 	}
 
 	OutRecord = FCacheRecord::CreateByMove(Key, MoveTemp(Meta), MoveTemp(Values));
