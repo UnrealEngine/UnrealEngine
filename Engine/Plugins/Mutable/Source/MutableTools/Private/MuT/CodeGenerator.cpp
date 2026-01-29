@@ -874,9 +874,8 @@ namespace UE::Mutable::Private
 		int32 ComponentId = Options.Component ? Options.Component->Id : -1;
 		GetModifiersFor(ComponentId, SurfaceNode->Tags, bModifiersForBeforeOperations, Modifiers);
 
-		// TODO (Max): UE-354034 Fix this function and uncomment it
 		// This pass on the modifiers is only to detect errors that cannot be detected at the point they are applied.
-		//CheckModifiersForSurface(*SurfaceNode, Modifiers, Options.LODIndex);
+		CheckModifiersForSurface(*SurfaceNode, Modifiers, Options.LODIndex);
 		
         // Generate the mesh
 		FMeshGenerationStaticOptions MeshStaticOptions(ComponentId, Options.LODIndex);
@@ -2769,13 +2768,10 @@ namespace UE::Mutable::Private
 				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Mod.Node);
 				const NodeMaterialModify* Material = static_cast<const NodeMaterialModify*>(Node.Material.get());
 
-				bool bAffectsCurrentLOD = Edit->LODs.IsValidIndex(CurrentLOD);
-				if (!bAffectsCurrentLOD)
-				{
-					continue;
-				}
-
-				if (Material->ImageParameters.IsEmpty() || Edit->LODs[CurrentLOD].Textures.IsEmpty())
+				// If this edit is not affected by the current LOD, then ignore.
+				// If both arrays are empty means that there are no textures to check
+				// If there is a MeshRemove, this edit does not affect textures
+				if (!Edit->LODs.IsValidIndex(CurrentLOD) || (Material->ImageParameters.IsEmpty() && Edit->LODs[CurrentLOD].Textures.IsEmpty()) || Edit->LODs[CurrentLOD].MeshRemove)
 				{
 					continue;
 				}
