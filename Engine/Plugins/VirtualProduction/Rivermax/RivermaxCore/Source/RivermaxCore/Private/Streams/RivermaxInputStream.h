@@ -281,13 +281,23 @@ namespace UE::RivermaxCore::Private
 		/** Total allocated gpu memory. */
 		int32 GPUAllocatedMemorySize = 0;
 
+		/** Used to store all the required information for mapping GPU buffers */
+		struct FCudaExternalBufferMapping
+		{
+			// External memory handle created from RHI buffer to be mapped with cuda.
+			void* ExternalMemory = nullptr;
+
+			// Pointer (CUdeviceptr) to mapped external memory.
+			void* MappedPtr = nullptr;
+		};
+
 		/** Map between buffer we are writing to and their mapped address in cuda space */
-		TMap<FRHIBuffer*, void*> BufferGPUMemoryMap;
+		TMap<FRHIBuffer*, FCudaExternalBufferMapping> BufferGPUMemoryMap;
 
 		/** Used to wait for a frame to be copied from gpu to gpu memory */
 		struct FCallbackPayload
 		{
-			volatile bool bIsWaitingForPendingCopy = false;
+			std::atomic<bool> bIsWaitingForPendingCopy = false;
 		};
 		TSharedPtr<FCallbackPayload> CallbackPayload;
 

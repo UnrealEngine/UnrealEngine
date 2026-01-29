@@ -65,7 +65,8 @@ namespace UE::RivermaxCore::Private
 
 	static TAutoConsoleVariable<int32> CVarRivermaxCoreAffinity(
 		TEXT("Rivermax.CPUAffinity"), -1,
-		TEXT("CPU Core to pin Rivermax output/input thread to. Negative means disabled. Core index is 0..X"),
+		TEXT("CPU Core to pin Rivermax output/input thread to. Negative means disabled. Core index is 0..X.\n\
+			The best choice for the cpu core is one that is on the same NUMA node as the DPU/NIC used for Rivermax traffic."),
 		ECVF_Default);
 
 
