@@ -3310,7 +3310,7 @@ FName UMaterialExpressionRuntimeVirtualTextureSample::GetInputName(int32 InputIn
 		}
 		if (MipValueMode == RVTMVM_MipBias)
 		{
-			return TEXT("Mip Level");
+			return TEXT("Mip Bias");
 		}
 		else if (MipValueMode == RVTMVM_DerivativeUV)
 		{
