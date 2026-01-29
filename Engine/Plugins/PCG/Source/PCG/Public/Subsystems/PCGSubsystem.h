@@ -316,6 +316,9 @@ public:
 
 	PCG_API FPCGGenSourceManager* GetGenSourceManager() const;
 
+	void ResetCacheStats();
+	void LogCacheStats();
+
 #if WITH_EDITOR
 public:
 	/** Schedule refresh on the current or next frame */

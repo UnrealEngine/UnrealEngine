@@ -4,7 +4,9 @@
 
 #include "PCGComponent.h"
 #include "PCGModule.h"
+#include "Subsystems/PCGSubsystem.h"
 
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeRWLock.h"
@@ -53,6 +55,28 @@ static TAutoConsoleVariable<bool> CVarEnableTLSGatherCacheSize(
 	TEXT("pcg.Cache.EnableTLSGatherCacheSize"),
 	false,
 	TEXT("Whether we give a hint to UPCGData subclass that we are calling GetResourceSizeEx for cache purposes."));
+
+static FAutoConsoleCommandWithWorld CResetCacheStatsCommand(
+	TEXT("pcg.Cache.ResetStats"),
+	TEXT("Resets the current cache stats"),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* InWorld)
+	{
+		if(UPCGSubsystem* PCGSubsystem = UWorld::GetSubsystem<UPCGSubsystem>(InWorld))
+		{
+			PCGSubsystem->ResetCacheStats();
+		}
+	}));
+
+static FAutoConsoleCommandWithWorld CLogCacheStatsCommand(
+	TEXT("pcg.Cache.LogStats"),
+	TEXT("Log the current cache stats"),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* InWorld)
+	{
+		if (UPCGSubsystem* PCGSubsystem = UWorld::GetSubsystem<UPCGSubsystem>(InWorld))
+		{
+			PCGSubsystem->LogCacheStats();
+		}
+	}));
 
 // Aliases for old deprecated settings.
 static TAutoConsoleVariable<bool> CVarCacheEnabled_DEPRECATED(
@@ -109,6 +133,17 @@ FPCGGraphCache::~FPCGGraphCache()
 	ClearCache();
 }
 
+void FPCGGraphCache::ResetStats()
+{
+	Stats = FPCGCacheStats();
+}
+
+void FPCGGraphCache::LogStats()
+{
+	const float HitRate = Stats.GetCount > 0 ? ((float)Stats.HitCount / Stats.GetCount) * 100.f : 0.f;
+	UE_LOG(LogPCG, Log, TEXT("Cache Stats : %lld Stores, %lld Hits / %lld Gets (%f), %lld Grow count"), Stats.StoreCount, Stats.HitCount, Stats.GetCount, HitRate, Stats.GrowCount);
+}
+
 bool FPCGGraphCache::IsEnabled() const
 {
 	return bIsGameWorld ? CVarCacheEnabledRuntime.GetValueOnAnyThread() : CVarCacheEnabledEditor.GetValueOnAnyThread();
@@ -142,6 +177,7 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::GetFromCache);
 		PCG::TScopeLock ScopedLock(CacheLock);
+		++Stats.GetCount;
 
 		FPCGCacheEntryKey CacheKey(InElement, InDependenciesCrc);
 		if (const FPCGDataCollection* Value = const_cast<FPCGGraphCache*>(this)->CacheData.FindAndTouch(CacheKey))
@@ -153,6 +189,7 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 			}
 
 			OutOutput = *Value;
+			++Stats.HitCount;
 
 			return true;
 		}
@@ -193,8 +230,10 @@ void FPCGGraphCache::StoreInCache(const FPCGStoreInCacheParams& Params, const FP
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::StoreInCache);
 		PCG::TScopeLock ScopedLock(CacheLock);
 
+		++Stats.StoreCount;
 		if (CacheData.Num() == CacheData.Max())
 		{
+			++Stats.GrowCount;
 			GrowCache_Unsafe();
 		}
 

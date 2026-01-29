@@ -89,6 +89,12 @@ public:
 	/** True if debugging features enabled. Exposes a CVar so it can be called from editor module. */
 	bool IsDebuggingEnabled() const;
 
+	/** Reset cache stats. */
+	void ResetStats();
+
+	/** Log cache stats. */
+	void LogStats();
+
 #if WITH_EDITOR
 	/** Clears any cache entry for the given data. InSettings is optional and for logging only. */
 	void CleanFromCache(const IPCGElement* InElement, const UPCGSettings* InSettings = nullptr);
@@ -131,4 +137,15 @@ private:
 	bool bIsGameWorld = true;
 
 	mutable PCG::FLock CacheLock;
+
+	// Store Get/Store stats
+	struct FPCGCacheStats
+	{
+		int64 GetCount = 0;
+		int64 StoreCount = 0;
+		int64 HitCount = 0;
+		int64 GrowCount = 0;
+	};
+	
+	mutable FPCGCacheStats Stats;
 };

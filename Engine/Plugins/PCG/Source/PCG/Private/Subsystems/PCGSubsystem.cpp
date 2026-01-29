@@ -1426,6 +1426,22 @@ FPCGGenSourceManager* UPCGSubsystem::GetGenSourceManager() const
 	return RuntimeGenScheduler ? RuntimeGenScheduler->GenSourceManager : nullptr;
 }
 
+void UPCGSubsystem::ResetCacheStats()
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->GetCache().ResetStats();
+	}
+}
+
+void UPCGSubsystem::LogCacheStats()
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->GetCache().LogStats();
+	}
+}
+
 #if WITH_EDITOR
 
 FPCGTaskId UPCGSubsystem::ScheduleRefresh(UPCGComponent* Component, bool bForceRegen)
