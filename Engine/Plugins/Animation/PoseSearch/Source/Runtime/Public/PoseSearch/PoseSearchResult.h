@@ -115,7 +115,7 @@ struct FSearchResult : FDatabasePoseIdx
 	}
 
 	// Experimental, this feature might be removed without warning, not for production use
-	void InitFrom(const FPoseSearchBlueprintResult& BlueprintResult);
+	UE_API void InitFrom(const FPoseSearchBlueprintResult& BlueprintResult);
 };
 
 // Experimental, this feature might be removed without warning, not for production use

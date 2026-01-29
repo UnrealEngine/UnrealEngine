@@ -186,9 +186,16 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 			SearchContext.AddRole(GetCommonDefaultRole(DatabasesToSearch), &ChooserEvaluationContext, PoseHistory);
 
 			// If we can't advance or enough time has elapsed since the last pose jump then search
-			const bool bCanAdvance = SearchContext.GetContinuingPoseSearchResult().PoseIdx != INDEX_NONE;
-			const bool bSearch = !bCanAdvance || (MotionMatchingState.ElapsedPoseSearchTime >= SearchThrottleTime);
+			bool bSearch = true;
 			FSearchResult SearchResult;
+			if (MotionMatchingState.ElapsedPoseSearchTime < SearchThrottleTime)
+			{
+				SearchResult.InitFrom(MotionMatchingState.SearchResult);
+				SearchContext.UpdateContinuingPoseSearchResult(SearchResult, SearchResult);
+				const bool bCanAdvance = SearchContext.GetContinuingPoseSearchResult().PoseIdx != INDEX_NONE;
+				bSearch = !bCanAdvance;
+			}
+
 			if (bSearch)
 			{
 				MotionMatchingState.ElapsedPoseSearchTime = 0.f;
@@ -210,7 +217,6 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 				MotionMatchingState.ElapsedPoseSearchTime += DeltaTime;
 
 				// if we didn't perform a search we carry on with the continuing pose search result
-				SearchResult = SearchContext.GetContinuingPoseSearchResult();
 				SearchResult.bIsContinuingPoseSearch = true;
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
