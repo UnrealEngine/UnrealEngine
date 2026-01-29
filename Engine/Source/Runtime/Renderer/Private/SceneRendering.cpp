@@ -1764,6 +1764,15 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	{
 		float ResolutionFraction = float(ViewRect.Width()) / float(UnscaledViewRect.Width());
+		
+		// When the primary upscaler is not temporal AA, the resolution is the same between the rendering pass
+		// and the post processing pass after upscaling. No need to modify the ResolutionFractionAndInv.
+		// When ResolutionFraction > 1.0, it is used for other purpose, e.g., in Shadow. 
+		if (PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale
+			&& ResolutionFraction < 1.0f)
+		{
+			ResolutionFraction = 1.0f;
+		}
 
 		ViewUniformShaderParameters.ResolutionFractionAndInv.X = ResolutionFraction;
 		ViewUniformShaderParameters.ResolutionFractionAndInv.Y = 1.0f / ResolutionFraction;

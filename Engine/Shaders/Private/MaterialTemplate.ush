@@ -4735,11 +4735,11 @@ void CalcMaterialParametersPost(
 	FIsFrontFace bIsFrontFace)
 {
 	float4 ScreenPosition = SvPositionToScreenPosition(SvPosition);
-#if POST_PROCESS_MATERIAL_BEFORE_TONEMAP && !POST_PROCESS_MATERIAL_SSRINPUT	
+#if POST_PROCESS_MATERIAL_BEFORE_UPSCALING
 	// In this case, SVPositionToTranslatedWorld account for the correct dynamic resolution scaling.
 	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(SvPosition);
 #else
-	// Otherwise, we must update SVPosition to account for the resolution scaling not happening after at the tonemap stage and after.
+	// Otherwise, we must update SVPosition to account for the resolution scaling not happening after the upscaling stage.
 	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(SvPosition * float4(View.ResolutionFractionAndInv.xx, 1.0f, 1.0f));
 #endif
 
