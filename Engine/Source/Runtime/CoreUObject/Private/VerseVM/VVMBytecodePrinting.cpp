@@ -250,6 +250,12 @@ private:
 	template <typename CellType>
 	void PrintValueOperand(TWriteBarrier<CellType>& ValueOperand)
 	{
+		if (!ValueOperand)
+		{
+			String += TEXT("Uninitialized");
+			return;
+		}
+
 		if constexpr (TWriteBarrier<CellType>::bIsVValue)
 		{
 			String += ValueOperand.Get().ToString(Context, EValueStringFormat::CellsWithAddresses);
@@ -330,7 +336,6 @@ private:
 		// Right now we just assume that Defs come before Uses, but we could rework this
 		// if this ever breaks printing.
 		Op.ForEachOperand([&](EOperandRole Role, auto& Operand, const TCHAR* Name) {
-			// NOTE: (yiliang.siew) Account for optional operands.
 			switch (Role)
 			{
 				case EOperandRole::ClobberDef:
