@@ -5,6 +5,7 @@
 #include "TraitCore/Trait.h"
 #include "TraitInterfaces/IContinuousBlend.h"
 #include "TraitInterfaces/IEvaluate.h"
+#include "TraitInterfaces/IGarbageCollection.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Traits/ApplyAdditivePerBoneTraitData.h"
@@ -17,10 +18,10 @@ namespace UE::UAF
 	 * 
 	 * A trait that can apply an additive animation with a hierarchy table based mask
 	 */
-	struct FApplyAdditivePerBoneTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy, IContinuousBlend
+	struct FApplyAdditivePerBoneTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy, IContinuousBlend, IGarbageCollection
 	{
 		DECLARE_ANIM_TRAIT(FApplyAdditivePerBoneTrait, FBaseTrait)
-		
+
 		using FSharedData = FApplyAdditivePerBoneTraitSharedData;
 
 		struct FInstanceData : FTrait::FInstanceData
@@ -51,5 +52,8 @@ namespace UE::UAF
 
 		// IContinuousBlend impl
 		virtual float GetBlendWeight(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const override;
+		
+		// IGarbageCollection impl
+		virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const override;
 	};
 }

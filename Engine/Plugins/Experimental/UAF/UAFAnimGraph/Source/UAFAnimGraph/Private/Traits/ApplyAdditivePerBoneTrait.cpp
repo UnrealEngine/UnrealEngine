@@ -20,6 +20,7 @@ GeneratorMacro(IEvaluate) \
 GeneratorMacro(IHierarchy) \
 GeneratorMacro(IUpdate) \
 GeneratorMacro(IUpdateTraversal) \
+GeneratorMacro(IGarbageCollection) \
 
 GENERATE_ANIM_TRAIT_IMPLEMENTATION(FApplyAdditivePerBoneTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 #undef TRAIT_INTERFACE_ENUMERATOR
@@ -163,4 +164,16 @@ float FApplyAdditivePerBoneTrait::GetBlendWeight(const FExecutionContext& Contex
 	// Invalid child index
 	return -1.0f;
 }
+
+void FApplyAdditivePerBoneTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
+{
+	IGarbageCollection::AddReferencedObjects(Context, Binding, Collector);
+	
+	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+	if (InstanceData->CachedBlendProfile.IsValid())
+	{
+		Collector.AddReferencedObject(InstanceData->CachedBlendProfile);
+	}
+}
+	
 }
