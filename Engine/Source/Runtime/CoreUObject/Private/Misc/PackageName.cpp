@@ -202,22 +202,17 @@ bool FLongPackagePathsSingleton::TryNormalizePaths(const FString& InLongPackageN
 bool FLongPackagePathsSingleton::TryNormalizeLongPackageNamePath(const FString& InLongPackageName,
 	FString& OutLongPackageName, bool bSilenceLogs)
 {
-	int32 NumMidSlashes = 0;
 	int32 NumBackSlashes = 0;
 	int32 LenLongPackageName = InLongPackageName.Len();
 	for (int32 N = 0; N < LenLongPackageName; ++N)
 	{
 		TCHAR C = (*InLongPackageName)[N];
-		if (N != 0 && N != LenLongPackageName - 1 && C == '/')
-		{
-			++NumMidSlashes;
-		}
-		else if (C == '\\')
+		if (C == '\\')
 		{
 			++NumBackSlashes;
 		}
 	}
-	if (!InLongPackageName.StartsWith("/") || NumMidSlashes > 0 || NumBackSlashes > 0)
+	if (!InLongPackageName.StartsWith("/") || NumBackSlashes > 0)
 	{
 		if (!bSilenceLogs)
 		{
