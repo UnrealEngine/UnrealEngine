@@ -309,4 +309,7 @@ void FTransformGizmoEditorSettingsCustomizationBase::OnResetToDefault(TSharedPtr
 
 	Property->CopyCompleteValue(ValuePtr, DefaultValuePtr);
 	InPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+
+	GetMutableDefault<UTransformGizmoEditorSettings>()->SaveConfig();
+	GetMutableDefault<UEditorTRSSettings>()->SaveConfig();
 }
