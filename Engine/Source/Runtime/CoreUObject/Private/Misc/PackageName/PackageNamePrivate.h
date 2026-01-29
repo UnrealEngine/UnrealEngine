@@ -87,6 +87,7 @@ private:
 #endif
 	
 	FLongPackagePathsSingleton();
+	~FLongPackagePathsSingleton();
 	void ReassignMountOrders();
 
 #if !UE_BUILD_SHIPPING
