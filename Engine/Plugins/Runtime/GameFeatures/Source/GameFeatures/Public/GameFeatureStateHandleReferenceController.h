@@ -47,6 +47,9 @@ public:
 	/** From the RefCounts gets the lowest GFP state required by a GFP we are tracking into OutPluginState */
 	UE_API bool GetMinimumRequiredStateForGameFeaturePlugin(const FString& GameFeaturePluginURL, EGameFeaturePluginState& OutPluginState);
 
+	/** The From StateHandles internals are appended to the To StateHandle, and the list of GFPs in From are Emptied */
+	UE_API void MergeGameFeatureStateHandle(const FGameFeatureStateHandle& From, const FGameFeatureStateHandle& To);
+
 private:
 	FGameFeatureStateHandleReferenceController();
 	FGameFeatureStateHandleReferenceController(FGameFeatureStateHandleReferenceController const&) = delete;

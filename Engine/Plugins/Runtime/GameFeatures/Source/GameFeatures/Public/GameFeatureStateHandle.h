@@ -34,6 +34,8 @@ public:
 	UE_API bool TrackDependencies() const;
 	UE_API bool KeepRegistered() const;
 
+	UE_API void TakeOwnership(FGameFeatureStateHandle& StateHandle);
+
 	UE_API bool operator==(const FGameFeatureStateHandle& Other) const;
 	friend uint32 GetTypeHash(const FGameFeatureStateHandle& StateHandle);
 

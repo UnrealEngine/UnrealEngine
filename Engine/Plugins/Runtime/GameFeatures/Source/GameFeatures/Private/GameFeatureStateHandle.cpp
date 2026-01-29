@@ -26,6 +26,17 @@ void FGameFeatureStateHandle::Invalidate()
 	UniqueId.Invalidate();
 }
 
+void FGameFeatureStateHandle::TakeOwnership(FGameFeatureStateHandle& FromStateHandle)
+{
+	if (*this == FromStateHandle)
+	{
+		return;
+	}
+
+	FGameFeatureStateHandleReferenceController::Get().MergeGameFeatureStateHandle(FromStateHandle, *this);
+	FGameFeatureStateHandleReferenceController::Get().UnregisterStateHandle(FromStateHandle); // removes from the internal list + invalidates the StateHandle
+}
+
 FString FGameFeatureStateHandle::GetOwner() const
 {
 	return Owner;
@@ -65,6 +76,12 @@ FGameFeatureStateHandleInternal::~FGameFeatureStateHandleInternal()
 {
 	// if we failed this we are leaking GameFeaturePlugins ref counts
 	// ensureMsgf(StateHandleData.IsEmpty(), TEXT("[FGameFeatureStateHandle] We are leaking %i GFPs and need to call \"ResetGameFeatureStateHandle\" to clear these ref counts up"), StateHandleData.Num());
+}
+
+void FGameFeatureStateHandleInternal::TakeOwnership(FGameFeatureStateHandleInternal& StateHandle)
+{
+	StateHandleData.Append(StateHandle.StateHandleData);
+	StateHandle.Empty();
 }
 
 void FGameFeatureStateHandleInternal::AddOrUpdateOwnershipIfHighestDestState(const FString& PluginURL, EGameFeaturePluginState DestPluginState)

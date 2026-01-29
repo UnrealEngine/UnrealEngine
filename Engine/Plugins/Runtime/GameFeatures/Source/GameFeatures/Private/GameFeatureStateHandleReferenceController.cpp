@@ -697,6 +697,26 @@ void FGameFeatureStateHandleReferenceController::ResetSingleGameFeatureStateHand
 	}
 }
 
+void FGameFeatureStateHandleReferenceController::MergeGameFeatureStateHandle(const FGameFeatureStateHandle& From, const FGameFeatureStateHandle& To)
+{
+	if (From == To)
+	{
+		return;
+	}
+
+	FScopeLock Lock(&Internal->StateHandlesLock);
+	FGameFeatureStateHandleInternal* FromStateHandle = Internal->StateHandles.Find(From);
+	FGameFeatureStateHandleInternal* ToStateHandle   = Internal->StateHandles.Find(To);
+
+	if (FromStateHandle == nullptr || ToStateHandle == nullptr)
+	{
+		return;
+	}
+
+	// this will leave FromStateHandle with no GFPs it owns
+	ToStateHandle->TakeOwnership(*FromStateHandle);
+}
+
 void FGameFeatureStateHandleReferenceControllerInternal::ListGameFeatureStateHandles(const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
 {
 	FScopeLock Lock(&StateHandlesLock);

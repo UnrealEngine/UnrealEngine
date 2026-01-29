@@ -24,6 +24,8 @@ public:
 	FGameFeatureStateHandleInternal(const FGameFeatureStateHandleInternal& OtherStateHandle) = delete;
 	FGameFeatureStateHandleInternal& operator=(const FGameFeatureStateHandleInternal& OtherStateHandle) = delete;
 
+	void TakeOwnership(FGameFeatureStateHandleInternal& StateHandle);
+
 	void AddOrUpdateOwnershipIfHighestDestState(const FString& PluginURL, EGameFeaturePluginState DestPluginState);
 
 	const TArray<FString> GetPlugins() const;
