@@ -260,6 +260,12 @@ bool FConstraintsInteractionCache::HasAnyDependencyInternal(UObject* InChild, UO
 		
 	return false;
 }
+
+FConstraintsInteractionCache::~FConstraintsInteractionCache()
+{
+	Reset();
+	UnregisterNotifications();
+}
 	
 void FConstraintsInteractionCache::Reset()
 {

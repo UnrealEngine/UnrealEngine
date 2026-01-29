@@ -30,6 +30,8 @@ namespace UE::TransformConstraintUtil
 struct FConstraintsInteractionCache
 {
 public:
+	UE_API ~FConstraintsInteractionCache();
+	
 	UE_API void Reset();
 
 	UE_API const TArray< TWeakObjectPtr<UTickableConstraint> >& Get(const UObject* InObject, const FName& InAttachmentName);
