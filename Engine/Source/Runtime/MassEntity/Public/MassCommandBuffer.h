@@ -156,7 +156,7 @@ struct FMassCommandBuffer
 	 * For example, when you implement a command type that has member properties that 
 	 * control how the given command works or what exactly it does.
 	 */
-	FMassBatchedCommand* PushUniqueCommand(TUniquePtr<FMassBatchedCommand>&& CommandInstance)
+	TNotNull<FMassBatchedCommand*> PushUniqueCommand(TUniquePtr<FMassBatchedCommand>&& CommandInstance)
 	{
 		COMMAND_PUSHING_CHECK();
 
