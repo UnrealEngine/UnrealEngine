@@ -357,22 +357,17 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		SequencerWidgets.CreateTimeRangeSlider(TimeSliderControllerRef)
 	);
 
-	OutlinerAndTrackAreaContent = ConstructOutlinerAndTrackArea(InArgs, TimeSliderArgs);
-
-	static const FName TransportControlsLeft("Sequencer.TransportControls.Left");
-	static const FName TransportControlsRight("Sequencer.TransportControls.Right");
-	if (!UToolMenus::Get()->IsMenuRegistered(TransportControlsLeft))
-	{
-		UToolMenus::Get()->RegisterMenu(TransportControlsLeft, NAME_None, EMultiBoxType::ToolBar);
-		UToolMenus::Get()->RegisterMenu(TransportControlsRight, NAME_None, EMultiBoxType::ToolBar);
-	}
-
-	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
-	ContextObject->WeakSequencer = SequencerRef;
-
 	FilterRow = SNew(SSequencerSearchAndFilterRow)
 		.ExtenderForAddMenu_Lambda([this]{ return FExtender::Combine(AddMenuExtenders); })
 		.Sequencer(SequencerPtr);
+
+	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
+	{
+		FilterBar->OnStateChanged().AddSP(this, &SSequencer::OnFilterBarStateChanged);
+		FilterBar->OnFiltersChanged().AddSP(this, &SSequencer::OnTrackFiltersChanged);
+	}
+
+	OutlinerAndTrackAreaContent = ConstructOutlinerAndTrackArea(InArgs, TimeSliderArgs);
 
 	ChildSlot
 	[
