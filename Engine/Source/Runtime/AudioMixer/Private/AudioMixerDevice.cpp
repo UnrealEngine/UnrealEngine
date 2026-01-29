@@ -1024,12 +1024,12 @@ namespace Audio
 		LLM_SCOPE(ELLMTag::AudioMixer);
 
 		// If we're in editor, re-query these in case they changed. 
-		if (GIsEditor)
+#if WITH_EDITOR
 		{
 			const UAudioSettings* AudioSettings = GetDefault<UAudioSettings>();
-			MonoChannelUpmixMethod = AudioSettings->MonoChannelUpmixMethod;
 			PanningMethod = AudioSettings->PanningMethod;
 		}
+#endif
 
 		SourceManager->Update();
 

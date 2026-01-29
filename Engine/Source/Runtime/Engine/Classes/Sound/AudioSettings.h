@@ -235,7 +235,7 @@ class UAudioSettings : public UDeveloperSettings
 	/**
 	* The upmixing method for mono sound sources. Defines how mono channels are up-mixed to stereo channels.
 	*/
-	UPROPERTY(config, EditAnywhere, Category = "Mix", AdvancedDisplay)
+	UPROPERTY(config, EditAnywhere, Category = "Mix", AdvancedDisplay, meta = (ConfigRestartRequired = true))
 	EMonoChannelUpmixMethod MonoChannelUpmixMethod;
 
 	/**
