@@ -34,6 +34,7 @@ FBakeTextureFromCollectionDataflowNode::FBakeTextureFromCollectionDataflowNode(c
 	RegisterInputConnection(&SmoothingIterations).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&ThicknessFactor).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&MaxCurvature).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bClearGutterAlpha).SetCanHidePin(true).SetPinIsHidden(true);
 	
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&Image);
@@ -88,7 +89,7 @@ void FBakeTextureFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		BakeAttributeSettings.Curvature_VoxelRes = GetValue(Context, &VoxelResolution);
 		BakeAttributeSettings.Curvature_ThicknessFactor = GetValue(Context, &ThicknessFactor);
 		BakeAttributeSettings.Curvature_MaxValue = GetValue(Context, &MaxCurvature);
-		BakeAttributeSettings.ClearGutterChannel = 3; // default clear the gutters for the alpha channel, so it shows more clearly the island boundaries
+		BakeAttributeSettings.ClearGutterChannel = GetValue(Context, &bClearGutterAlpha) ? 3 : INDEX_NONE;
 
 		UE::Geometry::TImageBuilder<FVector4f> ImageBuilder;
 		ImageBuilder.SetDimensions({ InResolution, InResolution });

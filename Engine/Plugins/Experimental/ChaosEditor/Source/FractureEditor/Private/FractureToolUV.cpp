@@ -606,7 +606,7 @@ void UFractureToolAutoUV::BakeTextureForComponent(UGeometryCollectionComponent* 
 	BakeOp->AttribSettings.Curvature_VoxelRes = AutoUVSettings->VoxelResolution;
 	BakeOp->AttribSettings.Curvature_ThicknessFactor = AutoUVSettings->ThicknessFactor;
 	BakeOp->AttribSettings.Curvature_MaxValue = AutoUVSettings->MaxCurvature;
-	BakeOp->AttribSettings.ClearGutterChannel = 3; // default clear the gutters for the alpha channel, so it shows more clearly the island boundaries
+	BakeOp->AttribSettings.ClearGutterChannel = AutoUVSettings->bClearGutterAlpha ? 3 : INDEX_NONE;
 
 	FImageType ImageResult;
 	int Result = RunCancellableGeometryCollectionOpGeneric<FBakeTextureOp, FImageType>(

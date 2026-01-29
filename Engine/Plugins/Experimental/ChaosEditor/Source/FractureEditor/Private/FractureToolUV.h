@@ -150,6 +150,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = MapSettings, meta = (ClampMin = "1", ClampMax = "10", UIMax = "6"))
 	int32 GutterSize = 2;
 
+	/** Whether to set gutter pixels to transparent, or to copy them unchanged from the closest interior pixel value. */
+	UPROPERTY(EditAnywhere, Category = MapSettings)
+	bool bClearGutterAlpha = false;
+
 	/** The resulting automatically-generated texture map */
 	UPROPERTY(VisibleAnywhere, Category = MapSettings)
 	TObjectPtr<UTexture2D> Result;
