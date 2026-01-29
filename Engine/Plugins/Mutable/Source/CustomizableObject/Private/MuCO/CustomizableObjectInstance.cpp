@@ -4027,11 +4027,6 @@ void BuildOrCopyClothingData(
 
 		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 		
-		if (!LOD->Mesh)
-		{
-			continue;
-		}
-		
 		if (!LOD->Mesh->HasClothing())
 		{
 			continue;
@@ -4062,14 +4057,9 @@ void BuildOrCopyClothingData(
 	}
 	
 	// Residents
-	for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Context->NumLODsAvailable[ComponentName]; ++LODIndex)
+	for (int32 LODIndex = Context->GetFirstRequestedLOD()[ComponentName]; LODIndex < Context->NumLODsAvailable[ComponentName]; ++LODIndex)
 	{
 		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-		if (!LOD->Mesh)
-		{
-			continue;
-		}
 
 		if (!LOD->Mesh->HasClothing())
 		{
@@ -4088,12 +4078,7 @@ void BuildOrCopyClothingData(
 	for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
 	{
 		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-	
-		if (!LOD->Mesh)
-		{
-			continue;
-		}
-
+		
 		if (!LOD->Mesh->HasClothing())
 		{
 			continue;

@@ -134,6 +134,12 @@ namespace UE::Mutable::Private
 				}
 
 				MeshGeometryData->MeshIDPrefix = 0;
+				
+				if (MeshGeometryData->ClothSections.Num())
+				{
+					MeshGeometryData->ClothSections[0].ClothingAsset.Reset();
+				}
+				
 				AddMeshToProgram(MeshGeometryData);	
 				EnumAddFlags(MeshContentFlags, EMeshContentFlags::GeometryData);
 			}
@@ -441,7 +447,7 @@ namespace UE::Mutable::Private
 					OP::MeshConstantArgs Args;
 					FMemory::Memzero(Args);
 
-					TManagedPtr<FMesh> MeshValue = StaticCastManagedPtr<const FMesh>(Value)->Clone();
+					TManagedPtr<const FMesh> MeshValue = StaticCastManagedPtr<const FMesh>(Value);
 					check(MeshValue);
 
 					Args.Skeleton = -1;
@@ -454,7 +460,7 @@ namespace UE::Mutable::Private
 					check(!MeshValue->PassthroughObject);
 					
 					Args.Value = AddConstantMesh(Program, MeshValue, *Options);
-					Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAsset.Reset() : PASSTHROUGH_ID_INVALID;
+					Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAsset.GetId() : PASSTHROUGH_ID_INVALID;
 
 					int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
 					check(DataDescIndex == Args.Value);
