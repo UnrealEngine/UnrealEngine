@@ -15,6 +15,7 @@ using HordeCommon.Rpc.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
+using HordeAgent.Utility;
 
 namespace HordeAgent.Leases.Handlers
 {
@@ -27,6 +28,8 @@ namespace HordeAgent.Leases.Handlers
 		private readonly string? _driverCancelEventName;
 		private readonly EventWaitHandle? _driverCancelEvent;
 		private const string DriverCancelEventKeyName = "UE_HORDE_JOB_EXECUTOR_ABORT_EVENT_NAME";
+		const double BytesPerMegabyte = 1024.0 * 1024.0;
+		private WindowsProcessMemoryTracker? _memoryTracker;
 
 		/// <summary>
 		/// The cancellation source to make sure the job driver is always terminated 
@@ -87,6 +90,12 @@ namespace HordeAgent.Leases.Handlers
 				_driverProcessGroup?.Dispose();
 				_driverCancelEvent?.Dispose();
 				_cancellationSource.Dispose();
+				
+				// Normally disposed in ExecuteAsync, but handle edge cases
+				if (OperatingSystem.IsWindows())
+				{
+					_memoryTracker?.Dispose();
+				}
 			}
 			base.Dispose(disposing);
 		}
@@ -100,6 +109,13 @@ namespace HordeAgent.Leases.Handlers
 			span.SetAttribute("horde.job.batch_id", executeTask.BatchId);
 
 			await using IServerLogger logger = session.HordeClient.CreateServerLogger(LogId.Parse(executeTask.LogId)).WithLocalLogger(localLogger);
+
+			// Track Horde agent's own memory at job start (Windows only)
+			long agentMemoryStart = 0;
+			if (OperatingSystem.IsWindows())
+			{
+				agentMemoryStart = Process.GetCurrentProcess().PrivateMemorySize64;
+			}
 
 			int exitCode = 0;
 			Exception? exception = null;
@@ -139,6 +155,14 @@ namespace HordeAgent.Leases.Handlers
 
 				// Need to know the driver process ID for cancellation, use an alternative to RunDotNetProcessAsync
 				StartDriverProcess(driverAssembly, arguments, environment, AgentApp.IsSelfContained, logger);
+
+				// Start memory tracking for child processes (Windows only)
+				if (OperatingSystem.IsWindows() && _driverProcessGroup != null)
+				{
+					_memoryTracker = new WindowsProcessMemoryTracker(_driverProcessGroup, TimeSpan.FromSeconds(30), logger);
+					_memoryTracker.Start();
+				}
+
 				await using (cancellationToken.Register(DriverCancelHandler))
 				{
 					exitCode = await WaitForDriverProcessExitAsync(logger, _cancellationSource.Token);
@@ -160,6 +184,18 @@ namespace HordeAgent.Leases.Handlers
 			finally
 			{
 				_driverCancelEvent?.Reset();
+			}
+
+			// Log memory metrics to server (Windows only)
+			if (OperatingSystem.IsWindows())
+			{
+				LogAgentMemory(agentMemoryStart, logger);
+				if (_driverProcessGroup != null && _memoryTracker != null)
+				{
+					LogChildProcessMemory(_driverProcessGroup, _memoryTracker, logger);
+				}
+				_memoryTracker?.Dispose();
+				_memoryTracker = null;
 			}
 
 			if (exception != null || exitCode != 0)
@@ -298,6 +334,52 @@ namespace HordeAgent.Leases.Handlers
 			const int SigTerm = 15;
 			int result = kill(processId, SigTerm);
 			return result == 0;
+		}
+
+		private static void LogAgentMemory(long memoryStart, ILogger logger)
+		{
+			using Process currentProcess = Process.GetCurrentProcess();
+			long memoryEnd = currentProcess.PrivateMemorySize64;
+			long peakMemory = currentProcess.PeakWorkingSet64;
+
+			logger.LogInformation(
+				"HordeAgent Memory: Start={StartMb:F1} MB End={EndMb:F1} MB Delta={DeltaMb:+0.0;-0.0;0.0} MB Peak={PeakMb:F1} MB",
+				memoryStart / BytesPerMegabyte,
+				memoryEnd / BytesPerMegabyte,
+				(memoryEnd - memoryStart) / BytesPerMegabyte,
+				peakMemory / BytesPerMegabyte);
+		}
+
+		[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+		private static void LogChildProcessMemory(
+			ManagedProcessGroup processGroup,
+			WindowsProcessMemoryTracker tracker,
+			ILogger logger)
+		{
+			IReadOnlyList<ProcessMemoryInfo> topProcesses = tracker.GetTopMemoryProcesses(5);
+
+			long totalPeakBytes = processGroup.PeakJobMemoryUsed;
+			long largestProcessPeakBytes = processGroup.PeakProcessMemoryUsed;
+
+			logger.LogInformation(
+				"Child Process Memory Summary: TotalPeak={TotalPeakMb:F1} MB, LargestSingleProcess={LargestMb:F1} MB",
+				totalPeakBytes / BytesPerMegabyte,
+				largestProcessPeakBytes / BytesPerMegabyte);
+
+			if (topProcesses.Count > 0)
+			{
+				logger.LogInformation("Top {Count} memory-consuming processes:", topProcesses.Count);
+				foreach (ProcessMemoryInfo proc in topProcesses)
+				{
+					logger.LogInformation(
+						"  PID={Pid} {Name}.exe PeakPrivate={PrivateMb:F1} MB PeakWorkingSet={WorkingSetMb:F1} MB Args=\"{Args}\"",
+						proc.ProcessId,
+						proc.ProcessName,
+						proc.PeakPrivateBytes / BytesPerMegabyte,
+						proc.PeakWorkingSetBytes / BytesPerMegabyte,
+						proc.CommandLine);
+				}
+			}
 		}
 	}
 

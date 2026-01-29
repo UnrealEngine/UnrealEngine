@@ -32,7 +32,7 @@ namespace HordeAgent.Utility
 	/// Samples at configurable intervals and maintains peak memory values per process.
 	/// </summary>
 	[SupportedOSPlatform("windows")]
-	public sealed class WindowsProcessMemoryTracker : IAsyncDisposable
+	public sealed class WindowsProcessMemoryTracker : IDisposable
 	{
 		/// <summary>
 		/// Maximum length for stored command line strings
@@ -119,17 +119,19 @@ namespace HordeAgent.Utility
 		}
 
 		/// <inheritdoc/>
-		public async ValueTask DisposeAsync()
+		public void Dispose()
 		{
 			if (_cts != null)
 			{
-				await _cts.CancelAsync();
+				_cts.Cancel();
 
 				if (_samplingTask != null)
 				{
 					try
 					{
-						await _samplingTask;
+#pragma warning disable VSTHRD002 // Synchronous wait is unavoidable in Dispose
+						_samplingTask.GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
 					}
 					catch (OperationCanceledException)
 					{

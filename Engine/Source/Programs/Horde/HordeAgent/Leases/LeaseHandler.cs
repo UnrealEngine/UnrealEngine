@@ -7,7 +7,6 @@ using EpicGames.Horde.Agents.Metrics;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using HordeAgent.Services;
-using HordeAgent.Utility;
 using HordeCommon.Rpc;
 using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;
@@ -21,11 +20,6 @@ namespace HordeAgent.Leases
 	/// </summary>
 	abstract class LeaseHandler : IDisposable
 	{
-		/// <summary>
-		/// Conversion factor from bytes to megabytes
-		/// </summary>
-		const double BytesPerMegabyte = 1024.0 * 1024.0;
-
 		/// <summary>
 		/// Identifier for this lease
 		/// </summary>
@@ -130,13 +124,6 @@ namespace HordeAgent.Leases
 			Stopwatch leaseDuration = Stopwatch.StartNew();
 			CpuTimeMetrics? cpuTimeStart = systemMetrics.GetCpuTime();
 
-			// Track Horde agent's own memory at lease start (Windows only)
-			long agentMemoryStart = 0;
-			if (OperatingSystem.IsWindows())
-			{
-				agentMemoryStart = Process.GetCurrentProcess().PrivateMemorySize64;
-			}
-
 			// Get the lease outcome
 			LeaseResult result = new (LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 			try
@@ -155,12 +142,6 @@ namespace HordeAgent.Leases
 				span.RecordException(ex);
 			}
 			CpuTimeMetrics? cpuTimeEnd = systemMetrics.GetCpuTime();
-
-			// Log HordeAgent's own memory delta (Windows only)
-			if (OperatingSystem.IsWindows())
-			{
-				LogAgentMemory(agentMemoryStart, logger);
-			}
 
 			// Update the state of the lease
 			RpcLease newRpcLease = new RpcLease(RpcLease);
@@ -223,40 +204,12 @@ namespace HordeAgent.Leases
 			{
 				using ManagedProcessGroup processGroup = new ManagedProcessGroup();
 				using ManagedProcess process = new ManagedProcess(processGroup, executable, commandLine, null, environment, ProcessPriorityClass.Normal);
-
-				// Run the process with optional memory tracking
-				if (OperatingSystem.IsWindows())
-				{
-					return await RunProcessWithMemoryTrackingAsync(processGroup, process, logger, cancellationToken);
-				}
-				else
-				{
-					return await RunProcessCoreAsync(process, logger, cancellationToken);
-				}
+				return await RunProcessCoreAsync(process, logger, cancellationToken);
 			}
 			catch (Exception ex)
 			{
 				logger.LogError(ex, "Failed to run process: {Message}", ex.Message);
 				throw;
-			}
-		}
-
-		/// <summary>
-		/// Runs the process with memory tracking (Windows only)
-		/// </summary>
-		[System.Runtime.Versioning.SupportedOSPlatform("windows")]
-		private static async Task<int> RunProcessWithMemoryTrackingAsync(ManagedProcessGroup processGroup, ManagedProcess process, ILogger logger, CancellationToken cancellationToken)
-		{
-			await using WindowsProcessMemoryTracker memoryTracker = new (processGroup, TimeSpan.FromSeconds(30), logger);
-			memoryTracker.Start();
-
-			try
-			{
-				return await RunProcessCoreAsync(process, logger, cancellationToken);
-			}
-			finally
-			{
-				LogChildProcessMemory(processGroup, memoryTracker, logger);
 			}
 		}
 
@@ -349,59 +302,6 @@ namespace HordeAgent.Leases
 				logger.LogWarning(e, "Failed to calculate lease metrics");
 			}
 			return metrics;
-		}
-
-		/// <summary>
-		/// Logs HordeAgent's own memory usage at lease end
-		/// </summary>
-		private static void LogAgentMemory(long memoryStart, ILogger logger)
-		{
-			using Process currentProcess = Process.GetCurrentProcess();
-			long memoryEnd = currentProcess.PrivateMemorySize64;
-			long peakMemory = currentProcess.PeakWorkingSet64;
-
-			logger.LogInformation(
-				"HordeAgent Memory: Start={StartMb:F1} MB End={EndMb:F1} MB Delta={DeltaMb:+0.0;-0.0;0.0} MB Peak={PeakMb:F1} MB",
-				memoryStart / BytesPerMegabyte,
-				memoryEnd / BytesPerMegabyte,
-				(memoryEnd - memoryStart) / BytesPerMegabyte,
-				peakMemory / BytesPerMegabyte);
-		}
-
-		/// <summary>
-		/// Logs child process memory summary
-		/// </summary>
-		[System.Runtime.Versioning.SupportedOSPlatform("windows")]
-		private static void LogChildProcessMemory(
-			ManagedProcessGroup processGroup,
-			WindowsProcessMemoryTracker tracker,
-			ILogger logger)
-		{
-			IReadOnlyList<ProcessMemoryInfo> topProcesses = tracker.GetTopMemoryProcesses(5);
-
-			// Log job-level aggregates from ManagedProcessGroup
-			long totalPeakBytes = processGroup.PeakJobMemoryUsed;
-			long largestProcessPeakBytes = processGroup.PeakProcessMemoryUsed;
-
-			logger.LogInformation(
-				"Child Process Memory Summary: TotalPeak={TotalPeakMb:F1} MB, LargestSingleProcess={LargestMb:F1} MB",
-				totalPeakBytes / BytesPerMegabyte,
-				largestProcessPeakBytes / BytesPerMegabyte);
-
-			if (topProcesses.Count > 0)
-			{
-				logger.LogInformation("Top {Count} memory-consuming processes:", topProcesses.Count);
-				foreach (ProcessMemoryInfo proc in topProcesses)
-				{
-					logger.LogInformation(
-						"  PID={Pid} {Name}.exe PeakPrivate={PrivateMb:F1} MB PeakWorkingSet={WorkingSetMb:F1} MB Args=\"{Args}\"",
-						proc.ProcessId,
-						proc.ProcessName,
-						proc.PeakPrivateBytes / BytesPerMegabyte,
-						proc.PeakWorkingSetBytes / BytesPerMegabyte,
-						proc.CommandLine);
-				}
-			}
 		}
 	}
 

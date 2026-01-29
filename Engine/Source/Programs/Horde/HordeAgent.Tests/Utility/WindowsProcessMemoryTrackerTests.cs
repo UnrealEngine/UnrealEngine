@@ -42,7 +42,7 @@ public class WindowsProcessMemoryTrackerTests
 		}
 
 		using ManagedProcessGroup processGroup = new();
-		await using WindowsProcessMemoryTracker tracker = new(processGroup, TimeSpan.FromMilliseconds(100), _logger);
+		using WindowsProcessMemoryTracker tracker = new(processGroup, TimeSpan.FromMilliseconds(100), _logger);
 
 		tracker.Start();
 		await Task.Delay(150); // Let it run for a bit
@@ -62,7 +62,7 @@ public class WindowsProcessMemoryTrackerTests
 
 		using ManagedProcessGroup processGroup = new();
 
-		await using WindowsProcessMemoryTracker tracker = new(processGroup, TimeSpan.FromMilliseconds(100), _logger);
+		using WindowsProcessMemoryTracker tracker = new(processGroup, TimeSpan.FromMilliseconds(100), _logger);
 		tracker.Start();
 		await Task.Delay(50); // Give it time to sample
 
@@ -93,7 +93,7 @@ public class WindowsProcessMemoryTrackerTests
 			null,
 			ProcessPriorityClass.Normal);
 
-		await using WindowsProcessMemoryTracker tracker = new(
+		using WindowsProcessMemoryTracker tracker = new(
 			processGroup,
 			TimeSpan.FromMilliseconds(50),
 			_logger);
@@ -140,7 +140,7 @@ public class WindowsProcessMemoryTrackerTests
 			null,
 			ProcessPriorityClass.Normal);
 
-		await using WindowsProcessMemoryTracker tracker = new(
+		using WindowsProcessMemoryTracker tracker = new(
 			processGroup,
 			TimeSpan.FromMilliseconds(50),
 			_logger);
@@ -190,7 +190,7 @@ public class WindowsProcessMemoryTrackerTests
 			null,
 			ProcessPriorityClass.Normal);
 
-		await using WindowsProcessMemoryTracker tracker = new(
+		using WindowsProcessMemoryTracker tracker = new(
 			processGroup,
 			TimeSpan.FromMilliseconds(50),
 			_logger);
@@ -265,7 +265,7 @@ public class WindowsProcessMemoryTrackerTests
 			null,
 			ProcessPriorityClass.Normal);
 
-		await using WindowsProcessMemoryTracker tracker = new(
+		using WindowsProcessMemoryTracker tracker = new(
 			processGroup,
 			TimeSpan.FromMilliseconds(50),
 			_logger);
@@ -307,7 +307,7 @@ public class WindowsProcessMemoryTrackerTests
 
 		using ManagedProcessGroup processGroup = new();
 
-		await using WindowsProcessMemoryTracker tracker = new(
+		using WindowsProcessMemoryTracker tracker = new(
 			processGroup,
 			TimeSpan.FromMilliseconds(100),
 			_logger);
