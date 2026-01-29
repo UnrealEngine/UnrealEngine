@@ -728,7 +728,7 @@ public:
 	UE_API void SetupCallbacks();
 	UE_API void TeardownCallbacks();
 
-	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override;
+	UE_API virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override;
 #endif
 
 	UE_API virtual void OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName) override;

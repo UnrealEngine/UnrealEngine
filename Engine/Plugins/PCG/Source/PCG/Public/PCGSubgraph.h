@@ -38,6 +38,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Graph)
 	UE_API virtual void SetSubgraph(UPCGGraphInterface* InGraph);
 
+	virtual UPCGGraphInterface* GetSubgraphOverride() const { return nullptr; }
+
 protected:
 	//~Begin UObject interface implementation
 	UE_API virtual void PostLoad() override;
@@ -133,6 +135,7 @@ public:
 	UE_API virtual UPCGGraphInterface* GetSubgraphInterface() const override;
 	UE_API virtual bool IsDynamicGraph() const override;
 	virtual UPCGGraphInterface* GetOriginalSubgraphInterface() const { return SubgraphInstance; }
+	virtual UPCGGraphInterface* GetSubgraphOverride() const override { return SubgraphOverride; }
 
 	/** Used to filter the subgraph list based on the graph configuration. */
 	UFUNCTION()
@@ -201,14 +204,14 @@ protected:
 class FPCGSubgraphElement : public IPCGElement
 {
 public:
-	virtual FPCGContext* Initialize(const FPCGInitializeElementParams& InParams) override;
+	UE_API virtual FPCGContext* Initialize(const FPCGInitializeElementParams& InParams) override;
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 
 protected:
-	virtual bool ExecuteInternal(FPCGContext* Context) const override;
-	virtual bool IsPassthrough(const UPCGSettings* InSettings) const override;
-	void PrepareSubgraphData(const UPCGSubgraphSettings* Settings, FPCGSubgraphContext* Context, const FPCGDataCollection& InputData, FPCGDataCollection& OutputData) const;
-	void PrepareSubgraphUserParameters(const UPCGSubgraphSettings* Settings, FPCGSubgraphContext* Context, FPCGDataCollection& OutputData) const;
+	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	UE_API virtual bool IsPassthrough(const UPCGSettings* InSettings) const override;
+	void PrepareSubgraphData(const UPCGBaseSubgraphSettings* Settings, FPCGSubgraphContext* Context, const FPCGDataCollection& InputData, FPCGDataCollection& OutputData) const;
+	void PrepareSubgraphUserParameters(const UPCGBaseSubgraphSettings* Settings, FPCGSubgraphContext* Context, FPCGDataCollection& OutputData) const;
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
 };
