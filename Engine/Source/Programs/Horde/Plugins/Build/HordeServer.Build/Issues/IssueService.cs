@@ -15,6 +15,7 @@ using EpicGames.Horde.Users;
 using HordeServer.Commits;
 using HordeServer.Jobs;
 using HordeServer.Logs;
+using HordeServer.RCA;
 using HordeServer.Streams;
 using HordeServer.Users;
 using Microsoft.Extensions.DependencyInjection;
@@ -248,11 +249,13 @@ namespace HordeServer.Issues
 		public IReadOnlyList<IIssueDetails> CachedOpenIssues => _cachedIssues;
 
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly IRcaProcessor? _rcaProcessor;
+		readonly IHostApplicationLifetime _lifetime;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public IssueService(JobService jobService, IIssueCollection issueCollection, ICommitService commitService, IJobStepRefCollection jobStepRefs, IUserCollection userCollection, ILogCollection logCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<IssueService> logger)
+		public IssueService(JobService jobService, IIssueCollection issueCollection, ICommitService commitService, IJobStepRefCollection jobStepRefs, IUserCollection userCollection, ILogCollection logCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<IssueService> logger, IHostApplicationLifetime lifetime, IRcaProcessor? rcaProcessor = null)
 		{
 			Type[] issueTypes = Assembly.GetExecutingAssembly().GetTypes().Where(x => !x.IsAbstract && typeof(IIssue).IsAssignableFrom(x)).ToArray();
 			foreach (Type issueType in issueTypes)
@@ -274,6 +277,8 @@ namespace HordeServer.Issues
 			_buildConfig = buildConfig;
 			_tracer = tracer;
 			_logger = logger;
+			_lifetime = lifetime;
+			_rcaProcessor = rcaProcessor;
 
 			// Find all the issue handler types
 			List<(Type Type, IssueHandlerAttribute Attribute)> handlerTypes = new List<(Type, IssueHandlerAttribute)>();
@@ -1826,6 +1831,30 @@ namespace HordeServer.Issues
 				string summary = GetSummary(span.Fingerprint, span.FirstFailure.Severity);
 				issue = await _issueCollection.AddIssueAsync(summary, cancellationToken);
 				LoggerUtils.MultiLog([(_logger, LogLevel.Information), (issueLogger, LogLevel.Information)], "Created issue {IssueId}", issue.Id);
+
+				// Fire-and-forget RCA processing for genuinely new issues only
+				// Processor handles workflow eligibility and rate limiting internally
+				// Uses ApplicationStopping token to cancel in-flight requests during shutdown
+				if (_rcaProcessor != null)
+				{
+					WorkflowId? workflowId = span.FirstFailure.Annotations?.WorkflowId;
+					CancellationToken stoppingToken = _lifetime.ApplicationStopping;
+					_ = Task.Run(async () =>
+					{
+						try
+						{
+							await _rcaProcessor.ProcessRcaAsync(issue.Id, span.StreamId, workflowId, stoppingToken);
+						}
+						catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+						{
+							_logger.LogDebug("RCA processing cancelled during shutdown for issue {IssueId}", issue.Id);
+						}
+						catch (Exception ex)
+						{
+							_logger.LogError(ex, "RCA processing failed for issue {IssueId}", issue.Id);
+						}
+					});
+				}
 			}
 			else
 			{

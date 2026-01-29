@@ -71,6 +71,9 @@ namespace HordeServer.Issues
 		IReadOnlyList<int> IWorkflow.EscalateRootCauseAnalysisTimes => EscalateRootCauseAnalysisTimes;
 
 		/// <inheritdoc/>
+		public bool AutoRcaEnabled { get; set; }
+
+		/// <inheritdoc/>
 		public int MaxMentions { get; set; } = 5;
 
 		/// <inheritdoc/>

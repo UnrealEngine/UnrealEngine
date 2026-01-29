@@ -106,6 +106,17 @@ namespace HordeServer
 		public bool EnableIssueRootCauseAnalysisNotifications { get; set; }
 
 		/// <summary>
+		/// Whether to use multi-stage LLM analysis for auto-RCA. Multi-stage is slower but potentially more accurate. Set to false for faster processing with higher throughput.
+		/// </summary>
+		public bool AutoRcaUseMultiStage { get; set; } = true;
+
+		/// <summary>
+		/// Maximum number of concurrent auto-RCA requests. Limits load on the external LLM API.
+		/// Set to 0 to disable auto-RCA globally (acts as a kill switch).
+		/// </summary>
+		public int MaxConcurrentRcaRequests { get; set; }
+
+		/// <summary>
 		/// Issue channel groupings
 		/// </summary>
 		[JsonIgnore]

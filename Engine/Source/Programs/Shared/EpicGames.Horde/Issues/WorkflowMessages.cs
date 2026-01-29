@@ -71,6 +71,9 @@ namespace EpicGames.Horde.Issues
 		IReadOnlyList<int> IWorkflow.EscalateRootCauseAnalysisTimes => EscalateRootCauseAnalysisTimes;
 
 		/// <inheritdoc/>
+		public bool AutoRcaEnabled { get; set; }
+
+		/// <inheritdoc/>
 		public int MaxMentions { get; set; }
 
 		/// <inheritdoc/>
@@ -129,6 +132,7 @@ namespace EpicGames.Horde.Issues
 			EscalateAlias = workflow.EscalateAlias;
 			EscalateTimes = workflow.EscalateTimes.ToList();
 			EscalateRootCauseAnalysisTimes = workflow.EscalateRootCauseAnalysisTimes.ToList();
+			AutoRcaEnabled = workflow.AutoRcaEnabled;
 			MaxMentions = workflow.MaxMentions;
 			AllowMentions = workflow.AllowMentions;
 			InviteRestrictedUsers = workflow.InviteRestrictedUsers;
