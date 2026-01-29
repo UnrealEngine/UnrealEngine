@@ -317,6 +317,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			SurfNode->LODs[LODIndex].MeshAdd = AddMeshNode;
 
 			const int32 NumImages = TypedNodeExt->GetNumParameters(EMaterialParameterType::Texture);
+			SurfNode->LODs[LODIndex].Textures.SetNum(NumImages);
 			for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 			{
 				UE::Mutable::Private::NodeImagePtr ImageNode;
@@ -353,14 +354,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 					}
 				}
 
-				if (ImageNode)
-				{
-					UE::Mutable::Private::NodeModifierSurfaceEdit::FTexture Texture;
-					Texture.Extend = ImageNode;
-					Texture.MaterialParameterKey = UE::Mutable::Private::FParameterKey(MaterialParameterName, (int8)MaterialParameterLayerIndex);
 
-					SurfNode->LODs[LODIndex].Textures.Add(Texture);
-				}
+				SurfNode->LODs[LODIndex].Textures[ImageIndex].Extend = ImageNode;
+				SurfNode->LODs[LODIndex].Textures[ImageIndex].MaterialParameterKey = UE::Mutable::Private::FParameterKey(MaterialParameterName, MaterialParameterLayerIndex);
 			}
 		}
 
@@ -454,8 +450,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			GenerationContext.FromLOD = 0;
 			GenerationContext.CurrentLOD = LODIndex;
 
-			const int32 NumImages = TypedNodeEdit->GetNumParameters(EMaterialParameterType::Texture);
 
+			const int32 NumImages = TypedNodeEdit->GetNumParameters(EMaterialParameterType::Texture);
+			SurfNode->LODs[LODIndex].Textures.SetNum(NumImages);
 			for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 			{
 				const FNodeMaterialParameterId ImageId = TypedNodeEdit->GetParameterId(EMaterialParameterType::Texture, ImageIndex);
@@ -466,11 +463,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 					//check(ParentMaterialNode->IsImageMutableMode(ImageIndex)); // Ensured at graph time. If it fails, something is wrong.
 
 					const UEdGraphPin* ConnectedImagePin = FollowInputPin(*TypedNodeEdit->GetUsedImagePin(ImageId));
-					const FName& MaterialParameterName = TypedNodeEdit->GetParameterName(EMaterialParameterType::Texture, ImageIndex);
+					const FName MaterialParameterName = TypedNodeEdit->GetParameterName(EMaterialParameterType::Texture, ImageIndex);
 					const int32 MaterialParameterLayerIndex = TypedNodeEdit->GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
 					check(MaterialParameterLayerIndex <= MAX_int8);
 					
-					UE::Mutable::Private::NodeModifierSurfaceEdit::FTexture ImagePatch;
+					UE::Mutable::Private::NodeModifierSurfaceEdit::FTexture& ImagePatch = SurfNode->LODs[LODIndex].Textures[ImageIndex];
 					ImagePatch.MaterialParameterKey = UE::Mutable::Private::FParameterKey(MaterialParameterName,  (int8)MaterialParameterLayerIndex);
 					// \todo: expose these two options?
 					ImagePatch.PatchBlendType = UE::Mutable::Private::EBlendType::BT_BLEND;
@@ -493,7 +490,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 					FIntPoint GridSize = TypedNodeEdit->Layout->GetGridSize();
 					FVector2f GridSizeF = FVector2f(GridSize);
 					ImagePatch.PatchBlocks.Reserve(TypedNodeEdit->Layout->Blocks.Num());
-
 					for (const FCustomizableObjectLayoutBlock& LayoutBlock : TypedNodeEdit->Layout->Blocks)
 					{
 						FBox2f Rect;
@@ -501,8 +497,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 						Rect.Max = FVector2f(LayoutBlock.Max) / GridSizeF;
 						ImagePatch.PatchBlocks.Add(Rect);
 					}
-
-					SurfNode->LODs[LODIndex].Textures.Add(ImagePatch);
 				}
 			}
 		}
