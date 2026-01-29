@@ -194,8 +194,17 @@ bool FJointStateBase::IsInSync(const FPBDJointConstraintHandle& Handle, const FF
 bool bCVarRewindDataOptimization = true;
 FAutoConsoleVariableRef CVarRewindDataOptimization(TEXT("p.Resim.RewindDataOptimization"), bCVarRewindDataOptimization, TEXT("Default value for RewinData optimization, note that this can be overridden at runtime by API calls. Effect: Only alter the minimum required properties during a resim for particles not marked for FullResim and only cache data during the PrePushData phase and lower memory allocation for the history cache to 1/3 of non-optimized flow."));
 
+static int32 CalculateNumFrames(FPBDRigidsSolver* InSolver, int32 NumFrames)
+{
+	if (ensure(InSolver) && NumFrames <= 0 && InSolver->GetAsyncDeltaTime() > UE_SMALL_NUMBER)
+	{
+		NumFrames = FMath::Max<int32>(1, FMath::CeilToInt32((0.001f * FPBDRigidsSolver::GetPhysicsHistoryTimeLength()) / InSolver->GetAsyncDeltaTime()));
+	}
+	return NumFrames;
+}
+
 FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame)
-	: Managers(NumFrames + 1)	//give 1 extra for saving at head
+	: Managers(CalculateNumFrames(InSolver, NumFrames) + 1)
 	, Solver(InSolver)
 	, CurFrame(InCurrentFrame)
 	, LatestFrame(InCurrentFrame)
@@ -204,13 +213,20 @@ FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRew
 	, bNeedsSave(false)
 	, bRewindDataOptimization(InRewindDataOptimization)
 	, LatestTargetFrame(0)
+	, AllowResizingFromTickTrate(false)
 {
+	if (NumFrames <= 0 && Solver)
+	{
+		AllowResizingFromTickTrate = true;
+		InitializedDeltaTime = Solver->GetAsyncDeltaTime();
+	}
+
 	ResimClampedFrames = Managers.Capacity();
 	RegisterEvolutionCallbacks();
 }
 
 FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame)
-	: Managers(NumFrames + 1)	//give 1 extra for saving at head
+	: Managers(CalculateNumFrames(InSolver, NumFrames) + 1)
 	, Solver(InSolver)
 	, CurFrame(InCurrentFrame)
 	, LatestFrame(InCurrentFrame)
@@ -219,8 +235,56 @@ FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCu
 	, bNeedsSave(false)
 	, bRewindDataOptimization(bCVarRewindDataOptimization)
 	, LatestTargetFrame(0)
+	, AllowResizingFromTickTrate(false)
 {
+	if (NumFrames <= 0 && Solver)
+	{
+		AllowResizingFromTickTrate = true;
+		InitializedDeltaTime = Solver->GetAsyncDeltaTime();
+	}
+
 	ResimClampedFrames = Managers.Capacity();
+	RegisterEvolutionCallbacks();
+}
+
+void FRewindData::Init(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame)
+{
+	Solver = InSolver;
+	CurFrame = InCurrentFrame;
+	LatestFrame = InCurrentFrame;
+	bRewindDataOptimization = InRewindDataOptimization;
+	LatestTargetFrame = 0;
+	AllowResizingFromTickTrate = false;
+
+	if (NumFrames <= 0 && Solver)
+	{
+		AllowResizingFromTickTrate = true;
+		InitializedDeltaTime = Solver->GetAsyncDeltaTime();
+	}
+
+	Managers = TCircularBuffer<FFrameManagerInfo>(CalculateNumFrames(InSolver, NumFrames) + 1);
+	ResimClampedFrames = Managers.Capacity();
+
+	RegisterEvolutionCallbacks();
+}
+
+void FRewindData::Init(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame)
+{
+	Solver = InSolver;
+	CurFrame = InCurrentFrame;
+	LatestFrame = InCurrentFrame;
+	LatestTargetFrame = 0;
+	AllowResizingFromTickTrate = false;
+
+	if (NumFrames <= 0 && Solver)
+	{
+		AllowResizingFromTickTrate = true;
+		InitializedDeltaTime = Solver->GetAsyncDeltaTime();
+	}
+
+	Managers = TCircularBuffer<FFrameManagerInfo>(CalculateNumFrames(InSolver, NumFrames) + 1);
+	ResimClampedFrames = Managers.Capacity();
+
 	RegisterEvolutionCallbacks();
 }
 
@@ -1370,11 +1434,35 @@ bool FRewindData::GetUseCollisionResimCache() const
 	return Solver ? Solver->GetUseCollisionResimCache() : false;
 }
 
+int32 ResizeHistoryFromTickRate = 1;
+FAutoConsoleVariableRef CVarResimResizeHistoryFromTickRate(TEXT("p.Resim.ResizeHistoryFromTickRate"), ResizeHistoryFromTickRate, TEXT("When set to 1, RewindData will resize the history if needed when physics tick-rate changes."));
+
+void FRewindData::ResizeRewindDataIfNeeded()
+{
+	if (!AllowResizingFromTickTrate || ResizeHistoryFromTickRate != 1)
+	{
+		return;
+	}
+
+	// Check if tick-rate has changed since RewindData was initialized and if so, reinitialize
+	if (Solver && !IsResim() && FMath::IsNearlyEqual(InitializedDeltaTime, Solver->GetAsyncDeltaTime()) == false)
+	{
+		Solver->EnableRewindCapture();
+		BlockResim();
+		if (RewindDataResize.IsBound())
+		{
+			RewindDataResize.Broadcast(Managers.Capacity());
+		}
+	}
+}
+
 CHAOS_API int32 SkipDesyncTest = 0;
 FAutoConsoleVariableRef CVarSkipDesyncTest(TEXT("p.SkipDesyncTest"), SkipDesyncTest, TEXT("Skips hard desync test, this means all particles will assume to be clean except spawning at different times. This is useful for a perf lower bound, not actually correct"));
 
 void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 {
+	ResizeRewindDataIfNeeded();
+
 	FramesSaved = FMath::Min(FramesSaved + 1, static_cast<int32>(Managers.Capacity()));
 
 	const bool bHasResimCache = ResimCache != nullptr;

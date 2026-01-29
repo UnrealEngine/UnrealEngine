@@ -2017,6 +2017,9 @@ private:
 	/** Trigger a resimulation on frame */
 	void TriggerResimulation(int32 ResimFrame);
 
+	/** Rewind data has resized, also resize the Input and State histories */
+	void OnRewindDataResize_Internal(int32 InNumFrames);
+
 	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
 	UE_DEPRECATED(5.8, "Use function that doesn't take a parameter, the decay curve will be based on the current frame number compared with the latest input frame number available")
 	const float GetCurrentInputDecay(const FNetworkPhysicsPayload* PhysicsData) { return GetCurrentInputDecay(); }
@@ -2114,6 +2117,7 @@ private:
 	// Cache compare incoming inputs with locally predicted inputs via FNetworkPhysicsData::CompareData to trigger a resim if they desync
 	bool bCompareInputToTriggerRewind;
 
+	FDelegateHandle DelegateOnRewindDataResize_Internal;
 	FDelegateHandle DelegateOnPreProcessInputs_Internal;
 	FDelegateHandle DelegateOnPostProcessInputs_Internal;
 	FDelegateHandle DelegateOnAddResimulationRequest_Internal;

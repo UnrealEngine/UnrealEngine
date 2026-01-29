@@ -1719,45 +1719,30 @@ extern CHAOS_API int32 SkipDesyncTest;
 
 class FPBDRigidsSolver;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnRewindDataResizeInternal, const int32);
+
 class FRewindData
 {
 public:
 	FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame);
 	FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame);
 
-	void Init(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame)
-	{
-		Solver = InSolver;
-		CurFrame = InCurrentFrame;
-		LatestFrame = InCurrentFrame;
-		bRewindDataOptimization = InRewindDataOptimization;
-		LatestTargetFrame = 0;
-		Managers = TCircularBuffer<FFrameManagerInfo>(NumFrames + 1);
-		ResimClampedFrames = Managers.Capacity();
-
-		RegisterEvolutionCallbacks();
-	}
-
-	void Init(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame)
-	{
-		Solver = InSolver;
-		CurFrame = InCurrentFrame;
-		LatestFrame = InCurrentFrame;
-		LatestTargetFrame = 0;
-		Managers = TCircularBuffer<FFrameManagerInfo>(NumFrames + 1);
-		ResimClampedFrames = Managers.Capacity();
-
-		RegisterEvolutionCallbacks();
-	}
+	void Init(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame);
+	void Init(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame);
 
 private:
 	void RegisterEvolutionCallbacks();
 
 public: 
+	FOnRewindDataResizeInternal RewindDataResize;
+
 	int32 Capacity() const { return Managers.Capacity(); }
 	int32 CurrentFrame() const { return CurFrame; }
 	int32 GetLatestFrame() const { return LatestFrame; }
 	int32 GetFramesSaved() const { return FramesSaved; }
+
+	/** Check if we need to resize the rewind data */
+	void ResizeRewindDataIfNeeded();
 
 	FReal GetDeltaTimeForFrame(int32 Frame) const
 	{
@@ -2046,7 +2031,7 @@ private:
 		//A manager can have data for two frames at once, the important part is just knowing which frame it was created on so we know whether the physics data can rely on it
 		//Consider the case where nothing is dirty from GT and then an object moves from the simulation, in that case it needs a manager to record the data into
 		int32 FrameCreatedFor = INDEX_NONE;
-		FReal DeltaTime;
+		FReal DeltaTime = 0.0f;
 	};
 
 	template <typename THistoryType, typename TObj>
@@ -2259,6 +2244,8 @@ private:
 	int32 ResimCooldownUntilFrame = INDEX_NONE;
 	int32 ResimClampedFrames = INDEX_NONE;
 	int32 LatestTargetFrame;
+	bool AllowResizingFromTickTrate = false;
+	Chaos::FReal InitializedDeltaTime = 0.0f;
 
 	// Used to block rewinding past a physics change we currently don't handle
 	int32 BlockResimFrame = INDEX_NONE;

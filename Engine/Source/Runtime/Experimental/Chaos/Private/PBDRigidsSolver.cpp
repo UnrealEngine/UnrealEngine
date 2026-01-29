@@ -1239,8 +1239,7 @@ namespace Chaos
 
 	void FPBDRigidsSolver::EnableRewindCapture()
 	{
-		int32 NumFrames = FMath::Max<int32>(1, FMath::CeilToInt32((0.001f * FPBDRigidsSolver::GetPhysicsHistoryTimeLength()) / GetAsyncDeltaTime()));
-		EnableRewindCapture(NumFrames);
+		EnableRewindCapture(0);
 	}
 
 	void FPBDRigidsSolver::Reset()
@@ -1260,10 +1259,12 @@ namespace Chaos
 		//todo: do we need this?
 		//MarshallingManager.Reset();
 
-		if (GetRewindData())
+		MRewindData = nullptr;
+		if (MRewindCallback)
 		{
-			EnableRewindCapture(GetRewindData()->Capacity(), GetUseCollisionResimCache());
+			MRewindCallback->RewindData = nullptr;
 		}
+		MarshallingManager.SetHistoryLength_Internal(0);
 
 		FEventDefaults::RegisterSystemEvents(*GetEventManager());
 	}

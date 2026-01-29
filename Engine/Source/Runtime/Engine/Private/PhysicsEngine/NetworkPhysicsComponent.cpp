@@ -1845,6 +1845,11 @@ void FAsyncNetworkPhysicsComponent::OnInitialize_Internal()
 				DelegateOnPostProcessInputs_Internal = SolverCallback->PostProcessInputsInternal.AddRaw(this, &FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal);
 				DelegateOnAddResimulationRequest_Internal = SolverCallback->AddResimulationRequestInternal.AddRaw(this, &FAsyncNetworkPhysicsComponent::OnAddResimulationRequest_Internal);
 			}
+
+			if (Chaos::FRewindData* RewindData = BaseSolver->GetRewindData())
+			{
+				DelegateOnRewindDataResize_Internal = RewindData->RewindDataResize.AddRaw(this, &FAsyncNetworkPhysicsComponent::OnRewindDataResize_Internal);
+			}
 		}
 		else
 		{
@@ -1868,6 +1873,12 @@ void FAsyncNetworkPhysicsComponent::OnUninitialize_Internal()
 
 			SolverCallback->AddResimulationRequestInternal.Remove(DelegateOnAddResimulationRequest_Internal);
 			DelegateOnAddResimulationRequest_Internal.Reset();
+		}
+
+		if (Chaos::FRewindData* RewindData = BaseSolver->GetRewindData())
+		{
+			RewindData->RewindDataResize.Remove(DelegateOnRewindDataResize_Internal);
+			DelegateOnRewindDataResize_Internal.Reset();
 		}
 	}
 
@@ -2859,6 +2870,18 @@ void FAsyncNetworkPhysicsComponent::TriggerResimulation(int32 ResimFrame)
 	}
 }
 
+void FAsyncNetworkPhysicsComponent::OnRewindDataResize_Internal(int32 InNumFrames)
+{
+	if (InputHistory)
+	{
+		InputHistory->ResizeDataHistory(InNumFrames);
+	}
+	if (StateHistory)
+	{
+		StateHistory->ResizeDataHistory(InNumFrames);
+	}
+}
+
 const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay() const
 {
 	if (!InputHistory)
@@ -3225,6 +3248,11 @@ const int32 FAsyncNetworkPhysicsComponent::SetupRewindData()
 		if (Chaos::FRewindData* RewindData = RigidSolver->GetRewindData())
 		{
 			NumFrames = RewindData->Capacity();
+
+			if (!DelegateOnRewindDataResize_Internal.IsValid())
+			{
+				DelegateOnRewindDataResize_Internal = RewindData->RewindDataResize.AddRaw(this, &FAsyncNetworkPhysicsComponent::OnRewindDataResize_Internal);
+			}
 		}
 	}
 
