@@ -29,7 +29,6 @@ namespace UnrealBuildTool.Rules
 					"AIModule",
 					"DetailCustomizations",
 					"ComponentVisualizers",
-					"DataHierarchyEditor"
 				}
 			);
 
@@ -43,7 +42,7 @@ namespace UnrealBuildTool.Rules
 					"AIGraph",
 					"ToolMenus",
 					"BlueprintGraph",
-					"KismetCompiler"
+					"KismetCompiler",
 				}
 			);
 		}
