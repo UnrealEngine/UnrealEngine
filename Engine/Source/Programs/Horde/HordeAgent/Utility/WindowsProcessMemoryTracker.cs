@@ -37,7 +37,7 @@ namespace HordeAgent.Utility
 		/// <summary>
 		/// Maximum length for stored command line strings
 		/// </summary>
-		public const int MaxCommandLineLength = 100;
+		public const int MaxCommandLineLength = 500;
 
 		#region Native Interop
 
