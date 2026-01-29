@@ -104,7 +104,7 @@ public:
 
 #if ENABLE_DRAW_DEBUG
 	// Draw this channel's data for the given pose vector
-	virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const;
+	UE_API virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const;
 #endif //ENABLE_DRAW_DEBUG
 
 #if WITH_EDITOR
