@@ -270,6 +270,8 @@ FTangentSpline::FTangentSpline(const FSplineCurves& Other)
 	}
 	
 	UpdateSpline(UpdateParams);
+
+	Version = Other.Version;
 }
 
 /** Copy assignment */
@@ -282,6 +284,7 @@ FTangentSpline& FTangentSpline::operator=(const FTangentSpline& Other)
 		RotationCurve = Other.RotationCurve;
 		ScaleCurve = Other.ScaleCurve;
 		ReparamStepsPerSegment = Other.ReparamStepsPerSegment;
+		Version = Other.Version;
 	}
 
 	return *this;
@@ -490,7 +493,7 @@ float FTangentSpline::GetSegmentLength(const int32 Index, const float Param, con
 	return Length;
 }
 
-float FTangentSpline::GetSplineLength()
+float FTangentSpline::GetSplineLength() const
 {
 	// Evaluate the ParamToLength channel at the very end of the spline
 	const float MaxParameter = GetParameterSpace().Max;
@@ -1353,6 +1356,8 @@ void FTangentSpline::UpdateSpline()
 
 	// Updates legacy curves based on points, never evaluates internal spline.
 	RebuildLegacyCurves();
+
+	++Version;
 }
 
 void FTangentSpline::UpdateSpline(const FUpdateSplineParams& Params)

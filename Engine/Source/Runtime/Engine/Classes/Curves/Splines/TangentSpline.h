@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "Async/TransactionallySafeMutex.h"
 #include "BoxTypes.h"
 #include "CoreMinimal.h"
 #include "Math/InterpCurve.h"
-#include "Async/TransactionallySafeMutex.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
@@ -54,7 +54,7 @@ public:
 	}
 
 	UE_API float GetSegmentLength(const int32 Index, const float Param, const FVector& Scale3D = FVector(1.0f)) const;
-	UE_API float GetSplineLength();
+	UE_API float GetSplineLength() const;
 
 	UE_API virtual void SetClosedLoop(bool bInClosedLoop) override;
 	UE_API void SetClosedLoop(bool bInClosedLoop, bool bUpdateSpline);
