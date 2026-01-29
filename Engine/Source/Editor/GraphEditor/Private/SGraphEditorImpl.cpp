@@ -66,6 +66,7 @@
 #include "HAL/IConsoleManager.h"
 #include "RenderUtils.h"
 #include "Materials/Material.h"
+#include "Widgets/SInvalidationPanel.h"
 
 class FActiveTimerHandle;
 struct FGeometry;
@@ -730,6 +731,42 @@ void SGraphEditorImpl::Construct( const FArguments& InArgs )
 
 	TSharedPtr<SOverlay> OverlayWidget;
 
+	GraphPanel = SNew(SGraphPanel)
+		.GraphObj( EdGraphObj )
+		.DiffResults( InArgs._DiffResults)
+		.FocusedDiffResult( InArgs._FocusedDiffResult)
+		.OnGetContextMenuFor( this, &SGraphEditorImpl::GraphEd_OnGetContextMenuFor )
+		.OnSelectionChanged( InArgs._GraphEvents.OnSelectionChanged )
+		.OnNodeDoubleClicked( InArgs._GraphEvents.OnNodeDoubleClicked )
+		.IsEditable( this, &SGraphEditorImpl::IsGraphEditable )
+		.DisplayAsReadOnly( this, &SGraphEditorImpl::DisplayGraphAsReadOnly )
+		.OnDropActors(InArgs._GraphEvents.OnDropActors)
+		.OnDropStreamingLevels( InArgs._GraphEvents.OnDropStreamingLevels )
+		.OnVerifyTextCommit( InArgs._GraphEvents.OnVerifyTextCommit )
+		.OnTextCommitted( InArgs._GraphEvents.OnTextCommitted )
+		.OnSpawnNodeByShortcutAtLocation( InArgs._GraphEvents.OnSpawnNodeByShortcutAtLocation)
+		//.OnUpdateGraphPanel( this, &SGraphEditorImpl::GraphEd_OnPanelUpdated )
+		.OnDisallowedPinConnection( InArgs._GraphEvents.OnDisallowedPinConnection )
+		.ShowGraphStateOverlay(InArgs._ShowGraphStateOverlay)
+		.AllowConnectionSlicing(InArgs._AllowConnectionSlicing)
+		.OnDoubleClicked(InArgs._GraphEvents.OnDoubleClicked)
+		.OnMouseButtonDown(InArgs._GraphEvents.OnMouseButtonDown)
+		.OnNodeSingleClicked(InArgs._GraphEvents.OnNodeSingleClicked);
+
+	TSharedPtr<SWidget> GraphPanelWidget;
+	if (InArgs._GraphSupportsInvalidation)
+	{
+		GraphPanelWidget = SNew(SInvalidationPanel)
+		.UseDynamicInvalidation(true)
+		[
+			GraphPanel.ToSharedRef()
+		];
+	}
+	else
+	{
+		GraphPanelWidget = GraphPanel;
+	}
+
 	this->ChildSlot
 	[
 		SAssignNew(OverlayWidget, SOverlay)
@@ -738,27 +775,7 @@ void SGraphEditorImpl::Construct( const FArguments& InArgs )
 		+SOverlay::Slot()
 		.Expose(GraphPanelSlot)
 		[
-			SAssignNew(GraphPanel, SGraphPanel)
-			.GraphObj( EdGraphObj )
-			.DiffResults( InArgs._DiffResults)
-			.FocusedDiffResult( InArgs._FocusedDiffResult)
-			.OnGetContextMenuFor( this, &SGraphEditorImpl::GraphEd_OnGetContextMenuFor )
-			.OnSelectionChanged( InArgs._GraphEvents.OnSelectionChanged )
-			.OnNodeDoubleClicked( InArgs._GraphEvents.OnNodeDoubleClicked )
-			.IsEditable( this, &SGraphEditorImpl::IsGraphEditable )
-			.DisplayAsReadOnly( this, &SGraphEditorImpl::DisplayGraphAsReadOnly )
-			.OnDropActors(InArgs._GraphEvents.OnDropActors)
-			.OnDropStreamingLevels( InArgs._GraphEvents.OnDropStreamingLevels )
-			.OnVerifyTextCommit( InArgs._GraphEvents.OnVerifyTextCommit )
-			.OnTextCommitted( InArgs._GraphEvents.OnTextCommitted )
-			.OnSpawnNodeByShortcutAtLocation( InArgs._GraphEvents.OnSpawnNodeByShortcutAtLocation)
-			//.OnUpdateGraphPanel( this, &SGraphEditorImpl::GraphEd_OnPanelUpdated )
-			.OnDisallowedPinConnection( InArgs._GraphEvents.OnDisallowedPinConnection )
-			.ShowGraphStateOverlay(InArgs._ShowGraphStateOverlay)
-			.AllowConnectionSlicing(InArgs._AllowConnectionSlicing)
-			.OnDoubleClicked(InArgs._GraphEvents.OnDoubleClicked)
-			.OnMouseButtonDown(InArgs._GraphEvents.OnMouseButtonDown)
-		    .OnNodeSingleClicked(InArgs._GraphEvents.OnNodeSingleClicked)
+			GraphPanelWidget.ToSharedRef()
 		]
 
 		// Indicator of current zoom level
@@ -800,7 +817,7 @@ void SGraphEditorImpl::Construct( const FArguments& InArgs )
 					.TextStyle(FAppStyle::Get(), "Graph.InstructionText")
 					.Text(this, &SGraphEditorImpl::GetInstructionText)
 				]
-			]			
+			]
 		]
 
 		// Bottom-left corner text for Substrate

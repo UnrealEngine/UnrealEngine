@@ -59,7 +59,8 @@ private:
 		FSimpleDelegate InOnNavigateHistoryForward,
 		TAttribute<bool> ShowGraphStateOverlay,
 		TAttribute<bool> AllowConnectionSlicing,
-		FOnGraphEditorTickDelegate InOnTickDelegate);
+		FOnGraphEditorTickDelegate InOnTickDelegate,
+		bool bGraphSupportsInvalidation);
 
 private:
 	/** All extender delegates for the graph menus */

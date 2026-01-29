@@ -209,6 +209,7 @@ public:
 		, _IsEditable(true)
 		, _DisplayAsReadOnly(false)
 		, _AllowConnectionSlicing(true)
+		, _GraphSupportsInvalidation(false)
 		{}
 
 
@@ -230,6 +231,9 @@ public:
 		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)
 		/** Allow graph connections to be sliced and removed */
 		SLATE_ATTRIBUTE(bool, AllowConnectionSlicing)
+
+		/** If set to true, the GraphPanel will be surrounded with a Dynamic Invalidation Panel */
+		SLATE_ARGUMENT(bool, GraphSupportsInvalidation)
 	SLATE_END_ARGS()
 
 	void Construct( const FArguments& InArgs );
