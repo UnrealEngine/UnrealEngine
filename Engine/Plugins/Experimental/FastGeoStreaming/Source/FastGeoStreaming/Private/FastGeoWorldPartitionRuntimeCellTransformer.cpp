@@ -49,6 +49,7 @@
 
 #if WITH_EDITORONLY_DATA
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/CustomHLODActor.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "WorldPartition"
@@ -65,9 +66,27 @@ namespace FastGeo
 	// Tag use to force exclude actors from FastGeoStreaming
 	static const FName NAME_NoFastGeo(TEXT("NoFastGeo"));
 
+	static IWorldPartitionHLODObject* GetHLODObject(AActor* Actor)
+	{
+		if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(Actor))
+		{
+			return HLODActor;
+		}
+		if (AWorldPartitionCustomHLOD* CustomHLODActor = Cast<AWorldPartitionCustomHLOD>(Actor))
+		{
+			return CustomHLODActor;
+		}
+		return nullptr;
+	}
+
+	static bool IsHLODActor(AActor* Actor)
+	{
+		return GetHLODObject(Actor) != nullptr;
+	}
+
 	static bool IsCollisionEnabled(UPrimitiveComponent* Component)
 	{
-		return Component->IsCollisionEnabled() && !Component->GetOwner()->IsA<AWorldPartitionHLOD>();
+		return Component->IsCollisionEnabled() && !IsHLODActor(Component->GetOwner());
 	}
 
 	static FString GetComponentShortName(UActorComponent* InComponent)
@@ -343,13 +362,22 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 
 			FFastGeoComponentCluster* CurrentComponentCluster = LevelComponentCluster.Get();
 			TUniquePtr<FFastGeoHLOD> FastGeoHLOD;
-			if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(Actor))
+			IWorldPartitionHLODObject* HLODActor = FastGeo::GetHLODObject(Actor);
+			if (HLODActor)
 			{
 				FastGeoHLOD.Reset(new FFastGeoHLOD(FastGeo, *FString::Printf(TEXT("FastGeoHLOD_%s"), *Actor->GetName())));
 				FastGeoHLOD->SetSourceCellGuid(HLODActor->GetSourceCellGuid());
 				FastGeoHLOD->SetRequireWarmup(HLODActor->DoesRequireWarmup());
-				FastGeoHLOD->SetStandaloneHLODGuid(HLODActor->GetStandaloneHLODGuid());
-				FastGeoHLOD->SetCustomHLODGuid(HLODActor->GetCustomHLODGuid());
+
+				if (HLODActor->IsStandalone())
+				{
+					FastGeoHLOD->SetStandaloneHLODGuid(HLODActor->GetStandaloneHLODGuid());
+				}
+				else if (HLODActor->IsCustomHLOD())
+				{
+					FastGeoHLOD->SetCustomHLODGuid(HLODActor->GetCustomHLODGuid());
+				}
+
 				CurrentComponentCluster = FastGeoHLOD.Get();
 			}
 

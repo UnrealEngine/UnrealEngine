@@ -58,6 +58,16 @@ private:
 	// Persistent Data
 	bool bRequireWarmup;
 	FGuid SourceCellGuid;
-	FGuid StandaloneHLODGuid;
-	FGuid CustomHLODGuid;
+
+	enum class EHLODGuidType : uint8
+	{
+		None,
+		Standalone,
+		Custom
+	};
+	FGuid HLODGuid;
+	EHLODGuidType HLODGuidType = EHLODGuidType::None;
+
+	const FGuid& GetHLODGuid(EHLODGuidType InGuidType) const;
+	void SetHLODGuid(const FGuid& InGuid, EHLODGuidType InGuidType);
 };
