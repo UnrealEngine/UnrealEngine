@@ -715,7 +715,7 @@ namespace UE::Mutable::Private
 				bool bAllMetadataIsTheSame = true;
 				TArray<FString> Tags;
 				TArray<uint64> ResourceIds;
-				TArray<uint32> SkeletonIds;
+				PASSTHROUGH_ID SkeletonId = PASSTHROUGH_ID_INVALID;
 				int16 BonePosePriority = 0;
 				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
 				TArray<uint32> AdditionalPhysicsAssetIds;
@@ -726,7 +726,7 @@ namespace UE::Mutable::Private
 					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Default.child().get());
 					Tags = Typed->Tags;
 					ResourceIds = Typed->ResourceIds;
-					SkeletonIds = Typed->SkeletonIds;
+					SkeletonId = Typed->SkeletonId;
 					BonePosePriority = Typed->BonePosePriority;
 					PhysicsAssetId = Typed->PhysicsAssetId;
 					AdditionalPhysicsAssetIds = Typed->AdditionalPhysicsAssetIds;
@@ -741,11 +741,11 @@ namespace UE::Mutable::Private
 
 					check(Case.Branch->GetOpType() == EOpType::ME_ADDMETADATA);
 					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Case.Branch.child().get());
-					if (Tags.IsEmpty() && ResourceIds.IsEmpty() && SkeletonIds.IsEmpty() && PhysicsAssetId == PASSTHROUGH_ID_INVALID && AdditionalPhysicsAssetIds.IsEmpty())
+					if (Tags.IsEmpty() && ResourceIds.IsEmpty() &&  SkeletonId == PASSTHROUGH_ID_INVALID && PhysicsAssetId == PASSTHROUGH_ID_INVALID && AdditionalPhysicsAssetIds.IsEmpty())
 					{
 						Tags = Typed->Tags;
 						ResourceIds = Typed->ResourceIds;
-						SkeletonIds = Typed->SkeletonIds;
+						SkeletonId = Typed->SkeletonId;
 						BonePosePriority = Typed->BonePosePriority;
 						PhysicsAssetId = Typed->PhysicsAssetId;
 						AdditionalPhysicsAssetIds = Typed->AdditionalPhysicsAssetIds;
@@ -753,7 +753,7 @@ namespace UE::Mutable::Private
 					else if (
 							Typed->Tags != Tags || 
 							Typed->ResourceIds != ResourceIds || 
-							Typed->SkeletonIds != SkeletonIds ||
+							Typed->SkeletonId != SkeletonId ||
 							Typed->BonePosePriority != BonePosePriority ||
 							Typed->PhysicsAssetId != PhysicsAssetId ||
 							Typed->AdditionalPhysicsAssetIds != AdditionalPhysicsAssetIds)
@@ -768,7 +768,7 @@ namespace UE::Mutable::Private
 					Ptr<ASTOpMeshAddMetadata> New = new ASTOpMeshAddMetadata();
 					New->Tags = Tags;
 					New->ResourceIds = ResourceIds;
-					New->SkeletonIds = SkeletonIds;
+					New->SkeletonId = SkeletonId;
 					New->BonePosePriority= BonePosePriority;
 					New->PhysicsAssetId = PhysicsAssetId;
 					New->AdditionalPhysicsAssetIds = AdditionalPhysicsAssetIds;

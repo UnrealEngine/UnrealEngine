@@ -40,6 +40,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Internationalization/Regex.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
+#include "MuR/PassthroughObject.h"
 
 class FExtender;
 class FReferenceCollector;
@@ -1581,13 +1582,7 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 					: 0;
 		}
 
-		int32 SkeletonCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasSkeleton) ? 1 : 0;
-		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsSkeletonList) &&
-			ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.SkeletonIds.ListAddress)))
-		{
-			SkeletonCount = InProgram.ConstantUInt32Lists[Args.SkeletonIds.ListAddress].Num();
-		}
-
+		const int32 SkeletonCount = Args.SkeletonId != UE::Mutable::Private::PASSTHROUGH_ID_INVALID ? 1 : 0;
 		const int32 PhysicsAssetCount = Args.PhysicsAssetId != UE::Mutable::Private::PASSTHROUGH_ID_INVALID ? 1 : 0;
 
 		int32 AdditionalPhysicsAssetCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAdditionalPhysicsAsset) ? 1 : 0;

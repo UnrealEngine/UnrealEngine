@@ -696,12 +696,12 @@ namespace UE::Mutable::Private
 		// Skeleton
 		//---------------------------
 
-		// Add SkeletonIDs
-		Result->SkeletonIDs = pFirst->SkeletonIDs;
+		// Add SkeletonObjects
+		Result->SkeletonObjects = pFirst->SkeletonObjects;
 
-		for (const int32 SkeletonID : pSecond->SkeletonIDs)
+		for (const TPassthroughObjectPtr<USkeleton>& SkeletonObject : pSecond->SkeletonObjects)
 		{
-			Result->SkeletonIDs.AddUnique(SkeletonID);
+			Result->SkeletonObjects.AddUnique(SkeletonObject);
 		}
 
 		TManagedPtr<const FSkeleton> FirstSkeleton = pFirst->GetSkeleton();

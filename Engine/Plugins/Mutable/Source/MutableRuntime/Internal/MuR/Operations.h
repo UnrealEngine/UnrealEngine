@@ -1097,8 +1097,6 @@ namespace UE::Mutable::Private
 				IsTagList		= 1 << 1,
                 HasResources	= 1 << 2,
                 IsResourceList	= 1 << 3,
-                HasSkeleton		= 1 << 4, // remove
-                IsSkeletonList	= 1 << 5, // remove
 				HasAdditionalPhysicsAsset = 1 << 6,
                 IsAdditionalPhysicsAssetList = 1 << 7
             };
@@ -1106,12 +1104,6 @@ namespace UE::Mutable::Private
             union TagAddressOrUInt32ListAddress
             {
                 ADDRESS TagAddress;
-				LIST_UINT32_ADDRESS ListAddress;
-            };
-
-            union SkeletonIdOrUInt32ListAddress
-            {
-                uint32 SkeletonId;
 				LIST_UINT32_ADDRESS ListAddress;
             };
 
@@ -1130,8 +1122,8 @@ namespace UE::Mutable::Private
             EnumFlags Flags; 
 			int16 BonePosePriority;
             ADDRESS Source;
+            PASSTHROUGH_ID SkeletonId;
             TagAddressOrUInt32ListAddress Tags;
-            SkeletonIdOrUInt32ListAddress SkeletonIds;
             ResourceIdOrUInt64ListAddress ResourceIds;
 			PASSTHROUGH_ID PhysicsAssetId; // Main Physics Asset of the mesh
 			PassthroughIDOrUInt32ListAddress AdditionalPhysicsAssetsIds; // Physics Assets used by AnimBPs

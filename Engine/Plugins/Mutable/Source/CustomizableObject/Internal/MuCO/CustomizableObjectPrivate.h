@@ -206,14 +206,14 @@ private:
 class FSkeletonCache
 {
 public:
-	USkeleton* Get(const TArray<uint16>& Key);
+	USkeleton* Get(const TArray<FName>& Key);
 
-	void Add(const TArray<uint16>& Key, USkeleton* Value);
+	void Add(const TArray<FName>& Key, USkeleton* Value);
 
 	void Clear();
 
 private:
-	TMap<TArray<uint16>, TWeakObjectPtr<USkeleton>> MergedSkeletons;
+	TMap<TArray<FName>, TWeakObjectPtr<USkeleton>> MergedSkeletons;
 };
 
 
@@ -1080,10 +1080,6 @@ public:
 	 * LOD render data settings, Mesh sockets, Bounding volumes, etc. */
 	UPROPERTY()
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;	
-
-	/** Skeletons used by the compiled UE::Mutable::Private::FModel. */
-	UPROPERTY()
-	TArray<TSoftObjectPtr<USkeleton>> Skeletons;
 	
 	UPROPERTY()
 	TMap<uint32, TSoftObjectPtr<UObject>> PassthroughObjects;
@@ -1567,6 +1563,8 @@ enum class ECustomizableObjectVersions : int32
 
 	ChangedLayerIndexDataType,
 
+	MutableSkeletonToPassthroughObject,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

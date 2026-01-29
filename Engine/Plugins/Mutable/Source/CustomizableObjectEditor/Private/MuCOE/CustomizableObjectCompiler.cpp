@@ -1668,8 +1668,6 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 			ModelResources->ExternalOperationVersions.Add(ExternalOperation.Value.GetScriptStruct(), Version);
 		}
 		
-		ModelResources->Skeletons = MoveTemp(CompilationContext->ReferencedSkeletons);
-
 		ModelResources->PhysicsAssets = MoveTemp(CompilationContext->PhysicsAssets);
 		ModelResources->AnimBpOverridePhysiscAssetsInfo = MoveTemp(CompilationContext->AnimBpOverridePhysicsAssetsInfo);
 		

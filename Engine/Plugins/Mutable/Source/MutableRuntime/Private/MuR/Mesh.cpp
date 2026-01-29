@@ -171,7 +171,7 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	// Copy SkeletonIDs
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkeletonIDs))
 	{
-		SkeletonIDs = From.SkeletonIDs;
+		SkeletonObjects = From.SkeletonObjects;
 	}
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAdditionalPhysics))
@@ -665,25 +665,6 @@ const TArray<FBoneIdOrIndex>& FMesh::GetBoneMap() const
 }
 
 
-int32 FMesh::GetSkeletonIDsCount() const
-{
-    return SkeletonIDs.Num();
-}
-
-
-int32 FMesh::GetSkeletonID(int32 SkeletonIndex) const
-{
-	return SkeletonIDs.IsValidIndex(SkeletonIndex) ? SkeletonIDs[SkeletonIndex] : INDEX_NONE;
-}
-
-
-void FMesh::AddSkeletonID(int32 SkeletonID)
-{
-	check(SkeletonID != INDEX_NONE);
-	SkeletonIDs.AddUnique(SkeletonID);
-}
-
-
 int32 FMesh::GetDataSize() const
 {
 	// TODO: review if other mesh fields like additional physics assets
@@ -973,16 +954,10 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 	Arch << AdditionalBuffers;
 	Arch << Layouts;
 
-	Arch << SkeletonIDs;
-
-	//Arch << Skeleton;
 	Arch << PhysicsBody;
 
 	Arch << uint32(Flags);
 	Arch << Surfaces;
-
-	Arch << Tags;
-	Arch << StreamedResources;
 
 	Arch << BonePoses;
 	Arch << BoneMap;
@@ -1002,9 +977,6 @@ void FMesh::Unserialise(FInputArchive& Arch)
 	Arch >> AdditionalBuffers;
 	Arch >> Layouts;
 
-	Arch >> SkeletonIDs;
-
-	//Arch >> Skeleton;
 	Arch >> PhysicsBody;
 
 	uint32 Temp;
@@ -1012,9 +984,6 @@ void FMesh::Unserialise(FInputArchive& Arch)
 	Flags = static_cast<EMeshFlags>(Temp);
 
 	Arch >> Surfaces;
-
-	Arch >> Tags;
-	Arch >> StreamedResources;
 
 	Arch >> BonePoses;
 	Arch >> BoneMap;
@@ -1038,6 +1007,8 @@ bool FMesh::IsSimilar(const FMesh& Other) const
 
 	bool bEqual = IndexBuffers == Other.IndexBuffers;
 	bEqual = bEqual && (PassthroughObject == Other.PassthroughObject);
+
+	bEqual = bEqual && (SkeletonObjects == Other.SkeletonObjects);
 
 	if (bEqual && Skeleton != Other.Skeleton)
 	{

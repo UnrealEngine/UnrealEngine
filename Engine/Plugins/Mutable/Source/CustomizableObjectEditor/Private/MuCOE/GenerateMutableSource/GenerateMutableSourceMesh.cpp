@@ -1147,13 +1147,8 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 				return UE::Tasks::MakeCompletedTask<void>();
 			}
 
-			// Add the RefSkeleton ID to the mesh.
-			const int32 RefSkeletonID = Context.ReferencedSkeletons.AddUnique(ComponentRefSkeleton);
-			MutableMesh->AddSkeletonID(RefSkeletonID);
-
-			// Add the skeleton to the list of referenced skeletons and add its index to the mesh
-			const int32 SkeletonID = Context.ReferencedSkeletons.AddUnique(const_cast<USkeleton*>(Skeleton));
-			MutableMesh->AddSkeletonID(SkeletonID);
+			// Add the skeleton object
+			MutableMesh->SkeletonObjects.Emplace(Context.PassthroughObjectFactory.Add(*const_cast<USkeleton*>(Skeleton)));
 		}
 
 		// RefSkeleton check

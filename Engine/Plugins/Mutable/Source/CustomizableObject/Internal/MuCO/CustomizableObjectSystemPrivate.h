@@ -349,7 +349,15 @@ struct FInstanceUpdateData
 		
 		uint32 MaterialIndex = INDEX_NONE;
 	};
-	
+
+	struct FBone
+	{
+		FName BoneName;
+		FMatrix44f MatrixWithScale;
+
+		bool operator==(const FName& OtherBoneName) const { return BoneName == OtherBoneName; };
+	};
+
 	struct FComponent
 	{
 		UE::Mutable::Private::FComponentId Id = INDEX_NONE;
@@ -365,6 +373,8 @@ struct FInstanceUpdateData
 		
 		UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh;
+
+		TArray<FBone> BonePose;
 	};
 
 	TArray<TSharedRef<FComponent>> Components;
@@ -379,31 +389,11 @@ struct FInstanceUpdateData
 	TArray<FName> ActiveBones;
 	TArray<FName> BoneMaps;
 	
-	struct FBone
-	{
-		FName BoneName;
-		FMatrix44f MatrixWithScale;
-
-		bool operator==(const FName& OtherBoneName) const { return BoneName == OtherBoneName; };
-	};
-	
 	/** Key is the Block Id. Value is the LoadAdditionalAssetsAndData read destination. */
 	TMap<uint32, FMorphTargetMeshData> RealTimeMorphTargetMeshData;
 	
 	/** Key is the Component Name. Value is the final Morph Target data to copy into the Skeletal Mesh. */
 	TMap<UE::Mutable::Private::FComponentId, FSkeletalMeshMorphTargets> RealTimeMorphTargets;
-
-	struct FSkeletonData
-	{
-		TArray<TObjectPtr<USkeleton>> Skeletons;
-
-		TArray<uint16> SkeletonIds;
-
-		TArray<FBone> BonePose;
-	};
-
-	// Access by instance component index
-	TArray<FSkeletonData> SkeletonsPerInstanceComponent;
 
 	struct FNamedExtensionData
 	{
@@ -424,7 +414,6 @@ struct FInstanceUpdateData
 		Scalars.Empty();
 		Vectors.Empty();
 		RealTimeMorphTargets.Empty();
-		SkeletonsPerInstanceComponent.Empty();
 		ExtendedInputPins.Empty();
 	}
 };

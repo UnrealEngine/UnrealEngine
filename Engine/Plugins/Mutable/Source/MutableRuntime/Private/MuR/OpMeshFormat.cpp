@@ -715,7 +715,7 @@ namespace UE::Mutable::Private
 		Result->BonePosePriority = Source->BonePosePriority;
 		Result->BoneMap = Source->BoneMap;
 
-		Result->SkeletonIDs = Source->SkeletonIDs;
+		Result->SkeletonObjects = Source->SkeletonObjects;
 
 		// A shallow copy is done here, it should not be a problem.
 		Result->AdditionalPhysicsBodies = Source->AdditionalPhysicsBodies;

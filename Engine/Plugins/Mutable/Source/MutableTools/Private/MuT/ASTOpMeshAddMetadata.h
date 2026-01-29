@@ -8,6 +8,7 @@
 #include "MuT/AST.h"
 
 
+
 namespace UE::Mutable::Private
 {
 	struct FProgram;
@@ -26,8 +27,8 @@ namespace UE::Mutable::Private
 		/** ResourceIds to add. */
 		TArray<uint64> ResourceIds;
 
-		/** SkeletonIds to add. */
-		TArray<uint32> SkeletonIds;
+		/** SkeletonId to add. */
+		PASSTHROUGH_ID SkeletonId = PASSTHROUGH_ID_INVALID;
 
 		/** Bone Pose priority when merging two meshes. */
 		int16 BonePosePriority = 0;

@@ -2233,6 +2233,10 @@ namespace UE::Mutable::Private
 					const OP::MeshAddMetadataArgs OpArgs = Program.GetOpArgs<OP::MeshAddMetadataArgs>(Item.At);
 					PushOp(FScheduledOpInline(OpArgs.Source, Item));
 
+if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
+					{
+						PassthroughObjectLoader->Add<USkeleton>(OpArgs.SkeletonId);
+					}
 					using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
 
 					if (OpArgs.PhysicsAssetId != PASSTHROUGH_ID_INVALID)
@@ -2261,6 +2265,8 @@ namespace UE::Mutable::Private
 					{
 						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList));
 					}
+
+					
 
 					StoreNone(Item);
 					break;

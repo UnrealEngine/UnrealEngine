@@ -1196,6 +1196,8 @@ namespace UnrealConversionUtils
 						return;
 					}
 
+					Result->SkeletonObjects.Add(UE::Mutable::Private::TPassthroughObjectPtr(Skeleton));
+
 					// Create the skeleton, poses, and BoneMap for this mesh
 					UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = 
 							UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeleton>();

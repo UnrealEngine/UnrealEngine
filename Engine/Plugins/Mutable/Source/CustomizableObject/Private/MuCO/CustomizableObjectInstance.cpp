@@ -1075,42 +1075,50 @@ bool AreSkeletonsCompatible(const TArray<TObjectPtr<USkeleton>>& InSkeletons)
 #endif
 
 
-USkeleton* MergeSkeletons(UCustomizableObject& CustomizableObject, FCustomizableInstanceComponentData& ComponentData, bool& bOutCreatedNewSkeleton)
+USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, bool& bOutCreatedNewSkeleton)
 {
 	MUTABLE_CPUPROFILER_SCOPE(BuildSkeletonData_MergeSkeletons);
 	bOutCreatedNewSkeleton = false;
 	
-	FReferencedSkeletons& ReferencedSkeletons = ComponentData.Skeletons;
-	
-	// Merged skeleton found in the cache
-	if (ReferencedSkeletons.Skeleton)
+	if (SkeletonsToMerge.Contains(nullptr))
 	{
-		USkeleton* MergedSkeleton = ReferencedSkeletons.Skeleton;
-		ReferencedSkeletons.Skeleton = nullptr;
-		return MergedSkeleton;
+		return nullptr;
 	}
 
-	check(!ReferencedSkeletons.SkeletonsToMerge.Contains(nullptr));
-
 	// No need to merge skeletons
-	if (ReferencedSkeletons.SkeletonsToMerge.Num() == 1)
+	if (SkeletonsToMerge.Num() == 1)
 	{
-		const TObjectPtr<USkeleton> RefSkeleton = ReferencedSkeletons.SkeletonsToMerge[0];
-		ReferencedSkeletons.SkeletonIds.Empty();
-		ReferencedSkeletons.SkeletonsToMerge.Empty();
-		return RefSkeleton;
+		check(IsValid(SkeletonsToMerge[0]));
+		return SkeletonsToMerge[0];
+	}
+
+	TArray<FName> SkeletonIds;
+	SkeletonIds.Reserve(SkeletonsToMerge.Num());
+
+	for (const TObjectPtr<USkeleton>& Skeleton : SkeletonsToMerge)
+	{
+		SkeletonIds.Add(Skeleton->GetFName());
+	}
+
+	if (USkeleton* Skeleton = CustomizableObject.GetPrivate()->SkeletonCache.Get(SkeletonIds))
+	{
+		// Merged skeleton found in the cache
+		if (IsValid(Skeleton))
+		{
+			return Skeleton;
+		}
 	}
 
 #if !UE_BUILD_SHIPPING
 	// Test Skeleton compatibility before attempting the merge to avoid a crash.
-	if (!AreSkeletonsCompatible(ReferencedSkeletons.SkeletonsToMerge))
+	if (!AreSkeletonsCompatible(SkeletonsToMerge))
 	{
 		return nullptr;
 	}
 #endif
 
 	FSkeletonMergeParams Params;
-	Params.SkeletonsToMerge = ReferencedSkeletons.SkeletonsToMerge;
+	Params.SkeletonsToMerge = SkeletonsToMerge;
 
 	USkeleton* FinalSkeleton = USkeletalMergingLibrary::MergeSkeletons(Params);
 	if (!FinalSkeleton)
@@ -1157,8 +1165,7 @@ USkeleton* MergeSkeletons(UCustomizableObject& CustomizableObject, FCustomizable
 #endif
 		
 		// Add Skeleton to the cache
-		CustomizableObject.GetPrivate()->SkeletonCache.Add(ReferencedSkeletons.SkeletonIds, FinalSkeleton);
-		ReferencedSkeletons.SkeletonIds.Empty();
+		CustomizableObject.GetPrivate()->SkeletonCache.Add(SkeletonIds, FinalSkeleton);
 
 		bOutCreatedNewSkeleton = true;
 	}
@@ -3661,12 +3668,43 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 
 	UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
 
-	UE::Mutable::Private::FComponentId ComponentId = Context->InstanceUpdateData.Components[ComponentIndex]->Id;
+	const TSharedPtr<FInstanceUpdateData::FComponent>& Component = Context->InstanceUpdateData.Components[ComponentIndex];
+	if (!Component)
+	{
+		return false;
+	}
 
-	FCustomizableInstanceComponentData& ComponentData = InstancePrivate->GetComponentData(ComponentId);
-	
+
+	const FName ComponentName = Context->ComponentNames[Component->Id];
+
+	// Other data
+	const int32 FirstLOD = Context->bStreamMeshLODs ?
+		Context->FirstLODAvailable[ComponentName] :
+		Context->GetFirstRequestedLOD()[ComponentName];
+
+	TArray<TObjectPtr<USkeleton>> SkeletonsToMerge;
+
+	// Add Reference Skeleton to the list of SkeletonsToMerge. TODO: Make this optional
+	const FMutableRefSkeletalMeshData& RefSkeletalMeshData = CustomizableObject->GetPrivate()->GetModelResourcesChecked().ReferenceSkeletalMeshesData[Component->Id];
+	SkeletonsToMerge.Add(RefSkeletalMeshData.Skeleton);
+
+	for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+	{
+		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+		check(LOD->Mesh)
+				
+		// Add Skeletons to merge
+		for (const UE::Mutable::Private::TPassthroughObjectPtr<USkeleton>& SkeletonObject : LOD->Mesh->SkeletonObjects)
+		{
+			if (ensure(SkeletonObject.IsResolved()))
+			{
+				SkeletonsToMerge.AddUnique(SkeletonObject.Get());
+			}
+		}
+	}
+
 	bool bCreatedNewSkeleton = false;
-	const TObjectPtr<USkeleton> Skeleton = MergeSkeletons(*CustomizableObject, ComponentData, bCreatedNewSkeleton);
+	const TObjectPtr<USkeleton> Skeleton = MergeSkeletons(SkeletonsToMerge, *CustomizableObject, bCreatedNewSkeleton);
 	if (!Skeleton)
 	{
 		return false;
@@ -3684,7 +3722,7 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildSkeletonData_ApplyPose);
 		
-		const TArray<FInstanceUpdateData::FBone>& BonePose = Context->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex].BonePose;
+		const TArray<FInstanceUpdateData::FBone>& BonePose = Component->BonePose;
 		
 		TArray<FMatrix44f>& RefBasesInvMatrix = SkeletalMesh.GetRefBasesInvMatrix();
 		RefBasesInvMatrix.Empty(RawRefBoneCount);
@@ -3736,13 +3774,11 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 		// If the skeleton is new, it means it has just been merged and the retargeting modes need merging too as the
 		// MergeSkeletons function doesn't do it. Only do it for newly generated ones, not for cached or non-transient ones.
 		GeneratedSkeleton->RecreateBoneTree(&SkeletalMesh);
-		
-		TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge = ComponentData.Skeletons.SkeletonsToMerge;
-		check(SkeletonsToMerge.Num() > 1);
 
 		TMap<FName, EBoneTranslationRetargetingMode::Type> BoneNamesToRetargetingMode;
 
 		const int32 NumberOfSkeletons = SkeletonsToMerge.Num();
+		check(NumberOfSkeletons > 1);
 
 		for (int32 SkeletonIndex = 0; SkeletonIndex < NumberOfSkeletons; ++SkeletonIndex)
 		{
@@ -4401,64 +4437,17 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 
 	TArray<FSoftObjectPath> AssetsToStream;
 
-	TArray<TSharedRef<FInstanceUpdateData::FComponent>>& Components = Context->InstanceUpdateData.Components;
 	
 	InstancePrivate->GatheredAnimBPs.Empty();
 	InstancePrivate->AnimBPGameplayTags.Reset();
 	InstancePrivate->AnimBpPhysicsAssets.Reset();
 
-	// Load Skeletons required by the SubMeshes of the newly generated Mesh, will be merged later
-	for (int32 ComponentIndex = 0; ComponentIndex < Context->InstanceUpdateData.Components.Num(); ++ComponentIndex)
-	{
-		const TSharedPtr<FInstanceUpdateData::FComponent>& Component = Context->InstanceUpdateData.Components[ComponentIndex];
-		if (Component->Id == INDEX_NONE)
-		{
-			continue;
-		}
-
-		const FInstanceUpdateData::FSkeletonData& SkeletonData = Context->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex];
-		
-		FCustomizableInstanceComponentData& ComponentData = InstancePrivate->GetComponentData(Component->Id);
-
-		// Reuse merged Skeleton if cached
-		ComponentData.Skeletons.Skeleton = CustomizableObject->GetPrivate()->SkeletonCache.Get(SkeletonData.SkeletonIds);
-		if (ComponentData.Skeletons.Skeleton)
-		{
-			ComponentData.Skeletons.SkeletonIds.Empty();
-			ComponentData.Skeletons.SkeletonsToMerge.Empty();
-			continue;
-		}
-
-		// Add Skeletons to merge
-		ComponentData.Skeletons.SkeletonsToMerge = SkeletonData.Skeletons;
-
-		for (const uint32 SkeletonId : SkeletonData.SkeletonIds)
-		{
-			TSoftObjectPtr<USkeleton> AssetPtr = ModelResources.Skeletons.IsValidIndex(SkeletonId) ? ModelResources.Skeletons[SkeletonId] : nullptr;
-			if (AssetPtr.IsNull())
-			{
-				continue;
-			}
-
-			// Add referenced skeletons to the assets to stream
-			ComponentData.Skeletons.SkeletonIds.Add(SkeletonId);
-
-			if (USkeleton* Skeleton = AssetPtr.Get())
-			{
-				ComponentData.Skeletons.SkeletonsToMerge.Add(Skeleton);
-			}
-			else
-			{
-				AssetsToStream.Add(AssetPtr.ToSoftObjectPath());
-			}
-		}
-	}
-	
 	bool bHasInvalidMesh = false;
 	const bool bUpdateMeshes = DoComponentsNeedUpdate(Context, bHasInvalidMesh);
 
 	// Load assets coming from SubMeshes of the newly generated Mesh
-	for (int32 ComponentIndex = 0; ComponentIndex < Context->InstanceUpdateData.Components.Num(); ++ComponentIndex)
+	TArray<TSharedRef<FInstanceUpdateData::FComponent>>& Components = Context->InstanceUpdateData.Components;
+	for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ++ComponentIndex)
 	{
 		const TSharedRef<const FInstanceUpdateData::FComponent>& Component = Components[ComponentIndex];
 		FCustomizableInstanceComponentData& ComponentData = InstancePrivate->GetComponentData(Component->Id);
@@ -4804,24 +4793,6 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 				}
 			}
 #endif
-		}
-
-		// Loaded Skeletons
-		FReferencedSkeletons& Skeletons = ComponentData.Skeletons;
-		for (int32 SkeletonIndex : Skeletons.SkeletonIds)
-		{
-			check(ModelResources.Skeletons.IsValidIndex(SkeletonIndex));
-			const TSoftObjectPtr<USkeleton>& AssetPtr = ModelResources.Skeletons[SkeletonIndex];
-			
-			if (USkeleton* Skeleton = AssetPtr.Get())
-			{
-				Skeletons.SkeletonsToMerge.AddUnique(Skeleton);
-			}
-			else
-			{
-				UE_LOG(LogMutable, Error, TEXT("Failed to load Skeleton asset: %s"), *AssetPtr.ToSoftObjectPath().ToString());
-				Context->bIsUpdateAborted = true;
-			}
 		}
 
 		// Loaded anim BPs

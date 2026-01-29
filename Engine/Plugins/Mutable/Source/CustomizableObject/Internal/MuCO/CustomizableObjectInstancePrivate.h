@@ -73,23 +73,6 @@ ENUM_CLASS_FLAGS(ECOInstanceFlags);
 
 
 USTRUCT()
-struct FReferencedSkeletons
-{
-	GENERATED_USTRUCT_BODY();
-
-	// Merged skeleton if found in the cache
-	UPROPERTY()
-	TObjectPtr<USkeleton> Skeleton;
-
-	UPROPERTY()
-	TArray<uint16> SkeletonIds;
-
-	UPROPERTY()
-	TArray< TObjectPtr<USkeleton> > SkeletonsToMerge;
-};
-
-
-USTRUCT()
 struct FCustomizableInstanceComponentData
 {
 	GENERATED_USTRUCT_BODY();
@@ -116,9 +99,6 @@ struct FCustomizableInstanceComponentData
 	TArray<FString> MeshPartPaths;
 #endif
 
-	/** Skeletons required by the current generated instance. Skeletons to be loaded and merged.*/
-	UPROPERTY(Transient)
-	FReferencedSkeletons Skeletons;
 	
 	FComponentDescriptor LastComponentDescriptor;
 
@@ -392,7 +372,7 @@ public:
 
 UE_API UPhysicsAsset* GetOrBuildMainPhysicsAsset(const TSharedRef<FUpdateContextPrivate>& Context, TObjectPtr<UPhysicsAsset> TamplateAsset, const UE::Mutable::Private::FPhysicsBody* PhysicsBody, bool bDisableCollisionBetweenAssets, int32 ComponentIndex);
 
-UE_API USkeleton* MergeSkeletons(UCustomizableObject& CustomizableObject, FCustomizableInstanceComponentData& ComponentData, bool& bOutCreatedNewSkeleton);
+UE_API USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, bool& bOutCreatedNewSkeleton);
 
 UE_API void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, const UCustomizableObject& CustomizableObject, UE::Mutable::Private::FComponentId ComponentId);
 

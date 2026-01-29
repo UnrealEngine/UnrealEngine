@@ -2895,6 +2895,11 @@ namespace UE::Mutable::Private
 				{
 					Result = CloneOrTakeOver(MoveTemp(SourceMesh));
 
+					if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
+					{
+						Result->SkeletonObjects.Add(FindPassthrough<USkeleton>(OpArgs.SkeletonId));
+					}
+
 					using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
 
 					// Append Tags
@@ -2937,21 +2942,7 @@ namespace UE::Mutable::Private
 						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsResourceList));
 					}
 					
-					// Append Skeletons 
-					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSkeletonList) &&
-						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.SkeletonIds.ListAddress))
-					{
-						Result->SkeletonIDs.Append(Program.ConstantUInt32Lists[OpArgs.SkeletonIds.ListAddress]);
-					}
-					else if(EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasSkeleton))
-					{
-						Result->SkeletonIDs.Add(OpArgs.SkeletonIds.SkeletonId);
-					}
-					else
-					{
-						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSkeletonList));
-					}
-
+					
 					if (Result->BonePosePriority != OpArgs.BonePosePriority)
 					{
 						Result->BonePosePriority = OpArgs.BonePosePriority;

@@ -29,6 +29,7 @@
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
+#include "MuR/PassthroughObject.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -1880,13 +1881,8 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Subtask_Mutable_PrepareSkeletonData);
 
-		const int32 NumComponents = OperationData->InstanceUpdateData.Components.Num();
-		OperationData->InstanceUpdateData.SkeletonsPerInstanceComponent.SetNum(NumComponents);
-
-		for (int32 ComponentIndex = 0; ComponentIndex< NumComponents; ++ComponentIndex)
+		for (const TSharedRef<FInstanceUpdateData::FComponent>& Component : OperationData->InstanceUpdateData.Components)
 		{
-			const TSharedRef<FInstanceUpdateData::FComponent>& Component = OperationData->InstanceUpdateData.Components[ComponentIndex];
-
 			for (int32 LODIndex = 0; LODIndex < Component->LODCount; ++LODIndex)
 			{
 				TSharedRef<FInstanceUpdateData::FLOD>& LOD = OperationData->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
@@ -1900,25 +1896,6 @@ namespace impl
 				if (!Mesh->GetSkeleton())
 				{
 					continue;
-				}
-
-				FInstanceUpdateData::FSkeletonData& SkeletonData = OperationData->InstanceUpdateData.SkeletonsPerInstanceComponent[ComponentIndex];
-
-				// Add SkeletonIds 
-				const int32 SkeletonIDsCount = Mesh->GetSkeletonIDsCount();
-				for (int32 SkeletonIndex = 0; SkeletonIndex < SkeletonIDsCount; ++SkeletonIndex)
-				{
-					SkeletonData.SkeletonIds.AddUnique(Mesh->GetSkeletonID(SkeletonIndex));
-				}
-
-				// Add Skeletons from Mesh Parameters
-				for (const TStrongObjectPtr<USkeletalMesh>& StrongMesh : Mesh->SkeletalMeshes)
-				{
-					USkeletalMesh* SkeletalMesh = StrongMesh.Get();
-					if (ensure(SkeletalMesh))
-					{
-						SkeletonData.Skeletons.AddUnique(SkeletalMesh->GetSkeleton());
-					}
 				}
 
 				const TArray<FName>& BoneNames = Mesh->GetSkeleton()->BoneNames;
@@ -1942,11 +1919,11 @@ namespace impl
 
 					OperationData->InstanceUpdateData.ActiveBones.Add(BoneName);
 
-					if (!SkeletonData.BonePose.FindByKey(BoneName))
+					if (!Component->BonePose.FindByKey(BoneName))
 					{
 						FTransform3f Transform;
 						Mesh->GetBonePoseTransform(BoneIndex, Transform);
-						SkeletonData.BonePose.Add({ BoneName,Transform.Inverse().ToMatrixWithScale() });
+						Component->BonePose.Add({ BoneName,Transform.Inverse().ToMatrixWithScale() });
 					}
 				}
 			}

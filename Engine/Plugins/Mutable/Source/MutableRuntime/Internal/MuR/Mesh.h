@@ -30,6 +30,7 @@
 class FString;
 class USkeletalMesh;
 class UPhysicsAsset;
+class USkeleton;
 
 namespace UE::Mutable::Private
 {
@@ -408,17 +409,6 @@ namespace UE::Mutable::Private
 		//! Return an array containing the bonemaps of all surfaces in the mesh.
 		UE_API const TArray<FBoneIdOrIndex>& GetBoneMap() const;
 
-		//!
-		UE_API int32 GetSkeletonIDsCount() const;
-
-		//!
-		UE_API int32 GetSkeletonID(int32 SkeletonIndex) const;
-
-		//!
-		UE_API void AddSkeletonID(int32 SkeletonID);
-
-        //! \}
-
         /** 
 		 * Get an internal identifier used to reference this mesh in operations like deferred
          * mesh building, or instance updating.
@@ -472,8 +462,8 @@ namespace UE::Mutable::Private
     	/** Only valid if the mesh is a LOD (has multiple sections). */
     	TArray<FCloth> ClothSections;
     	
-		/** Externally provided SkeletonIDs of the skeletons required by this mesh. */
-		TArray<uint32> SkeletonIDs;
+		/** Externally provided skeletons required by this mesh. */
+		TArray<TPassthroughObjectPtr<USkeleton>> SkeletonObjects;
 
 		/** 
 		 * This skeleton and physicsbody are not owned and may be used by other meshes, so it cannot be modified
@@ -579,7 +569,7 @@ namespace UE::Mutable::Private
 			if (bEqual) bEqual = (StreamedResources == Other.StreamedResources);
 			if (bEqual) bEqual = (Surfaces == Other.Surfaces);
 			if (bEqual) bEqual = (Tags == Other.Tags);
-			if (bEqual) bEqual = (SkeletonIDs == Other.SkeletonIDs);
+			if (bEqual) bEqual = (SkeletonObjects == Other.SkeletonObjects);
 
 			for (int32 i = 0; bEqual && i < Layouts.Num(); ++i)
 			{

@@ -768,7 +768,7 @@ namespace UE::Mutable::Private
 					}
 
 					Result->Tags = MetaDataMesh->Tags; 
-					Result->SkeletonIDs = MetaDataMesh->SkeletonIDs; 
+					Result->SkeletonObjects = MetaDataMesh->SkeletonObjects;
 					Result->StreamedResources = MetaDataMesh->StreamedResources; 
 				}
 			}

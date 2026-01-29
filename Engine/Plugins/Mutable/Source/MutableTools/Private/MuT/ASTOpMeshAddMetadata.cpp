@@ -34,7 +34,7 @@ namespace UE::Mutable::Private
 				Source == Other->Source &&
 				Tags == Other->Tags &&
 				ResourceIds == Other->ResourceIds &&
-				SkeletonIds == Other->SkeletonIds &&
+				SkeletonId == Other->SkeletonId &&
 				BonePosePriority == Other->BonePosePriority &&
 				PhysicsAssetId == Other->PhysicsAssetId &&
 				AdditionalPhysicsAssetIds == Other->AdditionalPhysicsAssetIds;
@@ -48,9 +48,9 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpMeshAddMetadata> NewOp = new ASTOpMeshAddMetadata();
 		NewOp->Source = MapChild(Source.child());
+		NewOp->SkeletonId = SkeletonId;
 		NewOp->Tags = Tags;
 		NewOp->ResourceIds = ResourceIds;
-		NewOp->SkeletonIds = SkeletonIds;
 		NewOp->BonePosePriority = BonePosePriority;
 		NewOp->PhysicsAssetId = PhysicsAssetId;
 		NewOp->AdditionalPhysicsAssetIds = AdditionalPhysicsAssetIds;
@@ -120,20 +120,7 @@ namespace UE::Mutable::Private
 				}
 			}
 
-			if (SkeletonIds.Num())
-			{
-				EnumAddFlags(Args.Flags, OpEnumFlags::HasSkeleton);
-				if (SkeletonIds.Num() > 1)
-				{
-					EnumAddFlags(Args.Flags, OpEnumFlags::IsSkeletonList);
-					Args.SkeletonIds.ListAddress = Program.AddConstant(SkeletonIds);
-				}
-				else
-				{
-					Args.SkeletonIds.SkeletonId = SkeletonIds[0];
-				}
-			}
-
+			Args.SkeletonId = SkeletonId;
 			Args.BonePosePriority = BonePosePriority;
 			
 			Args.PhysicsAssetId = PhysicsAssetId;

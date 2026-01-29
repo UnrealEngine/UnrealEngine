@@ -2009,14 +2009,14 @@ void FMeshCache::Clear()
 }
 
 
-USkeleton* FSkeletonCache::Get(const TArray<uint16>& Key)
+USkeleton* FSkeletonCache::Get(const TArray<FName>& Key)
 {
 	const TWeakObjectPtr<USkeleton>* Result = MergedSkeletons.Find(Key);
 	return Result ? Result->Get() : nullptr;
 }
 
 
-void FSkeletonCache::Add(const TArray<uint16>& Key, USkeleton* Value)
+void FSkeletonCache::Add(const TArray<FName>& Key, USkeleton* Value)
 {
 	if (!Value)
 	{
@@ -2025,7 +2025,7 @@ void FSkeletonCache::Add(const TArray<uint16>& Key, USkeleton* Value)
 
 	MergedSkeletons.Add(Key, Value);
 
-	// Remove invalid SkeletalMeshes from the cache.
+	// Remove invalid Skeletons from the cache.
 	for (auto SkeletonIterator = MergedSkeletons.CreateIterator(); SkeletonIterator; ++SkeletonIterator)
 	{
 		if (SkeletonIterator.Value().IsStale())
@@ -3350,7 +3350,6 @@ void UCustomizableObjectPrivate::LogMemory()
 			if (ModelResources)
 			{
 				Arch << ModelResources->ReferenceSkeletalMeshesData;
-				Arch << ModelResources->Skeletons;
 				Arch << ModelResources->PassthroughObjects;
 				Arch << ModelResources->PhysicsAssets;
 				Arch << ModelResources->AnimBPs;

@@ -775,7 +775,7 @@ namespace UE::Mutable::Private
 		TArray<UE::Tasks::FTask, TInlineAllocator<4>> Requisites;
 		Requisites.Emplace(InOptions);
 
-		TSharedPtr< TManagedPtr<FMesh> > ResolveMesh = MakeShared<TManagedPtr<FMesh>>();
+		TSharedPtr<TManagedPtr<FMesh>> ResolveMesh = MakeShared<TManagedPtr<FMesh>>();
 
 		// Compile-time reference? Add task to resolve as requisite.
 		if (Mesh->IsReference())
@@ -814,13 +814,13 @@ namespace UE::Mutable::Private
 				TArray<FString> Tags = ReferenceMesh->Tags; // __AnimBP Tags are added to the ReferenceMesh
 
 				TArray<uint64> ResourceIds;
-				TArray<uint32> SkeletonIds;
+				PASSTHROUGH_ID SkeletonID = PASSTHROUGH_ID_INVALID;
 				int16 BonePosePriority = 0;
 				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
 				TArray<PASSTHROUGH_ID> AdditionalPhysicsAssetId;
 
 				const bool bMeshHasMetadata = ReferenceMesh->Tags.Num() ||
-					Mesh->SkeletonIDs.Num() > 0 ||
+					Mesh->SkeletonObjects.Num() > 0 ||
 					Mesh->Tags.Num() ||
 					Mesh->StreamedResources.Num() ||
 					Mesh->BonePosePriority != 0 ||
@@ -839,10 +839,7 @@ namespace UE::Mutable::Private
 						ResourceIds.AddUnique(ResourceId);
 					}
 
-					for (uint32 SkeletonId : Mesh->SkeletonIDs)
-					{
-						SkeletonIds.AddUnique(SkeletonId);
-					}
+					SkeletonID = Mesh->SkeletonObjects.IsEmpty() ? PASSTHROUGH_ID_INVALID : Mesh->SkeletonObjects[0].GetId();
 
 					BonePosePriority = Mesh->BonePosePriority;
 
@@ -861,7 +858,7 @@ namespace UE::Mutable::Private
 
 					MetadatalessMesh->Tags.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->StreamedResources.SetNum(0, EAllowShrinking::No);
-					MetadatalessMesh->SkeletonIDs.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->SkeletonObjects.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->BonePosePriority = 0;
 					MetadatalessMesh->PhysicsAssets.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->AdditionalPhysicsAssets.SetNum(0, EAllowShrinking::No);
@@ -943,7 +940,7 @@ namespace UE::Mutable::Private
 
 					AddMetadataOp->Tags        = MoveTemp(Tags);
 					AddMetadataOp->ResourceIds = MoveTemp(ResourceIds);
-					AddMetadataOp->SkeletonIds = MoveTemp(SkeletonIds);
+					AddMetadataOp->SkeletonId = SkeletonID;
 					AddMetadataOp->BonePosePriority = BonePosePriority;
 
 					AddMetadataOp->PhysicsAssetId = PhysicsAssetId;
