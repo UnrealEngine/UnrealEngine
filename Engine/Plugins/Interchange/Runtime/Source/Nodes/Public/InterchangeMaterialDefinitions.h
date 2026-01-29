@@ -646,6 +646,7 @@ namespace Interchange
 					const FName Opaque = TEXT("Substrate StandardSurface Opaque");
 					const FName Translucent = TEXT("Substrate StandardSurface Translucent");
 					const FName Opacity = TEXT("Geometry Opacity");
+					const FName Refraction = TEXT("Refraction (IOR)");
 				}
 			}
 		}

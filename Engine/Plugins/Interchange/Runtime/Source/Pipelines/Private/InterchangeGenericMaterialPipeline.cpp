@@ -4026,36 +4026,33 @@ bool UInterchangeGenericMaterialPipeline::HandleSubstrate(const UInterchangeShad
 	using namespace UE::Interchange::Materials;
 	bool bShadingModelHandled = false;
 
-	if(UInterchangeShaderPortsAPI::HasInput(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial))
+	if (UInterchangeShaderPortsAPI::HasInput(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial))
 	{
 		TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> FrontMaterialFactoryNode =
 			CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), MaterialFactoryNode->GetUniqueID());
-		ensure(FrontMaterialFactoryNode.Get<0>());
-
-		if(FrontMaterialFactoryNode.Get<0>())
+		
+		if (ensure(FrontMaterialFactoryNode.Get<0>()))
 		{
 			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(MaterialFactoryNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), FrontMaterialFactoryNode.Get<0>()->GetUniqueID(), FrontMaterialFactoryNode.Get<1>());
 		}
 
-		if(UInterchangeShaderPortsAPI::HasInput(ShaderGraphNode, SubstrateMaterial::Parameters::OpacityMask))
+		if (UInterchangeShaderPortsAPI::HasInput(ShaderGraphNode, SubstrateMaterial::Parameters::OpacityMask))
 		{
 			TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> OpacityMaskFactoryNode =
-				CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderGraphNode, SubstrateMaterial::Parameters::OpacityMask.ToString(), MaterialFactoryNode->GetUniqueID());
-			ensure(OpacityMaskFactoryNode.Get<0>());
+				CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderGraphNode, SubstrateMaterial::Parameters::OpacityMask.ToString(), MaterialFactoryNode->GetUniqueID());			
 
-			if(OpacityMaskFactoryNode.Get<0>())
+			if (ensure(OpacityMaskFactoryNode.Get<0>()))
 			{
 				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(MaterialFactoryNode, SubstrateMaterial::Parameters::OpacityMask.ToString(), OpacityMaskFactoryNode.Get<0>()->GetUniqueID(), OpacityMaskFactoryNode.Get<1>());
 			}
 		}
 
-		if(UInterchangeShaderPortsAPI::HasInput(ShaderGraphNode, SubstrateMaterial::Parameters::Displacement))
+		if (UInterchangeShaderPortsAPI::HasInput(ShaderGraphNode, SubstrateMaterial::Parameters::Displacement))
 		{
 			TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> DisplacementFactoryNode =
-				CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderGraphNode, SubstrateMaterial::Parameters::Displacement.ToString(), MaterialFactoryNode->GetUniqueID());
-			ensure(DisplacementFactoryNode.Get<0>());
+				CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderGraphNode, SubstrateMaterial::Parameters::Displacement.ToString(), MaterialFactoryNode->GetUniqueID());			
 
-			if(DisplacementFactoryNode.Get<0>())
+			if (ensure(DisplacementFactoryNode.Get<0>()))
 			{
 				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(MaterialFactoryNode, SubstrateMaterial::Parameters::Displacement.ToString(), DisplacementFactoryNode.Get<0>()->GetUniqueID(), DisplacementFactoryNode.Get<1>());
 			}
@@ -4071,22 +4068,32 @@ bool UInterchangeGenericMaterialPipeline::HandleSubstrate(const UInterchangeShad
 			}
 		}
 
-		if(UInterchangeShaderPortsAPI::HasInput(ShaderGraphNode, SubstrateMaterial::Parameters::Occlusion))
+		if (UInterchangeShaderPortsAPI::HasInput(ShaderGraphNode, SubstrateMaterial::Parameters::Occlusion))
 		{
 			TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> OcclusionFactoryNode =
 				CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderGraphNode, SubstrateMaterial::Parameters::Occlusion.ToString(), MaterialFactoryNode->GetUniqueID());
-			ensure(OcclusionFactoryNode.Get<0>());
 
-			if(OcclusionFactoryNode.Get<0>())
+			if (ensure(OcclusionFactoryNode.Get<0>()))
 			{
 				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(MaterialFactoryNode, SubstrateMaterial::Parameters::Occlusion.ToString(), OcclusionFactoryNode.Get<0>()->GetUniqueID(), OcclusionFactoryNode.Get<1>());
 			}
 		}
 
-		if(EBlendMode BlendMode; ShaderGraphNode->GetCustomBlendMode(reinterpret_cast<int&>(BlendMode)))
+		if (UInterchangeShaderPortsAPI::HasInput(ShaderGraphNode, Common::Parameters::Refraction))
+		{
+			TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> RefractionFactoryNode =
+				CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderGraphNode, Common::Parameters::Refraction.ToString(), MaterialFactoryNode->GetUniqueID());
+
+			if (ensure(RefractionFactoryNode.Get<0>()))
+			{
+				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(MaterialFactoryNode, Common::Parameters::Refraction.ToString(), RefractionFactoryNode.Get<0>()->GetUniqueID(), RefractionFactoryNode.Get<1>());
+			}
+		}
+
+		if (EBlendMode BlendMode; ShaderGraphNode->GetCustomBlendMode(reinterpret_cast<int&>(BlendMode)))
 		{
 			MaterialFactoryNode->SetCustomBlendMode(BlendMode);
-			if(BlendMode == BLEND_TranslucentColoredTransmittance)
+			if (BlendMode == BLEND_TranslucentColoredTransmittance)
 			{
 				MaterialFactoryNode->SetCustomTranslucencyLightingMode(ETranslucencyLightingMode::TLM_SurfacePerPixelLighting);
 				MaterialFactoryNode->SetCustomRefractionMethod(ERefractionMode::RM_IndexOfRefraction);

@@ -341,8 +341,15 @@ protected:
 
 	/** <luminance>*/
 	void ConnectLuminanceInputToOutput(const FConnectNode& Connect);
-
 	/** End Connect MaterialX nodes*/
+
+	/** Function used only by both Standard Surface and OpenPBR to have both Subsurface and Transmission*/
+	[[nodiscard]]
+	bool ConnectSubsurfaceTransmissionToSurfaceShader(UInterchangeShaderNode* OpenPbrStandarSurfaceShaderNode, EInterchangeMaterialXShaders SurfaceShaderType													  
+													  , const FName& BaseWeight, const FName& BaseColor
+													  , const FName& TransmissionWeight, const FName& TransmissionColor, const FName& TransmissionDepth, const FName& TransmissionDispersionAbbeNumber, const FName& TransmissionDispersionScale, const FName& TransmissionScatter, const FName& TransmissionScatterAnisotropy
+													  , const FName& SubsurfaceWeight, const FName& SubsurfaceColor, const FName& SubsurfaceRadiusScale
+													  , const FName & FrontMaterialOpaque, const FName & FrontMaterialTranslucent);
 
 	/**
 	 * Create a ComponentMask shader node.
