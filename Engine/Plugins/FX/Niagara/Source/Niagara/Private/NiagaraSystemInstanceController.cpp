@@ -387,6 +387,51 @@ void FNiagaraSystemInstanceController::UpdateEmitterMaterials()
 	OnMaterialsUpdatedDelegate.ExecuteIfBound();
 }
 
+void FNiagaraSystemInstanceController::SetVariable_InternalUseOnly_Deferred(const FNiagaraVariableBase& Variable, const FNiagaraVariant& Variant)
+{
+	SetVariable_Deferred(Variable, Variant);
+}
+
+void FNiagaraSystemInstanceController::SetVariable(FNiagaraVariableBase Variable, FNiagaraVariant Variant)
+{
+	if (OverrideParameters && Variant.IsValid())
+	{
+		//TODO: Unify this modification code with the typed setters so it doesn't diverge/become a maintainance headache.
+		bool bIsMaterial = Variable.GetType() == FNiagaraTypeDefinition::GetUMaterialDef();
+		bool bIsStaticMesh = Variable.GetType() == FNiagaraTypeDefinition::GetUStaticMeshDef();
+		bool bUpdateMaterialsIfModified = bIsMaterial || bIsStaticMesh;
+		bool bMarkNeedsTickOnModified = bIsStaticMesh;
+		bool bMarkNeedsRendererRecacheOnModified = bIsStaticMesh;
+		bool bCheckModified = Variant.GetMode() == ENiagaraVariantMode::Object && (bUpdateMaterialsIfModified || bMarkNeedsRendererRecacheOnModified || bMarkNeedsTickOnModified);
+
+		bool bUObjectModified = false;
+		if (bCheckModified)
+		{
+			UObject* CurrValue = OverrideParameters->GetUObject(Variable);
+			bUObjectModified = CurrValue != Variant.GetUObject();
+		}
+
+		OverrideParameters->SetParameter_InternalUseOnly(Variable, Variant, true);
+
+		//Handle any modification updates for some uobject types.
+		if (bUObjectModified)
+		{
+			if (bUpdateMaterialsIfModified)
+			{
+				bNeedsUpdateEmitterMaterials = true;
+			}
+			if (bMarkNeedsTickOnModified)
+			{
+				bNeedsOverrideParametersTicked = true;
+			}
+			if (bMarkNeedsRendererRecacheOnModified)
+			{
+				OnNeedsRendererRecache();
+			}
+		}
+	}
+}
+
 void FNiagaraSystemInstanceController::SetVariable(FName InVariableName, bool InValue)
 {
 	if (OverrideParameters)

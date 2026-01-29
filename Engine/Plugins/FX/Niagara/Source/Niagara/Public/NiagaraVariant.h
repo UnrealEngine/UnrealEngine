@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/ObjectMacros.h"
+#include "NiagaraTypes.h"
 
 #include "NiagaraVariant.generated.h"
 
@@ -32,6 +33,8 @@ struct FNiagaraVariant
 	NIAGARA_API explicit FNiagaraVariant(const TArray<uint8>& InBytes);
 	NIAGARA_API FNiagaraVariant(const void* InBytes, int32 Size);
 
+	NIAGARA_API void Reset();
+
 	NIAGARA_API TObjectPtr<UObject> GetUObject() const;
 	NIAGARA_API void SetUObject(TObjectPtr<UObject> InObject);
 
@@ -43,6 +46,11 @@ struct FNiagaraVariant
 	NIAGARA_API uint8* GetBytes() const;
 	NIAGARA_API int32 GetNumBytes() const;
 
+ 	template<typename T> T GetBytesValue(const FNiagaraTypeDefinition& Type)const;
+	template<typename T> void SetBytesValue(const FNiagaraTypeDefinition& Type, const T& Value);
+
+	NIAGARA_API bool IsValid(const FNiagaraTypeDefinition& Type)const;
+	
 	bool IsValid() const { return CurrentMode != ENiagaraVariantMode::None; }
 	ENiagaraVariantMode GetMode() const { return CurrentMode; }
 
@@ -64,3 +72,22 @@ private:
 	UPROPERTY(EditAnywhere, Category=Variant)
 	ENiagaraVariantMode CurrentMode;
 };
+
+template<typename T> T FNiagaraVariant::GetBytesValue(const FNiagaraTypeDefinition& Type)const
+{
+	if (IsValid(Type))
+	{
+		check(sizeof(T) == Type.GetSize());
+		T Value;
+		FMemory::Memcpy(&Value, Bytes.GetData(), sizeof(T));
+		return Value;
+	}
+	return T();
+}
+
+template<typename T> void FNiagaraVariant::SetBytesValue(const FNiagaraTypeDefinition& Type, const T& Value)
+{
+	check(sizeof(T) == Type.GetSize());
+	AllocateBytes(sizeof(T));
+	FMemory::Memcpy(Bytes.GetData(), &Value, sizeof(T));
+}

@@ -2984,6 +2984,32 @@ void UNiagaraComponent::SetVariableTextureRenderTarget(FName InVariableName, UTe
 #endif
 }
 
+void UNiagaraComponent::SetVariable_InternalUseOnly(const FNiagaraVariableBase& Variable, const FNiagaraVariant& Variant)
+{
+	if (!Variant.IsValid())
+	{
+		return;
+	}
+
+	if (SystemInstanceController.IsValid())
+	{
+		SystemInstanceController->SetVariable_InternalUseOnly_Deferred(Variable, Variant);
+	}
+	else
+	{
+		OverrideParameters.SetParameter_InternalUseOnly(Variable, Variant, true);
+	}
+#if WITH_EDITOR
+	SetParameterOverride(Variable, Variant);
+#endif
+}
+
+void UNiagaraComponent::GetVariable_InternalUseOnly(const FNiagaraVariableBase& Variable, FNiagaraVariant& Variant) const
+{
+	Variant.Reset();
+	OverrideParameters.GetParameter_InternalUseOnly(Variable, Variant);
+}
+
 bool UNiagaraComponent::GetVariableBool(FName InVariableName, bool& bIsValid) const
 {
 	const FNiagaraVariableBase Variable(FNiagaraTypeDefinition::GetBoolDef(), InVariableName);

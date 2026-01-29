@@ -52,6 +52,7 @@
 #include "UObject/LinkerLoad.h"
 #include "Algo/Sort.h"
 #include "Config/NiagaraFavoriteActionsConfig.h"
+#include "NiagaraVariant.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_Niagara)
 
@@ -1713,6 +1714,51 @@ bool UEdGraphSchema_Niagara::TryGetPinDefaultValueFromNiagaraVariable(const FNia
 		return true;
 	}
 	
+	OutPinDefaultValue = FString();
+	return false;
+}
+
+bool UEdGraphSchema_Niagara::TryGetPinDefaultValueFromNiagaraVariant(const FNiagaraVariableBase& Variable, const FNiagaraVariant& Value, FString& OutPinDefaultValue) const
+{
+	bool bValid = Value.IsValid(Variable.GetType());
+	OutPinDefaultValue.Reset();
+	if (Variable.IsDataInterface())
+	{
+		if (bValid)
+		{
+			OutPinDefaultValue = FSoftObjectPath(Value.GetDataInterface()).ToString();
+			return true;
+		}
+	}
+	else if (Variable.IsUObject())
+	{
+		if (bValid)
+		{
+			OutPinDefaultValue = FSoftObjectPath(Value.GetUObject()).ToString();
+			return true;
+		}
+	}
+	else
+	{
+		FNiagaraVariable PinDefaultVariable = Variable;//Just deal with data in the variable since that's what other code deals with
+		if (bValid)
+		{
+			PinDefaultVariable.AllocateData();
+			FMemory::Memcpy(PinDefaultVariable.GetData(), Value.GetBytes(), PinDefaultVariable.GetType().GetSize());
+		}
+		else
+		{
+			FNiagaraEditorUtilities::ResetVariableToDefaultValue(PinDefaultVariable);
+		}
+
+		FNiagaraEditorModule& NiagaraEditorModule = FModuleManager::GetModuleChecked<FNiagaraEditorModule>("NiagaraEditor");
+		TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> TypeEditorUtilities = NiagaraEditorModule.GetTypeUtilities(Variable.GetType());
+		if (TypeEditorUtilities.IsValid() && TypeEditorUtilities->CanHandlePinDefaults())
+		{
+			OutPinDefaultValue = TypeEditorUtilities->GetPinDefaultStringFromValue(PinDefaultVariable);
+			return true;
+		}
+	}
 	OutPinDefaultValue = FString();
 	return false;
 }

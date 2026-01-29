@@ -66,7 +66,7 @@ struct FNiagaraBool
 	inline int32 GetRawValue() const { return Value; }
 
 	bool IsValid() const { return Value == True || Value == False; }
-	
+
 	FNiagaraBool() : Value(False) {}
 	FNiagaraBool(bool bInValue) : Value(bInValue ? True : False) {}
 	inline operator bool() const { return GetValue(); }
@@ -969,8 +969,8 @@ public:
 	{
 		ClassStructOrEnum = nullptr;
 		UnderlyingTypePathNameHash = 0;
-	}
-
+	}	
+	
 	NIAGARA_API bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const;
 
 #if WITH_EDITORONLY_DATA

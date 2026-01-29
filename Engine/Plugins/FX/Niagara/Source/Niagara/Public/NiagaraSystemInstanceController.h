@@ -160,6 +160,8 @@ public:
 	#endif
 	void OnPooledReuse(UWorld& NewWorld) { SystemInstance->OnPooledReuse(NewWorld); }
 
+	//Internal use only. DO NOT USE.
+	void SetVariable_InternalUseOnly_Deferred(const FNiagaraVariableBase& Variable, const FNiagaraVariant& Variant);
 private:
 	using FMaterialOverride = FNiagaraSystemRenderData::FMaterialOverride;
 
@@ -184,11 +186,14 @@ private:
 	void SetVariable(FName InVariableName, TWeakObjectPtr<UTexture> Texture);
 	void SetVariable(FName InVariableName, TWeakObjectPtr<UTextureRenderTarget> TextureRenderTarget);
 
+	void SetVariable(FNiagaraVariableBase Variable, FNiagaraVariant Variant);
+
 	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(SetRequestedExecutionState,)
 
 	void OnNeedsRendererRecache() { bNeedsRendererRecache = true; }
 
 private:
+
 	FNiagaraWorldManager* WorldManager = nullptr;
 	FNiagaraUserRedirectionParameterStore* OverrideParameters = nullptr;
 	FNiagaraSystemInstancePtr SystemInstance;

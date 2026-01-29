@@ -615,6 +615,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Matrix)", Keywords = "user parameter variable matrix"))
 	[[nodiscard]] NIAGARA_API FMatrix GetVariableMatrix(FName InVariableName, bool& bIsValid) const;
 
+	/**For internal use only. Do not use.*/
+	NIAGARA_API void SetVariable_InternalUseOnly(const FNiagaraVariableBase& Variable, const FNiagaraVariant& Variant);
+
+	/**For internal use only. Do not use.*/
+	NIAGARA_API void GetVariable_InternalUseOnly(const FNiagaraVariableBase& Variable, FNiagaraVariant& Variant)const;
+
 	/**
 	Override the parameter collection to use.
 	The order for resolving collections is Component -> System -> World.

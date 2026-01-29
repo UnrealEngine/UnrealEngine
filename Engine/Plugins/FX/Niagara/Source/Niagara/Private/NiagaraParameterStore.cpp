@@ -1453,6 +1453,91 @@ bool FNiagaraParameterStore::SetParameterData(const uint8* Data, FNiagaraVariabl
 	return false;
 }
 
+void FNiagaraParameterStore::SetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, const FNiagaraVariant& Value, bool bAdd)
+{	
+	if (Key.IsDataInterface())
+	{
+		UE_LOG(LogNiagara, Error, TEXT("We do not support setting data interfaces in SetParameter_InternalUseOnly() currently."));
+		return;
+	}
+
+	bool bRebind = false;
+
+	if (bAdd)
+	{
+		bRebind = AddParameter(Key, false, false);
+	}
+
+	if (Key.IsUObject())
+	{
+		SetUObject(Value.GetUObject(), Key);
+	}
+	else if (Key.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+	{
+		FVector WorldPos = FVector::ZeroVector;
+		if (Value.IsValid(FNiagaraTypeHelper::GetVectorDef()))
+		{			
+			WorldPos = Value.GetBytesValue<FVector>(FNiagaraTypeHelper::GetVectorDef());
+		}
+		else if(Value.IsValid(FNiagaraTypeDefinition::GetVec3Def()))
+		{
+			WorldPos = FVector(Value.GetBytesValue<FVector3f>(FNiagaraTypeDefinition::GetVec3Def()));
+		}
+		else
+		{
+			UE_LOG(LogNiagara, Error, TEXT("Malformed Variant for setting position data. Parameter was set to default/origin."));
+		}
+
+		SetPositionParameterValue(WorldPos, Key.GetName(), bAdd);
+	}
+	else if(Value.IsValid(Key.GetType()))
+	{
+		SetParameterData(Value.GetBytes(), Key, bAdd);
+	}
+	
+	if (bRebind)
+	{
+		OnLayoutChange();
+	}
+}
+
+void FNiagaraParameterStore::GetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, FNiagaraVariant& Value)const
+{
+	Value.Reset();
+	if (Key.IsDataInterface())
+	{
+		int32 Index = IndexOf(Key);
+		if (Index != INDEX_NONE)
+		{
+			Value.SetDataInterface(GetDataInterface(Index));
+		}
+	}
+	else if (Key.IsUObject())
+	{
+		int32 Index = IndexOf(Key);
+		if (Index != INDEX_NONE)
+		{
+			Value.SetUObject(GetUObject(Index));
+		}
+	}
+	else if (Key.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+	{
+		FVector PosValue(FVector::ZeroVector);
+		if (const FVector* PosData = GetPositionParameterValue(Key.GetName()))
+		{
+			PosValue = *PosData;
+			Value.SetBytesValue(Key.GetType(), PosValue);
+		}
+	}
+	else
+	{
+		if (const uint8* Data = GetParameterData(Key))
+		{
+			Value.SetBytes(Data, Key.GetSizeInBytes());
+		}
+	}
+}
+
 void FNiagaraParameterStore::OnLayoutChange()
 {
 	const int32 ExpectedSlack = PaddedParameterSize(ParameterData.Num());

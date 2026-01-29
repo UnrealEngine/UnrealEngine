@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NiagaraTypes.h"
+#include "NiagaraVariant.h"
 #include "NiagaraParameterStore.generated.h"
 
 // When not cooked, sort by actual name to ensure deterministic cooked data
@@ -637,6 +638,10 @@ public:
 			OnUObjectChange();
 		}
 	}
+
+	//Internal Use Only. Do not use.
+	NIAGARA_API void SetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, const FNiagaraVariant& Value, bool bAdd=false);
+	NIAGARA_API void GetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, FNiagaraVariant& Value)const;
 
 	inline void OnParameterChange() 
 	{ 

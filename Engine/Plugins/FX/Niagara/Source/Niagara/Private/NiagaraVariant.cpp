@@ -43,6 +43,30 @@ FNiagaraVariant::FNiagaraVariant(const void* InBytes, int32 Size)
 	Object = nullptr;
 }
 
+bool FNiagaraVariant::IsValid(const FNiagaraTypeDefinition& Type)const
+{
+	if (Type.IsDataInterface())
+	{
+		return CurrentMode == ENiagaraVariantMode::DataInterface;
+	}
+	else if (Type.IsUObject())
+	{
+		return CurrentMode == ENiagaraVariantMode::Object;
+	}
+	else
+	{
+		return CurrentMode == ENiagaraVariantMode::Bytes && Bytes.Num() == Type.GetSize();
+	}
+}
+
+void FNiagaraVariant::Reset()
+{
+	CurrentMode = ENiagaraVariantMode::None;
+	Bytes.Reset();
+	DataInterface = nullptr;
+	Object = nullptr;
+}
+
 TObjectPtr<UObject> FNiagaraVariant::GetUObject() const
 {
 	ensure(CurrentMode == ENiagaraVariantMode::Object);
@@ -76,6 +100,7 @@ void FNiagaraVariant::AllocateBytes(int32 InCount)
 	check(InCount > 0);
 	ensure(CurrentMode == ENiagaraVariantMode::None || CurrentMode == ENiagaraVariantMode::Bytes);
 	Bytes.SetNumZeroed(InCount);
+	CurrentMode = ENiagaraVariantMode::Bytes;
 }
 
 void FNiagaraVariant::SetBytes(const uint8* InBytes, int32 InCount)
@@ -112,7 +137,15 @@ bool FNiagaraVariant::operator==(const FNiagaraVariant& Other) const
 				return Object == Other.Object;
 
 			case ENiagaraVariantMode::DataInterface:
-				return GetDataInterface()->Equals(Other.GetDataInterface());
+			{
+				UNiagaraDataInterface* DI = GetDataInterface();
+				if(ensure(DI))
+				{
+					return DI->Equals(Other.GetDataInterface());
+				}
+				return Other.GetDataInterface() == nullptr;
+			}
+			
 
 			case ENiagaraVariantMode::None:
 				return true;
