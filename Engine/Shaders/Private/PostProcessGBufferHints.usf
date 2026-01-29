@@ -262,14 +262,12 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	#if SUBSTRATE_ENABLED
 		else if (Data.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
 		{
-			float3 SpecularColor = 0.0f;
-			float Anisotropy = 0.0f;
+			float2 PatternUVs = 0.0f;
 			float ToonProfileId = 0.0f;
-			UnpackToonCustomData(PackRGBA8(Data.CustomData), SpecularColor, Anisotropy, ToonProfileId);
+			UnpackToonCustomData(PackRGBA8(Data.CustomData), PatternUVs, ToonProfileId);
 
-			Print(Ctx, TEXT("Specular Color     : "), FontWhite); Print(Ctx, SpecularColor); Newline(Ctx, RectMax);
+			Print(Ctx, TEXT("Pattern UVs        : "), FontWhite); Print(Ctx, PatternUVs); Newline(Ctx, RectMax);
 			Print(Ctx, TEXT("Toon Profil ID     : "), FontWhite); Print(Ctx, ToonProfileId); Newline(Ctx, RectMax);
-			Print(Ctx, TEXT("Anisotropy         : "), FontWhite); Print(Ctx, Anisotropy); Newline(Ctx, RectMax);
 		}
 	#endif
 		PrintBackgroundRect(Ctx, RectMin, RectMax);

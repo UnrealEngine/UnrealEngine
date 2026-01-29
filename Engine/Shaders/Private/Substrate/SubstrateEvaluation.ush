@@ -1315,19 +1315,18 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 
 		case SUBSTRATE_BSDF_TYPE_TOON:
 		{
-			const float3 DiffuseColor		= TOON_DIFFUSEALBEDO(BSDFContext.BSDF);
-			const float3 SpecularColor		= TOON_SPECULARCOLOR(BSDFContext.BSDF);
+			const float3 DiffuseColor		= ComputeDiffuseAlbedo(TOON_BASECOLOR(BSDFContext.BSDF), TOON_METALLIC(BSDFContext.BSDF));
+			const float3 SpecularColor		= ComputeF0(TOON_SPECULAR(BSDFContext.BSDF), TOON_BASECOLOR(BSDFContext.BSDF), TOON_METALLIC(BSDFContext.BSDF));
 			const float  Roughness			= TOON_ROUGHNESS(BSDFContext.BSDF);
-			const float  Anisotropy			= TOON_ANISOTROPY(BSDFContext.BSDF);
 
 			const float ToonProfileId		= TOON_PROFILEID(BSDFContext.BSDF);
 
 			FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
 
 			const float2 OffsetFraction = float2(0.0f, 0.0f);
-			const float2 ScreenUV = (BSDFContext.PixelCoord - View.ViewRectMinAndSize.xy) * View.ViewSizeAndInvSize.zw;
-			float ToonProfileDiffuseDither  = EvaluateToonProfileDiffuseDither(ToonProfileId, ScreenUV, ToonEvalSettings);
-			float ToonProfileSpecularDither = EvaluateToonProfileSpecularDither(ToonProfileId, ScreenUV, ToonEvalSettings);
+			const float2 ToonPatternUV = TOON_PATTERNUVS(BSDFContext.BSDF);// (BSDFContext.PixelCoord - View.ViewRectMinAndSize.xy)* View.ViewSizeAndInvSize.zw;
+			float ToonProfileDiffuseDither  = EvaluateToonProfileDiffuseDither(ToonProfileId, ToonPatternUV, ToonEvalSettings);
+			float ToonProfileSpecularDither = EvaluateToonProfileSpecularDither(ToonProfileId, ToonPatternUV, ToonEvalSettings);
 
 			// TransmissionThickness in fact already stores transmittance.
 			float TransmittanceShadow = ShadowTerms.TransmittanceOrOpticalThickness;
@@ -1605,8 +1604,7 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 
 		case SUBSTRATE_BSDF_TYPE_TOON:
 		{
-			const float3 DiffuseColor		= TOON_DIFFUSEALBEDO(BSDFContext.BSDF);
-			const float3 SpecularColor		= TOON_SPECULARCOLOR(BSDFContext.BSDF);
+			const float3 DiffuseColor		= TOON_BASECOLOR(BSDFContext.BSDF);
 
 			float4 ImportanceSample	= CosineSampleHemisphere(E);
 			Out.L					= mul(ImportanceSample.xyz, BSDFContext.TangentBasis);
@@ -2041,8 +2039,7 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 
 		case SUBSTRATE_BSDF_TYPE_TOON:
 		{
-			const float3 DiffuseColor						= TOON_DIFFUSEALBEDO(BSDFContext.BSDF);
-			const float3 SpecularColor						= TOON_SPECULARCOLOR(BSDFContext.BSDF);
+			const float3 DiffuseColor						= ComputeDiffuseAlbedo(TOON_BASECOLOR(BSDFContext.BSDF), TOON_METALLIC(BSDFContext.BSDF));
 
 			SubstrateEnvLightResult.DiffuseNormal			= BSDFContext.N;
 			SubstrateEnvLightResult.bPostProcessSubsurface	= false;

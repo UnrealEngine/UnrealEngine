@@ -753,8 +753,9 @@ public:
 		int32 WaterAlbedo, int32 WaterExtinction, int32 WaterPhaseG, int32 ColorScaleBehindWater, int32 Normal, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) = 0;
 	virtual int32 SubstrateToonBSDF(
 		int32 ToonProfileId,
-		int32 DiffuseColor, int32 SpecularColor, int32 Roughness, int32 Anisotropy,
+		int32 BaseColor, int32 Metallic, int32 Specular, int32 Roughness,
 		int32 EmissiveColor, int32 Normal,
+		int32 PatternUVs,
 		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) = 0;
 	virtual int32 SubstrateHorizontalMixing(int32 Background, int32 Foreground, int32 Mix, int OperatorIndex, uint32 MaxDistanceFromLeaves) = 0;
 	virtual int32 SubstrateHorizontalMixingParameterBlending(int32 Background, int32 Foreground, int32 HorizontalMixCodeChunk, int32 NormalMixCodeChunk, const FString& SharedLocalBasisIndexMacro, int32 BackgroundBSDFNormalCodeChunk, int32 ForegroundBSDFNormalCodeChunk, FSubstrateOperator* PromoteToOperator) = 0;
@@ -1557,14 +1558,16 @@ public:
 
 	virtual int32 SubstrateToonBSDF(
 		int32 ToonProfileId,
-		int32 DiffuseColor, int32 SpecularColor, int32 Roughness, int32 Anisotropy,
+		int32 BaseColor, int32 Metallic, int32 Specular, int32 Roughness,
 		int32 EmissiveColor, int32 Normal,
+		int32 PatternUVs,
 		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) override
 	{
 		return Compiler->SubstrateToonBSDF(
 			ToonProfileId,
-			DiffuseColor, SpecularColor, Roughness, Anisotropy, 
+			BaseColor, Metallic, Specular, Roughness,
 			EmissiveColor, Normal,
+			PatternUVs,
 			SharedLocalBasisIndexMacro, PromoteToOperator);
 	}
 

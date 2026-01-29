@@ -871,28 +871,28 @@ class UMaterialExpressionSubstrateToonBSDF : public UMaterialExpressionSubstrate
 	GENERATED_UCLASS_BODY()
 
 	/**
-	 * Surface base color. (type = float3, unit = unitless, defaults to white)
+	 * Surface base color. (type = float3, unit = unitless, defaults to 0.18 grey)
 	 */
 	UPROPERTY()
-	FExpressionInput DiffuseColor;
+	FExpressionInput BaseColor;
 
 	/**
-	 * Surface specular color. (type = float3, unit = unitless, defaults to white)
+	 * Surface metallic value to transition from a dielectric to a conductor. (type = float, unit = unitless, defaults to 0.0)
 	 */
 	UPROPERTY()
-	FExpressionInput SpecularColor;
+	FExpressionInput Metallic;
+
+	/**
+	 * Surface specular value. (type = float, unit = unitless, defaults to 0.5)
+	 */
+	UPROPERTY()
+	FExpressionInput Specular;
 
 	/**
 	 * Controls how rough the Material is. Roughness of 0 (smooth) is a mirror reflection and 1 (rough) is completely matte or diffuse. When using anisotropy, it is the roughness used along the Tangent axis. (type = float, unit = unitless, defaults to 0.5)
 	 */
 	UPROPERTY()
 	FExpressionInput Roughness;
-
-	/**
-	 * Controls the anisotropy factor of the roughness. Positive value elongates the specular lobe along the Tangent vector, Negative value elongates the specular lobe along the perpendicular of the Tangent. (type = float, unit = unitless).
-	 */
-	UPROPERTY()
-	FExpressionInput Anisotropy;
 
 	/**
 	 * The normal of the surface (type = float3, unit = unitless, defaults to +Z vector)
@@ -905,6 +905,12 @@ class UMaterialExpressionSubstrateToonBSDF : public UMaterialExpressionSubstrate
 	 */
 	UPROPERTY()
 	FExpressionInput EmissiveColor;
+
+	/**
+	 * UVs used to render the diffuse, specular or any other artistic pattern. It can only store data in [0,1].
+	 */
+	UPROPERTY()
+	FExpressionInput PatternUVs;
 
 	/** Toon profile used to control the appearance of this BSDF. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Toon Profile"))

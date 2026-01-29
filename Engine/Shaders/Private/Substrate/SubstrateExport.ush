@@ -880,8 +880,16 @@ void PackSubstrateOut(
 						break;
 						case SUBSTRATE_BSDF_TYPE_TOON:
 						{
-							SUBSTRATE_STORE_UINT1(PackColorLinearToGamma2AlphaLinear(float4(TOON_DIFFUSEALBEDO(BSDF), TOON_ROUGHNESS(BSDF))));
-							SUBSTRATE_STORE_UINT1(PackToonCustomData(TOON_SPECULARCOLOR(BSDF), TOON_ANISOTROPY(BSDF), TOON_PROFILEID(BSDF), Dither));
+							uint Data0 = 0;
+							Data0 |= PackR6G6B5Gamma2(TOON_BASECOLOR(BSDF), Dither);
+							Data0 |= PackR5(TOON_SPECULAR(BSDF),  Dither) << 17;
+							Data0 |= PackR5(TOON_METALLIC(BSDF),  Dither) << 22;
+							Data0 |= PackR5(TOON_ROUGHNESS(BSDF), Dither) << 27;
+							SUBSTRATE_STORE_UINT1(Data0);
+
+							uint Data1 = PackToonCustomData(TOON_PATTERNUVS(BSDF), TOON_PROFILEID(BSDF), Dither);
+							SUBSTRATE_STORE_UINT1(Data1);
+
 							SSSDataType = SSS_TYPE_TRANSMITTANCE_SHADOW;
 
 							const float ShadowMFPInMeters = GetToonProfileShadowSettings(TOON_PROFILEID(BSDF)).ShadowMFPInMeters;
@@ -1257,12 +1265,13 @@ FExportResult SubstrateMaterialExportOut(
 			{
 				Out.ShadingModelID = SHADINGMODELID_SUBSTRATE_TOON;
 
-				// DiffuseColor in BaseColor
-				// Roughness in Roughness
-				Out.Metallic = 0.0; // Cannot reuse metallic as it maybe written by decal
-				Out.Specular = 1.0;	// Cannot reuse specular as it can be used to apply decal on specular color
+				// Data stored using common Getxxx functions above:
+				//	- BaseColor
+				//	- Roughness
+				//	- Metallic
+				//	- Specular
 
-				uint PackedToonCustomData = PackToonCustomData(TOON_SPECULARCOLOR(CurrentBSDF), TOON_ANISOTROPY(CurrentBSDF), TOON_PROFILEID(CurrentBSDF), Dither);
+				uint PackedToonCustomData = PackToonCustomData(TOON_PATTERNUVS(CurrentBSDF), TOON_PROFILEID(CurrentBSDF), Dither);
 				Out.CustomData = UnpackRGBA8(PackedToonCustomData);
 			}
 			else

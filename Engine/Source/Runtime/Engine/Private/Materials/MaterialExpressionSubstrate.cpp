@@ -2512,12 +2512,13 @@ int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Com
 
 	int32 OutputCodeChunk = Compiler->SubstrateToonBSDF(
 		ToonProfileIdCodeChunk,
-		CompileWithDefaultFloat3(Compiler, DiffuseColor, 0.0f, 0.0f, 0.0f),
-		CompileWithDefaultFloat3(Compiler, SpecularColor, 0.0f, 0.0f, 0.0f),
+		CompileWithDefaultFloat3(Compiler, BaseColor, 0.18f, 0.18f, 0.18f),
+		CompileWithDefaultFloat1(Compiler, Metallic, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Specular, 0.5f),
 		CompileWithDefaultFloat1(Compiler, Roughness, 0.5f),
-		CompileWithDefaultFloat1(Compiler, Anisotropy, 0.0f),
 		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
 		NormalCodeChunk,
+		CompileWithDefaultFloat2(Compiler, PatternUVs, 0.0f, 0.0f),
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
 
@@ -2541,15 +2542,17 @@ EMaterialValueType UMaterialExpressionSubstrateToonBSDF::GetInputValueType(int32
 	case 0:
 		return MCT_Float3; // BaseColor
 	case 1:
-		return MCT_Float3; // SpecularColor
+		return MCT_Float1; // Metallic
 	case 2:
-		return MCT_Float1; // Roughness
+		return MCT_Float1; // Specular
 	case 3:
-		return MCT_Float1; // Anisotropy
+		return MCT_Float1; // Roughness
 	case 4:
 		return MCT_Float3; // Normal
 	case 5:
 		return MCT_Float3; // Emissive Color
+	case 6:
+		return MCT_Float2; // Pattern UVs
 	}
 
 	check(false);
@@ -2580,10 +2583,12 @@ FSubstrateOperator* UMaterialExpressionSubstrateToonBSDF::SubstrateGenerateMater
 	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
 	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
 	SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Toon;
-	if (Anisotropy.IsConnected())
-	{
-		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Anisotropy;
-	}
+
+//	if ( SUBSTRATE_TODO fetch data from the profile to set anisotopy if value is !0.
+//	{
+//		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Anisotropy;
+//	}
+
 	return &SubstrateOperator;
 }
 #endif // WITH_EDITOR

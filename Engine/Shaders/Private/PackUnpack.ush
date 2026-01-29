@@ -150,6 +150,20 @@ float UnpackR6(uint In)
 }
 
 //
+//	float <-> u5
+//
+
+uint PackR5(float Value)
+{
+	return uint(saturate(Value) * 31.0f);
+}
+
+float UnpackR5(uint In)
+{
+	return float(In & 0x1F) * (1.0f / 31.0f);
+}
+
+//
 //	float4 <-> u32 as u8.u8.u8.u8
 //
 
@@ -436,6 +450,7 @@ float DitherXbits(float Value, float Dither, float QuantizationScale)
 	return DitherIfNonBlack(saturate(Value), DitheredXbits);
 }
 
+#define Dither5bits(Value, Dither) DitherXbits(Value, Dither, 1.f/31.f)
 #define Dither6bits(Value, Dither) DitherXbits(Value, Dither, 1.f/63.f)
 #define Dither7bits(Value, Dither) DitherXbits(Value, Dither, 1.f/127.f)
 #define Dither8bits(Value, Dither) DitherXbits(Value, Dither, 1.f/255.f)

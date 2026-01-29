@@ -358,10 +358,9 @@ FSubstrateSubsurfaceHeader SubstrateLoadSubsurfaceHeader(inout FSubstrateAddress
 	{
 		Mode = SSS_TYPE_TRANSMITTANCE_SHADOW;
 
-		float3 SpecularColor = 0.0f;
-		float Anisotropy = 0.0f;
+		float2 PatternUVs = 0.0f;
 		float ToonProfileId = 0.0f;
-		UnpackToonCustomData(PackRGBA8(GBufferData.CustomData), SpecularColor, Anisotropy, ToonProfileId);
+		UnpackToonCustomData(PackRGBA8(GBufferData.CustomData), PatternUVs, ToonProfileId);
 
 		SubstrateSubSurfaceHeaderSetTransmittanceShadowMFPInMeters(Out, GetToonProfileShadowSettings(ToonProfileId).ShadowMFPInMeters.xxx);
 	}
@@ -691,15 +690,20 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 
 		case SUBSTRATE_BSDF_TYPE_TOON:
 		{
-			Data.Closures[i].DiffuseR		= TOON_DIFFUSEALBEDO(BSDF).r;
-			Data.Closures[i].DiffuseG		= TOON_DIFFUSEALBEDO(BSDF).g;
-			Data.Closures[i].DiffuseB		= TOON_DIFFUSEALBEDO(BSDF).b;
-			Data.Closures[i].F0R			= TOON_SPECULARCOLOR(BSDF).r;
-			Data.Closures[i].F0G			= TOON_SPECULARCOLOR(BSDF).g;
-			Data.Closures[i].F0B			= TOON_SPECULARCOLOR(BSDF).b;
+			const float3 DiffuseColor = ComputeDiffuseAlbedo(TOON_BASECOLOR(BSDF), TOON_METALLIC(BSDF));
+			const float3 SpecularColor = ComputeF0(TOON_SPECULAR(BSDF), TOON_BASECOLOR(BSDF), TOON_METALLIC(BSDF));
+
+			Data.Closures[i].DiffuseR		= DiffuseColor.r;
+			Data.Closures[i].DiffuseG		= DiffuseColor.g;
+			Data.Closures[i].DiffuseB		= DiffuseColor.b;
+			Data.Closures[i].F0R			= SpecularColor.r;
+			Data.Closures[i].F0G			= SpecularColor.g;
+			Data.Closures[i].F0B			= SpecularColor.b;
 			Data.Closures[i].Roughness		= TOON_ROUGHNESS(BSDF);
-			Data.Closures[i].Anisotropy		= TOON_ANISOTROPY(BSDF);
 			Data.Closures[i].SSSPRofileID	= TOON_PROFILEID(BSDF);
+			
+			Data.Closures[i].GlintUVDDXx	= TOON_PATTERNUVS(BSDF).x;
+			Data.Closures[i].GlintUVDDXy	= TOON_PATTERNUVS(BSDF).y;
 
 			if (Data.Closures[i].SSSType == SSS_TYPE_TRANSMITTANCE_SHADOW)
 			{

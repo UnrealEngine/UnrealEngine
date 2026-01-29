@@ -714,11 +714,12 @@ struct FSubstrateBSDF
 ///////////////////////////////////////////////////////////////////////////////
 // Toon BSDF members
 // TOON_PROFILEID is in [0, 255]
-#define TOON_DIFFUSEALBEDO(X)			X.VGPRs[0].xyz
-#define TOON_ROUGHNESS(X)				X.VGPRs[0].w
-#define TOON_SPECULARCOLOR(X)			X.VGPRs[1].xyz
-#define TOON_ANISOTROPY(X)				X.VGPRs[1].w
-#define TOON_PROFILEID(X)				X.VGPRs[2].x
+#define TOON_BASECOLOR(X)				X.VGPRs[0].xyz
+#define TOON_PROFILEID(X)				X.VGPRs[0].w
+#define TOON_METALLIC(X)				X.VGPRs[1].x
+#define TOON_SPECULAR(X)				X.VGPRs[1].y
+#define TOON_ROUGHNESS(X)				X.VGPRs[1].z
+#define TOON_PATTERNUVS(X)				X.VGPRs[2].xy
 
 ///////////////////////////////////////////////////////////////////////////////
 // Forward declarations
@@ -1979,13 +1980,14 @@ FSubstrateData GetSubstrateSingleLayerWaterBSDF(
 
 FSubstrateData GetSubstrateToonBSDF(
 	float ToonProfileId, // in [0, 255]
-	float3 DiffuseColor, float3 SpecularColor, float Roughness, float Anisotropy, 
+	float3 BaseColor, float Metallic, float Specular, float Roughness,
 	float3 Emissive,
+	float2 PatternUVs,
 	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
 {
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 
-#if MATERIAL_USES_ANISOTROPY && SUBSTRATE_FASTPATH==0
+#if 0 // MATERIAL_USES_ANISOTROPY && SUBSTRATE_FASTPATH==0
 	const uint bHasAnisotropy = Anisotropy != 0 ? 1 : 0;
 	if (bHasAnisotropy)
 	{
@@ -1993,7 +1995,7 @@ FSubstrateData GetSubstrateToonBSDF(
 	}
 #else
 	const uint bHasAnisotropy = 0;
-	Anisotropy = 0.0f;
+//	Anisotropy = 0.0f;
 #endif
 
 #if (SUBSTRATE_FASTPATH==0 || MATERIALBLENDING_ANY_TRANSLUCENT) // !Fast path or rendering translucent materials
@@ -2005,19 +2007,18 @@ FSubstrateData GetSubstrateToonBSDF(
 	BSDF_SETSHAREDLOCALBASISID		(SubstrateData.InlinedBSDF, SharedLocalBasisIndex);
 	BSDF_SETEMISSIVE				(SubstrateData.InlinedBSDF, Emissive);
 	TOON_PROFILEID					(SubstrateData.InlinedBSDF) = ToonProfileId;
-	TOON_DIFFUSEALBEDO				(SubstrateData.InlinedBSDF) = DiffuseColor;
-	TOON_SPECULARCOLOR				(SubstrateData.InlinedBSDF) = SpecularColor;
+	TOON_BASECOLOR					(SubstrateData.InlinedBSDF) = BaseColor;
+	TOON_METALLIC					(SubstrateData.InlinedBSDF) = Metallic;
+	TOON_SPECULAR					(SubstrateData.InlinedBSDF) = Specular;
 	TOON_ROUGHNESS					(SubstrateData.InlinedBSDF) = Roughness;
-#if MATERIAL_USES_ANISOTROPY
-	TOON_ANISOTROPY					(SubstrateData.InlinedBSDF) = Anisotropy;
-#endif
+	TOON_PATTERNUVS					(SubstrateData.InlinedBSDF) = PatternUVs;
 
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage	= 1.0f;
 #endif
 
 #if USE_DEVELOPMENT_SHADERS
-	SubstrateData.PreviewColor			= DiffuseColor;
+	SubstrateData.PreviewColor			= BaseColor;
 #endif
 
 	return SubstrateData;
@@ -3573,10 +3574,11 @@ void FSubstrateBSDF::SubstrateSanitizeBSDF()
 			// We do not clamp emissive luminance upper bound. This is done later in the base pass within pre-exposed luminance space.
 			BSDF_SETEMISSIVE(this, max(BSDF_GETEMISSIVE(this), 0.0));
 
-			TOON_DIFFUSEALBEDO(this) = SanitizeDiffuseAlbedo(TOON_DIFFUSEALBEDO(this));
-			TOON_SPECULARCOLOR(this) = SanitizeF0(TOON_SPECULARCOLOR(this));
+			TOON_BASECOLOR(this) = SanitizeDiffuseAlbedo(TOON_BASECOLOR(this));
+			TOON_METALLIC(this) = clamp(TOON_METALLIC(this), 0.0, 1.0);
+			TOON_SPECULAR(this) = clamp(TOON_SPECULAR(this), 0.0, 1.0);
 			TOON_ROUGHNESS(this) = clamp(TOON_ROUGHNESS(this), 0.0, 1.0);	// We do not use SanitizeRoughness which clamps to View.MinRoughness that is higher than 0.
-			TOON_ANISOTROPY(this) = SanitizeAnisotropy(TOON_ANISOTROPY(this));
+			TOON_PATTERNUVS(this) = clamp(TOON_PATTERNUVS(this), 0.0.xx, 1.0.xx);
 			break;
 		}
 	}
@@ -3750,7 +3752,7 @@ float3 SubstrateGetBSDFBaseColor(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return HAIR_BASECOLOR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_DIFFUSEALBEDO(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_BASECOLOR(BSDF);
-	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_DIFFUSEALBEDO(BSDF);
+	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_BASECOLOR(BSDF);
 	}
 	return 0.f;
 }
@@ -3763,7 +3765,7 @@ float3 SubstrateGetBSDFDiffuseColor(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return HAIR_BASECOLOR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_DIFFUSEALBEDO(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_BASECOLOR(BSDF);
-	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_DIFFUSEALBEDO(BSDF);
+	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_BASECOLOR(BSDF);
 	}
 	return 0.f;
 }
@@ -3776,7 +3778,7 @@ void SubstrateSetBSDFDiffuseColor(inout FSubstrateBSDF BSDF, float3 InColor)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				HAIR_BASECOLOR(BSDF) = InColor; break;
 	case SUBSTRATE_BSDF_TYPE_EYE: 				EYE_DIFFUSEALBEDO(BSDF) = InColor; break;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	SLW_BASECOLOR(BSDF) = InColor; break;
-	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_DIFFUSEALBEDO(BSDF) = InColor; break;
+	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_BASECOLOR(BSDF) = InColor; break;
 	}
 }
 
@@ -3788,7 +3790,7 @@ float3 SubstrateGetBSDFSpecularF0(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return DielectricSpecularToF0(HAIR_SPECULAR(BSDF));
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_F0(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return DielectricSpecularToF0(SLW_SPECULAR(BSDF));
-	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_SPECULARCOLOR(BSDF);
+	case SUBSTRATE_BSDF_TYPE_TOON:				return DielectricSpecularToF0(TOON_SPECULAR(BSDF));
 	}
 	return 0.f;
 }
@@ -3813,7 +3815,7 @@ void SubstrateSetBSDFSpecularF0(in FSubstrateBSDF BSDF, float3 F0)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				HAIR_SPECULAR(BSDF) = F0RGBToDielectricSpecular(F0); break;
 	case SUBSTRATE_BSDF_TYPE_EYE: 				/* EYE_F0 us hardcoded */ break;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	SLW_SPECULAR(BSDF) = F0RGBToDielectricSpecular(F0); break;
-	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_SPECULARCOLOR(BSDF) = F0; break;
+	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_SPECULAR(BSDF) = F0RGBToDielectricSpecular(F0); break;
 	}
 }
 
@@ -3873,6 +3875,7 @@ float SubstrateGetBSDFSpecular(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return HAIR_SPECULAR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return F0ToDielectricSpecular(EYE_F0(BSDF).x);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_SPECULAR(BSDF);
+	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_SPECULAR(BSDF);
 	}
 	return 0.f;
 }
@@ -3881,10 +3884,11 @@ float SubstrateGetBSDFMetallic(in FSubstrateBSDF BSDF)
 {
 	switch (BSDF_GETTYPE(BSDF))
 	{
-	case SUBSTRATE_BSDF_TYPE_SLAB: 			return F0RGBToMetallic(SLAB_F0(BSDF)); // Metallic recovers is not accurate, and only used for legacy conversion purpose (e.g., PostProcessMaterial texture access)
-	case SUBSTRATE_BSDF_TYPE_HAIR: 			return 0;
+	case SUBSTRATE_BSDF_TYPE_SLAB: 				return F0RGBToMetallic(SLAB_F0(BSDF)); // Metallic recovers is not accurate, and only used for legacy conversion purpose (e.g., PostProcessMaterial texture access)
+	case SUBSTRATE_BSDF_TYPE_HAIR: 				return 0;
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return 0;
-	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER: return 0;
+	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return 0;
+	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_METALLIC(BSDF);
 	}
 	return 0.f;
 }
@@ -3934,7 +3938,7 @@ float SubstrateGetBSDFAnisotropy(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR:				return 0;
 	case SUBSTRATE_BSDF_TYPE_EYE:				return 0;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return 0;
-	case SUBSTRATE_BSDF_TYPE_TOON:				return BSDF_GETHASANISOTROPY(BSDF) ? TOON_ANISOTROPY(BSDF) : 0.0f;
+	case SUBSTRATE_BSDF_TYPE_TOON:				return 0;
 	}
 	return 0.f;
 }
@@ -4144,6 +4148,33 @@ float3 UnpackR7G7B6Gamma2(uint rgb)
 	return SubstrateSrgbToLinear(Out);
 }
 
+uint PackR6G6B5Gamma2(float3 rgb, float Dither)
+{
+	// We execute a dither that can go in positive/negative direction to avoid surfaces to looks overall brighter.
+	const float CenteredDither = Dither - 0.5f;
+	const float Dither6bits = CenteredDither * 1.0f / 63.0f;
+	const float Dither5bits = CenteredDither * 1.0f / 31.0f;
+	const float3 Dither665 = float3(Dither6bits, Dither6bits, Dither5bits);
+
+	// Dither value to hide more aggressive bit reduction.
+	const float3 dithered_rgb = DitherIfNonBlack(SubstrateLinearToSrgb(saturate(rgb)), Dither665);
+
+	uint r = (uint(dithered_rgb.r * 63.0f) << 0);
+	uint g = (uint(dithered_rgb.g * 63.0f) << 6);
+	uint b = (uint(dithered_rgb.b * 31.0f) << 12);
+	return r | g | b;
+}
+
+float3 UnpackR6G6B5Gamma2(uint rgb)
+{
+	float3 Out;
+	Out.r = float((rgb >> 0)  & 0x3F) * (1.0f / 63.0f);
+	Out.g = float((rgb >> 6)  & 0x3F) * (1.0f / 63.0f);
+	Out.b = float((rgb >> 12) & 0x1F) * (1.0f / 31.0f);
+
+	return SubstrateSrgbToLinear(Out);
+}
+
 uint PackR7G7B6Linear(float3 rgb, float Dither)
 {
 	// We execute a dither that can go in positive/negative direction to avoid surfaces to looks overall brighter.
@@ -4171,31 +4202,25 @@ float3 UnpackR7G7B6Linear(uint rgb)
 	return Out;
 }
 
-uint PackToonCustomData(in float3 SpecCol, in float Aniso, in float ProfileId, in float Dither)
+uint PackToonCustomData(in float2 UVs, in float ProfileId, in float Dither)
 {
-	// We execute a dither that can go in positive/negative direction to avoid surfaces to looks overall brighter.
-	const float CenteredDither = Dither - 0.5f;
-	const float Dither8bits = CenteredDither * 1.0f / 255.0f;
-	const float Dither7bits = CenteredDither * 1.0f / 127.0f;
-	const float Dither6bits = CenteredDither * 1.0f / 63.0f;
-	const float Dither5bits = CenteredDither * 1.0f / 31.0f;
+	uint U12bits = saturate(UVs.x) * 4095.0f;
+	uint V12bits = saturate(UVs.y) * 4095.0f;
 
-	SpecCol = DitherIfNonBlack(SubstrateLinearToSrgb(saturate(SpecCol)), float3(Dither5bits, Dither6bits, Dither5bits));
-	Aniso = DitherIfNonBlack(saturate(Aniso), Dither8bits);
-
-	uint Packed =	(uint(SpecCol.r *  31.0f) & 0x1F) <<  0;	// Spec color R 5 bits
-	Packed |=		(uint(SpecCol.g *  63.0f) & 0x3F) <<  5;	// Spec color G 6 bits
-	Packed |=		(uint(SpecCol.b *  31.0f) & 0x1F) << 11;	// Spec Color B 5 bits
-	Packed |=		(uint(Aniso     * 255.0f) & 0xFF) << 16;	// Aniso        8 bits
-	Packed |=		(uint(ProfileId         ) & 0xFF) << 24;	// ProfileId    8 bits
+	uint Packed	 = U12bits;
+	Packed		|= V12bits << 12;
+	Packed		|= (uint(ProfileId) & 0xFF) << 24;
 
 	return Packed;
 }
 
-void UnpackToonCustomData(in uint PackedToonCustomData, inout float3 SpecCol, inout float Aniso, inout float ProfileId)
+void UnpackToonCustomData(in uint PackedToonCustomData, inout float2 UVs, inout float ProfileId)
 {
-	SpecCol		= SubstrateSrgbToLinear(float3(BitFieldExtractU32(PackedToonCustomData, 5, 0), BitFieldExtractU32(PackedToonCustomData, 6, 5), BitFieldExtractU32(PackedToonCustomData, 5, 11)) * float3(1.0f / 31.0f, 1.0f / 63.0f, 1.0f / 31.0f));
-	Aniso		= float(UnpackB8(PackedToonCustomData));
+	uint U12bits = float(BitFieldExtractU32(PackedToonCustomData, 12, 0));
+	uint V12bits = float(BitFieldExtractU32(PackedToonCustomData, 12, 12));
+
+	UVs = float2(U12bits, V12bits) * (1.0f / 4095.0f);
+
 	ProfileId	= float(BitFieldExtractU32(PackedToonCustomData, 8, 24)); // Stays in [0, 255]
 }
 
@@ -4212,6 +4237,11 @@ float UnpackR7(uint Value)
 uint PackR6(float Value, float Dither)
 {
 	return uint(Dither6bits(Value, Dither) * 63.0f);
+}
+
+uint PackR5(float Value, float Dither)
+{
+	return uint(Dither5bits(Value, Dither) * 31.0f);
 }
 
 // Simple Octahedral from "A Survey of Efficient Representations for Independent Unit Vectors" http://jcgt.org/published/0003/02/01/
@@ -4896,11 +4926,12 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 			#if SUBSTRATE_DEFERRED_SHADING
 			if (SubstrateHeader.GetComplexPathMode() == COMPLEXPATH_MODE_TOON)
 			{
-				float4 DiffuseRoughness		= UnpackColorGamma2ToLinearAlphaLinear(DataX);
-				TOON_DIFFUSEALBEDO(OutBSDF)	= DiffuseRoughness.xyz;
-				TOON_ROUGHNESS(OutBSDF)		= DiffuseRoughness.w;
-
-				UnpackToonCustomData(DataY, TOON_SPECULARCOLOR(OutBSDF), TOON_ANISOTROPY(OutBSDF), TOON_PROFILEID(OutBSDF));
+				TOON_BASECOLOR(OutBSDF)	= UnpackR6G6B5Gamma2(DataX);
+				TOON_SPECULAR(OutBSDF)	= UnpackR5(DataX >> 17);
+				TOON_METALLIC(OutBSDF)	= UnpackR5(DataX >> 22);
+				TOON_ROUGHNESS(OutBSDF)	= UnpackR5(DataX >> 27);
+		
+				UnpackToonCustomData(DataY, TOON_PATTERNUVS(OutBSDF), TOON_PROFILEID(OutBSDF));
 
 				BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_TRANSMITTANCE_SHADOW);
 
