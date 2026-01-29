@@ -208,8 +208,11 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				_initDoneEvent.Wait(cancellationToken);
-				if (!_initDoneEvent.IsSet)
+				try
+				{
+					_initDoneEvent.Wait(cancellationToken);
+				}
+				catch (OperationCanceledException)
 				{
 					return null;
 				}
