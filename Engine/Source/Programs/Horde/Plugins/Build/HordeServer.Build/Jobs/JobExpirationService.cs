@@ -51,7 +51,7 @@ namespace HordeServer.Jobs
 			DateTime currentTime = _clock.UtcNow;
 
 			// Timeout stuck running steps
-			await TimeoutStuckStepsAsync(currentTime, cancellationToken);
+			// await TimeoutStuckStepsAsync(currentTime, cancellationToken);
 
 			// Expire old jobs
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
