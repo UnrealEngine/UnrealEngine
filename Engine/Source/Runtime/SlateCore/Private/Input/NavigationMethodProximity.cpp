@@ -188,6 +188,16 @@ FNavigationMethodProximity::FCellSearchResult FNavigationMethodProximity::FindBe
 			return false;
 		}
 
+		// If the candidate is better, ensure its hierarchy is valid
+		if (!IsParentsEnabled(Candidate.Get()))
+		{
+			DisabledDestinations.Add(Candidate);
+#if WITH_SLATE_DEBUGGING
+			AddDebugIntermediateResult(Candidate, FDebuggingText::ParentDisabled);
+#endif
+			return false;
+		}
+
 		CellResult.Widget = Candidate;
 		CellResult.WidgetRect = CandidateRect;
 		CellResult.Distance = Distance;
