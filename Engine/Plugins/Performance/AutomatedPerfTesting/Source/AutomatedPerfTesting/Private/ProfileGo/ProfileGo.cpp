@@ -1131,7 +1131,7 @@ void UProfileGo::ExecuteProfileGoCommand(const FProfileGoCommandAPT& ProfileGoCo
 	{
 		// regular console command
 #if PLATFORM_IOS
-		if (CommandString.Contains(TEXT("profilegpu")) == false && CommandString.Contains(TEXT("screenshot")) == false)
+		if (ProfileGoCommand.Command.Contains(TEXT("profilegpu")) == false && ProfileGoCommand.Command.Contains(TEXT("screenshot")) == false)
 #endif
 		{
 			if (!ProfileGoCommand.CopyOutputToGameLog && ResultsFile)
