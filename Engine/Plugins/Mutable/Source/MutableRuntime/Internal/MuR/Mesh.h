@@ -29,6 +29,7 @@
 
 class FString;
 class USkeletalMesh;
+class UPhysicsAsset;
 
 namespace UE::Mutable::Private
 {
@@ -483,6 +484,12 @@ namespace UE::Mutable::Private
     	
 		/** Additional physics bodies referenced by the mesh that don't merge. */
 		TArray<TManagedPtr<const FPhysicsBody>> AdditionalPhysicsBodies;
+
+		/** Physics assets referenced by the mesh to be merged. */
+		TArray<TPassthroughObjectPtr<UPhysicsAsset>> PhysicsAssets;
+
+		/** Additional physics assets referenced by the mesh that don't merge. */
+		TArray<TPassthroughObjectPtr<UPhysicsAsset>> AdditionalPhysicsAssets;
 
 		/** 
 		 * Texture Layout blocks attached to this mesh. They are const because they could be shared with

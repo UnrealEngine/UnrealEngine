@@ -2896,76 +2896,60 @@ namespace UE::Mutable::Private
 					Result = CloneOrTakeOver(MoveTemp(SourceMesh));
 
 					using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
-					bool bIsTagList      = EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsTagList);
-					bool bIsResourceList = EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsResourceList);
-					bool bIsSkeletonList = EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSkeletonList);
 
-					if (bIsTagList)
+					// Append Tags
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsTagList) &&
+						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.Tags.ListAddress))
 					{
-						if (Program.ConstantUInt32Lists.IsValidIndex(OpArgs.Tags.ListAddress))
-						{
-							const TArray<uint32>& ConstantTagList = Program.ConstantUInt32Lists[OpArgs.Tags.ListAddress];
-							Result->Tags.Reserve(Result->Tags.Num() + ConstantTagList.Num());
+						const TArray<uint32>& ConstantTagList = Program.ConstantUInt32Lists[OpArgs.Tags.ListAddress];
+						Result->Tags.Reserve(Result->Tags.Num() + ConstantTagList.Num());
 
-							for (uint32 TagIndex : ConstantTagList)
+						for (uint32 TagIndex : ConstantTagList)
+						{
+							if (ensure(Program.ConstantStrings.IsValidIndex(TagIndex)))
 							{
-								if (Program.ConstantStrings.IsValidIndex(TagIndex))
-								{
-									Result->Tags.Add(Program.ConstantStrings[TagIndex]);
-								}
-								else
-								{
-									check(false);
-								}
+								Result->Tags.Add(Program.ConstantStrings[TagIndex]);
 							}
 						}
-						else
-						{
-							check(false);
-						}
+					}
+					else if(EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasTags) &&
+						Program.ConstantStrings.IsValidIndex(OpArgs.Tags.TagAddress))
+					{
+						Result->Tags.Add(Program.ConstantStrings[OpArgs.Tags.TagAddress]);
 					}
 					else
 					{
-						if (Program.ConstantStrings.IsValidIndex(OpArgs.Tags.TagAddress))
-						{
-							Result->Tags.Add(Program.ConstantStrings[OpArgs.Tags.TagAddress]);
-						}
-						else
-						{
-							check(false);
-						}
+						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasTags | OpEnumFlags::IsTagList));
 					}
-
-					if (bIsResourceList)
+					
+					// Append Streamed Resources
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsResourceList) &&
+						Program.ConstantUInt64Lists.IsValidIndex(OpArgs.ResourceIds.ListAddress))
 					{
-						if (Program.ConstantUInt64Lists.IsValidIndex(OpArgs.ResourceIds.ListAddress))
-						{
-							Result->StreamedResources.Append(Program.ConstantUInt64Lists[OpArgs.ResourceIds.ListAddress]);
-						}
-						else
-						{
-							check(false);
-						}
+						Result->StreamedResources.Append(Program.ConstantUInt64Lists[OpArgs.ResourceIds.ListAddress]);
 					}
-					else
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasResources))
 					{
 						Result->StreamedResources.Add(OpArgs.ResourceIds.ResourceId);
 					}
-
-					if (bIsSkeletonList)
+					else
 					{
-						if (Program.ConstantUInt32Lists.IsValidIndex(OpArgs.SkeletonIds.ListAddress))
-						{
-							Result->SkeletonIDs.Append(Program.ConstantUInt32Lists[OpArgs.SkeletonIds.ListAddress]);
-						}
-						else
-						{
-							check(false);
-						}
+						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsResourceList));
+					}
+					
+					// Append Skeletons 
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSkeletonList) &&
+						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.SkeletonIds.ListAddress))
+					{
+						Result->SkeletonIDs.Append(Program.ConstantUInt32Lists[OpArgs.SkeletonIds.ListAddress]);
+					}
+					else if(EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasSkeleton))
+					{
+						Result->SkeletonIDs.Add(OpArgs.SkeletonIds.SkeletonId);
 					}
 					else
 					{
-						Result->SkeletonIDs.Add(OpArgs.SkeletonIds.SkeletonId);
+						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSkeletonList));
 					}
 
 					if (Result->BonePosePriority != OpArgs.BonePosePriority)
@@ -2976,6 +2960,33 @@ namespace UE::Mutable::Private
 						{
 							BonePose.BonePosePriority = OpArgs.BonePosePriority;
 						}
+					}
+
+					if (OpArgs.PhysicsAssetId != PASSTHROUGH_ID_INVALID)
+					{
+						Result->PhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.PhysicsAssetId));
+					}
+
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList) &&
+						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.AdditionalPhysicsAssetsIds.ListAddress))
+					{
+						const TArray<uint32>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AdditionalPhysicsAssetsIds.ListAddress];
+						Result->AdditionalPhysicsAssets.Reserve(Result->AdditionalPhysicsAssets.Num() + ConstantPassthroughIdList.Num());
+
+						for (uint32 PassthroughId : ConstantPassthroughIdList)
+						{
+							check(PassthroughId != PASSTHROUGH_ID_INVALID);
+							Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(PassthroughId));
+						}
+					}
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAdditionalPhysicsAsset))
+					{
+						check(OpArgs.AdditionalPhysicsAssetsIds.PassthroughID != PASSTHROUGH_ID_INVALID);
+						Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughID));
+					}
+					else
+					{
+						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList));
 					}
 				}
 

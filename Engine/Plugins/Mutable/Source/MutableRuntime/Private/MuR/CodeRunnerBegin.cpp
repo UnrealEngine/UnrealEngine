@@ -2232,7 +2232,36 @@ namespace UE::Mutable::Private
 
 					const OP::MeshAddMetadataArgs OpArgs = Program.GetOpArgs<OP::MeshAddMetadataArgs>(Item.At);
 					PushOp(FScheduledOpInline(OpArgs.Source, Item));
-					
+
+					using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
+
+					if (OpArgs.PhysicsAssetId != PASSTHROUGH_ID_INVALID)
+					{
+						PassthroughObjectLoader->Add<UPhysicsAsset>(OpArgs.PhysicsAssetId);
+					}
+
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList) &&
+						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.AdditionalPhysicsAssetsIds.ListAddress))
+					{
+						const TArray<uint32>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AdditionalPhysicsAssetsIds.ListAddress];
+						
+						for (uint32 PassthroughId : ConstantPassthroughIdList)
+						{
+							if (PassthroughId != PASSTHROUGH_ID_INVALID)
+							{
+								PassthroughObjectLoader->Add<UPhysicsAsset>(PassthroughId);
+							}
+						}
+					}
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAdditionalPhysicsAsset))
+					{
+						PassthroughObjectLoader->Add<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughID);
+					}
+					else
+					{
+						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList));
+					}
+
 					StoreNone(Item);
 					break;
 				}

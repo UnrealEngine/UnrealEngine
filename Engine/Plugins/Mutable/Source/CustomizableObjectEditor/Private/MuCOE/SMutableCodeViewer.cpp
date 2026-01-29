@@ -1565,33 +1565,40 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 
 		using OpEnumFlags = UE::Mutable::Private::OP::MeshAddMetadataArgs::EnumFlags;
 
-		// Set count to 1 if is not a list.
-		int32 TagCount      = int32(!EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsTagList));
-		int32 ResourceCount = int32(!EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsResourceList));
-		int32 SkeletonCount = int32(!EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsSkeletonList));
-
-		if (!TagCount)
+		int32 TagCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasTags) ? 1 : 0;
+		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsTagList) &&
+			InProgram.ConstantUInt32Lists.IsValidIndex(Args.Tags.ListAddress))
 		{
-			TagCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.Tags.ListAddress) 
-					? InProgram.ConstantUInt32Lists[Args.Tags.ListAddress].Num() 
-					: 0;
+			TagCount = InProgram.ConstantUInt32Lists[Args.Tags.ListAddress].Num();
 		}
 
-		if (!ResourceCount)
+		int32 ResourceCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasResources) ? 1 : 0;;
+		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsResourceList) &&
+			ensure(InProgram.ConstantUInt64Lists.IsValidIndex(Args.ResourceIds.ListAddress)))
 		{
 			ResourceCount = InProgram.ConstantUInt64Lists.IsValidIndex(Args.ResourceIds.ListAddress) 
 					? InProgram.ConstantUInt64Lists[Args.ResourceIds.ListAddress].Num() 
 					: 0;
 		}
 
-		if (!SkeletonCount)
+		int32 SkeletonCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasSkeleton) ? 1 : 0;
+		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsSkeletonList) &&
+			ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.SkeletonIds.ListAddress)))
 		{
-			SkeletonCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.SkeletonIds.ListAddress) 
-					? InProgram.ConstantUInt32Lists[Args.SkeletonIds.ListAddress].Num() 
-					: 0;
+			SkeletonCount = InProgram.ConstantUInt32Lists[Args.SkeletonIds.ListAddress].Num();
 		}
 
-		FString Caption = FString::Printf(TEXT("add %d tags %d resources and %d skeletons to "), TagCount, ResourceCount, SkeletonCount);
+		const int32 PhysicsAssetCount = Args.PhysicsAssetId != UE::Mutable::Private::PASSTHROUGH_ID_INVALID ? 1 : 0;
+
+		int32 AdditionalPhysicsAssetCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasAdditionalPhysicsAsset) ? 1 : 0;
+		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList) &&
+			ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.AdditionalPhysicsAssetsIds.ListAddress)))
+		{
+			AdditionalPhysicsAssetCount = InProgram.ConstantUInt32Lists[Args.AdditionalPhysicsAssetsIds.ListAddress].Num();
+		}
+
+		FString Caption = FString::Printf(TEXT("add %d Tags, %d Resources, %d Skeleton, %d PhysicsAsset, and %d Additional PhysicsAssets to "),
+			TagCount, ResourceCount, SkeletonCount, PhysicsAssetCount, AdditionalPhysicsAssetCount);
 		AddOpFunc(Args.Source, Caption);
 
 		break;

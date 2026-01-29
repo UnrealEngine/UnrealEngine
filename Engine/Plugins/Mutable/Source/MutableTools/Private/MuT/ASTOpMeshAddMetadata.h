@@ -12,7 +12,7 @@ namespace UE::Mutable::Private
 {
 	struct FProgram;
 
-	/** Add tags to a mesh. */
+	/** Add metadata to a mesh. */
 	class ASTOpMeshAddMetadata final : public ASTOp
 	{
 	public:
@@ -31,6 +31,13 @@ namespace UE::Mutable::Private
 
 		/** Bone Pose priority when merging two meshes. */
 		int16 BonePosePriority = 0;
+
+		/** PhysicsAsset to add */
+		PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
+
+		/** Additional PhysicsAssets */
+		TArray<PASSTHROUGH_ID> AdditionalPhysicsAssetIds;
+
 
 	public:
 

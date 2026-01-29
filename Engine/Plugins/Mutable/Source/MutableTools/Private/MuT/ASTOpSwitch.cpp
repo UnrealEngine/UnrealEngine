@@ -711,11 +711,14 @@ namespace UE::Mutable::Private
 			{
 			case EOpType::ME_ADDMETADATA:
 			{
-				// Move the add tags out of the switch if all tags are the same
+				// Move the metadata out of the switch if all metadatas are the same
 				bool bAllMetadataIsTheSame = true;
 				TArray<FString> Tags;
 				TArray<uint64> ResourceIds;
 				TArray<uint32> SkeletonIds;
+				int16 BonePosePriority = 0;
+				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
+				TArray<uint32> AdditionalPhysicsAssetIds;
 
 				if (Default)
 				{
@@ -724,6 +727,9 @@ namespace UE::Mutable::Private
 					Tags = Typed->Tags;
 					ResourceIds = Typed->ResourceIds;
 					SkeletonIds = Typed->SkeletonIds;
+					BonePosePriority = Typed->BonePosePriority;
+					PhysicsAssetId = Typed->PhysicsAssetId;
+					AdditionalPhysicsAssetIds = Typed->AdditionalPhysicsAssetIds;
 				}
 
 				for (const FCase& Case : Cases)
@@ -735,16 +741,22 @@ namespace UE::Mutable::Private
 
 					check(Case.Branch->GetOpType() == EOpType::ME_ADDMETADATA);
 					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Case.Branch.child().get());
-					if (Tags.IsEmpty() && ResourceIds.IsEmpty() && SkeletonIds.IsEmpty())
+					if (Tags.IsEmpty() && ResourceIds.IsEmpty() && SkeletonIds.IsEmpty() && PhysicsAssetId == PASSTHROUGH_ID_INVALID && AdditionalPhysicsAssetIds.IsEmpty())
 					{
 						Tags = Typed->Tags;
 						ResourceIds = Typed->ResourceIds;
 						SkeletonIds = Typed->SkeletonIds;
+						BonePosePriority = Typed->BonePosePriority;
+						PhysicsAssetId = Typed->PhysicsAssetId;
+						AdditionalPhysicsAssetIds = Typed->AdditionalPhysicsAssetIds;
 					}
 					else if (
 							Typed->Tags != Tags || 
 							Typed->ResourceIds != ResourceIds || 
-							Typed->SkeletonIds != SkeletonIds)
+							Typed->SkeletonIds != SkeletonIds ||
+							Typed->BonePosePriority != BonePosePriority ||
+							Typed->PhysicsAssetId != PhysicsAssetId ||
+							Typed->AdditionalPhysicsAssetIds != AdditionalPhysicsAssetIds)
 					{
 						bAllMetadataIsTheSame = false;
 						break;
@@ -757,6 +769,9 @@ namespace UE::Mutable::Private
 					New->Tags = Tags;
 					New->ResourceIds = ResourceIds;
 					New->SkeletonIds = SkeletonIds;
+					New->BonePosePriority= BonePosePriority;
+					New->PhysicsAssetId = PhysicsAssetId;
+					New->AdditionalPhysicsAssetIds = AdditionalPhysicsAssetIds;
 
 					{
 						Ptr<ASTOpSwitch> NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(this);

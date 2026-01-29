@@ -811,12 +811,23 @@ namespace UE::Mutable::Private
 				}
 
 				// Separate metadata from the mesh
-				TArray<FString> Tags = ReferenceMesh->Tags;
-				TArray<uint64> ResourceIds = ReferenceMesh->StreamedResources;
-				TArray<uint32> SkeletonIds = ReferenceMesh->SkeletonIDs;
-				int32 BonePosePriority = 0;
+				TArray<FString> Tags = ReferenceMesh->Tags; // __AnimBP Tags are added to the ReferenceMesh
 
-				if (Mesh->Tags.Num() + Mesh->StreamedResources.Num() + Mesh->SkeletonIDs.Num() > 0 || Mesh->BonePosePriority != 0)
+				TArray<uint64> ResourceIds;
+				TArray<uint32> SkeletonIds;
+				int16 BonePosePriority = 0;
+				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
+				TArray<PASSTHROUGH_ID> AdditionalPhysicsAssetId;
+
+				const bool bMeshHasMetadata = ReferenceMesh->Tags.Num() ||
+					Mesh->SkeletonIDs.Num() > 0 ||
+					Mesh->Tags.Num() ||
+					Mesh->StreamedResources.Num() ||
+					Mesh->BonePosePriority != 0 ||
+					Mesh->PhysicsAssets.Num() ||
+					Mesh->AdditionalPhysicsAssets.Num();
+
+				if (bMeshHasMetadata)
 				{
 					for (FString& Tag : Mesh->Tags)
 					{
@@ -835,12 +846,25 @@ namespace UE::Mutable::Private
 
 					BonePosePriority = Mesh->BonePosePriority;
 
+					if (Mesh->PhysicsAssets.Num())
+					{
+						check(Mesh->PhysicsAssets.Num() == 1);
+						PhysicsAssetId =  Mesh->PhysicsAssets[0].GetId();
+					}
+
+					for (const TPassthroughObjectPtr<UPhysicsAsset>& AdditionalPhysicsAsset : Mesh->AdditionalPhysicsAssets)
+					{
+						AdditionalPhysicsAssetId.Add(AdditionalPhysicsAsset.GetId());
+					}
+
 					TManagedPtr<FMesh> MetadatalessMesh = CloneOrTakeOver(MoveTemp(Mesh));
 
 					MetadatalessMesh->Tags.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->StreamedResources.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->SkeletonIDs.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->BonePosePriority = 0;
+					MetadatalessMesh->PhysicsAssets.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->AdditionalPhysicsAssets.SetNum(0, EAllowShrinking::No);
 
 					Mesh = MetadatalessMesh;
 				}
@@ -912,7 +936,7 @@ namespace UE::Mutable::Private
 				Result.BaseMeshOp = LastMeshOp;
 
 				// Add the metadata operation
-				if (Tags.Num() + ResourceIds.Num() + SkeletonIds.Num() > 0 || BonePosePriority != 0)
+				if (bMeshHasMetadata)
 				{
 					Ptr<ASTOpMeshAddMetadata> AddMetadataOp = new ASTOpMeshAddMetadata;
 					AddMetadataOp->Source = LastMeshOp;
@@ -921,6 +945,9 @@ namespace UE::Mutable::Private
 					AddMetadataOp->ResourceIds = MoveTemp(ResourceIds);
 					AddMetadataOp->SkeletonIds = MoveTemp(SkeletonIds);
 					AddMetadataOp->BonePosePriority = BonePosePriority;
+
+					AddMetadataOp->PhysicsAssetId = PhysicsAssetId;
+					AddMetadataOp->AdditionalPhysicsAssetIds = MoveTemp(AdditionalPhysicsAssetId);
 
 					LastMeshOp = AddMetadataOp;
 				}

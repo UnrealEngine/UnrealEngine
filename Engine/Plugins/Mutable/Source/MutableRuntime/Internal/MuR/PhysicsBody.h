@@ -165,7 +165,7 @@ namespace UE::Mutable::Private
 		UE_API void SetBodyCount(int32 B);
 		UE_API int32 GetBodyCount() const;
 	
-		UE_API void SetBody(int32 BodyIndex, FName BoneName, int32 CustomId = INDEX_NONE);
+		UE_API void SetBody(int32 BodyIndex, FName BoneName);
 
 		UE_API FName GetBodyBoneName(int32 Index) const;
 
@@ -271,7 +271,6 @@ namespace UE::Mutable::Private
 		TArray<FName> BodiesBoneNames; // Runtime
 		TArray<uint32> BoneIds; // Serialized
 		TArray<FPhysicsBodyAggregate> Bodies;
-		TArray<int32> BodiesCustomIds;
 
 		bool bBodiesModified = false;
 
@@ -284,7 +283,6 @@ namespace UE::Mutable::Private
         	return CustomId        == Other.CustomId        &&
 				   BoneIds		   == Other.BoneIds			&&
         		   Bodies          == Other.Bodies          &&
-        	       BodiesCustomIds == Other.BodiesCustomIds &&
 				   bBodiesModified == Other.bBodiesModified;
         }
 	};

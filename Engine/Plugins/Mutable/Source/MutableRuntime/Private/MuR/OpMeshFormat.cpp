@@ -695,7 +695,9 @@ namespace UE::Mutable::Private
 
 		// Copy the rest of the data
 		Result->SetSkeleton(Source->GetSkeleton());
+
 		Result->SetPhysicsBody(Source->GetPhysicsBody());
+		Result->PhysicsAssets = Source->PhysicsAssets;
 
 		Result->Layouts.Empty();
 		for (const TManagedPtr<const FLayout>& Layout : Source->Layouts)
@@ -717,6 +719,7 @@ namespace UE::Mutable::Private
 
 		// A shallow copy is done here, it should not be a problem.
 		Result->AdditionalPhysicsBodies = Source->AdditionalPhysicsBodies;
+		Result->AdditionalPhysicsAssets = Source->AdditionalPhysicsAssets;
 
 		Result->Surfaces = Source->Surfaces;
 		Result->ClothSections = Source->ClothSections;

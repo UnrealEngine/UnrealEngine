@@ -3309,7 +3309,7 @@ void UCustomizableObjectPrivate::LogMemory()
 		int32 PhysicsTotal = Program.ConstantPhysicsBodies.GetAllocatedSize();
 		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody>& Entry : Program.ConstantPhysicsBodies)
 		{
-			PhysicsTotal += sizeof(UE::Mutable::Private::FPhysicsBody) + Entry->BodiesBoneNames.GetAllocatedSize() + Entry->Bodies.GetAllocatedSize() + Entry->BodiesCustomIds.GetAllocatedSize();
+			PhysicsTotal += sizeof(UE::Mutable::Private::FPhysicsBody) + Entry->BodiesBoneNames.GetAllocatedSize() + Entry->Bodies.GetAllocatedSize();
 			for (const UE::Mutable::Private::FPhysicsBodyAggregate& Body : Entry->Bodies)
 			{
 				PhysicsTotal += Body.Spheres.GetAllocatedSize() + Body.Boxes.GetAllocatedSize() + Body.Convex.GetAllocatedSize() + Body.Sphyls.GetAllocatedSize() + Body.TaperedCapsules.GetAllocatedSize();
@@ -3413,7 +3413,6 @@ void UCustomizableObjectPrivate::LogMemory()
 bool FAnimBpOverridePhysicsAssetsInfo::operator==(const FAnimBpOverridePhysicsAssetsInfo& Rhs) const
 {
 	return AnimInstanceClass == Rhs.AnimInstanceClass &&
-		SourceAsset == Rhs.SourceAsset &&
 		PropertyIndex == Rhs.PropertyIndex;
 }
 
@@ -3484,25 +3483,20 @@ uint32 GetTypeHash(const FTextureCache::FId& Key)
 FArchive& operator<<(FArchive& Ar, FAnimBpOverridePhysicsAssetsInfo& Info)
 {
 	FString AnimInstanceClassPathString;
-	FString PhysicsAssetPathString;
 
 	if (Ar.IsLoading())
 	{
 		Ar << AnimInstanceClassPathString;
-		Ar << PhysicsAssetPathString;
 		Ar << Info.PropertyIndex;
 
 		Info.AnimInstanceClass = TSoftClassPtr<UAnimInstance>(AnimInstanceClassPathString);
-		Info.SourceAsset = TSoftObjectPtr<UPhysicsAsset>(FSoftObjectPath(PhysicsAssetPathString));
 	}
 
 	if (Ar.IsSaving())
 	{
 		AnimInstanceClassPathString = Info.AnimInstanceClass.ToString();
-		PhysicsAssetPathString = Info.SourceAsset.ToString();
 
 		Ar << AnimInstanceClassPathString;
-		Ar << PhysicsAssetPathString;
 		Ar << Info.PropertyIndex;
 	}
 

@@ -73,23 +73,6 @@ ENUM_CLASS_FLAGS(ECOInstanceFlags);
 
 
 USTRUCT()
-struct FReferencedPhysicsAssets
-{
-	GENERATED_USTRUCT_BODY();
-	
-	TArray<int32> PhysicsAssetToLoad;
-	
-	UPROPERTY(Transient)
-	TArray< TObjectPtr<UPhysicsAsset> > PhysicsAssetsToMerge;
-
-	TArray<int32> AdditionalPhysicsAssetsToLoad;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UPhysicsAsset>> AdditionalPhysicsAssets;
-};
-
-
-USTRUCT()
 struct FReferencedSkeletons
 {
 	GENERATED_USTRUCT_BODY();
@@ -137,10 +120,6 @@ struct FCustomizableInstanceComponentData
 	UPROPERTY(Transient)
 	FReferencedSkeletons Skeletons;
 	
-	/** PhysicsAssets required by the current generated instance. PhysicsAssets to be loaded and merged.*/
-	UPROPERTY(Transient)
-	FReferencedPhysicsAssets PhysicsAssets;
-
 	FComponentDescriptor LastComponentDescriptor;
 
 	UPROPERTY(Transient)

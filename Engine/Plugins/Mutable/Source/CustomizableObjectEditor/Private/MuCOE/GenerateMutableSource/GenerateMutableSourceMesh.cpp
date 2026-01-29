@@ -729,153 +729,6 @@ TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(FMutableG
 	return Result;
 }
 
-// Could be removed but may produce patch size
-TArray<uint8> MakePhysicsAssetBodySetupRelevancyMap(const FMutableCompilationContext& Context, UPhysicsAsset* Asset, const UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>& Mesh)
-{
-	const int32 BodySetupsNum = Asset->SkeletalBodySetups.Num();
-
-	TArray<uint8> RelevancyMap;
-	RelevancyMap.Init(0, BodySetupsNum);
-
-	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton = Mesh->GetSkeleton();
-	if (!Skeleton)
-	{
-		return RelevancyMap;
-	}
-
-	for (int32 BodyIndex = 0; BodyIndex < BodySetupsNum; ++BodyIndex)
-	{
-		RelevancyMap[BodyIndex] = Skeleton->BoneNames.Find(Asset->SkeletalBodySetups[BodyIndex]->BoneName) != INDEX_NONE;
-	}
-
-	return RelevancyMap;
-}
-
-UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysicsBodyFromAsset(UPhysicsAsset* Asset, const UE::Mutable::Private::FSkeleton& MutableSkeleton, const TArray<uint8>& BodySetupRelevancyMap)
-{
-	check(Asset);
-	check(Asset->SkeletalBodySetups.Num() == BodySetupRelevancyMap.Num());
-
-	// Find BodySetups with relevant bones.
-	TArray<TObjectPtr<USkeletalBodySetup>>& SkeletalBodySetups = Asset->SkeletalBodySetups;
-	
-	const int32 NumRelevantSetups = Algo::CountIf(BodySetupRelevancyMap, [](uint8 V) { return V; });
-
-	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> PhysicsBody = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FPhysicsBody>();
-	
-	PhysicsBody->SetBodyCount(NumRelevantSetups);
-
-	auto GetKBodyElemFlags = [](const FKShapeElem& KElem) -> uint32
-	{
-		uint8 ElemCollisionEnabled = static_cast<uint8>( KElem.GetCollisionEnabled() );
-		
-		uint32 Flags = static_cast<uint32>( ElemCollisionEnabled );
-		Flags = Flags | (static_cast<uint32>(KElem.GetContributeToMass()) << 8);
-
-		return Flags; 
-	};
-
-	for (int32 B = 0, SourceBodyIndex = 0; B < NumRelevantSetups; ++B)
-	{
-		if (!BodySetupRelevancyMap[SourceBodyIndex])
-		{
-			continue;
-		}
-
-		TObjectPtr<USkeletalBodySetup>& BodySetup = SkeletalBodySetups[SourceBodyIndex++];
-
-		PhysicsBody->SetBody(B, BodySetup->BoneName, INDEX_NONE);
-		
-		const int32 NumSpheres = BodySetup->AggGeom.SphereElems.Num();
-		PhysicsBody->SetSphereCount(B, NumSpheres);
-
-		for (int32 I = 0; I < NumSpheres; ++I)
-		{
-			const FKSphereElem& SphereElem = BodySetup->AggGeom.SphereElems[I];
-			PhysicsBody->SetSphere(B, I, FVector3f(SphereElem.Center), SphereElem.Radius);
-
-			const FString ElemName = SphereElem.GetName().ToString();
-			PhysicsBody->SetSphereName(B, I, TCHAR_TO_ANSI(*ElemName));	
-			PhysicsBody->SetSphereFlags(B, I, GetKBodyElemFlags(SphereElem));
-		}
-
-		const int32 NumBoxes = BodySetup->AggGeom.BoxElems.Num();
-		PhysicsBody->SetBoxCount(B, NumBoxes);
-
-		for (int32 I = 0; I < NumBoxes; ++I)
-		{
-			const FKBoxElem& BoxElem = BodySetup->AggGeom.BoxElems[I];
-			PhysicsBody->SetBox(B, I, 
-					FVector3f(BoxElem.Center), 
-					FQuat4f(BoxElem.Rotation.Quaternion()), 
-					FVector3f(BoxElem.X, BoxElem.Y, BoxElem.Z));
-
-			const FString KElemName = BoxElem.GetName().ToString();
-			PhysicsBody->SetBoxName(B, I, TCHAR_TO_ANSI(*KElemName));
-			PhysicsBody->SetBoxFlags(B, I, GetKBodyElemFlags(BoxElem));
-		}
-
-		const int32 NumConvex = BodySetup->AggGeom.ConvexElems.Num();
-		PhysicsBody->SetConvexCount(B, NumConvex);
-		for (int32 I = 0; I < NumConvex; ++I)
-		{
-			const FKConvexElem& ConvexElem = BodySetup->AggGeom.ConvexElems[I];
-
-			// Convert to FVector3f
-			TArray<FVector3f> VertexData;
-			VertexData.SetNumUninitialized(ConvexElem.VertexData.Num());
-			for (int32 Elem = VertexData.Num() - 1; Elem >= 0; --Elem)
-			{
-				VertexData[Elem] = FVector3f(ConvexElem.VertexData[Elem]);
-			}
-			
-			PhysicsBody->SetConvexMesh(B, I,
-					TArrayView<const FVector3f>(VertexData.GetData(), ConvexElem.VertexData.Num()),
-					TArrayView<const int32>(ConvexElem.IndexData.GetData(), ConvexElem.IndexData.Num()));
-
-			PhysicsBody->SetConvexTransform(B, I, FTransform3f(ConvexElem.GetTransform()));
-			
-			const FString KElemName = ConvexElem.GetName().ToString();
-			PhysicsBody->SetConvexName(B, I, TCHAR_TO_ANSI(*KElemName));
-			PhysicsBody->SetConvexFlags(B, I, GetKBodyElemFlags(ConvexElem));
-		}
-
-		const int32 NumSphyls = BodySetup->AggGeom.SphylElems.Num();
-		PhysicsBody->SetSphylCount( B, NumSphyls );
-
-		for (int32 I = 0; I < NumSphyls; ++I)
-		{
-			const FKSphylElem& SphylElem = BodySetup->AggGeom.SphylElems[I];
-			PhysicsBody->SetSphyl( B, I, 
-					FVector3f(SphylElem.Center), 
-					FQuat4f(SphylElem.Rotation.Quaternion()), 
-					SphylElem.Radius, SphylElem.Length );
-
-			const FString KElemName = SphylElem.GetName().ToString();
-			PhysicsBody->SetSphylName(B, I, TCHAR_TO_ANSI(*KElemName));
-			PhysicsBody->SetSphylFlags(B, I, GetKBodyElemFlags(SphylElem));
-		}
-
-		const int32 NumTaperedCapsules = BodySetup->AggGeom.TaperedCapsuleElems.Num();
-		PhysicsBody->SetTaperedCapsuleCount( B, NumTaperedCapsules );
-
-		for (int32 I = 0; I < NumTaperedCapsules; ++I)
-		{
-			const FKTaperedCapsuleElem& TaperedCapsuleElem = BodySetup->AggGeom.TaperedCapsuleElems[I];
-			PhysicsBody->SetTaperedCapsule(B, I, 
-					FVector3f(TaperedCapsuleElem.Center), 
-					FQuat4f(TaperedCapsuleElem.Rotation.Quaternion()), 
-					TaperedCapsuleElem.Radius0, TaperedCapsuleElem.Radius1, TaperedCapsuleElem.Length);
-			
-			const FString KElemName = TaperedCapsuleElem.GetName().ToString();
-			PhysicsBody->SetTaperedCapsuleName(B, I, TCHAR_TO_ANSI(*KElemName));
-			PhysicsBody->SetTaperedCapsuleFlags(B, I, GetKBodyElemFlags(TaperedCapsuleElem));
-		}
-	}
-
-	return PhysicsBody;
-}
-
 
 namespace UE::Mutable::Private
 {
@@ -1260,7 +1113,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	bool bBoneMapModified = false;
 	TArray<FBoneIndexType> BoneMap;
 
-	// Check if the Skeleton is valid and build the UE::Mutable::Private::Skeleton
+	// Check if the Skeleton is valid and build the UE::Mutable::Private::FSkeleton
 	if (!bIgnoreSkinning)
 	{
 		const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
@@ -1526,11 +1379,11 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		// cache the result here to avoid calling it repeatedly.
 		const TArray<UMorphTarget*>& SkeletalMeshMorphTargets = SkeletalMesh->GetMorphTargets();
 
-		// Find realtime MorphTargets to be used.
+		// Find real-time MorphTargets to be used.
 		TArray<const UMorphTarget*> UsedMorphTargets;
 		UsedMorphTargets.Reserve(SkeletalMeshMorphTargets.Num());
 
-		// Add SkeletalMesh node used defined realtime morph targets to a temporal array where
+		// Add SkeletalMesh node used defined real-time morph targets to a temporal array where
 		// the actual to be used real-time morphs names will be placed.        
 		TArray<FName> UsedMorphTargetsNames = Invoke([&]()
 			{
@@ -1973,236 +1826,29 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 	if (!bIgnorePhysics && SkeletalMesh->GetPhysicsAsset() && MutableMesh->GetSkeleton() && Context.Options.bPhysicsAssetMergeEnabled)
 	{
-		// Find BodySetups with relevant bones.
-		TArray<TObjectPtr<USkeletalBodySetup>>& SkeletalBodySetups = SkeletalMesh->GetPhysicsAsset()->SkeletalBodySetups;
+		UPhysicsAsset& PhysicsAsset = *SkeletalMesh->GetPhysicsAsset();
 
-		TArray<TObjectPtr<USkeletalBodySetup>> RelevantBodySetups;
-		RelevantBodySetups.Reserve(SkeletalBodySetups.Num());
+		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> PhysicsBody = UnrealConversionUtils::CreatePhysicsBodyForMesh(PhysicsAsset, *MutableMesh);
 
-		TArray<uint8> DiscardedBodySetups;
-		DiscardedBodySetups.Init(1, SkeletalBodySetups.Num());
-
-		const UE::Mutable::Private::FSkeleton& MutableSkeleton = *MutableMesh->GetSkeleton();
-
-		for (int32 BodySetupIndex = 0; BodySetupIndex < SkeletalBodySetups.Num(); ++BodySetupIndex)
+		if (PhysicsBody)
 		{
-			TObjectPtr<USkeletalBodySetup>& BodySetup = SkeletalBodySetups[BodySetupIndex];
-			if (!BodySetup)
+			MutableMesh->SetPhysicsBody(PhysicsBody);
+			MutableMesh->PhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(PhysicsAsset));
+
+			// Set Physics usage flag
+			const int32 NumBodySetups = PhysicsBody->GetBodyCount();
+			for (int32 BodyIndex = 0; BodyIndex < NumBodySetups; ++BodyIndex)
 			{
-				continue;
-			}
 
-			const int32 BonePoseIndex = MutableMesh->FindBonePoseByBoneIndex(MutableSkeleton.BoneNames.Find(BodySetup->BoneName));
-
-			if (BonePoseIndex == INDEX_NONE)
-			{
-				continue;
-			}
-
-			RelevantBodySetups.Add(BodySetup);
-			DiscardedBodySetups[BodySetupIndex] = 0;
-			EnumAddFlags(MutableMesh->BonePoses[BonePoseIndex].BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Physics);
-		}
-
-		const int32 NumDiscardedSetups = Algo::CountIf(DiscardedBodySetups, [](const uint8& V) { return V; });
-
-		constexpr bool bOptOutOfIncompleteBodyWarnings = true;
-		if (NumDiscardedSetups > 0 && !bOptOutOfIncompleteBodyWarnings)
-		{
-			FString PhysicsSetupsRemovedMsg =
-				FString::Printf(TEXT("PhysicsBodySetups in %s attached to bones"), *(SkeletalMesh->GetPhysicsAsset()->GetName()));
-
-			constexpr int32 MaxNumDiscardedShown = 3;
-
-			int32 NumDiscardedShown = 0;
-			for (int32 I = 0; I < SkeletalBodySetups.Num() && NumDiscardedShown < MaxNumDiscardedShown; ++I)
-			{
-				if (DiscardedBodySetups[I] && SkeletalBodySetups[I])
-				{
-					PhysicsSetupsRemovedMsg += (NumDiscardedShown <= 0 ? " " : ", ") + SkeletalBodySetups[I]->BoneName.ToString();
-					++NumDiscardedShown;
-				}
-			}
-
-			if (NumDiscardedShown < NumDiscardedSetups)
-			{
-				PhysicsSetupsRemovedMsg += FString::Printf(TEXT("... and %d more "), NumDiscardedSetups - MaxNumDiscardedShown);
-			}
-
-			PhysicsSetupsRemovedMsg += FString::Printf(TEXT("have been discarded because they are not present in the SkeletalMesh [%s] Skeleton."),
-				*SkeletalMesh->GetName());
-
-			Context.Log(FText::FromString(PhysicsSetupsRemovedMsg), Source.MessageContext, EMessageSeverity::Warning);
-		}
-
-		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> PhysicsBody = 
-				UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FPhysicsBody>();
-
-		const int32 NumBodySetups = RelevantBodySetups.Num();
-		PhysicsBody->SetBodyCount(NumBodySetups);
-
-		auto GetKBodyElemFlags = [](const FKShapeElem& KElem) -> uint32
-			{
-				uint8 ElemCollisionEnabled = static_cast<uint8>(KElem.GetCollisionEnabled());
-
-				uint32 Flags = static_cast<uint32>(ElemCollisionEnabled);
-				Flags = Flags | (static_cast<uint32>(KElem.GetContributeToMass()) << 8);
-
-				return Flags;
-			};
-
-		for (int32 B = 0; B < NumBodySetups; ++B)
-		{
-			TObjectPtr<USkeletalBodySetup>& BodySetup = RelevantBodySetups[B];
-
-			PhysicsBody->SetBody(B, BodySetup->BoneName);
-
-			const int32 NumSpheres = BodySetup->AggGeom.SphereElems.Num();
-			PhysicsBody->SetSphereCount(B, NumSpheres);
-
-			for (int32 I = 0; I < NumSpheres; ++I)
-			{
-				const FKSphereElem& SphereElem = BodySetup->AggGeom.SphereElems[I];
-				PhysicsBody->SetSphere(B, I, FVector3f(SphereElem.Center), SphereElem.Radius);
-
-				const FString ElemName = SphereElem.GetName().ToString();
-				PhysicsBody->SetSphereName(B, I, StringCast<ANSICHAR>(*ElemName).Get());
-				PhysicsBody->SetSphereFlags(B, I, GetKBodyElemFlags(SphereElem));
-			}
-
-			const int32 NumBoxes = BodySetup->AggGeom.BoxElems.Num();
-			PhysicsBody->SetBoxCount(B, NumBoxes);
-
-			for (int32 I = 0; I < NumBoxes; ++I)
-			{
-				const FKBoxElem& BoxElem = BodySetup->AggGeom.BoxElems[I];
-				PhysicsBody->SetBox(B, I,
-					FVector3f(BoxElem.Center),
-					FQuat4f(BoxElem.Rotation.Quaternion()),
-					FVector3f(BoxElem.X, BoxElem.Y, BoxElem.Z));
-
-				const FString KElemName = BoxElem.GetName().ToString();
-				PhysicsBody->SetBoxName(B, I, StringCast<ANSICHAR>(*KElemName).Get());
-				PhysicsBody->SetBoxFlags(B, I, GetKBodyElemFlags(BoxElem));
-			}
-
-			const int32 NumConvex = BodySetup->AggGeom.ConvexElems.Num();
-			PhysicsBody->SetConvexCount(B, NumConvex);
-			for (int32 I = 0; I < NumConvex; ++I)
-			{
-				const FKConvexElem& ConvexElem = BodySetup->AggGeom.ConvexElems[I];
-
-				// Convert to FVector3f
-				TArray<FVector3f> VertexData;
-				VertexData.SetNumUninitialized(ConvexElem.VertexData.Num());
-				for (int32 Elem = VertexData.Num() - 1; Elem >= 0; --Elem)
-				{
-					VertexData[Elem] = FVector3f(ConvexElem.VertexData[Elem]);
-				}
-
-				PhysicsBody->SetConvexMesh(B, I,
-					TArrayView<const FVector3f>(VertexData.GetData(), ConvexElem.VertexData.Num()),
-					TArrayView<const int32>(ConvexElem.IndexData.GetData(), ConvexElem.IndexData.Num()));
-
-				PhysicsBody->SetConvexTransform(B, I, FTransform3f(ConvexElem.GetTransform()));
-
-				const FString KElemName = ConvexElem.GetName().ToString();
-				PhysicsBody->SetConvexName(B, I, StringCast<ANSICHAR>(*KElemName).Get());
-				PhysicsBody->SetConvexFlags(B, I, GetKBodyElemFlags(ConvexElem));
-			}
-
-			const int32 NumSphyls = BodySetup->AggGeom.SphylElems.Num();
-			PhysicsBody->SetSphylCount(B, NumSphyls);
-
-			for (int32 I = 0; I < NumSphyls; ++I)
-			{
-				const FKSphylElem& SphylElem = BodySetup->AggGeom.SphylElems[I];
-				PhysicsBody->SetSphyl(B, I,
-					FVector3f(SphylElem.Center),
-					FQuat4f(SphylElem.Rotation.Quaternion()),
-					SphylElem.Radius, SphylElem.Length);
-
-				const FString KElemName = SphylElem.GetName().ToString();
-				PhysicsBody->SetSphylName(B, I, StringCast<ANSICHAR>(*KElemName).Get());
-				PhysicsBody->SetSphylFlags(B, I, GetKBodyElemFlags(SphylElem));
-			}
-
-			const int32 NumTaperedCapsules = BodySetup->AggGeom.TaperedCapsuleElems.Num();
-			PhysicsBody->SetTaperedCapsuleCount(B, NumTaperedCapsules);
-
-			for (int32 I = 0; I < NumTaperedCapsules; ++I)
-			{
-				const FKTaperedCapsuleElem& TaperedCapsuleElem = BodySetup->AggGeom.TaperedCapsuleElems[I];
-				PhysicsBody->SetTaperedCapsule(B, I,
-					FVector3f(TaperedCapsuleElem.Center),
-					FQuat4f(TaperedCapsuleElem.Rotation.Quaternion()),
-					TaperedCapsuleElem.Radius0, TaperedCapsuleElem.Radius1, TaperedCapsuleElem.Length);
-
-				const FString KElemName = TaperedCapsuleElem.GetName().ToString();
-				PhysicsBody->SetTaperedCapsuleName(B, I, StringCast<ANSICHAR>(*KElemName).Get());
-				PhysicsBody->SetTaperedCapsuleFlags(B, I, GetKBodyElemFlags(TaperedCapsuleElem));
-			}
-		}
-
-		MutableMesh->SetPhysicsBody(PhysicsBody);
-
-		// Add tags
-		if (SkeletalMesh->GetPhysicsAsset() && PhysicsBody && PhysicsBody->GetBodyCount())
-		{
-			TSoftObjectPtr<UPhysicsAsset> PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
-
-			const int32 AssetIndex = Context.PhysicsAssets.AddUnique(PhysicsAsset);
-			FString PhysicsAssetTag = FString("__PA:") + FString::FromInt(AssetIndex);
-
-			AddTagToMutableMeshUnique(*MutableMesh, PhysicsAssetTag);
-		}
-
-	}
-
-	if (MutableMesh->GetSkeleton()) 
-	{
-		const UE::Mutable::Private::FSkeleton& MutableSkeleton = *MutableMesh->GetSkeleton();
-
-		// Set Bone Parenting usages. This has to be done after all primary usages are set.
-		for (int32 I = MutableMesh->GetBonePoseCount() - 1; I >= 0; --I)
-		{
-			UE::Mutable::Private::FMesh::FBonePose& BonePose = MutableMesh->BonePoses[I];
-
-			constexpr UE::Mutable::Private::EBoneUsageFlags FlagsToPropagate =
-				UE::Mutable::Private::EBoneUsageFlags::Skinning | UE::Mutable::Private::EBoneUsageFlags::Physics | UE::Mutable::Private::EBoneUsageFlags::Deform;
-			if (EnumHasAnyFlags(BonePose.BoneUsageFlags, FlagsToPropagate))
-			{
-				const int32 ParentIndex = MutableSkeleton.BoneParents[BonePose.BoneId.Index];
-
-				if (ParentIndex == INDEX_NONE)
-				{
-					continue;
-				}
-
-				int32 PoseIndex = MutableMesh->FindBonePoseByBoneIndex(ParentIndex);
-				if (PoseIndex == INDEX_NONE)
-				{
-					continue;
-				}
-
-				const UE::Mutable::Private::EBoneUsageFlags ParentPropagationFlags =
-					(EnumHasAnyFlags(BonePose.BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Skinning)
-						? UE::Mutable::Private::EBoneUsageFlags::SkinningParent : UE::Mutable::Private::EBoneUsageFlags::None) |
-					(EnumHasAnyFlags(BonePose.BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Physics)
-						? UE::Mutable::Private::EBoneUsageFlags::PhysicsParent : UE::Mutable::Private::EBoneUsageFlags::None) |
-					(EnumHasAnyFlags(BonePose.BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Deform)
-						? UE::Mutable::Private::EBoneUsageFlags::DeformParent : UE::Mutable::Private::EBoneUsageFlags::None);
-
-				do
-				{
-					EnumAddFlags(MutableMesh->BonePoses[PoseIndex].BoneUsageFlags, ParentPropagationFlags);
-
-					PoseIndex = MutableMesh->FindBonePoseByBoneIndex(MutableSkeleton.BoneParents[MutableMesh->BonePoses[PoseIndex].BoneId.Index]);
-
-				} while (PoseIndex != INDEX_NONE);
+				const int32 PoseIndex = MutableMesh->Skeleton->BoneNames.Find(PhysicsBody->BodiesBoneNames[BodyIndex]); // Bone Poses are 1 : 1 with the skeleton bones
+				check(PoseIndex != INDEX_NONE);
+				EnumAddFlags(MutableMesh->BonePoses[PoseIndex].BoneUsageFlags, UE::Mutable::Private::EBoneUsageFlags::Physics);
 			}
 		}
 	}
+
+	// Set Bone Parenting usages. This has to be done after all primary usages are set.
+	UnrealConversionUtils::PropagateBoneUsageFlagsThroughMeshPose(*MutableMesh);
 
 	const bool bAnimPhysicsManipulationEnabled = Context.Options.bAnimBpPhysicsManipulationEnabled;
 
@@ -2220,16 +1866,16 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			{
 				Info.AnimInstanceClass = Source.AnimInstance;
 				Info.PropertyIndex = PropertyIndex;
-				Info.SourceAsset = TSoftObjectPtr<UPhysicsAsset>(PropertyAsset);
 			}
 
 			const int32 PhysicsAssetId = Context.AnimBpOverridePhysicsAssetsInfo.AddUnique(Info);
 
-			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MutableBody = MakePhysicsBodyFromAsset(PropertyAsset, *MutableMesh->GetSkeleton(),
-				MakePhysicsAssetBodySetupRelevancyMap(Context, PropertyAsset, MutableMesh));
+			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> MutableBody = UnrealConversionUtils::CreatePhysicsBodyForMesh(*PropertyAsset, *MutableMesh);
+
 			MutableBody->CustomId = PhysicsAssetId;
 
 			MutableMesh->AddAdditionalPhysicsBody(MutableBody);
+			MutableMesh->AdditionalPhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(*PropertyAsset));
 		}
 	}
 	
@@ -2525,30 +2171,14 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertStaticMesh
 
 		MutableMesh->GetIndexBuffers().SetBuffer(0, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
 
-		//if (ElementSize==4)
-		//{
-		//	uint32* pDest = reinterpret_cast<uint32*>( MutableMesh->GetIndexBuffers().GetBufferData(0) );
-		//	const uint32* pSource = reinterpret_cast<const uint32*>( TypedNode->StaticMesh->RenderData->LODResources[LOD].MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(IndexStart) );
+		FIndexArrayView Source = StaticMesh->GetRenderData()->LODResources[LODIndex].IndexBuffer.GetArrayView();
 
-		//	for ( int i=0; i<IndexCount; ++i )
-		//	{
-		//		*pDest = *pSource - VertexStart;
-		//		++pDest;
-		//		++pSource;
-		//	}
-		//}
-		//else
+		uint16* pDest = reinterpret_cast<uint16*>(MutableMesh->GetIndexBuffers().GetBufferData(0));
+
+		for (int32 i = 0; i < IndexCount; ++i)
 		{
-			FIndexArrayView Source = StaticMesh->GetRenderData()->LODResources[LODIndex].IndexBuffer.GetArrayView();
-			//const uint16* pSource = reinterpret_cast<const uint16*>( StaticMesh->RenderData->LODResources[LOD].IndexBuffer.Indices.GetResourceData() );
-			//pSource += IndexStart;
-			uint16* pDest = reinterpret_cast<uint16*>(MutableMesh->GetIndexBuffers().GetBufferData(0));
-
-			for (int32 i = 0; i < IndexCount; ++i)
-			{
-				*pDest = Source[IndexStart + i] - VertexStart;
-				++pDest;
-			}
+			*pDest = Source[IndexStart + i] - VertexStart;
+			++pDest;
 		}
 	}
 

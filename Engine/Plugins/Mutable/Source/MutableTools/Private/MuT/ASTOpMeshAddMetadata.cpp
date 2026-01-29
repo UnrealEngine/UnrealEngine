@@ -30,12 +30,14 @@ namespace UE::Mutable::Private
 		if (OtherUntyped.GetOpType() == GetOpType())
 		{
 			const ASTOpMeshAddMetadata* Other = static_cast<const ASTOpMeshAddMetadata*>(&OtherUntyped);
-			return 
-				Source      == Other->Source      && 
-				Tags        == Other->Tags        && 
+			return
+				Source == Other->Source &&
+				Tags == Other->Tags &&
 				ResourceIds == Other->ResourceIds &&
 				SkeletonIds == Other->SkeletonIds &&
-				BonePosePriority == Other->BonePosePriority;
+				BonePosePriority == Other->BonePosePriority &&
+				PhysicsAssetId == Other->PhysicsAssetId &&
+				AdditionalPhysicsAssetIds == Other->AdditionalPhysicsAssetIds;
 		}
 
 		return false;
@@ -50,7 +52,8 @@ namespace UE::Mutable::Private
 		NewOp->ResourceIds = ResourceIds;
 		NewOp->SkeletonIds = SkeletonIds;
 		NewOp->BonePosePriority = BonePosePriority;
-
+		NewOp->PhysicsAssetId = PhysicsAssetId;
+		NewOp->AdditionalPhysicsAssetIds = AdditionalPhysicsAssetIds;
 		return NewOp;
 	}
 
@@ -86,44 +89,68 @@ namespace UE::Mutable::Private
 			using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
 
 			Args.Flags = OpEnumFlags::None;
-			EnumAddFlags(Args.Flags, Tags.Num()        != 1 ? OpEnumFlags::IsTagList      : OpEnumFlags::None);
-			EnumAddFlags(Args.Flags, ResourceIds.Num() != 1 ? OpEnumFlags::IsResourceList : OpEnumFlags::None);
-			EnumAddFlags(Args.Flags, SkeletonIds.Num() != 1 ? OpEnumFlags::IsSkeletonList : OpEnumFlags::None);
+			
+			if (Tags.Num())
+			{
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasTags);
 
-			bool bIsTagList      = EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsTagList);
-			bool bIsResourceList = EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsResourceList);
-			bool bIsSkeletonList = EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsSkeletonList);
-			if (bIsTagList)
-			{
-				Args.Tags.ListAddress = Program.AddConstant(Tags);
-			}
-			else
-			{
-				check(Tags.Num() > 0);
-				Args.Tags.TagAddress = Program.AddConstant(Tags[0]);
-			}
-
-			if (bIsResourceList)
-			{
-				Args.ResourceIds.ListAddress = Program.AddConstant(ResourceIds);
-			}
-			else
-			{
-				check(ResourceIds.Num() > 0);
-				Args.ResourceIds.ResourceId = ResourceIds[0];
+				if (Tags.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsTagList);
+					Args.Tags.ListAddress = Program.AddConstant(Tags);
+				}
+				else
+				{
+					Args.Tags.TagAddress = Program.AddConstant(Tags[0]);
+				}
 			}
 
-			if (bIsSkeletonList)
+			if (ResourceIds.Num())
 			{
-				Args.SkeletonIds.ListAddress = Program.AddConstant(SkeletonIds);
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasResources);
+
+				if (ResourceIds.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsResourceList);
+					Args.ResourceIds.ListAddress = Program.AddConstant(ResourceIds);
+				}
+				else
+				{
+					Args.ResourceIds.ResourceId = ResourceIds[0];
+				}
 			}
-			else
+
+			if (SkeletonIds.Num())
 			{
-				check(SkeletonIds.Num() > 0);
-				Args.SkeletonIds.SkeletonId = SkeletonIds[0];
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasSkeleton);
+				if (SkeletonIds.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsSkeletonList);
+					Args.SkeletonIds.ListAddress = Program.AddConstant(SkeletonIds);
+				}
+				else
+				{
+					Args.SkeletonIds.SkeletonId = SkeletonIds[0];
+				}
 			}
 
 			Args.BonePosePriority = BonePosePriority;
+			
+			Args.PhysicsAssetId = PhysicsAssetId;
+
+			if (AdditionalPhysicsAssetIds.Num())
+			{
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasAdditionalPhysicsAsset);
+				if (AdditionalPhysicsAssetIds.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList);
+					Args.AdditionalPhysicsAssetsIds.ListAddress = Program.AddConstant(AdditionalPhysicsAssetIds);
+				}
+				else
+				{
+					Args.AdditionalPhysicsAssetsIds.PassthroughID = AdditionalPhysicsAssetIds[0];
+				}
+			}
 
 			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
 			AppendCode(Program.ByteCode, EOpType::ME_ADDMETADATA);

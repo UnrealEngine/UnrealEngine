@@ -26,6 +26,7 @@ namespace UE::Mutable::Private
 	class FPhysicsBody;
 	class FMesh;
 	class FMeshBufferSet;
+	class FPhysicsBody;
 }
 struct FReferenceSkeleton;
 struct FMutableSurfaceMetadata;
@@ -33,6 +34,7 @@ class UModelResources;
 class FSkeletalMeshLODRenderData;
 class USkeletalMesh;
 class USkeleton;
+class USkeletalBodySetup;
 
 namespace UnrealConversionUtils
 {
@@ -163,4 +165,10 @@ namespace UnrealConversionUtils
 	
 	
 	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh& MutableMesh);
+
+	CUSTOMIZABLEOBJECT_API void PropagateBoneUsageFlagsThroughMeshPose(UE::Mutable::Private::FMesh& Mesh);
+
+	CUSTOMIZABLEOBJECT_API UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> CreatePhysicsBodyForMesh(
+		const UPhysicsAsset& PhysicsAsset,
+		const UE::Mutable::Private::FMesh& Mesh);
 }

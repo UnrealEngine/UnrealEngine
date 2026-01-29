@@ -11,6 +11,7 @@ namespace UE::Mutable::Private
 	class FPassthroughObjectLoader;
 	
 	using PASSTHROUGH_ID = uint32;
+	static_assert(sizeof(PASSTHROUGH_ID) == 4); // Passthrough object Ids are stored in the program as uint32
 
 	constexpr PASSTHROUGH_ID PASSTHROUGH_ID_INVALID = TNumericLimits<PASSTHROUGH_ID>::Max();
 	

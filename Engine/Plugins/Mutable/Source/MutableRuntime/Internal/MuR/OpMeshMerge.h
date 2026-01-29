@@ -911,15 +911,21 @@ namespace UE::Mutable::Private
 		{
 			MUTABLE_CPUPROFILER_SCOPE(PhysicsBodies);
 
-			// Appends InPhysicsBody to OutPhysicsBody removing Bodies that are equal, have same bone and customId and its properies are identical.	
+			// Append PhysicsAssets
+			Result->PhysicsAssets = pFirst->PhysicsAssets;
+
+			for (const TPassthroughObjectPtr<UPhysicsAsset>& PhysicsAsset : pSecond->PhysicsAssets)
+			{
+				Result->PhysicsAssets.AddUnique(PhysicsAsset);
+			}
+
+			// Appends InPhysicsBody to OutPhysicsBody removing Bodies that are equal and their properies are identical.	
 			auto AppendPhysicsBodiesUnique = [](FPhysicsBody& OutPhysicsBody, const FPhysicsBody& InPhysicsBody) -> bool
 			{
 				TArray<FName>& OutBones = OutPhysicsBody.BodiesBoneNames;
-				TArray<int32>& OutCustomIds = OutPhysicsBody.BodiesCustomIds;
 				TArray<FPhysicsBodyAggregate>& OutBodies = OutPhysicsBody.Bodies;
 
 				const TArray<FName>& InBones = InPhysicsBody.BodiesBoneNames;
-				const TArray<int32>& InCustomIds = InPhysicsBody.BodiesCustomIds;
 				const TArray<FPhysicsBodyAggregate>& InBodies = InPhysicsBody.Bodies;
 
 				const int32 InBodyCount = InPhysicsBody.GetBodyCount();
@@ -929,20 +935,11 @@ namespace UE::Mutable::Private
 
 				for (int32 InBodyIndex = 0; InBodyIndex < InBodyCount; ++InBodyIndex)
 				{
-					int32 FoundIndex = INDEX_NONE;
-					for (int32 OutBodyIndex = 0; OutBodyIndex < OutBodyCount; ++OutBodyIndex)
-					{
-						if (InCustomIds[InBodyIndex] == OutCustomIds[OutBodyIndex] && InBones[InBodyIndex] == OutBones[OutBodyIndex])
-						{
-							FoundIndex = OutBodyIndex;
-							break;
-						}
-					}
+					const int32 FoundIndex = OutBones.Find(InBones[InBodyIndex]);
 
 					if (FoundIndex == INDEX_NONE)
 					{
 						OutBones.Add(InBones[InBodyIndex]);
-						OutCustomIds.Add(InCustomIds[InBodyIndex]);
 						OutBodies.Add(InBodies[InBodyIndex]);
 
 						bModified |= true;
@@ -1028,9 +1025,14 @@ namespace UE::Mutable::Private
 
 			Result->AdditionalPhysicsBodies.Reserve(MaxAdditionalPhysicsResultNum);
 			Result->AdditionalPhysicsBodies.Append(pFirst->AdditionalPhysicsBodies);
+
+			Result->AdditionalPhysicsAssets.Reserve(MaxAdditionalPhysicsResultNum);
+			Result->AdditionalPhysicsAssets.Append(pFirst->AdditionalPhysicsAssets);
 			
 			// Not very many additional bodies expected, do a quadratic search to have unique bodies based on external id.
 			const int32 NumSecondAdditionalBodies = pSecond->AdditionalPhysicsBodies.Num();
+			check(pSecond->AdditionalPhysicsAssets.Num() == NumSecondAdditionalBodies);
+
 			for (int32 Index = 0; Index < NumSecondAdditionalBodies; ++Index)
 			{
 				const int32 CustomIdToMerge = pSecond->AdditionalPhysicsBodies[Index]->CustomId;
@@ -1043,6 +1045,7 @@ namespace UE::Mutable::Private
 				if (!Found)
 				{
 					Result->AdditionalPhysicsBodies.Add(pSecond->AdditionalPhysicsBodies[Index]);
+					Result->AdditionalPhysicsAssets.Add(pSecond->AdditionalPhysicsAssets[Index]);
 				}
 			}
 		}

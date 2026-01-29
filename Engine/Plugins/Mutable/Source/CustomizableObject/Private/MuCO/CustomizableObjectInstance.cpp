@@ -53,6 +53,8 @@
 #include "MuCO/Plugins/IMutableClothingModule.h"
 #include "Rendering/SkeletalMeshModel.h"
 
+#include "MuR/PassthroughObject.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstance)
 
 #if WITH_EDITOR
@@ -1480,18 +1482,25 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 		return nullptr;
 	}
 
-	FCustomizableInstanceComponentData& ComponentData = InstancePrivate->GetComponentData(Component->Id);
+	const FName ComponentName = Context->ComponentNames[Component->Id];
 	
 	TArray<TObjectPtr<UPhysicsAsset>> ValidAssets;
 
-	const int32 NumPhysicsAssets = ComponentData.PhysicsAssets.PhysicsAssetsToMerge.Num();
-	for (int32 PhysicsAssetIndex = 0; PhysicsAssetIndex < NumPhysicsAssets; ++PhysicsAssetIndex)
+	const int32 FirstLOD = Context->bStreamMeshLODs ?
+		Context->FirstLODAvailable[ComponentName] :
+		Context->GetFirstRequestedLOD()[ComponentName];
+	
+	for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
 	{
-		const TObjectPtr<UPhysicsAsset>& PhysicsAsset = ComponentData.PhysicsAssets.PhysicsAssetsToMerge[PhysicsAssetIndex];
+		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+		check(LOD->Mesh);
 
-		if (PhysicsAsset)
+		for (const UE::Mutable::Private::TPassthroughObjectPtr<UPhysicsAsset>& PassthroughPhysicsAsset : LOD->Mesh->PhysicsAssets)
 		{
-			ValidAssets.AddUnique(PhysicsAsset);
+			if (UPhysicsAsset* PhysicsAsset = PassthroughPhysicsAsset.Get())
+			{
+				ValidAssets.AddUnique(PhysicsAsset);
+			}
 		}
 	}
 
@@ -1738,8 +1747,6 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 	Result->CollisionDisableTable = MoveTemp(CollisionDisableTable);
 	Result->UpdateBodySetupIndexMap();
 	Result->UpdateBoundsBodiesArray();
-
-	ComponentData.PhysicsAssets.PhysicsAssetsToMerge.Empty();
 
 	return Result;
 }
@@ -2156,12 +2163,19 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 #endif
 		}
 
-		const int32 NumAdditionalPhysicsNum = ComponentMesh->AdditionalPhysicsBodies.Num();
-		for (int32 I = 0; I < NumAdditionalPhysicsNum; ++I)
+		const int32 NumAdditionalPhysicsBodies = ComponentMesh->AdditionalPhysicsBodies.Num();
+		check(ComponentMesh->AdditionalPhysicsAssets.Num() == NumAdditionalPhysicsBodies)
+		for (int32 I = 0; I < NumAdditionalPhysicsBodies; ++I)
 		{
-			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody> AdditionalPhysicsBody = ComponentMesh->AdditionalPhysicsBodies[I];
-			
-			check(AdditionalPhysicsBody);
+			const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody>& AdditionalPhysicsBody = ComponentMesh->AdditionalPhysicsBodies[I];
+			TObjectPtr<UPhysicsAsset> PhysicsAssetTemplate = ComponentMesh->AdditionalPhysicsAssets[I].Get();
+			check(AdditionalPhysicsBody && PhysicsAssetTemplate);
+
+			if (!AdditionalPhysicsBody || !PhysicsAssetTemplate)
+			{
+				continue;
+			}
+
 			if (!AdditionalPhysicsBody->bBodiesModified)
 			{
 				continue;
@@ -2181,16 +2195,12 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 			FAnimBpGeneratedPhysicsAssets& PhysicsAssetsUsedByAnimBp = AnimBpPhysicsAssets.FindOrAdd(AnimInstanceClass);
 
-			TObjectPtr<UPhysicsAsset> PhysicsAssetTemplate = TObjectPtr<UPhysicsAsset>(Info.SourceAsset.Get());
-
-			check(PhysicsAssetTemplate);
-
 			FAnimInstanceOverridePhysicsAsset& Entry =
 				PhysicsAssetsUsedByAnimBp.AnimInstancePropertyIndexAndPhysicsAssets.Emplace_GetRef();
 
 			Entry.PropertyIndex = Info.PropertyIndex;
 			Entry.PhysicsAsset = MakePhysicsAssetFromTemplateAndMutableBody(
-				Context,PhysicsAssetTemplate, AdditionalPhysicsBody.Get(), ComponentIndex);
+				Context, PhysicsAssetTemplate, AdditionalPhysicsBody.Get(), ComponentIndex);
 		}
 
 		// Add sockets from the SkeletalMesh of reference and from the MutableMesh
@@ -4589,25 +4599,7 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 			for (int32 TagIndex = 0; TagIndex < MutableMesh->GetTagCount(); ++TagIndex)
 			{
 				FString Tag = MutableMesh->GetTag(TagIndex);
-				if (Tag.RemoveFromStart("__PA:"))
-				{
-					const int32 AssetIndex = FCString::Atoi(*Tag);
-					const TSoftObjectPtr<UPhysicsAsset>& PhysicsAsset = ModelResources.PhysicsAssets.IsValidIndex(AssetIndex) ? ModelResources.PhysicsAssets[AssetIndex] : nullptr;
 
-					if (!PhysicsAsset.IsNull())
-					{
-						if (UPhysicsAsset* LoadedPhysicsAssetPtr = PhysicsAsset.Get())
-						{
-							ComponentData.PhysicsAssets.PhysicsAssetsToMerge.Add(LoadedPhysicsAssetPtr);
-						}
-						else
-						{
-							ComponentData.PhysicsAssets.PhysicsAssetToLoad.Add(AssetIndex);
-							AssetsToStream.AddUnique(PhysicsAsset.ToSoftObjectPath());
-						}
-					}
-				}
-				
 				if (Tag.RemoveFromStart("__AnimBP:"))
 				{
 					FString SlotIndexString, AnimBpIndexString;
@@ -4638,15 +4630,6 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 					ComponentData.MeshPartPaths.Add(Tag);
 				}
 #endif
-			}
-
-			const int32 AdditionalPhysicsNum = MutableMesh->AdditionalPhysicsBodies.Num();
-			for (int32 I = 0; I < AdditionalPhysicsNum; ++I)
-			{
-				const int32 ExternalId = MutableMesh->AdditionalPhysicsBodies[I]->CustomId;
-				
-				ComponentData.PhysicsAssets.AdditionalPhysicsAssetsToLoad.Add(ExternalId);
-				AssetsToStream.Add(ModelResources.AnimBpOverridePhysiscAssetsInfo[ExternalId].SourceAsset.ToSoftObjectPath());
 			}
 		}
 
@@ -4856,34 +4839,6 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 			}
 		}
 
-		// Loaded PhysicsAssets
-		FReferencedPhysicsAssets& PhysicsAssets = ComponentData.PhysicsAssets;
-		for(const int32 PhysicsAssetIndex : PhysicsAssets.PhysicsAssetToLoad)
-		{
-			check(ModelResources.PhysicsAssets.IsValidIndex(PhysicsAssetIndex));
-			const TSoftObjectPtr<UPhysicsAsset>& PhysicsAsset = ModelResources.PhysicsAssets[PhysicsAssetIndex];
-			PhysicsAssets.PhysicsAssetsToMerge.Add(PhysicsAsset.Get());
-
-#if WITH_EDITOR
-			if (!PhysicsAsset.Get())
-			{
-				if (!PhysicsAsset.IsNull())
-				{
-					FString ErrorMsg = FString::Printf(TEXT("Mutable couldn't load the PhysicsAsset [%s] and won't be merged. If it has been deleted or renamed, please recompile all the mutable objects that use it."), *PhysicsAsset.GetAssetName());
-					UE_LOG(LogMutable, Error, TEXT("%s"), *ErrorMsg);
-
-					FMessageLog MessageLog("Mutable");
-					MessageLog.Notify(FText::FromString(ErrorMsg), EMessageSeverity::Error, true);
-				}
-				else
-				{
-					ensure(false); // Couldn't load the PhysicsAsset, and we don't know which PhysicsAsset
-				}
-			}
-#endif
-		}
-		PhysicsAssets.PhysicsAssetToLoad.Empty();
-
 		// Loaded anim BPs
 		for (TPair<FName, TSoftClassPtr<UAnimInstance>>& SlotAnimBP : ComponentData.AnimSlotToBP)
 		{
@@ -4905,17 +4860,6 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 			}
 #endif
 		}
-
-		const int32 AdditionalPhysicsNum = ComponentData.PhysicsAssets.AdditionalPhysicsAssetsToLoad.Num();
-		ComponentData.PhysicsAssets.AdditionalPhysicsAssets.Reserve(AdditionalPhysicsNum);
-		for (int32 I = 0; I < AdditionalPhysicsNum; ++I)
-		{
-			// Make the loaded assets references strong.
-			const int32 AnimBpPhysicsOverrideIndex = ComponentData.PhysicsAssets.AdditionalPhysicsAssetsToLoad[I];
-			ComponentData.PhysicsAssets.AdditionalPhysicsAssets.Add( 
-				ModelResources.AnimBpOverridePhysiscAssetsInfo[AnimBpPhysicsOverrideIndex].SourceAsset.Get());
-		}
-		ComponentData.PhysicsAssets.AdditionalPhysicsAssetsToLoad.Empty();
 	}
 	
 #if WITH_EDITOR

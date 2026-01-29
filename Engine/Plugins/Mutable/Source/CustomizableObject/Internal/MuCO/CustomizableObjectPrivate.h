@@ -485,9 +485,6 @@ struct FAnimBpOverridePhysicsAssetsInfo
 	TSoftClassPtr<UAnimInstance> AnimInstanceClass;
 
 	UPROPERTY()
-	TSoftObjectPtr<UPhysicsAsset> SourceAsset;
-
-	UPROPERTY()
 	int32 PropertyIndex = -1;
 
 	CUSTOMIZABLEOBJECT_API bool operator==(const FAnimBpOverridePhysicsAssetsInfo& Rhs) const;
@@ -1565,6 +1562,8 @@ enum class ECustomizableObjectVersions : int32
 	ClothCoreSerializationIssue,
 
 	ClothCoreSerializationIssue2,
+
+	MovePhysicsAssetCore,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

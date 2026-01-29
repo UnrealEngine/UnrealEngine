@@ -1092,22 +1092,27 @@ namespace UE::Mutable::Private
         {
             enum class EnumFlags : uint16
             {
-                None           = 0,
-                IsTagList      = 1 << 0,
-                IsResourceList = 1 << 1,
-                IsSkeletonList = 1 << 2
+                None			= 0,
+                HasTags			= 1 << 0,
+				IsTagList		= 1 << 1,
+                HasResources	= 1 << 2,
+                IsResourceList	= 1 << 3,
+                HasSkeleton		= 1 << 4, // remove
+                IsSkeletonList	= 1 << 5, // remove
+				HasAdditionalPhysicsAsset = 1 << 6,
+                IsAdditionalPhysicsAssetList = 1 << 7
             };
 
             union TagAddressOrUInt32ListAddress
             {
                 ADDRESS TagAddress;
-                ADDRESS ListAddress;
+				LIST_UINT32_ADDRESS ListAddress;
             };
 
             union SkeletonIdOrUInt32ListAddress
             {
                 uint32 SkeletonId;
-                ADDRESS ListAddress;
+				LIST_UINT32_ADDRESS ListAddress;
             };
 
             union ResourceIdOrUInt64ListAddress
@@ -1116,14 +1121,22 @@ namespace UE::Mutable::Private
                 ADDRESS ListAddress;
             };
 
+			union PassthroughIDOrUInt32ListAddress
+			{
+				PASSTHROUGH_ID PassthroughID;
+				LIST_UINT32_ADDRESS ListAddress;
+			};
+
             EnumFlags Flags; 
 			int16 BonePosePriority;
             ADDRESS Source;
             TagAddressOrUInt32ListAddress Tags;
             SkeletonIdOrUInt32ListAddress SkeletonIds;
             ResourceIdOrUInt64ListAddress ResourceIds;
+			PASSTHROUGH_ID PhysicsAssetId; // Main Physics Asset of the mesh
+			PassthroughIDOrUInt32ListAddress AdditionalPhysicsAssetsIds; // Physics Assets used by AnimBPs
         };
-        static_assert(sizeof(MeshAddMetadataArgs) == sizeof(uint64)*3, "MeshAddMetadataArgs has an unexpected size.");
+        static_assert(sizeof(MeshAddMetadataArgs) == sizeof(uint64)*4, "MeshAddMetadataArgs has an unexpected size.");
 
 
         struct InstanceAddArgs

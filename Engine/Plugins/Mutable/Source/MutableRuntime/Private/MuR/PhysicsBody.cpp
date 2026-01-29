@@ -169,7 +169,6 @@ namespace UE::Mutable::Private
 		Result->Bodies = Bodies;
 		Result->BodiesBoneNames = BodiesBoneNames;
 		Result->BoneIds = BoneIds;
-		Result->BodiesCustomIds = BodiesCustomIds;
 
 		Result->bBodiesModified = bBodiesModified;
 
@@ -181,7 +180,6 @@ namespace UE::Mutable::Private
 	{
 		Bodies.SetNum(Count);
 		BodiesBoneNames.SetNum(Count);
-		BodiesCustomIds.Init(-1, Count);
 	}
 
 	int32 FPhysicsBody::GetBodyCount() const
@@ -189,10 +187,9 @@ namespace UE::Mutable::Private
 		return Bodies.Num();
 	}
 
-	void FPhysicsBody::SetBody(int32 BodyIndex, FName InBoneName, int32 InBodyCustomId)
+	void FPhysicsBody::SetBody(int32 BodyIndex, FName InBoneName)
 	{
 		BodiesBoneNames[BodyIndex] = InBoneName;
-		BodiesCustomIds[BodyIndex] = InBodyCustomId;
 	}
 
 	FName FPhysicsBody::GetBodyBoneName(int32 BodyIndex) const
@@ -587,7 +584,6 @@ namespace UE::Mutable::Private
 		Arch << CustomId;
 		Arch << Bodies;
 		Arch << BoneIds;
-		Arch << BodiesCustomIds;
 		Arch << bBodiesModified;
 	}
 
@@ -596,7 +592,6 @@ namespace UE::Mutable::Private
 		Arch >> CustomId;        	
 		Arch >> Bodies;
 		Arch >> BoneIds;
-		Arch >> BodiesCustomIds;
 		Arch >> bBodiesModified;
 	}
 }
