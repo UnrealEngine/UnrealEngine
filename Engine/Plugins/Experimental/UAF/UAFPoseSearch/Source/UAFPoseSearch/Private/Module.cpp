@@ -41,6 +41,7 @@ public:
 			FPoseSearchInteractionAssetItem::StaticStruct(),
 			FPoseSearchInteractionAvailability::StaticStruct(),
 			FPoseHistoryReference::StaticStruct(),
+			FPoseSearchEvent::StaticStruct(),
 		};
 
 		FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();
