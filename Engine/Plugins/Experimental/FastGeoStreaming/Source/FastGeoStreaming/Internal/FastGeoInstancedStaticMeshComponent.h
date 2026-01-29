@@ -35,6 +35,7 @@ public:
 	virtual bool ShouldSkipNavigationDirtyAreaOnAddOrRemove() override { return true; }
 	virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const override;
 	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
+	virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;
 	//~ End FFastGeoPrimitiveComponent interface
 
 	void ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const;

@@ -48,13 +48,19 @@ bool FFastGeoPhysicsBodyInstanceOwner::IsStaticPhysics() const
 	return OwnerComponent->IsStaticPhysics();
 }
 
+bool FFastGeoPhysicsBodyInstanceOwner::IsMultiBodyOverlap() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->IsMultiBodyOverlap();
+}
+
 UObject* FFastGeoPhysicsBodyInstanceOwner::GetSourceObject() const
 {
 	check(OwnerContainer.IsValid());
 	return OwnerComponent->GetSourceObject();
 }
 
-FTransform FFastGeoPhysicsBodyInstanceOwner::GetTransform() const
+FTransform FFastGeoPhysicsBodyInstanceOwner::GetPhysicsOwnerTransform() const
 {
 	check(OwnerContainer.IsValid());
 	return OwnerComponent->GetComponentTransform();
@@ -78,18 +84,6 @@ ECollisionResponse FFastGeoPhysicsBodyInstanceOwner::GetCollisionResponseToChann
 	return OwnerComponent->GetCollisionResponseToChannel(Channel);
 }
 
-UPhysicalMaterial* FFastGeoPhysicsBodyInstanceOwner::GetSimplePhysicalMaterial(const TWeakObjectPtr<UBodySetup>& InBodySetup) const
-{
-	check(OwnerContainer.IsValid());
-	return OwnerComponent->GetSimplePhysicalMaterial(InBodySetup);
-}
-
-void FFastGeoPhysicsBodyInstanceOwner::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const
-{
-	check(OwnerContainer.IsValid());
-	return OwnerComponent->GetComplexPhysicalMaterials(OutPhysMaterials, OutPhysMaterialMasks);
-}
-
 Chaos::FPhysicsObject* FFastGeoPhysicsBodyInstanceOwner::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
 {
 	check(OwnerContainer.IsValid());
@@ -100,4 +94,38 @@ TArray<Chaos::FPhysicsObject*> FFastGeoPhysicsBodyInstanceOwner::GetAllPhysicsOb
 {
 	check(OwnerContainer.IsValid());
 	return OwnerComponent->GetAllPhysicsObjects();
+}
+
+FBodyInstance* FFastGeoPhysicsBodyInstanceOwner::GetBodyInstance(FName BoneName, bool bGetWelded, int32 Index) const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetBodyInstance(BoneName, bGetWelded, Index);
+}
+
+UPhysicalMaterial* FFastGeoPhysicsBodyInstanceOwner::GetPhysicsMaterialOverride() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetPhysicsMaterialOverride();
+}
+
+UMaterialInterface* FFastGeoPhysicsBodyInstanceOwner::GetPhysicsMaterialBase() const
+{
+	check(OwnerContainer.IsValid());
+	if (FFastGeoMeshComponent* MeshComponent = OwnerComponent->CastTo<FFastGeoMeshComponent>())
+	{
+		return MeshComponent->GetMaterial(0);
+	}
+	return nullptr;
+}
+
+int32 FFastGeoPhysicsBodyInstanceOwner::GetNumMaterials() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetNumMaterials();
+}
+
+UMaterialInterface* FFastGeoPhysicsBodyInstanceOwner::GetMaterial(int32 Index) const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetMaterial(Index);
 }

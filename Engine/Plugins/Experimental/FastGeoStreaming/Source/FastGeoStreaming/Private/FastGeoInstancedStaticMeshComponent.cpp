@@ -347,6 +347,15 @@ TArray<Chaos::FPhysicsObject*> FFastGeoInstancedStaticMeshComponent::GetAllPhysi
 	return Objects;
 }
 
+FBodyInstance* FFastGeoInstancedStaticMeshComponent::GetBodyInstance(FName BoneName, bool bGetWelded, int32 Index) const
+{
+	if (Index != INDEX_NONE && InstanceBodies.IsValidIndex(Index))
+	{
+		return const_cast<FBodyInstance*>(InstanceBodies[Index]);
+	}
+	return const_cast<FBodyInstance*>(&BodyInstance);
+}
+
 void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies);

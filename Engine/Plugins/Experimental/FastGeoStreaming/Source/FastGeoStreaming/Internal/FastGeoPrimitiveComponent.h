@@ -149,16 +149,18 @@ protected:
 
 	//~ Begin Physics
 	virtual bool IsStaticPhysics() const;
+	virtual bool IsMultiBodyOverlap() const;
 	virtual UObject* GetSourceObject() const;
 	virtual ECollisionChannel GetCollisionObjectType() const;
 	virtual ECollisionEnabled::Type GetCollisionEnabled() const;
-	UE_DEPRECATED(5.8, "Use GetSimplePhysicalMaterial instead.")
-	virtual UPhysicalMaterial* GetPhysicalMaterial() const { return nullptr; }
-	virtual UPhysicalMaterial* GetSimplePhysicalMaterial(const TWeakObjectPtr<UBodySetup>& InBodySetup) const { return nullptr; }
-	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const {}
+	virtual UPhysicalMaterial* GetPhysicsMaterialOverride() const;
 	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const;
 	virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const;
 	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const;
+	virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const;
+
+	UE_DEPRECATED(5.8, "GetPhysicalMaterial was removed.")
+	virtual UPhysicalMaterial* GetPhysicalMaterial() const { return nullptr; }
 	//~ End Physics
 
 protected:
@@ -170,6 +172,7 @@ protected:
 	uint8 bFillCollisionUnderneathForNavmesh : 1 = false;
 	uint8 bRasterizeAsFilledConvexVolume : 1 = false;
 	uint8 bCanEverAffectNavigation : 1 = false;
+	uint8 bMultiBodyOverlap : 1 = false;
 	FCustomPrimitiveData CustomPrimitiveData;
 	TEnumAsByte<EHasCustomNavigableGeometry::Type> bHasCustomNavigableGeometry = EHasCustomNavigableGeometry::No;
 	FBodyInstance BodyInstance;

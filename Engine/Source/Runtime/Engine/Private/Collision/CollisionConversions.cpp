@@ -699,17 +699,6 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 			// since resolving FActorInstanceHandle may require to access related UObjects (e.g. owner actor), which is not safe outside game thread.
 			OutOverlap.OverlapObjectHandle = FActorInstanceHandle::MakeActorHandleToResolve(BodyInst->OwnerComponent, BodyInst->InstanceBodyIndex);
 			OutOverlap.Component = BodyInst->OwnerComponent; // Copying weak pointer is faster than assigning raw pointer.
-			bool bUseBodyIndex = false;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			// To avoid migrations, we always set the body index and we defer bMultiBodyOverlap to the getter
-			bUseBodyIndex = true;
-#else
-			if (const UPrimitiveComponent* OwnerComponent = BodyInst->OwnerComponent.Get())
-			{
-				bUseBodyIndex = OwnerComponent->bMultiBodyOverlap;
-			}
-#endif
-			OutOverlap.SetItemIndex(bUseBodyIndex ? BodyInst->InstanceBodyIndex : INDEX_NONE);
 		}
 		OutOverlap.PhysicsObject = BodyInst->GetPhysicsActor() ? BodyInst->GetPhysicsActor()->GetPhysicsObject() : nullptr;
 
@@ -720,6 +709,19 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 			{
 				OutOverlap.PhysicsObjectOwner = ChaosUserEntityAppend->GetOwnerObject();
 			}
+		}
+
+		// Set ItemIndex
+		if (const IPhysicsBodyInstanceOwner* BodyInstanceOwner = IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromOverlapResult(OutOverlap))
+		{
+			bool bUseBodyIndex = false;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			// To avoid migrations, we always set the body index and we defer bMultiBodyOverlap to the getter
+			bUseBodyIndex = true;
+#else
+			bUseBodyIndex = BodyInstanceOwner->IsMultiBodyOverlap();
+#endif
+			OutOverlap.SetItemIndex(bUseBodyIndex ? BodyInst->InstanceBodyIndex : INDEX_NONE);
 		}
 	}
 	else

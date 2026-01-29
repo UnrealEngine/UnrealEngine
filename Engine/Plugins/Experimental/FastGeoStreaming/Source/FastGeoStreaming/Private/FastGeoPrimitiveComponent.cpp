@@ -47,6 +47,7 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(const FFastGeoPrimitiveCo
 	, bFillCollisionUnderneathForNavmesh(Other.bFillCollisionUnderneathForNavmesh)
 	, bRasterizeAsFilledConvexVolume(Other.bRasterizeAsFilledConvexVolume)
 	, bCanEverAffectNavigation(Other.bCanEverAffectNavigation)
+	, bMultiBodyOverlap(Other.bMultiBodyOverlap)
 	, CustomPrimitiveData(Other.CustomPrimitiveData)
 	, bHasCustomNavigableGeometry(Other.bHasCustomNavigableGeometry)
 	, BodyInstance(Other.BodyInstance)
@@ -69,6 +70,7 @@ void FFastGeoPrimitiveComponent::Serialize(FArchive& Ar)
 	FArchive_Serialize_BitfieldBool(Ar, bFillCollisionUnderneathForNavmesh);
 	FArchive_Serialize_BitfieldBool(Ar, bRasterizeAsFilledConvexVolume);
 	FArchive_Serialize_BitfieldBool(Ar, bCanEverAffectNavigation);
+	FArchive_Serialize_BitfieldBool(Ar, bMultiBodyOverlap);
 	Ar << CustomPrimitiveData.Data;
 	Ar << bHasCustomNavigableGeometry;
 	Ar << RuntimeVirtualTextures;
@@ -161,6 +163,7 @@ void FFastGeoPrimitiveComponent::InitializeFromComponent(UActorComponent* Compon
 	bFillCollisionUnderneathForNavmesh = PrimitiveComponent->bFillCollisionUnderneathForNavmesh;
 	bRasterizeAsFilledConvexVolume = PrimitiveComponent->bRasterizeAsFilledConvexVolume;
 	bCanEverAffectNavigation = PrimitiveComponent->CanEverAffectNavigation();
+	bMultiBodyOverlap = PrimitiveComponent->bMultiBodyOverlap;
 	CustomPrimitiveData = PrimitiveComponent->GetCustomPrimitiveData();
 	bHasCustomNavigableGeometry = PrimitiveComponent->bHasCustomNavigableGeometry;
 	BodyInstance.CopyBodyInstancePropertiesFrom(&PrimitiveComponent->BodyInstance);
@@ -818,6 +821,11 @@ bool FFastGeoPrimitiveComponent::IsStaticPhysics() const
 	return GetSceneProxyDesc().Mobility != EComponentMobility::Movable && bStaticWhenNotMoveable;
 }
 
+bool FFastGeoPrimitiveComponent::IsMultiBodyOverlap() const
+{
+	return bMultiBodyOverlap;
+}
+
 UObject* FFastGeoPrimitiveComponent::GetSourceObject() const
 {
 	return GetOwnerContainer();
@@ -872,4 +880,14 @@ TArray<Chaos::FPhysicsObject*> FFastGeoPrimitiveComponent::GetAllPhysicsObjects(
 		Bodies.Add(PhysicsObject);
 	}
 	return Bodies;
+}
+
+UPhysicalMaterial* FFastGeoPrimitiveComponent::GetPhysicsMaterialOverride() const
+{
+	return BodyInstance.GetPhysMaterialOverride();
+}
+
+FBodyInstance* FFastGeoPrimitiveComponent::GetBodyInstance(FName BoneName, bool bGetWelded, int32 Index) const
+{
+	return const_cast<FBodyInstance*>(&BodyInstance);
 }

@@ -13,7 +13,9 @@
 #include "UObject/UObjectThreadContext.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/SkeletalMeshSocket.h"
 
 //////////////// PRIMITIVECOMPONENT ///////////////
@@ -1614,6 +1616,16 @@ TArray<Chaos::FPhysicsObject*> UPrimitiveComponent::GetAllPhysicsObjects() const
 Chaos::FPhysicsObjectId UPrimitiveComponent::GetIdFromGTParticle(Chaos::FGeometryParticle* Particle) const
 {
 	return 0;
+}
+
+UPhysicalMaterial* UPrimitiveComponent::GetPhysicsMaterialOverride() const
+{
+	return BodyInstance.GetPhysMaterialOverride();
+}
+
+UMaterialInterface* UPrimitiveComponent::GetPhysicsMaterialBase() const
+{
+	return IsA<UMeshComponent>() ? GetMaterial(0) : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

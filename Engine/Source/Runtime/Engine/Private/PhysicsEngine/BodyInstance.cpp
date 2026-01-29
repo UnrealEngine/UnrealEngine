@@ -3143,6 +3143,24 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial() const
 	return GetSimplePhysicalMaterial(this, OwnerComponent, GetBodySetup(), BodyInstanceOwner);
 }
 
+namespace UE::Private
+{
+	const IPhysicsBodyInstanceOwner* GetEffectiveBodyInstanceOwner(const TWeakObjectPtr<UPrimitiveComponent>& InOwnerComp, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
+	{
+		// Use provided body instance owner if valid, else use component
+		const IPhysicsBodyInstanceOwner* EffectiveBodyInstanceOwner = InBodyInstanceOwner;
+		if (!EffectiveBodyInstanceOwner)
+		{
+			if (UPrimitiveComponent* OwnerPrimComponent = InOwnerComp.Get())
+			{
+				EffectiveBodyInstanceOwner = OwnerPrimComponent;
+				check(EffectiveBodyInstanceOwner);
+			}
+		}
+		return EffectiveBodyInstanceOwner;
+	}
+}
+
 UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TWeakObjectPtr<UBodySetup> BodySetupPtr, IPhysicsBodyInstanceOwner* BodyInstanceOwner)
 {
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
@@ -3153,7 +3171,7 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 	}
 
 	// Find the PhysicalMaterial we need to apply to the physics bodies.
-	// (LOW priority) Engine Mat, Material PhysMat, BodySetup Mat, Component Override, Body Override (HIGH priority)
+	// (LOW priority) Engine Mat, Material PhysMat, BodySetup Mat, Component/BodyInstanceOwner Override, Body Override (HIGH priority)
 	
 	UPhysicalMaterial* ReturnPhysMaterial = NULL;
 
@@ -3163,18 +3181,14 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 		ReturnPhysMaterial = BodyInstance->PhysMaterialOverride;
 		check(!ReturnPhysMaterial || ReturnPhysMaterial->IsValidLowLevel());
 	}
-	else if (BodyInstanceOwner)
-	{
-		ReturnPhysMaterial = BodyInstanceOwner->GetSimplePhysicalMaterial(BodySetupPtr);
-		check(!ReturnPhysMaterial || ReturnPhysMaterial->IsValidLowLevel());
-	}
 	else
 	{
-		// Component override
-		UPrimitiveComponent* OwnerPrimComponent = OwnerComp.Get();
-		if (OwnerPrimComponent && OwnerPrimComponent->BodyInstance.PhysMaterialOverride != NULL)
+		// Component/BodyInstanceOwner override
+		const IPhysicsBodyInstanceOwner* EffectiveBodyInstanceOwner = UE::Private::GetEffectiveBodyInstanceOwner(OwnerComp, BodyInstanceOwner);
+		UPhysicalMaterial* BodyInstancePhysicalMaterialOverride = EffectiveBodyInstanceOwner ? EffectiveBodyInstanceOwner->GetPhysicsMaterialOverride() : nullptr;
+		if (BodyInstancePhysicalMaterialOverride)
 		{
-			ReturnPhysMaterial = OwnerComp->BodyInstance.PhysMaterialOverride;
+			ReturnPhysMaterial = BodyInstancePhysicalMaterialOverride;
 			check(!ReturnPhysMaterial || ReturnPhysMaterial->IsValidLowLevel());
 		}
 		else
@@ -3189,15 +3203,10 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 			else
 			{
 				// See if the Material has a PhysicalMaterial
-				UMeshComponent* MeshComp = Cast<UMeshComponent>(OwnerPrimComponent);
 				UPhysicalMaterial* PhysMatFromMaterial = NULL;
-				if (MeshComp != NULL)
+				if (UMaterialInterface* Material = EffectiveBodyInstanceOwner ? EffectiveBodyInstanceOwner->GetPhysicsMaterialBase() : nullptr)
 				{
-					UMaterialInterface* Material = MeshComp->GetMaterial(0);
-					if (Material != NULL)
-					{
-						PhysMatFromMaterial = Material->GetPhysicalMaterial();
-					}
+					PhysMatFromMaterial = Material->GetPhysicalMaterial();
 				}
 
 				if (PhysMatFromMaterial != NULL)
@@ -3247,12 +3256,11 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
 	{
 		UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::GetComplexPhysicalMaterials : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct."));
-
 		return;
 	}
 
 	// Find the PhysicalMaterial we need to apply to the physics bodies.
-	// (LOW priority) Engine Mat, Material PhysMat, Component Override, Body Override (HIGH priority)
+	// (LOW priority) Engine Mat, Material PhysMat, Component/BodyInstanceOwner Override, Body Override (HIGH priority)
 	
 	// BodyInstance override
 	if (BodyInstance && BodyInstance->PhysMaterialOverride != nullptr)
@@ -3263,24 +3271,19 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 	}
 	else
 	{
-		// Use BodyInstanceOwner if valid
-		if (InBodyInstanceOwner)
+		// Component/BodyInstanceOwner override
+		if (const IPhysicsBodyInstanceOwner* EffectiveBodyInstanceOwner = UE::Private::GetEffectiveBodyInstanceOwner(OwnerComp, InBodyInstanceOwner))
 		{
-			InBodyInstanceOwner->GetComplexPhysicalMaterials(OutPhysMaterials, OutPhysMaterialMasks);
-		}
-		// Component override
-		else if (UPrimitiveComponent* OwnerPrimComponent = OwnerComp.Get())
-		{
-			if (OwnerPrimComponent->BodyInstance.PhysMaterialOverride != nullptr)
+			if (UPhysicalMaterial* BodyInstancePhysicalMaterialOverride = EffectiveBodyInstanceOwner->GetPhysicsMaterialOverride())
 			{
 				OutPhysMaterials.SetNum(1);
-				OutPhysMaterials[0] = OwnerComp->BodyInstance.PhysMaterialOverride;
+				OutPhysMaterials[0] = BodyInstancePhysicalMaterialOverride;
 				check(!OutPhysMaterials[0] || OutPhysMaterials[0]->IsValidLowLevel());
 			}
 			else
 			{
 				// See if the Material has a PhysicalMaterial
-				const int32 NumMaterials = OwnerPrimComponent->GetNumMaterials();
+				const int32 NumMaterials = EffectiveBodyInstanceOwner->GetNumMaterials();
 				OutPhysMaterials.SetNum(NumMaterials);
 
 				if (OutPhysMaterialMasks)
@@ -3291,7 +3294,7 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 				for (int32 MatIdx = 0; MatIdx < NumMaterials; MatIdx++)
 				{
 					UPhysicalMaterial* PhysMat = GEngine->DefaultPhysMaterial;
-					UMaterialInterface* Material = OwnerPrimComponent->GetMaterial(MatIdx);
+					UMaterialInterface* Material = EffectiveBodyInstanceOwner->GetMaterial(MatIdx);
 					if (Material)
 					{
 						PhysMat = Material->GetPhysicalMaterial();

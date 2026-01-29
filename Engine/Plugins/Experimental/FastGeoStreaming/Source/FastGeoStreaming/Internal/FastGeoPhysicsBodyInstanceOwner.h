@@ -22,16 +22,21 @@ public:
 	//~ End FChaosUserDefinedEntity interface
 
 	//~ Begin IPhysicsBodyInstanceOwner interface
+public:
 	virtual bool IsStaticPhysics() const override;
+	virtual bool IsMultiBodyOverlap() const override;
 	virtual UObject* GetSourceObject() const override;
-	virtual FTransform GetTransform() const override;
+	virtual FTransform GetPhysicsOwnerTransform() const override;
 	virtual ECollisionChannel GetCollisionObjectType() const override;
 	virtual ECollisionEnabled::Type GetCollisionEnabled() const override;
 	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const override;
-	virtual UPhysicalMaterial* GetSimplePhysicalMaterial(const TWeakObjectPtr<UBodySetup>& InBodySetup) const override;
-	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const override;
 	virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const override;
 	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
+	virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;
+	virtual UPhysicalMaterial* GetPhysicsMaterialOverride() const override;
+	virtual UMaterialInterface* GetPhysicsMaterialBase() const override;
+	virtual int32 GetNumMaterials() const override;
+	virtual UMaterialInterface* GetMaterial(int32 Index) const override;
 	//~ End IPhysicsBodyInstanceOwner interface
 
 private:

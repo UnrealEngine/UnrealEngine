@@ -37,6 +37,7 @@
 #include "PrimitiveSceneInfoData.h"
 #include "Streaming/RenderAssetOwnerStreamingState.h"
 #include "Materials/MaterialParameters.h"
+#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 #include "PrimitiveComponent.generated.h"
 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("BeginComponentOverlap"), STAT_BeginComponentOverlap, STATGROUP_Game, ENGINE_API);
@@ -45,6 +46,7 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("MoveComponent FastOverlap"), STAT_MoveComponent_
 class AController;
 class FPrimitiveSceneProxy;
 class UMaterialInterface;
+class UPhysicalMaterial;
 class UPrimitiveComponent;
 class UTexture;
 class URuntimeVirtualTexture;
@@ -271,7 +273,7 @@ DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentEndTouchOverSigna
  * ShapeComponents generate geometry that is used for collision detection but are not rendered, while StaticMeshComponents and SkeletalMeshComponents contain pre-built geometry that is rendered, but can also be used for collision detection.
  */
 UCLASS(abstract, HideCategories=(Mobility, VirtualTexture), ShowCategories=(PhysicsVolume), MinimalAPI)
-class UPrimitiveComponent : public USceneComponent, public INavRelevantInterface, public IInterface_AsyncCompilation, public IPhysicsComponent, public FRenderAssetOwnerStreamingState
+class UPrimitiveComponent : public USceneComponent, public INavRelevantInterface, public IInterface_AsyncCompilation, public IPhysicsComponent, public FRenderAssetOwnerStreamingState, public IPhysicsBodyInstanceOwner
 {
 	GENERATED_BODY()
 	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(PrimitiveComponent)
@@ -1502,7 +1504,7 @@ public:
 	 * @return the material used by the indexed element of this mesh.
 	 */
 	UFUNCTION(BlueprintPure, Category="Rendering|Material")
-	ENGINE_API virtual class UMaterialInterface* GetMaterial(int32 ElementIndex) const;
+	ENGINE_API virtual class UMaterialInterface* GetMaterial(int32 ElementIndex) const override;
 
 #if WITH_EDITOR
 	/** Returns the material to show in the editor details panel as being used. Skips Nanite Override materials. */
@@ -2262,7 +2264,7 @@ public:
 
 	/** Return number of material elements in this primitive */
 	UFUNCTION(BlueprintPure, Category="Rendering|Material")
-	ENGINE_API virtual int32 GetNumMaterials() const;
+	ENGINE_API virtual int32 GetNumMaterials() const override;
 	
 	/**
 	 * Returns BodyInstance of the component.
@@ -2273,7 +2275,7 @@ public:
 	*
 	* @return		Returns the BodyInstance based on various states (does component have multiple bodies? Is the body welded to another body?)
 	*/
-	ENGINE_API virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const;
+	ENGINE_API virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;
 
 	/**
 	 * Returns BodyInstanceAsyncPhysicsTickHandle of the component. For use in the Async Physics Tick event
@@ -3159,8 +3161,31 @@ public:
 	ENGINE_API virtual Chaos::FPhysicsObjectId GetIdFromGTParticle(Chaos::FGeometryParticle* Particle) const override;
 	//~ End IPhysicsComponent Interface.
 
+	//~ Begin IPhysicsBodyInstanceOwner Interface.
+
 	/** Whether the physics is static for this component. */
-	inline bool IsStaticPhysics() const { return Mobility != EComponentMobility::Movable && bStaticWhenNotMoveable; }
+	virtual bool IsStaticPhysics() const override { return Mobility != EComponentMobility::Movable && bStaticWhenNotMoveable; }
+
+	/**
+	 * If true, this body instance owner will generate individual overlaps for each overlapping physics body if it is a multi-body object. When false, it will
+	 * generate only one overlap, regardless of how many physics bodies it has and how many of them are overlapping another body. This flag has no
+	 * influence on single body objects.
+	 */
+	virtual bool IsMultiBodyOverlap() const override { return bMultiBodyOverlap; }
+
+	/** Returns the source UObject of this body instance owner. */
+	virtual UObject* GetSourceObject() const override { return const_cast<UPrimitiveComponent*>(this); }
+
+	/** Returns the transform of this body instance owner. */
+	virtual FTransform GetPhysicsOwnerTransform() const override { return GetComponentTransform(); }
+
+	/** Returns the body instance's physical material override. */
+	ENGINE_API virtual UPhysicalMaterial* GetPhysicsMaterialOverride() const override;
+
+	/** Returns the body instance owner mesh material. */
+	ENGINE_API virtual UMaterialInterface* GetPhysicsMaterialBase() const override;
+
+	//~ End IPhysicsBodyInstanceOwner Interface.
 
 	/** Wheter the component is relevant for first person */
 	inline bool IsFirstPersonRelevant() const { return FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None; }
