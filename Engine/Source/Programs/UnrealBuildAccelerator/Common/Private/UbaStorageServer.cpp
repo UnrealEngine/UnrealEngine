@@ -1233,6 +1233,7 @@ namespace uba
 					activeLock.Leave();
 
 					s.fileSize = firstStore->fileSize;
+					s.actualSize = firstStore->actualSize;
 					s.mappedView = firstStore->mappedView;
 					s.fileAccessor = firstStore->fileAccessor;
 					s.casEntry = firstStore->casEntry;
