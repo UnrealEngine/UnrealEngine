@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorGizmos/GizmoElementScaleAxis.h"
 
@@ -10,6 +10,7 @@
 #include "BaseGizmos/GizmoMath.h"
 #include "CircleTypes.h"
 #include "EditorGizmos/EditorGizmoElementSharedInternal.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.inl"
 #include "EditorGizmos/EditorGizmoMath.h"
 #include "GizmoElementValueWidget.h"
 #include "Math/UnitConversion.h"
