@@ -731,6 +731,11 @@ namespace uba
 
 	class ApplicationRulesUbaObjTool : public ApplicationRules
 	{
+		virtual bool AllowDetach() const override
+		{
+			return true;
+		}
+
 		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
 		{
 			return fileName.EndsWith(TCV(".obj"))
@@ -748,6 +753,11 @@ namespace uba
 		}
 
 		virtual bool ReportAllExceptions() const override
+		{
+			return true;
+		}
+
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const
 		{
 			return true;
 		}
