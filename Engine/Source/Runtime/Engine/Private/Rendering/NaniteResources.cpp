@@ -988,7 +988,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 
 		if (ShadingMaterial == nullptr || ProxyDesc.UsePSOPrecacheFallbackMaterial())
 		{
-			UMaterialInterface* FallbackMaterial = ProxyDesc.UsePSOPrecacheFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
+			UMaterialInterface* FallbackMaterial = (ProxyDesc.UsePSOPrecacheFallbackMaterial() && UPSOPrecacheSettingsManager::GetFallbackMaterial()) ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 			ShadingMaterial = MaterialSection.bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : FallbackMaterial;
 		}
 

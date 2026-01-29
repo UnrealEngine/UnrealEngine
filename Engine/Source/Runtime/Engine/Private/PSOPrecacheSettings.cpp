@@ -250,5 +250,5 @@ void UPSOPrecacheSettingsManager::SetupFallbackMaterial()
 
 UMaterial* UPSOPrecacheSettingsManager::GetFallbackMaterial()
 {
-	return FallbackMaterial.Get() ? FallbackMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface); 
+	return FallbackMaterial.Get();
 }
