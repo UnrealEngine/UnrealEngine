@@ -26,4 +26,5 @@ public:
 private:
 	void RegisterTryAddPackageRef(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	UE::Editor::DataStorage::QueryHandle TryAddPackageRef = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle TryReplacePackageRef = UE::Editor::DataStorage::InvalidQueryHandle;
 };

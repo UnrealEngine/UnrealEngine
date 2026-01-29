@@ -26,6 +26,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementRevisionControlColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -36,6 +37,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogUnsavedAssetsTracker, Log, All);
 
 namespace
 {
+static bool bSyncUnsavedAssetInfoToTEDS = true;
+FAutoConsoleVariableRef CVarSyncUnsavedInformation(
+	TEXT("TEDS.RevisionControl.SyncUnsavedInformation"),
+	bSyncUnsavedAssetInfoToTEDS,
+	TEXT("Automatically sync information about unsaved assets to TEDS")
+);
 
 FString GetHumanFriendlyAssetName(const UPackage* Package)
 {
@@ -329,6 +336,7 @@ void FUnsavedAssetsTracker::OnPackageDeleted(UPackage* Package)
 	{
 		bSyncWithDirtyPackageList = true;
 	}
+	RemoveTedsPackage(Package->GetPathName());
 }
 
 void FUnsavedAssetsTracker::OnPostGarbageCollect()
@@ -345,7 +353,7 @@ void FUnsavedAssetsTracker::SyncWithDirtyPackageList()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FUnsavedAssetsTracker::SyncWithDirtyPackageList);
 
-	// The the list of dirty packages tracked by the engine (considered source of truth)
+	// The list of dirty packages tracked by the engine (considered source of truth)
 	TArray<UPackage*> DirtyPackages;
 	FEditorFileUtils::GetDirtyPackages(DirtyPackages);
 
@@ -439,7 +447,7 @@ void FUnsavedAssetsTracker::StartTrackingDirtyPackage(const UPackage* Package)
 		AbsPackageFilePathname,
 		FSourceControlFileStatusMonitor::FOnSourceControlFileStatus::CreateSP(this, &FUnsavedAssetsTracker::OnSourceControlFileStatusUpdate));
 
-	UpdateTEDSPackage(PackagePathname, true);
+	UpdateTedsPackage(PackagePathname, true);
 
 	FUnsavedAssetsTrackerModule::Get().OnUnsavedAssetAdded.Broadcast(AbsPackageFilePathname);
 
@@ -458,7 +466,7 @@ void FUnsavedAssetsTracker::StopTrackingDirtyPackage(const FString& PackagePathn
 		WarningPackagePathnames.Remove(PackagePathname);
 		UnsavedAbsFilePathames.Remove(AbsPackageFilePathname);
 
-		UpdateTEDSPackage(PackagePathname, false);
+		UpdateTedsPackage(PackagePathname, false);
 
 		ISourceControlModule::Get().GetSourceControlFileStatusMonitor().StopMonitoringFile(reinterpret_cast<uintptr_t>(this), AbsPackageFilePathname);
 		FUnsavedAssetsTrackerModule::Get().OnUnsavedAssetRemoved.Broadcast(AbsPackageFilePathname);
@@ -472,36 +480,103 @@ void FUnsavedAssetsTracker::StopTrackingDirtyPackage(const FString& PackagePathn
 	}
 }
 
-void FUnsavedAssetsTracker::UpdateTEDSPackage(const FString& PackagePathname, const bool bIsDirty) const
+void FUnsavedAssetsTracker::UpdateTedsPackage(const FString& PackagePathname, const bool bIsDirty)
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	if (bSyncUnsavedAssetInfoToTEDS)
 	{
-		FString FullPackagePath;
-		if (FPackageName::TryConvertLongPackageNameToFilename(PackagePathname, FullPackagePath, FPackageName::GetAssetPackageExtension()))
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			FullPackagePath = FPaths::ConvertRelativePathToFull(FullPackagePath);
-			const RowHandle PackageRow = Storage->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(FullPackagePath));
-			if (Storage->IsRowAvailable(PackageRow))
+			if (FString FullPackagePath; FPackageName::TryConvertLongPackageNameToFilename(PackagePathname, FullPackagePath))
 			{
-				TArray<RowHandle> ChildrenRowHandles;
-				auto GetChildRows = [&ChildrenRowHandles](const ICoreProvider& Context, RowHandle, RowHandle TargetRow)
+				FullPackagePath = FPaths::ConvertRelativePathToFull(FullPackagePath);
+				if (const RowHandle PackageRow = Storage->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(FullPackagePath)); Storage->IsRowAvailable(PackageRow))
 				{
-					ChildrenRowHandles.Add(TargetRow);
-				};
-				Storage->WalkDepthFirst(Storage->FindHierarchyByName(PackageHierarchyName), PackageRow, GetChildRows);
-	
-				for (RowHandle ChildRow : ChildrenRowHandles)
+					TArray<RowHandle> ChildrenRowHandles; // Rows that remain in the package, but need to sync IsDirty
+					TArray<RowHandle> RemapChildrenRowHandles; // Rows that are no longer in the package and need to be resynced in the processor
+					auto GetChildRows = [&ChildrenRowHandles, &RemapChildrenRowHandles, PackagePathname](const ICoreProvider& Context, RowHandle, RowHandle TargetRow)
+					{
+						if (const FTypedElementUObjectColumn* ObjectColumn = Context.GetColumn<FTypedElementUObjectColumn>(TargetRow))
+						{
+							if (const UObject* ObjectInstance = ObjectColumn->Object.Get(); ObjectInstance != nullptr)
+							{
+								// If the package of the object is null or isn't the same, we need to resync this object row to its current package
+								if (const UPackage* Target = ObjectInstance->GetPackage())
+								{
+									FString Path;
+									Target->GetPathName(nullptr, Path);
+									if (!Path.Equals(PackagePathname))
+									{
+										RemapChildrenRowHandles.Add(TargetRow);
+										return;
+									}
+								}
+								else
+								{
+									RemapChildrenRowHandles.Add(TargetRow);
+									return;
+								}
+							}
+						}
+						ChildrenRowHandles.Add(TargetRow);
+					};
+					Storage->WalkDepthFirst(Storage->FindHierarchyByName(PackageHierarchyName), PackageRow, GetChildRows);
+
+					// Remove package columns from any rows that don't belong to this package anymore so they can resync
+					Storage->BatchAddRemoveColumns(
+						TConstArrayView<RowHandle>(RemapChildrenRowHandles),
+						{},
+						{FTypedElementPackageReference::StaticStruct(), FTedsPackageDirtyTag::StaticStruct(), FTedsPrimaryPackageObjectTag::StaticStruct()});
+
+					// Any rows still in the package should update to the correct IsDirty state
+					for (const RowHandle ChildRow : ChildrenRowHandles)
+					{
+						if (bIsDirty)
+						{
+							Storage->AddColumns<FTedsPackageDirtyTag>(ChildRow);
+						}
+						else
+						{
+							Storage->RemoveColumn<FTedsPackageDirtyTag>(ChildRow);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void FUnsavedAssetsTracker::RemoveTedsPackage(const FString& PackagePathname)
+{
+	using namespace UE::Editor::DataStorage;
+    
+	if (bSyncUnsavedAssetInfoToTEDS)
+	{
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			if (FString FullPackagePath; FPackageName::TryConvertLongPackageNameToFilename(PackagePathname, FullPackagePath))
+			{
+				FullPackagePath = FPaths::ConvertRelativePathToFull(FullPackagePath);
+				if (const RowHandle PackageRow = Storage->LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(FullPackagePath)); Storage->IsRowAvailable(PackageRow))
 				{
-					if (bIsDirty)
+					TArray<RowHandle> ChildRowHandles;
+					auto GetChildRows = [&ChildRowHandles](const ICoreProvider&, RowHandle, RowHandle TargetRow)
+						{
+							ChildRowHandles.Add(TargetRow);
+						};
+					Storage->WalkDepthFirst(Storage->FindHierarchyByName(PackageHierarchyName), PackageRow, GetChildRows);
+
+					for (const RowHandle ChildRow : ChildRowHandles)
 					{
-						Storage->AddColumns<FTedsPackageDirtyTag>(ChildRow);
+						Storage->RemoveColumns(ChildRow, {FTypedElementPackageReference::StaticStruct(), FTedsPackageDirtyTag::StaticStruct(), FTedsPrimaryPackageObjectTag::StaticStruct()});
 					}
-					else
-					{
-						Storage->RemoveColumn<FTedsPackageDirtyTag>(ChildRow);
-					}
+					Storage->BatchAddRemoveColumns(
+						TConstArrayView<RowHandle>(ChildRowHandles),
+						{},
+						{FTypedElementPackageReference::StaticStruct(), FTedsPackageDirtyTag::StaticStruct(), FTedsPrimaryPackageObjectTag::StaticStruct()});
+					
+					Storage->RemoveRow(PackageRow);
 				}
 			}
 		}

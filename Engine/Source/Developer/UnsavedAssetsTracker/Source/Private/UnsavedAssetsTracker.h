@@ -138,7 +138,10 @@ private:
 	bool ShouldTrackDirtyPackage(const UPackage* Package);
 	
 	/** Adds the Dirty tag to the Package and its contained object rows */
-	void UpdateTEDSPackage(const FString& PackagePathname, const bool bIsDirty) const;
+	static void UpdateTedsPackage(const FString& PackagePathname, const bool bIsDirty);
+	
+	/** Removes the Package row from TEDS */
+	static void RemoveTedsPackage(const FString& PackagePathname);
 
 private:
 	/** Supports multithreaded Dirty notifications. */
