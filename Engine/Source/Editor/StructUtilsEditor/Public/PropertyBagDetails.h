@@ -13,12 +13,20 @@ class FReply;
 enum class ESelectorType : uint8;
 struct FEdGraphSchemaAction;
 struct FMenuEntryParams;
+struct EVisibility;
 
 class IPropertyHandle;
 class IPropertyUtilities;
 class IDetailPropertyRow;
 class SInlineEditableTextBlock;
 class SWidget;
+
+class UPropertyBagSchema;
+class UHierarchySection;
+class UPropertyBagHierarchyRoot;
+class UPropertyBagHierarchyProperty;
+class UPropertyBagHierarchySection;
+class UPropertyBagHierarchyCategory;
 
 /**
  * The property bag details child rows can be completely customized by assigning a combination of these values
@@ -77,16 +85,22 @@ namespace UE::StructUtils
 
 	/** @return property bag struct common to all edited properties. */
 	STRUCTUTILSEDITOR_API const UPropertyBag* GetCommonBagStruct(TSharedPtr<IPropertyHandle> StructProperty);
-
+	
+	STRUCTUTILSEDITOR_API TSubclassOf<UPropertyBagSchema> ExtractPropertyBagSchemaClass(TSharedRef<IPropertyHandle> InPropertyBagHandle);
+	STRUCTUTILSEDITOR_API const UPropertyBagSchema* ExtractPropertyBagSchemaCDO(TSharedRef<IPropertyHandle> InPropertyBagHandle);
+	STRUCTUTILSEDITOR_API UPropertyBagHierarchyRoot* ExtractHierarchyRoot(TSharedRef<IPropertyHandle> InPropertyBagHandle);
+	
 	/**
 	 * Allows the mutation of the property descriptors on a Property Bag property via the provided callback.
 	 * Handles the whole transaction internally, including building a new Property Bag Struct (if necessary).
 	 *
 	 * @param SessionName Name of the transaction
 	 * @param StructProperty The Property Bag handle
-	 * @param PropUtils Property Utilities, usually taken from the StructCustomizationUtils in CustomizeHeader
 	 * @param Function The callback that does the mutation
 	 */
+	STRUCTUTILSEDITOR_API void ApplyChangesToPropertyDescs(const FText& SessionName, const TSharedPtr<IPropertyHandle>& StructProperty, TFunctionRef<void(TArray<FPropertyBagPropertyDesc>&)> Function);
+
+	UE_DEPRECATED(5.8, "Please use the version without the property utilities parameter.")
 	STRUCTUTILSEDITOR_API void ApplyChangesToPropertyDescs(const FText& SessionName, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunctionRef<void(TArray<FPropertyBagPropertyDesc>&)> Function);
 
 	/**
@@ -96,10 +110,9 @@ namespace UE::StructUtils
 	 * @param SessionName Name of the transaction
 	 * @param PropertyHandle A child handle of the Property Bag to mutate
 	 * @param StructProperty The Property Bag handle
-	 * @param PropUtils Property Utilities, usually taken from the StructCustomizationUtils in CustomizeHeader
 	 * @param Function The callback that does the mutation
 	 */
-	STRUCTUTILSEDITOR_API void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const TSharedPtr<IPropertyHandle> PropertyHandle, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunctionRef<void(FPropertyBagPropertyDesc&)> Function);
+	STRUCTUTILSEDITOR_API void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const TSharedPtr<IPropertyHandle> PropertyHandle, const TSharedPtr<IPropertyHandle>& StructProperty, TFunctionRef<void(FPropertyBagPropertyDesc&)> Function);
 
 	/**
 	 * Allows the mutation of a single property descriptor on a Property Bag property via the provided callback.
@@ -108,9 +121,11 @@ namespace UE::StructUtils
 	 * @param SessionName Name of the transaction
 	 * @param PropertyDesc The child descriptor to edit
 	 * @param StructProperty The Property Bag handle
-	 * @param PropUtils Property Utilities, usually taken from the StructCustomizationUtils in CustomizeHeader
 	 * @param Function The callback that does the mutation
 	 */
+	STRUCTUTILSEDITOR_API void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const FPropertyBagPropertyDesc& PropertyDesc, const TSharedPtr<IPropertyHandle>& StructProperty, TFunctionRef<void(FPropertyBagPropertyDesc&)> Function);
+	
+	UE_DEPRECATED(5.8, "Please use the version without the property utilities parameter.")
 	STRUCTUTILSEDITOR_API void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const FPropertyBagPropertyDesc& PropertyDesc, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunctionRef<void(FPropertyBagPropertyDesc&)> Function);
 }
 
@@ -140,20 +155,31 @@ protected:
 	/** IPropertyTypeCustomization interface */
 	UE_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 	UE_API virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-
+	
+	static FReply SummonHierarchyEditor(TSharedPtr<IPropertyHandle> InPropertyBagHandle, TSharedPtr<IPropertyUtilities> InPropertyUtilities);
+	void NavigateToHierarchyProperty(const FPropertyBagPropertyDesc& Desc);
+	
+	static void ClosePropertyBagHierarchyEditorWindow();
 private:
-	/** Handle to the struct property being edited */
+	/** Handle to the property bag being edited */
 	TSharedPtr<IPropertyHandle> StructProperty;
 	TSharedPtr<IPropertyUtilities> PropUtils;
 	EPropertyBagPropertyType DefaultType = EPropertyBagPropertyType::Bool;
 	EPropertyBagChildRowFeatures ChildRowFeatures = EPropertyBagChildRowFeatures::Default;
+	
+	// We keep track of existing window & hierarchy editor loosely so we can recycle them where appropriate
+	// This also means we can only have 1 property bag hierarchy editor open at a time
+	// This is because an additional window can't rely on the existing details panel and property handles too much
+	static TWeakPtr<SWindow> PropertyBagHierarchyEditorWindow;
+	static TWeakPtr<class SPropertyBagHierarchyEditor> PropertyBagHierarchyEditor;
 
 	UE_DEPRECATED(5.6, "Use 'ChildRowFeatures' instead.")
 	bool bFixedLayout = false;
 	bool bAllowContainers = true;
 	
 	// Default to UPropertyBagSchema, can be set with metadata PropertyBagSchemaClass
-	TSubclassOf<UEdGraphSchema> PropertyBagSchemaClass;
+	TWeakObjectPtr<const UPropertyBagSchema> PropertyBagSchemaCDO;
+	TWeakObjectPtr<UPropertyBagHierarchyRoot> HierarchyRoot;
 };
 
 /** 
@@ -167,13 +193,22 @@ private:
 class FPropertyBagInstanceDataDetails : public FInstancedStructDataDetails
 {
 public:
+	/** Generic delegate to execute on a property description */
+	DECLARE_DELEGATE_OneParam(FPropertyBagPropertyDelegate, const FPropertyBagPropertyDesc& PropertyDesc)
+	
 	struct FConstructParams
 	{
+		// Hierarchy Params are only meaningful if the owning property bag has a valid HierarchyRoot provided by a schema
+		struct FHierarchyParams
+		{
+			FPropertyBagPropertyDelegate OnNavigateToHierarchyPropertyRequested;
+		};
+		
 		TSharedPtr<IPropertyHandle> BagStructProperty = nullptr;
 		TSharedPtr<IPropertyUtilities> PropUtils = nullptr;
 		bool bAllowContainers = true;
 		EPropertyBagChildRowFeatures ChildRowFeatures = EPropertyBagChildRowFeatures::Default;
-		TSubclassOf<UEdGraphSchema> PropertyBagSchemaClass;
+		FHierarchyParams HierarchyParams;
 	};
 
 	UE_API explicit FPropertyBagInstanceDataDetails(const FConstructParams& ConstructParams);
@@ -188,7 +223,8 @@ public:
 	FPropertyBagInstanceDataDetails& operator=(FPropertyBagInstanceDataDetails&& Other) noexcept = delete;
 	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual void OnGroupRowAdded(IDetailGroup& GroupRow, int32 Level, const FString& Category) const override;
+	virtual void AddChildRows(IDetailChildrenBuilder& ChildBuilder, const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties) override;
+	UE_API virtual void OnGroupRowAdded(IDetailGroup& GroupRow, int32 Level, const FString& Category) const override;
 	UE_API virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) override;
 	
 	/** Enum describing if a property is overridden, or undetermined (e.g. multiselection) */
@@ -262,7 +298,21 @@ public:
 
 	/** Called to reset the child property to default value. */
 	UE_API virtual void ResetToDefault(TSharedPtr<IPropertyHandle> ChildPropertyHandle);
-
+	
+	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override
+	{
+		OnRebuildChildren = InOnRegenerateChildren;
+	}
+	
+	/**~ Public Hierarchy Editor API */	
+	UE_API EVisibility ShouldShowHierarchyProperty(TSharedPtr<IPropertyHandle> ChildPropertyHandle) const;
+	
+	TWeakObjectPtr<const UHierarchySection> GetActiveHierarchySection() const { return HierarchyData.ActiveHierarchySection; }
+	
+	/** Retrieves the hierarchy property handle map. Only meaningful if used in conjunction with a hierarchy root. */
+	const TMap<const UPropertyBagHierarchyProperty*, TSharedPtr<IPropertyHandle>>& GetHierarchyPropertyHandleMap() const { return HierarchyData.HierarchyPropertyHandleMap; }
+	/**~ End of Hierarchy Editor API */
+	
 protected:
 	UE_DEPRECATED(5.6, "Replaced by 'CreatePropertyDetailsWidget' to allow for more customizable drop-down menu location and content.")
 	UE_API TSharedRef<SWidget> OnPropertyNameContent(TSharedPtr<IPropertyHandle> ChildPropertyHandle, TSharedPtr<SInlineEditableTextBlock> InlineWidget) const;
@@ -270,6 +320,8 @@ protected:
 	TSharedPtr<IPropertyHandle> BagStructProperty;
 	TSharedPtr<IPropertyUtilities> PropUtils;
 
+	FSimpleDelegate OnRebuildChildren;
+	
 	bool bAllowContainers = true;
 	EPropertyBagChildRowFeatures ChildRowFeatures = EPropertyBagChildRowFeatures::Default;
 
@@ -278,8 +330,35 @@ protected:
 	UE_DEPRECATED(5.6, "Use 'bAllowContainers' instead.")
 	bool bAllowArrays = true;
 
-	// Default to UPropertyBagSchema, can be set with metadata PropertyBagSchemaClass
+	UE_DEPRECATED(5.8, "Use PropertyBagSchema instead. Will be invalid. PropertyBagSchema is set automatically via property metadata instead of passed in via construction arguments now.")
 	TSubclassOf<UEdGraphSchema> PropertyBagSchemaClass;
+	
+	// Default to UPropertyBagSchema, can be set with metadata PropertyBagSchemaClass
+	TWeakObjectPtr<const UPropertyBagSchema> PropertyBagSchema;
+	
+	/**~ Hierarchy Editor API */
+	void GenerateHierarchySectionRow(IDetailChildrenBuilder& ChildrenBuilder);
+	void GenerateHierarchyRootRows(IDetailChildrenBuilder& ChildrenBuilder);
+	void GenerateHierarchyLeftoverPropertyRows(IDetailChildrenBuilder& ChildrenBuilder, const TArray<TSharedPtr<IPropertyHandle>>& AllChildPropertyHandles);
+	void GenerateHierarchyShowAdvancedRow(IDetailChildrenBuilder& ChildrenBuilder);
+	
+	const FSlateBrush* GetAdvancedImage() const;
+	EVisibility GetAdvancedButtonVisibility() const;
+	
+	TSharedPtr<SWidget> ShowAdvancedButton;
+	bool bShouldShowAdvanced = false;
+	
+	struct FHierarchyData
+	{
+		TWeakObjectPtr<UPropertyBagHierarchyRoot> HierarchyRoot;
+		TMap<const UPropertyBagHierarchyProperty*, TSharedPtr<IPropertyHandle>> HierarchyPropertyHandleMap;
+		TWeakObjectPtr<const UHierarchySection> ActiveHierarchySection;
+	
+		FPropertyBagPropertyDelegate OnNavigateToHierarchyPropertyRequestedDelegate;
+	};
+	
+	FHierarchyData HierarchyData;
+	/**~ End of Hierarchy Editor API */	
 };
 
 UCLASS(MinimalAPI)
@@ -303,6 +382,21 @@ class UPropertyBagSchema : public UEdGraphSchema_K2
 	GENERATED_BODY()
 public:
 	UE_API virtual bool SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction, const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const override;
+	
+	/** Retrieves the hierarchy root from the given objects that own the property bag. Optional. */
+	UE_API virtual UPropertyBagHierarchyRoot* GetHierarchyRoot(const TArray<UObject*>& ObjectsWithProperty) const;
+
+	/** Defines the property type within the hierarchy. Useful if you want to subclass and add your own properties. */
+	UE_API virtual TSubclassOf<UPropertyBagHierarchyProperty> GetHierarchyPropertyType(const FPropertyBagPropertyDesc& Desc) const;
+	
+	/** Defines the category type within the hierarchy. Useful if you want to subclass and add your own properties. */
+	UE_API virtual TSubclassOf<UPropertyBagHierarchyCategory> GetHierarchyCategoryType() const;
+	
+	/** Defines the section type within the hierarchy. Useful if you want to subclass and add your own properties. */
+	UE_API virtual TSubclassOf<UPropertyBagHierarchySection> GetHierarchySectionType() const;
+	
+	/** Post Load helper function. Override if you know what you are doing. */
+	UE_API virtual void TransferPropertyBagMetadataIntoHierarchy(const FInstancedPropertyBag& PropertyBag, UPropertyBagHierarchyRoot& HierarchyRoot) const; 
 };
 
 #undef UE_API
