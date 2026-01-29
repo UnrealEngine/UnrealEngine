@@ -2348,6 +2348,21 @@ void UGameplayAbility::RegisterReplicationFragments(UE::Net::FFragmentRegistrati
 	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
 }
 
+void UGameplayAbility::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		Ar << bHasBlueprintShouldAbilityRespondToEvent;
+		Ar << bHasBlueprintCanUse;
+		Ar << bHasBlueprintActivate;
+		Ar << bHasBlueprintActivateFromEvent;
+		Ar << CurrentSpecHandle;
+		Ar << TrackedGameplayCues;
+	}
+}
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 void UGameplayAbility::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 {

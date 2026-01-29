@@ -904,6 +904,9 @@ public:
 	UE_DEPRECATED(5.4, "This is unsafe and unnecessary.  It will always return false.")
 	bool IsMarkPendingKillOnAbilityEnd() const { return false; }
 
+	/** We need to serialize non-property fields in certain circumstances */
+	UE_API virtual void Serialize(FArchive& Ar) override;
+
 protected:
 
 	/** Flag that is set by AbilitySystemComponent::OnRemoveAbility to indicate the ability needs to be cleaned up in AbilitySystemComponent::NotifyAbilityEnded */
