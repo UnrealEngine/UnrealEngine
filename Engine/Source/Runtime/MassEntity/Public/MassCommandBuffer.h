@@ -176,7 +176,7 @@ struct FMassCommandBuffer
 	TCommand& PushUniqueCommand(ArgsType&&... Args)
 	{
 		TUniquePtr<TCommand> CommandInstance = MakeUnique<TCommand>(Forward<ArgsType>(Args)...);
-		return *static_cast<TCommand*>(PushUniqueCommand(MoveTemp(CommandInstance)));
+		return static_cast<TCommand&>(*PushUniqueCommand(MoveTemp(CommandInstance)));
 	}
 
 	template<typename T>
