@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.Horde.Jobs;
 using HordeServer.Streams;
@@ -82,6 +83,7 @@ namespace HordeServer.Jobs
 			}
 		}
 
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Stuck job steps disabled")]
 		async Task TimeoutStuckStepsAsync(DateTime currentTime, CancellationToken cancellationToken)
 		{
 			DateTime maxStepStartTime = currentTime - StepTimeout;

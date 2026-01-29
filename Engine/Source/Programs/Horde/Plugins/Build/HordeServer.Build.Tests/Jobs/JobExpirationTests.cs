@@ -76,6 +76,7 @@ namespace HordeServer.Tests.Jobs
 		}
 
 		[TestMethod]
+		[Ignore] // See CL 50304178
 		public async Task StuckRunningStepShouldBeTimedOutAsync()
 		{
 			await ServiceProvider.GetRequiredService<JobExpirationService>().StartAsync(default);
