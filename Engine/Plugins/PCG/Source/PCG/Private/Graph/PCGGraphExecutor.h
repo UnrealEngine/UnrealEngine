@@ -166,10 +166,10 @@ private:
 
 	UPCGData* GetPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::PCGData, bOutFound); }
 	UPCGData* GetInputPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::InputData, bOutFound); }
-	UPCGData* GetActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::ActorData, bOutFound); }
+	UPCGData* GetSelfPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::SelfData, bOutFound); }
 	UPCGData* GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LandscapeData, bOutFound); }
 	UPCGData* GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LandscapeHeightData, bOutFound); }
-	UPCGData* GetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalActorData, bOutFound); }
+	UPCGData* GetOriginalSelfPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalSelfData, bOutFound); }
 	TOptional<FBox> GetBounds(FPCGTaskId InGraphExecutionTaskId) { return PerExecutionCache.GetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::Bounds); }
 	TOptional<FBox> GetOriginalBounds(FPCGTaskId InGraphExecutionTaskId) { return PerExecutionCache.GetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalBounds); }
 	TOptional<FBox> GetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId) { return PerExecutionCache.GetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LocalSpaceBounds); }
@@ -178,10 +178,10 @@ private:
 		
 	void SetPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::PCGData, InData); }
 	void SetInputPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::InputData, InData); }
-	void SetActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::ActorData, InData); }
+	void SetSelfPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::SelfData, InData); }
 	void SetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LandscapeData, InData); }
 	void SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LandscapeHeightData, InData); }
-	void SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalActorData, InData); }
+	void SetOriginalSelfPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalSelfData, InData); }
 	void SetBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds) { PerExecutionCache.SetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::Bounds, InBounds); }
 	void SetOriginalBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds) { PerExecutionCache.SetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalBounds, InBounds); }
 	void SetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds) { PerExecutionCache.SetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LocalSpaceBounds, InBounds); }

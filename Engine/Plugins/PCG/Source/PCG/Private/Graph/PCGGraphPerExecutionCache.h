@@ -56,10 +56,10 @@ enum class EPCGPerExecutionCacheDataType : uint8
 {
 	PCGData = 0,
 	InputData,
-	ActorData,
+	SelfData,
 	LandscapeData,
 	LandscapeHeightData,
-	OriginalActorData,
+	OriginalSelfData,
 	Bounds,
 	OriginalBounds,
 	LocalSpaceBounds,

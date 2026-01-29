@@ -2084,10 +2084,10 @@ UPCGData* UPCGSubsystem::GetInputPCGData(FPCGTaskId InGraphExecutionTaskId, bool
 	return GraphExecutor ? GraphExecutor->GetInputPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
 }
 
-UPCGData* UPCGSubsystem::GetActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
+UPCGData* UPCGSubsystem::GetSelfPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
 {
 	bOutFound = false;
-	return GraphExecutor ? GraphExecutor->GetActorPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
+	return GraphExecutor ? GraphExecutor->GetSelfPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
 }
 
 UPCGData* UPCGSubsystem::GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
@@ -2102,10 +2102,10 @@ UPCGData* UPCGSubsystem::GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTa
 	return GraphExecutor ? GraphExecutor->GetLandscapeHeightPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
 }
 
-UPCGData* UPCGSubsystem::GetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
+UPCGData* UPCGSubsystem::GetOriginalSelfPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound)
 {
 	bOutFound = false;
-	return GraphExecutor ? GraphExecutor->GetOriginalActorPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
+	return GraphExecutor ? GraphExecutor->GetOriginalSelfPCGData(InGraphExecutionTaskId, bOutFound) : nullptr;
 }
 
 TOptional<FBox> UPCGSubsystem::GetBounds(FPCGTaskId InGraphExecutionTaskId)
@@ -2144,11 +2144,11 @@ void UPCGSubsystem::SetInputPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData*
 	}
 }
 
-void UPCGSubsystem::SetActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData)
+void UPCGSubsystem::SetSelfPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData)
 {
 	if (GraphExecutor)
 	{
-		GraphExecutor->SetActorPCGData(InGraphExecutionTaskId, InData);
+		GraphExecutor->SetSelfPCGData(InGraphExecutionTaskId, InData);
 	}
 }
 
@@ -2168,11 +2168,11 @@ void UPCGSubsystem::SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId,
 	}
 }
 
-void UPCGSubsystem::SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData)
+void UPCGSubsystem::SetOriginalSelfPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData)
 {
 	if (GraphExecutor)
 	{
-		GraphExecutor->SetOriginalActorPCGData(InGraphExecutionTaskId, InData);
+		GraphExecutor->SetOriginalSelfPCGData(InGraphExecutionTaskId, InData);
 	}
 }
 

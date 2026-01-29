@@ -2941,14 +2941,14 @@ UPCGData* UPCGComponent::GetActorPCGData() const
 	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
 	{
 		bool bFound = false;
-		Data = PCGSubsystem->GetActorPCGData(CurrentGenerationTask, bFound);
+		Data = PCGSubsystem->GetSelfPCGData(CurrentGenerationTask, bFound);
 		if (!bFound)
 		{
 			PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
 			Data = CachedActorData && !IsLandscapeCachedDataDirty(CachedActorData) ? CachedActorData.Get() : CreateActorPCGData();
 			CachedActorData = Data;
 
-			PCGSubsystem->SetActorPCGData(CurrentGenerationTask, Data);
+			PCGSubsystem->SetSelfPCGData(CurrentGenerationTask, Data);
 			if (PCGSubsystem->IsGraphCacheDebuggingEnabled() && CurrentGenerationTask != InvalidPCGTaskId)
 			{
 				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH CachedActorData"), *GetOwner()->GetName());
@@ -3017,7 +3017,7 @@ UPCGData* UPCGComponent::GetOriginalActorPCGData() const
 	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
 	{
 		bool bFound = false;
-		Data = PCGSubsystem->GetOriginalActorPCGData(CurrentGenerationTask, bFound);
+		Data = PCGSubsystem->GetOriginalSelfPCGData(CurrentGenerationTask, bFound);
 		if (!bFound)
 		{
 			if (UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this))
@@ -3028,7 +3028,7 @@ UPCGData* UPCGComponent::GetOriginalActorPCGData() const
 					PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
 					Data = OriginalComponent->CreateActorPCGData();
 				}
-				PCGSubsystem->SetOriginalActorPCGData(CurrentGenerationTask, Data);
+				PCGSubsystem->SetOriginalSelfPCGData(CurrentGenerationTask, Data);
 				if (PCGSubsystem->IsGraphCacheDebuggingEnabled() && CurrentGenerationTask != InvalidPCGTaskId)
 				{
 					UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH CachedOriginalActorData"), *GetOwner()->GetName());
