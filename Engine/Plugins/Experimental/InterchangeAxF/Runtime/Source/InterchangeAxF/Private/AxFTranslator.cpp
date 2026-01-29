@@ -99,10 +99,10 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer &BaseNodeContainer)
 		{TEXT("clearCoatTransmissionColor"), TEXT("ClearCoatTransmissionColor")},
 		{TEXT("cpaColorTable"), TEXT("CPA2ColorTable")},
 		{TEXT("diffuseColor"), TEXT("DiffuseColor")},
+		{TEXT("flakePatchSizeMM"), TEXT("FlakePatchSizeMM")},
 		{TEXT("glintBrightness"), TEXT("GlintBrightness")},
 		{TEXT("glintDensity"), TEXT("GlintDensity")},
 		{TEXT("glintRoughness"), TEXT("GlintRoughness")},
-		{TEXT("glintUVScale"), TEXT("GlintUVScale")},
 		{TEXT("heightmap"), TEXT("HeightMap")},
 		{TEXT("heightmapScale"), TEXT("HeightStrength")},
 		{TEXT("heightmapReference"), TEXT("HeightReferencePlane")},
@@ -156,6 +156,24 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer &BaseNodeContainer)
         {
             ParameterPresent = true;
 
+            float WidthMM{}, HeightMM{};
+            if (!ValueObject->Get()->TryGetNumberField(TEXT("widthMM"), WidthMM))
+            {
+                UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("widthMM"));
+                return false;
+            }
+            if (!ValueObject->Get()->TryGetNumberField(TEXT("heightMM"), HeightMM))
+            {
+                UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("heightMM"));
+                return false;
+            }
+
+            if (UEParameterName == TEXT("FlakePatchSizeMM"))
+            {
+                AxFData.ValuesMap.Add(UEParameterName) = FLinearColor{ WidthMM, HeightMM, 0.0f };
+                continue;
+            }
+
 			FString TexturePath{};
 			if (!ValueObject->Get()->TryGetStringField(TEXT("path"), TexturePath))
 			{
@@ -163,24 +181,12 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer &BaseNodeContainer)
 				return false;
 			}
 
-			double WidthMM{}, HeightMM{};
-			if (!ValueObject->Get()->TryGetNumberField(TEXT("widthMM"), WidthMM))
-			{
-				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("widthMM"));
-				return false;
-			}
-			if (!ValueObject->Get()->TryGetNumberField(TEXT("heightMM"), HeightMM))
-			{
-				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("heightMM"));
-				return false;
-			}
-
             FString TextureUID = TEXT("T_") + DisplayLabel + TEXT("_") + UEParameterName;
             UInterchangeTexture2DNode *Texture2D = NewObject<UInterchangeTexture2DNode>(&BaseNodeContainer, FName(TextureUID));
             Texture2D->InitializeNode(TextureUID, TextureUID, EInterchangeNodeContainerType::TranslatedAsset);
             Texture2D->SetPayLoadKey(Path + "|" + Name + "." + Extension + "|" + TexturePath);
-            Texture2D->AddDoubleAttribute(TEXT("WidthMM"), WidthMM);
-            Texture2D->AddDoubleAttribute(TEXT("HeightMM"), HeightMM);
+            Texture2D->AddFloatAttribute(TEXT("WidthMM"), WidthMM);
+            Texture2D->AddFloatAttribute(TEXT("HeightMM"), HeightMM);
             BaseNodeContainer.AddNode(Texture2D);
 
             if (UEParameterName == TEXT("CPA2ColorTable"))
@@ -253,6 +259,7 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer &BaseNodeContainer)
                 AxFData.UsedFeatures.AddUnique(EAxFFeature::Heightmap);
             }
 
+            // Flakes
             if (UEParameterName == TEXT("GlintDensity") || UEParameterName == TEXT("GlintUVScale") ||
 				UEParameterName == TEXT("GlintRoughness") || UEParameterName == TEXT("GlintBrightness"))
             {

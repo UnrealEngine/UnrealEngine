@@ -49,6 +49,16 @@ void FInterchangeAxFModule::StartupModule()
 				}
 			}
 
+			if (!AssetImportSettings.ShowImportDialogOverride.Contains(EInterchangeTranslatorAssetType::Materials))
+			{
+				FInterchangePerTranslatorDialogOverride AxFTranslatorImportDialogOverride{};
+				AxFTranslatorImportDialogOverride.Translator = TSoftClassPtr<UInterchangeTranslatorBase>(UAxFTranslator::StaticClass());
+				AxFTranslatorImportDialogOverride.bShowImportDialog = false;
+				AxFTranslatorImportDialogOverride.bShowReimportDialog = false;
+				FInterchangeDialogOverride& DialogOverride = AssetImportSettings.ShowImportDialogOverride.FindOrAdd(EInterchangeTranslatorAssetType::Materials); 
+				DialogOverride.PerTranslatorImportDialogOverride.Add(AxFTranslatorImportDialogOverride);
+			}
+
 			if(!bPipelinesWereAdded)
 			{
 				UE_LOG(LogInterchangeAxF, Warning, TEXT("Cannot find Interchange default Materials' stack to add pipelines. Interchange AxF material import may not work properly."));

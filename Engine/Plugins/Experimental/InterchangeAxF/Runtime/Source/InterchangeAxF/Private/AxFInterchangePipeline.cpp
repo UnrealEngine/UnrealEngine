@@ -62,13 +62,13 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
                 }
                 else if (UInterchangeTexture2DNode* Texture2DNode = Cast<UInterchangeTexture2DNode>(Node))
                 {
-					double WidthMM = 0., HeightMM = 0.;
+					float WidthMM = 0.f, HeightMM = 0.f;
                     Texture2DNode->GetAttribute(TEXT("WidthMM"), WidthMM);
                     Texture2DNode->GetAttribute(TEXT("HeightMM"), HeightMM);
 
                     FString ParameterName = GetParameterNameFromUID(Texture2DNode->GetUniqueID());
                     FAxFTextureMap& Pair = TexturesMap.FindOrAdd(ParameterName);
-                    Pair.UV = FVector2d{ WidthMM, HeightMM };
+                    Pair.SizeMM = FVector2f{ WidthMM, HeightMM };
 				}
             }
             break;
@@ -91,6 +91,11 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 
 	for (const UAxFMaterialObjectNode* AxFNode : AxFObjectNodes)
     {
+		if (!AxFNode)
+		{
+			continue;
+		}
+
 		const TArray<EAxFFeature>& Features = AxFNode->PayloadData.UsedFeatures;
 		const TMap<FString, FLinearColor>& ValuesMap = AxFNode->PayloadData.ValuesMap;
 
@@ -140,15 +145,13 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 		constexpr float Epsilon = 1e-6;
 		for (FString const& Param : ParameterNames)
 		{
-            // NOTE: Exceptional case where we don't have a "GlintUVScale" parameter in the base material,
-            // rather we need to tweak individual parameters for each texture coordinate axis
-            if (Param == TEXT("GlintUVScale"))
+            if (Param == TEXT("FlakePatchSizeMM"))
             {
-                const FString XAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("ScaleX"));
-                const FString YAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("ScaleY"));
-				const FLinearColor& GlintUVScale = ValuesMap[Param];
-				MaterialInstance->AddFloatAttribute(XAttributeKey, 1.0f / (GlintUVScale.R + Epsilon));
-				MaterialInstance->AddFloatAttribute(YAttributeKey, 1.0f / (GlintUVScale.G + Epsilon));
+                const FString XAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("WidthMM"));
+                const FString YAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("HeightMM"));
+				const FLinearColor& FlakePatchSizeMM = ValuesMap[Param];
+				MaterialInstance->AddFloatAttribute(XAttributeKey, FlakePatchSizeMM.R + Epsilon);
+				MaterialInstance->AddFloatAttribute(YAttributeKey, FlakePatchSizeMM.G + Epsilon);
             }
 
 			// NOTE: Disable texture path in the case that we have a value for this parameter
@@ -169,8 +172,8 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
         
         if (bUseTriplanarMappingByDefault)
         {
-            FString TriplanarUVsToggleAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("EnableTriplanarUVs"));
-            MaterialInstance->AddBooleanAttribute(TriplanarUVsToggleAttributeKey, true);
+            FString GeoUVsToggleAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Use Geo UVs"));
+            MaterialInstance->AddBooleanAttribute(GeoUVsToggleAttributeKey, false);
         }
 
 		for (UInterchangeTexture2DFactoryNode* Texture2DFactoryNode : Texture2DFactoryNodes)
@@ -197,9 +200,9 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 
             if (Param != TEXT("CPA2ColorTable"))
 			{
-				const FVector2d UVScale = FVector2d::UnitVector / (TexturesMap.FindOrAdd(Param).UV + Epsilon);
-				FString UVScaleXAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("ScaleX"));
-				FString UVScaleYAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("ScaleY"));
+                const FVector2f UVScale = TexturesMap.FindOrAdd(Param).SizeMM;
+				FString UVScaleXAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("WidthMM"));
+				FString UVScaleYAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("HeightMM"));
 				MaterialInstance->AddFloatAttribute(UVScaleXAttributeKey, UVScale.X);
 				MaterialInstance->AddFloatAttribute(UVScaleYAttributeKey, UVScale.Y);
 			}

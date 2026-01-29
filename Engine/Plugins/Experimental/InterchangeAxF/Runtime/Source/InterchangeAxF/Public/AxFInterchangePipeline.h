@@ -27,8 +27,7 @@ struct FAxFTextureMap
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> Texture;
-
-	FVector2d UV;
+	FVector2f SizeMM;
 };
 
 UCLASS(BlueprintType)
@@ -47,11 +46,11 @@ public:
 	/* Set the reimport strategy. */
 	UPROPERTY(
 		EditAnywhere, BlueprintReadWrite, Category = "Common",
-		meta = (AdjustPipelineAndRefreshDetailOnChange = "True"))
+		meta = (AdjustPipelineAndRefreshDetailOnChange = "True", PipelineInternalEditionData = "True"))
 	EReimportStrategyFlags ReimportStrategy = EReimportStrategyFlags::ApplyNoProperties;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AxF")
-    bool bUseTriplanarMappingByDefault = false;
+    bool bUseTriplanarMappingByDefault = true;
 
 protected:
     virtual void ExecutePipeline(
