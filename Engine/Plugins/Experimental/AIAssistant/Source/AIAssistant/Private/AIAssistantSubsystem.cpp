@@ -11,14 +11,12 @@
 
 #include "AIAssistant.h"
 #include "AIAssistantLog.h"
-#include "AIAssistantPythonExecutor.h"
 #include "AIAssistantWebBrowser.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIAssistantSubsystem)
 
 
 using namespace UE::AIAssistant;
-using namespace UE::AIAssistant::PythonExecutor;
 
 //
 // Statics.
@@ -79,20 +77,6 @@ void UAIAssistantSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
 }
-
-/*no:static*/ FString UAIAssistantSubsystem::ExecutePythonScriptViaJavaScript(const FString& Code)
-{
-	FString CodeOutput;
-	ExecutePythonScript(Code, &CodeOutput);
-
-	if (CodeOutput.IsEmpty())
-	{
-		CodeOutput = TEXT("Code executed successfully.");
-	}
-
-	return CodeOutput;
-}
-
 
 /*no:static*/ void UAIAssistantSubsystem::ShowContextMenuViaJavaScript(const FString& SelectedString, const int32 ClientX, const int32 ClientY) const
 {

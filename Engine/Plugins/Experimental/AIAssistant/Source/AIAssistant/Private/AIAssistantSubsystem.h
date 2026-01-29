@@ -20,7 +20,7 @@ class SAIAssistantWebBrowser;
 //
 
 UCLASS(BlueprintType)
-class AIASSISTANT_API UAIAssistantSubsystem : public UEditorSubsystem
+class UAIAssistantSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
@@ -32,10 +32,6 @@ public:
 	//
 	// JavaScript exposed functions.
 	//
-
-	// See NOTE_JAVASCRIPT_CPP_FUNCTIONS in C++ code for how to call this from JavaScript.
-	UFUNCTION(BlueprintCallable, Category="JavaScript")
-	FString ExecutePythonScriptViaJavaScript(const FString& Code);
 	
 	// See NOTE_JAVASCRIPT_CPP_FUNCTIONS in C++ code for how to call this from JavaScript.
 	UFUNCTION(BlueprintCallable, Category="JavaScript")
