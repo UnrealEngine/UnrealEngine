@@ -314,6 +314,12 @@ public:
 			Ar << LoopKnotDelta;
 		}
 
+		// backup fix in case there are assets with the anchor layout missing pair knots
+		if (GetNumAnchorPoints() > 0 && Base::PairKnots.IsEmpty())
+		{
+			Reparameterize();
+		}
+
 		return true;
 	}
 
@@ -635,7 +641,7 @@ public:
 			return Base::PairKnots.Last().Value + LoopKnotDelta;
 		}
 
-		if (Index < 0 || Index >= NumAnchors)
+		if (Index < 0 || Index >= NumAnchors || !Base::PairKnots.IsValidIndex(Index))
 		{
 			// todo: fail
 			return 0.f;
@@ -1498,7 +1504,8 @@ private:
 				ValueType Out(ForceInitToZero);
 
 				Base::Values = { In, A, Out };
-				Base::PairKnots.Reset();
+				Base::PairKnots = { FKnot( 0, GetExpectedNumKnots())};
+								
 				Base::MarkFlatKnotsCacheDirty();
 
 				return;

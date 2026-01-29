@@ -280,9 +280,13 @@ int32 FTangentSpline::AddAttributeValue(FName Name, const AttrType& Value, float
 	using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
 	using ControlPointType = UE::Geometry::Spline::TTangentBezierControlPoint<AttrType>;
 	using UE::Geometry::FInterval1f;
-
+	
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
+		ON_SCOPE_EXIT
+		{
+			Channel->UpdateTangents();
+		};
 		ControlPointType ControlPoint = ControlPointType(Value);
 		int32 NumPoints = Channel->GetNumPoints();
 
@@ -355,6 +359,7 @@ void FTangentSpline::SetAttributeValue(FName Name, const AttrType& Value, int32 
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
 		Channel->SetValue(Index, Value);
+		Channel->UpdateTangents();
 	}
 }
 
@@ -420,6 +425,10 @@ int32 FTangentSpline::SetAttributeParameter(const FName& Name, int32 Index, floa
 
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
+		ON_SCOPE_EXIT
+		{
+			Channel->UpdateTangents();
+		};
 		float ParentSpaceParameter = Parameter;
 
 		// Prevent collapse of the channel space and keep it starting at 0.
