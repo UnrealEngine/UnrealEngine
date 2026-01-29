@@ -199,38 +199,19 @@ FDepthBounds::FDepthBoundsValues FDepthBounds::CalculateNearFarDepthExcludingSky
 {
 	FDepthBounds::FDepthBoundsValues Values;
 
-	if (bool(ERHIZBuffer::IsInverted))
+	float SmallestFloatAbove0;
+
+	if (GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil)
 	{
-		float SmallestFloatAbove0;
-
-		if (GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil)
-		{
-			SmallestFloatAbove0 = 1.0f / 16777215.0f;			// 24bit norm depth
-		}
-		else
-		{
-			SmallestFloatAbove0 = 1.1754943508e-38;				// 32bit float depth
-		}
-
-		Values.MinDepth = SmallestFloatAbove0;
-		Values.MaxDepth = float(ERHIZBuffer::NearPlane);
+		SmallestFloatAbove0 = 1.0f / 16777215.0f;			// 24bit norm depth
 	}
 	else
 	{
-		float SmallestFloatBelow1;
-
-		if (GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil)
-		{
-			SmallestFloatBelow1 = 16777214.0f / 16777215.0f;	// 24bit norm depth
-		}
-		else
-		{
-			SmallestFloatBelow1 = 0.9999999404;					// 32bit float depth
-		}
-
-		Values.MinDepth = float(ERHIZBuffer::NearPlane);
-		Values.MaxDepth = SmallestFloatBelow1;
+		SmallestFloatAbove0 = 1.1754943508e-38;				// 32bit float depth
 	}
+
+	Values.MinDepth = SmallestFloatAbove0;
+	Values.MaxDepth = 1.f;
 
 	return Values;
 }

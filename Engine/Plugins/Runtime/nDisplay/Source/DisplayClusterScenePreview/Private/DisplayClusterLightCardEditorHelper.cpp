@@ -686,49 +686,23 @@ void FDisplayClusterLightCardEditorHelper::GetSceneViewInitOptions(
 		const float OrthoWidth = 0.5f * FOVScale * ViewportSize.X;
 		const float OrthoHeight = 0.5f * FOVScale * ViewportSize.Y;
 
-		if ((bool)ERHIZBuffer::IsInverted)
-		{
-			OutViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(
-				OrthoWidth,
-				OrthoHeight,
-				ZScale,
-				ZOffset
-			);
-		}
-		else
-		{
-			OutViewInitOptions.ProjectionMatrix = FOrthoMatrix(
-				OrthoWidth,
-				OrthoHeight,
-				ZScale,
-				ZOffset
-			);
-		}
+		OutViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(
+			OrthoWidth,
+			OrthoHeight,
+			ZScale,
+			ZOffset
+		);
 	}
 	else
 	{
-		if ((bool)ERHIZBuffer::IsInverted)
-		{
-			OutViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
-				HalfFOV,
-				HalfFOV,
-				XAxisMultiplier,
-				YAxisMultiplier,
-				InNearClipPlane,
-				InNearClipPlane
-			);
-		}
-		else
-		{
-			OutViewInitOptions.ProjectionMatrix = FPerspectiveMatrix(
-				HalfFOV,
-				HalfFOV,
-				XAxisMultiplier,
-				YAxisMultiplier,
-				InNearClipPlane,
-				InNearClipPlane
-			);
-		}
+		OutViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
+			HalfFOV,
+			HalfFOV,
+			XAxisMultiplier,
+			YAxisMultiplier,
+			InNearClipPlane,
+			InNearClipPlane
+		);
 	}
 
 	if (!OutViewInitOptions.IsValidViewRectangle())

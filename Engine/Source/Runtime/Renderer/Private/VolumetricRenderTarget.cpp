@@ -845,7 +845,7 @@ void ReconstructVolumetricRenderTarget(
 
 		const bool bVisualizeConservativeDensity = ShouldViewVisualizeVolumetricCloudConservativeDensity(ViewInfo, ViewInfo.Family->EngineShowFlags);
 		PassParameters->HalfResDepthTexture = bVisualizeConservativeDensity ?
-			((bool)ERHIZBuffer::IsInverted ? SystemTextures.Black : SystemTextures.White) :
+			SystemTextures.Black :
 			((VolumetricCloudRT.GetMode() == 0 || VolumetricCloudRT.GetMode() == 3) ?
 				HalfResolutionDepthCheckerboardMinMaxTexture :
 				SceneDepthTexture);

@@ -833,9 +833,7 @@ void ComposeVolumetricRTOverScenePS(
 	float4 ClipPosition = mul(float4(TranslatedWorldPosition, 1.0), PrimaryView.TranslatedWorldToClip);
 	ClipPosition /= ClipPosition.w;
 	float PixelDeviceZ = ClipPosition.z;
-#if HAS_INVERTED_Z_BUFFER
 	PixelDeviceZ = max(0.000000000001, PixelDeviceZ);
-#endif
 
 	float3 ScreenTranslatedWorldPosition = SvPositionToTranslatedWorld(float4(SVPos.xy, PixelDeviceZ, 1.0));
 
@@ -846,9 +844,7 @@ void ComposeVolumetricRTOverScenePS(
 #else
 	float PixelDeviceZ = SceneTexturesStruct.SceneDepthTexture.Load(uint3(SVPos.xy, 0)).r;
 #endif
-#if HAS_INVERTED_Z_BUFFER
 	PixelDeviceZ = max(0.000000000001, PixelDeviceZ);
-#endif
 	float3 ScreenTranslatedWorldPosition = SvPositionToTranslatedWorld(float4(SVPos.xy, PixelDeviceZ, 1.0));
 #endif 
 

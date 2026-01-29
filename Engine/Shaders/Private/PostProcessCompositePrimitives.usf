@@ -374,7 +374,7 @@ void MainCompositePostProcessPrimitivesPS(
 
 		DepthMask = ComputeDepthMask(SampleSceneDeviceZ, SampleEditorDeviceZ);
 		#if WRITE_DEPTH
-		OutDepth = HAS_INVERTED_Z_BUFFER ? max(SampleSceneDeviceZ, SampleEditorDeviceZ) : min(SampleSceneDeviceZ, SampleEditorDeviceZ);
+		OutDepth = max(SampleSceneDeviceZ, SampleEditorDeviceZ);
         #endif
 	}
 	#elif MSAA_SAMPLE_COUNT > 1
@@ -422,9 +422,7 @@ void MainCompositePostProcessPrimitivesPS(
 			}
 
 			#if WRITE_DEPTH
-			OutDepth = HAS_INVERTED_Z_BUFFER
-				? max3(OutDepth, SampleSceneDeviceZ, SampleEditorDeviceZ)
-				: min3(OutDepth, SampleSceneDeviceZ, SampleEditorDeviceZ);
+			OutDepth = max3(OutDepth, SampleSceneDeviceZ, SampleEditorDeviceZ);
             #endif
 		}
 

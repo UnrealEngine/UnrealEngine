@@ -769,7 +769,7 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 
 	if (Config.bRequiresDepthAux)
 	{
-		const float FarDepth = (float)ERHIZBuffer::FarPlane;
+		const float FarDepth = 0.f;
 		const FLinearColor FarDepthColor(FarDepth, FarDepth, FarDepth, FarDepth);
 		ETextureCreateFlags MemorylessFlag = TexCreate_None;
 		if (IsMobileDeferredShadingEnabled(Config.ShaderPlatform) || (Config.NumSamples > 1 && Config.bMemorylessMSAA))

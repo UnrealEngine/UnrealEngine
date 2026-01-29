@@ -111,7 +111,6 @@ FSceneView* FThumbnailPreviewScene::CreateView(FSceneViewFamily * ViewFamily, in
 
 	const float FOVDegrees = GetFOV();
 	const float HalfFOVRadians = FMath::DegreesToRadians<float>(FOVDegrees) * 0.5f;
-	static_assert((int32)ERHIZBuffer::IsInverted != 0, "Check NearPlane and Projection Matrix");
 	const float NearPlane = 1.0f;
 	FMatrix ProjectionMatrix = FReversedZPerspectiveMatrix(
 		HalfFOVRadians,

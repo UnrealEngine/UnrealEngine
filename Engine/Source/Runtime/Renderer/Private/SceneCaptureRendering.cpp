@@ -513,7 +513,6 @@ static void UpdateSceneCaptureContent_RenderThread(
 
 static void BuildOrthoMatrix(FIntPoint InRenderTargetSize, float InOrthoWidth, int32 InTileID, int32 InNumXTiles, int32 InNumYTiles, FMatrix& OutProjectionMatrix)
 {
-	check((int32)ERHIZBuffer::IsInverted);
 	float const XAxisMultiplier = 1.0f;
 	float const YAxisMultiplier = InRenderTargetSize.X / float(InRenderTargetSize.Y);
 
@@ -571,28 +570,14 @@ void BuildProjectionMatrix(FIntPoint InRenderTargetSize, float InFOV, float InNe
 	float const XAxisMultiplier = 1.0f;
 	float const YAxisMultiplier = InRenderTargetSize.X / float(InRenderTargetSize.Y);
 
-	if ((int32)ERHIZBuffer::IsInverted)
-	{
-		OutProjectionMatrix = FReversedZPerspectiveMatrix(
-			InFOV,
-			InFOV,
-			XAxisMultiplier,
-			YAxisMultiplier,
-			InNearClippingPlane,
-			InNearClippingPlane
-			);
-	}
-	else
-	{
-		OutProjectionMatrix = FPerspectiveMatrix(
-			InFOV,
-			InFOV,
-			XAxisMultiplier,
-			YAxisMultiplier,
-			InNearClippingPlane,
-			InNearClippingPlane
-			);
-	}
+	OutProjectionMatrix = FReversedZPerspectiveMatrix(
+		InFOV,
+		InFOV,
+		XAxisMultiplier,
+		YAxisMultiplier,
+		InNearClippingPlane,
+		InNearClippingPlane
+		);
 }
 
 void GetShowOnlyAndHiddenComponents(USceneCaptureComponent* SceneCaptureComponent, TSet<FPrimitiveComponentId>& HiddenPrimitives, TOptional<TSet<FPrimitiveComponentId>>& ShowOnlyPrimitives)

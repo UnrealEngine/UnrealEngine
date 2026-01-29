@@ -121,8 +121,8 @@ const FClearValueBinding FClearValueBinding::White(FLinearColor(1.0f, 1.0f, 1.0f
 const FClearValueBinding FClearValueBinding::Transparent(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
 const FClearValueBinding FClearValueBinding::DepthOne(1.0f, 0);
 const FClearValueBinding FClearValueBinding::DepthZero(0.0f, 0);
-const FClearValueBinding FClearValueBinding::DepthNear((float)ERHIZBuffer::NearPlane, 0);
-const FClearValueBinding FClearValueBinding::DepthFar((float)ERHIZBuffer::FarPlane, 0);
+const FClearValueBinding FClearValueBinding::DepthNear(1.0f, 0);
+const FClearValueBinding FClearValueBinding::DepthFar(0.0f, 0);
 const FClearValueBinding FClearValueBinding::Green(FLinearColor(0.0f, 1.0f, 0.0f, 1.0f));
 // Note: this is used as the default normal for DBuffer decals.  It must decode to a value of 0 in DecodeDBufferData.
 const FClearValueBinding FClearValueBinding::DefaultNormal8Bit(FLinearColor(128.0f / 255.0f, 128.0f / 255.0f, 128.0f / 255.0f, 1.0f));
@@ -1110,11 +1110,6 @@ void RHIDumpResourceMemoryToCSV()
 }
 
 #endif // RHI_ENABLE_RESOURCE_INFO
-
-static_assert(ERHIZBuffer::FarPlane != ERHIZBuffer::NearPlane, "Near and Far planes must be different!");
-static_assert((int32)ERHIZBuffer::NearPlane == 0 || (int32)ERHIZBuffer::NearPlane == 1, "Invalid Values for Near Plane, can only be 0 or 1!");
-static_assert((int32)ERHIZBuffer::FarPlane == 0 || (int32)ERHIZBuffer::FarPlane == 1, "Invalid Values for Far Plane, can only be 0 or 1");
-
 
 /**
  * RHI configuration settings.

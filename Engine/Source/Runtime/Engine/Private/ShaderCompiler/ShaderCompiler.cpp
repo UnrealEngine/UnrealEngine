@@ -3807,8 +3807,6 @@ void GlobalBeginCompileShader(
 		}
 	}
 
-	SET_SHADER_DEFINE(Input.Environment, HAS_INVERTED_Z_BUFFER, (bool)ERHIZBuffer::IsInverted);
-
 	if (Input.Environment.CompilerFlags.Contains(CFLAG_HLSL2021))
 	{
 		SET_SHADER_DEFINE(Input.Environment, COMPILER_SUPPORTS_HLSL2021, 1);

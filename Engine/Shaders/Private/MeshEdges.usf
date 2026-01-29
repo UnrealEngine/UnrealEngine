@@ -33,9 +33,7 @@ float Gamma;
 // Return true if A is closer than B
 bool IsCloser(float A, float B)
 {
-	return HAS_INVERTED_Z_BUFFER
-		? (A > B)
-		: (A < B);
+	return (A > B);
 }
 
 // Compose wireframe texture over shaded rendertarget, predicated on depth test with nearest shaded surface

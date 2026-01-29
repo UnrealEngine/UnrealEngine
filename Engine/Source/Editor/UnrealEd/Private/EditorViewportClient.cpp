@@ -1285,28 +1285,14 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 					// Avoid zero ViewFOV's which cause divide by zero's in projection matrix
 					const float MatrixFOV = FMath::Max(0.001f, ModifiedViewFOV) * (float)PI / 360.0f;
 
-				    if ((bool)ERHIZBuffer::IsInverted)
-				    {
-					    ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
-						    MatrixFOV,
-						    MatrixFOV,
-						    1.0f,
-						    AspectRatio,
-						    MinZ,
-						    MaxZ
-						    );
-				    }
-				    else
-				    {
-					    ViewInitOptions.ProjectionMatrix = FPerspectiveMatrix(
-						    MatrixFOV,
-						    MatrixFOV,
-						    1.0f,
-						    AspectRatio,
-						    MinZ,
-						    MaxZ
-						    );
-				    }
+					ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
+						MatrixFOV,
+						MatrixFOV,
+						1.0f,
+						AspectRatio,
+						MinZ,
+						MaxZ
+						);
 			    }
 			    else
 			    {
@@ -1342,35 +1328,19 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 						MatrixFOV = FMath::Max(0.001f, ModifiedViewFOV) * (float)UE_PI / 360.0f;
 					}
 
-				    if ((bool)ERHIZBuffer::IsInverted)
-				    {
-					    ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
-						    MatrixFOV,
-						    MatrixFOV,
-						    XAxisMultiplier,
-						    YAxisMultiplier,
-						    MinZ,
-						    MaxZ
-						    );
-				    }
-				    else
-				    {
-					    ViewInitOptions.ProjectionMatrix = FPerspectiveMatrix(
-						    MatrixFOV,
-						    MatrixFOV,
-						    XAxisMultiplier,
-						    YAxisMultiplier,
-						    MinZ,
-						    MaxZ
-						    );
-				    }
+					ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
+						MatrixFOV,
+						MatrixFOV,
+						XAxisMultiplier,
+						YAxisMultiplier,
+						MinZ,
+						MaxZ
+						);
 			    }
 			}
 		}
 		else
 		{
-			static_assert((bool)ERHIZBuffer::IsInverted, "Check all the Rotation Matrix transformations!");
-
 			//The divisor for the matrix needs to match the translation code.
 			const float Zoom = GetOrthoUnitsPerPixel(Viewport);
 			float OrthoWidth = FMath::Clamp(Zoom * ViewportSize.X/2.0f, 0.0f, UE_LARGE_HALF_WORLD_MAX);

@@ -78,7 +78,7 @@ FScreenPassTexture AddVisualizeLevelInstancePass(
 			DepthStencilDesc.Reset();
 			DepthStencilDesc.Format = PF_DepthStencil;
 			// This is a reversed Z depth surface, so 0.0f is the far plane.
-			DepthStencilDesc.ClearValue = FClearValueBinding((float)ERHIZBuffer::FarPlane, 0);
+			DepthStencilDesc.ClearValue = FClearValueBinding(0.f, 0);
 			DepthStencilDesc.Flags = TexCreate_DepthStencilTargetable | TexCreate_ShaderResource;
 			DepthStencilDesc.NumSamples = NumSamples;
 			DepthStencilDesc.AliasableFormats.Add(PF_X24_G8);

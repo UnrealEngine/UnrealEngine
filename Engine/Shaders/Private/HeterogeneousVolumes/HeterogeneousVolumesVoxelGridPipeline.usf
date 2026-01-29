@@ -116,13 +116,8 @@ bool BoxIntersectsFrustum(float3 BoxOrigin, float3 BoxExtent, float4 Planes[5])
 bool BoxIntersectsViewFrustum(float3 BoxOrigin, float3 BoxExtent)
 {
 	float Epsilon = 1.0e-6;
-#if HAS_INVERTED_Z_BUFFER
 	float NearDepth = 1.0;
 	float FarDepth = Epsilon;
-#else
-	float NearDepth = 0.0;
-	float FarDepth = 1.0 - Epsilon;
-#endif // HAS_INVERTED_Z_BUFFER
 
 	FDFVector3 BoxWorldOrigin = DFPromote(BoxOrigin); // LWC_TODO
 	float3 BoxTranslatedWorldOrigin = DFFastToTranslatedWorld(BoxWorldOrigin, PrimaryView.PreViewTranslation);

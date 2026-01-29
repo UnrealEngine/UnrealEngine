@@ -2072,37 +2072,33 @@ FTAAHistoryPayload TemporalAASample(uint2 GroupId, uint2 GroupThreadId, uint Gro
 
 		float2 DepthOffset = float2(AA_CROSS, AA_CROSS);
 		float DepthOffsetXx = float(AA_CROSS);
-		#if HAS_INVERTED_Z_BUFFER
-			// Nearest depth is the largest depth (depth surface 0=far, 1=near).
-			if(Depths.x > Depths.y) 
-			{
-				DepthOffsetXx = -AA_CROSS;
-			}
-			if(Depths.z > Depths.w) 
-			{
-				DepthOffset.x = -AA_CROSS;
-			}
-			float DepthsXY = max(Depths.x, Depths.y);
-			float DepthsZW = max(Depths.z, Depths.w);
-			if(DepthsXY > DepthsZW) 
-			{
-				DepthOffset.y = -AA_CROSS;
-				DepthOffset.x = DepthOffsetXx; 
-			}
-			float DepthsXYZW = max(DepthsXY, DepthsZW);
-			if(DepthsXYZW > PosN.z) 
-			{
-				// This is offset for reading from velocity texture.
-				// This supports half or fractional resolution velocity textures.
-				// With the assumption that UV position scales between velocity and color.
-				VelocityOffset = DepthOffset * InputSceneColorSize.zw;
-				// This is [0 to 1] flipped in Y.
-				//PosN.xy = ScreenPos + DepthOffset * OutputViewportSize.zw * 2.0;
-				PosN.z = DepthsXYZW;
-			}
-		#else // !HAS_INVERTED_Z_BUFFER
-			#error Fix me!
-		#endif // !HAS_INVERTED_Z_BUFFER
+		// Nearest depth is the largest depth (depth surface 0=far, 1=near).
+		if(Depths.x > Depths.y) 
+		{
+			DepthOffsetXx = -AA_CROSS;
+		}
+		if(Depths.z > Depths.w) 
+		{
+			DepthOffset.x = -AA_CROSS;
+		}
+		float DepthsXY = max(Depths.x, Depths.y);
+		float DepthsZW = max(Depths.z, Depths.w);
+		if(DepthsXY > DepthsZW) 
+		{
+			DepthOffset.y = -AA_CROSS;
+			DepthOffset.x = DepthOffsetXx; 
+		}
+		float DepthsXYZW = max(DepthsXY, DepthsZW);
+		if(DepthsXYZW > PosN.z) 
+		{
+			// This is offset for reading from velocity texture.
+			// This supports half or fractional resolution velocity textures.
+			// With the assumption that UV position scales between velocity and color.
+			VelocityOffset = DepthOffset * InputSceneColorSize.zw;
+			// This is [0 to 1] flipped in Y.
+			//PosN.xy = ScreenPos + DepthOffset * OutputViewportSize.zw * 2.0;
+			PosN.z = DepthsXYZW;
+		}
 	}
 	#endif	// AA_CROSS
 

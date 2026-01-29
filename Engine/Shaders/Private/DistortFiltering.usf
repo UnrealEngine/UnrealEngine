@@ -29,9 +29,7 @@ void CopySceneColorDepthTexturePS(FScreenVertexOutput Input, out float4 OutColor
 	LinearColor.rgb = min(LinearColor.rgb, MaxExposedLuminance.xxx);
 
 	float DeviceZ = Texture2DSample(SceneDepthTexture, SceneDepthSampler, TextureUV).r;
-#if HAS_INVERTED_Z_BUFFER
 	DeviceZ = max(0.000000000001, DeviceZ);	// TODO: avoid bad values when DeviceZ is far=0 when using inverted z
-#endif
 	float4 SVPosition = float4(SVPos, DeviceZ, 1);
 	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(SVPosition);
 

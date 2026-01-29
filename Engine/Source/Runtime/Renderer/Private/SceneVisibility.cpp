@@ -2928,7 +2928,6 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			else if (!View.IsPerspectiveProjection())
 			{
 				// Transform parallel near plane
-				static_assert((int32)ERHIZBuffer::IsInverted != 0, "Check equation for culling!");
 				bAllowBoundsTest = View.WorldToScreen(OcclusionBounds.Origin).Z - View.ViewMatrices.GetProjectionMatrix().M[2][2] * OcclusionBounds.SphereRadius < 1;
 			}
 			else

@@ -473,15 +473,7 @@ static void RenderViewFog(
 		FVector4f ClipSpaceMaxDistance = (FVector4f)View.ViewMatrices.GetProjectionMatrix().TransformPosition(ViewSpaceStartFogPoint); // LWC_TODO: precision loss
 		float FogClipSpaceZ = ClipSpaceMaxDistance.Z / ClipSpaceMaxDistance.W;
 		FogClipSpaceZ = FMath::Clamp(FogClipSpaceZ, 0.f, 1.f);
-
-		if (bool(ERHIZBuffer::IsInverted))
-		{
-			RHICmdList.SetDepthBounds(0.0f, FogClipSpaceZ);
-		}
-		else
-		{
-			RHICmdList.SetDepthBounds(FogClipSpaceZ, 1.0f);
-		}
+		RHICmdList.SetDepthBounds(0.0f, FogClipSpaceZ);
 	}
 
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);

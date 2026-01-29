@@ -325,26 +325,13 @@ void UDisplayClusterStageGeometryComponent::GetSceneViewInitOptions(const FVecto
 		const float XAxisMultiplier = 1.0f;
 		const float YAxisMultiplier = 1.0f;
 
-		if ((bool)ERHIZBuffer::IsInverted)
-		{
-			OutViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
-				MatrixFOV,
-				MatrixFOV,
-				XAxisMultiplier,
-				YAxisMultiplier,
-				MinZ,
-				MaxZ);
-		}
-		else
-		{
-			OutViewInitOptions.ProjectionMatrix = FPerspectiveMatrix(
-				MatrixFOV,
-				MatrixFOV,
-				XAxisMultiplier,
-				YAxisMultiplier,
-				MinZ,
-				MaxZ);
-		}
+		OutViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
+			MatrixFOV,
+			MatrixFOV,
+			XAxisMultiplier,
+			YAxisMultiplier,
+			MinZ,
+			MaxZ);
 
 		OutViewInitOptions.FOV = GeometryMapFOV;
 	}

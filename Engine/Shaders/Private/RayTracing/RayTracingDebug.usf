@@ -462,11 +462,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(RayTracingDebugMain)
 
 	float4 Result = (float4)0;
 	
-#if	HAS_INVERTED_Z_BUFFER
 	float OutDepth = 0.0f;
-#else
-	float OutDepth = 1.0f;
-#endif
 
 	bool bIsFarField = false;
 

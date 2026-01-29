@@ -828,7 +828,6 @@ void FSceneView::SetupViewFrustum()
 	}
 
 	// Derive the view's near clipping distance and plane.
-	static_assert((int32)ERHIZBuffer::IsInverted != 0, "Fix Near Clip distance!");
 	bHasNearClippingPlane = ViewMatrices.GetViewProjectionMatrix().GetFrustumNearPlane(NearClippingPlane);
 	NearClippingDistance = ViewMatrices.ComputeNearPlane();
 }

@@ -926,9 +926,7 @@ void RenderRealTimeReflectionHeightFogPS(
 	float DeviceZ = FarDepthValue;
 #endif
 
-#if HAS_INVERTED_Z_BUFFER
 	DeviceZ = max(1.0e-10, DeviceZ); // For ConvertFromDeviceZ to return a valid value (non inf).
-#endif
 
 	float SceneDepth = ConvertFromDeviceZ(DeviceZ);
 	float3 WorldPositionRelativeToCamera = ScreenVector.xyz * SceneDepth;

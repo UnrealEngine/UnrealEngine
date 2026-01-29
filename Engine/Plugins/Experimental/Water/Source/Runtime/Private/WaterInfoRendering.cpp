@@ -286,8 +286,6 @@ static void FinalizeWaterInfo(
 
 static FMatrix BuildOrthoMatrix(float InOrthoWidth, float InOrthoHeight)
 {
-	check((int32)ERHIZBuffer::IsInverted);
-
 	const FMatrix::FReal OrthoWidth = InOrthoWidth / 2.0f;
 	const FMatrix::FReal OrthoHeight = InOrthoHeight / 2.0f;
 

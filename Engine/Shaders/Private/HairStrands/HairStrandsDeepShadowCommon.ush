@@ -61,20 +61,12 @@ float ComputeHairCount(float4 DomValue, float DistanceToFrontDepth, float4 InLay
 
 float GetDomDistanceToFrontDepth(float FrontDepth, float LightSpaceZ)
 {
-#if HAS_INVERTED_Z_BUFFER
 	return max(0.0f, FrontDepth - LightSpaceZ);
-#else
-	return max(0.0f, LightSpaceZ - FrontDepth);
-#endif
 }
 
 float GetDomDistanceToFrontDepthWithBias(float FrontDepth, float LightSpaceZ, float DepthBias)
 {
-#if HAS_INVERTED_Z_BUFFER
 	return max(0.0f, FrontDepth - LightSpaceZ - DepthBias);
-#else
-	return max(0.0f, LightSpaceZ - FrontDepth - DepthBias);
-#endif
 }
 
 float SampleDOM_PCF2x2(

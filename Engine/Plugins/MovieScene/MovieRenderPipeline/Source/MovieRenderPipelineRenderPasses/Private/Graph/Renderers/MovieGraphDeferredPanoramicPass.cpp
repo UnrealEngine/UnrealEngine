@@ -625,8 +625,6 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				// ToDo: I think this is a FMath::DegreesToRadians, easier to read that way than PI/360
 				Data.NearClippingPlane = MinZ;
 
-				static_assert((int32)ERHIZBuffer::IsInverted != 0, "ZBuffer should be inverted");
-
 				float XAxisMultiplier = 1.f;
 				float YAxisMultiplier = 1.f;
 				SceneViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(

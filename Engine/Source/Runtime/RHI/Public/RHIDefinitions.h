@@ -269,16 +269,11 @@ enum
 };
 static_assert(MaxSimultaneousRenderTargets <= (1 << MaxSimultaneousRenderTargets_NumBits), "MaxSimultaneousRenderTargets will not fit on MaxSimultaneousRenderTargets_NumBits");
 
-enum class ERHIZBuffer
+enum class UE_DEPRECATED(5.8, "ERHIZBuffer is being removed as the assumption of using an Inverted Z buffer is so ingrained that it could not reasonably be changed.") ERHIZBuffer
 {
-	// Before changing this, make sure all math & shader assumptions are correct! Also wrap your C++ assumptions with
-	//		static_assert(ERHIZBuffer::IsInvertedZBuffer(), ...);
-	// Shader-wise, make sure to update Definitions.usf, HAS_INVERTED_Z_BUFFER
 	FarPlane = 0,
 	NearPlane = 1,
-
-	// 'bool' for knowing if the API is using Inverted Z buffer
-	IsInverted = (int32)((int32)ERHIZBuffer::FarPlane < (int32)ERHIZBuffer::NearPlane),
+	IsInverted = 1,
 };
 
 
@@ -391,10 +386,10 @@ enum ECompareFunction
 	ECompareFunction_NumBits = 3,
 
 	// Utility enumerations
-	CF_DepthNearOrEqual		= (((int32)ERHIZBuffer::IsInverted != 0) ? CF_GreaterEqual : CF_LessEqual),
-	CF_DepthNear			= (((int32)ERHIZBuffer::IsInverted != 0) ? CF_Greater : CF_Less),
-	CF_DepthFartherOrEqual	= (((int32)ERHIZBuffer::IsInverted != 0) ? CF_LessEqual : CF_GreaterEqual),
-	CF_DepthFarther			= (((int32)ERHIZBuffer::IsInverted != 0) ? CF_Less : CF_Greater),
+	CF_DepthNearOrEqual		= CF_GreaterEqual,
+	CF_DepthNear			= CF_Greater,
+	CF_DepthFartherOrEqual	= CF_LessEqual,
+	CF_DepthFarther			= CF_Less,
 };
 static_assert(ECompareFunction_Num <= (1 << ECompareFunction_NumBits), "ECompareFunction_Num will not fit on ECompareFunction_NumBits");
 

@@ -107,11 +107,9 @@ void MainVS(
 	OutGlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(WorldPosition.xyz, 1));
 #endif
 
-#if HAS_INVERTED_Z_BUFFER
 	// Move all geometry a small amount towards the camera to avoid z-fighting.
 	// Assuming a reverse z buffer this pushes the near plane a fixed small distance.
 	Output.Position.z += ResolvedView.DecalDepthBias;
-#endif
 }
 
 #endif // VERTEXSHADER

@@ -111,19 +111,15 @@ FloatDeriv4 ConstructFloatDeriv4(float4 InValue, float4 InDdx, float4 InDdy)
 #define KILOMETER_TO_CENTIMETER	(KILOMETER_TO_METER * METER_TO_CENTIMETER)
 #define CENTIMETER_TO_KILOMETER	(1.0f / KILOMETER_TO_CENTIMETER)
 
-#define NearDepthValue (HAS_INVERTED_Z_BUFFER ? 1.0f : 0.0f)
-#define FarDepthValue  (HAS_INVERTED_Z_BUFFER ? 0.0f : 1.0f)
+#define NearDepthValue 1.0f
+#define FarDepthValue  0.0f
 
 float NearestDeviceDepth(float DepthA, 
                          float DepthB,
                          float DepthC = FarDepthValue
 )
 {
-#if HAS_INVERTED_Z_BUFFER
 	return max3(DepthA, DepthB, DepthC);
-#else
-	return min3(DepthA, DepthB, DepthC);
-#endif
 }
 
 float FarthestDeviceDepth(float DepthA, 
@@ -131,11 +127,7 @@ float FarthestDeviceDepth(float DepthA,
                           float DepthC = NearDepthValue
 )
 {
-#if HAS_INVERTED_Z_BUFFER
-	return min3(DepthA, DepthB, DepthC);
-#else
 	return max3(DepthA, DepthB, DepthC);
-#endif
 }
 
 const static MaterialFloat PI = 3.1415926535897932f;
@@ -1392,16 +1384,11 @@ float2 AdjustClipToPrevClipForProjectionType(float2 Velocity, float DeviceZ)
 		* Motion vectors on far distance planes are greatly influenced by slight rotations in camera angle
 		* And with Orthographic cameras, this magnifies the velocities over large distances.
 		* As a result, we need to counter this by reducing the speed with the DeviceZ
-		*/
-#if HAS_INVERTED_Z_BUFFER
-		/**
+		*
 		* Because this is ClipToPrevClip rather than velocity, we use the non - linear device z which works better than linear depth,
 		* however if adjusting velocity directly, linear depth should be used instead. 
 		*/
 		Velocity *= DeviceZ;
-#else
-		Velocity *= 1.0f - DeviceZ;
-#endif
 	}
 	return Velocity;
 }

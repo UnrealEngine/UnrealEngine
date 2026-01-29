@@ -820,16 +820,8 @@ static FDepthBoundSetup GetDepthBoundSetup(float FogStartDistance, FMatrix ViewP
 	DepthBoundSetup.FogClipDeviceZ = FMath::Clamp(FogClipSpaceZ, 0.f, 1.f);
 
 	DepthBoundSetup.bEnabled = GSupportsDepthBoundsTest;
-	if (bool(ERHIZBuffer::IsInverted))
-	{
-		DepthBoundSetup.MinDeviceZ = 0.0f;
-		DepthBoundSetup.MaxDeviceZ = DepthBoundSetup.FogClipDeviceZ;
-	}
-	else
-	{
-		DepthBoundSetup.MinDeviceZ = DepthBoundSetup.FogClipDeviceZ;
-		DepthBoundSetup.MaxDeviceZ = 1.0f;
-	}
+	DepthBoundSetup.MinDeviceZ = 0.0f;
+	DepthBoundSetup.MaxDeviceZ = DepthBoundSetup.FogClipDeviceZ;
 
 	return DepthBoundSetup;
 }

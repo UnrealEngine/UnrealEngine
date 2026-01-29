@@ -1259,11 +1259,7 @@ FMatrix CalcCubeFaceViewRotationMatrix(ECubeFace Face)
 
 FMatrix GetCubeProjectionMatrix(float HalfFovDeg, float CubeMapSize, float NearPlane)
 {
-	if ((bool)ERHIZBuffer::IsInverted)
-	{
-		return FReversedZPerspectiveMatrix(HalfFovDeg * float(PI) / 180.0f, CubeMapSize, CubeMapSize, NearPlane);
-	}
-	return FPerspectiveMatrix(HalfFovDeg, CubeMapSize, CubeMapSize, NearPlane);
+	return FReversedZPerspectiveMatrix(HalfFovDeg * float(PI) / 180.0f, CubeMapSize, CubeMapSize, NearPlane);
 }
 
 void CaptureSceneIntoScratchCubemap(

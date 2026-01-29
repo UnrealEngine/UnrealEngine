@@ -1359,8 +1359,6 @@ void FViewWaterQuadTree::BuildGPUQuadTree(FRDGBuilder& GraphBuilder)
 {
 	auto BuildOrthoMatrix = [](float InOrthoWidth, float InOrthoHeight, float DepthRange)
 	{
-		check((int32)ERHIZBuffer::IsInverted);
-
 		const FMatrix::FReal OrthoWidth = InOrthoWidth / 2.0f;
 		const FMatrix::FReal OrthoHeight = InOrthoHeight / 2.0f;
 

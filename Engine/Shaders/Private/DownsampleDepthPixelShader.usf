@@ -81,11 +81,7 @@ void Main(
 
 	if (DownsampleDepthFilter < DOWNSAMPLE_DEPTH_FILTER_CBMINMAX)
 	{
-#if HAS_INVERTED_Z_BUFFER
 		float FarDepth = min(min(DeviceZ0, DeviceZ1), min(DeviceZ2, DeviceZ3));
-#else
-		float FarDepth = max(max(DeviceZ0, DeviceZ1), max(DeviceZ2, DeviceZ3));
-#endif
 
 		// Max depth shrinks the silhouettes around foreground objects and is conservative for depth testing
 		// Sample 0 has consistent error, use whichever one is requested for this downsample
