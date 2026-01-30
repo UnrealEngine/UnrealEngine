@@ -2637,6 +2637,13 @@ LPVOID Detoured_MapViewOfFile(HANDLE hFileMappingObject, DWORD dwDesiredAccess, 
 	return Detoured_MapViewOfFileEx(hFileMappingObject, dwDesiredAccess, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, nullptr);
 }
 
+BOOL Detoured_FlushViewOfFile(LPCVOID lpBaseAddress, SIZE_T dwNumberOfBytesToFlush)
+{
+	DETOURED_CALL(FlushViewOfFile);
+	DEBUG_LOG_DETOURED(L"FlushViewOfFile", L"(NO-OP!!!!) %p (size %llu) -> true", lpBaseAddress, dwNumberOfBytesToFlush);
+	return true;
+}
+
 BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 {
 	DETOURED_CALL(UnmapViewOfFileEx);

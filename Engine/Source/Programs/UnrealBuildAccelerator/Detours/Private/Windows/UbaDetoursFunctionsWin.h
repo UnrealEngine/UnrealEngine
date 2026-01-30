@@ -92,6 +92,7 @@
 	DETOURED_FUNCTION(OpenFileMappingW) \
 	DETOURED_FUNCTION(MapViewOfFile) \
 	DETOURED_FUNCTION(MapViewOfFileEx) \
+	DETOURED_FUNCTION(FlushViewOfFile) \
 	DETOURED_FUNCTION(UnmapViewOfFile) \
 	DETOURED_FUNCTION(UnmapViewOfFileEx) \
 	DETOURED_FUNCTION(GetFinalPathNameByHandleW) \
