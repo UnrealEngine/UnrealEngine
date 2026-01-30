@@ -600,6 +600,16 @@ public:
 	{
 		SetValuesFromValueKeys(ItemKeys, AddValues(InValues));
 	}
+	
+	void SetValues(TConstPCGValueRange<PCGMetadataEntryKey> ItemKeys, const TArrayView<const T>& InValues)
+	{
+		SetValuesFromValueKeys(ItemKeys, AddValues(InValues));
+	}
+	
+	void SetValues(TPCGValueRange<PCGMetadataEntryKey> ItemKeys, const TArrayView<const T>& InValues)
+	{
+		SetValuesFromValueKeys(PCGValueRangeHelpers::MakeConstValueRange(ItemKeys), AddValues(InValues));
+	}
 
 	template<typename U>
 	void SetValue(PCGMetadataEntryKey ItemKey, const U& InValue)
@@ -708,7 +718,12 @@ public:
 	* if we ever have to go check the parent attribute, as we need to modify the entry keys for that.
 	* If you don't care if the Entry Keys are modified, use the non-const version of the EntryKeys.
 	*/
-	void GetValuesFromItemKeys(const TArrayView<const PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
+	void GetValuesFromItemKeys(TConstArrayView<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
+	{
+		GetValuesFromItemKeys(PCGValueRangeHelpers::MakeConstValueRange(EntryKeys), OutValues);
+	}
+	
+	void GetValuesFromItemKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
 	{
 		if (!ensure(EntryKeys.Num() == OutValues.Num()))
 		{

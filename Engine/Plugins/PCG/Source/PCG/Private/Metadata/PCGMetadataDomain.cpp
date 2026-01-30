@@ -201,6 +201,81 @@ void FPCGMetadataDomain::Serialize(FArchive& InArchive)
 	}
 }
 
+FPCGMetadataAttributeGeneric* FPCGMetadataDomain::CreateGenericAttribute(const FPCGMetadataAttributeDesc& Desc, bool bAllowsInterpolation, bool bOverrideParent)
+{
+	const FName AttributeName = Desc.Name;
+	
+	if (!FPCGMetadataAttributeBase::IsValidName(AttributeName))
+	{
+		UE_LOG(LogPCG, Error, TEXT("Attribute name '%s' is invalid"), *AttributeName.ToString());
+		return nullptr;
+	}
+
+	const FPCGMetadataAttributeBase* ParentAttribute = nullptr;
+
+	if (bOverrideParent && Parent)
+	{
+		ParentAttribute = Parent->GetConstAttribute(AttributeName);
+	}
+
+	FPCGMetadataAttributeGeneric* NewAttribute = nullptr;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	int16 TypeId = Desc.AsLegacyTypeId();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (!ParentAttribute || (ParentAttribute->GetTypeId() != TypeId || !ParentAttribute->IsGeneric()))
+	{
+		// Can't parent if the types do not match, or is not generic
+		NewAttribute = new FPCGMetadataAttributeGeneric(Desc, this, AttributeName, bAllowsInterpolation);
+	}
+	else
+	{
+		NewAttribute = new FPCGMetadataAttributeGeneric(static_cast<const FPCGMetadataAttributeGeneric*>(ParentAttribute), this, AttributeName, bAllowsInterpolation);
+	}
+	
+	{
+		PCG::TUniqueScopeLock WriteLock(AttributeLock);
+
+		if (FPCGMetadataAttributeBase** ExistingAttribute = Attributes.Find(AttributeName))
+		{
+			delete NewAttribute;
+			if ((*ExistingAttribute)->GetTypeId() != TypeId || !(*ExistingAttribute)->IsGeneric())
+			{
+				UE_LOG(LogPCG, Error, TEXT("Attribute %s already exists but is not the right type. Abort."), *AttributeName.ToString());
+				return nullptr;
+			}
+			else
+			{
+				UE_LOG(LogPCG, Warning, TEXT("Attribute %s already exists"), *AttributeName.ToString());
+				NewAttribute = static_cast<FPCGMetadataAttributeGeneric*>(*ExistingAttribute);
+			}
+		}
+		else
+		{
+			NewAttribute->AttributeId = NextAttributeId++;
+			AddAttributeInternal(AttributeName, NewAttribute);
+
+			// Also when creating an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
+			SetLastCachedSelectorOnOwner(AttributeName);
+		}
+	}
+
+	return NewAttribute;
+}
+
+FPCGMetadataAttributeGeneric* FPCGMetadataDomain::GetMutableGenericAttribute(FName AttributeName)
+{
+	FPCGMetadataAttributeBase* Attribute = GetMutableAttribute(AttributeName);
+	return Attribute && Attribute->IsGeneric() ? static_cast<FPCGMetadataAttributeGeneric*>(Attribute) : nullptr;
+}
+
+const FPCGMetadataAttributeGeneric* FPCGMetadataDomain::GetConstGenericAttribute(FName AttributeName) const
+{
+	const FPCGMetadataAttributeBase* Attribute = GetConstAttribute(AttributeName);
+	return Attribute && Attribute->IsGeneric() ? static_cast<const FPCGMetadataAttributeGeneric*>(Attribute) : nullptr;
+}
+
 void FPCGMetadataDomain::AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool bFullDataCrc) const
 {
 	check(Data);
@@ -246,8 +321,9 @@ void FPCGMetadataDomain::AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool 
 	{
 		Ar << const_cast<FName&>(Attribute->Name);
 
+		// @todo_pcg: Revisit CRC computation for generic attributes.
 		TUniquePtr<const IPCGAttributeAccessor> InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Attribute, this);
-		if (!ensure(InputAccessor.IsValid()))
+		if (!InputAccessor.IsValid())
 		{
 			continue;
 		}
@@ -588,33 +664,36 @@ bool FPCGMetadataDomain::FlattenAndCompress(const TArrayView<const PCGMetadataEn
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSubMetadata::FlattenAndCompress);
 
 	// No keys or no parents, nothing to do
-	if (Attributes.IsEmpty())
+	int32 NumEntryToKeep = InEntryKeysToKeep.Num();
+	if (!Attributes.IsEmpty())
 	{
-		return false;
-	}
-
-	TArrayView<const PCGMetadataEntryKey> EntryKeysToKeep = InEntryKeysToKeep;
+		TArrayView<const PCGMetadataEntryKey> EntryKeysToKeep = InEntryKeysToKeep;
 		
-	if (InEntryKeysToKeep.Num() > 1 && !SupportsMultiEntries())
-	{
-		EntryKeysToKeep = InEntryKeysToKeep.Left(1);
-		UE_LOG(LogPCG, Warning, TEXT("Tried to flatten and compress a domain '%ls', which doesn't support multiple entries, with %d entries to keep. Will only keep the first one."), *DomainID.DebugName.ToString(), InEntryKeysToKeep.Num());
-	}
-
-	{
-		PCG::TUniqueScopeLock WriteLock(AttributeLock);
-		for (auto& AttributePair : Attributes)
+		if (InEntryKeysToKeep.Num() > 1 && !SupportsMultiEntries())
 		{
-			FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-			check(Attribute);
-
-			Attribute->FlattenAndCompress(EntryKeysToKeep);
+			EntryKeysToKeep = InEntryKeysToKeep.Left(1);
+			UE_LOG(LogPCG, Warning, TEXT("Tried to flatten and compress a domain '%ls', which doesn't support multiple entries, with %d entries to keep. Will only keep the first one."), *DomainID.DebugName.ToString(), InEntryKeysToKeep.Num());
 		}
+
+		{
+			PCG::TUniqueScopeLock WriteLock(AttributeLock);
+			for (auto& AttributePair : Attributes)
+			{
+				FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
+				check(Attribute);
+
+				Attribute->FlattenAndCompress(EntryKeysToKeep);
+			}
+		}
+	}
+	else
+	{
+		NumEntryToKeep = 0;
 	}
 
 	Parent = nullptr;
 	ParentKeys.Reset();
-	ParentKeys.Init(PCGInvalidEntryKey, EntryKeysToKeep.Num());
+	ParentKeys.Init(PCGInvalidEntryKey, NumEntryToKeep);
 	ItemKeyOffset = 0;
 
 	return true;

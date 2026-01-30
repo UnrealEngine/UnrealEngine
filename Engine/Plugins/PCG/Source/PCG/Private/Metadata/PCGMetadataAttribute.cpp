@@ -122,6 +122,11 @@ void FPCGMetadataAttributeBase::SetValuesFromValueKeys(const TArrayView<const TT
 
 void FPCGMetadataAttributeBase::SetValuesFromValueKeys(const TArrayView<const PCGMetadataEntryKey>& EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey)
 {
+	SetValuesFromValueKeys(PCGValueRangeHelpers::MakeConstValueRange(EntryKeys), ValueKeys, bResetValueOnDefaultValueKey);
+}
+
+void FPCGMetadataAttributeBase::SetValuesFromValueKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey)
+{
 	if (EntryKeys.IsEmpty() || EntryKeys.Num() != ValueKeys.Num())
 	{
 		return;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "PCGMetadataAttributeGeneric.h"
 #include "Metadata/PCGMetadataCommon.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Utils/PCGValueRange.h"
@@ -229,6 +230,18 @@ public:
 	*/
 	template<typename T>
 	FPCGMetadataAttribute<T>* CreateAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent);
+	
+	// @todo_pcg TO BE REMOVED
+	/**
+	* Create a new generic attribute.
+	*/
+	template<typename T>
+	FPCGMetadataAttributeGeneric* CreateGenericAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent);
+	
+	UE_API FPCGMetadataAttributeGeneric* CreateGenericAttribute(const FPCGMetadataAttributeDesc& Desc, bool bAllowsInterpolation, bool bOverrideParent);
+
+	UE_API FPCGMetadataAttributeGeneric* GetMutableGenericAttribute(FName AttributeName);
+	UE_API const FPCGMetadataAttributeGeneric* GetConstGenericAttribute(FName AttributeName) const;
 
 	/**
 	* Find or create an attribute. Follows CreateAttribute signature.
@@ -328,6 +341,18 @@ FPCGMetadataAttribute<T>* FPCGMetadataDomain::CreateAttribute(FName AttributeNam
 	}
 
 	return NewAttribute;
+}
+
+template<typename T>
+FPCGMetadataAttributeGeneric* FPCGMetadataDomain::CreateGenericAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
+{
+	FPCGMetadataAttributeGeneric* Attribute = CreateGenericAttribute(PCG::Private::MakeAttributeDesc<T>(AttributeName), bAllowsInterpolation, bOverrideParent);
+	if (Attribute)
+	{
+		Attribute->SetDefaultValue<T>(DefaultValue);
+	}
+
+	return Attribute;
 }
 
 template<typename T>

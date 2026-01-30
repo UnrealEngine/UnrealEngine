@@ -92,6 +92,7 @@ public:
 
 	/** Two arrays version of bulk setter to lock in write only once. Both arrays must be the same size. */
 	UE_API void SetValuesFromValueKeys(const TArrayView<const PCGMetadataEntryKey>& EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
+	UE_API void SetValuesFromValueKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
 	UE_API void SetValuesFromValueKeys(const TArrayView<const PCGMetadataEntryKey* const>& EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
 
 	bool AllowsInterpolation() const { return bAllowsInterpolation; }
@@ -110,6 +111,9 @@ public:
 
 	/** Replaces any invalid characters in name with underscores. Returns true if Name was changed. */
 	static UE_API bool SanitizeName(FString& InOutName);
+
+	// @todo_pcg: To be removed
+	virtual bool IsGeneric() const { return false; }
 
 private:
 	// Unsafe version, needs to be write lock protected.

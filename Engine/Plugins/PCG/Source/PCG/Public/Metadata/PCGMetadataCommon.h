@@ -2,7 +2,6 @@
 
 #pragma once
 
-
 #include "PCGMetadataCommon.generated.h"
 
 typedef int64 PCGMetadataEntryKey;
@@ -217,3 +216,79 @@ struct FPCGAttributeIdentifier
 	FPCGMetadataDomainID MetadataDomain;
 };
 
+UENUM(BlueprintType)
+enum class EPCGMetadataTypes : uint8
+{
+	Float = 0,
+	Double,
+	Integer32,
+	Integer64,
+	Vector2,
+	Vector,
+	Vector4,
+	Quaternion,
+	Transform,
+	String,
+	Boolean,
+	Rotator,
+	Name,
+	SoftObjectPath,
+	SoftClassPath,
+	
+	EndLegacyTypes UMETA(Hidden),
+	
+	// Hide all the new types for now, so they are not selectable in the UI
+	Byte UMETA(Hidden),
+	Text UMETA(Hidden),
+	Enum UMETA(Hidden),
+	Struct UMETA(Hidden),
+	Object UMETA(Hidden),
+	SoftObject UMETA(Hidden),
+	Class UMETA(Hidden),
+	SoftClass UMETA(Hidden),
+
+	Count UMETA(Hidden),
+
+	Unknown = 255 UMETA(Hidden),
+};
+
+UENUM()
+enum class EPCGMetadataAttributeContainerTypes
+{
+	None,
+	Array,
+	Set,
+	Map
+};
+
+USTRUCT()
+struct FPCGMetadataAttributeDesc
+{
+	GENERATED_BODY();
+	
+	UPROPERTY()
+	FName Name;
+	
+	UPROPERTY()
+	EPCGMetadataTypes ValueType = EPCGMetadataTypes::Unknown;
+	
+	UPROPERTY()
+	TArray<EPCGMetadataAttributeContainerTypes> ContainerTypes;
+		
+	// Struct/Object/Enum Specific
+	UPROPERTY()
+	TObjectPtr<const UObject> ValueTypeObject = nullptr;
+		
+	// Map specific
+	UPROPERTY()
+	EPCGMetadataTypes KeyType = EPCGMetadataTypes::Unknown;
+	
+	UPROPERTY()
+	TObjectPtr<const UObject> KeyTypeObject = nullptr;
+	
+	PCG_API bool operator==(const FPCGMetadataAttributeDesc& Other) const;
+	PCG_API friend int32 GetTypeHash(const FPCGMetadataAttributeDesc& Desc);
+	
+	UE_DEPRECATED(all, "Should not be used anymore as some information is lost in the process.")
+	PCG_API int16 AsLegacyTypeId() const;
+};

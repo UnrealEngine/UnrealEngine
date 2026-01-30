@@ -2,36 +2,12 @@
 
 #pragma once
 
+#include "Metadata/PCGMetadataCommon.h"
+
 #include "Math/Transform.h" // IWYU pragma: keep
 #include "Misc/DefaultValueHelper.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPath.h"
-
-#include "PCGMetadataAttributeTraits.generated.h"
-
-UENUM(BlueprintType)
-enum class EPCGMetadataTypes : uint8
-{
-	Float = 0,
-	Double,
-	Integer32,
-	Integer64,
-	Vector2,
-	Vector,
-	Vector4,
-	Quaternion,
-	Transform,
-	String,
-	Boolean,
-	Rotator,
-	Name,
-	SoftObjectPath,
-	SoftClassPath,
-
-	Count UMETA(Hidden),
-
-	Unknown = 255 UMETA(Hidden),
-};
 
 // Convenient macro to avoid duplicating a lot of code with all our supported types.
 #define PCG_FOREACH_SUPPORTEDTYPES(MACRO) \
@@ -55,13 +31,89 @@ namespace PCG
 {
 	namespace Private
 	{
-		template<typename T>
+		// Utility structure to be able to extract the types of Key and Values for a map.
+		template <typename Container>
+		struct TMapTypeExtractor
+		{
+		};
+		
+		template <typename InKeyType, typename InValueType>
+		struct TMapTypeExtractor<TMap<InKeyType, InValueType>>
+		{
+			using KeyType = InKeyType;
+			using ValueType = InValueType;
+		};
+		
+		// Utility struct to know when a type is a basic type, specialized in the macro.
+		template <typename T> struct TIsBasicType { enum { Value = false }; };
+		
+		// Concept to catch all "basic types" that are also structs.
+		template <typename T>
+		concept CIsBasicStruct = requires (T)
+		{
+			TBaseStructure<T>::Get();
+		};
+		
+		// Old way of converting types to the type enum, will be progressively replaced by MakeAttributeDesc/IsSameType.
+		template <typename T>
 		struct MetadataTypes
 		{
 			enum { Id = static_cast<uint16>(EPCGMetadataTypes::Unknown) + sizeof(T) };
 		};
 
-#define PCGMetadataGenerateDataTypes(Type, TypeEnum) template<> struct MetadataTypes<Type>{ enum { Id = static_cast<uint16>(EPCGMetadataTypes::TypeEnum)}; }
+		/**
+		 * Return the attribute descriptor associated with the type T, with the Attribute name provided.
+		 * This version does not compile and is a pitfall for all unsupported types.
+		 */
+		template <typename T>
+		FPCGMetadataAttributeDesc MakeAttributeDesc(FName AttributeName)
+		{
+			static_assert(!std::is_same_v<T,T>, "This type is not supported for metadata."); 
+			return FPCGMetadataAttributeDesc{};
+		}
+		
+		/**
+		 * Return true if the provided Desc is matching with type T.
+		 * This version does not compile and is a pitfall for all unsupported types.
+		 */
+		template <typename T>
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			static_assert(!std::is_same_v<T,T>, "This type is not supported for metadata."); 
+			return false;
+		}
+		
+		/**
+		 * Return true if the provided type and type object is matching with type T.
+		 * This version does not compile for non-basic types and is a pitfall for all unsupported types.
+		 */
+		template <typename T>
+		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
+		{
+			if constexpr (!TIsBasicType<T>::Value)
+			{
+				static_assert(!std::is_same_v<T,T>, "This type is not supported for metadata."); 
+				return false;
+			}
+			else if constexpr (CIsBasicStruct<T>) 
+			{
+				// Basic structures can be represented with their own EPCGMetadataTypes (like Vector) or as a struct.
+				return static_cast<uint16>(InType) == MetadataTypes<T>::Id || (InType == EPCGMetadataTypes::Struct && InTypeObject == TBaseStructure<T>::Get());
+			}
+			else
+			{
+				return static_cast<uint16>(InType) == MetadataTypes<T>::Id;
+			}
+		}
+
+		/**
+		 * Macro to specialize all known "basic" types.
+		 */
+#define PCGMetadataGenerateDataTypes(Type, TypeEnum) \
+	template<> struct MetadataTypes<Type>{ enum { Id = static_cast<uint16>(EPCGMetadataTypes::TypeEnum)}; }; \
+	template<> inline FPCGMetadataAttributeDesc MakeAttributeDesc<Type>(FName AttributeName) { return FPCGMetadataAttributeDesc{.Name=AttributeName, .ValueType=EPCGMetadataTypes::TypeEnum}; } \
+	template<> struct TIsBasicType<Type> { enum { Value = true }; }; \
+	template<> inline bool IsEquivalentDesc<Type>(const FPCGMetadataAttributeDesc& Desc) { return IsSameType<Type>(Desc.ValueType, Desc.ValueTypeObject) && Desc.ContainerTypes.IsEmpty(); }
 
 		PCGMetadataGenerateDataTypes(float, Float);
 		PCGMetadataGenerateDataTypes(double, Double);
@@ -78,8 +130,130 @@ namespace PCG
 		PCGMetadataGenerateDataTypes(FName, Name);
 		PCGMetadataGenerateDataTypes(FSoftObjectPath, SoftObjectPath);
 		PCGMetadataGenerateDataTypes(FSoftClassPath, SoftClassPath);
+		PCGMetadataGenerateDataTypes(FText, Text);
+		PCGMetadataGenerateDataTypes(uint8, Byte);
 
 #undef PCGMetadataGenerateDataTypes
+
+		/**
+		 * Specialization section of MakeAttributeDesc
+		 * Supported generic types:
+		 *   - UStruct
+		 *   - UEnum
+		 *   - TArray<T> if T is a supported type. Does not support nested containers for now.
+		 *   - TSet<T> if T is a supported type. Does not support nested containers for now.
+		 *   - TMap<T, U> if T and U are supported types. Does not support nested containers for now.
+		 */
+		template<typename T> requires (TModels_V<CStaticStructProvider, T>)
+		FPCGMetadataAttributeDesc MakeAttributeDesc(FName AttributeName)
+		{
+			return FPCGMetadataAttributeDesc{
+				.Name = AttributeName,
+				.ValueType = EPCGMetadataTypes::Struct,
+				.ValueTypeObject = T::StaticStruct()
+			};
+		}
+		
+		template<typename T> requires (TIsUEnumClass<T>::Value == true)
+		FPCGMetadataAttributeDesc MakeAttributeDesc(FName AttributeName)
+		{
+			return FPCGMetadataAttributeDesc{
+				.Name = AttributeName,
+				.ValueType = EPCGMetadataTypes::Enum,
+				.ValueTypeObject = StaticEnum<T>()
+			};
+		}
+		
+		template <typename Container> requires TIsTArray_V<Container>
+		FPCGMetadataAttributeDesc MakeAttributeDesc(FName AttributeName)
+		{
+			using T = typename Container::ElementType;
+			FPCGMetadataAttributeDesc Result = MakeAttributeDesc<T>(AttributeName);
+			Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Array);
+			return Result;
+		}
+		
+		template <typename Container> requires (TIsTSet<Container>::Value == true)
+		FPCGMetadataAttributeDesc MakeAttributeDesc(FName AttributeName)
+		{
+			using T = typename Container::ElementType;
+			FPCGMetadataAttributeDesc Result = MakeAttributeDesc<T>(AttributeName);
+			Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Set);
+			return Result;
+		}
+		
+		template<typename Container> requires (TIsTMap<Container>::Value == true)
+		FPCGMetadataAttributeDesc MakeAttributeDesc(FName AttributeName)
+		{
+			using KeyType = typename TMapTypeExtractor<Container>::KeyType;
+			using ValueType = typename TMapTypeExtractor<Container>::ValueType;
+			
+			FPCGMetadataAttributeDesc Result = MakeAttributeDesc<ValueType>(AttributeName);
+			FPCGMetadataAttributeDesc Key = MakeAttributeDesc<KeyType>(AttributeName);
+			
+			Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Map);
+			Result.KeyType = Key.ValueType;
+			Result.KeyTypeObject = Key.ValueTypeObject;
+			return Result;
+		}
+		
+		//////////////////////////////
+		
+		template<typename T> requires (TModels_V<CStaticStructProvider, T>)
+		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
+		{
+			return InType == EPCGMetadataTypes::Struct &&
+				InTypeObject == T::StaticStruct();
+		}
+		
+		template<typename T> requires (TIsUEnumClass<T>::Value == true)
+		bool IsSameType(const EPCGMetadataTypes InType, const UObject* InTypeObject)
+		{
+			return InType == EPCGMetadataTypes::Enum &&
+				InTypeObject == StaticEnum<T>();
+		}
+		
+		//////////////////////////////
+
+		template<typename T> requires (TModels_V<CStaticStructProvider, T> || TIsUEnumClass<T>::Value == true)
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			return Desc.ContainerTypes.IsEmpty() 
+				&& IsSameType<T>(Desc.ValueType, Desc.ValueTypeObject);
+		}
+		
+		template <typename Container> requires TIsTArray_V<Container>
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			using T = typename Container::ElementType;
+			return !Desc.ContainerTypes.IsEmpty() 
+				&& Desc.ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Array 
+				&& IsSameType<T>(Desc.ValueType, Desc.ValueTypeObject);
+		}
+		
+		template <typename Container> requires (TIsTSet<Container>::Value == true)
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			using T = typename Container::ElementType;
+			return !Desc.ContainerTypes.IsEmpty() 
+				&& Desc.ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Set 
+				&& IsSameType<T>(Desc.ValueType, Desc.ValueTypeObject);
+
+		}
+		
+		template<typename Container> requires (TIsTMap<Container>::Value == true)
+		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
+		{
+			using KeyType = typename TMapTypeExtractor<Container>::KeyType;
+			using ValueType = typename TMapTypeExtractor<Container>::ValueType;
+			
+			return !Desc.ContainerTypes.IsEmpty() 
+				&& Desc.ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Map 
+				&& IsSameType<KeyType>(Desc.KeyType, Desc.KeyTypeObject)
+				&& IsSameType<ValueType>(Desc.ValueType, Desc.ValueTypeObject);
+		}
+		
+		////////////////////////
 
 		constexpr inline bool IsPCGType(uint16 TypeId)
 		{
