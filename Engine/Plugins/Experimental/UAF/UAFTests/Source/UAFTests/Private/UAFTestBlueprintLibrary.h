@@ -260,4 +260,17 @@ public:
 		
 		return Asset;
 	}
+	
+	UFUNCTION(BlueprintPure, Category="UAFTest", meta=(ScriptMethod))
+	static EAnimNextRigVMAssetState GetCompilationState(const UUAFRigVMAsset* InAsset)
+	{
+#if WITH_EDITORONLY_DATA
+		if (InAsset)
+		{
+			return InAsset->CompilationState;
+		}
+#endif // WITH_EDITORONLY_DATA
+		
+		return EAnimNextRigVMAssetState::Invalid;
+	}
 };

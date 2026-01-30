@@ -46,12 +46,13 @@ namespace UE::UAF::UncookedOnly
 }
 
 #if WITH_EDITORONLY_DATA
-UENUM()
+UENUM(BlueprintType)
 enum class EAnimNextRigVMAssetState : uint8
 {
 	CompiledWithErrors,
 	CompiledWithWarnings,
-	CompiledWithSuccess
+	CompiledWithSuccess,
+	Invalid
 };
 #endif // WITH_EDITORONLY_DATA
 

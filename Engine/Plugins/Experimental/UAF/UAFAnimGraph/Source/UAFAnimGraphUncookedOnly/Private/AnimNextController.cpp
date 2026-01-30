@@ -64,7 +64,7 @@ FName UAnimNextController::AddTraitStruct(URigVMUnitNode* InNode, const TInstanc
 	// Must use struct name for name to allow for consistent pathing in node layouts
 	const FName TraitName = InTraitDefaults.GetScriptStruct()->GetFName();
 
-	FName NewTraitName = Super::AddTrait(InNode, CppDecoratorStruct, TraitName, DefaultValue, InTraitIndex, bSetupUndoRedo);
+	const FName NewTraitName = Super::AddTrait(InNode, CppDecoratorStruct, TraitName, DefaultValue, InTraitIndex, bSetupUndoRedo);
 	if (NewTraitName != NAME_None)
 	{
 		// Append defaults for shared data
@@ -92,8 +92,17 @@ FName UAnimNextController::AddTraitStruct(URigVMUnitNode* InNode, const TInstanc
 			}
 		}
 	}
+	
+	if(!NewTraitName.IsNone() && bPrintPythonCommand)
+	{
+		const TArray<FString> TraitCommands = GetAddTraitPythonCommands(InNode, NewTraitName);
+		for(const FString& TraitCommand : TraitCommands)
+		{
+			RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), TraitCommand);
+		}
+	}
 
-	return TraitName;
+	return NewTraitName;
 }
 
 FName UAnimNextController::AddTraitByName(FName InNodeName, FName InNewTraitTypeName, int32 InPinIndex, const FString& InNewTraitDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
