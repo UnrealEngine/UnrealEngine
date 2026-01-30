@@ -238,7 +238,7 @@ namespace UE::Mutable::Private
         {
             PARENT::SetDefaultState( STATE() );
 
-            PARENT::Traverse( at, Model->Program );
+            PARENT::Traverse( at, Model->GetProgram() );
         }
 
     protected:

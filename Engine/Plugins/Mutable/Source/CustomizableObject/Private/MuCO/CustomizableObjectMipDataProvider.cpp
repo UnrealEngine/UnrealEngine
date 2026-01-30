@@ -362,16 +362,16 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 
 				for (int32 ImageToLoadIndex : ImageRef.ConstantImagesNeededToGenerate)
 				{
-					const int32 RomId = Model->Program.GetConstantImageRomId(ImageToLoadIndex, LODIndex);
+					const int32 RomId = Model->GetProgram().GetConstantImageRomId(ImageToLoadIndex, LODIndex);
 
-					if (RomId >= 0 && Model->Program.IsRomHighRes(RomId))
+					if (RomId >= 0 && Model->GetProgram().IsRomHighRes(RomId))
 					{
 						FMutableStreamableBlock& Block = ModelStreamableBulkData->ModelStreamables[RomId];
 						if (!Block.IsPrefetched)
 						{
 							Block.IsPrefetched = true;
 
-							MaxBlockSize = FMath::Max(MaxBlockSize, Model->Program.GetRomSize(RomId));
+							MaxBlockSize = FMath::Max(MaxBlockSize, Model->GetProgram().GetRomSize(RomId));
 							RomsToPrefetch.Add(RomId);
 						}
 					}
@@ -391,7 +391,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 					ModelStreamableBulkData->ModelStreamables[RomId],
 					UE::Mutable::Private::EStreamableDataType::Model,
 					(uint16)UE::Mutable::Private::EDataType::Image,
-					TArrayView<uint8>(AllocatedMemory, Model->Program.GetRomSize(RomId)));
+					TArrayView<uint8>(AllocatedMemory, Model->GetProgram().GetRomSize(RomId)));
 			}
 		}
 

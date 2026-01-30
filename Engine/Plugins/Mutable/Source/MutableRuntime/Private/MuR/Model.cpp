@@ -164,9 +164,6 @@ namespace UE::Mutable::Private
 		Arch >> RelevantParameterList;
 		Arch >> ConstantMaterials;
 		Arch >> ConstantNames;
-		
-		PendingOpsPerRom.SetNum(Roms.Num());
-		RomWeights.SetNumZeroed(Roms.Num());
 
 		PostLoad();
 	}
@@ -223,109 +220,7 @@ namespace UE::Mutable::Private
         }
 #endif
     }
-
-
-    void FProgram::UnloadRoms() const
-    {
-    	for (int32 RomIndex = 0; RomIndex < Roms.Num(); ++RomIndex)
-    	{
-    		UnloadRom(RomIndex);
-    	}
-    }
-
-
-    void FProgram::UnloadRom(int32 RomIndex, int32* OutDataSize) const
-    {
-	    if (DebugRom && (DebugRomAll||RomIndex == DebugRomIndex))
-		    UE_LOG(LogMutableCore, Log, TEXT("Unloading rom %d."), RomIndex);
-
-	    if (LoadedMemTrackedRoms.IsValidIndex(RomIndex))
-	    {
-		    LoadedMemTrackedRoms.RemoveAt(RomIndex);
-	    }
-
-	    switch (Roms[RomIndex].ResourceType)
-	    {
-	    case uint32(ERomDataType::Image):
-		    {
-			    TManagedPtr<const FImage> Data;
-			    ConstantImageLODsStreamed.RemoveAndCopyValue(RomIndex, Data);
-			    if (OutDataSize && Data)
-			    {
-				    *OutDataSize = Data->GetDataSize();
-			    }
-			    break;
-		    }
-	    case uint32(ERomDataType::Mesh):
-		    {
-			    TManagedPtr<const FMesh> Data;
-			    ConstantMeshesStreamed.RemoveAndCopyValue(RomIndex, Data);
-			    if (OutDataSize && Data)
-			    {
-				    *OutDataSize = Data->GetDataSize();
-			    }
-			    break;
-		    }
-	    //TODO(Max): Make materials loadable and unloadable from a rom
-	    default:
-		    check(false);
-		    break;
-	    }
-    }
-
-
-    int32 FProgram::GetRomBytes(int32 RomIndex) const
-    {
-	    int32 Result = 0;
-	    switch (Roms[RomIndex].ResourceType)
-	    {
-	    case uint32(ERomDataType::Image):
-		    {
-			    const TManagedPtr<const FImage>* Data = ConstantImageLODsStreamed.Find(RomIndex);
-			    if (Data)
-			    {
-				    Result = (*Data)->GetDataSize();
-			    }
-			    break;
-		    }
-	    case uint32(ERomDataType::Mesh):
-		    {
-			    const TManagedPtr<const FMesh>* Data = ConstantMeshesStreamed.Find(RomIndex);
-			    if (Data)
-			    {
-				    Result = (*Data)->GetDataSize();
-			    }
-			    break;
-		    }
-	    //TODO(Max): Make materials loadable and unloadable from a rom
-	    default:
-		    check(false);
-		    break;
-	    }
-
-	    return Result;
-    }
-
-
-    void FProgram::SetMeshRomValue(uint32 RomIndex, const TManagedPtr<FMesh>& Value) const
-    {
-	    check(Roms[RomIndex].ResourceType == uint32(ERomDataType::Mesh));
-	    check(!ConstantMeshesStreamed.Contains(RomIndex));
-
-	    LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);
-	    ConstantMeshesStreamed.Add(RomIndex, Value);
-    }
-
-
-    void FProgram::SetImageRomValue(uint32 RomIndex, const TManagedPtr<FImage>& Value) const
-    {
-	    check(Roms[RomIndex].ResourceType == uint32(ERomDataType::Image));
-	    check(!ConstantImageLODsStreamed.Contains(RomIndex));
-
-	    LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);
-	    ConstantImageLODsStreamed.Add(RomIndex, Value);
-    }
-
+	
 
     OP::CONSTANT_EXTENSIONDATA_INDEX FProgram::AddConstant(const TManagedPtr<const FExtensionData>& Data)
     {
@@ -551,30 +446,7 @@ namespace UE::Mutable::Private
 	    ConstantMaterials.Add(Material);
 	    return Index;
     }
-
-
-    TManagedPtr<const FImage> FProgram::GetImageLOD(FConstantResourceIndex Index) const
-    {
-	    TManagedPtr<const FImage> Mip;
-	    if (!Index.Streamable)
-	    {
-		    if (ConstantImageLODsPermanent.IsValidIndex(Index.Index))
-		    {
-			    Mip = ConstantImageLODsPermanent[Index.Index];
-		    }
-	    }
-	    else
-	    {
-		    const TManagedPtr<const FImage>* Found = ConstantImageLODsStreamed.Find(Index.Index);
-		    if (Found)
-		    {
-			    Mip = *Found;
-		    }
-	    }
-
-	    return Mip;
-    }
-
+	
 
     void FProgram::GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const
     {
@@ -618,11 +490,9 @@ namespace UE::Mutable::Private
 	    return pData;
     }
 
-
-    void FProgram::MarkRomUsed(int32 RomIndex) const
+	
+    FModel::FModel(): RomManager(*this)
     {
-	    RomWeights[RomIndex].Key++;
-	    RomWeights[RomIndex].Value = ++FSystem::RomTick;
     }
 
 
@@ -658,68 +528,8 @@ namespace UE::Mutable::Private
     void FModel::Serialise(FModel* Model, FModelWriter& Streamer, bool bDropData)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-		UE::Mutable::Private::FProgram& Program = Model->Program;
-
-		FOutputMemoryStream MemStream(16 * 1024 * 1024);
-
-		// Save images and unload from memory
-		for (TPair<uint32, TManagedPtr<const FImage>>& Entry: Program.ConstantImageLODsStreamed )
-		{
-			int32 RomIndex = Entry.Key;
-			const FRomDataRuntime& RomData = Program.Roms[RomIndex];
-			check(RomData.ResourceType == uint32(ERomDataType::Image));
-
-			// Serialize to memory, to find out final size of this rom
-			MemStream.Reset();
-			FOutputArchive MemoryArch(&MemStream);
-			FImage::Serialise(Entry.Value.Get(), MemoryArch);
-			check(RomData.Size == MemStream.GetBufferSize());
-
-			Streamer.OpenWriteFile(RomIndex, true);
-			Streamer.Write(MemStream.GetBuffer(), MemStream.GetBufferSize());
-			Streamer.CloseWriteFile();
-
-			// Do this progressively to avoid duplicating all data in memory.
-			if (bDropData)
-			{
-				Entry.Value.Reset();
-			}
-		}
-
-		if (bDropData)
-		{
-			Program.ConstantImageLODsStreamed.Empty(0);
-		}
-
-		// Save meshes and unload from memory
-		for (TPair<uint32, TManagedPtr<const FMesh>>& ResData : Program.ConstantMeshesStreamed)
-		{
-			int32 RomIndex = ResData.Key;
-			const FRomDataRuntime& RomData = Program.Roms[RomIndex];
-			check(RomData.ResourceType == uint32(ERomDataType::Mesh));
-
-			// Serialize to memory, to find out final size of this rom
-			MemStream.Reset();
-			FOutputArchive MemoryArch(&MemStream);
-			FMesh::Serialise(ResData.Value.Get(), MemoryArch);
-			check(RomData.Size == MemStream.GetBufferSize());
-
-			Streamer.OpenWriteFile(RomIndex, true);
-			Streamer.Write(MemStream.GetBuffer(), MemStream.GetBufferSize());
-			Streamer.CloseWriteFile();
-
-			// Do this progressively to avoid duplicating all data in memory.
-			if (bDropData)
-			{
-				ResData.Value.Reset();
-			}
-		}
-
-		if (bDropData)
-		{
-			Program.ConstantMeshesStreamed.Empty(0);
-		}
+    	
+    	Model->RomManager.Serialise(Streamer, bDropData);
 
 		// Store the main data of the model
 		{
@@ -732,12 +542,6 @@ namespace UE::Mutable::Private
 			Streamer.CloseWriteFile();
 		}
 	}
-
-
-	bool FModel::HasExternalData() const
-    {
-		return Program.Roms.Num() > 0;
-    }
 
 	
 #if WITH_EDITOR
@@ -752,15 +556,6 @@ namespace UE::Mutable::Private
 		Program.bIsValid = false;
     }
 #endif
-
-
-	void FModel::UnloadExternalData()
-    {
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-		Program.ConstantImageLODsStreamed.Empty(0);
-		Program.ConstantMeshesStreamed.Empty(0);
-	}
 
 
 	TSharedPtr<FModel> FModel::StaticUnserialise(FInputArchive& Arch)
@@ -909,25 +704,7 @@ namespace UE::Mutable::Private
     	return Roms[Index].Size;
     }
 
-
-    bool FProgram::IsRomLoaded(int32 RomIndex) const
-    {
-	    switch (Roms[RomIndex].ResourceType)
-	    {
-	    case uint32(ERomDataType::Image):
-		    return ConstantImageLODsStreamed.Contains(RomIndex);
-	    case uint32(ERomDataType::Mesh):
-		    return ConstantMeshesStreamed.Contains(RomIndex);
-	    //TODO(Max): Make materials loadable and unloadable from a rom
-	    default:
-		    check(false);
-		    break;
-	    }
-
-	    return false;
-    }
-
-
+	
     ERomDataType FProgram::GetRomDataType(int32 Index) const
 	{
 		return static_cast<ERomDataType>(Roms[Index].ResourceType);

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MuR/RefCounted.h"
-
 #include "PassthroughObject.h"
 #include "ClothingAsset.h"
 #include "MemoryTrackingAllocationPolicy.h"

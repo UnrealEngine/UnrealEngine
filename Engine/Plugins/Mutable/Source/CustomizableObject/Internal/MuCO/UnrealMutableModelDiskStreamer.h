@@ -103,8 +103,8 @@ protected:
 	};
 
 	TArray<FObjectData> Objects;
-
-	FCriticalSection FileHandlesCritical;
+	
+	mutable FCriticalSection CriticalSection;
 
 	/** This is used to generate unique ids for read requests. */
 	FOperationID LastOperationID = 0;

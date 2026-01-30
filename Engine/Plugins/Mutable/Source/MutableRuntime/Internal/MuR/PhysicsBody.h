@@ -261,8 +261,7 @@ namespace UE::Mutable::Private
 		UE_API const FString& GetSphylName(int32 B, int32 I) const;
 		UE_API const FString& GetTaperedCapsuleName(int32 B, int32 I) const;
 
-		void ConvertBoneIdsToNames(const TMap<uint32, FName>& ConstantNames);
-		void ConvertNamesToBoneIds(const TMap<uint32, FName>& ConstantNames);
+		UE_API void ConvertBoneIdsToNames(const TMap<uint32, FName>& ConstantNames);
 
 	public:
 		int32 CustomId = -1;

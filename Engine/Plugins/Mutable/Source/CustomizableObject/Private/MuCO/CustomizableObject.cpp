@@ -889,7 +889,7 @@ void UCustomizableObjectPrivate::SaveEmbeddedData(FArchive& Ar)
 	{	
 		if (Ar.IsCooking())
 		{
-			Model->Program.RomsCompileData.Empty();
+			Model->GetProgram().RomsCompileData.Empty();
 		}
 		UnrealMutableOutputStream Stream(Ar);
 		UE::Mutable::Private::FOutputArchive Arch(&Stream);
@@ -2217,7 +2217,7 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 #endif
 		check(LocalModelResources);
 		
-		UE::Mutable::Private::FProgram& Program = MutableModel->Program;
+		UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 		Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(*LocalModelResources);
 
 		for (UE::Mutable::Private::FParameterDesc& Parameter : Program.Parameters)
@@ -2574,12 +2574,12 @@ namespace UE::Mutable::Private
 			// Add High-res textures to the Optional bucket
 			OptionalBucket.Categories.Add({ FFileCategoryID(EStreamableDataType::Model, uint16(UE::Mutable::Private::EDataType::Image), uint16(EMutableFileFlags::HighRes)), 0, 0, 0});
 
-			const int32 NumRoms = Model->Program.GetRomCount();
+			const int32 NumRoms = Model->GetProgram().GetRomCount();
 			for (int32 RomIndex = 0; RomIndex < NumRoms; ++RomIndex)
 			{
-				const uint32 BlockSize = Model->Program.GetRomSize(RomIndex);
-				const uint16 BlockResourceType = Model->Program.GetRomDataType(RomIndex) == ERomDataType::Mesh ? uint16(UE::Mutable::Private::EDataType::Mesh) : uint16(UE::Mutable::Private::EDataType::Image);
-				const EMutableFileFlags BlockFlags = Model->Program.IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
+				const uint32 BlockSize = Model->GetProgram().GetRomSize(RomIndex);
+				const uint16 BlockResourceType = Model->GetProgram().GetRomDataType(RomIndex) == ERomDataType::Mesh ? uint16(UE::Mutable::Private::EDataType::Mesh) : uint16(UE::Mutable::Private::EDataType::Image);
+				const EMutableFileFlags BlockFlags = Model->GetProgram().IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 
 				FFileCategoryID CategoryID = { EStreamableDataType::Model, BlockResourceType, uint16(BlockFlags) };
 				TPair<FFileBucket&, FFileCategory&> It = FindOrAddCategory(FileBuckets, DefaultBucket, CategoryID); // Add block to an existing or new category
@@ -2913,23 +2913,23 @@ namespace UE::Mutable::Private
 		}
 
 		// Root nodes by flags.
-		const uint32 NumRoms = Model->Program.GetRomCount();
+		const uint32 NumRoms = Model->GetProgram().GetRomCount();
 		TMap<FFileCategoryID, FClassifyNode> RootNode;
 
 		// Create blocks data.
 		{
 			for (uint32 RomIndex = 0; RomIndex < NumRoms; ++RomIndex)
 			{
-				uint32 SourceBlockId = Model->Program.GetRomSourceId(RomIndex);
-				const uint32 BlockSize = Model->Program.GetRomSize(RomIndex);
+				uint32 SourceBlockId = Model->GetProgram().GetRomSourceId(RomIndex);
+				const uint32 BlockSize = Model->GetProgram().GetRomSize(RomIndex);
 				
 				uint16 BlockResourceType = 0;
 				EMutableFileFlags BlockFlags = EMutableFileFlags::None;
 				// TODO: Temp. Remove after unifying generated output files code between editor an package. UE-222777 
 				if (bUseRomTypeAndFlagsToFilter)
 				{
-					BlockResourceType = Model->Program.GetRomDataType(RomIndex) == ERomDataType::Mesh ? uint16(UE::Mutable::Private::EDataType::Mesh) : uint16(UE::Mutable::Private::EDataType::Image);
-					BlockFlags = Model->Program.IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
+					BlockResourceType = Model->GetProgram().GetRomDataType(RomIndex) == ERomDataType::Mesh ? uint16(UE::Mutable::Private::EDataType::Mesh) : uint16(UE::Mutable::Private::EDataType::Image);
+					BlockFlags = Model->GetProgram().IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 				}
 
 				FFileCategoryID CurrentCategory = { EStreamableDataType::Model, BlockResourceType, uint16(BlockFlags) };
@@ -3258,14 +3258,13 @@ void UCustomizableObjectPrivate::LogMemory()
 	const UE::Mutable::Private::FModel* MuModel = GetModel().Get();
 	if (MuModel)
 	{
-		const UE::Mutable::Private::FProgram& Program = MuModel->Program;
+		const UE::Mutable::Private::FProgram& Program = MuModel->GetProgram();
 		int32 ByteCode = Program.ByteCode.GetAllocatedSize();
 		int32 OpAddress = Program.OpAddress.GetAllocatedSize();
 		int32 Roms = Program.Roms.GetAllocatedSize();
 		int32 ConstantImages = Program.ConstantImages.GetAllocatedSize();
 		int32 ConstantImageLODIndices = Program.ConstantImageLODIndices.GetAllocatedSize();
 		int32 ConstantImageLODPermanent = Program.ConstantImageLODsPermanent.GetAllocatedSize();
-		int32 ConstantImageLODStreamed = Program.ConstantImageLODsStreamed.GetAllocatedSize();
 
 		int32 PermanentImages = 0;
 		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>& Entry : Program.ConstantImageLODsPermanent)
@@ -3275,12 +3274,11 @@ void UCustomizableObjectPrivate::LogMemory()
 				PermanentImages += Entry->GetDataSize();
 			}
 		}
-		int32 ImageTotal = ConstantImages + ConstantImageLODIndices + ConstantImageLODPermanent + PermanentImages + ConstantImageLODStreamed;
+		int32 ImageTotal = ConstantImages + ConstantImageLODIndices + ConstantImageLODPermanent + PermanentImages;
 
 		int32 ConstantMeshes = Program.ConstantMeshes.GetAllocatedSize();
 		int32 ConstantMeshContentIndices = Program.ConstantMeshContentIndices.GetAllocatedSize();
 		int32 ConstantMeshesPermanent = Program.ConstantMeshesPermanent.GetAllocatedSize();
-		int32 ConstantMeshesStreamed = Program.ConstantMeshesStreamed.GetAllocatedSize();
 
 		int32 PermanentMeshes = 0;
 		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& Entry : Program.ConstantMeshesPermanent)
@@ -3290,7 +3288,7 @@ void UCustomizableObjectPrivate::LogMemory()
 				PermanentMeshes += Entry->GetDataSize();
 			}
 		}
-		int32 MeshesTotal = ConstantMeshes + ConstantMeshContentIndices + ConstantMeshesPermanent + ConstantMeshesStreamed + PermanentMeshes;
+		int32 MeshesTotal = ConstantMeshes + ConstantMeshContentIndices + ConstantMeshesPermanent + PermanentMeshes;
 
 		int32 StringsTotal = Program.ConstantStrings.GetAllocatedSize();
 		for (const FString& Entry : Program.ConstantStrings)
@@ -3388,13 +3386,11 @@ void UCustomizableObjectPrivate::LogMemory()
 		UE_LOG(LogMutable, Log, TEXT("      LODIndices     : %8d"), ConstantImageLODIndices);
 		UE_LOG(LogMutable, Log, TEXT("      PermanentBuf   : %8d"), ConstantImageLODPermanent);
 		UE_LOG(LogMutable, Log, TEXT("      Permanent      : %8d"), PermanentImages);
-		UE_LOG(LogMutable, Log, TEXT("      StreamedBuf    : %8d"), ConstantImageLODStreamed);
 		UE_LOG(LogMutable, Log, TEXT("    Meshes           : %8d"), MeshesTotal);
 		UE_LOG(LogMutable, Log, TEXT("      Buffer         : %8d"), ConstantMeshes);
 		UE_LOG(LogMutable, Log, TEXT("      ContentIndices : %8d"), ConstantMeshContentIndices);
 		UE_LOG(LogMutable, Log, TEXT("      PermanentBuf   : %8d"), ConstantMeshesPermanent);
 		UE_LOG(LogMutable, Log, TEXT("      Permanent      : %8d"), PermanentMeshes);
-		UE_LOG(LogMutable, Log, TEXT("      StreamedBuf    : %8d"), ConstantMeshesStreamed);
 		UE_LOG(LogMutable, Log, TEXT("    Skeletons        : %8d"), SkeletonsTotal);
 		UE_LOG(LogMutable, Log, TEXT("    PhysicBodies     : %8d"), PhysicsTotal);
 		UE_LOG(LogMutable, Log, TEXT("    Parameters       : %8d"), ParametersTotal);

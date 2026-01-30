@@ -41,6 +41,7 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "MuR/SkeletalMesh.h"
+#include "ClothingAsset.h"
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 #include "GenericPlatform/GenericPlatformStackWalk.h"
@@ -320,7 +321,7 @@ namespace UE::Mutable::Private
 				if (ProfileContext)
 				{
 					++ProfileContext->NumRunOps;
-					++ProfileContext->RunOpsPerType[int32(LiveInstance->Model->Program.GetOpType(Item.At))];
+					++ProfileContext->RunOpsPerType[int32(LiveInstance->Model->GetProgram().GetOpType(Item.At))];
 				}
 			}
 
@@ -2006,8 +2007,7 @@ namespace UE::Mutable::Private
 
 		for (const int32 MeshContentRomIndex : RomsToLoad)
 		{
-			FConstantResourceIndex CurrentIndex = 
-					LocalProgram.ConstantMeshContentIndices[MeshContentRomIndex + FirstIndex];
+			FConstantResourceIndex CurrentIndex = LocalProgram.ConstantMeshContentIndices[MeshContentRomIndex + FirstIndex];
 
 			if (!CurrentIndex.Streamable)
 			{
@@ -2015,75 +2015,26 @@ namespace UE::Mutable::Private
 				continue;
 			}
 
-			int32 RomIndex = CurrentIndex.Index;
+			const int32 RomIndex = CurrentIndex.Index;
 
-			check(RomIndex < LocalProgram.Roms.Num());
-
-			++LocalProgram.PendingOpsPerRom[RomIndex];
-
-			if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
-			{
-				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, LocalProgram.PendingOpsPerRom[RomIndex]);
-			}
-
-			if (LocalProgram.IsRomLoaded(RomIndex))
-			{
-				continue;
-			}
-
-			RomIndices.Add(RomIndex);
-
-			if (const FRomLoadOp* Result = Runner->RomLoadOps.Find(RomIndex))
-			{
-				ReadCompleteEvents.Add(Result->Event); // Wait for the read operation started by other task
-				continue;
-			}
-
-			FRomLoadOp& RomLoadOp = Runner->RomLoadOps.Create(RomIndex);
-			
-			check(Runner->System.StreamInterface);
+			Tasks::TTask<TManagedPtr<const FMesh>> Task = Runner->Model.RomManager.GetRom<FMesh>(RomIndex, Runner->System.StreamInterface.ToSharedRef());
+			ReadCompleteEvents.Add(Task);
+			RomsStreamed.Add(RomIndex, Task);
 
 			const uint32 RomSize = LocalProgram.Roms[RomIndex].Size;
 			check(RomSize > 0);
 
-			// Free roms if necessary
-			{
-				LocalProgram.MarkRomUsed(RomIndex);
-				Runner->EnsureBudgetBelow(RomSize);
-			}
-
-			const int32 SizeBefore = RomLoadOp.m_streamBuffer.GetAllocatedSize();
-			RomLoadOp.m_streamBuffer.SetNumUninitialized(RomSize);
-			const int32 SizeAfter = RomLoadOp.m_streamBuffer.GetAllocatedSize();
-
-			UE::Tasks::FTaskEvent ReadCompletionEvent(TEXT("FLoadMeshRomsTaskRom"));
-			ReadCompleteEvents.Add(ReadCompletionEvent);
-			RomLoadOp.Event = ReadCompletionEvent;
-
-			TFunction<void(bool)> Callback = [ReadCompletionEvent](bool bSuccess) mutable // Mutable due Trigger not being const
-			{
-				ReadCompletionEvent.Trigger();
-			};
-
-		
-			const uint32 RomId = RomIndex;
-			RomLoadOp.m_streamID = Runner->System.StreamInterface->BeginReadBlock(&Runner->Model, RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, EDataType::Mesh, &Callback);
-			if (RomLoadOp.m_streamID < 0)
-			{
-				bOutFailed = true;
-				return false;
-			}
+			Runner->EnsureBudgetBelow(RomSize);
 		}
 
 		// Wait for all read operations to end
-		UE::Tasks::FTaskEvent GatherReadsCompletionEvent(TEXT("FLoadMeshRomsTask"));
+		Tasks::FTaskEvent GatherReadsCompletionEvent(TEXT("FLoadMeshRomsTask"));
 		GatherReadsCompletionEvent.AddPrerequisites(ReadCompleteEvents);
 		GatherReadsCompletionEvent.Trigger();
 
 		Event = GatherReadsCompletionEvent;
 			
 		return false; // No worker thread work
-
 	}	
 
 	//---------------------------------------------------------------------------------------------
@@ -2092,62 +2043,31 @@ namespace UE::Mutable::Private
 		// This runs in the Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FLoadMeshRomTask_Complete);
 		
-		const FProgram& LocalProgram = Runner->Program;
+		OP::MeshConstantArgs Args = Runner->Program.GetOpArgs<OP::MeshConstantArgs>(Op.At);
 		
-		bool bSomeMissingData = false;
-		for (const int32 RomIndex : RomIndices)
+		const TPassthroughObjectPtr<UClothingAssetCommon> ClothAsset = Runner->FindPassthrough<UClothingAssetCommon>(Args.ClothID);
+
+		const EMeshContentFlags MeshContentFlags = static_cast<EMeshContentFlags>(Op.ExecutionOptions);
+		TManagedPtr<const FMesh> Source;
+		Runner->Model.GetConstant(Args.Value, Args.Skeleton, ClothAsset, Source, MeshContentFlags,
+		[this](int32 RomIndex)
 		{
-			// Since task could be reordered, we need to make sure we end the rom read before continuing
-			if (FRomLoadOp* RomLoadOp = Runner->RomLoadOps.Find(RomIndex))
-			{				
-				bool bSuccess = Runner->System.StreamInterface->EndRead(RomLoadOp->m_streamID);
-
-				MUTABLE_CPUPROFILER_SCOPE(Unserialise);
-
-				if (bSuccess)
-				{
-					FInputMemoryStream Stream(RomLoadOp->m_streamBuffer.GetData(), RomLoadOp->m_streamBuffer.Num());
-					FInputArchive Arch(&Stream);
-
-					TManagedPtr<FMesh> Value = FMesh::StaticUnserialise(Arch);
-
-					LocalProgram.SetMeshRomValue(RomIndex, Value);
-				}
-				else
-				{
-					bSomeMissingData = true;
-				}
-				
-				Runner->RomLoadOps.Remove(*RomLoadOp);
-			}
+			Tasks::TTask<TManagedPtr<const FMesh>>* Found = RomsStreamed.Find(RomIndex);
+			return Found ? Found->GetResult() : nullptr;
+		},
+		[Runner](int32 BudgetReserve)
+		{
+			return Runner->CreateMesh(BudgetReserve);
+		});
+			
+		if (!Source)
+		{
+			return false;
 		}
 
-		if (bSomeMissingData)
-		{
-			// Some data may be missing. We can try to go on if some requested mesh parts are there. 
-			UE_LOG(LogMutableCore, Verbose, TEXT("FLoadMeshRomsTask::Complete failed: missing data?"));
-		}
+		Runner->StoreMesh(Op, Source);
 
-		// Process the constant op normally, now that the rom is loaded.	
-		bool bSuccess = Runner->RunCode_ConstantResource(Op);
-
-		if (bSuccess)
-		{
-			for (int32 RomIndex : RomIndices)
-			{
-				check(RomIndex < LocalProgram.Roms.Num());
-
-				Runner->Model.Program.MarkRomUsed(RomIndex);
-				--LocalProgram.PendingOpsPerRom[RomIndex];
-
-				if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
-				{
-					UE_LOG(LogMutableCore, Log, TEXT("FLoadMeshRomsTask::Complete rom %d, now peding ops is %d."), RomIndex, LocalProgram.PendingOpsPerRom[RomIndex]);
-				}
-			}
-		}
-
-		return bSuccess;
+		return true;
 	}
 	
 	//---------------------------------------------------------------------------------------------
@@ -2181,63 +2101,19 @@ namespace UE::Mutable::Private
 			}
 
 			int32 RomIndex = ImageConstantResourceIndex.Index;
-			check(RomIndex < LocalProgram.Roms.Num());
-
-			++LocalProgram.PendingOpsPerRom[RomIndex];
-
-			if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
-				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, LocalProgram.PendingOpsPerRom[RomIndex]);
-
-			if (LocalProgram.IsRomLoaded(RomIndex))
-			{
-				continue;
-			}
-
-			RomIndices.Add(RomIndex);
-
-			if (const FRomLoadOp* Result = Runner->RomLoadOps.Find(RomIndex))
-			{
-				ReadCompleteEvents.Add(Result->Event); // Wait for the read operation started by other task
-				continue;
-			}
-
-			FRomLoadOp& RomLoadOp = Runner->RomLoadOps.Create(RomIndex);
 			
-			check(Runner->System.StreamInterface);
-
+			Tasks::TTask<TManagedPtr<const FImage>> Task = Runner->Model.RomManager.GetRom<FImage>(RomIndex, Runner->System.StreamInterface.ToSharedRef());
+			RomsStreamed.Add(RomIndex, Task);
+			ReadCompleteEvents.Add(Task);
+			
 			const uint32 RomSize = LocalProgram.Roms[RomIndex].Size;
 			check(RomSize > 0);
 
-			// Free roms if necessary
-			{
-				Runner->Model.Program.MarkRomUsed(RomIndex);
-				Runner->EnsureBudgetBelow(RomSize);
-			}
-
-			const int32 SizeBefore = RomLoadOp.m_streamBuffer.GetAllocatedSize();
-			RomLoadOp.m_streamBuffer.SetNumUninitialized(RomSize);
-			const int32 SizeAfter = RomLoadOp.m_streamBuffer.GetAllocatedSize();
-
-			UE::Tasks::FTaskEvent ReadCompletionEvent(TEXT("FLoadImageRomsTaskRom"));
-			ReadCompleteEvents.Add(ReadCompletionEvent);
-			RomLoadOp.Event = ReadCompletionEvent;
-
-			TFunction<void(bool)> Callback = [ReadCompletionEvent](bool bSuccess) mutable // Mutable due Trigger not being const
-			{
-				ReadCompletionEvent.Trigger();
-			};
-			
-			const uint32 RomId = RomIndex;
-			RomLoadOp.m_streamID = Runner->System.StreamInterface->BeginReadBlock(&Runner->Model, RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, EDataType::Image, &Callback);
-			if (RomLoadOp.m_streamID < 0)
-			{
-				bOutFailed = true;
-				return false;
-			}
+			Runner->EnsureBudgetBelow(RomSize);
 		}
 
 		// Wait for all read operations to end
-		UE::Tasks::FTaskEvent GatherReadsCompletionEvent(TEXT("FLoadImageRomsTask"));
+		Tasks::FTaskEvent GatherReadsCompletionEvent(TEXT("FLoadImageRomsTask"));
 		GatherReadsCompletionEvent.AddPrerequisites(ReadCompleteEvents);
 		GatherReadsCompletionEvent.Trigger();
 
@@ -2250,80 +2126,30 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	bool CodeRunner::FLoadImageRomsTask::Complete(CodeRunner* Runner)
 	{
-		// This runs in the Runner thread
-		MUTABLE_CPUPROFILER_SCOPE(FLoadImageRomsTask_Complete);
+		OP::ResourceConstantArgs Args = Runner->Model.GetProgram().GetOpArgs<OP::ResourceConstantArgs>(Op.At);
 
-		if (!Runner)
+		const int32 MipsToSkip = Op.ExecutionOptions;
+		TManagedPtr<const FImage> Source;
+		Runner->Model.GetConstant(Args.value, Source, MipsToSkip,
+		[this](int32 RomIndex)
+		{
+			Tasks::TTask<TManagedPtr<const FImage>>* Found = RomsStreamed.Find(RomIndex);
+			return Found ? Found->GetResult() : nullptr;
+		},
+		[Runner](int32 SizeX, int32 SizeY, int32 NumLODs, EImageFormat Format, EInitializationType InitPolicy)
+		{
+			return Runner->CreateImage(SizeX, SizeY, NumLODs, Format, InitPolicy);
+		});
+
+		// Assume the ROM has been loaded previously in a task generated at IssueOp
+		if (!Source)
 		{
 			return false;
 		}
 
-		const FProgram& LocalProgram = Runner->Program;
+		Runner->StoreImage(Op, Source);
 		
-		bool bSomeMissingData = false;
-
-		for (const int32 RomIndex : RomIndices)
-		{
-			// Since task could be reordered, we need to make sure we end the rom read before continuing
-			if (FRomLoadOp* RomLoadOp = Runner->RomLoadOps.Find(RomIndex))
-			{				
-				bool bSuccess = Runner->System.StreamInterface->EndRead(RomLoadOp->m_streamID);
-
-				MUTABLE_CPUPROFILER_SCOPE(Unserialise);
-
-				if (bSuccess)
-				{
-					FInputMemoryStream Stream(RomLoadOp->m_streamBuffer.GetData(), RomLoadOp->m_streamBuffer.Num());
-					FInputArchive Arch(&Stream);
-
-					TManagedPtr<FImage> Value = FImage::StaticUnserialise(Arch);
-
-					LocalProgram.SetImageRomValue(RomIndex, Value);
-				}
-				else
-				{
-					bSomeMissingData = true;
-				}
-				
-				Runner->RomLoadOps.Remove(*RomLoadOp);
-			}
-		}
-
-		if (bSomeMissingData)
-		{
-			// Some data may be missing. We can try to go on if some mips are there. 
-			UE_LOG(LogMutableCore, Verbose, TEXT("FLoadImageRomsTask::Complete failed: missing data?"));
-		}
-
-		// Process the constant op normally, now that the rom is loaded.	
-		bool bSuccess = Runner->RunCode_ConstantResource(Op);
-
-		if (bSuccess)
-		{
-			for (int32 ImageIndex = ImageIndexBegin; ImageIndex < ImageIndexEnd; ++ImageIndex)
-			{
-				FConstantResourceIndex ImageConstantResourceIndex = LocalProgram.ConstantImageLODIndices[ImageIndex];
-
-				if (!ImageConstantResourceIndex.Streamable)
-				{
-					// This data is always resident.
-					continue;
-				}
-
-				const int32 RomIndex = ImageConstantResourceIndex.Index;
-				check(RomIndex < LocalProgram.Roms.Num());
-
-				Runner->Model.Program.MarkRomUsed(RomIndex);
-				--LocalProgram.PendingOpsPerRom[RomIndex];
-
-				if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
-				{
-					UE_LOG(LogMutableCore, Log, TEXT("FLoadImageRomsTask::Complete rom %d, now peding ops is %d."), RomIndex, LocalProgram.PendingOpsPerRom[RomIndex]);
-				}
-			}
-		}
-
-		return bSuccess;
+		return true;
 	}
 
 

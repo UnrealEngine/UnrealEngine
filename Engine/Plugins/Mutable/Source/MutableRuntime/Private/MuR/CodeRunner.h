@@ -16,13 +16,6 @@
 #include "Templates/Tuple.h"
 #include "Concepts/SameAs.h"
 
-namespace UE::Mutable::Private::MemoryCounters
-{
-	struct FStreamingMemoryCounter
-	{
-		static MUTABLERUNTIME_API std::atomic<SSIZE_T>& Get();
-	};
-}
 
 namespace  UE::Mutable::Private
 {
@@ -240,16 +233,7 @@ namespace  UE::Mutable::Private
 				return !Event.IsValid() || Event.IsCompleted(); 
 			}
 		};
-
-		struct FRomLoadOp
-		{
-			using StreamingDataContainerType = TArray<uint8, FDefaultMemoryTrackingAllocator<MemoryCounters::FStreamingMemoryCounter>>;
-
-			int32 RomIndex = -1;
-			FModelReader::FOperationID m_streamID = -1;
-			StreamingDataContainerType m_streamBuffer;
-			UE::Tasks::FTask Event;
-		};
+    	
 
 		class FLoadMeshRomTask : public CodeRunner::FIssuedTask
 		{
@@ -271,12 +255,12 @@ namespace  UE::Mutable::Private
 			virtual bool Complete(CodeRunner*) override;
 
 		private:
-
 			int32 FirstIndex = -1;
 			EMeshContentFlags RomContentFlags = EMeshContentFlags::None;
 			EMeshContentFlags ExecutionContentFlags = EMeshContentFlags::None;
 
-			TArray<int32, TInlineAllocator<4>> RomIndices;
+			/** Key is the rom index. Value is the future of the streamed rom. */
+			TMap<int32, Tasks::TTask<TManagedPtr<const FMesh>>> RomsStreamed;
 		};
 
 		class FLoadImageRomsTask : public CodeRunner::FIssuedTask
@@ -297,7 +281,7 @@ namespace  UE::Mutable::Private
  			int32 ImageIndexBegin = -1;
 			int32 ImageIndexEnd = -1;
 
-			TArray<int32> RomIndices;
+			TMap<int32, Tasks::TTask<TManagedPtr<const FImage>>> RomsStreamed;
 		};
 
 		template <
@@ -337,14 +321,7 @@ namespace  UE::Mutable::Private
 				ScheduledStagePerOp[Op] = Op.Stage + 1;
 				AddChildren(InDeps);
 			}
-
 		}
-
-    	/** Calculate an approximation of memory used by streaming buffers in this class. */
-		int32 GetStreamingMemoryBytes() const
-    	{
-			return RomLoadOps.GetAllocatedSize();			
-    	}
     	
 		/** Calculate an approximation of memory used by manging structures in this class. */
 		int32 GetInternalMemoryBytes() const
@@ -613,7 +590,7 @@ namespace  UE::Mutable::Private
 		FSystem& System;
     	
     	// Dereference optimization. LiveInstance keeps them alive.
-		const FModel& Model;
+		FModel& Model;
 		const FProgram& Program;
 		const FParameters& Parameters;
     	
@@ -637,77 +614,9 @@ namespace  UE::Mutable::Private
     	
     	bool EnsureBudgetBelow( uint64 AdditionalMemory ) const
 	    {
-    		return System.WorkingMemoryManager.EnsureBudgetBelow(AdditionalMemory, LiveInstance->Cache);
+    		return System.WorkingMemoryManager.EnsureBudgetBelow(AdditionalMemory, LiveInstance);
     	}
     	
-    	
-    	struct FRomLoadOps
-    	{
-   		private:
-    		/** Rom read operations already in progress. */
-    		TArray<FRomLoadOp> RomLoadOps;
-
-			CodeRunner* Runner;
-
-    	public:
-
-			FRomLoadOps(CodeRunner& InRunner)
-			{
-				Runner = &InRunner;
-			}
-
-    		FRomLoadOp* Find(const int32 RomIndex)
-    		{
-    			for (FRomLoadOp& RomLoadOp : RomLoadOps)
-    			{
-    				if (RomLoadOp.RomIndex == RomIndex)
-    				{
-    					return &RomLoadOp;
-    				}
-    			}
-
-    			return nullptr;
-    		}
-    	
-    		FRomLoadOp& Create(const int32 RomIndex)
-    		{
-    			for (FRomLoadOp& RomLoadOp : RomLoadOps)
-    			{
-    				if (RomLoadOp.RomIndex == -1)
-    				{
-    					RomLoadOp.RomIndex = RomIndex;
-    					return RomLoadOp;
-    				}
-    			}
-
-    			FRomLoadOp& RomLoadOp = RomLoadOps.AddDefaulted_GetRef();
-    			RomLoadOp.RomIndex = RomIndex;
-
-    			return RomLoadOp;
-    		}
-
-    		void Remove(FRomLoadOp& RomLoadOp)
-    		{
-    			RomLoadOp.RomIndex = -1;
-                RomLoadOp.m_streamBuffer.Empty();
-                RomLoadOp.Event = {};
-            }
-
-    		int32 GetAllocatedSize() const
-    		{
-    			int32 Result = 0;
-			
-    			for (const FRomLoadOp& RomLoadOp : RomLoadOps)
-    			{
-    				Result += RomLoadOp.m_streamBuffer.GetAllocatedSize();
-    			}
-
-    			return Result;
-    		}
-    	};
-    	
-    	FRomLoadOps RomLoadOps = FRomLoadOps(*this);
-    	    	
 		void AddChildren(TArrayView<const FScheduledOp> Deps);
 		//void AddChildren(const FScheduledOp& Deps);
 

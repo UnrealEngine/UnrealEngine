@@ -634,7 +634,7 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 					[
 						// Generate a new Constants panel to show the data stored on the current mutable program
 						SAssignNew(ConstantsWidget, SMutableConstantsWidget,
-							&(MutableModel->Program),
+							MutableModel,
 							SharedThis(this))
 					]
 				]
@@ -833,7 +833,7 @@ void SMutableCodeViewer::CacheOperationsMatchingStringPattern()
 		// to start searching
 		SearchPayload.SetupRootBatch(RootNodeAddresses);
 
-		const UE::Mutable::Private::FProgram& Program = MutableModel->Program;
+		const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 		GetOperationsMatchingStringPattern(SearchString,bIsSearchStringRegularExpression,SearchPayload, Program);
 	
 		// Dump the located resources array onto the navigation array
@@ -1058,7 +1058,7 @@ void SMutableCodeViewer::OnSelectedOperationTypeFromTree()
 	const TSharedPtr<FMutableCodeTreeElement> ReferenceOperationElement = TreeView->GetSelectedItems()[0];
 	
 	const UE::Mutable::Private::EOpType OperationType =
-		MutableModel->Program.GetOpType(ReferenceOperationElement->MutableOperation);
+		MutableModel->GetProgram().GetOpType(ReferenceOperationElement->MutableOperation);
 
 	// Find the operation type directly in our array of operation elements (from the drop down)
 	const TSharedPtr<const FMutableOperationElement>* RepresentativeElement = FoundModelOperationTypeElements.
@@ -1102,7 +1102,7 @@ void SMutableCodeViewer::CacheAddressesOfOperationsOfType()
 	SearchPayload.SetupRootBatch(RootNodeAddresses);
 	
 	// Main update procedure run for the targeted state and the targeted parameter values
-	const UE::Mutable::Private::FProgram& Program = MutableModel->Program;
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 	GetOperationsOfType(OperationTypeToSearch,SearchPayload, Program);
 	
 	if (!SearchPayload.FoundElements.IsEmpty())
@@ -1171,7 +1171,7 @@ void SMutableCodeViewer::CacheOperationTypesPresentOnModel()
 	// there are
 	{
 		// Get the types and the amount of instances of each unique operation on the mutable model
-		const UE::Mutable::Private::FProgram& Program = MutableModel->Program;
+		const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 		const uint32 ProgramAddressesCount = Program.OpAddress.Num();
 		
 		// Ensure first operation type is NONE since we are skipping it due to it having to have that type
@@ -1346,7 +1346,7 @@ void SMutableCodeViewer::GenerateAllTreeElements()
 	// 	be ignored due to how we handle them when expanding and contracting elements (OnExpansionChanged)
 
 	// Generate all root nodes
-	const UE::Mutable::Private::FProgram& Program = MutableModel->Program;
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 	const uint32 StateCount = Program.States.Num();
 	for ( uint32 StateIndex = 0; StateIndex < StateCount; ++StateIndex )
 	{
@@ -1948,7 +1948,7 @@ void SMutableCodeViewer::GetChildrenForInfo(TSharedPtr<FMutableCodeTreeElement> 
 	}
 
 	check(MutableModel);
-	const UE::Mutable::Private::FProgram& Program = MutableModel->Program;
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 
 	UE::Mutable::Private::OP::ADDRESS ParentAddress = InInfo->MutableOperation;
 
@@ -2015,7 +2015,7 @@ void SMutableCodeViewer::OnExpansionChanged(TSharedPtr<FMutableCodeTreeElement> 
 void SMutableCodeViewer::GetVisibleChildren(TSharedPtr<FMutableCodeTreeElement> InInfo, TSet<TSharedPtr<FMutableCodeTreeElement>>& OutChildren)
 {
 	check(MutableModel);
-	const UE::Mutable::Private::FProgram& MutableProgram = MutableModel->Program;
+	const UE::Mutable::Private::FProgram& MutableProgram = MutableModel->GetProgram();
 	
 	TArray<TSharedPtr<FMutableCodeTreeElement>> ToSearchForChildren;
 	ToSearchForChildren.Add(InInfo);
@@ -2093,7 +2093,7 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 	bIsPreviewPendingUpdate = true;
 
 	SelectedOperationAddress = SelectedNodes[0]->MutableOperation;
-	const UE::Mutable::Private::EOpType OperationType = MutableModel->Program.GetOpType(SelectedOperationAddress);
+	const UE::Mutable::Private::EOpType OperationType = MutableModel->GetProgram().GetOpType(SelectedOperationAddress);
 	const UE::Mutable::Private::EDataType OperationDataType = UE::Mutable::Private::GetOpDataType(OperationType);
 	
 	switch (OperationDataType)
@@ -2366,7 +2366,7 @@ void SMutableCodeViewer::TreeExpandElements(TArray<TSharedPtr<FMutableCodeTreeEl
 		// Filter the elements being expanded if the user has defined a desired EDataType
 		if (FilteringDataType != UE::Mutable::Private::EDataType::None)
 		{
-			const UE::Mutable::Private::EOpType OperationType = Item->MutableModel->Program.GetOpType(OperationAddress);
+			const UE::Mutable::Private::EOpType OperationType = Item->MutableModel->GetProgram().GetOpType(OperationAddress);
 			const UE::Mutable::Private::EDataType OperationDataType = UE::Mutable::Private::GetOpDataType(OperationType);
 
 			// If it is not of the desired type then ignore it and continue to the next pending element
@@ -2507,10 +2507,10 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 
 	TArray<UE::Mutable::Private::OP::ADDRESS> FoundRootNodeAddresses;
 	
-	const int32 StateCount = MutableModel->Program.States.Num();
+	const int32 StateCount = MutableModel->GetProgram().States.Num();
 	for ( int32 StateIndex=0; StateIndex < StateCount; ++StateIndex )
 	{
-		const UE::Mutable::Private::FProgram::FState& State = MutableModel->Program.States[StateIndex];
+		const UE::Mutable::Private::FProgram::FState& State = MutableModel->GetProgram().States[StateIndex];
 		FoundRootNodeAddresses.Add(State.Root);
 	}
 
@@ -2537,7 +2537,7 @@ void SMutableCodeViewer::CacheRootNodeAddresses()
 	SearchPayload.SetupRootBatch(RootNodeAddresses);
 	
 	// Main update procedure run for the targeted state and the targeted parameter values
-	const UE::Mutable::Private::FProgram& Program = MutableModel->Program; 
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram(); 
 	GetOperationsReferencingConstantResource(ConstantDataType,IndexOnConstantsArray,SearchPayload, Program);
 	
 	// At this point we did get all the addresses of operations that do involve the usage of our resource
@@ -2708,26 +2708,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 			{
 				if (OperationType == UE::Mutable::Private::EOpType::ME_CONSTANT)
 				{
-					UE::Mutable::Private::OP::MeshConstantArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshConstantArgs>(OperationAddress);
-					UE::Mutable::Private::FConstantResourceIndex ResourceIndex = *reinterpret_cast<const UE::Mutable::Private::FConstantResourceIndex*>(&Args.Value);
-					
-					if (!ResourceIndex.Streamable)
-					{
-						bResourceLocated = IndexOnConstantsArray == ResourceIndex.Index;
-					}
-					else
-					{
-						int32 DebuggerIndexOffset = InProgram.ConstantMeshesPermanent.Num();
-						for (const TPair<uint32, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>>& Entry : InProgram.ConstantMeshesStreamed)
-						{
-							if (Entry.Key == ResourceIndex.Index)
-							{
-								bResourceLocated = IndexOnConstantsArray == DebuggerIndexOffset;
-								break;
-							}
-							++DebuggerIndexOffset;
-						}
-					}
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshConstantArgs>(OperationAddress).Value;
 				}
 				break;
 			}
@@ -2864,7 +2845,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 
 	bIsPreviewPendingUpdate = false;
 
-	const UE::Mutable::Private::EOpType OperationType = MutableModel->Program.GetOpType(SelectedOperationAddress);
+	const UE::Mutable::Private::EOpType OperationType = MutableModel->GetProgram().GetOpType(SelectedOperationAddress);
 	const UE::Mutable::Private::EDataType OperationDataType = UE::Mutable::Private::GetOpDataType(OperationType);
 
 	UE::Mutable::Private::FSettings Settings;
@@ -3207,7 +3188,7 @@ void FMutableCodeTreeElement::SetElementCurrentState(const int32& InStateIndex)
 
 	// Check for an out of bounds value
 	check(MutableModel);
-	UE::Mutable::Private::FProgram& MutableProgram = MutableModel->Program;
+	UE::Mutable::Private::FProgram& MutableProgram = MutableModel->GetProgram();
 	check(InStateIndex >= 0 && InStateIndex < MutableProgram.States.Num());
 
 	CurrentMutableStateIndex = InStateIndex;
@@ -3236,7 +3217,7 @@ void FMutableCodeTreeElement::SetElementCurrentState(const int32& InStateIndex)
 
 void FMutableCodeTreeElement::GenerateLabelText()
 {
-	const UE::Mutable::Private::FProgram& Program = MutableModel->Program;
+	const UE::Mutable::Private::FProgram& Program = MutableModel->GetProgram();
 	const UE::Mutable::Private::EOpType OperationType = Program.GetOpType(MutableOperation);
 	FString OpName = UE::Mutable::Private::s_opNames[static_cast<int32>(OperationType)];
 	OpName.TrimEndInline();

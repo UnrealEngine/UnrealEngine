@@ -134,7 +134,7 @@ public:
 	 * @param InMutableProgramPtr - Pointer to the UE::Mutable::Private::FProgram object that holds the constants data.
 	 * @param  InMutableCodeViewerPtr - Pointer to the MutableCodeViewer tasked with the previewing of the constant values
 	 */
-	void Construct(const FArguments& InArgs, const UE::Mutable::Private::FProgram*  InMutableProgramPtr ,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr);
+	void Construct(const FArguments& InArgs, TSharedPtr<UE::Mutable::Private::FModel> InModel,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr);
 
 	/** It clears the selected element for all constant view slates (SListView and STileView) except the one that shows the data of the provided type
 	 * @param ExceptionDataType The type of data of the slate container that we want to skip when clearing the selected elements.
@@ -146,8 +146,8 @@ public:
 private:
 
 	/** Mutable object containing the constants data */
-	const UE::Mutable::Private::FProgram* MutableProgramPtr = nullptr;
-
+	TSharedPtr<UE::Mutable::Private::FModel> MutableModel;
+	
 	/** Slate capable of accessing the previewer object */
 	TSharedPtr<SMutableCodeViewer> MutableCodeViewerPtr = nullptr;
 	
@@ -155,7 +155,7 @@ private:
 	 *Sets the back end for the operation of this widget. Each time this is done the ui backend gets updated
 	 * @param InProgram - Mutable program object holding all the constants data
 	 */
-	void SetProgram(const UE::Mutable::Private::FProgram* InProgram);
+	void SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& InModel);
 
 	/*
 	 * Pointers to all slates showing the constants

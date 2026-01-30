@@ -65,6 +65,8 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 		return false;
 	}
 
+	FScopeLock Lock(&CriticalSection);
+
 	// See if we can free previuously allocated resources.
 	for (int32 ObjectIndex = 0; ObjectIndex < Objects.Num(); )
 	{
@@ -123,6 +125,8 @@ void FUnrealMutableModelBulkReader::CancelStreamingForObject(const UCustomizable
 		check(false);
 	}
 
+	FScopeLock Lock(&CriticalSection);
+
 	// See if we can free previuously allocated resources
 	for (int32 ObjectIndex = 0; ObjectIndex < Objects.Num(); ++ObjectIndex)
 	{
@@ -148,6 +152,8 @@ bool FUnrealMutableModelBulkReader::AreTherePendingStreamingOperationsForObject(
 		return false;
 	}
 
+	FScopeLock Lock(&CriticalSection);
+
 	for (int32 ObjectIndex = 0; ObjectIndex < Objects.Num(); ++ObjectIndex)
 	{
 		if (Objects[ObjectIndex].Model.Pin() == CustomizableObject->GetPrivate()->GetModel())
@@ -167,6 +173,8 @@ bool FUnrealMutableModelBulkReader::AreTherePendingStreamingOperationsForObject(
 
 void FUnrealMutableModelBulkReader::EndStreaming()
 {
+	FScopeLock Lock(&CriticalSection);
+
 	for (FObjectData& o : Objects)
 	{
 		for (TPair<FOperationID, FReadRequest>& it : o.CurrentReadRequests)
@@ -215,6 +223,8 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::F
 {
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist)
 
+	FScopeLock Lock(&CriticalSection);
+	
 	FObjectData* ObjectData = Objects.FindByPredicate(
 			[Model](const FObjectData& ObjectData) { return ObjectData.Model.Pin().Get() == Model; });
 
@@ -269,6 +279,8 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 {
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::OpenReadFile);
 
+	FScopeLock Lock(&CriticalSection);
+	
 	UE_LOG(LogMutable, VeryVerbose, TEXT("Streaming: reading data %08llu."), Key);
 
 	// Find the object we are streaming for
@@ -402,26 +414,21 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 				});
 		}
 
-		TSharedPtr<IAsyncReadFileHandle> FileHandle;
+		TSharedPtr<IAsyncReadFileHandle>& Found = ObjectData->ReadFileHandles.FindOrAdd(Block->FileId);
+		if (!Found)
 		{
-			FScopeLock Lock(&FileHandlesCritical);
+			FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
+			Found = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
 
-			TSharedPtr<IAsyncReadFileHandle>& Found = ObjectData->ReadFileHandles.FindOrAdd(Block->FileId);
 			if (!Found)
 			{
-				FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
-				Found = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
-
-				if (!Found)
-				{
-					UE_LOG(LogMutable, Error, TEXT("Failed to create AsyncReadFileHandle. File Path [%s]."), *FilePath);
-					check(false);
-					return -1;
-				}
+				UE_LOG(LogMutable, Error, TEXT("Failed to create AsyncReadFileHandle. File Path [%s]."), *FilePath);
+				check(false);
+				return -1;
 			}
-
-			FileHandle = Found;
 		}
+
+		TSharedPtr<IAsyncReadFileHandle> FileHandle = Found;
 
 		ReadRequest.FileReadRequest = MakeShareable(FileHandle->ReadRequest(
 			sizeof(MutableCompiledDataStreamHeader) + Block->Offset,
@@ -445,6 +452,8 @@ bool FUnrealMutableModelBulkReader::IsReadCompleted(UE::Mutable::Private::FModel
 {
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::IsReadCompleted);
 
+	FScopeLock Lock(&CriticalSection);
+	
 	for (FObjectData& o : Objects)
 	{
 		if (FReadRequest* ReadRequest = o.CurrentReadRequests.Find(OperationId))
@@ -475,6 +484,8 @@ bool FUnrealMutableModelBulkReader::IsReadCompleted(UE::Mutable::Private::FModel
 bool FUnrealMutableModelBulkReader::EndRead(UE::Mutable::Private::FModelReader::FOperationID OperationId)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::EndRead);
+
+	FScopeLock Lock(&CriticalSection);
 
 	bool bSuccess = true;
 	bool bFound = false;

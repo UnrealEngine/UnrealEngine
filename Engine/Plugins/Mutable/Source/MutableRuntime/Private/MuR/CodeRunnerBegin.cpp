@@ -17,9 +17,9 @@ namespace UE::Mutable::Private
 			uint32 InLodMask) :
 		Model(InLiveInstance->Model),
 		Params(InLiveInstance->Parameters),
-		Program(InLiveInstance->Model->Program),
+		Program(InLiveInstance->Model->GetProgram()),
 		LodMask(InLodMask),
-		Executed(InLiveInstance->Model->Program.OpAddress.Num()),
+		Executed(InLiveInstance->Model->GetProgram().OpAddress.Num()),
 		ProgramCache(InLiveInstance->Cache),
 		MeshIdRegistry(InLiveInstance->MeshIdRegistry),
 		ImageIdRegistry(InLiveInstance->ImageIdRegistry),
@@ -1762,7 +1762,7 @@ namespace UE::Mutable::Private
 					{
 						OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
 				
-						check(Args.value < static_cast<uint32>(Model->Program.ConstantStrings.Num()));
+						check(Args.value < static_cast<uint32>(Model->GetProgram().ConstantStrings.Num()));
 
 						const FString& Result = Program.ConstantStrings[Args.value];
 
@@ -2395,7 +2395,7 @@ if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
 							int32 NumIterations = 0;
 							if (Args.rangeSize)
 							{
-								const EDataType RangeSizeType = GetOpDataType(Model->Program.GetOpType(Args.rangeSize) );
+								const EDataType RangeSizeType = GetOpDataType(Model->GetProgram().GetOpType(Args.rangeSize) );
 								if (RangeSizeType == EDataType::Int)
 								{
 									NumIterations = LoadInt(Args.rangeSize);

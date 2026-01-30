@@ -147,14 +147,6 @@ namespace UE::Mutable::Private::Private
 
 #endif
 
-namespace UE::Mutable::Private::MemoryCounters
-{
-	std::atomic<SSIZE_T>& FStreamingMemoryCounter::Get()
-	{
-		static std::atomic<SSIZE_T> Counter{0};
-		return Counter;
-	}
-}
 
 namespace UE::Mutable::Private
 {
@@ -191,7 +183,7 @@ namespace UE::Mutable::Private
 		, ExecutionStrategy(InExecutionStrategy)
 		, System(InSystem)
 		, Model(*InLiveInstance->Model.Get())
-		, Program(InLiveInstance->Model->Program)
+		, Program(InLiveInstance->Model->GetProgram())
 		, Parameters(*InLiveInstance->Parameters)
 		, LODMask(InLodMask)
 		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
@@ -1087,56 +1079,6 @@ namespace UE::Mutable::Private
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
-
-        case EOpType::ME_CONSTANT:
-        {
-        	MUTABLE_CPUPROFILER_SCOPE(ME_CONSTANT);
-        		
-			OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
-			EMeshContentFlags MeshContentFlags = (EMeshContentFlags)Item.ExecutionOptions;
-
-			const TPassthroughObjectPtr<UClothingAssetCommon> ClothAsset = FindPassthrough<UClothingAssetCommon>(Args.ClothID);
-        		
-			TManagedPtr<const FMesh> Source;
-			Program.GetConstant(Args.Value, Args.Skeleton, ClothAsset, Source, MeshContentFlags, 
-					[this](int32 BudgetReserve){ return CreateMesh(BudgetReserve); });
-			
-			if (!Source)
-			{
-				return false;
-			}
-
-            StoreMesh(Item, Source);
-
-			//UE_LOG(LogMutableCore, Log, TEXT("Set mesh constant %d."), Item.At);
-			break;
-        }
-
-        case EOpType::IM_CONSTANT:
-        {
-        	MUTABLE_CPUPROFILER_SCOPE(IM_CONSTANT);
-        		
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-
-			int32 MipsToSkip = Item.ExecutionOptions;
-            TManagedPtr<const FImage> Source;
-			Program.GetConstant(Args.value, Source, MipsToSkip, 
-			[this](int32 SizeX, int32 SizeY, int32 NumLODs, EImageFormat Format, EInitializationType InitPolicy)
-			{
-				return CreateImage(SizeX, SizeY, NumLODs, Format, InitPolicy);
-			});
-
-			// Assume the ROM has been loaded previously in a task generated at IssueOp
-			if (!Source)
-			{
-				return false;
-			}
-
-            StoreImage(Item, Source);
-			//UE_LOG(LogMutableCore, Log, TEXT("Set image constant %d."), Item.At);
-			break;
-        }
-
 		case EOpType::ED_CONSTANT:
 		{
         	MUTABLE_CPUPROFILER_SCOPE(ED_CONSTANT);
@@ -5808,7 +5750,7 @@ namespace UE::Mutable::Private
             return nullptr;
         }
 
-		const FProgram& Program = InModel.Program;
+		const FProgram& Program = InModel.GetProgram();
 		const FParameterDesc& paramDesc = Program.Parameters[ ParameterIndex ];
         for( int32 rangeIndexInParam = 0;
              rangeIndexInParam<paramDesc.Ranges.Num();
@@ -7175,8 +7117,6 @@ namespace UE::Mutable::Private
             RunCode_Conditional(Item);
             break;
 
-        case EOpType::ME_CONSTANT:
-		case EOpType::IM_CONSTANT:
 		case EOpType::ED_CONSTANT:
 		case EOpType::MI_CONSTANT:
             RunCode_ConstantResource(Item);

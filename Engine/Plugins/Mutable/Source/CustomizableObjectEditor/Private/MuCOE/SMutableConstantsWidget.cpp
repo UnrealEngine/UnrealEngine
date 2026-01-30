@@ -6,6 +6,8 @@
 #include "Editor.h"
 #include "Algo/StableSort.h"
 #include "Framework/Views/TableViewMetadata.h"
+#include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCOE/SMutableCodeViewer.h"
 #include "MuT/TypeInfo.h"
 #include "Widgets/Input/SButton.h"
@@ -578,15 +580,15 @@ public:
 
 
 
-void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutable::Private::FProgram* InMutableProgramPtr,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr)
+void SMutableConstantsWidget::Construct(const FArguments& InArgs, TSharedPtr<UE::Mutable::Private::FModel> InModel,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr)
 {
 	// A pointer to MutableCodeViewerPtr is required in order to be able to invoke the preview of our constants
 	check (InMutableCodeViewerPtr);
 	MutableCodeViewerPtr = InMutableCodeViewerPtr;
 	
 	// A pointer to the mutable program object is required to get the constants data
-	check(InMutableProgramPtr);
-	SetProgram(InMutableProgramPtr);
+	check(InModel);
+	SetModel(InModel);
 	
 	// Formatting constants
 	constexpr uint32 InBetweenListsVerticalPadding = 4;
@@ -1008,19 +1010,19 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutab
 
 
 
-void SMutableConstantsWidget::SetProgram(const UE::Mutable::Private::FProgram* InProgram)
+void SMutableConstantsWidget::SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& InModel)
 {
 	// Make sure we do not process the setting of the same program object as the one already set
-	if (MutableProgramPtr == InProgram)
+	if (MutableModel == InModel)
 	{
 		return;
 	}
 	
 	// Set only once the program that is being used. No further updates should be required
-	MutableProgramPtr = InProgram;
+	MutableModel = InModel;
 	
 	// Generate the backend for the lists used in this object
-	if (MutableProgramPtr != nullptr)
+	if (MutableModel != nullptr)
 	{
 		LoadConstantElements();
 	}
@@ -1495,16 +1497,16 @@ void SMutableConstantsWidget::LoadConstantElements()
 
 void SMutableConstantsWidget::LoadConstantStrings()
 {
-	check (MutableProgramPtr);
+	check(MutableModel);
 
-	const int32 ConstantsCount = MutableProgramPtr->ConstantStrings.Num();
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantStrings.Num();
 	ConstantStringElements.Empty(ConstantsCount);
 	uint64 ConstantStringsAccumulatedSize = 0;
 	
 	for (int32 StringAddressIndex = 0; StringAddressIndex < ConstantsCount; StringAddressIndex++)
 	{
 		TSharedPtr<FMutableConstantStringElement> ConstantStringElement = MakeShared<FMutableConstantStringElement>();
-		ConstantStringElement->MutableString = MutableProgramPtr->ConstantStrings[StringAddressIndex];
+		ConstantStringElement->MutableString = MutableModel->GetProgram().ConstantStrings[StringAddressIndex];
 		ConstantStringElement->IndexOnSourceVector = StringAddressIndex;
 		
 		// Cache resource size
@@ -1520,9 +1522,9 @@ void SMutableConstantsWidget::LoadConstantStrings()
 
 void SMutableConstantsWidget::LoadConstantImages()
 {
-	check (MutableProgramPtr);
+	check(MutableModel);
 
-	const int32 ConstantsCount = MutableProgramPtr->ConstantImages.Num();
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantImages.Num();
 	if (ConstantImageElements)
 	{
 		ConstantImageElements->Empty(ConstantsCount);
@@ -1534,17 +1536,22 @@ void SMutableConstantsWidget::LoadConstantImages()
 	}
 	
 	uint64 ConstantImagesAccumulatedSize = 0;
+	
+	const TSharedRef<UE::Mutable::Private::FModelReader> ModelReader = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem->StreamInterface.ToSharedRef();
 
 	for (int32 ImageIndex = 0; ImageIndex < ConstantsCount; ImageIndex++)
 	{
 		TSharedPtr<FMutableConstantImageElement> ConstantImageElement = MakeShared<FMutableConstantImageElement>();
-
-		MutableProgramPtr->GetConstant(ImageIndex, ConstantImageElement->ImagePtr, 0,
-			[this](int32 x, int32 y, int32 m, UE::Mutable::Private::EImageFormat f, UE::Mutable::Private::EInitializationType i) 
-			{ 
-				return UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(x, y, m, f, i); 
-			}
-		);
+		
+		MutableModel->GetConstant(ImageIndex, ConstantImageElement->ImagePtr, 0,
+		[this, ModelReader](int32 RomIndex)
+		{
+			return MutableModel->RomManager.GetRom<UE::Mutable::Private::FImage>(RomIndex, ModelReader).GetResult();
+		},
+		[this](int32 x, int32 y, int32 m, UE::Mutable::Private::EImageFormat f, UE::Mutable::Private::EInitializationType i) 
+		{ 
+			return UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(x, y, m, f, i); 
+		});
 
 		ConstantImageElement->IndexOnSourceVector = ImageIndex;
 		
@@ -1559,17 +1566,9 @@ void SMutableConstantsWidget::LoadConstantImages()
 
 void SMutableConstantsWidget::LoadConstantMeshes()
 {
-	check (MutableProgramPtr);
+	check(MutableModel);
 	
-	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>> AllMeshes;
-	AllMeshes.Reserve(MutableProgramPtr->ConstantMeshesPermanent.Num() + MutableProgramPtr->ConstantMeshesStreamed.Num() );
-	AllMeshes.Append(MutableProgramPtr->ConstantMeshesPermanent);
-	for (const TPair<uint32, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>>& Entry : MutableProgramPtr->ConstantMeshesStreamed)
-	{
-		AllMeshes.Add(Entry.Value);
-	}
-
-	const int32 ConstantsCount = AllMeshes.Num();
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantMeshes.Num();
 	if (ConstantMeshElements)
 	{
 		ConstantMeshElements->Empty(ConstantsCount);
@@ -1582,10 +1581,22 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 	
 	uint64 ConstantMeshesAccumulatedSize = 0;
 	
+	const TSharedRef<UE::Mutable::Private::FModelReader> ModelReader = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem->StreamInterface.ToSharedRef();
+
 	for (int32 MeshIndex = 0; MeshIndex < ConstantsCount; MeshIndex++)
 	{
 		TSharedPtr< FMutableConstantMeshElement> ConstantMeshElement = MakeShared<FMutableConstantMeshElement>();
-		ConstantMeshElement->MeshPtr = AllMeshes[MeshIndex];
+
+		MutableModel->GetConstant(MeshIndex, INDEX_NONE, {}, ConstantMeshElement->MeshPtr, UE::Mutable::Private::EMeshContentFlags::AllFlags,
+		[this, ModelReader](int32 RomIndex)
+		{
+			return MutableModel->RomManager.GetRom<UE::Mutable::Private::FMesh>(RomIndex, ModelReader).GetResult();
+		},
+		[](int32 BudgetReserve)
+		{
+			return UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
+		});
+		
 		ConstantMeshElement->IndexOnSourceVector = MeshIndex;
 
 		// Actual core disk size would be:
@@ -1606,8 +1617,8 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 
 void SMutableConstantsWidget::LoadConstantLayouts()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantLayouts.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantLayouts.Num();
 	ConstantLayoutElements.Empty(ConstantsCount);
 	
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1616,7 +1627,7 @@ void SMutableConstantsWidget::LoadConstantLayouts()
 	for (int32 LayoutIndex = 0; LayoutIndex < ConstantsCount; LayoutIndex++)
 	{		
 		TSharedPtr<FMutableConstantLayoutElement> ConstantLayoutElement = MakeShared<FMutableConstantLayoutElement>();
-		ConstantLayoutElement->Layout = MutableProgramPtr->ConstantLayouts[LayoutIndex];
+		ConstantLayoutElement->Layout = MutableModel->GetProgram().ConstantLayouts[LayoutIndex];
 		ConstantLayoutElement->IndexOnSourceVector = LayoutIndex;
 		
 		// Cache resource for later GetBufferSize() call
@@ -1631,8 +1642,8 @@ void SMutableConstantsWidget::LoadConstantLayouts()
 
 void SMutableConstantsWidget::LoadConstantSkeletons()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantSkeletons.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantSkeletons.Num();
 	ConstantSkeletonElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1641,7 +1652,7 @@ void SMutableConstantsWidget::LoadConstantSkeletons()
 	for (int32 SkeletonIndex = 0; SkeletonIndex < ConstantsCount; SkeletonIndex++)
 	{
 		TSharedPtr<FMutableConstantSkeletonElement> ConstantSkeletonElement = MakeShared<FMutableConstantSkeletonElement>();
-		ConstantSkeletonElement->Skeleton = MutableProgramPtr->ConstantSkeletons[SkeletonIndex];
+		ConstantSkeletonElement->Skeleton = MutableModel->GetProgram().ConstantSkeletons[SkeletonIndex];
 		ConstantSkeletonElement->IndexOnSourceVector = SkeletonIndex;
 		
 		ConstantSkeletonElement->Skeleton->Serialise(Archive);
@@ -1655,8 +1666,8 @@ void SMutableConstantsWidget::LoadConstantSkeletons()
 
 void SMutableConstantsWidget::LoadConstantPhysics()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantPhysicsBodies.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantPhysicsBodies.Num();
 	ConstantPhysicsElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1665,7 +1676,7 @@ void SMutableConstantsWidget::LoadConstantPhysics()
 	for (int32 PhysicsIndex = 0; PhysicsIndex < ConstantsCount; PhysicsIndex++)
 	{
 		TSharedPtr<FMutableConstantPhysicsElement> ConstantPhysicsElement = MakeShared<FMutableConstantPhysicsElement>();
-		ConstantPhysicsElement->Physics = MutableProgramPtr->ConstantPhysicsBodies[PhysicsIndex];
+		ConstantPhysicsElement->Physics = MutableModel->GetProgram().ConstantPhysicsBodies[PhysicsIndex];
 		ConstantPhysicsElement->IndexOnSourceVector = PhysicsIndex;
 	
 		ConstantPhysicsElement->Physics->Serialise(Archive);
@@ -1680,8 +1691,8 @@ void SMutableConstantsWidget::LoadConstantPhysics()
 
 void SMutableConstantsWidget::LoadConstantMaterials()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantMaterials.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantMaterials.Num();
 	
 	if (ConstantMaterialElements)
 	{
@@ -1699,7 +1710,7 @@ void SMutableConstantsWidget::LoadConstantMaterials()
 	for (int32 MaterialIndex = 0; MaterialIndex < ConstantsCount; MaterialIndex++)
 	{
 		TSharedPtr<FMutableConstantMaterialElement> ConstantMaterialElement = MakeShared<FMutableConstantMaterialElement>();
-		ConstantMaterialElement->MutableMaterial = MutableProgramPtr->ConstantMaterials[MaterialIndex];
+		ConstantMaterialElement->MutableMaterial = MutableModel->GetProgram().ConstantMaterials[MaterialIndex];
 		ConstantMaterialElement->IndexOnSourceVector = MaterialIndex;
 		ConstantMaterialElement->MutableMaterial->Serialise(Archive);
 
@@ -1713,8 +1724,8 @@ void SMutableConstantsWidget::LoadConstantMaterials()
 
 void SMutableConstantsWidget::LoadConstantProjectors()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantProjectors.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantProjectors.Num();
 	ConstantProjectorElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1723,7 +1734,7 @@ void SMutableConstantsWidget::LoadConstantProjectors()
 	for (int32 ProjectorIndex = 0; ProjectorIndex < ConstantsCount; ProjectorIndex++)
 	{
 		TSharedPtr<FMutableConstantProjectorElement> ConstantProjectorElement = MakeShared<FMutableConstantProjectorElement>();
-		ConstantProjectorElement->Projector = &(MutableProgramPtr->ConstantProjectors[ProjectorIndex]);
+		ConstantProjectorElement->Projector = &(MutableModel->GetProgram().ConstantProjectors[ProjectorIndex]);
 		ConstantProjectorElement->IndexOnSourceVector = ProjectorIndex;
 		
 		ConstantProjectorElement->Projector->Serialise(Archive);
@@ -1737,8 +1748,8 @@ void SMutableConstantsWidget::LoadConstantProjectors()
 
 void SMutableConstantsWidget::LoadConstantMatrices()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantMatrices.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantMatrices.Num();
 	ConstantMatrixElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1747,7 +1758,7 @@ void SMutableConstantsWidget::LoadConstantMatrices()
 	for (int32 MatrixIndex = 0; MatrixIndex < ConstantsCount; MatrixIndex++)
 	{
 		TSharedPtr<FMutableConstantMatrixElement> ConstantMatrixElement = MakeShared<FMutableConstantMatrixElement>();
-		ConstantMatrixElement->Matrix = MutableProgramPtr->ConstantMatrices[MatrixIndex];
+		ConstantMatrixElement->Matrix = MutableModel->GetProgram().ConstantMatrices[MatrixIndex];
 		ConstantMatrixElement->IndexOnSourceVector = MatrixIndex;
 		
 		Archive << ConstantMatrixElement->Matrix;
@@ -1761,8 +1772,8 @@ void SMutableConstantsWidget::LoadConstantMatrices()
 
 void SMutableConstantsWidget::LoadConstantShapes()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantShapes.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantShapes.Num();
 	ConstantShapeElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1771,7 +1782,7 @@ void SMutableConstantsWidget::LoadConstantShapes()
 	for (int32 ShapeIndex = 0; ShapeIndex < ConstantsCount; ShapeIndex++)
 	{
 		TSharedPtr<FMutableConstantShapeElement> ConstantShapeElement = MakeShared<FMutableConstantShapeElement>();
-		ConstantShapeElement->Shape = &(MutableProgramPtr->ConstantShapes[ShapeIndex]);
+		ConstantShapeElement->Shape = &(MutableModel->GetProgram().ConstantShapes[ShapeIndex]);
 		ConstantShapeElement->IndexOnSourceVector = ShapeIndex;
 		
 		ConstantShapeElement->Shape->Serialise(Archive);
@@ -1785,8 +1796,8 @@ void SMutableConstantsWidget::LoadConstantShapes()
 
 void SMutableConstantsWidget::LoadConstantCurves()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantCurves.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantCurves.Num();
 	ConstantCurveElements.Empty(ConstantsCount);
 	
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1795,7 +1806,7 @@ void SMutableConstantsWidget::LoadConstantCurves()
 	for (int32 CurveIndex = 0; CurveIndex < ConstantsCount; CurveIndex++)
 	{
 		TSharedPtr<FMutableConstantCurveElement> ConstantCurveElement = MakeShared<FMutableConstantCurveElement>();
-		ConstantCurveElement->Curve = MutableProgramPtr->ConstantCurves[CurveIndex];
+		ConstantCurveElement->Curve = MutableModel->GetProgram().ConstantCurves[CurveIndex];
 		ConstantCurveElement->IndexOnSourceVector = CurveIndex;
 
 		Archive << ConstantCurveElement->Curve;

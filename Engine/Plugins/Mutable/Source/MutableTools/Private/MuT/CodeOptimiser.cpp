@@ -187,11 +187,11 @@ namespace UE::Mutable::Private
 			LinkerOptions.bSeparateImageMips = false;
 
 			TSharedPtr<FModel> Model = MakeShared<FModel>();
-			OP::ADDRESS at = ASTOp::FullLink(SourceCloned, Model->Program, &LinkerOptions);
+			OP::ADDRESS at = ASTOp::FullLink(SourceCloned, Model->GetProgram(), &LinkerOptions);
 
 			FProgram::FState state;
 			state.Root = at;
-			Model->Program.States.Add(state);
+			Model->GetProgram().States.Add(state);
 
 			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
 

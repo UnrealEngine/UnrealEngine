@@ -210,11 +210,11 @@ bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, con
 
 		// Roms ---------------------- //
 		{
-			const int32 RomCount =  MutableModel->Program.GetRomCount();
+			const int32 RomCount =  MutableModel->GetProgram().GetRomCount();
 			int64 TotalRomSizeBytes = 0;
 			for (int32 RomIndex = 0; RomIndex < RomCount; RomIndex++)
 			{
-				const uint32 RomByteSize = MutableModel->Program.GetRomSize(RomIndex);
+				const uint32 RomByteSize = MutableModel->GetProgram().GetRomSize(RomIndex);
 				TotalRomSizeBytes += RomByteSize;
 			}
 

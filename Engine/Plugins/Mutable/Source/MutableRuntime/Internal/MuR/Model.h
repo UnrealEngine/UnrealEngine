@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ClothingAsset.h"
 #include "MuR/Parameters.h"
 #include "MuR/Model.h"
 #include "MuR/System.h"
@@ -15,6 +16,7 @@
 
 #include "Templates/SharedPointer.h"
 #include "ExternalOperationProvider.h"
+#include "RomManager.h"
 
 class UMaterialInterface;
 
@@ -31,7 +33,6 @@ namespace UE::Mutable::Private
 	class FModelWriter;
 	class FOutputArchive;
     class FModelParametersGenerator;
-
 	
 	/** Used to debug and log. */
 	constexpr bool DebugRom = false;
@@ -247,20 +248,11 @@ namespace UE::Mutable::Private
 
 		/** Data for every rom required at compile-time. It is empty in cooked data. */
 		TArray<FRomDataCompile> RomsCompileData;
-	
-		/** Loaded roms worth tracking (only images and meshes for now). Stores the rom's data type.*/
-		mutable TSparseArray<uint8> LoadedMemTrackedRoms;
-
+    	
 		/** Constant image mip data is split in 2 sets: ConstantImageLODsPermanent constains data that is always loaded. 
 		* Index with FConstantResourceIndex::Index, when Streamable is 0.
 		*/
 		TArray<TManagedPtr<const FImage>> ConstantImageLODsPermanent;
-
-		/** Constant image mip data is split in 2 sets: ConstantImageLODsStreamed constains data that is streamed in and out. 
-		* Index with FConstantResourceIndex::Index, when Streamable is 1.
-		* This part is empty for an unused Model, and shouldn't be serialised.
-		*/
-		mutable TMap<uint32, TManagedPtr<const FImage>> ConstantImageLODsStreamed;
 
 		/** Constant image mip chain indices: ranges in this array are defined in FImageLODRange and the indices here refer to ConstantImageLODs. */
 		TArray<FConstantResourceIndex> ConstantImageLODIndices;
@@ -278,13 +270,7 @@ namespace UE::Mutable::Private
 		* Index with FConstantResourceIndex::Index, when Streamable is 0.
 		*/
 		TArray<TManagedPtr<const FMesh>> ConstantMeshesPermanent;
-
-		/** Constant mesh data is split in 2 sets: ConstantMeshesStreamed constains data that is streamed in and out.
-		* Index with FConstantResourceIndex::Index, when Streamable is 1.
-		* This part is empty for an unused Model, and shouldn't be serialised.
-		*/
-		mutable TMap<uint32, TManagedPtr<const FMesh>> ConstantMeshesStreamed;
-
+    	
 		/** Constant FExtensionData */
 		TArray<FExtensionDataConstant> ConstantExtensionData;
 
@@ -352,12 +338,6 @@ namespace UE::Mutable::Private
 		bool bIsValid = true;
 #endif
     	
-    	/** For each model rom, the last time its streamed data was used. */
-    	mutable TMemoryTrackedArray<TPair<uint64, uint64>> RomWeights;
-
-    	/** Count of pending operations for every rom index. */
-    	mutable TMemoryTrackedArray<uint16> PendingOpsPerRom;
-    	
         UE_API void Serialise(FOutputArchive& Arch) const;
 
         void Unserialise(FInputArchive& Arch);
@@ -369,9 +349,6 @@ namespace UE::Mutable::Private
 
     	UE_API uint32 GetRomSize(int32 Index) const;
     	
-		/** Return true if the given ROM is loaded. */
-		bool IsRomLoaded(int32 RomIndex) const;
-
         UE_API int32 GetRomCount() const;
 
 #if WITH_EDITOR
@@ -387,19 +364,6 @@ namespace UE::Mutable::Private
 		 * returns -1.
 		 */
     	UE_API int32 GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const;
-    	
-    	UE_API void UnloadRoms() const;
-    	
-		/** Unload a rom resource. 
-		* If a pointer to a size is passed in OutDataSize, the value will be set with the size of the unloaded rom.
-		*/
-        void UnloadRom(int32 RomIndex, int32* OutDataSize=nullptr) const;
-
-        int32 GetRomBytes(int32 RomIndex) const;
-
-        void SetMeshRomValue(uint32 RomIndex, const TManagedPtr<FMesh>& Value) const;
-
-        void SetImageRomValue(uint32 RomIndex, const TManagedPtr<FImage>& Value) const;
     	
         UE_API OP::CONSTANT_EXTENSIONDATA_INDEX AddConstant(const TManagedPtr<const FExtensionData>& Data);
     	
@@ -430,20 +394,169 @@ namespace UE::Mutable::Private
         UE_API OP::ADDRESS AddConstant(const FRichCurve& Constant);
     	
         UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material);
-    	
-        UE_API TManagedPtr<const FImage> GetImageLOD(FConstantResourceIndex Index) const;
 
-        /** Get a constant image, assuming at least some mips are loaded. The image constant will be composed with lodaded mips if necessary. */
+		void GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const;
+
+        UE_API EOpType GetOpType(OP::ADDRESS At) const;
+    	
+        template<typename ARGS>
+		ARGS GetOpArgs(OP::ADDRESS at) const
+		{
+			ARGS result;
+			uint64 byteCodeAddress = OpAddress[at];
+			byteCodeAddress += sizeof(EOpType);
+			FMemory::Memcpy(&result, &ByteCode[byteCodeAddress], sizeof(ARGS));
+			return result;
+		}
+
+		template<typename ARGS>
+		void SetOpArgs(OP::ADDRESS At, const ARGS& Args)
+		{
+			uint64 byteCodeAddress = OpAddress[At];
+			byteCodeAddress += sizeof(EOpType);
+			FMemory::Memcpy(&ByteCode[byteCodeAddress], &Args, sizeof(ARGS));
+		}
+
+        UE_API const uint8* GetOpArgsPointer(OP::ADDRESS At) const;
+    	
+        uint8* GetOpArgsPointer(OP::ADDRESS At);
+    };
+
+	
+    /** A Model represents a customisable object with any number of parameters.
+    * When values are given to the parameters, specific Instances can be built, which hold the
+    * built application-usable data.
+	*/
+    class FModel
+	{
+	public:
+    	UE_API FModel();
+    	
+		static UE_API void Serialise(const FModel*, FOutputArchive&);
+		static UE_API TSharedPtr<FModel> StaticUnserialise(FInputArchive&);
+    	
+    	void Serialise(FOutputArchive& Arch) const;
+
+		void Unserialise(FInputArchive& Arch);
+
+		/** Special serialise operation that serialises the data in separate "files". An object
+         * with the ModelStreamer interface is responsible of storing this data and providing
+		 * the "file" concept. 
+		 * If bDropData is set to true, the rom data will be freed as it is serialized.
+		 */
+        static UE_API void Serialise(FModel* Model, FModelWriter& Streamer, bool bDropData = false);
+
+		//! Return true if the model has external data in other files. This kind of models will
+		//! require data streaming when used.
+		UE_API bool HasExternalData() const;
+
+#if WITH_EDITOR
+		//! Return true unless the streamed resources were destroyed, which could happen in the
+		//! editor after recompiling the CO.
+		UE_API bool IsValid() const;
+
+		//! Invalidate the Model. Compiling a compiled CO will invalidate the model kept by previously
+		//! generated resources, like streamed textures.
+		UE_API void Invalidate();
+#endif
+
+		//-----------------------------------------------------------------------------------------
+		// Own interface
+		//-----------------------------------------------------------------------------------------
+
+		//! Create a set of new parameters of the model with the default values.
+		//! If old parameters are provided, they will be reused when possible instead of the
+		//! default values.
+        static UE_API TSharedPtr<FParameters> NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters = nullptr);
+
+		/** Return true if the parameter is multi-dimensional */
+		UE_API bool IsParameterMultidimensional(int32 ParameterIndex) const;
+
+		//! Get the number of states in the model.
+		UE_API int32 GetStateCount() const;
+
+		//! Get a state name by state index from 0 to GetStateCount-1
+		UE_API const FString& GetStateName( int32 StateIndex ) const;
+
+		//! Find a state index by state name
+		UE_API int32 FindState( const FString& Name ) const;
+
+		//! Get the number of parameters available in a particular state.
+		UE_API int32 GetStateParameterCount( int32 StateIndex ) const;
+
+		//! Get the index of one of the parameters in the given state. The index refers to the
+		//! parameters in a FParameters object obtained from this model with NewParameters.
+		UE_API int32 GetStateParameterIndex( int32 StateIndex, int32 ParamIndex ) const;
+	
+		//! Return the default value of a boolean parameter.
+		//! \pre The parameter specified by index is a T_BOOL.
+		//! \param Index Index of the parameter from 0 to GetCount()-1
+    	UE_API bool GetBoolDefaultValue(int32 Index) const;
+
+   		//! Return the default value of a integer parameter.
+		//! \pre The parameter specified by index is a T_INT.
+		//! \param Index Index of the parameter from 0 to GetCount()-1
+    	UE_API int32 GetIntDefaultValue(int32 Index) const;
+
+		//! Return the default value of a float parameter.
+		//! \pre The parameter specified by index is a T_FLOAT.
+		//! \param Index Index of the parameter from 0 to GetCount()-1
+        UE_API float GetFloatDefaultValue(int32 Index) const;
+
+		//! Return the default value of a colour parameter.
+		//! \pre The parameter specified by index is a T_FLOAT.
+        //! \param Index Index of the parameter from 0 to GetCount()-1
+        //! \param R,G,B Pointers to values where every resulting colour channel will be stored
+    	UE_API void GetColourDefaultValue(int32 Index, FVector4f& OutValue) const;
+
+		//! Return the default value of a colour parameter.
+		//! \pre The parameter specified by index is a T_FLOAT.
+        //! \param Index Index of the parameter from 0 to GetCount()-1
+    	UE_API FMatrix44f GetMatrixDefaultValue(int32 Index) const;
+
+    	//! Return the default value of a projector parameter, as a 4x4 matrix. The matrix is supposed to be
+		//! a linear transform in column-major.
+		//! \pre The parameter specified by index is a T_PROJECTOR.
+        //! \param Index Index of the parameter from 0 to GetCount()-1
+        //! \param OutPos Pointer to where the object-space position coordinates of the projector will be stored.
+        //! \param OutDir Pointer to where the object-space direction vector of the projector will be stored.
+        //! \param OutUp Pointer to where the object-space vertically up direction vector
+        //!         of the projector will be stored. This controls the "roll" angle of the
+        //!         projector.
+        //! \param OutScale Pointer to the projector-space scaling of the projector.
+    	UE_API void GetProjectorDefaultValue(int32 Index, EProjectorType* OutProjectionType, FVector3f* OutPos,
+    	 	FVector3f* OutDir, FVector3f* OutUp, FVector3f* OutScale, float* OutProjectionAngle) const;
+    	
+    	 /** Get a constant image, assuming at least some mips are loaded. The image constant will be composed with lodaded mips if necessary.
+    	  * @param RomsStreamed Given a rom index, return the  future of the streamed rom. */
 		template <typename CreateImageFunc>
-        void GetConstant(uint32 ConstantIndex, TManagedPtr<const FImage>& Result, int32 MipsToSkip, const CreateImageFunc& CreateImage) const
+        void GetConstant(uint32 ConstantIndex, TManagedPtr<const FImage>& Result, int32 MipsToSkip, const TFunction<TManagedPtr<const FImage>(int32)>&& RomsStreamed, const CreateImageFunc&& CreateImage) const
         {
-			const int32 NumLODs = ConstantImages[ConstantIndex].LODCount;
+			const int32 NumLODs = Program.ConstantImages[ConstantIndex].LODCount;
 
 			check(NumLODs > 0);
 			const int32 ReallySkippedLODs = FMath::Min(NumLODs - 1, MipsToSkip);
-			const int32 FirstLODIndexIndex = ConstantImages[ConstantIndex].FirstIndex;
-			const int32 FirstTailLOD = ConstantImages[ConstantIndex].LODCount - ConstantImages[ConstantIndex].NumLODsInTail;
+			const int32 FirstLODIndexIndex = Program.ConstantImages[ConstantIndex].FirstIndex;
+			const int32 FirstTailLOD = Program.ConstantImages[ConstantIndex].LODCount - Program.ConstantImages[ConstantIndex].NumLODsInTail;
 
+			auto GetImageLOD = [&](FConstantResourceIndex Index) -> TManagedPtr<const FImage>
+			{
+				TManagedPtr<const FImage> Mip;
+				if (!Index.Streamable)
+				{
+					if (Program.ConstantImageLODsPermanent.IsValidIndex(Index.Index))
+					{
+						Mip = Program.ConstantImageLODsPermanent[Index.Index];
+					}
+				}
+				else
+				{
+					return RomsStreamed(Index.Index);
+				}
+
+				return Mip;
+			};
+			
 			// Compose the result image
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ComposeConstantImage);
@@ -456,7 +569,7 @@ namespace UE::Mutable::Private
 				for (; LOD <= FirstTailLOD; ++LOD)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(Search_FisrtValid);
-					TManagedPtr<const FImage> FirstValidLODImage = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
+					TManagedPtr<const FImage> FirstValidLODImage = GetImageLOD(Program.ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
 					
 					if (FirstValidLODImage)
 					{
@@ -466,8 +579,8 @@ namespace UE::Mutable::Private
 			
 				if (LOD < NumLODs)
 				{						
-					int32 SizeX = ConstantImages[ConstantIndex].ImageSizeX; 
-					int32 SizeY = ConstantImages[ConstantIndex].ImageSizeY; 
+					int32 SizeX = Program.ConstantImages[ConstantIndex].ImageSizeX; 
+					int32 SizeY = Program.ConstantImages[ConstantIndex].ImageSizeY; 
 
 					for (int32 I = 0; I < LOD; ++I)
 					{
@@ -475,10 +588,10 @@ namespace UE::Mutable::Private
 						SizeY = FMath::DivideAndRoundUp(SizeY, 2);
 					}
 					 
-					EImageFormat Format = ConstantImages[ConstantIndex].ImageFormat; 
+					EImageFormat Format = Program.ConstantImages[ConstantIndex].ImageFormat; 
 
 					ResultImage = CreateImage(SizeX, SizeY, NumLODs - LOD, Format, EInitializationType::NotInitialized);
-					ResultImage->Flags = ConstantImages[ConstantIndex].Flags;
+					ResultImage->Flags = Program.ConstantImages[ConstantIndex].Flags;
 				}
 	
 				check(ResultImage);
@@ -491,7 +604,7 @@ namespace UE::Mutable::Private
 				for (; LOD < FirstTailLOD; ++LOD, ++DestLOD)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(NonTailLODs);
-					TManagedPtr<const FImage> Image = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
+					TManagedPtr<const FImage> Image = GetImageLOD(Program.ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
 
 					if (bFormatNeedsDataResize)
 					{
@@ -510,7 +623,7 @@ namespace UE::Mutable::Private
 				if (LOD < NumLODs)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(TailLODs);
-					TManagedPtr<const FImage> TailLODsImage = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + FirstTailLOD]);
+					TManagedPtr<const FImage> TailLODsImage = GetImageLOD(Program.ConstantImageLODIndices[FirstLODIndexIndex + FirstTailLOD]);
 
 					if (!ensureAlwaysMsgf(TailLODsImage, TEXT("Missing tail image rom, setting image to black.")))
 					{
@@ -579,6 +692,7 @@ namespace UE::Mutable::Private
 			}
 		}		
 
+    	/* @param RomsStreamed Given a rom index, return the  future of the streamed rom. */
 		template<class CreateMeshFunc>
         void GetConstant(
 				uint32 MeshConstantIndex, 
@@ -586,11 +700,12 @@ namespace UE::Mutable::Private
 				const TPassthroughObjectPtr<UClothingAssetCommon>& ClothAsset,
 				TManagedPtr<const FMesh>& OutMesh, 
 				EMeshContentFlags FilterContentFlags, 
+				const TFunction<TManagedPtr<const FMesh>(int32)>&& RomsStreamed,
 				CreateMeshFunc&& CreateMesh) const
         {
 			MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh)
 
-			FMeshContentRange MeshContentRange = ConstantMeshes[MeshConstantIndex];
+			FMeshContentRange MeshContentRange = Program.ConstantMeshes[MeshConstantIndex];
 
 			TManagedPtr<const FMesh> EmptyMesh = nullptr;
 			auto GetMeshAtResourceIndex = [&](FConstantResourceIndex ResourceIndex) -> TManagedPtr<const FMesh>
@@ -599,9 +714,9 @@ namespace UE::Mutable::Private
 
 				if (!ResourceIndex.Streamable)
 				{
-					if (ConstantMeshesPermanent.IsValidIndex(ResourceIndex.Index))
+					if (Program.ConstantMeshesPermanent.IsValidIndex(ResourceIndex.Index))
 					{
-						return ConstantMeshesPermanent[ResourceIndex.Index];
+						return Program.ConstantMeshesPermanent[ResourceIndex.Index];
 					}
 
 					if (!EmptyMesh)
@@ -613,18 +728,13 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					const TManagedPtr<const FMesh>* Found = ConstantMeshesStreamed.Find(ResourceIndex.Index);
-					if (Found)
+					TManagedPtr<const FMesh> Found = RomsStreamed(ResourceIndex.Index);
+					if (!Found)
 					{
-						return *Found;
+						Found = MakeManaged<FMesh>();
 					}
-
-					if (!EmptyMesh)
-					{
-						EmptyMesh = MakeManaged<FMesh>();
-					}
-
-					return EmptyMesh;
+					
+					return Found;
 				}
 			};
 
@@ -637,7 +747,7 @@ namespace UE::Mutable::Private
 			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::GeometryData) &&
 				EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::GeometryData))
 			{
-				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
+				const FConstantResourceIndex ResourceIndex = Program.ConstantMeshContentIndices[MeshRomCurrentIndex];
 				GeometryMesh = GetMeshAtResourceIndex(ResourceIndex);
 			}
 			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::GeometryData);
@@ -645,7 +755,7 @@ namespace UE::Mutable::Private
 			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::PoseData) &&
 				EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::PoseData))
 			{
-				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
+				const FConstantResourceIndex ResourceIndex = Program.ConstantMeshContentIndices[MeshRomCurrentIndex];
 				PoseMesh = GetMeshAtResourceIndex(ResourceIndex);
 			}
 			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::PoseData);
@@ -653,7 +763,7 @@ namespace UE::Mutable::Private
 			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::PhysicsData) &&
 				EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::PhysicsData))
 			{
-				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
+				const FConstantResourceIndex ResourceIndex = Program.ConstantMeshContentIndices[MeshRomCurrentIndex];
 				PhysicsMesh = GetMeshAtResourceIndex(ResourceIndex);
 			}
 			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::PhysicsData);
@@ -661,7 +771,7 @@ namespace UE::Mutable::Private
 			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::MetaData) &&
 				EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::MetaData))
 			{
-				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
+				const FConstantResourceIndex ResourceIndex = Program.ConstantMeshContentIndices[MeshRomCurrentIndex];
 				MetaDataMesh = GetMeshAtResourceIndex(ResourceIndex);
 			}
 			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::MetaData);
@@ -739,7 +849,7 @@ namespace UE::Mutable::Private
 
 				if (TManagedPtr<FPhysicsBody> PhysicsBody = ConstCastManagedPtr<FPhysicsBody>(Result->PhysicsBody))
 				{
-					PhysicsBody->ConvertBoneIdsToNames(ConstantNames);
+					PhysicsBody->ConvertBoneIdsToNames(Program.ConstantNames);
 				}
 			}
 
@@ -775,10 +885,9 @@ namespace UE::Mutable::Private
 
 			Result->MeshIDPrefix = MeshContentRange.MeshIDPrefix;
 
-			check(ConstantSkeletons.Num() > SkeletonConstantIndex);
-			if (ConstantSkeletons.IsValidIndex(SkeletonConstantIndex))
+			if (Program.ConstantSkeletons.IsValidIndex(SkeletonConstantIndex))
 			{
-				Result->Skeleton = ConstantSkeletons[SkeletonConstantIndex];
+				Result->Skeleton = Program.ConstantSkeletons[SkeletonConstantIndex];
 
 				Result->ConvertBoneIdsToIndices();
 			}
@@ -790,143 +899,22 @@ namespace UE::Mutable::Private
 			
 			OutMesh = Result;
 		}
-
-		void GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const;
-
-        UE_API EOpType GetOpType(OP::ADDRESS At) const;
     	
-        template<typename ARGS>
-		ARGS GetOpArgs(OP::ADDRESS at) const
-		{
-			ARGS result;
-			uint64 byteCodeAddress = OpAddress[at];
-			byteCodeAddress += sizeof(EOpType);
-			FMemory::Memcpy(&result, &ByteCode[byteCodeAddress], sizeof(ARGS));
-			return result;
-		}
+    	FProgram& GetProgram()
+    	{
+    		return Program;
+    	}
 
-		template<typename ARGS>
-		void SetOpArgs(OP::ADDRESS At, const ARGS& Args)
-		{
-			uint64 byteCodeAddress = OpAddress[At];
-			byteCodeAddress += sizeof(EOpType);
-			FMemory::Memcpy(&ByteCode[byteCodeAddress], &Args, sizeof(ARGS));
-		}
-
-        UE_API const uint8* GetOpArgsPointer(OP::ADDRESS At) const;
-    	
-        uint8* GetOpArgsPointer(OP::ADDRESS At);
-
-        void MarkRomUsed(int32 RomIndex) const;
-    };
-
-	
-    /** A Model represents a customisable object with any number of parameters.
-    * When values are given to the parameters, specific Instances can be built, which hold the
-    * built application-usable data.
-	*/
-    class FModel
-	{
-	public:
-		static UE_API void Serialise(const FModel*, FOutputArchive&);
-		static UE_API TSharedPtr<FModel> StaticUnserialise(FInputArchive&);
-    	
-    	void Serialise(FOutputArchive& Arch) const;
-
-		void Unserialise(FInputArchive& Arch);
-
-		/** Special serialise operation that serialises the data in separate "files". An object
-         * with the ModelStreamer interface is responsible of storing this data and providing
-		 * the "file" concept. 
-		 * If bDropData is set to true, the rom data will be freed as it is serialized.
-		 */
-        static UE_API void Serialise(FModel* Model, FModelWriter& Streamer, bool bDropData = false);
-
-		//! Return true if the model has external data in other files. This kind of models will
-		//! require data streaming when used.
-		UE_API bool HasExternalData() const;
-
-#if WITH_EDITOR
-		//! Return true unless the streamed resources were destroyed, which could happen in the
-		//! editor after recompiling the CO.
-		UE_API bool IsValid() const;
-
-		//! Invalidate the Model. Compiling a compiled CO will invalidate the model kept by previously
-		//! generated resources, like streamed textures.
-		UE_API void Invalidate();
-#endif
-
-		//-----------------------------------------------------------------------------------------
-		// Own interface
-		//-----------------------------------------------------------------------------------------
-
-		//! Create a set of new parameters of the model with the default values.
-		//! If old parameters are provided, they will be reused when possible instead of the
-		//! default values.
-        static UE_API TSharedPtr<FParameters> NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters = nullptr);
-
-		/** Return true if the parameter is multi-dimensional */
-		UE_API bool IsParameterMultidimensional(int32 ParameterIndex) const;
-
-		//! Get the number of states in the model.
-		UE_API int32 GetStateCount() const;
-
-		//! Get a state name by state index from 0 to GetStateCount-1
-		UE_API const FString& GetStateName( int32 StateIndex ) const;
-
-		//! Find a state index by state name
-		UE_API int32 FindState( const FString& Name ) const;
-
-		//! Get the number of parameters available in a particular state.
-		UE_API int32 GetStateParameterCount( int32 StateIndex ) const;
-
-		//! Get the index of one of the parameters in the given state. The index refers to the
-		//! parameters in a FParameters object obtained from this model with NewParameters.
-		UE_API int32 GetStateParameterIndex( int32 StateIndex, int32 ParamIndex ) const;
-
-        //! Free memory used by streaming data that may be loaded again when needed.
-        UE_API void UnloadExternalData();
-    	
-		//! Return the default value of a boolean parameter.
-		//! \pre The parameter specified by index is a T_BOOL.
-		//! \param Index Index of the parameter from 0 to GetCount()-1
-    	UE_API bool GetBoolDefaultValue(int32 Index) const;
-
-   		//! Return the default value of a integer parameter.
-		//! \pre The parameter specified by index is a T_INT.
-		//! \param Index Index of the parameter from 0 to GetCount()-1
-    	UE_API int32 GetIntDefaultValue(int32 Index) const;
-
-		//! Return the default value of a float parameter.
-		//! \pre The parameter specified by index is a T_FLOAT.
-		//! \param Index Index of the parameter from 0 to GetCount()-1
-        UE_API float GetFloatDefaultValue(int32 Index) const;
-
-		//! Return the default value of a colour parameter.
-		//! \pre The parameter specified by index is a T_FLOAT.
-        //! \param Index Index of the parameter from 0 to GetCount()-1
-        //! \param R,G,B Pointers to values where every resulting colour channel will be stored
-    	UE_API void GetColourDefaultValue(int32 Index, FVector4f& OutValue) const;
-
-		//! Return the default value of a colour parameter.
-		//! \pre The parameter specified by index is a T_FLOAT.
-        //! \param Index Index of the parameter from 0 to GetCount()-1
-    	UE_API FMatrix44f GetMatrixDefaultValue(int32 Index) const;
-
-    	//! Return the default value of a projector parameter, as a 4x4 matrix. The matrix is supposed to be
-		//! a linear transform in column-major.
-		//! \pre The parameter specified by index is a T_PROJECTOR.
-        //! \param Index Index of the parameter from 0 to GetCount()-1
-        //! \param OutPos Pointer to where the object-space position coordinates of the projector will be stored.
-        //! \param OutDir Pointer to where the object-space direction vector of the projector will be stored.
-        //! \param OutUp Pointer to where the object-space vertically up direction vector
-        //!         of the projector will be stored. This controls the "roll" angle of the
-        //!         projector.
-        //! \param OutScale Pointer to the projector-space scaling of the projector.
-    	UE_API void GetProjectorDefaultValue(int32 Index, EProjectorType* OutProjectionType, FVector3f* OutPos,
-    	 	FVector3f* OutDir, FVector3f* OutUp, FVector3f* OutScale, float* OutProjectionAngle) const;
-    	
+    	const FProgram& GetProgram() const
+    	{
+    		return Program;
+    	}
+    
+    private:
     	FProgram Program;
+    	
+    public:
+    	FRomManager RomManager;
 	};
 
 }

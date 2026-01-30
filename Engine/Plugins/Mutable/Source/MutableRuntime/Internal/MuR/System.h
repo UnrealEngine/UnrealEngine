@@ -1629,7 +1629,7 @@ namespace UE::Mutable::Private
 		int32 State = 0;
 		uint32 LODMask = 0;
 		TManagedPtr<const FInstance> Instance;
-		TSharedPtr<const FModel> Model;
+		TSharedPtr<FModel> Model;
 
 		TSharedPtr<const FParameters> Parameters;
 		
@@ -1669,7 +1669,7 @@ namespace UE::Mutable::Private
         /** Make sure the working memory is below the internal budget, even counting with the passed additional memory. 
 		* Return true if it succeeded, false otherwise.
 		*/
-		bool EnsureBudgetBelow(uint64 AdditionalMemory, const TSharedPtr<FProgramCache>& InCurrentCache);
+		bool EnsureBudgetBelow(int64 AdditionalMemory, const TSharedPtr<FLiveInstance>& InCurrentLiveInstance);
 		
 		/** Return true if the memory budget is 90% full. */
 		bool IsMemoryBudgetFull() const;
@@ -1781,7 +1781,7 @@ namespace UE::Mutable::Private
         //! calls to BeginUpdate/EndUpdate.
         //! A call to NewInstance must be paired to a call to ReleasesInstance when the instance is
         //! no longer needed.
-        UE_API TSharedRef<FLiveInstance> NewInstance(const TSharedPtr<const FModel>& Model,
+        UE_API TSharedRef<FLiveInstance> NewInstance(const TSharedPtr<FModel>& Model,
 		const TSharedPtr<UE::Mutable::Private::FMeshIdRegistry>& InMeshIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
@@ -1794,7 +1794,7 @@ namespace UE::Mutable::Private
 		 * as the life cycle of the returned object is expected to be short and contained during the compilation operation.
 		 * It does not require further initialization as it is fully capable of operating as is.
 		 */
-		UE_API TSharedRef<FLiveInstance> NewBuildInstance(const TSharedPtr<const FModel>& InModel, 
+		UE_API TSharedRef<FLiveInstance> NewBuildInstance(const TSharedPtr<FModel>& InModel, 
 			const TSharedPtr<const FParameters>& InParameters,
 			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
 				
@@ -1902,7 +1902,7 @@ namespace UE::Mutable::Private
 		FWorkingMemoryManager WorkingMemoryManager;
 
 		/** Increased each time a rom is loaded. Used to keep track of which roms to evict. */
-		static uint64 RomTick;
+		static std::atomic<uint32> RomTick;
 		
 		MUTABLERUNTIME_API static bool CheckForUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>& InOldParameters);
 		

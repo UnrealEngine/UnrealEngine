@@ -73,7 +73,7 @@ namespace UE::Mutable::Private
 
 	const FString& FParameters::GetName( int32 Index ) const
 	{
-		const FProgram& Program = Model->Program;
+		const FProgram& Program = Model->GetProgram();
 		check( Index>=0 && Index<(int32)Program.Parameters.Num() );
 
 		return Program.Parameters[Index].Name;
@@ -82,7 +82,7 @@ namespace UE::Mutable::Private
 
 	const FGuid& FParameters::GetUid( int32 Index ) const
 	{
-		const FProgram& Program = Model->Program;
+		const FProgram& Program = Model->GetProgram();
 		check( Index>=0 && Index<Program.Parameters.Num() );
 
 		return Program.Parameters[Index].UID;
@@ -91,7 +91,7 @@ namespace UE::Mutable::Private
 
 	int32 FParameters::Find( const FString& Name ) const
 	{
-    	const FProgram& Program = Model->Program;
+    	const FProgram& Program = Model->GetProgram();
 
     	int32 result = -1;
 
@@ -111,7 +111,7 @@ namespace UE::Mutable::Private
 
 	EParameterType FParameters::GetType( int32 Index ) const
 	{
-		const FProgram& Program = Model->Program;
+		const FProgram& Program = Model->GetProgram();
 		check( Index>=0 && Index<Program.Parameters.Num() );
 
 		return Program.Parameters[Index].Type;
@@ -122,7 +122,7 @@ namespace UE::Mutable::Private
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-        const FProgram& Program = Model->Program;
+        const FProgram& Program = Model->GetProgram();
         check( ParamIndex>=0 && ParamIndex<Program.Parameters.Num() );
 		TSharedPtr<FRangeIndex> Range;
 
@@ -276,7 +276,7 @@ namespace UE::Mutable::Private
 
 	int32 FParameters::GetIntPossibleValueCount( int32 ParamIndex ) const
 	{
-		const FProgram& Program = Model->Program;
+		const FProgram& Program = Model->GetProgram();
 		check( ParamIndex>=0 && ParamIndex<(int32)Program.Parameters.Num() );
 		return (int32)Program.Parameters[ParamIndex].PossibleValues.Num();
 	}
@@ -284,7 +284,7 @@ namespace UE::Mutable::Private
 
 	int32 FParameters::GetIntPossibleValue( int32 ParamIndex, int32 valueIndex ) const
 	{
-		const FProgram& Program = Model->Program;
+		const FProgram& Program = Model->GetProgram();
 		check( ParamIndex>=0
 				&& ParamIndex<(int32)Program.Parameters.Num() );
 		check( valueIndex>=0
@@ -296,7 +296,7 @@ namespace UE::Mutable::Private
 
 	int32 FParameters::GetIntValueIndex(int32 ParamIndex, const FString& ValueName) const
 	{
-		const FProgram& Program = Model->Program;
+		const FProgram& Program = Model->GetProgram();
 		check(ParamIndex >= 0
 			&& ParamIndex < (int32)Program.Parameters.Num());
 
@@ -315,7 +315,7 @@ namespace UE::Mutable::Private
 
 	int32 FParameters::GetIntValueIndex(int32 ParamIndex, int32 Value) const
 	{
-		const FProgram& Program = Model->Program;
+		const FProgram& Program = Model->GetProgram();
 		check(ParamIndex >= 0
 			&& ParamIndex < (int32)Program.Parameters.Num());
 
@@ -332,7 +332,7 @@ namespace UE::Mutable::Private
 
 	const FString& FParameters::GetIntPossibleValueName( int32 ParamIndex, int32 valueIndex ) const
 	{
-		const FProgram& Program = Model->Program;
+		const FProgram& Program = Model->GetProgram();
 		check( ParamIndex>=0
 				&& ParamIndex<(int32)Program.Parameters.Num() );
 		check( valueIndex>=0
@@ -1061,7 +1061,7 @@ namespace UE::Mutable::Private
 
 	FProjector FParameters::GetProjectorValue( int32 Index, const FRangeIndex* Pos ) const
     {
-        const FProgram& Program = Model->Program;
+        const FProgram& Program = Model->GetProgram();
 
         // Early out in case of invalid parameters
         if ( Index < 0
@@ -1164,7 +1164,7 @@ namespace UE::Mutable::Private
         Value.type = EProjectorType::Count;
         if (Model)
         {
-            const FProgram& Program = Model->Program;
+            const FProgram& Program = Model->GetProgram();
             const FProjector& Projector = Program.Parameters[ParameterIndex].DefaultValue.Get<FParamProjectorType>();
             Value.type = Projector.type;
         }
@@ -1274,9 +1274,9 @@ namespace UE::Mutable::Private
         check( Index < int32(Parameters->Values.Num()) );
         TSharedPtr<const FModel> Model = Parameters->Model;
         check(Model);
-        check( Index < int32(Model->Program.Ranges.Num()) );
+        check( Index < int32(Model->GetProgram().Ranges.Num()) );
 
-        return Model->Program.Ranges[Index].Name;
+        return Model->GetProgram().Ranges[Index].Name;
     }
 
 
@@ -1286,9 +1286,9 @@ namespace UE::Mutable::Private
         check( Index < int32(Parameters->Values.Num()) );
 		TSharedPtr<const FModel> Model = Parameters->Model;
 		check(Model);
-        check( Index < int32(Model->Program.Ranges.Num()) );
+        check( Index < int32(Model->GetProgram().Ranges.Num()) );
 
-        return Model->Program.Ranges[Index].UID;
+        return Model->GetProgram().Ranges[Index].UID;
     }
 
 

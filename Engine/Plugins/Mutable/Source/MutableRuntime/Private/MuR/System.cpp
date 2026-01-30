@@ -25,6 +25,7 @@
 #include "MuR/Platform.h"
 #include "MuR/Serialisation.h"
 #include "MuR/MutableRuntimeModule.h"
+#include "MuR/RomManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -78,7 +79,7 @@ namespace UE::Mutable::Private
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_MemBudget,		TEXT("MutableRuntime/MemBudget"));
 
 
-	uint64 FSystem::RomTick = 0;
+	std::atomic<uint32> FSystem::RomTick = 0;
 
 	
     FSystem::FSystem(const FSettings& InSettings)
@@ -121,7 +122,7 @@ namespace UE::Mutable::Private
 	}
 
    
-    TSharedRef<FLiveInstance> FSystem::NewInstance( const TSharedPtr<const FModel>& InModel,
+    TSharedRef<FLiveInstance> FSystem::NewInstance( const TSharedPtr<FModel>& InModel,
 		const TSharedPtr<UE::Mutable::Private::FMeshIdRegistry>& InMeshIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
@@ -161,7 +162,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-    TSharedRef<FLiveInstance> FSystem::NewBuildInstance(const TSharedPtr<const FModel>& InModel,
+    TSharedRef<FLiveInstance> FSystem::NewBuildInstance(const TSharedPtr<FModel>& InModel,
 		const TSharedPtr<const FParameters>& InParameters,
 	    const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
     {
@@ -182,7 +183,7 @@ namespace UE::Mutable::Private
     	InstanceData->MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
     	InstanceData->SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
 
-    	InstanceData->Cache->Init(InModel->Program.OpAddress.Num());
+    	InstanceData->Cache->Init(InModel->GetProgram().OpAddress.Num());
     	
     	return InstanceData;
     }
@@ -199,7 +200,7 @@ namespace UE::Mutable::Private
     	CodeRunnerBegin Runner(LiveInstance, InLodMask);
 
     	check(LiveInstance->State >= 0);
-    	FScheduledOpInline Root(LiveInstance->Model->Program.States[LiveInstance->State].Root, 0, 0, true);
+    	FScheduledOpInline Root(LiveInstance->Model->GetProgram().States[LiveInstance->State].Root, 0, 0, true);
     	TManagedPtr<const FInstance> Result = Runner.RunCode(FScheduledOpInline(Root, 0));
     	if (!Result)
     	{
@@ -224,7 +225,7 @@ namespace UE::Mutable::Private
 			return nullptr;
 		}
 
-		const FProgram& Program = LiveInstance->Model->Program;
+		const FProgram& Program = LiveInstance->Model->GetProgram();
 
     	const int32 LiveInstanceState = LiveInstance->State;
     	
@@ -323,7 +324,7 @@ namespace UE::Mutable::Private
 
     	OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
     	
-    	EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
+    	EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
     	if (GetOpDataType(OpType) != EDataType::Image)
     	{
     		return UE::Tasks::Launch(TEXT("FSystem::GetImageInvalid"),
@@ -409,7 +410,7 @@ namespace UE::Mutable::Private
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 
 		const UE::Mutable::Private::FModel* Model = LiveInstance->Model.Get();
-		const UE::Mutable::Private::FProgram& Program = Model->Program;
+		const UE::Mutable::Private::FProgram& Program = Model->GetProgram();
 
 		// TODO: It should be possible to reuse this data if cleared in the correct places only, together with HeapImageDesc.
 		int32 VarValue = CVarClearImageDescCache.GetValueOnAnyThread();
@@ -464,7 +465,7 @@ namespace UE::Mutable::Private
 		
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 		
-		EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
+		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Image)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetImageDescInvalid"),
@@ -572,7 +573,7 @@ namespace UE::Mutable::Private
 
 		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
 
-		EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
+		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Mesh)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetMeshInvalid"),
@@ -650,7 +651,7 @@ namespace UE::Mutable::Private
 
 		OP::ADDRESS RootAddress = SkeletalMeshId.GetKey()->Address;
 		
-		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
+		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
@@ -727,7 +728,7 @@ namespace UE::Mutable::Private
 		
 		OP::ADDRESS RootAddress = MaterialId.GetKey()->Address;
 	
-		EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
+		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Material)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetMaterialInvalid"),
@@ -806,12 +807,7 @@ namespace UE::Mutable::Private
 
 		if (bClearRoms)
 		{
-			const FProgram& Program = LiveInstance->Model->Program;
-
-			for (int32 RomIndex = 0; RomIndex < Program.Roms.Num(); ++RomIndex)
-			{
-				Program.UnloadRom(RomIndex);
-			}
+			LiveInstance->Model->RomManager.UnloadRoms();
 		}
 		
 		UpdateStats();
@@ -830,7 +826,7 @@ namespace UE::Mutable::Private
 				UniqueDiscreteCoveredCodeVisitor<>(InSystem, InLiveInstance, FSystem::AllLODs),
 		    	RelevantParameters(OutRelevantParameters)
         {
-			const OP::ADDRESS At = InLiveInstance->Model->Program.States[0].Root;
+			const OP::ADDRESS At = InLiveInstance->Model->GetProgram().States[0].Root;
 
             Run(At);
         }
@@ -887,7 +883,7 @@ namespace UE::Mutable::Private
     	const TSharedRef<const FParameters> NewParameters = LiveInstance->Parameters.ToSharedRef();
 
         // check what parameters have changed
-        const FProgram& Program = LiveInstance->Model->Program;
+        const FProgram& Program = LiveInstance->Model->GetProgram();
         const TArray<int>& RuntimeParameters = Program.States[ LiveInstance->State ].m_runtimeParameters;
 
         check( NewParameters->GetCount() == (int32)Program.Parameters.Num() );
@@ -979,7 +975,7 @@ namespace UE::Mutable::Private
 	{
 		FVector4f Result(0,0,0,1);
     	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
+		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
 		if (GetOpDataType(OpType) == EDataType::Color)
 		{
 			RunCode(InLiveInstance, InAddress);
@@ -1011,7 +1007,7 @@ namespace UE::Mutable::Private
 	{
 		TManagedPtr<const FImage> Result;
     	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
+		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
 		if (GetOpDataType(OpType) == EDataType::Image)
 		{
 			RunCode(InLiveInstance, InAddress, FSystem::AllLODs, uint8(MipsToSkip));
@@ -1029,7 +1025,7 @@ namespace UE::Mutable::Private
 	{
 		TManagedPtr<const FMesh> Result;
     	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InRootAddress);
+		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InRootAddress);
 		if (GetOpDataType(OpType) == EDataType::Mesh)
 		{
 			const uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
@@ -1048,7 +1044,7 @@ namespace UE::Mutable::Private
 	{
 		TManagedPtr<const FInstance> Result;
     	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
+		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
 		if (GetOpDataType(OpType) == EDataType::Instance)
 		{
 			RunCode(InLiveInstance, InAddress);
@@ -1066,9 +1062,9 @@ namespace UE::Mutable::Private
 	{
 		TManagedPtr<const FLayout> Result;
     	
-		if (InLiveInstance->Model->Program.States[0].Root)
+		if (InLiveInstance->Model->GetProgram().States[0].Root)
 		{
-			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
+			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
 			if (GetOpDataType(OpType) == EDataType::Layout)
 			{
 				RunCode(InLiveInstance, InAddress);
@@ -1087,9 +1083,9 @@ namespace UE::Mutable::Private
 	{
 		TManagedPtr<const String> Result;
     	
-		if (InLiveInstance->Model->Program.States[0].Root)
+		if (InLiveInstance->Model->GetProgram().States[0].Root)
 		{
-			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
+			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
 			if (GetOpDataType(OpType) == EDataType::String)
 			{
 				RunCode(InLiveInstance, InAddress);
@@ -1122,7 +1118,6 @@ namespace UE::Mutable::Private
     {
     	int32 Result = 0;
 
-    	TArray<const FModel*> Models;
     	for (const TWeakPtr<FLiveInstance>& WeakInstance : LiveInstances)
     	{
     		TSharedPtr<FLiveInstance> Instance = WeakInstance.Pin();
@@ -1131,28 +1126,7 @@ namespace UE::Mutable::Private
     			continue;
     		}
 
-    		Models.AddUnique(Instance->Model.Get());
-    	}
-
-    	// Data stored per-model, but related to instance construction
-    	for (const FModel* Model : Models)
-    	{
-    		// Count streamable and currently-loaded resources
-    		const FProgram& Program = Model->Program;
-    		for (const TPair<uint32,TManagedPtr<const FImage>>& ImageLOD : Program.ConstantImageLODsStreamed)
-    		{
-    			if (ImageLOD.Value)
-    			{
-    				Result += ImageLOD.Value->GetDataSize();
-    			}
-    		}
-    		for (const TPair<uint32, TManagedPtr<const FMesh>>& Rom : Program.ConstantMeshesStreamed)
-    		{
-    			if (Rom.Value)
-    			{
-    				Result += Rom.Value->GetDataSize();
-    			}
-    		}
+    		Result +=  Instance->Model->RomManager.GetRomBytes();
     	}
 
     	return Result;
@@ -1172,14 +1146,16 @@ namespace UE::Mutable::Private
 		const uint32 CacheBytes = GetCacheBytes();
 		uint32 HeapBytes = 0;
 	
-		for (const CodeRunner::FScheduledOpData& Data : CurrentRunner->HeapData)
-		{
-			if (Data.Resource)
-			{
-				HeapBytes += Data.Resource->GetDataSize();
-			}
-		}
-
+    	if (CurrentRunner)
+    	{
+    		for (const CodeRunner::FScheduledOpData& Data : CurrentRunner->HeapData)
+    		{
+    			if (Data.Resource)
+    			{
+    				HeapBytes += Data.Resource->GetDataSize();
+    			}
+    		}
+    	}
 
 		// Get allocator counters.
 		const SSIZE_T ImageAllocBytes	 = MemoryCounters::FImageMemoryCounter::Get().load(std::memory_order_relaxed);
@@ -1258,7 +1234,7 @@ namespace UE::Mutable::Private
 		return CurrentBytes > BudgetThresholdBytes;
 	}
 
-	bool FWorkingMemoryManager::EnsureBudgetBelow( uint64 AdditionalMemory, const TSharedPtr<FProgramCache>& InCurrentCache )
+	bool FWorkingMemoryManager::EnsureBudgetBelow(int64 AdditionalMemory, const TSharedPtr<FLiveInstance>& InCurrentLiveInstance)
     {
 		MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow);
 
@@ -1278,18 +1254,6 @@ namespace UE::Mutable::Private
 		// Try to free loaded roms
 		if (!bFinished)
 		{
-			MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeRoms);
-
-			struct FRomRef
-			{
-				const FModel* Model = nullptr;
-				int32 RomIndex = 0;
-			};
-
-			TArray<TPair<float, FRomRef>> Candidates;
-			Candidates.Reserve(512);
-
-			SSIZE_T RomBytes = 0;
 			for (TWeakPtr<FLiveInstance>& WeakLiveInstance : LiveInstances)
 			{
 				TSharedPtr<FLiveInstance> LiveInstance = WeakLiveInstance.Pin();
@@ -1298,67 +1262,34 @@ namespace UE::Mutable::Private
 					continue;
 				}
 				
-				const FProgram& Program = LiveInstance->Model->Program;
-	
-				check(Program.LoadedMemTrackedRoms.GetMaxIndex() <= Program.Roms.Num());
-
-				for (TSparseArray<uint8>::TConstIterator Iter = Program.LoadedMemTrackedRoms.CreateConstIterator(); Iter; ++Iter)
+				if (LiveInstance == InCurrentLiveInstance)
 				{
-					const int32 RomIndex = Iter.GetIndex();
-
-					const FRomDataRuntime& Rom = Program.Roms[RomIndex];
-					check(Program.IsRomLoaded(RomIndex));
-					check(Rom.ResourceType == (uint32)*Iter);
-
-					RomBytes += Program.GetRomBytes(RomIndex);
-
-					// We cannot unload a rom if some operation is expecting it.
-					const bool bIsRomLocked = Program.PendingOpsPerRom.IsValidIndex(RomIndex) && 
-											  Program.PendingOpsPerRom[RomIndex] > 0;
-					if (!bIsRomLocked)
-					{
-						constexpr float FactorWeight = 100.0f;
-						constexpr float FactorTime = -1.0f;
-						float Priority = FactorWeight * float(Program.RomWeights[RomIndex].Get<0>()) +
-										 FactorTime * float(FSystem::RomTick - Program.RomWeights[RomIndex].Get<1>());
-
-						Candidates.Emplace(Priority, FRomRef{ LiveInstance->Model.Get(), RomIndex });
-					}
+					// Ignore the current live instance.
+					continue;
 				}
-			}
+				
+				const int64 RomRemovedBytes = LiveInstance->Model->RomManager.EnsureBudgetBelow(TotalBytes - BudgetBytes);
+				TotalBytes -= RomRemovedBytes;
 
-			// Don't sort all candidates, make it a heap in O(N) time. We may not need to visit all elements.
-			auto CompareCandidates = [](const TPair<float, FRomRef>& A, const TPair<float, FRomRef>& B) { return A.Key < B.Key; };
-			Candidates.Heapify(CompareCandidates);
-
-			SSIZE_T CandidatesRomBytes = 0;
-			for (const TPair<float, FRomRef>& Entry : Candidates)
-			{
-				CandidatesRomBytes += Entry.Value.Model->Program.GetRomBytes(Entry.Value.RomIndex);
-			}
-		
-			while (!bFinished && Candidates.Num())
-			{
-				MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_UnloadRom);
-
-				TPair<float, FRomRef> Candidate = Candidates.HeapTop();
-
-				// UE_LOG(LogMutableCore,Log, "Unloading rom because of memory budget: %d.", lowestPriorityRom);
-				int32 UnloadedSize = 0;
-				Candidate.Value.Model->Program.UnloadRom(Candidate.Value.RomIndex, &UnloadedSize);
-				TotalBytes -= UnloadedSize;
 				bFinished = TotalBytes <= BudgetBytes;
-
-				if (!bFinished)
+				if (bFinished)
 				{
-					Candidates.HeapPopDiscard(CompareCandidates, EAllowShrinking::No);
+					break;
 				}
 			}
 		}
+    	
+    	if (!bFinished && InCurrentLiveInstance)
+    	{	
+    		const int64 RomRemovedBytes = InCurrentLiveInstance->Model->RomManager.EnsureBudgetBelow(TotalBytes - BudgetBytes);
+    		TotalBytes -= RomRemovedBytes;
+			
+    		bFinished = TotalBytes <= BudgetBytes;
+    	}
 
 		auto TryRemoveFromCache = [&bFinished, &TotalBytes, Budget = BudgetBytes](FProgramCache& Cache)
 		{
-			int32 ImageRemovedBytes = 0;
+			int64 ImageRemovedBytes = 0;
 
 			for (const TManagedWeakPtr<const FImage>& ImageResult : Cache.ImageResults)
 			{
@@ -1388,7 +1319,7 @@ namespace UE::Mutable::Private
 				return;
 			}
 
-			int32 MeshRemovedBytes = 0;
+			int64 MeshRemovedBytes = 0;
 			for (const TManagedWeakPtr<const FMesh>& MeshResult : Cache.MeshResults)
 			{
 				TManagedPtr<const FMesh> StrongMeshPtr = MeshResult.Pin();
@@ -1427,7 +1358,7 @@ namespace UE::Mutable::Private
 					continue;
 				}
 				
-				if (Instance->Cache == InCurrentCache)
+				if (Instance == InCurrentLiveInstance)
 				{
 					// Ignore the current live instance.
 					continue;
@@ -1447,11 +1378,11 @@ namespace UE::Mutable::Private
 
 		// From the current live instances. It is more involved: we have to make sure any data we want to free is not also
 		// in any cache (0 or 1) position with hit-count > 0.
-		if (!bFinished && InCurrentCache)
+		if (!bFinished && InCurrentLiveInstance)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached_Current);
 
-			TryRemoveFromCache(*InCurrentCache);
+			TryRemoveFromCache(*InCurrentLiveInstance->Cache);
 		}
 
 
@@ -1498,7 +1429,7 @@ namespace UE::Mutable::Private
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetResourceKey);
     	
-		const FProgram& Program = Model.Program;
+		const FProgram& Program = Model.GetProgram();
 
 		// Find the list of relevant parameters
 		const TArray<uint16>* RelevantParams = nullptr;
@@ -1515,7 +1446,7 @@ namespace UE::Mutable::Private
 		// Generate the relevant parameters blob
 		FBitWriterResourceKey Blob(2048*8, true);
 
-		const TArray<FParameterDesc>& ParamDescs = Params.Model->Program.Parameters;
+		const TArray<FParameterDesc>& ParamDescs = Params.Model->GetProgram().Parameters;
 
 		// First make a mask with a bit for each relevant parameter. It will be on for parameters included in the blob.
 		// A parameter will be excluded from the blob if it has the default value, and no multivalues.
@@ -1800,7 +1731,7 @@ namespace UE::Mutable::Private
     	FGeneratedMeshKey NewKey;
     	NewKey.Address = RootAt;
 
-    	const int32* Result = Model.Program.RelevantParameterList.Find(RootAt);
+    	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
 		GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
@@ -1815,7 +1746,7 @@ namespace UE::Mutable::Private
     	FGeneratedImageKey NewKey;
     	NewKey.Address = RootAt;
 
-    	const int32* Result = Model.Program.RelevantParameterList.Find(RootAt);
+    	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
@@ -1830,7 +1761,7 @@ namespace UE::Mutable::Private
     	FGeneratedMaterialKey NewKey;
     	NewKey.Address = RootAt;
 
-    	const int32* Result = Model.Program.RelevantParameterList.Find(RootAt);
+    	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
@@ -1845,7 +1776,7 @@ namespace UE::Mutable::Private
     	FGeneratedSkeletalMeshKey NewKey;
     	NewKey.Address = RootAt;
 
-    	const int32* Result = Model.Program.RelevantParameterList.Find(RootAt);
+    	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 

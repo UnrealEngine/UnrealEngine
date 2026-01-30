@@ -345,7 +345,7 @@ namespace UE::Mutable::Private
         UE_API void SetSkeleton(const TManagedPtr<const FSkeleton>&);
 		UE_API TManagedPtr<const FSkeleton> GetSkeleton() const;
 
-		void ConvertBoneIdsToIndices();
+		UE_API void ConvertBoneIdsToIndices();
 
         //! \}
 

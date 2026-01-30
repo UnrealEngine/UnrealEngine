@@ -541,7 +541,7 @@ namespace UE::Mutable::Private
 
         // Link the Program and generate state data.
 		TSharedPtr<FModel> Result = MakeShared<FModel>();
-        FProgram& Program = Result->Program;
+        FProgram& Program = Result->GetProgram();
 
 		check(Program.Parameters.IsEmpty());
 		Program.Parameters = Parameters;
@@ -662,9 +662,6 @@ namespace UE::Mutable::Private
 
 		// Pack data
 		m_pD->GenerateRoms(Result.Get(), LinkerOptions.AdditionalData );
-
-		Program.PendingOpsPerRom.SetNum(Program.Roms.Num());
-		Program.RomWeights.SetNumZeroed(Program.Roms.Num());
 		
 		// We are not touching the program anymore. Ensure we are not wasting memory.
 		Program.Roms.Shrink();
@@ -716,7 +713,7 @@ namespace UE::Mutable::Private
 
 		uint64 EmbeddedDataBytesLimit = Options->GetPrivate()->EmbeddedDataBytesLimit;
 
-		UE::Mutable::Private::FProgram& Program = Model->Program;
+		UE::Mutable::Private::FProgram& Program = Model->GetProgram();
 
 		// These are used for logging only.
 		int32 NumRoms = 0;
@@ -860,7 +857,7 @@ namespace UE::Mutable::Private
 						check(RomIndex < 0x7fffffff);
 
 						IndexPerMip[MipIndex] = {RomIndex, 1};
-						Program.ConstantImageLODsStreamed.Add(RomIndex, AllMips[MipIndex]);
+						Model->RomManager.SetRom<FImage>(RomIndex, AllMips[MipIndex]);
 
 						Program.Roms.Add(RomData);
 
@@ -960,7 +957,7 @@ namespace UE::Mutable::Private
 					check(RomIndex < 0x7fffffff);
 
 					IndexPerMeshContent[MeshIndex] = { RomIndex, 1 };
-					Program.ConstantMeshesStreamed.Add(RomIndex, AllMeshes[MeshIndex]);
+					Model->RomManager.SetRom<FMesh>(RomIndex, AllMeshes[MeshIndex]);
 
 					Program.Roms.Add(RomData);
 					Program.RomsCompileData.Add(RomDataCompile);
