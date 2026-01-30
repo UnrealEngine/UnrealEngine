@@ -105,31 +105,6 @@ EBoneTransformAllocationMode GetBoneTransformAllocationMode()
 		: EBoneTransformAllocationMode::Scene;
 }
 
-static int32 GGPUSkinBoneTransformStorageMode = 1;
-static FAutoConsoleVariableRef CVarGPUSkinBoneStorageMode(
-	TEXT("r.GPUSkin.BoneTransformStorageMode"),
-	GGPUSkinBoneTransformStorageMode,
-	TEXT("Controls how bone transforms are stored on the GPU when the scene extension allocation mode is used.")
-	TEXT(" 0 - Direct:            Store bone transforms agnostic of LOD and use a section bone map buffer to fetch the correct bone index on the GPU.")
-	TEXT(" 1 - Indirect Bone Map: Store bone transforms unrolled by LOD section."),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
-	{
-		FGlobalComponentRecreateRenderStateContext Context;
-	}),
-	ECVF_RenderThreadSafe
-);
-
-EBoneTransformStorageMode GetBoneTransformStorageMode()
-{
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
-	return GGPUSkinBoneTransformStorageMode == 0
-		? EBoneTransformStorageMode::Direct
-		: EBoneTransformStorageMode::BoneMap;
-#else
-	return EBoneTransformStorageMode::BoneMap;
-#endif
-}
-
 bool GGPUSkinSceneExtensionEnabled = true;
 static FAutoConsoleVariableRef CVarGPUSkinUseSceneExtension(
 	TEXT("r.GPUSkin.UseSceneExtension"),
@@ -599,7 +574,7 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const USkinnedMeshCompone
 FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 	: FSkeletalMeshObject(InMeshDesc, InSkelMeshRenderData, InFeatureLevel)
 {
-	BoneTransformStorageMode = ::GetBoneTransformStorageMode();
+	BoneTransformStorageMode = EBoneTransformStorageMode::BoneMap;
 
 	FSkeletalMeshObjectGPUSkin* PreviousMeshObject = nullptr;
 	if (InMeshDesc.PreviousMeshObject && InMeshDesc.PreviousMeshObject->IsGPUSkinMesh())
@@ -2120,10 +2095,6 @@ void InitGPUSkinVertexFactoryComponents(FGPUSkinDataType* VertexFactoryData, con
 	VertexFactoryData->NumBoneInfluences = WeightBuffer->GetMaxBoneInfluences();
 
 	FGPUBaseSkinVertexFactory::FShaderDataType* ShaderData = VertexFactory ? &VertexFactory->GetShaderData() : nullptr;
-	if (ShaderData && VertexBuffers.SectionBoneMapBuffer)
-	{
-		ShaderData->SectionBoneMapBuffer = VertexBuffers.SectionBoneMapBuffer->ShaderResourceViewRHI;
-	}
 
 	GPUSkinBoneInfluenceType BoneInfluenceType = WeightBuffer->GetBoneInfluenceType();
 	if (BoneInfluenceType == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence)
@@ -2472,9 +2443,6 @@ void FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(
  */
 void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::GetVertexBuffers(FVertexFactoryBuffers& OutVertexBuffers, FSkeletalMeshLODRenderData& LODData, EBoneTransformStorageMode StorageMode)
 {
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
-	OutVertexBuffers.SectionBoneMapBuffer = StorageMode == EBoneTransformStorageMode::Direct ? &LODData.SectionBoneMapBuffer : nullptr;
-#endif
 	OutVertexBuffers.StaticVertexBuffers = &LODData.StaticVertexBuffers;
 	OutVertexBuffers.ColorVertexBuffer = MeshObjectColorBuffer;
 	OutVertexBuffers.SkinWeightVertexBuffer = MeshObjectWeightBuffer;

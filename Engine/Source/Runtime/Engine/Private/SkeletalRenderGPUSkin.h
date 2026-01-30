@@ -480,7 +480,6 @@ public:
 	 */
 	struct FVertexFactoryBuffers
 	{
-		FSectionBoneMapBuffer* SectionBoneMapBuffer = nullptr;
 		FStaticMeshVertexBuffers* StaticVertexBuffers = nullptr;
 		const FSkinWeightVertexBuffer* SkinWeightVertexBuffer = nullptr;
 		FColorVertexBuffer*	ColorVertexBuffer = nullptr;

@@ -7,9 +7,6 @@
 #define GPUSKIN_TRANSFORM_STORAGE_BONE_MAP 0
 #define GPUSKIN_TRANSFORM_STORAGE_DIRECT   1
 
-// This path is experimental and currently adds cost to the shader.
-#define GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED 0
-
 #ifdef __cplusplus
 #define SKINNING_STATIC_ASSERT(bCondition, Message) static_assert(bCondition, Message)
 #else

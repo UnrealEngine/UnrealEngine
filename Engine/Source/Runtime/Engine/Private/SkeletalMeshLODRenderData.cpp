@@ -191,40 +191,6 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 	return Ar;
 }
 
-void FSectionBoneMapBuffer::Init(TConstArrayView<FSkelMeshRenderSection> Sections)
-{
-	for (const FSkelMeshRenderSection& Section : Sections)
-	{
-		if (Section.IsValid())
-		{
-			Indices.Append(Section.BoneMap);
-		}
-	}
-}
-
-void FSectionBoneMapBuffer::InitRHI(FRHICommandListBase& RHICmdList)
-{
-	if (Indices.IsEmpty())
-	{
-		return;
-	}
-
-	const FRHIBufferCreateDesc CreateDesc =
-		FRHIBufferCreateDesc::CreateVertex(TEXT("SectionBoneMapBuffer"), sizeof(uint16))
-		.AddUsage(BUF_Static | BUF_ShaderResource)
-		.DetermineInitialState();
-
-	VertexBufferRHI = UE::RHIResourceUtils::CreateBufferFromArray<FBoneIndexType>(RHICmdList, TEXT("SectionBoneMapBuffer"), BUF_Static | BUF_ShaderResource, Indices);
-
-	ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
-		VertexBufferRHI,
-		FRHIViewDesc::CreateBufferSRV()
-		.SetType(FRHIViewDesc::EBufferType::Typed)
-		.SetFormat(PF_R16_UINT));
-
-	Indices.Empty();
-}
-
 void FSkeletalMeshLODRenderData::InitMorphResources()
 {
 	if (!MorphTargetVertexInfoBuffers.IsRHIInitialized() && MorphTargetVertexInfoBuffers.IsMorphCPUDataValid() && MorphTargetVertexInfoBuffers.NumTotalBatches > 0)
@@ -247,11 +213,6 @@ void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LO
 	{
 		IncrementMemoryStats(bNeedsVertexColors);
 	}
-
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
-	SectionBoneMapBuffer.Init(RenderSections);
-	BeginInitResource(OwnerName, &SectionBoneMapBuffer, &UE::RenderCommandPipe::SkeletalMesh);
-#endif
 
 	MultiSizeIndexContainer.SetOwnerName(OwnerName);
 	MultiSizeIndexContainer.InitResources();
@@ -350,9 +311,6 @@ void FSkeletalMeshLODRenderData::ReleaseResources()
 
 	MultiSizeIndexContainer.ReleaseResources();
 	
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
-	BeginReleaseResource(&SectionBoneMapBuffer, &UE::RenderCommandPipe::SkeletalMesh);
-#endif
 	BeginReleaseResource(&StaticVertexBuffers.PositionVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 	BeginReleaseResource(&StaticVertexBuffers.StaticMeshVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 	SkinWeightVertexBuffer.BeginReleaseResources();
@@ -383,9 +341,6 @@ void FSkeletalMeshLODRenderData::ReleaseResources()
 void FSkeletalMeshLODRenderData::IncrementMemoryStats(bool bNeedsVertexColors)
 {
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshIndexMemory, MultiSizeIndexContainer.IsIndexBufferValid() ? (MultiSizeIndexContainer.GetIndexBuffer()->Num() * MultiSizeIndexContainer.GetDataTypeSize()) : 0);
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
-	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, SectionBoneMapBuffer.GetSize());
-#endif
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.PositionVertexBuffer.GetStride() * StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.StaticMeshVertexBuffer.GetResourceSize());
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, SkinWeightVertexBuffer.GetVertexDataSize());
@@ -404,9 +359,6 @@ void FSkeletalMeshLODRenderData::IncrementMemoryStats(bool bNeedsVertexColors)
 void FSkeletalMeshLODRenderData::DecrementMemoryStats()
 {
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshIndexMemory, MultiSizeIndexContainer.IsIndexBufferValid() ? (MultiSizeIndexContainer.GetIndexBuffer()->Num() * MultiSizeIndexContainer.GetDataTypeSize()) : 0);
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
-	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, SectionBoneMapBuffer.GetSize());
-#endif
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.PositionVertexBuffer.GetStride() * StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.StaticMeshVertexBuffer.GetResourceSize());
 

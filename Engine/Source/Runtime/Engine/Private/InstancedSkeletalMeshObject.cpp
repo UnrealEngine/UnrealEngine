@@ -6,8 +6,6 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/RenderCommandPipes.h"
 
-extern EBoneTransformStorageMode GetBoneTransformStorageMode();
-
 extern void InitGPUSkinVertexFactoryComponents(FGPUSkinDataType* VertexFactoryData, const FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers& VertexBuffers, FGPUBaseSkinVertexFactory* VertexFactory);
 
 FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
@@ -20,14 +18,15 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 	, Type(InType)
 {
 	const int32 NumLODs = InRenderData->LODRenderData.Num();
+	const bool bIsGPUSkin = Type == EType::GPUSkin;
 
 	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 	{
 		LODs.Emplace(InRenderData, LODIndex, InFeatureLevel);
 	}
 
-	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && (GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED || InRenderData->bSharedLODBoneMap);
-	BoneTransformStorageMode = Type == EType::GPUSkin && !bUseGpuLodSelection ? ::GetBoneTransformStorageMode() : EBoneTransformStorageMode::Direct;
+	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && bIsGPUSkin && InRenderData->HasUnifiedBoneMap();
+	BoneTransformStorageMode = bIsGPUSkin ? EBoneTransformStorageMode::BoneMap : EBoneTransformStorageMode::Direct;
 
 	InitResources(InMeshDesc);
 
@@ -191,9 +190,6 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentL
 	FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 	FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers VertexBuffers;
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
-	VertexBuffers.SectionBoneMapBuffer = InBoneTransformStorageMode == EBoneTransformStorageMode::Direct ? &LODData.SectionBoneMapBuffer : nullptr;
-#endif
 	VertexBuffers.StaticVertexBuffers = &LODData.StaticVertexBuffers;
 	VertexBuffers.ColorVertexBuffer = FSkeletalMeshObject::GetColorVertexBuffer(LODData, InLODInfo);
 	VertexBuffers.SkinWeightVertexBuffer = FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, InLODInfo);

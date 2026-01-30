@@ -468,7 +468,7 @@ FSkeletalMeshRenderData::FSkeletalMeshRenderData()
 	, PendingFirstLODIdx(0)
 	, LODBiasModifier(0)
 	, bSupportRayTracing(true)
-	, bSharedLODBoneMap(false)
+	, bUnifiedBoneMap(false)
 	, bInitialized(false)
 {
 	ClearNaniteResources(NaniteResourcesPtr);
@@ -627,7 +627,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-static bool ComputeLODsShareBoneMaps(const TIndirectArray<FSkeletalMeshLODRenderData>& LODRenderData)
+static bool HasUnifiedBoneMap(const TIndirectArray<FSkeletalMeshLODRenderData>& LODRenderData)
 {
 	const int32 NumLODs = LODRenderData.Num();
 
@@ -685,7 +685,7 @@ void FSkeletalMeshRenderData::InitResources(bool bNeedsVertexColors, USkinnedAss
 			}
 		}
 
-		bSharedLODBoneMap = ComputeLODsShareBoneMaps(LODRenderData);
+		bUnifiedBoneMap = ::HasUnifiedBoneMap(LODRenderData);
 
 		check(NaniteResourcesPtr.IsValid());
 		NaniteResourcesPtr->InitResources(Owner);

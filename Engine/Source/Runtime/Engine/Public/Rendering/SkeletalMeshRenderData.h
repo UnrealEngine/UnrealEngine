@@ -44,7 +44,7 @@ public:
 	bool bSupportRayTracing;
 
 	/** True if all LODs share the same section bone map (enables instanced skinned GPU LOD without indirection) */
-	bool bSharedLODBoneMap;
+	bool bUnifiedBoneMap;
 
 	/** Optional, name of the owning skeletal mesh */
 	FName OwnerName = NAME_None;
@@ -143,6 +143,11 @@ public:
 	bool IsInitialized() const
 	{
 		return bInitialized;
+	}
+
+	bool HasUnifiedBoneMap() const
+	{
+		return bUnifiedBoneMap;
 	}
 
 	ENGINE_API bool HasValidNaniteData() const;

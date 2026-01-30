@@ -222,18 +222,7 @@ uint GetSkinningBoneTransformOffset(uint TransformBufferOffset, uint InstanceOff
 
 FBoneMatrix LoadSkinningBoneTransform(FComputeBoneMatrixInputs Inputs, uint TransformIndex)
 {
-	uint TransformBufferIndex = Inputs.BoneTransformOffset;
-
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
-	if (Inputs.TransformStorageMode == GPUSKIN_TRANSFORM_STORAGE_DIRECT)
-	{
-		TransformBufferIndex += Inputs.SectionBoneMap[Inputs.SectionBoneOffset + TransformIndex];
-	}
-	else
-#endif
-	{
-		TransformBufferIndex += Inputs.SectionBoneOffset + TransformIndex;
-	}
+	uint TransformBufferIndex = Inputs.BoneTransformOffset + Inputs.SectionBoneOffset + TransformIndex;
 
 	return LoadCompressedBoneTransformTransposed(Inputs.BoneMatrices, 0, TransformBufferIndex);
 }
