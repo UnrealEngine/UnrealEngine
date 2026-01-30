@@ -82,7 +82,7 @@ void UAutomatedReplayPerfTest::SetupTest()
 	else
 	{
 		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting AutomatedReplayPerfTest, exiting..."));
-		EndAutomatedPerfTest(1);
+		EndTestFailure();
 	}
 }
 
@@ -101,7 +101,7 @@ void UAutomatedReplayPerfTest::RunTest()
 	if (!bIsReplayTriggered)
 	{
 		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Could not start Replay Perf Test"));
-		EndAutomatedPerfTest(1);
+		EndTestFailure();
 	}
 }
 
@@ -186,7 +186,8 @@ void UAutomatedReplayPerfTest::OnInit()
 	if (ReplayName.IsEmpty() || !bReplayExists)
 	{
 		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay not specified in args nor found in settings"));
-		EndAutomatedPerfTest(1);
+		EndTestFailure();
+		return;
 	}
 
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Replay Name: %s"), *ReplayName);
@@ -228,6 +229,5 @@ void UAutomatedReplayPerfTest::OnReplayFailure(UWorld* World, const UE::Net::TNe
 	UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay playback error: %s"), *Error.GetErrorContext());
 
 	// End replay run with failure error code. 
-	constexpr int32 ErrorCode = 1;
-	EndAutomatedPerfTest(ErrorCode);
+	EndTestFailure();
 }

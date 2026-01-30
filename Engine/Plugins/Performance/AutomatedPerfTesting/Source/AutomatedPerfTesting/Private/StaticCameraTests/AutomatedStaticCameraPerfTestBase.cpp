@@ -69,7 +69,7 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 			else
 			{
 				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting UAutomatedStaticCameraPerfTest, exiting..."));
-				EndAutomatedPerfTest(1);
+				EndTestFailure();
 			}
 		}
 		else
@@ -265,7 +265,7 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 		if(MapsToTest.IsEmpty())
 		{
 			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Couldn't find a map name matching %s in Static Camera Maps to Test setting. Exiting."), *CurrentMapName)
-			EndAutomatedPerfTest(1);
+			EndTestFailure();
 			return;
 		}
 	}
@@ -285,7 +285,7 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 	if(Settings->MapsToTest.IsEmpty())
 	{
 		UE_LOG(LogAutomatedPerfTest, Error, TEXT("No maps defined in the project's Automated Perf Test | Static Camera settings. Exiting test early."));
-		EndAutomatedPerfTest(1);
+		EndTestFailure();
 		return;
 	}
 }

@@ -265,10 +265,21 @@ void UAutomatedProfileGoTest::CompleteTest(bool bSuccess)
 {
 	constexpr float RateInSeconds = 5.0f;
 
+	// Handle this potentially being destroyed priorty to the timer expiring.
+	FTimerDelegate Delegate = FTimerDelegate::CreateWeakLambda(this, [this, bSuccess]()
+	{
+		if (bSuccess)
+		{
+			EndTestSuccess();
+		}
+		else
+		{
+			EndTestFailure();
+		}
+	});
+
 	FTimerHandle WaitTimerHandle;
-	FTimerDelegate::TMethodPtr<UAutomatedProfileGoTest> TimerMethod = bSuccess ? 
-		&UAutomatedProfileGoTest::EndTestSuccess : &UAutomatedProfileGoTest::EndTestFailure;
-	GWorld->GetTimerManager().SetTimer(WaitTimerHandle, this, TimerMethod, RateInSeconds, false);
+	GWorld->GetTimerManager().SetTimer(WaitTimerHandle, Delegate, RateInSeconds, false);
 	bShouldTick = false;
 }
 

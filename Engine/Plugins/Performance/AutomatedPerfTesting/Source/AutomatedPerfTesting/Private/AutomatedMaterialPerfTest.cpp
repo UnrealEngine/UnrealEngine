@@ -49,7 +49,7 @@ void UAutomatedMaterialPerfTest::SetupTest()
 				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to load the setting specified MaterialPlate '%s'. Exiting..."), 
 					*Settings->MaterialPlate.ToString());
 
-				EndAutomatedPerfTest(1);
+				EndTestFailure();
 				return;
 			}
 
@@ -66,7 +66,7 @@ void UAutomatedMaterialPerfTest::SetupTest()
 				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to spawn ACameraActor. Exiting..."), 
 					*Settings->MaterialPlate.ToString());
 
-				EndAutomatedPerfTest(1);
+				EndTestFailure();
 				return;
 			}
 
@@ -105,7 +105,7 @@ void UAutomatedMaterialPerfTest::SetupTest()
 		else
 		{
 			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting UAutomatedMaterialPerfTest, exiting..."));
-			EndAutomatedPerfTest(1);
+			EndTestFailure();
 		}
 	}
 	else
@@ -253,7 +253,7 @@ void UAutomatedMaterialPerfTest::OnInit()
 	if (Settings->MaterialsToTest.IsEmpty())
 	{
 		UE_LOG(LogAutomatedPerfTest, Error, TEXT("No materials defined in the project's Automated Perf Test | Materials settings. Exiting test early."));
-		EndAutomatedPerfTest(1);
+		EndTestFailure();
 	}
 }
 

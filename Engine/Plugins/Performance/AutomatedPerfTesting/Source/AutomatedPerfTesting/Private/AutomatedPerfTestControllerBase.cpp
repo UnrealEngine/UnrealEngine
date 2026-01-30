@@ -412,7 +412,8 @@ void UAutomatedPerfTestControllerBase::Exit()
 			    return;
 		    }
 
-		    This->EndAutomatedPerfTest();
+			// Exit the test, requesting the process exit.
+		    This->EndTestSuccess();
 	    },
 	    TStatId(),
 	    &Prerequisites,
@@ -595,6 +596,16 @@ void UAutomatedPerfTestControllerBase::BeginDestroy()
 	UnbindAllDelegates();
 	
 	Super::BeginDestroy();
+}
+
+void UAutomatedPerfTestControllerBase::EndTestSuccess() 
+{ 
+	EndAutomatedPerfTest(0); 
+}
+
+void UAutomatedPerfTestControllerBase::EndTestFailure(const int32 ExitCode) 
+{ 
+	EndAutomatedPerfTest(ExitCode); 
 }
 
 void UAutomatedPerfTestControllerBase::EndAutomatedPerfTest(const int32 ExitCode)

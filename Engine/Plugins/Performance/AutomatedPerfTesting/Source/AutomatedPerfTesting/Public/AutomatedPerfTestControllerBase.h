@@ -141,11 +141,15 @@ protected:
 	UE_API virtual void BeginDestroy() override;
 	// ~End UGauntletTestController Interface
 
+	// Shut down and queue an exit with an exit code of 0 to indicate success.
 	UFUNCTION()
-	UE_API virtual void EndAutomatedPerfTest(const int32 ExitCode = 0);
+	void EndTestSuccess();
 
-	void EndTestSuccess() { EndAutomatedPerfTest(0); }
-	void EndTestFailure() { EndAutomatedPerfTest(-1); }
+	// Shut down and queue an exit with an exit code of 1 to indicate generic failure. A custom non-zero value may be
+	// provided if needed, though any new systemic failures should be implemented as a new function with a custom 
+	// reserved value.
+	UFUNCTION()
+	void EndTestFailure(const int32 ExitCode = 1);
 
 	UFUNCTION()
 	UE_API virtual void OnVideoRecordingFinalized(bool Succeeded, const FString& FilePath);
@@ -166,6 +170,9 @@ protected:
 	/* End Profiling Functions*/
 
 private:
+	// Shut down and request the process exit with the provided error code. 
+	UE_API void EndAutomatedPerfTest(const int32 ExitCode);
+	
 	FString TraceChannels;
 	FString TestDatetime;
 	FString TestID;

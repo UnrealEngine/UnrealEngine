@@ -73,7 +73,7 @@ void UAutomatedSequencePerfTest::SetupTest()
 				if (SequencePlayer == nullptr)
 				{
 					UE_LOG(LogAutomatedPerfTest, Error, TEXT("Unable to create sequence player when starting AutomatedSequencePerfTest, exiting..."));
-					EndAutomatedPerfTest(1);
+					EndTestFailure();
 					return;
 				}
 
@@ -98,7 +98,7 @@ void UAutomatedSequencePerfTest::SetupTest()
 			else
 			{
 				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting AutomatedSequencePerfTest, exiting..."));
-				EndAutomatedPerfTest(1);
+				EndTestFailure();
 				return;
 			}
 		}
@@ -193,7 +193,7 @@ void UAutomatedSequencePerfTest::RunTest()
 	else
 	{
 		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid SequencePlayer when starting AutomatedSequencePerfTest, exiting..."));
-		EndAutomatedPerfTest(1);
+		EndTestFailure();
 	}
 }
 
