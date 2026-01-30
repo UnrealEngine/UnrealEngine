@@ -67,7 +67,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// The current file version
 			/// </summary>
-			public const int CurrentVersion = 3;
+			public const int CurrentVersion = 4;
 
 			/// <summary>
 			/// Location of this dependency cache
