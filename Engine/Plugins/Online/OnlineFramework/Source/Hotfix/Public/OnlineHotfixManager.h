@@ -271,15 +271,6 @@ protected:
 	UE_API bool IsCompatibleHotfixFile(const FString& InFilename, FString& OutFilename);
 
 	/**
-	 * Override this method to look at the file information for any game specific hotfix processing
-	 * NOTE: Make sure to call Super to get default handling of files
-	 *
-	 * @param FileHeader - the information about the file to determine if it needs custom processing
-	 *
-	 * @return true if the file needs some kind of processing, false to have hotfixing ignore the file
-	 */
-	UE_API virtual bool WantsHotfixProcessing(const FCloudFileHeader& FileHeader);
-	/**
 	 * Called when a file needs custom processing (see above). Override this to provide your own processing methods
 	 *
 	 * @param FileHeader - the header information for the file in question
@@ -407,6 +398,16 @@ public:
 	UE_API UOnlineHotfixManager(FVTableHelper& Helper);
 	UE_API virtual ~UOnlineHotfixManager();
 
+	/**
+	 * Override this method to look at the file information for any game specific hotfix processing
+	 * NOTE: Make sure to call Super to get default handling of files
+	 *
+	 * @param FileHeader - the information about the file to determine if it needs custom processing
+	 *
+	 * @return true if the file needs some kind of processing, false to have hotfixing ignore the file
+	 */
+	UE_API virtual bool WantsHotfixProcessing(const FCloudFileHeader& FileHeader);
+
 	/** Tells the hotfix manager which OSS to use. Uses the default if empty */
 	UPROPERTY(Config)
 	FString OSSName;
@@ -435,6 +436,8 @@ public:
 	 * @param InCompletionDelegate delegate to fire when the check is complete
 	 */
 	UE_API virtual void CheckAvailability(FOnHotfixAvailableComplete& InCompletionDelegate);
+
+	static UE_API UClass* GetConfiguredHotfixManagerClass();
 
 	/** Factory method that returns the configured hotfix manager */
 	static UE_API UOnlineHotfixManager* Get(UWorld* World);

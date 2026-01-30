@@ -226,6 +226,34 @@ UOnlineHotfixManager::~UOnlineHotfixManager()
 	}
 }
 
+UClass* UOnlineHotfixManager::GetConfiguredHotfixManagerClass()
+{
+	UOnlineHotfixManager* DefaultObject = UOnlineHotfixManager::StaticClass()->GetDefaultObject<UOnlineHotfixManager>();
+	FString HotfixManagerClassName = DefaultObject->HotfixManagerClassName;
+	UClass* HotfixManagerClass = LoadClass<UOnlineHotfixManager>(nullptr, *HotfixManagerClassName, nullptr, LOAD_None, nullptr);
+	if (HotfixManagerClass == nullptr)
+	{
+		// Retrieve the static value, before any plugins, hotfixes, or any other dynamic configs have been applied, as a fallback
+		// This is not a standard method for retrieving config values, and should not be used as a general solution in other code
+		FString FallbackClassName;
+		GConfig->FindBranch(TEXT("Engine"), TEXT("DefaultEngine"))->CombinedStaticLayers.GetString(TEXT("/Script/Hotfix.OnlineHotfixManager"), TEXT("HotfixManagerClassName"), FallbackClassName);
+		if (FallbackClassName.Len())
+		{
+			UE_LOG(LogHotfixManager, Display, TEXT("Unable to locate hotfix manager class '%s'. Trying '%s' instead."), *HotfixManagerClassName, *FallbackClassName)
+				HotfixManagerClassName = FallbackClassName;
+			HotfixManagerClass = LoadClass<UOnlineHotfixManager>(nullptr, *HotfixManagerClassName, nullptr, LOAD_None, nullptr);
+		}
+		if (HotfixManagerClass == nullptr)
+		{
+			UE_LOG(LogHotfixManager, Warning, TEXT("Failed to find requested hotfix manager class '%s'. Falling back to default."), *HotfixManagerClassName);
+			// Just use the default class if it couldn't load what was specified
+			HotfixManagerClass = UOnlineHotfixManager::StaticClass();
+		}
+	}
+
+	return HotfixManagerClass;
+}
+
 UOnlineHotfixManager* UOnlineHotfixManager::Get(UWorld* World)
 {
 	UOnlineHotfixManager* DefaultObject = UOnlineHotfixManager::StaticClass()->GetDefaultObject<UOnlineHotfixManager>();
@@ -235,27 +263,7 @@ UOnlineHotfixManager* UOnlineHotfixManager::Get(UWorld* World)
 		UOnlineHotfixManager* HotfixManager = Cast<UOnlineHotfixManager>(OnlineSub->GetNamedInterface(NAME_HotfixManager));
 		if (HotfixManager == nullptr)
 		{
-			FString HotfixManagerClassName = DefaultObject->HotfixManagerClassName;
-			UClass* HotfixManagerClass = LoadClass<UOnlineHotfixManager>(nullptr, *HotfixManagerClassName, nullptr, LOAD_None, nullptr);
-			if (HotfixManagerClass == nullptr)
-			{
-				// Retrieve the static value, before any plugins, hotfixes, or any other dynamic configs have been applied, as a fallback
-				// This is not a standard method for retrieving config values, and should not be used as a general solution in other code
-				FString FallbackClassName;
-				GConfig->FindBranch(TEXT("Engine"), TEXT("DefaultEngine"))->CombinedStaticLayers.GetString(TEXT("/Script/Hotfix.OnlineHotfixManager"), TEXT("HotfixManagerClassName"), FallbackClassName);
-				if (FallbackClassName.Len())
-				{
-					UE_LOG(LogHotfixManager, Display, TEXT("Unable to locate hotfix manager class '%s'. Trying '%s' instead."), *HotfixManagerClassName, *FallbackClassName)
-					HotfixManagerClassName = FallbackClassName;
-					HotfixManagerClass = LoadClass<UOnlineHotfixManager>(nullptr, *HotfixManagerClassName, nullptr, LOAD_None, nullptr);
-				}
-				if (HotfixManagerClass == nullptr)
-				{
-					UE_LOG(LogHotfixManager, Warning, TEXT("Failed to find requested hotfix manager class '%s'. Falling back to default."), *HotfixManagerClassName);
-					// Just use the default class if it couldn't load what was specified
-					HotfixManagerClass = UOnlineHotfixManager::StaticClass();
-				}
-			}
+			UClass* HotfixManagerClass = GetConfiguredHotfixManagerClass();
 			// Create it and store it
 			HotfixManager = NewObject<UOnlineHotfixManager>(GetTransientPackage(), HotfixManagerClass);
 			OnlineSub->SetNamedInterface(NAME_HotfixManager, HotfixManager);
