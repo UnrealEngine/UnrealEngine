@@ -98,4 +98,9 @@ namespace UE::UAF
 	UAF_API void BlendAddPerBoneWithScale(
 		const FTransformArraySoAView& Dest, const FTransformArraySoAConstView& Source,
 		const TArrayView<const int32>& LODBoneIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultScaleWeight);
+	
+	// Convert Input into an Additive Pose, by doing Output = Input - Base 
+	// @TODO: AoS version is untested because AoS currently does not compile in UAF.
+	UAF_API void ConvertToAdditive(const FTransformArrayAoSConstView& Input, const FTransformArrayAoSConstView& Base, const FTransformArrayAoSView& Output);
+	UAF_API void ConvertToAdditive(const FTransformArraySoAConstView& Input, const FTransformArraySoAConstView& Base, const FTransformArraySoAView& Output);
 }

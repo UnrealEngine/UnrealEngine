@@ -449,4 +449,24 @@ namespace UE::UAF
 			Dest.Scales3D[LODBoneIndex] += Source.Scales3D[LODBoneIndex] * ScaleWeight;
 		}
 	}
+	
+	void ConvertToAdditive(const FTransformArraySoAConstView& Input, const FTransformArraySoAConstView& Base, const FTransformArraySoAView& Output)
+	{
+		const int32 NumTransforms = Input.Num();
+		check(Base.Num() == NumTransforms);
+		check(Output.Num() == NumTransforms);
+		
+		for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+		{
+			Output.Rotations[TransformIndex] = Input[TransformIndex].GetRotation() * Base[TransformIndex].GetRotation().Inverse();
+			Output.Translations[TransformIndex] = Input[TransformIndex].GetTranslation() - Base[TransformIndex].GetTranslation();
+			// additive scale considers how much it grow or lower
+			// in order to support blending between different additive scale, we save [(target scale)/(source scale) - 1.f], and this can blend with 
+			// other delta scale value
+			// when we apply to the another scale, we apply scale * (1 + [additive scale])
+			Output.Scales3D[TransformIndex] = Input[TransformIndex].GetScale3D() * FTransform::GetSafeScaleReciprocal(Base[TransformIndex].GetScale3D()) -1.0f; 
+			
+			Output.Rotations[TransformIndex].Normalize();
+		}
+	}
 }
