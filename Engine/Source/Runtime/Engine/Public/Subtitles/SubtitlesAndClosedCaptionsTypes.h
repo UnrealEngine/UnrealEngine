@@ -128,8 +128,10 @@ public:
 		return Duration;
 	};
 
+	// These functions ensure Duration values are only editable when DurationType == UseDurationProperty:
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostInitProperties() override;
 #endif // WITH_EDITOR
 };
 
