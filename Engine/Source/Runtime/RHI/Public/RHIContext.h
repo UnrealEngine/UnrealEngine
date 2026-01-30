@@ -26,7 +26,6 @@ class FRHIRenderTargetView;
 class FRHISetRenderTargetsInfo;
 class FRHIShaderBindingLayout;
 struct FViewportBounds;
-struct FRayTracingGeometryInstance;
 struct FRayTracingShaderBindings;
 struct FRayTracingGeometrySegment;
 struct FRayTracingGeometryBuildParams;

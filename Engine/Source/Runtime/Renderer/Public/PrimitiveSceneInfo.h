@@ -16,6 +16,7 @@
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
 #include "RayTracingMeshDrawCommands.h"
+#include "RayTracingGeometryInstance.h"
 
 enum class ERayTracingPrimitiveFlags : uint8;
 

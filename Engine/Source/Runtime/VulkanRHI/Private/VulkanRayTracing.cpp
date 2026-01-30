@@ -665,34 +665,6 @@ static void GetTLASBuildData(
 		&BuildData.SizesInfo);
 }
 
-static VkGeometryInstanceFlagsKHR TranslateRayTracingInstanceFlags(ERayTracingInstanceFlags InFlags)
-{
-	VkGeometryInstanceFlagsKHR Result = 0;
-
-	if (EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::TriangleCullDisable))
-	{
-		Result |= VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-	}
-
-	if (!EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::TriangleCullReverse))
-	{
-		// Counterclockwise is the default for UE.
-		Result |= VK_GEOMETRY_INSTANCE_TRIANGLE_FRONT_COUNTERCLOCKWISE_BIT_KHR;
-	}
-
-	if (EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::ForceOpaque))
-	{
-		Result |= VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
-	}
-
-	if (EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::ForceNonOpaque))
-	{
-		Result |= VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR;
-	}
-
-	return Result;
-}
-
 FVulkanRayTracingScene::FVulkanRayTracingScene(FRayTracingSceneInitializer InInitializer, FVulkanDevice& InDevice)
 	: Device(InDevice)
 	, Initializer(MoveTemp(InInitializer))

@@ -15,6 +15,7 @@ struct FDFVector3;
 
 struct FRayTracingInstanceGroup;
 struct FRayTracingInstanceDescriptor;
+struct FRayTracingGeometryInstance;
 
 struct FRayTracingInstanceBufferBuilderInitializer
 {

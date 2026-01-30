@@ -3201,34 +3201,6 @@ void FD3D12Device::CleanupRayTracing()
 	}
 }
 
-static D3D12_RAYTRACING_INSTANCE_FLAGS TranslateRayTracingInstanceFlags(ERayTracingInstanceFlags InFlags)
-{
-	D3D12_RAYTRACING_INSTANCE_FLAGS Result = D3D12_RAYTRACING_INSTANCE_FLAG_NONE;
-
-	if (EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::TriangleCullDisable))
-	{
-		Result |= D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE;
-	}
-
-	if (!EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::TriangleCullReverse))
-	{
-		// Counterclockwise is the default for UE. Reversing culling is achieved by *not* setting this flag.
-		Result |= D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_FRONT_COUNTERCLOCKWISE;
-	}
-
-	if (EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::ForceOpaque))
-	{
-		Result |= D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_OPAQUE;
-	}
-
-	if (EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::ForceNonOpaque))
-	{
-		Result |= D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_NON_OPAQUE;
-	}
-
-	return Result;
-}
-
 FRayTracingAccelerationStructureSize FD3D12DynamicRHI::RHICalcRayTracingSceneSize(const FRayTracingSceneInitializer& Initializer)
 {
 	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS BuildInputs = {};

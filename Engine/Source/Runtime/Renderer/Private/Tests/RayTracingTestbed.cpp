@@ -41,6 +41,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBa
 
 #if RHI_RAYTRACING
 
+#include "RayTracingGeometryInstance.h"
 #include "RayTracing/RayTracingBasicShaders.h"
 #include "RayTracingInstanceBufferUtil.h"
 #include "RayTracingDefinitions.h"
