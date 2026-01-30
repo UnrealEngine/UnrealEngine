@@ -2112,6 +2112,7 @@ namespace uba
 				*/
 			}
 		}
+		context.SetTextColor(m_textColor);
 	}
 
 	void Visualizer::PaintProcessRect(PaintContext& context, TraceView::Process& process, RECT rect, const RECT& progressRect, bool selected, bool writingBitmap)
