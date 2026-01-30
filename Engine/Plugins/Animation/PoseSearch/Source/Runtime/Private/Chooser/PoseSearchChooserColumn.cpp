@@ -672,7 +672,7 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 				StartTimeValue = BestSearchResult.GetAssetTime();
 				CostValue = BestSearchResult.PoseCost;
 				bMirrorValue = SearchIndexAsset->IsMirrored();
-				bForceBlendToValue = BestSearchResult.bIsContinuingPoseSearch;
+				bForceBlendToValue = !BestSearchResult.bIsContinuingPoseSearch;
 			}
 		}
 	}
@@ -689,7 +689,7 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 					StartTimeValue = SearchResult.GetAssetTime();
 					CostValue = SearchResult.PoseCost;
 					bMirrorValue = SearchIndexAsset->IsMirrored();
-					bForceBlendToValue = SearchResult.bIsContinuingPoseSearch;
+					bForceBlendToValue = !SearchResult.bIsContinuingPoseSearch;
 
 					BestSearchResult = SearchResult;
 					break;
