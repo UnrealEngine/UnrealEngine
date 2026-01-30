@@ -28,18 +28,30 @@ void FWaterQuadTree::FNode::AddNodeForRender(const FNodeData& InNodeData, const 
 
 		if (TransitionWaterBodyRenderData.IsLake())
 		{
-			check(InWaterBodyRenderData.RiverToLakeMaterial);
+			if (InWaterBodyRenderData.RiverToLakeMaterial)
+			{
+				MaterialIndex = InWaterBodyRenderData.RiverToLakeMaterialIndex;
+			}
+			else
+			{
+				MaterialIndex = InWaterBodyRenderData.MaterialIndex;
+			}
 
-			MaterialIndex = InWaterBodyRenderData.RiverToLakeMaterialIndex;
 			NodeWaterBodyIndex = (uint32)TransitionWaterBodyRenderData.WaterBodyIndex;
 			BaseHeight = TransitionWaterBodyRenderData.SurfaceBaseHeight;
 			TileDebugID = 3;
 		}
 		if (TransitionWaterBodyRenderData.IsOcean())
 		{
-			check(InWaterBodyRenderData.RiverToOceanMaterial);
+			if (InWaterBodyRenderData.RiverToOceanMaterial)
+			{
+				MaterialIndex = InWaterBodyRenderData.RiverToOceanMaterialIndex;
+			}
+			else
+			{
+				MaterialIndex = InWaterBodyRenderData.MaterialIndex;
+			}
 
-			MaterialIndex = InWaterBodyRenderData.RiverToOceanMaterialIndex;
 			NodeWaterBodyIndex = (uint32)TransitionWaterBodyRenderData.WaterBodyIndex;
 			BaseHeight = TransitionWaterBodyRenderData.SurfaceBaseHeight;
 			TileDebugID = 4;
