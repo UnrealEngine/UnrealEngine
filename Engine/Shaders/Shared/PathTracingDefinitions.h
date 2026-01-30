@@ -6,6 +6,11 @@
 #define PATHTRACER_SAMPLER_DEFAULT			0
 #define PATHTRACER_SAMPLER_ERROR_DIFFUSION	1
 
+// Constants for 'PATH_TRACER_KERNEL_TYPE'
+#define PATH_TRACER_KERNEL_CAMERA 0   // Camera rays only
+#define PATH_TRACER_KERNEL_INNER  1   // Internal single-bounce
+#define PATH_TRACER_KERNEL_TAIL   2   // Internal tail bounces (from a fixed point up to the max)
+
 // Constants for the 'Flags' field of FPathTracingLight
 #define PATHTRACER_FLAG_LIGHTING_CHANNEL_MASK				(7 << 0)	// Which lighting channel is this light assigned to?
 #define PATHTRACER_FLAG_TRANSMISSION_MASK					(1 << 3)	// Does the light affect the transmission side?

@@ -42,10 +42,7 @@ RWTexture2D<float>  RWSceneRoughness;
 RWTexture2D<float>  RWSceneLinearDepth;
 RWTexture2D<float>  RWSceneDepth;
 RaytracingAccelerationStructure TLAS;
-
-RWStructuredBuffer<FMarkovChainState> MarkovChainStateGrid;
-uint MarkovChainStateGridSize;
-uint UsePathGuiding;
+uint SceneVisibleLightCount;
 
 int DebugMode;
 int SamplesPerPixel;
@@ -53,6 +50,9 @@ int SampleIndex;
 float SampleBlendFactor;
 int MaxBounces;
 int EnableEmissive;
+#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
+int FirstBounce;
+#endif
 
 uint4 GridHash(uint4 P)
 {
@@ -117,6 +117,255 @@ FPathTracingResult MakeResult(float3 Radiance, float Alpha, float Z)
 	return Result;
 }
 
+// TODO: Expose these like for the normal path tracer
+static const uint EnabledDirectLightingContributions   = 15u;
+static const uint EnabledIndirectLightingContributions = 15u;
+
+struct FPathState
+{                                   	// packed size
+	FRandomSequence RandSequence;   	//  8 bytes
+	float3 Radiance;                	// 12 bytes
+	float Alpha;                   		//  4 bytes
+	uint3 PackedDiffSpecColor;			// 12 bytes
+	uint2 PackedNormalRoughness;		//  8 bytes
+	FRayDesc Ray;                   	// 12+12 = 24 bytes (TMin/TMax do not need to be stored)
+	float3 PathThroughput;          	// 12 bytes
+	uint2 PackedRoughnessSigma;     	// 2 bytes // half precision (PathRoughness)
+	// 6 bytes // half precision  (SigmaT)
+	// 3 bits - packed in sign bits of SigmaT (FirstScatterType)
+	uint2 PackedScatterPhase;       	// 6 bytes // half precision (SigmaS)
+										// 2 bytes // phase g (could be quantized further)
+
+	// Temporary parameters not stored
+	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+	float DepthZ;                   // Camera ray depth (don't need it otherwise)
+	#endif
+
+	float3 GetDiffuseColor()
+	{
+		return float3(UnpackFloat2FromUInt(PackedDiffSpecColor.x),
+					  UnpackFloat2FromUInt(PackedDiffSpecColor.y).x);
+	}
+
+	float3 GetSpecularColor()
+	{
+		return float3(UnpackFloat2FromUInt(PackedDiffSpecColor.y).y,
+					  UnpackFloat2FromUInt(PackedDiffSpecColor.z));
+	}
+
+	float3 GetNormal()
+	{
+		return float3(UnpackFloat2FromUInt(PackedNormalRoughness.x),
+		              UnpackFloat2FromUInt(PackedNormalRoughness.y).x);
+	}
+
+	float GetRoughness()
+	{
+		return UnpackFloat2FromUInt(PackedNormalRoughness.y).y;
+	}
+
+	void SetDiffuseSpecularColor(float3 Diffuse, float3 Specular)
+	{
+		PackedDiffSpecColor.x = PackFloat2ToUInt(Diffuse.xy);
+		PackedDiffSpecColor.y = PackFloat2ToUInt(float2(Diffuse.z, Specular.x));
+		PackedDiffSpecColor.z = PackFloat2ToUInt(Specular.yz);
+	}
+
+	void SetNormal(float3 Normal)
+	{
+		PackedNormalRoughness.x = PackFloat2ToUInt(Normal.xy);
+		PackedNormalRoughness.y = PackFloat2ToUInt(float2(Normal.z, GetRoughness()));
+	}
+
+	void SetRoughness(float Roughness)
+	{
+		PackedNormalRoughness.y = PackFloat2ToUInt(float2(GetNormal().z, Roughness));
+	}
+
+	uint GetFirstScatterType()
+	{
+		// Extract SigmaT sign bits
+		uint a = (PackedRoughnessSigma.x >> 29) & 4u;
+		uint b = (PackedRoughnessSigma.y >> 30) & 2u;
+		uint c = (PackedRoughnessSigma.y >> 15) & 1u;
+		return a | b | c;
+	}
+
+	void SetFirstScatterType(uint ScatterType)
+	{
+		uint a = ScatterType & 4u;
+		uint b = ScatterType & 2u;
+		uint c = ScatterType & 1u;
+		// erase old value
+		PackedRoughnessSigma.x &= 0x7fffffffu;
+		PackedRoughnessSigma.y &= 0x7fff7fffu;
+		// set new value
+		PackedRoughnessSigma.x |= a << 29;
+		PackedRoughnessSigma.y |= b << 30;
+		PackedRoughnessSigma.y |= c << 15;
+	}
+
+	float GetPathRoughness()
+	{
+		return f16tof32(PackedRoughnessSigma.x);
+	}
+
+	void SetPathRoughness(float PathRoughness)
+	{
+		PackedRoughnessSigma.x &= 0xffff0000u;
+		PackedRoughnessSigma.x |= f32tof16(PathRoughness);
+	}
+	
+	float3 GetSigmaT()
+	{
+		return abs(float3(f16tof32(PackedRoughnessSigma.x >> 16),
+		                  f16tof32(PackedRoughnessSigma.y),
+		                  f16tof32(PackedRoughnessSigma.y >> 16)));
+	}
+
+	void SetSigmaT(float3 SigmaT)
+	{
+		// erase old value (keeping sign bits)
+		PackedRoughnessSigma.x &= 0x8000ffffu;
+		PackedRoughnessSigma.y &= 0x80008000u;
+		SigmaT = abs(SigmaT); // make sure there are no sign bits
+		// write new value
+		PackedRoughnessSigma.x |= f32tof16(SigmaT.x) << 16;
+		PackedRoughnessSigma.y |= f32tof16(SigmaT.y);
+		PackedRoughnessSigma.y |= f32tof16(SigmaT.z) << 16;
+	}
+
+	float4 GetSigmaSAndPhase()
+	{
+		return float4(UnpackFloat2FromUInt(PackedScatterPhase.x), UnpackFloat2FromUInt(PackedScatterPhase.y));
+	}
+
+	void SetSigmaSAndPhase(float3 SigmaS, float PhaseG)
+	{
+		PackedScatterPhase.x = PackFloat2ToUInt(SigmaS.xy);
+		PackedScatterPhase.y = PackFloat2ToUInt(float2(SigmaS.z, PhaseG));
+	}
+
+	bool HasMadeContributionScatter()
+	{
+		// The first scattering type that matters for the PATHTRACER_CONTRIBUTION_* flags is the first non-refractive one
+		// We choose to track camera and pure refracted paths together so that objects behind glass can be treated the same as directly visible objects.
+		uint FirstScatterType = GetFirstScatterType();
+		return !(FirstScatterType == PATHTRACER_SCATTER_CAMERA ||
+			     FirstScatterType == PATHTRACER_SCATTER_REFRACT);
+	}
+
+	bool HasMadeDiffuseOrSpecularScatter()
+	{
+		uint FirstScatterType = GetFirstScatterType();
+		return FirstScatterType == PATHTRACER_SCATTER_DIFFUSE || FirstScatterType == PATHTRACER_SCATTER_SPECULAR;
+	}
+
+	bool UpdateScatterType(uint ScatterType)
+	{
+		// Keep track of the first non-refractive scatter type, and leave it "locked" beyond this
+		// This ensures a particular pixel can only contribute to one lighting component.
+		// The reason to not split refractive events is that you typically want to treat refracted paths the same as camera paths.
+		// For example, when extracting just the diffuse component of a character wearing glasses, you would want the directly visible diffuse
+		// and refracted diffuse to be treated the same.
+		if (!HasMadeContributionScatter())
+		{
+			SetFirstScatterType(ScatterType);
+		}
+		switch (GetFirstScatterType())
+		{
+			// In these cases, only keep tracing if the corresponding lighting component is enabled
+			case PATHTRACER_SCATTER_DIFFUSE:  return (EnabledIndirectLightingContributions & PATHTRACER_CONTRIBUTION_DIFFUSE ) != 0;
+			case PATHTRACER_SCATTER_SPECULAR: return (EnabledIndirectLightingContributions & PATHTRACER_CONTRIBUTION_SPECULAR) != 0;
+			case PATHTRACER_SCATTER_VOLUME:   return (EnabledIndirectLightingContributions & PATHTRACER_CONTRIBUTION_VOLUME  ) != 0;
+		}
+		// In all other cases, keep tracing, we haven't made a final decision on what this path is yet
+		return true;
+	}
+
+	bool ShouldAccumulateEmissive()
+	{
+		uint EnabledLightingContributions = HasMadeContributionScatter() ? EnabledIndirectLightingContributions : EnabledDirectLightingContributions;
+		return (EnabledLightingContributions & PATHTRACER_CONTRIBUTION_EMISSIVE) != 0;
+	}
+
+	// The following functions allow us to scale down the contributions for lighting components before we have scattered
+	bool ShouldAccumulateDiffuse()
+	{
+		return (HasMadeContributionScatter() || (EnabledDirectLightingContributions & PATHTRACER_CONTRIBUTION_DIFFUSE) != 0);
+	}
+
+	bool ShouldAccumulateSpecular()
+	{
+		return (HasMadeContributionScatter() || (EnabledDirectLightingContributions & PATHTRACER_CONTRIBUTION_SPECULAR) != 0);
+	}
+
+	bool ShouldAccumulateVolume()
+	{
+		return (HasMadeContributionScatter() || (EnabledDirectLightingContributions & PATHTRACER_CONTRIBUTION_VOLUME) != 0);
+	}
+
+	float2 GetDiffuseSpecularScale(bool bIsVolumeSample)
+	{
+		float2 Result = 0.0;
+		if (bIsVolumeSample)
+		{
+			if (ShouldAccumulateVolume())
+			{
+				Result.x = 1.0;
+			}
+		}
+		else
+		{
+			if (ShouldAccumulateDiffuse())
+			{
+				Result.x = 1.0;
+			}
+			if (ShouldAccumulateSpecular())
+			{
+				Result.y = 1.0;
+			}
+		}
+		return Result;
+	}
+
+	void WritePixel(uint2 TextureIndex)
+	{
+		// Avoid reading the old pixel on the first sample on the off-chance there is a NaN/Inf pixel ...
+		float4 OldPixel    = SampleIndex > 0 ? RWSceneColor[TextureIndex] : 0;
+		float4 OldDiffuse  = SampleIndex > 0 ? RWSceneDiffuseColor[TextureIndex]   : 0;
+		float4 OldSpecular = SampleIndex > 0 ? RWSceneSpecularColor[TextureIndex]   : 0;
+		float4 OldNormal   = SampleIndex > 0 ? RWSceneNormal[TextureIndex]   : 0;
+		float OldRoughness = SampleIndex > 0 ? RWSceneRoughness[TextureIndex] : 0;
+
+		const float4 PixelValue = float4(Radiance * View.PreExposure, Alpha);
+
+		const float3 Diffuse = GetDiffuseColor();
+		const float3 Specular = GetSpecularColor();
+		const float3 Normal = GetNormal();
+		const float Roughness = GetRoughness();
+
+		RWSceneColor[TextureIndex] = lerp(OldPixel, PixelValue, SampleBlendFactor);
+		RWSceneDiffuseColor[TextureIndex].xyz = lerp(OldDiffuse.xyz, Diffuse, SampleBlendFactor);
+		RWSceneSpecularColor[TextureIndex].xyz = lerp(OldSpecular.xyz, Specular, SampleBlendFactor);
+		RWSceneNormal[TextureIndex] = float4(lerp(OldNormal, float4(Normal.xyz, Roughness), SampleBlendFactor));
+		RWSceneRoughness[TextureIndex] = lerp(OldRoughness, Roughness, SampleBlendFactor);
+	}
+
+	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+	void WriteDepth(uint2 TextureIndex)
+	{
+		float OldLinearDepth = SampleIndex > 0 ? RWSceneLinearDepth[TextureIndex] : FLOAT_MAX;
+		float OldDepth = SampleIndex > 0 ? RWSceneDepth[TextureIndex] : 0;
+		RWSceneLinearDepth[TextureIndex] = min(OldLinearDepth, DepthZ);
+		RWSceneDepth[TextureIndex] = max(OldDepth, ConvertToDeviceZ(DepthZ));
+	}
+	#endif
+};
+
+
+
+
 float3 GetLightingChannelMaskDebugColor(int LightingChannelMask)
 {
 	float r = LightingChannelMask & 1 ? 1.0 : 0.1;
@@ -133,90 +382,29 @@ float3 AnisoDebugColor(float InAniso)
 	return float3(0.0, pow(AniG, 2.2), pow(AniB, 2.2));
 }
 
-float3 StateGetPos(FMarkovChainState State)
-{
-	return State.WeightSum > 0.0 ? State.WeightedTarget / State.WeightSum : State.WeightedTarget;
-}
-
-float StateGetCos(FMarkovChainState State)
-{
-	return State.WeightSum > 0 ? State.WeightedCosine / State.WeightSum : 0.0;
-}
-
-float3 StateGetDir(FMarkovChainState State, float3 AbsoluteWorldPos)
-{
-	return normalize(StateGetPos(State) - AbsoluteWorldPos);
-}
-
-float4 StateGetVMFLobe(FMarkovChainState State, float3 AbsoluteWorldPos)
-{
-	float3 StateP = StateGetPos(State);
-	float  StateR = StateGetCos(State);
-	float Np = 0.2 / length2(AbsoluteWorldPos - StateP); // Prior (see Section 4, step 2)
-	float r = MISWeightBalanced(State.N * State.N, Np) * StateR;
-	r = min(r, 0.99999994); // clamp to avoid singularity at r=1
-    float Kappa = r * (3.0 - r * r) / (1.0 - r * r); // Banerjee et al. 2005 - eq 4.4
-	return float4(normalize(StateP - AbsoluteWorldPos), Kappa);
-}
-
-// Based on Yusuke Tokuyoshi, A Numerically Stable Implementation of the von Mises–Fisher Distribution on S2
-float log1p(const float x)
-{
-	return abs(x) < 0.01 ? sign(x) * mad(-0.5f * x, x, x) : log(1 + x);
-}
-float expm1(const float x)
-{
-	return abs(x) < 0.03 ? sign(x) * mad(0.5f * x, x, x) : exp(x) - 1;
-}
-
-float x_over_expm1(const float x)
-{
-	return abs(x) < 0.03 ? rcp(0.5 * x + 1) : x * rcp(exp(x) - 1);
-}
-
-float VMFPdf(const float3 W, const float4 LobeData) {
-	const float3 Mu = LobeData.xyz;
-	const float Kappa = LobeData.w;
-	const float3 D = W - Mu;
-	return exp(-0.5f * Kappa * dot(D, D)) * x_over_expm1(-2.0f * Kappa) * (1.0 / (4.0 * PI));
-}
-
-float3 VMFSample(const float4 LobeData, const float2 Rand) {
-	const float3 Mu = LobeData.xyz;
-	const float Kappa = LobeData.w;
-	const float Phi = (2 * PI) * Rand.x;
-    const float r = Kappa > ( 1.192092896e-07F / 4.0f) ? log1p(Rand.y * expm1(-2.0f * Kappa)) / Kappa : -2.0f * Rand.y;
-    const float SinTheta = sqrt(-mad(r, r, 2.0f * r));
-	const float CosTheta = 1 + r;
-    const float3 Dir = float3(cos(Phi) * SinTheta, sin(Phi) * SinTheta, CosTheta);
-	return TangentToWorld(Dir, Mu);
-}
-
-int GetDominantSide(float3 N)
-{
-	if (abs(N.x) > abs(N.y) && abs(N.x) > abs(N.z))
-		return (N.x < 0);
-	if (abs(N.y) > abs(N.z))
-		return 2 + (N.y < 0);
-	return 4 + (N.z < 0);
-}
-
-
 #if PATH_TRACER_PRIMARY_RAYS
 
-FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int Bounce, float PathRoughness, float3 SigmaT, inout float3 PathThroughput, inout FRandomSequence RandSequence, inout FPathTracingResult Result, inout float3 LocalRadiance)
+FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bounce)
 {
-	const uint RayFlags = Bounce == 0 ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : 0;
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+	const uint RayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES;
+#else
+	const uint RayFlags = 0;
+#endif
 	const uint MissShaderIndex = 0;
-	uint InstanceInclusionMask = (ScatterType == PATHTRACER_SCATTER_CAMERA || ScatterType == PATHTRACER_SCATTER_REFRACT) ? PATHTRACER_MASK_CAMERA : PATHTRACER_MASK_INDIRECT;
-
-	const float2 RandSample = RandSequence.Get2D();
+	const bool bUseCameraRayType = !PathState.HasMadeContributionScatter();
+	uint InstanceInclusionMask = bUseCameraRayType ? PATHTRACER_MASK_CAMERA : PATHTRACER_MASK_INDIRECT;
+	if (length2(PathState.Ray.Origin) < Pow2(PATH_TRACING_SKIP_HAIR_DISTANCE))
+	{
+		InstanceInclusionMask |= bUseCameraRayType ? PATHTRACER_MASK_HAIR_CAMERA : PATHTRACER_MASK_HAIR_INDIRECT;
+	}
+	const float2 RandSample = PathState.RandSequence.Get2D();
 
 	FRISContext HitSample = InitRISContext(RandSample.x);
 
 	float3 ResultThroughput = 0;
 	FPackedPathTracingPayload ResultPayload = (FPackedPathTracingPayload) 0;
-	FPackedPathTracingPayload OpaquePackedPayload = InitPathTracingPayload(ScatterType, PathRoughness);
+	FPackedPathTracingPayload OpaquePackedPayload = InitPathTracingPayload(PathState.GetFirstScatterType(), PathState.GetPathRoughness());
 	OpaquePackedPayload.SetDBufferA(float4(0, 0, 0, 1));
 	OpaquePackedPayload.SetDBufferB(float4(0, 0, 0, 1));
 	OpaquePackedPayload.SetDBufferC(float4(0, 0, 0, 1));
@@ -233,13 +421,12 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 			RAY_TRACING_SHADER_SLOT_MATERIAL,
 			RAY_TRACING_NUM_SHADER_SLOTS,
 			MissShaderIndex,
-			Ray.GetNativeDesc(),
+			PathState.Ray.GetNativeDesc(),
 			OpaquePackedPayload,
 			Hit);
-		if (Bounce > 0)
-		{
-			NvReorderThread(Hit);
-		}
+	#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
+		NvReorderThread(Hit);
+	#endif
 		NvInvokeHitObject(TLAS, Hit, OpaquePackedPayload);
 	}
 #else
@@ -250,7 +437,7 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 		RAY_TRACING_SHADER_SLOT_MATERIAL,
 		RAY_TRACING_NUM_SHADER_SLOTS,
 		MissShaderIndex,
-		Ray.GetNativeDesc(),
+		PathState.Ray.GetNativeDesc(),
 		OpaquePackedPayload);
 #endif
 	if (OpaquePackedPayload.IsHit())
@@ -258,15 +445,15 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 		// TODO: If hit, also process decals, etc ...
 
 		// Now that we know where the opaque hit is, trace the remaining portion of the ray prior to this
-		Ray.TMax = asfloat(asuint(OpaquePackedPayload.HitT) - 1);
+		PathState.Ray.TMax = asfloat(asuint(OpaquePackedPayload.HitT) - 1);
 	}
 
-	InstanceInclusionMask = (ScatterType == PATHTRACER_SCATTER_CAMERA || ScatterType == PATHTRACER_SCATTER_REFRACT) ? PATHTRACER_MASK_CAMERA_TRANSLUCENT : PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
+	InstanceInclusionMask = bUseCameraRayType ? PATHTRACER_MASK_CAMERA_TRANSLUCENT : PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
 
 	for (;;)
 	{
 #if PATH_TRACER_INCLUDE_TRANSLUCENT
-		FPackedPathTracingPayload PackedPayload = InitPathTracingPayload(ScatterType, PathRoughness);
+		FPackedPathTracingPayload PackedPayload = InitPathTracingPayload(PathState.GetFirstScatterType(), PathState.GetPathRoughness());
 		PackedPayload.SetDBufferA(float4(0, 0, 0, 1));
 		PackedPayload.SetDBufferB(float4(0, 0, 0, 1));
 		PackedPayload.SetDBufferC(float4(0, 0, 0, 1));
@@ -274,7 +461,7 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 		if (OpaquePackedPayload.IsHit())
 		{
 			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
-			const float3 TranslatedWorldPos = Ray.Origin + OpaquePackedPayload.HitT * Ray.Direction;
+			const float3 TranslatedWorldPos = PathState.Ray.Origin + OpaquePackedPayload.HitT * PathState.Ray.Direction;
 			PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH);
 			PackedPayload.SetSceneDepth(dot(TranslatedWorldPos, ViewZ));
 		}
@@ -289,13 +476,12 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 				RAY_TRACING_SHADER_SLOT_MATERIAL,
 				RAY_TRACING_NUM_SHADER_SLOTS,
 				MissShaderIndex,
-				Ray.GetNativeDesc(),
+				PathState.Ray.GetNativeDesc(),
 				PackedPayload,
 				Hit);
-			if (Bounce > 0)
-			{
-				NvReorderThread(Hit);
-			}
+		#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
+			NvReorderThread(Hit);
+		#endif
 			NvInvokeHitObject(TLAS, Hit, PackedPayload);
 		}
 #else
@@ -307,7 +493,7 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 			RAY_TRACING_SHADER_SLOT_MATERIAL,
 			RAY_TRACING_NUM_SHADER_SLOTS,
 			MissShaderIndex,
-			Ray.GetNativeDesc(),
+			PathState.Ray.GetNativeDesc(),
 			PackedPayload);
 #endif
 		if (PackedPayload.IsMiss())
@@ -315,11 +501,49 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 			// If we miss the translucent geometry, the next hit is the opaque one
 			PackedPayload = OpaquePackedPayload;
 		}
+
+		// Loop over lights to capture their contribution
+		// #dxr_todo: if we have lots of lights, having some hierarchical structure would be better ....
+		// number of directly visible lights for the first bounce
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+		// Run this for camera rays only, after the first bounce, we don't need to include lights in the trace call
+		// because NEE handled it for us
+		for (uint LightId = 0, NumVisibleLights = SceneVisibleLightCount; LightId < NumVisibleLights; ++LightId)
+		{
+			FRayDesc LightRay = PathState.Ray;
+			LightRay.TMax = PackedPayload.IsMiss() ? PathState.Ray.TMax : PackedPayload.HitT;
+			FLightHit LightHit = TraceLight(LightRay, LightId);
+			if (LightHit.IsHit())
+			{
+				// create a virtual surface hit so we only need to worry about volume transmission in one place
+				// NOTE: returning only a single light hit here causes lights at infinity to occlude each other
+				//       this is most likely what artists would want (imagine a scene with two suns for example)
+				//       but is not consistent with how reflections behave and the sorting order will be arbitrary
+				FPathTracingPayload LightHitPayload = (FPathTracingPayload)0; // clear all fields
+				LightHitPayload.HitT = LightHit.HitT;
+				LightHitPayload.Radiance = LightHit.Radiance;
+				if ((SceneLights[LightId].Flags & PATHTRACER_FLAG_TYPE_MASK) == PATHTRACING_LIGHT_SKY)
+				{
+					// UE-222576: cancel out scale factor that is baked into the texture for camera rays only
+					LightHitPayload.Radiance /= GetColor(LightId);
+				}
+				LightHitPayload.ShadingModelID = SHADINGMODELID_UNLIT;
+				// light hits are fully transparent to match how the light loop works (the light surface does not cast a shadow)
+				LightHitPayload.BSDFOpacity = 1.0;
+				//LightHitPayload.TransparencyColor = LightHit.HitT == RAY_DEFAULT_T_MAX ? 1.0 - BackgroundAlpha : 1.0;
+				LightHitPayload.TransparencyColor = 1;
+				LightHitPayload.SetFrontFace();
+				PackedPayload = PackPathTracingPayload(LightHitPayload);
+			}
+		}
+#endif
+
 #else // PATH_TRACER_INCLUDE_TRANSLUCENT
 
 #define PackedPayload OpaquePackedPayload
 
 #endif // PATH_TRACER_INCLUDE_TRANSLUCENT
+
 		// If miss - exit
 		if (PackedPayload.IsMiss())
 		{
@@ -328,44 +552,50 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 			break;
 		}
 
-		if (Bounce == 0 && !PackedPayload.IsHoldout())
+	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+		if (!PackedPayload.IsHoldout())
 		{
-			Result.Radiance.a += Luminance(PathThroughput * (1.0 - PackedPayload.UnpackTransparencyColor()));
+			PathState.Alpha += Luminance(PathState.PathThroughput * (1.0 - PackedPayload.UnpackTransparencyColor()));
 		}
+	#endif
 
 		// Apply Beer's law
-		PathThroughput *= select(SigmaT > 0.0, exp(-SigmaT * (PackedPayload.HitT - Ray.TMin)), 1.0);
+		float3 SigmaT = PathState.GetSigmaT();
+		PathState.PathThroughput *= select(SigmaT > 0.0, exp(-SigmaT * (PackedPayload.HitT - PathState.Ray.TMin)), 1.0);
 
-		if (Bounce == 0 || EnableEmissive)
+		if (PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA || EnableEmissive)
 		{
-			LocalRadiance += PathThroughput * PackedPayload.UnpackRadiance();
+			PathState.Radiance += PathState.PathThroughput * PackedPayload.UnpackRadiance();
 		}
 
-		if (Bounce == 0 && PackedPayload.ShouldOutputDepth() && Result.Z == 0.0)
+	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+		if (PackedPayload.ShouldOutputDepth() && PathState.DepthZ == 0.0)
 		{
 			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
-			const float3 TranslatedWorldPos = Ray.Origin + PackedPayload.HitT * Ray.Direction;
-			Result.LinearDepth = dot(TranslatedWorldPos, ViewZ);
-			Result.Z = ConvertToDeviceZ(Result.LinearDepth);
-			Result.WorldNormal = PackedPayload.UnpackWorldNormal();
+			const float3 TranslatedWorldPos = PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction;
+			PathState.DepthZ = dot(TranslatedWorldPos, ViewZ);
+			PathState.SetNormal(PackedPayload.UnpackWorldNormal());
 		}
+	#endif
 
 		if (Bounce < MaxBounces)
 		{
-			FPathTracingPayload HitPayload = UnpackPathTracingPayload(PackedPayload, Ray);
+			FPathTracingPayload HitPayload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
 			AdjustPayloadAfterUnpack(HitPayload, true);
-			float3 Contrib = PathThroughput * EstimateMaterialAlbedo(HitPayload);
+			float3 Contrib = PathState.PathThroughput * EstimateMaterialAlbedo(HitPayload);
 
 			// only allow albedo tracking through a very narrow range of roughness values
 			const float DenoiserMinRoughness = 0.000;
 			const float DenoiserMaxRoughness = 0.004;
-			float DenoiserContrib = 1 - saturate((PathRoughness - DenoiserMinRoughness) / (DenoiserMaxRoughness - DenoiserMinRoughness));
-			if (DenoiserContrib > 0 && Bounce == 0)
+			float DenoiserContrib = 1 - saturate((PathState.GetPathRoughness() - DenoiserMinRoughness) / (DenoiserMaxRoughness - DenoiserMinRoughness));
+			DenoiserContrib *= HitPayload.BSDFOpacity;
+			// TODO: track denoiser signal through reflections/refractions
+			if (DenoiserContrib > 0 && PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA)
 			{
-				float3 DenoiserThroughput = PathThroughput * DenoiserContrib * HitPayload.BSDFOpacity;
+				float3 DenoiserThroughput = PathState.PathThroughput * DenoiserContrib;
 
 				// TEMP: If the material has a valid SSS lobe, just merge it into diffuse for now
-				FSSSRandomWalkInfo SSS = GetMaterialSSSInfo(HitPayload, Ray.Direction);
+				FSSSRandomWalkInfo SSS = GetMaterialSSSInfo(HitPayload, PathState.Ray.Direction);
 				if (any(SSS.Weight > 0))
 				{
 					HitPayload.DiffuseColor += SSS.Color;
@@ -374,28 +604,35 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 				// Accumulate G-Buffer like data for the denoiser
 				float3 RoughnessData = HitPayload.RoughnessData;
 				float Roughness = lerp(RoughnessData.x, RoughnessData.y, RoughnessData.z); // mix both lobes to get an average value
-				DenoiserThroughput *= HitPayload.WeightV * HitPayload.BSDFOpacity * lerp(1.0, HitPayload.TransmittanceN, HitPayload.CoverageAboveAlongN);
+				DenoiserThroughput *= HitPayload.WeightV * lerp(1.0, HitPayload.TransmittanceN, HitPayload.CoverageAboveAlongN);
 
 				float NormThroughput = Luminance(DenoiserThroughput);
 				float3 DiffuseColor = HitPayload.DiffuseColor;
 				float3 SpecularColor = HitPayload.SpecularColor;
 
-				float MinRoughness = max(DenoiserMinRoughness, PathRoughness);
+				float MinRoughness = max(DenoiserMinRoughness, PathState.GetPathRoughness());
 				float DenoiserRoughnessWeight = saturate((Roughness - MinRoughness) / (DenoiserMaxRoughness - MinRoughness));
 #if 1
 				// Remapping of NoV seems to be required by DLSS
 				// TODO: Could use the energy conservation routines and tweak diffuse as well
-				float NoV = saturate(dot(-Ray.Direction, HitPayload.WorldNormal));
+				float NoV = saturate(dot(-PathState.Ray.Direction, HitPayload.WorldNormal));
 				float x = NoV * NoV;
 				NoV = 0.75 * x / (x + (1 - NoV) * (1 - NoV));
 				float3 F = EnvBRDF(HitPayload.SpecularColor, Roughness, NoV);
 #else
 				float3 F = HitPayload.SpecularColor;
 #endif
-				Result.DiffuseColor += DenoiserThroughput * HitPayload.DiffuseColor;
-				Result.SpecularColor += DenoiserThroughput * F * DenoiserRoughnessWeight;
-				Result.Roughness += NormThroughput * Roughness;
-				//Result.WorldNormal += NormThroughput * HitPayload.WorldNormal;
+
+				// Accumulate contributions to denoiser channels
+				float3 AccumDiffColor = PathState.GetDiffuseColor();
+				float3 AccumSpecColor = PathState.GetSpecularColor();
+				float AccumRoughness = PathState.GetRoughness();
+				AccumDiffColor += DenoiserThroughput * HitPayload.DiffuseColor;
+				AccumSpecColor += DenoiserThroughput * F * DenoiserRoughnessWeight;
+				AccumRoughness += NormThroughput * Roughness;
+				
+				PathState.SetDiffuseSpecularColor(AccumDiffColor, AccumSpecColor);
+				PathState.SetRoughness(AccumRoughness);
 			}
 
 			float SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
@@ -403,109 +640,81 @@ FPackedPathTracingPayload TraceTransparentRay(FRayDesc Ray, int ScatterType, int
 			{
 				// stash this hit as a candidate return value
 				ResultPayload = PackedPayload;
-				ResultThroughput = PathThroughput / SelectionWeight;
+				ResultThroughput = PathState.PathThroughput / SelectionWeight;
 			}
 		}
 
 		// account for local transparency change
-		PathThroughput *= PackedPayload.UnpackTransparencyColor();
+		PathState.PathThroughput *= PackedPayload.UnpackTransparencyColor();
 
 		// prepare next step around the loop (if any throughput is left)
 		// retrace the exact same ray with TMin one ulp past the hit we just found
-		Ray.TMin = ComputeNewTMin(Ray.Origin, Ray.Direction, PackedPayload.HitT);
-		if (!(Ray.TMin < Ray.TMax) || all(PathThroughput == 0))
+		PathState.Ray.TMin = ComputeNewTMin(PathState.Ray.Origin, PathState.Ray.Direction, PackedPayload.HitT);
+		if (!(PathState.Ray.TMin < PathState.Ray.TMax) || all(PathState.PathThroughput == 0))
 		{
 			break;
 		}
 	}
-	PathThroughput = ResultThroughput * HitSample.GetNormalization();
+	PathState.PathThroughput = ResultThroughput * HitSample.GetNormalization();
 	return ResultPayload;
 }
 
 
 
-FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int SampleIndex)
+bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 {
-	FPathTracingResult Result = (FPathTracingResult) 0;
-	float3 PathThroughput = 1;
-	float PathRoughness = 0;
-	float3 SigmaT = 0; // TODO: initialize from pre-pass for rays starting inside glass/water
-	uint ScatterType = PATHTRACER_SCATTER_CAMERA;
-	FRandomSequence RandSequence = RandomSequenceCreate(uint3(LaunchIndex, View.StateFrameIndex), SampleIndex, SamplesPerPixel);
+	FPackedPathTracingPayload PackedPayload = TraceTransparentRay(PathState, Bounce);
 
-	// State about the markov chain selection that needs to be kept from one bounce to the next
-	float ScoresSum = 0;
-	float3 PreviousN = 0;
-	FMarkovChainState ChosenState = (FMarkovChainState)0;
-	// MCPG parameters
-#define N_MC  5 // From paper, seems to be the smallest value which produces good results, some subtle improvements from higher values at the cost of performance
-	const float AdaptiveGridProb = 0.7; // Mentioned in text - TODO: could rely on adaptive grid only with a tweak to level distribution?
-	const float StaticGridWidth = 25.6; // matches level 24 of adaptive grid
-	const float LevelScale = 3.0; 		// 3 levels per octave
-	const float MinWidth = 0.1; 		// 1mm - smallest possible voxel size
-	const float TanFactor = 0.0087;		// ~2*tan(0.25 degrees)
-	const int 	NMax = 1024;			// Blend factors [See Dittebrandt et al.]
-	const float AlphaMin = 1.0 / 100.0; // Allow blending over 100 frames, higher than original publication because the chains get reset during BSDF sampling
-	const float MaterialProb = 0.15f; 	// Chance of BSDF sampling (TODO: adapt this as a function of roughness)
-
-	LOOP
-	for (int Bounce = 0; Bounce <= MaxBounces; Bounce++)
+	if (PackedPayload.IsMiss())
 	{
-		float3 LocalRadiance = 0;
-		FPackedPathTracingPayload PackedPayload = TraceTransparentRay(Ray, ScatterType, Bounce, PathRoughness, SigmaT, PathThroughput, RandSequence, Result, LocalRadiance);
+		// We didn't hit anything, done
+		return false;
+	}
 
-		if (PackedPayload.IsMiss())
-		{
-			// We didn't hit anything, done
-			break;
-		}
+	const float3 TranslatedWorldPos = PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction;
+	const float3 WorldNormal = PackedPayload.UnpackWorldNormal();
+	const uint PrimitiveLightingChannelMask = PackedPayload.GetPrimitiveLightingChannelMask();
 
-		const float3 TranslatedWorldPos = Ray.Origin + PackedPayload.HitT * Ray.Direction;
-		const float3 WorldNormal = PackedPayload.UnpackWorldNormal();
-		const uint PrimitiveLightingChannelMask = PackedPayload.GetPrimitiveLightingChannelMask();
+	const bool bLastBounce = Bounce == MaxBounces;
 
-		const bool bCameraRay = Bounce == 0;
-		const bool bLastBounce = Bounce == MaxBounces;
+	FLightLoopCount LightLoopCount = LightGridLookup(TranslatedWorldPos);
 
-		FLightLoopCount LightLoopCount = LightGridLookup(TranslatedWorldPos);
+	// Compute direct lighting
+	FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
+	AdjustPayloadAfterUnpack(Payload, true);
+	// TEMP: If the material has a valid SSS lobe, just merge it into diffuse for now
+	FSSSRandomWalkInfo SSS = GetMaterialSSSInfo(Payload, PathState.Ray.Direction);
+	if (any(SSS.Weight > 0))
+	{
+		Payload.DiffuseColor += SSS.Color;
+	}
 
-		// Compute direct lighting
-		FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, Ray);
-		AdjustPayloadAfterUnpack(Payload, true);
-		// TEMP: If the material has a valid SSS lobe, just merge it into diffuse for now
-		FSSSRandomWalkInfo SSS = GetMaterialSSSInfo(Payload, Ray.Direction);
-		if (any(SSS.Weight > 0))
-		{
-			Payload.DiffuseColor += SSS.Color;
-		}
-
-		// Generate main random number for direct+indirect sampling
-		float4 RandSample = RandSequence.Get4D();
+	// Generate main random number for direct+indirect sampling
+	float4 RandSample = PathState.RandSequence.Get4D();
 
 #if LIGHT_LOOP_METHOD == 0
-		float LightPickingCdf[RAY_TRACING_LIGHT_COUNT_MAXIMUM];
-		float LightPickingCdfSum = 0;
+	float LightPickingCdf[RAY_TRACING_LIGHT_COUNT_MAXIMUM];
+	float LightPickingCdfSum = 0;
 
-		for (uint Index = 0, Num = LightLoopCount.NumLights; Index < Num; ++Index)
-		{
-			uint LightIndex = GetLightId(Index, LightLoopCount);
-			float LightEstimate = EstimateLight(LightIndex, TranslatedWorldPos, WorldNormal, PrimitiveLightingChannelMask, false);
-			LightPickingCdfSum += LightEstimate;
-			LightPickingCdf[Index] = LightPickingCdfSum;
-		}
+	for (uint Index = 0, Num = LightLoopCount.NumLights; Index < Num; ++Index)
+	{
+		uint LightIndex = GetLightId(Index, LightLoopCount);
+		float LightEstimate = EstimateLight(LightIndex, TranslatedWorldPos, WorldNormal, PrimitiveLightingChannelMask, false);
+		LightPickingCdfSum += LightEstimate;
+		LightPickingCdf[Index] = LightPickingCdfSum;
+	}
 
-		if (LightPickingCdfSum > 0)
-		{
-			// init worked
-			int LightId;
-			float LightPickPdf = 0;
-			
-			FMaterialSample MaterialSample = SampleMaterial(-Ray.Direction, Payload, RandSample.xyz);
+	FMaterialSample MaterialSample = SampleMaterial(-PathState.Ray.Direction, Payload, RandSample.xyz);
+	if (LightPickingCdfSum > 0)
+	{
+		// init worked
+		int LightId;
+		float LightPickPdf = 0;
 
-			SelectLight(RandSample.x * LightPickingCdfSum, LightLoopCount.NumLights, LightPickingCdf, LightId, LightPickPdf);
-			LightPickPdf /= LightPickingCdfSum;
-			float2 LightRandSample = RandSample.yz;
-			LightId = GetLightId(LightId, LightLoopCount);
+		SelectLight(RandSample.x * LightPickingCdfSum, LightLoopCount.NumLights, LightPickingCdf, LightId, LightPickPdf);
+		LightPickPdf /= LightPickingCdfSum;
+		float2 LightRandSample = RandSample.yz;
+		LightId = GetLightId(LightId, LightLoopCount);
 #else // LIGHT_LOOP_METHOD != 0
 		float2 LightRandSample = RandSample.xy;
 
@@ -516,7 +725,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 		float ShadowRayRoughness = 0;
 		uint ShadowRayLightId;
 #endif
-		FMaterialSample MaterialSample = SampleMaterial(-Ray.Direction, Payload, RandSample.xyz);
+		FMaterialSample MaterialSample = SampleMaterial(-PathState.Ray.Direction, Payload, RandSample.xyz);
 		for (uint Index = 0, Num = LightLoopCount.NumLights; Index < Num; ++Index)
 		{
 			uint LightId = GetLightId(Index, LightLoopCount);
@@ -533,11 +742,12 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 #if 1
 				// Evaluate real material
 				float2 LightDiffuseSpecularScale = float2(GetLightDiffuseScale(LightId), GetLightSpecularScale(LightId));
-				FMaterialEval MaterialEval = EvalMaterial(-Ray.Direction, LightSample.Direction, Payload, LightDiffuseSpecularScale);
-				float3 LightContrib = PathThroughput * LightSample.RadianceOverPdf * MaterialEval.Weight * MaterialEval.Pdf;
+				FMaterialEval MaterialEval = EvalMaterial(-PathState.Ray.Direction, LightSample.Direction, Payload, LightDiffuseSpecularScale);
+				float3 LightContrib = PathState.PathThroughput * LightSample.RadianceOverPdf * MaterialEval.Weight * MaterialEval.Pdf;
+				uint ScatterType = PathState.GetFirstScatterType();
 				if (ScatterType == PATHTRACER_SCATTER_DIFFUSE || ScatterType == PATHTRACER_SCATTER_SPECULAR)
 				{
-					LightContrib *= GetLightIndirectScale(LightId, PathRoughness);
+					LightContrib *= GetLightIndirectScale(LightId, PathState.GetPathRoughness());
 				}
 
 #if USE_BSDF_SAMPLING
@@ -573,7 +783,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 					// Trace shadow ray immediately
 					const bool bCastShadows = CastsShadow(LightId);
 					const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
-					LocalRadiance += LightContrib * TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathRoughness, MissShaderIndex, bCastShadows);
+					PathState.Radiance += LightContrib * TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
 #endif
 				}
 			}
@@ -593,11 +803,12 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 				if (LightResult.IsHit())
 				{
 					ShadowRay.TMax = LightResult.HitT;
-					float3 LightContrib = PathThroughput * MaterialSample.Weight * LightResult.Radiance;
+					float3 LightContrib = PathState.PathThroughput * MaterialSample.Weight * LightResult.Radiance;
 					LightContrib *= MaterialSample.ScatterType == PATHTRACER_SCATTER_DIFFUSE ? GetLightDiffuseScale(LightId) : GetLightSpecularScale(LightId);
+					uint ScatterType = PathState.GetFirstScatterType();
 					if (ScatterType == PATHTRACER_SCATTER_DIFFUSE || ScatterType == PATHTRACER_SCATTER_SPECULAR)
 					{
-						LightContrib *= GetLightIndirectScale(LightId, PathRoughness);
+						LightContrib *= GetLightIndirectScale(LightId, PathState.GetPathRoughness());
 					}
 					LightContrib *= MISWeightPower(MaterialSample.Pdf, LightResult.Pdf * LightPickPdf);
 #if LIGHT_LOOP_METHOD == 2
@@ -613,7 +824,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 #else
 					const bool bCastShadows = CastsShadow(LightId);
 					const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
-					LocalRadiance += LightContrib * TraceShadowRay(ShadowRay, MaterialSample.Roughness, PathRoughness, MissShaderIndex, bCastShadows);
+					PathState.Radiance += LightContrib * TraceShadowRay(ShadowRay, MaterialSample.Roughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
 #endif
 				}
 			}
@@ -626,225 +837,83 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex, int Sam
 			const bool bCastShadows = CastsShadow(ShadowRayLightId);
 			const uint MissShaderIndex = GetLightMissShaderIndex(ShadowRayLightId);
 			ShadowRayContrib *= TraceSample.GetNormalization();
-			LocalRadiance += ShadowRayContrib * TraceShadowRay(ShadowRaySample, ShadowRayRoughness, PathRoughness, MissShaderIndex, bCastShadows);
+			PathState.Radiance += ShadowRayContrib * TraceShadowRay(ShadowRaySample, ShadowRayRoughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
 		}
 #endif
 
-		Result.Radiance.rgb += LocalRadiance;
+	// don't generate another ray on the last bounce or second to last bounce if emissive materials are disabled
+	if (bLastBounce || (Bounce + 1 == MaxBounces && EnableEmissive == 0))
+	{
+		return false;
+	}
 
-		if (UsePathGuiding && Bounce > 0)
+	// sample new direction
+
+	// BSDF Sampling
+	float3 Throughput = MaterialSample.Weight;
+	float3 SampledDirection = MaterialSample.Direction;
+	if (!PathState.UpdateScatterType(MaterialSample.ScatterType))
+	{
+		return false;
+	}
+	// enlarge roughness based on the chosen lobe roughness
+	float PreviousPathRoughness = PathState.GetPathRoughness();
+	PathState.SetPathRoughness(max(PreviousPathRoughness, MaterialSample.Roughness));
+
+
+	// update the current extinction if we are crossing a boundary on glass or water
+	if (MaterialSample.PositionBiasSign < 0 && Payload.IsMaterialSolidGlass())
+	{
+		const float3 LocalSigmaT = Payload.GetExtinction();
+		float3 SigmaT = PathState.GetSigmaT();
+		if (Payload.IsFrontFace())
 		{
-			// Algorithm 3: State Transition and Maximum Likelihood Estimation
-			// Writes to grid for the parent path vertex
-			const float3 Contrib = LocalRadiance;
-			const float MCf = dot(Contrib, float3(0.25, 0.5, 0.25));
-			if (MCf > 0 && RandSequence.Get1D() * ScoresSum < MCf * N_MC)
-			{
-				const float3 AbsoluteWorldPosition = DFDemote(DFFastSubtract(Ray.Origin, ResolvedView.PreViewTranslation));
-				const float Distance = length(Ray.Origin);
-
-				// hit point is the "target" from the point of view of the previous hit
-				float3 TargetTranslatedWorldPos = TranslatedWorldPos;
-				float3 TargetAbsoluteWorldPosition = DFDemote(DFFastSubtract(TargetTranslatedWorldPos, ResolvedView.PreViewTranslation));
-				float3 CurrentStateDirection = StateGetDir(ChosenState, AbsoluteWorldPosition);
-				float Cosine = max(0.0, dot(normalize(TargetAbsoluteWorldPosition - AbsoluteWorldPosition), CurrentStateDirection));
-
-				ChosenState.N = min(ChosenState.N + 1, NMax);
-				const float Alpha = max(1.0 / ChosenState.N, AlphaMin);
-
-				float Weight = MCf;
-				ChosenState.WeightSum = lerp(ChosenState.WeightSum, Weight, Alpha);
-				ChosenState.WeightedTarget = lerp(ChosenState.WeightedTarget, Weight * TargetAbsoluteWorldPosition, Alpha);
-				ChosenState.WeightedCosine = lerp(ChosenState.WeightedCosine, Weight * Cosine, Alpha);
-
-				if (AdaptiveGridProb < 1)
-				{
-					// Save to Static Grid
-					float3 RandSample = RandSequence.Get3D();
-					int3 Coord = int3(floor(AbsoluteWorldPosition / StaticGridWidth + RandSample));
-					int Side = 0;
-					uint2 HashIndex = GridHash(int4(Coord, -6 + Side)).xy; // two-hashes for collision detection
-					ChosenState.Hash2 = HashIndex.y;
-					MarkovChainStateGrid[HashIndex.x & (MarkovChainStateGridSize - 1)] = ChosenState;
-				}
-				if (AdaptiveGridProb > 0)
-				{
-					// Save to adaptive grid
-					float4 RandSample = RandSequence.Get4D();
-					float TargetWidth = TanFactor * Distance;
-					float Level = round(LevelScale * log2(max(TargetWidth, MinWidth) / MinWidth)) + floor(-log2(1.0 - RandSample.w));
-					float CellWidth = MinWidth * exp2(Level / LevelScale);
-					int Side = GetDominantSide(PreviousN);
-					int LevelI = int(Level);
-					int3 Coord = int3(floor(AbsoluteWorldPosition / CellWidth + RandSample.xyz));
-					uint2 HashIndex = GridHash(int4(Coord, 6 * LevelI + Side)).xy; // two-hashes for collision detection
-					ChosenState.Hash2 = HashIndex.y;
-					MarkovChainStateGrid[HashIndex.x & (MarkovChainStateGridSize - 1)] = ChosenState;
-				}
-			}
-		}
-
-		// don't generate another ray on the last bounce or second to last bounce if emissive materials are disabled
-		if (bLastBounce || (Bounce + 1 == MaxBounces && EnableEmissive == 0))
-		{
-			break;
-		}
-
-		// sample new direction (potentially guided)
-
-		ScoresSum = 0; // reset
-		ChosenState = (FMarkovChainState)0;
-		float3 SampledDirection = 0;
-		float Scores[N_MC];
-		float4 VMFLobes[N_MC];
-		if (UsePathGuiding)
-		{
-			const float3 WorldSmoothNormal = PackedPayload.UnpackWorldSmoothNormal();
-			const float3 AbsoluteWorldPosition = DFDemote(DFFastSubtract(TranslatedWorldPos, ResolvedView.PreViewTranslation));
-			const float Distance = length(TranslatedWorldPos);
-
-			// Algorithm 1: Grid Resampling 
-			UNROLL
-			for (int Index = 0; Index < N_MC; Index++)
-			{
-				RandomSequence SplitRandSequence = RandSequence.Split(Index, N_MC);
-				float4 RandSample1 = SplitRandSequence.Get4D();
-				float4 RandSample2 = SplitRandSequence.Get4D();
-
-				bool bUseAdaptiveGrid = RandSample2.z < AdaptiveGridProb;
-
-				// static grid default
-				float CellWidth = StaticGridWidth;
-				int Side = 0;
-				int LevelI = -1;
-				if (bUseAdaptiveGrid)
-				{
-					// adaptive grid
-					float TargetWidth = TanFactor * Distance;
-					float Level = round(LevelScale * log2(max(TargetWidth, MinWidth) / MinWidth)) + floor(-log2(1.0 - RandSample1.w));
-					CellWidth = MinWidth * exp2(Level / LevelScale);
-					LevelI = int(Level);
-					Side = GetDominantSide(WorldSmoothNormal);
-				}
-				// stochastic rounding (pick one of the 8 possible neighbor grid cells randomly)
-				int3 Coord = int3(floor(AbsoluteWorldPosition / CellWidth + RandSample1.xyz));
-				
-				uint2 HashIndex = GridHash(int4(Coord, 6 * LevelI + Side)).xy; // two-hashes for collision detection
-
-				FMarkovChainState State = MarkovChainStateGrid[HashIndex.x & (MarkovChainStateGridSize - 1)];
-					
-				// collision detection
-				State.WeightSum *= float(State.Hash2 == HashIndex.y);
-				if (bUseAdaptiveGrid)
-				{
-					// adaptive grid
-				}
-				else
-				{
-					// static grid
-					float3 StateP = State.WeightSum > 0.0 ? State.WeightedTarget / State.WeightSum : State.WeightedTarget;
-					State.WeightSum *= float(dot(WorldSmoothNormal, normalize(StateP - AbsoluteWorldPosition)) > 0.0);
-				}
-
-				Scores[Index] = State.WeightSum;
-				ScoresSum += State.WeightSum;
-				VMFLobes[Index] = StateGetVMFLobe(State, AbsoluteWorldPosition);
-				if (ScoresSum * RandSample2.w < Scores[Index])
-				{
-					ChosenState = State;
-					SampledDirection = VMFSample(VMFLobes[Index], RandSample2.xy);
-				}
-			}
-		}
-
-		// Algorithm 2: Sampling and Ray Casting
-		// TODO: Adjust SurfaceProb based on roughness
-		float3 Throughput = 0;
-		if (ScoresSum == 0 || RandSample.w < MaterialProb)
-		{
-			// BSDF Sampling
-			Throughput = MaterialSample.Weight;
-			SampledDirection = MaterialSample.Direction;
-			ScatterType = ScatterType == PATHTRACER_SCATTER_CAMERA || ScatterType == PATHTRACER_SCATTER_REFRACT ? MaterialSample.ScatterType : ScatterType; // change if first bounce
-			PathRoughness = max(MaterialSample.Roughness, PathRoughness);
-			ChosenState = (FMarkovChainState)0;
-		}
-		if (ScoresSum > 0)
-		{
-			// MIS between guided lobes and BSDF sampling
-			float GuidedPdf = 0;
-			UNROLL
-			for (int Index = 0; Index < N_MC; Index++)
-			{
-				if (Scores[Index] > 0)
-				{
-					GuidedPdf += Scores[Index] * VMFPdf(SampledDirection, VMFLobes[Index]) / ScoresSum;
-				}
-			}
-			FMaterialEval MaterialEval = EvalMaterial(-Ray.Direction, SampledDirection, Payload, 1.0);
-			Throughput = MaterialEval.Weight * MISWeightBalanced(MaterialProb * MaterialEval.Pdf, GuidedPdf - GuidedPdf * MaterialProb) / MaterialProb;
-			MaterialSample.PositionBiasSign = sign(dot(SampledDirection, Payload.WorldGeoNormal));
-			ScatterType = PATHTRACER_SCATTER_DIFFUSE; // TODO: is there a good way to classify the scattering type for guided rays?
-			PathRoughness = 1.0;                      // TODO: return average roughness in EvalMaterial?
-		}
-
-		// update the current extinction if we are crossing a boundary on glass or water
-		if (MaterialSample.PositionBiasSign < 0 && Payload.IsMaterialSolidGlass())
-		{
-			const float3 LocalSigmaT = Payload.GetExtinction();
-			if (Payload.IsFrontFace())
-			{
-				// entering
-				SigmaT += LocalSigmaT;
-			}
-			else
-			{
-				// exiting
-				SigmaT -= LocalSigmaT;
-				SigmaT = max(SigmaT, 0);
-			}
-		}
-
-		float3 NextPathThroughput = PathThroughput * Throughput;
-		// Russian roulette:
-		//   The probability of keeping the path should be roughly proportional to the weight at the current shade point,
-		//  but just using MaterialWeight would miss out on cases where the path throughput changes color (like in a cornell
-		//  box when bouncing between walls of different colors). So use the ratio of the brightest color channel in the
-		//  previous and next throughput.
-		//   The second tweak is to add a sqrt() around the probability to soften the termination probability (paths will last
-		//  a little longer). This allows paths to go a bit deeper than the naive heuristic while still allowing them to terminate
-		//  early. This makes RR effective from the very first bounce without needing to delay it.
-		float ContinuationProb = sqrt(saturate(max3(NextPathThroughput.x, NextPathThroughput.y, NextPathThroughput.z) / max3(PathThroughput.x, PathThroughput.y, PathThroughput.z)));
-		if (ContinuationProb < 1)
-		{
-			// If there is some chance we should terminate the ray, draw an extra random value
-			float RussianRouletteRand = RandSample.w;
-			if (RussianRouletteRand >= ContinuationProb)
-			{
-				// stochastically terminate the path
-				break;
-			}
-			PathThroughput = NextPathThroughput / ContinuationProb;
+			// entering
+			SigmaT += LocalSigmaT;
 		}
 		else
 		{
-			PathThroughput = NextPathThroughput;
+			// exiting
+			SigmaT -= LocalSigmaT;
+			SigmaT = max(SigmaT, 0);
 		}
-
-
-
-		// Setup next ray
-		PathThroughput *= Throughput;
-		PreviousN = PackedPayload.UnpackWorldSmoothNormal();
-		Ray.Origin = TranslatedWorldPos;
-		Ray.Direction = SampledDirection;
-		Ray.TMin = 0;
-		Ray.TMax = RAY_DEFAULT_T_MAX;
-
-		ApplyRayBias(Ray.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+		PathState.SetSigmaT(SigmaT);
 	}
-	Result.Radiance.rgb *= View.PreExposure;
-	return Result;
+
+	float3 PathThroughput = PathState.PathThroughput;
+	float3 NextPathThroughput = PathThroughput * Throughput;
+	// Russian roulette:
+	//   The probability of keeping the path should be roughly proportional to the weight at the current shade point,
+	//  but just using MaterialWeight would miss out on cases where the path throughput changes color (like in a cornell
+	//  box when bouncing between walls of different colors). So use the ratio of the brightest color channel in the
+	//  previous and next throughput.
+	//   The second tweak is to add a sqrt() around the probability to soften the termination probability (paths will last
+	//  a little longer). This allows paths to go a bit deeper than the naive heuristic while still allowing them to terminate
+	//  early. This makes RR effective from the very first bounce without needing to delay it.
+	float ContinuationProb = sqrt(saturate(max3(NextPathThroughput.x, NextPathThroughput.y, NextPathThroughput.z) / max3(PathThroughput.x, PathThroughput.y, PathThroughput.z)));
+	if (ContinuationProb < 1)
+	{
+		// If there is some chance we should terminate the ray, draw an extra random value
+		float RussianRouletteRand = RandSample.w;
+		if (RussianRouletteRand >= ContinuationProb)
+		{
+			// stochastically terminate the path
+			return false;
+		}
+		PathThroughput = NextPathThroughput / ContinuationProb;
+	}
+	else
+	{
+		PathThroughput = NextPathThroughput;
+	}
+	// Setup next ray
+	PathState.PathThroughput = PathThroughput;
+	PathState.Ray.Origin = TranslatedWorldPos;
+	PathState.Ray.Direction = SampledDirection;
+	PathState.Ray.TMin = 0;
+	PathState.Ray.TMax = RAY_DEFAULT_T_MAX;
+	ApplyRayBias(PathState.Ray.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+	return true;
 }
 
 #else // PATH_TRACER_PRIMARY_RAYS
@@ -1131,6 +1200,56 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 
 #endif // !PATH_TRACER_PRIMARY_RAYS
 
+RWStructuredBuffer<FPathTracingDebugPackedPathState> PathStateData;
+RWBuffer<uint> ActivePaths;
+RWBuffer<uint> NumPathStates;
+
+#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
+RWBuffer<uint> NextActivePaths;
+#endif
+
+#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
+FPathState LoadPathStateData(uint Index)
+{
+	FPathTracingDebugPackedPathState Data = PathStateData[Index];
+	FPathState Output = (FPathState)0;
+	Output.RandSequence.SampleIndex = Data.RandSeqSampleIndex;
+	Output.RandSequence.SampleSeed  = Data.RandSeqSampleSeed;
+	Output.Radiance = Data.Radiance;
+	Output.Alpha = Data.Alpha;
+	Output.PackedDiffSpecColor = Data.PackedDiffSpecColor;
+	Output.PackedNormalRoughness = Data.PackedNormalRoughness;
+	Output.Ray.Origin = Data.RayOrigin;
+	Output.Ray.Direction = Data.RayDirection;
+	Output.Ray.TMin = 0;
+	Output.Ray.TMax = RAY_DEFAULT_T_MAX;
+	Output.PathThroughput = Data.PathThroughput;
+	Output.PackedRoughnessSigma = Data.PackedRoughnessSigma;
+	Output.PackedScatterPhase = Data.PackedScatterPhase;
+	return Output;
+}
+#endif
+
+#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
+void StorePathStateData(FPathState PathState, uint Index)
+{
+	FPathTracingDebugPackedPathState Data;
+	Data.RandSeqSampleIndex = PathState.RandSequence.SampleIndex;
+	Data.RandSeqSampleSeed  = PathState.RandSequence.SampleSeed;
+	Data.Radiance = PathState.Radiance;
+	Data.Alpha = PathState.Alpha;
+	Data.PackedDiffSpecColor = PathState.PackedDiffSpecColor;
+	Data.PackedNormalRoughness = PathState.PackedNormalRoughness;
+	Data.RayOrigin = PathState.Ray.Origin;
+	Data.RayDirection = PathState.Ray.Direction;
+	Data.PathThroughput = PathState.PathThroughput;
+	Data.PackedRoughnessSigma = PathState.PackedRoughnessSigma;
+	Data.PackedScatterPhase = PathState.PackedScatterPhase;
+	PathStateData[Index] = Data;
+}
+#endif
+
+
 RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 {
 	uint2 DispatchIdx = DispatchRaysIndex().xy;
@@ -1138,33 +1257,84 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 
 	ResolvedView = ResolveView();
 
+	uint LinearPixelIndex = DispatchIdx.x + DispatchDim.x * DispatchIdx.y;
+
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	uint2 LaunchIndex = DispatchIdx + View.ViewRectMin.xy;
-
-
 	const float2 AAJitter = 0.5; // trace through pixel center
 	const float2 ViewportUV = (LaunchIndex + AAJitter) * View.BufferSizeAndInvSize.zw;
 	const FRayDesc CameraRay = CreatePrimaryRay(ViewportUV);
-
-#if PATH_TRACER_PRIMARY_RAYS
-	FPathTracingResult Result = PathTracingDebugCore(CameraRay, LaunchIndex, SampleIndex);
-	if (SampleIndex > 0)
-	{
-		// Blend with previous value
-		Result.Radiance = lerp(RWSceneColor[DispatchIdx], Result.Radiance, SampleBlendFactor);
-		Result.Z = max(RWSceneDepth[DispatchIdx], Result.Z); // Device Z is inverted so larger numbers are closer
-	
-		// G-Buffer like data for denoisers
-		// NOTE: averaging here is not strictly necessary, but will be useful for stochastic situations
-		Result.LinearDepth   = lerp(RWSceneLinearDepth[DispatchIdx]			, Result.LinearDepth	, SampleBlendFactor); // TODO: would it be better to use min? only makes a difference in stochastic cases
-		Result.DiffuseColor  = lerp(RWSceneDiffuseColor[DispatchIdx].xyz	, Result.DiffuseColor	, SampleBlendFactor);
-		Result.SpecularColor = lerp(RWSceneSpecularColor[DispatchIdx].xyz	, Result.SpecularColor	, SampleBlendFactor);
-		Result.WorldNormal   = lerp(RWSceneNormal[DispatchIdx].xyz			, Result.WorldNormal	, SampleBlendFactor); // TODO: should we normalize? only makes a difference in stochastic cases
-		Result.Roughness     = lerp(RWSceneRoughness[DispatchIdx]			, Result.Roughness		, SampleBlendFactor);
-	}
-#else
-	FPathTracingResult Result = PathTracingDebugCore(CameraRay, LaunchIndex);
 #endif
 
+#if PATH_TRACER_PRIMARY_RAYS
+
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+	const int FirstBounce = 0;
+	FPathState PathState = (FPathState) 0;
+	PathState.RandSequence = RandomSequenceCreate(uint3(LaunchIndex, View.StateFrameIndex), SampleIndex, SamplesPerPixel);
+	PathState.Ray = CameraRay;
+	// path state variables (these cary information between bounces)
+	PathState.PathThroughput = 1.0;
+	PathState.SetPathRoughness(0.0);
+	PathState.SetFirstScatterType(PATHTRACER_SCATTER_CAMERA);
+	const uint PathIndex = DispatchIdx.x + 65536 * DispatchIdx.y;
+#else
+
+	// compare to number of active paths from the previous bounce
+	if (LinearPixelIndex >= NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * FirstBounce + 0])
+	{
+		return; // nothing left to do on this thread
+	}
+	const uint PathIndex = ActivePaths[LinearPixelIndex];
+	FPathState PathState = LoadPathStateData((PathIndex & 65535) + DispatchDim.x * (PathIndex >> 16));
+
+#endif
+	if (LinearPixelIndex == 0)
+	{
+		// write other dimensions for indirect dispatch of the next bounce
+		NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * (FirstBounce + 1) + 1] = 1;
+		NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * (FirstBounce + 1) + 2] = 1;
+	}
+
+#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
+	const bool KeepGoing = PathTracingDebugCore(PathState, FirstBounce);
+	const uint2 TextureIndex = uint2(PathIndex & 65535, PathIndex >> 16);
+	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+	{
+		// Camera ray must write depth right away because we don't want to have to carry DepthZ in the PackedPathState
+		PathState.WriteDepth(TextureIndex);
+	}
+	#endif
+	if (KeepGoing)
+	{
+	    // Add the path to the set of valid paths for the next bounce
+		uint PathStateIndex;
+		InterlockedAdd(NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * (FirstBounce + 1)], 1, PathStateIndex);
+		NextActivePaths[PathStateIndex] = PathIndex;
+		StorePathStateData(PathState, (PathIndex & 65535) + DispatchDim.x * (PathIndex >> 16));
+	}
+	else
+	{
+		// nothing left to do
+		// Accumulate radiance and update pixel variance
+		PathState.WritePixel(TextureIndex);
+	}
+#else // PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_TAIL
+	for (int Bounce = FirstBounce; Bounce <= MaxBounces; Bounce++)
+	{
+		if (!PathTracingDebugCore(PathState, Bounce))
+		{
+			// kernel had nothing more to do
+			break;
+		}
+	}
+	// Accumulate radiance and update pixel variance
+	const uint2 TextureIndex = uint2(PathIndex & 65535, PathIndex >> 16);
+	PathState.WritePixel(TextureIndex);
+#endif
+
+#else
+	FPathTracingResult Result = PathTracingDebugCore(CameraRay, LaunchIndex);
 	// Write to output textures
 	RWSceneColor[DispatchIdx] = Result.Radiance;	
 	RWSceneDepth[DispatchIdx] = Result.Z;
@@ -1173,4 +1343,5 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 	RWSceneNormal[DispatchIdx] = float4(Result.WorldNormal, Result.Roughness); // TODO: which copy of roughness is actually used?
 	RWSceneRoughness[DispatchIdx] = Result.Roughness;
 	RWSceneLinearDepth[DispatchIdx] = Result.LinearDepth;
+#endif
 }
