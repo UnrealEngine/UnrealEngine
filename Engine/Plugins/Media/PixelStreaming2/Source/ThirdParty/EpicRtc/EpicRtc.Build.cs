@@ -133,8 +133,13 @@ namespace UnrealBuildTool.Rules
                 return;
             }
 
+            if (Target.Platform == UnrealTargetPlatform.Android)
+            {
+                // Android needs to define this so that the Android specific structs in EpicRtc headers are included during compilation
+                PublicDefinitions.Add(PlatformName.ToUpper());
+            }
+
             string LibraryName = "libepicrtc" + PlatformFileExtension;
-            PublicDefinitions.Add(PlatformName.ToUpper());
 
             foreach (string PlatformArchitecture in PlatformArchitectures)
             {
