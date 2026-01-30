@@ -54,6 +54,7 @@ public:
 	bool  IsTempo() const { return Type == EType::Tempo; }
 	bool  IsTimeSignature() const { return Type == EType::TimeSig; }
 	bool  IsLyric() const { return Type == EType::Text && TextType == Harmonix::Midi::Constants::GMeta_Lyric; }
+	bool  IsSystemMessage() const { return Type == EType::Std && Harmonix::Midi::Constants::IsSystem(Status); }
 
 	/** Construct a standard (std) midi message */
 	UE_API FMidiMsg(uint8 InStatus, uint8 InData1, uint8 InData2);

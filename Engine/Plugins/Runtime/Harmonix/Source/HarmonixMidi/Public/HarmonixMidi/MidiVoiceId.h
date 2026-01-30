@@ -30,7 +30,7 @@ public:
 	{
 		static_assert(FMidiVoiceGeneratorBase::IdWidth <= 20);
 		uint8 NotePart = (FromMessage.IsNoteOn() || FromMessage.IsNoteOff()) ? FromMessage.GetStdData1() : 0;
-		uint8 ChPart = (FromMessage.IsStd()) ? FromMessage.GetStdChannel() : 0;
+		uint8 ChPart = FromMessage.IsStd() && !FromMessage.IsSystemMessage() ? FromMessage.GetStdChannel() : 0;
 		Id = GeneratorId | ((uint32)(ChPart & 0xF) << 8) | (uint32)NotePart;
 	}
 
