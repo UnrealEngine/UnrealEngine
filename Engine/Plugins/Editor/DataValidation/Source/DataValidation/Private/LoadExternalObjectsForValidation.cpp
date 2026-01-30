@@ -101,20 +101,27 @@ FScopedLoadExternalObjects::FScopedLoadExternalObjects(UObject* InAsset, FDataVa
             }
         }
         
-        for (const FAssetData& ActorData : ActorsData)
-        {
-            if (const FWorldPartitionActorDescInstance* ActorDesc = ContainersToValidate.GetActorDescInstanceByPath(ActorData.AssetName.ToString()))
-            {
-                ActorRefs.Add(FWorldPartitionReference(&ContainersToValidate, ActorDesc->GetGuid()));
-            }
-        }
+		{
+			FWorldPartitionLoadingContext::FDeferred LoadingContext;
+			for (const FAssetData& ActorData : ActorsData)
+			{
+				if (const FWorldPartitionActorDescInstance* ActorDesc = ContainersToValidate.GetActorDescInstanceByPath(ActorData.AssetName.ToString()))
+				{
+					ActorRefs.Add(FWorldPartitionReference(&ContainersToValidate, ActorDesc->GetGuid()));
+				}
+			}
+		}
     }
 }
 
 FScopedLoadExternalObjects::~FScopedLoadExternalObjects()
 {
     // Explicitly release actors before uninitializing containers
-    ActorRefs.Empty();
+	{
+		FWorldPartitionLoadingContext::FDeferred LoadingContext;
+		ActorRefs.Empty();
+	}
+
 	for (const TStrongObjectPtr<UActorDescContainerInstance>& ContainerToUninit : ContainersToUninit)
 	{
 		ContainerToUninit->Uninitialize();
