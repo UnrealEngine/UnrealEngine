@@ -2120,6 +2120,10 @@ void UNiagaraComponent::PostApplyToComponent()
 	Super::PostApplyToComponent();
 
 #if WITH_EDITOR
+	// Changes to the component can be broad ranging and include things like manipulating the instance parameters.  In particular if the
+	// data interfaces are changed out, we may need to rebind VM functions, so be sure to recreate the instance.
+	DestroyInstanceNotComponent();
+
 	// Ensure update the override parameters as they may be incomplete
 	// Without this calls to set override data interface values can fail as the DI may not be present in the override parameter store
 	if (Asset != nullptr)
