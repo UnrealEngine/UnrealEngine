@@ -4,6 +4,7 @@
 
 #include "DefaultInstallBundleManagerPrivate.h"
 #include "InstallBundleManagerInterface.h"
+#include "InstallBundleSourcePlatformChunkInstall.h"
 #include "Misc/ConfigCacheIni.h"
 
 #include "InstallBundleSourceBulk.h"
@@ -38,9 +39,10 @@ namespace InstallBundleManagerUtil
 #if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
 		if (Type.GetName() == TEXTVIEW("Platform"))
 		{
-			if (TSharedPtr<IInstallBundleSource> PlatformSource = MakePlatformBundleSource())
+			IPlatformChunkInstall* PlatformChunkInstall = InstallBundleManagerUtil::GetPlatformChunkInstall();
+			if (PlatformChunkInstall)
 			{
-				return PlatformSource;
+				return MakeShared<FInstallBundleSourcePlatformChunkInstall>(PlatformChunkInstall);
 			}
 		}
 #endif // WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
