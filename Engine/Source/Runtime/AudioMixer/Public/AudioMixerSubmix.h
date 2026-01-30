@@ -635,6 +635,9 @@ namespace Audio
 		// Bool set to true when envelope following is enabled
 		FThreadSafeBool bIsEnvelopeFollowing;
 
+		// Ref count for the number of times a request for submixes to start envelope following
+		FThreadSafeCounter EnvelopeFollowerRequestsRefCount = 0;
+
 		// Multi-cast delegate to broadcast envelope data from this submix instance
 		FOnSubmixEnvelope OnSubmixEnvelope;
 

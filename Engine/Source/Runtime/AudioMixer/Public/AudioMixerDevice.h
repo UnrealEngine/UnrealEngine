@@ -409,6 +409,7 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+		void OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 		void SendSubmixesAlivePing();
 		void UpdateSubmixesAlivePingTime();
 		void SendSubmixesSendLevelTraceMessages();
@@ -419,8 +420,10 @@ namespace Audio
 		void OnStartSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStartSubmixEnvelopeFollowerCVar);
 		void OnStopSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStopSubmixEnvelopeFollowerCVar);
 
-		void StartSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName);
-		void StopSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName);
+		void StartSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix);
+		void StopSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix);
+
+		void AutomaticallyStartSubmixEnvelopeFollowers();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		TArray<USoundSubmix*> RequiredSubmixes;
@@ -508,6 +511,9 @@ namespace Audio
 		IAudioLinkFactory* AudioLinkFactory = nullptr;
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+		TSet<uint32> SubmixesWithAutoEnvelopeFollowers;
+		TSet<FString> SubmixesWithCVarEnvelopeFollowers;
+
 		IConsoleVariable* StartSubmixEnvelopeFollowerCVar = nullptr;
 		IConsoleVariable* StopSubmixEnvelopeFollowerCVar  = nullptr;
 

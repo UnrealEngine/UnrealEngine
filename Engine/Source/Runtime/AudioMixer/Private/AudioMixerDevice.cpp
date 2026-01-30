@@ -382,6 +382,7 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FMixerDevice::OnTraceStarted);
+		FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FMixerDevice::OnTraceStopped);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
@@ -391,6 +392,7 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+		FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// Shutdown all pending clock events, as they may have references to 
@@ -411,6 +413,35 @@ namespace Audio
 	void FMixerDevice::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 	{
 		SendSubmixesAlivePing();
+	}
+
+	void FMixerDevice::OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+	{
+		// Auto-Disable output metering
+		Submixes.Iterate([this](const FSubmixMap::FPair& SubmixPair)
+		{
+			const FMixerSubmixPtr& Submix = SubmixPair.Value;
+			if (Submix.IsValid() && Submix->bIsEnvelopeFollowing && SubmixesWithAutoEnvelopeFollowers.Contains(Submix->GetId()))
+			{
+				FAudioThread::RunCommandOnAudioThread([this, Submix]()
+				{
+					StopSubmixEnvelopeFollowing(Submix);
+				});
+			}
+		});
+
+		for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+		{
+			if (RequiredSubmix.IsValid() && RequiredSubmix->bIsEnvelopeFollowing && SubmixesWithAutoEnvelopeFollowers.Contains(RequiredSubmix->GetId()))
+			{
+				FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+				{
+					StopSubmixEnvelopeFollowing(RequiredSubmix);
+				});
+			}
+		}
+
+		SubmixesWithAutoEnvelopeFollowers.Reset();
 	}
 
 	void FMixerDevice::SendSubmixesAlivePing()
@@ -446,6 +477,8 @@ namespace Audio
 				}
 			}
 		}
+
+		AutomaticallyStartSubmixEnvelopeFollowers();
 	}
 
 	void FMixerDevice::UpdateSubmixesAlivePingTime()
@@ -539,10 +572,40 @@ namespace Audio
 
 		if (InStartSubmixEnvelopeFollowerCVar)
 		{
-			FAudioThread::RunCommandOnAudioThread([this, SubmixName = InStartSubmixEnvelopeFollowerCVar->GetString()]()
+			const FString SubmixName = InStartSubmixEnvelopeFollowerCVar->GetString();
+			if (!SubmixesWithCVarEnvelopeFollowers.Contains(SubmixName))
 			{
-				StartSubmixEnvelopeFollowerFromCVar(SubmixName);
-			});
+				Submixes.Iterate([this, &SubmixName](const FSubmixMap::FPair& SubmixPair)
+				{
+					const FMixerSubmixPtr& Submix = SubmixPair.Value;
+
+					if (Submix.IsValid() && Submix->GetName() == SubmixName)
+					{
+						FAudioThread::RunCommandOnAudioThread([this, Submix]()
+						{
+							StartSubmixEnvelopeFollowing(Submix);
+						});
+
+						SubmixesWithCVarEnvelopeFollowers.Add(SubmixName);
+					}
+				});
+
+				for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+				{
+					if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == SubmixName)
+					{
+						FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+						{
+							StartSubmixEnvelopeFollowing(RequiredSubmix);
+						});
+
+						SubmixesWithCVarEnvelopeFollowers.Add(SubmixName);
+					}
+				}
+
+				SubmixesWithCVarEnvelopeFollowers.Add(SubmixName);
+			}
+			
 		}
 	}
 
@@ -552,59 +615,106 @@ namespace Audio
 
 		if (InStopSubmixEnvelopeFollowerCVar)
 		{
-			FAudioThread::RunCommandOnAudioThread([this, SubmixName = InStopSubmixEnvelopeFollowerCVar->GetString()]()
+			const FString SubmixName = InStopSubmixEnvelopeFollowerCVar->GetString();
+			if (SubmixesWithCVarEnvelopeFollowers.Contains(SubmixName))
 			{
-				StopSubmixEnvelopeFollowerFromCVar(SubmixName);
-			});
+				Submixes.Iterate([this, &SubmixName](const FSubmixMap::FPair& SubmixPair)
+				{
+					const FMixerSubmixPtr& Submix = SubmixPair.Value;
+
+					if (Submix.IsValid() && Submix->GetName() == SubmixName)
+					{
+						FAudioThread::RunCommandOnAudioThread([this, Submix]()
+						{
+							StopSubmixEnvelopeFollowing(Submix);
+						});
+
+						SubmixesWithCVarEnvelopeFollowers.Remove(SubmixName);
+					}
+				});
+
+				for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+				{
+					if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == SubmixName)
+					{
+						FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+						{
+							StopSubmixEnvelopeFollowing(RequiredSubmix);
+						});
+
+						SubmixesWithCVarEnvelopeFollowers.Remove(SubmixName);
+					}
+				}
+			}
 		}
 	}
 
-	void FMixerDevice::StartSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName)
+	void FMixerDevice::StartSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix)
 	{
 		ensure(IsInAudioThread());
+
+		if (!InSubmix || !InSubmix->IsValid())
+		{
+			return;
+		}
 
 		// Attack/Release default times used in USoundSubmix constructor
-		constexpr int32 AttackTime  = 10;
+		constexpr int32 AttackTime = 10;
 		constexpr int32 ReleaseTime = 500;
 
-		Submixes.Iterate([this, &InSubmixName, AttackTime, ReleaseTime](const FSubmixMap::FPair& SubmixPair)
-		{
-			const FMixerSubmixPtr& Submix = SubmixPair.Value;
-
-			if (Submix.IsValid() && Submix->GetName() == InSubmixName)
-			{
-				Submix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
-			}
-		});
-
-		for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
-		{
-			if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == InSubmixName)
-			{
-				RequiredSubmix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
-			}
-		}
+		InSubmix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
 	}
 
-	void FMixerDevice::StopSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName)
+	void FMixerDevice::StopSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix)
 	{
 		ensure(IsInAudioThread());
 
-		Submixes.Iterate([this, &InSubmixName](const FSubmixMap::FPair& SubmixPair)
+		if (!InSubmix || !InSubmix->IsValid() || !InSubmix->bIsEnvelopeFollowing)
 		{
-			const FMixerSubmixPtr& Submix = SubmixPair.Value;
+			return;
+		}
 
-			if (Submix.IsValid() && Submix->GetName() == InSubmixName)
-			{
-				Submix->StopEnvelopeFollowing();
-			}
-		});
+		InSubmix->StopEnvelopeFollowing();
+	}
 
-		for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+	void FMixerDevice::AutomaticallyStartSubmixEnvelopeFollowers()
+	{
+		const bool bAudioMixerChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		if (bAudioMixerChannelEnabled)
 		{
-			if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == InSubmixName)
+			// Auto-Enable output metering
+			Submixes.Iterate([this](const FSubmixMap::FPair& SubmixPair)
 			{
-				RequiredSubmix->StopEnvelopeFollowing();
+				const FMixerSubmixPtr& Submix = SubmixPair.Value;
+				if (Submix.IsValid())
+				{
+					const uint32 SubmixID = Submix->GetId();
+					if (!SubmixesWithAutoEnvelopeFollowers.Contains(SubmixID))
+					{
+						SubmixesWithAutoEnvelopeFollowers.Add(SubmixID);
+						
+						FAudioThread::RunCommandOnAudioThread([this, Submix]()
+						{
+							StartSubmixEnvelopeFollowing(Submix);
+						});
+					}
+				}
+			});
+
+			for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+			{
+				if (RequiredSubmix.IsValid())
+				{
+					const uint32 SubmixID = RequiredSubmix->GetId();
+					if (!SubmixesWithAutoEnvelopeFollowers.Contains(SubmixID))
+					{
+						SubmixesWithAutoEnvelopeFollowers.Add(SubmixID);
+						FAudioThread::RunCommandOnAudioThread([this, RequiredSubmix]()
+						{
+							StartSubmixEnvelopeFollowing(RequiredSubmix);
+						});
+					}
+				}
 			}
 		}
 	}
@@ -1601,15 +1711,6 @@ namespace Audio
 				}
 			}
 		}
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		// Auto-Enable MainSubmix output metering
-		FAudioThread::RunCommandOnAudioThread([this]()
-		{
-			StartSubmixEnvelopeFollowerFromCVar(GetRequiredSubmixName(ERequiredSubmixes::Main));
-		});
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
 	}
 
 	void FMixerDevice::RebuildSubmixLinks(const USoundSubmixBase& SoundSubmix, FMixerSubmixPtr& SubmixInstance)
@@ -2408,6 +2509,17 @@ namespace Audio
 			FScopeLock ScopeLock(&EndpointSubmixesMutationLock);
 			ExternalEndpointSubmixes.Remove(MixerSubmix);
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		if (MixerSubmix.IsValid())
+		{
+			FAudioThread::RunCommandOnGameThread([this, SubmixID = MixerSubmix->GetId(), SubmixName = MixerSubmix->GetName()]()
+			{
+				SubmixesWithAutoEnvelopeFollowers.Remove(SubmixID);
+				SubmixesWithCVarEnvelopeFollowers.Remove(SubmixName);
+			});
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		const int32 RemoveCount = Submixes.Remove(InSoundSubmix.GetUniqueID());
 		
