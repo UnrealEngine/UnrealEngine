@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "Components/AudioComponent.h"
-#include "Engine/World.h"
-#include "GameFramework/Actor.h"
-#include "HarmonixMetasound/Components/MetasoundMusicClockDriver.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
-#include "HarmonixMetasound/Components/MusicTimer.h"
+#include "HarmonixMetasound/Components/MetasoundMusicClockDriver.h"
 #include "HarmonixMetasound/Components/WallClockMusicClockDriver.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "HarmonixMidi/MusicTimeSpan.h"
+#include "Components/AudioComponent.h"
+#include "Engine/World.h"
 #include "Templates/SharedPointer.h"
+#include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MusicClockComponent)
 
@@ -19,7 +18,6 @@ UMusicClockComponent::UMusicClockComponent()
 	MakeDefaultSongMap();
 	PrimaryComponentTick.bCanEverTick = false;
 	bAutoActivate = false;
-	MusicTimerManager = CreateDefaultSubobject<UMusicTimerManager>(TEXT("MusicTimerManager_MusicClockComponent"));
 }
 
 TNotNull<UMusicClockComponent*> UMusicClockComponent::CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition)
@@ -160,7 +158,6 @@ void UMusicClockComponent::UpdateClock()
 	if (ClockDriver)
 	{
 		ClockDriver->UpdateClockForGameFrame();
-		MusicTimerManager->UpdateForGameFrame(ClockDriver->CurrentSongPos);
 
 		BroadcastSongPosChanges(TimebaseForBarAndBeatEvents);
 		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::AudioRenderTime);
@@ -440,11 +437,6 @@ void UMusicClockComponent::GetCurrentTimeSignature(int& OutNumerator, int& OutDe
 		OutNumerator = ClockDriver->TimeSignatureNum;
 		OutDenominator = ClockDriver->TimeSignatureDenom;
 	}
-}
-
-FTimeSignature UMusicClockComponent::GetCurrentTimeSignatureStruct() const
-{
-	return ClockDriver ? FTimeSignature(ClockDriver->TimeSignatureNum, ClockDriver->TimeSignatureDenom) : FTimeSignature(0, 0);
 }
 
 float UMusicClockComponent::GetCurrentBarsPerSecond() const
@@ -783,44 +775,6 @@ void UMusicClockComponent::SetDisplayName(FString Name)
 }
 #endif
 
-FMusicTimerHandle UMusicClockComponent::BP_AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecute TimerDelegate)
-{
-	if (!StartTime.IsSet())
-	{
-		StartTime = Quantize(GetCurrentTimestamp(Timebase), TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
-	}
-
-	return MusicTimerManager->BP_AddTimer(TimeInterval, StartTime.GetValue(), Timebase, bLooping, TimerDelegate);
-}
-
-FMusicTimerHandle UMusicClockComponent::AddTimerNative(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FSimpleDelegate TimerDelegate)
-{
-	if (!StartTime.IsSet())
-	{
-		StartTime = Quantize(GetCurrentTimestamp(Timebase), TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
-	}
-
-	return MusicTimerManager->AddTimerNative(TimeInterval, StartTime.GetValue(), Timebase, bLooping, TimerDelegate);
-}
-
-void UMusicClockComponent::RemoveTimer(const FMusicTimerHandle& Handle)
-{
-	MusicTimerManager->RemoveTimer(Handle);
-}
-
-void UMusicClockComponent::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
-{
-	MusicTimerManager->PauseTimer(Handle, bPause);
-}
-
-FMusicTimestamp UMusicClockComponent::Quantize(const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const
-{
-	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
-	float Tick = MapEvaluator.MusicTimestampToTick(Time);
-	int32 QuantizedTick = MapEvaluator.QuantizeTickToNearestSubdivision(FMath::FloorToInt32(Tick), InDirection, QuantizationInterval);
-	return MapEvaluator.TickToMusicTimestamp(QuantizedTick);
-}
-
 const FMidiSongPos& UMusicClockComponent::GetSongPos(ECalibratedMusicTimebase Timebase) const
 {
 	return GetCurrentSongPosInternal(Timebase);
@@ -1063,3 +1017,4 @@ FMusicalTime UMusicClockComponent::Quantize(const FMusicalTime& MusicalTime, int
 	Result.TickInBar = static_cast<int32>((Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
 	return Result;
 }
+

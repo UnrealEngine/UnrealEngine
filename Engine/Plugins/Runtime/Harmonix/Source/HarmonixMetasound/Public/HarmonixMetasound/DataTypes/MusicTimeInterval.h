@@ -3,31 +3,21 @@
 #pragma once
 
 #include "MidiClock.h"
-#include "MusicTimeInterval.generated.h"
-
-USTRUCT(BlueprintType)
-struct HARMONIXMETASOUND_API FMusicTimeInterval
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Time Interval Settings")
-	EMidiClockSubdivisionQuantization Interval = EMidiClockSubdivisionQuantization::Beat;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Time Interval Settings")
-	EMidiClockSubdivisionQuantization Offset = EMidiClockSubdivisionQuantization::Beat;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Time Interval Settings")
-	int32 IntervalMultiplier = 1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Time Interval Settings")
-	int32 OffsetMultiplier = 0;
-
-	float GetIntervalBeats(const FTimeSignature& TimeSignature) const;
-	float GetOffsetBeats(const FTimeSignature& TimeSignature) const;
-};
 
 namespace Harmonix
 {
+	struct FMusicTimeInterval
+	{
+		EMidiClockSubdivisionQuantization Interval = EMidiClockSubdivisionQuantization::Beat;
+		EMidiClockSubdivisionQuantization Offset = EMidiClockSubdivisionQuantization::Beat;
+		uint16 IntervalMultiplier = 1;
+		uint16 OffsetMultiplier = 0;
+
+		HARMONIXMETASOUND_API float GetIntervalBeats(const FTimeSignature& TimeSignature) const;
+
+		HARMONIXMETASOUND_API float GetOffsetBeats(const FTimeSignature& TimeSignature) const;
+	};
+
 	HARMONIXMETASOUND_API void IncrementTimestampByInterval(
 			FMusicTimestamp& Timestamp,
 			const FMusicTimeInterval& Interval,

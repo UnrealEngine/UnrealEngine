@@ -4,7 +4,6 @@
 #include "Components/ActorComponent.h"
 #include "Evaluation/IMovieSceneCustomClockSource.h"
 #include "Harmonix/MusicalTimebase.h"
-#include "HarmonixMetasound/Components/MusicTimerManager.h"
 #include "HarmonixMetasound/MusicClock/MusicClockState.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
@@ -22,7 +21,6 @@ namespace Metasound { class FMetasoundGenerator; }
 struct FMusicalTimeSpan;
 class UAudioComponent;
 class FMusicClockDriverBase;
-class FMusicTimer;
 
 UENUM(BlueprintType)
 enum class EMusicClockDriveMethod : uint8
@@ -143,14 +141,6 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API void GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator) const;
-
-	/**
-	 * Get The Current Time Signature
-	 *
-	 * 0 if the clock is stopped
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API FTimeSignature GetCurrentTimeSignatureStruct() const;
 
 	/**
 	 * Get The Current Bars per Second.
@@ -368,40 +358,6 @@ public:
 
 	UE_API const ISongMapEvaluator& GetSongMaps() const;
 
-	/**
-	 * Adds a musical timer.
-	 *
-	 * @param TimerInterval  Interval configuration for the timer.
-	 * @param StartTime      Optional start time. If unset, the current musical
-	 *                       time (floored) is used.
-	 * @param Timebase       Timebase used to evaluate the timer.
-	 * @param bLooping       Whether the timer should loop.
-	 * @param TimerDelegate  Delegate executed when the timer fires.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
-	FMusicTimerHandle BP_AddTimer(const FMusicTimeInterval& TimerInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecute TimerDelegate);
-
-	/**
-	 * Adds a musical timer.
-	 *
-	 * @param TimerInterval  Interval configuration for the timer.
-	 * @param StartTime      Optional start time. If unset, the current musical
-	 *                       time (floored) is used.
-	 * @param Timebase       Timebase used to evaluate the timer.
-	 * @param bLooping       Whether the timer should loop.
-	 * @param TimerDelegate  Delegate executed when the timer fires.
-	 */
-	UE_API FMusicTimerHandle AddTimerNative(const FMusicTimeInterval& TimerInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FSimpleDelegate TimerDelegate);
-
-	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
-	UE_API void RemoveTimer(const FMusicTimerHandle& Handle);
-
-	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
-	UE_API void PauseTimer(const FMusicTimerHandle& Handle, bool bPause);
-
-	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
-	FMusicTimestamp Quantize(const FMusicTimestamp& Time, EMidiClockSubdivisionQuantization QuantizationInterval, EMidiFileQuantizeDirection InDirection) const;
-
 #if !UE_BUILD_SHIPPING
 	// A short string description of the clock, for debugging, like song name or animation name or whatever is driving it.
 	UE_API FString GetDisplayName() const;
@@ -449,6 +405,16 @@ public:
 
 protected:
 
+	/**
+     *
+	 * Default Clock Advance Rate
+	 * used for Wall clock with no tempo map
+	 *
+	 * NOT THE CURRENT RUNNING TEMPO
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
+	float DefaultClockAdvanceRate = 1.0f;
+	
 	/**
 	 * Default Tempo (BPM)
 	 * used for Wall clock with no tempo map
@@ -548,8 +514,6 @@ public:
 	virtual bool CanAuditionInEditor() const override { return false; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 	
-	UE_API bool HasValidClockDriver() const { return ClockDriver.IsValid(); }
-
 private:
 	friend class  UMidiClockUpdateSubsystem;
 
@@ -565,9 +529,6 @@ private:
 	FString DisplayName;
 #endif
 	
-	UPROPERTY(Transient)
-	TObjectPtr<UMusicTimerManager> MusicTimerManager;
-
 	static TNotNull<UMusicClockComponent*> CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition);
 	
 	UE_API void CreateClockDriver();
