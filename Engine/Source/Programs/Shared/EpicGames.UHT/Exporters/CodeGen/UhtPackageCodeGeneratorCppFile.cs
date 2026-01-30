@@ -245,7 +245,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append($"\t\tif (!Z_Registration_Info_UPackage_{strippedName}.OuterSingleton)\r\n")
 							.Append("\t\t{\r\n");
 
-
 						builder.AppendInstances(packageSingletons, 
 							builder => builder.Append("\t\tstatic UObject* (*const SingletonFuncArray[])() = {\r\n"),
 							(builder, fieldObj) => builder.Append($"\t\t\t(UObject* (*)())").Append(ObjectInfos[fieldObj.ObjectTypeIndex].RegisteredSingletonName).Append(",\r\n"),
