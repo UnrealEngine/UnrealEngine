@@ -1091,9 +1091,33 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNetTemporary)
 }
 
 // Tests for TearOff
+class FTearOffAndFlushTestFixture : public FReplicationSystemServerClientTestFixture
+{
+public:
+	void UpdateAndVerifyThatAllInternalIndicesAreReleased(uint32 MaxIterattions = 3)
+	{
+		for (uint32 It = 0U; It < MaxIterattions; ++It)
+		{
+			Server->UpdateAndSend({Clients});
+		}
+		
+		bool bHasInternalObjectsPendingDestroy = false;
+		// Verify that we have released all internal objects and have no pending references.
+		{
+			UE::Net::Private::FNetRefHandleManager* NetRefHandleManager = &Server->ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+			UE_NET_ASSERT_EQ(NetRefHandleManager->GetObjectsPendingDestroy().Num(), 0);
+		}
+
+		for (FReplicationSystemTestClient* Client : Clients)
+		{
+			UE::Net::Private::FNetRefHandleManager* NetRefHandleManager = &Client->ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+			UE_NET_ASSERT_EQ(NetRefHandleManager->GetObjectsPendingDestroy().Num(), 0);
+		}
+	}
+};
 
 // Test TearOff for existing confirmed object
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffExistingObject)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffExistingObject)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1134,7 +1158,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffExisti
 }
 
 // Test TearOff for new object
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffOnNewlyCreatedObject)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffOnNewlyCreatedObject)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1171,7 +1195,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffOnNewl
 }
 
 // Test TearOff resend for existing confirmed object with no state changes
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffResendForExistingObjectWithoutDirtyState)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffResendForExistingObjectWithoutDirtyState)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1215,7 +1239,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffResend
 }
 
 // Test TearOff for new object and resend, this requires creation info to be cached.
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffImmediateOnNewlyCreatedObjectResend)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffImmediateOnNewlyCreatedObjectResend)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1253,7 +1277,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffImmedi
 }
 
 // Test TearOff for new object and resend if not fitting in packet, this requires creation info to be cached and that we retain object in scope
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffImmediateOnNewlyCreatedObjectIfNotSentOnFirstUpdate)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffImmediateOnNewlyCreatedObjectIfNotSentOnFirstUpdate)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1291,7 +1315,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffImmedi
 }
 
 // Test TearOff for new subobject and resend, this requires creation info to be cached.
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffImmediateOnNewlyCreatedSubObjectResend)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffImmediateOnNewlyCreatedSubObjectResend)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1339,7 +1363,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffImmedi
 	UE_NET_ASSERT_EQ(ServerSubObject->IntA, ClientSubObjectThatWillBeTornOff->IntA);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDefferedTearOffOnNewlyCreatedObjectResend)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestDefferedTearOffOnNewlyCreatedObjectResend)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1384,7 +1408,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDefferedTearO
 }
 
 // Test TearOff for existing not yet confirmed object
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffObjectPendingCreateConfirmation)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffObjectPendingCreateConfirmation)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1425,7 +1449,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffObject
 }
 
 // Test TearOff for existing object pending destroy (should do nothing)
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffExistingObjectPendingDestroy)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffExistingObjectPendingDestroy)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1469,7 +1493,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffExisti
 }
 
 // Test TearOff resend 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffResend)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffResend)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1518,7 +1542,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffResend
 }
 
 // Test TearOff does not pickup statechanges after tear off
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTornedOffObjectDoesNotCopyStateChanges)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTornedOffObjectDoesNotCopyStateChanges)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1567,7 +1591,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTornedOffObje
 }
 
 // Test TearOff and SubObjects, SubObjects must apply state?
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestImmediateTearOffExistingObjectWithSubObject)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestImmediateTearOffExistingObjectWithSubObject)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1585,9 +1609,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestImmediateTear
 	ServerSubObject->IntA = 1;
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Store Pointer to objects
 	UTestReplicatedIrisObject* ClientObjectThatWillBeTornOff = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
@@ -1605,17 +1627,420 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestImmediateTear
 	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
 
 	// Send and deliver packet
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, true);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({Client});
 
 	// Verify that ClientObject is torn-off and that the final state was applied to subObject 
 	UE_NET_ASSERT_EQ(ServerSubObject->IntA, ClientSubObjectThatWillBeTornOff->IntA);
-	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == nullptr);
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
+/**
+ * Below follows a series of tests that ensure that we do not leak internal net objects when doing tear off and flush in combination with subobject filtering
+ */
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestAddCondNeverSubObjectAndTearOffSameFrame)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	// Store Pointer to objects
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
+
+	// TearOff the object using immediate tear-off
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that we cannot find the objects on the client
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) == nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == nullptr);
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestAddCondNeverSubObjectAndTearOffSameFrameDelayBeforeSend)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	// Store Pointer to objects
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
+
+	// TearOff the object using immediate tear-off
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
+
+	// Do a few updates without sending
+	Server->UpdateAndSend({});
+	Server->UpdateAndSend({});
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that we cannot find the objects on the client
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) == nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == nullptr);
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestAddCondNeverSubObjectAndTearOffSameFrameLostPacket)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	// Store Pointer to objects
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) != nullptr);
+
+	// TearOff the object using immediate tear-off
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
+
+	// Send and drop packet
+	Server->UpdateAndSend({Client}, /* bDeliver = */ false);
+
+	// Update without sending
+	Server->UpdateAndSend({});
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that we cannot find the objectson the client
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle) == nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == nullptr);
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestAddCondNeverSubObjectAndDestroyRootWithFlushRootSameFrame)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestCreateRootAndCondNeverSubObjectAndDestroyRootWithFlushRootSameFrame)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::VeryVerbose);
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({});
+
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({});
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
+
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestAddCondNeverSubObjectAndDestroyRootWithFlushRootSameFrameDelayBeforeSend)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Do a few updates without sending
+	Server->UpdateAndSend({});
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
+// Verify that we release all references to filtered out subobjects
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestAddCondNeverSubObjectAndDestroyRootWithFlushRootSameFrameLostPacket)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Send and drop packet
+	Server->UpdateAndSend({Client}, /* bDeliver = */ false);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestFilterOutCreatedCondNeverSubObjectAndDestroyRootWithFlush)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that subobject exists
+	UTestReplicatedIrisObject* ClientSubObjectThatWillBeDestroyedWithFlush = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(ClientSubObjectThatWillBeDestroyedWithFlush != nullptr);
+
+	// Now filter out the subobject, as it was created before being filtered out it will be destroyed
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	// Just dirty it
+	++ServerSubObject->IntA;
+
+	// End replication of root.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+
+	// Verify that we did not get the final value as object was filtered out, we get away with this due the the fact that we keep all objects created on the client until GC
+	UE_NET_ASSERT_NE(ClientSubObjectThatWillBeDestroyedWithFlush->IntA, ServerSubObject->IntA);
+}
+
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestFilterOutCreatedCondNeverSubObjectAndTearOff)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that subobject exists
+	UTestReplicatedIrisObject* ClientSubObjectThatWillBeDestroyedWithFlush = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(ClientSubObjectThatWillBeDestroyedWithFlush != nullptr);
+
+	// Now filter out the subobject, but as we have created it must still replicate it with the tear-off.
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	// Just dirty it
+	++ServerSubObject->IntA;
+
+	// End replication of root.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+
+	// Verify that we did not get the final value as object was filtered out, we get away with this due the the fact that we keep all objects created on the client until GC
+	UE_NET_ASSERT_NE(ClientSubObjectThatWillBeDestroyedWithFlush->IntA, ServerSubObject->IntA);
+}
+
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestFilterOutCondNeverSubObjectAndRenabledBeforeDestroyRootWithFlush)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::VeryVerbose);
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+
+	// Filter out the subobject
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that subobject does not exists
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == nullptr);
+
+	// Re-enable filtered out the subobject
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_None);
+
+	// End replication of root.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that subobject exists
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) != nullptr);
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that subobject does not exists
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == nullptr);
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
+}
+
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestFilterOutCondNeverSubObjectAndRenabledBeforeTearOff)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Spawn second object on server as a subobject
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+
+	// Filter out the subobject
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that subobject does not exists
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == nullptr);
+
+	// Re-enable filtered out the subobject
+	Server->GetReplicationBridge()->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_None);
+
+	// Set a value that we can find to verify that the SubObject included state
+	ServerSubObject->IntA = 3;
+
+	// End replication of root.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
+
+	const int32 PreUpdateCreatedObjectCount = Client->CreatedObjects.Num();
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	const int32 PostUpdateCreatedObjectCount = Client->CreatedObjects.Num();
+	UE_NET_ASSERT_GT(PostUpdateCreatedObjectCount, PreUpdateCreatedObjectCount);
+
+	// We expect the SubObject to have been replicated so it should exist in the persistent CreatedObjects array on the client
+	UTestReplicatedIrisObject* ClientSubObject = Cast<UTestReplicatedIrisObject>(Client->CreatedObjects[PostUpdateCreatedObjectCount - 1].Get());
+	UE_NET_ASSERT_EQ(ServerSubObject->IntA, ClientSubObject->IntA);
+
+	// Verify that subobject does not exists as a replicated object
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == nullptr);
+
+	// Verify that we have released all internal objects and have no pending references.
+	UpdateAndVerifyThatAllInternalIndicesAreReleased();
 }
 
 // Test TearOff and SubObjects, SubObjects must apply state?
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestImmediateTearOffExistingObjectWithSubObjectDroppedData)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestImmediateTearOffExistingObjectWithSubObjectDroppedData)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1664,13 +2089,12 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestImmediateTear
 
 	// Verify that ClientObject is torn-off and that the final state was applied to subObject 
 	UE_NET_ASSERT_EQ(ServerSubObject->IntA, ClientSubObjectThatWillBeTornOff->IntA);
-	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) == nullptr);
 }
 
 // Test creating a subobject after the root is already torn off
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreatingSubobjectAfterRootObjectTearOff)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestCreatingSubobjectAfterRootObjectTearOff)
 {
-
 	// Add a client
 	FReplicationSystemTestClient* Client = CreateClient();
 
@@ -1902,7 +2326,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestReplicatedSub
 
 
 // Test tear-off object in PendingCreate state to ensure that tear-off logic works as expected
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffObjectWithNoFragmentsDoesNotTriggerCheckIfPendingCreateWhenDestroyed)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffObjectWithNoFragmentsDoesNotTriggerCheckIfPendingCreateWhenDestroyed)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1925,7 +2349,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffObject
 }
 
 // Test tear-off subobject in PendingCreate state to ensure that tear-off logic works as expected
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffSubObjectWithNoFragmentsDoesNotTriggerCheckIfPendingCreateWhenDestroyed)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffSubObjectWithNoFragmentsDoesNotTriggerCheckIfPendingCreateWhenDestroyed)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -1952,7 +2376,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffSubObj
 }
 
 // Test TearOff and SubObjects, SubObjects must apply state?
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffNextUpdateExistingObjectWithSubObject)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffNextUpdateExistingObjectWithSubObject)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -2000,7 +2424,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffNextUp
 }
 
 // Test TearOff and destroy of SubObjects that are still pending create/tearoff
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffNextUpdateExistingObjectWithSubObjectPendingCreation)
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestTearOffNextUpdateExistingObjectWithSubObjectPendingCreation)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	FNetRefHandleManager* NetRefHandleManager = &ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
@@ -2620,6 +3044,9 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedOb
 	// Send and deliver packet
 	Server->UpdateAndSend({Client});
 
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
 	// We expect object to no longer exist on client and server
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
@@ -2702,6 +3129,9 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedOb
 	// Update and send to all 
 	Server->UpdateAndSend(Clients);
 
+	// Send and deliver packet
+	Server->UpdateAndSend(Clients);
+
 	// We now expect object to be considered fully destroyed.
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
@@ -2756,6 +3186,9 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObject
 	// Send and deliver packet
 	Server->UpdateAndSend({Client});
 
+	// Send and deliver packet, really to process delivery notifications.
+	Server->UpdateAndSend({Client});
+
 	// We expect object to no longer exist on client and server
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
@@ -2771,8 +3204,6 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObject
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObjectAsyncStopReplicationForSubObject)
 {
-	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
-
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
 	// Add a client
@@ -2834,6 +3265,9 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObject
 	// We expect Object to still exist on client and server
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
 
 	// We expect SubObject to no longer exist on client and server
 	UE_NET_ASSERT_TRUE(Cast<UReplicatedTestObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) == nullptr);
@@ -2913,6 +3347,9 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObject
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
 	// Should be pending stop replication
 	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// Send and deliver packet to all clients
+	Server->UpdateAndSend(Clients);
 
 	// Send and deliver packet to all clients
 	Server->UpdateAndSend(Clients);
@@ -3023,8 +3460,6 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedOb
 /** Test combinations of start / stop / start for stable object using flush. */
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStableStartFlushStartStopStartReplication)
 {
-	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
-
 	const TCHAR* StableObjectName = TEXT("StableObjectName");
 
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
@@ -3098,8 +3533,6 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStableStartFl
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedObjectMultiStartStopStartReplicationWithTwoClients)
 {
-	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
-
 	const TCHAR* StableObjectName = TEXT("StableObjectName");
 
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;

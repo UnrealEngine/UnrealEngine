@@ -240,7 +240,7 @@ void UReplicationBridge::InternalDetachInstanceFromNetRefHandle(UE::Net::Private
 
 	if (FReplicationInstanceProtocol* InstanceProtocol = const_cast<FReplicationInstanceProtocol*>(NetRefHandleManager->DetachInstanceProtocol(InternalObjectIndex)))
 	{
-		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalDetachInstanceToNetHandle Detached: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
+		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalDetachInstanceFromNetHandle Detached: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
 
 		if (bUnBindInstanceProtocol && EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))
 		{
@@ -312,11 +312,11 @@ void UReplicationBridge::InternalFinishDestroyLocalObject(UE::Net::Private::FInt
 	// If the object are a member of any groups we need to remove it to make sure that we update filtering
 	GetReplicationSystem()->GetReplicationSystemInternal()->RemoveFromAllGroups(InternalReplicationIndex);
 
+	// Destroy NetObject and remove it from all scoping.
+	InternalDestroyNetObject(InternalReplicationIndex);
+
 	// If we have any attached SubObjects, finish destroy for them as well.
 	InternalFinishDestroyLocalSubObjects(InternalReplicationIndex, EndReplicationFlags);
-
-	// Finally Destroy NetObject and remove it from all scoping.
-	InternalDestroyNetObject(InternalReplicationIndex);
 }
 
 void UReplicationBridge::DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplicationFlags EndReplicationFlags)
@@ -373,17 +373,11 @@ void UReplicationBridge::InternalStartDestroyLocalSubObjects(UE::Net::Private::F
 	{
 		for (FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetChildSubObjects(OwnerInternalIndex))
 		{
-			// Tag subobject for destroy. The check against the scope is needed since the subobjects array might contain subobjects already pending destroy.
-			if (NetRefHandleManager->IsScopableIndex(SubObjectInternalIndex))
+			FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
+			if (!(SubObjectData.bFlush || SubObjectData.bNetObjectIsPendingDestroy))
 			{
-				FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
-
 				SubObjectData.bPendingEndReplication = 1U;
-				if (!SubObjectData.bFlush)
-				{
-					UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalStartDestroySubObjects %s"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectInternalIndex));	
-					InternalStartDestroyLocalObject(SubObjectInternalIndex, Flags);				
-				}
+				InternalStartDestroyLocalObject(SubObjectInternalIndex, Flags);				
 			}
 		}
 	}
@@ -398,14 +392,9 @@ void UReplicationBridge::InternalFinishDestroyLocalSubObjects(UE::Net::Private::
 	{
 		for (FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetChildSubObjects(OwnerInternalIndex))
 		{
-			// Tag subobject for destroy. The check against the scope is needed since the subobjects array might contain subobjects already pending destroy.
-			if (NetRefHandleManager->IsScopableIndex(SubObjectInternalIndex))
-			{
-				UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalFinishDestroySubObjects %s"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectInternalIndex));
-				FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
-				SubObjectData.bPendingEndReplication = 1U;
-				InternalFinishDestroyLocalObject(SubObjectInternalIndex, Flags);
-			}
+			FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
+			SubObjectData.bPendingEndReplication = 1U;
+			InternalFinishDestroyLocalObject(SubObjectInternalIndex, Flags);
 		}
 	}
 }

@@ -40,6 +40,13 @@ static FAutoConsoleVariableRef CVarAllowCreateNetObjectForNetRefHandlePendingDes
 	TEXT("If set to true we allow creation of a new NetObject for a NetRefHandle pending destroy that might still be replicating data to client. This is currently not fully supported and can lead to issues on the client.")
 );
 
+static int32 WarnIfPendingDestroyUpdateCount = 256;
+static FAutoConsoleVariableRef CVarWarnIfPendingDestroyUpdateCount(
+	TEXT("net.Iris.WarnIfPendingDestroyUpdateCount"),
+	WarnIfPendingDestroyUpdateCount,
+	TEXT("Output warning if an NetObject is stuck in pending destroy for more than WarnIfPendingDestroyUpdateCount updates.")
+);
+
 static_assert(GetDetachReasonBitsNeeded() <= 8U, "EInternalDetachReason is a uint8");
 
 const TCHAR* LexToString(EInternalDetachReason DetachReason)
@@ -652,8 +659,8 @@ void FNetRefHandleManager::DestroyNetObjectByIndex(FInternalNetRefIndex Internal
 	{
 		FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
 
-		// If object already is marked for flush, we only need to remove it from scope.
-		if (!Data.bFlush)
+		// If object already is marked for flush or pending destroy, we only need to remove it from scope.
+		if (!(Data.bFlush || Data.bNetObjectIsPendingDestroy))
 		{
 			// Just to catch misuse by bad code.
 			FInternalNetRefIndex FoundInternalIndex = RefHandleToInternalIndex.FindAndRemoveChecked(Data.RefHandle);
@@ -668,10 +675,13 @@ void FNetRefHandleManager::DestroyNetObjectByIndex(FInternalNetRefIndex Internal
 			NetHandleToInternalIndex.Remove(Data.NetHandle);
 
 			// We always defer the actual destroy
-			PendingDestroyInfos.Emplace(InternalIndex, Data.RefHandle);
+			PendingDestroyInfos.Emplace(InternalIndex, Data.RefHandle, UpdatePendingDestroyCounter);
 
 			// Before we can start replicating this RefHandle again, we need to first finish replication of previous incarnations of the object.
 			InternalIndicesReplicatingNetRefHandle.FindOrAdd(Data.RefHandle).Add(InternalIndex);
+
+			// Track that this object is marked for destroy so we can avoid calling it again
+			Data.bNetObjectIsPendingDestroy = true;
 		}
 
 		if (bKeepInScopeAndMarkForFlush)
@@ -717,6 +727,18 @@ void FNetRefHandleManager::DestroyObjectsPendingDestroy()
 
 			PendingDestroyInfos.RemoveAtSwap(It);
 		}
+		else if ((WarnIfPendingDestroyUpdateCount > 0) && uint32(UpdatePendingDestroyCounter - PendingDestroyInfos[It].PendingDestroyUpdateCount) >= uint32(WarnIfPendingDestroyUpdateCount))
+		{
+			UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::DestroyObjectsPendingDestroy: Object %s IsReferenced %u"), *PrintObjectFromIndex(InternalIndex), ReplicatedObjectRefCount[InternalIndex]);
+			if (ReplicatedObjectRefCount[InternalIndex] == 0)
+			{
+				for (FInternalNetRefIndex SubObjectIndex : GetSubObjects(InternalIndex))
+				{
+					UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::DestroyObjectsPendingDestroy: Due to SubObjectsObject %s IsReferenced %u"), *PrintObjectFromIndex(SubObjectIndex), ReplicatedObjectRefCount[SubObjectIndex]);
+				}
+			}
+			PendingDestroyInfos[It].PendingDestroyUpdateCount = UpdatePendingDestroyCounter;	
+		}
 	}
 	CSV_CUSTOM_STAT(IrisCommon, PendingDestroyInternalIndicesCount, (float)PendingDestroyInfos.Num(), ECsvCustomStatOp::Set);
 
@@ -724,6 +746,9 @@ void FNetRefHandleManager::DestroyObjectsPendingDestroy()
 	{
 		OnInternalNetRefIndicesFreed.Broadcast(MakeConstArrayView(FreedInternalIndices));
 	}
+
+	// We use a counter instead of time to avoid issues when debugging
+	++UpdatePendingDestroyCounter;
 }
 
 bool FNetRefHandleManager::AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags)
@@ -1427,19 +1452,19 @@ FString FNetRefHandleManager::PrintObjectFromIndex(FInternalNetRefIndex ObjectIn
 			return FString::Printf(TEXT("UnassignedObject (InternalIndex: %u)"), ObjectIndex);
 		}
 
-		const FNetRefHandle NetRefHandle = GetNetRefHandleFromInternalIndex(ObjectIndex);
 		const FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(ObjectIndex);
+		const FNetRefHandle NetRefHandle = ObjectData.RefHandle;
 
 		if (ObjectData.SubObjectRootIndex == InvalidInternalIndex)
 		{
-			return FString::Printf(TEXT("RootObject %s (InternalIndex: %u) (%s)"), *GetNameSafe(ReplicatedInstances[ObjectIndex]), ObjectIndex, *NetRefHandle.ToString());
+			return FString::Printf(TEXT("RootObject %s (InternalIndex: %u) (%s) Protocol: (%s)"), *GetNameSafe(ReplicatedInstances[ObjectIndex]), ObjectIndex, *NetRefHandle.ToString(), ObjectData.Protocol->DebugName->Name);
 		}
 		else
 		{
 			const FNetRefHandle RootNetRefHandle = GetNetRefHandleFromInternalIndex(ObjectData.SubObjectRootIndex);
-			return FString::Printf(TEXT("SubObject %s (InternalIndex: %u) (%s) tied to RootObject %s (InternalIndex: %u) (%s)"), 
+			return FString::Printf(TEXT("SubObject %s (InternalIndex: %u) (%s) tied to RootObject %s (InternalIndex: %u) (%s) Protocol: (%s)"), 
 								*GetNameSafe(ReplicatedInstances[ObjectIndex]), ObjectIndex, *NetRefHandle.ToString(),
-								*GetNameSafe(ReplicatedInstances[ObjectData.SubObjectRootIndex]), ObjectData.SubObjectRootIndex, *RootNetRefHandle.ToString());
+								*GetNameSafe(ReplicatedInstances[ObjectData.SubObjectRootIndex]), ObjectData.SubObjectRootIndex, *RootNetRefHandle.ToString(), ObjectData.Protocol->DebugName->Name);
 		}
 	}
 	else

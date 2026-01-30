@@ -719,7 +719,18 @@ uint32 FReplicationWriter::GetFlushStatus(uint32 InternalIndex, const FReplicati
 
 	if (FlushFlagsToTest == EFlushFlags::FlushFlags_None)
 	{
-		return FlushFlags;
+		return EFlushFlags::FlushFlags_None;
+	}
+
+	if (Info.IsSubObject)
+	{
+		// If owner is PendingDestroy it means that this subobject has been filtered out and should not trigger a flush.
+		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
+		const FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
+		if (OwnerInfo.GetState() == EReplicatedObjectState::PendingDestroy)
+		{
+			return EFlushFlags::FlushFlags_None;
+		}
 	}
 
 	if (!!(FlushFlagsToTest & EFlushFlags::FlushFlags_FlushState) && (Info.HasDirtyChangeMask || HasInFlightStateChanges(InternalIndex, Info) || IsObjectPartOfActiveHugeObject(InternalIndex)))
@@ -740,8 +751,11 @@ uint32 FReplicationWriter::GetFlushStatus(uint32 InternalIndex, const FReplicati
 
 	if (!Info.IsSubObject && FlushFlags != FlushFlagsToTest)
 	{
-		// Check status of SubObjects as well.
-		for (uint32 SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+		// Check status of SubObjects that are not filtered out as well.
+		FReplicationConditionals::FSubObjectsToReplicateArray SubObjectsToReplicate;
+		ReplicationConditionals->GetSubObjectsToReplicate(Parameters.ConnectionId, InternalIndex, SubObjectsToReplicate);
+
+		for (uint32 SubObjectIndex : SubObjectsToReplicate)
 		{
 			const FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
 			FlushFlags |= GetFlushStatus(SubObjectIndex, SubObjectInfo, FlushFlagsToTest);
@@ -1002,11 +1016,6 @@ void FReplicationWriter::UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInter
 
 	for (FInternalNetRefIndex InternalObjectIndex : ObjectsWithDirtyConditionals)
 	{
-		// Better safe than sorry, we do not want to dirty something going out of scope.
-		if (!ObjectsInScope.GetBit(InternalObjectIndex))
-		{
-			continue;
-		}
 		FReplicationInfo& Info = ReplicatedObjects[InternalObjectIndex];
 		if (Info.GetState() != EReplicatedObjectState::Invalid && Info.GetState() < EReplicatedObjectState::PendingDestroy)
 		{
@@ -1017,11 +1026,15 @@ void FReplicationWriter::UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInter
 				const FInternalNetRefIndex RootInternalObjectIndex = ObjectData.SubObjectRootIndex;
 				FReplicationInfo& OwnerInfo = ReplicatedObjects[RootInternalObjectIndex];
 
-				if (ObjectsInScope.GetBit(RootInternalObjectIndex) && (OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy))
+				if ((OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy))
 				{
 					UE_LOG_REPWRITER(Verbose, TEXT("UpdateDirtyGlobalLifetimeConditionals for - %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(RootInternalObjectIndex)));
 						
-					MarkObjectDirty(RootInternalObjectIndex, "UpdateDirtyGlobalLifetimeConditionals");
+					// Better safe than sorry, we do not want to dirty something going out of scope.
+					if (ObjectsInScope.GetBit(RootInternalObjectIndex))
+					{
+						MarkObjectDirty(RootInternalObjectIndex, "UpdateDirtyGlobalLifetimeConditionals");
+					}
 					OwnerInfo.HasDirtyConditionals = 1U;
 					OwnerInfo.HasDirtySubObjects = 1U;
 				}
@@ -1030,7 +1043,11 @@ void FReplicationWriter::UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInter
 			{
 				UE_LOG_REPWRITER(Verbose, TEXT("UpdateDirtyGlobalLifetimeConditionals for - %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex)));
 	
-				MarkObjectDirty(InternalObjectIndex, "UpdateDirtyGlobalLifetimeConditionals2");
+				// Better safe than sorry, we do not want to dirty something going out of scope.
+				if (ObjectsInScope.GetBit(InternalObjectIndex))
+				{
+					MarkObjectDirty(InternalObjectIndex, "UpdateDirtyGlobalLifetimeConditionals2");
+				}
 				Info.HasDirtyConditionals = 1U;
 				Info.HasDirtySubObjects = 1U;
 			}
@@ -1123,15 +1140,6 @@ void FReplicationWriter::InternalUpdateDirtyChangeMasks(const FChangeMaskCache& 
 	}
 
 	//UE_LOG_REPWRITER(VeryVerbose, TEXT("FReplicationWriter::UpdateDirtyChangeMasks() Updated %u Objects for ConnectionId:%u, ReplicationSystemId: %u."), CachedChangeMasks.Indices.Num(), Parameters.ConnectionId, Parameters.ReplicationSystem->GetId());	
-}
-
-void FReplicationWriter::NotifyDestroyedObjectPendingEndReplication(FInternalNetRefIndex ObjectInternalIndex)
-{
-	const FReplicationInfo& ReplicationInfo = GetReplicationInfo(ObjectInternalIndex);
-	if (ReplicationInfo.GetState() == EReplicatedObjectState::PendingCreate)
-	{
-		StopReplication(ObjectInternalIndex);
-	}
 }
 
 const FNetBitArray& FReplicationWriter::GetObjectsRequiringPriorityUpdate() const
@@ -1312,6 +1320,16 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 					SetState(InternalIndex, EReplicatedObjectState::PendingTearOff);
 					SetState(InternalIndex, EReplicatedObjectState::Destroyed);
 					StopReplication(InternalIndex);
+
+					// Cleanup any filtered out subobjects that are still in PendingCreate
+					for (uint32 SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+					{
+						const FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
+						if (SubObjectInfo.GetState() == EReplicatedObjectState::PendingCreate && SubObjectInfo.IsFilteredOutSubObjectPendingCreate)
+						{
+							StopReplication(SubObjectIndex);
+						}
+					}
 				}
 				else
 				{
@@ -1341,6 +1359,19 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 
 			// It is now safe to stop tracking this object
 			StopReplication(InternalIndex);
+
+			if (RecordInfo.WroteTearOff)
+			{
+				// Cleanup any filtered out subobjects that are still in PendingCreate
+				for (uint32 SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+				{
+					const FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
+					if (SubObjectInfo.GetState() == EReplicatedObjectState::PendingCreate && SubObjectInfo.IsFilteredOutSubObjectPendingCreate)
+					{
+						StopReplication(SubObjectIndex);
+					}
+				}
+			}
 
 			if (CurrentState == EReplicatedObjectState::CancelPendingDestroy)
 			{
@@ -2086,15 +2117,23 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 		EffectiveMaxDestroyObjectCount = static_cast<uint32>(MaxDestroyObjectsPerFrame) - WriteContext.WrittenDestroyObjectCount;
 	}
 
-	auto AreSubObjectsReadyToBeDestroyed = [this](uint32 InternalIndex)
+	auto AreSubObjectsReadyToBeDestroyed = [this](uint32 InternalIndex, const FReplicationConditionals::FSubObjectsToReplicateArray& FilteredSubObjects, TArrayView<const FInternalNetRefIndex>& SubObjects)
 	{
-		for (uint32 SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+		for (uint32 SubObjectIndex : SubObjects)
 		{
 			FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
 			const EReplicatedObjectState SubObjectState = SubObjectInfo.GetState();
+
 			// A subobject may have stopped replicating immediately when going out of scope if it was never replicated to begin with.
 			if (SubObjectState == EReplicatedObjectState::Invalid)
 			{
+				continue;
+			}
+
+			// Filtered out subobjects still in PendingCreate can be stopped.
+			if (SubObjectState == EReplicatedObjectState::PendingCreate && !FilteredSubObjects.Contains(SubObjectIndex))
+			{
+				StopReplication(SubObjectIndex);
 				continue;
 			}
 
@@ -2145,6 +2184,9 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 			continue;
 		}
 
+		// Lookup once.
+		TArrayView<const FInternalNetRefIndex> AllSubObjects = NetRefHandleManager->GetSubObjects(InternalIndex);
+
 		if (Info.GetState() == EReplicatedObjectState::WaitOnFlush)
 		{
 			if (GetFlushStatus(InternalIndex, Info, Info.FlushFlags) != EFlushFlags::FlushFlags_None)
@@ -2156,9 +2198,9 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 			if (Info.TearOff)
 			{
 				// Check that all subobjects are ready to be torn off too.
-				const bool bAllSubObjectsAreReadyToBeTornOff = [this, InternalIndex]()
+				const bool bAllSubObjectsAreReadyToBeTornOff = [this, InternalIndex, &AllSubObjects]()
 				{
-					for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+					for (const FInternalNetRefIndex SubObjectIndex : AllSubObjects)
 					{
 						FReplicationInfo& SubObjectInfo = ReplicatedObjects[SubObjectIndex];
 						if (SubObjectInfo.GetState() == EReplicatedObjectState::WaitOnFlush)
@@ -2194,7 +2236,11 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 			}
 		}
 
-		if (!AreSubObjectsReadyToBeDestroyed(InternalIndex))
+
+		FReplicationConditionals::FSubObjectsToReplicateArray SubObjectsToReplicate;
+		ReplicationConditionals->GetSubObjectsToReplicate(Parameters.ConnectionId, InternalIndex, SubObjectsToReplicate);
+
+		if (!AreSubObjectsReadyToBeDestroyed(InternalIndex, SubObjectsToReplicate, AllSubObjects))
 		{
 			bWroteAllDestroyedObjects = false;
 			continue;
@@ -2235,7 +2281,6 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 				Writer.WriteBits(static_cast<uint32>(ObjectData.CloseReason), GetCloseReasonBits());
 			}
 		}
-
 
 		EInternalDetachReason Reason = ObjectData.InternalDetachReason;
 
@@ -2278,7 +2323,7 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 		CreateObjectRecord(nullptr, Info, ObjectInfo, ObjectRecord);
 
 		// Fill in subobject record
-		for (const uint32 SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+		for (const uint32 SubObjectIndex : AllSubObjects)
 		{
 			FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
 			if (SubObjectInfo.GetState() == EReplicatedObjectState::Invalid)
@@ -2660,16 +2705,14 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		{
 			FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
 
-			// Better safe than sorry, we do not want to dirty something going out of scope.
-			if (!ObjectsInScope.GetBit(SubObjectIndex))
-			{
-				continue;
-			}
-
 			// Need to be a bit careful what we explicitly dirty here, as we might have subobjects waiting for creation confirmation.
 			if ((SubObjectInfo.GetState() != EReplicatedObjectState::Invalid && SubObjectInfo.GetState() < EReplicatedObjectState::PendingDestroy) && CanSendObject(SubObjectIndex))
 			{
-				MarkObjectDirty(SubObjectIndex, "UpdateGlobalConditional");				
+				// Better safe than sorry, we do not want to dirty something going out of scope.
+				if (ObjectsInScope.GetBit(SubObjectIndex))
+				{
+					MarkObjectDirty(SubObjectIndex, "UpdateGlobalConditional");
+				}
 				SubObjectInfo.HasDirtyConditionals = 1;
 			}
 
@@ -2679,7 +2722,9 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	}
 	Info.HasDirtyConditionals = 0;
 
-	const bool bAllowStateAndAttachmentSending = !Info.SubObjectPendingDestroy;
+	// For replicated subobject and tear off of created SubObjects that are filtered out by SubObject conditionals we want to replicate the destroy/tearoff but skip the data.
+	// Note: IsFilteredOutSubObjectTearOff will only be set to ensure that a SubObject which has been replicated before being filtered out is property released.
+	const bool bAllowStateAndAttachmentSending = !(Info.SubObjectPendingDestroy || Info.IsFilteredOutSubObjectTearOff);
 	const bool bIsObjectIndexForAttachment = IsObjectIndexForOOBAttachment(InternalIndex);
 	const bool bHasState = (bIsInitialState || Info.HasDirtyChangeMask) && !!WriteObjectTraits.bWriteState && bAllowStateAndAttachmentSending;
 	const bool bHasAttachments = (Info.HasAttachments || bIsObjectIndexForAttachment) && bAllowStateAndAttachmentSending;
@@ -3025,13 +3070,27 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		FReplicationConditionals::FSubObjectsToReplicateArray SubObjectsToReplicate;
 		ReplicationConditionals->GetSubObjectsToReplicate(Parameters.ConnectionId, InternalIndex, SubObjectsToReplicate);
 
-		// Patch up list with subobjects pending destroy.
+		// We need to do some additional logic for filtered out subobjects, pending destroy or tearoff
 		for (uint32 SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
 		{
-			const FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
-			if (SubObjectInfo.GetState() == EReplicatedObjectState::SubObjectPendingDestroy && !SubObjectsToReplicate.Contains(SubObjectIndex))
+			FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
+			if (SubObjectInfo.GetState() == EReplicatedObjectState::SubObjectPendingDestroy || (SubObjectInfo.IsCreationConfirmed && SubObjectInfo.TearOff))
 			{
-				SubObjectsToReplicate.Add(SubObjectIndex);
+				if (!SubObjectsToReplicate.Contains(SubObjectIndex))
+				{
+					SubObjectsToReplicate.Add(SubObjectIndex);
+					if (SubObjectInfo.TearOff)
+					{
+						SubObjectInfo.IsFilteredOutSubObjectTearOff = 1U;
+					}
+				}
+			}
+			else if (SubObjectInfo.GetState() == EReplicatedObjectState::PendingCreate)
+			{
+				if (!SubObjectsToReplicate.Contains(SubObjectIndex))
+				{
+					SubObjectInfo.IsFilteredOutSubObjectPendingCreate = 1U;
+				}
 			}
 		}
 		
@@ -3907,10 +3966,12 @@ uint32 FReplicationWriter::HandleObjectBatchSuccess(const FBatchInfo& BatchInfo,
 		// We did write the initial state, change the state to WaitOnCreateConfirmation
 		if (BatchObjectInfo.bIsInitialState)
 		{
+			Info.IsFilteredOutSubObjectPendingCreate = 0U;
 			SetState(BatchObjectInfo.InternalIndex, EReplicatedObjectState::WaitOnCreateConfirmation);
 		}
 		else if (Info.TearOff)
 		{
+			Info.IsFilteredOutSubObjectTearOff = 0U;
 			if (BatchObjectInfo.bSentTearOff)
 			{
 				SetState(BatchObjectInfo.InternalIndex, EReplicatedObjectState::PendingTearOff);

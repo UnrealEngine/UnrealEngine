@@ -131,6 +131,7 @@ public:
 		uint16 bPendingEndReplication : 1U = 0;
 		uint16 bHasCachedCreationInfo : 1U = 0;
 		uint16 bIsDebugObject : 1U = 0;
+		uint16 bNetObjectIsPendingDestroy : 1U = 0;
 
 		/** The factory responsible for instantiating this object */
 		FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
@@ -233,6 +234,7 @@ public:
 	{
 		FInternalNetRefIndex InternalIndex;
 		FNetRefHandle RefHandle;
+		uint32 PendingDestroyUpdateCount = 0U;
 	};
 
 	TConstArrayView<FPendingDestroyInfo> GetObjectsPendingDestroy() const { return MakeArrayView(PendingDestroyInfos); }
@@ -635,6 +637,9 @@ private:
 	// Protects parallel access to NextHandleId and RefHandleToInternalIndex when allocating NetRefHandles
 	FTransactionallySafeCriticalSection HandleSerialCriticalSection;
 #endif // UE_SUPPORT_PARALLEL_IRIS
+
+	// We have a running counter of update for debugging purposes
+	uint32 UpdatePendingDestroyCounter = 0U;
 };
 
 const FNetRefHandleManager::FReplicatedObjectData& FNetRefHandleManager::GetReplicatedObjectData(FInternalNetRefIndex InternalIndex) const

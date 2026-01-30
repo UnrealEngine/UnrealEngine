@@ -509,15 +509,15 @@ bool FReplicationSystemTestClient::UpdateAndSend(FReplicationSystemTestServer* S
 	bool bSuccess = false;
 
 	NetUpdate();
+	const bool bSentPacket = SendUpdate(Desc);
+	PostSendUpdate();
 
-	if (SendUpdate(Desc))
+	if (bSentPacket)
 	{
 		constexpr uint32 ServerRemoteConnectionId = 0x01;
 		DeliverTo(*Server, LocalConnectionId, ServerRemoteConnectionId, bDeliver);
 		bSuccess = true;
 	}
-
-	PostSendUpdate();
 
 	return bSuccess;
 }
@@ -563,18 +563,33 @@ void FReplicationSystemTestServer::DeliverTo(FReplicationSystemTestClient* Clien
 
 bool FReplicationSystemTestServer::UpdateAndSend(const TArrayView<FReplicationSystemTestClient*const>& Clients, bool bDeliver /*= true*/, const TCHAR* Desc)
 {
-	bool bSuccess = true;
+	bool bSentPackets = false;
 
 	NetUpdate();
 
+	TArray<FReplicationSystemTestClient*> ClientsWithData;
+	ClientsWithData.Reserve(Clients.Num());
+
+	FNetBitArray SentPackets;
+	SentPackets.Init(Clients.Num());
+
 	for (FReplicationSystemTestClient* Client : Clients)
 	{
-		bSuccess &= SendAndDeliverTo(Client, bDeliver, Desc);
+		if (SendTo(Client, Desc))
+		{
+			ClientsWithData.Add(Client);
+		}
 	}
 	
 	PostSendUpdate();
 
-	return bSuccess;
+	for (FReplicationSystemTestClient* Client : ClientsWithData)
+	{
+		DeliverTo(Client, bDeliver);
+		bSentPackets = true;
+	}
+
+	return bSentPackets;
 }
 
 //*****************************************************************************
