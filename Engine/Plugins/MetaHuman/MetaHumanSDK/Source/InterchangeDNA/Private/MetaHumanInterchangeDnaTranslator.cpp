@@ -830,7 +830,13 @@ bool FDnaMorphTargetPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNARead
 			}
 
 			const FVector VertPosition = InDNAReader->GetVertexPosition(DnaMeshIndex, VertexIndex);
-			const FVector3f VertexPosition = FVector3f(VertPosition);
+			FVector3f VertexPosition = FVector3f(VertPosition);
+
+			if (InDNAReader->GetCoordinateSystem().ZAxis == EDirection::Up)
+			{
+				VertexPosition = FVector3f(VertPosition.X, -VertPosition.Z, VertPosition.Y);
+			}
+
 			VertexPositions[AddedVertexId] = VertexPosition;
 
 			OutMorphTargetMeshDescription.CreateVertexInstance(AddedVertexId);
