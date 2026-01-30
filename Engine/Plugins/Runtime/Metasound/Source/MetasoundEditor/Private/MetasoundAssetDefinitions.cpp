@@ -271,21 +271,13 @@ namespace Metasound::Editor
 			}
 		}
 		
-		void RegisterAndSetObjectSettings(IMetasoundEditorModule& MetaSoundEditorModule, UMetaSoundEditorSubsystem& EditorSubsystem, UMetaSoundPatch& NewMetaSound, UMetaSoundPatch& ParentMetaSound)
+		void SetObjectSettings(UMetaSoundEditorSubsystem&, UMetaSoundPatch&, UMetaSoundPatch&)
 		{
-			if (MetaSoundEditorModule.IsRestrictedMode())
-			{
-				FGraphBuilder::RegisterGraphWithFrontend(NewMetaSound);
-			}
 		}
 
-		void RegisterAndSetObjectSettings(IMetasoundEditorModule& MetaSoundEditorModule, UMetaSoundEditorSubsystem& EditorSubsystem, UMetaSoundSource& NewMetaSound, UMetaSoundSource& ParentMetaSound)
+		void SetObjectSettings(UMetaSoundEditorSubsystem& EditorSubsystem, UMetaSoundSource& NewMetaSound, UMetaSoundSource& ParentMetaSound)
 		{
-			if (MetaSoundEditorModule.IsRestrictedMode())
-			{
-				FGraphBuilder::RegisterGraphWithFrontend(NewMetaSound);
-				EditorSubsystem.SetSoundWaveSettingsFromTemplate(NewMetaSound, ParentMetaSound);
-			}
+			EditorSubsystem.SetSoundWaveSettingsFromTemplate(NewMetaSound, ParentMetaSound);
 		}
 
 		template <typename TClass, typename TFactoryClass>
@@ -303,26 +295,29 @@ namespace Metasound::Editor
 					FString AssetName;
 					UObject* NewMetaSound = nullptr;
 
-					IAssetTools::Get().CreateUniqueAssetName(ParentMetaSound->GetOutermost()->GetName(), TEXT("_Preset"), PackagePath, AssetName);
+					const UPackage* ParentPackage = ParentMetaSound->GetPackage();
+					check(ParentPackage);
+					IAssetTools::Get().CreateUniqueAssetName(ParentPackage->GetName(), TEXT("_Preset"), PackagePath, AssetName);
 
 					TInstancedStruct<FPresetDocumentConfiguration> PresetConfig = TInstancedStruct<FPresetDocumentConfiguration>::Make();
 					PresetConfig.GetMutable().Parent = ParentMetaSound;
 
 					IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
-					if (MetaSoundEditorModule.IsRestrictedMode())
+					const bool bCanDuplicate = ParentPackage->bIsCookedForEditor || MetaSoundEditorModule.IsRestrictedMode();
+					if (bCanDuplicate)
 					{
-						// Cannot duplicate cooked assets in restricted mode, so create new object and copy over properties
+						// Duplicate asset to preserve properties from parent asset (ex. quality settings, soundwave properties)
+						NewMetaSound = IAssetTools::Get().DuplicateAssetWithDialogAndTitle(AssetName, FPackageName::GetLongPackagePath(PackagePath), ParentMetaSound, LOCTEXT("CreateMetaSoundPresetTitle", "Create MetaSound Preset"));
+					}
+					else
+					{
+						// Cannot duplicate cooked assets or when in restricted mode, so create new object and copy over properties
 						// for sources in InitAsset below. Since copying properties is done manually, 
 						// SetSoundWaveSettingsFromTemplate may need to be updated with properties to be copied. 
 						UMetaSoundBaseFactory* Factory = NewObject<TFactoryClass>();
 						check(Factory);
 
 						NewMetaSound = IAssetTools::Get().CreateAssetWithDialog(AssetName, FPackageName::GetLongPackagePath(PackagePath), Factory->GetSupportedClass(), Factory);
-					}
-					else
-					{
-						// Duplicate asset to preserve properties from parent asset (ex. quality settings, soundwave properties)
-						NewMetaSound = IAssetTools::Get().DuplicateAssetWithDialogAndTitle(AssetName, FPackageName::GetLongPackagePath(PackagePath), ParentMetaSound, LOCTEXT("CreateMetaSoundPresetTitle", "Create MetaSound Preset"));
 					}
 				
 					if (NewMetaSound)
@@ -334,7 +329,13 @@ namespace Metasound::Editor
 							.SelectedObjects = { ParentMetaSound }
 						});
 
-						RegisterAndSetObjectSettings(MetaSoundEditorModule, EditorSubsystem, *CastChecked<TClass>(NewMetaSound), *ParentMetaSound);
+						FGraphBuilder::RegisterGraphWithFrontend(*NewMetaSound);
+
+						// Have to set wave settings this when not duplicating but after asset is initialized
+						if (!bCanDuplicate)
+						{
+							SetObjectSettings(EditorSubsystem, *CastChecked<TClass>(NewMetaSound), *ParentMetaSound);
+						}
 
 						ObjectsToSync.Add(NewMetaSound);
 					}
