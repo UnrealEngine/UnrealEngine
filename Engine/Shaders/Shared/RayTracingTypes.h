@@ -61,8 +61,10 @@ struct FPathTracingLight
 	uint    MissShaderIndex;  // used to implement light functions
 	float2  RectLightAtlasUVScale;  // Rect. light atlas UV transformation
 	float2  RectLightAtlasUVOffset; // Rect. light atlas UV transformation
+	float3  CameraColorScale; // Tinting factor for camera rays only
+	uint    Padding;
 };
-HLSL_STATIC_ASSERT(sizeof(FPathTracingLight) == 112, "Path tracing light structure should be kept as small as possible");
+HLSL_STATIC_ASSERT(sizeof(FPathTracingLight) == 128, "Path tracing light structure should be kept as small as possible");
 
 struct FPathTracingPackedPathState
 {

@@ -80,10 +80,11 @@ float3 TraceShadowRay(FRayDesc Ray, float PathRoughness, float PreviousPathRough
 		Ray.TMin = POSITIVE_INFINITY;
 		Ray.TMax = POSITIVE_INFINITY;
 	}
+	const uint InstanceInclusionMask = PATHTRACER_MASK_SHADOW | (length2(Ray.Origin) < Pow2(PATH_TRACING_SKIP_HAIR_DISTANCE) ? PATHTRACER_MASK_HAIR_SHADOW : 0);
 	TraceRay(
 		TLAS,
 		RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
-		PATHTRACER_MASK_SHADOW,
+		InstanceInclusionMask,
 		RAY_TRACING_SHADER_SLOT_SHADOW,
 		RAY_TRACING_NUM_SHADER_SLOTS,
 		MissShaderIndex,
@@ -521,12 +522,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				//       but is not consistent with how reflections behave and the sorting order will be arbitrary
 				FPathTracingPayload LightHitPayload = (FPathTracingPayload)0; // clear all fields
 				LightHitPayload.HitT = LightHit.HitT;
-				LightHitPayload.Radiance = LightHit.Radiance;
-				if ((SceneLights[LightId].Flags & PATHTRACER_FLAG_TYPE_MASK) == PATHTRACING_LIGHT_SKY)
-				{
-					// UE-222576: cancel out scale factor that is baked into the texture for camera rays only
-					LightHitPayload.Radiance /= GetColor(LightId);
-				}
+				LightHitPayload.Radiance = LightHit.Radiance * SceneLights[LightId].CameraColorScale;
 				LightHitPayload.ShadingModelID = SHADINGMODELID_UNLIT;
 				// light hits are fully transparent to match how the light loop works (the light surface does not cast a shadow)
 				LightHitPayload.BSDFOpacity = 1.0;

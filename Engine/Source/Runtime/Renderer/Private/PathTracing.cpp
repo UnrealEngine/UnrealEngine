@@ -3004,6 +3004,7 @@ void SetLightParameters(
 		DestLight.VolumetricScatteringIntensity = Scene->SkyLight->VolumetricScatteringIntensity;
 		DestLight.IESAtlasIndex = INDEX_NONE;
 		DestLight.MissShaderIndex = 0;
+		DestLight.CameraColorScale = FVector3f(1, 1, 1);
 		if ((Scene->SkyLight->bRealTimeCaptureEnabled && (View.SkyAtmosphereUniformShaderParameters == nullptr ||  !IsSkyAtmosphereHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags))) || CVarPathTracingVisibleLights.GetValueOnRenderThread() == 2)
 		{
 			// When using the realtime capture system, always make the skylight visible
@@ -3018,7 +3019,7 @@ void SetLightParameters(
 				// NOTE: this color is already baked into the skylight texture so that importance sampling takes it into account, we pass it in here so that camera rays can factor it out
 				// This is only for the realtime capture case, because otherwise (specified cube map case) we want the displayed texture and lighting to match
 				// NOTE: We want to use the effective light color, not the exposed skylight color SkyLightColor from the View UniformBuffer so that the overall intensity is correct (see jira UE-280734)
-				DestLight.Color = FVector3f(Scene->SkyLight->GetEffectiveLightColor());
+				DestLight.CameraColorScale /= FVector3f(Scene->SkyLight->GetEffectiveLightColor());
 			}
 		}
 	}
@@ -3056,6 +3057,7 @@ void SetLightParameters(
 			DestLight.Flags |= Light.LightSceneInfo->Proxy->GetCastCloudShadows() ? PATHTRACER_FLAG_CAST_CLOUD_SHADOW_MASK : 0;
 			DestLight.IESAtlasIndex = INDEX_NONE;
 			DestLight.MissShaderIndex = 0;
+			DestLight.CameraColorScale = FVector3f(Light.LightSceneInfo->Proxy->GetAtmosphereSunDiskColorScale());
 
 			if (RayTracingLightFunctionMap)
 			{
@@ -3155,6 +3157,8 @@ void SetLightParameters(
 		DestLight.VolumetricScatteringIntensity = Light.LightSceneInfo->Proxy->GetVolumetricScatteringIntensity();
 		DestLight.RectLightAtlasUVOffset = FVector2f(0.0f, 0.0f);
 		DestLight.RectLightAtlasUVScale = FVector2f(0.0f, 0.0f);
+
+		DestLight.CameraColorScale = FVector3f(1, 1, 1);
 
 		if (RayTracingLightFunctionMap)
 		{
