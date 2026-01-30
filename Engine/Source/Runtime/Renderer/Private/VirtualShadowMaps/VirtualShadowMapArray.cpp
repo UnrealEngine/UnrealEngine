@@ -756,7 +756,7 @@ namespace Nanite
 }
 
 bool IsVSMTranslucentHighQualityEnabled();
-bool IsLumenFrontLayerHistoryValid(const FViewInfo& View);
+bool IsFrontLayerHistoryValid(const FViewInfo& View);
 extern bool LightGridUses16BitBuffers(EShaderPlatform Platform);
 
 bool DoesVSMWantFroxels(EShaderPlatform ShaderPlatform)
@@ -3000,10 +3000,10 @@ void FVirtualShadowMapArray::BeginMarkPages(
 						PassParameters->FrontLayerTranslucencyNormalTexture = FrontLayerTranslucencyData.Normal;
 						bFrontLayerEnabled = true;
 					}
-					else if (IsLumenFrontLayerHistoryValid(View))
+					else if (IsFrontLayerHistoryValid(View))
 					{
-						const FReflectionTemporalState& State = View.ViewState->Lumen.TranslucentReflectionState;
-						const FIntPoint HistoryResolution = State.LayerSceneDepthHistory->GetDesc().Extent;
+						const FStochasticLightingViewState& State = View.ViewState->StochasticLighting;
+						const FIntPoint HistoryResolution = State.FrontLayerTranslucencyDepthHistory->GetDesc().Extent;
 						const FVector2f InvBufferSize(1.0f / SceneTextures.Config.Extent.X, 1.0f / SceneTextures.Config.Extent.Y);
 						PassParameters->FrontLayerMode = 1;
 						PassParameters->FrontLayerHistoryUVMinMax = FVector4f(
@@ -3013,8 +3013,8 @@ void FVirtualShadowMapArray::BeginMarkPages(
 							(State.HistoryViewRect.Max.Y - 0.5f) * InvBufferSize.Y);
 						PassParameters->FrontLayerHistoryScreenPositionScaleBias = State.HistoryScreenPositionScaleBias;
 						PassParameters->FrontLayerHistoryBufferSizeAndInvSize = FVector4f(HistoryResolution.X, HistoryResolution.Y, 1.f/HistoryResolution.X, 1.f/HistoryResolution.Y);
-						PassParameters->FrontLayerTranslucencyDepthTexture = GraphBuilder.RegisterExternalTexture(View.ViewState->Lumen.TranslucentReflectionState.LayerSceneDepthHistory, TEXT("VSM.FrontLayerHistoryDepth"));
-						PassParameters->FrontLayerTranslucencyNormalTexture = GraphBuilder.RegisterExternalTexture(View.ViewState->Lumen.TranslucentReflectionState.LayerSceneNormalHistory, TEXT("VSM.FrontLayerHistoryNormal"));
+						PassParameters->FrontLayerTranslucencyDepthTexture = GraphBuilder.RegisterExternalTexture(State.FrontLayerTranslucencyDepthHistory, TEXT("VSM.FrontLayerHistoryDepth"));
+						PassParameters->FrontLayerTranslucencyNormalTexture = GraphBuilder.RegisterExternalTexture(State.FrontLayerTranslucencyNormalHistory, TEXT("VSM.FrontLayerHistoryNormal"));
 						bFrontLayerEnabled = true;
 					}
 				}

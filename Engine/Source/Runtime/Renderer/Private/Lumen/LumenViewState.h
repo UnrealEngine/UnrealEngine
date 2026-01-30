@@ -183,10 +183,6 @@ public:
 	TRefCountPtr<IPooledRenderTarget> SpecularAndSecondMomentHistory;
 	TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistory;
 
-	// Only valid for Front Layer Transparency
-	TRefCountPtr<IPooledRenderTarget> LayerSceneDepthHistory;
-	TRefCountPtr<IPooledRenderTarget> LayerSceneNormalHistory;
-
 	uint32 HistoryFrameIndex = 0;
 	FIntRect HistoryViewRect = FIntRect(0, 0, 0, 0);
 	FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
@@ -198,9 +194,6 @@ public:
 	{
 		SpecularAndSecondMomentHistory.SafeRelease();
 		NumFramesAccumulatedHistory.SafeRelease();
-
-		LayerSceneDepthHistory.SafeRelease();
-		LayerSceneNormalHistory.SafeRelease();
 	}
 
 #if WITH_MGPU
@@ -211,9 +204,6 @@ public:
 
 		TRANSFER_LUMEN_RESOURCE(SpecularAndSecondMomentHistory);
 		TRANSFER_LUMEN_RESOURCE(NumFramesAccumulatedHistory);
-
-		TRANSFER_LUMEN_RESOURCE(LayerSceneDepthHistory);
-		TRANSFER_LUMEN_RESOURCE(LayerSceneNormalHistory);
 
 		#undef TRANSFER_LUMEN_RESOURCE
 	}

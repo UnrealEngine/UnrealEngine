@@ -251,9 +251,7 @@ uint64 FReflectionTemporalState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
 		GetRenderTargetGPUSizeBytes(SpecularAndSecondMomentHistory, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(LayerSceneDepthHistory, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(LayerSceneNormalHistory, bLogSizes);
+		GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes);
 }
 
 uint64 FRadianceCacheState::GetGPUSizeBytes(bool bLogSizes) const
@@ -353,7 +351,9 @@ uint64 FStochasticLightingViewState::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
 		GetRenderTargetGPUSizeBytes(SceneDepthHistory, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(SceneNormalHistory, bLogSizes);
+		GetRenderTargetGPUSizeBytes(SceneNormalHistory, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(FrontLayerTranslucencyDepthHistory, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(FrontLayerTranslucencyNormalHistory, bLogSizes);
 }
 
 uint64 FTranslucencyLightingViewState::GetGPUSizeBytes(bool bLogSizes) const

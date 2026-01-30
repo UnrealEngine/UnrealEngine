@@ -1684,7 +1684,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 				ReflectionState = &View.ViewState->Lumen.ReflectionState;
 			}
 			
-			SceneDepthHistory = View.ViewState->StochasticLighting.SceneDepthHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory) : nullptr;
+			SceneDepthHistory = TryRegisterExternalTexture(GraphBuilder, View.ViewState->StochasticLighting.SceneDepthHistory);
 		}
 
 		if (ReflectionState
@@ -1706,7 +1706,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 			if (ReflectionPass == ELumenReflectionPass::FrontLayerTranslucency)
 			{
-				SceneDepthHistory = ReflectionState->LayerSceneDepthHistory ? GraphBuilder.RegisterExternalTexture(ReflectionState->LayerSceneDepthHistory) : nullptr;
+				SceneDepthHistory = TryRegisterExternalTexture(GraphBuilder, View.ViewState->StochasticLighting.FrontLayerTranslucencyDepthHistory);
 			}
 		}
 
@@ -2271,10 +2271,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 				NumFramesAccumulatedHistory = GraphBuilder.RegisterExternalTexture(ReflectionState->NumFramesAccumulatedHistory);
 			}
 
-			if (ReflectionState->LayerSceneDepthHistory)
-			{
-				SceneDepthHistory = GraphBuilder.RegisterExternalTexture(ReflectionState->LayerSceneDepthHistory);
-			}
+			SceneDepthHistory = TryRegisterExternalTexture(GraphBuilder, View.ViewState->StochasticLighting.FrontLayerTranslucencyDepthHistory);
 		}
 
 		FRDGTextureRef NumFramesAccumulated = GraphBuilder.CreateTexture(

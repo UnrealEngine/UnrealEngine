@@ -4002,7 +4002,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		// After AddPostProcessingPasses in case of Lumen Visualizations writing to feedback
-		FinishGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries, FrontLayerTranslucencyData, SceneTextures);
+		FinishGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries, SceneTextures);
+
+		QueueExtractStochasticLighting(GraphBuilder, LumenFrameTemporaries, FrontLayerTranslucencyData, SceneTextures);
 
 #if RHI_RAYTRACING
 		RayTracingScene.PostRender(GraphBuilder);

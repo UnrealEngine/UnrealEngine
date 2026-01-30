@@ -428,12 +428,12 @@ bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const F
 		|| RayTracedTranslucency::IsEnabled(View));
 }
 
-bool IsLumenFrontLayerHistoryValid(const FViewInfo& View)
+bool IsFrontLayerHistoryValid(const FViewInfo& View)
 { 
 	return View.ViewState && 
-		View.ViewState->PrevFrameNumber == View.ViewState->Lumen.TranslucentReflectionState.HistoryFrameIndex && 
-		View.ViewState->Lumen.TranslucentReflectionState.LayerSceneDepthHistory != nullptr &&
-		View.ViewState->Lumen.TranslucentReflectionState.LayerSceneNormalHistory != nullptr;
+		View.ViewState->PrevFrameNumber == View.ViewState->StochasticLighting.HistoryFrameIndex &&
+		View.ViewState->StochasticLighting.FrontLayerTranslucencyDepthHistory != nullptr &&
+		View.ViewState->StochasticLighting.FrontLayerTranslucencyNormalHistory != nullptr;
 }
 
 FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTranslucency(
@@ -459,7 +459,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			bool bRenderLumenFrontLayer = false;
 			for (FViewInfo& View : InViews)
 			{
-				bValidHistory = bValidHistory || IsLumenFrontLayerHistoryValid(View);
+				bValidHistory = bValidHistory || IsFrontLayerHistoryValid(View);
 				bRenderLumenFrontLayer = bRenderLumenFrontLayer || IsLumenFrontLayerTranslucencyEnabled(View);
 			}
 
