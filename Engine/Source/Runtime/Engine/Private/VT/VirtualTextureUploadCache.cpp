@@ -34,7 +34,7 @@ static TAutoConsoleVariable<int32> CVarVTMaxUploadMemory(
 
 static TAutoConsoleVariable<int32> CVarMaxUploadRequests(
 	TEXT("r.VT.MaxUploadRequests"),
-	2000,
+	6000,
 	TEXT("Maximum number of virtual texture tile upload requests that can be in flight."),
 	ECVF_RenderThreadSafe);
 
@@ -599,7 +599,7 @@ void FVirtualTextureUploadCache::UpdateFreeList(FRHICommandListBase& RHICmdList,
 	{
 		if (CurrentFrame < It->FrameSubmitted + ReleaseFrameDelay)
 		{
-			break;
+			continue;
 		}
 
 		TileAllocator.Free(RHICmdList, It->TileHandle);
