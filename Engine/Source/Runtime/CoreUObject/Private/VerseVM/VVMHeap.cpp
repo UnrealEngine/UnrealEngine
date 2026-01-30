@@ -493,6 +493,12 @@ void FHeap::Terminate()
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate);
 	// NOTE: It's possible that bIsGCMarkingExternallySignalled is already set.
 
+	// TODO(SOL-8993): Concurrent GC incorrectly garbage collects memory that is
+	// in the AutoRTFM write log. Until this is fixed, we depend on the
+	// "FrankenGC" being enabled, which guarantees that GC only happens when
+	// there are no transactions in-flight.
+	AUTORTFM_SANITIZER_ONLY(V_DIE_IF(AutoRTFM::Sanitizer::AnyTransactionsInFlight()));
+
 	State = EState::PostMarking;
 	bIsGCTerminatingExternally = false;
 	WeakBarrierState = EWeakBarrierState::CheckMarkedOnRead;
@@ -744,6 +750,7 @@ void FHeap::Sweep(FIOContext Context)
 		TargetContext.StopAllocators();
 	});
 	size_t SweepSize = verse_heap_start_sweep_after_handshake();
+
 	// FIXME: This should be parallel.
 	verse_heap_sweep_range(0, SweepSize);
 	verse_heap_end_sweep();
@@ -890,7 +897,7 @@ void FHeap::EnableExternalControl(FIOContext Context)
 	TUniqueLock Lock(Mutex);
 	V_DIE_IF(bIsExternallyControlled);
 	NormalizeWithoutThreadingAtCollectionStart();
-	while (!bIsTerminated)
+	while (!bIsTerminated || RequestedCycleVersion > CompletedCycleVersion)
 	{
 		ConditionVariable.Wait(Mutex);
 	}

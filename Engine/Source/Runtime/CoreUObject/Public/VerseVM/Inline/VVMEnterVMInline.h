@@ -5,12 +5,14 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Misc/ScopeExit.h"
+#include "UObject/GarbageCollection.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFloatStateSaveRestore.h"
 #include "VerseVM/VVMFrame.h"
+#include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMTask.h"
 
@@ -24,6 +26,12 @@ template <typename TFunctor>
 void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
+	// TODO(SOL-8993): Concurrent GC incorrectly garbage collects memory that is
+	// in the AutoRTFM write log. Until this is fixed, we depend on the
+	// "FrankenGC" being enabled, which guarantees that GC only happens when
+	// there are no transactions in-flight.
+	V_DIE_UNLESS(UE::GC::IsFrankenGCEnabled());
 
 	// As we enter the VM we need to ensure that we are running in the correct floating-point state for the
 	// VM's operations.

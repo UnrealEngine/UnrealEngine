@@ -4079,6 +4079,11 @@ static bool UpdateFrankenGCMode()
 	return bFrankenGCEnabled;
 }
 
+bool IsFrankenGCEnabled()
+{
+	return GEnableFrankenGC;
+}
+
 void EnableFrankenGCMode(bool bEnable)
 {
 	GEnableFrankenGC = bEnable;

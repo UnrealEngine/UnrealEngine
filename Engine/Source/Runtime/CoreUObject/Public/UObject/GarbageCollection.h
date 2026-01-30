@@ -86,6 +86,11 @@ private:
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 /**
+* Returns true if the "FrankenGC" is enabled.
+*/
+COREUOBJECT_API bool IsFrankenGCEnabled();
+
+/**
 * Enable/Disable merger of UE and Verse GC
 *
 * @parm bEnable If true, enable franken GC
