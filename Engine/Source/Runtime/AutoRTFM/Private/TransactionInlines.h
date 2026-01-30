@@ -6,8 +6,8 @@
 
 #include "AutoRTFM/Defines.h"
 #include "AutoRTFM/ReportHazard.h"
-#include "Context.h"
 #include "HitSet.h"
+#include "Sanitizer.h"
 #include "ScopedGuard.h"
 #include "Transaction.h"
 #include "Utils.h"
@@ -126,9 +126,7 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(
 #if AUTORTFM_SANITIZER
 	if ((Flags & EWriteFlags::NoSanitize) != EWriteFlags::NoSanitize)
 	{
-		FCallstackTree::FHandle CallstackHandle =
-			AutoRTFM::Sanitizer::RecordClosedWriteCallstacks() ? Context->GetCallstackHandle() : FCallstackTree::InvalidHandle;
-		ClosedWrites.Insert(LogicalAddress, Size, CallstackHandle);
+		Sanitizer::ClosedWrite(ID, LogicalAddress, Size, __builtin_return_address(0));
 	}
 #endif
 }
@@ -192,11 +190,7 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransaction::RecordWriteInserte
 
 	WriteLog.PushSmall<SIZE>(static_cast<std::byte*>(LogicalAddress), static_cast<std::byte*>(LogicalAddress));
 
-#if AUTORTFM_SANITIZER
-	FCallstackTree::FHandle CallstackHandle =
-		AutoRTFM::Sanitizer::RecordClosedWriteCallstacks() ? Context->GetCallstackHandle() : FCallstackTree::InvalidHandle;
-	ClosedWrites.Insert(LogicalAddress, SIZE, CallstackHandle);
-#endif
+	AUTORTFM_SANITIZER_ONLY(Sanitizer::ClosedWrite(ID, LogicalAddress, SIZE, __builtin_return_address(0)));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DidAllocate(void* LogicalAddress, const size_t Size)
@@ -329,35 +323,6 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::CollectStats() const
 	Stats.Collect<EStatsKind::AverageHitSetSize>(HitSet.GetCount());
 	Stats.Collect<EStatsKind::AverageHitSetCapacity>(HitSet.GetCapacity());
 }
-
-#if AUTORTFM_SANITIZER
-void FTransaction::SanitizerOpenWrite(void* Ptr, size_t Size)
-{
-	if (bIsInAllocateFn)
-	{
-		// Open write was performed while we were allocating internal AutoRTFM
-		// memory. Ignore.
-		return;
-	}
-
-	if (this->SanitizerMode() == Sanitizer::EMode::Disabled)
-	{
-		return;
-	}
-
-	for (FTransaction* Transaction = this; Transaction; Transaction = Transaction->Parent)
-	{
-		// TODO(SOL-8801): FIntervalTree::Contains() may incorrectly return
-		// false if the queried interval starts outside of an interval added by
-		// FIntervalTree::Insert() but still overlaps an inserted interval.
-		// Fix this.
-		if (const FCallstackTree::FHandle* Callstack = Transaction->ClosedWrites.Get(Ptr, Size); AUTORTFM_UNLIKELY(Callstack))
-		{
-			SanitizerReportConflictingOpenWrite(Ptr, Size, *Callstack);
-		}
-	}
-}
-#endif  // AUTORTFM_SANITIZER
 
 }  // namespace AutoRTFM
 

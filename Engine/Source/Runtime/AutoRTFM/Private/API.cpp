@@ -31,9 +31,6 @@ int GAutoRTFMRetryTransactions = AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransact
 // See `AutoRTFM::ForTheRuntime::CoinTossDisable` for implementation details.
 float GAutoRTFMEnabledProbability = 100.0f;
 
-AUTORTFM_SANITIZER_ONLY(AutoRTFM::Sanitizer::EMode GSanitizerMode = AutoRTFM::Sanitizer::EMode::Error);
-AUTORTFM_SANITIZER_ONLY(bool GSanitizerRecordClosedWriteCallstacks = false);
-
 bool GAutoRTFMEnsureOnInternalAbort = true;
 
 // A linked-list of open->closed function tables populated by
@@ -108,67 +105,6 @@ AUTORTFM_INTERNAL bool IsAutoRTFMInitialized()
 
 namespace AutoRTFM
 {
-
-#if AUTORTFM_SANITIZER
-namespace Sanitizer
-{
-EMode GetMode()
-{
-	return GSanitizerMode;
-}
-
-void SetMode(EMode Mode)
-{
-	if (GSanitizerMode != Mode)
-	{
-		GSanitizerMode = Mode;
-		if (GExternAPI.OnSanitizerModeChanged)
-		{
-			GExternAPI.OnSanitizerModeChanged();
-		}
-	}
-}
-
-void BeginDisable()
-{
-	if (FContext* Context = FContext::Get())
-	{
-		if (FTransaction* Transaction = Context->GetCurrentTransaction())
-		{
-			Transaction->DisableSanitizer();
-		}
-	}
-}
-
-void EndDisable()
-{
-	if (FContext* Context = FContext::Get())
-	{
-		if (FTransaction* Transaction = Context->GetCurrentTransaction())
-		{
-			Transaction->EnableSanitizer();
-		}
-	}
-}
-
-bool RecordClosedWriteCallstacks()
-{
-	return GSanitizerRecordClosedWriteCallstacks;
-}
-
-void SetRecordClosedWriteCallstacks(bool bEnable)
-{
-	if (GSanitizerRecordClosedWriteCallstacks != bEnable)
-	{
-		GSanitizerRecordClosedWriteCallstacks = bEnable;
-		if (GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged)
-		{
-			GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged();
-		}
-	}
-}
-}  // namespace Sanitizer
-#endif  // AUTORTFM_SANITIZER
 
 namespace ForTheRuntime
 {
@@ -467,7 +403,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(bool bN
 #if AUTORTFM_SANITIZER
 	if (bNoSanitize)
 	{
-		FContext::Get()->GetCurrentTransaction()->DisableSanitizer();
+		Sanitizer::BeginDisable();
 	}
 #endif  // AUTORTFM_SANITIZER
 }
@@ -485,7 +421,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open(bool b
 		// if the current transaction at autortfm_pre_open() was aborted and
 		// popped, in which case the current transaction at autortfm_post_open()
 		// will now be an ancestor transaction.
-		Context->GetCurrentTransaction()->EnableSanitizer();
+		Sanitizer::EndDisable();
 	}
 #endif  // AUTORTFM_SANITIZER
 }
@@ -666,12 +602,15 @@ extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexce
 	GExternAPI = *ExternAPI;
 	FContext::Create();
 	ProcessAllPendingOpenToClosedRegistrations();
+	AUTORTFM_SANITIZER_ONLY(Sanitizer::Initialize());
 }
 
 extern "C" void autortfm_shutdown() noexcept
 {
 	AutoRTFM::UnreachableIfClosed("TODO: Mark this as AUTORTFM_DISABLED and fixup callers");
+
 	FContext::Destroy();
+	AUTORTFM_SANITIZER_ONLY(Sanitizer::Shutdown());
 }
 
 extern "C" UE_AUTORTFM_ALWAYS_OPEN autortfm_context_status autortfm_get_context_status() noexcept
@@ -793,13 +732,17 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed_no_s
 {
 	FContext* const Context = FContext::Get();
 
-	AUTORTFM_SANITIZER_ONLY(Context->GetCurrentTransaction()->DisableSanitizer());
+	AUTORTFM_SANITIZER_ONLY(Sanitizer::BeginDisable());
 
 	Work(Arg);
 
-	AUTORTFM_SANITIZER_ONLY(Context->GetCurrentTransaction()->EnableSanitizer());
-
 	Context->MaybeThrow();
+
+	// Note: This must come *after* MaybeThrow(), because we'll only throw
+	// if the current transaction at autortfm_pre_open() was aborted and
+	// popped, in which case the current transaction at autortfm_post_open()
+	// will now be an ancestor transaction.
+	AUTORTFM_SANITIZER_ONLY(Sanitizer::EndDisable());
 }
 
 // Note: Internal.aem maps this to autortfm_open_from_closed_no_sanitize when called in the closed

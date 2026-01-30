@@ -4,8 +4,8 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "Allocator.h"
 #include "ContainerValidation.h"
-#include "ExternAPI.h"
 #include "Utils.h"
 
 #include <cstddef>
@@ -30,7 +30,8 @@ namespace AutoRTFM
 //   InlineCapacity - the number of elements that can be held before spilling to
 //                    the heap.
 //   Validation - if Disabled, do not perform validity assertions.
-template <typename T, size_t InlineCapacity, EContainerValidation Validation = EContainerValidation::Enabled>
+template <typename T, size_t InlineCapacity, Allocator Allocator = FAllocator,
+	EContainerValidation Validation = EContainerValidation::Enabled>
 class AUTORTFM_DISABLE_NO_SANITIZE TStack
 {
 public:
@@ -175,19 +176,19 @@ public:
 		{
 			if (Data == InlineData())
 			{
-				T* NewData = reinterpret_cast<T*>(AutoRTFM::Allocate(NewCapacity * sizeof(T), alignof(T)));
+				T* NewData = reinterpret_cast<T*>(Allocator::Allocate(NewCapacity * sizeof(T), alignof(T)));
 				memcpy(NewData, InlineDataBuffer, Count * sizeof(T));
 				Data = NewData;
 			}
 			else
 			{
 				size_t const PreviousSize = Capacity * sizeof(T);
-				Data = reinterpret_cast<T*>(AutoRTFM::Reallocate(Data, NewCapacity * sizeof(T), alignof(T), PreviousSize));
+				Data = reinterpret_cast<T*>(Allocator::Reallocate(Data, NewCapacity * sizeof(T), alignof(T), PreviousSize));
 			}
 		}
 		else
 		{
-			T* NewData = reinterpret_cast<T*>(AutoRTFM::Allocate(NewCapacity * sizeof(T), alignof(T)));
+			T* NewData = reinterpret_cast<T*>(Allocator::Allocate(NewCapacity * sizeof(T), alignof(T)));
 			for (size_t I = 0, N = Count; I < N; I++)
 			{
 				new (NewData + I) T(std::move(Data[I]));
@@ -267,8 +268,8 @@ public:
 	}
 
 	// Equality operator
-	template <typename OtherT, size_t OtherInlineCapacity>
-	bool operator==(const TStack<OtherT, OtherInlineCapacity>& Other) const
+	template <typename OtherT, size_t OtherInlineCapacity, typename OtherAllocator>
+	bool operator==(const TStack<OtherT, OtherInlineCapacity, OtherAllocator>& Other) const
 	{
 		if (Num() != Other.Num())
 		{
@@ -291,7 +292,7 @@ private:
 	{
 		AUTORTFM_ASSERT(Data != InlineData());
 		size_t const Size = Capacity * sizeof(T);
-		AutoRTFM::Free(Data, Size);
+		Allocator::Free(Data, Size);
 	}
 
 	// Copies the data from Other to this stack.

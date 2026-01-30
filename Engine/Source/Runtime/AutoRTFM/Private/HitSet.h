@@ -4,7 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "ExternAPI.h"
+#include "Allocator.h"
 #include "Utils.h"
 
 #include <cstdint>
@@ -163,7 +163,7 @@ public:
 			if (Payload != SmallPayload)
 			{
 				size_t const PayloadSize = Capacity() * sizeof(uintptr_t);
-				AutoRTFM::Free(Payload, PayloadSize);
+				FAllocator::Free(Payload, PayloadSize);
 				Payload = SmallPayload;
 			}
 			memset(SmallPayload, 0, sizeof(SmallPayload));
@@ -284,7 +284,7 @@ private:
 			IncreaseCapacity();
 
 			size_t const NewPayloadSize = Capacity() * sizeof(uintptr_t);
-			Payload = static_cast<uintptr_t*>(AutoRTFM::AllocateZeroed(NewPayloadSize, alignof(uintptr_t)));
+			Payload = static_cast<uintptr_t*>(FAllocator::AllocateZeroed(NewPayloadSize, alignof(uintptr_t)));
 			AUTORTFM_ASSERT(nullptr != Payload);
 
 			// Now we need to rehash and reinsert all the items.
@@ -311,7 +311,7 @@ private:
 
 			if (bNeedAnotherResize)
 			{
-				AutoRTFM::Free(Payload, NewPayloadSize);
+				FAllocator::Free(Payload, NewPayloadSize);
 				continue;
 			}
 
@@ -322,7 +322,7 @@ private:
 
 		if (OldPayload != SmallPayload)
 		{
-			AutoRTFM::Free(OldPayload, OldPayloadSize);
+			FAllocator::Free(OldPayload, OldPayloadSize);
 		}
 
 		return true;

@@ -263,10 +263,16 @@ enum class EMode : uint8_t
 };
 
 // Returns the global AutoRTFM sanitizer mode currently in use.
-UE_AUTORTFM_API EMode GetMode();
+AUTORTFM_OPEN UE_AUTORTFM_API EMode GetMode();
 
 // Sets the global AutoRTFM sanitizer mode.
-UE_AUTORTFM_API void SetMode(EMode Mode);
+AUTORTFM_OPEN UE_AUTORTFM_API void SetMode(EMode Mode);
+
+// Returns true if the AutoRTFM sanitizer records the callstack of closed writes.
+AUTORTFM_OPEN UE_AUTORTFM_API bool RecordClosedWriteCallstacks();
+
+// Sets whether the AutoRTFM sanitizer records the callstack of closed writes.
+AUTORTFM_OPEN UE_AUTORTFM_API void SetRecordClosedWriteCallstacks(bool bEnable);
 
 // Temporarily disables the AutoRTFM sanitizer for the current transaction
 // and any child transactions.
@@ -280,11 +286,10 @@ AUTORTFM_OPEN UE_AUTORTFM_API void BeginDisable();
 // See BeginDisable().
 AUTORTFM_OPEN UE_AUTORTFM_API void EndDisable();
 
-// Returns true if the AutoRTFM sanitizer records the callstack of closed writes.
-UE_AUTORTFM_API bool RecordClosedWriteCallstacks();
-
-// Sets whether the AutoRTFM sanitizer records the callstack of closed writes.
-UE_AUTORTFM_API void SetRecordClosedWriteCallstacks(bool bEnable);
+// Returns true if there are any AutoRTFM transactions in flight.
+// Can be safely called from any thread, although the result will be
+// non-deterministic without synchronization between threads.
+AUTORTFM_OPEN UE_AUTORTFM_API bool AnyTransactionsInFlight();
 
 // A helper class that temporarily disables the AutoRTFM sanitizer for
 // the lifetime of the object.

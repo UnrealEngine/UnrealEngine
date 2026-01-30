@@ -15,10 +15,6 @@
 #include "Transaction.h"
 #include "Utils.h"
 
-#if AUTORTFM_SANITIZER
-#include "CallstackTree.h"
-#endif
-
 namespace AutoRTFM
 {
 
@@ -187,15 +183,6 @@ public:
 	// Returns the stack address limits for the caller thread.
 	static FStackRange GetThreadStackRange();
 
-#if AUTORTFM_SANITIZER
-	FCallstackTree::FHandle GetCallstackHandle(size_t FramesToSkip = 0);
-	void LogCallstack(FCallstackTree::FHandle, autortfm_log_severity);
-	void IncrementNumSanitizerIssues()
-	{
-		NumSanitizerIssues++;
-	}
-#endif
-
 private:
 	struct FAutoCommitOnException;
 
@@ -246,11 +233,6 @@ private:
 
 	TTaskArray<TTask<void()>> CompletionTasks{TaskPool};
 	TTaskArray<TTask<void()>> RetryTasks{TaskPool};
-
-#if AUTORTFM_SANITIZER
-	FCallstackTree CallstackTree;
-	size_t NumSanitizerIssues = 0;
-#endif
 };
 
 }  // namespace AutoRTFM

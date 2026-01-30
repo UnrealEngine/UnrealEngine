@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "Allocator.h"
 #include "StlAllocator.h"
 
 #include <functional>
@@ -24,10 +25,12 @@ struct TKeyAndValue
 // HashMap is an unordered hashmap.
 // TODO(SOL-7652): This currently wraps a std::unordered_map. Reimplement to
 // improve performance and to avoid platform-specific variations in behavior.
-template <typename KeyType, typename ValueType, typename Hash = std::hash<KeyType>, typename Equal = std::equal_to<KeyType>>
+template <typename KeyType, typename ValueType, typename Hash = std::hash<KeyType>, typename Equal = std::equal_to<KeyType>,
+	Allocator Allocator = FAllocator>
 class THashMap
 {
-	using FInnerMap = std::unordered_map<KeyType, ValueType, Hash, Equal, StlAllocator<std::pair<const KeyType, ValueType>>>;
+	using FInnerMap =
+		std::unordered_map<KeyType, ValueType, Hash, Equal, StlAllocator<std::pair<const KeyType, ValueType>, Allocator>>;
 
 	template <bool bConst>
 	class TIterator

@@ -4,7 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "ExternAPI.h"
+#include "Allocator.h"
 #include "Utils.h"
 
 #include <cstddef>
@@ -22,7 +22,7 @@ namespace AutoRTFM
 //   DataAlignment - The maximum supported alignment of data from this allocator.
 //   GrowthPercentage - The percentage to grow the block size each reallocation.
 template <size_t InlineBlockDataSize = 256, size_t DataAlignment = 16, size_t GrowthPercentage = 200>
-class TBlockAllocator
+class AUTORTFM_DISABLE_NO_SANITIZE TBlockAllocator
 {
 public:
 	// Constructor
@@ -40,7 +40,7 @@ public:
 		while (Tail != &InlineBlock)
 		{
 			FBlockHeader* Prev = Tail->Prev;
-			AutoRTFM::Free(Tail, Tail->TotalSize());
+			FAllocator::Free(Tail, Tail->TotalSize());
 			Tail = Prev;
 		}
 		InlineBlock.Remaining = InlineBlockDataSize;
@@ -68,14 +68,6 @@ public:
 		return Allocation;
 	}
 
-	// Constructs and returns a new T into the memory returned by calling
-	// Allocate(sizeof(T), alignof(T)).
-	template <typename T, typename... ArgTypes>
-	T* New(ArgTypes&&... Args)
-	{
-		return new (Allocate(sizeof(T), alignof(T))) T(Forward<ArgTypes>(Args)...);
-	}
-
 private:
 	TBlockAllocator(TBlockAllocator&&) = delete;
 	TBlockAllocator(const TBlockAllocator&) = delete;
@@ -97,7 +89,7 @@ private:
 		// Allocates, constructs and returns a new block from the heap-allocated memory.
 		static FBlockHeader* New(FBlockHeader* Prev, size_t BlockDataSize)
 		{
-			void* Memory = AutoRTFM::Allocate(sizeof(FBlockHeader) + BlockDataSize, BlockAlignment);
+			void* Memory = FAllocator::Allocate(sizeof(FBlockHeader) + BlockDataSize, BlockAlignment);
 			return new (Memory) FBlockHeader{Prev, BlockDataSize};
 		}
 

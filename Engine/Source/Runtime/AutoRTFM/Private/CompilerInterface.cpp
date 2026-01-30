@@ -437,25 +437,6 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_AP
 	AUTORTFM_FATAL("inlined AUTORTFM_DISABLE function called from the closed");
 }
 
-#if AUTORTFM_SANITIZER
-static bool bInAutoRTFMSanitizerOpenWrite = false;
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_sanitizer_open_write(
-	void* Ptr, size_t Size) noexcept
-{
-	if (FContext* Context = FContext::Get(); Context && Context->IsContextThread())
-	{
-		if (!bInAutoRTFMSanitizerOpenWrite)
-		{
-			TScopedGuard RecursionGuard(bInAutoRTFMSanitizerOpenWrite, true);
-			if (FTransaction* Transaction = Context->GetMaterializedTransaction())
-			{
-				Transaction->SanitizerOpenWrite(Ptr, Size);
-			}
-		}
-	}
-}
-#endif
-
 }  // namespace AutoRTFM
 
 #endif  // defined(__AUTORTFM) && __AUTORTFM

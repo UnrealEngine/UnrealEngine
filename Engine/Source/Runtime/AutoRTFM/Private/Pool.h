@@ -23,7 +23,7 @@ namespace AutoRTFM
 //   InlineCapacity - the number of items that can be held before spilling to
 //                    the heap.
 template <typename ItemType, size_t InlineCapacity>
-class TPool
+class AUTORTFM_DISABLE_NO_SANITIZE TPool
 {
 public:
 	using FItem = ItemType;

@@ -15,12 +15,6 @@
 #include "Utils.h"
 #include "WriteLog.h"
 
-#if AUTORTFM_SANITIZER
-#include "CallstackTree.h"
-#endif  // AUTORTFM_SANITIZER
-
-#include <optional>
-
 namespace AutoRTFM
 {
 class FContext;
@@ -93,34 +87,6 @@ public:
 	// Returns true if the LogicalAddress is within the stack of the transaction.
 	inline bool IsOnStack(const void* LogicalAddress) const;
 
-#if AUTORTFM_SANITIZER
-	inline void SanitizerOpenWrite(void* Ptr, size_t Size);
-
-	inline void DisableSanitizer()
-	{
-		SanitizerDisableCount++;
-	}
-
-	inline void EnableSanitizer()
-	{
-		AUTORTFM_ASSERT(SanitizerDisableCount > 0);
-		SanitizerDisableCount--;
-	}
-
-	inline Sanitizer::EMode SanitizerMode() const
-	{
-		if (SanitizerDisableCount)
-		{
-			return Sanitizer::EMode::Disabled;
-		}
-		if (Parent)
-		{
-			return Parent->SanitizerMode();
-		}
-		return Sanitizer::GetMode();
-	}
-#endif
-
 private:
 	using FTaskArray = TTaskArray<TTask<void()>>;
 
@@ -132,10 +98,6 @@ private:
 	void CollectStats() const;
 
 	bool ShouldRecordWrite(void* LogicalAddress) const;
-
-#if AUTORTFM_SANITIZER
-	void SanitizerReportConflictingOpenWrite(void* Ptr, size_t Size, FCallstackTree::FHandle ClosedWriteCallstack);
-#endif
 
 	FContext* Context = nullptr;  // null indicates the transaction is not active
 
@@ -174,11 +136,6 @@ private:
 
 	FHitSet HitSet;
 	FIntervalTree NewMemoryTracker;
-#if AUTORTFM_SANITIZER
-	using TClosedWriteTree = TIntervalTree<FCallstackTree::FHandle>;
-	uint32_t SanitizerDisableCount = 0;
-	TClosedWriteTree ClosedWrites;
-#endif
 	FWriteLog WriteLog;
 	TStatStorage<uint64_t> StatDepth = 1;
 	FStackRange StackRange;

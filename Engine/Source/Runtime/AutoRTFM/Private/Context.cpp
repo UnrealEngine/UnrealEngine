@@ -5,10 +5,10 @@
 #include "Context.h"
 #include "ContextInlines.h"
 
+#include "Allocator.h"
 #include "AutoRTFM.h"
 #include "CallNest.h"
 #include "CallNestInlines.h"
-#include "ExternAPI.h"
 #include "MetricsPriv.h"
 #include "StackRange.h"
 #include "Stats.h"
@@ -29,7 +29,7 @@ FContext* FContext::Instance = nullptr;
 FContext* FContext::Create()
 {
 	AUTORTFM_ENSURE(Instance == nullptr);
-	void* Memory = AutoRTFM::Allocate(sizeof(FContext), alignof(FContext));
+	void* Memory = FAllocator::Allocate(sizeof(FContext), alignof(FContext));
 	Instance = new (Memory) FContext();
 	return Instance;
 }
@@ -42,7 +42,7 @@ void FContext::Destroy()
 		// attempt to use the context.
 		Instance = nullptr;
 		Context->~FContext();
-		AutoRTFM::Free(Context, sizeof(FContext));
+		FAllocator::Free(Context, sizeof(FContext));
 	}
 	else
 	{
@@ -53,7 +53,7 @@ void FContext::Destroy()
 FContext::~FContext()
 {
 #if AUTORTFM_SANITIZER
-	if (NumSanitizerIssues)
+	if (size_t NumSanitizerIssues = Sanitizer::NumberOfIssuesFound())
 	{
 		AUTORTFM_WARN("AutoRTFMSan: %zu sanitizer issues detected", NumSanitizerIssues);
 	}
@@ -541,43 +541,6 @@ void FContext::Throw()
 {
 	CurrentNest->AbortJump.Throw();
 }
-
-#if AUTORTFM_SANITIZER
-FCallstackTree::FHandle FContext::GetCallstackHandle(size_t FramesToSkip /* = 0 */)
-{
-	static constexpr size_t MaxCallstack = 128;
-	autortfm_callstack_frame Callstack[MaxCallstack];
-	size_t const NumCaptured = GExternAPI.CaptureCallstack(MaxCallstack, Callstack);
-
-	// Attempt to trim off callstack frames under this function.
-	if (autortfm_callstack_frame ReturnAddress = reinterpret_cast<autortfm_callstack_frame>(__builtin_return_address(0)))
-	{
-		for (size_t I = 0, N = std::min(NumCaptured, static_cast<size_t>(8)); I < N; I++)
-		{
-			if (ReturnAddress == Callstack[I])
-			{
-				FramesToSkip += I;
-				break;
-			}
-		}
-	}
-
-	if (NumCaptured <= FramesToSkip)
-	{
-		return FCallstackTree::InvalidHandle;
-	}
-
-	return CallstackTree.Add(NumCaptured - FramesToSkip, Callstack + FramesToSkip);
-}
-
-void FContext::LogCallstack(FCallstackTree::FHandle Handle, autortfm_log_severity Severity)
-{
-	if (auto Callstack = CallstackTree.Get(Handle); !Callstack.IsEmpty())
-	{
-		GExternAPI.LogCallstack(Severity, Callstack.Num(), &Callstack.Front());
-	}
-}
-#endif
 
 }  // namespace AutoRTFM
 

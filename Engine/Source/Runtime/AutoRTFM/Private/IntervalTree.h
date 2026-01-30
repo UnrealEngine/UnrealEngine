@@ -4,14 +4,13 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "Allocator.h"
 #include "ContainerValidation.h"
-#include "ExternAPI.h"
 #include "Stack.h"
 #include "Utils.h"
 
 #include <cstring>
 #include <type_traits>
-#include <variant>
 
 namespace AutoRTFM
 {
@@ -39,7 +38,7 @@ struct FInterval final
 	uintptr_t End;
 };
 
-template <typename DataTypeIn>
+template <typename DataTypeIn, Allocator Allocator = FAllocator>
 struct AUTORTFM_DISABLE_NO_SANITIZE TIntervalTree final
 {
 private:
@@ -109,7 +108,7 @@ public:
 			return;
 		}
 
-		TStack<NodeIndex, 32, EContainerValidation::Disabled> ToProcess;
+		TStack<NodeIndex, 32, Allocator, EContainerValidation::Disabled> ToProcess;
 
 		ToProcess.Push(Other.Root);
 
@@ -266,7 +265,7 @@ private:
 			Count = 0;
 			Capacity = 0;
 
-			AutoRTFM::Free(Memory, MemorySizeInBytes);
+			Allocator::Free(Memory, MemorySizeInBytes);
 			Memory = nullptr;
 			MemorySizeInBytes = 0;
 		}
@@ -373,7 +372,7 @@ private:
 			size_t const ParentOffset = SubAllocate<NodeIndex>(TotalSize, NewCapacity);
 			size_t const ColorOffset = SubAllocate<ColorWord>(TotalSize, NumColorWords(NewCapacity));
 			size_t const DataOffset = bHasData ? SubAllocate<DataType>(TotalSize, NewCapacity) : 0;
-			auto* const NewMemory = reinterpret_cast<std::byte*>(AutoRTFM::Allocate(TotalSize, alignof(FNode)));
+			auto* const NewMemory = reinterpret_cast<std::byte*>(Allocator::Allocate(TotalSize, alignof(FNode)));
 			auto* const NewInterval = std::launder(reinterpret_cast<FInterval*>(NewMemory + IntervalOffset));
 			auto* const NewLeft = std::launder(reinterpret_cast<NodeIndex*>(NewMemory + LeftOffset));
 			auto* const NewRight = std::launder(reinterpret_cast<NodeIndex*>(NewMemory + RightOffset));
@@ -398,7 +397,7 @@ private:
 				}
 			}
 
-			AutoRTFM::Free(Memory, MemorySizeInBytes);
+			Allocator::Free(Memory, MemorySizeInBytes);
 
 			Ptrs.Interval = NewInterval;
 			Ptrs.Left = NewLeft;

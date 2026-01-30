@@ -5,19 +5,21 @@
 
 TEST_CASE("CallstackTree")
 {
-	using FHandle = AutoRTFM::FCallstackTree::FHandle;
-	static constexpr AutoRTFM::FCallstackTree::FHandle InvalidHandle = AutoRTFM::FCallstackTree::InvalidHandle;
+	using FCallstackTree = AutoRTFM::TCallstackTree<>;
+
+	using FHandle = FCallstackTree::FHandle;
+	static constexpr FCallstackTree::FHandle InvalidHandle = FCallstackTree::InvalidHandle;
 
 	SECTION("Empty")
 	{
-		AutoRTFM::FCallstackTree Tree;
+		FCallstackTree Tree;
 		REQUIRE(Tree.Add(0, nullptr) == InvalidHandle);
 		REQUIRE((Tree.Get(InvalidHandle).IsEmpty()));
 	}
 
 	SECTION("Shallow, Unique")
 	{
-		AutoRTFM::FCallstackTree Tree;
+		FCallstackTree Tree;
 		AutoRTFM::TStack<autortfm_callstack_frame, 1> A{1};
 		FHandle HandleA = Tree.Add(A.Num(), &A.Front());
 		REQUIRE(HandleA == 1);
@@ -37,7 +39,7 @@ TEST_CASE("CallstackTree")
 
 	SECTION("Shallow, Duplicates")
 	{
-		AutoRTFM::FCallstackTree Tree;
+		FCallstackTree Tree;
 		AutoRTFM::TStack<autortfm_callstack_frame, 1> A{1};
 		FHandle HandleA = Tree.Add(A.Num(), &A.Front());
 		REQUIRE(HandleA == 1);
@@ -57,7 +59,7 @@ TEST_CASE("CallstackTree")
 	
 	SECTION("Deep")
 	{
-		AutoRTFM::FCallstackTree Tree;
+		FCallstackTree Tree;
 		AutoRTFM::TStack<autortfm_callstack_frame, 5> A{5, 4, 3, 2, 1};
 		FHandle HandleA = Tree.Add(A.Num(), &A.Front());
 		REQUIRE(HandleA == 5);

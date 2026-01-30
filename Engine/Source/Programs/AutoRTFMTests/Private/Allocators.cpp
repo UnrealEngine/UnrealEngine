@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Allocator.h"
 #include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
-#include "ExternAPI.h"
 #include "MemoryStats.h"
 
-#include <new>
 #include <stdlib.h>
 
 #ifdef __clang__
@@ -375,23 +374,23 @@ TEST_CASE("Allocators.MemoryStats.GetTotalBytesAllocated")
 {
 	size_t StartingSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
 
-	void* const Allocate1MBytes = AutoRTFM::Allocate(1'000'000, /*Alignment*/ 1);
+	void* const Allocate1MBytes = AutoRTFM::FAllocator::Allocate(1'000'000, /*Alignment*/ 1);
 	size_t CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
 	REQUIRE(StartingSize + 1'000'000 == CurrentSize);
 
-	void* const Allocate49MBytes = AutoRTFM::AllocateZeroed(49'000'000, /*Alignment*/ 1);
+	void* const Allocate49MBytes = AutoRTFM::FAllocator::AllocateZeroed(49'000'000, /*Alignment*/ 1);
 	CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
 	REQUIRE(StartingSize + 50'000'000 == CurrentSize);
 
-	AutoRTFM::Free(Allocate1MBytes, 1'000'000);
+	AutoRTFM::FAllocator::Free(Allocate1MBytes, 1'000'000);
 	CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
 	REQUIRE(StartingSize + 49'000'000 == CurrentSize);
 
-	void* const Allocate7MBytes = AutoRTFM::Reallocate(Allocate49MBytes, 7'000'000, /*Alignment*/ 1, /*PreviousSize*/ 49'000'000);
+	void* const Allocate7MBytes = AutoRTFM::FAllocator::Reallocate(Allocate49MBytes, 7'000'000, /*Alignment*/ 1, /*PreviousSize*/ 49'000'000);
 	CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
 	REQUIRE(StartingSize + 7'000'000 == CurrentSize);
 
-	AutoRTFM::Free(Allocate7MBytes, 7'000'000);
+	AutoRTFM::FAllocator::Free(Allocate7MBytes, 7'000'000);
 	CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
 	REQUIRE(CurrentSize == StartingSize);
 }

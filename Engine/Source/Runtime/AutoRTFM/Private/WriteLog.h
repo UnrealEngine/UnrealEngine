@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "Allocator.h"
 #include "AutoRTFM.h"
 #include "BuildMacros.h"
 #include "Utils.h"
@@ -221,7 +222,7 @@ private:
 		static FBlock* Allocate(size_t TotalSize)
 		{
 			AUTORTFM_ASSERT(TotalSize > (sizeof(FBlock) + sizeof(FRecord)));
-			void* Memory = AutoRTFM::Allocate(TotalSize, alignof(FBlock));
+			void* Memory = FAllocator::Allocate(TotalSize, alignof(FBlock));
 			// Disable false-positive warning C6386: Buffer overrun while writing to 'Memory'
 			CA_SUPPRESS(6386)
 			return new (Memory) FBlock(TotalSize);
@@ -233,7 +234,7 @@ private:
 		{
 			std::byte* const End = reinterpret_cast<std::byte*>(FirstRecord + 1);
 			size_t AllocationSize = static_cast<size_t>(End - reinterpret_cast<std::byte*>(this));
-			AutoRTFM::Free(this, AllocationSize);
+			FAllocator::Free(this, AllocationSize);
 		}
 
 		// Returns a pointer to the data for the first entry

@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "Allocator.h"
 #include "AutoRTFM/CAPI.h"
 #include "AutoRTFM/Defines.h"
 #include "Stack.h"
@@ -18,7 +19,8 @@ namespace AutoRTFM
 
 // FCallstackTree is a store for callstacks that internally holds a DAG of
 // frames which reduces memory consumption by de-duplicating common base frames.
-class AUTORTFM_DISABLE_NO_SANITIZE FCallstackTree final
+template <Allocator Allocator = FAllocator>
+class AUTORTFM_DISABLE_NO_SANITIZE TCallstackTree final
 {
 public:
 	using FHandle = uint32_t;
@@ -54,9 +56,9 @@ public:
 	}
 
 	// Retrieves a callstack previously added with Add().
-	TStack<autortfm_callstack_frame, 8> Get(FHandle Handle) const
+	TStack<autortfm_callstack_frame, 8, Allocator> Get(FHandle Handle) const
 	{
-		TStack<autortfm_callstack_frame, 8> StackTrace;
+		TStack<autortfm_callstack_frame, 8, Allocator> StackTrace;
 		while (Handle != InvalidHandle)
 		{
 			FEntry const& Entry = Entries[Handle - 1];
@@ -75,7 +77,7 @@ private:
 		bool operator==(const FEntry&) const = default;
 	};
 
-	using FEntryList = TStack<FEntry, 32>;
+	using FEntryList = TStack<FEntry, 32, Allocator>;
 
 	struct FHasher
 	{
@@ -111,7 +113,7 @@ private:
 	};
 
 	FEntryList Entries;
-	std::unordered_set<FHandle, FHasher, FEquality, StlAllocator<FHandle>> Lookup{
+	std::unordered_set<FHandle, FHasher, FEquality, StlAllocator<FHandle, Allocator>> Lookup{
 		/* bucket_count */ 32,
 		/* hash */ FHasher{Entries},
 		/* equal */ FEquality{Entries},
