@@ -747,7 +747,12 @@ namespace UE::Interchange::Private
 			UInterchangeSceneNode* SceneNode;
 
 			const ufbx_node* Node = Info.Node;
-			const FTransform Transform = Convert::ConvertTransform(Node->local_transform);
+			FTransform Transform = Convert::ConvertTransform(Node->local_transform);
+
+			if (Node->camera)
+			{
+				Transform.SetScale3D(FVector::OneVector);
+			}
 
 			if (Node->bone || IsInSkeleton(*Node))
 			{

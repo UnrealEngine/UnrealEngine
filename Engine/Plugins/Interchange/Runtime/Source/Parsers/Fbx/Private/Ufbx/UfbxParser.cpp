@@ -103,10 +103,30 @@ bool FUfbxParser::LoadFbxFile(const FString& Filename, UInterchangeBaseNodeConta
 
 	LoadOpts.space_conversion = UFBX_SPACE_CONVERSION_ADJUST_TRANSFORMS;
 
+
+	if (bForceFrontXAxis)
+	{
+		// When X for front 
+		LoadOpts.target_axes = ufbx_coordinate_axes{
+	UFBX_COORDINATE_AXIS_NEGATIVE_Y, UFBX_COORDINATE_AXIS_POSITIVE_Z, UFBX_COORDINATE_AXIS_POSITIVE_X,
+		};
+	}
+	else	
+	{
+		LoadOpts.target_axes = ufbx_axes_left_handed_z_up;
+	}
 	LoadOpts.handedness_conversion_axis = UFBX_MIRROR_AXIS_Y;
-	LoadOpts.target_axes = ufbx_axes_left_handed_z_up;
+
 	LoadOpts.target_unit_meters = 0.01; // Centimeters
 	LoadOpts.reverse_winding = true;
+
+	LoadOpts.target_camera_axes.front = UFBX_COORDINATE_AXIS_NEGATIVE_X;
+	LoadOpts.target_camera_axes.up = UFBX_COORDINATE_AXIS_POSITIVE_Z;
+	LoadOpts.target_camera_axes.right = UFBX_COORDINATE_AXIS_NEGATIVE_Y;
+
+	LoadOpts.target_light_axes.front = UFBX_COORDINATE_AXIS_NEGATIVE_X;
+	LoadOpts.target_light_axes.up = UFBX_COORDINATE_AXIS_NEGATIVE_Z;
+	LoadOpts.target_light_axes.right = UFBX_COORDINATE_AXIS_POSITIVE_Y;
 
 	ufbx_error Error;
 	Scene = ufbx_load_file(TCHAR_TO_UTF8(*Filename), &LoadOpts, &Error);
