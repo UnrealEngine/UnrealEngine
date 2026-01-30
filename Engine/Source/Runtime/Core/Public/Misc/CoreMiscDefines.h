@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "HAL/PreprocessorHelpers.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 // When passed to pragma message will result in clickable warning in VS
 #define WARNING_LOCATION(Line) __FILE__ "(" UE_STRINGIZE(Line) ")"
@@ -602,6 +603,10 @@ enum class EInputDeviceConnectionState : uint8
 	/** Definitely connected and powered on */
 	Connected
 };
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EInputDeviceConnectionState>();
+#endif
 
 /** Data about an input device's current state */
 struct FPlatformInputDeviceState

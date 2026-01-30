@@ -12,7 +12,7 @@ class FLiveSessionTracker;
 class SModalSessionNameListPicker;
 class SEditableTextBox;
 
-namespace EAppReturnType { enum Type; }
+namespace EAppReturnType { enum Type : int; }
 
 /** Structure containing info about a Trace Session */
 

@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Math/Vector2D.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 struct tagRECT;
 typedef struct tagRECT RECT;
@@ -65,6 +66,10 @@ namespace EMouseCursor
 		TotalCursorCount
 	};
 }
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EMouseCursor::Type>();
+#endif
 
 class ICursor
 {

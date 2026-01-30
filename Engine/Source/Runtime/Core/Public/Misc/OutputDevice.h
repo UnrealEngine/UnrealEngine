@@ -9,6 +9,7 @@
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 class FString;
 class FText;
@@ -107,7 +108,7 @@ using namespace OutputDeviceColor;
  */
 namespace ELogTimes
 {
-	enum Type
+	enum Type : int
 	{
 		// Do not display log timestamps
 		None,
@@ -125,6 +126,10 @@ namespace ELogTimes
 		Timecode
 	};
 }
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<ELogTimes::Type>();
+#endif
 
 class FName;
 

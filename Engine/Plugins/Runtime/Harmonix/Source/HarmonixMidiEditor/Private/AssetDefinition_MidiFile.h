@@ -8,7 +8,7 @@
 
 struct FToolMenuContext;
 class UContentBrowserAssetContextMenuContext;
-namespace EAppReturnType { enum Type; }
+namespace EAppReturnType { enum Type : int; }
 
 UCLASS()
 class UAssetDefinition_MidiFile : public UAssetDefinitionDefault

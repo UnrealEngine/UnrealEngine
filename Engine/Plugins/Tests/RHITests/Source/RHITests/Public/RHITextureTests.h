@@ -849,7 +849,7 @@ public:
 			}
 		};
 #define RUN_TEST_ON_FORMAT(Format) RunTestOnFormat(Format);
-		FOREACH_ENUM_EPIXELFORMAT(RUN_TEST_ON_FORMAT);
+		FOREACH_ENUM_EPIXELFORMAT_CORE(RUN_TEST_ON_FORMAT);
 #undef RUN_TEST_ON_FORMAT
 
 		return bResult;

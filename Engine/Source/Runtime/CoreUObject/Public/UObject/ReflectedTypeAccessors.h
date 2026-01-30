@@ -2,12 +2,13 @@
 
 #pragma once
 
+#include "UObject/CoreReflectedTypeAccessors.h"
+
 class UClass;
 class UScriptStruct;
-class UEnum;
 
 /*-----------------------------------------------------------------------------
-C++ templated Static(Class/Struct/Enum) retrieval function prototypes.
+C++ templated Static(Class/Struct) retrieval function prototypes.
 -----------------------------------------------------------------------------*/
 
 template<typename ClassType> inline UClass* StaticClass()
@@ -19,5 +20,3 @@ template<typename StructType> inline UScriptStruct* StaticStruct()
 {
 	return StructType::StaticStruct();
 }
-
-template<typename EnumType> UEnum* StaticEnum();

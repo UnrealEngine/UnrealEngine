@@ -8,6 +8,7 @@
 #include "Templates/RefCounting.h"
 #include "Templates/Requires.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 #include <type_traits>
 
@@ -21,6 +22,10 @@ enum class ELocalizedTextSourceCategory : uint8
 	Engine,
 	Editor,
 };
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<ELocalizedTextSourceCategory>();
+#endif
 
 /**
  * Result codes from calling QueryLocalizedResourceResult.

@@ -5,6 +5,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/EnumClassFlags.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 #if defined(PF_MAX)
 #undef PF_MAX
@@ -109,8 +110,17 @@ enum EPixelFormat : uint8
 	PF_R16G16_SINT			=92,
 	PF_R8G8B8				=93,
 	PF_MAX					=94,
+
+	// If updating this enum, remember to update FOREACH_ENUM_EPIXELFORMAT_CORE below.
 };
-#define FOREACH_ENUM_EPIXELFORMAT(op) \
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EPixelFormat>();
+#endif
+
+// This should match the definition of FOREACH_ENUM_EPIXELFORMAT generated in NoExportTypes.generated.h.
+// It is defined separately here to prevent clashes of the macro name when NoExportTypes.h is also included.
+#define FOREACH_ENUM_EPIXELFORMAT_CORE(op) \
 	op(PF_Unknown) \
 	op(PF_A32B32G32R32F) \
 	op(PF_B8G8R8A8) \
@@ -203,8 +213,8 @@ enum EPixelFormat : uint8
 	op(PF_ASTC_8x8_NORM_RG) \
 	op(PF_ASTC_10x10_NORM_RG) \
 	op(PF_ASTC_12x12_NORM_RG) \
-	op(PF_R8G8B8)\
-	op(PF_R16G16_SINT)
+	op(PF_R16G16_SINT) \
+	op(PF_R8G8B8)
 
 // Defines which channel is valid for each pixel format
 enum class EPixelFormatChannelFlags : uint8

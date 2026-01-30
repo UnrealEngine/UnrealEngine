@@ -38,6 +38,7 @@
 #include "Templates/IsTObjectPtr.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
 #include "UObject/CompiledInObjectPtr.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 #include "UObject/FindObjectFlags.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -4258,6 +4259,8 @@ enum class EDataValidationResult : uint8
 	/** Asset has not yet been validated */
 	NotValidated
 };
+
+template<> COREUOBJECT_API UEnum* StaticEnum<EDataValidationResult>();
 
 /**
  * Combines two different data validation results and returns the combined result.

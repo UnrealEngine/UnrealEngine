@@ -252,7 +252,7 @@ const TCHAR* GetPixelFormatString(EPixelFormat InPixelFormat)
 {
 	switch (InPixelFormat)
 	{
-		FOREACH_ENUM_EPIXELFORMAT(CASE_ENUM_TO_TEXT)
+		FOREACH_ENUM_EPIXELFORMAT_CORE(CASE_ENUM_TO_TEXT)
 	default:
 		return TEXT("PF_Unknown");
 	}
@@ -261,7 +261,7 @@ const TCHAR* GetPixelFormatString(EPixelFormat InPixelFormat)
 EPixelFormat GetPixelFormatFromString(const TCHAR* InPixelFormatStr)
 {
 #define TEXT_TO_PIXELFORMAT(f) TEXT_TO_ENUM(f, InPixelFormatStr);
-	FOREACH_ENUM_EPIXELFORMAT(TEXT_TO_PIXELFORMAT)
+	FOREACH_ENUM_EPIXELFORMAT_CORE(TEXT_TO_PIXELFORMAT)
 #undef TEXT_TO_PIXELFORMAT
 		return PF_Unknown;
 }

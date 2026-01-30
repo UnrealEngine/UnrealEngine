@@ -9,6 +9,7 @@
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
 #include "Templates/ValueOrError.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 class FText;
 template<typename NumericType> struct FNumericUnit;
@@ -95,6 +96,10 @@ enum class EUnit : uint8
 	/** Symbolic entry, not specifiable on meta data. */
 	Unspecified
 };
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EUnit>();
+#endif
 
 /** Enumeration that specifies particular classes of unit */
 enum class EUnitType

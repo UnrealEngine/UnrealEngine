@@ -11,13 +11,14 @@
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 #define MAX_SPRINTF 1024
 
 /** Determines case sensitivity options for string comparisons. */
 namespace ESearchCase
 {
-	enum Type
+	enum Type : int
 	{
 		/** Case sensitive. Upper/lower casing must match for strings to be considered equal. */
 		CaseSensitive,
@@ -27,10 +28,14 @@ namespace ESearchCase
 	};
 };
 
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<ESearchCase::Type>();
+#endif
+
 /** Determines search direction for string operations. */
 namespace ESearchDir
 {
-	enum Type
+	enum Type : int
 	{
 		/** Search from the start, moving forward through the string. */
 		FromStart,
@@ -39,6 +44,10 @@ namespace ESearchDir
 		FromEnd,
 	};
 }
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<ESearchDir::Type>();
+#endif
 
 /** Helper class used to convert CString into a boolean value. */
 struct FToBoolHelper

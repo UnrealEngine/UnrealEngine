@@ -12,6 +12,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ProfilingDebugging/ExternalProfilerConfig.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 #if PLATFORM_CPU_X86_FAMILY
 #include <xmmintrin.h> // _mm_prefetch
@@ -296,13 +297,17 @@ enum class EAppMsgCategory : uint8
 	Info,
 };
 
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EAppMsgCategory>();
+#endif
+
 
 namespace EAppMsgType
 {
 	/**
 	 * Enumerates supported message dialog button types.
 	 */
-	enum Type
+	enum Type : int
 	{
 		Ok,
 		YesNo,
@@ -315,13 +320,17 @@ namespace EAppMsgType
 	};
 }
 
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EAppMsgType::Type>();
+#endif
+
 
 namespace EAppReturnType
 {
 	/**
 	 * Enumerates message dialog return types.
 	 */
-	enum Type
+	enum Type : int
 	{
 		No,
 		Yes,
@@ -333,6 +342,10 @@ namespace EAppReturnType
 		Continue,
 	};
 }
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EAppReturnType::Type>();
+#endif
 
 /**
  * Returns the string representation of the specified EAppReturnType::Type value.
@@ -1382,7 +1395,7 @@ public:
 	 *
 	 * NOTE: This will not take affect immediately. An engine reboot is required to determine which input APIs should be created.
 	 * 
-	 * @param DeviceName The full comma-seperated list of preferred input APIs this application should use.
+	 * @param DeviceName The full comma-separated list of preferred input APIs this application should use.
 	 */
 	static CORE_API void SetPreferredInputDevices(const TCHAR* DeviceName);
 
@@ -1394,7 +1407,7 @@ public:
 	static CORE_API void ResetPreferredInputDevicesToDefault();
 
 	/**
-	 * @return A comma-seperated string value which represents a list of the preferred input APIs.
+	 * @return A comma-separated string value which represents a list of the preferred input APIs.
 	 */
 	static CORE_API FString GetCurrentPreferredInputDevices();
 

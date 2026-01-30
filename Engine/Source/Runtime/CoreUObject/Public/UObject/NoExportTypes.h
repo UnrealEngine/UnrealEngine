@@ -63,6 +63,8 @@
 
 #endif
 
+#include "NoExportTypes.generated.h"
+
 #if !CPP      //noexport class
 
 /// @cond DOXYGEN_IGNORE
@@ -199,7 +201,7 @@ enum EInterpCurveMode : int
  * @warning: The *Tools DLLs will also need to be recompiled if the ordering is changed, but should not need code changes.
  */
 UENUM()
-enum EPixelFormat : int
+enum EPixelFormat : uint8
 {
 	PF_Unknown,
 	PF_A32B32G32R32F,
@@ -315,6 +317,7 @@ enum EPixelFormat : int
 	PF_ASTC_10x10_NORM_RG,
 	PF_ASTC_12x12_NORM_RG,
 	PF_R16G16_SINT,
+	PF_R8G8B8,
 	PF_MAX,
 };
 

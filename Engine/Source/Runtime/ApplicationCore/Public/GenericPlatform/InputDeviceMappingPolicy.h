@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"	// for int32
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 /**
  * The input device mapping policy controls how Human Interface Devices (HID's)
@@ -89,3 +90,6 @@ enum class EInputDeviceMappingPolicy : int32
 	MapAllDevicesToPrimaryUser = 3
 };
 
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EInputDeviceMappingPolicy>();
+#endif

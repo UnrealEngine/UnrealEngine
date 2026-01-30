@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Math/Color.h"
 #include "UObject/NameTypes.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 
 // General identifiers for potential force feedback channels. These will be mapped according to the
@@ -103,6 +104,10 @@ enum class EInputDeviceTriggerMask : uint8
 };
 ENUM_CLASS_FLAGS(EInputDeviceTriggerMask)
 
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EInputDeviceTriggerMask>();
+#endif
+
 /**
  * Represents input device analog sticks that are available
  *
@@ -115,6 +120,10 @@ enum class EInputDeviceAnalogStickMask : uint8
 	Right = 0x02
 };
 ENUM_CLASS_FLAGS(EInputDeviceAnalogStickMask)
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EInputDeviceAnalogStickMask>();
+#endif
 
 struct FInputDeviceProperty
 {

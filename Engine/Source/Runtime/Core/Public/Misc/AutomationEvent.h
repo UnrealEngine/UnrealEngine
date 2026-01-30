@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 enum class EAutomationEventType : uint8
 {
@@ -12,6 +13,10 @@ enum class EAutomationEventType : uint8
 	Warning,
 	Error
 };
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EAutomationEventType>();
+#endif
 
 struct FAutomationEvent
 {

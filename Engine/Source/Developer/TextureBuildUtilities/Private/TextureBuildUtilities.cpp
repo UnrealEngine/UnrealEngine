@@ -144,7 +144,7 @@ TEXTUREBUILDUTILITIES_API ERawImageFormat::Type GetVirtualTextureBuildIntermedia
 static EPixelFormat GetPixelFormatFromUtf8(const FUtf8StringView& InPixelFormatStr)
 {
 #define TEXT_TO_PIXELFORMAT(f) TEXT_TO_ENUM(f, InPixelFormatStr);
-	FOREACH_ENUM_EPIXELFORMAT(TEXT_TO_PIXELFORMAT)
+	FOREACH_ENUM_EPIXELFORMAT_CORE(TEXT_TO_PIXELFORMAT)
 #undef TEXT_TO_PIXELFORMAT
 		return PF_Unknown;
 }
