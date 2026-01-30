@@ -502,6 +502,14 @@ static FAutoConsoleVariableRef CVarGRemoveUnreachableObjectsOnGT(
 	ECVF_Default
 );
 
+static bool GShrinkGlobalImportStoreOnGT = false;
+static FAutoConsoleVariableRef CVarGShrinkGlobalImportStoreOnGT(
+	TEXT("s.ShrinkGlobalImportStoreOnGT"),
+	GShrinkGlobalImportStoreOnGT,
+	TEXT("Shrink the GlobalImportStore's working set of memory on the GT from the GC callback NotifyUnreachableObjects."),
+	ECVF_Default
+);
+
 #if UE_BUILD_DEBUG || (UE_BUILD_DEVELOPMENT && !WITH_EDITOR)
 static bool GVerifyUnreachableObjects = true;
 static bool GVerifyObjectLoadFlags = true;
@@ -2734,6 +2742,17 @@ public:
 		});
 
 		UE_CLOG(RemovedCount, LogStreaming, Display, TEXT("RemoveUnreachableScriptObjects: removed %d entries"), RemovedCount);
+	}
+
+	void Shrink()
+	{
+		LLM_SCOPE_BYTAG(AsyncLoading_GlobalImportStore);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FGlobalImportStore::Shrink);
+		Packages.Shrink();
+		PackageCells.Shrink();
+		ScriptObjects.Shrink();
+		ScriptCells.Shrink();
+		ObjectIndexToPublicExport.Shrink();
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -11701,6 +11720,11 @@ void FAsyncLoadingThread2::NotifyUnreachableObjects(const TArrayView<FUObjectIte
 	if (GRemoveUnreachableObjectsOnGT)
 	{
 		RemoveUnreachableObjects(UnreachableObjects);
+	}
+
+	if (GShrinkGlobalImportStoreOnGT)
+	{
+		GlobalImportStore.Shrink();
 	}
 
 	// wake up ALT to remove unreachable objects
