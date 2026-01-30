@@ -949,6 +949,7 @@ bool UControlRig::Execute(const FName& InEventName)
 	PublicContext.SetLog(RigVMLog); // may be nullptr
 #endif
 
+	PublicContext.SetEventName(InEventName);
 	PublicContext.SetDeltaTime(DeltaTime);
 	PublicContext.SetAbsoluteTime(AbsoluteTime);
 	PublicContext.SetFramesPerSecond(GetCurrentFramesPerSecond());
