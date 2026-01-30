@@ -144,8 +144,29 @@ public interface ISystemMetrics
 	MemoryMetrics? GetMemory();
 
 	/// <summary>
-	/// Gets HDD metrics
+	/// Gets Working HDD metrics
 	/// </summary>
 	/// <returns>An object with disk usage metrics</returns>
-	DiskMetrics? GetDisk();
+	DiskMetrics? GetWorkingDisk();
+
+	/// <summary>
+	/// Gets System HDD metrics
+	/// </summary>
+	/// <returns>An object with disk usage metrics</returns>
+	DiskMetrics? GetSystemDisk();
+}
+
+/// <summary>
+/// Enum to handle separate drive types tracked by Horde telemetry
+/// </summary>
+public enum DriveType
+{
+	/// <summary>
+	/// System-level drive
+	/// </summary>
+	System = 0,
+	/// <summary>
+	/// Horde Working drive
+	/// </summary>
+	Working = 1
 }

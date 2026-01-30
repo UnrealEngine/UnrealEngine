@@ -45,11 +45,21 @@ namespace HordeServer.Agents.Telemetry
 		/// <summary>
 		/// Total disk space (megabytes)
 		/// </summary>
-		long TotalDisk { get; set; }
+		long WorkingTotalDisk { get; set; }
 
 		/// <summary>
 		/// Free disk space (megabytes)
 		/// </summary>
-		long FreeDisk { get; set; }
+		long WorkingFreeDisk { get; set; }
+
+		/// <summary>
+		/// Total disk space (megabytes)
+		/// </summary>
+		long SystemTotalDisk { get; set; }
+
+		/// <summary>
+		/// Free disk space (megabytes)
+		/// </summary>
+		long SystemFreeDisk { get; set; }
 	}
 }

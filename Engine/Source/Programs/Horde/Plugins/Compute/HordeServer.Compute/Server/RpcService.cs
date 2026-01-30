@@ -423,7 +423,11 @@ namespace HordeServer.Server
 		{
 			_logger.LogDebug("Posting telemetry data for {AgentId}", new AgentId(request.AgentId));
 
-			NewAgentTelemetry telemetry = new NewAgentTelemetry(request.UserCpu, request.IdleCpu, request.SystemCpu, (int)request.FreeRam, (int)request.UsedRam, (int)request.TotalRam, (long)request.FreeDisk, (long)request.TotalDisk);
+			NewAgentTelemetry telemetry = new NewAgentTelemetry(
+				request.UserCpu, request.IdleCpu, request.SystemCpu, 
+				(int)request.FreeRam, (int)request.UsedRam, (int)request.TotalRam, 
+				(long)request.WorkingFreeDisk, (long)request.WorkingTotalDisk,
+				(long)request.SystemFreeDisk, (long)request.SystemTotalDisk);
 			_agentTelemetryCollection.Add(new AgentId(request.AgentId), telemetry);
 
 			return Task.FromResult(new Empty());

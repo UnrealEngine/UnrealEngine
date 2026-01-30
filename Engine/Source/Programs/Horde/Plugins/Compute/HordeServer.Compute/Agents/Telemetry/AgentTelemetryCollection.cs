@@ -46,10 +46,16 @@ namespace HordeServer.Agents.Telemetry
 			public int UsedRam { get; set; }
 
 			[BsonElement("hdd_tot")]
-			public long TotalDisk { get; set; }
+			public long WorkingTotalDisk { get; set; }
 
 			[BsonElement("hdd_free")]
-			public long FreeDisk { get; set; }
+			public long WorkingFreeDisk { get; set; }
+
+			[BsonElement("sys_hdd_tot")]
+			public long SystemTotalDisk { get; set; }
+
+			[BsonElement("sys_hdd_free")]
+			public long SystemFreeDisk { get; set; }
 		}
 
 		static TimeSpan RetainDays { get; } = TimeSpan.FromDays(30.0);
@@ -124,8 +130,10 @@ namespace HordeServer.Agents.Telemetry
 			document.FreeRam = telemetry.FreeRamMb;
 			document.UsedRam = telemetry.UsedRamMb;
 			document.TotalRam = telemetry.TotalRamMb;
-			document.FreeDisk = telemetry.FreeDiskMb;
-			document.TotalDisk = telemetry.TotalDiskMb;
+			document.WorkingFreeDisk = telemetry.WorkingFreeDiskMb;
+			document.WorkingTotalDisk = telemetry.WorkingTotalDiskMb;
+			document.SystemTotalDisk = telemetry.SystemTotalDiskMb;
+			document.SystemFreeDisk = telemetry.SystemFreeDiskMb;
 			_writer.Write(document);
 		}
 

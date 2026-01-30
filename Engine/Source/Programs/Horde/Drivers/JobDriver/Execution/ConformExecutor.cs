@@ -160,7 +160,7 @@ namespace JobDriver.Execution
 
 		bool HasAvailableDiskFreeSpace(IList<RpcAgentWorkspace> pendingWorkspaces)
 		{
-			long? freeDiskSpace = _systemMetrics.GetDisk()?.FreeSpace;
+			long? freeDiskSpace = _systemMetrics.GetWorkingDisk()?.FreeSpace;
 			if (freeDiskSpace == null)
 			{
 				return false;

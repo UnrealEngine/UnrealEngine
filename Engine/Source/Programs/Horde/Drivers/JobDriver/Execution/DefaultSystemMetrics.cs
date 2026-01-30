@@ -36,39 +36,39 @@ public class DefaultSystemMetrics : ISystemMetrics
 	public MemoryMetrics? GetMemory() => null;
 
 	/// <inheritdoc/>
-	public DiskMetrics? GetDisk()
+	public DiskMetrics? GetWorkingDisk() => GetDisk(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk() => GetDisk(EpicGames.Horde.Agents.Metrics.DriveType.System);
+
+	/// <summary>
+	/// Fetches root directory metrics based off drive classification
+	/// </summary>
+	/// <param name="type">Classification of the drive we're fetching telemetry for</param>
+	/// <returns>DiskMetrics object representing total size and free space</returns>
+	private DiskMetrics? GetDisk(EpicGames.Horde.Agents.Metrics.DriveType type)
 	{
-		if (_workingDir == null)
+		string? rootDir;
+		if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 		{
-			_logger.LogError("Cannot get disk metrics: no working directory");
+			rootDir = Path.GetPathRoot(type == EpicGames.Horde.Agents.Metrics.DriveType.Working ? _workingDir?.FullName : Environment.SystemDirectory);
+		}
+		else
+		{
+			rootDir = type == EpicGames.Horde.Agents.Metrics.DriveType.Working ? _workingDir?.FullName : "/";
+		}
+
+		if (rootDir == null)
+		{
+			_logger.LogError("Cannot get disk metrics: no root directory");
 			return null;
 		}
 
-		try
+		DriveInfo driveInfo = new(rootDir);
+		return new DiskMetrics
 		{
-			string? rootDir;
-			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-			{
-				rootDir = Path.GetPathRoot(_workingDir.FullName);
-			}
-			else
-			{
-				rootDir = _workingDir.FullName;
-			}
-
-			if (rootDir == null)
-			{
-				_logger.LogError("Cannot get disk metrics: no root directory");
-				return null;
-			}
-
-			DriveInfo driveInfo = new(rootDir);
-			return new DiskMetrics { FreeSpace = driveInfo.AvailableFreeSpace, TotalSize = driveInfo.TotalSize };
-		}
-		catch (Exception error)
-		{
-			_logger.LogError(error, "Cannot get disk metrics: {Message}", error.Message);
-			return null;
-		}
+			FreeSpace = driveInfo.AvailableFreeSpace,
+			TotalSize = driveInfo.TotalSize
+		};
 	}
 }

@@ -133,5 +133,5 @@ namespace EpicGames.Horde.Agents
 	/// <summary>
 	/// Telemetry data sample
 	/// </summary>
-	public record GetAgentTelemetrySampleResponse(DateTime Time, float UserCpu, float IdleCpu, float SystemCpu, int FreeRam, int UsedRam, int TotalRam, long FreeDisk, long TotalDisk);
+	public record GetAgentTelemetrySampleResponse(DateTime Time, float UserCpu, float IdleCpu, float SystemCpu, int FreeRam, int UsedRam, int TotalRam, long FreeDisk, long TotalDisk, long SystemFreeDisk, long SystemTotalDisk);
 }

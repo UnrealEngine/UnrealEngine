@@ -572,9 +572,11 @@ namespace HordeAgent.Leases
 				{
 					CpuMetrics? cpuMetrics = _systemMetrics.GetCpu();
 					MemoryMetrics? memMetrics = _systemMetrics.GetMemory();
-					DiskMetrics? diskMetrics = _systemMetrics.GetDisk();
 
-					if (cpuMetrics != null || memMetrics != null || diskMetrics != null)
+					DiskMetrics? workingDiskMetrics = _systemMetrics.GetWorkingDisk();
+					DiskMetrics? systemDiskMetrics = _systemMetrics.GetSystemDisk();
+
+					if (cpuMetrics != null || memMetrics != null || workingDiskMetrics != null || systemDiskMetrics != null)
 					{
 						RpcUploadTelemetryRequest request = new RpcUploadTelemetryRequest();
 						request.AgentId = _session.AgentId.ToString();
@@ -590,10 +592,15 @@ namespace HordeAgent.Leases
 							request.FreeRam = memMetrics.Available / 1024;
 							request.UsedRam = memMetrics.Used / 1024;
 						}
-						if (diskMetrics != null)
+						if (workingDiskMetrics != null)
 						{
-							request.FreeDisk = (ulong)(diskMetrics.FreeSpace / (1024 * 1024));
-							request.TotalDisk = (ulong)(diskMetrics.TotalSize / (1024 * 1024));
+							request.WorkingFreeDisk = (ulong)(workingDiskMetrics.FreeSpace / (1024 * 1024));
+							request.WorkingTotalDisk = (ulong)(workingDiskMetrics.TotalSize / (1024 * 1024));
+						}
+						if (systemDiskMetrics != null)
+						{
+							request.SystemFreeDisk = (ulong)(systemDiskMetrics.FreeSpace / (1024 * 1024));
+							request.SystemTotalDisk = (ulong)(systemDiskMetrics.TotalSize / (1024 * 1024));
 						}
 
 						await hordeRpc.UploadTelemetryAsync(request, cancellationToken: cancellationToken);

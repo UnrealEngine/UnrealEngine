@@ -28,7 +28,10 @@ public sealed class DefaultSystemMetrics : ISystemMetrics
 	public MemoryMetrics? GetMemory() => null;
 
 	/// <inheritdoc/>
-	public DiskMetrics? GetDisk() => null;
+	public DiskMetrics? GetWorkingDisk() => null;
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk() => null;
 }
 
 /// <summary>
@@ -39,7 +42,8 @@ public sealed class WindowsSystemMetrics : ISystemMetrics
 {
 	private readonly DirectoryReference _workingDir;
 	private readonly Stopwatch _driveInfoUpdateTimer = Stopwatch.StartNew();
-	private DriveInfo? _driveInfo;
+	private DriveInfo? _workingDriveInfo;
+	private DriveInfo? _systemDriveInfo;
 
 	/// <summary>
 	/// Constructor
@@ -47,7 +51,8 @@ public sealed class WindowsSystemMetrics : ISystemMetrics
 	public WindowsSystemMetrics(DirectoryReference workingDir)
 	{
 		_workingDir = workingDir;
-		_driveInfo = GetDriveInfo();
+		_workingDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+		_systemDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.System);
 
 		GetCpu(); // Trigger this to ensure performance counter has a fetched value. Avoids an initial zero result when called later.
 	}
@@ -97,31 +102,64 @@ public sealed class WindowsSystemMetrics : ISystemMetrics
 	}
 
 	/// <inheritdoc/>
-	public DiskMetrics? GetDisk()
+	public DiskMetrics? GetWorkingDisk()
 	{
-		// Update the metrics if we don't have a recent sample
-		if (_driveInfoUpdateTimer.Elapsed > TimeSpan.FromSeconds(20))
-		{
-			_driveInfo = GetDriveInfo();
-			_driveInfoUpdateTimer.Restart();
-		}
+		RefreshDriveInfo();
 
-		if (_driveInfo == null)
+		if (_workingDriveInfo == null)
 		{
 			return null;
 		}
 
-		return new DiskMetrics { FreeSpace = _driveInfo.AvailableFreeSpace, TotalSize = _driveInfo.TotalSize };
+		return new DiskMetrics
+		{
+			FreeSpace = _workingDriveInfo.AvailableFreeSpace,
+			TotalSize = _workingDriveInfo.TotalSize
+		};
 	}
 
-	DriveInfo? GetDriveInfo()
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk()
 	{
-		string? rootDir = Path.GetPathRoot(_workingDir.FullName);
-		if (rootDir == null)
+		RefreshDriveInfo();
+
+		if (_systemDriveInfo == null)
 		{
 			return null;
 		}
-		return new DriveInfo(rootDir);
+
+		return new DiskMetrics
+		{
+			FreeSpace = _systemDriveInfo.AvailableFreeSpace,
+			TotalSize = _systemDriveInfo.TotalSize
+		};
+	}
+
+	/// <summary>
+	/// Restart the drive info poll timer if the time period has elapsed
+	/// </summary>
+	void RefreshDriveInfo()
+	{
+		if (_driveInfoUpdateTimer.Elapsed > TimeSpan.FromSeconds(20))
+		{
+			_workingDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+			_systemDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.System);
+			_driveInfoUpdateTimer.Restart();
+		}
+	}
+
+	/// <summary>
+	/// Fetches root directory based off drive classification
+	/// </summary>
+	/// <param name="type">Classification of the drive we're fetching telemetry for</param>
+	/// <returns>DiskMetrics object representing total size and free space</returns>
+	private DriveInfo? GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType type)
+	{
+		string? rootDir = type == EpicGames.Horde.Agents.Metrics.DriveType.Working
+			? Path.GetPathRoot(_workingDir.FullName)
+			: Path.GetPathRoot(Environment.SystemDirectory);
+
+		return rootDir == null ? null : new DriveInfo(rootDir);
 	}
 }
 
@@ -252,14 +290,25 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 			return null;
 		}
 	}
-	
+
 	/// <inheritdoc/>
-	public DiskMetrics? GetDisk()
+	public DiskMetrics? GetWorkingDisk() => GetDiskMetrics(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk() => GetDiskMetrics(EpicGames.Horde.Agents.Metrics.DriveType.System);
+
+	/// <summary>
+	/// Fetches root directory based off drive classification
+	/// </summary>
+	/// <param name="drive">Classification of the drive we're fetching telemetry for</param>
+	/// <returns>DiskMetrics object representing total size and free space</returns>
+	private DiskMetrics? GetDiskMetrics(EpicGames.Horde.Agents.Metrics.DriveType drive)
 	{
-		if (Statvfs(_workingDir.FullName, out StatvfsStruct stats) != 0)
+		string path = drive == EpicGames.Horde.Agents.Metrics.DriveType.Working ? _workingDir.FullName : "/";
+		if (Statvfs(path, out StatvfsStruct stats) != 0)
 		{
 			int errno = Marshal.GetLastPInvokeError();
-			throw new IOException($"Failed to get disk metrics for path '{_workingDir.FullName}'. Error: {Marshal.GetPInvokeErrorMessage(errno)}");
+			throw new IOException($"Failed to get disk metrics for path '{path}'. Error: {Marshal.GetPInvokeErrorMessage(errno)}");
 		}
 		
 		// Calculate total size and free space

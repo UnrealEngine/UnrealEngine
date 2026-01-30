@@ -19,7 +19,13 @@ internal class FakeSystemMetrics : ISystemMetrics
 	public MemoryMetrics? GetMemory() => null;
 
 	/// <inheritdoc/>
-	public DiskMetrics? GetDisk()
+	public DiskMetrics? GetWorkingDisk()
+	{
+		return new DiskMetrics { FreeSpace = FreeSpace, TotalSize = TotalSize };
+	}
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk()
 	{
 		return new DiskMetrics { FreeSpace = FreeSpace, TotalSize = TotalSize };
 	}
