@@ -15,7 +15,7 @@ class UMetaSoundFrontendMemberMetadata;
 enum class EMetasoundFrontendClassType : uint8;
 
 
-USTRUCT(BlueprintType, DisplayName = "Randomizer")
+USTRUCT(BlueprintType, meta = (Hidden, DisplayName = "Randomizer"))
 struct FMetaSoundRandomizerDocumentConfiguration : public FMetaSoundFrontendDocumentConfiguration
 {
 	GENERATED_BODY()
