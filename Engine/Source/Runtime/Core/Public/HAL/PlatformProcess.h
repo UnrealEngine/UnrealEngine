@@ -72,7 +72,7 @@ namespace UE::HAL
 					ReadPipe = nullptr;
 					WritePipe = nullptr;
 				}
-				return TTuple<FReadHandle, FWriteHandle>{ReadPipe, WritePipe};
+				return TTuple<FReadHandle, FWriteHandle>{FReadHandle{ReadPipe}, FWriteHandle{WritePipe}};
 			}()}
 		{
 		}
