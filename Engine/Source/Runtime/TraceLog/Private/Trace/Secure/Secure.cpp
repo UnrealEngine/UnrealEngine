@@ -455,7 +455,8 @@ FSSLConnection::FSSLConnection(const FSSLContext& InContext, const FSecureTraceO
 	if (IdentitySize)
 	{
 		Identity = (char*) Writer_MemoryAllocate(IdentitySize, 8);
-		strcpy_s(Identity, IdentityLen, Options.Identity);
+		strncpy(Identity, Options.Identity, IdentityLen);
+		Identity[IdentityLen-1] = '\0';
 	}
 }
 
@@ -840,7 +841,7 @@ FSSLConnection* FSecure::CreateConnection(const FSecureTraceOptions& Options)
 	}
 
 	// For now we only support one secure connection
-	SSLConnection = (FSSLConnection*) Writer_MemoryAllocate(sizeof(FSSLConnection), 16);
+	SSLConnection = (FSSLConnection*) Writer_MemoryAllocate(sizeof(FSSLConnection), alignof(FSSLConnection));
 	SSLConnection = new(SSLConnection) FSSLConnection(SSLContext, Options); 
 	if (!SSLConnection->Listen(SSLContext.Port))
 	{

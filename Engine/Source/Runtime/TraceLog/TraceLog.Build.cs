@@ -26,5 +26,10 @@ public class TraceLog : ModuleRules
 			PublicDefinitions.Add("UE_TRACE_ALLOW_SECURE_TRACING=1");
 			PrivateDependencyModuleNames.Add("OpenSSL");
 		}
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			PrivateDefinitions.Add("_CRT_SECURE_NO_WARNINGS");
+		}
 	}
 }
