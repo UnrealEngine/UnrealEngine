@@ -8,4 +8,4 @@ class UEnum;
 C++ templated Static(Enum) retrieval function prototypes.
 -----------------------------------------------------------------------------*/
 
-template<typename EnumType> UEnum* StaticEnum() = delete;
+template<typename EnumType> UEnum* StaticEnum();

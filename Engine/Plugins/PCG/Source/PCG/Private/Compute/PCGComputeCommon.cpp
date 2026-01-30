@@ -27,7 +27,6 @@
 #include "Editor/IPCGEditorModule.h"
 
 #include "DynamicRHI.h"
-#include "PixelFormat.h"
 #include "RHIStats.h"
 #include "RenderResource.h"
 

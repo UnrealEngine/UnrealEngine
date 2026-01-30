@@ -5,7 +5,6 @@
 #include "PCGCommon.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
-#include "Concepts/UEnum.h"
 #include "Data/PCGToolData.h"
 #include "Editor/PCGGraphCustomization.h"
 #include "Graph/PCGStackContext.h"
@@ -240,7 +239,7 @@ public:
 		const FInstancedPropertyBag* UserParameters = GetUserParametersStruct();
 		check(UserParameters);
 
-		if constexpr (UE::CUEnum<T>)
+		if constexpr (std::is_enum_v<T> && StaticEnum<T>())
 		{
 			return FPCGGraphParameterExtension::GetGraphParameter<T>(*UserParameters, PropertyName, StaticEnum<T>());
 		}
@@ -259,7 +258,7 @@ public:
 		check(UserParameters);
 
 		EPropertyBagResult Result;
-		if constexpr (UE::CUEnum<T>)
+		if constexpr (std::is_enum_v<T> && StaticEnum<T>())
 		{
 			Result = FPCGGraphParameterExtension::SetGraphParameter(*UserParameters, PropertyName, Value, StaticEnum<T>());
 		}
