@@ -1085,24 +1085,41 @@ bool UInterchangeFbxAssetImportDataConverter::ConvertImportData(const UObject* S
 	UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 	if (SourceImportData->IsA<UInterchangeAssetImportData>())
 	{
-		if (UFbxImportUI* FbxImportUI = UE::Interchange::Private::ConvertToLegacyFbx(SourceImportData->GetOuter(), Cast<UInterchangeAssetImportData>(SourceImportData)))
+		// UE-359435: Make sure UFbxImportUI is created using Transient package to prevent Editor-only dependencies.
+		if (UFbxImportUI* FbxImportUI = UE::Interchange::Private::ConvertToLegacyFbx(GetTransientPackage(), Cast<UInterchangeAssetImportData>(SourceImportData)))
 		{
-			bResult = true;
+			UObject* DestinationPtr = nullptr;
+
 			if (DestinationClass->IsChildOf<UFbxImportUI>())
 			{
-				*DestinationImportData = FbxImportUI;
+				DestinationPtr = FbxImportUI;
 			}
-			else if (DestinationClass->IsChildOf<UFbxStaticMeshImportData>())
+			else
 			{
-				(*DestinationImportData) = FbxImportUI->StaticMeshImportData;
+				if (DestinationClass->IsChildOf<UFbxStaticMeshImportData>())
+				{
+					DestinationPtr = FbxImportUI->StaticMeshImportData;
+				}
+				else if (DestinationClass->IsChildOf<UFbxSkeletalMeshImportData>())
+				{
+					DestinationPtr = FbxImportUI->SkeletalMeshImportData;
+				}
+				else if (DestinationClass->IsChildOf<UFbxAnimSequenceImportData>())
+				{
+					DestinationPtr = FbxImportUI->AnimSequenceImportData;
+				}
+
+				if (DestinationPtr)
+				{
+					//Don't forget to set proper outer for supported classes.
+					DestinationPtr->Rename(nullptr, SourceImportData->GetOuter(), REN_DontCreateRedirectors | REN_NonTransactional);
+				}
 			}
-			else if (DestinationClass->IsChildOf<UFbxSkeletalMeshImportData>())
+
+			if (DestinationPtr)
 			{
-				(*DestinationImportData) = FbxImportUI->SkeletalMeshImportData;
-			}
-			else if (DestinationClass->IsChildOf<UFbxAnimSequenceImportData>())
-			{
-				(*DestinationImportData) = FbxImportUI->AnimSequenceImportData;
+				(*DestinationImportData) = DestinationPtr;
+				bResult = true;
 			}
 			else
 			{
@@ -1132,7 +1149,7 @@ bool UInterchangeFbxAssetImportDataConverter::ConvertImportData(const UObject* S
 					DestinationAssetImportData->ImportUniformScale = SourceAssetImportData->ImportUniformScale;
 				};
 
-			UFbxImportUI* TempFbxImportUI = NewObject<UFbxImportUI>(SourceImportData->GetOuter());
+			UFbxImportUI* TempFbxImportUI = NewObject<UFbxImportUI>(GetTransientPackage());
 			TempFbxImportUI->bImportMaterials = false;
 			TempFbxImportUI->bImportAsSkeletal = false;
 			TempFbxImportUI->bImportMesh = false;

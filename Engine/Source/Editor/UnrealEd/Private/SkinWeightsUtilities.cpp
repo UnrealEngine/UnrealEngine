@@ -177,12 +177,7 @@ bool FSkinWeightsUtilities::ImportAlternateSkinWeight(USkeletalMesh* SkeletalMes
 			//Convert the data if its Interchange import data
 			if (UInterchangeAssetImportData* InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(SkeletalMesh->GetAssetImportData()))
 			{
-				UFbxImportUI* FbxImportUI = nullptr;
-				InterchangeManager.ConvertImportData(InterchangeAssetImportData, UFbxImportUI::StaticClass(), reinterpret_cast<UObject**>(&FbxImportUI));
-				if (FbxImportUI)
-				{
-					OriginalSkeletalMeshImportData = FbxImportUI->SkeletalMeshImportData;
-				}
+				InterchangeManager.ConvertImportData(InterchangeAssetImportData, UFbxSkeletalMeshImportData::StaticClass(), reinterpret_cast<UObject**>(&OriginalSkeletalMeshImportData));
 			}
 
 			if (!OriginalSkeletalMeshImportData)
