@@ -408,6 +408,7 @@ void SSessionInfoWindow::UpdateStreamTypeAndSessionName(const TraceServices::IAn
 		break;
 
 	case ETraceStreamType::DirectTrace:
+	case ETraceStreamType::DirectTraceSecure:
 		StreamTypeText = FText::Format(LOCTEXT("TraceStreamType_DirectTrace_Fmt", "Direct Trace -- Port={0}"),
 			FText::AsNumber(uint32(FInsightsManager::Get()->GetDirectTracePort()), &FNumberFormattingOptions::DefaultNoGrouping()));
 		break;

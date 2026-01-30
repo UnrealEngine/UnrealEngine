@@ -461,6 +461,7 @@ FText STraceStatistics::GetTraceSystemStateText() const
 	static_assert((uint8)FTraceStatus::ETraceSystemStatus::TracingToFile == (uint8) FTraceAuxiliary::ETraceSystemStatus::TracingToFile);
 	static_assert((uint8)FTraceStatus::ETraceSystemStatus::TracingToServer == (uint8) FTraceAuxiliary::ETraceSystemStatus::TracingToServer);
 	static_assert((uint8)FTraceStatus::ETraceSystemStatus::TracingToCustomRelay == (uint8)FTraceAuxiliary::ETraceSystemStatus::TracingToCustomRelay);
+	static_assert((uint8)FTraceStatus::ETraceSystemStatus::TracingToSecureNetwork == (uint8)FTraceAuxiliary::ETraceSystemStatus::TracingToSecureNetwork);
 	static_assert((uint8)FTraceStatus::ETraceSystemStatus::NumValues == (uint8) FTraceAuxiliary::ETraceSystemStatus::NumValues, "ETraceSystemStatus enum values are of out sync.");
 
 	if (!SessionFilterService->HasStats())
@@ -489,6 +490,10 @@ FText STraceStatistics::GetTraceSystemStateText() const
 	case FTraceStatus::ETraceSystemStatus::TracingToCustomRelay:
 	{
 		return LOCTEXT("TracingToCustomRelayText", "Tracing to Custom Relay");
+	}
+	case FTraceStatus::ETraceSystemStatus::TracingToSecureNetwork:
+	{
+		return LOCTEXT("TracingToSecureNetwork", "Tracing to secure network connection");
 	}
 	default:
 		return LOCTEXT("Unknown", "Unknown");
@@ -523,6 +528,10 @@ FText STraceStatistics::GetTraceSystemStateTooltipText() const
 	case FTraceStatus::ETraceSystemStatus::TracingToCustomRelay:
 	{
 		return LOCTEXT("TracingToCustomRelayTooltipText", "Tracing to a custom relay.");
+	}
+	case FTraceStatus::ETraceSystemStatus::TracingToSecureNetwork:
+	{
+		return LOCTEXT("TracingToSecureNetwork", "Tracing to secure network connection");
 	}
 	default:
 		return FText::GetEmpty();

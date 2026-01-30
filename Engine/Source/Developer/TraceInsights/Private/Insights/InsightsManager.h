@@ -65,6 +65,7 @@ enum class ETraceStreamType
 	TraceFile,
 	TraceStore,
 	DirectTrace,
+	DirectTraceSecure,
 	Custom
 };
 

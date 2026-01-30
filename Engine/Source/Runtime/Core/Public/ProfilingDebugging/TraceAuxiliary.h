@@ -32,6 +32,7 @@ public:
 		Available,
 		TracingToServer,
 		TracingToFile,
+		TracingToSecureNetwork,
 		TracingToCustomRelay,
 
 		NumValues, // This must be the last value.
@@ -90,12 +91,10 @@ public:
 		 * Relay connection. Pass user defined I/O functions to write raw trace data.
 		 */
 		Relay,
-#if UE_TRACE_ALLOW_SECURE_TRACING
 		/**
 		 * Connect to a receiver using a secure socket connection.
 		 */
 		SecureNetwork,
-#endif
 		/**
 		 * Don't connect, just start tracing to memory.
 		 */

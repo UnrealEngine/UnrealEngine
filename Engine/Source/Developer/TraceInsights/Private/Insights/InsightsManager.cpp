@@ -909,7 +909,7 @@ void FInsightsManager::ConnectToSecureTrace(FStringView Host, uint16 Port, TCons
 
 		if (Session)
 		{
-			CurrentTraceStreamType = ETraceStreamType::DirectTrace;
+			CurrentTraceStreamType = ETraceStreamType::DirectTraceSecure;
 			CurrentTraceName = TraceName;
 			CurrentTraceId = 0;
 			CurrentDirectTracePort = Port;
