@@ -218,7 +218,7 @@ public:
 	// Geometries which still have a pending build request but are used this frame and require a force build.
 	TArray<const FRayTracingGeometry*> GeometriesToBuild;
 
-	bool bUsesLightingChannels = false;
+	uint8 LightingChannelAndMask = 0xFF;
 
 	UE::Tasks::FTask InitTask; // Task to asynchronously call BuildInitializationData()
 

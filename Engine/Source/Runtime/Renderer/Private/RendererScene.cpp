@@ -6018,11 +6018,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PrimitiveIndex];
 					PrimitiveRayTracingData.bDrawInGame = SceneProxy->IsDrawnInGame();
 					PrimitiveRayTracingData.bRayTracingFarField = SceneProxy->IsRayTracingFarField();
-					PrimitiveRayTracingData.bCastHiddenShadow = SceneProxy->CastsHiddenShadow();
-					PrimitiveRayTracingData.bAffectIndirectLightingWhileHidden = SceneProxy->AffectsIndirectLightingWhileHidden();
+					PrimitiveRayTracingData.bRetainWhileHidden = SceneProxy->CastsHiddenShadow() || SceneProxy->AffectsIndirectLightingWhileHidden();
 					PrimitiveRayTracingData.bIsVisibleInSceneCaptures = !SceneProxy->IsHiddenInSceneCapture();
 					PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly = SceneProxy->IsVisibleInSceneCaptureOnly();
-					PrimitiveRayTracingData.bUsesLightingChannels = SceneProxy->GetLightingChannelMask() != GetDefaultLightingChannelMask();
+					PrimitiveRayTracingData.LightingChannelMask = SceneProxy->GetLightingChannelMask();
 					PrimitiveRayTracingData.bCachedRaytracingDataDirty = true;
 					PrimitiveRayTracingData.CoarseMeshStreamingHandle = SceneProxy->GetCoarseMeshStreamingHandle();
 					PrimitiveRayTracingData.RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
@@ -6033,9 +6032,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					PrimitiveSceneInfo->bIsRelevantToPathTracing =
 						bIsRayTracingRelevant &&
 						bIsVisibleInRayTracing &&
-						(PrimitiveRayTracingData.bDrawInGame ||
-							PrimitiveRayTracingData.bAffectIndirectLightingWhileHidden ||
-							PrimitiveRayTracingData.bCastHiddenShadow) &&
+						(PrimitiveRayTracingData.bDrawInGame || PrimitiveRayTracingData.bRetainWhileHidden) &&
 						bShouldRenderInMainPass;
 				}
 

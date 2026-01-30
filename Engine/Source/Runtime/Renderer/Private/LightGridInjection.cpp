@@ -997,6 +997,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		bool bHasRectLights = false;
 		bool bHasTexturedLights = false;
+		uint8 LightGridLightingChannelAndMask = 0xFF;
 
 		const float Exposure = View.GetLastEyeAdaptationExposure();
 
@@ -1302,6 +1303,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 						bHasRectLights |= bIsRectLight;
 						bHasTexturedLights |= LightProxy->HasSourceTexture();
+						LightGridLightingChannelAndMask &= LightProxy->GetLightingChannelMask();
 					}
 					else if (SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily.EngineShowFlags.DirectionalLights)
 					{
@@ -1483,6 +1485,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		View.bLightGridHasRectLights = bHasRectLights;
 		View.bLightGridHasTexturedLights = bHasTexturedLights;
+		View.LightGridLightingChannelAndMask = LightGridLightingChannelAndMask;
 
 		const FIntPoint LightGridSizeXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), GLightGridPixelSize);
 		if (AssociatedPrimaryView)

@@ -264,8 +264,7 @@ namespace RayTracing
 		int32 SBTAllocationUniqueId = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
-
-		bool bUsesLightingChannels : 1 = false;
+		uint8 LightingChannelMask : 3 = GetDefaultLightingChannelMask();
 
 		uint64 InstancingKey() const
 		{
@@ -280,6 +279,7 @@ namespace RayTracing
 			Key ^= CachedMeshCommandFlags.bIsSky ? 0x1ull << 46 : 0x0;
 			Key ^= CachedMeshCommandFlags.bAllSegmentsTranslucent ? 0x1ull << 47 : 0x0;
 			Key ^= CachedMeshCommandFlags.bAllSegmentsReverseCulling ? 0x1ull << 48 : 0x0;
+			Key ^= uint64(LightingChannelMask) << 49;
 			return Key ^ reinterpret_cast<uint64>(RayTracingGeometry->GetRHI());
 		}
 	};
@@ -424,7 +424,7 @@ namespace RayTracing
 
 		int32 NumCachedStaticVisibleShaderBindings = 0; // TODO: Could remove this but it's used to Reserve
 
-		bool bUsesLightingChannels = false;
+		uint8 LightingChannelAndMask = 0xFF;
 
 #if DO_CHECK
 		TArray<TSet<RayTracing::FGeometryGroupHandle>> ReferencedGeometryGroupsToCheck;
@@ -1029,7 +1029,7 @@ namespace RayTracing
 					RayTracingInstance.DefaultUserData = InstanceSceneDataOffset;
 					RayTracingInstance.bIncrementUserDataPerInstance = true;
 					RayTracingInstance.bApplyLocalBoundsTransform = Instance.bApplyLocalBoundsTransform;
-					RayTracingInstance.bUsesLightingChannels = PrimitiveRayTracingData.bUsesLightingChannels;
+					RayTracingInstance.LightingChannelMask = PrimitiveRayTracingData.LightingChannelMask;
 					RayTracingInstance.Mask = SceneInfo->DynamicRayTracingInstanceCachedData.Mask;
 					if (SceneInfo->DynamicRayTracingInstanceCachedData.bForceOpaque)
 					{
@@ -1133,7 +1133,7 @@ namespace RayTracing
 
 					if (bNeedMainInstance || bNeedDecalInstance)
 					{
-						RayTracingScene.bUsesLightingChannels |= PrimitiveRayTracingData.bUsesLightingChannels;
+						RayTracingScene.LightingChannelAndMask &= PrimitiveRayTracingData.LightingChannelMask;
 					}
 
 					if (bParallelMeshBatchSetup)
@@ -1269,10 +1269,8 @@ namespace RayTracing
 
 				check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Exclude));
 
-				const bool bRetainWhileHidden = PrimitiveRayTracingData.bCastHiddenShadow || PrimitiveRayTracingData.bAffectIndirectLightingWhileHidden;
-
 				// #dxr_todo: ray tracing in scene captures should re-use the persistent RT scene. (UE-112448)
-				if (View.bIsSceneCapture && !PrimitiveRayTracingData.bIsVisibleInSceneCaptures && !bRetainWhileHidden)
+				if (View.bIsSceneCapture && !PrimitiveRayTracingData.bIsVisibleInSceneCaptures && !PrimitiveRayTracingData.bRetainWhileHidden)
 				{
 					return;
 				}
@@ -1285,7 +1283,7 @@ namespace RayTracing
 				// Some primitives should only be visible editor mode, however far field geometry 
 				// and geometry that retains visibility while hidden (affect indirect while hidden
 				// or hidden shadow casters) must still always be added to the RT scene.
-				if (bGameView && !PrimitiveRayTracingData.bDrawInGame && !PrimitiveRayTracingData.bRayTracingFarField && !bRetainWhileHidden)
+				if (bGameView && !PrimitiveRayTracingData.bDrawInGame && !PrimitiveRayTracingData.bRayTracingFarField && !PrimitiveRayTracingData.bRetainWhileHidden)
 				{
 					return;
 				}
@@ -1386,7 +1384,7 @@ namespace RayTracing
 
 			int32 NumCachedStaticVisibleShaderBindings = 0;
 
-			bool bUsesLightingChannels = false;
+			uint8 LightingChannelAndMask = 0xFF;
 
 #if DO_CHECK
 			TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsToCheck;
@@ -1481,7 +1479,7 @@ namespace RayTracing
 							continue;
 						}
 
-						Context.bUsesLightingChannels |= PrimitiveRayTracingData.bUsesLightingChannels;
+						Context.LightingChannelAndMask &= PrimitiveRayTracingData.LightingChannelMask;
 
 						// if primitive has mixed decal and non-decal segments we need to have two ray tracing instances
 						// one containing non-decal segments and the other with decal segments
@@ -1583,7 +1581,7 @@ namespace RayTracing
 							continue;
 						}
 
-						Context.bUsesLightingChannels |= PrimitiveRayTracingData.bUsesLightingChannels;
+						Context.LightingChannelAndMask &= PrimitiveRayTracingData.LightingChannelMask;
 
 						FRelevantPrimitive* RelevantPrimitive = new (Context.StaticPrimitives) FRelevantPrimitive();
 						RelevantPrimitive->PrimitiveIndex = PrimitiveIndex;
@@ -1594,7 +1592,7 @@ namespace RayTracing
 						RelevantPrimitive->InstanceContributionToHitGroupIndexDecal = RTInstanceData.InstanceContributionToHitGroupIndexDecal;
 						RelevantPrimitive->CachedShaderBindingDataBase = RTInstanceData.CachedShaderBindingDataBase;
 						RelevantPrimitive->CachedShaderBindingDataDecal = RTInstanceData.CachedShaderBindingDataDecal;
-						RelevantPrimitive->bUsesLightingChannels = PrimitiveRayTracingData.bUsesLightingChannels;
+						RelevantPrimitive->LightingChannelMask = PrimitiveRayTracingData.LightingChannelMask;
 					}
 				}
 			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
@@ -1624,7 +1622,7 @@ namespace RayTracing
 
 				TaskData.NumCachedStaticVisibleShaderBindings += Context.NumCachedStaticVisibleShaderBindings;
 
-				TaskData.bUsesLightingChannels |= Context.bUsesLightingChannels;
+				TaskData.LightingChannelAndMask &= Context.LightingChannelAndMask;
 
 				for (const FPrimitiveSceneInfo* SceneInfo : Context.VisibleNaniteRayTracingPrimitives)
 				{
@@ -1788,7 +1786,7 @@ namespace RayTracing
 				FRayTracingGeometryInstance RayTracingInstance;
 				RayTracingInstance.GeometryRHI = RelevantPrimitive.RayTracingGeometry->GetRHI();
 				checkf(RayTracingInstance.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
-				RayTracingInstance.bUsesLightingChannels = RelevantPrimitive.bUsesLightingChannels;
+				RayTracingInstance.LightingChannelMask = RelevantPrimitive.LightingChannelMask;
 
 				if (NumInstances == 1)
 				{
@@ -2171,7 +2169,10 @@ namespace RayTracing
 				{
 					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
-					RayTracingScene.bUsesLightingChannels |= ViewTaskData.bUsesLightingChannels && ViewTaskData.SceneOptions.bLightingChannelsUsingAHS;
+					if (ViewTaskData.SceneOptions.bLightingChannelsUsingAHS)
+					{
+						RayTracingScene.LightingChannelAndMask &= ViewTaskData.LightingChannelAndMask;
+					}
 
 					ViewTaskData.View.VisibleRayTracingShaderBindings.Reserve(ViewTaskData.StaticPrimitives.Num() + ViewTaskData.NumCachedStaticVisibleShaderBindings);
 

@@ -439,6 +439,8 @@ struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 };
 #endif
 
+uint RayTracingSceneLightingChannelAndMask;
+
 FLumenMinimalRayResult TraceLumenMinimalRay(
 	in RaytracingAccelerationStructure TLAS,
 	FRayDesc Ray,
@@ -480,9 +482,19 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 
 #if MEGA_LIGHTS_LIGHTING_CHANNELS
 	const uint DefaultLightingChannelMask = 1;
-	bool bUsesLightingChannels = Context.LightingChannelMask != DefaultLightingChannelMask;
-	if(bUsesLightingChannels)
+
+	if ((Context.LightingChannelMask & RayTracingSceneLightingChannelAndMask) != 0)
 	{
+		// All instances share at least a single channel with this ray, so we can skip testing
+	}
+	else if (Context.LightingChannelMask & DefaultLightingChannelMask)
+	{
+		// If ray has a default lighting channel then we only need to run AHS filtering on instances without such a channel (marked as non-opaque)
+		RayFlags &= ~RAY_FLAG_FORCE_OPAQUE;
+	}
+	else
+	{
+		// If ray doesn't have a default lighting channel then we need to run AHS filtering on everything
 		RayFlags &= ~RAY_FLAG_FORCE_OPAQUE;
 		RayFlags |= RAY_FLAG_FORCE_NON_OPAQUE;
 	}

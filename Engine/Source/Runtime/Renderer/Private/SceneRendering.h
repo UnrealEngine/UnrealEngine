@@ -1475,6 +1475,7 @@ public:
 
 	bool bLightGridHasRectLights = false;
 	bool bLightGridHasTexturedLights = false;
+	uint8 LightGridLightingChannelAndMask = 0xFF;
 
 	FRDGTextureRef HeterogeneousVolumeRadiance = nullptr;
 	FRDGTextureRef HeterogeneousVolumeHoldout = nullptr;

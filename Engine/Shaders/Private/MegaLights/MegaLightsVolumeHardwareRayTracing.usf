@@ -82,7 +82,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 			0, // dummy coordinate
 			/*CullingMode*/ FORCE_TWO_SIDED ? RAY_FLAG_NONE : RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
 			MaxTraversalIterations,
-			MeshSectionVisibilityTest != 0 || MEGA_LIGHTS_LIGHTING_CHANNELS);
+			MeshSectionVisibilityTest != 0);
 
 		LightingContext.LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 

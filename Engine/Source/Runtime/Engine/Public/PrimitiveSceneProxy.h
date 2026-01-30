@@ -284,6 +284,9 @@ enum class ERayTracingProxyType : uint8
 	SkeletalMesh						= 1 << 4,
 	InstanceSkeletalMesh				= 1 << 5,
 
+	// Don't use as ERayTracingProxyType is bitpacked in 7 bits in FPrimitiveRayTracingData
+	//DO_NOT_USE						= 1 << 7,
+
 	All									= StaticMesh | HierarchicalInstancedStaticMesh | LandscapeGrass | NaniteProxy | SkeletalMesh | InstanceSkeletalMesh,
 };
 ENUM_CLASS_FLAGS(ERayTracingProxyType);

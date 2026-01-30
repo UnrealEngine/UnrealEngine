@@ -1198,7 +1198,7 @@ void FRayTracingScene::Reset()
 
 	Allocator.Flush();
 
-	bUsesLightingChannels = false;
+	LightingChannelAndMask = 0xFF;
 
 	check(InitTask.IsCompleted());
 	InitTask = {};

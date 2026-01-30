@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 
 class FRHIRayTracingGeometry;
 
@@ -51,7 +52,7 @@ struct FRayTracingGeometryInstance
 	// Whether to increment UserData for each instance of this geometry (only applied when using DefaultUserData)
 	bool bIncrementUserDataPerInstance : 1 = false;
 
-	bool bUsesLightingChannels : 1 = false;
+	uint8 LightingChannelMask : 3 = GetDefaultLightingChannelMask();
 
 	// Mask that will be tested against one provided to TraceRay() in shader code.
 	// If binary AND of instance mask with ray mask is zero, then the instance is considered not intersected / invisible.

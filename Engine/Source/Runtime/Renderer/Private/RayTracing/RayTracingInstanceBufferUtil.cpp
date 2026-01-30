@@ -282,9 +282,9 @@ void WriteInstanceDescriptor(
 
 	ERayTracingInstanceFlags InstanceFlags = SceneInstance.Flags;
 
-	if (bUseLightingChannels && SceneInstance.bUsesLightingChannels)
+	// Run AHS for instances without a default lighting channel for lighting channel filtering
+	if (bUseLightingChannels && !(SceneInstance.LightingChannelMask & GetDefaultLightingChannelMask()))
 	{
-		// AHS is needed for lighting channels since the Raytracing API's work off an "inclusion" mask that's not compatible with lighting channels
 		InstanceFlags &= ~ERayTracingInstanceFlags::ForceOpaque;
 	}
 
