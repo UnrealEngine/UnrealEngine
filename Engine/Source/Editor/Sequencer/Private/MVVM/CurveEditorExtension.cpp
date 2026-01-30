@@ -304,6 +304,13 @@ FCurveEditorExtension::FCurveEditorExtension()
 	
 }
 
+FCurveEditorExtension::~FCurveEditorExtension()
+{
+	// Prevent crash on shutdown. RequestSyncSelection sets a timer that keeps a FScopedTransaction. 
+	// ~FScopedTransaction expects GEditor to be valid, but it is null at shutdown.
+	CleanUpPendingSyncSelection();
+}
+
 void FCurveEditorExtension::OnCreated(TSharedRef<FViewModel> InWeakOwner)
 {
 	ensureMsgf(!WeakOwnerModel.Pin().IsValid(), TEXT("This extension was already created!"));
@@ -679,7 +686,7 @@ void FCurveEditorExtension::RequestSyncSelection()
 	TSharedPtr<CurveEditor::FScopedSelectionChange> SelectionChange = bShouldRecord
 		? MakeShared<CurveEditor::FScopedSelectionChange>(CurveEditorModel).ToSharedPtr() : nullptr;
 	
-	GEditor->GetTimerManager()->SetTimerForNextTick(
+	SyncSelectionHandle = GEditor->GetTimerManager()->SetTimerForNextTick(
 	[WeakRootViewModel, Transaction = MoveTemp(Transaction), SelectionChange = MoveTemp(SelectionChange)]() mutable
 	{
 		bSyncSelectionRequested = false;
@@ -698,6 +705,7 @@ void FCurveEditorExtension::RequestSyncSelection()
 		FCurveEditorExtension* This = RootViewModel->CastDynamic<FCurveEditorExtension>();
 		if (This)
 		{
+			This->SyncSelectionHandle.Invalidate();
 			This->SyncSelection();
 		}
 
@@ -827,6 +835,16 @@ void FCurveEditorExtension::SyncSelection()
 	}
 
 	CurveEditorModel->ResumeBroadcast();
+}
+
+void FCurveEditorExtension::CleanUpPendingSyncSelection()
+{
+	bSyncSelectionRequested = false;
+	
+	if (GEditor)
+	{
+		GEditor->GetTimerManager()->ClearTimer(SyncSelectionHandle);
+	}
 }
 
 } // namespace Sequencer

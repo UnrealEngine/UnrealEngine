@@ -10,6 +10,7 @@
 #include "CurveEditorTypes.h"
 #include "Tree/ICurveEditorTreeItem.h"
 #include "STemporarilyFocusedSpinBox.h"
+#include "Engine/TimerHandle.h"
 
 #define UE_API SEQUENCER_API
 
@@ -33,7 +34,8 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, FCurveEditorExtension)
 
-	UE_API FCurveEditorExtension();
+	FCurveEditorExtension();
+	~FCurveEditorExtension();
 
 	UE_API virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) override;
 
@@ -73,6 +75,9 @@ private:
 
 	/** Executed when the filter class has changed */
 	UE_API void FilterClassChanged();
+	
+	/** Cancels any pending transactions. */
+	void CleanUpPendingSyncSelection();
 
 private:
 
@@ -94,6 +99,9 @@ private:
 	/** The current playback time display. */
 	TSharedPtr<STemporarilyFocusedSpinBox<double>> PlayTimeDisplay;
 
+	/** Handle to latent refresh of selection. */
+	FTimerHandle SyncSelectionHandle;
+	
 	friend class FCurveEditorIntegrationExtension;
 };
 
