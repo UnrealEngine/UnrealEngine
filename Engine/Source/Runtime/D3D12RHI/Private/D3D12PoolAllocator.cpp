@@ -851,6 +851,9 @@ void FD3D12PoolAllocator::TransferOwnership(FD3D12ResourceLocation& InSource, FD
 
 	check(IsOwner(InSource));
 
+	// Note: mirrors FD3D12ResourceLocation::TransferOwnership but is inside our CS.
+	FMemory::Memmove(&InDest, &InSource, sizeof(FD3D12ResourceLocation));
+
 	FRHIPoolAllocationData& SourcePoolData = InSource.GetPoolAllocatorPrivateData().PoolData;
 	FRHIPoolAllocationData& DestinationPoolData = InDest.GetPoolAllocatorPrivateData().PoolData;
 

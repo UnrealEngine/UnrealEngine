@@ -1217,11 +1217,14 @@ void FD3D12ResourceLocation::TransferOwnership(FD3D12ResourceLocation& Destinati
 	// Clear out the destination
 	Destination.Clear();
 
-	FMemory::Memmove(&Destination, &Source, sizeof(FD3D12ResourceLocation));
-
 	if (Source.GetAllocatorType() == FD3D12ResourceLocation::AT_Pool)
 	{
+		// Note: pool allocated locations handle the copy themselves to prevent data races when updating their linked list.
 		Source.GetPoolAllocator()->TransferOwnership(Source, Destination);
+	}
+	else
+	{
+		FMemory::Memmove(&Destination, &Source, sizeof(FD3D12ResourceLocation));
 	}
 
 	// update tracked allocation
