@@ -140,8 +140,6 @@ void MainLongGPUTask(
 	OutColor *= .000001f;
 }
 
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
-
 float4 FillValue;
 RWTexture2D<float4> FillTexture;
 float4 Params0; // Texture Width,Height (.xy); Use Exclude Rect 1 : 0 (.z)
@@ -188,5 +186,3 @@ void MainFillTextureCS(uint2 XY : SV_DispatchThreadID)
 		}
 	}
 }
-
-#endif
