@@ -3,26 +3,26 @@
 #include "HarmonixMetasound/DataTypes/MusicTimeInterval.h"
 #include "HarmonixMidi/MidiConstants.h"
 
+float FMusicTimeInterval::GetIntervalBeats(const FTimeSignature& TimeSignature) const
+{
+	return Harmonix::Midi::Constants::SubdivisionToBeats(Interval, TimeSignature) * IntervalMultiplier;
+}
+
+float FMusicTimeInterval::GetOffsetBeats(const FTimeSignature& TimeSignature) const
+{
+	const float IntervalBeats = GetIntervalBeats(TimeSignature);
+
+	if (FMath::IsNearlyZero(IntervalBeats))
+	{
+		return 0.0f;
+	}
+
+	const float OffsetBeats = Harmonix::Midi::Constants::SubdivisionToBeats(Offset, TimeSignature) * OffsetMultiplier;
+	return FMath::Fmod(OffsetBeats, IntervalBeats);
+}
+
 namespace Harmonix
 {
-	float FMusicTimeInterval::GetIntervalBeats(const FTimeSignature& TimeSignature) const
-	{
-		return Midi::Constants::SubdivisionToBeats(Interval, TimeSignature) * IntervalMultiplier; 
-	}
-
-	float FMusicTimeInterval::GetOffsetBeats(const FTimeSignature& TimeSignature) const
-	{
-		const float IntervalBeats = GetIntervalBeats(TimeSignature);
-		
-		if (FMath::IsNearlyZero(IntervalBeats))
-		{
-			return 0.0f;
-		}
-		
-		const float OffsetBeats = Midi::Constants::SubdivisionToBeats(Offset, TimeSignature) * OffsetMultiplier;
-		return FMath::Fmod(OffsetBeats, IntervalBeats);
-	}
-
 	void IncrementTimestampByBeats(FMusicTimestamp& Timestamp, float Beats, const FTimeSignature& TimeSignature)
 	{
 		// Add the beats
