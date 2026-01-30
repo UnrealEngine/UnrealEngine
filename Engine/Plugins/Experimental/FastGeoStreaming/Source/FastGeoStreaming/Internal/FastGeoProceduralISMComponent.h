@@ -20,6 +20,9 @@ public:
 
 	FASTGEOSTREAMING_API void InitializeFromComponentDescriptor(const FProceduralISMComponentDescriptor& InDescriptor);
 
+	/** Set spatial hashes which provide bounds for sub-ranges of instances within this primitive, enabling early CPU culling. */
+	FASTGEOSTREAMING_API void SetSpatialHashes(TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes);
+
 	//~ Begin FFastGeoComponent Interface
 	virtual void Serialize(FArchive& Ar) override;
 	//~ End FFastGeoComponent Interface
@@ -56,6 +59,7 @@ private:
 
 	// Transient data
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> DataProxy{};
+	TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> SpatialHashes;
 
 	friend class FInstancedStaticMeshComponentHelper;
 };

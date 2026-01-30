@@ -56,6 +56,15 @@ void FFastGeoProceduralISMComponent::InitializeFromComponentDescriptor(const FPr
 	SceneProxyDesc.bIsInstancedStaticMesh = true;
 }
 
+void FFastGeoProceduralISMComponent::SetSpatialHashes(TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes)
+{
+	if (SpatialHashes != InSpatialHashes)
+	{
+		SpatialHashes = MoveTemp(InSpatialHashes);
+		MarkRenderStateDirty();
+	}
+}
+
 void FFastGeoProceduralISMComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
@@ -127,6 +136,11 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FFastGeoProceduralISMC
 	View.NumCustomDataFloats = NumCustomDataFloats;
 	View.Flags.bHasPerInstanceCustomData = NumCustomDataFloats > 0;
 	View.Flags.bHasPerInstanceRandom = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom;
+
+	if (!SpatialHashes.IsEmpty())
+	{
+		InstanceSceneDataBuffers.SetImmutable(FInstanceSceneDataImmutable(SpatialHashes), AccessTag);
+	}
 
 	InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
 	InstanceSceneDataBuffers.ValidateData();
