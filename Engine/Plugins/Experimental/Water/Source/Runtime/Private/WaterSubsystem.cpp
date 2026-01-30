@@ -255,13 +255,11 @@ void UWaterSubsystem::Tick(float DeltaTime)
 	SetMPCTime(MPCTime, PrevWorldTimeSeconds);
 	PrevWorldTimeSeconds = MPCTime;
 
-	for (AWaterZone* WaterZoneActor : TActorRange<AWaterZone>(GetWorld()))
+	WaterBodyManager.ForEachWaterZone([](AWaterZone* WaterZoneActor)
 	{
-		if (WaterZoneActor)
-		{
-			WaterZoneActor->Update();
-		}
-	}
+		WaterZoneActor->Update();
+		return true;
+	});
 
 	if (!bUnderWaterForAudio && CachedDepthUnderwater > 0.0f)
 	{
