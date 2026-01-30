@@ -85,9 +85,9 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Finds all installed certificates as a X509Certificate2Collection
+		/// Finds all valid installed certificates
 		/// </summary>
-		public static X509Certificate2Collection FindCertificateCollection()
+		public static List<string> FindCertificates()
 		{
 			string[] ValidCertificatePrefixes = { "iPhone Developer", "iPhone Distribution", "Apple Development", "Apple Distribution" };
 
@@ -141,16 +141,6 @@ namespace UnrealBuildTool
 				Store.Close();
 			}
 
-			return FoundCerts;
-		}
-
-		/// <summary>
-		/// Finds all valid installed certificates
-		/// </summary>
-		public static List<string> FindCertificates()
-		{
-			X509Certificate2Collection FoundCerts = FindCertificateCollection();
-			
 			List<string> Certs = new();
 			foreach (X509Certificate2 TestCert in FoundCerts)
 			{
