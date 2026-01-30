@@ -288,11 +288,6 @@ protected:
 	uint32 Flags;
 	bool bFirstReadAfterSeek;
 
-	enum
-	{
-		bPrecacheAsSoonAsPossible = 0 // Setting this to true makes it more likely bytes will be available without waiting due to external Precache calls, but at the cost of a larger number of read requests.
-	};
-
 	friend class FArchiveFileReaderGenericTest;
 };
 

@@ -786,41 +786,8 @@ bool FArchiveFileReaderGeneric::InternalPrecache( int64 PrecacheOffset, int64 Pr
 	int64 WriteOffset = 0;
 	if (bPosWithinBuffer)
 	{
-		if (bPrecacheAsSoonAsPossible)
-		{
-			// If we already have some bytes after pos buffered, check whether it is sufficient to satisfy this precache request.
-			int64 RemainingBufferCount = BufferArray.Num() - (Pos - BufferBase);
-			int64 RequestedBufferCount = FMath::Min(PrecacheSize, BufferCount);
-			if (RemainingBufferCount >= RequestedBufferCount)
-			{
-				// The requested precache range is already in our buffer.
-				return true;
-			}
-
-			// We need to read more to satisfy the precache request.
-			// Since Pos is within the buffer, the low-level read position is at the end of the buffer. 
-			// Copy the existing bytes after Pos out of the old buffer into the new buffer, and then read only the remaining bytes from the low-level handle into the rest of the new buffer.
-			if (BufferCount <= BufferSize)
-			{
-				// We don't need to reallocate the buffer, so we can just move the RemainingBufferCount bytes from the end of the buffer to the beginning.
-				FMemory::Memmove(BufferArray.GetData(), BufferArray.GetData() + Pos - BufferBase, RemainingBufferCount);
-				BufferArray.SetNumUninitialized(BufferCount, EAllowShrinking::No);
-			}
-			else
-			{
-				TArray64<uint8> OldArray(MoveTemp(BufferArray));
-				BufferArray.SetNumUninitialized(BufferCount, EAllowShrinking::No);
-				FMemory::Memcpy(BufferArray.GetData(), OldArray.GetData() + Pos - BufferBase, RemainingBufferCount);
-			}
-
-			ReadCount = BufferCount - RemainingBufferCount;
-			WriteOffset = RemainingBufferCount;
-		}
-		else
-		{
-			// At least one byte after the requested PrecacheOffset is in our existing buffer (since bPosWithinBuffer is true), so do nothing and return true
-			return true;
-		}
+		// At least one byte after the requested PrecacheOffset is in our existing buffer (since bPosWithinBuffer is true), so do nothing and return true
+		return true;
 	}
 	else
 	{

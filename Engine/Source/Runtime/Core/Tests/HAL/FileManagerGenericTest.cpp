@@ -76,14 +76,7 @@ void FArchiveFileReaderGenericTest::TestInternalPrecache()
 	SetPosAndBuffer(Reader, PosStart, 0, BufferSize);
 	Result = Reader->InternalPrecache(PosStart, BufferSize);
 	CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBuffer - Should succeed"), Result);
-	if (FArchiveFileReaderGeneric::bPrecacheAsSoonAsPossible)
-	{
-		CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBuffer - BufferBase should be updated"), Reader->BufferBase == PosStart);
-	}
-	else
-	{
-		CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBuffer - BufferBase should not be updated"), Reader->BufferBase == 0LL);
-	}
+	CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBuffer - BufferBase should not be updated"), Reader->BufferBase == 0LL);
 	CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBuffer - BufferCount should be set to BufferSize"), Reader->BufferArray.Num() == BufferSize);
 	TestBytesValid(TEXT("PrecachePartwayPosMoreThanBuffer - BufferBytes should match BufferBase"), Reader->BufferArray.GetData(), Reader->BufferArray.Num(), Reader->BufferBase);
 
@@ -92,16 +85,8 @@ void FArchiveFileReaderGenericTest::TestInternalPrecache()
 	Reader->BufferArray.Shrink();
 	Result = Reader->InternalPrecache(3*BufferSize/4, BufferSize);
 	CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBufferReallocation - Should succeed"), Result);
-	if (FArchiveFileReaderGeneric::bPrecacheAsSoonAsPossible)
-	{
-		CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBufferReallocation - BufferBase should be updated"), Reader->BufferBase == 3*BufferSize/4);
-		CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBufferReallocation - BufferCount should be set to BufferSize"), Reader->BufferArray.Num() == BufferSize);
-	}
-	else
-	{
-		CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBufferReallocation - BufferBase should not be updated"), Reader->BufferBase == BufferSize/2);
-		CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBufferReallocation - BufferCount should not be updated"), Reader->BufferArray.Num() == BufferSize/2);
-	}
+	CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBufferReallocation - BufferBase should not be updated"), Reader->BufferBase == BufferSize/2);
+	CHECK_MESSAGE(TEXT("PrecachePartwayPosMoreThanBufferReallocation - BufferCount should not be updated"), Reader->BufferArray.Num() == BufferSize/2);
 	TestBytesValid(TEXT("PrecachePartwayPosMoreThanBufferReallocation - BufferBytes should match BufferBase"), Reader->BufferArray.GetData(), Reader->BufferArray.Num(), Reader->BufferBase);
 
 	// InternalPrecache partway through the buffer, when the requested size is within the remaining buffer, should not change the buffer
@@ -144,16 +129,8 @@ void FArchiveFileReaderGenericTest::TestInternalPrecache()
 	Reader->SeekLowLevel(FileSize);
 	Result = Reader->InternalPrecache(8, 16);
 	CHECK_MESSAGE(TEXT("PrecacheReadFailsBytesRemain - Should succeed if bytes are left in the buffer"), Result);
-	if (FArchiveFileReaderGeneric::bPrecacheAsSoonAsPossible)
-	{
-		CHECK_MESSAGE(TEXT("PrecacheReadFailsBytesRemain - BufferBase should be updated"), Reader->BufferBase == 8LL);
-		CHECK_MESSAGE(TEXT("PrecacheReadFailsBytesRemain - BufferCount should be updated"), Reader->BufferArray.Num() == 8LL);
-	}
-	else
-	{
-		CHECK_MESSAGE(TEXT("PrecacheReadFailsBytesRemain - BufferBase should not be updated"), Reader->BufferBase == 0LL);
-		CHECK_MESSAGE(TEXT("PrecacheReadFailsBytesRemain - BufferCount should not be updated"), Reader->BufferArray.Num() == 16LL);
-	}
+	CHECK_MESSAGE(TEXT("PrecacheReadFailsBytesRemain - BufferBase should not be updated"), Reader->BufferBase == 0LL);
+	CHECK_MESSAGE(TEXT("PrecacheReadFailsBytesRemain - BufferCount should not be updated"), Reader->BufferArray.Num() == 16LL);
 
 	// If ReadLowLevel fails, InternalPrecache should return false if the first byte of PrecacheOffset is not in the buffer
 	SetPosAndBuffer(Reader, 16, 0, 16);
