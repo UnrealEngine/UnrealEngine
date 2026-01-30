@@ -22,7 +22,7 @@ namespace PVMockTree
 {
 	FPVBranchHierarchyDescription CreateBranchHierarchyDescription()
 	{
-		return PV::Import::Helper::CreateBranchHierarchyFromPoints(PVMockTree::Points, PVMockTree::PointsRadii, PVMockTree::BranchPointIndices);
+		return PV::ImportHelper::CreateBranchHierarchyFromPoints(PVMockTree::Points, PVMockTree::PointsRadii, PVMockTree::BranchPointIndices);
 	}
 }
 
@@ -36,7 +36,7 @@ PV_IMPORTER_TEST(FillGrowthDataFromBranchHierarchyDescription)
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection ExpectedCollection;
-	PV::Import::Helper::CreateEmptyGrowthData(ExpectedCollection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
+	PV::ImportHelper::CreateEmptyGrowthData(ExpectedCollection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
 
 	PV::Facades::FPointFacade ExpectedPointFacade(ExpectedCollection);
 	PV::Facades::FBranchFacade ExpectedBranchFacade(ExpectedCollection);
@@ -83,12 +83,12 @@ PV_IMPORTER_TEST(FillGrowthDataFromBranchHierarchyDescription)
 	}
 
 	FManagedArrayCollection ActualCollection;
-	PV::Import::Helper::CreateEmptyGrowthData(ActualCollection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
+	PV::ImportHelper::CreateEmptyGrowthData(ActualCollection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
 
 	UTEST_EQUAL("CorrectNrOfPointsInGroup", ActualCollection.NumElements(PV::GroupNames::PointGroup), NumBranchPoints);
 	UTEST_EQUAL("CorrectNrOfBranchesInGroup", ActualCollection.NumElements(PV::GroupNames::BranchGroup), NumBranches);
 
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(ActualCollection, { BranchHierarchy });
+	PV::ImportHelper::FillGrowthDataFromBranchHierarchyDescription(ActualCollection, { BranchHierarchy });
 
 	const PV::Facades::FPointFacade ActualPointFacade(ActualCollection);
 	const PV::Facades::FBranchFacade ActualBranchFacade(ActualCollection);
@@ -136,13 +136,13 @@ PV_IMPORTER_TEST(ComputeLengthFromRoot)
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection Collection;
-	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
+	PV::ImportHelper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
+	PV::ImportHelper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
 	const PV::Facades::FPlantFacade PlantFacade(Collection);
-	PV::Import::Helper::ComputeLengthFromRoot(PointFacade, BranchFacade, PlantFacade);
+	PV::ImportHelper::ComputeLengthFromRoot(PointFacade, BranchFacade, PlantFacade);
 
 	UTEST_NEARLY_EQUAL("Point0_LengthFromRoot", PointFacade.GetLengthFromRoot(0), PVMockTree::Point0_LengthFromRoot, 0.01f);
 	UTEST_NEARLY_EQUAL("Point1_LengthFromRoot", PointFacade.GetLengthFromRoot(1), PVMockTree::Point1_LengthFromRoot, 0.01f);
@@ -278,13 +278,13 @@ PV_IMPORTER_TEST(ComputeBudDevelopment)
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection Collection;
-	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
+	PV::ImportHelper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
+	PV::ImportHelper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
 	const PV::Facades::FPlantFacade PlantFacade(Collection);
-	PV::Import::Helper::ComputeBudDevelopment(PointFacade, BranchFacade, PlantFacade);
+	PV::ImportHelper::ComputeBudDevelopment(PointFacade, BranchFacade, PlantFacade);
 
 	UTEST_TRUE("Point0_BudDevelopment_Num", PointFacade.GetBudDevelopment(0).Num() == ExpectedNumBudDevelopmentValues);
 	UTEST_TRUE("Point1_BudDevelopment_Num", PointFacade.GetBudDevelopment(1).Num() == ExpectedNumBudDevelopmentValues);
@@ -376,13 +376,13 @@ PV_IMPORTER_TEST(ComputeBudDirections)
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection Collection;
-	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
+	PV::ImportHelper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
+	PV::ImportHelper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
 	const PV::Facades::FPlantFacade PlantFacade(Collection);
-	PV::Import::Helper::ComputeBudDirections(PointFacade, BranchFacade, PlantFacade);
+	PV::ImportHelper::ComputeBudDirections(PointFacade, BranchFacade, PlantFacade);
 
 	UTEST_TRUE("Point0_BudDirections_Num", PointFacade.GetBudDirection(0).Num() == ExpectedNumBudDirectionValues);
 	UTEST_TRUE("Point1_BudDirections_Num", PointFacade.GetBudDirection(1).Num() == ExpectedNumBudDirectionValues);
@@ -424,18 +424,18 @@ PV_IMPORTER_TEST(SplitFusedPoints)
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection Collection;
-	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
+	PV::ImportHelper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
+	PV::ImportHelper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
 	const PV::Facades::FPlantFacade PlantFacade(Collection);
-	PV::Import::Helper::ComputeBudDirections(PointFacade, BranchFacade, PlantFacade);
-	PV::Import::Helper::ComputeLengthFromRoot(PointFacade, BranchFacade, PlantFacade);
-	PV::Import::Helper::ComputeBudDevelopment(PointFacade, BranchFacade, PlantFacade);
-	PV::Import::Helper::ComputeBudDirections(PointFacade, BranchFacade, PlantFacade);
+	PV::ImportHelper::ComputeBudDirections(PointFacade, BranchFacade, PlantFacade);
+	PV::ImportHelper::ComputeLengthFromRoot(PointFacade, BranchFacade, PlantFacade);
+	PV::ImportHelper::ComputeBudDevelopment(PointFacade, BranchFacade, PlantFacade);
+	PV::ImportHelper::ComputeBudDirections(PointFacade, BranchFacade, PlantFacade);
 
-	const bool bSplitFusedPointsResult = PV::Import::Helper::SplitFusedPoints(Collection);
+	const bool bSplitFusedPointsResult = PV::ImportHelper::SplitFusedPoints(Collection);
 	UTEST_TRUE("SplitFusedPointsSucceeded", bSplitFusedPointsResult);
 
 	const int32 Branch0_OldRootPointIndex = 0;
@@ -474,7 +474,7 @@ PV_IMPORTER_TEST(SplitFusedPoints)
 PV_IMPORTER_TEST(FindRootBranch)
 {
 	const TArray<TArray<int32>>& Branches = PVMockTree::BranchPointIndices;
-	const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PVMockTree::Points, Branches);
+	const int32 RootBranchIndex = PV::ImportHelper::FindRootBranch(PVMockTree::Points, Branches);
 
 	UTEST_NOT_EQUAL("ValidRootBranch", RootBranchIndex, int32(INDEX_NONE));
 
@@ -501,8 +501,8 @@ PV_IMPORTER_TEST(EstimateBranchHierarchy)
 
 		// Naive testing of hierarchy
 		{
-			const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PVMockTree::Points, Branches);
-			const TArray<int32> BranchHierarchy = PV::Import::Helper::EstimateBranchHierarchy(PVMockTree::Points, Branches, RootBranchIndex);
+			const int32 RootBranchIndex = PV::ImportHelper::FindRootBranch(PVMockTree::Points, Branches);
+			const TArray<int32> BranchHierarchy = PV::ImportHelper::EstimateBranchHierarchy(PVMockTree::Points, Branches, RootBranchIndex);
 
 			UTEST_EQUAL("CorrectNrOfBranches", BranchHierarchy.Num(), ExpectedBranchHierarchy.Num());
 			for (int32 i = 0; i < Branches.Num(); ++i)
@@ -523,8 +523,8 @@ PV_IMPORTER_TEST(EstimateBranchHierarchy)
 				}
 			}
 
-			const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PVMockTree::Points, Branches);
-			const TArray<int32> BranchHierarchy = PV::Import::Helper::EstimateBranchHierarchy(PVMockTree::Points, Branches, RootBranchIndex);
+			const int32 RootBranchIndex = PV::ImportHelper::FindRootBranch(PVMockTree::Points, Branches);
+			const TArray<int32> BranchHierarchy = PV::ImportHelper::EstimateBranchHierarchy(PVMockTree::Points, Branches, RootBranchIndex);
 			
 			UTEST_EQUAL("CorrectNrOfBranches_Reverse", BranchHierarchy.Num(), ExpectedBranchHierarchy.Num());
 			for (int32 i = 0; i < Branches.Num(); ++i)
@@ -588,8 +588,8 @@ PV_IMPORTER_TEST(EstimateBranchHierarchy)
 
 		// Naive testing of hierarchy
 		{
-			const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PointsCpy, Branches);
-			const TArray<int32> BranchHierarchy = PV::Import::Helper::EstimateBranchHierarchy(PointsCpy, Branches, RootBranchIndex);
+			const int32 RootBranchIndex = PV::ImportHelper::FindRootBranch(PointsCpy, Branches);
+			const TArray<int32> BranchHierarchy = PV::ImportHelper::EstimateBranchHierarchy(PointsCpy, Branches, RootBranchIndex);
 
 			UTEST_EQUAL("CorrectNrOfBranches", BranchHierarchy.Num(), ExpectedBranchHierarchy.Num());
 			for (int32 i = 0; i < Branches.Num(); ++i)
@@ -610,8 +610,8 @@ PV_IMPORTER_TEST(EstimateBranchHierarchy)
 				}
 			}
 
-			const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PointsCpy, Branches);
-			const TArray<int32> BranchHierarchy = PV::Import::Helper::EstimateBranchHierarchy(PointsCpy, Branches, RootBranchIndex);
+			const int32 RootBranchIndex = PV::ImportHelper::FindRootBranch(PointsCpy, Branches);
+			const TArray<int32> BranchHierarchy = PV::ImportHelper::EstimateBranchHierarchy(PointsCpy, Branches, RootBranchIndex);
 
 			UTEST_EQUAL("CorrectNrOfBranches_Reverse", BranchHierarchy.Num(), ExpectedBranchHierarchy.Num());
 			for (int32 i = 0; i < Branches.Num(); ++i)

@@ -2,7 +2,6 @@
 
 #include "PVImporter_Texture2D.h"
 #include "PVImportHelpers.h"
-#include "PVPlantDescription.h"
 #include "PVDynamicMeshVertexAttribute.h"
 
 #include "IntVectorTypes.h"
@@ -44,8 +43,11 @@ namespace Internal
 	const static FName PerimeterCurveGroupName = TEXT("PerimeterCurves");
 	const static FName PerimeterCurveAttributeName = TEXT("PerimeterCurve");
 	const static FName InputRootPointsGroupName = TEXT("InputRootPoints");
-	const static FName RootPointsGroupName = TEXT("RootPoints");
-	const static FName RootPointsAttributeName = TEXT("Point");
+	const static FName InputRootPointsAttributeName = TEXT("Point");
+	const static FName LabelsGroupName = TEXT("Labels");
+	const static FName LabelPositionAttributeName = TEXT("Position");
+	const static FName LabelScaleAttributeName = TEXT("Scale");
+	const static FName LabelTextAttributeName = TEXT("Text");
 
 	const static PV::TDynamicMeshVertexAttributeDefinition<bool> PerimeterAttributeDefinition(TEXT("Perimeter"));
 	
@@ -67,16 +69,76 @@ namespace Internal
 		return UE::Math::TVector<Vector3dType>(0, Vec2D.X * Scale, (1.0 - Vec2D.Y) * Scale);
 	}
 
-	static void AddRootPointsToCollection(FManagedArrayCollection& InOutCollection, const TArray<FPVImportTexture2DRootPoint>& InRootPoints, float Scale, const FVector& Offset = FVector::ZeroVector)
+	static void AddLabelsToCollection(FManagedArrayCollection& InOutCollection, const TArray<TTuple<FVector3f, FString, float>>& Labels)
+	{
+		if (!InOutCollection.HasGroup(LabelsGroupName))
+		{
+			InOutCollection.AddGroup(LabelsGroupName);
+		}
+
+		if (!InOutCollection.HasAttribute(LabelTextAttributeName, LabelsGroupName))
+		{
+			InOutCollection.AddAttribute<FString>(LabelTextAttributeName, LabelsGroupName);
+		}
+
+		if (!InOutCollection.HasAttribute(LabelPositionAttributeName, LabelsGroupName))
+		{
+			InOutCollection.AddAttribute<FVector3f>(LabelPositionAttributeName, LabelsGroupName);
+		}
+
+		if (!InOutCollection.HasAttribute(LabelScaleAttributeName, LabelsGroupName))
+		{
+			InOutCollection.AddAttribute<float>(LabelScaleAttributeName, LabelsGroupName);
+		}
+
+		if (!ensure(InOutCollection.GetAttributeType(LabelTextAttributeName, LabelsGroupName) == FManagedArrayCollection::EArrayType::FStringType))
+		{
+			return;
+		}
+
+		if (!ensure(InOutCollection.GetAttributeType(LabelPositionAttributeName, LabelsGroupName) == FManagedArrayCollection::EArrayType::FVectorType))
+		{
+			return;
+		}
+
+		if (!ensure(InOutCollection.GetAttributeType(LabelScaleAttributeName, LabelsGroupName) == FManagedArrayCollection::EArrayType::FFloatType))
+		{
+			return;
+		}
+
+		const int32 StartIndex = InOutCollection.NumElements(LabelsGroupName);
+
+		InOutCollection.AddElements(Labels.Num(), LabelsGroupName);
+
+		TManagedArray<FString>& LabelTextAttribute = *InOutCollection.FindAttribute<FString>(LabelTextAttributeName, LabelsGroupName);
+		TManagedArray<FVector3f>& LabelPositionAttribute = *InOutCollection.FindAttribute<FVector3f>(LabelPositionAttributeName, LabelsGroupName);
+		TManagedArray<float>& LabelScaleAttribute = *InOutCollection.FindAttribute<float>(LabelScaleAttributeName, LabelsGroupName);
+
+		for (int32 i = 0; i < Labels.Num(); ++i)
+		{
+			LabelPositionAttribute[StartIndex + i] = Labels[i].Get<FVector3f>();
+			LabelTextAttribute[StartIndex + i] = Labels[i].Get<FString>();
+			LabelScaleAttribute[StartIndex + i] = Labels[i].Get<float>();
+		}
+	}
+
+	static void AddPlantSettingsToCollection(FManagedArrayCollection& InOutCollection, const TArray<FPVImportTexture2DPlantSettings>& InPlantSettings, float Scale, const FVector& Offset = FVector::ZeroVector)
 	{
 		InOutCollection.AddGroup(InputRootPointsGroupName);
-		InOutCollection.AddElements(InRootPoints.Num(), InputRootPointsGroupName);
-	 
-		auto& InputRootPointAttribute = InOutCollection.AddAttribute<FVector3f>(RootPointsAttributeName, InputRootPointsGroupName);
-		for (int32 i = 0; i < InRootPoints.Num(); i++)
+		InOutCollection.AddElements(InPlantSettings.Num(), InputRootPointsGroupName);
+		
+		TArray<TTuple<FVector3f, FString, float>> Labels;
+		Labels.Reserve(InPlantSettings.Num());
+
+		auto& InputRootPointAttribute = InOutCollection.AddAttribute<FVector3f>(InputRootPointsAttributeName, InputRootPointsGroupName);
+		for (int32 i = 0; i < InPlantSettings.Num(); ++i)
 		{
-			InputRootPointAttribute[i] = ToVector3(InRootPoints[i].Position, Scale) + FVector3f(Offset);
+			const FVector3f PointPosition = ToVector3(InPlantSettings[i].RootPosition, Scale) + FVector3f(Offset);
+			InputRootPointAttribute[i] = PointPosition;
+			Labels.Emplace(PointPosition, FString::Printf(TEXT("%d"), i), 1.f);
 		}
+
+		AddLabelsToCollection(InOutCollection, Labels);
 	}
 	
 	static void AddDebugPixelValuesToCollection(FManagedArrayCollection& InOutCollection, const TArray<bool>& ImageData, const FVector2i& ImageSize, float Scale)
@@ -191,11 +253,18 @@ namespace Internal
 		MeshGeomCollection->CopyTo(&InOutCollection);
 	}
 
-	static void ArrangePlantsInGrid(FManagedArrayCollection& InCollection, const FVector& InOffset = FVector::ZeroVector)
+	static void ArrangePlantsInGrid(
+		FManagedArrayCollection& InCollection, 
+		const TArray<int32>& PlantNumberToPlantIndices,
+		const FVector& InOffset = FVector::ZeroVector
+	)
 	{
 		const PV::Facades::FPlantFacade PlantFacade(InCollection);
 		const PV::Facades::FBranchFacade BranchFacade(InCollection);
 		PV::Facades::FPointFacade PointFacade(InCollection);
+
+		TArray<TTuple<FVector3f, FString, float>> Labels;
+		Labels.Reserve(PlantNumberToPlantIndices.Num());
 
 		struct FPlantOffsetInfo
 		{
@@ -229,8 +298,16 @@ namespace Internal
 				return PV::FacadeHelper::EForEachResult::Continue;
 			});
 
+			const int32 PlantIndex = PlantNumberToPlantIndices.IsValidIndex(PlantsOffsetInfo[i].PlantNumber)
+				? PlantNumberToPlantIndices[PlantsOffsetInfo[i].PlantNumber]
+				: INDEX_NONE;
+
+			Labels.Emplace(Offset + FVector3f(0, 0, -10.f), FString::Printf(TEXT("%d"), PlantIndex), 1.0);
+
 			Offset.Y += PlantsOffsetInfo[i].Bounds.Min.Y;
 		}
+
+		AddLabelsToCollection(InCollection, Labels);
 	}
 
 	static void SampleImage(FTextureSource& InTextureSource, FVector2i& InOutSampleSize, TArray<bool>& OutBlackAndWhiteImageData, bool bInvertImage, float WhiteLevel)
@@ -734,24 +811,33 @@ namespace Internal
 		}
 	}
 
-	static void ApplyRootPoints2D(
-		UE::Geometry::FDynamicMesh3& DynamicMesh, 
+	struct FPlantMesh
+	{
+		FMeshConnectedComponents::FComponent MeshComponent;
+		int32 RootVertexIndex = INDEX_NONE;
+	};
+
+	static void MapPlantSettingsToMeshComponents(
+		const UE::Geometry::FDynamicMesh3& DynamicMesh,
 		float Scale,
-		const TArray<FPVImportTexture2DRootPoint>& InRootPoints,
-		FBooleanVertexAttribute& RootPointAttribute,
-		FBooleanVertexAttribute& EndPointAttribute
+		const TArray<FPVImportTexture2DPlantSettings>& InputPlantSettings,
+		TArray<FPlantMesh>& OutPlantMapping
 	)
 	{
-		// Finds the closest mesh component, and vertex in said mesh component, for each point in InRootPoints
-
 		using namespace PV::DynamicMeshHelper;
+
+		/*
+		* 1. Compute the distance to the closest mesh component for each InputPlantSettings
+		* 2. For each mesh component, select the closest InputPlantSettings
+		* 3. Determine which vertex to use as root point
+		*/
 
 		FMeshConnectedComponents Components(&DynamicMesh);
 		Components.FindConnectedTriangles();
 
 		TArray<FDynamicMeshAABBTree3> AABBTrees;
 		AABBTrees.Reserve(Components.Components.Num());
-		
+
 		for (const auto& Component : Components)
 		{
 			FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
@@ -759,95 +845,153 @@ namespace Internal
 
 			AABBTrees.Add(MoveTemp(DynamicMeshAABBTree));
 		}
-	
-		struct FMeshIndexDistPair
+
+		struct FClosestTriangle
 		{
 			int32 ComponentIndex = INDEX_NONE;
 			double DistSqr = TNumericLimits<double>::Max();
 			int32 ClosestTriangle = INDEX_NONE;
 		};
-		TArray<FMeshIndexDistPair> RootPositionsClosestMesh;
-		RootPositionsClosestMesh.SetNum(InRootPoints.Num());
-		
-		for (int32 i = 0; i < InRootPoints.Num(); i++)
+		TArray<FClosestTriangle> PlantSettingsClosestTriangle;
+		PlantSettingsClosestTriangle.SetNum(InputPlantSettings.Num());
+
+		for (int32 PlantIndex = 0; PlantIndex < InputPlantSettings.Num(); ++PlantIndex)
 		{
-			FMeshIndexDistPair& ClosestMesh = RootPositionsClosestMesh[i];
-		
+			const FPVImportTexture2DPlantSettings& PlantSettings = InputPlantSettings[PlantIndex];
+			FClosestTriangle& ClosestTriangle = PlantSettingsClosestTriangle[PlantIndex];
+
 			for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ComponentIndex++)
 			{
 				const FDynamicMeshAABBTree3& AABBTree = AABBTrees[ComponentIndex];
-				
+
 				double DistSqr = 0;
-				const FVector3d RootPoint = ToVector3<double, float>(InRootPoints[i].Position, Scale);
+				const FVector3d RootPoint = ToVector3<double, float>(PlantSettings.RootPosition, Scale);
 				const int32 NearTriID = AABBTree.FindNearestTriangle(RootPoint, DistSqr);
 				if (NearTriID != INDEX_NONE)
 				{
 					UE::Geometry::FDistPoint3Triangle3d Query = FDynamicMeshQueries3::TriangleDistance(DynamicMesh, NearTriID, RootPoint);
 					DistSqr = Query.GetSquared();
-					if (DistSqr < ClosestMesh.DistSqr)
+					if (DistSqr < ClosestTriangle.DistSqr)
 					{
-						ClosestMesh.ComponentIndex = ComponentIndex;
-						ClosestMesh.DistSqr = DistSqr;
-						ClosestMesh.ClosestTriangle = NearTriID;
+						ClosestTriangle.ComponentIndex = ComponentIndex;
+						ClosestTriangle.DistSqr = DistSqr;
+						ClosestTriangle.ClosestTriangle = NearTriID;
 					}
 				}
 			}
 		}
-		
-		struct FRootPositionIndexDistPair
+
+		struct FPlantIndexDistPair
 		{
-			int32 RootPositionIndex = INDEX_NONE;
+			int32 PlantIndex = INDEX_NONE;
 			double DistSqr = TNumericLimits<double>::Max();
 		};
-		TArray<FRootPositionIndexDistPair> MeshClosestRootPosition;
-		MeshClosestRootPosition.SetNum(Components.Num());
-		
-		for (int32 i = 0; i < RootPositionsClosestMesh.Num(); i++)
+		TArray<FPlantIndexDistPair> ComponentToPlantDist;
+		ComponentToPlantDist.SetNum(Components.Num());
+
+		for (int32 PlantIndex = 0; PlantIndex < InputPlantSettings.Num(); ++PlantIndex)
 		{
-			const int32 ComponentIndex = RootPositionsClosestMesh[i].ComponentIndex;
+			const int32 ComponentIndex = PlantSettingsClosestTriangle[PlantIndex].ComponentIndex;
 			if (ComponentIndex == INDEX_NONE)
 			{
-				// Unable to find a closest mesh (mesh generation has most likely failed).
 				continue;
 			}
-			
-			const double DistSqr = RootPositionsClosestMesh[i].DistSqr;
-			
-			if (DistSqr < MeshClosestRootPosition[ComponentIndex].DistSqr)
+
+			if (PlantSettingsClosestTriangle[PlantIndex].DistSqr < ComponentToPlantDist[ComponentIndex].DistSqr)
 			{
-				MeshClosestRootPosition[ComponentIndex].RootPositionIndex = i;
-				MeshClosestRootPosition[ComponentIndex].DistSqr = DistSqr;
+				ComponentToPlantDist[ComponentIndex].PlantIndex = PlantIndex;
+				ComponentToPlantDist[ComponentIndex].DistSqr = PlantSettingsClosestTriangle[PlantIndex].DistSqr;
 			}
 		}
-		
+
+		OutPlantMapping.SetNum(InputPlantSettings.Num());
 		for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ComponentIndex++)
 		{
-			if (MeshClosestRootPosition[ComponentIndex].RootPositionIndex == INDEX_NONE)
+			if (ComponentToPlantDist[ComponentIndex].PlantIndex == INDEX_NONE)
 			{
-				// Unable to find a root position for this mesh
+				// Unable to map this plant setting to a mesh component
 				continue;
 			}
-			
-			const int32 RootPositionIndex = MeshClosestRootPosition[ComponentIndex].RootPositionIndex;
-			
-			const FVector3d& RootPosition = ToVector3<double, float>(InRootPoints[RootPositionIndex].Position, Scale);
-			const int32 TriangleID = RootPositionsClosestMesh[RootPositionIndex].ClosestTriangle;
+
+			const int32 PlantIndex = ComponentToPlantDist[ComponentIndex].PlantIndex;
+			const FPVImportTexture2DPlantSettings& PlantSettings = InputPlantSettings[PlantIndex];
+
+			const FVector3d& RootPosition = ToVector3<double, float>(PlantSettings.RootPosition, Scale);
+			const int32 TriangleID = PlantSettingsClosestTriangle[PlantIndex].ClosestTriangle;
 			const FIndex3i& Triangle = DynamicMesh.GetTriangle(TriangleID);
 			const int32 ClosestTriangleVertex = FMath::Min3Index(
 				(RootPosition - DynamicMesh.GetVertex(Triangle[0])).SizeSquared(),
 				(RootPosition - DynamicMesh.GetVertex(Triangle[1])).SizeSquared(),
 				(RootPosition - DynamicMesh.GetVertex(Triangle[2])).SizeSquared()
 			);
-			
+
 			const int32 RootVertexID = Triangle[ClosestTriangleVertex];
+
+			OutPlantMapping[PlantIndex] = { MoveTemp(Components[ComponentIndex]), RootVertexID };
+		}
+	}
+
+	static void MapPlantIndicesToBranchHierarchies(
+		const TArray<FPlantMesh>& PlantMapping,
+		const TArray<PV::DynamicMeshHelper::FMeshBranchHierarchy>& DynamicMeshBranchHierarchies,
+		TArray<int32>& OutBranchHierarchiesToPlantIndices
+	)
+	{
+		TMap<int32, int32> RootVertexPlantIndexMap;
+		RootVertexPlantIndexMap.Reserve(PlantMapping.Num());
+		for (int32 PlantIndex = 0; PlantIndex < PlantMapping.Num(); ++PlantIndex)
+		{
+			const FPlantMesh& PlantMesh = PlantMapping[PlantIndex];
+			RootVertexPlantIndexMap.Emplace(PlantMesh.RootVertexIndex, PlantIndex);
+		}
+
+		OutBranchHierarchiesToPlantIndices.SetNum(DynamicMeshBranchHierarchies.Num());
+		for (int32& PlantIndex : OutBranchHierarchiesToPlantIndices)
+		{
+			PlantIndex = INDEX_NONE;
+		}
+
+		for (int32 i = 0; i < DynamicMeshBranchHierarchies.Num(); ++i)
+		{
+			check(DynamicMeshBranchHierarchies[i].Branches.Num() > 0);
+			check(DynamicMeshBranchHierarchies[i].Branches[0].BranchPoints.Num() > 0);
+
+			const int32 RootVertexID = DynamicMeshBranchHierarchies[i].Branches[0].BranchPoints[0];
+			if (int32* PlantIndex = RootVertexPlantIndexMap.Find(RootVertexID))
+			{
+				OutBranchHierarchiesToPlantIndices[i] = *PlantIndex;
+			}
+		}
+	}
+
+	static void ApplyPlantMappingToDynamicMesh(
+		UE::Geometry::FDynamicMesh3& DynamicMesh,
+		const TArray<FPVImportTexture2DPlantSettings>& InputPlantSettings,
+		const TArray<FPlantMesh>& InPlantMapping,
+		FBooleanVertexAttribute& RootPointAttribute,
+		FBooleanVertexAttribute& EndPointAttribute
+	)
+	{
+		check(InputPlantSettings.Num() == InPlantMapping.Num());
+
+		for (int32 PlantIndex = 0; PlantIndex < InputPlantSettings.Num(); ++PlantIndex)
+		{
+			const FPlantMesh& PlantMesh = InPlantMapping[PlantIndex];
+			if (PlantMesh.RootVertexIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const int32 RootVertexID = PlantMesh.RootVertexIndex;
+			const FPVImportTexture2DPlantSettings& PlantSettings = InputPlantSettings[PlantIndex];
 
 			RootPointAttribute.SetValue(RootVertexID, true);
 			EndPointAttribute.SetValue(RootVertexID, false);
 
 			const FVector VertexTranslation = DynamicMesh.GetVertex(RootVertexID);
-			const FQuat VertexRotation = FQuat(FVector::ForwardVector, FMath::DegreesToRadians(InRootPoints[RootPositionIndex].Rotation));
+			const FQuat VertexRotation = FQuat(FVector::ForwardVector, FMath::DegreesToRadians(PlantSettings.Rotation));
 
-			for (int32 VertexIndex : PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, Components[ComponentIndex].Indices))
+			for (int32 VertexIndex : PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, PlantMesh.MeshComponent.Indices))
 			{
 				FVector Vertex = DynamicMesh.GetVertex(VertexIndex);
 				Vertex -= VertexTranslation;
@@ -862,8 +1006,6 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 {
 	using namespace PV::DynamicMeshHelper;
 	using namespace Internal;
-
-	FManagedArrayCollection& OutCollection = Output.OutputCollection;
 	
 	if (!InParams.Texture2DAsset || !InParams.Texture2DAsset->Source.IsValid())
 	{
@@ -873,12 +1015,6 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	if (InParams.Scale <= 0)
 	{
 		return EImportResult::InvalidScale;
-	}
-
-	if (InParams.DebugState == EPVImportTexture2DDebugState::Texture)
-	{
-		AddTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
-		return EImportResult::Success;
 	}
 
 	FVector2i SampleSize = FVector2i(InParams.SampleWidth, InParams.SampleHeight);
@@ -897,51 +1033,25 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	
 	if (InParams.DebugState == EPVImportTexture2DDebugState::SampleImage)
 	{
-		AddDebugPixelValuesToCollection(OutCollection, BlackAndWhiteImageData, SampleSize, InParams.Scale);
-		AddTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDebugPixelValuesToCollection(DebugCollection, BlackAndWhiteImageData, SampleSize, InParams.Scale);
+		AddTextureQuadToCollection(DebugCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
 	}
 
 	TArray<FPolygon2f> PerimeterCurves;
 	TraceImage(BlackAndWhiteImageData, SampleSize, PerimeterCurves);
-	if (InParams.DebugState == EPVImportTexture2DDebugState::TraceImage)
-	{
-		AddPerimeterCurvesToCollection(OutCollection, PerimeterCurves, InParams.Scale);
-		AddTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
-		return EImportResult::Success;
-	}
-	
 	RemoveSmallCurves(PerimeterCurves, InParams.MinBoundsArea);
-	if (InParams.DebugState == EPVImportTexture2DDebugState::RemoveSmallCurves)
-	{
-		AddPerimeterCurvesToCollection(OutCollection, PerimeterCurves, InParams.Scale);
-		AddTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
-		return EImportResult::Success;
-	}
-	
 	SmoothCurves(PerimeterCurves, InParams.SmoothingIterations);
-	if (InParams.DebugState == EPVImportTexture2DDebugState::SmoothCurves)
-	{
-		AddPerimeterCurvesToCollection(OutCollection, PerimeterCurves, InParams.Scale);
-		AddTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
-		return EImportResult::Success;
-	}
-	
 	SimplifyCurves(PerimeterCurves, InParams.SimplificationAmount);
-	if (InParams.DebugState == EPVImportTexture2DDebugState::SimplifyCurves)
-	{
-		AddPerimeterCurvesToCollection(OutCollection, PerimeterCurves, InParams.Scale);
-		AddTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
-		return EImportResult::Success;
-	}
-	
+
 	UE::Geometry::FDynamicMesh3 DynamicMesh;
 	TriangulateCurvesAndSplitEdges(PerimeterCurves, DynamicMesh, InParams.Scale);
+
 	if (InParams.DebugState == EPVImportTexture2DDebugState::TriangulateCurves)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		PerimeterAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		PerimeterAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
 	ComputeVertexScale2D(
@@ -949,11 +1059,12 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		PerimeterAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh)
 	);
+
 	if (InParams.DebugState == EPVImportTexture2DDebugState::ComputeVertexScale)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		VertexScaleAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		VertexScaleAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
 	FindEndPoints2D(
@@ -963,18 +1074,13 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
 		PerimeterAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
-	if (InParams.DebugState == EPVImportTexture2DDebugState::FindTips)
-	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
- 		return EImportResult::Success;
-	}
 
 	const float HypotenuseLength = FMath::Sqrt(InParams.Scale * InParams.Scale * 2);
 	const FVector VisualizationOffset = FVector(0, -InParams.Scale / 2, HypotenuseLength);
+
 	// Add end points visualization before applying root points as that transforms the DynamicMesh
 	AddDynamicMeshVerticesToCollection(
-		Output.VisualizationCollection, 
+		Output.VisualizationCollection,
 		TEXT("EndPoints"), 
 		TEXT("Vertex"), 
 		DynamicMesh, 
@@ -982,26 +1088,26 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		VisualizationOffset
 	);
 
-	ApplyRootPoints2D(
-		DynamicMesh, 
+	TArray<FPlantMesh> PlantMapping;
+	MapPlantSettingsToMeshComponents(
+		DynamicMesh,
 		InParams.Scale,
-		InParams.RootPoints,
+		InParams.PlantSettings,
+		PlantMapping
+	);
+
+	ApplyPlantMappingToDynamicMesh(
+		DynamicMesh,
+		InParams.PlantSettings,
+		PlantMapping,
 		RootPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
 		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh)
 	);
-	if (InParams.DebugState == EPVImportTexture2DDebugState::ApplyRootPoints)
-	{
-		AddTextureQuadToCollection(OutCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale);
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		AddRootPointsToCollection(OutCollection, InParams.RootPoints, InParams.Scale);
-		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		RootPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
- 		return EImportResult::Success;
-	}
 
 	auto& PerimeterAttribute = PerimeterAttributeDefinition.GetOrAttachAttribute(DynamicMesh);
-	TArray<FPVBranchHierarchyDescription> BranchHierarchyDescriptions;
-	ComputeBranchHierarchies(
+	
+	TArray<FMeshBranchHierarchy> DynamicMeshBranchHierarchies;
+	ComputeDynamicMeshBranchHierarchies(
 		DynamicMesh,
 		RootPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
 		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
@@ -1009,34 +1115,64 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		LengthFromRootAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
 		NextBranchPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
 		[&](int32 VertexID) { return !PerimeterAttribute.GetValue(VertexID); },
+		DynamicMeshBranchHierarchies
+	);
+
+	TArray<FPVBranchHierarchyDescription> BranchHierarchyDescriptions;
+	ConvertDynamicMeshBranchHierarchiesToBranchDescription(
+		DynamicMesh,
+		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		DynamicMeshBranchHierarchies,
 		BranchHierarchyDescriptions
 	);
+
+	check(DynamicMeshBranchHierarchies.Num() == BranchHierarchyDescriptions.Num());
+
 	if (InParams.DebugState == EPVImportTexture2DDebugState::ComputeBranchHierarchies)
 	{
-		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		AddBranchHierarchiesToCollection(BranchHierarchyDescriptions, OutCollection);
-		RootPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		VertexScaleAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		LengthFromRootAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		NextBranchPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-
-		return EImportResult::Success;
+		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+		AddBranchHierarchiesToCollection(BranchHierarchyDescriptions, DebugCollection);
+		RootPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		VertexScaleAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		LengthFromRootAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		NextBranchPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
-	FPVPlantDescription PlantDescription;
-	PlantDescription.BranchHierarchies = MoveTemp(BranchHierarchyDescriptions);
+	TArray<int32> BranchHierarchiesToPlantIndices;
+	MapPlantIndicesToBranchHierarchies(PlantMapping, DynamicMeshBranchHierarchies, BranchHierarchiesToPlantIndices);
 
-	if (!PV::Import::Helper::GenerateGrowthDataFromPlantDescription(OutCollection, PlantDescription))
+	// TODO: It would probably be faster to combine all the outputs of the PlantCollections
+	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(Output.CombinedPlantCollection, BranchHierarchyDescriptions))
 	{
 		return EImportResult::FailedToGenerateGrowthData;
 	}
 
-	OutCollection.CopyTo(&Output.VisualizationCollection);
-	ArrangePlantsInGrid(Output.VisualizationCollection, VisualizationOffset);
-	AddTextureQuadToCollection(Output.VisualizationCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale, VisualizationOffset);
-	AddPerimeterCurvesToCollection(Output.VisualizationCollection, PerimeterCurves, InParams.Scale, VisualizationOffset);
-	AddRootPointsToCollection(Output.VisualizationCollection, InParams.RootPoints, InParams.Scale, VisualizationOffset);
+	Output.PlantCollections.SetNum(InParams.PlantSettings.Num());
+	for (int32 i = 0; i < BranchHierarchyDescriptions.Num(); ++i)
+	{
+		const int32 PlantIndex = BranchHierarchiesToPlantIndices[i];
+		if (PlantIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(Output.PlantCollections[PlantIndex], BranchHierarchyDescriptions[i]))
+		{
+			return EImportResult::FailedToGenerateGrowthData;
+		}
+	}
+
+	// Build visualization output
+	{
+		Output.CombinedPlantCollection.CopyTo(&Output.VisualizationCollection);
+		ArrangePlantsInGrid(Output.VisualizationCollection, BranchHierarchiesToPlantIndices, VisualizationOffset);
+		AddTextureQuadToCollection(Output.VisualizationCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, InParams.Scale, VisualizationOffset);
+		AddPerimeterCurvesToCollection(Output.VisualizationCollection, PerimeterCurves, InParams.Scale, VisualizationOffset);
+		AddPlantSettingsToCollection(Output.VisualizationCollection, InParams.PlantSettings, InParams.Scale, VisualizationOffset);
+	}
 
 	return EImportResult::Success;
 }

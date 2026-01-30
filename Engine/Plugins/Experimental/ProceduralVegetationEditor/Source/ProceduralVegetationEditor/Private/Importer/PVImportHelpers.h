@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "PVPlantDescription.h"
+#include "CoreMinimal.h"
 
 namespace PV::Facades
 {
@@ -28,6 +28,40 @@ namespace UE::Geometry
 	using FDynamicMeshAABBTree3 = TMeshAABBTree3<FDynamicMesh3>;
 }
 
+struct FPVBranchDescription
+{
+	int32 ParentBranchIndex = INDEX_NONE;
+	int32 BranchIndex = INDEX_NONE;
+	TArray<int32> ChildBranchIndices;
+	TArray<int32> PointIndices;
+};
+
+struct FPVBranchHierarchyDescription
+{
+	int32 RootBranchIndex = INDEX_NONE;
+	TArray<FPVBranchDescription> Branches;
+	TArray<FVector3f> Points;
+	TArray<float> PointsRadii;
+
+	int32 GetNumBranches() const { return Branches.Num(); }
+	int32 GetNumBranchPoints() const { return Points.Num(); }
+
+	enum class EValidateHierarchyResult
+	{
+		InvalidRootBranchIndex,
+		InvalidRootBranchParentIndex,
+		InvalidParentBranchIndex,
+		InvalidBranchIndex,
+		InvalidChildBranchIndex,
+		InvalidPointIndex,
+		BranchIndexMismatch,
+		DisjointedHierarchy,
+		CircularHierarchy,
+		Success
+	};
+	EValidateHierarchyResult ValidateHierarchy() const;
+};
+
 namespace PV::DynamicMeshHelper
 {
 	using FBooleanVertexAttribute = TDynamicMeshVertexAttributeExt<bool>;
@@ -50,7 +84,18 @@ namespace PV::DynamicMeshHelper
 
 	TArray<int32> FindVerticesInRadius(const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree, const FVector& Pos, float Radius);
 	
-	void ComputeBranchHierarchies(
+	struct FMeshBranchHierarchy
+	{
+		struct FBranch
+		{
+			TArray<int32> BranchPoints;
+			int32 ParentBranch = INDEX_NONE;
+		};
+
+		TArray<FBranch> Branches;
+	};
+
+	void ComputeDynamicMeshBranchHierarchies(
 		const UE::Geometry::FDynamicMesh3& DynamicMesh,
 		const FBooleanVertexAttribute& RootPointsAttribute,
 		const FBooleanVertexAttribute& EndPointsAttribute,
@@ -58,23 +103,25 @@ namespace PV::DynamicMeshHelper
 		FFloatVertexAttribute& LengthFromRootAttribute,
 		FIntVertexAttribute& NextBranchPointAttribute,
 		const TFunction<bool(int32)>& VertexFilterPredicate,
+		TArray<FMeshBranchHierarchy>& OutDynamicMeshBranchHierarchies
+	);
+
+	void ConvertDynamicMeshBranchHierarchiesToBranchDescription(
+		const UE::Geometry::FDynamicMesh3& DynamicMesh,
+		const FFloatVertexAttribute& VertexScaleAttribute,
+		const FBooleanVertexAttribute& EndPointAttribute,
+		const TArray<FMeshBranchHierarchy>& InMeshBranchHierarchies,
 		TArray<FPVBranchHierarchyDescription>& OutBranchHierarchyDescriptions
 	);
 }
 
-namespace PV::Import::Helper
+namespace PV::ImportHelper
 {
 	void CreateEmptyGrowthData(FManagedArrayCollection& OutCollection, int32 NumBranchPoints, int32 NumFoliagePoints, int32 NumBranches, int32 NumFoliageMeshes);
 
 	void FillGrowthDataFromBranchHierarchyDescription(
 		FManagedArrayCollection& Collection, 
-		const TArray<FPVBranchHierarchyDescription>& InBranchHierarchies
-	);
-
-	void FillGrowthDataFromFoliageDescription(
-		FManagedArrayCollection& Collection, 
-		const FPVFoliageDescription& InFoliageDescription, 
-		const TArray<FPVBranchHierarchyDescription>& InBranchHierarchies
+		TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies
 	);
 
 	void ComputeLengthFromRoot(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade);
@@ -91,7 +138,9 @@ namespace PV::Import::Helper
 
 	void FuseCollinearBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy);
 
-	bool GenerateGrowthDataFromPlantDescription(FManagedArrayCollection& InOutCollection, const FPVPlantDescription& InPlantDescription);
+	bool GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies);
+
+	bool GenerateGrowthDataFromBranchHierarchy(FManagedArrayCollection& OutCollection, const FPVBranchHierarchyDescription& InBranchHierarchy);
 
 	void DistToBranch(const FVector3f& Point, const TArray<FVector3f>& Points, const TArray<int32>& BranchPointIndices, FVector3f& OutClosestPoint, float& OutDistSquared, int32& OutPointIndex);
 

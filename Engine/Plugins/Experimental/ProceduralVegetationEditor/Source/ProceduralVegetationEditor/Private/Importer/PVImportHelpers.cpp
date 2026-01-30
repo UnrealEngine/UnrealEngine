@@ -176,17 +176,6 @@ namespace PV::DynamicMeshHelper
 		}
 	}
 
-	struct FMeshBranchHierarchy
-	{
-		struct FBranch
-		{
-			TArray<int32> BranchPoints;
-			int32 ParentBranch = INDEX_NONE;
-		};
-
-		TArray<FBranch> Branches;
-	};
-
 	static void ExtractBranchHierarchies(
 		const UE::Geometry::FDynamicMesh3& DynamicMesh,
 		const FBooleanVertexAttribute& RootPointAttribute,
@@ -323,86 +312,7 @@ namespace PV::DynamicMeshHelper
 		}
 	}
 
-	static void ConvertMeshBranchHierarchiesToBranchDescription(
-		const UE::Geometry::FDynamicMesh3& DynamicMesh,
-		const FFloatVertexAttribute& VertexScaleAttribute,
-		const FBooleanVertexAttribute& EndPointAttribute,
-		const TArray<FMeshBranchHierarchy>& InMeshBranchHierarchies,
-		TArray<FPVBranchHierarchyDescription>& OutBranchHierarchyDescriptions
-	)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ConvertMeshBranchHierarchiesToBranchDescription);
-
-		for (const FMeshBranchHierarchy& BranchHierarchy : InMeshBranchHierarchies)
-		{
-			int32 MaxNrOfPoints = 0;
-			for (const auto& Branch : BranchHierarchy.Branches)
-			{
-				MaxNrOfPoints += Branch.BranchPoints.Num();
-			}
-
-			FPVBranchHierarchyDescription& OutBranchHierarchy = OutBranchHierarchyDescriptions.AddDefaulted_GetRef();
-			OutBranchHierarchy.Branches.Reserve(BranchHierarchy.Branches.Num());
-			OutBranchHierarchy.Points.Reserve(MaxNrOfPoints);
-			OutBranchHierarchy.PointsRadii.Reserve(MaxNrOfPoints);
-
-			TMap<int32, int32> VertexIndexToPointIndex;
-			VertexIndexToPointIndex.Reserve(MaxNrOfPoints);
-
-			for (const FMeshBranchHierarchy::FBranch& Branch : BranchHierarchy.Branches)
-			{
-				FPVBranchDescription& OutBranchDescription = OutBranchHierarchy.Branches.AddDefaulted_GetRef();
-				OutBranchDescription.ParentBranchIndex = Branch.ParentBranch;
-				OutBranchDescription.BranchIndex = OutBranchHierarchy.Branches.Num() - 1;
-				OutBranchDescription.PointIndices.Reserve(Branch.BranchPoints.Num());
-
-				for (int32 i = 0; i < Branch.BranchPoints.Num(); ++i)
-				{
-					const int32 VertexIndex = Branch.BranchPoints[i];
-					int32 PointIndex = INDEX_NONE;
-
-					int32* ExistingPointIndex = VertexIndexToPointIndex.Find(VertexIndex);
-					if (!ExistingPointIndex)
-					{
-						PointIndex = OutBranchHierarchy.Points.Add(FVector3f(DynamicMesh.GetVertex(VertexIndex)));
-
-						const bool bIsEndPoint = EndPointAttribute.GetValue(VertexIndex);
-						if (bIsEndPoint)
-						{
-							OutBranchHierarchy.PointsRadii.Add(0.01f);
-						}
-						else
-						{
-							const float VertexRadius = VertexScaleAttribute.GetValue(VertexIndex);
-							OutBranchHierarchy.PointsRadii.Add(VertexRadius);
-						}
-
-						VertexIndexToPointIndex.Add(VertexIndex, PointIndex);
-					}
-					else
-					{
-						PointIndex = *ExistingPointIndex;
-					}
-
-					OutBranchDescription.PointIndices.Add(PointIndex);
-				}
-			}
-
-			for (int32 i = 0; i < OutBranchHierarchy.Branches.Num(); ++i)
-			{
-				const FPVBranchDescription& BranchDescription = OutBranchHierarchy.Branches[i];
-				if (BranchDescription.ParentBranchIndex != INDEX_NONE)
-				{
-					OutBranchHierarchy.Branches[BranchDescription.ParentBranchIndex].ChildBranchIndices.Add(i);
-				}
-				else
-				{
-					check(OutBranchHierarchy.RootBranchIndex == INDEX_NONE);
-					OutBranchHierarchy.RootBranchIndex = i;
-				}
-			}
-		}
-	}
+	
 
 	const static TSet<FName> GeometryGroups = {
 		FGeometryCollection::VerticesGroup,
@@ -583,7 +493,7 @@ TArray<int32> PV::DynamicMeshHelper::FindVerticesInRadius(const UE::Geometry::FD
 	return OutVertexIndices;
 }
 
-void PV::DynamicMeshHelper::ComputeBranchHierarchies(
+void PV::DynamicMeshHelper::ComputeDynamicMeshBranchHierarchies(
 	const UE::Geometry::FDynamicMesh3& DynamicMesh,
 	const FBooleanVertexAttribute& RootPointsAttribute,
 	const FBooleanVertexAttribute& EndPointsAttribute,
@@ -591,7 +501,7 @@ void PV::DynamicMeshHelper::ComputeBranchHierarchies(
 	FFloatVertexAttribute& LengthFromRootAttribute,
 	FIntVertexAttribute& NextBranchPointAttribute,
 	const TFunction<bool(int32)>& VertexFilterPredicate,
-	TArray<FPVBranchHierarchyDescription>& OutBranchHierarchyDescriptions
+	TArray<FMeshBranchHierarchy>& OutDynamicMeshBranchHierarchies
 )
 {
 	ComputeLengthFromRoot(
@@ -611,25 +521,184 @@ void PV::DynamicMeshHelper::ComputeBranchHierarchies(
 		VertexFilterPredicate
 	);
 
-	TArray<FMeshBranchHierarchy> BranchHierarchies;
 	ExtractBranchHierarchies(
 		DynamicMesh,
 		RootPointsAttribute,
 		EndPointsAttribute,
 		NextBranchPointAttribute,
-		BranchHierarchies
-	);
-
-	ConvertMeshBranchHierarchiesToBranchDescription(
-		DynamicMesh,
-		VertexScaleAttribute,
-		EndPointsAttribute,
-		BranchHierarchies,
-		OutBranchHierarchyDescriptions
+		OutDynamicMeshBranchHierarchies
 	);
 }
 
-void PV::Import::Helper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollection, int32 NumBranchPoints, int32 NumFoliagePoints, int32 NumBranches, int32 NumFoliageMeshes)
+void PV::DynamicMeshHelper::ConvertDynamicMeshBranchHierarchiesToBranchDescription(
+	const UE::Geometry::FDynamicMesh3& DynamicMesh,
+	const FFloatVertexAttribute& VertexScaleAttribute,
+	const FBooleanVertexAttribute& EndPointAttribute,
+	const TArray<FMeshBranchHierarchy>& InMeshBranchHierarchies,
+	TArray<FPVBranchHierarchyDescription>& OutBranchHierarchyDescriptions
+)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ConvertMeshBranchHierarchiesToBranchDescription);
+
+	for (const FMeshBranchHierarchy& BranchHierarchy : InMeshBranchHierarchies)
+	{
+		int32 MaxNrOfPoints = 0;
+		for (const auto& Branch : BranchHierarchy.Branches)
+		{
+			MaxNrOfPoints += Branch.BranchPoints.Num();
+		}
+
+		FPVBranchHierarchyDescription& OutBranchHierarchy = OutBranchHierarchyDescriptions.AddDefaulted_GetRef();
+		OutBranchHierarchy.Branches.Reserve(BranchHierarchy.Branches.Num());
+		OutBranchHierarchy.Points.Reserve(MaxNrOfPoints);
+		OutBranchHierarchy.PointsRadii.Reserve(MaxNrOfPoints);
+
+		TMap<int32, int32> VertexIndexToPointIndex;
+		VertexIndexToPointIndex.Reserve(MaxNrOfPoints);
+
+		for (const FMeshBranchHierarchy::FBranch& Branch : BranchHierarchy.Branches)
+		{
+			FPVBranchDescription& OutBranchDescription = OutBranchHierarchy.Branches.AddDefaulted_GetRef();
+			OutBranchDescription.ParentBranchIndex = Branch.ParentBranch;
+			OutBranchDescription.BranchIndex = OutBranchHierarchy.Branches.Num() - 1;
+			OutBranchDescription.PointIndices.Reserve(Branch.BranchPoints.Num());
+
+			for (int32 i = 0; i < Branch.BranchPoints.Num(); ++i)
+			{
+				const int32 VertexIndex = Branch.BranchPoints[i];
+				int32 PointIndex = INDEX_NONE;
+
+				int32* ExistingPointIndex = VertexIndexToPointIndex.Find(VertexIndex);
+				if (!ExistingPointIndex)
+				{
+					PointIndex = OutBranchHierarchy.Points.Add(FVector3f(DynamicMesh.GetVertex(VertexIndex)));
+
+					const bool bIsEndPoint = EndPointAttribute.GetValue(VertexIndex);
+					if (bIsEndPoint)
+					{
+						OutBranchHierarchy.PointsRadii.Add(0.01f);
+					}
+					else
+					{
+						const float VertexRadius = VertexScaleAttribute.GetValue(VertexIndex);
+						OutBranchHierarchy.PointsRadii.Add(VertexRadius);
+					}
+
+					VertexIndexToPointIndex.Add(VertexIndex, PointIndex);
+				}
+				else
+				{
+					PointIndex = *ExistingPointIndex;
+				}
+
+				OutBranchDescription.PointIndices.Add(PointIndex);
+			}
+		}
+
+		for (int32 i = 0; i < OutBranchHierarchy.Branches.Num(); ++i)
+		{
+			const FPVBranchDescription& BranchDescription = OutBranchHierarchy.Branches[i];
+			if (BranchDescription.ParentBranchIndex != INDEX_NONE)
+			{
+				OutBranchHierarchy.Branches[BranchDescription.ParentBranchIndex].ChildBranchIndices.Add(i);
+			}
+			else
+			{
+				check(OutBranchHierarchy.RootBranchIndex == INDEX_NONE);
+				OutBranchHierarchy.RootBranchIndex = i;
+			}
+		}
+	}
+}
+
+
+FPVBranchHierarchyDescription::EValidateHierarchyResult FPVBranchHierarchyDescription::ValidateHierarchy() const
+{
+	if (!Branches.IsValidIndex(RootBranchIndex))
+	{
+		return EValidateHierarchyResult::InvalidRootBranchIndex;
+	}
+	
+	if (Branches[RootBranchIndex].ParentBranchIndex != INDEX_NONE)
+	{
+		return EValidateHierarchyResult::InvalidRootBranchParentIndex;
+	}
+	
+	for (int32 BranchIndex = 0; BranchIndex < Branches.Num(); BranchIndex++)
+	{
+		const FPVBranchDescription& Branch = Branches[BranchIndex];
+		if (Branch.BranchIndex != BranchIndex)
+		{
+			return EValidateHierarchyResult::BranchIndexMismatch;
+		}
+		
+		if (Branch.ParentBranchIndex != INDEX_NONE
+			&& !Branches.IsValidIndex(Branch.ParentBranchIndex))
+		{
+			return EValidateHierarchyResult::InvalidParentBranchIndex;
+		}
+		
+		if (Branch.ParentBranchIndex == INDEX_NONE
+			&& RootBranchIndex != Branch.BranchIndex)
+		{
+			return EValidateHierarchyResult::InvalidRootBranchIndex;
+		}
+		
+		for (int32 ChildBranchIndex : Branch.ChildBranchIndices)
+		{
+			if (!Branches.IsValidIndex(ChildBranchIndex))
+			{
+				return EValidateHierarchyResult::InvalidChildBranchIndex;
+			}
+		}
+		
+		for (int32 PointIndex : Branch.PointIndices)
+		{
+			if (!Points.IsValidIndex(PointIndex))
+			{
+				return EValidateHierarchyResult::InvalidPointIndex; 
+			}
+		}
+	}
+
+	TSet<int32> FoundBranches;
+	FoundBranches.Reserve(Branches.Num());
+
+	const TFunction<bool(int32)> WalkHierarchyRecursive = [&](int32 BranchIndex)->bool
+	{
+		bool bAlreadyAdded = false;
+		FoundBranches.Add(BranchIndex, &bAlreadyAdded);
+
+		if (bAlreadyAdded)
+		{
+			return false;
+		}
+
+		for (int32 ChildIndex : Branches[BranchIndex].ChildBranchIndices)
+		{
+			if (!WalkHierarchyRecursive(ChildIndex))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	if (!WalkHierarchyRecursive(RootBranchIndex))
+	{
+		return EValidateHierarchyResult::CircularHierarchy;
+	}
+
+	if (FoundBranches.Num() != Branches.Num())
+	{
+		return EValidateHierarchyResult::DisjointedHierarchy;
+	}
+
+	return EValidateHierarchyResult::Success;
+}
+
+void PV::ImportHelper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollection, int32 NumBranchPoints, int32 NumFoliagePoints, int32 NumBranches, int32 NumFoliageMeshes)
 {
 	// PointGroup
 	OutCollection.AddGroup(PV::GroupNames::PointGroup);
@@ -746,9 +815,9 @@ void PV::Import::Helper::CreateEmptyGrowthData(FManagedArrayCollection& OutColle
 	LeafPhyllotaxyAttribute[0] = { 0, 200, 50, 1, 1, 0, 0, 0 };
 }
 
-void PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(
+void PV::ImportHelper::FillGrowthDataFromBranchHierarchyDescription(
 	FManagedArrayCollection& InOutCollection, 
-	const TArray<FPVBranchHierarchyDescription>& InBranchHierarchies
+	TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies
 )
 {
 	PV::Facades::FPointFacade PointFacade(InOutCollection);
@@ -871,89 +940,7 @@ void PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(
 	}
 }
 
-void PV::Import::Helper::FillGrowthDataFromFoliageDescription(
-	FManagedArrayCollection& Collection, 
-	const FPVFoliageDescription& InFoliageDescription, 
-	const TArray<FPVBranchHierarchyDescription>& InBranchHierarchies
-)
-{
-	PV::Facades::FFoliageFacade FoliageFacade(Collection);
-	PV::Facades::FPointFacade PointFacade(Collection);
-
-	const auto FindClosestBranchSegment = [&](const FVector3f& Point, int32& OutBranchIndex, FVector3f& OutClosestPointOnBranch, int32& OutParentPointIndex)
-	{
-		float ClosestBranchDistSquared = MAX_FLT;
-		
-		OutBranchIndex = INDEX_NONE;
-		OutParentPointIndex = INDEX_NONE;
-		OutClosestPointOnBranch = FVector3f::ZeroVector;
-
-		int32 BranchIndexOffset = 0;
-		for (const FPVBranchHierarchyDescription& BranchHierarchy : InBranchHierarchies)
-		{
-			for (int32 i = 0; i < BranchHierarchy.Branches.Num(); ++i)
-			{
-				FVector3f ClosestPointOnBranch;
-				float BranchDistSquared;
-				int32 PointIndex;
-				DistToBranch(Point, BranchHierarchy.Points, BranchHierarchy.Branches[i].PointIndices, ClosestPointOnBranch, BranchDistSquared, PointIndex);
-				if (BranchDistSquared < ClosestBranchDistSquared)
-				{
-					ClosestBranchDistSquared = BranchDistSquared;
-
-					OutBranchIndex = i + BranchIndexOffset;
-					OutParentPointIndex = PointIndex;
-					OutClosestPointOnBranch = ClosestPointOnBranch;
-				}
-			}
-
-			BranchIndexOffset += BranchHierarchy.Branches.Num();
-		}
-	};
-
-	for (int32 i = 0; i < InFoliageDescription.FoliageMeshes.Num(); ++i)
-	{
-		TObjectPtr<UStaticMesh> FoliageMesh = InFoliageDescription.FoliageMeshes[i];
-		FoliageFacade.SetFoliageName(i, FoliageMesh ? FoliageMesh->GetPathName() : TEXT("None"));
-	}
-
-	int32 FoliageEntryIndex = 0;
-	for (int32 i = 0; i < InFoliageDescription.FoliagePoints.Num(); ++i)
-	{
-		const FPVFoliagePointsDescription& FoliagePointsDescription = InFoliageDescription.FoliagePoints[i];
-		for (int32 j = 0; j < FoliagePointsDescription.Positions.Num(); ++j)
-		{
-			int32 ClosestBranchIndex;
-			FVector3f ClosestPointOnBranch;
-			int32 ParentPointIndex;
-			FindClosestBranchSegment(FoliagePointsDescription.Positions[j], ClosestBranchIndex, ClosestPointOnBranch, ParentPointIndex);
-
-			check(ClosestBranchIndex != INDEX_NONE);
-			check(ParentPointIndex != INDEX_NONE);
-
-			const float FoliageLengthFromRoot = PointFacade.GetLengthFromRoot(ParentPointIndex) + (PointFacade.GetPosition(ParentPointIndex) - ClosestPointOnBranch).Size();
-
-			PV::Facades::FFoliageEntryData FoliageEntry;
-			FoliageEntry.NameId = FoliagePointsDescription.FoliageIndices[j];
-			FoliageEntry.BranchId = ClosestBranchIndex;
-			FoliageEntry.PivotPoint = FoliagePointsDescription.Positions[j];
-			FoliageEntry.UpVector = FoliagePointsDescription.Orientations[j].GetUpVector();
-			FoliageEntry.NormalVector = FoliagePointsDescription.Orientations[j].GetRightVector();
-			FoliageEntry.Scale = FoliagePointsDescription.Scales[j].GetAbsMax();
-			FoliageEntry.LengthFromRoot = FoliageLengthFromRoot;
-			FoliageEntry.ParentBoneID = ClosestBranchIndex;
-			FoliageFacade.SetFoliageEntry(FoliageEntryIndex, FoliageEntry);
-
-			TArray<int32> FoliageEntryIdsForBranch = FoliageFacade.GetFoliageEntryIdsForBranch(ClosestBranchIndex);
-			FoliageEntryIdsForBranch.Add(FoliageEntryIndex);
-			FoliageFacade.SetFoliageIdsArray(ClosestBranchIndex, MoveTemp(FoliageEntryIdsForBranch));
-
-			FoliageEntryIndex++;
-		}
-	}
-}
-
-void PV::Import::Helper::ComputeLengthFromRoot(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
+void PV::ImportHelper::ComputeLengthFromRoot(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
 {
 	PV::FacadeHelper::WalkBranches(PlantFacade, BranchFacade, [&](int32 BranchIndex)->PV::FacadeHelper::EForEachResult
 	{
@@ -1037,7 +1024,7 @@ void PV::Import::Helper::ComputeLengthFromRoot(PV::Facades::FPointFacade& PointF
 	});
 }
 
-void PV::Import::Helper::ComputeBudDevelopment(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
+void PV::ImportHelper::ComputeBudDevelopment(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
 {
 	/*
 		0_Generatation: Generation is assumed to be the number of parents in the parents array and does not account for codominant structures. 
@@ -1080,7 +1067,7 @@ void PV::Import::Helper::ComputeBudDevelopment(PV::Facades::FPointFacade& PointF
 	);
 }
 
-void PV::Import::Helper::ComputeBudDirections(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
+void PV::ImportHelper::ComputeBudDirections(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
 {
 	/*
 		0_Apical: Apical is generated by getting the direction from the previous point to the current point, unless its the last.
@@ -1144,7 +1131,7 @@ void PV::Import::Helper::ComputeBudDirections(PV::Facades::FPointFacade& PointFa
 	);
 }
 
-void PV::Import::Helper::InterpolatePointsScales(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
+void PV::ImportHelper::InterpolatePointsScales(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
 {
 	PV::FacadeHelper::WalkBranches(PlantFacade, BranchFacade, [&](int32 BranchIndex)->PV::FacadeHelper::EForEachResult
 	{
@@ -1205,7 +1192,7 @@ void PV::Import::Helper::InterpolatePointsScales(PV::Facades::FPointFacade& Poin
 	});
 }
 
-bool PV::Import::Helper::SplitFusedPoints(FManagedArrayCollection& Collection)
+bool PV::ImportHelper::SplitFusedPoints(FManagedArrayCollection& Collection)
 {
 	PV::Facades::FBranchFacade BranchFacade(Collection);
 
@@ -1272,7 +1259,7 @@ bool PV::Import::Helper::SplitFusedPoints(FManagedArrayCollection& Collection)
 	return true;
 }
 
-void PV::Import::Helper::ConnectDisconnectedBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy)
+void PV::ImportHelper::ConnectDisconnectedBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy)
 {
 	struct FNewBranchRootIndex
 	{
@@ -1367,7 +1354,8 @@ void PV::Import::Helper::ConnectDisconnectedBranches(FPVBranchHierarchyDescripti
 		int32 ClosestApicalIndex = ClosestPointIndex;
 		for (int32 i = 0; i < ParentBranch.PointIndices.Num(); ++i)
 		{
-			const float PercentageDiff = FMath::Abs(PointDistances[ClosestPointIndex] - PointDistances[i]) / PointDistances[i];
+			const float PercentageDiff = FMath::Abs(PointDistances[ClosestPointIndex] - PointDistances[i]) / (PointDistances[i] > 0 ? PointDistances[i] : 1.f);
+
 			if (PercentageDiff < 0.5)
 			{
 				if (ApicalDots[i] > ApicalDots[ClosestApicalIndex])
@@ -1427,6 +1415,10 @@ void PV::Import::Helper::ConnectDisconnectedBranches(FPVBranchHierarchyDescripti
 			check(PointsRefs[PointIndex].Num() == 0);
 			const int32 SwappedPointIndex = InOutBranchHierarchy.Points.Num() - 1;
 			InOutBranchHierarchy.Points.RemoveAtSwap(PointIndex);
+			if (InOutBranchHierarchy.PointsRadii.IsValidIndex(PointIndex))
+			{
+				InOutBranchHierarchy.PointsRadii.RemoveAtSwap(PointIndex);
+			}
 
 			for (const FPointRef& PointRef : PointsRefs[SwappedPointIndex])
 			{
@@ -1438,7 +1430,7 @@ void PV::Import::Helper::ConnectDisconnectedBranches(FPVBranchHierarchyDescripti
 	}
 }
 
-void PV::Import::Helper::FuseCollinearBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy)
+void PV::ImportHelper::FuseCollinearBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy)
 {
 	TArray<int32> BranchesToFuseWithParent;
 	BranchesToFuseWithParent.Reserve(InOutBranchHierarchy.Branches.Num());
@@ -1567,32 +1559,30 @@ void PV::Import::Helper::FuseCollinearBranches(FPVBranchHierarchyDescription& In
 	}
 }
 
-bool PV::Import::Helper::GenerateGrowthDataFromPlantDescription(FManagedArrayCollection& OutCollection, const FPVPlantDescription& InPlantDescription)
+bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies)
 {
-	const TArray<FPVBranchHierarchyDescription>& InBranchHierarchies = InPlantDescription.BranchHierarchies;
-	const FPVFoliageDescription& InFoliageDescription = InPlantDescription.Foliage;
-
 	if (InBranchHierarchies.Num() < 1)
 	{
 		return false;
 	}
 
+	int32 NumBranchPoints = 0;
+	int32 NumBranches = 0;
+
 	for (const FPVBranchHierarchyDescription& BranchHierarchy : InBranchHierarchies)
 	{
+		NumBranchPoints += BranchHierarchy.GetNumBranchPoints();
+		NumBranches += BranchHierarchy.GetNumBranches();
+
 		if (BranchHierarchy.ValidateHierarchy() != FPVBranchHierarchyDescription::EValidateHierarchyResult::Success)
 		{
 			return false;
 		}
 	}
 
-	const int32 NumBranchPoints = InPlantDescription.GetNumBranchPoints();
-	const int32 NumFoliagePoints = InPlantDescription.GetNumFoliagePoints();
-	const int32 NumBranches = InPlantDescription.GetNumBranches();
-	const int32 NumFoliageMeshes = InFoliageDescription.FoliageMeshes.Num();
 
-	CreateEmptyGrowthData(OutCollection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
+	CreateEmptyGrowthData(OutCollection, NumBranchPoints, 0, NumBranches, 0);
 	FillGrowthDataFromBranchHierarchyDescription(OutCollection, InBranchHierarchies);
-	FillGrowthDataFromFoliageDescription(OutCollection, InFoliageDescription, InBranchHierarchies);
 
 	PV::Facades::FPointFacade PointFacade(OutCollection);
 	const PV::Facades::FBranchFacade BranchFacade(OutCollection);
@@ -1608,7 +1598,13 @@ bool PV::Import::Helper::GenerateGrowthDataFromPlantDescription(FManagedArrayCol
 	return true;
 }
 
-void PV::Import::Helper::DistToBranch(const FVector3f& Point, const TArray<FVector3f>& Points, const TArray<int32>& BranchPointIndices, FVector3f& OutClosestPoint, float& OutDistSquared, int32& OutPointIndex)
+bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(FManagedArrayCollection& OutCollection, const FPVBranchHierarchyDescription& InBranchHierarchy)
+{
+	TArrayView<const FPVBranchHierarchyDescription> BranchHierarchyArrayView(&InBranchHierarchy, 1);
+	return GenerateGrowthDataFromBranchHierarchies(OutCollection, BranchHierarchyArrayView);
+}
+
+void PV::ImportHelper::DistToBranch(const FVector3f& Point, const TArray<FVector3f>& Points, const TArray<int32>& BranchPointIndices, FVector3f& OutClosestPoint, float& OutDistSquared, int32& OutPointIndex)
 {
 	OutClosestPoint = FVector3f::ZeroVector;
 	OutDistSquared = MAX_FLT;
@@ -1637,7 +1633,7 @@ void PV::Import::Helper::DistToBranch(const FVector3f& Point, const TArray<FVect
 	}
 }
 
-float PV::Import::Helper::DistToBranch(const FVector3f& Point, const TArray<FVector3f>& Points, const TArray<int32>& BranchPointIndices)
+float PV::ImportHelper::DistToBranch(const FVector3f& Point, const TArray<FVector3f>& Points, const TArray<int32>& BranchPointIndices)
 {
 	FVector3f ClosestPoint;
 	float ClosestDistSquared = MAX_FLT;
@@ -1647,9 +1643,9 @@ float PV::Import::Helper::DistToBranch(const FVector3f& Point, const TArray<FVec
 	return ClosestDistSquared > 0 ? FMath::Sqrt(ClosestDistSquared) : 0;
 }
 
-TArray<int32> PV::Import::Helper::EstimateBranchHierarchy(const TArray<FVector3f>& Points, const TArray<TArray<int32>>& Branches, int32 RootBranchIndex)
+TArray<int32> PV::ImportHelper::EstimateBranchHierarchy(const TArray<FVector3f>& Points, const TArray<TArray<int32>>& Branches, int32 RootBranchIndex)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Import::Helper::EstimateBranchHierarchy);
+	TRACE_CPUPROFILER_EVENT_SCOPE(PV::ImportHelper::EstimateBranchHierarchy);
 
 	TArray<int32> OutBranchParents;
 	OutBranchParents.SetNum(Branches.Num());
@@ -1673,6 +1669,11 @@ TArray<int32> PV::Import::Helper::EstimateBranchHierarchy(const TArray<FVector3f
 			continue;
 		}
 
+		if (Branches[i].Num() == 0)
+		{
+			continue;
+		}
+
 		const int32 BranchRootPointIndex = Branches[i][0];
 		const FVector3f& BranchRootPoint = Points[BranchRootPointIndex];
 		float ClosestBranchDistSquared = MAX_FLT;
@@ -1689,7 +1690,7 @@ TArray<int32> PV::Import::Helper::EstimateBranchHierarchy(const TArray<FVector3f
 			FVector3f ClosestPointOnBranch;
 			float BranchDistSquared = MAX_FLT;
 			int32 ClosestPointIndex;
-			Helper::DistToBranch(BranchRootPoint, Points, Branches[j], ClosestPointOnBranch, BranchDistSquared, ClosestPointIndex);
+			ImportHelper::DistToBranch(BranchRootPoint, Points, Branches[j], ClosestPointOnBranch, BranchDistSquared, ClosestPointIndex);
 
 			const bool bBranchPointIsRoot = ClosestPointIndex == BranchRootPointIndex;
 
@@ -1710,14 +1711,14 @@ TArray<int32> PV::Import::Helper::EstimateBranchHierarchy(const TArray<FVector3f
 	return OutBranchParents;
 }
 
-int32 PV::Import::Helper::FindRootBranch(const TArray<FVector3f>& InPoints, const TArray<TArray<int32>>& BranchIndices)
+int32 PV::ImportHelper::FindRootBranch(const TArray<FVector3f>& InPoints, const TArray<TArray<int32>>& BranchIndices)
 {
 	float LowestRootPoint = MAX_FLT;
 	int32 LowestRootPointIdx = INDEX_NONE;
 	for (int32 i = 0; i < BranchIndices.Num(); ++i)
 	{
 		const TArray<int32>& Branch = BranchIndices[i];
-		if (InPoints[Branch[0]].Z < LowestRootPoint)
+		if (Branch.Num() > 0 && InPoints[Branch[0]].Z < LowestRootPoint)
 		{
 			LowestRootPoint = InPoints[Branch[0]].Z;
 			LowestRootPointIdx = i;
@@ -1726,9 +1727,9 @@ int32 PV::Import::Helper::FindRootBranch(const TArray<FVector3f>& InPoints, cons
 	return LowestRootPointIdx;
 }
 
-FPVBranchHierarchyDescription PV::Import::Helper::CreateBranchHierarchyFromPoints(const TArray<FVector3f>& InPoints, const TArray<float>& InPointsRadii, const TArray<TArray<int32>>& InBranchPointIndices)
+FPVBranchHierarchyDescription PV::ImportHelper::CreateBranchHierarchyFromPoints(const TArray<FVector3f>& InPoints, const TArray<float>& InPointsRadii, const TArray<TArray<int32>>& InBranchPointIndices)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Import::Helper::CreateBranchHierarchyFromPoints);
+	TRACE_CPUPROFILER_EVENT_SCOPE(PV::ImportHelper::CreateBranchHierarchyFromPoints);
 
 	if (InBranchPointIndices.Num() == 0 || InPoints.Num() == 0)
 	{

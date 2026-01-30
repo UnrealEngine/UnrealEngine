@@ -11,29 +11,22 @@ UENUM(BlueprintType)
 enum class EPVImportTexture2DDebugState : uint8
 {
 	None,
-	Texture,
 	SampleImage,
-	TraceImage,
-	RemoveSmallCurves,
-	SmoothCurves,
-	SimplifyCurves,
 	TriangulateCurves,
 	ComputeVertexScale,
-	FindTips,
-	ApplyRootPoints,
 	ComputeBranchHierarchies,
 	MAX UMETA(Hidden)
 };
 
 USTRUCT(BlueprintType)
-struct FPVImportTexture2DRootPoint
+struct FPVImportTexture2DPlantSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Root Point")
-	FVector2f Position = FVector2f::ZeroVector;
+	UPROPERTY(EditAnywhere, Category = "Plant Settings")
+	FVector2f RootPosition = FVector2f::ZeroVector;
 
-	UPROPERTY(EditAnywhere, Category = "Root Point")
+	UPROPERTY(EditAnywhere, Category = "Plant Settings")
 	float Rotation = 0;
 };
 
@@ -48,8 +41,8 @@ struct FPVImportTexture2DParams
 	UPROPERTY(EditAnywhere, Category = "Image Trace", meta=(ClampMin=0, UIMin=0))
     int32 SampleHeight = 512;
     
-    // Any branches with a bounds area lower than this value will be ignored.
-    // Value is normalized meaning a value of 0.1 will filter out any branch whose bounds cover less than 10% of the image. 
+    // Any plants with a bounds area lower than this value will be ignored.
+    // Value is normalized meaning a value of 0.1 will filter out any plants whose bounds cover less than 10% of the image. 
 	UPROPERTY(EditAnywhere, Category = "Image Trace", meta=(ClampMin=0, UIMin=0, UIMax=0.2))
 	float MinBoundsArea = 0.05f;
 	
@@ -68,16 +61,16 @@ struct FPVImportTexture2DParams
 	UPROPERTY(EditAnywhere, Category = "Texture", meta=(ClampMin=0, ClampMax=1, UIMin=0, UIMax=1))
 	float WhiteLevel = 0.01;
 
-	UPROPERTY(EditAnywhere, Category = "Branch Geneneration")
+	UPROPERTY(EditAnywhere, Category = "Plant Geneneration")
 	float Scale = 100.f;
 
-	UPROPERTY(EditAnywhere, Category = "Branch Geneneration")
-	TArray<FPVImportTexture2DRootPoint> RootPoints;
+	UPROPERTY(EditAnywhere, Category = "Plant Geneneration")
+	TArray<FPVImportTexture2DPlantSettings> PlantSettings;
 
-	UPROPERTY(EditAnywhere, Category = "Branch Geneneration|Tip detection", meta = (ClampMin=0.001, ClampMax=180, UIMin=0.01, UIMax=180))
+	UPROPERTY(EditAnywhere, Category = "Plant Geneneration|Tip detection", meta = (ClampMin=0.001, ClampMax=180, UIMin=0.01, UIMax=180))
 	float TipAngleThresholdInDegrees = 45.0;
 
-	UPROPERTY(EditAnywhere, Category = "Branch Geneneration|Tip detection", meta = (ClampMin=0, ClampMax=0.01, UIMin=0, UIMax=0.01))
+	UPROPERTY(EditAnywhere, Category = "Plant Geneneration|Tip detection", meta = (ClampMin=0, ClampMax=0.01, UIMin=0, UIMax=0.01))
 	float MaxTipAngleSearchDist = 0.005;
 
 	UPROPERTY(EditAnywhere, Category = "DebugSettings")
@@ -86,6 +79,9 @@ struct FPVImportTexture2DParams
 
 struct FPVImportTexture2DOutput
 {
+	TOptional<FManagedArrayCollection> DebugCollection;
 	FManagedArrayCollection VisualizationCollection;
-	FManagedArrayCollection OutputCollection;
+
+	FManagedArrayCollection CombinedPlantCollection;
+	TArray<FManagedArrayCollection> PlantCollections;
 };

@@ -198,7 +198,7 @@ public:
 	const FManagedArrayCollection& GetCollection() const { return Collection; }
 	FManagedArrayCollection& GetCollection() { return Collection; }
 
-	void AddManagedResource(UObject* InResource) 
+	void AddManagedResource(const UObject* InResource) 
 	{ 
 		if (InResource)
 		{
@@ -236,7 +236,7 @@ protected:
 	FManagedArrayCollection Collection;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UObject>> ManagedResources;
+	TArray<TObjectPtr<const UObject>> ManagedResources;
 
 #if WITH_EDITOR
 	mutable FPVDebugSettings DebugSettings;

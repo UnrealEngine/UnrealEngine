@@ -41,21 +41,6 @@ void FPVDebugVisualizer::DrawDebugVisualizations(
 	}
 }
 
-//void FPVDebugVisualizer::DrawVisualizationCollections(const TArray<FPVVisualizationCollection>& VisualizationCollections, FPCGSceneSetupParams& InOutParams)
-//{
-//	for (const FPVVisualizationCollection& VisualizationCollection : VisualizationCollections)
-//	{
-//		for (const FPVVisualizationSettings& VisualizationSetting : VisualizationCollection.VisualizationSettings)
-//		{
-//			FVisualizerDrawContext Context(VisualizationCollection.Collection, VisualizationSetting, InOutParams);
-//			if (const FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(VisualizationSetting))
-//			{
-//				VisualizationPtr->Draw(Context);
-//			}
-//		}
-//	}
-//}
-
 void FPVDebugVisualizer::DrawLoopDebug(
 	const TArray<FPVLoopDebugSettings>& LoopDebugVisualizationSettings, 
 	bool bAutoFocusLoopDebug, 

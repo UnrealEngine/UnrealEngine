@@ -2,7 +2,6 @@
 
 #include "PVImporter_StaticMesh.h"
 
-#include "PVPlantDescription.h"
 #include "PVImportHelpers.h"
 #include "PVDynamicMeshVertexAttribute.h"
 
@@ -935,9 +934,9 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		return EImportResult::Success;
 	}
 
-	TArray<FPVBranchHierarchyDescription> BranchHierarchyDescriptions;
 	auto& FillerVertexAttribute = FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh);
-	ComputeBranchHierarchies(
+	TArray<FMeshBranchHierarchy> DynamicMeshBranchHierarchies;
+	ComputeDynamicMeshBranchHierarchies(
 		DynamicMesh,
 		RootPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
 		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
@@ -945,6 +944,15 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		LengthFromRootAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
 		NextBranchPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
 		[&](int32 VertexID) { return !FillerVertexAttribute.GetValue(VertexID); },
+		DynamicMeshBranchHierarchies
+	);
+
+	TArray<FPVBranchHierarchyDescription> BranchHierarchyDescriptions;
+	ConvertDynamicMeshBranchHierarchiesToBranchDescription(
+		DynamicMesh,
+		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		DynamicMeshBranchHierarchies,
 		BranchHierarchyDescriptions
 	);
 
@@ -961,10 +969,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		return EImportResult::Success;
 	}
 
-	FPVPlantDescription PlantDescription;
-	PlantDescription.BranchHierarchies = MoveTemp(BranchHierarchyDescriptions);
-
-	if (!PV::Import::Helper::GenerateGrowthDataFromPlantDescription(OutCollection, PlantDescription))
+	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(OutCollection, BranchHierarchyDescriptions))
 	{
 		return EImportResult::FailedToGenerateGrowthData;
 	}

@@ -3,7 +3,6 @@
 #include "PVEditorInterfaceImpl.h"
 
 #include "Importer/PVImportHelpers.h"
-#include "Importer/PVPlantDescription.h"
 #include "Importer/PVImporter_StaticMesh.h"
 #include "Importer/PVImporter_Texture2D.h"
 #include "PVImportStaticMeshParams.h"
@@ -28,11 +27,10 @@ bool PV::FPVEditorInterfaceImpl::ImportGrowthDataFromTexture2D(const FPVImportTe
 
 TSharedRef<FManagedArrayCollection> PV::FPVEditorInterfaceImpl::CreateMockTreeGrowthDataCollection() const
 {
-	FPVPlantDescription PlantDescription;
-	PlantDescription.BranchHierarchies.Add(PV::Import::Helper::CreateBranchHierarchyFromPoints(PVMockTree::Points, PVMockTree::PointsRadii, PVMockTree::BranchPointIndices));
+	const FPVBranchHierarchyDescription BranchHierarchy = PV::ImportHelper::CreateBranchHierarchyFromPoints(PVMockTree::Points, PVMockTree::PointsRadii, PVMockTree::BranchPointIndices);
 
 	TSharedRef<FManagedArrayCollection> OutCollection = MakeShared<FManagedArrayCollection>();
-	const bool bResult = PV::Import::Helper::GenerateGrowthDataFromPlantDescription(*OutCollection, PlantDescription);
+	const bool bResult = PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(*OutCollection, BranchHierarchy);
 	check(bResult != false); // Mock tree is staticly defined to always be valid, so it should always return valid growth data
 
 	return OutCollection;
