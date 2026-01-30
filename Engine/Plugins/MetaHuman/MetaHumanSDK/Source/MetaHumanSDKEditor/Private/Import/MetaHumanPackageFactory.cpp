@@ -121,7 +121,18 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 
 		UnProcessedFiles.Remove(FileRoot / TEXT("Manifest.json"));
 		FString ReadData(ManifestFileContents.Num(), reinterpret_cast<ANSICHAR*>(ManifestFileContents.GetData()));
-		if (!FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription))
+
+		// A compliment to EmbedVerificationReport in MetaHumanAssetManager.cpp. Required to avoid serialization errors.
+		FJsonObjectConverter::CustomImportCallback IgnoreVerificationReport = FJsonObjectConverter::CustomImportCallback::CreateLambda([](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value) -> bool
+		{
+			if (Property->GetName() == TEXT("VerificationReport"))
+			{
+				return true;
+			}
+			return false;
+		});
+
+		if (!FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription,0, 0, false, nullptr, &IgnoreVerificationReport))
 		{
 			Report->AddError({FText::Format(LOCTEXT("InvalidManifest", "The manifest at {ManifestPath} can not be parsed"), Args)});
 			continue;
