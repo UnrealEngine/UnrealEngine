@@ -88,7 +88,7 @@ void FAnimNode_StrideWarping::EvaluateSkeletalControl_AnyThread(FComponentSpaceP
 	if (!bGraphDrivenWarping)
 	{
 		// If we aren't using graph driven warping, we need to validate the input variables are valid
-		if (StrideDirection.ContainsNaN() || StrideDirection.IsNearlyZero())
+		if (StrideDirection.ContainsNaN())
 		{
 			UE_LOG(LogAnimation, Error, TEXT("Invalid stride direction in FAnimNode_StrideWarping"));
 			return;
