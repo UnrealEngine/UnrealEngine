@@ -285,7 +285,8 @@ public:
 	//////////////////////////////////////////////////
 	// Timers
 
-	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const = 0;
+	UE_DEPRECATED(5.8, "Use GetTimerReader() instead")
+	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const {}
 
 	/**
 	 * Gets the TimerReader provider.
@@ -295,8 +296,13 @@ public:
 	 */
 	virtual const ITimingProfilerTimerReader& GetTimerReader() const
 	{
+		// The concrete class that implements ITimingProfilerProvider should override GetTimerReader()!
+		// GetTimerReader() is not made abstract for deprecation / backward compatibility reasons.
+		ensure(!"Please override GetTimerReader()!");
 		const ITimingProfilerTimerReader* TimerReader = nullptr;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		check(TimerReader != nullptr);
 		return *TimerReader;
 	}

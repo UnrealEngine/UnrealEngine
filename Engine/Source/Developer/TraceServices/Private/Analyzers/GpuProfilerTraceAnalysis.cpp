@@ -184,17 +184,13 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 		else
 		{
 			FAnalysisSessionEditScope _(Session);
-			TimingProfilerProvider.ReadTimers(
-				[TimerId]
-				(const ITimingProfilerTimerReader& TimerReader)
-				{
-					const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
-					check(Timer);
-					if (Timer->HasValidMetadataSpecId())
-					{
-						UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Empty metadata for a timing event while its timer %u (%s) has valid metadata spec id (%u) !!!"), TimerId, Timer->Name, Timer->MetadataSpecId);
-					}
-				});
+			const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider.GetTimerReader();
+			const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
+			check(Timer);
+			if (Timer->HasValidMetadataSpecId())
+			{
+				UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Empty metadata for a timing event while its timer %u (%s) has valid metadata spec id (%u) !!!"), TimerId, Timer->Name, Timer->MetadataSpecId);
+			}
 		}
 #endif
 
@@ -607,30 +603,22 @@ void FGpuProfilerAnalyzer::OnEventBreadcrumbSpec(const FOnEventContext& Context)
 	if (Spec.FieldNames.Num() > 0 || Spec.Format != nullptr)
 	{
 		FAnalysisSessionEditScope _(Session);
+
 		uint32 MetadataSpecId = TimingProfilerProvider.AddMetadataSpec(MoveTemp(Spec));
 
-		FTimingProfilerTimer PreviousTimer;
-		TimingProfilerProvider.ReadTimers(
-			[TimerId, &PreviousTimer]
-			(const ITimingProfilerTimerReader& TimerReader)
-			{
-				const FTimingProfilerTimer* PreviousTimerPtr = TimerReader.GetTimer(TimerId);
-				if (PreviousTimerPtr)
-				{
-					PreviousTimer = *PreviousTimerPtr;
-				}
-			});
-		if (PreviousTimer.HasValidMetadataSpecId())
+		const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider.GetTimerReader();
+		const FTimingProfilerTimer* PreviousTimer = TimerReader.GetTimer(TimerId);
+		if (PreviousTimer && PreviousTimer->HasValidMetadataSpecId())
 		{
 			TimerId = AddGpuTimer(SpecId, Name);
 
 			if (++ErrorData.NumTimerWarnings < ErrorData.NumMaxWarnings)
 			{
-				const FMetadataSpec* PreviousMetadataSpec = TimingProfilerProvider.GetMetadataSpec(PreviousTimer.MetadataSpecId);
+				const FMetadataSpec* PreviousMetadataSpec = TimingProfilerProvider.GetMetadataSpec(PreviousTimer->MetadataSpecId);
 				check(PreviousMetadataSpec);
 				UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] EventBreadcrumbSpec -- de-duplicated timer for SpecId %u -- old: %u (%s) metadata=\"%s\" (%d fields) --> new: %u (%s) metadata=\"%s\" (%d fields) !!!"),
 					SpecId,
-					PreviousTimer.Id, PreviousTimer.Name, PreviousMetadataSpec->Format, PreviousMetadataSpec->FieldNames.Num(),
+					PreviousTimer->Id, PreviousTimer->Name, PreviousMetadataSpec->Format, PreviousMetadataSpec->FieldNames.Num(),
 					TimerId, *Name, Spec.Format, Spec.FieldNames.Num());
 			}
 		}
@@ -669,16 +657,12 @@ uint32 FGpuProfilerAnalyzer::AddGpuTimer(uint32 SpecId, const FString& Breadcrum
 	{
 		FAnalysisSessionEditScope _(Session);
 		TimerId = TimingProfilerProvider.AddGpuTimer(Breadcrumb);
-		TimingProfilerProvider.ReadTimers(
-			[TimerId, &TimerName]
-			(const ITimingProfilerTimerReader& TimerReader)
-			{
-				const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
-				if (Timer)
-				{
-					TimerName = Timer->Name;
-				}
-			});
+		const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider.GetTimerReader();
+		const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
+		if (Timer)
+		{
+			TimerName = Timer->Name;
+		}
 	}
 
 	TimerMap.Add(TimerId, TimerName);

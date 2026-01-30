@@ -985,33 +985,25 @@ void FCpuProfilerAnalyzer::OnMetadataSpec(const FOnEventContext& Context)
 	if (Spec.FieldNames.Num() > 0 || Spec.Format != nullptr)
 	{
 		FAnalysisSessionEditScope _(Session);
+
 		uint32 MetadataSpecId = EditableTimingProfilerProvider.AddMetadataSpec(MoveTemp(Spec));
 
 		const ITimingProfilerProvider* TimingProfilerProvider = EditableTimingProfilerProvider.GetReadProvider();
 		if (TimingProfilerProvider)
 		{
-			FTimingProfilerTimer PreviousTimer;
-			TimingProfilerProvider->ReadTimers(
-				[TimerId, &PreviousTimer]
-				(const ITimingProfilerTimerReader& TimerReader)
-				{
-					const FTimingProfilerTimer* PreviousTimerPtr = TimerReader.GetTimer(TimerId);
-					if (PreviousTimerPtr)
-					{
-						PreviousTimer = *PreviousTimerPtr;
-					}
-				});
-			if (PreviousTimer.HasValidMetadataSpecId())
+			const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+			const FTimingProfilerTimer* PreviousTimer = TimerReader.GetTimer(TimerId);
+			if (PreviousTimer && PreviousTimer->HasValidMetadataSpecId())
 			{
-				TimerId = AddCpuTimer(SpecId, *Name, PreviousTimer.File, PreviousTimer.Line);
+				TimerId = AddCpuTimer(SpecId, *Name, PreviousTimer->File, PreviousTimer->Line);
 
 				if (++NumTimerWarnings < NumMaxWarnings)
 				{
-					const FMetadataSpec* PreviousMetadataSpec = TimingProfilerProvider->GetMetadataSpec(PreviousTimer.MetadataSpecId);
+					const FMetadataSpec* PreviousMetadataSpec = TimingProfilerProvider->GetMetadataSpec(PreviousTimer->MetadataSpecId);
 					check(PreviousMetadataSpec);
 					UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] MetadataSpec -- de-duplicated timer for SpecId %u -- old: %u (%s) metadata=\"%s\" (%d fields) --> new: %u (%s) metadata=\"%s\" (%d fields) !!!"),
 						SpecId,
-						PreviousTimer.Id, PreviousTimer.Name, PreviousMetadataSpec->Format, PreviousMetadataSpec->FieldNames.Num(),
+						PreviousTimer->Id, PreviousTimer->Name, PreviousMetadataSpec->Format, PreviousMetadataSpec->FieldNames.Num(),
 						TimerId, *Name, Spec.Format, Spec.FieldNames.Num());
 				}
 			}
@@ -1142,22 +1134,17 @@ uint32 FCpuProfilerAnalyzer::DefineUniqueTimer(uint32 SpecId, const TCHAR* Timer
 
 const TCHAR* FCpuProfilerAnalyzer::GetTimerName(uint32 TimerId) const
 {
-	const TCHAR* TimerName = nullptr;
 	const ITimingProfilerProvider* TimingProfilerProvider = EditableTimingProfilerProvider.GetReadProvider();
 	if (TimingProfilerProvider)
 	{
-		TimingProfilerProvider->ReadTimers(
-			[TimerId, &TimerName]
-			(const ITimingProfilerTimerReader& TimerReader)
-			{
-				const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
-				if (Timer)
-				{
-					TimerName = Timer->Name;
-				}
-			});
+		const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+		const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
+		if (Timer)
+		{
+			return Timer->Name;
+		}
 	}
-	return TimerName;
+	return nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
