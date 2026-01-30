@@ -44,9 +44,6 @@ struct FMutableUpdateMeshContext
 	/** Serialized data per block. */
 	TMap<uint32, FMorphTargetMeshData> MorphTargetMeshData;
 
-	/** Task setup during the nominal operation of the mesh streaming system. It will be null in non-streaming operation. */
-	TSharedPtr<UE::Tasks::FTaskEvent> MeshStreamingPrerequisite;
-
 	/** SkeletalMesh */
 	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */ 
 	int32 CurrentFirstLODIdx = INDEX_NONE;
