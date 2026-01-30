@@ -42,13 +42,13 @@ void FLayerAssetDataProviderTrait::PreUpdate(FUpdateTraversalContext& Context, c
 			return;
 		}
 		
-		if (!SharedData->Parameters.IsValid())
+		FAnimNextFactoryParams Params = SharedData->GetParameters(Binding);
+		if (!Params.IsValid())
 		{
 			UAF_TRAIT_LOG(Warning, TEXT("No valid factory params provided. Can not create graph."));
 			return;
 		}
 		
-		FAnimNextFactoryParams Params = SharedData->Parameters;
 		const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, SharedDataAsset, Params);
 		if(AnimationGraph == nullptr)
 		{
@@ -60,7 +60,7 @@ void FLayerAssetDataProviderTrait::PreUpdate(FUpdateTraversalContext& Context, c
 		NewGraphRequest.BlendArgs = FAlphaBlendArgs(0.0f);
 		NewGraphRequest.FactoryObject = SharedDataAsset;
 		NewGraphRequest.AnimationGraph = AnimationGraph;
-		NewGraphRequest.FactoryParams = SharedData->Parameters;
+		NewGraphRequest.FactoryParams = Params;
 
 		BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
 		InstanceData->CachedAsset = SharedDataAsset;

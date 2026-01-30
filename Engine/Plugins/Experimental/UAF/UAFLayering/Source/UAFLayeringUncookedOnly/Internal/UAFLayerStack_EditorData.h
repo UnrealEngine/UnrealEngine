@@ -48,7 +48,7 @@ protected:
 	// End UObject interface
 	
 public:
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TWeakObjectPtr<URigVMGraph> CreatedGraph = nullptr;
 	
 	FLayerLayoutChangedDelegate OnLayerLayoutChanged;

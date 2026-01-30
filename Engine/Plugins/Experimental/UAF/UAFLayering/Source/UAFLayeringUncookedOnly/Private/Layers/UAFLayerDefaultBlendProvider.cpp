@@ -14,6 +14,7 @@
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "TraitCore/Trait.h"
+#include "Traits/ApplyAdditivePerBoneTraitData.h"
 #include "Traits/ApplyAdditiveTraitData.h"
 #include "Traits/ApplyNamedSetTraitData.h"
 #include "Traits/BlendLayerTraitData.h"
@@ -118,20 +119,29 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 	{
 		if (bUsesPerBoneData)
 		{
-			// Not supported yet!
-			LayerCreationContext.CompileSettings.ReportWarning(TEXT("Per Bone application of additives in not supported yet! Will create a fully body additive trait instead"));
-		}
-		
-		FAnimNextApplyAdditiveTraitSharedData DefaultAdditiveTraitData;
-		DefaultAdditiveTraitData.Alpha = LayerWeight;
-		
-		// Create trait 
-		BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<FAnimNextApplyAdditiveTraitSharedData>::Make(DefaultAdditiveTraitData), INDEX_NONE, false, false);
+			UE::UAF::FApplyAdditivePerBoneTraitSharedData DefaultAdditiveTraitData;
+			DefaultAdditiveTraitData.Alpha = LayerWeight;
+			DefaultAdditiveTraitData.BlendProfile = BlendMask;
+			
+			// Create trait 
+			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<UE::UAF::FApplyAdditivePerBoneTraitSharedData>::Make(DefaultAdditiveTraitData), INDEX_NONE, false, false);
 
-		// Set Input Pins so links to this trait stack can be generated 
-		ChildAInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(FAnimNextApplyAdditiveTraitSharedData, Base));
-		ChildBInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(FAnimNextApplyAdditiveTraitSharedData, Additive));
+			// Set Input Pins so links to this trait stack can be generated 
+			ChildAInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(UE::UAF::FApplyAdditivePerBoneTraitSharedData, Base));
+			ChildBInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(UE::UAF::FApplyAdditivePerBoneTraitSharedData, Additive));
+		}
+		else
+		{
+			FAnimNextApplyAdditiveTraitSharedData DefaultAdditiveTraitData;
+			DefaultAdditiveTraitData.Alpha = LayerWeight;
 		
+			// Create trait 
+			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<FAnimNextApplyAdditiveTraitSharedData>::Make(DefaultAdditiveTraitData), INDEX_NONE, false, false);
+
+			// Set Input Pins so links to this trait stack can be generated 
+			ChildAInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(FAnimNextApplyAdditiveTraitSharedData, Base));
+			ChildBInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(FAnimNextApplyAdditiveTraitSharedData, Additive));
+		}
 	}
 	else if (BlendMode == EUAFLayerBlendMode::Blend)
 	{

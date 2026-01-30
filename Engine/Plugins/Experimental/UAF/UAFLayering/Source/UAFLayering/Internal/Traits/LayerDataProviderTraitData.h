@@ -59,15 +59,15 @@ struct FUAFLayerDataProviderTraitSharedData : public FAnimNextTraitSharedData
 	FUAFLayerProperties LayerProperties;
 
 	// The index of this layer in its owning layer stack
-	UPROPERTY(EditAnywhere, Category = "Layer")
+	UPROPERTY(EditAnywhere, Category = "Layer", meta = (Inline))
 	int32 LayerIndex = INDEX_NONE;
 
 	// The layer name of this layer 
-	UPROPERTY(EditAnywhere, Category = "Layer")
+	UPROPERTY(EditAnywhere, Category = "Layer", meta = (Inline))
 	FName LayerName = NAME_None;
 	
 	// The soft object path to the owning layer stack
-	UPROPERTY(EditAnywhere, Category = "Layer")
+	UPROPERTY(EditAnywhere, Category = "Layer", meta = (Inline))
 	FString LayerStackPath;
 	
 	// If this is true we will allocate the input to allow for update/eval of cache only branches of the tree

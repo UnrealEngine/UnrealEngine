@@ -22,7 +22,8 @@ struct FUAFLayerAssetDataTraitSharedData : public FAnimNextTraitSharedData
 	
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-	GeneratorMacro(Asset) 
+	GeneratorMacro(Asset) \
+	GeneratorMacro(Parameters)
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FUAFLayerAssetDataTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
