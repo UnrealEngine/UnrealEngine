@@ -46,6 +46,7 @@ class SSidebar;
 class SSidebarContainer;
 class SWindow;
 class USequencerSettings;
+class SPopoutTabInlineContent;
 class SSequencerGroupManager;
 class SSequencerSearchBox;
 class SSequencerTreeFilterStatusBar;
@@ -687,6 +688,10 @@ public:
 	EFilterBarLayout GetFilterBarLayout() const;
 	void SetFilterBarLayout(const EFilterBarLayout InLayout);
 
+	bool IsTransportControlsPoppedOut() const;
+	void SetTransportControlsPoppedOut(const bool bInPoppedOut);
+	void ToggleTransportControlsPoppedOut();
+
 private:
 
 	/** Pending focus handler */
@@ -901,4 +906,7 @@ private:
 	TSharedPtr<SVerticalBox> SearchAndFilterRow;
 	/** The widgets displayed above the tree view. */
 	TSharedPtr<UE::Sequencer::SSequencerSearchAndFilterRow> FilterRow;
+
+	/** Widget that manages popped out state (tab window registration) of the transport controls */
+	TSharedPtr<SPopoutTabInlineContent> TransportControlsPopoutTab;
 };

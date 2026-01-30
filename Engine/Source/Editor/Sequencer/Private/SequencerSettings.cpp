@@ -20,6 +20,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	SpawnPosition = SSP_Origin;
 	bCreateSpawnableCameras = true;
 	bShowRangeSlider = false;
+	bShowBottomTimeSlider = true;
 	bIsSnapEnabled = true;
 	bSnapKeyTimesToElements = false;
 	bSnapSectionTimesToElements = false;
@@ -85,6 +86,8 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bFilterBarVisible = true;
 	bNavigationToolVisible = false;
 	bSelectionDetailsPoppedOut = false;
+	bShowTransportControls = true;
+	bTransportControlsPoppedOut = false;
 
 	SectionColorTints.Add(FColor(88, 102, 142, 255)); // blue
 	SectionColorTints.Add(FColor(99, 137, 132, 255)); // blue-green
@@ -217,6 +220,20 @@ void USequencerSettings::SetShowRangeSlider(bool InbShowRangeSlider)
 	if ( bShowRangeSlider != InbShowRangeSlider )
 	{
 		bShowRangeSlider = InbShowRangeSlider;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::GetShowBottomTimeSlider() const
+{
+	return bShowBottomTimeSlider;
+}
+
+void USequencerSettings::SetShowBottomTimeSlider(const bool bInShow)
+{
+	if (bShowBottomTimeSlider != bInShow)
+	{
+		bShowBottomTimeSlider = bInShow;
 		SaveConfig();
 	}
 }
@@ -1331,6 +1348,34 @@ void USequencerSettings::SetSelectionDetailsPoppedOut(const bool bInPoppedOut)
 	if (bSelectionDetailsPoppedOut != bInPoppedOut)
 	{
 		bSelectionDetailsPoppedOut = bInPoppedOut;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::ShouldShowTransportControls() const
+{
+	return bShowTransportControls;
+}
+
+void USequencerSettings::SetShowTransportControls(const bool bInShowTransportControls)
+{
+	if (bShowTransportControls != bInShowTransportControls)
+	{
+		bShowTransportControls = bInShowTransportControls;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::AreTransportControlsPoppedOut() const
+{
+	return bTransportControlsPoppedOut;
+}
+
+void USequencerSettings::SetTransportControlsPoppedOut(const bool bInPoppedOut)
+{
+	if (bTransportControlsPoppedOut != bInPoppedOut)
+	{
+		bTransportControlsPoppedOut = bInPoppedOut;
 		SaveConfig();
 	}
 }

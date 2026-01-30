@@ -351,8 +351,17 @@ public:
 	/** Remove selected nodes from folder. */
 	TSharedPtr< FUICommandInfo > RemoveFromFolder;
 
+	/** Toggles display of the transport controls panel. */
+	TSharedPtr< FUICommandInfo > ToggleShowTransportControl;
+
+	/** Toggles popped out state of the transport controls panel. */
+	TSharedPtr< FUICommandInfo > ToggleTransportControlsPoppedOut;
+
 	/** Turns the range slider on and off. */
 	TSharedPtr< FUICommandInfo > ToggleShowRangeSlider;
+
+	/** Turns the bottom time slider on and off. */
+	TSharedPtr< FUICommandInfo > ToggleShowBottomTimeSlider;
 
 	/** Turns snapping on and off. */
 	TSharedPtr< FUICommandInfo > ToggleIsSnapEnabled;

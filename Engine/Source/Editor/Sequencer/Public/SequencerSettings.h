@@ -181,8 +181,13 @@ public:
 
 	/** Gets whether or not to show the time range slider. */
 	UE_API bool GetShowRangeSlider() const;
-	/** Sets whether or not to show frame numbers. */
+	/** Sets whether or not to show the time range slider. */
 	UE_API void SetShowRangeSlider(bool InbShowRangeSlider);
+
+	/** Gets whether or not to show the bottom time slider. */
+	UE_API bool GetShowBottomTimeSlider() const;
+	/** Sets whether or not to show the bottom time slider. */
+	UE_API void SetShowBottomTimeSlider(const bool bInbShow);
 
 	/** Gets whether or not snapping is enabled. */
 	UE_API bool GetIsSnapEnabled() const;
@@ -595,6 +600,16 @@ public:
 	/** Sets the popped out state of the selection details in the Sequencer tab */
 	UE_API void SetSelectionDetailsPoppedOut(const bool bInPoppedOut);
 
+	/** @return True if the transport control panel is visible in the Sequencer tab */
+	UE_API bool ShouldShowTransportControls() const;
+	/** Sets the visibility of the transport control panel in the Sequencer tab */
+	UE_API void SetShowTransportControls(const bool bInShow);
+
+	/** @return True if the transport control panel is popped out from the Sequencer tab to its own tab */
+	UE_API bool AreTransportControlsPoppedOut() const;
+	/** Sets the popped out state of the transport controls panel in the Sequencer tab */
+	UE_API void SetTransportControlsPoppedOut(const bool bInPoppedOut);
+
 protected:
 
 	/** The auto change mode (auto-key, auto-track or none). */
@@ -628,6 +643,10 @@ protected:
 	/** Show the in/out range in the timeline with respect to the start/end range. */
 	UPROPERTY( config, EditAnywhere, Category=Timeline )
 	bool bShowRangeSlider;
+
+	/** Show the bottom time slider, which is only visible if bShowRangeSlider is false. */
+	UPROPERTY( config, EditAnywhere, Category=Timeline )
+	bool bShowBottomTimeSlider;
 
 	/** Enable or disable snapping in the timeline. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
@@ -953,6 +972,15 @@ protected:
 	/** Last saved popped out state of the selection details */
 	UPROPERTY(config, EditAnywhere, Category = General)
 	bool bSelectionDetailsPoppedOut;
+
+	/** Last saved visibility of the transport controls */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bShowTransportControls;
+
+	/** Last saved state of the transport controls: popped out to its own tab (that can be docked/undocked,
+	 * thus the term of "Popout" is used) instead of "Dock" or popped into inline content */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bTransportControlsPoppedOut;
 
 	UFUNCTION()
 	static UE_API bool ShouldShowThumbnailCaptureSettings();

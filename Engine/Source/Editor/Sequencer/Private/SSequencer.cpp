@@ -150,7 +150,9 @@
 #include "MVVM/Extensions/ITopTimeSliderOverlayExtension.h"
 #include "MVVM/Extensions/ITrackAreaOverlayExtension.h"
 #include "Settings/EditorExperimentalSettings.h"
+#include "SPopoutTabInlineContent.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Sidebar/SequencerSelectionDrawer.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -904,11 +906,24 @@ TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments
 					.BorderBackgroundColor(FLinearColor(.5f, .5f, .5f, 1.f))
 					.Clipping(EWidgetClipping::ClipToBounds)
 					.Padding(0)
+					
 					[
 						SNew(SOverlay)
 						+ SOverlay::Slot()
 						[
-							BottomTimeSlider.ToSharedRef()
+							SNew(SBox)
+							.Visibility_Lambda([this]()
+								{
+									if (const USequencerSettings* const SequencerSettings = GetSequencerSettings())
+									{
+										return SequencerSettings->GetShowBottomTimeSlider()
+											? EVisibility::Visible : EVisibility::Collapsed;
+									}
+									return EVisibility::Collapsed;
+								})
+							[
+								BottomTimeSlider.ToSharedRef()
+							]
 						]
 						+ SOverlay::Slot()
 						[
@@ -968,6 +983,18 @@ TSharedRef<SWidget> SSequencer::ConstructMainTreeView(const TSharedRef<FSequence
 
 TSharedRef<SWidget> SSequencer::ConstructTransportPanel(const TSharedRef<FSequencer>& InSequencer)
 {
+	const TSharedPtr<FTabManager> TabManager = GetTabManager();
+	if (!ensure(TabManager.IsValid()))
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	const USequencerSettings* const SequencerSettings = GetSequencerSettings();
+	if (!ensure(SequencerSettings))
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	static const FName TransportControlsLeft("Sequencer.TransportControls.Left");
 	static const FName TransportControlsRight("Sequencer.TransportControls.Right");
 	if (!UToolMenus::Get()->IsMenuRegistered(TransportControlsLeft))
@@ -982,6 +1009,15 @@ TSharedRef<SWidget> SSequencer::ConstructTransportPanel(const TSharedRef<FSequen
 	return SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
 		.Clipping(EWidgetClipping::ClipToBounds)
+		.Visibility_Lambda([this]()
+			{
+				if (const USequencerSettings* const SequencerSettings = GetSequencerSettings())
+				{
+					return !SequencerSettings->ShouldShowTransportControls() || SequencerSettings->AreTransportControlsPoppedOut()
+						? EVisibility::Collapsed : EVisibility::Visible;
+				}
+				return EVisibility::Collapsed;
+			})
 		[
 			SNew(SHorizontalBox)
 
@@ -1007,18 +1043,55 @@ TSharedRef<SWidget> SSequencer::ConstructTransportPanel(const TSharedRef<FSequen
 			]
 
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
+			.HAlign(HAlign_Fill)
 			[
-				UToolMenus::Get()->GenerateWidget(TransportControlsLeft, FToolMenuContext(InSequencer->GetCommandBindings(), nullptr, ContextObject))
-			]
-
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Center)
-			[
-				SequencerPtr.Pin()->MakeTransportControls(true)
+				SAssignNew(TransportControlsPopoutTab, SPopoutTabInlineContent)
+				.TabManager(TabManager.ToSharedRef())
+				.TabRole(ETabRole::PanelTab)
+				.TabId(TEXT("Sequencer.TransportControls"))
+				.TabDisplayName(LOCTEXT("TransportControlsTabName", "Transport"))
+				.TabIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.Transport.Looping")))
+				.TabGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCinematicsCategory())
+				.ShouldAutosize(true)
+				.InitiallyPoppedOut(SequencerSettings->AreTransportControlsPoppedOut())
+				.OnPopoutStateChanged_Lambda([this](const bool bPoppedOut)
+					{
+						if (USequencerSettings* const SequencerSettings = GetSequencerSettings())
+						{
+							SequencerSettings->SetTransportControlsPoppedOut(bPoppedOut);
+						}
+					})
+				[
+					SNew(SScaleBox)
+					.Stretch(EStretch::ScaleToFit)
+					.StretchDirection(EStretchDirection::DownOnly)
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
+						[
+							UToolMenus::Get()->GenerateWidget(TransportControlsLeft, FToolMenuContext(InSequencer->GetCommandBindings(), nullptr, ContextObject))
+						]
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Center)
+						[
+							InSequencer->MakeTransportControls(/*bExtended*/true)
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Right)
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
+						[
+							UToolMenus::Get()->GenerateWidget(TransportControlsRight, FToolMenuContext(InSequencer->GetCommandBindings(), nullptr, ContextObject))
+						]
+					]
+				]
 			]
 
 			+ SHorizontalBox::Slot()
@@ -1032,15 +1105,6 @@ TSharedRef<SWidget> SSequencer::ConstructTransportPanel(const TSharedRef<FSequen
 				.ContentPadding(FMargin(1, 0))
 				[
 					SNew(SHorizontalBox)
-
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Right)
-					.Padding(FMargin(CommonPadding, 0.f, 0.f, 0.f))
-					[
-						UToolMenus::Get()->GenerateWidget(TransportControlsRight, FToolMenuContext(InSequencer->GetCommandBindings(), nullptr, ContextObject))
-					]
 
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -1887,7 +1951,10 @@ void SSequencer::PopulateViewOptionMenu(UToolMenu* InToolMenu)
 	FToolMenuSection& SequencerSettingsSection = InToolMenu->AddSection("SequencerSettings", LOCTEXT("SequencerSettings", "Sequencer Settings"));
 	{
 		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleAutoScroll );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleShowTransportControl );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleTransportControlsPoppedOut );
 		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleShowRangeSlider );
+		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleShowBottomTimeSlider );
 		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleLayerBars );
 		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleKeyBars );
 		SequencerSettingsSection.AddMenuEntry( FSequencerCommands::Get().ToggleChannelColors );
@@ -3361,7 +3428,7 @@ EVisibility SSequencer::GetBottomTimeSliderVisibility() const
 
 EVisibility SSequencer::GetTimeRangeVisibility() const
 {
-	return GetSequencerSettings()->GetShowRangeSlider() ? EVisibility::Visible : EVisibility::Hidden;
+	return GetSequencerSettings()->GetShowRangeSlider() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SSequencer::GetInfoButtonVisibility() const
@@ -4338,6 +4405,32 @@ FOptionalSize SSequencer::GetOutlinerWidth() const
 	}
 
 	return FMath::Max<float>(ActualOutlinerWidth, MinOutlinerWidth);
+}
+
+bool SSequencer::IsTransportControlsPoppedOut() const
+{
+	return TransportControlsPopoutTab.IsValid() ? TransportControlsPopoutTab->IsPoppedOut() : false;
+}
+
+void SSequencer::SetTransportControlsPoppedOut(const bool bInPoppedOut)
+{
+	USequencerSettings* const SequencerSettings = GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return;
+	}
+
+	SequencerSettings->SetTransportControlsPoppedOut(bInPoppedOut);
+
+	if (TransportControlsPopoutTab.IsValid())
+	{
+		TransportControlsPopoutTab->Popout(bInPoppedOut);
+	}
+}
+
+void SSequencer::ToggleTransportControlsPoppedOut()
+{
+	SetTransportControlsPoppedOut(!IsTransportControlsPoppedOut());
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -11623,10 +11623,28 @@ void FSequencer::BindCommands()
 		FCanExecuteAction::CreateLambda([] { return true; }));
 
 	SequencerCommandBindings->MapAction(
+		Commands.ToggleShowTransportControl,
+		FExecuteAction::CreateLambda( [this]{ Settings->SetShowTransportControls( !Settings->ShouldShowTransportControls() ); } ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda( [this]{ return Settings->ShouldShowTransportControls(); } ) );
+
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleTransportControlsPoppedOut,
+		FExecuteAction::CreateLambda( [this]{ SequencerWidget->ToggleTransportControlsPoppedOut(); } ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda( [this]{ return SequencerWidget->IsTransportControlsPoppedOut(); } ) );
+
+	SequencerCommandBindings->MapAction(
 		Commands.ToggleShowRangeSlider,
 		FExecuteAction::CreateLambda( [this]{ Settings->SetShowRangeSlider( !Settings->GetShowRangeSlider() ); } ),
 		FCanExecuteAction::CreateLambda( []{ return true; } ),
 		FIsActionChecked::CreateLambda( [this]{ return Settings->GetShowRangeSlider(); } ) );
+
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleShowBottomTimeSlider,
+		FExecuteAction::CreateLambda( [this]{ Settings->SetShowBottomTimeSlider( !Settings->GetShowBottomTimeSlider() ); } ),
+		FCanExecuteAction::CreateLambda( []{ return true; } ),
+		FIsActionChecked::CreateLambda( [this]{ return Settings->GetShowBottomTimeSlider(); } ) );
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleIsSnapEnabled,
