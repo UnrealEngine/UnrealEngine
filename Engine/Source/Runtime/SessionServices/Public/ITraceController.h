@@ -141,6 +141,7 @@ ENUM_CLASS_FLAGS(FTraceStatus::EUpdateType);
 
 struct FSecureConnection
 {
+	FString Host;
 	uint16 Port;
 	TArray<uint8> AuthorizationToken;
 	TArray<uint8> CertificateAuthority;

@@ -211,6 +211,7 @@ void FTraceController::OnSecureResponse(const FTraceControlSecureResponse& Messa
 	if (const auto Instance = Instances.Find(Context->GetSender()))
 	{
 		FSecureConnection Connection;
+		Connection.Host = Message.Host;
 		Connection.Port = Message.Port;
 		Connection.AuthorizationToken = Message.AuthorizationToken;
 		if (Message.Mode == ETraceSecureMode::SelfSignedCertAndAuthToken)
