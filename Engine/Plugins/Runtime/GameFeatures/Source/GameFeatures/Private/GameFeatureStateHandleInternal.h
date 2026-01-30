@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/Map.h"
 #include "GameFeatureTypesFwd.h"
+#include "GameFeatureStateHandle.h"
 
 struct FScriptContainerElement;
 
@@ -12,9 +13,7 @@ struct FScriptContainerElement;
 class FGameFeatureStateHandleInternal
 {
 public:
-	// Need a default one so other classes and own the handle, and you can append to them
-	// TODO possibly the controller owns all instances of handles and we return a handle constructed allowing us to remove this
-	FGameFeatureStateHandleInternal() = default;
+	FGameFeatureStateHandleInternal(const FString& Owner, EGameFeatureStateHandleOptions Options);
 	FGameFeatureStateHandleInternal(FGameFeatureStateHandleInternal&&) = default;
 	FGameFeatureStateHandleInternal& operator=(FGameFeatureStateHandleInternal&& OtherStateHandle) = default;
 
@@ -37,7 +36,13 @@ public:
 	void Remove(const FString& PluginURL);
 
 	FString ToString() const;
+	FString GetOwner() const;
+	EGameFeatureStateHandleOptions GetOptions() const;
 
 private:
 	TMap<FString, EGameFeaturePluginState> StateHandleData;
+
+	/** Copy of the public options and string owners so we can get this info with out needing a copy of the public state handle */
+	FString Owner;
+	EGameFeatureStateHandleOptions Options;
 };

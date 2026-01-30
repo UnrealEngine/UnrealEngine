@@ -5,46 +5,58 @@
 #include "GameFeatureStateHandleReferenceController.h"
 #include "GameFeaturesSubsystem.h"
 
-FGameFeatureStateHandle FGameFeatureStateHandle::Create(const FString& Owner, EGameFeatureStateHandleOptions Options)
+FGameFeatureStateHandle::~FGameFeatureStateHandle()
 {
-	FGameFeatureStateHandle Handle;
+	ReleaseAndUnregister();
+}
+
+bool FGameFeatureStateHandle::InitAndRegister(const FString& Owner, EGameFeatureStateHandleOptions Options)
+{
+	if (IsValid())
+	{
+		return false;
+	}
 
 	if (FGameFeatureStateHandleReferenceController::Get().IsLifetimeControlEnabled())
 	{
-		Handle.UniqueId = FGuid::NewGuid();
-		Handle.Owner    = Owner;
-		Handle.Options  = Options;
-
-		FGameFeatureStateHandleReferenceController::Get().RegisterNewStateHandle(Handle);
+		UniqueId = FGuid::NewGuid();
+		FGameFeatureStateHandleReferenceController::Get().RegisterNewStateHandle(*this, Owner, Options);
 	}
 
-	return Handle;
+	return true;
 }
 
-void FGameFeatureStateHandle::Invalidate()
+void FGameFeatureStateHandle::ReleaseAndUnregister(TFunction<void(bool)> ResetCompleteCallback)
 {
-	UniqueId.Invalidate();
-}
-
-void FGameFeatureStateHandle::TakeOwnership(FGameFeatureStateHandle& FromStateHandle)
-{
-	if (*this == FromStateHandle)
+	if (IsValid())
 	{
-		return;
+		FGameFeatureStateHandleReferenceController::Get().ResetGameFeatureStateHandle(*this, ResetCompleteCallback);
+		FGameFeatureStateHandleReferenceController::Get().UnregisterStateHandle(*this);
+		UniqueId.Invalidate();
 	}
-
-	FGameFeatureStateHandleReferenceController::Get().MergeGameFeatureStateHandle(FromStateHandle, *this);
-	FGameFeatureStateHandleReferenceController::Get().UnregisterStateHandle(FromStateHandle); // removes from the internal list + invalidates the StateHandle
 }
 
-FString FGameFeatureStateHandle::GetOwner() const
+FGuid FGameFeatureStateHandle::GetUniqueId() const
 {
-	return Owner;
+	return UniqueId;
+}
+
+void FGameFeatureStateHandle::TakeOwnership(FGameFeatureStateHandle&& FromStateHandle)
+{
+	if (!IsValid())
+	{
+		// If we are not valid, lets just take over this state handle
+		*this = MoveTemp(FromStateHandle);
+	}
+	else
+	{
+		FGameFeatureStateHandleReferenceController::Get().MergeGameFeatureStateHandle(FromStateHandle, *this);
+	}
 }
 
 FString FGameFeatureStateHandle::ToString() const
 {
-	return Owner + TEXT(" ") + UniqueId.ToString(EGuidFormats::DigitsWithHyphensInParentheses);
+	return UniqueId.ToString(EGuidFormats::DigitsWithHyphensInParentheses);
 }
 
 bool FGameFeatureStateHandle::IsValid() const
@@ -52,30 +64,19 @@ bool FGameFeatureStateHandle::IsValid() const
 	return UniqueId.IsValid();
 }
 
-bool FGameFeatureStateHandle::TrackDependencies() const
-{
-	return EnumHasAnyFlags(Options, EGameFeatureStateHandleOptions::TrackDependencies);
-}
-
-bool FGameFeatureStateHandle::KeepRegistered() const
-{
-	return EnumHasAnyFlags(Options, EGameFeatureStateHandleOptions::KeepRegistered);
-}
-
 bool FGameFeatureStateHandle::operator==(const FGameFeatureStateHandle& Other) const
 {
 	return UniqueId == Other.UniqueId;
 }
 
-uint32 GetTypeHash(const FGameFeatureStateHandle& StateHandle)
+FGameFeatureStateHandleInternal::FGameFeatureStateHandleInternal(const FString& InOwner, EGameFeatureStateHandleOptions InOptions)
+	: Owner(InOwner)
+	, Options(InOptions)
 {
-	return GetTypeHash(StateHandle.UniqueId);
 }
 
 FGameFeatureStateHandleInternal::~FGameFeatureStateHandleInternal()
 {
-	// if we failed this we are leaking GameFeaturePlugins ref counts
-	// ensureMsgf(StateHandleData.IsEmpty(), TEXT("[FGameFeatureStateHandle] We are leaking %i GFPs and need to call \"ResetGameFeatureStateHandle\" to clear these ref counts up"), StateHandleData.Num());
 }
 
 void FGameFeatureStateHandleInternal::TakeOwnership(FGameFeatureStateHandleInternal& StateHandle)
@@ -134,4 +135,14 @@ FString FGameFeatureStateHandleInternal::ToString() const
 	Out.Appendf(TEXT(")"));
 
 	return Out.ToString();
+}
+
+FString FGameFeatureStateHandleInternal::GetOwner() const
+{
+	return Owner;
+}
+
+EGameFeatureStateHandleOptions FGameFeatureStateHandleInternal::GetOptions() const
+{
+	return Options;
 }

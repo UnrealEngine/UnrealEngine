@@ -23,8 +23,8 @@ public:
 	static UE_API FGameFeatureStateHandleReferenceController& Get();
 	static UE_API bool IsLifetimeControlEnabled();
 
-	UE_API void RegisterNewStateHandle(const FGameFeatureStateHandle& StateHandle);
-	UE_API void UnregisterStateHandle(FGameFeatureStateHandle& StateHandle);
+	UE_API void RegisterNewStateHandle(const FGameFeatureStateHandle& StateHandle, const FString& Owner, EGameFeatureStateHandleOptions Options);
+	UE_API void UnregisterStateHandle(const FGameFeatureStateHandle& StateHandle);
 
 	UE_API void LoadAndActivateGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const UGameFeatureStateHandleLoadComplete& CompleteDelegate);
 	UE_API void LoadAndActivateGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const TArray<FString>& PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const UMultipleGameFeatureStateHandleLoadComplete& CompleteDelegate);
@@ -54,6 +54,9 @@ private:
 	FGameFeatureStateHandleReferenceController();
 	FGameFeatureStateHandleReferenceController(FGameFeatureStateHandleReferenceController const&) = delete;
 	FGameFeatureStateHandleReferenceController& operator=(FGameFeatureStateHandleReferenceController const&) = delete;
+
+	/** Internal function so we can handle callbacks saftely if the StateHandle passed in goes out of scope, we can detect missing guids over corrupted memory */
+	void AddOrUpdateReference(const FGuid& StateHandleId, const FString& GameFeaturePluginURL, EGameFeaturePluginState PluginState, bool bCollectDepends = true);
 
 	void RemoveReferences(const FGameFeatureStateHandle& StateHandle, const TArray<FString>& PluginsToRemoveRefences, TFunction<void(bool)> OnComplete);
 

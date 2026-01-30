@@ -17,20 +17,20 @@ class FOutputDevice;
 struct FGameFeatureStateRefCount
 {
 public:
-	void AddRef(const FGameFeatureStateHandle& StateHandle, EGameFeaturePluginState DestPluginState);
+	void AddRef(const FGuid& StateHandleId, EGameFeaturePluginState DestPluginState);
 
-	[[nodiscard]] bool RemoveRefAndRequiresDowngrading(const FGameFeatureStateHandle& StateHandle);
+	[[nodiscard]] bool RemoveRefAndRequiresDowngrading(const FGuid& StateHandleId);
 
 	bool GetHighestRefCountDestPluginState(EGameFeaturePluginState& OutDestPluginState) const;
 	bool IsEmpty() const;
 
-	FString ToString() const;
+	const TMap<FGuid, EGameFeaturePluginState>& GetOwnerToDestMap() const;
 
 private:
 	// Keep track of the StateHandleID + its highest Destination State
 	// Adding a new Owner + Dest -> update highest DestState tracked
 	// Removing an Owner -> search owners for next highest Destination State
-	TMap<FGameFeatureStateHandle, EGameFeaturePluginState> OwnerToDestState;
+	TMap<FGuid, EGameFeaturePluginState> OwnerToDestState;
 	EGameFeaturePluginState HighestDestPluginState = EGameFeaturePluginState::Uninitialized;
 };
 
@@ -47,5 +47,5 @@ struct FGameFeatureStateHandleReferenceControllerInternal
 
 	/** Mapping of public StateHandles (GUIDs) to internal storage of our GFPs + PluginState */
 	FCriticalSection StateHandlesLock; // a lock for any time StateHandles is used to prevent other threads from causing issues
-	TMap<FGameFeatureStateHandle, FGameFeatureStateHandleInternal> StateHandles;
+	TMap<FGuid, FGameFeatureStateHandleInternal> StateHandles;
 };
