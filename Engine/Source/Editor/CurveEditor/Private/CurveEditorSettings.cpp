@@ -10,6 +10,7 @@ UCurveEditorSettings::UCurveEditorSettings()
 {
 	PanningMouseButton = ECurveEditorPanningMouseButton::RightOrAltMiddle;
 	bAutoFrameCurveEditor = true;
+	bShowTransportControls = true;
 	bShowBars = true;
 	FrameInputPadding = 50;
 	FrameOutputPadding = 50;
@@ -87,6 +88,20 @@ void UCurveEditorSettings::SetAutoFrameCurveEditor(bool InbAutoFrameCurveEditor)
 	if (bAutoFrameCurveEditor != InbAutoFrameCurveEditor)
 	{
 		bAutoFrameCurveEditor = InbAutoFrameCurveEditor;
+		SaveConfig();
+	}
+}
+
+bool UCurveEditorSettings::GetShowTransportControls() const
+{
+	return bShowTransportControls;
+}
+
+void UCurveEditorSettings::SetShowTransportControls(const bool bInShow)
+{
+	if (bShowTransportControls != bInShow)
+	{
+		bShowTransportControls = bInShow;
 		SaveConfig();
 	}
 }

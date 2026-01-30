@@ -124,6 +124,11 @@ public:
 	/** Sets whether or not the curve editor auto frames the selected curves. */
 	UE_API void SetAutoFrameCurveEditor(bool InbAutoFrameCurveEditor);
 
+	/** Gets whether or not the curve editor shows the transport controls panel. */
+	UE_API bool GetShowTransportControls() const;
+	/** Sets whether or not the curve editor shows the transport controls panel. */
+	UE_API void SetShowTransportControls(const bool bInShow);
+
 	/** Gets whether or not the curve editor shows key bar style curves, like for constraints and spaces. */
 	UE_API bool GetShowBars() const;
 	/** Sets whether or not the curve editor shows key bar style curves, like for constraints and spaces. */
@@ -227,6 +232,9 @@ protected:
 
 	UPROPERTY( config, EditAnywhere, Category="Curve Editor" )
 	bool bAutoFrameCurveEditor;
+
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
+	bool bShowTransportControls;
 
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	bool bShowBars;

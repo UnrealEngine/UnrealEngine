@@ -18,6 +18,7 @@
 #include "SCurveEditorPanel.h"
 #include "SCurveEditorToolProperties.h"
 #include "SCurveKeyDetailPanel.h"
+#include "SPopoutTabInlineContent.h"
 #include "SSequencerTreeFilterStatusBar.h"
 #include "STemporarilyFocusedSpinBox.h"
 #include "Sequencer.h"
@@ -35,6 +36,8 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBorder.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
 
 #define LOCTEXT_NAMESPACE "SequencerCurveEditorExtension"
 
@@ -311,6 +314,25 @@ FCurveEditorExtension::~FCurveEditorExtension()
 	CleanUpPendingSyncSelection();
 }
 
+TSharedPtr<ISequencer> FCurveEditorExtension::GetSequencer() const
+{
+	const TSharedPtr<FSequencerEditorViewModel> OwnerModel = WeakOwnerModel.Pin();
+	return OwnerModel.IsValid() ? OwnerModel->GetSequencerImpl() : nullptr;
+}
+
+USequencerSettings* FCurveEditorExtension::GetSequencerSettings() const
+{
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	return Sequencer.IsValid() ? Sequencer->GetSequencerSettings() : nullptr;
+}
+
+TSharedPtr<FTabManager> FCurveEditorExtension::GetTabManager() const
+{
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	const TSharedPtr<IToolkitHost> ToolkitHost = Sequencer.IsValid() ? Sequencer->GetToolkitHost() : nullptr;
+	return ToolkitHost.IsValid() ? ToolkitHost->GetTabManager() : nullptr;
+}
+
 void FCurveEditorExtension::OnCreated(TSharedRef<FViewModel> InWeakOwner)
 {
 	ensureMsgf(!WeakOwnerModel.Pin().IsValid(), TEXT("This extension was already created!"));
@@ -319,29 +341,40 @@ void FCurveEditorExtension::OnCreated(TSharedRef<FViewModel> InWeakOwner)
 
 void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderArgs)
 {
-	TSharedPtr<FSequencerEditorViewModel> OwnerModel = WeakOwnerModel.Pin();
+	const TSharedPtr<FSequencerEditorViewModel> OwnerModel = WeakOwnerModel.Pin();
 	if (!ensure(OwnerModel))
 	{
 		return;
 	}
 
-	TSharedPtr<FSequencer> Sequencer = OwnerModel->GetSequencerImpl();
+	const TSharedPtr<FSequencer> Sequencer = OwnerModel->GetSequencerImpl();
 	if (!ensure(Sequencer))
+	{
+		return;
+	}
+
+	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!ensure(SequencerSettings))
 	{
 		return;
 	}
 
 	// If they've said they want to support the curve editor then they need to provide a toolkit host
 	// so that we know where to spawn our tab into.
-	if (!ensure(Sequencer->GetToolkitHost().IsValid()))
+	const TSharedPtr<IToolkitHost> ToolkitHost = Sequencer->GetToolkitHost();
+	if (!ensure(ToolkitHost.IsValid()))
+	{
+		return;
+	}
+
+	const TSharedPtr<FTabManager> TabManager = GetTabManager();
+	if (!ensure(TabManager.IsValid()))
 	{
 		return;
 	}
 
 	// Create the curve editor;
 	{
-		USequencerSettings* SequencerSettings = Sequencer->GetSequencerSettings();
-		
 		FCurveEditorInitParams CurveEditorInitParams;
 		CurveEditorInitParams.AdditionalEditorExtensions = { MakeShared<FSequencerCurveEditorToolbarExtender>(Sequencer.ToWeakPtr()) };
 		CurveEditorInitParams.ZoomScalingAttr.BindLambda([SequencerSettings]
@@ -381,7 +414,7 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 		.GridLineTint(FLinearColor(0.f, 0.f, 0.f, 0.3f))
 		.ExternalTimeSliderController(CurveEditorTimeSliderController)
 		.MinimumViewPanelHeight(0.f)
-		.TabManager(Sequencer->GetToolkitHost()->GetTabManager())
+		.TabManager(TabManager)
 		.DisabledTimeSnapTooltip(LOCTEXT("CurveEditorTimeSnapDisabledTooltip", "Time Snapping is currently driven by Sequencer."))
 		.TreeContent()
 		[
@@ -430,8 +463,15 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 				.Clipping(EWidgetClipping::ClipToBounds)
+				.Visibility_Lambda([this]()
+					{
+						const USequencerSettings* const SequencerSettings = GetSequencerSettings();
+						const bool bTransportControlsPoppedOut = SequencerSettings
+							? SequencerSettings->AreTransportControlsPoppedOut() : false;
+						return bTransportControlsPoppedOut || !GetDefault<UCurveEditorSettings>()->GetShowTransportControls()
+							? EVisibility::Collapsed : EVisibility::Visible;
+					})
 				[
-
 					SNew(SHorizontalBox)
 
 					+ SHorizontalBox::Slot()
@@ -455,10 +495,24 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 					]
 
 					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Fill)
 					[
-						SNew(SBorder)
-						.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-						.HAlign(HAlign_Center)
+						SNew(SPopoutTabInlineContent)
+						.TabManager(TabManager)
+						.TabRole(ETabRole::PanelTab)
+						.TabId(TEXT("Sequencer.TransportControls"))
+						.TabDisplayName(LOCTEXT("TransportControlsTabName", "Transport"))
+						.TabIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.Transport.Looping")))
+						.TabGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCinematicsCategory())
+						.ShouldAutosize(true)
+						.InitiallyPoppedOut(SequencerSettings->AreTransportControlsPoppedOut())
+						.OnPopoutStateChanged_Lambda([this](const bool bPoppedOut)
+							{
+								if (USequencerSettings* const SequencerSettings = GetSequencerSettings())
+								{
+									SequencerSettings->SetTransportControlsPoppedOut(bPoppedOut);
+								}
+							})
 						[
 							Sequencer->MakeTransportControls(true)
 						]
@@ -519,9 +573,7 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 	CurveEditorPanel->OnFilterClassChanged.BindRaw(this, &FCurveEditorExtension::FilterClassChanged);
 
 	// Check to see if the tab is already opened due to the saved window layout.
-	FTabId TabId = FTabId(FCurveEditorExtension::CurveEditorTabName);
-	TSharedPtr<SDockTab> ExistingCurveEditorTab = Sequencer->GetToolkitHost()->GetTabManager()->FindExistingLiveTab(TabId);
-	if (ExistingCurveEditorTab)
+	if (const TSharedPtr<SDockTab> ExistingCurveEditorTab = TabManager->FindExistingLiveTab(CurveEditorTabName))
 	{
 		ExistingCurveEditorTab->SetContent(CurveEditorWidget.ToSharedRef());
 	}
@@ -556,23 +608,15 @@ void FCurveEditorExtension::FilterClassChanged()
 
 void FCurveEditorExtension::OpenCurveEditor()
 {
-	TSharedPtr<FSequencerEditorViewModel> OwnerModel = WeakOwnerModel.Pin();
-	if (!ensure(OwnerModel))
-	{
-		return;
-	}
-
-	TSharedPtr<ISequencer> Sequencer = OwnerModel->GetSequencer();
-	if (!Sequencer)
+	const TSharedPtr<FTabManager> TabManager = GetTabManager();
+	if (!ensure(TabManager))
 	{
 		return;
 	}
 
 	// Request the Tab Manager invoke the tab. This will spawn the tab if needed, otherwise pull it to focus. This assumes
 	// that the Toolkit Host's Tab Manager has already registered a tab with a NullWidget for content.
-	FTabId TabId = FTabId(FCurveEditorExtension::CurveEditorTabName);
-	TSharedPtr<SDockTab> CurveEditorTab = Sequencer->GetToolkitHost()->GetTabManager()->TryInvokeTab(TabId);
-	if (CurveEditorTab.IsValid())
+	if (const TSharedPtr<SDockTab> CurveEditorTab = TabManager->TryInvokeTab(CurveEditorTabName))
 	{
 		CurveEditorTab->SetContent(CurveEditorWidget.ToSharedRef());
 
@@ -587,51 +631,22 @@ void FCurveEditorExtension::OpenCurveEditor()
 
 bool FCurveEditorExtension::IsCurveEditorOpen() const
 {
-	TSharedPtr<FSequencerEditorViewModel> OwnerModel = WeakOwnerModel.Pin();
-	if (!ensure(OwnerModel))
+	if (const TSharedPtr<FTabManager> TabManager = GetTabManager())
 	{
-		return false;
+		return TabManager->FindExistingLiveTab(CurveEditorTabName).IsValid();
 	}
-
-	TSharedPtr<ISequencer> Sequencer = OwnerModel->GetSequencer();
-	if (!Sequencer)
-	{
-		return false;
-	}
-
-	TSharedPtr<IToolkitHost> ToolkitHost = Sequencer->GetToolkitHost();
-	if (!ToolkitHost)
-	{
-		return false;
-	}
-
-	TSharedPtr<FTabManager> TabManager = ToolkitHost->GetTabManager();
-	if (!TabManager)
-	{
-		return false;
-	}
-
-	FTabId TabId = FTabId(FCurveEditorExtension::CurveEditorTabName);
-	return TabManager->FindExistingLiveTab(TabId).IsValid();
+	return false;
 }
 
 void FCurveEditorExtension::CloseCurveEditor()
 {
-	TSharedPtr<FSequencerEditorViewModel> OwnerModel = WeakOwnerModel.Pin();
-	if (!ensure(OwnerModel))
+	const TSharedPtr<FTabManager> TabManager = GetTabManager();
+	if (!TabManager.IsValid())
 	{
 		return;
 	}
 
-	TSharedPtr<ISequencer> Sequencer = OwnerModel->GetSequencer();
-	if (!Sequencer)
-	{
-		return;
-	}
-
-	FTabId TabId = FTabId(FCurveEditorExtension::CurveEditorTabName);
-	TSharedPtr<SDockTab> CurveEditorTab = Sequencer->GetToolkitHost()->GetTabManager()->FindExistingLiveTab(TabId);
-	if (CurveEditorTab)
+	if (const TSharedPtr<SDockTab> CurveEditorTab = TabManager->FindExistingLiveTab(CurveEditorTabName))
 	{
 		CurveEditorTab->RequestCloseTab();
 	}
@@ -639,11 +654,7 @@ void FCurveEditorExtension::CloseCurveEditor()
 
 FKeyAttributes FCurveEditorExtension::GetDefaultKeyAttributes() const
 {
-	TSharedPtr<FSequencerEditorViewModel> OwnerModel = WeakOwnerModel.Pin();
-	check(OwnerModel);
-	TSharedPtr<ISequencer> Sequencer = OwnerModel->GetSequencer();
-	check(Sequencer);
-	USequencerSettings* Settings = Sequencer->GetSequencerSettings();
+	USequencerSettings* const Settings = GetSequencerSettings();
 	check(Settings);
 
 	switch (Settings->GetKeyInterpolation())

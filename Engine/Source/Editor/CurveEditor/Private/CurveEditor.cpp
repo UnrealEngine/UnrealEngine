@@ -553,6 +553,12 @@ void FCurveEditor::BindCommands()
 		FIsActionChecked::CreateLambda( [CurveSettings]{ return CurveSettings->GetAutoFrameCurveEditor(); } )
 	);
 
+	CommandList->MapAction(FCurveEditorCommands::Get().ToggleShowTransportControls,
+		FExecuteAction::CreateLambda([this, CurveSettings] { CurveSettings->SetShowTransportControls(!CurveSettings->GetShowTransportControls()); }),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([CurveSettings] { return CurveSettings->GetShowTransportControls(); })
+	);
+
 	CommandList->MapAction(FCurveEditorCommands::Get().ToggleShowBars,
 		FExecuteAction::CreateLambda([this, CurveSettings] { CurveSettings->SetShowBars(!CurveSettings->GetShowBars()); Tree.RecreateModelsFromExistingSelection(this); }),
 		FCanExecuteAction(),

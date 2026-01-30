@@ -85,6 +85,7 @@ public:
 	TSharedPtr<FUICommandInfo> ToggleSnapTimeToSelection;
 	TSharedPtr<FUICommandInfo> ToggleShowBufferedCurves;
 	TSharedPtr<FUICommandInfo> ToggleShowCurveEditorCurveToolTips;
+	TSharedPtr<FUICommandInfo> ToggleShowTransportControls;
 	TSharedPtr<FUICommandInfo> ToggleShowBars;
 	TSharedPtr<FUICommandInfo> ToggleShowValueIndicatorLines;
 

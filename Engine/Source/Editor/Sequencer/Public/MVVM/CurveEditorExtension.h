@@ -14,11 +14,13 @@
 
 #define UE_API SEQUENCER_API
 
+class FTabManager;
 class ISequencer;
 class IPropertyTypeCustomization;
 class SCurveEditorPanel;
 class SCurveEditorTree;
 class SCurveEditorTreeFilterStatusBar;
+class USequencerSettings;
 struct FTimeSliderArgs;
 
 namespace UE
@@ -66,6 +68,10 @@ public:
 	static UE_API const FName CurveEditorTabName;
 
 private:
+
+	TSharedPtr<ISequencer> GetSequencer() const;
+	USequencerSettings* GetSequencerSettings() const;
+	TSharedPtr<FTabManager> GetTabManager() const;
 
 	/** Get the default key attributes to apply to newly created keys on the curve editor */
 	UE_API FKeyAttributes GetDefaultKeyAttributes() const;
