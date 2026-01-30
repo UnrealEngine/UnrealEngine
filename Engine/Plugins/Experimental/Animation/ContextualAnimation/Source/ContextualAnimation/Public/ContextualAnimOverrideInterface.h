@@ -42,8 +42,7 @@ struct FContextualAnimationOverrideData
 	FContextualAnimAlignmentTrackContainer IKTargetData;
 };
 
-
-UINTERFACE()
+UINTERFACE(BlueprintType)
 class UContextualAnimOverrideInterface : public UInterface
 {
 	GENERATED_BODY()
