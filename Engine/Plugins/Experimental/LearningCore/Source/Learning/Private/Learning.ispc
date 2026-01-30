@@ -853,6 +853,19 @@ export void LearningFilterMajorityVote(
 	}
 }
 
+export void LearningFrameAttributeSelect(
+	uniform float Out[], 
+	uniform const float Cond[],
+	uniform const float True[],
+	uniform const float False[],
+	uniform int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = select(Cond[ValueIdx], True[ValueIdx], False[ValueIdx]);
+	}
+}
+
 export void LearningFrameAttributeAdd(
 	uniform float Out[], 
 	uniform const float Lhs[],

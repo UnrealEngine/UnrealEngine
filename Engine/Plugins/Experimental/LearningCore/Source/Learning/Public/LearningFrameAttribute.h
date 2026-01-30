@@ -202,6 +202,10 @@ namespace UE::Learning
 			const FFrameAttribute& In);
 
 
+		/** Select between True and False frame attributes based on Cond. */
+		UE_API void Select(FFrameAttribute& Out, const FFrameAttribute& Cond, const FFrameAttribute& True, const FFrameAttribute& False);
+
+
 		/** Create a frame attribute made up of zeros */
 		UE_API void Zeros(FFrameAttribute& Out, const FFrameRangeSet& FrameRangeSet, const int32 ChannelNum);
 
