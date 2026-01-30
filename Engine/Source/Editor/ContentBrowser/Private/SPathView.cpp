@@ -2080,10 +2080,18 @@ void SPathView::LoadSettings(const FString& IniFilename, const FString& IniSecti
 			}
 		}
 
+		bool bAnyFiltersActive = false;
 		for (const TSharedRef<FContentBrowserPluginFilter>& Filter : AllPluginPathFilters)
 		{
 			bool bFilterActive = NewSelectedFilters.Contains(Filter->GetName());
 			SetPluginPathFilterActive(Filter, bFilterActive);
+
+			bAnyFiltersActive |= bFilterActive;
+		}
+
+		if (bAnyFiltersActive)
+		{
+			Populate();
 		}
 	}
 }
