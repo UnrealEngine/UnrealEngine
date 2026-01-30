@@ -18,6 +18,7 @@
 #include "MeshPassProcessor.h"
 #include "RayTracingShaderBindingTable.h"
 #include "RayTracingInstanceBufferUtil.h"
+#include "RayTracingGeometryInstance.h"
 #include "RayTracingDebugTypes.h"
 
 class FGPUScene;

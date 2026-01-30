@@ -8,6 +8,7 @@
 #include "Scene/Landscape.h"
 #include "MeshPassProcessor.h"
 #include "RayTracingMeshDrawCommands.h"
+#include "RayTracingGeometryInstance.h"
 #include "RayTracing/RayTracingShaderBindingTable.h"
 #include "IrradianceCaching.h"
 #include "GPULightmassSettings.h"
