@@ -197,6 +197,7 @@ public:
 
 DECLARE_MULTICAST_DELEGATE(FOnScreenshotRequestProcessed);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnScreenshotCaptured, int32 /*Width*/, int32 /*Height*/, const TArray<FColor>& /*Colors*/);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnHDRScreenshotCaptured, int32 /*Width*/, int32 /*Height*/, const TArray<FLinearColor>& /*Colors*/);
 
 
 struct FScreenshotRequest
@@ -270,9 +271,15 @@ struct FScreenshotRequest
 		return ScreenshotCapturedDelegate;
 	}
 
+	static FOnHDRScreenshotCaptured& OnHDRScreenshotCaptured()
+	{
+		return HDRScreenshotCapturedDelegate;
+	}
+
 private:
 	static ENGINE_API FOnScreenshotRequestProcessed ScreenshotProcessedDelegate;
 	static ENGINE_API FOnScreenshotCaptured ScreenshotCapturedDelegate;
+	static ENGINE_API FOnHDRScreenshotCaptured HDRScreenshotCapturedDelegate;
 	static ENGINE_API bool bIsScreenshotRequested;
 	static ENGINE_API FString NextScreenshotName;
 	static ENGINE_API FString Filename;

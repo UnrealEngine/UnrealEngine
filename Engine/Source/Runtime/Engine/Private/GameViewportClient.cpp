@@ -78,8 +78,11 @@
 /** This variable allows forcing full screen of the first player controller viewport, even if there are multiple controllers plugged in and no cinematic playing. */
 bool GForceFullscreen = false;
 
-/** Delegate called at the end of the frame when a screenshot is captured */
+/** Delegate called at the end of the frame when a non-HDR screenshot is captured */
 FOnScreenshotCaptured UGameViewportClient::ScreenshotCapturedDelegate;
+
+/** Delegate called at the end of the frame when an HDR screenshot is captured */
+FOnHDRScreenshotCaptured UGameViewportClient::HDRScreenshotCapturedDelegate;
 
 /** Delegate called right after the viewport is rendered */
 FOnViewportRendered UGameViewportClient::ViewportRenderedDelegate;
@@ -2398,7 +2401,7 @@ bool UGameViewportClient::ProcessScreenShots(FViewport* InViewport)
 				if (ScreenshotCapturedDelegate.IsBound() && CVarScreenshotDelegate.GetValueOnGameThread())
 				{
 					// Ensure that all pixels' alpha is set to 255
-					for (auto& Color : Bitmap)
+					for (FColor& Color : Bitmap)
 					{
 						Color.A = 255;
 					}
@@ -2413,7 +2416,21 @@ bool UGameViewportClient::ProcessScreenShots(FViewport* InViewport)
 			}
 			else
 			{
-				bIsScreenshotSaved = ProcessScreenshotData(BitmapHDR, Size, 1.0f, bHdrEnabled, bIsUI, TEXT(".exr"));
+				if (HDRScreenshotCapturedDelegate.IsBound() && CVarScreenshotDelegate.GetValueOnGameThread())
+				{
+					// Ensure that all pixels' alpha is set to 1.0f
+					for (FLinearColor& LinearColor : BitmapHDR)
+					{
+						LinearColor.A = 1.0f;
+					}
+
+					// If delegate subscribed, fire it instead of writing out a file to disk
+					HDRScreenshotCapturedDelegate.Broadcast(Size.X, Size.Y, BitmapHDR);
+				}
+				else
+				{
+					bIsScreenshotSaved = ProcessScreenshotData(BitmapHDR, Size, 1.0f, bHdrEnabled, bIsUI, TEXT(".exr"));
+				}
 			}
 		}
 

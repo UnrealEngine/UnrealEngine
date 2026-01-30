@@ -523,10 +523,16 @@ public:
 	/** Make sure all navigation objects have appropriate path rendering components set.  Called when EngineShowFlags.Navigation is set. */
 	ENGINE_API virtual void VerifyPathRenderingComponents();
 
-	/** Accessor for delegate called when a screenshot is captured */
+	/** Accessor for delegate called when a non-HDR screenshot is captured */
 	static FOnScreenshotCaptured& OnScreenshotCaptured()
 	{
 		return ScreenshotCapturedDelegate;
+	}
+
+	/** Accessor for delegate called when an HDR screenshot is captured */
+	static FOnHDRScreenshotCaptured& OnHDRScreenshotCaptured()
+	{
+		return HDRScreenshotCapturedDelegate;
 	}
 	
 	/** Accessor for delegate called when a viewport is rendered */
@@ -1036,8 +1042,11 @@ private:
 	FOnGameViewportInputKey GameViewportInputKeyDelegate;
 #endif
 
-	/** Delegate called at the end of the frame when a screenshot is captured */
+	/** Delegate called at the end of the frame when a non-HDR screenshot is captured */
 	static ENGINE_API FOnScreenshotCaptured ScreenshotCapturedDelegate;
+
+	/** Delegate called at the end of the frame when an HDR screenshot is captured */
+	static ENGINE_API FOnHDRScreenshotCaptured HDRScreenshotCapturedDelegate;
 	
 	/** Delegate called right after the viewport is rendered */
 	static ENGINE_API FOnViewportRendered ViewportRenderedDelegate;
