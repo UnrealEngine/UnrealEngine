@@ -213,6 +213,8 @@ public:
 
 	struct FCompressedSpatialHashItem
 	{
+		bool operator==(const FCompressedSpatialHashItem& Other) const = default;
+
 		// TODO: compress the location - store delta to primitive loc for example
 		RenderingSpatialHash::FLocation64 Location;
 		int32 NumInstances;
