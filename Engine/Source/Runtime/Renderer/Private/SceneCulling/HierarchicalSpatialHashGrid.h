@@ -391,7 +391,7 @@ public:
 	inline int32 NumLevels() const { return LastLevel - FirstLevel + 1; }
 
 	// Padded by half a cell size because of loose bounds
-	inline FBox CalcCellBounds(const FLocation64& CellLoc) const
+	static FBox CalcCellBounds(const FLocation64& CellLoc)
 	{
 		FBox Box;
 		double LevelCellSize = GetCellSize(CellLoc.Level);
@@ -403,6 +403,13 @@ public:
 		Box.Max += FVector(LevelCellSize * 0.5);
 
 		return Box;
+	}
+
+	static FVector CalcCellCenter(const FLocation64& CellLoc)
+	{
+		double LevelCellSize = GetCellSize(CellLoc.Level);
+		FVector Center = FVector(CellLoc.Coord) * LevelCellSize + LevelCellSize * 0.5;
+		return Center;
 	}
 
 	// Padded by half a cell size since loose (NOT 1/2 block size!)

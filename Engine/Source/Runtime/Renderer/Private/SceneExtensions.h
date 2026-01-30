@@ -75,6 +75,14 @@ public:
 	virtual void End() {}
 
 	/**
+	 * Called before LaunchVisibilityTasks to allow scene extensions to prepare data for use during these steps.
+	 * Note that because of the visibility tasks being launched as early as possible, this can happen before the end of FScene::Update, 
+	 * Notably, it happens (when done early) _after_ SceneExtensionsUpdaters.PostSceneUpdate and _before_ GPU-Scene update, in the callback Parameters.Callbacks.PostStaticMeshUpdate. 
+	 * Thus, you can always rely on the updaters to have processed scene updates, but nothing after that sequencing point.
+	 */
+	virtual void PreVisibilityTasks(FRDGBuilder& GraphBuilder) {}
+
+	/**
 	 * Called before BeginInitViews to allow creating tasks work that have dependencies in InitViews.
 	 */
 	virtual void PreInitViews(FRDGBuilder& GraphBuilder) {}
@@ -295,6 +303,16 @@ public:
 	const TRenderer& GetRenderer() const { return const_cast<FSceneExtensionsRenderers*>(this)->GetRenderer<TRenderer>(); }
 	
 	/**
+	 * Called before LaunchVisibilityTasks to allow scene extensions to prepare data for use during these steps.
+	 * For details see ISceneExtensionRenderer::PreVisibilityTasks
+	 */
+	void PreVisibilityTasks(FRDGBuilder& GraphBuilder)
+	{
+		ValidateAdvanceCallbackStage(ECallbackStage::PreVisibilityTasks);
+		for (auto Renderer : Renderers) { Renderer->PreVisibilityTasks(GraphBuilder); }
+	}	
+
+	/**
 	 * Called before BeginInitViews to allow creating tasks work that have dependencies in InitViews.
 	 */
 	void PreInitViews(FRDGBuilder& GraphBuilder)
@@ -338,6 +356,7 @@ private:
 	enum class ECallbackStage : int32
 	{
 		Begin,
+		PreVisibilityTasks,
 		PreInitViews,
 		UpdateViewData,
 		UpdateSceneUniformBuffer,

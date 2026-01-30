@@ -104,9 +104,7 @@ void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedView
 		// Culling uses main view for distance and screen size.
 		InOutParams.bUseCullingViewOverrides = true;
 		InOutParams.CullingViewOrigin = InCullingView->ViewMatrices.GetViewOrigin();
-		// We bake the view lod scales into ScreenMultiple since the two things are always used together.
-		const float LODDistanceScale = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * InCullingView->LODDistanceFactor;
-		InOutParams.CullingViewScreenMultipleSq = FMath::Square(FMath::Max(InCullingView->ViewMatrices.GetProjectionMatrix().M[0][0], InCullingView->ViewMatrices.GetProjectionMatrix().M[1][1]) / LODDistanceScale);
+		InOutParams.CullingViewScreenMultipleSq = CalcStaticMeshLODScreenMultipleForRadiusSquared(InCullingView->ViewMatrices.GetProjectionMatrix(), InCullingView->LODDistanceFactor);
 		InOutParams.CullingViewMinRadiusTestFactorSq = FMath::Square(InCullingView->LODDistanceFactor * InOutParams.MinBoundsRadius);
 		InOutParams.SceneRendererPrimaryViewId = InCullingView->SceneRendererPrimaryViewId;
 	}
@@ -134,10 +132,7 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	const float NaniteMinPixelsPerEdgeHW = CVarNaniteMinPixelsPerEdgeHW.GetValueOnRenderThread();
 	
 	const FVector CullingViewOrigin = Params.bUseCullingViewOverrides ? Params.CullingViewOrigin : Params.ViewMatrices.GetViewOrigin();
-	// We bake the view lod scales into ScreenMultiple since the two things are always used together.
-	const float ViewDistanceLODScale = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * Params.ViewLODDistanceFactor;
-	const float ScreenMultiple = FMath::Max(Params.ViewMatrices.GetProjectionMatrix().M[0][0], Params.ViewMatrices.GetProjectionMatrix().M[1][1]) / ViewDistanceLODScale;
-	const float CullingViewScreenMultipleSq = Params.bUseCullingViewOverrides && Params.CullingViewScreenMultipleSq > 0.f ? Params.CullingViewScreenMultipleSq : FMath::Square(ScreenMultiple);
+	const float CullingViewScreenMultipleSq = Params.bUseCullingViewOverrides && Params.CullingViewScreenMultipleSq > 0.f ? Params.CullingViewScreenMultipleSq : CalcStaticMeshLODScreenMultipleForRadiusSquared(Params.ViewMatrices.GetProjectionMatrix(), Params.ViewLODDistanceFactor);
 
 	const FDFVector3 PrevPreViewTranslation(Params.PrevViewMatrices.GetPreViewTranslation());
 

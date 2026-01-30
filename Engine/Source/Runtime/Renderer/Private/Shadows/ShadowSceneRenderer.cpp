@@ -525,6 +525,8 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 
 		if (bQueueforNonNaniteCulling)
 		{
+			ProjectedShadowInfo->SetupCullingQuery(SceneRenderer);
+
 			OutShadowInfosThatNeedCulling.Emplace(ProjectedShadowInfo);
 		}
 
@@ -1132,37 +1134,17 @@ struct FVSMRenderViewInfo
 static FVSMRenderViewInfo GetRenderViewInfo(const FProjectedShadowInfo* ProjectedShadowInfo)
 {
 	FVSMRenderViewInfo Info;
-
-	Info.CullingVolume.WorldToVolumeTranslation = ProjectedShadowInfo->PreShadowTranslation;
+	Info.CullingVolume = ProjectedShadowInfo->GetCullingVolume();
 
 	uint32 NumPrimaryViews = 0;
 	if (ProjectedShadowInfo->VirtualShadowMapClipmap)
 	{
 		Info.NumPrimaryViews = ProjectedShadowInfo->VirtualShadowMapClipmap->GetLevelCount();
 		Info.MaxCullingViews = Info.NumPrimaryViews;
-
-		const bool bIsCached = ProjectedShadowInfo->VirtualShadowMapClipmap->GetCacheEntry() && !ProjectedShadowInfo->VirtualShadowMapClipmap->GetCacheEntry()->IsUncached();
-
-		// We can only do this culling if the light is both uncached & it is using the accurate bounds (i.e., r.Shadow.Virtual.Clipmap.UseConservativeCulling is turned off).
-		if (!bIsCached && !ProjectedShadowInfo->CascadeSettings.ShadowBoundsAccurate.Planes.IsEmpty())
-		{
-			Info.CullingVolume.ConvexVolume = ProjectedShadowInfo->CascadeSettings.ShadowBoundsAccurate;
-			// ShadowBoundsAccurate is in world-space
-			Info.CullingVolume.WorldToVolumeTranslation = FVector3d::ZeroVector;
-		}
-		else
-		{
-			Info.CullingVolume.Sphere = ProjectedShadowInfo->VirtualShadowMapClipmap->GetBoundingSphere();
-			Info.CullingVolume.ConvexVolume = ProjectedShadowInfo->VirtualShadowMapClipmap->GetViewFrustumBounds();
-		}
 	}
 	else
 	{
 		Info.NumPrimaryViews = ProjectedShadowInfo->bOnePassPointLightShadow ? 6u : 1u;
-
-		Info.CullingVolume.Sphere = ProjectedShadowInfo->GetLightSceneInfo().Proxy->GetBoundingSphere();
-		Info.CullingVolume.ConvexVolume = ProjectedShadowInfo->CasterOuterFrustum;
-
 		uint32 MinMipLevel = ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry->ShadowMapEntries[0].ProjectionData.MinMipLevel;
 		Info.MaxCullingViews = Info.NumPrimaryViews * (FVirtualShadowMap::MaxMipLevels - MinMipLevel);
 	}

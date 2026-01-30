@@ -15,6 +15,7 @@ class FScene;
 class FGPUScenePrimitiveCollector;
 class FInstanceCullingDeferredContext;
 struct FMeshDrawCommandPassStats;
+class FSceneCullingRendererHierarchicalCullingQuery;
 
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
@@ -108,7 +109,8 @@ public:
 		const TRefCountPtr<IPooledRenderTarget>& InPrevHZB,
 		EInstanceCullingMode InInstanceCullingMode = EInstanceCullingMode::Normal,
 		EInstanceCullingFlags InFlags = EInstanceCullingFlags::None,
-		EBatchProcessingMode InSingleInstanceProcessingMode = EBatchProcessingMode::UnCulled
+		EBatchProcessingMode InSingleInstanceProcessingMode = EBatchProcessingMode::UnCulled,
+		FSceneCullingRendererHierarchicalCullingQuery* InCullingQuery = nullptr
 	);
 	RENDERER_API ~FInstanceCullingContext();
 
@@ -348,7 +350,9 @@ public:
 	FUniformBufferStaticSlot InstanceCullingStaticSlot;
 	// Whether current platform uses 'Uniform Buffer View' path
 	bool bUsesUniformBufferView;
-	
+private:
+	FSceneCullingRendererHierarchicalCullingQuery* CullingQuery = nullptr;
+
 #if MESH_DRAW_COMMAND_STATS
 public:
 	// Optional pass stats

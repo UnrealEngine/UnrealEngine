@@ -43,6 +43,7 @@
 #include "SceneCulling/SceneCulling.h"
 #include "ReadOnlyCVARCache.h"
 #include "SceneRenderBuilder.h"
+#include "SceneCulling/SceneCullingRenderer.h"
 
 using namespace UE::Geometry;
 using namespace ShadowRendering;
@@ -1947,6 +1948,7 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 	// Ray traced shadows use the GPU managed distance field object buffers, no CPU culling should be used
 	check(!bRayTracedDistanceField);
 	bool bWasAdded = false;
+	int32 PrimitiveId = INDEX_NONE;
 	if (!ReceiverPrimitives.Contains(PrimitiveSceneInfo)
 		// Far cascade only casts from primitives marked for it
 		&& TestPrimitiveFarCascadeConditions(PrimitiveSceneInfo->Proxy->CastsFarShadow(), PrimitiveSceneInfo->Proxy->GetBounds()))
@@ -1977,7 +1979,7 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 		bool bDynamicRelevance = false;
 		bool bHeterogeneousVolumeRelevance = false;
 
-		int32 PrimitiveId = PrimitiveSceneInfo->GetIndex();
+		PrimitiveId = PrimitiveSceneInfo->GetIndex();
 
 		for (FViewInfo& CurrentView : Views)
 		{
@@ -2104,6 +2106,11 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 			SubjectHeterogeneousVolumePrimitives.Add(PrimitiveSceneInfo);
 			bWasAdded = true;
 		}
+	}
+	if (bWasAdded && SceneCullingRendererCullingQuery)
+	{
+		check(PrimitiveId != INDEX_NONE);
+		SceneCullingRendererCullingQuery->QueueVisiblePrimitive(PrimitiveId);
 	}
 	return bWasAdded;
 }
@@ -2449,6 +2456,11 @@ void FProjectedShadowInfo::FinalizeAddSubjectPrimitive(
 	{
 		SubjectHeterogeneousVolumePrimitives.Add(PrimitiveSceneInfo);
 	}
+
+	if (SceneCullingRendererCullingQuery)
+	{
+		SceneCullingRendererCullingQuery->QueueVisiblePrimitive(PrimitiveSceneInfo->GetIndex());
+	}
 }
 
 bool FProjectedShadowInfo::HasSubjectPrims() const
@@ -2467,6 +2479,79 @@ void FProjectedShadowInfo::AddReceiverPrimitive(FPrimitiveSceneInfo* PrimitiveSc
 	// Add the primitive to the receiver primitive list.
 	ReceiverPrimitives.Add(PrimitiveSceneInfo);
 }
+
+FCullingVolume FProjectedShadowInfo::GetCullingVolume() const
+{
+	FCullingVolume CullingVolume;
+	CullingVolume.WorldToVolumeTranslation = PreShadowTranslation;
+
+	if (VirtualShadowMapClipmap)
+	{
+		const bool bIsCached = VirtualShadowMapClipmap->GetCacheEntry() && !VirtualShadowMapClipmap->GetCacheEntry()->IsUncached();
+
+		// We can only do this culling if the light is both uncached & it is using the accurate bounds (i.e., r.Shadow.Virtual.Clipmap.UseConservativeCulling is turned off).
+		if (!bIsCached && !CascadeSettings.ShadowBoundsAccurate.Planes.IsEmpty())
+		{
+			CullingVolume.ConvexVolume = CascadeSettings.ShadowBoundsAccurate;
+			// ShadowBoundsAccurate is in world-space
+			CullingVolume.WorldToVolumeTranslation = FVector3d::ZeroVector;
+		}
+		else
+		{
+			CullingVolume.Sphere = VirtualShadowMapClipmap->GetBoundingSphere();
+			CullingVolume.ConvexVolume = VirtualShadowMapClipmap->GetViewFrustumBounds();
+		}
+	}
+	else if (!CascadeSettings.ShadowBoundsAccurate.Planes.IsEmpty())
+	{
+		CullingVolume.ConvexVolume = CascadeSettings.ShadowBoundsAccurate;
+		// ShadowBoundsAccurate is in world-space
+		CullingVolume.WorldToVolumeTranslation = FVector3d::ZeroVector;
+	}
+	else
+	{
+		CullingVolume.Sphere = GetLightSceneInfo().Proxy->GetBoundingSphere();
+		CullingVolume.ConvexVolume = CasterOuterFrustum;
+	}
+	return CullingVolume;
+}
+
+const FViewInfo* FProjectedShadowInfo::GetClosestViewForCulling(TConstArrayView<FViewInfo> CullingViews) const
+{
+	int32 ClosestCullingViewIndex = 0;
+	if (CullingViews.Num() > 1)
+	{
+		double MinDistanceSq = (CullingViews[0].GetShadowViewMatrices().GetViewOrigin() + PreShadowTranslation).SquaredLength();
+		for (int Index = 1; Index < CullingViews.Num(); ++Index)
+		{
+			FVector TestOrigin = CullingViews[Index].CullingOrigin;
+			double TestDistanceSq = (TestOrigin + PreShadowTranslation).SquaredLength();
+			if (TestDistanceSq < MinDistanceSq)
+			{
+				ClosestCullingViewIndex = Index;
+				MinDistanceSq = TestDistanceSq;
+			}
+		}
+	}
+
+	return &CullingViews[ClosestCullingViewIndex];
+}
+
+void FProjectedShadowInfo::SetupCullingQuery(FSceneRenderer& SceneRenderer)
+{
+	if (FSceneCullingRenderer* SceneCullingRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>())
+	{
+		if (SceneCullingRenderer->UseHierarchicalCPUCulling())
+		{
+			const FViewInfo* View = DependentView ? DependentView : GetClosestViewForCulling(SceneRenderer.Views);
+			check(View);
+			SceneCullingRendererCullingQuery = SceneCullingRenderer->CreateHierarchicalCullingQuery(
+				GetCullingVolume(), 
+				View->CullingOrigin, 
+				CalcStaticMeshLODScreenMultipleForRadius(View->ViewMatrices.GetProjectionMatrix(), View->LODDistanceFactor * GetLODDistanceFactor()));
+		}
+	}
+}								
 
 void FProjectedShadowInfo::SetupMeshDrawCommandsForShadowDepth(FSceneRenderer& Renderer, FInstanceCullingManager& InstanceCullingManager)
 {
@@ -2547,9 +2632,7 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForShadowDepth(FSceneRenderer& R
 		Nanite::SetCullingViewOverrides(ShadowDepthView, Params);
 		ViewIds.Add(InstanceCullingManager.RegisterView(Params));
 	}
-	// GPUCULL_TODO: Pass along any custom culling planes or whatever here (e.g., cascade bounds):
-	// GPUCULL_TODO: Add debug tags to context and views (so compute passes can be understood)
-	// GPUCULL_TODO: Needed to support legacy, non-GPU-Scene culled, primitives, this is merely used to allocate enough space for CPU-side replication.
+	// Note: Needed to support legacy, non-GPU-Scene culled, primitives, this is merely used to allocate enough space for CPU-side replication.
 	const bool bMayUseHostCubeFaceReplication = bOnePassPointLightShadow && !HasVirtualShadowMap();
 	// Note: Iteracts with FShadowDepthPassMeshProcessor::Process and must be an overestimate of the actual replication done there.
 	const uint32 InstanceFactor = bMayUseHostCubeFaceReplication ? 6 : 1;
@@ -2560,7 +2643,7 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForShadowDepth(FSceneRenderer& R
 	ShadowDepthPass.DispatchPassSetup(
 		Renderer.Scene,
 		*ShadowDepthView,
-		FInstanceCullingContext(TEXT("ShadowDepth"), Renderer.ShaderPlatform, &InstanceCullingManager, ViewIds, nullptr, EInstanceCullingMode::Normal, EInstanceCullingFlags::NoInstanceOrderPreservation, SingleInstanceProcessingMode),
+		FInstanceCullingContext(TEXT("ShadowDepth"), Renderer.ShaderPlatform, &InstanceCullingManager, ViewIds, nullptr, EInstanceCullingMode::Normal, EInstanceCullingFlags::NoInstanceOrderPreservation, SingleInstanceProcessingMode, SceneCullingRendererCullingQuery),
 		EMeshPass::Num,
 		FExclusiveDepthStencil::DepthNop_StencilNop,
 		MeshPassProcessor,
@@ -2879,6 +2962,7 @@ bool FProjectedShadowInfo::SubjectsVisible(const FViewInfo& View) const
  */
 void FProjectedShadowInfo::ClearTransientArrays()
 {
+	SceneCullingRendererCullingQuery = nullptr;
 	NumDynamicSubjectMeshElements = 0;
 	NumSubjectMeshCommandBuildRequestElements = 0;
 
@@ -4275,6 +4359,7 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 						// Skip mesh setup if it won't be rendered anyway
 						if (ProjectedShadowInfo->bShouldRenderVSM)
 						{
+							ProjectedShadowInfo->SetupCullingQuery(*this);
 							// Skip convex hull tests for VSM since this causes artifacts due to caching (potentially check if caching is enabled but may lead to race condition).
 							// The interaction setup has already tested the light bounds (by calling FLightSceneProxy::AffectsBounds)
 							FLightViewFrustumConvexHulls EmptyHull{};
@@ -4355,6 +4440,8 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 						// Actually we probably want to have fallback even for these? Another performance regresion however (since we'd be adding culling & draw calls for DF lights).
 						if (!ProjectedShadowInfo->bRayTracedDistanceField)
 						{
+							ProjectedShadowInfo->SetupCullingQuery(*this);
+
 							// Build light-view convex hulls for shadow caster culling
 							FLightViewFrustumConvexHulls LightViewFrustumConvexHulls{};
 							if (CacheMode[CacheModeIndex] != SDCM_StaticPrimitivesOnly)
@@ -4643,7 +4730,6 @@ void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& Ta
 
 	if (UseNonNaniteVirtualShadowMaps(ShaderPlatform, FeatureLevel))
 	{
-		// GPUCULL_TODO: Replace with new shadow culling processor thing
 		for (FProjectedShadowInfo* ProjectedShadowInfo : SortedShadowsForShadowDepthPass.VirtualShadowMapShadows)
 		{
 			if (ProjectedShadowInfo->bShouldRenderVSM)
@@ -5592,6 +5678,8 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 							// Ray traced shadows use the GPU managed distance field object buffers, no CPU culling needed
 							if (!ProjectedShadowInfo->bRayTracedDistanceField)
 							{
+								ProjectedShadowInfo->SetupCullingQuery(*this);
+
 								ShadowInfosThatNeedCulling.Add(ProjectedShadowInfo);
 
 								if (CacheMode[CacheModeIndex] != SDCM_Uncached)

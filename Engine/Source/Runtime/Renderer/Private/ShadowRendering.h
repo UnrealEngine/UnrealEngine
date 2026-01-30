@@ -34,6 +34,7 @@
 #include "Substrate/Substrate.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "Engine/SubsurfaceProfile.h"
+#include "SceneCulling/SceneCulling.h"
 
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
@@ -828,6 +829,19 @@ public:
 
 	const TArray<FMeshBatchAndRelevance, SceneRenderingAllocator>& GetDynamicSubjectHeterogeneousVolumeMeshElements() const { return DynamicSubjectHeterogeneousVolumeMeshElements; }
 
+	FCullingVolume GetCullingVolume() const;
+
+	/**
+	 * Select the closest view for use in distance culling based on distance between PreShadowTranslation and FViewInfo::CullingOrigin.
+	 */
+	const FViewInfo* GetClosestViewForCulling(TConstArrayView<FViewInfo> CullingViews) const;
+
+	/**
+	 * Create a FSceneCullingRendererHierarchicalCullingQuery and initialize the SceneCullingRendererCullingQuery pointer to drive hierarchical CPU culling for the projected shadow.
+	 * The SceneCullingRendererCullingQuery may be null if the system is not enabled (or there are no primitives with hierarchical instance culling set up).
+	 */
+	void SetupCullingQuery(FSceneRenderer& SceneRenderer);
+
 private:
 	// 0 if Setup...() wasn't called yet
 	FLightSceneInfo* LightSceneInfo;
@@ -866,6 +880,7 @@ private:
 
 	FMeshCommandOneFrameArray ShadowDepthPassVisibleCommands;
 	FParallelMeshDrawCommandPass ShadowDepthPass;
+	FSceneCullingRendererHierarchicalCullingQuery* SceneCullingRendererCullingQuery = nullptr;
 
 	TArray<FSimpleMeshDrawCommandPass *, TInlineAllocator<8>> ProjectionStencilingPasses;
 

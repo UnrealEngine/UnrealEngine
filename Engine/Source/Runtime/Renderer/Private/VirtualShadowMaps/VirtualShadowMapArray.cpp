@@ -4951,21 +4951,8 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 	}
 
 	// Local lights, select the view closest to the local light to get some kind of reasonable behavior for split screen.
-	int32 ClosestCullingViewIndex = 0;
-	if (CullingViews.Num() > 1)
-	{
-		double MinDistanceSq = (CullingViews[0].GetShadowViewMatrices().GetViewOrigin() + ProjectedShadowInfo->PreShadowTranslation).SquaredLength();
-		for (int Index = 1; Index < CullingViews.Num(); ++Index)
-		{
-			FVector TestOrigin = CullingViews[Index].GetShadowViewMatrices().GetViewOrigin();
-			double TestDistanceSq = (TestOrigin + ProjectedShadowInfo->PreShadowTranslation).SquaredLength();
-			if (TestDistanceSq < MinDistanceSq)
-			{
-				ClosestCullingViewIndex = Index;
-				MinDistanceSq = TestDistanceSq;
-			}
-		}
-	}
+	const FViewInfo* ClosestCullingView = ProjectedShadowInfo->GetClosestViewForCulling(CullingViews);
+
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> CacheEntry = ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry;
 	check(CacheEntry.IsValid());
 	CacheEntry->MarkRendered(Scene.GetFrameNumber());
@@ -4978,7 +4965,7 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 	BaseParams.Flags |= CacheEntry->IsUncached() ? NANITE_VIEW_FLAG_UNCACHED : 0U;
 	BaseParams.Flags |= CacheEntry->ShouldUseReceiverMask() ? NANITE_VIEW_FLAG_USE_RECEIVER_MASK : 0U;
 
-	Nanite::SetCullingViewOverrides(&CullingViews[ClosestCullingViewIndex], BaseParams);
+	Nanite::SetCullingViewOverrides(ClosestCullingView, BaseParams);
 	for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
 	{
 		FVirtualShadowMapCacheEntry& LevelEntry = CacheEntry->ShadowMapEntries[Index];

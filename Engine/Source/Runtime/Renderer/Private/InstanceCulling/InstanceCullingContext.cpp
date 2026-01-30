@@ -24,6 +24,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "ViewData.h"
 #include "GPUSkinCache.h"
+#include "SceneCulling/SceneCullingRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarCullInstances(
 	TEXT("r.CullInstances"),
@@ -183,7 +184,8 @@ FInstanceCullingContext::FInstanceCullingContext(
 	const TRefCountPtr<IPooledRenderTarget>& InPrevHZB,
 	EInstanceCullingMode InInstanceCullingMode,
 	EInstanceCullingFlags InFlags,
-	EBatchProcessingMode InSingleInstanceProcessingMode) :
+	EBatchProcessingMode InSingleInstanceProcessingMode,
+	FSceneCullingRendererHierarchicalCullingQuery* InCullingQuery) :
 	InstanceCullingManager(InInstanceCullingManager),
 	ShaderPlatform(InShaderPlatform),
 	ViewIds(InViewIds),
@@ -193,7 +195,8 @@ FInstanceCullingContext::FInstanceCullingContext(
 	Flags(InFlags),
 	SingleInstanceProcessingMode(InSingleInstanceProcessingMode),
 	InstanceCullingStaticSlot(IsMobilePlatform(InShaderPlatform) ? GetStaticUniformBufferSlot(InShaderPlatform) : MAX_UNIFORM_BUFFER_STATIC_SLOTS),
-	bUsesUniformBufferView(PlatformGPUSceneUsesUniformBufferView(InShaderPlatform))
+	bUsesUniformBufferView(PlatformGPUSceneUsesUniformBufferView(InShaderPlatform)),
+	CullingQuery(InCullingQuery)
 {
 #if MESH_DRAW_COMMAND_STATS
 	if (FMeshDrawCommandStatsManager* Instance = FMeshDrawCommandStatsManager::Get())
@@ -1439,6 +1442,16 @@ void FInstanceCullingContext::AddClearIndirectArgInstanceCountPass(FRDGBuilder& 
 	}
 }
 
+static float UnpackScreenSizeHelper(uint32 PackedScreenSize, EMeshDrawCommandCullingPayloadFlags CurrentFlags, EMeshDrawCommandCullingPayloadFlags TestFlag, float DefaultValue)
+{
+	if (EnumHasAnyFlags(CurrentFlags, TestFlag))
+	{
+		return FMeshDrawCommandCullingPayload::UnpackScreenSize(PackedScreenSize);
+	}
+
+	return DefaultValue;
+}
+
 /**
  * Allocate indirect arg slots for all meshes to use instancing,
  * add commands that populate the indirect calls and index & id buffers, and
@@ -1448,7 +1461,7 @@ void FInstanceCullingContext::AddClearIndirectArgInstanceCountPass(FRDGBuilder& 
 void FInstanceCullingContext::SetupDrawCommands(
 	FMeshCommandOneFrameArray& VisibleMeshDrawCommandsInOut,
 	bool bInCompactIdenticalCommands,
-	const FScene *Scene,
+	const FScene* Scene,
 	// Stats
 	int32& MaxInstances,
 	int32& VisibleMeshDrawCommandsNum,
@@ -1630,10 +1643,36 @@ void FInstanceCullingContext::SetupDrawCommands(
 			{
 				check(Scene != nullptr);
 				check(!VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive);
-				uint32 NumInstances = uint32(Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId]->GetNumInstanceSceneDataEntries());
+				
+				const FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId];
+				uint32 NumInstances = uint32(PrimitiveSceneInfo->GetNumInstanceSceneDataEntries());
 				if (NumInstances > 0u)
 				{
-					AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0, NumInstances, InstanceFlags, MaxGenericBatchSize);
+					if (const FSceneCulling::FPrimitiveCullingInfo* PrimitiveCullingData = CullingQuery ? CullingQuery->GetCullingInfo(PrimitiveSceneInfo->GetPersistentIndex()) : nullptr)
+					{
+						FVector2f MinMaxLODScreenSize(
+							UnpackScreenSizeHelper(VisibleMeshDrawCommand.CullingPayload.MinScreenSize, CurrentCullingPayloadFlags, EMeshDrawCommandCullingPayloadFlags::MinScreenSizeCull, std::numeric_limits<float>::min()),
+							UnpackScreenSizeHelper(VisibleMeshDrawCommand.CullingPayload.MaxScreenSize, CurrentCullingPayloadFlags, EMeshDrawCommandCullingPayloadFlags::MaxScreenSizeCull, std::numeric_limits<float>::max())
+						);
+						
+						int32 FirstInstance = 0;
+						for (int32 ItemIndex = 0; ItemIndex < PrimitiveCullingData->Items.Num(); ++ItemIndex)
+						{
+							const auto& Item = PrimitiveCullingData->Items[ItemIndex];
+							bool bIsVisible = CullingQuery->IsVisible(*PrimitiveCullingData, ItemIndex);
+							
+							// TODO: track start/end and only add once if e.g., all are visible?
+							if (bIsVisible && CullingQuery->IsLODVisible(*PrimitiveCullingData, ItemIndex, MinMaxLODScreenSize))
+							{
+								AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset + FirstInstance, FirstInstance, Item.NumInstances, InstanceFlags, MaxGenericBatchSize);
+							}
+							FirstInstance += Item.NumInstances;
+						}
+					}
+					else
+					{
+						AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0, NumInstances, InstanceFlags, MaxGenericBatchSize);
+					}
 				}
 			}
 			else

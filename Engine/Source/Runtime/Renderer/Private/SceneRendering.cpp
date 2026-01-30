@@ -123,6 +123,7 @@
 #include "Quantization.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "RenderViewportFeedback.h"
+#include "SceneCulling/SceneCullingRenderer.h"
 
 /*-----------------------------------------------------------------------------
 	Globals
@@ -4173,6 +4174,9 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 		// Notify the volumetric fog system that we start a new frame, deal with its state, etc.
 		VolumetricFogOnRenderBegin(*Scene, Views);
 
+		// Allow scene extensions to set up data that may be needed in the visibility task processing.
+		GetSceneExtensionsRenderers().PreVisibilityTasks(GraphBuilder);
+
 		VisibilityTaskData = LaunchVisibilityTasks(GraphBuilder.RHICmdList, *this, StaticMeshUpdateTask);
 
 		if (GraphBuilder.IsParallelSetupEnabled())
@@ -4821,6 +4825,7 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::SetupMeshPass);
 
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene->GetFeatureLevel());
+	FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
 
 	for (int32 PassIndex = 0; PassIndex < EMeshPass::Num; PassIndex++)
 	{
@@ -4891,10 +4896,11 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 			// TODO: Maybe this should be configured somewhere else?
 			const bool bAllowInstanceOcclusionCulling = PassType != EMeshPass::CustomDepth;
 
+			FSceneCullingRendererHierarchicalCullingQuery* HierarchicalCullingQuery = SceneCullingRenderer ? SceneCullingRenderer->GetPrimaryViewHierarchicalCullingQuery(View.SceneRendererPrimaryViewId) : nullptr;
 			Pass.DispatchPassSetup(
 				Scene,
 				View,
-				FInstanceCullingContext(GetMeshPassName(PassType), ShaderPlatform, &InstanceCullingManager, ViewIds, bAllowInstanceOcclusionCulling ? View.PrevViewInfo.HZB : nullptr, InstanceCullingMode, CullingFlags),
+				FInstanceCullingContext(GetMeshPassName(PassType), ShaderPlatform, &InstanceCullingManager, ViewIds, bAllowInstanceOcclusionCulling ? View.PrevViewInfo.HZB : nullptr, InstanceCullingMode, CullingFlags, EBatchProcessingMode::UnCulled, HierarchicalCullingQuery),
 				PassType,
 				BasePassDepthStencilAccess,
 				MeshPassProcessor,

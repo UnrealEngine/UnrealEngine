@@ -68,3 +68,13 @@ public:
 };
 
 extern IVisibilityTaskData* LaunchVisibilityTasks(FRHICommandListImmediate& RHICmdList, FSceneRenderer& SceneRenderer, const UE::Tasks::FTask& BeginInitVisibilityTaskPrerequisites);
+
+/**
+ * Helper function to calculate the correct screen multiple for static mesh LOD selection based on the _radius_ of the rendered object (instance/primitive). 
+ */
+float CalcStaticMeshLODScreenMultipleForRadius(const FMatrix& ProjMatrix, float ViewLODDistanceFactor);
+
+inline float CalcStaticMeshLODScreenMultipleForRadiusSquared(const FMatrix& ProjMatrix, float ViewLODDistanceFactor)
+{
+	return FMath::Square(CalcStaticMeshLODScreenMultipleForRadius(ProjMatrix, ViewLODDistanceFactor));
+}

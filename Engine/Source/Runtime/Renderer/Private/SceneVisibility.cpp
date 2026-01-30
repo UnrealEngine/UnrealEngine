@@ -60,6 +60,7 @@
 #include "DecalRenderingCommon.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "DecalRenderingShared.h"
+#include "SceneCulling/SceneCullingRenderer.h"
 
 bool GDistanceCullToSphereEdge = true;
 static FAutoConsoleVariableRef CVarDistanceCullToSphereEdge(
@@ -1237,6 +1238,7 @@ FRelevancePacket::FRelevancePacket(
 	const FViewInfo& InView,
 	int32 InViewIndex,
 	const FFilterStaticMeshesForViewData& InViewData,
+	FSceneCullingRendererHierarchicalCullingQuery* InSceneCullingQuery,
 	uint8* InMarkMasks,
 	const UE::Tasks::FTask& InPrerequisitesTask)
 	: CurrentWorldTime(InView.Family->Time.GetWorldTimeSeconds())
@@ -1249,6 +1251,7 @@ FRelevancePacket::FRelevancePacket(
 	, ViewBit(1 << InViewIndex)
 	, ViewData(InViewData)
 	, DynamicPrimitiveViewMasks(TaskData.DynamicMeshElements.PrimitiveViewMasks)
+	, SceneCullingQuery(InSceneCullingQuery)
 	, MarkMasks(InMarkMasks)
 	, PrerequisitesTask(InPrerequisitesTask)
 	, Input(TaskConfig.Relevance.NumPrimitivesPerPacket)
@@ -1907,6 +1910,12 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			continue;
 		}
 
+		if (SceneCullingQuery)
+		{
+			// Enqueue a scene culling context query (hierarchical instance culling), may or may not execute at once or run async.
+			SceneCullingQuery->QueueVisiblePrimitive(BitIndex);
+		}
+
 #if WITH_EDITOR
 		auto CollectNaniteInstanceDraws = [](
 			const FPrimitiveSceneInfo& PrimitiveSceneInfo,
@@ -2142,6 +2151,11 @@ FComputeAndMarkRelevance::FComputeAndMarkRelevance(FVisibilityTaskData& InTaskDa
 	, bLaunchOnAddPrimitive(TaskData.TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
 	, bFinished(!bLaunchOnAddPrimitive)
 {
+	if (FSceneCullingRenderer* SceneCullingRenderer = TaskData.SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>())
+	{
+		SceneCullingQuery = SceneCullingRenderer->GetPrimaryViewHierarchicalCullingQuery(View.SceneRendererPrimaryViewId);
+	}
+	
 	MarkMasks = (uint8*)TaskData.Allocator.Malloc(NumMeshes + 31, 8); // some padding to simplify the high speed transpose
 	FMemory::Memzero(MarkMasks, NumMeshes + 31);
 	Packets.Reserve(InTaskData.TaskConfig.Relevance.NumEstimatedPackets);
@@ -6440,4 +6454,12 @@ void FLODSceneTree::HideNodeChildren(FSceneViewState* ViewState, FLODSceneNode& 
 			}
 		}
 	}
+}
+
+float CalcStaticMeshLODScreenMultipleForRadius(const FMatrix& ProjMatrix, float ViewLODDistanceFactor)
+{
+	const float LODDistanceScale = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * ViewLODDistanceFactor;
+	// Note: to calculate the factor to use with the primitive/instance radius, we omit the 0.5 factor needed here that is used elswhere when used with the "size" AKA diameter of the object.
+	const float ScreenMultiple = FMath::Max(ProjMatrix.M[0][0], ProjMatrix.M[1][1]) / LODDistanceScale;
+	return ScreenMultiple;
 }

@@ -8,6 +8,8 @@
 class FSceneCulling;
 class FSceneInstanceCullResult;
 class FSceneInstanceCullingQuery;
+class FSceneCullingRenderer;
+class FSceneCullingRendererHierarchicalCullingQuery;
 
 BEGIN_SHADER_PARAMETER_STRUCT( FInstanceHierarchyParameters, )
 	SHADER_PARAMETER(uint32, NumCellsPerBlockLog2)
@@ -34,8 +36,13 @@ class FSceneCullingRenderer : public ISceneExtensionRenderer
 	DECLARE_SCENE_EXTENSION_RENDERER(FSceneCullingRenderer, FSceneCulling);
 public:
 	friend class FSceneInstanceCullingQuery;
+	friend class FSceneCullingRendererHierarchicalCullingQuery;
 
 	FSceneCullingRenderer(FSceneRendererBase& InSceneRenderer, FSceneCulling& InSceneCulling) : ISceneExtensionRenderer(InSceneRenderer), SceneCulling(InSceneCulling) {}
+
+	//~ Begin ISceneExtensionRenderer Interface.
+	virtual void PreVisibilityTasks(FRDGBuilder& GraphBuilder) override;
+	//~ End ISceneExtensionRenderer Interface.
 
 	inline bool IsEnabled() const { return SceneCulling.IsEnabled(); }
 
@@ -60,6 +67,29 @@ public:
 	 */
 	void DebugRender(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
 
+	/**
+	 * Returns true if the system is enabled and there exists any primitives providing hierarchical instance culling data.
+	 */
+	bool UseHierarchicalCPUCulling() const { return bIsHierarchicalCPUCullingActive; }
+
+	/** 
+	 * Create a query for hierarchical CPU instance culling with a lifetime managed by FSceneRenderer::Allocator.
+	 * Safe to call from multiple threads.
+	 */
+	FSceneCullingRendererHierarchicalCullingQuery* CreateHierarchicalCullingQuery(const FCullingVolume& InCullingVolume, const FVector& InOriginForDistanceCulling, float ScreenMultipleForLOD);
+
+	/**
+	 * Primary (SceneRenderer.View) queries are always created if the data is available and can be accessed through the view index.
+	 */
+	FSceneCullingRendererHierarchicalCullingQuery* GetPrimaryViewHierarchicalCullingQuery(int32 ViewIndex)
+	{
+		if (PrimaryCullingQueries.IsValidIndex(ViewIndex))
+		{
+			return PrimaryCullingQueries[ViewIndex];
+		}
+		return nullptr;
+	};
+
 private:
 	FSceneCulling& SceneCulling;
 	using FSpatialHash = FSceneCulling::FSpatialHash;
@@ -72,6 +102,11 @@ private:
 	FRDGBuffer* ExplicitChunkBoundsRDG = nullptr;
 	FRDGBuffer* ExplicitChunkCellIdsRDG = nullptr;
 	FRDGBuffer* UsedChunkIdMaskRDG = nullptr;
+
+	TArray<FSceneCullingRendererHierarchicalCullingQuery*, TInlineAllocator<4, SceneRenderingAllocator>> PrimaryCullingQueries;
+	// Bit map using non-persistent primitive index to determine if a primitive has any culling data.
+	TBitArray<SceneRenderingAllocator> PrimitivesWithHierachicalCullingInfoMap;
+	bool bIsHierarchicalCPUCullingActive = false;
 };
 
 /**
@@ -167,4 +202,61 @@ public:
 	FSceneCullingRenderer* SceneCullingRenderer = nullptr;
 	uint32 UncullableItemChunksOffset = 0;
 	uint32 UncullableNumItemChunks = 0;
+};
+
+/**
+ * Query for hierarchical instance culling on the CPU against a FCullingVolume.
+ */
+class FSceneCullingRendererHierarchicalCullingQuery
+{
+public:
+	FSceneCullingRendererHierarchicalCullingQuery(
+		const FCullingVolume& InCullingVolume,
+		const FVector& InOriginForDistanceCulling,
+		float InScreenMultipleForLOD,
+		FSceneCullingRenderer& InSceneCullingRenderer);
+	
+	const FCullingVolume	CullingVolume;
+	const FVector			OriginForDistanceCulling;
+	const float				ScreenMultipleForLOD;
+
+	/**
+	 * Queue a visible primitive for processing in this context, it may run async. 
+	 * If the primitive has hierarchical culling data (either precomputed or dynamic), the corresponding sub-ranges are processed and marked.
+	 * Thread safe in the case that no two threads call with the same primitive.
+	 */
+	void QueueVisiblePrimitive(int32 ScenePrimitiveIndex);
+
+	/**
+	 * 
+	 */
+	const FSceneCulling::FPrimitiveCullingInfo* GetCullingInfo(FPersistentPrimitiveIndex PersistentPrimitiveIndex);
+
+	bool IsVisible(const FSceneCulling::FPrimitiveCullingInfo& PrimitiveCullingInfo, int32 SubIndex) const
+	{ 
+		return HashGroupVisibilityMask[PrimitiveCullingInfo.HashGroupVisibilityOffset * NumBitsPerDWORD + SubIndex]; 
+	}
+
+	bool IsLODVisible(const FSceneCulling::FPrimitiveCullingInfo& PrimitiveCullingInfo, int32 SubIndex, const FVector2f& InCurrentLODRange)
+	{
+		const FVector2f& GroupMinMaxFootprint = HashGroupMinMaxFootprints[PrimitiveCullingInfo.HashGroupLODOffset + SubIndex];
+		return GroupMinMaxFootprint.X <= InCurrentLODRange.Y && GroupMinMaxFootprint.Y >= InCurrentLODRange.X; 
+	}
+
+	/**
+	 * Thread safe in the case that no two threads call with the same primitive.
+	 */
+	void ComputeCulling(const FSceneCulling::FPrimitiveCullingInfo& CullingInfo, const FPrimitiveSceneInfo* PrimitiveSceneInfo);
+
+private:
+	FSceneCullingRenderer& SceneCullingRenderer;
+	/**
+	 * Allocated bits, initially cleared (hidden).
+	 */
+	TBitArray<SceneRenderingAllocator> HashGroupVisibilityMask;
+	/**
+	 * Allocated min/max footprints
+	 */
+	TArray<FVector2f> HashGroupMinMaxFootprints;
+
 };

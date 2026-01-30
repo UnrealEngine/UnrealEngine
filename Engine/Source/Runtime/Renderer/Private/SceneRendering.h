@@ -2040,6 +2040,9 @@ public:
 	/** The scene being rendered. */
 	FScene* Scene = nullptr;
 
+	/** Linear bulk allocator with a lifetime tied to the scene renderer. */
+	FSceneRenderingBulkObjectAllocator Allocator;
+
 	FSceneRendererBase() {}
 	FSceneRendererBase(FScene& InScene) : Scene(&InScene) {}
 
@@ -2104,9 +2107,6 @@ class FSceneRenderer : public FSceneRendererBase
 public:
 	/** Defines which objects we want to render in the EarlyZPass. */
 	FDepthPassInfo DepthPass;
-
-	/** Linear bulk allocator with a lifetime tied to the scene renderer. */
-	FSceneRenderingBulkObjectAllocator Allocator;
 
 	/** The view family being rendered.  This references the Views array. */
 	FViewFamilyInfo ViewFamily;
@@ -2684,8 +2684,6 @@ private:
 	void ComputeFamilySize();
 
 	friend class FVisibilityTaskData;
-
-	void SetupMeshPasses(IVisibilityTaskData& TaskData, FExclusiveDepthStencil::Type BasePassDepthStencilAccess, FInstanceCullingManager& InstanceCullingManager);
 
 	void PrepareViewStateForVisibility(const FSceneTexturesConfig& SceneTexturesConfig);
 
