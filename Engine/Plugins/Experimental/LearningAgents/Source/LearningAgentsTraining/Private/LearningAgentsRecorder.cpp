@@ -251,6 +251,9 @@ void ULearningAgentsRecorder::OnAgentsRemoved_Implementation(const TArray<int32>
 		{
 			FLearningAgentsRecord& Record = Recording->Records.AddDefaulted_GetRef();
 			Record.Blob = NewObject<ULearningAgentsRecordBlob>(Recording);
+			Record.SchemaName = Recording->NewSchemaName;
+			Record.Tags.AddTag(Recording->NewTag);
+
 			RecordBuffers[AgentId].CopyToRecord(Record);
 			RecordBuffers[AgentId].Empty();
 		}
@@ -271,6 +274,9 @@ void ULearningAgentsRecorder::OnAgentsReset_Implementation(const TArray<int32>& 
 		{
 			FLearningAgentsRecord& Record = Recording->Records.AddDefaulted_GetRef();
 			Record.Blob = NewObject<ULearningAgentsRecordBlob>(Recording);
+			Record.SchemaName = Recording->NewSchemaName;
+			Record.Tags.AddTag(Recording->NewTag);
+
 			RecordBuffers[AgentId].CopyToRecord(Record);
 			RecordBuffers[AgentId].Empty();
 		}
@@ -341,6 +347,9 @@ void ULearningAgentsRecorder::EndRecording()
 		{
 			FLearningAgentsRecord& Record = Recording->Records.AddDefaulted_GetRef();
 			Record.Blob = NewObject<ULearningAgentsRecordBlob>(Recording);
+			Record.SchemaName = Recording->NewSchemaName;
+			Record.Tags.AddTag(Recording->NewTag);
+
 			RecordBuffers[AgentId].CopyToRecord(Record);
 			RecordBuffers[AgentId].Empty();
 		}
