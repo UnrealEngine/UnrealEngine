@@ -372,8 +372,8 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(Audio::FMultichannelBufferVi
 		int32 NumSamplesRemaining = SourceAudio.Num() - NumSamplesConsumed;
 		if (NumSamplesConsumed < SourceAudio.Num())
 		{
-			// move the last frame of samples to the start of the SourceBuffer for future processing
-			check(NumSamplesRemaining == NumChannels);
+			// move remaining samples to the start of the SourceBuffer for future processing
+			check(NumSamplesRemaining % NumChannels == 0);
 			FMemory::Memmove(SourceAudio.GetData(), SourceAudio.GetData() + NumSamplesConsumed, NumSamplesRemaining * sizeof(float));
 		}
 		SourceAudio.SetNum(NumSamplesRemaining, EAllowShrinking::No);
