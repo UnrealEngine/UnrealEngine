@@ -24,6 +24,32 @@ void GlobalRegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
 namespace UE::LLMPrivate
 {
 
+class FTagData;
+
+namespace CsvWriter
+{
+
+struct FColumnKey
+{
+	const FTagData* SystemsTag = nullptr;
+	const FTagData* CodeOrContentTag = nullptr;
+	bool operator==(const FColumnKey& Other) const;
+
+	friend uint32 GetTypeHash(const FColumnKey& Key)
+	{
+		constexpr uint32 HashPrime = 101;
+		return ::GetTypeHash(Key.SystemsTag) * HashPrime + ::GetTypeHash(Key.CodeOrContentTag);
+	}
+};
+
+struct FColumnData
+{
+	int64 Size = 0;
+	bool bInitialized = false;
+};
+
+} // namespace UE::LLMPrivate::CsvWriter
+
 struct FTagDataNameKey
 {
 	FName Name;
@@ -269,19 +295,7 @@ private:
 		const FTagData* OverrideTrackedTotalName, const FTagData* OverrideUntaggedName, int64 TrackedTotal,
 		UE::LLM::ESizeParams SizeParams);
 
-	struct FColumnKey
-	{
-		const FTagData* SystemsTag = nullptr;
-		const FTagData* CodeOrContentTag = nullptr;
-		bool operator==(const FColumnKey& Other) const;
-	};
-	friend uint32 GetTypeHash(const FColumnKey& Key);
-	struct FColumnData
-	{
-		int64 Size = 0;
-		bool bInitialized = false;
-	};
-	TLLMMap<FColumnKey, FColumnData> Columns;
+	TLLMMap<CsvWriter::FColumnKey, CsvWriter::FColumnData> Columns;
 	FArchive* Archive;
 	double LastWriteTime;
 	int32 WriteCount;
@@ -323,11 +337,13 @@ public:
 		const FTagData* OverrideTrackedTotalName, const FTagData* OverrideUntaggedName, int64 TrackedTotal,
 		UE::LLM::ESizeParams SizeParams);
 protected:
-	void RecordTagToCsv(int32 CsvCategoryIndex, const FTagData* TagData, int64 TagSize);
+	void RecordTagToCsv(int32 CsvCategoryIndex, const CsvWriter::FColumnKey& ColumnKey, int64 Size);
 #if LLM_CSV_PROFILER_WRITER_ENABLED
 	ELLMTracker Tracker;
-	TLLMMap<const FTagData*, FName> TagDataToCsvStatName;
+	TLLMMap<CsvWriter::FColumnKey, FName> ColumnKeyDataToCsvStatName;
 #endif
+private:
+	TLLMMap<CsvWriter::FColumnKey, CsvWriter::FColumnData> Columns;
 };
 
 /** Per-thread state in an LLMTracker. */
