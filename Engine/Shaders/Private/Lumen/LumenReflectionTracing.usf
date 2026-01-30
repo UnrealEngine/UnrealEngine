@@ -299,16 +299,16 @@ Texture2DArray<uint> TraceMaterialId;
 
 groupshared uint SharedGlobalTraceTexelStartOffset;
 
-//@todo - ordered compaction for non-wave ops path
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 	groupshared uint SharedGroupSum;
 #else
 	groupshared uint SharedTraceTexelAllocator;
 	groupshared uint SharedTraceTexels[THREADGROUP_SIZE];
 #endif
 
-#if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OPS
-	WAVESIZE(32)
+//#TODO: Order groups of traces, so that they aren't randomly scrambled
+#if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OP_WAVE_SIZE > 0
+	WAVESIZE(WAVE_OP_WAVE_SIZE)
 #endif
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ReflectionCompactTracesCS(
@@ -316,7 +316,7 @@ void ReflectionCompactTracesCS(
 	uint GroupThreadId : SV_GroupThreadID)
 {
 	if (GroupThreadId == 0)
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 	{
 		SharedGroupSum = 0;
 	}
@@ -373,7 +373,7 @@ void ReflectionCompactTracesCS(
 				&& (CullByDistanceFromCamera == 0 || SceneDepth < CompactionTracingEndDistanceFromCamera)
 				&& TraceHitDistance <= CompactionMaxTraceDistance)
 			{
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 				bTraceValid = true;
 				TraceTexelForThisThread = EncodeTraceTexel(ReflectionTracingCoord.Coord, ReflectionTracingCoord.ClosureIndex);
 #else
@@ -387,8 +387,7 @@ void ReflectionCompactTracesCS(
 
 	GroupMemoryBarrierWithGroupSync();
 
-#if WAVE_OPS
-
+#if WAVE_OP_WAVE_SIZE > 0
 	const uint LastLaneIndex = WaveGetLaneCount() - 1;
 	const uint LaneIndex = WaveGetLaneIndex();
 	const uint OffsetInWave = WavePrefixCountBits(bTraceValid);
@@ -416,7 +415,7 @@ void ReflectionCompactTracesCS(
 		RWCompactedTraceTexelData[SharedGlobalTraceTexelStartOffset + OffsetInGroup] = TraceTexelForThisThread;
 	}
 
-#else // !WAVE_OPS
+#else // !WAVE_OP_WAVE_SIZE > 0
 	uint ThreadIndex = GroupThreadId;
 
 	if (ThreadIndex == 0)

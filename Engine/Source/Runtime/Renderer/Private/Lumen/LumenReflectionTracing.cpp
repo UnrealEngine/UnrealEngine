@@ -526,12 +526,24 @@ class FReflectionCompactTracesCS : public FGlobalShader
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
-		if (PermutationVector.Get<FWaveOps>() && !RHISupportsWaveOperations(Parameters.Platform))
+		if (!UE::ShaderPermutationUtils::ShouldCompileWithWaveSize(Parameters, PermutationVector.Get<FWaveOpWaveSize>()))
 		{
 			return false;
 		}
 
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!UE::ShaderPermutationUtils::ShouldPrecacheWithWaveSize(Parameters, PermutationVector.Get<FWaveOpWaveSize>()))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
 	}
 
 	static uint32 GetThreadGroupSize(uint32 GroupSizeInTracingTiles)
@@ -557,21 +569,23 @@ class FReflectionCompactTracesCS : public FGlobalShader
 	}
 
 	class FTraceCompactionMode : SHADER_PERMUTATION_ENUM_CLASS("TRACE_COMPACTION_MODE", LumenReflections::ETraceCompactionMode);
-	class FWaveOps : SHADER_PERMUTATION_BOOL("WAVE_OPS");
+	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
 	class FThreadGroupSize : SHADER_PERMUTATION_SPARSE_INT("THREADGROUP_SIZE", 64, 128, 256, 512, 1024);
-	using FPermutationDomain = TShaderPermutationDomain<FTraceCompactionMode, FWaveOps, FThreadGroupSize>;
+	using FPermutationDomain = TShaderPermutationDomain<FTraceCompactionMode, FWaveOpWaveSize, FThreadGroupSize>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
-
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-
-		if (PermutationVector.Get<FWaveOps>())
+		if (PermutationVector.Get<FWaveOpWaveSize>() > 0)
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+		}
+
+		if (PermutationVector.Get<FWaveOpWaveSize>() == 32)
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 		}
 	}
 };
@@ -860,14 +874,7 @@ FCompactedReflectionTraceParameters LumenReflections::CompactTraces(
 	FRDGBufferRef CompactedTraceTexelAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("Lumen.Reflections.CompactedTraceTexelAllocator"));
 	const int32 NumCompactedTraceTexelDataElements = ReflectionTracingParameters.ReflectionTracingBufferSize.X * ReflectionTracingParameters.ReflectionTracingBufferSize.Y * ClosureCount;
 	FRDGBufferRef CompactedTraceTexelData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumCompactedTraceTexelDataElements), TEXT("Lumen.Reflections.CompactedTraceTexelData"));
-
-	const bool bWaveOps = GLumenReflectionTraceCompactionWaveOps != 0 
-		&& Lumen::UseWaveOps(View.GetShaderPlatform())
-		&& GRHIMinimumWaveSize <= 32 
-		&& GRHIMaximumWaveSize >= 32;
-
-	// Only the wave ops path maintains trace order, switch to smaller groups without it to preserve coherency in the traces
-	const uint32 CompactionThreadGroupSize = FReflectionCompactTracesCS::GetThreadGroupSize(bWaveOps ? GLumenReflectionTraceCompactionGroupSizeInTiles : 1);
+	const uint32 CompactionThreadGroupSize = FReflectionCompactTracesCS::GetThreadGroupSize(GLumenReflectionTraceCompactionGroupSizeInTiles);
 	FRDGBufferRef ReflectionCompactionIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.Reflections.CompactionIndirectArgs"));
 
 	{
@@ -890,6 +897,20 @@ FCompactedReflectionTraceParameters LumenReflections::CompactTraces(
 	}
 
 	{
+		uint32 WaveOpWaveSize = 0;
+		if (Lumen::UseWaveOps(View.GetShaderPlatform()) && GLumenReflectionTraceCompactionWaveOps != 0)
+		{
+			// Prefer wave32 as for some reason it's faster in practice
+			if (GRHIMinimumWaveSize <= 32 && GRHIMaximumWaveSize >= 32)
+			{
+				WaveOpWaveSize = 32;
+			}
+			else if (GRHIMinimumWaveSize <= 64 && GRHIMaximumWaveSize >= 64)
+			{
+				WaveOpWaveSize = 64;
+			}
+		}
+
 		FReflectionCompactTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionCompactTracesCS::FParameters>();
 		PassParameters->TracingParameters = TracingParameters;
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
@@ -905,13 +926,13 @@ FCompactedReflectionTraceParameters LumenReflections::CompactTraces(
 	
 		FReflectionCompactTracesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FReflectionCompactTracesCS::FTraceCompactionMode>(TraceCompactionMode);
-		PermutationVector.Set<FReflectionCompactTracesCS::FWaveOps>(bWaveOps);
+		PermutationVector.Set<FReflectionCompactTracesCS::FWaveOpWaveSize>(WaveOpWaveSize);
 		PermutationVector.Set<FReflectionCompactTracesCS::FThreadGroupSize>(CompactionThreadGroupSize);
 		auto ComputeShader = View.ShaderMap->GetShader<FReflectionCompactTracesCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			bWaveOps ? RDG_EVENT_NAME("CompactTracesOrderedWaveOps %u", CompactionThreadGroupSize) : RDG_EVENT_NAME("CompactTraces"),
+			RDG_EVENT_NAME("CompactTraces WaveOpSize:%d ThreadGroupSize%u", WaveOpWaveSize, CompactionThreadGroupSize),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
@@ -946,6 +967,11 @@ FCompactedReflectionTraceParameters LumenReflections::CompactTraces(
 	// Sort by material
 	if (bSortByMaterial)
 	{
+		const bool bWaveOps = GLumenReflectionTraceCompactionWaveOps != 0
+			&& Lumen::UseWaveOps(View.GetShaderPlatform())
+			&& GRHIMinimumWaveSize <= 32
+			&& GRHIMaximumWaveSize >= 32;
+
 		FRDGBufferRef SortedCompactedTraceTexelData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumCompactedTraceTexelDataElements), TEXT("Lumen.Reflections.CompactedTraceTexelData"));
 
 		FReflectionSortTracesByMaterialCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionSortTracesByMaterialCS::FParameters>();
