@@ -111,6 +111,8 @@ private:
 		uint32 UpdateCounter                     = 0;
 		uint32 InstanceSceneDataOffset           = 0;
 		uint32 NumInstanceSceneDataEntries       = 0;
+		uint32 BoneMapBufferOffset               = INDEX_NONE;
+		uint32 BoneMapBufferCount                = 0;
 		uint32 ObjectSpaceBufferOffset           = INDEX_NONE;
 		uint32 ObjectSpaceBufferCount            = 0;
 		uint32 HierarchyBufferOffset             = INDEX_NONE;
@@ -119,7 +121,8 @@ private:
 		uint32 TransformBufferCount              = 0;
 		uint32 UniqueAnimationCount              = 1;
 		uint16 MaxTransformCount                 = 0;
-		uint16 MaxHierarchyCount                 = 0;
+		uint16 MaxBoneMapCount                   = 0;
+		uint16 MaxBoneHierarchyCount             = 0;
 		uint16 MaxObjectSpaceCount               = 0;
 		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::All;
 		uint8  MaxInfluenceCount                 = 0;
@@ -153,8 +156,8 @@ private:
 
 		void Validate() const
 		{
-			check(HierarchyBufferOffset	<= SKINNING_BUFFER_HIERARCHY_OFFSET_MAX);
 			check(TransformBufferOffset	<= SKINNING_BUFFER_TRANSFORM_OFFSET_MAX);
+			check(HierarchyBufferOffset == INDEX_NONE || HierarchyBufferOffset <= SKINNING_BUFFER_HIERARCHY_OFFSET_MAX);
 			check(ObjectSpaceBufferOffset == INDEX_NONE || ObjectSpaceBufferOffset <= SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX);
 			check(MaxInfluenceCount		<= SKINNING_BUFFER_INFLUENCE_MAX);
 		}
@@ -166,6 +169,7 @@ private:
 		FBuffers();
 
 		TPersistentByteAddressBuffer<FSkinningHeader> HeaderDataBuffer;
+		TPersistentByteAddressBuffer<uint32> BoneMapBuffer;
 		TPersistentByteAddressBuffer<uint32> BoneHierarchyBuffer;
 		TPersistentByteAddressBuffer<float> BoneObjectSpaceBuffer;
 		FPersistentCompressedBoneTransformBuffer TransformDataBuffer;
@@ -177,6 +181,7 @@ private:
 	{
 	public:
 		TByteAddressBufferScatterUploader<FSkinningHeader> HeaderDataUploader;
+		TByteAddressBufferScatterUploader<uint32> BoneMapUploader;
 		TByteAddressBufferScatterUploader<uint32> BoneHierarchyUploader;
 		TByteAddressBufferScatterUploader<float> BoneObjectSpaceUploader;
 		FCompressedBoneTransformBufferScatterUploader TransformDataUploader;
@@ -213,8 +218,9 @@ private:
 private:
 	bool GetHeaderFromMeshObject(const FSkeletalMeshObject* MeshObject, FHeaderData*& OutHeaderData, int32& OutPrimitiveIndex);
 
+	FSpanAllocator BoneMapAllocator;
+	FSpanAllocator BoneHierarchyAllocator;
 	FSpanAllocator ObjectSpaceAllocator;
-	FSpanAllocator HierarchyAllocator;
 	FSpanAllocator TransformAllocator;
 	TSparseArray<FHeaderData> HeaderDatas;
 	TSet<int32> AllocatedHeaderDataIndices;

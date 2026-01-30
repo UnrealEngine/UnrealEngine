@@ -98,12 +98,9 @@ enum class EBoneTransformStorageMode : uint8
 	// Transforms are stored directly without modification on the GPU. This may require a section bone map buffer indirection on the GPU.
 	Direct,
 
-	// Transforms are stored with a built-in bone map indirection for the specific LOD. This representation is only valid for the current LOD.
+	// Transforms are stored with a built-in bone map indirection for the specific LOD.
 	BoneMap
 };
-
-// Returns the globally configured bone transform storage mode.
-EBoneTransformStorageMode GetBoneTransformStorageMode();
 
 // If true, the skinning scene extension supports GPU skin skeletal mesh objects.
 ENGINE_API extern bool IsGPUSkinSceneExtensionEnabled();

@@ -106,7 +106,7 @@ void FAnimRuntimeTransformProvider::ProvideAnimRuntimeTransforms(FSkinningTransf
 						{
 							uint32 DstTransformIndex = 0;
 
-							for (uint32 SrcTransformIndex : Proxy->GetBoneHierarchy())
+							for (uint32 SrcTransformIndex : Proxy->GetBoneMap())
 							{
 								DstTransforms[DstTransformIndex] = SrcTransforms[SrcTransformIndex];
 								DstTransformIndex++;
@@ -126,7 +126,7 @@ void FAnimRuntimeTransformProvider::ProvideAnimRuntimeTransforms(FSkinningTransf
 						{
 							uint32 DstTransformIndex = 0;
 
-							for (uint32 SrcTransformIndex : Proxy->GetBoneHierarchy())
+							for (uint32 SrcTransformIndex : Proxy->GetBoneMap())
 							{
 								SetCompressedBoneTransformIdentity(DstTransforms[DstTransformIndex]);
 								DstTransformIndex++;

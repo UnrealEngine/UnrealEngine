@@ -30,6 +30,7 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Num Updates"), STAT_SkinningSceneExtension_NumU
 
 DECLARE_SKINNING_MEMORY_STAT(TEXT("Header Buffer Size"), STAT_SkinningSceneExtension_HeaderBufferSize, STATGROUP_SkinningSceneExtension);
 DECLARE_SKINNING_MEMORY_STAT(TEXT("Bone Transform Buffer Size"), STAT_SkinningSceneExtension_BoneTransformBufferSize, STATGROUP_SkinningSceneExtension);
+DECLARE_SKINNING_MEMORY_STAT(TEXT("Bone Map Buffer Size"), STAT_SkinningSceneExtension_BoneMapBufferSize, STATGROUP_SkinningSceneExtension);
 DECLARE_SKINNING_MEMORY_STAT(TEXT("Bone Hierarchy Buffer Size"), STAT_SkinningSceneExtension_BoneHierarchyBufferSize, STATGROUP_SkinningSceneExtension);
 DECLARE_SKINNING_MEMORY_STAT(TEXT("Bone Object Space Buffer Size"), STAT_SkinningSceneExtension_BoneObjectSpaceBufferSize, STATGROUP_SkinningSceneExtension);
 DECLARE_SKINNING_MEMORY_STAT(TEXT("Bone Transform Upload Size"), STAT_SkinningSceneExtension_BoneTransformUploadSize, STATGROUP_SkinningSceneExtension);
@@ -113,6 +114,7 @@ static FAutoConsoleVariableRef CVarSkinningDefaultAnimationMinScreenSize(
 
 BEGIN_UNIFORM_BUFFER_STRUCT(FSkinningSceneParameters, RENDERER_API)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, Headers)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneMap)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneHierarchy)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneObjectSpace)
 	SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(BoneTransforms)
@@ -167,6 +169,7 @@ static void GetDefaultSkinningParameters(FSkinningSceneParameters& OutParameters
 {
 	auto DefaultBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
 	OutParameters.Headers			= DefaultBuffer;
+	OutParameters.BoneMap			= DefaultBuffer;
 	OutParameters.BoneHierarchy		= DefaultBuffer;
 	OutParameters.BoneObjectSpace	= DefaultBuffer;
 	OutParameters.BoneTransforms	= GetCompressedBoneTransformSRV(GraphBuilder, (GetDefaultCompressedBoneTransformBuffer(GraphBuilder)));
@@ -240,7 +243,9 @@ void FSkinningSceneExtension::SetEnabled(bool bEnabled)
 		else
 		{
 			Buffers = nullptr;
-			HierarchyAllocator.Reset();
+			BoneMapAllocator.Reset();
+			BoneHierarchyAllocator.Reset();
+			ObjectSpaceAllocator.Reset();
 			TransformAllocator.Reset();
 			HeaderDatas.Reset();
 			BatchHeaderDatas.Reset();
@@ -258,6 +263,7 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	}
 
 	FRDGBufferRef HeaderBuffer = nullptr;
+	FRDGBufferRef BoneMapBuffer = nullptr;
 	FRDGBufferRef BoneHierarchyBuffer = nullptr;
 	FRDGBufferRef BoneObjectSpaceBuffer = nullptr;
 	FRDGBufferRef TransformBuffer = nullptr;
@@ -275,7 +281,8 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 
 	const uint32 MinHeaderDataSize = (HeaderDatas.GetMaxIndex() + 1);
 	const uint32 MinTransformDataSize = TransformAllocator.GetMaxSize();
-	const uint32 MinHierarchyDataSize = HierarchyAllocator.GetMaxSize();
+	const uint32 MinBoneMapDataSize = BoneMapAllocator.GetMaxSize();
+	const uint32 MinBoneHierarchyDataSize = BoneHierarchyAllocator.GetMaxSize();
 	const uint32 MinObjectSpaceDataSize = ObjectSpaceAllocator.GetMaxSize();
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
@@ -288,10 +295,16 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 			MinHeaderDataSize
 		);
 
+		BoneMapBuffer = Uploader->BoneMapUploader.ResizeAndUploadTo(
+			GraphBuilder,
+			Buffers->BoneMapBuffer,
+			MinBoneMapDataSize
+		);
+
 		BoneHierarchyBuffer = Uploader->BoneHierarchyUploader.ResizeAndUploadTo(
 			GraphBuilder,
 			Buffers->BoneHierarchyBuffer,
-			MinHierarchyDataSize
+			MinBoneHierarchyDataSize
 		);
 
 		BoneObjectSpaceBuffer = Uploader->BoneObjectSpaceUploader.ResizeAndUploadTo(
@@ -311,7 +324,8 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	else
 	{
 		HeaderBuffer			= Buffers->HeaderDataBuffer.ResizeBufferIfNeeded(GraphBuilder, MinHeaderDataSize);
-		BoneHierarchyBuffer		= Buffers->BoneHierarchyBuffer.ResizeBufferIfNeeded(GraphBuilder, MinHierarchyDataSize);
+		BoneMapBuffer			= Buffers->BoneMapBuffer.ResizeBufferIfNeeded(GraphBuilder, MinBoneMapDataSize);
+		BoneHierarchyBuffer		= Buffers->BoneHierarchyBuffer.ResizeBufferIfNeeded(GraphBuilder, MinBoneHierarchyDataSize);
 		BoneObjectSpaceBuffer	= Buffers->BoneObjectSpaceBuffer.ResizeBufferIfNeeded(GraphBuilder, MinObjectSpaceDataSize);
 		TransformBuffer			= Buffers->TransformDataBuffer.ResizeBufferIfNeeded(GraphBuilder, MinTransformDataSize);
 	}
@@ -321,6 +335,7 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 		INC_DWORD_STAT_BY(STAT_SkinningSceneExtension_NumPrimitives, HeaderDatas.Num());
 		INC_MEMORY_STAT_BY(STAT_SkinningSceneExtension_HeaderBufferSize, HeaderBuffer->Desc.GetSize());
 		INC_MEMORY_STAT_BY(STAT_SkinningSceneExtension_BoneTransformBufferSize, TransformBuffer->Desc.GetSize());
+		INC_MEMORY_STAT_BY(STAT_SkinningSceneExtension_BoneMapBufferSize, BoneMapBuffer->Desc.GetSize());
 		INC_MEMORY_STAT_BY(STAT_SkinningSceneExtension_BoneHierarchyBufferSize, BoneHierarchyBuffer->Desc.GetSize());
 		INC_MEMORY_STAT_BY(STAT_SkinningSceneExtension_BoneObjectSpaceBufferSize, BoneObjectSpaceBuffer->Desc.GetSize());
 		INC_MEMORY_STAT_BY(STAT_SkinningSceneExtension_BoneTransformAllocatorSize, MinTransformDataSize * sizeof(FCompressedBoneTransform));
@@ -336,6 +351,7 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	if (OutParams != nullptr)
 	{
 		OutParams->Headers			= GraphBuilder.CreateSRV(HeaderBuffer);
+		OutParams->BoneMap			= GraphBuilder.CreateSRV(BoneMapBuffer);
 		OutParams->BoneHierarchy	= GraphBuilder.CreateSRV(BoneHierarchyBuffer);
 		OutParams->BoneObjectSpace	= GraphBuilder.CreateSRV(BoneObjectSpaceBuffer);
 		OutParams->BoneTransforms	= GetCompressedBoneTransformSRV(GraphBuilder, TransformBuffer);
@@ -422,7 +438,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 		{
 			uint32 CurrentTransformOffset;
 			uint32 PreviousTransformOffset;
-			uint32 HierarchyOffset;
+			uint32 BoneMapOffset;
 			EDirtyBoneTransforms DirtyBoneTransforms;
 		};
 
@@ -463,7 +479,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 
 				Offsets[TotalBatches].CurrentTransformOffset  = Header.TransformBufferOffset + ( Header.CurrentTransformSlot * Header.MaxTransformCount);
 				Offsets[TotalBatches].PreviousTransformOffset = Header.TransformBufferOffset + (!Header.CurrentTransformSlot * Header.MaxTransformCount);
-				Offsets[TotalBatches].HierarchyOffset = Header.HierarchyBufferOffset;
+				Offsets[TotalBatches].BoneMapOffset = Header.BoneMapBufferOffset;
 				Offsets[TotalBatches].DirtyBoneTransforms = EDirtyBoneTransforms::All;
 
 				++TotalBatches;
@@ -493,7 +509,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 							TotalBatchIndices,
 							Offsets[TotalBatchIndices].CurrentTransformOffset  * sizeof(FCompressedBoneTransform),
 							Offsets[TotalBatchIndices].PreviousTransformOffset * sizeof(FCompressedBoneTransform),
-							Offsets[TotalBatchIndices].HierarchyOffset * sizeof(uint32),
+							Offsets[TotalBatchIndices].BoneMapOffset * sizeof(uint32),
 							Offsets[TotalBatchIndices].DirtyBoneTransforms
 						);
 						++Range.Count;
@@ -518,7 +534,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				GraphBuilder,
 				ScatterUploadBuilder,
 				Parameters.BoneTransforms->GetParent(),
-				Parameters.BoneHierarchy
+				Parameters.BoneMap
 			);
 
 			TransformProvider->Broadcast(SkeletonRanges, Context);
@@ -571,7 +587,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				Proxies[PrimitiveCount] = Header.Proxy;
 				Offsets[PrimitiveCount].CurrentTransformOffset  = Header.TransformBufferOffset + ( Header.CurrentTransformSlot * Header.MaxTransformCount);
 				Offsets[PrimitiveCount].PreviousTransformOffset = Header.TransformBufferOffset + (!Header.CurrentTransformSlot * Header.MaxTransformCount);
-				Offsets[PrimitiveCount].HierarchyOffset = Header.HierarchyBufferOffset;
+				Offsets[PrimitiveCount].BoneMapOffset = Header.BoneMapBufferOffset;
 				Offsets[PrimitiveCount].DirtyBoneTransforms = Header.DirtyBoneTransforms;
 
 				Header.DirtyBoneTransforms = EDirtyBoneTransforms::None;
@@ -596,7 +612,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 					PrimitiveIndex,
 					Offsets[PrimitiveIndex].CurrentTransformOffset * sizeof(FCompressedBoneTransform),
 					Offsets[PrimitiveIndex].PreviousTransformOffset * sizeof(FCompressedBoneTransform),
-					Offsets[PrimitiveIndex].HierarchyOffset * sizeof(uint32),
+					Offsets[PrimitiveIndex].BoneMapOffset * sizeof(uint32),
 					Offsets[PrimitiveIndex].DirtyBoneTransforms
 				);
 				++Range.Count;
@@ -611,7 +627,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				GraphBuilder,
 				ScatterUploadBuilder,
 				Parameters.BoneTransforms->GetParent(),
-				Parameters.BoneHierarchy
+				Parameters.BoneMap
 			);
 
 			TransformProvider->Broadcast(PrimitiveRanges, Context);
@@ -623,7 +639,8 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 {
 	// Consolidate spans
 	ObjectSpaceAllocator.Consolidate();
-	HierarchyAllocator.Consolidate();
+	BoneMapAllocator.Consolidate();
+	BoneHierarchyAllocator.Consolidate();
 	TransformAllocator.Consolidate();
 
 	// Decide to defragment the buffer when the used size dips below a certain multiple of the max used size.
@@ -661,7 +678,8 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	}
 
 	ObjectSpaceAllocator.Reset();
-	HierarchyAllocator.Reset();
+	BoneMapAllocator.Reset();
+	BoneHierarchyAllocator.Reset();
 	TransformAllocator.Reset();
 	BatchHeaderDatas.Reset();
 	AllocatedHeaderDataIndices.Reset();
@@ -672,6 +690,12 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 		{
 			Data.TransformBufferOffset = INDEX_NONE;
 			Data.TransformBufferCount = 0;
+		}
+
+		if (Data.BoneMapBufferOffset != INDEX_NONE)
+		{
+			Data.BoneMapBufferOffset = INDEX_NONE;
+			Data.BoneMapBufferCount = 0;
 		}
 
 		if (Data.HierarchyBufferOffset != INDEX_NONE)
@@ -738,6 +762,7 @@ void FSkinningSceneExtension::WaitForHeaderDataUpdateTasks() const
 
 FSkinningSceneExtension::FBuffers::FBuffers()
 : HeaderDataBuffer(GSkinningBuffersHeaderDataMinSizeBytes >> 2u, TEXT("Skinning.HeaderData"))
+, BoneMapBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneMap"))
 , BoneHierarchyBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneHierarchy"))
 , BoneObjectSpaceBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneObjectSpace"))
 , TransformDataBuffer(GSkinningBuffersTransformDataMinSizeBytes >> 2u, TEXT("Skinning.BoneTransforms"))
@@ -793,9 +818,14 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 							SceneData->ObjectSpaceAllocator.Free(Data.ObjectSpaceBufferOffset, Data.ObjectSpaceBufferCount);
 						}
 
+						if (Data.BoneMapBufferOffset != INDEX_NONE)
+						{
+							SceneData->BoneMapAllocator.Free(Data.BoneMapBufferOffset, Data.BoneMapBufferCount);
+						}
+
 						if (Data.HierarchyBufferOffset != INDEX_NONE)
 						{
-							SceneData->HierarchyAllocator.Free(Data.HierarchyBufferOffset, Data.HierarchyBufferCount);
+							SceneData->BoneHierarchyAllocator.Free(Data.HierarchyBufferOffset, Data.HierarchyBufferCount);
 						}
 
 						if (Data.TransformBufferOffset != INDEX_NONE)
@@ -882,7 +912,8 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					NewHeader.Proxy                       = Proxy;
 					NewHeader.MeshObject                  = MeshObject;
 					NewHeader.MaxTransformCount           = Proxy->GetMaxBoneTransformCount();
-					NewHeader.MaxHierarchyCount           = Proxy->GetMaxBoneHierarchyCount();
+					NewHeader.MaxBoneMapCount             = Proxy->GetMaxBoneMapCount();
+					NewHeader.MaxBoneHierarchyCount       = Proxy->GetMaxBoneHierarchyCount();
 					NewHeader.MaxObjectSpaceCount         = Proxy->GetMaxBoneObjectSpaceCount();
 					NewHeader.MaxInfluenceCount           = Proxy->GetMaxBoneInfluenceCount();
 					NewHeader.UniqueAnimationCount        = Proxy->GetUniqueAnimationCount();
@@ -966,16 +997,17 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 					HeaderData.CurrentTransformSlot = !HeaderData.CurrentTransformSlot;
 				}
 
-				const bool bLODChanged                  = LODIndex != INDEX_NONE ? HeaderData.Proxy->SetLOD(LODIndex) : false;
+				const bool bUploadRequested             = LODIndex != INDEX_NONE ? HeaderData.Proxy->SetLOD(LODIndex) : false;
 				const bool bUniqueAnimationCountChanged = HeaderData.UniqueAnimationCount != HeaderData.Proxy->GetUniqueAnimationCount();
 
-				if (bLODChanged || bUniqueAnimationCountChanged)
+				if (bUploadRequested || bUniqueAnimationCountChanged)
 				{
-					NumAllocations += bLODChanged ? 1 : 0;
-					HeaderData.UniqueAnimationCount = HeaderData.Proxy->GetUniqueAnimationCount();
-					HeaderData.MaxTransformCount    = HeaderData.Proxy->GetMaxBoneTransformCount();
-					HeaderData.MaxHierarchyCount    = HeaderData.Proxy->GetMaxBoneHierarchyCount();
-					HeaderData.MaxObjectSpaceCount  = HeaderData.Proxy->GetMaxBoneObjectSpaceCount();
+					NumAllocations += bUploadRequested ? 1 : 0;
+					HeaderData.UniqueAnimationCount  = HeaderData.Proxy->GetUniqueAnimationCount();
+					HeaderData.MaxTransformCount     = HeaderData.Proxy->GetMaxBoneTransformCount();
+					HeaderData.MaxBoneMapCount       = HeaderData.Proxy->GetMaxBoneMapCount();
+					HeaderData.MaxBoneHierarchyCount = HeaderData.Proxy->GetMaxBoneHierarchyCount();
+					HeaderData.MaxObjectSpaceCount   = HeaderData.Proxy->GetMaxBoneObjectSpaceCount();
 
 					AllocationUpdateList.Emplace(PrimitiveIndex);
 				}
@@ -1086,6 +1118,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 				Data.ObjectSpaceBufferOffset	= SrcHeaderData.ObjectSpaceBufferOffset;
 				Data.ObjectSpaceBufferCount		= SrcHeaderData.ObjectSpaceBufferCount;
+				Data.BoneMapBufferOffset		= SrcHeaderData.BoneMapBufferOffset;
+				Data.BoneMapBufferCount			= SrcHeaderData.BoneMapBufferCount;
 				Data.HierarchyBufferOffset		= SrcHeaderData.HierarchyBufferOffset;
 				Data.HierarchyBufferCount		= SrcHeaderData.HierarchyBufferCount;
 				Data.TransformBufferOffset		= SrcHeaderData.TransformBufferOffset;
@@ -1103,9 +1137,14 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 						Data.ObjectSpaceBufferCount, (Data.MaxObjectSpaceCount * ObjectSpaceFloatCount),
 						*SkinnedAssetName, *SkeletonName);
 
-					checkf(Data.HierarchyBufferCount == Data.MaxHierarchyCount,
-						TEXT("Mismatch between HierarchyBufferCount=%d and MaxHierarchyCount=%d for mesh %s with skeleton %s."),
-						Data.HierarchyBufferCount, Data.MaxHierarchyCount,
+					checkf(Data.BoneMapBufferCount == Data.MaxBoneMapCount,
+						TEXT("Mismatch between BoneMapBufferCount=%d and MaxBoneMapCount=%d for mesh %s with skeleton %s."),
+						Data.BoneMapBufferCount, Data.MaxBoneMapCount,
+						*SkinnedAssetName, *SkeletonName);
+
+					checkf(Data.HierarchyBufferCount == Data.MaxBoneHierarchyCount,
+						TEXT("Mismatch between HierarchyBufferCount=%d and MaxBoneHierarchyCount=%d for mesh %s with skeleton %s."),
+						Data.HierarchyBufferCount, Data.MaxBoneHierarchyCount,
 						*SkinnedAssetName, *SkeletonName);
 
 					checkf(Data.TransformBufferCount == (Data.UniqueAnimationCount * Data.MaxTransformCount * 2u),
@@ -1138,15 +1177,32 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			}
 		}
 
-		const uint32 HierarchyNeededSize = Data.MaxHierarchyCount;
+		const uint32 BoneMapNeededSize = Data.MaxBoneMapCount;
+		if (BoneMapNeededSize != Data.BoneMapBufferCount)
+		{
+			if (Data.BoneMapBufferCount > 0)
+			{
+				SceneData->BoneMapAllocator.Free(Data.BoneMapBufferOffset, Data.BoneMapBufferCount);
+			}
+
+			Data.BoneMapBufferOffset = BoneMapNeededSize > 0 ? SceneData->BoneMapAllocator.Allocate(BoneMapNeededSize) : INDEX_NONE;
+			Data.BoneMapBufferCount = BoneMapNeededSize;
+
+			if (!bForceFullUpload)
+			{
+				bRequireUpload = true;
+			}
+		}
+
+		const uint32 HierarchyNeededSize = Data.MaxBoneHierarchyCount;
 		if (HierarchyNeededSize != Data.HierarchyBufferCount)
 		{
 			if (Data.HierarchyBufferCount > 0)
 			{
-				SceneData->HierarchyAllocator.Free(Data.HierarchyBufferOffset, Data.HierarchyBufferCount);
+				SceneData->BoneHierarchyAllocator.Free(Data.HierarchyBufferOffset, Data.HierarchyBufferCount);
 			}
 
-			Data.HierarchyBufferOffset = HierarchyNeededSize > 0 ? SceneData->HierarchyAllocator.Allocate(HierarchyNeededSize) : INDEX_NONE;
+			Data.HierarchyBufferOffset = HierarchyNeededSize > 0 ? SceneData->BoneHierarchyAllocator.Allocate(HierarchyNeededSize) : INDEX_NONE;
 			Data.HierarchyBufferCount = HierarchyNeededSize;
 
 			if (!bForceFullUpload)
@@ -1242,7 +1298,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 		// Catch when/if no transform buffer data is allocated for a primitive we're tracking.
 		// This should be indicative of a bug.
-		ensure(Data.HierarchyBufferCount != 0 && Data.TransformBufferCount != 0);
+		ensure(Data.TransformBufferCount != 0);
 
 		check(SceneData->Uploader.IsValid()); // Sanity check
 		SceneData->Uploader->HeaderDataUploader.Add(Data.Pack(), PersistentIndex);
@@ -1291,11 +1347,32 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 	auto UploadHierarchyData = [this](const FHeaderData& Data)
 	{
+		// Bone Map
+		if (Data.MaxBoneMapCount > 0)
+		{
+			TConstArrayView<uint16> BoneMap = Data.Proxy->GetBoneMap();
+			check(BoneMap.Num() == Data.MaxBoneMapCount);
+			check(Data.BoneMapBufferCount == Data.MaxBoneMapCount);
+			check(SceneData->Uploader.IsValid());
+
+			auto UploadData = SceneData->Uploader->BoneMapUploader.AddMultiple_GetRef(
+				Data.BoneMapBufferOffset,
+				Data.BoneMapBufferCount
+			);
+
+			uint32* DstBoneMapPtr = UploadData.GetData();
+			for (int32 BoneIndex = 0; BoneIndex < Data.MaxBoneMapCount; ++BoneIndex)
+			{
+				DstBoneMapPtr[BoneIndex] = BoneMap[BoneIndex];
+			}
+		}
+
 		// Bone Hierarchy
-		if (Data.MaxHierarchyCount > 0)
+		if (Data.MaxBoneHierarchyCount > 0)
 		{
 			TConstArrayView<uint32> BoneHierarchy = Data.Proxy->GetBoneHierarchy();
-			check(BoneHierarchy.Num() == Data.MaxHierarchyCount);
+			check(BoneHierarchy.Num() == Data.MaxBoneHierarchyCount);
+			check(Data.HierarchyBufferCount == Data.MaxBoneHierarchyCount);
 			check(SceneData->Uploader.IsValid());
 
 			auto UploadData = SceneData->Uploader->BoneHierarchyUploader.AddMultiple_GetRef(
@@ -1304,7 +1381,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			);
 
 			uint32* DstBoneHierarchyPtr = UploadData.GetData();
-			for (int32 BoneIndex = 0; BoneIndex < Data.MaxHierarchyCount; ++BoneIndex)
+			for (int32 BoneIndex = 0; BoneIndex < Data.MaxBoneHierarchyCount; ++BoneIndex)
 			{
 				DstBoneHierarchyPtr[BoneIndex] = BoneHierarchy[BoneIndex];
 			}
@@ -1316,6 +1393,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			TConstArrayView<float> BoneObjectSpace = Data.Proxy->GetBoneObjectSpace();
 			const uint32 FloatCount = Data.Proxy->GetObjectSpaceFloatCount();
 			check(BoneObjectSpace.Num() == Data.MaxObjectSpaceCount * FloatCount);
+			check(Data.ObjectSpaceBufferCount == Data.MaxObjectSpaceCount * FloatCount);
 
 			auto UploadData = SceneData->Uploader->BoneObjectSpaceUploader.AddMultiple_GetRef(
 				Data.ObjectSpaceBufferOffset,
@@ -1730,7 +1808,7 @@ void FSkinningSceneExtension::ProvideMeshObjectTransforms(FSkinningTransformProv
 
 					if (Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap)
 					{
-						for (uint32 SrcTransformIndex : Proxy->GetBoneHierarchy())
+						for (uint32 SrcTransformIndex : Proxy->GetBoneMap())
 						{
 							StoreCompressedBoneTransform(&DstCurrentTransforms[DstTransformIndex], Transforms.CurrentTransforms[SrcTransformIndex]);
 							DstTransformIndex++;
@@ -1754,7 +1832,7 @@ void FSkinningSceneExtension::ProvideMeshObjectTransforms(FSkinningTransformProv
 
 					if (Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap)
 					{
-						for (uint32 SrcTransformIndex : Proxy->GetBoneHierarchy())
+						for (uint32 SrcTransformIndex : Proxy->GetBoneMap())
 						{
 							StoreCompressedBoneTransform(&DstPreviousTransforms[DstTransformIndex], Transforms.PreviousTransforms[SrcTransformIndex]);
 							DstTransformIndex++;

@@ -31,6 +31,11 @@ public:
 		return MeshObject;
 	}
 
+	TConstArrayView<uint16> GetBoneMap() const
+	{
+		return BoneMap;
+	}
+
 	TConstArrayView<uint32> GetBoneHierarchy() const
 	{
 		return BoneHierarchy;
@@ -46,19 +51,19 @@ public:
 		return MaxBoneTransformCount;
 	}
 
-	uint32 GetMaxBoneTransformIndex() const
+	uint32 GetMaxBoneMapCount() const
 	{
-		return MaxBoneTransformIndex;
+		return BoneMap.Num();
 	}
 
 	uint32 GetMaxBoneHierarchyCount() const
 	{
-		return MaxBoneTransformCount;
+		return BoneHierarchy.Num();
 	}
 
 	uint32 GetMaxBoneObjectSpaceCount() const
 	{
-		return GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap ? 0 : MaxBoneTransformCount;
+		return BoneHierarchy.Num();
 	}
 
 	uint32 GetMaxBoneInfluenceCount() const
@@ -130,12 +135,12 @@ protected:
 	const USkinnedAsset* SkinnedAsset = nullptr;
 	const FSkeletalMeshObject* MeshObject = nullptr;
 
+	TArray<uint16> BoneMap;
 	TArray<uint32> BoneHierarchy;
 	TArray<float> BoneObjectSpace;
 
 	uint32 UniqueAnimationCount         = 1u;
 	uint16 MaxBoneTransformCount        = 0u;
-	uint16 MaxBoneTransformIndex        = 0u;
 	uint16 MaxBoneInfluenceCount        = 0u;
 	uint16 LODIndex                     = InvalidLODIndex;
 

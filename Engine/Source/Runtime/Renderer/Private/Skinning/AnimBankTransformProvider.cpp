@@ -328,7 +328,7 @@ void FAnimBankTransformProvider::ProvideGPUBankTransforms(FSkinningTransformProv
 			const uint32 MaxTransformCount     = ProxyData.SceneExtensionProxy.GetMaxBoneTransformCount();
 			const uint32 FullBlockCount        = MaxTransformCount / BonesPerGroup;
 			const uint32 PartialTransformCount = MaxTransformCount - (FullBlockCount * BonesPerGroup);
-			const uint32 BoneMapOffset         = ProxyData.TransformStorageMode == EBoneTransformStorageMode::BoneMap ? Indirection.HierarchyOffset : ~uint32(0);
+			const uint32 BoneMapOffset         = ProxyData.TransformStorageMode != EBoneTransformStorageMode::Direct ? Indirection.BoneMapOffset : ~uint32(0);
 
 			const uint32 CurrentTransformIndex  = Indirection.CurrentTransformOffset  / sizeof(FCompressedBoneTransform);
 			const uint32 PreviousTransformIndex = Indirection.PreviousTransformOffset / sizeof(FCompressedBoneTransform);
@@ -438,7 +438,7 @@ void FAnimBankTransformProvider::ProvideGPUBankTransforms(FSkinningTransformProv
 	FAnimBankEvaluateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankEvaluateCS::FParameters>();
 	PassParameters->SequenceTransformBuffer = GraphBuilder.CreateSRV(SequenceTransformBuffer);
 	PassParameters->BankBlockBuffer = GraphBuilder.CreateSRV(BankBlockBuffer);
-	PassParameters->BoneMapBuffer = Context.HierarchyBufferSRV;
+	PassParameters->BoneMapBuffer = Context.BoneMapBufferSRV;
 	PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
 	PassParameters->bInterpolating = bInterpolating;
 	PassParameters->SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
@@ -488,6 +488,7 @@ void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProv
 			TArrayView<FCompressedBoneTransform> DuplicatePreviousTransforms,
 			const FSequence& Sequence,
 			const FMapping& Mapping,
+			uint32 TransformCount,
 			float TimeOffset)
 		{
 			int32 KeyIndex0, KeyIndex1;
@@ -534,15 +535,26 @@ void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProv
 				return (FMatrix44f)MeshGlobalAnimPoseXform.ToMatrixNoScale();
 			};
 
-			if (Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap)
+			if (Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::Direct)
 			{
-				const uint32 NumSourceTransforms = Proxy->GetMaxBoneTransformIndex() + 1;
-				TConstArrayView<uint32> BoneHierarchy = Proxy->GetBoneHierarchy();
-				SourceTransformMap.Init(false, NumSourceTransforms);
-				SourceTransforms.SetNumUninitialized(NumSourceTransforms, EAllowShrinking::No);
+				for (uint32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
+				{
+					StoreCompressedBoneTransform(&Transforms[TransformIndex], SampleTransform(TransformIndex));
+
+					if (!DuplicatePreviousTransforms.IsEmpty())
+					{
+						StoreCompressedBoneTransform(&DuplicatePreviousTransforms[TransformIndex], SampleTransform(TransformIndex));
+					}
+				}
+			}
+			else
+			{
+				// Mapping.BoneCount is always the number of mesh skeleton bones.
+				SourceTransformMap.Init(false, Mapping.BoneCount);
+				SourceTransforms.SetNumUninitialized(Mapping.BoneCount, EAllowShrinking::No);
 				int32 DstTransformIndex = 0;
 
-				for (uint32 SrcTransformIndex : Proxy->GetBoneHierarchy())
+				for (uint32 SrcTransformIndex : Proxy->GetBoneMap())
 				{
 					if (!SourceTransformMap[SrcTransformIndex])
 					{
@@ -558,18 +570,6 @@ void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProv
 					}
 
 					DstTransformIndex++;
-				}
-			}
-			else
-			{
-				for (uint32 TransformIndex = 0; TransformIndex < Mapping.BoneCount; ++TransformIndex)
-				{
-					StoreCompressedBoneTransform(&Transforms[TransformIndex], SampleTransform(TransformIndex));
-
-					if (!DuplicatePreviousTransforms.IsEmpty())
-					{
-						StoreCompressedBoneTransform(&DuplicatePreviousTransforms[TransformIndex], SampleTransform(TransformIndex));
-					}
 				}
 			}
 		};
@@ -623,12 +623,12 @@ void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProv
 				if (bNeedsCurrentUpdate)
 				{
 					TArrayView<FCompressedBoneTransform> DstTransforms = ScatterUploader.Add_GetRef<FCompressedBoneTransform>(CurrentTransformIndex + TrackIndex * MaxTotalTransformCount, MaxTransformCount);
-					SampleAnimBank(Proxy, DstTransforms, UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious ? DstTransformsPrevious : TArrayView<FCompressedBoneTransform>{}, SequenceView.Sequence, SequenceView.Mapping, Position);
+					SampleAnimBank(Proxy, DstTransforms, UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious ? DstTransformsPrevious : TArrayView<FCompressedBoneTransform>{}, SequenceView.Sequence, SequenceView.Mapping, MaxTransformCount,  Position);
 				}
 
 				if (UpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious)
 				{
-					SampleAnimBank(Proxy, DstTransformsPrevious, {}, SequenceView.Sequence, SequenceView.Mapping, PreviousPosition);
+					SampleAnimBank(Proxy, DstTransformsPrevious, {}, SequenceView.Sequence, SequenceView.Mapping, MaxTransformCount, PreviousPosition);
 				}
 
 				Data.Update(SequenceView.Sequence.PlayLength, SequenceView.Sequence.bLooping, DeltaTime);

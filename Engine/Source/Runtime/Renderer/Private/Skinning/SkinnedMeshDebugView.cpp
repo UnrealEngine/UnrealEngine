@@ -161,14 +161,14 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 
 		FSkinningSceneExtensionProxy* Proxy = SceneInfo->Proxy->GetSkinningSceneExtensionProxy();
 
-		if (!Proxy || Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap)
+		if (!Proxy || Proxy->GetMaxBoneHierarchyCount() == 0)
 		{
 			continue;
 		}
 
 		FSkinnedMeshPrimitive& Primitive = Primitives.AddDefaulted_GetRef();
 		Primitive.Index = SceneInfo->GetPersistentIndex();
-		Primitive.BoneCount = Proxy->GetMaxBoneTransformCount();
+		Primitive.BoneCount = Proxy->GetMaxBoneHierarchyCount();
 		Primitive.InstanceCount = SceneInfo->GetNumInstanceSceneDataEntries();
 	}
 

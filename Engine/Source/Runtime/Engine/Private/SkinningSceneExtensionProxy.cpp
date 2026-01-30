@@ -105,27 +105,21 @@ void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 	check(BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap);
 	TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(LODIndex);
 
-	MaxBoneTransformIndex = 0;
 	MaxBoneTransformCount = 0;
 	for (const FSkelMeshRenderSection& Section : Sections)
 	{
 		if (Section.IsValid())
 		{
-			for (uint32 Index : Section.BoneMap)
-			{
-				MaxBoneTransformIndex = FMath::Max<uint32>(MaxBoneTransformIndex, Index);
-			}
-
 			MaxBoneTransformCount += Section.BoneMap.Num();
 		}
 	}
-	BoneHierarchy.Empty(MaxBoneTransformCount);
+	BoneMap.Empty(MaxBoneTransformCount);
 
 	for (const FSkelMeshRenderSection& Section : Sections)
 	{
 		if (Section.IsValid())
 		{
-			BoneHierarchy.Append(Section.BoneMap);
+			BoneMap.Append(Section.BoneMap);
 		}
 	}
 

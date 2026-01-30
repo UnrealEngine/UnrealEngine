@@ -76,18 +76,18 @@ public:
 
 	struct FProviderIndirection
 	{
-		FProviderIndirection(uint32 InIndex, uint32 InCurrentTransformOffset, uint32 InPreviousTransformOffset, uint32 InHierarchyOffset, EDirtyBoneTransforms InDirtyBoneTransforms)
+		FProviderIndirection(uint32 InIndex, uint32 InCurrentTransformOffset, uint32 InPreviousTransformOffset, uint32 InBoneMapOffset, EDirtyBoneTransforms InDirtyBoneTransforms)
 			: Index(InIndex)
 			, CurrentTransformOffset(InCurrentTransformOffset)
 			, PreviousTransformOffset(InPreviousTransformOffset)
-			, HierarchyOffset(InHierarchyOffset)
+			, BoneMapOffset(InBoneMapOffset)
 			, DirtyBoneTransforms(InDirtyBoneTransforms)
 		{}
 
 		uint32 Index = 0;
 		uint32 CurrentTransformOffset = 0;
 		uint32 PreviousTransformOffset = 0;
-		uint32 HierarchyOffset = 0;
+		uint32 BoneMapOffset = 0;
 		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::None;
 	};
 
@@ -102,7 +102,7 @@ public:
 			FRDGBuilder& InGraphBuilder,
 			FRDGScatterUploadBuilder& InScatterUploadBuilder,
 			FRDGBufferRef InTransformBuffer,
-			FRDGBufferSRVRef InHierarchyBufferSRV
+			FRDGBufferSRVRef InBoneMapBufferSRV
 		)
 		: Primitives(InPrimitives)
 		, Proxies(InProxies)
@@ -111,7 +111,7 @@ public:
 		, GraphBuilder(InGraphBuilder)
 		, ScatterUploadBuilder(InScatterUploadBuilder)
 		, TransformBuffer(InTransformBuffer)
-		, HierarchyBufferSRV(InHierarchyBufferSRV)
+		, BoneMapBufferSRV(InBoneMapBufferSRV)
 		, ViewFamily(InViewFamily)
 		{
 		}
@@ -124,7 +124,7 @@ public:
 		FRDGBuilder& GraphBuilder;
 		FRDGScatterUploadBuilder& ScatterUploadBuilder;
 		FRDGBufferRef TransformBuffer;
-		FRDGBufferSRVRef HierarchyBufferSRV;
+		FRDGBufferSRVRef BoneMapBufferSRV;
 
 		const FSceneViewFamily& ViewFamily;
 	};
