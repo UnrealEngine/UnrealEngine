@@ -12,6 +12,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "Misc/ScopeExit.h"
 #include "Sockets.h"
 #include "Templates/UniquePtr.h"
 
@@ -142,15 +143,17 @@ bool FSecureSocketStream::LoadCertificateAuthority(FStringView InCertificatePath
 	return true;
 }
 
-bool FSecureSocketStream::SetCertificateAuthority(TArrayView<uint8> CA)
+bool FSecureSocketStream::SetCertificateAuthority(TConstArrayView<uint8> CA)
 {
 	const unsigned char* CAPointer = CA.GetData(); 
 	size_t CASize = CA.Num();
+
 	X509* DecodedCert = d2i_X509(NULL, &CAPointer, CASize);
+	ON_SCOPE_EXIT { X509_free(DecodedCert); };
 
 	if (!DecodedCert)
 	{
-		UE_LOG(LogTraceData, Error, TEXT("Failed to decode SSL certificate authority"));
+		UE_LOG(LogTraceData, Error, TEXT("Failed to decode SSL certificate authority (size: %d)"), CA.Num());
 		return false;
 	}
 
@@ -292,7 +295,7 @@ void FSecureSocketStream::SetState(EState NewState, bool bTriggerReady)
 	}
 }
 
-bool FSecureSocketStream::ConnectWithCertificate(FStringView InHost, uint16 InPort, TArrayView<uint8> InAuthToken, FStringView InCertificatePath)
+bool FSecureSocketStream::ConnectWithCertificate(FStringView InHost, uint16 InPort, TConstArrayView<uint8> InAuthToken, FStringView InCertificatePath)
 {
 	if (InCertificatePath.IsEmpty() || !LoadCertificateAuthority(InCertificatePath))
 	{
@@ -302,7 +305,7 @@ bool FSecureSocketStream::ConnectWithCertificate(FStringView InHost, uint16 InPo
 	return ConnectInternal(InHost, InPort, InAuthToken);
 }
 
-bool FSecureSocketStream::ConnectWithSelfSigned(FStringView InHost, uint16 InPort, TArrayView<uint8> InAuthToken, TArrayView<uint8> InCertificate)
+bool FSecureSocketStream::ConnectWithSelfSigned(FStringView InHost, uint16 InPort, TConstArrayView<uint8> InAuthToken, TConstArrayView<uint8> InCertificate)
 {
 	if (!SetCertificateAuthority(InCertificate))
 	{
@@ -313,7 +316,7 @@ bool FSecureSocketStream::ConnectWithSelfSigned(FStringView InHost, uint16 InPor
 	return ConnectInternal(InHost, InPort, InAuthToken);
 }
 
-bool FSecureSocketStream::ConnectWithPreSharedKey(FStringView InHost, uint16 InPort, TArrayView<uint8> InPreSharedKey, FAnsiStringView InIdentity)
+bool FSecureSocketStream::ConnectWithPreSharedKey(FStringView InHost, uint16 InPort, TConstArrayView<uint8> InPreSharedKey, FAnsiStringView InIdentity)
 {
 	if (!SetPreSharedKey())
 	{
@@ -324,7 +327,7 @@ bool FSecureSocketStream::ConnectWithPreSharedKey(FStringView InHost, uint16 InP
 	return ConnectInternal(InHost, InPort, InPreSharedKey);
 }
 
-bool FSecureSocketStream::ConnectInternal(FStringView InHost, uint16 InPort, TArrayView<uint8> InAuthToken)
+bool FSecureSocketStream::ConnectInternal(FStringView InHost, uint16 InPort, TConstArrayView<uint8> InAuthToken)
 {
 	// Create the socket object
 	AsioContext->Socket = MakeUnique<asio::ssl::stream<asio::ip::tcp::socket>>(AsioContext->Context, AsioContext->SSLContext);
@@ -409,12 +412,12 @@ void FSecureSocketStream::AsyncHandshake()
 	);
 }
 
-void FSecureSocketStream::AsyncAuthenticate()
+void FSecureSocketStream::AsyncAuthenticate(int32 Offset)
 {
 	State = EState::Authenticating;
 	AsioContext->Socket->async_write_some(
-		asio::buffer(AuthToken.GetData(), AuthToken.Num()),
-		[this] (asio::error_code Error, size_t BytesWritten)
+		asio::buffer(AuthToken.GetData() + Offset, AuthToken.Num() - Offset),
+		[this, Offset] (asio::error_code Error, size_t BytesWritten)
 		{
 			if (Error)
 			{
@@ -423,6 +426,12 @@ void FSecureSocketStream::AsyncAuthenticate()
 					Error.message().c_str()
 				);
 				SetState(EState::Failed, true);
+				return;
+			}
+			int32 CurrentOffset = Offset + BytesWritten;
+			if (CurrentOffset != AuthToken.Num())
+			{
+				AsyncAuthenticate(CurrentOffset);
 				return;
 			}
 			UE_LOG(LogTraceData, Verbose, TEXT("Authentication sent"));

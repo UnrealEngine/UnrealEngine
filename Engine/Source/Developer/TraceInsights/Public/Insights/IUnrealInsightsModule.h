@@ -314,11 +314,11 @@ public:
 	 * @param Port Port to connect to.
 	 * @param AuthorizationToken Optional authorization token to use when connecting.
 	 * @param CertificateFile Optional certificate to use when connecting. Excludes usage of CertificateAuthority.
-	 * @param CertificateAuthority Optional certificate to use as trusted. CertificateFile must be nullptr.
+	 * @param CertificateAuthority Optional certificate to use as trusted. CertificateFile should be unset to use.
 	 * @param Identity Identity string used to connect when using pre-shared keys.
 	 * @note All view-type parameters are copied and does not have to outlive this function call.
 	 */
-	virtual void StartAnalysisWithSecureTrace(FStringView Host, uint16 Port, TArrayView<uint8> AuthorizationToken, FStringView CertificateFile = FStringView(), TArrayView<uint8> CertificateAuthority = TArrayView<uint8>(), FAnsiStringView Identity = FAnsiStringView()) = 0;
+	virtual void StartAnalysisWithSecureTrace(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthorizationToken, FStringView CertificateFile = FStringView(), TConstArrayView<uint8> CertificateAuthority = TConstArrayView<uint8>(), FAnsiStringView Identity = FAnsiStringView()) = 0;
 
 	/**
 	 * Start analysis given a data stream.

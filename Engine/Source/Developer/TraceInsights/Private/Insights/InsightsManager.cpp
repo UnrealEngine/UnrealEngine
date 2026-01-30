@@ -877,9 +877,11 @@ uint16 FInsightsManager::ListenForDirectTrace(const TCHAR* InStreamName, uint16 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FInsightsManager::ConnectToSecureTrace(FStringView Host, uint16 Port, TArrayView<uint8> AuthorizationToken, FStringView CertificateFile, TArrayView<uint8> CertificateAuthority, FAnsiStringView Identity)
+void FInsightsManager::ConnectToSecureTrace(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthorizationToken, FStringView CertificateFile, TConstArrayView<uint8> CertificateAuthority, FAnsiStringView Identity)
 {
 #if UE_TRACE_ANALYSIS_SSS_ENABLED
+	ResetSession();
+
 	TUniquePtr<UE::Trace::FSecureSocketStream> TraceData = MakeUnique<UE::Trace::FSecureSocketStream>();
 	bool bConnected = false;
 	if (!CertificateFile.IsEmpty())
@@ -895,27 +897,33 @@ void FInsightsManager::ConnectToSecureTrace(FStringView Host, uint16 Port, TArra
 		bConnected = TraceData->ConnectWithPreSharedKey(Host, Port, AuthorizationToken, Identity);
 	}
 
-	if (!bConnected)
+	bool bSuccess = false;
+	if (bConnected)
+	{
+
+		constexpr uint32 TraceId = 0;
+		TStringBuilder<64> TraceName;
+		TraceName << TEXT("Secure Trace Stream from ") << Host;
+
+		Session = AnalysisService->StartAnalysis(TraceId, TraceName.ToString(), MoveTemp(TraceData));
+
+		if (Session)
+		{
+			CurrentTraceStreamType = ETraceStreamType::DirectTrace;
+			CurrentTraceName = TraceName;
+			CurrentTraceId = 0;
+			CurrentDirectTracePort = Port;
+			bIsSessionInfoSet = false;
+			OnSessionChanged();
+			bSuccess = true;
+		}
+	}
+	else
 	{
 		UE_LOG(LogCore, Error, TEXT("Failed to connect to secure trace session."));
 	}
 
-	constexpr uint32 TraceId = 0;
-	TStringBuilder<64> TraceName;
-	TraceName << TEXT("Secure Trace Stream from ") << Host;
-
-	Session = AnalysisService->StartAnalysis(TraceId, TraceName.ToString(), MoveTemp(TraceData));
-
-	if (Session)
-	{
-		CurrentTraceStreamType = ETraceStreamType::DirectTrace;
-		CurrentTraceName = TraceName;
-		CurrentTraceId = 0;
-		CurrentDirectTracePort = Port;
-		bIsSessionInfoSet = false;
-		OnSessionChanged();
-	}
-	else if (bAutoQuit)
+	if (!bSuccess && bAutoQuit)
 	{
 		RequestEngineExit(AutoQuitMsgOnFail);
 	}

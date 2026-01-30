@@ -42,7 +42,7 @@ public:
 	 * @param CertificatePath Optional path to trusted root certificate
 	 * @return True on success, false if not.
 	 */
-	UE_API bool ConnectWithCertificate(FStringView Host, uint16 Port, TArrayView<uint8> AuthToken, FStringView CertificatePath);
+	UE_API bool ConnectWithCertificate(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthToken, FStringView CertificatePath);
 
 	/**
 	 * Connect to a tracing host. Specify a authorization token and an optional trusted in-memory CA certificate.
@@ -52,7 +52,7 @@ public:
 	 * @param Certificate A self-signed root certificate in DER format.
 	 * @return True on success, false if not.
 	 */
-	UE_API bool ConnectWithSelfSigned(FStringView Host, uint16 Port, TArrayView<uint8> AuthToken, TArrayView<uint8> Certificate);
+	UE_API bool ConnectWithSelfSigned(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthToken, TConstArrayView<uint8> Certificate);
 
 	/**
 	 * Connect to a tracing host. Specify an authorization token used for pre-shared key verification.
@@ -62,7 +62,7 @@ public:
 	 * @param Identity Identity to use in secure handshake
 	 * @return True on success, false if not.
 	 */
-	UE_API bool ConnectWithPreSharedKey(FStringView Host, uint16 Port, TArrayView<uint8> PreSharedKey, FAnsiStringView Identity);
+	UE_API bool ConnectWithPreSharedKey(FStringView Host, uint16 Port, TConstArrayView<uint8> PreSharedKey, FAnsiStringView Identity);
 
 
 	UE_API virtual int32 Read(void* Data, uint32 Size) override;
@@ -86,7 +86,7 @@ private:
 		Failed = 0xff
 	};
 
-	bool ConnectInternal(FStringView Host, uint16 Port, TArrayView<uint8> AuthToken);
+	bool ConnectInternal(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthToken);
 
 	// IInStream interface
 	UE_API virtual bool WaitUntilReady() override;
@@ -98,13 +98,13 @@ private:
 
 	// Async data functions
 	void AsyncHandshake();
-	void AsyncAuthenticate();
+	void AsyncAuthenticate(int32 Offset = 0);
 #if UE_TRACE_ANALYSIS_SSS_BUFFERED
 	void AsyncRecieveData();
 #endif
 
 	bool LoadCertificateAuthority(FStringView InCertificatePath);
-	bool SetCertificateAuthority(TArrayView<uint8> CA);
+	bool SetCertificateAuthority(TConstArrayView<uint8> CA);
 	bool SetPreSharedKey();
 	void SetState(EState NewState, bool bTriggerReady);
 
