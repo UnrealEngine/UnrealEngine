@@ -38,19 +38,19 @@ public:
 	}
 
 	/** @return the number of elements. */
-	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return NumElements;
 	}
 
 	/** @return The number of elements the set can hold before reallocation. */
-	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Max() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Max() const
 	{
 		return MaxElements;
 	}
 
 	/** Deprecated - unnecessary, keeping this here so TCompactSet can be swapped with TSet without changing code */
-	[[nodiscard]] UE_FORCEINLINE_HINT SizeType GetMaxIndex() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 GetMaxIndex() const
 	{
 		return NumElements;
 	}
@@ -149,9 +149,9 @@ protected:
 		return FMath::Min<SizeType>(MaxElements, RealAvailableBytes / Layout.Size); // Now we can get the true number of elements we could potentially use within the aligned space
 	}
 
-	[[nodiscard]] SizeType AllocatorCalculateSlackGrow(SizeType NewMaxElements, const FCompactSetLayout& Layout) const
+	[[nodiscard]] int32 AllocatorCalculateSlackGrow(int32 NewMaxElements, const FCompactSetLayout& Layout) const
 	{
-		const size_t OldHashCount = MaxElements > 0 ? *(HashCountType*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout)) : 0;
+		const size_t OldHashCount = MaxElements > 0 ? *(uint32*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout)) : 0;
 		const size_t OldSize = MaxElements > 0 ? GetTotalMemoryRequiredInBytes(MaxElements, OldHashCount, Layout) : 0;
 
 		const size_t NewHashCount = NewMaxElements > 0 ? GetHashCount(NewMaxElements) : 0;
@@ -196,28 +196,28 @@ protected:
 		return SlackNumElements;
 	}
 
-	void ResizeAllocation(const SizeType NewMaxElements, const FCompactSetLayout& Layout)
+	void ResizeAllocation(const int32 NewMaxElements, const FCompactSetLayout& Layout)
 	{
 		(void)ResizeAllocationPreserveData(NewMaxElements, Layout, false);
 	}
 
 	// Use this is you'll be keeping the element data
-	[[nodiscard]] bool ResizeAllocationPreserveData(const SizeType NewMaxElements, const FCompactSetLayout& Layout, bool bPreserve = true)
+	[[nodiscard]] bool ResizeAllocationPreserveData(const int32 NewMaxElements, const FCompactSetLayout& Layout, bool bPreserve = true)
 	{
 		bool bRequiresRehash = false;
 
 		if (NewMaxElements != MaxElements)
 		{
-			const size_t OldHashCount = MaxElements > 0 ? *(HashCountType*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout)) : 0;
+			const size_t OldHashCount = MaxElements > 0 ? *(uint32*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout)) : 0;
 			const size_t OldSize = MaxElements > 0 ? GetTotalMemoryRequiredInBytes(MaxElements, OldHashCount, Layout) : 0;
 
 			const size_t NewHashCount = NewMaxElements > 0 ? UE::Core::CompactHashTable::GetHashCount(NewMaxElements) : 0;
 			const size_t NewSize = NewMaxElements > 0 ? GetTotalMemoryRequiredInBytes(NewMaxElements, NewHashCount, Layout) : 0;
 
-			checkf(NewSize >= 0 && NewSize <= MAX_int32, TEXT("Invalid size for TSet[%lld]: NewMaxElements[%d] ElementSize[%d] HashCount[%lld]"), NewSize, NewMaxElements, Layout.Size, NewHashCount);
-
 			if (bPreserve && NewMaxElements > MaxElements && OldHashCount == NewHashCount)
 			{
+				checkf(NewSize >= 0 && NewSize <= MAX_int32, TEXT("Invalid size for TSet[%d]: NewMaxElements[%d] ElementSize[%d] HashCount[%d]"), NewSize, NewMaxElements, Layout.Size, NewHashCount);
+
 				// If preserving then we copy over all the data
 				if constexpr (TAllocatorTraits<AllocatorType>::SupportsElementAlignment)
 				{
@@ -260,7 +260,7 @@ protected:
 				// Update hash size
 				if (NewMaxElements > 0)
 				{
-					HashCountType* NewHashTable = (HashCountType*)(Elements.GetAllocation() + GetElementsSizeInBytes(NewMaxElements, Layout));
+					uint32* NewHashTable = (uint32*)(Elements.GetAllocation() + GetElementsSizeInBytes(NewMaxElements, Layout));
 
 					*NewHashTable = NewHashCount;
 					bRequiresRehash = true;
