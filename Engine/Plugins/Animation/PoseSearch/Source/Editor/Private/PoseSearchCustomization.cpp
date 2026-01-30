@@ -59,13 +59,6 @@ void FPoseSearchDatabaseAnimationAssetCustomization::CustomizeHeader(TSharedRef<
 		SNew(STextBlock)
 		.Text(SequenceNameText)
 	];
-
-	const FSimpleDelegate OnValueChanged = FSimpleDelegate::CreateLambda([&StructCustomizationUtils]()
-	{
-		StructCustomizationUtils.GetPropertyUtilities()->ForceRefresh();
-	});
-
-	InStructPropertyHandle->SetOnChildPropertyValueChanged(OnValueChanged);
 }
 
 void FPoseSearchDatabaseAnimationAssetCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
