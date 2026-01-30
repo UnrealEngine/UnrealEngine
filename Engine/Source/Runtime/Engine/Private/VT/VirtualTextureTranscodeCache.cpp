@@ -424,8 +424,6 @@ FVTTranscodeTileHandle FVirtualTextureTranscodeCache::SubmitTask(
 	FVTUploadTileBuffer StagingBuffer[VIRTUALTEXTURE_SPACE_MAXLAYERS];
 	bool bNeedToLaunchTask = false;
 
-	TArray<uint8, TInlineAllocator<16u * 1024>> TempBuffer;
-
 	uint32 TileBaseOffset = ~0u;
 	for (uint32 LayerIndex = 0u; LayerIndex < InParams.VTData->GetNumLayers(); ++LayerIndex)
 	{
