@@ -30,7 +30,7 @@ public:
 	//~Begin FToolCommandChange interface
 	virtual FString ToString() const override
 	{
-		return TEXT("MetaHuman Character Edit Eyes");
+		return TEXT("MetaHuman Character Presets");
 	}
 
 	virtual bool HasExpired(UObject* InObject) const override
@@ -123,20 +123,6 @@ void UMetaHumanCharacterEditorPresetsTool::Setup()
 
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
-}
-
-void UMetaHumanCharacterEditorPresetsTool::Shutdown(EToolShutdownType InShutdownType)
-{
-	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(Character);
-
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-	// Add the undo command
-	const FText CommandChangeDescription = FText::Format(LOCTEXT("PresetsToolCommandChangeTransaction", "{0} Presets Tool"), UEnum::GetDisplayValueAsText(InShutdownType));
-
-	TUniquePtr<FPresetsToolCommandChange> CommandChange = MakeUnique<FPresetsToolCommandChange>(GetToolManager());
-	GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), CommandChangeDescription);
 }
 
 void UMetaHumanCharacterEditorPresetsTool::OnPropertyModified(UObject* InPropertySet, FProperty* InProperty)

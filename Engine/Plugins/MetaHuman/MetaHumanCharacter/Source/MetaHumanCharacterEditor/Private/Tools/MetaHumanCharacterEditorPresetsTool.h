@@ -99,7 +99,6 @@ public:
 
 	//~Begin USingleTargetWithSelectionTool interface
 	virtual void Setup();
-	virtual void Shutdown(EToolShutdownType InShutdownType);
 
 	virtual bool HasCancel() const { return true; }
 	virtual bool HasAccept() const { return true; }
