@@ -47,3 +47,16 @@ void UWaveformTransformationBase::NotifyPropertyChange(FProperty* Property)
 	}
 }
 #endif //WITH_EDITOR
+
+int64 FWaveTransformUObjectConfiguration::GetEndFrameOffset() const
+{
+	if (EndTime < 0.f || OriginalNumFrames <= 0 || SampleRate <= 0.f)
+	{
+		return 0;
+	}
+
+	int64 EndTimeInFrames = FMath::RoundToInt64(EndTime * SampleRate);
+	
+	// Clamp to OriginalNumFrames to prevent a negative offset
+	return FMath::Clamp((OriginalNumFrames - EndTimeInFrames), 0, OriginalNumFrames);
+}

@@ -46,7 +46,7 @@ FWaveTransformationNormalize::FWaveTransformationNormalize(float InTarget, float
 	const float TargetOffset = Target - PeakDecibelValue;
 	const float MakeupGain = FMath::Clamp(TargetOffset, -MaxGain, MaxGain);
 	const float LinearPeakSample = Audio::ArrayMaxAbsValue(InputAudio);
-	InOutWaveInfo.StartFrameOffset = 0;
+	InOutWaveInfo.StartSampleOffset = 0;
 
 	if (MakeupGain != 0.f && LinearPeakSample > 0.f)
 	{

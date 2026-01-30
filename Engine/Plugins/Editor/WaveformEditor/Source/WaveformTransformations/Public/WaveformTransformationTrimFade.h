@@ -164,7 +164,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Trim")
 	double EndTime = -1.0;
 
-	UPROPERTY(EditAnywhere, Category = "Fade", meta = (ClampMin = 0.0, DisplayName = "Fade Functions"))
+	UPROPERTY(EditAnywhere, Category = "Fade", meta = (DisplayName = "Fade Functions"))
 	FFadeFunctionData FadeFunctions;
 
 	UE_DEPRECATED(5.7, "Individual fade properties have been deprecated. Use FadeFunctions instead.")

@@ -746,6 +746,11 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 	check(SoundWave);
 
 	bool bIsPlaying = TransportController->IsPlaying();
+	bool bWasAlreadyDirty = SoundWave->GetPackage()->IsDirty();
+	
+	//Update the content browser asset state to dirty
+	SoundWave->PostEditChange();
+	TransformationChainConfig = SoundWave->UpdateTransformations();
 
 	FProperty* TransformationsProperty = FindFProperty<FProperty>(USoundWave::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
 	check(TransformationsProperty);
@@ -757,12 +762,6 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 	FPropertyChangedEvent PropertyChangedEvent(TransformationsProperty, EPropertyChangeType::ValueSet);
 
 	NotifyPostChange(PropertyChangedEvent, &PropertyChain);
-
-	bool bWasAlreadyDirty = SoundWave->GetPackage()->IsDirty();
-
-	//Update the content browser asset state to dirty
-	SoundWave->PostEditChange();
-	TransformationChainConfig = SoundWave->UpdateTransformations();
 
 	// Check if we do not want to mark the package dirty for a user facing change they would not expect to modify data such as selecting a loop region
 	if (!bMarkDirty && !bWasAlreadyDirty)

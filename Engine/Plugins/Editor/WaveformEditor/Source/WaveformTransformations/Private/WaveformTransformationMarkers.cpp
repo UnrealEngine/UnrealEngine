@@ -75,8 +75,9 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	// If InputAudio is smaller than the size of a frame, do not process the audio.
 	check(InOutWaveInfo.NumChannels > 0);
 
-	int64 InputAudioNum = static_cast<int64>(InputAudio.Num());
-	const int64 ExtraSamples = InputAudioNum % InOutWaveInfo.NumChannels;
+	// Note FAlignedFloatBuffer max number of samples is INT32_MAX
+	int32 InputAudioNum = InputAudio.Num();
+	const int32 ExtraSamples = InputAudioNum % InOutWaveInfo.NumChannels;
 	if (ExtraSamples > 0)
 	{
 		InputAudioNum -= ExtraSamples; // trim out samples beyond last full frame
@@ -92,16 +93,16 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	check(StartLoopTime >= 0);
 	check(InOutWaveInfo.NumChannels > 0);
 
-	const int64 LastInputAudioIndex = static_cast<int64>(InputAudioNum - 1);
-	const int64 NumChannelsMinusOne = static_cast<int64>(InOutWaveInfo.NumChannels - 1); // Used to step backwards from the end sample to a valid frame
-	const int64 FirstSampleOfLastFrame = LastInputAudioIndex - NumChannelsMinusOne; // The last sample that begins a frame
-	int64 StartSample = FMath::Min(FMath::FloorToInt64(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels, FirstSampleOfLastFrame);
-	int64 EndSample = LastInputAudioIndex;
+	const int32 LastInputAudioIndex = InputAudioNum - 1;
+	const int32 NumChannelsMinusOne = InOutWaveInfo.NumChannels - 1; // Used to step backwards from the end sample to a valid frame
+	const int32 FirstSampleOfLastFrame = LastInputAudioIndex - NumChannelsMinusOne; // The last sample that begins a frame
+	int32 StartSample = FMath::Min(FMath::FloorToInt32(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels, FirstSampleOfLastFrame);
+	int32 EndSample = LastInputAudioIndex;
 	check(StartSample <= LastInputAudioIndex);
 
 	if (EndLoopTime > 0.f)
 	{
-		const int64 EndFrame = FMath::RoundToInt64(EndLoopTime * InOutWaveInfo.SampleRate);
+		const int32 EndFrame = FMath::RoundToInt32(EndLoopTime * InOutWaveInfo.SampleRate);
 		EndSample = EndFrame * InOutWaveInfo.NumChannels + NumChannelsMinusOne;
 
 		// EndLoopTime can be beyond the length of the file if there is a Trim
@@ -116,8 +117,11 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	const int32 FinalSize = (EndSample - StartSample) + 1;
 	check(StartSample + FinalSize <= InputAudioNum);
 	check(FinalSize % InOutWaveInfo.NumChannels == 0);
+	check(StartSample >= 0);
+	// Asserted here because it is validated on load
+	ensure(StartSample % InOutWaveInfo.NumChannels == 0);
 
-	InOutWaveInfo.StartFrameOffset = StartSample - (StartSample % InOutWaveInfo.NumChannels);
+	InOutWaveInfo.StartSampleOffset = StartSample;
 	InOutWaveInfo.NumEditedSamples = FinalSize;
 
 	// Audio needs no trimming

@@ -3,7 +3,6 @@
 #include "WaveformTransformationTrimFadeRenderer.h"
 
 #include "AudioWidgetsStyle.h"
-#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/Geometry.h"
@@ -19,8 +18,11 @@
 
 FWaveformTransformationTrimFadeRenderer::~FWaveformTransformationTrimFadeRenderer()
 {
-	FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
-	FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
+		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+	}
 }
 
 int32 FWaveformTransformationTrimFadeRenderer::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -38,7 +40,6 @@ int32 FWaveformTransformationTrimFadeRenderer::DrawTrimHandles(const FGeometry& 
 
 	const float HandleWidth = InteractionHandleSize;
 
-	const FSlateRoundedBoxBrush RoundedBoxBrush(FLinearColor::Green, 2);
 	FPaintGeometry HandleGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(HandleWidth, HandleWidth), FSlateLayoutTransform(FVector2f(StartTimeHandleX, AllottedGeometry.Size.Y - HandleWidth)));
 
 	FSlateDrawElement::MakeBox(
@@ -167,7 +168,7 @@ void FWaveformTransformationTrimFadeRenderer::GenerateFadeCurves(const FGeometry
 	FadeInStartX = FMath::RoundToInt32(StartTimeHandleX);
 	FadeOutEndX = FMath::RoundToInt32(EndTimeHandleX);
 
-	if (StrongTrimFade->FadeFunctions.FadeIn && StrongTrimFade->FadeFunctions.FadeIn->Duration > 0.f)
+	if (StrongTrimFade->FadeFunctions.FadeIn && StrongTrimFade->FadeFunctions.FadeIn->Duration > 0.f && PixelsPerFrame > 0.0)
 	{
 		const float FadeInTime = StrongTrimFade->FadeFunctions.FadeIn->Duration;
 		const float FadeInFrames = FadeInTime * TransformationWaveInfo.SampleRate;
@@ -177,7 +178,7 @@ void FWaveformTransformationTrimFadeRenderer::GenerateFadeCurves(const FGeometry
 		
 		FadeInEndX = FMath::RoundToInt32(FMath::Clamp(StartTimeHandleX + FadeInPixelLength, StartTimeHandleX, EndTimeHandleX));
 
-		const uint32 DisplayedFadeInPixelLength = FadeInEndX - FadeInStartX;
+		const uint32 DisplayedFadeInPixelLength = FadeInStartX < FadeInEndX ? FadeInEndX - FadeInStartX : 0;
 		
 		FadeInCurvePoints.SetNumUninitialized(DisplayedFadeInPixelLength);
 
@@ -208,7 +209,7 @@ void FWaveformTransformationTrimFadeRenderer::GenerateFadeCurves(const FGeometry
 		FadeInCurvePoints.SetNumUninitialized(0);
 	}
 
-	if(StrongTrimFade->FadeFunctions.FadeOut && StrongTrimFade->FadeFunctions.FadeOut->Duration > 0.f)
+	if(StrongTrimFade->FadeFunctions.FadeOut && StrongTrimFade->FadeFunctions.FadeOut->Duration > 0.f && PixelsPerFrame > 0.0)
 	{
 		const float FadeOutTime = StrongTrimFade->FadeFunctions.FadeOut->Duration;
 		const float FadeOutFrames = FadeOutTime * TransformationWaveInfo.SampleRate;
@@ -218,7 +219,8 @@ void FWaveformTransformationTrimFadeRenderer::GenerateFadeCurves(const FGeometry
 		check(StartTimeHandleX >= 0);
 		FadeOutStartX = FMath::RoundToInt32(FMath::Clamp(EndTimeHandleX - FadeOutPixelLength, StartTimeHandleX, EndTimeHandleX));
 
-		const uint32 DisplayedFadeOutPixelLength = FadeOutEndX - FadeOutStartX;
+		const uint32 DisplayedFadeOutPixelLength = 
+			(FadeOutStartX < FadeOutEndX) ? (FadeOutEndX - FadeOutStartX) : 0;
 
 		FadeOutCurvePoints.SetNumUninitialized(DisplayedFadeOutPixelLength);
 		
@@ -283,6 +285,13 @@ void FWaveformTransformationTrimFadeRenderer::SetWaveformTransformation(TObjectP
 FReply FWaveformTransformationTrimFadeRenderer::OnMouseWheel(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	check(StrongTrimFade);
+
+	// Prevent stomping on other mouse transactions
+	if (TrimFadeInteractionType != ETrimFadeInteractionType::None)
+	{
+		return FReply::Handled();
+	}
+
 	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, MyGeometry);
 
 	if (IsCursorInFadeInInteractionRange(LocalCursorPosition, MyGeometry) && StrongTrimFade->FadeFunctions.FadeIn && StrongTrimFade->FadeFunctions.FadeIn.IsA<UFadeCurveFunction>())
@@ -293,9 +302,15 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseWheel(SWidget& OwnerWidge
 		TObjectPtr<UFadeCurveFunction> FadeIn = CastChecked<UFadeCurveFunction>(StrongTrimFade->FadeFunctions.FadeIn);
 		OutPropertyName = FadeIn->GetFadeCurvePropertyName();
 
-		if (BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), OutPropertyName), StrongTrimFade.Get()) == INDEX_NONE)
+		if (!GIsTransacting)
 		{
-			UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseWheel Transaction Failed"));
+			TransactionResult =
+				BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), OutPropertyName), StrongTrimFade.Get());
+
+			if (TransactionResult == INDEX_NONE)
+			{
+				UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseWheel Transaction Failed"));
+			}
 		}
 
 		StrongTrimFade->Modify();
@@ -304,7 +319,11 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseWheel(SWidget& OwnerWidge
 		const float FadeCurveValue = FadeIn->GetFadeCurve() + FadeCurveDelta;
 		FadeIn->SetFadeCurve(FadeCurveValue);
 
-		EndTransaction();
+		if (TransactionResult != INDEX_NONE)
+		{
+			EndTransaction();
+			TransactionResult = INDEX_NONE;
+		}
 		StrongTrimFade->OnTransformationChanged.ExecuteIfBound(true);
 
 		return FReply::Handled();
@@ -317,9 +336,17 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseWheel(SWidget& OwnerWidge
 
 		TObjectPtr<UFadeCurveFunction> FadeOut = CastChecked<UFadeCurveFunction>(StrongTrimFade->FadeFunctions.FadeOut);
 		OutPropertyName = FadeOut->GetFadeCurvePropertyName();
-		if (BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), OutPropertyName), StrongTrimFade.Get()) == INDEX_NONE)
+
+		if (!GIsTransacting)
 		{
-			UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseWheel Transaction Failed"));
+			TransactionResult =
+				BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), OutPropertyName),
+					StrongTrimFade.Get());
+			
+			if (TransactionResult == INDEX_NONE)
+			{
+				UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseWheel Transaction Failed"));
+			}
 		}
 
 		StrongTrimFade->Modify();
@@ -328,7 +355,11 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseWheel(SWidget& OwnerWidge
 		const float FadeCurveValue = FadeOut->GetFadeCurve() + FadeCurveDelta;
 		FadeOut->SetFadeCurve(FadeCurveValue);
 
-		EndTransaction();
+		if (TransactionResult != INDEX_NONE)
+		{
+			EndTransaction();
+			TransactionResult = INDEX_NONE;
+		}
 		StrongTrimFade->OnTransformationChanged.ExecuteIfBound(true);
 
 		return FReply::Handled();
@@ -346,6 +377,7 @@ FVector2D FWaveformTransformationTrimFadeRenderer::GetLocalCursorPosition(const 
 double FWaveformTransformationTrimFadeRenderer::ConvertXRatioToTime(const float InRatio) const
 {
 	check(TransformationWaveInfo.NumChannels > 0);
+	check(TransformationWaveInfo.SampleRate > 0);
 
 	const float NumFrames = TransformationWaveInfo.TotalNumSamples / TransformationWaveInfo.NumChannels;
 	const float FrameSelected = NumFrames * InRatio;
@@ -386,10 +418,10 @@ void FWaveformTransformationTrimFadeRenderer::UpdateInteractionRange(const FGeom
 	EndTimeInteractionYRange.SetLowerBoundValue(AllottedGeometry.GetLocalSize().Y - InteractionHandleSize);
 	EndTimeInteractionYRange.SetUpperBoundValue(AllottedGeometry.GetLocalSize().Y);
 
-	FadeInInteractionXRange.SetLowerBoundValue(FadeInEndX - InteractionHandleSize);
-	FadeInInteractionXRange.SetUpperBoundValue(FadeInEndX + InteractionHandleSize);
-	FadeOutInteractionXRange.SetLowerBoundValue(FadeOutStartX - InteractionHandleSize);
-	FadeOutInteractionXRange.SetUpperBoundValue(FadeOutStartX + InteractionHandleSize);
+	FadeInInteractionXRange.SetLowerBoundValue(static_cast<float>(FadeInEndX) - InteractionHandleSize);
+	FadeInInteractionXRange.SetUpperBoundValue(static_cast<float>(FadeInEndX) + InteractionHandleSize);
+	FadeOutInteractionXRange.SetLowerBoundValue(static_cast<float>(FadeOutStartX) - InteractionHandleSize);
+	FadeOutInteractionXRange.SetUpperBoundValue(static_cast<float>(FadeOutStartX) + InteractionHandleSize);
 }
 
 FReply FWaveformTransformationTrimFadeRenderer::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -403,9 +435,15 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseButtonDown(SWidget& Owner
 
 	if (TrimFadeInteractionType != ETrimFadeInteractionType::None)
 	{
-		if (BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), GetPropertyEditedByCurrentInteraction()), StrongTrimFade.Get()) == INDEX_NONE)
+		if (!GIsTransacting)
 		{
-			UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseButtonDown Transaction Failed"));
+			TransactionResult =
+				BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), GetPropertyEditedByCurrentInteraction()), StrongTrimFade.Get());
+
+			if (TransactionResult == INDEX_NONE)
+			{
+				UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseButtonDown Transaction Failed"));
+			}
 		}
 
 		if (TrimFadeInteractionType == ETrimFadeInteractionType::ScrubbingFadeIn && StrongTrimFade->FadeFunctions.FadeIn)
@@ -435,8 +473,6 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseMove(SWidget& OwnerWidget
 
 		StrongTrimFade->PostEditChange();
 
-		StrongTrimFade->OnTransformationRenderChanged.ExecuteIfBound();
-
 		return FReply::Handled().CaptureMouse(OwnerWidget.AsShared());
 	}
 
@@ -450,7 +486,11 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseButtonUp(SWidget& OwnerWi
 	{
 		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry);
 
-		EndTransaction();
+		if (TransactionResult != INDEX_NONE)
+		{
+			EndTransaction();
+			TransactionResult = INDEX_NONE;
+		}
 
 		StrongTrimFade->PostEditChange();
 
@@ -467,6 +507,8 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseButtonUp(SWidget& OwnerWi
 void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry)
 {
 	check(StrongTrimFade);
+	check(WidgetGeometry.GetLocalSize().X > 0.f);
+	check(WidgetGeometry.GetLocalSize().X > 0.f);
 	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, WidgetGeometry);
 	const float LocalCursorXRatio = FMath::Clamp(LocalCursorPosition.X / WidgetGeometry.GetLocalSize().X, 0.f, 1.f);
 	const double SelectedTime = ConvertXRatioToTime(LocalCursorXRatio);
@@ -514,6 +556,13 @@ void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInterac
 
 void FWaveformTransformationTrimFadeRenderer::ShowSelectFadeModeMenuAtCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	if (!FSlateApplication::IsInitialized())
+	{
+		UE_LOG(LogWaveformTransformation, Warning, TEXT("FSlateApplication not initialized in WaveformTransformationTrimFadeRenderer."));
+
+		return;
+	}
+
 	const FVector2D LocalWindowMaxPosition = MyGeometry.GetAbsolutePosition() + MyGeometry.GetAbsoluteSize();
 	const FVector2D LocalCursorPosition = MouseEvent.GetScreenSpacePosition();
 
@@ -539,102 +588,6 @@ void FWaveformTransformationTrimFadeRenderer::ShowSelectFadeModeMenuAtCursor(con
 
 	FadeModeMenuWindow = MenuWindow;
 	TWeakObjectPtr<UWaveformTransformationTrimFade> InWeakTrimFade = StrongTrimFade.Get();
-
-	for (const TPair<EWaveEditorFadeMode, TSubclassOf<UFadeFunction>>& FadeOptionPair : UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap)
-	{
-		MenuContent->AddSlot()
-			.Padding(5)
-			.AutoHeight()
-			[
-				SNew(SButton)
-					.OnClicked_Lambda([InWeakFadeModeMenuWindow = FadeModeMenuWindow, InWeakTrimFade, InteractionType = TrimFadeInteractionType, FadeOptionPair, PropertyName = GetPropertyEditedByCurrentInteraction()]() -> FReply
-					{
-						if (TStrongObjectPtr<UWaveformTransformationTrimFade> PinnedTrimFade = InWeakTrimFade.Pin())
-						{
-							if (GEditor && GEditor->Trans)
-							{
-								GEditor->BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetCurveProperty", "Set Curve"), PropertyName), PinnedTrimFade.Get());
-							}
-
-							PinnedTrimFade->Modify();
-
-							if (InteractionType == FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::RightClickFadeIn)
-							{
-								if (PinnedTrimFade->FadeFunctions.FadeIn)
-								{
-									const float Duration = PinnedTrimFade->FadeFunctions.FadeIn->Duration;
-									PinnedTrimFade->FadeFunctions.FadeIn = NewObject<UFadeFunction>(PinnedTrimFade.Get(), FadeOptionPair.Value.Get(), NAME_None, RF_Transactional);
-									PinnedTrimFade->FadeFunctions.FadeIn->Duration =  Duration;
-								}
-							}
-							else if (InteractionType == FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::RightClickFadeOut)
-							{
-								if (PinnedTrimFade->FadeFunctions.FadeOut)
-								{
-									const float Duration = PinnedTrimFade->FadeFunctions.FadeOut->Duration;
-									PinnedTrimFade->FadeFunctions.FadeOut = NewObject<UFadeFunction>(PinnedTrimFade.Get(), FadeOptionPair.Value.Get(), NAME_None, RF_Transactional);
-									PinnedTrimFade->FadeFunctions.FadeOut->Duration = Duration;
-								}
-							}
-
-							if (GEditor && GEditor->Trans)
-							{
-								GEditor->EndTransaction();
-							}
-
-							PinnedTrimFade->PostEditChange();
-							PinnedTrimFade->OnTransformationChanged.ExecuteIfBound(true);
-						}
-
-						TSharedPtr<SWindow> LockedFadeModeMenuWindow = InWeakFadeModeMenuWindow.Pin();
-						if (LockedFadeModeMenuWindow)
-						{
-							FSlateApplication::Get().RequestDestroyWindow(LockedFadeModeMenuWindow.ToSharedRef());
-						}
-
-						return FReply::Handled();
-					})
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Left)
-						[
-							SNew(SImage)
-							.Image(GetFadeModeIcon(FadeOptionPair.Key).GetIcon())
-						]
-						+ SHorizontalBox::Slot()
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Center)
-						.Padding(5)
-						[
-							SNew(STextBlock)
-							.Text(FText::FromString(StaticEnum<EWaveEditorFadeMode>()->GetNameStringByValue(static_cast<int64>(FadeOptionPair.Key))))
-						]
-					]
-			];
-	}
-
-	FSlateApplication::Get().AddWindow(MenuWindow);
-
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([InFadeModeMenuWindow = FadeModeMenuWindow, LocalCursorPosition, LocalWindowMaxPosition](float DeltaTime)
-		{
-			if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = InFadeModeMenuWindow.Pin())
-			{
-				const FVector2D WindowSize = LockedFadeModeMenuWindow->GetSizeInScreen();
-
-				if (WindowSize.X > 0.0 && LocalCursorPosition.X + WindowSize.X > LocalWindowMaxPosition.X)
-				{
-					check(WindowSize.Y > 0.0);
-
-					const double XPosition = FMath::Max(0.0, LocalCursorPosition.X - WindowSize.X);
-					LockedFadeModeMenuWindow->MoveWindowTo(FVector2D(XPosition, LocalCursorPosition.Y));
-				}
-			}
-
-			return false; // return false to only execute once
-		}));
 
 	TSharedPtr<FDelegateHandle> ApplicationActivationStateHandlePtr = MakeShared<FDelegateHandle>();
 	*ApplicationActivationStateHandlePtr = FSlateApplication::Get().OnApplicationActivationStateChanged().AddLambda([InFadeModeMenuWindow = FadeModeMenuWindow, ApplicationActivationStateHandlePtr](bool isActive)
@@ -680,6 +633,112 @@ void FWaveformTransformationTrimFadeRenderer::ShowSelectFadeModeMenuAtCursor(con
 	}
 
 	PopupHandle = *PopupHandlePtr;
+
+	for (const TPair<EWaveEditorFadeMode, TSubclassOf<UFadeFunction>>& FadeOptionPair : UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap)
+	{
+		MenuContent->AddSlot()
+			.Padding(5)
+			.AutoHeight()
+			[
+				SNew(SButton)
+					.OnClicked_Lambda([InPopupHandle = PopupHandle, InApplicationActivationStateHandle = ApplicationActivationStateHandle, InWeakFadeModeMenuWindow = FadeModeMenuWindow, InWeakTrimFade, InteractionType = TrimFadeInteractionType, FadeOptionPair, PropertyName = GetPropertyEditedByCurrentInteraction()]() -> FReply
+					{
+						if (TStrongObjectPtr<UWaveformTransformationTrimFade> PinnedTrimFade = InWeakTrimFade.Pin())
+						{
+							if (GEditor && GEditor->Trans)
+							{
+								GEditor->BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetCurveProperty", "Set Curve"), PropertyName), PinnedTrimFade.Get());
+							}
+
+							PinnedTrimFade->Modify();
+
+							if (InteractionType == FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::RightClickFadeIn)
+							{
+								if (PinnedTrimFade->FadeFunctions.FadeIn)
+								{
+									const float Duration = PinnedTrimFade->FadeFunctions.FadeIn->Duration;
+									PinnedTrimFade->FadeFunctions.FadeIn = NewObject<UFadeFunction>(PinnedTrimFade.Get(), FadeOptionPair.Value.Get(), NAME_None, RF_Transactional);
+									PinnedTrimFade->FadeFunctions.FadeIn->Duration =  Duration;
+								}
+							}
+							else if (InteractionType == FWaveformTransformationTrimFadeRenderer::ETrimFadeInteractionType::RightClickFadeOut)
+							{
+								if (PinnedTrimFade->FadeFunctions.FadeOut)
+								{
+									const float Duration = PinnedTrimFade->FadeFunctions.FadeOut->Duration;
+									PinnedTrimFade->FadeFunctions.FadeOut = NewObject<UFadeFunction>(PinnedTrimFade.Get(), FadeOptionPair.Value.Get(), NAME_None, RF_Transactional);
+									PinnedTrimFade->FadeFunctions.FadeOut->Duration = Duration;
+								}
+							}
+
+							if (GEditor && GEditor->Trans)
+							{
+								GEditor->EndTransaction();
+							}
+
+							PinnedTrimFade->PostEditChange();
+							PinnedTrimFade->OnTransformationChanged.ExecuteIfBound(true);
+						}
+
+						TSharedPtr<SWindow> LockedFadeModeMenuWindow = InWeakFadeModeMenuWindow.Pin();
+						if (LockedFadeModeMenuWindow)
+						{
+							FSlateApplication::Get().RequestDestroyWindow(LockedFadeModeMenuWindow.ToSharedRef());
+
+							if (InPopupHandle.IsValid())
+							{
+								FSlateApplication::Get().OnFocusChanging().Remove(InPopupHandle);
+							}
+
+							if (InApplicationActivationStateHandle.IsValid())
+							{
+								FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(InApplicationActivationStateHandle);
+							}
+						}
+
+						return FReply::Handled();
+					})
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Left)
+						[
+							SNew(SImage)
+							.Image(GetFadeModeIcon(FadeOptionPair.Key).GetIcon())
+						]
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
+						.Padding(5)
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(StaticEnum<EWaveEditorFadeMode>()->GetNameStringByValue(static_cast<int64>(FadeOptionPair.Key))))
+						]
+					]
+			];
+	}
+
+	FSlateApplication::Get().AddWindow(MenuWindow);
+
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([InFadeModeMenuWindow = FadeModeMenuWindow, LocalCursorPosition, LocalWindowMaxPosition](float DeltaTime)
+		{
+			if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = InFadeModeMenuWindow.Pin())
+			{
+				const FVector2D WindowSize = LockedFadeModeMenuWindow->GetSizeInScreen();
+
+				if (WindowSize.X > 0.0 && LocalCursorPosition.X + WindowSize.X > LocalWindowMaxPosition.X)
+				{
+					check(WindowSize.Y > 0.0);
+
+					const double XPosition = FMath::Max(0.0, LocalCursorPosition.X - WindowSize.X);
+					LockedFadeModeMenuWindow->MoveWindowTo(FVector2D(XPosition, LocalCursorPosition.Y));
+				}
+			}
+
+			return false; // return false to only execute once
+		}));
 }
 
 const FSlateIcon FWaveformTransformationTrimFadeRenderer::GetFadeModeIcon(const EWaveEditorFadeMode& FadeMode)

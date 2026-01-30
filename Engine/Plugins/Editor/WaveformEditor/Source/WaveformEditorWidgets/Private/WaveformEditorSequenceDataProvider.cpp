@@ -121,14 +121,16 @@ void FWaveformEditorSequenceDataProvider::GenerateSequenceDataInternal()
 	{
 		Audio::FWaveformTransformationWaveInfo TransformationInfo;
 
+		// Changes in length based on transformations
 		Audio::FAlignedFloatBuffer TransformationsBuffer;
+		// Length remains unchanged 
 		Audio::FAlignedFloatBuffer OutputBuffer;
 
 		TransformationsBuffer.SetNumUninitialized(NumWaveformSamples);
 
 		Audio::ArrayPcm16ToFloat(MakeArrayView((int16*)ImportedRawPCMData.GetData(), NumWaveformSamples), TransformationsBuffer);
 		OutputBuffer = TransformationsBuffer;
-		check(OutputBuffer.Num() > 0);
+		check(OutputBuffer.Num() >= ImportedNumChannels);
 
 		TransformationInfo.Audio = &TransformationsBuffer;
 		TransformationInfo.NumChannels = ImportedNumChannels;
@@ -148,38 +150,39 @@ void FWaveformEditorSequenceDataProvider::GenerateSequenceDataInternal()
 
 				// For rendering, we want to be able to draw over all the samples, not just the ones available after processing
 				RenderLayers[i].Value = FTransformationLayerConstraints(0, 1);
-
 			}
 
-			if (bChainChangesFileLength)
+			if (Transformations[i]->FileChangeLengthPriority() != Audio::ETransformationPriority::None)
 			{
-				FirstEditedSample += TransformationInfo.StartFrameOffset;
-				if (FirstEditedSample >= OutputBuffer.Num())
-				{
-					FirstEditedSample = OutputBuffer.Num() - ImportedNumChannels;
-				}
+				FirstEditedSample += TransformationInfo.StartSampleOffset;
+				
+				check(FirstEditedSample <= OutputBuffer.Num() - ImportedNumChannels);
+				check(FirstEditedSample >= 0);
 
 				//Prevent a lower priority transformation from setting the LastEditedSample past the end of higher priority transformations
 				if (Transformations[i]->FileChangeLengthPriority() == Audio::ETransformationPriority::High
 					|| (Transformations[i]->FileChangeLengthPriority() != Audio::ETransformationPriority::None
-						&& FirstEditedSample + TransformationInfo.NumEditedSamples < LastEditedSample))
+						&& FirstEditedSample + TransformationsBuffer.Num() < LastEditedSample))
 				{
-					LastEditedSample = TransformationInfo.NumEditedSamples <= 0 ? LastEditedSample : FirstEditedSample + TransformationInfo.NumEditedSamples;
+					LastEditedSample = FirstEditedSample + TransformationsBuffer.Num();
 				}
-			
-				int32 EditedBufferSize = LastEditedSample - FirstEditedSample;
-				
-				if (EditedBufferSize <= ImportedNumChannels)
-				{
-					EditedBufferSize = ImportedNumChannels;
-					FirstEditedSample = FMath::Clamp(FirstEditedSample, 0, NumWaveformSamples - ImportedNumChannels);
-				}
-
-				check(FirstEditedSample + EditedBufferSize <= NumWaveformSamples);
-				FMemory::Memcpy(&OutputBuffer.GetData()[FirstEditedSample], TransformationsBuffer.GetData(), EditedBufferSize * sizeof(float));
 			}
 
+			check(TransformationsBuffer.Num() >= ImportedNumChannels);
+			check(TransformationsBuffer.Num() == (LastEditedSample - FirstEditedSample));
+			check(TransformationsBuffer.Num() <= (OutputBuffer.Num() - FirstEditedSample));
+			check(TransformationsBuffer.Num() > 0);
+			check(FirstEditedSample >= 0);
+
+			const int64 DestNum = static_cast<int64>(OutputBuffer.Num()) - FirstEditedSample;
+			const SIZE_T DestSize = static_cast<uint64>(DestNum * sizeof(float));
+			const SIZE_T CopySize = static_cast<uint64>(TransformationsBuffer.Num() * sizeof(float));
+			check(DestSize >= CopySize);
+
+			FMemory::Memcpy(&OutputBuffer.GetData()[FirstEditedSample], TransformationsBuffer.GetData(), CopySize);
+
 			TransformationInfo.NumEditedSamples = 0;
+			TransformationInfo.StartSampleOffset = 0;
 		}
 
 		check(DurationHiglightLayer)
@@ -196,7 +199,9 @@ void FWaveformEditorSequenceDataProvider::GenerateSequenceDataInternal()
 			{
 				TransformedPCMData.SetNumUninitialized(TransformationsBuffer.Num());
 			}
-			FMemory::Memcpy(TransformedPCMData.GetData(), TransformationsBuffer.GetData(), TransformationsBuffer.GetAllocatedSize());
+
+			const SIZE_T CopySize = static_cast<uint64>(TransformationsBuffer.Num() * sizeof(float));
+			FMemory::Memcpy(TransformedPCMData.GetData(), TransformationsBuffer.GetData(), CopySize);
 		}
 		else
 		{
@@ -204,7 +209,9 @@ void FWaveformEditorSequenceDataProvider::GenerateSequenceDataInternal()
 			{
 				TransformedPCMData.SetNumUninitialized(OutputBuffer.Num());
 			}
-			FMemory::Memcpy(TransformedPCMData.GetData(), OutputBuffer.GetData(), OutputBuffer.GetAllocatedSize());
+
+			const SIZE_T CopySize = static_cast<uint64>(OutputBuffer.Num() * sizeof(float));
+			FMemory::Memcpy(TransformedPCMData.GetData(), OutputBuffer.GetData(), CopySize);
 		}
 		
 		const float MaxValue = Audio::ArrayMaxAbsValue(TransformedPCMData);

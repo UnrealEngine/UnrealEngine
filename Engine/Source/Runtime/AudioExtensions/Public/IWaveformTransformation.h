@@ -24,8 +24,8 @@ namespace Audio
 		float SampleRate = 0.f;
 		int32 NumChannels = 0;
 		Audio::FAlignedFloatBuffer* Audio = nullptr;
-		uint32 StartFrameOffset = 0;
-		uint32 NumEditedSamples = 0;
+		int32 StartSampleOffset = 0;
+		int32 NumEditedSamples = 0;
 	};
 
 	enum class ETransformationPriority : uint8
@@ -122,6 +122,16 @@ struct FWaveTransformUObjectConfiguration
 	TArray<FSoundWaveCuePoint> WaveCues; // List of cues parsed from the wave file
 	bool bIsPreviewingLoopRegion = false;
 	bool bCachedSoundWaveLoopState = false;
+
+protected:
+	int64 OriginalNumFrames = 0;
+
+public:
+	void SetOriginalNumFrames(const int64 InOriginalNumFrames) { OriginalNumFrames = InOriginalNumFrames; }
+	const int64 GetOriginalNumFrames() const { return OriginalNumFrames; }
+
+	int64 GetStartFrameOffset() const { return FMath::RoundToInt64(StartTime * SampleRate); }
+	AUDIOEXTENSIONS_API int64 GetEndFrameOffset() const;
 };
 
 #if WITH_EDITORONLY_DATA
@@ -148,7 +158,7 @@ public:
 	// Sort to ensure proper order of operation for audio processing
 	static void SortTransformationsArray(TArray<TObjectPtr<UWaveformTransformationBase>>& InOutTransformations) 
 	{
-		Algo::Sort(InOutTransformations, [](const TObjectPtr<UWaveformTransformationBase>& TransformationA, const TObjectPtr<UWaveformTransformationBase>& TransformationB)
+		Algo::StableSort(InOutTransformations, [](const TObjectPtr<UWaveformTransformationBase>& TransformationA, const TObjectPtr<UWaveformTransformationBase>& TransformationB)
 			{
 				if ((!TransformationA && TransformationB) || (!TransformationA && !TransformationB))
 				{

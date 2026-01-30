@@ -4911,6 +4911,7 @@ const FWaveTransformUObjectConfiguration& USoundWave::GetTransformationChainConf
 
 const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 {
+	// All TransformationChainConfig are initialized in this UpdateTransformations() and can be modified by transformations
 	TransformationChainConfig = FWaveTransformUObjectConfiguration();
 
 	if (TotalSamples == 0)
@@ -4927,6 +4928,7 @@ const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 	TransformationChainConfig.WaveCues = CuePoints;
 	TransformationChainConfig.bIsPreviewingLoopRegion = false;
 	TransformationChainConfig.bCachedSoundWaveLoopState = static_cast<bool>(bLooping);
+	TransformationChainConfig.SetOriginalNumFrames(Duration * TransformationChainConfig.SampleRate);
 
 	TSet<UClass*> TransformationClassSet;
 	for (int32 i = 0; i < Transformations.Num(); ++i)

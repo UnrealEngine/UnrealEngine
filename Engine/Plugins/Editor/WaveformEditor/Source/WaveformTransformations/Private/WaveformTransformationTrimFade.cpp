@@ -16,7 +16,7 @@ namespace WaveformTrasnformationTrimFadePrivate
 
 	constexpr float Linear = 1.f;
 
-	void SetFadeCurve(TObjectPtr<UFadeFunction> FadeFunction, float FadeCurve, float Sharpness)
+	static void SetFadeCurve(TObjectPtr<UFadeFunction> FadeFunction, float FadeCurve, float Sharpness)
 	{
 		if (FadeFunction->IsA<UFadeCurveFunction>())
 		{
@@ -154,8 +154,8 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 	// If InputAudio is smaller than the size of a frame, do not process the audio.
 	check(InOutWaveInfo.NumChannels > 0);
 
-	int64 InputAudioNum = static_cast<int64>(InputAudio.Num());
-	const int64 ExtraSamples = InputAudioNum % InOutWaveInfo.NumChannels;
+	int32 InputAudioNum = InputAudio.Num();
+	const int32 ExtraSamples = InputAudioNum % InOutWaveInfo.NumChannels;
 	if (ExtraSamples > 0)
 	{
 		InputAudioNum -= ExtraSamples; // trim out samples beyond last full frame
@@ -168,16 +168,16 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 		return;
 	}
 
-	const int64 LastInputAudioIndex = static_cast<int64>(InputAudioNum - 1);
-	const int64 NumChannelsMinusOne = static_cast<int64>(InOutWaveInfo.NumChannels - 1); // Used to step backwards from the end sample to a valid frame
-	const int64 FirstSampleOfLastFrame = LastInputAudioIndex - NumChannelsMinusOne; // The last sample that begins a frame
-	int64 StartSample = FMath::Min(FMath::FloorToInt64(StartTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels, FirstSampleOfLastFrame);
-	int64 EndSample = LastInputAudioIndex;
+	const int32 LastInputAudioIndex = InputAudioNum - 1;
+	const int32 NumChannelsMinusOne = InOutWaveInfo.NumChannels - 1; // Used to step backwards from the end sample to a valid frame
+	const int32 FirstSampleOfLastFrame = LastInputAudioIndex - NumChannelsMinusOne; // The last sample that begins a frame
+	int32 StartSample = FMath::Min(FMath::FloorToInt32(StartTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels, FirstSampleOfLastFrame);
+	int32 EndSample = LastInputAudioIndex;
 	check(StartSample <= LastInputAudioIndex);
 	
 	if(EndTime > 0.f)
 	{	
-		const int64 EndFrame = FMath::RoundToInt64(EndTime * InOutWaveInfo.SampleRate);
+		const int32 EndFrame = FMath::RoundToInt32(EndTime * InOutWaveInfo.SampleRate);
 		EndSample = EndFrame * InOutWaveInfo.NumChannels + NumChannelsMinusOne;
 		EndSample = FMath::Min(EndSample, LastInputAudioIndex);
 	}
@@ -192,35 +192,29 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 	check(EndSample >= StartSample);
 	check((EndSample - NumChannelsMinusOne) % InOutWaveInfo.NumChannels == 0);
 
-	const int64 FinalSize = (EndSample - StartSample) + 1;
-	check(FinalSize % InOutWaveInfo.NumChannels == 0);
-
-	InOutWaveInfo.StartFrameOffset = StartSample - (StartSample % InOutWaveInfo.NumChannels);
-	InOutWaveInfo.NumEditedSamples = FinalSize;
+	const int32 FinalSizeInSamples = (EndSample - StartSample) + 1;
+	check(FinalSizeInSamples % InOutWaveInfo.NumChannels == 0);
 	
-	if (FinalSize > InputAudio.Num() || FinalSize <= 0)
-	{
-		return;
-	}
+	check(FinalSizeInSamples <= InputAudio.Num());
+	check(FinalSizeInSamples > 0);
 
+	const bool bApplyTrim = FinalSizeInSamples < InputAudio.Num();
 	const bool bProcessFadeIn = FadeFunctions.FadeIn && FadeFunctions.FadeIn->Duration > 0.f;
 	const bool bProcessFadeOut = FadeFunctions.FadeOut && FadeFunctions.FadeOut->Duration > 0.f;
-	const bool bProcessFades = bProcessFadeIn || bProcessFadeOut;
 
-	if (!bProcessFades && FinalSize == InputAudio.Num())
+	if (bApplyTrim)
 	{
-		return;
+		FMemory::Memmove(InputAudio.GetData(), &InputAudio[StartSample], FinalSizeInSamples * sizeof(float));
+		InputAudio.SetNum(FinalSizeInSamples, EAllowShrinking::Yes);
+		
+		InOutWaveInfo.StartSampleOffset = StartSample;
+	}
+	else
+	{
+		InOutWaveInfo.StartSampleOffset = 0;
 	}
 
-	TArray<float> TempBuffer;
-	TempBuffer.AddUninitialized(FinalSize);
-
-	FMemory::Memcpy(TempBuffer.GetData(), &InputAudio[StartSample], FinalSize * sizeof(float));
-
-	InputAudio.Empty();
-	InputAudio.AddUninitialized(FinalSize);
-
-	FMemory::Memcpy(InputAudio.GetData(), TempBuffer.GetData(), FinalSize * sizeof(float));
+	InOutWaveInfo.NumEditedSamples = InputAudio.Num();
 
 	if (bProcessFadeIn)
 	{
@@ -312,6 +306,9 @@ void UWaveformTransformationTrimFade::PostEditChangeProperty(FPropertyChangedEve
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	// Transformations are updated in Super::PostEditChangeProperty(PropertyChangedEvent);
+	// When Transformations are updated, UpdateDurationProperties() validates these asserts are correct
+	ensure(EndTime > StartTime);
 	const float MaxDuration = EndTime - StartTime;
 
 	if (FadeFunctions.FadeIn)
@@ -344,6 +341,9 @@ FString UWaveformTransformationTrimFade::GetTransformationHash() const
 			TObjectPtr<UFadeCurveFunction> CurveFunction = CastChecked<UFadeCurveFunction>(FadeFunctions.FadeIn);
 			FadeInCurve = CurveFunction->GetFadeCurve();
 		}
+
+		FPCU::AppendHash(Hash, TEXT("TFIC"), FadeInCurve);
+		FPCU::AppendHash(Hash, TEXT("TFID"), FadeInDuration);
 	}
 
 	if (FadeFunctions.FadeOut)
@@ -354,14 +354,13 @@ FString UWaveformTransformationTrimFade::GetTransformationHash() const
 			TObjectPtr<UFadeCurveFunction> CurveFunction = CastChecked<UFadeCurveFunction>(FadeFunctions.FadeOut);
 			FadeOutCurve = CurveFunction->GetFadeCurve();
 		}
+
+		FPCU::AppendHash(Hash, TEXT("TFOC"), FadeOutCurve);
+		FPCU::AppendHash(Hash, TEXT("TFOD"), FadeOutDuration);
 	}
 
 	FPCU::AppendHash(Hash, TEXT("TFST"), StartTime);
 	FPCU::AppendHash(Hash, TEXT("TFET"), EndTime);
-	FPCU::AppendHash(Hash, TEXT("TFIC"), FadeInCurve);
-	FPCU::AppendHash(Hash, TEXT("TFID"), FadeInDuration);
-	FPCU::AppendHash(Hash, TEXT("TFOC"), FadeOutCurve);
-	FPCU::AppendHash(Hash, TEXT("TFOD"), FadeOutDuration);
 	
 	return Hash;
 }
@@ -511,7 +510,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UWaveformTransformationTrimFade::UpdateDurationProperties(const float InAvailableDuration)
 {
-	check(InAvailableDuration > 0)
+	check(InAvailableDuration > 0.f);
 	AvailableWaveformDuration = InAvailableDuration;
 	StartTime = FMath::Clamp(StartTime, 0.f, AvailableWaveformDuration - UE_KINDA_SMALL_NUMBER);
 	EndTime = EndTime < 0 ? EndTime = AvailableWaveformDuration : FMath::Clamp(EndTime, StartTime + UE_KINDA_SMALL_NUMBER, AvailableWaveformDuration);

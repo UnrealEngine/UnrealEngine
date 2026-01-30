@@ -5,10 +5,12 @@
 #include "WaveformTransformationRendererBase.h"
 #include "WaveformTransformationTrimFade.h"
 
+#include "Brushes/SlateRoundedBoxBrush.h"
+
 class FWaveformTransformationTrimFadeRenderer : public FWaveformTransformationRendererBase
 {
 public:
-	FWaveformTransformationTrimFadeRenderer() = default;
+	FWaveformTransformationTrimFadeRenderer() : RoundedBoxBrush(FLinearColor::Green, 2) {}
 	~FWaveformTransformationTrimFadeRenderer();
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
@@ -53,6 +55,7 @@ private:
 	double PixelsPerFrame = 0.0;
 	const float InteractionHandleSize = 30.0f;
 	FVector2D MousePosition;
+	int32 TransactionResult = INDEX_NONE;
 
 	enum class ETrimFadeInteractionType : uint8
 	{
@@ -69,6 +72,8 @@ private:
 	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry);
 	void ShowSelectFadeModeMenuAtCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	const FSlateIcon GetFadeModeIcon(const EWaveEditorFadeMode& FadeMode);
+
+	const FSlateRoundedBoxBrush RoundedBoxBrush;
 
 	TWeakPtr<SWindow> FadeModeMenuWindow = nullptr;
 

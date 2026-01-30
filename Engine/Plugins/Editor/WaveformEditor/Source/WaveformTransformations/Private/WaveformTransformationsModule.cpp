@@ -12,16 +12,20 @@ DEFINE_LOG_CATEGORY(LogWaveformTransformation);
 void FWaveformTransformationsModule::StartupModule()
 {
 	IModuleInterface::StartupModule();
-	
-	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+
+	FPropertyEditorModule* PropertyEditorModule = FModuleManager::LoadModulePtr<FPropertyEditorModule>("PropertyEditor");
+
+	if (PropertyEditorModule == nullptr)
 	{
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		
-		PropertyEditorModule.RegisterCustomPropertyTypeLayout(
-			"WaveformTransformationMarkers", 
-			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FWaveformTransformationMarkersObjectCustomization::MakeInstance)
-		);
+		return;
 	}
+
+	PropertyEditorModule->RegisterCustomPropertyTypeLayout(
+		"WaveformTransformationMarkers",
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FWaveformTransformationMarkersObjectCustomization::MakeInstance)
+	);
+
+	PropertyEditorModule->NotifyCustomizationModuleChanged();
 }
 
 void FWaveformTransformationsModule::ShutdownModule()
@@ -32,7 +36,8 @@ void FWaveformTransformationsModule::ShutdownModule()
 	{
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-		PropertyEditorModule.UnregisterCustomClassLayout("WaveformTransformationMarkers");
+		PropertyEditorModule.UnregisterCustomPropertyTypeLayout("WaveformTransformationMarkers");
+		PropertyEditorModule.NotifyCustomizationModuleChanged();
 	}
 }
 
