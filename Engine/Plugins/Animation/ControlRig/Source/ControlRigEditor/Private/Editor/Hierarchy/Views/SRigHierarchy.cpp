@@ -2389,6 +2389,12 @@ void SRigHierarchy::HandleNewItem(ERigElementType InElementType, bool bIsAnimati
 
 		FScopedTransaction Transaction(LOCTEXT("HierarchyTreeAdded", "Add new item to hierarchy"));
 
+		// It's important to also modify the rig to restore the hierarchy after undo/redo
+		if (UControlRig* ControlRig = ControlRigEditor.Pin()->GetControlRig())
+		{
+			ControlRig->Modify();
+		}
+
 		TArray<FRigHierarchyKey> SelectedKeys = GetSelectedKeys();
 		TArray<FRigElementKey> SelectedElementKeys;
 		SelectedElementKeys.Reserve(SelectedKeys.Num());
