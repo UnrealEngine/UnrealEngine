@@ -20,6 +20,7 @@ using Jupiter.Controllers;
 using Jupiter.Implementation;
 using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -1738,6 +1739,62 @@ namespace Jupiter.FunctionalTests.Builds
 		[TestMethod]
 		public async Task SearchBuildNoBucketJsonAsync()
 		{
+			// Null Query
+			{
+				using StringContent content = new StringContent($"{{ \"bucketRegex\":\"{SearchBucketId}\", \"query\": null}}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
+				
+				ProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ProblemDetails>();
+				Assert.AreEqual("The Query field is required.", error.Title);
+			}
+			
+			// Null Options
+			{
+				using StringContent content = new StringContent($"{{ \"bucketRegex\":\"{SearchBucketId}\", \"query\": {{}}, \"options\": null}}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
+				
+				ProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ProblemDetails>();
+				Assert.AreEqual("The Options field is required.", error.Title);
+			}
+			
+			// Null Query and Options
+			{
+				using StringContent content = new StringContent($"{{ \"bucketRegex\":\"{SearchBucketId}\", \"query\": null, \"options\": null}}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
+				
+				ProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ProblemDetails>();
+				Assert.AreEqual("The Query field is required.", error.Title); // Query error is reported first, since it comes first in SearchRequest
+			}
+			
+			// Null Options and Query
+			{
+				using StringContent content = new StringContent($"{{ \"bucketRegex\":\"{SearchBucketId}\", \"options\": null, \"query\": null}}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
+				
+				ProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ProblemDetails>();
+				Assert.AreEqual("The Query field is required.", error.Title); // Query error is reported first, since it comes first in SearchRequest
+			}
+			
 			// Greater then search
 			{
 				using StringContent content = new StringContent($"{{ \"bucketRegex\":\"{SearchBucketId}\", \"query\": {{ \"changelist\": {{ \"$gt\": 40091040 }}}}}}");
