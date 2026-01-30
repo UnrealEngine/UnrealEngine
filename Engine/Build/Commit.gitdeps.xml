@@ -114047,6 +114047,7 @@
     <File Name="Engine/Plugins/PCG/Content/SampleContent/SimpleForest/SimpleForest.umap" Hash="1bad5599df3176b9591499bfc1d9072bab211936" />
     <File Name="Engine/Plugins/PCG/Content/SampleContent/SpawnPointsFromPoints/SpawnPointsFromPoints.umap" Hash="2f629d397f9475a858f5d894dd159894ab46428f" />
     <File Name="Engine/Plugins/PCG/Content/SampleContent/SpawnPointsFromPoints/SpawnPointsFromPointsGraph.uasset" Hash="350115963cf41e00037ac15bd69e133ad42823d1" />
+    <File Name="Engine/Plugins/PCG/Content/Style/PCG_Command_EditGraph.svg" Hash="253e52ad1cac5f5f259fcb6ea04b88a7de40dafa" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Command_Find.svg" Hash="9226a659d4b9678cac06885da1c32b3dd7895cab" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Command_ForceRegen.svg" Hash="74274f348260d4a64dba05569ff265d041f2ace2" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Command_ForceRegenClearCache.svg" Hash="0b6c6e086d5eb5aa2f46455094eaebca4feefe88" />

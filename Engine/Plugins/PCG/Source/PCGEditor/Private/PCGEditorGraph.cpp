@@ -58,17 +58,18 @@ namespace PCGEditorGraphUtils
 
 void UPCGEditorGraph::InitFromNodeGraph(UPCGGraph* InPCGGraph)
 {
-	check(InPCGGraph && !PCGGraph);
-	PCGGraph = InPCGGraph;
+	check(InPCGGraph && WeakPCGGraph.IsExplicitlyNull());
+	WeakPCGGraph = InPCGGraph;
 
-	PCGGraph->OnGraphParametersChangedDelegate.AddUObject(this, &UPCGEditorGraph::OnGraphUserParametersChanged);
-	PCGGraph->OnGraphChangedDelegate.AddUObject(this, &UPCGEditorGraph::OnGraphChanged);
+	InPCGGraph->OnGraphParametersChangedDelegate.AddUObject(this, &UPCGEditorGraph::OnGraphUserParametersChanged);
+	InPCGGraph->OnGraphChangedDelegate.AddUObject(this, &UPCGEditorGraph::OnGraphChanged);
 
 	ReconstructGraph();
 }
 
 void UPCGEditorGraph::ReconstructGraph()
 {
+	UPCGGraph* PCGGraph = GetPCGGraph();
 	check(PCGGraph);
 
 	// If there are already some nodes, remove all of them.
@@ -150,16 +151,16 @@ void UPCGEditorGraph::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	OnClose();
+	SaveState();
 
-	if (PCGGraph)
+	if (UPCGGraph* PCGGraph = GetPCGGraph())
 	{
 		PCGGraph->OnGraphChangedDelegate.RemoveAll(this);
 		PCGGraph->OnGraphParametersChangedDelegate.RemoveAll(this);
 	}
 }
 
-void UPCGEditorGraph::OnClose()
+void UPCGEditorGraph::SaveState()
 {
 	ReplicateExtraNodes();
 }
@@ -184,7 +185,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 
 void UPCGEditorGraph::ReplicateExtraNodes() const
 {
-	if (PCGGraph)
+	if (UPCGGraph* PCGGraph = GetPCGGraph())
 	{
 		TArray<TObjectPtr<const UObject>> ExtraNodes;
 		TArray<FPCGGraphCommentNodeData> CommentData;
@@ -223,6 +224,14 @@ void UPCGEditorGraph::UpdateVisualizations(IPCGGraphExecutionSource* PCGSourceBe
 			}
 		}
 	}
+}
+
+FText UPCGEditorGraph::GetDisplayName() const
+{
+	FGraphDisplayInfo DisplayInfo;
+	GetSchema()->GetGraphDisplayInformation(*this, DisplayInfo);
+
+	return DisplayInfo.DisplayName;
 }
 
 const UPCGEditorGraphNodeBase* UPCGEditorGraph::GetEditorNodeFromPCGNode(const UPCGNode* InPCGNode) const
@@ -409,6 +418,7 @@ void UPCGEditorGraph::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType
 
 void UPCGEditorGraph::OnGraphUserParametersChanged(UPCGGraphInterface* InGraph, EPCGGraphParameterEvent ChangeType, FName ChangedPropertyName)
 {
+	UPCGGraph* PCGGraph = GetPCGGraph();
 	if (InGraph != PCGGraph)
 	{
 		return;

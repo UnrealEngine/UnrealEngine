@@ -18,7 +18,7 @@ void SPCGEditorGraphUserParametersView::Construct(const FArguments& InArgs, cons
 		return;
 	}
 
-	UPCGGraph* PCGGraph = InPCGEditor.IsValid() && InPCGEditor->GetPCGEditorGraph() ? InPCGEditor->GetPCGEditorGraph()->GetPCGGraph() : nullptr;
+	UPCGGraph* PCGGraph = InPCGEditor.IsValid() ? InPCGEditor->GetFocusedGraph() : nullptr;
 
 	if (!PCGGraph)
 	{
@@ -82,7 +82,7 @@ void SPCGEditorGraphUserParametersView::Construct(const FArguments& InArgs, cons
 	}
 
 	// Note: Single Property View Header notes that it doesn't work with arrays or structs, so using filters for now.
-	const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
 	// Important: since this is using the graph object and that has details customization, we want to ensure we use the default layout instead.
 	// Otherwise we'll get buttons and more.
@@ -96,7 +96,15 @@ void SPCGEditorGraphUserParametersView::Construct(const FArguments& InArgs, cons
 		+ SVerticalBox::Slot()
 		.FillHeight(1.f)
 		[
-			DetailsView
+			DetailsView.ToSharedRef()
 		]
 	];
+}
+
+void SPCGEditorGraphUserParametersView::SetGraph(UPCGGraph* InGraph)
+{
+	if (DetailsView)
+	{
+		DetailsView->SetObject(InGraph);
+	}
 }

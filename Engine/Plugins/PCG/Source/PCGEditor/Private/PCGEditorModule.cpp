@@ -28,6 +28,7 @@
 #include "Grid/PCGPartitionActor.h"
 #include "WorldPartitionBuilder/PCGWorldPartitionBuilder.h"
 
+#include "PCGEditor.h"
 #include "PCGEditorCommands.h"
 #include "PCGEditorGraph.h"
 #include "PCGEditorMenuUtils.h"
@@ -1183,6 +1184,11 @@ void FPCGEditorModule::OnGraphPreSave(UPCGGraph* Graph, FObjectPreSaveContext Ob
 	// No need to do it on cooking
 	if (!ObjectSaveContext.IsProceduralSave())
 	{
+		if (TSharedPtr<FPCGEditor> PCGEditor = Graph->PCGEditorGraph->GetEditor().Pin())
+		{
+			PCGEditor->OnGraphPreSave(Graph);
+		}
+
 		Graph->PCGEditorGraph->ReplicateExtraNodes();
 	}
 }

@@ -646,6 +646,16 @@ void UPCGEditorGraphSchema::GetSubgraphElementActions(FGraphActionMenuBuilder& A
 
 		return true;
 	});
+
+	if (ActionFilter.Graph && ActionFilter.Graph->GetPCGGraph())
+	{
+		for (UPCGGraph* EmbeddedSubgraph : ActionFilter.Graph->GetPCGGraph()->GetEmbeddedSubgraphs())
+		{
+			TSharedPtr<FPCGEditorGraphSchemaAction_NewSubgraphElement> NewSubgraphAction(new FPCGEditorGraphSchemaAction_NewSubgraphElement(EmbeddedSubgraph->Category, EmbeddedSubgraph->Title, EmbeddedSubgraph->Description, 0));
+			NewSubgraphAction->SubgraphObjectPath = EmbeddedSubgraph;
+			ActionMenuBuilder.AddAction(NewSubgraphAction);
+		}
+	}
 }
 
 void UPCGEditorGraphSchema::GetExtraElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
@@ -888,6 +898,21 @@ void UPCGEditorGraphSchema::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGr
 		SourcePCGGraphNode->DisableDeferredReconstruct();
 		TargetPCGGraphNode->DisableDeferredReconstruct();
 	}
+}
+
+void UPCGEditorGraphSchema::GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const
+{
+	if (const UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(&Graph))
+	{
+		if (const UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph())
+		{
+			DisplayInfo.DisplayName = PCGGraph->IsEmbeddedSubgraph() ? PCGGraph->GetDisplayName() : LOCTEXT("DefaultGraphDisplayInformation", "Graph");
+			DisplayInfo.PlainName = FText::FromString(PCGGraph->GetName());
+			return;
+		}
+	}
+
+	Super::GetGraphDisplayInformation(Graph, DisplayInfo);
 }
 
 const FSlateBrush* UPCGEditorGraphSchema::GetMetadataTypeSlateBrush(const EPCGContainerType ContainerType) const

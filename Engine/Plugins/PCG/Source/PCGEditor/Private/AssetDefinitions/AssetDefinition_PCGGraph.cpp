@@ -23,12 +23,7 @@ TSoftClassPtr<UObject> UAssetDefinition_PCGGraph::GetAssetClass() const
 
 EAssetCommandResult UAssetDefinition_PCGGraph::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	for (UPCGGraph* PCGGraph : OpenArgs.LoadObjects<UPCGGraph>())
-	{
-		const TSharedRef<FPCGEditor> PCGEditor = MakeShared<FPCGEditor>();
-		PCGEditor->Initialize(EToolkitMode::Standalone, OpenArgs.ToolkitHost, PCGGraph);
-	}
-
+	FPCGEditor::OpenAssets(OpenArgs);
 	return EAssetCommandResult::Handled;
 }
 

@@ -24,6 +24,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Logging/StructuredLog.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
 
 #if WITH_EDITOR
 #include "CoreGlobals.h"
@@ -930,8 +931,83 @@ void UPCGGraph::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 	Super::AddReferencedObjects(InThis, Collector);
 }
 
+bool UPCGGraph::ContainsEmbeddedSubgraph(UPCGGraph* InEmbeddedSubgraph) const
+{
+	return EmbeddedSubgraphs.Contains(InEmbeddedSubgraph);
+}
+
+void UPCGGraph::DuplicateEmbeddedSubgraphs(const TArray<UPCGGraph*>& InEmbeddedSubgraphs, TMap<UPCGGraph*, UPCGGraph*>& OutDuplicatedGraphs)
+{
+	check(OutDuplicatedGraphs.IsEmpty());
+
+	// Find graphs to duplicate recursively
+	TSet<UPCGGraph*> EmbeddedSubgraphsToCopy;
+	for (UPCGGraph* EmbeddedSubgraphToCopy : InEmbeddedSubgraphs)
+	{
+		bool bAlreadySet = false;
+		EmbeddedSubgraphsToCopy.Add(EmbeddedSubgraphToCopy, &bAlreadySet);
+		if (!bAlreadySet)
+		{
+			EmbeddedSubgraphToCopy->ForEachNodeRecursively([&EmbeddedSubgraphsToCopy](UPCGNode* InNode)
+			{
+				if (UPCGBaseSubgraphSettings* RecursiveSubgraphSettings = Cast<UPCGBaseSubgraphSettings>(InNode->GetSettings()))
+				{
+					if (UPCGGraph* RecursiveSubgraph = RecursiveSubgraphSettings->GetSubgraph(); RecursiveSubgraph && RecursiveSubgraph->IsEmbeddedSubgraph())
+					{
+						EmbeddedSubgraphsToCopy.Add(RecursiveSubgraph);
+					}
+				}
+
+				return true;
+			});
+		}
+	}
+
+	if (EmbeddedSubgraphsToCopy.IsEmpty())
+	{
+		return;
+	}
+
+	Modify();
+
+	// Duplicate graphs
+	for (UPCGGraph* EmbeddedSubgraphToCopy : EmbeddedSubgraphsToCopy)
+	{
+		check(EmbeddedSubgraphToCopy->IsEmbeddedSubgraph());
+
+		UPCGGraph* DuplicatedEmbeddedSubgraph = DuplicateObject<UPCGGraph>(EmbeddedSubgraphToCopy, this);
+		EmbeddedSubgraphs.Add(DuplicatedEmbeddedSubgraph);
+
+		check(DuplicatedEmbeddedSubgraph->GetEmbeddedParentGraph() == this);
+
+		OutDuplicatedGraphs.Add(EmbeddedSubgraphToCopy, DuplicatedEmbeddedSubgraph);
+	}
+
+	// Replace internal references
+	for (auto It : OutDuplicatedGraphs)
+	{
+		FArchiveReplaceObjectRef<UPCGGraph>(It.Value, OutDuplicatedGraphs);
+	}
+}
+
+EPCGHiGenGrid UPCGGraph::GetDefaultGrid() const 
+{ 
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->GetDefaultGrid();
+	}
+
+	ensure(IsHierarchicalGenerationEnabled()); 
+	return HiGenGridSize; 
+}
+
 uint32 UPCGGraph::GetDefaultGridSize() const
 {
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->GetDefaultGridSize();
+	}
+
 	if (IsHierarchicalGenerationEnabled() && PCGHiGenGrid::IsValidGrid(HiGenGridSize))
 	{
 		return PCGHiGenGrid::GridToGridSize(HiGenGridSize) * (1 << HiGenExponential);
@@ -940,6 +1016,26 @@ uint32 UPCGGraph::GetDefaultGridSize() const
 	{
 		return PCGHiGenGrid::UnboundedGridSize();
 	}
+}
+
+bool UPCGGraph::IsHierarchicalGenerationEnabled() const 
+{ 
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->IsHierarchicalGenerationEnabled();
+	}
+
+	return bUseHierarchicalGeneration; 
+}
+
+bool UPCGGraph::Use2DGrid() const 
+{ 
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->Use2DGrid();
+	}
+
+	return bUse2DGrid; 
 }
 
 TSharedPtr<FComputeGraphInstance> UPCGGraph::RetrieveComputeGraphInstanceFromPool(const FComputeGraphInstanceKey& InKey, bool& bOutNewInstance) const
@@ -1795,6 +1891,16 @@ void UPCGGraph::OnPCGQualityLevelChanged()
 	}
 }
 
+const TArray<TSubclassOf<UObject>>& UPCGGraph::GetChangeTrackingIgnoredClasses() const
+{
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->GetChangeTrackingIgnoredClasses();
+	}
+
+	return ChangeTrackingIgnoredClasses;
+}
+
 FPCGSelectionKeyToSettingsMap UPCGGraph::GetTrackedSelectionKeysToSettings() const
 {
 	FPCGSelectionKeyToSettingsMap TagsToSettings;
@@ -1974,6 +2080,12 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 		}
 	}
 
+	// Notify Outer Graph if we are a embedded subgraph
+	if (UPCGGraph* Parent = GetEmbeddedParentGraph())
+	{
+		Parent->NotifyGraphChanged(ChangeType);
+	}
+
 	OnGraphChangedDelegate.Broadcast(this, ChangeType);
 
 	bIsNotifying = false;
@@ -2130,9 +2242,11 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Color)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Category)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Description))
 	{
-		NotifyGraphChanged(EPCGChangeType::Cosmetic);
+		NotifyGraphChanged(EPCGChangeType::Cosmetic | EPCGChangeType::GraphCustomization);
 	}
 	else if (VerifyIfGraphCustomizationChanged(PropertyChangedEvent))
 	{
@@ -2152,6 +2266,35 @@ void UPCGGraph::PostEditUndo()
 	if (UserParameters.GetNumPropertiesInBag() > 0)
 	{
 		OnGraphParametersChanged(EPCGGraphParameterEvent::UndoRedo, NAME_None);
+	}
+}
+
+UPCGGraph* UPCGGraph::AddNewEmbeddedSubgraph()
+{
+	check(SupportsEmbeddedSubgraphs());
+
+	Modify();
+	UPCGGraph* EmbeddedSubgraph = NewObject<UPCGGraph>(this, GetEmbeddedSubgraphClass(), NAME_None, RF_Transactional);
+	EmbeddedSubgraph->bOverrideTitle = true;
+	EmbeddedSubgraph->Title = FText::FromName(EmbeddedSubgraph->GetFName());
+	EmbeddedSubgraphs.Add(EmbeddedSubgraph);
+	NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GraphCustomization);
+	return EmbeddedSubgraph;
+}
+
+void UPCGGraph::DeleteEmbeddedSubgraph(UPCGGraph* InEmbeddedSubgraph)
+{
+	check(SupportsEmbeddedSubgraphs());
+
+	if (int32 Index = EmbeddedSubgraphs.Find(InEmbeddedSubgraph); Index != INDEX_NONE)
+	{
+		Modify();
+		EmbeddedSubgraphs.RemoveAt(Index);
+
+		InEmbeddedSubgraph->Modify();
+		InEmbeddedSubgraph->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+		InEmbeddedSubgraph->MarkAsGarbage();
+		NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GraphCustomization);
 	}
 }
 

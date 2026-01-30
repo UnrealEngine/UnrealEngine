@@ -38,11 +38,12 @@ namespace PCGSubgraphHelpersExtra
 
 		void SetNewGraphAndUpdatePositions(UPCGGraph* NewGraph);
 
+		void CopyAndRemapEmbeddedSubgraphs();
 		void AddDiscoveredGraphParameters();
 		void CopyNodes(const TArray<UObject*>& ExtraNodesToCollapse);
 		void DeleteNodes(const TArray<UObject*>& ExtraNodesToCollapse);
 		void CreateSubgraphNodeAndConnectRemainingPins();
-
+		
 		/**
 		* Go through all the collapsed nodes and reconnect all of them according to the original connections.
 		* Will also handle any special cases (named reroutes, graph parameters, ...)
@@ -64,6 +65,8 @@ namespace PCGSubgraphHelpersExtra
 		TArray<UPCGNode*> NodesToRemove;
 		// Also some node can be mark superfluous, meaning that they can be removed if at the end, there is no edges remaining.
 		TArray<UPCGNode*> SuperfluousNodes;
+		// List used embedded subgraphs
+		TArray<UPCGNode*> EmbeddedSubgraphNodes;
 
 		// Keep a list of all outside pins and the name of the label to connect to.
 		TArray<TPair<UPCGPin*, FName>> OutsideSubgraphPinToSubgraphPinLabel;
@@ -77,6 +80,8 @@ namespace PCGSubgraphHelpersExtra
 
 		UPCGGraph* OriginalGraph = nullptr;
 		UPCGGraph* NewGraph = nullptr;
+
+		TMap<UPCGGraph*, UPCGGraph*> DuplicatedEmbeddedSubgraphs;
 
 		/** 
 		* Connect two pins that cross the subgraph boundaries. The Inside Pin is the pin that is inside the subgraph (NewGraph) and outside pin the pin in the main graph.
@@ -162,6 +167,14 @@ namespace PCGSubgraphHelpersExtra
 				}
 			}
 
+			if (const UPCGBaseSubgraphSettings* SubgraphSettings = Cast<UPCGBaseSubgraphSettings>(NodeSettings))
+			{
+				if (SubgraphSettings->GetSubgraph() && SubgraphSettings->GetSubgraph()->IsEmbeddedSubgraph())
+				{
+					CollapseInfo.EmbeddedSubgraphNodes.Add(PCGNode);
+				}
+			}
+
 			CollapseInfo.ValidNodesToCollapse.Add(PCGNode);
 
 #if WITH_EDITOR
@@ -210,6 +223,41 @@ namespace PCGSubgraphHelpersExtra
 		TArray<FPropertyBagPropertyDesc> GraphParametersUsed;
 		Algo::Transform(GraphParametersDescToNodeGetters, GraphParametersUsed, [](const auto& It) { check(It.Key); return *It.Key; });
 		NewGraph->AddUserParameters(GraphParametersUsed, OriginalGraph);
+	}
+
+	void FCollapsingInformation::CopyAndRemapEmbeddedSubgraphs()
+	{
+		check(OriginalGraph && NewGraph);
+
+		// Not needed if we are creating a new embedded graph (and not an asset)
+		if(NewGraph->GetEmbeddedParentGraph() == OriginalGraph)
+		{
+			return;
+		}
+
+		TArray<UPCGGraph*> EmbeddedSubgraphsToCopy;
+		for (UPCGNode* EmbeddedSubgraphNode : EmbeddedSubgraphNodes)
+		{
+			UPCGBaseSubgraphSettings* SubgraphSettings = CastChecked<UPCGBaseSubgraphSettings>(EmbeddedSubgraphNode->GetSettings());
+			UPCGGraph* EmbeddedSubgraph = SubgraphSettings->GetSubgraph();
+			check(EmbeddedSubgraph && EmbeddedSubgraph->IsEmbeddedSubgraph());
+			EmbeddedSubgraphsToCopy.AddUnique(EmbeddedSubgraph);
+		}
+
+		DuplicatedEmbeddedSubgraphs.Empty();
+		NewGraph->DuplicateEmbeddedSubgraphs(EmbeddedSubgraphsToCopy, DuplicatedEmbeddedSubgraphs);
+
+		for (UPCGNode* EmbeddedSubgraphNode : EmbeddedSubgraphNodes)
+		{
+			check(OriginalToNewNodesMapping.Contains(EmbeddedSubgraphNode));
+			UPCGNode* NewEmbeddedSubgraphNode = OriginalToNewNodesMapping[EmbeddedSubgraphNode];
+			check(NewEmbeddedSubgraphNode);
+
+			UPCGBaseSubgraphSettings* SubgraphSettings = CastChecked<UPCGBaseSubgraphSettings>(NewEmbeddedSubgraphNode->GetSettings());
+			UPCGGraph* DuplicatedEmbeddedSubgraph = DuplicatedEmbeddedSubgraphs.FindChecked(SubgraphSettings->GetSubgraph());
+
+			SubgraphSettings->SetSubgraph(DuplicatedEmbeddedSubgraph);
+		}
 	}
 
 	void FCollapsingInformation::CopyNodes(const TArray<UObject*>& ExtraNodesToCollapse)
@@ -798,6 +846,7 @@ UPCGGraph* FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(UPCGGraph* InOrig
 
 	CollapseInfo.AddDiscoveredGraphParameters();
 	CollapseInfo.CopyNodes(InExtraNodesToCollapse);
+	CollapseInfo.CopyAndRemapEmbeddedSubgraphs();
 	CollapseInfo.ReconnectAllNodes();
 	CollapseInfo.CleanUpOriginalEdges();
 	CollapseInfo.DeleteNodes(InExtraNodesToCollapse);

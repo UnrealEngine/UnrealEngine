@@ -9,6 +9,7 @@
 #include "PCGGraph.h"
 #include "PCGGraphFactory.h"
 #include "PCGPin.h"
+#include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGReroute.h"
@@ -41,13 +42,16 @@
 #include "Widgets/SPCGEditorGraphDetailsView.h"
 #include "Widgets/SPCGEditorGraphDeterminism.h"
 #include "Widgets/SPCGEditorGraphFind.h"
+#include "Widgets/SPCGEditorGraphEmbeddedSubgraphsView.h"
 #include "Widgets/SPCGEditorGraphLogView.h"
 #include "Widgets/SPCGEditorGraphNodePalette.h"
 #include "Widgets/SPCGEditorGraphParamsView.h"
 #include "Widgets/SPCGEditorGraphProfilingView.h"
+#include "Widgets/SPCGEditorGraphTitleBar.h"
 #include "Widgets/SPCGEditorNodeSource.h"
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
+#include "AssetDefinition.h"
 #include "AssetToolsModule.h"
 #include "EdGraphUtilities.h"
 #include "EditorAssetLibrary.h"
@@ -80,6 +84,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
+#include "WorkflowOrientedApp/WorkflowUObjectDocuments.h"
 
 #define LOCTEXT_NAMESPACE "PCGGraphEditor"
 
@@ -107,7 +112,8 @@ namespace FPCGEditor_private
 		PCGEditorTabs::ViewportID[0],
 		PCGEditorTabs::ViewportID[1],
 		PCGEditorTabs::ViewportID[2],
-		PCGEditorTabs::ViewportID[3]
+		PCGEditorTabs::ViewportID[3],
+		PCGEditorTabs::EmbeddedSubgraphsID,
 	};
 
 	const FName AllRestrictedPanels[] =
@@ -133,6 +139,40 @@ UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph(const UPCGSettings* InSettings)
 	return GetPCGEditorGraph(PCGNode);
 }
 
+void FPCGEditor::InitializePCGEditorGraph(UPCGGraph* InGraph)
+{
+	// Initializes the UPCGEditorGraph if needed
+	const TSubclassOf<UPCGEditorGraphSchema> SchemaClass = GetSchemaClass();
+	const bool bShouldUpdateSchema = !InGraph->PCGEditorGraph || InGraph->PCGEditorGraph->Schema != SchemaClass || !InGraph->PCGEditorGraph->GetPCGGraph();
+	if (!InGraph->PCGEditorGraph)
+	{
+		InGraph->PCGEditorGraph = NewObject<UPCGEditorGraph>(InGraph, UPCGEditorGraph::StaticClass(), NAME_None, RF_Transactional | RF_Transient);
+	}
+
+	if (bShouldUpdateSchema)
+	{
+		InGraph->PCGEditorGraph->Schema = SchemaClass;
+		InGraph->PCGEditorGraph->InitFromNodeGraph(InGraph);
+	}
+
+	// Only set editor if this graph is owned by us
+	if (InGraph == MainGraph || InGraph->GetEmbeddedParentGraph() == MainGraph)
+	{
+		InGraph->PCGEditorGraph->SetEditor(SharedThis(this));
+	}
+}
+
+UPCGEditorGraph* FPCGEditor::GetOrCreatePCGEditorGraph(UPCGGraph* InPCGGraph)
+{
+	UPCGEditorGraph* PCGEditorGraph = GetPCGEditorGraph(InPCGGraph);
+	if (!PCGEditorGraph)
+	{
+		InitializePCGEditorGraph(InPCGGraph);
+	}
+	
+	return GetPCGEditorGraph(InPCGGraph);
+}
+
 void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<class IToolkitHost>& InToolkitHost, UPCGGraph* InPCGGraph, UObject* InObjectToEdit)
 {
 	InObjectToEdit = InObjectToEdit != nullptr ? InObjectToEdit : InPCGGraph;
@@ -146,34 +186,18 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 
 	FPCGModule::GetGraphExecutionRegistry().OnGraphExecutionSourcesChanged().AddRaw(this, &FPCGEditor::OnGraphExecutionSourcesChanged);
 
-	PCGGraphBeingEdited = InPCGGraph;
+	MainGraph = InPCGGraph;
 
 	UpdateDefaultExecutionSource();
 
-	// Initializes the UPCGEditorGraph if needed
-	const TSubclassOf<UPCGEditorGraphSchema> SchemaClass = GetSchemaClass();
-	const bool bShouldUpdateSchema = !InPCGGraph->PCGEditorGraph || InPCGGraph->PCGEditorGraph->Schema != SchemaClass;
-	if (!InPCGGraph->PCGEditorGraph)
-	{
-		InPCGGraph->PCGEditorGraph = NewObject<UPCGEditorGraph>(InPCGGraph, UPCGEditorGraph::StaticClass(), NAME_None, RF_Transactional | RF_Transient);
-	}
+	InitializePCGEditorGraph(MainGraph);
 
-	if (bShouldUpdateSchema)
-	{
-		InPCGGraph->PCGEditorGraph->Schema = SchemaClass;
-		InPCGGraph->PCGEditorGraph->InitFromNodeGraph(InPCGGraph);
-	}
-
-	PCGGraphBeingEdited->PCGEditorGraph->SetEditor(SharedThis(this));
-	PCGEditorGraph = PCGGraphBeingEdited->PCGEditorGraph;
-
-	GetOrCreateGraphEditorWidget();
 	GetOrCreateNodeSourceWidget();
-	
+
 	BindCommands();
 
-	PCGGraphBeingEdited->OnGraphChangedDelegate.AddRaw(this, &FPCGEditor::OnGraphChanged);
-	PCGGraphBeingEdited->OnNodeSourceCompiledDelegate.AddRaw(this, &FPCGEditor::OnNodeSourceCompiled);
+	MainGraph->OnGraphChangedDelegate.AddRaw(this, &FPCGEditor::OnGraphChanged);
+	MainGraph->OnNodeSourceCompiledDelegate.AddRaw(this, &FPCGEditor::OnNodeSourceCompiled);
 
 	// Hook to map change / delete actor to refresh debug object selection list, to help prevent it going stale.
 	FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -197,7 +221,7 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	}
 
 	// Clear inspection flag on all nodes.
-	for (UEdGraphNode* EdGraphNode : PCGEditorGraph->Nodes)
+	for (UEdGraphNode* EdGraphNode : GetMainEditorGraph()->Nodes)
 	{
 		if (UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(EdGraphNode))
 		{
@@ -205,23 +229,129 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 		}
 	}
 
-	DocumentManager = MakeShared<FDocumentTracker>(PCGEditorTabs::PCGEditorDocumentID);
+	DocumentManager = MakeShared<FDocumentTracker>(PCGEditorTabs::GraphEditorID);
 
 	const FName PCGGraphEditorAppName = FName(TEXT("PCGEditorApp"));
 	InitAssetEditor(InMode, InToolkitHost, PCGGraphEditorAppName, FTabManager::FLayout::NullLayout, /*bCreateDefaultStandaloneMenu=*/ true, /*bCreateDefaultToolbar=*/ true, InObjectToEdit);
 
 	TSharedPtr<FPCGEditor> ThisPtr = SharedThis<FPCGEditor>(this);
 	DocumentManager->Initialize(AsShared());
+	TSharedPtr<FDocumentTabFactory> DocumentTabFactoryPtr = MakeShareable(new FPCGGraphEditorDocumentTabFactory(ThisPtr,
+		FPCGGraphEditorDocumentTabFactory::FOnCreateGraphEditorWidget::CreateSP(this, &FPCGEditor::CreateGraphEditorWidget)));
 
-	// @todo_pcg: add document factories here
+	DocumentTabFactory = DocumentTabFactoryPtr;
+	DocumentManager->RegisterDocumentFactory(DocumentTabFactoryPtr);
 
 	AddApplicationMode(FPCGEditorDefaultMode::StaticName(), MakeShared<FPCGEditorDefaultMode>(ThisPtr));
 	SetCurrentMode(FPCGEditorDefaultMode::StaticName());
 }
 
-UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph()
+UPCGGraph* FPCGEditor::GetMainGraph() const
 {
-	return PCGEditorGraph;
+	return MainGraph;
+}
+
+UPCGGraph* FPCGEditor::GetFocusedGraph() const
+{
+	if (TSharedPtr<SGraphEditor> GraphEditor = GetFocusedGraphEditorWidget())
+	{
+		if (UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(GraphEditor->GetCurrentGraph()))
+		{
+			return EditorGraph->GetPCGGraph();
+		}
+	}
+
+	return GetMainGraph();
+}
+
+UPCGEditorGraph* FPCGEditor::GetMainEditorGraph() const
+{
+	return MainGraph ? MainGraph->PCGEditorGraph : nullptr;
+}
+
+UPCGEditorGraph* FPCGEditor::GetFocusedEditorGraph() const
+{
+	UPCGGraph* FocusedGraph = GetFocusedGraph();
+	return FocusedGraph ? FocusedGraph->PCGEditorGraph.Get() : GetMainEditorGraph();
+}
+
+void FPCGEditor::NavigateTab(FDocumentTracker::EOpenDocumentCause InCause)
+{
+	TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(nullptr);
+	DocumentManager->OpenDocument(Payload, InCause);
+}
+
+TSharedPtr<SDockTab> FPCGEditor::OpenDocument(UPCGGraph* InPCGGraph, FDocumentTracker::EOpenDocumentCause InCause)
+{
+	check(InPCGGraph);
+
+	InitializePCGEditorGraph(InPCGGraph);
+
+	UPCGEditorGraph* PCGEditorGraph = InPCGGraph->GetEditorGraph();
+	if (!PCGEditorGraph)
+	{
+		return nullptr;
+	}
+
+	TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(PCGEditorGraph);
+	return DocumentManager->OpenDocument(Payload, InCause);
+}
+
+void FPCGEditor::CloseDocument(UPCGGraph* InPCGGraph)
+{
+	check(InPCGGraph);
+
+	UPCGEditorGraph* PCGEditorGraph = InPCGGraph->GetEditorGraph();
+	if (!PCGEditorGraph)
+	{
+		return;
+	}
+
+	TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(PCGEditorGraph);
+	DocumentManager->CloseTab(Payload);
+}
+
+FPCGEditor* FPCGEditor::OpenEditorForGraph(UPCGGraph* InPCGGraph)
+{
+	if (MainGraph == InPCGGraph || MainGraph->ContainsEmbeddedSubgraph(InPCGGraph))
+	{
+		OpenDocument(InPCGGraph, FDocumentTracker::EOpenDocumentCause::OpenNewDocument);
+		return this;
+	}
+	else if(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(InPCGGraph))
+	{
+		TSharedPtr<FPCGEditor> PCGEditor = InPCGGraph->GetEditorGraph() && InPCGGraph->GetEditorGraph()->GetEditor().IsValid() ? InPCGGraph->GetEditorGraph()->GetEditor().Pin() : nullptr;
+		PCGEditor->OpenDocument(InPCGGraph, FDocumentTracker::OpenNewDocument);
+		return PCGEditor.Get();
+	}
+
+	return nullptr;
+}
+
+void FPCGEditor::OpenAssets(const FAssetOpenArgs& OpenArgs)
+{
+	for (UPCGGraph* PCGGraph : OpenArgs.LoadObjects<UPCGGraph>())
+	{
+		UPCGGraph* GraphToOpen = PCGGraph;
+		if (UPCGGraph* MainGraph = PCGGraph->GetEmbeddedParentGraph())
+		{
+			GraphToOpen = MainGraph;
+		}
+
+		TSharedPtr<FPCGEditor> PCGEditor = GraphToOpen->GetEditorGraph() && GraphToOpen->GetEditorGraph()->GetEditor().IsValid() ? GraphToOpen->GetEditorGraph()->GetEditor().Pin() : nullptr;
+		if (!PCGEditor)
+		{
+			PCGEditor = MakeShared<FPCGEditor>();
+			PCGEditor->Initialize(EToolkitMode::Standalone, OpenArgs.ToolkitHost, GraphToOpen);
+			GraphToOpen->GetEditorGraph()->SetEditor(PCGEditor);
+		}
+		
+		// Now that we have the editor, if we are opening an embedded subgraph, open the tab
+		if (PCGGraph != GraphToOpen)
+		{
+			PCGEditor->OpenDocument(PCGGraph, FDocumentTracker::OpenNewDocument);
+		}
+	}
 }
 
 void FPCGEditor::SetStackBeingInspectedFromAnotherEditor(const FPCGStack& FullStack)
@@ -275,11 +405,11 @@ void FPCGEditor::UpdateAfterInspectedStackChanged(const FPCGStack& FullStack)
 
 	if (bValidStack)
 	{
-		if (PCGGraphBeingEdited)
+		if (MainGraph)
 		{
-			PCGGraphBeingEdited->EnableInspection(FullStack);
+			MainGraph->EnableInspection(FullStack);
 		}
-		
+
 		if (Source)
 		{
 			// Implementation note: if we're inspecting and have not pre-run the graph, then it probably makes sense to enable inspection by default. 
@@ -301,13 +431,13 @@ void FPCGEditor::UpdateAfterInspectedStackChanged(const FPCGStack& FullStack)
 			}
 		}
 	}
-	else if (PCGGraphBeingEdited)
+	else if (MainGraph)
 	{
-		PCGGraphBeingEdited->DisableInspection();
+		MainGraph->DisableInspection();
 	}
 
-	check(PCGEditorGraph);
-	for (UEdGraphNode* Node : PCGEditorGraph->Nodes)
+	check(GetMainEditorGraph());
+	for (UEdGraphNode* Node : GetMainEditorGraph()->Nodes)
 	{
 		if (UPCGEditorGraphNodeBase* PCGNode = Cast<UPCGEditorGraphNodeBase>(Node))
 		{
@@ -344,7 +474,7 @@ IPCGGraphExecutionSource* FPCGEditor::GetPCGSourceBeingInspected() const
 
 void FPCGEditor::UpdateDebugAfterSourceSelection(IPCGGraphExecutionSource* InOldSource, IPCGGraphExecutionSource* InNewSource, bool bInNewSourceStartedInspecting)
 {
-	if (!ensure(PCGGraphBeingEdited))
+	if (!ensure(MainGraph))
 	{
 		return;
 	}
@@ -374,8 +504,8 @@ void FPCGEditor::UpdateDebugAfterSourceSelection(IPCGGraphExecutionSource* InOld
 		}
 	};
 
-	// If individual source debugging is disabled, just generate the new source if required.
-	if (!PCGGraphBeingEdited->DebugFlagAppliesToIndividualComponents())
+	// If individual component debugging is disabled, just generate the new component if required.
+	if (!MainGraph->DebugFlagAppliesToIndividualComponents())
 	{
 		if (InNewSource && bInNewSourceStartedInspecting)
 		{
@@ -397,7 +527,7 @@ void FPCGEditor::UpdateDebugAfterSourceSelection(IPCGGraphExecutionSource* InOld
 	}
 	else
 	{
-		const bool bDebugFlagSetOnAnyNode = Algo::AnyOf(PCGGraphBeingEdited->GetNodes(), [](const UPCGNode* InNode)
+		const bool bDebugFlagSetOnAnyNode = Algo::AnyOf(MainGraph->GetNodes(), [](const UPCGNode* InNode)
 		{
 			return InNode && InNode->GetSettings() && InNode->GetSettings()->bDebug;
 		});
@@ -434,20 +564,26 @@ void FPCGEditor::SetSourceEditorTargetObject(UObject* InObject)
 
 void FPCGEditor::JumpToNode(const UEdGraphNode* InNode)
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->JumpToNode(InNode);
+		FocusedGraphWidget->JumpToNode(InNode);
 	}
 }
 
 UPCGEditorGraphNodeBase* FPCGEditor::GetEditorNode(const UPCGNode* InNode)
 {
-	if (!ensure(PCGEditorGraph) || !InNode)
+	if (!InNode)
 	{
 		return nullptr;
 	}
 
-	for (UEdGraphNode* EdGraphNode : PCGEditorGraph->Nodes)
+	UPCGGraph* OuterGraph = InNode->GetTypedOuter<UPCGGraph>();
+	if (!OuterGraph || !OuterGraph->GetEditorGraph())
+	{
+		return nullptr;
+	}
+
+	for (UEdGraphNode* EdGraphNode : OuterGraph->GetEditorGraph()->Nodes)
 	{
 		if (UPCGEditorGraphNodeBase* PCGEdGraphNode = Cast<UPCGEditorGraphNodeBase>(EdGraphNode))
 		{
@@ -551,12 +687,17 @@ bool FPCGEditor::IsPanelCurrentlyOpen(FName PanelID) const
 
 bool FPCGEditor::IsPanelCurrentlyForeground(FName PanelID) const
 {
-		const TSharedPtr<SDockTab> DockTab = TabManager.IsValid() ? TabManager->FindExistingLiveTab(PanelID) : nullptr;
-		return DockTab.IsValid() && DockTab->IsForeground();
+	const TSharedPtr<SDockTab> DockTab = TabManager.IsValid() ? TabManager->FindExistingLiveTab(PanelID) : nullptr;
+	return DockTab.IsValid() && DockTab->IsForeground();
 }
 
 bool FPCGEditor::IsPanelAvailable(const FName PanelID) const
 {
+	if (PanelID == PCGEditorTabs::EmbeddedSubgraphsID && (!GetMainGraph() || !GetMainGraph()->SupportsEmbeddedSubgraphs()))
+	{
+		return false;
+	}
+
 	bool bIsPanelAvailable = Algo::AnyOf(FPCGEditor_private::AllDefaultPanels, [PanelID](const FName& It) { return It == PanelID; });
 
 	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
@@ -579,7 +720,7 @@ void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager
 
 void FPCGEditor::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	Collector.AddReferencedObject(PCGGraphBeingEdited);
+	Collector.AddReferencedObject(MainGraph);
 	Collector.AddReferencedObject(PCGDefaultExecutionSource);
 
 	InspectionDataManager.AddReferencedObjects(Collector);
@@ -606,7 +747,7 @@ bool FPCGEditor::MatchesContext(const FTransactionContext& InContext, const TArr
 		const UObject* Object = TransactionObjectContext.Key;
 		while (Object != nullptr)
 		{
-			if (Object == PCGGraphBeingEdited)
+			if (Object == MainGraph)
 			{
 				return true;
 			}
@@ -621,16 +762,19 @@ void FPCGEditor::PostUndo(bool bSuccess)
 {
 	if (bSuccess)
 	{
-		if (PCGGraphBeingEdited)
+		if (MainGraph)
 		{
 			// Deepest change type to catch all types of change (like redoing adding a grid size node or etc).
-			PCGGraphBeingEdited->NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
+			MainGraph->NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
 		}
 
-		if (GraphEditorWidget.IsValid())
+		CloseInvalidDocuments();
+		DocumentManager->RefreshAllTabs();
+
+		if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 		{
-			GraphEditorWidget->ClearSelectionSet();
-			GraphEditorWidget->NotifyGraphChanged();
+			FocusedGraphWidget->ClearSelectionSet();
+			FocusedGraphWidget->NotifyGraphChanged();
 
 			FSlateApplication::Get().DismissAllMenus();
 		}
@@ -639,7 +783,7 @@ void FPCGEditor::PostUndo(bool bSuccess)
 
 FText FPCGEditor::GetToolkitName() const
 {
-	return PCGGraphBeingEdited->GetDisplayName();
+	return MainGraph ? MainGraph->GetDisplayName() : FWorkflowCentricApplication::GetToolkitName();
 }
 
 FName FPCGEditor::GetToolkitFName() const
@@ -679,6 +823,7 @@ void FPCGEditor::RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const
 
 	ToolbarBuilder.AddSeparator(NAME_None);
 
+	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::Graph);
 	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::GraphParams);
 	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::GraphSettings);
 }
@@ -742,11 +887,19 @@ void FPCGEditor::RegisterToolbarButton(FToolBarBuilder& ToolbarBuilder, EPCGTool
 				FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.Command.GraphSettings"));
 			break;
 		}
+	case EPCGToolbarButtons::Graph:
+		{
+			ToolbarBuilder.AddToolBarButton(PCGEditorCommands.EditGraph, NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+				FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.Command.EditGraph"));
+			break;
+		}
 	}
 }
 
 void FPCGEditor::BindCommands()
 {
+	CreateGraphEditorCommands();
+
 	const FPCGEditorCommands& PCGEditorCommands = FPCGEditorCommands::Get();
 
 	ToolkitCommands->MapAction(
@@ -796,10 +949,20 @@ void FPCGEditor::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FPCGEditor::IsEditGraphSettingsToggled));
 
+	ToolkitCommands->MapAction(
+		PCGEditorCommands.EditGraph,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnEditGraph_Clicked),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsEditGraphTabClosed));
+
 	GraphEditorCommands->MapAction(
 		PCGEditorCommands.CollapseNodes,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnCollapseNodesInSubgraph),
-		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanCollapseNodesInSubgraph));
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnCollapseNodesInSubgraph, false),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanCollapseNodesInSubgraph, false));
+
+	GraphEditorCommands->MapAction(
+		PCGEditorCommands.CollapseNodesToEmbeddedSubgraph,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnCollapseNodesInSubgraph, true),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanCollapseNodesInSubgraph, true));
 
 	GraphEditorCommands->MapAction(
 		PCGEditorCommands.ExportNodes,
@@ -983,22 +1146,22 @@ void FPCGEditor::OnViewportViewTabClosed(FName Id, int32 Index)
 
 void FPCGEditor::OnPauseAutomaticRegeneration_Clicked()
 {
-	if (!PCGGraphBeingEdited)
+	if (!MainGraph)
 	{
 		return;
 	}
 
-	PCGGraphBeingEdited->ToggleUserPausedNotificationsForEditor();
+	MainGraph->ToggleUserPausedNotificationsForEditor();
 }
 
 bool FPCGEditor::IsAutomaticRegenerationPaused() const
 {
-	return PCGGraphBeingEdited && PCGGraphBeingEdited->NotificationsForEditorArePausedByUser();
+	return MainGraph && MainGraph->NotificationsForEditorArePausedByUser();
 }
 
 void FPCGEditor::OnForceGraphRegeneration_Clicked()
 {
-	if (PCGGraphBeingEdited)
+	if (MainGraph)
 	{
 		EPCGChangeType ChangeType = EPCGChangeType::Structural;
 
@@ -1015,25 +1178,25 @@ void FPCGEditor::OnForceGraphRegeneration_Clicked()
 			ChangeType |= EPCGChangeType::ShaderSource;
 		}
 
-		PCGGraphBeingEdited->ForceNotificationForEditor(ChangeType);
+		MainGraph->ForceNotificationForEditor(ChangeType);
 	}
 }
 
 void FPCGEditor::OnCancelExecution_Clicked()
 {
 	IPCGBaseSubsystem* Subsystem = GetSubsystem();
-	if (PCGEditorGraph && Subsystem)
+	if (MainGraph && Subsystem)
 	{
-		Subsystem->CancelGeneration(PCGEditorGraph->GetPCGGraph());
+		Subsystem->CancelGeneration(MainGraph);
 	}
 }
 
 bool FPCGEditor::IsCurrentlyGenerating() const
 {
 	IPCGBaseSubsystem* Subsystem = GetSubsystem();
-	if (PCGGraphBeingEdited && Subsystem)
+	if (MainGraph && Subsystem)
 	{
-		return Subsystem->IsGraphCurrentlyExecuting(PCGGraphBeingEdited);
+		return Subsystem->IsGraphCurrentlyExecuting(MainGraph);
 	}
 
 	return false;
@@ -1049,11 +1212,27 @@ void FPCGEditor::OnOpenDebugObjectTreeTab_Clicked()
 	TabManager->TryInvokeTab(FTabId(PCGEditorTabs::DebugObjectID));
 }
 
+void FPCGEditor::OnEditGraph_Clicked()
+{
+	OpenDocument(GetMainGraph(), FDocumentTracker::EOpenDocumentCause::OpenNewDocument);
+}
+
+bool FPCGEditor::IsEditGraphTabClosed() const
+{
+	TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(GetMainEditorGraph());
+
+	TArray<TSharedPtr<SDockTab>> OpenedTabs;
+	DocumentManager->FindMatchingTabs(Payload, OpenedTabs);
+
+	return OpenedTabs.IsEmpty();
+}
+
 bool FPCGEditor::CanRunDeterminismNodeTest() const
 {
-	check(GraphEditorWidget.IsValid());
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	check(FocusedGraphWidget.IsValid());
 
-	for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	for (const UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		if (Cast<const UPCGEditorGraphNodeBase>(Object) && !Cast<const UPCGEditorGraphNodeInput>(Object) && !Cast<const UPCGEditorGraphNodeOutput>(Object))
 		{
@@ -1066,7 +1245,11 @@ bool FPCGEditor::CanRunDeterminismNodeTest() const
 
 void FPCGEditor::OnDeterminismNodeTest() const
 {
-	check(GraphEditorWidget.IsValid());
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	check(FocusedGraphWidget.IsValid());
+
+	// Lazy create
+	const_cast<FPCGEditor*>(this)->GetOrCreateDeterminismWidget();
 
 	if (!DeterminismWidget.IsValid() || !DeterminismWidget->WidgetIsConstructed())
 	{
@@ -1078,7 +1261,7 @@ void FPCGEditor::OnDeterminismNodeTest() const
 	DeterminismWidget->BuildBaseColumns();
 
 	int64 TestIndex = 0;
-	for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		check(Object);
 
@@ -1166,21 +1349,25 @@ void FPCGEditor::OnDeterminismNodeTest() const
 
 bool FPCGEditor::CanRunDeterminismGraphTest() const
 {
-	return PCGEditorGraph && InspectionDataManager.GetPCGSourceBeingInspected();
+	return GetMainEditorGraph() && InspectionDataManager.GetPCGSourceBeingInspected();
 }
 
 void FPCGEditor::OnDeterminismGraphTest() const
 {
-	check(GraphEditorWidget.IsValid());
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	check(FocusedGraphWidget.IsValid());
+
+	// Lazy create
+	const_cast<FPCGEditor*>(this)->GetOrCreateDeterminismWidget();
 
 	const IPCGGraphExecutionSource* PCGSourceBeingInspected = InspectionDataManager.GetPCGSourceBeingInspected();
 
-	if (!DeterminismWidget.IsValid() || !DeterminismWidget->WidgetIsConstructed() || !PCGGraphBeingEdited || !PCGSourceBeingInspected)
+	if (!DeterminismWidget.IsValid() || !DeterminismWidget->WidgetIsConstructed() || !MainGraph || !PCGSourceBeingInspected)
 	{
 		return;
 	}
 
-	if (PCGSourceBeingInspected->GetExecutionState().GetGraph() != PCGGraphBeingEdited)
+	if (PCGSourceBeingInspected->GetExecutionState().GetGraph() != MainGraph)
 	{
 		// TODO: Should we alert the user more directly or disable this altogether?
 		UE_LOG(LogPCGEditor, Warning, TEXT("Running Determinism on a PCG Component with different/no attached PCG Graph"));
@@ -1195,10 +1382,10 @@ void FPCGEditor::OnDeterminismGraphTest() const
 	TSharedPtr<FDeterminismTestResult> TestResult = MakeShared<FDeterminismTestResult>();
 	TestResult->Index = 0;
 	TestResult->TestResultTitle = TEXT("Full Graph Test");
-	TestResult->TestResultName = PCGGraphBeingEdited->GetName();
+	TestResult->TestResultName = MainGraph->GetDisplayName().ToString();
 	TestResult->Seed = PCGSourceBeingInspected->GetExecutionState().GetSeed();
 
-	PCGDeterminismTests::RunDeterminismTest(PCGGraphBeingEdited, PCGSourceBeingInspected, *TestResult);
+	PCGDeterminismTests::RunDeterminismTest(MainGraph, PCGSourceBeingInspected, *TestResult);
 
 	DeterminismWidget->AddItem(TestResult);
 	DeterminismWidget->AddDetailsColumn();
@@ -1226,16 +1413,17 @@ TAttribute<FGraphAppearanceInfo> FPCGEditor::GetAppearanceInfo() const
 
 void FPCGEditor::OnEditGraphSettings()
 {
-	check(GraphEditorWidget)
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	check(FocusedGraphWidget.IsValid());
 
 	// Clear any selected nodes.
-	GraphEditorWidget->ClearSelectionSet();
+	FocusedGraphWidget->ClearSelectionSet();
 
 	for (TSharedPtr<SPCGEditorGraphDetailsView> PropertyDetailsWidget : PropertyDetailsWidgets)
 	{
 		if (PropertyDetailsWidget.IsValid())
 		{
-			PropertyDetailsWidget->SetObject(PCGGraphBeingEdited);
+			PropertyDetailsWidget->SetObject(GetFocusedGraph());
 		}
 	}
 
@@ -1258,7 +1446,7 @@ bool FPCGEditor::IsEditGraphSettingsToggled() const
 
 		const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = PropertyDetailsWidgets[WidgetIndex]->GetSelectedObjects();
 		// The only object selected should be the graph. If there is no details view panel open, leave it disabled.
-		if (SelectedObjects.Num() == 1 && SelectedObjects[0] == PCGGraphBeingEdited.Get())
+		if (SelectedObjects.Num() == 1 && SelectedObjects[0] == GetFocusedGraph())
 		{
 			if (const TSharedPtr<SDockTab>& Tab = TabManager->FindExistingLiveTab(FTabId(PCGEditorTabs::PropertyDetailsID[WidgetIndex])))
 			{
@@ -1290,11 +1478,17 @@ bool FPCGEditor::IsToggleGraphParamsToggled() const
 	return IsPanelCurrentlyOpen(PCGEditorTabs::UserParamsID);
 }
 
-bool FPCGEditor::CanCollapseNodesInSubgraph() const
+bool FPCGEditor::CanCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph) const
 {
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return false;
+	}
+
 	bool HasPCGNode = false;
 
-	for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		check(Object);
 
@@ -1320,9 +1514,10 @@ bool FPCGEditor::CanCollapseNodesInSubgraph() const
 
 void FPCGEditor::OnAddDynamicInputPin()
 {
-	check(GraphEditorWidget.IsValid());
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	check(FocusedGraphWidget.IsValid());
 
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+	const FGraphPanelSelectionSet SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
 
 	if (!ensure(SelectedNodes.Num() == 1))
 	{
@@ -1336,9 +1531,10 @@ void FPCGEditor::OnAddDynamicInputPin()
 
 bool FPCGEditor::CanAddDynamicInputPin() const
 {
-	check(GraphEditorWidget.IsValid());
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	check(FocusedGraphWidget.IsValid());
 
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+	const FGraphPanelSelectionSet SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
 	if (SelectedNodes.Num() != 1)
 	{
 		return false;
@@ -1350,9 +1546,10 @@ bool FPCGEditor::CanAddDynamicInputPin() const
 
 void FPCGEditor::OnRenameNode()
 {
-	check(GraphEditorWidget.IsValid());
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	check(FocusedGraphWidget.IsValid());
 
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+	const FGraphPanelSelectionSet SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
 
 	if (!ensure(SelectedNodes.Num() == 1))
 	{
@@ -1363,15 +1560,16 @@ void FPCGEditor::OnRenameNode()
 	const UEdGraphNode* SelectedNode = Cast<UEdGraphNode>(*SelectedNodes.CreateConstIterator());
 	if (SelectedNode != nullptr && SelectedNode->GetCanRenameNode())
 	{
-		GraphEditorWidget->IsNodeTitleVisible(SelectedNode, true);
+		FocusedGraphWidget->IsNodeTitleVisible(SelectedNode, true);
 	}
 }
 
 bool FPCGEditor::CanRenameNode() const
 {
-	check(GraphEditorWidget.IsValid());
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	check(FocusedGraphWidget.IsValid());
 
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+	const FGraphPanelSelectionSet SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
 
 	// You cannot enter renaming mode on multiple nodes at once, since they will not all enter synchronously.
 	// Simultaneous editing of multiple InlineEditableTextBlocks may not even be possible with default behavior.
@@ -1397,13 +1595,15 @@ bool FPCGEditor::CanRenameNode() const
 
 bool FPCGEditor::InternalValidationOnAction()
 {
-	if (!GraphEditorWidget.IsValid() || PCGEditorGraph == nullptr)
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	UPCGEditorGraph* FocusedEditorGraph = GetFocusedEditorGraph();
+	if (!FocusedGraphWidget || FocusedEditorGraph == nullptr)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("GraphEditorWidget or PCGEditorGraph is null, aborting"));
+		UE_LOG(LogPCGEditor, Error, TEXT("FocusedGraphWidget or FocusedEditorGraph is null, aborting"));
 		return false;
 	}
 
-	UPCGGraph* PCGGraph = PCGEditorGraph->GetPCGGraph();
+	UPCGGraph* PCGGraph = FocusedEditorGraph->GetPCGGraph();
 	if (PCGGraph == nullptr)
 	{
 		UE_LOG(LogPCGEditor, Error, TEXT("PCGGraph is null, aborting"));
@@ -1420,7 +1620,8 @@ void FPCGEditor::OnSelectNamedRerouteUsages()
 		return;
 	}
 
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	const FGraphPanelSelectionSet SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
 
 	if (SelectedNodes.Num() != 1)
 	{
@@ -1439,7 +1640,7 @@ void FPCGEditor::OnSelectNamedRerouteUsages()
 		return;
 	}
 
-	GraphEditorWidget->ClearSelectionSet();
+	FocusedGraphWidget->ClearSelectionSet();
 
 	// Some assumptions below - that only usages are connected to the invisible pin.
 	if (const UPCGPin* InvisiblePin = DeclarationNode->GetPCGNode()->GetOutputPin(PCGNamedRerouteConstants::InvisiblePinLabel))
@@ -1448,22 +1649,28 @@ void FPCGEditor::OnSelectNamedRerouteUsages()
 		{
 			if (const UPCGNode* Usage = Edge->OutputPin->Node)
 			{
-				GraphEditorWidget->SetNodeSelection(GetEditorNode(Usage), true);
+				FocusedGraphWidget->SetNodeSelection(GetEditorNode(Usage), true);
 			}
 		}
 	}
 
-	GraphEditorWidget->ZoomToFit(true);
+	FocusedGraphWidget->ZoomToFit(true);
 }
 
 bool FPCGEditor::CanSelectNamedRerouteUsages() const
 {
-	if (!GraphEditorWidget || GraphEditorWidget->GetSelectedNodes().Num() != 1)
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
 		return false;
 	}
 
-	if (auto It = GraphEditorWidget->GetSelectedNodes().CreateConstIterator(); It)
+	if (FocusedGraphWidget->GetSelectedNodes().Num() != 1)
+	{
+		return false;
+	}
+
+	if (auto It = FocusedGraphWidget->GetSelectedNodes().CreateConstIterator(); It)
 	{
 		const UObject* Object = *It;
 		return Object && Object->IsA<UPCGEditorGraphNodeNamedRerouteDeclaration>();
@@ -1479,7 +1686,8 @@ void FPCGEditor::OnSelectNamedRerouteDeclaration()
 		return;
 	}
 
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	const FGraphPanelSelectionSet SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
 
 	if (SelectedNodes.Num() != 1)
 	{
@@ -1495,7 +1703,7 @@ void FPCGEditor::OnSelectNamedRerouteDeclaration()
 			continue;
 		}
 
-		GraphEditorWidget->ClearSelectionSet();
+		FocusedGraphWidget->ClearSelectionSet();
 
 		if (!UsageNode->GetPCGNode())
 		{
@@ -1516,12 +1724,18 @@ void FPCGEditor::OnSelectNamedRerouteDeclaration()
 
 bool FPCGEditor::CanSelectNamedRerouteDeclaration() const
 {
-	if (!GraphEditorWidget || GraphEditorWidget->GetSelectedNodes().Num() != 1)
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
 		return false;
 	}
 
-	if (auto It = GraphEditorWidget->GetSelectedNodes().CreateConstIterator(); It)
+	if (FocusedGraphWidget->GetSelectedNodes().Num() != 1)
+	{
+		return false;
+	}
+
+	if (auto It = FocusedGraphWidget->GetSelectedNodes().CreateConstIterator(); It)
 	{
 		const UObject* Object = *It;
 		return Object && Object->IsA<UPCGEditorGraphNodeNamedRerouteUsage>();
@@ -1537,7 +1751,13 @@ void FPCGEditor::OnJumpToSource()
 		return;
 	}
 
-	for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return;
+	}
+
+	for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<const UPCGEditorGraphNodeBase>(Object);
 		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
@@ -1587,22 +1807,23 @@ FActionMenuContent FPCGEditor::OnCreateActionMenuContent(UEdGraph* InGraph, cons
 	return FActionMenuContent(Menu, Menu->GetFilterTextBox());
 }
 
-void FPCGEditor::OnCollapseNodesInSubgraph()
+void FPCGEditor::OnCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph)
 {
 	if (!InternalValidationOnAction())
 	{
 		return;
 	}
 
-	UPCGGraph* PCGGraph = PCGEditorGraph->GetPCGGraph();
+	UPCGGraph* PCGGraph = GetFocusedGraph();
 	check(PCGGraph);
 
 	// Gather all nodes that will be included in the subgraph, and the extra nodes
 	TArray<UPCGNode*> NodesToCollapse;
 	TArray<UObject*> ExtraNodesToCollapse;
 
-	check(GraphEditorWidget);
-	for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	check(FocusedGraphWidget);
+	for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		check(Object);
 
@@ -1634,25 +1855,39 @@ void FPCGEditor::OnCollapseNodesInSubgraph()
 	// Create a new subgraph, by creating a new PCGGraph asset.
 	TObjectPtr<UPCGGraph> NewPCGGraph = nullptr;
 
-	IAssetTools& AssetTools = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	TObjectPtr<UPCGGraphFactory> Factory = NewObject<UPCGGraphFactory>();
-	Factory->bSkipTemplateSelection = true;
-
-	FString NewPackageName;
-	FString NewAssetName;
-	PCGEditorUtils::GetParentPackagePathAndUniqueName(PCGGraph, LOCTEXT("NewPCGSubgraphAsset", "NewPCGSubgraph").ToString(), NewPackageName, NewAssetName);
-
-	NewPCGGraph = Cast<UPCGGraph>(AssetTools.CreateAssetWithDialog(NewAssetName, NewPackageName, PCGGraph->GetClass(), Factory, "PCGEditor_CollapseInSubgraph"));
-
-	if (NewPCGGraph == nullptr)
+	if(!bCollapseToEmbeddedSubgraph)
 	{
-		UE_LOG(LogPCGEditor, Warning, TEXT("Subgraph asset creation was aborted or failed, abort."));
-		return;
+		IAssetTools& AssetTools = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+		TObjectPtr<UPCGGraphFactory> Factory = NewObject<UPCGGraphFactory>();
+		Factory->bSkipTemplateSelection = true;
+
+		FString NewPackageName;
+		FString NewAssetName;
+		PCGEditorUtils::GetParentPackagePathAndUniqueName(PCGGraph, LOCTEXT("NewPCGSubgraphAsset", "NewPCGSubgraph").ToString(), NewPackageName, NewAssetName);
+
+		NewPCGGraph = Cast<UPCGGraph>(AssetTools.CreateAssetWithDialog(NewAssetName, NewPackageName, PCGGraph->GetClass(), Factory, "PCGEditor_CollapseInSubgraph"));
+
+		if (NewPCGGraph == nullptr)
+		{
+			UE_LOG(LogPCGEditor, Warning, TEXT("Subgraph asset creation was aborted or failed, abort."));
+			return;
+		}
 	}
 
 	{
 		FScopedTransaction Transaction(LOCTEXT("PCGCollapseInSubgraphMessage", "[PCG] Collapse into Subgraph"));
+
+		if (bCollapseToEmbeddedSubgraph)
+		{
+			UPCGGraph* RootGraph = PCGGraph;
+			if (PCGGraph->IsEmbeddedSubgraph())
+			{
+				RootGraph = PCGGraph->GetEmbeddedParentGraph();
+			}
+			NewPCGGraph = RootGraph->AddNewEmbeddedSubgraph();
+		}
+
 		FText OutFailReason;
 		NewPCGGraph = FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(PCGGraph, NodesToCollapse, ExtraNodesToCollapse, OutFailReason, NewPCGGraph);
 
@@ -1664,22 +1899,31 @@ void FPCGEditor::OnCollapseNodesInSubgraph()
 		}
 
 		// Force a refresh
-		PCGEditorGraph->ReconstructGraph();
+		PCGGraph->GetEditorGraph()->ReconstructGraph();
 	}
 
 	if (NewPCGGraph)
 	{
-		// Save the new asset
-		UEditorAssetLibrary::SaveLoadedAsset(NewPCGGraph);
+		if (!NewPCGGraph->IsEmbeddedSubgraph())
+		{
+			// Save the new asset
+			UEditorAssetLibrary::SaveLoadedAsset(NewPCGGraph);
+		}
 
 		// Notify the widget
-		GraphEditorWidget->NotifyGraphChanged();
+		FocusedGraphWidget->NotifyGraphChanged();
 	}
 }
 
 bool FPCGEditor::CanExportNodes() const
 {
-	for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return false;
+	}
+
+	for (const UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		check(Object);
 
@@ -1695,8 +1939,17 @@ bool FPCGEditor::CanExportNodes() const
 			continue;
 		}
 
-		if (Object->IsA<UPCGEditorGraphNodeBase>())
+		if (const UPCGEditorGraphNodeBase* GraphNode = Cast<UPCGEditorGraphNodeBase>(Object))
 		{
+			// Exclude embedded subgraph nodes
+			if (const UPCGBaseSubgraphNode* SubgraphNode = Cast<UPCGBaseSubgraphNode>(GraphNode->GetPCGNode()))
+			{
+				if (SubgraphNode->GetSubgraph() && SubgraphNode->GetSubgraph()->IsEmbeddedSubgraph())
+				{
+					continue;
+				}
+			}
+
 			return true;
 		}
 	}
@@ -1706,21 +1959,17 @@ bool FPCGEditor::CanExportNodes() const
 
 void FPCGEditor::OnExportNodes()
 {
-	if (!GraphEditorWidget.IsValid() || PCGEditorGraph == nullptr)
+	UPCGEditorGraph* FocusedEditorGraph = GetFocusedEditorGraph();
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedEditorGraph || !FocusedGraphWidget)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("GraphEditorWidget or PCGEditorGraph is null, aborting"));
-		return;
-	}
-
-	if (PCGGraphBeingEdited == nullptr)
-	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Editor has no graph loaded, aborting"));
+		UE_LOG(LogPCGEditor, Error, TEXT("FocusedGraphWidget or Focused editor graph is null, aborting"));
 		return;
 	}
 
 	IAssetTools& AssetTools = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
-	for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		check(Object);
 
@@ -1736,6 +1985,16 @@ void FPCGEditor::OnExportNodes()
 		{
 			UPCGNode* PCGNode = PCGEditorGraphNode->GetPCGNode();
 			check(PCGNode);
+
+			// Exclude embedded subgraph nodes
+			if (const UPCGBaseSubgraphNode* SubgraphNode = Cast<UPCGBaseSubgraphNode>(PCGNode))
+			{
+				if (SubgraphNode->GetSubgraph() && SubgraphNode->GetSubgraph()->IsEmbeddedSubgraph())
+				{
+					continue;
+				}
+			}
+
 			Settings = PCGNode->GetSettings();
 		}
 
@@ -1747,7 +2006,7 @@ void FPCGEditor::OnExportNodes()
 		// Create new settings asset
 		FString NewPackageName;
 		FString NewAssetName;
-		PCGEditorUtils::GetParentPackagePathAndUniqueName(PCGGraphBeingEdited, LOCTEXT("NewPCGSettingsAsset", "NewPCGSettings").ToString(), NewPackageName, NewAssetName);
+		PCGEditorUtils::GetParentPackagePathAndUniqueName(GetFocusedGraph(), LOCTEXT("NewPCGSettingsAsset", "NewPCGSettings").ToString(), NewPackageName, NewAssetName);
 
 		UObject* NewSettings = AssetTools.DuplicateAssetWithDialogAndTitle(NewAssetName, NewPackageName, Settings, NSLOCTEXT("PCGEditor_ExportNodes", "PCGEditor_ExportNodesTitle", "Export Settings As..."));
 
@@ -1761,9 +2020,15 @@ void FPCGEditor::OnExportNodes()
 
 void FPCGEditor::OnConvertToStandaloneNodes()
 {
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return;
+	}
+
 	const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorConvertToStandaloneMessage", "PCG Editor: Converting instanced nodes to standalone"), nullptr);
 
-	for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		check(Object);
 		// Exclude input and output nodes from the subgraph.
@@ -1795,15 +2060,18 @@ void FPCGEditor::OnConvertToStandaloneNodes()
 	}
 
 	// Notify the widget
-	if (GraphEditorWidget)
-	{
-		GraphEditorWidget->NotifyGraphChanged();
-	}
+	FocusedGraphWidget->NotifyGraphChanged();
 }
 
 bool FPCGEditor::CanConvertToStandaloneNodes() const
 {
-	for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return false;
+	}
+
+	for (const UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		check(Object);
 
@@ -1830,12 +2098,13 @@ bool FPCGEditor::CanConvertToStandaloneNodes() const
 
 void FPCGEditor::OnToggleInspected()
 {
-	if (!GraphEditorWidget.IsValid())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
 		return;
 	}
 
-	UEdGraphNode* GraphNode = GraphEditorWidget->GetSingleSelectedNode();
+	UEdGraphNode* GraphNode = FocusedGraphWidget->GetSingleSelectedNode();
 	UPCGEditorGraphNodeBase* PCGGraphNodeBase = Cast<UPCGEditorGraphNodeBase>(GraphNode);
 
 	const UPCGNode* PCGNode = PCGGraphNodeBase ? PCGGraphNodeBase->GetPCGNode() : nullptr;
@@ -1969,19 +2238,20 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 
 bool FPCGEditor::CanToggleInspected() const
 {
-	if (!GraphEditorWidget.IsValid())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
 		return false;
 	}
 
-	const FGraphPanelSelectionSet& SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+	const FGraphPanelSelectionSet& SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
 	if (SelectedNodes.Num() != 1)
 	{
 		// Can only inspect one node.
 		return false;
 	}
 
-	for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	for (const UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
 		if (!PCGEditorGraphNode)
@@ -2001,38 +2271,41 @@ bool FPCGEditor::CanToggleInspected() const
 
 ECheckBoxState FPCGEditor::GetInspectedCheckState() const
 {
-	if (GraphEditorWidget.IsValid())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
-		const FGraphPanelSelectionSet& SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+		return ECheckBoxState::Unchecked;
+	}
 
-		if (SelectedNodes.IsEmpty())
+	const FGraphPanelSelectionSet& SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
+
+	if (SelectedNodes.IsEmpty())
+	{
+		return ECheckBoxState::Unchecked;
+	}
+
+	bool bAllEnabled = true;
+	bool bAnyEnabled = false;
+
+	for (UObject* Object : SelectedNodes)
+	{
+		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
+		if (!PCGEditorGraphNode)
 		{
-			return ECheckBoxState::Unchecked;
+			continue;
 		}
 
-		bool bAllEnabled = true;
-		bool bAnyEnabled = false;
+		bAllEnabled &= PCGEditorGraphNode->GetInspected();
+		bAnyEnabled |= PCGEditorGraphNode->GetInspected();
+	}
 
-		for (UObject* Object : SelectedNodes)
-		{
-			const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
-			if (!PCGEditorGraphNode)
-			{
-				continue;
-			}
-
-			bAllEnabled &= PCGEditorGraphNode->GetInspected();
-			bAnyEnabled |= PCGEditorGraphNode->GetInspected();
-		}
-
-		if (bAllEnabled)
-		{
-			return ECheckBoxState::Checked;
-		}
-		else if (bAnyEnabled)
-		{
-			return ECheckBoxState::Undetermined;
-		}
+	if (bAllEnabled)
+	{
+		return ECheckBoxState::Checked;
+	}
+	else if (bAnyEnabled)
+	{
+		return ECheckBoxState::Undetermined;
 	}
 
 	return ECheckBoxState::Unchecked;
@@ -2040,66 +2313,70 @@ ECheckBoxState FPCGEditor::GetInspectedCheckState() const
 
 void FPCGEditor::OnToggleEnabled()
 {
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return;
+	}
+
 	const ECheckBoxState CheckState = GetEnabledCheckState();
 	const bool bNewCheckState = !(CheckState != ECheckBoxState::Unchecked);
 
 	// To prevent the changes on the editor node from being in the transaction, we delay reconstruction.
 	TArray<FPCGDeferNodeReconstructScope> DeferredEditorNodes;
 
-	if (GraphEditorWidget.IsValid())
+	FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorToggleEnableTransactionMessage", "PCG Editor: Toggle Enable Nodes"), nullptr);
+
+	UPCGGraph* PCGGraph = GetFocusedGraph();
+	if (!ensure(PCGGraph))
 	{
-		FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorToggleEnableTransactionMessage", "PCG Editor: Toggle Enable Nodes"), nullptr);
+		return;
+	}
 
-		UPCGGraph* PCGGraph = PCGEditorGraph ? PCGEditorGraph->GetPCGGraph() : nullptr;
-		if (!ensure(PCGGraph))
+	PCGGraph->DisableNotificationsForEditor();
+
+	bool bChanged = false;
+	for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
+	{
+		UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
+		UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+
+		if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDisabled())
 		{
-			return;
+			continue;
 		}
 
-		PCGGraph->DisableNotificationsForEditor();
-
-		bool bChanged = false;
-		for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+		if (PCGSettingsInterface->bEnabled != bNewCheckState)
 		{
-			UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
-			UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
-			UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
-
-			if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDisabled())
-			{
-				continue;
-			}
-
-			if (PCGSettingsInterface->bEnabled != bNewCheckState)
-			{
-				DeferredEditorNodes.Emplace(PCGEditorGraphNode);
-				PCGSettingsInterface->Modify();
-				PCGSettingsInterface->SetEnabled(bNewCheckState);
-				bChanged = true;
-			}
+			DeferredEditorNodes.Emplace(PCGEditorGraphNode);
+			PCGSettingsInterface->Modify();
+			PCGSettingsInterface->SetEnabled(bNewCheckState);
+			bChanged = true;
 		}
+	}
 
-		PCGGraph->EnableNotificationsForEditor();
+	PCGGraph->EnableNotificationsForEditor();
 
-		if (bChanged)
-		{
-			GraphEditorWidget->NotifyGraphChanged();
-		}
-		else
-		{
-			Transaction.Cancel();
-		}
+	if (bChanged)
+	{
+		FocusedGraphWidget->NotifyGraphChanged();
+	}
+	else
+	{
+		Transaction.Cancel();
 	}
 }
 
 bool FPCGEditor::CanToggleEnabled() const
 {
-	if (!GraphEditorWidget.IsValid())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
 		return false;
 	}
 
-	for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	for (const UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
 		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
@@ -2120,34 +2397,37 @@ bool FPCGEditor::CanToggleEnabled() const
 
 ECheckBoxState FPCGEditor::GetEnabledCheckState() const
 {
-	if (GraphEditorWidget.IsValid())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
-		bool bAllEnabled = true;
-		bool bAnyEnabled = false;
+		return ECheckBoxState::Unchecked;
+	}
 
-		for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	bool bAllEnabled = true;
+	bool bAnyEnabled = false;
+
+	for (const UObject* Object : FocusedGraphWidget->GetSelectedNodes())
+	{
+		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
+		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+
+		if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDisabled())
 		{
-			const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
-			const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
-			const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
-
-			if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDisabled())
-			{
-				continue;
-			}
-
-			bAllEnabled &= PCGSettingsInterface->bEnabled;
-			bAnyEnabled |= PCGSettingsInterface->bEnabled;
+			continue;
 		}
 
-		if (bAllEnabled)
-		{
-			return ECheckBoxState::Checked;
-		}
-		else if (bAnyEnabled)
-		{
-			return ECheckBoxState::Undetermined;
-		}
+		bAllEnabled &= PCGSettingsInterface->bEnabled;
+		bAnyEnabled |= PCGSettingsInterface->bEnabled;
+	}
+
+	if (bAllEnabled)
+	{
+		return ECheckBoxState::Checked;
+	}
+	else if (bAnyEnabled)
+	{
+		return ECheckBoxState::Undetermined;
 	}
 
 	return ECheckBoxState::Unchecked;
@@ -2155,43 +2435,47 @@ ECheckBoxState FPCGEditor::GetEnabledCheckState() const
 
 void FPCGEditor::OnToggleDebug()
 {
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return;
+	}
+
 	const ECheckBoxState CheckState = GetDebugCheckState();
 	const bool bNewCheckState = !(CheckState != ECheckBoxState::Unchecked);
 
-	if (GraphEditorWidget.IsValid())
+	FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorToggleDebugTransactionMessage", "PCG Editor: Toggle Debug Nodes"), nullptr);
+
+	bool bChanged = false;
+	for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
-		FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorToggleDebugTransactionMessage", "PCG Editor: Toggle Debug Nodes"), nullptr);
+		UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
+		UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
 
-		bool bChanged = false;
-		for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+		if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDebugged())
 		{
-			UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
-			UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
-			UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
-
-			if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDebugged())
-			{
-				continue;
-			}
-
-			bChanged |= PCGSettingsInterface->SetDebugged(bNewCheckState);
+			continue;
 		}
 
-		if (!bChanged)
-		{
-			Transaction.Cancel();
-		}
+		bChanged |= PCGSettingsInterface->SetDebugged(bNewCheckState);
+	}
+
+	if (!bChanged)
+	{
+		Transaction.Cancel();
 	}
 }
 
 bool FPCGEditor::CanToggleDebug() const
 {
-	if (!GraphEditorWidget.IsValid())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
 		return false;
 	}
 
-	for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	for (const UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 	{
 		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
 		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
@@ -2208,123 +2492,134 @@ bool FPCGEditor::CanToggleDebug() const
 
 void FPCGEditor::OnDebugOnlySelected()
 {
-	if (GraphEditorWidget.IsValid() && PCGEditorGraph)
+	UPCGEditorGraph* FocusedEditorGraph = GetFocusedEditorGraph();
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedEditorGraph || !FocusedGraphWidget)
 	{
-		bool bChanged = false;
+		return;
+	}
 
-		const FGraphPanelSelectionSet& SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+	bool bChanged = false;
 
-		FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorDebugOnlySelectedTransactionMessage", "PCG Editor: Debug only selected nodes"), nullptr);
+	const FGraphPanelSelectionSet& SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
 
-		bool bAnyNonSelectedNodesDebugged = false;
-		bool bAllSelectedNodesDebugged = true;
+	FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorDebugOnlySelectedTransactionMessage", "PCG Editor: Debug only selected nodes"), nullptr);
 
-		// Initial pass - inspect state of selected and non-selected nodes.
-		for (const UEdGraphNode* Node : PCGEditorGraph->Nodes)
+	bool bAnyNonSelectedNodesDebugged = false;
+	bool bAllSelectedNodesDebugged = true;
+
+	// Initial pass - inspect state of selected and non-selected nodes.
+	for (const UEdGraphNode* Node : FocusedEditorGraph->Nodes)
+	{
+		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node);
+		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+		if (!PCGSettingsInterface)
 		{
-			const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node);
-			const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
-			const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
-			if (!PCGSettingsInterface)
-			{
-				continue;
-			}
-
-			if (SelectedNodes.Contains(PCGEditorGraphNode))
-			{
-				bAllSelectedNodesDebugged &= PCGSettingsInterface->bDebug;
-			}
-			else
-			{
-				bAnyNonSelectedNodesDebugged |= PCGSettingsInterface->bDebug;
-			}
+			continue;
 		}
 
-		// The selected nodes should be debugged if any non-selected nodes are being debugged, or if the selected
-		// nodes are partially being debugged.
-		const bool bTargetDebugState = bAnyNonSelectedNodesDebugged || !bAllSelectedNodesDebugged;
-
-		for (UEdGraphNode* Node : PCGEditorGraph->Nodes)
+		if (SelectedNodes.Contains(PCGEditorGraphNode))
 		{
-			UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node);
-			UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
-			UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+			bAllSelectedNodesDebugged &= PCGSettingsInterface->bDebug;
+		}
+		else
+		{
+			bAnyNonSelectedNodesDebugged |= PCGSettingsInterface->bDebug;
+		}
+	}
 
-			if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDebugged())
-			{
-				continue;
-			}
+	// The selected nodes should be debugged if any non-selected nodes are being debugged, or if the selected
+	// nodes are partially being debugged.
+	const bool bTargetDebugState = bAnyNonSelectedNodesDebugged || !bAllSelectedNodesDebugged;
 
-			// Selected set to target state, non-selected should not be debugged.
-			const bool bShouldBeDebug = SelectedNodes.Contains(PCGEditorGraphNode) ? bTargetDebugState : false;
+	for (UEdGraphNode* Node : FocusedEditorGraph->Nodes)
+	{
+		UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node);
+		UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
 
-			bChanged |= PCGSettingsInterface->SetDebugged(bShouldBeDebug);
+		if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDebugged())
+		{
+			continue;
 		}
 
-		if (!bChanged)
-		{
-			Transaction.Cancel();
-		}
+		// Selected set to target state, non-selected should not be debugged.
+		const bool bShouldBeDebug = SelectedNodes.Contains(PCGEditorGraphNode) ? bTargetDebugState : false;
+
+		bChanged |= PCGSettingsInterface->SetDebugged(bShouldBeDebug);
+	}
+
+	if (!bChanged)
+	{
+		Transaction.Cancel();
 	}
 }
 
 void FPCGEditor::OnDisableDebugOnAllNodes()
 {
-	if (GraphEditorWidget.IsValid() && PCGEditorGraph)
+	UPCGEditorGraph* FocusedEditorGraph = GetFocusedEditorGraph();
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedEditorGraph || !FocusedGraphWidget)
 	{
-		bool bChanged = false;
-		FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorDisableDebugAllNodesTransactionMessage", "PCG Editor: Disable debug on all nodes"), nullptr);
+		return;
+	}
 
-		for (UEdGraphNode* Node : PCGEditorGraph->Nodes)
+	bool bChanged = false;
+	FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorDisableDebugAllNodesTransactionMessage", "PCG Editor: Disable debug on all nodes"), nullptr);
+
+	for (UEdGraphNode* Node : FocusedEditorGraph->Nodes)
+	{
+		UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node);
+		UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+		if (!PCGSettingsInterface)
 		{
-			UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node);
-			UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
-			UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
-			if (!PCGSettingsInterface)
-			{
-				continue;
-			}
-
-			bChanged |= PCGSettingsInterface->SetDebugged(false);
+			continue;
 		}
 
-		if (!bChanged)
-		{
-			Transaction.Cancel();
-		}
+		bChanged |= PCGSettingsInterface->SetDebugged(false);
+	}
+
+	if (!bChanged)
+	{
+		Transaction.Cancel();
 	}
 }
 
 ECheckBoxState FPCGEditor::GetDebugCheckState() const
 {
-	if (GraphEditorWidget.IsValid())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
-		bool bAllDebug = true;
-		bool bAnyDebug = false;
+		return ECheckBoxState::Unchecked;
+	}
 
-		for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	bool bAllDebug = true;
+	bool bAnyDebug = false;
+
+	for (const UObject* Object : FocusedGraphWidget->GetSelectedNodes())
+	{
+		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
+		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+
+		if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDebugged())
 		{
-			const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object);
-			const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
-			const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
-
-			if (!PCGSettingsInterface || !PCGSettingsInterface->CanBeDebugged())
-			{
-				continue;
-			}
-
-			bAllDebug &= PCGSettingsInterface->bDebug;
-			bAnyDebug |= PCGSettingsInterface->bDebug;
+			continue;
 		}
 
-		if (bAllDebug)
-		{
-			return ECheckBoxState::Checked;
-		}
-		else if (bAnyDebug)
-		{
-			return ECheckBoxState::Undetermined;
-		}
+		bAllDebug &= PCGSettingsInterface->bDebug;
+		bAnyDebug |= PCGSettingsInterface->bDebug;
+	}
+
+	if (bAllDebug)
+	{
+		return ECheckBoxState::Checked;
+	}
+	else if (bAnyDebug)
+	{
+		return ECheckBoxState::Undetermined;
 	}
 
 	return ECheckBoxState::Unchecked;
@@ -2332,81 +2627,84 @@ ECheckBoxState FPCGEditor::GetDebugCheckState() const
 
 void FPCGEditor::SelectAllNodes()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->SelectAllNodes();
+		FocusedGraphWidget->SelectAllNodes();
 	}
 }
 
 bool FPCGEditor::CanSelectAllNodes() const
 {
-	return GraphEditorWidget.IsValid();
+	return !!GetFocusedGraphEditorWidget();
 }
 
 void FPCGEditor::DeleteSelectedNodes()
 {
-	if (GraphEditorWidget.IsValid())
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
-		UPCGGraph* PCGGraph = PCGEditorGraph->GetPCGGraph();
-		check(PCGEditorGraph && PCGGraph);
+		return;
+	}
 
-		// DeleteSelectedNodes is called directly from UI command 
-		PCGGraph->PrimeGraphCompilationCache();
+	UPCGGraph* PCGGraph = GetFocusedGraph();
+	check(PCGGraph && PCGGraph->GetEditorGraph());
 
-		bool bChanged = false;
+	// DeleteSelectedNodes is called directly from UI command 
+	PCGGraph->PrimeGraphCompilationCache();
 
+	bool bChanged = false;
+
+	{
+		const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorDeleteTransactionMessage", "PCG Editor: Delete"), nullptr);
+		PCGGraph->GetEditorGraph()->Modify();
+
+		TArray<UPCGNode*> NodesToRemove;
+
+		for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 		{
-			const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorDeleteTransactionMessage", "PCG Editor: Delete"), nullptr);
-			PCGEditorGraph->Modify();
-		
-			TArray<UPCGNode*> NodesToRemove;
-
-			for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+			if (UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object))
 			{
-				if (UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Object))
+				if (PCGEditorGraphNode->CanUserDeleteNode())
 				{
-					if (PCGEditorGraphNode->CanUserDeleteNode())
-					{
-						UPCGNode* PCGNode = PCGEditorGraphNode->GetPCGNode();
-						check(PCGNode);
+					UPCGNode* PCGNode = PCGEditorGraphNode->GetPCGNode();
+					check(PCGNode);
 
-						NodesToRemove.Add(PCGNode);
+					NodesToRemove.Add(PCGNode);
 
-						PCGEditorGraphNode->DestroyNode();
-						bChanged = true;
-					}
-				}
-				else if (UEdGraphNode* GraphNode = Cast<UEdGraphNode>(Object))
-				{
-					if (GraphNode->CanUserDeleteNode())
-					{
-						GraphNode->DestroyNode();
-						bChanged = true;
-					}
+					PCGEditorGraphNode->DestroyNode();
+					bChanged = true;
 				}
 			}
-
-			if (bChanged)
+			else if (UEdGraphNode* GraphNode = Cast<UEdGraphNode>(Object))
 			{
-				// Need to modify the pcg graph so comments are also caught.
-				PCGGraph->Modify();
-				PCGGraph->RemoveNodes(NodesToRemove);
+				if (GraphNode->CanUserDeleteNode())
+				{
+					GraphNode->DestroyNode();
+					bChanged = true;
+				}
 			}
 		}
 
 		if (bChanged)
 		{
-			GraphEditorWidget->ClearSelectionSet();
-			GraphEditorWidget->NotifyGraphChanged();
+			// Need to modify the pcg graph so comments are also caught.
+			PCGGraph->Modify();
+			PCGGraph->RemoveNodes(NodesToRemove);
 		}
+	}
+
+	if (bChanged)
+	{
+		FocusedGraphWidget->ClearSelectionSet();
+		FocusedGraphWidget->NotifyGraphChanged();
 	}
 }
 
 bool FPCGEditor::CanDeleteSelectedNodes() const
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+		for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 		{
 			UEdGraphNode* GraphNode = CastChecked<UEdGraphNode>(Object);
 
@@ -2422,9 +2720,9 @@ bool FPCGEditor::CanDeleteSelectedNodes() const
 
 void FPCGEditor::CopySelectedNodes()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		const FGraphPanelSelectionSet SelectedNodes = GraphEditorWidget->GetSelectedNodes();
+		const FGraphPanelSelectionSet SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
 
 		//TODO: evaluate creating a clipboard object instead of ownership hack
 		for (UObject* SelectedNode : SelectedNodes)
@@ -2449,9 +2747,9 @@ void FPCGEditor::CopySelectedNodes()
 
 bool FPCGEditor::CanCopySelectedNodes() const
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+		for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
 		{
 			if (UEdGraphNode* GraphNode = CastChecked<UEdGraphNode>(Object))
 			{
@@ -2479,24 +2777,31 @@ bool FPCGEditor::CanCutSelectedNodes() const
 
 void FPCGEditor::PasteNodes()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		PasteNodesHere(GraphEditorWidget->GetPasteLocation2f());
+		PasteNodesHere(FocusedGraphWidget->GetPasteLocation2f());
 	}
 }
 
 void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 {
-	if (!GraphEditorWidget.IsValid() || !PCGEditorGraph)
+	UPCGEditorGraph* FocusedEditorGraph = GetFocusedEditorGraph();
+	if (!FocusedEditorGraph)
+	{
+		return;
+	}
+
+	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
 	{
 		return;
 	}
 
 	const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorPasteTransactionMessage", "PCG Editor: Paste"), nullptr);
-	PCGEditorGraph->Modify();
+	FocusedEditorGraph->Modify();
 
 	// Clear the selection set (newly pasted stuff will be selected)
-	GraphEditorWidget->ClearSelectionSet();
+	FocusedGraphWidget->ClearSelectionSet();
 
 	// Grab the text to paste from the clipboard.
 	FString TextToImport;
@@ -2504,7 +2809,7 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 
 	// Import the nodes
 	TSet<UEdGraphNode*> PastedNodes;
-	FEdGraphUtilities::ImportNodesFromText(PCGEditorGraph, TextToImport, /*out*/ PastedNodes);
+	FEdGraphUtilities::ImportNodesFromText(FocusedEditorGraph, TextToImport, /*out*/ PastedNodes);
 
 	//Average position of nodes so we can move them while still maintaining relative distances to each other
 	FVector2D AvgNodePosition(0.0f, 0.0f);
@@ -2533,7 +2838,7 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 
 	for (UEdGraphNode* PastedNode : PastedNodes)
 	{
-		GraphEditorWidget->SetNodeSelection(PastedNode, true);
+		FocusedGraphWidget->SetNodeSelection(PastedNode, true);
 
 		PastedNode->NodePosX = (PastedNode->NodePosX - AvgNodePosition.X) + Location.X;
 		PastedNode->NodePosY = (PastedNode->NodePosY - AvgNodePosition.Y) + Location.Y;
@@ -2550,8 +2855,8 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 	}
 
 	// Need to modify the pcg graph so comments are also caught.
-	PCGGraphBeingEdited->Modify();
-	PCGGraphBeingEdited->AddNodes(NodesToPaste);
+	FocusedEditorGraph->GetPCGGraph()->Modify();
+	FocusedEditorGraph->GetPCGGraph()->AddNodes(NodesToPaste);
 
 	for (UEdGraphNode* PastedNode : PastedNodes)
 	{
@@ -2576,7 +2881,7 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 		}
 	}
 
-	GraphEditorWidget->NotifyGraphChanged();
+	FocusedGraphWidget->NotifyGraphChanged();
 }
 
 bool FPCGEditor::CanPasteNodes() const
@@ -2584,7 +2889,7 @@ bool FPCGEditor::CanPasteNodes() const
 	FString ClipboardContent;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
 
-	return FEdGraphUtilities::CanImportNodesFromText(PCGEditorGraph, ClipboardContent);
+	return FEdGraphUtilities::CanImportNodesFromText(GetFocusedEditorGraph(), ClipboardContent);
 }
 
 void FPCGEditor::DuplicateNodes()
@@ -2600,90 +2905,90 @@ bool FPCGEditor::CanDuplicateNodes() const
 
 void FPCGEditor::OnAlignTop()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->OnAlignTop();
+		FocusedGraphWidget->OnAlignTop();
 	}
 }
 
 void FPCGEditor::OnAlignMiddle()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->OnAlignMiddle();
+		FocusedGraphWidget->OnAlignMiddle();
 	}
 }
 
 void FPCGEditor::OnAlignBottom()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->OnAlignBottom();
+		FocusedGraphWidget->OnAlignBottom();
 	}
 }
 
 void FPCGEditor::OnAlignLeft()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->OnAlignLeft();
+		FocusedGraphWidget->OnAlignLeft();
 	}
 }
 
 void FPCGEditor::OnAlignCenter()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->OnAlignCenter();
+		FocusedGraphWidget->OnAlignCenter();
 	}
 }
 
 void FPCGEditor::OnAlignRight()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->OnAlignRight();
+		FocusedGraphWidget->OnAlignRight();
 	}
 }
 
 void FPCGEditor::OnStraightenConnections()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->OnStraightenConnections();
+		FocusedGraphWidget->OnStraightenConnections();
 	}
 }
 
 void FPCGEditor::OnDistributeNodesH()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->OnDistributeNodesH();
+		FocusedGraphWidget->OnDistributeNodesH();
 	}
 }
 
 void FPCGEditor::OnDistributeNodesV()
 {
-	if (GraphEditorWidget.IsValid())
+	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
-		GraphEditorWidget->OnDistributeNodesV();
+		FocusedGraphWidget->OnDistributeNodesV();
 	}
 }
 
 void FPCGEditor::OnCreateComment()
 {
-	if (PCGEditorGraph)
+	if (UPCGEditorGraph* FocusedEditorGraph = GetFocusedEditorGraph())
 	{
 		FPCGEditorGraphSchemaAction_NewComment CommentAction;
 
-		TSharedPtr<SGraphEditor> GraphEditorPtr = SGraphEditor::FindGraphEditorForGraph(PCGEditorGraph);
+		TSharedPtr<SGraphEditor> GraphEditorPtr = SGraphEditor::FindGraphEditorForGraph(FocusedEditorGraph);
 		FVector2f Location = FVector2f::ZeroVector;
 		if (GraphEditorPtr)
 		{
 			Location = GraphEditorPtr->GetPasteLocation2f();
 		}
 
-		CommentAction.PerformAction(PCGEditorGraph, nullptr, Location);
+		CommentAction.PerformAction(FocusedEditorGraph, nullptr, Location);
 	}
 }
 
@@ -2764,57 +3069,60 @@ void FPCGEditor::CreateGraphEditorCommands()
 	);
 }
 
-TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget()
+TSharedPtr<SGraphEditor> FPCGEditor::GetFocusedGraphEditorWidget() const
 {
-	CreateGraphEditorCommands();
-
-	return CreateGraphEditorWidget(nullptr, PCGEditorGraph);
+	if (TSharedPtr<SGraphEditor> FocusedGraphEditorPtr = FocusedGraphEditor.Pin())
+	{
+		return FocusedGraphEditorPtr;
+	}
+	else
+	{
+		return GraphEditorWidget;
+	}
 }
 
-TSharedRef<SGraphEditor> FPCGEditor::GetOrCreateGraphEditorWidget()
+TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget(TSharedPtr<FTabInfo> InTabInfo, UPCGEditorGraph* InGraph)
 {
-	if (!GraphEditorWidget.IsValid())
+	if (!InGraph)
 	{
-		GraphEditorWidget = CreateGraphEditorWidget();
+		InGraph = GetMainEditorGraph();
 	}
 
-	return GraphEditorWidget.ToSharedRef();
-}
+	TSharedPtr<SWidget> TitleBarWidget = SNew(SPCGGraphEditorTitleBar)
+		.Graph(InGraph)
+		.Editor(SharedThis(this))
+		.HistoryNavigationWidget(InTabInfo->CreateHistoryNavigationWidget());
 
-TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget(TSharedPtr<FTabInfo> InTabInfo, UEdGraph* InGraph)
-{
 	SGraphEditor::FGraphEditorEvents InEvents;
 	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &FPCGEditor::OnSelectedNodesChanged);
 	InEvents.OnVerifyTextCommit = FOnNodeVerifyTextCommit::CreateSP(this, &FPCGEditor::OnValidateNodeTitle);
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FPCGEditor::OnNodeTitleCommitted);
 	InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FPCGEditor::OnNodeDoubleClicked);
-	InEvents.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &FPCGEditor::OnSpawnNodeByShortcut, Cast<UPCGEditorGraph>(InGraph));
+	InEvents.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &FPCGEditor::OnSpawnNodeByShortcut, InGraph);
 	InEvents.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateSP(this, &FPCGEditor::OnCreateActionMenuContent);
 
-	return SNew(SGraphEditor)
+	TSharedRef<SGraphEditor> GraphWidget = SNew(SGraphEditor)
 		.AdditionalCommands(GraphEditorCommands)
 		.IsEditable(true)
 		.Appearance(GetAppearanceInfo())
 		.GraphToEdit(InGraph)
 		.GraphEvents(InEvents)
-		.ShowGraphStateOverlay(false);
-}
+		.ShowGraphStateOverlay(false)
+		.TitleBar(TitleBarWidget)
+		.OnNavigateHistoryBack(FSimpleDelegate::CreateSP(this, &FPCGEditor::NavigateTab, FDocumentTracker::EOpenDocumentCause::NavigateBackwards))
+		.OnNavigateHistoryForward(FSimpleDelegate::CreateSP(this, &FPCGEditor::NavigateTab, FDocumentTracker::EOpenDocumentCause::NavigateForwards));
 
-TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateGraphEditorTabFactory()
-{
-	FPCGGenericTabFactoryParams Params(PCGEditorTabs::GraphEditorID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateGraphEditorWidget(); });
-	Params.Label = LOCTEXT("GraphLabel", "Graph");
-	return MakeShared<FPCGGenericTabFactory>(Params);
+	if (InGraph == GetMainEditorGraph())
+	{
+		GraphEditorWidget = GraphWidget;
+	}
+
+	return GraphWidget;
 }
 
 void FPCGEditor::OnClose()
 {
 	FWorkflowCentricApplication::OnClose();
-
-	if (PCGEditorGraph)
-	{
-		PCGEditorGraph->OnClose();
-	}
 
 	if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
 	{
@@ -2825,22 +3133,22 @@ void FPCGEditor::OnClose()
 	FEditorDelegates::EndPIE.RemoveAll(this);
 
 	FAssetEditorToolkit::OnClose();
-	
+
 	InspectionDataManager.Cleanup();
 
-	if (PCGGraphBeingEdited)
+	if (MainGraph)
 	{
-		PCGGraphBeingEdited->OnGraphChangedDelegate.RemoveAll(this);
-		PCGGraphBeingEdited->OnNodeSourceCompiledDelegate.RemoveAll(this);
+		MainGraph->OnGraphChangedDelegate.RemoveAll(this);
+		MainGraph->OnNodeSourceCompiledDelegate.RemoveAll(this);
 
-		if (PCGGraphBeingEdited->IsInspecting())
+		if (MainGraph->IsInspecting())
 		{
-			PCGGraphBeingEdited->DisableInspection();
+			MainGraph->DisableInspection();
 		}
 
-		if (PCGGraphBeingEdited->NotificationsForEditorArePausedByUser())
+		if (MainGraph->NotificationsForEditorArePausedByUser())
 		{
-			PCGGraphBeingEdited->ToggleUserPausedNotificationsForEditor();
+			MainGraph->ToggleUserPausedNotificationsForEditor();
 		}
 	}
 
@@ -2874,12 +3182,62 @@ void FPCGEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 
 void FPCGEditor::SaveEditedObjectState()
 {
+	UPCGGraph* Graph = GetMainGraph();
+	if (!Graph)
+	{
+		return;
+	}
+	
+	Graph->LastEditedDocuments.Empty();
+
 	DocumentManager->SaveAllState();
 }
 
 void FPCGEditor::RestoreEditedObjectState()
 {
-	// @todo_pcg: implement
+	UPCGGraph* Graph = GetMainGraph();
+	if (!Graph)
+	{
+		return;
+	}
+
+	auto RestoreDocument = [this](UPCGGraph* InGraph, const FPCGGraphDocumentInfo* Info)
+	{
+		TSharedPtr<SDockTab> TabWithGraph = OpenDocument(InGraph, FDocumentTracker::EOpenDocumentCause::RestorePreviousDocument);
+		if (TabWithGraph)
+		{
+			TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(TabWithGraph->GetContent());
+			
+			if (Info)
+			{
+				GraphEditor->SetViewLocation(Info->SavedViewOffset, Info->SavedZoomAmount);
+			}
+		}
+	};
+
+	// Find Main graph info
+	const FPCGGraphDocumentInfo* MainGraphInfo = Graph->LastEditedDocuments.FindByPredicate([Graph](const FPCGGraphDocumentInfo& Info)
+	{
+		return (Info.EditedObjectPath == Graph);
+	});
+
+	// Restore main graph first (so it is first in the tab list)
+	RestoreDocument(Graph, MainGraphInfo);
+
+	// Restore other graph(s)
+	for (const FPCGGraphDocumentInfo& Info : Graph->LastEditedDocuments)
+	{
+		if (UPCGGraph* EditedGraph = Cast<UPCGGraph>(Info.EditedObjectPath.ResolveObject()))
+		{
+			if (EditedGraph != Graph)
+			{
+				RestoreDocument(EditedGraph, &Info);
+			}
+		}
+	}
+
+	// Focus on main tab
+	OpenDocument(Graph, FDocumentTracker::EOpenDocumentCause::RestorePreviousDocument);
 }
 
 TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreatePaletteTabFactory()
@@ -3082,7 +3440,7 @@ TSharedRef<SPCGEditorGraphDetailsView> FPCGEditor::GetOrCreatePropertyDetailsWid
 	{
 		PropertyDetailsWidgets[Index] = SNew(SPCGEditorGraphDetailsView);
 		PropertyDetailsWidgets[Index]->SetEditor(SharedThis(this));
-		PropertyDetailsWidgets[Index]->SetObject(PCGGraphBeingEdited);
+		PropertyDetailsWidgets[Index]->SetObject(GetFocusedGraph());
 	}
 
 	return PropertyDetailsWidgets[Index].ToSharedRef();
@@ -3136,13 +3494,61 @@ TSharedRef<SPCGEditorViewport> FPCGEditor::GetOrCreateViewportWidget(int32 Index
 	return ViewportWidgets[Index].ToSharedRef();
 }
 
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateEmbeddedSubgraphsTabFactory()
+{
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::EmbeddedSubgraphsID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateEmbeddedSubgraphsWidget(); });
+	Params.Label = LOCTEXT("EmbeddedSubgraphsLabel", "Embedded Graphs");
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
+TSharedRef<SPCGEditorGraphEmbeddedSubgraphsView> FPCGEditor::GetOrCreateEmbeddedSubgraphsWidget()
+{
+	if (!EmbeddedSubgraphsWidget.IsValid())
+	{
+		EmbeddedSubgraphsWidget = SNew(SPCGEditorGraphEmbeddedSubgraphsView, SharedThis(this));
+	}
+
+	return EmbeddedSubgraphsWidget.ToSharedRef();
+}
+
+void FPCGEditor::OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor)
+{
+	FocusedGraphEditor = InGraphEditor;
+	OnSelectedNodesChanged(InGraphEditor->GetSelectedNodes());
+
+	if (UserParamsWidget)
+	{
+		UserParamsWidget->SetGraph(GetFocusedGraph());
+	}
+}
+
+void FPCGEditor::OnGraphEditorBackgrounded(const TSharedRef<SGraphEditor>& InGraphEditor)
+{
+	FocusedGraphEditor = nullptr;
+	
+	OnSelectedNodesChanged(FGraphPanelSelectionSet());
+
+	if (UserParamsWidget)
+	{
+		UserParamsWidget->SetGraph(GetFocusedGraph());
+	}
+}
+
+void FPCGEditor::OnGraphPreSave(const UPCGGraph* InGraph)
+{
+	if (InGraph == GetMainGraph())
+	{
+		SaveEditedObjectState();
+	}
+}
+
 void FPCGEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)
 {
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
 
 	if (NewSelection.Num() == 0)
 	{
-		SelectedObjects.Add(PCGGraphBeingEdited);
+		SelectedObjects.Add(GetFocusedGraph());
 	}
 	else
 	{
@@ -3171,7 +3577,8 @@ void FPCGEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)
 
 void FPCGEditor::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged)
 {
-	check(PCGGraphBeingEdited);
+	UPCGGraph* PCGGraph = GetFocusedGraph();
+	check(PCGGraph);
 
 	if (NodeBeingChanged)
 	{
@@ -3188,7 +3595,7 @@ void FPCGEditor::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type Co
 				{
 					NodeBeingChanged->Modify();
 					// Modify the graph as well, as non-pcg editor nodes (like the comment nodes) are serialized in UPCGGraph::ExtraEditorNodes.
-					PCGGraphBeingEdited->Modify();
+					PCGGraph->Modify();
 				}
 
 				NodeBeingChanged->OnRenameNode(NewText.ToString());
@@ -3216,7 +3623,7 @@ void FPCGEditor::OnNodeDoubleClicked(UEdGraphNode* Node)
 		if (const UPCGSettings* PCGSettings = Cast<UPCGSettings>(Object))
 		{
 			// Functions may require the GraphEditorWidget's node selection, so set it manually to be safe.
-			GraphEditorWidget->SetNodeSelection(Node, /*bSelect=*/true);
+			GetFocusedGraphEditorWidget()->SetNodeSelection(Node, /*bSelect=*/true);
 
 			switch (GetDefault<UPCGEditorSettings>()->NodeDoubleClickAction)
 			{
@@ -3256,16 +3663,12 @@ void FPCGEditor::OnNodeDoubleClicked(UEdGraphNode* Node)
 				}
 			}
 
-			if (Object)
+			if (UPCGGraph* PCGGraph = Cast<UPCGGraph>(Object))
 			{
-				// Open other editor...
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
-				IAssetEditorInstance* EditorInstance = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Object, /*bFocusIfOpen*/true);
-
-				FPCGEditor* OtherPCGEditor = static_cast<FPCGEditor*>(EditorInstance);
-				if (OtherPCGEditor && !StackToInspect.GetStackFrames().IsEmpty())
+				FPCGEditor* CurrentPCGEditor = OpenEditorForGraph(PCGGraph);
+				if (CurrentPCGEditor && CurrentPCGEditor != this)
 				{
-					OtherPCGEditor->SetStackBeingInspectedFromAnotherEditor(StackToInspect);
+					CurrentPCGEditor->SetStackBeingInspectedFromAnotherEditor(StackToInspect);
 				}
 			}
 		}
@@ -3283,7 +3686,7 @@ void FPCGEditor::JumpToDefinition(const UClass* Class) const
 void FPCGEditor::OnComponentUnregistered(UPCGComponent* Component)
 {
 	// Refresh the debug object tree to avoid stale entries from components that have been unregistered.
-	if (!Component || Component->GetGraph() == PCGGraphBeingEdited)
+	if (!Component || Component->GetGraph() == MainGraph)
 	{
 		if (DebugObjectTreeWidget.IsValid())
 		{
@@ -3301,17 +3704,17 @@ void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphE
 {
 	const FPCGStack& StackBeingInspected = InspectionDataManager.GetStackBeingInspected();
 	const IPCGGraphExecutionSource* PCGSourceBeingInspected = InspectionDataManager.GetPCGSourceBeingInspected();
-	
+
 	// We want to refresh if the component that is done generating has generated the current graph being edited,
 	// or if it is the root of the current stack being inspected (for subgraphs to also be refreshed).
 	// If we don't have a component, we refresh nonetheless.
-	bool bShouldRefresh = !Source || StackBeingInspected.GetRootSource() == Source || Source->GetExecutionState().GetGraph() == PCGGraphBeingEdited;
+	bool bShouldRefresh = !Source || StackBeingInspected.GetRootSource() == Source || Source->GetExecutionState().GetGraph() == MainGraph;
 
 	// Additionally, if we are not inspecting but the component that's done executing contains this graph, then we should also update.
 	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
-	if (!bShouldRefresh && !PCGSourceBeingInspected && PCGGraphBeingEdited && PCGEditorModule)
+	if (!bShouldRefresh && !PCGSourceBeingInspected && MainGraph && PCGEditorModule)
 	{
-		TArray<FPCGStackSharedPtr> ExecutedStacksContainingThisGraph = PCGEditorModule->GetExecutedStacksPtrs(Source, PCGGraphBeingEdited);
+		TArray<FPCGStackSharedPtr> ExecutedStacksContainingThisGraph = PCGEditorModule->GetExecutedStacksPtrs(Source, MainGraph);
 		bShouldRefresh |= !ExecutedStacksContainingThisGraph.IsEmpty();
 	}
 
@@ -3320,7 +3723,7 @@ void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphE
 		return;
 	}
 
-	LastExecutionStatus = {Source, Status};
+	LastExecutionStatus = { Source, Status };
 
 	OnSourceGenerated(Source);
 
@@ -3329,8 +3732,8 @@ void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphE
 	const bool CacheDebuggingEnabled = Subsystem && Subsystem->IsGraphCacheDebuggingEnabled();
 
 	// Refresh nodes to report any errors/warnings, and to display culling state after execution.
-	check(PCGEditorGraph);
-	for (UEdGraphNode* Node : PCGEditorGraph->Nodes)
+	check(GetMainEditorGraph());
+	for (UEdGraphNode* Node : GetMainEditorGraph()->Nodes)
 	{
 		if (UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node))
 		{
@@ -3384,6 +3787,14 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 {
 	UpdateDefaultExecutionSource();
 
+	if (!!(ChangeType & EPCGChangeType::Structural))
+	{
+		if (EmbeddedSubgraphsWidget.IsValid())
+		{
+			EmbeddedSubgraphsWidget->RequestRefresh();
+		}
+	}
+
 	if (!!(ChangeType & EPCGChangeType::ShaderSource))
 	{
 		// Flush the shader file cache in case we are editing engine or data interface shaders.
@@ -3391,7 +3802,7 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 		FlushShaderFileCache();
 	}
 
-	if (!!(ChangeType & EPCGChangeType::GraphCustomization))
+	if (!!(ChangeType & (EPCGChangeType::GraphCustomization | EPCGChangeType::Cosmetic)))
 	{
 		if (PaletteWidget)
 		{
@@ -3410,6 +3821,8 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 			}
 		}
 	}
+
+	CloseInvalidDocuments();
 }
 
 void FPCGEditor::OnNodeSourceCompiled(const UPCGNode* InNode, const FPCGCompilerDiagnostics& InDiagnostics)
@@ -3474,15 +3887,15 @@ void FPCGEditor::RefreshViews()
 
 void FPCGEditor::UpdateDefaultExecutionSource()
 {
-	if (PCGGraphBeingEdited->IsStandaloneGraph() && !PCGDefaultExecutionSource)
+	if (MainGraph->IsStandaloneGraph() && !PCGDefaultExecutionSource)
 	{
 		if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
 		{
-			PCGDefaultExecutionSource = EngineSubsystem->CreateExecutionSource({ PCGGraphBeingEdited });
+			PCGDefaultExecutionSource = EngineSubsystem->CreateExecutionSource({ MainGraph });
 			RefreshViews();
 		}
 	}
-	else if (!PCGGraphBeingEdited->IsStandaloneGraph() && PCGDefaultExecutionSource)
+	else if (!MainGraph->IsStandaloneGraph() && PCGDefaultExecutionSource)
 	{
 		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 		{
@@ -3497,6 +3910,28 @@ void FPCGEditor::UpdateDefaultExecutionSource()
 TSharedRef<FTabManager::FLayout> FPCGEditor::GetDefaultLayout() const
 {
 	return PCGEditorDefaultMode::GetTabLayout().ToSharedRef();
+}
+
+void FPCGEditor::CloseInvalidDocuments()
+{
+	TArray<TSharedPtr<SDockTab>> AllDocumentTabs = DocumentManager->GetAllDocumentTabs();
+	for (TSharedPtr<SDockTab> Tab : AllDocumentTabs)
+	{
+		if (Tab->GetLayoutIdentifier() == FTabId(PCGEditorTabs::GraphEditorID))
+		{
+			TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(Tab->GetContent());
+			if (UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(GraphEditor->GetCurrentGraph()))
+			{
+				if (!EditorGraph->GetPCGGraph())
+				{
+					TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(EditorGraph);
+					DocumentManager->CloseTab(Payload);
+				}
+			}
+		}
+	}
+
+	DocumentManager->CleanInvalidTabs();
 }
 
 #undef LOCTEXT_NAMESPACE

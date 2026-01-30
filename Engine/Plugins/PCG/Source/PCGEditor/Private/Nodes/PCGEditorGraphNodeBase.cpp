@@ -360,7 +360,16 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 		Section.AddMenuEntry(FPCGEditorCommands::Get().ToggleInspect, LOCTEXT("ToggleinspectionLabel", "Inspect"));
 		Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
 		Section.AddMenuEntry(FPCGEditorCommands::Get().ExportNodes, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "ClassIcon.PCGSettings"));
-		Section.AddMenuEntry(FPCGEditorCommands::Get().CollapseNodes);
+		
+		auto CollapseEntries = [this](UToolMenu* CollapseMenu)
+		{
+			FToolMenuSection& CollapseSubSection = CollapseMenu->AddSection(TEXT("CollapseSection"));
+			CollapseSubSection.AddMenuEntry(FPCGEditorCommands::Get().CollapseNodes);
+			CollapseSubSection.AddMenuEntry(FPCGEditorCommands::Get().CollapseNodesToEmbeddedSubgraph);
+		};
+
+		Section.AddSubMenu(TEXT("CollapseSubMenu"), LOCTEXT("CollapseSubMenuLabel", "Collapse Nodes"), FText(), FNewToolMenuDelegate::CreateLambda(CollapseEntries));
+
 		Section.AddMenuEntry(FPCGEditorCommands::Get().ConvertToStandaloneNodes);
 		Section.AddMenuEntry(FPCGEditorCommands::Get().JumpToSource);
 	}

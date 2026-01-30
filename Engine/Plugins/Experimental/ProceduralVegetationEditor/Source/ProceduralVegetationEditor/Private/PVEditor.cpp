@@ -101,7 +101,7 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 	ExecutionSource->Generate();
 
 	// Select the first available output
-	for (auto EdNode : GetPCGEditorGraph()->Nodes)
+	for (auto EdNode : GetMainEditorGraph()->Nodes)
 	{
 		if (const UPCGEditorGraphNodeBase* PCGEdNode = Cast<UPCGEditorGraphNodeBase>(EdNode))
 		{
@@ -109,7 +109,7 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 			{
 				if(PCGNode->GetSettings()->IsA<UPVOutputSettings>())
 				{
-					GetPCGEditorGraph()->SelectNodeSet({PCGEdNode}, true);
+					GetMainEditorGraph()->SelectNodeSet({PCGEdNode}, true);
 					break;
 				}
 			}
@@ -268,7 +268,7 @@ void FPVEditor::RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const
 {
 	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::Find);
 	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::ForceRegen);
-	
+	RegisterToolbarButton(ToolbarBuilder, EPCGToolbarButtons::Graph);
 	const FPVEditorCommands& Commands = FPVEditorCommands::Get();
 
 	ToolbarBuilder.AddToolBarButton(Commands.Export, NAME_None, TAttribute<FText>(), TAttribute<FText>(),
@@ -394,7 +394,7 @@ void FPVEditor::OnExport_Clicked()
 
 FReply FPVEditor::ExportInternal()
 {
-	const UProceduralVegetationGraph* ProceduralVegetationGraph = Cast<UProceduralVegetationGraph>(GetPCGGraph());
+	const UProceduralVegetationGraph* ProceduralVegetationGraph = Cast<UProceduralVegetationGraph>(GetMainGraph());
 	
 	TSharedPtr<SPVExportSelectionDialog> ExportSelectionWidget =
 		SNew(SPVExportSelectionDialog)

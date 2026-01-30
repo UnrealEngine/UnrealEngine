@@ -118,7 +118,7 @@ void SPCGEditorGraphLogView::Construct(const FArguments& InArgs, TSharedPtr<FPCG
 	const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin();
 	if (PCGEditor)
 	{
-		PCGEditorGraph = PCGEditor->GetPCGEditorGraph();
+		PCGEditorGraph = PCGEditor->GetMainEditorGraph();
 		PCGEditor->GetInspectionDataManager().OnInspectedStackChangedDelegate.AddSP(this, &SPCGEditorGraphLogView::OnDebugStackChanged);
 	}
 

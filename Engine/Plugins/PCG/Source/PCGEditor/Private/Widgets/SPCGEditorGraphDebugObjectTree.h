@@ -305,7 +305,9 @@ private:
 
 	void OnEditorSelectionChanged(UObject* InObject);
 
-	UPCGGraph* GetPCGGraph() const;
+	UPCGGraph* GetFocusedGraph() const;
+	UPCGGraph* GetMainGraph() const;
+	bool IsMainOrEmbeddedGraph(const UPCGGraph* InGraph) const;
 
 	TSharedRef<ITableRow> MakeTreeRowWidget(FPCGEditorGraphDebugObjectItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 	void OnGetChildren(FPCGEditorGraphDebugObjectItemPtr InItem, TArray<FPCGEditorGraphDebugObjectItemPtr>& OutChildren) const;
@@ -320,7 +322,7 @@ private:
 
 	/** Expand the given row and select the next occurrence of the current graph. */
 	void ExpandAndSelectFirstLeafDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem);
-
+	
 	TSharedRef<SWidget> OpenFilterMenu();
 	const FSlateBrush* GetFilterBadgeIcon() const;
 

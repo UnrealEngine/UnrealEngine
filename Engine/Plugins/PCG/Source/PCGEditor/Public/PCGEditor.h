@@ -27,6 +27,7 @@ class SPCGEditorGraphDebugObjectTree;
 class SPCGEditorGraphDetailsView;
 class SPCGEditorGraphDeterminismListView;
 class SPCGEditorGraphFind;
+class SPCGEditorGraphEmbeddedSubgraphsView;
 class SPCGEditorGraphLogView;
 class SPCGEditorGraphNodePalette;
 class SPCGEditorGraphProfilingView;
@@ -41,6 +42,7 @@ class UPCGEditorGraphNodeBase;
 class UPCGGraph;
 class UPCGSubsystem;
 struct FPCGCompilerDiagnostics;
+struct FAssetOpenArgs;
 class FWorkspaceItem;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedNodeChanged, UPCGEditorGraphNodeBase*);
@@ -78,13 +80,13 @@ enum class EPCGToolbarButtons
 	CancelExecution,
 	OpenDebugObjectTreeTab,
 	GraphParams,
-	GraphSettings
+	GraphSettings,
+	Graph,
 };
 
 namespace PCGEditorTabs
 {
 	constexpr FLazyName GraphEditorID = TEXT("GraphEditor");
-	constexpr FLazyName PCGEditorDocumentID = TEXT("PCGEditorDocumentID");
 	constexpr FLazyName PropertyDetailsID[] = {
 		TEXT("PropertyDetails"),
 		TEXT("PropertyDetails2"),
@@ -108,6 +110,7 @@ namespace PCGEditorTabs
 		TEXT("Viewport2"),
 		TEXT("Viewport3"),
 		TEXT("Viewport4") };
+	constexpr FLazyName EmbeddedSubgraphsID = TEXT("EmbeddedSubgraphs");
 
 	constexpr int32 NumPropertyDetailTabs = sizeof(PropertyDetailsID) / sizeof(FLazyName);
 	constexpr int32 NumAttributeTabs = sizeof(AttributesID) / sizeof(FLazyName);
@@ -118,18 +121,40 @@ class FPCGEditor : public FWorkflowCentricApplication, public FGCObject, public 
 {
 public:
 	/** Edits the specified PCGGraph */
+	PCGEDITOR_API void InitializePCGEditorGraph(UPCGGraph* InPCGGraph);
+	PCGEDITOR_API UPCGEditorGraph* GetOrCreatePCGEditorGraph(UPCGGraph* InPCGGraph);
 	PCGEDITOR_API void Initialize(const EToolkitMode::Type InMode, const TSharedPtr<class IToolkitHost>& InToolkitHost, UPCGGraph* InPCGGraph, UObject* InObjectToEdit = nullptr);
 
-	/** Get the PCG editor graph being edited. */
-	PCGEDITOR_API UPCGEditorGraph* GetPCGEditorGraph();
+
+	/** Open a document tab */
+	PCGEDITOR_API void NavigateTab(FDocumentTracker::EOpenDocumentCause InCause);
+	PCGEDITOR_API TSharedPtr<SDockTab> OpenDocument(UPCGGraph* InPCGGraph, FDocumentTracker::EOpenDocumentCause InCause);
+	PCGEDITOR_API void CloseDocument(UPCGGraph* InPCGGraph);
+	PCGEDITOR_API FPCGEditor* OpenEditorForGraph(UPCGGraph* InPCGGraph);
+	PCGEDITOR_API static void OpenAssets(const FAssetOpenArgs& OpenArgs);
+
+	UE_DEPRECATED(5.8, "Use GetMainEditorGraph/GetFocusedEditorGraph instead")
+	UPCGEditorGraph* GetPCGEditorGraph() { return GetMainEditorGraph(); }
+
+	/** Get the root PCG editor graph being edited. */
+	PCGEDITOR_API UPCGEditorGraph* GetMainEditorGraph() const;
+
+	/** Get the focused PCG editor graph being edited. (root or embedded subgraph) */
+	PCGEDITOR_API UPCGEditorGraph* GetFocusedEditorGraph() const;
 
 	/** Gets/Creates the PCG graph editor for a given PCG graph */
 	PCGEDITOR_API static UPCGEditorGraph* GetPCGEditorGraph(UPCGGraph* InGraph);
 	PCGEDITOR_API static UPCGEditorGraph* GetPCGEditorGraph(const UPCGNode* InNode);
 	PCGEDITOR_API static UPCGEditorGraph* GetPCGEditorGraph(const UPCGSettings* InSettings);
 
-	/** Get the PCG graph being edited. */
-	const UPCGGraph* GetPCGGraph() { return PCGGraphBeingEdited; }
+	UE_DEPRECATED(5.8, "Use GetMainGraph/GetFocusedGraph instead")
+	const UPCGGraph* GetPCGGraph() { return GetMainGraph(); }
+
+	/** Get the root PCG graph being edited */
+	PCGEDITOR_API UPCGGraph* GetMainGraph() const;
+
+	/** Get the focused PCG graph being edited. (root or embedded subgraph) */
+	PCGEDITOR_API UPCGGraph* GetFocusedGraph() const;
 
 	/** Sets the execution stack that want to inspect. */
 	PCGEDITOR_API void SetStackBeingInspected(const FPCGStack& FullStack);
@@ -236,7 +261,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPCGDefaultExecutionSource* GetDefaultExecutionSource() const { return PCGDefaultExecutionSource; }
 
-	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateGraphEditorTabFactory();
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreatePaletteTabFactory();
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateDebugObjectTreeTabFactory();
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateFindTabFactory();
@@ -248,7 +272,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateGraphParamsTabFactory();
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreatePropertyDetailsTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group);
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateViewportTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group);
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateEmbeddedSubgraphsTabFactory();
 
+	/** Called when graph editor focus is changed */
+	PCGEDITOR_API void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor);
+
+	/** Called when the graph editor tab is backgrounded */
+	PCGEDITOR_API void OnGraphEditorBackgrounded(const TSharedRef<SGraphEditor>& InGraphEditor);
+
+	void OnGraphPreSave(const UPCGGraph* InGraph);
 protected:
 	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
 
@@ -382,6 +414,11 @@ private:
 	/** Whether the PCG object being edited is opened in details view or not */
 	bool IsEditGraphSettingsToggled() const;
 
+	/** Open main graph editor */
+	void OnEditGraph_Clicked();
+	/** Whether the main graph editor is opened */
+	bool IsEditGraphTabClosed() const;
+
 	/** Open panel to view and edit the graph parameters. */
 	void OnToggleGraphParamsPanel() const;
 	/** Is the graph params panel open. */
@@ -432,9 +469,9 @@ private:
 	bool CanConvertToStandaloneNodes() const;
 
 	/** Collapse the currently selected nodes in a subgraph */
-	void OnCollapseNodesInSubgraph();
+	void OnCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph);
 	/** Whether we can collapse nodes in a subgraph */
-	bool CanCollapseNodesInSubgraph() const;
+	bool CanCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph) const;
 
 	/** User is attempting to add a dynamic source pin to a node */
 	void OnAddDynamicInputPin();
@@ -477,10 +514,9 @@ private:
 	void OnCreateComment();
 
 	/** Get or Create new Graph editor widget */
-	TSharedRef<SGraphEditor> GetOrCreateGraphEditorWidget();
+	TSharedPtr<SGraphEditor> GetFocusedGraphEditorWidget() const;
 	void CreateGraphEditorCommands();
-	TSharedRef<SGraphEditor> CreateGraphEditorWidget();
-	TSharedRef<SGraphEditor> CreateGraphEditorWidget(TSharedPtr<FTabInfo> InTabInfo, UEdGraph* InGraph);
+	TSharedRef<SGraphEditor> CreateGraphEditorWidget(TSharedPtr<FTabInfo> InTabInfo, UPCGEditorGraph* InGraph);
 	
 	/** Get or Create palette widget */
 	TSharedRef<SPCGEditorGraphNodePalette> GetOrCreatePaletteWidget();
@@ -514,6 +550,9 @@ private:
 
 	/** Get or Create a new viewport tab widget */
 	TSharedRef<SPCGEditorViewport> GetOrCreateViewportWidget(int32 Index);
+
+	/** Get or Create a new embedded subgraphs tab widget */
+	TSharedRef<SPCGEditorGraphEmbeddedSubgraphsView> GetOrCreateEmbeddedSubgraphsWidget();
 
 	/** Called when the component inspected is generated/cleaned */
 	void OnSourceGenerated(IPCGGraphExecutionSource* InSource);
@@ -554,6 +593,8 @@ private:
 
 	void UpdateDefaultExecutionSource();
 
+	void CloseInvalidDocuments();
+
 	PCGEDITOR_API virtual TSharedRef<FTabManager::FLayout> GetDefaultLayout() const;
 	virtual void RegisterExtraTabFactories(FWorkflowAllowedTabSet& TabSet) {}
 
@@ -569,12 +610,14 @@ private:
 	TSharedPtr<SPCGEditorNodeSource> NodeSourceWidget;
 	TSharedPtr<SPCGEditorGraphUserParametersView> UserParamsWidget;
 	TSharedPtr<SPCGEditorViewport> ViewportWidgets[PCGEditorTabs::NumViewportTabs];
+	TSharedPtr<SPCGEditorGraphEmbeddedSubgraphsView> EmbeddedSubgraphsWidget;
 
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 
-	TObjectPtr<UPCGGraph> PCGGraphBeingEdited = nullptr;
 	TObjectPtr<UPCGDefaultExecutionSource> PCGDefaultExecutionSource = nullptr;
-	UPCGEditorGraph* PCGEditorGraph = nullptr;
+
+	TObjectPtr<UPCGGraph> MainGraph = nullptr;
+	TWeakPtr<SGraphEditor> FocusedGraphEditor = nullptr;
 
 	FPCGEditorInspectionDataManager InspectionDataManager;
 
@@ -584,4 +627,7 @@ private:
 
 	/** Document manager for workflow tabs */
 	TSharedPtr<FDocumentTracker> DocumentManager;
+
+	/** Factory that spawns graph editors; used to look up all tabs spawned by it. */
+	TWeakPtr<FDocumentTabFactory> DocumentTabFactory;
 };

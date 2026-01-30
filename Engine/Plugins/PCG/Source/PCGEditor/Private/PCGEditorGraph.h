@@ -37,7 +37,7 @@ public:
 	void ReconstructGraph();
 
 	/** When the editor is closing */
-	void OnClose();
+	void SaveState();
 
 	/** Creates the links for a given node */
 	void CreateLinks(UPCGEditorGraphNodeBase* InGraphNode, bool bCreateInbound, bool bCreateOutbound);
@@ -45,10 +45,12 @@ public:
 	/** To be called everytime we need to replicate our extra nodes to the underlying PCGGraph */
 	void ReplicateExtraNodes() const;
 
-	UPCGGraph* GetPCGGraph() const { return PCGGraph; }
+	UPCGGraph* GetPCGGraph() const { return WeakPCGGraph.Get(); }
 
 	void SetEditor(TWeakPtr<FPCGEditor> InEditor) { PCGEditor = InEditor; }
 	TWeakPtr<FPCGEditor> GetEditor() const { return PCGEditor; }
+
+	FText GetDisplayName() const;
 
 	/** Updates the grid size visualization in the editor. */
 	void UpdateVisualizations(IPCGGraphExecutionSource* PCGSourceBeingInspected, const FPCGStack* PCGStackBeingInspected);
@@ -75,7 +77,7 @@ protected:
 
 private:
 	UPROPERTY()
-	TObjectPtr<UPCGGraph> PCGGraph = nullptr;
+	TWeakObjectPtr<UPCGGraph> WeakPCGGraph;
 
 	TWeakPtr<FPCGEditor> PCGEditor = nullptr;
 };

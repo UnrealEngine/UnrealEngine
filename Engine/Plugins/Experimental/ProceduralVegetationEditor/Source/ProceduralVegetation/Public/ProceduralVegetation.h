@@ -37,6 +37,8 @@ public:
 	virtual bool ShowGraphCustomization() const override { return false; }
 	virtual bool IsTemplatePropertyEnabled() const override { return false; }
 #endif
+
+	virtual bool SupportsEmbeddedSubgraphs() const override { return false; }
 };
 
 /**

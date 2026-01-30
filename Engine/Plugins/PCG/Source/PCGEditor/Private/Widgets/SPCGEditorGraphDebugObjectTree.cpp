@@ -613,10 +613,9 @@ void SPCGEditorGraphDebugObjectTree::OnTick(double InCurrentTime, bool bForceRef
 			}
 			else // Select first occurrence otherwise
 			{
-				const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
 				for (const FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
 				{
-					if (Item->GetPCGStack() && Item->GetPCGStack()->GetGraphForCurrentFrame() == CurrentGraph)
+					if (Item->GetPCGStack() && IsMainOrEmbeddedGraph(Item->GetPCGStack()->GetGraphForCurrentFrame()))
 					{
 						ExpandAndSelectDebugObject(Item);
 						break;
@@ -686,9 +685,8 @@ bool SPCGEditorGraphDebugObjectTree::SetDebugObjectFromStackFromAnotherEditor(co
 {
 	RefreshTree();
 
-	const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
 	// If the given stack is already valid for this editor, try to select it as-is.
-	if (InStack.GetGraphForCurrentFrame() == CurrentGraph)
+	if (IsMainOrEmbeddedGraph(InStack.GetGraphForCurrentFrame()))
 	{
 		if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(InStack))
 		{
@@ -702,7 +700,7 @@ bool SPCGEditorGraphDebugObjectTree::SetDebugObjectFromStackFromAnotherEditor(co
 	{
 		const FPCGStack* ItemStack = Item->GetPCGStack();
 
-		if (ItemStack && ItemStack->BeginsWith(InStack) && ItemStack->GetGraphForCurrentFrame() == CurrentGraph)
+		if (ItemStack && ItemStack->BeginsWith(InStack) && IsMainOrEmbeddedGraph(ItemStack->GetGraphForCurrentFrame()))
 		{
 			ExpandAndSelectDebugObject(Item);
 			return true;
@@ -815,8 +813,8 @@ bool SPCGEditorGraphDebugObjectTree::IsOpen() const
 FPCGEditorGraphDebugObjectItemPtr SPCGEditorGraphDebugObjectTree::GetFirstDebugObjectFromSelection() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::GetFirstDebugObjectFromSelection);
-	const UPCGGraph* PCGGraph = GetPCGGraph();
-	if (!PCGGraph)
+	const UPCGGraph* MainGraph = GetMainGraph();
+	if (!MainGraph)
 	{
 		return nullptr;
 	}
@@ -864,7 +862,7 @@ FPCGEditorGraphDebugObjectItemPtr SPCGEditorGraphDebugObjectTree::GetFirstDebugO
 			// Look for graph in dynamic stacks.
 			if (PCGEditorModule)
 			{
-				TArray<FPCGStackSharedPtr> ExecutedStacks = PCGEditorModule->GetExecutedStacksPtrs(PCGComponent, PCGGraph);
+				TArray<FPCGStackSharedPtr> ExecutedStacks = PCGEditorModule->GetExecutedStacksPtrs(PCGComponent, MainGraph);
 				for (const FPCGStackSharedPtr& Stack : ExecutedStacks)
 				{
 					if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(*Stack))
@@ -889,15 +887,15 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStackShare
 	TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::AddStacksToTree);
-	const UPCGGraph* GraphBeingEdited = GetPCGGraph();
-	if (!GraphBeingEdited)
+	const UPCGGraph* MainGraph = GetMainGraph();
+	if (!MainGraph)
 	{
 		return;
 	}
 
 	for (const FPCGStackSharedPtr& Stack : Stacks)
 	{
-		AddStackToTree(*Stack, GraphBeingEdited, InOutOwnerItems, InOutStackToItem);
+		AddStackToTree(*Stack, MainGraph, InOutOwnerItems, InOutStackToItem);
 	}
 }
 
@@ -906,15 +904,15 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 	TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::AddStacksToTree);
-	const UPCGGraph* GraphBeingEdited = GetPCGGraph();
-	if (!GraphBeingEdited)
+	const UPCGGraph* MainGraph = GetMainGraph();
+	if (!MainGraph)
 	{
 		return;
 	}
 
 	for (const FPCGStack& Stack : Stacks)
 	{
-		AddStackToTree(Stack, GraphBeingEdited, InOutOwnerItems, InOutStackToItem);
+		AddStackToTree(Stack, MainGraph, InOutOwnerItems, InOutStackToItem);
 	}
 }
 
@@ -1100,7 +1098,7 @@ void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack,
 			// When we encounter a graph, we look at the frame index and/or preceding frames to determine the graph type.
 			if (const UPCGGraph* StackGraph = StackFrame.GetObject_GameThread<UPCGGraph>())
 			{
-				const bool bIsDebuggable = (GraphBeingEdited == StackGraph);
+				const bool bIsDebuggable = IsMainOrEmbeddedGraph(StackGraph);
 
 				// Top graph.
 				if (FrameIndex == TopGraphIndex && StackGraph == TopGraph)
@@ -1191,8 +1189,8 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 	AllGraphItems.Empty();
 	DebugObjectTreeView->RequestTreeRefresh();
 
-	UPCGGraph* PCGGraph = GetPCGGraph();
-	if (!PCGGraph)
+	UPCGGraph* MainGraph = GetMainGraph();
+	if (!MainGraph)
 	{
 		return;
 	}
@@ -1249,7 +1247,7 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 					bool bSomeStacksContainCurrentGraph = false;
 					if (Subsystem->GetStackContext(MapKey.Get<0>(), MapKey.Get<1>(), MapKey.Get<2>(), GraphStackContext))
 					{
-						bSomeStacksContainCurrentGraph = Algo::AnyOf(GraphStackContext.GetStacks(), [PCGGraph](const FPCGStack& Stack) { return Stack.HasObject(PCGGraph); });
+						bSomeStacksContainCurrentGraph = Algo::AnyOf(GraphStackContext.GetStacks(), [MainGraph](const FPCGStack& Stack) { return Stack.HasObject(MainGraph); });
 					}
 
 					MapValue = &(GraphToContexts.Add(MapKey, FGraphContextMapValue(std::move(GraphStackContext), bSomeStacksContainCurrentGraph)));
@@ -1271,7 +1269,7 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 		if(IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::RefreshTree::DynamicStacks);
-			TArray<FPCGStackSharedPtr> GraphStacks = PCGEditorModule->GetExecutedStacksPtrs(nullptr, PCGGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/!bShowDownstream);
+			TArray<FPCGStackSharedPtr> GraphStacks = PCGEditorModule->GetExecutedStacksPtrs(nullptr, MainGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/!bShowDownstream);
 			// TODO: do per component filtering?
 			AddStacksToTree(GraphStacks, OwnerItems, StackToItem);
 		}
@@ -1420,12 +1418,16 @@ void SPCGEditorGraphDebugObjectTree::OnEditorSelectionChanged(UObject* InObject)
 	IsSetDebugObjectFromSelectionEnabled.Reset();
 }
 
-UPCGGraph* SPCGEditorGraphDebugObjectTree::GetPCGGraph() const
+UPCGGraph* SPCGEditorGraphDebugObjectTree::GetFocusedGraph() const
 {
 	const TSharedPtr<FPCGEditor> PCGEditorPtr = PCGEditor.Pin();
-	const UPCGEditorGraph* PCGEditorGraph = PCGEditorPtr.IsValid() ? PCGEditorPtr->GetPCGEditorGraph() : nullptr;
+	return PCGEditorPtr.IsValid() ? PCGEditorPtr->GetFocusedGraph() : nullptr;
+}
 
-	return PCGEditorGraph ? PCGEditorGraph->GetPCGGraph() : nullptr;
+UPCGGraph* SPCGEditorGraphDebugObjectTree::GetMainGraph() const
+{
+	const TSharedPtr<FPCGEditor> PCGEditorPtr = PCGEditor.Pin();
+	return PCGEditorPtr.IsValid() ? PCGEditorPtr->GetMainGraph() : nullptr;
 }
 
 TSharedRef<ITableRow> SPCGEditorGraphDebugObjectTree::MakeTreeRowWidget(FPCGEditorGraphDebugObjectItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable)
@@ -1493,18 +1495,18 @@ void SPCGEditorGraphDebugObjectTree::OnSelectionChanged(FPCGEditorGraphDebugObje
 		}
 	}
 
-	const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
+	const UPCGGraph* MainGraph = GetMainGraph();
 	bool bStackInspectedSet = false;
 
 	// Only attempt to inspect stacks that correspond to the edited graph. Other graphs need to be inspected in their own editor.
 	if (InItem)
 	{
 		// Basically - if the selection is something from "upstream", then we can clear the stack being inspected.
-		if (SelectedStack.HasObject(CurrentGraph))
+		if (SelectedStack.HasObject(MainGraph))
 		{
 			// If the last graph in the stack is the current graph, then we can just use that as the selected stack
 			TArray<FPCGStackFrame>& StackFrames = SelectedStack.GetStackFramesMutable();
-			while(!StackFrames.IsEmpty() && StackFrames.Last().GetObject_GameThread<UPCGGraph>() != CurrentGraph)
+			while(!StackFrames.IsEmpty() && !IsMainOrEmbeddedGraph(StackFrames.Last().GetObject_GameThread<UPCGGraph>()))
 			{
 				StackFrames.Pop();
 			}
@@ -1523,7 +1525,7 @@ void SPCGEditorGraphDebugObjectTree::OnSelectionChanged(FPCGEditorGraphDebugObje
 	}
 
 	// Finally mark the selected item as selected
-	if (SelectedStack.GetGraphForCurrentFrame() == CurrentGraph)
+	if (IsMainOrEmbeddedGraph(SelectedStack.GetGraphForCurrentFrame()))
 	{
 		if (FPCGEditorGraphDebugObjectItemPtr CurrentSelectedItem = GetItemFromStack(SelectedStack))
 		{
@@ -1573,6 +1575,17 @@ void SPCGEditorGraphDebugObjectTree::OnSetExpansionRecursive(FPCGEditorGraphDebu
 	}
 }
 
+bool SPCGEditorGraphDebugObjectTree::IsMainOrEmbeddedGraph(const UPCGGraph* InGraph) const
+{
+	if (!InGraph)
+	{
+		return false;
+	}
+
+	const UPCGGraph* MainGraph = GetMainGraph();
+	return InGraph == MainGraph || InGraph->GetEmbeddedParentGraph() == MainGraph;
+}
+
 void SPCGEditorGraphDebugObjectTree::ExpandAndSelectFirstLeafDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem)
 {
 	if (!InItem.IsValid())
@@ -1586,7 +1599,6 @@ void SPCGEditorGraphDebugObjectTree::ExpandAndSelectFirstLeafDebugObject(const F
 	// Find first occurrence of tree (breadth-first) of current graph in children.
 	FPCGEditorGraphDebugObjectItemPtr ItemToSelect;
 
-	const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
 	TArray<FPCGEditorGraphDebugObjectItemPtr> ToVisit = InItem->GetChildren().Array();
 	int32 VisitIndex = 0;
 	
@@ -1596,7 +1608,7 @@ void SPCGEditorGraphDebugObjectTree::ExpandAndSelectFirstLeafDebugObject(const F
 		const FPCGStack* ItemStack = Item ? Item->GetPCGStack() : nullptr;
 		if (ItemStack)
 		{
-			if(!ItemStack->GetStackFrames().IsEmpty() && ItemStack->GetStackFrames().Last().GetObject_GameThread<UPCGGraph>() == CurrentGraph)
+			if(!ItemStack->GetStackFrames().IsEmpty() && IsMainOrEmbeddedGraph(ItemStack->GetStackFrames().Last().GetObject_GameThread<UPCGGraph>()))
 			{
 				ItemToSelect = Item;
 				break;
@@ -1694,7 +1706,7 @@ void SPCGEditorGraphDebugObjectTree::JumpToGraphInTree(const FPCGEditorGraphDebu
 
 	// If the item is about this graph, then we'll jump to this instance's caller - we'll walk back until we find a graph (e.g. parent)
 	// and the next entry should be our caller node.
-	if (Item->IsDebuggable())
+	if (Item->IsDebuggable() && !IsMainOrEmbeddedGraph(Item->GetPCGGraph()))
 	{
 		// Debuggable target graphs correspond to the currently edited graph. For this case open the parent graph and jump to the corresponding subgraph node.
 		// Search the stack for the parent graph.
@@ -1720,19 +1732,24 @@ void SPCGEditorGraphDebugObjectTree::JumpToGraphInTree(const FPCGEditorGraphDebu
 
 	if (JumpToPCGGraph)
 	{
-		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(JumpToPCGGraph);
-		IAssetEditorInstance* EditorInstance = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(JumpToPCGGraph, /*bFocusIfOpen*/true);
-		FPCGEditor* OtherPCGEditor = static_cast<FPCGEditor*>(EditorInstance);
-
-		if (OtherPCGEditor)
+		if (TSharedPtr<FPCGEditor> PinnedEditor = PCGEditor.Pin())
 		{
-			// Implementation note - for selection purposes we had culled the stack to be in the local referential
-			// however in the case of the jump here we want the full stack
-			OtherPCGEditor->SetStackBeingInspectedFromAnotherEditor(Stack);
+			FPCGEditor* CurrentPCGEditor = PinnedEditor->OpenEditorForGraph(JumpToPCGGraph);
+			if (!CurrentPCGEditor)
+			{
+				return;
+			}
+
+			if (CurrentPCGEditor != PinnedEditor.Get())
+			{
+				// Implementation note - for selection purposes we had culled the stack to be in the local referential
+				// however in the case of the jump here we want the full stack
+				CurrentPCGEditor->SetStackBeingInspectedFromAnotherEditor(Stack);
+			}
 
 			if (JumpToPCGNode)
 			{
-				OtherPCGEditor->JumpToNode(JumpToPCGNode);
+				CurrentPCGEditor->JumpToNode(JumpToPCGNode);
 			}
 		}
 	}
@@ -1765,9 +1782,8 @@ void SPCGEditorGraphDebugObjectTree::FocusOnItem(const FPCGEditorGraphDebugObjec
 		return;
 	}
 
-	const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
 	const FPCGStack& Stack = *Item->GetPCGStack();
-
+	const UPCGGraph* FocusedGraph = GetFocusedGraph();
 	bool bFoundCurrentGraph = false;
 	const UPCGNode* LastNode = nullptr;
 
@@ -1777,7 +1793,7 @@ void SPCGEditorGraphDebugObjectTree::FocusOnItem(const FPCGEditorGraphDebugObjec
 		const FPCGStackFrame& StackFrame = Stack.GetStackFrames()[i];
 		const UObject* Object = StackFrame.GetObject_GameThread();
 
-		if (Object == CurrentGraph)
+		if (Object == FocusedGraph)
 		{
 			bFoundCurrentGraph = true;
 			break;
