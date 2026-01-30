@@ -4,7 +4,6 @@
     <Deterministic>true</Deterministic>
     <RootNamespace>EpicGames.Analytics</RootNamespace>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Development|AnyCPU'">

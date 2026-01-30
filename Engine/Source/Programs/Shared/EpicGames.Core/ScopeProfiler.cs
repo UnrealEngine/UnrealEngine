@@ -4,7 +4,6 @@
 
 namespace EpicGames.Core
 {
-#if !__SCOPEPROFILER_AVAILABLE__
 #pragma warning disable IDE0060 // Remove unused parameter
 
 	/// <summary>
@@ -81,6 +80,5 @@ namespace EpicGames.Core
 		}
 	}
 #pragma warning restore IDE0060 // Remove unused parameter
-#endif
 }
 

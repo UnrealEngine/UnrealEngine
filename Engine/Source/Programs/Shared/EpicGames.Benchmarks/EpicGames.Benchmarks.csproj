@@ -2,9 +2,6 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <OutputType>Exe</OutputType>
-    <Nullable>enable</Nullable>
-    <Configuration Condition=" '$(Configuration)' == '' ">Development</Configuration>
-    <Configurations>Debug;Release;Development;Analyze</Configurations>
     <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
 
