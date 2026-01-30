@@ -335,51 +335,73 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 	auto NewUObject = [&] AUTORTFM_ENABLE {
 		Object = StaticAllocateObject(Class, Outer, NAME_None, FInstantiationScope::Context.Flags);
 
+		// Blueprint classes (like prefabs), as well as CDO subobjects, use instancing to initialize their properties.
+		bool bInstanceSubobjects = false;
 		if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
 		{
-			// Initialize CDO subobject properties, and instance subobjects, but do not run blocks.
+			bInstanceSubobjects = true;
+		}
+		else if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
+		{
+			// Verse subclasses of Blueprint superclasses must also use instancing for their properties,
+			// in order to preserve subclass-before-superclass initialization order.
+			//
+			// TODO: Consider switching back to the Verse constructor for Verse superclasses like entity.
+			// This will require determining which properties the Blueprint subclass may have overridden.
+			bInstanceSubobjects = VerseClass->SolClassFlags & VCLASS_InheritsFromBlueprint;
+		}
+		else
+		{
+			bInstanceSubobjects = Class->HasAnyClassFlags(CLASS_CompiledFromBlueprint);
+		}
+		if (bInstanceSubobjects)
+		{
+			// Initialize properties, and instance subobjects, but do not run blocks.
 			EObjectInitializerOptions Options = EObjectInitializerOptions::InitializeProperties;
 			FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::None);
 
 			// Exclude properties that will be initialized by the caller.
-			// TODO: Do this for imported UClasses
-			VShape* Shape = nullptr;
+			VShape* Shape;
 			if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
 			{
 				Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
-				for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
+			}
+			else
+			{
+				Shape = GlobalProgram->LookupShape(Context, Class);
+			}
+			for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
+			{
+				VShape::VEntry& Field = Shape->Fields[InArchetype.Entries[Index].Name];
+				if (Field.IsProperty())
 				{
-					VShape::VEntry& Field = Shape->Fields[InArchetype.Entries[Index].Name];
-					if (Field.IsProperty())
-					{
-						InstanceGraph.AddPropertyToSubobjectExclusionList(Field.UProperty);
-					}
+					InstanceGraph.AddPropertyToSubobjectExclusionList(Field.UProperty);
 				}
 			}
+			// To support constructor delegation for classes with instanced properties,
+			// the constructor's archetype entries must also be excluded from instancing.
+			V_DIE_IF(InArchetype.NextArchetype.Get(Context));
 
 			(*Class->ClassConstructor)(FObjectInitializer(Object, nullptr, Options, &InstanceGraph));
 
 			// Mark properties that were initialized by the engine as created and initialized.
 			AutoRTFM::Open([&] {
 				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *this, Object);
-				if (Shape)
+				VEmergentType* EmergentType = Wrapper.GetEmergentType();
+				for (auto It = Shape->CreateFieldsIterator(); It; ++It)
 				{
-					VEmergentType* EmergentType = Wrapper.GetEmergentType();
-					for (auto It = Shape->CreateFieldsIterator(); It; ++It)
+					if (It->Value.IsProperty() && !InstanceGraph.IsPropertyInSubobjectExclusionList(It->Value.UProperty))
 					{
-						if (It->Value.IsProperty() && !InstanceGraph.IsPropertyInSubobjectExclusionList(It->Value.UProperty))
+						int32 FieldIndex = It.GetId().AsInteger();
+						if (!EmergentType->IsFieldCreated(FieldIndex))
 						{
-							int32 FieldIndex = It.GetId().AsInteger();
-							if (!EmergentType->IsFieldCreated(FieldIndex))
-							{
-								EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
-								VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
-								V_DIE_IF(Placeholder);
-							}
+							EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
+							VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
+							V_DIE_IF(Placeholder);
 						}
 					}
-					Wrapper.SetEmergentType(Context, EmergentType);
 				}
+				Wrapper.SetEmergentType(Context, EmergentType);
 				Result = &Wrapper;
 			});
 		}
@@ -387,7 +409,6 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 		{
 			// Do not initialize properties, instance subobjects (which shouldn't exist), or run blocks.
 			// The caller (typically the Verse program itself) will do this work.
-			// TODO: When/how should the properties of non-Verse base classes be initialized?
 			EObjectInitializerOptions Options = EObjectInitializerOptions::None;
 			FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::DisableInstancing);
 
@@ -531,7 +552,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	ShapeFields.Reserve(InArchetype.NumEntries);
 	int32 BaseIndex = 0;
 	WalkArchetypeFields(Context, InArchetype, *this, NextArchetype, BaseIndex, {},
-		[&ShapeFields, &Context](VArchetype::VEntry& Entry, int32, VClass&) {
+		[&ShapeFields, Context](VArchetype::VEntry& Entry, int32, VClass&) {
 			// e.g. for `c := class { var X:int = 0 }`, `X`'s data is stored in the object, not the shape.
 			if (!Entry.IsConstant())
 			{
@@ -884,6 +905,20 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 		FirstInterfaceIndex = 0;
 	}
 	InitOrValidate.SetSuperStruct(SuperUClass);
+	if (UVerseClass* SuperVerseClass = Cast<UVerseClass>(SuperUClass))
+	{
+		if (SuperVerseClass->SolClassFlags & VCLASS_InheritsFromBlueprint)
+		{
+			InitOrValidate.SetVerseClassFlags(VCLASS_InheritsFromBlueprint, true, TEXT("InheritsFromBlueprint"));
+		}
+	}
+	else
+	{
+		if (SuperUClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+		{
+			InitOrValidate.SetVerseClassFlags(VCLASS_InheritsFromBlueprint, true, TEXT("InheritsFromBlueprint"));
+		}
+	}
 	InitOrValidate.SetValue(Type->ClassConfigName, SuperUClass->ClassConfigName, TEXT("ClassConfigName"));
 
 	int32 NumDirectInterfaces = NumInherited - FirstInterfaceIndex;

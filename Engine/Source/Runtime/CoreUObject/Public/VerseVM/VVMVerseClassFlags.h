@@ -21,6 +21,7 @@ enum EVerseClassFlags
 	VCLASS_Parametric = 0x00001000u,              // This class definition is local to a function, i.e. is parametric
 	VCLASS_PersonaConstructible = 0x00004000u,    // This class may be constructed by Persona
 	VCLASS_HasVar = 0x00008000u,                  // This class has at least one mutable variable.
+	VCLASS_InheritsFromBlueprint = 0x00010000u,   // This class has a blueprint class as (transitive) superclass
 
 	// @TODO: this should be a per-function flag; a class flag is not granular enough
 	VCLASS_Err_Inoperable = 0x40000000u, // One or more of the class's functions contain mis-linked (malformed) bytecode

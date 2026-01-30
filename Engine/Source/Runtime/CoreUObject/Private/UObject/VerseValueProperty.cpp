@@ -407,16 +407,6 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 			V_DIE_IF(DestSlot.CanDefQuickly() || SrcSlot.CanDefQuickly());
 
 			Verse::VValue SrcValue = SrcSlot.Get(Context);
-			if (Verse::VRef* SrcRef = SrcValue.DynamicCast<Verse::VRef>())
-			{
-				SrcValue = Verse::VValue::Melt(Context, SrcRef->Get(Context));
-
-				V_DIE_UNLESS(!SrcRef->GetDomain());
-				Verse::VRef& DestRef = Verse::VRef::New(Context, {});
-				DestRef.SetNonTransactionally(Context, SrcValue);
-				SrcValue = DestRef;
-			}
-
 			if (bTransactional)
 			{
 				DestSlot.SetTransactionally(Context, SrcValue);
@@ -674,25 +664,21 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 			{
 				Verse::VRef* DefaultRef = DefaultValue.DynamicCast<Verse::VRef>();
-				Verse::FOpResult Result = InstanceValue(Context, bTransactional, /*bMutable*/ true, Ref->Get(Context), DefaultRef ? DefaultRef->Get(Context) : Verse::VValue(), Owner, InstanceGraph);
+
+				V_DIE_IF(Ref->GetDomain());
+				Verse::VRef& DestRef = Verse::VRef::New(Context, {});
+
+				Verse::VValue MeltedValue = Verse::VValue::Melt(Context, Ref->Get(Context));
+				V_DIE_IF(MeltedValue.IsPlaceholder());
+
+				Verse::FOpResult Result = InstanceValue(Context, bTransactional, /*bMutable*/ true, MeltedValue, DefaultRef ? DefaultRef->Get(Context) : Verse::VValue(), Owner, InstanceGraph);
 				if (!Result.IsReturn())
 				{
 					V_DIE_UNLESS(Result.IsError());
 					return;
 				}
-
-				if (GUObjectArray.IsDisregardForGC(Owner))
-				{
-					Ref->AddRef(Context);
-				}
-				if (bTransactional)
-				{
-					Ref->Set(Context, Result.Value);
-				}
-				else
-				{
-					Ref->SetNonTransactionally(Context, Result.Value);
-				}
+				DestRef.SetNonTransactionally(Context, Result.Value);
+				Value = DestRef;
 			}
 			else
 			{
@@ -702,19 +688,20 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 					V_DIE_UNLESS(Result.IsError());
 					return;
 				}
+				Value = Result.Value;
+			}
 
-				if (Result.Value.IsCell() && GUObjectArray.IsDisregardForGC(Owner))
-				{
-					Result.Value.AsCell().AddRef(Context);
-				}
-				if (bTransactional)
-				{
-					Slot.SetTransactionally(Context, Result.Value);
-				}
-				else
-				{
-					Slot.Set(Context, Result.Value);
-				}
+			if (Value.IsCell() && GUObjectArray.IsDisregardForGC(Owner))
+			{
+				Value.AsCell().AddRef(Context);
+			}
+			if (bTransactional)
+			{
+				Slot.SetTransactionally(Context, Value);
+			}
+			else
+			{
+				Slot.Set(Context, Value);
 			}
 		}
 	});
