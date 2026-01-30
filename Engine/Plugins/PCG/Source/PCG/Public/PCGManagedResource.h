@@ -463,7 +463,12 @@ class UPCGManagedSplineMeshComponent : public UPCGManagedComponent
 	GENERATED_BODY()
 
 public:
+	//~Begin UObject interface
+	UE_API virtual void PostLoad() override;
+	//~End UObject interface
+
 	//~Begin UPCGManagedComponents interface
+	UE_API virtual void ForgetComponent() override;
 	virtual void ResetComponent() override { /* Does nothing, but implementation is required to support reuse. */ }
 	virtual bool SupportsComponentReset() const override { return true; }
 	//~End UPCGManagedComponents interface
@@ -495,6 +500,14 @@ protected:
 
 	UPROPERTY()
 	FPCGCrc SettingsCrc;
+	
+private:
+	USplineMeshComponent* CacheAndGetComponent() const;
+	
+	UPROPERTY(Transient)
+	mutable TWeakObjectPtr<USplineMeshComponent> CachedGeneratedComponent;
+
+	mutable PCG::FSharedLock CachedLock;
 };
 
 #undef UE_API

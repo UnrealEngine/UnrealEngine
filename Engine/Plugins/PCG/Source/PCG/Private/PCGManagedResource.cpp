@@ -1205,13 +1205,50 @@ void UPCGManagedISKMComponent::SetComponent(UInstancedSkinnedMeshComponent* InCo
 	GeneratedComponent = InComponent;
 }
 
+void UPCGManagedSplineMeshComponent::PostLoad()
+{
+	Super::PostLoad();
+
+	// Cache raw ptr
+	CacheAndGetComponent();
+}
+
+void UPCGManagedSplineMeshComponent::ForgetComponent()
+{
+	Super::ForgetComponent();
+	CachedGeneratedComponent.Reset();
+}
+
 USplineMeshComponent* UPCGManagedSplineMeshComponent::GetComponent() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGManagedSplineMeshComponent::GetComponent);
-	return Cast<USplineMeshComponent>(GeneratedComponent.Get());
+	// Read first, if it is cached, return it.
+	{
+		PCG::TSharedScopeLock ReadLock(CachedLock);
+		if (USplineMeshComponent* GeneratedComponentPtr = CachedGeneratedComponent.Get())
+		{
+			return GeneratedComponentPtr;
+		}
+	}
+	
+	// Otherwise, lock on write, check again and cache it if needed.
+	return CacheAndGetComponent();
 }
 
 void UPCGManagedSplineMeshComponent::SetComponent(USplineMeshComponent* InComponent)
 {
 	GeneratedComponent = InComponent;
+	CachedGeneratedComponent = InComponent;
+}
+
+USplineMeshComponent* UPCGManagedSplineMeshComponent::CacheAndGetComponent() const
+{
+	PCG::TUniqueScopeLock WriteLock(CachedLock);
+	USplineMeshComponent* GeneratedComponentPtr = CachedGeneratedComponent.Get();
+	if (!GeneratedComponentPtr)
+	{
+		GeneratedComponentPtr = Cast<USplineMeshComponent>(GeneratedComponent.Get());
+		CachedGeneratedComponent = GeneratedComponentPtr;
+	}
+		
+	return GeneratedComponentPtr;
 }
