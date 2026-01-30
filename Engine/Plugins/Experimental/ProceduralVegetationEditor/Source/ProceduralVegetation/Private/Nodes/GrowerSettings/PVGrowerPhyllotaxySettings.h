@@ -1,0 +1,33 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PVGrowerBaseSettings.h"
+#include "DataTypes/PVGrowerParams.h"
+#include "PVGrowerPhyllotaxySettings.generated.h"
+
+
+UCLASS(BlueprintType, ClassGroup = (Procedural))
+class UPVGrowerPhyllotaxySettings : public UPVGrowerBaseSettings
+{
+	GENERATED_BODY()
+
+public:
+#if WITH_EDITOR
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerPhyllotaxySettings")); }
+	virtual FText GetDefaultNodeTitle() const override;
+#endif
+
+protected:
+	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
+	virtual FPCGElementPtr CreateElement() const override;
+public:
+	UPROPERTY(EditAnywhere, Category="PhyllotaxySettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
+	FPVPhyllotaxyParams PhyllotaxyParams;
+};
+
+class FPVGrowerPhyllotaxyElement : public FPVBaseElement
+{
+protected:
+	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+};

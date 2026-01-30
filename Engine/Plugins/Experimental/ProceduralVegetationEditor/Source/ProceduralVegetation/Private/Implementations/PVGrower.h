@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "DataTypes/PVGrowerParams.h"
 #include "CoreMinimal.h"
-#include "PVGrowerParams.h"
 #include "PVGrowerData.h"
 #include "PVLightDetection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -78,10 +78,10 @@ public:
 	FPVRandomAngleParams RandomAngleChild;
 
 	UPROPERTY(EditAnywhere , Category = "Grower")
-	FPVAgeSenescenceSettings AgeSenescence;
+	FPVAgeSenescenceParams AgeSenescence;
 
 	UPROPERTY(EditAnywhere , Category = "Light Senescence")
-	FPVLightSenescenceSettings LightSenescence;
+	FPVLightSenescenceParams LightSenescence;
 
 	UPROPERTY()
 	FPVGuideParams GuideSettings;
@@ -175,7 +175,7 @@ struct FPVGrower
 	
 	static void ApplyDavinciWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVLateralParams& InLateralParams);
 	
-	static void ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVLeafGrowthParams& InLeafGrowth, const FPVAxialParams& InAxialParams, const FPVAgeSenescenceSettings& InAgeSenescence);
+	static void ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVLeafGrowthParams& InLeafGrowth, const FPVAxialParams& InAxialParams, const FPVAgeSenescenceParams& InAgeSenescence);
 
 	static void AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes, const FPVGrowerGravityParams& InGravityParams, const FPVAxialParams& InAxialParams);
 	
@@ -185,7 +185,7 @@ struct FPVGrower
 
 	static void RemoveBrokenBranches(UPVGrowerData* Skeleton,const TArray<int32>& BrokenPrimitives);
 	
-	static void BranchBreak(UPVGrowerData* Skeleton, const FPVAgeSenescenceSettings& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams);
+	static void BranchBreak(UPVGrowerData* Skeleton, const FPVAgeSenescenceParams& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams);
 
 	static void RemoveBuds(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitive, TArray<int32> BrokenBuds, TArray<UPVGrowerPrimitive*>& PrimitivesToRemove);
 
@@ -195,11 +195,11 @@ struct FPVGrower
 
 	static void CleanParentsForBrokenBuds(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& RemoveBranches, TArray<int32>& CleanParents);
 
-	static void SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints, const FPVAgeSenescenceSettings& InAgeSenescence);
+	static void SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints, const FPVAgeSenescenceParams& InAgeSenescence);
 
 	static TArray<int> ExtractBroken(const TArray<int32>& Points, const TArray<int32>& UnBrokenPoints);
 
-	static TArray<int32> FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32> PrimPoints, const FPVAgeSenescenceSettings& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams);
+	static TArray<int32> FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32> PrimPoints, const FPVAgeSenescenceParams& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams);
 
 	static void FindAdopters(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& Adopters);
 	

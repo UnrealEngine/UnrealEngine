@@ -3,7 +3,8 @@
 #pragma once
 
 #include "PVData.h"
-
+#include "Nodes/PVObjectInteractionSettings.h"
+#include "Serialization/ArchiveCrc32.h"
 #include "PVGrowthData.generated.h"
 
 USTRUCT()

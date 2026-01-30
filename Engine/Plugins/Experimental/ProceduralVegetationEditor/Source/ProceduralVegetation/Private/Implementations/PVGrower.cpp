@@ -1769,7 +1769,7 @@ void GravityOverride(const FPVGrowerGravityParams& GravityParams, UPVGrowerPoint
 	GravityAttribute.GravityOverride = GravityOverride;
 }
 
-void FPVGrower::ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVLeafGrowthParams& InLeafGrowth, const FPVAxialParams& InAxialParams, const FPVAgeSenescenceSettings& InAgeSenescence)
+void FPVGrower::ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravityParams& InGravityParams, const FPVLeafGrowthParams& InLeafGrowth, const FPVAxialParams& InAxialParams, const FPVAgeSenescenceParams& InAgeSenescence)
 {
 	TArray<FPVPointGravityAttribute> GravityAttributes;
 	//int PointIndex = 0;
@@ -2161,7 +2161,7 @@ void FPVGrower::RemoveBrokenBranches(UPVGrowerData* Skeleton,const TArray<int32>
 	}
 }
 
-void FPVGrower::BranchBreak(UPVGrowerData* Skeleton, const FPVAgeSenescenceSettings& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams)
+void FPVGrower::BranchBreak(UPVGrowerData* Skeleton, const FPVAgeSenescenceParams& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams)
 {
 	TArray<int32> UnbrokenPoints;
 	TArray<int32> BrokenPoints;
@@ -2265,7 +2265,7 @@ void FPVGrower::RemoveBuds(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitiv
 //This function sets the last point of the input as broken tip
 //for all the other unbroken points it sets the Ethylene to 1 so it cannot grow further
 //also apical is set to zero for no further apical growth.
-void FPVGrower::SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints, const FPVAgeSenescenceSettings& InAgeSenescence)
+void FPVGrower::SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints, const FPVAgeSenescenceParams& InAgeSenescence)
 {
 	if(UnbrokenPoints.IsEmpty())
 	{
@@ -2318,7 +2318,7 @@ TArray<int> FPVGrower::ExtractBroken(const TArray<int32>& Points, const TArray<i
 
 //Checks each point in the branch points and return a list of unbroken points
 //if the gravity pressure is < branch break threshold it is unbroken
-TArray<int32> FPVGrower::FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32> PrimPoints, const FPVAgeSenescenceSettings& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams)
+TArray<int32> FPVGrower::FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32> PrimPoints, const FPVAgeSenescenceParams& InAgeSenescence, const FPVGrowerGravityParams& InGravityParams)
 {
 	TArray<int32> UnbrokenPTs;
 

@@ -367,7 +367,7 @@ enum class EPVAbscissionMode : uint8
 };
 
 USTRUCT()
-struct FPVSenescenceSettings
+struct FPVSenescenceParams
 {
 	GENERATED_BODY()
 
@@ -382,7 +382,7 @@ struct FPVSenescenceSettings
 };
 
 USTRUCT()
-struct FPVAgeSenescenceSettings : public FPVSenescenceSettings
+struct FPVAgeSenescenceParams : public FPVSenescenceParams
 {
 	GENERATED_BODY()
 
@@ -397,7 +397,7 @@ struct FPVAgeSenescenceSettings : public FPVSenescenceSettings
 };
 
 USTRUCT()
-struct FPVLightSenescenceSettings : public FPVSenescenceSettings
+struct FPVLightSenescenceParams : public FPVSenescenceParams
 {
 	GENERATED_BODY()
 

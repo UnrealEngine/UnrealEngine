@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include <DataTypes/PVGrowerParams.h>
+
 #include "CoreMinimal.h"
 #include "Nodes/PVBaseSettings.h"
 #include "Implementations/PVGrower.h"
@@ -16,7 +18,7 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationGrower")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
+	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData }; }
@@ -32,7 +34,6 @@ protected:
 public:
 	UPROPERTY(EditAnywhere, Category = Settings, meta=( ShowOnlyInnerProperties ))
 	FPVGrowerParams GrowerParams;
-
 };
 
 class FPVGrowerElement : public FPVBaseElement
