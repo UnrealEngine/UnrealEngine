@@ -743,6 +743,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool HasValidConnections() const { return bHasValidConnections; }
 
+	/** 
+	* Define is a node is a terminal type of node 
+	* terminal nodes can be pulled from to generate content (see FDataflowTerminalNode ) 
+	* or write results to a simulation for example ( see FDataflowSimulationNode )
+	* The dataflow compiler also use this infromation to decide what part of the graph is a dead end and can be optimized out 
+	*/
+	virtual bool IsTerminal() const
+	{
+		return false;
+	}
+
 	virtual bool IsA(FName InType) const 
 	{ 
 		return InType.ToString().Equals(StaticType().ToString());

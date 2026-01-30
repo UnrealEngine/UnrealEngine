@@ -33,6 +33,23 @@ namespace UE::Dataflow
 				return Nodes.IsEmpty();
 			}
 
+			bool HasTerminalNode() const
+			{
+				for (const FConstNodeRef& Node : Nodes)
+				{
+					if (Node->IsTerminal())
+					{
+						return true;
+					}
+				}
+				return false;
+			}
+
+			bool IsDeadEnd() const
+			{
+				return (DownstreamNodes.IsEmpty() && !HasTerminalNode());
+			}
+
 			static void AddDependency(FNodeSequenceRef UpstreamSequence, FNodeSequenceRef DownstreamSequence)
 			{
 				if (ensure(!UpstreamSequence->IsEmpty() && !DownstreamSequence->IsEmpty()))
@@ -43,6 +60,15 @@ namespace UE::Dataflow
 					FConstNodeRef DownstreamNode = DownstreamSequence->GetNodes()[0];
 					ensure(UpstreamSequence->GetDownstreamNodes().Contains(DownstreamNode));
 				}
+			}
+
+			static void CutFromUpstream(FNodeSequenceRef SequenceToCut)
+			{
+				for (FNodeSequenceRef UpstreamSequence : SequenceToCut->GetUpstreamDependencies())
+				{
+					UpstreamSequence->RemoveDownstreamDependency(SequenceToCut);
+				}
+				SequenceToCut->ClearUpstreamDependencies();
 			}
 
 			int32 GetExecutionIndex() const
@@ -88,6 +114,31 @@ namespace UE::Dataflow
 			void AddUpstreamDependency(FNodeSequenceRef UpstreamSequence)
 			{
 				UpstreamDependencies.AddUnique(UpstreamSequence);
+			}
+
+			void RemoveDownstreamDependency(FNodeSequenceRef DownStreamSequence) 
+			{ 
+				DownstreamDependencies.Remove(DownStreamSequence);
+				const TArray<FConstNodeRef>& DownStreamSequenceNodes = DownStreamSequence->GetNodes();
+				if (DownStreamSequenceNodes.Num() > 0)
+				{
+					DownstreamNodes.Remove(DownStreamSequenceNodes[0]);
+				}
+			}
+
+			const TArray<FNodeSequenceRef>& GetUpstreamDependencies()
+			{
+				return UpstreamDependencies;
+			}
+
+			const TArray<FNodeSequenceRef>& GetDownstreamDependencies()
+			{
+				return DownstreamDependencies;
+			}
+
+			void ClearUpstreamDependencies()
+			{
+				UpstreamDependencies.Reset();
 			}
 
 		private:
@@ -259,7 +310,36 @@ namespace UE::Dataflow
 			}
 		}
 
-		// sort the sequences
+		// if needed, let's remove dead end sequences recursively 
+		// a dead end is a sequence that does not have downstream dependecies and does not end with a terminal or output node
+		if (Params.bRemoveDeadEnds)
+		{
+			TArray<TPair<FConstNodeRef, Private::FNodeSequenceRef>> SequencesToProcess = NodeSequencesByStartNode.Array();
+			while (SequencesToProcess.Num() > 0)
+			{
+				TPair<FConstNodeRef, Private::FNodeSequenceRef> SequenceToProcess = SequencesToProcess.Pop();
+				if (SequenceToProcess.Value->IsDeadEnd())
+				{
+					// add the previous sequences as they may become dead end themselves after we cut the current one
+					for (Private::FNodeSequenceRef UpstreamSequence : SequenceToProcess.Value->GetUpstreamDependencies())
+					{
+						TArray<FConstNodeRef> UpstreamNodes = UpstreamSequence->GetNodes();
+						if (UpstreamNodes.Num())
+						{
+							TPair<FConstNodeRef, Private::FNodeSequenceRef> SequenceToAdd{ UpstreamNodes[0], UpstreamSequence };
+							if (!SequencesToProcess.Contains(SequenceToAdd))
+							{
+								SequencesToProcess.Push(SequenceToAdd);
+							}
+						}
+					}
+					Private::FNodeSequence::CutFromUpstream(SequenceToProcess.Value);
+					NodeSequencesByStartNode.Remove(SequenceToProcess.Key);
+				}
+			}
+		}
+
+		// Sort the sequences
 		TArray<Private::FNodeSequenceRef> SortedSequencesByDependencies;
 		NodeSequencesByStartNode.GenerateValueArray(SortedSequencesByDependencies);
 

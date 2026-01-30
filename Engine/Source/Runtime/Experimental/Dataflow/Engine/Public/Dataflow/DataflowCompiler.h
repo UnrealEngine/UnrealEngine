@@ -27,7 +27,7 @@ namespace UE::Dataflow
 	struct FCompilerParameters
 	{
 	public:
-		bool OptimizeRerouteNodes = true;
+		bool bRemoveDeadEnds = true;
 		TWeakObjectPtr<const UDataflow> DataflowObjectToCompile;
 	};
 
@@ -60,6 +60,8 @@ namespace UE::Dataflow
 		}
 
 		const TMap<const UObject*, TSharedRef<FCompiledGraph>> GetCompiledGraphs() const { return CompiledGraphs; }
+
+		double GetCompilationTimeMs() const { return CompilationTimeMs; }
 
 	private:
 		friend struct FCompiler;

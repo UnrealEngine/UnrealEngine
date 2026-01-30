@@ -45,6 +45,11 @@ struct FDataflowTerminalNode : public FDataflowNode
 			|| Super::IsA(InType); 
 	}
 
+	virtual bool IsTerminal() const override
+	{
+		return true;
+	}
+
 	/** Return the terminal asset */
 	virtual TObjectPtr<UObject> GetTerminalAsset() const {return nullptr;}
 

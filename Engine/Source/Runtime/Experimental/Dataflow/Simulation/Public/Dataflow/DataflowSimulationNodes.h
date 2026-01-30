@@ -51,6 +51,11 @@ struct FDataflowSimulationNode : public FDataflowNode
 			|| Super::IsA(InType); 
 	}
 
+	virtual bool IsTerminal() const override
+	{
+		return true;
+	}
+
 	/** Evaluate simulation dispatch */
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Output) const override
 	{
