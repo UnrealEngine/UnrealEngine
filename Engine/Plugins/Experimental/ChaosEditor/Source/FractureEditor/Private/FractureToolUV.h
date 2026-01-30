@@ -154,6 +154,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = MapSettings)
 	bool bClearGutterAlpha = false;
 
+	/** Amount to extend copied border pixel values into empty texture space, beyond the Gutter Size. Only applied when baking, does not affect spacing for UV Layout. */
+	UPROPERTY(EditAnywhere, Category = MapSettings, meta = (ClampMin = "0", UIMax = "10"))
+	int32 GutterPaddingOnBake = 4;
+
 	/** The resulting automatically-generated texture map */
 	UPROPERTY(VisibleAnywhere, Category = MapSettings)
 	TObjectPtr<UTexture2D> Result;
