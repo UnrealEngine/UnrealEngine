@@ -131,7 +131,7 @@ void UExtractSplineTool::Setup()
 	SelectionMechanic->Properties->bCanSelectVertices = false;
 	SelectionMechanic->Properties->bCanSelectEdges = true;
 	SelectionMechanic->Properties->bDisplayPolygroupReliantControls = true;
-	SelectionMechanic->Properties->bEnableMarquee = false;
+	SelectionMechanic->Properties->SelectionDragTool = EMeshTopologySelectionMechanicDragTool::None;
 
 	SelectionMechanic->OnSelectionChanged.AddUObject(this, &UExtractSplineTool::InvalidatePreviews);
 	SelectionMechanic->SetShouldAddToSelectionFunc([]() {return false; });

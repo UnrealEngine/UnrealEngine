@@ -134,6 +134,47 @@ void UToolMeshSelector::SetIsEnabled(bool bIsEnabled)
 	PolygonSelectionMechanic->SetIsEnabled(bIsEnabled, bIsEnabled);
 }
 
+void UToolMeshSelector::SetSelectionTool(EMeshSelectorTool InTool)
+{
+	if (!PolygonSelectionMechanic || !PolygonSelectionMechanic->Properties)
+	{
+		return;
+	}
+
+	switch (InTool)
+	{
+	case EMeshSelectorTool::Marquee:
+		PolygonSelectionMechanic->Properties->SelectionDragTool = EMeshTopologySelectionMechanicDragTool::Marquee;
+		break;
+
+	case EMeshSelectorTool::Lasso:
+		PolygonSelectionMechanic->Properties->SelectionDragTool = EMeshTopologySelectionMechanicDragTool::Lasso;
+		break;
+
+	case EMeshSelectorTool::Ray:
+	default:
+		PolygonSelectionMechanic->Properties->SelectionDragTool = EMeshTopologySelectionMechanicDragTool::None;
+		break;
+	}
+}
+
+EMeshSelectorTool UToolMeshSelector::GetSelectionTool() const
+{
+	if (!PolygonSelectionMechanic || !PolygonSelectionMechanic->Properties)
+	{
+		return EMeshSelectorTool::Ray;
+	}
+	switch (PolygonSelectionMechanic->Properties->SelectionDragTool)
+	{
+	case EMeshTopologySelectionMechanicDragTool::Marquee:
+		return EMeshSelectorTool::Marquee;
+	case EMeshTopologySelectionMechanicDragTool::Lasso:
+		return EMeshSelectorTool::Lasso;
+	default:
+		return EMeshSelectorTool::Ray;
+	}
+}
+
 void UToolMeshSelector::SetComponentSelectionMode(EComponentSelectionMode InMode)
 {
 	if (!(PolygonSelectionMechanic))
@@ -162,6 +203,14 @@ void UToolMeshSelector::UpdateAfterMeshDeformation()
 	constexpr bool bTopologyDeformed = true;
 	constexpr bool bTopologyModified = false;
 	PolygonSelectionMechanic->GetTopologySelector()->Invalidate(bTopologyDeformed, bTopologyModified);
+}
+
+void UToolMeshSelector::Tick(float DeltaTime)
+{
+	if (PolygonSelectionMechanic)
+	{
+		PolygonSelectionMechanic->Tick(DeltaTime);
+	}
 }
 
 void UToolMeshSelector::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)

@@ -35,6 +35,7 @@
 #include "Polygon2.h"
 #include "PreviewMesh.h"
 #include "StaticMeshAttributes.h"
+#include "Selection/PolygonSelectionMechanic.h"
 #include "Selections/MeshConnectedComponents.h"
 #include "Selections/MeshVertexSelection.h"
 #include "Spatial/PointHashGrid3.h"
@@ -725,7 +726,9 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 
 	// make sure the selector is in sync with the settings
 	MeshSelector->SetComponentSelectionMode(ToolProperties->SelectionProperties.ComponentSelectionMode);
-
+	MeshSelector->SetSelectionTool(EMeshSelectorTool::Marquee);
+	MeshSelector->GetSelectionMechanic()->SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType::OnTickAndRelease);
+	
 	InitializeIndicator();
 	InitializeMirrorIndicator();
 
@@ -1160,6 +1163,22 @@ EAxis::Type UDataflowEditorVertexAttributePaintTool::GetMirrorAxis() const
 {
 	return ToolProperties ? ToolProperties->MirrorProperties.MirrorAxis.GetValue() : EAxis::X;
 }
+
+void UDataflowEditorVertexAttributePaintTool::SetMeshSelectionTool(EMeshSelectorTool SelectorTool)
+{
+	if (MeshSelector)
+	{
+		MeshSelector->SetSelectionTool(SelectorTool);
+	}
+}
+
+EMeshSelectorTool UDataflowEditorVertexAttributePaintTool::GetMeshSelectionTool() const
+{
+	return MeshSelector
+		? MeshSelector->GetSelectionTool()
+		: EMeshSelectorTool::Ray;
+}
+
 
 FInputChord UDataflowEditorVertexAttributePaintTool::GreyscaleDisplayInputChord = FInputChord(EModifierKey::Control, EKeys::NumPadSeven);
 FInputChord UDataflowEditorVertexAttributePaintTool::ColorMapDisplayInputChord = FInputChord(EModifierKey::Control, EKeys::NumPadEight);
@@ -1931,85 +1950,6 @@ namespace UE::DataflowEditorVertexAttributePaintTool::Private
 	}
 }
 
-
-void UDataflowEditorVertexAttributePaintTool::OnPolyLassoFinished(const FCameraPolyLasso& Lasso, bool bCanceled)
-{
-	// construct polyline
-	TArray<FVector2f> Polyline;
-	for (FVector2D Pos : Lasso.Polyline)
-	{
-		Polyline.Add((FVector2f)Pos);
-	}
-	int32 N = Polyline.Num();
-	if (N < 2)
-	{
-		return;
-	}
-
-	// Try to clip polyline to be closed, or closed-enough for winding evaluation to work.
-	// If that returns false, the polyline is "too open". In that case we will extend
-	// outwards from the endpoints and then try to create a closed very large polygon
-	if (UE::DataflowEditorVertexAttributePaintTool::Private::ApproxSelfClipPolyline(Polyline) == false)
-	{
-		FVector2f StartDirOut = UE::Geometry::Normalized(Polyline[0] - Polyline[1]);
-		UE::Geometry::FLine2f StartLine(Polyline[0], StartDirOut);
-		FVector2f EndDirOut = UE::Geometry::Normalized(Polyline[N - 1] - Polyline[N - 2]);
-		UE::Geometry::FLine2f EndLine(Polyline[N - 1], EndDirOut);
-
-		// if we did not intersect, we are in ambiguous territory. Check if a segment along either end-direction
-		// intersects the polyline. If it does, we have something like a spiral and will be OK. 
-		// If not, make a closed polygon by interpolating outwards from each endpoint, and then in perp-directions.
-		UE::Geometry::FPolygon2f Polygon(Polyline);
-		float PerpSign = Polygon.IsClockwise() ? -1.0 : 1.0;
-
-		Polyline.Insert(StartLine.PointAt(10000.0f), 0);
-		Polyline.Insert(Polyline[0] + 1000 * PerpSign * UE::Geometry::PerpCW(StartDirOut), 0);
-
-		Polyline.Add(EndLine.PointAt(10000.0f));
-		Polyline.Add(Polyline.Last() + 1000 * PerpSign * UE::Geometry::PerpCW(EndDirOut));
-		FVector2f StartPos = Polyline[0];
-		Polyline.Add(StartPos);		// close polyline (cannot use Polyline[0] in case Add resizes!)
-	}
-
-	N = Polyline.Num();
-
-	// project each mesh vertex to view plane and evaluate winding integral of polyline
-	const FDynamicMesh3* Mesh = GetSculptMesh();
-	TempROIBuffer.SetNum(Mesh->MaxVertexID());
-	ParallelFor(Mesh->MaxVertexID(), [&](int32 VertexIdx)
-		{
-			if (Mesh->IsVertex(VertexIdx))
-			{
-				FVector3d WorldPos = CurTargetTransform.TransformPosition(Mesh->GetVertex(VertexIdx));
-				FVector2f PlanePos = (FVector2f)Lasso.GetProjectedPoint((FVector)WorldPos);
-
-				double WindingSum = 0;
-				FVector2f a = Polyline[0] - PlanePos, b = FVector2f::Zero();
-				for (int32 i = 1; i < N; ++i)
-				{
-					b = Polyline[i] - PlanePos;
-					WindingSum += (double)FMathf::Atan2(a.X * b.Y - a.Y * b.X, a.X * b.X + a.Y * b.Y);
-					a = b;
-				}
-				WindingSum /= FMathd::TwoPi;
-				bool bInside = FMathd::Abs(WindingSum) > 0.3;
-				TempROIBuffer[VertexIdx] = bInside ? 1 : 0;
-			}
-			else
-			{
-				TempROIBuffer[VertexIdx] = -1;
-			}
-		});
-
-	// convert to vertex selection, and then select fully-enclosed faces
-	UE::Geometry::FMeshVertexSelection VertexSelection(Mesh);
-	VertexSelection.SelectByVertexID([&](int32 VertexIdx) { return TempROIBuffer[VertexIdx] == 1; });
-
-	const double SetWeightValue = ToolProperties? ToolProperties->BrushProperties.AttributeValue: 0.0;
-	SetVerticesToWeightMap(VertexSelection.AsSet(), SetWeightValue);
-}
-
-
 void UDataflowEditorVertexAttributePaintTool::ComputeGradient()
 {
 	//if (!ensure(ActiveWeightMap))
@@ -2556,12 +2496,6 @@ bool UDataflowEditorVertexAttributePaintTool::OnUpdateHover(const FInputDeviceRa
 
 void UDataflowEditorVertexAttributePaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
-	if (PolyLassoMechanic)
-	{
-		PolyLassoMechanic->LineColor = FLinearColor::Green;
-		PolyLassoMechanic->DrawHUD(Canvas, RenderAPI);
-	}
-
 	if (ToolProperties->EditingMode == EDataflowEditorToolEditMode::Mesh)
 	{
 		if (MeshSelector)
@@ -2653,9 +2587,26 @@ void UDataflowEditorVertexAttributePaintTool::DrawHUD(FCanvas* Canvas, IToolsCon
 				const float MaxValue = ToolProperties->DisplayProperties.MaxValue;
 				const float ValueRange = MaxValue - MinValue;
 
-				for (int32 VertexID : Mesh->VertexIndicesItr())
+				UFont* EngineLargeFont = GEngine->GetLargeFont();
+
+				const int32 MaxVertexId = Mesh->MaxVertexID();
+				TArray<bool> VertexVisibility;
+				VertexVisibility.Init(false, MaxVertexId);
+
+				ParallelFor(Mesh->MaxVertexID(), [this, &VertexVisibility, &Mesh, IsVertexVisible](int32 VertexID)
+					{
+						if (Mesh->IsVertex(VertexID))
+						{
+							if (IsVertexVisible(*Mesh, VertexID))
+							{
+								VertexVisibility[VertexID] = true;
+							}
+						}
+					});
+
+				for (int32 VertexID = 0; VertexID < MaxVertexId; ++VertexID)
 				{
-					if (IsVertexVisible(*Mesh, VertexID))
+					if (VertexVisibility[VertexID])
 					{
 						const float NormalizedValue = VertexData.GetValue(VertexID);
 						const float RemappedValue = MinValue + NormalizedValue * ValueRange;
@@ -2671,7 +2622,7 @@ void UDataflowEditorVertexAttributePaintTool::DrawHUD(FCanvas* Canvas, IToolsCon
 						TextItem.bCentreX = true;
 						Canvas->DrawItem(TextItem);
 					}
-				}
+				};
 			}
 		}
 	}
@@ -2715,20 +2666,15 @@ void UDataflowEditorVertexAttributePaintTool::OnTick(float DeltaTime)
 	UMeshSculptToolBase::OnTick(DeltaTime);
 	MeshElementsDisplay->OnTick(DeltaTime);
 
-	bool bIsLasso = false; // TODO(ccaillaud) const bool bIsLasso = (FilterProperties->SubToolType == EDataflowEditorWeightMapPaintInteractionType::PolyLasso);
-	if (PolyLassoMechanic)
-	{
-		PolyLassoMechanic->SetIsEnabled(bIsLasso);
-	}
-
 	const bool bIsMeshEditMode = (ToolProperties->EditingMode == EDataflowEditorToolEditMode::Mesh);
 	if (MeshSelector)
 	{
 		MeshSelector->SetIsEnabled(bIsMeshEditMode);
+		MeshSelector->Tick(DeltaTime);
 	}
 
 	ConfigureIndicator(IsVolumetricBrush());
-	SetIndicatorVisibility(!bIsLasso && !bIsMeshEditMode && bBrushIsHoverMesh && !bPendingPickWeight);
+	SetIndicatorVisibility(!bIsMeshEditMode && bBrushIsHoverMesh && !bPendingPickWeight);
 	UpdateMirrorIndicator();
 
 	SCOPE_CYCLE_COUNTER(VertexAttributePaintTool_Tick);
@@ -3040,8 +2986,9 @@ int32 UDataflowEditorVertexAttributePaintTool::GetBrushNearestVertexAccurate() c
 		}
 
 		double MinDist = UE_BIG_NUMBER;
-		for (const int32 VertexIndex : VertexROI)
+		for (int32 TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
 		{
+			const int32 VertexIndex = Vertices[TriangleVertexIndex];
 			const FVector3d& VertexPosition = Mesh->GetVertex(VertexIndex);
 			const double CurrDist = FVector3d::Distance(VertexPosition, PointOnSurface);
 			if (CurrDist < MinDist)

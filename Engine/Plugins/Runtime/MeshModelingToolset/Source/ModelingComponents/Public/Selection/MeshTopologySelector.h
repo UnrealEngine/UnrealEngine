@@ -10,6 +10,7 @@
 #define UE_API MODELINGCOMPONENTS_API
 
 struct FCameraRectangle;
+struct FCameraPolyLasso;
 class FToolDataVisualizer;
 struct FViewCameraState;
 
@@ -184,6 +185,28 @@ public:
 		FTransform3d TargetTransform, FGroupTopologySelection& ResultOut, 
 		TMap<int32, bool>* TriIsOccludedCache = nullptr);
 
+	/**
+	 * Given a camera lasso (from a lasso selection) gives the corners/edges/groups that are contained in
+	 * the closed lasso curve. Only selects one of the types, and prefers corners to edges to groups.
+	 *
+	 * For group edges, occlusion is checked at endpoints, and if either is occluded, the edge is considered occluded.
+	 * For faces, occlusion is checked at triangle centroids.
+	 *
+	 * @param Settings Settings that determine what is selected and whether occlusion is tested.
+	 * @param CameraLasso The camera lasso .
+	 * @param TargetTransform Transform from points to world space, since the rectangle is in world space.
+	 * @param ResultOut Output selection (cleared before use).
+	 * @param TriIsOccludedCache Cached values of whether a given Tid has an occluded centroid, since occlusion
+	 *  values will stay the same if the rectangle is resized as long as the camera is not moved. This should
+	 *  be used when doing occlusion-based marquee face selection on meshes with many triangles, because the
+	 *  occlusion checks are expensive.
+	 *
+	 * @return true if something was selected.
+	 */
+	UE_API bool FindSelectedElement(const FSelectionSettings& Settings, const FCameraPolyLasso& CameraLasso, 
+		FTransform3d TargetTransform, FGroupTopologySelection& ResultOut,
+		TMap<int32, bool>* TriIsOccludedCache = nullptr);
+	
 	enum ECornerDrawStyle
 	{
 		Circle,

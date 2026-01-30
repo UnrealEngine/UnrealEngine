@@ -6,10 +6,12 @@
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "Engine/World.h"
 #include "InteractiveToolManager.h"
-#include "Util/ColorConstants.h"
+#include "Mechanics/PolyLassoMarqueeMechanic.h"
+#include "Polygon2.h"
 #include "Selection/PersistentMeshSelection.h"
 #include "ToolSceneQueriesUtil.h"
 #include "ToolSetupUtil.h"
+#include "Util/ColorConstants.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshTopologySelectionMechanic)
 
@@ -58,6 +60,16 @@ void UMeshTopologySelectionMechanic::Setup(UInteractiveTool* ParentToolIn)
 	MarqueeMechanic->OnDragRectangleFinished.AddUObject(this, &UMeshTopologySelectionMechanic::OnDragRectangleFinished);
 	MarqueeMechanic->SetBasePriority(BasePriority.MakeLower());
 
+	// Set up control points mechanic
+	PolyLassoMechanic = NewObject<UPolyLassoMarqueeMechanic>(this);
+	PolyLassoMechanic->Setup(ParentToolIn);
+	PolyLassoMechanic->SetIsEnabled(false);
+	PolyLassoMechanic->SpacingTolerance = 10.0f;
+	PolyLassoMechanic->OnDrawPolyLassoStarted.AddUObject(this, &UMeshTopologySelectionMechanic::OnPolyLassoStarted);
+	PolyLassoMechanic->OnDrawPolyLassoChanged.AddUObject(this, &UMeshTopologySelectionMechanic::OnPolyLassoChanged);
+	PolyLassoMechanic->OnDrawPolyLassoFinished.AddUObject(this, &UMeshTopologySelectionMechanic::OnPolyLassoFinished);
+	PolyLassoMechanic->SetBasePriority(BasePriority.MakeLower());
+
 	ClickOrDragBehavior = NewObject<USingleClickOrDragInputBehavior>();
 	ClickOrDragBehavior->Initialize(this, MarqueeMechanic);
 	ClickOrDragBehavior->Modifiers.RegisterModifier(ShiftModifierID, FInputDeviceState::IsShiftKeyDown);
@@ -72,22 +84,22 @@ void UMeshTopologySelectionMechanic::Setup(UInteractiveTool* ParentToolIn)
 		AddToolPropertySource(Properties);
 	}
 	Properties->WatchProperty(Properties->bSelectVertices, [this](bool bSelectVertices) {
-		UpdateMarqueeEnabled(); 
+		UpdateSelectorEnabled();
 	});
 	Properties->WatchProperty(Properties->bSelectEdges, [this](bool bSelectVertices) { 
-		UpdateMarqueeEnabled(); 
+		UpdateSelectorEnabled();
 	});
 	Properties->WatchProperty(Properties->bSelectFaces, [this](bool bSelectFaces) {
-		UpdateMarqueeEnabled();
+		UpdateSelectorEnabled();
 	});
 	Properties->WatchProperty(Properties->bSelectEdgeLoops, [this](bool bSelectEdgeLoops) {
-		UpdateMarqueeEnabled();
+		UpdateSelectorEnabled();
 	});
 	Properties->WatchProperty(Properties->bSelectEdgeRings, [this](bool bSelectEdgeRings) {
-		UpdateMarqueeEnabled();
+		UpdateSelectorEnabled();
 	});
-	Properties->WatchProperty(Properties->bEnableMarquee, [this](bool bEnableMarquee) { 
-		UpdateMarqueeEnabled(); 
+	Properties->WatchProperty(Properties->SelectionDragTool, [this](EMeshTopologySelectionMechanicDragTool DragTool) {
+		UpdateSelectorEnabled();
 	});
 
 	// set up visualizers
@@ -123,6 +135,7 @@ void UMeshTopologySelectionMechanic::DisableBehaviors(UInteractiveTool* ParentTo
 {
 	ParentToolIn->RemoveInputBehaviorsBySource(this);
 	ParentToolIn->RemoveInputBehaviorsBySource(MarqueeMechanic);
+	ParentToolIn->RemoveInputBehaviorsBySource(PolyLassoMechanic);
 
 	// TODO: Is it worth adding a way to remove the property watchers for marquee?
 }
@@ -131,7 +144,7 @@ void UMeshTopologySelectionMechanic::SetIsEnabled(bool bBehaviorEnabledIn, bool 
 {
 	bIsEnabled = bBehaviorEnabledIn;
 	bRenderTopology = bRenderTopologyIn;
-	UpdateMarqueeEnabled();
+	UpdateSelectorEnabled();
 }
 
 void UMeshTopologySelectionMechanic::SetTransform(const FTransform3d& InTargetTransform)
@@ -139,9 +152,28 @@ void UMeshTopologySelectionMechanic::SetTransform(const FTransform3d& InTargetTr
 	TargetTransform = InTargetTransform;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UMeshTopologySelectionMechanic::SetMarqueeSelectionUpdateType(EMarqueeSelectionUpdateType InType)
 {
 	MarqueeSelectionUpdateType = InType;
+	switch (MarqueeSelectionUpdateType)
+	{
+	case EMarqueeSelectionUpdateType::OnDrag:
+		SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType::OnDrag);
+		break;
+	case EMarqueeSelectionUpdateType::OnRelease:
+		SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType::OnRelease);
+		break;
+	case EMarqueeSelectionUpdateType::OnTickAndRelease:
+		SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType::OnTickAndRelease);
+		break;
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UMeshTopologySelectionMechanic::SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType InType)
+{
+	SelectionDragToolUpdateType = InType;
 }
 
 void UMeshTopologySelectionMechanic::SetBasePriority(const FInputCapturePriority &Priority)
@@ -155,9 +187,14 @@ void UMeshTopologySelectionMechanic::SetBasePriority(const FInputCapturePriority
 	{
 		HoverBehavior->SetDefaultPriority(Priority);
 	}
+	const FInputCapturePriority MarqueeAndLassoPriority = Priority.MakeLower();
 	if (MarqueeMechanic)
 	{
-		MarqueeMechanic->SetBasePriority(Priority.MakeLower());
+		MarqueeMechanic->SetBasePriority(MarqueeAndLassoPriority);
+	}
+	if (PolyLassoMechanic)
+	{
+		PolyLassoMechanic->SetBasePriority(MarqueeAndLassoPriority);
 	}
 }
 
@@ -177,6 +214,7 @@ void UMeshTopologySelectionMechanic::Render(IToolsContextRenderAPI* RenderAPI)
 	if (bIsEnabled)
 	{
 		MarqueeMechanic->Render(RenderAPI);
+		PolyLassoMechanic->Render(RenderAPI);
 	}
 	
 	if (!bRenderTopology) 
@@ -237,13 +275,14 @@ void UMeshTopologySelectionMechanic::DrawHUD(FCanvas* Canvas, IToolsContextRende
 	}
 	
 	MarqueeMechanic->DrawHUD(Canvas, RenderAPI);
+	PolyLassoMechanic->DrawHUD(Canvas, RenderAPI);
 }
 
 void UMeshTopologySelectionMechanic::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	if (MarqueeSelectionUpdateType == EMarqueeSelectionUpdateType::OnTickAndRelease && PendingSelectionFunction)
+	if (SelectionDragToolUpdateType == ESelectionDragToolUpdateType::OnTickAndRelease && PendingSelectionFunction)
 	{
 		PendingSelectionFunction();
 		PendingSelectionFunction.Reset();
@@ -617,9 +656,12 @@ void UMeshTopologySelectionMechanic::OnUpdateModifierState(int ModifierID, bool 
 	}
 }
 
-void UMeshTopologySelectionMechanic::OnDragRectangleStarted()
+//////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void UMeshTopologySelectionMechanic::OnSelectionToolDragStarted()
 {
 	bCurrentlyMarqueeDragging = true;
+
 	PendingSelectionFunction.Reset();
 
 	ParentTool->GetToolManager()->BeginUndoTransaction(LOCTEXT("SelectionChange", "Selection"));
@@ -628,12 +670,42 @@ void UMeshTopologySelectionMechanic::OnDragRectangleStarted()
 	PreDragPersistentSelection = PersistentSelection;
 	LastUpdateRectangleSelection = PersistentSelection;
 	PreDragTopoSelectorSettings = GetTopoSelectorSettings(false);
-	PreDragTopoSelectorSettings.bIgnoreOcclusion = Properties->bMarqueeIgnoreOcclusion; // uses a separate setting for marquee
+
+	PreDragTopoSelectorSettings.bIgnoreOcclusion = Properties->bIgnoreOcclusionForDragTools;
+}
+
+void UMeshTopologySelectionMechanic::OnSelectionToolDragFinished()
+{
+	if (PendingSelectionFunction)
+	{
+		PendingSelectionFunction();
+		PendingSelectionFunction.Reset();
+	}
+
+	bCurrentlyMarqueeDragging = false;
+
+	TriIsOccludedCache.Reset();
+
+	if (PersistentSelection != PreDragPersistentSelection)
+	{
+		SelectionTimestamp++;
+		OnSelectionChanged.Broadcast();
+	}
+
+	EndChangeAndEmitIfModified();
+	ParentTool->GetToolManager()->EndUndoTransaction();
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void UMeshTopologySelectionMechanic::OnDragRectangleStarted()
+{
+	OnSelectionToolDragStarted();
 }
 
 void UMeshTopologySelectionMechanic::OnDragRectangleChanged(const FCameraRectangle& CurrentRectangle)
 {
-	if (MarqueeSelectionUpdateType == EMarqueeSelectionUpdateType::OnDrag)
+	if (SelectionDragToolUpdateType == ESelectionDragToolUpdateType::OnDrag)
 	{
 		HandleRectangleChanged(CurrentRectangle);
 	}
@@ -649,33 +721,148 @@ void UMeshTopologySelectionMechanic::OnDragRectangleChanged(const FCameraRectang
 
 void UMeshTopologySelectionMechanic::OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled)
 {
-	if (PendingSelectionFunction)
+	OnSelectionToolDragFinished();
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void UMeshTopologySelectionMechanic::OnPolyLassoStarted()
+{
+	OnSelectionToolDragStarted();
+}
+
+void UMeshTopologySelectionMechanic::OnPolyLassoChanged(const FCameraPolyLasso& InLasso)
+{
+	if (SelectionDragToolUpdateType == ESelectionDragToolUpdateType::OnDrag)
 	{
-		PendingSelectionFunction();
-		PendingSelectionFunction.Reset();
+		HandleLassoChanged(InLasso);
 	}
-	
-	bCurrentlyMarqueeDragging = false;
-
-	TriIsOccludedCache.Reset();
-
-	if (PersistentSelection != PreDragPersistentSelection)
+	else
 	{
-		SelectionTimestamp++;
-		OnSelectionChanged.Broadcast();
+		// Defer the selection on tick or release  
+		PendingSelectionFunction = [this, InLasso]()
+			{
+				HandleLassoChanged(InLasso);
+			};
+	}
+}
+
+namespace MeshTopologySelectionMechanic::Private
+{
+
+	static FCameraPolyLasso MakeClosedLasso(const FCameraPolyLasso& InLasso)
+	{
+		FCameraPolyLasso ClosedLasso{ InLasso };
+
+		if (ClosedLasso.Polyline.Num() > 0)
+		{
+			const FVector2D FirstPoint = ClosedLasso.Polyline[0];
+			if (FirstPoint != ClosedLasso.Polyline.Last())
+			{
+				ClosedLasso.Polyline.Add(FirstPoint);
+			}
+		}
+		return ClosedLasso;
+	}
+}
+
+void UMeshTopologySelectionMechanic::OnPolyLassoFinished(const FCameraPolyLasso& InLasso, bool bCanceled)
+{
+	OnSelectionToolDragFinished();
+}
+
+void UMeshTopologySelectionMechanic::HandleLassoChanged(const FCameraPolyLasso& InLasso)
+{
+	if (!bIsEnabled)
+	{
+		return;
 	}
 
-	EndChangeAndEmitIfModified();
-	ParentTool->GetToolManager()->EndUndoTransaction();
+	FCameraPolyLasso ClosedLasso = MeshTopologySelectionMechanic::Private::MakeClosedLasso(InLasso);
+	if (ClosedLasso.Polyline.Num() < 3)
+	{
+		// nothing to select really
+		return;
+	}
+
+	FGroupTopologySelection RectangleSelection;
+
+	TopoSelector->FindSelectedElement(PreDragTopoSelectorSettings, ClosedLasso, TargetTransform,
+		RectangleSelection, &TriIsOccludedCache);
+
+	if (ShouldAddToSelectionFunc())
+	{
+		PersistentSelection = PreDragPersistentSelection;
+		if (ShouldRemoveFromSelectionFunc())
+		{
+			PersistentSelection.Toggle(RectangleSelection);
+		}
+		else
+		{
+			PersistentSelection.Append(RectangleSelection);
+		}
+	}
+	else if (ShouldRemoveFromSelectionFunc())
+	{
+		PersistentSelection = PreDragPersistentSelection;
+		PersistentSelection.Remove(RectangleSelection);
+	}
+	else
+	{
+		// Neither key pressed.
+		PersistentSelection = RectangleSelection;
+	}
+
+	// If we modified the currently selected edges/vertices, they will be properly displayed in our
+	// Render() call. However, the mechanic is not responsible for face highlighting, so if we modified
+	// that, we need to notify the user so that they can update the highlighting (since OnSelectionChanged
+	// only gets broadcast at rectangle end).
+	if ((!PersistentSelection.SelectedGroupIDs.IsEmpty() || !LastUpdateRectangleSelection.SelectedGroupIDs.IsEmpty()) // if groups are involved
+		&& PersistentSelection != LastUpdateRectangleSelection)
+	{
+		LastUpdateRectangleSelection = PersistentSelection;
+		OnFaceSelectionPreviewChanged.Broadcast();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void UMeshTopologySelectionMechanic::UpdateSelectorEnabled()
+{
+	UpdateMarqueeEnabled();
+	UpdateLassoEnabled();
 }
 
 void UMeshTopologySelectionMechanic::UpdateMarqueeEnabled()
 {
-	MarqueeMechanic->SetIsEnabled(
-		bIsEnabled 
-		&& Properties->bEnableMarquee
+	const bool bIsMarqueeEnabled = bIsEnabled
+		&& Properties->SelectionDragTool == EMeshTopologySelectionMechanicDragTool::Marquee
 		&& (Properties->bSelectVertices || Properties->bSelectEdges || Properties->bSelectFaces
-			|| Properties->bSelectEdgeLoops || Properties->bSelectEdgeRings));
+			|| Properties->bSelectEdgeLoops || Properties->bSelectEdgeRings);
+	if (bIsMarqueeEnabled != MarqueeMechanic->IsEnabled())
+	{
+		MarqueeMechanic->SetIsEnabled(bIsMarqueeEnabled);
+		if (bIsMarqueeEnabled)
+		{
+			ClickOrDragBehavior->SetDragTarget(MarqueeMechanic.Get());
+		}
+	}
+}
+
+void UMeshTopologySelectionMechanic::UpdateLassoEnabled()
+{
+	const bool bIsPolyLassoEnabled = bIsEnabled
+		&& Properties->SelectionDragTool == EMeshTopologySelectionMechanicDragTool::Lasso
+		&& (Properties->bSelectVertices || Properties->bSelectEdges || Properties->bSelectFaces
+			|| Properties->bSelectEdgeLoops || Properties->bSelectEdgeRings);
+	if (bIsPolyLassoEnabled != PolyLassoMechanic->IsEnabled())
+	{
+		PolyLassoMechanic->SetIsEnabled(bIsPolyLassoEnabled);
+		if (bIsPolyLassoEnabled)
+		{
+			ClickOrDragBehavior->SetDragTarget(PolyLassoMechanic.Get());
+		}
+	}
 }
 
 void UMeshTopologySelectionMechanic::RenderMarquee(IToolsContextRenderAPI* RenderAPI)

@@ -58,6 +58,7 @@ namespace UE::Dataflow::Editor
 		void AddVisibilityFilterRow(IDetailCategoryBuilder& BrushCategory) const;
 
 		void AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const;
+		TSharedRef<SWidget> MakeDragToolToolbar() const;
 		TSharedRef<SWidget> MakeSelectionElementsToolbar() const;
 		TSharedRef<SWidget> MakeSelectionIsolationWidget() const;
 		TSharedRef<SWidget> MakeSelectionEditActionsToolbar() const;

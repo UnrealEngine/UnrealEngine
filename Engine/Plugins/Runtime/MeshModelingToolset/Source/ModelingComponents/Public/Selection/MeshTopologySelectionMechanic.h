@@ -22,10 +22,22 @@ class UPersistentMeshSelection;
 class UMouseHoverBehavior;
 class UMeshTopologySelectionMechanic;
 class URectangleMarqueeMechanic;
+class UPolyLassoMarqueeMechanic;
 class USingleClickOrDragInputBehavior;
 
 using UE::Geometry::FDynamicMeshAABBTree3;
 PREDECLARE_USE_GEOMETRY_CLASS(FCompactMaps);
+
+/**
+* define the tool to use when dragging the mouse when selecting 
+*/
+UENUM()
+enum class EMeshTopologySelectionMechanicDragTool : uint8
+{
+	None,
+	Marquee,
+	Lasso
+};
 
 UCLASS(MinimalAPI)
 class UMeshTopologySelectionMechanicProperties : public UInteractiveToolPropertySet
@@ -55,11 +67,21 @@ public:
 	bool bHitBackFaces = true;
 
 	UPROPERTY(EditAnywhere, Category = AdditionalSelectionOptions, AdvancedDisplay)
+	EMeshTopologySelectionMechanicDragTool SelectionDragTool = EMeshTopologySelectionMechanicDragTool::Marquee;
+
+	UPROPERTY(EditAnywhere, Category = AdditionalSelectionOptions, meta = (EditCondition = "SelectionDragTool != UMeshTopologySelectionMechanicDragTool::None", EditConditionHides))
+	bool bIgnoreOcclusionForDragTools = true;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "bEnableMarquee has been deprecated, use SelectionDragTool instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bEnableMarquee has been deprecated, use SelectionDragTool instead"))
 	bool bEnableMarquee = true;
 
 	/** Determines whether vertices should be checked for occlusion in marquee select (Note: marquee select currently only works with edges and vertices) */
-	UPROPERTY(EditAnywhere, Category = AdditionalSelectionOptions, meta = (EditCondition = "bEnableMarquee", EditConditionHides))
+	UE_DEPRECATED(5.8, "bMarqueeIgnoreOcclusion has been deprecated, use bIgnoreOcclusionForDragTools instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bMarqueeIgnoreOcclusion has been deprecated, use bIgnoreOcclusionForDragTools instead"))
 	bool bMarqueeIgnoreOcclusion = true;
+#endif
 
 	// The following were originally in their own category, all marked as AdvancedDisplay. However, since there wasn't a non-AdvancedDisplay
 	// property in the category, they started out as expanded and could not be collapsed.
@@ -108,13 +130,23 @@ protected:
  */
 
 UENUM()
-enum class EMarqueeSelectionUpdateType
+enum class UE_DEPRECATED(5.0, "EMarqueeSelectionUpdateType is deprecated, use ESelectionDragToolUpdateType instead") EMarqueeSelectionUpdateType
 {
 	OnDrag,
 	OnTickAndRelease,
 	OnRelease
 };
 
+/*
+ * Selection update type that defines when to update the selection when using a drag selection tool
+ */
+UENUM()
+enum class ESelectionDragToolUpdateType: uint8
+{
+	OnDrag,				// will update the selection for every mouse input events ( can be multiple time per tick )
+	OnTickAndRelease,	// will update the selection only once per tick and on the tool release
+	OnRelease			// will only update the selection on ethe tool release
+};
 
 /**
  * Base class mechanic for selecting a subset of mesh elements (edge loops, groups, corners, etc.)
@@ -177,7 +209,15 @@ public:
 	/**
 	 * Sets how/when the selection updates are handled.
 	 */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, TEXT("deprecated, use SetSelectionDragToolUpdateType instead"))
 	UE_API void SetMarqueeSelectionUpdateType(EMarqueeSelectionUpdateType InType);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/**
+	 * Sets how/when the selection updates are handled.
+	 */
+	UE_API void SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType InType);
 
 	/**
 	 * Sets the base priority so that tools can make sure that their own behaviors are higher
@@ -356,12 +396,24 @@ public:
 	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 protected:
+	// common handling of the selection tools (marquee/lasso) 
+	void OnSelectionToolDragStarted();
+	void OnSelectionToolDragFinished();
+
 	// These get bound to marquee mechanic delegates.
 	UE_API virtual void OnDragRectangleStarted();
 	UE_API virtual void OnDragRectangleChanged(const FCameraRectangle& CurrentRectangle);
 	UE_API virtual void OnDragRectangleFinished(const FCameraRectangle& Rectangle, bool bCancelled);
 
+	// These get bound to lasso mechanic delegates.
+	void OnPolyLassoStarted();
+	void OnPolyLassoChanged(const FCameraPolyLasso& Lasso);
+	void OnPolyLassoFinished(const FCameraPolyLasso& Lasso, bool bCanceled);
+	
+	void UpdateSelectorEnabled();
+
 	UE_API virtual void UpdateMarqueeEnabled();
+	UE_API virtual void UpdateLassoEnabled();
 
 public:
 	/** 
@@ -422,15 +474,23 @@ protected:
 	UPROPERTY()
 	TObjectPtr<URectangleMarqueeMechanic> MarqueeMechanic;
 
+	UPROPERTY()
+	TObjectPtr<UPolyLassoMarqueeMechanic> PolyLassoMechanic;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "MarqueeSelectionUpdateType is deprecated, use SelectionDragToolUpdateType (see also SetSelectionDragToolUpdateType)")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "MarqueeSelectionUpdateType is deprecated, use SelectionDragToolUpdateType (see also SetSelectionDragToolUpdateType)"))
+	EMarqueeSelectionUpdateType MarqueeSelectionUpdateType = EMarqueeSelectionUpdateType::OnDrag;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Selection update type (default is OnDrag) as it may not need to be triggered for every rectangle change
 	 * This can drastically improve the responsiveness of the UI for meshes high density meshes.
 	 * - OnDrag: calls HandleRectangleChanged when dragging
 	 * - OnTick: stores a PendingSelection function when dragging and calls it when ticking and on release (if any)
 	 * - OnRelease: stores a PendingSelection function when dragging and calls it on release (if any)
-	 */
+	*/
 	UPROPERTY()
-	EMarqueeSelectionUpdateType MarqueeSelectionUpdateType = EMarqueeSelectionUpdateType::OnDrag;
+	ESelectionDragToolUpdateType SelectionDragToolUpdateType = ESelectionDragToolUpdateType::OnDrag;
 	
 	FInputCapturePriority BasePriority = FInputCapturePriority(FInputCapturePriority::DEFAULT_TOOL_PRIORITY);
 
@@ -454,6 +514,8 @@ protected:
 
 	/** Calls actual selection using the input marquee rectangle. **/
 	UE_API void HandleRectangleChanged(const FCameraRectangle& InRectangle);
+
+	void HandleLassoChanged(const FCameraPolyLasso& InLasso);
 
 	/**
 	 * Get the topology selector settings to use given the current selection settings.

@@ -1178,6 +1178,49 @@ namespace UE::Dataflow::Editor
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeDragToolToolbar() const
+	{
+		FSlimHorizontalToolBarBuilder ToolbarBuilder(MakeShared<FUICommandList>(), FMultiBoxCustomization::None);
+		ToolbarBuilder.SetStyle(FModelingToolsEditorModeStyle::Get().Get(), "PolyEd.SelectionToolbar");
+		ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
+
+		ToolbarBuilder.BeginSection("SelectionDragTool");
+		ToolbarBuilder.BeginBlockGroup();
+
+		auto AddToggleButtonForBool = [&ToolbarBuilder, this](EMeshSelectorTool SelectionTool, const FText& Label, const FText& Tooltip, const FName IconName)
+			{
+				ToolbarBuilder.AddToolBarButton(FUIAction(
+					FExecuteAction::CreateLambda([this, SelectionTool]()
+						{
+							if (Tool.IsValid())
+							{
+								Tool->SetMeshSelectionTool(SelectionTool);
+							}
+						}),
+					FCanExecuteAction::CreateLambda([this]()
+						{
+							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EDataflowEditorToolEditMode::Mesh : false;
+						}),
+					FIsActionChecked::CreateLambda([this, SelectionTool]()
+						{
+							return Tool.IsValid() ? (Tool->GetMeshSelectionTool() == SelectionTool) : false;
+						})),
+					NAME_None,	// Extension hook
+					Label,		// Label
+					Tooltip,	// Tooltip
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), IconName),
+					EUserInterfaceActionType::ToggleButton);
+			};
+
+
+
+
+		ToolbarBuilder.EndBlockGroup();
+		ToolbarBuilder.EndSection();
+
+		return ToolbarBuilder.MakeWidget();
+	}
+
 	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::MakeSelectionElementsToolbar() const
 	{
 		FSlimHorizontalToolBarBuilder ToolbarBuilder(MakeShared<FUICommandList>(), FMultiBoxCustomization::None);
@@ -1187,7 +1230,45 @@ namespace UE::Dataflow::Editor
 		ToolbarBuilder.BeginSection("SelectionFilter");
 		ToolbarBuilder.BeginBlockGroup();
 
-		auto AddToggleButtonForBool = [&ToolbarBuilder, this](EComponentSelectionMode Mode, const FText& Label, const FText& Tooltip, const FName IconName)
+		auto AddToggleButtonSelectionTool = [&ToolbarBuilder, this](EMeshSelectorTool SelectionTool, const FText& Label, const FText& Tooltip, const FSlateIcon& Icon)
+			{
+				ToolbarBuilder.AddToolBarButton(FUIAction(
+					FExecuteAction::CreateLambda([this, SelectionTool]()
+						{
+							if (Tool.IsValid())
+							{
+								Tool->SetMeshSelectionTool(SelectionTool);
+							}
+						}),
+					FCanExecuteAction::CreateLambda([this]()
+						{
+							return ToolProperties.IsValid() ? ToolProperties->EditingMode == EDataflowEditorToolEditMode::Mesh : false;
+						}),
+					FIsActionChecked::CreateLambda([this, SelectionTool]()
+						{
+							return Tool.IsValid() ? (Tool->GetMeshSelectionTool() == SelectionTool) : false;
+						})),
+					NAME_None,	// Extension hook
+					Label,		// Label
+					Tooltip,	// Tooltip
+					Icon,
+					EUserInterfaceActionType::ToggleButton);
+			};
+
+		AddToggleButtonSelectionTool(
+			EMeshSelectorTool::Marquee,
+			LOCTEXT("RectangleSelectionToolLabel", "Rectangle"),
+			LOCTEXT("RectangleSelectionToolTooltip", "Use rectangle selection tool on click and drag."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.StrictBoxSelect")
+		);
+		AddToggleButtonSelectionTool(
+			EMeshSelectorTool::Lasso,
+			LOCTEXT("LassoSelectionToolLabel", "Lasso"),
+			LOCTEXT("LassoSelectionToolTooltip", "Use lasso selection tool on click and drag."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "FoliageEditMode.SetLassoSelect")
+		);
+
+		auto AddToggleButtonComponentMode = [&ToolbarBuilder, this](EComponentSelectionMode Mode, const FText& Label, const FText& Tooltip, const FSlateIcon& Icon)
 			{
 				ToolbarBuilder.AddToolBarButton(FUIAction(
 					FExecuteAction::CreateLambda([this, Mode]()
@@ -1208,25 +1289,29 @@ namespace UE::Dataflow::Editor
 					NAME_None,	// Extension hook
 					Label,		// Label
 					Tooltip,	// Tooltip
-					FSlateIcon(FModelingToolsEditorModeStyle::Get()->GetStyleSetName(), IconName),
+					Icon,
 					EUserInterfaceActionType::ToggleButton);
 			};
 
-		AddToggleButtonForBool(
+		ToolbarBuilder.AddSeparator();
+		AddToggleButtonComponentMode(
 			EComponentSelectionMode::Vertices,
 			LOCTEXT("VerticesLabel", "Vertices"),
 			LOCTEXT("VerticesTooltip", "Select mesh vertices."),
-			"PolyEd.SelectCorners");
-		AddToggleButtonForBool(
+			FSlateIcon(FModelingToolsEditorModeStyle::Get()->GetStyleSetName(), "PolyEd.SelectCorners")
+		);
+		AddToggleButtonComponentMode(
 			EComponentSelectionMode::Edges,
 			LOCTEXT("EdgesLabel", "Edges"),
 			LOCTEXT("EdgesTooltip", "Select mesh edges."),
-			"PolyEd.SelectEdges");
-		AddToggleButtonForBool(
+			FSlateIcon(FModelingToolsEditorModeStyle::Get()->GetStyleSetName(), "PolyEd.SelectEdges")
+		);
+		AddToggleButtonComponentMode(
 			EComponentSelectionMode::Faces,
 			LOCTEXT("FacesLabel", "Faces"),
 			LOCTEXT("FacesTooltip", "Select mesh faces."),
-			"PolyEd.SelectFaces");
+			FSlateIcon(FModelingToolsEditorModeStyle::Get()->GetStyleSetName(), "PolyEd.SelectFaces")
+		);
 
 		ToolbarBuilder.EndBlockGroup();
 		ToolbarBuilder.EndSection();

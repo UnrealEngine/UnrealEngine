@@ -336,7 +336,7 @@ void USkeletonEditingTool::SetupComponentsSelection()
 	SelectionMechanic->SetIsEnabled(false);
 	// the property is disabled and managed thru customization
 	SetToolPropertySourceEnabled(SelectionMechanic->Properties, false);
-	SelectionMechanic->SetMarqueeSelectionUpdateType(EMarqueeSelectionUpdateType::OnRelease);
+	SelectionMechanic->SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType::OnRelease);
 	SelectionMechanic->Properties->bDisplayPolygroupReliantControls = false;
 
 	SelectionMechanic->Properties->bSelectVertices = false;

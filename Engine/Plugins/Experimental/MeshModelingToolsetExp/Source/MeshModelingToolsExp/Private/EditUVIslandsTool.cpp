@@ -93,7 +93,7 @@ void UEditUVIslandsTool::Setup()
 	SelectionMechanic->Setup(this);
 	SelectionMechanic->Properties->bSelectEdges = false;
 	SelectionMechanic->Properties->bSelectVertices = false;
-	SelectionMechanic->Properties->bEnableMarquee = false;
+	SelectionMechanic->Properties->SelectionDragTool = EMeshTopologySelectionMechanicDragTool::None;
 	SelectionMechanic->OnSelectionChanged.AddUObject(this, &UEditUVIslandsTool::OnSelectionModifiedEvent);
 
 	// initialize AABBTree

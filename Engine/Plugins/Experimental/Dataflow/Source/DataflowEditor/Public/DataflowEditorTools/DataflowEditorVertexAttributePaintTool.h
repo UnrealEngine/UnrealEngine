@@ -9,7 +9,6 @@
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 #include "Components/DynamicMeshComponent.h"
 #include "PropertySets/WeightMapSetProperties.h"
-#include "Mechanics/PolyLassoMarqueeMechanic.h"
 
 #include "Sculpting/MeshSculptToolBase.h"
 #include "Sculpting/MeshBrushOpBase.h"
@@ -561,17 +560,10 @@ protected:
 	UE::Geometry::FFrame3d ComputeMirroredFrame(const UE::Geometry::FFrame3d& InLocalSpaceFrame) const;
 	void OnMirrorCommand();
 
-protected:
-	//
-	// Marquee Support
-	//
-public:
-	UPROPERTY()
-	TObjectPtr<UPolyLassoMarqueeMechanic> PolyLassoMechanic;
+	void SetMeshSelectionTool(EMeshSelectorTool SelectorTool);
+	EMeshSelectorTool GetMeshSelectionTool() const;
 
 protected:
-	UE_API void OnPolyLassoFinished(const FCameraPolyLasso& Lasso, bool bCanceled);
-
 
 	// 
 	// Gradient Support

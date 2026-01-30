@@ -32,6 +32,14 @@ enum class EComponentSelectionMode : uint8
 	Faces
 };
 
+UENUM()
+enum class EMeshSelectorTool : uint8
+{
+	Ray,
+	Marquee,
+	Lasso
+};
+
 using VertexIndex = int32;
 
 // this class wraps the all the components to enable selection on a single mesh in the skin weights tool
@@ -65,6 +73,9 @@ public:
 	UE_API void SetComponentSelectionMode(EComponentSelectionMode InMode);
 	UE_API void SetTransform(const FTransform3d& InTargetTransform);
 
+	UE_API void SetSelectionTool(EMeshSelectorTool InTool);
+	UE_API EMeshSelectorTool GetSelectionTool() const;
+
 	// viewport 
 	UE_API void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI);
 	UE_API void Render(IToolsContextRenderAPI* RenderAPI);
@@ -80,6 +91,8 @@ public:
 	UE_API void InvertSelection() const;
 	UE_API void FloodSelection() const;
 	UE_API void SelectBorder() const;
+
+	UE_API void Tick(float DeltaTime);
 
 	// get access to the selection mechanic
 	UPolygonSelectionMechanic* GetSelectionMechanic() { return PolygonSelectionMechanic; };
