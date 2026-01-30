@@ -859,6 +859,14 @@ void UDrawDebugLibrary::VisualLoggerLogText(const FDebugDrawer& Drawer, const FT
 void UDrawDebugLibrary::MakeLinearlySpacedFloatArray(TArray<float>& OutValues, const float Start, const float Stop, const int32 Num)
 {
 	OutValues.SetNumUninitialized(Num);
+	MakeLinearlySpacedFloatArrayView(OutValues, Start, Stop);
+}
+
+void UDrawDebugLibrary::MakeLinearlySpacedFloatArrayView(TArrayView<float> OutValues, const float Start, const float Stop)
+{
+	const int32 Num = OutValues.Num();
+
+	if (Num == 0) { return; }
 
 	if (Num == 1)
 	{

@@ -673,6 +673,7 @@ public: // Convenience functions
 	/** Convenience function for making an array of linearly spaced float values */
 	UFUNCTION(BlueprintPure = true, Category = "Draw Debug Library")
 	static UE_API void MakeLinearlySpacedFloatArray(TArray<float>& OutValues, const float Start = 0.0f, const float Stop = 1.0f, const int32 Num = 10);
+	static UE_API void MakeLinearlySpacedFloatArrayView(TArrayView<float> OutValues, const float Start = 0.0f, const float Stop = 1.0f);
 
 	/** Convenience function that adds a float to the end of an array, popping values from the front once the max is reached */
 	UFUNCTION(BlueprintPure = false, Category = "Draw Debug Library", meta = (NotBlueprintThreadSafe))
