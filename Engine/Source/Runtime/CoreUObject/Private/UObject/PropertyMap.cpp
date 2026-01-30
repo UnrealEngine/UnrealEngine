@@ -1652,6 +1652,11 @@ EConvertFromTypeResult FMapProperty::ConvertFromType(const FPropertyTag& Tag, FS
 
 	if (bConversionSucceeded)
 	{
+		if (bReplaceMap)
+		{
+			MapHelper.EmptyValues(Num);
+		}
+
 		if (Num != 0)
 		{
 			if (TempKeyValueStorage == nullptr)
