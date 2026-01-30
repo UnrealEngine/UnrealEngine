@@ -146,10 +146,10 @@ void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 			const FLODPoseStack& Pose = (*Keyframe)->Pose;
 			TArray<FBoneIndexType> BoneIndicesWithParents;
 
-			if (SharedData->PoseCount != PoseHistory->GetMaxNumPoses() || SharedData->SamplingInterval != PoseHistory->GetSamplingInterval())
+			if (PoseCount != PoseHistory->GetMaxNumPoses() || SamplingInterval != PoseHistory->GetSamplingInterval())
 			{
 				bCacheBones = true;
-				PoseHistory->Initialize_AnyThread(SharedData->PoseCount, SharedData->SamplingInterval);
+				PoseHistory->Initialize_AnyThread(PoseCount, SamplingInterval);
 			}
 
 			if (bCacheBones)
@@ -159,7 +159,7 @@ void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 				BoneIndicesWithParents.Add(UE::PoseSearch::RootBoneIndexType);
 
-				for (const FBoneReference& CollectedBone : SharedData->CollectedBones)
+				for (const FBoneReference& CollectedBone : CollectedBones)
 				{
 					if (CollectedBone.BoneName != NAME_None)
 					{
@@ -179,10 +179,10 @@ void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 			FComponentSpacePoseProvider ComponentSpacePoseProvider(Pose);
 			PoseHistory->EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePoseProvider, bStoreScales,
-				SharedData->RootBoneRecoveryTime, SharedData->RootBoneTranslationRecoveryRatio, SharedData->RootBoneRotationRecoveryRatio,
+				RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio,
 				bNeedsReset, bCacheBones, BoneIndicesWithParents
+				, FBlendedCurve(), CollectedCurves
 #if WITH_EDITORONLY_DATA
-				, FBlendedCurve(), TConstArrayView<FName>()
 				, AnimContext.IsValid() ? UE::PoseSearch::GetContextTransform(AnimContext.Pin().Get(), false) : FTransform::Identity
 #endif //WITH_EDITORONLY_DATA
 			);
@@ -225,22 +225,30 @@ namespace UE::UAF
 		// @todo: implement bResetOnBecomingRelevant
 		//bool bResetOnBecomingRelevant = SharedData->GetbResetOnBecomingRelevant(Binding);
 
-		if (SharedData->GetbGenerateTrajectory(Binding))
+		check(InstanceData->PoseHistoryPtr.IsValid());
+		InstanceData->PoseHistoryPtr->bGenerateTrajectory = SharedData->GetbGenerateTrajectory(Binding);
+		if (InstanceData->PoseHistoryPtr->bGenerateTrajectory)
 		{
-			// @todo: WIP trajectory generation
-			//FPoseSearchTrajectoryData::FSampling TrajectoryDataSampling;
-			//TrajectoryDataSampling.NumHistorySamples = FMath::Max(SharedData->PoseCount, SharedData->TrajectoryHistoryCount);
-			//TrajectoryDataSampling.SecondsPerHistorySample = SharedData->SamplingInterval;
-			//TrajectoryDataSampling.NumPredictionSamples = SharedData->TrajectoryPredictionCount;
-			//TrajectoryDataSampling.SecondsPerPredictionSample = SharedData->PredictionSamplingInterval;
-			//const bool bInitializeWithRefPose = SharedData->GetbInitializeWithRefPose(Binding);
-			//InstanceData->PoseHistory.GenerateTrajectory(InAnimInstance, InAnimInstance->GetDeltaSeconds(), InstanceData->TrajectoryData, TrajectoryDataSampling);
+			const UObject* AnimContext = nullptr;
+			if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
+			{
+				AnimContext = ModuleInstance->GetObject();
+			}
+
+			InstanceData->PoseHistoryPtr->TrajectoryDataSampling.NumHistorySamples = FMath::Max(SharedData->GetPoseCount(Binding), SharedData->GetTrajectoryHistoryCount(Binding));
+			InstanceData->PoseHistoryPtr->TrajectoryDataSampling.SecondsPerHistorySample = SharedData->GetSamplingInterval(Binding);
+			InstanceData->PoseHistoryPtr->TrajectoryDataSampling.NumPredictionSamples = SharedData->GetTrajectoryPredictionCount(Binding);
+			InstanceData->PoseHistoryPtr->TrajectoryDataSampling.SecondsPerPredictionSample = SharedData->GetPredictionSamplingInterval(Binding);
+			InstanceData->PoseHistoryPtr->TrajectoryData = SharedData->GetTrajectoryData(Binding);
+
+			InstanceData->PoseHistoryPtr->GenerateTrajectory(AnimContext, InstanceData->DeltaTime);
 		}
 		else
 		{
-			check(InstanceData->PoseHistoryPtr.IsValid());
-			InstanceData->PoseHistoryPtr->SetTrajectory(SharedData->GetTrajectory(Binding));
+			InstanceData->PoseHistoryPtr->SetTrajectory(SharedData->GetTrajectory(Binding), SharedData->GetTrajectorySpeedMultiplier(Binding));
 		}
+
+		InstanceData->PoseHistoryPtr->bIsTrajectoryGeneratedBeforePreUpdate = false;
 
 		Context.PushScopedInterface<IPoseHistory>(Binding);
 
@@ -270,7 +278,6 @@ namespace UE::UAF
 
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		const bool bStoreScales = SharedData->GetbStoreScales(Binding);
 
 #if WITH_EDITOR
 		if (InstanceData->bIsPostEvaluateBeingCalled)
@@ -296,10 +303,16 @@ namespace UE::UAF
 		check(InstanceData->PoseHistoryPtr.IsValid());
 		FAnimNextHistoryCollectorTask Task;
 		Task.PoseHistory = InstanceData->PoseHistoryPtr.Get();
-		Task.SharedData = SharedData;
-		Task.bStoreScales = bStoreScales;
+		Task.bStoreScales = SharedData->GetbStoreScales(Binding);
 		Task.DeltaTime = InstanceData->DeltaTime;
 		Task.HostObject = Context.GetHostObject();
+		Task.PoseCount = SharedData->GetPoseCount(Binding);
+		Task.SamplingInterval = SharedData->GetSamplingInterval(Binding);
+		Task.RootBoneRecoveryTime = SharedData->GetRootBoneRecoveryTime(Binding);
+		Task.RootBoneTranslationRecoveryRatio = SharedData->GetRootBoneTranslationRecoveryRatio(Binding);
+		Task.RootBoneRotationRecoveryRatio = SharedData->GetRootBoneRotationRecoveryRatio(Binding);
+		Task.CollectedBones = SharedData->GetCollectedBones(Binding);
+		Task.CollectedCurves = SharedData->GetCollectedCurves(Binding);
 
 #if WITH_EDITORONLY_DATA
 		if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())

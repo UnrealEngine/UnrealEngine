@@ -2,11 +2,12 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Animation/TrajectoryTypes.h"
-#include "TraitCore/TraitSharedData.h"
 #include "Animation/BoneReference.h"
+#include "Animation/TrajectoryTypes.h"
+#include "CoreMinimal.h"
+#include "PoseSearch/PoseSearchTrajectoryLibrary.h"
 #include "TraitCore/TraitBinding.h"
+#include "TraitCore/TraitSharedData.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "HistoryCollectorTraitData.generated.h"
 
@@ -26,9 +27,8 @@ struct FAnimNextHistoryCollectorTraitSharedData : public FAnimNextTraitSharedDat
 	UPROPERTY(EditAnywhere, Category = Settings)
 	TArray<FBoneReference> CollectedBones;
 
-	// if true, the pose history will be initialized with a ref pose at the location and orientation of the AnimInstance.
 	UPROPERTY(EditAnywhere, Category = Settings)
-	bool bInitializeWithRefPose = false;
+	TArray<FName> CollectedCurves;
 
 	// Reset the pose history if it has become relevant to the graph after not being updated on previous frames.
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -86,15 +86,15 @@ struct FAnimNextHistoryCollectorTraitSharedData : public FAnimNextTraitSharedDat
 	FName PoseHistoryReferenceVariable;
 
 	// if bGenerateTrajectory is true, TrajectoryData contains the tuning parameters to generate the trajectory
-	//UPROPERTY(EditAnywhere, Category = Experimental, meta=(EditCondition="bGenerateTrajectory", EditConditionHides))
-	//FPoseSearchTrajectoryData TrajectoryData;
+	UPROPERTY(EditAnywhere, Category = Experimental, meta=(EditCondition="bGenerateTrajectory", EditConditionHides))
+	FPoseSearchTrajectoryData TrajectoryData;
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(PoseCount) \
 		GeneratorMacro(SamplingInterval) \
 		GeneratorMacro(CollectedBones) \
-		GeneratorMacro(bInitializeWithRefPose) \
+		GeneratorMacro(CollectedCurves) \
 		GeneratorMacro(bResetOnBecomingRelevant) \
 		GeneratorMacro(bStoreScales) \
 		GeneratorMacro(RootBoneRecoveryTime) \
@@ -107,6 +107,7 @@ struct FAnimNextHistoryCollectorTraitSharedData : public FAnimNextTraitSharedDat
 		GeneratorMacro(TrajectoryPredictionCount) \
 		GeneratorMacro(PredictionSamplingInterval) \
 		GeneratorMacro(PoseHistoryReferenceVariable) \
+		GeneratorMacro(TrajectoryData) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextHistoryCollectorTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR

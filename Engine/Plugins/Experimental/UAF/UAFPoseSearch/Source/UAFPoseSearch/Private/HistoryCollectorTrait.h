@@ -23,13 +23,22 @@ struct FAnimNextHistoryCollectorTask : public FAnimNextEvaluationTask
 	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	UE::PoseSearch::FPoseHistory* PoseHistory = nullptr;
-	const FAnimNextHistoryCollectorTraitSharedData* SharedData = nullptr;
 	bool bStoreScales = false;
 	float DeltaTime = 0.f;
 	TWeakObjectPtr<const UObject> HostObject;
 #if WITH_EDITORONLY_DATA
 	TWeakObjectPtr<const UObject> AnimContext;
 #endif // WITH_EDITORONLY_DATA
+
+	int32 PoseCount = 0;
+	float SamplingInterval = 0.f;
+	float RootBoneRecoveryTime = 0.f;
+	float RootBoneTranslationRecoveryRatio = 0.f;
+	float RootBoneRotationRecoveryRatio = 0.f;
+
+	// @todo: minimize allocations
+	TArray<FBoneReference> CollectedBones;
+	TArray<FName> CollectedCurves;
 };
 
 namespace UE::UAF

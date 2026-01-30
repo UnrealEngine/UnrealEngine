@@ -55,7 +55,7 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Initialize_AnyThread(const FAnim
 	{
 		PoseHistoryPtr->EvaluateComponentSpace_AnyThread(0.f, ComponentSpacePoseProvider, bStoreScales,
 			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, true, true,
-			GetRequiredBones(Context.AnimInstanceProxy), FBlendedCurve(), MakeConstArrayView(CollectedCurves)
+			GetRequiredBones(Context.AnimInstanceProxy), FBlendedCurve(), CollectedCurves
 #if WITH_EDITORONLY_DATA
 			, GetContextTransform(AnimContext, false)
 #endif //WITH_EDITORONLY_DATA

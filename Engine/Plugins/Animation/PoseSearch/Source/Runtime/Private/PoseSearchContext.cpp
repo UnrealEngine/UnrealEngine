@@ -953,7 +953,17 @@ float FSearchContext::GetSampleCurveValueInternal(float SampleTime, const FName&
 	const IPoseHistory* PoseHistory = GetPoseHistory(SampleRole);
 	check(PoseHistory);
 	
-	PoseHistory->GetCurveValueAtTime(SampleTime, CurveName, OutCurveValue);
+#if !NO_LOGGING
+	const bool bSuccess = 
+#endif // !NO_LOGGING
+		PoseHistory->GetCurveValueAtTime(SampleTime, CurveName, OutCurveValue);
+#if !NO_LOGGING
+	if (!bSuccess && !PoseHistory->IsEmpty())
+	{
+		UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetSampleCurveValueInternal - Couldn't find Curve %s in the input IPoseHistory requested by %s. Consider adding it to the Pose History!"), *CurveName.ToString(), *Schema->GetName());
+	}
+#endif // !NO_LOGGING
+
 	return OutCurveValue;
 }
 
