@@ -36,6 +36,19 @@ namespace SlateAttributePrivate
 		return reinterpret_cast<std::size_t>(&(Object->*Member))
 			- reinterpret_cast<std::size_t>(Object);;
 	}
+
+	/**
+	 * Find the offset of a base class from a derived class. Useful for multi inheritance
+	 */
+	template <typename InDerivedType, typename InBaseType>
+	std::ptrdiff_t GetBaseClassOffset()
+	{
+		static_assert(std::is_base_of_v<InBaseType, InDerivedType>, "InDerivedType needs to derive from InBaseType");
+
+		const InDerivedType* Object = reinterpret_cast<const InDerivedType*>(alignof(InDerivedType));
+		return reinterpret_cast<std::ptrdiff_t>(static_cast<const InBaseType*>(Object))
+			- reinterpret_cast<std::ptrdiff_t>(Object);
+	}
 }
 
 
@@ -629,7 +642,10 @@ private:
 		static_assert(decltype(_Property)::AttributeType == SlateAttributePrivate::ESlateAttributeType::Member, "The SlateProperty is not a TSlateAttribute. Do not use SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION"); \
 		static_assert(!decltype(_Property)::HasDefinedInvalidationReason, "When implementing the SLATE_DECLARE_WIDGET pattern, use TSlateAttribute without the invalidation reason."); \
 		static_assert(!std::is_same<decltype(_Reason), EInvalidateWidgetReason>::value || FSlateAttributeBase::IsInvalidateWidgetReasonSupported(_Reason), "The invalidation is not supported by the SlateAttribute system."); \
-		_Initializer.AddMemberAttribute(_Name, STRUCT_OFFSET(PrivateThisType, _Property), FSlateAttributeDescriptor::FInvalidateWidgetReasonAttribute{_Reason})
+		const std::ptrdiff_t UE_JOIN(__OffsetFromSWidget_, __LINE__) = STRUCT_OFFSET(PrivateThisType, _Property) - SlateAttributePrivate::GetBaseClassOffset<PrivateThisType, SWidget>(); \
+		checkf(UE_JOIN(__OffsetFromSWidget_, __LINE__) >= std::numeric_limits<FSlateAttributeDescriptor::OffsetType>::lowest(), TEXT("The offset from SWidget for attribute " #_Property " is too small")); \
+		checkf(UE_JOIN(__OffsetFromSWidget_, __LINE__) <= std::numeric_limits<FSlateAttributeDescriptor::OffsetType>::max(), TEXT("The offset from SWidget for attribute " #_Property " is too big")); \
+		_Initializer.AddMemberAttribute(_Name, (FSlateAttributeDescriptor::OffsetType)UE_JOIN(__OffsetFromSWidget_, __LINE__), FSlateAttributeDescriptor::FInvalidateWidgetReasonAttribute{_Reason})
 
 #define SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(_Initializer, _Property, _Reason) \
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(_Initializer, GET_MEMBER_NAME_CHECKED(PrivateThisType, _Property), _Property, _Reason)
