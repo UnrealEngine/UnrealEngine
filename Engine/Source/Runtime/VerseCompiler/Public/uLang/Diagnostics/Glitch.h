@@ -153,12 +153,12 @@ enum class EDiagnosticSeverity : uint8_t
     v(3548, Error,   ErrSemantic_UnexpectedIdentifier,              "Unexpected identifier") \
     v(3549, Error,   ErrSemantic_LhsNotDefineable,                  "The left hand side of this definition is an expression that cannot be defined.") \
     v(3550, Error,   ErrSemantic_CannotAccessInstanceMember,        "Can't access instance member `%s.%s` while in `%s` class scope.") \
-    v(3551, Error,   ErrSemantic_MayNotSkipOutOfSpawn,              "May not skip out of `spawn`.") \
+    v(3551, Error,   ErrSemantic_MayNotSkipOutOfSpawn,              "`return` and `break` are disallowed in `spawn`.") \
     v(3552, Error,   ErrSemantic_Unsupported, /* dupe of ErrSemantic_Unimplemented? */ "Features that are not implemented yet") \
     v(3553, Error,   ErrSemantic_InvalidAttribute,                  "Unable to create attribute expression") \
     v(3554, Error,   ErrSemantic_FloatLiteralOutOfRange,            "") \
     v(3555, Error,   ErrSemantic_IntegerLiteralOutOfRange,          "") \
-    v(3556, Error,   ErrSemantic_MayNotSkipOutOfBranch,             "May not skip out of `branch`.") \
+    v(3556, Error,   ErrSemantic_MayNotSkipOutOfBranch,             "`return` and `break` are disallowed in `branch`.") \
     v(3557, Error,   ErrSemantic_InterfaceOrClassInheritsFromItself,"Interface or class inherits from itself.") \
     v(3558, Error,   ErrSemantic_ExternalNotAllowed,                "external{} macro must not be used in regular Verse code. It is a placeholder allowed only in digests.") \
     v(3559, Error,   ErrSemantic_TooManyMacroClauses,               "Too many clauses following macro identifier.") \
@@ -168,7 +168,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3563, Error,   ErrSemantic_NonNativeStructInNativeClass,      "Member `struct` contained in a native type must also be native") \
     v(3564, Error,   ErrSemantic_NonNativeStructInNativeFunction,   "`struct` parameters or results used in native functions must also be native") \
     v(3565, Error,   ErrSemantic_InvalidEffectDeclaration,          "") \
-    v(3566, Error,   ErrSemantic_MayNotSkipOutOfDefer,              "May not skip out of defer.") \
+    v(3566, Error,   ErrSemantic_MayNotSkipOutOfDefer,              "`return` and `break` are disallowed in `defer`.") \
     v(3567, Error,   ErrSemantic_DeferLocation,                     "A `defer` may not be used here - it must be used within a code block such as a routine, `do`, `if` then/else, `for`, `loop`, `branch` or `spawn` and it must be followed by one or more expressions that it executes after.") \
     v(3568, Error,   ErrSemantic_CannotOverrideFinalMember,         "Cannot declare instance data-member `CurrentClass.dataMember` because its `[SuperClass]` already has [an instance/a class] member with the same `final` attribute.") \
     v(3569, Error,   ErrSemantic_FinalSuperclass,                   "Class `[CurrentClass]` cannot be a subclass of the class `[SuperClass]` which has the `final` attribute.") \
@@ -228,7 +228,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3623, Error,   ErrSemantic_MismatchedPartialAttributes,       "Attributes of partial module definition differ from attributes of related other partial definition.") \
     v(3624, Error,   ErrSemantic_MalformedImplicitParameter,        "Implicit parameter #%d is malformed.") \
     v(3625, Error,   ErrSemantic_DefaultMustBeNamed,                "Parameter #%d should be `?%s`. Default parameters must be prefixed with a question mark `?` to indicate that their name is required.") \
-    v(3626, Error,   ErrSemantic_MayNotSkipOutOfArchetype,          "May not skip out of archetype instantiation.") \
+    v(3626, Error,   ErrSemantic_MayNotSkipOutOfArchetype,          "`return` and `break` are disallowed in archetype instantiation.") \
     v(3627, Error,   ErrSemantic_IdentifierConstructorAttribute,    "<constructor> is only supported on constructor function invocations contained directly in archetype instantiations.") \
     v(3628, Error,   ErrSemantic_DuplicateNamedValueName,           "Duplicate named value name.") \
     v(3629, Error,   ErrSemantic_NamedMustFollowNamed,              "Parameter #%d must be named `?%s`. Once an earlier parameter is named (indicated with `?`) any parameters that follow must also be named.") \
@@ -285,17 +285,17 @@ enum class EDiagnosticSeverity : uint8_t
     v(3680, Error,   ErrSemantic_MissingAttribute,         	        "") \
     v(3681, Error,   ErrSemantic_DuplicateAttributeNotAllowed,      "") \
     v(3682, Error,   ErrSemantic_SetExprUsedOutsideAssignment,      "") \
-    v(3683, Error,   ErrSemantic_MayNotSkipOutOfWhen,               "May not skip out of `when`.") \
-    v(3684, Error,   ErrSemantic_MayNotSkipOutOfUpon,               "May not skip out of `upon`.") \
-    v(3685, Error,   ErrSemantic_MayNotSkipOutOfSetLive,            "May not skip out of `set live`.") \
-    v(3686, Error,   ErrSemantic_MayNotSkipOutOfVarLive,            "May not skip out of `var live`.") \
-    v(3687, Error,   ErrSemantic_CustomClassVarAccessorNonBareIdentifier, "") \
-    v(3688, Error,   ErrSemantic_CustomClassVarAccessorNonInstanceAccessor, "") \
+    v(3683, Error,   ErrSemantic_MayNotSkipOutOfWhen,               "`return` and `break` are disallowed in `when`.") \
+    v(3684, Error,   ErrSemantic_MayNotSkipOutOfUpon,               "`return` and `break` are disallowed in `upon`.") \
+    v(3685, Error,   ErrSemantic_MayNotSkipOutOfSetLive,            "`return` and `break` are disallowed in `set live`.") \
+    v(3686, Error,   ErrSemantic_MayNotSkipOutOfVarLive,            "`return` and `break` are disallowed in `var live`.") \
+    v(3687, Error,   ErrSemantic_CustomClassVarAccessorNonBareIdentifier,   "") \
+    v(3688, Error,   ErrSemantic_CustomClassVarAccessorNonInstanceAccessor,   "") \
     v(3689, Error,   ErrSemantic_NonModuleLeaderboardInstantiation, "Leaderboards can only be declared at module scope.") \
     v(3690, Error,   ErrSemantic_FieldInitializerAfterConstructorInvocation, "All field initializers must come before constructor calls in archetype instantiation.") \
-    v(3691, Error,   ErrSemantic_MayNotSkipOutOfRace,               "May not skip/return out of `race`.") \
-    v(3692, Error,   ErrSemantic_MayNotSkipOutOfRush,               "May not skip/return out of `rush`.") \
-    v(3693, Error,   ErrSemantic_MayNotSkipOutOfSync,               "May not skip/return out of `sync`.") \
+    v(3691, Error,   ErrSemantic_MayNotSkipOutOfRace,               "`return` and `break` are disallowed in `race`.") \
+    v(3692, Error,   ErrSemantic_MayNotSkipOutOfRush,               "`return` and `break` are disallowed in `rush`.") \
+    v(3693, Error,   ErrSemantic_MayNotSkipOutOfSync,               "`return` and `break` are disallowed in `sync`.") \
     v(3694, Error,   ErrSemantic_MissingWebDataSyncServiceAttribute, "") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
