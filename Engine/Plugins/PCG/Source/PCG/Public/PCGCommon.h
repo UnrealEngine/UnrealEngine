@@ -43,16 +43,19 @@ namespace PCG
 	// Similar to existing UE::TScopeLock but allows optional TryLock in which case caller is responsible to 
 	// check if Lock succeeded or not with IsLocked(). This allows execution code to be skipped if non main thread
 	// tasks fail to get the lock instead of waiting.
+	// Also add an option to have an optional lock, if we have a code path that support both lock and lockless.
 	template<typename LockType> requires (!IsSharedLock<LockType>)
 	class TScopeLock final
 	{
 	public:
 		UE_NONCOPYABLE(TScopeLock);
 
-		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType* InLock, bool bTryLock = false)
-			: Lock(InLock), bLocked(false)
+		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType* InLock, bool bTryLock = false, bool bInShouldLock = true)
+			: Lock(InLock)
+			, bLocked(false)
+			, bShouldLock(bInShouldLock)
 		{
-			if (InLock)
+			if (InLock && bShouldLock)
 			{
 				if (bTryLock)
 				{
@@ -67,8 +70,8 @@ namespace PCG
 		}
 
 
-		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType& InLock, bool bTryLock = false)
-			: TScopeLock(&InLock, bTryLock)
+		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType& InLock, bool bTryLock = false, bool bInShouldLock = true)
+			: TScopeLock(&InLock, bTryLock, bInShouldLock)
 		{
 		}
 
@@ -89,6 +92,7 @@ namespace PCG
 	private:
 		LockType* Lock;
 		bool bLocked;
+		bool bShouldLock;
 	};
 
 	template <typename SharedLockType> requires (IsSharedLock<SharedLockType>)
@@ -97,19 +101,27 @@ namespace PCG
 	public:
 		UE_NONCOPYABLE(TSharedScopeLock);
 
-		UE_NODISCARD_CTOR inline explicit TSharedScopeLock(SharedLockType& InSharedLock)
+		UE_NODISCARD_CTOR inline explicit TSharedScopeLock(SharedLockType& InSharedLock, bool bInShouldLock = true)
 			: SharedLock(InSharedLock)
+			, bShouldLock(bInShouldLock)
 		{
-			SharedLock.LockShared();
+			if (bShouldLock)
+			{
+				SharedLock.LockShared();
+			}
 		}
 
 		inline ~TSharedScopeLock()
 		{
-			SharedLock.UnlockShared();
+			if (bShouldLock)
+			{
+				SharedLock.UnlockShared();
+			}
 		}
 
 	private:
 		SharedLockType& SharedLock;
+		bool bShouldLock;
 	};
 
 	template <typename SharedLockType> requires (IsSharedLock<SharedLockType>)
@@ -118,19 +130,27 @@ namespace PCG
 	public:
 		UE_NONCOPYABLE(TUniqueScopeLock);
 
-		UE_NODISCARD_CTOR inline explicit TUniqueScopeLock(SharedLockType& InSharedLock)
+		UE_NODISCARD_CTOR inline explicit TUniqueScopeLock(SharedLockType& InSharedLock, bool bInShouldLock = true)
 			: SharedLock(InSharedLock)
+			, bShouldLock(bInShouldLock)
 		{
-			SharedLock.Lock();
+			if (bShouldLock)
+			{
+				SharedLock.Lock();
+			}
 		}
 
 		inline ~TUniqueScopeLock()
 		{
-			SharedLock.Unlock();
+			if (bShouldLock)
+			{
+				SharedLock.Unlock();
+			}
 		}
 
 	private:
 		SharedLockType& SharedLock;
+		bool bShouldLock;
 	};
 }
 

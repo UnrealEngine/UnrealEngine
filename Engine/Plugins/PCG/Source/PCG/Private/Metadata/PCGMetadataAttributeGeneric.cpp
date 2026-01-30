@@ -18,45 +18,6 @@ namespace PCG::Private
 			return *this;
 		}
 	};
-	
-	template <bool bWrite>
-	struct FOptionalLock
-	{
-		FOptionalLock(PCG::FSharedLock& InLock, bool bInLock)
-			: Lock(InLock)
-			, bLock(bInLock)
-		{
-			if (bLock)
-			{
-				if constexpr (bWrite)
-				{
-					Lock.Lock();
-				}
-				else
-				{
-					Lock.LockShared();
-				}
-			}
-		}
-		
-		~FOptionalLock()
-		{
-			if (bLock)
-			{
-				if constexpr (bWrite)
-				{
-					Lock.Unlock();
-				}
-				else
-				{
-					Lock.UnlockShared();
-				}
-			}
-		}
-		
-		PCG::FSharedLock& Lock;
-		bool bLock;
-	};
 
 	/**
 	 * Equivalent of the method in PropertyBag to convert the descriptor to a property.
@@ -497,7 +458,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FIn
 	}
 	
 	{
-		PCG::Private::FOptionalLock</*bWrite=*/true> WriteLock(ValueLock, !bLockless);
+		PCG::TUniqueScopeLock WriteLock(ValueLock, /*bShouldLock=*/!bLockless);
 		if (ExistingIndex == INDEX_NONE)
 		{
 			check(!bLockless);
@@ -698,7 +659,7 @@ void FPCGMetadataAttributeGeneric::FindValuesInternal(const FInValuesByValue& In
 
 	if (ValueKeysSet != InValues.Count)
 	{
-		PCG::Private::FOptionalLock</*bWrite=*/false> ReadLock(ValueLock, /*bLock=*/bIsRoot);
+		PCG::TSharedScopeLock ReadLock(ValueLock, /*bShouldLock=*/bIsRoot);
 		for (int ValueIndex = 0; ValueIndex < InValues.Count; ++ValueIndex)
 		{
 			if (ValueKeys[ValueIndex] != PCGNotFoundValueKey)
@@ -858,7 +819,7 @@ FPCGMetadataAttributeBase* FPCGMetadataAttributeGeneric::Copy(FName NewName, FPC
 			const FPCGMetadataAttributeGeneric* Current = Parents[i];
 
 			// Only need to lock if Current == this, since the parents are assumed to be const.
-			PCG::Private::FOptionalLock</*bWrite=*/false> ReadLock(Current->EntryMapLock, /*bLock=*/Current == this);
+			PCG::TSharedScopeLock ReadLock(Current->EntryMapLock, /*bShouldLock=*/Current == this);
 			AttributeCopy->EntryToValueKeyMap.Append(Current->EntryToValueKeyMap);
 		}
 	}
@@ -874,7 +835,7 @@ FPCGMetadataAttributeBase* FPCGMetadataAttributeGeneric::Copy(FName NewName, FPC
 				const FPCGMetadataAttributeGeneric* Current = Parents[i];
 
 				// Only need to lock if Current == this, since the parents are assumed to be const.
-				PCG::Private::FOptionalLock</*bWrite=*/false> ReadLock(Current->ValueLock, /*bLock=*/Current == this);
+				PCG::TSharedScopeLock ReadLock(Current->ValueLock, /*bShouldLock=*/Current == this);
 
 				// Do not copy the first value, as it is the default value, already copied/initialized by the ctor
 				TOptional<FScriptArrayHelper> ParentHelper = Current->MakeArrayHelper();
@@ -1371,12 +1332,12 @@ int32 FPCGMetadataAttributeGeneric::PreallocateValues(TArrayView<PCGMetadataEntr
 
 	if (!UnderlyingProperty->bCompressData)
 	{
-		PCG::Private::FOptionalLock</*bWrite=*/true> WriteValueLock(ValueLock, !bLockless);
+		PCG::TUniqueScopeLock WriteValueLock(ValueLock, /*bShouldLock=*/!bLockless);
 		StartIndex = AllocateValues_Unsafe(EntryKeys.Num());
 	}
 
 	{
-		PCG::Private::FOptionalLock</*bWrite=*/true> WriteEntryMapLock(EntryMapLock, !bLockless);
+		PCG::TUniqueScopeLock WriteEntryMapLock(EntryMapLock, /*bShouldLock=*/!bLockless);
 		EntryToValueKeyMap.Reserve(EntryToValueKeyMap.Num() + EntryKeys.Num());
 
 		if (!UnderlyingProperty->bCompressData && StartIndex != INDEX_NONE)
