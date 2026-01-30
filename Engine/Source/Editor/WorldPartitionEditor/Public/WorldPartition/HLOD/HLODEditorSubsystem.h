@@ -83,7 +83,13 @@ private:
 
 	UE_API void OnColorHandlerPropertyChangedEvent(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 
+	void OnHLODActorRegistered(AWorldPartitionHLOD* Actor);
+	void OnHLODActorUnregistered(AWorldPartitionHLOD* Actor);
+
 private:
+	FDelegateHandle HLODActorEditorRegisteredHandle;
+	FDelegateHandle HLODActorEditorUnregisteredHandle;
+
 	FVector CachedCameraLocation;
 	double CachedHLODMinDrawDistance;
 	double CachedHLODMaxDrawDistance;

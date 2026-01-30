@@ -168,11 +168,17 @@ void UWorldPartitionHLODEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 	UWorldPartitionHLODsBuilder::GetOnWorldPartitionHLODBuildWithFiltersCompleted().AddUObject(this, &UWorldPartitionHLODEditorSubsystem::ForceHLODVisibilityUpdate);
 
 	ApplyHLODSettingsFiltering();
+
+	HLODActorEditorRegisteredHandle = AWorldPartitionHLOD::GetHLODActorEditorRegisteredDelegate().AddUObject(this, &UWorldPartitionHLODEditorSubsystem::OnHLODActorRegistered);
+	HLODActorEditorUnregisteredHandle = AWorldPartitionHLOD::GetHLODActorEditorUnregisteredDelegate().AddUObject(this, &UWorldPartitionHLODEditorSubsystem::OnHLODActorUnregistered);
 }
 
 void UWorldPartitionHLODEditorSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
+
+	AWorldPartitionHLOD::GetHLODActorEditorRegisteredDelegate().Remove(HLODActorEditorRegisteredHandle);
+	AWorldPartitionHLOD::GetHLODActorEditorUnregisteredDelegate().Remove(HLODActorEditorUnregisteredHandle);
 
 	UWorldPartitionHLODsBuilder::GetOnWorldPartitionHLODBuildWithFiltersCompleted().RemoveAll(this);
 
@@ -237,6 +243,34 @@ void UWorldPartitionHLODEditorSubsystem::OnLoaderAdapterStateChanged(const IWorl
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODEditorSubsystem::OnLoaderAdapterStateChanged);
 
 	ForceHLODStateUpdate();
+}
+
+void UWorldPartitionHLODEditorSubsystem::OnHLODActorRegistered(AWorldPartitionHLOD* Actor)
+{
+	if (UWorld* World = Actor->GetWorld())
+	{
+		if (UWorldPartition* WorldPartition = World->GetWorldPartition())
+		{
+			if (TPimplPtr<FWorldPartitionHLODEditorData>* HLODEditorData = WorldPartitionsHLODEditorData.Find(WorldPartition))
+			{
+				(*HLODEditorData)->RegisterHLODActor(Actor);
+			}
+		}
+	}
+}
+
+void UWorldPartitionHLODEditorSubsystem::OnHLODActorUnregistered(AWorldPartitionHLOD* Actor)
+{
+	if (UWorld* World = Actor->GetWorld())
+	{
+		if (UWorldPartition* WorldPartition = World->GetWorldPartition())
+		{
+			if (TPimplPtr<FWorldPartitionHLODEditorData>* HLODEditorData = WorldPartitionsHLODEditorData.Find(WorldPartition))
+			{
+				(*HLODEditorData)->UnregisterHLODActor(Actor);
+			}
+		}
+	}
 }
 
 void UWorldPartitionHLODEditorSubsystem::ForceHLODVisibilityUpdate()

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "WorldPartition/HLOD/HLODRuntimeSubsystem.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -53,6 +55,8 @@ static FAutoConsoleVariableRef CVarWorldPartitionHLODForceDisableShadows(
 #if WITH_EDITOR
 const FName AWorldPartitionHLOD::NAME_HLODHash_AssetTag(TEXT("HLODActor_HLODHash"));
 FWorldPartitionHLODBuildEventDelegate AWorldPartitionHLOD::HLODBuildEventDelegate;
+FWorldPartitionHLODActorEditorRegisteredDelegate AWorldPartitionHLOD::HLODActorEditorRegisteredDelegate;
+FWorldPartitionHLODActorEditorUnregisteredDelegate AWorldPartitionHLOD::HLODActorEditorUnregisteredDelegate;
 #endif
 
 AWorldPartitionHLOD::AWorldPartitionHLOD(const FObjectInitializer& ObjectInitializer)
@@ -431,6 +435,34 @@ void AWorldPartitionHLOD::PreRegisterAllComponents()
 	}
 }
 
+void AWorldPartitionHLOD::PostRegisterAllComponents()
+{
+	Super::PostRegisterAllComponents();
+#if WITH_EDITOR
+	if (UWorld* World = GetWorld())
+	{
+		if (World->IsEditorWorld())
+		{
+			HLODActorEditorRegisteredDelegate.Broadcast(this);
+		}
+	}
+#endif
+}
+
+void AWorldPartitionHLOD::PostUnregisterAllComponents()
+{
+#if WITH_EDITOR
+	if (UWorld* World = GetWorld())
+	{
+		if (World->IsEditorWorld())
+		{
+			HLODActorEditorUnregisteredDelegate.Broadcast(this);
+		}
+	}
+#endif
+	Super::PostUnregisterAllComponents();
+}
+
 #if WITH_EDITOR
 void AWorldPartitionHLOD::RerunConstructionScripts()
 {}
@@ -637,6 +669,16 @@ bool AWorldPartitionHLOD::ShouldBuildHLOD() const
 FWorldPartitionHLODBuildEventDelegate& AWorldPartitionHLOD::GetHLODBuildEventDelegate()
 {
 	return HLODBuildEventDelegate;
+}
+
+FWorldPartitionHLODActorEditorRegisteredDelegate& AWorldPartitionHLOD::GetHLODActorEditorRegisteredDelegate()
+{
+	return HLODActorEditorRegisteredDelegate;
+}
+
+FWorldPartitionHLODActorEditorUnregisteredDelegate& AWorldPartitionHLOD::GetHLODActorEditorUnregisteredDelegate()
+{
+	return HLODActorEditorUnregisteredDelegate;
 }
 
 const TCHAR* HLOD_REPORT_BEGIN = TEXT("### HLOD_REPORT_BEGIN ###");

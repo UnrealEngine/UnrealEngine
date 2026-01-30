@@ -55,7 +55,6 @@ void FWorldPartitionHLODEditorData::OnActorDescContainerInstanceRegistered(UActo
 
 		TUniquePtr<FHLODSceneNode>& HLODSceneNode = ContainerInstanceHLODActorData->HLODActorNodes.Emplace(HLODActorGuid, new FHLODSceneNode());
 		HLODSceneNode->Bounds = HLODActorDesc.GetEditorBounds().TransformBy(WorldPartition->GetInstanceTransform());
-		HLODSceneNode->HLODActorHandle = FWorldPartitionHandle(WorldPartition, HLODActorDesc.GetGuid());
 	}
 
 	// If there are no HLOD actors in this container instance, early out
@@ -313,7 +312,7 @@ void FHLODSceneNode::UpdateVisibility(const FVector& InCameraLocation, double In
 {
 	bool bNodeShouldBeVisible = !bInForceHidden;
 
-	if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(HLODActorHandle.GetActor()))
+	if (HLODActor)
 	{
 		// Do not show node if there are loaded actors under it
 		if (bNodeShouldBeVisible)
@@ -325,33 +324,30 @@ void FHLODSceneNode::UpdateVisibility(const FVector& InCameraLocation, double In
 		// Perform distance culling
 		if (bNodeShouldBeVisible)
 		{
-			// Do not perform near culling if this HLOD has no child HLOD or none of them is loaded and has all components registered
+			// Do not perform near culling if this HLOD has no child HLOD registered
 			const bool bHasLoadedAndRegisteredChildrenHLODs = Algo::AnyOf(ChildrenHLODs, [](FHLODSceneNode* ChildHLODNode)
 			{
-				if(AActor* HLODActor = ChildHLODNode->HLODActorHandle.GetActor())
-				{
-					if (HLODActor->HasActorRegisteredAllComponents())
-					{
-						return true;
-					}
-				}
-				return false;
+				return ChildHLODNode->HLODActor != nullptr;
 			});
 
-			if (bHasLoadedAndRegisteredChildrenHLODs)
+			const bool bNeedsDistanceCheck = bHasLoadedAndRegisteredChildrenHLODs || (InMinDrawDistance != 0 || InMaxDrawDistance != 0);
+			if (bNeedsDistanceCheck)
 			{
 				const double DistanceSquared = Bounds.ComputeSquaredDistanceFromBoxToPoint(InCameraLocation);
-				const bool bNearCulled = DistanceSquared < FMath::Square(HLODActor->GetMinVisibleDistance());
-				bNodeShouldBeVisible = !bNearCulled;
-			}
-			
-			// Apply HLOD min/max draw distance user setting
-			if (bNodeShouldBeVisible && (InMinDrawDistance != 0 || InMaxDrawDistance != 0))
-			{
-				const double DistanceSquared = Bounds.ComputeSquaredDistanceFromBoxToPoint(InCameraLocation);
-				const bool bNearCulled = InMinDrawDistance == 0 ? false : DistanceSquared < FMath::Square(InMinDrawDistance);
-				const bool bFarCulled = InMaxDrawDistance == 0 ? false : DistanceSquared > FMath::Square(InMaxDrawDistance);
-				bNodeShouldBeVisible = !bNearCulled && !bFarCulled;
+
+				if (bHasLoadedAndRegisteredChildrenHLODs)
+				{
+					const bool bNearCulled = DistanceSquared < FMath::Square(HLODActor->GetMinVisibleDistance());
+					bNodeShouldBeVisible = !bNearCulled;
+				}
+
+				// Apply HLOD min/max draw distance user setting
+				if (bNodeShouldBeVisible && (InMinDrawDistance != 0 || InMaxDrawDistance != 0))
+				{
+					const bool bNearCulled = InMinDrawDistance == 0 ? false : DistanceSquared < FMath::Square(InMinDrawDistance);
+					const bool bFarCulled = InMaxDrawDistance == 0 ? false : DistanceSquared > FMath::Square(InMaxDrawDistance);
+					bNodeShouldBeVisible = !bNearCulled && !bFarCulled;
+				}
 			}
 		}
 
@@ -378,5 +374,31 @@ void FWorldPartitionHLODEditorData::SetHLODLoadingState(bool bInShouldBeLoaded)
 	else if (!bInShouldBeLoaded && HLODActorsLoader.IsValid())
 	{
 		HLODActorsLoader.Reset();
+	}
+}
+
+void FWorldPartitionHLODEditorData::RegisterHLODActor(AWorldPartitionHLOD* Actor)
+{
+	const FGuid& ActorGuid = Actor->GetActorGuid();
+	for (auto& [ContainerInstance, HLODActorData] : PerContainerInstanceHLODActorDataMap)
+	{
+		if (TUniquePtr<FHLODSceneNode>* NodePtr = HLODActorData.HLODActorNodes.Find(ActorGuid))
+		{
+			(*NodePtr)->HLODActor = Actor;
+			return;
+		}
+	}
+}
+
+void FWorldPartitionHLODEditorData::UnregisterHLODActor(AWorldPartitionHLOD* Actor)
+{
+	const FGuid& ActorGuid = Actor->GetActorGuid();
+	for (auto& [ContainerInstance, HLODActorData] : PerContainerInstanceHLODActorDataMap)
+	{
+		if (TUniquePtr<FHLODSceneNode>* NodePtr = HLODActorData.HLODActorNodes.Find(ActorGuid))
+		{
+			(*NodePtr)->HLODActor = nullptr;
+			return;
+		}
 	}
 }

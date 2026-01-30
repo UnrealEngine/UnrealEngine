@@ -5,6 +5,7 @@
 #include "WorldPartition/HLOD/HLODLoaderAdapter.h"
 #include "ExternalDirtyActorsTracker.h"
 
+class AWorldPartitionHLOD;
 class UWorldPartition;
 class UActorDescContainerInstance;
 
@@ -19,7 +20,7 @@ struct FHLODSceneNode
 
 	FBoxSphereBounds Bounds;
 	bool bCachedIsVisible = true;
-	FWorldPartitionHandle HLODActorHandle;
+	AWorldPartitionHLOD* HLODActor = nullptr;
 	
 	int32 HasIntersectingLoadedRegion = INDEX_NONE;
 };
@@ -37,6 +38,9 @@ public:
 	void UpdateVisibility(const FVector& InCameraLocation, double InMinDrawDistance, double InMaxDrawDistance, bool bForceVisibilityUpdate);
 
 	void SetHLODLoadingState(bool bInShouldBeLoaded);
+
+	void RegisterHLODActor(AWorldPartitionHLOD* Actor);
+	void UnregisterHLODActor(AWorldPartitionHLOD* Actor);
 
 private:
 	void OnActorDescContainerInstanceRegistered(UActorDescContainerInstance* InContainerInstance);

@@ -38,6 +38,8 @@ struct FWorldPartitionHLODBuildEvent
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODBuildEventDelegate, const FWorldPartitionHLODBuildEvent&)
+DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODActorEditorRegisteredDelegate, AWorldPartitionHLOD*)
+DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODActorEditorUnregisteredDelegate, AWorldPartitionHLOD*)
 #endif
 
 UENUM(BlueprintType)
@@ -129,6 +131,8 @@ public:
 	void ResetStats() { HLODStats.Reset(); }
 
 	ENGINE_API static FWorldPartitionHLODBuildEventDelegate& GetHLODBuildEventDelegate();
+	ENGINE_API static FWorldPartitionHLODActorEditorRegisteredDelegate& GetHLODActorEditorRegisteredDelegate();
+	ENGINE_API static FWorldPartitionHLODActorEditorUnregisteredDelegate& GetHLODActorEditorUnregisteredDelegate();
 
 	UFUNCTION(BlueprintCallable, Category = "World Partition", meta = (DevelopmentOnly))
 	ENGINE_API TArray<UObject*> ExportHLODAssets(const struct FExportHLODAssetsParams& ExportHLODAssetsParams, FString& OutErrorMessage) const;
@@ -169,6 +173,8 @@ protected:
 
 	//~ Begin AActor Interface.
 	ENGINE_API virtual void PreRegisterAllComponents() override;
+	ENGINE_API virtual void PostRegisterAllComponents() override;
+	ENGINE_API virtual void PostUnregisterAllComponents() override;
 	ENGINE_API virtual void BeginPlay() override;
 	ENGINE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual bool SupportsIncrementalPreRegisterComponents() const override
@@ -258,6 +264,8 @@ private:
 
 #if WITH_EDITOR
 	static FWorldPartitionHLODBuildEventDelegate HLODBuildEventDelegate;
+	static FWorldPartitionHLODActorEditorRegisteredDelegate HLODActorEditorRegisteredDelegate;
+	static FWorldPartitionHLODActorEditorUnregisteredDelegate HLODActorEditorUnregisteredDelegate;
 #endif
 };
 
