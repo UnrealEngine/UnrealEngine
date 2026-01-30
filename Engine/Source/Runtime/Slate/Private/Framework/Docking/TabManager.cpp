@@ -1786,6 +1786,11 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_Internal(const FTabId& TabId, bool b
 		TSharedPtr<SWindow> NewWindowParent = GetPrivateApi().GetParentWindow();
 
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+			// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+			// and for multi-view rendering to function properly
+			.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 			.Title(FGlobalTabmanager::Get()->GetApplicationTitle())
 			.AutoCenter(EAutoCenter::None)
 			// Divide out scale, it is already factored into position
@@ -2176,12 +2181,22 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 					.AutoCenter( EAutoCenter::PreferredWorkArea )
 					.ClientSize( NodeAsArea->UnscaledWindowSize )
 					.CreateTitleBar( false )
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+					// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+					// and for multi-view rendering to function properly
+					.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 					.IsInitiallyMaximized( NodeAsArea->bIsMaximized )
 				: SNew(SWindow)
 					.AutoCenter( EAutoCenter::None )
 					.ScreenPosition( NodeAsArea->UnscaledWindowPosition )
 					.ClientSize( NodeAsArea->UnscaledWindowSize )
 					.CreateTitleBar( false )
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+					// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+					// and for multi-view rendering to function properly
+					.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 					.IsInitiallyMaximized( NodeAsArea->bIsMaximized );
 
 			// Set a default title; restoring the splitter content may override this if it activates a tab
@@ -3795,6 +3810,11 @@ void FGlobalTabmanager::OnTabRelocated( const TSharedRef<SDockTab>& RelocatedTab
 				if ( OldChildWindow.IsValid() )
 				{
 					TSharedRef<SWindow> NewChildWindow = SNew(SWindow)
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+					// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+					// and for multi-view rendering to function properly
+					.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 					.AutoCenter(EAutoCenter::None)
 					.ScreenPosition(OldChildWindow->GetPositionInScreen())
 					.ClientSize(OldChildWindow->GetSizeInScreen())

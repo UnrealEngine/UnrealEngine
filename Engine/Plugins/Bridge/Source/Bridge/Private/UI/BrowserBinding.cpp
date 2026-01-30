@@ -279,6 +279,11 @@ void UBrowserBinding::ShowLoginDialog(FString LoginUrl, FString ResponseCodeUrl)
 			.Title(FText::FromString(TEXT("Login")))
 			.ClientSize(FVector2D(450, 700))
 			.SupportsMaximize(false)
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+			// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+			// and for multi-view rendering to function properly
+			.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 			.SupportsMinimize(false)		
 			[
 				SNew(SVerticalBox)
