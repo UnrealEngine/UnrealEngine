@@ -2538,7 +2538,8 @@ void UAnimSequence::FlagDependentAnimationsAsRawDataOnly() const
 	for (TObjectIterator<UAnimSequence> Iter; Iter; ++Iter)
 	{
 		UAnimSequence* Seq = *Iter;
-		if (Seq->HasAllFlags(RF_LoadCompleted) && Seq->RefPoseSeq == this)
+		/** Ignore self, as data will already be recompressed at higher-level callsite */
+		if (Seq->HasAllFlags(RF_LoadCompleted) && Seq != this && Seq->RefPoseSeq == this)
 		{
 			Seq->ClearAllCompressionData();
 			Seq->BeginCacheDerivedDataForCurrentPlatform();
