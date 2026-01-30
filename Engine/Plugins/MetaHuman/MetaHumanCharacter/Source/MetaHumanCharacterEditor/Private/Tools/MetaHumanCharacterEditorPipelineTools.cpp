@@ -366,13 +366,18 @@ void UMetaHumanCharacterEditorPipelineTool::Shutdown(EToolShutdownType ShutdownT
 	FMetaHumanCharacterAssemblySettings CurrentAssemblySettings;
 	PropertyObject->CopyTo(CurrentAssemblySettings);
 
-	Character->Modify();
-	Character->AssemblySettings = CurrentAssemblySettings;
+	const bool bAssemblySettingsSimilar = FMetaHumanCharacterAssemblySettings::StaticStruct()->CompareScriptStruct(&Character->AssemblySettings, &CurrentAssemblySettings, PPF_None);
 
-	// Add the undo command
-	TUniquePtr<FPipelineToolCommandChange> CommandChange = MakeUnique<FPipelineToolCommandChange>(PreviousAssemblySettings, CurrentAssemblySettings, GetToolManager());
-	GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("PipelineToolCommandChangeTransaction", "Edit Assembly"));
-	
+	if (!bAssemblySettingsSimilar)
+	{
+		Character->Modify();
+		Character->AssemblySettings = CurrentAssemblySettings;
+
+		// Add the undo command
+		TUniquePtr<FPipelineToolCommandChange> CommandChange = MakeUnique<FPipelineToolCommandChange>(PreviousAssemblySettings, CurrentAssemblySettings, GetToolManager());
+		GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("PipelineToolCommandChangeTransaction", "Edit Assembly"));
+	}
+
 	PropertyObject->OnPipelineSelectionChanged.Unbind();
 }
 
