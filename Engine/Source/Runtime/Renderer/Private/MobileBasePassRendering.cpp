@@ -554,8 +554,16 @@ void FMobileSceneRenderer::RenderMobileBasePass(FRHICommandList& RHICmdList, con
 	// editor primitives
 	FMeshPassProcessorRenderState DrawRenderState;
 	DrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
-	DrawRenderState.SetDepthStencilAccess(Scene->DefaultBasePassDepthStencilAccess);
-	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
+	if (bIsFullDepthPrepassEnabled)
+	{
+		DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilWrite);
+		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false>::GetRHI());
+	}
+	else
+	{
+		DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
+		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true>::GetRHI());
+	}
 	RenderMobileEditorPrimitives(RHICmdList, View, DrawRenderState, InstanceCullingDrawParams);
 }
 
