@@ -3,6 +3,7 @@
 #include "RenderGraphTrack.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "PixelFormat.h"
 #include "RenderGraphTimingViewSession.h"
 #include "RenderGraphTrackDrawHelper.h"
 #include "Widgets/Input/SSearchBox.h"

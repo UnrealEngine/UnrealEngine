@@ -7,6 +7,7 @@
 #include "ModularRig.h"
 #include "HelperUtil.h"
 #include "Engine/SkeletalMesh.h"
+#include "Math/Axis.h"
 #include "Misc/ScopeLock.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 
