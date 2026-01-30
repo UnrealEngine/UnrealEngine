@@ -658,6 +658,9 @@ protected:
 	/** Handle click press for translate axes */
 	UE_API virtual void OnClickPressAxis(const FInputDeviceRay& PressPos) override;
 
+	/** Handle drag start for translate axes */
+	UE_API void OnDragStartTranslateAxis(const FInputDeviceRay& PressPos);
+
 	/** Handle click drag for translate axes */
 	UE_API virtual void OnClickDragTranslateAxis(const FInputDeviceRay& DragPos) override;
 
@@ -1004,6 +1007,10 @@ protected:
 
 	/** Array of function pointers, indexed by gizmo part id, to handle click press behavior */
 	TArray<TMemFunPtrType<false, UEditorTRSGizmo, void(const FInputDeviceRay& PressPos)>::Type> OnClickPressFunctions;
+	
+	/** Array of function pointers, indexed by gizmo part id, to handle drag start behavior.
+	 * This is often fired after some cursor movement test, so the input cursor position will be different than OnClickPress. */
+	TArray<TMemFunPtrType<false, UEditorTRSGizmo, void(const FInputDeviceRay& DragPos)>::Type> OnDragStartFunctions;
 
 	/** Array of function pointers, indexed by gizmo part id, to handle click drag behavior */
 	TArray<TMemFunPtrType<false, UEditorTRSGizmo, void(const FInputDeviceRay& DragPos)>::Type> OnClickDragFunctions;
@@ -1052,6 +1059,8 @@ protected:
 
 	/** Used when hiding the cursor */
 	FIntPoint CachedCursorPosition;
+	
+	FVector CachedViewLocation;
 
 private:
 	TSharedPtr<UE::Editor::InteractiveToolsFramework::FTransformGizmoProfiler> Profiler;

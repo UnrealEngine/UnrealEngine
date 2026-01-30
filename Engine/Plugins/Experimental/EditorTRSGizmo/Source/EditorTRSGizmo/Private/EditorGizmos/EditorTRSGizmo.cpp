@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorGizmos/EditorTRSGizmo.h"
 
@@ -1440,7 +1440,8 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		{
 			LastHitPart = GetCurrentModeLastHitPart();
 		}
-		return OnClickPress(InDragStartPos);
+		OnClickPress(InDragStartPos);
+		OnDragStart(InDragStartPos);
 	};
 	MiddleClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
 	{
@@ -1497,7 +1498,8 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		{
 			LastHitPart = GetCurrentModeLastHitPart();
 		}
-		return OnClickPress(InDragStartPos);
+		OnClickPress(InDragStartPos);
+		OnDragStart(InDragStartPos);
 	};
 	IndirectClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
 	{
@@ -2527,6 +2529,40 @@ UMaterialInterface* UEditorTRSGizmo::GetAxisMaterialTranslucent(const EAxis::Typ
 
 void UEditorTRSGizmo::Tick(float DeltaTime)
 {
+	if (bInInteraction && !bIndirectManipulation && !CameraFollowsMovement())
+	{
+		const FVector NewViewLocation = GizmoViewContext->GetViewLocation();
+		if (NewViewLocation != CachedViewLocation)
+		{
+			const FVector RawDelta = NewViewLocation - CachedViewLocation;
+			
+			switch (LastHitPart)
+			{
+			case ETransformGizmoPartIdentifier::TranslateScreenSpace:
+			case ETransformGizmoPartIdentifier::TranslateXYPlanar:
+			case ETransformGizmoPartIdentifier::TranslateXZPlanar:
+			case ETransformGizmoPartIdentifier::TranslateYZPlanar:
+				{
+					const FVector ProjectedDelta = FVector::VectorPlaneProject(RawDelta, InteractionPlanarNormal);
+					InteractionPlanarCurrPoint += ProjectedDelta;
+				}
+				break;
+			case ETransformGizmoPartIdentifier::TranslateXAxis:
+			case ETransformGizmoPartIdentifier::TranslateYAxis:
+			case ETransformGizmoPartIdentifier::TranslateZAxis:
+				{
+					const FVector LocalAxisDirection = UE::Editor::InteractiveToolsFramework::Internal::GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList()));
+					InteractionAxisCurrParam += RawDelta.Dot(LocalAxisDirection);
+				}
+				break;
+			default:
+				break;
+			}
+			
+			CachedViewLocation = NewViewLocation;
+		}
+	}
+
 	if (PendingDragFunction)
 	{
 		Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::PendingFunctionExecutionName);
@@ -4233,6 +4269,7 @@ void UEditorTRSGizmo::SetupOnClickFunctions()
 	constexpr int32 NumParts = static_cast<int>(ETransformGizmoPartIdentifier::Max);
 	ClickDragElements.Init(nullptr, NumParts);
 	OnClickPressFunctions.Init(nullptr, NumParts);
+	OnDragStartFunctions.Init(nullptr, NumParts);
 	OnClickDragFunctions.Init(nullptr, NumParts);
 	OnClickReleaseFunctions.Init(nullptr, NumParts);
 
@@ -4258,6 +4295,10 @@ void UEditorTRSGizmo::SetupOnClickFunctions()
 	OnClickPressFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateXGimbal)] = { &UEditorTRSGizmo::OnClickPressGimbalRotateAxis };
 	OnClickPressFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateYGimbal)] = { &UEditorTRSGizmo::OnClickPressGimbalRotateAxis };
 	OnClickPressFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateZGimbal)] = { &UEditorTRSGizmo::OnClickPressGimbalRotateAxis };
+
+	OnDragStartFunctions[static_cast<int>(ETransformGizmoPartIdentifier::TranslateXAxis)] = { &UEditorTRSGizmo::OnDragStartTranslateAxis };
+	OnDragStartFunctions[static_cast<int>(ETransformGizmoPartIdentifier::TranslateYAxis)] = { &UEditorTRSGizmo::OnDragStartTranslateAxis };
+	OnDragStartFunctions[static_cast<int>(ETransformGizmoPartIdentifier::TranslateZAxis)] = { &UEditorTRSGizmo::OnDragStartTranslateAxis };
 
 	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::TranslateXAxis)] = { &UEditorTRSGizmo::OnClickDragTranslateAxis };
 	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::TranslateYAxis)] = { &UEditorTRSGizmo::OnClickDragTranslateAxis };
@@ -4589,6 +4630,8 @@ void UEditorTRSGizmo::OnClickPress(const FInputDeviceRay& PressPos)
 	}
 	
 	bDetectedNonStandardScaling = false;
+	
+	CachedViewLocation = GizmoViewContext->GetViewLocation();
 
 	if (bInInteraction)
 	{
@@ -4663,6 +4706,16 @@ FInputRayHit UEditorTRSGizmo::CanBeginSingleClickAndDragSequence(const FInputDev
 void UEditorTRSGizmo::OnDragStart(const FInputDeviceRay& InDragPos)
 {
 	UE_LOG(LogTransformGizmo, Verbose, TEXT("[%lli] OnDragStart"), GFrameCounter);
+
+	UpdateCursorRotation(InDragPos);
+
+	const int32 HitPartIndex = static_cast<int32>(LastHitPart);
+	check(HitPartIndex < OnClickDragFunctions.Num());
+
+	if (OnDragStartFunctions[HitPartIndex])
+	{
+		Invoke(OnDragStartFunctions[HitPartIndex], this, InDragPos);
+	}
 }
 
 void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& InReleasePos, bool bInIsDragOperation)
@@ -4894,8 +4947,8 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 		InitializeScreenInteraction(PressPos);
 	}
 
-	InteractionAxisStartParam = GetNearestRayParamToInteractionAxis(PressPos);
-	InteractionAxisCurrParam = InteractionAxisStartParam;
+	// Reset
+	InteractionAxisStartParam = InteractionAxisCurrParam = 0.0f;
 
 	// Interaction
 	InteractionScreenObjectPos2D = GizmoViewContext->WorldToPixel(InteractionPlanarOrigin);
@@ -4908,9 +4961,10 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	}
 	else
 	{
+		const FVector LocalAxisDirection = GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList()));
 		InteractionScreenAxisDirection = GetScreenProjectedAxis(
 			GizmoViewContext,
-			GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList())),
+			LocalAxisDirection,
 			CurrentTransform)
 		.GetSafeNormal();
 
@@ -4940,6 +4994,45 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 
 	bInInteraction = true;
 	SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
+}
+
+void UEditorTRSGizmo::OnDragStartTranslateAxis(const FInputDeviceRay& PressPos)
+{
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
+
+	const FVector LocalAxisDirection = GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList()));
+
+	const FVector2D Bidirection2D = FVector2D(-InteractionScreenAxisDirection.Y, InteractionScreenAxisDirection.X).GetSafeNormal();
+	if (!Bidirection2D.IsNearlyZero())
+	{
+		using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
+
+		float DistanceToNearestPoint = 0.0f;
+		FVector2D NearestPoint2D = NearestPointOnLine2D(InteractionScreenStartPos, InteractionScreenAxisDirection, PressPos.ScreenPosition, DistanceToNearestPoint);
+
+		const FVector AxisOrigin = StartTransform.GetLocation();
+		const FVector AxisDirection = GetWorldAxis(LocalAxisDirection);
+
+		const FRay3d RayFromScreenPoint = ScreenPointToWorldRay(NearestPoint2D, GizmoViewContext);
+		FVector NearestPointOnAxis = FVector::ZeroVector;
+		FVector UnusedNearestPointOnRay = FVector::ZeroVector;
+		float DistanceAlongAxis = 0.0f;
+		float DistanceAlongRay = 0.0f;
+		GizmoMath::NearestPointOnLineToRay(
+			AxisOrigin, AxisDirection,
+			RayFromScreenPoint.Origin, RayFromScreenPoint.Direction,
+			NearestPointOnAxis, DistanceAlongAxis,
+			UnusedNearestPointOnRay, DistanceAlongRay);
+
+		// The cursor is way off the axis, do nothing - in most cases this means the object has been pushed far into the horizon, and we don't want to infinitely push it into space
+		if (FMath::IsNearlyZero(DistanceAlongRay))
+		{
+			return;
+		}
+		
+		InteractionAxisStartParam = DistanceAlongAxis;
+		InteractionAxisCurrParam = InteractionAxisStartParam;
+	}
 }
 
 void UEditorTRSGizmo::SnapTranslate(FVector& InOutWorldDelta, const EAxisList::Type InAxisList, const FRay& InRay) const
@@ -5272,19 +5365,19 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 			{
 				return;
 			}
- 
-			const FVector InitialClickOffset = InteractionPlanarStartPoint - AxisOrigin;
-			const float InitialAxisOffset = FVector::DotProduct(InitialClickOffset, AxisDirection);
- 
-			const float HitAxisParameter = DistanceAlongAxis - InitialAxisOffset;
- 
-			FVector DeltaFromStart = AxisDirection * HitAxisParameter;
-			const FVector HitPoint = AxisOrigin + DeltaFromStart; // Not actually the hit point, but acts like it everywhere else
-			FVector Delta = HitPoint - CurrentTransform.GetLocation();
 
+			// Compute delta from the parameter change, rather than the HitPoint used in other calculations.
+			// This ensures we account for constrained movement of things like Control Rig, where we don't want to assume the translation is exactly what we requested.
+			FVector Delta = AxisDirection * (DistanceAlongAxis - InteractionAxisCurrParam);
+			
 			SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
 			ApplyTranslateDelta(Delta);
-
+			
+			if (!Delta.IsNearlyZero())
+			{
+				InteractionAxisCurrParam = DistanceAlongAxis;
+			}
+			
 			InteractionScreenCurrPos = DragPos.ScreenPosition;
 			InteractionPlanarCurrPoint += Delta;
 
