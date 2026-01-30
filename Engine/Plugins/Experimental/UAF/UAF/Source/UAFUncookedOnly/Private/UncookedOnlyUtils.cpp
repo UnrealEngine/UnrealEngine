@@ -1350,7 +1350,7 @@ void FUtils::ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutline
 					auto HandleParentPinVariableLink = [&HandleSoftObjectPath](const IUAFRigVMVariableInterface* InVariableInterface, const URigVMPin* InPin)
 					{
 						const FAnimNextParamType& ParameterType = InVariableInterface->GetType();
-						if (ParameterType.GetValueType() == FAnimNextParamType::EValueType::Struct)
+						if (ParameterType.GetValueType() == FAnimNextParamType::EValueType::Struct && ParameterType.GetContainerType() == FAnimNextParamType::EContainerType::None)
 						{
 							if (const UScriptStruct* TypeStruct = Cast<UScriptStruct>(ParameterType.GetValueTypeObject()))
 							{
