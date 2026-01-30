@@ -127,6 +127,10 @@ namespace UnrealBuildTool
 		public AppleBuildPlatform(UnrealTargetPlatform Platform, UEBuildPlatformSDK SDK, UnrealArchitectureConfig ArchitectureConfig, ILogger Logger)
 			: base(Platform, SDK, ArchitectureConfig, Logger)
 		{
+			if(BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
+			{
+				(new AppleCertificateVerification()).VerifyCertificateInstallation(Logger);
+			}
 		}
 
 		public abstract AppleTargetRules GetAppleTargetRules(TargetRules Target);
