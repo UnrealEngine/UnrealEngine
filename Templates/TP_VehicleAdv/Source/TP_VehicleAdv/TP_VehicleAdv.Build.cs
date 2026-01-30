@@ -24,7 +24,7 @@ public class TP_VehicleAdv : ModuleRules
 			"TP_VehicleAdv",
 			"TP_VehicleAdv/SportsCar",
 			"TP_VehicleAdv/OffroadCar",
-			"TP_VehicleAdv/Variant_Offroad",
+			"TP_VehicleAdv/Variant_OffRoad",
 			"TP_VehicleAdv/Variant_TimeTrial",
 			"TP_VehicleAdv/Variant_TimeTrial/UI"
 		});
