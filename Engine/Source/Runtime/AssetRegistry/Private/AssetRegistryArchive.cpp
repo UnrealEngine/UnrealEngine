@@ -319,7 +319,14 @@ FArchive& FAssetRegistryReader::operator<<(FName& Out)
 		*this << Number;
 	}
 
-	Out = Names[Index].ToName(Number);
+	if (Index >= (uint32) Names.Num())
+	{
+		SetError();
+	}
+	else
+	{
+		Out = Names[Index].ToName(Number);
+	}
 
 	return *this;
 }
