@@ -20,76 +20,76 @@ struct FPVGrowerParams
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere , Category = "Grower" , meta=(UIMin=1.0f, UIMax=45.0f))
+	UPROPERTY(EditAnywhere , Category = "Basic" , meta=(UIMin=1.0f, UIMax=45.0f, PCG_Overridable))
 	uint32 GrowthCycles = 1;
 	
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVPhyllotaxyParams Phyllotaxy;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
 	bool bChildPhyllotaxySameAsParent = true;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
 	bool bLeafPhyllotaxySameAsChild = true;
 
-	UPROPERTY(EditAnywhere , Category = "Grower" , meta = (EditCondition = "bChildPhyllotaxySameAsParent == false" , EditConditionHides))
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy" , meta = (EditCondition = "bChildPhyllotaxySameAsParent == false" , EditConditionHides, PCG_NotOverridable))
 	FPVPhyllotaxyParams PhyllotaxyChild;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Axial", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVAxialParams AxialParams;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Lateral", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVLateralParams LateralParams;
 	
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Trunk Growth", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVTrunkGrowthParams TrunkGrowth;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Branching", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVBranchingParams Branching;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Branching", meta =(PCG_NotOverridable))
 	bool bChildBranchingConditionSameAsParent = true;
 
-	UPROPERTY(EditAnywhere , Category = "Grower" , meta = (EditCondition = "bChildBranchingConditionSameAsParent == false" , EditConditionHides))
+	UPROPERTY(EditAnywhere , Category = "Branching" , meta = (EditCondition = "bChildBranchingConditionSameAsParent == false" , EditConditionHides, PCG_NotOverridable))
 	FPVBranchingParams BranchingChild;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVPhototropismParams Phototropism;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(PCG_NotOverridable))
 	bool bChildPhototropismSameAsParent = true;
 
-	UPROPERTY(EditAnywhere , Category = "Grower" , meta = (EditCondition = "bChildPhototropismSameAsParent == false" , EditConditionHides))
+	UPROPERTY(EditAnywhere , Category = "Phototropism" , meta = (EditCondition = "bChildPhototropismSameAsParent == false" , EditConditionHides, PCG_NotOverridable))
 	FPVPhototropismParams PhototropismChild;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Gravity", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVGrowerGravityParams GravityParams;
 
-	UPROPERTY(EditAnywhere, Category = "Grower")
+	UPROPERTY(EditAnywhere, Category = "Leaf Growth", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVLeafGrowthParams LeafGrowth;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVRandomAngleParams RandomAngle;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta =(PCG_NotOverridable))
 	bool bChildRandomAngleSameAsParent = true;
 
-	UPROPERTY(EditAnywhere , Category = "Grower", meta = (EditCondition = "bChildRandomAngleSameAsParent == false" , EditConditionHides))
+	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta = (EditCondition = "bChildRandomAngleSameAsParent == false" , EditConditionHides, PCG_NotOverridable))
 	FPVRandomAngleParams RandomAngleChild;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Age Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVAgeSenescenceParams AgeSenescence;
 
-	UPROPERTY(EditAnywhere , Category = "Light Senescence")
+	UPROPERTY(EditAnywhere , Category = "Light Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVLightSenescenceParams LightSenescence;
 
 	UPROPERTY()
 	FPVGuideParams GuideSettings;
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Collider", meta =(PCG_NotOverridable))
 	TArray<FPVColliderParams> ColliderSettings; 
 
-	UPROPERTY(EditAnywhere , Category = "Grower")
+	UPROPERTY(EditAnywhere , Category = "Basic", meta =(PCG_NotOverridable))
 	uint32 RandomSeed = 0;
 
 	void GetPhyllotaxy(FPVPhyllotaxyParams& OutPhyllotaxy, int Generation) const;

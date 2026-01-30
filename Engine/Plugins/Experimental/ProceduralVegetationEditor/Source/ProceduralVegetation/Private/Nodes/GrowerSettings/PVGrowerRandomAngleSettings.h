@@ -4,17 +4,17 @@
 #include "CoreMinimal.h"
 #include "PVGrowerBaseSettings.h"
 #include "DataTypes/PVGrowerParams.h"
-#include "PVGrowerAngleSettings.generated.h"
+#include "PVGrowerRandomAngleSettings.generated.h"
 
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerAngleSettings : public UPVGrowerBaseSettings
+class UPVGrowerRandomAngleSettings : public UPVGrowerBaseSettings
 {
 	GENERATED_BODY()
 
 public:
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerAngleSettings")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerRandomAngleSettings")); }
 	virtual FText GetDefaultNodeTitle() const override;
 #endif
 
@@ -24,7 +24,7 @@ protected:
 
 public:
 
-	UPROPERTY(EditAnywhere, Category="AngleSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
+	UPROPERTY(EditAnywhere, Category="RandomAngleSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
 	FPVRandomAngleParams Params;
 };
 

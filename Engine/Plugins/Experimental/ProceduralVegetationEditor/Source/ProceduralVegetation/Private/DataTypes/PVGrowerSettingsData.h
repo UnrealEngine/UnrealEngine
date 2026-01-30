@@ -133,7 +133,7 @@ public:
 };
 
 USTRUCT()
-struct FPVDataTypeInfoGrowerAngle : public FPCGDataTypeInfo
+struct FPVDataTypeInfoGrowerRandomAngle : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
@@ -146,7 +146,7 @@ struct FPVDataTypeInfoGrowerAngle : public FPCGDataTypeInfo
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerAngleData : public UPCGData
+class UPVGrowerRandomAngleData : public UPCGData
 {
 	GENERATED_BODY()
 
@@ -154,7 +154,7 @@ public:
 	FPVRandomAngleParams Params;
 	
 	//~ Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerAngle)
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerRandomAngle)
 	PV_GROWER_SETTINGS_OVERRIDE_CRC(Params);
 	//~ End UPCGData interface
 };

@@ -10,7 +10,7 @@ PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrowerLateral, UPVGrowerLateralData);
 PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrowerTrunkGrowth, UPVGrowerTrunkGrowthData);
 PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrowerPhototropism, UPVGrowerPhototropismData);
 PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrowerAgeSenescence, UPVGrowerAgeSenescenceData);
-PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrowerAngle, UPVGrowerAngleData);
+PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrowerRandomAngle, UPVGrowerRandomAngleData);
 PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrowerLeafGrowth, UPVGrowerLeafGrowthData);
 PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrowerBranching, UPVGrowerBranchingData);
 PCG_DEFINE_TYPE_INFO(FPVDataTypeInfoGrowerGravity, UPVGrowerGravityData);

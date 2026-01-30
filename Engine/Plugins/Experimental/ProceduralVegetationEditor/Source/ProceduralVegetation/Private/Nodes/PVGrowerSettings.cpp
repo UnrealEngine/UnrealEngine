@@ -24,10 +24,10 @@ namespace GrowerPinsLabels
 	const FName AgeSenescenceInputLabel = TEXT("AgeSenescence");
 	const FName GuideInputLabel = TEXT("Guide");
 	const FName GravityInputLabel = TEXT("Gravity");
-	const FName LeafGrowthInputLabel = TEXT("Leaf Growth");
-	const FName TrunkGrowthInputLabel = TEXT("Trunk Growth");
+	const FName LeafGrowthInputLabel = TEXT("LeafGrowth");
+	const FName TrunkGrowthInputLabel = TEXT("TrunkGrowth");
 	const FName BranchingInputLabel = TEXT("Branching");
-	const FName AngleInputLabel = TEXT("Angle");
+	const FName RandomAngleInputLabel = TEXT("RandomAngle");
 }
 
 
@@ -91,9 +91,9 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	AgeSenescencePin.SetAllowMultipleConnections(false);
 	AgeSenescencePin.SetAdvancedPin();
 
-	FPCGPinProperties& AngePin = Properties.Emplace_GetRef(GrowerPinsLabels::AngleInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerAngle::AsId()});
-	AngePin.SetAllowMultipleConnections(false);
-	AngePin.SetAdvancedPin();
+	FPCGPinProperties& RandomAnglePin = Properties.Emplace_GetRef(GrowerPinsLabels::RandomAngleInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerRandomAngle::AsId()});
+	RandomAnglePin.SetAllowMultipleConnections(false);
+	RandomAnglePin.SetAdvancedPin();
 
 	FPCGPinProperties& LeafGrowthPin = Properties.Emplace_GetRef(GrowerPinsLabels::LeafGrowthInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerLeafGrowth::AsId()});
 	LeafGrowthPin.SetAllowMultipleConnections(false);
@@ -176,9 +176,9 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 
-		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(GrowerPinsLabels::AngleInputLabel))
+		for (const FPCGTaggedData& TaggedData : InContext->InputData.GetInputsByPin(GrowerPinsLabels::RandomAngleInputLabel))
 		{
-			if (const UPVGrowerAngleData* Data = Cast<UPVGrowerAngleData>(TaggedData.Data))
+			if (const UPVGrowerRandomAngleData* Data = Cast<UPVGrowerRandomAngleData>(TaggedData.Data))
 			{
 				GrowerParams.RandomAngle = Data->Params;
 			}

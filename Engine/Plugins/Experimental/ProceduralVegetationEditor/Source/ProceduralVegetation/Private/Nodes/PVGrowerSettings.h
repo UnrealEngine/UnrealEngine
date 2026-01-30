@@ -32,7 +32,7 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = Settings, meta=( ShowOnlyInnerProperties ))
+	UPROPERTY(EditAnywhere, Category = Settings, meta=( ShowOnlyInnerProperties, PCG_Overridable))
 	FPVGrowerParams GrowerParams;
 };
 
