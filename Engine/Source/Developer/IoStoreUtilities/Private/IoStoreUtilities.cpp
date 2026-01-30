@@ -4750,7 +4750,14 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 
 		if (bIsOptionalSegmentChunk)
 		{
-			ContainerTarget->OptionalSegmentIoStoreWriter->Append(ChunkId, WriteRequestManager.Read(TargetFile), WriteOptions);
+			if (ContainerTarget->OptionalSegmentIoStoreWriter.IsValid())
+			{ 
+				ContainerTarget->OptionalSegmentIoStoreWriter->Append(ChunkId, WriteRequestManager.Read(TargetFile), WriteOptions);
+			}
+			else
+			{
+				UE_LOG(LogIoStore, Display, TEXT("Attempted to write to optionalSegmentIoStoreWriter, but optional segment was invalid for targetfile %s"), *TargetFile.DestinationPath);
+			}
 		}
 		else
 		{

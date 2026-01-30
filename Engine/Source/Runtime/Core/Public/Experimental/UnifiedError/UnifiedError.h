@@ -471,7 +471,11 @@ namespace UE::UnifiedError
 		template<typename T>
 		void PushErrorContext(T&& InErrorStruct, const EDetailFilter& InDetailFilter = EDetailFilter::Default)
 		{
-			PushErrorDetails(TRefCountPtr<IErrorDetails>(new TErrorDetails<T>(MoveTemp(InErrorStruct), InDetailFilter)));
+			const T* ExistingErrorContext = GetErrorContext<T>();
+			if (!ExistingErrorContext) // it's expected that only one instance of each type is inserted
+			{
+				PushErrorDetails(TRefCountPtr<IErrorDetails>(new TErrorDetails<T>(MoveTemp(InErrorStruct), InDetailFilter)));
+			}
 		}
 
 		template<typename T>
