@@ -404,7 +404,7 @@ namespace Chaos::Rigids::Async
 			UE_LOGFMT(
 				LogRigidPhysics, Error, 
 				"InitTransform and UpdateTransform on Static or Kinematic Body '{0}' not supported on the Physics Thread. Transform would diverge from Game Thread.", 
-				GetProxyAPI()->DebugName().IsValid()? **GetProxyAPI()->DebugName() : TEXT("Unknown")
+				*GetDebugName()
 				);
 			return;
 		}
@@ -460,6 +460,17 @@ namespace Chaos::Rigids::Async
 		//FGenericParticleHandle ParticleHandle = Proxy->GetHandle_LowLevel();
 		//return ParticleHandle->SetM(InMass);
 	}
+	
+	const FString FRigidBodyAsyncPT::GetDebugName() const
+	{
+		static FString UnknownName(TEXT("Unknown"));
+#if CHAOS_DEBUG_NAME
+		const FRigidBodyHandle_Internal* ProxyAPI = GetProxyAPI();
+		return ProxyAPI->DebugName().IsValid() ? *ProxyAPI->DebugName() : UnknownName;
+#else
+		return UnknownName;
+#endif
+	};
 }
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

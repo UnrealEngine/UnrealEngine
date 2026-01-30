@@ -530,7 +530,7 @@ namespace UE::Physics
 	template<typename ContextType>
 	TRigidBodyPtr<ContextType> TRigidBodyContainerPtrImpl<ContextType>::CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType) const
 	{
-		return BodyContainerRaw >CreateBody(InName, InMovementType);
+		return BodyContainerRaw->CreateBody(InName, InMovementType);
 	}
 
 	template<typename ContextType>

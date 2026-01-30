@@ -129,7 +129,7 @@ namespace Chaos::LowLevelTest
 		UE_LOG(LogRigidPhysics, Error, TEXT("Benchmarks with asserts enabled will not give best results"));
 #endif
 
-		int32 NumBodies = 10000;
+		int32 NumBodies = 3000;
 		FTransform Transform = FTransform::Identity;
 
 		FRigidFactoryAsync Factory;
@@ -204,7 +204,7 @@ namespace Chaos::LowLevelTest
 		using namespace Chaos;
 		using namespace UE::Physics;
 
-		int32 NumBodies = 10000;
+		int32 NumBodies = 3000;
 		FTransform Transform = FTransform::Identity;
 
 		FChaosTestScene Scene;

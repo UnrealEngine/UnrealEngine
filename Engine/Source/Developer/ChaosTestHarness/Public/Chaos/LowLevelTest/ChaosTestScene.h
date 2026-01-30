@@ -5,6 +5,8 @@
 #include "Chaos/ImplicitFwd.h"
 #include "Chaos/SimCallbackObject.h"
 
+class FChaosScene;
+
 namespace Chaos
 {
 	class FPBDRigidsSolver;
@@ -55,7 +57,8 @@ namespace Chaos::LowLevelTest
 		UE_INTERNAL CHAOSTESTHARNESS_API void SetCollisionCallback(const TFunction<void(const Chaos::FCollisionEventData&)>& InCollisionCallback);
 
 	private:
-
+		void CreateScene();
+		void DestroyScene();
 		void CreateSolver();
 		void DestroySolver();
 
@@ -68,6 +71,7 @@ namespace Chaos::LowLevelTest
 		void OnCollision(const Chaos::FCollisionEventData& CollisionEventData);
 
 	private:
+		FChaosScene* Scene = nullptr;
 		Chaos::FPBDRigidsSolver* Solver;
 		TArray<Chaos::FSingleParticlePhysicsProxy*> Proxies;
 		TFunction<void(const Chaos::FCollisionEventData&)> CollisionCallback;

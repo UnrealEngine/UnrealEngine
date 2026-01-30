@@ -7,6 +7,7 @@
 #include "EventsData.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "Chaos/ChaosScene.h"
 
 
 namespace Chaos::LowLevelTest
@@ -15,12 +16,14 @@ namespace Chaos::LowLevelTest
 	FChaosTestScene::FChaosTestScene()
 		: NumTicks(0)
 	{
+		CreateScene();
 		CreateSolver();
 	}
 
 	FChaosTestScene::~FChaosTestScene()
 	{
 		DestroySolver();
+		DestroyScene();
 	}
 
 	Chaos::FPBDRigidsSolver* FChaosTestScene::GetSolver()
@@ -134,12 +137,25 @@ namespace Chaos::LowLevelTest
 		CollisionCallback = InCollisionCallback;
 	}
 
+	void FChaosTestScene::CreateScene()
+	{
+		float AsyncDt = -1.0f;
+		Scene = new FChaosScene(nullptr, AsyncDt);
+	}
+
+	void FChaosTestScene::DestroyScene()
+	{
+		delete Scene;
+		Scene = nullptr;
+	}
+
 	void FChaosTestScene::CreateSolver()
 	{
 		using namespace Chaos;
 
 		const float AsyncDt = -1.0f;	// No async
 		Solver = FChaosSolversModule::GetModule()->CreateSolver(nullptr, AsyncDt, Chaos::EThreadingMode::SingleThread, TEXT("Collision Test Scene"));
+		Solver->PhysSceneHack = Scene;
 
 		Chaos::FEventManager* EventManager = Solver->GetEventManager();
 		EventManager->RegisterHandler<Chaos::FCollisionEventData>(Chaos::EEventType::Collision, this, &FChaosTestScene::OnCollision);

@@ -143,6 +143,7 @@ namespace Chaos::Rigids::Async
 
 	private:
 		UE_INTERNAL void SetTransform(const FTransform& InTransform, bool bIsTeleport);
+		const FString GetDebugName() const;
 
 		UE::Physics::FRigidBodyHandle Handle;
 		FSingleParticlePhysicsProxy* Proxy;
