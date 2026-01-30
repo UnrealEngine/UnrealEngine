@@ -262,6 +262,11 @@ void UHLODLayer::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 	{
 		InHashBuilder.HashField(HLODModifierClass->GetPathName(), GET_MEMBER_NAME_CHECKED(UHLODLayer, HLODModifierClass));
 	}
+
+	if (bForceRayTracingFarField)
+	{
+		InHashBuilder.HashField(bForceRayTracingFarField, GET_MEMBER_NAME_CHECKED(UHLODLayer, bForceRayTracingFarField));
+	}
 }
 
 bool UHLODLayer::MustBeLoadedOnServer() const

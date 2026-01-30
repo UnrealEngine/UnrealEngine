@@ -1006,11 +1006,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					if (UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh())
 					{
-						// If the HLOD process did create this static mesh
-						if (StaticMesh->GetPackage() == HLODBuildContext.AssetsOuter)
+						// Set up ray tracing far fields for always loaded HLODs (only for HLOD-created meshes)
+						// or if requested by the HLOD layer (for any mesh that supports ray tracing)
+						if (StaticMesh->bSupportRayTracing)
 						{
-							// Set up ray tracing far fields for always loaded HLODs
-							if (!HLODActor->GetIsSpatiallyLoaded() && StaticMesh->bSupportRayTracing)
+							const bool bIsHLODCreatedMesh = StaticMesh->GetPackage() == HLODBuildContext.AssetsOuter;
+							if ((bIsHLODCreatedMesh && !HLODActor->GetIsSpatiallyLoaded()) || HLODLayer->GetForceRayTracingFarField())
 							{
 								StaticMeshComponent->bRayTracingFarField = true;
 							}

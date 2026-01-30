@@ -57,6 +57,7 @@ public:
 	const UHLODBuilderSettings* GetHLODBuilderSettings() const { return HLODBuilderSettings; }
 	const TSubclassOf<AWorldPartitionHLOD> GetHLODActorClass() const { return HLODActorClass; }
 	const TSubclassOf<UWorldPartitionHLODModifier> GetHLODModifierClass() const { return HLODModifierClass; }
+	bool GetForceRayTracingFarField() const { return bForceRayTracingFarField; }
 	UHLODLayer* GetParentLayer() const { return ParentLayer; }
 	void SetParentLayer(UHLODLayer* InParentLayer) { ParentLayer = InParentLayer; }
 	UHLODLayer* GetLinkedLayer() const { return LinkedLayer; }
@@ -132,6 +133,14 @@ private:
 	/** HLOD Modifier class, to allow changes to the HLOD at runtime */
 	UPROPERTY(EditAnywhere, Category = General, AdvancedDisplay, meta = (DisplayName = "HLOD Modifier Class"))
 	TSubclassOf<UWorldPartitionHLODModifier> HLODModifierClass;
+
+	/**
+	 * When enabled, static mesh components generated for this HLOD layer will be included in the ray tracing far field,
+	 * even if the HLOD is spatially loaded. This is useful for cases where the last HLOD level is spatially
+	 * loaded but should still contribute to ray traced reflections and global illumination.
+	 */
+	UPROPERTY(EditAnywhere, Category = General, AdvancedDisplay)
+	uint32 bForceRayTracingFarField : 1;
 
 	friend class FWorldPartitionHLODLayerDetailsCustomization;
 
