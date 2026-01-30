@@ -408,6 +408,7 @@ struct FInstallBundleSourceUpdateContentResultInfo
 	TSet<FString> NonUFSShaderLibPaths;
 	TArray<TUniquePtr<UE::IoStore::FOnDemandMountArgs>> OnDemandMountArgs;
 	FPakMountOptions MountOptions;
+	int32 PakOrder = INDEX_NONE;
 	FString ProjectName;
 
 	uint64 CurrentInstallSize = 0;

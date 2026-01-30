@@ -156,6 +156,7 @@ protected:
 		TArray<TPair<FString, FPakMountOptions>> ContentPaths;
 		TArray<FString> AdditionalRootDirs;
 		FString ProjectName;
+		int32 PakOrder = INDEX_NONE;
 		bool bContainsChunks = false;
 	};
 
@@ -568,7 +569,7 @@ protected:
 
 	UE_API void MountPaks(FContentRequestRef Request);
 
-	static UE_API bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, UE::UnifiedError::FError>& OutResult, ELogVerbosity::Type LogVerbosityOverride);
+	static UE_API bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, UE::UnifiedError::FError>& OutResult, ELogVerbosity::Type LogVerbosityOverride, const int32 PakOrder = INDEX_NONE);
 
 	UE_API void UnmountPaks(FContentReleaseRequestRef Request);
 
