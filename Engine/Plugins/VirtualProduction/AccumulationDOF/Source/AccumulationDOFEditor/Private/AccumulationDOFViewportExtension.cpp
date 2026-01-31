@@ -62,15 +62,15 @@ static float GetCameraFilmbackAspectRatio(const UCineCameraComponent* CineCam)
 	}
 
 	// Desqueezed aspect ratio
-	float AspectRatio = (SensorWidth * SqueezeFactor) / SensorHeight;
+	float FilmbackAspectRatio = (SensorWidth * SqueezeFactor) / SensorHeight;
 
 	// Apply crop aspect ratio
 	if (CineCam->CropSettings.AspectRatio > 0.0f)
 	{
-		AspectRatio = CineCam->CropSettings.AspectRatio;
+		FilmbackAspectRatio = CineCam->CropSettings.AspectRatio;
 	}
 
-	return AspectRatio;
+	return FilmbackAspectRatio;
 }
 
 
