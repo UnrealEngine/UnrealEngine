@@ -15,6 +15,8 @@
 #include "ChaosFlesh/FleshComponent.h"
 #include "Editor/FleshEditorStyle.h"
 
+#include "ChaosFleshRendering/FleshTetrahedronRenderableType.h"
+
 #define LOCTEXT_NAMESPACE "FleshEditor"
 
 void IChaosFleshEditorPlugin::StartupModule()
@@ -81,6 +83,8 @@ void IChaosFleshEditorPlugin::StartupModule()
 		UDeformableSolverComponent::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FDeformableInterfaceDetails::MakeInstance));
 
+	// Register render types
+	UE::Flesh::Private::RegisterFleshTetrahedronRenderableTypes();
 }
 
 void IChaosFleshEditorPlugin::ShutdownModule()
