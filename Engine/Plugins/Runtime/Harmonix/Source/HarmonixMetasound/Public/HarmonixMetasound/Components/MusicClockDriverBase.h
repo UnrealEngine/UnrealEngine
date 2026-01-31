@@ -70,8 +70,8 @@ public:
 	float CurrentBarsPerSecond = 0.0f;
 	float CurrentClockAdvanceRate = 1.0f;
 
-	FMidiSongPos CurrentSongPos[(int32)ECalibratedMusicTimebase::Count];
-	FMidiSongPos PrevSongPos[(int32)ECalibratedMusicTimebase::Count];
+	TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count> CurrentSongPos;
+	TStaticArray<FMidiSongPos, (int32)ECalibratedMusicTimebase::Count> PrevSongPos;
 
 	// TODO shouldn't these deltas be rolled into the MidiSongPos?
 	float DeltaBarF[(int32)ECalibratedMusicTimebase::Count];

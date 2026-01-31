@@ -25,7 +25,7 @@ namespace HarmonixMetasound
 	class FMidiClock;
 }
 
-UENUM()
+UENUM(BlueprintType)
 enum class EMidiFileQuantizeDirection : uint8
 {
 	Nearest = 0,
