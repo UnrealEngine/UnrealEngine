@@ -552,7 +552,7 @@ namespace UE::Interchange::Private
 		// Find root bone of each skeleton
 		for (const ufbx_node* Node : Parser.Scene->nodes)
 		{
-			if (Node->bone)
+			if (Node->bone || BoneToMeshIdToGeometryToBone.Contains(Node))
 			{
 				if (const ufbx_node* SkeletonRoot = SceneUtils::FindSkeletonRoot(Parser, Node))
 				{
