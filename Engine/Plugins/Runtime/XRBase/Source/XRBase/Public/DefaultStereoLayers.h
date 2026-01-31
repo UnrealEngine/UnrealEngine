@@ -32,7 +32,6 @@ public:
 	/** IStereoLayers interface */
 	UE_API virtual TArray<FTextureRHIRef, TInlineAllocator<2>> GetDebugLayerTextures_RenderThread() override;
 	UE_API TArray<FTextureRHIRef, TInlineAllocator<2>> GetDebugLayerTexturesImpl_RenderThread();
-	UE_API virtual void GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture) override final;
 
 	/** Experimental method */
 	struct FStereoLayerToRenderTransfer
@@ -45,7 +44,6 @@ public:
 		FBox2D UVRect;
 		FTransform Transform;
 		FTextureResource* Texture;
-		FTextureRHIRef Texture_Deprecated;
 
 #if WITH_EDITOR
 		FString Name;	

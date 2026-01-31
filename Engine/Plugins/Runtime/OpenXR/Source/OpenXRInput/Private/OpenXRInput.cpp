@@ -428,12 +428,6 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 			FString KeyPrefix;
 			XrPath Path = XR_NULL_PATH;
 			bool HasHaptics = false;
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (Plugin->GetInteractionProfile(Instance, KeyPrefix, Path, HasHaptics) && Path != XR_NULL_PATH)
-			{
-				Profiles.Add(KeyPrefix, FInteractionProfile(Path, HasHaptics));
-			}
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 			KeyPrefixes.Reset();
 			Paths.Reset();

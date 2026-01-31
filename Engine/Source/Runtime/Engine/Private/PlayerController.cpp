@@ -42,7 +42,6 @@
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "IXRCamera.h"
-#include "LegacyIXRInput.h"
 #include "GameFramework/TouchInterface.h"
 #include "DisplayDebugHelpers.h"
 #include "MoviePlayerProxy.h"
@@ -2430,20 +2429,8 @@ bool APlayerController::InputKey(const FInputKeyEventArgs& Params)
 			bResult = PlayerInput->InputKey(Params);
 		}
 	}
-	// But we need special case XR handling for non-analog values...
 	else
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (GEngine->XRSystem.IsValid())
-		{
-			IXRInput* XRInput = GEngine->XRSystem->GetXRInput();
-			if (XRInput && XRInput->HandleInputKey(PlayerInput, Params.Key, Params.Event, Params.AmountDepressed, Params.IsGamepad()))
-			{
-				return true;
-			}
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		if (PlayerInput)
 		{
 			bResult = PlayerInput->InputKey(Params);
@@ -2526,17 +2513,6 @@ bool APlayerController::InputTouch(
 	uint32 TouchpadIndex,
 	const uint64 Timestamp)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (GEngine->XRSystem.IsValid())
-	{
-		IXRInput* XRInput = GEngine->XRSystem->GetXRInput();
-		if(XRInput && XRInput->HandleInputTouch(Handle, Type, TouchLocation, Timestamp, TouchpadIndex))
-		{
-			return true;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	bool bResult = false;
 	if (PlayerInput)
 	{

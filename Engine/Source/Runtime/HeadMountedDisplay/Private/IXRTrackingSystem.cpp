@@ -12,16 +12,10 @@ const int32 IXRTrackingSystem::HMDDeviceId;
 
 void IXRTrackingSystem::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OnBeginRendering_RenderThread(GraphBuilder.RHICmdList, ViewFamily);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void IXRTrackingSystem::OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OnLateUpdateApplied_RenderThread(GraphBuilder.RHICmdList, NewRelativeTransform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void IXRTrackingSystem::GetHMDData(UObject* WorldContext, FXRHMDData& HMDData)

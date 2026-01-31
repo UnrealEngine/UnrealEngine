@@ -2438,9 +2438,6 @@ void FOpenXRHMD::DestroySession()
 		BackgroundCompositedEmulatedLayers.Reset();
 		EmulatedFaceLockedLayers.Reset();
 		VisibleLayerIds.Reset();
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		VisibleLayerIds_RenderThread.Reset();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		PipelinedLayerStateRendering.ColorSwapchain.Reset();
 		PipelinedLayerStateRendering.DepthSwapchain.Reset();
@@ -3257,10 +3254,6 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 			[this, SwapchainUpdates = MoveTemp(SwapchainUpdates),
 			LayersToRender = MoveTemp(LayersToRender), XVisibleLayerIds=this->VisibleLayerIds](FRHICommandListImmediate& RHICmdList) mutable
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					VisibleLayerIds_RenderThread = MoveTemp(XVisibleLayerIds);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 				TArray<FOpenXRLayer> NativeLayersBackup = MoveTemp(NativeLayers);
 				NativeLayers.Reset(SwapchainUpdates.Num());
 
@@ -3356,7 +3349,7 @@ void FOpenXRHMD::MarkTextureForUpdate(uint32 LayerId)
 
 void FOpenXRHMD::ConfigureLayerSwapchains(const FLayerToUpdateSwapchain& Update, FOpenXRLayer& Layer)
 {
-	auto GetTexture = [](FTextureResource* Resource, ETextureDimension Dimension, const FTextureRHIRef& DeprecatedRef) -> FTextureRHIRef
+	auto GetTexture = [](FTextureResource* Resource, ETextureDimension Dimension) -> FTextureRHIRef
 	{
 		if (Resource)
 		{
@@ -3367,14 +3360,12 @@ void FOpenXRHMD::ConfigureLayerSwapchains(const FLayerToUpdateSwapchain& Update,
 			}
 			return nullptr;
 		}
-		return DeprecatedRef;
+		return nullptr;
 	};
 
 	ETextureDimension TargetDimension = ETextureDimension::Texture2D;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FTextureRHIRef Texture = GetTexture(Update.TextureResource, TargetDimension, Update.Desc.Texture);
-	FTextureRHIRef LeftTexture = GetTexture(Update.LeftTextureResource, TargetDimension, Update.Desc.LeftTexture);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FTextureRHIRef Texture = GetTexture(Update.TextureResource, TargetDimension);
+	FTextureRHIRef LeftTexture = GetTexture(Update.LeftTextureResource, TargetDimension);
 	bool bStaticSwapchain = !(Layer.Desc.Flags & LAYER_FLAG_TEX_CONTINUOUS_UPDATE);
 	Layer.RightEye.ConfigureSwapchain(Session, RenderBridge, Texture, bStaticSwapchain);
 	Layer.LeftEye.ConfigureSwapchain(Session, RenderBridge, LeftTexture, bStaticSwapchain);
@@ -3415,13 +3406,6 @@ void FOpenXRHMD::SetupFrameLayers_RenderThread(FRDGBuilder& GraphBuilder)
 
 		PipelinedLayerStateRendering.NativeOverlays.Append(Headers);
 		UpdateLayerSwapchainTexture(Layer, GraphBuilder);
-	}
-
-	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Module->OnSetupLayers_RenderThread(Session, VisibleLayerIds_RenderThread);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -3570,9 +3554,7 @@ void FOpenXRHMD::DrawBackgroundCompositedEmulatedLayers_RenderThread(FRDGBuilder
 		{
 			RHICmdList.SetViewport((float)RenderParams.Viewport.Min.X, (float)RenderParams.Viewport.Min.Y, 0.0f, (float)RenderParams.Viewport.Max.X, (float)RenderParams.Viewport.Max.Y, 1.0f);
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (bSplashIsShown || !EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::BackgroundLayerVisible))
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			if (!EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::BackgroundLayerVisible))
 			{
 				DrawClearQuad(RHICmdList, FLinearColor::Black);
 			}
@@ -4180,24 +4162,6 @@ TArray<FTextureRHIRef, TInlineAllocator<2>> FOpenXRHMD::GetDebugLayerTextures_Re
 		}
 	}
 	return DebugLayers;
-}
-
-void FOpenXRHMD::GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture)
-{
-	check(IsInRenderingThread());
-
-	Texture = nullptr;
-	LeftTexture = nullptr;
-
-	for (FOpenXRLayer& Layer : NativeLayers)
-	{
-		if (Layer.Desc.Id == LayerId)
-		{
-			Texture = Layer.RightEye.Texture;
-			LeftTexture = Layer.LeftEye.Texture;
-			return;
-		}
-	}
 }
 
 void FOpenXRHMD::RequestExitApp()

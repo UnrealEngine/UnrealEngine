@@ -11,7 +11,6 @@
 #include "XRRenderBridge.h"
 #include "XRSwapChain.h"
 #include "SceneViewExtension.h"
-#include "StereoLayerManager.h"
 #include "DefaultSpectatorScreenController.h"
 #include "IHeadMountedDisplayVulkanExtensions.h"
 #include "IOpenXRExtensionPluginDelegates.h"
@@ -450,7 +449,6 @@ public:
 
 	/** IStereoLayers */
 	virtual TArray<FTextureRHIRef, TInlineAllocator<2>> GetDebugLayerTextures_RenderThread() override;
-	virtual void GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture) override final;
 
 	/** IOpenXRExtensionPluginDelegates */
 public:
@@ -619,8 +617,6 @@ private:
 	bool					bLayerSupportOpenXRCompliant;
 	bool					bOpenXRForceStereoLayersEmulationCVarCachedValue;
 	TArray<uint32>			VisibleLayerIds;
-	UE_DEPRECATED(5.6, "This will no longer be needed once OnSetupLayers_RenderThread is removed")
-	TArray<uint32>			VisibleLayerIds_RenderThread;
 	TArray<FDefaultStereoLayers::FStereoLayerToRender> BackgroundCompositedEmulatedLayers;
 	TArray<FDefaultStereoLayers::FStereoLayerToRender> EmulatedFaceLockedLayers;
 	TArray<FDefaultStereoLayers::FStereoLayerToRender> EmulatedLayers;

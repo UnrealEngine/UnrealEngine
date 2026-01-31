@@ -102,7 +102,12 @@ void FDefaultStereoLayers::StereoLayerRender(
 	// For each layer
 	for (const FStereoLayerToRender& Layer : LayersToRender)
 	{
-		check(Layer.Texture != nullptr && !(Layer.Flags & LAYER_FLAG_HIDDEN));
+		// We should have tested for this when building the LayersToRender array, but just in case lets check here.
+		if (Layer.Texture == nullptr || (Layer.Flags & LAYER_FLAG_HIDDEN))
+		{
+			continue;
+		}
+
 		const bool bIsOpaque = (Layer.Flags & LAYER_FLAG_TEX_NO_ALPHA_CHANNEL) != 0;
 		const bool bIsExternal = (Layer.Flags & LAYER_FLAG_TEX_EXTERNAL) != 0;
 		bool bPipelineStateNeedsUpdate = false;
@@ -187,6 +192,11 @@ void FDefaultStereoLayers::StereoLayerRender(
 	const FDefaultStereoLayers_LayerRenderParams& RenderParams)
 {
 	check(IsInRenderingThread());
+
+	if (Layer.Texture == nullptr || (Layer.Flags & LAYER_FLAG_HIDDEN))
+	{
+		return;
+	}
 
 	RHICmdList.SetViewport(
 		(float)RenderParams.Viewport.Min.X,
@@ -299,9 +309,6 @@ FDefaultStereoLayers::FStereoLayerToRenderTransfer::FStereoLayerToRenderTransfer
 	, UVRect(Desc.UVRect)
 	, Transform(Desc.Transform)
 	, Texture(Desc.TextureObj.IsValid() ? Desc.TextureObj->GetResource() : nullptr)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, Texture_Deprecated(Desc.Texture)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 }
 
@@ -313,7 +320,7 @@ FDefaultStereoLayers::FStereoLayerToRender::FStereoLayerToRender(const FStereoLa
 	, QuadSize(Transfer.QuadSize)
 	, UVRect(Transfer.UVRect)
 	, Transform(Transfer.Transform)
-	, Texture(Transfer.Texture ? Transfer.Texture->GetTextureRHI() : Transfer.Texture_Deprecated)
+	, Texture(Transfer.Texture ? Transfer.Texture->GetTextureRHI() : nullptr)
 #if WITH_EDITOR
 	 , Name(Transfer.Name)
 #endif
@@ -354,9 +361,7 @@ void FDefaultStereoLayers::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	SceneLayers.Sort(SortLayersPredicate);
 	OverlayLayers.Sort(SortLayersPredicate);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bool bClearLayerBackgroundThisFrame = bSplashIsShown || !IsBackgroundLayerVisible();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	bool bClearLayerBackgroundThisFrame = !IsBackgroundLayerVisible();
 
 	ENQUEUE_RENDER_COMMAND(FDefaultStereoLayers_CommitLayersToRender)(
 		[this, SceneLayers = MoveTemp(SceneLayers), OverlayLayers = MoveTemp(OverlayLayers), bClearLayerBackgroundThisFrame](FRHICommandListImmediate& RHICmdList) mutable
@@ -500,31 +505,6 @@ TArray<FTextureRHIRef, TInlineAllocator<2>> FDefaultStereoLayers::GetDebugLayerT
 	}
 
 	return DebugLayers;
-}
-
-void FDefaultStereoLayers::GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture)
-{
-	check(IsInRenderingThread());
-
-	Texture = nullptr;
-	LeftTexture = nullptr;
-
-	for (const FStereoLayerToRender& Layer : SortedSceneLayers)
-	{
-		if (Layer.Id == LayerId)
-		{
-			Texture = Layer.Texture;
-			return;
-		}
-	}
-	for (const FStereoLayerToRender& Layer : SortedOverlayLayers)
-	{
-		if (Layer.Id == LayerId)
-		{
-			Texture = Layer.Texture;
-			return;
-		}
-	}
 }
 
 TArray<FTextureRHIRef, TInlineAllocator<2>> FDefaultStereoLayers::GetDebugLayerTextures_RenderThread()

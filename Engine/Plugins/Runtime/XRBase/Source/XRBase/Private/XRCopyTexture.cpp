@@ -185,37 +185,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FXRCopyTexturePass, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void AddXRCopyTexturePass(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, FRDGTextureRef SrcTexture, FIntRect SrcRect,
-									FRDGTextureRef DstTexture, FIntRect DstRect, const FXRCopyTextureOptions& Options)
-{
-	bool bIsArrayCopy = DstTexture->Desc.Dimension == ETextureDimension::Texture2DArray && SrcTexture->Desc.Dimension == ETextureDimension::Texture2DArray;
-	int TotalSlices = bIsArrayCopy ? FMath::Min(DstTexture->Desc.ArraySize, SrcTexture->Desc.ArraySize) : 1;
-
-	bool bSrcHasMips = SrcTexture->Desc.NumMips > 1;
-	int TotalMips = (Options.bOutputMipChain && bSrcHasMips) ? DstTexture->Desc.NumMips : 1;
-	for (int ArraySlice = 0; ArraySlice < TotalSlices; ArraySlice++)
-	{
-		for (int MipLevel = 0; MipLevel < TotalMips; ++MipLevel)
-		{
-			FXRCopyTexturePass *Params = GraphBuilder.AllocParameters<FXRCopyTexturePass>();
-			Params->SrcTexture = SrcTexture;
-			Params->RenderTargets[0] = FRenderTargetBinding(DstTexture, Options.LoadAction, MipLevel, ArraySlice);
-			GraphBuilder.AddPass(MoveTemp(Name), Params, ERDGPassFlags::Raster,
-				[SrcTexture, SrcRect, DstTexture, DstRect, Options, ArraySlice, MipLevel](FRHICommandListImmediate& RHICmdList)
-				{
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					XRCopyTexture_InRenderPass(RHICmdList, SrcTexture->GetRHI(), SrcRect, DstTexture->GetRHI(), DstRect, Options, ArraySlice, MipLevel);
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				});
-		}
-	}
-
-	if (Options.bOutputMipChain && DstTexture->Desc.NumMips > 1 && !bSrcHasMips)
-	{
-		FGenerateMips::Execute(GraphBuilder, Options.FeatureLevel, DstTexture);
-	}
-}
-
 void XRCopyTexture_InRenderPass(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture,
 	FIntRect DstRect, const FXRCopyTextureOptions& Options, uint32 ArraySlice, uint32 MipLevel)
 {
@@ -374,4 +343,34 @@ void XRCopyTexture_InRenderPass(FRHICommandListImmediate& RHICmdList, FRHITextur
 		FIntPoint(1, 1),
 		VertexShader,
 		EDRF_Default);
+}
+
+
+void AddXRCopyTexturePass(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, FRDGTextureRef SrcTexture, FIntRect SrcRect,
+									FRDGTextureRef DstTexture, FIntRect DstRect, const FXRCopyTextureOptions& Options)
+{
+	bool bIsArrayCopy = DstTexture->Desc.Dimension == ETextureDimension::Texture2DArray && SrcTexture->Desc.Dimension == ETextureDimension::Texture2DArray;
+	int TotalSlices = bIsArrayCopy ? FMath::Min(DstTexture->Desc.ArraySize, SrcTexture->Desc.ArraySize) : 1;
+
+	bool bSrcHasMips = SrcTexture->Desc.NumMips > 1;
+	int TotalMips = (Options.bOutputMipChain && bSrcHasMips) ? DstTexture->Desc.NumMips : 1;
+	for (int ArraySlice = 0; ArraySlice < TotalSlices; ArraySlice++)
+	{
+		for (int MipLevel = 0; MipLevel < TotalMips; ++MipLevel)
+		{
+			FXRCopyTexturePass *Params = GraphBuilder.AllocParameters<FXRCopyTexturePass>();
+			Params->SrcTexture = SrcTexture;
+			Params->RenderTargets[0] = FRenderTargetBinding(DstTexture, Options.LoadAction, MipLevel, ArraySlice);
+			GraphBuilder.AddPass(MoveTemp(Name), Params, ERDGPassFlags::Raster,
+				[SrcTexture, SrcRect, DstTexture, DstRect, Options, ArraySlice, MipLevel](FRHICommandListImmediate& RHICmdList)
+				{
+					XRCopyTexture_InRenderPass(RHICmdList, SrcTexture->GetRHI(), SrcRect, DstTexture->GetRHI(), DstRect, Options, ArraySlice, MipLevel);
+				});
+		}
+	}
+
+	if (Options.bOutputMipChain && DstTexture->Desc.NumMips > 1 && !bSrcHasMips)
+	{
+		FGenerateMips::Execute(GraphBuilder, Options.FeatureLevel, DstTexture);
+	}
 }

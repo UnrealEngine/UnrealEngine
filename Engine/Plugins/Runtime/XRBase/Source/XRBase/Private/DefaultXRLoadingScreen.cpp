@@ -132,10 +132,6 @@ void FDefaultXRLoadingScreen::DoShowSplash(FSplashData& Splash)
 
 	LayerDesc.TextureObj = Splash.Desc.TextureObj;
 	LayerDesc.LeftTextureObj = Splash.Desc.LeftTextureObj;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	LayerDesc.Texture = Splash.Desc.Texture;
-	LayerDesc.LeftTexture = Splash.Desc.LeftTexture;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LayerDesc.Flags = IStereoLayers::LAYER_FLAG_QUAD_PRESERVE_TEX_RATIO
 		| (Splash.Desc.bIgnoreAlpha ? IStereoLayers::LAYER_FLAG_TEX_NO_ALPHA_CHANNEL  : 0)
 		| (Splash.Desc.bIsDynamic   ? IStereoLayers::LAYER_FLAG_TEX_CONTINUOUS_UPDATE : 0)
