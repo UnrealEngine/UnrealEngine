@@ -10,6 +10,25 @@ FGameFeatureStateHandle::~FGameFeatureStateHandle()
 	ReleaseAndUnregister();
 }
 
+FGameFeatureStateHandle::FGameFeatureStateHandle(FGameFeatureStateHandle&& Other)
+	: UniqueId(Other.UniqueId)
+{
+	Other.UniqueId.Invalidate();
+}
+
+FGameFeatureStateHandle& FGameFeatureStateHandle::operator=(FGameFeatureStateHandle&& Other)
+{
+	if (this != &Other)
+	{
+		ReleaseAndUnregister();
+
+		UniqueId = Other.UniqueId;
+		Other.UniqueId.Invalidate();
+	}
+
+	return *this;
+}
+
 bool FGameFeatureStateHandle::InitAndRegister(const FString& Owner, EGameFeatureStateHandleOptions Options)
 {
 	if (IsValid())

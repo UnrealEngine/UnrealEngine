@@ -173,10 +173,13 @@ void FGameFeatureStateHandleReferenceController::RegisterNewStateHandle(const FG
 
 void FGameFeatureStateHandleReferenceController::UnregisterStateHandle(const FGameFeatureStateHandle& StateHandle)
 {
-	FScopeLock Lock(&Internal->StateHandlesLock);
-	UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Unregistereing and invalidating StateHandle: %s %i"), *StateHandle.ToString(), Internal->StateHandles.Num());
+	if (!IsEngineExitRequested())
+	{
+		FScopeLock Lock(&Internal->StateHandlesLock);
+		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Unregistereing and invalidating StateHandle: %s %i"), *StateHandle.ToString(), Internal->StateHandles.Num());
 
-	Internal->StateHandles.Remove(StateHandle.GetUniqueId());
+		Internal->StateHandles.Remove(StateHandle.GetUniqueId());
+	}
 }
 
 // TODO possibly its faster/better to write an EnumerateOverDepends + a lambda callback to avoid storing a data structure to return

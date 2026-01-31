@@ -36,8 +36,8 @@ public:
 	FGameFeatureStateHandle(const FGameFeatureStateHandle&) = delete;
 	FGameFeatureStateHandle& operator=(const FGameFeatureStateHandle&) = delete;
 
-	FGameFeatureStateHandle(FGameFeatureStateHandle&&) = default;
-	FGameFeatureStateHandle& operator=(FGameFeatureStateHandle&&) = default;
+	UE_API FGameFeatureStateHandle(FGameFeatureStateHandle&&);
+	UE_API FGameFeatureStateHandle& operator=(FGameFeatureStateHandle&&);
 
 	/** Init the StateHandle with a unique id, owner, options and registers it with the StateHandleRefController, if this StateHandle already has a valid GUID, we return false */
 	UE_API bool InitAndRegister(const FString& Owner, EGameFeatureStateHandleOptions Options = EGameFeatureStateHandleOptions::TrackDependencies);
