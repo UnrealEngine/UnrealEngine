@@ -35,6 +35,10 @@ export type ErrorInfo = {
 
    format?: ErrorFormatted;
 
+   // custom help contact overrides (falls back to global dashboard config if not set)
+   helpSlack?: string;
+   helpEmail?: string;
+
 }
 
 export enum ErrorReportType {

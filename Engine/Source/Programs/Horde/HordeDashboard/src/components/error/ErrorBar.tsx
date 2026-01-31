@@ -9,8 +9,8 @@ import dashboard from 'horde/backend/Dashboard';
 export const ErrorBar: React.FC = observer(() => {
     const {error, clear} = errorBarStore;
 
-    const helpEmail = dashboard.helpEmail;
-    const helpSlack = dashboard.helpSlack;
+    const helpEmail = error?.helpEmail ?? dashboard.helpEmail;
+    const helpSlack = error?.helpSlack ?? dashboard.helpSlack;
     const anyHelp = !!helpSlack || !!helpEmail;
 
     const getConsoleErrorMessage = (): string => {
