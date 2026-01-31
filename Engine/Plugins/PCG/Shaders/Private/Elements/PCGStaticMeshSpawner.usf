@@ -47,6 +47,7 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 	}
 
 	uint PrimitiveIndex = (uint)-1;
+	uint CullingCellId = 0;
 
 	const int NumPrimitives = InstanceData_GetNumPrimitives();
 
@@ -81,13 +82,26 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 				}
 			}
 		}
+
+		const int NumCullingCellsTotal = SMSpawner_GetNumCullingCellsTotal();
+		if (NumCullingCellsTotal > 1)
+		{
+			const float3 Pos = In_GetPosition(In_DataIndex, In_ElementIndex);
+			const int3 CullingCellCoord = int3(floor(Pos / SMSpawner_GetBucketExtent()));
+			int3 LocalCullingCellCoord = CullingCellCoord - int3(floor(SMSpawner_GetBoundsMin() / SMSpawner_GetBucketExtent()));
+
+			const int3 NumCullingCells = SMSpawner_GetNumCullingCells();
+			LocalCullingCellCoord = clamp(LocalCullingCellCoord, 0, NumCullingCells - 1);
+
+			CullingCellId = (NumCullingCells.y * NumCullingCells.x * LocalCullingCellCoord.z) + (NumCullingCells.x * LocalCullingCellCoord.y) + LocalCullingCellCoord.x;
+		}
 	}
 
 	// Get instance index to write to. Will return a negative value if we have saturated instances for this primitive, in which case we will not push the data.
 	int InstanceIndexInt = -1;
 	if (PrimitiveIndex != (uint)-1)
 	{
-		InstanceIndexInt = InstanceData_GetIndexToWriteTo(PrimitiveIndex);
+		InstanceIndexInt = InstanceData_GetIndexToWriteTo(PrimitiveIndex, CullingCellId);
 	}
 
 	// Write instance transform, only if not culled by primitive instance index

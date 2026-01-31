@@ -70,7 +70,8 @@ void UPCGInstanceDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefini
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("InstanceData_GetIndexToWriteTo"))
 		.AddReturnType(EShaderFundamentalType::Int)
-		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
+		.AddParam(EShaderFundamentalType::Uint) // InPrimitiveIndex
+		.AddParam(EShaderFundamentalType::Uint); // InCullingCellId
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("InstanceData_WriteInstanceLocalToWorld"))
@@ -91,10 +92,11 @@ void UPCGInstanceDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefini
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGInstanceDataInterfaceParameters,)
-	SHADER_PARAMETER_ARRAY(FUintVector4, PrimitiveParameters, [PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER]) // (NumInstancesAllocated, InstanceOffset, Unused, Unused)
 	SHADER_PARAMETER(uint32, NumPrimitives)
 	SHADER_PARAMETER(uint32, NumInstancesAllPrimitives)
 	SHADER_PARAMETER(uint32, NumCustomFloatsPerInstance)
+	SHADER_PARAMETER(int32, NumCullingCellsTotal)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>, PrimitiveParameters)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUintVector4>, InstanceData)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, InstanceCustomFloatData)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, WriteCounters)
@@ -143,6 +145,16 @@ UComputeDataProvider* UPCGInstanceDataInterface::CreateDataProvider() const
 	return NewObject<UPCGInstanceDataProvider>();
 }
 
+void UPCGInstanceDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGInstanceDataInterface* InstanceDI = CastChecked<UPCGInstanceDataInterface>(InDataInterface);
+
+	const FIntVector NumCullingCells = CastChecked<UPCGDataBinding>(InBinding)->GetMaxNumCullingCells(InstanceDI->GetCullingCellExtent());
+	NumCullingCellsTotal = NumCullingCells.X * NumCullingCells.Y * NumCullingCells.Z;
+}
+
 bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataProvider::PrepareForExecute_GameThread);
@@ -183,9 +195,9 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 
 	NumInstancesAllPrimitives = 0;
 
-	for (int32 Index = 0; Index < PrimitiveFactory->GetNumPrimitives(); ++Index)
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveFactory->GetNumPrimitives(); ++PrimitiveIndex)
 	{
-		NumInstancesAllPrimitives += PrimitiveFactory->GetNumInstances(Index);
+		NumInstancesAllPrimitives += PrimitiveFactory->GetNumInstancesTotal(PrimitiveIndex);
 	}
 
 	NumCustomFloatsPerInstance = FoundPrimitives->NumCustomFloats;
@@ -216,6 +228,7 @@ FComputeDataProviderRenderProxy* UPCGInstanceDataProvider::GetRenderProxy()
 		.PrimitiveFactory = PrimitiveFactory,
 		.NumInstancesAllPrimitives = NumInstancesAllPrimitives,
 		.NumCustomFloatsPerInstance = NumCustomFloatsPerInstance,
+		.NumCullingCellsTotal = NumCullingCellsTotal,
 		.Seed = Settings ? static_cast<uint32>(Settings->GetSeed()) : 42,
 		.DataProvider = MakeWeakObjectPtr(this),
 		.ContextHandle = ContextHandle,
@@ -231,6 +244,7 @@ void UPCGInstanceDataProvider::Reset()
 	PrimitiveFactory.Reset();
 	NumInstancesAllPrimitives = 0;
 	NumCustomFloatsPerInstance = 0;
+	NumCullingCellsTotal = 1;
 	bWroteInstances = false;
 	ContextHandle.Reset();
 }
@@ -239,6 +253,7 @@ FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(const FParams& InPa
 	: PrimitiveFactory(InParams.PrimitiveFactory)
 	, NumInstancesAllPrimitives(InParams.NumInstancesAllPrimitives)
 	, NumCustomFloatsPerInstance(InParams.NumCustomFloatsPerInstance)
+	, NumCullingCellsTotal(InParams.NumCullingCellsTotal)
 	, Seed(InParams.Seed)
 	, DataProvider(InParams.DataProvider)
 	, ContextHandle(InParams.ContextHandle)
@@ -276,7 +291,7 @@ FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(const FParams& InPa
 
 bool FPCGInstanceDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	return bIsValid && InValidationData.ParameterStructSize == sizeof(FParameters);
+	return bIsValid && InValidationData.ParameterStructSize == sizeof(FParameters) && NumCullingCellsTotal > 0;
 }
 
 void FPCGInstanceDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
@@ -285,22 +300,48 @@ void FPCGInstanceDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder,
 
 	const uint32 StrideUint4s = 3;
 	InstanceData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), FMath::Max(1u, NumInstancesAllPrimitives) * StrideUint4s), TEXT("PCGInstanceDataBuffer"));
-	InstanceDataSRV = GraphBuilder.CreateSRV(InstanceData);
 	InstanceDataUAV = GraphBuilder.CreateUAV(InstanceData);
 
 	const uint32 CustomFloatsRequired = FMath::Max(1u, NumInstancesAllPrimitives * NumCustomFloatsPerInstance);
 	InstanceCustomFloatData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), CustomFloatsRequired), TEXT("PCGInstanceCustomFloatDataBuffer"));
-	InstanceCustomFloatDataSRV = GraphBuilder.CreateSRV(InstanceCustomFloatData);
 	InstanceCustomFloatDataUAV = GraphBuilder.CreateUAV(InstanceCustomFloatData);
 
-	const int32 NumCountersRequired = FMath::Max(1u, PrimitiveFactory ? PrimitiveFactory->GetNumPrimitives() : 0u);
-	WriteCounters = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCountersRequired), TEXT("PCGWriteCounters"));
-	WriteCountersSRV = GraphBuilder.CreateSRV(WriteCounters);
+	const int32 NumPrimitiveCells = FMath::Max(1u, PrimitiveFactory ? PrimitiveFactory->GetNumPrimitives() : 0u) * NumCullingCellsTotal;
+
+	WriteCounters = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumPrimitiveCells), TEXT("PCGWriteCounters"));
 	WriteCountersUAV = GraphBuilder.CreateUAV(WriteCounters);
 
-	TArray<uint32, TInlineAllocator<32>> Zeros;
-	Zeros.SetNumZeroed(NumCountersRequired);
-	GraphBuilder.QueueBufferUpload(WriteCounters, MakeConstArrayView(Zeros));
+	TArray<uint32, TInlineAllocator<128>> Zeroes;
+	Zeroes.SetNumZeroed(NumPrimitiveCells);
+	GraphBuilder.QueueBufferUpload(WriteCounters, MakeConstArrayView(Zeroes));
+
+	FRDGBufferRef PrimitiveParameters = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumPrimitiveCells), TEXT("PCGPrimitiveParameters"));
+	PrimitiveParametersSRV = GraphBuilder.CreateSRV(PrimitiveParameters);
+
+	if (PrimitiveFactory && PrimitiveFactory->GetNumPrimitives() > 0)
+	{
+		TArray<FUintVector2, TInlineAllocator<128>> PrimitiveParams;
+		uint32 CumulativeInstanceCount = 0;
+
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveFactory->GetNumPrimitives(); ++PrimitiveIndex)
+		{
+			for (int32 CellID = 0; CellID < NumCullingCellsTotal; ++CellID)
+			{
+				// This is the full map (not just populated cells) - for each incoming instance the kernel will look up an instance offset from this array.
+				const uint32 InstanceCount = PrimitiveFactory->GetNumInstances(PrimitiveIndex, CellID);
+
+				PrimitiveParams.Add(FUintVector2(InstanceCount, CumulativeInstanceCount));
+
+				CumulativeInstanceCount += InstanceCount;
+			}
+		}
+
+		GraphBuilder.QueueBufferUpload(PrimitiveParameters, MakeConstArrayView(PrimitiveParams));
+	}
+	else
+	{
+		GraphBuilder.QueueBufferUpload(PrimitiveParameters, MakeConstArrayView(&FUintVector2::ZeroValue, 1));
+	}
 }
 
 void FPCGInstanceDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
@@ -315,23 +356,8 @@ void FPCGInstanceDataProviderProxy::GatherDispatchData(FDispatchData const& InDi
 		Parameters.InstanceData = InstanceDataUAV;
 		Parameters.InstanceCustomFloatData = InstanceCustomFloatDataUAV;
 		Parameters.WriteCounters = WriteCountersUAV;
-
-		if (PrimitiveFactory)
-		{
-			uint32 CumulativeInstanceCount = 0;
-
-			for (int32 Index = 0; Index < PrimitiveFactory->GetNumPrimitives(); ++Index)
-			{
-				const uint32 PrimitiveInstanceCount = PrimitiveFactory->GetNumInstances(Index);
-
-				Parameters.PrimitiveParameters[Index] = FUintVector4(
-					PrimitiveInstanceCount,
-					CumulativeInstanceCount,
-					0, 0); // Unused
-
-				CumulativeInstanceCount += PrimitiveInstanceCount;
-			}
-		}
+		Parameters.PrimitiveParameters = PrimitiveParametersSRV;
+		Parameters.NumCullingCellsTotal = NumCullingCellsTotal;
 	}
 }
 
@@ -348,7 +374,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 	const TRefCountPtr<FRDGPooledBuffer> InstanceCustomFloatDataExported = Context.GraphBuilder.ConvertToExternalBuffer(InstanceCustomFloatData);
 	const TRefCountPtr<FRDGPooledBuffer> WriteCountersExported = Context.GraphBuilder.ConvertToExternalBuffer(WriteCounters);
 	
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("ApplyPrimitiveSceneUpdates"), /*InDelay=*/0.0f, [DataProviderWeak=DataProvider, DataProviderGeneration=DataProviderGeneration, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, ContextHandle=ContextHandle, Seed=Seed](float)
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("ApplyPrimitiveSceneUpdates"), /*InDelay=*/0.0f, [DataProviderWeak=DataProvider, DataProviderGeneration=DataProviderGeneration, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, ContextHandle=ContextHandle, Seed=Seed, NumCullingCellsTotal=NumCullingCellsTotal](float)
 	{
 		UPCGInstanceDataProvider* DataProviderInner = DataProviderWeak.Get();
 		if (!DataProviderInner || DataProviderInner->GetGenerationCounter() != DataProviderGeneration)
@@ -399,7 +425,8 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 
 		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
 		{
-			const int32 PrimitiveNumInstances = Factory->GetNumInstances(PrimitiveIndex);
+			const int32 PrimitiveNumInstances = Factory->GetNumInstancesTotal(PrimitiveIndex);
+
 			if (PrimitiveNumInstances <= 0)
 			{
 				UE_LOG(LogPCG, Warning, TEXT("Primitive with 0 instances encountered during instancing, should not happen."));
@@ -425,7 +452,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 			FPrimitiveSceneDesc PrimitiveSceneDesc;
 			PrimitiveSceneDesc.SceneProxy = SceneProxy;
 
-			Scene->UpdatePrimitiveInstancesFromCompute(&PrimitiveSceneDesc, FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, PrimitiveNumInstances, CumulativeInstanceCount, Seed, bTriggerCapture, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported](FRDGBuilder& InGraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+			Scene->UpdatePrimitiveInstancesFromCompute(&PrimitiveSceneDesc, FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, PrimitiveNumInstances, CumulativeInstanceCount, Seed, bTriggerCapture, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, NumCullingCellsTotal=NumCullingCellsTotal](FRDGBuilder& InGraphBuilder, const FGPUSceneWriteDelegateParams& Params)
 			{
 				RDG_EVENT_SCOPE(InGraphBuilder, "SceneComputeUpdateInterface->EnqueueUpdate");
 				check(Params.PersistentPrimitiveId != (uint32)INDEX_NONE);
@@ -453,6 +480,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 				Parameters->InCustomDataCount = Params.NumCustomDataFloats;
 				Parameters->InPayloadDataFlags = Params.PackedInstanceSceneDataFlags;
 				Parameters->InSeed = Seed;
+				Parameters->InNumCullingCellsTotal = NumCullingCellsTotal;
 
 #if PCG_INSTANCE_DATA_LOGGING
 				UE_LOG(LogPCG, Log, TEXT("\tScene writer delegate [%d]:\tPrimitive ID %u,\tsource instance offset %u,\tInstanceSceneDataOffset %u, num instances %u"),

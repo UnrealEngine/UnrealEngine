@@ -93,6 +93,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC")
 	void GetMinDrawDistance(int32& OutMinDrawDistance) const { OutMinDrawDistance = InstanceMinDrawDistance; }
 
+	/** Set spatial hashes used by the renderer for early culling of subranges of instances. */
+	void SetSpatialHashes(TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes);
+
 	//~ Begin UActorComponent Interface
 	bool ShouldCreatePhysicsState() const override { return false; }
 	bool IsHLODRelevant() const override { return false; }
@@ -179,6 +182,9 @@ protected:
 	UE_DEPRECATED(5.6, "Use SetBounds to set world-space bounds instead.")
 	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC", meta = (DeprecatedProperty, DeprecationMessage = "Use SetBounds to set world-space bounds instead."))
 	void SetLocalBounds(const FBox& InWorldBounds) {}
+
+	/** Spatial hashes provide bounds for sub-ranges of instances within this primitive, enabling early CPU culling. */
+	TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> SpatialHashes;
 };
 
 struct FPCGProceduralISMCBuilderParameters

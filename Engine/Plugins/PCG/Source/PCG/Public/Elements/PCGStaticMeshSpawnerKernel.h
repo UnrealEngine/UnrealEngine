@@ -41,6 +41,9 @@ public:
 	bool GetProduceOutputPoints() const { return bProduceOutputPoints; }
 	void SetProduceOutputPoints(bool bInProduceOutputPoints) { bProduceOutputPoints = bInProduceOutputPoints; }
 
+	int32 GetTargetCullingGridSize() const { return TargetCullingGridSize; }
+	void SetTargetCullingGridSize(int32 InTargetCullingGridSize) { TargetCullingGridSize = InTargetCullingGridSize; }
+
 protected:
 #if WITH_EDITOR
 	virtual bool PerformStaticValidation() override;
@@ -53,4 +56,8 @@ protected:
 
 	UPROPERTY()
 	bool bProduceOutputPoints = true;
+
+	/** Optionally divide primitive instances into cells and pass to renderer to aid culling. */
+	UPROPERTY()
+	int32 TargetCullingGridSize = 0;
 };

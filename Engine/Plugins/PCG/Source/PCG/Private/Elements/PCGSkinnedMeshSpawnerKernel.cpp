@@ -78,7 +78,7 @@ void UPCGSkinnedMeshSpawnerKernel::CreateAdditionalOutputDataInterfaces(FPCGGPUC
 
 	UPCGInstanceDataInterface* InstanceDI = InOutContext.NewObject_AnyThread<UPCGInstanceDataInterface>(InObjectOuter);
 	InstanceDI->SetProducerKernel(this);
-	InstanceDI->InputPinProvidingData = PCGPinConstants::DefaultInputLabel;
+	InstanceDI->SetInputPinProvidingData(PCGPinConstants::DefaultInputLabel);
 	OutDataInterfaces.Add(InstanceDI);
 }
 #endif

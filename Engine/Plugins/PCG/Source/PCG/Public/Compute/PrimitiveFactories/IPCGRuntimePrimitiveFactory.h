@@ -14,6 +14,10 @@ public:
 
 	virtual int32 GetNumPrimitives() const = 0;
 	virtual FPrimitiveSceneProxy* GetSceneProxy(int32 InPrimitiveIndex) const = 0;
-	virtual int32 GetNumInstances(int32 InPrimitiveIndex) const = 0;
+	PCG_API virtual int32 GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const;
+	virtual int32 GetNumInstancesTotal(int32 InPrimitiveIndex) const = 0;
 	virtual bool IsRenderStateCreated() const = 0;
+
+	UE_DEPRECATED(5.8, "Use version that takes cell ID instead")
+	virtual int32 GetNumInstances(int32 InPrimitiveIndex) const { return 0; }
 };

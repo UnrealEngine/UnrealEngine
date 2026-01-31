@@ -19,7 +19,8 @@ public:
 	virtual bool IsRenderStateCreated() const override;
 	virtual int32 GetNumPrimitives() const override { return Components.Num(); }
 	virtual FPrimitiveSceneProxy* GetSceneProxy(int32 InPrimitiveIndex) const override;
-	virtual int32 GetNumInstances(int32 InPrimitiveIndex) const override;
+	virtual int32 GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const override;
+	virtual int32 GetNumInstancesTotal(int32 InPrimitiveIndex) const override;
 	//~ End IPCGRuntimePrimitiveFactory interface
 
 	//~ Begin IPCGPrimitiveFactoryISMBase interface
@@ -32,7 +33,7 @@ protected:
 	TArray<TObjectPtr<UObject>> CollectObjectReferences();
 
 protected:
-	TArray<FPCGProceduralISMComponentDescriptor> Descriptors;
+	TArray<FPCGPrimitiveInfo> PrimitiveInfos;
 	FPCGPackedCustomData CustomPrimitiveData;
 
 	TArray<FWeakFastGeoComponent> Components;

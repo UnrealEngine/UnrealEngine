@@ -42,6 +42,8 @@ public:
 #endif // WITH_EDITOR
 	virtual bool UseSeed() const override { return true; }
 
+	int32 GetCullingCellSize() const;
+
 protected:
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
@@ -126,6 +128,13 @@ public:
 	bool bWarnOnIdenticalSpawn = true;
 
 protected:
+	/** Experimental: Divide instances into cells to allow renderer to cull subranges of instances early on the CPU. */
+	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
+	bool bSetupCullingCells = false;
+
+	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU && bSetupCullingCells", EditConditionHides, ClampMin = "64", UIMin = "64", UIMax = "65536"))
+	int32 CullingCellSize = 2048;
+
 	UE_API void RefreshMeshSelector();
 	UE_API void RefreshInstancePacker();
 };

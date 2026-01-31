@@ -31,17 +31,25 @@
 
 #define LOCTEXT_NAMESPACE "PCGStaticMeshSpawnerElement"
 
-static TAutoConsoleVariable<bool> CVarAllowISMReuse(
-	TEXT("pcg.ISM.AllowReuse"),
-	true,
-	TEXT("Controls whether ISMs can be reused and skipped when re-executing"));
+namespace PCGStaticMeshSpawner
+{
+	static TAutoConsoleVariable<bool> CVarAllowISMReuse(
+		TEXT("pcg.ISM.AllowReuse"),
+		true,
+		TEXT("Controls whether ISMs can be reused and skipped when re-executing"));
 
-static TAutoConsoleVariable<bool> CVarUseRawDataForAnalysis(
-	TEXT("pcg.RuntimeGeneration.ISM.UseRawDataForGPUAnalysis"),
-	true,
-	TEXT("Read back raw data in GPU primitive instancing path rather than constructing an attribute set, to save CPU time. Read-only, must be set from ini."),
-	ECVF_ReadOnly // Structural change, could flush graph compilation cache, but trickier to flush compute graph instance pool in UPCGGraph currently.
+	static TAutoConsoleVariable<bool> CVarUseRawDataForAnalysis(
+		TEXT("pcg.RuntimeGeneration.ISM.UseRawDataForGPUAnalysis"),
+		true,
+		TEXT("Read back raw data in GPU primitive instancing path rather than constructing an attribute set, to save CPU time. Read-only, must be set from ini."),
+		ECVF_ReadOnly // Structural change, could flush graph compilation cache, but trickier to flush compute graph instance pool in UPCGGraph currently.
 	);
+
+	static int32 SanitizeCullGridSize(int32 In)
+	{
+		return FMath::RoundUpToPowerOfTwo(FMath::Max(In, 64));
+	}
+};
 
 UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
 {
@@ -62,7 +70,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 
 	// Only the by-primitive-data selector supports the raw buffer optimization, for which the analysis data contains table indices.
 	// For by-attribute spawning the analysis data contains upstream string keys which we can't currently remap to the downstream graph string keys.
-	const bool bUseRawBuffer = SelectorPrimitiveData && CVarUseRawDataForAnalysis.GetValueOnAnyThread();
+	const bool bUseRawBuffer = SelectorPrimitiveData && PCGStaticMeshSpawner::CVarUseRawDataForAnalysis.GetValueOnAnyThread();
 
 	UPCGStaticMeshSpawnerKernel* SpawnerKernel = nullptr;
 
@@ -87,6 +95,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 		SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGStaticMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 		SpawnerKernel->SetUseRawInstanceCountsBuffer(bUseRawBuffer);
 		SpawnerKernel->SetProduceOutputPoints(bProduceOutputPoints);
+		SpawnerKernel->SetTargetCullingGridSize(GetCullingCellSize());
 	}
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
@@ -103,11 +112,17 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 		// We operate across all input data rather than spawning for each input data separately.
 		CountKernel->SetEmitPerDataCounts(false);
 		CountKernel->SetOutputRawBuffer(bUseRawBuffer);
+		CountKernel->SetBucketExtent(GetCullingCellSize());
 
-		// Rather than add a set of max reduction passes to compute this on the fly, we set the maximum number of values to the known static maximum value.
 		if (SelectorPrimitiveData)
 		{
-			CountKernel->SetMaxIntValue(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER - 1);
+			// The max number of unique primitives indices is the num elements in the input primitive data table.
+			CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::UniqueValueTable);
+			OutEdges.Emplace(FPCGPinReference(PCGStaticMeshSpawner::PrimitiveTablePinLabel), FPCGPinReference(CountKernel, PCGCountUniqueAttributeValuesConstants::UniqueValueTablePinLabel));
+		}
+		else
+		{
+			CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::StringKeyValues);
 		}
 
 		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel));
@@ -145,6 +160,11 @@ EPCGChangeType UPCGStaticMeshSpawnerSettings::GetChangeTypeForProperty(const FNa
 	return ChangeType;
 }
 #endif
+
+int32 UPCGStaticMeshSpawnerSettings::GetCullingCellSize() const
+{
+	return bSetupCullingCells ? PCGStaticMeshSpawner::SanitizeCullGridSize(CullingCellSize) : 0;
+}
 
 TArray<FPCGPinProperties> UPCGStaticMeshSpawnerSettings::InputPinProperties() const
 {
@@ -208,7 +228,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 	// Check if we can reuse existing resources on an "all-or-nothing" basis
 	bool& bSkippedDueToReuse = Context->bSkippedDueToReuse;
 
-	if (!Context->bReuseCheckDone && CVarAllowISMReuse.GetValueOnAnyThread())
+	if (!Context->bReuseCheckDone && PCGStaticMeshSpawner::CVarAllowISMReuse.GetValueOnAnyThread())
 	{
 		// Compute CRC if it has not been computed (it likely isn't, but this is to futureproof this)
 		if (!Context->DependenciesCrc.IsValid())
@@ -313,7 +333,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 			// Prior to selection, if we have MISMC resources that have the same settings crc & the same data crc,
 			// We can skip the selection here, unless we need to output the data (again, could/should be cached instead).
 			FPCGCrc DataCrc;
-			if(!bSkippedDueToReuse && CVarAllowISMReuse.GetValueOnAnyThread())
+			if(!bSkippedDueToReuse && PCGStaticMeshSpawner::CVarAllowISMReuse.GetValueOnAnyThread())
 			{
 				check(Context->DependenciesCrc.IsValid()); // should have been done earlier
 
@@ -796,6 +816,8 @@ void UPCGStaticMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEvent
 			RefreshInstancePacker();
 		}
 	}
+
+	CullingCellSize = PCGStaticMeshSpawner::SanitizeCullGridSize(CullingCellSize);
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }

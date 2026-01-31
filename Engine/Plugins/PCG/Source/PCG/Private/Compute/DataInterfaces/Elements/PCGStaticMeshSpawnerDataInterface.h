@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
+#include "Compute/PrimitiveFactories/PCGPrimitiveFactoryPISMC.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
 #include "Components/PCGProceduralISMComponentDescriptor.h"
@@ -74,13 +75,11 @@ public:
 	/** Attribute Id for mesh selector. */
 	int32 SelectorAttributeId = INDEX_NONE;
 
-	int32 NumInputPoints = 0;
-
 	/** Output attribute Id for the output selected mesh. */
 	int32 SelectedMeshAttributeId = INDEX_NONE;
 
-	/** The number of instances per primitive ID, used for by-attribute spawning. */
-	TMap<int32, uint32> PrimitiveIdToInstanceCount;
+	/** Ranges of instances for each primitive. */
+	TMap</*Primitive Id*/int32, TArray<FPCGInstanceRange>> PrimitiveIdToInstanceRanges;
 
 	int32 AnalysisDataIndex = INDEX_NONE;
 
@@ -88,7 +87,7 @@ public:
 
 	bool bPrimitiveDescriptorsCreated = false;
 
-	TArray<FPCGProceduralISMComponentDescriptor> PrimitiveDescriptors;
+	TArray<FPCGPrimitiveInfo> PrimitiveInfos;
 
 	FPCGPackedCustomData CustomPrimitiveData;
 
@@ -105,6 +104,12 @@ public:
 
 	/** Keeps loaded objects alive. */
 	TSharedPtr<FStreamableHandle> LoadHandle;
+
+	FIntVector NumCullingCells = FIntVector(1, 1, 1);
+	int32 NumCullingCellsTotal = 1;
+	float CullingCellExtent = 0.0;
+
+	FVector3f BoundsMin = FVector3f::ZeroVector;
 };
 
 class FPCGStaticMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy
@@ -117,7 +122,11 @@ public:
 		const TArray<int32>& InPrimitiveStringKeys,
 		TArray<float> InSelectionCDF,
 		int32 InSelectedMeshAttributeId,
-		const TArray<FBox>& InPrimitiveMeshBounds);
+		const TArray<FBox>& InPrimitiveMeshBounds,
+		FIntVector InNumSubdivisions,
+		int32 InNumSubdivisionsTotal,
+		FVector3f InBoundsMin,
+		float InBucketExtent);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -146,4 +155,9 @@ protected:
 	FRDGBufferSRVRef PrimitiveMeshBoundsMaxBufferSRV = nullptr;
 
 	int32 SelectedMeshAttributeId = INDEX_NONE;
+
+	FIntVector NumCullingCells = FIntVector(1, 1, 1);
+	int32 NumCullingCellsTotal = 1;
+	float CullingCellExtent = 0.0f;
+	FVector3f BoundsMin = FVector3f::ZeroVector;
 };

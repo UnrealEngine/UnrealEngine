@@ -73,13 +73,37 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 				return false;
 			}
 
-			if (AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::Int
-				&& AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::StringKey)
+			const bool bRequireStringKeyAttribute = MaxNumUniqueValuesSource == EPCGMaxNumUniqueValuesSource::StringKeyValues;
+			const bool bTypeSupported = (!bRequireStringKeyAttribute && AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::Int)
+				|| AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey;
+
+			if (!bTypeSupported)
 			{
 				// Attribute value counting only currently supported for attributes of type Int or StringKey.
 				PCG_KERNEL_VALIDATION_ERR(Context, GetSettings(), FText::Format(
-					LOCTEXT("AttributeTypeInvalid", "Cannot count values for attribute '{0}', only attributes of type Int or String Key are currently supported."),
+					LOCTEXT("AttributeTypeInvalid", "Cannot count values for attribute '{0}'. Attribute type must either be Int, or can be String Key when counting via String Key."),
 					FText::FromName(AttributeName)));
+
+				return false;
+			}
+
+			if (MaxNumUniqueValuesSource == EPCGMaxNumUniqueValuesSource::UniqueValueTable)
+			{
+				const TSharedPtr<const FPCGDataCollectionDesc> InputTableDesc = DataBinding->GetCachedKernelPinDataDesc(this, PCGCountUniqueAttributeValuesConstants::UniqueValueTablePinLabel, /*bIsInputPin=*/true);
+				if (!InputTableDesc || InputTableDesc->ComputeTotalElementCount() == 0)
+				{
+					PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
+						LOCTEXT("NoInputDataToDriveUniqueValueCount", "No input data provided on kernel pin '{0}' to drive unique value count calculation."),
+						FText::FromName(PCGCountUniqueAttributeValuesConstants::UniqueValueTablePinLabel)));
+
+					return false;
+				}
+			}
+			else if (MaxNumUniqueValuesSource == EPCGMaxNumUniqueValuesSource::ExplicitMaxValue && MaxIntValue <= 0)
+			{
+				PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
+					LOCTEXT("InvalidExplicitAttributeValueCount", "Explicit maximum value count {0} is invalid, must be greater than 0."),
+					FText::AsNumber(MaxIntValue)));
 
 				return false;
 			}
@@ -87,6 +111,61 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 	}
 
 	return true;
+}
+
+int32 UPCGCountUniqueAttributeValuesKernel::ComputeNumCountersRequired(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const
+{
+	int32 MaxNumUniqueValues = INDEX_NONE;
+
+	if (MaxNumUniqueValuesSource == EPCGMaxNumUniqueValuesSource::StringKeyValues)
+	{
+		// If counted attribute is a stringkey, use max string key value as num elements.
+		const int32 StringKeyAttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
+
+		if (StringKeyAttributeId == INDEX_NONE)
+		{
+			return 0;
+		}
+
+		TArray<int32> UniqueStringKeyValues;
+		check(InInputDesc);
+		InInputDesc->GetUniqueStringKeyValues(StringKeyAttributeId, UniqueStringKeyValues);
+
+		// If the highest string key value is 3, we'll allocate 4 counters. String key value 0 is reserved for empty/null string.
+		const int32* MaxStringKeyValue = Algo::MaxElement(UniqueStringKeyValues);
+		MaxNumUniqueValues = (MaxStringKeyValue ? *MaxStringKeyValue : 0) + 1;
+	}
+	else if (MaxNumUniqueValuesSource == EPCGMaxNumUniqueValuesSource::ExplicitMaxValue)
+	{
+		if (MaxIntValue < 0)
+		{
+			UE_LOG(LogPCG, Warning, TEXT("PCGCountUniqueAttributeValuesKernel: number of unique values (%d) not set."), MaxIntValue);
+			return 0;
+		}
+
+		MaxNumUniqueValues = MaxIntValue + 1;
+	}
+	else if (MaxNumUniqueValuesSource == EPCGMaxNumUniqueValuesSource::UniqueValueTable)
+	{
+		const FPCGKernelPin TableKernelPin(GetKernelIndex(), PCGCountUniqueAttributeValuesConstants::UniqueValueTablePinLabel, /*bIsInput=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> TableDesc = InBinding->ComputeKernelPinDataDesc(TableKernelPin);
+		if (!ensure(TableDesc))
+		{
+			return 0;
+		}
+
+		MaxNumUniqueValues = TableDesc->ComputeTotalElementCount();
+	}
+	else
+	{
+		UE_LOG(LogPCG, Error, TEXT("PCGCountUniqueAttributeValuesKernel: MaxNumUniqueValuesSource (%d) is not valid."), MaxNumUniqueValuesSource);
+		return 0;
+	}
+
+	const FIntVector SubCounters = InBinding->GetMaxNumCullingCells(GetBucketExtent());
+	MaxNumUniqueValues *= SubCounters.X * SubCounters.Y * SubCounters.Z;
+
+	return MaxNumUniqueValues;
 }
 
 TSharedPtr<const FPCGDataCollectionDesc> UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const
@@ -110,46 +189,25 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCountUniqueAttributeValuesKernel::C
 	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 	TArray<FPCGDataDesc>& OutDataDescs = OutDataDesc->GetDataDescriptionsMutable();
 
-	const int32 StringKeyAttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
-	const bool bAttributePresent = StringKeyAttributeId != INDEX_NONE || InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::Int) != INDEX_NONE;
+	int32 NumCounters = 0;
 
-	if (bAttributePresent)
+	if (InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey) != INDEX_NONE || InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::Int) != INDEX_NONE)
 	{
-		int32 ElementCount = INDEX_NONE;
+		NumCounters = ComputeNumCountersRequired(InBinding, InputDesc);
+	}
 
-		// If counted attribute is a stringkey, use max string key value as num elements.
-		if (StringKeyAttributeId != INDEX_NONE)
-		{
-			TArray<int32> UniqueStringKeyValues;
-			InputDesc->GetUniqueStringKeyValues(StringKeyAttributeId, UniqueStringKeyValues);
-
-			// If the highest string key value is 3, we'll allocate 4 counters. String key value 0 is reserved for empty/null string.
-			const int32* MaxStringKeyValue = Algo::MaxElement(UniqueStringKeyValues);
-			ElementCount = (MaxStringKeyValue ? *MaxStringKeyValue : 0) + 1;
-		}
-		else
-		{
-			if (MaxIntValue < 0)
-			{
-				UE_LOG(LogPCG, Warning, TEXT("PCGCountUniqueAttributeValuesKernel: number of unique values (%d) not set."), MaxIntValue);
-				return OutDataDesc;
-			}
-
-			ElementCount = MaxIntValue + 1;
-		}
-
-		check(ElementCount > 0);
-
+	if (NumCounters > 0)
+	{
 		// Base data description object, copied N times below to populate the final description.
 		FPCGDataDesc CountDataDesc;
 		
 		if (bOutputRawBuffer)
 		{
-			CountDataDesc = FPCGDataDesc(FPCGDataTypeInfoRawBuffer::AsId(), ElementCount * 2);
+			CountDataDesc = FPCGDataDesc(FPCGDataTypeInfoRawBuffer::AsId(), NumCounters * 2);
 		}
 		else
 		{
-			CountDataDesc = FPCGDataDesc(EPCGDataType::Param, ElementCount);
+			CountDataDesc = FPCGDataDesc(EPCGDataType::Param, NumCounters);
 			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
 			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
 		}
@@ -206,20 +264,13 @@ int UPCGCountUniqueAttributeValuesKernel::ComputeThreadCount(const UPCGDataBindi
 {
 	if (const TSharedPtr<const FPCGDataCollectionDesc> InputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true); ensure(InputPinDesc))
 	{
-		const int ElementCount = InputPinDesc->ComputeTotalElementCount();
+		const int InputElementCount = InputPinDesc->ComputeTotalElementCount();
 
-		int ValueCount = 0;
-		if (const int32 PartitionAttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey); PartitionAttributeId != INDEX_NONE)
-		{
-			ValueCount = InputPinDesc->GetNumStringKeyValues(PartitionAttributeId);
-		}
-		else
-		{
-			ValueCount = FMath::Max(ValueCount, MaxIntValue + 1);
-		}
+		const int32 PartitionAttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
+		const int OutputElementCount = ComputeNumCountersRequired(const_cast<UPCGDataBinding*>(InBinding), InputPinDesc);
 
 		// One thread per element, but also make sure we have enough threads to write each unique attribute value (rather than leaving uninitialized).
-		return FMath::Max(ElementCount, ValueCount);
+		return FMath::Max(InputElementCount, OutputElementCount);
 	}
 	else
 	{
@@ -241,7 +292,7 @@ FString UPCGCountUniqueAttributeValuesKernel::GetCookedSource(FPCGGPUCompilation
 	
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
-		{ TEXT("RawDataOutputEnabled"), bOutputRawBuffer ? TEXT("1") : TEXT("0") },
+		{ TEXT("RawDataOutputEnabled"), bOutputRawBuffer ? 1 : 0 },
 	};
 
 	SourceFile = FString::Format(*SourceFile, TemplateArgs);
@@ -258,6 +309,7 @@ void UPCGCountUniqueAttributeValuesKernel::CreateAdditionalInputDataInterfaces(F
 	KernelDI->SetAttributeToCountName(AttributeName);
 	KernelDI->SetEmitPerDataCounts(bEmitPerDataCounts);
 	KernelDI->SetOutputRawBuffer(bOutputRawBuffer);
+	KernelDI->SetBucketingCellExtent(GetBucketExtent());
 
 	OutDataInterfaces.Add(KernelDI);
 }
@@ -276,6 +328,7 @@ void UPCGCountUniqueAttributeValuesKernel::GetKernelAttributeKeys(TArray<FPCGKer
 void UPCGCountUniqueAttributeValuesKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
 {
 	OutPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
+	OutPins.Emplace(PCGCountUniqueAttributeValuesConstants::UniqueValueTablePinLabel, EPCGDataType::Param);
 }
 
 void UPCGCountUniqueAttributeValuesKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const

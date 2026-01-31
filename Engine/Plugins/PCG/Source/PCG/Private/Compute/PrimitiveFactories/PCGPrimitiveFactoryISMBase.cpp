@@ -26,3 +26,38 @@ namespace PCGPrimitiveFactoryHelpers
 		}
 	}
 }
+
+void IPCGPrimitiveFactoryISMBase::PopulateHashes(const FPCGPrimitiveInfo& InPrimitiveInfo, TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& OutHashes, FBox& OutBounds) const
+{
+	if (InPrimitiveInfo.InstanceRanges.IsEmpty() || InPrimitiveInfo.CullingCellExtent == 0.0)
+	{
+		return;
+	}
+
+	OutHashes.Reserve(InPrimitiveInfo.InstanceRanges.Num());
+
+	// Minus 1 because CalcLevel returns the level that fully contains this extent, and will return the next level up if a power of 2 cell size is given (which is always
+	// the case for us).
+	const int32 Level = RenderingSpatialHash::CalcLevel(InPrimitiveInfo.CullingCellExtent - 1.0f);
+	RenderingSpatialHash::FLocation64 BaseLocation = RenderingSpatialHash::ToCellLoc(Level, InPrimitiveInfo.Descriptor.WorldBounds.Min);
+
+	for (int32 Index = 0; Index < InPrimitiveInfo.InstanceRanges.Num(); ++Index)
+	{
+		const int32 NumInstances = InPrimitiveInfo.InstanceRanges[Index].GetNumInstances();
+		if (NumInstances > 0)
+		{
+			FInstanceSceneDataBuffers::FCompressedSpatialHashItem& Hash = OutHashes.Emplace_GetRef();
+			Hash.NumInstances = NumInstances;
+			Hash.Location = BaseLocation;
+
+			const uint32 SubdivIndex = InPrimitiveInfo.InstanceRanges[Index].GetCellID();
+			check(InPrimitiveInfo.NumCullingCells.X > 0 && InPrimitiveInfo.NumCullingCells.Y > 0 && InPrimitiveInfo.NumCullingCells.Z > 0);
+			Hash.Location.Coord.X += SubdivIndex % InPrimitiveInfo.NumCullingCells.X;
+			Hash.Location.Coord.Y += (SubdivIndex / InPrimitiveInfo.NumCullingCells.X) % InPrimitiveInfo.NumCullingCells.Y;
+			Hash.Location.Coord.Z += SubdivIndex / (InPrimitiveInfo.NumCullingCells.X * InPrimitiveInfo.NumCullingCells.Y);
+
+			const FVector3d CellBottomCorner = RenderingSpatialHash::CalcWorldPosition(Hash.Location);
+			OutBounds += FBox(CellBottomCorner, CellBottomCorner + FVector3d(InPrimitiveInfo.CullingCellExtent));
+		}
+	}
+}

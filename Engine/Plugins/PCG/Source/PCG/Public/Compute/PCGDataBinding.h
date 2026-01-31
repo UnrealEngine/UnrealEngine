@@ -176,6 +176,9 @@ public:
 
 	const FPCGDataCollection& GetOutputDataCollection() const;
 
+	/** Compute how many culling cells are needed to cover the current generation volume. */
+	FIntVector GetMaxNumCullingCells(int32 InCullingCellExtent) const;
+
 private:
 	/** Loop over all metadata attributes in all input data ensure all attributes are registered in attribute table. */
 	void AddInputDataAttributesToTable();

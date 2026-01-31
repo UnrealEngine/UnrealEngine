@@ -18,7 +18,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::IsRenderStateCreated() const
 {
 	if (Components.IsEmpty())
 	{
-		return false;
+		return true;
 	}
 
 	// Use first component to get to container.
@@ -27,7 +27,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::IsRenderStateCreated() const
 
 	if (!Container)
 	{
-		return false;
+		return true;
 	}
 
 	if (Container->HasAnyPendingTasks())
@@ -64,14 +64,40 @@ FPrimitiveSceneProxy* FPCGPrimitiveFactoryFastGeoPISMC::GetSceneProxy(int32 InPr
 	}
 }
 
-int32 FPCGPrimitiveFactoryFastGeoPISMC::GetNumInstances(int32 InPrimitiveIndex) const
+int32 FPCGPrimitiveFactoryFastGeoPISMC::GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const
 {
-	return ensure(InstanceCounts.IsValidIndex(InPrimitiveIndex)) ? InstanceCounts[InPrimitiveIndex] : 0;
+	if (ensure(PrimitiveInfos.IsValidIndex(InPrimitiveIndex)))
+	{
+		for (const FPCGInstanceRange& PrimitiveInfo : PrimitiveInfos[InPrimitiveIndex].InstanceRanges)
+		{
+			if (PrimitiveInfo.GetCellID() == InCellID)
+			{
+				return PrimitiveInfo.GetNumInstances();
+			}
+		}
+	}
+
+	return 0;
+}
+
+int32 FPCGPrimitiveFactoryFastGeoPISMC::GetNumInstancesTotal(int32 InPrimitiveIndex) const
+{
+	int32 NumInstances = 0;
+
+	if (ensure(PrimitiveInfos.IsValidIndex(InPrimitiveIndex)))
+	{
+		for (const FPCGInstanceRange& PrimitiveInfo : PrimitiveInfos[InPrimitiveIndex].InstanceRanges)
+		{
+			NumInstances += PrimitiveInfo.GetNumInstances();
+		}
+	}
+
+	return NumInstances;
 }
 
 void FPCGPrimitiveFactoryFastGeoPISMC::Initialize(FParameters&& InParameters)
 {
-	Descriptors = MoveTemp(InParameters.Descriptors);
+	PrimitiveInfos = MoveTemp(InParameters.PrimitiveInfos);
 	CustomPrimitiveData = MoveTemp(InParameters.CustomPrimitiveData);
 }
 
@@ -100,17 +126,29 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	const FString DebugName = ExecutionSource->GetExecutionState().GetDebugName();
 	TUniquePtr<FFastGeoComponentCluster> ComponentCluster = MakeUnique<FFastGeoComponentCluster>(FastGeo, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *DebugName));
 
-	const int32 NumToCreate = FMath::Min(Descriptors.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
+	const int32 NumToCreate = FMath::Min(PrimitiveInfos.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 
 	MeshBounds.SetNumUninitialized(NumToCreate);
 
 	for (int32 DescIndex = 0; DescIndex < NumToCreate; ++DescIndex)
 	{
-		const FPCGProceduralISMComponentDescriptor& Desc = Descriptors[DescIndex];
+		FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos[DescIndex];
+		FPCGProceduralISMComponentDescriptor& Desc = PrimitiveInfo.Descriptor;
+
+		TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> SpatialHashes;
+		FBox BoundsOfAllCells(EForceInit::ForceInit);
+
+		PopulateHashes(PrimitiveInfo, SpatialHashes, BoundsOfAllCells);
+
+		if (BoundsOfAllCells.IsValid)
+		{
+			Desc.WorldBounds = Desc.WorldBounds.Overlap(BoundsOfAllCells);
+		}
 
 		FFastGeoProceduralISMComponent& FastGeoComponent = static_cast<FFastGeoProceduralISMComponent&>(ComponentCluster->AddComponent(FFastGeoProceduralISMComponent::Type));
 		FastGeoComponent.InitializeFromComponentDescriptor(Desc);
 		FastGeoComponent.SetCustomPrimitiveData(CustomPrimitiveData.GetViewForIndex(DescIndex));
+		FastGeoComponent.SetSpatialHashes(MoveTemp(SpatialHashes));
 
 		MeshBounds[DescIndex] = Desc.StaticMesh->GetBoundingBox();
 	}
@@ -131,8 +169,8 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	{
 		InComponentCluster.ForEachComponent([This, &ComponentIndex](FFastGeoComponent& InComponent)
 		{
-			check(This->Descriptors.IsValidIndex(ComponentIndex));
-			const FPCGProceduralISMComponentDescriptor& Desc = This->Descriptors[ComponentIndex];
+			check(This->PrimitiveInfos.IsValidIndex(ComponentIndex));
+			const FPCGProceduralISMComponentDescriptor& Desc = This->PrimitiveInfos[ComponentIndex].Descriptor;
 
 			// If not true, weakptr assignment below will fail.
 			check(InComponent.GetOwnerComponentCluster());
@@ -164,10 +202,12 @@ FBox FPCGPrimitiveFactoryFastGeoPISMC::GetMeshBounds(int32 InPrimitiveIndex) con
 TArray<TObjectPtr<UObject>> FPCGPrimitiveFactoryFastGeoPISMC::CollectObjectReferences()
 {
 	TArray<TObjectPtr<UObject>> ObjectReferences;
-	ObjectReferences.Reserve(Descriptors.Num() * 4); // Heuristic
+	ObjectReferences.Reserve(PrimitiveInfos.Num() * 4); // Heuristic
 
-	for (const FPCGProceduralISMComponentDescriptor& Descriptor : Descriptors)
+	for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
 	{
+		const FPCGProceduralISMComponentDescriptor& Descriptor = PrimitiveInfo.Descriptor;
+
 		ObjectReferences.Add(Descriptor.StaticMesh.Get());
 
 		if (Descriptor.OverlayMaterial)

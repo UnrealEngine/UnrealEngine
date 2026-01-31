@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-uint4 {DataInterfaceName}_PrimitiveParameters[PCG_MAX_PRIMITIVES]; // (NumInstancesAllocated, InstanceOffset, Unused, Unused)
-
 uint {DataInterfaceName}_NumPrimitives;
 uint {DataInterfaceName}_NumInstancesAllPrimitives;
 uint {DataInterfaceName}_NumCustomFloatsPerInstance;
+int {DataInterfaceName}_NumCullingCellsTotal;
+
+StructuredBuffer<uint2> {DataInterfaceName}_PrimitiveParameters; // Per primitive, per culling cell: (NumInstancesAllocated, InstanceOffset)
 
 RWStructuredBuffer<uint4> {DataInterfaceName}_InstanceData;
 RWStructuredBuffer<uint> {DataInterfaceName}_InstanceCustomFloatData;
@@ -20,19 +21,23 @@ uint InstanceData_GetNumInstancesAllPrimitives_{DataInterfaceName}()
 	return {DataInterfaceName}_NumInstancesAllPrimitives;
 }
 
-int InstanceData_GetIndexToWriteTo_{DataInterfaceName}(uint InPrimitiveIndex)
+int InstanceData_GetIndexToWriteTo_{DataInterfaceName}(uint InPrimitiveIndex, uint InCullingCellId)
 {
-	uint ValueBefore;
-	InterlockedAdd({DataInterfaceName}_WriteCounters[InPrimitiveIndex], 1u, ValueBefore);
+	const uint Index = {DataInterfaceName}_NumCullingCellsTotal * InPrimitiveIndex + InCullingCellId;
 
-	const uint NumInstancesAllocated = {DataInterfaceName}_PrimitiveParameters[InPrimitiveIndex][0];
+	uint ValueBefore;
+	InterlockedAdd({DataInterfaceName}_WriteCounters[Index], 1u, ValueBefore);
+
+	uint2 PrimitiveParams = {DataInterfaceName}_PrimitiveParameters[Index];
+
+	const uint NumInstancesAllocated = PrimitiveParams[0];
 	if (ValueBefore >= NumInstancesAllocated)
 	{
-		// All instances for this primitive have been written to.
+		// All instances for this primitive have been written to. Should not happen if instance counts were computed correctly.
 		return -1;
 	}
 
-	const uint InstanceOffset = {DataInterfaceName}_PrimitiveParameters[InPrimitiveIndex][1];
+	const uint InstanceOffset = PrimitiveParams[1];
 	return (int)(ValueBefore + InstanceOffset);
 }
 

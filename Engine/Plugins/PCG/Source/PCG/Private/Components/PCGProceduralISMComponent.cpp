@@ -341,6 +341,16 @@ void UPCGProceduralISMComponent::SetMinDrawDistance(int32 InMinDrawDistance)
 	}
 }
 
+void UPCGProceduralISMComponent::SetSpatialHashes(TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes)
+{
+	// A simple ordered compare of the hashes used as this will be set infrequently, and hash order impacts what cell merging in the renderer.
+	if (SpatialHashes != InSpatialHashes)
+	{
+		SpatialHashes = MoveTemp(InSpatialHashes);
+		MarkRenderStateDirty();
+	}
+}
+
 void UPCGProceduralISMComponent::GetSceneProxyDesc(FInstancedStaticMeshSceneProxyDesc& OutSceneProxyDesc) const
 {
 	const UWorld* World = GetWorld();
@@ -360,6 +370,11 @@ void UPCGProceduralISMComponent::GetSceneProxyDesc(FInstancedStaticMeshSceneProx
 
 		ProxyData.Flags.bHasPerInstanceCustomData = ProxyData.NumCustomDataFloats > 0;
 		ProxyData.Flags.bHasPerInstanceRandom = bHasPerInstanceRandom;
+
+		if (!SpatialHashes.IsEmpty())
+		{
+			InstanceSceneDataBuffers.SetImmutable(FInstanceSceneDataImmutable(SpatialHashes), AccessTag);
+		}
 
 		InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
 		InstanceSceneDataBuffers.ValidateData();

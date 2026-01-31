@@ -34,9 +34,18 @@ public:
 	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
-public:
+	void SetInputPinProvidingData(FName InInputPinProvidingData) { InputPinProvidingData = InInputPinProvidingData; }
+
+	int32 GetCullingCellExtent() const { return CullingCellExtent; }
+	void SetCullingCellExtent(int32 InGridSize) { CullingCellExtent = InGridSize; }
+
+protected:
 	UPROPERTY()
 	FName InputPinProvidingData = NAME_None;
+
+	/** Extent of culling cells in cm. */
+	UPROPERTY()
+	int32 CullingCellExtent = 0;
 
 private:
 	static TCHAR const* TemplateFilePath;
@@ -50,6 +59,7 @@ class UPCGInstanceDataProvider : public UPCGComputeDataProvider
 
 public:
 	//~ Begin UComputeDataProvider Interface
+	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
 	virtual bool PostExecute(UPCGDataBinding* InBinding) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
@@ -65,6 +75,8 @@ public:
 	/** Whether instance data has been applied to scene and operation is complete. */
 	bool bWroteInstances = false;
 
+	int32 NumCullingCellsTotal = 1;
+
 	TWeakPtr<FPCGContextHandle> ContextHandle;
 };
 
@@ -76,6 +88,7 @@ public:
 		TSharedPtr<IPCGRuntimePrimitiveFactory> PrimitiveFactory;
 		uint32 NumInstancesAllPrimitives = 0;
 		uint32 NumCustomFloatsPerInstance = 0;
+		int32 NumCullingCellsTotal = 1;
 		uint32 Seed = 42;
 		TWeakObjectPtr<UPCGInstanceDataProvider> DataProvider;
 		TWeakPtr<FPCGContextHandle> ContextHandle;
@@ -99,21 +112,21 @@ protected:
 
 	/** Instance transforms of all instances across all primitives. Three float4s per instance. */
 	FRDGBufferRef InstanceData = nullptr;
-	FRDGBufferSRVRef InstanceDataSRV = nullptr;
 	FRDGBufferUAVRef InstanceDataUAV = nullptr;
 
 	/** Custom float data for all instances across all primitives. N per instance. Number of custom floats N comes from inputs (and is static). */
 	FRDGBufferRef InstanceCustomFloatData = nullptr;
-	FRDGBufferSRVRef InstanceCustomFloatDataSRV = nullptr;
 	FRDGBufferUAVRef InstanceCustomFloatDataUAV = nullptr;
 
 	/** A per-primitive instance counter. Updated atomically and used to place instances into a segmented array (one segment per primitive). */
 	FRDGBufferRef WriteCounters = nullptr;
-	FRDGBufferSRVRef WriteCountersSRV = nullptr;
 	FRDGBufferUAVRef WriteCountersUAV = nullptr;
+
+	FRDGBufferSRVRef PrimitiveParametersSRV = nullptr;
 
 	uint32 NumInstancesAllPrimitives = 0;
 	uint32 NumCustomFloatsPerInstance = 0;
+	int32 NumCullingCellsTotal = 1;
 	uint32 Seed = 42;
 
 	TWeakObjectPtr<UPCGInstanceDataProvider> DataProvider;

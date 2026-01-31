@@ -17,6 +17,7 @@ uint InPrimitiveId;
 uint InCustomDataCount;
 uint InPayloadDataFlags;
 uint InSeed;
+uint InNumCullingCellsTotal;
 
 // This follows the implementation in PCGHelpers.
 uint ComputeSeed(uint A, uint B)
@@ -55,8 +56,15 @@ void SceneWriter_CS(const uint3 GroupId : SV_GroupID, const uint GroupIndex : SV
 	
 	const uint InstanceId = PrimitiveData.InstanceSceneDataOffset + LocalInstanceId;
 	
+	// Loop over all culling cells for this primitive and add up total instance count for this primitive.
+	uint InstanceCount = 0;
+	for (uint CullingCellIndex = 0; CullingCellIndex < InNumCullingCellsTotal; ++CullingCellIndex)
+	{
+		InstanceCount += InWriteCounters[InNumCullingCellsTotal * InPrimitiveIndex + CullingCellIndex];
+	}
+
 	// Cull any instances at tail end (assume all valid instances are written).
-	if (LocalInstanceId >= InWriteCounters[InPrimitiveIndex])
+	if (LocalInstanceId >= InstanceCount)
 	{
 		CullInstance(InstanceId);
 		return;

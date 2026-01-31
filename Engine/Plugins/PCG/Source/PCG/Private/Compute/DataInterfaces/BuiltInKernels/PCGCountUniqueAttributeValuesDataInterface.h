@@ -33,6 +33,9 @@ public:
 	bool GetOutputRawBuffer() const { return bOutputRawBuffer; }
 	void SetOutputRawBuffer(bool bInOutputRawBuffer) { bOutputRawBuffer = bInOutputRawBuffer; }
 
+	int32 GetBucketingCellExtent() const { return BucketingCellExtent; }
+	void SetBucketingCellExtent(int32 InGrid) { BucketingCellExtent = InGrid; }
+
 protected:
 	UPROPERTY()
 	FName AttributeToCountName;
@@ -42,6 +45,9 @@ protected:
 
 	UPROPERTY()
 	bool bOutputRawBuffer = false;
+
+	UPROPERTY()
+	int32 BucketingCellExtent = 0;
 };
 
 UCLASS()
@@ -72,6 +78,10 @@ public:
 	bool bEmitPerDataCounts = true;
 
 	bool bOutputRawBuffer = false;
+
+	FVector3f BoundsMin = FVector3f::ZeroVector;
+	double BucketExtent = 0.0;
+	FIntVector NumBuckets = FIntVector(1, 1, 1);
 };
 
 class FPCGCountUniqueAttributeValuesProviderProxy : public FComputeDataProviderRenderProxy
@@ -83,6 +93,9 @@ public:
 		int32 OutputValueAttributeId = INDEX_NONE;
 		int32 OutputCountAttributeId = INDEX_NONE;
 		bool bEmitPerDataCounts = true;
+		FVector3f BoundsMin = FVector3f::ZeroVector;
+		float BucketExtent = 0.0f;
+		FIntVector NumBuckets = FIntVector(1, 1, 1);
 	};
 
 	FPCGCountUniqueAttributeValuesProviderProxy(FCountUniqueValuesData_RenderThread InData)

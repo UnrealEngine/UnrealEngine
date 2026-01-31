@@ -149,9 +149,6 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelPinDataDe
 
 TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelBindingDataDesc(int32 InGraphBindingIndex)
 {
-	// Uncomment to be notified when a kernel pin description is computed late:
-	//ensureAlwaysMsgf(!IsInGameThread(), TEXT("Data descriptions should only be computed when priming the cache, which takes place on a worker thread."));
-	ensure(!bIsDataDescriptionCachePrimed);
 	ensure(bTablesInitialized);
 
 	if (!ensure(Graph))
@@ -164,6 +161,8 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelBindingDa
 	{
 		return *FoundDesc;
 	}
+
+	ensureMsgf(!bIsDataDescriptionCachePrimed, TEXT("Data description cache miss, investigate why the data description was not cached for this pin during priming."));
 
 	// If the description wasn't found in the cache, compute it now.
 	const TSharedPtr<const FPCGDataCollectionDesc> ComputedDesc = Graph->ComputeKernelBindingDataDesc(InGraphBindingIndex, this);
@@ -399,6 +398,26 @@ FPCGDataCollection& UPCGDataBinding::GetInputDataCollectionMutable()
 const FPCGDataCollection& UPCGDataBinding::GetOutputDataCollection() const
 {
 	return OutputDataCollection;
+}
+
+FIntVector UPCGDataBinding::GetMaxNumCullingCells(int32 InCullingCellExtent) const
+{
+	if (InCullingCellExtent <= 0)
+	{
+		return FIntVector(1, 1, 1);
+	}
+
+	const IPCGGraphExecutionSource* ExecSource = GetExecutionSource();
+	if (!ExecSource)
+	{
+		return FIntVector(1, 1, 1);
+	}
+
+	const FBox Bounds = ExecSource->GetExecutionState().GetBounds();
+	const double CellExtent = static_cast<double>(InCullingCellExtent);
+	const FIntVector LowerLeft(FMath::Floor(Bounds.Min.X / CellExtent), FMath::Floor(Bounds.Min.Y / CellExtent), FMath::Floor(Bounds.Min.Z / CellExtent));
+	const FIntVector UpperRight(FMath::Floor(Bounds.Max.X / CellExtent), FMath::Floor(Bounds.Max.Y / CellExtent), FMath::Floor(Bounds.Max.Z / CellExtent));
+	return UpperRight - LowerLeft + FIntVector(1, 1, 1);
 }
 
 void UPCGDataBinding::AddInputDataAttributesToTable()

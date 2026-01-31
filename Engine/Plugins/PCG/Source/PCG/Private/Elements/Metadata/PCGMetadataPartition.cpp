@@ -77,6 +77,7 @@ void UPCGMetadataPartitionSettings::CreateKernels(FPCGGPUCompilationContext& InO
 	UPCGCountUniqueAttributeValuesKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGCountUniqueAttributeValuesKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 	CountKernel->SetAttributeName(PartitionAttributeSelectors[0].GetAttributeName());
 	CountKernel->SetEmitPerDataCounts(true);
+	CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::StringKeyValues);
 
 	// Wire count kernel to copy partition kernel.
 	OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PartitionKernel, PCGMetadataPartitionConstants::ElementCountsPinLabel));

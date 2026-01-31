@@ -10,7 +10,20 @@ namespace PCGCountUniqueAttributeValuesConstants
 {
 	const FName ValueAttributeName = TEXT("UniqueValue");
 	const FName ValueCountAttributeName = TEXT("UniqueValueCount");
+	const FName UniqueValueTablePinLabel = TEXT("UniqueValueTable");
 }
+
+UENUM()
+enum class EPCGMaxNumUniqueValuesSource : uint8
+{
+	Invalid = 0,
+	/** Treat the attribute type as string key and derive maximum unique value count from static data descriptions. */
+	StringKeyValues = 1,
+	/** Explicitly set maximum value count. */
+	ExplicitMaxValue = 2,
+	/** Treat the attribute value as an element index into a table, and derive the max count based on the number of elements encountered in input data. */
+	UniqueValueTable = 3,
+};
 
 /**
 * Counts how many unique values of a string key or int attribute are present in an input data collection. Output attribute set is a table of unique
@@ -33,6 +46,9 @@ public:
 	/** Whether to output a raw array of (string key value, instance count) values from analysis instead of constructing an attribute set. */
 	void SetOutputRawBuffer(bool bInOutputRawBuffer) { bOutputRawBuffer = bInOutputRawBuffer; }
 
+	EPCGMaxNumUniqueValuesSource GetMaxNumUniqueValuesSource() const { return MaxNumUniqueValuesSource; }
+	void SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource InSource) { MaxNumUniqueValuesSource = InSource; }
+
 	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
 	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const override;
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
@@ -50,6 +66,11 @@ public:
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 
+	int32 GetBucketExtent() const { return BucketExtent; }
+	void SetBucketExtent(int32 InBucketExtent) { BucketExtent = InBucketExtent; }
+
+	int32 ComputeNumCountersRequired(UPCGDataBinding* InBinding, TSharedPtr<const FPCGDataCollectionDesc> InInputDesc) const;
+
 protected:
 	UPROPERTY()
 	FName AttributeName;
@@ -64,4 +85,11 @@ protected:
 
 	UPROPERTY()
 	bool bOutputRawBuffer = false;
+
+	UPROPERTY()
+	EPCGMaxNumUniqueValuesSource MaxNumUniqueValuesSource = EPCGMaxNumUniqueValuesSource::Invalid;
+
+	/** Extent of spatial bucket in cm. */
+	UPROPERTY()
+	int32 BucketExtent = 0;
 };

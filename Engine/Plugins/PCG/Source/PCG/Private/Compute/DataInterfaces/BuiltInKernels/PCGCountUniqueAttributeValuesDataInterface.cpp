@@ -2,6 +2,7 @@
 
 #include "PCGCountUniqueAttributeValuesDataInterface.h"
 
+#include "PCGGraphExecutionStateInterface.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGDataDescription.h"
@@ -37,6 +38,22 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetSupportedInputs(TArray<FSha
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("CountUniqueValues_GetEmitPerDataCounts"))
 		.AddReturnType(EShaderFundamentalType::Bool);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("CountUniqueValues_GetBoundsMin"))
+		.AddReturnType(EShaderFundamentalType::Float, 3);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("CountUniqueValues_GetBucketExtent"))
+		.AddReturnType(EShaderFundamentalType::Float);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("CountUniqueValues_GetNumBuckets"))
+		.AddReturnType(EShaderFundamentalType::Int, 3);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("CountUniqueValues_GetNumBucketsTotal"))
+		.AddReturnType(EShaderFundamentalType::Int);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGCountUniqueAttributeValuesDataInterfaceParameters,)
@@ -44,6 +61,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGCountUniqueAttributeValuesDataInterfaceParamet
 	SHADER_PARAMETER(int32, OutputValueAttributeId)
 	SHADER_PARAMETER(int32, OutputCountAttributeId)
 	SHADER_PARAMETER(uint32, EmitPerDataCounts)
+	SHADER_PARAMETER(FVector3f, BoundsMin)
+	SHADER_PARAMETER(float, BucketExtent)
+	SHADER_PARAMETER(FIntVector, NumBuckets)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGCountUniqueAttributeValuesDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -63,6 +83,9 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetHLSL(FString& OutHLSL, FStr
 		"int {DataInterfaceName}_OutputValueAttributeId;\n"
 		"int {DataInterfaceName}_OutputCountAttributeId;\n"
 		"uint {DataInterfaceName}_EmitPerDataCounts;\n"
+		"float3 {DataInterfaceName}_BoundsMin;\n"
+		"float {DataInterfaceName}_BucketExtent;\n"
+		"int3 {DataInterfaceName}_NumBuckets;\n"
 		"\n"
 		"int CountUniqueValues_GetAttributeToCountId_{DataInterfaceName}()\n"
 		"{\n"
@@ -83,7 +106,27 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetHLSL(FString& OutHLSL, FStr
 		"{\n"
 		"	return {DataInterfaceName}_EmitPerDataCounts > 0;\n"
 		"}\n"
-		), TemplateArgs);
+		"\n"
+		"float3 CountUniqueValues_GetBoundsMin_{DataInterfaceName}()\n"
+		"{\n"
+		"	return {DataInterfaceName}_BoundsMin;\n"
+		"}\n"
+		"\n"
+		"float CountUniqueValues_GetBucketExtent_{DataInterfaceName}()\n"
+		"{\n"
+		"	return {DataInterfaceName}_BucketExtent;\n"
+		"}\n"
+		"\n"
+		"int3 CountUniqueValues_GetNumBuckets_{DataInterfaceName}()\n"
+		"{\n"
+		"	return {DataInterfaceName}_NumBuckets;\n"
+		"}\n"
+		"\n"
+		"int CountUniqueValues_GetNumBucketsTotal_{DataInterfaceName}()\n"
+		"{\n"
+		"	return {DataInterfaceName}_NumBuckets.x * {DataInterfaceName}_NumBuckets.y * {DataInterfaceName}_NumBuckets.z;\n"
+		"}\n"
+	), TemplateArgs);
 }
 
 UComputeDataProvider* UPCGCountUniqueAttributeValuesDataInterface::CreateDataProvider() const
@@ -102,6 +145,12 @@ void UPCGCountUniqueAttributeValuesDataProvider::Initialize(const UComputeDataIn
 	AttributeToCountName = DataInterface->GetAttributeToCountName();
 	bEmitPerDataCounts = DataInterface->GetEmitPerDataCounts();
 	bOutputRawBuffer = DataInterface->GetOutputRawBuffer();
+
+	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
+	BoundsMin = FVector3f(Binding->GetExecutionSource()->GetExecutionState().GetBounds().Min);
+
+	NumBuckets = Binding->GetMaxNumCullingCells(DataInterface->GetBucketingCellExtent());
+	BucketExtent = static_cast<double>(DataInterface->GetBucketingCellExtent());
 }
 
 bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -133,11 +182,16 @@ bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UP
 
 FComputeDataProviderRenderProxy* UPCGCountUniqueAttributeValuesDataProvider::GetRenderProxy()
 {
-	FPCGCountUniqueAttributeValuesProviderProxy::FCountUniqueValuesData_RenderThread Data;
-	Data.AttributeToCountId = AttributeToCountId;
-	Data.OutputValueAttributeId = OutputValueAttributeId;
-	Data.OutputCountAttributeId = OutputCountAttributeId;
-	Data.bEmitPerDataCounts = bEmitPerDataCounts;
+	FPCGCountUniqueAttributeValuesProviderProxy::FCountUniqueValuesData_RenderThread Data =
+	{
+		.AttributeToCountId = AttributeToCountId,
+		.OutputValueAttributeId = OutputValueAttributeId,
+		.OutputCountAttributeId = OutputCountAttributeId,
+		.bEmitPerDataCounts = bEmitPerDataCounts,
+		.BoundsMin = BoundsMin,
+		.BucketExtent = static_cast<float>(BucketExtent),
+		.NumBuckets = NumBuckets,
+	};
 
 	return new FPCGCountUniqueAttributeValuesProviderProxy(MoveTemp(Data));
 }
@@ -150,6 +204,9 @@ void UPCGCountUniqueAttributeValuesDataProvider::Reset()
 	OutputCountAttributeId = INDEX_NONE;
 	bEmitPerDataCounts = true;
 	bOutputRawBuffer = false;
+	BoundsMin = FVector3f::ZeroVector;
+	NumBuckets = FIntVector();
+	BucketExtent = 0.0;
 
 	Super::Reset();
 }
@@ -170,5 +227,8 @@ void FPCGCountUniqueAttributeValuesProviderProxy::GatherDispatchData(FDispatchDa
 		Parameters.OutputValueAttributeId = Data.OutputValueAttributeId;
 		Parameters.OutputCountAttributeId = Data.OutputCountAttributeId;
 		Parameters.EmitPerDataCounts = Data.bEmitPerDataCounts ? 1u : 0u;
+		Parameters.BoundsMin = Data.BoundsMin;
+		Parameters.BucketExtent = Data.BucketExtent;
+		Parameters.NumBuckets = Data.NumBuckets;
 	}
 }

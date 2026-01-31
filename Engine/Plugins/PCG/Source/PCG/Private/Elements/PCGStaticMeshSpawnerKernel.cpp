@@ -196,7 +196,8 @@ void UPCGStaticMeshSpawnerKernel::CreateAdditionalOutputDataInterfaces(FPCGGPUCo
 
 	UPCGInstanceDataInterface* InstanceDI = InOutContext.NewObject_AnyThread<UPCGInstanceDataInterface>(InObjectOuter);
 	InstanceDI->SetProducerKernel(this);
-	InstanceDI->InputPinProvidingData = PCGPinConstants::DefaultInputLabel;
+	InstanceDI->SetInputPinProvidingData(PCGPinConstants::DefaultInputLabel);
+	InstanceDI->SetCullingCellExtent(GetTargetCullingGridSize());
 	OutDataInterfaces.Add(InstanceDI);
 }
 
