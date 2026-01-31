@@ -14,34 +14,6 @@
 
 // Expected values.
 
-namespace
-{
-	const FString ExpectedTestFloatDescription = FString(TEXT("TestFloatDesc"));
-	constexpr float ExpectedTestFloatMinimum = -101.0f;
-	constexpr float ExpectedTestFloatMaximum = 102.0f;
-
-	const FString ExpectedTestIntDescription = FString(TEXT("TestIntDesc"));
-	constexpr int32 ExpectedTestIntMinimum = -201;
-	constexpr int32 ExpectedTestIntMaximum = 202;
-
-	const FString ExpectedTestBoolDescription = FString(TEXT("TestBoolDesc"));
-
-	const FString ExpectedTestEnumDescription = FString(TEXT("TestEnumDesc"));
-	const TArray<FString> ExpectedTestEnumValues = {TEXT("Zero"), TEXT("One")};
-
-	const FString ExpectedTestStringDescription = FString(TEXT("TestStringDesc"));
-
-	const FString ExpectedTestNestedStructADescription = FString(TEXT("TestNestedStructADesc"));
-	const FString ExpectedTestNestedStructBDescription = FString(TEXT("TestNestedStructBDesc"));
-	const FString ExpectedTestNestedStructCDescription = FString(TEXT("TestNestedStructCDesc"));
-	const FString ExpectedTestNestedStructDDescription = FString(TEXT("TestNestedStructDDesc"));
-
-	const FString ExpectedTestFuncDescription = FString(TEXT("TestFuncDesc"));
-	const FString ExpectedTestFuncParamFloatDescription = FString(TEXT("TestFuncParamFloatDesc"));
-	const FString ExpectedTestFuncReturnValueDescription = FString(TEXT("TestFuncReturnValueDesc"));
-}
-
-
 // Tests.
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -52,137 +24,444 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 #define DEBUG_PRINT_JSONS_TO_LOG 0
 
-namespace
-{
-	// Gets last member of the member path.
-	FString Last(const FJsonSchemaMemberPath& MemberPath)
-	{
-		const FString MemberPathString(MemberPath.ToView());
-	
-		if (int32 Index = INDEX_NONE;
-			MemberPathString.FindLastChar(FJsonSchemaMemberPath::Delimiter[0], Index))
-		{
-			return MemberPathString.Mid(Index + 1);
-		}		
-
-		return MemberPathString;
-	}
-	
-	bool TestIsJsonSchemaValidAndNotEmpty(const TSharedPtr<FJsonObject>& Schema, FAutomationTestBase& Test)
-	{
-		return 
-			Test.TestTrue("Schema is valid.", Schema.IsValid()) &&
-			Test.TestTrue("Schema is not empty (has values.)", !Schema->Values.IsEmpty());
-	}
-	
-	bool TestIsJsonSchemaInvalid(const TSharedPtr<FJsonObject>& Schema, FAutomationTestBase& Test)
-	{
-		return Test.TestFalse("Schema is invalid.", Schema.IsValid());
-	}
-	
-	TOptional<TSharedPtr<FJsonObject>> TestAndGetJsonObjectField(
-		const TSharedPtr<FJsonObject>& Schema, const FString& FieldName, FAutomationTestBase& Test)
-	{
-		TOptional<TSharedPtr<FJsonObject>> OptionalJsonObject;
-		
-		if (Test.TestTrue("JSON schema is valid.", Schema.IsValid()))
-		{
-			if (!Test.TestTrue(
-				FString::Printf(TEXT("%s object exists."), *FieldName),
-				Schema->HasTypedField(*FieldName, EJson::Object)))
-			{
-				return OptionalJsonObject;
-			}
-
-			OptionalJsonObject = Schema->GetObjectField(*FieldName);
-		}
-		
-		return OptionalJsonObject;
-	}
-	
-	TOptional<FString> TestAndGetJsonStringField(
-		const TSharedPtr<FJsonObject>& Schema, const FString& FieldName, FAutomationTestBase& Test)
-	{
-		TOptional<FString> OptionalJsonString;
-		if (FString JsonString;
-			Test.TestTrue(
-				FString::Printf(TEXT("%s string exists."), *FieldName),
-				Schema->TryGetStringField(*FieldName, JsonString)))
-		{
-			OptionalJsonString = JsonString;
-		}
-		
-		return OptionalJsonString;
-	}
-	
-	TOptional<TArray<FString>> TestAndGetJsonStringArrayField(
-		const TSharedPtr<FJsonObject>& Schema, const FString& FieldName, FAutomationTestBase& Test)
-	{
-		TOptional<TArray<FString>> OptionalJsonStringArray;
-		if (TArray<FString> JsonStringArray;
-			Test.TestTrue(
-				FString::Printf(TEXT("%s string array exists."), *FieldName),
-				Schema->TryGetStringArrayField(*FieldName, JsonStringArray)))
-		{
-			OptionalJsonStringArray = JsonStringArray;
-		}
-		
-		return OptionalJsonStringArray;
-	}
-	
-	TOptional<float> TestAndGetJsonFloatNumberField(
-		const TSharedPtr<FJsonObject>& Schema, const FString& FieldName, FAutomationTestBase& Test)
-	{
-		TOptional<float> OptionalJsonNumber;
-		if (float JsonNumber = 0.0f;
-			Test.TestTrue(
-				FString::Printf(TEXT("%s float number exists."), *FieldName),
-				Schema->TryGetNumberField(*FieldName, JsonNumber)))
-		{
-			OptionalJsonNumber = JsonNumber;
-		}
-		
-		return OptionalJsonNumber;
-	}
-	
-	TOptional<int32> TestAndGetJsonIntNumberField(
-		const TSharedPtr<FJsonObject>& Schema, const FString& FieldName, FAutomationTestBase& Test)
-	{
-		TOptional<int32> OptionalJsonNumber;
-		if (int32 JsonNumber = 0;
-			Test.TestTrue(
-				FString::Printf(TEXT("%s int number exists."), *FieldName),
-				Schema->TryGetNumberField(*FieldName, JsonNumber)))
-		{
-			OptionalJsonNumber = JsonNumber;
-		}
-		
-		return OptionalJsonNumber;
-	}
-	
-	void PrintJsonToLog(
-		const TCHAR* Name, const TSharedPtr<FJsonObject>& JsonObject)
-	{
-		if (JsonObject)
-		{
-			FString JsonString;
-			const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
-			FJsonSerializer::Serialize(JsonObject, JsonWriter);
-			UE_LOG(LogJson, Display, TEXT("Json \"%s\" is valid -\n%s"), Name, *JsonString);
-		}
-		else
-		{
-			UE_LOG(LogJson, Error, TEXT("Json \"%s\" is invalid."), Name);
-		}
-	}
-}
 
 BEGIN_DEFINE_SPEC(FJsonUtilitiesEditorSpec, "System.Promotion.Editor.JsonUtilities",
 	EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FJsonUtilitiesEditorSpec)
 
-void FJsonUtilitiesEditorSpec::Define()
+void TestBasics(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Type, const FString& Description)
 {
+	Test.TestTrue("Valid schema", Schema.IsValid());
+	if (!Type.IsEmpty())
+	{
+		FString FieldType;
+		Test.TestTrue("Type", Schema->TryGetStringField("type", FieldType));
+		Test.TestEqual("Type", Type, FieldType);
+	}
+	if (!Description.IsEmpty())
+	{
+		FString FieldDescription;
+		Test.TestTrue("Description", Schema->TryGetStringField("description", FieldDescription));
+		Test.TestEqual("Description", Description, FieldDescription);
+	}
+}
+
+void TestFloat(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description,
+	TOptional<float> Min = TOptional<float>(), TOptional<float> Max = TOptional<float>(), TOptional<float> Default = TOptional<float>())
+{
+	TestBasics(Test, Schema, "number", Description);
+	if (Min)
+	{
+		float FieldMin;
+		Test.TestTrue("Min", Schema->TryGetNumberField("minimum", FieldMin));
+		Test.TestEqual("Min", Min.GetValue(), FieldMin);
+	}
+	if (Max)
+	{
+		float FieldMax;
+		Test.TestTrue("Max", Schema->TryGetNumberField("maximum", FieldMax));
+		Test.TestEqual("Max", Max.GetValue(), FieldMax);
+	}
+	if (Default)
+	{
+		float FieldDefault;
+		Test.TestTrue("Default", Schema->TryGetNumberField("default", FieldDefault));
+		Test.TestEqual("Default", Default.GetValue(), FieldDefault);
+	}
+}
+
+void TestInteger(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description,
+	TOptional<int> Min = TOptional<int>(), TOptional<int> Max = TOptional<int>(), TOptional<int> Default = TOptional<int>())
+{
+	TestBasics(Test, Schema, "integer", Description);
+	if (Min)
+	{
+		int FieldMin;
+		Test.TestTrue("Min", Schema->TryGetNumberField("minimum", FieldMin));
+		Test.TestEqual("Min", Min.GetValue(), FieldMin);
+	}
+	if (Max)
+	{
+		int FieldMax;
+		Test.TestTrue("Max", Schema->TryGetNumberField("maximum", FieldMax));
+		Test.TestEqual("Max", Max.GetValue(), FieldMax);
+	}
+	if (Default)
+	{
+		int FieldDefault;
+		Test.TestTrue("Default", Schema->TryGetNumberField("default", FieldDefault));
+		Test.TestEqual("Default", Default.GetValue(), FieldDefault);
+	}
+}
+
+void TestBoolean(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<bool> Default = TOptional<bool>())
+{
+	TestBasics(Test, Schema, "boolean", Description);
+	if (Default)
+	{
+		bool FieldDefault;
+		Test.TestTrue("Default", Schema->TryGetBoolField("default", FieldDefault));
+		Test.TestEqual("Default", Default.GetValue(), FieldDefault);
+	}
+}
+
+void TestString(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FString> Default= TOptional<FString>())
+{
+	TestBasics(Test, Schema, "string", Description);
+	if (Default)
+	{
+		FString FieldDefault;
+		Test.TestTrue("Default", Schema->TryGetStringField("default", FieldDefault));
+		Test.TestEqual("Default", Default.GetValue(), FieldDefault);
+	}
+}
+
+void TestEnum(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, const TArray<FString>& Enums, TOptional<FString> Default = TOptional<FString>())
+{
+	TestBasics(Test, Schema, "string", Description);
+	if (!Enums.IsEmpty())
+	{
+		TArray<FString> FieldEnums;
+		Test.TestTrue("Enums", Schema->TryGetStringArrayField("enum", FieldEnums));
+		Test.TestEqual("Enums", Enums, FieldEnums);
+	}	
+	if (Default)
+	{
+		FString FieldDefault;
+		Test.TestTrue("Default", Schema->TryGetStringField("default", FieldDefault));
+		Test.TestEqual("Default", Default.GetValue(), FieldDefault);
+	}
+}
+
+void TestRequired(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const TArray<FString>& Required)
+{
+	TArray<FString> RequiredField;	
+	Test.TestEqual("Required", Schema->TryGetStringArrayField("required", RequiredField), !Required.IsEmpty());
+	if (!Required.IsEmpty())
+	{
+		Test.TestEqual("Required", Required.Num(), RequiredField.Num());
+		for (auto& Item : Required)
+		{
+			Test.TestTrue("Required", RequiredField.Contains(Item));
+		}
+	}
+}
+
+void TestNumericProperties(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const TArray<FString>& PropertyNames, bool FloatValues = true)
+{
+	const TSharedPtr<FJsonObject>* Properties = nullptr;
+	Test.TestTrue("Properties", Schema->TryGetObjectField("properties", Properties));
+	if (Properties)
+	{		
+		Test.TestEqual("Properties", Properties->Get()->Values.Num(), PropertyNames.Num());
+		for (auto& PropertyName : PropertyNames)
+		{
+			const TSharedPtr<FJsonObject>* Property = nullptr;
+			Test.TestTrue("Properties", Properties->Get()->TryGetObjectField(PropertyName, Property));
+			if (Property)
+			{
+				if (FloatValues)
+				{
+					TestFloat(Test, *Property, "");
+				}
+				else
+				{
+					TestInteger(Test, *Property, "");
+				}				
+			}
+		}
+	}
+}
+
+void TestVector(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FVector> Default = TOptional<FVector>())
+{
+	TestBasics(Test, Schema, "object", Description);
+	TArray<FString> PropertyNames({ "x", "y", "z" });
+	TestNumericProperties(Test, Schema, PropertyNames, true);
+	TestRequired(Test, Schema, PropertyNames);
+		
+	if(Default)
+	{
+		const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
+		Test.TestTrue("Default", Schema->TryGetObjectField("default", FieldDefault));
+		if (FieldDefault)
+		{
+			Test.TestEqual("Default", FieldDefault->Get()->Values.Num(), PropertyNames.Num());
+			for (int i = 0; i < PropertyNames.Num(); ++i)
+			{
+				float PropertyValue;
+				Test.TestTrue("Default", FieldDefault->Get()->TryGetNumberField(PropertyNames[i], PropertyValue));
+				Test.TestEqual("Default", PropertyValue, (float)Default.GetValue()[i]);
+			}
+		}
+	}
+}
+
+void TestQuat(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FQuat> Default = TOptional<FQuat>())
+{
+	TestBasics(Test, Schema, "object", Description);
+	TArray<FString> PropertyNames({ "x", "y", "z", "w"});
+	TestNumericProperties(Test, Schema, PropertyNames, true);
+	TestRequired(Test, Schema, PropertyNames);
+
+	if (Default)
+	{
+		const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
+		Test.TestTrue("Default", Schema->TryGetObjectField("default", FieldDefault));
+		if (FieldDefault)
+		{
+			Test.TestEqual("Default", FieldDefault->Get()->Values.Num(), PropertyNames.Num());
+			for (auto& PropertyName : PropertyNames)
+			{
+				double PropertyValue;
+				Test.TestTrue("Default", FieldDefault->Get()->TryGetNumberField(PropertyName, PropertyValue));
+				if (PropertyName == "x")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().X);
+				}
+				else if (PropertyName == "y")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().Y);
+				}
+				else if (PropertyName == "z")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().Z);
+				}
+				else if (PropertyName == "w")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().W);
+				}
+			}
+		}
+	}
+}
+
+void TestRotator(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FRotator> Default = TOptional<FRotator>())
+{
+	TestBasics(Test, Schema, "object", Description);
+	TArray<FString> PropertyNames({ "yaw", "pitch", "roll" });
+	TestNumericProperties(Test, Schema, PropertyNames, true);
+	TestRequired(Test, Schema, PropertyNames);
+
+	if (Default)
+	{
+		const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
+		Test.TestTrue("Default", Schema->TryGetObjectField("default", FieldDefault));
+		if (FieldDefault)
+		{
+			Test.TestEqual("Default", FieldDefault->Get()->Values.Num(), PropertyNames.Num());
+			for (auto& PropertyName : PropertyNames)
+			{
+				double PropertyValue;
+				Test.TestTrue("Default", FieldDefault->Get()->TryGetNumberField(PropertyName, PropertyValue));				
+				if (PropertyName == "yaw")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().Yaw);
+				}
+				else if (PropertyName == "pitch")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().Pitch);
+				}
+				else if (PropertyName == "roll")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().Roll);
+				}
+			}
+		}
+	}
+}
+
+void TestTransform(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FTransform> Default = TOptional<FTransform>())
+{
+	TestBasics(Test, Schema, "object", Description);
+	TArray<FString> PropertyNames({ "translation", "rotation", "scale3D" });
+	TestRequired(Test, Schema, PropertyNames);
+
+	const TSharedPtr<FJsonObject>* Properties = nullptr;
+	Test.TestTrue("Properties", Schema->TryGetObjectField("properties", Properties));
+	if (Properties)
+	{
+		Test.TestEqual("Properties", Properties->Get()->Values.Num(), PropertyNames.Num());
+		const TSharedPtr<FJsonObject>* Translation = nullptr;
+		Test.TestTrue("Input", Properties->Get()->TryGetObjectField("translation", Translation));
+		if (Translation)
+		{
+			TestVector(Test, *Translation, "");
+		}
+
+		const TSharedPtr<FJsonObject>* Quat = nullptr;
+		Test.TestTrue("Input", Properties->Get()->TryGetObjectField("rotation", Quat));
+		if (Quat)
+		{
+			TestQuat(Test, *Quat, "");
+		}
+
+		const TSharedPtr<FJsonObject>* Scale = nullptr;
+		Test.TestTrue("Input", Properties->Get()->TryGetObjectField("scale3D", Scale));
+		if (Scale)
+		{
+			TestVector(Test, *Scale, "");
+		}
+	}
+	
+	if (Default)
+	{
+		const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
+		Test.TestTrue("Default", Schema->TryGetObjectField("default", FieldDefault));
+		if (FieldDefault)
+		{
+			Test.TestEqual("Properties", FieldDefault->Get()->Values.Num(), PropertyNames.Num());
+			{
+				const TSharedPtr<FJsonObject>* Translation = nullptr;
+				Test.TestTrue("Default", FieldDefault->Get()->TryGetObjectField("translation", Translation));
+				if (Translation)
+				{
+					UScriptStruct* VectorStruct = TBaseStructure<FVector>::Get();
+					FVector ParsedVector;
+					FJsonObjectConverter::JsonObjectToUStruct(
+						Translation->ToSharedRef(),
+						VectorStruct,
+						&ParsedVector
+					);
+					Test.TestEqual("Default", ParsedVector, Default.GetValue().GetLocation());
+				}
+			}
+			
+			{
+				const TSharedPtr<FJsonObject>* Quat = nullptr;
+				Test.TestTrue("Default", FieldDefault->Get()->TryGetObjectField("rotation", Quat));
+				if (Quat)
+				{
+					UScriptStruct* QuatStruct = TBaseStructure<FQuat>::Get();
+					FQuat ParsedQuat;
+					FJsonObjectConverter::JsonObjectToUStruct(
+						Quat->ToSharedRef(),
+						QuatStruct,
+						&ParsedQuat
+					);
+					Test.TestEqual("Default", ParsedQuat, Default.GetValue().GetRotation());
+				}
+			}
+			
+			{
+				const TSharedPtr<FJsonObject>* Scale = nullptr;
+				Test.TestTrue("Default", FieldDefault->Get()->TryGetObjectField("scale3D", Scale));
+				if (Scale)
+				{
+					UScriptStruct* VectorStruct = TBaseStructure<FVector>::Get();
+					FVector ParsedVector;
+					FJsonObjectConverter::JsonObjectToUStruct(
+						Scale->ToSharedRef(),
+						VectorStruct,
+						&ParsedVector
+					);
+					Test.TestEqual("Default", ParsedVector, Default.GetValue().GetScale3D());
+				}
+			}			
+		}
+	}	
+}
+
+void TestLinearColor(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FLinearColor> Default = TOptional<FLinearColor>())
+{
+	TestBasics(Test, Schema, "object", Description);
+	TArray<FString> PropertyNames({ "r", "g", "b", "a" });
+	TestNumericProperties(Test, Schema, PropertyNames, true);
+	TestRequired(Test, Schema, PropertyNames);
+
+	if (Default)
+	{
+		const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
+		Test.TestTrue("Default", Schema->TryGetObjectField("default", FieldDefault));
+		if (FieldDefault)
+		{
+			Test.TestEqual("Default", FieldDefault->Get()->Values.Num(), PropertyNames.Num());
+			for (auto& PropertyName : PropertyNames)
+			{
+				float PropertyValue;
+				Test.TestTrue("Default", FieldDefault->Get()->TryGetNumberField(PropertyName, PropertyValue));
+				if (PropertyName == "r")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().R);
+				}
+				else if (PropertyName == "g")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().G);
+				}
+				else if (PropertyName == "b")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().B);
+				}
+				else if (PropertyName == "a")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().A);
+				}
+			}
+		}
+	}
+}
+
+void TestColor(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FColor> Default = TOptional<FColor>())
+{
+	TestBasics(Test, Schema, "object", Description);
+	TArray<FString> PropertyNames({ "r", "g", "b", "a" });
+	TestNumericProperties(Test, Schema, PropertyNames, false);
+	TestRequired(Test, Schema, PropertyNames);
+
+	if (Default)
+	{
+		const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
+		Test.TestTrue("Default", Schema->TryGetObjectField("default", FieldDefault));
+		if (FieldDefault)
+		{
+			Test.TestEqual("Default", FieldDefault->Get()->Values.Num(), PropertyNames.Num());
+			for (auto& PropertyName : PropertyNames)
+			{
+				uint8 PropertyValue;
+				Test.TestTrue("Default", FieldDefault->Get()->TryGetNumberField(PropertyName, PropertyValue));
+				if (PropertyName == "r")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().R);
+				}
+				else if (PropertyName == "g")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().G);
+				}
+				else if (PropertyName == "b")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().B);
+				}
+				else if (PropertyName == "a")
+				{
+					Test.TestEqual("Default", PropertyValue, Default.GetValue().A);
+				}
+			}
+		}
+	}
+}
+
+bool TestCustomCallback(const FProperty* Property, const FString& ParameterDefaultString, const TSharedRef<FJsonObject>& OutputSchema)
+{
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{	
+		if (StructProperty->Struct == TBaseStructure<FSoftClassPath>::Get())
+		{
+			if (ParameterDefaultString.IsEmpty())
+			{
+				OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
+			}
+			else
+			{
+				OutputSchema->SetStringField(TEXT("default"), ParameterDefaultString);
+			}
+			return true;
+		}		
+	}
+	return false;
+}
+
+void FJsonUtilitiesEditorSpec::Define()
+{	
 	BeforeEach([this]() -> void
 		{
 			// Loading this module will enable the collection of metadata for the schemas.
@@ -198,644 +477,468 @@ void FJsonUtilitiesEditorSpec::Define()
 		[this]() -> void
 		{
 			It(
-				"Should generate valid JSON schema from a UStruct - smoke test.", 
+				"Should generate valid JSON schema from float property.",
 				[this]() -> void
 				{
-					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<FJsonUtilitiesFakeStruct>();
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestFloat");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestFloat(*this, Schema, "TestFloatDesc", -101.f, 102.f);
+				});
+
+			It(
+				"Should generate valid JSON schema from int property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestInt");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestInteger(*this, Schema, "TestIntDesc", -201, 202);
+				});
+
+			It(
+				"Should generate valid JSON schema from bool property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestBool");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBoolean(*this, Schema, "TestBoolDesc");
+				});
+
+			It(
+				"Should generate valid JSON schema from string property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestString");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestString(*this, Schema, "TestStringDesc");
+				});
+
+			It(
+				"Should generate valid JSON schema from name property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestName");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestString(*this, Schema, "TestNameDesc");
+				});
+
+			It(
+				"Should generate valid JSON schema from enum property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestEnum");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestEnum(*this, Schema, "TestEnumDesc", TArray<FString>({ "Zero", "One" }));
+				});
+
+			It(
+				"Should generate valid JSON schema from UObject property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestObject");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestString(*this, Schema, "TestObjectDesc");
+				});
+
+			It(
+				"Should generate valid JSON schema from UClass property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestClass");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestString(*this, Schema, "TestClassDesc");
+				});
+
+			It(
+				"Should generate valid JSON schema from Struct property.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestNestedStruct");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "object", "TestNestedStructDesc");
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Properties", Schema->TryGetObjectField("properties", Properties));
+					if (Properties)
 					{
-						return;
+						const TSharedPtr<FJsonObject>* Property = nullptr;
+						TestTrue("Properties", Properties->Get()->TryGetObjectField("TestNestedStructFloat", Property));
+						if (Property)
+						{
+							TestFloat(*this, *Property, "TestNestedFloatDesc", -301.f, 302.f);
+							Property = nullptr;
+						}
 					}
 				});
-			
+
 			It(
-				"Should generate valid JSON schema from a UClass - smoke test.", 
+				"Should generate valid JSON schema from structs.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Struct);
+					TestBasics(*this, Schema, "object", "TestStructDesc");
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Properties", Schema->TryGetObjectField("properties", Properties));
+					if (Properties)
+					{
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField("TestFloat", Property));
+							if (Property)
+							{
+								TestFloat(*this, *Property, "TestFloatDesc", -101.f, 102.f);
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField("TestInt", Property));
+							if (Property)
+							{
+								TestInteger(*this, *Property, "TestIntDesc", -201, 202);
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField("TestBool", Property));
+							if (Property)
+							{
+								TestBoolean(*this, *Property, "TestBoolDesc");
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField("TestString", Property));
+							if (Property)
+							{
+								TestString(*this, *Property, "TestStringDesc");
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField("TestName", Property));
+							if (Property)
+							{
+								TestString(*this, *Property, "TestNameDesc");
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField("TestObject", Property));
+							if (Property)
+							{
+								TestString(*this, *Property, "TestObjectDesc");
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField("TestClass", Property));
+							if (Property)
+							{
+								TestString(*this, *Property, "TestClassDesc");
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField("TestNestedStruct", Property));
+							if (Property)
+							{
+								TestBasics(*this, *Property, "object", "TestNestedStructDesc");
+							}
+						}
+					}
+				});
+
+			It(
+				"Should generate valid JSON schema from a UClass.",
 				[this]() -> void
 				{
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<UJsonUtilitiesFakeClass>();
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
+					TestBasics(*this, Schema, "object", "TestClassDesc");
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Properties", Schema->TryGetObjectField("properties", Properties));
+					if (Properties)
 					{
-						return;
-					}
-				});
-			
-			It(
-				"Should generate valid JSON schema from a UStruct's float UProperty.", 
-				[this]() -> void
-				{
-					FJsonSchemaMemberPath MemberPath(TEXT("[schema]")); // ..mostly for error reporting
-					
-					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<FJsonUtilitiesFakeStruct>();
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
-					{
-						return;
-					}
-						
-					UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("properties"), true);
-					
-					if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties = TestAndGetJsonObjectField(
-							Schema, Last(MemberPath), *this);
-						Schema_Properties.IsSet())
-					{
-						UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("testFloat"), true);
-						
-						if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties_TestFloat = TestAndGetJsonObjectField(
-								*Schema_Properties, Last(MemberPath), *this);
-							Schema_Properties_TestFloat.IsSet())
+						const TSharedPtr<FJsonObject>* Property = nullptr;
+						TestTrue("Properties", Properties->Get()->TryGetObjectField("TestFloat", Property));
+						if (Property)
 						{
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("type"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestFloat_Type = TestAndGetJsonStringField(
-										*Schema_Properties_TestFloat, Last(MemberPath), *this);
-									Schema_Properties_TestFloat_Type.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s is number."), *MemberPath), 
-											(*Schema_Properties_TestFloat_Type), 
-										"number");
-								}
-							}
-
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("minimum"), true);
-								
-								if (const TOptional<float> Schema_Properties_TestFloat_Minimum = TestAndGetJsonFloatNumberField(
-										*Schema_Properties_TestFloat, Last(MemberPath), *this);
-									Schema_Properties_TestFloat_Minimum.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be %f. Is %f."), *MemberPath, 
-											ExpectedTestFloatMinimum, *Schema_Properties_TestFloat_Minimum),
-										*Schema_Properties_TestFloat_Minimum, 
-										ExpectedTestFloatMinimum); 
-								}
-							}
-							
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("maximum"), true);
-								
-								if (const TOptional<float> Schema_Properties_TestFloat_Maximum = TestAndGetJsonFloatNumberField(
-										*Schema_Properties_TestFloat, Last(MemberPath), *this);
-									Schema_Properties_TestFloat_Maximum.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be %f. Is %f."), *MemberPath, 
-											ExpectedTestFloatMaximum,* Schema_Properties_TestFloat_Maximum),
-										*Schema_Properties_TestFloat_Maximum, 
-										ExpectedTestFloatMaximum); 
-								}
-							}
-							
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("description"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestFloat_Description = TestAndGetJsonStringField(
-										*Schema_Properties_TestFloat, Last(MemberPath), *this);
-									Schema_Properties_TestFloat_Description.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be '%s'. Is '%s'."), *MemberPath, 
-											*ExpectedTestFloatDescription, **Schema_Properties_TestFloat_Description),
-										*Schema_Properties_TestFloat_Description, 
-										ExpectedTestFloatDescription); 
-								}
-							}
-						}
-					}
-				});
-			
-			It(
-				"Should generate valid JSON schema from a UStruct's int UProperty.", 
-				[this]() -> void
-				{
-					FJsonSchemaMemberPath MemberPath(TEXT("[schema]")); // ..mostly for error reporting
-					
-					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<FJsonUtilitiesFakeStruct>();
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
-					{
-						return;
-					}
-						
-					UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("properties"), true);
-					
-					if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties = TestAndGetJsonObjectField(
-							Schema, Last(MemberPath), *this);
-						Schema_Properties.IsSet())
-					{
-						UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("testInt"), true);
-						
-						if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties_TestInt = TestAndGetJsonObjectField(
-								*Schema_Properties, Last(MemberPath), *this);
-							Schema_Properties_TestInt.IsSet())
-						{
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("type"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestInt_Type = TestAndGetJsonStringField(
-										*Schema_Properties_TestInt, Last(MemberPath), *this);
-									Schema_Properties_TestInt_Type.IsSet())
-								{
-									TestTrue(
-										FString::Printf(TEXT("%s is integer."), *MemberPath),
-										*Schema_Properties_TestInt_Type == "integer");
-								}
-							}
-
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("minimum"), true);
-								
-								if (const TOptional<int32> Schema_Properties_TestInt_Minimum = TestAndGetJsonIntNumberField(
-										*Schema_Properties_TestInt, Last(MemberPath), *this);
-									Schema_Properties_TestInt_Minimum.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be %d. Is %d."), *MemberPath, 
-											ExpectedTestIntMinimum, *Schema_Properties_TestInt_Minimum),
-										*Schema_Properties_TestInt_Minimum, 
-										ExpectedTestIntMinimum); 
-								}
-							}
-							
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("maximum"), true);
-								
-								if (const TOptional<int32> Schema_Properties_TestInt_Maximum = TestAndGetJsonIntNumberField(
-										*Schema_Properties_TestInt, Last(MemberPath), *this);
-									Schema_Properties_TestInt_Maximum.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be %d. Is %d."), *MemberPath, 
-											ExpectedTestIntMaximum, *Schema_Properties_TestInt_Maximum),
-										*Schema_Properties_TestInt_Maximum, 
-										ExpectedTestIntMaximum); 
-								}
-							}
-							
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("description"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestInt_Description = TestAndGetJsonStringField(
-										*Schema_Properties_TestInt, Last(MemberPath), *this);
-									Schema_Properties_TestInt_Description.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be '%s'. Is '%s'."), *MemberPath, 
-											*ExpectedTestIntDescription, **Schema_Properties_TestInt_Description),
-										*Schema_Properties_TestInt_Description, 
-										ExpectedTestIntDescription); 
-								}
-							}
-						}
-					}
-				});
-			
-			It(
-				"Should generate valid JSON schema from a UStruct's bool UProperty.", 
-				[this]() -> void
-				{
-					FJsonSchemaMemberPath MemberPath(TEXT("[schema]")); // ..mostly for error reporting
-					
-					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<FJsonUtilitiesFakeStruct>();
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
-					{
-						return;
-					}
-
-					UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("properties"), true);
-					
-					if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties = TestAndGetJsonObjectField(
-							Schema, Last(MemberPath), *this);
-						Schema_Properties.IsSet())
-					{
-						UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("testBool"), true);
-						
-						if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties_TestBool = TestAndGetJsonObjectField(
-								*Schema_Properties, Last(MemberPath), *this);
-							Schema_Properties_TestBool.IsSet())
-						{
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("type"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestBool_Type = TestAndGetJsonStringField(
-										*Schema_Properties_TestBool, Last(MemberPath), *this);
-									Schema_Properties_TestBool_Type.IsSet())
-								{
-									TestTrue(
-										FString::Printf(TEXT("%s is boolean."), *MemberPath),
-										*Schema_Properties_TestBool_Type == "boolean"); 
-								}
-							}
-							
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("description"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestBool_Description = TestAndGetJsonStringField(
-										*Schema_Properties_TestBool, Last(MemberPath), *this);
-									Schema_Properties_TestBool_Description.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be '%s'. Is '%s'."), *MemberPath, 
-											*ExpectedTestBoolDescription, **Schema_Properties_TestBool_Description),
-										*Schema_Properties_TestBool_Description, 
-										ExpectedTestBoolDescription); 
-								}
-							}
-						}
-					}
-				});
-			
-			It(
-				"Should generate valid JSON schema from a UStruct's string UProperty.", 
-				[this]() -> void
-				{
-					FJsonSchemaMemberPath MemberPath(TEXT("[schema]")); // ..mostly for error reporting
-					
-					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<FJsonUtilitiesFakeStruct>();
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
-					{
-						return;
-					}
-						
-					UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("properties"), true);
-					
-					if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties = TestAndGetJsonObjectField(
-							Schema, Last(MemberPath), *this);
-						Schema_Properties.IsSet())
-					{
-						UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("testString"), true);
-						
-						if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties_TestString = TestAndGetJsonObjectField(
-								*Schema_Properties, Last(MemberPath), *this);
-							Schema_Properties_TestString.IsSet())
-						{
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("type"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestString_Type = TestAndGetJsonStringField(
-										*Schema_Properties_TestString, Last(MemberPath), *this);
-									Schema_Properties_TestString_Type.IsSet())
-								{
-									TestTrue(
-										FString::Printf(TEXT("%s is string."), *MemberPath),
-										*Schema_Properties_TestString_Type == "string");
-								}
-							}
-
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("description"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestString_Description = TestAndGetJsonStringField(
-										*Schema_Properties_TestString, Last(MemberPath), *this);
-									Schema_Properties_TestString_Description.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be '%s'. Is '%s'."), *MemberPath, 
-											*ExpectedTestStringDescription, **Schema_Properties_TestString_Description),
-										*Schema_Properties_TestString_Description, 
-										ExpectedTestStringDescription); 
-								}
-							}
-						}
-					}
-				});
-			
-			It(
-				"Should generate valid JSON schema from a UStruct's enum UProperty.", 
-				[this]() -> void
-				{
-					FJsonSchemaMemberPath MemberPath(TEXT("[schema]")); // ..mostly for error reporting
-					
-					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<FJsonUtilitiesFakeStruct>();
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
-					{
-						return;
-					}
-						
-					UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("properties"), true);
-					
-					if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties = TestAndGetJsonObjectField(
-							Schema, Last(MemberPath), *this);
-						Schema_Properties.IsSet())
-					{
-						UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("testEnum"), true);
-						
-						if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties_TestEnum = TestAndGetJsonObjectField(
-								*Schema_Properties, Last(MemberPath), *this);
-							Schema_Properties_TestEnum.IsSet())
-						{
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("type"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestEnum_Type = TestAndGetJsonStringField(
-										*Schema_Properties_TestEnum, Last(MemberPath), *this);
-									Schema_Properties_TestEnum_Type.IsSet())
-								{
-									TestTrue(
-										FString::Printf(TEXT("%s is string."), *MemberPath),
-										*Schema_Properties_TestEnum_Type == "string"); 
-								}
-							}
-
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("enum"), true);
-								
-								if (const TOptional<TArray<FString>> Schema_Properties_TestEnum_Enum = TestAndGetJsonStringArrayField(
-										*Schema_Properties_TestEnum, Last(MemberPath), *this);
-									Schema_Properties_TestEnum_Enum.IsSet())
-								{
-									if (TestEqual(
-									FString::Printf(
-										TEXT("%s should have %d values. Has %d values."), 
-											*MemberPath,
-											ExpectedTestEnumValues.Num(),
-											Schema_Properties_TestEnum_Enum->Num()),
-										Schema_Properties_TestEnum_Enum->Num(), ExpectedTestEnumValues.Num())) 
-									{
-										TestTrue(
-											FString::Printf(
-												TEXT("%s should have values ['%s', '%s']. Has values ['%s', '%s']."), 
-												*MemberPath,
-												*ExpectedTestEnumValues[0], *ExpectedTestEnumValues[1],
-												*(*Schema_Properties_TestEnum_Enum)[0], *(*Schema_Properties_TestEnum_Enum)[1]),
-                                     		*(*Schema_Properties_TestEnum_Enum)[0] == ExpectedTestEnumValues[0] && 
-                                     			*(*Schema_Properties_TestEnum_Enum)[1] == ExpectedTestEnumValues[1]);
-									}
-								}
-							}
-
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("description"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestEnum_Description = TestAndGetJsonStringField(
-										*Schema_Properties_TestEnum, Last(MemberPath), *this);
-									Schema_Properties_TestEnum_Description.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be '%s'. Is '%s'."), *MemberPath, 
-											*ExpectedTestEnumDescription, **Schema_Properties_TestEnum_Description),
-										*Schema_Properties_TestEnum_Description, 
-										ExpectedTestEnumDescription); 
-								}
-							}
-						}
-					}
-				});
-			
-			It(
-				"Should generate valid JSON schema from a UStruct - with nested UStruct UProperty.", 
-				[this]() -> void
-				{
-					FJsonSchemaMemberPath MemberPath(TEXT("[schema]")); // ..mostly for error reporting
-					
-					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject<FJsonUtilitiesFakeStruct>();
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
-					{
-						return;
-					}
-						
-					UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("properties"), true);
-					
-					if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties = TestAndGetJsonObjectField(
-							Schema, Last(MemberPath), *this);
-						Schema_Properties.IsSet())
-					{
-						UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("testNestedStructA"), true);
-						
-						if (const TOptional<TSharedPtr<FJsonObject>> Schema_Properties_TestStruct = TestAndGetJsonObjectField(
-								*Schema_Properties, Last(MemberPath), *this);
-							Schema_Properties_TestStruct.IsSet())
-						{
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("type"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestStruct_Type = TestAndGetJsonStringField(
-										*Schema_Properties_TestStruct, Last(MemberPath), *this);
-									Schema_Properties_TestStruct_Type.IsSet())
-								{
-									TestTrue(
-										FString::Printf(TEXT("%s is object."), *MemberPath),
-										*Schema_Properties_TestStruct_Type == "object"); 
-								}
-							}
-							
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("description"), true);
-								
-								if (const TOptional<FString> Schema_Properties_TestStruct_Description = TestAndGetJsonStringField(
-										*Schema_Properties_TestStruct, Last(MemberPath), *this);
-									Schema_Properties_TestStruct_Description.IsSet())
-								{
-									TestEqual(
-										FString::Printf(TEXT("%s should be '%s'. Is '%s'."), *MemberPath, 
-											*ExpectedTestNestedStructADescription, **Schema_Properties_TestStruct_Description),
-										*Schema_Properties_TestStruct_Description, 
-										ExpectedTestNestedStructADescription); 
-								}
-							}
+							TestFloat(*this, *Property, "TestFloatDesc", -101.f, 102.f);
 						}
 					}
 				});
 
 			It(
-				"Should generate valid JSON schema from a UClass's UFunction - with simpler defaulted params.", 
+				"Should generate JSON schema from a basic UFunction.",
 				[this]() -> void
 				{
-					FJsonSchemaMemberPath MemberPath(TEXT("[schema]")); // ..mostly for error reporting
-					
-					const UClass& Class = *UJsonUtilitiesFakeClass::StaticClass();
-
-					static const TCHAR* FunctionName = TEXT("TestFunc");
-					UFunction* FunctionPtr = Class.FindFunctionByName(FunctionName);
-					if (!TestTrue(
-						"Found named function.", 
-						LIKELY(FunctionPtr)))
-					{
-						return;
-					}
-					
+					UFunction* FunctionPtr = UJsonUtilitiesFakeClass::StaticClass()->FindFunctionByName("TestFunc");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr);
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
+					TestTrue("Schema", Schema.IsValid());
+					TestBasics(*this, Schema, "", "TestFuncDesc");
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					TestTrue("Input", Schema->TryGetObjectField("inputSchema", InputSchema));
+					if (InputSchema)
 					{
-						return;
-					}
+						TestBasics(*this, *InputSchema, "object", "");
 
-#if DEBUG_PRINT_JSONS_TO_LOG
-					PrintJsonToLog(FunctionName, Schema);
-#endif
-
-					{
-						UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("inputSchema"), true);
-						
-						if (const TOptional<TSharedPtr<FJsonObject>> Schema_InputSchema = TestAndGetJsonObjectField(
-								Schema, Last(MemberPath), *this);
-							Schema_InputSchema.IsSet())
+						const TSharedPtr<FJsonObject>* Properties = nullptr;
+						TestTrue("Input", InputSchema->Get()->TryGetObjectField("properties", Properties));
+						if (Properties)
 						{
-							UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("properties"), true);
-							
-							if (const TOptional<TSharedPtr<FJsonObject>> Schema_InputSchema_Properties = TestAndGetJsonObjectField(
-									*Schema_InputSchema, Last(MemberPath), *this);
-								Schema_InputSchema_Properties.IsSet())
-							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("testFuncParamFloat"), true);
-								
-								if (const TOptional<TSharedPtr<FJsonObject>> Schema_InputSchema_Properties_TestFuncParamFloat = TestAndGetJsonObjectField(
-										*Schema_InputSchema_Properties, Last(MemberPath), *this);
-									Schema_InputSchema_Properties_TestFuncParamFloat.IsSet())
-								{
-									{
-										UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("type"), true);
-										
-										if (const TOptional<FString> Schema_InputSchema_Properties_TestFuncParamFloat_Type = TestAndGetJsonStringField(
-												*Schema_InputSchema_Properties_TestFuncParamFloat, Last(MemberPath), *this);
-											Schema_InputSchema_Properties_TestFuncParamFloat_Type.IsSet())
-										{
-											TestTrue(
-												FString::Printf(TEXT("%s is number."), *MemberPath),
-												*Schema_InputSchema_Properties_TestFuncParamFloat_Type == "number"); 
-										}
-									}
+							TestEqual("Input", Properties->Get()->Values.Num(), 12);
+							TestRequired(*this, *InputSchema, TArray<FString>({ "requiredParam" }));
 
-									{
-										UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("description"), true);
-										
-										if (const TOptional<FString> Schema_InputSchema_Properties_TestFuncParamFloat_Description = TestAndGetJsonStringField(
-												*Schema_InputSchema_Properties_TestFuncParamFloat, Last(MemberPath), *this);
-											Schema_InputSchema_Properties_TestFuncParamFloat_Description.IsSet())
-										{
-											TestEqual(
-												FString::Printf(TEXT("%s should be '%s'. Is '%s'."), *MemberPath, 
-													*ExpectedTestFuncParamFloatDescription, **Schema_InputSchema_Properties_TestFuncParamFloat_Description),
-												*Schema_InputSchema_Properties_TestFuncParamFloat_Description, 
-												ExpectedTestFuncParamFloatDescription); 
-										}
-									}
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("requiredParam", Property));
+								if (Property)
+								{
+									TestInteger(*this, *Property, "TestRequiredDesc");
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("boolParam", Property));
+								if (Property)
+								{
+									TestBoolean(*this, *Property, "TestBoolDesc", true);
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("floatParam", Property));
+								if (Property)
+								{
+									TestFloat(*this, *Property, "TestFloatDesc", TOptional<float>(), TOptional<float>(), 1.23f);
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("enumParam", Property));
+								if (Property)
+								{
+									TestEnum(*this, *Property, "TestEnumDesc", TArray<FString>(), FString("One"));
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("stringParam", Property));
+								if (Property)
+								{
+									TestString(*this, *Property, "TestStringDesc", FString("foo"));
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("nameParam", Property));
+								if (Property)
+								{
+									TestString(*this, *Property, "TestNameDesc", FString("bar"));
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("objectParam", Property));
+								if (Property)
+								{
+									TestString(*this, *Property, "TestObjectDesc", FString(""));
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("linearColorParam", Property));
+								if (Property)
+								{
+									TestLinearColor(*this, *Property, "TestLinearColorDesc", FLinearColor(0.1f, 0.2f, 0.3f, 0.4f));
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("colorParam", Property));
+								if (Property)
+								{
+									TestColor(*this, *Property, "TestColorDesc", FColor(10, 20, 30, 40));
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("rotatorParam", Property));
+								if (Property)
+								{
+									TestRotator(*this, *Property, "TestRotatorDesc", FRotator(20, 10, 30));
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField("vectorParam", Property));
+								if (Property)
+								{
+									TestVector(*this, *Property, "TestVectorDesc", FVector(1.f, 2.f, 3.f));
 								}
 							}
 						}
 					}
-					
+
+					const TSharedPtr<FJsonObject>* OutputSchema = nullptr;
+					TestTrue("Output", Schema->TryGetObjectField("outputSchema", OutputSchema));
+					if (OutputSchema)
 					{
-						UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("outputSchema"), true);
-						
-						if (const TOptional<TSharedPtr<FJsonObject>> Schema_OutputSchema = TestAndGetJsonObjectField(
-								Schema, Last(MemberPath), *this);
-							Schema_OutputSchema.IsSet())
+						TestEqual("Output", OutputSchema->Get()->Values.Num(), 3);
+						TestBasics(*this, *OutputSchema, "object", "");
+						TestRequired(*this, *OutputSchema, TArray<FString>({ "returnValue" }));
+
+						const TSharedPtr<FJsonObject>* Properties = nullptr;
+						TestTrue("Output", OutputSchema->Get()->TryGetObjectField("properties", Properties));
+						if (Properties)
 						{
-							UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("properties"), true);
-							
-							if (const TOptional<TSharedPtr<FJsonObject>> Schema_OutputSchema_Properties = TestAndGetJsonObjectField(
-									*Schema_OutputSchema, Last(MemberPath), *this);
-								Schema_OutputSchema_Properties.IsSet())
+							TestEqual("Output", Properties->Get()->Values.Num(), 1);
+							const TSharedPtr<FJsonObject>* ReturnValue = nullptr;
+							TestTrue("Output", Properties->Get()->TryGetObjectField("returnValue", ReturnValue));
+							if (ReturnValue)
 							{
-								UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("returnValue"), true);
-								
-								if (const TOptional<TSharedPtr<FJsonObject>> Schema_OutputSchema_Properties_TestReturnValueObject = TestAndGetJsonObjectField(
-										*Schema_OutputSchema_Properties, Last(MemberPath), *this);
-									Schema_OutputSchema_Properties_TestReturnValueObject.IsSet())
-								{
-									{
-										UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("type"), true);
-										
-										if (TOptional<FString> Schema_OutputSchema_Properties_TestFuncReturnValue_Type = TestAndGetJsonStringField(
-												*Schema_OutputSchema_Properties_TestReturnValueObject, Last(MemberPath), *this);
-											Schema_OutputSchema_Properties_TestFuncReturnValue_Type.IsSet())
-										{
-											TestTrue(
-												FString::Printf(TEXT("%s type is number."), *MemberPath),
-												*Schema_OutputSchema_Properties_TestFuncReturnValue_Type == "number"); 
-										}
-									}
-
-									{
-										UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("description"), true);
-										
-										if (const TOptional<FString> Schema_OutputSchema_Properties_TestFuncReturnValue_Description = TestAndGetJsonStringField(
-												*Schema_OutputSchema_Properties_TestReturnValueObject, Last(MemberPath), *this);
-											Schema_OutputSchema_Properties_TestFuncReturnValue_Description.IsSet())
-										{
-											TestEqual(
-												FString::Printf(TEXT("%s should be '%s'. Is '%s'."), *MemberPath, 
-													*ExpectedTestFuncReturnValueDescription, **Schema_OutputSchema_Properties_TestFuncReturnValue_Description),
-												*Schema_OutputSchema_Properties_TestFuncReturnValue_Description, 
-												ExpectedTestFuncReturnValueDescription); 
-										}
-									}
-								}
+								TestFloat(*this, *ReturnValue, "TestReturnDesc");
 							}
-						}
-					}
-
-					{
-						UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(MemberPath, TEXT("description"), true);
-						
-						// In this case, overall schema description should be function description.
-						if (const TOptional<FString> Schema_Description = TestAndGetJsonStringField(
-								Schema, Last(MemberPath), *this);
-							Schema_Description.IsSet())
-						{
-							TestEqual(
-								FString::Printf(TEXT("%s should be '%s'. Is '%s'."), *MemberPath, 
-									*ExpectedTestFuncDescription, **Schema_Description),
-								*Schema_Description, 
-								ExpectedTestFuncDescription); 
 						}
 					}
 				});
 
 			It(
-				"Should generate valid JSON schema from a UClass's UFunction - with Engine struct defaulted params.", 
+				"Should generate JSON schema from a UFunction with custom structs with defaults.",
 				[this]() -> void
 				{
-					FJsonSchemaMemberPath MemberPath(TEXT("[schema]")); // ..mostly for error reporting
-					
-					const UClass& Class = *UJsonUtilitiesFakeClass::StaticClass();
-
-					static const TCHAR* FunctionName = TEXT("TestEngineStructFunc");
-					UFunction* FunctionPtr = Class.FindFunctionByName(FunctionName);
-					if (!TestTrue(
-						"Found named function.", 
-						LIKELY(FunctionPtr)))
-					{
-						return;
-					}
-					
+					UFunction* FunctionPtr = UJsonUtilitiesFakeClass::StaticClass()->FindFunctionByName("TestEngineStructFunc");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr);
-					if (!TestIsJsonSchemaValidAndNotEmpty(Schema, *this))
+					TestTrue("Schema", Schema.IsValid());
+					TestBasics(*this, Schema, "", "TestEngineStructFuncDesc");
+
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					TestTrue("Input", Schema->TryGetObjectField("inputSchema", InputSchema));
+					if (InputSchema)
 					{
-						return;
+						TestBasics(*this, *InputSchema, "object", "");
+						TestRequired(*this, *InputSchema, TArray<FString>());
+						const TSharedPtr<FJsonObject>* Properties = nullptr;
+						TestTrue("Input", InputSchema->Get()->TryGetObjectField("properties", Properties));
+						if (Properties)
+						{
+							const TSharedPtr<FJsonObject>* Transform = nullptr;
+							TestTrue("Input", Properties->Get()->TryGetObjectField("transform", Transform));
+							if (Transform)
+							{
+								TestTransform(*this, *Transform, "TestEngineStructFuncParamTransformDesc",
+									FTransform(FQuat(0.1, 0.2, 0.3, 0.4), FVector(1, 2, 3), FVector(10, 20, 30)));
+							}
+						}
 					}
 
-#if DEBUG_PRINT_JSONS_TO_LOG
-					PrintJsonToLog(FunctionName, Schema);
-#endif
-						
-					// TODO - Test is incomplete.
+					const TSharedPtr<FJsonObject>* OutputSchema = nullptr;
+					TestTrue("Output", Schema->TryGetObjectField("outputSchema", OutputSchema));
+					if (OutputSchema)
+					{
+						TestEqual("Output", OutputSchema->Get()->Values.Num(), 3);
+						TestBasics(*this, *OutputSchema, "object", "");
+						TestRequired(*this, *OutputSchema, TArray<FString>({ "returnValue" }));
+						const TSharedPtr<FJsonObject>* Properties = nullptr;
+						TestTrue("Output", OutputSchema->Get()->TryGetObjectField("properties", Properties));
+						if (Properties)
+						{
+							TestEqual("Output", Properties->Get()->Values.Num(), 1);
+							const TSharedPtr<FJsonObject>* ReturnValue = nullptr;
+							TestTrue("Output", Properties->Get()->TryGetObjectField("returnValue", ReturnValue));
+							if (ReturnValue)
+							{
+								TestEqual("Output", ReturnValue->Get()->Values.Num(), 4);
+								TestBasics(*this, *ReturnValue, "object", "TestEngineStructFuncReturnValueDesc");
+								TestRequired(*this, *ReturnValue, TArray<FString>({ "testNestedStructFloat" }));
+								TestTrue("Output", ReturnValue->Get()->TryGetObjectField("properties", Properties));
+								if (Properties)
+								{
+									TestEqual("Output", Properties->Get()->Values.Num(), 1);
+									const TSharedPtr<FJsonObject>* FloatProperty = nullptr;
+									TestTrue("Output", Properties->Get()->TryGetObjectField("testNestedStructFloat", FloatProperty));
+									if (FloatProperty)
+									{
+										TestFloat(*this, *FloatProperty, "TestNestedFloatDesc", -301.f, 302.f);
+									}
+								}
+							}
+						}
+					}
 				});
 
 			It(
-				"Should generate invalid JSON schema from a UClass's UFunction - with illegal non-Json-able params.", 
+				"Should not generate JSON schema from an UFunction with non-Json-able params.",
 				[this]() -> void
-				{
-					FJsonSchemaMemberPath MemberPath(TEXT("[schema]")); // ..mostly for error reporting
-				
-					const UClass& Class = *UJsonUtilitiesFakeClass::StaticClass();
-
-					static const TCHAR* FunctionName = TEXT("TestIllegalFunc");
-					UFunction* FunctionPtr = Class.FindFunctionByName(FunctionName);
-					if (!TestTrue(
-						"Found named function.", 
-						LIKELY(FunctionPtr)))
+				{									
+					UFunction* FunctionPtr = UJsonUtilitiesFakeClass::StaticClass()->FindFunctionByName("TestIllegalFunc");
+					if (!TestTrue("Found named function.", LIKELY(FunctionPtr)))
 					{
 						return;
 					}
 				
-					AddExpectedError(TEXT(".*Illegal property type for Json.*"),
+					AddExpectedError(TEXT(".*unhandled during Json schema generation.*"),
 						EAutomationExpectedErrorFlags::Contains, INDEX_NONE);
 						
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr);
-					TestIsJsonSchemaInvalid(Schema, *this);
+					TestFalse("Schema is invalid.", Schema.IsValid());					
 			});
+
+			It(
+				"Should support custom callbacks.",
+				[this]() -> void
+				{
+					UFunction* FunctionPtr = UJsonUtilitiesFakeClass::StaticClass()->FindFunctionByName("TestEngineCustomizedFunc");
+					FJsonSchemaPropertyFilter::CustomCallback CustomCallback;
+					CustomCallback.BindStatic(TestCustomCallback);
+					FJsonSchemaPropertyFilter PropertyFilter;
+					PropertyFilter.CustomCb = &CustomCallback;
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr, PropertyFilter);
+					TestTrue("Schema", Schema.IsValid());
+					TestBasics(*this, Schema, "", "TestCustomizedFuncDesc");
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					TestTrue("Input", Schema->TryGetObjectField("inputSchema", InputSchema));
+					if (InputSchema)
+					{
+						TestBasics(*this, *InputSchema, "object", "");
+						TestRequired(*this, *InputSchema, TArray<FString>());
+						const TSharedPtr<FJsonObject>* Properties = nullptr;
+						TestTrue("Input", InputSchema->Get()->TryGetObjectField("properties", Properties));
+						if (Properties)
+						{
+							const TSharedPtr<FJsonObject>* SoftPath = nullptr;
+							TestTrue("Input", Properties->Get()->TryGetObjectField("softPath", SoftPath));
+							if (SoftPath)
+							{
+								TestString(*this, *SoftPath, "TestSoftPathDesc", FString("/Engine/StaticMesh.StaticMesh"));
+							}
+						}
+					}
+				});
 	});
 }
 

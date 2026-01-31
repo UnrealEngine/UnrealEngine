@@ -237,7 +237,7 @@ namespace FJsonSchemaMetadataPropertyDefaults
 				}
 				else if (ScriptStruct == TBaseStructure<FRotator>::Get())
 				{
-					NumberValueNames = {"yaw", "pitch", "roll"}; 
+					NumberValueNames = {"pitch", "yaw", "roll"}; 
 				}
 				else if (ScriptStruct == TBaseStructure<FLinearColor>::Get() ||
 					ScriptStruct == TBaseStructure<FColor>::Get())
@@ -281,7 +281,7 @@ namespace FJsonSchemaMetadataPropertyDefaults
 
 	void SetFunctionPropertyDefaultInPropertyMetadata(
 		const UFunction* PropertyOwnerFunction, const FProperty* Property, 
-		const TSharedRef<FJsonObject>& OutPropertyMetadata)
+		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutPropertyMetadata)
 	{
 		if (Property->HasAnyPropertyFlags(CPF_ReturnParm))
 		{
@@ -295,6 +295,14 @@ namespace FJsonSchemaMetadataPropertyDefaults
 		UEdGraphSchema_K2::FindFunctionParameterDefaultValue(PropertyOwnerFunction, Property, ParameterDefaultString);
 		if (!ParameterDefaultString.IsEmpty())
 		{
+			if (PropertyFilter.CustomCb && PropertyFilter.CustomCb->IsBound())
+			{
+				if (PropertyFilter.CustomCb->Execute(Property, ParameterDefaultString, OutPropertyMetadata))
+				{
+					return;
+				}
+			}
+
 			if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 			{
 				if (const UEnum* Enum = EnumProperty->GetEnum())
@@ -379,7 +387,7 @@ namespace FJsonSchemaMetadataPropertyDefaults
 			}
 			else if (Property->IsA<FObjectProperty>())
 			{
-				// Do not attempt to set defaults for this property type.
+				OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString == "None" ? "" : ParameterDefaultString);				
 			}
 			else
 			{
@@ -490,7 +498,7 @@ public:
 		// If function, add any parameter defaults.
 		if (PropertyOwnerFunction)
 		{
-			FJsonSchemaMetadataPropertyDefaults::SetFunctionPropertyDefaultInPropertyMetadata(PropertyOwnerFunction, Property, PropertyMetadata);
+			FJsonSchemaMetadataPropertyDefaults::SetFunctionPropertyDefaultInPropertyMetadata(PropertyOwnerFunction, Property, PropertyFilter, PropertyMetadata);
 		}
 		
 		if (PropertyMetadata->Values.Num())
@@ -566,9 +574,7 @@ private:
 		}
 		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(&Property))
 		{
-			if (ensureMsgf(MapProperty->KeyProp->IsA<FStrProperty>(), 
-				TEXT("GetFPropertyInnerStruct() - Unsupported map key type for %s. JSON-compatible map keys must be FString. Map will be skipped."), 
-				PropertyPath))
+			if (MapProperty->KeyProp->IsA<FStrProperty>())
 			{
 				if (const FStructProperty* ValueStructProperty = CastField<FStructProperty>(MapProperty->ValueProp))
 				{

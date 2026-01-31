@@ -18,8 +18,9 @@ namespace UE::JsonSchema
 	
 	enum class EVisitorStackElementFlags : uint8
 	{
-		None = 0x0,
-		IsRootStruct = 0x1
+		None					= 0,
+		IsRootStruct			= 1 << 0,
+		RequireAllProperties	= 1 << 1
 	};
 	ENUM_CLASS_FLAGS(EVisitorStackElementFlags);
 

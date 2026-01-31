@@ -7,13 +7,15 @@ FJsonSchemaPropertyFilter::FJsonSchemaPropertyFilter(
 	const EPropertyFlags InSkipFlags,
 	const TOptional<TSet<FString>>& InRequiredPropertyMemberPaths,
 	const TOptional<TSet<FString>>& InSkipPropertyMemberPaths,
-	const EJsonObjectConversionFlags InConversionFlags)
+	const EJsonObjectConversionFlags InConversionFlags,
+	CustomCallback* InCustomCb)
 	:
 	CheckFlags(InCheckFlags),
 	SkipFlags(InSkipFlags),
 	RequiredPropertyMemberPaths(InRequiredPropertyMemberPaths),
 	SkipPropertyMemberPaths(InSkipPropertyMemberPaths),
-	ConversionFlags(InConversionFlags)
+	ConversionFlags(InConversionFlags),
+	CustomCb(InCustomCb)
 {
 }
 
@@ -24,6 +26,7 @@ FJsonSchemaPropertyFilter::FJsonSchemaPropertyFilter(const FJsonSchemaPropertyFi
 	RequiredPropertyMemberPaths = Other.RequiredPropertyMemberPaths;
 	SkipPropertyMemberPaths = Other.SkipPropertyMemberPaths;
 	ConversionFlags = Other.ConversionFlags;
+	CustomCb = Other.CustomCb;
 }
 
 bool FJsonSchemaPropertyFilter::IsPropertyIgnored(TNotNull<const FProperty*> Property) const

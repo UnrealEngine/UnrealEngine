@@ -11,12 +11,20 @@
  */
 struct FJsonSchemaPropertyFilter
 {
+	/**
+	 * Optional callback that will be run when exporting a single property to JsonSchema.
+	 * This function should return true if it's handled the property by writing to OutputSchema.	 
+	 * If ParameterDefaultString is set then only defaults should be written into the OutputSchema object.
+	 */
+	using CustomCallback = TDelegate<bool(const FProperty* Property, const FString& ParameterDefaultString, const TSharedRef<FJsonObject>& OutputSchema)>;
+
 	JSONUTILITIES_API explicit FJsonSchemaPropertyFilter(
 		const EPropertyFlags InCheckFlags = CPF_None,
 		const EPropertyFlags InSkipFlags = CPF_None,
 		const TOptional<TSet<FString>>& InRequiredPropertyMemberPaths = TOptional<TSet<FString>>(),
 		const TOptional<TSet<FString>>& InSkipPropertyMemberPaths = TOptional<TSet<FString>>(),
-		const EJsonObjectConversionFlags InConversionFlags = EJsonObjectConversionFlags::None);
+		const EJsonObjectConversionFlags InConversionFlags = EJsonObjectConversionFlags::None,
+		CustomCallback* CustomCb = nullptr);
 	
 	JSONUTILITIES_API FJsonSchemaPropertyFilter(const FJsonSchemaPropertyFilter& Other);
 	
@@ -51,6 +59,11 @@ struct FJsonSchemaPropertyFilter
 	 * same flags e.g: EJsonObjectConversionFlags::SkipStandardizeCase for property name casing.
 	 */
 	EJsonObjectConversionFlags ConversionFlags = EJsonObjectConversionFlags::None;
+
+	/**
+	 * If passed, allows for custom property handling.
+	 */
+	FJsonSchemaPropertyFilter::CustomCallback* CustomCb = nullptr;
 	
 	/**
 	 * Checks if a property should be ignored, to its flags compared to our check/skip flags.
