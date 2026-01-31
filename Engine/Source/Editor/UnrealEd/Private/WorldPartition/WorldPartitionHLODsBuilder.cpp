@@ -67,6 +67,7 @@ static const FString BuildProductsFileName = TEXT("BuildProducts.txt");
 
 FString GetHLODBuilderFolderName(uint32 BuilderIndex) { return FString::Printf(TEXT("HLODBuilder%d"), BuilderIndex); }
 FString GetToSubmitFolderName() { return TEXT("ToSubmit"); }
+FString GetDistributedBuildBaseDir() { return FPaths::ProjectIntermediateDir() / DistributedBuildWorkingDirName / TEXT(""); }
 
 void CacheUnsavedHLODActors(UWorld* InWorld, TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD> >& OutUnsavedHLODActors)
 {
@@ -316,7 +317,7 @@ bool UWorldPartitionHLODsBuilder::ValidateParams() const
 FString GetDistributedBuildWorkingDir(UWorld* InWorld)
 {
 	uint32 WorldPackageHash = GetTypeHash(InWorld->GetPackage()->GetFullName());
-	return FString::Printf(TEXT("%s/%s/%08x"), *FPaths::RootDir(), *DistributedBuildWorkingDirName, WorldPackageHash);
+	return FString::Printf(TEXT("%s%08x"), *GetDistributedBuildBaseDir(), WorldPackageHash);
 }
 
 bool UWorldPartitionHLODsBuilder::ShouldProcessWorld(UWorld* InWorld) const
@@ -669,7 +670,10 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 			}
 
 			// The build manifest must also be included as a build product to be available in the next steps
-			BuildProducts.Add(BuildManifest);
+			// Store as relative path for portability
+			FString RelativeBuildManifest = BuildManifest;
+			FPaths::MakePathRelativeTo(RelativeBuildManifest, *GetDistributedBuildBaseDir());
+			BuildProducts.Add(RelativeBuildManifest);
 
 			// Write build products to a file
 			if (!AddBuildProducts(BuildProducts))
@@ -1528,17 +1532,21 @@ const FName FileAction_Delete(TEXT("Delete"));
 bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& Files, const FString& WorkingDir, TArray<FString>& BuildProducts)
 {
 	const FString AbsoluteTargetDir = WorkingDir / TargetDir / TEXT("");
+	const FString BaseDir = GetDistributedBuildBaseDir();
 
 	bool bSuccess = true;
 
 	auto CopyFileToWorkingDir = [&](const FString& SourceFilename, const FName FileAction)
 	{
-		FString SourceFilenameRelativeToRoot = SourceFilename;
-		FPaths::MakePathRelativeTo(SourceFilenameRelativeToRoot, *FPaths::RootDir());
+		FString SourceFilenameRelativeToProject = SourceFilename;
+		FPaths::MakePathRelativeTo(SourceFilenameRelativeToProject, *FPaths::ProjectDir());
 
-		FString TargetFilename = AbsoluteTargetDir / FileAction.ToString() / SourceFilenameRelativeToRoot;
+		FString TargetFilename = AbsoluteTargetDir / FileAction.ToString() / SourceFilenameRelativeToProject;
 
-		BuildProducts.Add(TargetFilename);
+		// Store path relative to HLODTemp base directory for portability
+		FString RelativeTargetFilename = TargetFilename;
+		FPaths::MakePathRelativeTo(RelativeTargetFilename, *BaseDir);
+		BuildProducts.Add(RelativeTargetFilename);
 
 		if (FileAction != FileAction_Delete)
 		{
@@ -1639,24 +1647,24 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 		}
 
 		FPaths::MakePathRelativeTo(PathRelativeToWorkingDir, *(FileActionString / TEXT("")));
-		FString FullPathInRootDirectory =  FPaths::RootDir() / PathRelativeToWorkingDir;
+		FString FullPathInProjectDirectory = FPaths::ProjectDir() / PathRelativeToWorkingDir;
 
 		FName FileAction(FileActionString);
 		if (FileAction == FileAction_Add)
 		{
-			FilesToAdd.Add(*FullPathInRootDirectory, File);
+			FilesToAdd.Add(FullPathInProjectDirectory, File);
 		}
 		else if (FileAction == FileAction_Edit)
 		{
-			FilesToEdit.Add(FullPathInRootDirectory, File);
+			FilesToEdit.Add(FullPathInProjectDirectory, File);
 		}
 		else if (FileAction == FileAction_Delete)
 		{
-			FilesToDelete.Add(*FullPathInRootDirectory);
+			FilesToDelete.Add(FullPathInProjectDirectory);
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Unsupported file action %s for file %s"), *FileActionString, *FullPathInRootDirectory);
+			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Unsupported file action %s for file %s"), *FileActionString, *FullPathInProjectDirectory);
 		}
 	}
 
@@ -1752,8 +1760,8 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 
 bool UWorldPartitionHLODsBuilder::AddBuildProducts(const TArray<FString>& BuildProducts) const
 {
-	// Write build products to a file
-	FString BuildProductsFile = FString::Printf(TEXT("%s/%s/%s"), *FPaths::RootDir(), *DistributedBuildWorkingDirName, *BuildProductsFileName);
+	// Write build products to a file in the project's Intermediate directory
+	FString BuildProductsFile = FString::Printf(TEXT("%s%s"), *GetDistributedBuildBaseDir(), *BuildProductsFileName);
 	bool bRet = FFileHelper::SaveStringArrayToFile(BuildProducts, *BuildProductsFile, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 	if (!bRet)
 	{
