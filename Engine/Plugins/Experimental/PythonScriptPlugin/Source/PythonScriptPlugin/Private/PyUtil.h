@@ -394,6 +394,9 @@ namespace PyUtil
 	/** Given a Python instance, work out what kind of property we would need to create to hold this data */
 	bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef);
 
+	/** Given a Python instance, work out whether this will produce an Optional property def, and if so (and requested), get the value that the Optional type will hold */
+	bool IsOptionalPropertyDef(PyObject* InPyObj, PyObject** OutPyValueObj = nullptr);
+
 	/** Given a property definition, create a property instance */
 	FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArrayDim = 1, FFieldVariant InOuter = nullptr, const FName InName = DefaultPythonPropertyName);
 

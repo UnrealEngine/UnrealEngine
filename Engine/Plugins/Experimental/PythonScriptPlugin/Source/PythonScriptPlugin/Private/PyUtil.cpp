@@ -413,6 +413,28 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 		return true;
 	}
 
+	if (PyObject* PyValueObj = nullptr;
+		IsOptionalPropertyDef(InPyObj, &PyValueObj))
+	{
+		FPropertyDef ValuePropertyDef;
+		if (CalculatePropertyDef(PyValueObj, ValuePropertyDef))
+		{
+			OutPropertyDef.PropertyClass = FOptionalProperty::StaticClass();
+			OutPropertyDef.ValueDef = MakeShared<FPropertyDef>(MoveTemp(ValuePropertyDef));
+			return true;
+		}
+	}
+
+	return CalculatePropertyDef(PyType_Check(InPyObj) ? (PyTypeObject*)InPyObj : Py_TYPE(InPyObj), OutPropertyDef);
+}
+
+bool IsOptionalPropertyDef(PyObject* InPyObj, PyObject** OutPyValueObj)
+{
+	if (OutPyValueObj)
+	{
+		*OutPyValueObj = nullptr;
+	}
+
 	// A tuple of two values, where one is None, is considered an optional property
 	if (PyTuple_Check(InPyObj) && PyTuple_GET_SIZE(InPyObj) == 2)
 	{
@@ -438,20 +460,18 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 		{
 			++NoneCount;
 		}
-		
+
 		if (PyValueObj && NoneCount == 1)
 		{
-			FPropertyDef ValuePropertyDef;
-			if (CalculatePropertyDef(PyValueObj, ValuePropertyDef))
+			if (OutPyValueObj)
 			{
-				OutPropertyDef.PropertyClass = FOptionalProperty::StaticClass();
-				OutPropertyDef.ValueDef = MakeShared<FPropertyDef>(MoveTemp(ValuePropertyDef));
-				return true;
+				*OutPyValueObj = PyValueObj;
 			}
+			return true;
 		}
 	}
 
-	return CalculatePropertyDef(PyType_Check(InPyObj) ? (PyTypeObject*)InPyObj : Py_TYPE(InPyObj), OutPropertyDef);
+	return false;
 }
 
 FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArrayDim, FFieldVariant InOuter, const FName InName)
