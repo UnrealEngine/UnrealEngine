@@ -37,7 +37,7 @@ struct FMediaViewerSettings
 
 	/** Color painted to the viewer behind the images. */
 	UPROPERTY(EditAnywhere, Config, Category = "Background")
-	FLinearColor ClearColor = FStyleColors::Recessed.GetSpecifiedColor();
+	FLinearColor ClearColor = FStyleColors::Black.GetSpecifiedColor();
 
 	/** Texture tiled behind the images, on top of the clear color. */
 	UPROPERTY(EditAnywhere, Config, Category = "Background")
