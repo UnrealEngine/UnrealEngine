@@ -641,8 +641,7 @@ private:
 template<>
 struct TWidgetTypeTraits<class SFavoritePathView>
 {
-	// Disable invalidation otherwise drop indicators are not drawn
-	static constexpr bool SupportsInvalidation() { return false; }
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /**

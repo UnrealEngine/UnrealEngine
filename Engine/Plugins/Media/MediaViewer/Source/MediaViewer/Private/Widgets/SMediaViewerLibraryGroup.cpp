@@ -188,12 +188,12 @@ void SMediaViewerLibraryGroup::OnDragEnter(const FGeometry& InMyGeometry, const 
 		return;
 	}
 
-	ItemDropZone = EItemDropZone::OntoItem;
+	SetItemDropZone(EItemDropZone::OntoItem);
 }
 
 FReply SMediaViewerLibraryGroup::OnDrop(const FGeometry& InMyGeometry, const FDragDropEvent& InEvent)
 {
-	ItemDropZone = TOptional<EItemDropZone>();
+	SetItemDropZone(TOptional<EItemDropZone>());
 
 	TSharedPtr<IMediaViewerLibrary> Library = LibraryWeak.Pin();
 

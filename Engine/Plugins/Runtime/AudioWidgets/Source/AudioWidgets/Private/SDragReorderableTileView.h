@@ -181,15 +181,15 @@ namespace AudioWidgets
 		virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
 		{
 			// Setting STableRow::ItemDropZone TOptional will enable painting the drop indicator:
-			Base::ItemDropZone = CanAcceptDrop(MyGeometry, DragDropEvent);
+			Base::SetItemDropZone(CanAcceptDrop(MyGeometry, DragDropEvent));
 
 			return FReply::Handled();
 		}
 
 		virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
 		{
-			// Clear STableRow::ItemDropZone TOptional to no longer paint the drop indicator:
-			Base::ItemDropZone.Reset();
+			// Clear ItemDropZone to no longer paint the drop indicator:
+			Base::SetItemDropZone(TOptional<EItemDropZone>());
 
 			if (TOptional<EItemDropZone> AcceptableDropZone = CanAcceptDrop(MyGeometry, DragDropEvent))
 			{
