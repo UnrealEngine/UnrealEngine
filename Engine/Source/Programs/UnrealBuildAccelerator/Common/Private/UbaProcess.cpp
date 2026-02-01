@@ -243,6 +243,7 @@ namespace uba
 		{
 			m_exitCode = 44324;
 			CallExitedFunc();
+			m_hasExited = true;
 			return false;
 		}
 
@@ -272,6 +273,7 @@ namespace uba
 				sharedMemory.CloseHandle(m_session.m_logger, memHandle, TC("OverlayFiles"));
 				m_exitCode = 44325;
 				CallExitedFunc();
+				m_hasExited = true;
 				return false;
 			}
 
@@ -422,13 +424,27 @@ namespace uba
 		{
 			memset(&signalInfo, 0, sizeof(signalInfo));
 			int res = waitid(P_PID, (unsigned int)m_nativeProcessId, &signalInfo, WEXITED | WNOHANG | WNOWAIT);
+			StringBuffer<> err;
+
 			if (res)
 			{
 				UBA_ASSERT(res == -1);
 				if (errno == EINTR)
 					continue;
-				if (errno == ECHILD) // This should not happen, but let's return true on this since we can't use waitid on processes that are not our children
+				if (errno == ECHILD)
+				{
+					#if PLATFORM_MAC
+					if (m_messageCount == 0)
+					{
+						err.Appendf(TC("NO MESSAGES RECEIVED BEFORE EXIT. Use \"UbaCli -validate %s\" to verify DYLD env support"), m_startInfo.application);
+						LogLine(false, err.data, LogEntryType_Error);
+						m_nativeProcessExitCode = UBA_EXIT_CODE(667);
+						return false;
+					}
+					#endif
+					UBA_ASSERTF(m_parentProcess && m_messageCount == 0, "waitid got errno ECHILD when waiting for %s", m_startInfo.application);
 					return true;
+				}
 				UBA_ASSERTF(false, "waitid failed with error: %u (%s)", errno, strerror(errno));
 				break;
 			}
@@ -466,7 +482,6 @@ namespace uba
 				if (!codeType) // Is null if graceful exit (CLD_EXITED)
 					break;
 					
-				StringBuffer<> err;
 				err.Appendf(TC("Process %u (%s) %s by signal %i. Received %u messages. Execution time: %s."), nativeProcessId, m_startInfo.GetDescription(), codeType, signalInfo.si_status, m_messageCount, TimeToText(GetTime() - m_startTime).str);
 				LogLine(false, err.data, LogEntryType_Error);
 				m_nativeProcessExitCode = UBA_EXIT_CODE(666); // We do exit code 666 to trigger non-uba retry on the outside
@@ -489,6 +504,16 @@ namespace uba
 			err.Appendf(TC("ERROR: Process %u (%s) not active but did not get exit message. Received %u messages. Signal code: %i. Exit value or signal: %i. Execution time: %s."), m_nativeProcessId, m_startInfo.GetDescription(), m_messageCount, signalInfo.si_code, signalInfo.si_status, TimeToText(GetTime() - m_startTime).str);
 			LogLine(false, err.data, LogEntryType_Error);
 			m_nativeProcessExitCode = UBA_EXIT_CODE(666);
+
+			#if PLATFORM_MAC
+			if (m_messageCount == 0)
+			{
+				err.Clear().Appendf(TC("Use \"UbaCli -validate %s\" to verify DYLD env support"), m_startInfo.application);
+				ProcessImpl* p = m_parentProcess ? m_parentProcess : this;
+				p->LogLine(false, err.data, LogEntryType_Error);
+				m_nativeProcessExitCode = UBA_EXIT_CODE(667);
+			}
+			#endif
 		}
 
 		//m_session.m_logger.Info(TC("IsActive false (no parent)"), LastErrorToText().data);

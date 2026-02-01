@@ -19,5 +19,10 @@ public class UbaCli : ModuleRules
 		PrivateDefinitions.AddRange(new string[] {
 			"_CONSOLE",
 		});
+
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			PublicFrameworks.AddRange(["CoreFoundation", "Security"]);
+		}
 	}
 }
