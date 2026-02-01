@@ -125,8 +125,14 @@ void FAccumulationDOFSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily&
 
 	if (Mode == EAccumulationDOFSVEMode::InjectViaTemporalUpscaler && RenderTarget.IsValid())
 	{
+		TRefCountPtr<FRHITexture> RHITexture;
+		if (FTextureRenderTargetResource* Resource = RenderTarget->GameThread_GetRenderTargetResource())
+		{
+			RHITexture = Resource->GetRenderTargetTexture();
+		}
+
 		FAccumulationDOFTemporalUpscaler* Upscaler = new FAccumulationDOFTemporalUpscaler(
-			RenderTarget.Get(),
+			RHITexture,
 			bDrawProgressBar ? ProgressBarFraction : -1.0f
 		);
 

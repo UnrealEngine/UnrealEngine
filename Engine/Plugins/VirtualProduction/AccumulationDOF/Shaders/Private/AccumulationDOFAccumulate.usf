@@ -71,6 +71,10 @@ float DiaphragmBladeCenterOffset;     // Blade arc center offset
 // AA reconstruction weight
 float AntiAliasingWeight;
 
+// Subpixel splatting 0-1
+float2 SubpixelOffset;
+float2 TexelSize;
+
 // Bokeh shape constants (matching DiaphragmDOF.h EBokehShape)
 #define BOKEH_SHAPE_CIRCLE          0
 #define BOKEH_SHAPE_STRAIGHT_BLADES 1
@@ -370,11 +374,11 @@ void MainPS(
 	out float4 OutColor   : SV_Target0
 )
 {
-	// Sample previous accumulation buffer
 	float4 PrevAccum = PrevAccumTexture.Sample(PrevAccumSampler, UV);
 
-	// Sample current aperture sample
-	float4 Sample = SampleTexture.Sample(SampleSampler, UV);
+	// Bilinear subpixel splatting
+	float2 GatherOffset = (SubpixelOffset - 0.5) * TexelSize;
+	float4 Sample = SampleTexture.Sample(SampleSampler, UV + GatherOffset);
 
 	// Map aperture offset to normalized disk coordinates [-1, 1]
 	float2 NormDisk = ApertureOffsetCm / max(ApertureRadiusCm, 0.0001);
@@ -487,6 +491,6 @@ void MainPS(
 	// Alpha: accumulate weight scaled by AntiAliasingWeight and avg(SpectralWeight) for correct normalization.
 	float AvgSpectralWeight = (SpectralWeight.r + SpectralWeight.g + SpectralWeight.b) / 3.0;
 	float WeightToAccumulate = (SampleMultiplier.r + SampleMultiplier.g + SampleMultiplier.b) / 3.0 * AntiAliasingWeight * AvgSpectralWeight;
-	
+
 	OutColor.a = PrevAccum.a + WeightToAccumulate;
 }

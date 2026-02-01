@@ -3,12 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHI.h"
+#include "ScreenPass.h"
 #include "Templates/RefCounting.h"
 #include "TemporalUpscaler.h"
-#include "ScreenPass.h"
-#include "UObject/WeakObjectPtrTemplates.h"
-
-class UTextureRenderTarget2D;
 
 /**
  * Custom temporal upscaler that injects the accumulated AccumulationDOF result
@@ -63,7 +61,7 @@ public:
 		return TEXT("AccumulationDOF");
 	}
 
-	FAccumulationDOFTemporalUpscaler(UTextureRenderTarget2D* InAccumulatedRT, float InProgressBarFraction = -1.0f);
+	FAccumulationDOFTemporalUpscaler(TRefCountPtr<FRHITexture> InAccumulatedRHITexture, float InProgressBarFraction = -1.0f);
 
 	virtual ~FAccumulationDOFTemporalUpscaler() = default;
 
@@ -95,8 +93,8 @@ public:
 
 private:
 
-	/** The render target containing the accumulated DOF result to inject */
-	TWeakObjectPtr<UTextureRenderTarget2D> AccumulatedRT;
+	/** Accumulated RT, for render thread access */
+	TRefCountPtr<FRHITexture> AccumulatedRHITexture;
 
 	/** Progress bar fraction (0-1), or negative to disable */
 	float ProgressBarFraction;

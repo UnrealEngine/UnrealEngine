@@ -82,6 +82,10 @@ class FAccumulationDOFAccumulatePS : public FGlobalShader
 		// AA reconstruction weight
 		SHADER_PARAMETER(float, AntiAliasingWeight)
 
+		// Bilinear sub-pixel splatting parameters
+		SHADER_PARAMETER(FVector2f, SubpixelOffset)
+		SHADER_PARAMETER(FVector2f, TexelSize)
+
 		RENDER_TARGET_BINDING_SLOTS()
 
 	END_SHADER_PARAMETER_STRUCT()
@@ -216,6 +220,12 @@ struct FAccumulateSampleParams
 
 	/** AA reconstruction weight */
 	float AntiAliasingWeight = 1.0f;
+
+	/** Sub-pixel offset for bilinear splatting [0,1] */
+	FVector2f SubpixelOffset = FVector2f(0.5f, 0.5f);
+
+	/** Texel size (1/width, 1/height) for UV offset calculation */
+	FVector2f TexelSize = FVector2f(0.0f, 0.0f);
 };
 
 /**

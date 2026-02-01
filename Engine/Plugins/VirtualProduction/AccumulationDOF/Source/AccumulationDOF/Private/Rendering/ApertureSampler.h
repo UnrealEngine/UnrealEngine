@@ -545,6 +545,17 @@ public:
 	FVector2f GetJitterOffset(int32 SampleIndex) const;
 
 	/**
+	 * Get AA jitter in clip-space format for HackAddTemporalAAProjectionJitter().
+	 * This should be called after view creation and applied via View->ViewMatrices.HackAddTemporalAAProjectionJitter().
+	 *
+	 * @param SampleIndex - Index of the aperture sample
+	 * @param Resolution  - Render target resolution
+	 *
+	 * @return Jitter offset in clip-space units (matching MRQ convention with negated Y)
+	 */
+	FVector2D GetJitterForProjectionMatrix(int32 SampleIndex, const FIntPoint& Resolution) const;
+
+	/**
 	 * Get array ref. of aperture offsets.
 	 */
 	const TArray<FVector2f>& GetApertureOffsetsRef() const

@@ -810,6 +810,36 @@ FText UMoviePipelineAccumulationDOFPass::GetFooterText(UMoviePipelineExecutorJob
 }
 #endif
 
+TSharedPtr<FSceneViewFamilyContext> UMoviePipelineAccumulationDOFPass::CalculateViewFamily(
+	FMoviePipelineRenderPassMetrics& InOutSampleState,
+	IViewCalcPayload* OptPayload)
+{
+	// Set ProjectionMatrixJitterAmount. This will later be applied via HackAddTemporalAAProjectionJitter.
+	if (ApertureSampler && CurrentApertureSampleIndex >= 0 && !InOutSampleState.bCameraCut)
+	{
+		InOutSampleState.ProjectionMatrixJitterAmount = ApertureSampler->GetJitterForProjectionMatrix(
+			CurrentApertureSampleIndex,
+			InOutSampleState.BackbufferSize);
+	}
+	else
+	{
+		InOutSampleState.ProjectionMatrixJitterAmount = FVector2D::ZeroVector;
+	}
+
+	TSharedPtr<FSceneViewFamilyContext> ViewFamily = Super::CalculateViewFamily(InOutSampleState, OptPayload);
+
+	if (!ViewFamily.IsValid())
+	{
+		return ViewFamily;
+	}
+
+	// Actual AA processing is controlled via AAMethod in BlendPostProcessSettings.
+	ViewFamily->EngineShowFlags.SetTemporalAA(true);
+	ViewFamily->EngineShowFlags.SetAntiAliasing(true);
+
+	return ViewFamily;
+}
+
 void UMoviePipelineAccumulationDOFPass::GetViewShowFlags(FEngineShowFlags& OutShowFlag, EViewModeIndex& OutViewModeIndex) const
 {
 	OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
@@ -819,9 +849,9 @@ void UMoviePipelineAccumulationDOFPass::GetViewShowFlags(FEngineShowFlags& OutSh
 	OutShowFlag.SetDepthOfField(bDOFSplatsEnabled);
 
 	const bool bMotionBlurEnabled = bMotionBlur && !FMath::IsNearlyZero(CachedMotionBlurFraction);
-	OutShowFlag.SetMotionBlur(bMotionBlurEnabled && bInInjectionPass);
 
-	// When not using jitter AA, enable TAA to help smoothen DOF splats.
+	// Enable motion blur ShowFlag actual motion blur is disabled for capture samples via MotionBlurAmount in BlendPostProcessSettings.
+	OutShowFlag.SetMotionBlur(bMotionBlurEnabled);
 
 	const bool bUseJitterAA = CachedDOFComponent.IsValid() ? CachedDOFComponent->bUseJitterAA : true;
 
@@ -837,6 +867,16 @@ bool UMoviePipelineAccumulationDOFPass::IsAutoExposureAllowed(const FMoviePipeli
 void UMoviePipelineAccumulationDOFPass::BlendPostProcessSettings(FSceneView* InView, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload)
 {
 	Super::BlendPostProcessSettings(InView, InOutSampleState, OptPayload);
+
+	const bool bUseJitterAA = CachedDOFComponent.IsValid() ? CachedDOFComponent->bUseJitterAA : true;
+	const bool bCanUseTAA = !bUseJitterAA && InView->State != nullptr;
+	InView->AntiAliasingMethod = bCanUseTAA ? AAM_TemporalAA : AAM_None;
+
+	if (!bInInjectionPass)
+	{
+		InView->FinalPostProcessSettings.MotionBlurAmount = 0.0f;
+		InView->FinalPostProcessSettings.bOverride_MotionBlurAmount = true;
+	}
 
 	if (bInInjectionPass)
 	{
@@ -865,7 +905,6 @@ UE::MoviePipeline::FImagePassCameraViewData UMoviePipelineAccumulationDOFPass::G
 		const FVector2f ApertureOffset = ApertureSampler->GetApertureOffset(CurrentApertureSampleIndex);
 
 		// Offset camera position in the lens plane
-
 		const FRotator CameraRotation = CameraData.ViewInfo.Rotation;
 		const FVector CameraRight = FRotationMatrix(CameraRotation).GetUnitAxis(EAxis::Y);
 		const FVector CameraUp = FRotationMatrix(CameraRotation).GetUnitAxis(EAxis::Z);
@@ -873,13 +912,15 @@ UE::MoviePipeline::FImagePassCameraViewData UMoviePipelineAccumulationDOFPass::G
 		CameraData.ViewInfo.Location += CameraRight * ApertureOffset.X + CameraUp * ApertureOffset.Y;
 
 		FMatrix ProjectionMatrix;
+
 		if (ApertureSampler->ComputeProjectionMatrix(CurrentApertureSampleIndex, -1.0f, ProjectionMatrix))
 		{
 			CameraData.bUseCustomProjectionMatrix = true;
 			CameraData.CustomProjectionMatrix = ProjectionMatrix;
 		}
 
-		// Reset this transform override that MRQ set. It has the center position but we need to use the correct jittered position for reprojection.
+		// Reset PreviousViewTransform that MRQ base class set to previous frame's center position.
+		// With aperture sampling, keeping the center position gives Lumen false camera movement causing what looks like reprojection drift.
 		CameraData.ViewInfo.PreviousViewTransform.Reset();
 	}
 

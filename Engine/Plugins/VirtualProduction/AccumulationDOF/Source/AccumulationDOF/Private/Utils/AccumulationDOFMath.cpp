@@ -448,11 +448,8 @@ namespace AccumulationDOFMath
 
 	FVector2f GenerateHaltonJitter(int32 SampleIndex)
 	{
-		// Uses coprime bases 2 and 3
-
 		const float HaltonX = Halton(SampleIndex, 2);
 		const float HaltonY = Halton(SampleIndex, 3);
-
 		return FVector2f(HaltonX - 0.5f, HaltonY - 0.5f);
 	}
 

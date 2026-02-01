@@ -105,7 +105,9 @@ void AccumulateSample(
 	PassParameters->CocRadiusToIncircleRadius      = Params.CocRadiusToIncircleRadius;
 	PassParameters->DiaphragmBladeRadius           = Params.DiaphragmBladeRadius;
 	PassParameters->DiaphragmBladeCenterOffset     = Params.DiaphragmBladeCenterOffset;
-	PassParameters->AntiAliasingWeight                       = Params.AntiAliasingWeight;
+	PassParameters->AntiAliasingWeight             = Params.AntiAliasingWeight;
+	PassParameters->SubpixelOffset                 = Params.SubpixelOffset;
+	PassParameters->TexelSize                      = Params.TexelSize;
 	PassParameters->RenderTargets[0]               = FRenderTargetBinding(OutputRDG, ERenderTargetLoadAction::ENoAction);
 
 	FIntPoint OutputSize(OutputTexture->GetSizeX(), OutputTexture->GetSizeY());
@@ -516,9 +518,8 @@ void InjectToSceneColor(
 	// MiniFont texture for preview label text rendering
 	PassParameters->MiniFontTexture = GSystemTextures.AsciiTexture ? GSystemTextures.AsciiTexture->GetRHI() : GSystemTextures.WhiteDummy->GetRHI();
 
-	// Dithering parameters (conservative strength for defense-in-depth against tone curve quantization)
 	PassParameters->FrameCounter = GFrameCounter;
-	PassParameters->DitherStrength = 1.0f / 2048.0f; // Conservative: ~0.5 LSB for f16
+	PassParameters->DitherStrength = 1.0f / 2048.0f;
 
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputRDG, ERenderTargetLoadAction::ENoAction);
 

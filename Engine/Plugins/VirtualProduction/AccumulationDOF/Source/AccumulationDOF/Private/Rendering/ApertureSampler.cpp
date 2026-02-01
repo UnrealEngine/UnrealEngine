@@ -23,10 +23,10 @@
 
 static TAutoConsoleVariable<int32> CVarAccumulationDOFPostMedianFilterEnable(
 	TEXT("r.AccumulationDOF.PostMedianFilter.Enable"),
-	1,
+	0,
 	TEXT("Enable the 3x3 median filter in Accumulation DOF.\n")
 	TEXT("  0: Disabled\n")
-	TEXT("  1: Enabled (default)"),
+	TEXT("  1: Enabled"),
 	ECVF_Default
 );
 
@@ -34,7 +34,7 @@ static TAutoConsoleVariable<int32> CVarAccumulationDOFPreMedianFilterEnable(
 	TEXT("r.AccumulationDOF.PreMedianFilter.Enable"),
 	0,
 	TEXT("Apply 3x3 median filter to each sample before accumulation.\n")
-	TEXT("  0: Disabled (default)\n")
+	TEXT("  0: Disabled\n")
 	TEXT("  1: Enabled"),
 	ECVF_Default
 );
@@ -73,10 +73,28 @@ enum class EAAFilter : int32
 
 static TAutoConsoleVariable<int32> CVarAccumulationDOFJitterAAFilter(
 	TEXT("r.AccumulationDOF.JitterAA.Filter"),
-	static_cast<int32>(EAAFilter::Mitchell),
+	static_cast<int32>(EAAFilter::Box),
 	TEXT("Reconstruction filter for AA.\n")
 	TEXT("  0: Box\n")
 	TEXT("  1: Mitchell-Netravali"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<int32> CVarAccumulationDOFJitterAABilinearSplat(
+	TEXT("r.AccumulationDOF.JitterAA.BilinearSplat"),
+	1,
+	TEXT("Enable bilinear subpixel splatting (via gather) for AA reconstruction \n")
+	TEXT("  0: Disabled (point sampling)\n")
+	TEXT("  1: Enabled (default)"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<int32> CVarAccumulationDOFApertureJitterAllowed(
+	TEXT("r.AccumulationDOF.ApertureJitter.Allowed"),
+	1,
+	TEXT("Allow aperture position jittering.\n")
+	TEXT("  0: All samples render from aperture center\n")
+	TEXT("  1: Normal aperture sampling"),
 	ECVF_Default
 );
 
@@ -233,6 +251,11 @@ void UApertureSampler::Shutdown()
 	CenterSampleIndex = 0;
 	TotalSpectralWeightPerChannel = FVector3f::ZeroVector;
 	CachedSceneFringeIntensity = 0.0f;
+
+	if (SampleRT || AccumA || AccumB || PrefilterRT || PostProcessRT)
+	{
+		FlushRenderingCommands();
+	}
 
 	SampleRT = nullptr;
 	AccumA = nullptr;
@@ -573,7 +596,8 @@ bool UApertureSampler::RenderAllSamples()
 				const FVector3f RawWeight = ComputeSpectralWeight(NormalizedSpectralPosition);
 				const FVector3f SpectralWeight = RawWeight * InvTotal;
 
-				RenderSample(SampleIdx, ApertureOffsetsCm[SampleIdx], FocusDistBand);
+				const FVector2f SampleApertureOffsetCm = GetApertureOffset(SampleIdx);
+				RenderSample(SampleIdx, SampleApertureOffsetCm, FocusDistBand);
 
 				// Save intermediate sample if requested
 				if (Config.bSaveIntermediateSamples)
@@ -581,7 +605,7 @@ bool UApertureSampler::RenderAllSamples()
 					SaveSampleImage(IterationCount, Config.OutputDirectory, Config.OutputFilenamePrefix);
 				}
 
-				AccumulateSampleInternal(SampleIdx, ApertureOffsetsCm[SampleIdx], SpectralWeight);
+				AccumulateSampleInternal(SampleIdx, SampleApertureOffsetCm, SpectralWeight);
 
 				++IterationCount;
 				Progress.CurrentIteration = IterationCount;
@@ -621,7 +645,8 @@ bool UApertureSampler::RenderAllSamples()
 				break;
 			}
 
-			RenderSample(SampleIdx, ApertureOffsetsCm[SampleIdx]);
+			const FVector2f SampleApertureOffsetCm = GetApertureOffset(SampleIdx);
+			RenderSample(SampleIdx, SampleApertureOffsetCm);
 
 			// Save intermediate sample if requested
 			if (Config.bSaveIntermediateSamples)
@@ -629,7 +654,7 @@ bool UApertureSampler::RenderAllSamples()
 				SaveSampleImage(SampleIdx, Config.OutputDirectory, Config.OutputFilenamePrefix);
 			}
 
-			AccumulateSampleInternal(SampleIdx, ApertureOffsetsCm[SampleIdx], FVector3f(1.0f));
+			AccumulateSampleInternal(SampleIdx, SampleApertureOffsetCm, FVector3f(1.0f));
 
 			Progress.CurrentIteration = SampleIdx + 1;
 			NotifyProgress();
@@ -726,7 +751,7 @@ bool UApertureSampler::RenderAmortizedSamples()
 			break;
 		}
 
-		const FVector2f& ApertureOffsetCm = ApertureOffsetsCm[SampleIndex];
+		const FVector2f ApertureOffsetCm = GetApertureOffset(SampleIndex);
 
 		FVector3f SpectralWeight(1.0f);
 		float FocusDistanceOverride = -1.0f;
@@ -804,12 +829,7 @@ FApertureSampleParams UApertureSampler::ComputeSampleParams(int32 SampleIndex, f
 		return Params;
 	}
 
-	// Get aperture offset
-	FVector2f ApertureOffsetCm = FVector2f::ZeroVector;
-	if (SampleIndex >= 0 && SampleIndex < ApertureOffsetsCm.Num())
-	{
-		ApertureOffsetCm = ApertureOffsetsCm[SampleIndex];
-	}
+	const FVector2f ApertureOffsetCm = GetApertureOffset(SampleIndex);
 
 	// Compute projection matrix
 	FMatrix ProjectionMatrix;
@@ -917,14 +937,7 @@ bool UApertureSampler::ComputeProjectionMatrix(
 		return false;
 	}
 
-	// Get aperture offset
-
-	FVector2f ApertureOffsetCm = FVector2f::ZeroVector;
-
-	if (SampleIndex >= 0 && SampleIndex < ApertureOffsetsCm.Num())
-	{
-		ApertureOffsetCm = ApertureOffsetsCm[SampleIndex];
-	}
+	const FVector2f ApertureOffsetCm = GetApertureOffset(SampleIndex);
 
 	// Camera vectors
 	const FQuat CameraQuat = CameraState.CameraRotation.Quaternion();
@@ -1040,29 +1053,7 @@ bool UApertureSampler::ComputeProjectionMatrix(
 		Top    = FMath::Max(Top, Y);
 	}
 
-	// Apply subpixel jitter for AA if enabled
-
-	const bool bJitterAAAllowed = !!CVarAccumulationDOFJitterAAAllow.GetValueOnAnyThread();
-
-	if (Config.bUseJitterAA && SampleRT && bJitterAAAllowed)
-	{
-		const FVector2f JitterNorm = GetJitterOffset(SampleIndex);
-
-		const float FrustumWidth = Right - Left;
-		const float FrustumHeight = Top - Bottom;
-		const float SafeSizeX = FMath::Max(1.0f, static_cast<float>(SampleRT->SizeX));
-		const float SafeSizeY = FMath::Max(1.0f, static_cast<float>(SampleRT->SizeY));
-		const float PixelWidth = FrustumWidth / SafeSizeX;
-		const float PixelHeight = FrustumHeight / SafeSizeY;
-
-		const float OffsetX = JitterNorm.X * PixelWidth;
-		const float OffsetY = JitterNorm.Y * PixelHeight;
-
-		Left   += OffsetX;
-		Right  += OffsetX;
-		Bottom += OffsetY;
-		Top    += OffsetY;
-	}
+	// Note: Jitter not applied here but is applied later using the sample state ProjectionMatrixJitterAmount.
 
 	OutMatrix = AccumulationDOFMath::BuildOffAxisProjectionMatrix(Left, Right, Bottom, Top, NearCm, FarCm);
 
@@ -1172,10 +1163,13 @@ void UApertureSampler::AccumulateSampleInternal(
 	AccumParams.DiaphragmBladeRadius = BokehShape.DiaphragmBladeRadius;
 	AccumParams.DiaphragmBladeCenterOffset = BokehShape.DiaphragmBladeCenterOffset;
 
-	// AA reconstruction weight
+	// AA reconstruction weight and bilinear splatting, but skip for single sample which allows direct comparison with MRQ deferred pass.
+
 	const bool bJitterAAAllowed = !!CVarAccumulationDOFJitterAAAllow.GetValueOnAnyThread();
+	const bool bMultipleSamples = Progress.ActualNumSamples > 1;
 	const EAAFilter AAFilter = static_cast<EAAFilter>(CVarAccumulationDOFJitterAAFilter.GetValueOnAnyThread());
-	if (Config.bUseJitterAA && bJitterAAAllowed)
+
+	if (Config.bUseJitterAA && bJitterAAAllowed && bMultipleSamples)
 	{
 		const FVector2f JitterOffset = GetJitterOffset(SampleIndex);
 		switch (AAFilter)
@@ -1188,11 +1182,26 @@ void UApertureSampler::AccumulateSampleInternal(
 			AccumParams.AntiAliasingWeight = 1.0f;
 			break;
 		}
+
+		// Bilinear subpixel splatting via gather.
+
+		const bool bBilinearSplatEnabled = !!CVarAccumulationDOFJitterAABilinearSplat.GetValueOnAnyThread();
+
+		AccumParams.SubpixelOffset = bBilinearSplatEnabled
+			? FVector2f(0.5f, 0.5f) + JitterOffset
+			: FVector2f(0.5f, 0.5f);
 	}
 	else
 	{
 		AccumParams.AntiAliasingWeight = 1.0f;
+		AccumParams.SubpixelOffset = FVector2f(0.5f, 0.5f);
 	}
+
+	// Texel size for bilinear splatting UV offset
+	AccumParams.TexelSize = FVector2f(
+		1.0f / FMath::Max(1.0f, static_cast<float>(Config.Resolution.X)),
+		1.0f / FMath::Max(1.0f, static_cast<float>(Config.Resolution.Y))
+	);
 
 	// Execute accumulation
 	ENQUEUE_RENDER_COMMAND(AccumulationDOFAccumulate)(
@@ -1690,7 +1699,8 @@ void UApertureSampler::SaveFinalImage(const FString& Directory, const FString& P
 
 FVector2f UApertureSampler::GetApertureOffset(int32 SampleIndex) const
 {
-	if (SampleIndex >= 0 && SampleIndex < ApertureOffsetsCm.Num())
+	const bool bApertureJitterAllowed = !!CVarAccumulationDOFApertureJitterAllowed.GetValueOnAnyThread();
+	if (bApertureJitterAllowed && SampleIndex >= 0 && SampleIndex < ApertureOffsetsCm.Num())
 	{
 		return ApertureOffsetsCm[SampleIndex];
 	}
@@ -1710,6 +1720,30 @@ FVector2f UApertureSampler::GetJitterOffset(int32 SampleIndex) const
 	default:
 		return AccumulationDOFMath::GenerateHaltonJitter(SampleIndex);
 	}
+}
+
+FVector2D UApertureSampler::GetJitterForProjectionMatrix(int32 SampleIndex, const FIntPoint& Resolution) const
+{
+	const bool bJitterAAAllowed = !!CVarAccumulationDOFJitterAAAllow.GetValueOnAnyThread();
+
+	if (!Config.bUseJitterAA || !bJitterAAAllowed || Resolution.X <= 0 || Resolution.Y <= 0)
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	// No jitter for single sample
+	if (Progress.ActualNumSamples <= 1)
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	const FVector2f JitterNorm = GetJitterOffset(SampleIndex);
+
+	// Convert to clip space.
+	return FVector2D(
+		JitterNorm.X * 2.0 / Resolution.X,
+		JitterNorm.Y * -2.0 / Resolution.Y
+	);
 }
 
 float UApertureSampler::ComputeSpectralFocusDistance(float NominalFocusCm, float NormalizedSpectralPosition) const

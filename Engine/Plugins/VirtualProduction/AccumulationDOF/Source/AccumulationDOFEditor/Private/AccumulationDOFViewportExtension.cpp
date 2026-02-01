@@ -440,8 +440,15 @@ void FAccumulationDOFViewportExtension::TickAmortizedRendering()
 		{
 			ApertureSampler = NewObject<UApertureSampler>(GetTransientPackage());
 		}
+		else
+		{
+			ApertureSampler->Shutdown();
+		}
 
-		ApertureSampler->Initialize(Config, CameraState);
+		if (!ApertureSampler->Initialize(Config, CameraState))
+		{
+			return;
+		}
 
 		CachedViewportResolution = RenderResolution;
 		CachedWorld = World;
@@ -674,7 +681,11 @@ void FAccumulationDOFViewportExtension::CaptureOneshot()
 		ApertureSampler->Shutdown();
 	}
 
-	ApertureSampler->Initialize(Config, CameraState);
+	if (!ApertureSampler->Initialize(Config, CameraState))
+	{
+		return;
+	}
+
 	const bool bSuccess = ApertureSampler->RenderAllSamples();
 
 	if (!bSuccess)

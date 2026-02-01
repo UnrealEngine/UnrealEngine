@@ -4,6 +4,7 @@
 
 #include "AccumulationDOFLog.h"
 #include "AccumulationDOFSceneViewExtension.h"
+#include "ApertureSampler.h"
 
 #include "Camera/CameraComponent.h"
 #include "CanvasTypes.h"
@@ -525,6 +526,17 @@ FSceneView* UApertureSamplingRenderer::CreateSceneView(
 	View->FinalPostProcessSettings.DepthOfFieldSensorWidth *= Params.DOFSensorScale;
 
 	View->EndFinalPostprocessSettings(InitOptions);
+
+	// Apply AA jitter via HackAddTemporalAAProjectionJitter (must be after view creation).
+	if (UApertureSampler* Sampler = GetTypedOuter<UApertureSampler>())
+	{
+		const FIntPoint Resolution = ViewFamily->RenderTarget->GetSizeXY();
+		const FVector2D Jitter = Sampler->GetJitterForProjectionMatrix(Params.SampleIndex, Resolution);
+		if (!Jitter.IsNearlyZero())
+		{
+			View->ViewMatrices.HackAddTemporalAAProjectionJitter(Jitter);
+		}
+	}
 
 	// Setup view extensions
 	for (int ViewExt = 0; ViewExt < ViewFamily->ViewExtensions.Num(); ViewExt++)

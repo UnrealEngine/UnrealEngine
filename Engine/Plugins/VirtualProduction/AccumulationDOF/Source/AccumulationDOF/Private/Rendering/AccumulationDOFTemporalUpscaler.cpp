@@ -1,21 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AccumulationDOFTemporalUpscaler.h"
-#include "AccumulationDOFLog.h"
 #include "AccumulationDOFShaders.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "TextureResource.h"
 
 using namespace AccumulationDOF;
 
-FAccumulationDOFTemporalUpscaler::FAccumulationDOFTemporalUpscaler(UTextureRenderTarget2D* InAccumulatedRT, float InProgressBarFraction)
-	: AccumulatedRT(InAccumulatedRT)
+FAccumulationDOFTemporalUpscaler::FAccumulationDOFTemporalUpscaler(TRefCountPtr<FRHITexture> InAccumulatedRHITexture, float InProgressBarFraction)
+	: AccumulatedRHITexture(InAccumulatedRHITexture)
 	, ProgressBarFraction(InProgressBarFraction)
 {
-	check(InAccumulatedRT);
 }
 
 UE::Renderer::Private::ITemporalUpscaler::FOutputs FAccumulationDOFTemporalUpscaler::AddPasses(
@@ -23,45 +19,12 @@ UE::Renderer::Private::ITemporalUpscaler::FOutputs FAccumulationDOFTemporalUpsca
 	const FSceneView& View,
 	const FInputs& Inputs) const
 {
-	UTextureRenderTarget2D* AccumulatedRTObj = AccumulatedRT.Get();
-	if (!ensure(AccumulatedRTObj))
-	{
-		FOutputs Outputs;
-		Outputs.FullRes = Inputs.SceneColor;
-		Outputs.NewHistory = MakeRefCount<FHistory>();
-		return Outputs;
-	}
-
-	FTextureRenderTargetResource* AccumulatedResource = AccumulatedRTObj->GameThread_GetRenderTargetResource();
-	if (!AccumulatedResource)
-	{
-		FOutputs Outputs;
-		Outputs.FullRes = Inputs.SceneColor;
-		Outputs.NewHistory = MakeRefCount<FHistory>();
-		return Outputs;
-	}
-
 	const FIntRect OutputViewRect = Inputs.OutputViewRect;
 
-	// Guard against invalid view rect (minimized viewport, disabled pass, etc.)
-	if (OutputViewRect.Width() <= 0 || OutputViewRect.Height() <= 0)
-	{
-		FOutputs Outputs;
-		Outputs.FullRes = Inputs.SceneColor;
-		Outputs.NewHistory = MakeRefCount<FHistory>();
-		return Outputs;
-	}
-
-	if (!Inputs.SceneColor.IsValid() || Inputs.SceneColor.Texture == nullptr)
-	{
-		FOutputs Outputs;
-		Outputs.FullRes = Inputs.SceneColor;
-		Outputs.NewHistory = MakeRefCount<FHistory>();
-		return Outputs;
-	}
-
-	FRHITexture* AccumulatedRHI = AccumulatedResource->GetRenderTargetTexture();
-	if (!AccumulatedRHI)
+	// Guard against invalid inputs
+	if (!AccumulatedRHITexture ||
+		OutputViewRect.Width() <= 0 || OutputViewRect.Height() <= 0 ||
+		!Inputs.SceneColor.IsValid() || Inputs.SceneColor.Texture == nullptr)
 	{
 		FOutputs Outputs;
 		Outputs.FullRes = Inputs.SceneColor;
@@ -70,7 +33,7 @@ UE::Renderer::Private::ITemporalUpscaler::FOutputs FAccumulationDOFTemporalUpsca
 	}
 
 	FRDGTextureRef AccumulatedRDG = GraphBuilder.RegisterExternalTexture(
-		CreateRenderTarget(AccumulatedRHI, TEXT("AccumulationDOFAccumulated"))
+		CreateRenderTarget(AccumulatedRHITexture.GetReference(), TEXT("AccumulationDOFAccumulated"))
 	);
 
 	const FIntPoint OutputExtent = Inputs.SceneColor.Texture->Desc.Extent;
@@ -109,5 +72,5 @@ UE::Renderer::Private::ITemporalUpscaler::FOutputs FAccumulationDOFTemporalUpsca
 UE::Renderer::Private::ITemporalUpscaler* FAccumulationDOFTemporalUpscaler::Fork_GameThread(
 	const FSceneViewFamily& ViewFamily) const
 {
-	return new FAccumulationDOFTemporalUpscaler(AccumulatedRT.Get(), ProgressBarFraction);
+	return new FAccumulationDOFTemporalUpscaler(AccumulatedRHITexture, ProgressBarFraction);
 }
