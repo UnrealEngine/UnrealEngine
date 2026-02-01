@@ -120,6 +120,7 @@ class UJsonUtilitiesFakeClass : public UObject
 	/**
 	 * TestFuncDesc	 
 	 * @param RequiredParam TestRequiredDesc
+	 * @param OptionalParam TestOptionalDesc
 	 * @param BoolParam TestBoolDesc
 	 * @param FloatParam TestFloatDesc
 	 * @param IntParam TestIntDesc
@@ -134,7 +135,7 @@ class UJsonUtilitiesFakeClass : public UObject
 	 * @return TestReturnDesc
 	 */
 	UFUNCTION(BlueprintCallable, Category="Main") 
-	float TestFunc(int RequiredParam, bool BoolParam = true, float FloatParam = 1.23f,
+	float TestFunc(int RequiredParam, TOptional<float> OptionalParam, bool BoolParam = true, float FloatParam = 1.23f,
 		int32 IntParam = 123, EJsonUtilitiesFakeEnum EnumParam = EJsonUtilitiesFakeEnum::One,
 		const FString& StringParam = "foo", const FName& NameParam = FName("bar"), const UObject* ObjectParam = nullptr,
 		FLinearColor LinearColorParam = FLinearColor(0.1f, 0.2f, 0.3f, 0.4f), FColor ColorParam = FColor(10, 20, 30, 40),

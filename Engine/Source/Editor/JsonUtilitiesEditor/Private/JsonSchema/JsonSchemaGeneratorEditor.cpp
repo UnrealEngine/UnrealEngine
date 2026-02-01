@@ -379,26 +379,48 @@ namespace FJsonSchemaMetadataPropertyDefaults
 				{
 					UE_LOG(LogJson, Error, TEXT(
 						"Function \"%s\", param property \"%s\". " 
-						"%s.\n"),
+						"%s.\n"
+						"Default string: \"%s\""),
 						*FunctionDebugName, 
 						*Property->GetName(), 
-						*ParameterDefaultStringErrorPhraseString);
+						*ParameterDefaultStringErrorPhraseString,
+						*ParameterDefaultString);
 				}
 			}
 			else if (Property->IsA<FObjectProperty>())
 			{
-				OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString == "None" ? "" : ParameterDefaultString);				
+				if (ParameterDefaultString == "None")
+				{
+					OutPropertyMetadata->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
+				}
+				else
+				{
+					OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString);
+				}
+			}
+			else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+			{
+				// First see if there is a default based on the property the optional contains.
+				SetFunctionPropertyDefaultInPropertyMetadata(
+					PropertyOwnerFunction, OptionalProperty->GetValueProperty(), PropertyFilter, OutPropertyMetadata);
+				// If that fails, make sure there is a default and that it's empty/none.
+				if (!(OutPropertyMetadata->HasField(TEXT("default"))))
+				{
+					OutPropertyMetadata->SetField(TEXT("default"), MakeShared<FJsonValueNull>());
+				}
 			}
 			else
 			{
 				UE_LOG(LogJson, Error, TEXT(
 					"Function \"%s\", param property \"%s\". " 
 					"%s.\n"
-					"Reason: Property type \"%s\" is not recognized."),
+					"Reason: Property type \"%s\" is not recognized.\n"
+					"Default string: \"%s\""),
 					*FunctionDebugName, 
 					*Property->GetName(), 
 					*ParameterDefaultStringErrorPhraseString,
-					*Property->GetClass()->GetName());
+					*Property->GetClass()->GetName(),
+					*ParameterDefaultString);
 			}
 		}
 	}
