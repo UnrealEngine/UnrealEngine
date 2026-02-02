@@ -116,9 +116,16 @@ namespace UE::Editor::ContentBrowser::Private
 		/** Removes a slot from this panel which contains the specified SWidget
 		 *
 		 * @param InSlotWidget The widget to match when searching through the slots
-		 * @returns The index in the children array where the slot was removed and -1 if no slot was found matching the widget
+		 * @returns The index in the children array where the slot was removed and INDEX_NONE if no slot was found matching the widget
 		 */
 		int32 RemoveSlot(const TSharedRef<SWidget>& InSlotWidget);
+
+		/** Removes a slot from this panel at the specified slot index
+		 *
+		 * @param InIndex The index of the slot to remove
+		 * @returns The index in the children array where the slot was removed and INDEX_NONE if there was no slot at that index
+		 */
+		int32 RemoveSlotAt(int32 InIndex);
 
 		/** Removes all children from the panel. */
 		void ClearChildren();

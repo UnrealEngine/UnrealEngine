@@ -155,6 +155,27 @@ namespace UE::Editor::ContentBrowser::Private
 		return INDEX_NONE;
 	}
 
+	int32 SContentBrowserSourceTree::RemoveSlotAt(int32 InIndex)
+	{
+		if (!Splitter.IsValid())
+		{
+			return INDEX_NONE;
+		}
+
+		if (Slots.IsValidIndex(InIndex))
+		{
+			Slots.RemoveAt(InIndex);
+
+			Splitter->RemoveAt(InIndex);
+
+			UpdateTotalHeaderHeight();
+
+			return InIndex;
+		}
+
+		return INDEX_NONE;
+	}
+
 	void SContentBrowserSourceTree::ClearChildren()
 	{
 		Slots.Empty();

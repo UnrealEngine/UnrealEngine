@@ -1159,7 +1159,14 @@ void SContentBrowser::RemoveSlotForCollectionContainer(const TSharedRef<ICollect
 		float SplitterSize = Splitter.SlotAt(SlotIndex).GetSizeValue();
 		GConfig->SetFloat(*SettingsIniSection, *Key, SplitterSize, Filename);
 
-		Splitter.RemoveAt(SlotIndex);
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		{
+			LegacyContentSourceWidgets->SourceTreePtr->RemoveSlotAt(SlotIndex);
+		}
+		else
+		{
+			Splitter.RemoveAt(SlotIndex);
+		}
 
 		CollectionSources.RemoveAt(Index);
 	}
