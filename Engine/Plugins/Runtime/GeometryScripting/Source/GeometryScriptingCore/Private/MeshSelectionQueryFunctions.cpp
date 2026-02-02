@@ -84,6 +84,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionQueryFunctions::GetMeshSelecti
 	bool& bFoundErrors,
 	UGeometryScriptDebug* Debug)
 {
+	NumLoops = 0;
 	if (TargetMesh == nullptr)
 	{
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetMeshSelectionBoundaryLoops_InvalidInput", "GetMeshSelectionBoundaryLoops: TargetMesh is Null"));
@@ -91,7 +92,6 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionQueryFunctions::GetMeshSelecti
 	}
 
 	bFoundErrors = true;
-	NumLoops = 0;
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
 	{
 		TArray<int32> Triangles;
