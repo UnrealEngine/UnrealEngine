@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Messages/SignalFlowEntryKey.h"
+#include "Settings/SignalFlowSettings.h"
 #include "Templates/SharedPointer.h"
 #include "Views/SSignalFlowGraph.h"
 #include "Views/TableDashboardViewFactory.h"
@@ -26,7 +27,7 @@ namespace UE::Audio::Insights
 		UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 		virtual bool SupportsKeyboardFocus() const override { return true; }
 
-		UE_API void SetOnKeyDownHandler(FOnKeyDown Handler) { OnKeyDownHandler = Handler; }
+		void SetOnKeyDownHandler(FOnKeyDown Handler) { OnKeyDownHandler = Handler; }
 
 	private:
 		FOnKeyDown OnKeyDownHandler;
@@ -64,11 +65,17 @@ namespace UE::Audio::Insights
 
 		const FTableRowStyle* GetRowStyle() const;
 
+		void BindCommands();
+
 		TSharedRef<SWidget> CreateToolbar();
+		TSharedRef<SWidget> CreateToolbarSettingsMenu();
 		TSharedRef<SWidget> CreateToolbarToggleControls();
 		TSharedRef<SWidget> CreateToolbarButtonActions();
 
+		TSharedRef<SWidget> OnGetSettingsMenuContent();
+
 		FReply ScrollGraphViewToSelectedNode(const bool bResetZoom);
+		void ToggleGraphOrientation();
 		void ToggleShowNodeDetails();
 
 		TSharedPtr<FSignalFlowDashboardEntry> GetFilteredAudioDeviceEntry() const;
@@ -112,6 +119,11 @@ namespace UE::Audio::Insights
 		void CalcXPositionForNode(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodes, const int32 NumNodesInRow);
 		void MakeSpaceForNodeInRow(const TSharedPtr<ISignalFlowNode>& Node, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodes, const int32 NumNodesInRow);
 
+#if WITH_EDITOR
+		void OnReadEditorSettings(const FSignalFlowSettings& InSettings);
+		void OnWriteEditorSettings(FSignalFlowSettings& OutSettings);
+#endif // WITH_EDITOR
+
 		TSharedPtr<FSignalFlowTraceProvider> SignalFlowProvider;
 		TSharedPtr<SSignalFlowDashboard> DashboardWidget;
 
@@ -130,6 +142,8 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<SScrollBox> GraphHorizontalScrollBox;
 		TSharedPtr<SScrollBox> GraphVerticalScrollBox;
+
+		TSharedPtr<FUICommandList> CommandList;
 
 		TSharedPtr<FSignalFlowDashboardEntry> SelectedItem;
 		FText SearchBoxFilterText;

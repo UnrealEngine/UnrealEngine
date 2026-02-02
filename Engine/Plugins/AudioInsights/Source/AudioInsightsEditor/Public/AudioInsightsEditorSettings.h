@@ -7,6 +7,7 @@
 #include "Engine/DeveloperSettings.h"
 #include "LoudnessMeterRackUnitSettings.h"
 #include "Settings/AudioEventLogSettings.h"
+#include "Settings/SignalFlowSettings.h"
 #include "Settings/SoundDashboardSettings.h"
 
 #include "AudioInsightsEditorSettings.generated.h"
@@ -58,6 +59,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (ShowOnlyInnerProperties))
 	FSoundDashboardSettings SoundDashboardSettings;
 
+	/** Settings for the Signal Flow Dashboard */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (ShowOnlyInnerProperties))
+	FSignalFlowSettings SignalFlowSettings;
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOnlyTraceAudioChannelsPropertyChanged, const bool);
 	FOnOnlyTraceAudioChannelsPropertyChanged OnOnlyTraceAudioChannelsPropertyChanged;
 
@@ -85,6 +90,9 @@ private:
 
 	FDelegateHandle OnRequestReadSoundDashboardSettingsHandle;
 	FDelegateHandle OnRequestWriteSoundDashboardSettingsHandle;
+
+	FDelegateHandle OnRequestReadSignalFlowSettingsHandle;
+	FDelegateHandle OnRequestWriteSignalFlowSettingsHandle;
 
 	const TMap<FString, TSet<FString>> InBuiltAudioLogEventTypes;
 };

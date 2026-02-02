@@ -4,13 +4,16 @@
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTimingViewExtender.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
 #include "Providers/SignalFlowTraceProvider.h"
+#include "SignalFlowEditorCommands.h"
 #include "Styling/StyleColors.h"
 #include "Views/SignalFlowNodes.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SSeparator.h"
 
 #if WITH_EDITOR
@@ -62,8 +65,16 @@ namespace UE::Audio::Insights
 			SignalFlowProvider
 		};
 
+		FSignalFlowEditorCommands::Register();
+		BindCommands();
+
 		SignalFlowProvider->OnRequestGraphRefresh.AddRaw(this, &FSignalFlowDashboardViewFactory::OnRequestGraphRefresh);
 		SignalFlowProvider->OnResetGraph.AddRaw(this, &FSignalFlowDashboardViewFactory::Reset);
+
+#if WITH_EDITOR
+		FSignalFlowSettings::OnReadSettings.AddRaw(this, &FSignalFlowDashboardViewFactory::OnReadEditorSettings);
+		FSignalFlowSettings::OnWriteSettings.AddRaw(this, &FSignalFlowDashboardViewFactory::OnWriteEditorSettings);
+#endif // WITH_EDITOR
 	}
 
 	FSignalFlowDashboardViewFactory::~FSignalFlowDashboardViewFactory()
@@ -74,6 +85,13 @@ namespace UE::Audio::Insights
 			Provider->OnRequestGraphRefresh.RemoveAll(this);
 			Provider->OnResetGraph.RemoveAll(this);
 		}
+
+#if WITH_EDITOR
+		FSignalFlowSettings::OnReadSettings.RemoveAll(this);
+		FSignalFlowSettings::OnWriteSettings.RemoveAll(this);
+#endif // WITH_EDITOR
+
+		FSignalFlowEditorCommands::Unregister();
 	}
 
 	FName FSignalFlowDashboardViewFactory::GetName() const
@@ -131,6 +149,11 @@ namespace UE::Audio::Insights
 			DashboardWidget->SetOnKeyDownHandler(FOnKeyDown::CreateSP(this, &FSignalFlowDashboardViewFactory::OnKeyDown));
 		}
 
+#if WITH_EDITOR
+		// Read the editor settings after the widget has been created
+		FSignalFlowSettings::OnRequestReadSettings.Broadcast();
+#endif // WITH_EDITOR
+
 		return DashboardWidget->AsShared();
 	}
 
@@ -138,10 +161,8 @@ namespace UE::Audio::Insights
 	{
 		if (GraphWidgetContents.IsValid() && InKeyEvent.IsControlDown())
 		{
-			if (InKeyEvent.GetKey() == EKeys::H)
+			if (CommandList && CommandList->ProcessCommandBindings(InKeyEvent))
 			{
-				GraphWidgetContents->ToggleOrientation();
-
 				return FReply::Handled();
 			}
 			else if (InKeyEvent.GetKey() == EKeys::F)
@@ -207,6 +228,19 @@ namespace UE::Audio::Insights
 		return &FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("TreeDashboard.TableViewRow");
 	}
 
+	void FSignalFlowDashboardViewFactory::BindCommands()
+	{
+		CommandList = MakeShared<FUICommandList>();
+
+		const FSignalFlowEditorCommands& Commands = FSignalFlowEditorCommands::Get();
+
+		CommandList->MapAction(
+			Commands.GetToggleHorizontalViewCommand(),
+			FExecuteAction::CreateLambda([this]() { ToggleGraphOrientation(); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == Orient_Horizontal; }));
+	}
+
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbar()
 	{
 		using namespace FSignalFlowDashboardViewFactoryPrivate;
@@ -214,12 +248,14 @@ namespace UE::Audio::Insights
 		return SNew(SHorizontalBox)
 
 		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
 		.AutoWidth()
 		[
 			CreateToolbarToggleControls()
 		]
 			
 		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
 		.AutoWidth()
 		.Padding(ToolbarButtonPaddingX, 0.0f)
 		[
@@ -228,10 +264,56 @@ namespace UE::Audio::Insights
 		]
 
 		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
 		.AutoWidth()
 		[
 			CreateToolbarButtonActions()
+		]
+
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
+		.AutoWidth()
+		.Padding(ToolbarButtonPaddingX, 0.0f)
+		[
+			SNew(SSeparator)
+			.Orientation(EOrientation::Orient_Vertical)
+		]
+
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+			
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Right)
+		.AutoWidth()
+		[
+			CreateToolbarSettingsMenu()
 		];
+	}
+
+	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbarSettingsMenu()
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+		
+		return SNew(SComboButton)
+			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+			.OnGetMenuContent(this, &FSignalFlowDashboardViewFactory::OnGetSettingsMenuContent)
+			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
+			.HasDownArrow(false)
+			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_SettingsTooltip", "Open the settings menu."))
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0, 0.0f)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Settings"))
+				]
+			];
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbarToggleControls()
@@ -261,10 +343,7 @@ namespace UE::Audio::Insights
 			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_HorizontalFlowTooltip", "Toggles between horizontally/vertically orienting the Signal Flow graph. (Ctrl + h)"))
 			.OnClicked_Lambda([this]()
 			{
-				if (GraphWidgetContents.IsValid())
-				{
-					GraphWidgetContents->ToggleOrientation();
-				}
+				ToggleGraphOrientation();
 
 				return FReply::Handled();
 			})
@@ -326,6 +405,27 @@ namespace UE::Audio::Insights
 		];
 	}
 
+	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::OnGetSettingsMenuContent()
+	{
+		if (!CommandList.IsValid())
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, CommandList);
+
+		const FSignalFlowEditorCommands& Commands = FSignalFlowEditorCommands::Get();
+
+		MenuBuilder.BeginSection("SignalFlowSettingActions", LOCTEXT("AudioDashboard_SignalFlow_Settings_HeaderText", "Settings"));
+		{
+			MenuBuilder.AddMenuEntry(Commands.GetToggleHorizontalViewCommand());
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
 	FReply FSignalFlowDashboardViewFactory::ScrollGraphViewToSelectedNode(const bool bResetZoom)
 	{
 		if (GraphWidgetContents.IsValid())
@@ -359,6 +459,18 @@ namespace UE::Audio::Insights
 		}
 
 		return FReply::Unhandled();
+	}
+
+	void FSignalFlowDashboardViewFactory::ToggleGraphOrientation()
+	{
+		if (GraphWidgetContents.IsValid())
+		{
+			GraphWidgetContents->ToggleOrientation();
+		}
+
+#if WITH_EDITOR
+		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR	
 	}
 
 	void FSignalFlowDashboardViewFactory::ToggleShowNodeDetails()
@@ -1459,6 +1571,29 @@ namespace UE::Audio::Insights
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	void FSignalFlowDashboardViewFactory::OnReadEditorSettings(const FSignalFlowSettings& InSettings)
+	{
+		if (GraphWidgetContents.IsValid())
+		{
+			const bool bGraphIsHorizontal = GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal;
+			if (InSettings.bHorizontalFlow != bGraphIsHorizontal)
+			{
+				GraphWidgetContents->ToggleOrientation();
+			}
+		}
+	}
+
+	void FSignalFlowDashboardViewFactory::OnWriteEditorSettings(FSignalFlowSettings& OutSettings)
+	{
+		if (GraphWidgetContents.IsValid())
+		{
+			const bool bGraphIsHorizontal = GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal;
+			OutSettings.bHorizontalFlow = bGraphIsHorizontal;
+		}
+	}
+#endif // WITH_EDITOR
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE

@@ -69,6 +69,17 @@ void UAudioInsightsEditorSettings::PostInitProperties()
 		FSoundDashboardSettings::OnWriteSettings.Broadcast(SoundDashboardSettings);
 		SaveConfig();
 	});
+
+	OnRequestReadSignalFlowSettingsHandle = FSignalFlowSettings::OnRequestReadSettings.AddLambda([this]()
+	{
+		FSignalFlowSettings::OnReadSettings.Broadcast(SignalFlowSettings);
+	});
+
+	OnRequestWriteSignalFlowSettingsHandle = FSignalFlowSettings::OnRequestWriteSettings.AddLambda([this]()
+	{
+		FSignalFlowSettings::OnWriteSettings.Broadcast(SignalFlowSettings);
+		SaveConfig();
+	});
 }
 
 void UAudioInsightsEditorSettings::BeginDestroy()
@@ -80,6 +91,9 @@ void UAudioInsightsEditorSettings::BeginDestroy()
 
 	FSoundDashboardSettings::OnRequestReadSettings.Remove(OnRequestReadSoundDashboardSettingsHandle);
 	FSoundDashboardSettings::OnRequestWriteSettings.Remove(OnRequestWriteSoundDashboardSettingsHandle);
+
+	FSignalFlowSettings::OnRequestReadSettings.Remove(OnRequestReadSignalFlowSettingsHandle);
+	FSignalFlowSettings::OnRequestWriteSettings.Remove(OnRequestWriteSignalFlowSettingsHandle);
 }
 
 void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -115,6 +129,11 @@ void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedC
 	{
 		FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings);
 	}
+
+	if (ActiveMemberNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, SignalFlowSettings))
+	{
+		FSignalFlowSettings::OnReadSettings.Broadcast(SignalFlowSettings);
+	}
 }
 
 void UAudioInsightsEditorSettings::PostEditUndo()
@@ -123,6 +142,7 @@ void UAudioInsightsEditorSettings::PostEditUndo()
 
 	FAudioEventLogSettings::OnReadSettings.Broadcast(EventLogSettings);
 	FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings);
+	FSignalFlowSettings::OnReadSettings.Broadcast(SignalFlowSettings);
 }
 
 bool UAudioInsightsEditorSettings::VerifyEventLogInput(const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode& ActiveMemberNode, FPropertyChangedChainEvent& PropertyChangedEvent)
