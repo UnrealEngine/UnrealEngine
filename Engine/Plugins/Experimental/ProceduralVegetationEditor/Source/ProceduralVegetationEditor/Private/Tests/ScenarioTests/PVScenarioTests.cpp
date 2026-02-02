@@ -335,7 +335,7 @@ namespace PVScenarioTests
 				continue;
 			}
 
-			UProceduralVegetationGraph* Graph = ProceduralVegetation->GetGraph();
+			UPCGGraphInterface* Graph = ProceduralVegetation->GetGraph();
 			if (!Graph)
 			{
 				continue;

@@ -98,4 +98,33 @@ void UProceduralVegetation::CreateGraphFromPreset(const TObjectPtr<UProceduralVe
 		Position.Y += 150;
 	}
 }
+
+UProceduralVegetationInstance::UProceduralVegetationInstance(const FObjectInitializer& InObjectInitializer)
+: Super(InObjectInitializer)
+{
+	GraphInstance = InObjectInitializer.CreateDefaultSubobject<UProceduralVegetationGraphInstance>(this, TEXT("ProceduralVegetationGraphInstance"));
+}
+
+void UProceduralVegetationInstance::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UProceduralVegetationInstance, ProceduralVegetation))
+	{
+		if (GraphInstance)
+		{
+			GraphInstance->SetGraph(ProceduralVegetation ? ProceduralVegetation->GetGraph() : nullptr);
+		}
+	}
+	
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UProceduralVegetationInstance::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GraphInstance && ProceduralVegetation)
+	{
+		GraphInstance->SetGraph(ProceduralVegetation->GetGraph());
+	}
+}
 #endif

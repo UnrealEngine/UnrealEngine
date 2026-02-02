@@ -63,7 +63,7 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 	UE_LOG(LogProceduralVegetationEditor, Log, TEXT("PVEditor initialized for %s"), *InProceduralVegetation->GetFName().ToString());
 	ProceduralVegetationBeingEdited = InProceduralVegetation;
 	
-	UProceduralVegetationGraph* ProceduralVegetationGraph = InProceduralVegetation->GetGraph();
+	UProceduralVegetationGraph* ProceduralVegetationGraph = Cast<UProceduralVegetationGraph>(InProceduralVegetation->GetGraph());
 
 	check(ProceduralVegetationGraph);
 

@@ -1,10 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVEditorSchema.h"
+
+#include "PCGParamData.h"
 #include "PCGSubgraph.h"
 #include "Elements/PCGCreateAttribute.h"
 #include "Elements/Metadata/PCGMetadataMathsOpElement.h"
 #include "Nodes/PVBaseSettings.h"
+#include "Nodes/PVSubgraphSettings.h"
 
 EPCGElementType UPVEditorSchema::GetElementTypeFiltering() const
 {
@@ -20,7 +23,8 @@ const FPCGGraphEditorCustomization& UPVEditorSchema::GetGraphEditorCustomization
 	{
 			UPVBaseSettings::StaticClass(),
 			UPCGCreateAttributeSetSettings::StaticClass(),
-			UPCGMetadataMathsSettings::StaticClass()
+			UPCGMetadataMathsSettings::StaticClass(),
+			UPVSubgraphSettings::StaticClass(),
 		}
 	};
 

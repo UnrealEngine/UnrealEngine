@@ -22,9 +22,8 @@ public:
 #endif
 		
 #if WITH_EDITOR
-		// Hides input and output nodes
-		SetHiddenFlagInputNode(/*bHidden=*/true);
-		SetHiddenFlagOutputNode(/*bHidden=*/true);
+		SetHiddenFlagInputNode(/*bHidden=*/false);
+		SetHiddenFlagOutputNode(/*bHidden=*/false);
 #endif
 	}
 
@@ -41,11 +40,21 @@ public:
 	virtual bool SupportsEmbeddedSubgraphs() const override { return false; }
 };
 
+UCLASS(Abstract)
+class PROCEDURALVEGETATION_API UProceduralVegetationInterface : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual UPCGGraphInterface* GetGraph() PURE_VIRTUAL(UProceduralVegetationInterface::GetGraph, return nullptr;)
+	virtual const UPCGGraphInterface* GetGraph() const PURE_VIRTUAL(UProceduralVegetationInterface::GetGraph, return nullptr;)
+};
+
 /**
  * Asset type for procedural plant generation
  */
 UCLASS()
-class PROCEDURALVEGETATION_API UProceduralVegetation : public UObject
+class PROCEDURALVEGETATION_API UProceduralVegetation : public UProceduralVegetationInterface
 {
 	GENERATED_BODY()
 
@@ -53,12 +62,46 @@ class PROCEDURALVEGETATION_API UProceduralVegetation : public UObject
 	TObjectPtr<UProceduralVegetationGraph> Graph;
 
 public:
-	TObjectPtr<UProceduralVegetationGraph>& GetGraph() { return Graph; }
-	const TObjectPtr<UProceduralVegetationGraph>& GetGraph() const { return Graph; }
+	virtual UPCGGraphInterface* GetGraph() override { return Graph; }
+	virtual const UPCGGraphInterface* GetGraph() const override { return Graph; }
 
 	void CreateGraph(const UProceduralVegetationGraph* InGraph = nullptr);
 
 #if WITH_EDITOR
 	void CreateGraphFromPreset(const TObjectPtr<UProceduralVegetationPreset> InPreset);
+#endif
+};
+
+UCLASS(MinimalAPI)
+class UProceduralVegetationGraphInstance : public UPCGGraphInstance
+{
+	GENERATED_BODY()
+};
+
+UCLASS()
+class PROCEDURALVEGETATION_API UProceduralVegetationInstance : public UProceduralVegetationInterface
+{
+	GENERATED_BODY()
+
+	UProceduralVegetationInstance(const FObjectInitializer& InObjectInitializer);
+	
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance)
+	TObjectPtr<UProceduralVegetationInterface> ProceduralVegetation;
+
+	virtual UPCGGraphInterface* GetGraph() override { return GraphInstance ? GraphInstance->GetGraph() : nullptr; }
+	virtual const UPCGGraphInterface* GetGraph() const override { return GraphInstance ? GraphInstance->Graph : nullptr; }
+	
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties, Instanced, Transient, meta = (NoResetToDefault))
+	TObjectPtr<UProceduralVegetationGraphInstance> GraphInstance;
+
+protected:
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+
+public:
+	virtual void PostLoad() override;
+
+protected:
 #endif
 };
