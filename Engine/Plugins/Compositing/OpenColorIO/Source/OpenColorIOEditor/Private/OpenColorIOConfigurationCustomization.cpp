@@ -12,6 +12,8 @@
 #include "PropertyHandle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "OpenColorIOConfigurationCustomization"
 
@@ -26,11 +28,63 @@ void FOpenColorIOConfigurationCustomization::CustomizeDetails(IDetailLayoutBuild
 		return;
 	}
 
-	TSharedRef<IPropertyHandle> ConfigurationFileProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, ConfigurationFile));
-	IDetailCategoryBuilder& ConfigCategory = DetailBuilder.EditCategory("Config");
-	ConfigCategory.AddProperty(DetailBuilder.GetProperty((GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, ConfigurationFile))));
+	ConfigTypes.Reset();
+	ConfigTypes.Add(MakeShared<FString>(TEXT("default")));
+	ConfigTypes.Add(MakeShared<FString>(TEXT("cg-config-latest")));
+	ConfigTypes.Add(MakeShared<FString>(TEXT("studio-config-latest")));
 
-	DetailBuilder.AddCustomRowToCategory(ConfigurationFileProperty, LOCTEXT("Config", "Reload and Rebuild"))
+	if (UOpenColorIOConfiguration* OpenColorIOConfig = Cast<UOpenColorIOConfiguration>(Objects[0].Get()))
+	{
+		if (FOpenColorIOWrapperConfig* Wrapper = OpenColorIOConfig->GetConfigWrapper())
+		{
+			TArray<FString> ConfigNames = Wrapper->GetBuiltInConfigNames();
+
+			for (const FString& Name : ConfigNames)
+			{
+				ConfigTypes.Add(MakeShared<FString>(Name));
+			}
+		}
+	}
+
+	ConfigTypes.Add(MakeShared<FString>(TEXT("External File")));
+	
+	ConfigurationFilePropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, ConfigurationFile));
+
+	// Update current type
+	OnConfigurationFileChanged();
+
+	ConfigurationFilePropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FOpenColorIOConfigurationCustomization::OnConfigurationFileChanged));
+	ConfigurationFilePropertyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FOpenColorIOConfigurationCustomization::OnConfigurationFileChanged));
+	ConfigurationFilePropertyHandle->SetOnPropertyResetToDefault(FSimpleDelegate::CreateSP(this, &FOpenColorIOConfigurationCustomization::OnConfigurationFileChanged));
+
+	IDetailCategoryBuilder& ConfigCategory = DetailBuilder.EditCategory("Config");
+
+	const FText TooltipTypes = LOCTEXT("ConfigTypesTooltip", "Types of OpenColorIO configuration, which facilitates the selection of built-ins (latest, or version locked).");
+
+	ConfigCategory.AddCustomRow(LOCTEXT("ConfigTypes", "Types"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("ConfigTypeLabel", "Type"))
+			.ToolTipText(TooltipTypes)
+		]
+		.ValueContent()
+		[
+			SAssignNew(TypeCombo, SComboBox<TSharedPtr<FString>>)
+			.OptionsSource(&ConfigTypes)
+			.OnSelectionChanged(this, &FOpenColorIOConfigurationCustomization::OnConfigTypeChanged)
+			.OnGenerateWidget(this, &FOpenColorIOConfigurationCustomization::MakeConfigTypeWidget)
+			.InitiallySelectedItem(CurrentConfigType)
+			[
+				SNew(STextBlock)
+				.Text(this, &FOpenColorIOConfigurationCustomization::GetCurrentConfigTypeLabel)
+			]
+		];
+
+	ConfigCategory.AddProperty(ConfigurationFilePropertyHandle);
+
+	ConfigCategory.AddCustomRow(LOCTEXT("Config", "Reload and Rebuild"))
 		.NameContent()
 		[
 			SNew(STextBlock)
@@ -55,7 +109,7 @@ void FOpenColorIOConfigurationCustomization::CustomizeDetails(IDetailLayoutBuild
 			})
 		];
 
-	TSharedPtr<IPropertyHandle> ConfigurationObjectHandle = ConfigurationFileProperty->GetParentHandle();
+	TSharedPtr<IPropertyHandle> ConfigurationObjectHandle = ConfigurationFilePropertyHandle->GetParentHandle();
 
 	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
 			FOpenColorIOColorSpace::StaticStruct()->GetFName(),
@@ -65,5 +119,111 @@ void FOpenColorIOConfigurationCustomization::CustomizeDetails(IDetailLayoutBuild
 		FOpenColorIODisplayView::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([ConfigurationObjectHandle] { return FOpenColorIODisplayViewCustomization::MakeInstance(ConfigurationObjectHandle); }));
 }
+
+void FOpenColorIOConfigurationCustomization::OnConfigTypeChanged(TSharedPtr<FString> InValue, ESelectInfo::Type InSelectInfo)
+{
+	if (InSelectInfo == ESelectInfo::Direct)
+	{
+		return;
+	}
+
+	CurrentConfigType = InValue;
+	
+	if (ConfigurationFilePropertyHandle.IsValid() && InValue.IsValid())
+	{
+		if (FStructProperty* StructProperty = CastField<FStructProperty>(ConfigurationFilePropertyHandle->GetProperty()))
+		{
+			TArray<void*> RawData;
+			ConfigurationFilePropertyHandle->AccessRawData(RawData);
+
+			FFilePath* PreviousFilePath = nullptr;
+			if (!RawData.IsEmpty())
+			{
+				PreviousFilePath = reinterpret_cast<FFilePath*>(RawData[0]);
+			}
+
+			if (PreviousFilePath)
+			{
+				FFilePath NewFilePath;
+
+				if (InValue->Equals(*ConfigTypes.Last()))
+				{
+					NewFilePath.FilePath = TEXT("");
+				}
+				else
+				{
+					NewFilePath.FilePath = *InValue;
+					NewFilePath.FilePath.InsertAt(0, TEXT("ocio://"));
+				}
+
+				FString TextValue;
+				StructProperty->Struct->ExportText(TextValue, &NewFilePath, PreviousFilePath, nullptr, EPropertyPortFlags::PPF_None, nullptr);
+
+				ensure(ConfigurationFilePropertyHandle->SetValueFromFormattedString(TextValue, EPropertyValueSetFlags::DefaultFlags) == FPropertyAccess::Result::Success);
+			}
+		}
+	}
+}
+
+void FOpenColorIOConfigurationCustomization::OnConfigurationFileChanged()
+{
+	bool bUpdated = false;
+	
+	if (ConfigurationFilePropertyHandle && ConfigurationFilePropertyHandle->IsValidHandle())
+	{
+		FFilePath* CurrentFilePath = nullptr;
+
+		// Update current type
+		TArray<void*> RawData;
+		ConfigurationFilePropertyHandle->AccessRawData(RawData);
+		if (!RawData.IsEmpty())
+		{
+			CurrentFilePath = reinterpret_cast<FFilePath*>(RawData[0]);
+		}
+
+		if (CurrentFilePath != nullptr)
+		{
+			FString CurrentType = CurrentFilePath->FilePath;
+			CurrentType.RemoveFromStart(TEXT("ocio://"));
+
+			const TSharedPtr<FString>* FoundType = ConfigTypes.FindByPredicate([&CurrentType](const TSharedPtr<FString>& InValue) -> bool
+				{
+					return InValue.IsValid() ? InValue->Equals(CurrentType) : false;
+				});
+
+			if (FoundType)
+			{
+				CurrentConfigType = *FoundType;
+				bUpdated = true;
+			}
+		}
+	}
+
+	if (!bUpdated)
+	{
+		CurrentConfigType = ConfigTypes.Last();
+	}
+
+	if (TypeCombo.IsValid())
+	{
+		TypeCombo->SetSelectedItem(CurrentConfigType);
+	}
+}
+
+TSharedRef<SWidget> FOpenColorIOConfigurationCustomization::MakeConfigTypeWidget(TSharedPtr<FString> InOption)
+{
+	return SNew(STextBlock).Text(FText::FromString(*InOption));
+}
+
+FText FOpenColorIOConfigurationCustomization::GetCurrentConfigTypeLabel() const
+{
+	if (CurrentConfigType.IsValid())
+	{
+		return FText::FromString(*CurrentConfigType);
+	}
+
+	return LOCTEXT("Invalid", "Invalid");
+}
+
 
 #undef LOCTEXT_NAMESPACE

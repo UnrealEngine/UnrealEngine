@@ -120,6 +120,9 @@ public:
 	/** Returns a config debug string. */
 	OPENCOLORIOWRAPPER_API FString GetDebugString() const;
 
+	/** Returns all the available built-in config names. */
+	OPENCOLORIOWRAPPER_API TArray<FString> GetBuiltInConfigNames(bool bRecommendedOnly = false) const;
+
 protected:
 
 	TPimplPtr<struct FOpenColorIOConfigPimpl, EPimplPtrMode::DeepCopy> Pimpl;

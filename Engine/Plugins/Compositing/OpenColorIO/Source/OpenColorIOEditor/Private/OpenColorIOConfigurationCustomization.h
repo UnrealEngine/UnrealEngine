@@ -5,6 +5,11 @@
 #include "CoreMinimal.h"
 #include "IDetailCustomization.h"
 
+namespace ESelectInfo { enum Type : int; }
+class IPropertyHandle;
+template <typename OptionType> class SComboBox;
+class SWidget;
+class IDetailLayoutBuilder;
 
 /**
  * Implements a details view customization for the UOpenColorIOConfiguration
@@ -18,5 +23,31 @@ public:
 	}
 
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+
+private:
+
+	/** Callback for when the config type changes. */
+	void OnConfigTypeChanged(TSharedPtr<FString> InValue, ESelectInfo::Type InSelectInfo);
+
+	/** Callback for when the configuration file path changes. */
+	void OnConfigurationFileChanged();
+
+	/** Create the config type widget. */
+	TSharedRef<SWidget> MakeConfigTypeWidget(TSharedPtr<FString> InOption);
+
+	/** Get the current config type label. */
+	FText GetCurrentConfigTypeLabel() const;
+
+	/** List of available config types */
+	TArray<TSharedPtr<FString>> ConfigTypes;
+
+	/** Currently selected type */
+	TSharedPtr<FString> CurrentConfigType;
+
+	/** Handle to the ConfigurationFile property */
+	TSharedPtr<IPropertyHandle> ConfigurationFilePropertyHandle;
+
+	/** Cached combo box widget. */
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> TypeCombo;
 };
 

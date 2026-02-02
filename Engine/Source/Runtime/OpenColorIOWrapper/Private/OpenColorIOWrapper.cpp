@@ -436,6 +436,27 @@ FString FOpenColorIOWrapperConfig::GetDebugString() const
 	return DebugStringBuilder.ToString();
 }
 
+TArray<FString> FOpenColorIOWrapperConfig::GetBuiltInConfigNames(bool bRecommendedOnly) const
+{
+	TArray<FString> Names;
+
+	const OCIO_NAMESPACE::BuiltinConfigRegistry& Registry = OCIO_NAMESPACE::BuiltinConfigRegistry::Get();
+
+	for (size_t Index = 0; Index < Registry.getNumBuiltinConfigs(); ++Index)
+	{
+		const ANSICHAR* Name = Registry.getBuiltinConfigName(Index);
+		
+		if (bRecommendedOnly && !Registry.isBuiltinConfigRecommended(Index))
+		{
+			continue;
+		}
+
+		Names.Add(Name);
+	}
+
+	return Names;
+}
+
 
 FOpenColorIOWrapperEngineConfig::FOpenColorIOWrapperEngineConfig()
 	: FOpenColorIOWrapperConfig()
