@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 
 class FArchive;
+template <typename FuncType> class TFunctionRef;
 
 struct FSCWErrorCode
 {
@@ -24,6 +25,7 @@ struct FSCWErrorCode
 		CantCompileForSpecificFormat,
 		CrashInsidePlatformCompiler,
 		BadInputFile,
+		MissingVirtualInputFile,
 		OutOfMemory,
 	};
 
@@ -67,6 +69,39 @@ public:
 	RENDERCORE_API static void DumpDebugCompileInput(FShaderCommonCompileJob& Job, FShaderDebugDataContext& Ctx);
 	RENDERCORE_API static bool WriteTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& TransferFile, EWriteTasksFlags Flags = EWriteTasksFlags::None, TArray<FMemoryView>* OutCompressedSource = nullptr);
 	RENDERCORE_API static FSCWErrorCode::ECode ReadTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& OutputFile, FShaderCompileWorkerDiagnostics* OutWorkerDiagnostics, EReadTasksFlags Flags = EReadTasksFlags::None);
+
+	[[nodiscard]] RENDERCORE_API static const TArray<const IShaderFormat*>& GetShaderFormats();
+
+	RENDERCORE_API static void ProcessInputFromArchive(
+		FArchive* InputFilePtr,
+		const FString& DumpDebugInfoPathOverride,
+		TConstArrayView<FString> DebugSourceFiles,
+		TFunctionRef<TArray<uint8> (int32)> LoadVirtualSourceFile,
+		int32& OutNumProcessedJobs,
+		TArray<FShaderCompileJob>& OutSingleJobs,
+		TArray<FShaderPipelineCompileJob>& OutPipelineJobs,
+		TArray<FString>& OutPipelineNames);
+
+	RENDERCORE_API static void WriteToOutputArchive(
+		FArchive& OutputFile,
+		const FString& HostName,
+		FShaderCompileWorkerDiagnostics& WorkerDiagnostics,
+		int32 NumProcessedJobs,
+		TArray<FShaderCompileJob>& SingleJobs,
+		TArray<FShaderPipelineCompileJob>& PipelineJobs,
+		TArray<FString>& PipelineNames);
+
+	RENDERCORE_API static int64 WriteOutputFileHeader(
+		FArchive& OutputFile,
+		const FString& HostName,
+		FShaderCompileWorkerDiagnostics& WorkerDiagnostics,
+		int32 NumProcessedJobs,
+		int32 CallstackLength,
+		const TCHAR* Callstack,
+		int32 ExceptionInfoLength,
+		const TCHAR* ExceptionInfo);
+
+	RENDERCORE_API static void UpdateFileSize(FArchive& OutputFile, int64 FileSizePosition);
 
 private:
 	static bool HandleWorkerCrash(
