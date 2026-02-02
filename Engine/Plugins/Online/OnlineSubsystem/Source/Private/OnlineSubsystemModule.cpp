@@ -17,6 +17,7 @@ namespace
  * OnlineDelegates.h static declarations
  */
 FOnlineSubsystemDelegates::FOnOnlineSubsystemCreated FOnlineSubsystemDelegates::OnOnlineSubsystemCreated;
+FOnlineSubsystemDelegates::FOnDefaultOnlineSubsystemPreReloaded FOnlineSubsystemDelegates::OnDefaultOnlineSubsystemPreReloaded;
 
 static inline FName GetOnlineModuleName(const FString& SubsystemName, const TMap<FString, FName>& ModuleRedirects)
 {
@@ -227,6 +228,10 @@ void FOnlineSubsystemModule::LoadDefaultSubsystem()
 
 void FOnlineSubsystemModule::ReloadDefaultSubsystem()
 {
+	if (IOnlineSubsystem* OSS = GetOnlineSubsystem(DefaultPlatformService))
+	{
+		FOnlineSubsystemDelegates::OnDefaultOnlineSubsystemPreReloaded.Broadcast(OSS);
+	}
 	DestroyOnlineSubsystem(DefaultPlatformService);
 	// Clear our InstanceNames cache so we can re-establish it in case the DefaultPlatformService
 	InstanceNames.Empty();

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Online/OnlineServicesOSSAdapterModule.h"
+
 #include "CoreMinimal.h"
+#include "OnlineDelegates.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
@@ -13,15 +16,6 @@
 
 namespace UE::Online
 {
-
-class FOnlineServicesOSSAdapterModule : public IModuleInterface
-{
-public:
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-protected:
-	TArray<struct FOSSAdapterService> CachedServices;
-};
 
 struct FOSSAdapterService
 {
@@ -106,6 +100,8 @@ void FOnlineServicesOSSAdapterModule::StartupModule()
 			}
 		}
 	}
+	
+	OnSubsystemPreReloadHandle = FOnlineSubsystemDelegates::OnDefaultOnlineSubsystemPreReloaded.AddRaw(this, &FOnlineServicesOSSAdapterModule::OnSubsystemPreReload);
 }
 
 void FOnlineServicesOSSAdapterModule::ShutdownModule()
@@ -118,6 +114,43 @@ void FOnlineServicesOSSAdapterModule::ShutdownModule()
 		FOnlineIdRegistryRegistry::Get().UnregisterSessionInviteIdRegistry(ServiceConfig.Service, ServiceConfig.Priority);
 	}
 	CachedServices.Empty();
+	FOnlineSubsystemDelegates::OnDefaultOnlineSubsystemPreReloaded.Remove(OnSubsystemPreReloadHandle);
+	OnSubsystemPreReloadHandle.Reset();
+}
+	
+void FOnlineServicesOSSAdapterModule::GetAllAdapters(TArray<TSharedPtr<FOnlineServicesOSSAdapter>>& OutOSSAdapters)
+{
+	for (int32 AdapterIdx = OSSAdapters.Num() - 1; AdapterIdx >= 0; AdapterIdx--)
+	{
+		if (TSharedPtr<FOnlineServicesOSSAdapter> OSSAdapter = OSSAdapters[AdapterIdx].Pin())
+		{
+			OutOSSAdapters.Add(OSSAdapter);
+		}
+		else
+		{
+			OSSAdapters.RemoveAtSwap(AdapterIdx);
+		}
+	}
+}
+	
+void FOnlineServicesOSSAdapterModule::RegisterOSSAdapter(const TSharedPtr<FOnlineServicesOSSAdapter> OnlineServicesOSSAdapter)
+{
+	OSSAdapters.Add(OnlineServicesOSSAdapter);
+}
+	
+void FOnlineServicesOSSAdapterModule::OnSubsystemPreReload(IOnlineSubsystem* OnlineSubsystem)
+{
+	TArray<TSharedPtr<FOnlineServicesOSSAdapter>> OutOnlineServices;
+	GetAllAdapters(OutOnlineServices);
+	
+	for (const TSharedPtr<FOnlineServicesOSSAdapter>& OnlineServiceOSSAdapter : OutOnlineServices)
+	{
+		if (&OnlineServiceOSSAdapter->GetSubsystem() == OnlineSubsystem)
+		{
+			DestroyService(OnlineServiceOSSAdapter->GetServicesProvider(), OnlineServiceOSSAdapter->GetInstanceName(),
+				OnlineServiceOSSAdapter->GetInstanceConfigName());
+		}
+	}
 }
 
 /* UE::Online */ }

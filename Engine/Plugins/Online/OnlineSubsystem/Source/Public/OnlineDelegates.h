@@ -22,6 +22,14 @@ public:
 	 */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOnlineSubsystemCreated, class IOnlineSubsystem* /*NewSubsystem*/);
 	static UE_API FOnOnlineSubsystemCreated OnOnlineSubsystemCreated;
+	
+	/**
+	 * Notification that the default subsystem instance is going to be deleted and reinstantiated
+	 * 
+	 * @param SubsystemToBeReloaded the instance to be destroyed
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDefaultOnlineSubsystemPreReloaded, class IOnlineSubsystem* /*SubsystemToBeReloaded*/);
+	static UE_API FOnDefaultOnlineSubsystemPreReloaded OnDefaultOnlineSubsystemPreReloaded;
 };
 
 #undef UE_API
