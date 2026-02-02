@@ -218,6 +218,9 @@ public:
 	bool IsSameColumnCount(const TSharedRef<FSlateIMTableRow>& Row) const;
 	int32 FindColumnIndex(const FName& ColumnName) const;
 
+	void OnRowAdded();
+	int32 GetRowCount() const;
+
 private:
 	void AddColumn_Internal(const FName& ColumnId, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData);
 
@@ -253,6 +256,7 @@ private:
 	TSharedPtr<FSlateIMTableBody> Body;
 	const FTableRowStyle* RowStyle = nullptr;
 	int32 ColumnCount = 0;
+	int32 RowCount = 0;
 
 	mutable int32 CachedNumLiveWidgets = 0;
 

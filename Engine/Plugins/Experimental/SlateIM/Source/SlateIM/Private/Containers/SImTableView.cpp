@@ -299,7 +299,7 @@ bool FSlateIMTableRow::AreTableRowContentsRequired()
 		// This is probably a bigger window than necessary but should handle large scroll movements and should be small enough to not impact perf
 		const float MinNearlyLiveWidget = FMath::Max(0.f, CurrentScrollOffset - NumLiveWidgets);
 		const float MaxNearlyLiveWidget = CurrentScrollOffset + (2.f * NumLiveWidgets);
-		const float ThisRowIndex = OwningTable->GetRowLinearizedIndex(AsShared());
+		const float ThisRowIndex = OwningTable->GetRowCount() - 1;
 		if (ThisRowIndex >= MinNearlyLiveWidget && ThisRowIndex <= MaxNearlyLiveWidget)
 		{
 			return true;
@@ -582,6 +582,7 @@ void SImTableView::EndColumnUpdates()
 void SImTableView::BeginTableUpdates()
 {
 	ColumnCount = 0;
+	RowCount = 0;
 }
 
 void SImTableView::EndTableUpdates()
@@ -678,6 +679,16 @@ bool SImTableView::IsSameColumnCount(const TSharedRef<FSlateIMTableRow>& Row) co
 int32 SImTableView::FindColumnIndex(const FName& ColumnName) const
 {
 	return HeaderRow ? HeaderRow->FindColumnIndex(ColumnName) : INDEX_NONE;
+}
+
+void SImTableView::OnRowAdded()
+{
+	++RowCount;
+}
+
+int32 SImTableView::GetRowCount() const
+{
+	return RowCount;
 }
 
 void SImTableView::AddColumn_Internal(const FName& ColumnId, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData)

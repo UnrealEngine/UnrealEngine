@@ -286,7 +286,12 @@ namespace SlateIM
 				else
 				{
 					TableRow->SetParent(Body);
-				}				
+				}
+
+				if (Table)
+				{
+					Table->OnRowAdded();
+				}
 			}
 
 			FSlateIMManager::Get().PushContainer(FContainerNode(TableRow));
@@ -628,10 +633,17 @@ namespace SlateIM
 			}
 			// Create a vertical stack to act as our cell widget
 			// TODO - Only automatically create a container when one is not created by the user
-			SlateIM::BeginVerticalStack();
+
+			if (Row->AreTableRowContentsRequired())
+			{
+				SlateIM::BeginVerticalStack();
+				return true;
+			}
+
+			SlateIM::Widget(SNullWidget::NullWidget);
 		}
 
-		return Row && Row->AreTableRowContentsRequired();
+		return false;
 	}
 
 	bool BeginTableRowChildren(uint32 ParentRowId, bool bDefaultExpanded)
