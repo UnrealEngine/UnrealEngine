@@ -117,8 +117,8 @@ class FIoStoreShaderLibraryProcessor
 
 #if WITH_EDITORONLY_DATA
 	// Intermediate data for chunk re-assignment
-	TMap<FString, FEditorShaderCodeArchive*> AllMonolithicShaderArchives; // Shader format to archive
-	TMap<const FContainerTargetFile*, FSerializedShaderArchiveBuffer*> AllAssignedSerializedShaders;
+	TMap<FString, TUniquePtr<FEditorShaderCodeArchive>> AllMonolithicShaderArchives; // Shader format to archive
+	TMap<const FContainerTargetFile*, TUniquePtr<FSerializedShaderArchiveBuffer>> AllAssignedSerializedShaders;
 
 	// Debug information (used with CVar `r.ShaderCodeLibrary.PakChunkOverride.DumpDebugInfo`)
 	enum EChunkAssignmentType
@@ -139,6 +139,7 @@ class FIoStoreShaderLibraryProcessor
 #endif
 
 public:
+	FIoStoreShaderLibraryProcessor();
 	~FIoStoreShaderLibraryProcessor();
 
 	void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArrayView<FContainerTargetSpec*> ContainerTargets, FIoStoreShaderLibraryOutput& Output);
