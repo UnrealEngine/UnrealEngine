@@ -4087,6 +4087,14 @@ void BuildOrCopyClothingData(
 			Mappings.Add(Mapping);
 						
 			NumVertices += RenderSection.NumVertices;
+			
+			// Cloth hack. Initialize to something dummy (size is an upper bound). During streaming this data will be set correctly.
+			const UE::Mutable::Private::FCloth& Cloth = LOD->Mesh->ClothSections[SectionIndex];
+			if (Cloth.IsValid())
+			{
+				RenderSection.ClothMappingDataLODs.SetNum(1);
+				RenderSection.ClothMappingDataLODs[0].SetNum(RenderSection.NumVertices);
+			}
 		}
 			
 		RenderLOD.ClothVertexBuffer.SetMetadata(Mappings, Stride, NumVertices);
@@ -4135,12 +4143,7 @@ void BuildOrCopyClothingData(
 			FSkelMeshRenderSection& RenderSection = RenderLOD.RenderSections[SectionIndex];
 			
 			UClothingAssetCommon* Asset = Cloth.ClothingAsset.Get();
-			const uint32 NumClothVertices = Cloth.Data.Num() ? Cloth.Data.Num() : RenderSection.NumVertices;
-			
 			RenderSection.CorrespondClothAssetIndex = ClothingAssets.AddUnique(Asset);
-
-			RenderSection.ClothMappingDataLODs.AddDefaulted(1);
-			RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices);
 			
 			FClothingSectionData& ClothingData = RenderSection.ClothingData;
 			ClothingData.AssetGuid = Asset->GetAssetGuid();

@@ -1922,8 +1922,14 @@ namespace UnrealConversionUtils
 				TArray<FClothBufferIndexMapping> Mappings;
 				Mappings.Add(Mapping);
 			
-				TArrayView<const FMeshToMeshVertData> DataView = TArrayView(MutableMesh.ClothSections[0].Data.GetData(), MutableMesh.ClothSections[0].Data.Num());
+				TArrayView<const FMeshToMeshVertData> DataView = TArrayView(MutableMesh.ClothSections[0].Data.GetData(), NumClothVertices);
 				LODResource.ClothVertexBuffer.Init(DataView, Mappings);
+			
+				// Cloth hack. This data should not be used.
+				FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[0];
+				RenderSection.ClothMappingDataLODs.SetNum(1, EAllowShrinking::No);
+				RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
+				FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], MutableMesh.ClothSections[0].Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
 			}
 		}
 		else if (NumSections > 1)
@@ -1954,27 +1960,35 @@ namespace UnrealConversionUtils
 					const uint32 BaseVertexIndex = LODResource.RenderSections[SectionIndex].BaseVertexIndex;
 				
 					FClothBufferIndexMapping& Mapping = Mappings[SectionIndex];
-					if (Cloth.IsValid())
+					
+					const int32 NumClothVertices = Cloth.Data.Num();
+					if (Cloth.IsValid() && NumClothVertices)
 					{
 						Mapping.BaseVertexIndex = BaseVertexIndex; 
 						Mapping.MappingOffset = VertexOffset;
 						Mapping.LODBiasStride = VertexOffset;
-
-						VertexOffset += Cloth.Data.Num();
+					
+						VertexOffset += NumClothVertices;
+	
+						// Cloth hack. This data should not be used.
+						FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
+						RenderSection.ClothMappingDataLODs.SetNum(1, EAllowShrinking::No);
+						RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
+						FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], Cloth.Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
 					}
 					else
 					{
 						Mapping.BaseVertexIndex = 0; 
 						Mapping.MappingOffset = 0;
 						Mapping.LODBiasStride = 0;
-					}
+					}					
 				}
 
 				LODResource.ClothVertexBuffer.Init(Data, Mappings);
 			}
 		}
 	}
-
+	
 
 	void PropagateBoneUsageFlagsThroughMeshPose(UE::Mutable::Private::FMesh& Mesh)
 	{
