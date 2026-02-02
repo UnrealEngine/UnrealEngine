@@ -5080,7 +5080,7 @@ void FLLMTracker::PopTag(ELLMTagSet TagSet)
 	State->PopTag(TagSet);
 }
 
-void FLLMTracker::TrackAllocation(const void* Ptr, int64 Size, ELLMTag DefaultTag, ELLMAllocType AllocType,
+void FLLMTracker::TrackAllocation(FInPtr Ptr, int64 Size, ELLMTag DefaultTag, ELLMAllocType AllocType,
 	bool bTrackInMemPro)
 {
 	FLLMThreadState* State = GetOrCreateState();
@@ -5099,7 +5099,7 @@ void FLLMTracker::TrackAllocation(const void* Ptr, int64 Size, ELLMTag DefaultTa
 	}
 }
 
-void FLLMTracker::TrackAllocation(const void* Ptr, int64 Size, FName DefaultTag, ELLMAllocType AllocType,
+void FLLMTracker::TrackAllocation(FInPtr Ptr, int64 Size, FName DefaultTag, ELLMAllocType AllocType,
 	bool bTrackInMemPro)
 {
 	FLLMThreadState* State = GetOrCreateState();
@@ -5118,7 +5118,7 @@ void FLLMTracker::TrackAllocation(const void* Ptr, int64 Size, FName DefaultTag,
 	}
 }
 
-void FLLMTracker::TrackAllocationInActiveTags(const void* Ptr, int64 Size, ELLMAllocType AllocType,
+void FLLMTracker::TrackAllocationInActiveTags(FInPtr Ptr, int64 Size, ELLMAllocType AllocType,
 	FLLMThreadState* State, bool bTrackInMemPro)
 {
 	if (IsPaused(AllocType))
@@ -5152,7 +5152,7 @@ void FLLMTracker::TrackAllocationInActiveTags(const void* Ptr, int64 Size, ELLMA
 #endif
 }
 
-void FLLMTracker::TrackFree(const void* Ptr, ELLMAllocType AllocType, bool bTrackInMemPro)
+void FLLMTracker::TrackFree(FInPtr Ptr, ELLMAllocType AllocType, bool bTrackInMemPro)
 {
 #if !UE_ONLY_USE_PLATFORM_TRACKER
 	// look up the pointer in the tracking map
@@ -5190,7 +5190,7 @@ void FLLMTracker::TrackFree(const void* Ptr, ELLMAllocType AllocType, bool bTrac
 	State->TrackFree(Ptr, Size, Tracker, AllocType, AllocationGroup, bTrackInMemPro);
 }
 
-void FLLMTracker::OnAllocMoved(const void* Dest, const void* Source, ELLMAllocType AllocType)
+void FLLMTracker::OnAllocMoved(FInPtr Dest, FInPtr Source, ELLMAllocType AllocType)
 {
 #if !UE_ONLY_USE_PLATFORM_TRACKER
 	FLLMAllocMap::Values Values;
@@ -6407,7 +6407,7 @@ void FLLMTracker::GetTagsNamesWithAmountFiltered(TMap<FName, uint64>& OutTagsNam
 #endif // !UE_ONLY_USE_PLATFORM_TRACKER
 }
 
-bool FLLMTracker::FindTagsForPtr(void* InPtr, TArray<const FTagData *, TInlineAllocator<static_cast<int32>(ELLMTagSet::Max)>>& OutTags) const
+bool FLLMTracker::FindTagsForPtr(FInPtr InPtr, TArray<const FTagData *, TInlineAllocator<static_cast<int32>(ELLMTagSet::Max)>>& OutTags) const
 {
 #if !UE_ONLY_USE_PLATFORM_TRACKER
 	uint32 Size;

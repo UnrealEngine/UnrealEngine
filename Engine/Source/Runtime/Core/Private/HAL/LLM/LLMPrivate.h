@@ -403,6 +403,25 @@ public:
 class FLLMTracker
 {
 public:
+	struct FInPtr
+	{
+		FInPtr(const void* InPtr)
+			: Ptr(InPtr) {
+#if PLATFORM_STORES_DATA_IN_POINTER_HIGH_BITS
+			// The values in the high 16 bits of Ptr are used to label the allocation, and are not needed to identify the pointer.
+			// No two pointers will have the same values for the lower 48 bits but different values for the upper 16. We want to use
+			// the upper 16 bits to store extra data of our own in our table that holds the pointer, so zero those bits out before using
+			// them in our AllocationMap.
+			static_assert(sizeof(void*) == 8);
+			Ptr = reinterpret_cast<const void*>(reinterpret_cast<uintptr_t>(Ptr) & 0x0000'ffff'ffff'ffff);
+#endif
+		}
+		operator const void* () 
+		{ 
+			return Ptr; 
+		}
+		const void* Ptr;
+	};
 
 	FLLMTracker(FLLMGlobals& InLLM);
 	~FLLMTracker();
@@ -413,12 +432,12 @@ public:
 	void PushTag(FName Tag, bool bInIsStatTag, ELLMTagSet TagSet);
 	void PushTag(const FTagData* TagData, ELLMTagSet TagSet);
 	void PopTag(ELLMTagSet TagSet);
-	void TrackAllocation(const void* Ptr, int64 Size, FName DefaultTag, ELLMAllocType AllocType, bool bTrackInMemPro);
-	void TrackAllocation(const void* Ptr, int64 Size, ELLMTag DefaultTag, ELLMAllocType AllocType, bool bTrackInMemPro);
-	void TrackFree(const void* Ptr, ELLMAllocType AllocType, bool bTrackInMemPro);
+	void TrackAllocation(FInPtr Ptr, int64 Size, FName DefaultTag, ELLMAllocType AllocType, bool bTrackInMemPro);
+	void TrackAllocation(FInPtr Ptr, int64 Size, ELLMTag DefaultTag, ELLMAllocType AllocType, bool bTrackInMemPro);
+	void TrackFree(FInPtr Ptr, ELLMAllocType AllocType, bool bTrackInMemPro);
 	void TrackMemoryOfActiveTag(int64 Amount, FName DefaultTag, ELLMAllocType AllocType);
 	void TrackMemoryOfActiveTag(int64 Amount, ELLMTag DefaultTag, ELLMAllocType AllocType);
-	void OnAllocMoved(const void* Dest, const void* Source, ELLMAllocType AllocType);
+	void OnAllocMoved(FInPtr Dest, FInPtr Source, ELLMAllocType AllocType);
 
 	void TrackMemory(ELLMTag EnumTag, int64 Amount, ELLMAllocType AllocType);
 	void TrackMemory(FName TagName, ELLMTagSet TagSet, int64 Amount, ELLMAllocType AllocType);
@@ -493,7 +512,7 @@ public:
 	void GetTagsNamesWithAmount(TMap<FName, uint64>& OutTagsNamesWithAmount, ELLMTagSet TagSet = ELLMTagSet::None);
 	void GetTagsNamesWithAmountFiltered(TMap<FName, uint64>& OutTagsNamesWithAmount, ELLMTagSet TagSet, TArray<FLLMTagSetAllocationFilter>& Filters);
 
-	bool FindTagsForPtr(void* InPtr, TArray<const FTagData*, TInlineAllocator<static_cast<int32>(ELLMTagSet::Max)>>& OutTags) const;
+	bool FindTagsForPtr(FInPtr InPtr, TArray<const FTagData*, TInlineAllocator<static_cast<int32>(ELLMTagSet::Max)>>& OutTags) const;
 
 	int64 GetAllocTypeAmount(ELLMAllocType AllocType);
 
@@ -515,7 +534,7 @@ public:
 protected:
 	FLLMThreadState* GetOrCreateState();
 	FLLMThreadState* GetState();
-	void TrackAllocationInActiveTags(const void* Ptr, int64 Size, ELLMAllocType AllocType, FLLMThreadState* State, bool bTrackInMemPro);
+	void TrackAllocationInActiveTags(FInPtr Ptr, int64 Size, ELLMAllocType AllocType, FLLMThreadState* State, bool bTrackInMemPro);
 	void TrackMemoryOfActiveTag(int64 Amount, const FTagData* TagData, ELLMAllocType AllocType, FLLMThreadState* State);
 	void FetchAndClearTagSizes_UpdateGroupAllocs(FAllocationGroup& AllocationGroup,
 		const FAllocationGroupTrackingData& TrackingData, EPruningLevel PruningLevel);

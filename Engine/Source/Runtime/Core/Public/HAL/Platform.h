@@ -565,6 +565,13 @@
 	#define	PLATFORM_ALLOW_ALLOCATIONS_IN_FASYNCWRITER_SERIALIZEBUFFERTOARCHIVE 1
 #endif
 
+// Our  LowLevelMemTracker wants to store data about an allocation in the high bits, so it assumes high bits are 0.
+// Some platforms store data about an allocation of their own in the high bits. Let LLM know that on those platforms 
+// it is okay to discard those bits when storing a copy of the pointer for reference.
+#if !defined(PLATFORM_STORES_DATA_IN_POINTER_HIGH_BITS)
+	#define PLATFORM_STORES_DATA_IN_POINTER_HIGH_BITS 0
+#endif
+
 #ifndef PLATFORM_HAS_FPlatformVirtualMemoryBlock
 	#define	PLATFORM_HAS_FPlatformVirtualMemoryBlock 1
 #endif
@@ -1313,3 +1320,4 @@ namespace UE::Core::Private
 	)
 
 // IWYU pragma: end_exports
+
