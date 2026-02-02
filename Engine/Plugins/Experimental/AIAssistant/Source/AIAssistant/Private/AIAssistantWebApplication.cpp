@@ -110,6 +110,8 @@ namespace UE::AIAssistant
 				This->OnCultureChanged();
 				This->TryUpdateAgentEnvironment(This->bRequestedAgentEnvironmentIsUefn);
 				This->ConversationReadyExecutor.UpdateExecuteWhenReady();
+
+				This->RegisterForConversationUpdates();
 			});
 	}
 
@@ -320,27 +322,35 @@ namespace UE::AIAssistant
 				});
 		}
 
-		// Register for conversation updates.
+		// Register for toolset changes.
+		auto& Delegate = GetToolsetRegistry().OnToolsetRegistered();
+		OnToolsetRegisteredCallbackHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+				Delegate,
+				Delegate.AddLambda([WeakThis = SharedThis(this).ToWeakPtr()]()
+				{
+					auto This = WeakThis.Pin();
+					if (!This) return;
+
+					UE_LOG(
+						LogAIAssistant, Display,
+						TEXT("New toolset detected, reloading environment"));
+					This->TryUpdateAgentEnvironment(
+						This->bRequestedAgentEnvironmentIsUefn, true);
+				}));
+	}
+
+	void FWebApplication::RegisterForConversationUpdates()
+	{
+		if (OnConversationUpdateHandle.IsSet())
+		{
+			return;
+		}
+
 		(void)WithWebApi(
 			[WeakThis = SharedThis(this).ToWeakPtr()](FWebApi& WebApi)
 			{
 				auto This = WeakThis.Pin();
 				if (!This) return;
-				
-				auto& Delegate = This->GetToolsetRegistry().OnToolsetRegistered();
-				This->OnToolsetRegisteredCallbackHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
-						Delegate,
-						Delegate.AddLambda([WeakThis]()
-						{
-							auto This = WeakThis.Pin();
-							if (!This) return;
-
-							UE_LOG(
-								LogAIAssistant, Display,
-								TEXT("New toolset detected, reloading environment"));
-							This->TryUpdateAgentEnvironment(
-								This->bRequestedAgentEnvironmentIsUefn, true);
-						}));
 
 				WebApi.RegisterOnConversationUpdate(
 					[WeakThis](FConversationId Id) ->

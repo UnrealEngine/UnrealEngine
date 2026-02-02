@@ -103,6 +103,9 @@ namespace UE::AIAssistant
 		// Ensure state that needs to lazily initialized is initialized.
 		void EnsureInitialized();
 
+		// Register for conversation updates. Called when IsLoaded() becomes true.
+		void RegisterForConversationUpdates();
+
 		// Get / create the web API.
 		TSharedPtr<FWebApi> EnsureWebApi();
 
