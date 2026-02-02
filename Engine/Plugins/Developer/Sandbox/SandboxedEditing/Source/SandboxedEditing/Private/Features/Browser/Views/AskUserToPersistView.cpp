@@ -6,6 +6,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Misc/MessageDialog.h"
 
+#include "FileSandboxCoreSettings.h"
 #define LOCTEXT_NAMESPACE "FAskUserToPersistView"
 
 namespace UE::SandboxedEditing
@@ -23,6 +24,14 @@ FAskUserToPersistView::~FAskUserToPersistView()
 
 void FAskUserToPersistView::ShowNotification(FAskUserToPersistWorkflow& InWorkflow) const
 {
+	UFileSandboxCoreSettings const* CurrentSettings = GetDefault<UFileSandboxCoreSettings>();
+	if (CurrentSettings && !CurrentSettings->bAskToPersitWhenLeavingSandbox)
+	{
+		// The user has indicated that they don't want to be prompted for saving a sandbox on existing the sandbox.
+		InWorkflow.LeaveWithoutPersist(); 
+		return;
+	}
+	
 	const EAppReturnType::Type Result = FMessageDialog::Open(
 		EAppMsgType::YesNoCancel, EAppReturnType::No,
 		LOCTEXT("Question", "You are about to leave a sandbox containing changes. Do you want to persist the changes?")
