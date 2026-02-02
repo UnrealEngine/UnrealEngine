@@ -22,11 +22,6 @@ FReply OnOpenProjectSettings()
 	return FReply::Handled();
 }
 
-FString GetInternalName(const TSharedPtr<IPropertyHandle>& ChildHandle)
-{
-	return ChildHandle->GetProperty()->GetName();
-}
-
 TSharedRef<IPropertyTypeCustomization> FPVOutputSettingsCustomizations::MakeInstance()
 {
 	return MakeShareable(new FPVOutputSettingsCustomizations());
@@ -45,6 +40,11 @@ void FPVOutputSettingsCustomizations::CustomizeChildren(
 	IPropertyTypeCustomizationUtils& CustomizationUtils
 )
 {
+	const auto GetInternalName = [](const TSharedPtr<IPropertyHandle>& ChildHandle)
+		{
+			return ChildHandle->GetProperty()->GetName();
+		};
+	
 	uint32 NumChild;
 	PropertyHandle->GetNumChildren(NumChild);
 

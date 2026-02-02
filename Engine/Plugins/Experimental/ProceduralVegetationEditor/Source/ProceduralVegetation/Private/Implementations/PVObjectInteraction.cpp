@@ -223,8 +223,8 @@ void FPVObjectInteraction::ObjectInteraction(const FManagedArrayCollection& InCo
 
 					PVE_LOOP_DEBUG_STEP(break);
 
-					constexpr int32 Smoothness = 10;
-					constexpr float SmoothnessFactor = 1.5f;
+					constexpr int32 Smoothness = 15;
+					const float SmoothnessFactor = 1.1f + (1.0f - Collider.SmoothnessFactor);
 
 					const int32 StartIndex = FMath::Max(1, BranchPointIndex - Smoothness);
 					FVector3f PreviousSiblingPosition;
@@ -346,19 +346,23 @@ void FPVObjectInteraction::ObjectInteraction(const FManagedArrayCollection& InCo
 							}
 						}
 
-						const float OldMax = PointFacade.GetPointScale(BranchPoints[0]);
-						const float OldMin = PointFacade.GetPointScale(BranchPoints[BranchPointIndex - 1]);
-						const float NewMax = OldMax * (static_cast<float>(BranchPointIndex) / BranchPoints.Num());
-						const float NewMin = OldMin * (NewMax / OldMax);
-
+						const float Ratio = static_cast<float>(BranchPointIndex) / static_cast<float>(BranchPoints.Num());
+						
 						// Rescale the branches based on the cut point
 						for (int32 Index = 0; Index <= BranchPointIndex; ++Index)
 						{
-							const float UpdatedScale = FMath::GetMappedRangeValueClamped(
-								FVector2f(OldMin, OldMax),
-								FVector2f(NewMin, NewMax),
-								PointFacade.GetPointScale(BranchPoints[Index]));
-							PointFacade.SetPointScale(BranchPoints[Index], UpdatedScale);
+							PointFacade.SetPointScale(BranchPoints[Index], PointFacade.GetPointScale(BranchPoints[Index]) * Ratio);
+						}
+						
+						for (int32 ChildBranch : BranchFacade.GetChildren(BranchIndex))
+						{
+							if (const int32 ChildBranchIndex = BranchFacade.GetBranchNumbers().Find(ChildBranch); ChildBranchIndex != INDEX_NONE)
+							{
+								for (int32 ChildBranchPoint : BranchFacade.GetPoints(ChildBranchIndex))
+								{
+									PointFacade.SetPointScale(ChildBranchPoint, PointFacade.GetPointScale(ChildBranchPoint) * Ratio);
+								}
+							}
 						}
 
 						// Remove all branch children that are after the cut point

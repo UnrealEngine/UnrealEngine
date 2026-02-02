@@ -412,6 +412,11 @@ void SPVEditorViewport::ResetVisualizationScene()
 		ScaleVisualizationComponent->MarkAsGarbage();
 		ScaleVisualizationComponent = nullptr;
 	}
+	
+	if (SkeletonVisualizerComponent)
+	{
+		SkeletonVisualizerComponent = nullptr;
+	}
 }
 
 TSharedRef<SWidget> SPVEditorViewport::CreateMannequinOffsetWidget() const

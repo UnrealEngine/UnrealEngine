@@ -51,18 +51,19 @@ bool FPVObjectInteractionElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
 		{
-			FManagedArrayCollection OutCollection;
+			FManagedArrayCollection OutCollection = InputData->GetCollection();
 			UPVData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
 #if WITH_EDITORONLY_DATA
 			PVE_LOOP_DEBUG_INIT(InputSettings, LoopDebugStepper, OutManagedArrayCollectionData);
 #endif
-
+			
 			for (const auto& Collider : InputSettings->ObjectInteractionSettings.Colliders)
 			{
 				PVE_OUTER_LOOP_DEBUG_CHECK(break);
-
-				FPVObjectInteraction::ObjectInteraction(InputData->GetCollection(), Collider, OutCollection);
+				
+				const FManagedArrayCollection InCollection = MoveTemp(OutCollection);
+				FPVObjectInteraction::ObjectInteraction(InCollection, Collider, OutCollection);
 			}
 
 			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));

@@ -25,7 +25,10 @@ struct FPVColliderParams
 	FTransform Transform;
 
 	UPROPERTY(EditAnywhere, Category = "Collider")
-	EPVCollisionType CollisionType;
+	EPVCollisionType CollisionType = EPVCollisionType::AVOID;
+	
+	UPROPERTY(EditAnywhere, Category = "Collider", meta=(EditCondition = "CollisionType == EPVCollisionType::AVOID", EditConditionHides, UIMin=0, UIMax=1, ClampMin=0, ClampMax=1))
+	float SmoothnessFactor = 1.0f;
 };
 
 USTRUCT()
