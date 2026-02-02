@@ -64,7 +64,7 @@ bool FMassArchetypeData::HasTagType(const UScriptStruct* TagType) const
 		&& CompositionBitSet.Contains(*TagType);
 }
 
-void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, const FMassArchetypeCompositionDescriptor& InCompositionDescriptor, const uint32 ArchetypeDataVersion)
+void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, const FMassElementBitSet& InCompositionBitSet, const uint32 ArchetypeDataVersion)
 {
 	if (!ensureMsgf(Chunks.Num() == 0, TEXT("Trying to re-initialize non-empty Mass Archetype is not supported")))
 	{
@@ -77,7 +77,7 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 
 	CreatedArchetypeDataVersion = ArchetypeDataVersion;
 
-	CompositionBitSet = InCompositionDescriptor.GetElementsBitSet();
+	CompositionBitSet = InCompositionBitSet;
 
 	ConfigureFragments(EntityManager);
 
@@ -98,21 +98,20 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 #endif // WITH_MASSENTITY_DEBUG
 }
 
-// @todo moving FMassArchetypeCompositionDescriptor doesn't make sense anymore, deprecated this constructor and optionally introduce a FMassElementBitSet&& one
 void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype
-	, FMassArchetypeCompositionDescriptor&& NewComposition, const UE::Mass::FArchetypeGroups& InGroups, const uint32 ArchetypeDataVersion)
+	, FMassElementBitSet&& InCompositionBitSet, const UE::Mass::FArchetypeGroups& InGroups, const uint32 ArchetypeDataVersion)
 {
 	checkf(IsInitialized() == false, TEXT("Trying to InitializeWithSimilar but this archetype has already been initialized"));
 
-	// NewComposition.GetElementsBitSet() - BaseArchetype.GetCompositionBitSet() -> should contain only tags and fragments
-	// BaseArchetype.GetCompositionBitSet() - NewComposition.GetElementsBitSet() -> should contain only tags and fragments
-	bool bAddsOnlyTagsAndElements = FMassElementBitSet(NewComposition.GetElementsBitSet() - BaseArchetype.GetCompositionBitSet()).ContainsOnlyTagsAndFragments();
-	bool bNothingElse = FMassElementBitSet(BaseArchetype.GetCompositionBitSet() - NewComposition.GetElementsBitSet()).ContainsOnlyTagsAndFragments();
+	// InCompositionBitSet - BaseArchetype.GetCompositionBitSet() -> should contain only tags and fragments
+	// BaseArchetype.GetCompositionBitSet() - InCompositionBitSet -> should contain only tags and fragments
+	bool bAddsOnlyTagsAndElements = FMassElementBitSet(InCompositionBitSet - BaseArchetype.GetCompositionBitSet()).ContainsOnlyTagsAndFragments();
+	bool bNothingElse = FMassElementBitSet(BaseArchetype.GetCompositionBitSet() - InCompositionBitSet).ContainsOnlyTagsAndFragments();
 	checkf(bAddsOnlyTagsAndElements && bNothingElse, TEXT("NewComposition is expected to differ from the BaseArchetype's composition just by tags and fragments"))
 
 	CreatedArchetypeDataVersion = ArchetypeDataVersion;
 
-	CompositionBitSet = NewComposition.GetElementsBitSet();
+	CompositionBitSet = MoveTemp(InCompositionBitSet);
 	if (CompositionBitSet.Get<FMassFragmentBitSet>() != BaseArchetype.CompositionBitSet.Get<FMassFragmentBitSet>())
 	{
 		ConfigureFragments(EntityManager);
@@ -1443,9 +1442,9 @@ void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 	}
 }
 
-bool FMassArchetypeData::IsEquivalent(const FMassArchetypeCompositionDescriptor& OtherCompositionDescriptor, const UE::Mass::FArchetypeGroups& OtherGroups) const
+bool FMassArchetypeData::IsEquivalent(const FMassElementBitSet& OtherCompositionBitSet, const UE::Mass::FArchetypeGroups& OtherGroups) const
 {
-	return CompositionBitSet.IsEquivalent(OtherCompositionDescriptor.GetElementsBitSet()) && Groups == OtherGroups;
+	return CompositionBitSet.IsEquivalent(OtherCompositionBitSet) && Groups == OtherGroups;
 }
 
 //-----------------------------------------------------------------------------
