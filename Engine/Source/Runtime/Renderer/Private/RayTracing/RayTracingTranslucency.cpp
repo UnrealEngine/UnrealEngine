@@ -170,7 +170,7 @@ bool ShouldRenderRayTracingTranslucency(const FViewInfo& View)
 extern void RenderRayTracingPrimaryRaysView(
 	FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSceneTextures& SceneTextures,
 	FRDGTextureRef* InOutColorTexture, FRDGTextureRef* InOutRayHitDistanceTexture,
-	int32 SamplePerPixel, int32 HeightFog, float ResolutionFraction, ERayTracingPrimaryRaysFlag Flags);
+	ERayTracingSceneLayer LayerToTrace, int32 SamplePerPixel, int32 HeightFog, float ResolutionFraction, ERayTracingPrimaryRaysFlag Flags);
 
 void FDeferredShadingSceneRenderer::RenderRayTracingTranslucency(FRDGBuilder& GraphBuilder, FRDGTextureMSAA SceneColorTexture)
 {
@@ -209,7 +209,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingTranslucency(FRDGBuilder& Gr
 			RenderRayTracingPrimaryRaysView(
 				GraphBuilder, View, GetActiveSceneTextures(),
 				&DenoiserInputs.Color, &DenoiserInputs.RayHitDistance,
-				TranslucencySPP, GRayTracingTranslucencyHeightFog, ResolutionFraction, 
+				ERayTracingSceneLayer::Base, TranslucencySPP, GRayTracingTranslucencyHeightFog, ResolutionFraction,
 				ERayTracingPrimaryRaysFlag::AllowSkipSkySample | ERayTracingPrimaryRaysFlag::UseGBufferForMaxDistance);
 
 			const FScreenPassTexture SceneColor(DenoiserInputs.Color, View.ViewRect);

@@ -77,15 +77,8 @@ static TAutoConsoleVariable<int32> CVarRayTracingVisualizeOpaqueOnly(
 
 static TAutoConsoleVariable<bool> CVarRayTracingVisualizeFarField(
 	TEXT("r.RayTracing.Visualize.FarField"),
-	true,
-	TEXT("Whether to include far field geometry in ray tracing visualizations."),
-	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<bool> CVarRayTracingVisualizeFarFieldTint(
-	TEXT("r.RayTracing.Visualize.FarField.Tint"),
-	true,
-	TEXT("Whether to tint far field geometry in ray tracing visualizations."),
+	false,
+	TEXT("Whether to show far field geometry instead of near field in ray tracing visualizations."),
 	ECVF_RenderThreadSafe
 );
 
@@ -199,10 +192,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDebugParameters, )
 	SHADER_PARAMETER(uint32, VisualizationMode)
 	SHADER_PARAMETER(uint32, PickerDomain)
 	SHADER_PARAMETER(float, TimingScale)
-	SHADER_PARAMETER(float, MaxTraceDistance)
-	SHADER_PARAMETER(float, FarFieldMaxTraceDistance)
-	SHADER_PARAMETER(uint32, TraceFarField)
-	SHADER_PARAMETER(uint32, TintFarField)
 	SHADER_PARAMETER(uint32, OpaqueOnly)
 	SHADER_PARAMETER(float, TriangleHitCountMaxThreshold)
 	SHADER_PARAMETER(float, TriangleHitCountPerInstanceMaxThreshold)
@@ -210,7 +199,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDebugParameters, )
 	SHADER_PARAMETER(uint32, NumTotalInstances)
 	SHADER_PARAMETER(uint32, SubstrateDebugDataSizeInUints)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, FarFieldTLAS)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, Output)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutputDepth)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstancesExtraData)
@@ -993,7 +981,7 @@ static FRDGBufferRef RayTracingPerformPicking(
 	const FScene& Scene,
 	const FViewInfo& View,
 	TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings,
-	FRayTracingPickingFeedback& PickingFeedback, bool bInlineRayTracing)
+	FRayTracingPickingFeedback& PickingFeedback, ERayTracingSceneLayer LayerToTrace, bool bInlineRayTracing)
 {
 	const FRayTracingScene& RayTracingScene = Scene.RayTracingScene;
 
@@ -1002,11 +990,11 @@ static FRDGBufferRef RayTracingPerformPicking(
 	FRDGBufferRef PickingBuffer = GraphBuilder.CreateBuffer(PickingBufferDesc, TEXT("RayTracingDebug.PickingBuffer"));
 
 	FRayTracingPickingParameters SharedParameters = {};
-	SharedParameters.InstancesExtraData = GraphBuilder.CreateSRV(RayTracingScene.GetInstanceExtraDataBuffer(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle()));
-	SharedParameters.InstancesDebugData = GraphBuilder.CreateSRV(RayTracingScene.GetInstanceDebugBuffer(ERayTracingSceneLayer::Base));
-	SharedParameters.TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+	SharedParameters.InstancesExtraData = GraphBuilder.CreateSRV(RayTracingScene.GetInstanceExtraDataBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()));
+	SharedParameters.InstancesDebugData = GraphBuilder.CreateSRV(RayTracingScene.GetInstanceDebugBuffer(LayerToTrace));
+	SharedParameters.TLAS = RayTracingScene.GetLayerView(LayerToTrace, View.GetRayTracingSceneViewHandle());
 	SharedParameters.OpaqueOnly = CVarRayTracingVisualizeOpaqueOnly.GetValueOnRenderThread();
-	SharedParameters.InstanceBuffer = GraphBuilder.CreateSRV(RayTracingScene.GetInstanceBuffer(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle()));
+	SharedParameters.InstanceBuffer = GraphBuilder.CreateSRV(RayTracingScene.GetInstanceBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()));
 	SharedParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 	SharedParameters.SceneUniformBuffer = GetSceneUniformBufferRef(GraphBuilder, View); // TODO: use a separate params structure
 	SharedParameters.NaniteRayTracingUniformBuffer = Nanite::GRayTracingManager.GetUniformBuffer();
@@ -1274,7 +1262,12 @@ static void PrintTopKMostHitMessage(FRDGBuilder& GraphBuilder, const FScene& Sce
 	}
 }
 
-static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings)
+static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
+	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
+	const FViewInfo& View,
+	TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings,
+	ERayTracingSceneLayer LayerToTrace)
 {
 	const FRayTracingScene& RayTracingScene = Scene.RayTracingScene;
 
@@ -1309,7 +1302,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(FRDGBuilder& GraphBui
 	FShaderBindingTableRHIRef HitStatsSBT = Scene.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, Initializer.GetMaxLocalBindingDataSize());
 
 	// TODO: Should check RayTracingScene for actual number of instances instead of max number in FRHIRayTracingScene initializer
-	const uint32 NumInstancesInTLAS = FMath::Max(RayTracingScene.GetRHIRayTracingSceneChecked(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle())->GetInitializer().MaxNumInstances, (uint32)CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread());
+	const uint32 NumInstancesInTLAS = FMath::Max(RayTracingScene.GetRHIRayTracingSceneChecked(LayerToTrace, View.GetRayTracingSceneViewHandle())->GetInitializer().MaxNumInstances, (uint32)CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread());
 	FRDGBufferDesc HitStatsPerPrimitiveBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FRayTracingHitStatsEntry), NumInstancesInTLAS);
 	HitStatsPerPrimitiveBufferDesc.Usage = EBufferUsageFlags(HitStatsPerPrimitiveBufferDesc.Usage | BUF_SourceCopy);
 	FRDGBufferRef HitStatsBuffer = GraphBuilder.CreateBuffer(HitStatsPerPrimitiveBufferDesc, TEXT("RayTracingDebug.HitStatsBuffer"));
@@ -1319,7 +1312,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(FRDGBuilder& GraphBui
 	DebugHitStatsUniformBuffer = GraphBuilder.CreateUniformBuffer(DebugHitStatsUniformBufferParameters);
 
 	FRayTracingDebugHitStatsRGS::FParameters* RayGenParameters = GraphBuilder.AllocParameters<FRayTracingDebugHitStatsRGS::FParameters>();
-	RayGenParameters->TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+	RayGenParameters->TLAS = RayTracingScene.GetLayerView(LayerToTrace, View.GetRayTracingSceneViewHandle());
 	RayGenParameters->OpaqueOnly = CVarRayTracingVisualizeOpaqueOnly.GetValueOnRenderThread();
 	RayGenParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	RayGenParameters->SceneUniformBuffer = GetSceneUniformBufferRef(GraphBuilder, View); // TODO: use a separate params structure
@@ -1471,7 +1464,7 @@ static void RayTracingDrawInstances(FRDGBuilder& GraphBuilder, const FViewInfo& 
 		});
 }
 
-static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FRDGTextureRef SceneColorTexture, FRDGTextureRef InputDepthTexture)
+static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FRDGTextureRef SceneColorTexture, FRDGTextureRef InputDepthTexture, ERayTracingSceneLayer LayerToTrace)
 {
 	FRDGTextureRef SceneDepthTexture = GraphBuilder.CreateTexture(
 		FRDGTextureDesc::Create2D(
@@ -1511,8 +1504,8 @@ static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, 
 		View,
 		InstanceOverlapTexture,
 		SceneDepthTexture,
-		Scene.RayTracingScene.GetInstanceExtraDataBuffer(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle()),
-		Scene.RayTracingScene.GetNumNativeInstances(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle()),
+		Scene.RayTracingScene.GetInstanceExtraDataBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()),
+		Scene.RayTracingScene.GetNumNativeInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
 		false);
 
 	// Calculate heatmap of instance overlap and blend it on top of ray tracing debug output
@@ -1546,8 +1539,8 @@ static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, 
 			View,
 			SceneColorTexture,
 			SceneDepthTexture,
-			Scene.RayTracingScene.GetInstanceExtraDataBuffer(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle()),
-			Scene.RayTracingScene.GetNumNativeInstances(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle()),
+			Scene.RayTracingScene.GetInstanceExtraDataBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()),
+			Scene.RayTracingScene.GetNumNativeInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
 			true);
 	}
 }
@@ -1594,12 +1587,12 @@ bool HasRaytracingDebugViewModeRaytracedOverlay(const FSceneViewFamily& ViewFami
 	return !bAnySubstrate && !bAnyTraversalSecondary;
 }
 
-extern void RenderRayTracingBarycentrics(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FRDGTextureRef SceneColor, bool bVisualizeProceduralPrimitives, bool bOutputTiming);
+extern void RenderRayTracingBarycentrics(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FRDGTextureRef SceneColor, ERayTracingSceneLayer LayerToTrace, bool bVisualizeProceduralPrimitives, bool bOutputTiming);
 
 extern void RenderRayTracingPrimaryRaysView(
 	FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSceneTextures& SceneTextures,
 	FRDGTextureRef* InOutColorTexture, FRDGTextureRef* InOutRayHitDistanceTexture,
-	int32 SamplePerPixel, int32 HeightFog, float ResolutionFraction, ERayTracingPrimaryRaysFlag Flags);
+	ERayTracingSceneLayer LayerToTrace, int32 SamplePerPixel, int32 HeightFog, float ResolutionFraction, ERayTracingPrimaryRaysFlag Flags);
 
 void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FSceneTextures& SceneTextures, TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings, FRayTracingPickingFeedback& PickingFeedback)
 {
@@ -1607,6 +1600,8 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Target;
+
+	const ERayTracingSceneLayer LayerToTrace = CVarRayTracingVisualizeFarField.GetValueOnRenderThread() ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base;
 
 	const uint32 DebugVisualizationMode = GetRaytracingDebugViewModeID(View);
 	const bool bSubstratePixelDebugEnable = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA && View.ViewState && Substrate::IsSubstrateEnabled();
@@ -1620,7 +1615,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_BARYCENTRICS || DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL)
 	{
-		return RenderRayTracingBarycentrics(GraphBuilder, Scene, View, SceneColorTexture, (bool)GVisualizeProceduralPrimitives, /*bOutputTiming*/ DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL);
+		return RenderRayTracingBarycentrics(GraphBuilder, Scene, View, SceneColorTexture, LayerToTrace, (bool)GVisualizeProceduralPrimitives, /*bOutputTiming*/ DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL);
 	}
 
 	const FRayTracingScene& RayTracingScene = Scene.RayTracingScene;
@@ -1632,7 +1627,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 		FRayTracingDebugTraversalCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRayTracingDebugTraversalCS::FParameters>();
 		PassParameters->Output = GraphBuilder.CreateUAV(SceneColorTexture);
-		PassParameters->TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+		PassParameters->TLAS = RayTracingScene.GetLayerView(LayerToTrace, View.GetRayTracingSceneViewHandle());
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		PassParameters->NaniteRasterUniformBuffer = CreateDebugNaniteRasterUniformBuffer(GraphBuilder);
@@ -1698,7 +1693,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 		RenderRayTracingPrimaryRaysView(
 			GraphBuilder, View, SceneTextures, 
-			&OutputColor, &HitDistanceTexture, 1, 1, 1, ERayTracingPrimaryRaysFlag::PrimaryView);
+			&OutputColor, &HitDistanceTexture, LayerToTrace, 1, 1, 1, ERayTracingPrimaryRaysFlag::PrimaryView);
 
 		AddDrawTexturePass(GraphBuilder, View, OutputColor, SceneColorTexture, View.ViewRect.Min, View.ViewRect.Min, View.ViewRect.Size());
 		return;
@@ -1707,10 +1702,10 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	FRDGBufferRef PickingBuffer = nullptr;
 	FRDGBufferRef StatsBuffer = nullptr;
 	if (IsRayTracingPickingEnabled(DebugVisualizationMode)
-		&& RayTracingScene.GetInstanceExtraDataBuffer(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle()) != nullptr
-		&& RayTracingScene.GetInstanceDebugBuffer(ERayTracingSceneLayer::Base) != nullptr)
+		&& RayTracingScene.GetInstanceExtraDataBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()) != nullptr
+		&& RayTracingScene.GetInstanceDebugBuffer(LayerToTrace) != nullptr)
 	{
-		PickingBuffer = RayTracingPerformPicking(GraphBuilder, Scene, View, VisibleRayTracingShaderBindings, PickingFeedback, bInlineRayTracing);
+		PickingBuffer = RayTracingPerformPicking(GraphBuilder, Scene, View, VisibleRayTracingShaderBindings, PickingFeedback, LayerToTrace, bInlineRayTracing);
 	}
 	else
 	{
@@ -1719,7 +1714,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE)
 	{
-		StatsBuffer = RayTracingPerformHitStatsPerPrimitive(GraphBuilder, Scene, View, VisibleRayTracingShaderBindings);
+		StatsBuffer = RayTracingPerformHitStatsPerPrimitive(GraphBuilder, Scene, View, VisibleRayTracingShaderBindings, LayerToTrace);
 	}
 	else 
 	{
@@ -1732,19 +1727,19 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 		AddClearUAVPass(GraphBuilder, DebugHitStatsUniformBufferParameters->HitStatsOutput, 0);
 	}
 
-	FRDGBufferRef InstanceExtraDataBuffer = RayTracingScene.GetInstanceExtraDataBuffer(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+	FRDGBufferRef InstanceExtraDataBuffer = RayTracingScene.GetInstanceExtraDataBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle());
 	if (InstanceExtraDataBuffer == nullptr)
 	{
 		InstanceExtraDataBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FRayTracingInstanceExtraData));
 	}
 
-	FRDGBufferRef InstanceDebugBuffer = RayTracingScene.GetInstanceDebugBuffer(ERayTracingSceneLayer::Base);
+	FRDGBufferRef InstanceDebugBuffer = RayTracingScene.GetInstanceDebugBuffer(LayerToTrace);
 	if (InstanceDebugBuffer == nullptr)
 	{
 		InstanceDebugBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FRayTracingInstanceDebugData));
 	}
 
-	FRDGBufferRef InstanceBuffer = RayTracingScene.GetInstanceBuffer(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+	FRDGBufferRef InstanceBuffer = RayTracingScene.GetInstanceBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle());
 	if (InstanceBuffer == nullptr)
 	{
 		InstanceBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
@@ -1752,15 +1747,13 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	const bool bRequiresDebugCHS = RequiresRayTracingDebugCHS(DebugVisualizationMode);
 
-	const uint32 NumInstances = RayTracingScene.GetNumNativeInstances(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+	const uint32 NumInstances = RayTracingScene.GetNumNativeInstances(LayerToTrace, View.GetRayTracingSceneViewHandle());
 
 	FRayTracingDebugParameters SharedParameters;
 	SharedParameters.VisualizationMode = DebugVisualizationMode;
 	SharedParameters.PickerDomain = CVarRayTracingVisualizePickerDomain.GetValueOnRenderThread();
 	SharedParameters.TimingScale = GetRayTracingDebugTimingScale();
 	SharedParameters.OpaqueOnly = CVarRayTracingVisualizeOpaqueOnly.GetValueOnRenderThread();
-	SharedParameters.TraceFarField = CVarRayTracingVisualizeFarField.GetValueOnRenderThread() ? 1 : 0;
-	SharedParameters.TintFarField = CVarRayTracingVisualizeFarFieldTint.GetValueOnRenderThread() ? 1 : 0;
 	SharedParameters.TriangleHitCountMaxThreshold = FMath::Clamp((float)CVarRayTracingVisualizeHitCountMaxThreshold.GetValueOnRenderThread(), 1, 100000);
 	SharedParameters.TriangleHitCountPerInstanceMaxThreshold = FMath::Max(1, CVarRayTracingVisualizeHitCountPerInstanceMaxThreshold.GetValueOnRenderThread());
 	SharedParameters.RayTracingDebugHitStatsUniformBuffer = DebugHitStatsUniformBuffer;
@@ -1794,24 +1787,12 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 		TexCreate_ShaderResource | TexCreate_UAV);
 	FRDGTextureRef OutputDepthTexture = GraphBuilder.CreateTexture(OutputDepthTextureDesc, TEXT("RayTracingDebug::Depth"));
 	SharedParameters.OutputDepth = GraphBuilder.CreateUAV(OutputDepthTexture);
-
-	if (Lumen::UseFarField(*View.Family) || MegaLights::UseFarField(*View.Family))
-	{
-		SharedParameters.MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
-		SharedParameters.FarFieldMaxTraceDistance = Lumen::GetFarFieldMaxTraceDistance();
-	}
-	else
-	{
-		SharedParameters.MaxTraceDistance = 0.0f;
-		SharedParameters.FarFieldMaxTraceDistance = 0.0f;
-	}
 	
 	SharedParameters.InstancesExtraData = GraphBuilder.CreateSRV(InstanceExtraDataBuffer);
 	SharedParameters.InstancesDebugData = GraphBuilder.CreateSRV(InstanceDebugBuffer);
 	SharedParameters.InstanceBuffer = GraphBuilder.CreateSRV(InstanceBuffer);
 	SharedParameters.PickingBuffer = GraphBuilder.CreateSRV(PickingBuffer);
-	SharedParameters.TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
-	SharedParameters.FarFieldTLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::FarField, View.GetRayTracingSceneViewHandle());
+	SharedParameters.TLAS = RayTracingScene.GetLayerView(LayerToTrace, View.GetRayTracingSceneViewHandle());
 	SharedParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 	SharedParameters.Output = GraphBuilder.CreateUAV(SceneColorTexture);
 	SharedParameters.TopKHitStats = GraphBuilder.CreateSRV(StatsBuffer);
@@ -1929,7 +1910,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP)
 	{
-		DrawInstanceOverlap(GraphBuilder, Scene, View, SceneColorTexture, OutputDepthTexture);
+		DrawInstanceOverlap(GraphBuilder, Scene, View, SceneColorTexture, OutputDepthTexture, LayerToTrace);
 	}
 
 	if (bSubstratePixelDebugEnable)
@@ -1963,6 +1944,8 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 	{
 		return;
 	}
+
+	const ERayTracingSceneLayer LayerToTrace = CVarRayTracingVisualizeFarField.GetValueOnRenderThread() ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base;
 	
 	int32 PickerDomain = CVarRayTracingVisualizePickerDomain.GetValueOnRenderThread();
 	switch (PickerDomain)
@@ -2008,7 +1991,7 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 	Writer.EmptyLine();
 
 	FRHIRayTracingGeometry* Geometry = nullptr;
-	for (const FRayTracingGeometryInstance& Instance : Scene->RayTracingScene.GetInstances(ERayTracingSceneLayer::Base))
+	for (const FRayTracingGeometryInstance& Instance : Scene->RayTracingScene.GetInstances(LayerToTrace))
 	{
 		if (Instance.GeometryRHI)
 		{

@@ -110,6 +110,7 @@ void RenderRayTracingPrimaryRaysView(
 	const FSceneTextures& SceneTextures,
 	FRDGTextureRef* InOutColorTexture,
 	FRDGTextureRef* InOutRayHitDistanceTexture,
+	ERayTracingSceneLayer LayerToTrace,
 	int32 SamplePerPixel,
 	int32 HeightFog,
 	float ResolutionFraction,
@@ -159,7 +160,7 @@ void RenderRayTracingPrimaryRaysView(
 	PassParameters->TranslucencyRefraction = TranslucencyOptions.EnableRefraction >= 0 ? TranslucencyOptions.EnableRefraction : View.FinalPostProcessSettings.RayTracingTranslucencyRefraction;
 	PassParameters->MaxNormalBias = GetRaytracingMaxNormalBias();
 	PassParameters->PrimaryRayFlags = (uint32)Flags;
-	PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
+	PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(LayerToTrace);
 	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 
 	PassParameters->LightGridPacked = View.RayTracingLightGridUniformBuffer;

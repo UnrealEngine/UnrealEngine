@@ -92,6 +92,9 @@ void FRayTracingDebugVisualizationMenuCommands::BuildCommandMap()
 			break;
 		}
 	}
+
+	UI_COMMAND(ShowNearFieldCommand, "Near Field", "Visualizations will show the near field layer of the ray tracing scene (disables r.RayTracing.Visualize.FarField).", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(ShowFarFieldCommand, "Far Field", "Visualizations will show the far field layer of the ray tracing scene (enables r.RayTracing.Visualize.FarField).", EUserInterfaceActionType::RadioButton, FInputChord());
 }
 
 void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(UToolMenu* InMenu)
@@ -140,6 +143,11 @@ void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(UToolM
 		FToolMenuSection& OtherSection = InMenu->AddSection("LevelViewportRayTracingVisualizationOther", LOCTEXT("RayTracingVisualizationOther", "Other"));
 		Commands.AddCommandTypeToSection(OtherSection, FVisualizationType::Other);
 	}
+
+	{
+		FToolMenuSection& LayersSection = InMenu->AddSection("LevelViewportRayTracingVisualizationLayers", LOCTEXT("RayTracingVisualizationLayers", "Layers"));
+		Commands.AddLayerCommands(LayersSection);
+	}
 }
 
 bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToSection(FToolMenuSection& InSection, const FVisualizationType Type) const
@@ -157,6 +165,14 @@ bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToSection(FToolMen
 	}
 
 	return bAddedCommands;
+}
+
+bool FRayTracingDebugVisualizationMenuCommands::AddLayerCommands(FToolMenuSection& InSection) const
+{
+	InSection.AddMenuEntry(ShowNearFieldCommand);
+	InSection.AddMenuEntry(ShowFarFieldCommand);
+
+	return true;
 }
 
 FRayTracingDebugVisualizationMenuCommands::TCommandConstIterator FRayTracingDebugVisualizationMenuCommands::CreateCommandConstIterator() const
@@ -182,6 +198,40 @@ void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& Com
 			FIsActionChecked::CreateStatic(&FRayTracingDebugVisualizationMenuCommands::IsRayTracingDebugVisualizationModeSelected, Client.ToWeakPtr(), Record.Name)
 		);
 	}
+
+	TWeakPtr<FEditorViewportClient> WeakClient = Client;
+	IConsoleVariable* FarFieldCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Visualize.FarField"));
+	check(FarFieldCVar);
+
+	CommandList.MapAction(
+		ShowNearFieldCommand,
+		FExecuteAction::CreateLambda([=]()
+			{
+				FarFieldCVar->Set(false, ECVF_SetByConsole);
+
+				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				{
+					Client->Invalidate();
+				}
+			}),
+		FCanExecuteAction::CreateLambda([]() { return true; }),
+		FIsActionChecked::CreateLambda([=]() { return !FarFieldCVar->GetBool(); })
+	);
+
+	CommandList.MapAction(
+		ShowFarFieldCommand,
+		FExecuteAction::CreateLambda([=]()
+			{
+				FarFieldCVar->Set(true, ECVF_SetByConsole);
+				
+				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				{
+					Client->Invalidate();
+				}
+			}),
+		FCanExecuteAction::CreateLambda([]() { return true; }),
+		FIsActionChecked::CreateLambda([=]() { return FarFieldCVar->GetBool(); })
+	);
 }
 
 void FRayTracingDebugVisualizationMenuCommands::ChangeRayTracingDebugVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)

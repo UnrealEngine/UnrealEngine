@@ -31,7 +31,6 @@ RWTexture2D<float4> Output;
 RWTexture2D<float> OutputDepth;
 
 RaytracingAccelerationStructure TLAS;
-RaytracingAccelerationStructure FarFieldTLAS;
 
 #if RAYTRACING_DEBUG_INLINE
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
@@ -40,12 +39,7 @@ RaytracingAccelerationStructure FarFieldTLAS;
 uint VisualizationMode;
 uint PickerDomain;
 uint OpaqueOnly;
-uint TraceFarField;
-uint TintFarField;
 float TimingScale;
-
-float MaxTraceDistance;
-float FarFieldMaxTraceDistance;
 
 float TriangleHitCountMaxThreshold;
 float TriangleHitCountPerInstanceMaxThreshold;
@@ -72,7 +66,7 @@ float4 RoughnessDebugColor(float InRoughness)
 	return float4(pow(InRoughness, 2.2f).xxx, 0.0f);
 }
 
-float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
+float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 {
 	FRayCone RayCone = (FRayCone)0;
 	RayCone.SpreadAngle = View.EyeToPixelSpreadAngle;
@@ -82,19 +76,6 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 	const bool bEnableSkyLightContribution = true;
 	const bool bIgnoreTranslucentMaterials = false;
 	const bool bCameraRay = true;
-
-	RaytracingAccelerationStructure TLASToTrace = TLAS;
-	if (bIsFarField)
-	{
-		TLASToTrace = FarFieldTLAS;
-
-		Ray.TMin = MaxTraceDistance;
-		Ray.TMax = FarFieldMaxTraceDistance;
-	}
-	else
-	{
-		Ray.TMax = (MaxTraceDistance > 0.0f) ? MaxTraceDistance : Ray.TMax;
-	}
 	
 	FMaterialClosestHitPayload Payload = (FMaterialClosestHitPayload)0;
 
@@ -123,7 +104,7 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 #endif
 
 		Payload = TraceMaterialRay(
-			TLASToTrace,
+			TLAS,
 			RayFlags,
 			InstanceInclusionMask,
 			Ray,
@@ -235,7 +216,7 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 
 // Add functions that use the debug payload only
 
-float4 DebugRayTracingInstance(FRayDesc Ray, bool bIsFarField, out float OutDepth)
+float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 {
 	float4 Result = float4(0, 0, 0, 1);
 
@@ -253,24 +234,11 @@ float4 DebugRayTracingInstance(FRayDesc Ray, bool bIsFarField, out float OutDept
 		RayFlags |= RAY_FLAG_FORCE_OPAQUE;
 	}
 
-	RaytracingAccelerationStructure TLASToTrace = TLAS;
-	if (bIsFarField)
-	{
-		TLASToTrace = FarFieldTLAS;
-
-		Ray.TMin = MaxTraceDistance;
-		Ray.TMax = FarFieldMaxTraceDistance;
-	}
-	else
-	{
-		Ray.TMax = (MaxTraceDistance > 0.0f) ? MaxTraceDistance : Ray.TMax;
-	}
-
 #if RAYTRACING_DEBUG_INLINE
 	FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
 
 	FTraceRayInlineResult TraceRayResult = TraceRayInline(
-		TLASToTrace,
+		TLAS,
 		RayFlags,
 		InstanceInclusionMask,
 		Ray.GetNativeDesc(),
@@ -333,7 +301,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, bool bIsFarField, out float OutDept
 	}
 #else
 	TraceRay(
-		TLASToTrace,
+		TLAS,
 		RayFlags  /*RayFlags*/,
 		InstanceInclusionMask /*InstanceInclusionMask*/,
 		0 /*RayContributionToHitGroupIndex*/,
@@ -459,43 +427,16 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(RayTracingDebugMain)
 	float2 RenderTargetUV = (float2(PixelCoord) + .5f) * View.BufferSizeAndInvSize.zw;
 
 	FRayDesc Ray = CreatePrimaryRay(RenderTargetUV);
-
-	float4 Result = (float4)0;
 	
 	float OutDepth = 0.0f;
-
-	bool bIsFarField = false;
 
 	bool bWriteColorOuput = VisualizationMode != RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA;
 	bool bWriteDepthOutput = VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP;
 #if USE_DEBUG_CHS || RAYTRACING_DEBUG_INLINE
-	{
-		Result = DebugRayTracingInstance(Ray, bIsFarField, OutDepth);
-		
-		const bool bNearFieldMiss = Result.w < 0.0;
-		if (bNearFieldMiss && TraceFarField > 0)
-		{
-			bIsFarField = true;
-			Result = DebugRayTracingInstance(Ray, bIsFarField, OutDepth);
-		}
-	}
+	float4 Result = DebugRayTracingInstance(Ray, OutDepth);
 #else // USE_DEBUG_CHS
-	{
-		Result = DebugRayTracingMaterial(PixelCoord, Ray, bIsFarField);
-		
-		const bool bNearFieldMiss = Result.w < 0.0;
-		if (bNearFieldMiss && TraceFarField > 0)
-		{
-			bIsFarField = true;
-			Result = DebugRayTracingMaterial(PixelCoord, Ray, bIsFarField);
-		}
-	}
+	float4 Result = DebugRayTracingMaterial(PixelCoord, Ray);
 #endif // USE_DEBUG_CHS
-
-	if (bIsFarField && TintFarField)
-	{
-		Result *= float4(1.0f, 0.5f, 0.5f, 1.0f);
-	}
 
 	// When the visualization mode does not require exposure, we disable it via RaytracingDebugViewModeNeedsTonemapping which makes this factor 1.0
 	Result.rgb *= View.PreExposure;
