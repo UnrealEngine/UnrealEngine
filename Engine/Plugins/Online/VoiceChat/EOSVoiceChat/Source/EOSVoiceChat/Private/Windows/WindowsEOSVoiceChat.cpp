@@ -6,11 +6,10 @@
 
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
-
 #include "Windows/eos_Windows.h"
 
-FWindowsEOSVoiceChat::FWindowsEOSVoiceChat(IEOSSDKManager& InSDKManager, const IEOSPlatformHandlePtr& InPlatformHandle)
-	: FEOSVoiceChat(InSDKManager, InPlatformHandle)
+FWindowsEOSVoiceChat::FWindowsEOSVoiceChat(IEOSSDKManager& InSDKManager)
+	: FEOSVoiceChat(InSDKManager)
 {
 }
 

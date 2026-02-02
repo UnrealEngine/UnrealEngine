@@ -10,8 +10,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 
-FIOSEOSVoiceChat::FIOSEOSVoiceChat(IEOSSDKManager& InSDKManager, const IEOSPlatformHandlePtr& InPlatformHandle)
-	: FEOSVoiceChat(InSDKManager, InPlatformHandle)
+FIOSEOSVoiceChat::FIOSEOSVoiceChat(IEOSSDKManager& InSDKManager)
+	: FEOSVoiceChat(InSDKManager)
 {
 }
 

@@ -801,6 +801,30 @@ IVoiceChatUser* FOnlineSubsystemEOS::GetVoiceChatUserInterface(const FUniqueNetI
 		if (FEOSVoiceChatFactory* EOSVoiceChatFactory = FEOSVoiceChatFactory::Get())
 		{
 			VoiceChatInterface = EOSVoiceChatFactory->CreateInstanceWithPlatform(EOSPlatformHandle);
+
+			if (VoiceChatInterface)
+			{
+				if (VoiceChatInterface->Initialize())
+				{
+					TOptional<bool> bConnectResult;
+					VoiceChatInterface->Connect(FOnVoiceChatConnectCompleteDelegate::CreateLambda(
+					[&bConnectResult](const FVoiceChatResult& VoiceChatResult)
+					{
+						bConnectResult = VoiceChatResult.IsSuccess();
+					}));
+
+					if (!bConnectResult.IsSet() || !bConnectResult.GetValue())
+					{
+						UE_LOG_ONLINE(Warning, TEXT("GetVoiceChatUserInterface: VoiceChat Connect failed"));
+						VoiceChatInterface.Reset();
+					}
+				}
+				else
+				{
+					UE_LOG_ONLINE(Warning, TEXT("GetVoiceChatUserInterface: VoiceChat Initialize failed"));
+					VoiceChatInterface.Reset();
+				}
+			}
 		}
 	}
 

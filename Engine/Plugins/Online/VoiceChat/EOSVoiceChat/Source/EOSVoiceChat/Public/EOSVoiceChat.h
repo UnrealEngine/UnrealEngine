@@ -50,6 +50,9 @@ typedef TSharedRef<class FEOSVoiceChatUser, ESPMode::ThreadSafe> FEOSVoiceChatUs
 class FEOSVoiceChat : public TSharedFromThis<FEOSVoiceChat, ESPMode::ThreadSafe>, public IVoiceChat
 {
 public:
+	FEOSVoiceChat(IEOSSDKManager& InSDKManager);
+
+	UE_DEPRECATED(5.8, "Use FEOSVoiceChat(IEOSSDKManager&) and call SetPlatformHandle() instead")
 	FEOSVoiceChat(IEOSSDKManager& InSDKManager, const IEOSPlatformHandlePtr& PlatformHandle);
 
 	virtual ~FEOSVoiceChat();
@@ -70,6 +73,13 @@ public:
 	virtual IVoiceChatUser* CreateUser() override;
 	virtual void ReleaseUser(IVoiceChatUser* VoiceChatUser) override;
 	// ~End IVoiceChat Interface
+
+	// Set the platform config name to use during Initialize(). Only used if no platform handle is set.
+	void SetPlatformConfigName(const FString& PlatformConfigName) { OverridePlatformConfigName = PlatformConfigName; }
+
+	// Set an existing platform handle to use during Initialize(). If set, Initialize() will use this
+	// handle instead of creating one via named config or inline credentials
+	void SetPlatformHandle(const IEOSPlatformHandlePtr& PlatformHandle) { EosPlatformHandle = PlatformHandle; }
 
 	// ~Begin IVoiceChatUser Interface
 	virtual void SetSetting(const FString& Name, const FString& Value) override;
@@ -222,6 +232,12 @@ protected:
 	IEOSSDKManager& SDKManager;
 	IEOSPlatformHandlePtr EosPlatformHandle = nullptr;
 	virtual IEOSPlatformHandlePtr EOSPlatformCreate(EOS_Platform_Options& PlatformOptions);
+	// Override for platform config name, set via SetPlatformConfigName(). If set, Initialize() uses this instead of reading from config file
+	TOptional<FString> OverridePlatformConfigName;
+
+#if !UE_BUILD_SHIPPING
+	uint8 InitializationPath = 0;
+#endif // !UE_BUILD_SHIPPING
 
 	static int64 StaticInstanceIdCount;
 	int64 InstanceId = StaticInstanceIdCount++;

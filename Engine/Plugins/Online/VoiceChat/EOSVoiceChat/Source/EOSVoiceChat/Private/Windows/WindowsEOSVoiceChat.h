@@ -9,7 +9,7 @@
 class FWindowsEOSVoiceChat : public FEOSVoiceChat
 {
 public:
-	FWindowsEOSVoiceChat(IEOSSDKManager& InSDKManager, const IEOSPlatformHandlePtr& InPlatformHandle);
+	FWindowsEOSVoiceChat(IEOSSDKManager& InSDKManager);
 	virtual ~FWindowsEOSVoiceChat() = default;
 
 protected:
