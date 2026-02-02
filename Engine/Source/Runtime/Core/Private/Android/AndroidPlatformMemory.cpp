@@ -6,6 +6,7 @@
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocBinned2.h"
 #include "HAL/MallocBinned3.h"
+#include "HAL/MallocMimalloc.h"
 #include "HAL/MallocAnsi.h"
 #include "Misc/ScopeLock.h"
 #include "unistd.h"
@@ -462,6 +463,14 @@ FMalloc* FAndroidPlatformMemory::BaseAllocator()
 
 #if FORCE_ANSI_ALLOCATOR
 	return (Instance = new FMallocAnsi());
+#endif
+
+#if	!ENABLE_PGO_PROFILE
+	const bool bHasEnoughMemoryForMimalloc = false;	//stub
+	if (bHasEnoughMemoryForMimalloc)
+	{
+		return (Instance = new FMallocMimalloc());
+	}
 #endif
 
 	const bool bHeapProfilingSupported = AndroidHeapProfiling::Init();
