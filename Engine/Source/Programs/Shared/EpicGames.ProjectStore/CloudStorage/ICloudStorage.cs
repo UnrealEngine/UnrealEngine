@@ -219,6 +219,11 @@ namespace EpicGames.ProjectStore
 		/// Set this to true if you want to download an artifact to a directory, then download an additional artifact from another without wiping state between
 		/// </summary>
 		public bool Append { get; set; }
+
+		/// <summary>
+		/// Delete all data in target folder that is not part of the downloaded content
+		/// </summary>
+		public bool Clean { get; set; }
 	}
 
 	/// <summary>

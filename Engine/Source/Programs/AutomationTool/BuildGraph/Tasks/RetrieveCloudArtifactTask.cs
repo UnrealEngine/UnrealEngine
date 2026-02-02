@@ -153,6 +153,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool Append { get; set; } = false;
+
+		/// <summary>
+		/// Delete all data in target folder that is not part of the downloaded content
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool Clean { get; set; } = false;
 	}
 
 	/// <summary>
@@ -412,7 +418,8 @@ namespace AutomationTool.Tasks
 					// boost worker memory if boosting workers as well
 					BoostWorkerMemory = CommandUtils.IsBuildMachine || _parameters.BoostWorkers,
 					TraceFile = traceFile,
-					Append = _parameters.Append
+					Append = _parameters.Append,
+					Clean = _parameters.Clean
 				}, optionsOverride: optionsOverride);
 		}
 
