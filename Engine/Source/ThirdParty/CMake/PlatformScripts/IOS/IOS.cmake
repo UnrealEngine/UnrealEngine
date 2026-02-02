@@ -24,7 +24,6 @@ string(CONCAT UE_FLAGS_DEBUG
 string(CONCAT UE_FLAGS_RELEASE
 	" -O3"
 	" -DNDEBUG"
-	" -fembed-bitcode"
 	)
 
 set(CMAKE_C_FLAGS           "${UE_FLAGS} ${UE_FLAGS_C}"   CACHE STRING "C Flags"           FORCE)
