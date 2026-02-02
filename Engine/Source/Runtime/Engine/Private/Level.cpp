@@ -646,6 +646,17 @@ void ULevel::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+#if WITH_EDITOR
+	if (IsInGameThread())
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+		{
+			Compatibility->AddCompatibleObject(this);
+		}
+	}
+#endif // WITH_EDITOR
+
 	// Initialize LevelBuildDataId to something unique, in case this is a new ULevel
 	if(!IsTemplate())
 	{
@@ -1606,6 +1617,14 @@ void ULevel::BeginDestroy()
 		IStreamingManager::Get().RemoveLevel( this );
 	}
 
+#if WITH_EDITOR
+	using namespace UE::Editor::DataStorage;
+	if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		Compatibility->RemoveCompatibleObject(this);
+	}
+#endif // WITH_EDITOR
+	
 	Super::BeginDestroy();
 
 	// Remove this level from its OwningWorld's collection
