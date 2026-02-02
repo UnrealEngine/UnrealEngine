@@ -874,9 +874,8 @@ namespace UE::Mutable::Private
 		int32 ComponentId = Options.Component ? Options.Component->Id : -1;
 		GetModifiersFor(ComponentId, SurfaceNode->Tags, bModifiersForBeforeOperations, Modifiers);
 
-		// TODO (Max): UE-354034 Fix this function and uncomment it
 		// This pass on the modifiers is only to detect errors that cannot be detected at the point they are applied.
-		//CheckModifiersForSurface(*SurfaceNode, Modifiers, Options.LODIndex);
+		CheckModifiersForSurface(*SurfaceNode, Modifiers, Options.LODIndex);
 		
         // Generate the mesh
 		FMeshGenerationStaticOptions MeshStaticOptions(ComponentId, Options.LODIndex);
@@ -2769,37 +2768,24 @@ namespace UE::Mutable::Private
 				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Mod.Node);
 				const NodeMaterialModify* Material = static_cast<const NodeMaterialModify*>(Node.Material.get());
 
-				bool bAffectsCurrentLOD = Edit->LODs.IsValidIndex(CurrentLOD);
-				if (!bAffectsCurrentLOD)
-				{
-					continue;
-				}
-
-				if (Material->ImageParameters.IsEmpty() || Edit->LODs[CurrentLOD].Textures.IsEmpty())
+				// If this edit is not affected by the current LOD, then ignore the check.
+				// If both arrays are empty means that there are no textures to check
+				// If there is a MeshRemove, this edit does not affect textures
+				if (!Edit->LODs.IsValidIndex(CurrentLOD) || Edit->LODs[CurrentLOD].MeshRemove || (Material->ImageParameters.IsEmpty() && Edit->LODs[CurrentLOD].Textures.IsEmpty()))
 				{
 					continue;
 				}
 
 				bool bAtLeastSomeTexture = false;
 
-				for (TPair<FParameterKey, FImageParameterData> Data : Material->ImageParameters)
+				for (const NodeModifierSurfaceEdit::FTexture& Texture : Edit->LODs[CurrentLOD].Textures)
 				{
-					const NodeModifierSurfaceEdit::FTexture* MatchingEdit = Edit->LODs[CurrentLOD].Textures.FindByPredicate(
-						[&](const NodeModifierSurfaceEdit::FTexture& Candidate)
-						{
-							return (Candidate.MaterialParameterKey == Data.Key);
-						});
+					const FImageParameterData* MatchingEdit = Material->ImageParameters.Find(Texture.MaterialParameterKey);
 
-					if (MatchingEdit)
+					if (!MatchingEdit || MatchingEdit->bIsPassthrough)
 					{
-						bAtLeastSomeTexture = true;
-						break;
+						ErrorLog->Add(FString::Printf(TEXT("Trying to Modify the Passthrough texture [%s]."), *Texture.MaterialParameterKey.ParameterName.ToString()), ELMT_WARNING, Edit->GetMessageContext(), Node.GetMessageContext());
 					}
-				}
-
-				if (!bAtLeastSomeTexture)
-				{
-					ErrorLog->Add(TEXT("A mesh section modifier applies to a section but no texture matches."), ELMT_WARNING, Edit->GetMessageContext(), Node.GetMessageContext());
 				}
 			}
 		}

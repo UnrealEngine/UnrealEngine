@@ -189,6 +189,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					Image.ImageNode = PassThroughImagePtr;
 					Image.ImagePropertyIndex = Props.ImagePropertiesIndex;
 					Image.LayoutIndex = -1;
+					Image.bIsPassthrough = true;
 
 					BaseMaterial->ImageParameters.Add(ImageKey, Image);
 				}
@@ -323,6 +324,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					Image.ImageNode = ImageNode;
 					Image.ImagePropertyIndex = Props.ImagePropertiesIndex;
 					Image.LayoutIndex = UVLayout;
+					Image.bIsPassthrough = false;
 
 					//Store the image inside the current generated material
 					BaseMaterial->ImageParameters.Add(ImageKey, Image);
@@ -748,6 +750,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					ImageData.ImageNode = ImageNode;
 					ImageData.ImagePropertyIndex = Props.ImagePropertiesIndex;
 					ImageData.LayoutIndex = TypedNodeMaterialModify->GetImagePinParameterUVIndex(*InputPin);
+					ImageData.bIsPassthrough = false;
 				}
 
 				// We do not check Null images since it is possible to not have anything linked
@@ -772,6 +775,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					ImageData.ImageNode = PassThroughImagePtr;
 					ImageData.ImagePropertyIndex = Props.ImagePropertiesIndex;
 					ImageData.LayoutIndex = -1;
+					ImageData.bIsPassthrough = true;
 				}
 
 				// We do not check Null images since it is possible to not have anything linked

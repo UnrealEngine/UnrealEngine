@@ -19,11 +19,9 @@ namespace UE::Mutable::Private
 		Ptr<NodeImage> ImageNode;
 		int32 ImagePropertyIndex = 0;
 		int8 LayoutIndex = 0;
+		bool bIsPassthrough = false;
 
-		bool operator==(const FImageParameterData& Other) const
-		{
-			return ImageNode == Other.ImageNode && ImagePropertyIndex == Other.ImagePropertyIndex && LayoutIndex == Other.LayoutIndex;
-		}
+		bool operator==(const FImageParameterData& Other) const = default;
 	};
 
 	class NodeMaterialModify : public NodeMaterial
