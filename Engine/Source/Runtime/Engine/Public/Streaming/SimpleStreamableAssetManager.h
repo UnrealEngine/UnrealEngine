@@ -225,7 +225,7 @@ private:
 	{
 		int32 Add(T&& InElement)
 		{
-			if (UsedElementsCount == FreeElementIndexHint)
+			if (UsedElementsCount == UsedElements.Num())
 			{
 				UsedElements.Add(false, GSimpleStreamableAssetManagerSparseArrayGrowSize);
 				Elements.AddDefaulted(GSimpleStreamableAssetManagerSparseArrayGrowSize);
