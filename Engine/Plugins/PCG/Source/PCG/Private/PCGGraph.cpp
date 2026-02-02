@@ -66,7 +66,7 @@ namespace PCGGraph
 
 	static TAutoConsoleVariable<bool> CVarEnableActorComponentlessGeneration(
 		TEXT("pcg.RuntimeGeneration.EnableActorComponentlessGeneration"),
-		true,
+		false,
 		TEXT("Allows executing runtime PCG graphs without partition actors and local PCG components."));
 }
 
