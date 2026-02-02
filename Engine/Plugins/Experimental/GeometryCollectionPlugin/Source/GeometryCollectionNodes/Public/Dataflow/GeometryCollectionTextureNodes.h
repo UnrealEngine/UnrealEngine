@@ -73,8 +73,12 @@ private:
 	UPROPERTY(EditAnywhere, Category = ImageOptions, meta = (DataflowInput))
 	EDataflowImageResolution Resolution = EDataflowImageResolution::Resolution512;
 
-	/** Approximate space to leave between UV islands, measured in texels */
-	UPROPERTY(EditAnywhere, Category = ChannelOptions, meta = (DataflowInput, ClampMin = 1, UIMin = 1))
+	/** Whether to pad out gutter size so that all empty texels are filled */
+	UPROPERTY(EditAnywhere, Category = ChannelOptions, meta = (DataflowInput))
+	bool bFullyPadGutter = false;
+
+	/** Approximate space to fill in between UV islands, measured in texels. Ignored if Fully Pad Gutter is enabled. */
+	UPROPERTY(EditAnywhere, Category = ChannelOptions, meta = (DataflowInput, EditCondition="!bFullyPadGutter", ClampMin = 1, UIMin = 1))
 	int32 GutterSize = 1;
 
 	// If true, will clear the alpha channel for gutter pixels, so they are transparent and the UV boundaries are clearer. If false, gutter pixel values will be copied as-is from the nearest interior pixel.

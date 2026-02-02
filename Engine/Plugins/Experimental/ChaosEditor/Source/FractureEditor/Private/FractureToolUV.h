@@ -150,12 +150,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = MapSettings, meta = (ClampMin = "1", ClampMax = "10", UIMax = "6"))
 	int32 GutterSize = 2;
 
-	/** Whether to set gutter pixels to transparent, or to copy them unchanged from the closest interior pixel value. */
+	/** Whether to set gutter texels to transparent, or to copy them unchanged from the closest interior texel value. */
 	UPROPERTY(EditAnywhere, Category = MapSettings)
 	bool bClearGutterAlpha = false;
 
-	/** Amount to extend copied border pixel values into empty texture space, beyond the Gutter Size. Only applied when baking, does not affect spacing for UV Layout. */
-	UPROPERTY(EditAnywhere, Category = MapSettings, meta = (ClampMin = "0", UIMax = "10"))
+	/** Whether to extend copied border texel values into all empty texture space, beyond the Gutter Size. Only applied when baking, does not affect spacing for UV Layout. */
+	UPROPERTY(EditAnywhere, Category = MapSettings)
+	bool bFullyPadGutterOnBake = true;
+
+	/** Amount of texels to extend copied border texel values into empty texture space, beyond the Gutter Size. Only applied when baking, does not affect spacing for UV Layout. */
+	UPROPERTY(EditAnywhere, Category = MapSettings, meta = (ClampMin = "0", UIMax = "10", EditCondition="!bFullyPadGutterOnBake"))
 	int32 GutterPaddingOnBake = 4;
 
 	/** The resulting automatically-generated texture map */

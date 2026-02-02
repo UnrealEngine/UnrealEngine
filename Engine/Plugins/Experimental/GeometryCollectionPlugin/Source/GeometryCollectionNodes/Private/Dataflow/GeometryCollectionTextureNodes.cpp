@@ -35,6 +35,7 @@ FBakeTextureFromCollectionDataflowNode::FBakeTextureFromCollectionDataflowNode(c
 	RegisterInputConnection(&ThicknessFactor).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&MaxCurvature).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&bClearGutterAlpha).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bFullyPadGutter).SetCanHidePin(true).SetPinIsHidden(true);
 	
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&Image);
@@ -56,7 +57,8 @@ void FBakeTextureFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		FManagedArrayCollection InCollection = GetValue(Context, &Collection);
 		const int32 InUVChannel = GetValue(Context, &UVChannel);
 		const int32 InResolution = (int32)GetValue(Context, &Resolution);
-		const int32 InGutterSize = GetValue(Context, &GutterSize);
+		const int32 InGutterSize = GetValue(Context, &bFullyPadGutter) ? InResolution : GetValue(Context, &GutterSize);
+		
 
 		TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>());
 		check(GeomCollection.IsValid());

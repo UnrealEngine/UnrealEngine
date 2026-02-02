@@ -558,11 +558,11 @@ void UFractureToolAutoUV::BakeTextureForComponent(UGeometryCollectionComponent* 
 	TArray<int32> EmptyMaterialIDs;
 	BakeOp->MaterialIDs = !TargetsMaterialIDs(AutoUVSettings->TargetFaces) ? EmptyMaterialIDs : AutoUVSettings->MaterialIDs;
 
+	int32 OutputRes = (int32)AutoUVSettings->Resolution;
 	BakeOp->UVLayer = AutoUVSettings->GetSelectedChannelIndex();
-	BakeOp->GutterSize = AutoUVSettings->GutterSize + AutoUVSettings->GutterPaddingOnBake;
+	BakeOp->GutterSize = AutoUVSettings->GutterSize + (AutoUVSettings->bFullyPadGutterOnBake ? OutputRes : AutoUVSettings->GutterPaddingOnBake);
 	BakeOp->TargetFaces = ConvertTargetFacesEnum(AutoUVSettings->TargetFaces);
 
-	int32 OutputRes = (int32)AutoUVSettings->Resolution;
 	FImageDimensions Dimensions(OutputRes, OutputRes);
 	BakeOp->ImageBuilder = MakeUnique<FImageType>();
 	BakeOp->ImageBuilder->SetDimensions(Dimensions);
