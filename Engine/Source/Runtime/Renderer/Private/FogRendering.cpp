@@ -13,6 +13,7 @@
 #include "TextureResource.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "EnvironmentComponentsFlags.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
 
 DECLARE_GPU_DRAWCALL_STAT(Fog);
 
@@ -82,6 +83,41 @@ static void SetupDummyExponentialHeightFogUniformParameters(FFogUniformParameter
 	OutParameters.FogInscatteringColorSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 }
 
+// Returns the sky light texture to use in when sky light is present, height fog is present and all that data is there ready.
+static FTextureRHIRef IsSkyLightCaptureAffectsHeightFogTextureEnabled(const FViewInfo& View)
+{
+	FTextureRHIRef SkyLightTextureResource = nullptr;
+
+	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
+	if (Scene && Scene->HasAnyExponentialHeightFog())
+	{
+		const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+
+		const bool bApplySkyLight = View.Family->EngineShowFlags.SkyLighting;
+		if (bApplySkyLight && Scene && Scene->SkyLight 
+			&& SupportsSkyLightCaptureAffectsHeightFogInScattering(View.GetShaderPlatform())
+			&& HFog.SkyLightCaptureAffectsHeightFogStrength > 0.0f )
+		{
+			if ((Scene->SkyLight->ProcessedTexture || Scene->CanSampleSkyLightRealTimeCaptureData())
+				&& bApplySkyLight)
+			{
+				const FSkyLightSceneProxy& SkyLight = *Scene->SkyLight;
+
+				if (Scene->CanSampleSkyLightRealTimeCaptureData())
+				{
+					// Cannot blend with this capture mode as of today.
+					SkyLightTextureResource = Scene->ConvolvedSkyRenderTarget[Scene->ConvolvedSkyRenderTargetReadyIndex]->GetRHI();
+				}
+				else if (SkyLight.ProcessedTexture)
+				{
+					SkyLightTextureResource = SkyLight.ProcessedTexture->TextureRHI;
+				}
+			}
+		}
+	}
+	return SkyLightTextureResource;
+}
+
 void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FFogUniformParameters& OutParameters, bool bForRealtimeSkyCapture)
 {
 	// Exponential Height Fog
@@ -93,24 +129,46 @@ void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View,
 	}
 	else
 	{
-		const FTexture* Cubemap = GWhiteTextureCube;
+		OutParameters.SkyLightCaptureAffectsHeightFogStrength = 0.0f;
+		OutParameters.SkyLightCaptureAffectsHeightFogRoughness = 0.0f;
+		OutParameters.SkyLightCaptureAffectsHeightFogMipCount = 0.0f;
 
-		if (View.FogInscatteringColorCubemap)
+		FTextureRHIRef SkyLightTextureResource = IsSkyLightCaptureAffectsHeightFogTextureEnabled(View);
+		if (Scene && SkyLightTextureResource != nullptr)
 		{
-			Cubemap = View.FogInscatteringColorCubemap->GetResource();
+			const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+
+			OutParameters.SkyLightCaptureAffectsHeightFogStrength = HFog.SkyLightCaptureAffectsHeightFogStrength;
+			OutParameters.SkyLightCaptureAffectsHeightFogRoughness = HFog.SkyLightCaptureAffectsHeightFogRoughness;
+
+			const int32 CubemapWidth = SkyLightTextureResource->GetDesc().Extent.X;
+			const float SkyMipCount = FMath::Log2(static_cast<float>(CubemapWidth)) + 1.0f;
+			OutParameters.SkyLightCaptureAffectsHeightFogMipCount = SkyMipCount;
+		}
+		else if (View.FogInscatteringColorCubemap)
+		{
+			SkyLightTextureResource = View.FogInscatteringColorCubemap->GetResource()->GetTextureRHI();
+		}
+		else
+		{
+			SkyLightTextureResource = GWhiteTextureCube->GetTextureRHI();
 		}
 
 		OutParameters.ExponentialFogParameters = View.ExponentialFogParameters;
 		OutParameters.ExponentialFogColorParameter = FVector4f(View.ExponentialFogColor, 1.0f - View.FogMaxOpacity);
 		OutParameters.ExponentialFogParameters2 = View.ExponentialFogParameters2;
 		OutParameters.ExponentialFogParameters3 = View.ExponentialFogParameters3;
+		if (OutParameters.SkyLightCaptureAffectsHeightFogStrength > 0.0f)
+		{
+			OutParameters.ExponentialFogParameters3.Z = 0.0f;	// Disables in scattering texture when it is re-used for sky light in scattering
+		}
 		OutParameters.SkyAtmosphereAmbientContributionColorScale = View.SkyAtmosphereAmbientContributionColorScale;
 		OutParameters.SinCosInscatteringColorCubemapRotation = View.SinCosInscatteringColorCubemapRotation;
 		OutParameters.FogInscatteringTextureParameters = (FVector3f)View.FogInscatteringTextureParameters;
 		OutParameters.InscatteringLightDirection = (FVector3f)View.InscatteringLightDirection;
 		OutParameters.InscatteringLightDirection.W = View.bUseDirectionalInscattering ? FMath::Max(0.f, View.DirectionalInscatteringStartDistance) : -1.f;
 		OutParameters.DirectionalInscatteringColor = FVector4f(FVector3f(View.DirectionalInscatteringColor), FMath::Clamp(View.DirectionalInscatteringExponent, 0.000001f, 1000.0f));
-		OutParameters.FogInscatteringColorCubemap = Cubemap->TextureRHI;
+		OutParameters.FogInscatteringColorCubemap = SkyLightTextureResource;
 		OutParameters.FogInscatteringColorSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		OutParameters.EndDistance = View.FogEndDistance;
 	}
@@ -436,7 +494,7 @@ static void RenderViewFog(
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFogVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 
-	const bool bUseFogInscatteringColorCubemap = View.FogInscatteringColorCubemap != nullptr;
+	const bool bUseFogInscatteringColorCubemap = View.FogInscatteringColorCubemap != nullptr && !IsSkyLightCaptureAffectsHeightFogTextureEnabled(View);
 	FExponentialHeightFogPS::FPermutationDomain PsPermutationVector;
 	PsPermutationVector.Set<FExponentialHeightFogPS::FSupportFogInScatteringTexture>(bUseFogInscatteringColorCubemap);
 	PsPermutationVector.Set<FExponentialHeightFogPS::FSupportFogDirectionalLightInScattering>(!bUseFogInscatteringColorCubemap && View.bUseDirectionalInscattering);

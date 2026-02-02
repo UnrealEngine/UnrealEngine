@@ -3456,6 +3456,8 @@ void GlobalBeginCompileShader(
 
 	SET_SHADER_DEFINE(Input.Environment, FORWARD_SHADING_FORCES_SKYLIGHT_CUBEMAPS_BLENDING, ForwardShadingForcesSkyLightCubemapBlending(ShaderPlatform) ? 1 : 0);
 
+	SET_SHADER_DEFINE(Input.Environment, SUPPORTS_SKYLIGHTCAPTURE_AFFECTS_HEIGHTFOGINSCATTERING, SupportsSkyLightCaptureAffectsHeightFogInScattering(ShaderPlatform) ? 1 : 0);
+
 	// Enables HLSL 2021
 	uint32 EnablesHLSL2021ByDefault = FDataDrivenShaderPlatformInfo::GetEnablesHLSL2021ByDefault(EShaderPlatform(Target.Platform));
 	bool bInlineRayTracing = Input.Environment.CompilerFlags.Contains(CFLAG_InlineRayTracing);

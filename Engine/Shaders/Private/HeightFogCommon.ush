@@ -10,6 +10,7 @@
 #include "/Engine/Shared/EnvironmentComponentsFlags.h"
 #include "/Engine/Private/SkyAtmosphereCommon.ush"
 #include "ParticipatingMediaCommon.ush"
+#include "ReflectionEnvironmentShared.ush"
 
 #ifndef PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE
 #define PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE 1
@@ -78,6 +79,9 @@ struct FogStructData
 	float VolumetricFogNearFadeInDistanceInv;
 	float3 VolumetricFogAlbedo;
 	float VolumetricFogPhaseG;
+	float SkyLightCaptureAffectsHeightFogStrength;
+	float SkyLightCaptureAffectsHeightFogRoughness;
+	float SkyLightCaptureAffectsHeightFogMipCount;
 	// Spir-v does not support copying texture types so 
 	// we can't use FogStructData to store them.
 	//TextureCube FogInscatteringColorCubemap;
@@ -107,6 +111,9 @@ FogStructData GetFogStructData(uint EyeIndex)
 		Out.VolumetricFogNearFadeInDistanceInv = FogStruct.VolumetricFogNearFadeInDistanceInv;
 		Out.VolumetricFogAlbedo = FogStruct.VolumetricFogAlbedo;
 		Out.VolumetricFogPhaseG = FogStruct.VolumetricFogPhaseG;
+		Out.SkyLightCaptureAffectsHeightFogStrength  = FogStruct.SkyLightCaptureAffectsHeightFogStrength;
+		Out.SkyLightCaptureAffectsHeightFogRoughness = FogStruct.SkyLightCaptureAffectsHeightFogRoughness;
+		Out.SkyLightCaptureAffectsHeightFogMipCount  = FogStruct.SkyLightCaptureAffectsHeightFogMipCount;
 		// Intentionally commented out to avoid spir-v generation issue - copying texture types is not supported
 		//Out.FogInscatteringColorCubemap = FogStruct.FogInscatteringColorCubemap;
 		//Out.IntegratedLightScattering = FogStruct.IntegratedLightScattering;
@@ -129,6 +136,9 @@ FogStructData GetFogStructData(uint EyeIndex)
 		Out.VolumetricFogNearFadeInDistanceInv = FogStructISR.VolumetricFogNearFadeInDistanceInv;
 		Out.VolumetricFogAlbedo = FogStructISR.VolumetricFogAlbedo;
 		Out.VolumetricFogPhaseG = FogStructISR.VolumetricFogPhaseG;
+		Out.SkyLightCaptureAffectsHeightFogStrength  = FogStruct.SkyLightCaptureAffectsHeightFogStrength;
+		Out.SkyLightCaptureAffectsHeightFogRoughness = FogStruct.SkyLightCaptureAffectsHeightFogRoughness;
+		Out.SkyLightCaptureAffectsHeightFogMipCount  = FogStruct.SkyLightCaptureAffectsHeightFogMipCount;
 		// Intentionally commented out to avoid spir-v generation issue - copying texture types is not supported
 		//Out.FogInscatteringColorCubemap = FogStructISR.FogInscatteringColorCubemap;
 		//Out.IntegratedLightScattering = FogStructISR.IntegratedLightScattering;
@@ -169,6 +179,7 @@ float3 ComputeInscatteringColor(float3 CameraToReceiver, float CameraToReceiverL
 #endif
 		Inscattering *= lerp(NonDirectionalColor, DirectionalColor, FadeAlpha);
 	}
+//	else
 #endif
 
 #if PROJECT_SUPPORT_SKY_ATMOSPHERE_AFFECTS_HEIGHFOG
@@ -208,6 +219,21 @@ float PreComputeFogOriginFactor(float OriginHeight, float FogHeight, float FogFa
 	);
 	return FogDensity * pow(2.0f, CollapsedFogParameterPower);
 }
+
+#define REFLECTION_CAPTURE_ROUGHEST_MIP 1
+#define REFLECTION_CAPTURE_ROUGHNESS_MIP_SCALE 1.2
+
+////////////////////**
+/////////////////// * Compute absolute mip for a reflection capture cubemap given a roughness.
+/////////////////// */
+///////////////////half ComputeReflectionCaptureMipFromRoughness222(half Roughness, half CubemapMaxMip)
+///////////////////{
+///////////////////	// Heuristic that maps roughness to mip level
+///////////////////	// This is done in a way such that a certain mip level will always have the same roughness, regardless of how many mips are in the texture
+///////////////////	// Using more mips in the cubemap just allows sharper reflections to be supported
+///////////////////	half LevelFrom1x1 = REFLECTION_CAPTURE_ROUGHEST_MIP - REFLECTION_CAPTURE_ROUGHNESS_MIP_SCALE * log2(max(Roughness, 0.001));
+///////////////////	return CubemapMaxMip - 1 - LevelFrom1x1;
+///////////////////}
 
 // @param WorldPositionRelativeToCamera = WorldPosition - InCameraPosition. It is the vector from the camera to the world position to shade (independent from TranslatedPosition).
 half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float ExcludeDistance, uint EyeIndex, ViewState InView, bool bOverrideOrigin = false, float3 OverrideRayStartRelativeToCamera=0.0f.xxx, float3 OverrideRayDir = 0.0f.xxx, float OverrideRayLength = 0.0f)
@@ -351,6 +377,23 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 		half DirectionalInscatteringFogFactor = saturate(exp2(-DirExponentialHeightLineIntegral));
 		// Final inscattering from the light
 		DirectionalInscattering = DirectionalLightInscattering * (1 - DirectionalInscatteringFogFactor);
+	}
+#endif
+
+#if SUPPORTS_SKYLIGHTCAPTURE_AFFECTS_HEIGHTFOGINSCATTERING 
+	if (FogData.SkyLightCaptureAffectsHeightFogStrength > 0.0f && View.RenderingReflectionCaptureMask == 0)
+	{
+		float3 CubemapLookupVector = CameraToReceiver;
+		float AbsoluteSpecularMip = ComputeReflectionCaptureMipFromRoughness(FogData.SkyLightCaptureAffectsHeightFogRoughness, FogData.SkyLightCaptureAffectsHeightFogMipCount);
+		float3 SkyLightInscatteringColor = View.SkyLightColor.rgb * TextureCubeSampleLevel(FogStruct.FogInscatteringColorCubemap, SharedFogInColorScatteringSampler, CubemapLookupVector, AbsoluteSpecularMip).xyz;
+
+		// Lerp based on influence to not account for twice the energy.
+		// No applied when rendering capture otherwise it could cause infinite feedback loop and luminance/exposure explosion.
+		// It is not applied on volumetric fog or local fog volumes since:
+		//  - It is too complex to manage with lumen GI mixed with occluded skylight in a single color.
+		//  - Also having that kind of scattering on VFog or LFV could lead to sky light in scattering leaking indoors. (it can happen with height fog but it usually has a larger start distance).
+		DirectionalInscattering = lerp(DirectionalInscattering, 0.0f, FogData.SkyLightCaptureAffectsHeightFogStrength);
+		InscatteringColor = lerp(InscatteringColor, SkyLightInscatteringColor, FogData.SkyLightCaptureAffectsHeightFogStrength);
 	}
 #endif
 

@@ -53,6 +53,14 @@ class UExponentialHeightFogComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=InscatteringTexture)
 	TObjectPtr<class UTextureCube> InscatteringColorCubemap;
 
+	/** When >0 and when r.SupportsSkyLightCaptureAffectsHeightFogInScattering is true, this will make the sky light capture inject scattered light into the height fog. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = InscatteringTexture, meta = (DisplayName = "Sky Light Capture In-Scattering Strength", UIMin = "0", UIMax = "1", ClampMin = "0"))
+	float SkyLightCaptureAffectsHeightFogStrength;
+
+	/** This is the roughness at which the sky light capture cubemap will be sample to simulate scattering dispersion due to a phase function. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = InscatteringTexture, meta = (DisplayName = "Sky Light Capture In-Scattering Roughness", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float SkyLightCaptureAffectsHeightFogRoughness;
+
 	/** Angle to rotate the InscatteringColorCubemap around the Z axis. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=InscatteringTexture, meta=(UIMin = "0", UIMax = "360"))
 	float InscatteringColorCubemapAngle;

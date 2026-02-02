@@ -90,6 +90,13 @@ FAutoConsoleVariableRef CVarSkylightIntensityMultiplier(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
+// The project setting for the sky light component to affect the height fog in scattering (disable runtime and shader code)
+static TAutoConsoleVariable<int32> CVarSupportsSkyLightCaptureAffectsHeightFogInScattering(
+	TEXT("r.SupportsSkyLightCaptureAffectsHeightFogInScattering"),
+	0,
+	TEXT("Enables the inscattering of the sky light capture into the distant height fog."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 void OnChangeSkylightRealTimeReflectionCapture(IConsoleVariable* Var)
 {
 	if (!GIsRHIInitialized)

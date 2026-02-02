@@ -15,6 +15,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Components/BillboardComponent.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "RenderUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ExponentialHeightFogComponent)
 
@@ -37,6 +38,8 @@ constexpr bool UseExponentialHeightFogStateStream = true;
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, RenderInMainPass) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, VisibleInReflectionCaptures) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, VisibleInRealTimeSkyCaptures) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , SkyLightCaptureAffectsHeightFogStrength) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , SkyLightCaptureAffectsHeightFogRoughness) \
 	UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION
 
 #define UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION \
@@ -77,6 +80,9 @@ UExponentialHeightFogComponent::UExponentialHeightFogComponent(const FObjectInit
 	InscatteringTextureTint = FLinearColor::White;
 	FullyDirectionalInscatteringColorDistance = 100000.0f;
 	NonDirectionalInscatteringColorDistance = 1000.0f;
+
+	SkyLightCaptureAffectsHeightFogRoughness = 0.15f;
+	SkyLightCaptureAffectsHeightFogStrength = 0.0f;
 
 	FogDensity = 0.02f;
 	FogHeightFalloff = 0.2f;
@@ -179,6 +185,22 @@ bool UExponentialHeightFogComponent::CanEditChange(const FProperty* InProperty) 
 			}
 		}
 
+		const bool bSupportsSkyLightCaptureAffectsHeightFogInScattering = SupportsSkyLightCaptureAffectsHeightFogInScattering(GMaxRHIShaderPlatform);
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, SkyLightCaptureAffectsHeightFogStrength))
+		{
+			return bSupportsSkyLightCaptureAffectsHeightFogInScattering;
+		}
+		const bool UsesSkyLightCaptureAffectsHeightFogInScattering = bSupportsSkyLightCaptureAffectsHeightFogInScattering && SkyLightCaptureAffectsHeightFogStrength > 0.0f;
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, SkyLightCaptureAffectsHeightFogRoughness))
+		{
+			return UsesSkyLightCaptureAffectsHeightFogInScattering;
+		}
+
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, InscatteringColorCubemap))
+		{
+			return !UsesSkyLightCaptureAffectsHeightFogInScattering;
+		}
+
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, DirectionalInscatteringExponent) ||
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, DirectionalInscatteringStartDistance) ||
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, DirectionalInscatteringLuminance) ||
@@ -192,7 +214,7 @@ bool UExponentialHeightFogComponent::CanEditChange(const FProperty* InProperty) 
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, InscatteringTextureTint) ||
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, InscatteringColorCubemapAngle))
 		{
-			return InscatteringColorCubemap != NULL;
+			return InscatteringColorCubemap != NULL && !UsesSkyLightCaptureAffectsHeightFogInScattering;
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, FogInscatteringLuminance))

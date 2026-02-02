@@ -168,6 +168,8 @@ public:
 	float DirectionalInscatteringStartDistance;
 	FLinearColor DirectionalInscatteringColor;
 	UTextureCube* InscatteringColorCubemap;
+	float SkyLightCaptureAffectsHeightFogRoughness;
+	float SkyLightCaptureAffectsHeightFogStrength;
 	float InscatteringColorCubemapAngle;
 	float FullyDirectionalInscatteringColorDistance;
 	float NonDirectionalInscatteringColorDistance;

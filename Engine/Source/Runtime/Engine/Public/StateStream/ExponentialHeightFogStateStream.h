@@ -45,6 +45,10 @@ struct FExponentialHeightFogDynamicState
 	UPROPERTY()
 	TObjectPtr<UTextureCube> InscatteringColorCubemap;
 	UPROPERTY()
+	float SkyLightCaptureAffectsHeightFogRoughness = 0.0f;
+	UPROPERTY()
+	float SkyLightCaptureAffectsHeightFogStrength = 0.0f;
+	UPROPERTY()
 	float InscatteringColorCubemapAngle = 0.0f;
 	UPROPERTY()
 	FLinearColor InscatteringTextureTint = FLinearColor::White;

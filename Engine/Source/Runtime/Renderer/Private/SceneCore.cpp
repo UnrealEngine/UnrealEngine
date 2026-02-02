@@ -407,6 +407,8 @@ FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(uint64 InId, cons
 
 	FogColor = State.InscatteringColorCubemap ? State.InscatteringTextureTint : State.FogInscatteringLuminance;
 	InscatteringColorCubemap = State.InscatteringColorCubemap;
+	SkyLightCaptureAffectsHeightFogRoughness = State.SkyLightCaptureAffectsHeightFogRoughness;
+	SkyLightCaptureAffectsHeightFogStrength = State.SkyLightCaptureAffectsHeightFogStrength;
 	InscatteringColorCubemapAngle = State.InscatteringColorCubemapAngle * (PI / 180.f);
 	FullyDirectionalInscatteringColorDistance = State.FullyDirectionalInscatteringColorDistance;
 	NonDirectionalInscatteringColorDistance = State.NonDirectionalInscatteringColorDistance;

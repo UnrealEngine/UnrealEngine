@@ -1955,6 +1955,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.Append(TEXT("FwdSkyBlnd"));
 	}
 
+	if (SupportsSkyLightCaptureAffectsHeightFogInScattering(Platform))
+	{
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("SkyCapFog"));
+	}
+
 	if (IsMobilePlatform(Platform))
 	{
 		{
@@ -2348,7 +2354,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("SKYATM"));
 
-			static const auto CVarHeightFog = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportSkyAtmosphereAffectsHeightFog"));
+			static const auto CVarHeightFog = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportsSkyAtmosphereAffectsHeightFog"));
 			if (CVarHeightFog && CVarHeightFog->GetValueOnAnyThread() > 0)
 			{
 				KeyGen.AppendSeparator();
