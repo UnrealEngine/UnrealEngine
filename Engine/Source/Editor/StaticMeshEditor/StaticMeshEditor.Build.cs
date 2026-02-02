@@ -47,6 +47,7 @@ public class StaticMeshEditor : ModuleRules
 				"EditorSubsystem",
 				"MeshDescription",
 				"StaticMeshDescription",
+				"CommonMenuExtensions",
 				"ToolMenus",
 				"DetailCustomizations",
 				"StatusBar",

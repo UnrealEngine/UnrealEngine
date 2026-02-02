@@ -53,7 +53,6 @@
 #include "Misc/ScopeLock.h"
 #include "PreviewScene.h"
 #include "ProceduralMeshComponent.h"
-#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "RenderResource.h"
 #include "ScopedTransaction.h"
 #include "Settings/LevelEditorViewportSettings.h"

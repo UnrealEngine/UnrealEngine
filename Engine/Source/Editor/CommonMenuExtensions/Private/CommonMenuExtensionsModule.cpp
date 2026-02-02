@@ -9,6 +9,7 @@
 #include "GroomVisualizationMenuCommands.h"
 #include "VirtualShadowMapVisualizationMenuCommands.h"
 #include "VirtualTextureVisualizationMenuCommands.h"
+#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "ShowFlagMenuCommands.h"
 #include "Modules/ModuleManager.h"
 
@@ -18,6 +19,7 @@ void FCommonMenuExtensionsModule::StartupModule()
 {
 	FBufferVisualizationMenuCommands::Register();
 	FNaniteVisualizationMenuCommands::Register();
+	FRayTracingDebugVisualizationMenuCommands::Register();
 	FLumenVisualizationMenuCommands::Register();
 	FMegaLightsVisualizationMenuCommands::Register();
 	FSubstrateVisualizationMenuCommands::Register();
@@ -37,5 +39,6 @@ void FCommonMenuExtensionsModule::ShutdownModule()
 	FSubstrateVisualizationMenuCommands::Unregister();
 	FLumenVisualizationMenuCommands::Unregister();
 	FMegaLightsVisualizationMenuCommands::Unregister();
+	FRayTracingDebugVisualizationMenuCommands::Unregister();
 	FBufferVisualizationMenuCommands::Unregister();
 }
