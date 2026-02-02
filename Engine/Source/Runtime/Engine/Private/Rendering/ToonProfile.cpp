@@ -65,6 +65,8 @@ public:
 		SHADER_PARAMETER(float, DiffuseDitherPatternSize)
 		SHADER_PARAMETER(float, SpecularDitherPatternStrength)
 		SHADER_PARAMETER(float, SpecularDitherPatternSize)
+		SHADER_PARAMETER(float, ShadowHatchingPatternSize)
+		SHADER_PARAMETER(float, ShadowHatchingPatternStrength)
 
 		SHADER_PARAMETER(float, ToonProfileShadowExtinctionCoefficientInInvCentimeter)
 
@@ -76,8 +78,12 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SpecularDitherPattern)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SpecularDitherPatternSampler)
 
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowHatchingPattern)
+		SHADER_PARAMETER_SAMPLER(SamplerState, ShadowHatchingPatternSampler)
+
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularRampBufferSRV)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, ShadowRampBufferSRV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetThreadGroupSize()
@@ -315,7 +321,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 		// See ToonProfileCommon.ush
 		const uint32 ResolutionX = ToonProfileResolution;
-		const uint32 ResolutionY = TOON_PROFILE_DITHERPATTERN_Y + ToonProfileResolution; // row for ramps, parameters and 2d dithering patterns. // SUBSTRATE_TODO shared offset header
+		const uint32 ResolutionY = TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_COUNT * ToonProfileResolution; // row for ramps, parameters and 2d dithering patterns.
 
 		// 1. Create atlas texture
 		const FIntPoint ToonProfileResolution2D = FIntPoint(ToonProfileResolution, ResolutionY);
@@ -339,23 +345,30 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 			FTextureResource* DiffuseDitherPatternTextureResource = Data.DiffuseDitherPattern ? Data.DiffuseDitherPattern->GetResource() : nullptr;
 			FRHITexture* DiffuseDitherPatternTexture2DRHI = DiffuseDitherPatternTextureResource ? DiffuseDitherPatternTextureResource->GetTexture2DRHI() : nullptr;
-			bool bHasDiffuseDitherPaternTexture = DiffuseDitherPatternTexture2DRHI != nullptr;
+			bool bHasDiffuseDitherPatternTexture = DiffuseDitherPatternTexture2DRHI != nullptr;
 			DiffuseDitherPatternTexture2DRHI = DiffuseDitherPatternTexture2DRHI ? DiffuseDitherPatternTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
 
 			FTextureResource* SpecularDitherPatternTextureResource = Data.SpecularDitherPattern ? Data.SpecularDitherPattern->GetResource() : nullptr;
 			FRHITexture* SpecularDitherPatternTexture2DRHI = SpecularDitherPatternTextureResource ? SpecularDitherPatternTextureResource->GetTexture2DRHI() : nullptr;
-			bool bHasSpecularDitherPaternTexture = SpecularDitherPatternTexture2DRHI != nullptr;
+			bool bHasSpecularDitherPatternTexture = SpecularDitherPatternTexture2DRHI != nullptr;
 			SpecularDitherPatternTexture2DRHI = SpecularDitherPatternTexture2DRHI ? SpecularDitherPatternTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
+
+			FTextureResource* ShadowHatchingPatternTextureResource = Data.ShadowHatchingPattern ? Data.ShadowHatchingPattern->GetResource() : nullptr;
+			FRHITexture* ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTextureResource ? ShadowHatchingPatternTextureResource->GetTexture2DRHI() : nullptr;
+			bool bHasShadowHatchingPatternTexture = ShadowHatchingPatternTexture2DRHI != nullptr;
+			ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTexture2DRHI ? ShadowHatchingPatternTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
 			
 			FToonProfileUpdateAtlasTileCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FToonProfileUpdateAtlasTileCS::FParameters>();
 			PassParameters->ToonProfileTexture = ToonProfileUAVSkipBarrier;
 			PassParameters->ToonProfileTextureResolution = ToonProfileTexture->Desc.Extent;
 			PassParameters->ToonProfileIndex = LayerIt;
-			PassParameters->DiffuseDitherPatternStrength = bHasDiffuseDitherPaternTexture ? Data.DiffuseDitherPatternStrength : 0.0f;
+			PassParameters->DiffuseDitherPatternStrength = bHasDiffuseDitherPatternTexture ? Data.DiffuseDitherPatternStrength : 0.0f;
 			PassParameters->DiffuseDitherPatternSize = Data.DiffuseDitherPatternSize;
-			PassParameters->SpecularDitherPatternStrength = bHasSpecularDitherPaternTexture ? Data.SpecularDitherPatternStrength : 0.0f;
+			PassParameters->SpecularDitherPatternStrength = bHasSpecularDitherPatternTexture ? Data.SpecularDitherPatternStrength : 0.0f;
 			PassParameters->SpecularDitherPatternSize = Data.SpecularDitherPatternSize;
 			PassParameters->ToonProfileShadowExtinctionCoefficientInInvCentimeter = Data.GetShadowExtinctionCoefficientInInvCentimeter();
+			PassParameters->ShadowHatchingPatternSize = Data.ShadowHatchingPatternSize;
+			PassParameters->ShadowHatchingPatternStrength = bHasShadowHatchingPatternTexture ? Data.ShadowHatchingPatternStrength : 0.0f;
 
 			auto CreateBufferFRomCurve = [&](FRuntimeCurveLinearColor ColorCurve)
 			{
@@ -386,11 +399,17 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			FRDGBufferRef SpecularRampBuffer = CreateBufferFRomCurve(Data.SpecularRamp);
 			PassParameters->SpecularRampBufferSRV = GraphBuilder.CreateSRV(SpecularRampBuffer, Format);
 
+			FRDGBufferRef ShadowRampBuffer = CreateBufferFRomCurve(Data.ShadowRamp);
+			PassParameters->ShadowRampBufferSRV = GraphBuilder.CreateSRV(ShadowRampBuffer, Format);
+
 			PassParameters->DiffuseDitherPattern = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(DiffuseDitherPatternTexture2DRHI, TEXT("DiffuseDitherPattern")));
 			PassParameters->DiffuseDitherPatternSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
 			PassParameters->SpecularDitherPattern = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularDitherPatternTexture2DRHI, TEXT("SpecularDitherPattern")));
 			PassParameters->SpecularDitherPatternSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
+
+			PassParameters->ShadowHatchingPattern = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ShadowHatchingPatternTexture2DRHI, TEXT("ShadowHatchingPattern")));
+			PassParameters->ShadowHatchingPatternSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
 			FToonProfileUpdateAtlasTileCS::FPermutationDomain PermutationVector;
 			TShaderMapRef<FToonProfileUpdateAtlasTileCS> Shader(GlobalShaderMap, PermutationVector);
@@ -464,13 +483,21 @@ FToonProfileStruct::FToonProfileStruct()
 
 	DiffuseDitherPattern = nullptr;
 	DiffuseDitherPatternStrength = 0.0f;	// By default, skip sampling dither pattern.
-	DiffuseDitherPatternSize = 0.1;
+	DiffuseDitherPatternSize = 0.1f;
 
 	SpecularDitherPattern = nullptr;
 	SpecularDitherPatternStrength = 0.0f;	// By default, skip sampling dither pattern.
-	SpecularDitherPatternSize = 0.1;
+	SpecularDitherPatternSize = 0.1f;
 
 	ShadowExtinctionCoefficient = 10.0f;	// Default extinction coefficients that work well.
+
+	ShadowHatchingPattern = nullptr;
+	ShadowHatchingPatternSize = 0.1f;
+	ShadowHatchingPatternStrength = 1.0f;
+
+	AddPointToCurve(ShadowRamp, 0.00, 0.0);
+	AddPointToCurve(ShadowRamp, 1.00, 1.0);
+	
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

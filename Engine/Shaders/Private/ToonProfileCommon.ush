@@ -24,6 +24,10 @@ float3 EvaluateToonProfileSpecularRamp(in float ToonProfileId, in float Specular
 	return EvaluateToonProfileRamp(ToonProfileId, Specular, TOON_PROFILE_SPECULAR_RAMP_Y);
 }
 
+float EvaluateToonProfileShadowRamp(in float ToonProfileId, in float Transmittance)
+{
+	return EvaluateToonProfileRamp(ToonProfileId, Transmittance, TOON_PROFILE_SHADOW_RAMP_Y).r;
+}
 
 struct FToonProfileEvaluateSettings
 {
@@ -49,20 +53,18 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 	return Ret;
 }
 
-float EvaluateToonProfileDiffuseDither(in float ToonProfileId, in float2 ScreenUV, in FToonProfileEvaluateSettings ToonProfileEvaluateSettings)
+float EvaluateToonProfileDiffuseDither(in float ToonProfileId, in float2 PatternUVs, in FToonProfileEvaluateSettings ToonProfileEvaluateSettings)
 {
 	if (ToonProfileEvaluateSettings.DiffuseDitherPatternStrength > 0.0f)
 	{
-		float2 UVs = ScreenUV * (1.0f / ToonProfileEvaluateSettings.DiffuseDitherPatternSize);	// Project the pattern on screen as a percentage of it.
-		UVs.y *= View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z;							// Make sure the pattern square shape is enforced on screen.
-		UVs = frac(UVs);																		// Pattern wrap repetition.
-
 		// See ToonProfile.usf for the baking/sampling description.
 
-		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_DITHERPATTERN_Y);
+		PatternUVs = frac(PatternUVs * ToonProfileEvaluateSettings.DiffuseDitherPatternSize);
+
+		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_DITHERPATTERN_IDX * View.ToonProfileDitherPatternSizeAndInvSize.x);
 		const float2 BakeOrigin = FullOrigin + 1.0f;
 		
-		const float2 BakeCoords        = BakeOrigin + UVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
+		const float2 BakeCoords        = BakeOrigin + PatternUVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
 
 		const float3 ToonProfileCoord = float3(
 			BakeCoords.xy * View.ToonProfileTextureSizeAndInvSize.zw,
@@ -74,20 +76,18 @@ float EvaluateToonProfileDiffuseDither(in float ToonProfileId, in float2 ScreenU
 	return 0.0f;
 }
 
-float EvaluateToonProfileSpecularDither(in float ToonProfileId, in float2 ScreenUV, in FToonProfileEvaluateSettings ToonProfileEvaluateSettings)
+float EvaluateToonProfileSpecularDither(in float ToonProfileId, in float2 PatternUVs, in FToonProfileEvaluateSettings ToonProfileEvaluateSettings)
 {
 	if (ToonProfileEvaluateSettings.SpecularDitherPatternStrength > 0.0f)
 	{
-		float2 UVs = ScreenUV * (1.0f / ToonProfileEvaluateSettings.SpecularDitherPatternSize);	// Project the pattern on screen as a percentage of it.
-		UVs.y *= View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z;							// Make sure the pattern square shape is enforced on screen.
-		UVs = frac(UVs);																		// Pattern wrap repetition.
-
 		// See ToonProfile.usf for the baking/sampling description.
 
-		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_DITHERPATTERN_Y);
+		PatternUVs = frac(PatternUVs * ToonProfileEvaluateSettings.SpecularDitherPatternSize);
+
+		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_DITHERPATTERN_IDX * View.ToonProfileTextureSizeAndInvSize.x);
 		const float2 BakeOrigin = FullOrigin + 1.0f;
 		
-		const float2 BakeCoords = BakeOrigin + UVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
+		const float2 BakeCoords = BakeOrigin + PatternUVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
 
 		const float3 ToonProfileCoord = float3(
 			BakeCoords.xy * View.ToonProfileTextureSizeAndInvSize.zw,
@@ -103,6 +103,8 @@ struct FToonProfileShadowSettings
 {
 	float ShadowExtinctionCoefficientInInvCentimeter;	// Needed because transmittance evaluation code from ShadowProjectionPixelShader.usf uses centimeters.
 	float ShadowMFPInMeters;							// Needed for storage in substrate Subsurface Header.
+	float ShadowHatchingPatternSize;
+	float ShadowHatchingPatternStrength;
 };
 
 FToonProfileShadowSettings GetToonProfileShadowSettings(in float ToonProfileId)
@@ -119,6 +121,47 @@ FToonProfileShadowSettings GetToonProfileShadowSettings(in float ToonProfileId)
 	const float ShadowExtinctionCoefficientInInvMeter = Ret.ShadowExtinctionCoefficientInInvCentimeter * (1.0f / CENTIMETER_TO_METER); // 1/cm => 1/m
 	Ret.ShadowMFPInMeters = 1.0f / max(0.000001f, ShadowExtinctionCoefficientInInvMeter);
 
+	Ret.ShadowHatchingPatternSize = Data.y;
+
+	Ret.ShadowHatchingPatternStrength = Data.z;
+
 	return Ret;
+}
+
+// SUBSTRATE_TODO instead of shadow/transmittance, it could also account for NoL or AO?
+float EvaluateToonProfileShadowHatching(in float ToonProfileId, in float2 PatternUVs, in FToonProfileShadowSettings ToonProfileShadowSettings, in float Transmittance)
+{
+	if (ToonProfileShadowSettings.ShadowHatchingPatternStrength > 0.0f)
+	{
+		// See ToonProfile.usf for the baking/sampling description.
+
+		PatternUVs = frac(PatternUVs * ToonProfileShadowSettings.ShadowHatchingPatternSize);
+
+		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_SHADOWHATCHING_IDX * View.ToonProfileTextureSizeAndInvSize.x);
+		const float2 BakeOrigin = FullOrigin + 1.0f;
+
+		const float2 BakeCoords = BakeOrigin + PatternUVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
+
+		const float3 ToonProfileCoord = float3(
+			BakeCoords.xy * View.ToonProfileTextureSizeAndInvSize.zw,
+			ToonProfileId
+		);
+
+		const float4 ShadowHatching = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).rgba;
+
+		const float TransmittanceCurve = EvaluateToonProfileShadowRamp(ToonProfileId, Transmittance).x;
+		const float Step = 0.25f;
+		const float StepInv = 1.0f / Step;
+		const float4 Step4 = float4(1.0f, 0.75f, 0.50f, 0.25f);
+	
+		const float curveInputX = TransmittanceCurve;
+		float4 LerpFactors = 1.0f-saturate(abs(curveInputX - Step4) * StepInv);
+	
+		// Fade to white from 0.95 to 1.0. SUBSTRATE_TODOO make that better parameter.
+		const float FadeToWhite = saturate(1.0f - (curveInputX - 0.95f) / 0.05);
+	
+		return lerp(1.0f, dot(ShadowHatching, LerpFactors), ToonProfileShadowSettings.ShadowHatchingPatternStrength * FadeToWhite);
+	}
+	return 1.0f;
 }
 

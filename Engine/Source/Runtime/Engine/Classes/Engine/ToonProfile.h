@@ -79,6 +79,31 @@ struct FToonProfileStruct
 	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (DisplayName = "Shadow Extinction", UIMin = 0.0, UIMax = 10.0, ClampMin = 0.0, ClampMax = 100.0, SliderExponent = 2.0))
 	float ShadowExtinctionCoefficient;
 
+	/**
+	* Defines the shadow ramp used to control how the four channels for the hatching pattern are distributed along the transmittance curve.
+	*/
+	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers = "false", ShowOutputGridNumbers = "false"))
+	FRuntimeCurveLinearColor ShadowRamp;
+
+	/**
+	 * The shadow texture defining the hatching pattern applied to the grey scale shadow. R applied first close to the lit front surface and progressively G, B and A channels lerped when away from the lit front surface.
+	 * Typically R, G, B and A would have light to bold hatching pattern.
+	 */
+	UPROPERTY(Category = "Shadow", EditAnywhere)
+	TObjectPtr<UTexture> ShadowHatchingPattern;
+
+	/**
+	 * The size on screen of the shadow hatching pattern.
+	 */
+	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	float ShadowHatchingPatternSize;
+
+	/**
+	 * The uniform strength of the shadow hatching pattern.
+	 */
+	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	float ShadowHatchingPatternStrength;
+
 	FToonProfileStruct();
 
 	void Invalidate()

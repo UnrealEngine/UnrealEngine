@@ -300,10 +300,16 @@ void Main(
 			#if SUBSTRATE_GBUFFER_FORMAT==1
 			const FSubstrateSubsurfaceHeader SSSHeader = SubstrateLoadSubsurfaceHeader(Substrate.MaterialTextureArray, Substrate.FirstSliceStoringSubstrateSSSData, SVPos.xy);
 			const uint SSSType = SubstrateSubSurfaceHeaderGetSSSType(SSSHeader);
+			#else
+			#if SUBSTRATE_ENABLED
+				FToonProfileShadowSettings ToonProfileShadowSettings = (FToonProfileShadowSettings)0;
+			#endif
 			#endif
 
 			bool bApplyPCFOverBlurCorrection = true; // Set to false when the transmittance from extinction is correctly respected. Toon & TransmitttanceShadow disables that to have a physically based non squared transmittance curve.
 			float Density = 1;
+			float ToonProfileId = 0.0f;
+			float2 PatternUVs = ScreenUV;
 			if (!bIsEyeOrHair)
 			{
 			#if SUBSTRATE_GBUFFER_FORMAT==1
@@ -325,12 +331,11 @@ void Main(
 				{
 					bApplyPCFOverBlurCorrection = false;
 
-					float2 PatternUVs = 0.0f;
-					float ToonProfileId = 0.0f;
 					UnpackToonCustomData(PackRGBA8(GBufferData.CustomData), PatternUVs, ToonProfileId);
 
 					// Density is extinction as 1/cm (not 1/m) to match with the transmittance shadow evaluation from ManualPCF below.
-					Density = GetToonProfileShadowSettings(ToonProfileId).ShadowExtinctionCoefficientInInvCentimeter;
+					ToonProfileShadowSettings = GetToonProfileShadowSettings(ToonProfileId);
+					Density = ToonProfileShadowSettings.ShadowExtinctionCoefficientInInvCentimeter;
 				}
 				else
 				#endif
@@ -389,6 +394,14 @@ void Main(
 				// This branch is taken by Subsurface shading model (Wrap for Substrate) or the toon shading model. 
 				// => SSSTransmittanceOrOpticalDepth stores the result of ManualPCF() evaluating Transmittance.
 				SSSTransmittanceOrOpticalDepth = ManualPCF(ShadowPosition.xy, Settings);
+
+			#if SUBSTRATE_GBUFFER_FORMAT==1
+				// SUBSTRATE_TODO implmenent that path
+			#else
+				#if SUBSTRATE_ENABLED
+				SSSTransmittanceOrOpticalDepth *= EvaluateToonProfileShadowHatching(ToonProfileId, 0*ScreenUV + 1*PatternUVs, ToonProfileShadowSettings, SSSTransmittanceOrOpticalDepth);
+				#endif
+			#endif
 			}
 
 			// Legacy code maintained: here we have a square applied over the transmittance curve or encoded optical depth... 
