@@ -1651,6 +1651,12 @@ public:
 	 * May only be called if the Character is registered using TryAddObjectToEdit.
 	 */ 
 	FOnAsyncMeshConformCompleted& OnAsyncMeshConformCompleted(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	
+	/* Refines vertices to the target mesh */
+	bool RefineVerticesToTargeAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FRefinementTargetParams& InRefinementTargetParams);
+	
+	/* Cancels any async mesh import process */
+	void CancelMeshAsyncProcess(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
 
 	/* Commit the target mesh keypoints to the character */
 	void CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints);

@@ -6881,6 +6881,12 @@ bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMeta
 		return false;
 	}
 	
+	if (InConformTargetParams.BodyVertices.IsEmpty())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming to target body: Input body vertices is empty");
+		return false;
+	}
+	
 	FMetaHumanCharacterEditorMeshImportContext& MeshImportContext = CharacterMeshImportContexts.FindOrAdd(InMetaHumanCharacter);
 	if (!MeshImportContext.MeshImportTaskRunner)
 	{
@@ -6898,7 +6904,7 @@ bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMeta
 	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
 	CharacterData->BodyDnaToSkelMeshMap->MapJoints(ArchetypeDnaReader.Get());
 	
-	MeshImportContext.MeshImportTaskRunner->Start(CharacterData->BodyState,
+	MeshImportContext.MeshImportTaskRunner->StartConform(CharacterData->BodyState,
 		CharacterData->FaceState,
 		InConformTargetParams);
 	
@@ -6929,6 +6935,67 @@ FOnAsyncMeshConformCompleted& UMetaHumanCharacterEditorSubsystem::OnAsyncMeshCon
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	return CharacterData->OnAsyncMeshConformCompletedDelegate;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::RefineVerticesToTargeAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FRefinementTargetParams& InRefinementTargetParams)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming to target body: Invalid MetaHuman character");
+		return false;
+	}
+
+	if (InRefinementTargetParams.BodyVertices.IsEmpty())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming to target body: Input body vertices is empty");
+		return false;
+	}
+
+	FMetaHumanCharacterEditorMeshImportContext& MeshImportContext = CharacterMeshImportContexts.FindOrAdd(InMetaHumanCharacter);
+	if (!MeshImportContext.MeshImportTaskRunner)
+	{
+		MeshImportContext.MeshImportTaskRunner = FMeshImportTaskRunner::Create();
+	}
+
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete, InMetaHumanCharacter);
+
+	MeshImportContext.MeshImportProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("RefineVerticesProgress", "Refining Vertices"), 100);
+	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartRefineVerticesMessage", "Refining Vertices"), SNotificationItem::ECompletionState::CS_Pending);
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
+	CharacterData->BodyDnaToSkelMeshMap->MapJoints(ArchetypeDnaReader.Get());
+	
+	MeshImportContext.MeshImportTaskRunner->StartRefineVertices(CharacterData->BodyState,
+		CharacterData->FaceState,
+		InRefinementTargetParams);
+	
+	InMetaHumanCharacter->NotifyRiggingStateChanged();
+
+	return true;
+}
+
+void UMetaHumanCharacterEditorSubsystem::CancelMeshAsyncProcess(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error cancelling mesh import: Invalid MetaHuman character");
+		return;
+	}
+	
+	if (FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InMetaHumanCharacter))
+	{
+		if (MeshImportContext->MeshImportTaskRunner)
+		{
+			MeshImportContext->MeshImportTaskRunner->CancelUpdates();
+		
+			if (TSharedPtr<SNotificationItem> MeshImportNotificationItem = MeshImportContext->MeshImportNotificationItem.Pin())
+			{
+				MeshImportNotificationItem->SetText(LOCTEXT("CancelMeshImportMessage", "Cancelling..."));
+			}
+		}
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints)

@@ -32,14 +32,23 @@ protected:
 	//~ End of FNotifyHook interface
 
 private:
-	/** True if the Import button is enabled. */
-	bool IsImportButtonEnabled() const;
+	/** True if the Solve button is enabled. */
+	bool IsSolveButtonEnabled() const;
 
-	/** Called when the Import button is clicked. */
-	FReply OnImportButtonClicked();
+	/** Called when the Solve button is clicked. */
+	FReply OnSolveButtonClicked();
 
-	/** Gets the displayed text of the Import button. */
-	FText GetImportButtonText() const;
+	/** Gets the displayed text of the Solve button. */
+	FText GetSolveButtonText() const;
+	
+	/** True if the Refine Vertices button is enabled. */
+	bool IsRefineVerticesButtonEnabled() const;
+	
+	/** Called when the Refine Vertices button is clicked. */
+	FReply OnRefineVerticesButtonClicked();
+	
+	/** Gets the displayed text of the Refine Vertices button. */
+	FText GetRefineVerticesButtonText() const;
 	
 	/** True if the Track face button is enabled. */
 	bool IsTrackFaceButtonEnabled() const;

@@ -3,10 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MetaHumanCharacterIdentity.h"
 #include "Containers/Array.h"        
 #include "Containers/Map.h"        
 #include "Math/Vector.h"          
+#include "MetaHumanConformSolverSettings.h"
 
 #include "MetaHumanConformTargetParams.generated.h"
 
@@ -31,9 +31,6 @@ struct FConformTargetParams
 	TMap<int32, FVector3f> KeyPointTargets;
 
 	UPROPERTY()
-	bool bTargetIsInAPose = false;
-
-	UPROPERTY()
 	bool bEstimateBodyJointsFromMesh = false;
 	
 	UPROPERTY()
@@ -49,5 +46,20 @@ struct FConformTargetParams
 	TArray<FVector3f> TeethVertices;
 	
 	UPROPERTY()
-	FFitToTargetOptions HeadFitToTargetOptions;
+	FBodyConformSolveSettings BodyConformSolveSettings;
+};
+
+USTRUCT()
+struct FRefinementTargetParams
+{
+	GENERATED_BODY();
+
+	UPROPERTY()
+	TArray<FVector3f> BodyVertices;
+
+	UPROPERTY()
+	TArray<int32> BodyVertexIndices;
+	
+	UPROPERTY()
+	FRefinementSettings RefinementSettings;
 };

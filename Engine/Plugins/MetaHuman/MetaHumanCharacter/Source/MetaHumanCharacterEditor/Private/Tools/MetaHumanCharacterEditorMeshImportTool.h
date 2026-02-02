@@ -3,6 +3,7 @@
 #pragma once
 
 #include "InteractiveToolBuilder.h"
+#include "MetaHumanConformSolverSettings.h"
 #include "MetaHumanCharacterEditorSubTools.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
@@ -72,7 +73,16 @@ public:
 	bool bUseGrayMaterialOnMesh = false;
 	
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMesh==true", EditConditionHides))
-	float MeshTranslucency = 0.0f;
+	float MeshTranslucency = 0.6f;
+	
+	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float GlobalDelta = 1.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "Advanced", meta=(ShowInnerProperties))
+	FBodyConformSolveSettings BodySolveSettings;
+	
+	UPROPERTY(EditAnywhere, Category = "Advanced", meta=(ShowInnerProperties))
+	FRefinementSettings RefinementSettings;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (EditCondition = "bUseGrayMaterialOnMesh==true"))
 	FLinearColor MeshColor = FLinearColor(0.045, 0.045,0.045, 1);
@@ -89,6 +99,8 @@ public:
 public:
 	void StartMeshConform();
 	bool CanStartMeshConform() const;
+	
+	void RefineVertices();
 	
 	void OnAsyncConformComplete(bool bInSuccess);
 	

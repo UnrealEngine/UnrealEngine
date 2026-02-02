@@ -25,6 +25,20 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterBodyIdentity)
 
+namespace UE::MetaHuman
+{
+	TArray<FVector3f> GetVerticesDNASpace(const TArray<FVector3f>& InVertices)
+	{
+		TArray<FVector3f> VerticesDNASpace;
+		VerticesDNASpace.AddUninitialized(InVertices.Num());
+		for (int32 I = 0; I < InVertices.Num(); ++I)
+		{
+			VerticesDNASpace[I] = FVector3f{ InVertices[I].X, InVertices[I].Z, InVertices[I].Y };
+		}
+		return VerticesDNASpace;
+	}
+}
+
 struct FMetaHumanCharacterBodyIdentity::FImpl
 {
 	void Initialize(std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> InMHCBodyAPI, 
@@ -712,12 +726,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions FitToTargetOptions;
 	FitToTargetOptions.enforceAnatomicalPose = false;
 
-	TArray<FVector3f> VerticesDNASpace;
-	VerticesDNASpace.AddUninitialized(InVertices.Num());
-	for (int32 I = 0; I < InVertices.Num(); ++I)
-	{
-		VerticesDNASpace[I] = FVector3f{ InVertices[I].X, InVertices[I].Z, InVertices[I].Y };
-	}
+	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(InVertices);
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, FitToTargetOptions, VerticesEigen))
@@ -751,12 +760,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 
 bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool  bEstimateJointsFromMesh)
 {
-	TArray<FVector3f> VerticesDNASpace;
-	VerticesDNASpace.AddUninitialized(InVertices.Num());
-	for (int32 I = 0; I < InVertices.Num(); ++I)
-	{
-		VerticesDNASpace[I] = FVector3f{ InVertices[I].X, InVertices[I].Z, InVertices[I].Y };
-	}
+	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(InVertices);
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
 	TArray<float> JointRotationsView;
 	if (InJointRotations.Num() > 0)
@@ -807,12 +811,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 
 bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTargetParams& ConformTargetParams)
 {
-	TArray<FVector3f> VerticesDNASpace;
-	VerticesDNASpace.AddUninitialized(ConformTargetParams.BodyVertices.Num());
-	for (int32 I = 0; I < ConformTargetParams.BodyVertices.Num(); ++I)
-	{
-		VerticesDNASpace[I] = FVector3f{ ConformTargetParams.BodyVertices[I].X, ConformTargetParams.BodyVertices[I].Z, ConformTargetParams.BodyVertices[I].Y };
-	}
+	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(ConformTargetParams.BodyVertices);
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
 	const Eigen::Map<const Eigen::Matrix<int, 3, -1>> VertexIndicesEigen((const int*)ConformTargetParams.BodyVertexIndices.GetData(), 3, ConformTargetParams.BodyVertexIndices.Num() / 3);
 		
@@ -827,9 +826,26 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 			JointRotationsView[i * 3 + 2] = -ConformTargetParams.BodyJointRotations[i].Z;
 		}	
 	}
-	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions options;
+	
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions options;
+	const FBodyConformSolveSettings& SolveSettings = ConformTargetParams.BodyConformSolveSettings;
+	options.solveForPose = SolveSettings.bSolvePose;
+	options.enforceAnatomicalPose = SolveSettings.bEnforceAnatomicalPose;
+	options.icpGeometryWeight = SolveSettings.IcpGeometryWeight;
+	options.icpKeyPointWeight = SolveSettings.IcpKeyPointWeight;
+	options.icpSearchTolerance = SolveSettings.IcpSearchTolerance;
+	options.icpNormalCompatibility = SolveSettings.IcpNormalCompatibility;
+	options.iterations = SolveSettings.Iterations;
+	options.innerIterations = SolveSettings.InnerIterations;
+	options.minIterations = SolveSettings.MinIterations;
+	options.epsilon1 = SolveSettings.Epsilon1;
+	options.epsilon2 = SolveSettings.Epsilon2;
+	options.regularizationGlobalControls = SolveSettings.RegularizationGlobalControls;
+	options.regularizationLocalControls = SolveSettings.RegularizationLocalControls;
+	options.regularizationPose = SolveSettings.RegularizationPose;
+	
+	
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
-	options.isAPose = ConformTargetParams.bTargetIsInAPose;
 	NewBodyState->SetApplyFloorOffset(true);
 
 	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount)
@@ -882,6 +898,37 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 FMeshConformIteration& FMetaHumanCharacterBodyIdentity::FState::OnMeshConformIteration() const
 {
 	return Impl->MeshConformIterationDelegate;
+}
+
+bool FMetaHumanCharacterBodyIdentity::FState::RefineVerticesToTarget(const FRefinementTargetParams& InRefinementTargetParams)
+{
+	if (InRefinementTargetParams.BodyVertices.IsEmpty())
+	{
+		return false;
+	}
+	
+	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(InRefinementTargetParams.BodyVertices);
+	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
+	const Eigen::Map<const Eigen::Matrix<int, 3, -1>> VertexIndicesEigen((const int*)InRefinementTargetParams.BodyVertexIndices.GetData(), 3, InRefinementTargetParams.BodyVertexIndices.Num() / 3);
+	
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::RefinementSettings ApiRefinementSettings;
+	const FRefinementSettings& RefinementSettings = InRefinementTargetParams.RefinementSettings;	
+	ApiRefinementSettings.bending = RefinementSettings.Bending;
+	ApiRefinementSettings.laplacian = RefinementSettings.Laplacian;
+	ApiRefinementSettings.strain = RefinementSettings.Strain;
+	ApiRefinementSettings.vertexEpsilon = RefinementSettings.VertexEpsilon;
+	ApiRefinementSettings.vertexIterations = RefinementSettings.VertexIterations;
+	ApiRefinementSettings.vertexReg = RefinementSettings.VertexRegularization;
+	
+	if (!Impl->MHCBodyAPI->RefineVertices(*NewBodyState, ApiRefinementSettings, VerticesEigen, VertexIndicesEigen))
+	{
+		return false;
+	}
+	
+	Impl->MHCBodyState = NewBodyState;
+	return true;
 }
 
 TArray<FVector3f> FMetaHumanCharacterBodyIdentity::FState::GetJointTranslations() const
@@ -1009,12 +1056,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::SetJointRotations(const TArray<FVe
 
 bool FMetaHumanCharacterBodyIdentity::FState::SetMesh(const TArray<FVector3f>& InVertices, bool bRepositionHelperJoint)
 {
-	TArray<FVector3f> VerticesDNASpace;
-	VerticesDNASpace.AddUninitialized(InVertices.Num());
-	for (int32 I = 0; I < InVertices.Num(); ++I)
-	{
-		VerticesDNASpace[I] = FVector3f{ InVertices[I].X, InVertices[I].Z, InVertices[I].Y };
-	}
+	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(InVertices);
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	auto extractTranslations = [](const av::ConstArrayView<float>& view) -> Eigen::Matrix<float, 3, Eigen::Dynamic> {

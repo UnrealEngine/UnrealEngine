@@ -70,7 +70,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	DetailsView->SetObject(Properties);
-	//return DetailsView.ToSharedRef();
 
 	const TSharedRef<SWidget> ImportSectionWidget =
 		SNew(SBorder)
@@ -98,13 +97,37 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 					SNew(SButton)
 					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
 					.ForegroundColor(FLinearColor::White)
-					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsImportButtonEnabled)
-					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnImportButtonClicked)
+					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsSolveButtonEnabled)
+					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnSolveButtonClicked)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 					[
 						SNew(STextBlock)
-						.Text(this, &SMetaHumanCharacterEditorMeshImportToolView::GetImportButtonText)
+						.Text(this, &SMetaHumanCharacterEditorMeshImportToolView::GetSolveButtonText)
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					]
+				]
+			]
+
+			// Refine Vertices button section
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.HeightOverride(50.f)
+				.HAlign(HAlign_Fill)
+				.Padding(10.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
+					.ForegroundColor(FLinearColor::White)
+					.IsEnabled(this, &SMetaHumanCharacterEditorMeshImportToolView::IsRefineVerticesButtonEnabled)
+					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnRefineVerticesButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(this, &SMetaHumanCharacterEditorMeshImportToolView::GetRefineVerticesButtonText)
 						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 					]
 				]
@@ -139,7 +162,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 }
 
 
-bool SMetaHumanCharacterEditorMeshImportToolView::IsImportButtonEnabled() const
+bool SMetaHumanCharacterEditorMeshImportToolView::IsSolveButtonEnabled() const
 {
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
@@ -149,7 +172,7 @@ bool SMetaHumanCharacterEditorMeshImportToolView::IsImportButtonEnabled() const
 	return false;
 }
 
-FReply SMetaHumanCharacterEditorMeshImportToolView::OnImportButtonClicked()
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnSolveButtonClicked()
 {
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
@@ -159,10 +182,36 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnImportButtonClicked()
 	return FReply::Handled();
 }
 
-FText SMetaHumanCharacterEditorMeshImportToolView::GetImportButtonText() const
+FText SMetaHumanCharacterEditorMeshImportToolView::GetSolveButtonText() const
 {
-	FText ImportButtonText = LOCTEXT("ImportButtonText", "Import");
-	return ImportButtonText;
+	FText SolveButtonText = LOCTEXT("SolveButtonText", "Solve");
+	return SolveButtonText;
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsRefineVerticesButtonEnabled() const
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		return MeshImportProperties->CanStartMeshConform();
+	}
+
+	return false;
+}
+
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnRefineVerticesButtonClicked()
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		MeshImportProperties->RefineVertices();
+	}
+
+	return FReply::Handled();
+}
+
+FText SMetaHumanCharacterEditorMeshImportToolView::GetRefineVerticesButtonText() const
+{
+	FText RefineVerticesButtonText = LOCTEXT("RefineVerticesButtonText", "Refine Vertices");
+	return RefineVerticesButtonText;
 }
 
 /** True if the Track face button is enabled. */

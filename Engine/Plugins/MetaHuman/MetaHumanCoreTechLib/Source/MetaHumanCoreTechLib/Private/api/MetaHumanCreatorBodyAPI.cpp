@@ -43,20 +43,20 @@ struct MetaHumanCreatorBodyAPI::Private
     std::map<std::string, std::shared_ptr<const State>> presetStates;
 
     std::map<std::string, std::vector<PhysicsVolumeDefinition>> physicsBodiesVolumes;
-	
-	mutable struct MeshQuery
-	{
-		std::mutex mutex;
-		std::shared_ptr<AABBTree<float>> aabbTree;
-		Eigen::Matrix<int, 3, -1> triangles;
-	} meshQuery;
+    
+    mutable struct MeshQuery
+    {
+        std::mutex mutex;
+        std::shared_ptr<AABBTree<float>> aabbTree;
+        Eigen::Matrix<int, 3, -1> triangles;
+    } meshQuery;
 };
 
 static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVolumeDefinitions(const JsonElement& bodiesJson, const JsonElement& physicsVertexMasksJson, int topologyNumVertices)
 {
     std::map<std::string, std::vector<PhysicsVolumeDefinition>> physicsVolumeDefinitions;
     std::map<std::string, VertexWeights<float>> physicsVertexMasks = VertexWeights<float>::LoadAllVertexWeights(physicsVertexMasksJson, topologyNumVertices);
-	
+
     if (bodiesJson.Contains("physics_body_volumes"))
     {
         for (const JsonElement& bodyDef : bodiesJson["physics_body_volumes"].Array())
@@ -204,16 +204,16 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
 
         auto skinModelMemoryStream = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(SkinModelPath);
         auto RBFModelMemoryStream = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(RBFModelPath);
-    	
+        
         skinModelMemoryStream->open();
         RBFModelMemoryStream->open();
         APIInstance->m->ptr.Init(PCABodyModel, RBFModelMemoryStream.get(), skinModelMemoryStream.get(), InCombinedBodyArchetypeDnaReader, jointMapping.GetJointMapping(), MaxSkinWeightsPerLod, CombinedLodGenerationData);
         skinModelMemoryStream.release();
         RBFModelMemoryStream.release();
 
-    	const JsonElement PhysicsBodiesConfigJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(PhysicsBodiesConfigPath);
-    	const JsonElement physicsVertexMasksJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(BodyMasksPath);
-    	
+        const JsonElement PhysicsBodiesConfigJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(PhysicsBodiesConfigPath);
+        const JsonElement physicsVertexMasksJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(BodyMasksPath);
+
         APIInstance->m->physicsBodiesVolumes = LoadPhysicsVolumeDefinitions(PhysicsBodiesConfigJson, physicsVertexMasksJson, InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0));
         APIInstance->m->regionVertexIndices = LoadRegionVertexIndices(RegionLandmarksPath, InCombinedBodyArchetypeDnaReader);
 
@@ -332,7 +332,7 @@ bool MetaHumanCreatorBodyAPI::GetVertex(int lod, const float* InVertices, int DN
         TITAN_HANDLE_EXCEPTION("failure to get vertex: {}", e.what());
     }
 }
-	
+
 int MetaHumanCreatorBodyAPI::SelectVertex(const State& State, const Eigen::Vector3f& Origin, const Eigen::Vector3f& Direction, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const
 {
     try
@@ -433,10 +433,10 @@ int MetaHumanCreatorBodyAPI::NumLODs() const
 {
     return m->ptr.NumLODs();
 }
-	
+    
 av::ConstArrayView<int> MetaHumanCreatorBodyAPI::GetTriangles(int lod) const
 {
-	return m->ptr.GetMeshTriangles(lod);
+    return m->ptr.GetMeshTriangles(lod);
 }
 
 int MetaHumanCreatorBodyAPI::NumPhysicsBodyVolumes(const ::std::string& JointName) const
@@ -507,7 +507,7 @@ void MetaHumanCreatorBodyAPI::GetNeutralJointTransform(const State& State, std::
 
 void MetaHumanCreatorBodyAPI::GetNeutralJointTransform(const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& BindPoseMatrices, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const
 {
-	m->ptr.GetNeutralJointTransform(BindPoseMatrices, JointIndex, OutJointTranslation, OutJointRotation);
+    m->ptr.GetNeutralJointTransform(BindPoseMatrices, JointIndex, OutJointTranslation, OutJointRotation);
 }
 
 void MetaHumanCreatorBodyAPI::SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const
@@ -730,14 +730,14 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         bseOptions.iterations = options.iterations;
         bseOptions.solveForPose = !options.isAPose;
 
-    	auto iterationCallback = [iterationFunc](const Eigen::Matrix<float, 3, -1>& vertices, const Eigen::Matrix<float, 3, -1>& normals, int iterationCount, float, const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices)
-    	{
-		    if (iterationFunc)
-		    {
-		    	av::ConstArrayView<float> bindPose((const float*)jointMatrices.data(), sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) *jointMatrices.size());
-		    	iterationFunc(vertices, normals, bindPose, iterationCount);
-		    }
-    	};
+        auto iterationCallback = [iterationFunc](const Eigen::Matrix<float, 3, -1>& vertices, const Eigen::Matrix<float, 3, -1>& normals, int iterationCount, float, const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices)
+        {
+            if (iterationFunc)
+            {
+                av::ConstArrayView<float> bindPose((const float*)jointMatrices.data(), sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) *jointMatrices.size());
+                iterationFunc(vertices, normals, bindPose, iterationCount);
+            }
+        };
         m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions, jointRotations, {}, iterationCallback);
 
         for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
@@ -781,60 +781,106 @@ TITAN_API bool MetaHumanCreatorBodyAPI::FitToTarget(State& state,
 }
 
 bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
-	   const FitToTargetOptions& options,
-	   const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-	   const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
-	   av::ConstArrayView<float> jointRotations,
-	   const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
-	   IterationFunc iterationFunc) const
+       const ArbitraryFitSolveOptions& options,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+       av::ConstArrayView<float> jointRotations,
+       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+       IterationFunc iterationFunc) const
 {
-	try
-	{
-		TITAN_RESET_ERROR;
-		auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
-	
-		auto iterationCallback = [iterationFunc](const Eigen::Matrix<float, 3, -1>& vertices, const Eigen::Matrix<float, 3, -1>& normals, int iterationCount, float, const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices)
-			{
-				if (iterationFunc)
-				{
-					av::ConstArrayView<float> bindPose((const float*)jointMatrices.data(), sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) *jointMatrices.size());
-					iterationFunc(vertices, normals, bindPose, iterationCount);
-				}
-			};
-		
-		Mesh<float> TargetMesh;
-		TargetMesh.SetTriangles(InTriangleIndices);
-		TargetMesh.SetVertices(InVertices);
-		TargetMesh.CalculateVertexNormals();
-		
-		BodyShapeEditor::SolveConfiguration solveConfiguration;
-		solveConfiguration.enforceAnatomicalPose = options.enforceAnatomicalPose;
-		solveConfiguration.solveForPose = !options.isAPose;		
-		solveConfiguration.weights.keypoint = 1;
-		
-		 Eigen::VectorXf solvedPose = m->ptr.SolveForArbitraryMeshWithICP(*newState, 
-			TargetMesh,
-			keyPointCorrespondences,
-			solveConfiguration,
-			jointRotations,
-			{},
-			{},
-			{},
-			iterationCallback);
-	
-		for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
-		{
-			newState->RemoveConstraintTarget(constraintIndex);
-		}
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
+    
+        auto iterationCallback = [iterationFunc](const Eigen::Matrix<float, 3, -1>& vertices, const Eigen::Matrix<float, 3, -1>& normals, int iterationCount, float, const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices)
+            {
+                if (iterationFunc)
+                {
+                    av::ConstArrayView<float> bindPose((const float*)jointMatrices.data(), sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) *jointMatrices.size());
+                    iterationFunc(vertices, normals, bindPose, iterationCount);
+                }
+            };
+        
+        Mesh<float> TargetMesh;
+        TargetMesh.SetTriangles(InTriangleIndices);
+        TargetMesh.SetVertices(InVertices);
+        TargetMesh.CalculateVertexNormals();
+        
+        BodyShapeEditor::SolveConfiguration bseSolveConfiguration;
+        bseSolveConfiguration.icpSearchTolerance = options.icpSearchTolerance;
+        bseSolveConfiguration.icpNormalCompatibility = options.icpNormalCompatibility;
+        bseSolveConfiguration.weights.icp = options.icpGeometryWeight;
+        bseSolveConfiguration.weights.keypoint = options.icpKeyPointWeight;
+        bseSolveConfiguration.weights.regularization.globalControls = options.regularizationGlobalControls;
+        bseSolveConfiguration.weights.regularization.localControls = options.regularizationLocalControls;
+        bseSolveConfiguration.weights.regularization.pose = options.regularizationPose;
+        bseSolveConfiguration.iterations = options.iterations;
+        bseSolveConfiguration.innerIterations = options.innerIterations;
+        bseSolveConfiguration.minIterations = options.minIterations;
+        bseSolveConfiguration.epsilon1 = options.epsilon1;
+        bseSolveConfiguration.epsilon2 = options.epsilon2;
+        bseSolveConfiguration.enforceAnatomicalPose = options.enforceAnatomicalPose;
+        bseSolveConfiguration.solveForPose = options.solveForPose;
+        
+        m->ptr.SolveForArbitraryMeshWithICP(*newState, 
+            TargetMesh,
+            keyPointCorrespondences,
+            bseSolveConfiguration,
+            jointRotations,
+            {},
+            {},
+            {},
+            iterationCallback);
+    
+        for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
+        {
+            newState->RemoveConstraintTarget(constraintIndex);
+        }
 
-		state.m->ptr = newState;
-		return true;
-	}
-	catch (const std::exception& e)
-	{
-		TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
-	}
-	return false;
+        state.m->ptr = newState;
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
+    }
+    return false;
+}
+
+bool MetaHumanCreatorBodyAPI::RefineVertices(State& state, 
+    const RefinementSettings& refinementSettings,
+    const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
+    const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+
+        BodyShapeEditor::SolveConfiguration::RefinementSettings bseRefinementSettings;
+        bseRefinementSettings.laplacian = refinementSettings.laplacian;
+        bseRefinementSettings.bending = refinementSettings.bending;
+        bseRefinementSettings.strain = refinementSettings.strain;
+        bseRefinementSettings.vertexIterations = refinementSettings.vertexIterations;
+        bseRefinementSettings.vertexReg = refinementSettings.vertexReg;
+        bseRefinementSettings.vertexEpsilon = refinementSettings.vertexEpsilon;
+        
+        Mesh<float> TargetMesh;
+        TargetMesh.SetTriangles(InTriangleIndices);
+        TargetMesh.SetVertices(InVertices);
+        TargetMesh.CalculateVertexNormals();
+        
+        auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
+        m->ptr.RefineVertices(*newState, TargetMesh, bseRefinementSettings);
+        m->ptr.EvaluateState(*newState);
+
+        state.m->ptr = newState;
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to refine vertices: {}", e.what());
+    }
 }
 
 bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const
@@ -864,18 +910,18 @@ bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<flo
 
 bool MetaHumanCreatorBodyAPI::GetNumLOD0MeshVertices(int& OutNumMeshVertices, bool bInCombined) const
 {
-	try
-	{
-		TITAN_RESET_ERROR;
-		OutNumMeshVertices = m->ptr.GetNumLOD0MeshVertices(bInCombined);
-		return true;
-	}
-	catch (const std::exception& e)
-	{
-		TITAN_HANDLE_EXCEPTION("failure to get number of body LOD0 mesh vertices: {}", e.what());
-	}
+    try
+    {
+        TITAN_RESET_ERROR;
+        OutNumMeshVertices = m->ptr.GetNumLOD0MeshVertices(bInCombined);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to get number of body LOD0 mesh vertices: {}", e.what());
+    }
 }
-	
+    
 av::ConstArrayView<int> MetaHumanCreatorBodyAPI::GetBodyToCombinedMapping(int lod) const
 {
     return m->ptr.GetBodyToCombinedMapping(lod);

@@ -6,6 +6,7 @@
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanRigEvaluatedState.h"
+#include "MetaHumanConformTargetParams.h"
 #include "Templates/SharedPointer.h"
 
 class FMeshImportTaskRunner : public TSharedFromThis<FMeshImportTaskRunner, ESPMode::ThreadSafe>
@@ -36,24 +37,32 @@ public:
 	FMeshImportTaskRunner(FMeshImportTaskRunner&&) = delete;
 	FMeshImportTaskRunner& operator=(FMeshImportTaskRunner&&) = delete;
 
-	void Start(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
+	void StartConform(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
 		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
 		const FConformTargetParams& InConformTargetParams);
+	
+	void StartRefineVertices(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
+		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
+		const FRefinementTargetParams& InRefinementTargetParams);
+	
+	void CancelUpdates();
 
 private:
 	void OnIterationUpdate(const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount);
+	static void OnProcessComplete(const TWeakPtr<FMeshImportTaskRunner>& TaskRunnerWeakPtr);	
 	
 private:
 	FOnMeshImportIteration MeshImportIterationDelegate;
 	FOnMeshImportFinish MeshImportFinishDelegate;
 	
-	FDelegateHandle BodyStateDelegateHandle;
-	
+	FDelegateHandle BodyStateIterationHandle;
+		
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState;
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
 
 	int32 IterationCount = 0;
 	bool bSuccess = true;
+	bool bCancelled = false;
 
 	FCriticalSection UpdateVerticesMutex;
 	FMetaHumanRigEvaluatedState IterationBodyVerticesAndNormals;

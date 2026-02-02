@@ -167,6 +167,39 @@ public:
         int iterations = 9;
     };
 	
+	struct ArbitraryFitSolveOptions
+	{
+		bool solveForPose = true;
+		bool enforceAnatomicalPose = false;
+		
+		float icpGeometryWeight = 0.001f;
+		float icpKeyPointWeight = 1.0f;
+				
+		float icpSearchTolerance = 20.0f;
+		float icpNormalCompatibility = 0.92f;
+		
+		int iterations = 9;
+		int innerIterations = 1;
+		int minIterations = 3;
+		float epsilon1 = 1e-3f;
+		float epsilon2 = 1e-3f;
+		
+		float regularizationGlobalControls = 0.086f;
+		float regularizationLocalControls = 0.155f;
+		float regularizationPose = 0.301f;
+	};
+
+    struct RefinementSettings
+    {
+        float laplacian = 0.0f;
+        float bending = 0.0f;
+        float strain = 0.053f;
+
+        int vertexIterations = 2;
+        float vertexReg = 1e-4f;
+        float vertexEpsilon = 1e-4f;
+    };
+	
     using IterationFunc = std::function<void(const av::ConstArrayView<float> /*vertices*/, const av::ConstArrayView<float> /*normals*/, av::ConstArrayView<float> /*bindpose*/, int)>;
 	
     TITAN_API bool FitToTarget(State& state,
@@ -178,12 +211,17 @@ public:
         const dna::Reader* InDnaReader) const;
     
     TITAN_API bool FitToArbitraryTarget(State& state,
-       const FitToTargetOptions& options,
+       const ArbitraryFitSolveOptions& options,
        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices, 
        av::ConstArrayView<float> jointRotations = {},
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
        IterationFunc iterationFunc = {}) const;
+	
+    TITAN_API bool RefineVertices(State& state,
+        const RefinementSettings& refinementSettings,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
+        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices) const;
 
     //! Calculate measurements on the combined body vertices
     TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;

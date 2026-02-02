@@ -200,10 +200,13 @@ public:
 	UE_API bool Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh);
 	
 	/* Conforms the model to target parameters. Vertices can be any topology. */
-	UE_API bool ConformTarget(const FConformTargetParams& ConformTargetParams);
+	UE_API bool ConformTarget(const FConformTargetParams& InConformTargetParams);
 	
 	/* Get delegate for updates from each iteration in conform process */
 	UE_API FMeshConformIteration& OnMeshConformIteration() const;
+	
+	/* Refines vertices to the target mesh */
+	UE_API bool RefineVerticesToTarget(const FRefinementTargetParams& InRefinementTargetParams);
 	
 	/* Set custom joint positions */
 	UE_API bool SetJointTranslations(const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints);

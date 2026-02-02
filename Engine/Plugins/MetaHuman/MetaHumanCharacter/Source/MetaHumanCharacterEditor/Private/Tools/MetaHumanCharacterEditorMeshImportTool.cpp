@@ -144,7 +144,6 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform()
 		}
 	}
 
-	constexpr bool bTargetIsInAPose = false;
 	constexpr bool bEstimateJointsFromMesh = false;
 		
 	TMap<int32, FVector3f> KeyPointCorrespondences = GetKeyPointCorrespondencesFromCharacter();
@@ -153,9 +152,9 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform()
 		.BodyVertexIndices = TargetBodyVertexIndices,
 		.BodyJointRotations = TargetBodyJointRotations,
 		.KeyPointTargets = KeyPointCorrespondences,
-		.bTargetIsInAPose = bTargetIsInAPose,
 		.bEstimateBodyJointsFromMesh = bEstimateJointsFromMesh,
-		.HeadVertices = TargetHeadVertices
+		.HeadVertices = TargetHeadVertices,
+		.BodyConformSolveSettings = BodySolveSettings
 	};
 
 	const bool bConformStarted = Subsystem->ConformTargetMeshesAsync(MetaHumanCharacter, ConformTargetParams);
@@ -203,6 +202,33 @@ bool UMetaHumanCharacterEditorMeshImportToolProperties::CanStartMeshConform() co
 	
 	bool bIsProcessing = UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(MetaHumanCharacter) == EMetaHumanCharacterRigState::RigPending;
 	return bMeshIsValid && !bIsProcessing;
+}
+
+void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
+{
+	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+	check(MetaHumanCharacter);
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	
+	FRefinementTargetParams RefinementParams;
+	RefinementParams.RefinementSettings = RefinementSettings;
+	TObjectPtr<UObject> BodyStaticOrSkelMesh = bUseCharacterParts ? BodyMesh.LoadSynchronous() : CombinedMesh.LoadSynchronous();	
+	if (FMeshDescription* MeshDescription = UE::MetaHuman::GetMeshDescription(BodyStaticOrSkelMesh))
+	{
+		RefinementParams.BodyVertices = UE::MetaHuman::GetMeshVertexPositions(MeshDescription);
+		RefinementParams.BodyVertexIndices = UE::MetaHuman::GetMeshVertexIndices(MeshDescription);
+	}
+	
+	const bool bRefinementStarted = Subsystem->RefineVerticesToTargeAsync(MetaHumanCharacter, RefinementParams);
+	if (bRefinementStarted)
+	{
+		UpdateClothVisibility(MetaHumanCharacter, true);
+	}
+	else
+	{
+		DisplayError( LOCTEXT("FailedToStartVertexRefinement", "Failed to Start Vertex Refinement"));
+	}
 }
 
 void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(bool bInSuccess)
@@ -389,6 +415,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 
 void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutdownType)
 {
+	UMetaHumanCharacterEditorSubsystem::Get()->CancelMeshAsyncProcess(MetaHumanCharacter);
+	
 	KeyPointsMechanic3D->Shutdown();
 	ContourMechanic->Shutdown();
 	MeshTargetScene->Shutdown();
@@ -578,6 +606,10 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		}
 
 		
+	}
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, GlobalDelta))
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->SetBodyGlobalDeltaScale(MetaHumanCharacter, MeshImportProperties->GlobalDelta);
 	}
 
 	UpdateMeshLocationFromOffset();
