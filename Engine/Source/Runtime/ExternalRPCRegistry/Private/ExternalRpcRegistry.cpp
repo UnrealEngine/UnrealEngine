@@ -313,7 +313,7 @@ void UExternalRpcRegistry::RegisterNewRoute(FExternalRouteInfo InRouteInfo, cons
 		{
 			if (!bOverrideIfBound)
 			{
-				UE_LOG(LogExternalRpcRegistry, Error, TEXT("Failed to bind route with friendly key %s - a route at location %s already exists."), *RoutePortName.ToString(), *InRouteInfo.RoutePath.GetPath());
+				UE_LOG(LogExternalRpcRegistry, Warning, TEXT("Route with friendly key %s already exists at location %s - skipping duplicate registration."), *RoutePortName.ToString(), *InRouteInfo.RoutePath.GetPath());
 				return;
 			}
 			UE_LOG(LogExternalRpcRegistry, Log, TEXT("Overwriting route at friendly key %s - from %s to %s "), *RoutePortName.ToString(), *RegisteredRoutes[RoutePortName].Handle->Path, *InRouteInfo.RoutePath.GetPath());
