@@ -46,7 +46,7 @@ const FName FSequencerFilterBar::SharedIdentifier = TEXT("SharedSequencerTrackFi
 
 int32 FSequencerFilterBar::InstanceCount = 0;
 
-FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer)
+FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer, FString InSubIdentifier)
 	: Sequencer(InSequencer)
 	, CommandList(MakeShared<FUICommandList>())
 	, ClassTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ActorTypeFilterCategory", "Actor Type Filters"), FText()))
@@ -63,6 +63,7 @@ FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer)
 	, ModifiedFilter(MakeShared<FSequencerTrackFilter_Modified>(*this, MiscCategory))
 	, FilterMenu(MakeShared<FSequencerTrackFilterMenu>())
 	, FilterData(FString())
+	, SubIdentifier(MoveTemp(InSubIdentifier))
 {
 	InstanceCount++;
 
@@ -78,6 +79,11 @@ FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer)
 	CreateDefaultFilters();
 
 	CreateCustomTextFiltersFromConfig();
+	
+	FilterData.OnChangeFilterState().AddLambda([this](const TViewModelPtr<IOutlinerExtension>& InItem, bool bIsFilteredOut)
+	{
+		ChangeOutlinerExtensionFilterStateEvent.Broadcast(InItem, bIsFilteredOut);
+	});
 }
 
 FSequencerFilterBar::~FSequencerFilterBar()
@@ -308,7 +314,10 @@ FName FSequencerFilterBar::GetIdentifier() const
 {
 	if (const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings())
 	{
-		return *SequencerSettings->GetName();
+		return SubIdentifier.IsEmpty() 
+			? *SequencerSettings->GetName()
+			// E.g. "LevelSequencerEditor.Linked"
+			: *FString::Printf(TEXT("%s.%s"), *SequencerSettings->GetName(), *SubIdentifier);
 	}
 	return TEXT("SequencerMain");
 }
@@ -411,8 +420,6 @@ bool FSequencerFilterBar::HasIsolatedTracks() const
 
 void FSequencerFilterBar::RequestFilterUpdate()
 {
-	Sequencer.GetNodeTree()->RequestFilterUpdate();
-	
 	RequestUpdateEvent.Broadcast();
 }
 
@@ -1410,7 +1417,7 @@ const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 	{
 		if (const TViewModelPtr<IOutlinerExtension> SpacerNode = CastViewModelChecked<IOutlinerExtension>(SequenceModel->GetBottomSpacer()))
 		{
-			SpacerNode->SetFilteredOut(false);
+			ChangeOutlinerExtensionFilterStateEvent.Broadcast(SpacerNode, false);
 		}
 	}
 	

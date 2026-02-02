@@ -1,0 +1,48 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
+#include "Templates/SharedPointer.h"
+
+class FSequencer;
+class FSequencerFilterBar;
+
+namespace UE::Sequencer
+{
+class FLinkedFilterViewModel : public ILinkedFilterViewModel
+{
+public:
+	
+	explicit FLinkedFilterViewModel(
+		const TSharedRef<FSequencerFilterBar>& InSharedFilterBar,
+		const TSharedRef<FSequencerFilterBar>& InInstancedFilterBar
+		);
+	
+	TSharedRef<FSequencerFilterBar> GetActiveFilterBarImpl() const;
+	TSharedRef<FSequencerFilterBar> GetLinkedFilterBarImpl() const;
+	TSharedRef<FSequencerFilterBar> GetInstancedFilterBarImpl() const;
+	
+	//~ Begin ILinkedFilterViewModel
+	virtual void SetFilterMode(ELinkedFilterMode InNewMode) override;
+	virtual ELinkedFilterMode GetFilterMode() const override { return FilterMode; }
+	virtual TSharedRef<ISequencerTrackFilters> GetActiveFilterBar() const override;
+	virtual TSharedRef<ISequencerTrackFilters> GetLinkedFilterBar() const override;
+	virtual TSharedRef<ISequencerTrackFilters> GetInstancedFilterBar() const override;
+	virtual FSimpleMulticastDelegate& OnFilterModeChanged() override { return OnFilterModeChangedDelegate; }
+	//~ End ILinkedFilterViewModel
+	
+private:
+	
+	/** The filter bar instance that is shared across all UI. Other UI can choose to link to this instance. */
+	const TSharedRef<FSequencerFilterBar> LinkedFilterBar;
+	/** The filter bar instance that is owned by the particular view that is displaying the filters, e.g. Curve Editor. */
+	const TSharedRef<FSequencerFilterBar> InstancedFilterBar;
+	
+	/** The current filter mode. It determines which filter bar instance is used. */
+	ELinkedFilterMode FilterMode = ELinkedFilterMode::Linked;
+	
+	/** Event when the filter mode changes, i.e. the instance returned by GetActiveFilterBar changes. */
+	FSimpleMulticastDelegate OnFilterModeChangedDelegate;
+};
+} // namespace UE::Sequencer

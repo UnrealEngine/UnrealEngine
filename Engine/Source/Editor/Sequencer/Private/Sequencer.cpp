@@ -188,6 +188,10 @@
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "Bindings/MovieSceneReplaceableActorBinding.h"
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
+#include "Filters/SequencerTrackFilterCommands.h"
+#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "MVVM/ViewModels/LinkedFilteringMediator.h"
+#include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
 #include "TrackEditors/TimeWarpTrackEditor.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
 
@@ -624,8 +628,8 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 		DeferredSignedObjectChangeHandler = MakeShared<FDeferredSignedObjectChangeHandler>();
 		UMovieSceneSignedObject::SetDeferredHandler(DeferredSignedObjectChangeHandler);
 	}
-
-	ViewModel = MakeShared<FSequencerEditorViewModel>(SharedThisRef, GetHostCapabilities());
+	
+	ViewModel = MakeShared<FSequencerEditorViewModelImpl>(SharedThisRef, GetHostCapabilities());
 	ViewModel->InitializeEditor();
 	ViewModel->SetSequence(InitParams.RootSequence);
 	ViewModel->GetRootSequenceModel()->InitializeExtensions();
@@ -650,8 +654,6 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	{
 		Settings->SetLoopMode(SLM_LoopSelectionRange);
 	}
-
-	FilterBar = MakeShared<FSequencerFilterBar>(*this);
 
 	// Make internal widgets
 	SequencerWidget = SNew( SSequencer, SharedThis( this ) )
@@ -904,8 +906,6 @@ FSequencer::~FSequencer()
 
 	TrackEditors.Empty();
 
-	FilterBar.Reset();
-
 	RootTemplateInstance.TearDown();
 }
 
@@ -946,8 +946,6 @@ void FSequencer::Close()
 
 	SequencerWidget.Reset();
 	TrackEditors.Empty();
-
-	FilterBar.Reset();
 
 	GUnrealEd->UpdatePivotLocationForSelection();
 
@@ -6305,6 +6303,7 @@ bool FSequencer::OnRequestNodeDeleted( TSharedRef<FViewModel> NodeToBeDeleted, c
 
 		const TViewModelPtr<IOutlinerExtension> OutlinerItem = NodeToBeDeleted->CastThisShared<IOutlinerExtension>();
 
+		const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
 		if (FilterBar->HasIsolatedTracks())
 		{
 			FilterBar->UnisolateTracks({ OutlinerItem });
@@ -6887,8 +6886,8 @@ void FSequencer::AddNodesToExistingNodeGroup(TArrayView<const UE::Sequencer::TWe
 
 void FSequencer::ClearFilters()
 {
-	FilterBar->SetTextFilterString(FString());
-	FilterBar->EnableFilters(false);
+	GetFilterBar()->SetTextFilterString(FString());
+	GetFilterBar()->EnableFilters(false);
 	GetSequencerSettings()->SetShowSelectedNodesOnly(false);
 
 	UMovieSceneSequence* FocusedMovieSequence = GetFocusedMovieSceneSequence();
@@ -8973,6 +8972,7 @@ void FSequencer::ObjectImplicitlyRemoved(UObject* InObject) const
 
 void FSequencer::SetTrackFilterEnabled(const FText& InFilterName, bool bInEnabled)
 {
+	const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
 	if (const TSharedPtr<FSequencerTrackFilter> Filter = FilterBar->FindFilterByDisplayName(InFilterName.ToString()))
 	{
 		FilterBar->SetFilterEnabled(Filter.ToSharedRef(), bInEnabled, true);
@@ -8981,6 +8981,7 @@ void FSequencer::SetTrackFilterEnabled(const FText& InFilterName, bool bInEnable
 
 bool FSequencer::IsTrackFilterEnabled(const FText& InFilterName) const
 {
+	const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
 	if (const TSharedPtr<FSequencerTrackFilter> Filter = FilterBar->FindFilterByDisplayName(InFilterName.ToString()))
 	{
 		return FilterBar->IsFilterEnabled(Filter.ToSharedRef());
@@ -8990,6 +8991,7 @@ bool FSequencer::IsTrackFilterEnabled(const FText& InFilterName) const
 
 TArray<FText> FSequencer::GetTrackFilterNames() const
 {
+	const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
 	return FilterBar->GetFilterDisplayNames();
 }
 
@@ -9607,6 +9609,7 @@ void FSequencer::OnAddBinding(const FGuid& ObjectBinding, UMovieScene* MovieScen
 
 	NodeTree->SortAllNodesAndDescendants();
 
+	const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
 	if (FilterBar->HasIsolatedTracks())
 	{
 		for (const TViewModelPtr<IObjectBindingExtension>& ObjectBindingItem : NodeTree->GetRootNode()->GetDescendantsOfType<IObjectBindingExtension>())
@@ -9673,6 +9676,7 @@ void FSequencer::OnAddTrack(const TWeakObjectPtr<UMovieSceneTrack>&InTrack, cons
 
 	NodeTree->SortAllNodesAndDescendants();
 
+	const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar();
 	if (FilterBar->HasIsolatedTracks())
 	{
 		SequencerWidget->AddNewNodePathsToIsolate({ NewNodePath });
@@ -12292,8 +12296,8 @@ void FSequencer::BindCommands()
 
 	// bind widget specific commands
 	SequencerWidget->BindCommands(SequencerCommandBindings, CurveEditorSharedBindings);
-
-	FilterBar->BindCommands();
+	
+	ViewModel->GetFilterMediator()->BindCommands();
 }
 
 void FSequencer::BuildAddTrackMenu(class FMenuBuilder& MenuBuilder)
@@ -12992,12 +12996,12 @@ FText FSequencer::GetSidebarSelectionDrawerToolTipText() const
 
 TSharedRef<ISequencerTrackFilters> FSequencer::GetFilterInterface() const
 {
-	return FilterBar.ToSharedRef();
+	return GetFilterBar();
 }
 
 TSharedRef<FSequencerFilterBar> FSequencer::GetFilterBar() const
 {
-	return FilterBar.ToSharedRef();
+	return ViewModel->GetLinkedFilterViewModelImpl()->GetActiveFilterBarImpl();
 }
 
 EVisibility FSequencer::GetPlayRateComboVisibility() const

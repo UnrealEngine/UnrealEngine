@@ -103,6 +103,7 @@ namespace UE
 		struct FViewModelTypeID;
 		class FSequenceModel;
 		class FSequencerEditorViewModel;
+		class FSequencerEditorViewModelImpl;
 		class FViewModel;
 		class FSequencerSelection;
 
@@ -247,6 +248,11 @@ public:
 	TSharedRef<FSequencerNodeTree> GetNodeTree()
 	{
 		return NodeTree;
+	}
+	
+	TSharedRef<UE::Sequencer::FSequencerEditorViewModelImpl> GetViewModelImpl() const
+	{
+		return ViewModel.ToSharedRef();
 	}
 
 	FObjectBindingTagCache* GetObjectBindingTagCache()
@@ -1625,7 +1631,7 @@ private:
 
 	TUniquePtr<FObjectBindingTagCache> ObjectBindingTagCache;
 
-	TSharedPtr<UE::Sequencer::FSequencerEditorViewModel> ViewModel;
+	TSharedPtr<UE::Sequencer::FSequencerEditorViewModelImpl> ViewModel;
 
 	struct FCachedViewState
 	{
@@ -1659,8 +1665,6 @@ private:
 
 	/** Delegate that is called when selection limiting has been toggled on or off */
 	FOnViewportSelectionLimitedChanged OnSelectionLimitedChangedDelegate;
-
-	TSharedPtr<FSequencerFilterBar> FilterBar;
 
 	enum class ETimeControllerState
 	{

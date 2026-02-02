@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Filters/CustomTextFilters.h"
+#include "Filters/FilterBarDelegates.h"
 #include "Filters/ISequencerTrackFilters.h"
 #include "Filters/SequencerFilterData.h"
 #include "Filters/SequencerTrackFilterBase.h"
@@ -47,8 +48,16 @@ public:
 	
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter>& /*InFilter*/);
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerCustomTextFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter_CustomText>& /*InFilter*/);
+	
+	
 
-	FSequencerFilterBar(FSequencer& InSequencer);
+	/**
+	 * @param InSequencer The owning Sequencer instance 
+	 * @param InSubIdentifier Used to identify config entries. This is relevant saving settings to config entries corresponding to linked & instanced
+	 *	filtering. The config entry has the format "{0}.{1}" where {0} = FSequencer::Settings->GetName(), and {1} is SubIdentifier. If empty, only the
+	 *	settings name is used, i.e. FSequencer::Settings->GetName().
+	 */
+	explicit FSequencerFilterBar(FSequencer& InSequencer, FString InSubIdentifier = TEXT(""));
 	virtual ~FSequencerFilterBar() override;
 
 	void BindCommands();
@@ -239,6 +248,7 @@ public:
 	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
 	virtual FSimpleMulticastDelegate& OnTextFilterTextChanged() override { return OnTextFilterTextChangedEvent; }
 	virtual FMuteStateChangedDelegate& OnMuteFiltersChanged() override { return OnMuteFiltersChangedEvent; }
+	UE::Sequencer::FChangeOutlinerExtensionFilterState& OnChangeOutlinerExtensionFilterState() { return ChangeOutlinerExtensionFilterStateEvent; }
 	
 	virtual void OpenTextExpressionHelp() override;
 	virtual void SaveCurrentFilterSetAsCustomTextFilter() override;
@@ -300,10 +310,21 @@ protected:
 	FSimpleMulticastDelegate RequestUpdateEvent;
 	FSimpleMulticastDelegate OnTextFilterTextChangedEvent;
 	FMuteStateChangedDelegate OnMuteFiltersChangedEvent;
+	/** Broadcasts when the filter state of IOutlinerExtension is changed. */
+	UE::Sequencer::FChangeOutlinerExtensionFilterState ChangeOutlinerExtensionFilterStateEvent;
 
 private:
 	
 	static int32 InstanceCount;
+	
+	/**
+	 * Used to build the config entry for the filters.
+	 * This is relevant for the settings to use for reading and saving config.
+	 * 
+	 * The final key is "{0}.{1}" where {0} = FSequencer::Settings->GetFName(), and {1} is SubIdentifier.
+	 * Examples: "LevelSequenceEditor.Linked", "LevelSequenceEditor.Instanced".
+	 */
+	const FString SubIdentifier;
 	
 	/** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */
 	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;

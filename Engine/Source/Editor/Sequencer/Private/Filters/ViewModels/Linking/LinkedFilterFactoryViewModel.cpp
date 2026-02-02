@@ -1,0 +1,28 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "LinkedFilterFactoryViewModel.h"
+
+#include "LinkedFilterViewModel.h"
+#include "Filters/ViewModels/Linking/MakeLinkedFilterViewModelArgs.h"
+
+namespace UE::Sequencer
+{
+FLinkedFilterFactoryViewModel::FLinkedFilterFactoryViewModel(
+	FSequencer& InSequencer UE_LIFETIMEBOUND,
+	const TSharedRef<FSequencerFilterBar>& InSharedFilterBar
+	)
+	: Sequencer(InSequencer)
+	, SharedFilterBar(InSharedFilterBar)
+{}
+
+TSharedRef<FLinkedFilterViewModel> FLinkedFilterFactoryViewModel::MakeFilteringModelImpl(const FMakeLinkedFilterViewModelArgs& InArgs) const
+{
+	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = MakeShared<FSequencerFilterBar>(Sequencer, InArgs.ConfigSubIdentifier);
+	return MakeShared<FLinkedFilterViewModel>(SharedFilterBar, InstancedFilterBar);
+}
+
+TSharedRef<ILinkedFilterViewModel> FLinkedFilterFactoryViewModel::MakeFilteringModel(const FMakeLinkedFilterViewModelArgs& InArgs)
+{
+	return MakeFilteringModelImpl(InArgs);
+}
+} // namespace UE::Sequencer

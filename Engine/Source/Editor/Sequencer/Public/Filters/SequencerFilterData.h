@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "FilterBarDelegates.h"
 #include "MovieSceneTrack.h"
 #include "MVVM/ViewModelPtr.h"
 
@@ -57,6 +58,9 @@ struct FSequencerFilterData
 	TMap<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension>> ResolvedTracks;
 	TMap<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>, TWeakObjectPtr<UMovieSceneTrack>> ResolvedTrackObjects;
 	TMap<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>, TWeakObjectPtr<>> ResolvedObjects;
+	
+	/** Broadcasts when the filter state of IOutlinerExtension is changed. */
+	UE::Sequencer::FChangeOutlinerExtensionFilterState& OnChangeFilterState() { return ChangeFilterStateEvent; }
 
 protected:
 	FString RawFilterText;
@@ -65,6 +69,9 @@ protected:
 
 	/** Nodes to be displayed in the UI */
 	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> FilterInNodes;
+	
+	/** Broadcasts when the filter state of IOutlinerExtension is changed. */
+	UE::Sequencer::FChangeOutlinerExtensionFilterState ChangeFilterStateEvent;
 };
 
 #undef UE_API

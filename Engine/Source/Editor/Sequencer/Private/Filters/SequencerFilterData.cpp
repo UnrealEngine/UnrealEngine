@@ -69,7 +69,7 @@ void FSequencerFilterData::FilterInNode(TWeakViewModelPtr<IOutlinerExtension> In
 
 	if (const TViewModelPtr<IOutlinerExtension> Node = InNodeWeak.Pin())
 	{
-		Node->SetFilteredOut(false);
+		ChangeFilterStateEvent.Broadcast(Node, false);
 	}
 }
 
@@ -83,7 +83,7 @@ void FSequencerFilterData::FilterOutNode(TWeakViewModelPtr<IOutlinerExtension> I
 
 	if (const TViewModelPtr<IOutlinerExtension> Node = InNodeWeak.Pin())
 	{
-		Node->SetFilteredOut(true);
+		ChangeFilterStateEvent.Broadcast(Node, true);
 	}
 }
 
