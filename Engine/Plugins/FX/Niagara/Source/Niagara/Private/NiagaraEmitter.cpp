@@ -215,7 +215,6 @@ void FVersionedNiagaraEmitterData::CopyFrom(const FVersionedNiagaraEmitterData& 
 #if STATS
 	StatDatabase.Init();
 #endif
-	RuntimeEstimation.Init();
 }
 
 FName GetVersionedName(const FString& BaseName, const FNiagaraAssetVersion& VersionPostfix)
@@ -702,7 +701,6 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 #if STATS
 	StatDatabase.Init();
 #endif
-	RuntimeEstimation.Init();
 
 #if WITH_EDITORONLY_DATA
 	//Force old data to not update Initial values to maintain existing behavior.
@@ -1169,7 +1167,6 @@ void UNiagaraEmitter::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 #if STATS
 		Data.StatDatabase.Init();
 #endif
-		Data.RuntimeEstimation.Init();
 	}
 }
 
@@ -1195,7 +1192,6 @@ void UNiagaraEmitter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 #if STATS
 		Data.StatDatabase.Init();
 #endif
-		Data.RuntimeEstimation.Init();
 		Data.UpdateDebugName(*this, nullptr);
 	}
 	UpdateChangeId(TEXT("PostEditChangeProperty"));
@@ -2762,8 +2758,6 @@ FGuid UNiagaraEmitter::AddNewVersion(int32 MajorVersion, int32 MinorVersion)
 #if STATS
 			NewVersionData.StatDatabase.Init();
 #endif
-			NewVersionData.RuntimeEstimation.Init();
-			
 			break;
 		}
 	}
@@ -3481,15 +3475,15 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 	return RuntimeEstimation.AllocationEstimate;
 }
 
+FMemoryRuntimeEstimation::FMemoryRuntimeEstimation()
+{
+	EstimationCriticalSection = MakeShared<FCriticalSection>();
+}
+
 FCriticalSection* FMemoryRuntimeEstimation::GetCriticalSection()
 {
 	ensure(EstimationCriticalSection.IsValid());
 	return EstimationCriticalSection.Get();
-}
-
-void FMemoryRuntimeEstimation::Init()
-{
-	EstimationCriticalSection = MakeShared<FCriticalSection>();
 }
 
 void UNiagaraEmitter::UpdateStatID() const

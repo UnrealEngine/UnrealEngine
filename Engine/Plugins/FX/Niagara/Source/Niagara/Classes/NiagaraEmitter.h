@@ -231,7 +231,7 @@ struct FMemoryRuntimeEstimation
 	std::atomic<bool> IsEstimationDirty = false;
 	int32 AllocationEstimate = 0;
 
-	FMemoryRuntimeEstimation() = default;
+	FMemoryRuntimeEstimation();
 	FMemoryRuntimeEstimation(const FMemoryRuntimeEstimation& Other) { *this = Other; }
 
 	FMemoryRuntimeEstimation& operator=(const FMemoryRuntimeEstimation& Other)
@@ -258,7 +258,7 @@ struct FMemoryRuntimeEstimation
 	}
 
 	NIAGARA_API FCriticalSection* GetCriticalSection();
-	NIAGARA_API void Init();
+
 private:
 	TSharedPtr<FCriticalSection> EstimationCriticalSection;
 };
