@@ -1649,7 +1649,19 @@ bool FNiagaraTypeDefinition::Serialize(FArchive& Ar)
 
 void FNiagaraTypeDefinition::GeneratePathNameHash()
 {
-	UnderlyingTypePathNameHash = GetTypeHash(GetFullNameSafe(ClassStructOrEnum));
+	if (ClassStructOrEnum)
+	{
+		UnderlyingTypePathNameHash = GetTypeHash(ClassStructOrEnum->GetFName());
+		const UObject* Parent = ClassStructOrEnum;
+		while ((Parent = Parent->GetOuter()) != nullptr)
+		{
+			UnderlyingTypePathNameHash = HashCombineFast(UnderlyingTypePathNameHash, GetTypeHash(Parent->GetFName()));
+		}
+	}
+	else
+	{
+		UnderlyingTypePathNameHash = GetTypeHash(NAME_None);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////
