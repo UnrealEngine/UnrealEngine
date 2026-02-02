@@ -10,8 +10,6 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
-#pragma warning disable CA1849
-
 namespace UnrealBuildTool
 {
 	/// <summary>
@@ -60,14 +58,14 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Acquire a different mutex to the regular UBT instance, since this mode will be called as part of a build. We need the mutex to ensure that building two modular configurations 
 			// in parallel don't clash over writing shared *.modules files (eg. DebugGame and Development editors).
 			string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_WriteMetadata", Unreal.RootDirectory);
 			using (new GlobalSingleInstanceMutex(MutexName, true))
 			{
-				return ExecuteInternal(Arguments, Logger);
+				return await ExecuteInternal(Arguments, Logger);
 			}
 		}
 
@@ -77,14 +75,14 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Exit code</returns>
-		private static Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
+		private static async Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Read the target info
 			FileReference FilePath = Arguments.GetFileReference("-Input=");
 			WriteMetadataTargetInfo TargetInfo;
 			using (FileStream FileStream = FileReference.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
 			{
-				WriteMetadataTargetInfo? MaybeTargetInfo = JsonSerializer.Deserialize<WriteMetadataTargetInfo>(FileStream, SerializerOptions);
+				WriteMetadataTargetInfo? MaybeTargetInfo = await JsonSerializer.DeserializeAsync<WriteMetadataTargetInfo>(FileStream, SerializerOptions);
 				TargetInfo = MaybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", FilePath);
 			}
 
@@ -157,7 +155,7 @@ namespace UnrealBuildTool
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
 						if (bNoManifestChanges)
 						{
-							string CurrentText = FileReference.ReadAllText(ManifestFile);
+							string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
 							if (CurrentText != OutputText)
 							{
 								Logger.LogError(
@@ -169,7 +167,7 @@ namespace UnrealBuildTool
 						}
 
 						// Write it to disk
-						FileReference.WriteAllText(ManifestFile, OutputText);
+						await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
 					}
 				}
 			}
@@ -201,7 +199,7 @@ namespace UnrealBuildTool
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
 						if (bNoManifestChanges)
 						{
-							string CurrentText = FileReference.ReadAllText(ManifestFile);
+							string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
 							if (CurrentText != OutputText)
 							{
 								Logger.LogError(
@@ -213,7 +211,7 @@ namespace UnrealBuildTool
 						}
 
 						// Write it to disk
-						FileReference.WriteAllText(ManifestFile, OutputText);
+						await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
 					}
 				}
 			}
@@ -234,7 +232,7 @@ namespace UnrealBuildTool
 				TargetInfo.Receipt.Write(TargetInfo.ReceiptFile);
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 
 		/// <summary>
