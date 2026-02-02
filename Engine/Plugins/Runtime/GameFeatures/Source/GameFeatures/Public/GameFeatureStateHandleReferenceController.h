@@ -38,9 +38,6 @@ public:
 	/** Removes all the GFPs references held by this list of handles, and will empty out the StateHandle list */
 	UE_API void ResetGameFeatureStateHandle(const FGameFeatureStateHandle& StateHandle, TFunction<void(bool)> OnComplete = [](bool) {});
 
-	/** Removes a single GFP references held by this list of handles, and will empty out the StateHandle list */
-	UE_API void ResetSingleGameFeatureStateHandle(const FGameFeatureStateHandle& StateHandle, const FString& PluginURL, TFunction<void(bool)> OnComplete = [](bool) {});
-
 	/** Adds or Updates the GFP URL to the PluginState */
 	UE_API void AddOrUpdateReference(const FGameFeatureStateHandle& StateHandle, const FString& GameFeaturePluginURL, EGameFeaturePluginState PluginState, bool bCollectDepends = true);
 

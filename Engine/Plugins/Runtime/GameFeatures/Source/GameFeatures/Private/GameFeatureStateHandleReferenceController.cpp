@@ -703,34 +703,6 @@ void FGameFeatureStateHandleReferenceController::ResetGameFeatureStateHandle(con
 	}
 }
 
-void FGameFeatureStateHandleReferenceController::ResetSingleGameFeatureStateHandle(const FGameFeatureStateHandle& StateHandle, const FString& PluginURL, TFunction<void(bool)> OnComplete)
-{
-	if (!IsLifetimeControlEnabled())
-	{
-		OnComplete(true);
-	}
-	else if (IsEngineExitRequested())
-	{
-		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Requesting a reset on %s but the Engine is Exiting. This should have likely been done before we existed the Engine. StateHandle Owner '%s'"), *PluginURL, *StateHandle.ToString());
-		OnComplete(true);
-	}
-	else
-	{
-		FScopeLock Lock(&Internal->StateHandlesLock);
-		if (FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandle.GetUniqueId()))
-		{
-			FString PluginName = GetPluginNameFromURL(PluginURL);
-			InternalHandle->Remove(PluginName);
-
-			RemoveReferences(StateHandle, TArray<FString>{ PluginName }, OnComplete);
-		}
-		else
-		{
-			OnComplete(false);
-		}
-	}
-}
-
 void FGameFeatureStateHandleReferenceController::MergeGameFeatureStateHandle(const FGameFeatureStateHandle& From, const FGameFeatureStateHandle& To)
 {
 	if (From == To)
