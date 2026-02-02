@@ -28,7 +28,40 @@ FMonitoredProcess::FMonitoredProcess( const FString& InURL, const FString& InPar
 { 
 }
 
- 
+bool FMonitoredProcess::RunProcessSynchronous( const FString& InURL, const FString& InParams, TArray<FString>& OutOutput, float Timeout/*0.f*/ )
+{
+	FMonitoredProcess MonitoredProcess(InURL, InParams, /*InHidden=*/true);
+
+	MonitoredProcess.OnOutput().BindLambda([&OutOutput](const FString& Output)
+		{
+			OutOutput.Add(Output);
+		});
+
+	if (!MonitoredProcess.Launch())
+	{
+		return false;
+	}
+
+	double StartTime = FPlatformTime::Seconds();
+	while (MonitoredProcess.Update())
+	{
+		if (Timeout > 0.f)
+		{
+			if ((FPlatformTime::Seconds() - StartTime) >= Timeout)
+			{
+				MonitoredProcess.Cancel(true);
+				return false;
+			}
+		}
+		FPlatformProcess::Sleep(0.01f);
+	}
+
+	// Add any remaining unprocessed output.
+	OutOutput.Add(MonitoredProcess.GetFullOutputWithoutDelegate());
+
+	return MonitoredProcess.GetReturnCode() == 0;
+}
+
 FMonitoredProcess::~FMonitoredProcess()
 {
 	if (bIsRunning)
@@ -42,7 +75,6 @@ FMonitoredProcess::~FMonitoredProcess()
 		delete Thread;
 	}
 }
-
 
 /* FMonitoredProcess interface
  *****************************************************************************/
