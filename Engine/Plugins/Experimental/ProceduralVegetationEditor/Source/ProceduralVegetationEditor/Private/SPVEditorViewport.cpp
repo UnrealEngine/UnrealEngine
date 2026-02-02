@@ -820,7 +820,7 @@ FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 							RenderModeSelectionSection.AddSubMenu(
 								TEXT("DebugModeSection"),
 								LOCTEXT("DebugModeSelectionSubSectionLabel", "Debug Visualizations"),
-								LOCTEXT("DebugModeSelectionSubSectionLabel", "Toggle Debug Visualizations"),
+								LOCTEXT("DebugModeSelectionSubSectionLabelToolTip", "Toggle Debug Visualizations"),
 								FNewToolMenuDelegate::CreateSPLambda(this,
 									[this](UToolMenu* SubMenu)
 										{
