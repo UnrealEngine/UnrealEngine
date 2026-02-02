@@ -23,8 +23,9 @@ class UPCGUserParametersData : public UPCGData
 	GENERATED_BODY()
 
 public:
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoOther)
+
 	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Other; }
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override { AddUIDToCrc(Ar); }
 	// ~End UPCGData interface
 

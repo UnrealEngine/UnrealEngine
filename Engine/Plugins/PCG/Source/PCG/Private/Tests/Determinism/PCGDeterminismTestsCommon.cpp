@@ -1433,19 +1433,14 @@ namespace PCGDeterminismTests
 
 	bool DataTypeIsComparable(FPCGDataTypeIdentifier DataType)
 	{
-		// Data types that don't need to be compared
-		if (DataType == EPCGDataType::None || DataType == EPCGDataType::Other || DataType == EPCGDataType::Settings)
-		{
-			return false;
-		}
-
-		// Comparable data types
-		if (!!(DataType & (EPCGDataType::Param | EPCGDataType::Spatial)))
+		// Comparable data types (Param and Spatial)
+		const FPCGDataTypeIdentifier ValidTypes = FPCGDataTypeIdentifier::Construct(FPCGDataTypeInfoParam::AsId(), FPCGDataTypeInfoSpatial::AsId());
+		if (DataType.Intersects(ValidTypes))
 		{
 			return true;
 		}
 
-		UE_LOG(LogPCG, Warning, TEXT("Unknown data comparison type: %s"), *DataType.ToString());
+		UE_LOG(LogPCG, Warning, TEXT("Unknown determinism data comparison type: %s"), *DataType.ToString());
 		return false;
 	}
 
@@ -1579,29 +1574,35 @@ namespace PCGDeterminismTests
 			return ComparisonIsUnimplemented;
 		}
 
-		if (DataType == EPCGDataType::Param)
+		if (DataType.IsSameType(FPCGDataTypeInfoParam::AsId()))
 		{
 			return ParamDataIsIdentical;
 		}
 
-		switch (DeterminismLevel)
+		if (DataType.IsChildOf(FPCGDataTypeInfoSpatial::AsId()))
 		{
-		case EDeterminismLevel::OrderOrthogonal:
-			return SpatialDataIsOrthogonal;
-		case EDeterminismLevel::OrderConsistent:
-			return SpatialDataIsConsistent;
-		case EDeterminismLevel::OrderIndependent:
-			return SpatialDataIsIdentical;
-		default:
-			UE_LOG(LogPCG, Warning, TEXT("Comparable PCG DataType has no 'data comparison function'."));
-			return ComparisonIsUnimplemented;
+			switch (DeterminismLevel)
+			{
+				case EDeterminismLevel::OrderOrthogonal:
+					return SpatialDataIsOrthogonal;
+				case EDeterminismLevel::OrderConsistent:
+					return SpatialDataIsConsistent;
+				case EDeterminismLevel::OrderIndependent:
+					return SpatialDataIsIdentical;
+				default:
+					UE_LOG(LogPCG, Warning, TEXT("Comparable PCG DataType has no 'data comparison function'."));
+					return ComparisonIsUnimplemented;
+			}
 		}
+
+		UE_LOG(LogPCG, Warning, TEXT("Can not compare non-spatial or non-param data: %s"), *DataType.ToString());
+		return ComparisonIsUnimplemented;
 	}
 
 	TFunction<bool(const UPCGData*, const UPCGData*)> GetDataCollectionCompareFunction(FPCGDataTypeIdentifier DataType)
 	{
 		// TODO: Currently only spatial data is comparable. Other types to be added.
-		if (!DataTypeIsComparable(DataType) || !(DataType & EPCGDataType::Spatial))
+		if (!DataTypeIsComparable(DataType) || !DataType.IsChildOf(FPCGDataTypeInfoSpatial::AsId()))
 		{
 			// Should never reach here
 			UE_LOG(LogPCG, Warning, TEXT("Attempting to compare incomparable data."));
