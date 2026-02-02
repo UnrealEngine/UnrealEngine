@@ -99,5 +99,5 @@ public:
 
 public:
 	UPROPERTY(EditAnywhere, Category = TransformProvider)
-	bool bEnabled;
+	bool bEnabled = true;
 };
