@@ -1619,6 +1619,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		// Disable indirect if the current axis is none
 		if (TargetAxes == EAxisList::None)
 		{
+			OnClickRelease(Input, true);
 			bIndirectManipulation = false;
 			return;
 		}
@@ -1633,7 +1634,15 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 
 		if (HitPart != GetCurrentModeLastHitPart())
 		{
-			OnClickRelease(Input, true);
+			if (bInInteraction)
+			{
+				if (!IndirectClickDragBehavior->IsDragging())
+				{
+					OnClickRelease(Input, true);
+				}
+				IndirectClickDragBehavior->ResetDrag(Input);
+			}
+			
 			LastHitPart = HitPart;
 			OnClickPress(Input);
 		}

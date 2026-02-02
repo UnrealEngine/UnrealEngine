@@ -188,6 +188,18 @@ void UViewportClickDragBehavior::SetUsesUnboundedCursor(TAttribute<bool> InUsesU
 	UnboundedCursor = InUsesUnboundedCursor;
 }
 
+void UViewportClickDragBehavior::ResetDrag(const FInputDeviceState& InputState)
+{
+	if (bDragging)
+	{
+		OnDragEndInternal(InputState, {});
+		bDragging = false;
+	}
+	
+	MouseDownPosition = GetMousePosition(InputState);
+	MouseTraveledDistance = 0.0f;
+}
+
 namespace UE::Editor::ViewportInteractions::Private
 {
 	FDeviceButtonState DownState(const FKey& InKey, bool bInDown)
@@ -343,7 +355,7 @@ bool UViewportClickDragBehavior::HasMovedEnoughForDrag() const
 	if (const float* TraveledDistance = MouseTraveledDistance.GetPtrOrNull())
 	{
 		const float Override = UE::Editor::ViewportInteractions::DragThresholdOverride.GetValueOnAnyThread();
-		const float EffectiveThreshold = Override >= 0.0f ? Override : ClickDistanceThreshold;
+		const float EffectiveThreshold = Override >= 0.0f ? Override : DragDistanceThreshold;
 	
 		if (*TraveledDistance > EffectiveThreshold)
 		{

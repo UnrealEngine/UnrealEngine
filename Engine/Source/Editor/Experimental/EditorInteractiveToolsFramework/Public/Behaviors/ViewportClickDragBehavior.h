@@ -168,6 +168,11 @@ public:
 	 */
 	UE_API void SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor);
 
+	/**
+	 * Reset drag state and tracked drag distance. Calls OnDragEnd() but does not exit the behavior.
+	 */
+	UE_API void ResetDrag(const FInputDeviceState& InputState);
+
 	bool IsDragging() const { return bDragging; }
 	FVector2D GetMouseDownPosition() const { return MouseDownPosition; }
 
@@ -190,7 +195,7 @@ protected:
 	virtual void OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState);
 	
 	/** Distance after which a drag is considered such */
-	float ClickDistanceThreshold = 2.0f;
+	float DragDistanceThreshold = 2.0f;
 	
 	bool HasMovedEnoughForDrag() const;
 	
