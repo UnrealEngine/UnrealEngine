@@ -1639,7 +1639,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (isVerseCallable)
 					{
-						AppendVerseCallableFunction(builder, classObj, function, "verse_exe_");
+						AppendVerseCallableFunction(builder, classObj, function);
 					}
 				}
 				if (isRpc)
@@ -1755,9 +1755,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// The bodies must differ based on the VM
 			builder.Append("#if WITH_VERSE_VM\r\n");
-			AppendVerseNativeCallableFunctionBody(builder, classObj, function, classNameSuffix, returnProperty, true);
+			AppendVerseNativeCallableFunctionBody(builder, classObj, function, returnProperty, true);
 			builder.Append("#else\r\n");
-			AppendVerseNativeCallableFunctionBody(builder, classObj, function, classNameSuffix, returnProperty, false);
+			AppendVerseNativeCallableFunctionBody(builder, classObj, function, returnProperty, false);
 			builder.Append("#endif\r\n");
 
 			if (isSuspends)
@@ -1768,7 +1768,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private static StringBuilder AppendVerseNativeCallableFunctionBody(StringBuilder builder, UhtClass classObj, UhtFunction function, string classNameSuffix, UhtProperty? returnProperty, bool isVerseVM)
+		private static StringBuilder AppendVerseNativeCallableFunctionBody(StringBuilder builder, UhtClass classObj, UhtFunction function, UhtProperty? returnProperty, bool isVerseVM)
 		{
 			builder.Append(isVerseVM ? "\tAutoRTFM::Open([&] {\r\n" : "\t{\r\n");
 
@@ -1816,7 +1816,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private static StringBuilder AppendVerseCallableFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, string functionPrefix)
+		private static StringBuilder AppendVerseCallableFunction(StringBuilder builder, UhtClass classObj, UhtFunction function)
 		{
 			UhtProperty? returnProperty = function.ReturnProperty;
 

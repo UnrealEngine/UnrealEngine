@@ -94,7 +94,7 @@ namespace EpicGames.UHT.Tables
 			}
 		}
 
-		internal void OnUhtCodeGeneratorInjectorAttribute(Type type, MethodInfo method, UhtCodeGeneratorInjectorAttribute attribute)
+		internal void OnUhtCodeGeneratorInjectorAttribute(MethodInfo method, UhtCodeGeneratorInjectorAttribute attribute)
 		{
 			// Walk back from each support leaf types up to the declared type
 			// If our leaf type IS of the declared type, then add a delegate for the handler of the leaf type

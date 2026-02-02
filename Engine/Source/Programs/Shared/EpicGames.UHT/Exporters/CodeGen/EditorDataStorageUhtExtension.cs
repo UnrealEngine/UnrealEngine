@@ -2,8 +2,8 @@
 
 using System.Text;
 using EpicGames.UHT.Tables;
-using EpicGames.UHT.Utils;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 
 namespace EditorDataStorageUhtExtension
 {

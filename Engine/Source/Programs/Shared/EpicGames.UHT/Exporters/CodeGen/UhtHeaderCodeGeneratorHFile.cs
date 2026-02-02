@@ -890,7 +890,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				using (UhtMacroCreator macro = new(builder, this, classObj, GeneratedUInterfaceBodyMacroSuffix))
 				{
-					AppendCommonGeneratedBody(builder, classObj, api);
+					AppendCommonGeneratedBody(builder, classObj);
 				}
 
 				if (usesLegacy)
@@ -1565,7 +1565,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns>Output builder</returns>
 		private StringBuilder AppendClassGeneratedBody(StringBuilder builder, UhtClass classObj, string api)
 		{
-			AppendCommonGeneratedBody(builder, classObj, api);
+			AppendCommonGeneratedBody(builder, classObj);
 
 			// export the class's config name
 			UhtClass? superClass = classObj.SuperClass;
@@ -1600,9 +1600,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Output builder</param>
 		/// <param name="classObj">Class being exported</param>
-		/// <param name="api">API text to be used</param>
 		/// <returns>Output builder</returns>
-		private StringBuilder AppendCommonGeneratedBody(StringBuilder builder, UhtClass classObj, string api)
+		private StringBuilder AppendCommonGeneratedBody(StringBuilder builder, UhtClass classObj)
 		{
 			UhtCodeGenerator.ObjectInfo info = ObjectInfos[classObj.ObjectTypeIndex];
 
