@@ -16,6 +16,7 @@
 #include "Editor/FleshEditorStyle.h"
 
 #include "ChaosFleshRendering/FleshTetrahedronRenderableType.h"
+#include "ChaosFleshRendering/FleshVectorFieldRenderableType.h"
 
 #define LOCTEXT_NAMESPACE "FleshEditor"
 
@@ -85,6 +86,7 @@ void IChaosFleshEditorPlugin::StartupModule()
 
 	// Register render types
 	UE::Flesh::Private::RegisterFleshTetrahedronRenderableTypes();
+	UE::Flesh::Private::RegisterFleshVectorFieldRenderableTypes();
 }
 
 void IChaosFleshEditorPlugin::ShutdownModule()
