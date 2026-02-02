@@ -5,6 +5,7 @@
 #include "CompositeActor.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
+#include "CompositeCVarOverrideManager.h"
 #include "CompositeModule.h"
 #include "CompositeRenderTargetPool.h"
 #include "Containers/StaticArray.h"
@@ -262,14 +263,9 @@ void UCompositeLayerShadowReflection::UpdatePrimitiveVisibilityState(
 void UCompositeLayerShadowReflection::SetHiddenPrimitiveState(bool bInHiddenInSceneCapture) const
 {
 	//* Note: We aim to expose megalights screen traces as an PPV setting, in which case the cvar could be removed. */
-
 	const TCHAR* MegaLightsSceenTracesName = TEXT("r.MegaLights.ScreenTraces");
 	const TCHAR* LumenShortRangeAOHWRTName = TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.HardwareRayTracing");
 
-	IConsoleVariable* MegaLightsSceenTracesCVar = IConsoleManager::Get().FindConsoleVariable(MegaLightsSceenTracesName);
-	IConsoleVariable* LumenShortRangeAOHWRTCVar = IConsoleManager::Get().FindConsoleVariable(LumenShortRangeAOHWRTName);
-
-	static TSortedMap<FString, int32> CachedConsoleVariables;
 	static TSet<const UCompositeLayerShadowReflection*> ActiveHiddenStateLayers;
 
 	if (bInHiddenInSceneCapture)
@@ -281,21 +277,8 @@ void UCompositeLayerShadowReflection::SetHiddenPrimitiveState(bool bInHiddenInSc
 
 		if (ActiveHiddenStateLayers.IsEmpty())
 		{
-			if (MegaLightsSceenTracesCVar != nullptr)
-			{
-				CachedConsoleVariables.FindOrAdd(MegaLightsSceenTracesName) = MegaLightsSceenTracesCVar->GetInt();
-				MegaLightsSceenTracesCVar->Set(0);
-
-				UE_LOG(LogComposite, Display, TEXT("Applying '%s = %d' override for shadow/reflection layer."), MegaLightsSceenTracesName, MegaLightsSceenTracesCVar->GetInt());
-			}
-
-			if (LumenShortRangeAOHWRTCVar != nullptr)
-			{
-				CachedConsoleVariables.FindOrAdd(LumenShortRangeAOHWRTName) = LumenShortRangeAOHWRTCVar->GetInt();
-				LumenShortRangeAOHWRTCVar->Set(1);
-
-				UE_LOG(LogComposite, Display, TEXT("Applying '%s = %d' override for shadow/reflection layer."), LumenShortRangeAOHWRTName, LumenShortRangeAOHWRTCVar->GetInt());
-			}
+			FCompositeCVarOverrideManager::Get().Override(MegaLightsSceenTracesName, 0);
+			FCompositeCVarOverrideManager::Get().Override(LumenShortRangeAOHWRTName, 1);
 		}
 
 		ActiveHiddenStateLayers.Add(this);
@@ -311,20 +294,8 @@ void UCompositeLayerShadowReflection::SetHiddenPrimitiveState(bool bInHiddenInSc
 
 		if (NumRemoved > 0 && ActiveHiddenStateLayers.IsEmpty())
 		{
-			int32 PreviousValue = -1;
-			if (MegaLightsSceenTracesCVar && CachedConsoleVariables.RemoveAndCopyValue(MegaLightsSceenTracesName, PreviousValue))
-			{
-				MegaLightsSceenTracesCVar->Set(PreviousValue);
-
-				UE_LOG(LogComposite, Display, TEXT("Removing shadow/reflection layer override, revert to '%s = %d'."), MegaLightsSceenTracesName, MegaLightsSceenTracesCVar->GetInt());
-			}
-
-			if (LumenShortRangeAOHWRTCVar && CachedConsoleVariables.RemoveAndCopyValue(LumenShortRangeAOHWRTName, PreviousValue))
-			{
-				LumenShortRangeAOHWRTCVar->Set(PreviousValue);
-
-				UE_LOG(LogComposite, Display, TEXT("Removing shadow/reflection layer override, revert to '%s = %d'."), LumenShortRangeAOHWRTName, LumenShortRangeAOHWRTCVar->GetInt());
-			}
+			FCompositeCVarOverrideManager::Get().Restore(MegaLightsSceenTracesName);
+			FCompositeCVarOverrideManager::Get().Restore(LumenShortRangeAOHWRTName);
 		}
 	}
 }

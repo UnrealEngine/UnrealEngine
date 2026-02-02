@@ -9,6 +9,7 @@
 
 #define UE_API COMPOSITE_API
 
+class UMaterialInterface;
 class UPrimitiveComponent;
 class UTexture;
 class FObjectPreSaveContext;
@@ -206,6 +207,15 @@ private:
 	 */
 	void OnPostSaveWorld(UWorld* InWorld, FObjectPostSaveContext ObjectSaveContext);
 #endif
+
+	/**
+	 * Override the required translucency console variables.
+	 * These overrides are needed to avoid double depth-of-field on keyed footaged + composite meshes.
+	*/
+	void OverrideTranslucencyConsoleVariables(bool bOverride) const;
+
+	/** Convenience function to check if the material is AfterDOF translucent. */
+	bool IsUsingAfterDOFTranslucency(UMaterialInterface* MaterialInterface) const;
 
 	/** Processed media texture render target.*/
 	UPROPERTY(Transient, NonTransactional)

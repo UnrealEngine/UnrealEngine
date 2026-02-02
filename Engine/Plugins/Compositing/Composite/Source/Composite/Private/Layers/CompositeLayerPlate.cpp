@@ -7,6 +7,7 @@
 #include "CompositeAssetUserData.h"
 #include "CompositeCoreSubsystem.h"
 #include "CompositeCoreSettings.h"
+#include "CompositeCVarOverrideManager.h"
 #include "CompositeRenderTargetPool.h"
 #include "Engine/Texture2D.h"
 #include "MediaTexture.h"
@@ -659,6 +660,51 @@ void UCompositeLayerPlate::OnPostSaveWorld(UWorld* InWorld, FObjectPostSaveConte
 }
 #endif
 
+void UCompositeLayerPlate::OverrideTranslucencyConsoleVariables(bool bOverride) const
+{
+	static TSet<const UCompositeLayerPlate*> ActiveOverrideLayer;
+
+	const TCHAR* CVarAutoBeforeDOFName = TEXT("r.Translucency.AutoBeforeDOF");
+	const TCHAR* CVarHoldoutLocationName = TEXT("r.Translucency.Holdout.Location");
+
+	if (bOverride)
+	{
+		if (ActiveOverrideLayer.IsEmpty())
+		{
+			FCompositeCVarOverrideManager::Get().Override(CVarAutoBeforeDOFName, -1.0f);
+			FCompositeCVarOverrideManager::Get().Override(CVarHoldoutLocationName, 1);
+		}
+
+		ActiveOverrideLayer.Add(this);
+	}
+	else
+	{
+		const int32 NumRemoved = ActiveOverrideLayer.Remove(this);
+
+		if (NumRemoved > 0 && ActiveOverrideLayer.IsEmpty())
+		{
+			FCompositeCVarOverrideManager::Get().Restore(CVarAutoBeforeDOFName);
+			FCompositeCVarOverrideManager::Get().Restore(CVarHoldoutLocationName);
+		}
+	}
+}
+
+bool UCompositeLayerPlate::IsUsingAfterDOFTranslucency(UMaterialInterface* MaterialInterface) const
+{
+	if (IsTranslucentBlendMode(*MaterialInterface))
+	{
+		if (FMaterialResource* Resource = MaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform))
+		{
+			if (Resource->IsTranslucencyAfterDOFEnabled())
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 {
 	for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
@@ -708,6 +754,12 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 		TArray<FGuid> ParameterIds;
 		MaterialInterface->GetAllTextureParameterInfo(ParameterInfo, ParameterIds);
 
+		if (IsUsingAfterDOFTranslucency(MaterialInterface))
+		{
+			constexpr bool bOverride = true;
+			OverrideTranslucencyConsoleVariables(bOverride);
+		}
+
 		// Avoid conversion to MID if parameter doesn't exist
 		const bool bHasTextureParameter = ParameterInfo.ContainsByPredicate([](const FMaterialParameterInfo& ParamInfo)
 			{
@@ -738,15 +790,15 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 
 void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* SourceWorld) const
 {
-	if (CompositeMeshes.IsEmpty())
-	{
-		return;
-	}
-
 	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(SourceWorld ? SourceWorld : GetWorld());
 
 	if (bApply && IsRendering())
 	{
+		if (CompositeMeshes.IsEmpty())
+		{
+			return;
+		}
+
 		constexpr bool bRegisterOnly = true;
 		UpdateCompositeMeshes(bRegisterOnly);
 
@@ -755,15 +807,48 @@ void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* Sourc
 			// Rely on the scene view extension to mark primivites as holdout, and render them separately.
 			Subsystem->RegisterPrimitives(GetPrimitives());
 		}
+
+		// Conditionally override translucency console variables
+		for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
+		{
+			if (!MeshActor.IsValid())
+			{
+				continue;
+			}
+
+			for (UActorComponent* Component : MeshActor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					for (int32 ElementIndex = 0; ElementIndex < PrimitiveComponent->GetNumMaterials(); ++ElementIndex)
+					{
+						if (UMaterialInterface* MaterialInterface = PrimitiveComponent->GetMaterial(ElementIndex))
+						{
+							if (IsUsingAfterDOFTranslucency(MaterialInterface))
+							{
+								constexpr bool bOverride = true;
+								OverrideTranslucencyConsoleVariables(bOverride);
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 	else
 	{
-		UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes);
-
-		if (IsValid(Subsystem))
+		if (!CompositeMeshes.IsEmpty())
 		{
-			Subsystem->UnregisterPrimitives(GetPrimitives());
+			UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes);
+
+			if (IsValid(Subsystem))
+			{
+				Subsystem->UnregisterPrimitives(GetPrimitives());
+			}
 		}
+
+		constexpr bool bOverride = false;
+		OverrideTranslucencyConsoleVariables(bOverride);
 	}
 }
 
