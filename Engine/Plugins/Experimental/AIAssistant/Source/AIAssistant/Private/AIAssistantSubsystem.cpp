@@ -7,10 +7,12 @@
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
+#include "ToolsetRegistry/Public/BPToolsetRegistry.h"
 #include "UObject/ObjectPtr.h"
 
 #include "AIAssistant.h"
 #include "AIAssistantLog.h"
+#include "AIAssistantToolset.h"
 #include "AIAssistantWebBrowser.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIAssistantSubsystem)
@@ -71,10 +73,12 @@ TSharedPtr<SAIAssistantWebBrowser> UAIAssistantSubsystem::GetAIAssistantWebBrows
 void UAIAssistantSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	UToolsetRegistry::RegisterToolsetClass(UAIAssistantToolset::StaticClass());
 }
 
 void UAIAssistantSubsystem::Deinitialize()
 {
+	UToolsetRegistry::UnregisterToolsetClass(UAIAssistantToolset::StaticClass());
 	Super::Deinitialize();
 }
 
