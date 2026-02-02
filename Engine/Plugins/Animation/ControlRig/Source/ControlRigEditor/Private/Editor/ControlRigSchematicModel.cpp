@@ -1381,19 +1381,27 @@ void FControlRigSchematicModel::HandleSchematicEnterDrag(SSchematicGraphPanel* I
 		for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())
 		{
 			const UClass* AssetClass = AssetData.GetClass();
-			if (!AssetClass->IsChildOf(UControlRigBlueprint::StaticClass()))
+			if (!AssetClass->ImplementsInterface(UControlRigEditorAssetInterface::StaticClass()) &&
+				!AssetClass->ImplementsInterface(UControlRigRuntimeAssetInterface::StaticClass()))
 			{
 				continue;
 			}
 
-			if(const UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
+			if(FControlRigAssetInterfacePtr AssetBlueprint = AssetData.GetAsset())
 			{
 				if(AssetBlueprint->IsControlRigModule())
 				{
-					if(const FRigModuleConnector* PrimaryConnector = AssetBlueprint->RigModuleSettings.FindPrimaryConnector())
+					if(const FRigModuleConnector* PrimaryConnector = AssetBlueprint->GetRigModuleSettings().FindPrimaryConnector())
 					{
 						OnShowCandidatesForConnector(PrimaryConnector);
 					}
+				}
+			}
+			else if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = AssetData.GetAsset())
+			{
+				if(const FRigModuleConnector* PrimaryConnector = RuntimeAsset->GetRigModuleSettings().FindPrimaryConnector())
+				{
+					OnShowCandidatesForConnector(PrimaryConnector);
 				}
 			}
 		}
@@ -1528,22 +1536,22 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 	{
 		for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())
 		{
-			UClass* ControlRigClass = nullptr;
+			FControlRigAssetStrongReference ControlRigAssetReference = nullptr;
 			FRigModuleSettings ModuleSettings;
-			if (UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
+			if (FControlRigAssetInterfacePtr AssetBlueprint = AssetData.GetAsset())
 			{
-				ControlRigClass = AssetBlueprint->GetControlRigClass();
-				ModuleSettings = AssetBlueprint->RigModuleSettings;
+				ControlRigAssetReference = AssetBlueprint->GetControlRigAssetReference();
+				ModuleSettings = AssetBlueprint->GetRigModuleSettings();
 			}
-			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.GetAsset()))
+			else if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = AssetData.GetAsset())
 			{
-				ControlRigClass = GeneratedClass;
-				ModuleSettings = GeneratedClass->RigModuleSettings;
+				ControlRigAssetReference = RuntimeAsset.GetObject();
+				ModuleSettings = RuntimeAsset->GetRigModuleSettings();
 			}
 
-			if(ControlRigClass && ModuleSettings.IsValidModule())
+			if(ControlRigAssetReference.IsValid() && ModuleSettings.IsValidModule())
 			{
-				ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, ControlRigClass, ModuleSettings, TargetKeys]()
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, ControlRigAssetReference, ModuleSettings, TargetKeys]()
 				{
 					if (UModularRigController* Controller = ControlRigBlueprint->GetModularRigController())
 					{
@@ -1564,7 +1572,7 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 						for(const FRigElementKey& TargetKey : TargetKeys)
 						{
 							const FName DesiredModuleName = Controller->GetSafeNewName(FRigName(ModuleSettings.Identifier.Name));
-							const FName ModuleName = Controller->AddModule(DesiredModuleName, ControlRigClass, NAME_None);
+							const FName ModuleName = Controller->AddModuleFromAssetReference(DesiredModuleName, ControlRigAssetReference, NAME_None);
 							if(!ModuleName.IsNone())
 							{
 								const FString ModuleNameString = ModuleName.ToString();

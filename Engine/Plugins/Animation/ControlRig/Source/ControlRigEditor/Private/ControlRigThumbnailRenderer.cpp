@@ -24,7 +24,16 @@ UControlRigThumbnailRenderer::UControlRigThumbnailRenderer(const FObjectInitiali
 
 bool UControlRigThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
-	if (FControlRigAssetInterfacePtr InRigBlueprint = Object)
+	FControlRigAssetInterfacePtr InRigBlueprint = Object;
+	if (!InRigBlueprint)
+	{
+		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = Object)
+		{
+			InRigBlueprint = RuntimeAsset->GetEditorOnlyData();
+		}
+	}
+	
+	if (InRigBlueprint)
 	{
 		if(InRigBlueprint->GetRigModuleIcon())
 		{
@@ -60,8 +69,17 @@ bool UControlRigThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 void UControlRigThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget* RenderTarget, FCanvas* Canvas, bool bAdditionalViewFamily)
 {
 	RigBlueprint = nullptr;
+	
+	FControlRigAssetInterfacePtr InRigBlueprint = Object;
+	if (!InRigBlueprint)
+	{
+		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = Object)
+		{
+			InRigBlueprint = RuntimeAsset->GetEditorOnlyData();
+		}
+	}
 
-	if (FControlRigAssetInterfacePtr InRigBlueprint = Object)
+	if (InRigBlueprint)
 	{
 		if(UTexture2D* ModuleIcon = InRigBlueprint->GetRigModuleIcon())
 		{
@@ -93,7 +111,7 @@ void UControlRigThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint3
 void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Object, UWorld* PreviewWorld)
 {
 	TSharedRef<FSkeletalMeshThumbnailScene> ThumbnailScene = ThumbnailSceneCache.EnsureThumbnailScene(Object);
-	if (ThumbnailScene->GetPreviewActor() && RigBlueprint && !RigBlueprint->GetShapeLibraries().IsEmpty() && RigBlueprint->GetRigVMAssetInterface()->GetRigVMGeneratedClass())
+	if (ThumbnailScene->GetPreviewActor() && RigBlueprint && !RigBlueprint->GetShapeLibraries().IsEmpty() && RigBlueprint->GetRuntimeAssetInterface())
 	{
 		if(RigBlueprint->GetRigModuleIcon())
 		{
@@ -103,27 +121,29 @@ void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Obj
 		UControlRig* ControlRig = nullptr;
 
 		// reuse the current control rig if possible
-		UControlRig* CDO = Cast<UControlRig>(RigBlueprint->GetRigVMAssetInterface()->GetRigVMGeneratedClass()->GetDefaultObject(true /* create if needed */));
-
-		TArray<UObject*> ArchetypeInstances;
-		CDO->GetArchetypeInstances(ArchetypeInstances);
+		TArray<UObject*> ArchetypeInstances = RigBlueprint->GetRigVMAssetInterface()->GetArchetypeInstances(false, true);
 		if (ArchetypeInstances.Num() > 0)
 		{
 			ControlRig = Cast<UControlRig>(ArchetypeInstances[0]);
 		}
 
+		URigHierarchy* Hierarchy = nullptr;
 		if (ControlRig == nullptr)
 		{
 			// fall back to the CDO. we only need to pull out
 			// the pose of the default hierarchy so the CDO is fine.
 			// this case only happens if the editor had been closed
 			// and there are no archetype instances left.
-			ControlRig = CDO;
+			Hierarchy = RigBlueprint->GetHierarchy();
+		}
+		else
+		{
+			Hierarchy = ControlRig->GetHierarchy();
 		}
 
 		FTransform ComponentToWorld = ThumbnailScene->GetPreviewActor()->GetSkeletalMeshComponent()->GetComponentToWorld();
 
-		if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+		if (Hierarchy)
 		{
 			Hierarchy->ForEach<FRigControlElement>([&](FRigControlElement* ControlElement) -> bool
 			{

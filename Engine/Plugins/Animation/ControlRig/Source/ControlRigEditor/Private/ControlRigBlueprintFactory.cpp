@@ -567,21 +567,22 @@ UObject* UControlRigBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* I
 				DefaultRootModulePath = FString::Printf(TEXT("%s_C"), *UControlRigSettings::Get()->DefaultRootModule.GetAssetPathString());
 				DefaultRootModuleObj = DefaultRootModulePath.TryLoad();
 			}
-			if(const UControlRigBlueprint* DefaultRootModule = Cast<UControlRigBlueprint>(DefaultRootModuleObj))
+			if(const FControlRigAssetInterfacePtr DefaultRootModule = DefaultRootModuleObj)
 			{
-				if(UClass* DefaultRootModuleClass = Cast<UClass>(DefaultRootModule->GetControlRigClass()))
+				FControlRigAssetStrongReference DefaultRootModuleAssetReference = DefaultRootModule->GetControlRigAssetReference();
+				if(DefaultRootModuleAssetReference.IsValid())
 				{
-					if(DefaultRootModuleClass->IsChildOf(UControlRig::StaticClass()))
+					if(DefaultRootModuleAssetReference.GetRigClass()->IsChildOf(UControlRig::StaticClass()))
 					{
 						static const FName RootName = TEXT("Root");
-						ControlRigBlueprint->ModularRigModel.GetController()->AddModule(RootName, DefaultRootModuleClass, NAME_None, false);
+						ControlRigBlueprint->ModularRigModel.GetController()->AddModuleFromAssetReference(RootName, DefaultRootModuleAssetReference, NAME_None, false);
 					}
 				}
 			}
-			else if(UControlRigBlueprintGeneratedClass* DefaultRootModuleGeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(DefaultRootModuleObj))
+			else if(TScriptInterface<IControlRigRuntimeAssetInterface> DefaultRootModuleRuntimeAsset = DefaultRootModuleObj)
 			{
 				static const FName RootName = TEXT("Root");
-				ControlRigBlueprint->ModularRigModel.GetController()->AddModule(RootName, DefaultRootModuleGeneratedClass, NAME_None, false);
+				ControlRigBlueprint->ModularRigModel.GetController()->AddModuleFromAssetReference(RootName, DefaultRootModuleRuntimeAsset.GetObject(), NAME_None, false);
 			}
 		}
 		else if (bCreateAsControlRigModule)

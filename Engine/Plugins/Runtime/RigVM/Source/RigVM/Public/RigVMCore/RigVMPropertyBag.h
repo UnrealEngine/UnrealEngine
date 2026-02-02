@@ -346,14 +346,6 @@ struct FRigVMPropertyBag : public FInstancedPropertyBag
 		const uint8* InSourcePtr);
 
 
-	/**
-	* Returns the PropertyBag struct using a standard function signature, so it can be used at IStructureDataProvider
-	*/
-	inline const UStruct * GetStruct() const
-	{
-		return GetPropertyBagStruct();
-	}
-
 	// Helper function to generate a property bag desc from a FRigVMPropertyDescription
 	UE_API FPropertyBagPropertyDesc GetPropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor);
 	static UE_API FPropertyBagPropertyDesc GeneratePropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor, bool bComputeId = true);

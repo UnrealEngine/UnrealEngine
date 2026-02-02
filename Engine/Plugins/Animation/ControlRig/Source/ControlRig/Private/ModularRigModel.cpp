@@ -104,7 +104,7 @@ TArray<const FRigConnectorElement*> FRigModuleReference::FindConnectors(const UR
 
 void FRigModuleReference::PatchModelsOnLoad()
 {
-	if(const UClass* ClassPtr = Class.Get())
+	if (const UClass* ClassPtr = ControlRigAssetReference.LoadStrongReference().GetBlueprintClass())
 	{
 		if(!ConfigValues_DEPRECATED.IsEmpty())
 		{
@@ -174,6 +174,12 @@ void FModularRigModel::PatchModelsOnLoad()
 	{
 		Modules[ModuleIndex].Model = this;
 		bHasDeprecatedParentPath = bHasDeprecatedParentPath || !Modules[ModuleIndex].ParentPath_DEPRECATED.IsEmpty();
+		
+		if (Modules[ModuleIndex].Class_DEPRECATED.IsValid() || Modules[ModuleIndex].Class_DEPRECATED.IsPending())
+		{
+			Modules[ModuleIndex].ControlRigAssetReference.Set(Modules[ModuleIndex].Class_DEPRECATED);
+			Modules[ModuleIndex].Class_DEPRECATED = nullptr;
+		}
 	}
 	
 	if (Connections.IsEmpty())
@@ -272,7 +278,12 @@ UModularRigController* FModularRigModel::GetController(bool bCreateIfNeeded)
 
 void FModularRigModel::SetOuterClientHost(UObject* InOuterClientHost)
 {
-	OuterClientHost = InOuterClientHost;
+	OuterModelHost = InOuterClientHost;
+}
+
+void FModularRigModel::SetOuterModelHost(UObject* InOuterModelHost)
+{
+	OuterModelHost = InOuterModelHost;
 }
 
 void FModularRigModel::UpdateCachedChildren()
@@ -454,7 +465,7 @@ TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(
 	ModuleClassPath.RemoveFromEnd(TEXT("_C"));
 	ForEachModule([&Result, &ModuleClassPath](const FRigModuleReference* Module) -> bool
 	{
-		FString PackageName = Module->Class.ToSoftObjectPath().GetAssetPathString();
+		FString PackageName = Module->ControlRigAssetReference.ToSoftObjectPath().GetAssetPathString();
 		PackageName.RemoveFromEnd(TEXT("_C"));
 		if (PackageName == ModuleClassPath)
 		{

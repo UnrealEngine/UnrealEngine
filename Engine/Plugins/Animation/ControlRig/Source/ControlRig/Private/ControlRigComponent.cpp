@@ -93,7 +93,7 @@ void UControlRigComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UControlRigComponent, ControlRigClass))
+	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UControlRigComponent, ControlRigAssetReference))
 	{
 		ControlRig = nullptr;
 		SetupControlRigIfRequired();
@@ -121,6 +121,15 @@ void UControlRigComponent::BeginDestroy()
 void UControlRigComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
+	
+	if (Ar.IsLoading())
+	{
+		if (ControlRigClass_DEPRECATED)
+		{
+			ControlRigAssetReference.Set(ControlRigClass_DEPRECATED);
+			ControlRigClass_DEPRECATED = nullptr;
+		}
+	}
 
 	// after compile, we have to reinitialize
 	// because it needs new execution code
@@ -1276,7 +1285,7 @@ UControlRig* UControlRigComponent::SetupControlRigIfRequired()
 {
 	if(ControlRig != nullptr)
 	{
-		if (ControlRig->GetClass() != ControlRigClass)
+		if (!ControlRigAssetReference.IsSourceOf(ControlRig))
 		{
 			SetControlRig(nullptr);
 		}
@@ -1286,9 +1295,9 @@ UControlRig* UControlRigComponent::SetupControlRigIfRequired()
 		}
 	}
 
-	if(ControlRigClass)
+	if(ControlRigAssetReference.IsValid())
 	{
-		UControlRig* NewControlRig = NewObject<UControlRig>(this, ControlRigClass);
+		UControlRig* NewControlRig = ControlRigAssetReference.CreateInstance(this);
 
 		SetControlRig(NewControlRig);
 
@@ -1345,10 +1354,16 @@ void UControlRigComponent::SetControlRig(UControlRig* InControlRig)
 
 void UControlRigComponent::SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass)
 {
-	if (ControlRigClass != InControlRigClass)
+	FControlRigAssetStrongReference AssetReference(InControlRigClass);
+	SetControlRigAssetReference(AssetReference);
+}
+
+void UControlRigComponent::SetControlRigAssetReference(FControlRigAssetStrongReference InControlRigAssetReference)
+{
+	if (ControlRigAssetReference != InControlRigAssetReference)
 	{
 		SetControlRig(nullptr);
-		ControlRigClass = InControlRigClass;
+		ControlRigAssetReference = InControlRigAssetReference;
 		Initialize();
 	}
 }

@@ -791,7 +791,7 @@ void UMovieSceneControlRigParameterTrack::PostLoad()
 
 	FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UMovieSceneControlRigParameterTrack::HandlePackageDone);
 	// If we have a control Rig and it's not a native one, register OnEndLoadPackage callback on instance directly
-	if (ControlRig && !ControlRig->GetClass()->IsNative())
+	if (ControlRig && !ControlRig->GetAssetReference().IsNative())
 	{
 		ControlRig->OnEndLoadPackage().AddUObject(this, &UMovieSceneControlRigParameterTrack::HandleControlRigPackageDone);
 	}
@@ -989,7 +989,7 @@ void UMovieSceneControlRigParameterTrack::UnbindPIEDelegates()
 
 void UMovieSceneControlRigParameterTrack::HandlePackageDone(const FEndLoadPackageContext& Context)
 {
-	if (!ControlRig || ControlRig->GetClass()->IsNative())
+	if (!ControlRig || ControlRig->GetAssetReference().IsNative())
 	{
 		// EndLoad is never called for native packages, so skip work
 		FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
@@ -1002,7 +1002,7 @@ void UMovieSceneControlRigParameterTrack::HandlePackageDone(const FEndLoadPackag
 		return;
 	}
 	
-	if (const UPackage* ControlRigPackage = Cast<UPackage>(ControlRig->GetClass()->GetOutermost()))
+	if (const UPackage* ControlRigPackage = Cast<UPackage>(ControlRig->GetAssetReference().Get()->GetOutermost()))
 	{
 		if (!ControlRigPackage->GetHasBeenEndLoaded())
 		{
@@ -1160,7 +1160,7 @@ void UMovieSceneControlRigParameterTrack::ApplyControlRigSettingsOverrides(UCont
 		FRigVMExternalVariable Variable = InControlRig->GetPublicVariableByName(PropertyDesc.Name);
 		if (Variable.IsValid())
 		{
-			uint8* TargetAddress = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(InControlRig);
+			uint8* TargetAddress = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(InControlRig->GetVariablesMemory());
 			const uint8* SourceAddress = ControlRigSettingsOverrides.GetValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
 			FRigVMMemoryStorageStruct::CopyProperty(
 				PropertyDesc.CachedProperty,
@@ -1367,7 +1367,7 @@ FInstancedPropertyBag UMovieSceneControlRigParameterTrack::GetCurrentRigSettings
 	TArray<FRigVMExternalVariable> PublicVariables = ControlRig->GetPublicVariables();
 	for (const FRigVMExternalVariable& Variable : PublicVariables)
 	{
-		const FProperty* SourceProperty = ControlRig->GetClass()->FindPropertyByName(Variable.GetName());
+		const FProperty* SourceProperty = ControlRig->GetAssetReference().FindVariablePropertyByName(Variable.GetName());
 		SourceProperties.Add(SourceProperty);
 		
 		BagProperties.Add(FPropertyBagPropertyDesc(Variable.GetName(), SourceProperty));
@@ -1398,12 +1398,12 @@ void UMovieSceneControlRigParameterTrack::SyncRigSettingsToCurrentRig(FInstanced
 		FRigVMExternalVariable Variable = ControlRig->GetPublicVariableByName(PropertyDesc.Name);
 		if (Variable.IsValid())
 		{
-			const uint8* SourceAddress  = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(ControlRig);
+			const uint8* SourceAddress  = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(ControlRig->GetVariablesMemory());
 			uint8* TargetAddress = InSettings.GetMutableValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
 			FRigVMMemoryStorageStruct::CopyProperty(
 				PropertyDesc.CachedProperty,
 				TargetAddress,
-				Variable.GetProperty(),	
+				Variable.GetProperty(),
 				SourceAddress
 				);
 		}
@@ -1460,7 +1460,8 @@ UControlRig* UMovieSceneControlRigParameterTrack::GetGameWorldControlRig(UWorld*
 {
 	if (GameWorldControlRigs.Find(InWorld) == nullptr && ControlRig)
 	{
-		UControlRig* NewGameWorldControlRig = NewObject<UControlRig>(this, ControlRig->GetClass(), NAME_None, RF_Transient);
+		FControlRigAssetStrongReference AssetReference = ControlRig->GetAssetReference();
+		UControlRig* NewGameWorldControlRig = AssetReference.CreateInstance(this, NAME_None, RF_Transient);
 		BindGameWorldControlRigDelegates(NewGameWorldControlRig);
 
 		if (!ControlRig->IsA<UFKControlRig>())

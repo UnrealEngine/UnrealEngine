@@ -57,6 +57,8 @@ protected:
 	virtual TSharedPtr<IMessageLogListing> GetCompilerResultsListing() override { return CompilerResultsListing; }
 	UE_API virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
 	UE_API virtual const FName GetEditorAppName() const override;
+	UE_API virtual FText GetToolkitName() const override;
+	UE_API virtual FText GetToolkitToolTipText() const override;
 	virtual const TArray< UObject* >& GetEditingBlueprints() const override { return FWorkflowCentricApplication::GetEditingObjects(); }
 	virtual const TSharedRef<IToolkitHost> GetToolkitHost() const override { return FWorkflowCentricApplication::GetToolkitHost(); }
 	virtual bool IsHosted() const override { return FWorkflowCentricApplication::IsHosted(); }

@@ -42,7 +42,7 @@ bool FCustomPropertyOptionalPinManager::CanTreatPropertyAsOptional(FProperty* Te
 			!TestProperty->HasMetaData(FBlueprintMetadata::MD_Private));
 }
 
-void FCustomPropertyOptionalPinManager::CreateCustomPins(UClass* TargetClass)
+void FCustomPropertyOptionalPinManager::CreateCustomPins(UStruct* TargetClass)
 {
 	RebuildPropertyList(CustomPropertyNode->CustomPinProperties, TargetClass);
 	CreateVisiblePins(CustomPropertyNode->CustomPinProperties, TargetClass, EGPD_Input, CustomPropertyNode, nullptr, nullptr);

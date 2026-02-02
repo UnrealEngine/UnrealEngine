@@ -3449,25 +3449,25 @@ FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDro
 	{
 		for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())
 		{
-			UClass* ControlRigClass = nullptr;
+			FControlRigAssetStrongReference ControlRigAssetReference;
 			FRigModuleSettings ModuleSettings;
 			if(FControlRigAssetInterfacePtr AssetBlueprint = AssetData.GetAsset())
 			{
-				ControlRigClass = AssetBlueprint->GetControlRigClass();
+				ControlRigAssetReference = AssetBlueprint->GetControlRigAssetReference();
 				ModuleSettings = AssetBlueprint->GetRigModuleSettings();
 			}
-			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.GetAsset()))
+			else if (TScriptInterface<IControlRigRuntimeAssetInterface> GeneratedClass = AssetData.GetAsset())
 			{
-				ControlRigClass = GeneratedClass;
-				ModuleSettings = GeneratedClass->RigModuleSettings;
+				ControlRigAssetReference = GeneratedClass->GetControlRigAssetReference();
+				ModuleSettings = GeneratedClass->GetRigModuleSettings();
 			}
 
-			if(ControlRigClass)
+			if(ControlRigAssetReference.IsValid())
 			{
 				if (UModularRigController* Controller = ControlRigBlueprint->GetModularRigController())
 				{
 					const FRigName DesiredModuleName = Controller->GetSafeNewName(FRigName(ModuleSettings.Identifier.Name));
-					const FName ModuleName = Controller->AddModule(DesiredModuleName.GetFName(), ControlRigClass, NAME_None);
+					const FName ModuleName = Controller->AddModuleFromAssetReference(DesiredModuleName.GetFName(), ControlRigAssetReference, NAME_None);
 					if(TargetItem.IsValid() && !ModuleName.IsNone())
 					{
 						FRigElementKey PrimaryConnectorKey;

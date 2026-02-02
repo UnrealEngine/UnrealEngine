@@ -59,7 +59,8 @@ void SRigVMGraphVariableBinding::Construct(const FArguments& InArgs)
 	if (Blueprint)
 	{
 		TArray<FBindingContextStruct> BindingContexts;
-		BindingContexts.Add(Blueprint->GetRigVMGeneratedClass());
+		const UStruct* Struct = Blueprint->GetVariablesStruct();
+		BindingContexts.Add(const_cast<UStruct*>(Struct));
 		this->ChildSlot
 		[
 			PropertyAccessEditor.MakePropertyBindingWidget(BindingContexts, BindingArgs)

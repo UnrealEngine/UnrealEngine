@@ -1676,19 +1676,6 @@ void URigVMEdGraphNode::AllocateDefaultPins()
 	}
 }
 
-UClass* URigVMEdGraphNode::GetRigVMGeneratedClass() const
-{
-	if(const IRigVMEditorAssetInterface* Blueprint = GetImplementingOuter<IRigVMEditorAssetInterface>())
-	{
-		if (const UClass* GeneratedClass = Blueprint->GetRigVMGeneratedClass())
-		{
-			check(GeneratedClass->IsChildOf(URigVMHost::StaticClass()));
-			return const_cast<UClass*>(GeneratedClass);
-		}
-	}
-	return nullptr;
-}
-
 FLinearColor URigVMEdGraphNode::GetNodeTitleColor() const
 {
 	return CachedTitleColor;

@@ -2,7 +2,6 @@
 #include "RigModuleAssetBrowserTabSummoner.h"
 
 #include "IDocumentation.h"
-#include "ControlRigEditorStyle.h"
 #include "ControlRigEditor.h"
 #include "SRigModuleAssetBrowser.h"
 
@@ -10,9 +9,8 @@
 
 const FName FRigModuleAssetBrowserTabSummoner::TabID(TEXT("RigModuleAssetBrowser"));
 
-FRigModuleAssetBrowserTabSummoner::FRigModuleAssetBrowserTabSummoner(const TSharedRef<IControlRigBaseEditor>& InEditor)
-	: FWorkflowTabFactory(TabID, InEditor->GetHostingApp()),
-	ControlRigEditor(InEditor)
+FRigModuleAssetBrowserTabSummoner::FRigModuleAssetBrowserTabSummoner(const TSharedPtr<FAssetEditorToolkit>& InEditorToolkit)
+	: FWorkflowTabFactory(TabID, InEditorToolkit)
 {
 	bIsSingleton = true; // only allow a single instance of this tab
 	
@@ -30,7 +28,7 @@ TSharedPtr<SToolTip> FRigModuleAssetBrowserTabSummoner::CreateTabToolTipWidget(c
 
 TSharedRef<SWidget> FRigModuleAssetBrowserTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
-	return SNew(SRigModuleAssetBrowser, ControlRigEditor.Pin().ToSharedRef());
+	return SNew(SRigModuleAssetBrowser);
 }
 
 TSharedRef<SDockTab> FRigModuleAssetBrowserTabSummoner::SpawnTab(const FWorkflowTabSpawnInfo& Info) const

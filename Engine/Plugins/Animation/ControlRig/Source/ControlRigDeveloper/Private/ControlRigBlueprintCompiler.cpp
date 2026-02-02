@@ -75,7 +75,7 @@ void FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject(UObjec
 		// notify clients that the hierarchy has changed
 		ControlRig->GetHierarchy()->Notify(ERigHierarchyNotification::HierarchyReset, {});
 
-		ControlRig->DrawContainer = ControlRigBlueprint->DrawContainer;
+		ControlRig->DrawContainer = ControlRigBlueprint->URigVMBlueprint::GetDrawContainer();
 		ControlRig->Influences = ControlRigBlueprint->Influences;
 	}
 }

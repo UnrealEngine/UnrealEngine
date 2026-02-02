@@ -3481,7 +3481,7 @@ void UMovieSceneControlRigParameterSection::SetControlRig(UControlRig* InControl
 	}
 	
 	ControlRig = InControlRig;
-	ControlRigClass = ControlRig ? ControlRig->GetClass() : nullptr;
+	ControlRigAssetReference = ControlRig ? ControlRig->GetAssetReference() : nullptr;
 
 	if(ControlRig)
 	{
@@ -4254,12 +4254,9 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 	// this ensures that the topology version matches in case of a dynamic hierarchy
 	if (LoadData.bResetControls)
 	{
-		if(!ControlRig->GetClass()->IsNative())
+		if(!ControlRig->GetAssetReference().IsNative())
 		{
-			if (UControlRig* CDO = Cast<UControlRig>(ControlRig->GetClass()->GetDefaultObject()))
-			{
-				SourceHierarchy->CopyHierarchy(CDO->GetHierarchy());
-			}
+			SourceHierarchy->CopyHierarchy(ControlRig->GetAssetReference().GetDefaultHierarchy());
 		}
 	}
 

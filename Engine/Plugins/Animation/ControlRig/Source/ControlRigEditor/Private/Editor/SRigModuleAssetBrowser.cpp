@@ -40,10 +40,10 @@ namespace UE::Editor::ContentBrowser
 typedef UE::RigVM::Editor::Tools::FFilterByAssetTag FRigVMFilterTag; 
 
 void SRigModuleAssetBrowser::Construct(
-	const FArguments& InArgs,
-	TSharedRef<IControlRigBaseEditor> InEditor)
+	const FArguments& InArgs)
 {
-	ControlRigEditor = InEditor;
+	bAllowDragging = InArgs._bAllowDragging;
+	AssetViewType = InArgs._AssetViewType;
 
 	ChildSlot
 	[
@@ -62,9 +62,10 @@ void SRigModuleAssetBrowser::RefreshView()
 	FAssetPickerConfig AssetPickerConfig;
 	
 	// setup filtering
-	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigBlueprint::StaticClass()->GetClassPathName());
-	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigBlueprintGeneratedClass::StaticClass()->GetClassPathName());
-	AssetPickerConfig.InitialAssetViewType = EAssetViewType::Tile;
+	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigEditorAssetInterface::StaticClass()->GetClassPathName());
+	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigRuntimeAssetInterface::StaticClass()->GetClassPathName());
+	AssetPickerConfig.Filter.bRecursiveClasses = true;
+	AssetPickerConfig.InitialAssetViewType = AssetViewType;
 	AssetPickerConfig.bAddFilterUI = true;
 	AssetPickerConfig.bShowPathInColumnView = true;
 	AssetPickerConfig.bShowTypeInColumnView = true;
@@ -74,8 +75,11 @@ void SRigModuleAssetBrowser::RefreshView()
 	AssetPickerConfig.GetCurrentSelectionDelegates.Add(&GetCurrentSelectionDelegate);
 	AssetPickerConfig.bAllowNullSelection = false;
 	AssetPickerConfig.bFocusSearchBoxWhenOpened = false;
-	AssetPickerConfig.bAllowDragging = true;	
-	AssetPickerConfig.OnAssetsDragged.BindSP(this, &SRigModuleAssetBrowser::OnAssetsDragged);
+	AssetPickerConfig.bAllowDragging = bAllowDragging;
+	if (bAllowDragging)
+	{
+		AssetPickerConfig.OnAssetsDragged.BindSP(this, &SRigModuleAssetBrowser::OnAssetsDragged);
+	}
 	AssetPickerConfig.bAllowRename = false;
 	AssetPickerConfig.bForceShowPluginContent = true;
 	AssetPickerConfig.bForceShowEngineContent = true;
@@ -164,8 +168,8 @@ TSharedPtr<SWidget> SRigModuleAssetBrowser::OnGetAssetContextMenu(const TArray<F
 bool SRigModuleAssetBrowser::OnShouldFilterAsset(const struct FAssetData& AssetData)
 {
 	// is this an control rig blueprint asset?
-	if (!AssetData.IsInstanceOf(UControlRigBlueprint::StaticClass())
-		&& !AssetData.IsInstanceOf(UControlRigBlueprintGeneratedClass::StaticClass()))
+	if (!AssetData.GetClass()->ImplementsInterface(UControlRigRuntimeAssetInterface::StaticClass())
+		&& !AssetData.GetClass()->ImplementsInterface(UControlRigEditorAssetInterface::StaticClass()))
 	{
 		return true;
 	}
@@ -661,6 +665,15 @@ TSharedRef<SToolTip> SRigModuleAssetBrowser::CreateCustomAssetToolTipNewStyle(FA
 	];
 
 	return ToolTipWidget;
+}
+
+TArray<FAssetData> SRigModuleAssetBrowser::GetSelectedAssets() const
+{
+	if (GetCurrentSelectionDelegate.IsBound())
+	{
+		return GetCurrentSelectionDelegate.Execute();
+	}
+	return TArray<FAssetData>();
 }
 
 #undef LOCTEXT_NAMESPACE

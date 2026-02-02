@@ -32,6 +32,7 @@
 #include "Editor.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #endif// WITH_EDITOR
+#include "ControlRigBlueprintGeneratedClass.h"
 #include "ControlRigComponent.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "RigVMCore/RigVMNativized.h"
@@ -41,6 +42,8 @@
 #include "Units/Modules/RigUnit_ConnectorExecution.h"
 #include "ControlRigReplay.h"
 #include "CoreGlobals.h"
+#include "ControlRigRuntimeAsset.h"
+#include "Rigs/FKControlRig.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRig)
 
@@ -145,15 +148,25 @@ void UControlRig::BeginDestroy()
 		{
 			if(IsValid(Class))
 			{
-				if(UControlRig* CDO = Class->GetDefaultObject<UControlRig>())
+				URigHierarchy* DefaultHierarchy = nullptr;
+				if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+				{
+					if (!IsGarbageOrDestroyed(RuntimeAsset.GetObject()))
+					{
+						DefaultHierarchy = RuntimeAsset->GetHierarchy();
+					}
+				}
+				else if(UControlRig* CDO = Class->GetDefaultObject<UControlRig>())
 				{
 					if (!IsGarbageOrDestroyed(CDO))
 					{
-						if (CDO->GetHierarchy())
-						{
-							CDO->GetHierarchy()->UnregisterListeningHierarchy(GetHierarchy());
-						}
+						DefaultHierarchy = CDO->GetHierarchy();
 					}
+				}
+				
+				if (DefaultHierarchy)
+				{
+					DefaultHierarchy->UnregisterListeningHierarchy(GetHierarchy());
 				}
 			}
 		}
@@ -376,9 +389,13 @@ void UControlRig::RestoreShapeLibrariesFromCDO()
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if(UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+		ShapeLibraryNameMap.Reset();
+		if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
 		{
-			ShapeLibraryNameMap.Reset();
+			ShapeLibraries = RuntimeAsset->GetShapeLibraries();
+		}
+		else if(UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+		{
 			ShapeLibraries = CDO->ShapeLibraries;
 		}
 	}
@@ -756,7 +773,21 @@ void UControlRig::InitializeFromCDO()
 			// similar to FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject,
 			// where CDO is initialized from BP there,
 			// we initialize all other instances of Control Rig from the CDO here
-			UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>();
+			URigHierarchy* DefaultHierarchy = nullptr;
+			FRigHierarchySettings* DefaultHierarchySettings = nullptr;
+			FRigElementKeyRedirector* DefaultElementKeyRedirector = nullptr;
+			if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+			{
+				DefaultHierarchy = RuntimeAsset->GetHierarchy();
+				DefaultHierarchySettings = &RuntimeAsset->GetHierarchySettings();
+				DefaultElementKeyRedirector = &RuntimeAsset->GetElementKeyRedirector();
+			}
+			else if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+			{
+				DefaultHierarchy = CDO->GetHierarchy();
+				DefaultHierarchySettings = &CDO->HierarchySettings;
+				DefaultElementKeyRedirector = &CDO->ElementKeyRedirector;
+			}
 			URigHierarchy* Hierarchy = GetHierarchy();
 
 			// Physics Simulations are transient objects that only exist through construction so do
@@ -766,28 +797,34 @@ void UControlRig::InitializeFromCDO()
 			// copy hierarchy
 			{
 				FRigHierarchyValidityBracket ValidityBracketA(Hierarchy);
-				FRigHierarchyValidityBracket ValidityBracketB(CDO->GetHierarchy());
+				FRigHierarchyValidityBracket ValidityBracketB(DefaultHierarchy);
 			
 				TGuardValue<bool> Guard(Hierarchy->GetSuspendNotificationsFlag(), true);
-				Hierarchy->CopyHierarchy(CDO->GetHierarchy());
+				Hierarchy->CopyHierarchy(DefaultHierarchy);
 				Hierarchy->ResetPoseToInitial(ERigElementType::All);
 				bHierarchyInitializedThisFrame = true;
 			}
 
 #if WITH_EDITOR
 			// current hierarchy should always mirror CDO's hierarchy whenever a change of interest happens
-			CDO->GetHierarchy()->RegisterListeningHierarchy(Hierarchy);
+			DefaultHierarchy->RegisterListeningHierarchy(Hierarchy);
 #endif
 
 			// notify clients that the hierarchy has changed
 			Hierarchy->Notify(ERigHierarchyNotification::HierarchyReset, {});
 
 			// copy hierarchy settings
-			HierarchySettings = CDO->HierarchySettings;
-			ElementKeyRedirector = FRigElementKeyRedirector(CDO->ElementKeyRedirector, Hierarchy); 
+			if (DefaultHierarchySettings)
+			{
+				HierarchySettings = *DefaultHierarchySettings;
+			}
+			if (DefaultElementKeyRedirector)
+			{
+				ElementKeyRedirector = FRigElementKeyRedirector(*DefaultElementKeyRedirector, Hierarchy);
+			} 
 		
 			// increment the procedural limit based on the number of elements in the CDO
-			if(const URigHierarchy* CDOHierarchy = CDO->GetHierarchy())
+			if(const URigHierarchy* CDOHierarchy = DefaultHierarchy)
 			{
 				HierarchySettings.ProceduralElementLimit += CDOHierarchy->Num();
 			}
@@ -968,8 +1005,12 @@ bool UControlRig::Execute(const FName& InEventName)
 	if (!IsReadOnly())
 	{
 		ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
-
-		if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+		
+		if (GeneratedBy)
+		{
+			DebugInfo->CopyFrom(GeneratedBy->GetDebugInfo());
+		}
+		else if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
 		{
 			// Copy the breakpoints. This will not override the state of the breakpoints
 			DebugInfo->CopyFrom(CDO->DebugInfo.Get());
@@ -1027,7 +1068,11 @@ bool UControlRig::Execute(const FName& InEventName)
 	// draw container contains persistent draw instructions, 
 	// so we cannot call Reset(), which will clear them,
 	// instead, we re-initialize them from the CDO
-	if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+	if (GeneratedBy)
+	{
+		DrawContainer = GeneratedBy->GetDrawContainer();
+	}
+	else if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
 	{
 		DrawContainer = CDO->DrawContainer;
 	}
@@ -1055,7 +1100,14 @@ bool UControlRig::Execute(const FName& InEventName)
 	{
 		if (PublicContext.Hierarchy)
 		{
-			if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
+			if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+			{
+				if(URigHierarchy* DefaultHierarchy = RuntimeAsset->GetHierarchy())
+				{
+					PublicContext.Hierarchy->DefaultHierarchyPtr = DefaultHierarchy;
+				}
+			}
+			else if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
 			{
 				if(URigHierarchy* DefaultHierarchy = CDO->GetHierarchy())
 				{
@@ -2126,13 +2178,39 @@ void UControlRig::PostLoad()
 	}
 }
 
+FControlRigAssetStrongReference UControlRig::GetAssetReference() const
+{
+	FControlRigAssetStrongReference Result;
+	if (GeneratedBy)
+	{
+		if (UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(GeneratedBy.GetObject()))
+		{
+			Result.Set(RuntimeAsset);
+		}
+	}
+	// for backwards compatibility, we cast to URigVMBlueprintGeneratedClass instead of UControlRigBlueprintGeneratedClass
+	else if (URigVMBlueprintGeneratedClass* GeneratedClass = Cast<URigVMBlueprintGeneratedClass>(GetClass()))
+	{
+		Result.Set(TSubclassOf<UControlRig>(GeneratedClass));
+	}
+	else if (GetClass() == UFKControlRig::StaticClass())
+	{
+		Result.Set(TSubclassOf<UControlRig>(UFKControlRig::StaticClass()));
+	}
+	return Result;
+}
+
 const FRigModuleSettings& UControlRig::GetRigModuleSettings() const
 {
 	if(HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return RigModuleSettings;
 	}
-	if (const UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+	{
+		return RuntimeAsset->GetRigModuleSettings();
+	}
+	else if (const UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
 	{
 		return CDO->GetRigModuleSettings();
 	}
@@ -2582,11 +2660,18 @@ const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& UControlRig::GetShapeLibr
 {
 	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>* LibrariesPtr = &ShapeLibraries;
 
-	if(!GetClass()->IsNative() && ShapeLibraries.IsEmpty())
+	if (ShapeLibraries.IsEmpty())
 	{
-		if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
+		if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
 		{
-			LibrariesPtr = &CDO->ShapeLibraries;
+			LibrariesPtr = &RuntimeAsset->GetShapeLibraries();
+		}
+		else if(!GetClass()->IsNative())
+		{
+			if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
+			{
+				LibrariesPtr = &CDO->ShapeLibraries;
+			}
 		}
 	}
 
@@ -3388,7 +3473,11 @@ void UControlRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls
 
 const FRigInfluenceMap* UControlRig::FindInfluenceMap(const FName& InEventName)
 {
-	if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+	{
+		return RuntimeAsset->GetInfluences().Find(InEventName);
+	}
+	else if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
 	{
 		return CDO->Influences.Find(InEventName);
 	}
@@ -3468,7 +3557,11 @@ const TArray<UAssetUserData*>* UControlRig::GetAssetUserDataArray() const
 
 	CombinedAssetUserData.Reset();
 
-	if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject(false)))
+	if (GeneratedBy)
+	{
+		CombinedAssetUserData.Append(*GeneratedBy->GetAssetUserDataArray());
+	}
+	else if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject(false)))
 	{
 		CombinedAssetUserData.Append(*CDO->GetAssetUserDataArray());
 	}
@@ -3787,9 +3880,17 @@ void UControlRig::PostInitInstanceIfRequired()
 		}
 		else
 		{
-			UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>();
-			ensure(VM == nullptr || VM == CDO->VM);
-			PostInitInstance(CDO);
+			if (GeneratedBy)
+			{
+				ensure(VM == nullptr || VM == GeneratedBy->GetVM());
+				PostInitInstance(nullptr);
+			}
+			else
+			{
+				UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>();
+				ensure(VM == nullptr || VM == CDO->VM);
+				PostInitInstance(CDO);
+			}
 		}
 	}
 }
@@ -3848,7 +3949,7 @@ void UControlRig::PostInitInstance(URigVMHost* InCDO)
 		if (!HasAnyFlags(RF_ClassDefaultObject))
 		{
 			FGCScopeGuard Guard;
-			UObject* ObjectFound = StaticFindObjectFast(URigHierarchy::StaticClass(), this, TEXT("DynamicHierarchy"), EFindObjectFlags::ExactClass, RF_DefaultSubObject);
+			URigHierarchy* ObjectFound = Cast<URigHierarchy>(StaticFindObjectFast(URigHierarchy::StaticClass(), this, TEXT("DynamicHierarchy"), EFindObjectFlags::ExactClass, RF_DefaultSubObject));
 			if (ObjectFound)
 			{
 				FName NewName = MakeUniqueObjectName(GetTransientPackage(), URigHierarchy::StaticClass(), TEXT("DynamicHierarchy_Deleted"));
@@ -3880,12 +3981,22 @@ void UControlRig::PostInitInstance(URigVMHost* InCDO)
 
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (ensure(InCDO))
+		URigVM* SourceVM = nullptr;
+		if (InCDO)
 		{
-			ensure(VM == nullptr || VM == InCDO->GetVM());
+			SourceVM = InCDO->GetVM();
+		}
+		else if (GeneratedBy)
+		{
+			SourceVM = GeneratedBy->GetVM();
+		}
+		
+		if (SourceVM)
+		{
+			ensure(VM == nullptr || VM == SourceVM);
 			if (VM == nullptr) // this is needed for some EngineTests, on a normal setup, the VM is set to the CDO VM already
 			{
-				VM = InCDO->GetVM();
+				VM = SourceVM;
 			}
 		}
 	}

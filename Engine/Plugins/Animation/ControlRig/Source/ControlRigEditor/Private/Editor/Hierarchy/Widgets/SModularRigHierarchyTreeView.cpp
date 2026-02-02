@@ -229,9 +229,9 @@ bool SModularRigHierarchyTreeView::AddElement(FString InKey, FString InParentKey
 
 			if (bModuleClassColumnVisible)
 			{
-				const TSoftClassPtr<UControlRig> SoftModuleClass = ViewModel->GetModuleClass(*ModulePath);
-				if (!SoftModuleClass.IsNull() &&
-					!SoftModuleClass.ToString().Contains(FilterTextString, ESearchCase::IgnoreCase))
+				const FControlRigAssetSoftReference SoftModuleSource = ViewModel->GetModuleAssetReference(*ModulePath);
+				if (!SoftModuleSource.IsValid() &&
+					!SoftModuleSource.GetPathName().Contains(FilterTextString, ESearchCase::IgnoreCase))
 				{
 					bFilteredOutModuleClass |= true;
 				}
@@ -247,8 +247,7 @@ bool SModularRigHierarchyTreeView::AddElement(FString InKey, FString InParentKey
 			{
 				if (const UControlRig* ModuleRig = Module->GetRig())
 				{
-					const UControlRig* CDO = ModuleRig->GetClass()->GetDefaultObject<UControlRig>();
-					const TArray<FRigModuleConnector>& Connectors = CDO->GetRigModuleSettings().ExposedConnectors;
+					const TArray<FRigModuleConnector>& Connectors = ModuleRig->GetAssetReference().GetRigModuleSettings().ExposedConnectors;
 
 					for (const FRigModuleConnector& Connector : Connectors)
 					{

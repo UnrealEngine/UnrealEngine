@@ -11,14 +11,28 @@ bool FRigModuleConnector::operator==(const FRigModuleConnector& Other) const
 	return Name == Other.Name && GetTypeHash(Settings) == GetTypeHash(Other.Settings);
 }
 
+bool FModuleReferenceData::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	static constexpr FLazyName ReferencedModuleName("ReferencedModule");
+	if (Tag.GetProperty()->GetFName() == ReferencedModuleName && Tag.GetType().IsStruct(FSoftClassPath::StaticStruct()->GetFName()))
+	{
+		FSoftClassPath SoftClassPath;
+		FSoftClassPath::StaticStruct()->SerializeItem(Slot, &SoftClassPath, nullptr);
+		
+		ReferencedModule = SoftClassPath;
+		return true;
+	}
+	return false;
+}
+
 FModuleReferenceData::FModuleReferenceData(const FRigModuleReference* InModule)
 {
 	if (InModule)
 	{
 		ModulePath = InModule->GetModulePath();
-		if (InModule->Class.IsValid())
+		if (InModule->ControlRigAssetReference.IsValid())
 		{
-			ReferencedModule = InModule->Class.Get();
+			ReferencedModule = InModule->ControlRigAssetReference.Get();
 		}
 	}
 }

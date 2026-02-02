@@ -4,7 +4,6 @@
 #include "Widgets/SRigVMGraphPinUserDataNameSpace.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "RigVMCore/RigVMAssetUserData.h"
-#include "RigVMBlueprintLegacy.h"
 #include "Widgets/Layout/SBox.h"
 #include "ScopedTransaction.h"
 
@@ -93,9 +92,9 @@ TArray<TSharedPtr<FString>>& SRigVMGraphPinUserDataNameSpace::GetNameSpaces()
 	NameSpaces.Reset();
 
 	TArray<FString> NameSpaceLookup;
-	if(const UBlueprint* Blueprint = GraphPinObj->GetOwningNode()->GetTypedOuter<UBlueprint>())
+	if (FRigVMEditorAssetInterfacePtr EditorAsset = IRigVMEditorAssetInterface::GetInterfaceOuter(GraphPinObj->GetOwningNode()))
 	{
-		if(const UObject* DebuggedObject = Blueprint->GetObjectBeingDebugged())
+		if(const UObject* DebuggedObject = EditorAsset->GetObjectBeingDebugged())
 		{
 			if(DebuggedObject->Implements<UInterface_AssetUserData>())
 			{

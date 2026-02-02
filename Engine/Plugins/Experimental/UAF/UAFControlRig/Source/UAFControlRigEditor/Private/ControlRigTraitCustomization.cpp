@@ -72,7 +72,7 @@ void FControlRigTraitSharedDataCustomization::CustomizeHeader(TSharedRef<IProper
 	ControlRigIOMapping->GetOnPinCheckStateChangedDelegate().BindSP(this, &FControlRigTraitSharedDataCustomization::OnPropertyExposeCheckboxChanged);
 	ControlRigIOMapping->GetOnVariableMappingChanged().BindSP(this, &FControlRigTraitSharedDataCustomization::OnVariableMappingChanged);
 	ControlRigIOMapping->GetOnGetTargetSkeletonDelegate().BindSP(this, &FControlRigTraitSharedDataCustomization::GetTargetSkeleton);
-	ControlRigIOMapping->GetOnGetTargetClassDelegate().BindSP(this, &FControlRigTraitSharedDataCustomization::GetTargetClass);
+	ControlRigIOMapping->GetOnGetTargetAssetReferenceDelegate().BindSP(this, &FControlRigTraitSharedDataCustomization::GetTargetAssetReference);
 	ControlRigIOMapping->SetIgnoreVariablesWithNoMemory(true); // AnimBP creates it's own variables, AnimNext needs the memory to create the pin
 
 	OnObjectsReinstancedHandle = UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FControlRigTraitSharedDataCustomization::OnObjectsReinstanced);
@@ -269,10 +269,12 @@ TSharedPtr<FStructOnScope> FControlRigTraitSharedDataCustomization::GetControlRi
 	return ControlRigSharedData;
 }
 
-UClass* FControlRigTraitSharedDataCustomization::GetTargetClass() const
+FControlRigAssetStrongReference FControlRigTraitSharedDataCustomization::GetTargetAssetReference() const
 {
 	FControlRigTraitSharedData* ControlRigTraitSharedData = (FControlRigTraitSharedData*)ScopedControlRigTraitSharedData->GetStructMemory();
-	return ControlRigTraitSharedData->ControlRigClass;
+	FControlRigAssetStrongReference AssetReference;
+	AssetReference.Set(ControlRigTraitSharedData->ControlRigClass);
+	return AssetReference;
 }
 
 USkeleton* FControlRigTraitSharedDataCustomization::GetTargetSkeleton() const

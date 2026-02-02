@@ -42,18 +42,19 @@ public:
 	virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() override { return FRigVMEditorAssetInterfacePtr(this); }
 	virtual FModularRigModel& GetModularRigModel() override { return ModularRigModel; }
 	virtual URigHierarchy* GetHierarchy() const override { return Hierarchy; }
-	virtual URigHierarchy* GetHierarchy() override { return Hierarchy; }
-	virtual TSoftObjectPtr<USkeletalMesh>& GetPreviewSkeletalMesh() override { return PreviewSkeletalMesh; }
+	virtual TSoftObjectPtr<USkeletalMesh> GetPreviewSkeletalMesh() const override { return PreviewSkeletalMesh; }
 	virtual bool& GetAllowMultipleInstances() override { return bAllowMultipleInstances; }
 	virtual TMap<FRigElementKey, FRigElementKeyCollection>& GetArrayConnectionMap() override { return ArrayConnectionMap; }
-	virtual EControlRigType& GetControlRigType() override { return ControlRigType; }
-	virtual FString& GetCustomThumbnail() override { return CustomThumbnail; }
+	virtual void SetControlRigType(EControlRigType InType) override { ControlRigType = InType; }
+	virtual EControlRigType GetControlRigType() const override { return ControlRigType; }
+	virtual void SetCustomThumbnail(FString InThumbnail) override { CustomThumbnail = InThumbnail; }
+	virtual FString GetCustomThumbnail() const override { return CustomThumbnail; }
 	virtual float& GetDebugBoneRadius() override { return DebugBoneRadius; }
-	virtual FRigVMDrawContainer& GetDrawContainer() override { return DrawContainer; }
 	virtual bool& GetExposesAnimatableControls() override { return bExposesAnimatableControls; }
 	virtual FRigHierarchySettings& GetHierarchySettings() override { return HierarchySettings; }
 	virtual FRigInfluenceMapPerEvent& GetInfluences() override { return Influences; }
-	virtual FName& GetItemTypeDisplayName() override { return ItemTypeDisplayName; }
+	virtual void SetItemTypeDisplayName(FName InName) override { ItemTypeDisplayName = InName; }
+	virtual FName GetItemTypeDisplayName() const override { return ItemTypeDisplayName; }
 	virtual FModularRigSettings& GetModularRigSettings() override { return ModularRigSettings; }
 	virtual FRigModuleSettings& GetRigModuleSettings() override { return RigModuleSettings; }
 	virtual TArray<FModuleReferenceData>& GetModuleReferenceData() override { return ModuleReferenceData; }
@@ -63,6 +64,7 @@ public:
 	virtual bool& GetSupportsControls() override { return bSupportsControls; }
 	virtual bool& GetSupportsInversion() override { return bSupportsInversion; }
 	virtual TObjectPtr<UControlRigValidator>& GetValidator() override { return Validator; }
+	virtual UObject* GetDefaultHierarchyOuter() override { return this; }
 
 	//  --- IRigVMClientHost interface ---
 	virtual UClass* GetRigVMSchemaClass() const override { return IControlRigEditorAssetInterface::GetRigVMSchemaClass(); }
@@ -77,7 +79,13 @@ public:
 	virtual UClass* GetRigVMBlueprintGeneratedClassPrototype() const { return UControlRigBlueprintGeneratedClass::StaticClass(); }
 	virtual UClass* GetRigVMGeneratedClassPrototype() const override { return UControlRigBlueprintGeneratedClass::StaticClass(); }
 	
-	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return IControlRigEditorAssetInterface::GeneratePythonCommands(InNewBlueprintName); }
+#if WITH_EDITOR
+	UE_DEPRECATED(5.8, "Use TArray<FString> GeneratePythonCommands() instead.")
+	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return TArray<FString>(); }
+	virtual TArray<FString> GeneratePythonCommands() override { return IControlRigEditorAssetInterface::GeneratePythonCommands(); }
+	CONTROLRIGDEVELOPER_API virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) override;
+#endif
+	
 	CONTROLRIGDEVELOPER_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if WITH_EDITOR
 	virtual const FLazyName& GetPanelPinFactoryName() const override { return IControlRigEditorAssetInterface::GetPanelPinFactoryName(); }
@@ -113,11 +121,16 @@ public:
 	// UObject interface
 	CONTROLRIGDEVELOPER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	CONTROLRIGDEVELOPER_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	
+	CONTROLRIGDEVELOPER_API static bool CopyBlueprintToAsset(UControlRigBlueprint* InBlueprint, UControlRigRuntimeAsset* InAsset);
 
 #endif	// #if WITH_EDITOR
 
+	UE_DEPRECATED(5.8, "Use GetControlRigAssetReference instead")
+	UFUNCTION(BlueprintCallable, Category = "VM", meta = (DeprecatedFunction, DeprecationMessage = "Use GetControlRigAssetReference instead"))
+	CONTROLRIGDEVELOPER_API virtual UClass* GetControlRigClass() const override;
 	UFUNCTION(BlueprintCallable, Category = "VM")
-	virtual UClass* GetControlRigClass() const { return IControlRigEditorAssetInterface::GetControlRigClass(); }
+	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	UControlRig* CreateControlRig() { return IControlRigEditorAssetInterface::CreateControlRig(); }
@@ -128,6 +141,7 @@ public:
 	/** IInterface_PreviewMeshProvider interface */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	virtual void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true) override { return IControlRigEditorAssetInterface::SetPreviewMesh(PreviewMesh, bMarkAsDirty); }
+	virtual void SetPreviewMeshImpl(USkeletalMesh* PreviewMesh) override;
 	
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	virtual USkeletalMesh* GetPreviewMesh() const override { return IControlRigEditorAssetInterface::GetPreviewMesh(); }
@@ -150,6 +164,8 @@ public:
 	TArray<URigVMNode*> ConvertHierarchyElementsToSpawnerNodes(URigHierarchy* InHierarchy, TArray<FRigElementKey> InKeys, bool bRemoveElements = true) { return IControlRigEditorAssetInterface::ConvertHierarchyElementsToSpawnerNodes(InHierarchy, InKeys, bRemoveElements); }
 
 #endif // WITH_EDITORONLY_DATA
+	
+	virtual UObject* GetOuterForModularModel() override { return this; }
 
 	UFUNCTION(BlueprintPure, Category = "Control Rig Blueprint")
 	UTexture2D* GetRigModuleIcon() const { return IControlRigEditorAssetInterface::GetRigModuleIcon(); }
@@ -212,8 +228,8 @@ public:
 	FRigVMStatistics Statistics_DEPRECATED;
 #endif
 
-	UPROPERTY(EditAnywhere, Category = "Drawing")
-	FRigVMDrawContainer DrawContainer;
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage = "Use RigVMBlueprint::DrawContainer instead"))
+	FRigVMDrawContainer DrawContainer_DEPRECATED;
 
 	UPROPERTY(EditAnywhere, Category = "Influence Map")
 	FRigInfluenceMapPerEvent Influences;
@@ -288,6 +304,7 @@ protected:
 	virtual void CreateMemberVariablesOnLoad() override { return IControlRigEditorAssetInterface::CreateMemberVariablesOnLoad(); }
 	CONTROLRIGDEVELOPER_API virtual void PatchVariableNodesOnLoad() override;
 	virtual void SetHierarchy(TObjectPtr<URigHierarchy> InHierarchy) override { Hierarchy = InHierarchy; }
+	virtual FCompilerResultsLog CompileBlueprint() override { return Super::CompileBlueprint();}
 	
 private:
 
@@ -312,4 +329,5 @@ private:
 	float DebugBoneRadius;
 
 	friend class FControlRigBlueprintActions;
+	friend class FControlRigBasicsConvertToAssetTest;
 };

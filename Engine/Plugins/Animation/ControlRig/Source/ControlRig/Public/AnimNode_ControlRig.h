@@ -5,6 +5,7 @@
 #include "ControlRig.h"
 #include "Animation/InputScaleBias.h"
 #include "AnimNode_ControlRigBase.h"
+#include "ControlRigAssetReference.h"
 #include "Animation/AnimBulkCurves.h"
 #include "Tools/ControlRigVariableMappings.h"
 #include "AnimNode_ControlRig.generated.h"
@@ -27,7 +28,10 @@ public:
 	UE_API ~FAnimNode_ControlRig();
 
 	virtual UControlRig* GetControlRig() const override { return ControlRig; }
-	virtual TSubclassOf<UControlRig> GetControlRigClass() const override { return ControlRigClass; }
+	
+	UE_DEPRECATED(5.8, "Use GetControlRigAssetReference instead")
+	virtual TSubclassOf<UControlRig> GetControlRigClass() const override { return ControlRigAssetReference.GetBlueprintClass(); }
+	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override { return ControlRigAssetReference; }
 
 	// FAnimNode_Base interface
 	UE_API virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
@@ -42,6 +46,7 @@ public:
 	//FName GetIOMapping(bool bInput, const FName& SourceProperty) const;
 
 	UE_API virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
+	UE_API virtual void InitializeProperties(const UObject* InSourceInstance, FControlRigAssetStrongReference InTargetReference);
 	UE_API virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
 	UE_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
 
@@ -54,12 +59,21 @@ private:
 
 	// The class to use for the rig. 
 	UPROPERTY(EditAnywhere, Category = ControlRig, meta = (DisallowCreateNew))
-	TSubclassOf<UControlRig> ControlRigClass;
+	FControlRigAssetStrongReference ControlRigAssetReference;
 
 	// The default class to use for the rig. This is needed
 	// only if the Control Rig Class is exposed as a pin.
 	UPROPERTY()
-	TSubclassOf<UControlRig> DefaultControlRigClass;
+	FControlRigAssetStrongReference DefaultControlRigAssetReference;
+	
+	// The class to use for the rig. 
+	UPROPERTY(meta=(DeprecatedProperty))
+	TSubclassOf<UControlRig> ControlRigClass_DEPRECATED;
+
+	// The default class to use for the rig. This is needed
+	// only if the Control Rig Class is exposed as a pin.
+	UPROPERTY(meta=(DeprecatedProperty))
+	TSubclassOf<UControlRig> DefaultControlRigClass_DEPRECATED;
 
 	/** Cached ControlRig */
 	UPROPERTY(transient)
@@ -67,7 +81,7 @@ private:
 
 	/** Cached ControlRigs per class */
 	UPROPERTY(transient)
-	TMap<TObjectPtr<UClass>, TObjectPtr<UControlRig>> ControlRigPerClass;
+	TMap<FControlRigAssetStrongReference, TObjectPtr<UControlRig>> ControlRigPerClass;
 
 	// alpha value handler
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinShownByDefault))
@@ -114,7 +128,9 @@ private:
 	int32 LODThreshold;
 
 protected:
+	UE_DEPRECATED(5.8, "Use GetTargetAssetReference instead")
 	UE_API virtual UClass* GetTargetClass() const override;
+	UE_API virtual FControlRigAssetStrongReference GetTargetAssetReference() const override;
 	UE_API virtual void UpdateInput(UControlRig* InControlRig, FPoseContext& InOutput) override;
 	UE_API virtual void UpdateOutput(UControlRig* InControlRig, FPoseContext& InOutput) override;
 	

@@ -445,7 +445,7 @@ void UMetaHumanPerformance::PostLoad()
 
 	if (ControlRig_DEPRECATED)
 	{
-		ControlRigClass = ControlRig_DEPRECATED->GetControlRigClass();
+		ControlRigClass = ControlRig_DEPRECATED->GetControlRigAssetReference().GetRigClass();
 		ControlRig_DEPRECATED = nullptr;
 	}
 
@@ -2453,7 +2453,7 @@ void UMetaHumanPerformance::LoadDefaultControlRig()
 			UObject* LoadedObject = FaceboardControlRigAsset.LoadSynchronous();
 			if (UControlRigBlueprint* CRBlueprint = Cast<UControlRigBlueprint>(LoadedObject))
 			{
-				ControlRigClass = CRBlueprint->GetControlRigClass();
+				ControlRigClass = CRBlueprint->GetControlRigAssetReference().GetRigClass();
 			}
 			// UEFN is going through this route
 			else if (UBlueprintGeneratedClass* CRBlueprintClass = Cast<UBlueprintGeneratedClass>(LoadedObject))

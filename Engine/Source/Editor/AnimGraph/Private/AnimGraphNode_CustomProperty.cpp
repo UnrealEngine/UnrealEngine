@@ -101,7 +101,7 @@ void UAnimGraphNode_CustomProperty::OnProcessDuringCompilation(IAnimBlueprintCom
 			FString PrefixedName = GetPinTargetVariableName(Pin);
 
 			// Add mappings to the node
-			UClass* InstClass = GetTargetSkeletonClass();
+			UStruct* InstClass = GetTargetSkeletonStruct();
 			if (FProperty* FoundProperty = FindFProperty<FProperty>(InstClass, Pin->PinName))
 			{
 				AddSourceTargetProperties(*PrefixedName, FoundProperty->GetFName());
@@ -145,7 +145,7 @@ void UAnimGraphNode_CustomProperty::ValidateAnimNodeDuringCompilation(USkeleton*
 	if(NeedsToSpecifyValidTargetClass())
 	{
 		// Check we have a class set
-		UClass* TargetClass = GetTargetClass();
+		const UStruct* TargetClass = GetTargetStruct();
 		if(!TargetClass)
 		{
 			MessageLog.Error(TEXT("Linked graph node @@ has no valid instance class to spawn."), this);
@@ -229,7 +229,7 @@ UObject* UAnimGraphNode_CustomProperty::GetJumpTargetForDoubleClick() const
 
 bool UAnimGraphNode_CustomProperty::HasExternalDependencies(TArray<class UStruct*>* OptionalOutput /*= NULL*/) const
 {
-	UClass* InstanceClassToUse = GetTargetClass();
+	UStruct* InstanceClassToUse = GetTargetStruct();
 
 	// Add our instance class... If that changes we need a recompile
 	if(InstanceClassToUse && OptionalOutput)
@@ -259,7 +259,7 @@ void UAnimGraphNode_CustomProperty::CustomizeDetails(IDetailLayoutBuilder& Detai
 
 void UAnimGraphNode_CustomProperty::CreateCustomPins(TArray<UEdGraphPin*>* OldPins)
 {
-	if(UClass* TargetSkeletonClass = GetTargetSkeletonClass())
+	if(UStruct* TargetSkeletonClass = GetTargetSkeletonStruct())
 	{
 		FCustomPropertyOptionalPinManager OptionalPinManager(this, OldPins);
 		OptionalPinManager.CreateCustomPins(TargetSkeletonClass);
@@ -268,7 +268,7 @@ void UAnimGraphNode_CustomProperty::CreateCustomPins(TArray<UEdGraphPin*>* OldPi
 
 FProperty* UAnimGraphNode_CustomProperty::GetPinProperty(FName InPinName) const
 {
-	if(UClass* TargetSkeletonClass = GetTargetSkeletonClass())
+	if(UStruct* TargetSkeletonClass = GetTargetSkeletonStruct())
 	{
 		if(FProperty* Property = TargetSkeletonClass->FindPropertyByName(InPinName))
 		{

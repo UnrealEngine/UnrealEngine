@@ -1060,7 +1060,7 @@ void UAnimationSequencerDataModel::ValidateSequencerData() const
 						{
 							if (!ControlRig->IsA<UFKControlRig>())
 							{
-								IAnimationDataController::ReportMessage(this, FText::Format(LOCTEXT("InvalidControlRigClass", "Unexpected class {0} on ControlRig, expecting FKControlRig"), FText::FromString(ControlRig->GetClass()->GetPathName())), ELogVerbosity::Error);
+								IAnimationDataController::ReportMessage(this, FText::Format(LOCTEXT("InvalidControlRigClass", "Unexpected class {0} on ControlRig, expecting FKControlRig"), FText::FromString(ControlRig->GetAssetReference().GetPathName())), ELogVerbosity::Error);
 							}
 						}
 						else
@@ -1145,7 +1145,7 @@ void UAnimationSequencerDataModel::ValidateControlRigData() const
 			}
 			else
 			{
-				IAnimationDataController::ReportMessage(this, FText::Format(LOCTEXT("InvalidControlRigClass", "Unexpected class {0} on ControlRig, expecting FKControlRig"), FText::FromString(ControlRig->GetClass()->GetPathName())), ELogVerbosity::Error);	
+				IAnimationDataController::ReportMessage(this, FText::Format(LOCTEXT("InvalidControlRigClass", "Unexpected class {0} on ControlRig, expecting FKControlRig"), FText::FromString(ControlRig->GetAssetReference().GetPathName())), ELogVerbosity::Error);	
 			}
 		}
 		else
@@ -1520,9 +1520,9 @@ void UAnimationSequencerDataModel::EvaluateTrack(UMovieSceneControlRigParameterT
 	if (UMovieSceneSection* Section = FindFirstActiveSectionAtTime())
 	{
 		const UMovieSceneControlRigParameterSection* FKRigSection = CastChecked<UMovieSceneControlRigParameterSection>(Section);
-		if (!FKRigSection->ControlRigClass->GetDefaultObject()->IsA<UFKControlRig>())
+		if (!FKRigSection->ControlRigAssetReference.IsSourceOf(UFKControlRig::StaticClass()->GetDefaultObject()))
 		{
-			IAnimationDataController::ReportMessage(this, FText::Format(LOCTEXT("InvalidControlRigClass", "Unexpected class {0} on ControlRig, expecting FKControlRig"), FText::FromString(FKRigSection->ControlRigClass->GetPathName())), ELogVerbosity::Error);
+			IAnimationDataController::ReportMessage(this, FText::Format(LOCTEXT("InvalidControlRigClass", "Unexpected class {0} on ControlRig, expecting FKControlRig"), FText::FromString(FKRigSection->ControlRigAssetReference.GetPathName())), ELogVerbosity::Error);
 			return;
 		}
 		

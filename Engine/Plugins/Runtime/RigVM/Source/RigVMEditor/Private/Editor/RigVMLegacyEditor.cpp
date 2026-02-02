@@ -150,7 +150,7 @@ void FRigVMLegacyEditor::PostUndo(bool bSuccess)
 void FRigVMLegacyEditor::PostRedo(bool bSuccess)
 {
 	FBlueprintEditor::PostRedo(bSuccess);
-	FRigVMEditorBase::PostUndoImpl(bSuccess);
+	FRigVMEditorBase::PostRedoImpl(bSuccess);
 }
 
 void FRigVMLegacyEditor::CreateDefaultCommands()

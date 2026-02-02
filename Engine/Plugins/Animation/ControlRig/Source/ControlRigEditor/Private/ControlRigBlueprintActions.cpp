@@ -369,17 +369,21 @@ void FControlRigBlueprintActions::OnSpawnedSkeletalMeshActorChanged(UObject* InO
 	{
 		ASkeletalMeshActor* MeshActor = Cast<ASkeletalMeshActor>(InObject);
 		check(MeshActor);
-		UClass* ControlRigClass = nullptr;
+		FControlRigAssetStrongReference ControlRigClass;
 		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(InAsset))
 		{
-			ControlRigClass = RigBlueprint->GeneratedClass;
+			ControlRigClass.Set(TSubclassOf<UControlRig>(RigBlueprint->GeneratedClass));
 		}
 		else if(UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(InAsset))
 		{
-			ControlRigClass = GeneratedClass;
+			ControlRigClass.Set(TSubclassOf<UControlRig>(GeneratedClass));
+		}
+		else if (UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(InAsset))
+		{
+			ControlRigClass.Set(RuntimeAsset);
 		}
 
-		if (!ControlRigClass)
+		if (!ControlRigClass.IsValid())
 		{
 			return;
 		}
@@ -475,9 +479,9 @@ void FControlRigBlueprintActions::OnSpawnedSkeletalMeshActorChanged(UObject* InO
 
 				UControlRig* ControlRig = Track->GetControlRig();
 
-				FString ObjectName = (ControlRigClass->GetName());
+				FString ObjectName = (ControlRigClass.GetName());
 
-				if (!ControlRig || ControlRig->GetClass() != ControlRigClass)
+				if (!ControlRig || ControlRig->GetAssetReference() != ControlRigClass)
 				{
 					USkeletalMesh* SkeletalMesh = MeshActor->GetSkeletalMeshComponent()->GetSkeletalMeshAsset();
 					USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
@@ -485,7 +489,7 @@ void FControlRigBlueprintActions::OnSpawnedSkeletalMeshActorChanged(UObject* InO
 					ObjectName.RemoveFromEnd(TEXT("_C"));
 
 					// This is either a UControlRig or a UModularRig
-					ControlRig = NewObject<UControlRig>(Track, ControlRigClass, FName(*ObjectName), RF_Transactional);
+					ControlRig = ControlRigClass.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
 					ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
 					ControlRig->GetObjectBinding()->BindToObject(MeshActor->GetSkeletalMeshComponent());
 					ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, ControlRig->GetObjectBinding()->GetBoundObject());

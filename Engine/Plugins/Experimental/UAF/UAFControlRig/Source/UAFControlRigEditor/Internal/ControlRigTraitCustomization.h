@@ -38,7 +38,7 @@ private:
 	void OnPropertyExposeCheckboxChanged(ECheckBoxState NewState, FName PropertyName);
 
 	static TSharedPtr<FStructOnScope> GetControlRigSharedData(const TSharedPtr<IPropertyHandle>& StructPropertyHandle);
-	UClass* GetTargetClass() const;
+	FControlRigAssetStrongReference GetTargetAssetReference() const;
 	USkeleton* GetTargetSkeleton() const;
 
 	static const FControlRigIOMapping::FControlsInfo* GetControlInfo(const TArray<FControlRigIOMapping::FControlsInfo>& Controls, const FName& ControlName);
