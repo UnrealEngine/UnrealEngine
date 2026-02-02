@@ -459,5 +459,5 @@ void FCustomizableObjectMeshStreamIn::MarkRenderStateDirty(const FContext& Conte
 		Abort();
 	}
 	
-	PushTask(Context, CreateResourcesThread, SRA_UPDATE_CALLBACK(DoCreateBuffers), (EThreadType)Context.CurrentThread, SRA_UPDATE_CALLBACK(DoCancel));
+	PushTask(Context, CreateResourcesThread, SRA_UPDATE_CALLBACK(DoCreateBuffers), (EThreadType)TT_Async, SRA_UPDATE_CALLBACK(DoCancel));
 }
