@@ -22,8 +22,7 @@
 #include "ToolsetRegistrySubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-const FString FakeToolsetName(TEXT("FakeToolset"));
-const FString FakeToolsetUpdatesVersionName(TEXT("FakeToolsetUpdatesVersion"));
+const FString FakeToolsetName(TEXT("ToolsetRegistry.FakeToolset"));
 const FString FakeToolsetInput(TEXT(R"({"inString":"hello"})"));
 const FString FakeToolName(TEXT("SimpleTool"));
 const FString ReturnValueName(TEXT("returnValue"));
@@ -49,7 +48,7 @@ class ToolsetRegistryContainer
 		auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("Test Register"));
 		if (ToolsetRegistrySubsystem.HasValue() && ToolsetClass)
 		{
-			FString ToolsetName = ToolsetClass->GetName();
+			FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(ToolsetClass);
 			Handler = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
 		}
 		return StaticCastSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper>(Handler);
@@ -61,8 +60,7 @@ class ToolsetRegistryContainer
 TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 {
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
-		FString(TEXT("FakeToolset")), FString("1.0"), FString(TEXT("Fake Toolset that does nothing.")));
-
+		FString(FakeToolsetName), FString("1.0"), FString(TEXT("Fake Toolset that does nothing.")));
 
 	FJsonDomBuilder::FArray ToolsArray;
 	// Add SimpleTool
@@ -83,7 +81,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 		AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 		FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-			TEXT("FakeToolset.SimpleTool"), TEXT("Simple tool that does nothing."),
+			TEXT("ToolsetRegistry.FakeToolset.SimpleTool"), TEXT("Simple tool that does nothing."),
 			InputSchema, OutputSchema);
 
 		AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
@@ -108,7 +106,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 		AddPropertiesToSchema(OutputSchema, OutputProperties);
 
 		FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-			TEXT("FakeToolset.SimpleNoReturnTool"), TEXT("Simple tool that does nothing and returns nothing."),
+			TEXT("ToolsetRegistry.FakeToolset.SimpleNoReturnTool"), TEXT("Simple tool that does nothing and returns nothing."),
 			InputSchema, OutputSchema);
 
 		AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
@@ -120,7 +118,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema()
 {
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
-		FString(TEXT("FakeToolsetWithDefaultParams")), FString("1.0"),
+		FString(TEXT("ToolsetRegistry.FakeToolsetWithDefaultParams")), FString("1.0"),
 		FString(TEXT("Fake Toolset that has method with default parameters.")));
 
 	FJsonDomBuilder::FObject InputSchema = MakeSchema();
@@ -142,7 +140,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema()
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-		TEXT("FakeToolsetWithDefaultParams.ToolWithDefaults"),
+		TEXT("ToolsetRegistry.FakeToolsetWithDefaultParams.ToolWithDefaults"),
 		TEXT("Method with some params with default values."),
 		InputSchema, OutputSchema);
 
@@ -155,7 +153,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema()
 TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema()
 {
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
-		FString(TEXT("FakeToolsetWithArrayParams")), FString("1.0"),
+		FString(TEXT("ToolsetRegistry.FakeToolsetWithArrayParams")), FString("1.0"),
 		FString(TEXT("Fake Toolset that has method with TArray parameters.")));
 
 	FJsonDomBuilder::FObject InputSchema = MakeSchema();
@@ -177,7 +175,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema()
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-		TEXT("FakeToolsetWithArrayParams.ToolWithArrays"),
+		TEXT("ToolsetRegistry.FakeToolsetWithArrayParams.ToolWithArrays"),
 		TEXT("Method with some params with TArray values."),
 		InputSchema, OutputSchema);
 
@@ -190,7 +188,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema()
 TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema()
 {
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
-		FString(TEXT("FakeToolsetWithSetParams")), FString("1.0"),
+		FString(TEXT("ToolsetRegistry.FakeToolsetWithSetParams")), FString("1.0"),
 		FString(TEXT("Fake Toolset that has method with TSet parameters.")));
 
 	FJsonDomBuilder::FObject InputSchema = MakeSchema();
@@ -212,7 +210,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema()
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-		TEXT("FakeToolsetWithSetParams.ToolWithSets"),
+		TEXT("ToolsetRegistry.FakeToolsetWithSetParams.ToolWithSets"),
 		TEXT("Method with some params with TSet values."),
 		InputSchema, OutputSchema);
 
@@ -225,7 +223,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema()
 TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema()
 {
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
-		FString(TEXT("FakeToolsetWithMapParams")), FString("1.0"),
+		FString(TEXT("ToolsetRegistry.FakeToolsetWithMapParams")), FString("1.0"),
 		FString(TEXT("Fake Toolset that has method with TMap parameters.")));
 
 	FJsonDomBuilder::FObject InputSchema = MakeSchema();
@@ -247,7 +245,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema()
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-		TEXT("FakeToolsetWithMapParams.ToolWithMaps"),
+		TEXT("ToolsetRegistry.FakeToolsetWithMapParams.ToolWithMaps"),
 		TEXT("Method with some params with TMap values."),
 		InputSchema, OutputSchema);
 
@@ -505,7 +503,7 @@ bool FToolsetRegistryToolsetTestExecuteToolInvalidToolsetName::RunTest(const FSt
 	FString Error;
 	AddExpectedError(TEXT("not found"), EAutomationExpectedErrorFlags::Contains);
 	UToolsetRegistry::ExecuteTool(
-		FString("FakeToolsetInvalid"), FakeToolName, FakeToolsetInput, Result, Error);
+		FString("ToolsetRegistry.FakeToolsetInvalid"), FakeToolName, FakeToolsetInput, Result, Error);
 	TestFalse("Tool execution with invalid toolset name returns error", Error.IsEmpty());
 	return true;
 }
@@ -540,6 +538,10 @@ bool FToolsetRegistryToolsetTestExecuteToolUnregisteredToolset::RunTest(const FS
 {
 	FString Result;
 	FString Error;
+
+	// Ensure it is unregistered
+	UToolsetRegistry::UnregisterToolsetClass(UFakeToolset::StaticClass());
+
 	AddExpectedError(TEXT("not found"), EAutomationExpectedErrorFlags::Contains);
 	UToolsetRegistry::ExecuteTool(
 		FakeToolsetName, FakeToolName, FakeToolsetInput, Result, Error);
@@ -586,7 +588,8 @@ bool FToolsetRegistryToolsetTestExecuteToolWithDefaultParam::RunTest(const FStri
 	FString Result;
 	FString Error;
 	UToolsetRegistry::ExecuteTool(
-		FString("FakeToolsetWithDefaultParams"), FString("ToolWithDefaults"), FakeToolsetInput, Result, Error);
+		FString("ToolsetRegistry.FakeToolsetWithDefaultParams"), FString("ToolWithDefaults"),
+		FakeToolsetInput, Result, Error);
 	TestTrue("Tool execution with default param returns without error", Error.IsEmpty());
 
 	FString ExpectedOutput = FString(TEXT(R"({"returnValue":"hello: 42"})"));
@@ -668,7 +671,8 @@ bool FToolsetRegistryToolsetTestExecutePythonToolWithError::RunTest(const FStrin
 	FString Input = TEXT(R"({"msg":"Hi"})");
 	FString Result;
 	FString Error;
-	UToolsetRegistry::ExecuteTool("ErrorProneToolset", "bad_tool", Input, Result, Error);
+	UToolsetRegistry::ExecuteTool(
+		"toolset_registry.tests.demo_toolset.ErrorProneToolset", "bad_tool", Input, Result, Error);
 	TestTrue("Tool was called correctly", Error.IsEmpty());
 
 	TSharedPtr<FJsonObject> ResultObject;
@@ -686,6 +690,44 @@ bool FToolsetRegistryToolsetTestExecutePythonToolWithError::RunTest(const FStrin
 	TestTrue("Unregister ErrorProneToolset", IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand));
 
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FToolsetRegistryToolsetTestToolsetNaming,
+	"AI.ToolsetRegistry.Toolset.ToolsetNaming",
+	ToolsetRegistryTest::Flags)
+
+bool FToolsetRegistryToolsetTestToolsetNaming::RunTest(const FString& UnusedParameters)
+{
+	UClass* ToolsetClass = UFakeToolset::StaticClass();
+	FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(ToolsetClass);
+	FString PackageName = ToolsetClass->GetOuter()->GetName();
+	FString PathName = ToolsetClass->GetPathName();
+	FString ClassName = ToolsetClass->GetName();
+	TestNotEqual("Toolset name should not be Class name", ToolsetName, ClassName);
+	TestNotEqual("Toolset name should not be same as Path name", ToolsetName, PathName);
+	TestTrue("Toolset name should include Class name", ToolsetName.Contains(ClassName));
+	int32 DotIndex;
+	TestTrue("Toolset name should include a namespace qualifier", ToolsetName.FindLastChar('.', DotIndex));
+	FString ToolsetNamespace = ToolsetName.Left(DotIndex);
+	FString ToolsetNameClass = ToolsetName.RightChop(DotIndex + 1);
+	TestEqual("Toolset name should have class name last", ToolsetNameClass, ClassName);
+	int32 SlashIndex;
+	TestTrue("Toolset package should be slash-separated", PackageName.FindLastChar('/', SlashIndex));
+	FString PackageLast = PackageName.RightChop(SlashIndex + 1);
+	TestEqual("Toolset name namespace should be rightmost package part", ToolsetNamespace, PackageLast);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FToolsetRegistryToolsetTestToolsetNamingNull,
+	"AI.ToolsetRegistry.Toolset.ToolsetNamingNull",
+	ToolsetRegistryTest::Flags)
+
+bool FToolsetRegistryToolsetTestToolsetNamingNull::RunTest(const FString& UnusedParameters)
+{
+	FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(nullptr);
+	return TestTrue("Toolset name for null UClass should be empty", ToolsetName.IsEmpty());
 }
 
 // Run python tests

@@ -19,11 +19,7 @@ namespace UE::ToolsetRegistry
 	class TOOLSETREGISTRY_API FToolsetLibraryWrapper : public IToolsetHandler
 	{
 	  public:
-		FToolsetLibraryWrapper(UClass* LibraryClass) : ToolsetClass(LibraryClass)
-		{
-			GenerateToolCallObjects();
-			ToolsetName = ToolsetClass.Pin() ? ToolsetClass->GetName() : FString();
-		}
+		FToolsetLibraryWrapper(UClass* LibraryClass);
 
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
 		// output.
@@ -66,6 +62,9 @@ namespace UE::ToolsetRegistry
 
 		// Whether the toolset has a valid set of tools.
 		bool HasValidTools();
+
+		// Get qualified name for toolset class.
+		static FString GetToolsetClassName(UClass* InClass);
 
 	  private:
 

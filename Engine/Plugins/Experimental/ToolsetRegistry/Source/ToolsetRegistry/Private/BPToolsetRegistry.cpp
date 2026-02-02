@@ -24,7 +24,7 @@ void UToolsetRegistry::RegisterToolsetClass(UClass* InToolsetClass)
 	if (auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
 		ToolsetRegistrySubsystem.HasValue())
 	{
-		FString ToolsetName = InToolsetClass->GetName();
+		FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(InToolsetClass);
 		TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Wrapper =
 			MakeShared<UE::ToolsetRegistry::FToolsetLibraryWrapper>(InToolsetClass);
 
@@ -62,7 +62,7 @@ void UToolsetRegistry::UnregisterToolsetClass(UClass* InToolsetClass)
 			UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
 		ToolsetRegistrySubsystem.HasValue())
 	{
-		FString ToolsetName = InToolsetClass->GetName();
+		FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(InToolsetClass);
 		TSharedPtr<UE::ToolsetRegistry::IToolsetHandler> Handler =
 			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
 		if (Handler)
@@ -87,7 +87,7 @@ bool UToolsetRegistry::IsToolsetClassRegistered(UClass* InToolsetClass)
 	if (auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
 		ToolsetRegistrySubsystem.HasValue())
 	{
-		FString ToolsetName = InToolsetClass->GetName();
+		FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(InToolsetClass);
 		return ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName) != nullptr;
 	}
 	return false;
