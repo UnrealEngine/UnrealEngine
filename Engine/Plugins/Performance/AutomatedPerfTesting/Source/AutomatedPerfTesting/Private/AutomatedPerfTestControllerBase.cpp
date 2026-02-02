@@ -576,7 +576,29 @@ void UAutomatedPerfTestControllerBase::OnInit()
 	{
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Artifact Output Path: %s"), *ArtifactOutputPath)
 	}
-	
+
+#if CSV_PROFILER
+	// Translate the AutomatedPerfTest internal list of CsvMetadata provided by the Gauntlet node to CsvProfiler calls.
+	// This is provided here as well to separate systemic use by APT controllers from user use of CsvProfiler provides 
+	// csvMetadata= support.
+	FString CsvMetadataStr;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.CsvMetadata="), CsvMetadataStr, false))
+	{
+		TArray<FString> CsvMetadataList;
+		CsvMetadataStr.ParseIntoArray(CsvMetadataList, TEXT(","), true);
+		for (int i = 0; i < CsvMetadataList.Num(); i++)
+		{
+			const FString& Metadata = CsvMetadataList[i];
+			FString Key;
+			FString Value;
+			if (Metadata.Split(TEXT("="), &Key, &Value))
+			{
+				FCsvProfiler::SetMetadata(*Key, *Value);
+			}
+		}
+	}
+#endif
+
 	FWorldDelegates::OnPreWorldInitialization.AddUObject(this, &ThisClass::OnPreWorldInitializeInternal);
 
 	InitializeInsights();

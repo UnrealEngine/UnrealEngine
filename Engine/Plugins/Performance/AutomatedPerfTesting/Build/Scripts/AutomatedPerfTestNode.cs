@@ -1357,7 +1357,7 @@ namespace AutomatedPerfTest
 				CsvMetadata.Add("ReducedAsyncCompute=1");
 			}
 
-			ClientRole.CommandLineParams.Add("csvMetadata", "\"" + String.Join(",", CsvMetadata) + "\"");
+			ClientRole.CommandLineParams.Add("AutomatedPerfTest.CsvMetadata", "\"" + String.Join(",", CsvMetadata) + "\"");
 		}
 
 		private void ConfigureServerRole(TConfigClass Config)
