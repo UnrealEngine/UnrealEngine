@@ -12,6 +12,7 @@
 #include "Editor/EditorEngine.h"
 #include "EngineAnalytics.h"
 #include "Factories/SoundSubmixFactory.h"
+#include "FileHelpers.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
@@ -115,19 +116,35 @@ void FSoundSubmixEditor::UnregisterTabSpawners(const TSharedRef<FTabManager>& In
 	InTabManager->UnregisterTabSpawner( PropertiesTabId );
 }
 
-void FSoundSubmixEditor::AddEditableSubmixChildren(USoundSubmixBase* RootSubmix)
+void FSoundSubmixEditor::AddEditableSubmixChildren(USoundSubmixBase* ParentSubmix)
 {
-	if (!RootSubmix)
+	if (!ParentSubmix)
 	{
 		return;
 	}
 
-	RootSubmix->SetFlags(RF_Transactional);
-	for (USoundSubmixBase* Child : RootSubmix->ChildSubmixes)
+	ParentSubmix->SetFlags(RF_Transactional);
+	for (USoundSubmixBase* Child : ParentSubmix->ChildSubmixes)
 	{
 		if (Child)
 		{
-			Child->SoundSubmixGraph = RootSubmix->SoundSubmixGraph;
+			// Only update the child submix if it's different
+			// this avoids unnecessarily dirtying submixes if they aren't actually changed
+			if (Child->SoundSubmixGraph != ParentSubmix->SoundSubmixGraph)
+			{
+				// Preserve child pacakge state for editor-only bookkeeping
+				UPackage* ChildPkg = Child->GetOutermost();
+				const bool bWasDirty = ChildPkg ? ChildPkg->IsDirty() : false;
+
+				Child->Modify(false);
+				Child->SoundSubmixGraph = ParentSubmix->SoundSubmixGraph;
+				Child->PostEditChange();
+
+				if (ChildPkg)
+				{
+					ChildPkg->SetDirtyFlag(bWasDirty);
+				}
+			}
 			AddEditingObject(Child);
 			AddEditableSubmixChildren(Child);
 		}
@@ -286,6 +303,7 @@ void FSoundSubmixEditor::CreateInternalWidgets(USoundSubmixBase* InSoundSubmix)
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.NotifyHook = this;
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	DetailsView->SetObject(InSoundSubmix);
 }
@@ -506,6 +524,48 @@ void FSoundSubmixEditor::AddMissingEditableSubmixes()
 			GraphEditor->NotifyGraphChanged();
 		}
 	}
+}
+
+void FSoundSubmixEditor::NotifyPreChange(FProperty* PropertyAboutToChange)
+{
+	// When the property editor is in a transaction, make sure edited objects get recorded.
+	if (GUndo)
+	{
+		TArray<TWeakObjectPtr<UObject>> Edited;
+		Edited = DetailsView->GetSelectedObjects();
+
+		for (TWeakObjectPtr<UObject> Obj : Edited)
+		{
+			if (Obj.IsValid())
+			{
+				Obj->Modify();
+			}
+		}
+	}
+
+	FNotifyHook::NotifyPreChange(PropertyAboutToChange);
+}
+
+void FSoundSubmixEditor::SaveAsset_Execute()
+{
+	TArray<UPackage*> PackagesToSave;
+
+	for (UObject* Obj : GetEditingObjects())
+	{
+		if (!Obj) continue;
+		if (UPackage* Pkg = Obj->GetOutermost())
+		{
+			if (Pkg->IsDirty())
+			{
+				PackagesToSave.AddUnique(Pkg);
+			}
+		}
+	}
+
+	// Only attempt to save/checkout dirty ones.
+	const bool bCheckDirty = true;
+	const bool bPromptToSave = false;
+	FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, bCheckDirty, bPromptToSave);
 }
 
 void FSoundSubmixEditor::PostUndo(bool bSuccess)

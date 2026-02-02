@@ -34,6 +34,7 @@
 #include "Misc/CString.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 #include "SlotBase.h"
 #include "Sound/SoundModulationDestination.h"
 #include "Sound/SoundSourceBus.h"
@@ -49,7 +50,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
-
+#include "Widgets/Input/SNumericEntryBox.h"
 
 #define LOCTEXT_NAMESPACE "SoundModulationParameter"
 
@@ -154,7 +155,15 @@ namespace ModDestinationLayoutUtils
 		return false;
 	}
 
-	FText SetMetaData(TSharedRef<IPropertyHandle> StructPropertyHandle, TSharedRef<IPropertyHandle> ValueHandle, FText& OutUnitDisplayText, FName& OutParamName)
+	struct FNumericRanges
+	{
+		TOptional<float> ClampMinValue;
+		TOptional<float> ClampMaxValue;
+		TOptional<float> UIMinValue;
+		TOptional<float> UIMaxValue;
+	};
+
+	FText SetMetaData(TSharedRef<IPropertyHandle> StructPropertyHandle, TSharedRef<IPropertyHandle> ValueHandle, FText& OutUnitDisplayText, FName& OutParamName, FNumericRanges& OutRanges)
 	{
 		bool bClampValuesSet = false;
 		float ClampMinValue = 0.0f;
@@ -219,7 +228,33 @@ namespace ModDestinationLayoutUtils
 		ValueHandle->SetInstanceMetaData("UIMin", FString::Printf(TEXT("%f"), UIMinValue));
 		ValueHandle->SetInstanceMetaData("UIMax", FString::Printf(TEXT("%f"), UIMaxValue));
 		
+		OutRanges.ClampMinValue = ClampMinValue;
+		OutRanges.ClampMaxValue = ClampMaxValue;
+		OutRanges.UIMinValue = UIMinValue;
+		OutRanges.UIMaxValue = UIMaxValue;
+
 		return OutUnitDisplayText;
+	}
+
+	struct FValueEditState
+	{
+		TUniquePtr<FScopedTransaction> Transaction;
+		bool bIsDragging = false;
+		float LastCommittedValue = 0.f;
+	};
+
+	// Helper: modify all outer objects
+	static void ModifyOuterObjects(TSharedRef<IPropertyHandle> Handle)
+	{
+		TArray<UObject*> OuterObjects;
+		Handle->GetOuterObjects(OuterObjects);
+		for (UObject* Obj : OuterObjects)
+		{
+			if (Obj)
+			{
+				Obj->Modify();
+			}
+		}
 	}
 
 	void CustomizeChildren_AddValueRow(
@@ -231,9 +266,52 @@ namespace ModDestinationLayoutUtils
 	{
 		FText UnitDisplayText = FText::GetEmpty();
 		FName ParamName;
-		SetMetaData(StructPropertyHandle, ValueHandle, UnitDisplayText, ParamName);
+		FNumericRanges Ranges;
+		SetMetaData(StructPropertyHandle, ValueHandle, UnitDisplayText, ParamName, Ranges);
 
 		const FText DisplayName = StructPropertyHandle->GetPropertyDisplayName();
+
+		// Keep state per-row (shared so lambdas stay valid)
+		TSharedRef<FValueEditState> EditState = MakeShared<FValueEditState>();
+
+		auto GetCurrentValue = [ValueHandle]() -> TOptional<float>
+		{
+			float V = 0.0f;
+			if (ValueHandle->GetValue(V) == FPropertyAccess::Success)
+			{
+				return V;
+			}
+			return TOptional<float>();
+		};
+
+		auto SetValueInteractive = [ValueHandle](float NewValue)
+		{
+			ValueHandle->SetValue(NewValue, EPropertyValueSetFlags::InteractiveChange);
+		};
+
+		auto SetValueCommitted = [ValueHandle](float NewValue)
+		{
+			ValueHandle->SetValue(NewValue, EPropertyValueSetFlags::DefaultFlags);
+		};
+
+		auto BeginTransaction = [EditState, ValueHandle]()
+		{
+			if (!EditState->Transaction)
+			{
+				EditState->Transaction = MakeUnique<FScopedTransaction>(
+					NSLOCTEXT("Audio Modulation", "ChangeModulationValue", "Change Modulation Value"));
+
+				// Record the outer objects into the transaction buffer so we can undo these changes
+				ModifyOuterObjects(ValueHandle);
+			}
+		};
+
+		auto EndTransaction = [EditState]()
+		{
+			EditState->Transaction.Reset();
+			EditState->bIsDragging = false;
+		};
+
 		ChildBuilder.AddCustomRow(DisplayName)
 		.NameContent()
 		[
@@ -251,7 +329,48 @@ namespace ModDestinationLayoutUtils
 				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 				.VAlign(VAlign_Center)
 				[
-					ValueHandle->CreatePropertyValueWidget()
+					SNew(SNumericEntryBox<float>)
+					.Value_Lambda(GetCurrentValue)
+					.MinValue(Ranges.ClampMinValue)
+					.MaxValue(Ranges.ClampMaxValue)
+					.MinSliderValue(Ranges.UIMinValue)
+					.MaxSliderValue(Ranges.UIMaxValue)
+					.AllowSpin(true)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+
+					// Drag start: open transaction & Modify()
+					.OnBeginSliderMovement_Lambda([EditState, BeginTransaction]()
+					{
+						EditState->bIsDragging = true;
+						BeginTransaction();
+					})
+
+					// Drag update: interactive set (keeps responsive updates)
+					.OnValueChanged_Lambda([EditState, BeginTransaction, SetValueInteractive](float NewValue)
+					{
+						// OnValueChanged can fire from typing too; only treat as interactive if dragging.
+						if (EditState->bIsDragging)
+						{
+							BeginTransaction();
+							SetValueInteractive(NewValue);
+						}
+					})
+
+					// Drag end: final committed write + close transaction
+					.OnEndSliderMovement_Lambda([EditState, BeginTransaction, SetValueCommitted, EndTransaction](float NewValue)
+					{
+						BeginTransaction();
+						SetValueCommitted(NewValue);
+						EndTransaction();
+					})
+
+					// Text commit (enter/tab/click away): commit write + close transaction
+					.OnValueCommitted_Lambda([BeginTransaction, SetValueCommitted, EndTransaction](float NewValue, ETextCommit::Type)
+					{
+						BeginTransaction();
+						SetValueCommitted(NewValue);
+						EndTransaction();
+					})
 				]
 			+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -314,8 +433,11 @@ namespace ModDestinationLayoutUtils
 				]
 		];
 
-		EnablementHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([EnablementHandle, ValueHandle, StructPropertyHandle, ModulatorsHandle]()
+		EnablementHandle->SetOnPropertyValueChanged(
+			FSimpleDelegate::CreateLambda([EnablementHandle, ValueHandle, StructPropertyHandle, ModulatorsHandle, BeginTransaction, EndTransaction]()
 		{
+			BeginTransaction();
+
 			bool bEnabled = false;
 			EnablementHandle->GetValue(bEnabled);
 			if (bEnabled)
@@ -324,10 +446,13 @@ namespace ModDestinationLayoutUtils
 				if (const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(ParamName))
 				{
 					ValueHandle->SetValue(Parameter->DefaultValue);
+					EndTransaction();
 					return;
 				}
 			}
 			ModulatorsHandle->AsSet()->Empty();
+
+			EndTransaction();
 		}));
 	}
 
@@ -335,7 +460,8 @@ namespace ModDestinationLayoutUtils
 	{
 		FText UnitDisplayText = FText::GetEmpty();
 		FName ParamName;
-		SetMetaData(StructPropertyHandle, ValueHandle, UnitDisplayText, ParamName);
+		FNumericRanges Ranges;
+		SetMetaData(StructPropertyHandle, ValueHandle, UnitDisplayText, ParamName, Ranges);
 
 		const FText DisplayName = StructPropertyHandle->GetPropertyDisplayName();
 		FDetailWidgetRow& ValueNoModRow = ChildBuilder.AddCustomRow(DisplayName);

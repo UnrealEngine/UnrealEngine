@@ -11,6 +11,7 @@
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
+#include "Misc/NotifyHook.h"
 #include "Templates/SharedPointer.h"
 #include "Toolkits/IToolkit.h"
 #include "UObject/GCObject.h"
@@ -29,7 +30,7 @@ class UEdGraphPin;
 class UObject;
 class USoundSubmixBase;
 
-class FSoundSubmixEditor : public ISoundSubmixEditor, public FGCObject, public FEditorUndoClient
+class FSoundSubmixEditor : public ISoundSubmixEditor, public FGCObject, public FEditorUndoClient, public FNotifyHook
 {
 public:
 	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
@@ -59,6 +60,7 @@ public:
 	virtual FText GetToolkitName() const override;
 	virtual FText GetToolkitToolTipText() const override;
 	virtual FString GetWorldCentricTabPrefix() const override;
+	virtual void SaveAsset_Execute() override;
 
 	/** @return Returns the color and opacity to use for the color that appears behind the tab text for this toolkit's tab in world-centric mode. */
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
@@ -66,6 +68,9 @@ public:
 	//~ Begin ISoundSubmixEditor
 	void CreateSoundSubmix(UEdGraphPin* FromPin, FVector2D Location, const FString& Name) override;
 	//~ End ISoundSubmixEditor
+
+	/** FNotifyHook Interface */
+	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
 
 	/** FEditorUndoClient Interface */
 	virtual void PostUndo(bool bSuccess) override;
@@ -95,8 +100,8 @@ private:
 	/** Called to create context menu when right-clicking on graph */
 	FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
 
-	/** Adds all children of provided root submix as editable */
-	void AddEditableSubmixChildren(USoundSubmixBase* RootSubmix);
+	/** Adds all children of provided parent submix as editable */
+	void AddEditableSubmixChildren(USoundSubmixBase* ParentSubmix);
 
 	/** Select every node in the graph */
 	void SelectAllNodes();
