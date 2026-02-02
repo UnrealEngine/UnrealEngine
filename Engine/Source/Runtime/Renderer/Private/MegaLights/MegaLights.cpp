@@ -1593,7 +1593,6 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.DownsampledSceneWorldNormal = DownsampledSceneWorldNormal;
 		MegaLightsParameters.DownsampledBufferInvSize = FVector2f(1.0f) / DownsampledBufferSize;
 		MegaLightsParameters.MinSampleWeight = FMath::Max(CVarMegaLightsMinSampleWeight.GetValueOnRenderThread(), 0.0f);
-		MegaLightsParameters.Log2MinSampleWeight = FMath::Log2(FMath::Max(CVarMegaLightsMinSampleWeight.GetValueOnRenderThread(), 0.0f) + 1.0f);
 		MegaLightsParameters.MinSampleWeightEstimate = MegaLights::GetMinSampleWeightEstimate();
 		MegaLightsParameters.MaxShadingWeight = FMath::Max(CVarMegaLightsMaxShadingWeight.GetValueOnRenderThread(), 0.0f);
 		MegaLightsParameters.TileDataStride = TileDataStride;

@@ -88,6 +88,7 @@ Texture2D<uint> PackedPixelDataTexture;
 
 uint bSubPixelShading;
 uint ShadingSampleIndex;
+float MinSampleWeight;
 float MaxShadingWeight;
 uint UseShadingConfidence;
 uint ShadingPassIndex;
@@ -328,7 +329,7 @@ void ShadeLightSamplesCS(
 								Print(DebugContext, SampleWeight, FontValue, 9, 3);
 							}
 
-							if (SampleWeight > 0.0f)
+							if (SampleWeight > 0.0)
 							{
 								float TransmissionDistance = -1.0f;
 								float4 LightAttenuation = 1.0f;
@@ -412,8 +413,14 @@ void ShadeLightSamplesCS(
 
 								if (LightData.IESAtlasIndex >= 0)
 								{
-									SampleWeight *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+									float LightProfileScale = ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+
+									SplitLighting.DiffuseLighting.xyz *= LightProfileScale;
+									SplitLighting.SpecularLighting.xyz *= LightProfileScale;
 								}
+
+								const float Lum = Luminance(SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * View.PreExposure;
+								SampleWeight *= SmoothFalloffMask(Lum, MinSampleWeight);
 
 								DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
 								SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;

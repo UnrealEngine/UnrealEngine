@@ -55,11 +55,13 @@ void SampleLight(
 	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, IsUnifiedVolume > 0, L) * View.PreExposure;
 	float SampleWeight = Luminance(LightScattering);
 
+	SampleWeight *= SmoothFalloffMask(SampleWeight, VolumeMinSampleWeight);
+
 	bool bWasVisibleInLastFrame = true;
 
 	if (bGuideByHistory)
 	{
-		if (SampleWeight > VolumeMinSampleWeight && PrevForwardLightIndex >= 0)
+		if (SampleWeight > 0.0 && PrevForwardLightIndex >= 0)
 		{
 			bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
 		}
@@ -75,7 +77,7 @@ void SampleLight(
 		PrintLightType(DebugContext, LightData);
 		Print(DebugContext, LightSceneId, Select(LightSceneId == DebugLightId, FontSelected, FontValue), 10, 1);
 		Print(DebugContext, ForwardLightIndex, Select(LightSceneId == DebugLightId, FontSelected, FontValue), 10, 1);
-		Print(DebugContext, SampleWeight, Select(SampleWeight > VolumeMinSampleWeight, FontWhite, FontGrey));
+		Print(DebugContext, SampleWeight, Select(SampleWeight > 0.0, FontWhite, FontGrey));
 		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey));
 
 		if ((DebugVisualizeLight != 0 && LightSceneId == DebugLightId) || DebugVisualizeLight == 2)
@@ -86,7 +88,7 @@ void SampleLight(
 		}
 	}
 
-	if (SampleWeight > VolumeMinSampleWeight)
+	if (SampleWeight > 0.0)
 	{
 		if (!bWasVisibleInLastFrame)
 		{

@@ -9,6 +9,7 @@
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
 
+float VolumeMinSampleWeight;
 float3 VolumeFrameJitterOffset;
 float VolumeInverseSquaredLightDistanceBiasScale;
 uint3 VolumeSampleViewSize;
@@ -278,20 +279,25 @@ void VolumeShadeLightSamplesCS(
 						Print(DebugContext, SampleWeight, FontValue);
 					}
 
-					if (SampleWeight > 0.01f)
+					if (SampleWeight > 0.0)
 					{
 						float3 L;
 						const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(ForwardLightData);
 						const bool bUnifiedVolumeSampling = false;
-						float3 Lighting = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, bUnifiedVolumeSampling, L) * SampleWeight;
-						LightScattering += Lighting;
 
-						const float DirectionalLightContribution = 0.0f;
-						AccumulateSHLighting(L, Lighting, DirectionalLightContribution, LightAmbient, LightDirectional);
+						float3 DiffuseLighting = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, bUnifiedVolumeSampling, L);
+
+						const float Lum = Luminance(DiffuseLighting) * View.PreExposure;
+						SampleWeight *= SmoothFalloffMask(Lum, VolumeMinSampleWeight);
+
+						LightScattering += DiffuseLighting * SampleWeight;
+
+						const float DirectionalLightContribution = 0.0;
+						AccumulateSHLighting(L, DiffuseLighting * SampleWeight, DirectionalLightContribution, LightAmbient, LightDirectional);
 
 						if (DebugContext.bIsActive)
 						{
-							Print(DebugContext, Lighting, FontValue);
+							Print(DebugContext, DiffuseLighting, FontValue);
 						}
 					}
 				}
