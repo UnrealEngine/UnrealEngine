@@ -462,6 +462,15 @@ TArray<FNiagaraVariable> UNiagaraGeometryCacheRendererProperties::GetBoundAttrib
 	{
 		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
 	}
+
+	for (const FNiagaraGeometryCacheReference& GeometryCache : GeometryCaches)
+	{
+		if (GeometryCache.GeometryCacheUserParamBinding.Parameter.IsValid())
+		{
+			BoundAttributes.AddUnique(GeometryCache.GeometryCacheUserParamBinding.Parameter);
+		}
+	}
+
 	return BoundAttributes;
 }
 

@@ -457,6 +457,25 @@ TArray<FNiagaraVariable> UNiagaraNaniteRendererProperties::GetBoundAttributes() 
 		}
 	}
 
+	for (const FNiagaraNaniteMeshRendererMeshProperties& Mesh : Meshes)
+	{
+		if (Mesh.MeshParameterBinding.IsSetToDefault() == false)
+		{
+			BoundAttributes.AddUnique(Mesh.MeshParameterBinding.AliasedParameter);
+		}
+	}
+
+	if (bOverrideMaterials)
+	{
+		for (const FNiagaraNaniteMaterialOverride& MaterialOverride : OverrideMaterials)
+		{
+			if (MaterialOverride.UserParamBinding.Parameter.IsValid())
+			{
+				BoundAttributes.AddUnique(MaterialOverride.UserParamBinding.Parameter);
+			}
+		}
+	}
+
 	return BoundAttributes;
 }
 

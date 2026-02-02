@@ -247,18 +247,23 @@ bool UNiagaraRibbonRendererProperties::IsBackfaceCullingDisabled() const
 TArray<FNiagaraVariable> UNiagaraRibbonRendererProperties::GetBoundAttributes() const 
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
+	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num() + 2);
 
 	if (bLinkOrderUseUniqueID)
 	{
 		BoundAttributes.AddUnique(NiagaraRibbonRendererPropertiesPrivate::GetUniqueIDVariable());
 	}
 
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num());
-
 	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
 	{
 		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
 	}
+
+	if (MaterialUserParamBinding.Parameter.IsValid())
+	{
+		BoundAttributes.AddUnique(MaterialUserParamBinding.Parameter);
+	}
+
 	return BoundAttributes;
 }
 #endif

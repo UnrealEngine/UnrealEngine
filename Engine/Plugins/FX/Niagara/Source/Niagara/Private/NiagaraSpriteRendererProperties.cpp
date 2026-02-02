@@ -414,12 +414,23 @@ void UNiagaraSpriteRendererProperties::CacheFromCompiledData(const FNiagaraDataS
 TArray<FNiagaraVariable> UNiagaraSpriteRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num());
+	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num() + 2);
 
 	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
 	{
 		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
 	}
+
+	if (MaterialUserParamBinding.Parameter.IsValid())
+	{
+		BoundAttributes.AddUnique(MaterialUserParamBinding.Parameter);
+	}
+
+	if (RendererEnabledBinding.IsValid())
+	{
+		BoundAttributes.AddUnique(RendererEnabledBinding.GetParamMapBindableVariable());
+	}
+
 	return BoundAttributes;
 }
 #endif

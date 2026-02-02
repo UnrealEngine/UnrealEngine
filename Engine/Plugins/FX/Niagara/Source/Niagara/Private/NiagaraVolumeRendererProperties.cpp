@@ -345,12 +345,18 @@ void UNiagaraVolumeRendererProperties::GetRendererFeedback(const FVersionedNiaga
 TArray<FNiagaraVariable> UNiagaraVolumeRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num());
+	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num() + 1);
 
 	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
 	{
 		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
 	}
+
+	if (MaterialParameterBinding.IsSetToDefault() == false)
+	{
+		BoundAttributes.AddUnique(MaterialParameterBinding.AliasedParameter);
+	}
+
 	return BoundAttributes;
 }
 

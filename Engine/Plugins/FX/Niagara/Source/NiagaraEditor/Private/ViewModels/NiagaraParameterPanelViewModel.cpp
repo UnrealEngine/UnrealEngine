@@ -2261,20 +2261,39 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 				EmitterHandle->ForEachEnabledRendererWithIndex(
 					[&](const UNiagaraRendererProperties* RenderProperties, int32 RendererIndex)
 					{
-						for (const FNiagaraVariableAttributeBinding* Binding : RenderProperties->GetAttributeBindings())
-						{
-							FNiagaraVariable BoundAttribute = RenderProperties->GetBoundAttribute(Binding);
-							if (BoundAttribute.IsValid())
-							{
-								BoundAttribute = FNiagaraUtilities::ResolveAliases(BoundAttribute, ResolveAliasesContext);
+						TArray<FNiagaraVariable> BoundAttributes = RenderProperties->GetBoundAttributes();
 
-								if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(BoundAttribute))
-								{
-									// This variable has already been registered, increment the reference count. Otherwise, it is 
-									// not a live binding and we can skip.
-									const FName SourceModuleName(RenderProperties->GetWidgetDisplayName().ToString() + " (" + Binding->GetDataSetBindableVariable().GetName().ToString() + " Binding)");
-									ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName));
-								}
+						// Find attributes first
+						for (const FNiagaraVariableAttributeBinding* AttributeBinding : RenderProperties->GetAttributeBindings())
+						{
+							const FNiagaraVariable BoundAttribute = RenderProperties->GetBoundAttribute(AttributeBinding);
+							if (BoundAttribute.IsValid() == false)
+							{
+								continue;
+							}
+							BoundAttributes.RemoveSwap(BoundAttribute, EAllowShrinking::No);
+
+							const FNiagaraVariable ResolvedAttribute = FNiagaraUtilities::ResolveAliases(BoundAttribute, ResolveAliasesContext);
+							if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ResolvedAttribute))
+							{
+								const FName SourceModuleName(RenderProperties->GetWidgetDisplayName().ToString() + " (" + AttributeBinding->GetDataSetBindableVariable().GetName().ToString() + " Binding)");
+								ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName));
+							}
+						}
+
+						// Add remaining bindings
+						for (const FNiagaraVariable& BoundAttribute : BoundAttributes)
+						{
+							if (BoundAttribute.IsValid() == false)
+							{
+								continue;
+							}
+
+							const FNiagaraVariable ResolvedAttribute = FNiagaraUtilities::ResolveAliases(BoundAttribute, ResolveAliasesContext);
+							if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ResolvedAttribute))
+							{
+								const FName SourceModuleName(*RenderProperties->GetWidgetDisplayName().ToString());
+								ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName));
 							}
 						}
 					}

@@ -491,7 +491,7 @@ void UNiagaraRendererProperties::RenameEmitter(const FName& InOldName, const UNi
 TArray<FNiagaraVariable> UNiagaraRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes;
-	BoundAttributes.Reserve(AttributeBindings.Num());
+	BoundAttributes.Reserve(AttributeBindings.Num() + 1);
 
 	for (const FNiagaraVariableAttributeBinding* AttributeBinding : AttributeBindings)
 	{
@@ -500,6 +500,11 @@ TArray<FNiagaraVariable> UNiagaraRendererProperties::GetBoundAttributes() const
 		{
 			BoundAttributes.Add(BoundAttribute);
 		}
+	}
+
+	if (RendererEnabledBinding.IsValid())
+	{
+		BoundAttributes.AddUnique(RendererEnabledBinding.GetParamMapBindableVariable());
 	}
 
 	return BoundAttributes;
