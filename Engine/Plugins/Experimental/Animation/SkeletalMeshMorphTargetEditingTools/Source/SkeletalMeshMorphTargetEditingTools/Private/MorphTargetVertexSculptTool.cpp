@@ -22,6 +22,7 @@
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "AnimationRuntime.h"
 #include "EraseMorphTargetBrushOps.h"
+#include "PreviewMesh.h"
 #include "SkeletalMeshAttributes.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
@@ -236,6 +237,9 @@ void UMorphTargetVertexSculptTool::OnTick(float DeltaTime)
 			OnDynamicMeshComponentChanged(DynamicMeshComponent, &DummyChange, false);
 		}
 	}
+
+	// Hide the brush alpha mesh when alpha is not used because it makes it hard to see the sculpt area clearly.
+	BrushIndicatorMesh->SetVisible(AlphaProperties->IsPropertySetEnabled() && AlphaProperties->Alpha != nullptr);
 }
 
 void UMorphTargetVertexSculptTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
