@@ -33,7 +33,12 @@ bool UPCGConvertToDataViewSettings::ShouldDrawNodeCompact() const
 TArray<FPCGPinProperties> UPCGConvertToDataViewSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, FPCGDataTypeInfoSpatial::AsId()).SetRequiredPin();
+	PinProperties.Emplace_GetRef(
+		PCGPinConstants::DefaultInputLabel,
+		FPCGDataTypeIdentifier::Construct(
+			FPCGDataTypeInfoSpatial::AsId(),
+			FPCGDataTypeInfoParam::AsId()
+			)).SetRequiredPin();
 
 	return PinProperties;
 }
