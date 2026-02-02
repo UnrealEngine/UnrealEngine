@@ -691,7 +691,10 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 		class FArea : public FSplitter
 		{
-				friend class FTabManager;
+			friend class FTabManager;
+
+			// Used for a workaround for a config compatibility issue during the development of 5.8, it will be removed in 5.9.
+			friend class FMainFrameModule;
 		
 			protected:
 				/** An enum which specifies how content appears within a window. */
