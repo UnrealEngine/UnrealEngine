@@ -2968,6 +2968,28 @@ void UDrawDebugLibrary::DrawDebugName(const FDebugDrawer& Drawer, const FName& N
 	DrawDebugStringView(Drawer, Name.ToString(), Location, Rotation, LineStyle, bDepthTest, Settings);
 }
 
+void UDrawDebugLibrary::DrawDebugNames(const FDebugDrawer& Drawer, const TArray<FName>& Names, const FVector& Location, const FRotator& Rotation, const FString& Separator, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const FDrawDebugStringSettings& Settings)
+{
+	DrawDebugNamesArrayView(Drawer, Names, Location, Rotation, Separator, LineStyle, bDepthTest, Settings);
+}
+
+void UDrawDebugLibrary::DrawDebugNamesArrayView(const FDebugDrawer& Drawer, const TArrayView<const FName> Names, const FVector& Location, const FRotator& Rotation, const FStringView Separator, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const FDrawDebugStringSettings& Settings)
+{
+	FString String;
+	const int32 NameNum = Names.Num();
+
+	for (int32 NameIdx = 0; NameIdx < NameNum; NameIdx++)
+	{
+		String += Names[NameIdx].ToString();
+		if (NameIdx != NameNum - 1)
+		{
+			String += Separator;
+		}
+	}
+
+	DrawDebugStringView(Drawer, String, Location, Rotation, LineStyle, bDepthTest, Settings);
+}
+
 void UDrawDebugLibrary::DrawDebugText(const FDebugDrawer& Drawer, const FText& Text, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const FDrawDebugStringSettings& Settings)
 {
 	DrawDebugStringView(Drawer, Text.ToString(), Location, Rotation, LineStyle, bDepthTest, Settings);
