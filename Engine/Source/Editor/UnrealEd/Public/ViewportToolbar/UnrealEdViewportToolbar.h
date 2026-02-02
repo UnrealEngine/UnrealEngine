@@ -33,7 +33,8 @@ namespace UE::UnrealEd
 enum EHidableViewModeMenuSections : uint8
 {
 	Exposure = 0,
-	GPUSkinCache = 1
+	GPUSkinCache = 1,
+	RayTracingDebug = 2
 };
 
 /** The value of this function is controlled by the CVAR "ToolMenusViewportToolbars". */

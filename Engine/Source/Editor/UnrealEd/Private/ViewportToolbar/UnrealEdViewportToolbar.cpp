@@ -19,6 +19,7 @@
 #include "ISettingsModule.h"
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
+#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "SEditorViewport.h"
 #include "SScalabilitySettings.h"
 #include "ShowFlagMenuCommands.h"
@@ -2083,6 +2084,31 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.QuadOverdrawMode")
 				);
 			}
+		}
+
+		if (IsRayTracingEnabled()
+			&& UE::UnrealEd::Private::ViewModesSubmenu::IsMenuSectionAvailable(
+				Context, EHidableViewModeMenuSections::RayTracingDebug
+			))
+		{
+			struct Local
+			{
+				static void BuildRayTracingDebugMenu(UToolMenu* InMenu)
+				{
+					const FRayTracingDebugVisualizationMenuCommands& RtDebugCommands =
+						FRayTracingDebugVisualizationMenuCommands::Get();
+					RtDebugCommands.BuildVisualisationSubMenu(InMenu);
+				}
+			};
+
+			Section.AddSubMenu(
+				"RayTracingDebugSubMenu",
+				LOCTEXT("RayTracingDebugSubMenu", "Ray Tracing Debug"),
+				LOCTEXT("RayTracing_ToolTip", "Select ray tracing buffer visualization view modes"),
+				FNewToolMenuDelegate::CreateStatic(&Local::BuildRayTracingDebugMenu),
+				false,
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RayTracingDebugMode")
+			);
 		}
 
 		{

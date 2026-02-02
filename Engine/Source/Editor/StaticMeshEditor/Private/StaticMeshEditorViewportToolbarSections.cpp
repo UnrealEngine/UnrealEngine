@@ -5,7 +5,6 @@
 #include "SStaticMeshEditorViewport.h"
 #include "StaticMeshEditorActions.h"
 #include "StaticMeshViewportLODCommands.h"
-#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
@@ -232,51 +231,6 @@ void UE::StaticMeshEditor::FillAspectRatioSubmenu(UToolMenu* InMenu)
 			DesktopAspectRatiosSection.AddMenuEntry(Commands.SetAspectRatio_16_9);
 		}
 	}
-}
-
-void UE::StaticMeshEditor::ExtendViewModesSubmenu(FName InViewModesSubmenuName)
-{
-	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InViewModesSubmenuName);
-
-	Submenu->AddDynamicSection(
-		"LevelEditorViewModesExtensionDynamicSection",
-		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* InDynamicMenu)
-			{
-				if (UUnrealEdViewportToolbarContext* const EditorViewportContext =
-					InDynamicMenu->FindContext<UUnrealEdViewportToolbarContext>())
-				{
-					if (TSharedPtr<SStaticMeshEditorViewport> StaticMeshEditorViewport =
-						StaticCastSharedPtr<SStaticMeshEditorViewport>(EditorViewportContext->Viewport.Pin()))
-					{
-						FToolMenuSection& Section = InDynamicMenu->FindOrAddSection("ViewMode");
-						Section.AddSubMenu(
-							"RayTracingDebugSubMenu",
-							LOCTEXT("RayTracingDebugSubMenu", "Ray Tracing Debug"),
-							LOCTEXT("RayTracing_ToolTip", "Select ray tracing buffer visualization view modes"),
-							FNewToolMenuDelegate::CreateStatic(&FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu),
-							FUIAction(
-								FExecuteAction(),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateLambda(
-									[WeakViewport = StaticMeshEditorViewport.ToWeakPtr()]()
-									{
-										const TSharedPtr<SStaticMeshEditorViewport> Viewport = WeakViewport.Pin();
-										check(Viewport.IsValid());
-										FEditorViewportClient& ViewportClient = Viewport->GetViewportClient();
-										return ViewportClient.IsViewModeEnabled(VMI_RayTracingDebug);
-									}
-								)
-							),
-							EUserInterfaceActionType::RadioButton,
-							/* bInOpenSubMenuOnClick = */ false,
-							FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RayTracingDebugMode")
-						);
-					}
-				}
-			}
-		)
-	);
 }
 
 

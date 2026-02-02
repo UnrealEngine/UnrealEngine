@@ -21,6 +21,4 @@ void FillShowSubmenu(UToolMenu *InMenu);
 void FillAspectRatioSubmenu(UToolMenu* InMenu);
 
 FText GetLODMenuLabel(const TSharedPtr<SStaticMeshEditorViewport>& InStaticMeshEditorViewport);
-
-void ExtendViewModesSubmenu(FName InViewModesSubmenuName);
 }

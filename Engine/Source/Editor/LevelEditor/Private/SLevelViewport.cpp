@@ -78,7 +78,6 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "BufferVisualizationMenuCommands.h"
 #include "NaniteVisualizationMenuCommands.h"
-#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "LumenVisualizationMenuCommands.h"
 #include "MegaLightsVisualizationMenuCommands.h"
 #include "SubstrateVisualizationMenuCommands.h"
@@ -1788,7 +1787,6 @@ void SLevelViewport::BindViewCommands( FUICommandList& OutCommandList )
 
 	FBufferVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
 	FNaniteVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
-	FRayTracingDebugVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
 	FLumenVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
 	FMegaLightsVisualizationMenuCommands::Get().BindCommands(OutCommandList, Client);
 	if (Substrate::IsSubstrateEnabled())
@@ -1962,6 +1960,9 @@ void SLevelViewport::BindPIECommands(FUICommandList& OutCommandList)
 	{
 		MAP_VIEWMODE_ACTION(Commands.PathTracingMode, VMI_PathTracing);
 		MAP_VIEWMODE_ACTION(Commands.RayTracingDebugMode, VMI_RayTracingDebug);
+
+		// const FRayTracingDebugVisualizationMenuCommands& RtDebugCommands = FRayTracingDebugVisualizationMenuCommands::Get();
+		// RtDebugCommands.BindCommands(CommandListRef, Client);
 	}
 
 	MAP_VIEWMODE_ACTION( Commands.DetailLightingMode, VMI_Lit_DetailLighting );
@@ -2626,6 +2627,8 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 				switch (InMenuSection)
 				{
 				case UE::UnrealEd::EHidableViewModeMenuSections::GPUSkinCache:
+					return false;
+				case UE::UnrealEd::EHidableViewModeMenuSections::RayTracingDebug:
 					return false;
 				default:
 					return true;

@@ -39,7 +39,6 @@
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "VirtualShadowMapVisualizationData.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
-#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "MegaLightsVisualizationData.h"
 #include "MegaLightsVisualizationMenuCommands.h"
 
@@ -1120,33 +1119,6 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			EUserInterfaceActionType::RadioButton,
 			/* bInOpenSubMenuOnClick = */ false,
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeBufferMode")
-		);
-	}
-
-	if (IsRayTracingEnabled())
-	{
-		FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
-		Section.AddSubMenu(
-			"RayTracingDebugSubMenu",
-			LOCTEXT("RayTracingDebugSubMenu", "Ray Tracing Debug"),
-			LOCTEXT("RayTracing_ToolTip", "Select ray tracing buffer visualization view modes"),
-			FNewToolMenuDelegate::CreateStatic(&FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu),
-			FUIAction(
-				FExecuteAction(),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda(
-					[WeakViewport = LevelViewport.ToWeakPtr()]()
-					{
-						const TSharedPtr<::SLevelViewport> Viewport = WeakViewport.Pin();
-						check(Viewport.IsValid());
-						FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
-						return ViewportClient.IsViewModeEnabled(VMI_RayTracingDebug);
-					}
-				)
-			),
-			EUserInterfaceActionType::RadioButton,
-			/* bInOpenSubMenuOnClick = */ false,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RayTracingDebugMode")
 		);
 	}
 

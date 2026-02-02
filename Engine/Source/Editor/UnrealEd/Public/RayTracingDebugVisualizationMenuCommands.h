@@ -9,15 +9,11 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Commands/Commands.h"
 
-#define UE_API COMMONMENUEXTENSIONS_API
-
 class FEditorViewportClient;
 class UToolMenu;
 struct FToolMenuSection;
 
-UE_DECLARE_TCOMMANDS(class FRayTracingDebugVisualizationMenuCommands, UE_API)
-
-class FRayTracingDebugVisualizationMenuCommands : public TCommands<FRayTracingDebugVisualizationMenuCommands>
+class UNREALED_API FRayTracingDebugVisualizationMenuCommands : public TCommands<FRayTracingDebugVisualizationMenuCommands>
 {
 public:
 	enum class FVisualizationType : uint8
@@ -46,15 +42,15 @@ public:
 	typedef TMultiMap<FName, FVisualizationRecord> TVisualizationModeCommandMap;
 	typedef TVisualizationModeCommandMap::TConstIterator TCommandConstIterator;
 
-	UE_API FRayTracingDebugVisualizationMenuCommands();
+	FRayTracingDebugVisualizationMenuCommands();
 
-	UE_API TCommandConstIterator CreateCommandConstIterator() const;
+	TCommandConstIterator CreateCommandConstIterator() const;
 
-	static UE_API void BuildVisualisationSubMenu(UToolMenu* InMenu);
+	static void BuildVisualisationSubMenu(UToolMenu* InMenu);
 
-	UE_API virtual void RegisterCommands() override;
+	virtual void RegisterCommands() override;
 
-	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
 
 	inline bool IsPopulated() const
 	{
@@ -71,5 +67,3 @@ private:
 
 	TVisualizationModeCommandMap CommandMap;
 };
-
-#undef UE_API
