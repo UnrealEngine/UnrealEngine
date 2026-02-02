@@ -23,6 +23,7 @@ class ISlateIMChild;
 class ISlateIMRoot;
 class ISlateIMContainer;
 class SImContextMenuAnchor;
+class SImTab;
 class SWidget;
 
 struct FSlateIMSlotData;
@@ -76,6 +77,8 @@ namespace SlateIM
 
 		void SetNextToolTip(const FStringView& InNextToolTip);
 
+		void ActivateTab();
+
 		FContainerNode RootContainer;
 
 		TArray<FContainerNode> CurrentContainerStack;
@@ -84,6 +87,10 @@ namespace SlateIM
 		TArray<FWidgetHash> WidgetTreeDataHash;
 
 		TSharedPtr<ISlateIMRoot> RootWidget;
+
+		// Store a list of tabs so that when ActivateTab is called at the end of layout, any registered tab can be activated.
+		TMap<FName, TWeakPtr<SImTab>> Tabs;
+		TSet<FName> TabsToActivate;
 
 		FString CurrentToolTip;
 		uint64 DataHash = 0;
@@ -158,8 +165,9 @@ namespace SlateIM
 		/** Gets the widget which should be at the current spot in the hierarchy or null if it doesn't exist */
 		FSlateIMChild GetCurrentChild() const;
 		TSharedPtr<SWidget> GetCurrentChildAsWidget() const;
-		const FRootNode& GetCurrentRoot() const { return *CurrentRoot; } 
-		FRootNode& GetMutableCurrentRoot() { return *CurrentRoot; }
+		const FRootNode& GetCurrentRoot() const;
+		FRootNode& GetMutableCurrentRoot();
+		bool HasCurrentRoot() const { return !!CurrentRoot; }
 
 		void UpdateCurrentChild(FSlateIMChild Child, const FSlateIMSlotData& AlignmentData);
 		void AdvanceToNextWidget();

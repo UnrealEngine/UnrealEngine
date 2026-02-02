@@ -114,6 +114,11 @@ namespace SlateIM
 				ContainerWidget->TabIcon = TabIcon;
 				ContainerWidget->TabTitle = TabTitle;
 			}
+
+			if (!FSlateIMManager::Get().GetMutableCurrentRoot().Tabs.Contains(TabId))
+			{
+				FSlateIMManager::Get().GetMutableCurrentRoot().Tabs.Add(TabId, ContainerWidget);
+			}
 		}
 
 		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
@@ -124,5 +129,13 @@ namespace SlateIM
 	void EndTab()
 	{
 		FSlateIMManager::Get().PopContainer<SImTab>();
+	}
+	
+	void ActivateTab(const FName& TabId)
+	{
+		if (ensureMsgf(FSlateIMManager::Get().HasCurrentRoot(), TEXT("ActivateTab called without a current root. Have you started a root?!")))
+		{
+			FSlateIMManager::Get().GetMutableCurrentRoot().TabsToActivate.Add(TabId);
+		}
 	}
 }

@@ -4,6 +4,7 @@
 
 #include "Containers/SImContextMenuAnchor.h"
 #include "Containers/SImStackBox.h"
+#include "Containers/SImTab.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/App.h"
 #include "Roots/ISlateIMRoot.h"
@@ -63,6 +64,27 @@ namespace SlateIM
 		{
 			CurrentToolTip.Empty();
 		}
+	}
+
+	void FRootNode::ActivateTab()
+	{
+		if (!TabsToActivate.IsEmpty())
+		{
+			for (const FName& TabId : TabsToActivate)
+			{
+				if (const TWeakPtr<SImTab>* WeakTabPtr = Tabs.Find(TabId))
+				{
+					if (TSharedPtr<SImTab> Tab = WeakTabPtr->Pin())
+					{
+						Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+					}
+				}
+			}
+
+			TabsToActivate.Empty();
+		}
+
+		Tabs.Empty();
 	}
 
 	TUniquePtr<FSlateIMManager> FSlateIMManager::Instance;
@@ -167,6 +189,8 @@ namespace SlateIM
 		{
 			CurrentRoot->WidgetTreeDataHash.RemoveAt(FirstUnusedIndex, CurrentRoot->WidgetTreeDataHash.Num() - FirstUnusedIndex, EAllowShrinking::No);
 		}
+
+		CurrentRoot->ActivateTab();
 
 		CurrentRoot->CurrentWidgetIndex = 0;
 		CurrentRoot = nullptr;
@@ -275,6 +299,18 @@ namespace SlateIM
 		}
 
 		return ChildWidget;
+	}
+
+	const FRootNode& FSlateIMManager::GetCurrentRoot() const
+	{
+		check(CurrentRoot != nullptr);
+		return *CurrentRoot; 
+	}
+
+	FRootNode& FSlateIMManager::GetMutableCurrentRoot()
+	{ 
+		check(CurrentRoot != nullptr);
+		return *CurrentRoot;
 	}
 
 	void FSlateIMManager::UpdateCurrentChild(FSlateIMChild Child, const FSlateIMSlotData& AlignmentData)

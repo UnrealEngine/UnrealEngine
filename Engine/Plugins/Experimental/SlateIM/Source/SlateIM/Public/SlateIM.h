@@ -784,6 +784,17 @@ namespace SlateIM
 	 * Ends the current Tab. This must be called even when BeginTab returns false.
 	 */
 	SLATEIM_API void EndTab();
+
+	/**
+	 * Causes a one-time activation of a tab in its parent tab well. Can be used at any point during layout.
+	 * 
+	 * To use this effectively, all tab ids should be unique. Only the first tab registered with the given id will be activated.
+	 * Can be called multiple times to activate multiple tabs in the same update.
+	 * @see ActivateInParent(ETabActivationCause).
+	 * 
+	 * @param TabId The tab id to activate.
+	 */
+	SLATEIM_API void ActivateTab(const FName& TabId);
 #pragma endregion Tabs
 
 #pragma region Util

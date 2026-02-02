@@ -1305,6 +1305,7 @@ void FSlateIMTestWidget::DrawTabs()
 		SlateIM::BeginHorizontalStack();
 		if (SlateIM::Button(TEXT("Add Tab")))
 		{
+			SlateIM::ActivateTab(*FString::Printf(TEXT("DynamicTab%d"), DynamicTabCount));
 			++DynamicTabCount;
 		}
 		if (SlateIM::Button(TEXT("Remove Tab")))
