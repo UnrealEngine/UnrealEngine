@@ -28,7 +28,7 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Slope", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Slope", meta = (ShowOnlyInnerProperties, PCG_Overridable))
 	FPVSlopeParams SlopeParams;
 };
 

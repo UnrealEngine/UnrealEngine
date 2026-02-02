@@ -27,7 +27,7 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = Settings, meta=(ClampMin = 0.01f, ClampMax = 100.0f, UIMin = 0.01f, UIMax = 10.0f, Tooltip="Controls overall size of generated elements.\n\nUniform size multiplier for branches, leaves, or sub-structures. Combine with randomness or ramps for natural variation."))
+	UPROPERTY(EditAnywhere, Category = Settings, meta=(PCG_Overridable, ClampMin = 0.01f, ClampMax = 100.0f, UIMin = 0.01f, UIMax = 10.0f, Tooltip="Controls overall size of generated elements.\n\nUniform size multiplier for branches, leaves, or sub-structures. Combine with randomness or ramps for natural variation."))
 	float Scale = 1;
 
 };

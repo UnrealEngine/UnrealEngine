@@ -28,7 +28,7 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ShowOnlyInnerProperties, PCG_Overridable))
 	FPVGravityParams GravitySettings;
 
 #if WITH_EDITORONLY_DATA

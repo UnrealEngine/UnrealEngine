@@ -31,7 +31,7 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Carve", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Carve", meta = (ShowOnlyInnerProperties, PCG_Overridable))
 	FPVCarveParams CarveSettings;
 };
 
