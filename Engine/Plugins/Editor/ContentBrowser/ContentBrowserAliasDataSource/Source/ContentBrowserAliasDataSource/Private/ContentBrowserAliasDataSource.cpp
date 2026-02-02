@@ -15,6 +15,7 @@
 #include "ICollectionContainer.h"
 #include "IContentBrowserDataModule.h"
 #include "Misc/PackageName.h"
+#include "VerseVM/VVMNames.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserAliasDataSource)
 
@@ -386,6 +387,12 @@ bool UContentBrowserAliasDataSource::DoesAliasPassFilter(const FAliasData& Alias
 	// Create a fake asset data using the alias path instead of the asset's original path
 	// AssetRegistry->IsAssetIncludedByFilter is effectively a static function and does not actually use AssetRegistry data
 	FAssetData AliasAssetData(AliasData.PackageName, AliasData.PackagePath, AliasData.AssetData.AssetName, AliasData.AssetData.AssetClassPath, AliasData.AssetData.TagsAndValues.CopyMap());
+	
+	static const FString VerseFolderName = Verse::Names::GetVerseSubPath<TCHAR>();
+	if (FNameBuilder(AliasData.AssetData.PackageName).ToView().EndsWith(VerseFolderName))
+	{
+		return false;
+	}
 
 	return (Filter.InclusiveFilter.IsEmpty() || AssetRegistry->IsAssetIncludedByFilter(AliasAssetData, Filter.InclusiveFilter)) // Passes Inclusive
 		&& (Filter.ExclusiveFilter.IsEmpty() || !AssetRegistry->IsAssetIncludedByFilter(AliasAssetData, Filter.ExclusiveFilter)); // Passes Exclusive
