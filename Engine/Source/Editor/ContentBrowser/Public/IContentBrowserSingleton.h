@@ -849,6 +849,10 @@ public:
 
 	/** Unregister a previously-registered handler for when Favorites changes. */
 	virtual void UnregisterOnFavoritesChangedDelegate(FDelegateHandle Handle) = 0;
+	
+	/** Triggers a refresh of favorite path views in content browser */
+	UE_EXPERIMENTAL(5.8, "Experimental way to refresh the content browser favorites, API may change in the future")
+	virtual void RefreshFavoritesPathView() = 0;
 
 	/**
 	 * Get a list of other paths that the data source may be using to represent a specific path

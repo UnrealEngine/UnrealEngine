@@ -1319,6 +1319,11 @@ void FContentBrowserSingleton::UnregisterOnFavoritesChangedDelegate(FDelegateHan
 	OnFavoritesChanged.Remove(Handle);
 }
 
+void FContentBrowserSingleton::RefreshFavoritesPathView()
+{
+	BroadcastFavoritesChanged(FContentBrowserItemPath(), /** Added */false);
+}
+
 void FContentBrowserSingleton::BroadcastFavoritesChanged(const FContentBrowserItemPath& ChangedItem, bool bAdded) const
 {
 	OnFavoritesChanged.Broadcast(ChangedItem, bAdded);

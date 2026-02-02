@@ -121,6 +121,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use the overload that takes in an FOnFavoritesChanged delegate")
 	virtual FDelegateHandle RegisterOnFavoritesChangedHandler(FSimpleDelegate OnFavoritesChanged) override;
 	virtual void UnregisterOnFavoritesChangedDelegate(FDelegateHandle Handle) override;
+	virtual void RefreshFavoritesPathView() override;
 	virtual TArray<FString> GetAliasesForPath(const FSoftObjectPath& InPath) const override;
 	virtual void AddCustomTextFilter(const FCustomTextFilterData& FilterData, bool bApplyFilter) override;
 	virtual void DeleteCustomTextFilterByLabel(const FText& FilterLabel) override;
