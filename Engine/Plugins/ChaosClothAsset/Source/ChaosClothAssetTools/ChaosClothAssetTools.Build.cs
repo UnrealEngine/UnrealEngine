@@ -29,6 +29,7 @@ public class ChaosClothAssetTools : ModuleRules
 				"DataflowEditor",
 				"DataflowEngine",
 				"SlateCore",
+				"ToolWidgets",
 				"UnrealEd",
 				"Projects",
 				"ClothPainter",                 // For clothing asset exporter
