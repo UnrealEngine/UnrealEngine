@@ -441,13 +441,26 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 		}
 	}
 
+	FString StateHandleOwner;
+	{
+		FScopeLock Lock(&Internal->StateHandlesLock);
+		if (FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandle.GetUniqueId()))
+		{
+			StateHandleOwner = InternalHandle->GetOwner();
+		}
+		else
+		{
+			StateHandleOwner = StateHandle.ToString();
+		}
+	}
+
 	if (PluginsToDowngrade.IsEmpty())
 	{
-		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Removing References and Downgrading %i/%i GFPs that was owned from '%s'"), PluginsToDowngrade.Num(), PluginsToRemoveRefences.Num(), *StateHandle.ToString());
+		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Removing References and Downgrading %i/%i GFPs that was owned from '%s'"), PluginsToDowngrade.Num(), PluginsToRemoveRefences.Num(), *StateHandleOwner);
 	}
 	else
 	{
-		UE_LOG(LogGameFeatureStateHandle, Display, TEXT("Removing References and Downgrading %i/%i GFPs that was owned from '%s'"), PluginsToDowngrade.Num(), PluginsToRemoveRefences.Num(), *StateHandle.ToString());
+		UE_LOG(LogGameFeatureStateHandle, Display, TEXT("Removing References and Downgrading %i/%i GFPs that was owned from '%s'"), PluginsToDowngrade.Num(), PluginsToRemoveRefences.Num(), *StateHandleOwner);
 	}
 
 	// return early if we have no downgrades to do

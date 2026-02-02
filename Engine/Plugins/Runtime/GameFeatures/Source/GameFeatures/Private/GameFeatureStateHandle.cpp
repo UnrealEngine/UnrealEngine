@@ -47,7 +47,7 @@ bool FGameFeatureStateHandle::InitAndRegister(const FString& Owner, EGameFeature
 
 void FGameFeatureStateHandle::ReleaseAndUnregister(TFunction<void(bool)> ResetCompleteCallback)
 {
-	if (IsValid())
+	if (IsValid() && !IsEngineExitRequested())
 	{
 		FGameFeatureStateHandleReferenceController::Get().ResetGameFeatureStateHandle(*this, ResetCompleteCallback);
 		FGameFeatureStateHandleReferenceController::Get().UnregisterStateHandle(*this);
