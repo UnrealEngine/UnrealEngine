@@ -579,6 +579,16 @@ enum class EStaticMeshPaintSupport : uint8
 	Disabled,
 };
 
+UENUM()
+enum class EStaticMeshLODStreaming : uint8
+{
+	/** Use the default behavior (LOD Group controls LOD streaming). */
+	Default,
+	/** Enable LOD streaming. */
+	Enabled,
+	/** Disable LOD streaming. */
+	Disabled,
+};
 
 /**
  * A StaticMesh is a piece of geometry that consists of a static set of polygons.
@@ -741,6 +751,10 @@ private:
 	UE_DEPRECATED(5.0, "This must be protected for async build, always use the accessors even internally.")
 		UPROPERTY()
 	int32 LightmapUVVersion;
+
+	UPROPERTY(EditAnywhere, Category = LodSettings)
+	EStaticMeshLODStreaming LODStreaming;
+
 public:
 
 	int32 GetLightmapUVVersion() const
@@ -761,6 +775,11 @@ public:
 	void SetLODGroup_Unsafe(FName InLODGroup)
 	{
 		LODGroup = InLODGroup;
+	}
+
+	void SetLODStreaming(EStaticMeshLODStreaming InLODStreaming)
+	{
+		LODStreaming = InLODStreaming;
 	}
 
 	static FName GetLODGroupMemberName()

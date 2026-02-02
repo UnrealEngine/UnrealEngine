@@ -3557,8 +3557,19 @@ bool UStaticMesh::GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) c
 		return false;
 	}
 
-	const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(GetLODGroup());
-	return LODGroupSettings.IsLODStreamingSupported();
+	switch (LODStreaming)
+	{
+		case EStaticMeshLODStreaming::Enabled:
+			return true;
+		case EStaticMeshLODStreaming::Disabled:
+			return false;
+		case EStaticMeshLODStreaming::Default:
+		default:
+		{
+			const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(GetLODGroup());
+			return LODGroupSettings.IsLODStreamingSupported();
+		}
+	}
 }
 
 void UStaticMesh::PostDuplicate(bool bDuplicateForPIE)
