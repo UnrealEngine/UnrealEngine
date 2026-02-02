@@ -1084,7 +1084,8 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Validate data and check if it's editable
-	if (!ChildProperty || ChildProperty->HasMetaData(Metadata::HideInDetailPanelsName))
+	// If there's no common bag struct, that might just mean that Multiple Values are selected
+	if (!ChildProperty || ChildProperty->HasMetaData(Metadata::HideInDetailPanelsName) || !BagStruct)
 	{
 		ChildRow.Visibility(EVisibility::Collapsed);
 		return;
