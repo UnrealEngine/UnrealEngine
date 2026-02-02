@@ -5,10 +5,18 @@
 #include "CookMetadata.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "IoStoreUtilitiesCore.h"
 #include "IO/IoChunkId.h"
 #include "Misc/SecureHash.h"
+#include "Misc/CoreMiscDefines.h"
+#include "ShaderMapAssetAssociation.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
+
+struct FShaderLibraryNameInfo;
+#if WITH_EDITORONLY_DATA
+class FEditorShaderCodeArchive;
+#endif
 
 namespace UE::IoStore::Private
 {
@@ -80,19 +88,88 @@ struct FIoStoreShaderLibraryOutput
 	FShaderAssociationInfo AssocInfo;
 };
 
+class FSerializedShaderArchiveBuffer;
+
 // Processor to load cooked shader libraries and package them into IoStore entries
 class FIoStoreShaderLibraryProcessor
 {
+	// Shader map hash with its IoChunk Ids of all its shader groups
+	struct FShaderGroupIoChunkMap
+	{
+		FSHAHash ShaderMapHash;
+		TArray<FIoChunkId> ShaderGroupChunkIds;
+	};
+
+	// Input arguments
+	FCookedPackageStore* PackageStore = nullptr;
+	FOodleDataCompression::ECompressor ShaderOodleCompressor = FOodleDataCompression::ECompressor::NotSet;
+	FOodleDataCompression::ECompressionLevel ShaderOodleLevel = FOodleDataCompression::ECompressionLevel::None;
+
+	// Persitent data for entire shader library processing
 	TMap<FIoChunkId, FShaderInfo*> ChunkIdToShaderInfoMap;
 	TMap<FSHAHash, TArray<FIoChunkId>> ShaderMapToGroupChunkIds; // Maps from shader map hash to its set of shader group IoChunk Ids
-	TMap<FName, TSet<FSHAHash>> PackageNameToShaderMaps;
 	TMap<FContainerTargetSpec*, TSet<FShaderInfo*>> ContainerTargetToShaderLibrary;
+	FShaderMapAssetAssociations ShaderMapAssetAssociations;
+
+	// Intermediate data while processing a subset of target files
+	TArray<FShaderGroupIoChunk> CodeIoChunks;
+	TArray<FShaderGroupIoChunkMap> CodeIoChunkMaps; // Maps from shadermap index to shader group IoChunks
+
+#if WITH_EDITORONLY_DATA
+	// Intermediate data for chunk re-assignment
+	TMap<FString, FEditorShaderCodeArchive*> AllMonolithicShaderArchives; // Shader format to archive
+	TMap<const FContainerTargetFile*, FSerializedShaderArchiveBuffer*> AllAssignedSerializedShaders;
+
+	// Debug information (used with CVar `r.ShaderCodeLibrary.PakChunkOverride.DumpDebugInfo`)
+	enum EChunkAssignmentType
+	{
+		ChunkAssignment_Old = (1 << 0),
+		ChunkAssignment_New = (1 << 1),
+	};
+	struct FChunkAssignmentInfo
+	{
+		TArray<FName> OldPakChunks;
+		TArray<FName> NewPakChunks;
+	};
+	struct FMonolithicArchiveDebugInfo
+	{
+		TMap<FSHAHash, FChunkAssignmentInfo> ShaderMaps;
+	};
+	TMap<FName, FMonolithicArchiveDebugInfo> ChunkAssignmentDebugInfo;
+#endif
 
 public:
-	void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArray<FContainerTargetSpec*>& ContainerTargets, FIoStoreShaderLibraryOutput& Output);
+	~FIoStoreShaderLibraryProcessor();
+
+	void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArrayView<FContainerTargetSpec*> ContainerTargets, FIoStoreShaderLibraryOutput& Output);
 
 private:
 	bool ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output);
+
+#if WITH_EDITORONLY_DATA
+	// Preloads the *.ushaderbytecode for the specified target file for later chunk assignment.
+	bool PreloadShaderArchive(const FContainerTargetFile& TargetFile);
+
+	// Assigns preloaded shader archives to their respective target file (i.e. to their respective pakchunks).
+	bool AssignShaderArchives(const FContainerTargetFile& TargetFile);
+
+	void AddShaderMapsToPakChunkDebugInfo(const FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders,
+		FName FormatAndPlatformName, int32 ChunkAssignmentType);
+
+	// Writes out a debug file with information about all the shaders that have been re-assigned
+	// to a difference chunk (if r.ShaderCodeLibrary.PakChunkOverride is enabled).
+	bool DumpChunkOverrideDebugInfo(FName FormatAndPlatformName, FArchive& Ar);
+#endif // WITH_EDITORONLY_DATA
+
+	// Loads the serialized shaders of the *.ushaderbytecode file of the specified target.
+	bool LoadSerializedShaders(const FContainerTargetFile& TargetFile, FSerializedShaderArchiveBuffer& OutSerializedShaders, bool bIncludeTypeInfo = false, FShaderLibraryNameInfo* OutNameInfo = nullptr);
+
+	// Converts the *.ushaderbytecode file of the specified target to an IoStore shader code library.
+	bool ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders);
+
+	// Flushes all generated shader code IoChunks to the output.
+	void FlushCodeIoChunks(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output, FShaderInfo::EShaderType ShaderType);
+
 	void UpdatePackageStoreShaders(FCookedPackage* Package, const FName& ContainerTargetName);
 	void AddAllReferencedShadersToContainerTarget(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output);
 
