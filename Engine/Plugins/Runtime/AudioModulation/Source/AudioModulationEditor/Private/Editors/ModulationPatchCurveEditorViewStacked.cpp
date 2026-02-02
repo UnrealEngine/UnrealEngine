@@ -25,7 +25,16 @@ namespace PatchCurveViewUtils
 		const float NormalizedValue = FCString::Atof(*InOutLabel.ToString());
 		const float UnitValue = InParameter.ConvertNormalizedToUnit(NormalizedValue);
 		FText UnitLabel = FText::AsNumber(UnitValue, &InNumFormatOptions);
-		InOutLabel = FText::Format(LOCTEXT("ModulationPatchCurveView_UnitFormat", "{0} ({1})"), UnitLabel, InOutLabel);
+
+		// Label for the default parameter value
+		if (InParameter.Settings.ValueNormalized == NormalizedValue)
+		{
+			InOutLabel = FText::Format(LOCTEXT("ModulationPatchCurveView_UnitFormat_Default", "{0} ({1}) (Default)"), UnitLabel, InOutLabel);
+		}
+		else
+		{
+			InOutLabel = FText::Format(LOCTEXT("ModulationPatchCurveView_UnitFormat", "{0} ({1})"), UnitLabel, InOutLabel);
+		}
 	}
 } // namespace PatchCurveViewUtils
 
@@ -84,6 +93,45 @@ ECurveEditorViewID FModPatchCurveEditorModel::ModPatchViewId = ECurveEditorViewI
 FModPatchCurveEditorModel::FModPatchCurveEditorModel(FRichCurve& InRichCurve, UObject* InOwner, EWaveTableCurveSource InSource)
 	: WaveTable::Editor::FWaveTableCurveModel(InRichCurve, InOwner, InSource)
 {
+}
+
+void FModPatchCurveEditorModel::GetValueRange(double& MinValue, double& MaxValue) const
+{
+	if (ParentObject.IsValid())
+	{
+		if (USoundModulationPatch* Patch = CastChecked<USoundModulationPatch>(ParentObject))
+		{
+			if (TObjectPtr<USoundModulationParameter> Parameter = Patch->PatchSettings.OutputParameter)
+			{
+				if (!Parameter->IsModulationParameterClamped())
+				{
+					TRange<float> Range = Parameter->GetNormalizedLimits();
+					MinValue = Range.GetLowerBoundValue();
+					MaxValue = Range.GetUpperBoundValue();
+					return;
+				}
+			}
+		}
+	}
+	MinValue = 0.0f;
+	MaxValue = 1.0f;
+}
+
+bool FModPatchCurveEditorModel::ShowDefaultDashedLine() const
+{
+	return true;
+}
+
+double FModPatchCurveEditorModel::GetDefaultDashedLineValue() const
+{
+	if (const USoundModulationPatch* Patch = GetPatch())
+	{
+		if (Patch->PatchSettings.OutputParameter)
+		{
+			return Patch->PatchSettings.OutputParameter->Settings.ValueNormalized;
+		}
+	}
+	return 1.0;
 }
 
 bool FModPatchCurveEditorModel::GetIsBypassed() const

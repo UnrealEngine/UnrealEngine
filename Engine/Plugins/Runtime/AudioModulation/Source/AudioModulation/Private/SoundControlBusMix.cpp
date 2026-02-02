@@ -137,7 +137,7 @@ void USoundControlBusMix::OnPropertyChanged(FProperty* Property, EPropertyChange
 						{
 							// Clamp the normalized values--either to the normalized [0,1] range or to the parameter-specified "unclamped" range.
 							// The normalized value is not clamped in the ConvertNormalizedToUnit function below, so we do it here.
-							if (!Parameter->IsModulationParameterClameped())
+							if (!Parameter->IsModulationParameterClamped())
 							{
 								const TRange<float> Range = Parameter->GetNormalizedLimits();
 								Stage.Value.TargetValue = FMath::Clamp(Stage.Value.TargetValue, Range.GetLowerBoundValue(), Range.GetUpperBoundValue());

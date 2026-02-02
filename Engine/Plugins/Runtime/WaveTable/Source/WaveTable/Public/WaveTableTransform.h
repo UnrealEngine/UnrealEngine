@@ -18,6 +18,8 @@ struct FWaveTableTransform
 {
 	GENERATED_USTRUCT_BODY()
 
+	virtual ~FWaveTableTransform() = default;
+	
 	/** The curve to apply when transforming the output. */
 	UPROPERTY(EditAnywhere, Category = Input, BlueprintReadWrite, meta = (DisplayName = "Curve Type"))
 	EWaveTableCurve Curve = EWaveTableCurve::Linear;
@@ -47,6 +49,8 @@ protected:
 	// and device's sample rate.
 	UPROPERTY(EditAnywhere, meta = (DisplayName = "Duration (Sec)", Category = Input, ClampMin = "0.001", UIMin = "0.001"))
 	float Duration = 1.0f;
+	
+	virtual bool ShouldClampToNormalizedRange() const { return true; }
 
 public:
 #if WITH_EDITORONLY_DATA

@@ -50,6 +50,9 @@ namespace WaveTable
 			UE_API virtual void GetTimeRange(double& MinValue, double& MaxValue) const override;
 			UE_API virtual void GetValueRange(double& MinValue, double& MaxValue) const override;
 
+			UE_API virtual bool ShowDefaultDashedLine() const { return false; }
+			UE_API virtual double GetDefaultDashedLineValue() const { return 1.0; } 
+
 			float GetCurveDuration() const { return CurveDuration; }
 			int32 GetCurveIndex() const { return CurveIndex; }
 			bool GetIsBipolar() const { return bIsBipolar; }
@@ -145,7 +148,7 @@ namespace WaveTable
 				double GetPixelTop() const;
 			};
 
-			UE_API void DrawViewGridLineX(FSlateWindowElementList& OutDrawElements, FGridDrawInfo& DrawInfo, ESlateDrawEffect DrawEffect, double OffsetAlpha, bool bIsMajor) const;
+			UE_API void DrawViewGridLineX(FSlateWindowElementList& OutDrawElements, FGridDrawInfo& DrawInfo, ESlateDrawEffect DrawEffect, double OffsetAlpha, bool bIsMajor, bool bDashedLine = false) const;
 			UE_API void DrawViewGridLineY(const float VerticalLine, FSlateWindowElementList& OutDrawElements, FGridDrawInfo &DrawInfo, ESlateDrawEffect DrawEffects, const FText* Label, bool bIsMajor) const;
 		};
 	} // namespace Editor

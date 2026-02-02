@@ -131,7 +131,7 @@ public:
 
 	UE_API Audio::FModulationParameter CreateParameter() const;
 
-	UE_API bool IsModulationParameterClameped() const;
+	UE_API bool IsModulationParameterClamped() const;
 };
 
 // Linearly scaled value between unit minimum and maximum.

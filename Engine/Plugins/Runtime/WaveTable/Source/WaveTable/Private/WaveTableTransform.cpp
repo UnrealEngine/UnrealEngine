@@ -184,9 +184,11 @@ void FWaveTableTransform::SampleCurveUnipolar(FWaveTableData& InOutTableData) co
 
 	TArrayView<float> TableView;
 	InOutTableData.GetDataView(TableView);
-
-	// Clamp the input
-	Audio::ArrayClampInPlace(TableView, 0.0f, 1.0f);
+	
+	if (ShouldClampToNormalizedRange())
+	{
+		Audio::ArrayClampInPlace(TableView, 0.0f, 1.0f);
+	}
 
 	float* ValueData = TableView.GetData();
 	switch (Curve)
@@ -316,7 +318,10 @@ void FWaveTableTransform::SampleCurveUnipolar(FWaveTableData& InOutTableData) co
 		break;
 	}
 
-	Audio::ArrayClampInPlace(TableView, 0.0f, 1.0f);
+	if (ShouldClampToNormalizedRange())
+	{
+		Audio::ArrayClampInPlace(TableView, 0.0f, 1.0f);
+	}
 }
 
 void FWaveTableTransform::SampleWaveTableData(FWaveTableData& InOutTableData) const

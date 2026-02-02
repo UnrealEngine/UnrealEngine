@@ -54,6 +54,8 @@ namespace AudioModulation
 			InSettings.OutputParameter.NormalizedFunction(DefaultValue);
 		}
 
+		bClampOutputToNormalizedRange = InSettings.OutputParameter.bClampToNormalizedRange;
+		
 		// Cache existing proxies to avoid releasing bus state (and potentially referenced bus state) when reinitializing
 		const TArray<FModulationInputProxy> CachedProxies = InputProxies;
 
@@ -63,7 +65,7 @@ namespace AudioModulation
 			InputProxies.Emplace(MoveTemp(Input), OutModSystem);
 		}
 
-		OutputProxy = FModulationOutputProxy(InSettings.OutputParameter.DefaultValue, MoveTemp(InSettings.OutputParameter.MixFunction));
+		OutputProxy = FModulationOutputProxy(DefaultValue, MoveTemp(InSettings.OutputParameter.MixFunction));
 	}
 
 	bool FModulationPatchProxy::IsBypassed() const
@@ -123,6 +125,10 @@ namespace AudioModulation
 		}
 
 		OutputProxy.MixFunction(Value, OutSampleHold);
+		if (bClampOutputToNormalizedRange)
+		{
+			Value = FMath::Clamp(Value, 0.0f, 1.0f);
+		}
 	}
 
 	FModulationPatchRefProxy::FModulationPatchRefProxy()

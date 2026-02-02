@@ -34,7 +34,7 @@ void USoundModulationParameter::PostEditChangeProperty(struct FPropertyChangedEv
 void USoundModulationParameter::RefreshNormalizedValue()
 {
 	float NewNormalizedValue = ConvertUnitToNormalized(Settings.ValueUnit);
-	if (Settings.bClampToNormalizedRange)
+	if (IsModulationParameterClamped())
 	{
 		NewNormalizedValue = FMath::Clamp(NewNormalizedValue, 0.0f, 1.0f);
 	}
@@ -47,7 +47,7 @@ void USoundModulationParameter::RefreshNormalizedValue()
 void USoundModulationParameter::RefreshUnitValue()
 {
 	float NewUnitValue = ConvertNormalizedToUnit(Settings.ValueNormalized);
-	if (Settings.bClampToNormalizedRange)
+	if (IsModulationParameterClamped())
 	{
 		NewUnitValue = FMath::Clamp(NewUnitValue, GetUnitMin(), GetUnitMax());
 	}
@@ -69,7 +69,7 @@ Audio::FModulationParameter USoundModulationParameter::CreateParameter() const
 	Parameter.DefaultValue = GetUnitDefault();
 	Parameter.MinValue = GetUnitMin();
 	Parameter.MaxValue = GetUnitMax();
-	Parameter.bClampToNormalizedRange = Settings.bClampToNormalizedRange;
+	Parameter.bClampToNormalizedRange = IsModulationParameterClamped();
 	Parameter.TypeHash = GetTypeHash(this);
 
 #if WITH_EDITORONLY_DATA
@@ -80,7 +80,7 @@ Audio::FModulationParameter USoundModulationParameter::CreateParameter() const
 	return Parameter;
 }
 
-bool USoundModulationParameter::IsModulationParameterClameped() const
+bool USoundModulationParameter::IsModulationParameterClamped() const
 {
 	bool bClampToNormalizedRange = Settings.bClampToNormalizedRange;
 	Audio::GetModulationParameterClampValue(GetFName(), bClampToNormalizedRange);
@@ -272,7 +272,7 @@ bool USoundModulationParameterVolume::RequiresUnitConversion() const
 
 Audio::FModulationUnitConversionFunction USoundModulationParameterVolume::GetUnitConversionFunction() const
 {
-	return [InUnitMin = GetUnitMin(), InUnitMax = VolumeLimit, bClampToNormalized = IsModulationParameterClameped()](float& InOutValue)
+	return [InUnitMin = GetUnitMin(), InUnitMax = VolumeLimit, bClampToNormalized = IsModulationParameterClamped()](float& InOutValue)
 	{
 		InOutValue = InOutValue > 0.0f
 			? Audio::ConvertToDecibels(InOutValue)
@@ -291,7 +291,7 @@ Audio::FModulationUnitConversionFunction USoundModulationParameterVolume::GetUni
 
 Audio::FModulationNormalizedConversionFunction USoundModulationParameterVolume::GetNormalizedConversionFunction() const
 {
-	return [InUnitMin = GetUnitMin(), InUnitMax = VolumeLimit, bClampToNormalized = IsModulationParameterClameped()](float& InOutValue)
+	return [InUnitMin = GetUnitMin(), InUnitMax = VolumeLimit, bClampToNormalized = IsModulationParameterClamped()](float& InOutValue)
 	{
 		InOutValue = InOutValue < InUnitMin || FMath::IsNearlyEqual(InOutValue, InUnitMin)
 			? 0.0f
