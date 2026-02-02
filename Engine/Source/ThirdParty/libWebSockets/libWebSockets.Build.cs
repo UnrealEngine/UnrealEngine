@@ -13,7 +13,7 @@ public class libWebSockets : ModuleRules
 				Target.Platform == UnrealTargetPlatform.IOS ||
 				Target.Platform == UnrealTargetPlatform.Mac ||
 				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) ||
-				Target.Platform == UnrealTargetPlatform.Win64;
+				Target.IsInPlatformGroup(UnrealPlatformGroup.Windows);
 		}
 	}
 
@@ -32,9 +32,9 @@ public class libWebSockets : ModuleRules
 	{
 		get
 		{
-			if (Target.Platform == UnrealTargetPlatform.Win64)
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
-				return Path.Combine(WebSocketsPackagePath, "include", Target.Platform.ToString(), "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
+				return Path.Combine(WebSocketsPackagePath, "include", "Win64", "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
@@ -51,9 +51,9 @@ public class libWebSockets : ModuleRules
 	{
 		get
 		{
-			if (Target.Platform == UnrealTargetPlatform.Win64)
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
-				return Path.Combine(WebSocketsPackagePath, "lib", Target.Platform.ToString(), "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(), ConfigName);
+				return Path.Combine(WebSocketsPackagePath, "lib", "Win64", "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(), ConfigName);
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
@@ -75,9 +75,9 @@ public class libWebSockets : ModuleRules
 			return;
 		}
 
-		if (Target.Platform == UnrealTargetPlatform.Win64)
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			string PlatformSubdir = Target.Platform.ToString();
+			string PlatformSubdir = "Win64";
 			if (Target.Architecture == UnrealArch.Arm64)
 			{
 				// BuildForUE puts the arm64 in <Platform>/<Arch>

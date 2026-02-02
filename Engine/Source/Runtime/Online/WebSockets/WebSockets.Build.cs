@@ -9,7 +9,7 @@ public class WebSockets : ModuleRules
 		get
 		{
 			return
-				Target.Platform == UnrealTargetPlatform.Win64 ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
 				Target.Platform == UnrealTargetPlatform.Android ||
 				Target.Platform == UnrealTargetPlatform.Mac ||
 				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) ||
