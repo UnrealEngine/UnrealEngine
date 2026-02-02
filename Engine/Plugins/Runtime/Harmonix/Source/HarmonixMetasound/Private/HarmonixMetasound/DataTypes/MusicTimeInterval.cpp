@@ -36,6 +36,12 @@ namespace Harmonix
 {
 	void IncrementTimestampByBeats(FMusicTimestamp& Timestamp, float Beats, const FTimeSignature& TimeSignature)
 	{
+
+        if(TimeSignature.Numerator == 0)
+        {
+            return;
+        }
+
 		// Add the beats
 		Timestamp.Beat += Beats;
 

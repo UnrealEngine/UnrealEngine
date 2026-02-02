@@ -79,12 +79,6 @@ void UMusicTimerManager::RemoveTimer(const FMusicTimerHandle& Handle)
 
 void UMusicTimerManager::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
 {
-	if(LastUpdateFrame == 0)
-	{
-		UE_LOG(LogMusicTimerManager, Error, TEXT("Can not pause timers before the manager has updated at least once!"));
-		return;
-	}
-
 	auto MatchesHandleLambda = [&Handle](const TUniquePtr<FMusicTimer>& Timer) -> bool
 	{
 		return Timer && Timer->GetUniqueIdentifier() == Handle.GetUniqueIdentifier();
