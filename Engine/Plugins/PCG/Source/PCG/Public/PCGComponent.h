@@ -846,7 +846,22 @@ private:
 };
 
 USTRUCT()
-struct FDynamicTrackedKeyInstanceData
+struct UE_DEPRECATED(5.8, "Use FPCGTrackedKeyInstanceData instead") FDynamicTrackedKeyInstanceData
+{
+	GENERATED_BODY();
+
+	UPROPERTY()
+	FPCGSelectionKey SelectionKey;
+
+	UPROPERTY()
+	TSoftObjectPtr<const UPCGSettings> Settings;
+
+	UPROPERTY()
+	bool bValue = false;
+};
+
+USTRUCT()
+struct FPCGTrackedKeyInstanceData
 {
 	GENERATED_BODY();
 
@@ -898,10 +913,13 @@ protected:
 	UPROPERTY()
 	bool bGeneratedOffline = false;
 
-	// UPCGComponent::DynamicallyTrackedKeysToSettings is not a property so we need to capture/apply it ourselves.
+	// UPCGComponent::DynamicallyTrackedKeysToSettings/StaticallyTrackedKeysToSettings are not properties so we need to capture/apply them ourselves.
 	// To avoid having to write custom serialization code the map is converted into an array for serialization.
 	UPROPERTY()
-	TArray<FDynamicTrackedKeyInstanceData> DynamicallyTrackedKeysToSettings;
+	TArray<FPCGTrackedKeyInstanceData> DynamicallyTrackedKeysToSettings;
+
+	UPROPERTY()
+	TArray<FPCGTrackedKeyInstanceData> StaticallyTrackedKeysToSettings;
 #endif
 };
 

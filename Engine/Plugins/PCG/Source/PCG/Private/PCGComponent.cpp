@@ -3781,14 +3781,19 @@ FPCGComponentInstanceData::FPCGComponentInstanceData(const UPCGComponent* InSour
 #endif
 {
 #if WITH_EDITOR
-	// Convert map to array for serialization
-	for (const auto& KeyValuePair : InSourceComponent->ChangeTracker.DynamicallyTrackedKeysToSettings)
+	auto CopyFromTrackingKeys = [](const FPCGSelectionKeyToSettingsMap& InKeysToSettingsMap, TArray<FPCGTrackedKeyInstanceData>& OutTrackingKeys)
 	{
-		for (const auto& SettingsAndCullingPair : KeyValuePair.Value)
+		for (const auto& KeyValuePair : InKeysToSettingsMap)
 		{
-			DynamicallyTrackedKeysToSettings.Add({ KeyValuePair.Key, SettingsAndCullingPair.Key, SettingsAndCullingPair.Value });
+			for (const auto& SettingsAndCullingPair : KeyValuePair.Value)
+			{
+				OutTrackingKeys.Add(FPCGTrackedKeyInstanceData { KeyValuePair.Key, SettingsAndCullingPair.Key, SettingsAndCullingPair.Value });
+			}
 		}
-	}
+	};
+	
+	CopyFromTrackingKeys(InSourceComponent->ChangeTracker.DynamicallyTrackedKeysToSettings, DynamicallyTrackedKeysToSettings);
+	CopyFromTrackingKeys(InSourceComponent->ChangeTracker.StaticallyTrackedKeysToSettings, StaticallyTrackedKeysToSettings);
 #endif
 }
 
@@ -3835,10 +3840,18 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 		PCGComponent->bGeneratedOffline = bGeneratedOffline;
 		PCGComponent->ManagedResourceContainer.SetOwner(PCGComponent);
 
-		for (const FDynamicTrackedKeyInstanceData& DynamicTrackedKeyInstanceData : DynamicallyTrackedKeysToSettings)
+		auto CopyToTrackingKeys = [](const TArray<FPCGTrackedKeyInstanceData>& InTrackingKeys, FPCGSelectionKeyToSettingsMap& OutKeysToSettingsMap)
 		{
-			PCGComponent->ChangeTracker.DynamicallyTrackedKeysToSettings.FindOrAdd(DynamicTrackedKeyInstanceData.SelectionKey).Add({ DynamicTrackedKeyInstanceData.Settings, DynamicTrackedKeyInstanceData.bValue });
-		}
+			OutKeysToSettingsMap.Empty();
+			for(const FPCGTrackedKeyInstanceData& InstanceData : InTrackingKeys)
+			{
+				OutKeysToSettingsMap.FindOrAdd(InstanceData.SelectionKey).Add({ InstanceData.Settings , InstanceData.bValue });
+			}
+		};
+
+		CopyToTrackingKeys(StaticallyTrackedKeysToSettings, PCGComponent->ChangeTracker.StaticallyTrackedKeysToSettings);
+		CopyToTrackingKeys(DynamicallyTrackedKeysToSettings, PCGComponent->ChangeTracker.DynamicallyTrackedKeysToSettings);
+
 #endif
 
 		if (ConstructionSourceComponent)

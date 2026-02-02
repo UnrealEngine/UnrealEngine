@@ -194,10 +194,10 @@ private:
 	void RemapTracking(const IPCGGraphExecutionSource* InOldExecutionSource, IPCGGraphExecutionSource* InNewExecutionSource);
 
 	/** Unregister tracking when a execution source is removed */
-	void UnregisterTracking(IPCGGraphExecutionSource* InExecutionSource);
+	bool UnregisterTracking(const IPCGGraphExecutionSource* InExecutionSource);
 
 	/** Unregister tracking when a execution source is removed or keys are unregistered */
-	void UnregisterTracking(IPCGGraphExecutionSource* InExecutionSource, const TSet<FPCGSelectionKey>* OptionalKeysToUntrack);
+	bool UnregisterTracking(const IPCGGraphExecutionSource* InExecutionSource, const TSet<FPCGSelectionKey>* OptionalKeysToUntrack);
 
 	void OnObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject = nullptr);
 
@@ -233,8 +233,8 @@ private:
 
 	/** Components to be registered/unregistered on the next frame. see RegisterOrUpdatePCGComponent/UnregisterPCGComponent for a better understanding on why it is needed. */
 	mutable PCG::FLock DelayedComponentsRegistrationLock;
-	TSet<UPCGComponent*> DelayedComponentsToUnregister;
-	TSet<UPCGComponent*> DelayedComponentsToRegister;
+	TSet<TWeakObjectPtr<UPCGComponent>> DelayedComponentsToUnregister;
+	TSet<TWeakObjectPtr<UPCGComponent>> DelayedComponentsToRegister;
 	
 	// Tracking actors
 	/** Keep a mapping between tracked keys and the execution sources that track them, and the tracking needs to be culled.*/

@@ -127,16 +127,29 @@ void FPCGTrackingManager::Tick()
 #if WITH_EDITOR
 
 	// Process delayed Registrations
-	TSet<UPCGComponent*> ComponentsToUnregister;
-	TSet<UPCGComponent*> ComponentsToRegister;
+	TSet<TWeakObjectPtr<UPCGComponent>> ComponentsToUnregister;
+	TSet<TWeakObjectPtr<UPCGComponent>> ComponentsToRegister;
 	{
 		PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 		ComponentsToUnregister = MoveTemp(DelayedComponentsToUnregister);
 		ComponentsToRegister = MoveTemp(DelayedComponentsToRegister);
 	}
 
-	Algo::ForEach(ComponentsToRegister, [this](UPCGComponent* Component) { RegisterOrUpdateExecutionSource(Component, Component->bGenerated, /*bForce=*/true); });
-	Algo::ForEach(ComponentsToUnregister, [this](UPCGComponent* Component) { UnregisterExecutionSource(Component, /*bForce=*/true); });
+	Algo::ForEach(ComponentsToRegister, [this](TWeakObjectPtr<UPCGComponent> WeakComponent) 
+	{
+		if(UPCGComponent* Component = WeakComponent.Get())
+		{
+			RegisterOrUpdateExecutionSource(Component, Component->bGenerated, /*bForce=*/true); 
+		}
+	});
+	
+	Algo::ForEach(ComponentsToUnregister, [this](TWeakObjectPtr<UPCGComponent> WeakComponent)
+	{ 
+		if(UPCGComponent* Component = WeakComponent.Get())
+		{
+			UnregisterExecutionSource(Component, /*bForce=*/true); 
+		}
+	});
 
 	for (TUniquePtr<IPCGChangeTracker>& ChangeTracker : ChangeTrackers)
 	{
@@ -398,11 +411,13 @@ bool FPCGTrackingManager::RemapExecutionSource(const IPCGGraphExecutionSource* I
 	if (OldComponent && NewComponent)
 	{
 #if WITH_EDITOR
-		// Remove it from the delayed
+		// This is called from within construction script to notify us that an execution source has been replaced with a new version.
+		// - We expect the old execution source might be in the delayed unregisters and we remove it
+		// - No need to touch delayed registers
 		{
 			PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 			DelayedComponentsToUnregister.Remove(OldComponent);
-			DelayedComponentsToRegister.Remove(NewComponent);
+			ensure(DelayedComponentsToRegister.Contains(NewComponent));
 		}
 #endif
 
@@ -1065,20 +1080,6 @@ void FPCGTrackingManager::UpdateTracking(IPCGGraphExecutionSource* InExecutionSo
 
 void FPCGTrackingManager::RemapTracking(const IPCGGraphExecutionSource* InOldExecutionSource, IPCGGraphExecutionSource* InNewExecutionSource)
 {
-	auto ReplaceInMap = [InOldExecutionSource, InNewExecutionSource](TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap)
-	{
-		for (TPair<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& It : InMap)
-		{
-			if (It.Value.Remove(InOldExecutionSource) > 0)
-			{
-				It.Value.Add(InNewExecutionSource);
-			}
-		}
-	};
-
-	ReplaceInMap(CulledTrackedKeysToExecutionSourcesMap);
-	ReplaceInMap(AlwaysTrackedKeysToExecutionSourcesMap);
-
 	const FObjectKey OldKey = Cast<UObject>(InOldExecutionSource);
 	const FObjectKey NewKey = Cast<UObject>(InNewExecutionSource);
 
@@ -1095,38 +1096,53 @@ void FPCGTrackingManager::RemapTracking(const IPCGGraphExecutionSource* InOldExe
 	{
 		It.Value.RemoveSwap(OldKey);
 	}
+
+	// Unregister tracking and register it so that we don't leak keys that might have changed
+	const bool bFoundExecutionSource = UnregisterTracking(InOldExecutionSource);
+	if (bFoundExecutionSource)
+	{
+		RegisterTracking(InNewExecutionSource);
+	}
 }
 
-void FPCGTrackingManager::UnregisterTracking(IPCGGraphExecutionSource* InExecutionSource, const TSet<FPCGSelectionKey>* OptionalKeysToUntrack)
+bool FPCGTrackingManager::UnregisterTracking(const IPCGGraphExecutionSource* InExecutionSource, const TSet<FPCGSelectionKey>* OptionalKeysToUntrack)
 {
 	if (!InExecutionSource)
 	{
-		return;
+		return false;
 	}
 
+	bool bExecutionSourceFound = false;
+
 	TSet<FPCGSelectionKey> KeysToRemove;
-	auto RemoveAllFromMap = [InExecutionSource, &KeysToRemove](TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap)
+	auto RemoveAllFromMap = [InExecutionSource, &KeysToRemove, &bExecutionSourceFound](TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap)
 	{
 		for (auto& It : InMap)
 		{
-			It.Value.Remove(InExecutionSource);
-			if (It.Value.IsEmpty())
+			if (It.Value.Remove(InExecutionSource) > 0)
 			{
-				KeysToRemove.Add(It.Key);
+				bExecutionSourceFound = true;
+				if (It.Value.IsEmpty())
+				{
+					KeysToRemove.Add(It.Key);
+				}
 			}
 		}
 	};
 
-	auto RemoveKeysFromMap = [InExecutionSource, &KeysToRemove](TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap, const TSet<FPCGSelectionKey>& SetToIterateOn)
+	auto RemoveKeysFromMap = [InExecutionSource, &KeysToRemove, &bExecutionSourceFound](TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap, const TSet<FPCGSelectionKey>& SetToIterateOn)
 	{
 		for (const FPCGSelectionKey& KeyIt : SetToIterateOn)
 		{
 			if (TSet<IPCGGraphExecutionSource*>* ExecutionSourceSetPtr = InMap.Find(KeyIt))
 			{
-				ExecutionSourceSetPtr->Remove(InExecutionSource);
-				if (ExecutionSourceSetPtr->IsEmpty())
+				if (ExecutionSourceSetPtr->Remove(InExecutionSource) > 0)
 				{
-					KeysToRemove.Add(KeyIt);
+					bExecutionSourceFound = true;
+					if (ExecutionSourceSetPtr->IsEmpty())
+					{
+						KeysToRemove.Add(KeyIt);
+					}
 				}
 			}
 		}
@@ -1148,16 +1164,18 @@ void FPCGTrackingManager::UnregisterTracking(IPCGGraphExecutionSource* InExecuti
 		CulledTrackedKeysToExecutionSourcesMap.Remove(Key);
 		AlwaysTrackedKeysToExecutionSourcesMap.Remove(Key);
 	}
+
+	return bExecutionSourceFound;
 }
 
-void FPCGTrackingManager::UnregisterTracking(IPCGGraphExecutionSource* InExecutionSource)
+bool FPCGTrackingManager::UnregisterTracking(const IPCGGraphExecutionSource* InExecutionSource)
 {
 	if (!InExecutionSource)
 	{
-		return;
+		return false;
 	}
 
-	UnregisterTracking(InExecutionSource, nullptr);
+	return UnregisterTracking(InExecutionSource, nullptr);
 }
 
 bool FPCGTrackingManager::IsKeyTracked(const FPCGSelectionKey& InKey) const
