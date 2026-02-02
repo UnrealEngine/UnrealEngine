@@ -642,6 +642,11 @@ void AddTimingEventToBuilder(
 		case ETimingEventsColoringMode::ByTimerName:
 			EventColor = FTimingEvent::ComputeEventColor(Timer->Name);
 			break;
+		case ETimingEventsColoringMode::ByTimerNameAndMetadata:
+			EventColor = int32(TimerIndex) < 0 // has metadata?
+				? FTimingEvent::ComputeEventColor(Timer->Name, TimerReader.GetMetadata(TimerIndex))
+				: FTimingEvent::ComputeEventColor(Timer->Name);
+			break;
 		case ETimingEventsColoringMode::ByTimerId:
 			EventColor = FTimingEvent::ComputeEventColor(Timer->Id);
 			break;

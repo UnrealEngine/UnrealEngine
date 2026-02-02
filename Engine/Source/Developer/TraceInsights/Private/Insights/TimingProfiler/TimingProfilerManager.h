@@ -19,6 +19,7 @@ namespace UE::Insights
 	enum class ETimingEventsColoringMode : uint32
 	{
 		ByTimerName,
+		ByTimerNameAndMetadata,
 		ByTimerId,
 		BySourceFile,
 		ByDuration,

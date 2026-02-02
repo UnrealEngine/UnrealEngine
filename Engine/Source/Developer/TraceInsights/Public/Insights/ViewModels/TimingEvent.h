@@ -80,6 +80,7 @@ public:
 
 	static UE_API uint32 ComputeEventColor(uint32 Id);
 	static UE_API uint32 ComputeEventColor(const TCHAR* Str);
+	static UE_API uint32 ComputeEventColor(const TCHAR* Str, TConstArrayView<uint8> Metadata);
 
 protected:
 	void SetType(uint64 InType) { Type = InType; }
