@@ -769,7 +769,7 @@ bool FNetRefHandleManager::AddSubObject(FNetRefHandle RootObjectHandle, FNetRefH
 
 	UE_NET_TRACE_SUBOBJECT(RootObjectHandle, SubObjectHandle);
 
-	const FInternalNetRefIndex RelativeOtherSubObjectInternalIndex = EnumHasAnyFlags(Flags, EAddSubObjectFlags::ReplicateWithSubObject) ? GetInternalIndex(RelativeOtherSubObjectHandle) : InvalidInternalIndex;
+	const FInternalNetRefIndex RelativeOtherSubObjectInternalIndex = EnumHasAnyFlags(Flags, EAddSubObjectFlags::ReplicateWithSubObject | EAddSubObjectFlags::InsertAtStartOrAfterOther) ? GetInternalIndex(RelativeOtherSubObjectHandle) : InvalidInternalIndex;
 	return InternalAddSubObject(RootObjectInternalIndex, SubObjectInternalIndex, RelativeOtherSubObjectInternalIndex, Flags);
 }
 
@@ -791,6 +791,14 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 		// Add at the start
 		SubObjectArray.Insert(SubObjectInternalIndex, 0);
 	}
+	else if (EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStartOrAfterOther))
+	{
+		// Insert the object right after the other one, or at the start if it wasn't in the list
+		const int32 RelativeIndex = RelativeOtherSubObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex ? SubObjectArray.Find(RelativeOtherSubObjectInternalIndex) : INDEX_NONE;
+		const int32 InsertIndex = (RelativeIndex == INDEX_NONE) ? 0 : (RelativeIndex + 1);
+
+		SubObjectArray.Insert(SubObjectInternalIndex, InsertIndex);
+	}
 	else
 	{
 		// At at the end
@@ -805,7 +813,7 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 	FInternalNetRefIndex ParentOfSubObjectIndex = RootObjectInternalIndex;
 	
 	// Make sure the non-rootobject Parent is a subobject of the same RootObject
-	if (RelativeOtherSubObjectInternalIndex != InvalidInternalIndex)
+	if (EnumHasAnyFlags(Flags, EAddSubObjectFlags::ReplicateWithSubObject) && RelativeOtherSubObjectInternalIndex != InvalidInternalIndex)
 	{
 		const bool bIsValidOuter = SubObjectArray.Contains(RelativeOtherSubObjectInternalIndex);
 		if (ensureMsgf(bIsValidOuter, TEXT("RelativeOtherSubObjectHandle %s must be a Subobject of %s"), *PrintObjectFromIndex(RelativeOtherSubObjectInternalIndex), *PrintObjectFromIndex(RootObjectInternalIndex)))
@@ -822,6 +830,14 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 	{
 		// Add at the start
 		ChildSubObjectArray.Insert(SubObjectInternalIndex, 0);
+	}
+	else if (EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStartOrAfterOther))
+	{
+		// Insert the object right after the other one, or at the start if it wasn't in the list
+		const int32 RelativeIndex = RelativeOtherSubObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex ? ChildSubObjectArray.Find(RelativeOtherSubObjectInternalIndex) : INDEX_NONE;
+		const int32 InsertIndex = (RelativeIndex == INDEX_NONE) ? 0 : (RelativeIndex + 1);
+
+		ChildSubObjectArray.Insert(SubObjectInternalIndex, InsertIndex);
 	}
 	else
 	{

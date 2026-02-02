@@ -102,6 +102,8 @@ namespace UE::Net
 		ReplicateWith,
 		/** Insert the subobject at the start of the list so it can be created and replicated first */
 		InsertAtStart,
+		/** Insert at the start of the list or right after the relative handle if one is set */
+		InsertAtStartOrAfterOther,
 	};
 
 } // end namespace UE::Net

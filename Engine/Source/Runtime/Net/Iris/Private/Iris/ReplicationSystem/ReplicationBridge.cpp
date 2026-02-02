@@ -349,6 +349,9 @@ void UReplicationBridge::InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRef
 		case ESubObjectInsertionOrder::InsertAtStart:
 			AddSubObjectFlags |= EAddSubObjectFlags::InsertAtStart;
 			break;
+		case ESubObjectInsertionOrder::InsertAtStartOrAfterOther:
+			AddSubObjectFlags |= EAddSubObjectFlags::InsertAtStartOrAfterOther;
+			break;
 		default:
 			checkf(false, TEXT("Missing implementation of ESubObjectInsertionOrder enum"));
 			break;

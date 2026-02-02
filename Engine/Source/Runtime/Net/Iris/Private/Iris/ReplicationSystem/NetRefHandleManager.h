@@ -51,8 +51,10 @@ enum class EAddSubObjectFlags : uint32
 {
 	None = 0U,
 	ReplicateWithSubObject = 1U,
-	// Insert the subject at the start of the list
+	/** Insert the subject at the start of the list */
 	InsertAtStart = ReplicateWithSubObject << 1U, 
+	/** Insert at the start of the list or right after the relative handle if one is set */
+	InsertAtStartOrAfterOther = InsertAtStart << 1U,
 };
 ENUM_CLASS_FLAGS(EAddSubObjectFlags);
 
