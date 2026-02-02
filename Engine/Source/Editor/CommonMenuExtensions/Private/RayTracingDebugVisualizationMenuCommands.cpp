@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RayTracingDebugVisualizationMenuCommands.h"
+
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Containers/UnrealString.h"
 #include "Framework/Commands/InputChord.h"
@@ -27,6 +28,8 @@ static FAutoConsoleVariableRef CVarRayTracingVisualizeOther(
 
 #define LOCTEXT_NAMESPACE "RayTracingDebugVisualizationMenuCommands"
 
+UE_DEFINE_TCOMMANDS(FRayTracingDebugVisualizationMenuCommands)
+
 FRayTracingDebugVisualizationMenuCommands::FRayTracingDebugVisualizationMenuCommands()
 	: TCommands<FRayTracingDebugVisualizationMenuCommands>
 	(
@@ -34,7 +37,8 @@ FRayTracingDebugVisualizationMenuCommands::FRayTracingDebugVisualizationMenuComm
 		NSLOCTEXT("Contexts", "RayTracingMenu", "Ray Tracing Debug Visualization"), // Localized context name for displaying
 		NAME_None, // Parent context name.  
 		FAppStyle::GetAppStyleSetName() // Icon Style Set
-	)
+	),
+	CommandMap()
 {
 }
 
@@ -92,6 +96,11 @@ void FRayTracingDebugVisualizationMenuCommands::BuildCommandMap()
 
 void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(UToolMenu* InMenu)
 {
+	if (!InMenu)
+	{
+		return;
+	}
+
 	const FRayTracingDebugVisualizationMenuCommands& Commands = FRayTracingDebugVisualizationMenuCommands::Get();
 	if (!Commands.IsPopulated())
 	{
@@ -162,7 +171,7 @@ void FRayTracingDebugVisualizationMenuCommands::RegisterCommands()
 
 void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const
 {
-	// Map Buffer visualization mode actions
+	// Map ray tracing debug visualization mode actions
 	for (FRayTracingDebugVisualizationMenuCommands::TCommandConstIterator It = FRayTracingDebugVisualizationMenuCommands::Get().CreateCommandConstIterator(); It; ++It)
 	{
 		const FRayTracingDebugVisualizationMenuCommands::FVisualizationRecord& Record = It.Value();

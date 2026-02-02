@@ -1195,6 +1195,8 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 
 			// Add the "View Modes" sub menu.
 			{
+				const FName ViewModesMenuName = "StaticMeshEditor.ViewportToolbar.ViewModes";
+
 				// Stay backward-compatible with the old viewport toolbar.
 				{
 					const FName ParentSubmenuName = "UnrealEd.ViewportToolbar.View";
@@ -1205,8 +1207,10 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 					}
 
 					// Register our ToolMenu here first, before we create the submenu, so we can set our parent.
-					UToolMenus::Get()->RegisterMenu("StaticMeshEditor.ViewportToolbar.ViewModes", ParentSubmenuName);
+					UToolMenus::Get()->RegisterMenu(ViewModesMenuName, ParentSubmenuName);
 				}
+
+				UE::StaticMeshEditor::ExtendViewModesSubmenu(ViewModesMenuName);
 
 				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
