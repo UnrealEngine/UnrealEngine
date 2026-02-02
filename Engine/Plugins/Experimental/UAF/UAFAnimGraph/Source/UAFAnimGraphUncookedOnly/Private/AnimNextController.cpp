@@ -85,7 +85,7 @@ FName UAnimNextController::AddTraitStruct(URigVMUnitNode* InNode, const TInstanc
 						PostProcessDefaultValue(SubPin, MemberValue);
 						if (!MemberValue.IsEmpty())
 						{
-							SetPinDefaultValue(SubPin, MemberValue, true, true, true, true);
+							SetPinDefaultValue(SubPin, MemberValue, true, bSetupUndoRedo, true, true);
 						}
 					}
 				}
