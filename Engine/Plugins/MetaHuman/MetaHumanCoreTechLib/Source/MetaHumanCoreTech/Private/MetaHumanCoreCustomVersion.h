@@ -17,6 +17,9 @@ struct FMetaHumanCoreCustomVersion
 		// Added audio processing type to frame data
 		AddAudioProcessingTypeToFrameData = 1,
 
+		// Added body animation to frame data
+		AddBodyAnimationToFrameData = 2,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

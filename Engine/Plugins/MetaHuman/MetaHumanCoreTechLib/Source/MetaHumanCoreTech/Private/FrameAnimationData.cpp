@@ -23,4 +23,9 @@ void FFrameAnimationData::Serialize(FArchive& Ar)
 	{
 		Ar << AudioProcessingMode;
 	}
+
+	if (Ar.CustomVer(FMetaHumanCoreCustomVersion::GUID) >= FMetaHumanCoreCustomVersion::AddBodyAnimationToFrameData)
+	{
+		Ar << BodyAnimationData;
+	}
 }

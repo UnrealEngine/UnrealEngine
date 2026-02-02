@@ -44,6 +44,9 @@ struct FFrameAnimationData
 	UPROPERTY(Transient)
 	TMap<FString, float> RawAnimationData;
 
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	TMap<FString, FTransform> BodyAnimationData;
+
 	UPROPERTY(Transient)
 	FMetaHumanMeshData MeshData;
 
