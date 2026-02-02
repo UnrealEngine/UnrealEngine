@@ -470,7 +470,16 @@ namespace HordeServer.VersionControl.Perforce
 
 				if (!String.IsNullOrEmpty(credentials.Password) && String.IsNullOrEmpty(credentials.Ticket))
 				{
-					await handle.LoginAsync(credentials.Password, cancellationToken);
+					try
+					{
+						await handle.LoginAsync(credentials.Password, cancellationToken);
+					}
+					catch (Exception ex)
+					{
+						_logger.LogError(ex, "Unable to login: {Message}", ex.Message);
+						handle.Dispose();
+						throw;
+					}
 				}
 			}
 			return handle;
