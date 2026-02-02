@@ -329,11 +329,13 @@ void FInstallChunkSourceSpec::MakeUnit()
 	using namespace BuildPatchServices;
 	TSet<FGuid> ChunksThatWillBeNeeded;
 	ManifestSet->GetReferencedChunks(ChunksThatWillBeNeeded);
+	static TMap<FString, FString> EmptyPerFileSubdirectories;
 	InstallChunkSource.Reset(IConstructorInstallChunkSource::CreateInstallSource(
 		FakeFileSystem.Get(),
 		MockInstallChunkSourceStat.Get(),
 		InstallationSources,
-		ChunksThatWillBeNeeded));
+		ChunksThatWillBeNeeded,
+		EmptyPerFileSubdirectories));
 }
 
 void FInstallChunkSourceSpec::InventUsableChunkData()

@@ -41,7 +41,10 @@ namespace BuildPatchServices
 	class FVerifier : public IVerifier
 	{
 	public:
-		FVerifier(IFileSystem* FileSystem, IVerifierStat* InVerificationStat, EVerifyMode InVerifyMode, IBuildInstallerSharedContextPtr InSharedContext, IBuildManifestSet* InManifestSet, FString InVerifyDirectory, FString InStagedFileDirectory);
+		FVerifier(IFileSystem* FileSystem, IVerifierStat* InVerificationStat, EVerifyMode InVerifyMode, 
+			IBuildInstallerSharedContextPtr InSharedContext, IBuildManifestSet* InManifestSet, 
+			FString InVerifyDirectory, FString InStagedFileDirectory, const TMap<FString, FString>& InPerFileSubdirectories);
+
 		~FVerifier() {}
 
 		// IControllable interface begin.
@@ -66,6 +69,7 @@ namespace BuildPatchServices
 		IVerifierStat* const VerifierStat;
 		IBuildManifestSet* const ManifestSet;
 		IBuildInstallerSharedContextPtr SharedContext;
+		const TMap<FString, FString>& PerFileSubdirectories;
 
 		EVerifyMode VerifyMode;
 		TSet<FString> FilesToVerify;
@@ -92,13 +96,17 @@ namespace BuildPatchServices
 		void ProcessVerifyJobs(FSemaphore* ThreadDoneSem);
 	};
 
-	FVerifier::FVerifier(IFileSystem* InFileSystem, IVerifierStat* InVerificationStat, EVerifyMode InVerifyMode, IBuildInstallerSharedContextPtr InSharedContext, IBuildManifestSet* InManifestSet, FString InVerifyDirectory, FString InStagedFileDirectory)
+	FVerifier::FVerifier(IFileSystem* InFileSystem, IVerifierStat* InVerificationStat, EVerifyMode InVerifyMode, 
+		IBuildInstallerSharedContextPtr InSharedContext, IBuildManifestSet* InManifestSet, FString InVerifyDirectory, FString InStagedFileDirectory,
+		const TMap<FString, FString>& InPerFileSubdirectories
+		)
 		: VerifyDirectory(MoveTemp(InVerifyDirectory))
 		, StagedFileDirectory(MoveTemp(InStagedFileDirectory))
 		, FileSystem(InFileSystem)
 		, VerifierStat(InVerificationStat)
 		, ManifestSet(InManifestSet)
 		, SharedContext(InSharedContext)
+		, PerFileSubdirectories(InPerFileSubdirectories)
 		, VerifyMode(InVerifyMode)
 		, bIsPaused(false)
 		, bShouldAbort(false)
@@ -294,8 +302,8 @@ namespace BuildPatchServices
 				return FullFilePath;
 			}
 		}
-		FullFilePath = VerifyDirectory / BuildFile;
-		return FullFilePath;
+
+		return FBuildPatchUtils::ResolveInstallationFileName(VerifyDirectory, PerFileSubdirectories, BuildFile);
 	}
 
 	EVerifyResult FVerifier::VerfiyFileSha(TArray<uint8>& ReadBuffer, const FString& BuildFile, const FFileManifest& BuildFileManifest)
@@ -411,10 +419,13 @@ namespace BuildPatchServices
 		return VerifyResult;
 	}
 
-	IVerifier* FVerifierFactory::Create(IFileSystem* FileSystem, IVerifierStat* VerifierStat, EVerifyMode VerifyMode, IBuildInstallerSharedContextPtr SharedContext, IBuildManifestSet* ManifestSet, FString VerifyDirectory, FString StagedFileDirectory)
+	IVerifier* FVerifierFactory::Create(IFileSystem* FileSystem, IVerifierStat* VerifierStat, EVerifyMode VerifyMode, 
+		IBuildInstallerSharedContextPtr SharedContext, IBuildManifestSet* ManifestSet, FString VerifyDirectory, FString StagedFileDirectory,
+		const TMap<FString, FString>& PerFileSubdirectories
+		)
 	{
 		check(FileSystem != nullptr);
 		check(VerifierStat != nullptr);
-		return new FVerifier(FileSystem, VerifierStat, VerifyMode, SharedContext, ManifestSet, MoveTemp(VerifyDirectory), MoveTemp(StagedFileDirectory));
+		return new FVerifier(FileSystem, VerifierStat, VerifyMode, SharedContext, ManifestSet, MoveTemp(VerifyDirectory), MoveTemp(StagedFileDirectory), PerFileSubdirectories);
 	}
 }

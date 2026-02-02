@@ -758,7 +758,9 @@ namespace BuildPatchServices
 
 		// We can now build out any systems that need late construction but can survive between retries.
 		ManifestSet.Reset(FBuildManifestSetFactory::Create(InstallerActions));
-		Verifier.Reset(FVerifierFactory::Create(FileSystem.Get(), VerifierStatistics.Get(), Configuration.VerifyMode, Configuration.SharedContext, ManifestSet.Get(), Configuration.InstallDirectory, Configuration.InstallMode == EInstallMode::StageFiles ? InstallStagingDir : FString()));
+		Verifier.Reset(FVerifierFactory::Create(FileSystem.Get(), VerifierStatistics.Get(), Configuration.VerifyMode, Configuration.SharedContext, 
+			ManifestSet.Get(), Configuration.InstallDirectory, Configuration.InstallMode == EInstallMode::StageFiles ? InstallStagingDir : FString(),
+			NewPerFileSubdirectories));
 
 		// Add systems to controllables.
 		{
@@ -796,6 +798,9 @@ namespace BuildPatchServices
 		ManifestSet->GetExpectedFiles(ExpectedFiles);
 		for (const FString& ExpectedFile : ExpectedFiles)
 		{
+			// We're not checking per file subdirs here, which could allow things to escape, but we also are specifically
+			// adding per file subdirs so that it can since we're wanting to move files to a sibling directory of the install
+			// location. 
 			const FString InstallConstructionFile = FPaths::ConvertRelativePathToFull(Configuration.InstallDirectory, ExpectedFile);
 			if (!InstallConstructionFile.StartsWith(InstallDirectoryWithSlash))
 			{
@@ -1024,7 +1029,8 @@ namespace BuildPatchServices
 		// Check if any of the provided files exist on disk. If they do, we'll be starting the installation with a verify to find out what work needs to be done.
 		for (const FString& FileToCheck : FilesToCheck)
 		{
-			if (FileSystem->FileExists(*(Configuration.InstallDirectory / FileToCheck)))
+			const FString DiskFileName = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, FileToCheck);
+			if (FileSystem->FileExists(*DiskFileName))
 			{
 				return true;
 			}
@@ -1298,7 +1304,11 @@ namespace BuildPatchServices
 		}
 		else
 		{
-			ManifestSet->GetOutdatedFiles(Configuration.InstallDirectory, OutdatedFiles);
+			// The only reason the install directory is passed to this is to do a "just in case" check where even if a file isn't
+			// supposed to have changed, if the file size on disk DID change, we add it to the file list as outdated. IMO this should be done as a separate function,
+			// but for the time being we don't really care about this verification so we remove the install directory to disable this when we have
+			// per file subdirectories rather than try and pipe the per file subdirectory stuff all through the manifest set.
+			ManifestSet->GetOutdatedFiles(NewPerFileSubdirectories.Num() ? FString() : Configuration.InstallDirectory, OutdatedFiles);
 		}
 
 		const bool bIsPrereqOnly = Configuration.InstallMode == EInstallMode::PrereqOnly;
@@ -1343,7 +1353,7 @@ namespace BuildPatchServices
 		{
 			for (const FString& FileToConstruct : FilesToConstruct)
 			{
-				const FString InstallConstructionFile = Configuration.InstallDirectory / FileToConstruct;
+				const FString InstallConstructionFile = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, FileToConstruct);
 				const FString StagedConstructionFile = InstallStagingDir / FileToConstruct;
 				if (InstallConstructionFile.Len() >= FPlatformMisc::GetMaxPathLength())
 				{
@@ -1409,7 +1419,9 @@ namespace BuildPatchServices
 					FileSystem.Get(),
 					InstallChunkSourceStatistics.Get(),
 					InstallationInfo,
-					ReferencedChunks));
+					ReferencedChunks,
+					OldPerFileSubdirectories
+				));
 			}
 
 			// Sub out the chunks we have available on disk - anything we don't we have to download.
@@ -1478,6 +1490,7 @@ namespace BuildPatchServices
 			FCC.InstallDirectory = Configuration.InstallDirectory;
 			FPaths::NormalizeDirectoryName(FCC.InstallDirectory);
 			FCC.InstallMode = Configuration.InstallMode;
+			FCC.PerFileSubdirectories = &NewPerFileSubdirectories;
 			FCC.ManifestSet = ManifestSet.Get();
 			FCC.MetaDirectory = MetaStagingDir;
 			FCC.SharedContext = Configuration.SharedContext.Get();
@@ -1675,11 +1688,14 @@ namespace BuildPatchServices
 		}
 	}
 
-	void FBuildPatchInstaller::FilterToExistingFiles(const FString& RootDirectory, TSet<FString>& Files)
+	void FBuildPatchInstaller::FilterToExistingFiles(const FString& RootDirectory, TSet<FString>& Files, bool bResolveInstallationFileName)
 	{
 		for (auto FilesIt = Files.CreateIterator(); FilesIt; ++FilesIt)
 		{
-			if (!FileSystem->FileExists(*(RootDirectory / *FilesIt)))
+			const FString DiskFileName = bResolveInstallationFileName ? 
+				FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, *FilesIt) 
+			: (RootDirectory / *FilesIt);
+			if (!FileSystem->FileExists(*DiskFileName))
 			{
 				FilesIt.RemoveCurrent();
 			}
@@ -1764,13 +1780,13 @@ namespace BuildPatchServices
 				// Get list of all expected files
 				TSet<FString> FilesToRelocate;
 				ManifestSet->GetExpectedFiles(FilesToRelocate);
-				FilterToExistingFiles(InstallStagingDir, FilesToRelocate);
+				FilterToExistingFiles(InstallStagingDir, FilesToRelocate, false);
 				FilesToRelocate.Sort(TLess<FString>());
 
 				// First handle files that should be removed for patching
 				TSet<FString> FilesToRemove;
 				ManifestSet->GetRemovableFiles(FilesToRemove);
-				FilterToExistingFiles(Configuration.InstallDirectory, FilesToRemove);
+				FilterToExistingFiles(Configuration.InstallDirectory, FilesToRemove, true);
 				FilesToRemove.Sort(TLess<FString>());
 
 				// Counters for progress tracking.
@@ -1792,7 +1808,7 @@ namespace BuildPatchServices
 				for (auto FileToRemove = FilesToRemove.CreateConstIterator(); FileToRemove && !InstallerError->HasError(); ++FileToRemove)
 				{
 					BackupFileIfNecessary(*FileToRemove);
-					const FString FullFilename = Configuration.InstallDirectory / *FileToRemove;
+					const FString FullFilename = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, *FileToRemove);
 					uint32 ErrorCode = 0;
 					bool bDeleteSuccess = RemoveFileWithRetries(FullFilename, ErrorCode);
 					if (bDeleteSuccess)
@@ -1813,7 +1829,7 @@ namespace BuildPatchServices
 				for (auto FileToRelocate = FilesToRelocate.CreateConstIterator(); FileToRelocate && !InstallerError->HasError(); ++FileToRelocate)
 				{
 					const FString SrcFilename = InstallStagingDir / *FileToRelocate;
-					const FString DestFilename = Configuration.InstallDirectory / *FileToRelocate;
+					const FString DestFilename = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, *FileToRelocate);
 					const bool bOldFileExists = FileSystem->FileExists(*DestFilename);
 					if (bOldFileExists)
 					{
@@ -1873,7 +1889,7 @@ namespace BuildPatchServices
 
 		// Construct the attributes class
 		FileAttributesTimer.Start();
-		TUniquePtr<IFileAttribution> Attributes(FFileAttributionFactory::Create(FileSystem.Get(), ManifestSet.Get(), FilesToConstruct, Configuration.InstallDirectory, OptionalStageDirectory, &BuildProgress));
+		TUniquePtr<IFileAttribution> Attributes(FFileAttributionFactory::Create(FileSystem.Get(), ManifestSet.Get(), FilesToConstruct, Configuration.InstallDirectory, OptionalStageDirectory, &BuildProgress, NewPerFileSubdirectories));
 		FScopedControllables ScopedControllables(&ThreadLock, Controllables, bIsPaused, bShouldAbort);
 		ScopedControllables.Register(Attributes.Get());
 		Attributes->ApplyAttributes();
@@ -1941,7 +1957,7 @@ namespace BuildPatchServices
 				}
 				if (Configuration.InstallMode != EInstallMode::StageFiles)
 				{
-					FString InstalledFile = Configuration.InstallDirectory / CorruptFile;
+					FString InstalledFile = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, CorruptFile);
 					if (FileSystem->FileExists(*InstalledFile))
 					{
 						FileSystem->DeleteFile(*InstalledFile);
@@ -1963,7 +1979,7 @@ namespace BuildPatchServices
 
 	bool FBuildPatchInstaller::BackupFileIfNecessary(const FString& Filename, bool bDiscoveredByVerification /*= false */)
 	{
-		const FString InstalledFilename = Configuration.InstallDirectory / Filename;
+		const FString InstalledFilename = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, Filename);
 		const FString BackupFilename = Configuration.BackupDirectory / Filename;
 		const bool bBackupOriginals = !Configuration.BackupDirectory.IsEmpty();
 		// Skip if not doing backups
@@ -2111,6 +2127,12 @@ namespace BuildPatchServices
 	TMap<FString, TArray64<uint8>>& FBuildPatchInstaller::GetFilesInstalledToMemory()
 	{
 		return FilesInstalledToMemory;
+	}
+
+	void FBuildPatchInstaller::SetPerFileSubdirectories(TMap<FString, FString>&& InOldPerFileSubdirectories, TMap<FString, FString>&& InNewPerFileSubdirectories)
+	{
+		NewPerFileSubdirectories = MoveTemp(InNewPerFileSubdirectories);
+		OldPerFileSubdirectories = MoveTemp(InOldPerFileSubdirectories);
 	}
 
 	//@todo this is deprecated and shouldn't be used anymore [6/4/2014 justin.sargent]

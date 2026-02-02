@@ -12,6 +12,7 @@
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
 #include "Tasks/Task.h"
+#include "BuildPatchUtil.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogInstallChunkSource, Log, All);
 
@@ -28,7 +29,7 @@ namespace BuildPatchServices
 	{
 	public:
 		FInstallChunkSource(IFileSystem* FileSystem, IInstallChunkSourceStat* InInstallChunkSourceStat, const TMultiMap<FString, FBuildPatchAppManifestRef>& InInstallationSources, 
-			const TSet<FGuid>& ChunksThatWillBeNeeded);
+			const TSet<FGuid>& ChunksThatWillBeNeeded, const TMap<FString, FString>& PerFileSubdirectories);
 		~FInstallChunkSource();
 		
 		virtual FRequestProcessFn CreateRequest(const FGuid& DataId, FMutableMemoryView DestinationBuffer, void* UserPtr, FChunkRequestCompleteDelegate CompleteFn) override;
@@ -119,6 +120,7 @@ namespace BuildPatchServices
 		};
 
 		UE::FMutex OpenedFileHandlesLock; 
+		// This is keyed off the installation path and the filename, but NOT the per file subdirectory.
 		TMap<FString, TUniquePtr<FOpenedFile>> OpenedFileHandles;
 
 		// The index (ChunkReferenceTracker->GetCurrentUsageIndex) at which our files will get deleted due to destructive install to make room for
@@ -136,12 +138,18 @@ namespace BuildPatchServices
 
 		// Contains the list of pieces to assemble chunks from, for each chunk.
 		TMap<FGuid, TArray<FChunkSourceDetails>> ChunkSources;
+
+		// Contains files that have a custom subdirectory to install into. This is accessed from multiple threads
+		// but should be static across execution and so requires no lock.
+		const TMap<FString, FString>& PerFileSubdirectories;
 	};
 
 	FInstallChunkSource::FInstallChunkSource(IFileSystem* InFileSystem, IInstallChunkSourceStat* InInstallChunkSourceStat, 
-		const TMultiMap<FString, FBuildPatchAppManifestRef>& InInstallationSources, const TSet<FGuid>& ChunksThatWillBeNeeded)
+		const TMultiMap<FString, FBuildPatchAppManifestRef>& InInstallationSources, const TSet<FGuid>& ChunksThatWillBeNeeded,
+		const TMap<FString, FString>& InPerFileSubdirectories)
 		: FileSystem(InFileSystem)
 		, InstallChunkSourceStat(InInstallChunkSourceStat)
+		, PerFileSubdirectories(InPerFileSubdirectories)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(InstallChunkSource_ctor);
 
@@ -184,6 +192,8 @@ namespace BuildPatchServices
 
 				bool bExistenceCheckPassed = false;
 
+				int32 ChunksForFile = 0;
+
 				uint32 ChunkPartSize = 0;
 				uint64 FileOffset = 0;
 				for (int32 ChunkPartIndex = 0; ChunkPartIndex < InstalledFileManifest->ChunkParts.Num(); ChunkPartIndex++, FileOffset += ChunkPartSize)
@@ -201,8 +211,10 @@ namespace BuildPatchServices
 					// 5 of them.
 					if (!bExistenceCheckPassed)
 					{
+						const FString DiskFileName = FBuildPatchUtils::ResolveInstallationFileName(InstallationDirectory, PerFileSubdirectories, InstalledFileName);
+
 						int64 SizeOnDisk = 0;
-						bool bGotFileSizeSuccessfully = InFileSystem->GetFileSize(*(InstallationDirectory / InstalledFileName), SizeOnDisk);
+						bool bGotFileSizeSuccessfully = InFileSystem->GetFileSize(*DiskFileName, SizeOnDisk);
 						uint64 ExpectedSize = InstalledManifest->GetFileSize(InstalledFileName);
 						if (bGotFileSizeSuccessfully &&
 							(uint64)SizeOnDisk == ExpectedSize)
@@ -240,6 +252,7 @@ namespace BuildPatchServices
 							NewInfo.SizeOfChunkPart = ChunkPart.Size;
 							ChunkAssemblyInfo.SourceDetails.Add(NewInfo);
 							ChunkAssemblyInfo.bComplete = true;
+							ChunksForFile++;
 							continue;
 						}
 
@@ -275,8 +288,11 @@ namespace BuildPatchServices
 						// Done with this chunk, free the structures space.
 						ChunkAssemblyInfo.bComplete = true;
 						ChunkStructures.Remove(ChunkPart.Guid);
-					}					
+						ChunksForFile++;
+					}
 				}
+
+				UE_CLOG(ChunksForFile, LogInstallChunkSource, Verbose, TEXT("%s produced %d chunks"), *InstalledFileName, ChunksForFile);
 			}
 
 			// Move the full chunks we have available over to our internal structures.
@@ -430,12 +446,13 @@ namespace BuildPatchServices
 				FOpenedFile* OpenedFile = nullptr;
 				{
 					OpenedFileHandlesLock.Lock();
-					TUniquePtr<FOpenedFile>* OpenedFilePtr = OpenedFileHandles.Find(FullFilename);
+					TUniquePtr<FOpenedFile>* OpenedFilePtr = OpenedFileHandles.Find(FullFilename); // this is purposely keyed WITHOUT the per file subdir.
 					if (OpenedFilePtr == nullptr)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(Install_OpenSource);
 
-						TUniquePtr<FArchive> NewReader = FileSystem->CreateFileReader(*FullFilename);
+						const FString DiskFileName = FBuildPatchUtils::ResolveInstallationFileName(FoundInstallDirectory, PerFileSubdirectories, FileChunkPart.InstalledFileManifest->Filename);
+						TUniquePtr<FArchive> NewReader = FileSystem->CreateFileReader(*DiskFileName);
 						if (NewReader.IsValid())
 						{
 							TUniquePtr<FOpenedFile> NewOpenedFile = MakeUnique<FOpenedFile>(MoveTemp(NewReader));
@@ -601,9 +618,9 @@ namespace BuildPatchServices
 	}
 
 	IConstructorInstallChunkSource* IConstructorInstallChunkSource::CreateInstallSource(IFileSystem* FileSystem, IInstallChunkSourceStat* InstallChunkSourceStat, 
-		const TMultiMap<FString, FBuildPatchAppManifestRef>& InstallationSources, const TSet<FGuid>& ChunksThatWillBeNeeded)
+		const TMultiMap<FString, FBuildPatchAppManifestRef>& InstallationSources, const TSet<FGuid>& ChunksThatWillBeNeeded, const TMap<FString, FString>& PerFileSubdirectories)
 	{
-		return new FInstallChunkSource(FileSystem, InstallChunkSourceStat, InstallationSources, ChunksThatWillBeNeeded);
+		return new FInstallChunkSource(FileSystem, InstallChunkSourceStat, InstallationSources, ChunksThatWillBeNeeded, PerFileSubdirectories);
 	}
 
 	const TCHAR* ToString(const IInstallChunkSourceStat::ELoadResult& LoadResult)

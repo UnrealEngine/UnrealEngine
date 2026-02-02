@@ -259,6 +259,15 @@ uint8 FBuildPatchUtils::VerifyFile(IFileSystem* FileSystem, const FString& FileT
 	return ReturnValue;
 }
 
+FString FBuildPatchUtils::ResolveInstallationFileName(const FString& BaseInstallationDirectory, const TMap<FString, FString>& PerFileSubdirectories, const FString& BuildFilename)
+{
+	const FString* PerFileSubdir = PerFileSubdirectories.Find(BuildFilename);
+	if (PerFileSubdir)
+	{
+		return BaseInstallationDirectory / *PerFileSubdir / BuildFilename;
+	}
+	return BaseInstallationDirectory / BuildFilename;
+}
 
 uint64 FBuildPatchUtils::CalculateDiskSpaceRequirementsWithDeleteDuringInstall(
 	const TArray<FString>& InFilesToConstruct, 

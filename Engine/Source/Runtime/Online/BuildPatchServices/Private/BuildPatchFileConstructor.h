@@ -78,7 +78,10 @@ namespace BuildPatchServices
 		// The location where memory overflow will get written to.
 		FString BackingStoreDirectory;
 
-		IBuildInstallerSharedContext* SharedContext;
+		// Overrides for file locations.
+		const TMap<FString, FString>* PerFileSubdirectories = nullptr;
+
+		IBuildInstallerSharedContext* SharedContext = nullptr;
 
 		// See comments in installer config
 		bool bInstallToMemory = false;

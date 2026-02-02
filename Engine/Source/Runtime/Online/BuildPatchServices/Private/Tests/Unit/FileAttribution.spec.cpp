@@ -358,13 +358,15 @@ void FFileAttributionSpec::MakeUnit()
 		MockFileSystem->FileAttributes.Add(InstallDirectory / File, EAttributeFlags::Exists);
 	}
 	ManifestSet.Reset(FBuildManifestSetFactory::Create({ BuildPatchServices::FInstallerAction::MakeInstallOrUpdate(MockOldManifest, MockNewManifest.ToSharedRef()) }));
+	TMap<FString, FString> EmptyPerFileSubdirectories;
 	FileAttribution.Reset(BuildPatchServices::FFileAttributionFactory::Create(
 		MockFileSystem.Get(),
 		ManifestSet.Get(),
 		TouchedFiles,
 		InstallDirectory,
 		StagedFileDirectory,
-		MockBuildProgress.Get()));
+		MockBuildProgress.Get(),
+		EmptyPerFileSubdirectories));
 }
 
 TFuture<void> FFileAttributionSpec::PauseFor(float Seconds)

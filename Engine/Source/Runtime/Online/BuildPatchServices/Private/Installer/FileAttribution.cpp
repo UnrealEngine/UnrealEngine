@@ -4,13 +4,15 @@
 #include "Common/FileSystem.h"
 #include "BuildPatchProgress.h"
 #include "IBuildManifestSet.h"
+#include "BuildPatchUtil.h"
 
 namespace BuildPatchServices
 {
 	class FFileAttribution : public IFileAttribution
 	{
 	public:
-		FFileAttribution(IFileSystem* FileSystem, IBuildManifestSet* ManifestSet, TSet<FString> TouchedFiles, const FString& InstallDirectory, const FString& StagedFileDirectory, bool bUseStageDirectory, FBuildPatchProgress* BuildProgress);
+		FFileAttribution(IFileSystem* FileSystem, IBuildManifestSet* ManifestSet, TSet<FString> TouchedFiles, const FString& InstallDirectory, 
+			const FString& StagedFileDirectory, bool bUseStageDirectory, FBuildPatchProgress* BuildProgress, const TMap<FString, FString>& PerFileSubdirectories);
 
 		virtual ~FFileAttribution() {}
 
@@ -38,9 +40,11 @@ namespace BuildPatchServices
 		FBuildPatchProgress* BuildProgress;
 		FThreadSafeBool bIsPaused;
 		FThreadSafeBool bShouldAbort;
+		const TMap<FString, FString>& PerFileSubdirectories;
 	};
 
-	FFileAttribution::FFileAttribution(IFileSystem* InFileSystem, IBuildManifestSet* InManifestSet, TSet<FString> InTouchedFiles, const FString& InInstallDirectory, const FString& InStagedFileDirectory, bool bInUseStageDirectory, FBuildPatchProgress* InBuildProgress)
+	FFileAttribution::FFileAttribution(IFileSystem* InFileSystem, IBuildManifestSet* InManifestSet, TSet<FString> InTouchedFiles, const FString& InInstallDirectory, 
+		const FString& InStagedFileDirectory, bool bInUseStageDirectory, FBuildPatchProgress* InBuildProgress, const TMap<FString, FString>& InPerFileSubdirectories)
 		: FileSystem(InFileSystem)
 		, ManifestSet(InManifestSet)
 		, TouchedFiles(MoveTemp(InTouchedFiles))
@@ -50,6 +54,7 @@ namespace BuildPatchServices
 		, BuildProgress(InBuildProgress)
 		, bIsPaused(false)
 		, bShouldAbort(false)
+		, PerFileSubdirectories(InPerFileSubdirectories)
 	{
 		BuildProgress->SetStateProgress(EBuildPatchState::SettingAttributes, 0.0f);
 	}
@@ -112,8 +117,8 @@ namespace BuildPatchServices
 				return InstallFilename;
 			}
 		}
-		InstallFilename = InstallDirectory / BuildFile;
-		return InstallFilename;
+
+		return FBuildPatchUtils::ResolveInstallationFileName(InstallDirectory, PerFileSubdirectories, BuildFile);
 	}
 
 	bool FFileAttribution::HasSameAttributes(const FFileManifest* NewFileManifest, const FFileManifest* OldFileManifest)
@@ -186,9 +191,10 @@ namespace BuildPatchServices
 		}
 	}
 
-	IFileAttribution* FFileAttributionFactory::Create(IFileSystem* FileSystem, IBuildManifestSet* ManifestSet, TSet<FString> TouchedFiles, const FString& InstallDirectory, const FString& StagedFileDirectory, FBuildPatchProgress* BuildProgress)
+	IFileAttribution* FFileAttributionFactory::Create(IFileSystem* FileSystem, IBuildManifestSet* ManifestSet, TSet<FString> TouchedFiles, 
+		const FString& InstallDirectory, const FString& StagedFileDirectory, FBuildPatchProgress* BuildProgress, const TMap<FString, FString>& PerFileSubdirectories)
 	{
 		check(BuildProgress != nullptr);
-		return new FFileAttribution(FileSystem, ManifestSet, MoveTemp(TouchedFiles), InstallDirectory, StagedFileDirectory, !StagedFileDirectory.IsEmpty(), BuildProgress);
+		return new FFileAttribution(FileSystem, ManifestSet, MoveTemp(TouchedFiles), InstallDirectory, StagedFileDirectory, !StagedFileDirectory.IsEmpty(), BuildProgress, PerFileSubdirectories);
 	}
 }

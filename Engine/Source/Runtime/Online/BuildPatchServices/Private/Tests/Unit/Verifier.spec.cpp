@@ -552,6 +552,7 @@ void FVerifierSpec::MakeUnit(BuildPatchServices::EVerifyMode Mode)
 {
 	using namespace BuildPatchServices;
 	// TODO: Verifier behavioural change needs unit test update.
+	TMap<FString, FString> PerFileSubdirectories;
 	Verifier.Reset(FVerifierFactory::Create(
 		FakeFileSystem.Get(),
 		MockVerificationStat.Get(),
@@ -560,7 +561,8 @@ void FVerifierSpec::MakeUnit(BuildPatchServices::EVerifyMode Mode)
 		/*TouchedFiles,*/
 		ManifestSet.Get(),
 		VerifyDirectory,
-		StagedFileDirectory));
+		StagedFileDirectory,
+		PerFileSubdirectories));
 
 	if (EVerifyMode::FileSizeCheckTouchedFiles == Mode || EVerifyMode::ShaVerifyTouchedFiles == Mode)
 	{

@@ -79,19 +79,16 @@ namespace BuildPatchServices
 	{
 	public:
 		/**
-		 * Creates a verifier class that will verify a local directory structure against a given manifest, optionally
-		 * taking account of a staging directory where alternative files are used.
-		 * NOTE: This function is blocking and will not return until finished. Don't run on a UI thread.
-		 * @param FileSystem            The file system interface.
-		 * @param VerifierStat          Pointer to the class which will receive status updates.
-		 * @param VerifyMode            The verify mode to run.
-		 * @param InstallTags           The install tags, will be used when verifying all files.
-		 * @param Manifest              The manifest describing the build data.
-		 * @param VerifyDirectory       The directory to analyze.
-		 * @param StagedFileDirectory   A stage directory for updated files, ignored if empty string. If a file exists here, it will be checked instead of the one in VerifyDirectory.
-		 * @return     Ref of an object that can be used to perform the operation.
-		 */
-		static IVerifier* Create(IFileSystem* FileSystem, IVerifierStat* VerifierStat, EVerifyMode VerifyMode, IBuildInstallerSharedContextPtr SharedContext, IBuildManifestSet* ManifestSet, FString VerifyDirectory, FString StagedFileDirectory);
+		* Creates a verifier class that will verify a local directory structure against a given manifest, optionally
+		* taking account of a staging directory where alternative files are used.
+		* @param StagedFileDirectory   A stage directory for updated files, ignored if empty string. If a file exists here, it will be checked instead of the one in VerifyDirectory.
+		* @param PerFileSubdirectories An map of path adjustments to use keyed off the manifest filename, leave empty if unneeded.
+		* @return The verifier object. Delete when complete. See IVerifier class for usage.
+		*/
+		static IVerifier* Create(IFileSystem* FileSystem, IVerifierStat* VerifierStat, EVerifyMode VerifyMode, 
+			IBuildInstallerSharedContextPtr SharedContext, IBuildManifestSet* ManifestSet, FString VerifyDirectory, FString StagedFileDirectory,
+			const TMap<FString, FString>& PerFileSubdirectories
+			);
 	};
 
 	/**

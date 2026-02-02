@@ -3021,7 +3021,9 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 		Configuration.InstallMode == EInstallMode::DestructiveInstall &&
 		!Configuration.bInstallToMemory) // Install to memory never patches/has an existing installation dir.
 	{
-		FString FileToDelete = Configuration.InstallDirectory / CurrentFile.BuildFilename;
+		TMap<FString, FString> EmptyPerFileSubdirectories;
+		FString FileToDelete = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, Configuration.PerFileSubdirectories ? *Configuration.PerFileSubdirectories : EmptyPerFileSubdirectories, CurrentFile.BuildFilename);
+
 		FPaths::NormalizeFilename(FileToDelete);
 		FPaths::CollapseRelativeDirectories(FileToDelete);
 		if (FileSystem->FileExists(*FileToDelete))

@@ -172,4 +172,10 @@ struct FBuildPatchUtils
 		BuildPatchServices::IBuildManifestSet* InManifestSet, 
 		const TArray<uint64>& InChunkDbSizesAtPosition, 
 		uint64 InTotalChunkDbSize);
+
+    /**
+	* Generates the path to the file we're installing by adjusting the path for per file subdirectories. Currently this does not handle
+	* installation subdirectories which are appended as part of the manifest set.
+	*/
+	static FString ResolveInstallationFileName(const FString& BaseInstallationDirectory, const TMap<FString, FString>& PerFileSubdirectories, const FString& BuildFilename);
 };

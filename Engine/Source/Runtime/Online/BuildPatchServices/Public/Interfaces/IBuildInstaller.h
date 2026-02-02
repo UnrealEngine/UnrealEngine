@@ -473,6 +473,14 @@ public:
 	 * the installer does not touch this other than to delete it on destruction.
 	 */
 	virtual TMap<FString, TArray64<uint8>>& GetFilesInstalledToMemory() = 0; 
+
+	/**
+	* [Experimental]
+	* Pass the installation folder on a per file basis. This path will be appended to the installation directory passed
+	* in the FBuildInstallerConfiguration::InstallDirectory member. The old version is used for patch source data, the new
+	* for everything else.
+	*/
+	virtual void SetPerFileSubdirectories(TMap<FString, FString>&& InOldPerFileSubdirectories, TMap<FString, FString>&& InNewPerFileSubdirectories) = 0;
 };
 
 static_assert((uint32)EBuildPatchInstallError::NumInstallErrors == 12, "Please add support for the extra values to the Lex functions below.");

@@ -139,6 +139,12 @@ namespace BuildPatchServices
 		// With bInstallToMemory, files end up here after construction.
 		TMap<FString, TArray64<uint8>> FilesInstalledToMemory;
 
+		// Keyed off the file manifest filename, value is appended to the installation directory.
+		// Where to find the files in the installation when patching.
+		TMap<FString, FString> OldPerFileSubdirectories;
+		// Where to put the files in the new installation.
+		TMap<FString, FString> NewPerFileSubdirectories;
+
 		// Map of registered installations.
 		TMultiMap<FString, FBuildPatchAppManifestRef> InstallationInfo;
 
@@ -260,6 +266,7 @@ namespace BuildPatchServices
 		virtual void GetDebugText(TArray<FString>& Output) override;
 #endif
 		virtual TMap<FString, TArray64<uint8>>& GetFilesInstalledToMemory() override;
+		virtual void SetPerFileSubdirectories(TMap<FString, FString>&& InOldPerFileSubdirectories, TMap<FString, FString>&& InNewPerFileSubdirectories) override;
 		// IBuildInstaller interface end.
 
 		/**
@@ -397,8 +404,9 @@ namespace BuildPatchServices
 		 * Remove from the set any files that do not exist.
 		 * @param RootDirectory     Root Directory for search.
 		 * @param Files             Set of fles to filter.
+		 * @param bResolveInstallationFileName If true, instead of appending the RootDirectory / FilesName, call ResolveInstallationFileName on the file.
 		 */
-		void FilterToExistingFiles(const FString& RootDirectory, TSet<FString>& Files);
+		void FilterToExistingFiles(const FString& RootDirectory, TSet<FString>& Files, bool bResolveInstallationFileName);
 
 		/**
 		 * Attempt to remove a file, using configured retries.
