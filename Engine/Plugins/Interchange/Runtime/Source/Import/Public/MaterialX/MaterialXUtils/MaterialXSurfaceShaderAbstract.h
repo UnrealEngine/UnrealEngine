@@ -252,9 +252,6 @@ protected:
 	/** <rotate2d> */
 	void ConnectRotate2DInputToOutput(const FConnectNode& Connect);
 
-	/** <rotate3d> */
-	void ConnectRotate3DInputToOutput(const FConnectNode& Connect);
-
 	/** <image> */
 	void ConnectImageInputToOutput(const FConnectNode& Connect);
 
@@ -341,6 +338,11 @@ protected:
 
 	/** <luminance>*/
 	void ConnectLuminanceInputToOutput(const FConnectNode& Connect);
+
+	/** <hextiledimage>
+	  * <hextilednormalmap>
+	  */
+	void ConnectHexTiledInputToOutput(const FConnectNode& Connect);
 	/** End Connect MaterialX nodes*/
 
 	/** Function used only by both Standard Surface and OpenPBR to have both Subsurface and Transmission*/
