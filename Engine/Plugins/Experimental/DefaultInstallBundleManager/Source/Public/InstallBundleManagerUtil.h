@@ -373,6 +373,9 @@ namespace InstallBundleManagerAnalytics
 	 * @EventParam EstimatedFullDownloadBytes (uint64) Estimated bytes that needed download
 	 * @EventParam BPTErrorCode (string) Any BPT Error
 	 * @EventParam DownloadType (string) Type of download
+	 * @EventParam AsyncStartupDelay (double) How long (in seconds) before the async install task starts
+	 * @EventParam AsyncExitDelay (double) How long (in seconds) before the async OnComplete is processed
+	 * @EventParam AsyncPlacedInBackground (bool) True if app was placed in background during install step
 	 * @EventParam ChunkDownloadCompleteInfos (string) Detail metrics of each chunk downloaded, if any
 	*/
 	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_BundleRequestCompleteDetailed(IAnalyticsProviderET* AnalyticsProvider,

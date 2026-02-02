@@ -833,7 +833,11 @@ namespace InstallBundleManagerAnalytics
 			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressionDecompressTime"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressionDecompressTime));
 			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressionWriteTime"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressionWriteTime));
 		}
-		
+
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("AsyncStartupDelay"), RequestCompleteInfo.AsyncStartupDelay));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("AsyncExitDelay"), RequestCompleteInfo.AsyncExitDelay));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("AsyncPlacedInBackground"), RequestCompleteInfo.AsyncPlacedInBackground));
+
 		FString ChunckDonwloadInfoString;
 		FInstallBundleManagerUtilJsonWriter JsonWriter(&ChunckDonwloadInfoString);
 		JsonWriter.WriteArrayStart();

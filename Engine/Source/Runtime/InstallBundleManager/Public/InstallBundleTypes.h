@@ -529,4 +529,7 @@ struct FBundleRequestCompleteInfo
 	FString BPTErrorCode;
 	FString DownloadType;
 	FBundleDecompressionInfo BundleDecompressionInfo;
+	double AsyncStartupDelay{};
+	double AsyncExitDelay{};
+	bool AsyncPlacedInBackground{};
 };
