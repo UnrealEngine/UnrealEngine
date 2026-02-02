@@ -27,7 +27,19 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static string GetCurrentGSDKDir()
 		{
-			return Utils.CleanDirectorySeparators(Environment.GetEnvironmentVariable("GameDKLatest") ?? "");
+			string GameDKCoreLatest = Utils.CleanDirectorySeparators(Environment.GetEnvironmentVariable("GameDKCoreLatest") ?? "");
+			if (bFavorModernFolderStructure && !String.IsNullOrEmpty(GameDKCoreLatest))
+			{
+				return GameDKCoreLatest;
+			}
+
+			string GameDKLatest = Utils.CleanDirectorySeparators(Environment.GetEnvironmentVariable("GameDKLatest") ?? "");
+			if (!String.IsNullOrEmpty(GameDKLatest))
+			{
+				return GameDKLatest;
+			}
+
+			return GameDKCoreLatest;
 		}
 
 		/// <summary>
@@ -97,8 +109,8 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static string? GetSDKVersion()
 		{
-			DirectoryReference? GameDKLatest = DirectoryReference.FromString(Environment.GetEnvironmentVariable("GameDKLatest"));
-			return GameDKLatest?.GetDirectoryName();
+			DirectoryReference? CurrentGDKDir = DirectoryReference.FromString(GetCurrentGSDKDir());
+			return CurrentGDKDir?.GetDirectoryName();
 		}
 
 		/// <summary>
@@ -211,23 +223,32 @@ namespace UnrealBuildTool
 
 		const bool bFavorModernFolderStructure = false; // choose whether to use the modern folder structure if we find it
 
-		private static readonly System.Lazy<bool> GDKLegacyFolderStructure = new(() =>
+		private static readonly Lazy<bool> GDKLegacyFolderStructure = new(() =>
 		{
-			string? GameDKLatest = System.Environment.GetEnvironmentVariable("GameDKLatest");
-			if (GameDKLatest != null)
+			string? GameDKCoreLatest = Environment.GetEnvironmentVariable("GameDKCoreLatest");
+			string? GameDKLatest = Environment.GetEnvironmentVariable("GameDKLatest");
+			if (!String.IsNullOrEmpty(GameDKCoreLatest) || !String.IsNullOrEmpty(GameDKLatest))
 			{
-				string ModernGRDKFolder = Path.Combine(GameDKLatest, "windows");
-				bool bHasModernFolderStructure = (ModernGRDKFolder != null && Directory.Exists(ModernGRDKFolder));
+				bool bHasModernFolderStructure = false;
+				if (!String.IsNullOrEmpty(GameDKCoreLatest))
+				{
+					string ModernGRDKFolder = Path.Combine(GameDKCoreLatest, "windows");
+					bHasModernFolderStructure = (ModernGRDKFolder != null && Directory.Exists(ModernGRDKFolder));
+				}
 
-				string LegacyGDKFolder = Path.Combine(GameDKLatest, "GRDK");
-				bool bHasLegacyFolderStructrure = (LegacyGDKFolder != null && Directory.Exists(LegacyGDKFolder));
+				bool bHasLegacyFolderStructure = false;
+				if (!String.IsNullOrEmpty(GameDKLatest))
+				{
+					string LegacyGDKFolder = Path.Combine(GameDKLatest, "GRDK");
+					bHasLegacyFolderStructure = (LegacyGDKFolder != null && Directory.Exists(LegacyGDKFolder));
+				}
 
 				if (bHasModernFolderStructure && bFavorModernFolderStructure)
 				{
 					return false;
 				}
 
-				return bHasLegacyFolderStructrure;
+				return bHasLegacyFolderStructure;
 			}
 
 			return true;
@@ -235,10 +256,10 @@ namespace UnrealBuildTool
 
 		private static readonly Lazy<bool> GDKVersionValid = new(() =>
 		{
-			DirectoryReference? GameDKLatest = DirectoryReference.FromString(Environment.GetEnvironmentVariable("GameDKLatest"));
-			if (GameDKLatest != null)
+			DirectoryReference? CurrentGDKDir = DirectoryReference.FromString(GetCurrentGSDKDir());
+			if (CurrentGDKDir != null)
 			{
-				if (Int32.TryParse( GameDKLatest!.GetDirectoryName(), out int GDKEdition))
+				if (Int32.TryParse( CurrentGDKDir!.GetDirectoryName(), out int GDKEdition))
 				{
 					foreach ( UnrealTargetPlatform Platform in UnrealTargetPlatform.GetValidPlatforms().Where( X => X.IsInGroup(UnrealPlatformGroup.Microsoft)))
 					{

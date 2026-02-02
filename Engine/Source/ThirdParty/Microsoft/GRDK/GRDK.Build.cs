@@ -33,7 +33,7 @@ public class GRDK : ModuleRules
 		}
 
 		PublicDefinitions.Add($"WITH_GRDK={(bHasGRDK ? "1" : "0")}");
-		PublicDefinitions.Add($"WITH_LEGACY_GDK_FOLDER_STRUCTURE={(bHasGRDK && GRDK.IsLegacyFolderStructure() ? "1" : "0")}" );
+		PublicDefinitions.Add($"WITH_LEGACY_GDK_FOLDER_STRUCTURE={(bHasGRDK && IsLegacyFolderStructure() ? "1" : "0")}" );
 	}
 
 	public static bool IsTargetArchitectureValid(ReadOnlyTargetRules Target)
@@ -52,10 +52,10 @@ public class GRDK : ModuleRules
 		{
 			if (IsGDKEditionValid())
 			{
-				string GameDKLatest = GetCurrentGDKDir();
+				string CurrentGDKDir = GetCurrentGDKDir();
 
 				bool bHasGRDKFile = IsLegacyFolderStructure()
-					? File.Exists(Path.Combine(GameDKLatest, @"GRDK\grdk.ini"))
+					? File.Exists(Path.Combine(CurrentGDKDir, @"GRDK\grdk.ini"))
 					: File.Exists(Path.Combine(GetPlatformIncludeDirectory(Target), "grdk.h"));
 				if (!bHasGRDKFile)
 				{
@@ -68,7 +68,7 @@ public class GRDK : ModuleRules
 				}
 				else
 				{
-					return (GameDKLatest, GetGDKRoot());
+					return (CurrentGDKDir, GetGDKRoot());
 				}
 			}
 			else
