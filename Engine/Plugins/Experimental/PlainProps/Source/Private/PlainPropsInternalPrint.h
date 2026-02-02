@@ -11,6 +11,7 @@
 namespace PlainProps
 {
 
+class FMarkupBuilder;
 class FYamlBuilder;
 struct FSchemaBatch;
 struct FEnumSchema;
@@ -36,20 +37,21 @@ using FYamlBuilderPtr = TUniquePtr<FYamlBuilder, FYamlBuilderDeleter>;
 class FBatchPrinter
 {
 public:
-	FBatchPrinter(FYamlBuilder& InTextBuilder, const FBatchIds& InIds);
+	FBatchPrinter(FYamlBuilder& InMarkupBuilder, const FBatchIds& InIds);
 	~FBatchPrinter();
 
 	void PrintSchemas();
 	void PrintObjects(TConstArrayView<FStructView> Structs);
 
 private:
+	FBatchPrinter(FMarkupBuilder& InMarkupBuilder, const FBatchIds& InIds);
 	void PrintStructSchema(const FStructSchema& Struct, FSchemaBatchId BatchId);
 	void PrintEnumSchema(const FEnumSchema& Enum);
 
 	template<typename IntType>
 	void PrintEnumConstants(TConstArrayView<FNameId> EnumNames, TConstArrayView<IntType> Constants, bool bFlagMode);
 
-	FYamlBuilder& TextBuilder;
+	FMarkupBuilder& MarkupBuilder;
 	const FBatchIds& Ids;
 };
 
