@@ -404,7 +404,7 @@ template<typename TNDCReaderType>
 struct FNDCScopedReader
 {
 private:
-	FNDCReaderBase& Reader;
+	TNDCReaderType& Reader;
 public:
 	FNDCScopedReader(TNDCReaderType& InReader) : Reader(InReader){ }
 	~FNDCScopedReader() { Reader.EndRead();	}
