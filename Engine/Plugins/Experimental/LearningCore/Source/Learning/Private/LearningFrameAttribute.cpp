@@ -20,6 +20,116 @@ namespace UE::Learning
 			return X >= 0.0 ? Q : UE_PI - Q;
 		}
 
+		static inline float InertializationPartialIntegral(
+			const float X,
+			const float V,
+			const float Time,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			const float T = FMath::Clamp(Time / Z, 0.0f, 1.0f);
+			return
+				X * ((Z / 2) * T * T * T * T - Z * T * T * T + Z * T) +
+				V * (((Z * Z) / 4) * T * T * T * T - ((2 * Z * Z) / 3) * T * T * T + ((Z * Z) / 2) * T * T);
+		}
+
+		static inline float InertializationFullIntegral(
+			const float X,
+			const float V,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			return X * (Z / 2) + V * ((Z * Z) / 12);
+		}
+
+		static inline float InertializationPosition(
+			const float X,
+			const float V,
+			const float Time,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			const float T = FMath::Clamp(Time / Z, 0.0f, 1.0f);
+			return X * (2 * T * T * T - 3 * T * T + 1) + V * (Z * T * T * T - Z * 2 * T * T + Z * T);
+		}
+
+		static inline float InertializationVelocity(
+			const float X,
+			const float V,
+			const float Time,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			const float T = FMath::Clamp(Time / Z, 0.0f, 1.0f);
+			return X * ((6 / Z) * T * T - (6 / Z) * T) + V * (3 * T * T - 4 * T + 1);
+		}
+
+		static inline float InertializationPositionIntersectionTime(
+			const float X,
+			const float V,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			return (-Z * X) / (2 * X + Z * V);
+		}
+
+		static inline float InertializationVelocityIntersectionTime(
+			const float X,
+			const float V,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			return (Z * Z * V) / (6 * X + 3 * Z * V);
+		}
+
+		static inline float InertializationAccelerationIntersectionTime(
+			const float X,
+			const float V,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			return (3 * Z * X + 2 * Z * Z * V) / (6 * X + 3 * Z * V);
+		}
+
+		static inline float InertializationMaximumPositionMagnitude(
+			const float X,
+			const float V,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			const float T = InertializationVelocityIntersectionTime(X, V, Z);
+
+			return T > 0.0f && T < Z ?
+				FMath::Max(FMath::Abs(X), FMath::Abs(InertializationPosition(X, V, T, Z))) : FMath::Abs(X);
+		}
+
+		static inline float InertializationMaximumVelocityMagnitude(
+			const float X,
+			const float V,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			const float T = InertializationAccelerationIntersectionTime(X, V, Z);
+
+			return T > 0.0f && T < Z ?
+				FMath::Max(FMath::Abs(V), FMath::Abs(InertializationVelocity(X, V, T, Z))) : FMath::Abs(V);
+		}
+
+		static inline float InertializationIntegralMagnitude(
+			const float X,
+			const float V,
+			const float BlendTime)
+		{
+			const float Z = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+			const float T = InertializationPositionIntersectionTime(X, V, Z);
+			const float IntegralT = InertializationPartialIntegral(X, V, T, Z);
+			const float IntegralZ = InertializationFullIntegral(X, V, Z);
+
+			return T > 0.0f && T < Z ?
+				FMath::Abs(IntegralZ - IntegralT) + FMath::Abs(IntegralT) :
+				FMath::Abs(IntegralZ);
+		}
+
 		static inline bool FindMinimum(
 			int32& OutChannelIdx,
 			int32& OutFrameIdx,
@@ -95,6 +205,63 @@ namespace UE::Learning
 			}
 
 			return OutChannelIdx != INDEX_NONE;
+#endif
+		}
+
+		static inline void Zero(TLearningArrayView<1, float> Out)
+		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeZero(Out.GetData(), Out.Num());
+#else
+			const int32 ValueNum = Out.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				Out[ValueIdx] = 0.0f;
+			}
+#endif
+		}
+
+		static inline void Set(TLearningArrayView<1, float> Out, const float Value)
+		{
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeSet(Out.GetData(), Out.Num(), Value);
+#else
+			const int32 ValueNum = Out.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				Out[ValueIdx] = Value;
+			}
+#endif
+		}
+
+		static inline void Copy(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In)
+		{
+			check(Out.Num() == In.Num());
+
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeCopy(Out.GetData(), In.GetData(), Out.Num());
+#else
+			const int32 ValueNum = Out.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				Out[ValueIdx] = In[ValueIdx];
+			}
+#endif
+		}
+
+		static inline bool Equal(const TLearningArrayView<1, const float> Lhs, const TLearningArrayView<1, const float> Rhs)
+		{
+			check(Lhs.Num() == Rhs.Num());
+
+#if UE_LEARNING_ISPC
+			return ispc::LearningFrameAttributeEqual(Lhs.GetData(), Rhs.GetData(), Lhs.Num());
+#else
+			const int32 ValueNum = Lhs.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				if (Lhs[ValueIdx] != Rhs[ValueIdx]) { return false; }
+			}
+			return true;
 #endif
 		}
 
@@ -388,11 +555,19 @@ namespace UE::Learning
 		static inline void LengthSquared(TLearningArrayView<1, float> InOut, const TLearningArrayView<1, const float> In)
 		{
 			check(InOut.Num() == In.Num());
+
+#if UE_LEARNING_ISPC
+			ispc::LearningFrameAttributeLengthSquared(
+				InOut.GetData(),
+				In.GetData(),
+				InOut.Num());
+#else
 			const int32 ValueNum = InOut.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] += In[ValueIdx] * In[ValueIdx];
 			}
+#endif
 		}
 
 		static inline void Normalize(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
@@ -795,7 +970,7 @@ namespace UE::Learning
 			const int32 ValueNum = Out.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
-				Out[ValueIdx] = Lhs < Rhs[ValueIdx];
+				Out[ValueIdx] = Lhs <= Rhs[ValueIdx];
 			}
 		}
 
@@ -1389,6 +1564,43 @@ namespace UE::Learning
 			}
 		}
 
+		static inline void InertializationDistanceConstant(
+			TLearningArrayView<1, float> OutValues,
+			const TLearningArrayView<1, const float> Locations,
+			const TLearningArrayView<1, const float> Velocities,
+			const float Location,
+			const float Velocity,
+			const float BlendTime,
+			const float LocWeight,
+			const float VelWeight)
+		{
+			check(OutValues.Num() == Locations.Num());
+			check(OutValues.Num() == Velocities.Num());
+
+#if UE_LEARNING_ISPC
+			ispc::LearningInertializationDistanceConstant(
+				OutValues.GetData(),
+				Locations.GetData(),
+				Velocities.GetData(),
+				OutValues.Num(),
+				Location,
+				Velocity,
+				BlendTime,
+				LocWeight,
+				VelWeight);
+#else
+			const int32 ValueNum = OutValues.Num();
+
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const float Integral = InertializationIntegralMagnitude(Locations[ValueIdx] - Location, Velocities[ValueIdx] - Velocity, BlendTime);
+				const float MaxVelocity = InertializationMaximumVelocityMagnitude(Locations[ValueIdx] - Location, Velocities[ValueIdx] - Velocity, BlendTime);
+
+				OutValues[ValueIdx] = LocWeight * Integral + VelWeight * MaxVelocity;
+			}
+#endif
+		}
+
 		// We need these custom Vector4 functions because the defaults for the FVector4f class will treat it like a Vector3
 
 		static inline float Vector4Length(const FVector4f X)
@@ -1850,18 +2062,18 @@ namespace UE::Learning
 			const TLearningArrayView<1, const float> InRotZ,
 			const TLearningArrayView<1, const float> InRotW)
 		{
-			Array::Copy(OutPosX, InPosX);
-			Array::Copy(OutPosY, InPosY);
-			Array::Copy(OutPosZ, InPosZ);
+			Private::Copy(OutPosX, InPosX);
+			Private::Copy(OutPosY, InPosY);
+			Private::Copy(OutPosZ, InPosZ);
 
-			Array::Copy(OutRotX, InRotX);
-			Array::Copy(OutRotY, InRotY);
-			Array::Copy(OutRotZ, InRotZ);
-			Array::Copy(OutRotW, InRotW);
+			Private::Copy(OutRotX, InRotX);
+			Private::Copy(OutRotY, InRotY);
+			Private::Copy(OutRotZ, InRotZ);
+			Private::Copy(OutRotW, InRotW);
 
-			Array::Set(OutSclX, 1.0f);
-			Array::Set(OutSclY, 1.0f);
-			Array::Set(OutSclZ, 1.0f);
+			Private::Set(OutSclX, 1.0f);
+			Private::Set(OutSclY, 1.0f);
+			Private::Set(OutSclZ, 1.0f);
 		}
 
 		static inline void TransformMake(
@@ -1886,18 +2098,18 @@ namespace UE::Learning
 			const TLearningArrayView<1, const float> InSclY,
 			const TLearningArrayView<1, const float> InSclZ)
 		{
-			Array::Copy(OutPosX, InPosX);
-			Array::Copy(OutPosY, InPosY);
-			Array::Copy(OutPosZ, InPosZ);
+			Private::Copy(OutPosX, InPosX);
+			Private::Copy(OutPosY, InPosY);
+			Private::Copy(OutPosZ, InPosZ);
 
-			Array::Copy(OutRotX, InRotX);
-			Array::Copy(OutRotY, InRotY);
-			Array::Copy(OutRotZ, InRotZ);
-			Array::Copy(OutRotW, InRotW);
+			Private::Copy(OutRotX, InRotX);
+			Private::Copy(OutRotY, InRotY);
+			Private::Copy(OutRotZ, InRotZ);
+			Private::Copy(OutRotW, InRotW);
 
-			Array::Copy(OutSclX, InSclX);
-			Array::Copy(OutSclY, InSclY);
-			Array::Copy(OutSclZ, InSclZ);
+			Private::Copy(OutSclX, InSclX);
+			Private::Copy(OutSclY, InSclY);
+			Private::Copy(OutSclZ, InSclZ);
 		}
 
 	}
@@ -1952,7 +2164,7 @@ namespace UE::Learning
 	{
 		bool Equal(const FFrameAttribute& Lhs, const FFrameAttribute& Rhs)
 		{
-			return FrameRangeSet::Equal(Lhs.FrameRangeSet, Rhs.FrameRangeSet) && Array::Equal(Lhs.AttributeData, Rhs.AttributeData);
+			return FrameRangeSet::Equal(Lhs.FrameRangeSet, Rhs.FrameRangeSet) && Private::Equal(Lhs.AttributeData.Flatten(), Rhs.AttributeData.Flatten());
 		}
 
 		void Intersection(FFrameAttribute& OutFrameAttribute, const FFrameAttribute& FrameAttribute, const FFrameRangeSet& FrameRangeSet)
@@ -1993,7 +2205,7 @@ namespace UE::Learning
 					const int32 LhsOffset = LhsOffsets[RangeIdx];
 					const int32 Length = OutFrameAttribute.FrameRangeSet.GetAllRangeLengths()[RangeIdx];
 
-					Array::Copy(
+					Private::Copy(
 						OutFrameAttribute.GetChannelRangeAttributeData(ChannelIdx, OutOffset, Length),
 						FrameAttribute.GetChannelRangeAttributeData(ChannelIdx, LhsOffset, Length));
 				}
@@ -2158,6 +2370,7 @@ namespace UE::Learning
 			{
 				Out.Empty();
 				Op(Out, {}, {}, {}, {});
+				return;
 			}
 
 			// Check All Equal
@@ -2252,14 +2465,14 @@ namespace UE::Learning
 		{
 			Out.FrameRangeSet = FrameRangeSet;
 			Out.AttributeData.SetNumUninitialized({ ChannelNum, FrameRangeSet.GetTotalFrameNum() });
-			Array::Zero(Out.AttributeData);
+			Private::Zero(Out.AttributeData.Flatten());
 		}
 
 		void Ones(FFrameAttribute& Out, const FFrameRangeSet& FrameRangeSet, const int32 ChannelNum)
 		{
 			Out.FrameRangeSet = FrameRangeSet;
 			Out.AttributeData.SetNumUninitialized({ ChannelNum, FrameRangeSet.GetTotalFrameNum() });
-			Array::Set(Out.AttributeData, 1.0f);
+			Private::Set(Out.AttributeData.Flatten(), 1.0f);
 		}
 
 		void Fill(FFrameAttribute& Out, const FFrameRangeSet& FrameRangeSet, const TLearningArrayView<1, const float> Values)
@@ -2270,7 +2483,7 @@ namespace UE::Learning
 			Out.AttributeData.SetNumUninitialized({ ChannelNum, FrameRangeSet.GetTotalFrameNum() });
 			for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
 			{
-				Array::Set(Out.AttributeData[ChannelIdx], Values[ChannelIdx]);
+				Private::Set(Out.AttributeData[ChannelIdx], Values[ChannelIdx]);
 			}
 		}
 
@@ -2451,7 +2664,7 @@ namespace UE::Learning
 				const TLearningArrayView<1, const int32> RhsRangeOffsets,
 				const TLearningArrayView<1, const int32> RangeLengths) {
 
-					Array::Zero(Out.GetAttributeData());
+					Private::Zero(Out.GetAttributeData().Flatten());
 
 					const int32 ChannelNum = Out.GetChannelNum();
 					const int32 RangeNum = RangeLengths.Num();
@@ -2477,7 +2690,7 @@ namespace UE::Learning
 				const TLearningArrayView<1, const int32> RangeOffsets,
 				const TLearningArrayView<1, const int32> RangeLengths) {
 
-					Array::Copy(Out.AttributeData, In.AttributeData);
+					Private::Copy(Out.AttributeData.Flatten(), In.AttributeData.Flatten());
 				});
 		}
 
@@ -2755,7 +2968,7 @@ namespace UE::Learning
 
 					const int32 ChannelNum = In.GetChannelNum();
 
-					Array::Zero(Out.GetAttributeData());
+					Private::Zero(Out.GetAttributeData().Flatten());
 
 					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
 					{
@@ -2792,7 +3005,7 @@ namespace UE::Learning
 				const TLearningArrayView<1, const int32> RangeOffsets,
 				const TLearningArrayView<1, const int32> RangeLengths) {
 
-					Array::Copy(Out.GetChannelAttributeData(0), In.GetChannelAttributeData(ChannelIdx));
+					Private::Copy(Out.GetChannelAttributeData(0), In.GetChannelAttributeData(ChannelIdx));
 
 				});
 		}
@@ -2811,7 +3024,7 @@ namespace UE::Learning
 					check(Out.GetChannelNum() == ChannelNum);
 					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
 					{
-						Array::Copy(Out.GetChannelAttributeData(ChannelIdx), In.GetChannelAttributeData(ChannelIdx + StartChannelIdx));
+						Private::Copy(Out.GetChannelAttributeData(ChannelIdx), In.GetChannelAttributeData(ChannelIdx + StartChannelIdx));
 					}
 
 				});
@@ -2987,7 +3200,7 @@ namespace UE::Learning
 
 					const int32 ChannelNum = In.GetChannelNum();
 
-					Array::Zero(Out.GetAttributeData());
+					Private::Zero(Out.GetAttributeData().Flatten());
 
 					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
 					{
@@ -3009,7 +3222,7 @@ namespace UE::Learning
 
 					const int32 ChannelNum = In.GetChannelNum();
 
-					Array::Zero(Out.GetAttributeData());
+					Private::Zero(Out.GetAttributeData().Flatten());
 
 					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
 					{
@@ -3031,7 +3244,7 @@ namespace UE::Learning
 
 					const int32 ChannelNum = In.GetChannelNum();
 
-					Array::Zero(Out.GetAttributeData());
+					Private::Zero(Out.GetAttributeData().Flatten());
 
 					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
 					{
@@ -4601,5 +4814,71 @@ namespace UE::Learning
 				});
 		}
 
+		void InertializationDistanceConstant(
+			FFrameAttribute& Out,
+			const FFrameAttribute& LhsPos,
+			const FFrameAttribute& LhsVel,
+			const TArrayView<const float> RhsLoc,
+			const TArrayView<const float> RhsVel,
+			const float BlendTime,
+			const float LocWeight,
+			const float VelWeight)
+		{
+			check(LhsPos.GetChannelNum() == LhsVel.GetChannelNum());
+			check(LhsPos.GetChannelNum() == RhsLoc.Num());
+			check(LhsPos.GetChannelNum() == RhsVel.Num());
+
+			const int32 ChannelNum = LhsPos.GetChannelNum();
+
+			if (FrameRangeSet::Equal(LhsPos.FrameRangeSet, LhsVel.FrameRangeSet))
+			{
+				Out.FrameRangeSet = LhsPos.FrameRangeSet;
+				Out.AttributeData.SetNumUninitialized({ ChannelNum, LhsPos.GetTotalFrameNum() });
+
+				for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+				{
+					Private::InertializationDistanceConstant(
+						Out.GetChannelAttributeData(ChannelIdx),
+						LhsPos.GetChannelAttributeData(ChannelIdx),
+						LhsVel.GetChannelAttributeData(ChannelIdx),
+						RhsLoc[ChannelIdx],
+						RhsVel[ChannelIdx],
+						BlendTime,
+						LocWeight,
+						VelWeight);
+				}
+
+				return;
+			}
+
+			BinaryOp(Out, ChannelNum, LhsPos, LhsVel, [RhsLoc, RhsVel, BlendTime, LocWeight, VelWeight](
+				FFrameAttribute& Out,
+				const FFrameAttribute& Lhs,
+				const FFrameAttribute& Rhs,
+				const TLearningArrayView<1, const int32> OutRangeOffsets,
+				const TLearningArrayView<1, const int32> LhsRangeOffsets,
+				const TLearningArrayView<1, const int32> RhsRangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = Out.GetChannelNum();
+					const int32 RangeNum = RangeLengths.Num();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+						{
+							Private::InertializationDistanceConstant(
+								Out.GetChannelRangeAttributeData(ChannelIdx, OutRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+								Lhs.GetChannelRangeAttributeData(ChannelIdx, LhsRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+								Rhs.GetChannelRangeAttributeData(ChannelIdx, RhsRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+								RhsLoc[ChannelIdx],
+								RhsVel[ChannelIdx],
+								BlendTime,
+								LocWeight,
+								VelWeight);
+						}
+					}
+				});
+		}
 	}
 }

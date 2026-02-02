@@ -559,6 +559,18 @@ namespace UE::Learning
 
 		/** Applies the transform to a vector without translation or scale (i.e. rotation only) */
 		UE_API void TransformConstantApplyNoTranslationScale(FFrameAttribute& Out, const FTransform3f& Lhs, const FFrameAttribute& Rhs);
+
+
+		/** Inertialization distance for a cubic inertialization function. See: https://theorangeduck.com/page/inertialization-transition-cost */
+		UE_API void InertializationDistanceConstant(
+			FFrameAttribute& Out, 
+			const FFrameAttribute& LhsPos, 
+			const FFrameAttribute& LhsVel,
+			const TArrayView<const float> RhsLoc,
+			const TArrayView<const float> RhsVel,
+			const float BlendTime,
+			const float LocWeight,
+			const float VelWeight);
 	}
 }
 

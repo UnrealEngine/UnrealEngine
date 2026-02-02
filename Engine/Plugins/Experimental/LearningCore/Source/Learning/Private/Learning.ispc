@@ -42,6 +42,116 @@ inline float LearningApproxAcos(float X)
 	return X >= 0.0 ? Q : UE_PI - Q;
 }
 
+inline float LearningInertializationPartialIntegral(
+	const float X,
+	const float V,
+	const float Time,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	const float T = clamp(Time / Z, 0.0f, 1.0f);
+	return
+		X * ((Z / 2) * T * T * T * T - Z * T * T * T + Z * T) +
+		V * (((Z * Z) / 4) * T * T * T * T - ((2 * Z * Z) / 3) * T * T * T + ((Z * Z) / 2) * T * T);
+}
+
+inline float LearningInertializationFullIntegral(
+	const float X,
+	const float V,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	return X * (Z / 2) + V * ((Z * Z) / 12);
+}
+
+inline float LearningInertializationPosition(
+	const float X,
+	const float V,
+	const float Time,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	const float T = clamp(Time / Z, 0.0f, 1.0f);
+	return X * (2 * T * T * T - 3 * T * T + 1) + V * (Z * T * T * T - Z * 2 * T * T + Z * T);
+}
+
+inline float LearningInertializationVelocity(
+	const float X,
+	const float V,
+	const float Time,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	const float T = clamp(Time / Z, 0.0f, 1.0f);
+	return X * ((6 / Z) * T * T - (6 / Z) * T) + V * (3 * T * T - 4 * T + 1);
+}
+
+inline float LearningInertializationPositionIntersectionTime(
+	const float X,
+	const float V,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	return (-Z * X) / (2 * X + Z * V);
+}
+
+inline float LearningInertializationVelocityIntersectionTime(
+	const float X,
+	const float V,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	return (Z * Z * V) / (6 * X + 3 * Z * V);
+}
+
+inline float LearningInertializationAccelerationIntersectionTime(
+	const float X,
+	const float V,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	return (3 * Z * X + 2 * Z * Z * V) / (6 * X + 3 * Z * V);
+}
+
+inline float LearningInertializationMaximumPositionMagnitude(
+	const float X,
+	const float V,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	const float T = LearningInertializationVelocityIntersectionTime(X, V, Z);
+
+	return T > 0.0f && T < Z ?
+		max(abs(X), abs(LearningInertializationPosition(X, V, T, Z))) : abs(X);
+}
+
+inline float LearningInertializationMaximumVelocityMagnitude(
+	const float X,
+	const float V,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	const float T = LearningInertializationAccelerationIntersectionTime(X, V, Z);
+
+	return T > 0.0f && T < Z ?
+		max(abs(V), abs(LearningInertializationVelocity(X, V, T, Z))) : abs(V);
+}
+
+inline float LearningInertializationIntegralMagnitude(
+	const float X,
+	const float V,
+	uniform const float BlendTime)
+{
+	uniform const float Z = max(BlendTime, UE_SMALL_NUMBER);
+	const float T = LearningInertializationPositionIntersectionTime(X, V, Z);
+	const float IntegralT = LearningInertializationPartialIntegral(X, V, T, Z);
+	const float IntegralZ = LearningInertializationFullIntegral(X, V, Z);
+
+	return T > 0.0f && T < Z ?
+		abs(IntegralZ - IntegralT) + abs(IntegralT) :
+		abs(IntegralZ);
+}
+
 /////////////////////////////////////////////////////////
 // 
 // Functions matching those in LearningRandom.cpp
@@ -705,6 +815,58 @@ export void LearningKMeansComputeClusteredIndex(
 	}
 }
 
+export void LearningComputeRangeOffsets(
+	uniform int32 Offsets[],
+	uniform const int32 Lengths[],
+	uniform const int RangeNum,
+	uniform const int32 InitialOffset)
+{
+	uniform int32 Offset = InitialOffset;
+	for (uniform int RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+	{
+		Offsets[RangeIdx] = Offset;
+		Offset += Lengths[RangeIdx];
+	}
+}
+
+export void LearningFramesCopy(
+	uniform int32 DstFrames[],
+	uniform const int32 SrcFrames[],
+	uniform const int FrameNum)
+{
+	foreach (FrameIdx = 0 ... FrameNum)
+	{
+		DstFrames[FrameIdx] = SrcFrames[FrameIdx];
+	}
+}
+
+export void LearningRangesCopy(
+	uniform int32 DstStarts[],
+	uniform int32 DstLengths[],
+	uniform const int32 SrcStarts[],
+	uniform const int32 SrcLengths[],
+	uniform const int RangeNum)
+{
+	foreach (RangeIdx = 0 ... RangeNum)
+	{
+		DstStarts[RangeIdx] = SrcStarts[RangeIdx];
+		DstLengths[RangeIdx] = SrcLengths[RangeIdx];
+	}
+}
+
+export void LearningRangesCopyFrames(
+	uniform int32 DstStarts[],
+	uniform int32 DstLengths[],
+	uniform const int32 SrcFrames[],
+	uniform const int RangeNum)
+{
+	foreach(RangeIdx = 0 ... RangeNum)
+	{
+		DstStarts[RangeIdx] = SrcFrames[RangeIdx];
+		DstLengths[RangeIdx] = 1;
+	}
+}
+
 export uniform bool LearningRangesEqual(
 	uniform const int32 LhsStarts[],
 	uniform const int32 LhsLengths[],
@@ -765,6 +927,26 @@ export uniform bool LearningRangesFind(
 	return false;
 }
 
+export uniform bool LearningRangesContainsTime(
+	uniform const int32 Starts[],
+	uniform const int32 Lengths[],
+	uniform int32 RangeNum,
+	uniform const float Time,
+	uniform const float FrameDeltaTime)
+{
+	for (uniform int RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+	{
+		uniform const float StartTime = Starts[RangeIdx] * FrameDeltaTime;
+		uniform const float EndTime = (Starts[RangeIdx] + Lengths[RangeIdx] - 1) * FrameDeltaTime;
+
+		if (Time >= StartTime && Time < EndTime)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 export uniform bool LearningRangesIntersectsRange(
 	uniform const int32 Starts[],
 	uniform const int32 Lengths[],
@@ -797,6 +979,1077 @@ export uniform bool LearningRangesContainsRange(
 		}
 	}
 	return false;
+}
+
+export uniform bool LearningRangesFindTime(
+	uniform int32& OutRangeIdx,
+	uniform float& OutRangeTime,
+	uniform const int32 Starts[],
+	uniform const int32 Lengths[],
+	uniform const int RangeNum,
+	uniform const float Time,
+	uniform const float FrameDeltaTime)
+{
+	for (uniform int RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+	{
+		uniform const float StartTime = Starts[RangeIdx] * FrameDeltaTime;
+		uniform const float EndTime = (Starts[RangeIdx] + Lengths[RangeIdx] - 1) * FrameDeltaTime;
+
+		if (Time >= StartTime && Time < EndTime)
+		{
+			OutRangeIdx = RangeIdx;
+			OutRangeTime = Time - StartTime;
+			return true;
+		}
+	}
+
+	OutRangeIdx = INDEX_NONE;
+	OutRangeTime = -1.0f;
+	return false;
+}
+
+
+export uniform int32 LearningFramesRangesUnion(
+	uniform int32 OutStarts[],
+	uniform int32 OutLengths[],
+	uniform const uniform int32 LhsFrames[],
+	uniform const uniform int32 RhsStarts[],
+	uniform const uniform int32 RhsLengths[],
+	uniform const int LhsNum,
+	uniform const int RhsNum)
+{
+	if (LhsNum == 0)
+	{
+		LearningRangesCopy(
+			OutStarts,
+			OutLengths,
+			RhsStarts,
+			RhsLengths,
+			RhsNum);
+
+		return RhsNum;
+	}
+
+	if (RhsNum == 0)
+	{
+		LearningRangesCopyFrames(
+			OutStarts,
+			OutLengths,
+			LhsFrames,
+			LhsNum);
+
+		return LhsNum;
+	}
+
+	// Activation state of each list of ranges
+	uniform bool bOutActive = false;
+	uniform bool bLhsActive = false;
+	uniform bool bRhsActive = false;
+
+	// Event index for each list of ranges
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// While both ranges have events to process
+	while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum * 2)
+	{
+		// Are the next lhs, and rhs events active or inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = bLhsActiveNext ? LhsFrames[LhsIndex / 2] : LhsFrames[LhsIndex / 2] + 1;
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Event from lhs is coming first
+		if (LhsT < RhsT)
+		{
+			// Activate output
+			if (!bOutActive && bLhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext && !bRhsActive)
+			{
+
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			LhsIndex++;
+		}
+		// Event from rhs is coming first
+		else if (RhsT < LhsT)
+		{
+			// Activate output
+			if (!bOutActive && bRhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = RhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActive && !bRhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = RhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			// Activate output
+			if (!bOutActive && (bLhsActiveNext || bRhsActiveNext))
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !(bLhsActiveNext || bRhsActiveNext))
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			bRhsActive = bRhsActiveNext;
+			LhsIndex++; RhsIndex++;
+		}
+	}
+
+	// Process any remaining lhs events
+	while (LhsIndex < LhsNum * 2)
+	{
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const int32 LhsT = bLhsActiveNext ? LhsFrames[LhsIndex / 2] : LhsFrames[LhsIndex / 2] + 1;
+
+		// Activate output
+		if (!bOutActive && bLhsActiveNext)
+		{
+			bOutActive = true;
+			OutStarts[OutIndex] = LhsT;
+		}
+		// Deactivate output
+		else if (bOutActive && !bLhsActiveNext)
+		{
+			bOutActive = false;
+			OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+			OutIndex++;
+		}
+
+		bLhsActive = bLhsActiveNext;
+		LhsIndex++;
+	}
+
+	// Process any remaining rhs events
+	while (RhsIndex < RhsNum * 2)
+	{
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Activate output
+		if (!bOutActive && bRhsActiveNext)
+		{
+			bOutActive = true;
+			OutStarts[OutIndex] = RhsT;
+		}
+		// Deactivate output
+		else if (bOutActive && !bRhsActiveNext)
+		{
+			bOutActive = false;
+			OutLengths[OutIndex] = RhsT - OutStarts[OutIndex];
+			OutIndex++;
+		}
+
+		bRhsActive = bRhsActiveNext;
+		RhsIndex++;
+	}
+
+	// Return number of ranges added
+	return OutIndex;
+}
+
+export uniform int32 LearningFramesRangesIntersection(
+	uniform int32 OutFrames[],
+	uniform const int32 LhsFrames[],
+	uniform const int32 RhsStarts[],
+	uniform const int32 RhsLengths[],
+	uniform const int LhsNum,
+	uniform const int RhsNum)
+{
+
+	if (LhsNum == 0) { return 0; }
+	if (RhsNum == 0) { return 0; }
+
+	// Activation state of ranges
+	uniform bool bRhsActive = false;
+
+	// Event index for each list
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// While both ranges have events to process
+	while (LhsIndex < LhsNum && RhsIndex < RhsNum * 2)
+	{
+		// Are the rhs events active or inactive
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = LhsFrames[LhsIndex];
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Event from lhs coming first
+		if (LhsT < RhsT)
+		{
+			// Add to output if range is active
+			if (bRhsActive)
+			{
+				OutFrames[OutIndex] = LhsT;
+				OutIndex++;
+			}
+
+			LhsIndex++;
+		}
+		// Event from rhs coming first
+		else if (RhsT < LhsT)
+		{
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+
+			// Add to output if range is active
+			if (bRhsActive)
+			{
+				OutFrames[OutIndex] = LhsT;
+				OutIndex++;
+			}
+
+			LhsIndex++;
+		}
+	}
+
+	// Return number of frames added
+	return OutIndex;
+}
+
+export uniform int32 LearningFramesRangesDifference(
+	uniform int32 OutFrames[],
+	uniform const int32 LhsFrames[],
+	uniform const int32 RhsStarts[],
+	uniform const int32 RhsLengths[],
+	uniform const int LhsNum,
+	uniform const int RhsNum)
+{
+	if (LhsNum == 0) { return 0; }
+
+	if (RhsNum == 0)
+	{
+		LearningFramesCopy(OutFrames, LhsFrames, LhsNum);
+		return LhsNum;
+	}
+
+	// Activation state of ranges
+	uniform bool bRhsActive = false;
+
+	// Event index for each list
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// While both ranges have events to process
+	while (LhsIndex < LhsNum && RhsIndex < RhsNum * 2)
+	{
+		// Are the rhs events active or inactive
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = LhsFrames[LhsIndex];
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Event from lhs coming first
+		if (LhsT < RhsT)
+		{
+			// Add to output if range is active
+			if (!bRhsActive)
+			{
+				OutFrames[OutIndex] = LhsT;
+				OutIndex++;
+			}
+
+			LhsIndex++;
+		}
+		// Event from rhs coming first
+		else if (RhsT < LhsT)
+		{
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+
+			// Add to output if range is active
+			if (!bRhsActive)
+			{
+				OutFrames[OutIndex] = LhsT;
+				OutIndex++;
+			}
+
+			LhsIndex++;
+		}
+	}
+
+	// Return number of events added
+	return OutIndex;
+}
+
+
+export uniform int32 LearningRangesFramesDifference(
+	uniform int32 OutStarts[],
+	uniform int32 OutLengths[],
+	uniform const int32 LhsStarts[],
+	uniform const int32 LhsLengths[],
+	uniform const int32 RhsFrames[],
+	uniform const int LhsNum,
+	uniform const int RhsNum)
+{
+
+	if (LhsNum == 0) { return 0; }
+
+	if (RhsNum == 0)
+	{
+		LearningRangesCopy(
+			OutStarts,
+			OutLengths,
+			LhsStarts,
+			LhsLengths,
+			LhsNum);
+
+		return LhsNum;
+	}
+
+	// Activation state of each list of ranges
+	uniform bool bOutActive = false;
+	uniform bool bLhsActive = false;
+	uniform bool bRhsActive = false;
+
+	// Event index for each list of ranges
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// While both ranges have events to process
+	while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum * 2)
+	{
+		// Are the next lhs, and rhs events active or inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+		uniform const int32 RhsT = bRhsActiveNext ? RhsFrames[RhsIndex / 2] : RhsFrames[RhsIndex / 2] + 1;
+
+		// Event coming from lhs first
+		if (LhsT < RhsT)
+		{
+			// Activate output
+			if (!bOutActive && !bRhsActive && bLhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			LhsIndex++;
+		}
+		// Event coming from rhs first
+		else if (RhsT < LhsT)
+		{
+			// Activate output
+			if (!bOutActive && bLhsActive && !bRhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = RhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && bRhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = RhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			// Activate output
+			if (!bOutActive && bLhsActiveNext && !bRhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && bRhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			bRhsActive = bRhsActiveNext;
+			LhsIndex++; RhsIndex++;
+		}
+	}
+
+	// Process any remaining lhs events
+	while (LhsIndex < LhsNum * 2)
+	{
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+
+		// Activate output
+		if (!bOutActive && bLhsActiveNext)
+		{
+			bOutActive = true;
+			OutStarts[OutIndex] = LhsT;
+		}
+		// Deactivate output
+		else if (bOutActive && !bLhsActiveNext)
+		{
+			bOutActive = false;
+			OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+			OutIndex++;
+		}
+
+		bLhsActive = bLhsActiveNext;
+		LhsIndex++;
+	}
+
+	// Return number of ranges added
+	return OutIndex;
+}
+
+
+export uniform int32 LearningRangesUnion(
+	uniform int32 OutStarts[],
+	uniform int32 OutLengths[],
+	uniform const int32 LhsStarts[],
+	uniform const int32 LhsLengths[],
+	uniform const int32 RhsStarts[],
+	uniform const int32 RhsLengths[],
+	uniform const int LhsNum,
+	uniform const int RhsNum)
+{
+	if (LhsNum == 0)
+	{
+		LearningRangesCopy(
+			OutStarts,
+			OutLengths,
+			RhsStarts,
+			RhsLengths,
+			RhsNum);
+
+		return RhsNum;
+	}
+
+	if (RhsNum == 0)
+	{
+		LearningRangesCopy(
+			OutStarts,
+			OutLengths,
+			LhsStarts,
+			LhsLengths,
+			LhsNum);
+
+		return LhsNum;
+	}
+
+	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	{
+		LearningRangesCopy(
+			OutStarts,
+			OutLengths,
+			LhsStarts,
+			LhsLengths,
+			LhsNum);
+
+		return LhsNum;
+	}
+
+	// Activation state of each list of ranges
+	uniform bool bOutActive = false;
+	uniform bool bLhsActive = false;
+	uniform bool bRhsActive = false;
+
+	// Event index for each list of ranges
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// While both ranges have events to process
+	while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum * 2)
+	{
+		// Are the next lhs, and rhs events active or inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Event from lhs is coming first
+		if (LhsT < RhsT)
+		{
+			// Activate output
+			if (!bOutActive && bLhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext && !bRhsActive)
+			{
+
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			LhsIndex++;
+		}
+		// Event from rhs is coming first
+		else if (RhsT < LhsT)
+		{
+			// Activate output
+			if (!bOutActive && bRhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = RhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActive && !bRhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = RhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			// Activate output
+			if (!bOutActive && (bLhsActiveNext || bRhsActiveNext))
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !(bLhsActiveNext || bRhsActiveNext))
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			bRhsActive = bRhsActiveNext;
+			LhsIndex++; RhsIndex++;
+		}
+	}
+
+	// Process any remaining lhs events
+	while (LhsIndex < LhsNum * 2)
+	{
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+
+		// Activate output
+		if (!bOutActive && bLhsActiveNext)
+		{
+			bOutActive = true;
+			OutStarts[OutIndex] = LhsT;
+		}
+		// Deactivate output
+		else if (bOutActive && !bLhsActiveNext)
+		{
+			bOutActive = false;
+			OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+			OutIndex++;
+		}
+
+		bLhsActive = bLhsActiveNext;
+		LhsIndex++;
+	}
+
+	// Process any remaining rhs events
+	while (RhsIndex < RhsNum * 2)
+	{
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Activate output
+		if (!bOutActive && bRhsActiveNext)
+		{
+			bOutActive = true;
+			OutStarts[OutIndex] = RhsT;
+		}
+		// Deactivate output
+		else if (bOutActive && !bRhsActiveNext)
+		{
+			bOutActive = false;
+			OutLengths[OutIndex] = RhsT - OutStarts[OutIndex];
+			OutIndex++;
+		}
+
+		bRhsActive = bRhsActiveNext;
+		RhsIndex++;
+	}
+
+	// Return number of ranges added
+	return OutIndex;
+}
+
+export uniform int32 LearningRangesIntersection(
+	uniform int32 OutStarts[],
+	uniform int32 OutLengths[],
+	uniform const int32 LhsStarts[],
+	uniform const int32 LhsLengths[],
+	uniform const int32 RhsStarts[],
+	uniform const int32 RhsLengths[],
+	uniform const int LhsNum,
+	uniform const int RhsNum)
+{
+	if (LhsNum == 0) { return 0; }
+	if (RhsNum == 0) { return 0; }
+
+	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	{
+		LearningRangesCopy(
+			OutStarts,
+			OutLengths,
+			LhsStarts,
+			LhsLengths,
+			LhsNum);
+
+		return LhsNum;
+	}
+
+	// Activation state of each list of ranges
+	uniform bool bOutActive = false;
+	uniform bool bLhsActive = false;
+	uniform bool bRhsActive = false;
+
+	// Event index for each list of ranges
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// While both ranges have events to process
+	while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum * 2)
+	{
+		// Are the next lhs, and rhs events active or inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Event from lhs coming first
+		if (LhsT < RhsT)
+		{
+			// Activate output
+			if (!bOutActive && bRhsActive && bLhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			LhsIndex++;
+		}
+		// Event from rhs coming first
+		else if (RhsT < LhsT)
+		{
+			// Activate output
+			if (!bOutActive && bLhsActive && bRhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = RhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bRhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = RhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			// Activate output
+			if (!bOutActive && (bLhsActiveNext && bRhsActiveNext))
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && (!bLhsActiveNext || !bRhsActiveNext))
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			bRhsActive = bRhsActiveNext;
+			LhsIndex++; RhsIndex++;
+		}
+	}
+
+	// Return number of ranges added
+	return OutIndex;
+}
+
+export uniform int32 LearningRangesTotalFrameNum(uniform const int32 RangeLengths[], uniform const int RangeNum)
+{
+	int32 Total = 0;
+
+	foreach (RangeIdx = 0 ... RangeNum)
+	{
+		Total += RangeLengths[RangeIdx];
+	}
+
+	return reduce_add(Total);
+}
+
+export uniform int32 LearningRangesIntersectionWithOffsets(
+	uniform int32 OutStarts[],
+	uniform int32 OutLengths[],
+	uniform int32 OutLhsOffsets[],
+	uniform int32 OutRhsOffsets[],
+	uniform const int32 LhsStarts[],
+	uniform const int32 LhsLengths[],
+	uniform const int32 RhsStarts[],
+	uniform const int32 RhsLengths[],
+	uniform const int32 LhsEntryOffset,
+	uniform const int32 RhsEntryOffset,
+	uniform const int32 LhsNum,
+	uniform const int32 RhsNum)
+{
+	if (LhsNum == 0) { return 0; }
+	if (RhsNum == 0) { return 0; }
+
+	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	{
+		LearningRangesCopy(
+			OutStarts,
+			OutLengths,
+			LhsStarts,
+			LhsLengths,
+			LhsNum);
+
+		LearningComputeRangeOffsets(OutLhsOffsets, LhsLengths, LhsNum, LhsEntryOffset);
+		LearningComputeRangeOffsets(OutRhsOffsets, RhsLengths, RhsNum, RhsEntryOffset);
+		return LhsNum;
+	}
+
+	// Activation state of each list of ranges
+	uniform bool bOutActive = false;
+	uniform bool bLhsActive = false;
+	uniform bool bRhsActive = false;
+
+	// Event index for each list of ranges
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// Offsets
+	uniform int32 LhsOffset = LhsEntryOffset;
+	uniform int32 RhsOffset = RhsEntryOffset;
+	uniform int32 LhsActiveStart = INDEX_NONE;
+	uniform int32 RhsActiveStart = INDEX_NONE;
+	uniform int32 LhsActiveOffset = INDEX_NONE;
+	uniform int32 RhsActiveOffset = INDEX_NONE;
+
+	// While both ranges have events to process
+	while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum * 2)
+	{
+		// Are the next lhs, and rhs events active or inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Event from lhs coming first
+		if (LhsT < RhsT)
+		{
+			// Activate output
+			if (!bOutActive && bRhsActive && bLhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutLhsOffsets[OutIndex] = LhsActiveOffset + (OutStarts[OutIndex] - LhsActiveStart);
+				OutRhsOffsets[OutIndex] = RhsActiveOffset + (OutStarts[OutIndex] - RhsActiveStart);
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			LhsActiveStart = bLhsActive ? LhsStarts[LhsIndex / 2] : INDEX_NONE;
+			LhsActiveOffset = bLhsActive ? LhsOffset : INDEX_NONE;
+			LhsOffset += bLhsActive ? 0 : LhsLengths[LhsIndex / 2];
+			LhsIndex++;
+		}
+		// Event from rhs coming first
+		else if (RhsT < LhsT)
+		{
+			// Activate output
+			if (!bOutActive && bLhsActive && bRhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = RhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bRhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = RhsT - OutStarts[OutIndex];
+				OutLhsOffsets[OutIndex] = LhsActiveOffset + (OutStarts[OutIndex] - LhsActiveStart);
+				OutRhsOffsets[OutIndex] = RhsActiveOffset + (OutStarts[OutIndex] - RhsActiveStart);
+				OutIndex++;
+			}
+
+			bRhsActive = bRhsActiveNext;
+			RhsActiveStart = bRhsActive ? RhsStarts[RhsIndex / 2] : INDEX_NONE;
+			RhsActiveOffset = bRhsActive ? RhsOffset : INDEX_NONE;
+			RhsOffset += bRhsActive ? 0 : RhsLengths[RhsIndex / 2];
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			// Activate output
+			if (!bOutActive && (bLhsActiveNext && bRhsActiveNext))
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && (!bLhsActiveNext || !bRhsActiveNext))
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutLhsOffsets[OutIndex] = LhsActiveOffset + (OutStarts[OutIndex] - LhsActiveStart);
+				OutRhsOffsets[OutIndex] = RhsActiveOffset + (OutStarts[OutIndex] - RhsActiveStart);
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			LhsActiveStart = bLhsActive ? LhsStarts[LhsIndex / 2] : INDEX_NONE;
+			LhsActiveOffset = bLhsActive ? LhsOffset : INDEX_NONE;
+			bRhsActive = bRhsActiveNext;
+			RhsActiveStart = bRhsActive ? RhsStarts[RhsIndex / 2] : INDEX_NONE;
+			RhsActiveOffset = bRhsActive ? RhsOffset : INDEX_NONE;
+			LhsOffset += bLhsActive ? 0 : LhsLengths[LhsIndex / 2];
+			RhsOffset += bRhsActive ? 0 : RhsLengths[RhsIndex / 2];
+			LhsIndex++; RhsIndex++;
+		}
+	}
+
+	// Return number of ranges added
+	return OutIndex;
+}
+
+export uniform int32 LearningRangesDifference(
+	uniform int32 OutStarts[],
+	uniform int32 OutLengths[],
+	uniform const int32 LhsStarts[],
+	uniform const int32 LhsLengths[],
+	uniform const int32 RhsStarts[],
+	uniform const int32 RhsLengths[],
+	uniform const int32 LhsNum,
+	uniform const int32 RhsNum)
+{
+	if (LhsNum == 0) { return 0; }
+
+	if (RhsNum == 0)
+	{
+		LearningRangesCopy(
+			OutStarts,
+			OutLengths,
+			LhsStarts,
+			LhsLengths,
+			LhsNum);
+
+		return LhsNum;
+	}
+
+	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	{
+		return 0;
+	}
+
+	// Activation state of each list of ranges
+	uniform bool bOutActive = false;
+	uniform bool bLhsActive = false;
+	uniform bool bRhsActive = false;
+
+	// Event index for each list of ranges
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// While both ranges have events to process
+	while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum * 2)
+	{
+		// Are the next lhs, and rhs events active or inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Event coming from lhs first
+		if (LhsT < RhsT)
+		{
+			// Activate output
+			if (!bOutActive && !bRhsActive && bLhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			LhsIndex++;
+		}
+		// Event coming from rhs first
+		else if (RhsT < LhsT)
+		{
+			// Activate output
+			if (!bOutActive && bLhsActive && !bRhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = RhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && bRhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = RhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			// Activate output
+			if (!bOutActive && bLhsActiveNext && !bRhsActiveNext)
+			{
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && bRhsActiveNext)
+			{
+				bOutActive = false;
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			bLhsActive = bLhsActiveNext;
+			bRhsActive = bRhsActiveNext;
+			LhsIndex++; RhsIndex++;
+		}
+	}
+
+	// Process any remaining lhs events
+	while (LhsIndex < LhsNum * 2)
+	{
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+
+		// Activate output
+		if (!bOutActive && bLhsActiveNext)
+		{
+			bOutActive = true;
+			OutStarts[OutIndex] = LhsT;
+		}
+		// Deactivate output
+		else if (bOutActive && !bLhsActiveNext)
+		{
+			bOutActive = false;
+			OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+			OutIndex++;
+		}
+
+		bLhsActive = bLhsActiveNext;
+		LhsIndex++;
+	}
+
+	// Return number of ranges added
+	return OutIndex;
 }
 
 export void LearningFilterGaussian(
@@ -851,6 +2104,50 @@ export void LearningFilterMajorityVote(
 
 		Out[ValueIdx] = Total > 0;
 	}
+}
+
+export void LearningFrameAttributeZero(
+	uniform float Out[],
+	uniform int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = 0.0f;
+	}
+}
+
+export void LearningFrameAttributeSet(
+	uniform float Out[],
+	uniform int ValueNum,
+	uniform float Value)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = Value;
+	}
+}
+
+export void LearningFrameAttributeCopy(
+	uniform float Out[],
+	uniform const float In[],
+	uniform int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		Out[ValueIdx] = In[ValueIdx];
+	}
+}
+
+export uniform bool LearningFrameAttributeEqual(
+	uniform const float Lhs[],
+	uniform const float Rhs[],
+	uniform int ValueNum)
+{
+	for (uniform int ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+	{
+		if (Lhs[ValueIdx] != Rhs[ValueIdx]) { return false; }
+	}
+	return true;
 }
 
 export void LearningFrameAttributeSelect(
@@ -999,6 +2296,36 @@ export void LearningFrameAttributeSqrtInplace(
 	foreach(ValueIdx = 0 ... ValueNum)
 	{
 		InOut[ValueIdx] = sqrt(InOut[ValueIdx]);
+	}
+}
+
+export void LearningFrameAttributeLengthSquared(
+	uniform float InOut[], 
+	uniform const float In[], 
+	uniform const int ValueNum)
+{
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		InOut[ValueIdx] += In[ValueIdx] * In[ValueIdx];
+	}
+}
+
+export void LearningInertializationDistanceConstant(
+	uniform float OutValues[],
+	uniform const float Locations[],
+	uniform const float Velocities[],
+	uniform const int ValueNum,
+	uniform const float Location,
+	uniform const float Velocity,
+	uniform const float BlendTime,
+	uniform const float LocWeight,
+	uniform const float VelWeight)
+{
+	foreach (ValueIdx = 0 ... ValueNum)
+	{
+		const float Integral = LearningInertializationIntegralMagnitude(Locations[ValueIdx] - Location, Velocities[ValueIdx] - Velocity, BlendTime);
+		const float MaxVelocity = LearningInertializationMaximumVelocityMagnitude(Locations[ValueIdx] - Location, Velocities[ValueIdx] - Velocity, BlendTime);
+		OutValues[ValueIdx] = LocWeight * Integral + VelWeight * MaxVelocity;
 	}
 }
 
