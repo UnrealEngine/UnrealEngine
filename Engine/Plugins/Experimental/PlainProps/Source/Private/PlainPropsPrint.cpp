@@ -680,7 +680,7 @@ void FJsonBuilder::WriteId(FUtf8StringView Id)
 {
 	Prologue(EAction::Add);
 
-	PrintQuotedString(Builder, Id);
+	PrintQuotedString(Builder, Id, '\"');
 	Builder << " : ";
 }
 
