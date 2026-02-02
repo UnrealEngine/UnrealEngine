@@ -64,7 +64,7 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	ServiceProvider->RegisterService<FTasksService>(ValidationService.ToSharedRef(), TEXT("ValidationService"));
 	PresubmitOperationsService = MakeShared<FTasksService>(Parameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"));
 	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef(), TEXT("PresubmitOperationsService"));
-	CredentialsService = MakeShared<FCredentialsService>(Parameters.OAuthParameters);
+	CredentialsService = MakeShared<FCredentialsService>(Parameters);
 	ServiceProvider->RegisterService<FCredentialsService>(CredentialsService.ToSharedRef());
 	ChangelistService = MakeShared<FChangelistService>(Parameters.GeneralParameters, ServiceProvider, CLReadyCallback, CLRefreshCallback);
 	ServiceProvider->RegisterService<FChangelistService>(ChangelistService.ToSharedRef());
@@ -76,7 +76,7 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	ServiceProvider->RegisterService<FSwarmService>(SwarmService.ToSharedRef());
 	PreflightService = MakeShared<FPreflightService>(Parameters.HordeParameters, this, ServiceProvider);
 	ServiceProvider->RegisterService<FPreflightService>(PreflightService.ToSharedRef());
-	JiraService = MakeShared<FJiraService>(Parameters.JiraParameters, 256, ServiceProvider);
+	JiraService = MakeShared<FJiraService>(Parameters.JiraParameters, 512, ServiceProvider);
 	ServiceProvider->RegisterService<FJiraService>(JiraService.ToSharedRef());
 	IntegrationService = MakeShared<FIntegrationService>(Parameters.IntegrationParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FIntegrationService>(IntegrationService.ToSharedRef());
@@ -483,7 +483,6 @@ void FModelInterface::UpdateSubmitToolTag(bool InbAdd)
 
 		if (RemoveTagFromDescription(VersionlessTag, DescriptionCopy))
 		{
-			FSlateApplication::Get().ClearKeyboardFocus();
 			ChangelistService->SetCLDescription(DescriptionCopy, true);
 			TagService->ParseCLDescription();
 		}

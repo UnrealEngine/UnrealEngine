@@ -80,6 +80,15 @@ struct FJiraParameters
 	bool bDisableJira = false;
 
 	UPROPERTY()
+	FString OAuthClientId;
+
+	UPROPERTY()
+	FString OAuthClientSecret;
+
+	UPROPERTY()
+	FString CloudID;
+
+	UPROPERTY()
 	FString ServerAddress;
 	
 	UPROPERTY()

@@ -34,6 +34,7 @@ public class SubmitTool : ModuleRules
 				"Settings",
 				"OutputLog",
 				"HTTP",
+				"HTTPServer",
 				"Json",
 				"JsonUtilities",
 				"Analytics",

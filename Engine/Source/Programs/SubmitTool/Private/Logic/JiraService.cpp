@@ -9,7 +9,6 @@
 #include "Logic/PreflightService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Logic/CredentialsService.h"
 
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
@@ -27,8 +26,11 @@ FJiraService::FJiraService(const FJiraParameters& InJiraSettings, const int32 In
 {
 	if(!Definition.ServerAddress.IsEmpty())
 	{
-		FetchJiraTickets(false);
 		LoadJiraIssues();
+		if (ServiceProvider.Pin()->GetService<FCredentialsService>()->HasJiraCredentials())
+		{
+			FetchJiraTickets(true);
+		}
 	}
 }
 
@@ -41,12 +43,73 @@ FJiraService::~FJiraService()
 	OnJiraIssuesRetrievedCallback.Unbind();
 }
 
+void FJiraService::ObtainOAuth(TFunction<void(bool)> InCallback)
+{
+	if (!Definition.OAuthClientId.IsEmpty() && !bWaitingOAuth)
+	{
+		if (!HttpServerListener.IsValid() || !HttpServerListener->IsListening())
+		{
+			HttpServerListener = MakeUnique<FHttpServerListener>(TEXT("/submittool/code"), EHttpServerRequestVerbs::VERB_GET, 8451, FHttpRequestHandler::CreateLambda([this, InCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+			{
+				bWaitingOAuth = true;
+				const FString Html = TEXT(
+					"<html><body>"
+					"<h2>Authentication received</h2>"
+					"<p>You can return to the application.</p>"
+					"</body></html>"
+				);
+
+				TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(
+					Html,
+					TEXT("text/html; charset=utf-8")
+				);
+
+				Response->Code = EHttpServerResponseCodes::Ok;
+				OnComplete(MoveTemp(Response));
+
+				if (!Request.QueryParams.Contains(TEXT("state")) || !Request.QueryParams[TEXT("state")].Equals(UserId.ToString(EGuidFormats::Digits)))
+				{
+					bWaitingOAuth = false;
+					UE_LOG(LogSubmitTool, Error, TEXT("Failed to match user code for OAuth, please try to reauthenticate"));
+					InCallback(false);
+					return false;
+				}
+
+				if (Request.QueryParams.Contains(TEXT("code")))
+				{
+					AuthCode = Request.QueryParams[TEXT("code")];
+					UE_LOG(LogSubmitToolDebug, Log, TEXT("Retrieved Jira Auth Code"));
+					ExchangeOAuthCode(InCallback);
+				}
+				else
+				{
+					bWaitingOAuth = false;
+					UE_LOG(LogSubmitTool, Error, TEXT("Could not obtain Authorization code from Atlassian."));
+					InCallback(false);
+				}
+
+				return true;
+			}));
+
+			if(!HttpServerListener->StartListening())
+			{
+				UE_LOG(LogSubmitTool, Error, TEXT("Failed to set up Jira OAuth listener."));
+				return;
+			}
+		}
+
+		FString Url = FString::Format(TEXT("https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id={0}&scope=read%3Ajira-work%20read%3Ajira-user&redirect_uri=http%3A%2F%2F127.0.0.1%3A8451%2Fsubmittool%2Fcode&state={1}&response_type=code&prompt=consent"), { Definition.OAuthClientId, UserId.ToString(EGuidFormats::Digits) });
+		FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+		UE_LOG(LogSubmitToolDebug, Log, TEXT("Sending OAuth request for code"));
+	}
+}
+
 bool FJiraService::FetchJiraTickets(bool InForce)
 {
 	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
-	if(CredentialsService->HasCredentials() && !Definition.ServerAddress.IsEmpty() && !Definition.bDisableJira)
+	if(CredentialsService->HasJiraCredentials() && !Definition.ServerAddress.IsEmpty() && !Definition.bDisableJira)
 	{
-		if (InForce || (JiraIssues.Num() == 0 && CredentialsService->AreCredentialsValid()))
+		if (InForce || JiraIssues.Num() == 0)
 		{
 			QueryIssues();
 			return true;
@@ -63,7 +126,8 @@ void FJiraService::Reset()
 
 void FJiraService::QueryIssues()
 {
-	if(JiraRequest.IsValid() || Definition.bDisableJira)
+	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
+	if(JiraRequest.IsValid() || Definition.bDisableJira || !CredentialsService->HasJiraCredentials())
 	{
 		return;
 	}
@@ -73,14 +137,23 @@ void FJiraService::QueryIssues()
 	
 	JiraRequest->OnProcessRequestComplete().BindRaw(this, &FJiraService::QueryIssues_HttpRequestComplete);
 
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
-	FString Url = FString::Format(TEXT("https://{0}/rest/api/2/search?maxResults={1}&jql=assignee={2}"), { Definition.ServerAddress, this->MaxResults, CredentialsService->GetUsername()});
+
+	FString Url;
+	if (Definition.OAuthClientId.IsEmpty())
+	{
+		Url = FString::Format(TEXT("https://{0}/rest/api/2/search?maxResults={1}&jql=assignee={2}"), { Definition.ServerAddress, this->MaxResults, CredentialsService->GetUsername()});
+		JiraRequest->SetHeader(TEXT("Authorization"), TEXT("Basic ") + CredentialsService->GetEncodedLoginString());
+	}
+	else
+	{
+		Url = FString::Format(TEXT("https://api.atlassian.com/ex/jira/{0}/rest/api/2/search/jql?maxResults={1}&jql=assignee%20%3D%20currentUser%28%29%20%20AND%20type%20IN%20(Bug%2C%20Task)%20ORDER%20BY%20created&fields=key,description,summary,priority,status,issuetype,created"), { Definition.CloudID, MaxResults });
+		JiraRequest->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + CredentialsService->GetJiraToken()->Access_Token);
+	}
 
 	JiraRequest->SetURL(Url);
-	JiraRequest->SetHeader(TEXT("Authorization"), TEXT("Basic ") + CredentialsService->GetEncodedLoginString());
 	JiraRequest->SetVerb(TEXT("GET"));
 	bOngoingRequest = true;
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("Sending Jira request for tickets assigned to %s"), *CredentialsService->GetUsername())
+	UE_LOG(LogSubmitToolDebug, Log, TEXT("Sending Jira request for tickets"));
 	JiraRequest->ProcessRequest();
 }
 
@@ -92,7 +165,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 
 	if (!bSucceeded)
 	{
-		UE_LOG(LogSubmitToolDebug, Error, TEXT("Unable to retrieve JIRA issues at the moment."))
+		UE_LOG(LogSubmitToolDebug, Error, TEXT("Unable to retrieve JIRA issues at the moment."));
 		return;
 	}
 
@@ -100,7 +173,6 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 	{
 		if (EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 		{
-			CredentialsService->SetCredentialsValid(true);
 			UE_LOG(LogSubmitToolDebug, Log, TEXT("Successfully connected to Jira"));
 
 			FString ResponseStr = HttpResponse->GetContentAsString();
@@ -111,12 +183,6 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 
 			if (RootJsonObject.IsValid())
 			{
-				int32 Total;
-				if (RootJsonObject->TryGetNumberField(TEXT("total"), Total))
-				{
-					this->TotalIssues = Total;
-				}
-
 				const TArray<TSharedPtr<FJsonValue>>* Issues;
 				if (RootJsonObject->TryGetArrayField(TEXT("issues"), Issues))
 				{
@@ -139,21 +205,32 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 							{
 								JiraIssues.Add(Issue.Key, Issue);
 							}
+							else
+							{
+								FString StringValue;
+								TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<>::Create(&StringValue);
+								FJsonSerializer::Serialize(IssueObject->ToSharedRef(), JsonWriter);
+								UE_LOG(LogSubmitToolDebug, Log, TEXT("Failed to parse issue %s"), *StringValue);
+							}
+						}
+						else
+						{
+							UE_LOG(LogSubmitToolDebug, Log, TEXT("Failed to parse issue object"));
 						}
 					}
 
-					this->SaveJiraIssues();
+					SaveJiraIssues();
 				}
 			}
 		}
 		else
 		{
 			UE_LOG(LogSubmitTool, Error, TEXT("Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once."), HttpResponse->GetResponseCode());
-			CredentialsService->SetCredentialsValid(false);
+			CredentialsService->InvalidateCredentials();
 		}
 	}
 
-	OnJiraIssuesRetrievedCallback.ExecuteIfBound(EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()));
+	OnJiraIssuesRetrievedCallback.ExecuteIfBound(HttpResponse.IsValid() && EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()));
 }
 
 bool FJiraService::ParseJsonObject(const TSharedPtr<FJsonObject>* InJsonObject, FJiraIssue& OutJiraIssue) const
@@ -247,7 +324,7 @@ void FJiraService::SaveJiraIssues() const
 void FJiraService::LoadJiraIssues()
 {
 	// do not load the issues if there is no credentials
-	if (!ServiceProvider.Pin()->GetService<FCredentialsService>()->HasCredentials())
+	if (!ServiceProvider.Pin()->GetService<FCredentialsService>()->HasJiraCredentials())
 	{
 		return;
 	}
@@ -302,6 +379,78 @@ void FJiraService::LoadJiraIssues()
 	}
 }
 
+void FJiraService::ExchangeOAuthCode(TFunction<void(bool)> InCallback)
+{
+	FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
+	FHttpRequestRef HttpRequest = HttpModule.Get().CreateRequest();
+
+	HttpRequest->SetURL(TEXT("https://auth.atlassian.com/oauth/token"));
+
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+	HttpRequest->SetVerb(TEXT("POST"));
+
+
+	TSharedPtr<FJsonObject> RequestJson = MakeShared<FJsonObject>();
+
+	RequestJson->SetStringField(TEXT("grant_type"), TEXT("authorization_code"));
+	RequestJson->SetStringField(TEXT("client_id"), Definition.OAuthClientId);
+	RequestJson->SetStringField(TEXT("client_secret"), Definition.OAuthClientSecret);
+	RequestJson->SetStringField(TEXT("code"), AuthCode);
+	RequestJson->SetStringField(TEXT("redirect_uri"), TEXT("http://127.0.0.1:8452/submittool/token"));	
+
+	FString BodyString;
+	TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<>::Create(&BodyString);
+	FJsonSerializer::Serialize(RequestJson.ToSharedRef(), JsonWriter);
+	HttpRequest->SetContentAsString(BodyString);
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, InCallback](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		AuthCode.Empty();
+		bWaitingOAuth = false;
+
+		if (!bSucceeded)
+		{			
+			UE_LOG(LogSubmitTool, Error, TEXT("Failed to exchange OAuth code for Token."))
+			InCallback(false);
+			return;
+		}
+
+		if (HttpResponse.IsValid())
+		{
+			if (EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
+			{
+				FString ResponseStr = HttpResponse->GetContentAsString();
+				FJiraToken Token;
+				if (FJsonObjectConverter::JsonObjectStringToUStruct<FJiraToken>(*ResponseStr, &Token))
+				{
+					ServiceProvider.Pin()->GetService<FCredentialsService>()->SetJiraToken(MoveTemp(Token));
+					UE_LOG(LogSubmitToolDebug, Log, TEXT("Obtained Jira Access Token correctly."));
+					InCallback(true);
+					return;
+				}
+				else
+				{
+					UE_LOG(LogSubmitTool, Error, TEXT("Failed to parse Jira OAuth Token."))
+					UE_LOG(LogSubmitToolDebug, Error, TEXT("%s"), *HttpResponse->GetContentAsString());
+
+				}
+			}
+			else
+			{
+				UE_LOG(LogSubmitTool, Error, TEXT("Received failed %d jira response."), HttpResponse->GetResponseCode())
+				UE_LOG(LogSubmitToolDebug, Error, TEXT("%s"), *HttpResponse->GetContentAsString());
+			}
+		}
+		else
+		{
+			UE_LOG(LogSubmitTool, Error, TEXT("Invalid jira response."));
+		}
+
+		InCallback(false);
+	});
+
+	HttpRequest->ProcessRequest();
+}
+
 const FString FJiraService::GetJiraIssuesFilepath() const
 {
 	return FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("jira.issues.dat"));
@@ -314,7 +463,7 @@ void FJiraService::GetuserInfo()
 
 	HttpRequest->OnProcessRequestComplete().BindRaw(this, &FJiraService::GetuserInfo_HttpRequestComplete);
 
-	FString Url = FString::Format(TEXT("https://{0}/rest/api/2/myself}"), { Definition.ServerAddress });
+	FString Url = FString::Format(TEXT("https://{0}/rest/api/2/myself"), { Definition.ServerAddress });
 
 	HttpRequest->SetURL(Url);
 
@@ -335,7 +484,6 @@ void FJiraService::GetuserInfo_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 	{
 		if (EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 		{
-			ServiceProvider.Pin()->GetService<FCredentialsService>()->SetCredentialsValid(true);
 			FString ResponseStr = HttpResponse->GetContentAsString();
 
 			TSharedPtr<FJsonObject> RootJsonObject;
@@ -358,15 +506,25 @@ void FJiraService::GetIssueAndCreateServiceDeskRequest(const FString& Key, const
 	}
 
 	UE_LOG(LogSubmitTool, Log, TEXT("Requesting Information for linked Jira issue %s"), *Key);
-	// I set this up so that it gets information from the linked jira, but I think they changed their minds on what information is taken from the jira
+	
 	FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
 	FHttpRequestRef HttpRequest = HttpModule.Get().CreateRequest();
 
 	HttpRequest->OnProcessRequestComplete().BindLambda([=, this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {FJiraService::GetIssueAndCreateServiceDeskRequest_HttpRequestComplete(HttpRequest, HttpResponse, bSucceeded, Description, SwarmURL, InCurrentStream, InIntegrationOptions, OnComplete); });
-	
-	FString Url = FString::Format(TEXT("https://{0}/rest/api/2/issue/{1}"), { Definition.ServerAddress, Key });
+
+	FString Url;
+	if (Definition.OAuthClientId.IsEmpty())
+	{
+		Url = FString::Format(TEXT("https://{0}/rest/api/2/issue/{1}"), { Definition.ServerAddress, Key });
+		HttpRequest->SetHeader(TEXT("Authorization"), TEXT("Basic ") + ServiceProvider.Pin()->GetService<FCredentialsService>()->GetEncodedLoginString());
+	}
+	else
+	{
+		Url = FString::Format(TEXT("https://api.atlassian.com/ex/jira/{0}/rest/api/2/issue/{1}"), { Definition.CloudID, Key });
+		HttpRequest->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + ServiceProvider.Pin()->GetService<FCredentialsService>()->GetJiraToken()->Access_Token);
+	}
+
 	HttpRequest->SetURL(Url);
-	HttpRequest->SetHeader(TEXT("Authorization"), TEXT("Basic ") + ServiceProvider.Pin()->GetService<FCredentialsService>()->GetEncodedLoginString());
 	HttpRequest->SetVerb(TEXT("GET"));
 
 	HttpRequest->ProcessRequest();

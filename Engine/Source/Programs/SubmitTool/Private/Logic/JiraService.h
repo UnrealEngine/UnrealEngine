@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Logic/CredentialsService.h"
 #include "Models/JiraIssue.h"
 #include "Models/IntegrationOptions.h"
 #include "Interfaces/IHttpRequest.h"
@@ -10,6 +11,13 @@
 #include "Services/Interfaces/ISubmitToolService.h"
 
 DECLARE_DELEGATE_OneParam(FOnJiraIssuesRetrieved, bool /*bValidResponse*/)
+
+enum EJiraServerRequest
+{
+	AuthorizationCode,
+	AccessToken
+
+};
 
 struct FJiraParameters;
 class FJsonObject;
@@ -22,6 +30,7 @@ public:
 	FJiraService() = delete;
 	FJiraService(const FJiraParameters& InJiraSettings, const int32 InMaxResults, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	~FJiraService();
+	void ObtainOAuth(TFunction<void(bool)> InCallback);
 
 	bool FetchJiraTickets(bool InForce = false);
 	void Reset();
@@ -52,16 +61,22 @@ private:
 	void SaveJiraIssues() const;
 	void LoadJiraIssues();
 	
+	void ExchangeOAuthCode(TFunction<void(bool)> InCallback);
+
 	void CreateServiceDeskRequest_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded, const FOnBooleanValueChanged OnComplete);
 	void GetIssueAndCreateServiceDeskRequest_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded, const FString& Description, const FString& SwarmURL, const FString& InCurrentStream, const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& InIntegrationOptions, const FOnBooleanValueChanged OnComplete);
 
 private:
+	FGuid UserId = FGuid::NewGuid();
+	FString AuthCode;
 	const FJiraParameters Definition;
 	FHttpRequestPtr JiraRequest = nullptr;
 	FHttpRequestPtr ServiceDeskRequest = nullptr;
 	const int32 MaxResults;
-	int32 TotalIssues;
 	TMap<FString, FJiraIssue> JiraIssues;
+
+	TUniquePtr<FHttpServerListener> HttpServerListener;
+	bool bWaitingOAuth = false;
 
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 };

@@ -137,7 +137,7 @@ void SValidatorsWidget::AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InV
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 		.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
 		.OnAreaExpansionChanged_Lambda([DisplayName = InDisplayName](bool bExpanded) { FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(DisplayName, false) = bExpanded; })
-		.BorderBackgroundColor_Lambda([&ValidatorArray = Validators[InDisplayName], &DisplayName = InDisplayName, this]
+		.BorderBackgroundColor_Lambda([DisplayName = InDisplayName, this]
 			{
 				if (DisplayName.IsEqual(InactiveSection))
 				{
@@ -146,7 +146,7 @@ void SValidatorsWidget::AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InV
 
 				bool bRunning = false;
 				bool bValid = true;
-				for (const TWeakPtr<const FValidatorBase>& Validator : ValidatorArray)
+				for (const TWeakPtr<const FValidatorBase>& Validator : Validators.FindOrAdd(DisplayName))
 				{
 					bRunning |= Validator.Pin()->GetIsRunning();
 					bValid = bValid && Validator.Pin()->GetHasPassed();
@@ -184,7 +184,7 @@ void SValidatorsWidget::AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InV
 				[
 					SAssignNew(ValidatorsListView, SListView<TWeakPtr<const FValidatorBase>>)
 						.SelectionMode(ESelectionMode::None)
-						.ListItemsSource(&Validators[InDisplayName])
+						.ListItemsSource(&Validators.FindOrAdd(InDisplayName))
 						.HeaderRow(ConstructHeadersRow(InDisplayName))
 						.OnGenerateRow(this, &SValidatorsWidget::GenerateRow)
 						.IsFocusable(false)
