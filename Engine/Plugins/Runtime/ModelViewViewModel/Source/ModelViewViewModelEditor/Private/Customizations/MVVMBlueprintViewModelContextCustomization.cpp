@@ -390,7 +390,7 @@ void FBlueprintViewModelContextDetailCustomization::CustomizeChildren(TSharedRef
 				ChildBuilder.AddProperty(CreateSetterFunctionHandle.ToSharedRef())
 					.IsEnabled(MakeAttributeLambda([bCanEdit, ContextPtr]()
 						{
-							bool bResult = ContextPtr->CreationType != EMVVMBlueprintViewModelContextCreationType::Manual;
+							bool bResult = ContextPtr->CreationType != EMVVMBlueprintViewModelContextCreationType::Manual && ContextPtr->CreationType != EMVVMBlueprintViewModelContextCreationType::Ancestors;
 							return bResult && bCanEdit;
 						}));
 			}
@@ -526,9 +526,10 @@ void FBlueprintViewModelContextDetailCustomization::HandleCreationTypeChanged()
 		{
 			const EMVVMBlueprintViewModelContextCreationType CreationType = (EMVVMBlueprintViewModelContextCreationType)NewValue;
 			const bool bIsManual = CreationType == EMVVMBlueprintViewModelContextCreationType::Manual;
-			if (ContextPtr->bOptional != bIsManual)
+			const bool bIsAlwaysOptional = CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || CreationType == EMVVMBlueprintViewModelContextCreationType::Ancestors;
+			if (ContextPtr->bOptional != bIsAlwaysOptional)
 			{
-				OptionalHandle->SetValue(bIsManual);
+				OptionalHandle->SetValue(bIsAlwaysOptional);
 			}
 			if (ContextPtr->bCreateSetterFunction != bIsManual)
 			{

@@ -279,6 +279,9 @@ public:
 	/** Returns the viewmodel inside the global viewmodel collection. */
 	MODELVIEWVIEWMODEL_API TScriptInterface<INotifyFieldValueChanged> GetGlobalCollectionViewModel(UUserWidget* UserWidget) const;
 
+	/** Get the parent vm view that has a matching vm class source */
+	TPair<const UMVVMView*, FMVVMView_SourceKey> GetParentSupplyingSourceClass(UUserWidget* UserWidget) const;
+
 	/** The expected class of the source. */
 	UClass* GetSourceClass() const
 	{
@@ -339,7 +342,13 @@ public:
 	/** When a source is manually set, then always execute that source the bindings. */
 	bool AlwaysExecuteBindingsOnSetSource() const
 	{
-		return (Flags & (uint16)EFlags::AlwaysExecuteBindingsOnSetSource) != 0;;
+		return (Flags & (uint16)EFlags::AlwaysExecuteBindingsOnSetSource) != 0;
+	}
+
+	/** If we're going to lookup the vm from a parent view */
+	bool IsParentContextReference() const
+	{
+		return (Flags & (uint16)EFlags::ParentContextReference) != 0;
 	}
 	
 	/**
@@ -462,6 +471,7 @@ private:
 		IsViewModelInstanceExposed = 1 << 10,
 		GlobalViewModelCollectionUpdate = 1 << 11,
 		AlwaysExecuteBindingsOnSetSource = 1 << 12,
+		ParentContextReference = 1 << 13,
 	};
 
 	UPROPERTY(VisibleAnywhere, Category = "View")

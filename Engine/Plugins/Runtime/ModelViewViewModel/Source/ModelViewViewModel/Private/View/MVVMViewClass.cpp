@@ -111,6 +111,29 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 			Log.Error(FText::Format(LOCTEXT("CreateInstanceCreateInstance", "The source '{0}' could not be created. The class is not loaded."), FText::FromName(PropertyName)));
 		}
 	}
+	else if (IsParentContextReference())
+	{
+		UE::MVVM::FMessageLog Log(InUserWidget);
+
+		if (ExpectedSourceType.Get() != nullptr)
+		{
+			const TPair<const UMVVMView*, FMVVMView_SourceKey> ParentInfo = GetParentSupplyingSourceClass(InUserWidget);
+			if (const UMVVMView* ParentView = ParentInfo.Key)
+			{
+				Result = ParentView->GetSource(ParentInfo.Value).Source;
+
+				Log.Info(FText::Format(LOCTEXT("CreateInstanceContextParentFound", "The source '{0}' was found on parent widget '{1}'"), FText::FromName(PropertyName), FText::FromString(GetNameSafe(ParentView->GetOuterUUserWidget()))));
+			}
+			else
+			{
+				Log.Error(FText::Format(LOCTEXT("CreateInstanceContextParentMissing", "The source '{0}' could not be created. No parent widget found that provides an instance of '{1}'"), FText::FromName(PropertyName), FText::FromString(GetNameSafe(ExpectedSourceType))));
+			}		
+		}
+		else if (!bOptional)
+		{
+			Log.Error(FText::Format(LOCTEXT("CreateInstanceContextClassMissing", "The source '{0}' could not be created. The class is not loaded."), FText::FromName(PropertyName)));
+		}
+	}
 	else if (IsUserWidget())
 	{ 
 		Result = InUserWidget;
@@ -179,6 +202,29 @@ TScriptInterface<INotifyFieldValueChanged> FMVVMViewClass_Source::GetGlobalColle
 	UMVVMViewModelCollectionObject* Collection = nullptr;
 	UMVVMViewModelBase* FoundViewModelInstance = UE::MVVM::Private::GetGlobalCollectionViewModel(InUserWidget, GlobalViewModelInstance, Collection);
 	return FoundViewModelInstance ? TScriptInterface<INotifyFieldValueChanged>(FoundViewModelInstance) : TScriptInterface<INotifyFieldValueChanged>();
+}
+
+TPair<const UMVVMView*, FMVVMView_SourceKey> FMVVMViewClass_Source::GetParentSupplyingSourceClass(UUserWidget* UserWidget) const
+{
+	// Find an existing instance from a parent source and/or bind to when that paren't source changes
+	for (const UUserWidget* Parent = UserWidget->GetTypedOuter<UUserWidget>(); Parent; Parent = Parent->GetTypedOuter<UUserWidget>())
+	{
+		if (const UMVVMView* ParentView = UMVVMSubsystem::GetViewFromUserWidget(Parent); ParentView && ParentView->GetViewClass())
+		{
+			const int32 FoundIndex = ParentView->GetViewClass()->GetSources().IndexOfByPredicate([this](const FMVVMViewClass_Source& Other)
+				{
+					return Other.IsViewModel() && Other.GetSourceClass()->IsChildOf(ExpectedSourceType) &&
+						(GetName().IsNone() ? Other.GetName().IsNone() : GetName() == Other.GetName());
+				});
+
+			if (ParentView->GetSources().IsValidIndex(FoundIndex))
+			{
+				return { ParentView, FoundIndex };
+			}
+		}
+	}
+
+	return { nullptr, INDEX_NONE };
 }
 
 #if UE_WITH_MVVM_DEBUGGING
