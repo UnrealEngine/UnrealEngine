@@ -25,7 +25,7 @@ public:
 
 	void TakeOwnership(FGameFeatureStateHandleInternal& StateHandle);
 
-	void AddOrUpdateOwnershipIfHighestDestState(const FString& PluginURL, EGameFeaturePluginState DestPluginState);
+	void AddOrUpdateOwnershipIfHighestDestState(const FString& PluginName, EGameFeaturePluginState DestPluginState);
 
 	const TArray<FString> GetPlugins() const;
 	int GetPluginCount() const;
@@ -33,13 +33,14 @@ public:
 	void Empty();
 	bool IsEmpty() const;
 
-	void Remove(const FString& PluginURL);
+	void Remove(const FString& PluginName);
 
 	FString ToString() const;
 	FString GetOwner() const;
 	EGameFeatureStateHandleOptions GetOptions() const;
 
 private:
+	/** Mapping of PluginName -> ref counted MinRequireState */
 	TMap<FString, EGameFeaturePluginState> StateHandleData;
 
 	/** Copy of the public options and string owners so we can get this info with out needing a copy of the public state handle */

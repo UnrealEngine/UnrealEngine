@@ -104,9 +104,9 @@ void FGameFeatureStateHandleInternal::TakeOwnership(FGameFeatureStateHandleInter
 	StateHandle.Empty();
 }
 
-void FGameFeatureStateHandleInternal::AddOrUpdateOwnershipIfHighestDestState(const FString& PluginURL, EGameFeaturePluginState DestPluginState)
+void FGameFeatureStateHandleInternal::AddOrUpdateOwnershipIfHighestDestState(const FString& PluginName, EGameFeaturePluginState DestPluginState)
 {
-	EGameFeaturePluginState& PluginState = StateHandleData.FindOrAdd(PluginURL);
+	EGameFeaturePluginState& PluginState = StateHandleData.FindOrAdd(PluginName);
 	if (DestPluginState > PluginState)
 	{
 		PluginState = DestPluginState;
@@ -126,9 +126,9 @@ int FGameFeatureStateHandleInternal::GetPluginCount() const
 	return StateHandleData.Num();
 }
 
-void FGameFeatureStateHandleInternal::Remove(const FString& PluginURL)
+void FGameFeatureStateHandleInternal::Remove(const FString& PluginName)
 {
-	StateHandleData.Remove(PluginURL);
+	StateHandleData.Remove(PluginName);
 }
 
 // Should only be called after you ResetGameFeatureStateHandle, otherwise you will leak references
@@ -148,8 +148,7 @@ FString FGameFeatureStateHandleInternal::ToString() const
 	Out.Appendf(TEXT("(%i) ("), StateHandleData.Num());
 	for (const TPair<FString, EGameFeaturePluginState>& StateHandle : StateHandleData)
 	{
-		FGameFeaturePluginIdentifier GFPId(StateHandle.Key);
-		Out.Appendf(TEXT("%s (%s) "), *FString(GFPId.GetPluginName()), *UE::GameFeatures::ToString(StateHandle.Value));
+		Out.Appendf(TEXT("%s (%s) "), *StateHandle.Key, *UE::GameFeatures::ToString(StateHandle.Value));
 	}
 	Out.Appendf(TEXT(")"));
 

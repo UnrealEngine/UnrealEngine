@@ -31,6 +31,13 @@ static FString GetPluginNameFromURL(const FString& PluginURL)
 	return FString(GFPId.GetPluginName());
 }
 
+static FString GetPluginURLFromName(const FString& PluginName)
+{
+	FString OutPluginURL;
+	UGameFeaturesSubsystem::Get().GetPluginURLByName(PluginName, OutPluginURL);
+	return OutPluginURL;
+}
+
 void FGameFeatureStateRefCount::AddRef(const FGuid& StateHandleId, EGameFeaturePluginState InDestPluginState)
 {
 	EGameFeaturePluginState& DestPluginState = OwnerToDestState.FindOrAdd(StateHandleId);
@@ -168,7 +175,7 @@ void FGameFeatureStateHandleReferenceController::RegisterNewStateHandle(const FG
 
 	Internal->StateHandles.Add(StateHandleId, FGameFeatureStateHandleInternal(Owner, Options));
 
-	UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Registered new StateHandle: %s"), *StateHandle.ToString());
+	UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Registered new StateHandle: %s %s"), *Owner, *StateHandle.ToString());
 }
 
 void FGameFeatureStateHandleReferenceController::UnregisterStateHandle(const FGameFeatureStateHandle& StateHandle)
@@ -205,7 +212,7 @@ static TMap<FString, EGameFeaturePluginState> CollectDependencies(const FString&
 		}
 
 		FGameFeaturePluginDetails PluginDetails;
-		UGameFeaturesSubsystem::Get().GetGameFeaturePluginDetails(CurrentPluginURL, PluginDetails);
+		GameFeatures.GetGameFeaturePluginDetails(CurrentPluginURL, PluginDetails);
 
 		// For our current plugin, iterate over its depends
 		//   if our current plugin is set to be active and the depends has bShouldActivate
@@ -221,7 +228,7 @@ static TMap<FString, EGameFeaturePluginState> CollectDependencies(const FString&
 			if (GameFeatures.GetPluginURLByName(Dependency.PluginName, DependsPluginURL))
 			{
 				FGameFeaturePluginDetails DependsPluginDetails;
-				if (UGameFeaturesSubsystem::Get().GetGameFeaturePluginDetails(DependsPluginURL, DependsPluginDetails))
+				if (GameFeatures.GetGameFeaturePluginDetails(DependsPluginURL, DependsPluginDetails))
 				{
 					// Lets assume our AutoState as our plugins minimal state, if we are installed as an AutoState we are Registered here since we our parent here is at least registered
 					EGameFeaturePluginState DependsMinimualRequiredState = UGameFeaturesSubsystem::ConvertInitialFeatureStateToTargetState(DependsPluginDetails.BuiltInAutoState);
@@ -308,21 +315,22 @@ void FGameFeatureStateHandleReferenceController::AddOrUpdateReference(const FGui
 	UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Adding reference to %s (%s) and depends. Self + Depends count: %i"), *GetPluginNameFromURL(GameFeaturePluginURL), *UE::GameFeatures::ToString(PluginState), AllGFPDependencies.Num());
 	for (const TPair<FString, EGameFeaturePluginState>& Depends : AllGFPDependencies)
 	{
-		// Update our GFPUrl -> RefCount mapping
-		FGameFeatureStateRefCount& DependsRefCount = Internal->GFPReferenceCount.FindOrAdd(Depends.Key);
+		FString PluginName = GetPluginNameFromURL(Depends.Key);
+		// Update our GFP Name -> RefCount mapping
+		FGameFeatureStateRefCount& DependsRefCount = Internal->GFPReferenceCount.FindOrAdd(PluginName);
 		DependsRefCount.AddRef(StateHandleId, Depends.Value);
 
 		// Add or Update our InternalHandle on the Depends it requires at a min state
-		InternalHandle->AddOrUpdateOwnershipIfHighestDestState(Depends.Key, Depends.Value);
+		InternalHandle->AddOrUpdateOwnershipIfHighestDestState(PluginName, Depends.Value);
 
-		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends %s (%s)"), *GetPluginNameFromURL(Depends.Key), *UE::GameFeatures::ToString(Depends.Value));
+		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends %s (%s)"), *PluginName, *UE::GameFeatures::ToString(Depends.Value));
 	}
 }
 
 /** From the RefCounts return the lowest GFP state required by a GFP we are tracking */
 bool FGameFeatureStateHandleReferenceController::GetMinimumRequiredStateForGameFeaturePlugin(const FString& GameFeaturePluginURL, EGameFeaturePluginState& OutPluginState)
 {
-	const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(GameFeaturePluginURL);
+	const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(GetPluginNameFromURL(GameFeaturePluginURL));
 	if (RefCount)
 	{
 		return RefCount->GetHighestRefCountDestPluginState(OutPluginState);
@@ -333,7 +341,7 @@ bool FGameFeatureStateHandleReferenceController::GetMinimumRequiredStateForGameF
 
 bool FGameFeatureStateHandleReferenceController::GetDowngradedTargetState(const FString& PluginURL, EGameFeaturePluginState& OutTransitionState) const
 {
-	const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(PluginURL);
+	const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(GetPluginNameFromURL(PluginURL));
 	if (!RefCount)
 	{
 		OutTransitionState = EGameFeaturePluginState::Uninitialized;
@@ -408,8 +416,6 @@ bool FGameFeatureStateHandleReferenceController::GetDowngradedTargetState(const 
 *     - For each one, remove the StateHandle (GUID) for that RefCount
 *     - If downgrading is required, collect those GFPs to be downgrade
 *       - Downgrading is only done with the HighestPluginState for the RefCount has changed (ie. lowered), or there are no more references left
-*   - From the plugins needing to be downgraded, do a topological sort of them + reverse them so we always remove the top most GFPs first
-*     - This ensures we do not downgrade a GFP before downgrading its parent
 *   - Go through the sorted GFPs, and change their state to the desired state based on the ref count
 *   - If no ref count is left, we use the AutoState, or if not a builtin plugin. Terminate
 */
@@ -425,13 +431,13 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 
 	// Keep track of the plugins we need to downgrade, and leave the ones that are still at the correct ref count plugin state
 	TSet<FString> PluginsToDowngrade;
-	for (const FString& GameFeaturePluginURL : PluginsToRemoveRefences)
+	for (const FString& GameFeaturePluginName : PluginsToRemoveRefences)
 	{
-		FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(GameFeaturePluginURL);
+		FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(GameFeaturePluginName);
 
 		if (RefCount && RefCount->RemoveRefAndRequiresDowngrading(StateHandle.GetUniqueId()))
 		{
-			PluginsToDowngrade.Add(GameFeaturePluginURL);
+			PluginsToDowngrade.Add(GameFeaturePluginName);
 		}
 	}
 
@@ -455,12 +461,13 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 	TArray<FString> PluginsToMoveToRegistered;
 	TArray<FString> PluginsToMoveToInstalled;
 	TArray<FString> PluginsToMoveToTerminate;
-	for (const FString& PluginURL : PluginsToDowngrade)
+	for (const FString& PluginName : PluginsToDowngrade)
 	{
-		const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(PluginURL);
+		const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(PluginName);
 
 		if (RefCount)
 		{
+			FString PluginURL = GetPluginURLFromName(PluginName);
 			EGameFeaturePluginState TransitionState;
 			if (GetDowngradedTargetState(PluginURL, TransitionState))
 			{
@@ -500,24 +507,24 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 				}
 				else
 				{
-					UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  failed to convert PluginState (%s) to TargetState, unsure what state downgrade plugin '%s'"), *UE::GameFeatures::ToString(TransitionState), *GetPluginNameFromURL(PluginURL));
+					UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  failed to convert PluginState (%s) to TargetState, unsure what state downgrade plugin '%s'"), *UE::GameFeatures::ToString(TransitionState), *PluginName);
 				}
 			}
 			else
 			{
 				// TODO do we need to uninstall, install handles or is terminate just fine as it will transition through Uninstall
-				UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' has no references left and was not builtin or was a UEFN island -> (Terminating)"), *GetPluginNameFromURL(PluginURL));
+				UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' has no references left and was not builtin or was a UEFN island -> (Terminating)"), *PluginName);
 				PluginsToMoveToTerminate.Add(PluginURL);
 			}
 
 			if (RefCount->IsEmpty())
 			{
-				Internal->GFPReferenceCount.Remove(PluginURL);
+				Internal->GFPReferenceCount.Remove(PluginName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  depends '%s' was not in our ref count system, which should not be possible"), *GetPluginNameFromURL(PluginURL));
+			UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  depends '%s' was not in our ref count system, which should not be possible"), *PluginName);
 		}
 	}
 
@@ -712,9 +719,10 @@ void FGameFeatureStateHandleReferenceController::ResetSingleGameFeatureStateHand
 		FScopeLock Lock(&Internal->StateHandlesLock);
 		if (FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandle.GetUniqueId()))
 		{
-			InternalHandle->Remove(PluginURL);
+			FString PluginName = GetPluginNameFromURL(PluginURL);
+			InternalHandle->Remove(PluginName);
 
-			RemoveReferences(StateHandle, TArray<FString>{ PluginURL }, OnComplete);
+			RemoveReferences(StateHandle, TArray<FString>{ PluginName }, OnComplete);
 		}
 		else
 		{
@@ -750,7 +758,7 @@ void FGameFeatureStateHandleReferenceControllerInternal::ListGameFeatureStateHan
 	Ar.Logf(TEXT("ListGameFeatureStateHandles StateHandles (Num=%i)"), StateHandles.Num());
 	for (const TPair<FGuid, FGameFeatureStateHandleInternal>& InternalStateHandle : StateHandles)
 	{
-		Ar.Logf(TEXT("  %s %s"), *InternalStateHandle.Value.GetOwner(), *InternalStateHandle.Value.ToString());
+		Ar.Logf(TEXT("  %s (%s) %s"), *InternalStateHandle.Value.GetOwner(), *InternalStateHandle.Key.ToString(EGuidFormats::DigitsWithHyphensInParentheses), *InternalStateHandle.Value.ToString());
 	}
 
 	Ar.Logf(TEXT("RefCounts (Num=%i)"), GFPReferenceCount.Num());
@@ -762,7 +770,7 @@ void FGameFeatureStateHandleReferenceControllerInternal::ListGameFeatureStateHan
 		EGameFeaturePluginState HighestDestPluginState;
 		RefCount.Value.GetHighestRefCountDestPluginState(HighestDestPluginState);
 
-		RefCountStr.Appendf(TEXT("{ MinState: (%s) Owners (%i): "), *UE::GameFeatures::ToString(HighestDestPluginState), OwnerToDestMap.Num());
+		RefCountStr.Appendf(TEXT("{ ReqState: (%s) Owners (%i): "), *UE::GameFeatures::ToString(HighestDestPluginState), OwnerToDestMap.Num());
 		for (const TPair<FGuid, EGameFeaturePluginState>& OwnerToState : OwnerToDestMap)
 		{
 			if (FGameFeatureStateHandleInternal* InternalHandle = StateHandles.Find(OwnerToState.Key))
@@ -773,6 +781,6 @@ void FGameFeatureStateHandleReferenceControllerInternal::ListGameFeatureStateHan
 		RefCountStr.Append(TEXT("}"));
 
 
-		Ar.Logf(TEXT("  %s [%.*s]"), *GetPluginNameFromURL(RefCount.Key), RefCountStr.Len(), RefCountStr.GetData());
+		Ar.Logf(TEXT("  %s [%.*s]"), *RefCount.Key, RefCountStr.Len(), RefCountStr.GetData());
 	}
 }

@@ -42,7 +42,7 @@ struct FGameFeatureStateHandleReferenceControllerInternal
 {
 	void ListGameFeatureStateHandles(const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar);
 
-	/** Mapping of GFP URLs to RefCount */
+	/** Mapping of GFP Name to RefCount */
 	TMap<FString, FGameFeatureStateRefCount> GFPReferenceCount;
 
 	/** Mapping of public StateHandles (GUIDs) to internal storage of our GFPs + PluginState */
