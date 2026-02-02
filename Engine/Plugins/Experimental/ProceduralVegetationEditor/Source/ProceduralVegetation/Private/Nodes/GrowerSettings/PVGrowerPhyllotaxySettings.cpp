@@ -15,6 +15,11 @@ FText UPVGrowerPhyllotaxySettings::GetDefaultNodeTitle() const
 }
 #endif
 
+FString UPVGrowerPhyllotaxySettings::GetAdditionalTitleInformation() const
+{
+	return ParamsWithTargets.Targets.ToString();
+}
+
 FPCGDataTypeIdentifier UPVGrowerPhyllotaxySettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerPhyllotaxy::AsId() };
@@ -35,7 +40,7 @@ bool FPVGrowerPhyllotaxyElement::ExecuteInternal(FPCGContext* InContext) const
 	check(Settings);
 	
 	UPVGrowerPhyllotaxyData* OutData = FPCGContext::NewObject_AnyThread<UPVGrowerPhyllotaxyData>(InContext);
-	OutData->Params =  Settings->PhyllotaxyParams;
+	OutData->ParamsWithTargets =  Settings->ParamsWithTargets;
 
 	InContext->OutputData.TaggedData.Emplace(OutData);
 	

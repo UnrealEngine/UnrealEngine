@@ -179,7 +179,61 @@ enum class EPVGrowthPhyllotaxyFormation : uint8
 };
 
 USTRUCT()
-struct FPVPhyllotaxyParams
+struct FPVGrowerSettingsTargetInfo
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere , Category = "Target")
+	bool bTrunk = true;
+
+	UPROPERTY(EditAnywhere , Category = "Target")
+	bool bBranch = true;
+
+	// UPROPERTY(EditAnywhere , Category = "Target")
+	// bool bFoliage = false;
+
+	FString ToString() const
+	{
+		auto AddTargetInString = ([](FString& Targets, const FString& CurrentTarget)
+			{
+				if (CurrentTarget.IsEmpty())
+					return;
+			
+				if (!Targets.IsEmpty())
+				{
+					Targets += ", ";
+				}
+
+				Targets += CurrentTarget;
+			});
+		
+		FString Targets;
+
+		if (bTrunk)
+		{
+			AddTargetInString(Targets, TEXT("Trunk"));
+		}
+		if (bBranch)
+		{
+			AddTargetInString(Targets, TEXT("Branch"));
+		}
+
+		// if (bFoliage)
+		// {
+		// 	AddTargetInString(Targets, TEXT("Foliage"));
+		// }
+
+		if (Targets.IsEmpty())
+		{
+			Targets = TEXT("None");
+		}
+		
+		return FString::Printf(TEXT("Target(s): %s"), *Targets);
+	}
+};
+
+USTRUCT()
+struct FPVGrowerPhyllotaxyParams
 {
 	GENERATED_BODY()
 
@@ -403,4 +457,52 @@ struct FPVLightSenescenceParams : public FPVSenescenceParams
 
 	UPROPERTY(EditAnywhere , Category = "Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
 	float Threshold = 0.33f;
+};
+
+USTRUCT()
+struct FPVGrowerBranchingWithTargets
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere , Category = "Targets", meta = (ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVGrowerSettingsTargetInfo Targets;
+
+	UPROPERTY(EditAnywhere , Category = "Branching", meta = (ShowOnlyInnerProperties))
+	FPVBranchingParams Params;
+};
+
+USTRUCT()
+struct FPVGrowerPhototropismWithTargets
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere , Category = "Targets", meta = (ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVGrowerSettingsTargetInfo Targets;
+
+	UPROPERTY(EditAnywhere , Category = "Phototropism", meta = (ShowOnlyInnerProperties))
+	FPVPhototropismParams Params;
+};
+
+USTRUCT()
+struct FPVGrowerRandomAngleWithTargets
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere , Category = "Targets", meta = (ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVGrowerSettingsTargetInfo Targets;
+
+	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta = (ShowOnlyInnerProperties))
+	FPVRandomAngleParams Params;
+};
+
+USTRUCT()
+struct FPVGrowerPhyllotaxyWithTargets
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere , Category = "Targets", meta = (ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVGrowerSettingsTargetInfo Targets;
+
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta = (ShowOnlyInnerProperties))
+	FPVGrowerPhyllotaxyParams Params;
 };

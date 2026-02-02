@@ -15,6 +15,11 @@ FText UPVGrowerRandomAngleSettings::GetDefaultNodeTitle() const
 }
 #endif
 
+FString UPVGrowerRandomAngleSettings::GetAdditionalTitleInformation() const
+{
+	return ParamsWithTargets.Targets.ToString();
+}
+
 FPCGDataTypeIdentifier UPVGrowerRandomAngleSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerRandomAngle::AsId() };
@@ -35,7 +40,7 @@ bool FPVGrowerAngleElement::ExecuteInternal(FPCGContext* InContext) const
 	check(Settings);
 	
 	UPVGrowerRandomAngleData* OutData = FPCGContext::NewObject_AnyThread<UPVGrowerRandomAngleData>(InContext);
-	OutData->Params =  Settings->Params;
+	OutData->ParamsWithTargets =  Settings->ParamsWithTargets;
 
 	InContext->OutputData.TaggedData.Emplace(OutData);
 	

@@ -66,9 +66,8 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	Pin.SetOverrideOrUserParamPin();
 	Pin.bAllowMultipleData = false;
 
-
 	FPCGPinProperties& PhyllotaxyPin = Properties.Emplace_GetRef(GrowerPinsLabels::PhyllotaxyInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerPhyllotaxy::AsId()});
-	PhyllotaxyPin.SetAllowMultipleConnections(false);
+	PhyllotaxyPin.SetAllowMultipleConnections(true);
 	PhyllotaxyPin.SetAdvancedPin();
 
 	FPCGPinProperties& AxialPin = Properties.Emplace_GetRef(GrowerPinsLabels::AxialInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerAxial::AsId()});
@@ -76,7 +75,7 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	AxialPin.SetAdvancedPin();
 
 	FPCGPinProperties& PhototropismPin = Properties.Emplace_GetRef(GrowerPinsLabels::PhototropismInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerPhototropism::AsId()});
-	PhototropismPin.SetAllowMultipleConnections(false);
+	PhototropismPin.SetAllowMultipleConnections(true);
 	PhototropismPin.SetAdvancedPin();
 
 	FPCGPinProperties& LateralPin = Properties.Emplace_GetRef(GrowerPinsLabels::LateralInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerLateral::AsId()});
@@ -84,7 +83,7 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	LateralPin.SetAdvancedPin();
 
 	FPCGPinProperties& BranchingPin = Properties.Emplace_GetRef(GrowerPinsLabels::BranchingInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerBranching::AsId()});
-	BranchingPin.SetAllowMultipleConnections(false);
+	BranchingPin.SetAllowMultipleConnections(true);
 	BranchingPin.SetAdvancedPin();
 
 	FPCGPinProperties& AgeSenescencePin = Properties.Emplace_GetRef(GrowerPinsLabels::AgeSenescenceInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerAgeSenescence::AsId()});
@@ -92,7 +91,7 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 	AgeSenescencePin.SetAdvancedPin();
 
 	FPCGPinProperties& RandomAnglePin = Properties.Emplace_GetRef(GrowerPinsLabels::RandomAngleInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerRandomAngle::AsId()});
-	RandomAnglePin.SetAllowMultipleConnections(false);
+	RandomAnglePin.SetAllowMultipleConnections(true);
 	RandomAnglePin.SetAdvancedPin();
 
 	FPCGPinProperties& LeafGrowthPin = Properties.Emplace_GetRef(GrowerPinsLabels::LeafGrowthInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerLeafGrowth::AsId()});
@@ -140,7 +139,16 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			if (const UPVGrowerPhyllotaxyData* PhyllotaxyData = Cast<UPVGrowerPhyllotaxyData>(TaggedData.Data))
 			{
-				GrowerParams.Phyllotaxy = PhyllotaxyData->Params;
+				if (PhyllotaxyData->ParamsWithTargets.Targets.bTrunk)
+				{
+					GrowerParams.Phyllotaxy = PhyllotaxyData->ParamsWithTargets.Params;
+				}
+
+				if (PhyllotaxyData->ParamsWithTargets.Targets.bBranch)
+				{
+					GrowerParams.bBranchPhyllotaxySameAsTrunk = false;
+					GrowerParams.BranchPhyllotaxy = PhyllotaxyData->ParamsWithTargets.Params;
+				}
 			}
 		}
 
@@ -148,7 +156,16 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			if (const UPVGrowerBranchingData* Data = Cast<UPVGrowerBranchingData>(TaggedData.Data))
 			{
-				GrowerParams.Branching = Data->Params;
+				if (Data->ParamsWithTargets.Targets.bTrunk)
+				{
+					GrowerParams.Branching = Data->ParamsWithTargets.Params;
+				}
+
+				if (Data->ParamsWithTargets.Targets.bBranch)
+				{
+					GrowerParams.bBranchBranchingConditionSameAsTrunk = false;
+					GrowerParams.BranchBranching = Data->ParamsWithTargets.Params;
+				}
 			}
 		}
 
@@ -180,7 +197,16 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			if (const UPVGrowerRandomAngleData* Data = Cast<UPVGrowerRandomAngleData>(TaggedData.Data))
 			{
-				GrowerParams.RandomAngle = Data->Params;
+				if (Data->ParamsWithTargets.Targets.bTrunk)
+				{
+					GrowerParams.RandomAngle = Data->ParamsWithTargets.Params;
+				}
+
+				if (Data->ParamsWithTargets.Targets.bBranch)
+				{
+					GrowerParams.bBranchRandomAngleSameAsTrunk = false;
+					GrowerParams.BranchRandomAngle = Data->ParamsWithTargets.Params;
+				}
 			}
 		}
 
@@ -204,7 +230,16 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			if (const UPVGrowerPhototropismData* Data = Cast<UPVGrowerPhototropismData>(TaggedData.Data))
 			{
-				GrowerParams.Phototropism = Data->Params;
+				if (Data->ParamsWithTargets.Targets.bTrunk)
+				{
+					GrowerParams.Phototropism = Data->ParamsWithTargets.Params;	
+				}
+				
+				if (Data->ParamsWithTargets.Targets.bBranch)
+				{
+					GrowerParams.bBranchPhototropismSameAsTrunk = false;
+					GrowerParams.BranchPhototropism = Data->ParamsWithTargets.Params;
+				}
 			}
 		}
 

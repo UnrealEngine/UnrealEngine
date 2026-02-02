@@ -18,12 +18,14 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 #endif
 
+	virtual FString GetAdditionalTitleInformation() const override;
+
 protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 public:
 	UPROPERTY(EditAnywhere, Category="PhyllotaxySettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
-	FPVPhyllotaxyParams PhyllotaxyParams;
+	FPVGrowerPhyllotaxyWithTargets ParamsWithTargets;
 };
 
 class FPVGrowerPhyllotaxyElement : public FPVBaseElement

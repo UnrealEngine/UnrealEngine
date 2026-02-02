@@ -15,6 +15,11 @@ FText UPVGrowerBranchingSettings::GetDefaultNodeTitle() const
 }
 #endif
 
+FString UPVGrowerBranchingSettings::GetAdditionalTitleInformation() const
+{
+	return ParamsWithTargets.Targets.ToString();
+}
+
 FPCGDataTypeIdentifier UPVGrowerBranchingSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerBranching::AsId() };
@@ -35,7 +40,7 @@ bool FPVGrowerBranchingElement::ExecuteInternal(FPCGContext* InContext) const
 	check(Settings);
 	
 	UPVGrowerBranchingData* OutData = FPCGContext::NewObject_AnyThread<UPVGrowerBranchingData>(InContext);
-	OutData->Params =  Settings->Params;
+	OutData->ParamsWithTargets =  Settings->ParamsWithTargets;
 
 	InContext->OutputData.TaggedData.Emplace(OutData);
 	

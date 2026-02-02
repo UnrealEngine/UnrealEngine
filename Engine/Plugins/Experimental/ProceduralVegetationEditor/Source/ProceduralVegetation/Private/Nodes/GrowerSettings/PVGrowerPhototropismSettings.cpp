@@ -15,6 +15,11 @@ FText UPVGrowerPhototropismSettings::GetDefaultNodeTitle() const
 }
 #endif
 
+FString UPVGrowerPhototropismSettings::GetAdditionalTitleInformation() const
+{
+	return ParamsWithTargets.Targets.ToString();
+}
+
 FPCGDataTypeIdentifier UPVGrowerPhototropismSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerPhototropism::AsId() };
@@ -35,7 +40,7 @@ bool FPVGrowerPhototropismElement::ExecuteInternal(FPCGContext* InContext) const
 	check(Settings);
 	
 	UPVGrowerPhototropismData* OutData = FPCGContext::NewObject_AnyThread<UPVGrowerPhototropismData>(InContext);
-	OutData->Params =  Settings->Params;
+	OutData->ParamsWithTargets =  Settings->ParamsWithTargets;
 
 	InContext->OutputData.TaggedData.Emplace(OutData);
 	

@@ -43,11 +43,11 @@ class UPVGrowerPhyllotaxyData : public UPCGData
 	GENERATED_BODY()
 
 public:
-	FPVPhyllotaxyParams Params;
+	FPVGrowerPhyllotaxyWithTargets ParamsWithTargets;
 	
 	//~ Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerPhyllotaxy)
-	PV_GROWER_SETTINGS_OVERRIDE_CRC(Params);
+	PV_GROWER_SETTINGS_OVERRIDE_CRC(ParamsWithTargets);
 	//~ End UPCGData interface
 };
 
@@ -151,11 +151,11 @@ class UPVGrowerRandomAngleData : public UPCGData
 	GENERATED_BODY()
 
 public:
-	FPVRandomAngleParams Params;
+	FPVGrowerRandomAngleWithTargets ParamsWithTargets;
 	
 	//~ Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerRandomAngle)
-	PV_GROWER_SETTINGS_OVERRIDE_CRC(Params);
+	PV_GROWER_SETTINGS_OVERRIDE_CRC(ParamsWithTargets);
 	//~ End UPCGData interface
 };
 
@@ -178,11 +178,11 @@ class UPVGrowerBranchingData : public UPCGData
 	GENERATED_BODY()
 
 public:
-	FPVBranchingParams Params;
+	FPVGrowerBranchingWithTargets ParamsWithTargets;
 	
 	//~ Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerBranching)
-	PV_GROWER_SETTINGS_OVERRIDE_CRC(Params);
+	PV_GROWER_SETTINGS_OVERRIDE_CRC(ParamsWithTargets);
 	//~ End UPCGData interface
 };
 
@@ -259,11 +259,11 @@ class UPVGrowerPhototropismData : public UPCGData
 	GENERATED_BODY()
 
 public:
-	FPVPhototropismParams Params;
+	FPVGrowerPhototropismWithTargets ParamsWithTargets;
 	
 	//~ Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowerPhototropism)
-	PV_GROWER_SETTINGS_OVERRIDE_CRC(Params);
+	PV_GROWER_SETTINGS_OVERRIDE_CRC(ParamsWithTargets);
 	//~ End UPCGData interface
 };
 

@@ -27,27 +27,27 @@ struct FPVPointGravityAttribute
 	TArray<int> ChildPoints;
 };
 
-void FPVGrowerParams::GetPhyllotaxy(FPVPhyllotaxyParams& OutPhyllotaxy, int Generation) const
+void FPVGrowerParams::GetPhyllotaxy(FPVGrowerPhyllotaxyParams& OutPhyllotaxy, int Generation) const
 {
-	if (Generation > 1 && !bChildPhyllotaxySameAsParent)
+	if (Generation > 1 && !bBranchPhyllotaxySameAsTrunk)
 	{
-		OutPhyllotaxy = PhyllotaxyChild;
+		OutPhyllotaxy = BranchPhyllotaxy;
 		return;
 	}
 
 	OutPhyllotaxy = Phyllotaxy;
 }
 
-float FPVGrowerParams::GetPhyllotaxyAngle(const FPVPhyllotaxyParams& InPhyllotaxy) const
+float FPVGrowerParams::GetPhyllotaxyAngle(const FPVGrowerPhyllotaxyParams& InPhyllotaxy) const
 {
 	return InPhyllotaxy.Type == EPVGrowthPhyllotaxyType::Spiral ? FMath::DegreesToRadians((float)InPhyllotaxy.Formation + InPhyllotaxy.AdditionalAngle)  : FMath::DegreesToRadians((float)PhyllotaxyTypeAngles[(int)InPhyllotaxy.Type] + InPhyllotaxy.AdditionalAngle);
 }
 
 void FPVGrowerParams::GetBranching(FPVBranchingParams& OutBranching, int Generation) const
 {
-	if (Generation > 1 && !bChildBranchingConditionSameAsParent)
+	if (Generation > 1 && !bBranchBranchingConditionSameAsTrunk)
 	{
-		OutBranching = BranchingChild;
+		OutBranching = BranchBranching;
 		return;
 	}
 
@@ -56,9 +56,9 @@ void FPVGrowerParams::GetBranching(FPVBranchingParams& OutBranching, int Generat
 
 void FPVGrowerParams::GetPhototropism(FPVPhototropismParams& OutPhototropism, int Generation) const
 {
-	if (Generation > 1 && !bChildPhototropismSameAsParent)
+	if (Generation > 1 && !bBranchPhototropismSameAsTrunk)
 	{
-		OutPhototropism = PhototropismChild;
+		OutPhototropism = BranchPhototropism;
 		return;
 	}
 
@@ -67,9 +67,9 @@ void FPVGrowerParams::GetPhototropism(FPVPhototropismParams& OutPhototropism, in
 
 void FPVGrowerParams::GetRandomAngle(FPVRandomAngleParams& OutRandomAngle, int Generation) const
 {
-	if (Generation > 1 && !bChildRandomAngleSameAsParent)
+	if (Generation > 1 && !bBranchRandomAngleSameAsTrunk)
 	{
-		OutRandomAngle = RandomAngleChild;
+		OutRandomAngle = BranchRandomAngle;
 		return;
 	}
 
@@ -508,7 +508,7 @@ UPVGrowerPoint* FPVGrower::InitializePointFromSeed(const FPVSeedPoint& SeedPoint
 	Point->SeedInfo = SeedInfo;
 
 	//Apply Offset
-	FPVPhyllotaxyParams PhyllotaxyLocal;
+	FPVGrowerPhyllotaxyParams PhyllotaxyLocal;
 	InGrowerParams.GetPhyllotaxy(PhyllotaxyLocal, 1);
 	
 	FMatrix RotationMatrix = FQuat(Bud.Direction.Apical.GetSafeNormal(),FMath::DegreesToRadians(PhyllotaxyLocal.Offset)).ToMatrix();
@@ -752,7 +752,7 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSprouts(const FPVGrowerParams& InGrowerPa
 		float ApicalPriorityGradient = ApicalGradientCurve->Eval(RelativeLFR);//FMath::Lerp(0.0,1.0,RelativeLFR);
 		float AxillaryPriorityGradient =  1 - AxillaryGradientCurve->Eval(RelativeLFR);//FMath::Lerp(0.0,1.0,RelativeLFR);
 
-		FPVPhyllotaxyParams PhyllotaxyLocal;
+		FPVGrowerPhyllotaxyParams PhyllotaxyLocal;
 		InGrowerParams.GetPhyllotaxy(PhyllotaxyLocal, Generation);
 
 		FPVBranchingParams BranchingLocal;
@@ -896,7 +896,7 @@ void FPVGrower::SetNumberOfTriggered(TArray<UPVGrowerPoint*> Sprouts, const FPVG
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::SetNumberOfTriggered);
 	for (auto Sprout : Sprouts)
 	{
-		FPVPhyllotaxyParams PhyllotaxyLocal;
+		FPVGrowerPhyllotaxyParams PhyllotaxyLocal;
 		InGrowerParams.GetPhyllotaxy(PhyllotaxyLocal, Sprout->Bud.Development.Generation);
 		
 		int NumTriggered = 0;
@@ -925,7 +925,7 @@ void FPVGrower::SetNumberOfTriggered(TArray<UPVGrowerPoint*> Sprouts, const FPVG
 	}
 }
 
-uint32 FPVGrower::GetPhyllotaxyMin(const FPVPhyllotaxyParams& InPhyllotaxy)
+uint32 FPVGrower::GetPhyllotaxyMin(const FPVGrowerPhyllotaxyParams& InPhyllotaxy)
 {
 	if (InPhyllotaxy.Type == EPVGrowthPhyllotaxyType::Whorled ) return InPhyllotaxy.Min;
 	else if (InPhyllotaxy.Type == EPVGrowthPhyllotaxyType::Alternate) return 1;
@@ -933,7 +933,7 @@ uint32 FPVGrower::GetPhyllotaxyMin(const FPVPhyllotaxyParams& InPhyllotaxy)
 	return 2;
 }
 
-uint32 FPVGrower::GetPhyllotaxyMax(const FPVPhyllotaxyParams& InPhyllotaxy)
+uint32 FPVGrower::GetPhyllotaxyMax(const FPVGrowerPhyllotaxyParams& InPhyllotaxy)
 {
 	if (InPhyllotaxy.Type == EPVGrowthPhyllotaxyType::Whorled ) return InPhyllotaxy.Max;
 	else if (InPhyllotaxy.Type == EPVGrowthPhyllotaxyType::Alternate) return 1;
@@ -1010,7 +1010,7 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			FPVRandomAngleParams RandomAngleLocal;
 			InGrowerParams.GetRandomAngle(RandomAngleLocal, Generation);
 
-			FPVPhyllotaxyParams PhyllotaxyLocal;
+			FPVGrowerPhyllotaxyParams PhyllotaxyLocal;
 			InGrowerParams.GetPhyllotaxy(PhyllotaxyLocal, Generation);
 
 			FPVBranchingParams BranchingLocal;
@@ -1170,7 +1170,7 @@ void FPVGrower::AxillaryGrowthCycle(const FPVGrowerParams& InGrowerParams, TArra
 			InGrowerParams.GetPhototropism(PhototropismLocal, Generation);
 			FPVRandomAngleParams RandomAngleLocal;
 			InGrowerParams.GetRandomAngle(RandomAngleLocal, Generation);
-			FPVPhyllotaxyParams PhyllotaxyLocal;
+			FPVGrowerPhyllotaxyParams PhyllotaxyLocal;
 			InGrowerParams.GetPhyllotaxy(PhyllotaxyLocal, Generation);
 			FPVBranchingParams BranchingLocal;
 			InGrowerParams.GetBranching(BranchingLocal, Generation);
@@ -1426,12 +1426,12 @@ void FPVGrower::CodominantSprouting(const FPVGrowerParams& InGrowerParams, UPVGr
     // Get Generation Based Arrays
 	int Generation = Bud.Development.Generation;
 
-	FPVPhyllotaxyParams PhyllotaxyLocal;
+	FPVGrowerPhyllotaxyParams PhyllotaxyLocal;
 	InGrowerParams.GetPhyllotaxy(PhyllotaxyLocal, Generation);
     
     int32 NumTriggered = Bud.Status.NumTriggered;
-    
-    float CodominantRotationDegreeBase = FMath::DegreesToRadians(360.0/ NumTriggered);
+
+	float CodominantRotationDegreeBase = FMath::DegreesToRadians(NumTriggered == 0 ? 0 : 360.0f/NumTriggered);
     float CodominantAxilDegreeBase = -FMath::DegreesToRadians(PhyllotaxyLocal.CodominantAxilAngle);
     float CodominantBiasDegreeBase = -FMath::DegreesToRadians((90.0 - PhyllotaxyLocal.CodominantAxilAngle) * PhyllotaxyLocal.CodominantAxilBias);
 	
@@ -1613,7 +1613,7 @@ void FPVGrower::PostGrowth(const FPVGrowerParams& InGrowerParams, UPVGrowerData*
 			if (Point->Bud.Development.Generation > 1)
 			{
 				//LateralElongationLocal = LateralElongationChild;
-				BranchingLocal = InGrowerParams.BranchingChild;
+				BranchingLocal = InGrowerParams.BranchBranching;
 			}
 
 			float Elongation = LateralElongationLocal.Elongation;

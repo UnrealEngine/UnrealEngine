@@ -18,6 +18,8 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 #endif
 
+	virtual FString GetAdditionalTitleInformation() const override;
+	
 protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
@@ -25,7 +27,7 @@ protected:
 public:
 
 	UPROPERTY(EditAnywhere, Category="RandomAngleSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
-	FPVRandomAngleParams Params;
+	FPVGrowerRandomAngleWithTargets ParamsWithTargets;
 };
 
 class FPVGrowerAngleElement : public FPVBaseElement

@@ -24,16 +24,16 @@ public:
 	uint32 GrowthCycles = 1;
 	
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVPhyllotaxyParams Phyllotaxy;
+	FPVGrowerPhyllotaxyParams Phyllotaxy;
 
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
-	bool bChildPhyllotaxySameAsParent = true;
+	bool bBranchPhyllotaxySameAsTrunk = true;
 
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy" , meta = (EditCondition = "bBranchPhyllotaxySameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVGrowerPhyllotaxyParams BranchPhyllotaxy;
+	
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
-	bool bLeafPhyllotaxySameAsChild = true;
-
-	UPROPERTY(EditAnywhere , Category = "Phyllotaxy" , meta = (EditCondition = "bChildPhyllotaxySameAsParent == false" , EditConditionHides, PCG_NotOverridable))
-	FPVPhyllotaxyParams PhyllotaxyChild;
+	bool bLeafPhyllotaxySameAsBranch = true;
 
 	UPROPERTY(EditAnywhere , Category = "Axial", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVAxialParams AxialParams;
@@ -48,19 +48,19 @@ public:
 	FPVBranchingParams Branching;
 
 	UPROPERTY(EditAnywhere , Category = "Branching", meta =(PCG_NotOverridable))
-	bool bChildBranchingConditionSameAsParent = true;
+	bool bBranchBranchingConditionSameAsTrunk = true;
 
-	UPROPERTY(EditAnywhere , Category = "Branching" , meta = (EditCondition = "bChildBranchingConditionSameAsParent == false" , EditConditionHides, PCG_NotOverridable))
-	FPVBranchingParams BranchingChild;
+	UPROPERTY(EditAnywhere , Category = "Branching" , meta = (EditCondition = "bBranchBranchingConditionSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVBranchingParams BranchBranching;
 
 	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVPhototropismParams Phototropism;
 
 	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(PCG_NotOverridable))
-	bool bChildPhototropismSameAsParent = true;
+	bool bBranchPhototropismSameAsTrunk = true;
 
-	UPROPERTY(EditAnywhere , Category = "Phototropism" , meta = (EditCondition = "bChildPhototropismSameAsParent == false" , EditConditionHides, PCG_NotOverridable))
-	FPVPhototropismParams PhototropismChild;
+	UPROPERTY(EditAnywhere , Category = "Phototropism" , meta = (EditCondition = "bBranchPhototropismSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVPhototropismParams BranchPhototropism;
 
 	UPROPERTY(EditAnywhere , Category = "Gravity", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVGrowerGravityParams GravityParams;
@@ -72,10 +72,10 @@ public:
 	FPVRandomAngleParams RandomAngle;
 
 	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta =(PCG_NotOverridable))
-	bool bChildRandomAngleSameAsParent = true;
+	bool bBranchRandomAngleSameAsTrunk = true;
 
-	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta = (EditCondition = "bChildRandomAngleSameAsParent == false" , EditConditionHides, PCG_NotOverridable))
-	FPVRandomAngleParams RandomAngleChild;
+	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta = (EditCondition = "bBranchRandomAngleSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVRandomAngleParams BranchRandomAngle;
 
 	UPROPERTY(EditAnywhere , Category = "Age Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVAgeSenescenceParams AgeSenescence;
@@ -92,9 +92,9 @@ public:
 	UPROPERTY(EditAnywhere , Category = "Basic", meta =(PCG_NotOverridable))
 	uint32 RandomSeed = 0;
 
-	void GetPhyllotaxy(FPVPhyllotaxyParams& OutPhyllotaxy, int Generation) const;
+	void GetPhyllotaxy(FPVGrowerPhyllotaxyParams& OutPhyllotaxy, int Generation) const;
 
-	float GetPhyllotaxyAngle(const FPVPhyllotaxyParams& InPhyllotaxy) const;
+	float GetPhyllotaxyAngle(const FPVGrowerPhyllotaxyParams& InPhyllotaxy) const;
 
 	void GetBranching(FPVBranchingParams& OutBranching, int Generation) const;
 
@@ -151,9 +151,9 @@ struct FPVGrower
 
 	static void SetNumberOfTriggered(TArray<UPVGrowerPoint*> Sprouts, const FPVGrowerParams& InGrowerParams);
 	
-	static uint32 GetPhyllotaxyMin(const FPVPhyllotaxyParams& InPhyllotaxy);
+	static uint32 GetPhyllotaxyMin(const FPVGrowerPhyllotaxyParams& InPhyllotaxy);
 
-	static uint32 GetPhyllotaxyMax(const FPVPhyllotaxyParams& InPhyllotaxy);
+	static uint32 GetPhyllotaxyMax(const FPVGrowerPhyllotaxyParams& InPhyllotaxy);
 
 	static void SetAxialElongation(TArray<UPVGrowerPoint*> Sprouts, const FPVAxialParams& InAxialParams, const int InRandomSeed);
 

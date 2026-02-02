@@ -17,6 +17,8 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 #endif
 
+	virtual FString GetAdditionalTitleInformation() const override;
+	
 protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
@@ -24,7 +26,7 @@ protected:
 public:
 
 	UPROPERTY(EditAnywhere, Category="PhototropismSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
-	FPVPhototropismParams Params;
+	FPVGrowerPhototropismWithTargets ParamsWithTargets;
 };
 
 class FPVGrowerPhototropismElement : public FPVBaseElement

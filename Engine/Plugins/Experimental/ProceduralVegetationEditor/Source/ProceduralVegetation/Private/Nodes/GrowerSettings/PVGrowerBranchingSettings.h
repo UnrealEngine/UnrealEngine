@@ -16,13 +16,15 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GrowerBranchingSettings")); }
 	virtual FText GetDefaultNodeTitle() const override;
 #endif
+
+	virtual FString GetAdditionalTitleInformation() const override;
  
 protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 public:
 	UPROPERTY(EditAnywhere, Category="BranchingSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
-	FPVBranchingParams Params;
+	FPVGrowerBranchingWithTargets ParamsWithTargets;
 };
 
 class FPVGrowerBranchingElement : public FPVBaseElement
