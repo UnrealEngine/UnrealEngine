@@ -142,7 +142,7 @@ public:
 	UE_API virtual void BeginPlay() override;
 	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	UE_API void ProduceInput(int32 PhysicsStep, int32 NumSteps);
+	UE_API void ProduceInput(int32 PhysicsStep, int32 NumSteps, FModularVehicleAsyncInput* AsyncInput);
 
 	// Create sim components hierarchy from parent component - used by original cluster code union path
 	UE_API virtual void CreateAssociatedSimComponents(USceneComponent* ParentComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
@@ -152,9 +152,9 @@ public:
 
 	UE_API void PreTickGT(float DeltaTime);
 	UE_API void UpdateState(float DeltaTime);
-	UE_API TUniquePtr<FModularVehicleAsyncInput> SetCurrentAsyncData(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
+	UE_API void SetCurrentAsyncData(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
 
-	UE_API void ParallelUpdate(const float DeltaTime, const Chaos::FCreatedModules& ModuleEvents);
+	UE_API void ParallelUpdate(const Chaos::FCreatedModules& ModuleEvents);
 	UE_API void Update(float DeltaTime);
 	UE_API void PostUpdate();
 	UE_API void FinalizeSimCallbackData(FChaosSimModuleManagerAsyncInput& Input);
@@ -359,7 +359,7 @@ protected:
 
 	UE_API void ActionTreeUpdates(Chaos::FSimTreeUpdates* NextTreeUpdates);
 
-	UE_API void SetCurrentAsyncDataInternal(FModularVehicleAsyncInput* CurInput, int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
+	UE_API void SetCurrentAsyncDataInternal(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
 	UE_API int32 FindParentsLastSimComponent(const USceneComponent* AttachedComponent);
 
 	UE_API IPhysicsProxyBase* GetPhysicsProxy() const;

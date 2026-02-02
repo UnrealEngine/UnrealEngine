@@ -212,8 +212,6 @@ void FChaosSimModuleManager::Update(FPhysScene* PhysScene, float DeltaTime)
 
 	ScenePreTick(PhysScene, DeltaTime);
 
-	ParallelUpdateVehicles(DeltaTime);
-
 	if (World)
 	{
 		FChaosSimModuleManagerAsyncInput* AsyncInput = AsyncCallback->GetProducerInputData_External();
@@ -233,6 +231,8 @@ void FChaosSimModuleManager::Update(FPhysScene* PhysScene, float DeltaTime)
 
 void FChaosSimModuleManager::PostUpdate(FChaosScene* PhysScene)
 {
+	ParallelUpdateVehicles();
+
 	for (TWeakObjectPtr<UModularVehicleBaseComponent>& Vehicle : CUVehicles)
 	{
 		TStrongObjectPtr<UModularVehicleBaseComponent> StrongPtr = Vehicle.Pin();
@@ -253,139 +253,194 @@ void FChaosSimModuleManager::InjectInputs_External(int32 PhysicsStep, int32 NumS
 	FChaosSimModuleManagerAsyncInput* AsyncInput = AsyncCallback->GetProducerInputData_External();
 	check(AsyncInput);
 
+	AsyncInput->Reset();	// only want latest frame's data
+	AsyncInput->VehicleInputs.Reserve(CUVehicles.Num());
+	AsyncInput->World = World;
+	AsyncInput->Timestamp = Timestamp;
+	++Timestamp;
+
 	for (TWeakObjectPtr<UModularVehicleBaseComponent>& Vehicle : CUVehicles)
 	{
 		TStrongObjectPtr<UModularVehicleBaseComponent> StrongPtr = Vehicle.Pin();
 		if (StrongPtr.IsValid())
 		{
-			StrongPtr->ProduceInput(PhysicsStep, NumSteps);
+			TUniquePtr<FModularVehicleAsyncInput> CurInput = MakeUnique<FModularVehicleAsyncInput>();
+			AsyncInput->VehicleInputs.Add(MoveTemp(CurInput));
+			StrongPtr->ProduceInput(PhysicsStep, NumSteps, AsyncInput->VehicleInputs.Last().Get());
 		}
 	}
-
 }
 
-
-void FChaosSimModuleManager::ParallelUpdateVehicles(float DeltaSeconds)
+void FSimModuleOutputRecord::ConsumeOutput(Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput>&& Output)
 {
-
-	FChaosSimModuleManagerAsyncInput* AsyncInput = AsyncCallback->GetProducerInputData_External();
-
-	AsyncInput->Reset();	// only want latest frame's data
-
+	if (!CachedOutput_0)
 	{
-		// We pass pointers from TArray so this reserve is critical. Otherwise realloc happens
-		AsyncInput->VehicleInputs.Reserve(CUVehicles.Num());
-		AsyncInput->Timestamp = Timestamp;
-		AsyncInput->World = Scene.GetOwningWorld();
+		CachedOutput_0 = MoveTemp(Output);
 	}
-
-	// Grab all outputs for processing, even future ones for interpolation.
+	else if (!CachedOutput_1)
 	{
-		Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput> AsyncOutputLatest;
-		while ((AsyncOutputLatest = AsyncCallback->PopFutureOutputData_External()))
+		CachedOutput_1 = MoveTemp(Output);
+	}
+	else
+	{
+		(bPreviousOutputIs0 ? CachedOutput_0 : CachedOutput_1) = MoveTemp(Output);
+		bPreviousOutputIs0 = !bPreviousOutputIs0;
+	}
+}
+
+FChaosSimModuleManagerAsyncOutput* FSimModuleOutputRecord::GetPreviousOutput()
+{
+	if (CachedOutput_0 && bPreviousOutputIs0)
+	{
+		return CachedOutput_0.Get();
+	}
+	if (CachedOutput_1 && !bPreviousOutputIs0)
+	{
+		return CachedOutput_1.Get();
+	}
+	return nullptr;
+}
+
+FChaosSimModuleManagerAsyncOutput* FSimModuleOutputRecord::GetNextOutput()
+{
+	if (CachedOutput_1 && bPreviousOutputIs0)
+	{
+		return CachedOutput_1.Get();
+	}
+	if (CachedOutput_0 && !bPreviousOutputIs0)
+	{
+		return CachedOutput_0.Get();
+	}
+	return nullptr;
+}
+
+const FChaosSimModuleManagerAsyncOutput* FSimModuleOutputRecord::GetPreviousOutput() const
+{
+	if (CachedOutput_0 && bPreviousOutputIs0)
+	{
+		return CachedOutput_0.Get();
+	}
+	if (CachedOutput_1 && !bPreviousOutputIs0)
+	{
+		return CachedOutput_1.Get();
+	}
+	return nullptr;
+}
+
+const FChaosSimModuleManagerAsyncOutput* FSimModuleOutputRecord::GetNextOutput() const
+{
+	if (CachedOutput_1 && bPreviousOutputIs0)
+	{
+		return CachedOutput_1.Get();
+	}
+	if (CachedOutput_0 && !bPreviousOutputIs0)
+	{
+		return CachedOutput_0.Get();
+	}
+	return nullptr;
+}
+
+double FSimModuleOutputRecord::GetLatestOutputStartTime() const
+{
+	double LatestOutputStartTime = -DBL_MAX;
+	if (CachedOutput_0 && CachedOutput_1)
+	{
+		LatestOutputStartTime = (bPreviousOutputIs0 ? CachedOutput_1 : CachedOutput_0)->InternalTime;
+	}
+	else if (CachedOutput_0)
+	{
+		LatestOutputStartTime = CachedOutput_0->InternalTime;
+	}
+	return LatestOutputStartTime;
+}
+
+double FSimModuleOutputRecord::GetInterpolationFactor(double AtInternalTime) const
+{
+	const FChaosSimModuleManagerAsyncOutput* PreviousOutput = GetPreviousOutput();
+	const FChaosSimModuleManagerAsyncOutput* NextOutput = GetNextOutput();
+	double Alpha = 0.f;
+	if (NextOutput)
+	{
+		const double Denom = NextOutput->InternalTime - PreviousOutput->InternalTime;
+		if (Denom > SMALL_NUMBER)
 		{
-			PendingOutputs.Emplace(MoveTemp(AsyncOutputLatest));
+			Alpha = FMath::Clamp((AtInternalTime - PreviousOutput->InternalTime) / Denom, 0.0f, 1.0f);
 		}
 	}
+	return Alpha;
+}
 
-	// ensure we don't miss any module creation events
+void FSimModuleOutputRecord::Clear()
+{
+	CachedOutput_0 = Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput>();
+	CachedOutput_1 = Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput>();
+	bPreviousOutputIs0 = true;
+}
+
+void FChaosSimModuleManager::ParallelUpdateVehicles()
+{
+	// Friendly reminder: Results time is the time at the END of an async step
+	const double ResultsTime = AsyncCallback->GetSolver()->GetPhysicsResultsTime_External();
+	const double AsyncDt = AsyncCallback->GetSolver()->GetAsyncDeltaTime();
+
 	TArray<Chaos::FCreatedModules> CombinedNewlyCreatedModuleGuids;
 	Chaos::FCreatedModules ModulesEventData;
 	CombinedNewlyCreatedModuleGuids.Init(ModulesEventData, CUVehicles.Num());
 
-	for (int32 OutIdx = 0; OutIdx < PendingOutputs.Num(); ++OutIdx)
+	// We need to pop new output data only if results time is beyond the latest cached output's step end time
+	// Otherwise we can still use the ones we have stored in OutputRecord to interpolate
+	// OutputRecord stores FChaosSimModuleManagerAsyncOutput which "InternalTime" si the time at the BEGINNING of the step that produced that output
+	const double LatestOutputResultsTime = OutputRecord.GetLatestOutputStartTime() + AsyncDt;
+	if (ResultsTime > LatestOutputResultsTime)
 	{
-		if (FChaosSimModuleManagerAsyncOutput* AsyncOutput = PendingOutputs[OutIdx].Get())
+		Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput> NextAsyncOutput;
+		while ((NextAsyncOutput = AsyncCallback->PopOutputData_External()))
 		{
-			for (int32 VehicleIdx = 0; VehicleIdx < AsyncOutput->VehicleOutputs.Num(); ++VehicleIdx)
+			// We process all events we find to never miss one
+			for (int32 VehicleIdx = 0; VehicleIdx < NextAsyncOutput->VehicleOutputs.Num(); ++VehicleIdx)
 			{
-				TArray<Chaos::FCreatedModule>& NewlyCreatedModuleGuids = AsyncOutput->VehicleOutputs[VehicleIdx]->VehicleSimOutput.NewlyCreatedModuleGuids;
-
+				TArray<Chaos::FCreatedModule>& NewlyCreatedModuleGuids = NextAsyncOutput->VehicleOutputs[VehicleIdx]->VehicleSimOutput.NewlyCreatedModuleGuids;
 				if (NewlyCreatedModuleGuids.Num() > 0 && VehicleIdx < CombinedNewlyCreatedModuleGuids.Num())
 				{
 					CombinedNewlyCreatedModuleGuids[VehicleIdx].ModuleEvents.Append(NewlyCreatedModuleGuids);
 				}
 			}
+			OutputRecord.ConsumeOutput(MoveTemp(NextAsyncOutput));
 		}
 	}
 
-	// Since we are in pre-physics, delta seconds is not accounted for in external time yet
-	const double ResultsTime = AsyncCallback->GetSolver()->GetPhysicsResultsTime_External();
-
-	// Find index of first non-consumable output (first one after current time)
-	int32 LastOutputIdx = 0;
-	for (; LastOutputIdx < PendingOutputs.Num(); ++LastOutputIdx)
+	FChaosSimModuleManagerAsyncOutput* PreviousOutput = OutputRecord.GetPreviousOutput();
+	FChaosSimModuleManagerAsyncOutput* NextOutput = OutputRecord.GetNextOutput();
+	UWorld* World = Scene.GetOwningWorld();
+	FChaosSimModuleManagerAsyncInput* AsyncInput = AsyncCallback->GetProducerInputData_External();
+	if (World && PreviousOutput && AsyncInput)
 	{
-		if (PendingOutputs[LastOutputIdx]->InternalTime > ResultsTime)
-		{
-			break;
-		}
-	}
-
-	// Cache the last consumed output for interpolation
-	if (LastOutputIdx > 0)
-	{
-		LatestOutput = MoveTemp(PendingOutputs[LastOutputIdx - 1]);
-	}
-
-	// Remove all consumed outputs
-	{
-		TArray<Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput>> NewPendingOutputs;
-		for (int32 OutputIdx = LastOutputIdx; OutputIdx < PendingOutputs.Num(); ++OutputIdx)
-		{
-			NewPendingOutputs.Emplace(MoveTemp(PendingOutputs[OutputIdx]));
-		}
-		PendingOutputs = MoveTemp(NewPendingOutputs);
-	}
-
-	// It's possible we will end up multiple frames ahead of output, take the latest ready output.
-	Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput> AsyncOutput;
-	Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput> AsyncOutputLatest;
-	while ((AsyncOutputLatest = AsyncCallback->PopOutputData_External()))
-	{
-		AsyncOutput = MoveTemp(AsyncOutputLatest);
-	}
-
-	if (UWorld* World = Scene.GetOwningWorld())
-	{
-		int32 NumVehiclesInActiveBatch = 0;
+		// InternalTime is the time at the beginning of the step, not at the end, whereas ResultsTime is the end time of the step (where we got to by taking the step)
+		// OutputRecord deals with start times so we need to subtract AsyncDt from ResultsTime in what we pass to GetInterpolationFactor
+		const double InterpolationBaseTime = ResultsTime - AsyncDt;
+		float Alpha = OutputRecord.GetInterpolationFactor(InterpolationBaseTime);
 
 		for (TWeakObjectPtr<UModularVehicleBaseComponent>& Vehicle : CUVehicles)
 		{
 			TStrongObjectPtr<UModularVehicleBaseComponent> StrongPtr = Vehicle.Pin();
 			if (StrongPtr.IsValid())
 			{
-				auto NextOutput = PendingOutputs.Num() > 0 ? PendingOutputs[0].Get() : nullptr;
-				float Alpha = 0.f;
-				if (NextOutput && LatestOutput)
-				{
-					const float Denom = NextOutput->InternalTime - LatestOutput->InternalTime;
-					if (Denom > SMALL_NUMBER)
-					{
-						Alpha = (ResultsTime - LatestOutput->InternalTime) / Denom;
-					}
-				}
-
-				AsyncInput->VehicleInputs.Add(StrongPtr->SetCurrentAsyncData(AsyncInput->VehicleInputs.Num(), LatestOutput.Get(), NextOutput, Alpha, Timestamp));
+				StrongPtr->SetCurrentAsyncData(AsyncInput->VehicleInputs.Num(), PreviousOutput, NextOutput, Alpha, Timestamp);
 			}
 		}
-
 	}
 
-	++Timestamp;
-
 	bool ForceSingleThread = !GSimModuleDebugParams.EnableMultithreading;
-
 	{
 		const TArray<TWeakObjectPtr<UModularVehicleBaseComponent>>& AwakeVehiclesBatch = CUVehicles;
 		const TArray<Chaos::FCreatedModules>& ModuleEvents = CombinedNewlyCreatedModuleGuids;
-		auto LambdaParallelUpdate2 = [DeltaSeconds, &AwakeVehiclesBatch, &ModuleEvents](int32 Idx)
+		auto LambdaParallelUpdate2 = [&AwakeVehiclesBatch, &ModuleEvents](int32 Idx)
 			{
 				TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle = AwakeVehiclesBatch[Idx];
 				TStrongObjectPtr<UModularVehicleBaseComponent> StrongPtr = Vehicle.Pin();
 				if (StrongPtr.IsValid())
 				{
-					StrongPtr->ParallelUpdate(DeltaSeconds, ModuleEvents[Idx]); // gets output state from PT
+					StrongPtr->ParallelUpdate(ModuleEvents[Idx]); // gets output state from PT
 				}
 			};
 

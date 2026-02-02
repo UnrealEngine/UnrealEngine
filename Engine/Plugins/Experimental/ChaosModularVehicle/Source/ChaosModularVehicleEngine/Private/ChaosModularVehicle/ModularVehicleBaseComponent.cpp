@@ -120,11 +120,34 @@ bool UModularVehicleBaseComponent::IsLocallyControlled() const
 	return false;
 }
 
-void UModularVehicleBaseComponent::ProduceInput(int32 PhysicsStep, int32 NumSteps)
+void UModularVehicleBaseComponent::ProduceInput(int32 PhysicsStep, int32 NumSteps, FModularVehicleAsyncInput* AsyncInput)
 {
 	if (InputProducer)
 	{
 		InputProducer->ProduceInput(PhysicsStep, NumSteps, InputNameMap, InputsContainer);
+	}
+
+	if (AsyncInput && GetPhysicsProxy())
+	{
+		AsyncInput->SetVehicle(this);
+		CurAsyncInput = AsyncInput;
+		AsyncInput->Proxy = GetPhysicsProxy();
+		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake = bKeepVehicleAwake;
+
+		// All control inputs
+		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.Container = InputsContainer;
+
+		FCollisionQueryParams TraceParams(NAME_None, FCollisionQueryParams::GetUnknownStatId(), false, nullptr);
+		TraceParams.bReturnPhysicalMaterial = true;	// we need this to get the surface friction coefficient
+		TraceParams.AddIgnoredActors(ActorsToIgnore);
+		TraceParams.bTraceComplex = bSuspensionTraceComplex;
+		AsyncInput->PhysicsInputs.CollisionChannel = SuspensionCollisionChannel;
+		AsyncInput->PhysicsInputs.TraceParams = TraceParams;
+		AsyncInput->PhysicsInputs.TraceCollisionResponse = SuspensionTraceCollisionResponses;
+		AsyncInput->PhysicsInputs.TraceType = TraceType;
+
+		// game state container
+		AsyncInput->PhysicsInputs.StateInputs.StateInputContainer = StateInputContainer;
 	}
 }
 
@@ -847,23 +870,18 @@ void UModularVehicleBaseComponent::ServerUpdateState_Implementation(const FModul
 }
 
 
-TUniquePtr<FModularVehicleAsyncInput> UModularVehicleBaseComponent::SetCurrentAsyncData(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp)
+void UModularVehicleBaseComponent::SetCurrentAsyncData(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp)
 {
-	TUniquePtr<FModularVehicleAsyncInput> CurInput = MakeUnique<FModularVehicleAsyncInput>();
-	SetCurrentAsyncDataInternal(CurInput.Get(), InputIdx, CurOutput, NextOutput, Alpha, VehicleManagerTimestamp);
-	return CurInput;
+	SetCurrentAsyncDataInternal(InputIdx, CurOutput, NextOutput, Alpha, VehicleManagerTimestamp);
 }
 
 /************************************************************************/
 /* Setup the current async I/O data                                     */
 /************************************************************************/
-void UModularVehicleBaseComponent::SetCurrentAsyncDataInternal(FModularVehicleAsyncInput* CurInput, int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp)
+void UModularVehicleBaseComponent::SetCurrentAsyncDataInternal(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp)
 {
-	ensure(CurAsyncInput == nullptr);	//should be reset after it was filled
 	ensure(CurAsyncOutput == nullptr);	//should get reset after update is done
 
-	CurAsyncInput = CurInput;
-	CurAsyncInput->SetVehicle(this);
 	NextAsyncOutput = nullptr;
 	OutputInterpAlpha = 0.f;
 
@@ -977,7 +995,7 @@ void UModularVehicleBaseComponent::SetClusterComponent(UClusterUnionComponent* I
 /***************************************************************************/
 /* READ OUTPUT DATA - Access the async output data from the Physics Thread */
 /***************************************************************************/
-void UModularVehicleBaseComponent::ParallelUpdate(const float DeltaTime, const Chaos::FCreatedModules& ModuleEvents)
+void UModularVehicleBaseComponent::ParallelUpdate(const Chaos::FCreatedModules& ModuleEvents)
 {
 	if (FModularVehicleAsyncOutput* CurrentOutput = static_cast<FModularVehicleAsyncOutput*>(CurAsyncOutput))
 	{
@@ -1098,38 +1116,10 @@ void UModularVehicleBaseComponent::ParallelUpdate(const float DeltaTime, const C
 }
 
 
-/************************************************************************/
-/* PASS ANY INPUTS TO THE PHYSICS THREAD SIMULATION IN HERE             */
-/************************************************************************/
 void UModularVehicleBaseComponent::Update(float DeltaTime)
 {
-	if (CurAsyncInput && GetPhysicsProxy())
-	{
-
-		CurAsyncInput->Proxy = GetPhysicsProxy();
-
-		FModularVehicleAsyncInput* AsyncInput = static_cast<FModularVehicleAsyncInput*>(CurAsyncInput);
-
-		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake = bKeepVehicleAwake;
-
-		// All control inputs
-		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.Container = InputsContainer;
-
-		FCollisionQueryParams TraceParams(NAME_None, FCollisionQueryParams::GetUnknownStatId(), false, nullptr);
-		TraceParams.bReturnPhysicalMaterial = true;	// we need this to get the surface friction coefficient
-		TraceParams.AddIgnoredActors(ActorsToIgnore);
-		TraceParams.bTraceComplex = bSuspensionTraceComplex;
-		AsyncInput->PhysicsInputs.CollisionChannel = SuspensionCollisionChannel;
-		AsyncInput->PhysicsInputs.TraceParams = TraceParams;
-		AsyncInput->PhysicsInputs.TraceCollisionResponse = SuspensionTraceCollisionResponses;
-		AsyncInput->PhysicsInputs.TraceType = TraceType;
-
-		// game state container
-		AsyncInput->PhysicsInputs.StateInputs.StateInputContainer = StateInputContainer;
 }
 
-
-}
 
 void UModularVehicleBaseComponent::PostUpdate()
 {

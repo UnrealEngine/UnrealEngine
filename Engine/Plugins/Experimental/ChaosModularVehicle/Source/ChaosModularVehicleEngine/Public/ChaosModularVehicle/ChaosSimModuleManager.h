@@ -18,6 +18,38 @@ class AHUD;
 class FPhysScene_Chaos;
 struct FChaosSimModuleManagerAsyncOutput;
 
+// Helper class to store physics async output results
+// Todo: generalize this as a Chaos helper template class
+class FSimModuleOutputRecord
+{
+public:
+	// Consumes an async output. Assumes the output is dated later than previously consumed outputs.
+	// Uses move semantics, and will replace the oldest stored output.
+	void ConsumeOutput(Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput>&& Output);
+
+	// Returns the oldest stored output
+	const FChaosSimModuleManagerAsyncOutput* GetPreviousOutput() const;
+	FChaosSimModuleManagerAsyncOutput* GetPreviousOutput();
+
+	// Returns the most recent stored output
+	const FChaosSimModuleManagerAsyncOutput* GetNextOutput() const;
+	FChaosSimModuleManagerAsyncOutput* GetNextOutput();
+
+	// Returns the start time (InternalTime) of the most recent output
+	double GetLatestOutputStartTime() const;
+
+	// Returns the interpolation factor
+	double GetInterpolationFactor(double AtInternalTime) const;
+
+	// Clears (and deletes) stored outputs
+	void Clear();
+
+private:
+	Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput> CachedOutput_0;
+	Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput> CachedOutput_1;
+	bool bPreviousOutputIs0 = true;
+};
+
 class FChaosSimModuleManager
 {
 public:
@@ -65,7 +97,7 @@ public:
 	/** Called on GT but before Physics thread runs - PT tick rate */
 	UE_API void InjectInputs_External(int32 PhysicsStep, int32 NumSteps);
 
-	UE_API void ParallelUpdateVehicles(float DeltaSeconds);
+	UE_API void ParallelUpdateVehicles();
 
 	/** Find a vehicle manager from an FPhysScene */
 	static UE_API FChaosSimModuleManager* GetManagerFromScene(FPhysScene* PhysScene);
@@ -99,10 +131,8 @@ private:
 	int32 Timestamp;
 	int32 SubStepCount;
 
-	// async input/output state
-	TArray<Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput>> PendingOutputs;
-	Chaos::TSimCallbackOutputHandle<FChaosSimModuleManagerAsyncOutput> LatestOutput;
-
+	// Record used to store the two most recent outputs which time surrounds the time we interpolate at
+	FSimModuleOutputRecord OutputRecord;
 };
 
 #undef UE_API
