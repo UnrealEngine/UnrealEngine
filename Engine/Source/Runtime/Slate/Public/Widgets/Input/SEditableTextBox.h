@@ -23,6 +23,12 @@ class SHorizontalBox;
 enum class ETextFlowDirection : uint8;
 enum class ETextShapingMethod : uint8;
 
+template <>
+struct TWidgetTypeTraits<class SEditableTextBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Editable text box widget
  */

@@ -27,6 +27,12 @@ enum class ETextShapingMethod : uint8;
 
 #if WITH_FANCY_TEXT
 
+template <>
+struct TWidgetTypeTraits<class SMultiLineEditableTextBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Editable text box widget
  */
@@ -514,7 +520,7 @@ protected:
 protected:
 
 	/** Editable text widget */
-	TSharedPtr< SMultiLineEditableText > EditableText;
+	TSharedPtr<SMultiLineEditableText> EditableText;
 
 	/** Padding (overrides style) */
 	TAttribute<FMargin> PaddingOverride;
@@ -544,7 +550,7 @@ protected:
 	TAttribute<int32> MaximumLength;
 
 	/** Whether to disable the context menu */
-	TAttribute< bool > AllowContextMenu;
+	TAttribute<bool> AllowContextMenu;
 
 	/** Whether to select work on mouse double click */
 	TAttribute<bool> bSelectWordOnMouseDoubleClick;

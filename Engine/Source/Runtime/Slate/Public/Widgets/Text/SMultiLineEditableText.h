@@ -38,9 +38,16 @@ enum class ETextShapingMethod : uint8;
 class ITextLayoutMarshaller;
 class FSlateEditableTextLayout;
 
+template <>
+struct TWidgetTypeTraits<class SMultiLineEditableText>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** An editable text widget that supports multiple lines and soft word-wrapping. */
 class SMultiLineEditableText : public SWidget, public ISlateEditableTextWidget
 {
+	SLATE_DECLARE_WIDGET_API(SMultiLineEditableText, SWidget, SLATE_API)
 public:
 
 	/** Used to merge multiple text edit transactions within a scope */
@@ -79,7 +86,6 @@ public:
 		, _LineHeightPercentage( 1.0f )
 		, _ApplyLineHeightToBottomLine( true )
 		, _Justification( ETextJustify::Left )
-		, _IsReadOnly(false)
 		, _OnTextChanged()
 		, _OnTextCommitted()
 		, _AllowMultiLine(true)
@@ -488,6 +494,10 @@ public:
 	SLATE_API void ForceScroll(int32 UserIndex, float ScrollAxisMagnitude);
 
 protected:
+	/** Synchronize the text style currently set (including from overrides) and update the text layout if required */
+	SLATE_API void SynchronizeTextStyle();
+
+protected:
 	//~ Begin SWidget Interface
 	SLATE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	SLATE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
@@ -520,6 +530,7 @@ protected:
 
 public:
 	//~ Begin ISlateEditableTextWidget Interface
+	SLATE_API virtual bool IsWidgetConstructed() const override;
 	SLATE_API virtual bool IsTextReadOnly() const override;
 	SLATE_API virtual bool IsTextPassword() const override;
 	SLATE_API virtual bool IsMultiLineTextEdit() const override;
@@ -561,6 +572,12 @@ protected:
 	SLATE_API void EndEditTransaction();
 
 protected:
+	TSlateAttributeRef<FSlateFontInfo> GetFontAttribute() const
+	{
+		return TSlateAttributeRef<FSlateFontInfo>{SharedThis(this), FontAttribute};
+	}
+
+protected:
 #if WITH_EDITORONLY_DATA
 	/** The text layout that deals with the editable text */
 	UE_DEPRECATED(5.8, "Use SlateEditableTextLayout, this variable will never be set.")
@@ -590,8 +607,11 @@ protected:
 	/** Whether the context menu can be opened */
 	TAttribute<bool> bAllowContextMenu;
 
+#if WITH_EDITORONLY_DATA
 	/** Sets whether this text box can actually be modified interactively by the user */
-	TAttribute<bool> bIsReadOnly;
+	UE_DEPRECATED(5.8, "Use SetIsReadOnly / IsTextReadOnly")
+	TSlateDeprecatedTAttribute<bool> bIsReadOnly;
+#endif
 
 	/** Delegate to call before a context menu is opened */
 	FOnContextMenuOpening OnContextMenuOpening;
@@ -655,6 +675,11 @@ protected:
 
 	/** The message action to take when the virtual keyboard is dismissed by the user */
 	TAttribute<EVirtualKeyboardDismissAction> VirtualKeyboardDismissAction;
+
+private:
+	/** The font used to draw the text */
+	TSlateAttribute<FSlateFontInfo> FontAttribute;
+	bool bIsFontAttrSet = false;
 };
 
 #endif //WITH_FANCY_TEXT

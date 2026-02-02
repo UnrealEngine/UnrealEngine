@@ -14,19 +14,35 @@
 #include "Types/ReflectionMetadata.h"
 #include "Types/TrackedMetaData.h"
 
+SLATE_IMPLEMENT_WIDGET(SMultiLineEditableText)
+void SMultiLineEditableText::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	struct FInvalidation
+	{
+		static void SynchronizeTextStyle(SWidget& OwningWidget)
+		{
+			SMultiLineEditableText& MultiLineEditableText = static_cast<SMultiLineEditableText&>(OwningWidget);
+			MultiLineEditableText.SynchronizeTextStyle();
+		}
+	};
+
+	FSlateEditableTextLayout::RegisterNestedAttributes<&SMultiLineEditableText::SlateEditableTextLayout>(AttributeInitializer);
+
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, FontAttribute, EInvalidateWidgetReason::Layout)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::SynchronizeTextStyle));
+}
+
 SMultiLineEditableText::SMultiLineEditableText()
 	: SlateEditableTextLayout(*this)
 	, bSelectAllTextWhenFocused(false)
-	, bIsReadOnly(false)
 	, AmountScrolledWhileRightMouseDown(0.0f)
 	, bIsSoftwareCursor(false)
+	, FontAttribute(*this)
 {
 }
 
 void SMultiLineEditableText::Construct( const FArguments& InArgs )
 {
-	bIsReadOnly = InArgs._IsReadOnly;
-
 	OnIsTypedCharValid = InArgs._OnIsTypedCharValid;
 	OnTextChangedCallback = InArgs._OnTextChanged;
 	OnTextCommittedCallback = InArgs._OnTextCommitted;
@@ -67,19 +83,13 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 		VScrollBar->SetOnUserScrolled(FOnUserScrolled::CreateSP(this, &SMultiLineEditableText::OnVScrollBarMoved));
 	}
 
-	FTextBlockStyle TextStyle = *InArgs._TextStyle;
-	if (InArgs._Font.IsSet() || InArgs._Font.IsBound())
-	{
-		TextStyle.SetFont(InArgs._Font.Get());
-	}
-
 	TSharedPtr<ITextLayoutMarshaller> Marshaller = InArgs._Marshaller;
 	if (!Marshaller.IsValid())
 	{
 		Marshaller = FPlainTextLayoutMarshaller::Create();
 	}
 
-	SlateEditableTextLayout.Construct(InArgs._Text, TextStyle, InArgs._TextShapingMethod, InArgs._TextFlowDirection, InArgs._CreateSlateTextLayout, Marshaller.ToSharedRef(), Marshaller.ToSharedRef());
+	SlateEditableTextLayout.Construct(InArgs._Text, *InArgs._TextStyle, InArgs._TextShapingMethod, InArgs._TextFlowDirection, InArgs._CreateSlateTextLayout, Marshaller.ToSharedRef(), Marshaller.ToSharedRef());
 	SlateEditableTextLayout.SetHintText(InArgs._HintText);
 	SlateEditableTextLayout.SetSearchText(InArgs._SearchText);
 	SlateEditableTextLayout.SetTextWrapping(InArgs._WrapTextAt, InArgs._AutoWrapText, InArgs._WrappingPolicy);
@@ -93,6 +103,9 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 	{
 		SlateEditableTextLayout.SetOnAllFontFacesFinishLoadingDelegate(InArgs._OnAllFontFacesFinishLoading);
 	}
+
+	SetIsReadOnly(InArgs._IsReadOnly);
+	SetFont(InArgs._Font);
 
 	// build context menu extender
 	MenuExtender = MakeShareable(new FExtender);
@@ -177,15 +190,13 @@ void SMultiLineEditableText::SetTextStyle(const FTextBlockStyle* InTextStyle)
 
 void SMultiLineEditableText::SetFont(TAttribute<FSlateFontInfo> InNewFont)
 {
-	FTextBlockStyle TextStyle = SlateEditableTextLayout.GetTextStyle();
-	TextStyle.SetFont(InNewFont.Get(TextStyle.Font));
-	SlateEditableTextLayout.SetTextStyle(TextStyle);
+	bIsFontAttrSet = InNewFont.IsSet();
+	FontAttribute.Assign(*this, MoveTemp(InNewFont));
 }
 
 FSlateFontInfo SMultiLineEditableText::GetFont() const
 {
-	FTextBlockStyle TextStyle = SlateEditableTextLayout.GetTextStyle();
-	return TextStyle.Font;
+	return bIsFontAttrSet ? FontAttribute.Get() : SlateEditableTextLayout.GetTextStyle().Font;
 }
 
 void SMultiLineEditableText::SetTextShapingMethod(const TOptional<ETextShapingMethod>& InTextShapingMethod)
@@ -250,7 +261,7 @@ void SMultiLineEditableText::SetVirtualKeyboardDismissAction(TAttribute<EVirtual
 
 void SMultiLineEditableText::SetIsReadOnly(TAttribute<bool> InIsReadOnly)
 {
-	bIsReadOnly = MoveTemp(InIsReadOnly);
+	SlateEditableTextLayout.SetIsReadOnly(MoveTemp(InIsReadOnly));
 }
 
 void SMultiLineEditableText::SetSelectAllTextWhenFocused(TAttribute<bool> InSelectAllTextWhenFocused)
@@ -295,9 +306,14 @@ void SMultiLineEditableText::OnVScrollBarMoved(const float InScrollOffsetFractio
 	OnVScrollBarUserScrolled.ExecuteIfBound(InScrollOffsetFraction);
 }
 
+bool SMultiLineEditableText::IsWidgetConstructed() const
+{
+	return IsConstructed();
+}
+
 bool SMultiLineEditableText::IsTextReadOnly() const
 {
-	return bIsReadOnly.Get(false);
+	return SlateEditableTextLayout.GetIsReadOnly();
 }
 
 bool SMultiLineEditableText::IsTextPassword() const
@@ -637,6 +653,30 @@ void SMultiLineEditableText::ForceScroll(int32 UserIndex, float ScrollAxisMagnit
 	OnMouseWheel(CachedGeom, FPointerEvent(UserIndex, 0, ScrollPos, ScrollPos, PressedKeys, EKeys::Invalid, ScrollAxisMagnitude, FModifierKeysState()));
 }
 
+void SMultiLineEditableText::SynchronizeTextStyle()
+{
+	// Has the style used for this editable text changed?
+	bool bTextStyleChanged = false;
+	FTextBlockStyle NewTextStyle = SlateEditableTextLayout.GetTextStyle();
+
+	// Sync from the font override
+	if (bIsFontAttrSet)
+	{
+		const FSlateFontInfo& NewFontInfo = FontAttribute.Get();
+		if (!NewTextStyle.Font.IsIdenticalTo(NewFontInfo))
+		{
+			NewTextStyle.Font = NewFontInfo;
+			bTextStyleChanged = true;
+		}
+	}
+
+	if (bTextStyleChanged)
+	{
+		SlateEditableTextLayout.SetTextStyle(NewTextStyle);
+		SlateEditableTextLayout.ForceRefreshTextLayout(SlateEditableTextLayout.GetEditableText());
+	}
+}
+
 void SMultiLineEditableText::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	SlateEditableTextLayout.Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
@@ -677,6 +717,7 @@ int32 SMultiLineEditableText::OnPaint( const FPaintArgs& Args, const FGeometry& 
 
 void SMultiLineEditableText::CacheDesiredSize(float LayoutScaleMultiplier)
 {
+	SynchronizeTextStyle();
 	SlateEditableTextLayout.CacheDesiredSize(LayoutScaleMultiplier);
 	SWidget::CacheDesiredSize(LayoutScaleMultiplier);
 }
@@ -859,9 +900,7 @@ bool SMultiLineEditableText::IsInteractable() const
 bool SMultiLineEditableText::ComputeVolatility() const
 {
 	return SWidget::ComputeVolatility()
-		|| HasKeyboardFocus()
-		|| SlateEditableTextLayout.ComputeVolatility()
-		|| bIsReadOnly.IsBound();
+		|| SlateEditableTextLayout.ComputeVolatility();
 }
 
 bool SMultiLineEditableText::IsRightClickScrolling() const

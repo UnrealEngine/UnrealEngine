@@ -34,11 +34,18 @@ enum class ETextShapingMethod : uint8;
 
 DECLARE_DELEGATE_TwoParams(FOnCursorMovedWithSelection, const FTextLocation&, const FTextSelection&);
 
+template <>
+struct TWidgetTypeTraits<class SEditableText>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Editable text widget
  */
 class SEditableText : public SWidget, public ISlateEditableTextWidget
 {
+	SLATE_DECLARE_WIDGET_API(SEditableText, SWidget, SLATE_API)
 public:
 	SLATE_BEGIN_ARGS( SEditableText )
 		: _Text()
@@ -459,6 +466,7 @@ protected:
 
 public:
 	//~ Begin ISlateEditableTextWidget Interface
+	SLATE_API virtual bool IsWidgetConstructed() const override;
 	SLATE_API virtual bool IsTextReadOnly() const override;
 	SLATE_API virtual bool IsTextPassword() const override;
 	SLATE_API virtual bool IsMultiLineTextEdit() const override;
@@ -493,6 +501,37 @@ protected:
 	//~ End ISlateEditableTextWidget Interface
 
 protected:
+	SLATE_API ETextJustify::Type GetJustification() const;
+
+	TSlateAttributeRef<FSlateFontInfo> GetFontAttribute() const
+	{
+		return TSlateAttributeRef<FSlateFontInfo>{SharedThis(this), FontAttribute};
+	}
+
+	SLATE_API FSlateColor GetColorAndOpacity() const;
+	TSlateAttributeRef<FSlateColor> GetColorAndOpacityAttribute() const
+	{
+		return TSlateAttributeRef<FSlateColor>{SharedThis(this), ColorAndOpacityAttribute};
+	}
+
+	SLATE_API const FSlateBrush* GetBackgroundImageSelected() const;
+	TSlateAttributeRef<const FSlateBrush*> GetBackgroundImageSelectedAttribute() const
+	{
+		return TSlateAttributeRef<const FSlateBrush*>{SharedThis(this), BackgroundImageSelectedAttribute};
+	}
+
+	TSlateAttributeRef<bool> GetIsPasswordAttribute() const
+	{
+		return TSlateAttributeRef<bool>{SharedThis(this), bIsPasswordAttribute};
+	}
+
+	SLATE_API float GetMinDesiredWidth() const;
+	TSlateAttributeRef<float> GetMinDesiredWidthAttribute() const
+	{
+		return TSlateAttributeRef<float>{SharedThis(this), MinDesiredWidthAttribute};
+	}
+
+protected:
 	/** Text marshaller used by the editable text layout */
 	TSharedPtr<FPlainTextLayoutMarshaller> PlainTextMarshaller;
 
@@ -504,20 +543,27 @@ protected:
 	/** The text layout that deals with the editable text */
 	FSlateEditableTextLayout SlateEditableTextLayout;
 
+#if WITH_EDITORONLY_DATA
 	/** The font used to draw the text */
-	TAttribute<FSlateFontInfo> Font;
+	UE_DEPRECATED(5.8, "Use SetFont / GetFont / GetFontAttribute")
+	TSlateDeprecatedTAttribute<FSlateFontInfo> Font;
 
 	/** Text color and opacity */
-	TAttribute<FSlateColor> ColorAndOpacity;
+	UE_DEPRECATED(5.8, "Use SetColorAndOpacity / GetColorAndOpacity / GetColorAndOpacityAttribute")
+	TSlateDeprecatedTAttribute<FSlateColor> ColorAndOpacity;
 
 	/** Background image for the selected text */
-	TAttribute<const FSlateBrush*> BackgroundImageSelected;
+	UE_DEPRECATED(5.8, "Use SetBackgroundImageSelected / GetBackgroundImageSelected / GetBackgroundImageSelectedAttribute")
+	TSlateDeprecatedTAttribute<const FSlateBrush*> BackgroundImageSelected;
 
 	/** Sets whether this text box can actually be modified interactively by the user */
-	TAttribute<bool> bIsReadOnly;
+	UE_DEPRECATED(5.8, "Use SetIsReadOnly / IsTextReadOnly")
+	TSlateDeprecatedTAttribute<bool> bIsReadOnly;
 
 	/** Sets whether this text box is for storing a password */
-	TAttribute<bool> bIsPassword;
+	UE_DEPRECATED(5.8, "Use SetIsPassword / IsTextPassword / GetIsPasswordAttribute")
+	TSlateDeprecatedTAttribute<bool> bIsPassword;
+#endif
 
 	/** Workaround as we loose focus when the auto completion closes. */
 	TAttribute<bool> bIsCaretMovedWhenGainFocus;
@@ -561,8 +607,11 @@ protected:
 	/** Called whenever the user's selection and/or cursor position of the text has changed. */
 	FOnCursorMovedWithSelection OnCursorMovedWithSelectionCallback;
 
+#if WITH_EDITORONLY_DATA
 	/** Prevents the editable text from being smaller than desired in certain cases (e.g. when it is empty) */
-	TAttribute<float> MinDesiredWidth;
+	UE_DEPRECATED(5.8, "Use SetMinDesiredWidth / GetMinDesiredWidth / GetMinDesiredWidthAttribute")
+	TSlateDeprecatedTAttribute<float> MinDesiredWidth;
+#endif
 
 	/** Menu extender for right-click context menu */
 	TSharedPtr<FExtender> MenuExtender;
@@ -590,4 +639,23 @@ protected:
 
 	/** Additional options used by the virtual keyboard summoned by this widget */
 	FVirtualKeyboardOptions VirtualKeyboardOptions;
+
+private:
+	/** The font used to draw the text */
+	TSlateAttribute<FSlateFontInfo> FontAttribute;
+	bool bIsFontAttrSet = false;
+
+	/** Text color and opacity */
+	TSlateAttribute<FSlateColor> ColorAndOpacityAttribute;
+	bool bIsColorAndOpacityAttrSet = false;
+
+	/** Background image for the selected text */
+	TSlateAttribute<const FSlateBrush*> BackgroundImageSelectedAttribute;
+	bool bIsBackgroundImageSelectedAttrSet = false;
+
+	/** Sets whether this text box is for storing a password */
+	TSlateAttribute<bool> bIsPasswordAttribute;
+
+	/** Prevents the editable text from being smaller than desired in certain cases (e.g. when it is empty) */
+	TSlateAttribute<float> MinDesiredWidthAttribute;
 };

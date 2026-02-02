@@ -19,6 +19,7 @@
 #include "Widgets/Text/SlateEditableTextTypes.h"
 #include "Framework/Text/SlateTextLayoutFactory.h"
 #include "GenericPlatform/ITextInputMethodSystem.h"
+#include "Types/SlateNestedAttribute.h"
 
 class FArrangedChildren;
 class FExtender;
@@ -33,9 +34,32 @@ enum class ETextShapingMethod : uint8;
 enum class EFontFacesLoadingPaintPolicy : uint8;
 
 /** Class to handle the cached layout of SEditableText/SMultiLineEditableText by proxying around a FTextLayout */
-class FSlateEditableTextLayout
+class FSlateEditableTextLayout : public FSlateNestedAttributeContainer
 {
 public:
+	template<auto InPointerToAttributeOwner>
+	static void RegisterNestedAttributes(FSlateAttributeInitializer& AttributeInitializer)
+	{
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, BoundText, EInvalidateWidgetReason::Layout)
+			.OnValueChanged_Static(OnBoundTextChanged);
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, HintText, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, HintTextOpacity, EInvalidateWidgetReason::Paint);
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, BoundSearchText, EInvalidateWidgetReason::Layout)
+			.OnValueChanged_Static(OnBoundSearchTextChanged);
+
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, bIsReadOnlyAttribute, EInvalidateWidgetReason::PaintAndVolatility)
+			.OnValueChanged_Static(OnIsReadOnlyChanged);
+
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, WrapTextAt, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, AutoWrapText, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, WrappingPolicy, EInvalidateWidgetReason::Layout);
+
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, Margin, EInvalidateWidgetReason::Layout);
+
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, Justification, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, LineHeightPercentage, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToAttributeOwner, ApplyLineHeightToBottomLine, EInvalidateWidgetReason::Layout);
+	}
 
 	template<typename RealWidgetType>
 	UE_DEPRECATED(5.8, "Use the other base constructor and call Construct during widget construction")
@@ -49,9 +73,21 @@ public:
 	template<typename RealWidgetType>
 	FSlateEditableTextLayout(RealWidgetType& InOwnerWidget)
 		: OwnerWidget(&InOwnerWidget)
+		, BoundText(InOwnerWidget, FText::GetEmpty())
 		, bWasPasswordLastTick(false)
+		, HintText(InOwnerWidget, FText::GetEmpty())
+		, HintTextOpacity(InOwnerWidget, 0.35f)
+		, BoundSearchText(InOwnerWidget, FText::GetEmpty())
 		, SearchCase(ESearchCase::IgnoreCase)
 		, CurrentSearchResultIndex(0)
+		, bIsReadOnlyAttribute(InOwnerWidget, false)
+		, WrapTextAt(InOwnerWidget, 0.0f)
+		, AutoWrapText(InOwnerWidget, false)
+		, WrappingPolicy(InOwnerWidget, ETextWrappingPolicy::DefaultWrapping)
+		, Margin(InOwnerWidget, FMargin(0))
+		, Justification(InOwnerWidget, ETextJustify::Left)
+		, LineHeightPercentage(InOwnerWidget, 1.0f)
+		, ApplyLineHeightToBottomLine(InOwnerWidget, false)
 		, bHasRegisteredTextInputMethodContext(false)
 		, PreferredCursorScreenOffsetInLine(0)
 		, CurrentUndoLevel(0)
@@ -63,6 +99,7 @@ public:
 		, bTextCommittedByVirtualKeyboard(false)
 		, VirtualKeyboardTextCommitType()
 		, bSelectionChangedExternally(false)
+		, bForceBoundTextReview(false)
 		, ExternalSelectionStart(0)
 		, ExternalSelectionEnd(0)
 	{
@@ -82,18 +119,21 @@ public:
 
 	SLATE_API void SetSearchText(TAttribute<FText> InSearchText);
 	SLATE_API FText GetSearchText() const;
-	
+
 	/** Get the index of the search result (0 if none) */
 	SLATE_API int32 GetSearchResultIndex() const;
-	
+
 	/** Get the total number of search results (0 if none) */
 	SLATE_API int32 GetNumSearchResults() const;
 
 	SLATE_API void SetTextStyle(const FTextBlockStyle& InTextStyle);
 	SLATE_API const FTextBlockStyle& GetTextStyle() const;
-	
+
 	SLATE_API void SetHintTextOpacity(TAttribute<float> InOpacity);
 	SLATE_API float GetHintTextOpacity() const;
+
+	SLATE_API void SetIsReadOnly(TAttribute<bool> InIsReadOnly);
+	SLATE_API bool GetIsReadOnly() const;
 
 	/** Get the number of Text Lines */
 	UE_DEPRECATED(5.8, "Use the const version instead.")
@@ -481,7 +521,23 @@ public:
 
 	/** Sets the paint policy to use for text if the font faces are still async loading. */
 	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
+
 private:
+	/** Function called when the BoundText attribute changes. */
+	static void OnBoundTextChanged(SWidget& Widget, FSlateEditableTextLayout& SlateTextLayout)
+	{
+		SlateTextLayout.OnBoundTextChanged();
+	}
+
+	/** Function called when the BoundText attribute changes or called manually from SetText. Will call the Widget's OnTextChanged */
+	void OnBoundTextChanged();
+
+	/** Function called when the BoundSearchText attribute changes */
+	static void OnBoundSearchTextChanged(SWidget& Widget, FSlateEditableTextLayout& SlateTextLayout);
+
+	/** Function called when the bIsReadOnlyAttribute attribute changes */
+	static void OnIsReadOnlyChanged(SWidget& Widget, FSlateEditableTextLayout& SlateTextLayout);
+
 	/** Insert the given text at the current cursor position, correctly taking into account new line characters */
 	void InsertTextAtCursorImpl(const FString& InString);
 
@@ -612,7 +668,8 @@ private:
 	mutable FTextBlockStyle HintTextStyle;
 
 	/** The text displayed in this text block */
-	TAttribute<FText> BoundText;
+	TSlateNestedAttribute<FText> BoundText;
+	FText PreviousBoundText;
 
 	/** The state of BoundText last Tick() (used to allow updates when the text is changed) */
 	FTextSnapshot BoundTextLastTick;
@@ -621,13 +678,13 @@ private:
 	bool bWasPasswordLastTick;
 
 	/** The text that appears when there is no text in the text box */
-	TAttribute<FText> HintText;
+	TSlateNestedAttribute<FText> HintText;
 
 	/** Opacity of the hint text */
-	TAttribute<float> HintTextOpacity;
+	TSlateNestedAttribute<float> HintTextOpacity;
 
 	/** The text to be searched for */
-	TAttribute<FText> BoundSearchText;
+	TSlateNestedAttribute<FText> BoundSearchText;
 
 	/** The state of BoundSearchText last Tick() (used to allow updates when the text is changed) */
 	FTextSnapshot BoundSearchTextLastTick;
@@ -644,26 +701,29 @@ private:
 	/** The active search result index */ 
 	int32 CurrentSearchResultIndex;
 
+	/** Sets whether this text box can actually be modified interactively by the user */
+	TSlateNestedAttribute<bool> bIsReadOnlyAttribute;
+
 	/** Whether text wraps onto a new line when it's length exceeds this width; if this value is zero or negative, no wrapping occurs. */
-	TAttribute<float> WrapTextAt;
+	TSlateNestedAttribute<float> WrapTextAt;
 
 	/** True if we're wrapping text automatically based on the computed horizontal space for this widget */
-	TAttribute<bool> AutoWrapText;
+	TSlateNestedAttribute<bool> AutoWrapText;
 
 	/** The wrapping policy we're using */
-	TAttribute<ETextWrappingPolicy> WrappingPolicy;
+	TSlateNestedAttribute<ETextWrappingPolicy> WrappingPolicy;
 
 	/** The amount of blank space left around the edges of text area */
-	TAttribute<FMargin> Margin;
+	TSlateNestedAttribute<FMargin> Margin;
 
 	/** How the text should be aligned with the margin */
-	TAttribute<ETextJustify::Type> Justification;
+	TSlateNestedAttribute<ETextJustify::Type> Justification;
 
 	/** The amount to scale each lines height by */
-	TAttribute<float> LineHeightPercentage;
+	TSlateNestedAttribute<float> LineHeightPercentage;
 
 	/** Whether to leave extra space below the last line due to line height */
-	TAttribute<bool> ApplyLineHeightToBottomLine;
+	TSlateNestedAttribute<bool> ApplyLineHeightToBottomLine;
 
 	/** The information used to help identify who owns this text layout in the case of an error */
 	TAttribute<FString> DebugSourceInfo;
@@ -760,6 +820,9 @@ private:
 
 	/** Whether the cursor position has been changed externally*/
 	bool bSelectionChangedExternally;
+
+	/** Used in OnBoundTextChanged to assess if we need to force some text updates */
+	bool bForceBoundTextReview;
 
 	/** The boundaries of the external selection */
 	int ExternalSelectionStart;

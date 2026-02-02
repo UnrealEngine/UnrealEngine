@@ -28,7 +28,6 @@ SEditableTextBox::~SEditableTextBox() = default;
 void SEditableTextBox::Construct( const FArguments& InArgs )
 {
 	check (InArgs._Style);
-	SetStyle(InArgs._Style);
 
 	PaddingOverride = InArgs._Padding;
 	FontOverride = InArgs._Font;
@@ -97,6 +96,8 @@ void SEditableTextBox::Construct( const FArguments& InArgs )
 		]
 	);
 
+	SetStyle(InArgs._Style);
+
 	ErrorReporting = InArgs._ErrorReporting;
 	if ( ErrorReporting.IsValid() )
 	{
@@ -132,12 +133,7 @@ void SEditableTextBox::SetStyle(const FEditableTextBoxStyle* InStyle)
 
 void SEditableTextBox::SetTextBlockStyle(const FTextBlockStyle* InTextStyle)
 {
-	// The Construct() function will call this before EditableText exists,
-	// so we need a guard here to ignore that function call.
-	if (EditableText.IsValid())
-	{
-		EditableText->SetTextBlockStyle(InTextStyle);
-	}
+	EditableText->SetTextBlockStyle(InTextStyle);
 }
 
 void SEditableTextBox::SetText(TAttribute<FText> InNewText)
@@ -215,10 +211,7 @@ void SEditableTextBox::SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& I
 
 void SEditableTextBox::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
 {
-	if (EditableText)
-	{
-		EditableText->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
-	}
+	EditableText->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
 }
 
 bool SEditableTextBox::AnyTextSelected() const

@@ -34,7 +34,6 @@ namespace
 void SMultiLineEditableTextBox::Construct(const FArguments& InArgs)
 {
 	check (InArgs._Style);
-	SetStyle(InArgs._Style);
 
 	PaddingOverride = InArgs._Padding;
 	HScrollBarPaddingOverride = InArgs._HScrollBarPadding;
@@ -163,6 +162,8 @@ void SMultiLineEditableTextBox::Construct(const FArguments& InArgs)
 		]
 	);
 
+	SetStyle(InArgs._Style);
+
 	ErrorReporting = InArgs._ErrorReporting;
 	if ( ErrorReporting.IsValid() )
 	{
@@ -215,12 +216,7 @@ void SMultiLineEditableTextBox::SetStyle(const FEditableTextBoxStyle* InStyle)
 
 void SMultiLineEditableTextBox::SetTextStyle(const FTextBlockStyle* InTextStyle)
 {
-	// The Construct() function will call this before EditableText exists,
-	// so we need a guard here to ignore that function call.
-	if (EditableText.IsValid())
-	{
-		EditableText->SetTextStyle(InTextStyle);
-	}
+	EditableText->SetTextStyle(InTextStyle);
 }
 
 FMargin SMultiLineEditableTextBox::DeterminePadding() const
@@ -427,12 +423,9 @@ void SMultiLineEditableTextBox::SetIsReadOnly(TAttribute<bool> InIsReadOnly)
 	EditableText->SetIsReadOnly(MoveTemp(InIsReadOnly));
 }
 
-void SMultiLineEditableTextBox::SetFontFacesLoadingPaintPolicy( EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+void SMultiLineEditableTextBox::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
 {
-	if (EditableText)
-	{
-		EditableText->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
-	}
+	EditableText->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
 }
 
 void SMultiLineEditableTextBox::SetError(const FText& InError)

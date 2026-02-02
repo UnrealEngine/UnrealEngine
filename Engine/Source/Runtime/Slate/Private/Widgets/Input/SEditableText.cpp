@@ -12,8 +12,44 @@
 #include "Widgets/Accessibility/SlateAccessibleWidgets.h"
 #endif
 
+SLATE_IMPLEMENT_WIDGET(SEditableText)
+void SEditableText::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	struct FInvalidation
+	{
+		static void SynchronizeTextStyle(SWidget& OwningWidget)
+		{
+			SEditableText& EditableText = static_cast<SEditableText&>(OwningWidget);
+			EditableText.SynchronizeTextStyle();
+		}
+		static void UpdateMarshaller(SWidget& OwningWidget)
+		{
+			SEditableText& EditableText = static_cast<SEditableText&>(OwningWidget);
+			EditableText.PlainTextMarshaller->MakeDirty();
+		}
+	};
+
+	FSlateEditableTextLayout::RegisterNestedAttributes<&SEditableText::SlateEditableTextLayout>(AttributeInitializer);
+
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MinDesiredWidthAttribute, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bIsPasswordAttribute, EInvalidateWidgetReason::Layout)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::UpdateMarshaller));
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, FontAttribute, EInvalidateWidgetReason::Layout)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::SynchronizeTextStyle));
+
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ColorAndOpacityAttribute, EInvalidateWidgetReason::Paint)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::SynchronizeTextStyle));
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, BackgroundImageSelectedAttribute, EInvalidateWidgetReason::Layout)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::SynchronizeTextStyle));
+}
+
 SEditableText::SEditableText()
 	: SlateEditableTextLayout(*this)
+	, FontAttribute(*this)
+	, ColorAndOpacityAttribute(*this)
+	, BackgroundImageSelectedAttribute(*this)
+	, bIsPasswordAttribute(*this, false)
+	, MinDesiredWidthAttribute(*this, 0.0f)
 {
 #if WITH_ACCESSIBILITY
 	AccessibleBehavior = EAccessibleBehavior::Auto;
@@ -23,8 +59,6 @@ SEditableText::SEditableText()
 
 void SEditableText::Construct( const FArguments& InArgs )
 {
-	SetIsReadOnly(InArgs._IsReadOnly);
-
 	bIsCaretMovedWhenGainFocus = InArgs._IsCaretMovedWhenGainFocus;
 	bSelectAllTextWhenFocused = InArgs._SelectAllTextWhenFocused;
 	bRevertTextOnEscape = InArgs._RevertTextOnEscape;
@@ -71,7 +105,7 @@ void SEditableText::Construct( const FArguments& InArgs )
 		SlateEditableTextLayout.SetOnAllFontFacesFinishLoadingDelegate(InArgs._OnAllFontFacesFinishLoading);
 	}
 
-	SetText(InArgs._Text);
+	SetIsReadOnly(InArgs._IsReadOnly);
 	SetIsPassword(InArgs._IsPassword);
 	SetHintText(InArgs._HintText);
 	SetHintTextOpacity(InArgs._HintTextOpacity);
@@ -105,23 +139,23 @@ bool SEditableText::SetEditableText(const FText& InNewText)
 
 void SEditableText::SetFont(TAttribute<FSlateFontInfo> InNewFont)
 {
-	Font = MoveTemp(InNewFont);
-
-	Invalidate(EInvalidateWidgetReason::Layout);
+	bIsFontAttrSet = InNewFont.IsSet();
+	FontAttribute.Assign(*this, MoveTemp(InNewFont));
 }
 
 FSlateFontInfo SEditableText::GetFont() const
 {
-	return Font.Get(SlateEditableTextLayout.GetTextStyle().Font);
+	return bIsFontAttrSet ? FontAttribute.Get() : SlateEditableTextLayout.GetTextStyle().Font;
 }
 
 void SEditableText::SetTextStyle( const FEditableTextStyle& InNewTextStyle )
 {
-	Font = InNewTextStyle.Font;
-	ColorAndOpacity = InNewTextStyle.ColorAndOpacity;
-	BackgroundImageSelected = &InNewTextStyle.BackgroundImageSelected;
-
-	Invalidate(EInvalidateWidgetReason::Layout);
+	bIsFontAttrSet = true;
+	FontAttribute.Assign(*this, InNewTextStyle.Font);
+	bIsColorAndOpacityAttrSet = true;
+	ColorAndOpacityAttribute.Assign(*this, InNewTextStyle.ColorAndOpacity);
+	bIsBackgroundImageSelectedAttrSet = true;
+	BackgroundImageSelectedAttribute.Assign(*this, &InNewTextStyle.BackgroundImageSelected);
 }
 
 void SEditableText::SetTextBlockStyle(const FTextBlockStyle* InTextStyle)
@@ -129,7 +163,6 @@ void SEditableText::SetTextBlockStyle(const FTextBlockStyle* InTextStyle)
 	if (InTextStyle)
 	{
 		SlateEditableTextLayout.SetTextStyle(*InTextStyle);
-		Invalidate(EInvalidateWidgetReason::Layout); //Using Layout as changing text block size can affect the size.
 	}
 }
 
@@ -161,7 +194,7 @@ void SEditableText::CacheDesiredSize(float LayoutScaleMultiplier)
 FVector2D SEditableText::ComputeDesiredSize(float LayoutScaleMultiplier) const
 {
 	FVector2D TextLayoutSize = SlateEditableTextLayout.ComputeDesiredSize(LayoutScaleMultiplier);
-	TextLayoutSize.X = FMath::Max(TextLayoutSize.X, MinDesiredWidth.Get(0.0f));
+	TextLayoutSize.X = FMath::Max(TextLayoutSize.X, MinDesiredWidthAttribute.Get());
 	return TextLayoutSize;
 }
 
@@ -304,14 +337,7 @@ bool SEditableText::IsInteractable() const
 bool SEditableText::ComputeVolatility() const
 {
 	return SWidget::ComputeVolatility()
-		|| HasKeyboardFocus()
-		|| SlateEditableTextLayout.ComputeVolatility()
-		|| Font.IsBound()
-		|| ColorAndOpacity.IsBound()
-		|| BackgroundImageSelected.IsBound()
-		|| bIsReadOnly.IsBound()
-		|| bIsPassword.IsBound()
-		|| MinDesiredWidth.IsBound();
+		|| SlateEditableTextLayout.ComputeVolatility();
 }
 
 void SEditableText::SetHintText(TAttribute<FText> InHintText )
@@ -346,28 +372,30 @@ FText SEditableText::GetSearchText() const
 
 void SEditableText::SetIsReadOnly(TAttribute<bool> InIsReadOnly)
 {
-	bIsReadOnly = MoveTemp(InIsReadOnly);
+	SlateEditableTextLayout.SetIsReadOnly(MoveTemp(InIsReadOnly));
 }
 
 void SEditableText::SetIsPassword(TAttribute<bool> InIsPassword)
 {
 	PlainTextMarshaller->SetIsPassword(InIsPassword);
-	bIsPassword = MoveTemp(InIsPassword);
+	bIsPasswordAttribute.Assign(*this, MoveTemp(InIsPassword));
 }
 
 void SEditableText::SetColorAndOpacity(TAttribute<FSlateColor> Color)
 {
-	ColorAndOpacity = MoveTemp(Color);
+	bIsColorAndOpacityAttrSet = Color.IsSet();
+	ColorAndOpacityAttribute.Assign(*this, MoveTemp(Color));
 }
 
 void SEditableText::SetBackgroundImageSelected(TAttribute<const FSlateBrush*> InBackgroundImageSelected)
 {
-	BackgroundImageSelected = MoveTemp(InBackgroundImageSelected);
+	bIsBackgroundImageSelectedAttrSet = InBackgroundImageSelected.IsSet();
+	BackgroundImageSelectedAttribute.Assign(*this, MoveTemp(InBackgroundImageSelected));
 }
 
 void SEditableText::SetMinDesiredWidth(TAttribute<float> InMinDesiredWidth)
 {
-	MinDesiredWidth = MoveTemp(InMinDesiredWidth);
+	MinDesiredWidthAttribute.Assign(*this, MoveTemp(InMinDesiredWidth));
 }
 
 void SEditableText::SetIsCaretMovedWhenGainFocus(TAttribute<bool> InIsCaretMovedWhenGainFocus)
@@ -512,9 +540,9 @@ void SEditableText::SynchronizeTextStyle()
 	FTextBlockStyle NewTextStyle = SlateEditableTextLayout.GetTextStyle();
 
 	// Sync from the font override
-	if (Font.IsSet())
+	if (bIsFontAttrSet)
 	{
-		const FSlateFontInfo& NewFontInfo = Font.Get();
+		const FSlateFontInfo& NewFontInfo = FontAttribute.Get();
 		if (!NewTextStyle.Font.IsIdenticalTo(NewFontInfo))
 		{
 			NewTextStyle.Font = NewFontInfo;
@@ -523,9 +551,9 @@ void SEditableText::SynchronizeTextStyle()
 	}
 
 	// Sync from the color override
-	if (ColorAndOpacity.IsSet())
+	if (bIsColorAndOpacityAttrSet)
 	{
-		const FSlateColor& NewColorAndOpacity = ColorAndOpacity.Get();
+		const FSlateColor& NewColorAndOpacity = ColorAndOpacityAttribute.Get();
 		if (NewTextStyle.ColorAndOpacity != NewColorAndOpacity)
 		{
 			NewTextStyle.ColorAndOpacity = NewColorAndOpacity;
@@ -534,9 +562,9 @@ void SEditableText::SynchronizeTextStyle()
 	}
 
 	// Sync from the highlight shape override
-	if (BackgroundImageSelected.IsSet())
+	if (bIsBackgroundImageSelectedAttrSet)
 	{
-		const FSlateBrush* NewSelectionBrush = BackgroundImageSelected.Get();
+		const FSlateBrush* NewSelectionBrush = BackgroundImageSelectedAttribute.Get();
 		if (NewSelectionBrush && NewTextStyle.HighlightShape != *NewSelectionBrush)
 		{
 			NewTextStyle.HighlightShape = *NewSelectionBrush;
@@ -551,14 +579,19 @@ void SEditableText::SynchronizeTextStyle()
 	}
 }
 
+bool SEditableText::IsWidgetConstructed() const
+{
+	return IsConstructed();
+}
+
 bool SEditableText::IsTextReadOnly() const
 {
-	return bIsReadOnly.Get(false);
+	return SlateEditableTextLayout.GetIsReadOnly();
 }
 
 bool SEditableText::IsTextPassword() const
 {
-	return bIsPassword.Get(false);
+	return bIsPasswordAttribute.Get();
 }
 
 bool SEditableText::IsMultiLineTextEdit() const
@@ -720,6 +753,26 @@ float SEditableText::UpdateAndClampHorizontalScrollBar(const float InViewOffset,
 float SEditableText::UpdateAndClampVerticalScrollBar(const float InViewOffset, const float InViewFraction, const EVisibility InVisibilityOverride)
 {
 	return 0.0f;
+}
+
+ETextJustify::Type SEditableText::GetJustification() const
+{
+	return SlateEditableTextLayout.GetJustification();
+}
+
+FSlateColor SEditableText::GetColorAndOpacity() const
+{
+	return ColorAndOpacityAttribute.Get();
+}
+
+const FSlateBrush* SEditableText::GetBackgroundImageSelected() const
+{
+	return BackgroundImageSelectedAttribute.Get();
+}
+
+float SEditableText::GetMinDesiredWidth() const
+{
+	return MinDesiredWidthAttribute.Get();
 }
 
 #if WITH_ACCESSIBILITY
