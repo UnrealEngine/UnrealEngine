@@ -454,8 +454,30 @@ namespace Chaos
 			{
 				if (MRewindCallback && !IsShuttingDown() && !bGameThreadFrozen)
 				{
-					QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_ProcessInputs_Internal);
-					MRewindCallback->ProcessInputs_Internal(PushData->InternalStep, PushData->SimCallbackInputs);
+					QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_PreProcessInputs_Internal);
+					MRewindCallback->PreProcessInputs_Internal(PushData->InternalStep);
+				}
+
+				for (ISimCallbackObject* Callback : ProcessInputsWatchers)
+				{
+					if (Callback->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
+					{
+						FScopedTraceSolverCallback TraceCallback(Callback);
+
+						Callback->ProcessInputs_Internal(PushData->InternalStep);
+					}
+				}
+
+				if (MRewindCallback && !IsShuttingDown() && !bGameThreadFrozen)
+				{
+					{
+						QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_ProcessInputs_Internal);
+						MRewindCallback->ProcessInputs_Internal(PushData->InternalStep, PushData->SimCallbackInputs);
+					}
+					{
+						QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_PostProcessInputs_Internal);
+						MRewindCallback->PostProcessInputs_Internal(PushData->InternalStep);
+					}
 				}
 			}
 
@@ -628,9 +650,22 @@ namespace Chaos
 
 		while(FPushPhysicsData* PushData = MarshallingManager.StepInternalTime_External())
 		{
-			if(MRewindCallback && !bIsShuttingDown)
+			if (!bIsShuttingDown)
 			{
-				MRewindCallback->ProcessInputs_External(PushData->InternalStep, PushData->SimCallbackInputs);
+				for (FSimCallbackInputAndObject& Callback : PushData->SimCallbackInputs)
+				{
+					if (Callback.CallbackObject && Callback.CallbackObject->HasOption(ESimCallbackOptions::ProcessInputsExternal))
+					{
+						FScopedTraceSolverCallback TraceCallback(Callback.CallbackObject);
+
+						Callback.CallbackObject->ProcessInputs_External(PushData->InternalStep);
+					}
+				}
+
+				if (MRewindCallback)
+				{
+					MRewindCallback->ProcessInputs_External(PushData->InternalStep, PushData->SimCallbackInputs);
+				}
 			}
 
 			if(ThreadingMode == EThreadingModeTemp::SingleThread)

@@ -2325,10 +2325,17 @@ class IRewindCallback
 {
 public:
 	virtual ~IRewindCallback() = default;
+	
+	/** Called just before ProcessInputs_Internal */
+	virtual void PreProcessInputs_Internal(int32 PhysicsStep) {}
+
 	/** Called before any sim callbacks are triggered but after physics data has marshaled over
 	*   This means brand new physics particles are already created for example, and any pending game thread modifications have happened
 	*   See ISimCallbackObject for recording inputs to callbacks associated with this PhysicsStep */
 	virtual void ProcessInputs_Internal(int32 PhysicsStep, const TArray<FSimCallbackInputAndObject>& SimCallbackInputs) {}
+	
+	/** Called just after ProcessInputs_Internal */
+	virtual void PostProcessInputs_Internal(int32 PhysicsStep) {}
 
 	/** Called after any presim callbacks are triggered and after physics data has marshaled over in order to modify the sim callback outputs */
 	virtual void ApplyCallbacks_Internal(int32 PhysicsStep, const TArray<ISimCallbackObject*>& SimCallbackObjects) {}

@@ -706,7 +706,9 @@ struct FNetworkPhysicsCallback : public Chaos::IRewindCallback
 	// Rewind API
 	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps) override;
 	virtual void ProcessInputs_External(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs);
+	virtual void PreProcessInputs_Internal(int32 PhysicsStep) override;
 	virtual void ProcessInputs_Internal(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs) override;
+	virtual void PostProcessInputs_Internal(int32 PhysicsStep) override;
 	virtual void PreResimStep_Internal(int32 PhysicsStep, bool bFirst) override;
 	virtual void PostResimStep_Internal(int32 PhysicsStep) override;
 	virtual int32 TriggerRewindIfNeeded_Internal(int32 LatestStepCompleted) override;

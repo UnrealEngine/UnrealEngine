@@ -452,6 +452,15 @@ namespace Chaos
 		void UnregisterAndFreeSimCallbackObject_External(ISimCallbackObject* SimCallbackObject)
 		{
 			MarshallingManager.UnregisterSimCallbackObject_External(SimCallbackObject);
+
+			// Unregister external callback
+			for (int32 Idx = InjectInputsWatchers_External.Num() - 1; Idx >= 0; --Idx)
+			{
+				if (InjectInputsWatchers_External[Idx]->bPendingDelete_External)
+				{
+					InjectInputsWatchers_External.RemoveAtSwap(Idx, EAllowShrinking::No);
+				}
+			}
 		}
 
 		template <typename Lambda>
@@ -924,6 +933,8 @@ namespace Chaos
 		TArray<ISimCallbackObject*> ContactModifiers;
 		TArray<ISimCallbackObject*> RegistrationWatchers;
 		TArray<ISimCallbackObject*> UnregistrationWatchers;
+		TArray<ISimCallbackObject*> InjectInputsWatchers_External;
+		TArray<ISimCallbackObject*> ProcessInputsWatchers;
 		TArray<ISimCallbackObject*> PhysicsObjectUnregistrationWatchers;
 
 		TUniquePtr<FRewindData> MRewindData;
@@ -948,6 +959,13 @@ namespace Chaos
 		{
 			ensure(SimCallbackObject->Solver == nullptr);	//double register?
 			SimCallbackObject->SetSolver_External(this);
+
+			// Register external callback
+			if (SimCallbackObject->HasOption(ESimCallbackOptions::InjectInputsExternal))
+			{
+				InjectInputsWatchers_External.Add(SimCallbackObject);
+			}
+
 			MarshallingManager.RegisterSimCallbackObject_External(SimCallbackObject);
 		}
 

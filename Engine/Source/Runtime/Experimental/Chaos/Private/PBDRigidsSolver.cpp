@@ -1627,9 +1627,18 @@ namespace Chaos
 
 		GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().PushProducerStorageData_External(MarshallingManager.GetExternalTimestamp_External());
 
-		if (MRewindCallback && !IsShuttingDown())
+		if (!IsShuttingDown())
 		{
-			MRewindCallback->InjectInputs_External(MarshallingManager.GetInternalStep_External(), NumSteps);
+			for (ISimCallbackObject* Callback : InjectInputsWatchers_External)
+			{
+				FScopedTraceSolverCallback TraceCallback(Callback);
+				Callback->InjectInputs_External(MarshallingManager.GetInternalStep_External(), NumSteps);
+			}
+
+			if (MRewindCallback)
+			{
+				MRewindCallback->InjectInputs_External(MarshallingManager.GetInternalStep_External(), NumSteps);
+			}
 		}
 
 		MarshallingManager.Step_External(DeltaTime, NumSteps, GetSolverSubstep_External());
@@ -1949,6 +1958,11 @@ namespace Chaos
 					}
 				}
 
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::ProcessInputsInternal))
+				{
+					ProcessInputsWatchers.Add(SimCallbackObject);
+				}
+
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::PhysicsObjectUnregister))
 				{
 					PhysicsObjectUnregistrationWatchers.Add(SimCallbackObject);
@@ -2040,6 +2054,14 @@ namespace Chaos
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
 					UnregistrationWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+				}
+			}
+
+			for (int32 Idx = ProcessInputsWatchers.Num() - 1; Idx >= 0; --Idx)
+			{
+				if (ProcessInputsWatchers[Idx]->bPendingDelete)
+				{
+					ProcessInputsWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
 				}
 			}
 

@@ -29,7 +29,7 @@ namespace Utilities
 	CHAOS_API FReal GetSolverPhysicsResultsTime(const FPhysicsSolverBase*);
 }
 
-enum class ESimCallbackOptions : uint16
+enum class ESimCallbackOptions : uint32
 {
 	None					= 0,
 	Presimulate				= 1 << 0,
@@ -46,6 +46,9 @@ enum class ESimCallbackOptions : uint16
 	PostIntegrate			= 1 << 12,
 	PreSolve				= 1 << 13,
 	PostSolve				= 1 << 14,
+	InjectInputsExternal	= 1 << 15,
+	ProcessInputsExternal	= 1 << 16,
+	ProcessInputsInternal	= 1 << 17,
 };
 ENUM_CLASS_FLAGS(ESimCallbackOptions)
 
@@ -80,9 +83,24 @@ public:
 
 	virtual bool IsFAsyncObjectManagerCallback() const { return false;}
 
+	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps)
+	{
+		OnInjectInputs_External(PhysicsStep, NumSteps);
+	}
+
+	virtual void ProcessInputs_External(int32 PhysicsStep)
+	{
+		OnProcessInputs_External(PhysicsStep);
+	}
+
 	void PostInitialize_Internal()
 	{
 		OnPostInitialize_Internal();
+	}
+
+	virtual void ProcessInputs_Internal(int32 PhysicsStep)
+	{
+		OnProcessInputs_Internal(PhysicsStep);
 	}
 
 	void PreSimulate_Internal()
@@ -184,17 +202,6 @@ public:
 	{ 
 		return Solver; 
 	}
-
-	UE_DEPRECATED(5.5, "This callback was never called. Instead look at either ISimCallbackObject::ProcessInputs_External or FNetworkPhysicsCallback::InjectInputsExternal.")
-	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps) {}
-
-	/** Called before any sim callbacks are triggered but after async inputs has marshaled over
-	* Register with ESimCallbackOptions::Rewind to get callback */
-	virtual void ProcessInputs_Internal(int32 PhysicsStep) {}
-
-	/** Called before async inputs are marshaled over to the physics thread, only called if an async input is produced to get marshaled 
-	* Register with ESimCallbackOptions::Rewind to get callback */
-	virtual void ProcessInputs_External(int32 PhysicsStep) {}
 	
 	virtual int32 TriggerRewindIfNeeded_Internal(int32 LastCompletedStep)
 	{
@@ -259,10 +266,31 @@ private:
 	 */
 	virtual FSimCallbackInput* AllocateInputData_External() = 0;
 
+	/** Called before physics task is dispatched from the game thread, last call to produce async inputs in
+	* Register with ESimCallbackOptions::InjectInputsExternal to get callback */
+	virtual void OnInjectInputs_External(int32 PhysicsStep, int32 NumSteps)
+	{
+		check(false);
+	}
+
+	/** Called before async inputs are marshaled over to the physics thread, last call to alter already produced async inputs in
+	* Register with ESimCallbackOptions::ProcessInputsExternal to get callback */
+	virtual void OnProcessInputs_External(int32 PhysicsStep)
+	{
+		// check(false); // Enable when FNetworkPhysicsCallback no longer calls this
+	}
+
 	/**
-	* Called once when callback object is registered and after input data have been marshalled
+	* Called once when callback object is registered and after input data have been marshaled
 	*/
 	virtual void OnPostInitialize_Internal() { }
+
+	/** Called before any sim callbacks are triggered but after async inputs has marshaled over
+	* Register with ESimCallbackOptions::ProcessInputsInternal to get callback */
+	virtual void OnProcessInputs_Internal(int32 PhysicsStep)
+	{
+		// check(false); // Enable when FNetworkPhysicsCallback no longer calls this
+	}
 
 	/**
 	* Called before simulation step (NOTE: not once per sub-step when sub-stepping is enabled)

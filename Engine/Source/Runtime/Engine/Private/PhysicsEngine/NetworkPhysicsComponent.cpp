@@ -366,14 +366,42 @@ bool FNetworkPhysicsRewindDataDeltaSourceStateProxy::NetSerialize(FArchive& Ar, 
 
 // --------------------------- Network Physics Callback ---------------------------
 
-// Before PreSimulate_Internal
-void FNetworkPhysicsCallback::ProcessInputs_Internal(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbacks)
+void FNetworkPhysicsCallback::InjectInputs_External(int32 PhysicsStep, int32 NumSteps)
+{
+	InjectInputsExternal.Broadcast(PhysicsStep, NumSteps);
+}
+
+void FNetworkPhysicsCallback::ProcessInputs_External(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs)
+{
+	for (const Chaos::FSimCallbackInputAndObject& SimCallbackObject : SimCallbackInputs)
+	{
+		if (SimCallbackObject.CallbackObject
+			&& SimCallbackObject.CallbackObject->HasOption(Chaos::ESimCallbackOptions::Rewind) == true
+			&& SimCallbackObject.CallbackObject->HasOption(Chaos::ESimCallbackOptions::ProcessInputsExternal) == false) // Only call from here if not already listening to the native callback
+		{
+			SimCallbackObject.CallbackObject->ProcessInputs_External(PhysicsStep);
+		}
+	}
+}
+
+void FNetworkPhysicsCallback::PreProcessInputs_Internal(int32 PhysicsStep)
 {
 	PreProcessInputsInternal.Broadcast(PhysicsStep);
+}
+
+void FNetworkPhysicsCallback::ProcessInputs_Internal(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbacks)
+{
 	for (Chaos::ISimCallbackObject* SimCallbackObject : RewindableCallbackObjects)
 	{
-		SimCallbackObject->ProcessInputs_Internal(PhysicsStep);
+		if (SimCallbackObject->HasOption(Chaos::ESimCallbackOptions::ProcessInputsInternal) == false) // Only call from here if not already listening to the native callback
+		{
+			SimCallbackObject->ProcessInputs_Internal(PhysicsStep);
+		}
 	}
+}
+
+void FNetworkPhysicsCallback::PostProcessInputs_Internal(int32 PhysicsStep)
+{
 	PostProcessInputsInternal.Broadcast(PhysicsStep);
 }
 
@@ -442,23 +470,6 @@ int32 FNetworkPhysicsCallback::TriggerRewindIfNeeded_Internal(int32 LatestStepCo
 	
 	return ResimFrame;
 }
-
-void FNetworkPhysicsCallback::InjectInputs_External(int32 PhysicsStep, int32 NumSteps)
-{
-	InjectInputsExternal.Broadcast(PhysicsStep, NumSteps);
-}
-
-void FNetworkPhysicsCallback::ProcessInputs_External(int32 PhysicsStep, const TArray<Chaos::FSimCallbackInputAndObject>& SimCallbackInputs)
-{
-	for(const Chaos::FSimCallbackInputAndObject& SimCallbackObject : SimCallbackInputs)
-	{
-		if (SimCallbackObject.CallbackObject && SimCallbackObject.CallbackObject->HasOption(Chaos::ESimCallbackOptions::Rewind))
-		{
-			SimCallbackObject.CallbackObject->ProcessInputs_External(PhysicsStep);
-		}
-	}
-}
-
 
 // --------------------------- Network Physics System ---------------------------
 
