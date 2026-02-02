@@ -623,9 +623,11 @@ namespace UE::Interchange::USD
 		// UsdGeomBasisCurves, nurbs, points, custom user schemas, etc.
 		return Prim.IsA(TEXT("Mesh")) ||
 			   Prim.IsA(TEXT("Capsule")) ||
+			   Prim.IsA(TEXT("Capsule_1")) ||
 			   Prim.IsA(TEXT("Cone")) ||
 			   Prim.IsA(TEXT("Cube")) ||
 			   Prim.IsA(TEXT("Cylinder")) ||
+			   Prim.IsA(TEXT("Cylinder_1")) ||
 			   Prim.IsA(TEXT("Plane")) ||
 			   Prim.IsA(TEXT("Sphere"));
 	}

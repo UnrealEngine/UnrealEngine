@@ -87,9 +87,11 @@
 #include "pxr/usd/usd/timeCode.h"
 #include "pxr/usd/usdGeom/camera.h"
 #include "pxr/usd/usdGeom/capsule.h"
+#include "pxr/usd/usdGeom/capsule_1.h"
 #include "pxr/usd/usdGeom/cone.h"
 #include "pxr/usd/usdGeom/cube.h"
 #include "pxr/usd/usdGeom/cylinder.h"
+#include "pxr/usd/usdGeom/cylinder_1.h"
 #include "pxr/usd/usdGeom/imageable.h"
 #include "pxr/usd/usdGeom/mesh.h"
 #include "pxr/usd/usdGeom/modelAPI.h"
@@ -6569,6 +6571,11 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 			Attrs.Emplace(Capsule.GetHeightAttr());
 			Attrs.Emplace(Capsule.GetRadiusAttr());
 		}
+		if (pxr::UsdGeomCapsule_1 Capsule_1{UsdPrim})
+		{
+			Attrs.Emplace(Capsule_1.GetHeightAttr());
+			Attrs.Emplace(Capsule_1.GetRadiusTopAttr());
+		}
 		else if (pxr::UsdGeomCone Cone{UsdPrim})
 		{
 			Attrs.Emplace(Cone.GetHeightAttr());
@@ -6582,6 +6589,11 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 		{
 			Attrs.Emplace(Cylinder.GetHeightAttr());
 			Attrs.Emplace(Cylinder.GetRadiusAttr());
+		}
+		else if (pxr::UsdGeomCylinder_1 Cylinder_1{UsdPrim})
+		{
+			Attrs.Emplace(Cylinder_1.GetHeightAttr());
+			Attrs.Emplace(Cylinder_1.GetRadiusTopAttr());
 		}
 		else if (pxr::UsdGeomPlane Plane{UsdPrim})
 		{
