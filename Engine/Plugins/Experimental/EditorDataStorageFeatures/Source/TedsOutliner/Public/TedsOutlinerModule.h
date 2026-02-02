@@ -17,6 +17,7 @@ class FSpawnTabArgs;
 namespace UE::Editor::Outliner
 {
 	struct FTedsOutlinerParams;
+	struct FTedsOutlinerColumnDescription;
 
 /**
  * Implements the Scene Outliner module.
@@ -31,9 +32,8 @@ public:
 	/**
 	 * Creates a TEDS-Outliner widget
 	 *
-	 * @param	InitOptions						Programmer-driven configuration for the scene outliner
+	 * @param	InInitOptions						Programmer-driven configuration for the scene outliner
 	 * @param	InInitTedsOptions				Programmer-driven configuration for the TEDS queries that drive the outliner
-	 * @param   ColumnQuery						Query to describe which columns will be available in the TEDS-Outliner
 	 *
 	 * @return	New scene outliner widget
 	 */
@@ -43,9 +43,9 @@ public:
 	// IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
-
-	// Get the column query the default table viewer uses
-	virtual UE::Editor::DataStorage::QueryHandle GetLevelEditorTedsOutlinerColumnQuery();
+	
+	// Get the column description the default table viewer uses
+	virtual FTedsOutlinerColumnDescription GetLevelEditorTedsOutlinerColumnDescription();
 
 	// The name of the tab the default table viewer is opened in
 	FName GetTedsOutlinerTabName();

@@ -8,6 +8,11 @@
 
 #include "TedsOutlinerColumns.generated.h"
 
+namespace UE::Editor::Outliner
+{
+	struct FTedsOutlinerColumnDescription;
+}
+
 class ISceneOutliner;
 class UToolMenu;
 class SSceneOutliner;
@@ -15,7 +20,7 @@ class SSceneOutliner;
 namespace UE::Editor::Outliner
 {
 	// Delegate that refreshes columns on the Teds Outliner it is bound to when executed
-	DECLARE_DELEGATE(FOnRefreshColumns)
+	DECLARE_DELEGATE_OneParam(FOnRefreshColumns, const UE::Editor::Outliner::FTedsOutlinerColumnDescription&)
 
 	// Delegate called when the selection in the Outliner changes
 	DECLARE_MULTICAST_DELEGATE(FOnTedsOutlinerSelectionChanged)
@@ -48,16 +53,13 @@ struct FTedsOutlinerContextMenuColumn final : public FEditorDataStorageColumn
 	FTedsOutlinerContextMenuDelegate OnCreateContextMenu;
 };
 
-/** Column used to store information about the columns being viewed in the Teds Outliner */
+/** Column used to refresh information about the columns being viewed in the Teds Outliner */
 USTRUCT()
-struct FTedsOutlinerColumnQueryColumn final : public FEditorDataStorageColumn
+struct FTedsOutlinerColumnRefreshEventColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	// The SELECT() part of the query description attached to this handle specifies the columns to be displayed
-	UE::Editor::DataStorage::QueryHandle ColumnQueryHandle;
-
-	// Call this delegate to refresh the columns in the Teds Outliner with the values specified in ColumnQueryDescription
+	// Call this delegate to refresh the columns in the Teds Outliner
 	UE::Editor::Outliner::FOnRefreshColumns OnRefreshColumns;
 };
 

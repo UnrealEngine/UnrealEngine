@@ -102,6 +102,29 @@ struct FTedsOutlinerHierarchyData
 		return FTedsOutlinerHierarchyData(FTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter, FGetChildrenRowsHandles());
 	}
 };
+	
+struct FTedsOutlinerColumnDescription
+{
+	TEDSOUTLINER_API FTedsOutlinerColumnDescription(
+		const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns = {},
+		const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData = {},
+		const FMetaData& InGenericMetaData = FMetaData());
+
+	TEDSOUTLINER_API FTedsOutlinerColumnDescription(
+		const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns, const FMetaData& InGenericMetaData);
+
+	TEDSOUTLINER_API TArray<TWeakObjectPtr<const UScriptStruct>> GetColumns() const { return Columns; }
+	TEDSOUTLINER_API TArray<TSharedPtr<FColumnMetaData>> GetColumnMetaData() const { return ColumnMetaData; }
+	TEDSOUTLINER_API FMetaData GetGenericMetaData() const { return GenericMetaData; }
+
+protected:
+	// Columns to display in the Outliner
+	TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
+	// Metadata for Columns (ReadOnly/ReadWrite), by default the constructor will populate this with ReadOnly Metadata for all columns
+	TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
+	// Generic meta data for the TEDS (i.e. GenericMetaData.AddOrSetMutableData("bAllowSorting", false))
+	FMetaData GenericMetaData;
+};
 
 struct FTedsOutlinerParams
 {
@@ -112,9 +135,8 @@ struct FTedsOutlinerParams
 	// The query description that will be used to populate rows in the TEDS Outliner
 	DataStorage::FQueryDescription QueryDescription;
 
-	// The query that will be used to populate the initial columns in the TEDS Outliner
-	// NOTE: The TEDS Outliner takes ownership of this query and will unregister it on destruction.
-	DataStorage::QueryHandle ColumnQuery;
+	// The columns to display in the TEDS Outliner and any additional metadata
+	FTedsOutlinerColumnDescription ColumnDescription;
 	
 	// TEDS Filters that utilize QueryDescriptions or QueryFunctions in this TEDS Outliner
 	TArray<FTedsFilterData> Filters;
@@ -256,7 +278,7 @@ protected:
 	UE_API void RegisterTedsOutliner();
 
 	UE_API void ClearColumns() const;
-	UE_API void RegenerateColumns();
+	UE_API void RegenerateColumns(const FTedsOutlinerColumnDescription& ColumnDescription);
 
 protected:
 	// TEDS Storage Constructs

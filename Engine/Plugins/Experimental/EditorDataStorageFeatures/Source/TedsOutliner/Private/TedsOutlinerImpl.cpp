@@ -38,6 +38,7 @@
 #include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Filters/FilterBase.h"
 #include "Widgets/SWidget.h"
 
@@ -189,6 +190,36 @@ namespace LabelWidgetUtils
 	}
 }
 
+FTedsOutlinerColumnDescription::FTedsOutlinerColumnDescription(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns,
+	const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData, const FMetaData& InGenericMetaData)
+	: Columns(InColumns)
+	, GenericMetaData(InGenericMetaData)
+{
+	ColumnMetaData.Reserve(Columns.Num());
+
+	// Initialize the ColumnMetaData with ReadOnly MetaData for each column if nothing was given. Custom MetaData
+	// can override this by passing through the constructor.
+	if (InColumnMetaData.IsEmpty())
+	{
+		for (const TWeakObjectPtr<const UScriptStruct> Column : Columns)
+		{
+			if (Column.IsValid())
+			{
+				ColumnMetaData.Add(MakeShared<FColumnMetaData>(Column.Get(), FColumnMetaData::EFlags::None));
+			}
+		}
+	}
+	else
+	{
+		ColumnMetaData = InColumnMetaData;
+	}
+}
+	
+FTedsOutlinerColumnDescription::FTedsOutlinerColumnDescription(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns, const FMetaData& InGenericMetaData)
+	: Columns(InColumns)
+	, GenericMetaData(InGenericMetaData)
+{}
+
 FTedsOutlinerParams::FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
 	: SceneOutliner(InSceneOutliner)
 	, QueryDescription()
@@ -328,7 +359,7 @@ void FTedsOutlinerImpl::Init()
 	// FTedsOutlinerImpl::Init is called before the Outliner UI has been fully init, so we generate the columns in the next tick
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float)
 	{
-		RegenerateColumns();
+		RegenerateColumns(CreationParams.ColumnDescription);
 		return false;
 	}));
 }
@@ -372,8 +403,6 @@ FTedsOutlinerImpl::~FTedsOutlinerImpl()
 {
 	if (Storage)
 	{
-		// We take ownership of the column query and so have to handle unregistering it
-		Storage->UnregisterQuery(CreationParams.ColumnQuery);
 		Storage->RemoveRow(OutlinerRowHandle);
 		Storage->OnUpdateCompleted().RemoveAll(this);
 	}
@@ -526,10 +555,8 @@ void FTedsOutlinerImpl::RegisterTedsOutliner()
 				}
 			});
 
-		if (FTedsOutlinerColumnQueryColumn* ColumnQueryColumn = Storage->GetColumn<FTedsOutlinerColumnQueryColumn>(OutlinerRowHandle))
+		if (FTedsOutlinerColumnRefreshEventColumn* ColumnQueryColumn = Storage->GetColumn<FTedsOutlinerColumnRefreshEventColumn>(OutlinerRowHandle))
 		{
-			ColumnQueryColumn->ColumnQueryHandle = CreationParams.ColumnQuery;
-
 			ColumnQueryColumn->OnRefreshColumns.BindSP(this, &FTedsOutlinerImpl::RegenerateColumns);
 		}
 
@@ -555,14 +582,13 @@ void FTedsOutlinerImpl::ClearColumns() const
 	}
 }
 
-void FTedsOutlinerImpl::RegenerateColumns()
+void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDescription& ColumnDescription)
 {
 	ClearColumns();
-	
-	FTedsOutlinerColumnQueryColumn* ColumnQueryColumn = Storage->GetColumn<FTedsOutlinerColumnQueryColumn>(OutlinerRowHandle);
+
 	FTedsOutlinerColumn* TedsOutlinerColumn = Storage->GetColumn<FTedsOutlinerColumn>(OutlinerRowHandle);
 
-	if  (!ColumnQueryColumn || !TedsOutlinerColumn)
+	if  (!TedsOutlinerColumn)
 	{
 		return;
 	}
@@ -576,22 +602,19 @@ void FTedsOutlinerImpl::RegenerateColumns()
 
 	using MatchApproach = DataStorage::IUiProvider::EMatchApproach;
 	constexpr uint8 DefaultPriorityIndex = 100;
-
-	FQueryDescription ColumnQueryDescription = Storage->GetQueryDescription(ColumnQueryColumn->ColumnQueryHandle);
 	
-	DataStorage::FQueryMetaDataView MetaDataView(ColumnQueryDescription);
+	DataStorage::FColumnsMetaDataView MetaDataView(ColumnDescription.GetColumnMetaData());
 	
-	int32 SelectionCount = ColumnQueryDescription.SelectionTypes.Num();
-	AddedColumns.Reset(SelectionCount);
-
+	AddedColumns.Reset(ColumnDescription.GetColumns().Num());
+	
 	TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes =
-		DataStorage::TableViewerUtils::CreateVerifiedColumnTypeArray(ColumnQueryDescription.SelectionTypes);
+		TableViewerUtils::CreateVerifiedColumnTypeArray(ColumnDescription.GetColumns());
 	
-	DataStorage::RowHandle CellPurposeRow = StorageUi->FindPurpose(CellWidgetPurpose);
-	DataStorage::RowHandle HeaderPurposeRow = StorageUi->FindPurpose(HeaderWidgetPurpose);
+	const RowHandle CellPurposeRow = StorageUi->FindPurpose(CellWidgetPurpose);
+	const RowHandle HeaderPurposeRow = StorageUi->FindPurpose(HeaderWidgetPurpose);
 
 	int32 IndexOffset = 0;
-	auto ColumnConstructor = [this, ColumnQueryColumn, TedsOutlinerColumn, MetaDataView, &IndexOffset, HeaderPurposeRow, Dealiaser](
+	auto ColumnConstructor = [this, ColumnDescription, TedsOutlinerColumn, MetaDataView, &IndexOffset, HeaderPurposeRow, Dealiaser](
 		IUiProvider::FWidgetConstructorPtr CellConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes)
 		{
 			/* If we have a fallback column for this query, remove it, take over it's priority and 
@@ -619,7 +642,7 @@ void FTedsOutlinerImpl::RegenerateColumns()
 					ESceneOutlinerColumnVisibility::Visible, 
 					ColumnPriority,
 					FCreateSceneOutlinerColumn::CreateLambda(
-						[this, ColumnQueryColumn, TedsOutlinerColumn, MetaDataView, NameId, &ColumnTypes, CellConstructor, FallbackColumnPtr, HeaderPurposeRow, Dealiaser](ISceneOutliner&)
+						[this, ColumnDescription, TedsOutlinerColumn, MetaDataView, NameId, &ColumnTypes, CellConstructor, FallbackColumnPtr, HeaderPurposeRow, Dealiaser](ISceneOutliner&)
 						{
 							IUiProvider::FWidgetConstructorPtr HeaderConstructor = 
 								UE::Editor::DataStorage::TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, MetaDataView, ColumnTypes, HeaderPurposeRow);
@@ -630,7 +653,7 @@ void FTedsOutlinerImpl::RegenerateColumns()
 								.IsSortingHandler = DataStorage::FTedsTableViewerColumn::FIsSorting::CreateSP(this, &FTedsOutlinerImpl::IsSorting)
 							};
 
-							FTedsOutlinerUiColumnInitParams Params(ColumnQueryColumn->ColumnQueryHandle, *Storage, *StorageUi, *StorageCompatibility);
+							FTedsOutlinerUiColumnInitParams Params(ColumnDescription.GetGenericMetaData(), *Storage, *StorageUi, *StorageCompatibility);
 							Params.NameId = NameId;
 							Params.ColumnTypes = TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnTypes.GetData(), ColumnTypes.Num());
 							Params.HeaderWidgetConstructor = MoveTemp(HeaderConstructor);

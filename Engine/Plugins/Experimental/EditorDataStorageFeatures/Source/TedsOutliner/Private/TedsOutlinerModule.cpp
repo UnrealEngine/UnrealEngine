@@ -119,46 +119,25 @@ void FTedsOutlinerModule::ShutdownModule()
 	IModuleInterface::ShutdownModule();
 }
 
-QueryHandle FTedsOutlinerModule::GetLevelEditorTedsOutlinerColumnQuery()
+FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerColumnDescription()
 {
-	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Columns;
-	Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		
-	using namespace DataStorage::Queries;
+	TArray<TWeakObjectPtr<const UScriptStruct>> OutColumns({
+		FTypedElementClassTypeInfoColumn::StaticStruct(),
+		FAlertColumn::StaticStruct(),
+		FChildAlertColumn::StaticStruct(),
+		FUObjectIdNameColumn::StaticStruct(),
+		FTedsActorMobilityColumn::StaticStruct(),
+		FLevelColumn::StaticStruct(),
+		FVisibleInEditorColumn::StaticStruct()});
 
-	QueryHandle ColumnQuery;
-
-	if (!CVarUseNewRevisionControlWidgets->GetBool())
+	if (CVarUseNewRevisionControlWidgets->GetBool())
 	{
-		ColumnQuery = Storage->RegisterQuery(
-			Select()
-				.ReadOnly<FTypedElementClassTypeInfoColumn,
-					  FAlertColumn,
-					  FChildAlertColumn,
-					  FUObjectIdNameColumn,
-					  FTedsActorMobilityColumn,
-					  FLevelColumn,
-					  FVisibleInEditorColumn>()
-			.Compile());
-
-	}
-	else
-	{
-		ColumnQuery = Storage->RegisterQuery( 
-			Select()
-				.ReadOnly<FTypedElementClassTypeInfoColumn,  
-					  FTypedElementPackageReference, 
-					  FAlertColumn, 
-					  FUObjectIdNameColumn,
-					  FTedsActorMobilityColumn,
-					  FLevelColumn,
-					  FVisibleInEditorColumn>()
-			.Compile());
-
+		OutColumns.Add(FTypedElementPackageReference::StaticStruct());
 	}
 
-	return ColumnQuery;
+	return FTedsOutlinerColumnDescription(OutColumns);
 }
 
 TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
@@ -171,10 +150,12 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 
 	using namespace DataStorage::Queries;
 
+	Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+
 	// The Outliner is populated with Actors and Entities
-	DataStorage::FQueryDescription OutlinerQueryDescription =
+	const FQueryDescription OutlinerQueryDescription =
 		Select()
-		.Where(TColumn<FTypedElementActorTag>() || TColumn<FFolderCompatibilityColumn>())
+		.Where((TColumn<FTypedElementUObjectColumn>() || TColumn<FFolderCompatibilityColumn>()) && TColumn<FTypedElementWorldColumn>())
 		.Compile();
 
 	FSceneOutlinerInitializationOptions InitOptions;
@@ -185,8 +166,9 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 
 	FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = OutlinerQueryDescription;
-	Params.ColumnQuery = GetLevelEditorTedsOutlinerColumnQuery();
-		Params.ClassFilters.Add(AActor::StaticClass());
+	Params.ColumnDescription = GetLevelEditorTedsOutlinerColumnDescription();
+	
+	Params.ClassFilters.Add(AActor::StaticClass());
 	Params.ClassFilters.Add(AStaticMeshActor::StaticClass());
 	Params.ClassFilters.Add(ADirectionalLight::StaticClass());
 	
@@ -243,7 +225,7 @@ void FTedsOutlinerModule::RegisterLevelEditorTedsOutlinerTab()
 		TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
 
 		LevelEditorTabManager->RegisterTabSpawner(TedsOutlinerTabName, FOnSpawnTab::CreateRaw(this, &FTedsOutlinerModule::OpenLevelEditorTedsOutliner))
-		.SetDisplayName(LOCTEXT("TedsTableVIewerTitle", "Table Viewer (Experimental)"))
+		.SetDisplayName(LOCTEXT("TedsOutlinerTabName", "Data-Driven Outliner (Experimental)"))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorOutlinerCategory())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"))
 		.SetAutoGenerateMenuEntry(false); // This can only be summoned from the Cvar now

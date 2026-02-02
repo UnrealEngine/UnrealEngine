@@ -12,9 +12,9 @@
 
 namespace UE::Editor::Outliner
 {
-	FTedsOutlinerUiColumnInitParams::FTedsOutlinerUiColumnInitParams(DataStorage::QueryHandle InQuery, DataStorage::ICoreProvider& InStorage,
+	FTedsOutlinerUiColumnInitParams::FTedsOutlinerUiColumnInitParams(const DataStorage::FMetaData& InMetaData, DataStorage::ICoreProvider& InStorage,
 		DataStorage::IUiProvider& InStorageUi, DataStorage::ICompatibilityProvider& InStorageCompatibility)
-		: Query(InQuery)
+		: MetaData(InMetaData)
 		, Storage(InStorage)
 		, StorageUi(InStorageUi)
 		, StorageCompatibility(InStorageCompatibility)
@@ -25,7 +25,7 @@ namespace UE::Editor::Outliner
 		: Storage(InitParams.Storage)
 		, StorageUi(InitParams.StorageUi)
 		, StorageCompatibility(InitParams.StorageCompatibility)
-		, Query(InitParams.Query)
+		, MetaData(InitParams.MetaData)
 		, NameId(InitParams.NameId)
 		, FallbackColumn(InitParams.FallbackColumn)
 		, OwningOutliner(InitParams.OwningOutliner)
@@ -37,10 +37,8 @@ namespace UE::Editor::Outliner
 
 		using namespace UE::Editor::DataStorage;
 
-		FQueryDescription QueryDescription = Storage.GetQueryDescription(Query);
-
 		TableViewerColumnImpl = MakeUnique<FTedsTableViewerColumn>(NameId, InitParams.CellWidgetConstructor, InitParams.ColumnTypes,
-			InitParams.HeaderWidgetConstructor, QueryDescription.MetaData);
+			InitParams.HeaderWidgetConstructor, MetaData);
 
 		TableViewerColumnImpl->SetIsRowVisibleDelegate(
 			FTedsTableViewerColumn::FIsRowVisible::CreateRaw(this, &FTedsOutlinerUiColumn::IsRowVisible)
