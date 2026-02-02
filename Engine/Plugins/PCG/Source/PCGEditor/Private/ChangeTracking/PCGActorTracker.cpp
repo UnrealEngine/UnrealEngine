@@ -15,6 +15,7 @@
 #include "LevelInstance/LevelInstanceEditorPivotInterface.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "PackedLevelActor/PackedLevelActor.h"
 #include "UObject/UObjectGlobals.h"
 #include "WorldPartition/WorldPartition.h"
@@ -78,6 +79,7 @@ FPCGActorTracker::FPCGActorTracker(FPCGTrackingManager* InOwner)
 	GEngine->OnLevelActorAdded().AddRaw(this, &FPCGActorTracker::OnActorAdded);
 	GEngine->OnLevelActorDeleted().AddRaw(this, &FPCGActorTracker::OnActorDeleted);
 	FCoreUObjectDelegates::OnObjectModified.AddRaw(this, &FPCGActorTracker::OnObjectModified);
+	FCoreUObjectDelegates::OnObjectTransacted.AddRaw(this, &FPCGActorTracker::OnObjectTransacted);
 	
 	UWorld* World = Owner->GetWorld();
 	check(World);
@@ -100,6 +102,7 @@ FPCGActorTracker::~FPCGActorTracker()
 	GEngine->OnLevelActorAdded().RemoveAll(this);
 	GEngine->OnLevelActorDeleted().RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 
 	UWorld* World = Owner->GetWorld();
 	check(World);
@@ -414,6 +417,26 @@ void FPCGActorTracker::OnActorDeleted_Internal(const AActor* InActor, bool bShou
 
 	// Notify all components that the actor has changed (was removed), but the Refresh will only happen AFTER the actor was actually removed from the world (because of delayed refresh).
 	OnActorChanged_Impl(InActor, nullptr, PCGActorTracker::ActorDeleted, /*InPreviousData=*/nullptr);
+}
+
+void FPCGActorTracker::OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& Event)
+{
+	// We only care about deleted actors through undo redo
+	const bool bProcessChange = Event.GetEventType() == ETransactionObjectEventType::UndoRedo && Event.HasPendingKillChange() && !IsValid(Object);
+	if (!bProcessChange)
+	{
+		return;
+	}
+
+	const AActor* Actor = Cast<AActor>(Object);
+
+	// If this isn't an actor early out / or not owned by the world we are tracking
+	if (!Actor || (Actor->GetWorld() != Owner->GetWorld()))
+	{
+		return;
+	}
+
+	OnActorDeleted_Internal(Actor, /*bShouldDirty=*/ true);
 }
 
 void FPCGActorTracker::OnObjectModified(UObject* InObject)

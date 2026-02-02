@@ -12,6 +12,7 @@
 class FPCGTrackingManager;
 
 class AActor;
+class FTransactionObjectEvent;
 class ILevelInstanceInterface;
 class UObject;
 
@@ -56,6 +57,7 @@ private:
 	void OnActorDeleted(AActor* InActor);
 	void OnActorDeleted_Internal(const AActor* InActor, bool bShouldDirty);
 	void OnObjectModified(UObject* InObject);
+	void OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& Event);
 	
 	static const FLazyName Name;
 
