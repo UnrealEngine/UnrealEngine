@@ -10,11 +10,16 @@
 /**
  * Interface to provide access to tool tips on widgets.
  */
+class UE_DEPRECATED(5.8, "Please use FTypedElementLabelColumn and FAttributeBinder to bind the tooltip attribute to the widget instead")
+	ITypedElementUiTooltipCapability
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-class UE_DEPRECATED(5.8, "Please use FTypedElementLabelColumn and FAttributeBinder to bind the tooltip attribute to the widget instead") ITypedElementUiTooltipCapability : public ITypedElementUiCapability
+: public ITypedElementUiCapability
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SLATE_METADATA_TYPE(ITypedElementUiTooltipCapability, ITypedElementUiCapability)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	~ITypedElementUiTooltipCapability() override = default;
 
@@ -28,7 +33,11 @@ public:
 };
 
 template<typename WidgetType>
-class UE_DEPRECATED(5.8, "Please use FTypedElementLabelColumn and FAttributeBinder to bind the tooltip attribute to the widget instead") TTypedElementUiTooltipCapability : public ITypedElementUiTooltipCapability
+class UE_DEPRECATED(5.8, "Please use FTypedElementLabelColumn and FAttributeBinder to bind the tooltip attribute to the widget instead")
+	TTypedElementUiTooltipCapability
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+: public ITypedElementUiTooltipCapability
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 	explicit TTypedElementUiTooltipCapability(WidgetType& InWidget) : Widget(InWidget){}
@@ -66,4 +75,3 @@ public:
 private:
 	WidgetType& Widget;
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

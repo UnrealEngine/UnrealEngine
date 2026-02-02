@@ -6,14 +6,19 @@
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /**
  * Interface to provide access to widgets that support working with text.
  */
-class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to get the Outlier ptr and use its GetFilterHighlightText() function") ITypedElementUiTextCapability : public ITypedElementUiCapability
+class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to get the Outlier ptr and use its GetFilterHighlightText() function")
+	ITypedElementUiTextCapability
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+: public ITypedElementUiCapability
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SLATE_METADATA_TYPE(ITypedElementUiTextCapability, ITypedElementUiCapability)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	~ITypedElementUiTextCapability() override = default;
 
@@ -23,7 +28,11 @@ public:
 };
 
 template<typename WidgetType>
-class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to get the Outlier ptr and use its GetFilterHighlightText() function") TTypedElementUiTextCapability : public ITypedElementUiTextCapability
+class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to get the Outlier ptr and use its GetFilterHighlightText() function")
+	TTypedElementUiTextCapability
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+: public ITypedElementUiTextCapability
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 	explicit TTypedElementUiTextCapability(WidgetType& InWidget) : Widget(InWidget){}
@@ -41,4 +50,3 @@ public:
 private:
 	WidgetType& Widget;
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
