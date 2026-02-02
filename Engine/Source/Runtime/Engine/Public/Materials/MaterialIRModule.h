@@ -128,7 +128,7 @@ public:
 	void AddValue(MIR::FValue* Value) { Values.Add(Value); }
 
 	// Sets the value of a material property for future reference.
-	void SetPropertyValue(EMaterialProperty Property, MIR::FValue* Value) { PropertyValues[Property] = Value; }
+	void SetPropertyValue(EMaterialProperty Property, MIR::FValue* Value) { check(Property < MP_MaterialAttributes); PropertyValues[Property] = Value; }
 	
 	// Records a custom output instruction.
 	void AddCustomOutput(const MIR::FSetMaterialOutput* Instr) { CustomOutputs.Push(Instr); }
