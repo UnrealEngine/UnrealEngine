@@ -798,7 +798,7 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 					{
 						ControlRigNode = Node;
 					}
-					else if (Node->Node.GetControlRigAssetReference().GetPathName() == ControlRig->GetPathName())
+					else if (Node->Node.GetControlRigClass()->GetPathName() == ControlRig->GetPathName())
 					{
 						ControlRigNode = Node;
 					}

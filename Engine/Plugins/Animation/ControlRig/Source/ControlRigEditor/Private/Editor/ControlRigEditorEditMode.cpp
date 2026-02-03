@@ -43,9 +43,12 @@ void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewpo
 	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 	URigHierarchy* HierarchyForSelection = Hierarchy;
 	
-	if (FControlRigAssetInterfacePtr EditorAsset = ControlRig->GetAssetReference().GetEditorAsset())
+	if (const UClass* ControlRigClass = ControlRig->GetClass())
 	{
-		HierarchyForSelection = EditorAsset->GetHierarchy();
+		if (const UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(ControlRigClass->ClassGeneratedBy))
+		{
+			HierarchyForSelection = RigBlueprint->Hierarchy;
+		}
 	}
 
 	// maintain 3 masks for drawing bones depending on viewport settings, selected and affected states

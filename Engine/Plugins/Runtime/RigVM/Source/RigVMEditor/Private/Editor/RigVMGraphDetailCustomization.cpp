@@ -1057,7 +1057,7 @@ TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TS
 		UObject* EditorAssetObject = (*Objects)[0];
 		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = EditorAssetObject)
 		{
-			EditorAssetObject = RuntimeAsset->GetEditorOnlyData();
+			EditorAssetObject = RuntimeAsset->GetEditorOnlyData().Get();
 		}
 		if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = EditorAssetObject)
 		{
@@ -1840,11 +1840,11 @@ void FRigVMGraphDetailCustomizationImpl::OnBrowseVariantRef(const FRigVMVariantR
 	{
 		if(const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Header.LibraryPointer.GetNodeSoftPath().TryLoad()))
 		{
-			if (FRigVMEditorAssetInterfacePtr EditorAsset = IRigVMEditorAssetInterface::GetInterfaceOuter(LibraryNode))
+			if(UBlueprint* Blueprint = LibraryNode->GetTypedOuter<UBlueprint>())
 			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(EditorAsset->GetAssetObjectForEditor());
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
 			
-				if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(EditorAsset.GetObject(), true))
+				if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, true))
 				{
 					if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
 					{
@@ -2360,11 +2360,11 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 					{
 						if(const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Header.LibraryPointer.GetNodeSoftPath().TryLoad()))
 						{
-							if (FRigVMEditorAssetInterfacePtr EditorAsset = IRigVMEditorAssetInterface::GetInterfaceOuter(LibraryNode))
+							if(UBlueprint* Blueprint = LibraryNode->GetTypedOuter<UBlueprint>())
 							{
-								GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(EditorAsset->GetAssetObjectForEditor());
-								
-								if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(EditorAsset.GetObject(), true))
+								GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+			
+								if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, true))
 								{
 									if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
 									{

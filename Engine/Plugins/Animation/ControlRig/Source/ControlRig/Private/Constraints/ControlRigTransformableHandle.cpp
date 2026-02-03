@@ -972,7 +972,7 @@ void UTransformableControlHandle::ResolveBoundObjects(FMovieSceneSequenceID Loca
 		}
 
 		// skip resolving if the rigs don't share the same class type 
-		if (ControlRig && ControlRig->GetAssetReference() != InControlRig->GetAssetReference())
+		if (ControlRig && ControlRig->GetClass() != InControlRig->GetClass())
 		{
 			return;
 		}

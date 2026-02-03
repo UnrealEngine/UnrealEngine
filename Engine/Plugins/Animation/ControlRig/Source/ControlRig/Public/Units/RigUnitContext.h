@@ -45,7 +45,7 @@ enum class ERigMetaDataNameSpace : uint8
 	Last UMETA(Hidden)
 };
 
-USTRUCT(BlueprintType)
+USTRUCT()
 struct FRigHierarchySettings
 {
 	GENERATED_BODY();
@@ -54,12 +54,6 @@ struct FRigHierarchySettings
 		: ElementNameDisplayMode(EElementNameDisplayMode::Auto)
 		, ProceduralElementLimit(2000)
 	{
-	}
-	
-	bool operator==(const FRigHierarchySettings& InOther) const
-	{
-		return ElementNameDisplayMode == InOther.ElementNameDisplayMode &&
-			ProceduralElementLimit == InOther.ProceduralElementLimit;
 	}
 
 	// The way to display this hierarchy's element names in the user interface

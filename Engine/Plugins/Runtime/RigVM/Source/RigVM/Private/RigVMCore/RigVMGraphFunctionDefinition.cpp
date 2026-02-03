@@ -252,22 +252,21 @@ bool FRigVMGraphFunctionHeader::IsMutable() const
 
 IRigVMGraphFunctionHost* FRigVMGraphFunctionHeader::GetFunctionHost(bool bLoadIfNecessary) const
 {
-	return GetFunctionHostObject(bLoadIfNecessary).GetInterface();
-}
-
-TScriptInterface<IRigVMGraphFunctionHost> FRigVMGraphFunctionHeader::GetFunctionHostObject(bool bLoadIfNecessary) const
-{
 	UObject* HostObj = LibraryPointer.HostObject.ResolveObject();
 	if (!HostObj && bLoadIfNecessary)
 	{
 		HostObj = LibraryPointer.HostObject.TryLoad();
 	}
-	return HostObj;
+	if (HostObj)
+	{
+		return Cast<IRigVMGraphFunctionHost>(HostObj);
+	}
+	return nullptr;
 }
 
 FRigVMGraphFunctionData* FRigVMGraphFunctionHeader::GetFunctionData(bool bLoadIfNecessary) const
 {
-	if (TScriptInterface<IRigVMGraphFunctionHost> Host = GetFunctionHostObject(bLoadIfNecessary))
+	if (IRigVMGraphFunctionHost* Host = GetFunctionHost(bLoadIfNecessary))
 	{
 		return Host->GetRigVMGraphFunctionStore()->FindFunction(LibraryPointer);
 	}
@@ -505,7 +504,7 @@ bool FRigVMGraphFunctionData::IsPublic() const
 	IRigVMGraphFunctionHost* FunctionHost = nullptr;
 	if (UObject* FunctionHostObj = Header.LibraryPointer.HostObject.TryLoad())
 	{
-		FunctionHost = Cast<IRigVMGraphFunctionHost>(FunctionHostObj);
+		FunctionHost = Cast<IRigVMGraphFunctionHost>(FunctionHostObj);									
 	}
 	else
 	{
@@ -588,7 +587,7 @@ FRigVMGraphFunctionData* FRigVMGraphFunctionData::FindFunctionData(const FRigVMG
 	IRigVMGraphFunctionHost* FunctionHost = nullptr;
 	if (UObject* FunctionHostObj = InIdentifier.HostObject.TryLoad())
 	{
-		FunctionHost = Cast<IRigVMGraphFunctionHost>(FunctionHostObj);
+		FunctionHost = Cast<IRigVMGraphFunctionHost>(FunctionHostObj);									
 	}
 	else
 	{

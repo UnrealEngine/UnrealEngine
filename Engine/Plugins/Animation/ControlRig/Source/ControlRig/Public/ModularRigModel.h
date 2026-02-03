@@ -2,16 +2,12 @@
 
 #pragma once
 
-#include "ControlRigAssetReference.h"
+#include "ControlRig.h"
 #include "ControlRigOverride.h"
-#include "Rigs/RigHierarchy.h"
-#include "Rigs/RigHierarchyCache.h"
-#include "Rigs/RigHierarchyDefines.h"
 #include "ModularRigModel.generated.h"
 
 #define UE_API CONTROLRIG_API
 
-struct FRigElementKey;
 class UModularRigController;
 struct FModularRigModel;
 
@@ -64,17 +60,18 @@ public:
 	FRigModuleReference()
 		: Name(NAME_None)
 		, bShortNameBasedOnPath_DEPRECATED(true)
+		, Class(nullptr)
 		, PreviousName(NAME_None)
 		, PreviousParentName(NAME_None)
 	{
 		ConfigOverrides.SetUsesKeyForSubject(false);
 	}
 	
-	FRigModuleReference(const FName& InName, FControlRigAssetSoftReference InClass, const FName& InParentModuleName, const FModularRigModel* InModel)
+	FRigModuleReference(const FName& InName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, const FModularRigModel* InModel)
 		: Name(InName)
 		, bShortNameBasedOnPath_DEPRECATED(true)
 		, ParentModuleName(InParentModuleName)
-		, ControlRigAssetReference(InClass)
+		, Class(InClass)
 		, PreviousName(NAME_None)
 		, PreviousParentName(NAME_None)
 		, Model(InModel)
@@ -97,11 +94,8 @@ public:
 	UPROPERTY()
 	FName ParentModuleName;
 
-	UPROPERTY(meta=(DeprecatedProperty))
-	TSoftClassPtr<UControlRig> Class_DEPRECATED;
-	
 	UPROPERTY()
-	FControlRigAssetSoftReference ControlRigAssetReference;
+	TSoftClassPtr<UControlRig> Class;
 
 	UPROPERTY(meta = (DeprecatedProperty))
 	TMap<FRigElementKey, FRigElementKey> Connections_DEPRECATED; // Connectors to Connection element
@@ -180,11 +174,6 @@ struct FModularRigSingleConnection
 
 	FModularRigSingleConnection(const FRigElementKey& InConnector, const FRigElementKeyRedirector::FKeyArray& InTargets)
 		: Connector(InConnector), Targets(InTargets) {}
-	
-	bool operator==(const FModularRigSingleConnection& InOther) const
-	{
-		return Connector == InOther.Connector && Targets == InOther.Targets;
-	}
 
 	UPROPERTY()
 	FRigElementKey Connector;
@@ -215,11 +204,6 @@ private:
 	TMap<FRigElementKey, TArray<FRigElementKey>> ReverseConnectionMap;
 
 public:
-	
-	bool operator==(const FModularRigConnections& InOther) const
-	{
-		return ConnectionList == InOther.ConnectionList;
-	}
 
 	const TArray<FModularRigSingleConnection>& GetConnectionList() const { return ConnectionList; }
 
@@ -375,12 +359,6 @@ public:
 	}
 	FModularRigModel(FModularRigModel&&) = delete;
 	FModularRigModel& operator=(FModularRigModel&&) = delete;
-	
-	bool operator==(const FModularRigModel& InOther) const
-	{
-		return Modules == InOther.Modules
-			&& Connections == InOther.Connections;
-	}
 
 	UPROPERTY()
 	TArray<FRigModuleReference> Modules;
@@ -401,11 +379,9 @@ public:
 
 	UE_API UModularRigController* GetController(bool bCreateIfNeeded = true);
 
-	UObject* GetOuter() const { return OuterModelHost.IsValid() ? OuterModelHost.Get() : nullptr; }
+	UObject* GetOuter() const { return OuterClientHost.IsValid() ? OuterClientHost.Get() : nullptr; }
 
-	UE_DEPRECATED(5.8, "Use SetOuterModelHost instead")
 	UE_API void SetOuterClientHost(UObject* InOuterClientHost);
-	UE_API void SetOuterModelHost(UObject* InOuterModelHost);
 
 	UE_API void UpdateCachedChildren();
 
@@ -435,7 +411,7 @@ private:
 
 	static bool TraverseModules(const FRigModuleReference* InModuleReference, TFunction<bool(const FRigModuleReference*)> PerModule);
 
-	TWeakObjectPtr<UObject> OuterModelHost;
+	TWeakObjectPtr<UObject> OuterClientHost;
 	TArray<FName> SelectedModuleNames;
 
 #if WITH_EDITOR

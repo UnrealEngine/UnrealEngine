@@ -95,7 +95,40 @@ UEdGraphNode* FRigVMGraphSchemaAction_NewNode::PerformAction(class UEdGraph* Par
 			URigVMController* Controller = Blueprint->GetController(ParentGraph);
 			if (FromPin)
 			{
-				RigVMEdGraph->GetRigVMEdGraphSchema()->AutowireNewNode(NewNode, FromPin);
+				if (URigVMEdGraphNode* SourceNode = Cast<URigVMEdGraphNode>(FromPin->GetOwningNode()))
+				{
+					if (URigVMPin* SourcePin = SourceNode->FindModelPinFromGraphPin(FromPin))
+					{
+						if (SourcePin->IsExecuteContext())
+						{
+							if (!NewNode->GetExecutePins().IsEmpty())
+							{
+								Controller->AddLink(SourcePin, NewNode->GetExecutePins()[0]);
+							}
+							else
+							{
+								if (URigVMPin* const* Pin = NewNode->GetInputPins().FindByPredicate([](URigVMPin* Pin)
+									{
+										return Pin->IsExecuteContext();
+									}))
+								{
+									Controller->AddLink(SourcePin, *Pin);
+								}
+							}
+						}
+						else
+						{
+							for (URigVMPin* TargetPin : NewNode->GetInputPins())
+							{
+								if (RigVMTypeUtils::AreCompatible(*SourcePin->GetCPPType(), SourcePin->GetCPPTypeObject(), *TargetPin->GetCPPType(), TargetPin->GetCPPTypeObject()))
+								{
+									Controller->AddLink(SourcePin, TargetPin);
+									break;
+								}
+							}
+						}
+					}
+				}
 			}
 
 			if (bSelectNewNode)
@@ -200,7 +233,6 @@ void SRigVMActionMenu::Construct( const FArguments& InArgs, TSharedPtr<IRigVMEdi
 				[
 					SAssignNew(GraphActionMenu, SGraphActionMenu)
 						.OnActionSelected(this, &SRigVMActionMenu::OnActionSelected)
-						.OnActionDoubleClicked(this, &SRigVMActionMenu::OnActionSelected, ESelectInfo::OnMouseClick)
 						.OnCreateWidgetForAction(SGraphActionMenu::FOnCreateWidgetForAction::CreateSP(this, &SRigVMActionMenu::OnCreateWidgetForAction))
 						.OnGetActionList(this, &SRigVMActionMenu::OnGetActionList)
 						.DraggedFromPins(DraggedFromPins)
@@ -384,7 +416,7 @@ TSharedRef<SEditableTextBox> SRigVMActionMenu::GetFilterTextBox()
 
 TSharedRef<SWidget> SRigVMActionMenu::OnCreateWidgetForAction(FCreateWidgetForActionData* const InCreateData)
 {
-	//InCreateData->bHandleMouseButtonDown = true;
+	InCreateData->bHandleMouseButtonDown = true;
 
 	TSharedPtr<FEdGraphSchemaAction> GraphAction = InCreateData->Action;
 	TWeakPtr<FEdGraphSchemaAction> WeakGraphAction = GraphAction;
@@ -470,8 +502,7 @@ TSharedRef<SWidget> SRigVMActionMenu::OnCreateWidgetForAction(FCreateWidgetForAc
 					.Text_Lambda([MenuDesc](){return MenuDesc;})
 					.HighlightText(InCreateData->HighlightText)
 					.ToolTip(ToolTipWidget)
-					//.IsSelected(InCreateData->IsRowSelectedDelegate)
-					.IsReadOnly(true)
+					.IsSelected(InCreateData->IsRowSelectedDelegate)
 			];
 		return DisplayWidget.ToSharedRef();
 	};

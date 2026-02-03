@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "ContentBrowserDelegates.h"
-#include "IContentBrowserSingleton.h"
 #include "Editor/ControlRigShowSchematicViewportOverride.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SWindow.h"
@@ -17,19 +16,14 @@ class SRigModuleAssetBrowser : public SBox
 	using FControlRigShowSchematicViewportOverride = UE::ControlRigEditor::FControlRigShowSchematicViewportOverride;
 
 public:
-	SLATE_BEGIN_ARGS(SRigModuleAssetBrowser)
-		: _bAllowDragging(true), _AssetViewType(EAssetViewType::Tile)
-		{}
-		SLATE_ARGUMENT(bool, bAllowDragging)
-		SLATE_ARGUMENT(EAssetViewType::Type, AssetViewType)
+	SLATE_BEGIN_ARGS(SRigModuleAssetBrowser) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InEditor);
 
-	TArray<FAssetData> GetSelectedAssets() const;
+	void RefreshView();
 	
 private:
-	void RefreshView();
 
 	
 	bool OnShouldFilterAsset(const struct FAssetData& AssetData);
@@ -41,20 +35,18 @@ private:
 	
 	TSharedRef<SToolTip> CreateCustomAssetToolTip(FAssetData& AssetData);
 	TSharedRef<SToolTip> CreateCustomAssetToolTipNewStyle(FAssetData& AssetData);
-	
 
 	/** Used to get the currently selected assets */
 	FGetCurrentSelectionDelegate GetCurrentSelectionDelegate;
 		
+	/** editor controller */
+	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 
 	/** the animation asset browser */
 	TSharedPtr<SBox> AssetBrowserBox;
 
 	/** Overrides the per project per user schematic viewport visibility */
 	FControlRigShowSchematicViewportOverride ShowSchematicViewportOverride;
-	
-	bool bAllowDragging;
-	EAssetViewType::Type AssetViewType;
 
 	friend class FControlRigBaseEditor;
 };

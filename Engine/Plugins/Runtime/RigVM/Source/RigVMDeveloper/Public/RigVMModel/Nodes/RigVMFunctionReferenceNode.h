@@ -67,8 +67,6 @@ public:
 	UE_API const FRigVMGraphFunctionData* GetReferencedFunctionData(bool bLoadIfNecessary = true) const;
 
 	UE_API TArray<FRigVMTag> GetVariantTags() const;
-	
-	UE_API FRigVMReferenceNodeData GetReferenceNodeData() const;
 
 protected:
 
@@ -99,7 +97,6 @@ private:
 	friend struct FRigVMClient;
 	friend struct EngineTestRigVMFramework;
 	friend class FRigVMExampleAssetActions;
-	friend class FControlRigAssetActions;
 };
 
 #undef UE_API

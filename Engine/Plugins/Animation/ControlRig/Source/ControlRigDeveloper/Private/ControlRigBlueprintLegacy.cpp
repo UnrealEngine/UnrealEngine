@@ -240,13 +240,6 @@ void UControlRigBlueprint::PostLoad()
 			GetArrayConnectionMap().Add(Pair.Key, FRigElementKeyCollection({Pair.Value}));
 		}
 	}
-	
-	// Copy draw container to RigVMBlueprint
-	if (DrawContainer_DEPRECATED.Num() > 0)
-	{
-		DrawContainer = DrawContainer_DEPRECATED;
-	}
-	
 	IControlRigEditorAssetInterface::PostLoad();
 }
 
@@ -280,54 +273,11 @@ void UControlRigBlueprint::PostEditChangeChainProperty(struct FPropertyChangedCh
 	IControlRigEditorAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 
-#if WITH_EDITOR
-bool UControlRigBlueprint::CopyBlueprintToAsset(UControlRigBlueprint* InBlueprint, UControlRigRuntimeAsset* InAsset)
-{
-	Super::CopyBlueprintToAsset(InBlueprint, InAsset);
-	
-	InAsset->Hierarchy->CopyHierarchy(InBlueprint->Hierarchy);
-	InAsset->HierarchySettings = InBlueprint->HierarchySettings;
-	InAsset->ModularRigModel = InBlueprint->ModularRigModel;
-	InAsset->ModularRigSettings = InBlueprint->ModularRigSettings;
-	InAsset->RigModuleSettings = InBlueprint->RigModuleSettings;
-	InAsset->ControlRigType = InBlueprint->ControlRigType;
-	InAsset->ItemTypeDisplayName = InBlueprint->ItemTypeDisplayName;
-	InAsset->SourceHierarchyImport = InBlueprint->SourceHierarchyImport;
-	InAsset->SourceCurveImport = InBlueprint->SourceCurveImport;
-	InAsset->PreviewSkeletalMesh = InBlueprint->PreviewSkeletalMesh;
-	InAsset->ModuleReferenceData = InBlueprint->ModuleReferenceData;
-	InAsset->ArrayConnectionMap = InBlueprint->ArrayConnectionMap;
-	InAsset->Influences = InBlueprint->Influences;
-	InAsset->bSupportsInversion = InBlueprint->bSupportsInversion;
-	InAsset->bSupportsControls = InBlueprint->bSupportsControls;
-	InAsset->bExposesAnimatableControls = InBlueprint->bExposesAnimatableControls; 
-	InAsset->bAllowMultipleInstances = InBlueprint->bAllowMultipleInstances; 
-	InAsset->CustomThumbnail = InBlueprint->CustomThumbnail; 
-	InAsset->ShapeLibraries = InBlueprint->ShapeLibraries; 
-	
-	return true;
-}
-#endif
+#if WITH_EDITORONLY_DATA
 
-UClass* UControlRigBlueprint::GetControlRigClass() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return IControlRigEditorAssetInterface::GetControlRigClass();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
 
-FControlRigAssetStrongReference UControlRigBlueprint::GetControlRigAssetReference() const
-{
-	UClass* Class = GetRigVMGeneratedClass();
-	FControlRigAssetStrongReference Source;
-	Source.Set(TSubclassOf<UControlRig>(Class));
-	return Source;
-}
+#endif // WITH_EDITORONLY_DATA
 
-void UControlRigBlueprint::SetPreviewMeshImpl(USkeletalMesh* PreviewMesh)
-{
-	PreviewSkeletalMesh = PreviewMesh;
-}
 
 #if WITH_EDITOR
 TArray<UControlRigBlueprint*> UControlRigBlueprint::GetCurrentlyOpenRigBlueprints()
@@ -386,32 +336,21 @@ void UControlRigBlueprint::PatchVariableNodesOnLoad()
 	IControlRigEditorAssetInterface::PatchVariableNodesOnLoad();
 	URigVMBlueprint::PatchVariableNodesOnLoad();
 }
+#endif
 
-TArray<FString> UControlRigBlueprint::GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset)
-{
-	TArray<FString> InternalCommands;
-	InternalCommands.Add(TEXT("import unreal"));
-	InternalCommands.Add(TEXT("unreal.load_module('ControlRigDeveloper')"));
 
-	if (bCreateAsset)
-	{
-		InternalCommands.Add(TEXT("factory = unreal.ControlRigBlueprintFactory"));
-		InternalCommands.Add(FString::Printf(TEXT("asset = factory.create_new_control_rig_asset(desired_package_path = '%s')"), *InNewBlueprintName));
-	}
-	else
-	{
-		InternalCommands.Add(FString::Printf(TEXT("asset = unreal.load_object(name = '%s', outer = None)"), *InNewBlueprintName));
-	}
-	
-	InternalCommands.Add(TEXT("hierarchy = asset.hierarchy"));
-	InternalCommands.Add(TEXT("hierarchy_controller = hierarchy.get_controller()"));
-	
-	InternalCommands.Add(TEXT("library = asset.get_local_function_library()"));
-	InternalCommands.Add(TEXT("library_controller = asset.get_controller(library)"));
-	InternalCommands.Add(TEXT("asset.set_auto_vm_recompile(False)"));
+#if WITH_EDITOR
 
-	return InternalCommands;
-}
+
+#endif
+
+
+#if WITH_EDITOR
+#endif
+
+#if WITH_EDITOR
+
+
 #endif
 
 

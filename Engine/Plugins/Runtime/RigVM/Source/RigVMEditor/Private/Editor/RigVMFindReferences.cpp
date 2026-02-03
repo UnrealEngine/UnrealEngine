@@ -177,7 +177,7 @@ FReply FRigVMFindReferencesGraphNode::OnClick()
 			TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(Blueprint->GetObject());
 			if (!FoundAssetEditor)
 			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint->GetAssetObjectForEditor());
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint->GetObject());
 				FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(Blueprint->GetObject());
 			}
 
@@ -435,7 +435,7 @@ FReply FRigVMFindReferencesGraph::OnClick()
 	FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 	if(Blueprint.GetObject())
 	{
-		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint->GetAssetObjectForEditor());
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint->GetObject());
 		TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(Blueprint->GetObject());
 
 		// If we found an Editor

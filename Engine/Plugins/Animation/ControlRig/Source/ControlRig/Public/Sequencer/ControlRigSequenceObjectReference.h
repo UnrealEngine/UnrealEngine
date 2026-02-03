@@ -32,7 +32,7 @@ struct FControlRigSequenceObjectReference
 	 */
 	bool IsValid() const
 	{
-		return ControlRigAssetReference.IsValid();
+		return ControlRigClass.Get() != nullptr;
 	}
 
 	/**
@@ -40,35 +40,14 @@ struct FControlRigSequenceObjectReference
 	 */
 	friend bool operator==(const FControlRigSequenceObjectReference& A, const FControlRigSequenceObjectReference& B)
 	{
-		return A.ControlRigAssetReference == B.ControlRigAssetReference;
-	}
-	
-	void PostSerialize(const FArchive& Ar)
-	{
-		if (ControlRigClass_DEPRECATED)
-		{
-			ControlRigAssetReference.Set(ControlRigClass_DEPRECATED);
-			ControlRigClass_DEPRECATED = nullptr;
-		}
+		return A.ControlRigClass == B.ControlRigClass;
 	}
 
 private:
 
 	/** The type of this animation ControlRig */
-	UPROPERTY(meta=(DeprecatedProperty))
-	TSubclassOf<UControlRig> ControlRigClass_DEPRECATED;
-	
 	UPROPERTY()
-	FControlRigAssetStrongReference ControlRigAssetReference;
-};
-
-template<>
-struct TStructOpsTypeTraits<FControlRigSequenceObjectReference> : public TStructOpsTypeTraitsBase2<FControlRigSequenceObjectReference>
-{
-	enum
-	{
-		WithPostSerialize = true,
-	};
+	TSubclassOf<UControlRig> ControlRigClass;
 };
 
 USTRUCT()

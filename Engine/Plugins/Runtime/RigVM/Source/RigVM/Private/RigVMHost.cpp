@@ -18,7 +18,6 @@
 #endif// WITH_EDITOR
 
 #include "RigVMRuntimeAsset.h"
-#include "Engine/BlueprintGeneratedClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMHost)
 
@@ -202,11 +201,6 @@ void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
 
 void URigVMHost::BeginDestroy()
 {
-	if (GeneratedBy)
-	{
-		GeneratedBy->RemoveInstance(this);
-	}
-	
 	Super::BeginDestroy();
 
 	InitializedEvent.Clear();
@@ -278,8 +272,15 @@ void URigVMHost::Initialize(bool bRequestInit)
 		return;
 	}
 
-	InitializeFromCDO();
-	InstantiateVMFromCDO();
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GeneratedBy)
+	{
+		RuntimeAsset->InitializeInstance(this);
+	}
+	else
+	{
+		InitializeFromCDO();
+		InstantiateVMFromCDO();
+	}
 
 	if (bRequestInit)
 	{
@@ -440,29 +441,11 @@ TArray<FRigVMExternalVariable> URigVMHost::GetPublicVariables() const
 	});
 }
 
-UStruct* URigVMHost::GetVariablesStruct() const
-{
-	if (GeneratedBy)
-	{
-		return const_cast<UPropertyBag*>(Variables.GetPropertyBagStruct());
-	}
-	return GetClass();
-}
-
-uint8* URigVMHost::GetVariablesMemory() 
-{
-	if (GeneratedBy)
-	{
-		return Variables.GetMutableValue().GetMemory();
-	}
-	return (uint8*) this;
-}
-
 FRigVMExternalVariable URigVMHost::GetPublicVariableByName(const FName& InVariableName) const
 {
 	if (const FProperty* Property = GetPublicVariableProperty(InVariableName))
 	{
-		return FRigVMExternalVariable::Make(Property, const_cast<URigVMHost*>(this)->GetVariablesMemory());
+		return FRigVMExternalVariable::Make(Property, (UObject*)this);
 	}
 	return FRigVMExternalVariable();
 }
@@ -491,10 +474,10 @@ FName URigVMHost::GetVariableType(const FName& InVariableName) const
 FString URigVMHost::GetVariableAsString(const FName& InVariableName) const
 {
 #if WITH_EDITOR
-	if (const FProperty* Property = GetVariableProperty(InVariableName))
+	if (const FProperty* Property = GetClass()->FindPropertyByName(InVariableName))
 	{
 		FString Result;
-		const uint8* Container = const_cast<URigVMHost*>(this)->GetVariablesMemory();
+		const uint8* Container = (const uint8*)this;
 		if (FBlueprintEditorUtils::PropertyValueToString(Property, Container, Result, nullptr))
 		{
 			return Result;
@@ -507,9 +490,9 @@ FString URigVMHost::GetVariableAsString(const FName& InVariableName) const
 bool URigVMHost::SetVariableFromString(const FName& InVariableName, const FString& InValue)
 {
 #if WITH_EDITOR
-	if (const FProperty* Property = GetVariableProperty(InVariableName))
+	if (const FProperty* Property = GetClass()->FindPropertyByName(InVariableName))
 	{
-		uint8* Container = GetVariablesMemory();
+		uint8* Container = (uint8*)this;
 		return FBlueprintEditorUtils::PropertyValueFromString(Property, InValue, Container, nullptr);
 	}
 #endif
@@ -555,6 +538,8 @@ bool URigVMHost::Execute(const FName& InEventName)
 	{
 		EventQueueToRun = EventQueue;
 	}
+
+	URigVMHost* CDO = Cast<URigVMHost>(GetClass()->GetDefaultObject());
 	
 	const bool bIsEventInQueue = EventQueueToRun.Contains(InEventName);
 	const bool bIsEventFirstInQueue = !EventQueueToRun.IsEmpty() && EventQueueToRun[0] == InEventName; 
@@ -584,18 +569,12 @@ bool URigVMHost::Execute(const FName& InEventName)
 	PublicContext.bDebugExecution = bDebugExecutionEnabled;
 #endif
 
-	TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAssetInterface = GeneratedBy;
 #if WITH_EDITOR
 	ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
-	
-	if (!RuntimeAssetInterface)
-	{
-		RuntimeAssetInterface = GetClass();
-	}
 
-	if (RuntimeAssetInterface)
+	if (CDO)
 	{
-		DebugInfo->CopyFrom(RuntimeAssetInterface->GetDebugInfo());
+		DebugInfo->CopyFrom(CDO->DebugInfo.Get());
 	}
 
 	ExtendedExecuteContext.SetDebugInfo(DebugInfo);
@@ -623,9 +602,9 @@ bool URigVMHost::Execute(const FName& InEventName)
 	// draw container contains persistent draw instructions, 
 	// so we cannot call Reset(), which will clear them,
 	// instead, we re-initialize them from the CDO
-	if (RuntimeAssetInterface && !HasAnyFlags(RF_ClassDefaultObject))
+	if (CDO && !HasAnyFlags(RF_ClassDefaultObject))
 	{
-		DrawContainer = RuntimeAssetInterface->GetDrawContainer();
+		DrawContainer = CDO->DrawContainer;
 	}
 	PublicContext.SetDrawContainer(&DrawContainer);
 
@@ -921,25 +900,6 @@ URigVM* URigVMHost::GetVM()
 	return VM;
 }
 
-URigVM* URigVMHost::GetSourceVM() const
-{
-	URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
-	URigVM* SourceVM = nullptr;
-	if (GeneratedBy && GeneratedBy->GetVM())
-	{
-		SourceVM = GeneratedBy->GetVM();
-	}
-	else if (CDO && CDO->VM)
-	{
-		SourceVM = CDO->VM;
-	}
-	else
-	{
-		ensure(false);
-	}
-	return SourceVM;
-}
-
 const FRigVMMemoryStorageStruct* URigVMHost::GetDefaultMemoryByType(ERigVMMemoryType InMemoryType) const
 {
 	check(VM);
@@ -1061,15 +1021,18 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	{
 		if(!HasAnyFlags(RF_ClassDefaultObject))
 		{
-			if(URigVM* SourceVM = GetSourceVM())
+			if(URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>())
 			{
-				if(SourceVM->IsNativized())
+				if(CDO->VM)
 				{
-					InNativizedClass = SourceVM->GetClass();
-				}
-				else
-				{
-					InNativizedClass = SourceVM->GetNativizedClass(RigVMTypeUtils::GetExternalVariableDefs(GetExternalVariables()));
+					if(CDO->VM->IsNativized())
+					{
+						InNativizedClass = CDO->VM->GetClass();
+					}
+					else
+					{
+						InNativizedClass = CDO->VM->GetNativizedClass(RigVMTypeUtils::GetExternalVariableDefs(GetExternalVariables()));
+					}
 				}
 			}
 		}
@@ -1077,7 +1040,7 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 		{
 			InNativizedClass = VM->GetNativizedClass(RigVMTypeUtils::GetExternalVariableDefs(GetExternalVariables()));
 		}
-	}
+	}	
 
 	if(VM->IsNativized())
 	{
@@ -1119,9 +1082,10 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	{
 		if(URigVMNativized* NativizedVM = Cast<URigVMNativized>(VM))
 		{
-			if (URigVM* SourceVM = GetSourceVM())
+			URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
+			if (CDO && CDO->VM)
 			{
-				NativizedVM->SetByteCode(SourceVM->GetByteCode());
+				NativizedVM->SetByteCode(CDO->VM->GetByteCode());
 			}
 		}
 	}
@@ -1210,7 +1174,7 @@ void URigVMHost::PostInitInstance(URigVMHost* InCDO)
 
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (InCDO)
+		if (ensure(InCDO))
 		{
 			ensure(VM == nullptr || VM == InCDO->GetVM());
 			if (VM == nullptr)	// some Engine Tests does not have the VM
@@ -1242,20 +1206,6 @@ void URigVMHost::PostInitInstance(URigVMHost* InCDO)
 	}
 
 	RequestInit();
-}
-
-void URigVMHost::PostInitProperties()
-{
-	// This call is replicating URigVMBlueprintGeneratedClass::PostInitInstance
-	Super::PostInitProperties();
-	
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		if (GeneratedBy)
-		{
-			PostInitInstance(nullptr);
-		}
-	}
 }
 
 void URigVMHost::GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& InContext)
@@ -1405,7 +1355,7 @@ TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariablesImpl(bool bFallba
 				TArray<FRigVMExternalVariable> BlueprintVariables;
 				for (const FBPVariableDescription& VariableDescription : Blueprint->NewVariables)
 				{
-					FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromBPVariableDescription(VariableDescription, GetClass(),(UObject*)this);
+					FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromBPVariableDescription(VariableDescription, (UObject*)this);
 					if (ExternalVariable.GetBaseCPPType().IsNone())
 					{
 						continue;
@@ -1459,13 +1409,13 @@ void URigVMHost::InstantiateVMFromCDO()
 
 		URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
 		URigVM* SourceVM = nullptr;
-		if (GeneratedBy && GeneratedBy->GetVM())
-		{
-			SourceVM = GeneratedBy->GetVM();
-		}
-		else if (CDO && CDO->VM)
+		if (CDO && CDO->VM)
 		{
 			SourceVM = CDO->VM;
+		}
+		else if (GeneratedBy && GeneratedBy->GetVM())
+		{
+			SourceVM = GeneratedBy->GetVM();
 		}
 		else
 		{
@@ -1498,15 +1448,22 @@ void URigVMHost::CopyExternalVariableDefaultValuesFromCDO()
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GeneratedBy;
-		if (!RuntimeAsset)
+		URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
+		TArray<FRigVMExternalVariable> CurrentVariables = GetExternalVariablesImpl(false);
+		TArray<FRigVMExternalVariable> CDOVariables = CDO->GetExternalVariablesImpl(false);
+		if (GeneratedBy)
 		{
-			RuntimeAsset = GetClass();
+			ensure(false);
 		}
-		
-		if (RuntimeAsset)
+
+		if (ensure(CurrentVariables.Num() == CDOVariables.Num()))
 		{
-			RuntimeAsset->InitializeVariables(this);
+			for (int32 i=0; i<CurrentVariables.Num(); ++i)
+			{
+				FRigVMExternalVariable& Variable = CurrentVariables[i];
+				FRigVMExternalVariable& CDOVariable = CDOVariables[i];
+				Variable.GetProperty()->CopyCompleteValue(Variable.GetMemory(), CDOVariable.GetMemory());
+			}
 		}
 	}
 }
@@ -1519,38 +1476,20 @@ void URigVMHost::InitializeFromCDO()
 		// similar to FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject,
 		// where CDO is initialized from BP there,
 		// we initialize all other instances of Control Rig from the CDO here
-		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GeneratedBy)
+		URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
+
+		if ((VM == nullptr || VM != CDO->VM) && CDO->VM)
 		{
-			if ((VM == nullptr || VM != RuntimeAsset->GetVM()) && RuntimeAsset->GetVM())
-			{
-				VM = RuntimeAsset->GetVM();
-			}
-
-			PostInitInstanceIfRequired();
-
-			// copy draw container
-			DrawContainer = RuntimeAsset->GetDrawContainer();
-
-			// copy vm settings
-			VMRuntimeSettings = RuntimeAsset->GetVMRuntimeSettings();
+			VM = CDO->VM;
 		}
-		else
-		{
-			URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
 
-			if ((VM == nullptr || VM != CDO->VM) && CDO->VM)
-			{
-				VM = CDO->VM;
-			}
+		PostInitInstanceIfRequired();
 
-			PostInitInstanceIfRequired();
+		// copy draw container
+		DrawContainer = CDO->DrawContainer;
 
-			// copy draw container
-			DrawContainer = CDO->DrawContainer;
-
-			// copy vm settings
-			VMRuntimeSettings = CDO->VMRuntimeSettings;
-		}
+		// copy vm settings
+		VMRuntimeSettings = CDO->VMRuntimeSettings;
 	}
 }
 

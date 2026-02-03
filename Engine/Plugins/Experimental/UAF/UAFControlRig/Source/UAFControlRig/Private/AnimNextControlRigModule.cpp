@@ -107,7 +107,7 @@ void FAnimNextControlRigModule::RegisterAssetData() const
 	UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig, UControlRigBlueprint>(
 		[](const UControlRigBlueprint* Blueprint)
 			{
-				return FUAFGraphFactoryAsset_ControlRig(Blueprint->GetControlRigAssetReference().GetBlueprintClass());
+				return FUAFGraphFactoryAsset_ControlRig(Blueprint->GetControlRigClass());
 			}) ;
 #endif // WITH_EDITORONLY_DATA
 

@@ -2,13 +2,14 @@
 
 #pragma once
 
+#include "Modules/ModuleInterface.h"
+#include "UObject/WeakObjectPtr.h"
 #include "IControlRigEditorModule.h"
 #include "IControlRigModule.h"
 #include "IAnimationEditor.h"
 #include "IAnimationEditorModule.h"
 #include "RigDependencyGraph/RigDependencyGraphPanelNodeFactory.h"
 
-class UControlRigRuntimeAsset;
 class IControlRigBaseEditor;
 class UBlueprint;
 class IAssetTypeActions;
@@ -34,17 +35,15 @@ public:
 
 	/** FRigVMEditorModule interface */
 	virtual UClass* GetRigVMAssetClass() const override;
-	virtual UClass* GetRigVMLegacyBlueprintClass() const override;
 	virtual UClass* GetRigVMEdGraphSchemaClass() const override;
 	virtual UScriptStruct* GetRigVMExecuteContextStruct() const override;
 	virtual void GetNodeContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const override;
 	virtual void GetPinContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const override;
 	virtual bool AssetsPublicFunctionsAllowed(const FAssetData& InAssetData) const override;
-	
+	virtual UClass* GetRigVMLegacyBlueprintClass() const override;
 
 	/** IControlRigEditorModule interface */
 	virtual TSharedRef<IControlRigEditor> CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigBlueprint* Blueprint) override;
-	virtual TSharedRef<IControlRigEditor> CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigRuntimeAsset* Asset) override;
 	
 	/** Animation Toolbar Extender*/
 	void AddControlRigExtenderToToolMenu(FName InToolMenuName);

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "ControlRigAssetReference.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "RigVMCore/RigVMExternalVariable.h"
@@ -10,7 +9,6 @@
 
 #define UE_API CONTROLRIGDEVELOPER_API
 
-struct FControlRigAssetStrongReference;
 struct FRigVMVariableMappingInfo;
 struct FOptionalPinFromProperty;
 class IDetailLayoutBuilder;
@@ -21,7 +19,7 @@ class UControlRig;
 struct FControlRigIOMapping : public TSharedFromThis<FControlRigIOMapping>
 {
 	DECLARE_DELEGATE_RetVal(USkeleton*, FOnGetTargetSkeleton);
-	DECLARE_DELEGATE_RetVal(FControlRigAssetStrongReference, FOnGetTargetAssetReference);
+	DECLARE_DELEGATE_RetVal(UClass*, FOnGetTargetClass);
 	DECLARE_DELEGATE_TwoParams(FOnPinCheckStateChanged, ECheckBoxState /*NewState*/, FName /** Property Name */);
 	DECLARE_DELEGATE_ThreeParams(FOnVariableMappingChanged, const FName& /*PathName*/, const FName& /*Curve*/, bool /*bInput*/);
 
@@ -43,11 +41,11 @@ struct FControlRigIOMapping : public TSharedFromThis<FControlRigIOMapping>
 	{
 		FRigControlsData() = default;
 
-		UE_API const TArray<FControlsInfo>& GetControls(const FControlRigAssetStrongReference& ControlRigAssetReference, USkeleton* TargetSkeleton) const;
+		UE_API const TArray<FControlsInfo>& GetControls(const UClass* ControlRigClass, USkeleton* TargetSkeleton) const;
 
 	private:
 		// Controls data
-		mutable FControlRigAssetStrongReference ControlsInfoAssetReference;
+		mutable const UClass* ControlsInfoClass = nullptr;
 		mutable TArray<FControlsInfo> ControlsInfo;
 	};
 
@@ -71,9 +69,9 @@ struct FControlRigIOMapping : public TSharedFromThis<FControlRigIOMapping>
 		return OnGetTargetSkeletonDelegate;
 	}
 
-	FOnGetTargetAssetReference& GetOnGetTargetAssetReferenceDelegate()
+	FOnGetTargetClass& GetOnGetTargetClassDelegate()
 	{
-		return OnGetTargetAssetReferenceDelegate;
+		return OnGetTargetClassDelegate;
 	}
 
 	FOnPinCheckStateChanged& GetOnPinCheckStateChangedDelegate()
@@ -95,7 +93,7 @@ struct FControlRigIOMapping : public TSharedFromThis<FControlRigIOMapping>
 
 private:
 	FOnGetTargetSkeleton OnGetTargetSkeletonDelegate;
-	FOnGetTargetAssetReference OnGetTargetAssetReferenceDelegate;
+	FOnGetTargetClass OnGetTargetClassDelegate;
 	FOnPinCheckStateChanged OnPinCheckStateChangedDelegate;
 	FOnVariableMappingChanged OnVariableMappingChangedDelegate;
 
@@ -109,7 +107,7 @@ private:
 	bool bIgnoreVariablesWithNoMemory = false;
 
 	// property related things
-	static UE_API void GetVariables(const FControlRigAssetStrongReference& TargetSource, bool bInput, bool bIgnoreVariablesWithNoMemory, TMap<FName, FRigVMExternalVariable>& OutParameters);
+	static UE_API void GetVariables(const UClass* TargetClass, bool bInput, bool bIgnoreVariablesWithNoMemory, TMap<FName, FRigVMExternalVariable>& OutParameters);
 
 	TMap<FName, FRigVMExternalVariable> InputVariables;
 	TMap<FName, FRigVMExternalVariable> OutputVariables;
@@ -130,9 +128,7 @@ private:
 	UE_API bool IsAvailableToMapToCurve(const FName& PropertyName, bool bInput) const;
 	UE_API const FControlsInfo* FindControlElement(const FName& InControlName) const;
 
-	UE_DEPRECATED(5.8, "Use GetTargetAssetReference instead")
 	UE_API const UClass* GetTargetClass() const;
-	UE_API FControlRigAssetStrongReference GetTargetAssetReference() const;
 	UE_API USkeleton* GetTargetSkeleton() const;
 };
 

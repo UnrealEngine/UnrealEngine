@@ -314,9 +314,7 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 				{ 
 					if (InAssetData.IsInstanceOf(UControlRigBlueprint::StaticClass()))
 					{
-						UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(InAssetData.GetAsset());
-						const FControlRigAssetStrongReference AssetReference = Blueprint->GetControlRigAssetReference();
-						ControlRigClassProperty->SetValue(AssetReference.GetRigClass());
+						ControlRigClassProperty->SetValue(Cast<UControlRigBlueprint>(InAssetData.GetAsset())->GetControlRigClass());
 					}
 					else if (InAssetData.IsInstanceOf(URigVMBlueprintGeneratedClass::StaticClass()))
 					{

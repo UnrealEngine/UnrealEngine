@@ -500,47 +500,6 @@ const FName FRigVMNewEditor::GetEditorAppName() const
 	return AppName;
 }
 
-FText FRigVMNewEditor::GetToolkitName() const
-{
-	// Get the EditorAsset that's being edited
-	if (const UObject* EditingObject = GetEditingObject())
-	{
-		// Cast to your EditorAsset type
-		if (const URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(EditingObject))
-		{
-			// Get the RuntimeAsset
-			if (URigVMRuntimeAsset* RuntimeAsset = EditorAsset->GetRuntimeAsset())
-			{
-				// Return the RuntimeAsset's name for the tab label
-				return FText::FromString(RuntimeAsset->GetName());
-			}
-		}
-	}
-
-	// Fallback to default behavior
-	return FAssetEditorToolkit::GetToolkitName();
-}
-
-FText FRigVMNewEditor::GetToolkitToolTipText() const
-{
-	const UObject* EditingObject = GetEditingObject();
-
-	if (EditingObject)
-	{
-		if (const URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(EditingObject))
-		{
-			if (URigVMRuntimeAsset* RuntimeAsset = EditorAsset->GetRuntimeAsset())
-			{
-				// Return the RuntimeAsset's tooltip
-				return FAssetEditorToolkit::GetToolTipTextForObject(RuntimeAsset);
-			}
-		}
-	}
-
-	// Fallback to default behavior
-	return FAssetEditorToolkit::GetToolTipTextForObject(EditingObject);
-}
-
 void FRigVMNewEditor::OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor)
 {
 	// Update the graph editor that is currently focused
@@ -1943,17 +1902,15 @@ void FRigVMNewEditor::RefreshStandAloneDefaultsEditor()
 	TArray<UObject*> DefaultObjects;
 	for ( int32 i = 0; i < GetEditingObjects().Num(); ++i )
 	{
-		UObject* Object = GetEditingObjects()[i];
-		if (Object && Object->Implements<URigVMEditorAssetInterface>())
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(GetEditingObjects()[i]))
 		{
-			FRigVMEditorAssetInterfacePtr EditorAsset = Object;
 			if (CurrentUISelection == FRigVMNewEditor::SelectionState_ClassSettings())
 			{
-				DefaultObjects.Add(EditorAsset.GetObject());
+				DefaultObjects.Add(Blueprint);
 			}
-			else if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = EditorAsset->GetRuntimeAssetInterface())
+			else if (Blueprint->GeneratedClass)
 			{
-				DefaultObjects.Add(RuntimeAsset.GetObject());
+				DefaultObjects.Add(Blueprint->GeneratedClass->GetDefaultObject());
 			}
 		}
 	}

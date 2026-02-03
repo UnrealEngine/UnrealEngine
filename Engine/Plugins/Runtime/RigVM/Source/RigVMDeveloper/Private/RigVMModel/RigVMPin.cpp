@@ -1661,15 +1661,12 @@ const FString URigVMPin::GetBoundVariablePath(const URigVMPin::FPinOverride& InO
 	{
 		if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(InjectionInfo->Node))
 		{
-			if (URigVMPin* Pin = InjectionInfo->GetPin())
+			FString SegmentPath = InjectionInfo->GetPin()->GetSegmentPath(false);
+			if (SegmentPath.IsEmpty())
 			{
-				FString SegmentPath = Pin->GetSegmentPath(false);
-				if (SegmentPath.IsEmpty())
-				{
-					return VariableNode->GetVariableName().ToString();
-				}
-				return VariableNode->GetVariableName().ToString() + TEXT(".") + SegmentPath;
+				return VariableNode->GetVariableName().ToString();
 			}
+			return VariableNode->GetVariableName().ToString() + TEXT(".") + SegmentPath;
 		}
 	}
 	if (IsDefinedAsInputVariable() && Links.Num() == 1)

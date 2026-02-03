@@ -179,11 +179,8 @@ class UControlRigComponent : public UPrimitiveComponent
 public:
 
 	/** The class of control rig to instantiate */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig, meta = (DisallowCreateNew), BlueprintSetter = SetControlRigAssetReference)
-	FControlRigAssetStrongReference ControlRigAssetReference;
-	
-	UPROPERTY(meta=(DeprecatedProperty))
-	TSubclassOf<UControlRig> ControlRigClass_DEPRECATED;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig, meta = (DisallowCreateNew), BlueprintSetter = SetControlRigClass)
+	TSubclassOf<UControlRig> ControlRigClass;
 
 	/** Event fired just before this component's ControlRig is initialized */
 	UPROPERTY(BlueprintAssignable, Category = "ControlRig", meta = (DisplayName = "On Pre Initialize"))
@@ -600,11 +597,8 @@ public:
 		
 	CONTROLRIG_API void SetControlRig(UControlRig* ControlRig);
 
-	UFUNCTION(BlueprintCallable, Category = "ControlRig", meta=(DeprecatedFunction, DeprecationMessage="Use SetControlRigAssetReference instead."))
-	CONTROLRIG_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
-	
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	CONTROLRIG_API void SetControlRigAssetReference(FControlRigAssetStrongReference InControlRigAssetReference);
+	CONTROLRIG_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
 	CONTROLRIG_API void SetObjectBinding(UObject* InObjectToBind);

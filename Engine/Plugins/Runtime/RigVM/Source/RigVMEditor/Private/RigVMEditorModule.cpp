@@ -45,7 +45,6 @@
 #include "UObject/UObjectIterator.h"
 #include "Toolkits/ToolkitManager.h"
 #include "ToolMenus.h"
-#include "Editor/RigVMPythonLogDetails.h"
 #include "RigVMFunctions/Execution/RigVMFunction_Sequence.h"
 #include "RigVMModel/RigVMControllerActions.h"
 #include "Widgets/SRigVMSwapFunctionsWidget.h"
@@ -115,8 +114,7 @@ void FRigVMEditorModule::StartupModule()
 							TArray<FAssetData> SelectedAssets = Context->SelectedAssets;
 							for (FAssetData SelectedAssetData : SelectedAssets)
 							{
-								if (!SelectedAssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()) &&
-									!SelectedAssetData.GetClass()->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
+								if (!SelectedAssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
 								{
 									// We aren't dealing with a RigVMBlueprint derived type
 									return;
@@ -148,10 +146,6 @@ void FRigVMEditorModule::StartupModule()
 									if (IRigVMEditorAssetInterface* DuplicateBlueprint = Cast<IRigVMEditorAssetInterface>(DuplicateAsset))
 									{
 										DuplicateBlueprint->GetAssetVariant() = Cast<IRigVMEditorAssetInterface>(SelectedObject)->GetAssetVariant();
-									}
-									else if (IRigVMRuntimeAssetInterface* DuplicateRuntimeBlueprint = Cast<IRigVMRuntimeAssetInterface>(DuplicateAsset))
-									{
-										DuplicateRuntimeBlueprint->GetAssetVariant() = Cast<IRigVMRuntimeAssetInterface>(SelectedObject)->GetAssetVariant();
 									}
 								}
 							}));
@@ -193,10 +187,6 @@ void FRigVMEditorModule::StartupModuleCommon()
 
 	PropertiesToUnregisterOnShutdown.Add(FRigVMVariant::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRigVMVariantDetailCustomization::MakeInstance));
-	
-	PropertiesToUnregisterOnShutdown.Add(FRigVMPythonSettings::StaticStruct()->GetFName());
-	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRigVMPythonLogDetails::MakeInstance));
-
 }
 
 void FRigVMEditorModule::ShutdownModule()
@@ -458,22 +448,6 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 			while(Class)
 			{
 				ControlRigAssetFilter.ClassPaths.Add(Class->GetClassPathName());
-				if (Class == URigVMBlueprint::StaticClass())
-				{
-					ControlRigAssetFilter.ClassPaths.Add(URigVMRuntimeAsset::StaticClass()->GetClassPathName());
-				}
-				else if (Class == URigVMRuntimeAsset::StaticClass())
-				{
-					ControlRigAssetFilter.ClassPaths.Add(URigVMBlueprint::StaticClass()->GetClassPathName());
-				}
-				else if (Class->GetClassPathName() == FTopLevelAssetPath(TEXT("/Script/ControlRig"), TEXT("ControlRigRuntimeAsset")))
-				{
-					ControlRigAssetFilter.ClassPaths.Add(FTopLevelAssetPath(TEXT("/Script/ControlRigDeveloper"), TEXT("ControlRigBlueprint")));
-				}
-				else if (Class->GetClassPathName() == FTopLevelAssetPath(TEXT("/Script/ControlRigDeveloper"), TEXT("ControlRigBlueprint")))
-				{
-					ControlRigAssetFilter.ClassPaths.Add(FTopLevelAssetPath(TEXT("/Script/ControlRig"), TEXT("ControlRigRuntimeAsset")));
-				}
 				Class = Class->GetSuperClass();
 				if(Class == nullptr)
 				{
@@ -487,7 +461,11 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 				}
 			}
 		};
-		AddClassToFilter(RigVMBlueprint->GetAssetObjectForEditor()->GetClass());
+		AddClassToFilter(RigVMBlueprint->GetObject()->GetClass());
+		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = RigVMBlueprint->GetRuntimeAssetInterface())
+		{
+			AddClassToFilter(RuntimeAsset.GetObject()->GetClass());
+		}
 		AddClassToFilter(RigVMBlueprint->GetRigVMGeneratedClassPrototype());
 
 		AssetRegistryModule.Get().GetAssets(ControlRigAssetFilter, ControlRigAssetDatas);
@@ -598,7 +576,7 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 
 void FRigVMEditorModule::GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar)
 {
-	if (UClass* GeneratedClass = Cast<UClass>(RigVMBlueprint->GetRuntimeAssetInterface().GetObject()))
+	if (UClass* GeneratedClass = RigVMBlueprint->GetRigVMGeneratedClass())
 	{
 		if (!ActionRegistrar.IsOpenForRegistration(GeneratedClass))
 		{

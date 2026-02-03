@@ -12,9 +12,11 @@ struct FRigModuleAssetBrowserTabSummoner : public FWorkflowTabFactory
 public:
 	static const FName TabID;
 	
-	FRigModuleAssetBrowserTabSummoner(const TSharedPtr<FAssetEditorToolkit>& InEditorToolkit);
+	FRigModuleAssetBrowserTabSummoner(const TSharedRef<IControlRigBaseEditor>& InControlRigEditor);
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 	virtual TSharedPtr<SToolTip> CreateTabToolTipWidget(const FWorkflowTabSpawnInfo& Info) const override;
 	virtual TSharedRef<SDockTab> SpawnTab(const FWorkflowTabSpawnInfo& Info) const override;
 
+protected:
+	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 };

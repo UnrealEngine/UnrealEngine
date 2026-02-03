@@ -135,7 +135,7 @@ URigVMUnitNode* UAnimNextControllerBase::AddUnitNodeOfClass(const FString& InScr
 	if (bPrintPythonCommand)
 	{
 		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
-		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), FString::Printf(TEXT("asset.get_controller_by_name('%s').add_unit_node_of_class('%s', '%s', '%s', %s, '%s')"),
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), FString::Printf(TEXT("blueprint.get_controller_by_name('%s').add_unit_node_of_class('%s', '%s', '%s', %s, '%s')"),
 					*GraphName,
 					*InScriptStructPath,
 					*InUnitNodeClassPath,

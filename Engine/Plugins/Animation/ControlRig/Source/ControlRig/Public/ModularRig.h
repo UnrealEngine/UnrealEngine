@@ -154,7 +154,7 @@ struct FRigModuleExecutionQueue
 };
 
 /** Runs logic for mapping input data to transforms (the "Rig") */
-UCLASS(MinimalAPI, Blueprintable, editinlinenew)
+UCLASS(MinimalAPI, Blueprintable, Abstract, editinlinenew)
 class UModularRig : public UControlRig
 {
 	GENERATED_UCLASS_BODY()
@@ -342,7 +342,7 @@ protected:
 private:
 
 	/** Adds a module to the rig*/
-	UE_API FRigModuleInstance* AddModuleInstance(const FName& InModuleName, FControlRigAssetStrongReference InModuleSource, const FRigModuleInstance* InParent, const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const FControlRigOverrideContainer& InConfigValues);
+	UE_API FRigModuleInstance* AddModuleInstance(const FName& InModuleName, TSubclassOf<UControlRig> InModuleClass, const FRigModuleInstance* InParent, const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const FControlRigOverrideContainer& InConfigValues);
 
 	/** Updates the module's variable bindings */
 	UE_API bool SetModuleVariableBindings(const FName& InModuleName, const TMap<FName, FString>& InVariableBindings);
@@ -368,7 +368,6 @@ private:
 
 	friend struct FRigModuleInstance;
 	friend class IControlRigEditorAssetInterface;
-	friend class UControlRigRuntimeAsset;
 };
 
 #undef UE_API

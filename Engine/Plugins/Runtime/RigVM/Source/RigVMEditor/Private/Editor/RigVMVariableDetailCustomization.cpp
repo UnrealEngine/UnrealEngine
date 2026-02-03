@@ -442,7 +442,7 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 			FRigVMEditorAssetInterfacePtr Asset = StrongObj.Get();
 			
 			// Add in default value editing for properties that can be edited, local properties cannot be edited
-			if (Asset->IsBlueprintAsset() && Asset->GetRuntimeAssetInterface() != nullptr)
+			if (Asset->IsBlueprintAsset() && Asset->GetRigVMGeneratedClass() != nullptr)
 			{
 				URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(Asset.GetObject());
 				bool bVariableRenamed = false;
@@ -525,13 +525,7 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 				{
 					// Things are in order, show the property and allow it to be edited
 					TArray<UObject*> ObjectList;
-					if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeInterface = Asset->GetRuntimeAssetInterface())
-					{
-						if (UClass* GeneratedClass = Cast<UClass>(RuntimeInterface.GetObject()))
-						{
-							ObjectList.Add(GeneratedClass->GetDefaultObject());
-						}
-					}
+					ObjectList.Add(Asset->GetRigVMGeneratedClass()->GetDefaultObject());
 					IDetailPropertyRow* Row = DefaultValueCategory.AddExternalObjectProperty(ObjectList, VariableProperty->GetFName());
 
 				}
@@ -630,7 +624,7 @@ void FRigVMVariableDetailCustomization::OnFinishedChangingVariable(const FProper
 	if (FRigVMEditorAssetInterfacePtr Asset = Blueprint.Get())
 	{
 		Asset->MarkAssetAsModified();
-		Asset->SetAssetStatus(ERigVMAssetStatus::RVMA_Dirty);
+		Asset->GetRuntimeAssetInterface()->SetAssetStatus(ERigVMAssetStatus::RVMA_Dirty);
 
 		// If the changed property is the root property, autocompile
 		// Otherwise wait until the user forces a compile, we do this in order to allow multi-parameter editing of structs like FVector (using tab)

@@ -690,23 +690,6 @@ void SRigHierarchyTreeView::RefreshTreeView(const bool bRebuildContent, const FO
 						{
 							AddSpacerElement();
 						}
-						
-						{
-							ClearSelection();
-
-							TArray<FRigHierarchyKey> Selection = Delegates.GetSelection();
-							for (const FRigHierarchyKey& Key : Selection)
-							{
-								for (int32 RootIndex = 0; RootIndex < RootElements.Num(); ++RootIndex)
-								{
-									TSharedPtr<FRigHierarchyTreeElement> Found = FindElement(Key, RootElements[RootIndex]);
-									if (Found.IsValid())
-									{
-										SetItemSelection(Found, true, ESelectInfo::OnNavigation);
-									}
-								}
-							}
-						}
 
 						bRebuildContentRequested = false;
 					}

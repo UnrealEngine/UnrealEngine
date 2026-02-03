@@ -10,7 +10,7 @@ FControlRigSequenceObjectReference FControlRigSequenceObjectReference::Create(UC
 	check(InControlRig);
 
 	FControlRigSequenceObjectReference NewReference;
-	NewReference.ControlRigAssetReference = InControlRig->GetAssetReference();
+	NewReference.ControlRigClass = InControlRig->GetClass();
 
 	return NewReference;
 }

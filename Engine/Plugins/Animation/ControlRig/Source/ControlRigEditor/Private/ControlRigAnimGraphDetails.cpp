@@ -5,6 +5,7 @@
 #include "ControlRig.h"
 #include "Widgets/SWidget.h"
 #include "DetailLayoutBuilder.h"
+#include "Styling/AppStyle.h"
 #include "PropertyCustomizationHelpers.h"
 #include "AnimGraphNode_ControlRig.h"
 #include "Algo/Transform.h"
@@ -130,22 +131,24 @@ void FControlRigAnimNodeEventNameDetails::UpdateEntryNameList()
 
 	if (AnimNodeBeingCustomized)
 	{
-		FControlRigAssetStrongReference RigSource = AnimNodeBeingCustomized->GetControlRigAssetReference();
-		if(RigSource.IsValid())
+		if(const UClass* Class = AnimNodeBeingCustomized->GetControlRigClass())
 		{
-			TArray<FName> SupportedEvents = RigSource.GetSupportedEvents();
+			if(const UControlRig* CDO = Cast<UControlRig>(Class->GetDefaultObject(true)))
+			{
+				TArray<FName> SupportedEvents = CDO->GetSupportedEvents();
 
-			// Remove Pre/Post forward solve
-			SupportedEvents.Remove(FRigUnit_PreBeginExecution::EventName);
-			SupportedEvents.Remove(FRigUnit_PostBeginExecution::EventName);
-			
-			Algo::Transform(SupportedEvents, EntryNameList,[](const FName& InEntryName)
-			{
-				return MakeShareable(new FString(InEntryName.ToString()));
-			});
-			if(SearchableComboBox.IsValid())
-			{
-				SearchableComboBox->RefreshOptions();
+				// Remove Pre/Post forward solve
+				SupportedEvents.Remove(FRigUnit_PreBeginExecution::EventName);
+				SupportedEvents.Remove(FRigUnit_PostBeginExecution::EventName);
+				
+				Algo::Transform(SupportedEvents, EntryNameList,[](const FName& InEntryName)
+				{
+					return MakeShareable(new FString(InEntryName.ToString()));
+				});
+				if(SearchableComboBox.IsValid())
+				{
+					SearchableComboBox->RefreshOptions();
+				}
 			}
 		}
 	}

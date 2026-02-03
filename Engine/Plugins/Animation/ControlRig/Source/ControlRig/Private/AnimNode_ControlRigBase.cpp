@@ -487,16 +487,6 @@ UClass* FAnimNode_ControlRigBase::GetTargetClass() const
 	return nullptr;
 }
 
-FControlRigAssetStrongReference FAnimNode_ControlRigBase::GetTargetAssetReference() const
-{
-	if (UControlRig* ControlRig = GetControlRig())
-	{
-		return ControlRig->GetAssetReference();
-	}
-
-	return nullptr;
-}
-
 void FAnimNode_ControlRigBase::QueueControlRigDrawInstructions(UControlRig* ControlRig, FAnimInstanceProxy* Proxy) const
 {
 	ensure(ControlRig);

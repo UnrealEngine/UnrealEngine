@@ -6,7 +6,6 @@
 #include "Editor/Hierarchy/Models/ModularRigHierarchyTreeElement.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ModularRig.h"
-#include "ControlRigAssetReference.h"
 
 namespace UE::ControlRigEditor
 {
@@ -84,7 +83,7 @@ namespace UE::ControlRigEditor
 		}
 	}
 
-	FName FModularRigHierarchyViewModel::AddModule(UClass* Class, const FName& InParentModuleName)
+	FName FModularRigHierarchyViewModel::AddModule(UClass* Class, const FName& ParentModuleName)
 	{
 		if (UModularRigController* Controller = GetModularRigController())
 		{
@@ -93,24 +92,7 @@ namespace UE::ControlRigEditor
 
 			const FRigName Name = Controller->GetSafeNewName(FRigName(ClassName));
 
-			const FName NewModuleName = Controller->AddModule(Name, Class, InParentModuleName);
-
-			return NewModuleName;
-		}
-
-		return NAME_None;
-	}
-
-	FName FModularRigHierarchyViewModel::AddModule(const FControlRigAssetStrongReference& InSource, const FName& InParentModuleName)
-	{
-		if (UModularRigController* Controller = GetModularRigController())
-		{
-			FString ClassName = InSource.GetName();
-			ClassName.RemoveFromEnd(TEXT("_C"));
-
-			const FRigName Name = Controller->GetSafeNewName(FRigName(ClassName));
-
-			const FName NewModuleName = Controller->AddModuleFromAssetReference(Name, InSource, InParentModuleName);
+			const FName NewModuleName = Controller->AddModule(Name, Class, ParentModuleName);
 
 			return NewModuleName;
 		}
@@ -406,15 +388,15 @@ namespace UE::ControlRigEditor
 		return Module;
 	}
 
-	FControlRigAssetSoftReference FModularRigHierarchyViewModel::GetModuleAssetReference(const FName& ModuleName) const
+	TSoftClassPtr<UControlRig> FModularRigHierarchyViewModel::GetModuleClass(const FName& ModuleName) const
 	{
-		FControlRigAssetSoftReference ModuleAssetReference;
+		TSoftClassPtr<UControlRig> ModuleClass;
 		if (const FRigModuleReference* Module = FindModule(ModuleName))
 		{
-			ModuleAssetReference = Module->ControlRigAssetReference;
+			ModuleClass = Module->Class;
 		}
 
-		return ModuleAssetReference;
+		return ModuleClass;
 	}
 
 	TArray<FName> FModularRigHierarchyViewModel::GetModuleAndDecendants(const FRigModuleReference* ModuleRef) const

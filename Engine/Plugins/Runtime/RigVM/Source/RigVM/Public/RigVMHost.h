@@ -144,12 +144,6 @@ public:
 
 	/** Returns the public member properties as an external variable array */
 	UE_API TArray<FRigVMExternalVariable> GetPublicVariables() const;
-	
-	/** The struct where the variable properties are defined (for the BP-based host, this would be GetClass, for the BP-independent, it would be the property bag struct) */
-	UE_API UStruct* GetVariablesStruct() const;
-	
-	/** The memory where the variables are stored (for the BP-based host, the memory is this, for the BP-independent, it would be the raw ptr of the property bag) */
-	UE_API uint8* GetVariablesMemory();
 
 	/** Returns a public variable given its name */
 	UE_API FRigVMExternalVariable GetPublicVariableByName(const FName& InVariableName) const;
@@ -302,7 +296,6 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RigVM")
 	UE_API URigVM* GetVM();
-	
 
 #if WITH_EDITOR
 	const FRigVMLog* GetLog() const { return RigVMLog; }
@@ -404,9 +397,6 @@ public:
 protected:
 
 	UE_API virtual void PostInitInstance(URigVMHost* InCDO);
-	UE_API virtual void PostInitProperties() override;
-	
-	UE_API URigVM* GetSourceVM() const;
 
 	/** Current delta time */
 	float DeltaTime;
@@ -471,25 +461,10 @@ protected:
 	UE_API void HandleExecutionReachedExit(const FName& InEventName);
 	
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
-	
-	FProperty* GetVariableProperty(const FName& InVariableName) const
-	{
-		FProperty* Property = nullptr;
-		if (GeneratedBy)
-		{
-			Property = Variables.FindPropertyByName(InVariableName);
-		}
-		else
-		{
-			Property = GetClass()->FindPropertyByName(InVariableName);
-		}
-		return Property;
-	}
 
 	FProperty* GetPublicVariableProperty(const FName& InVariableName) const
 	{
-		FProperty* Property = GetVariableProperty(InVariableName);
-		if (Property != nullptr)
+		if (FProperty* Property = GetClass()->FindPropertyByName(InVariableName))
 		{
 			if (!Property->IsNative())
 			{
@@ -673,10 +648,8 @@ protected:
 	friend class FRigVMTrace;
 	friend class URigVM;
 	friend class URigVMRuntimeAsset;
-	friend class UControlRigRuntimeAsset;
 	friend class URigVMEditorAsset;
 	friend class FRigVMExampleAssetActions;
-	friend class FControlRigAssetActions;
 };
 
 class FRigVMBracketScope

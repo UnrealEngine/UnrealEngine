@@ -214,7 +214,7 @@ namespace UE::ControlRigEditor
 				if (const FRigModuleReference* Reference = ModularRig.GetModularRigModel().FindModule(ModuleName))
 				{
 					const FText FormatText = LOCTEXT("MissingModuleTooltip", "Could not find RigModule class {0}");
-					const FText TooltipText = FText::Format(FormatText, FText::FromString(*Reference->ControlRigAssetReference.GetPathName()));
+					const FText TooltipText = FText::Format(FormatText, FText::FromString(*Reference->Class.ToString()));
 
 					ToolTipArray.Add(TooltipText.ToString());
 				}

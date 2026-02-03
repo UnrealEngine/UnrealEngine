@@ -32,6 +32,20 @@ TAutoConsoleVariable<bool> CVarControlRigEnableOverrides(TEXT("ControlRig.Overri
 // FControlRigOverrideValue
 ////////////////////////////////////////////////////////////////////////////////
 
+FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UObject* InSubject)
+	: SubjectKey(InSubject ? InSubject->GetFName() : NAME_None)
+	, Hash(0)
+	, DataPropertyHash(0)
+{
+	if(InSubject)
+	{
+		if(SetPropertiesFromPath(InPath, InSubject->GetClass()))
+		{
+			(void)SetFromSubject(InSubject);
+		}
+	}
+}
+
 FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectKey)
 	: SubjectKey(InSubjectKey)
 	, Hash(0)
@@ -1288,6 +1302,22 @@ bool FControlRigOverrideValue::SetFromSubject(const void* InSubjectPtr, const US
 	return false;
 }
 
+void FControlRigOverrideValue::CopyToUObject(UObject* InSubjectPtr) const
+{
+	if(InSubjectPtr)
+	{
+		(void)CopyToSubject(InSubjectPtr, InSubjectPtr->GetClass());
+	}
+}
+
+void FControlRigOverrideValue::SetFromUObject(const UObject* InSubjectPtr)
+{
+	if(InSubjectPtr)
+	{
+		(void)SetFromSubject(InSubjectPtr, InSubjectPtr->GetClass());
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // FControlRigOverrideContainer
 ////////////////////////////////////////////////////////////////////////////////
@@ -1622,6 +1652,16 @@ void FControlRigOverrideContainer::SetFromSubject(const void* InSubjectPtr, cons
 	}
 }
 
+void FControlRigOverrideContainer::CopyToUObject(UObject* InSubjectPtr) const
+{
+	CopyToSubject(InSubjectPtr, InSubjectPtr->GetClass(), InSubjectPtr->GetFName());
+}
+
+void FControlRigOverrideContainer::SetFromUObject(const UObject* InSubjectPtr)
+{
+	SetFromSubject(InSubjectPtr, InSubjectPtr->GetClass(), InSubjectPtr->GetFName());
+}
+
 bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
@@ -1737,12 +1777,12 @@ UControlRigOverrideAsset* UControlRigOverrideAsset::CreateOverrideAsset(const FS
 	return Asset;
 }
 
-UControlRigOverrideAsset* UControlRigOverrideAsset::CreateOverrideAssetInDeveloperFolder(const UControlRig* InSubject)
+UControlRigOverrideAsset* UControlRigOverrideAsset::CreateOverrideAssetInDeveloperFolder(const UObject* InSubject)
 {
 	UControlRigOverrideAsset* Asset = nullptr;
 #if WITH_EDITOR
 	FString DeveloperPathWithoutSlash = FPackageName::FilenameToLongPackageName(FPaths::GameUserDeveloperDir()).LeftChop(1);
-	FString ShortName = InSubject ? InSubject->GetAssetReference().Get()->GetOutermost()->GetName() : TEXT("Default");
+	FString ShortName = InSubject ? InSubject->GetClass()->GetOutermost()->GetName() : TEXT("Default");
 	ShortName = FPaths::GetBaseFilename(ShortName) + TEXT("_Override");
 	const FString LongName = FPaths::Combine(DeveloperPathWithoutSlash, TEXT("Overrides"), ShortName);
 	Asset = CreateOverrideAsset(LongName);

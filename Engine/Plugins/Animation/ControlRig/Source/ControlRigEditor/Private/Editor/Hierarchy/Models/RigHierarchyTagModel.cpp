@@ -226,14 +226,14 @@ namespace UE::ControlRigEditor
 		const auto GetTooltipLambda = TAttribute<FText>::CreateLambda([WeakControlRig, ConnectorKey]()
 			{					
 				const URigHierarchy* Hierarchy = WeakControlRig.IsValid() ? WeakControlRig->GetHierarchy() : nullptr;
-				FControlRigAssetInterfacePtr EditorAsset = WeakControlRig.IsValid() ? WeakControlRig->GetAssetReference().GetEditorAsset() : nullptr;
+				const UControlRigBlueprint* ControlRigBlueprint = WeakControlRig.IsValid() ? Cast<const UControlRigBlueprint>(WeakControlRig->GetClass()->ClassGeneratedBy) : nullptr;
 				if (!Hierarchy ||
-					!EditorAsset)
+					!ControlRigBlueprint)
 				{
 					return FText::GetEmpty();
 				}
 
-				const FRigElementKey TargetKey = EditorAsset->GetModularRigModel().Connections.FindTargetFromConnector(ConnectorKey);
+				const FRigElementKey TargetKey = ControlRigBlueprint->ModularRigModel.Connections.FindTargetFromConnector(ConnectorKey);
 
 				return TargetKey.IsValid() && Hierarchy->Contains(TargetKey) ?
 					FText::GetEmpty() :

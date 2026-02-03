@@ -4,11 +4,9 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ClassViewerFilter.h"
-#include "ContentBrowserModule.h"
 #include "ControlRig.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "ControlRigModularRigCommands.h"
-#include "IContentBrowserSingleton.h"
 #include "Dialog/SCustomDialog.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Editor/ControlRigContextMenuContext.h"
@@ -25,13 +23,11 @@
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
-#include "Editor/SRigModuleAssetBrowser.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/SRigVMBulkEditDialog.h"
 #include "Widgets/SRigVMSwapAssetReferencesWidget.h"
-#include "Widgets/Layout/SUniformGridPanel.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -670,131 +666,28 @@ void SModularRigHierarchy::HandleNewItem()
 		}
 	}
 	
-	FAssetPickerConfig AssetPickerConfig;
-	
-	{
-		// setup filtering
-		AssetPickerConfig.Filter.ClassPaths.Add(UControlRigEditorAssetInterface::StaticClass()->GetClassPathName());
-		AssetPickerConfig.Filter.ClassPaths.Add(UControlRigRuntimeAssetInterface::StaticClass()->GetClassPathName());
-		AssetPickerConfig.Filter.bRecursiveClasses = true;
-		AssetPickerConfig.InitialAssetViewType = EAssetViewType::Tile;
-		AssetPickerConfig.bAddFilterUI = true;
-		AssetPickerConfig.bShowPathInColumnView = true;
-		AssetPickerConfig.bShowTypeInColumnView = true;
-		AssetPickerConfig.DefaultFilterMenuExpansion = EAssetTypeCategories::Blueprint;
-		AssetPickerConfig.bAllowNullSelection = false;
-		AssetPickerConfig.bFocusSearchBoxWhenOpened = false;
-		AssetPickerConfig.bAllowDragging = true;
-		AssetPickerConfig.bAllowRename = false;
-		AssetPickerConfig.bForceShowPluginContent = true;
-		AssetPickerConfig.bForceShowEngineContent = true;
-		AssetPickerConfig.InitialThumbnailSize = EThumbnailSize::Small;
+	FClassViewerInitializationOptions Options;
+	Options.bShowUnloadedBlueprints = true;
+	Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
 
-		// hide all asset registry columns by default (we only really want the name and path)
-		UObject* DefaultControlRigBlueprint = UControlRigBlueprint::StaticClass()->GetDefaultObject();
-		FAssetRegistryTagsContextData Context(DefaultControlRigBlueprint, EAssetRegistryTagsCaller::Uncategorized);
-		DefaultControlRigBlueprint->GetAssetRegistryTags(Context);
-		for (TPair<FName, UObject::FAssetRegistryTag>& AssetRegistryTagPair : Context.Tags)
-		{
-			AssetPickerConfig.HiddenColumnNames.Add(AssetRegistryTagPair.Value.Name.ToString());
-		}
-
-		// Also hide the type column by default (but allow users to enable it, so don't use bShowTypeInColumnView)
-		AssetPickerConfig.HiddenColumnNames.Add(TEXT("Class"));
-		AssetPickerConfig.HiddenColumnNames.Add(TEXT("Has Virtualized Data"));
-	}
-	const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	TSharedPtr<FClassViewerRigModulesFilter> ClassFilter = MakeShareable(new FClassViewerRigModulesFilter());
+	Options.ClassFilters.Add(ClassFilter.ToSharedRef());
+	Options.bShowNoneOption = false;
 	
-	const FText TitleText = NSLOCTEXT("ControlRig", "PickRigModule", "Pick Rig Module Asset");
-
-	// Create the window to choose our options
-	TSharedRef<SWindow> Window = SNew(SWindow)
-		.Title(TitleText)
-		.HasCloseButton(true)
-		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(600.0f, 600.0f))
-		.AutoCenter(EAutoCenter::PreferredWorkArea)
-		.SupportsMinimize(false);
-
-	TSharedPtr<SRigModuleAssetBrowser> AssetBrowser;
-	bool bPressedOk = false;
-	TArray<FAssetData> SelectedAssets;
-	Window->SetContent(
-		SNew(SVerticalBox)
-		
-		+SVerticalBox::Slot()
-		[
-			SAssignNew(AssetBrowser, SRigModuleAssetBrowser)
-			.bAllowDragging(false)
-			.AssetViewType(EAssetViewType::Column)
-		]
-		
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Right)
-		.Padding(5)
-		[
-			SNew(SUniformGridPanel)
-			.SlotPadding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
-			.MinDesiredSlotWidth(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotWidth"))
-			.MinDesiredSlotHeight(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotHeight"))
-			+SUniformGridPanel::Slot(0, 0)
-			[
-				SNew(SButton)
-				.HAlign(HAlign_Center)
-				.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
-				.Text(LOCTEXT("OK", "OK"))
-				.OnClicked_Lambda([&bPressedOk, &SelectedAssets, AssetBrowser, Window]
-					{
-						bPressedOk = true;
-						SelectedAssets = AssetBrowser->GetSelectedAssets();
-						Window->RequestDestroyWindow();
-						return FReply::Handled();
-					})
-			]
-			+SUniformGridPanel::Slot(1, 0)
-			[
-				SNew(SButton)
-				.HAlign(HAlign_Center)
-				.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
-				.Text(LOCTEXT("Cancel", "Cancel"))
-				.OnClicked_Lambda([&bPressedOk, Window] { bPressedOk = false; Window->RequestDestroyWindow(); return FReply::Handled(); })
-			]
-		]
-	);
-	
-	FSlateApplication::Get().AddModalWindow(Window, FSlateApplication::Get().GetActiveTopLevelWindow());
-	
-	
+	UClass* ChosenClass;
+	const FText TitleText = LOCTEXT("ModularRigModelPickModuleClass", "Pick Rig Module Class");
+	const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, Options, ChosenClass, UControlRig::StaticClass());
 	if (bPressedOk)
 	{
-		TArray<FControlRigAssetStrongReference> SelectedModules;
-		Algo::Transform(SelectedAssets, SelectedModules, [](FAssetData AssetData)
-			{
-				FControlRigAssetStrongReference Reference;
-				if (FControlRigAssetInterfacePtr Blueprint = AssetData.GetAsset())
-				{
-					Reference = Blueprint->GetControlRigAssetReference();
-				}
-				else if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = AssetData.GetAsset())
-				{
-					Reference = RuntimeAsset->GetControlRigAssetReference();
-				}
-				return Reference;
-			});
-		
 		const FScopedTransaction AddModuleTransaction(LOCTEXT("AddModuleTransaction", "Add Module"));
-	
-		for (FControlRigAssetStrongReference& Asset : SelectedModules)
+
+		const FName NewModuleName = ViewModel->AddModule(ChosenClass, ParentModuleName);
+
+		const TSharedPtr<FModularRigHierarchyTreeElement> Element = TreeView->FindElement(NewModuleName.ToString());
+		if (Element.IsValid())
 		{
-			const FName NewModuleName = ViewModel->AddModule(Asset, ParentModuleName);
-	
-			const TSharedPtr<FModularRigHierarchyTreeElement> Element = TreeView->FindElement(NewModuleName.ToString());
-			if (Element.IsValid())
-			{
-				TreeView->SetSelection({ Element });
-				TreeView->bRequestRenameSelected = true;
-			}
+			TreeView->SetSelection({ Element });
+			TreeView->bRequestRenameSelected = true;
 		}
 	}
 }
@@ -898,7 +791,7 @@ bool SModularRigHierarchy::CanSwapModules() const
 	UModularRig* Rig = ViewModel->GetModularRig();
 	if (Rig)
 	{
-		FControlRigAssetSoftReference CommonClass = nullptr;
+		TSoftClassPtr<UControlRig> CommonClass = nullptr;
 		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		for (const TSharedPtr<FModularRigHierarchyTreeElement>& SelectedItem : SelectedItems)
 		{
@@ -906,23 +799,23 @@ bool SModularRigHierarchy::CanSwapModules() const
 			{
 				continue;
 			}
-			FControlRigAssetSoftReference ModuleClass;
+			TSoftClassPtr<UControlRig> ModuleClass;
 			if (const FRigModuleReference* Module = ControlRigBlueprint->GetModularRigModel().FindModule(SelectedItem->GetModuleName()))
 			{
-				if (Module->ControlRigAssetReference.IsValid())
+				if (Module->Class.IsValid())
 				{
-					ModuleClass = Module->ControlRigAssetReference;
+					ModuleClass = Module->Class;
 				}
 			}
-			if(!ModuleClass.IsValid())
+			if(!ModuleClass)
 			{
 				return false;
 			}
-			if(!CommonClass.IsValid())
+			if(!CommonClass)
 			{
 				CommonClass = ModuleClass;
 			}
-			if(ModuleClass.Get() != CommonClass.Get())
+			if(ModuleClass != CommonClass)
 			{
 				return false;
 			}
@@ -955,13 +848,13 @@ void SModularRigHierarchy::HandleSwapClassForModules(const TArray<FName>& InModu
 		return ModulePath;
 	});
 
-	FControlRigAssetSoftReference SourceClass;
+	TSoftClassPtr<UControlRig> SourceClass = nullptr;
 	if (FRigModuleReference* Module = ControlRigBlueprint->GetModularRigModel().FindModule(InModuleNames[0]))
 	{
-		SourceClass = Module->ControlRigAssetReference;
+		SourceClass = Module->Class;
 	}
 
-	if (!SourceClass.IsValid())
+	if (!SourceClass)
 	{
 		return;
 	}
@@ -984,30 +877,21 @@ void SModularRigHierarchy::HandleSwapClassForModules(const TArray<FName>& InModu
 		.SkipPickingRefs(true)
 		.OnSwapReference_Lambda([](const FSoftObjectPath& ModulePath, const FAssetData& NewModuleAsset) -> bool
 		{
-			FControlRigAssetStrongReference NewModuleClass;
-			if (const FControlRigAssetInterfacePtr ModuleBlueprint = NewModuleAsset.GetAsset())
+			TSubclassOf<UControlRig> NewModuleClass = nullptr;
+			if (const UControlRigBlueprint* ModuleBlueprint = Cast<UControlRigBlueprint>(NewModuleAsset.GetAsset()))
 			{
-				NewModuleClass = ModuleBlueprint->GetControlRigAssetReference();
+				NewModuleClass = ModuleBlueprint->GetRigVMBlueprintGeneratedClass();
 			}
-			else if (TScriptInterface<IControlRigRuntimeAssetInterface> GeneratedClass = NewModuleAsset.GetAsset())
+			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(NewModuleAsset.GetAsset()))
 			{
-				NewModuleClass = GeneratedClass->GetControlRigAssetReference();
+				NewModuleClass = GeneratedClass;
 			}
-			if (NewModuleClass.IsValid())
+			if (NewModuleClass)
 			{
-				FControlRigAssetInterfacePtr RigBlueprint = ModulePath.GetWithoutSubPath().ResolveObject();
-				if (!RigBlueprint)
+				if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(ModulePath.GetWithoutSubPath().ResolveObject()))
 				{
-					if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = ModulePath.GetWithoutSubPath().ResolveObject())
-					{
-						RigBlueprint = RuntimeAsset->GetEditorOnlyData();
-					}
+					return RigBlueprint->GetModularRigController()->SwapModuleClass(*ModulePath.GetSubPathString(), NewModuleClass);
 				}
-				if (RigBlueprint)
-				{
-					return RigBlueprint->GetModularRigController()->SwapModuleSource(*ModulePath.GetSubPathString(), NewModuleClass);
-				}
-				
 			}
 			return false;
 		})
@@ -1409,15 +1293,13 @@ FReply SModularRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, E
 				continue;
 			}
 
-			if(FControlRigAssetInterfacePtr AssetBlueprint = AssetData.GetAsset())
+			if(UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
 			{
-				FControlRigAssetStrongReference Source = AssetBlueprint->GetControlRigAssetReference();
-				ViewModel->AddModule(Source, ParentModuleName);
+				ViewModel->AddModule(AssetBlueprint->GetControlRigClass(), ParentModuleName);
 			}
-			else if (TScriptInterface<IControlRigRuntimeAssetInterface> GeneratedClass = AssetData.GetAsset())
+			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.GetAsset()))
 			{
-				FControlRigAssetStrongReference Source(GeneratedClass.GetObject());
-				ViewModel->AddModule(Source, ParentModuleName);
+				ViewModel->AddModule(GeneratedClass, ParentModuleName);
 			}
 			else
 			{

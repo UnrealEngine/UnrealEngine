@@ -8,7 +8,6 @@
 #include "ControlRigDefines.h"
 #include "ControlRigGizmoLibrary.h"
 #include "ControlRigOverride.h"
-#include "ControlRigAssetReference.h"
 #include "Rigs/RigHierarchy.h"
 #include "Units/RigUnitContext.h"
 #include "Animation/NodeMappingProviderInterface.h"
@@ -37,8 +36,6 @@
 
 #include "ControlRig.generated.h"
 
-class UControlRigRuntimeAsset;
-class UControlRig;
 class IControlRigObjectBinding;
 class UScriptStruct;
 class USkeletalMesh;
@@ -59,7 +56,7 @@ CONTROLRIG_API DECLARE_LOG_CATEGORY_EXTERN(LogControlRig, Log, All);
 DECLARE_MULTICAST_DELEGATE_OneParam(FControlRigOverrideAssetsChanged, UControlRig*);
 
 /** Runs logic for mapping input data to transforms (the "Rig") */
-UCLASS(MinimalAPI, Blueprintable, editinlinenew)
+UCLASS(MinimalAPI, Blueprintable, Abstract, editinlinenew)
 class UControlRig : public URigVMHost, public INodeMappingProviderInterface, public IRigHierarchyProvider, public IMeshDeformerProducer
 {
 	GENERATED_UCLASS_BODY()
@@ -93,13 +90,10 @@ public:
 	static CONTROLRIG_API TArray<UControlRig*> FindControlRigs(UObject* Outer, TSubclassOf<UControlRig> OptionalClass);
 
 public:
-	
 	CONTROLRIG_API virtual UWorld* GetWorld() const override;
 	CONTROLRIG_API virtual void Serialize(FArchive& Ar) override;
 	CONTROLRIG_API virtual void PostLoad() override;
 	virtual UScriptStruct* GetPublicContextStruct() const override { return FControlRigExecuteContext::StaticStruct(); }
-	
-	CONTROLRIG_API FControlRigAssetStrongReference GetAssetReference() const;
 
 	// Returns the settings of the module this instance belongs to
 	CONTROLRIG_API const FRigModuleSettings& GetRigModuleSettings() const;
@@ -478,7 +472,7 @@ public:
 protected:
 
 	CONTROLRIG_API virtual void PostInitInstance(URigVMHost* InCDO) override;
-	
+
 	UPROPERTY()
 	TMap<FRigElementKey, FRigControlElementCustomization> ControlCustomizations;
 
@@ -1005,7 +999,6 @@ private:
  	friend class FControlRigEditMode;
 	friend class IControlRigEditorAssetInterface;
 	friend class UControlRigBlueprint;
-	friend class UControlRigRuntimeAsset;
 	friend class UControlRigComponent;
 	friend class UControlRigBlueprintGeneratedClass;
 	friend class FControlRigInteractionScope;
@@ -1121,4 +1114,3 @@ private:
 	FControlRigBracketScope InteractionBracketScope;
 	FControlRigBracketScope SyncBracketScope;
 };
-

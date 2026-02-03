@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "RigHierarchyElements.h"
-#include "UObject/SoftObjectPath.h"
 #include "RigModuleDefines.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -19,11 +18,6 @@ struct FModularRigSettings
 	// Whether or not to autoresolve secondary connectors once the primary connector is resolved
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ModularRig)
 	bool bAutoResolve = true;
-	
-	bool operator==(const FModularRigSettings& InOther) const
-	{
-		return bAutoResolve == InOther.bAutoResolve;
-	}
 };
 
 USTRUCT(BlueprintType)
@@ -45,11 +39,6 @@ struct FRigModuleIdentifier
 	FString Type;
 
 	bool IsValid() const { return !Name.IsEmpty(); }
-	
-	bool operator==(const FRigModuleIdentifier& InOther) const
-	{
-		return Name == InOther.Name && Type == InOther.Type;
-	}
 };
 
 USTRUCT(BlueprintType)
@@ -94,16 +83,6 @@ struct FRigModuleSettings
 		{
 			return Connector.IsPrimary();
 		});
-	}
-	
-	bool operator==(const FRigModuleSettings& InOther) const
-	{
-		return Identifier == InOther.Identifier
-			&& Icon.ToString() == InOther.Icon.ToString()
-			&& Category == InOther.Category
-			&& Keywords == InOther.Keywords
-			&& Description == InOther.Description
-			&& ExposedConnectors == InOther.ExposedConnectors;
 	}
 
 	// The identifier used to retrieve the module in the module library
@@ -156,37 +135,18 @@ USTRUCT(BlueprintType)
 struct FModuleReferenceData
 {
 	GENERATED_BODY()
-	
-	/**
-	 * Serialize this type from another
-	 */
-	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
 public:
 	
 	FModuleReferenceData(){}
 
 	UE_API FModuleReferenceData(const FRigModuleReference* InModule);
-	
-	bool operator==(const FModuleReferenceData& InOther) const
-	{
-		return ModulePath == InOther.ModulePath && ReferencedModule == InOther.ReferencedModule;
-	}
 
 	UPROPERTY()
 	FString ModulePath;
 
 	UPROPERTY()
-	FSoftObjectPath ReferencedModule;
-};
-
-template<>
-struct TStructOpsTypeTraits<FModuleReferenceData> : public TStructOpsTypeTraitsBase2<FModuleReferenceData>
-{
-	enum
-	{
-		WithStructuredSerializeFromMismatchedTag = true,
-	};
+	FSoftClassPath ReferencedModule;
 };
 
 #undef UE_API

@@ -215,7 +215,16 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 						{
 							if (const FRigModuleInstance* Module = ModuleInfo.GetModule())
 							{
-								FRigVMVariant Variant = Module->GetRig()->GetAssetReference().GetVariant();	
+								FRigVMVariant Variant;
+								if (const UControlRigBlueprint* ModuleBlueprint = Cast<UControlRigBlueprint>(Module->GetRig()->GetClass()->ClassGeneratedBy))
+								{
+									Variant = ModuleBlueprint->GetAssetVariant();
+								}
+								else if (const UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(Module->GetRig()->GetClass()))
+								{
+									Variant = GeneratedClass->AssetVariant;
+								}
+								
 								if (Variant.IsValid())
 								{
 									if (InfoIndex == 0)
@@ -332,9 +341,9 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				TOptional<TArray<FRigElementKey>> TargetKeys;
 				for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
 				{
-					if(const FControlRigAssetInterfacePtr Blueprint = PerModuleInfos[ModuleIndex].GetAsset())
+					if(const UControlRigBlueprint* Blueprint = PerModuleInfos[ModuleIndex].GetBlueprint())
 					{
-						const TArray<FRigElementKey> CurrentTargets = Blueprint->GetModularRigModel().Connections.FindTargetsFromConnector(ConnectorKey);
+						const TArray<FRigElementKey> CurrentTargets = Blueprint->ModularRigModel.Connections.FindTargetsFromConnector(ConnectorKey);
 						if (!TargetKeys.IsSet())
 						{
 							TargetKeys = CurrentTargets;
@@ -435,7 +444,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 						.Padding(0.f, 0.f, 0.f, 0.f)
 						[
 							SNew(SRigConnectorTargetWidget)
-							.Outer(PerModuleInfos[0].GetAsset().GetObject())
+							.Outer(PerModuleInfos[0].GetBlueprint())
 							.ConnectorKey(ConnectorKey)
 							.IsArray(bIsArrayConnector)
 							.ExpandArrayByDefault(true)
@@ -475,7 +484,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 								{
 									const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
 									FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
-									Info.GetAsset()->GetModularRigController()->DisconnectConnector(ConnectorKey);
+									Info.GetBlueprint()->GetModularRigController()->DisconnectConnector(ConnectorKey);
 								}
 								return FReply::Handled();
 							})
@@ -521,7 +530,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 										{
 											const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
 											FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
-											Info.GetAsset()->GetModularRigController()->ConnectConnectorToElements(ConnectorKey, Selected, true, ModularRig->GetModularRigSettings().bAutoResolve);
+											Info.GetBlueprint()->GetModularRigController()->ConnectConnectorToElements(ConnectorKey, Selected, true, ModularRig->GetModularRigSettings().bAutoResolve);
 										}
 									}
 								}
@@ -614,44 +623,6 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 
 			TArray<TSharedRef<IPropertyHandle>> DefaultProperties;
 			Category.GetDefaultProperties(DefaultProperties, true, true);
-			
-			if (const FRigModuleReference* ModuleReference = PerModuleInfos[0].GetReference())
-			{
-				FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
-				if (AssetReference.GetControlRigAsset())
-				{
-					if (URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(AssetReference.Get()))
-					{
-						UStruct* VariablesStruct = AssetReference.GetVariablesStruct();
-						uint8* VariablesMemory = PerModuleInfos[0].GetModule()->GetRig()->GetVariablesMemory();
-
-						if (VariablesStruct && VariablesMemory)
-						{
-							// Create a struct on scope wrapper
-							TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(VariablesStruct, VariablesMemory);
-
-							// Add struct properties to detail builder
-							TArray<TSharedPtr<IPropertyHandle>> StructProperties;
-							
-							TArray<FRigVMExternalVariable> Variables = AssetReference.GetExternalVariables();
-							for (FRigVMExternalVariable& Variable : Variables)
-							{
-								TSharedPtr<IPropertyHandle> StructProperty = DetailBuilder.AddStructurePropertyData(StructOnScope, Variable.GetName());
-								StructProperties.Add(StructProperty);
-							}
-							
-							// Convert to TSharedRef array
-							for (TSharedPtr<IPropertyHandle> Prop : StructProperties)
-							{
-								if (Prop.IsValid())
-								{
-									DefaultProperties.Add(Prop.ToSharedRef());
-								}
-							}
-						}
-					}
-				}
-			}
 
 			for(const TSharedRef<IPropertyHandle>& DefaultProperty : DefaultProperties)
 			{
@@ -787,7 +758,7 @@ void FRigModuleInstanceDetails::SetName(const FText& InValue, ETextCommit::Type 
 	{
 		if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 		{
-			if (FControlRigAssetInterfacePtr Blueprint = Info.GetAsset())
+			if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
 			{
 				UModularRigController* Controller = Blueprint->GetModularRigController();
 				const FName OldModuleName = ModuleInstance->Name;
@@ -810,7 +781,7 @@ bool FRigModuleInstanceDetails::OnVerifyNameChanged(const FText& InText, FText& 
 	{
 		if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 		{
-			if (FControlRigAssetInterfacePtr Blueprint = Info.GetAsset())
+			if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
 			{
 				UModularRigController* Controller = Blueprint->GetModularRigController();
 				if (!Controller->CanRenameModule(ModuleInstance->Name, *InText.ToString(), OutErrorMessage))
@@ -884,7 +855,7 @@ FRigElementKeyRedirector FRigModuleInstanceDetails::GetConnections() const
 
 void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	FControlRigAssetInterfacePtr Blueprint = PerModuleInfos[0].GetAsset();
+	UControlRigBlueprint* Blueprint = PerModuleInfos[0].GetBlueprint();
 	if(Blueprint == nullptr)
 	{
 		return;
@@ -925,14 +896,8 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 			{
 				if(PathBuilder.Len() == 0)
 				{
-					if (InPropertyChangedEvent.GetNumObjectsBeingEdited() > 0)
-					{
-						Property = FControlRigOverrideValue::FindProperty(InPropertyChangedEvent.GetObjectBeingEdited(0)->GetClass(), PropertyNames[Index]);
-					}
-					else
-					{
-						Property = FControlRigOverrideValue::FindProperty(InPropertyChangedEvent.Property->GetOwnerStruct(), PropertyNames[Index]);
-					}
+					ensure(InPropertyChangedEvent.GetNumObjectsBeingEdited() > 0);
+					Property = FControlRigOverrideValue::FindProperty(InPropertyChangedEvent.GetObjectBeingEdited(0)->GetClass(), PropertyNames[Index]);
 					if(!ensure(Property != nullptr))
 					{
 						return;
@@ -977,7 +942,7 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 
 		for(const FPerModuleInfo& Info : PerModuleInfos)
 		{
-			if (const FRigModuleReference* ModuleReference = Blueprint->GetModularRigModel().FindModule(Info.ModuleName))
+			if (const FRigModuleReference* ModuleReference = Blueprint->ModularRigModel.FindModule(Info.ModuleName))
 			{
 				for(const FControlRigOverrideValue& Override : ModuleReference->ConfigOverrides)
 				{
@@ -1005,9 +970,9 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent
 	{
 		if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 		{
-			if (UControlRig* ModuleRig = ModuleInstance->GetRig())
+			if (const UControlRig* ModuleRig = ModuleInstance->GetRig())
 			{
-				FControlRigOverrideValue ConfigValue = FControlRigOverrideValue(PropertyPathString, ModuleRig->GetVariablesStruct(), ModuleRig->GetVariablesMemory());
+				FControlRigOverrideValue ConfigValue = FControlRigOverrideValue(PropertyPathString, ModuleRig);
 				ModuleValues.Add(ModuleInstance->Name, ConfigValue);
 			}
 		}
@@ -1027,7 +992,7 @@ bool FRigModuleInstanceDetails::OnConnectorTargetChanged(TArray<FRigElementKey> 
 	FScopedTransaction Transaction(LOCTEXT("ModuleHierarchyResolveConnector", "Resolve Connector"));
 	for (FPerModuleInfo& Info : PerModuleInfos)
 	{
-		if (UModularRigController* Controller = Info.GetAsset()->GetModularRigController())
+		if (UModularRigController* Controller = Info.GetBlueprint()->GetModularRigController())
 		{
 			const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), InConnector.Name);
 			FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
@@ -1175,7 +1140,7 @@ void FRigModuleInstanceDetails::FillBindingMenu(FMenuBuilder& MenuBuilder, const
 		return;
 	}
 
-	FControlRigAssetInterfacePtr Blueprint = PerModuleInfos[0].GetAsset();
+	UControlRigBlueprint* Blueprint = PerModuleInfos[0].GetBlueprint();
 	UModularRigController* Controller = Blueprint->GetModularRigController();
 
 	TArray<FString> CombinedBindings;
@@ -1358,7 +1323,7 @@ void FRigModuleInstanceDetails::HandleRemoveBinding(FName InPropertyName) const
 	FScopedTransaction Transaction(LOCTEXT("RemoveModuleVariableTransaction", "Remove Binding"));
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
-		if (FControlRigAssetInterfacePtr Blueprint = Info.GetAsset())
+		if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
 		{
 			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 			{
@@ -1374,7 +1339,7 @@ void FRigModuleInstanceDetails::HandleChangeBinding(const FProperty* InProperty,
 	FScopedTransaction Transaction(LOCTEXT("BindModuleVariableTransaction", "Bind Module Variable"));
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
-		if (FControlRigAssetInterfacePtr Blueprint = Info.GetAsset())
+		if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
 		{
 			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 			{
@@ -1390,7 +1355,7 @@ FReply FRigModuleInstanceDetails::OnAddTargetToArrayConnector(const FString InCo
 	FScopedTransaction Transaction(LOCTEXT("AddTargetToArrayConnector", "Add Target To Array Connector"));
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
-		if (FControlRigAssetInterfacePtr Blueprint = Info.GetAsset())
+		if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
 		{
 			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 			{
@@ -1411,7 +1376,7 @@ FReply FRigModuleInstanceDetails::OnClearTargetsForArrayConnector(const FString 
 	FScopedTransaction Transaction(LOCTEXT("TransactionClearTargetsForArrayConnector", "Clear Targets For Array Connector"));
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
-		if (FControlRigAssetInterfacePtr Blueprint = Info.GetAsset())
+		if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
 		{
 			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 			{
@@ -1539,14 +1504,14 @@ bool FRigModuleInstanceDetails::GetSingleAsset(const UObject*& OutAssetObject) c
 		if (const FRigModuleInstance* FirstModule = PerModuleInfos[0].GetModule())
 		{
 			const UControlRig* FirstControlRig = FirstModule->GetRig();
-			const FControlRigAssetStrongReference FirstModuleClass = FirstControlRig ? FirstControlRig->GetAssetReference() : nullptr;
+			const UClass* FirstModuleClass = FirstControlRig ? FirstControlRig->GetClass() : nullptr;
 
 			for (int32 i = 1; i < PerModuleInfos.Num(); ++i)
 			{
 				const FRigModuleInstance* OtherModule = PerModuleInfos[i].GetModule();
 				const UControlRig* OtherControlRig = OtherModule ? OtherModule->GetRig() : nullptr;
-				const FControlRigAssetStrongReference OtherModuleClass = OtherControlRig ? OtherControlRig->GetAssetReference() : nullptr;
-				if (OtherModule && OtherControlRig && OtherModuleClass.IsValid())
+				const UClass* OtherModuleClass = OtherControlRig ? OtherControlRig->GetClass() : nullptr;
+				if (OtherModule && OtherControlRig && OtherModuleClass)
 				{
 					if (OtherModuleClass != FirstModuleClass)
 					{
@@ -1564,15 +1529,10 @@ bool FRigModuleInstanceDetails::GetSingleAsset(const UObject*& OutAssetObject) c
 	if (const FRigModuleInstance* Module = PerModuleInfos[0].GetModule())
 	{
 		const UControlRig* ModuleRig = Module->GetRig();
-		const FControlRigAssetStrongReference ModuleRigClass = ModuleRig ? ModuleRig->GetAssetReference() : FControlRigAssetStrongReference();
-		TObjectPtr<UObject> ModuleRigClassGeneratedBy = nullptr;
-		
-		if (ModuleRigClass.IsValid() && ModuleRigClass.GetBlueprintClass())
-		{
-			ModuleRigClassGeneratedBy = ModuleRigClass.GetBlueprintClass()->ClassGeneratedBy;
-		}
+		const UClass* ModuleRigClass = ModuleRig ? ModuleRig->GetClass() : nullptr;
+		const TObjectPtr<UObject> ModuleRigClassGeneratedBy = ModuleRigClass ? ModuleRigClass->ClassGeneratedBy : nullptr;
 
-		OutAssetObject = (ModuleRigClassGeneratedBy != nullptr) ? ModuleRigClassGeneratedBy.Get() : ModuleRigClass.Get();
+		OutAssetObject = (ModuleRigClassGeneratedBy != nullptr) ? ModuleRigClassGeneratedBy.Get() : ModuleRigClass;
 		if (OutAssetObject)
 		{
 			return true;

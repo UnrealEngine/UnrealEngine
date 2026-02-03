@@ -472,9 +472,7 @@ struct FRigVMGraphFunctionHeader
 		return LibraryPointer == Other.LibraryPointer;
 	}
 
-	UE_DEPRECATED(5.8, "Use GetFunctionHostObject instead")
 	UE_API IRigVMGraphFunctionHost* GetFunctionHost(bool bLoadIfNecessary = true) const;
-	UE_API TScriptInterface<IRigVMGraphFunctionHost> GetFunctionHostObject(bool bLoadIfNecessary = true) const;
 
 	UE_API FRigVMGraphFunctionData* GetFunctionData(bool bLoadIfNecessary = true) const;
 
@@ -569,31 +567,6 @@ struct FRigVMGraphFunctionData
 	static RIGVM_API TFunction<IRigVMGraphFunctionHost*(UObject*)> GetFunctionHostFromObjectFunc;
 
 	friend class URigVMBuildData;
-};
-
-USTRUCT()
-struct FRigVMReferenceNodeData
-{
-	GENERATED_BODY();
-
-public:
-	
-	FRigVMReferenceNodeData()
-		:ReferenceNodePath(), ReferencedFunctionIdentifier()
-	{}
-
-	UPROPERTY()
-	FString ReferenceNodePath;
-
-	UPROPERTY(meta=(DeprecatedProperty))
-	FString ReferencedFunctionPath_DEPRECATED;
-	
-	UPROPERTY(meta=(DeprecatedProperty))
-	FRigVMGraphFunctionHeader ReferencedHeader_DEPRECATED;
-
-	UPROPERTY()
-	FRigVMGraphFunctionIdentifier ReferencedFunctionIdentifier;
-
 };
 
 #undef UE_API

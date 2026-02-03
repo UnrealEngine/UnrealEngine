@@ -371,7 +371,7 @@ void UUAFRigVMAssetEditorData::HandlePackageDone()
 			{
 				if (URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
 				{
-					ReferenceNodeDatas.Add(ReferenceNode->GetReferenceNodeData());
+					ReferenceNodeDatas.Add(FRigVMReferenceNodeData(ReferenceNode));
 				}
 			}
 		}
@@ -499,7 +499,7 @@ URigVMController* UUAFRigVMAssetEditorData::GetOrCreateController(const UEdGraph
 	return RigVMClient.GetOrCreateController(InEdGraph);
 };
 
-TArray<FString> UUAFRigVMAssetEditorData::GeneratePythonCommands()
+TArray<FString> UUAFRigVMAssetEditorData::GeneratePythonCommands(const FString InNewBlueprintName)
 {
 	return TArray<FString>();
 }
@@ -840,7 +840,7 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVM
 		const FRigVMGraphFunctionHeader& FunctionHeader = ProgrammaticFunctionHeader.FunctionHeader;
 
 		// Don't generate internal variables for functions we don't own. we will get those via shared variables
-		if (FunctionHeader.GetFunctionHostObject() != this)
+		if (FunctionHeader.GetFunctionHost() != this)
 		{
 			continue;
 		}
@@ -967,9 +967,9 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCom
 
 			if (VariableIndex == INDEX_NONE)
 			{
-				if (FunctionHeader.GetFunctionHostObject() != this)
+				if (FunctionHeader.GetFunctionHost() != this)
 				{
-					InSettings.ReportError(FString::Printf(TEXT("Missing Shared Variables Reference to %s required for function %s"), FunctionHeader.GetFunctionHostObject() ? *FUtils::GetAsset(Cast<UUAFRigVMAssetEditorData>(FunctionHeader.GetFunctionHostObject().GetObject()))->GetFName().ToString() : TEXT("None"), *FunctionHeader.Name.ToString()));
+					InSettings.ReportError(FString::Printf(TEXT("Missing Shared Variables Reference to %s required for function %s"), FunctionHeader.GetFunctionHost() ? *FUtils::GetAsset(Cast<UUAFRigVMAssetEditorData>(FunctionHeader.GetFunctionHost()))->GetFName().ToString() : TEXT("None"), *FunctionHeader.Name.ToString()));
 				}
 				else
 				{

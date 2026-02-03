@@ -17,8 +17,6 @@
 class FPropertyPath;
 #endif
 
-class UControlRig;
-
 extern CONTROLRIG_API TAutoConsoleVariable<bool> CVarControlRigEnableOverrides;
 
 class FControlRigOverrideValueErrorPipe : public FOutputDevice
@@ -77,6 +75,9 @@ public:
 
 	FControlRigOverrideValue()
 	{}
+
+	// constructor given the path and the subject (the instance representing the memory)
+	UE_API FControlRigOverrideValue(const FString& InPath, const UObject* InSubject);
 
 	// constructor given the path, the owning structure as well as the container
 	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectKey = NAME_None);
@@ -145,6 +146,12 @@ public:
 
 	// copies the value from a container into this override value
 	[[nodiscard]] UE_API bool SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr);
+
+	// copies the override value onto a container
+	UE_API void CopyToUObject(UObject* InSubjectPtr) const;
+
+	// copies the value from a container into this override value
+	UE_API void SetFromUObject(const UObject* InSubjectPtr);
 
 	UE_API bool operator==(const FControlRigOverrideValue& InOtherValue) const;
 
@@ -304,6 +311,12 @@ public:
 		const FControlRigOverrideValue Value(InPath, InOwnerStruct, InSubjectPtr, InSubjectKey);
 		return Add(Value);
 	}
+
+	int32 Emplace(const FString& InPath, const UObject* InSubject)
+	{
+		const FControlRigOverrideValue Value(InPath, InSubject->GetClass(), InSubject, InSubject->GetFName());
+		return Add(Value);
+	}
 	
 	int32 Emplace(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey = NAME_None)
 	{
@@ -335,6 +348,12 @@ public:
 
 	// copies the value from the subject into this container
 	UE_API void SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr, const FName& InSubjectKey = NAME_None);
+
+	// copies the override values onto a subject.
+	UE_API void CopyToUObject(UObject* InSubjectPtr) const;
+
+	// copies the value from the subject into this container
+	UE_API void SetFromUObject(const UObject* InSubjectPtr);
 
 	UE_API bool Serialize(FArchive& Ar);
 
@@ -412,7 +431,7 @@ public:
 #endif
 
 	UE_API static UControlRigOverrideAsset* CreateOverrideAsset(const FString& InLongName);
-	UE_API static UControlRigOverrideAsset* CreateOverrideAssetInDeveloperFolder(const UControlRig* InSubject);
+	UE_API static UControlRigOverrideAsset* CreateOverrideAssetInDeveloperFolder(const UObject* InSubject);
 
 	FControlRigOverrideChanged& OnChanged() { return OverrideChangedDelegate; }
 	UE_API void BroadcastChanged();

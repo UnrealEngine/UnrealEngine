@@ -333,9 +333,7 @@ protected:
 	UE_API virtual URigVMController* GetOrCreateController(URigVMGraph* InGraph = nullptr) override;
 	UE_API virtual URigVMController* GetController(const UEdGraph* InEdGraph) const override;
 	UE_API virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph) override;
-	UE_API virtual TArray<FString> GeneratePythonCommands() override;
-	UE_DEPRECATED(5.8, "Use TArray<FString> GeneratePythonCommands() instead.")
-	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return TArray<FString>(); }
+	UE_API virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override;
 	UE_API virtual void SetupPinRedirectorsForBackwardsCompatibility() override;
 	UE_API virtual FRigVMGraphModifiedEvent& OnModified() override;
 	UE_API virtual bool IsFunctionPublic(const FName& InFunctionName) const override;

@@ -293,6 +293,8 @@ protected:
 	/** Sets the body + title color from a color provided by the model */
 	UE_API void SetColorFromModel(const FLinearColor& InColor);
 
+	UE_API UClass* GetRigVMGeneratedClass() const;
+
 	static UE_API FEdGraphPinType GetPinTypeForModelPin(const URigVMPin* InModelPin);
 	static UE_API FEdGraphPinType GetPinTypeForCategoryPin();
 

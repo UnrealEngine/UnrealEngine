@@ -61,9 +61,6 @@ public:
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
 	static UE_API TArray<FRigModuleDescription> GetAvailableRigModules();
-	
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static UE_API UControlRigRuntimeAsset* CreateControlRigAssetFromBlueprint(UControlRigBlueprint* InRigBlueprint);
 };
 
 #undef UE_API

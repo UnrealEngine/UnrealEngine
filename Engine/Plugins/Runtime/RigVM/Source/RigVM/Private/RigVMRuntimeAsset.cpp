@@ -45,13 +45,6 @@ const TArray<FString>& URigVMRuntimeAsset::GetRequiredPlugins(bool bRefresh) con
 	return RequiredPlugins;
 }
 
-void URigVMRuntimeAsset::PostInitProperties()
-{
-	Super::PostInitProperties();
-	
-	ExecuteContext.SetContextPublicDataStruct(FRigVMExecuteContext::StaticStruct());
-}
-
 void URigVMRuntimeAsset::Initialize(UClass* InEditorOnlyDataClass)
 {
 	Variables.AddProperties({});
@@ -66,11 +59,6 @@ void URigVMRuntimeAsset::Initialize(UClass* InEditorOnlyDataClass)
 	const FString EditorAssetName = FString::Printf(TEXT("%s_EditorOnly"), *GetName());
 	EditorAsset = NewObject<UObject>(this, InEditorOnlyDataClass, *EditorAssetName);
 #endif
-}
-
-void URigVMRuntimeAsset::RemoveInstance(UObject* InInstance)
-{
-	ArchetypeInstances.Remove(InInstance);
 }
 
 void URigVMRuntimeAsset::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
@@ -94,25 +82,6 @@ void URigVMRuntimeAsset::GenerateRequiredPluginsData(FRigVMExtendedExecuteContex
 			RequiredPlugins.AddUnique(PluginName);
 		}
 	}
-}
-
-TScriptInterface<IRigVMRuntimeAssetInterface> IRigVMRuntimeAssetInterface::GetInterfaceOuter(const UObject* InObject)
-{
-	if (!InObject)
-	{
-		return nullptr;
-	}
-	 
-	UObject* Outer = InObject->GetOuter();
-	while (Outer)
-	{
-		if (Outer->Implements<URigVMRuntimeAssetInterface>())
-		{
-			return Outer;
-		}
-		Outer = Outer->GetOuter();
-	}
-	return nullptr;
 }
 
 void URigVMRuntimeAsset::PostLoad()
@@ -199,26 +168,6 @@ FRigVMGraphVariableDescription URigVMRuntimeAsset::FindAssetVariable(const FName
 	}
 	
 	return FRigVMGraphVariableDescription();
-}
-
-const TArray<UAssetUserData*>* URigVMRuntimeAsset::GetAssetUserDataArray() const
-{
-#if WITH_EDITOR
-	if (IsRunningCookCommandlet())
-	{
-		return &ToRawPtrTArrayUnsafe(AssetUserData);
-	}
-	else
-	{
-		static thread_local TArray<TObjectPtr<UAssetUserData>> CachedAssetUserData;
-		CachedAssetUserData.Reset();
-		CachedAssetUserData.Append(AssetUserData);
-		CachedAssetUserData.Append(AssetUserDataEditorOnly);
-		return &ToRawPtrTArrayUnsafe(CachedAssetUserData);
-	}
-#else
-	return &ToRawPtrTArrayUnsafe(AssetUserData);
-#endif
 }
 
 FProperty* URigVMRuntimeAsset::FindGeneratedPropertyByName(const FName& InName)
@@ -479,18 +428,16 @@ void URigVMRuntimeAsset::UpdateSupportedEventNames()
 
 TArray<UObject*> URigVMRuntimeAsset::GetArchetypeInstances(bool bIncludeDerivedClass) const
 {
-	ArchetypeInstances = ArchetypeInstances.FilterByPredicate([](TWeakObjectPtr<UObject> Instance)
+	ArchetypeInstances = ArchetypeInstances.FilterByPredicate([](UObject* Instance)
 		{
-			return Instance.IsValid() && !Instance->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_MirroredGarbage);
+			return IsValid(Instance);
 		});
-	TArray<UObject*> RawPtrs;
-	Algo::Transform(ArchetypeInstances, RawPtrs, [](TWeakObjectPtr<UObject> Instance){ return Instance.Get(); });
-	return RawPtrs;
+	return ArchetypeInstances;
 }
 
-URigVMHost* URigVMRuntimeAsset::InstantiateObject(UObject* InOuter, FName InName, EObjectFlags InFlags) 
+URigVMHost* URigVMRuntimeAsset::InstantiateObject(UObject* InOuter) 
 {
-	URigVMHost* Host = NewObject<URigVMHost>(InOuter, GetRigVMHostClass(), InName, InFlags);
+	URigVMHost* Host = NewObject<URigVMHost>(InOuter, GetRigVMHostClass());
 	Host->GeneratedBy = TScriptInterface<IRigVMRuntimeAssetInterface>(this);
 	InitializeInstance(Host);
 	ArchetypeInstances.Add(Host);
@@ -502,7 +449,6 @@ bool URigVMRuntimeAsset::InitializeInstance(URigVMHost* InInstance)
 	if (ensure(InInstance->GeneratedBy == this))
 	{
 		UE::TScopeLock EvaluateLock(InInstance->GetEvaluateMutex());
-		InInstance->PostInitInstanceIfRequired();
 		InInstance->Variables = Variables;
 		InInstance->VM = VM;
 
@@ -517,17 +463,6 @@ bool URigVMRuntimeAsset::InitializeInstance(URigVMHost* InInstance)
 		VM->Initialize(Context);
 		InInstance->DrawContainer = DrawContainer;
 		InInstance->VMRuntimeSettings = RuntimeSettings;
-		return true;
-	}
-	return false;
-}
-
-bool URigVMRuntimeAsset::InitializeVariables(URigVMHost* InInstance)
-{
-	if (ensure(InInstance->GeneratedBy == this))
-	{
-		UE::TScopeLock EvaluateLock(InInstance->GetEvaluateMutex());
-		InInstance->Variables = Variables;
 		return true;
 	}
 	return false;

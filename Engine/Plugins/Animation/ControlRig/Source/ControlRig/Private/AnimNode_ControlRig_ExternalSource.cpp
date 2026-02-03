@@ -30,15 +30,6 @@ TSubclassOf<UControlRig> FAnimNode_ControlRig_ExternalSource::GetControlRigClass
 	return nullptr;
 }
 
-FControlRigAssetStrongReference FAnimNode_ControlRig_ExternalSource::GetControlRigAssetReference() const
-{
-	if (UControlRig* CR = GetControlRig())
-	{
-		return CR->GetAssetReference();
-	}
-	return FControlRigAssetStrongReference();
-}
-
 void FAnimNode_ControlRig_ExternalSource::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
 	FAnimNode_ControlRigBase::Initialize_AnyThread(Context);

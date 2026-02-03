@@ -7,8 +7,6 @@
 #include "ControlRigObjectBinding.h"
 #include "Rigs/RigHierarchyController.h"
 #include "ControlRigComponent.h"
-#include "ControlRigRuntimeAsset.h"
-#include "RigVMRuntimeAsset.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "Units/Modules/RigUnit_ConnectorExecution.h"
 
@@ -296,7 +294,7 @@ void UModularRig::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 
 	ModularRigModel.ForEachModule([&OutDeps](const FRigModuleReference* Module) -> bool
 	{
-		OutDeps.AddUnique(Module->ControlRigAssetReference.Get());
+		OutDeps.AddUnique(Module->Class.Get());
 		return true;
 	});
 }
@@ -394,17 +392,15 @@ void UModularRig::UpdateModuleHierarchyFromCDO()
 		Model.ForEachModule([this, &Model](const FRigModuleReference* InModuleReference) -> bool
 		{
 			check(InModuleReference);
-			FControlRigAssetStrongReference AssetReference;
-			if (IsInGameThread())
+			if (IsInGameThread() && !InModuleReference->Class.IsValid())
 			{
-				AssetReference = InModuleReference->ControlRigAssetReference.LoadStrongReference();
+				(void)InModuleReference->Class.LoadSynchronous();
 			}
-			
-			if (AssetReference.IsValid())
+			if (InModuleReference->Class.IsValid())
 			{
 				(void)AddModuleInstance(
 					InModuleReference->Name,
-					AssetReference,
+					InModuleReference->Class.Get(),
 					FindModule(InModuleReference->ParentModuleName),
 					Model.Connections.GetModuleConnectionMap(InModuleReference->Name),
 					InModuleReference->ConfigOverrides);
@@ -570,11 +566,7 @@ const FModularRigSettings& UModularRig::GetModularRigSettings() const
 	{
 		return ModularRigSettings;
 	}
-	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
-	{
-		return RuntimeAsset->GetModularRigSettings();
-	}
-	else if (const UModularRig* CDO = Cast<UModularRig>(GetClass()->GetDefaultObject()))
+	if (const UModularRig* CDO = Cast<UModularRig>(GetClass()->GetDefaultObject()))
 	{
 		return CDO->GetModularRigSettings();
 	}
@@ -687,7 +679,7 @@ void UModularRig::ExecuteQueue()
 					// put the variable defaults back
 					if(const FRigModuleReference* ModuleReference = GetModularRigModel().FindModule(ExecutionElement.ModuleName))
 					{
-						(void) ModuleReference->ConfigOverrides.CopyToSubject(ModuleRig->GetVariablesMemory(), ModuleRig->GetVariablesStruct(), ModuleRig->GetFName());
+						ModuleReference->ConfigOverrides.CopyToUObject(ModuleRig);
 					}
 				}
 
@@ -841,15 +833,8 @@ const FModularRigModel& UModularRig::GetModularRigModel() const
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GetGeneratedByAsset().GetObject())
-		{
-			return RuntimeAsset->GetModularRigModel();
-		}
-		else
-		{
-			const UModularRig* CDO = GetClass()->GetDefaultObject<UModularRig>();
-			return CDO->GetModularRigModel();
-		}
+		const UModularRig* CDO = GetClass()->GetDefaultObject<UModularRig>();
+		return CDO->GetModularRigModel();
 	}
 	return ModularRigModel;
 }
@@ -916,13 +901,15 @@ void UModularRig::UpdateSupportedEvents() const
 	const FModularRigModel& Model = GetModularRigModel();
 	Model.ForEachModule([this](const FRigModuleReference* Module) -> bool
 	{
-		FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
-		if (AssetReference.IsValid())
+		if (Module->Class.IsValid())
 		{
-			TArray<FName> Events = AssetReference.GetSupportedEvents();
-			for (const FName& Event : Events)
+			if (UControlRig* CDO = Module->Class->GetDefaultObject<UControlRig>())
 			{
-				SupportedEvents.AddUnique(Event);
+				TArray<FName> Events = CDO->GetSupportedEvents();
+				for (const FName& Event : Events)
+				{
+					SupportedEvents.AddUnique(Event);
+				}
 			}
 		}
 		return true;
@@ -976,7 +963,7 @@ void UModularRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Cont
 	});
 }
 
-FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FControlRigAssetStrongReference InModuleSource, const FRigModuleInstance* InParent,
+FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TSubclassOf<UControlRig> InModuleClass, const FRigModuleInstance* InParent,
                                                    const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const FControlRigOverrideContainer& InConfigValues) 
 {
 	// Make sure there are no name clashes
@@ -1004,7 +991,7 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 	}
 
 	// For now, lets only allow rig modules
-	if (!InModuleSource.IsRigModule())
+	if (!InModuleClass->GetDefaultObject<UControlRig>()->IsRigModule())
 	{
 		return nullptr;
 	}
@@ -1023,7 +1010,7 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 		if(UControlRig* ExistingModuleRig = *ExistingModuleRigPtr)
 		{
 			// again relying on GetFName since RigVMHost overloads GetName
-			if(ExistingModuleRig->GetFName() == InModuleName && InModuleSource.IsSourceOf(ExistingModuleRig))
+			if(ExistingModuleRig->GetFName() == InModuleName && ExistingModuleRig->GetClass() == InModuleClass)
 			{
 				NewModuleRig = ExistingModuleRig;
 			}
@@ -1037,33 +1024,20 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 
 	if(NewModuleRig == nullptr)
 	{
-		NewModuleRig = InModuleSource.CreateInstance(this, InModuleName);
+		NewModuleRig = NewObject<UControlRig>(this, InModuleClass, InModuleName);
 	}
 	else
 	{
-		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = NewModuleRig->GetGeneratedByAsset())
+		// make sure to reset its public variables back to the value from the CDO
+		const UControlRig* CDO = NewModuleRig->GetClass()->GetDefaultObject<UControlRig>();
+		for (TFieldIterator<FProperty> PropertyIt( NewModuleRig->GetClass()); PropertyIt; ++PropertyIt)
 		{
-			TArray<FRigVMExternalVariable> ExternalVariables = RuntimeAsset->GetExternalVariables();
-			for (FRigVMExternalVariable Variable : ExternalVariables)
+			const FProperty* Property = *PropertyIt;
+			if(Property->IsNative())
 			{
-				const FProperty* Property = Variable.GetProperty();
-				uint8* TargetData = Property->ContainerPtrToValuePtr<uint8>(NewModuleRig->GetVariablesMemory());
-				Property->CopyCompleteValue(TargetData, Variable.GetMemory());
+				continue;
 			}
-		}
-		else
-		{
-			// make sure to reset its public variables back to the value from the CDO
-			const UControlRig* CDO = NewModuleRig->GetClass()->GetDefaultObject<UControlRig>();
-			for (TFieldIterator<FProperty> PropertyIt( NewModuleRig->GetClass()); PropertyIt; ++PropertyIt)
-			{
-				const FProperty* Property = *PropertyIt;
-				if(Property->IsNative())
-				{
-					continue;
-				}
-				Property->CopyCompleteValue_InContainer(NewModuleRig, CDO);
-			}
+			Property->CopyCompleteValue_InContainer(NewModuleRig, CDO);
 		}
 	}
 	
@@ -1091,7 +1065,7 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FC
 		NewModuleRig->SetElementKeyRedirector(FRigElementKeyRedirector(InConnectionMap, Hierarchy));
 
 		UControlRig* ModuleRig = NewModule.GetRig();
-		InConfigValues.CopyToSubject(ModuleRig->GetVariablesMemory(), ModuleRig->GetVariablesStruct(), ModuleRig->GetFName());
+		InConfigValues.CopyToUObject(ModuleRig);
 	}
 
 	return &NewModule;

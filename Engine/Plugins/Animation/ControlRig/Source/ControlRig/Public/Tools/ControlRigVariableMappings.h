@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ControlRigAssetReference.h"
 #include "Misc/Optional.h"
 #include "Animation/NamedValueArray.h"
 #include "Rigs/RigHierarchyDefines.h"
@@ -98,11 +97,6 @@ struct FControlRigVariableMappings
 		TArray<FCustomPropertyData> Mappings;
 	};
 
-	UE_API void InitializeProperties(const UClass* InSourceClass
-		, UObject* TargetInstance
-		, FControlRigAssetStrongReference InTargetClass
-		, const TArray<FName>& SourcePropertyNames
-		, TArray<FName>& DestPropertyNames);
 	UE_API void InitializeProperties(const UClass* InSourceClass
 		, UObject* TargetInstance
 		, UClass* InTargetClass

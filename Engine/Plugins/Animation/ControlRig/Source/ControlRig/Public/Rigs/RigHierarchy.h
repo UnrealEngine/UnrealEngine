@@ -256,16 +256,7 @@ public:
 	*/	
 	CONTROLRIG_API void UnregisterListeningHierarchy(URigHierarchy* InHierarchy);
 	
-	/**
-	* Remove all dependent hierarchies
-	*/
 	CONTROLRIG_API void ClearListeningHierarchy();
-	
-	/**
-	* Cleanup dependent hierarchies that are marked as garbage
-	*/
-	CONTROLRIG_API void CleanupListeningHierarchies();
-
 #endif
 
 	/**
@@ -5595,7 +5586,6 @@ private:
 	friend class FRigHierarchyPoseAdapter;
 	friend class UControlRigGraph;
 	friend struct FRigHierarchyNameSpaceWarningBracket;
-	friend class UControlRigRuntimeAsset;
 };
 
 struct FRigHierarchyInteractionBracket

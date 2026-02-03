@@ -271,13 +271,6 @@ TSharedRef<SWidget> SRigVMEditorGraphExplorerItem::CreateTextSlotWidget(
 		.ToolTipText(this, &SRigVMEditorGraphExplorerItem::GetItemTooltip)
 		.OnVerifyTextChanged(this, &SRigVMEditorGraphExplorerItem::OnVerifyNameChanged)
 		.OnTextCommitted(this, &SRigVMEditorGraphExplorerItem::OnNameCommitted)
-		.OnExitEditingMode_Lambda([this]()
-			{
-				if (TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView = WeakTreeView.Pin())
-				{
-					TreeView->bWasAddNewItemClicked = false;
-				}
-			})
 		.ColorAndOpacity_Lambda([this]()
 			{
 				if (OptionalIsUsedInGraph.IsSet())
@@ -556,11 +549,7 @@ TSharedRef<ITableRow> FRigVMEditorGraphExplorerTreeElement::MakeTreeRowWidget(co
 
 void FRigVMEditorGraphExplorerTreeElement::RequestRename()
 {
-	// Defer to next tick
-	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
-	{
-		OnRenameRequested.ExecuteIfBound();
-	});
+	OnRenameRequested.ExecuteIfBound();
 }
 
 void SRigVMEditorGraphExplorerTreeView::Construct(const FArguments& InArgs, const TSharedRef<SRigVMEditorGraphExplorer>& InGraphExplorer)
@@ -591,7 +580,6 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 	TArray<FRigVMExplorerElementKey> Selection;
 	FString FilterTextStr = FilterText.ToString();
 	
-	TSharedPtr<FRigVMEditorGraphExplorerTreeElement> NewElement;
 	if(bRebuildContent)
 	{
 		// store expansion state
@@ -849,19 +837,6 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 				RootElement->Children = NewChildren;
 			}
 		}
-		
-		// Find new element added
-		if (bWasAddNewItemClicked)
-		{
-			for (TPair<FRigVMExplorerElementKey, TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>& Element : ElementMap)
-			{
-				if (!ExpansionState.Contains(Element.Key))
-				{
-					NewElement = Element.Value;
-					break;
-				}
-			}
-		}
 
 
 		// expand all elements upon the initial construction of the tree
@@ -893,8 +868,6 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 
 
 	RequestTreeRefresh();
-	
-	if (!bWasAddNewItemClicked || !NewElement.IsValid())
 	{
 		TGuardValue<bool> Guard(Delegates.bSuspendSelectionDelegate, true);
 		ClearSelection();
@@ -913,10 +886,6 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 		}
 
 		Selection = GetSelectedKeys();
-	}
-	else
-	{
-		NewElement->RequestRename();
 	}
 }
 
@@ -1002,19 +971,6 @@ TSharedPtr<FRigVMEditorGraphExplorerTreeElement> SRigVMEditorGraphExplorerTreeVi
 
 void SRigVMEditorGraphExplorerTreeView::OnItemClicked(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> InElement)
 {
-	if (GetSelectedItems().Contains(InElement))
-	{
-		if (bEditOnClick)
-		{
-			InElement->RequestRename();
-		}
-		bEditOnClick = !bEditOnClick;
-	}
-	else
-	{
-		bEditOnClick = true;
-	}
-	
 	switch(InElement->Key.Type)
 	{
 		case ERigVMExplorerElementType::Section:
@@ -1076,7 +1032,6 @@ void SRigVMEditorGraphExplorerTreeView::OnItemDoubleClicked(TSharedPtr<FRigVMEdi
 
 FReply SRigVMEditorGraphExplorerTreeView::OnAddButtonClickedOnSection(const FRigVMExplorerElementKey& InSectionKey)
 {
-	bWasAddNewItemClicked = true;
 	if (InSectionKey.Name == GraphsSectionName.ToString())
 	{
 		Delegates.CreateGraph();
@@ -1097,7 +1052,6 @@ FReply SRigVMEditorGraphExplorerTreeView::OnAddButtonClickedOnSection(const FRig
 		Delegates.CreateLocalVariable();
 		return FReply::Handled();
 	}
-	bWasAddNewItemClicked = false;
 	return FReply::Unhandled();
 }
 

@@ -110,7 +110,6 @@
 #include "RigVMFunctions/RigVMFunction_ControlFlow.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "AnimationEditorViewportClient.h"
-#include "ControlRigRuntimeAsset.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Editor/RigVMEditorTools.h"
 #include "SchematicGraphPanel/SSchematicGraphPanel.h"
@@ -216,38 +215,31 @@ FReply FControlRigBaseEditor::OnViewportDropImpl(const FGeometry& MyGeometry, co
 		{
 			for (const FAssetData& AssetData : AssetDragDropOperation->GetAssets())
 			{
-				FControlRigAssetStrongReference AssetObject;
+				UClass* ControlRigClass = nullptr;
 				if(const FControlRigAssetInterfacePtr AssetBlueprint = AssetData.GetAsset())
 				{
 					if (AssetBlueprint->IsControlRigModule())
 					{
-						AssetObject = AssetBlueprint->GetControlRigAssetReference();
+						ControlRigClass = AssetBlueprint->GetControlRigClass();
 					}
 				}
 				else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.GetAsset()))
 				{
 					if (GeneratedClass->IsControlRigModule())
 					{
-						AssetObject.Set(TSubclassOf<UControlRig>(GeneratedClass));
+						ControlRigClass = GeneratedClass;
 					}
 				}
-				else if(UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(AssetData.GetAsset()))
-				{
-					if (RuntimeAsset->IsRigModule())
-					{
-						AssetObject.Set(RuntimeAsset);
-					}
-				}
-				FControlRigAssetStrongReference ControlRigClass(AssetObject);
-				if(ControlRigClass.IsValid())
+
+				if(ControlRigClass)
 				{
 					FSlateApplication::Get().DismissAllMenus();
 
 					UModularRigController* Controller = GetControlRigAssetInterface()->GetModularRigController();
-					FString ClassName = ControlRigClass.Get()->GetName();
+					FString ClassName = ControlRigClass->GetName();
 					ClassName.RemoveFromEnd(TEXT("_C"));
 					const FRigName DesiredModuleName = Controller->GetSafeNewName(FRigName(ClassName));
-					const FName ModuleName = Controller->AddModuleFromAssetReference(DesiredModuleName, ControlRigClass, NAME_None);
+					const FName ModuleName = Controller->AddModule(DesiredModuleName, ControlRigClass, NAME_None);
 					if (!ModuleName.IsNone())
 					{
 						return FReply::Handled();
@@ -262,29 +254,12 @@ FReply FControlRigBaseEditor::OnViewportDropImpl(const FGeometry& MyGeometry, co
 
 void FControlRigBaseEditor::CreateEmptyGraphContentImpl(URigVMController* InController)
 {
-	// If the EdGraph does not exist, create it
-	if (FControlRigAssetInterfacePtr ControlRigEditorAsset = GetControlRigAssetInterface())
-	{
-		if (FRigVMEditorAssetInterfacePtr EditorAsset = ControlRigEditorAsset->GetRigVMAssetInterface())
-		{
-			if (URigVMGraph* Graph = InController->GetGraph())
-			{
-				UEdGraph* EdGraph = EditorAsset->GetEdGraph(Graph);
-				if (!EdGraph)
-				{
-					EditorAsset->CreateEdGraph(Graph);
-				}
-			}
-		}
-	}
-	
 	URigVMNode* Node = InController->AddUnitNode(FRigUnit_BeginExecution::StaticStruct(), FRigUnit::GetMethodName(), FVector2D::ZeroVector, FString(), false);
 	if (Node)
 	{
 		TArray<FName> NodeNames;
 		NodeNames.Add(Node->GetFName());
 		InController->SetNodeSelection(NodeNames, false);
-		
 	}
 }
 
@@ -1151,8 +1126,7 @@ void FControlRigBaseEditor::HandleSetObjectBeingDebuggedImpl(UObject* InObject)
 	if (DebuggedControlRig)
 	{
 		const bool bShouldExecute = ShouldExecuteControlRig(DebuggedControlRig);
-		FControlRigAssetInterfacePtr Asset = GetControlRigAssetInterface();
-		Asset->GetHierarchy()->HierarchyForSelectionPtr = DebuggedControlRig->DynamicHierarchy;
+		GetControlRigAssetInterface()->GetHierarchy()->HierarchyForSelectionPtr = DebuggedControlRig->DynamicHierarchy;
 
 		UControlRigSkeletalMeshComponent* EditorSkelComp = Cast<UControlRigSkeletalMeshComponent>(GetPersonaToolkit()->GetPreviewScene()->GetPreviewMeshComponent());
 		if (EditorSkelComp)
@@ -1539,7 +1513,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 					{
 						if(InSubject.HasPropertyPath())
 						{
-							const FControlRigOverrideValue Value(InSubject.GetPropertyPathString(), InModuleRig->GetVariablesStruct(), const_cast<UControlRig*>(InModuleRig.GetObject())->GetVariablesMemory());
+							const FControlRigOverrideValue Value(InSubject.GetPropertyPathString(), InModuleRig.GetObject());
 							if(Value.IsValid())
 							{
 								RigBlueprint->GetModularRigController()->SetConfigValueInModule(InModuleRig->GetFName(), Value);
@@ -1551,7 +1525,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 							for(const FRigVMExternalVariable& Variable : Variables)
 							{
 								const FString PropertyPath = Variable.GetName().ToString();
-								const FControlRigOverrideValue Value(PropertyPath, InModuleRig->GetVariablesStruct(), const_cast<UControlRig*>(InModuleRig.GetObject())->GetVariablesMemory());
+								const FControlRigOverrideValue Value(PropertyPath, InModuleRig.GetObject());
 								RigBlueprint->GetModularRigController()->SetConfigValueInModule(InModuleRig->GetFName(), Value);
 							}
 						}
@@ -1662,8 +1636,8 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 								}
 							}
 
-							FControlRigAssetStrongReference AssetReference = ModuleReference->ControlRigAssetReference.LoadStrongReference();
-							uint8* CDO = AssetReference.GetVariablesMemory();
+							const UClass* Class = ModuleReference->Class.LoadSynchronous();
+							const UObject* CDO = Class->GetDefaultObject();
 							
 							for(const TSharedPtr<const FPropertyPath>& PropertyPath : PropertyPathsToCheck)
 							{
@@ -1947,12 +1921,9 @@ void FControlRigBaseEditor::SaveAsset_ExecuteImpl()
 	FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface();
 	if(const UControlRig* ControlRig = GetControlRig())
 	{
-		if (RigBlueprint->GetRigVMAssetInterface()->IsBlueprintAsset())
-		{
-			UControlRig* CDO = ControlRig->GetClass()->GetDefaultObject<UControlRig>();
-			CDO->DynamicHierarchy->CopyHierarchy(RigBlueprint->GetHierarchy());
-			RigBlueprint->UpdateElementKeyRedirector(CDO);
-		}
+		UControlRig* CDO = ControlRig->GetClass()->GetDefaultObject<UControlRig>();
+		CDO->DynamicHierarchy->CopyHierarchy(RigBlueprint->GetHierarchy());
+		RigBlueprint->UpdateElementKeyRedirector(CDO);
 	}
 
 	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
@@ -3252,9 +3223,7 @@ void FControlRigBaseEditor::UpdateRigVMHostImpl()
 	UpdateRigVMHostSuper();
 
 	FControlRigAssetInterfacePtr Blueprint = GetControlRigAssetInterface();
-	// For backwards compatibility, we cannot assume the runtime asset interface is a IControlRigRuntimeAssetInterface (older assets created URigVMBlueprintGeneratedClass instead 
-	// of UControlRigBlueprintGeneratedClass)
-	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = Blueprint->GetRuntimeAssetInterface().GetObject())
+	if(UClass* Class = Blueprint->GetRigVMAssetInterface()->GetRigVMGeneratedClass())
 	{
 		UControlRigSkeletalMeshComponent* EditorSkelComp = Cast<UControlRigSkeletalMeshComponent>(GetPersonaToolkit()->GetPreviewScene()->GetPreviewMeshComponent());
 		UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(EditorSkelComp->GetAnimInstance());
@@ -3265,16 +3234,9 @@ void FControlRigBaseEditor::UpdateRigVMHostImpl()
  			PreviewInstance = Cast<UAnimPreviewInstance>(AnimInstance->GetSourceAnimInstance());
 			ControlRig->PreviewInstance = PreviewInstance;
 
-			if (TScriptInterface<IControlRigRuntimeAssetInterface> CRRuntimeAsset = Blueprint->GetRuntimeAssetInterface())
+			if (UControlRig* CDO = Cast<UControlRig>(Class->GetDefaultObject()))
 			{
-				CRRuntimeAsset->GetShapeLibraries() = Blueprint->GetShapeLibraries();
-			}
-			else
-			{
-				if (UControlRig* CDO = Cast<UControlRig>(RuntimeAsset.GetObject()->GetClass()->GetDefaultObject()))
-				{
-					CDO->ShapeLibraries = GetControlRigAssetInterface()->GetShapeLibraries();
-				}
+				CDO->ShapeLibraries = GetControlRigAssetInterface()->GetShapeLibraries();
 			}
 
 			CacheNameLists();
@@ -4916,23 +4878,23 @@ void FControlRigBaseEditor::SwapModuleWithinAsset()
 	WidgetArgs
 		.EnableUndo(true)
 		.CloseOnSuccess(true)
-		.OnGetReferences_Lambda([Blueprint, Asset](const FAssetData& InReferencedAsset) -> TArray<FSoftObjectPath>
+		.OnGetReferences_Lambda([Blueprint, Asset](const FAssetData& ReferencedAsset) -> TArray<FSoftObjectPath>
 		{
 			TArray<FSoftObjectPath> Result;
 			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 			IAssetRegistry& AssetRegistry = AssetRegistryModule.GetRegistry();
 
-			FControlRigAssetStrongReference ReferencedAsset;
-			if (FControlRigAssetInterfacePtr ReferencedBlueprint = InReferencedAsset.GetAsset())
+			UClass* ReferencedClass = nullptr;
+			if (FControlRigAssetInterfacePtr ReferencedBlueprint = ReferencedAsset.GetAsset())
 			{
-				ReferencedAsset = ReferencedBlueprint->GetControlRigAssetReference();
+				ReferencedClass = ReferencedBlueprint->GetRigVMAssetInterface()->GetRigVMGeneratedClass();
 			}
 
 			if (Blueprint)
 			{
 				if (Blueprint->IsModularRig())
 				{
-					TArray<const FRigModuleReference*> Modules = Blueprint->GetModularRigModel().FindModuleInstancesOfClass(ReferencedAsset.GetEditorAsset());
+					TArray<const FRigModuleReference*> Modules = Blueprint->GetModularRigModel().FindModuleInstancesOfClass(ReferencedAsset);
 					for (const FRigModuleReference* Module : Modules)
 					{
 						FSoftObjectPath ModulePath = Asset.GetSoftObjectPath();
@@ -4946,26 +4908,22 @@ void FControlRigBaseEditor::SwapModuleWithinAsset()
 		})
 		.OnSwapReference_Lambda([](const FSoftObjectPath& ModulePath, const FAssetData& NewModuleAsset) -> bool
 		{
-			FControlRigAssetStrongReference NewModuleClass;
+			TSubclassOf<UControlRig> NewModuleClass = nullptr;
 			if (const FControlRigAssetInterfacePtr ModuleBlueprint = NewModuleAsset.GetAsset())
 			{
-				NewModuleClass = ModuleBlueprint->GetControlRigAssetReference();
+				NewModuleClass = ModuleBlueprint->GetRigVMAssetInterface()->GetRigVMGeneratedClass();
 			}
 			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(NewModuleAsset.GetAsset()))
 			{
-				NewModuleClass.Set(TSubclassOf<UControlRig>(GeneratedClass));
+				NewModuleClass = GeneratedClass;
 			}
-			else if (UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(NewModuleAsset.GetAsset()))
-			{
-				NewModuleClass.Set(RuntimeAsset);
-			}
-			if (NewModuleClass.IsValid())
+			if (NewModuleClass)
 			{
 				if (FControlRigAssetInterfacePtr RigBlueprint = ModulePath.GetWithoutSubPath().ResolveObject())
 				{
 					if(const FRigModuleReference* Module = RigBlueprint->GetModularRigModel().FindModuleByPath(ModulePath.GetSubPathString()))
 					{
-						return RigBlueprint->GetModularRigController()->SwapModuleSource(Module->Name, NewModuleClass);
+						return RigBlueprint->GetModularRigController()->SwapModuleClass(Module->Name, NewModuleClass);
 					}
 				}
 			}
@@ -5004,24 +4962,16 @@ void FControlRigBaseEditor::SwapModuleAcrossProject()
 		})
 		.OnSwapReference_Lambda([](const FSoftObjectPath& ModulePath, const FAssetData& NewModuleAsset) -> bool
 		{
-			FControlRigAssetStrongReference NewModuleClass;
+			TSubclassOf<UControlRig> NewModuleClass = nullptr;
 			if (const FControlRigAssetInterfacePtr ModuleBlueprint = NewModuleAsset.GetAsset())
 			{
-				NewModuleClass = ModuleBlueprint->GetControlRigAssetReference();
+				NewModuleClass = ModuleBlueprint->GetRigVMAssetInterface()->GetRigVMGeneratedClass();
 			}
-			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(NewModuleAsset.GetAsset()))
-			{
-				NewModuleClass.Set(TSubclassOf<UControlRig>(GeneratedClass));
-			}
-			else if (UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(NewModuleAsset.GetAsset()))
-			{
-				NewModuleClass.Set(RuntimeAsset);
-			}
-			if (NewModuleClass.IsValid())
+			if (NewModuleClass)
 			{
 				if (FControlRigAssetInterfacePtr RigBlueprint = ModulePath.GetWithoutSubPath().ResolveObject())
 				{
-					return RigBlueprint->GetModularRigController()->SwapModuleSource(*ModulePath.GetSubPathString(), NewModuleClass);
+					return RigBlueprint->GetModularRigController()->SwapModuleClass(*ModulePath.GetSubPathString(), NewModuleClass);
 				}
 			}
 			return false;
@@ -6634,15 +6584,22 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 					DefaultRootModulePath = FString::Printf(TEXT("%s_C"), *UControlRigSettings::Get()->DefaultRootModule.GetAssetPathString());
 					DefaultRootModuleObj = DefaultRootModulePath.TryLoad();
 				}
-				FControlRigAssetStrongReference ControlRigAssetReference;
+				UClass* ControlRigClass = nullptr;
 				if (DefaultRootModuleObj)
 				{
-					ControlRigAssetReference = FControlRigAssetStrongReference(DefaultRootModuleObj);
+					if(const FControlRigAssetInterfacePtr DefaultRootModule = DefaultRootModuleObj)
+					{
+						ControlRigClass = DefaultRootModule->GetControlRigClass();
+					}
+					else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(DefaultRootModuleObj))
+					{
+						ControlRigClass = GeneratedClass;
+					}
 				}
 				
-				if(ControlRigAssetReference.IsValid())
+				if(ControlRigClass)
 				{
-					if(ControlRigAssetReference.Get() == RootModule.ControlRigAssetReference.Get())
+					if(ControlRigClass == RootModule.Class)
 					{
 						if(const FRigConnectorElement* PrimaryConnector = RootModule.FindPrimaryConnector(RigBlueprint->GetHierarchy()))
 						{

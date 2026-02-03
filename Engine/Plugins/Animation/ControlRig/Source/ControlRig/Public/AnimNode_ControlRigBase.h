@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "ControlRigAssetReference.h"
 #include "Animation/AnimBulkCurves.h"
 #include "Animation/AnimNode_CustomProperty.h"
 #include "Rigs/RigHierarchyPoseAdapter.h"
@@ -47,10 +46,7 @@ struct FAnimNode_ControlRigBase : public FAnimNode_CustomProperty
 
 	/* return Control Rig of current object */
 	virtual UControlRig* GetControlRig() const PURE_VIRTUAL(FAnimNode_ControlRigBase::GetControlRig, return nullptr; );
-	
-	UE_DEPRECATED(5.8, "Use GetControlRigAssetReference instead")
 	virtual TSubclassOf<UControlRig> GetControlRigClass() const PURE_VIRTUAL(FAnimNode_ControlRigBase::GetControlRigClass, return nullptr; );
-	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const PURE_VIRTUAL(FAnimNode_ControlRigBase::GetControlRigAssetReference, return FControlRigAssetStrongReference(); );
 	
 	// FAnimNode_Base interface
 	UE_API virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
@@ -143,9 +139,7 @@ protected:
 	// update input/output to control rig
 	UE_API virtual void UpdateInput(UControlRig* ControlRig, FPoseContext& InOutput);
 	UE_API virtual void UpdateOutput(UControlRig* ControlRig, FPoseContext& InOutput);
-	
 	UE_API virtual UClass* GetTargetClass() const override;
-	UE_API virtual FControlRigAssetStrongReference GetTargetAssetReference() const;
 	
 	// execute control rig on the input pose and outputs the result
 	UE_API void ExecuteControlRig(FPoseContext& InOutput);
