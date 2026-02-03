@@ -1087,6 +1087,7 @@ void AActor::Serialize(FArchive& Ar)
 		Ar << CreationTime;
 		Ar << CurrentLifespan;
 		Ar << MigrationFlags;
+		Ar << OwnedComponents;
 
 		if (Ar.IsLoading())
 		{
