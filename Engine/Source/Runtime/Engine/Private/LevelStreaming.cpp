@@ -797,7 +797,9 @@ void ULevelStreaming::ServerUpdateLevelVisibility(bool bIsVisible, bool bTryMake
 		UWorld* World = GetWorld();
 		for (FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator)
 		{
-			if (APlayerController* PlayerController = Iterator->Get())
+			APlayerController* PlayerController = Iterator->Get(); 
+			UNetConnection* NetConnection = IsValid(PlayerController) && !PlayerController->IsPendingKillPending() ? PlayerController->GetNetConnection() : nullptr;
+			if (NetConnection && NetConnection->GetUChildConnection() == nullptr && NetConnection->GetConnectionState() == USOCK_Open)
 			{
 				FUpdateLevelVisibilityLevelInfo LevelVisibility(LoadedLevel, bIsVisible, bTryMakeVisible);
 				LevelVisibility.PackageName = PlayerController->NetworkRemapPath(LevelVisibility.PackageName, false);
