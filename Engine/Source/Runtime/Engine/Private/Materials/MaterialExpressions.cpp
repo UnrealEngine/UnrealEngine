@@ -13590,11 +13590,12 @@ void UMaterialFunctionInterface::SetReentrantFlag(bool bIsReentrant)
 
 void UMaterialFunctionInterface::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (false) // temporary to unblock people, tracked as UE-109810
+	#if 0 // temporary to unblock people, tracked as UE-109810
 	{
 		FMaterialUpdateContext UpdateContext;
 		ForceRecompileForRendering(UpdateContext, nullptr);
 	}
+	#endif
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 

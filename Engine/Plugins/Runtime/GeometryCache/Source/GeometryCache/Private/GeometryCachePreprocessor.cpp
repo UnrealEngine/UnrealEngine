@@ -239,7 +239,7 @@ void FOptimizeGeometryCachePreprocessor::FlushBufferedFrames()
 
 		// Enable this to stress test for topology changes
 		// it randomly reshuffles the triangles in the mesh
-		if (false)
+		#if 0
 		{
 			int32 NumTriangles = NewIndices.Num() / 3;
 			for (int Idx = NumTriangles - 1; Idx >= 0; --Idx)
@@ -254,6 +254,7 @@ void FOptimizeGeometryCachePreprocessor::FlushBufferedFrames()
 				}
 			}
 		}
+		#endif
 
 		// The optimizing above may have reordered the number the vertices are visited in. For optimal
 		// index buffer compression we now reorder the vertices so the first accessed vertices

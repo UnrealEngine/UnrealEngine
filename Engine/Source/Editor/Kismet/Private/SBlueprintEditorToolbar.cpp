@@ -142,7 +142,7 @@ void FKismet2Menu::FillDeveloperMenu(UToolMenu* InMenu)
 		Section.AddMenuEntry(FBlueprintEditorCommands::Get().DumpCachedIndexData);
 	}
 
-	if (false)
+	#if 0
 	{
 		{
 			FToolMenuSection& Section = InMenu->AddSection("FileDeveloperFindReferences");
@@ -151,6 +151,7 @@ void FKismet2Menu::FillDeveloperMenu(UToolMenu* InMenu)
 			Section.AddMenuEntry(FBlueprintEditorCommands::Get().FindReferencesFromBlueprint);
 		}
 	}
+	#endif
 
 	{
 		FToolMenuSection& Section = InMenu->AddSection("SchemaDeveloperSettings", LOCTEXT("SchemaDevUtilsHeading", "Schema Utilities"));

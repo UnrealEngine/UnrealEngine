@@ -497,10 +497,9 @@ void UDisplayClusterNetDriver::PreListUpdate(ConsiderListUpdateParams const& Upd
 	// Primary node connection doesn't exist on listen server - picking the first node connection instead
 	if (World->GetNetMode() == NM_ListenServer)
 	{
-		for (UDisplayClusterNetConnection* ClusterConnection : NodeConnections)
+		if (UDisplayClusterNetConnection** ClusterConnection = NodeConnections.FindArbitraryElement())
 		{
-			PivotNodeConnection = ClusterConnection;
-			break;
+			PivotNodeConnection = *ClusterConnection;
 		}
 	}
 

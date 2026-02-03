@@ -548,7 +548,8 @@ namespace DeltaGenAuxFiles
 
 								// DG also exports rotation as axis/angle for some reason in addition to euler angles
 								// leaving code here in case we see some examples where eulers are not present?
-								if (false) {
+								#if (0) 
+								{
 									const FXmlNode* AxisNode = DataNode->FindChildNode(TEXT("Axis"));
 									float X = FCString::Atof(*AxisNode->FindChildNode(TEXT("x"))->GetContent());
 									float Y = FCString::Atof(*AxisNode->FindChildNode(TEXT("y"))->GetContent());
@@ -564,6 +565,7 @@ namespace DeltaGenAuxFiles
 									FVector SafeAxis = Axis.GetSafeNormal();
 									//CameraVariant->Rotation = FQuat(SafeAxis, Angle).Rotator();
 								}
+								#endif
 							}
 						}
 

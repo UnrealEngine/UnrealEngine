@@ -247,7 +247,7 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 		}
 
 		// TEST ------------------------
-		if (0)
+		#if (0)
 		{
 			DWORD SizeWritten8 = 0;
 			CV->VoiceCaptureBuffer8->GetFormat(nullptr, sizeof(WAVEFORMATEX), &SizeWritten8);
@@ -256,6 +256,7 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 			CV->VoiceCaptureBuffer8->GetFormat(BufferFormat8, SizeWritten8, &SizeWritten8);
 			FMemory::Free(BufferFormat8);
 		}
+		#endif
 		// TEST ------------------------
 
 		if (CreateNotifications(CV->VoiceCaptureBufferCaps8.dwBufferBytes))

@@ -197,7 +197,7 @@ public:
 				}
 			}
 
-			if (0) // reference for enumerating all endpoints in case its necessary
+			#if (0) // reference for enumerating all endpoints in case its necessary
 			{
 				IMMDeviceCollection* pDeviceCollection = nullptr;
 				IMMDevice* pCollEndpoint = nullptr;
@@ -254,6 +254,7 @@ public:
 					pDeviceCollection = nullptr;
 				}
 			}
+			#endif
 
 			pDeviceEnumerator->Release();
 			pDeviceEnumerator = nullptr;

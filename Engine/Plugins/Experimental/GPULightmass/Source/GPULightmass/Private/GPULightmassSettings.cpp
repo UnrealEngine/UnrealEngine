@@ -379,10 +379,9 @@ AGPULightmassSettingsActor* UGPULightmassSubsystem::GetSettingsActor()
 
 	AGPULightmassSettingsActor* SettingsActor = nullptr;
 
-	for (TActorIterator<AGPULightmassSettingsActor> It(World, AGPULightmassSettingsActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It; ++It)
+	if (TActorIterator<AGPULightmassSettingsActor> It(World, AGPULightmassSettingsActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It)
 	{
 		SettingsActor = *It;
-		break;
 	}
 
 	return SettingsActor;

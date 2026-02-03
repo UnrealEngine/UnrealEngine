@@ -1397,7 +1397,7 @@ TSharedRef<ITableRow> FBlueprintVarActionDetails::OnGenerateWidgetForPropertyLis
 				.AutoWidth()
 			[
 				SNew(SCheckBox)
-					.IsChecked(true ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+					.IsChecked(ECheckBoxState::Checked)
 					.IsEnabled(false)
 			]
 		];

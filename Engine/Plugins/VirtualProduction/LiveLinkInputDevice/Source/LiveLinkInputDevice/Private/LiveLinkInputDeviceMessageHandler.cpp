@@ -178,9 +178,9 @@ bool FLiveLinkInputDeviceMessageHandler::OnControllerButtonReleased(FGamepadKeyN
 
 FLiveLinkGamepadInputDeviceFrameData FLiveLinkInputDeviceMessageHandler::GetLatestValue(FInputDeviceId InDeviceId /*unused*/) const
 {
-	for (const TPair<FInputDeviceId, FLiveLinkGamepadInputDeviceFrameData>& Device : CurrentFrameDataValues)
+	if (const TPair<FInputDeviceId, FLiveLinkGamepadInputDeviceFrameData>* Device = CurrentFrameDataValues.FindArbitraryElement())
 	{
-		return Device.Value;
+		return Device->Value;
 	}
 	return {};
 }

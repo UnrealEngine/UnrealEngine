@@ -1884,8 +1884,12 @@ void FDisplayClusterMeshProjectionRenderer::RenderScenes(FCanvas* Canvas, const 
 			TArray<TSharedRef<FSceneViewFamilyContext>> ViewFamilies;
 			TArray<TSharedRef<FScenePrimitiveRenderingContextScopeHelper>> ScopeHelpers;
 			TArray<const FSceneView*> SceneViews;
-			for (FSceneInterface* Scene : Scenes)
+			if (Scenes.Num() > 0)
 			{
+				// Initial fix to a crash due to the GraphBuilder's FRDGBlackboard getting two instances of the same struct types.
+				// Only the first scene (PreviewWorld->Scene) will be rendered, which implies that the light cards / stage actors 
+				// won't be visible outside the stage meshes. This code might need to be updated to that composites.
+				FSceneInterface* Scene = Scenes[0];
 				ViewFamilies.Add(
 					MakeShared<FSceneViewFamilyContext>(FSceneViewFamily::ConstructionValues(
 						RenderTarget,
@@ -1915,11 +1919,6 @@ void FDisplayClusterMeshProjectionRenderer::RenderScenes(FCanvas* Canvas, const 
 
 				GetRendererModule().CreateAndInitSingleView(RHICmdList, &ViewFamily, &NewInitOptions);
 				SceneViews.Add(ViewFamily.Views[0]);
-
-				// Initial fix to a crash due to the GraphBuilder's FRDGBlackboard getting two instances of the same struct types.
-				// Only the first scene (PreviewWorld->Scene) will be rendered, which implies that the light cards / stage actors 
-				// won't be visible outside the stage meshes. This code might need to be updated to that composites.
-				break;
 			}
 
 			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(RenderTarget->GetRenderTargetTexture(), TEXT("ViewRenderTarget")));

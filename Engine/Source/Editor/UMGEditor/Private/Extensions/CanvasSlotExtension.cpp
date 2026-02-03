@@ -721,7 +721,7 @@ void FCanvasSlotExtension::PaintCollisionLines(const TSet< FWidgetReference >& S
 			if ( UCanvasPanel* Canvas = CastChecked<UCanvasPanel>(CanvasSlot->Parent) )
 			{
 				//TODO UMG Only show guide lines when near them and dragging
-				if ( false )
+				#if 0
 				{
 					FGeometry MyArrangedGeometry;
 					if ( !Canvas->GetGeometryForSlot(CanvasSlot, MyArrangedGeometry) )
@@ -793,6 +793,7 @@ void FCanvasSlotExtension::PaintCollisionLines(const TSet< FWidgetReference >& S
 						}
 					}
 				}
+				#endif
 			}
 		}
 	}

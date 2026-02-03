@@ -1201,7 +1201,7 @@ bool FVideoDecoderH264_WindowsImpl::InternalDecoderCreate()
 
 #if PLATFORM_WINDOWS
 	// Force SW decoding?
-	if (0)
+	if ((0))
 	{
 		FallbackToSwDecoding(FString::Printf(TEXT("Windows %s"), *FWindowsPlatformMisc::GetOSVersion()));
 	}

@@ -572,6 +572,7 @@ namespace UE::OptiXDenoiser
 			
 			// Memory allocation for internal use when temporal AOV mode is enabled
 			// Initialize the memory in to zero for the first frame
+			#if 0
 			if (false /*DenoiseDimension == EDenoiseDimension::SPATIAL_TEMPORAL && ModelKind == OPTIX_DENOISER_MODEL_KIND_TEMPORAL_AOV*/)
 			{
 				size_t InternalSize = Width * Height * OptiXDenoiseContext->GetInternalGuideLayerPixelSizeInBytes();
@@ -595,6 +596,7 @@ namespace UE::OptiXDenoiser
 				OutputInternalGuideLayer.Data = InternalMemOut;
 				OptiXDenoiseContext->SetOutputInternalGuideLayer(OutputInternalGuideLayer);
 			}
+			#endif
 
 			OPTIX_CHECK(OptiXDenoiseContext->SetupDenoiser(
 				CudaStream,

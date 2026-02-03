@@ -58,9 +58,9 @@ EReflexMode UReflexBlueprintLibrary::GetReflexMode()
 {
 	TArray<IMaxTickRateHandlerModule*> MaxTickRateHandlerModules = IModularFeatures::Get()
 		.GetModularFeatureImplementations<IMaxTickRateHandlerModule>(IMaxTickRateHandlerModule::GetModularFeatureName());
-	for (IMaxTickRateHandlerModule* MaxTickRateHandler : MaxTickRateHandlerModules)
+	if (MaxTickRateHandlerModules.Num() > 0)
 	{
-		return static_cast<EReflexMode>(MaxTickRateHandler->GetFlags());
+		return static_cast<EReflexMode>(MaxTickRateHandlerModules[0]->GetFlags());
 	}
 
 	return EReflexMode::Disabled;
@@ -80,9 +80,9 @@ bool UReflexBlueprintLibrary::GetFlashIndicatorEnabled()
 {
 	TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get()
 		.GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
-	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
+	if (LatencyMarkerModules.Num() > 0)
 	{
-		return LatencyMarkerModule->GetFlashIndicatorEnabled();
+		return LatencyMarkerModules[0]->GetFlashIndicatorEnabled();
 	}
 	
 	return false;

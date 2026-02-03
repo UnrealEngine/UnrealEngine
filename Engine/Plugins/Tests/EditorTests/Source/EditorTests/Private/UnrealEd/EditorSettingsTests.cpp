@@ -239,7 +239,7 @@ bool FEditorSettingsKeybindingsTest::RunTest(const FString& Parameters)
 	{
 		FSlateApplication::Get().ProcessWindowActivatedEvent(FWindowActivateEvent(FWindowActivateEvent::EA_Activate, AllWindows[0]));
 		// TODO Automation Disabling this code until we understand why this no longer works.  Did it ever?
-		if (0)
+		#if (0)
 		{
 			//Send the PIE event
 			FKeyEvent PIEKeyEvent(EKeys::L, FModifierKeysState(false, false, true, false, false, false, false, false, false), false, 0/*UserIndex*/, 0x4C, 0x4C);
@@ -251,6 +251,7 @@ bool FEditorSettingsKeybindingsTest::RunTest(const FString& Parameters)
 			ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(3.f));
 			ADD_LATENT_AUTOMATION_COMMAND(FSettingsCheckForPIECommand());
 		}
+		#endif
 	}
 
 	//Import original keybindings and set changed binds back to cached values

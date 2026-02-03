@@ -1843,12 +1843,9 @@ static void ConvertToEmulatedUBs(std::string& GlslSource, const ReflectionData& 
 		std::string UBSearchString = "layout\\(.*\\) uniform type_" + PackedUBNamePair.Value + "$";
 
 		std::smatch RegexMatch;
-		std::regex_search(GlslSource, RegexMatch, std::regex(UBSearchString));
-
-		for (auto Match : RegexMatch)
+		if (std::regex_search(GlslSource, RegexMatch, std::regex(UBSearchString)) && !RegexMatch.empty())
 		{
-			UBSearchString = Match;
-			break;
+			UBSearchString = RegexMatch[0];
 		}
 
 		size_t UBPos = GlslSource.find(UBSearchString);
@@ -2201,12 +2198,9 @@ bool GenerateGlslShader(std::string& OutString, GLSLCompileParameters& GLSLCompi
 		std::string GlobalsSearchString = "layout\\(.*\\) uniform type_Globals$";
 
 		std::smatch RegexMatch;
-		std::regex_search(OutString, RegexMatch, std::regex(GlobalsSearchString));
-
-		for (auto Match : RegexMatch)
+		if (std::regex_search(OutString, RegexMatch, std::regex(GlobalsSearchString)) && !RegexMatch.empty())
 		{
-			GlobalsSearchString = Match;
-			break;
+			GlobalsSearchString = RegexMatch[0];
 		}
 
 		size_t GlobalPos = OutString.find(GlobalsSearchString);

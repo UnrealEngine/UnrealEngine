@@ -134,7 +134,7 @@ AActor* UCameraNodalOffsetAlgoCharuco::FindFirstCalibrator() const
 		return nullptr;
 	}
 
-	for (TActorIterator<ACameraCalibrationCharucoBoard> ActorIterator(World); ActorIterator; ++ActorIterator)
+	if (TActorIterator<ACameraCalibrationCharucoBoard> ActorIterator(World); ActorIterator)
 	{
 		return *ActorIterator;
 	}

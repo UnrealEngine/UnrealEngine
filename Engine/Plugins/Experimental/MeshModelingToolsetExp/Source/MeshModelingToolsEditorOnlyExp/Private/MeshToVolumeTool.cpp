@@ -183,13 +183,7 @@ void UMeshToVolumeTool::Setup()
 		EToolMessageLevel::UserNotification);
 
 	// check for errors in input mesh
-	bool bFoundBoundaryEdges = false;
-	for (int32 BoundaryEdgeID : InputMesh->BoundaryEdgeIndicesItr())
-	{
-		bFoundBoundaryEdges = true;
-		break;
-	}
-	if (bFoundBoundaryEdges)
+	if (auto It = InputMesh->BoundaryEdgeIndicesItr(); It.begin() != It.end())
 	{
 		GetToolManager()->DisplayMessage(
 			LOCTEXT("OpenBoundaryEdges", "Input Mesh is non-Closed and may produce a broken Volume"),

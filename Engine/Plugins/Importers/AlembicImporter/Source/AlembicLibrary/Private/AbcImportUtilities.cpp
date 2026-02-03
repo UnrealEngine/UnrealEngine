@@ -285,7 +285,7 @@ ESampleReadFlags AbcImporterUtilities::GenerateAbcMeshSampleReadFlags(const Alem
 		}
 
 		// Currently face sets are not animated when coming from Maya, so this screws us over :)
-		if (true || !bConstantFaceSets)
+		//if (true || !bConstantFaceSets)
 		{
 			Flags |= ESampleReadFlags::MaterialIndices;
 		}

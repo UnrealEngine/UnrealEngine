@@ -777,7 +777,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 				if (bFilterOnlyByEventType)
 				{
 					//TODO: Add a setting to switch this on/off
-					if (true)
+					#if 1
 					{
 						ReadTimeline(
 							[this, &Builder, FilterEventType, &Viewport, &TimingProfilerProvider, &TimerReader]
@@ -827,7 +827,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 								}
 							}); // ReadTimeline
 					}
-					else
+					#else
 					{
 						ReadTimeline(
 							[this, &Builder, FilterEventType, &Viewport, &TimingProfilerProvider, &TimerReader]
@@ -852,6 +852,7 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 							}
 						); // ReadTimeline
 					}
+					#endif
 				}
 				else // generic filter
 				{

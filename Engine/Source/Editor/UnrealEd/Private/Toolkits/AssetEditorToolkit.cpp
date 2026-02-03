@@ -1211,10 +1211,11 @@ void FAssetEditorToolkit::FillDefaultFileMenuCommands(FToolMenuSection& InSectio
 		if( GetPreviousWorldCentricToolkitHost().IsValid() )
 		{
 			// @todo toolkit checkin: Disabled temporarily until we have world-centric "ready to use"!
-			if( 0 )
+			#if 0
 			{
 				InSection.AddMenuEntry( FAssetEditorCommonCommands::Get().SwitchToWorldCentricEditor ).InsertPosition = InsertPosition;;
 			}
+			#endif
 		}
 	}
 }

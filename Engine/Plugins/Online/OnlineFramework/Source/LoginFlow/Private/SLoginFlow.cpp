@@ -260,13 +260,14 @@ private:
 
 	void HandleBrowserUrlChanged(const FText& Url)
 	{
-		if (0) // HandleBrowserBeforeBrowse seems to do all that is required atm
+		#if (0) // HandleBrowserBeforeBrowse seems to do all that is required atm
 		{
 			FString CurrentURL = MainBrowser->GetUrl();
 			UE_LOG(LogLoginFlow, Log, TEXT("HandleBrowserUrlChanged Current: %s New: %s"), *CurrentURL, *Url.ToString());
 
 			ViewModel->HandleBrowserUrlChanged(Url);
 		}
+		#endif
 	}
 
 	bool HandleBrowserCloseWindow(const TWeakPtr<IWebBrowserWindow>& BrowserWindowPtr)

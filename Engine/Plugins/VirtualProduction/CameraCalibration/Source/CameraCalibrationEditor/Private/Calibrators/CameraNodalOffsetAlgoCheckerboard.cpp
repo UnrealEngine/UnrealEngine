@@ -203,7 +203,7 @@ AActor* UCameraNodalOffsetAlgoCheckerboard::FindFirstCalibrator() const
 
 	const EActorIteratorFlags Flags = EActorIteratorFlags::SkipPendingKill;
 
-	for (TActorIterator<AActor> It(World, ACameraCalibrationCheckerboard::StaticClass(), Flags); It; ++It)
+	if (TActorIterator<AActor> It(World, ACameraCalibrationCheckerboard::StaticClass(), Flags); It)
 	{
 		return CastChecked<ACameraCalibrationCheckerboard>(*It);
 	}

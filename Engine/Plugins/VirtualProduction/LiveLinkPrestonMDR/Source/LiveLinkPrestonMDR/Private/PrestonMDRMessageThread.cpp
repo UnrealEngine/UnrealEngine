@@ -583,7 +583,7 @@ void FPrestonMDRMessageThread::ParseTimecodeStatusMessage(const uint8* const InD
 	else if (FrameRate == 4) { MDRFrameRate = FFrameRate(30000, 1001); }
 	else if (FrameRate == 5) { MDRFrameRate = FFrameRate(30, 1); }
 
-	bIsDropFrameRate = true ? (TimecodeStatus & 0x80) > 0 : false;
+	bIsDropFrameRate = (TimecodeStatus & 0x80) > 0;
 }
 
 void FPrestonMDRMessageThread::SoftReset()

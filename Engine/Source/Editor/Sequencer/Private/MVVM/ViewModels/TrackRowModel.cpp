@@ -94,10 +94,10 @@ FOutlinerSizing FTrackRowModel::GetOutlinerSizing() const
 	FViewDensityInfo Density = GetEditor()->GetViewDensity();
 
 	float Height = Density.UniformHeight.Get(SequencerLayoutConstants::SectionAreaDefaultHeight);
-	for (TSharedPtr<FSectionModel> Section : SectionList.Iterate<FSectionModel>())
+	if (auto It = SectionList.Iterate<FSectionModel>(); It)
 	{
+		TSharedPtr<FSectionModel> Section = *It;
 		Height = Section->GetSectionInterface()->GetSectionHeight(Density);
-		break;
 	}
 	return FOutlinerSizing(Height);
 }

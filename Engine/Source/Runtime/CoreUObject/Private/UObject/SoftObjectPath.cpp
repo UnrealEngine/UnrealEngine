@@ -387,7 +387,7 @@ void FSoftObjectPath::SerializePath(FArchive& Ar)
 #if WITH_EDITOR
 	if (Ar.IsSaving() && !(Ar.IsModifyingWeakAndStrongReferences() && Ar.IsObjectReferenceCollector()))
 	{
-		PreSavePath(false ? GReportSoftObjectPathRedirects : nullptr);
+		PreSavePath(/*false ? GReportSoftObjectPathRedirects :*/ nullptr);
 	}
 
 	// Only read serialization options in editor as it is a bit slow

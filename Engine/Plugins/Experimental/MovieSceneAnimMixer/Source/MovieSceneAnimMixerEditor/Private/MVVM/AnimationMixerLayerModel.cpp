@@ -458,10 +458,10 @@ FOutlinerSizing FAnimationMixerLayerModel::GetOutlinerSizing() const
 	FViewDensityInfo Density = GetEditor()->GetViewDensity();
 	const float SectionAreaDefaultHeight = 27.0f;
 	float Height = Density.UniformHeight.Get(SectionAreaDefaultHeight);
-	for (TSharedPtr<FSectionModel> Section : SectionList.Iterate<FSectionModel>())
+	if (auto It = SectionList.Iterate<FSectionModel>(); It)
 	{
+		TSharedPtr<FSectionModel> Section = *It;
 		Height = Section->GetSectionInterface()->GetSectionHeight(Density);
-		break;
 	}
 	return FOutlinerSizing(Height);
 }

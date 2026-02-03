@@ -34,13 +34,14 @@ public:
 
 	virtual bool HandleBrowserUrlChanged(const FText& Url) override
 	{
-		if (0) // HandleBeforeBrowse seems to do all that is required atm
+		#if (0) // HandleBeforeBrowse seems to do all that is required atm
 		{
 			if (OnRedirectURL.IsBound())
 			{
 				return OnRedirectURL.Execute(Url.ToString());
 			}
 		}
+		#endif
 		return false;
 	}
 

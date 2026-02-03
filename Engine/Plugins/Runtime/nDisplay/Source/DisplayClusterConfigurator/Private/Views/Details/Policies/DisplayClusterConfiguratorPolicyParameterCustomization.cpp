@@ -89,9 +89,10 @@ FText FPolicyParameterInfo::GetOrAddCustomParameterValueText() const
 	}
 	
 	FString* ParameterValue = nullptr;
-	for (const TWeakObjectPtr<UDisplayClusterConfigurationViewport>& Viewport : ConfigurationViewports)
+	// Only need values from one viewport since they match.
+	if (ConfigurationViewports.Num() > 0)
 	{
-		UDisplayClusterConfigurationViewport* ConfigurationViewport = Viewport.Get();
+		UDisplayClusterConfigurationViewport* ConfigurationViewport = ConfigurationViewports[0].Get();
 		check(ConfigurationViewport != nullptr);
 
 		ParameterValue = ConfigurationViewport->ProjectionPolicy.Parameters.Find(GetParameterKey());
@@ -100,9 +101,6 @@ FText FPolicyParameterInfo::GetOrAddCustomParameterValueText() const
 			UpdateCustomParameterValueText(InitialValue.IsValid() ? *InitialValue : TEXT(""), false);
 			ParameterValue = ConfigurationViewport->ProjectionPolicy.Parameters.Find(GetParameterKey());
 		}
-
-		// Only need values from one viewport since they match.
-		break;
 	}
 
 	if (ParameterValue == nullptr)

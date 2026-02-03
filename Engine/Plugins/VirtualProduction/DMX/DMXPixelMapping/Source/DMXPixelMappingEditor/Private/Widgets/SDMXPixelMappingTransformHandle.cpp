@@ -73,9 +73,9 @@ FReply SDMXPixelMappingTransformHandle::OnMouseButtonDown(const FGeometry& MyGeo
 	Action = ComputeActionAtLocation(MyGeometry, MouseEvent);
 
 	const TSet<FDMXPixelMappingComponentReference> SelectedComponentReferences = Toolkit->GetSelectedComponents();
-	for (const FDMXPixelMappingComponentReference& ComponentReference : SelectedComponentReferences)
+	if (const FDMXPixelMappingComponentReference* ComponentReference = SelectedComponentReferences.FindArbitraryElement())
 	{
-		UDMXPixelMappingBaseComponent* Component = ComponentReference.GetComponent();
+		UDMXPixelMappingBaseComponent* Component = ComponentReference->GetComponent();
 
 		if (UDMXPixelMappingOutputComponent* OutputComponent = Cast<UDMXPixelMappingOutputComponent>(Component))
 		{

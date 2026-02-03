@@ -7265,17 +7265,16 @@ void FSequencer::SelectNodesByPath(const TSet<FString>& NodePaths)
 		}
 
 		TSharedPtr<SOutlinerView> TreeView = SequencerWidget->GetTreeView();
-		for (TViewModelPtr<IOutlinerExtension> Node : Selection->Outliner)
+		if (const TWeakViewModelPtr<IOutlinerExtension>* Node = Selection->Outliner.GetSelected().FindArbitraryElement())
 		{
-			for (TViewModelPtr<IOutlinerExtension> Parent : Node.AsModel()->GetAncestorsOfType<IOutlinerExtension>())
+			for (TViewModelPtr<IOutlinerExtension> Parent : Node->Pin().AsModel()->GetAncestorsOfType<IOutlinerExtension>())
 			{
 				TreeView->SetItemExpansion(Parent, true);
 					TreeView->SetItemExpansion(Parent, true);
 					Parent = Parent.AsModel()->FindAncestorOfType<IOutlinerExtension>();
 			}
 
-			TreeView->RequestScrollIntoView(Node);
-			break;
+			TreeView->RequestScrollIntoView(*Node);
 		}
 	}
 }
@@ -11789,11 +11788,7 @@ void FSequencer::BindCommands()
 		if (Selection->GetNodesWithSelectedKeysOrSections().Num() == 0)
 		{
 			// if contains one node that can be copied we allow the action
-			for (TViewModelPtr<IObjectBindingExtension> Binding : Selection->Outliner.Filter<IObjectBindingExtension>())
-			{
-				return true;
-			}
-			return false;
+			return Selection->Outliner.Filter<IObjectBindingExtension>().SelectionSet->Num() > 0;
 		}
 		return false;
 	};

@@ -657,11 +657,12 @@ namespace CodeView
 				// @todo: Do something with all of the filtered classes/functions when the user presses enter?
 			}
 
-			if( 0 )		// NOTE: We're experimenting with leaving the filter active after committing text
+			#if( 0 )		// NOTE: We're experimenting with leaving the filter active after committing text
 			{
 				// Now that we've committed the change, clear the text field
 				FilterTextBoxWidget->SetText( FText::GetEmpty() );
 			}
+			#endif
 		}
 	}
 

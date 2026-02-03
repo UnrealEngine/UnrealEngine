@@ -701,7 +701,6 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 
 		// ORION - avoid shutdown crash that is currently present in UE
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
-		if (1) // (IsRHIDeviceNVIDIA())
 		{
 		#if WITH_DX_PERF
 			//UE-18906: Workaround to trap crash in NV driver
@@ -738,8 +737,7 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 				FPlatformMisc::MemoryBarrier();
 			}
 		}
-		else
-#endif
+#else
 		{
 		#if WITH_DX_PERF
 			Direct3DDeviceIMAnnotation = nullptr;
@@ -747,6 +745,7 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 			Direct3DDeviceIMContext = nullptr;
 			Direct3DDevice = nullptr;
 		}
+#endif
 	}
 }
 

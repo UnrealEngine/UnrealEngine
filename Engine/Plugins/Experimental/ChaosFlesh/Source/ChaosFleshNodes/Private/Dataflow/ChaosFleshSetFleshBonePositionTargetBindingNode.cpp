@@ -309,8 +309,9 @@ void FSetFleshBonePositionTargetBindingDataflowNode_v2::Evaluate(UE::Dataflow::F
 								VertIdx, Chaos::TVec3<Chaos::FReal>((*Vertices)[VertIdx]), SphereRadius / 2.f, SphereRadius / 2.f,
 								[](const int32 PointIndex, const int32 TriangleIndex)->bool { return true; }, Result))
 							{
-								for (const Chaos::TTriangleCollisionPoint<Chaos::FReal>& CollisionPoint : Result)
+								if (Result.Num() > 0)
 								{
+									const Chaos::TTriangleCollisionPoint<Chaos::FReal>& CollisionPoint = Result[0];
 									TMap<int32, float> BoneWeightBucket;
 									FVector3f InterpSkeletonVertexPosition = FVector3f(0);
 									for (int32 LocalTriIdx = 0; LocalTriIdx < 3; ++LocalTriIdx)
@@ -380,7 +381,6 @@ void FSetFleshBonePositionTargetBindingDataflowNode_v2::Evaluate(UE::Dataflow::F
 										}
 										PositionTargets.AddPositionTarget(DataPackage);
 									}
-									break;
 								}
 							}
 						}

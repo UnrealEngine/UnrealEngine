@@ -569,7 +569,8 @@ TSharedRef<SWidget> FPVFloatRampCustomization::CreateRampControlsWidget(bool bIs
 	SHorizontalBox::FArguments SettingsArgs;
 
 	// TODO: Hide this until we have Icons for each curve preset. Only text looks ugly
-	if (bIsWindowWidget && false)
+	#if 0
+	if (bIsWindowWidget)
 	{
 		SHorizontalBox::FArguments PresetsArgs;
 		for (const TSharedPtr<FString>& String : Presets)
@@ -600,6 +601,7 @@ TSharedRef<SWidget> FPVFloatRampCustomization::CreateRampControlsWidget(bool bIs
 			];
 	}
 	else
+	#endif
 	{
 		SettingsArgs
 			+ SHorizontalBox::Slot()

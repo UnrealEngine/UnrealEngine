@@ -1067,8 +1067,9 @@ FTransform FSearchContext::GetWorldRootBoneTransformAtTime(float SampleTime, con
 
 const FPoseIndicesHistory* FSearchContext::GetPoseIndicesHistory() const
 {
-	for (const IPoseHistory* PoseHistory : PoseHistories)
+	if (PoseHistories.Num() > 0)
 	{
+		const IPoseHistory* PoseHistory = PoseHistories[0]; 
 		check(PoseHistory);
 		return PoseHistory->GetPoseIndicesHistory();
 	}

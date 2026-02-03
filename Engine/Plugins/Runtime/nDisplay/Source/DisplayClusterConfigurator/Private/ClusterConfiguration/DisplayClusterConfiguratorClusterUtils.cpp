@@ -316,10 +316,9 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveClusterNodeFromCluster(UD
 
 			if (bRemovingPrimaryNode)
 			{
-				for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& NodesKeyVal : ClusterNodeParent->Nodes)
+				if (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>* NodesKeyVal = ClusterNodeParent->Nodes.FindArbitraryElement())
 				{
-					SetClusterNodeAsPrimary(NodesKeyVal.Value);
-					break;
+					SetClusterNodeAsPrimary(NodesKeyVal->Value);
 				}
 			}
 			

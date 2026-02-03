@@ -1940,8 +1940,10 @@ void FAvaSequencer::OnEditorSelectionChanged(const FAvaEditorSelection& InEditor
 	// Scroll Selected Node to View
 	if (TSharedPtr<SOutlinerView> OutlinerView = GetOutlinerView())
 	{
-		for (const TViewModelPtr<FViewModel>& SelectedNode : Sequencer->GetViewModel()->GetSelection()->Outliner)
+		FOutlinerSelection& Outliner = Sequencer->GetViewModel()->GetSelection()->Outliner;
+		if (Outliner.Num() > 0)
 		{
+			TViewModelPtr<FViewModel> SelectedNode = Outliner.GetSelected().FindArbitraryElement()->Pin();
 			TSharedPtr<FViewModel> Parent = SelectedNode->GetParent();
 			while (Parent.IsValid())
 			{
@@ -1949,7 +1951,6 @@ void FAvaSequencer::OnEditorSelectionChanged(const FAvaEditorSelection& InEditor
 				Parent = Parent->GetParent();
 			}
 			OutlinerView->RequestScrollIntoView(UE::Sequencer::CastViewModel<IOutlinerExtension>(SelectedNode));
-			break;
 		}
 	}
 }

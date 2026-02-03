@@ -127,8 +127,10 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 
 	// Lens Distortion Model
 
-	for (const FLiveLinkOpenTrackIOLens_DistortionCoeff& Distortion : Data.Lens.Distortion)
+	if (Data.Lens.Distortion.Num() > 0)
 	{
+		// For now we will pick the first model in the array.
+		const FLiveLinkOpenTrackIOLens_DistortionCoeff& Distortion = Data.Lens.Distortion[0];
 		if (Distortion.Model.IsNone())
 		{
 			// OpentrackIO's default model is "Brown-Conrady D-U".
@@ -140,9 +142,6 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 			// If that ever changed, we'd need a name mapping function here.
 			NewStaticData.LensModel = Distortion.Model;
 		}
-
-		// For now we will pick the first model in the array.
-		break;
 	}
 
 	return StaticDataStruct;

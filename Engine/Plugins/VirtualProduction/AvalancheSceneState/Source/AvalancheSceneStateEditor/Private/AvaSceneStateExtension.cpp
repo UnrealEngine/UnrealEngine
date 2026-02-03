@@ -89,9 +89,9 @@ AAvaSceneStateActor* FAvaSceneStateExtension::FindSceneStateActor() const
 {
 	if (UWorld* const World = GetWorld())
 	{
-		for (AAvaSceneStateActor* SceneStateActor : TActorRange<AAvaSceneStateActor>(World))
+		if (TActorIterator<AAvaSceneStateActor>It(World); It)
 		{
-			return SceneStateActor;
+			return *It;
 		}
 	}
 	return nullptr;
@@ -105,9 +105,9 @@ AAvaSceneStateActor* FAvaSceneStateExtension::FindOrSpawnSceneStateActor() const
 		return nullptr;
 	}
 
-	for (AAvaSceneStateActor* SceneStateActor : TActorRange<AAvaSceneStateActor>(World))
+	if (TActorIterator<AAvaSceneStateActor>It(World); It)
 	{
-		return SceneStateActor;
+		return *It;
 	}
 
 	return World->SpawnActor<AAvaSceneStateActor>();

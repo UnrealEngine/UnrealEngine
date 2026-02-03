@@ -525,10 +525,9 @@ TSharedPtr<FDMXFixturePatchNode> SDMXFixturePatcher::FindPatchNodeOfType(UDMXEnt
 {
 	if (Type)
 	{
-		TSharedPtr<FDMXFixturePatchNode> ExistingNode;
-		for (const TPair<int32, TSharedPtr<SDMXPatchedUniverse>>& UniverseByID : PatchedUniversesByID)
+		if (const TPair<int32, TSharedPtr<SDMXPatchedUniverse>>* UniverseByID = PatchedUniversesByID.FindArbitraryElement())
 		{		
-			return UniverseByID.Value->FindPatchNodeOfType(Type, IgoredNode);
+			return UniverseByID->Value->FindPatchNodeOfType(Type, IgoredNode);
 		}
 	}
 	return nullptr;

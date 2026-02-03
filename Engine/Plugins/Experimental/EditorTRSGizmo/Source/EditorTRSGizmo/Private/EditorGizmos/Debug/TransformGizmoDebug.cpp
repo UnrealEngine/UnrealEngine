@@ -116,7 +116,7 @@ void UTransformGizmoDebug::Draw(
 		Draw.PointSize = 8.0f;
 
 		// Homography Matrix
-		if (false)
+		#if (0)
 		{
 			const double Length = 100.0;
 			const FVector PlanePointBottomLeft = TransformGizmo->AlignedInteractionPlane.Origin;
@@ -129,6 +129,7 @@ void UTransformGizmoDebug::Draw(
 			Draw.DrawPoint(PlanePointTopRight, FLinearColor::Green);
 			Draw.DrawPoint(PlanePointBottomRight, FLinearColor::Blue);
 		}
+		#endif
 
 		if (InSettings.bDrawCursorRay)
 		{
@@ -233,12 +234,13 @@ void UTransformGizmoDebug::Draw(
 		}
 
 		// Element Transform
-		if (false)
+		#if (0)
 		{
 			DrawAxis(TransformGizmo->AlignedInteractionPlane.GetAxis(0), FLinearColor::Red);
 			DrawAxis(TransformGizmo->AlignedInteractionPlane.GetAxis(1), FLinearColor::Green);
 			DrawAxis(TransformGizmo->AlignedInteractionPlane.GetAxis(2), FLinearColor::Blue);
 		}
+		#endif
 
 		// Cursor
 		if (InSettings.bDrawCursor)

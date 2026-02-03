@@ -568,10 +568,9 @@ bool UDMMaterialSlot::PasteLayer(UDMMaterialLayerObject* InLayer)
 
 		if (NewPropertyType == EDMMaterialPropertyType::None)
 		{
-			for (UDMMaterialLayerObject* CurrentLayer : UE::Core::Private::TReverseIterationAdapter(LayerObjects))
+			if (LayerObjects.Num() > 0)
 			{
-				NewPropertyType = CurrentLayer->GetMaterialProperty();
-				break;
+				NewPropertyType = LayerObjects.Last()->GetMaterialProperty();
 			}
 		}
 	}

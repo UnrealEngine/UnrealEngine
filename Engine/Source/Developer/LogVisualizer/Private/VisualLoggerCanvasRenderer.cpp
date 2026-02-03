@@ -319,7 +319,7 @@ void FVisualLoggerCanvasRenderer::DrawHistogramGraphs(class UCanvas* Canvas, cla
 			HistogramGraph->SetNumThresholds(0);
 			HistogramGraph->SetStyles(EGraphAxisStyle::Grid, EGraphDataStyle::Lines);
 			HistogramGraph->SetBackgroundColor(GraphsBackgroundColor);
-			HistogramGraph->SetLegendPosition(/*bShowHistogramLabelsOutside*/ false ? ELegendPosition::Outside : ELegendPosition::Inside);
+			HistogramGraph->SetLegendPosition(/*bShowHistogramLabelsOutside false ? ELegendPosition::Outside :*/ ELegendPosition::Inside);
 			HistogramGraph->OffsetDataSets(/*bOffsetDataSet*/false);
 			HistogramGraph->DrawExtremesOnGraph(bDrawExtremesOnGraphs);
 			HistogramGraph->bVisible = true;

@@ -247,7 +247,7 @@ UMaterialInterface* UTG_Expression_MaterialFunction::CreateMaterialReference()
 
 	// this is used for debug only to introduce a coloring parameter to the result out of the MaterialFUnction
 	// disabled for now
-	if (false)
+	#if (0)
 	{	// Introduce a multiply as the last node feeding into the output basecolro in order to debug 
 		UMaterialExpressionMultiply* Mul = CreateMaterialExpression<UMaterialExpressionMultiply>(RefMaterial);
 		OutputDestination->Connect(0, Mul);
@@ -258,6 +258,7 @@ UMaterialInterface* UTG_Expression_MaterialFunction::CreateMaterialReference()
 		ExpParam->DefaultValue = FLinearColor(0, 0, 1, 1);
 		Mul->B.Connect(0, ExpParam);
 	}
+	#endif
 
 	// Create the Expression for the MaterialFunctionCall and add it to the material
 	UMaterialExpressionMaterialFunctionCall* ExpMFC = CreateMaterialExpression<UMaterialExpressionMaterialFunctionCall>(RefMaterial);

@@ -125,10 +125,9 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedExcludeFilter"), UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter);
 	}
 
-	for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
+	if (const TPair<FString, FString>* EngineInstallation = EngineInstallations.FindArbitraryElement())
 	{
-		SetFallbackProjectDictionaryRoot(EngineInstallation.Value);
-		break;
+		SetFallbackProjectDictionaryRoot(EngineInstallation->Value);
 	}
 
 	ZenServiceInstance = InArgs._ZenServiceInstance;

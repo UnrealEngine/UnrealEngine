@@ -807,7 +807,7 @@ void FLevelEditorModule::StartPlayInEditorSession()
 	{
 		// We never want to play from the camera's location at startup, because the camera could have
 		// been abandoned in a strange location in the map
-		if( 0 )	// @todo immersive
+		#if 0	// @todo immersive
 		{
 			// If this is a perspective viewport, then we'll Play From Here
 			const FEditorViewportClient& LevelViewportClient = ActiveLevelViewport->GetAssetViewportClient();
@@ -818,6 +818,7 @@ void FLevelEditorModule::StartPlayInEditorSession()
 				SessionParams.StartRotation = LevelViewportClient.GetViewRotation();
 			}
 		}
+		#endif
 
 		SessionParams.DestinationSlateViewport = ActiveLevelViewport;
 

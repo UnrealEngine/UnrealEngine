@@ -1043,8 +1043,9 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 					const TFunction<FRigElementKey(const FRigBaseElement*)> GetParentInTreeRecursive =
 						[&](const FRigBaseElement* Element) -> FRigElementKey
 						{
-							for (const FRigBaseElement* ParentElement : Hierarchy->GetActiveParents(Element))
+							if (FRigBaseElementParentArray Parents = Hierarchy->GetActiveParents(Element); Parents.Num() > 0)
 							{
+								const FRigBaseElement* ParentElement = Parents[0];
 								const bool bIsVisibleInOutliner = Algo::AnyOf(ElementMap,
 									[ParentElement, InControlRig](const TTuple<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& DataToElementPair)
 									{

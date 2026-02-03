@@ -285,9 +285,9 @@ ADaySequenceActor* FDaySequencePlaybackContext::ComputePlaybackContext(const UDa
 				TArray<ADaySequenceActor*> DaySequenceActors;
 				UE::MovieScene::FindDaySequenceActors(ThisWorld, InDaySequence, DaySequenceActors);
 
-				for (ADaySequenceActor* DaySequenceActor : DaySequenceActors)
+				if (DaySequenceActors.Num() > 0)
 				{
-					return DaySequenceActor;
+					return DaySequenceActors[0];
 				}
 			}
 		}
@@ -302,9 +302,9 @@ ADaySequenceActor* FDaySequencePlaybackContext::ComputePlaybackContext(const UDa
 		TArray<ADaySequenceActor*> DaySequenceActors;
 		UE::MovieScene::FindDaySequenceActors(EditorWorld, InDaySequence, DaySequenceActors);
 
-		for (ADaySequenceActor* DaySequenceActor : DaySequenceActors)
+		if (DaySequenceActors.Num() > 0)
 		{
-			return DaySequenceActor;
+			return DaySequenceActors[0];
 		}
 	}
 

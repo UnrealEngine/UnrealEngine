@@ -541,8 +541,9 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 								},
 								Result))
 							{
-								for (const Chaos::TTriangleCollisionPoint<Chaos::FRealDouble>& CollisionPoint : Result)
+								if (Result.Num() > 0)
 								{
+									const Chaos::TTriangleCollisionPoint<Chaos::FRealDouble>& CollisionPoint = Result[0];
 									const FIntVector& Tri = Triangles[CollisionPoint.Indices[1]];
 									TriHits++;
 									Parents[LOD][i][0] = Tri[0];
@@ -562,7 +563,6 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 									Offsets[LOD][i] = EmbeddedPos - Pos;
 									Masks[LOD][i] = 1.0; // Shader does sim for this vertex
 									bSuccess = true;
-									break;
 								}
 							}
 						}

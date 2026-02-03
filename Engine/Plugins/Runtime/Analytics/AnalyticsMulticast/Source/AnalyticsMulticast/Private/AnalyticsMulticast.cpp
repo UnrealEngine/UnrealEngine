@@ -169,7 +169,7 @@ void FAnalyticsProviderMulticast::SetUserID( const FString& InUserID )
 
 FString FAnalyticsProviderMulticast::GetUserID() const 
 {
-	for (TArray<TSharedPtr<IAnalyticsProvider> >::TConstIterator it(Providers);it;++it)
+	if (TArray<TSharedPtr<IAnalyticsProvider> >::TConstIterator it(Providers);it)
 	{
 		return (*it)->GetUserID();
 	}

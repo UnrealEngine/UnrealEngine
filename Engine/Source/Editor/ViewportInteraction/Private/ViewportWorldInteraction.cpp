@@ -1847,7 +1847,7 @@ void UViewportWorldInteraction::UpdateDragging(
 				}
 
 				// @todo vreditor debug
-				if ( false )
+				#if 0
 				{
 					const FTransform LinesRelativeTo = DraggingMode == EViewportInteractionDraggingMode::World ? GetRoomTransform() : FTransform::Identity;
 					DrawDebugLine( GetWorld(), LinesRelativeTo.TransformPosition( LineStart ), LinesRelativeTo.TransformPosition( LineEnd ), FColor::Green, false, 0.0f );
@@ -1855,6 +1855,7 @@ void UViewportWorldInteraction::UpdateDragging(
 
 					DrawDebugSphere( GetWorld(), LinesRelativeTo.TransformPosition( PivotLocation ), 2.5f * GetWorldScaleFactor(), 32, FColor::White, false, 0.0f );
 				}
+				#endif
 
 				const double LastLineLength = ( LastLineEnd - LastLineStart ).Size();
 				const double LineLength = ( LineEnd - LineStart ).Size();

@@ -1106,9 +1106,9 @@ namespace UE::Interchange::USD
 				AccumulatedInfo.AppendInfo(AccumulatedInfoForPrim.GetValue());
 
 				// Just return the main asset node for now (the material node classes don't really share a common base...)
-				for (UInterchangeBaseNode* AssetNode : AccumulatedInfoForPrim->PrimAssetNodes)
+				if (AccumulatedInfoForPrim->PrimAssetNodes.Num() > 0)
 				{
-					return AssetNode;
+					return AccumulatedInfoForPrim->PrimAssetNodes[0];
 				}
 			}
 		}
