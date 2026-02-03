@@ -514,10 +514,6 @@ UPCGGraph::UPCGGraph(const FObjectInitializer& ObjectInitializer)
 	// Force the user parameters to have an empty property bag. It is necessary to catch the first
 	// add property into the undo/redo history.
 	UserParameters.MigrateToNewBagStruct(UPropertyBag::GetOrCreateFromDescs({}));
-
-#if WITH_EDITOR
-	GraphCustomization.Graph = this;
-#endif
 }
 
 void UPCGGraph::PostLoad()
@@ -626,8 +622,6 @@ void UPCGGraph::PostLoad()
 	}
 
 	GenerationRadii.ApplyDeprecation();
-
-	GraphCustomization.Graph = this;
 #endif // WITH_EDITOR
 }
 
