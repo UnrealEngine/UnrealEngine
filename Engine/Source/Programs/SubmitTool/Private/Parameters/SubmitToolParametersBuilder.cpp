@@ -19,6 +19,11 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 	ConfigHierarchy.Add( { TEXT("SubmitToolBase"), TEXT("{PROJECT}/Config/{TYPE}.ini") } );
 	ConfigHierarchy.Add( { TEXT("Platform"), TEXT("{PROJECT}/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini") } );
 
+#ifdef SUBMIT_TOOL_CONFIG_DEVOVERRIDE
+	ConfigHierarchy.Add({ TEXT("SubmitToolVersionDevOverride"), TEXT("{PROJECT}/Config/{TYPE}DevOverride.ini") });
+	ConfigHierarchy.Add({ TEXT("PlatformVersionDevOverride"), TEXT("{PROJECT}/Config/{PLATFORM}/{PLATFORM}{TYPE}DevOverride.ini") });
+#endif
+
 	FString RootDir;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
 	FPaths::NormalizeDirectoryName(RootDir);
