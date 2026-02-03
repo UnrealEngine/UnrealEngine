@@ -8,6 +8,7 @@
 #include "WorldPartition/HLOD/HLODActor.h"
 
 #if WITH_EDITOR
+#include "Dialogs/Dialogs.h"
 #include "Engine/World.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Misc/ConfigCacheIni.h"
@@ -21,6 +22,7 @@
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorLoaderInterface.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HLODLayer)
@@ -36,6 +38,7 @@ UHLODLayer::UHLODLayer(const FObjectInitializer& ObjectInitializer)
 	, CellSize(25600)
 	, LoadingRange(51200)
 	, HLODActorClass(AWorldPartitionHLOD::StaticClass())
+	, EditorLoadingBehavior(EHLODLayerEditorLoadingBehavior::Default)
 #endif
 {
 }
@@ -220,6 +223,30 @@ void UHLODLayer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
 			FSlateNotificationManager::Get().AddNotification(Info);
 		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UHLODLayer, EditorLoadingBehavior))
+	{
+		// Warn when enabling loading for Instancing layers, as this can have performance/memory implications
+		if (EditorLoadingBehavior == EHLODLayerEditorLoadingBehavior::ForceLoaded && LayerType == EHLODLayerType::Instancing)
+		{
+			FSuppressableWarningDialog::FSetupInfo Info(
+				LOCTEXT("InstancingHLODLoadWarning_Message", "Loading Instancing HLOD actors in the editor can have significant performance and memory implications, as this may lead to a lot of assets being loaded.\n\nAre you sure you want to enable editor loading for this HLOD layer?"),
+				LOCTEXT("InstancingHLODLoadWarning_Title", "Warning: Loading Instancing HLOD Layer"),
+				TEXT("InstancingHLODLayerEditorLoadingWarning")
+			);
+			Info.ConfirmText = LOCTEXT("InstancingHLODLoadWarning_Confirm", "Yes");
+			Info.CancelText = LOCTEXT("InstancingHLODLoadWarning_Cancel", "No");
+
+			FSuppressableWarningDialog WarningDialog(Info);
+			if (WarningDialog.ShowModal() == FSuppressableWarningDialog::Cancel)
+			{
+				// User cancelled, revert to default
+				EditorLoadingBehavior = EHLODLayerEditorLoadingBehavior::Default;
+			}
+		}
+
+		// Refresh all loaders to re-evaluate which HLODs should be loaded
+		IWorldPartitionActorLoaderInterface::RefreshLoadedState(true);
 	}
 }
 
