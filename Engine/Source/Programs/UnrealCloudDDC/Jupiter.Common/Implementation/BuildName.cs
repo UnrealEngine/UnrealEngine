@@ -5,7 +5,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using EpicGames.Horde;
+using Jupiter.Common;
 using EpicGames.Serialization;
 
 namespace Jupiter.Implementation;

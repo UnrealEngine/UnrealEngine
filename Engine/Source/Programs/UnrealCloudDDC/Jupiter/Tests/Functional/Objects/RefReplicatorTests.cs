@@ -10,7 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Cassandra;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
 using Jupiter.Implementation.TransactionLog;

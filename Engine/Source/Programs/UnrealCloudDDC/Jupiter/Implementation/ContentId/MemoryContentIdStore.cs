@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 
 namespace Jupiter.Implementation
 {

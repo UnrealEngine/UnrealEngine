@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Azure.Storage.Blobs;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Jupiter.Implementation;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;

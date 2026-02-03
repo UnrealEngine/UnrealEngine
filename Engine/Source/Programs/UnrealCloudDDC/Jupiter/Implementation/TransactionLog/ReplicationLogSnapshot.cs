@@ -7,7 +7,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using JetBrains.Annotations;
 using Jupiter.Common.Implementation;
 

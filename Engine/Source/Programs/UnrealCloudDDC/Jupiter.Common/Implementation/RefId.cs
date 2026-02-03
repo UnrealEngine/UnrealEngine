@@ -7,7 +7,6 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using EpicGames.Core;
 using EpicGames.Serialization;
 
 namespace Jupiter.Implementation

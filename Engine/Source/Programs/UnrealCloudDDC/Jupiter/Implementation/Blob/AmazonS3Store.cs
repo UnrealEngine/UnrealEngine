@@ -16,7 +16,6 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
 using Amazon.S3.Util;
-using EpicGames.Horde.Storage;
 using Jupiter.Common;
 using Jupiter.Common.Implementation;
 using Jupiter.Common.Utils;
