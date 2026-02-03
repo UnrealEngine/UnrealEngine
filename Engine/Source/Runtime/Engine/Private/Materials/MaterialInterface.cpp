@@ -2049,7 +2049,6 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 			{
 				UToonProfile* Profile = nullptr;
 				FToonProfileStruct Settings;
-				const FTextureReference* Texture = nullptr;
 				FGuid Guid;
 			};
 			TArray<FEntry> Entries;

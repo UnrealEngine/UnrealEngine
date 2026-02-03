@@ -220,21 +220,6 @@ float PreComputeFogOriginFactor(float OriginHeight, float FogHeight, float FogFa
 	return FogDensity * pow(2.0f, CollapsedFogParameterPower);
 }
 
-#define REFLECTION_CAPTURE_ROUGHEST_MIP 1
-#define REFLECTION_CAPTURE_ROUGHNESS_MIP_SCALE 1.2
-
-////////////////////**
-/////////////////// * Compute absolute mip for a reflection capture cubemap given a roughness.
-/////////////////// */
-///////////////////half ComputeReflectionCaptureMipFromRoughness222(half Roughness, half CubemapMaxMip)
-///////////////////{
-///////////////////	// Heuristic that maps roughness to mip level
-///////////////////	// This is done in a way such that a certain mip level will always have the same roughness, regardless of how many mips are in the texture
-///////////////////	// Using more mips in the cubemap just allows sharper reflections to be supported
-///////////////////	half LevelFrom1x1 = REFLECTION_CAPTURE_ROUGHEST_MIP - REFLECTION_CAPTURE_ROUGHNESS_MIP_SCALE * log2(max(Roughness, 0.001));
-///////////////////	return CubemapMaxMip - 1 - LevelFrom1x1;
-///////////////////}
-
 // @param WorldPositionRelativeToCamera = WorldPosition - InCameraPosition. It is the vector from the camera to the world position to shade (independent from TranslatedPosition).
 half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float ExcludeDistance, uint EyeIndex, ViewState InView, bool bOverrideOrigin = false, float3 OverrideRayStartRelativeToCamera=0.0f.xxx, float3 OverrideRayDir = 0.0f.xxx, float OverrideRayLength = 0.0f)
 {
