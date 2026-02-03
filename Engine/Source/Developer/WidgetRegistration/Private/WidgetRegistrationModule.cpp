@@ -5,6 +5,7 @@
 #include "Inputs/BuilderInputManager.h"
 #include "Persistence/BuilderPersistenceManager.h"
 
+IMPLEMENT_MODULE(FWidgetRegistrationModule, WidgetRegistration);
 
 void FWidgetRegistrationModule::StartupModule()
 {

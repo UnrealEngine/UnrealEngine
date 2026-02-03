@@ -47,5 +47,3 @@ public:
 private:
 	static TOptional<FChaosVehiclesEditorStyle> Singleton;
 };
-
-TOptional<FChaosVehiclesEditorStyle> FChaosVehiclesEditorStyle::Singleton;

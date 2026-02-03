@@ -15,9 +15,9 @@
 //#include "ChaosVehiclesEditorDetails.h"
 #include "ChaosVehicleManager.h"
 
+TOptional<FChaosVehiclesEditorStyle> FChaosVehiclesEditorStyle::Singleton;
+
 IMPLEMENT_MODULE( IChaosVehiclesEditorPlugin, ChaosVehiclesEditor )
-
-
 
 void IChaosVehiclesEditorPlugin::StartupModule()
 {

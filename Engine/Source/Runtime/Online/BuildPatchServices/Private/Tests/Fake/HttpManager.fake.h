@@ -50,40 +50,40 @@ namespace BuildPatchServices
 		TMap<FString, TArray<uint8>> DataServed;
 	};
 
-	bool FFakeHttpRequest::ProcessRequest()
+	inline bool FFakeHttpRequest::ProcessRequest()
 	{
 		++RxProcessRequest;
 		return FakeHttpModule->OnProcessRequest(this);
 	}
 
-	int32 FFakeHttpResponse::GetResponseCode() const
+	inline int32 FFakeHttpResponse::GetResponseCode() const
 	{
 		return static_cast<int32>(Code);
 	}
 
-	const TArray<uint8>& FFakeHttpResponse::GetContent() const
+	inline const TArray<uint8>& FFakeHttpResponse::GetContent() const
 	{
 		return Data;
 	}
 
-	FString FFakeHttpResponse::GetContentAsString() const
+	inline FString FFakeHttpResponse::GetContentAsString() const
 	{
 		TArray<uint8> ZeroTerminatedPayload(GetContent());
 		ZeroTerminatedPayload.Add(0);
 		return UTF8_TO_TCHAR(ZeroTerminatedPayload.GetData());
 	}
 
-	uint64 FFakeHttpResponse::GetContentLength() const
+	inline uint64 FFakeHttpResponse::GetContentLength() const
 	{
 		return Data.Num();
 	}
 
-	FFakeHttpManager::FFakeHttpManager(FTSTicker& Ticker)
+	inline FFakeHttpManager::FFakeHttpManager(FTSTicker& Ticker)
 	{
 		Ticker.AddTicker(FTickerDelegate::CreateRaw(this, &FFakeHttpManager::Tick));
 	}
 
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FFakeHttpManager::CreateRequest()
+	inline TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FFakeHttpManager::CreateRequest()
 	{
 		++RxCreateRequest;
 		NewRequests.Emplace(new FFakeHttpRequest());
@@ -91,7 +91,7 @@ namespace BuildPatchServices
 		return NewRequests.Last();
 	}
 
-	bool FFakeHttpManager::Tick(float Delta)
+	inline bool FFakeHttpManager::Tick(float Delta)
 	{
 		// Complete progressed.
 		for (const TSharedRef<FFakeHttpRequest, ESPMode::ThreadSafe>& ProgressedRequest : ProgressedRequests)
@@ -128,7 +128,7 @@ namespace BuildPatchServices
 		return true;
 	}
 
-	bool FFakeHttpManager::OnProcessRequest(FFakeHttpRequest* FakeHttpRequest)
+	inline bool FFakeHttpManager::OnProcessRequest(FFakeHttpRequest* FakeHttpRequest)
 	{
 		int32 Index = NewRequests.IndexOfByPredicate([FakeHttpRequest](const TSharedRef<FFakeHttpRequest, ESPMode::ThreadSafe>& Element)
 		{

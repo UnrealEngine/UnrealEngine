@@ -38,7 +38,7 @@ namespace UE::ColorParade
 		FRDGTexture* Output, FIntRect OutputViewRect,
 		const FDrawParameters& Parameters);
 
-	void Draw(
+	inline void Draw(
 		FRDGBuilder& GraphBuilder,
 		FRDGTextureSRV* InputSRV, FIntRect InputViewRect,
 		FRDGTexture* Output, FIntRect OutputViewRect)
@@ -76,7 +76,7 @@ namespace UE::VectorScope
 		FRDGTexture* Output, FIntRect OutputViewRect,
 		const FDrawParameters& Parameters);
 
-	void Draw(
+	inline void Draw(
 		FRDGBuilder& GraphBuilder,
 		FRDGTextureSRV* InputSRV, FIntRect InputViewRect,
 		FRDGTexture* Output, FIntRect OutputViewRect)
@@ -108,7 +108,7 @@ namespace UE::ColorHistogram
 		FRDGTexture* Output, FIntRect OutputViewRect,
 		const FDrawParameters& Parameters);
 
-	void Draw(
+	inline void Draw(
 		FRDGBuilder& GraphBuilder,
 		FRDGTextureSRV* InputSRV, FIntRect InputViewRect,
 		FRDGTexture* Output, FIntRect OutputViewRect)

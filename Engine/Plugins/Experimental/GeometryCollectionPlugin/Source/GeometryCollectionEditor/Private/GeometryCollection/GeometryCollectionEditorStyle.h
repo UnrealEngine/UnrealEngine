@@ -44,5 +44,3 @@ public:
 private:
 	static TOptional<FGeometryCollectionEditorStyle> Singleton;
 };
-
-TOptional<FGeometryCollectionEditorStyle> FGeometryCollectionEditorStyle::Singleton;

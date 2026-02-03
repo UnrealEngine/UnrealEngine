@@ -38,6 +38,4 @@ public:
 	}
 };
 
-const FName FAnimationModifiersTabSummoner::AnimationModifiersName = TEXT("AnimationModifiers");
-
 #undef LOCTEXT_NAMESPACE // AnimationModifiersModule

@@ -56,7 +56,7 @@ namespace UE::Editor::InteractiveToolsFramework::Internal
 
 	/** Get Forward, Up, Side vectors for the given axis. */
 	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide, const EAxisList::Type InAxisCoordinateSystem)
+	inline void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide, const EAxisList::Type InAxisCoordinateSystem)
 	{
 		switch (InAxis)
 		{
@@ -99,7 +99,7 @@ namespace UE::Editor::InteractiveToolsFramework::Internal
 
 	/** Get Forward, Up, Side vectors for the given axis. */
 	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide)
+	inline void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide)
 	{
 		return GetAxisBasis(InAxis, OutForward, OutUp, OutSide, AxisDisplayInfo::GetAxisDisplayCoordinateSystem());
 	}

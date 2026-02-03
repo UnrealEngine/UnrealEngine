@@ -340,7 +340,7 @@ struct FDPP16
 	uint32 ROW_MASK : 4;
 };
 
-uint32 GetAdvanceAmount(EInstructionType InstructionType)
+inline uint32 GetAdvanceAmount(EInstructionType InstructionType)
 {
 	switch (InstructionType)
 	{
@@ -369,7 +369,7 @@ uint32 GetAdvanceAmount(EInstructionType InstructionType)
 	return 0xffffffffu; // Force termination
 }
 
-bool IsSOP2(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsSOP2(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstSOP2& SOP2 = *reinterpret_cast<const FInstSOP2*>(Code);
 	const bool bMatch = (SOP2.ID == SOP2Header);
@@ -385,7 +385,7 @@ bool IsSOP2(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsSOPK(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsSOPK(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstSOPK& SOPK = *reinterpret_cast<const FInstSOPK*>(Code);
 	const bool bMatch = (SOPK.ID == SOPKHeader);
@@ -399,7 +399,7 @@ bool IsSOPK(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsSOP1(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsSOP1(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstSOP1& SOP1 = *reinterpret_cast<const FInstSOP1*>(Code);
 	const bool bMatch = (SOP1.ID == SOP1Header);
@@ -415,7 +415,7 @@ bool IsSOP1(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsSOPC(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsSOPC(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstSOPC& SOPC = *reinterpret_cast<const FInstSOPC*>(Code);
 	const bool bMatch = (SOPC.ID == SOPCHeader);
@@ -431,7 +431,7 @@ bool IsSOPC(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsSOPP(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsSOPP(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstSOPP& SOPP = *reinterpret_cast<const FInstSOPP*>(Code);
 	const bool bMatch = (SOPP.ID == SOPPHeader);
@@ -442,7 +442,7 @@ bool IsSOPP(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsSMEM(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsSMEM(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstSMEM& SMEM = *reinterpret_cast<const FInstSMEM*>(Code);
 	const bool bMatch = (SMEM.ID == SMEMHeader);
@@ -453,7 +453,7 @@ bool IsSMEM(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsVOP2(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsVOP2(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstVOP2& VOP2 = *reinterpret_cast<const FInstVOP2*>(Code);
 	const bool bMatch = (VOP2.ID == VOP2Header);
@@ -468,7 +468,7 @@ bool IsVOP2(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsVOP3(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsVOP3(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstVOP3A& VOP3 = *reinterpret_cast<const FInstVOP3A*>(Code);
 	// VOP3A and VOP3B share the same header and bit range for the op code
@@ -486,7 +486,7 @@ bool IsVOP3(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsVOP1(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsVOP1(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstVOP1& VOP1 = *reinterpret_cast<const FInstVOP1*>(Code);
 	const bool bMatch = (VOP1.ID == VOP1Header);
@@ -501,7 +501,7 @@ bool IsVOP1(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsVOPC(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsVOPC(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstVOPC& VOPC = *reinterpret_cast<const FInstVOPC*>(Code);
 	const bool bMatch = (VOPC.ID == VOPCHeader);
@@ -516,7 +516,7 @@ bool IsVOPC(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsVOP3P(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsVOP3P(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstVOP3P& VOP3P = *reinterpret_cast<const FInstVOP3P*>(Code);
 	const bool bMatch = (VOP3P.ID == VOP3PHeader);
@@ -527,7 +527,7 @@ bool IsVOP3P(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsVINTERP(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsVINTERP(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstVINTERP& VINTERP = *reinterpret_cast<const FInstVINTERP*>(Code);
 	const bool bMatch = (VINTERP.ID == VINTERPHeader);
@@ -538,7 +538,7 @@ bool IsVINTERP(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsLDSGDS(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsLDSGDS(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstLDSGDS& LDSGDS = *reinterpret_cast<const FInstLDSGDS*>(Code);
 	const bool bMatch = (LDSGDS.ID == LDSGDSHeader);
@@ -549,7 +549,7 @@ bool IsLDSGDS(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsMUBUF(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsMUBUF(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstMUBUF& MUBUF = *reinterpret_cast<const FInstMUBUF*>(Code);
 	const bool bMatch = (MUBUF.ID == MUBUFHeader);
@@ -560,7 +560,7 @@ bool IsMUBUF(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsMTBUF(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsMTBUF(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstMTBUF& MTBUF = *reinterpret_cast<const FInstMTBUF*>(Code);
 	const bool bMatch = (MTBUF.ID == MTBUFHeader);
@@ -571,7 +571,7 @@ bool IsMTBUF(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsMIMG(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsMIMG(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstMIMG& MIMG = *reinterpret_cast<const FInstMIMG*>(Code);
 	const bool bMatch = (MIMG.ID == MIMGHeader);
@@ -583,7 +583,7 @@ bool IsMIMG(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsEXPORT(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsEXPORT(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstEXPORT& EXPORT = *reinterpret_cast<const FInstEXPORT*>(Code);
 	const bool bMatch = (EXPORT.ID == EXPORTHeader);
@@ -594,7 +594,7 @@ bool IsEXPORT(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-bool IsFSG(const uint32* Code, uint32& AdvanceAmount)
+inline bool IsFSG(const uint32* Code, uint32& AdvanceAmount)
 {
 	const FInstFSG& FSG = *reinterpret_cast<const FInstFSG*>(Code);
 	const bool bMatch = (FSG.ID == FSGHeader);
@@ -605,7 +605,7 @@ bool IsFSG(const uint32* Code, uint32& AdvanceAmount)
 	return bMatch;
 }
 
-EInstructionType DecodeInstructionType(const uint32* Code, uint32& AdvanceAmount)
+inline EInstructionType DecodeInstructionType(const uint32* Code, uint32& AdvanceAmount)
 {
 	if (IsSOP1(Code, AdvanceAmount)) return EInstructionType::SOP1;
 	if (IsSOPC(Code, AdvanceAmount)) return EInstructionType::SOPC;
@@ -628,7 +628,7 @@ EInstructionType DecodeInstructionType(const uint32* Code, uint32& AdvanceAmount
 	return EInstructionType::UNKNOWN;
 }
 
-const char* ToString(EInstructionType Inst)
+inline const char* ToString(EInstructionType Inst)
 {
 #define OP_TO_STRING_CASE(x) case EInstructionType::x: return #x
 

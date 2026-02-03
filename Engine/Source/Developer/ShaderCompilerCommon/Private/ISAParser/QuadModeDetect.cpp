@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ISAParser/ISAParser.h"
-#include "RDNA1_ISA.h"
-#include "RDNA2_ISA.h"
+#include "RDNA1_ISA.inl"
+#include "RDNA2_ISA.inl"
 
 struct FDebugParserRDNA1
 {

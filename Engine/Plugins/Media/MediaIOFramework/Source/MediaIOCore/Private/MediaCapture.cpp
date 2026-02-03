@@ -12,7 +12,7 @@
 #include "MediaCaptureHelper.h"
 #include "MediaCaptureRenderPass.h"
 #include "MediaCaptureSceneViewExtension.h"
-#include "MediaCaptureSources.h"
+#include "MediaCaptureSources.inl"
 #include "MediaCaptureSyncPointWatcher.h"
 #include "MediaIOFrameManager.h"
 #include "MediaIOCoreModule.h"

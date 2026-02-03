@@ -36,13 +36,13 @@ private:
 	uint16 Counts[ MaxUniquePages ];
 };
 
-FUniquePageList::FUniquePageList()
+inline FUniquePageList::FUniquePageList()
 	: bInitialized( false )
 	, NumPages( 0 )
 	, MaxNumCollisions( 0 )
 {}
 
-void FUniquePageList::Initialize()
+inline void FUniquePageList::Initialize()
 {
 	if (!bInitialized)
 	{
@@ -51,7 +51,7 @@ void FUniquePageList::Initialize()
 	}
 }
 
-void FUniquePageList::Add( uint32 Page, uint32 Count )
+inline void FUniquePageList::Add( uint32 Page, uint32 Count )
 {
 	uint32 HashIndex = MurmurFinalize32(Page) & (HashSize - 1u);
 	uint32 NumCollisions = 0u;
@@ -83,7 +83,7 @@ void FUniquePageList::Add( uint32 Page, uint32 Count )
 #endif // DO_GUARD_SLOW
 }
 
-void FUniquePageList::MergePages(const FUniquePageList* RESTRICT Other)
+inline void FUniquePageList::MergePages(const FUniquePageList* RESTRICT Other)
 {
 	for (uint32 Index = 0u; Index < Other->NumPages; ++Index)
 	{

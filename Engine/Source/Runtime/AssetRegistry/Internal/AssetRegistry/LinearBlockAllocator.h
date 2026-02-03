@@ -153,7 +153,7 @@ inline void* FLinearBlockAllocator::TryAllocateFromBlock(SIZE_T Size, uint32 Ali
 	return AlignedPtr;
 }
 
-bool FLinearBlockAllocator::RequiresCustomAllocation(SIZE_T Size, uint32 Alignment) const
+inline bool FLinearBlockAllocator::RequiresCustomAllocation(SIZE_T Size, uint32 Alignment) const
 {
 	using namespace UE::LinearBlockAllocator::Private;
 
@@ -169,7 +169,7 @@ bool FLinearBlockAllocator::RequiresCustomAllocation(SIZE_T Size, uint32 Alignme
 	return RequiredBlockSize > BlockSize;
 }
 
-UE::LinearBlockAllocator::Private::FBlock* FLinearBlockAllocator::GetNewBlock()
+inline UE::LinearBlockAllocator::Private::FBlock* FLinearBlockAllocator::GetNewBlock()
 {
 	using namespace UE::LinearBlockAllocator::Private;
 
@@ -181,7 +181,7 @@ UE::LinearBlockAllocator::Private::FBlock* FLinearBlockAllocator::GetNewBlock()
 	return NewBlock;
 }
 
-void* FLinearBlockAllocator::GetCustomAllocation(SIZE_T Size, uint32 Alignment)
+inline void* FLinearBlockAllocator::GetCustomAllocation(SIZE_T Size, uint32 Alignment)
 {
 	using namespace UE::LinearBlockAllocator::Private;
 

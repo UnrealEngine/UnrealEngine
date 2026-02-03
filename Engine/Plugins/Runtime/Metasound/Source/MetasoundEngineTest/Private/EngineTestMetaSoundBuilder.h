@@ -23,7 +23,7 @@
 
 namespace EngineTestMetaSoundPatchBuilderPrivate
 {
-	UMetaSoundPatchBuilder& CreatePatchBuilderChecked(FAutomationTestBase& Test, FName BuilderName, const TArray<FName>& InterfaceNamesToAdd)
+	inline UMetaSoundPatchBuilder& CreatePatchBuilderChecked(FAutomationTestBase& Test, FName BuilderName, const TArray<FName>& InterfaceNamesToAdd)
 	{
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		UMetaSoundPatchBuilder* Builder = UMetaSoundBuilderSubsystem::GetChecked().CreatePatchBuilder(BuilderName, Result);
@@ -39,7 +39,7 @@ namespace EngineTestMetaSoundPatchBuilderPrivate
 		return *Builder;
 	}
 
-	UMetaSoundPatch* CreatePatchFromBuilder(FAutomationTestBase& Test, const FString& PatchName, const TArray<FName>& InterfaceNamesToAdd)
+	inline UMetaSoundPatch* CreatePatchFromBuilder(FAutomationTestBase& Test, const FString& PatchName, const TArray<FName>& InterfaceNamesToAdd)
 	{
 		UMetaSoundPatchBuilder& Builder = CreatePatchBuilderChecked(Test, FName(PatchName + TEXT(" Builder")), InterfaceNamesToAdd);
 
@@ -52,7 +52,7 @@ namespace EngineTestMetaSoundPatchBuilderPrivate
 
 DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FMetaSoundSourceBuilderDisconnectInputLatentCommand, FAutomationTestBase&, Test, UMetaSoundBuilderBase*, Builder, FMetaSoundBuilderNodeInputHandle, InputToDisconnect);
 
-bool FMetaSoundSourceBuilderDisconnectInputLatentCommand::Update()
+inline bool FMetaSoundSourceBuilderDisconnectInputLatentCommand::Update()
 {
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 	if (Builder)
@@ -66,7 +66,7 @@ bool FMetaSoundSourceBuilderDisconnectInputLatentCommand::Update()
 
 DEFINE_LATENT_AUTOMATION_COMMAND_FOUR_PARAMETER(FMetaSoundSourceBuilderSetLiteralLatentCommand, FAutomationTestBase&, Test, UMetaSoundBuilderBase*, Builder, FMetaSoundBuilderNodeInputHandle, NodeInput, FMetasoundFrontendLiteral, NewValue);
 
-bool FMetaSoundSourceBuilderSetLiteralLatentCommand::Update()
+inline bool FMetaSoundSourceBuilderSetLiteralLatentCommand::Update()
 {
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 	if (Builder)
@@ -80,7 +80,7 @@ bool FMetaSoundSourceBuilderSetLiteralLatentCommand::Update()
 
 DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FMetaSoundSourceBuilderRemoveNodeDefaultLiteralLatentCommand, FAutomationTestBase&, Test, UMetaSoundBuilderBase*, Builder, FMetaSoundBuilderNodeInputHandle, NodeInput);
 
-bool FMetaSoundSourceBuilderRemoveNodeDefaultLiteralLatentCommand::Update()
+inline bool FMetaSoundSourceBuilderRemoveNodeDefaultLiteralLatentCommand::Update()
 {
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 	if (Builder)
@@ -94,7 +94,7 @@ bool FMetaSoundSourceBuilderRemoveNodeDefaultLiteralLatentCommand::Update()
 
 DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FMetaSoundSourceBuilderCreateAndConnectTriGeneratorNodeLatentCommand, FAutomationTestBase&, Test, UMetaSoundSourceBuilder*, Builder, FMetaSoundBuilderNodeInputHandle, AudioOutNodeInput);
 
-bool FMetaSoundSourceBuilderCreateAndConnectTriGeneratorNodeLatentCommand::Update()
+inline bool FMetaSoundSourceBuilderCreateAndConnectTriGeneratorNodeLatentCommand::Update()
 {
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 	if (Builder)
@@ -115,7 +115,7 @@ bool FMetaSoundSourceBuilderCreateAndConnectTriGeneratorNodeLatentCommand::Updat
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FBuilderRemoveFromRootLatentCommand, UMetaSoundBuilderBase*, Builder);
 
-bool FBuilderRemoveFromRootLatentCommand::Update()
+inline bool FBuilderRemoveFromRootLatentCommand::Update()
 {
 	if (Builder)
 	{
@@ -129,7 +129,7 @@ bool FBuilderRemoveFromRootLatentCommand::Update()
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundBuilderInterfaceBindingConnectAndDisconnect, "Audio.Metasound.Builder.InterfaceBindingConnectAndDisconnect", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetaSoundBuilderInterfaceBindingConnectAndDisconnect, "Audio.Metasound.Builder.InterfaceBindingConnectAndDisconnect", "[MustPass]")
-bool FAudioMetaSoundBuilderInterfaceBindingConnectAndDisconnect::RunTest(const FString& Parameters)
+inline bool FAudioMetaSoundBuilderInterfaceBindingConnectAndDisconnect::RunTest(const FString& Parameters)
 {
 	using namespace EngineTestMetaSoundPatchBuilderPrivate;
 	using namespace Metasound::Engine;
@@ -199,7 +199,7 @@ bool FAudioMetaSoundBuilderInterfaceBindingConnectAndDisconnect::RunTest(const F
 // This test creates a MetaSound patch, then adds and connects sin oscillator, attempts to retrieve a default input set, then clears it, and finally retrieves the class default
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundNodeClassQueryFunctions, "Audio.Metasound.Builder.NodeClassQueryFunctions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetaSoundNodeClassQueryFunctions, "Audio.Metasound.Builder.NodeClassQueryFunctions", "[MustPass]")
-bool FAudioMetaSoundNodeClassQueryFunctions::RunTest(const FString& Parameters)
+inline bool FAudioMetaSoundNodeClassQueryFunctions::RunTest(const FString& Parameters)
 {
 	using namespace EngineTestMetaSoundPatchBuilderPrivate;
 	using namespace Metasound;
@@ -279,7 +279,7 @@ bool FAudioMetaSoundNodeClassQueryFunctions::RunTest(const FString& Parameters)
 
 // This test creates a MetaSound patch, adds a frequency input, connects a sin oscillator, and if the editor is loaded, and then attempts to inject template input nodes.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundInjectTemplateNodes, "Audio.Metasound.Builder.InjectInputTemplateNodes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FAudioMetaSoundInjectTemplateNodes::RunTest(const FString& Parameters)
+inline bool FAudioMetaSoundInjectTemplateNodes::RunTest(const FString& Parameters)
 {
 	using namespace EngineTestMetaSoundPatchBuilderPrivate;
 	using namespace Metasound;

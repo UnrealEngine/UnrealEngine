@@ -21,6 +21,3 @@ public:
 	virtual void ShutdownModule() override;
 
 };
-
-
-IMPLEMENT_MODULE(FWidgetRegistrationModule, WidgetRegistration);

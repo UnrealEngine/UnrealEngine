@@ -20,6 +20,8 @@
 
 #define LOCTEXT_NAMESPACE "FleshEditor"
 
+TOptional<FChaosFleshEditorStyle> FChaosFleshEditorStyle::Singleton;
+
 void IChaosFleshEditorPlugin::StartupModule()
 {
 	FChaosFleshEditorStyle::Get();

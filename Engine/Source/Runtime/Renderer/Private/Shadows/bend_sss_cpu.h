@@ -70,7 +70,7 @@ namespace Bend
 	// 
 	// inWaveSize:				Wavefront size of the compiled compute shader (currently only tested with 64)
 	//
-	DispatchList BuildDispatchList(float inLightProjection[4], int inViewportSize[2], int inMinRenderBounds[2], int inMaxRenderBounds[2], bool inExpandedZRange = false, int inWaveSize = 64)
+	inline DispatchList BuildDispatchList(float inLightProjection[4], int inViewportSize[2], int inMinRenderBounds[2], int inMaxRenderBounds[2], bool inExpandedZRange = false, int inWaveSize = 64)
 	{
 		DispatchList result = {};
 

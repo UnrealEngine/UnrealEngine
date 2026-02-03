@@ -10,5 +10,3 @@ class FLiveLinkControlRigModule : public IModuleInterface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 };
-
-IMPLEMENT_MODULE(FLiveLinkControlRigModule, LiveLinkControlRig)

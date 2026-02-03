@@ -8,7 +8,7 @@
 #include "PropertyEditorModule.h"
 #include "ChaosSolverEditorDetails.h"
 
-
+TOptional<FChaosSolverEditorStyle> FChaosSolverEditorStyle::Singleton;
 
 IMPLEMENT_MODULE( IChaosSolverEditorPlugin, ChaosSolverEditor )
 

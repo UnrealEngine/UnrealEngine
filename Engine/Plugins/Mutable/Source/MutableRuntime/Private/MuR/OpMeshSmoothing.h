@@ -20,7 +20,7 @@
 
 namespace UE::Mutable::Private
 {
-	TArray<int32> MakeUniqueVertexMap(TArrayView<const FVector3f> Vertices)
+	inline TArray<int32> MakeUniqueVertexMap(TArrayView<const FVector3f> Vertices)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshSmoothing_MakeUniqueVertexMap);
 
@@ -68,7 +68,7 @@ namespace UE::Mutable::Private
 		return UniqueVertexMap;
 	}
 
-	TArray<TArray<int32, TInlineAllocator<8>>> BuildVertexFaces(TArrayView<const uint32> Indices, const TArray<int32>& UniqueVertexMap)
+	inline TArray<TArray<int32, TInlineAllocator<8>>> BuildVertexFaces(TArrayView<const uint32> Indices, const TArray<int32>& UniqueVertexMap)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshSmoothing_BuildVertexFaces);
 		
@@ -105,7 +105,7 @@ namespace UE::Mutable::Private
 		return (static_cast<uint64>(E0) << (32 & TestMask)) | (static_cast<uint64>(E1) << (32 & (~TestMask)));
 	}
 
-	TMap<uint64, UE::Geometry::FIndex2i> BuildEdgesFaces(TArrayView<const uint32> Indices, const TArray<int32>& UniqueVertexMap)
+	inline TMap<uint64, UE::Geometry::FIndex2i> BuildEdgesFaces(TArrayView<const uint32> Indices, const TArray<int32>& UniqueVertexMap)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshSmoothing_BuildEdgesFaces);
 
@@ -179,7 +179,7 @@ namespace UE::Mutable::Private
 		return -1;
 	}
 
-	TTuple<TArray<int32>, TArray<int32>> BuildVertexRings(
+	inline TTuple<TArray<int32>, TArray<int32>> BuildVertexRings(
 		const TArrayView<const uint32> Indices,
 		const TArray<int32>& UniqueVertexMap,
 		const TArray<TArray<int32, TInlineAllocator<8>>>& VertexFaces,

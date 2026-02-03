@@ -53,6 +53,8 @@ class UFactory;
 
 IMPLEMENT_MODULE(FAnimationModifiersModule, AnimationModifiers);
 
+const FName FAnimationModifiersTabSummoner::AnimationModifiersName = TEXT("AnimationModifiers");
+
 void FAnimationModifiersModule::StartupModule()
 {
 	// Register class/struct customizations

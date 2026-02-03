@@ -81,19 +81,19 @@ namespace UE::Chaos::ClothAsset
 	};
 
 	template<>
-	uint32 FUsdPrimAttributeAccessor::GetValueAs<uint32>(const FVtValue& VtValue, const uint32 DefaultValue) const
+	inline uint32 FUsdPrimAttributeAccessor::GetValueAs<uint32>(const FVtValue& VtValue, const uint32 DefaultValue) const
 	{
 		return VtValue.GetTypeName() == TEXT("unsigned int") ? UsdUtils::GetUnderlyingValue<uint32>(VtValue).Get(DefaultValue) : DefaultValue;  // Note: FUsdAttribute.GetTypeName() would return "uint" instead!
 	}
 
 	template<>
-	float FUsdPrimAttributeAccessor::GetValueAs<float>(const FVtValue& VtValue, const float DefaultValue) const
+	inline float FUsdPrimAttributeAccessor::GetValueAs<float>(const FVtValue& VtValue, const float DefaultValue) const
 	{
 		return VtValue.GetTypeName() == TEXT("float") ? UsdUtils::GetUnderlyingValue<float>(VtValue).Get(DefaultValue) : DefaultValue;
 	}
 
 	template<>
-	FVector3f FUsdPrimAttributeAccessor::GetValueAs<FVector3f>(const FVtValue& VtValue, const FVector3f DefaultValue) const
+	inline FVector3f FUsdPrimAttributeAccessor::GetValueAs<FVector3f>(const FVtValue& VtValue, const FVector3f DefaultValue) const
 	{
 		if (VtValue.GetTypeName() == TEXT("GfVec3f"))  // Note: FUsdAttribute.GetTypeName() would return "float3" instead!
 		{
@@ -110,7 +110,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<>
-	TArray<float> FUsdPrimAttributeAccessor::GetArrayAs<float>(const FVtValue& VtValue) const
+	inline TArray<float> FUsdPrimAttributeAccessor::GetArrayAs<float>(const FVtValue& VtValue) const
 	{
 		TArray<float> Array;
 		if (VtValue.GetTypeName() == TEXT("VtArray<float>"))  // Note: FUsdAttribute.GetTypeName() would return "float[]" instead!

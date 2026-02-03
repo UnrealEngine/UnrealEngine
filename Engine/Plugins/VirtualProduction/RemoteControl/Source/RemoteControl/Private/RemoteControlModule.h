@@ -321,4 +321,3 @@ private:
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-IMPLEMENT_MODULE(FRemoteControlModule, RemoteControl);

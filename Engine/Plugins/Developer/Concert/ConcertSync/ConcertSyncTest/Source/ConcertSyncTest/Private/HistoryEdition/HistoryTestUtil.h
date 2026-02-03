@@ -8,7 +8,7 @@
 
 namespace UE::ConcertSyncTests
 {
-	TArray<ConcertSyncCore::FActivityNodeID> ValidateEachActivityHasNode(
+	inline TArray<ConcertSyncCore::FActivityNodeID> ValidateEachActivityHasNode(
 		FAutomationTestBase& Test,
 		const TArray<int64>& ActivityMappings,
 		const ConcertSyncCore::FActivityDependencyGraph& Graph,

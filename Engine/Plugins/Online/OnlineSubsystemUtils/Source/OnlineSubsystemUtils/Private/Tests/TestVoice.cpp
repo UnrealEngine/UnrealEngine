@@ -3,7 +3,7 @@
 #include "Tests/TestVoice.h"
 #include "Components/AudioComponent.h"
 #include "Interfaces/VoiceCapture.h"
-#include "Tests/TestVoiceData.h"
+#include "Tests/TestVoiceData.inl"
 
 #include "Interfaces/VoiceCodec.h"
 #include "OnlineSubsystemUtils.h"

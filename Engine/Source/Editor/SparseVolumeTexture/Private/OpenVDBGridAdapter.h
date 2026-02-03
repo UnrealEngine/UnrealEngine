@@ -41,19 +41,19 @@ float GetOpenVDBValueComponent(const ValueType& Value, uint32 ComponentIndex)
 }
 
 template<>
-float GetOpenVDBValueComponent<FOpenVDBHalf>(const FOpenVDBHalf& Value, uint32 ComponentIndex)
+inline float GetOpenVDBValueComponent<FOpenVDBHalf>(const FOpenVDBHalf& Value, uint32 ComponentIndex)
 {
 	return (float)Value;
 }
 
 template<>
-float GetOpenVDBValueComponent<float>(const float& Value, uint32 ComponentIndex)
+inline float GetOpenVDBValueComponent<float>(const float& Value, uint32 ComponentIndex)
 {
 	return Value;
 }
 
 template<>
-float GetOpenVDBValueComponent<double>(const double& Value, uint32 ComponentIndex)
+inline float GetOpenVDBValueComponent<double>(const double& Value, uint32 ComponentIndex)
 {
 	return (float)Value;
 }
@@ -65,19 +65,19 @@ ValueType GetOpenVDBMaxComponent(const ValueType& ValueA, const ValueType& Value
 }
 
 template<>
-FOpenVDBHalf GetOpenVDBMaxComponent<FOpenVDBHalf>(const FOpenVDBHalf& ValueA, const FOpenVDBHalf& ValueB)
+inline FOpenVDBHalf GetOpenVDBMaxComponent<FOpenVDBHalf>(const FOpenVDBHalf& ValueA, const FOpenVDBHalf& ValueB)
 {
 	return FOpenVDBHalf(FMath::Max((float)ValueA, (float)ValueB));
 }
 
 template<>
-float GetOpenVDBMaxComponent<float>(const float& ValueA, const float& ValueB)
+inline float GetOpenVDBMaxComponent<float>(const float& ValueA, const float& ValueB)
 {
 	return FMath::Max(ValueA, ValueB);
 }
 
 template<>
-double GetOpenVDBMaxComponent<double>(const double& ValueA, const double& ValueB)
+inline double GetOpenVDBMaxComponent<double>(const double& ValueA, const double& ValueB)
 {
 	return FMath::Max(ValueA, ValueB);
 }
@@ -89,19 +89,19 @@ ValueType GetOpenVDBMinComponent(const ValueType& ValueA, const ValueType& Value
 }
 
 template<>
-FOpenVDBHalf GetOpenVDBMinComponent<FOpenVDBHalf>(const FOpenVDBHalf& ValueA, const FOpenVDBHalf& ValueB)
+inline FOpenVDBHalf GetOpenVDBMinComponent<FOpenVDBHalf>(const FOpenVDBHalf& ValueA, const FOpenVDBHalf& ValueB)
 {
 	return FOpenVDBHalf(FMath::Min((float)ValueA, (float)ValueB));
 }
 
 template<>
-float GetOpenVDBMinComponent<float>(const float& ValueA, const float& ValueB)
+inline float GetOpenVDBMinComponent<float>(const float& ValueA, const float& ValueB)
 {
 	return FMath::Min(ValueA, ValueB);
 }
 
 template<>
-double GetOpenVDBMinComponent<double>(const double& ValueA, const double& ValueB)
+inline double GetOpenVDBMinComponent<double>(const double& ValueA, const double& ValueB)
 {
 	return FMath::Min(ValueA, ValueB);
 }
@@ -220,7 +220,7 @@ TSharedPtr<IOpenVDBGridAdapterBase> CreateOpenVDBGridAdapterInternal(openvdb::Gr
 }
 
 // Creates an adapter suitable for the type of the given grid or nullptr if the type is not supported.
-TSharedPtr<IOpenVDBGridAdapterBase> CreateOpenVDBGridAdapter(openvdb::GridBase::Ptr Grid)
+inline TSharedPtr<IOpenVDBGridAdapterBase> CreateOpenVDBGridAdapter(openvdb::GridBase::Ptr Grid)
 {
 	if (Grid->isType<FOpenVDBHalf1Grid>())
 	{

@@ -26,5 +26,3 @@ private:
 	/** Delegate for when the websocket server starts. */
 	FDelegateHandle WebSocketServerStartedDelegate;
 };
-
-IMPLEMENT_MODULE(FEpicStageAppModule, EpicStageApp);

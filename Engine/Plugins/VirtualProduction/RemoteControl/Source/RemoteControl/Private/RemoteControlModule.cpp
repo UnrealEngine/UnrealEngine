@@ -55,6 +55,8 @@
 DEFINE_LOG_CATEGORY(LogRemoteControl);
 #define LOCTEXT_NAMESPACE "RemoteControl"
 
+IMPLEMENT_MODULE(FRemoteControlModule, RemoteControl);
+
 struct FRCInterceptionPayload
 {
 	TArray<uint8> Payload;

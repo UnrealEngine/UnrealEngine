@@ -6,6 +6,8 @@
 #include "Field/AssetTypeActions_FieldSystem.h"
 #include "Field/FieldSystemEditorStyle.h"
 
+TOptional<FFieldSystemEditorStyle> FFieldSystemEditorStyle::Singleton;
+
 IMPLEMENT_MODULE( IFieldSystemEditorModule, FieldSystemEditor )
 
 void IFieldSystemEditorModule::StartupModule()

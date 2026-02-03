@@ -59,6 +59,8 @@
 
 #define LOCTEXT_NAMESPACE "PlacementMode"
 
+IMPLEMENT_MODULE(FPlacementModeModule, PlacementMode);
+
 namespace PlacementModeModuleLocals
 {
 	FActorPlacementInfo MakePlacementInfo(const FPlaceableItem& Item)
