@@ -85,7 +85,7 @@ TAutoConsoleVariable<bool> CVarScreenspaceOrtho(
 
 TAutoConsoleVariable<int32> CVarAlternateSnappingElements(
 	TEXT("Editor.Gizmo.AlternateSnappingElements"),
-	0,
+	1,
 	TEXT("When set, uses alternative gizmo representations when snapping is enabled.\n")
 	  TEXT("0 = Disabled\n")
 	  TEXT("1 = Enabled\n")
