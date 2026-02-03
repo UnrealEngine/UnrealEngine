@@ -21,6 +21,9 @@ public:
 	// Interchange factory base interface begin
 
 	UE_API virtual UClass* GetFactoryClass() const override;
+
+	virtual EInterchangeFactoryAssetType GetFactoryAssetType() override { return EInterchangeFactoryAssetType::Custom; }
+	
 	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
 	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
 	UE_API virtual void FinalizeObject_GameThread(const FSetupObjectParams& Arguments) override;

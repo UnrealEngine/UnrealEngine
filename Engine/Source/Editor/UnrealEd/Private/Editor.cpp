@@ -1014,6 +1014,9 @@ void FReimportManager::GetNewReimportPath(UObject* Obj, TArray<FString>& InOutFi
 					case EInterchangeFactoryAssetType::Grooms:
 						TranslatorAssetType = EInterchangeTranslatorAssetType::Grooms;
 						break;
+					case EInterchangeFactoryAssetType::Sounds:
+						TranslatorAssetType = EInterchangeTranslatorAssetType::Sounds;
+						break;
 				};
 				TranslatorFormats = UInterchangeManager::GetInterchangeManager().GetSupportedAssetTypeFormats(TranslatorAssetType, EInterchangeTranslatorType::Assets, false /*bStrictMatchTranslatorType*/);
 			}

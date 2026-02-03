@@ -29,7 +29,9 @@ enum class EInterchangeFactoryAssetType : uint8
 	Animations,
 	Physics,
 	Grooms,
-	Sounds
+	Sounds,
+	Levels,
+	Custom
 };
 
 /**

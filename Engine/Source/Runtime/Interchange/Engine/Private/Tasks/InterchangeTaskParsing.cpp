@@ -344,23 +344,26 @@ void UE::Interchange::FTaskParsing::Execute()
 				UClass* ObjectClass = FactoryNode->GetObjectClass();
 				if (ObjectClass != nullptr)
 				{
-					const UClass* RegisteredFactoryClass = InterchangeManager->GetRegisteredFactoryClass(ObjectClass);
-
-					const bool bIsSceneNode = FactoryNode->GetObjectClass()->IsChildOf<AActor>() || FactoryNode->GetObjectClass()->IsChildOf<UActorComponent>();
-
-					if (!RegisteredFactoryClass || (bIsSceneNode && !bCanImportSceneNode))
+					if (const UClass* RegisteredFactoryClass = InterchangeManager->GetRegisteredFactoryClass(ObjectClass))
 					{
-						//nothing we can import from this element
-						return;
-					}
+						if (UInterchangeFactoryBase* FactoryCDO = Cast<UInterchangeFactoryBase>(RegisteredFactoryClass->GetDefaultObject()))
+						{
+							const bool bIsSceneNode = (FactoryCDO->GetFactoryAssetType() == EInterchangeFactoryAssetType::None);
+							if (bIsSceneNode && !bCanImportSceneNode)
+							{
+								//nothing we can import from this element
+								return;
+							}
 
-					FTaskData& NodeTaskData = SourceTaskDatas.AddDefaulted_GetRef();
-					NodeTaskData.UniqueID = FactoryNode->GetUniqueID();
-					NodeTaskData.SourceIndex = SourceIndex;
-					NodeTaskData.bIsSceneNode = bIsSceneNode;
-					NodeTaskData.Nodes.Add(FactoryNode);
-					FactoryNode->GetFactoryDependencies(NodeTaskData.Dependencies);
-					NodeTaskData.FactoryClass = RegisteredFactoryClass;
+							FTaskData& NodeTaskData = SourceTaskDatas.AddDefaulted_GetRef();
+							NodeTaskData.UniqueID = FactoryNode->GetUniqueID();
+							NodeTaskData.SourceIndex = SourceIndex;
+							NodeTaskData.bIsSceneNode = bIsSceneNode;
+							NodeTaskData.Nodes.Add(FactoryNode);
+							FactoryNode->GetFactoryDependencies(NodeTaskData.Dependencies);
+							NodeTaskData.FactoryClass = RegisteredFactoryClass;
+						}
+					}
 				}
 			});
 
