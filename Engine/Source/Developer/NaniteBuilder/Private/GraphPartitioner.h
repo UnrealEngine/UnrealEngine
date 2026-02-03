@@ -53,7 +53,7 @@ private:
 	TArray< idx_t >		PartitionIDs;
 	TArray< int32 >		SwappedWith;
 
-	TMultiMap< uint32, uint32 >	LocalityLinks;
+	TSparseMultiMap< uint32, uint32 >	LocalityLinks;
 };
 
 FORCEINLINE void FGraphPartitioner::AddAdjacency( FGraphData* Graph, uint32 AdjIndex, idx_t Cost )
