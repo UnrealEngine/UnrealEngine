@@ -27,6 +27,6 @@ struct FInstancedStaticMeshSceneProxyDesc : public FStaticMeshSceneProxyDesc
 	int32 InstanceEndCullDistance = 0;
 	float InstanceLODDistanceScale = 1.0f;
 
-	bool bUseGpuLodSelection = false;
+	bool bUseGpuLodSelection = true;
 
 };

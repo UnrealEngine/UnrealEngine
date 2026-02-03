@@ -92,7 +92,6 @@ void FFastGeoProceduralISMComponent::ResetSceneProxyDescUnsupportedProperties()
 	SceneProxyDesc.bAffectDynamicIndirectLighting = false;
 	SceneProxyDesc.bAffectDistanceFieldLighting = false;
 	SceneProxyDesc.bCollisionEnabled = false;
-	SceneProxyDesc.bUseGpuLodSelection = true; // TODO: Remove this when the default value in the proxy desc is changed.
 }
 #endif
 
@@ -103,7 +102,6 @@ void FFastGeoProceduralISMComponent::InitializeSceneProxyDescDynamicProperties()
 	SceneProxyDesc.bAffectDynamicIndirectLighting = false;
 	SceneProxyDesc.bAffectDistanceFieldLighting = false;
 	SceneProxyDesc.bCollisionEnabled = false;
-	SceneProxyDesc.bUseGpuLodSelection = true; // TODO: Remove this when the default value in the proxy desc is changed.
 }
 
 void FFastGeoProceduralISMComponent::ApplyWorldTransform(const FTransform& InTransform)

@@ -40,5 +40,5 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 	TBitArray<> SelectedInstances;
 #endif
 
-	bool bUseGpuLodSelection = false;
+	bool bUseGpuLodSelection = true;
 };
