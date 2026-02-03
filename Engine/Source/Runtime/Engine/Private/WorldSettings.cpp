@@ -38,7 +38,8 @@
 #include "HierarchicalLOD.h"
 #include "HLOD/HLODSetup.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
-#endif 
+#include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldSettings)
 
@@ -77,6 +78,7 @@ namespace WorldSettingsUtils
 	}
 }
 #endif
+
 AWorldSettings::FOnNaniteSettingsChanged AWorldSettings::OnNaniteSettingsChanged;
 
 AWorldSettings::AWorldSettings(const FObjectInitializer& ObjectInitializer)
@@ -397,6 +399,17 @@ void AWorldSettings::GetLifetimeReplicatedProps( TArray< FLifetimeProperty > & O
 	SharedParams.bIsPushBased = true;
 	DOREPLIFETIME_WITH_PARAMS_FAST( AWorldSettings, NaniteSettings, SharedParams );
 }
+
+#if WITH_EDITOR
+bool AWorldSettings::GetDynamicLoadingRangeScalingEnable() const
+{
+	// The per-project, per-user settings are stored for the Editor world, not the PIE world.
+	UWorld* EditorWorld = (GEditor) ? GEditor->GetEditorWorldContext().World() : nullptr;
+
+	// DynamicLoadingRangeScaling is enabled in WorldSettings, but can also be disabled via a per-user, per-map override
+	return DynamicLoadingRangeScaling.bEnabled && EditorWorld && !GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetForceDisableDynamicLoadingRangeScaling(EditorWorld);
+}
+#endif // WITH_EDITOR
 
 const FGuid FWorldSettingCustomVersion::GUID(0x1ED048F4, 0x2F2E4C68, 0x89D053A4, 0xF18F102D);
 // Register the custom version with core

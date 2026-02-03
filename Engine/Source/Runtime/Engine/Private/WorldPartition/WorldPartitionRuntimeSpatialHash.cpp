@@ -374,7 +374,7 @@ void FSpatialHashStreamingGrid::GetCells(const FWorldPartitionStreamingQuerySour
 	}
 }
 
-void FSpatialHashStreamingGrid::GetCells(const TArray<FWorldPartitionStreamingSource>& Sources, UWorldPartitionRuntimeHash::FStreamingSourceCells& OutActivateCells, UWorldPartitionRuntimeHash::FStreamingSourceCells& OutLoadCells, bool bEnableZCulling, const FWorldPartitionStreamingContext& Context) const
+void FSpatialHashStreamingGrid::GetCells(const TArray<FWorldPartitionStreamingSource>& Sources, UWorldPartitionRuntimeHash::FStreamingSourceCells& OutActivateCells, UWorldPartitionRuntimeHash::FStreamingSourceCells& OutLoadCells, bool bEnableZCulling, const FWorldPartitionStreamingContext& Context, float LoadingRangeScale) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSpatialHashStreamingGrid::GetCells);
 
@@ -393,13 +393,25 @@ void FSpatialHashStreamingGrid::GetCells(const TArray<FWorldPartitionStreamingSo
 
 	const float GridLoadingRange = GetLoadingRange();
 	const FSquare2DGridHelper& Helper = GetGridHelper();
+
+	FSphericalSector AdjustedShape{EForceInit::ForceInit};
+
 	for (const FWorldPartitionStreamingSource& Source : Sources)
 	{
 		Source.ForEachShape(GridLoadingRange, GridName, /*bProjectIn2D*/ true, [&](const FSphericalSector& Shape)
 		{
-			FStreamingSourceInfo Info(Source, Shape);
+			// Adjust radius for dynamic scales
+			const FSphericalSector* EffectiveShape = &Shape;
+			if (LoadingRangeScale < 1.f)
+			{
+				AdjustedShape = Shape;
+				AdjustedShape.SetRadius(AdjustedShape.GetRadius() * LoadingRangeScale);
+				EffectiveShape = &AdjustedShape;
+			}
 
-			Helper.ForEachIntersectingCells(Shape, [&](const FGridCellCoord& Coords)
+			FStreamingSourceInfo Info(Source, *EffectiveShape);
+
+			Helper.ForEachIntersectingCells(*EffectiveShape, [&](const FGridCellCoord& Coords)
 			{
 				bool bAddedActivatedCell = false;
 
@@ -414,7 +426,7 @@ void FSpatialHashStreamingGrid::GetCells(const TArray<FWorldPartitionStreamingSo
 						if (bEnableZCulling)
 						{
 							const FVector2D CellMinMaxZ(Cell->GetContentBounds().Min.Z, Cell->GetContentBounds().Max.Z);
-							bIncludeCell = TRange<double>::Inclusive(CellMinMaxZ.X, CellMinMaxZ.Y).Overlaps(TRange<double>::Inclusive(Shape.GetCenter().Z - Shape.GetRadius(), Shape.GetCenter().Z + Shape.GetRadius()));
+							bIncludeCell = TRange<double>::Inclusive(CellMinMaxZ.X, CellMinMaxZ.Y).Overlaps(TRange<double>::Inclusive(EffectiveShape->GetCenter().Z - EffectiveShape->GetRadius(), EffectiveShape->GetCenter().Z + EffectiveShape->GetRadius()));
 						}
 						
 						if (bIncludeCell)
@@ -422,16 +434,16 @@ void FSpatialHashStreamingGrid::GetCells(const TArray<FWorldPartitionStreamingSo
 							switch (Cell->GetCellEffectiveWantedState(Context))
 							{
 							case EDataLayerRuntimeState::Loaded:
-								OutLoadCells.AddCell(Cell, Source, Shape, Context);
+								OutLoadCells.AddCell(Cell, Source, *EffectiveShape, Context);
 								break;
 							case EDataLayerRuntimeState::Activated:
 								switch (Source.TargetState)
 								{
 								case EStreamingSourceTargetState::Loaded:
-									OutLoadCells.AddCell(Cell, Source, Shape, Context);
+									OutLoadCells.AddCell(Cell, Source, *EffectiveShape, Context);
 									break;
 								case EStreamingSourceTargetState::Activated:
-									OutActivateCells.AddCell(Cell, Source, Shape, Context);
+									OutActivateCells.AddCell(Cell, Source, *EffectiveShape, Context);
 									bAddedActivatedCell = !Settings.bUseAlignedGridLevels && Settings.bSnapNonAlignedGridLevelsToLowerLevels;
 									break;
 								default:
@@ -837,6 +849,14 @@ void FSpatialHashStreamingGrid::Draw3D(const UWorldPartitionRuntimeSpatialHash* 
 	const UContentBundleManager* ContentBundleManager = OwningWorld->ContentBundleManager;
 	TMap<FName, FColor> DataLayerDebugColors = GetDataLayerDebugColors2(WorldPartition);
 
+	float DynamicLoadingRangeScale = 1.f;
+#if WITH_EDITOR
+	if (UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(Owner->GetWorld()))
+	{
+		const FDynamicLoadingRangeScales& Scales = WorldPartitionSubsystem->GetDynamicLoadingRangeScales();
+		DynamicLoadingRangeScale = Scales.Scale2D;
+	}
+#endif // WITH_EDITOR
 	const FSquare2DGridHelper& Helper = GetGridHelper();
 	int32 MinGridLevel = FMath::Clamp<int32>(GShowRuntimeSpatialHashGridLevel, 0, GridLevels.Num() - 1);
 	int32 MaxGridLevel = FMath::Clamp<int32>(MinGridLevel + GShowRuntimeSpatialHashGridLevelCount - 1, 0, GridLevels.Num() - 1);
@@ -849,7 +869,7 @@ void FSpatialHashStreamingGrid::Draw3D(const UWorldPartitionRuntimeSpatialHash* 
 
 	for (const FWorldPartitionStreamingSource& Source : Sources)
 	{
-		FBox Region = Source.CalcBounds(GridLoadingRange, GridName);
+		FBox Region = Source.CalcBounds(GridLoadingRange * DynamicLoadingRangeScale, GridName);
 		Region += FBox(Region.GetCenter() - MinExtent, Region.GetCenter() + MinExtent);
 
 		for (int32 GridLevel = MinGridLevel; GridLevel <= MaxGridLevel; ++GridLevel)
@@ -937,9 +957,11 @@ void FSpatialHashStreamingGrid::Draw3D(const UWorldPartitionRuntimeSpatialHash* 
 		}
 
 		const FColor Color = Source.GetDebugColor();
-		Source.ForEachShape(GetLoadingRange(), GridName, /*bProjectIn2D*/ true, [&Color, &SourceLocationZ, &Transform, &OwningWorld, this](const FSphericalSector& Shape)
+		Source.ForEachShape(GridLoadingRange, GridName, /*bProjectIn2D*/ true, [&Color, &SourceLocationZ, &Transform, &OwningWorld, DynamicLoadingRangeScale, this](const FSphericalSector& Shape)
 		{
 			FSphericalSector ZOffsettedShape = Shape;
+			// Adjust radius for dynamic scales
+			ZOffsettedShape.SetRadius(ZOffsettedShape.GetRadius() * DynamicLoadingRangeScale);
 			ZOffsettedShape.SetCenter(FVector(FVector2D(ZOffsettedShape.GetCenter()), SourceLocationZ));
 			DrawStreamingSource3D(OwningWorld, ZOffsettedShape, Transform, Color);
 		});
@@ -1086,12 +1108,21 @@ void FSpatialHashStreamingGrid::Draw2D(const UWorldPartitionRuntimeSpatialHash* 
 
 	// Draw Streaming Sources
 	const float GridLoadingRange = GetLoadingRange();
+	float DynamicLoadingRangeScale = 1.f;
+#if WITH_EDITOR
+	if (UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(Owner->GetWorld()))
+	{
+		const FDynamicLoadingRangeScales& Scales = WorldPartitionSubsystem->GetDynamicLoadingRangeScales();
+		DynamicLoadingRangeScale = Scales.Scale2D;
+	}
+#endif // WITH_EDITOR
+
 	for (const FWorldPartitionStreamingSource& Source : Sources)
 	{
 		const FColor Color = Source.GetDebugColor();
-		Source.ForEachShape(GridLoadingRange, GridName, /*bProjectIn2D*/ true, [&Color, &WorldToScreen, &GridScreenBounds, &DrawContext, this](const FSphericalSector& Shape)
+		Source.ForEachShape(GridLoadingRange, GridName, /*bProjectIn2D*/ true, [&Color, &WorldToScreen, &GridScreenBounds, &DrawContext, DynamicLoadingRangeScale, this](const FSphericalSector& Shape)
 		{
-			DrawStreamingSource2D(GridScreenBounds, Shape, WorldToScreen, Color, DrawContext);
+			DrawStreamingSource2D(GridScreenBounds, Shape, WorldToScreen, Color, DrawContext, DynamicLoadingRangeScale);
 		});
 
 		// Draw velocity vector			
@@ -1105,9 +1136,9 @@ void FSpatialHashStreamingGrid::Draw2D(const UWorldPartitionRuntimeSpatialHash* 
 	}
 }
 
-void FSpatialHashStreamingGrid::DrawStreamingSource2D(const FBox2D& GridScreenBounds, const FSphericalSector& Shape, TFunctionRef<FVector2D(const FVector2D&)> WorldToScreen, const FColor& Color, FWorldPartitionDraw2DContext& DrawContext) const
+void FSpatialHashStreamingGrid::DrawStreamingSource2D(const FBox2D& GridScreenBounds, const FSphericalSector& Shape, TFunctionRef<FVector2D(const FVector2D&)> WorldToScreen, const FColor& Color, FWorldPartitionDraw2DContext& DrawContext, float LoadingRangeScale) const
 {
-	check(!Shape.IsNearlyZero())
+	check(!Shape.IsNearlyZero());
 
 	// Spherical Sector
 	const FVector2D Center2D(FVector2D(Shape.GetCenter()));
@@ -1115,7 +1146,7 @@ void FSpatialHashStreamingGrid::DrawStreamingSource2D(const FBox2D& GridScreenBo
 	const int32 MaxSegments = FMath::Max(4, FMath::CeilToInt(64 * Angle / 360.f));
 	const float AngleIncrement = Angle / MaxSegments;
 	const FVector2D Axis = FVector2D(Shape.GetAxis());
-	const FVector Startup = FRotator(0, -0.5f * Angle, 0).RotateVector(Shape.GetScaledAxis());
+	const FVector Startup = FRotator(0, -0.5f * Angle, 0).RotateVector(Shape.GetScaledAxis() * LoadingRangeScale);
 
 	FVector2D LineStart = FVector2D(Startup);
 	if (!Shape.IsSphere())
@@ -1134,7 +1165,7 @@ void FSpatialHashStreamingGrid::DrawStreamingSource2D(const FBox2D& GridScreenBo
 	DrawContext.PushDrawSegment(GridScreenBounds, WorldToScreen(Center2D + LineStart), WorldToScreen(Center2D + (Shape.IsSphere() ? FVector2D(Startup) : FVector2D::ZeroVector)), Color, 2);
 
 	// Draw direction vector
-	DrawContext.PushDrawSegment(GridScreenBounds, WorldToScreen(Center2D), WorldToScreen(Center2D + Axis * Shape.GetRadius()), Color, 2);
+	DrawContext.PushDrawSegment(GridScreenBounds, WorldToScreen(Center2D), WorldToScreen(Center2D + Axis * Shape.GetRadius() * LoadingRangeScale), Color, 2);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1796,6 +1827,14 @@ void UWorldPartitionRuntimeSpatialHash::ForEachStreamingCellsSources(const TArra
 
 	FStreamingSourceCells ActivateStreamingSourceCells;
 	FStreamingSourceCells LoadStreamingSourceCells;
+	float DynamicLoadingRangeScale = 1.f;
+#if WITH_EDITOR
+	if (UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(GetWorld()))
+	{
+		const FDynamicLoadingRangeScales& Scales = WorldPartitionSubsystem->GetDynamicLoadingRangeScales();
+		DynamicLoadingRangeScale = Scales.Scale2D;
+	}
+#endif // WITH_EDITOR
 
 	if (Sources.Num() == 0)
 	{
@@ -1815,7 +1854,7 @@ void UWorldPartitionRuntimeSpatialHash::ForEachStreamingCellsSources(const TArra
 		{
 			if (IsCellRelevantFor(StreamingGrid.bClientOnlyVisible))
 			{
-				StreamingGrid.GetCells(Sources, ActivateStreamingSourceCells, LoadStreamingSourceCells, GetEffectiveEnableZCulling(bEnableZCulling), Context);
+				StreamingGrid.GetCells(Sources, ActivateStreamingSourceCells, LoadStreamingSourceCells, GetEffectiveEnableZCulling(bEnableZCulling), Context, DynamicLoadingRangeScale);
 			}
 		});
 	}
@@ -2306,11 +2345,15 @@ bool UWorldPartitionRuntimeSpatialHash::Draw2D(FWorldPartitionDraw2DContext& Dra
 	FBox GridsShapeBounds(ForceInit);
 	FBox2D GridsBounds(ForceInit);
 	int32 GridIndex = 0;
+
 	for (const FSpatialHashStreamingGrid* StreamingGrid : FilteredStreamingGrids)
 	{
 		for (const FWorldPartitionStreamingSource& Source : Sources)
 		{
-			Source.ForEachShape(StreamingGrid->GetLoadingRange(), StreamingGrid->GridName, /*bProjectIn2D*/ true, [&GridsShapeBounds](const FSphericalSector& Shape) { GridsShapeBounds += Shape.CalcBounds(); });
+			Source.ForEachShape(StreamingGrid->GetLoadingRange(), StreamingGrid->GridName, /*bProjectIn2D*/ true, [&GridsShapeBounds](const FSphericalSector& Shape)
+			{
+				GridsShapeBounds += Shape.CalcBounds();
+			});
 		}
 
 		FVector2D GridReferenceWorldPos;

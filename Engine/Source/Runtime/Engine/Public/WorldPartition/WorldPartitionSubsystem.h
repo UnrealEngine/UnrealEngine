@@ -13,6 +13,7 @@
 #include "Misc/Guid.h"
 #include "WorldPartitionSubsystem.generated.h"
 
+class UGameInstance;
 class ULevel;
 class ULevelStreaming;
 class UWorldPartition;
@@ -41,6 +42,17 @@ private:
 	double LastUpdateTime;
 	FVector LastPosition;
 	FVector AvgVelocity;
+};
+
+// Container for the different domains of loading range scales
+struct FDynamicLoadingRangeScales
+{
+	// Increases linearly with time
+	float LinearScale = 1.0f;
+	// Square root of LinearScale
+	float Scale2D = 1.0f;
+	// Cubic root of LinearScale
+	float Scale3D = 1.0f;
 };
 
 /**
@@ -120,6 +132,9 @@ public:
 
 	static ENGINE_API bool IsRunningConvertWorldPartitionCommandlet();
 
+	// When enabled, returns a linear loading range scaling ramp to boost initial PIE availability, at the cost of popping. When disabled, the values are 1.f
+	const FDynamicLoadingRangeScales& GetDynamicLoadingRangeScales() const { return LoadingRangeScales; }
+
 	UE_DEPRECATED(5.4, "Use UActorDescContainerSubsystem instead")
 	UActorDescContainer* RegisterContainer(FName PackageName) { return nullptr; }
 	UE_DEPRECATED(5.4, "Use UActorDescContainerSubsystem instead")
@@ -130,6 +145,7 @@ public:
 	void UpdateContainerBounds(FName PackageName) { }
 
 	TSet<FWorldPartitionHandle> SelectedActorHandles;
+
 private:
 	ENGINE_API FWorldPartitionActorFilter GetWorldPartitionActorFilterInternal(const FString& InWorldPackage, EWorldPartitionActorFilterType InFilterTypes, TSet<FString>& InOutVisitedPackageStack) const;
 #endif
@@ -152,6 +168,9 @@ private:
 	ENGINE_API void UpdateStreamingSourcesVelocity(const UWorldPartition* InWorldPartition, TArray<FWorldPartitionStreamingSource>& InOutStreamingSources) const;
 	uint32 GetStreamingSourcesHash() const { return StreamingSourcesHash; }
 
+#if WITH_EDITOR
+	void OnStartGameInstance(UGameInstance* GameInstance);
+#endif // WITH_EDITOR
 	void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);
 	void OnWorldPartitionUninitialized(UWorldPartition* InWorldPartition);
 	void OnLevelStreamingStateChanged(UWorld* InWorld, const ULevelStreaming* InStreamingLevel, ULevel* LevelIfLoaded, ELevelStreamingState PreviousState, ELevelStreamingState NewState);
@@ -178,6 +197,15 @@ private:
 	ENGINE_API void DrawStreamingStatusLegend(class UCanvas* Canvas, FVector2D& Offset, const UWorldPartition* InWorldPartition);
 	friend class UWorldPartition;
 	friend class UWorldPartitionStreamingPolicy;
+
+#if WITH_EDITOR
+	// If enabled, compute a linear loading range scaling ramp to boost initial PIE availability, at the cost of popping.
+	void InitDynamicLoadingRangeScale();
+	void UpdateDynamicLoadingRangeScale();
+
+	float DynamicLoadingRangeScaleStartTime = -1.0f;
+	FDynamicLoadingRangeScales LoadingRangeScales{1.f};
+#endif // WITH_EDITOR
 
 	// Registered world partitions & incremental update
 	TArray<TObjectPtr<UWorldPartition>> RegisteredWorldPartitions;

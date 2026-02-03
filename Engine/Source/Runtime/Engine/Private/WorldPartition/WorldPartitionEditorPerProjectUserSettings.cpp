@@ -140,6 +140,27 @@ const FWorldPartitionPerWorldSettings* UWorldPartitionEditorPerProjectUserSettin
 	return nullptr;
 }
 
+#if WITH_EDITORONLY_DATA
+bool UWorldPartitionEditorPerProjectUserSettings::GetForceDisableDynamicLoadingRangeScaling(UWorld* InWorld) const
+{
+	if (const FWorldPartitionPerWorldSettings* PerWorldSettings = GetWorldPartitionPerWorldSettings(InWorld))
+	{
+		return PerWorldSettings->bForceDisableDynamicLoadingRangeScaling;
+	}
+	return false;
+}
+
+void UWorldPartitionEditorPerProjectUserSettings::SetForceDisableDynamicLoadingRangeScaling(UWorld* InWorld, bool bOverride)
+{
+	if (ShouldSaveSettings(InWorld))
+	{
+		FWorldPartitionPerWorldSettings& PerWorldSettings = PerWorldEditorSettings.FindOrAdd(TSoftObjectPtr<UWorld>(InWorld));
+		PerWorldSettings.bForceDisableDynamicLoadingRangeScaling = bOverride;
+		SaveConfig();
+	}
+}
+#endif // WITH_EDITORONLY_DATA
+
 bool UWorldPartitionEditorPerProjectUserSettings::ShouldSaveSettings(const UWorld* InWorld) const
 {
 	return InWorld && !InWorld->IsGameWorld() && (InWorld->WorldType != EWorldType::Inactive) && FPackageName::DoesPackageExist(InWorld->GetPackage()->GetName());
@@ -151,3 +172,4 @@ bool UWorldPartitionEditorPerProjectUserSettings::ShouldLoadSettings(const UWorl
 }
 
 #endif
+

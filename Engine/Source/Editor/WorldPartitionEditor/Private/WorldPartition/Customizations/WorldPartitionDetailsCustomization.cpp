@@ -3,6 +3,7 @@
 #include "WorldPartitionDetailsCustomization.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
+#include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
 #include "WorldPartition/WorldPartitionEditorSettings.h"
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
@@ -10,13 +11,15 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
 #include "Misc/MessageDialog.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/Layout/SBox.h"
+#include "SEnumCombo.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Text/STextBlock.h"
 #include "IDocumentation.h"
 
 #define LOCTEXT_NAMESPACE "FWorldPartitionDetails"
@@ -138,6 +141,73 @@ void FWorldPartitionDetails::CustomizeDetails(IDetailLayoutBuilder& InDetailBuil
 		if (!WorldPartition->RuntimeHash->SupportsHLODs())
 		{
 			InDetailBuilder.HideProperty(InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UWorldPartition, DefaultHLODLayer), UWorldPartition::StaticClass()));
+		}
+	}
+
+	{
+		// Custom editor for UWorldPartitionEditorPerProjectUserSettings::bForceDisableDynamicLoadingRangeScaling, so it is easier for users to find than going into editor settings
+		WorldPartitionCategory.AddCustomRow(LOCTEXT("LocallyDisableDynamicLoadingRangeScaling", "Locally Disable Dynamic Loading Range Scaling"), true)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("LocallyDisableDynamicLoadingRangeScaling", "Locally Disable Dynamic Loading Range Scaling"))
+			.ToolTipText(LOCTEXT("LocallyDisableDynamicLoadingRangeScaling_ToolTip", "Disable Dynamic Loading Range Scaling in local user settings, without modifying the map and affecting other users."))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(SCheckBox)
+			.IsChecked(MakeAttributeLambda([this]()
+			{
+				if (WorldPartition.IsValid())
+				{
+					return GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetForceDisableDynamicLoadingRangeScaling(WorldPartition->GetWorld()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}
+				return ECheckBoxState::Unchecked;
+			}))
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
+			{
+				if (WorldPartition.IsValid())
+				{
+					GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->SetForceDisableDynamicLoadingRangeScaling(WorldPartition->GetWorld(), InCheckBoxState == ECheckBoxState::Checked);
+				}
+			})
+		]
+		.Visibility(TAttribute<EVisibility>::CreateLambda([this]() { return WorldPartition.IsValid() && WorldPartition->SupportsStreaming() ? EVisibility::Visible : EVisibility::Hidden; }));
+
+		// Custom editor for AWorldSettings::DynamicLoadingRangeScaling, to allow disabling it on a complex condition
+		UWorld* World = WorldPartition->GetWorld();
+		AWorldSettings* WorldSettings = (World != nullptr) ? World->GetWorldSettings() : nullptr;
+		if (WorldSettings != nullptr)
+		{
+			const TSharedPtr<FStructOnScope> DataView = MakeShared<FStructOnScope>(FDynamicLoadingRangeScaling::StaticStruct(), reinterpret_cast<uint8*>(&WorldSettings->DynamicLoadingRangeScaling));
+			FAddPropertyParams AddParams;
+			AddParams.CreateCategoryNodes(true);
+			if (IDetailPropertyRow* PropertyRow = WorldPartitionCategory.AddExternalStructureProperty(DataView, NAME_None, EPropertyLocation::Advanced, AddParams))
+			{
+				PropertyRow->IsEnabled(TAttribute<bool>::CreateLambda([this]()
+				{
+					if (WorldPartition.IsValid())
+					{
+						return !GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetForceDisableDynamicLoadingRangeScaling(WorldPartition->GetWorld());
+					}
+					return false;
+				}));
+				PropertyRow->Visibility(TAttribute<EVisibility>::CreateLambda([this]() { return WorldPartition.IsValid() && WorldPartition->SupportsStreaming() ? EVisibility::Visible : EVisibility::Hidden; }));
+				PropertyRow->ShouldAutoExpand(false);
+				PropertyRow->DisplayName(LOCTEXT("DynamicLoadingRangeScaling", "Dynamic Loading Range Scaling"));
+				PropertyRow->ToolTip(LOCTEXT("DynamicLoadingRangeScaling_ToolTip", "Locally force disable the dynamic loading range scaling - stored in local per-user settings."));
+
+				TSharedPtr<IPropertyHandle> PropertyHandle = PropertyRow->GetPropertyHandle();
+				PropertyHandle->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([this]()
+				{
+					if (WorldPartition.IsValid() && WorldPartition->GetWorld())
+					{
+						// Handle undo and dirty
+						WorldPartition->GetWorld()->GetWorldSettings()->Modify();
+					}
+				}));
+			}
 		}
 	}
 }

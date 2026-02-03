@@ -11,6 +11,7 @@
 #include "WorldPartition/WorldPartitionStreamingSource.h"
 #include "WorldPartition/WorldPartitionReplay.h"
 #include "WorldPartition/WorldPartitionDraw2DContext.h"
+#include "WorldPartition/WorldPartitionSettings.h"
 #include "WorldPartition/WorldPartitionStreamingPolicy.h"
 #include "WorldPartition/ActorDescContainerSubsystem.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
@@ -474,6 +475,10 @@ void UWorldPartitionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	GetWorld()->OnWorldPartitionUninitialized().AddUObject(this, &UWorldPartitionSubsystem::OnWorldPartitionUninitialized);
 	if (GetWorld()->IsGameWorld())
 	{
+#if WITH_EDITOR
+		FWorldDelegates::OnStartGameInstance.AddUObject(this, &UWorldPartitionSubsystem::OnStartGameInstance);
+#endif // WITH_EDITOR
+
 		FLevelStreamingDelegates::OnLevelBeginMakingVisible.AddUObject(this, &UWorldPartitionSubsystem::OnLevelBeginMakingVisible);
 		FLevelStreamingDelegates::OnLevelBeginMakingInvisible.AddUObject(this, &UWorldPartitionSubsystem::OnLevelBeginMakingInvisible);
 		FLevelStreamingDelegates::OnLevelStreamingTargetStateChanged.AddUObject(this, &UWorldPartitionSubsystem::OnLevelStreamingTargetStateChanged);
@@ -503,6 +508,10 @@ void UWorldPartitionSubsystem::Deinitialize()
 		FLevelStreamingDelegates::OnLevelBeginMakingInvisible.RemoveAll(this);
 		FLevelStreamingDelegates::OnLevelStreamingTargetStateChanged.RemoveAll(this);
 		FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
+
+#if WITH_EDITOR
+		FWorldDelegates::OnStartGameInstance.RemoveAll(this);
+#endif // WITH_EDITOR
 	}
 
 	// At this point World Partition should be uninitialized
@@ -557,6 +566,13 @@ uint32 UWorldPartitionSubsystem::GetOverriddenLoadingRangesEpoch()
 	return OverriddenLoadingRangesEpoch;
 }
 #endif
+
+#if WITH_EDITOR
+void UWorldPartitionSubsystem::OnStartGameInstance(UGameInstance* GameInstance)
+{
+	InitDynamicLoadingRangeScale();
+}
+#endif // WITH_EDITOR
 
 void UWorldPartitionSubsystem::OnWorldPartitionInitialized(UWorldPartition* InWorldPartition)
 {
@@ -1223,7 +1239,10 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 
 	ON_SCOPE_EXIT
 	{
-		WorldPartitionSubsystem->OnStreamingStateUpdated().Broadcast();
+		if (WorldPartitionSubsystem)
+		{
+			WorldPartitionSubsystem->OnStreamingStateUpdated().Broadcast();
+		}
 	};
 
 	TArray<TObjectPtr<UWorldPartition>> RegisteredWorldPartitionsCopy;
@@ -1232,7 +1251,7 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 		if (RegisteredWorldPartitionsCopy.IsEmpty())
 		{
 			// Make temp copy of array as UpdateStreamingState may FlushAsyncLoading, which may add a new world partition to RegisteredWorldPartitions while iterating
-			RegisteredWorldPartitionsCopy = InWorldPartition ? TArray<TObjectPtr<UWorldPartition>>({ InWorldPartition }) : WorldPartitionSubsystem->RegisteredWorldPartitions;
+			RegisteredWorldPartitionsCopy = InWorldPartition ? TArray<TObjectPtr<UWorldPartition>>({ InWorldPartition }) : (WorldPartitionSubsystem) ? WorldPartitionSubsystem->RegisteredWorldPartitions : TArray<TObjectPtr<UWorldPartition>>{};
 		}
 		return RegisteredWorldPartitionsCopy;
 	};
@@ -1247,7 +1266,7 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 
 	const bool bIsServer = IsServer(InWorld);
 	const bool bServerStreamingEnabled = bIsServer && WorldPartitionSubsystem && WorldPartitionSubsystem->HasAnyWorldPartitionServerStreamingEnabled();
-	const int32 WorldPartitionUpdateCount = InWorldPartition ? 1 : WorldPartitionSubsystem->RegisteredWorldPartitions.Num();
+	const int32 WorldPartitionUpdateCount = InWorldPartition ? 1 : (WorldPartitionSubsystem) ? WorldPartitionSubsystem->RegisteredWorldPartitions.Num() : 0;
 
 	const bool bIsInBlockTillLevelStreamingCompleted = InWorld->GetIsInBlockTillLevelStreamingCompleted();
 	const bool bForceDisableIncrementalUpdate = IsHighPriorityLoading(InWorld) || !InWorld->bMatchStarted || InWorld->IsInSeamlessTravel() || bIsInBlockTillLevelStreamingCompleted;
@@ -1256,11 +1275,18 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 									!bForceDisableIncrementalUpdate &&
 									(!bIsServer || bServerStreamingEnabled); // No increment on server except if server streaming is enabled
 
+#if WITH_EDITOR
+	if (WorldPartitionSubsystem)
+	{
+		WorldPartitionSubsystem->UpdateDynamicLoadingRangeScale();
+	}
+#endif // WITH_EDITOR
+
 	// Update streaming state of all registered world partitions
 	if (bIncrementalUpdate)
 	{
 		// Early out if incremental update doesn't complete
-		if (!WorldPartitionSubsystem->IncrementalUpdateStreamingState())
+		if (WorldPartitionSubsystem && !WorldPartitionSubsystem->IncrementalUpdateStreamingState())
 		{
 			return;
 		}
@@ -1697,6 +1723,71 @@ void UWorldPartitionSubsystem::DrawStreamingStatusLegend(class UCanvas* Canvas, 
 
 	Offset.X += MaxTextWidth + 10;
 }
+
+#if WITH_EDITOR
+
+namespace UE
+{
+	namespace Private
+	{
+		void AssignLinearScale(FDynamicLoadingRangeScales& Scales, float Linear)
+		{
+			Scales.LinearScale = Linear;
+			Scales.Scale2D = FMath::Sqrt(Scales.LinearScale);
+			Scales.Scale3D = FMath::Pow(Scales.LinearScale, 1.f / 3.f);
+		}
+	}
+}
+
+void UWorldPartitionSubsystem::InitDynamicLoadingRangeScale()
+{
+	if (GetWorld()->GetWorldSettings()->GetDynamicLoadingRangeScalingEnable())
+	{
+		FDynamicLoadingRangeScaling& ScaleSettings = GetWorld()->GetWorldSettings()->DynamicLoadingRangeScaling;
+		UE::Private::AssignLinearScale(LoadingRangeScales, FMath::Clamp(ScaleSettings.InitialDynamicLoadingRangeScaling, 0.f, 100.f) * 0.01f);
+		DynamicLoadingRangeScaleStartTime = GetWorld()->GetTimeSeconds();
+	}
+	else
+	{
+		UE::Private::AssignLinearScale(LoadingRangeScales, 1.f);
+	}
+}
+
+void UWorldPartitionSubsystem::UpdateDynamicLoadingRangeScale()
+{
+	if (LoadingRangeScales.LinearScale < 1.f) // Can skip the update if the scale is at 1.f already
+	{
+		if (GetWorld()->GetWorldSettings()->GetDynamicLoadingRangeScalingEnable())
+		{
+			FDynamicLoadingRangeScaling& ScaleSettings = GetWorld()->GetWorldSettings()->DynamicLoadingRangeScaling;
+			// ScaleSettings.InitialDynamicLoadingRangeScaling is a percentage value
+			float InitialScale = FMath::Clamp(ScaleSettings.InitialDynamicLoadingRangeScaling * 0.01f, 0.f, 1.f);
+			if (GetWorld()->GetIsInBlockTillLevelStreamingCompleted() && (LoadingRangeScales.LinearScale == InitialScale))
+			{
+				// Do not interpolate as long as we are still loading the levels, and use the initial loading range
+				DynamicLoadingRangeScaleStartTime = GetWorld()->GetTimeSeconds(); // StartTime is the time when initial level loading is complete, so update the time
+			}
+			else
+			{
+				// Start interpolating
+				float InterpolationTime = GetWorld()->GetTimeSeconds() - DynamicLoadingRangeScaleStartTime;
+				float Delay = FMath::Max(ScaleSettings.DynamicLoadingRangeScalingDelay, 0.0f);
+				float Duration = FMath::Max(ScaleSettings.DynamicLoadingRangeScalingDuration, 0.0f);
+
+				float EffectiveTime = InterpolationTime - Delay;
+				float Progress = (EffectiveTime < 0.f) ? 0.f : (Duration == 0.f) ? 1.f : FMath::Min(EffectiveTime / Duration, 1.f);
+				UE::Private::AssignLinearScale(LoadingRangeScales, Progress * (1.f - InitialScale) + InitialScale);
+			}
+		}
+		else
+		{
+			// Reset scale to 1.f if user disables the feature during runtime
+			UE::Private::AssignLinearScale(LoadingRangeScales, 1.f);
+		}
+	}
+}
+
+#endif // WITH_EDITOR
 
 /*
  * FStreamingSourceVelocity Implementation

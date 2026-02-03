@@ -26,6 +26,7 @@ struct FWorldPartitionPerWorldSettings
 		LoadedEditorLocationVolumes.Empty();
 		NotLoadedDataLayers.Empty();
 		LoadedDataLayers.Empty();
+		bForceDisableDynamicLoadingRangeScaling = false;
 	}
 #endif
 
@@ -41,6 +42,10 @@ struct FWorldPartitionPerWorldSettings
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<const UDataLayerAsset>> LoadedDataLayers;
+
+	/** Lets users disable the map's DynamicLoadingRangeScaling enable setting locally without having to checkout the map or risk submitting the setting */
+	UPROPERTY()
+	bool bForceDisableDynamicLoadingRangeScaling = false;
 #endif
 };
 
@@ -140,13 +145,16 @@ public:
 	ENGINE_API TArray<UDataLayerAsset*> GetWorldDataLayerAssetsNotLoadedInEditor(UWorld* InWorld);
 
 	ENGINE_API void SetWorldDataLayersNonDefaultEditorLoadStates(UWorld* InWorld, const TArray<const UDataLayerInstance*>& InDataLayersLoadedInEditor, const TArray<const UDataLayerInstance*>& InDataLayersNotLoadedInEditor);
-		
+
 private:
 	const FWorldPartitionPerWorldSettings* GetWorldPartitionPerWorldSettings(UWorld* InWorld) const;
 #endif
 
 #if WITH_EDITORONLY_DATA
 public:
+	ENGINE_API bool GetForceDisableDynamicLoadingRangeScaling(UWorld* InWorld) const;
+	ENGINE_API void SetForceDisableDynamicLoadingRangeScaling(UWorld* InWorld, bool bOverride);
+
 	/** True when the Data Layer Outliner is displaying Editor Data Layers */
 	UPROPERTY(config, EditAnywhere, Category = "Data Layer")
 	uint32 bHideEditorDataLayers : 1;

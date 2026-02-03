@@ -8,6 +8,7 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/WorldPartitionDraw2DContext.h"
 #include "WorldPartition/WorldPartitionDebugHelper.h"
+#include "WorldPartition/WorldPartitionSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "Math/TransformCalculus2D.h"
 #include "Misc/Paths.h"
@@ -112,7 +113,18 @@ bool UWorldPartitionRuntimeHashSet::Draw2D(FWorldPartitionDraw2DContext& DrawCon
 	const FVector2D GridScreenHalfExtent = 0.5f * GridScreenExtent;
 	const FVector2D GridScreenInitialOffset = CanvasRegion.Min;
 
-	auto DrawStreamingData = [this, &WorldPartitionTransform](const FRuntimePartitionStreamingData* StreamingData, const FBox2D& Region2D, const FBox2D& GridScreenBounds, TFunctionRef<FVector2D(const FVector2D&, bool)> InWorldToScreen, FWorldPartitionDraw2DContext& DrawContext)
+	float DynamicLoadingRangeScale2D = 1.f;
+	float DynamicLoadingRangeScale3D = 1.f;
+#if WITH_EDITOR
+	if (UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(GetWorld()))
+	{
+		const FDynamicLoadingRangeScales& Scales = WorldPartitionSubsystem->GetDynamicLoadingRangeScales();
+		DynamicLoadingRangeScale2D = Scales.Scale2D;
+		DynamicLoadingRangeScale3D = Scales.Scale3D;
+	}
+#endif // WITH_EDITOR
+
+	auto DrawStreamingData = [this, &WorldPartitionTransform, DynamicLoadingRangeScale2D, DynamicLoadingRangeScale3D](const FRuntimePartitionStreamingData* StreamingData, const FBox2D& Region2D, const FBox2D& GridScreenBounds, TFunctionRef<FVector2D(const FVector2D&, bool)> InWorldToScreen, FWorldPartitionDraw2DContext& DrawContext)
 	{
 		const UWorldPartition* WorldPartition = GetOuterUWorldPartition();
 		const TArray<FWorldPartitionStreamingSource>& Sources = WorldPartition->GetStreamingSources();
@@ -235,9 +247,11 @@ bool UWorldPartitionRuntimeHashSet::Draw2D(FWorldPartitionDraw2DContext& DrawCon
 		for (const FWorldPartitionStreamingSource& Source : Sources)
 		{
 			const FColor Color = Source.GetDebugColor();
-			Source.ForEachShape(StreamingData->GetLoadingRange(), StreamingData->Name, true, [&Color, &WorldToScreen, &GridScreenBounds, &DrawContext, this](const FSphericalSector& Shape)
+			Source.ForEachShape(StreamingData->GetLoadingRange(), StreamingData->Name, true, [&Color, &WorldToScreen, &GridScreenBounds, &DrawContext, &Source, DynamicLoadingRangeScale2D, DynamicLoadingRangeScale3D, this](const FSphericalSector& Shape)
 			{
 				check(!Shape.IsNearlyZero())
+
+				float DynamicLoadingRangeScale = (Source.bForce2D) ? DynamicLoadingRangeScale2D : DynamicLoadingRangeScale3D;
 
 				// Spherical Sector
 				const FVector2D Center2D(FVector2D(Shape.GetCenter()));
@@ -245,7 +259,7 @@ bool UWorldPartitionRuntimeHashSet::Draw2D(FWorldPartitionDraw2DContext& DrawCon
 				const int32 MaxSegments = FMath::Max(4, FMath::CeilToInt(64 * Angle / 360.f));
 				const float AngleIncrement = Angle / MaxSegments;
 				const FVector2D Axis = FVector2D(Shape.GetAxis());
-				const FVector Startup = FRotator(0, -0.5f * Angle, 0).RotateVector(Shape.GetScaledAxis());				
+				const FVector Startup = FRotator(0, -0.5f * Angle, 0).RotateVector(Shape.GetScaledAxis() * DynamicLoadingRangeScale);
 				FVector2D LineStart = FVector2D(Startup);
 
 				if (!Shape.IsSphere())
@@ -266,7 +280,7 @@ bool UWorldPartitionRuntimeHashSet::Draw2D(FWorldPartitionDraw2DContext& DrawCon
 				DrawContext.PushDrawSegment(GridScreenBounds, WorldToScreen(Center2D + LineStart), WorldToScreen(Center2D + (Shape.IsSphere() ? FVector2D(Startup) : FVector2D::ZeroVector)), Color, 2);
 
 				// Draw direction vector
-				DrawContext.PushDrawSegment(GridScreenBounds, WorldToScreen(Center2D), WorldToScreen(Center2D + Axis * Shape.GetRadius()), Color, 4);
+				DrawContext.PushDrawSegment(GridScreenBounds, WorldToScreen(Center2D), WorldToScreen(Center2D + Axis * Shape.GetRadius() * DynamicLoadingRangeScale), Color, 4);
 			});
 
 			// Draw velocity vector			
@@ -365,6 +379,17 @@ void UWorldPartitionRuntimeHashSet::Draw3D(const TArray<FWorldPartitionStreaming
 	const EWorldPartitionRuntimeCellVisualizeMode VisualizeMode = GetStreamingCellVisualizeMode();
 	const TMap<FName, FColor> DataLayerDebugColors = GetDataLayerDebugColors(WorldPartition);
 
+	float DynamicLoadingRangeScale2D = 1.f;
+	float DynamicLoadingRangeScale3D = 1.f;
+#if WITH_EDITOR
+	if (UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(GetWorld()))
+	{
+		const FDynamicLoadingRangeScales& Scales = WorldPartitionSubsystem->GetDynamicLoadingRangeScales();
+		DynamicLoadingRangeScale2D = Scales.Scale2D;
+		DynamicLoadingRangeScale3D = Scales.Scale3D;
+	}
+#endif // WITH_EDITOR
+
 	auto DebugDrawCell3D = [WorldPartitionTransform, OwningWorld, ContentBundleManager, VisualizeMode, &DataLayerDebugColors](UWorldPartitionRuntimeCell* Cell)
 	{
 		if (!IsDebugCellShown(Cell))
@@ -422,13 +447,13 @@ void UWorldPartitionRuntimeHashSet::Draw3D(const TArray<FWorldPartitionStreaming
 		DrawDebugBox(OwningWorld, CellPos, Box.GetExtent(), WorldPartitionTransform.GetRotation(), BoxColor.WithAlpha(255), false, -1.f, 0, 20.f);
 	};
 
-	ForEachStreamingData([this, &Sources, VisualizeMode, &DataLayerDebugColors, ContentBundleManager, OwningWorld, &WorldPartitionTransform, &DebugDrawCell3D](const FRuntimePartitionStreamingData& StreamingData)
+	ForEachStreamingData([this, &Sources, VisualizeMode, &DataLayerDebugColors, ContentBundleManager, OwningWorld, &WorldPartitionTransform, &DebugDrawCell3D, DynamicLoadingRangeScale2D, DynamicLoadingRangeScale3D](const FRuntimePartitionStreamingData& StreamingData)
 	{
 		if (StreamingData.SpatialIndex)
 		{
 			for (const FWorldPartitionStreamingSource& Source : Sources)
 			{
-				Source.ForEachShape(StreamingData.GetLoadingRange(), StreamingData.Name, false, [this, &StreamingData, VisualizeMode, &DataLayerDebugColors, ContentBundleManager, OwningWorld, &WorldPartitionTransform, &DebugDrawCell3D](const FSphericalSector& Shape)
+				Source.ForEachShape(StreamingData.GetLoadingRange(), StreamingData.Name, false, [this, &StreamingData, VisualizeMode, &DataLayerDebugColors, ContentBundleManager, OwningWorld, &WorldPartitionTransform, &DebugDrawCell3D, &Source, DynamicLoadingRangeScale2D, DynamicLoadingRangeScale3D](const FSphericalSector& Shape)
 				{
 					auto ForEachIntersectingElement = [&]<typename ShapeType>(const ShapeType& InShape)
 					{
@@ -438,14 +463,16 @@ void UWorldPartitionRuntimeHashSet::Draw3D(const TArray<FWorldPartitionStreaming
 						});
 					};
 
+					float DynamicLoadingRangeScale = (Source.bForce2D) ? DynamicLoadingRangeScale2D : DynamicLoadingRangeScale3D;
+
 					if (Shape.IsSphere())
 					{
-						const FStaticSpatialIndex::FSphere Sphere(Shape.GetCenter(), Shape.GetRadius());
+						const FStaticSpatialIndex::FSphere Sphere(Shape.GetCenter(), Shape.GetRadius() * DynamicLoadingRangeScale);
 						ForEachIntersectingElement(Sphere);
 					}
 					else
 					{
-						const FStaticSpatialIndex::FCone Cone(Shape.GetCenter(), Shape.GetAxis(), Shape.GetRadius(), Shape.GetAngle());
+						const FStaticSpatialIndex::FCone Cone(Shape.GetCenter(), Shape.GetAxis(), Shape.GetRadius() * DynamicLoadingRangeScale, Shape.GetAngle());
 						ForEachIntersectingElement(Cone);
 					}
 				});
@@ -457,7 +484,7 @@ void UWorldPartitionRuntimeHashSet::Draw3D(const TArray<FWorldPartitionStreaming
 			for (const FWorldPartitionStreamingSource& Source : Sources)
 			{
 				const bool bCalcBoundsIn2D = true;
-				const FBox SourceBounds = Source.CalcBounds(StreamingData.GetLoadingRange(), StreamingData.Name, bCalcBoundsIn2D);
+				const FBox SourceBounds = Source.CalcBounds(StreamingData.GetLoadingRange() * DynamicLoadingRangeScale2D, StreamingData.Name, bCalcBoundsIn2D);
 				const FBox2D SourceBounds2D(FVector2D(SourceBounds.Min.X, SourceBounds.Min.Y), FVector2D(SourceBounds.Max.X, SourceBounds.Max.Y));
 				StreamingData.SpatialIndex2D->ForEachIntersectingElement(SourceBounds2D, [&DebugDrawCell3D](UWorldPartitionRuntimeCell* Cell)
 				{

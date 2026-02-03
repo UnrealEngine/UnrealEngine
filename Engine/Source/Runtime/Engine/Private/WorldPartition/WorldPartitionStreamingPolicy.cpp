@@ -184,6 +184,10 @@ uint32 UWorldPartitionStreamingPolicy::ComputeUpdateStreamingHash(bool bCanOptim
 			HashBuilder << GetWorld()->GetSubsystem<UWorldPartitionSubsystem>()->GetServerClientsVisibleLevelsHash();
 		}
 
+#if WITH_EDITOR
+		HashBuilder << GetWorld()->GetSubsystem<UWorldPartitionSubsystem>()->GetDynamicLoadingRangeScales().LinearScale;
+#endif // WITH_EDITOR
+
 		return HashBuilder.GetHash();
 	}
 
