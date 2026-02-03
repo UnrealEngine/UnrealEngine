@@ -348,8 +348,7 @@ bool FMainFrameActionCallbacks::IsVisibleBranchExplorer()
 void FMainFrameActionCallbacks::CheckOutModifiedFiles()
 {
 	TArray<UPackage*> PackagesToSave;
-	FEditorFileUtils::GetDirtyWorldPackages(PackagesToSave);
-	FEditorFileUtils::GetDirtyContentPackages(PackagesToSave);
+	FEditorFileUtils::GetDirtyPackages(PackagesToSave);
 
 	FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
 	SaveParams.bCheckDirty = true;
@@ -365,11 +364,7 @@ bool FMainFrameActionCallbacks::CanCheckOutModifiedFiles()
 	if (ISourceControlModule::Get().IsEnabled() &&
 		ISourceControlModule::Get().GetProvider().IsAvailable())
 	{
-		TArray<UPackage*> PackagesToSave;
-		FEditorFileUtils::GetDirtyWorldPackages(PackagesToSave);
-		FEditorFileUtils::GetDirtyContentPackages(PackagesToSave);
-
-		return PackagesToSave.Num() > 0;
+		return FEditorFileUtils::HasDirtyPackages();
 	}
 
 	return false;

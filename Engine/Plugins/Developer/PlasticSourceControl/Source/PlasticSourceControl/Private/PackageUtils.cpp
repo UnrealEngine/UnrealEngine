@@ -59,10 +59,7 @@ bool SaveDirtyPackages()
 	// bSaved can be true if the user selects to not save an asset by un-checking it and clicking "save"
 	if (bSaved)
 	{
-		TArray<UPackage*> DirtyPackages;
-		FEditorFileUtils::GetDirtyWorldPackages(DirtyPackages);
-		FEditorFileUtils::GetDirtyContentPackages(DirtyPackages);
-		bSaved = DirtyPackages.Num() == 0;
+		bSaved = !FEditorFileUtils::HasDirtyPackages();
 	}
 
 	return bSaved;

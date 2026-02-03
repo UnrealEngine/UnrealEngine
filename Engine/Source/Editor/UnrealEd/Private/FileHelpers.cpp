@@ -5544,7 +5544,40 @@ FString FEditorFileUtils::ExtractPackageName(const FString& ObjectPath)
 	return ObjectPath;
 }
 
+bool FEditorFileUtils::HasDirtyWorldPackages(const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction)
+{
+	bool bHasDirtyWorldPackage = false;
+
+	TFunction<bool(UPackage*)> Callback = [&bHasDirtyWorldPackage, &ShouldIgnorePackageFunction](UPackage* DirtyPackage)
+	{
+		if (!ShouldIgnorePackageFunction(DirtyPackage))
+		{
+			bHasDirtyWorldPackage = true;
+			return false;
+		}
+		return true;
+	};
+
+	EnumerateDirtyWorldPackages(Callback);
+
+	return bHasDirtyWorldPackage;
+}
+
 void FEditorFileUtils::GetDirtyWorldPackages(TArray<UPackage*>& OutDirtyPackages, const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction)
+{
+	TFunction<bool(UPackage*)> Callback = [&OutDirtyPackages, &ShouldIgnorePackageFunction](UPackage* DirtyPackage)
+	{
+		if (!ShouldIgnorePackageFunction(DirtyPackage))
+		{
+			OutDirtyPackages.Add(DirtyPackage);
+		}
+		return true;
+	};
+
+	EnumerateDirtyWorldPackages(Callback);
+}
+
+void FEditorFileUtils::EnumerateDirtyWorldPackages(const FEnumeratePackageFunctionRef& Callback)
 {
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
 	const TSharedRef<FPathPermissionList>& WritableFolderFilter = AssetToolsModule.Get().GetWritableFolderPermissionList();
@@ -5566,10 +5599,13 @@ void FEditorFileUtils::GetDirtyWorldPackages(TArray<UPackage*>& OutDirtyPackages
 			)
 		{
 			bool bDirtyNewWorldPackage = false;
-			if (WorldPackage->IsDirty() && !ShouldIgnorePackageFunction(WorldPackage))
+			if (WorldPackage->IsDirty())
 			{
-				// IF the package is dirty and its not a pie package, add the world package to the list of packages to save
-				OutDirtyPackages.Add(WorldPackage);
+				// If the package is dirty and its not a pie package, add the world package to the list of packages to save
+				if (!Callback(WorldPackage))
+				{
+					return;
+				}
 			}
 
 			// Add the Map built data as well if world is
@@ -5583,7 +5619,7 @@ void FEditorFileUtils::GetDirtyWorldPackages(TArray<UPackage*>& OutDirtyPackages
 					{
 						// Mark built data package dirty if has not been given name yet
 						// Otherwise SaveDirtyPackages will fail to create built data file on disk due to re-entrance guard in PromptForCheckoutAndSave preventing a second pop-up window
-						if (!FPackageName::IsValidLongPackageName(BuiltDataPackage->GetName(), /*bIncludeReadOnlyRoots= */ false))
+						if (!FPackageName::IsValidLongPackageName(FNameBuilder(BuiltDataPackage->GetFName()), /*bIncludeReadOnlyRoots= */ false))
 						{
 							BuiltDataPackage->MarkPackageDirty();
 						}
@@ -5593,9 +5629,9 @@ void FEditorFileUtils::GetDirtyWorldPackages(TArray<UPackage*>& OutDirtyPackages
 					{
 						bDirtyNewWorldPackage = true;
 
-						if (!ShouldIgnorePackageFunction(BuiltDataPackage))
+						if (!Callback(BuiltDataPackage))
 						{
-							OutDirtyPackages.Add(BuiltDataPackage);
+							return;
 						}
 					}
 				}
@@ -5629,27 +5665,29 @@ void FEditorFileUtils::GetDirtyWorldPackages(TArray<UPackage*>& OutDirtyPackages
 					{
 						bDirtyNewWorldPackage = true;
 
-						if (!ShouldIgnorePackageFunction(ExternalPackage))
+						// Filter out Actors that might be unsaved (/Temp folder)
+						if (!FPackageName::IsValidLongPackageName(FNameBuilder(ExternalPackage->GetFName())))
 						{
-							bool bActorPackageNeedsToSave = true;
+							continue;
+						}
 
-							// Skip unsaved empty actor packages, unless we've been asked to include them
-							if (ExternalPackage->HasAnyPackageFlags(PKG_NewlyCreated) && UPackage::IsEmptyPackage(ExternalPackage))
+						// Skip unsaved empty actor packages, unless we've been asked to include them
+						if (ExternalPackage->HasAnyPackageFlags(PKG_NewlyCreated) && UPackage::IsEmptyPackage(ExternalPackage))
+						{
+							if (!AdditionalSaveCandidates)
 							{
-								if (!AdditionalSaveCandidates)
-								{
-									AdditionalSaveCandidates.Emplace();
-									UE::FileHelpers::Internal::GetAdditionalInteractiveSavePackageCandidates.Broadcast(AdditionalSaveCandidates.GetValue());
-								}
-								bActorPackageNeedsToSave &= AdditionalSaveCandidates->Contains(ExternalPackage);
+								AdditionalSaveCandidates.Emplace();
+								UE::FileHelpers::Internal::GetAdditionalInteractiveSavePackageCandidates.Broadcast(AdditionalSaveCandidates.GetValue());
 							}
+							if (!AdditionalSaveCandidates->Contains(ExternalPackage))
+							{
+								continue;
+							}
+						}
 
-							// Filter out Actors that might be unsaved (/Temp folder)
-							bActorPackageNeedsToSave &= FPackageName::IsValidLongPackageName(ExternalPackage->GetName());
-							if (bActorPackageNeedsToSave)
-							{
-								OutDirtyPackages.Add(ExternalPackage);
-							}
+						if (!Callback(ExternalPackage))
+						{
+							return;
 						}
 					}
 				}
@@ -5659,16 +5697,49 @@ void FEditorFileUtils::GetDirtyWorldPackages(TArray<UPackage*>& OutDirtyPackages
 			{
 				// If world package does not have a name yet add the world package so a user is prompted to have a name chosen
 				WorldPackage->MarkPackageDirty();
-				if (!ShouldIgnorePackageFunction(WorldPackage))
+				if (!Callback(WorldPackage))
 				{
-					OutDirtyPackages.Add(WorldPackage);
+					return;
 				}
 			}
 		}
 	}
 }
 
+bool FEditorFileUtils::HasDirtyContentPackages(const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction)
+{
+	bool bHasDirtyContentPackage = false;
+
+	TFunction<bool(UPackage*)> Callback = [&bHasDirtyContentPackage, &ShouldIgnorePackageFunction](UPackage* DirtyPackage)
+	{
+		if (!ShouldIgnorePackageFunction(DirtyPackage))
+		{
+			bHasDirtyContentPackage = true;
+			return false;
+		}
+		return true;
+	};
+
+	EnumerateDirtyContentPackages(Callback);
+
+	return bHasDirtyContentPackage;
+}
+
 void FEditorFileUtils::GetDirtyContentPackages(TArray<UPackage*>& OutDirtyPackages, const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction)
+{
+	TFunction<bool(UPackage*)> Callback = [&OutDirtyPackages, &ShouldIgnorePackageFunction](UPackage* DirtyPackage)
+	{
+		if (!ShouldIgnorePackageFunction(DirtyPackage))
+		{
+			OutDirtyPackages.Add(DirtyPackage);
+		}
+		return true;
+	};
+
+	EnumerateDirtyContentPackages(Callback);
+}
+
+void FEditorFileUtils::EnumerateDirtyContentPackages(const FEnumeratePackageFunctionRef& Callback)
 {
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
 	const TSharedRef<FPathPermissionList>& WritableFolderFilter = AssetToolsModule.Get().GetWritableFolderPermissionList();
@@ -5677,57 +5748,75 @@ void FEditorFileUtils::GetDirtyContentPackages(TArray<UPackage*>& OutDirtyPackag
 	// Make a list of all content packages that we should save
 	for (TObjectIterator<UPackage> It; It; ++It)
 	{
-		UPackage*	Package = *It;
-		bool		bShouldIgnorePackage = false;
+		UPackage* const Package = *It;
 
 		// Only look at root packages.
-		bShouldIgnorePackage |= Package->GetOuter() != NULL;
-		// Don't try to save "Transient" package.
-		bShouldIgnorePackage |= Package == GetTransientPackage();
-		// Don't try to save packages with the RF_Transient flag
-		bShouldIgnorePackage |= Package->HasAnyFlags(RF_Transient);
-		// Ignore UHT/Verse generated packages, PIE packages, or packages containing map data
-		bShouldIgnorePackage |= Package->HasAnyPackageFlags(PKG_CompiledIn | PKG_PlayInEditor | PKG_ContainsMapData);
-		// Ignore packages that haven't been modified.
-		bShouldIgnorePackage |= !Package->IsDirty();
-
-		if (!bShouldIgnorePackage)
+		if (Package->GetOuter() != nullptr)
 		{
-			UObject* Asset = Package->FindAssetInPackage();
-			const bool bIsMapPackage = Cast<UWorld>(Asset) != nullptr;
-			const bool bIsExternalMapObject = Asset && Asset->GetTypedOuter<UWorld>() != nullptr;
+			continue;
+		}
+		// Don't try to save "Transient" package.
+		if (Package == GetTransientPackage())
+		{
+			continue;
+		}
+		// Don't try to save packages with the RF_Transient flag
+		if (Package->HasAnyFlags(RF_Transient))
+		{
+			continue;
+		}
+		// Ignore UHT/Verse generated packages, PIE packages, or packages containing map data
+		if (Package->HasAnyPackageFlags(PKG_CompiledIn | PKG_PlayInEditor | PKG_ContainsMapData))
+		{
+			continue;
+		}
+		// Ignore packages that haven't been modified.
+		if (!Package->IsDirty())
+		{
+			continue;
+		}
 
+		const UObject* const Asset = Package->FindAssetInPackage();
+		if (Asset != nullptr)
+		{
 			// Ignore map packages, they are caught above.
-			bShouldIgnorePackage |= bIsMapPackage;
+			if (Cast<const UWorld>(Asset) != nullptr)
+			{
+				continue;
+			}
 
 			// Ignore external actors, they are caught alongside maps
-			bShouldIgnorePackage |= bIsExternalMapObject;
-
-			if (!bShouldIgnorePackage)
+			if (Asset->GetTypedOuter<UWorld>() != nullptr)
 			{
-				FString PackageName = Package->GetName();
-
-				// Ignore packages with long, invalid names. This culls out packages with paths in read-only roots such as /Temp.
-				bShouldIgnorePackage |= (!FPackageName::IsShortPackageName(Package->GetFName()) && !FPackageName::IsValidLongPackageName(PackageName, /*bIncludeReadOnlyRoots=*/false));
-
-				// Ignore packages that cannot be saved due to a custom filter
-				if (!bShouldIgnorePackage && bHasWritableFolderFilter)
-				{
-					bShouldIgnorePackage |= (!WritableFolderFilter->PassesStartsWithFilter(PackageName));
-				}
+				continue;
 			}
 		}
 
-		if (!bShouldIgnorePackage)
+		const FNameBuilder PackageNameBuilder(Package->GetFName());
+		const FStringView PackageName = PackageNameBuilder.ToView();
+
+		// Ignore packages with long, invalid names. This culls out packages with paths in read-only roots such as /Temp.
+		if (!FPackageName::IsShortPackageName(PackageName) && !FPackageName::IsValidLongPackageName(PackageName, /*bIncludeReadOnlyRoots=*/false))
 		{
-			bShouldIgnorePackage |= ShouldIgnorePackageFunction(Package);
+			continue;
 		}
 
-		if (!bShouldIgnorePackage)
+		// Ignore packages that cannot be saved due to a custom filter
+		if (bHasWritableFolderFilter && !WritableFolderFilter->PassesStartsWithFilter(PackageName))
 		{
-			OutDirtyPackages.Add(Package);
+			continue;
+		}
+
+		if (!Callback(Package))
+		{
+			return;
 		}
 	}
+}
+
+bool FEditorFileUtils::HasDirtyPackages(const FEditorFileUtils::FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction)
+{
+	return HasDirtyWorldPackages(ShouldIgnorePackageFunction) || HasDirtyContentPackages(ShouldIgnorePackageFunction);
 }
 
 void FEditorFileUtils::GetDirtyPackages(TArray<UPackage*>& OutDirtyPackages, const FEditorFileUtils::FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction)
