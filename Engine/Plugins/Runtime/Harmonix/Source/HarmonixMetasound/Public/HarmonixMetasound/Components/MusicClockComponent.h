@@ -548,7 +548,7 @@ public:
 	virtual bool CanAuditionInEditor() const override { return false; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 	
-	UE_API bool HasValidClockDriver() const { return ClockDriver.IsValid(); }
+	bool HasValidClockDriver() const { return ClockDriver.IsValid(); }
 
 private:
 	friend class  UMidiClockUpdateSubsystem;
