@@ -8,17 +8,18 @@
 #include "Framework/Docking/TabManager.h"
 #include "IPropertyRowGenerator.h"
 #include "IStructureDetailsView.h"
+#include "Misc/TransportControlsHelper.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "CurveEditorAxis.h"
 #include "ICurveEditorExtension.h"
+#include "LevelSequence.h"
 #include "SCurveEditorView.h"
 #include "SCurveEditorPanel.h"
 #include "SCurveEditorToolProperties.h"
 #include "SCurveKeyDetailPanel.h"
-#include "SPopoutTabInlineContent.h"
 #include "SSequencerTreeFilterStatusBar.h"
 #include "STemporarilyFocusedSpinBox.h"
 #include "Sequencer.h"
@@ -27,6 +28,7 @@
 #include "Modification/Resolution/CurveMetaDataIdentifiers.h"
 #include "Modification/Resolution/CurveModelLookUpInfo.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
+#include "SPopoutTabInlineContent.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Tree/SCurveEditorTree.h"
 #include "Tree/SCurveEditorTreeFilterStatusBar.h"
@@ -373,6 +375,8 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 		return;
 	}
 
+	const TSharedRef<FSequencer> SequencerRef = Sequencer.ToSharedRef();
+
 	// Create the curve editor;
 	{
 		FCurveEditorInitParams CurveEditorInitParams;
@@ -384,7 +388,7 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 		CurveEditorInitParams.ResolveCurveModelDelegate.BindStatic(&ResolveCurveEditorModel, Sequencer.ToWeakPtr());
 		
 		CurveEditorModel = MakeShared<FSequencerCurveEditor>(Sequencer, TimeSliderArgs.NumericTypeInterface);
-		CurveEditorModel->SetBounds(MakeUnique<FSequencerCurveEditorBounds>(Sequencer.ToSharedRef()));
+		CurveEditorModel->SetBounds(MakeUnique<FSequencerCurveEditorBounds>(SequencerRef));
 		CurveEditorModel->InitCurveEditor(CurveEditorInitParams);
 
 		CurveEditorModel->InputSnapEnabledAttribute = MakeAttributeLambda([SequencerSettings] { return SequencerSettings->GetIsSnapEnabled(); });
@@ -463,14 +467,7 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 				.Clipping(EWidgetClipping::ClipToBounds)
-				.Visibility_Lambda([this]()
-					{
-						const USequencerSettings* const SequencerSettings = GetSequencerSettings();
-						const bool bTransportControlsPoppedOut = SequencerSettings
-							? SequencerSettings->AreTransportControlsPoppedOut() : false;
-						return bTransportControlsPoppedOut || !GetDefault<UCurveEditorSettings>()->GetShowTransportControls()
-							? EVisibility::Collapsed : EVisibility::Visible;
-					})
+				.Visibility(this, &FCurveEditorExtension::GetPopoutTransportControlsVisibility)
 				[
 					SNew(SHorizontalBox)
 
@@ -497,25 +494,7 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Fill)
 					[
-						SNew(SPopoutTabInlineContent)
-						.TabManager(TabManager)
-						.TabRole(ETabRole::PanelTab)
-						.TabId(TEXT("Sequencer.TransportControls"))
-						.TabDisplayName(LOCTEXT("TransportControlsTabName", "Transport"))
-						.TabIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.Transport.Looping")))
-						.TabGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCinematicsCategory())
-						.ShouldAutosize(true)
-						.InitiallyPoppedOut(SequencerSettings->AreTransportControlsPoppedOut())
-						.OnPopoutStateChanged_Lambda([this](const bool bPoppedOut)
-							{
-								if (USequencerSettings* const SequencerSettings = GetSequencerSettings())
-								{
-									SequencerSettings->SetTransportControlsPoppedOut(bPoppedOut);
-								}
-							})
-						[
-							Sequencer->MakeTransportControls(true)
-						]
+						MakePopoutTransportControls(SequencerRef, TabManager)
 					]
 
 					+ SHorizontalBox::Slot()
@@ -549,13 +528,12 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 		];
 
 	// Register an instanced custom property type layout to handle converting FFrameNumber from Tick Resolution to Display Rate.
-	TWeakPtr<ISequencer> WeakSequencer(Sequencer);
 	CurveEditorPanel->GetKeyDetailsView()->GetPropertyRowGenerator()->RegisterInstancedCustomPropertyTypeLayout(
 			"FrameNumber", 
-			FOnGetPropertyTypeCustomizationInstance::CreateSP(Sequencer.ToSharedRef(), &FSequencer::MakeFrameNumberDetailsCustomization));
+			FOnGetPropertyTypeCustomizationInstance::CreateSP(SequencerRef, &FSequencer::MakeFrameNumberDetailsCustomization));
 	CurveEditorPanel->GetToolPropertiesPanel()->GetStructureDetailsView()->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(
 		"FrameNumber",
-		FOnGetPropertyTypeCustomizationInstance::CreateSP(Sequencer.ToSharedRef(), &FSequencer::MakeFrameNumberDetailsCustomization));
+		FOnGetPropertyTypeCustomizationInstance::CreateSP(SequencerRef, &FSequencer::MakeFrameNumberDetailsCustomization));
 
 	// And jump to the Curve Editor tree search if you have the Curve Editor focused
 	CurveEditorModel->GetCommands()->MapAction(
@@ -856,6 +834,31 @@ void FCurveEditorExtension::CleanUpPendingSyncSelection()
 	{
 		GEditor->GetTimerManager()->ClearTimer(SyncSelectionHandle);
 	}
+}
+
+EVisibility FCurveEditorExtension::GetPopoutTransportControlsVisibility() const
+{
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	const UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
+	if (!RootSequence || !RootSequence->IsA<ULevelSequence>())
+	{
+		return EVisibility::Visible;
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return EVisibility::Visible;
+	}
+
+	const bool ShowTransportControls = GetDefault<UCurveEditorSettings>()->GetShowTransportControls();
+	const bool TransportControlsPoppedOut = SequencerSettings->AreTransportControlsPoppedOut();
+	return (!ShowTransportControls || TransportControlsPoppedOut) ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 } // namespace Sequencer

@@ -382,7 +382,8 @@ private:
 	TSharedRef<SWidget> ConstructFilterBarContent();
 	TSharedRef<SSplitter> ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs);
 	TSharedRef<SWidget> ConstructMainTreeView(const TSharedRef<FSequencer>& InSequencer);
-	TSharedRef<SWidget> ConstructTransportPanel(const TSharedRef<FSequencer>& InSequencer);
+	TSharedRef<SWidget> ConstructTransportPanel(const TSharedRef<ISequencer>& InSequencer);
+	TSharedRef<SWidget> ConstructTransportControls(const TSharedRef<ISequencer>& InSequencer);
 
 	/** Can be called anytime after Construct() to rebuild most of the main content (except for the toolbar). */
 	void RebuildForSidebar();
@@ -721,6 +722,8 @@ private:
 	FText GetSidebarSelectionDrawerToolTipText() const;
 
 	FOptionalSize GetOutlinerWidth() const;
+
+	EVisibility GetPopoutTransportControlsVisibility() const;
 
 	/** This is the main container widget for the Sequencer (minus the toolbar). This is the parent of
 	 * the GridPanel widget below and is used to rebuild content when the sidebar is added/removed. */

@@ -6,6 +6,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InputCoreTypes.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "Styling/StyleColors.h"
@@ -47,9 +48,10 @@ void SPopoutTabInlineContent::Construct(const FArguments& InArgs)
 	TabIcon = InArgs._TabIcon;
 	TabRole = InArgs._TabRole;
 	WeakTabGroup = InArgs._TabGroup;
-	bShouldAutosize = InArgs._ShouldAutosize;
+	bAutosize = InArgs._Autosize;
+	bAutosizeWhenFloating = InArgs._AutosizeWhenFloating;
 	bCanDragToPopout = InArgs._CanDragToPopout;
-	bShowHandle = InArgs._ShowHandle;
+	bShowDragBorder = InArgs._ShowDragBorder;
 	bHideDockTabStackTab = InArgs._HideDockTabStackTab;
 	PopoutStateChangedDelegate = InArgs._OnPopoutStateChanged;
 	GetMenuContentDelegate = InArgs._OnGetMenuContent;
@@ -87,6 +89,10 @@ void SPopoutTabInlineContent::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+
+	// If we previously detached content but couldn't restore (e.g. container was invalid at close time),
+	// try again now that InlineContentContainer exists
+	RestoreInlineContent();
 
 	if (InArgs._InitiallyPoppedOut)
 	{
@@ -142,16 +148,19 @@ void SPopoutTabInlineContent::Popout(const bool bInPopout)
 	{
 		RegisterTab();
 
-		if (const TSharedPtr<FTabManager> TabManager = GetTabManager())
+		if (bTabRegistered)
 		{
-			if (const TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(TabId))
+			if (const TSharedPtr<FTabManager> TabManager = GetTabManager())
 			{
-				BroadcastPopoutStateChanged(true);
-			}
-			else
-			{
-				UnregisterTab();
-				BroadcastPopoutStateChanged(false);
+				if (const TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(TabId))
+				{
+					BroadcastPopoutStateChanged(true);
+				}
+				else
+				{
+					UnregisterTab();
+					BroadcastPopoutStateChanged(false);
+				}
 			}
 		}
 	}
@@ -267,7 +276,7 @@ TSharedRef<SDockTab> SPopoutTabInlineContent::SpawnTab(const FSpawnTabArgs& InAr
 
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(TabRole)
-		.ShouldAutosize(bShouldAutosize)
+		.ShouldAutosize(bAutosize)
 		.OnTabActivated(this, &SPopoutTabInlineContent::OnTabActivated)
 		.OnTabClosed(this, &SPopoutTabInlineContent::OnTabClosed)
 		.OnTabRelocated(this, &SPopoutTabInlineContent::OnTabRelocated)
@@ -411,10 +420,16 @@ FReply SPopoutTabInlineContent::OnMouseButtonUp(const FGeometry& InGeometry, con
 	{
 		bLeftMouseDownOverWidget = false;
 
-		if (HasMouseCapture())
+		// Release capture before popping out
+		FReply Reply = HasMouseCapture() ? FReply::Handled().ReleaseMouseCapture() : FReply::Unhandled();
+
+		if (bWantsToPopout)
 		{
-			return FReply::Handled().ReleaseMouseCapture();
+			bWantsToPopout = false;
+			Popout(true);
 		}
+
+		return Reply;
 	}
 
 	if (bRightMouseUp)
@@ -453,6 +468,8 @@ void SPopoutTabInlineContent::OnMouseLeave(const FPointerEvent& InPointerEvent)
 	}
 
 	bRightMouseDownOverWidget = false;
+
+	bWantsToPopout = false;
 }
 
 FReply SPopoutTabInlineContent::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
@@ -461,7 +478,7 @@ FReply SPopoutTabInlineContent::OnDragDetected(const FGeometry& InGeometry, cons
 		&& bCanDragToPopout
 		&& !IsPoppedOut())
 	{
-		Popout(true);
+		bWantsToPopout = true;
 	}
 
 	bLeftMouseDownOverWidget = false;
@@ -494,14 +511,14 @@ EVisibility SPopoutTabInlineContent::GetContentVisibility() const
 
 EVisibility SPopoutTabInlineContent::GetContentBorderVisibility() const
 {
-	return (bShowHandle && bLeftMouseDownOverWidget && bCanDragToPopout)
+	return (bShowDragBorder && bLeftMouseDownOverWidget && bCanDragToPopout)
 		? EVisibility::Visible : EVisibility::Hidden;
 }
 
 void SPopoutTabInlineContent::RegisterAutoSizeTimer(const TSharedPtr<SDockTab>& InDockTab)
 {
-	// This function and the timer it creates is only used for auto-sizing
-	if (!bShouldAutosize)
+	// This function and the timer it creates is only used for auto-sizing when popped out
+	if (!bAutosize && !bAutosizeWhenFloating)
 	{
 		return;
 	}
@@ -573,6 +590,13 @@ EActiveTimerReturnType SPopoutTabInlineContent::HandleAutoSizeWindowTimer(const 
 	if (!bIsVisible || !bHasNonZeroSize)
 	{
 		return EActiveTimerReturnType::Continue;
+	}
+
+	const bool bShouldAutosizeFloating = bAutosizeWhenFloating && IsTabFloating(ExistingTab.ToSharedRef());
+	if (!bAutosize && !bShouldAutosizeFloating)
+	{
+		SetupWindowTimerHandle.Reset();
+		return EActiveTimerReturnType::Stop;
 	}
 
 	// An auto-sized tab only sets the size of the tab to the contents when the tab is first displayed.
@@ -657,24 +681,45 @@ void SPopoutTabInlineContent::SubscribeToTabForegrounded()
 		return;
 	}
 
-	if (TabForegroundedDelegate.IsBound())
+	if (TabForegroundedDelegateHandle.IsValid())
 	{
 		return;
 	}
 
 	TabForegroundedDelegate = FOnActiveTabChanged::FDelegate::CreateSP(this, &SPopoutTabInlineContent::OnTabForegrounded);
-	FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(TabForegroundedDelegate);
+	TabForegroundedDelegateHandle = FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(TabForegroundedDelegate);
 }
 
 void SPopoutTabInlineContent::UnsubscribeFromTabForegrounded()
 {
-	const FDelegateHandle Handle = TabForegroundedDelegate.GetHandle();
-	if (Handle.IsValid() && FSlateApplication::IsInitialized() && !IsEngineExitRequested())
+	if (TabForegroundedDelegateHandle.IsValid() && FSlateApplication::IsInitialized() && !IsEngineExitRequested())
 	{
-		FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(Handle);
+		FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(TabForegroundedDelegateHandle);
 	}
 
 	TabForegroundedDelegate.Unbind();
+	TabForegroundedDelegateHandle.Reset();
+}
+
+bool SPopoutTabInlineContent::IsTabFloating(const TSharedRef<SDockTab>& InDockTab)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	static const FName MainFrameModuleName = TEXT("MainFrame");
+	IMainFrameModule* const MainFrame = FModuleManager::GetModulePtr<IMainFrameModule>(MainFrameModuleName);
+	if (!MainFrame)
+	{
+		return false;
+	}
+
+	const TSharedPtr<SWindow> MainParentWindow = MainFrame->GetParentWindow();
+	const TSharedPtr<SWindow> TabParentWindow = FSlateApplication::Get().FindWidgetWindow(InDockTab);
+
+	const bool bFloating = MainParentWindow.IsValid() && TabParentWindow.IsValid() && (MainParentWindow != TabParentWindow);
+	return bFloating;
 }
 
 #undef LOCTEXT_NAMESPACE

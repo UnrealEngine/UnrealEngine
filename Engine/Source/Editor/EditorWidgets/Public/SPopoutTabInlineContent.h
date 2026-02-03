@@ -8,7 +8,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
-#define UE_API TOOLWIDGETS_API
+#define UE_API EDITORWIDGETS_API
 
 class FSpawnTabArgs;
 class FTabManager;
@@ -39,9 +39,10 @@ public:
 		, _TabIcon()
 		, _TabRole(ETabRole::NomadTab)
 		, _TabGroup(nullptr)
-		, _ShouldAutosize(true)
-		, _CanDragToPopout(true)
-		, _ShowHandle(true)
+		, _Autosize(false)
+		, _AutosizeWhenFloating(false)
+		, _CanDragToPopout(false)
+		, _ShowDragBorder(true)
 		, _HideDockTabStackTab(false)
 		, _InitiallyPoppedOut(false)
 		, _OnPopoutStateChanged()
@@ -67,12 +68,14 @@ public:
 		/** Tab group that determines where the menu item exists for the tab window */
 		SLATE_ARGUMENT(TSharedPtr<FWorkspaceItem>, TabGroup)
 
-		/** If true, will try to auto size the tab window to the content */
-		SLATE_ARGUMENT(bool, ShouldAutosize)
+		/** If true, will auto size to the content when undocked, docked, and popped inline */
+		SLATE_ARGUMENT(bool, Autosize)
+		/** If true, will auto size the tab window to the content when it's popped out and floating undocked */
+		SLATE_ARGUMENT(bool, AutosizeWhenFloating)
 		/** If true, can click and drag in empty space to pop out content */
 		SLATE_ARGUMENT(bool, CanDragToPopout)
 		/** If true, shows the handle image that helps let the user know they can popout content */
-		SLATE_ARGUMENT(bool, ShowHandle)
+		SLATE_ARGUMENT(bool, ShowDragBorder)
 		/** If true, hides the dock tab stack tab */
 		SLATE_ARGUMENT(bool, HideDockTabStackTab)
 		/** If true, pops out the content as soon as this widget is constructed */
@@ -155,6 +158,9 @@ private:
 	void SubscribeToTabForegrounded();
 	void UnsubscribeFromTabForegrounded();
 
+	/** @return True if the tab is popped out and the tab is undocked */
+	static bool IsTabFloating(const TSharedRef<SDockTab>& InDockTab);
+
 	/** Cached slate constructor arguments */
 	TWeakPtr<SWidget> WeakContentWidget;
 	TWeakPtr<FTabManager> WeakTabManager;
@@ -163,9 +169,10 @@ private:
 	FSlateIcon TabIcon;
 	ETabRole TabRole = ETabRole::NomadTab;
 	TWeakPtr<FWorkspaceItem> WeakTabGroup;
-	bool bShouldAutosize = true;
-	bool bCanDragToPopout = true;
-	bool bShowHandle = true;
+	bool bAutosize = false;
+	bool bAutosizeWhenFloating = false;
+	bool bCanDragToPopout = false;
+	bool bShowDragBorder = true;
 	bool bHideDockTabStackTab = false;
 	FOnPopoutStateChanged PopoutStateChangedDelegate;
 	FOnGetContent GetMenuContentDelegate;
@@ -175,10 +182,12 @@ private:
 	bool bTabRegistered = false;
 	bool bPoppedOut = false;
 	bool bIsForeground = false;
+	bool bWantsToPopout = false;
 
 	bool bLeftMouseDownOverWidget = false;
 	bool bRightMouseDownOverWidget = false;
 
+	FDelegateHandle TabForegroundedDelegateHandle;
 	FOnActiveTabChanged::FDelegate TabForegroundedDelegate;
 
 	TSharedPtr<FActiveTimerHandle> SetupWindowTimerHandle;

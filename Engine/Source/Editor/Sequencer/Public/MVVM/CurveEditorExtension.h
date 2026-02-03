@@ -85,6 +85,8 @@ private:
 	/** Cancels any pending transactions. */
 	void CleanUpPendingSyncSelection();
 
+	EVisibility GetPopoutTransportControlsVisibility() const;
+
 private:
 
 	/** The sequencer editor we are extending with a curve editor */
