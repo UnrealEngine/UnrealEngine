@@ -504,7 +504,7 @@ namespace HordeServer.Agents
 		/// <returns>Amount of free disk space in bytes</returns>
 		public static long? GetDiskFreeSpace(this IAgent agent)
 		{
-			List<string> values = agent.GetPropertyValues(KnownPropertyNames.DiskFreeSpace).ToList();
+			List<string> values = agent.GetPropertyValues(KnownPropertyNames.WorkingDiskFreeSpace).ToList();
 			return values.Count > 0 && Int64.TryParse(values[0], out long amount) ? amount : null;
 		}
 

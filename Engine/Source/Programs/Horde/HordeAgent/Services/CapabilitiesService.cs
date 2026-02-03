@@ -407,6 +407,26 @@ namespace HordeAgent.Services
 			capabilities.Properties.Add($"BootTime={s_bootTime}");
 			capabilities.Properties.Add($"StartTime={s_startTime}");
 
+			// Add system disk info
+			try
+			{
+				string? systemDriveName;
+				systemDriveName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+					? Path.GetPathRoot(Environment.SystemDirectory) // Windows (C:\)
+					: "/"; // *nix
+
+				if (systemDriveName != null)
+				{
+					DriveInfo systemInfo = new DriveInfo(systemDriveName);
+					capabilities.Properties.Add($"{KnownPropertyNames.SystemDiskFreeSpace}={systemInfo.AvailableFreeSpace}");
+					capabilities.Properties.Add($"{KnownPropertyNames.SystemDiskTotalSize}={systemInfo.TotalSize}");
+				}
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "Unable to query system disk info");
+			}
+
 			// Add information about the current session
 			if (workingDir != null)
 			{
@@ -426,8 +446,8 @@ namespace HordeAgent.Services
 					try
 					{
 						DriveInfo info = new DriveInfo(driveName);
-						capabilities.Properties.Add($"{KnownPropertyNames.DiskFreeSpace}={info.AvailableFreeSpace}");
-						capabilities.Properties.Add($"{KnownPropertyNames.DiskTotalSize}={info.TotalSize}");
+						capabilities.Properties.Add($"{KnownPropertyNames.WorkingDiskFreeSpace}={info.AvailableFreeSpace}");
+						capabilities.Properties.Add($"{KnownPropertyNames.WorkingDiskTotalSize}={info.TotalSize}");
 					}
 					catch (Exception ex)
 					{

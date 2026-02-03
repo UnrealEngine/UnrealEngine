@@ -238,8 +238,8 @@ export const AgentTelemetrySparkline: React.FC<{ handler: AgentTelemetryHandler 
    })
 
    const diskData = data.map(d => {
-      if (typeof (d.totalDisk) === "number" && d.totalDisk) {
-         return 1.0 - (d.freeDisk / d.totalDisk)
+      if (typeof (d.workingTotalDisk) === "number" && d.workingTotalDisk) {
+         return 1.0 - (d.workingFreeDisk / d.workingTotalDisk)
       }
 
       return 0;

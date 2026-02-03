@@ -53,14 +53,24 @@ public static class KnownPropertyNames
 	public const string RequestedPools = "RequestedPools";
 
 	/// <summary>
-	/// The total size of storage space on drive, in bytes
+	/// The total size of the working drive, in bytes
 	/// </summary>
-	public const string DiskTotalSize = "DiskTotalSize";
+	public const string WorkingDiskTotalSize = "WorkingDiskTotalSize";
 
 	/// <summary>
-	/// Amount of available free space on drive, in bytes
+	/// Amount of available free space on the working drive, in bytes
 	/// </summary>
-	public const string DiskFreeSpace = "DiskFreeSpace";
+	public const string WorkingDiskFreeSpace = "WorkingDiskFreeSpace";
+
+	/// <summary>
+	/// The total size of the system drive, in bytes
+	/// </summary>
+	public const string SystemDiskTotalSize = "SystemDiskTotalSize";
+
+	/// <summary>
+	/// Amount of available free space on the system drive, in bytes
+	/// </summary>
+	public const string SystemDiskFreeSpace = "SystemDiskFreeSpace";
 
 	/// <summary>
 	/// IP address used for sending compute task payloads

@@ -2189,8 +2189,10 @@ export type GetAgentTelemetrySampleResponse = {
 	freeRam: number;
 	usedRam: number;
 	totalRam: number;
-	freeDisk: number;
-	totalDisk: number;
+	workingFreeDisk: number;
+	workingTotalDisk: number;
+	systemFreeDisk: number;
+	systemTotalDisk: number;
 }
 
 /**Information about a workspace type */

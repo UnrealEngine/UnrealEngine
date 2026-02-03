@@ -196,7 +196,7 @@ namespace HordeServer.Tests.Jobs
 				config.Plugins.GetBuildConfig().EnableJobTaskConformCheck = true;
 			});
 
-			List<string> properties = [$"{KnownPropertyNames.DiskFreeSpace}={diskFreeSpaceInMb * 1024 * 1024}"];
+			List<string> properties = [$"{KnownPropertyNames.WorkingDiskFreeSpace}={diskFreeSpaceInMb * 1024 * 1024}"];
 			agent = Deref(await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(properties), null));
 
 			await JobTaskSource.TickAsync(CancellationToken.None);
