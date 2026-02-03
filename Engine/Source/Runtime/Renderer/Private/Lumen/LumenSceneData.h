@@ -12,6 +12,7 @@
 #include "Lumen/LumenSceneGPUDrivenUpdate.h"
 #include "Lumen/LumenSurfaceCacheFeedback.h"
 #include "Lumen/LumenUniqueList.h"
+#include "StochasticLighting/StochasticLighting.h"
 #include "LumenDefinitions.h"
 #include "MeshCardRepresentation.h"
 #include "RenderTransform.h"
@@ -40,11 +41,6 @@ class FPrimitiveSceneInfo;
 class FViewUniformShaderParameters;
 class FRDGScatterUploadBuilder;
 struct FLumenPageTableEntry;
-
-namespace StochasticLighting
-{
-	class FHistoryScreenParameters;
-}
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER(uint32, NumCards)
@@ -817,20 +813,6 @@ enum class ESurfaceCacheCompression : uint8
 
 ESurfaceCacheCompression GetSurfaceCacheCompression();
 
-class FLumenSharedRT
-{
-public:
-	FRDGTextureRef CreateSharedRT(FRDGBuilder& Builder, const FRDGTextureDesc& Desc, FIntPoint VisibleExtent, const TCHAR* Name, ERDGTextureFlags Flags = ERDGTextureFlags::None);
-	
-	FRDGTextureRef GetRenderTarget() const
-	{
-		return RenderTarget;
-	}
-
-private:
-	FRDGTextureRef RenderTarget = nullptr;
-};
-
 // Unique view origin.  Typically one per view, but for the case of cube captures, a single view origin is shared.
 // The advantage of sharing an origin is that Lumen scene data can be shared and updated once.  In the future, we could
 // allow origins to be shared for other use cases, such as nDisplay inner frustums, or imagine a sim with a wide angle
@@ -901,6 +883,8 @@ struct FLumenSceneFrameTemporaries
 {
 	FLumenSceneFrameTemporaries(const TArray<FViewInfo>& Views);
 
+	StochasticLighting::FFrameTemporaries StochasticLighting;
+
 	// Current frame's buffers for writing feedback
 	FLumenSurfaceCacheFeedback::FFeedbackResources SurfaceCacheFeedbackResources;
 
@@ -945,8 +929,6 @@ struct FLumenSceneFrameTemporaries
 	bool bReallocateAtlas = false;
 
 	TArray<FLumenViewOrigin, TFixedAllocator<LUMEN_MAX_VIEWS>> ViewOrigins;
-	// Only non-resource paramters are populated
-	TArray<const StochasticLighting::FHistoryScreenParameters*, TInlineAllocator<LUMEN_MAX_VIEWS>> HistoryScreenParameters;
 
 	FIntPoint ViewExtent;
 	
@@ -965,25 +947,13 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT NewRoughSpecularIndirect;
 	FLumenSharedRT NewHistoryFastUpdateMode_NumFramesAccumulated;
 	FLumenSharedRT NewResolveVariance;
-	FLumenSharedRT DepthHistory;
-	FLumenSharedRT NormalHistory;
 
 	FLumenSharedRT ReservoirRayDirection;
 	FLumenSharedRT ReservoirTraceRadiance;
 	FLumenSharedRT ReservoirTraceHitDistance;
 	FLumenSharedRT ReservoirTraceHitNormal;
 	FLumenSharedRT ReservoirWeights;
-	FLumenSharedRT DownsampledSceneDepth2x1;
-	FLumenSharedRT DownsampledWorldNormal2x1;
-	FLumenSharedRT DownsampledSceneDepth2x2;
-	FLumenSharedRT DownsampledWorldNormal2x2;
 
-	FLumenSharedRT LumenTileBitmask;
-	FLumenSharedRT MegaLightsTileBitmask;
-
-	FLumenSharedRT EncodedHistoryScreenCoord;
-	FLumenSharedRT LumenPackedPixelData;
-	FLumenSharedRT MegaLightsPackedPixelData;
 	FLumenSharedRT MegaLightsLightSamplingCostEstimate;
 
 	// Optional debug data enabled with stats visualization

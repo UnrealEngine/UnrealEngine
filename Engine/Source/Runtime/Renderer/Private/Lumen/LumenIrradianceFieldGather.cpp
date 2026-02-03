@@ -352,8 +352,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 	if (InterpolateDownsampleFactor != 1)
 	{
 		ensure(LumenIrradianceFieldGather::IsUsingDownsampledDepthAndNormal(View));
-		DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth2x2.GetRenderTarget();
-		DownsampledSceneWorldNormal = FrameTemporaries.DownsampledWorldNormal2x2.GetRenderTarget();
+		DownsampledSceneDepth = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x2.GetRenderTarget();
+		DownsampledSceneWorldNormal = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x2.GetRenderTarget();
 
 		UpsampleParameters.DownsampledSceneDepth = DownsampledSceneDepth;
 		UpsampleParameters.DownsampledSceneWorldNormal = DownsampledSceneWorldNormal;

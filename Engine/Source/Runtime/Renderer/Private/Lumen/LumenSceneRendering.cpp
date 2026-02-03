@@ -3174,22 +3174,3 @@ FLumenSceneFrameTemporaries::FLumenSceneFrameTemporaries(const TArray<FViewInfo>
 		ViewExtent.Y = FMath::Max(ViewExtent.Y, View.ViewRect.Max.Y);
 	}
 }
-
-FRDGTextureRef FLumenSharedRT::CreateSharedRT(
-	FRDGBuilder& Builder,
-	const FRDGTextureDesc& Desc,
-	FIntPoint VisibleExtent,
-	const TCHAR* Name,
-	ERDGTextureFlags Flags)
-{
-	if (RenderTarget)
-	{
-		check(Desc.Extent == RenderTarget->Desc.Extent);
-		return RenderTarget;
-	}
-
-	RenderTarget = Builder.CreateTexture(Desc, Name, Flags);
-	RenderTarget->EncloseVisualizeExtent(VisibleExtent);
-
-	return RenderTarget;
-}

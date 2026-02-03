@@ -823,7 +823,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 	}
 
 	// Opaque was already tile classified
-	FRDGTextureRef LumenTileBitmask = FrameTemporaries.LumenTileBitmask.GetRenderTarget();
+	FRDGTextureRef LumenTileBitmask = FrameTemporaries.StochasticLighting.LumenTileBitmask.GetRenderTarget();
 
 	if (bFrontLayer)
 	{

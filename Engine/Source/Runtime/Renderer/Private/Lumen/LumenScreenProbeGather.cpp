@@ -1486,7 +1486,7 @@ void InterpolateAndIntegrate(
 			FMath::DivideAndRoundUp(EffectiveBufferResolution.Y, GScreenProbeIntegrateTileSize));
 
 		// Opaque was already tile classified
-		FRDGTextureRef LumenTileBitmask = FrameTemporaries.LumenTileBitmask.GetRenderTarget();
+		FRDGTextureRef LumenTileBitmask = FrameTemporaries.StochasticLighting.LumenTileBitmask.GetRenderTarget();
 
 		// * Closure 0 is always present, and the max tile data count is TileClassificationDimensions.X x TileClassificationDimensions.Y
 		// * Closures 1-N are optional. The number of tiles dependent on the max. closure count per pixel, and are multiplied by TileClassificationDimensions.X x TileClassificationDimensions.Y.
@@ -1810,10 +1810,10 @@ void UpdateHistoryScreenProbeGather(
 		}
 	}
 
-	check(FrameTemporaries.HistoryScreenParameters[ViewIndex]);
-	StochasticLighting::FHistoryScreenParameters HistoryScreenParameters = *FrameTemporaries.HistoryScreenParameters[ViewIndex];
-	HistoryScreenParameters.EncodedHistoryScreenCoordTexture = FrameTemporaries.EncodedHistoryScreenCoord.GetRenderTarget();
-	HistoryScreenParameters.PackedPixelDataTexture = FrameTemporaries.LumenPackedPixelData.GetRenderTarget();
+	check(FrameTemporaries.StochasticLighting.HistoryScreenParameters[ViewIndex]);
+	StochasticLighting::FHistoryScreenParameters HistoryScreenParameters = *FrameTemporaries.StochasticLighting.HistoryScreenParameters[ViewIndex];
+	HistoryScreenParameters.EncodedHistoryScreenCoordTexture = FrameTemporaries.StochasticLighting.EncodedHistoryScreenCoord.GetRenderTarget();
+	HistoryScreenParameters.PackedPixelDataTexture = FrameTemporaries.StochasticLighting.LumenPackedPixelData.GetRenderTarget();
 	
 	// If the scene render targets reallocate, toss the history so we don't read uninitialized data
 	const FIntPoint EffectiveResolution = Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
@@ -2646,8 +2646,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		const int32 IntegrateDownsampleFactor = LumenScreenProbeGather::GetIntegrateDownsampleFactor(View);
 		const int32 ShortRangeAODownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
 
-		UpsampleParameters.DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth2x2.GetRenderTarget();
-		UpsampleParameters.DownsampledSceneWorldNormal = FrameTemporaries.DownsampledWorldNormal2x2.GetRenderTarget();
+		UpsampleParameters.DownsampledSceneDepth = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x2.GetRenderTarget();
+		UpsampleParameters.DownsampledSceneWorldNormal = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x2.GetRenderTarget();
 		UpsampleParameters.IntegrateViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, IntegrateDownsampleFactor);
 		UpsampleParameters.IntegrateViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), IntegrateDownsampleFactor);
 		UpsampleParameters.DownsampledBufferInvSize = FVector2f(1.0f) / FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FMath::Max(IntegrateDownsampleFactor, ShortRangeAODownsampleFactor));

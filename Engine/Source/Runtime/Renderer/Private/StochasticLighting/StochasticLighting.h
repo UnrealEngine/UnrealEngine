@@ -5,11 +5,26 @@
 #include "CoreTypes.h"
 #include "RenderGraphFwd.h"
 #include "FrontLayerTranslucency.h"
+#include "LumenDefinitions.h"
 
 class FViewInfo;
 class FSceneViewState;
 struct FMinimalSceneTextures;
 enum class EReflectionsMethod;
+
+class FLumenSharedRT
+{
+public:
+	FRDGTextureRef CreateSharedRT(FRDGBuilder& Builder, const FRDGTextureDesc& Desc, FIntPoint VisibleExtent, const TCHAR* Name, ERDGTextureFlags Flags = ERDGTextureFlags::None);
+
+	FRDGTextureRef GetRenderTarget() const
+	{
+		return RenderTarget;
+	}
+
+private:
+	FRDGTextureRef RenderTarget = nullptr;
+};
 
 namespace StochasticLighting
 {
@@ -46,6 +61,28 @@ namespace StochasticLighting
 	bool IsStateFrameIndexOverridden();
 
 	void InitDefaultHistoryScreenParameters(FHistoryScreenParameters& OutHistoryScreenParameters);
+
+	// Temporaries valid only in a single frame
+	struct FFrameTemporaries
+	{
+		// Only non-resource parameters are populated
+		TArray<const FHistoryScreenParameters*, TInlineAllocator<LUMEN_MAX_VIEWS>> HistoryScreenParameters;
+
+		FLumenSharedRT DepthHistory;
+		FLumenSharedRT NormalHistory;
+
+		FLumenSharedRT DownsampledSceneDepth2x1;
+		FLumenSharedRT DownsampledWorldNormal2x1;
+		FLumenSharedRT DownsampledSceneDepth2x2;
+		FLumenSharedRT DownsampledWorldNormal2x2;
+
+		FLumenSharedRT LumenTileBitmask;
+		FLumenSharedRT MegaLightsTileBitmask;
+
+		FLumenSharedRT EncodedHistoryScreenCoord;
+		FLumenSharedRT LumenPackedPixelData;
+		FLumenSharedRT MegaLightsPackedPixelData;
+	};
 
 	struct FRunConfig
 	{

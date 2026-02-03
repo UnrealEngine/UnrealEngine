@@ -577,7 +577,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 
 	bool bNeedsClear = true;
 
-	check(FrameTemporaries.HistoryScreenParameters.IsEmpty());
+	check(FrameTemporaries.StochasticLighting.HistoryScreenParameters.IsEmpty());
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
@@ -608,12 +608,12 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			FRDGTextureRef NormalHistory = nullptr;
 			if (bCopyDepthAndNormal)
 			{
-				DepthHistory = FrameTemporaries.DepthHistory.CreateSharedRT(GraphBuilder,
+				DepthHistory = FrameTemporaries.StochasticLighting.DepthHistory.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 					FrameTemporaries.ViewExtent,
 					TEXT("StochasticLighting.DepthHistory"));
 
-				NormalHistory = FrameTemporaries.NormalHistory.CreateSharedRT(GraphBuilder,
+				NormalHistory = FrameTemporaries.StochasticLighting.NormalHistory.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 					FrameTemporaries.ViewExtent,
 					TEXT("StochasticLighting.NormalAndShadingInfoHistory"));
@@ -625,12 +625,12 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			{
 				FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FIntPoint(2, 1));
 
-				DownsampledSceneDepth2x1 = FrameTemporaries.DownsampledSceneDepth2x1.CreateSharedRT(GraphBuilder,
+				DownsampledSceneDepth2x1 = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x1.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 					FrameTemporaries.ViewExtent,
 					TEXT("StochasticLighting.DownsampledSceneDepth2x1"));
 
-				DownsampledWorldNormal2x1 = FrameTemporaries.DownsampledWorldNormal2x1.CreateSharedRT(GraphBuilder,
+				DownsampledWorldNormal2x1 = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x1.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 					FrameTemporaries.ViewExtent,
 					TEXT("StochasticLighting.DownsampledWorldNormal2x1"));
@@ -642,12 +642,12 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			{
 				FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FIntPoint(2, 2));
 
-				DownsampledSceneDepth2x2 = FrameTemporaries.DownsampledSceneDepth2x2.CreateSharedRT(GraphBuilder,
+				DownsampledSceneDepth2x2 = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x2.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 					FrameTemporaries.ViewExtent,
 					TEXT("StochasticLighting.DownsampledSceneDepth2x2"));
 
-				DownsampledWorldNormal2x2 = FrameTemporaries.DownsampledWorldNormal2x2.CreateSharedRT(GraphBuilder,
+				DownsampledWorldNormal2x2 = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x2.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 					FrameTemporaries.ViewExtent,
 					TEXT("StochasticLighting.DownsampledWorldNormal2x2"));
@@ -659,7 +659,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 				const FIntPoint BufferSize = Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
 				const FIntPoint BufferSizeInTiles = FIntPoint::DivideAndRoundUp(BufferSize, StochasticLighting::TileSize);
 
-				LumenTileBitmask = FrameTemporaries.LumenTileBitmask.CreateSharedRT(GraphBuilder,
+				LumenTileBitmask = FrameTemporaries.StochasticLighting.LumenTileBitmask.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2DArray(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
 					FrameTemporaries.ViewExtent,
 					TEXT("StochasticLighting.LumenTileBitmask"));
@@ -670,7 +670,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			{
 				const FIntPoint BufferSizeInTiles = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, StochasticLighting::TileSize);
 
-				MegaLightsTileBitmask = FrameTemporaries.MegaLightsTileBitmask.CreateSharedRT(GraphBuilder,
+				MegaLightsTileBitmask = FrameTemporaries.StochasticLighting.MegaLightsTileBitmask.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2D(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 					FrameTemporaries.ViewExtent,
 					TEXT("StochasticLighting.MegaLightsTileBitmask"));
@@ -681,14 +681,14 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			FRDGTextureRef MegaLightsPackedPixelData = nullptr;
 			if (bNeedsReprojection)
 			{
-				EncodedHistoryScreenCoord = FrameTemporaries.EncodedHistoryScreenCoord.CreateSharedRT(GraphBuilder,
+				EncodedHistoryScreenCoord = FrameTemporaries.StochasticLighting.EncodedHistoryScreenCoord.CreateSharedRT(GraphBuilder,
 					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 					FrameTemporaries.ViewExtent,
 					TEXT("StochasticLighting.EncodedHistoryScreenCoord"));
 
 				if (bLumenScreenProbeGather)
 				{
-					LumenPackedPixelData = FrameTemporaries.LumenPackedPixelData.CreateSharedRT(GraphBuilder,
+					LumenPackedPixelData = FrameTemporaries.StochasticLighting.LumenPackedPixelData.CreateSharedRT(GraphBuilder,
 						FRDGTextureDesc::Create2DArray(SceneTextures.Config.Extent, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
 						FrameTemporaries.ViewExtent,
 						TEXT("StochasticLighting.LumenPackedPixelData"));
@@ -696,7 +696,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 
 				if (bTileClassifyMegaLights)
 				{
-					MegaLightsPackedPixelData = FrameTemporaries.MegaLightsPackedPixelData.CreateSharedRT(GraphBuilder,
+					MegaLightsPackedPixelData = FrameTemporaries.StochasticLighting.MegaLightsPackedPixelData.CreateSharedRT(GraphBuilder,
 						FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 						FrameTemporaries.ViewExtent,
 						TEXT("StochasticLighting.MegaLightsPackedPixelData"));
@@ -779,7 +779,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			}
 		}
 
-		FrameTemporaries.HistoryScreenParameters.Add(HistoryScreenParameters);
+		FrameTemporaries.StochasticLighting.HistoryScreenParameters.Add(HistoryScreenParameters);
 	}
 }
 
@@ -793,18 +793,18 @@ void FDeferredShadingSceneRenderer::QueueExtractStochasticLighting(FRDGBuilder& 
 		{
 			FStochasticLightingViewState& ViewState = View.ViewState->StochasticLighting;
 
-			if (FrameTemporaries.DepthHistory.GetRenderTarget())
+			if (FrameTemporaries.StochasticLighting.DepthHistory.GetRenderTarget())
 			{
-				GraphBuilder.QueueTextureExtraction(FrameTemporaries.DepthHistory.GetRenderTarget(), &ViewState.SceneDepthHistory);
+				GraphBuilder.QueueTextureExtraction(FrameTemporaries.StochasticLighting.DepthHistory.GetRenderTarget(), &ViewState.SceneDepthHistory);
 			}
 			else
 			{
 				ViewState.SceneDepthHistory = nullptr;
 			}
 
-			if (FrameTemporaries.NormalHistory.GetRenderTarget())
+			if (FrameTemporaries.StochasticLighting.NormalHistory.GetRenderTarget())
 			{
-				GraphBuilder.QueueTextureExtraction(FrameTemporaries.NormalHistory.GetRenderTarget(), &ViewState.SceneNormalHistory);
+				GraphBuilder.QueueTextureExtraction(FrameTemporaries.StochasticLighting.NormalHistory.GetRenderTarget(), &ViewState.SceneNormalHistory);
 			}
 			else
 			{
@@ -867,4 +867,23 @@ void FDeferredShadingSceneRenderer::QueueExtractStochasticLighting(FRDGBuilder& 
 				1.0f / SceneTextures.Config.Extent.Y);
 		}
 	}
+}
+
+FRDGTextureRef FLumenSharedRT::CreateSharedRT(
+	FRDGBuilder& Builder,
+	const FRDGTextureDesc& Desc,
+	FIntPoint VisibleExtent,
+	const TCHAR* Name,
+	ERDGTextureFlags Flags)
+{
+	if (RenderTarget)
+	{
+		check(Desc.Extent == RenderTarget->Desc.Extent);
+		return RenderTarget;
+	}
+
+	RenderTarget = Builder.CreateTexture(Desc, Name, Flags);
+	RenderTarget->EncloseVisualizeExtent(VisibleExtent);
+
+	return RenderTarget;
 }

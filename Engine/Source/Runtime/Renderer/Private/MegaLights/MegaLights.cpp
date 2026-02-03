@@ -1785,14 +1785,14 @@ void FMegaLightsViewContext::SetupStageTwo(
 		if (InputType == EMegaLightsInput::GBuffer)
 		{
 			// Opaque was already tile classified
-			MegaLightsParameters.MegaLightsTileBitmask = LumenFrameTemporaries.MegaLightsTileBitmask.GetRenderTarget();
-			check(LumenFrameTemporaries.HistoryScreenParameters[ViewIndex]);
-			HistoryScreenParameters = *LumenFrameTemporaries.HistoryScreenParameters[ViewIndex];
-			HistoryScreenParameters.EncodedHistoryScreenCoordTexture = LumenFrameTemporaries.EncodedHistoryScreenCoord.GetRenderTarget();
-			HistoryScreenParameters.PackedPixelDataTexture = LumenFrameTemporaries.MegaLightsPackedPixelData.GetRenderTarget();
+			MegaLightsParameters.MegaLightsTileBitmask = LumenFrameTemporaries.StochasticLighting.MegaLightsTileBitmask.GetRenderTarget();
+			check(LumenFrameTemporaries.StochasticLighting.HistoryScreenParameters[ViewIndex]);
+			HistoryScreenParameters = *LumenFrameTemporaries.StochasticLighting.HistoryScreenParameters[ViewIndex];
+			HistoryScreenParameters.EncodedHistoryScreenCoordTexture = LumenFrameTemporaries.StochasticLighting.EncodedHistoryScreenCoord.GetRenderTarget();
+			HistoryScreenParameters.PackedPixelDataTexture = LumenFrameTemporaries.StochasticLighting.MegaLightsPackedPixelData.GetRenderTarget();
 			
 			// NormalHistory is a copy of current frame normal and will be used as history next frame
-			SceneWorldNormal = LumenFrameTemporaries.NormalHistory.GetRenderTarget();
+			SceneWorldNormal = LumenFrameTemporaries.StochasticLighting.NormalHistory.GetRenderTarget();
 		}
 		else if (InputType == EMegaLightsInput::HairStrands)
 		{
