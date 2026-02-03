@@ -195,7 +195,7 @@ TSharedRef<SWidget> SFilterList::ExternalMakeAddFilterMenu()
 FARFilter SFilterList::GetCombinedBackendFilter(TArray<TSharedRef<const FPathPermissionList>>& OutPermissionLists) const
 {
 	TSharedPtr<FFilter_HideOtherDevelopers> OtherDevelopersFilter = StaticCastSharedPtr<FFilter_HideOtherDevelopers>(GetFrontendFilter("HideOtherDevelopersBackend"));
-	if (OtherDevelopersFilter->IsActive())
+	if (OtherDevelopersFilter.IsValid() && OtherDevelopersFilter->IsActive())
 	{
 		OutPermissionLists.Add(OtherDevelopersFilter->GetPathPermissionList());
 	}
