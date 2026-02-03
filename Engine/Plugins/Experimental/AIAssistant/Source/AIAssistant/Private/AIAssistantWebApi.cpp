@@ -162,6 +162,12 @@ try {
 	void FWebApi::UnregisterOnConversationUpdate(const FConversationUpdateHandle& Handle)
 	{
 		auto& [HandlerId, CallbackHandle] = Handle;
+		// Unfortunately on shutdown the delegate can be garbage collected even though a strong
+		// reference to it is held.
+		if (!WebJavaScriptResultDelegate.IsValid())
+		{
+			return;
+		}
 		(void)ExecuteFunction(
 			*WebApiObjectName, TEXT("unregisterOnConversationUpdate"),
 			*FString::Printf(TEXT("%s"), *CallbackHandle));
