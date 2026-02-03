@@ -1409,7 +1409,15 @@ protected:
 	UE_API virtual void InitializeStruct(void* Dest, int32 ArrayDim = 1) const override;
 	UE_API virtual void DestroyStruct(void* Dest, int32 ArrayDim = 1) const override;
 	UE_API virtual void FinishDestroy() override;
-	
+
+	virtual bool ArePropertyGuidsAvailable() const override
+	{
+		return PropertyDescs.Num() > 0;
+	}
+
+	UE_API virtual FName FindPropertyNameFromGuid(const FGuid& PropertyID) const override;
+	UE_API virtual FGuid FindPropertyGuidFromName(const FName PropertyName) const override;
+
 	UPROPERTY()
 	TArray<FPropertyBagPropertyDesc> PropertyDescs;
 

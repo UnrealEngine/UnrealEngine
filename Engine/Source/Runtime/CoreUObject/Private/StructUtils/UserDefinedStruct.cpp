@@ -62,6 +62,30 @@ void UUserDefinedStruct::PrepareCppStructOps()
 	bPrepareCppStructOpsCompleted = true;
 }
 
+FName UUserDefinedStruct::FindPropertyNameFromGuid(const FGuid& PropertyID) const
+{
+	for (const UE::StructUtils::FUserDefinedPropertyID& Property : PropertyIDs)
+	{
+		if (Property.ID == PropertyID)
+		{
+			return Property.Name;
+		}
+	}
+	return FName();
+}
+
+FGuid UUserDefinedStruct::FindPropertyGuidFromName(const FName PropertyName) const
+{
+	for (const UE::StructUtils::FUserDefinedPropertyID& Property : PropertyIDs)
+	{
+		if (Property.Name == PropertyName)
+		{
+			return Property.ID;
+		}
+	}
+	return FGuid();
+}
+
 void UUserDefinedStruct::Serialize(FStructuredArchive::FRecord Record)
 {
 	Super::Serialize(Record);

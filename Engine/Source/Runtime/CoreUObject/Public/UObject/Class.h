@@ -992,8 +992,6 @@ public:
 	 */
 	COREUOBJECT_API virtual void* ResolveVisitedPathInfo(void* Data, const FPropertyVisitorInfo& Info) const;
 
-protected:
-
 	/** Returns the property name from the guid */
 	virtual FName FindPropertyNameFromGuid(const FGuid& PropertyGuid) const { return NAME_None; }
 
@@ -1002,6 +1000,8 @@ protected:
 
 	/** Returns if we have access to property guids */
 	virtual bool ArePropertyGuidsAvailable() const { return false; }
+
+protected:
 
 	/** Serializes properties of this struct */
 	COREUOBJECT_API void SerializeProperties(FArchive& Ar);

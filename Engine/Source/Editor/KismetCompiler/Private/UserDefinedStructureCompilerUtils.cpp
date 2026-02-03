@@ -226,6 +226,7 @@ struct FUserDefinedStructureCompilerInner
 			StructToClean->ScriptAndPropertyObjectReferences.Empty();
 			StructToClean->ErrorMessage.Empty();
 			StructToClean->SetStructTrashed(true);
+			StructToClean->PropertyIDs.Empty();
 		}
 	}
 
@@ -238,10 +239,8 @@ struct FUserDefinedStructureCompilerInner
 		}
 	}
 
-	static void CreateVariables(UUserDefinedStruct* Struct, const class UEdGraphSchema_K2* Schema, FCompilerResultsLog& MessageLog)
+	static void CreateVariables(TNotNull<UUserDefinedStruct*> Struct, TNotNull<const UEdGraphSchema_K2*> Schema, FCompilerResultsLog& MessageLog)
 	{
-		check(Struct && Schema);
-
 		//FKismetCompilerUtilities::LinkAddedProperty push property to begin, so we revert the order
 		for (int32 VarDescIdx = FStructureEditorUtils::GetVarDesc(Struct).Num() - 1; VarDescIdx >= 0; --VarDescIdx)
 		{
@@ -301,6 +300,32 @@ struct FUserDefinedStructureCompilerInner
 			{
 				VarProperty->SetFlags(RF_LoadCompleted);
 				FKismetCompilerUtilities::LinkAddedProperty(Struct, VarProperty);
+			}
+
+			if (VarDesc.VarGuid.IsValid())
+			{
+				const UE::StructUtils::FUserDefinedPropertyID* Found = Struct->PropertyIDs.FindByPredicate(
+					[ID = VarDesc.VarGuid](const UE::StructUtils::FUserDefinedPropertyID& Other)
+					{
+						return Other.ID == ID;
+					});
+				if (Found != nullptr && bIsNewVariable)
+				{
+					LogError(
+						Struct,
+						MessageLog,
+						FText::Format(
+							LOCTEXT("VariableDuplicateID_ErrorFmt", "The variable {0} declared in {1} has the same ID as variable {2}."),
+							FText::FromName(VarDesc.VarName),
+							FText::FromString(Struct->GetName()),
+							FText::FromName(Found->Name)
+						).ToString()
+					);
+				}
+				else if (Found == nullptr)
+				{
+					Struct->PropertyIDs.Add(UE::StructUtils::FUserDefinedPropertyID{ .ID = VarDesc.VarGuid , .Name = VarProperty->GetFName() });
+				}
 			}
 			
 			VarProperty->SetPropertyFlags(CPF_Edit | CPF_BlueprintVisible);

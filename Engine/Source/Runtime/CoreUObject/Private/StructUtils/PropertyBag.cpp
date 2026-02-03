@@ -4638,3 +4638,15 @@ bool UPropertyBag::OwnsPropertyDesc(const FPropertyBagPropertyDesc& Desc) const
 	const FPropertyBagPropertyDesc* EndDesc = StartDesc + PropertyDescs.Num();
 	return &Desc >= StartDesc && &Desc < EndDesc;
 }
+
+FName UPropertyBag::FindPropertyNameFromGuid(const FGuid& PropertyID) const
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByID(PropertyID);
+	return Desc ? Desc->Name : FName();
+}
+
+FGuid UPropertyBag::FindPropertyGuidFromName(const FName PropertyName) const
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByPropertyName(PropertyName);
+	return Desc ? Desc->ID : FGuid();
+}
