@@ -2,6 +2,7 @@
 
 #include "EditorCommandletValidator.h"
 
+#include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
@@ -51,13 +52,38 @@ bool FEditorCommandletValidator::Validate(const FString& InCLDescription, const 
 	TMap<FString, FEditorParameters> EditorParameters;
 	GetEditorsForPaths(InFilteredFilesInCL, EditorParameters);
 
+	FString TempUserDir = MakeTemporaryUserDirectory();
+
 	bool bProcessesStarted = false;
 	for (const TPair<FString, FEditorParameters>& EditorParametersSet : EditorParameters)
 	{
-		bProcessesStarted |= QueueProcess(EditorParametersSet.Key, EditorParametersSet.Value.EditorExePath, EditorParametersSet.Value.EditorArguments);
+		FString EditorArguments = EditorParametersSet.Value.EditorArguments;
+
+		// Use a temporary folder for -UserDir to avoid getting an saved editor preferences from the user when running commandlet
+		const bool bUseTempUserDir = !TempUserDir.IsEmpty() && !EditorParametersSet.Value.EditorArguments.Contains(TEXT("-UserDir"));
+		if (bUseTempUserDir)
+		{
+			EditorArguments += FString::Printf(TEXT(" -UserDir=\"%s\""), *TempUserDir);
+		}
+
+		bProcessesStarted |= QueueProcess(EditorParametersSet.Key, EditorParametersSet.Value.EditorExePath, EditorArguments);
 	}
 
 	return bProcessesStarted;
+}
+
+FString FEditorCommandletValidator::MakeTemporaryUserDirectory() const
+{
+	FString TempDir = FPaths::Combine(FPaths::EngineDir(), TEXT("Intermediate/"), TEXT("SubmitTool/"), TEXT("SavedEditor/"));
+	FString TempDirSaved = FPaths::Combine(TempDir, TEXT("Saved"));
+	IFileManager::Get().DeleteDirectory(*TempDirSaved, false, true);
+
+	if (IFileManager::Get().MakeDirectory(*TempDir, true))
+	{
+		return FPaths::ConvertRelativePathToFull(TempDir);
+	}
+
+	return FString();
 }
 
 void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSCFileRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const

@@ -28,4 +28,7 @@ protected:
 	void ExtractArgumentValues(FString& InArguments, const FString& InKey, TSet<FString>& InOutValues, const TCHAR InDelimiter = TCHAR(',')) const;
 
 	TMap<FString, TUniquePtr<FProcessWrapper>> Processes;
+
+private:
+	FString MakeTemporaryUserDirectory() const;
 };
