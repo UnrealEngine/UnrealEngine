@@ -173,7 +173,7 @@ void TraceHZB(
 #endif
 		{
 			IntersectionTime = min(IntersectionTime, PlaneIntersectionTimes.z);
-			bSkippedTile = bSkippedTile && IntersectionTime != PlaneIntersectionTimes.z;
+			bSkippedTile = bSkippedTile && (IntersectionTime != PlaneIntersectionTimes.z);
 		}
 
 		if (bSkippedTile)
