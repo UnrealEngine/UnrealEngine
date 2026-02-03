@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UIFrameworkButtonWidget.h"
+#include "UIFrameworkCustomButtonWidget.generated.h"
+
+struct FStreamableHandle;
+class SBorder;
+class STextBlock;
+class SButton;
+
+/**
+ * 
+ */
+UCLASS(MinimalAPI)
+class UUIFrameworkCustomButtonWidget : public UUIFrameworkButtonWidget
+{
+	GENERATED_BODY()
+public:
+	UUIFrameworkCustomButtonWidget();
+	
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	
+private:
+	void LocalCreateDefaultUMGWidget();
+	
+	UFUNCTION()
+	void HandleButtonClick();
+	
+	UFUNCTION()
+	void HandleButtonHighlight();
+	
+	UFUNCTION()
+	void HandleButtonUnhighlight();
+	
+	UFUNCTION()
+	void HandleButtonHover();
+	
+	UFUNCTION()
+	void HandleButtonUnhover();
+	
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> LocalDefaultUMGWidget;
+	
+	UPROPERTY(EditDefaultsOnly, Category = "UI Framework")
+	TSoftClassPtr<UWidget> DefaultContentWidgetClass;
+	
+	TSharedPtr<FStreamableHandle> WidgetClassStreamableHandle;
+	
+protected:
+	TSharedPtr<FStreamableHandle> AsyncLoadDefaultWidgetClass();
+
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Button Clicked"))
+	FOnButtonClickedEvent OnButtonClicked;
+	
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Button Highlight"))
+	FOnButtonClickedEvent OnButtonHighlight;
+	
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Button Unhighlight"))
+	FOnButtonClickedEvent OnButtonUnhighlight;
+};
+
