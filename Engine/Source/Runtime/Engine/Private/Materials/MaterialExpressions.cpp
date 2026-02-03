@@ -4092,6 +4092,11 @@ int32 UMaterialExpressionTextureSampleParameter::Compile(class FMaterialCompiler
 		return UMaterialExpressionTextureSample::Compile(Compiler, OutputIndex);
 	}
 
+	if (Coordinates.GetTracedInput().Expression)
+	{
+		Compiler->SetPotentiallyManipulateTexCoords();
+	}
+
 	return CompileTextureSample(
 		Compiler,
 		Texture,
