@@ -111,14 +111,6 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 
 			FWordIterator IteratorResult(Result);
 
-			/*const int32 MinNumBits = FMath::Min(Num(), Other.Num());
-
-			for (int32 WordIndex = 0; IteratorResult; ++IteratorResult, ++IteratorA, ++IteratorB)
-			{
-				const uint32 NewValue = IteratorA.GetWord() | IteratorB.GetWord();
-				IteratorResult.SetWord(NewValue);
-			}*/
-
 			for (; IteratorA && IteratorB; ++IteratorResult, ++IteratorA, ++IteratorB)
 			{
 				const uint32 NewValue = IteratorA.GetWord() | IteratorB.GetWord();
@@ -132,6 +124,32 @@ struct FConstBitSetContainer : TBitArray<TInlineAllocator<8>>
 			for (; IteratorB; ++IteratorResult, ++IteratorB)
 			{
 				const uint32 NewValue = IteratorB.GetWord();
+				IteratorResult.SetWord(NewValue);
+			}
+
+			return FConstBitSetContainer(MoveTemp(Result));
+		}
+
+		return {};
+	}
+
+	FConstBitSetContainer AndNot(const FBitArrayBase& Other) const
+	{
+		const int32 NumResultBits = Num();
+		if (NumResultBits > 0)
+		{
+			FBitArrayBase Result(false, NumResultBits);
+
+			FConstWordIterator IteratorA(*this);
+			FConstWordIterator IteratorB(Other);
+
+			FWordIterator IteratorResult(Result);
+
+			for ( ; IteratorResult; ++IteratorResult, ++IteratorA, ++IteratorB)
+			{
+				const uint32 NewValue = IteratorB
+					? IteratorA.GetWord() & ~IteratorB.GetWord()
+					: IteratorA.GetWord();
 				IteratorResult.SetWord(NewValue);
 			}
 
@@ -699,6 +717,15 @@ struct TTypeBitSetBase
 		return TImplementation(StructTypesBitArray | Other.StructTypesBitArray);
 	}
 
+	/**
+	 * Performs a bitwise AND operation with the negation of the Other bitset.
+	 * @return A new bitset representing the result of the operation.
+	 */
+	UE_FORCEINLINE_HINT TImplementation AndNot(const TImplementation& Other) const
+	{
+		return TImplementation(StructTypesBitArray.AndNot(Other.StructTypesBitArray));
+	}
+
 	UE_FORCEINLINE_HINT TImplementation GetOverlap(const TImplementation& Other) const
 	{
 		return GetImplementation() & Other;
@@ -1048,12 +1075,11 @@ private:
 		StructTypesBitArray = Source;
 	}
 
+public:
 	explicit TStructTypeBitSet(const int32 BitToSet)
 	{
 		StructTypesBitArray.AddAtIndex(BitToSet);
 	}
-
-public:
 
 	/**
 	 * Retrieves the FStructTracker associated with this bitset.
@@ -1169,6 +1195,15 @@ public:
 		static_assert(TIsDerivedFrom<T, TBaseStruct>::IsDerived, "Given struct type doesn't match the expected base struct type.");
 		const int32 StructTypeIndex = GetTypeIndex<T>();
 		return StructTypesBitArray.Contains(StructTypeIndex);
+	}
+
+	/**
+	 * Checks whether the bitset has a bit set at Index.
+	 * Indices past the end of the bitset are handled seamlessly (returning false).
+	 */
+	bool GetAtIndex(const int32 Index) const
+	{
+		return (Index >=0) && StructTypesBitArray.Contains(Index);
 	}
 
 	/**
