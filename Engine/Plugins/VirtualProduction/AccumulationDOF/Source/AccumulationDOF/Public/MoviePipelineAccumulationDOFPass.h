@@ -88,14 +88,6 @@ public:
 	bool bMotionBlur = false;
 
 	/**
-	 * Distribute aperture samples across MRQ temporal samples.
-	 * Motion blur is achieved through temporal accumulation rather than post-process.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accumulation DOF",
-		meta = (DisplayName = "Spatiotemporal Sampling"))
-	bool bSpatiotemporalSampling = false;
-
-	/**
 	 * Save debug EXR files (individual samples and final accumulation).
 	 * Files are saved to the project's Saved/AccumulationDOF_MRQ_Debug folder.
 	 */
@@ -174,9 +166,6 @@ private:
 	/** Whether this is the first injection render */
 	bool bFirstInjection = true;
 
-	/** Track current output frame for spatiotemporal mode reset detection */
-	int32 LastOutputFrameNumber = -1;
-
 	/** Saved LUT size before override (0 if not overridden) */
 	int32 SavedLUTSize = 0;
 
@@ -208,9 +197,6 @@ private:
 
 	/** Save debug EXR files. */
 	void SaveDebugEXR(int32 FrameNumber);
-
-	/** Render aperture samples distributed among temporal samples */
-	void RenderSamples_Spatiotemporal(const FMoviePipelineRenderPassMetrics& InSampleState);
 
 	/** Render all aperture samples in one temporal sample */
 	void RenderSamples(const FMoviePipelineRenderPassMetrics& InSampleState);

@@ -415,6 +415,13 @@ void FAccumulationDOFViewportExtension::TickAmortizedRendering()
 
 		if (UAccumulationDOFComponent* DOFComp = GetPilotedDOFComponent())
 		{
+			// Use camera component's NumSamples and DOFSplatSize when bUseCameraSettings is enabled
+			if (Settings.bUseCameraSettings)
+			{
+				Config.NumSamples   = DOFComp->NumSamples;
+				Config.DOFSplatSize = DOFComp->DOFSplatSize;
+			}
+
 			Config.SamplingPattern                     = DOFComp->SamplingPattern;
 			Config.AxialChromaticAberrationIntensity   = DOFComp->AxialChromaticAberrationIntensity;
 			Config.AxialChromaticAberrationNumBands    = DOFComp->AxialChromaticAberrationNumBands;
@@ -657,6 +664,13 @@ void FAccumulationDOFViewportExtension::CaptureOneshot()
 	// Use component settings when available
 	if (UAccumulationDOFComponent* DOFComp = GetPilotedDOFComponent())
 	{
+		// Use camera component's NumSamples and DOFSplatSize when bUseCameraSettings is enabled
+		if (Settings.bUseCameraSettings)
+		{
+			Config.NumSamples   = DOFComp->NumSamples;
+			Config.DOFSplatSize = DOFComp->DOFSplatSize;
+		}
+
 		Config.SamplingPattern                     = DOFComp->SamplingPattern;
 		Config.AxialChromaticAberrationIntensity   = DOFComp->AxialChromaticAberrationIntensity;
 		Config.AxialChromaticAberrationNumBands    = DOFComp->AxialChromaticAberrationNumBands;

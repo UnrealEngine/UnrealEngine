@@ -248,7 +248,6 @@ void UApertureSampler::Shutdown()
 	ApertureOffsetsCm.Empty();
 
 	Progress = AccumulationDOF::FApertureSamplerProgress();
-	CenterSampleIndex = 0;
 	TotalSpectralWeightPerChannel = FVector3f::ZeroVector;
 	CachedSceneFringeIntensity = 0.0f;
 
@@ -400,16 +399,6 @@ void UApertureSampler::GenerateApertureOffsets()
 		Progress.ActualNumSamples = Config.NumSamples;
 		AccumulationDOFMath::GenerateApertureSamplesHalton(Config.NumSamples, ApertureRadiusCm, ApertureOffsetsCm);
 		break;
-	}
-
-	// Reorder for low-discrepancy temporal traversal if spatiotemporal mode is enabled
-	if (Config.bUnifyWithTemporalSamples)
-	{
-		CenterSampleIndex = AccumulationDOFMath::ReorderSamplesForLowDiscrepancy(ApertureOffsetsCm);
-	}
-	else
-	{
-		CenterSampleIndex = 0;
 	}
 
 	Progress.TotalIterations = GetTotalIterations();

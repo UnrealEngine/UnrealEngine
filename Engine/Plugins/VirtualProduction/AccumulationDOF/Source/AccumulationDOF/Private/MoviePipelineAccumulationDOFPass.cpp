@@ -109,19 +109,9 @@ void UMoviePipelineAccumulationDOFPass::RenderSample_GameThreadImpl(const FMovie
 {
 	UMoviePipelineImagePassBase::RenderSample_GameThreadImpl(InSampleState);
 
-	// Cache motion blur fraction for this frame.
 	CachedMotionBlurFraction = InSampleState.OutputState.TimeData.MotionBlurFraction;
 
-	// Determine if spatiotemporal mode is active
-	const bool bSpatiotemporalMode = bSpatiotemporalSampling && InSampleState.OutputState.TemporalSampleCount > 1;
-
-	// In spatiotemporal mode, only update camera state on first temporal sample to avoid
-	// resetting accumulation mid-frame when camera parameters (like focus) change
-	const bool bShouldUpdateCamera = !bSpatiotemporalMode || InSampleState.OutputState.IsFirstTemporalSample();
-	if (bShouldUpdateCamera)
-	{
-		UpdateCameraDependentState();
-	}
+	UpdateCameraDependentState();
 
 	if (!ApertureSampler || !ApertureSampler->IsInitialized())
 	{
@@ -138,10 +128,7 @@ void UMoviePipelineAccumulationDOFPass::RenderSample_GameThreadImpl(const FMovie
 		Payload.TileIndex = InSampleState.TileIndexes;
 		Payload.SceneViewIndex = 0;
 
-		// Render center sample for warmup
-
-		CurrentApertureSampleIndex = bSpatiotemporalMode ?
-			ApertureSampler->GetCenterSampleIndex() : 0;
+		CurrentApertureSampleIndex = 0;
 
 		FMoviePipelineRenderPassMetrics SampleMetrics = GetRenderPassMetricsForCamera(CameraIndex, InSampleState);
 		SampleMetrics.OutputState.CameraIndex = CameraIndex;
@@ -169,117 +156,7 @@ void UMoviePipelineAccumulationDOFPass::RenderSample_GameThreadImpl(const FMovie
 		return;
 	}
 
-	if (bSpatiotemporalMode)
-	{
-		RenderSamples_Spatiotemporal(InSampleState);
-	}
-	else
-	{
-		RenderSamples(InSampleState);
-	}
-}
-
-void UMoviePipelineAccumulationDOFPass::RenderSamples_Spatiotemporal(const FMoviePipelineRenderPassMetrics& InSampleState)
-{
-	const int32 TemporalIndex    = InSampleState.OutputState.TemporalSampleIndex;
-	const int32 TemporalCount    = InSampleState.OutputState.TemporalSampleCount;
-	const bool bIsFirstTemporal  = InSampleState.OutputState.IsFirstTemporalSample();
-	const bool bIsLastTemporal   = InSampleState.OutputState.IsLastTemporalSample();
-	const int32 ActualNumSamples = ApertureSampler->GetActualNumSamples();
-
-	if (ActualNumSamples <= 0 || TemporalCount <= 0)
-	{
-		return;
-	}
-
-	// Detect new frame
-	const int32 CurrentFrame = InSampleState.OutputState.OutputFrameNumber;
-	if (CurrentFrame != LastOutputFrameNumber)
-	{
-		LastOutputFrameNumber = CurrentFrame;
-	}
-
-	// Reset accumulation on first temporal sample of frame
-	if (bIsFirstTemporal)
-	{
-		ApertureSampler->ResetAccumulation();
-	}
-
-	// Determine aperture sample distribution across temporal samples
-
-	int32 StartApertureIndex, EndApertureIndex;
-
-	if (TemporalCount < ActualNumSamples)
-	{
-		// Spread all aperture samples across temporal samples evenly
-
-		const int32 BaseCount = ActualNumSamples / TemporalCount;
-		const int32 Remainder = ActualNumSamples % TemporalCount;
-
-		const int32 SamplesThisTemporal = (TemporalIndex < Remainder) ? (BaseCount + 1) : BaseCount;
-
-		if (TemporalIndex < Remainder)
-		{
-			StartApertureIndex = TemporalIndex * (BaseCount + 1);
-		}
-		else
-		{
-			StartApertureIndex = Remainder * (BaseCount + 1) + (TemporalIndex - Remainder) * BaseCount;
-		}
-
-		EndApertureIndex = StartApertureIndex + SamplesThisTemporal;
-	}
-	else if (TemporalCount == ActualNumSamples)
-	{
-		// 1:1 mapping
-		StartApertureIndex = TemporalIndex;
-		EndApertureIndex = TemporalIndex + 1;
-	}
-	else
-	{
-		// Oversampling - cycle through aperture samples
-
-		const int32 ApertureSampleIndex = TemporalIndex % ActualNumSamples;
-
-		StartApertureIndex = ApertureSampleIndex;
-		EndApertureIndex = ApertureSampleIndex + 1;
-	}
-
-	// Setup common rendering state
-
-	const int32 CameraIndex = 0;
-
-	FMoviePipelinePassIdentifier PassIdentifierForCurrentCamera;
-
-	PassIdentifierForCurrentCamera.Name = PassIdentifier.Name;
-	PassIdentifierForCurrentCamera.CameraName = GetCameraName(CameraIndex);
-
-	AccumulationDOF::FDeferredPassRenderStatePayload Payload;
-
-	Payload.CameraIndex = CameraIndex;
-	Payload.TileIndex = InSampleState.TileIndexes;
-	Payload.SceneViewIndex = 0;
-
-	// Render all aperture samples assigned to this temporal sample
-	for (int32 ApertureSampleIndex = StartApertureIndex; ApertureSampleIndex < EndApertureIndex; ++ApertureSampleIndex)
-	{
-		CurrentApertureSampleIndex = ApertureSampleIndex;
-
-		RenderSingleApertureSample(ApertureSampleIndex, InSampleState, Payload);
-
-		CurrentApertureSampleIndex = -1;
-	}
-
-	// Finalize accumulation on last temporal sample and submit result
-	if (bIsLastTemporal)
-	{
-		ApertureSampler->FinalizeAccumulation();
-
-		// Render injection pass and submit our accumulated result to MRQ
-		RenderInjectionAndSubmit(InSampleState, PassIdentifierForCurrentCamera);
-	}
-
-	// Note: We only submit the final accumulation
+	RenderSamples(InSampleState);
 }
 
 void UMoviePipelineAccumulationDOFPass::RenderSamples(const FMoviePipelineRenderPassMetrics& InSampleState)
@@ -512,7 +389,6 @@ void UMoviePipelineAccumulationDOFPass::RenderInjectionAndSubmit(
 	const FMoviePipelinePassIdentifier& PassIdentifierForCurrentCamera)
 {
 	const int32 CameraIndex = 0;
-	const bool bSpatiotemporalMode = bSpatiotemporalSampling && InSampleState.OutputState.TemporalSampleCount > 1;
 
 	// Get our accumulated result for injection
 	UTextureRenderTarget2D* NormalizedRT = ApertureSampler->GetAccumulatedResult();
@@ -602,18 +478,7 @@ void UMoviePipelineAccumulationDOFPass::RenderInjectionAndSubmit(
 
 	InjectionExtension.Reset();
 
-	// Submit to MRQ accumulator
-
-	FMoviePipelineRenderPassMetrics SubmissionState = InSampleState;
-
-	if (bSpatiotemporalMode)
-	{
-		// We've accumulated internally across temporal samples, so we tell MRQ this is a complete frame
-		SubmissionState.OutputState.TemporalSampleIndex = 0;
-		SubmissionState.OutputState.TemporalSampleCount = 1;
-	}
-
-	PostRendererSubmission(SubmissionState, PassIdentifierForCurrentCamera, GetOutputFileSortingOrder(), Canvas);
+	PostRendererSubmission(InSampleState, PassIdentifierForCurrentCamera, GetOutputFileSortingOrder(), Canvas);
 
 	// Save debug EXR if enabled
 	if (bSaveDebugEXR && InSampleState.OutputState.IsLastTemporalSample())
@@ -704,7 +569,6 @@ AccumulationDOF::FApertureSamplerConfig UMoviePipelineAccumulationDOFPass::Build
 		Config.TemporalHistoryMode = TemporalHistoryMode;
 	}
 
-	Config.bUnifyWithTemporalSamples = bSpatiotemporalSampling;
 	Config.ViewModeIndex = VMI_Lit;
 
 	return Config;

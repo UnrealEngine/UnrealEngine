@@ -12,6 +12,9 @@ struct FAccumulationDOFViewportSettings
 	/** Accumulation DOF is enabled for this viewport */
 	bool bIsEnabled = false;
 
+	/** Use settings from camera's AccumulationDOFComponent instead of overrides below */
+	bool bUseCameraSettings = false;
+
 	/** Number of aperture samples to accumulate */
 	int32 NumApertureSamples = 256;
 

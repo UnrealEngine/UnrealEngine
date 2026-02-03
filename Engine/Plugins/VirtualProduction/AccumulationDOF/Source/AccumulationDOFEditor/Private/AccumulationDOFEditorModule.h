@@ -8,6 +8,7 @@
 
 class FAccumulationDOFViewportManager;
 class FLevelEditorViewportClient;
+class FUICommandList;
 class UToolMenu;
 struct FAccumulationDOFViewportSettings;
 struct FToolMenuSection;
@@ -63,6 +64,15 @@ private:
 	/** Ensure viewport is tracked for settings persistence on removal */
 	void EnsureViewportTrackedForPersistence(FLevelEditorViewportClient* Client, TSharedPtr<class SLevelViewport> LevelViewport);
 
+	/** Toggle accumulation for a specific viewport client */
+	void ToggleAccumulationForViewport(FLevelEditorViewportClient* ViewportClient);
+
+	/** Check if accumulation is enabled for a specific viewport client */
+	bool IsAccumulationEnabledForViewport(FLevelEditorViewportClient* ViewportClient) const;
+
+	/** Bind keyboard shortcut commands */
+	void BindCommands();
+
 private:
 
 	/** Manages per-viewport DOF configurations and extensions */
@@ -76,4 +86,7 @@ private:
 
 	/** Delegate handle for ToolMenus startup callback */
 	FDelegateHandle ToolMenusStartupCallbackHandle;
+
+	/** Command list for keyboard shortcuts */
+	TSharedPtr<FUICommandList> BoundCommands;
 };

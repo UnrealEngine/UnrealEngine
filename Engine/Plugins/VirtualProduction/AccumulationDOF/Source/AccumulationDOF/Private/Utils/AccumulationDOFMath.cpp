@@ -409,13 +409,6 @@ namespace AccumulationDOFMath
 		return Result;
 	}
 
-	int32 ReorderSamplesForLowDiscrepancy(TArray<FVector2f>& InOutOffsets)
-	{
-		// Disabled for now. Only relevant for the spatiotemporal motion blur option. 
-
-		return 0;
-	}
-
 	void ReorderSamplesForPendulum(TArray<FVector2f>& InOutOffsets)
 	{
 		// This preserves the first sample (expect center) and ends close to it which benefits temporal reprojection continuity

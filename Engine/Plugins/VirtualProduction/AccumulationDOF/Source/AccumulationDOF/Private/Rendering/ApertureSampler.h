@@ -163,15 +163,6 @@ struct FApertureSamplerConfig
 	float ScreenPercentage = -1.0f;
 
 	//
-	// Spatiotemporal Sampling (for MRQ)
-	//
-
-	/**
-	 * Unify aperture samples with MRQ temporal samples. Experimental and may have some artifacts.
-	 */
-	bool bUnifyWithTemporalSamples = false;
-
-	//
 	// View Mode
 	//
 
@@ -626,23 +617,6 @@ public:
 		return TotalSpectralWeightPerChannel;
 	}
 
-	/**
-	 * Get the index of the center sample (0,0) after reordering.
-	 * Used for warmup frames to ensure TAA/Lumen priming is optimal.
-	 */
-	int32 GetCenterSampleIndex() const
-	{
-		return CenterSampleIndex;
-	}
-
-	/**
-	 * Check if spatiotemporal mode is active.
-	 */
-	bool IsSpatiotemporalMode() const
-	{
-		return Config.bUnifyWithTemporalSamples;
-	}
-
 private:
 
 	/** Setup render targets based on configuration. */
@@ -727,9 +701,6 @@ private:
 
 	/** Array of aperture offsets to render from per the jitter pattern */
 	TArray<FVector2f> ApertureOffsetsCm;
-
-	/** Index of center sample (0,0) in ApertureOffsetsCm after reordering */
-	int32 CenterSampleIndex = 0;
 
 	/** Axial chromatic aberration weight per channel cache */
 	FVector3f TotalSpectralWeightPerChannel = FVector3f(0.0f);

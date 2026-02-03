@@ -24,6 +24,10 @@ struct FAccumulationDOFPerViewportSettingsPair
 	UPROPERTY(config)
 	bool bIsEnabled = false;
 
+	/** Use settings from camera's AccumulationDOFComponent */
+	UPROPERTY(config)
+	bool bUseCameraSettings = false;
+
 	/** Number of aperture samples */
 	UPROPERTY(config)
 	int32 NumApertureSamples = 256;
@@ -42,6 +46,7 @@ struct FAccumulationDOFPerViewportSettingsPair
 		FAccumulationDOFViewportSettings Settings;
 
 		Settings.bIsEnabled         = bIsEnabled;
+		Settings.bUseCameraSettings = bUseCameraSettings;
 		Settings.NumApertureSamples = FMath::Max(1, NumApertureSamples);
 		Settings.DOFSplatSize       = FMath::Clamp(DOFSplatSize, 0.0f, 1.0f);
 		Settings.SamplesPerFrame    = FMath::Max(1, SamplesPerFrame);
@@ -53,6 +58,7 @@ struct FAccumulationDOFPerViewportSettingsPair
 	void FromSettings(const FAccumulationDOFViewportSettings& Settings)
 	{
 		bIsEnabled         = Settings.bIsEnabled;
+		bUseCameraSettings = Settings.bUseCameraSettings;
 		NumApertureSamples = Settings.NumApertureSamples;
 		DOFSplatSize       = Settings.DOFSplatSize;
 		SamplesPerFrame    = Settings.SamplesPerFrame;

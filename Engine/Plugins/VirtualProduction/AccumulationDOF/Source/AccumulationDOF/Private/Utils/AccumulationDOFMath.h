@@ -243,14 +243,6 @@ namespace AccumulationDOFMath
 	);
 
 	/**
-	 * Reorder aperture samples for low-discrepancy temporal traversal.
-	 *
-	 * @param InOutOffsets - Array of aperture offsets to reorder in-place
-	 * @return Index of the original center sample (0,0) in the reordered array
-	 */
-	int32 ReorderSamplesForLowDiscrepancy(TArray<FVector2f>& InOutOffsets);
-
-	/**
 	 * Reorder samples in a pendulum (forth and back) pattern to minimize perspective jumps between frames
 	 * and also start and end near the center of the lens.
 	 *
