@@ -254,16 +254,8 @@ public class UEWorkManagerJavaInterface
 					}
 					else
 					{
-						// may already be enqueued or running (only need to enqueue again if not)
-						if (isWorkScheduled(workManager, TaskID))
-						{
-							Log.debug("WorkManager task " + TaskID + " already enqueued or running");
-						}
-						else
-						{
-							Log.debug("Enqueueing new task: " + TaskID);
-							QueueOperationResult = workManager.enqueueUniqueWork(TaskID, ExistingWorkPolicy.REPLACE, newWorkRequest);
-						}
+						Log.debug("WorkManager task " + TaskID + " already enqueued or running");
+						QueueOperationResult = workManager.enqueueUniqueWork(TaskID, ExistingWorkPolicy.KEEP, newWorkRequest);
 					}
 				}
 				else

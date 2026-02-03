@@ -174,6 +174,7 @@ public class AsyncDownloader {
 		if (c != null) {
 			c.cancel();	
 		}
+		OldEntry.State = EState.CANCELLED;
 
 		Entries.remove(Id);
 		DownloadEntry NewEntry = new DownloadEntry(Req, Listener);
@@ -357,10 +358,14 @@ public class AsyncDownloader {
 							}
 
 							//Log.debug("onResponse: download completed | Id=" + Entry.Request.Id);
-							Entry.State = EState.COMPLETED;
-							Entry.currentCall = null;
-							Entry.Listener.OnSuccess(Entry.Request.Id, file);
-							Entries.remove(Entry.Request.Id); // finished, remove it
+							synchronized(this) {
+								if (Entries.remove(Entry.Request.Id) != null)
+								{ 
+									Entry.State = EState.COMPLETED;
+									Entry.currentCall = null;
+									Entry.Listener.OnSuccess(Entry.Request.Id, file);
+								}
+							}
 							CheckIfAllDownloadsCompleted();
 						}
 					} catch (Throwable Error) {
@@ -374,7 +379,7 @@ public class AsyncDownloader {
 		}
 	}
 
-	private void HandleAttemptFailure(DownloadEntry Entry, Throwable Error, @Nullable URL LastUrl) {
+	private synchronized void HandleAttemptFailure(DownloadEntry Entry, Throwable Error, @Nullable URL LastUrl) {
 		//Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id);
 		Entry.currentCall = null;
 		if (Entry.UserPaused || PausedAll.get()) {
@@ -391,7 +396,7 @@ public class AsyncDownloader {
 		final boolean bHaveRetriesRemaining = Attempt <= Entry.Request.MaxRetries;
 		if (bHaveRetriesRemaining) {
 			//Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id + " | trying next URL");
-			schedule(() -> StartOrQueue(Entry), 1000L);
+			schedule(() -> { synchronized(this) { StartOrQueue(Entry); } }, 1000L);
 		} else {
 			//Log.debug("HandleAttemptFailure: Id=" + Entry.Request.Id + " | out of retries: failing download");
 
