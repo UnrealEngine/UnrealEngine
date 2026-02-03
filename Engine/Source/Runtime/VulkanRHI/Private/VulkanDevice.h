@@ -519,6 +519,11 @@ public:
 	void NotifyDeletedImage(VkImage Image, bool bRenderTarget);
 
 #if VULKAN_ENABLE_DRAW_MARKERS
+	inline PFN_vkCmdInsertDebugUtilsLabelEXT GetCmdInsertDebugLabel() const
+	{
+		return DebugMarkers.CmdInsertLabel;
+	}
+
 	PFN_vkCmdBeginDebugUtilsLabelEXT GetCmdBeginDebugLabel() const
 	{
 		return DebugMarkers.CmdBeginDebugLabel;
@@ -730,6 +735,7 @@ private:
 	struct
 	{
 		PFN_vkSetDebugUtilsObjectNameEXT	SetDebugName = nullptr;
+		PFN_vkCmdInsertDebugUtilsLabelEXT	CmdInsertLabel = nullptr;
 		PFN_vkCmdBeginDebugUtilsLabelEXT	CmdBeginDebugLabel = nullptr;
 		PFN_vkCmdEndDebugUtilsLabelEXT		CmdEndDebugLabel = nullptr;
 	} DebugMarkers;

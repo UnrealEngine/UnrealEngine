@@ -724,7 +724,27 @@ void FVulkanCommandListContext::ApplyShaderBindingLayout(VkShaderStageFlags Shad
 	}
 }
 
-
+// Inserts a Vulkan-specific end frame marker, which can be used by tools like RenderDoc to
+// identify when a frame is done when there is no native Present (e.g. with a standalone XR
+// device rendering to an offscreen buffer
+void FVulkanCommandListContext::InsertEndFrameDebugLabel()
+{
+#if VULKAN_ENABLE_DRAW_MARKERS
+	if (auto CmdDbgInsertLabel = Device.GetCmdInsertDebugLabel())
+	{
+		FTCHARToUTF8 Converter(TEXT("vr-marker,frame_end,type,application"));
+		VkDebugUtilsLabelEXT Label;
+		ZeroVulkanStruct(Label, VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT);
+		Label.pLabelName = Converter.Get();
+		const FLinearColor LColor = FLinearColor::Blue;
+		Label.color[0] = LColor.R;
+		Label.color[1] = LColor.G;
+		Label.color[2] = LColor.B;
+		Label.color[3] = LColor.A;
+		CmdDbgInsertLabel(GetCommandBuffer().GetHandle(), &Label);
+	}
+#endif //VULKAN_ENABLE_DRAW_MARKERS
+}
 
 
 TLockFreePointerListUnordered<FVulkanUploadContext, PLATFORM_CACHE_LINE_SIZE> FVulkanUploadContext::Pool;

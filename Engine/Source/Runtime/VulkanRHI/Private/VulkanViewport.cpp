@@ -755,6 +755,17 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 		}
 	}
 
+	const bool bHasCustomPresent = IsValidRef(CustomPresent);
+
+	if (bHasCustomPresent)
+	{
+		// If we don't do the actual Present call (e.g. XR device rendering to an offscreen
+		// compositor buffer), we need to manually set the end of the frame marker
+		// for tools like RenderDoc to be able to judge when the frame has ended before we submit
+		// the active command buffer below
+		Context.InsertEndFrameDebugLabel();
+	}
+
 	// Submit any accumulated commands or syncs, wait until they hit the queue so that we can present
 	Context.FlushCommands(EVulkanFlushFlags::WaitForSubmission);
 
@@ -762,7 +773,6 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 	int32 SyncInterval = 0;
 	bool bNeedNativePresent = true;
 
-	const bool bHasCustomPresent = IsValidRef(CustomPresent);
 	if (bHasCustomPresent)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_VulkanCustomPresentTime);
