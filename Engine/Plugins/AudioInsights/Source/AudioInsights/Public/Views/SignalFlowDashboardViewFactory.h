@@ -74,6 +74,7 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SWidget> OnGetSettingsMenuContent();
 		void BuildNodeDetailFiltersMenuContent(FMenuBuilder& MenuBuilder);
+		void CreateAmpDisplayModeToggle(FMenuBuilder& OutMenuBuilder);
 
 		FReply ScrollGraphViewToSelectedNode(const bool bResetZoom);
 		void ToggleGraphOrientation();
@@ -155,6 +156,7 @@ namespace UE::Audio::Insights
 		bool bGraphRequiresRefresh = false;
 		bool bAutoFocusAfterGraphRefresh = false;
 		bool bShowNodeDetails = false;
+		bool bDisplayAmpPeakInDb = true;
 	};
 } // namespace UE::Audio::Insights
 

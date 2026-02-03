@@ -36,6 +36,16 @@ namespace UE::Audio::Insights
 			return &FloatFormat;
 		};
 
+		const FNumberFormattingOptions* GetLinearAmplitudeFloatFormat() const
+		{
+			static FNumberFormattingOptions FloatFormat;
+			FloatFormat.MinimumIntegralDigits = 1;
+			FloatFormat.MaximumIntegralDigits = 3;
+			FloatFormat.MinimumFractionalDigits = 5;
+			FloatFormat.MaximumFractionalDigits = 5;
+			return &FloatFormat;
+		};
+
 		const FNumberFormattingOptions* GetLinearVolumeFloatFormat() const
 		{
 			static FNumberFormattingOptions FloatFormat;

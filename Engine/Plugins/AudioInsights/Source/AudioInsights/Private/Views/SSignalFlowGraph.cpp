@@ -3,6 +3,7 @@
 #include "Views/SSignalFlowGraph.h"
 
 #include "AudioInsightsStyle.h"
+#include "AudioInsightsUtils.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Internationalization/Text.h"
 #include "Messages/SignalFlowTraceMessages.h"
@@ -235,7 +236,7 @@ namespace UE::Audio::Insights
 			switch (ParamType)
 			{
 				case ESignalFlowNodeDetailParam::Amplitude:
-					return FSlateStyle::Get().GetLinearVolumeFloatFormat();
+					return FSlateStyle::Get().GetLinearAmplitudeFloatFormat();
 
 				case ESignalFlowNodeDetailParam::Volume:
 					return FSlateStyle::Get().GetLinearVolumeFloatFormat();
@@ -282,6 +283,7 @@ namespace UE::Audio::Insights
 		ZoomScaleFactor = InArgs._ZoomScaleFactor;
 		IsSelected = InArgs._IsSelected;
 		ShowNodeDetails = InArgs._ShowNodeDetails;
+		DisplayAmpPeakInDb = InArgs._DisplayAmpPeakInDb;
 		GraphOrientation = InArgs._GraphOrientation;
 		OnNodeSelected = InArgs._OnNodeSelected;
 
@@ -565,6 +567,11 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
+						if (ParamType == ESignalFlowNodeDetailParam::Amplitude && DisplayAmpPeakInDb.Get() == true)
+						{
+							return FText::Format(GetNodeDetailDisplayName(ParamType), AudioInsightsUtils::ConvertToDecibelsText(ParamValueOpt.GetValue()));
+						}
+
 						if (ParamType == ESignalFlowNodeDetailParam::Priority && SoundMessageUtils::IsPriorityValueSetToMax(ParamValueOpt.GetValue()))
 						{
 							return FText::Format(GetNodeDetailDisplayName(ParamType), LOCTEXT("SignalFlowGraph_NodeDetails_Max", "MAX"));
@@ -684,6 +691,7 @@ namespace UE::Audio::Insights
 		HorizontalScrollBox = InArgs._HorizontalScrollBox;
 		VerticalScrollBox = InArgs._VerticalScrollBox;
 		ShowNodeDetails = InArgs._ShowNodeDetails;
+		DisplayAmpPeakInDb = InArgs._DisplayAmpPeakInDb;
 		OnNodeSelected = InArgs._OnNodeSelected;
 
 		Clipping = EWidgetClipping::ClipToBounds;
@@ -1245,6 +1253,10 @@ namespace UE::Audio::Insights
 			.ShowNodeDetails_Lambda([this]()
 			{
 				return ShowNodeDetails.Get();
+			})
+			.DisplayAmpPeakInDb_Lambda([this]()
+			{
+				return DisplayAmpPeakInDb.Get();
 			})
 			.GraphOrientation_Lambda([this]()
 			{

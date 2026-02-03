@@ -14,6 +14,7 @@
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SSeparator.h"
 
 #if WITH_EDITOR
@@ -457,6 +458,8 @@ namespace UE::Audio::Insights
 
 		MenuBuilder.BeginSection("SignalFlowSettingActions", LOCTEXT("AudioDashboard_SignalFlow_Settings_HeaderText", "Settings"));
 		{
+			CreateAmpDisplayModeToggle(MenuBuilder);
+
 			MenuBuilder.AddMenuEntry(Commands.GetToggleHorizontalViewCommand());
 
 			MenuBuilder.AddMenuEntry(Commands.GetShowNodeDetailsCommand());
@@ -526,6 +529,60 @@ namespace UE::Audio::Insights
 				EUserInterfaceActionType::ToggleButton
 			);
 		}
+	}
+
+	void FSignalFlowDashboardViewFactory::CreateAmpDisplayModeToggle(FMenuBuilder& OutMenuBuilder)
+	{
+		OutMenuBuilder.AddMenuEntry(
+			FUIAction(FExecuteAction::CreateLambda([this]()
+			{
+				bDisplayAmpPeakInDb = !bDisplayAmpPeakInDb;
+#if WITH_EDITOR
+				FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+			})),
+
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Margin(FMargin(0.0, 4.0, 5.0, 0.0))
+				.Text(LOCTEXT("AudioDashboard_SignalFlow_Settings_AmpPeakDisplayMode_Text", "Amp (Peak) Display Mode"))
+			]
+
+			+ SHorizontalBox::Slot()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			.AutoWidth()
+			[
+				SNew(SSegmentedControl<bool>)
+				.OnValueChanged_Lambda([this](bool bInValue)
+				{
+					bDisplayAmpPeakInDb = bInValue;
+#if WITH_EDITOR
+					FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+				})
+				.Value_Lambda([this]
+				{
+					return bDisplayAmpPeakInDb;
+				})
+					
+				// Decibels mode
+				+ SSegmentedControl<bool>::Slot(true)
+				.Text(LOCTEXT("AudioDashboard_SignalFlow_Settings_AmpDisplayMode_dB_Text", "dB"))
+				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_Settings_AmpDisplayMode_dB_ToolTipText", "Displays amplitude values in decibels."))
+				
+				// Linear mode
+				+ SSegmentedControl<bool>::Slot(false)
+				.Text(LOCTEXT("AudioDashboard_SignalFlow_Settings_AmpDisplayMode_Linear_Text", "Lin"))
+				.ToolTip(LOCTEXT("AudioDashboard_SignalFlow_Settings_AmpDisplayMode_Linear_TooltipText", "Displays amplitude values in linear scale."))
+			],
+			NAME_None /*InExtensionHook*/,
+			LOCTEXT("AudioDashboard_SignalFlow_Settings_AmpPeakDisplayMode_ToolTipText", "Switches the amplitude display mode between decibels or linear scale."),
+			EUserInterfaceActionType::CollapsedButton
+		);
 	}
 
 	FReply FSignalFlowDashboardViewFactory::ScrollGraphViewToSelectedNode(const bool bResetZoom)
@@ -754,6 +811,10 @@ namespace UE::Audio::Insights
 					.ShowNodeDetails_Lambda([this]()
 					{
 						return bShowNodeDetails;
+					})
+					.DisplayAmpPeakInDb_Lambda([this]()
+					{
+						return bDisplayAmpPeakInDb;
 					})
 				]
 			]
@@ -1702,6 +1763,7 @@ namespace UE::Audio::Insights
 
 		bShowNodeDetails = InSettings.bShowNodeDetails;
 		NodeDetailFilters = InSettings.NodeDetailFilters;
+		bDisplayAmpPeakInDb = InSettings.AmplitudeDisplayMode == EAudioAmplitudeDisplayMode::Decibels;
 	}
 
 	void FSignalFlowDashboardViewFactory::OnWriteEditorSettings(FSignalFlowSettings& OutSettings)
@@ -1714,6 +1776,7 @@ namespace UE::Audio::Insights
 
 		OutSettings.bShowNodeDetails = bShowNodeDetails;
 		OutSettings.NodeDetailFilters = NodeDetailFilters;
+		OutSettings.AmplitudeDisplayMode = bDisplayAmpPeakInDb ? EAudioAmplitudeDisplayMode::Decibels : EAudioAmplitudeDisplayMode::Linear;
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Audio::Insights

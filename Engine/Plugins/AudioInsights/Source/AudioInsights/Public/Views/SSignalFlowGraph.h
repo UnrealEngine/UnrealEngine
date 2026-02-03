@@ -40,6 +40,7 @@ namespace UE::Audio::Insights
 			_ZoomScaleFactor(1.0f),
 			_IsSelected(false),
 			_ShowNodeDetails(false),
+			_DisplayAmpPeakInDb(true),
 			_GraphOrientation(EOrientation::Orient_Vertical)
 		{
 		}
@@ -53,6 +54,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(float, ZoomScaleFactor)
 		SLATE_ATTRIBUTE(bool, IsSelected)
 		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
+		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
 		SLATE_ATTRIBUTE(EOrientation, GraphOrientation)
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 
@@ -90,6 +92,7 @@ namespace UE::Audio::Insights
 		TAttribute<float> ZoomScaleFactor;
 		TAttribute<bool> IsSelected;
 		TAttribute<bool> ShowNodeDetails;
+		TAttribute<bool> DisplayAmpPeakInDb;
 		TAttribute<EOrientation> GraphOrientation;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
@@ -152,6 +155,7 @@ namespace UE::Audio::Insights
 			: _ListSource(nullptr)
 			, _NodeDetailFilterSettings(nullptr)
 			, _ShowNodeDetails(false)
+			, _DisplayAmpPeakInDb(true)
 		{
 		}
 
@@ -163,6 +167,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(TWeakPtr<SScrollBox>, HorizontalScrollBox)
 		SLATE_ATTRIBUTE(TWeakPtr<SScrollBox>, VerticalScrollBox)
 		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
+		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
 
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 
@@ -242,6 +247,7 @@ namespace UE::Audio::Insights
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> SelectedItem;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> ActiveAudioDeviceEntry;
 		TAttribute<bool> ShowNodeDetails;
+		TAttribute<bool> DisplayAmpPeakInDb;
 
 		TAttribute<TWeakPtr<SScrollBox>> HorizontalScrollBox;
 		TAttribute<TWeakPtr<SScrollBox>> VerticalScrollBox;

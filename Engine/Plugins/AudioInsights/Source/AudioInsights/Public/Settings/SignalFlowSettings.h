@@ -5,6 +5,7 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Engine/DeveloperSettings.h"
 #include "Messages/SignalFlowEntryKey.h"
+#include "Settings/SoundDashboardSettings.h"
 #include "Styling/SlateTypes.h"
 
 #include "SignalFlowSettings.generated.h"
@@ -64,6 +65,10 @@ USTRUCT()
 struct FSignalFlowSettings
 {
 	GENERATED_BODY()
+
+	/** Toggles between decibel/linear scales when displaying amplitude (peak) values inside the signal flow graph. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (DisplayName = "Amp (Peak) Display Mode"))
+	EAudioAmplitudeDisplayMode AmplitudeDisplayMode = EAudioAmplitudeDisplayMode::Decibels;
 
 	/** Toggles between horizontally/vertically orienting the Signal Flow graph. */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
