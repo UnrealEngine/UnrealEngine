@@ -21,7 +21,7 @@ struct FAnimGraphBuilderContext
 {
 private:
 	friend FAnimGraphFactory;
-	friend ::FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
+	friend FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
 
 	// Builds a graph using the populated TraitWriter and VariableStructs
 	UAFANIMGRAPH_API const UUAFAnimGraph* Build();
