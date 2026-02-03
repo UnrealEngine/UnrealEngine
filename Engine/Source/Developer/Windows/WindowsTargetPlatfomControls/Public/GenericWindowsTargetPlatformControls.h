@@ -15,6 +15,7 @@
 #endif
 #include "SteamDeck/SteamDeckDevice.h"
 #include "GenericWindowsTargetPlatformSettings.h"
+#include "RemoteWindowsDevice.h"
 
 // IWYU pragma: end_exports
 
@@ -45,11 +46,12 @@ public:
 		// only add local device if actually running on Windows
 		LocalDevice = MakeShareable(new TTargetDevice(*this));
 
-		// quick solution to not having WinGDK steamdeck devices
+		// quick solution to not having WinGDK devices
 		if (this->PlatformName().StartsWith(TEXT("Windows")))
 		{
-			// Check if we have any SteamDeck devices around
+			// Check if we have any SteamDeck or other remote devices around
 			SteamDevices = TSteamDeckDevice<FLocalPcTargetDevice>::DiscoverDevices(*this, TEXT("Proton"));
+			RemoteDevices = FRemoteWindowsDevice::DiscoverDevices(*this);
 		}
 #endif
 		GenericWindowsTargetPlatformSettings = (TSuperSettings*)TargetPlatformSettings;
@@ -74,6 +76,14 @@ public:
 			if (SteamDeck.IsValid())
 			{
 				OutDevices.Add(SteamDeck);
+			}
+		}
+
+		for (const ITargetDevicePtr& RemoteDevice : RemoteDevices)
+		{
+			if (RemoteDevice.IsValid())
+			{
+				OutDevices.Add(RemoteDevice);
 			}
 		}
 	}
@@ -105,6 +115,14 @@ public:
 			if (SteamDeck.IsValid() && DeviceId == SteamDeck->GetId())
 			{
 				return SteamDeck;
+			}
+		}
+
+		for (const ITargetDevicePtr& RemoteDevice : RemoteDevices)
+		{
+			if (RemoteDevice.IsValid() && DeviceId == RemoteDevice->GetId())
+			{
+				return RemoteDevice;
 			}
 		}
 
@@ -178,6 +196,7 @@ private:
 	ITargetDevicePtr LocalDevice;
 
 	TArray<ITargetDevicePtr> SteamDevices;
+	TArray<ITargetDevicePtr> RemoteDevices;
 
 	TSuperSettings* GenericWindowsTargetPlatformSettings;
 };

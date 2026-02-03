@@ -44,6 +44,7 @@ public class Win64Platform : Platform
 			Devices.Add(LocalMachine);
 
 			Devices.AddRange(SteamDeckSupport.GetDevices(UnrealTargetPlatform.Win64));
+			Devices.AddRange(RemoteWinSupport.GetDevices(UnrealTargetPlatform.Win64));
 		}
 
 		return Devices.ToArray();
@@ -51,10 +52,14 @@ public class Win64Platform : Platform
 
 	public override void Deploy(ProjectParams Params, DeploymentContext SC)
 	{
-		// We only care about deploying for SteamDeck
+		// We only care about deploying for SteamDeck or other remote devices
 		if (Params.Devices.Count == 1 && GetDevices().FirstOrDefault(x => x.Id == Params.DeviceNames[0])?.Type == "SteamDeck")
 		{
 			SteamDeckSupport.Deploy(UnrealTargetPlatform.Win64, Params, SC);
+		}
+		else if (Params.Devices.Count > 0 && GetDevices().FirstOrDefault(x => Params.DeviceNames.Contains(x.Id))?.Type == "RemoteWin")
+		{
+			RemoteWinSupport.Deploy(PlatformType, Params, SC);
 		}
 	}
 
@@ -63,6 +68,10 @@ public class Win64Platform : Platform
 		if (Params.Devices.Count == 1 && GetDevices().FirstOrDefault(x => x.Id == Params.DeviceNames[0])?.Type == "SteamDeck")
 		{
 			return SteamDeckSupport.RunClient(UnrealTargetPlatform.Win64, ClientRunFlags, ClientApp, ClientCmdLine, Params);
+		}
+		else if (Params.Devices.Count > 0 && GetDevices().FirstOrDefault(x => Params.DeviceNames.Contains(x.Id))?.Type == "RemoteWin")
+		{
+			return RemoteWinSupport.RunClient(PlatformType, ClientRunFlags, ClientApp, ClientCmdLine, Params);
 		}
 
 		return base.RunClient(ClientRunFlags, ClientApp, ClientCmdLine, Params);
