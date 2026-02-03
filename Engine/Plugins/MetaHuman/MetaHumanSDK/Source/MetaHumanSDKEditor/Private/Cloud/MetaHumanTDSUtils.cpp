@@ -12,13 +12,15 @@
 #include "Logging/StructuredLog.h"
 #include "HAL/IConsoleManager.h"
 
+#include "Cloud/MetaHumanCloudServicesSettings.h"
+
 DEFINE_LOG_CATEGORY(LogMetaHumanTDSUtils);
 
 namespace UE::MetaHuman::TDSUtils
 {
 
-FScopedExchangeCodeHandler::FScopedExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientID)
-	: FExchangeCodeHandler(InTemplateHost, InTemplateName, InClientID)
+FScopedExchangeCodeHandler::FScopedExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId)
+	: FExchangeCodeHandler(InTemplateHost, InTemplateName, InClientId)
 {
 	Acquire();
 }
@@ -39,6 +41,99 @@ namespace Private
 		Request->SetURL(InUrl);
 
 		return Request;
+	}
+
+	/**
+	 * Puts given TDS future into flight and waits until it's completed.
+	 */
+	template<typename TFutureType, typename TFunc>
+	void PutInFlight(const FString& InMethodName, TFuture<TFutureType>&& InFuture, TFunc InCallback)
+	{
+		UE_LOGFMT(LogMetaHumanTDSUtils, Display, "Calling {TDSMethod}", InMethodName);
+
+		if (!InFuture.IsValid())
+		{
+			UE_LOGFMT(LogMetaHumanTDSUtils, Error, "Unable to execute call {TDSMethod}, invalid arguments", InMethodName);
+			return;
+		}
+
+		bool bInFlight = true;
+
+		InFuture.Next([&bInFlight, InCallback](const auto&... Args) mutable
+			{
+				bInFlight = false;
+				InCallback(Forward<decltype(Args)>(Args)...);
+			});
+
+		while (bInFlight)
+		{
+			FHttpModule::Get().GetHttpManager().Tick(0.1f);
+			FPlatformProcess::Sleep(0.05f);
+		}
+	}
+
+	bool AcquireAccount_Sync(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId, FString& OutAccountId)
+	{
+		PutInFlight(TEXT("AcquireAccount"), AcquireAccount(InTemplateHost, InTemplateName), [&OutAccountId](const FTdsAcquireAccountResult& Result)
+		{
+			if (Result.HasError())
+			{
+				UE_LOGFMT(LogMetaHumanTDSUtils, Error, "TDS acquire account error: {ErrorMessage}", Result.GetError());
+				return;
+			}
+
+			const FMetaHumanTDSAcquiredAccountInfo& AccountInfo = Result.GetValue();
+
+			UE_LOGFMT(LogMetaHumanTDSUtils, Display, "Using TDS account ID: {AccountId}, email: {Email}", AccountInfo.EpicAccountId, AccountInfo.Email);
+			OutAccountId = AccountInfo.EpicAccountId;
+		});
+
+		return !OutAccountId.IsEmpty();
+	}
+
+	bool GetExchangeCode_Sync(const FString& InTemplateHost, const FString& InAccoundId, const FString& InClientId, FString& OutExchangeCode)
+	{
+		PutInFlight(TEXT("GetExchangeCode"), GetExchangeCode(InTemplateHost, InAccoundId, InClientId), [&OutExchangeCode](const FTdsGetExchangeCodeResult& Result)
+		{
+			if (Result.HasError())
+			{
+				UE_LOGFMT(LogMetaHumanTDSUtils, Error, "TDS get exchange code error: {ErrorMessage}", Result.GetError());
+				return;
+			}
+
+			UE_LOGFMT(LogMetaHumanTDSUtils, Display, "Exchange code successfully obtained");
+			OutExchangeCode = Result.GetValue();
+		});
+
+		return !OutExchangeCode.IsEmpty();
+	}
+
+	bool ReleaseAccount_Sync(const FString& InTemplateHost, const FString& InAccountId)
+	{
+		bool bReleaseOk = false;
+
+		PutInFlight(TEXT("ReleaseAccount"), ReleaseAccount(InTemplateHost, InAccountId), [&bReleaseOk](const FTdsReleaseAccountResult& Result)
+		{
+			if (Result.HasError())
+			{
+				UE_LOGFMT(LogMetaHumanTDSUtils, Error, "TDS release account error: {ErrorMessage}", Result.GetError());
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanTDSUtils, Display, "TDS account successfully released");
+				bReleaseOk = true;
+			}
+		});
+
+		return bReleaseOk;
+	}
+
+	void UpdateExchangeCodeCvar(const FString& InExchangeCode)
+	{
+		if (IConsoleVariable* const ExchangeCodeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("MetaHuman.Cloud.Config.ExchangeCode")))
+		{
+			ExchangeCodeCVar->Set(*InExchangeCode);
+		}
 	}
 }
 
@@ -244,10 +339,10 @@ TFuture<FTdsReleaseAccountResult> ReleaseAccount(const FString& InTemplateHost, 
 class FExchangeCodeHandler::FImpl
 {
 public:
-	FImpl(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientID)
+	FImpl(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId)
 		: TemplateHost(InTemplateHost)
 		, TemplateName(InTemplateName)
-		, ClientID(InClientID)
+		, ClientId(InClientId)
 	{
 	}
 
@@ -256,33 +351,13 @@ public:
 		SetExchangeCode(TEXT(""));
 		EpicAccountId.Empty();
 
-		// Set account to be used
-		PutInFlight(TEXT("AcquireAccount"), AcquireAccount(TemplateHost, TemplateName), [this](const FTdsAcquireAccountResult& Result)
+		if (Private::AcquireAccount_Sync(TemplateHost, TemplateName, ClientId, EpicAccountId))
 		{
-			if (Result.HasError())
+			if (Private::GetExchangeCode_Sync(TemplateHost, EpicAccountId, ClientId, ExchangeCode))
 			{
-				UE_LOGFMT(LogMetaHumanTDSUtils, Error, "TDS acquire account error: {ErrorMessage}", Result.GetError());
-				return;
+				SetExchangeCode(ExchangeCode);
 			}
-
-			const FMetaHumanTDSAcquiredAccountInfo& AccountInfo = Result.GetValue();
-
-			EpicAccountId = AccountInfo.EpicAccountId;
-			UE_LOGFMT(LogMetaHumanTDSUtils, Display, "Using TDS account ID: {AccountId}, email: {Email}", EpicAccountId, AccountInfo.Email);
-
-			// Get the exchange code for the account ID
-			PutInFlight(TEXT("GetExchangeCode"), GetExchangeCode(TemplateHost, EpicAccountId, ClientID), [this](const FTdsGetExchangeCodeResult& Result)
-			{
-				if (Result.HasError())
-				{
-					UE_LOGFMT(LogMetaHumanTDSUtils, Error, "TDS get exchange code error: {ErrorMessage}", Result.GetError());
-					return;
-				}
-
-				UE_LOGFMT(LogMetaHumanTDSUtils, Display, "Exchange code successfully obtained");
-				SetExchangeCode(Result.GetValue());
-			});
-		});
+		}
 	}
 
 	bool HasExchangeCode() const
@@ -301,24 +376,13 @@ public:
 			return;
 		}
 
-		PutInFlight(TEXT("ReleaseAccount"), ReleaseAccount(TemplateHost, EpicAccountId), [this](const FTdsReleaseAccountResult& Result)
-		{
-			if (Result.HasError())
-			{
-				UE_LOGFMT(LogMetaHumanTDSUtils, Error, "TDS release account error: {ErrorMessage}", Result.GetError());
-			}
-			else
-			{
-				EpicAccountId.Empty();
-				UE_LOGFMT(LogMetaHumanTDSUtils, Display, "TDS account successfully released");
-			}
-		});
+		Private::ReleaseAccount_Sync(TemplateHost, EpicAccountId);
 	}
 
 private:
 	FString TemplateHost;
 	FString TemplateName;
-	FString ClientID;
+	FString ClientId;
 
 	// Account that we're currently operating on.
 	FString EpicAccountId;
@@ -331,51 +395,13 @@ private:
 	 */
 	void SetExchangeCode(const FString& InExchangeCode)
 	{
-		if (ExchangeCode == InExchangeCode)
-		{
-			return;
-		}
-
 		ExchangeCode = InExchangeCode;
-
-		if (IConsoleVariable* const ExchangeCodeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("MetaHuman.Cloud.Config.ExchangeCode")))
-		{
-			ExchangeCodeCVar->Set(*ExchangeCode);
-		}
-	}
-
-	/**
-	 * Puts given TDS future into flight and waits until it's completed.
-	 */
-	template<typename TFutureType, typename TFunc>
-	void PutInFlight(const FString& InMethodName, TFuture<TFutureType>&& InFuture, TFunc InCallback)
-	{
-		UE_LOGFMT(LogMetaHumanTDSUtils, Display, "Calling {TDSMethod}", InMethodName);
-
-		if (!InFuture.IsValid())
-		{
-			UE_LOGFMT(LogMetaHumanTDSUtils, Error, "Unable to execute call {TDSMethod}, invalid arguments", InMethodName);
-			return;
-		}
-
-		bool bInFlight = true;
-
-		InFuture.Next([&bInFlight, InCallback](const auto&... Args) mutable
-		{
-			bInFlight = false;
-			InCallback(Forward<decltype(Args)>(Args)...);
-		});
-
-		while (bInFlight)
-		{
-			FHttpModule::Get().GetHttpManager().Tick(0.1f);
-			FPlatformProcess::Sleep(0.05f);
-		}
+		Private::UpdateExchangeCodeCvar(ExchangeCode);
 	}
 };
 
-FExchangeCodeHandler::FExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientID)
-	: Impl(MakeUnique<FExchangeCodeHandler::FImpl>(InTemplateHost, InTemplateName, InClientID))
+FExchangeCodeHandler::FExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId)
+	: Impl(MakeUnique<FExchangeCodeHandler::FImpl>(InTemplateHost, InTemplateName, InClientId))
 {
 }
 
@@ -397,3 +423,43 @@ bool FExchangeCodeHandler::HasExchangeCode() const
 }
 
 } // namespace UE::MetaHuman::TDSUtils
+
+FString UMetaHumanTDSUtils::AcquireTdsAccount(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId)
+{
+	using namespace UE::MetaHuman::TDSUtils::Private;
+
+	FString ClientId = InClientId;
+
+	if (ClientId.IsEmpty())
+	{
+		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
+
+		ClientId = Settings->ProdEosConstants.ClientCredentialsId;
+	}
+
+	UpdateExchangeCodeCvar(TEXT(""));
+	FString AccountId;
+
+	if (AcquireAccount_Sync(InTemplateHost, InTemplateName, ClientId, AccountId))
+	{
+		FString ExchangeCode;
+
+		if (GetExchangeCode_Sync(InTemplateHost, AccountId, ClientId, ExchangeCode))
+		{
+			UpdateExchangeCodeCvar(ExchangeCode);
+			
+			return AccountId;
+		}
+	}
+
+	return {};
+}
+
+bool UMetaHumanTDSUtils::ReleaseTdsAccount(const FString& InTemplateHost, const FString& InAccountId)
+{
+	using namespace UE::MetaHuman::TDSUtils::Private;
+
+	UpdateExchangeCodeCvar(TEXT(""));
+	
+	return ReleaseAccount_Sync(InTemplateHost, InAccountId);
+}

@@ -6,6 +6,8 @@
 #include "Templates/ValueOrError.h"
 #include "Delegates/Delegate.h"
 #include "Async/Future.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "MetaHumanTDSUtils.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMetaHumanTDSUtils, Log, All);
 
@@ -45,7 +47,7 @@ namespace UE::MetaHuman::TDSUtils
 	class FExchangeCodeHandler
 	{
 	public:
-		UE_API FExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientID);
+		UE_API FExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId);
 		UE_API virtual ~FExchangeCodeHandler();
 
 		/**
@@ -75,10 +77,40 @@ namespace UE::MetaHuman::TDSUtils
 	class FScopedExchangeCodeHandler : public FExchangeCodeHandler
 	{
 	public:
-		UE_API FScopedExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientID);
+		UE_API FScopedExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId);
 		UE_API virtual ~FScopedExchangeCodeHandler();
 	};
-
 }
+
+/**
+ * Utility class for acquiring and releasing TDS accounts.
+ */
+UCLASS()
+class UE_API UMetaHumanTDSUtils : public UBlueprintFunctionLibrary
+{
+public:
+	GENERATED_BODY()
+
+	/**
+	 * Acquires a TDS account and sets the exchange code to be used for authentication.
+	 * 
+	 * @param InTemplateHost	Address of the TDS service
+	 * @param InTemplateName	Template name of the TDS account
+	 * @param InClientId	Service application ID to target. Set to empty to use the default
+	 * @return	Accound ID of acquired TDS account.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|TDS")
+	static FString AcquireTdsAccount(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientId = FString(TEXT("")));
+
+	/**
+	 * Releases the account back to the pool.
+	 * 
+	 * @param InTemplateHost	Address of the TDS service
+	 * @param InAccountId	Account ID to release
+	 * @return True if account was released, false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|TDS")
+	static bool ReleaseTdsAccount(const FString& InTemplateHost, const FString& InAccountId);
+};
 
 #undef UE_API
