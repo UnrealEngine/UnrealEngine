@@ -420,7 +420,7 @@ public:
 	) = 0;
 
 
-	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	// Experimental 5.8
 	struct FUpdateSoftSelectionConfig
 	{
 		// When false, this serves as a hint to the call that cached data used to build the selection might be reusable,
