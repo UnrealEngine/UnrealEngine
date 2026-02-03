@@ -766,9 +766,10 @@ public:
 	 * Pre-install any required game feature data, which can be useful for larger payloads. 
 	 * This does not instantiate any GFP although it is safe to do so before this finishes. 
 	 * This doesn't not resolve any dependencies, PluginURLs should contain all dependencies.
+	 * If bWaitForBundlesToRelease is true, OnComplete will not be called until the bundles have been released
 	 */
 	UE_API TSharedRef<FGameFeaturePluginPredownloadHandle> PredownloadGameFeaturePlugins(TConstArrayView<FString> PluginURLs, 
-		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr);
+		TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete = nullptr, TUniqueFunction<void(float)> OnProgress = nullptr, bool bWaitForBundlesToRelease = false);
 	friend struct FGameFeaturePluginPredownloadContext;
 
 	/** Determine the initial feature state for a built-in plugin */
