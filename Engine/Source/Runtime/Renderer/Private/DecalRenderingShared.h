@@ -144,17 +144,19 @@ private:
 
 struct FDecalViewInfo
 {
-	FDecalViewInfo(int32 InViewOffset, int32 InViewIndex, EDecalRenderStage InRenderStage, EDecalRenderTargetMode InRenderTargetMode) :
+	FDecalViewInfo(int32 InViewOffset, int32 InViewIndex, EDecalRenderStage InRenderStage, EDecalRenderTargetMode InRenderTargetMode, const TConstArrayView<const FVisibleDecal*>& InRelevantDeferredDecals) :
 		ViewOffset(InViewOffset),
 		ViewIndex(InViewIndex),
 		RenderStage(InRenderStage),
-		RenderTargetMode(InRenderTargetMode)
+		RenderTargetMode(InRenderTargetMode),
+		RelevantDeferredDecals(InRelevantDeferredDecals)
 	{
 	}
 	int32 ViewOffset;
 	int32 ViewIndex;
 	EDecalRenderStage RenderStage;
 	EDecalRenderTargetMode RenderTargetMode;
+	TConstArrayView<const FVisibleDecal*> RelevantDeferredDecals;
 };
 /**
  * Shared deferred decal functionality.

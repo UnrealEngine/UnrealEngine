@@ -45,6 +45,11 @@ static bool DoesPlatformSupportDecals(EShaderPlatform ShaderPlatform)
 	return true;
 }
 
+TConstArrayView<const FVisibleDecal*> FMobileSceneRenderer::GetRelevantDeferredDecals(int32 DecalViewOffset, int32 ViewIndex, EDecalRenderStage DecalRenderStage)
+{
+	return DecalVisibilityTaskData ? DecalVisibilityTaskData->FinishRelevantDecals(DecalViewOffset, ViewIndex, DecalRenderStage) : TConstArrayView<const FVisibleDecal*>();
+}
+
 void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const FDecalViewInfo& DecalViewInfo, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
 {
 	if (!DoesPlatformSupportDecals(View.GetShaderPlatform()) || !View.Family->EngineShowFlags.Decals || View.bIsPlanarReflection)
@@ -64,7 +69,7 @@ void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& 
 	}
 
 	// Deferred decals
-	if (DecalVisibilityTaskData != nullptr)
+	if (DecalViewInfo.RelevantDeferredDecals.Num() > 0)
 	{
 		SCOPED_DRAW_EVENT(RHICmdList, Decals);
 		RenderDeferredDecalsMobile(RHICmdList, View, DecalViewInfo);
@@ -73,10 +78,9 @@ void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& 
 
 void FMobileSceneRenderer::RenderDeferredDecalsMobile(FRHICommandList& RHICmdList, const FViewInfo& View, const FDecalViewInfo& DecalViewInfo)
 {
-	TConstArrayView<const FVisibleDecal*> RelevantDecals = DecalVisibilityTaskData->FinishRelevantDecals(DecalViewInfo.ViewOffset, DecalViewInfo.ViewIndex, DecalViewInfo.RenderStage);
 	FRelevantDecalList SortedDecals;
 
-	for (const FVisibleDecal* VisibleDecal : RelevantDecals)
+	for (const FVisibleDecal* VisibleDecal : DecalViewInfo.RelevantDeferredDecals)
 	{
 		if (DecalViewInfo.RenderTargetMode == DecalRendering::GetRenderTargetMode(View.GetShaderPlatform(), VisibleDecal->BlendDesc, DecalViewInfo.RenderStage))
 		{
