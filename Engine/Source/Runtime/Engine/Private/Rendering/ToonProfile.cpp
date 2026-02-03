@@ -483,16 +483,16 @@ FToonProfileStruct::FToonProfileStruct()
 
 	DiffuseDitherPattern = nullptr;
 	DiffuseDitherPatternStrength = 0.0f;	// By default, skip sampling dither pattern.
-	DiffuseDitherPatternSize = 0.1f;
+	DiffuseDitherPatternSize = 1.0f;
 
 	SpecularDitherPattern = nullptr;
 	SpecularDitherPatternStrength = 0.0f;	// By default, skip sampling dither pattern.
-	SpecularDitherPatternSize = 0.1f;
+	SpecularDitherPatternSize = 1.0f;
 
 	ShadowExtinctionCoefficient = 10.0f;	// Default extinction coefficients that work well.
 
 	ShadowHatchingPattern = nullptr;
-	ShadowHatchingPatternSize = 0.1f;
+	ShadowHatchingPatternSize = 1.0f;
 	ShadowHatchingPatternStrength = 1.0f;
 
 	AddPointToCurve(ShadowRamp, 0.00, 0.0);

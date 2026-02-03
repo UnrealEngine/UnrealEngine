@@ -45,7 +45,7 @@ struct FToonProfileStruct
 	/**
 	 * The size on screen of the dithering pattern.
 	 */
-	UPROPERTY(Category = "Diffuse", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	UPROPERTY(Category = "Diffuse", EditAnywhere, meta = (UIMin = 1.0, UIMax = 10.0, ClampMin = 1.0))
 	float DiffuseDitherPatternSize;
 
 	/**
@@ -69,7 +69,7 @@ struct FToonProfileStruct
 	/**
 	 * The size on screen of the dithering pattern.
 	 */
-	UPROPERTY(Category = "Specular", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	UPROPERTY(Category = "Specular", EditAnywhere, meta = (UIMin = 1.0, UIMax = 10.0, ClampMin = 1.0))
 	float SpecularDitherPatternSize;
 
 	/**
@@ -95,7 +95,7 @@ struct FToonProfileStruct
 	/**
 	 * The size on screen of the shadow hatching pattern.
 	 */
-	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (UIMin = 1.0, UIMax = 10.0, ClampMin = 1.0))
 	float ShadowHatchingPatternSize;
 
 	/**
