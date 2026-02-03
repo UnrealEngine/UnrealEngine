@@ -609,23 +609,36 @@ void FPropertyEditor::ToggleEditConditionState()
 	PropertyNode->NotifyPreChange( PropertyNode->GetProperty(), PropertyUtilities->GetNotifyHook() );
 
 	PropertyNode->ToggleEditConditionState();
-
-	const FComplexPropertyNode* ComplexParentNode = PropertyNode->FindComplexParent();
-
-	TArray<TMap<FString,int32>> ArrayIndicesPerObject;
-	ArrayIndicesPerObject.AddDefaulted(ComplexParentNode->GetInstancesNum());
-
+	
 	TArray<UObject*> InstanceObjects;
-	InstanceObjects.Reserve(ComplexParentNode->GetInstancesNum());
-	for (int32 ObjectIndex = 0; ObjectIndex < ComplexParentNode->GetInstancesNum(); ++ObjectIndex)
+
+	const FPropertyNode* Cur = &PropertyNode.Get();
+	const FComplexPropertyNode* Found = nullptr;
+
+	TArray<TMap<FString, int32>> ArrayIndicesPerObject;
+	while( InstanceObjects.Num() == 0 )
 	{
-		FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[ObjectIndex], &PropertyNode.Get());
-		if (TWeakObjectPtr<UObject> Object = ComplexParentNode->GetInstanceAsUObject(ObjectIndex); Object.IsValid())
+		Found = Cur->AsComplexNode();
+		if( Found )
 		{
-			InstanceObjects.Add(Object.Get());
+			ArrayIndicesPerObject.AddDefaulted(Found->GetInstancesNum());
+			for (int32 ObjectIndex = 0; ObjectIndex < Found->GetInstancesNum(); ++ObjectIndex)
+			{
+				FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[ObjectIndex], &PropertyNode.Get());
+				if (TWeakObjectPtr<UObject> Object = Found->GetInstanceAsUObject(ObjectIndex); Object.IsValid())
+				{
+					InstanceObjects.Add(Object.Get());
+				}
+			}
+		}
+		Cur = Cur->GetParentNode();
+		if( !Cur )
+		{
+			// There is a break in the parent chain
+			break;
 		}
 	}
-
+	
 	FPropertyChangedEvent ChangeEvent(PropertyNode->GetProperty(), EPropertyChangeType::ToggleEditable, InstanceObjects);
 	ChangeEvent.SetArrayIndexPerObject(ArrayIndicesPerObject);
 	PropertyNode->NotifyPostChange( ChangeEvent, PropertyUtilities->GetNotifyHook() );
