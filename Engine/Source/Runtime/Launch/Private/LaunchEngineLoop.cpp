@@ -2017,12 +2017,12 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		};
 		
 		// UE-230629: On mac UnrealLightmass this would cause assert on main thread
-#if PLATFORM_MAC
+#if PLATFORM_MAC && WITH_APPLICATION_CORE
 		if (!FMacPlatformApplicationMisc::IsMainThread())
 		{
 #endif
 		FTaskTagScope scope(ETaskTag::EStaticInit);
-#if PLATFORM_MAC
+#if PLATFORM_MAC && WITH_APPLICATION_CORE
 		}
 #endif
 
