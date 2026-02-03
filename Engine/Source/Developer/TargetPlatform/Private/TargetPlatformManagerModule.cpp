@@ -1677,7 +1677,14 @@ private:
 
 		if (!Modules.Num())
 		{
+#if IS_PROGRAM
+			// Only log this information to file, but don't report this as an error for standalone programs.
+			//   UnrealPak for instance loads TPM to request shader formats only, but doesn't care about audio formats.
+			//   The only format UnrealPak is built against is MetalShaderFormat to check whether native shader libs are supported.
+			UE_LOG(LogTargetPlatformManager, Log, TEXT("No target %s formats found!"), HelperType::GetFormatDesc());
+#else
 			UE_LOG(LogTargetPlatformManager, Error, TEXT("No target %s formats found!"), HelperType::GetFormatDesc());
+#endif
 		}
 
 		for (int32 Index = 0; Index < Modules.Num(); Index++)

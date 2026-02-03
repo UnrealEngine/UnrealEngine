@@ -17,17 +17,18 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderCore.h"
 #include "Stats/Stats.h"
 #include "Serialization/StaticMemoryReader.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "IO/IoDispatcherBackend.h"
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 #include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "Templates/Greater.h"
 #endif
 
@@ -157,7 +158,7 @@ bool FSerializedShaderArchive::FindOrAddShaderMapNonEditorInternal(const FSHAHas
 bool FSerializedShaderArchive::FindOrAddShaderMap(const FSHAHash& Hash, int32& OutIndex,
 	const FShaderMapAssetPaths* AssociatedAssets)
 {
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	FShaderMapAssetPaths Buffer;
 	if (!AssociatedAssets)
 	{
@@ -169,7 +170,7 @@ bool FSerializedShaderArchive::FindOrAddShaderMap(const FSHAHash& Hash, int32& O
 #endif
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FSHAHash& Hash, int32& OutIndex,
 	const FShaderMapAssetPaths* AssociatedAssets, ECookShaderLibrarySource CookSource)
 {
@@ -284,7 +285,7 @@ bool FSerializedShaderArchive::FindOrAddShader(const FSHAHash& Hash, int32& OutI
 		ShaderEntries.AddDefaulted();
 		check(ShaderEntries.Num() == ShaderHashes.Num());
 		ShaderHashTable.Add(Key, OutIndex);
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 		ShaderTypes.AddDefaulted();
 		checkf(ShaderTypes.Num() == ShaderEntries.Num(), TEXT("Mismatch in number of shader (%d) and shader type (%d) entries when adding shader to archive"), ShaderEntries.Num(), ShaderTypes.Num());
 #endif
@@ -302,13 +303,13 @@ void FSerializedShaderArchive::RemoveLastAddedShader()
 	ShaderHashTable.Remove(Key, ShaderIndex);
 	ShaderHashes.RemoveAt(ShaderIndex);
 	ShaderEntries.RemoveAt(ShaderIndex);
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	ShaderTypes.RemoveAt(ShaderIndex);
 	checkf(ShaderTypes.Num() == ShaderEntries.Num(), TEXT("Mismatch in number of shader (%d) and shader type (%d) entries when removing last added shader from archive"), ShaderEntries.Num(), ShaderTypes.Num());
 #endif
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 FCbWriter& operator<<(FCbWriter& Writer, const FSerializedShaderArchive& Archive)
 {
 	TArray64<uint8> SerializedBytes;
@@ -327,8 +328,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const FSerializedShaderArchive& Archive
 
 		// Serialize is meant for runtime fields only, so copy the editor-only fields separately
 		Writer.BeginArray("ShaderMapAssetAssociations");
-		for (const TPair<FName, FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData>& Pair
-			: Archive.ShaderMapAssetAssociations.ViewAssets())
+		for (const TPair<FName, FShaderMapAssetAssociations::FAssociatedAssetData>& Pair : Archive.ShaderMapAssetAssociations.ViewAssets())
 		{
 			Writer.BeginArray();
 			Writer << Pair.Key;
@@ -396,8 +396,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FSerializedShaderArchive& OutArch
 			FCbFieldViewIterator ArrayIter = AssetField.CreateViewIterator();
 			FName AssetName;
 			TArray<FSHAHash> ShaderMaps;
-			ShaderCodeArchive::ECookShaderLibrarySource LatestSource
-				= ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook;
+			ShaderCodeArchive::ECookShaderLibrarySource LatestSource = ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook;
 			bOk = LoadFromCompactBinary(*ArrayIter++, AssetName) && bOk;
 			uint8 LatestSourceInt = 0xFF;
 			if (LoadFromCompactBinary(*ArrayIter++, LatestSourceInt)
@@ -413,7 +412,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FSerializedShaderArchive& OutArch
 			bOk = LoadFromCompactBinary(*ArrayIter++, ShaderMaps) && bOk;
 			if (bOk && ShaderMaps.Num() > 0)
 			{
-				FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData* AssetData;
+				FShaderMapAssetAssociations::FAssociatedAssetData* AssetData;
 				AssetData = &OutArchive.ShaderMapAssetAssociations.FindOrAddAsset(AssetName, ShaderMaps[0]);
 				AssetData->LatestSource = LatestSource;
 				for (int32 Index = 1; Index < ShaderMaps.Num(); ++Index)
@@ -450,7 +449,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FSerializedShaderArchive& OutArch
 
 	return bOk;
 }
-#endif //WITH_EDITOR
+#endif //WITH_EDITORONLY_DATA
 #endif //!USE_MMAPPED_SHADERARCHIVE
 
 
@@ -646,9 +645,22 @@ void FSerializedShaderArchive::DecompressShader(int32 Index, const TArray<FShare
 	}
 	else
 	{
-		uint32 UncompressedSize = Entry.GetUncompressedSize();
-		OutDecompressedShader.SetNum(UncompressedSize, EAllowShrinking::No);
-		ShaderCodeArchive::DecompressShaderWithOodle(OutDecompressedShader.GetData(), UncompressedSize, reinterpret_cast<const uint8*>(ShaderCode[Index].GetData()), Entry.Size);
+		OutDecompressedShader.SetNum(0, EAllowShrinking::No);
+		(void)FSerializedShaderArchive::DecompressShaderEntryAndAppend(Entry, static_cast<const uint8*>(ShaderCode[Index].GetData()), OutDecompressedShader);
+	}
+}
+
+void FSerializedShaderArchive::DecompressShaderEntryAndAppend(const FShaderCodeEntry& InEntry, const uint8* InCompressedShaderCode, TArray<uint8>& OutDecompressedShader)
+{
+	const int32 StartOffset = OutDecompressedShader.Num();
+	OutDecompressedShader.SetNum(StartOffset + InEntry.GetUncompressedSize(), EAllowShrinking::No);
+	if (!InEntry.IsCompressed())
+	{
+		FMemory::Memcpy(OutDecompressedShader.GetData() + StartOffset, InCompressedShaderCode, InEntry.GetUncompressedSize());
+	}
+	else
+	{
+		ShaderCodeArchive::DecompressShaderWithOodle(OutDecompressedShader.GetData() + StartOffset, InEntry.GetUncompressedSize(), InCompressedShaderCode, InEntry.Size);
 	}
 }
 
@@ -705,6 +717,34 @@ void FSerializedShaderArchive::Finalize()
 	}
 }
 #endif
+
+static void MakeDebugDirectoryTreeGuarded(const TCHAR* InPath)
+{
+	if (!IFileManager::Get().MakeDirectory(InPath, true))
+	{
+		UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to create directory tree for debug output: %s"), InPath);
+	}
+}
+
+FString FSerializedShaderArchive::MakeDebugDirectory(const FString LibraryName, const FName& FormatAndPlatformName)
+{
+	using namespace UE::ShaderLibrary::Private;
+	FString DebugLibFolder = GetShaderCodeLibraryDebugInfoPath();
+	if (!LibraryName.IsEmpty() && FormatAndPlatformName != NAME_None)
+	{
+		DebugLibFolder = GetShaderDebugFolder(DebugLibFolder / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName);
+	}
+	MakeDebugDirectoryTreeGuarded(*DebugLibFolder);
+	return DebugLibFolder;
+}
+
+bool FSerializedShaderArchive::SerializeHeaderVersion(FArchive& Ar)
+{
+	using UE::ShaderLibrary::Private::GShaderCodeArchiveVersion;
+	uint32 Version = Ar.IsLoading() ? 0u : GShaderCodeArchiveVersion;
+	Ar << Version;
+	return Version == GShaderCodeArchiveVersion;
+}
 
 void FSerializedShaderArchive::Serialize(FArchive& Ar)
 {
@@ -772,7 +812,7 @@ void FSerializedShaderArchive::Serialize(FArchive& Ar)
 	}
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 void FSerializedShaderArchive::SaveAssetInfo(FArchive& Ar)
 {
 	if (Ar.IsSaving())
@@ -919,61 +959,6 @@ bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySou
 	return true;
 }
 
-void FSerializedShaderArchive::FShaderMapAssetAssociations::ReserveAssets(int32 NumAssets)
-{
-	ShaderMapToAssets.Reserve(NumAssets);
-	AssetToShaderMaps.Reserve(NumAssets);
-}
-
-FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData&
-FSerializedShaderArchive::FShaderMapAssetAssociations::FindOrAddAsset(FName Asset, const FSHAHash& ShaderMap)
-{
-	FAssociatedAssetData& Result = AssetToShaderMaps.FindOrAdd(Asset);
-	FShaderMapAssetPaths& Assets = ShaderMapToAssets.FindOrAdd(ShaderMap);
-	bool bAlreadyExists = false;
-	Assets.Add(Asset, &bAlreadyExists);
-	if (!bAlreadyExists)
-	{
-		Result.ShaderMaps.AddUnique(ShaderMap);
-	}
-	check(AssetToShaderMaps.IsEmpty() == ShaderMapToAssets.IsEmpty());
-	return Result;
-}
-
-void FSerializedShaderArchive::FShaderMapAssetAssociations::RemoveAsset(FName Asset)
-{
-	FAssociatedAssetData Removed;
-	if (AssetToShaderMaps.RemoveAndCopyValue(Asset, Removed))
-	{
-		for (const FSHAHash& ShaderMap : Removed.ShaderMaps)
-		{
-			FShaderMapAssetPaths* AssetsUsingShader = ShaderMapToAssets.Find(ShaderMap);
-			if (AssetsUsingShader)
-			{
-				AssetsUsingShader->Remove(Asset);
-				if (AssetsUsingShader->IsEmpty())
-				{
-					ShaderMapToAssets.Remove(ShaderMap);
-				}
-			}
-		}
-	}
-	check(AssetToShaderMaps.IsEmpty() == ShaderMapToAssets.IsEmpty());
-}
-
-void FSerializedShaderArchive::FShaderMapAssetAssociations::SortForSaving()
-{
-	ShaderMapToAssets.KeySort(
-		[](const FSHAHash& A, const FSHAHash& B)
-		{
-			return GetTypeHash(A) < GetTypeHash(B);
-		});
-	for (TPair<FSHAHash, FShaderMapAssetPaths>& Pair : ShaderMapToAssets)
-	{
-		Pair.Value.Sort(FNameLexicalLess());
-	}
-}
-
 void FSerializedShaderArchive::CreateAsChunkFrom(const FSerializedShaderArchive& Parent, const TSet<FName>& PackagesInChunk, TArray<int32>& OutShaderCodeEntriesNeeded)
 {
 	CreateFromFilteredAssets(Parent, OutShaderCodeEntriesNeeded,
@@ -983,7 +968,9 @@ void FSerializedShaderArchive::CreateAsChunkFrom(const FSerializedShaderArchive&
 		});
 }
 
-void FSerializedShaderArchive::CreateFromFilteredAssets(const FSerializedShaderArchive& Parent, TArray<int32>& OutShaderCodeEntriesNeeded, FAssetFilterFunctionRef ShouldKeepAsset)
+void FSerializedShaderArchive::CreateFromFilteredAssets(const FSerializedShaderArchive& Parent, TArray<int32>& OutShaderCodeEntriesNeeded,
+	FShaderMapAssetAssociations::FAssetFilterFunctionRef ShouldKeepAsset,
+	FShaderMapAssetAssociations::FShaderMapFilterFunction ShouldExcludeShaderMap)
 {
 	// we should begin with a clean slate
 	checkf(ShaderMapHashes.Num() == 0 && ShaderHashes.Num() == 0 && ShaderMapEntries.Num() == 0 && ShaderEntries.Num() == 0 && PreloadEntries.Num() == 0 && ShaderIndices.Num() == 0,
@@ -1013,7 +1000,7 @@ void FSerializedShaderArchive::CreateFromFilteredAssets(const FSerializedShaderA
 				bIncludeSM = true;
 			}
 		}
-		else
+		else if (!ShouldExcludeShaderMap || !ShouldExcludeShaderMap(ShaderMapHash))
 		{
 			// if any asset is in the chunk, include
 			for (const FName& AssetName : *Assets)
@@ -1334,7 +1321,7 @@ void FSerializedShaderArchive::DumpContentsInPlaintext(FString& OutText) const
 	OutText = FStringView(Out);
 }
 
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 
 FShaderCodeArchive* FShaderCodeArchive::Create(EShaderPlatform InPlatform, FArchive& Ar, const FString& InDestFilePath, const FString& InLibraryDir, const FString& InLibraryName)
 {
@@ -1670,6 +1657,94 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 	return Shader;
 }
 
+bool FShaderLibraryNameInfo::ParseFromFilename(const TCHAR* Filename)
+{
+	// Parse 
+	// ShaderArchive-<MyProject>_Chunk<N>-<ShaderFormat>-<ShaderPlatform>
+	// E.g. "ShaderArchive-Lyra_Chunk0-PCD3D_SM6-PCD3D_SM6
+	// This also need to take projects with dashes into account
+	// E.g. "ShaderArchive-b03cf9b5-4234-1233-9fcc-a5413a00f58f-PCD3D_SM5-PCD3D_SM5"
+	const FString BaseFilename = FPaths::GetBaseFilename(Filename);
+
+	const FStringView ShaderArchivePrefix = TEXTVIEW("ShaderArchive-");
+	if (!BaseFilename.StartsWith(ShaderArchivePrefix))
+	{
+		return false;
+	}
+
+	const int32 LastDash = BaseFilename.Find(TEXT("-"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+	if (LastDash == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const int32 SecondLastDash = BaseFilename.Find(TEXT("-"), ESearchCase::IgnoreCase, ESearchDir::FromEnd, LastDash);
+	if (SecondLastDash == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// Extract chunk name from the left after the "ShaderArchive-" prefix and shader format and platform names from the right
+	ChunkName = BaseFilename.Mid(ShaderArchivePrefix.Len(), SecondLastDash - ShaderArchivePrefix.Len());
+	ShaderFormatName = FName(BaseFilename.Mid(SecondLastDash + 1, LastDash - SecondLastDash - 1));
+	ShaderPlatformName = FName(BaseFilename.Mid(LastDash + 1));
+
+	return true;
+}
+
+FString FShaderLibraryNameInfo::GetAssetInfoFilename() const
+{
+	//@todo-lh - Should be merged with GetShaderAssetInfoFilename() in ShaderCodeLibrary.cpp
+	return FString::Printf(TEXT("ShaderAssetInfo-%s-%s.assetinfo.json"), *ChunkName, *GetFormatAndPlatformName());
+}
+
+FString FShaderLibraryNameInfo::GetTypeInfoFilename() const
+{
+	//@todo-lh - Should be merged with GetShaderTypeInfoFilename() in ShaderCodeLibrary.cpp
+	return FString::Printf(TEXT("ShaderTypeInfo-%s-%s.stinfo"), *ChunkName, *GetFormatAndPlatformName());
+}
+
+// Parse ID number from pakchunk name, e.g. return 100 and "iad" for "pakchunk100iad-Windows".
+bool FShaderLibraryNameInfo::ParsePakChunkId(const FStringView& PakChunkName, int32& OutChunkId, FString& OutChunkIdSuffix)
+{
+	const FStringView PakchunkPrefix = TEXTVIEW("pakchunk");
+	if (!PakChunkName.StartsWith(PakchunkPrefix))
+	{
+		return false;
+	}
+
+	// Parse ID number
+	const int32 ChunkIdStart = PakchunkPrefix.Len();
+	int32 ChunkIdEnd = ChunkIdStart;
+	while (ChunkIdEnd < PakChunkName.Len() && FChar::IsDigit(PakChunkName[ChunkIdEnd]))
+	{
+		++ChunkIdEnd;
+	}
+	if (ChunkIdEnd == ChunkIdStart)
+	{
+		return false;
+	}
+	OutChunkId = FCString::Atoi(*FString(PakChunkName.Mid(ChunkIdStart, ChunkIdEnd - ChunkIdStart)));
+
+	// Parse optional suffix
+	int32 ChunkIdSuffixEnd = ChunkIdEnd;
+	while (ChunkIdSuffixEnd < PakChunkName.Len() && PakChunkName[ChunkIdSuffixEnd] != TEXT('-'))
+	{
+		++ChunkIdSuffixEnd;
+	}
+
+	if (ChunkIdSuffixEnd == ChunkIdEnd)
+	{
+		OutChunkIdSuffix.Empty();
+	}
+	else
+	{
+		OutChunkIdSuffix = PakChunkName.Mid(ChunkIdEnd, ChunkIdSuffixEnd - ChunkIdEnd);
+	}
+
+	return true;
+}
+
 FIoChunkId FIoStoreShaderCodeArchive::GetShaderCodeArchiveChunkId(const FString& LibraryName, FName FormatName)
 {
 	FString Name = FString::Printf(TEXT("%s-%s"), *LibraryName, *FormatName.ToString());
@@ -1910,13 +1985,13 @@ void FShaderCodeArchiveProcessor::ProcessSerializedShaders(const FSerializedShad
 	checkf(OutHeader.ShaderGroupIoHashes.Num() == OutHeader.ShaderGroupEntries.Num(),
 		TEXT("Error creating IoStoreShaderArchive header - mismatch between shader group hashes and descriptors (%d descriptors, %d hashes). Bug in grouping logic?"),
 		OutHeader.ShaderGroupEntries.Num(), OutHeader.ShaderGroupIoHashes.Num());
-	checkf(OutHeader.ShaderGroupEntries.Num() != 0, TEXT("At least one group must have been created"));
 
+	const int32 NumShaderGroupEntries = OutHeader.ShaderGroupEntries.Num();
 	UE_LOG(LogShaderLibrary, Display,
 		TEXT("Created IoStoreShaderArchive header: shaders grouped in %d groups (%d of them didn't need new indices), average uncompressed size %llu bytes, min %u bytes, max %u bytes (r.ShaderCodeLibrary.MaxShaderGroupSize=%u)"),
-		OutHeader.ShaderGroupEntries.Num(),
-		OutHeader.ShaderGroupEntries.Num() - Stats.GroupsThatAppendedToShaderIndices,
-		Stats.TotalUncompressedMemory / static_cast<uint64>(OutHeader.ShaderGroupEntries.Num()),
+		NumShaderGroupEntries,
+		NumShaderGroupEntries - Stats.GroupsThatAppendedToShaderIndices,
+		NumShaderGroupEntries > 0 ? Stats.TotalUncompressedMemory / static_cast<uint64>(NumShaderGroupEntries) : 0llu,
 		Stats.MinGroupSize,
 		Stats.MaxGroupSize,
 		MaxUncompressedShaderGroupSize);
@@ -2213,6 +2288,47 @@ void FIoStoreShaderCodeArchive::SaveIoStoreShaderCodeArchive(const FIoStoreShade
 	OutLibraryAr << const_cast<FIoStoreShaderCodeArchiveHeader &>(Header);
 }
 
+// Dumps all shader, shader map, and shader group hashes and how they are connected to a text file for debugging purposes.
+static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& InLibraryHeader, const TCHAR* InFilename)
+{
+	if (TUniquePtr<FArchive> DumpFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(InFilename)))
+	{
+		FString DumpContent;
+
+		DumpContent.Appendf(TEXT("--------------- ShaderGroupIoHashes: ---------------\n"));
+		for (int32 GroupIndex = 0; GroupIndex < InLibraryHeader.ShaderGroupIoHashes.Num(); ++GroupIndex)
+		{
+			const FIoChunkId& ShaderGroupChunkId = InLibraryHeader.ShaderGroupIoHashes[GroupIndex];
+			const FIoStoreShaderGroupEntry& GroupEntry = InLibraryHeader.ShaderGroupEntries[GroupIndex];
+			DumpContent.Appendf(TEXT("%s (%d shaders)\n"), *LexToString(ShaderGroupChunkId), GroupEntry.NumShaders);
+
+			for (uint32 ShaderIndex = 0; ShaderIndex < GroupEntry.NumShaders; ++ShaderIndex)
+			{
+				const int32 MappedShaderIndex = InLibraryHeader.ShaderIndices[GroupEntry.ShaderIndicesOffset + ShaderIndex];
+				DumpContent.Appendf(TEXT("  %s\n"), *InLibraryHeader.ShaderHashes[MappedShaderIndex].ToString());
+			}
+			DumpContent.Append(TEXT("\n"));
+		}
+		DumpContent.Append(TEXT("\n\n\n"));
+
+		DumpContent.Appendf(TEXT("--------------- ShaderHashes: ---------------\n"));
+		for (const FSHAHash& ShaderHash : InLibraryHeader.ShaderHashes)
+		{
+			DumpContent.Appendf(TEXT("%s\n"), *ShaderHash.ToString());
+		}
+		DumpContent.Append(TEXT("\n\n\n"));
+
+		DumpContent.Appendf(TEXT("--------------- ShaderMapHashes: ---------------\n"));
+		for (const FSHAHash& ShaderMapHash : InLibraryHeader.ShaderMapHashes)
+		{
+			DumpContent.Appendf(TEXT("%s\n"), *ShaderMapHash.ToString());
+		}
+		DumpContent.Append(TEXT("\n\n\n"));
+
+		DumpFile->Serialize(DumpContent.GetCharArray().GetData(), DumpContent.Len() * sizeof(TCHAR));
+	}
+}
+
 FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher)
 {
 	const FName PlatformName = FName(FDataDrivenShaderPlatformInfo::GetShaderFormat(InPlatform).ToString() + TEXT("-") + FDataDrivenShaderPlatformInfo::GetName(InPlatform).ToString());
@@ -2253,6 +2369,26 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 			}
 
 			Library->DebugVisualizer.Initialize(Library->Header.ShaderEntries.Num());
+
+			// Dump debug info if enabled
+			if (FParse::Param(FCommandLine::Get(), TEXT("DumpShaderLibraryHashes")))
+			{
+				if (!Library->Header.ShaderGroupIoHashes.IsEmpty() ||
+					!Library->Header.ShaderHashes.IsEmpty() ||
+					!Library->Header.ShaderMapHashes.IsEmpty())
+				{
+					const FString DumpPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Shaders"));
+					if (!FPaths::DirectoryExists(DumpPath))
+					{
+						MakeDebugDirectoryTreeGuarded(*DumpPath);
+					}
+					const FString DumpFilename = FPaths::Combine(DumpPath, FString::Printf(TEXT("ShaderHashes-%s-%s.txt"), *InLibraryName, *PlatformName.ToString()));
+					UE_LOG(LogShaderLibrary, Display, TEXT("Dump IoStoreShaderCodeArchive '%s-%s' header to file '%s'"),
+						*InLibraryName, *PlatformName.ToString(), *DumpFilename);
+
+					DumpShaderCodeArchiveHashes(Library->Header, *DumpFilename);
+				}
+			}
 
 			UE_LOG(LogShaderLibrary, Display, TEXT("Using IoDispatcher for shader code library %s. Total %d unique shaders."), *InLibraryName, Library->Header.ShaderEntries.Num());
 			INC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Library->GetSizeBytes());
@@ -2461,7 +2597,7 @@ bool FIoStoreShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArra
 	);
 }
 
-bool FIoStoreShaderCodeArchive::GroupOnlyContainsRaytracingShaders(int32 ShaderGroupIndex)
+bool FIoStoreShaderCodeArchive::GroupOnlyContainsRaytracingShaders(int32 ShaderGroupIndex) const
 {
 	const FIoStoreShaderGroupEntry& GroupEntry = Header.ShaderGroupEntries[ShaderGroupIndex];
 	for (uint32 ShaderIdxIdx = GroupEntry.ShaderIndicesOffset, StopIdxIdx = GroupEntry.ShaderIndicesOffset + GroupEntry.NumShaders; ShaderIdxIdx < StopIdxIdx; ++ShaderIdxIdx)
@@ -2511,6 +2647,28 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEve
 		);
 	}
 
+	return true;
+}
+
+bool FIoStoreShaderCodeArchive::ResolveShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const
+{
+	// Invoke callback for the shader group of each shader within the specified shadermap
+	const FIoStoreShaderMapEntry& ShaderMapEntry = Header.ShaderMapEntries[ShaderMapIndex];
+	for (uint32 Index = 0u; Index < ShaderMapEntry.NumShaders; ++Index)
+	{
+		const int32 ShaderIndex = Header.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + Index];
+		const int32 ShaderGroupIndex = GetGroupIndexForShader(ShaderIndex);
+
+#if RHI_RAYTRACING
+		if (!IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled() && GroupOnlyContainsRaytracingShaders(ShaderGroupIndex))
+		{
+			continue;
+		}
+#endif
+
+		const FIoChunkId& ShaderGroupChunkId = Header.ShaderGroupIoHashes[ShaderGroupIndex];
+		IoChunkIdResolvedFunc(ShaderGroupChunkId);
+	}
 	return true;
 }
 
@@ -2656,7 +2814,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	TRefCountPtr<FRHIShader> Shader;
 
 	const FIoStoreShaderCodeEntry& ShaderEntry = Header.ShaderEntries[ShaderIndex];
-	int32 GroupIndex = GetGroupIndexForShader(ShaderIndex);
+	const int32 GroupIndex = GetGroupIndexForShader(ShaderIndex);
 
 	// Preload shader group if it wasn't yet. This will also addref it so we can be sure it will exist.
 	FGraphEventArray Dummy;
@@ -2718,10 +2876,11 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	{
 		FString ShaderGroupIoHash;
 		Header.ShaderGroupIoHashes[GroupIndex].ToString(ShaderGroupIoHash);
-		UE_LOG(LogShaderLibrary, Warning, TEXT("IoRequest backing buffer is not there when we need it, about to crash. Library '%s', shader hash '%s' (freq=%d), group IoChunkId '%s', started preloading at frame %d, current frame is %d, preloading %s"),
+		UE_LOG(LogShaderLibrary, Warning, TEXT("IoRequest backing buffer is not there when we need it, about to crash. Library '%s', shader hash '%s' (freq=%d), group %d IoChunkId '%s', started preloading at frame %d, current frame is %d, preloading %s"),
 			*GetName(),
 			*Header.ShaderHashes[ShaderIndex].ToString(),
 			ShaderEntry.Frequency,
+			GroupIndex,
 			*ShaderGroupIoHash,
 			PreloadEntryPtr->FramePreloadStarted,
 			GFrameNumber,

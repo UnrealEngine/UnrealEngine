@@ -19,9 +19,9 @@
 
 namespace UE::ShaderLibrary::Private
 {
+	using ESaveToDiskTarget = ShaderCodeArchive::ESaveToDiskTarget;
 
 	const uint32 GShaderCodeArchiveVersion = 2;
-	const uint32 GShaderPipelineArchiveVersion = 1;
 
 	const FString ShaderExtension = ".ushaderbytecode";
 	const FString CookCacheShaderExtension = ".ucacheshaderbytecode";
@@ -107,11 +107,6 @@ namespace UE::ShaderLibrary::Private
 	FString GetStableInfoArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform)
 	{
 		return BaseDir / FString::Printf(TEXT("ShaderStableInfo-%s-"), *LibraryName) + Platform.ToString() + StableExtension;
-	}
-
-	FString GetPipelinesArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform)
-	{
-		return BaseDir / FString::Printf(TEXT("ShaderArchive-%s-"), *LibraryName) + Platform.ToString() + PipelineExtension;
 	}
 
 	FString GetShaderCodeFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target)

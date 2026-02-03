@@ -45,13 +45,11 @@ FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderP
 		const FName ShaderFormatName = LegacyShaderPlatformToShaderFormat(InShaderPlatform);
 		FString ShaderFormatAndPlatform = ShaderFormatName.ToString() + TEXT("-") + PlatformName.ToString();
 
-		const FString DestFilePath = GetCodeArchiveFilename(ShaderCodeDir, InLibraryName, FName(ShaderFormatAndPlatform), ESaveToDiskTarget::Staging);
+		const FString DestFilePath = GetCodeArchiveFilename(ShaderCodeDir, InLibraryName, FName(ShaderFormatAndPlatform), ShaderCodeArchive::ESaveToDiskTarget::Staging);
 		TUniquePtr<FArchive> Ar(CreateShaderFileReader(*DestFilePath));
 		if (Ar)
 		{
-			uint32 Version = 0;
-			*Ar << Version;
-			if (Version == GShaderCodeArchiveVersion)
+			if (FSerializedShaderArchive::SerializeHeaderVersion(*Ar))
 			{
 				Library = FShaderCodeArchive::Create(InShaderPlatform, *Ar, DestFilePath, ShaderCodeDir, InLibraryName);
 				if (Library)
@@ -322,6 +320,11 @@ void FShaderLibraryInstance::ReleasePreloadedShaderIfNecessary(int32 ShaderIndex
 		Library->ReleasePreloadedShader(ShaderIndex);
 		RHIShaders[BucketIndex].Remove(ShaderIndex);
 	}
+}
+
+void FShaderLibraryInstance::ResolvePackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const
+{
+	Library->ResolveShaderMap(ShaderMapIndex, IoChunkIdResolvedFunc);
 }
 
 void FShaderLibraryInstance::PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
