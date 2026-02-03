@@ -122,6 +122,11 @@ void UPixelStreaming2MediaTexture::ConsumeFrame(FTextureRHIRef Frame)
 	});
 }
 
+const FTextureResource* UPixelStreaming2MediaTexture::GetResource() const
+{
+	return CurrentResource;
+}
+
 void UPixelStreaming2MediaTexture::InitializeResources()
 {
 	ENQUEUE_RENDER_COMMAND(FPixelStreamingMediaTextureUpdateTextureReference)

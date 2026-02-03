@@ -93,7 +93,7 @@ public:
 	/**
 	 * A sink for the video data received once this connection has finished negotiating.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Properties", META = (DisplayName = "Pixel Streaming Video Consumer", AllowPrivateAccess = true))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", META = (DisplayName = "Pixel Streaming Video Consumer", AllowPrivateAccess = true))
 	TObjectPtr<UPixelStreaming2MediaTexture> VideoConsumer = nullptr;
 
 private:

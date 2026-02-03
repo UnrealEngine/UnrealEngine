@@ -26,6 +26,8 @@ public:
 	// IPixelStreamingVideoConsumer implementation
 	UE_API void ConsumeFrame(FTextureRHIRef Frame);
 
+	UE_API const FTextureResource* GetResource() const;
+
 protected:
 	// UObject overrides.
 	UE_API virtual void BeginDestroy() override;
