@@ -41,12 +41,28 @@
     	</if>
 	</proguardAdditions>
 
-	<!-- optional additions to the GameActivity imports in GameActivity.java -->
+
 	<gameActivityImportAdditions>
-		<insert>
-			import org.webrtc.*;
-		</insert>
+		<if condition="bSupported">
+      		<true>
+				<insert>
+					// Import WebRTC classes
+					import org.webrtc.*;
+				</insert>
+			</true>
+		</if>
 	</gameActivityImportAdditions>
+
+	<gameActivityOnCreateAdditions>
+		<if condition="bSupported">
+      		<true>
+				<insert>
+					// Initialize WebRTC's ContextUtils class with this applcation's context
+					ContextUtils.initialize(getApplicationContext());
+				</insert>
+			</true>
+		</if>
+	</gameActivityOnCreateAdditions>
  
 	<!-- AAR dependencies -->
 	<AARImports>
