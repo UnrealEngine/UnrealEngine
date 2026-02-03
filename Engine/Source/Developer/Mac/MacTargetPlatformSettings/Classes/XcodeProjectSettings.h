@@ -169,6 +169,24 @@ public:
 	FFilePath AppStoreConnectKeyPath;
 	
 	/**
+	 * SHA1 hashes of certificates to verify. If these certs are not present, the build will either try to install them or fail.
+	 */
+	UPROPERTY(EditAnywhere, config, Category="Code Signing")
+	TArray<FString> CertificateHashes;
+	
+	/**
+	 * Perforce file paths to certificate files to verify. If these certs are not present, the build will either try to install them or fail.
+	 */
+	UPROPERTY(EditAnywhere, config, Category="Code Signing")
+	TArray<FString> P4CertificateFilePaths;
+	
+	/**
+	 * Perforce stream names containing the certificate files to verify. If these certs are not present, the build will either try to install them or fail.
+	 */
+	UPROPERTY(EditAnywhere, config, Category="Code Signing")
+	TArray<FString> CertificateStreamNames;
+	
+	/**
 	 * The path to the optional PrivacyInfo.xcprivacy file for your project
 	 */
 	UPROPERTY(EditAnywhere, config, Category="Privacy Manifests", meta = (DisplayName = "Mac: Additional Privacy Info"))
