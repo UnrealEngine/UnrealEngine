@@ -638,6 +638,34 @@ namespace EpicGames.UHT.Types
 			return new UhtTemplateStructProperty(args.PropertySettings, baseScriptStruct.Session.FInstancedStruct, "TInstancedStruct", baseScriptStruct);
 		}
 
+		[UhtPropertyType(Keyword = "TSubScriptStructOf")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtTemplateStructProperty? SubScriptStructOfProperty(UhtPropertyResolveArgs args)
+		{
+			UhtScriptStruct? baseScriptStruct = args.ParseTemplateScriptStruct();
+			if (baseScriptStruct == null || baseScriptStruct.Session.FSubScriptStructOf == null)
+			{
+				return null;
+			}
+
+			UhtPropertySettings rootSettings = args.PropertySettings.RootSettings;
+			if (rootSettings.MetaData.ContainsKey("MetaStruct"))
+			{
+				args.TokenReader.LogError("MetaStruct metadata is implicitly set from the TSubScriptStructOf template argument and should not be explicitly specified.");
+				return null;
+			}
+			if (rootSettings.MetaData.ContainsKey("BaseStruct"))
+			{
+				args.TokenReader.LogError("BaseStruct metadata is implicitly set from the TSubScriptStructOf template argument and should not be explicitly specified.");
+				return null;
+			}
+
+			// With TSubScriptStructOf, MetaStruct or BaseStruct is used as a type limiter.
+			rootSettings.MetaData.Add("MetaStruct", baseScriptStruct.PathName);
+			return new UhtTemplateStructProperty(args.PropertySettings, baseScriptStruct.Session.FSubScriptStructOf, "TSubScriptStructOf", baseScriptStruct);
+		}
+
 		[UhtPropertyType(Keyword = "TStateTreePropertyRef")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]

@@ -989,6 +989,12 @@ namespace EpicGames.UHT.Utils
 		public UhtScriptStruct? FInstancedStruct { get; set; } = null;
 
 		/// <summary>
+		/// After headers are parsed, returns the FSubScriptStructOf script struct.  Unlike such properties as 
+		/// "UObject", there is no requirement for FSubScriptStructOf to be defined.  May be null.
+		/// </summary>
+		public UhtScriptStruct? FSubScriptStructOf { get; set; } = null;
+
+		/// <summary>
 		/// After headers are parsed, returns the FStateTreePropertyRef script struct.
 		/// There is no requirement for FStateTreePropertyRef to be defined. May be null.
 		/// </summary>
@@ -1045,6 +1051,7 @@ namespace EpicGames.UHT.Utils
 			AActor = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "AActor");
 			INotifyFieldValueChanged = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "INotifyFieldValueChanged");
 			FInstancedStruct = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FInstancedStruct");
+			FSubScriptStructOf = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FSubScriptStructOf");
 			FStateTreePropertyRef = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FStateTreePropertyRef");
 		}
 		#endregion

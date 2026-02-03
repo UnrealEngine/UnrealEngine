@@ -19,7 +19,8 @@ void FSubScriptStructOfCustomization::CustomizeHeader(TSharedRef<IPropertyHandle
 {
 	PropertyHandle = InPropertyHandle;
 
-	const FString& MetaStructName = PropertyHandle->GetMetaData("MetaStruct");
+	const FString& MetaStructName1 = PropertyHandle->GetMetaData("MetaStruct");
+	const FString& MetaStructName2 = PropertyHandle->GetMetaData("BaseStruct");
 	const bool bAllowNone = !(PropertyHandle->GetMetaDataProperty()->PropertyFlags & CPF_NoClear);
 	const bool bShowTreeView = PropertyHandle->HasMetaData("ShowTreeView");
 	const bool bHideViewOptions = PropertyHandle->HasMetaData("HideViewOptions");
@@ -27,9 +28,17 @@ void FSubScriptStructOfCustomization::CustomizeHeader(TSharedRef<IPropertyHandle
 	
 
 	const UScriptStruct* MetaScriptStruct = nullptr;
-	if (!MetaStructName.IsEmpty())
+	if (!MetaStructName1.IsEmpty())
 	{
-		TArray<const UScriptStruct*> Structs = PropertyCustomizationHelpers::GetStructsFromMetadataString(MetaStructName);
+		TArray<const UScriptStruct*> Structs = PropertyCustomizationHelpers::GetStructsFromMetadataString(MetaStructName1);
+		if (Structs.Num() >= 1)
+		{
+			MetaScriptStruct = Structs[0];
+		}
+	}
+	else if (!MetaStructName2.IsEmpty())
+	{
+		TArray<const UScriptStruct*> Structs = PropertyCustomizationHelpers::GetStructsFromMetadataString(MetaStructName2);
 		if (Structs.Num() >= 1)
 		{
 			MetaScriptStruct = Structs[0];
