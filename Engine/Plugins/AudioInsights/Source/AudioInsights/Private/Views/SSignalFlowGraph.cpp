@@ -6,6 +6,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Internationalization/Text.h"
 #include "Messages/SignalFlowTraceMessages.h"
+#include "Settings/SignalFlowSettings.h"
 #include "Styling/StyleColors.h"
 #include "Views/SignalFlowNodes.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -61,19 +62,18 @@ namespace UE::Audio::Insights
 			return NodeMaxWidth + XPaddingBetweenNodes;
 		}
 
-		float GetNodeMaxHeight(const bool bShowNodeDetails)
+		float GetNodeMaxHeight(const int32 NumParamsVisible, const bool bShowNodeDetails)
 		{
 			constexpr float NodeMaxHeight = 50.0f;
 			constexpr float NodeDetailsRowHeight = 24.0f;
-			constexpr uint32 MaxNumNodeDetails = 9; // TODO - Scale this with the number enabled in settings when UE-358203 is implemented
 
-			return bShowNodeDetails ? NodeMaxHeight + (NodeDetailsRowHeight * MaxNumNodeDetails) : NodeMaxHeight;
+			return bShowNodeDetails ? NodeMaxHeight + (NodeDetailsRowHeight * NumParamsVisible) : NodeMaxHeight;
 		}
 
-		float GetNodeGraphSlotHeight(const EOrientation GraphOrientation, const bool bShowNodeDetails)
+		float GetNodeGraphSlotHeight(const EOrientation GraphOrientation, const int32 NumParamsVisible, const bool bShowNodeDetails)
 		{
 			const float YPaddingBetweenNodes = GraphOrientation == EOrientation::Orient_Horizontal ? 8.0f : 48.0f;
-			return GetNodeMaxHeight(bShowNodeDetails) + YPaddingBetweenNodes;
+			return GetNodeMaxHeight(NumParamsVisible, bShowNodeDetails) + YPaddingBetweenNodes;
 		}
 
 		FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType)
@@ -145,6 +145,7 @@ namespace UE::Audio::Insights
 					return Entry->RelativeRenderCost;
 
 				default:
+					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
 					break;
 			}
 
@@ -183,6 +184,7 @@ namespace UE::Audio::Insights
 					return FStyleColors::AccentGray;
 
 				default:
+					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
 					break;
 			}
 
@@ -221,6 +223,7 @@ namespace UE::Audio::Insights
 					return LOCTEXT("SignalFlowGraph_NodeDetails_RekativeRenderCost", "Rel. Render Cost: {0}");
 
 				default:
+					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
 					break;
 			}
 
@@ -259,6 +262,7 @@ namespace UE::Audio::Insights
 					return FSlateStyle::Get().GetRelativeRenderCostFormat();
 
 				default:
+					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
 					break;
 			}
 
@@ -271,6 +275,7 @@ namespace UE::Audio::Insights
 		using namespace SSignalFlowGraphStyle;
 
 		Entry = InArgs._Entry;
+		NodeDetailFilterSettings = InArgs._NodeDetailFilterSettings;
 		PositionInGraph = InArgs._PositionInGraph;
 		XPos = InArgs._XPos;
 		YPos = InArgs._YPos;
@@ -366,8 +371,10 @@ namespace UE::Audio::Insights
 	{
 		using namespace SSignalFlowGraphStyle;
 
+		const int32 NumParamsVisible = NodeDetailFilterSettings ? NodeDetailFilterSettings->GetNumVisibleParams() : 0;
+
 		const FVector2D Size = SCompoundWidget::ComputeDesiredSize(InLayoutScaleMultiplier);
-		const FVector2D ClampedSize = { FMath::Min(Size.X, NodeMaxWidth), FMath::Min(Size.Y, GetNodeMaxHeight(ShowNodeDetails.Get())) };
+		const FVector2D ClampedSize = { FMath::Min(Size.X, NodeMaxWidth), FMath::Min(Size.Y, GetNodeMaxHeight(NumParamsVisible, ShowNodeDetails.Get())) };
 		return ClampedSize;
 	}
 
@@ -533,7 +540,8 @@ namespace UE::Audio::Insights
 		return SNew(SHorizontalBox)
 				.Visibility_Lambda([this, ParamType]()
 				{
-					return Entry.IsValid() && GetNodeDetailParamValue(Entry, ParamType).IsSet() ? EVisibility::Visible : EVisibility::Collapsed;
+					const bool bParamIsFiltered = NodeDetailFilterSettings && NodeDetailFilterSettings->GetParameterIsVisible(ParamType);
+					return bParamIsFiltered && Entry.IsValid() && GetNodeDetailParamValue(Entry, ParamType).IsSet() ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 
 				+ SHorizontalBox::Slot()
@@ -670,6 +678,7 @@ namespace UE::Audio::Insights
 	void SSignalFlowGraph::Construct(const SSignalFlowGraph::FArguments& InArgs)
 	{
 		ListSource = InArgs._ListSource;
+		NodeDetailFilterSettings = InArgs._NodeDetailFilterSettings;
 		SelectedItem = InArgs._SelectedItem;
 		ActiveAudioDeviceEntry = InArgs._ActiveAudioDeviceEntry;
 		HorizontalScrollBox = InArgs._HorizontalScrollBox;
@@ -985,8 +994,10 @@ namespace UE::Audio::Insights
 		float GraphWidth = 0.0f;
 		float GraphHeight = 0.0f;
 
+		const int32 NumParamsVisible = NodeDetailFilterSettings ? NodeDetailFilterSettings->GetNumVisibleParams() : 0;
+
 		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth(GetGraphOrientation());
-		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), ShowNodeDetails.Get());
+		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), NumParamsVisible, ShowNodeDetails.Get());
 
 		for (const auto& [Key, NodeWidget] : NodeWidgets)
 		{
@@ -1188,7 +1199,7 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<SSignalFlowGraphNode> NodeWidget = SNew(SSignalFlowGraphNode)
 			.Entry(EntryNode->Entry)
-			.ListSource(ListSource)
+			.NodeDetailFilterSettings(NodeDetailFilterSettings)
 			.DisplayName(EntryNode->Entry.IsValid() ? EntryNode->Entry->GetDisplayName() : FText::GetEmpty())
 			.PixelSnappingMethod(EWidgetPixelSnapping::SnapToPixel)
 			.PositionInGraph_Lambda([this, EntryKey]() -> FVector2D
@@ -1196,9 +1207,11 @@ namespace UE::Audio::Insights
 				const TSharedPtr<SSignalFlowGraphNode>* Node = NodeWidgets.Find(EntryKey);
 				if (Node && Node->IsValid())
 				{
+					const int32 NumParamsVisible = NodeDetailFilterSettings ? NodeDetailFilterSettings->GetNumVisibleParams() : 0;
+
 					const FVector2D NodeSize = (*Node)->GetDesiredSize();
 					const float NodeGraphSlotWidth = GetNodeGraphSlotWidth(GetGraphOrientation());
-					const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), ShowNodeDetails.Get());
+					const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), NumParamsVisible, ShowNodeDetails.Get());
 
 					const float XOffset = (NodeGraphSlotWidth - NodeSize.X) / 2.0f;
 					const float YOffset = (NodeGraphSlotHeight - NodeSize.Y) / 2.0f;

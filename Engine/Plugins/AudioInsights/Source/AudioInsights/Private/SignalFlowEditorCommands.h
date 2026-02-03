@@ -16,8 +16,10 @@ namespace UE::Audio::Insights
 		virtual void RegisterCommands() override;
 
 		TSharedPtr<const FUICommandInfo> GetToggleHorizontalViewCommand() const { return ToggleHorizontalView; }
+		TSharedPtr<const FUICommandInfo> GetShowNodeDetailsCommand() const { return ShowNodeDetails; }
 
 	private:
 		TSharedPtr<FUICommandInfo> ToggleHorizontalView;
+		TSharedPtr<FUICommandInfo> ShowNodeDetails;
 	};
 } // namespace UE::Audio::Insights

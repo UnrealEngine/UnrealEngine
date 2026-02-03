@@ -33,7 +33,10 @@ namespace UE::Audio::Insights
 		Priority,
 		Distance,
 		Attenuation,
-		RelativeRenderCost
+		RelativeRenderCost,
+
+		///
+		MAX
 	};
 
 	struct FSignalFlowEntryKey

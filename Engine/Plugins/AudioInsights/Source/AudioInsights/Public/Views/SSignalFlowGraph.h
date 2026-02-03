@@ -8,6 +8,8 @@
 
 #define UE_API AUDIOINSIGHTS_API
 
+struct FSignalFlowNodeDetailFilterSettings;
+
 class SBorder;
 class SHorizontalBox;
 class SScrollBox;
@@ -30,7 +32,7 @@ namespace UE::Audio::Insights
 	public:
 		SLATE_BEGIN_ARGS(SSignalFlowGraphNode)
 			: _Entry(nullptr),
-			_ListSource(nullptr),
+			_NodeDetailFilterSettings(nullptr),
 			_DisplayName(),
 			_PositionInGraph(FVector2d::ZeroVector),
 			_XPos(0.0f),
@@ -43,7 +45,7 @@ namespace UE::Audio::Insights
 		}
 
 		SLATE_ARGUMENT(TSharedPtr<FSignalFlowDashboardEntry>, Entry)
-		SLATE_ARGUMENT(TArray<TSharedPtr<ISignalFlowNode>>*, ListSource)
+		SLATE_ARGUMENT(FSignalFlowNodeDetailFilterSettings*, NodeDetailFilterSettings)
 		SLATE_ARGUMENT(FText, DisplayName)
 		SLATE_ATTRIBUTE(FVector2d, PositionInGraph)
 		SLATE_ATTRIBUTE(float, XPos)
@@ -93,6 +95,8 @@ namespace UE::Audio::Insights
 		FOnSignalFlowNodeSelected OnNodeSelected;
 		FVector2d CachedPositionInGraph = FVector2d::Zero();
 		FSignalFlowEntryKey NodeEntryKey;
+
+		FSignalFlowNodeDetailFilterSettings* NodeDetailFilterSettings = nullptr;
 
 		TSharedPtr<SBorder> SelectedNodeBorder;
 		TSharedPtr<SBorder> NodeBorder;
@@ -146,11 +150,13 @@ namespace UE::Audio::Insights
 	public:
 		SLATE_BEGIN_ARGS(SSignalFlowGraph)
 			: _ListSource(nullptr)
+			, _NodeDetailFilterSettings(nullptr)
 			, _ShowNodeDetails(false)
 		{
 		}
 
 		SLATE_ARGUMENT(TArray<TSharedPtr<ISignalFlowNode>>*, ListSource)
+		SLATE_ARGUMENT(FSignalFlowNodeDetailFilterSettings*, NodeDetailFilterSettings)
 
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, SelectedItem)
 		SLATE_ATTRIBUTE(TSharedPtr<FSignalFlowDashboardEntry>, ActiveAudioDeviceEntry)
@@ -230,7 +236,9 @@ namespace UE::Audio::Insights
 		TMap<FSignalFlowEntryKey, ConnectedNodeKeys> DummyToRealConnectionKeys;
 		TMultiMap<FSignalFlowEntryKey, TSharedPtr<SSignalFlowGraphSendLabel>> SendLevelWidgets;
 
-		TArray<TSharedPtr<ISignalFlowNode>>* ListSource;
+		TArray<TSharedPtr<ISignalFlowNode>>* ListSource = nullptr;
+		FSignalFlowNodeDetailFilterSettings* NodeDetailFilterSettings = nullptr;
+
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> SelectedItem;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> ActiveAudioDeviceEntry;
 		TAttribute<bool> ShowNodeDetails;

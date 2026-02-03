@@ -4,10 +4,61 @@
 
 #include "Delegates/DelegateCombinations.h"
 #include "Engine/DeveloperSettings.h"
+#include "Messages/SignalFlowEntryKey.h"
+#include "Styling/SlateTypes.h"
 
 #include "SignalFlowSettings.generated.h"
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
+
+USTRUCT()
+struct FSignalFlowNodeDetailFilterSettings
+{
+	GENERATED_BODY()
+
+	bool GetParameterIsVisible(const UE::Audio::Insights::ESignalFlowNodeDetailParam Param) const;
+	int32 GetNumVisibleParams() const;
+	ECheckBoxState GetShowAllNodeDetailFiltersCheckboxState() const;
+
+	void ToggleEnableAllNodeDetailFilters();
+	void SetParameterVisibility(const UE::Audio::Insights::ESignalFlowNodeDetailParam Param, const bool bIsVisible);
+
+	/** Toggles visibility of amplitude parameters. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bAmplitude = true;
+
+	/** Toggles visibility of volume parameters. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bVolume = true;
+
+	/** Toggles visibility of pitch parameters. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bPitch = false;
+
+	/** Toggles visibility of low pass filter frequency parameters. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bLPFFreq = true;
+
+	/** Toggles visibility of high pass filter frequency parameters. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bHPFFreq = true;
+
+	/** Toggles visibility of priority parameters. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bPriority = false;
+
+	/** Toggles visibility of distance parameters. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bDistance = false;
+
+	/** Toggles visibility of distance/occlusion attenuation parameters. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bDistanceOcclusionAttenuation = false;
+
+	/** Toggles visibility of relative render cost parameters. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bRelativeRenderCost = false;
+};
 
 USTRUCT()
 struct FSignalFlowSettings
@@ -17,6 +68,14 @@ struct FSignalFlowSettings
 	/** Toggles between horizontally/vertically orienting the Signal Flow graph. */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	bool bHorizontalFlow = true;
+
+	/** Toggles visibility of node details. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bShowNodeDetails = false;
+
+	/** Which parameter types are visible in the Signal Flow graph when Node Details is enabled */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	FSignalFlowNodeDetailFilterSettings NodeDetailFilters;
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnReadSignalFlowSettings, const FSignalFlowSettings&);

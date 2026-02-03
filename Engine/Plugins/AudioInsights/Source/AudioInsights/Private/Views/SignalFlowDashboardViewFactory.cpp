@@ -40,6 +40,45 @@ namespace UE::Audio::Insights
 		constexpr float ToolbarButtonHeight = 20.0f;
 		constexpr float ToolbarButtonPaddingX = 8.0f;
 		constexpr float ToolbarButtonPaddingY = 8.0f;
+
+		FText GetParamFilterName(const ESignalFlowNodeDetailParam Param)
+		{
+			switch (Param)
+			{
+				case ESignalFlowNodeDetailParam::Amplitude:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_Amplitude", "Amplitude");
+
+				case ESignalFlowNodeDetailParam::Volume:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_Volume", "Volume");
+
+				case ESignalFlowNodeDetailParam::Pitch:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_Pitch", "Pitch");
+
+				case ESignalFlowNodeDetailParam::LPFFreq:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_LPFFreq", "LPF Freq");
+
+				case ESignalFlowNodeDetailParam::HPFFreq:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_HPFFreq", "HPF Freq");
+
+				case ESignalFlowNodeDetailParam::Priority:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_Priority", "Priority");;
+
+				case ESignalFlowNodeDetailParam::Distance:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_Distance", "Distance");;
+
+				case ESignalFlowNodeDetailParam::Attenuation:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_Attenuation", "Distance/Occlusion Attenuation");;
+
+				case ESignalFlowNodeDetailParam::RelativeRenderCost:
+					return LOCTEXT("AudioDashboard_SignalFlow_Param_RelativeRanderCost", "Rel. Render Cost");;
+
+				default:
+					ensureMsgf(false, TEXT("Unrecognized ESignalFlowNodeDetailParam value"));
+					break;
+			}
+
+			return FText::GetEmpty();
+		}
 	}
 
 	FReply SSignalFlowDashboard::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -169,12 +208,6 @@ namespace UE::Audio::Insights
 			{
 				return ScrollGraphViewToSelectedNode(true /*bResetZoom*/);
 			}
-			else if (InKeyEvent.GetKey() == EKeys::D)
-			{
-				ToggleShowNodeDetails();
-
-				return FReply::Handled();
-			}
 		}
 
 		return FReply::Unhandled();
@@ -239,6 +272,12 @@ namespace UE::Audio::Insights
 			FExecuteAction::CreateLambda([this]() { ToggleGraphOrientation(); }),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateLambda([this]() { return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == Orient_Horizontal; }));
+
+		CommandList->MapAction(
+			Commands.GetShowNodeDetailsCommand(),
+			FExecuteAction::CreateLambda([this]() { ToggleShowNodeDetails(); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return bShowNodeDetails; }));
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbar()
@@ -419,11 +458,74 @@ namespace UE::Audio::Insights
 		MenuBuilder.BeginSection("SignalFlowSettingActions", LOCTEXT("AudioDashboard_SignalFlow_Settings_HeaderText", "Settings"));
 		{
 			MenuBuilder.AddMenuEntry(Commands.GetToggleHorizontalViewCommand());
+
+			MenuBuilder.AddMenuEntry(Commands.GetShowNodeDetailsCommand());
+			MenuBuilder.AddSubMenu
+			(
+				LOCTEXT("AudioDashboard_SignalFlow_Settings_NodeDetailFilters", "Node Detail Filters"),
+				LOCTEXT("AudioDashboard_SignalFlow_Settings_NodeDetailFiltersTooltip", "Choose which parameters are visible on the Signal Flow graph"),
+				FNewMenuDelegate::CreateRaw(this, &FSignalFlowDashboardViewFactory::BuildNodeDetailFiltersMenuContent)
+			);
 		}
 
 		MenuBuilder.EndSection();
 
 		return MenuBuilder.MakeWidget();
+	}
+
+	void FSignalFlowDashboardViewFactory::BuildNodeDetailFiltersMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		const FSignalFlowEditorCommands& Commands = FSignalFlowEditorCommands::Get();
+
+		MenuBuilder.AddMenuEntry
+		(
+			LOCTEXT("AudioDashboard_SignalFlow_Settings_ToggleAllNodeDetails", "Show all"),
+			FText::GetEmpty(),
+			FSlateIcon(),
+			FUIAction
+			(
+				FExecuteAction::CreateSP(this, &FSignalFlowDashboardViewFactory::ToggleEnableAllNodeDetailFilters),
+				FCanExecuteAction::CreateLambda([]() { return true; }),
+				FGetActionCheckState::CreateLambda([this]() { return NodeDetailFilters.GetShowAllNodeDetailFiltersCheckboxState(); })
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+
+		const uint8 NumFilters = static_cast<uint8>(ESignalFlowNodeDetailParam::MAX);
+
+		for (uint8 FilterID = 0u; FilterID < NumFilters; ++FilterID)
+		{
+			const ESignalFlowNodeDetailParam ParamType = static_cast<ESignalFlowNodeDetailParam>(FilterID);
+
+			MenuBuilder.AddMenuEntry
+			(
+				GetParamFilterName(ParamType),
+				FText::GetEmpty(),
+				FSlateIcon(),
+				FUIAction
+				(
+					FExecuteAction::CreateLambda([this, ParamType]()
+					{
+						const bool bParamIsVisible = NodeDetailFilters.GetParameterIsVisible(ParamType);
+						NodeDetailFilters.SetParameterVisibility(ParamType, !bParamIsVisible);
+
+#if WITH_EDITOR
+						FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR	
+					}),
+					FCanExecuteAction::CreateLambda([]() { return true; }),
+					FGetActionCheckState::CreateLambda([this, ParamType]()
+					{
+						return NodeDetailFilters.GetParameterIsVisible(ParamType) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		}
 	}
 
 	FReply FSignalFlowDashboardViewFactory::ScrollGraphViewToSelectedNode(const bool bResetZoom)
@@ -477,6 +579,19 @@ namespace UE::Audio::Insights
 	{
 		bShowNodeDetails = !bShowNodeDetails;
 		OnRequestGraphRefresh();
+
+#if WITH_EDITOR
+		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR	
+	}
+
+	void FSignalFlowDashboardViewFactory::ToggleEnableAllNodeDetailFilters()
+	{
+		NodeDetailFilters.ToggleEnableAllNodeDetailFilters();
+
+#if WITH_EDITOR
+		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR	
 	}
 
 	TSharedPtr<FSignalFlowDashboardEntry> FSignalFlowDashboardViewFactory::GetFilteredAudioDeviceEntry() const
@@ -579,6 +694,7 @@ namespace UE::Audio::Insights
 				[
 					SAssignNew(GraphWidgetContents, SSignalFlowGraph)
 					.ListSource(&FilteredGraphNodes)
+					.NodeDetailFilterSettings(&NodeDetailFilters)
 					.SelectedItem_Lambda([this]()
 					{
 						return SelectedItem;
@@ -1583,6 +1699,9 @@ namespace UE::Audio::Insights
 				GraphWidgetContents->ToggleOrientation();
 			}
 		}
+
+		bShowNodeDetails = InSettings.bShowNodeDetails;
+		NodeDetailFilters = InSettings.NodeDetailFilters;
 	}
 
 	void FSignalFlowDashboardViewFactory::OnWriteEditorSettings(FSignalFlowSettings& OutSettings)
@@ -1592,6 +1711,9 @@ namespace UE::Audio::Insights
 			const bool bGraphIsHorizontal = GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal;
 			OutSettings.bHorizontalFlow = bGraphIsHorizontal;
 		}
+
+		OutSettings.bShowNodeDetails = bShowNodeDetails;
+		OutSettings.NodeDetailFilters = NodeDetailFilters;
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Audio::Insights

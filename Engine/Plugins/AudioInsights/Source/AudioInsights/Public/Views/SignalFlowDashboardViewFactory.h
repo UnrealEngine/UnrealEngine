@@ -73,10 +73,12 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateToolbarButtonActions();
 
 		TSharedRef<SWidget> OnGetSettingsMenuContent();
+		void BuildNodeDetailFiltersMenuContent(FMenuBuilder& MenuBuilder);
 
 		FReply ScrollGraphViewToSelectedNode(const bool bResetZoom);
 		void ToggleGraphOrientation();
 		void ToggleShowNodeDetails();
+		void ToggleEnableAllNodeDetailFilters();
 
 		TSharedPtr<FSignalFlowDashboardEntry> GetFilteredAudioDeviceEntry() const;
 
@@ -147,6 +149,8 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<FSignalFlowDashboardEntry> SelectedItem;
 		FText SearchBoxFilterText;
+
+		FSignalFlowNodeDetailFilterSettings NodeDetailFilters;
 
 		bool bGraphRequiresRefresh = false;
 		bool bAutoFocusAfterGraphRefresh = false;
