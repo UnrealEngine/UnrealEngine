@@ -1633,6 +1633,10 @@ void ULevelSequenceEditorSubsystem::OnFinishedChangingLocators(const FPropertyCh
 				{
 					Possessable->SetName(Actor->GetActorLabel());
 				}
+				else if (UActorComponent* ActorComponent = Cast<UActorComponent>(ObjectsInCurrentSequence[0].Get()))
+				{
+					Possessable->SetName(ActorComponent->GetName());
+				}
 				else
 				{
 					Possessable->SetName(ObjectClass->GetName());
