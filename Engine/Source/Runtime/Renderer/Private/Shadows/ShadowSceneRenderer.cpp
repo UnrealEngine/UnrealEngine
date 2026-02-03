@@ -199,7 +199,7 @@ void FShadowSceneRenderer::PreInitViews(FRDGBuilder& GraphBuilder)
 		const FVector2f ViewSize = FVector2f(View.ViewRect.Size());
 		FVector2f RadiusClipXY = FVector2f(2.0f) / ViewSize;
 
-		const FMatrix &ViewToClip = View.ViewMatrices.GetProjectionMatrix();
+		const FMatrix &ViewToClip = View.ViewMatrices.GetViewToClip();
 		// TODO: is RadiusXY always symmetrical?
 		FVector2f ProjScaleXY = FVector2f(static_cast<float>(ViewToClip.M[0][0]), static_cast<float>(ViewToClip.M[1][1]));
 		FVector2f RadiusXY = RadiusClipXY / ProjScaleXY;
@@ -286,12 +286,12 @@ void FShadowSceneRenderer::UpdateLocalLightProjectionShaderDataMatrices(
 	const FViewMatrices ViewMatrices = ProjectedShadowInfo->GetShadowDepthRenderingViewMatrices(MapIndex, true);
 	const FDFVector3 PreViewTranslation(ProjectedShadowInfo->PreShadowTranslation);
 
-	OutProjectionShaderData->ShadowViewToClipMatrix						= FMatrix44f(ViewMatrices.GetProjectionMatrix());
-	FMatrix TranslatedWorldToShadowUVMatrix = CalcTranslatedWorldToShadowUVMatrix(ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetProjectionMatrix());
+	OutProjectionShaderData->ShadowViewToClipMatrix						= FMatrix44f(ViewMatrices.GetViewToClip());
+	FMatrix TranslatedWorldToShadowUVMatrix = CalcTranslatedWorldToShadowUVMatrix(ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetViewToClip());
 	OutProjectionShaderData->TranslatedWorldToShadowUVMatrix = FMatrix44f(TranslatedWorldToShadowUVMatrix);
 	OutProjectionShaderData->ShadowUVToTranslatedWorldMatrix = FMatrix44f(TranslatedWorldToShadowUVMatrix.Inverse());
 
-	OutProjectionShaderData->TranslatedWorldToShadowUVNormalMatrix		= FMatrix44f(CalcTranslatedWorldToShadowUVNormalMatrix( ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetProjectionMatrix() ));
+	OutProjectionShaderData->TranslatedWorldToShadowUVNormalMatrix		= FMatrix44f(CalcTranslatedWorldToShadowUVNormalMatrix( ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetViewToClip() ));
 	OutProjectionShaderData->PreViewTranslationHigh						= PreViewTranslation.High;
 	OutProjectionShaderData->PreViewTranslationLow						= PreViewTranslation.Low;
 
@@ -327,7 +327,7 @@ static float GetWorldSpacePixelFootprint(float ViewSpaceDepth, float ClipToViewS
 static uint32 GetConservativeMipLevelLocal(const FViewInfo& View, float ClipToViewSizeScale, float ClipToViewSizeBias, const FVector& LightOrigin, float LightRadius, float WorldToShadowFootprintScale, float ResolutionLodBias, float GlobalResolutionLodBias, uint32 MipModeLocal)
 {
 	// Note: not just a rotation, full world-space DP.
-	FVector ViewSpaceOrigin = View.GetShadowViewMatrices().GetViewMatrix().TransformPosition(LightOrigin);
+	FVector ViewSpaceOrigin = View.GetShadowViewMatrices().GetWorldToView().TransformPosition(LightOrigin);
 
 	// Remove radius to arrive at minimum possible z-distance in view space, from primary view.
 	float RadiusWorld = GetWorldSpacePixelFootprint(FMath::Max(0.0f, float(ViewSpaceOrigin.Z) - LightRadius), ClipToViewSizeScale, ClipToViewSizeBias);

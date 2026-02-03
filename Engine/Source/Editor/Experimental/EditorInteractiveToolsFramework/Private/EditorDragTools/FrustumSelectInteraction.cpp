@@ -115,13 +115,13 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 		OutFrustum.Planes.Emplace(MoveTemp(LeftPlane));
 
 		FPlane NearPlane;
-		if ( View.ViewMatrices.GetViewProjectionMatrix().GetFrustumNearPlane(NearPlane) )
+		if ( View.ViewMatrices.GetWorldToClip().GetFrustumNearPlane(NearPlane) )
 		{
 			OutFrustum.Planes.Emplace(MoveTemp(NearPlane));
 		}
 
 		FPlane FarPlane;
-		if ( View.ViewMatrices.GetViewProjectionMatrix().GetFrustumFarPlane(FarPlane) )
+		if ( View.ViewMatrices.GetWorldToClip().GetFrustumFarPlane(FarPlane) )
 		{
 			OutFrustum.Planes.Emplace(MoveTemp(FarPlane));
 		}

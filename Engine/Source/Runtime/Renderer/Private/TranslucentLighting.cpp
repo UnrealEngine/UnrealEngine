@@ -281,14 +281,14 @@ void FViewInfo::CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArr
 		if (IsPerspectiveProjection() && GTranslucencyLightingVolumeAdaptToPerspective > 0)
 		{
 			// Derive FOV and aspect ratio from the perspective projection matrix
-			FieldOfView = FMath::Atan(1.0 / LocalShadowViewMatrices.GetProjectionMatrix().M[0][0]);
+			FieldOfView = FMath::Atan(1.0 / LocalShadowViewMatrices.GetViewToClip().M[0][0]);
 			// Clamp to prevent shimmering when zooming in
 			FieldOfView = FMath::Max(FieldOfView, GTranslucencyLightingVolumeMinFOV * DOUBLE_PI / 180.0);
 			const double RoundFactorRadians = GTranslucencyLightingVolumeFOVSnapFactor * DOUBLE_PI / 180.0;
 			// Round up to a fixed factor
 			// This causes the volume lighting to make discreet jumps as the FOV animates, instead of slowly crawling over a long period
 			FieldOfView = FieldOfView + RoundFactorRadians - FMath::Fmod(FieldOfView, RoundFactorRadians);
-			AspectRatio = LocalShadowViewMatrices.GetProjectionMatrix().M[1][1] / LocalShadowViewMatrices.GetProjectionMatrix().M[0][0];
+			AspectRatio = LocalShadowViewMatrices.GetViewToClip().M[1][1] / LocalShadowViewMatrices.GetViewToClip().M[0][0];
 		}
 
 		// Tan of field of view can explode when FieldOfView is close to 180 degree, when using the adaptation to Fov above.
@@ -298,14 +298,14 @@ void FViewInfo::CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArr
 		const double TanFieldOfView = FMath::Tan(FieldOfView);
 
 		const double StartHorizontalLength = FMath::Min(MaxTanFieldOfViewLength, FrustumStartDistance * TanFieldOfView);
-		const FVector StartCameraRightOffset = LocalShadowViewMatrices.GetViewMatrix().GetColumn(0) * StartHorizontalLength;
+		const FVector StartCameraRightOffset = LocalShadowViewMatrices.GetWorldToView().GetColumn(0) * StartHorizontalLength;
 		const double StartVerticalLength = StartHorizontalLength / AspectRatio;
-		const FVector StartCameraUpOffset = LocalShadowViewMatrices.GetViewMatrix().GetColumn(1) * StartVerticalLength;
+		const FVector StartCameraUpOffset = LocalShadowViewMatrices.GetWorldToView().GetColumn(1) * StartVerticalLength;
 
 		const double EndHorizontalLength = FMath::Min(MaxTanFieldOfViewLength, FrustumEndDistance * TanFieldOfView);
-		const FVector EndCameraRightOffset = LocalShadowViewMatrices.GetViewMatrix().GetColumn(0) * EndHorizontalLength;
+		const FVector EndCameraRightOffset = LocalShadowViewMatrices.GetWorldToView().GetColumn(0) * EndHorizontalLength;
 		const double EndVerticalLength = EndHorizontalLength / AspectRatio;
-		const FVector EndCameraUpOffset = LocalShadowViewMatrices.GetViewMatrix().GetColumn(1) * EndVerticalLength;
+		const FVector EndCameraUpOffset = LocalShadowViewMatrices.GetWorldToView().GetColumn(1) * EndVerticalLength;
 
 		FVector SplitVertices[8];
 		const FVector ShadowViewOrigin = LocalShadowViewMatrices.GetViewOrigin();
@@ -2230,7 +2230,7 @@ static void DrawDebugTranslucencyLightingVolume(
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FrustumCullVoxelAllocator1), 0);
 
 		{
-			FMatrix TranslatedViewProjMatrix = View.ViewMatrices.GetTranslatedViewProjectionMatrix();
+			FMatrix TranslatedViewProjMatrix = View.ViewMatrices.GetTranslatedWorldToClip();
 
 			FPlane FrustumPlanes[FFrustumCullVoxelsCS::NumCameraFrustumPlanes];
 			TranslatedViewProjMatrix.GetFrustumNearPlane(FrustumPlanes[0]);

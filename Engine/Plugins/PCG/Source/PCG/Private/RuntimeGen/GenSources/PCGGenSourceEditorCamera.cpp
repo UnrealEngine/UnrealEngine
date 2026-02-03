@@ -33,7 +33,7 @@ void UPCGGenSourceEditorCamera::Tick(const FPCGRuntimeGenContext& InContext)
 			if (FSceneView* SceneView = EditorViewportClient->CalcSceneView(&ViewFamily))
 			{
 				FConvexVolume ConvexVolume;
-				GetViewFrustumBounds(ConvexVolume, SceneView->ViewMatrices.GetViewProjectionMatrix(), /*bUseNearPlane=*/true, /*bUseFarPlane=*/true);
+				GetViewFrustumBounds(ConvexVolume, SceneView->ViewMatrices.GetWorldToClip(), /*bUseNearPlane=*/true, /*bUseFarPlane=*/true);
 
 				ViewFrustum = ConvexVolume;
 			}

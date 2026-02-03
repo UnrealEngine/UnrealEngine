@@ -576,7 +576,7 @@ namespace Chaos
 #if WITH_EDITOR
 		if (ClothMaterialVertex)
 		{
-			const FMatrix& ViewMatrix = PDI->View->ViewMatrices.GetViewMatrix();
+			const FMatrix& ViewMatrix = PDI->View->ViewMatrices.GetWorldToView();
 			const FVector XAxis = ViewMatrix.GetColumn(0); // Just using transpose here (orthogonal transform assumed)
 			const FVector YAxis = ViewMatrix.GetColumn(1);
 			DrawDisc(PDI, Pos, XAxis, YAxis, Color.ToFColor(true), 0.5f, 10, ClothMaterialVertex->GetRenderProxy(), Chaos::Private::GetDepthPriority());

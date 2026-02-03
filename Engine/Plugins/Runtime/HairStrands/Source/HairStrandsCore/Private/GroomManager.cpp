@@ -2494,8 +2494,8 @@ void AddHairStreamingRequest(FHairGroupInstance* Instance, int32 InLODIndex)
 static FVector2f ComputeProjectedScreenPos(const FVector& InWorldPos, const FSceneView& View)
 {
 	// Compute the MinP/MaxP in pixel coord, relative to View.ViewRect.Min
-	const FMatrix& WorldToView = View.ViewMatrices.GetViewMatrix();
-	const FMatrix& ViewToProj = View.ViewMatrices.GetProjectionMatrix();
+	const FMatrix& WorldToView = View.ViewMatrices.GetWorldToView();
+	const FMatrix& ViewToProj = View.ViewMatrices.GetViewToClip();
 	const float NearClippingDistance = View.NearClippingDistance + SMALL_NUMBER;
 	const FIntRect ViewRect = View.UnconstrainedViewRect;
 

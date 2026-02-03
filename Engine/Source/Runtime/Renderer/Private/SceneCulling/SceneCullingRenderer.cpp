@@ -37,7 +37,7 @@ void FSceneCullingRenderer::PreVisibilityTasks(FRDGBuilder& GraphBuilder)
 		PrimaryCullingQueries.Reserve(SceneRenderer.Views.Num());
 		for (const FViewInfo& View : SceneRenderer.Views)
 		{
-			PrimaryCullingQueries.Add(CreateHierarchicalCullingQuery(FCullingVolume(View.GetCullingFrustum()), View.CullingOrigin, CalcStaticMeshLODScreenMultipleForRadius(View.ViewMatrices.GetProjectionMatrix(), View.LODDistanceFactor)));
+			PrimaryCullingQueries.Add(CreateHierarchicalCullingQuery(FCullingVolume(View.GetCullingFrustum()), View.CullingOrigin, CalcStaticMeshLODScreenMultipleForRadius(View.ViewMatrices.GetViewToClip(), View.LODDistanceFactor)));
 		}
 
 		// Mark all primitives (using the compact ID so we don't have to translate before looking up in the culling loop).

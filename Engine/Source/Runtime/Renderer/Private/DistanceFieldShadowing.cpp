@@ -874,7 +874,7 @@ void RayTraceShadows(
 		PassParameters->InvOutputBufferSize = FVector2f(1.f / OutputBufferSize.X, 1.f / OutputBufferSize.Y);
 		PassParameters->ShadowFactorsTexture = PrevOutputTexture;
 		PassParameters->ShadowFactorsSampler = TStaticSamplerState<>::GetRHI();
-		PassParameters->ScreenToView = FMatrix44f(View.ViewMatrices.GetScreenToClipMatrix() * View.ViewMatrices.GetInvTranslatedViewProjectionMatrix() * View.ViewMatrices.GetOverriddenTranslatedViewMatrix());
+		PassParameters->ScreenToView = FMatrix44f(View.ViewMatrices.GetScreenToClipMatrix() * View.ViewMatrices.GetClipToTranslatedWorld() * View.ViewMatrices.GetOverriddenTranslatedViewMatrix());
 		
 
 
@@ -1236,7 +1236,7 @@ void FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 				//@todo - depth bounds test for local lights
 				if (bDirectionalLight)
 				{
-					SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear - CascadeSettings.SplitNearFadeRegion, CascadeSettings.SplitFar, View.ViewMatrices.GetProjectionMatrix());
+					SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear - CascadeSettings.SplitNearFadeRegion, CascadeSettings.SplitFar, View.ViewMatrices.GetViewToClip());
 				}
 
 				PassParameters->IndirectDrawParameter->MarkResourceAsUsed();
@@ -1278,7 +1278,7 @@ void FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 				//@todo - depth bounds test for local lights
 				if (bDirectionalLight)
 				{
-					SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear - CascadeSettings.SplitNearFadeRegion, CascadeSettings.SplitFar, View.ViewMatrices.GetProjectionMatrix());
+					SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear - CascadeSettings.SplitNearFadeRegion, CascadeSettings.SplitFar, View.ViewMatrices.GetViewToClip());
 				}
 
 				FPixelShaderUtils::DrawFullscreenTriangle(RHICmdList);

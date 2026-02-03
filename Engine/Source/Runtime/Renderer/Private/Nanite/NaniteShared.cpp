@@ -104,7 +104,7 @@ void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedView
 		// Culling uses main view for distance and screen size.
 		InOutParams.bUseCullingViewOverrides = true;
 		InOutParams.CullingViewOrigin = InCullingView->ViewMatrices.GetViewOrigin();
-		InOutParams.CullingViewScreenMultipleSq = CalcStaticMeshLODScreenMultipleForRadiusSquared(InCullingView->ViewMatrices.GetProjectionMatrix(), InCullingView->LODDistanceFactor);
+		InOutParams.CullingViewScreenMultipleSq = CalcStaticMeshLODScreenMultipleForRadiusSquared(InCullingView->ViewMatrices.GetViewToClip(), InCullingView->LODDistanceFactor);
 		InOutParams.CullingViewMinRadiusTestFactorSq = FMath::Square(InCullingView->LODDistanceFactor * InOutParams.MinBoundsRadius);
 		InOutParams.SceneRendererPrimaryViewId = InCullingView->SceneRendererPrimaryViewId;
 	}
@@ -132,13 +132,13 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	const float NaniteMinPixelsPerEdgeHW = CVarNaniteMinPixelsPerEdgeHW.GetValueOnRenderThread();
 	
 	const FVector CullingViewOrigin = Params.bUseCullingViewOverrides ? Params.CullingViewOrigin : Params.ViewMatrices.GetViewOrigin();
-	const float CullingViewScreenMultipleSq = Params.bUseCullingViewOverrides && Params.CullingViewScreenMultipleSq > 0.f ? Params.CullingViewScreenMultipleSq : CalcStaticMeshLODScreenMultipleForRadiusSquared(Params.ViewMatrices.GetProjectionMatrix(), Params.ViewLODDistanceFactor);
+	const float CullingViewScreenMultipleSq = Params.bUseCullingViewOverrides && Params.CullingViewScreenMultipleSq > 0.f ? Params.CullingViewScreenMultipleSq : CalcStaticMeshLODScreenMultipleForRadiusSquared(Params.ViewMatrices.GetViewToClip(), Params.ViewLODDistanceFactor);
 
 	const FDFVector3 PrevPreViewTranslation(Params.PrevViewMatrices.GetPreViewTranslation());
 
 	FPackedView PackedView;
 	PackedView.TranslatedWorldToView		= FMatrix44f(Params.ViewMatrices.GetOverriddenTranslatedViewMatrix());	// LWC_TODO: Precision loss? (and below)
-	PackedView.TranslatedWorldToClip		= FMatrix44f(Params.ViewMatrices.GetTranslatedViewProjectionMatrix());
+	PackedView.TranslatedWorldToClip		= FMatrix44f(Params.ViewMatrices.GetTranslatedWorldToClip());
 	PackedView.ViewToClip					= RelativeMatrices.ViewToClip;
 	PackedView.ClipToRelativeWorld			= RelativeMatrices.ClipToRelativeWorld;
 	PackedView.PreViewTranslationHigh		= AbsolutePreViewTranslation.High;
@@ -155,8 +155,8 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	PackedView.CullingViewMinRadiusTestFactorSq	= Params.bUseCullingViewOverrides ? Params.CullingViewMinRadiusTestFactorSq : FMath::Square(Params.ViewLODDistanceFactor * Params.MinBoundsRadius);
 
 	PackedView.PrevTranslatedWorldToView	= FMatrix44f(Params.PrevViewMatrices.GetOverriddenTranslatedViewMatrix()); // LWC_TODO: Precision loss? (and below)
-	PackedView.PrevTranslatedWorldToClip	= FMatrix44f(Params.PrevViewMatrices.GetTranslatedViewProjectionMatrix());
-	PackedView.PrevViewToClip				= FMatrix44f(Params.PrevViewMatrices.GetProjectionMatrix());
+	PackedView.PrevTranslatedWorldToClip	= FMatrix44f(Params.PrevViewMatrices.GetTranslatedWorldToClip());
+	PackedView.PrevViewToClip				= FMatrix44f(Params.PrevViewMatrices.GetViewToClip());
 	PackedView.PrevClipToRelativeWorld		= RelativeMatrices.PrevClipToRelativeWorld;
 	PackedView.PrevPreViewTranslationHigh	= PrevPreViewTranslation.High;
 	PackedView.PrevPreViewTranslationLow	= PrevPreViewTranslation.Low;
@@ -191,7 +191,7 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 		FMatrix(FPlane(Mx, 0, 0, 0),
 			FPlane(0, My, 0, 0),
 			FPlane(0, 0, 1, 0),
-			FPlane(Ax, Ay, 0, 1)) * Params.ViewMatrices.GetInvTranslatedViewProjectionMatrix());
+			FPlane(Ax, Ay, 0, 1)) * Params.ViewMatrices.GetClipToTranslatedWorld());
 	PackedView.ViewToTranslatedWorld = FMatrix44f(Params.ViewMatrices.GetOverriddenInvTranslatedViewMatrix());	
 
 	check(Params.StreamingPriorityCategory <= NANITE_STREAMING_PRIORITY_CATEGORY_MASK);
@@ -213,17 +213,17 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 		((uint8)(Params.bUseLightingChannelMask ? 0b1000 : 0)) | // 4th bit is toggle
 		((uint8)(Params.LightingChannelMask & 0b0111)); // 3 first bits are mask
 
-	const FMatrix& FirstPersonTransform = Params.ViewMatrices.GetFirstPersonTransform();
+	const FMatrix& FirstPersonTransform = Params.ViewMatrices.GetWorldToFirstPerson();
 	PackedView.FirstPersonTransform0 = FVector4f(FirstPersonTransform.M[0][0], FirstPersonTransform.M[0][1], FirstPersonTransform.M[0][2], FirstPersonTransform.M[1][0]);
 	PackedView.FirstPersonTransform1 = FVector4f(FirstPersonTransform.M[1][1], FirstPersonTransform.M[1][2], FirstPersonTransform.M[2][0], FirstPersonTransform.M[2][1]);
 	PackedView.FirstPersonTransform2 = FirstPersonTransform.M[2][2];
 
-	const FMatrix& PrevFirstPersonTransform = Params.PrevViewMatrices.GetFirstPersonTransform();
+	const FMatrix& PrevFirstPersonTransform = Params.PrevViewMatrices.GetWorldToFirstPerson();
 	PackedView.PrevFirstPersonTransform0 = FVector4f(PrevFirstPersonTransform.M[0][0], PrevFirstPersonTransform.M[0][1], PrevFirstPersonTransform.M[0][2], PrevFirstPersonTransform.M[1][0]);
 	PackedView.PrevFirstPersonTransform1 = FVector4f(PrevFirstPersonTransform.M[1][1], PrevFirstPersonTransform.M[1][2], PrevFirstPersonTransform.M[2][0], PrevFirstPersonTransform.M[2][1]);
 	PackedView.PrevFirstPersonTransform2 = PrevFirstPersonTransform.M[2][2];
 
-	const FMatrix& InvFirstPersonTransform = Params.ViewMatrices.GetInvFirstPersonTransform();
+	const FMatrix& InvFirstPersonTransform = Params.ViewMatrices.GetFirstPersonToWorld();
 	PackedView.InvFirstPersonTransform0 = FVector4f(InvFirstPersonTransform.M[0][0], InvFirstPersonTransform.M[0][1], InvFirstPersonTransform.M[0][2], InvFirstPersonTransform.M[1][0]);
 	PackedView.InvFirstPersonTransform1 = FVector4f(InvFirstPersonTransform.M[1][1], InvFirstPersonTransform.M[1][2], InvFirstPersonTransform.M[2][0], InvFirstPersonTransform.M[2][1]);
 	PackedView.InvFirstPersonTransform2 = InvFirstPersonTransform.M[2][2];

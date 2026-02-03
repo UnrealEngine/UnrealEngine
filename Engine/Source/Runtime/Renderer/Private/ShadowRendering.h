@@ -1210,8 +1210,8 @@ public:
 			const bool bIsCascadedShadow = ShadowInfo->bDirectionalLight && !(ShadowInfo->bPerObjectOpaqueShadow || ShadowInfo->bPreShadow);
 			if (bIsCascadedShadow)
 			{
-				FVector4 Near = View.ViewMatrices.GetProjectionMatrix().TransformFVector4(FVector4(0, 0, ShadowInfo->CascadeSettings.SplitNear));
-				FVector4 Far = View.ViewMatrices.GetProjectionMatrix().TransformFVector4(FVector4(0, 0, ShadowInfo->CascadeSettings.SplitFar));
+				FVector4 Near = View.ViewMatrices.GetViewToClip().TransformFVector4(FVector4(0, 0, ShadowInfo->CascadeSettings.SplitNear));
+				FVector4 Far = View.ViewMatrices.GetViewToClip().TransformFVector4(FVector4(0, 0, ShadowInfo->CascadeSettings.SplitFar));
 				// LWC_TODO: precision loss?
 				DeviceZNear = (float)(Near.Z / Near.W);
 				DeviceZFar = (float)(Far.Z / Far.W);

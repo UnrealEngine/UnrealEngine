@@ -2034,7 +2034,7 @@ void FSceneRenderer::RenderSkyAtmosphereInternal(
 		float StartDepthZ = 0.1f;
 		if (SkyRC.bFastAerialPerspectiveDepthTest)
 		{
-			const FMatrix ProjectionMatrix = ViewMatrices.GetProjectionMatrix();
+			const FMatrix ProjectionMatrix = ViewMatrices.GetViewToClip();
 			float StartDepthViewCm;
 			if (ViewMatrices.IsPerspectiveProjection())
 			{

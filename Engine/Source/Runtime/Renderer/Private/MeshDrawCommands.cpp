@@ -1412,7 +1412,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.TranslucentSortPolicy = View.TranslucentSortPolicy;
 	TaskContext.TranslucentSortAxis = View.TranslucentSortAxis;
 	TaskContext.ViewOrigin = View.ViewMatrices.GetViewOrigin();
-	TaskContext.ViewMatrix = View.ViewMatrices.GetViewMatrix();
+	TaskContext.ViewMatrix = View.ViewMatrices.GetWorldToView();
 	TaskContext.PrimitiveBounds = &Scene->PrimitiveBounds;
 
 	switch (PassType)

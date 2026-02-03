@@ -3610,8 +3610,8 @@ FDefaultStereoLayers_LayerRenderParams FOpenXRHMD::CalculateEmulatedLayerRenderP
 {
 	FViewMatrices ModifiedViewMatrices = InView.ViewMatrices;
 	ModifiedViewMatrices.HackRemoveTemporalAAProjectionJitter();
-	const FMatrix& ProjectionMatrix = ModifiedViewMatrices.GetProjectionMatrix();
-	const FMatrix& ViewProjectionMatrix = ModifiedViewMatrices.GetViewProjectionMatrix();
+	const FMatrix& ProjectionMatrix = ModifiedViewMatrices.GetViewToClip();
+	const FMatrix& ViewProjectionMatrix = ModifiedViewMatrices.GetWorldToClip();
 
 	// Calculate a view matrix that only adjusts for eye position, ignoring head position, orientation and world position.
 	FVector EyeShift;

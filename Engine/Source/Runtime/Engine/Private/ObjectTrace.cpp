@@ -424,7 +424,7 @@ void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
 	const FIntRect& ViewRect = InView->CameraConstrainedViewRect;
 	const float AspectRatio = static_cast<float>(ViewRect.Width()) / static_cast<float>(ViewRect.Height());
 
-	const FMatrix ProjMatrix = InView->ViewMatrices.GetProjectionMatrix();
+	const FMatrix ProjMatrix = InView->ViewMatrices.GetViewToClip();
 	const float Fov = atan(1.0 / ProjMatrix.M[0][0]) * 2.0 * 180.0 / UE_DOUBLE_PI;
 
 	UE_TRACE_LOG(Object, View, ObjectChannel)

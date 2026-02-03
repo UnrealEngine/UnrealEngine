@@ -712,12 +712,12 @@ static void AddOITSortTriangleIndexPass(
 	{
 		// Compute the primitive Min/Max-Z value in view space. This domain is sliced for sorting
 		const FBoxSphereBounds& Bounds = MeshBatch.Proxy->GetBounds();
-		const FBoxSphereBounds& ViewBounds = Bounds.TransformBy(View.ViewMatrices.GetViewMatrix());
+		const FBoxSphereBounds& ViewBounds = Bounds.TransformBy(View.ViewMatrices.GetWorldToView());
 		const float ViewBoundMinZ = ViewBounds.GetBox().Min.Z;
 		const float ViewBoundMaxZ = ViewBounds.GetBox().Max.Z;
 
 		FOITSortTriangleIndex_ScanCS::FParameters* Parameters = GraphBuilder.AllocParameters<FOITSortTriangleIndex_ScanCS::FParameters>();
-		Parameters->LocalToView				= FMatrix44f(MeshBatch.Proxy->GetLocalToWorld() * View.ViewMatrices.GetViewMatrix());
+		Parameters->LocalToView				= FMatrix44f(MeshBatch.Proxy->GetLocalToWorld() * View.ViewMatrices.GetWorldToView());
 		Parameters->LocalToWorld 			= FMatrix44f(MeshBatch.Proxy->GetLocalToWorld());
 		Parameters->SourcePrimitiveType		= Allocation.SourcePrimitiveType == PT_TriangleStrip ? 1u : 0u;
 		Parameters->NumPrimitives			= Allocation.NumPrimitives;
@@ -739,7 +739,7 @@ static void AddOITSortTriangleIndexPass(
 		// Debug
 		if (bDebugEnable)
 		{
-			Parameters->ViewToWorld		= FMatrix44f(View.ViewMatrices.GetViewMatrix().Inverse());	 // LWC_TODO: Precision loss?
+			Parameters->ViewToWorld		= FMatrix44f(View.ViewMatrices.GetWorldToView().Inverse());	 // LWC_TODO: Precision loss?
 			Parameters->WorldBound_Min	= (FVector3f)Bounds.GetBox().Min;
 			Parameters->WorldBound_Max	= (FVector3f)Bounds.GetBox().Max;
 			Parameters->ViewBound_Min	= (FVector3f)ViewBounds.GetBox().Min;

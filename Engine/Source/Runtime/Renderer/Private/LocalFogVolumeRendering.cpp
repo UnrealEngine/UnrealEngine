@@ -848,8 +848,8 @@ void RenderLocalFogVolumeForView(
 	const float FinalStartDistance = GetLocalFogVolumeViewStartDistance(View);
 
 	const FIntRect ViewRect = View.ViewRect;
-	const FMatrix ViewProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
-	const FMatrix ViewInvProjectionMatrix = View.ViewMatrices.GetInvProjectionMatrix();
+	const FMatrix ViewProjectionMatrix = View.ViewMatrices.GetViewToClip();
+	const FMatrix ViewInvProjectionMatrix = View.ViewMatrices.GetClipToView();
 	FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(FinalStartDistance, ViewProjectionMatrix, ViewInvProjectionMatrix);
 
 	FLocalFogVolumeTiledPassParameters* PassParameters = GraphBuilder.AllocParameters<FLocalFogVolumeTiledPassParameters>();
@@ -1200,7 +1200,7 @@ void RenderLocalFogVolumeMobile(
 	// This distance is the start distance account for global and all local fog volume start distance from the camera.
 	const float FinalStartDistance = GetLocalFogVolumeViewStartDistance(View);
 
-	FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(FinalStartDistance, View.ViewMatrices.GetProjectionMatrix(), View.ViewMatrices.GetInvProjectionMatrix());
+	FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(FinalStartDistance, View.ViewMatrices.GetViewToClip(), View.ViewMatrices.GetInvProjectionMatrix());
 	GraphicsPSOInit.bDepthBounds = DepthBoundSetup.bEnabled;
 
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);

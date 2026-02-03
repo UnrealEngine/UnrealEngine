@@ -2478,8 +2478,8 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 				if (CascadeShadowMode == HeterogeneousVolumes::ECascadeShadowMode::Frustums)
 				{
 					// Define viewing frustum from SplitNear to Split Far
-					const FMatrix ViewMatrix = View.ViewMatrices.GetViewMatrix();
-					const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+					const FMatrix ViewMatrix = View.ViewMatrices.GetWorldToView();
+					const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 					const FVector4 ViewOrigin = View.ViewMatrices.GetViewOrigin();
 
 					float AspectRatio = ProjectionMatrix.M[1][1] / ProjectionMatrix.M[0][0];
@@ -3204,7 +3204,7 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 		FIntPoint ShadowMapResolution = HeterogeneousVolumes::GetDownsampledResolution(View.ViewRect.Size(), HeterogeneousVolumes::GetCameraDownsampleFactor());
 
 		// Transform
-		const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+		const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 		float FOV = FMath::Atan(1.0f / ProjectionMatrix.M[0][0]);
 		FMatrix ViewToClip = FPerspectiveMatrix(
 			FOV,

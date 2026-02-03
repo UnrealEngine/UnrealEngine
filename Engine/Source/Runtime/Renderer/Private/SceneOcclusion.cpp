@@ -627,8 +627,8 @@ static void PrepareDirectionalLightShadowOcclusionQuery(uint32& BaseVertexIndex,
 {
 	const FViewMatrices& ViewMatrices = View.GetShadowViewMatrices();
 
-	const FMatrix& ViewMatrix = ViewMatrices.GetViewMatrix();
-	const FMatrix& ProjectionMatrix = ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ViewMatrix = ViewMatrices.GetWorldToView();
+	const FMatrix& ProjectionMatrix = ViewMatrices.GetViewToClip();
 	const FVector CameraDirection = ViewMatrix.GetColumn(2);
 	const float SplitNear = ProjectedShadowInfo.CascadeSettings.SplitNear;
 
@@ -729,7 +729,7 @@ static bool AllocatePlanarReflectionOcclusionQuery(const FViewInfo& View, const 
 		else if (!View.IsPerspectiveProjection())
 		{
 			// Transform parallel near plane
-			bAllowBoundsTest = View.WorldToScreen(OcclusionBounds.Origin).Z - View.ViewMatrices.GetProjectionMatrix().M[2][2] * OcclusionBounds.SphereRadius < 1;
+			bAllowBoundsTest = View.WorldToScreen(OcclusionBounds.Origin).Z - View.ViewMatrices.GetViewToClip().M[2][2] * OcclusionBounds.SphereRadius < 1;
 		}
 		else
 		{

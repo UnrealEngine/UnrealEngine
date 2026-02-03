@@ -2281,8 +2281,8 @@ void BuildFrustumVoxelGrid(
 		return;
 	}
 
-	FMatrix WorldToView = View.ViewMatrices.GetViewMatrix();
-	FMatrix ViewToWorld = View.ViewMatrices.GetInvViewMatrix();
+	FMatrix WorldToView = View.ViewMatrices.GetWorldToView();
+	FMatrix ViewToWorld = View.ViewMatrices.GetViewToWorld();
 
 	// Mark top-level voxels for rasterization
 	FRDGBufferRef TopLevelGridBuffer;

@@ -134,7 +134,7 @@ namespace FUVEditor2DViewportClientLocals {
 	void ConvertPixelToUV(const FVector2D& PixelIn, double RelDepthIn, FVector2D& UVOut, const FSceneView& View)
 	{
 		FVector4 ScreenPoint = View.PixelToScreen(static_cast<float>(PixelIn.X), static_cast<float>(PixelIn.Y), static_cast<float>(RelDepthIn));
-		FVector4 WorldPointHomogenous = View.ViewMatrices.GetInvViewProjectionMatrix().TransformFVector4(ScreenPoint);
+		FVector4 WorldPointHomogenous = View.ViewMatrices.GetClipToWorld().TransformFVector4(ScreenPoint);
 		FVector WorldPoint(WorldPointHomogenous.X / WorldPointHomogenous.W,
 			               WorldPointHomogenous.Y / WorldPointHomogenous.W,
 			               WorldPointHomogenous.Z / WorldPointHomogenous.W);

@@ -51,8 +51,8 @@ namespace UE::GizmoRenderingUtil
 		virtual FVector GetViewDirection() const { return View->GetViewDirection(); }
 		virtual FVector GetViewRight() const { return View->GetViewRight(); }
 		virtual FVector GetViewUp() const { return View->GetViewUp(); }
-		virtual const FMatrix& GetProjectionMatrix() const { return View->ViewMatrices.GetProjectionMatrix(); }
-		virtual const FMatrix& GetViewMatrix() const { return View->ViewMatrices.GetViewMatrix(); }
+		virtual const FMatrix& GetProjectionMatrix() const { return View->ViewMatrices.GetViewToClip(); }
+		virtual const FMatrix& GetViewMatrix() const { return View->ViewMatrices.GetWorldToView(); }
 		virtual bool IsPerspectiveProjection() const { return View->IsPerspectiveProjection(); }
 		virtual double GetDPIScale() const { return 1.0; }
 

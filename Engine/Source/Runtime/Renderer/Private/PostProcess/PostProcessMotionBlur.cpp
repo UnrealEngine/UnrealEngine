@@ -1303,8 +1303,8 @@ FScreenPassTextureSlice AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, co
 				const FSceneViewState* SceneViewState = (const FSceneViewState*)View.State;
 
 				Line = FString::Printf(TEXT("View=%.4x PrevView=%.4x"),
-					View.ViewMatrices.GetViewMatrix().ComputeHash() & 0xffff,
-					View.PrevViewInfo.ViewMatrices.GetViewMatrix().ComputeHash() & 0xffff);
+					View.ViewMatrices.GetWorldToView().ComputeHash() & 0xffff,
+					View.PrevViewInfo.ViewMatrices.GetWorldToView().ComputeHash() & 0xffff);
 				Canvas.DrawShadowedString(X, Y += YStep, TEXT("ViewMatrix:"), GetStatsFont(), FLinearColor(1, 1, 0));
 				Canvas.DrawShadowedString(X + ColumnWidth, Y, *Line, GetStatsFont(), FLinearColor(1, 1, 0));
 			});

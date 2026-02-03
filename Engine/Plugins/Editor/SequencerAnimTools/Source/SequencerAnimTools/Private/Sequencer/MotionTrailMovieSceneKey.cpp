@@ -55,10 +55,10 @@ void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* 
 	const float TrailThickness = UMotionTrailToolOptions::GetTrailOptions()->TrailThickness;
 	const FLinearColor TrailColor = UMotionTrailToolOptions::GetTrailOptions()->DefaultColor;
 	//hack for PDI->DrawPoint not scaling perspective keys see FViewElementPDI::DrawPoint
-	const bool bIsPerspective = (View->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f) ? true : false;
+	const bool bIsPerspective = (View->ViewMatrices.GetViewToClip().M[3][3] < 1.0f) ? true : false;
 	if (bIsPerspective)
 	{
-		const float ZoomFactor = FMath::Min<float>(View->ViewMatrices.GetProjectionMatrix().M[0][0], View->ViewMatrices.GetProjectionMatrix().M[1][1]);
+		const float ZoomFactor = FMath::Min<float>(View->ViewMatrices.GetViewToClip().M[0][0], View->ViewMatrices.GetViewToClip().M[1][1]);
 		KeySize = KeySize / ZoomFactor;
 	}
 	for (const TPair<FFrameNumber, TUniquePtr<FTrailKeyInfo>>& FrameKeyPair : Keys.Keys)

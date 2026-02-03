@@ -111,7 +111,7 @@ int32 FSceneRenderer::GetRefractionQuality(const FSceneViewFamily& ViewFamily)
 void SetupDistortionParams(FVector4f& DistortionParams, const FViewInfo& View)
 {
 	float Ratio = View.UnscaledViewRect.Width() / (float)View.UnscaledViewRect.Height();
-	DistortionParams.X = View.ViewMatrices.GetProjectionMatrix().M[0][0];
+	DistortionParams.X = View.ViewMatrices.GetViewToClip().M[0][0];
 	DistortionParams.Y = Ratio;
 	DistortionParams.Z = (float)View.UnscaledViewRect.Width();
 	DistortionParams.W = (float)View.UnscaledViewRect.Height();
@@ -122,7 +122,7 @@ void SetupDistortionParams(FVector4f& DistortionParams, const FViewInfo& View)
 		const FSceneView* InstancedView = View.GetInstancedView();
 		if (InstancedView)
 		{
-			DistortionParams.Y = InstancedView->ViewMatrices.GetProjectionMatrix().M[0][0];
+			DistortionParams.Y = InstancedView->ViewMatrices.GetViewToClip().M[0][0];
 		}
 	}
 }

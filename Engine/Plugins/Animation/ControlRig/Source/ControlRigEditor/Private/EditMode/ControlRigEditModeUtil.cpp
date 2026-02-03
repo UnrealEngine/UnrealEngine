@@ -250,7 +250,7 @@ TOptional<FIntRect> FSelectionHelper::RectangleFromFrustum(const FConvexVolume& 
 	}
 
 	FPlane NearPlane;
-	if (!SceneView->ViewMatrices.GetViewProjectionMatrix().GetFrustumNearPlane(NearPlane))
+	if (!SceneView->ViewMatrices.GetWorldToClip().GetFrustumNearPlane(NearPlane))
 	{
 		return InvalidBox;
 	}

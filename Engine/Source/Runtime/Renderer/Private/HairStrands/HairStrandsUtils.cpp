@@ -239,8 +239,8 @@ FIntRect ComputeProjectedScreenRect(const FBox& B, const FViewInfo& View)
 	};
 
 	// Compute the MinP/MaxP in pixel coord, relative to View.ViewRect.Min
-	const FMatrix& WorldToView	= View.ViewMatrices.GetViewMatrix();
-	const FMatrix& ViewToProj	= View.ViewMatrices.GetProjectionMatrix();
+	const FMatrix& WorldToView	= View.ViewMatrices.GetWorldToView();
+	const FMatrix& ViewToProj	= View.ViewMatrices.GetViewToClip();
 	const float NearClippingDistance = View.NearClippingDistance + SMALL_NUMBER;
 	for (uint32 i = 0; i < 8; ++i)
 	{

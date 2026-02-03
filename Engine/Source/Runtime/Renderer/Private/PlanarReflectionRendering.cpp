@@ -503,7 +503,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 
 		// Create a mirror matrix and premultiply the view transform by it
 		const FMirrorMatrix MirrorMatrix(MirrorPlane);
-		const FMatrix ViewMatrix(MirrorMatrix * View.ViewMatrices.GetViewMatrix());
+		const FMatrix ViewMatrix(MirrorMatrix * View.ViewMatrices.GetWorldToView());
 		const FVector ViewOrigin = ViewMatrix.InverseTransformPosition(FVector::ZeroVector);
 		const FMatrix ViewRotationMatrix = ViewMatrix.RemoveTranslation();
 
@@ -511,11 +511,11 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		if (!View.IsPerspectiveProjection() || (CaptureComponent->ExtraFOV == 0.f && ParentSceneRenderer.Views.Num() > 1))
 		{
 			// Prefer exact (potentially uneven) stereo projection matrices when no extra FOV is requested
-			ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+			ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 		}
 		else
 		{
-			const float HalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetProjectionMatrix().M[0][0]);
+			const float HalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetViewToClip().M[0][0]);
 			BuildProjectionMatrix(View.UnscaledViewRect.Size(), HalfFOV + FMath::DegreesToRadians(CaptureComponent->ExtraFOV), GNearClippingPlane, ProjectionMatrix);
 		}
 

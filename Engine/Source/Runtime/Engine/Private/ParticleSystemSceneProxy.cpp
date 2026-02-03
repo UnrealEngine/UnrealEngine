@@ -338,7 +338,7 @@ static FAutoConsoleVariableRef EnableMacroUVDebugSpam(
 /** Object position in post projection space. */
 void FParticleSystemSceneProxy::GetObjectPositionAndScale(const FSceneView& View, FVector2D& ObjectNDCPosition, FVector2D& ObjectMacroUVScales) const
 {
-	const FVector4 ObjectPostProjectionPositionWithW = View.ViewMatrices.GetViewProjectionMatrix().TransformPosition(DynamicData->SystemPositionForMacroUVs);
+	const FVector4 ObjectPostProjectionPositionWithW = View.ViewMatrices.GetWorldToClip().TransformPosition(DynamicData->SystemPositionForMacroUVs);
 	ObjectNDCPosition = FVector2D(ObjectPostProjectionPositionWithW / FMath::Max(ObjectPostProjectionPositionWithW.W, 0.00001f));
 	
 	float MacroUVRadius = DynamicData->SystemRadiusForMacroUVs;
@@ -364,8 +364,8 @@ void FParticleSystemSceneProxy::GetObjectPositionAndScale(const FSceneView& View
 	{
 		// Need to determine the scales required to transform positions into UV's for the ParticleMacroUVs material node
 		// Determine screenspace extents by transforming the object position + appropriate camera vector * radius
-		const FVector4 RightPostProjectionPosition = View.ViewMatrices.GetViewProjectionMatrix().TransformPosition(MacroUVPosition + MacroUVRadius * View.ViewMatrices.GetTranslatedViewMatrix().GetColumn(0));
-		const FVector4 UpPostProjectionPosition = View.ViewMatrices.GetViewProjectionMatrix().TransformPosition(MacroUVPosition + MacroUVRadius * View.ViewMatrices.GetTranslatedViewMatrix().GetColumn(1));
+		const FVector4 RightPostProjectionPosition = View.ViewMatrices.GetWorldToClip().TransformPosition(MacroUVPosition + MacroUVRadius * View.ViewMatrices.GetTranslatedViewMatrix().GetColumn(0));
+		const FVector4 UpPostProjectionPosition = View.ViewMatrices.GetWorldToClip().TransformPosition(MacroUVPosition + MacroUVRadius * View.ViewMatrices.GetTranslatedViewMatrix().GetColumn(1));
 		//checkSlow(RightPostProjectionPosition.X - ObjectPostProjectionPositionWithW.X >= 0.0f && UpPostProjectionPosition.Y - ObjectPostProjectionPositionWithW.Y >= 0.0f);
 
 		// Scales to transform the view space positions corresponding to SystemPositionForMacroUVs +- SystemRadiusForMacroUVs into [0, 1] in xy
@@ -396,18 +396,18 @@ void FParticleSystemSceneProxy::GetObjectPositionAndScale(const FSceneView& View
 				UE_LOG(LogParticles, Error, TEXT("MacroUVRadius: %.6f"), MacroUVRadius);
 				UE_LOG(LogParticles, Error, TEXT("DX: %.6f"), DX);
 				UE_LOG(LogParticles, Error, TEXT("DY: %.6f"), DY);
-				FVector4 View0 = View.ViewMatrices.GetViewMatrix().GetColumn(0);
-				FVector4 View1 = View.ViewMatrices.GetViewMatrix().GetColumn(1);
-				FVector4 View2 = View.ViewMatrices.GetViewMatrix().GetColumn(2);
-				FVector4 View3 = View.ViewMatrices.GetViewMatrix().GetColumn(3);
+				FVector4 View0 = View.ViewMatrices.GetWorldToView().GetColumn(0);
+				FVector4 View1 = View.ViewMatrices.GetWorldToView().GetColumn(1);
+				FVector4 View2 = View.ViewMatrices.GetWorldToView().GetColumn(2);
+				FVector4 View3 = View.ViewMatrices.GetWorldToView().GetColumn(3);
 				UE_LOG(LogParticles, Error, TEXT("View0: {%.6f, %.6f, %.6f, %.6f}"), View0.X, View0.Y, View0.Z, View0.W);
 				UE_LOG(LogParticles, Error, TEXT("View1: {%.6f, %.6f, %.6f, %.6f}"), View1.X, View1.Y, View1.Z, View1.W);
 				UE_LOG(LogParticles, Error, TEXT("View2: {%.6f, %.6f, %.6f, %.6f}"), View2.X, View2.Y, View2.Z, View2.W);
 				UE_LOG(LogParticles, Error, TEXT("View3: {%.6f, %.6f, %.6f, %.6f}"), View3.X, View3.Y, View3.Z, View3.W);
-				FVector4 ViewProj0 = View.ViewMatrices.GetViewProjectionMatrix().GetColumn(0);
-				FVector4 ViewProj1 = View.ViewMatrices.GetViewProjectionMatrix().GetColumn(1);
-				FVector4 ViewProj2 = View.ViewMatrices.GetViewProjectionMatrix().GetColumn(2);
-				FVector4 ViewProj3 = View.ViewMatrices.GetViewProjectionMatrix().GetColumn(3);
+				FVector4 ViewProj0 = View.ViewMatrices.GetWorldToClip().GetColumn(0);
+				FVector4 ViewProj1 = View.ViewMatrices.GetWorldToClip().GetColumn(1);
+				FVector4 ViewProj2 = View.ViewMatrices.GetWorldToClip().GetColumn(2);
+				FVector4 ViewProj3 = View.ViewMatrices.GetWorldToClip().GetColumn(3);
 				UE_LOG(LogParticles, Error, TEXT("ViewProj0: {%.6f, %.6f, %.6f, %.6f}"), ViewProj0.X, ViewProj0.Y, ViewProj0.Z, ViewProj0.W);
 				UE_LOG(LogParticles, Error, TEXT("ViewProj1: {%.6f, %.6f, %.6f, %.6f}"), ViewProj1.X, ViewProj1.Y, ViewProj1.Z, ViewProj1.W);
 				UE_LOG(LogParticles, Error, TEXT("ViewProj2: {%.6f, %.6f, %.6f, %.6f}"), ViewProj2.X, ViewProj2.Y, ViewProj2.Z, ViewProj2.W);

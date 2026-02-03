@@ -378,7 +378,7 @@ void RenderScreenSpaceShadowsBend(
 	{
 		const FLightSceneProxy* LightProxy = LightSceneInfo->Proxy;
 
-		const FMatrix ViewProjection = View.ViewMatrices.GetViewProjectionMatrix();
+		const FMatrix ViewProjection = View.ViewMatrices.GetWorldToClip();
 		const FVector4 LightDirection4 = FVector4(-LightProxy->GetDirection(), 0.0f);
 		const FVector4 LightDirection4Clip = ViewProjection.TransformFVector4(LightDirection4);
 

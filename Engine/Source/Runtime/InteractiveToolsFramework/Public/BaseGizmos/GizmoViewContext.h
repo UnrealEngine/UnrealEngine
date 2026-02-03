@@ -28,12 +28,12 @@ public:
 	public:
 		void ResetFromViewMatrices(const FViewMatrices& InViewMatrices)
 		{
-			ProjectionMatrix = InViewMatrices.GetProjectionMatrix();
-			InvProjectionMatrix = InViewMatrices.GetInvProjectionMatrix();
-			ViewMatrix = InViewMatrices.GetViewMatrix();
-			InvViewMatrix = InViewMatrices.GetInvViewMatrix();
-			ViewProjectionMatrix = InViewMatrices.GetViewProjectionMatrix();
-			InvViewProjectionMatrix = InViewMatrices.GetInvViewProjectionMatrix();
+			ProjectionMatrix = InViewMatrices.GetViewToClip();
+			InvProjectionMatrix = InViewMatrices.GetClipToView();
+			ViewMatrix = InViewMatrices.GetWorldToView();
+			InvViewMatrix = InViewMatrices.GetViewToWorld();
+			ViewProjectionMatrix = InViewMatrices.GetWorldToClip();
+			InvViewProjectionMatrix = InViewMatrices.GetClipToWorld();
 		}
 
 		void ResetFromSceneView(const FSceneView& SceneView)

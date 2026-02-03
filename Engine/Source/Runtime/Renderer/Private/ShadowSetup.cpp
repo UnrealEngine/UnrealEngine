@@ -2548,7 +2548,7 @@ void FProjectedShadowInfo::SetupCullingQuery(FSceneRenderer& SceneRenderer)
 			SceneCullingRendererCullingQuery = SceneCullingRenderer->CreateHierarchicalCullingQuery(
 				GetCullingVolume(), 
 				View->CullingOrigin, 
-				CalcStaticMeshLODScreenMultipleForRadius(View->ViewMatrices.GetProjectionMatrix(), View->LODDistanceFactor * GetLODDistanceFactor()));
+				CalcStaticMeshLODScreenMultipleForRadius(View->ViewMatrices.GetViewToClip(), View->LODDistanceFactor * GetLODDistanceFactor()));
 		}
 	}
 }								
@@ -2996,8 +2996,8 @@ void FProjectedShadowInfo::ComputeScissorRectOptim()
 	ScissorRectOptim.Max = FIntPoint(ResolutionX, ResolutionY);
 
 	// get the far plane corners in world space
-	const FMatrix& ViewMatrix = DependentView->ViewMatrices.GetViewMatrix();
-	const FMatrix& ProjectionMatrix = DependentView->ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ViewMatrix = DependentView->ViewMatrices.GetWorldToView();
+	const FMatrix& ProjectionMatrix = DependentView->ViewMatrices.GetViewToClip();
 	const FVector CameraDirection = ViewMatrix.GetColumn(2);
 	const FVector ViewOrigin = DependentView->ViewMatrices.GetViewOrigin();
 
@@ -4670,8 +4670,8 @@ void FSceneRenderer::DrawDebugShadowFrustum(FViewInfo& View, FProjectedShadowInf
 		case 3: Color = FColor::Blue; break;
 		}
 
-		const FMatrix ViewMatrix = View.ViewMatrices.GetViewMatrix();
-		const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+		const FMatrix ViewMatrix = View.ViewMatrices.GetWorldToView();
+		const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 		const FVector4 ViewOrigin = View.ViewMatrices.GetViewOrigin();
 
 		float AspectRatio = ProjectionMatrix.M[1][1] / ProjectionMatrix.M[0][0];

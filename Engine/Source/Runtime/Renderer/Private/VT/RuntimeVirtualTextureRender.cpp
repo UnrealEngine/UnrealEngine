@@ -1664,7 +1664,7 @@ namespace RuntimeVirtualTexture
 		FRuntimeVirtualTextureMeshProcessor MeshProcessor(Scene, Scene->GetFeatureLevel(), View, DynamicMeshPassContext);
 
 		// Pre-calculate view factors used for culling
-		const float RcpWorldSize = 1.f / (View->ViewMatrices.GetInvProjectionMatrix().M[0][0]);
+		const float RcpWorldSize = 1.f / (View->ViewMatrices.GetClipToView().M[0][0]);
 		const float WorldToPixel = View->ViewRect.Width() * RcpWorldSize;
 
 		TArray<int32> PrimitiveIndices;

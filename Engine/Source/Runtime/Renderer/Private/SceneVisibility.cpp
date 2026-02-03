@@ -2750,7 +2750,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 	FVector4 ViewProjectionHomogeneousVector;
 	if (GExpandAllTestedBBoxesScreenSpace > 0.0f || GExpandNewlyOcclusionTestedBBoxesScreenSpace > 0.0f)
 	{
-		const FMatrix& InvViewProjectionMatrix = View.ViewMatrices.GetInvViewProjectionMatrix();
+		const FMatrix& InvViewProjectionMatrix = View.ViewMatrices.GetClipToWorld();
 
 		float ExtentNewly = GExpandAllTestedBBoxesScreenSpace + GExpandNewlyOcclusionTestedBBoxesScreenSpace;
 		FVector4 ExpansionScreenSpaceNewlyConsidered = FVector4(ExtentNewly / View.ViewRect.Width(), ExtentNewly / View.ViewRect.Height(), 0.0f, 0.0f);
@@ -2760,7 +2760,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 		FVector4 ExpansionScreenSpaceNotNewlyConsidered = FVector4(ExtentNotNewly / View.ViewRect.Width(), ExtentNotNewly / View.ViewRect.Height(), 0.0f, 0.0f);
 		ExpansionWorldSpaceNotNewlyConsidered = InvViewProjectionMatrix.TransformFVector4(ExpansionScreenSpaceNotNewlyConsidered);
 
-		const FMatrix& ViewProjectionMatrix = View.ViewMatrices.GetViewProjectionMatrix();
+		const FMatrix& ViewProjectionMatrix = View.ViewMatrices.GetWorldToClip();
 		ViewProjectionHomogeneousVector = FVector4(ViewProjectionMatrix.M[0][3], ViewProjectionMatrix.M[1][3], ViewProjectionMatrix.M[2][3], ViewProjectionMatrix.M[3][3]);
 	}
 
@@ -2942,7 +2942,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			else if (!View.IsPerspectiveProjection())
 			{
 				// Transform parallel near plane
-				bAllowBoundsTest = View.WorldToScreen(OcclusionBounds.Origin).Z - View.ViewMatrices.GetProjectionMatrix().M[2][2] * OcclusionBounds.SphereRadius < 1;
+				bAllowBoundsTest = View.WorldToScreen(OcclusionBounds.Origin).Z - View.ViewMatrices.GetViewToClip().M[2][2] * OcclusionBounds.SphereRadius < 1;
 			}
 			else
 			{
@@ -3966,7 +3966,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 					// Skip rendering of small objects when in wireframe mode for performance since wireframe doesn't enable occlusion culling.
 					if (View.Family->EngineShowFlags.Wireframe)
 					{
-						const float ScreenSizeScale = FMath::Max(View.ViewMatrices.GetProjectionMatrix().M[0][0] * View.ViewRect.Width(), View.ViewMatrices.GetProjectionMatrix().M[1][1] * View.ViewRect.Height());
+						const float ScreenSizeScale = FMath::Max(View.ViewMatrices.GetViewToClip().M[0][0] * View.ViewRect.Width(), View.ViewMatrices.GetViewToClip().M[1][1] * View.ViewRect.Height());
 
 						for (FSceneSetBitIterator BitIt(View.PrimitiveVisibilityMap, PrimitiveRange.StartIndex); BitIt.GetIndex() < PrimitiveRange.EndIndex; ++BitIt)
 						{
@@ -4962,9 +4962,9 @@ void FVisibilityTaskData::Finish()
 static bool IsLargeCameraMovement(FSceneView& View, const FMatrix& PrevViewMatrix, const FVector& PrevViewOrigin, float CameraRotationThreshold, float CameraTranslationThreshold)
 {
 	float RotationThreshold = FMath::Cos(FMath::DegreesToRadians(CameraRotationThreshold));
-	float ViewRightAngle = View.ViewMatrices.GetViewMatrix().GetColumn(0) | PrevViewMatrix.GetColumn(0);
-	float ViewUpAngle = View.ViewMatrices.GetViewMatrix().GetColumn(1) | PrevViewMatrix.GetColumn(1);
-	float ViewDirectionAngle = View.ViewMatrices.GetViewMatrix().GetColumn(2) | PrevViewMatrix.GetColumn(2);
+	float ViewRightAngle = View.ViewMatrices.GetWorldToView().GetColumn(0) | PrevViewMatrix.GetColumn(0);
+	float ViewUpAngle = View.ViewMatrices.GetWorldToView().GetColumn(1) | PrevViewMatrix.GetColumn(1);
+	float ViewDirectionAngle = View.ViewMatrices.GetWorldToView().GetColumn(2) | PrevViewMatrix.GetColumn(2);
 
 	FVector Distance = FVector(View.ViewMatrices.GetViewOrigin()) - PrevViewOrigin;
 	return 
@@ -5467,7 +5467,7 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 			const bool bFirstFrameOrTimeWasReset = DeltaTime < -0.0001f || ViewState->LastRenderTime < 0.0001f;
 			const bool bIsLargeCameraMovement = IsLargeCameraMovement(
 				View,
-				ViewState->PrevFrameViewInfo.ViewMatrices.GetViewMatrix(),
+				ViewState->PrevFrameViewInfo.ViewMatrices.GetWorldToView(),
 				ViewState->PrevFrameViewInfo.ViewMatrices.GetViewOrigin(),
 				75.0f, GCameraCutTranslationThreshold);
 			const bool bResetCamera = (bFirstFrameOrTimeWasReset || View.bCameraCut || bIsLargeCameraMovement || View.bForceCameraVisibilityReset);
@@ -5496,10 +5496,10 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 				// Allowing the path tracer to ignore this imperceptible drift helps the path tracer start accumulating frames sooner.
 				const bool bIsCameraMove = IsLargeCameraMovement(
 					View,
-					ViewState->PrevFrameViewInfo.ViewMatrices.GetViewMatrix(),
+					ViewState->PrevFrameViewInfo.ViewMatrices.GetWorldToView(),
 					ViewState->PrevFrameViewInfo.ViewMatrices.GetViewOrigin(),
 					0.18f /*degree*/, 0.001f /*cm*/);
-				const bool bIsProjMatrixDifferent = View.ViewMatrices.GetProjectionNoAAMatrix() != View.ViewState->PrevFrameViewInfo.ViewMatrices.GetProjectionNoAAMatrix();
+				const bool bIsProjMatrixDifferent = View.ViewMatrices.GetViewToClipNoAA() != View.ViewState->PrevFrameViewInfo.ViewMatrices.GetViewToClipNoAA();
 
 				// For each view, we remember what the invalidation counter was set to last time we were here so we can catch all changes
 				const bool bNeedsInvalidation = ViewState->PathTracingInvalidationCounter != CurrentPathTracingInvalidationCounter;
@@ -5571,7 +5571,7 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 				View.bIgnoreExistingQueries = true;
 			}
 
-			ViewState->PrevViewMatrixForOcclusionQuery = FMatrix44f(View.ViewMatrices.GetViewMatrix());	// LWC_TODO: Precision loss
+			ViewState->PrevViewMatrixForOcclusionQuery = FMatrix44f(View.ViewMatrices.GetWorldToView());	// LWC_TODO: Precision loss
 			ViewState->PrevViewOriginForOcclusionQuery = View.ViewMatrices.GetViewOrigin();
 
 			// we don't use DeltaTime as it can be 0 (in editor) and is computed by subtracting floats (loses precision over time)
@@ -6030,7 +6030,7 @@ void FSceneRenderer::SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate&
 			{
 				const FSphere BoundingSphere(SortedCaptures[CaptureIndex].Position.GetVector3d(), SortedCaptures[CaptureIndex].Radius);
 
-				const float Distance = View.ViewMatrices.GetViewMatrix().TransformPosition(BoundingSphere.Center).Z + BoundingSphere.W;
+				const float Distance = View.ViewMatrices.GetWorldToView().TransformPosition(BoundingSphere.Center).Z + BoundingSphere.W;
 
 				View.FurthestReflectionCaptureDistance = FMath::Max(View.FurthestReflectionCaptureDistance, Distance);
 			}

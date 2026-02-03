@@ -207,11 +207,11 @@ void FDynamicSpriteEmitterDataBase::SortSpriteParticles(int32 SortMode, bool bLo
 			float InZ;
 			if (bLocalSpace)
 			{
-				InZ = View->ViewMatrices.GetViewProjectionMatrix().TransformPosition(LocalToWorld.TransformPosition(Particle.Location)).W;
+				InZ = View->ViewMatrices.GetWorldToClip().TransformPosition(LocalToWorld.TransformPosition(Particle.Location)).W;
 			}
 			else
 			{
-				InZ = View->ViewMatrices.GetViewProjectionMatrix().TransformPosition(Particle.Location).W;
+				InZ = View->ViewMatrices.GetWorldToClip().TransformPosition(Particle.Location).W;
 			}
 			ParticleOrder[ParticleIndex].ParticleIndex = ParticleIndex;
 
@@ -271,7 +271,7 @@ void FDynamicSpriteEmitterDataBase::RenderDebug(const FParticleSystemSceneProxy*
 
 	const FMatrix& LocalToWorld = SpriteSource.bUseLocalSpace ? Proxy->GetLocalToWorld() : FMatrix::Identity;
 
-	FMatrix CameraToWorld = View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = View->ViewMatrices.GetViewToWorld();
 	FVector CamX = CameraToWorld.TransformVector(FVector(1,0,0));
 	FVector CamY = CameraToWorld.TransformVector(FVector(0,1,0));
 
@@ -1482,7 +1482,7 @@ void FDynamicMeshEmitterData::GetParticlePrevTransform(
 	const FViewMatrices& PreviousViewMatrices = GetRendererModule().GetPreviousViewMatrices(*View);
 
 	const FVector PreviousViewOrigin = PreviousViewMatrices.GetViewOrigin();
-	const FVector PreviousViewDirection = PreviousViewMatrices.GetViewMatrix().GetColumn(2);
+	const FVector PreviousViewDirection = PreviousViewMatrices.GetWorldToView().GetColumn(2);
 
 	FVector CameraPayloadCameraOffset = FVector::ZeroVector;
 	if (Source.CameraPayloadOffset != 0)
@@ -2180,8 +2180,8 @@ FParticleBeamTrailUniformBufferRef CreateBeamTrailUniformBuffer(
 	const EParticleAxisLock LockAxisFlag = (EParticleAxisLock)SourceData->LockAxisFlag;
 	if (LockAxisFlag == EPAL_NONE)
 	{
-		CameraUp	= -View->ViewMatrices.GetInvViewProjectionMatrix().TransformVector(FVector(1.0f,0.0f,0.0f)).GetSafeNormal();
-		CameraRight	= -View->ViewMatrices.GetInvViewProjectionMatrix().TransformVector(FVector(0.0f,1.0f,0.0f)).GetSafeNormal();
+		CameraUp	= -View->ViewMatrices.GetClipToWorld().TransformVector(FVector(1.0f,0.0f,0.0f)).GetSafeNormal();
+		CameraRight	= -View->ViewMatrices.GetClipToWorld().TransformVector(FVector(0.0f,1.0f,0.0f)).GetSafeNormal();
 	}
 	else
 	{
@@ -2376,7 +2376,7 @@ void FDynamicBeam2EmitterData::RenderLines(const FParticleSystemSceneProxy* Prox
 
 		FMatrix WorldToLocal = Proxy->GetWorldToLocal();
 		FMatrix LocalToWorld = Proxy->GetLocalToWorld();
-		FMatrix CameraToWorld = View->ViewMatrices.GetInvViewMatrix();
+		FMatrix CameraToWorld = View->ViewMatrices.GetViewToWorld();
 		FVector	ViewOrigin = CameraToWorld.GetOrigin();
 
 		// NoiseTessellation is the amount of tessellation that should occur between noise points.
@@ -2721,7 +2721,7 @@ void FDynamicBeam2EmitterData::RenderLines(const FParticleSystemSceneProxy* Prox
 
 	if (Source.InterpolationPoints > 1)
 	{
-		FMatrix CameraToWorld = View->ViewMatrices.GetInvViewMatrix();
+		FMatrix CameraToWorld = View->ViewMatrices.GetViewToWorld();
 		FVector	ViewOrigin = CameraToWorld.GetOrigin();
 		int32 TessFactor = Source.InterpolationPoints ? Source.InterpolationPoints : 1;
 
@@ -2952,7 +2952,7 @@ int32 FDynamicBeam2EmitterData::FillVertexData_NoNoise(FAsyncBufferFillData& Me)
 	int32	TrianglesToRender = 0;
 
 	FParticleBeamTrailVertex* Vertex = (FParticleBeamTrailVertex*)Me.VertexData;
-	FMatrix CameraToWorld = Me.View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = Me.View->ViewMatrices.GetViewToWorld();
 	FVector	ViewOrigin = CameraToWorld.GetOrigin();
 	int32 TessFactor = Source.InterpolationPoints ? Source.InterpolationPoints : 1;
 
@@ -3370,7 +3370,7 @@ int32 FDynamicBeam2EmitterData::FillData_Noise(FAsyncBufferFillData& Me) const
 	}
 
 	FParticleBeamTrailVertex* Vertex = (FParticleBeamTrailVertex*)Me.VertexData;
-	FMatrix CameraToWorld = Me.View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = Me.View->ViewMatrices.GetViewToWorld();
 
 	FVector	ViewOrigin	= CameraToWorld.GetOrigin();
 
@@ -4331,7 +4331,7 @@ int32 FDynamicBeam2EmitterData::FillData_InterpolatedNoise(FAsyncBufferFillData&
 	check(Source.Frequency > 0);
 
 	FParticleBeamTrailVertex* Vertex = (FParticleBeamTrailVertex*)Me.VertexData;
-	FMatrix CameraToWorld = Me.View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = Me.View->ViewMatrices.GetViewToWorld();
 	
 	FVector	ViewOrigin	= CameraToWorld.GetOrigin();
 
@@ -5419,7 +5419,7 @@ int32 FDynamicRibbonEmitterData::FillVertexData(struct FAsyncBufferFillData& Dat
 	FParticleBeamTrailVertex* Vertex;
 	FParticleBeamTrailVertexDynamicParameter* DynParamVertex;
 
-	FMatrix CameraToWorld = Data.View->ViewMatrices.GetInvViewMatrix();
+	FMatrix CameraToWorld = Data.View->ViewMatrices.GetViewToWorld();
 	FVector CameraUp = CameraToWorld.TransformVector(FVector(0,0,1));
 	FVector	ViewOrigin	= CameraToWorld.GetOrigin();
 

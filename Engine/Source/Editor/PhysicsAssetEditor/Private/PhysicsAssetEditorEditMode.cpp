@@ -1083,7 +1083,7 @@ bool FPhysicsAssetEditorEditMode::SimMousePress(FEditorViewportClient* InViewpor
 				// Create handle to object.
 				SharedData->MouseHandle->GrabComponentAtLocationWithRotation(SharedData->EditorSkelComp, BoneName, Result.Location, FRotator::ZeroRotator);
 
-				FMatrix	InvViewMatrix = View->ViewMatrices.GetInvViewMatrix();
+				FMatrix	InvViewMatrix = View->ViewMatrices.GetViewToWorld();
 
 				SimGrabMinPush = SimMinHoldDistance - (Result.Time * SharedData->EditorOptions->InteractionDistance);
 
@@ -1125,7 +1125,7 @@ void FPhysicsAssetEditorEditMode::SimMouseMove(FEditorViewportClient* InViewport
 	FVector4 WorldDelta;
 
 	//Now we project new ScreenPos to xy-plane of SimGrabLocation
-	FVector LocalOffset = View->ViewMatrices.GetViewMatrix().TransformPosition(SimGrabLocation + SimGrabZ * SimGrabPush);
+	FVector LocalOffset = View->ViewMatrices.GetWorldToView().TransformPosition(SimGrabLocation + SimGrabZ * SimGrabPush);
 	float ZDistance = InViewportClient->GetViewportType() == ELevelViewportType::LVT_Perspective ? FMath::Abs(LocalOffset.Z) : 1.f;	//in the ortho case we don't need to do any fixup because there is no perspective
 	WorldDelta = ProjectedDelta * ZDistance;
 

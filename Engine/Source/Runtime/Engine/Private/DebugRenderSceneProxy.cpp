@@ -408,7 +408,7 @@ FConvexVolume FDebugRenderSceneProxy::AdjustViewFrustumForFarClipping(const FSce
 	{
 		const FPlane FarPlane(InView->ViewMatrices.GetViewOrigin() + InView->GetViewDirection() * FinalFarClippingDistance, InView->GetViewDirection());
 		// Derive the view frustum from the view projection matrix, overriding the far plane
-		GetViewFrustumBounds(AdjustedFrustum, InView->ViewMatrices.GetViewProjectionMatrix(), FarPlane, true, false);
+		GetViewFrustumBounds(AdjustedFrustum, InView->ViewMatrices.GetWorldToClip(), FarPlane, true, false);
 	}
 
 	return AdjustedFrustum;

@@ -1779,13 +1779,13 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 					// Add view information for resource streaming. Allow up to 5X boost for small FOV.
 					const float StreamingScale = 1.f / FMath::Clamp<float>(View->LODDistanceFactor, .2f, 1.f);
-					IStreamingManager::Get().AddViewInformation(View->ViewMatrices.GetViewOrigin(), View->UnscaledViewRect.Width(), View->UnscaledViewRect.Width() * View->ViewMatrices.GetProjectionMatrix().M[0][0], StreamingScale, false, 0, nullptr, World);
+					IStreamingManager::Get().AddViewInformation(View->ViewMatrices.GetViewOrigin(), View->UnscaledViewRect.Width(), View->UnscaledViewRect.Width() * View->ViewMatrices.GetViewToClip().M[0][0], StreamingScale, false, 0, nullptr, World);
 					MyWorld->ViewLocationsRenderedLastFrame.Add(View->ViewMatrices.GetViewOrigin());
 					FWorldCachedViewInfo& WorldViewInfo = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-					WorldViewInfo.ViewMatrix = View->ViewMatrices.GetViewMatrix();
-					WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
-					WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
-					WorldViewInfo.ViewToWorld = View->ViewMatrices.GetInvViewMatrix();
+					WorldViewInfo.ViewMatrix = View->ViewMatrices.GetWorldToView();
+					WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetViewToClip();
+					WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
+					WorldViewInfo.ViewToWorld = View->ViewMatrices.GetViewToWorld();
 					World->LastRenderTime = World->GetTimeSeconds();
 				}
 			}

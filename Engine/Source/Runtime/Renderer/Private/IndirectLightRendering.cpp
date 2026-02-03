@@ -1575,7 +1575,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 						{
 							GraphicsPSOInit.bDepthBounds = true;
 							const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
-							const FMatrix& ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+							const FMatrix& ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 							const FVector4f Far = (FVector4f)ProjectionMatrix.TransformFVector4(FVector4(0, 0, Settings.AmbientOcclusionFadeDistance));
 							float DepthFar = FMath::Clamp(Far.Z / Far.W, 0.0f, 1.0f);
 							RHICmdList.SetDepthBounds(DepthFar, 1.0f);

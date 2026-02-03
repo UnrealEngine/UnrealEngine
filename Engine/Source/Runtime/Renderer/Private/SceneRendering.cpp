@@ -2736,8 +2736,8 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			FMatrix Rotation = FRotationMatrix::Make(Rotate);
 
 			FViewMatrices::FMinimalInitializer NewMatrices;
-			NewMatrices.ViewRotationMatrix  = CurrentMatrices.GetViewMatrix().RemoveTranslation() * Rotation;
-			NewMatrices.ProjectionMatrix    = CurrentMatrices.GetProjectionMatrix();
+			NewMatrices.ViewRotationMatrix  = CurrentMatrices.GetWorldToView().RemoveTranslation() * Rotation;
+			NewMatrices.ProjectionMatrix    = CurrentMatrices.GetViewToClip();
 			NewMatrices.ViewOrigin          = CurrentMatrices.GetViewOrigin();
 			NewMatrices.ConstrainedViewRect = ViewInfo->CameraConstrainedViewRect;
 			NewMatrices.CameraToViewTarget  = CurrentMatrices.GetCameraToViewTarget();
@@ -5451,8 +5451,8 @@ void FRendererModule::RenderPostOpaqueExtensions(
 
 			check(IsInRenderingThread());
 			FPostOpaqueRenderParameters RenderParameters;
-			RenderParameters.ViewMatrix = View.ViewMatrices.GetViewMatrix();
-			RenderParameters.ProjMatrix = View.ViewMatrices.GetProjectionMatrix();
+			RenderParameters.ViewMatrix = View.ViewMatrices.GetWorldToView();
+			RenderParameters.ProjMatrix = View.ViewMatrices.GetViewToClip();
 			RenderParameters.ColorTexture = SceneTextures.Color.Target;
 			RenderParameters.DepthTexture = SceneTextures.Depth.Target;
 			RenderParameters.NormalTexture = SceneTextures.GBufferA;
@@ -5489,8 +5489,8 @@ void FRendererModule::RenderOverlayExtensions(
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
 			FPostOpaqueRenderParameters RenderParameters;
-			RenderParameters.ViewMatrix = View.ViewMatrices.GetViewMatrix();
-			RenderParameters.ProjMatrix = View.ViewMatrices.GetProjectionMatrix();
+			RenderParameters.ViewMatrix = View.ViewMatrices.GetWorldToView();
+			RenderParameters.ProjMatrix = View.ViewMatrices.GetViewToClip();
 			RenderParameters.ColorTexture = SceneTextures.Color.Target;
 			RenderParameters.DepthTexture = SceneTextures.Depth.Target;
 			RenderParameters.SmallDepthTexture = SceneTextures.SmallDepth;
@@ -5921,7 +5921,7 @@ static void DisplayInternals(FRDGBuilder& GraphBuilder, FViewInfo& InView)
 
 			CANVAS_HEADER(TEXT("View:"))
 			CANVAS_LINE(false, TEXT("  TemporalJitter: %.2f/%.2f"), ViewInfo.TemporalJitterPixels.X, ViewInfo.TemporalJitterPixels.Y)
-			CANVAS_LINE(false, TEXT("  ViewProjectionMatrix Hash: %x"), InView.ViewMatrices.GetViewProjectionMatrix().ComputeHash())
+			CANVAS_LINE(false, TEXT("  ViewProjectionMatrix Hash: %x"), InView.ViewMatrices.GetWorldToClip().ComputeHash())
 			CANVAS_LINE(false, TEXT("  ViewLocation: %s"), *InView.ViewLocation.ToString())
 			CANVAS_LINE(false, TEXT("  ViewRotation: %s"), *InView.ViewRotation.ToString())
 			CANVAS_LINE(false, TEXT("  ViewRect: %s"), *ViewInfo.ViewRect.ToString())

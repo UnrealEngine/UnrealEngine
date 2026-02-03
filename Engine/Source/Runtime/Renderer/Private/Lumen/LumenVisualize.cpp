@@ -1430,7 +1430,7 @@ void VisualizeRayTracingGroups(const FViewInfo& View, const FLumenSceneData& Lum
 	}
 
 	FConvexVolume ViewFrustum;
-	GetViewFrustumBounds(ViewFrustum, View.ViewMatrices.GetViewProjectionMatrix(), true);
+	GetViewFrustumBounds(ViewFrustum, View.ViewMatrices.GetWorldToClip(), true);
 	
 	for (const FLumenPrimitiveGroup& PrimitiveGroup : LumenSceneData.PrimitiveGroups)
 	{
@@ -1464,7 +1464,7 @@ void VisualizeCardPlacement(FSceneRenderingBulkObjectAllocator& Allocator, const
 	}
 
 	FConvexVolume ViewFrustum;
-	GetViewFrustumBounds(ViewFrustum, View.ViewMatrices.GetViewProjectionMatrix(), true);
+	GetViewFrustumBounds(ViewFrustum, View.ViewMatrices.GetWorldToClip(), true);
 
 	for (const FLumenPrimitiveGroup& PrimitiveGroup : LumenSceneData.PrimitiveGroups)
 	{
@@ -1579,7 +1579,7 @@ void VisualizeCardGeneration(FSceneRenderingBulkObjectAllocator& Allocator, cons
 	}
 
 	FConvexVolume ViewFrustum;
-	GetViewFrustumBounds(ViewFrustum, View.ViewMatrices.GetViewProjectionMatrix(), true);
+	GetViewFrustumBounds(ViewFrustum, View.ViewMatrices.GetWorldToClip(), true);
 
 	for (const FLumenPrimitiveGroup& PrimitiveGroup : LumenSceneData.PrimitiveGroups)
 	{

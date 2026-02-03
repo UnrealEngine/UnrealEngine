@@ -1610,7 +1610,7 @@ static void RenderShadowDepthAtlasNanite(
 					ShadowMap,
 					AtlasViewRect,
 					AtlasViewRect.Min,
-					ProjectedShadowInfo->GetShadowDepthRenderingViewMatrices().GetProjectionMatrix(),
+					ProjectedShadowInfo->GetShadowDepthRenderingViewMatrices().GetViewToClip(),
 					ProjectedShadowInfo->GetShaderDepthBias(),
 					ProjectedShadowInfo->bDirectionalLight
 				);

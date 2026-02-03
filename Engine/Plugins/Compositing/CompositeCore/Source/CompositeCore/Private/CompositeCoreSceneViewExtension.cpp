@@ -346,11 +346,11 @@ void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& I
 		}
 		// Note: Incoming view location is invalid for scene captures
 		PassInput.ViewLocation = InView.ViewMatrices.GetViewOrigin();
-		PassInput.ViewRotationMatrix = InView.ViewMatrices.GetViewMatrix().RemoveTranslation();
+		PassInput.ViewRotationMatrix = InView.ViewMatrices.GetWorldToView().RemoveTranslation();
 		PassInput.ViewRotationMatrix.RemoveScaling();
 
 		// Note: Projection matrix here is without jitter, GetProjectionNoAAMatrix() is invalid (not yet available).
-		PassInput.ProjectionMatrix = InView.ViewMatrices.GetProjectionMatrix();
+		PassInput.ProjectionMatrix = InView.ViewMatrices.GetViewToClip();
 		PassInput.ViewActor = InView.ViewActor;
 		PassInput.ShowOnlyPrimitives = CompositeCorePrimitiveIds;
 		PassInput.CustomRenderPass = CustomRenderPass;

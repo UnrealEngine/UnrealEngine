@@ -308,7 +308,7 @@ void FSceneRenderer::InitFogConstants()
 				const bool bUsingOrthoHeightAdjustment = !View.IsPerspectiveProjection() && CVarOrthoFogHeightAdjustment.GetValueOnRenderThread();				
 				if (bUsingOrthoHeightAdjustment)
 				{
-					FVector ViewForward = View.ViewMatrices.GetViewMatrix().GetColumn(2);
+					FVector ViewForward = View.ViewMatrices.GetWorldToView().GetColumn(2);
 					MaxObserverHeightDifference = FMath::Max(View.ViewMatrices.GetViewOrigin().Z, View.ViewMatrices.GetCameraToViewTarget().Length() * FMath::Abs(ViewForward.Z));
 				}
 
@@ -524,11 +524,11 @@ static void RenderViewFog(
 		// Mobile platforms typically does not support that feature 
 		// but typically renders the world using forward shading 
 		// with height fog evaluated as part of the material vertex or pixel shader.
-		FMatrix InvProjectionMatrix = View.ViewMatrices.GetInvProjectionMatrix();
+		FMatrix InvProjectionMatrix = View.ViewMatrices.GetClipToView();
 		FVector ViewSpaceCorner = InvProjectionMatrix.TransformFVector4(FVector4(1, 1, 1, 1));
 		float Ratio = ViewSpaceCorner.Z / ViewSpaceCorner.Size();
 		FVector ViewSpaceStartFogPoint(0.0f, 0.0f, FogStartDistance * Ratio);
-		FVector4f ClipSpaceMaxDistance = (FVector4f)View.ViewMatrices.GetProjectionMatrix().TransformPosition(ViewSpaceStartFogPoint); // LWC_TODO: precision loss
+		FVector4f ClipSpaceMaxDistance = (FVector4f)View.ViewMatrices.GetViewToClip().TransformPosition(ViewSpaceStartFogPoint); // LWC_TODO: precision loss
 		float FogClipSpaceZ = ClipSpaceMaxDistance.Z / ClipSpaceMaxDistance.W;
 		FogClipSpaceZ = FMath::Clamp(FogClipSpaceZ, 0.f, 1.f);
 		RHICmdList.SetDepthBounds(0.0f, FogClipSpaceZ);

@@ -1307,7 +1307,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 								);
 
 								// Transform
-								const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+								const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 								float FOV = FMath::Atan(1.0f / ProjectionMatrix.M[0][0]);
 								FMatrix ViewToClip = FPerspectiveMatrix(
 									FOV,

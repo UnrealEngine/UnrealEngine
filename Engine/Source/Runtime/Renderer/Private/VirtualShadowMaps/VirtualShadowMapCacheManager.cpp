@@ -294,7 +294,7 @@ void FVirtualShadowMapCacheEntry::UpdateHZBMetadata(const FViewMatrices& ViewMat
 	// TODO: This test is very similar to the tests we do for whether caching is valid; could probably share the two better with some refactoring
 	CurrentHZBMetadata.bMatricesDirty =
 		ViewMatrices.GetPreViewTranslation() != CurrentHZBMetadata.ViewMatrices.GetPreViewTranslation() ||
-		ViewMatrices.GetTranslatedViewProjectionMatrix() != CurrentHZBMetadata.ViewMatrices.GetTranslatedViewProjectionMatrix();
+		ViewMatrices.GetTranslatedWorldToClip() != CurrentHZBMetadata.ViewMatrices.GetTranslatedWorldToClip();
 
 	if (CurrentHZBMetadata.bMatricesDirty)
 	{

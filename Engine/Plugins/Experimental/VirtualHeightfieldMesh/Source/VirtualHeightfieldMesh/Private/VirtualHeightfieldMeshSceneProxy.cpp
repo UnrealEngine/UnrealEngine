@@ -159,7 +159,7 @@ namespace VirtualHeightfieldMesh
 		const float Lod0UVSize = 1.f / (float)(1 << MaxLevel);
 		const FVector2D Lod0WorldSize = FVector2D(InProxy->UVToWorldScale.X, InProxy->UVToWorldScale.Y) * Lod0UVSize; // LWC_TODO: precision loss
 		const float Lod0WorldRadius = Lod0WorldSize.Size();
-		const float ScreenMultiple = FMath::Max(0.5f * InView->ViewMatrices.GetProjectionMatrix().M[0][0], 0.5f * InView->ViewMatrices.GetProjectionMatrix().M[1][1]);
+		const float ScreenMultiple = FMath::Max(0.5f * InView->ViewMatrices.GetViewToClip().M[0][0], 0.5f * InView->ViewMatrices.GetViewToClip().M[1][1]);
 		const float Lod0Distance = Lod0WorldRadius * ScreenMultiple / InProxy->Lod0ScreenSize;
 		const float ViewLodDistanceFactor = CVarVHMEnableViewLodFactor.GetValueOnRenderThread() == 0 ? 1.f : InView->LODDistanceFactor;
 		const float LodScale = ViewLodDistanceFactor * CVarVHMLodScale.GetValueOnRenderThread();
@@ -883,15 +883,15 @@ namespace VirtualHeightfieldMesh
 		if (FrozenViewMatrices != nullptr)
 		{
 			OutViewData.ViewOrigin = FrozenViewMatrices->GetViewOrigin();
-			OutViewData.ProjectionMatrix = FrozenViewMatrices->GetProjectionMatrix();
-			GetViewFrustumBounds(OutViewData.ViewFrustum, FrozenViewMatrices->GetViewProjectionMatrix(), true);
+			OutViewData.ProjectionMatrix = FrozenViewMatrices->GetViewToClip();
+			GetViewFrustumBounds(OutViewData.ViewFrustum, FrozenViewMatrices->GetWorldToClip(), true);
 			OutViewData.bViewFrozen = true;
 		}
 		else
 #endif
 		{
 			OutViewData.ViewOrigin = InSceneView->ViewMatrices.GetViewOrigin();
-			OutViewData.ProjectionMatrix = InSceneView->ViewMatrices.GetProjectionMatrix();
+			OutViewData.ProjectionMatrix = InSceneView->ViewMatrices.GetViewToClip();
 			OutViewData.ViewFrustum = InSceneView->ViewFrustum;
 			OutViewData.bViewFrozen = false;
 		}

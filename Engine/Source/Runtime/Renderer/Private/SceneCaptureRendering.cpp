@@ -1133,8 +1133,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			const FSceneView* MainView = CaptureComponent->MainViewFamily->Views[0];
 
 			ViewLocation = MainView->ViewMatrices.GetViewOrigin();
-			ViewRotationMatrix = MainView->ViewMatrices.GetViewMatrix().RemoveTranslation();
-			ProjectionMatrix = MainView->ViewMatrices.GetProjectionMatrix();
+			ViewRotationMatrix = MainView->ViewMatrices.GetWorldToView().RemoveTranslation();
+			ProjectionMatrix = MainView->ViewMatrices.GetViewToClip();
 		}
 		else
 		{

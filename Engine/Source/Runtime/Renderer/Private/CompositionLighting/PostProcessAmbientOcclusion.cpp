@@ -898,7 +898,7 @@ void AddAmbientOcclusionPass(
 		if (bDepthBoundsTestEnabled)
 		{
 			const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
-			const FMatrix& ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+			const FMatrix& ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 			const FVector4f Far = (FVector4f)ProjectionMatrix.TransformFVector4(FVector4(0, 0, Settings.AmbientOcclusionFadeDistance));
 			DepthFar = FMath::Min(1.0f, Far.Z / Far.W);
 

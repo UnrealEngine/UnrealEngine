@@ -17,7 +17,7 @@ FSharedParameters MakeSharedParameters(const FViewInfo& View)
 	// How cubeish the froxels should be
 	const float DepthStretchFactor = 1.0f;
 
-	const FMatrix& ViewToClip = View.ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ViewToClip = View.ViewMatrices.GetViewToClip();
 	// 2x for, er, probably because clipspace is +-1
 	FVector2f AbsClipTileSize = FVector2f(FroxelTileSize * 2.0f) / ViewSize;
 	FVector2f ProjScaleXY = FVector2f(static_cast<float>(ViewToClip.M[0][0]), static_cast<float>(ViewToClip.M[1][1]));
@@ -60,7 +60,7 @@ FSharedParameters MakeSharedParameters(const FViewInfo& View)
 	const FVector2f ClipTileSize = FVector2f(AbsClipTileSize.X, -AbsClipTileSize.Y);
 	const FVector2f ClipSpaceMin = FVector2f(-1.0f, 1.0f);
 
-	const FMatrix& ClipToView = View.ViewMatrices.GetInvProjectionMatrix();
+	const FMatrix& ClipToView = View.ViewMatrices.GetClipToView();
 	const FVector2f ClipToViewScale = FVector2f(ClipToView.M[0][0], ClipToView.M[1][1]);
 	FVector2f FroxelToViewScale = ClipTileSize * ClipToViewScale;
 	FVector2f FroxelToViewBias = ClipSpaceMin * ClipToViewScale;

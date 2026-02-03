@@ -2572,7 +2572,7 @@ static uint32 SetBoundingGeometryRasterizerAndDepthState(FGraphicsPipelineStateI
 // Use DBT to allow work culling on shadow lights
 static void CalculateLightNearFarDepthFromBounds(const FViewInfo& View, const FSphere& LightBounds, float& NearDepth, float& FarDepth)
 {
-	const FMatrix ViewProjection = View.ViewMatrices.GetViewProjectionMatrix();
+	const FMatrix ViewProjection = View.ViewMatrices.GetWorldToClip();
 	const FVector ViewDirection = View.GetViewDirection();
 
 	// push camera relative bounds center along view vec by its radius

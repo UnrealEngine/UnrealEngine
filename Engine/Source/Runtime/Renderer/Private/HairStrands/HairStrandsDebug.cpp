@@ -428,8 +428,8 @@ static void AddDebugHairShadowCullingPass(
 		Parameters->LightCenter = It.Center;
 		Parameters->LightExtent = It.Extent;
 		Parameters->LightToWorld = FMatrix44f(It.LightToWorld);
-		Parameters->ViewWorldToProj = FMatrix44f(View->ViewMatrices.GetViewProjectionMatrix());
-		Parameters->ViewProjToWorld = FMatrix44f(View->ViewMatrices.GetInvViewProjectionMatrix());
+		Parameters->ViewWorldToProj = FMatrix44f(View->ViewMatrices.GetWorldToClip());
+		Parameters->ViewProjToWorld = FMatrix44f(View->ViewMatrices.GetClipToWorld());
 		Parameters->InstanceBoundInLightSpace = GraphBuilder.CreateSRV(InstanceBoundInLightSpaceBuffer, PF_R32_FLOAT);
 		Parameters->InstanceBoundInWorldSpace = GraphBuilder.CreateSRV(InstanceBoundInWorldSpaceBuffer, PF_R32_FLOAT);
 		Parameters->InstanceIntersection = GraphBuilder.CreateSRV(InstanceIntersectionBuffer, PF_R32_UINT);

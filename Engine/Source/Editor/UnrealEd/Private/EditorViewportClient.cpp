@@ -297,8 +297,8 @@ FViewportCursorLocation::FViewportCursorLocation(const FSceneView* View, FEditor
 {
 	const FVector4 ScreenPos = View->CursorToScreen(static_cast<float>(X), static_cast<float>(Y), 0.0f, bInClampToBounds);
 
-	const FMatrix InvViewMatrix = View->ViewMatrices.GetInvViewMatrix();
-	const FMatrix InvProjMatrix = View->ViewMatrices.GetInvProjectionMatrix();
+	const FMatrix InvViewMatrix = View->ViewMatrices.GetViewToWorld();
+	const FMatrix InvProjMatrix = View->ViewMatrices.GetClipToView();
 
 	const double ScreenX = ScreenPos.X;
 	const double ScreenY = ScreenPos.Y;
@@ -4902,10 +4902,10 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		if (World)
 		{		
 			FWorldCachedViewInfo& WorldViewInfo = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-			WorldViewInfo.ViewMatrix = View->ViewMatrices.GetViewMatrix();
-			WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
-			WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
-			WorldViewInfo.ViewToWorld = View->ViewMatrices.GetInvViewMatrix();
+			WorldViewInfo.ViewMatrix = View->ViewMatrices.GetWorldToView();
+			WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetViewToClip();
+			WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
+			WorldViewInfo.ViewToWorld = View->ViewMatrices.GetViewToWorld();
 			World->LastRenderTime = World->GetTimeSeconds();
 		}
  	}

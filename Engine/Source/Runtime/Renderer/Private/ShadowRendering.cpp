@@ -1053,8 +1053,8 @@ void FProjectedShadowInfo::SetupProjectionStencilMask(
 		checkSlow(bDirectionalLight);
 
 		// Draw 2 fullscreen planes, front facing one at the near subfrustum plane, and back facing one at the far.
-		const FVector4 Near = View->ViewMatrices.GetProjectionMatrix().TransformFVector4(FVector4(0, 0, CascadeSettings.SplitNear));
-		const FVector4 Far = View->ViewMatrices.GetProjectionMatrix().TransformFVector4(FVector4(0, 0, CascadeSettings.SplitFar));
+		const FVector4 Near = View->ViewMatrices.GetViewToClip().TransformFVector4(FVector4(0, 0, CascadeSettings.SplitNear));
+		const FVector4 Far = View->ViewMatrices.GetViewToClip().TransformFVector4(FVector4(0, 0, CascadeSettings.SplitFar));
 		const FVector4::FReal StencilNear = (Near.Z / Near.W);
 		const FVector4::FReal StencilFar = (Far.Z / Far.W);
 
@@ -1470,7 +1470,7 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 
 		if (bDepthBoundsTestEnabled)
 		{
-			SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear, CascadeSettings.SplitFar, View->ViewMatrices.GetProjectionMatrix());
+			SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear, CascadeSettings.SplitFar, View->ViewMatrices.GetViewToClip());
 		}
 	}
 
@@ -1777,7 +1777,7 @@ FMatrix FProjectedShadowInfo::GetScreenToShadowMatrix(const FSceneView& View, ui
 		// Transform the post projection space position into translated world space
 		// Translated world space is normal world space translated to the view's origin, 
 		// Which prevents floating point imprecision far from the world origin.
-		View.ViewMatrices.GetInvTranslatedViewProjectionMatrix() *
+		View.ViewMatrices.GetClipToTranslatedWorld() *
 		FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation());
 
 	FMatrix ShadowMapDependentTransform =

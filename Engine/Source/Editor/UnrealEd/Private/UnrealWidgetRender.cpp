@@ -32,12 +32,12 @@ struct FSpaceDescriptor
 	*  @param ExternalScale ExtraScale Factor to apply to the UniformScale to allow for the Widget To Get Scaled.
 	*/
 	FSpaceDescriptor(const FSceneView* View, const FEditorViewportClient* Viewport, const FVector& InLocation, const float ExternalScale) :
-		bIsPerspective(View->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f),
+		bIsPerspective(View->ViewMatrices.GetViewToClip().M[3][3] < 1.0f),
 		bIsLocalSpace(Viewport->GetWidgetCoordSystemSpace() == COORD_Local),
-		bIsOrthoXY(!bIsPerspective && FMath::Abs(View->ViewMatrices.GetViewMatrix().M[2][2]) > 0.0f),
-		bIsOrthoXZ(!bIsPerspective && FMath::Abs(View->ViewMatrices.GetViewMatrix().M[1][2]) > 0.0f),
-		bIsOrthoYZ(!bIsPerspective && FMath::Abs(View->ViewMatrices.GetViewMatrix().M[0][2]) > 0.0f),
-		UniformScale(ExternalScale * View->WorldToScreen(InLocation).W * (4.0f / View->UnscaledViewRect.Width() / View->ViewMatrices.GetProjectionMatrix().M[0][0])),
+		bIsOrthoXY(!bIsPerspective && FMath::Abs(View->ViewMatrices.GetWorldToView().M[2][2]) > 0.0f),
+		bIsOrthoXZ(!bIsPerspective && FMath::Abs(View->ViewMatrices.GetWorldToView().M[1][2]) > 0.0f),
+		bIsOrthoYZ(!bIsPerspective && FMath::Abs(View->ViewMatrices.GetWorldToView().M[0][2]) > 0.0f),
+		UniformScale(ExternalScale * View->WorldToScreen(InLocation).W * (4.0f / View->UnscaledViewRect.Width() / View->ViewMatrices.GetViewToClip().M[0][0])),
 		Scale(CreateScale())
 	{
 	}
@@ -347,7 +347,7 @@ void FWidget::Render_Axis(const FSceneView* View, FPrimitiveDrawInterface* PDI, 
 	{
 		// If either the origin or axis endpoint are behind the camera, translate the entire widget in front of the camera in the view direction before performing the
 		// viewport space calculation
-		const FMatrix InvViewMatrix = View->ViewMatrices.GetInvViewMatrix();
+		const FMatrix InvViewMatrix = View->ViewMatrices.GetViewToWorld();
 		const FVector ViewLocation = InvViewMatrix.GetOrigin();
 		const FVector ViewDirection = InvViewMatrix.GetUnitAxis(EAxis::Z);
 		const FVector Offset = ViewDirection * (FVector::DotProduct(ViewLocation - WidgetOrigin, ViewDirection) + 100.0f);
@@ -551,9 +551,9 @@ void FWidget::Render_Translate( const FSceneView* View, FPrimitiveDrawInterface*
 	if( bDrawWidget && ( DrawAxis & EAxisList::Screen ) && Space.bIsPerspective )
 	{
 		PDI->SetHitProxy( new HWidgetAxis(EAxisList::Screen, bDisabled) );
-		const FVector CameraXAxis = View->ViewMatrices.GetViewMatrix().GetColumn(0);
-		const FVector CameraYAxis = View->ViewMatrices.GetViewMatrix().GetColumn(1);
-		const FVector CameraZAxis = View->ViewMatrices.GetViewMatrix().GetColumn(2);
+		const FVector CameraXAxis = View->ViewMatrices.GetWorldToView().GetColumn(0);
+		const FVector CameraYAxis = View->ViewMatrices.GetWorldToView().GetColumn(1);
+		const FVector CameraZAxis = View->ViewMatrices.GetWorldToView().GetColumn(2);
 
 		UMaterialInstanceDynamic* XYZMaterial = ( CurrentAxis&EAxisList::Screen) ? CurrentAxisMaterial : OpaquePlaneMaterialXY;
 		DrawSphere( PDI, WidgetMatrix.GetOrigin(), FRotator::ZeroRotator, 4.0f * Space.Scale, 10, 5, XYZMaterial->GetRenderProxy(), SDPG_Foreground );
@@ -664,7 +664,7 @@ static TAutoConsoleVariable<float> CVarArcballSize(
  */
 void FWidget::Render_Rotate( const FSceneView* View,FPrimitiveDrawInterface* PDI, FEditorViewportClient* ViewportClient, const FVector& InLocation, bool bDrawWidget )
 {
-	float Scale = View->WorldToScreen(InLocation).W * (4.0f / View->UnscaledViewRect.Width() / View->ViewMatrices.GetProjectionMatrix().M[0][0]);
+	float Scale = View->WorldToScreen(InLocation).W * (4.0f / View->UnscaledViewRect.Width() / View->ViewMatrices.GetViewToClip().M[0][0]);
 	const float ExternalScale = EditorModeTools ? EditorModeTools->GetWidgetScale() : 1.0f;
 	Scale *= ExternalScale;
 	//get the axes 
@@ -725,7 +725,7 @@ void FWidget::Render_Rotate( const FSceneView* View,FPrimitiveDrawInterface* PDI
 		
 		if(DrawAxis&EAxisList::Screen && (!bDragging || CurrentAxis == EAxisList::Screen) && GetDefault<ULevelEditorViewportSettings>()->bAllowScreenRotate)
 		{
-			const bool bIsPerspective = (View->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f);
+			const bool bIsPerspective = (View->ViewMatrices.GetViewToClip().M[3][3] < 1.0f);
 			const bool bIsOrtho = !bIsPerspective;
 
 			const FVector Axis0 = View->GetViewUp();
@@ -876,17 +876,17 @@ void FWidget::Render_TranslateRotateZ( const FSceneView* View, FPrimitiveDrawInt
 	if( bDrawWidget )
 	{
 		// Draw the axis lines with arrow heads
-		if( DrawAxis&EAxisList::X && (Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetViewMatrix().M[0][2] != -1.f) )
+		if( DrawAxis&EAxisList::X && (Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetWorldToView().M[0][2] != -1.f) )
 		{
 			Render_Axis( View, PDI, EAxisList::X, AxisMatrix, XMaterial, XColor, XAxisDir, Space.Scale, bDrawWidget );
 		}
 
-		if( DrawAxis&EAxisList::Y && (Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetViewMatrix().M[1][2] != -1.f) )
+		if( DrawAxis&EAxisList::Y && (Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetWorldToView().M[1][2] != -1.f) )
 		{
 			Render_Axis( View, PDI, EAxisList::Y, AxisMatrix, YMaterial, YColor, YAxisDir, Space.Scale, bDrawWidget );
 		}
 
-		if( DrawAxis&EAxisList::Z && (Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetViewMatrix().M[0][1] != 1.f) )
+		if( DrawAxis&EAxisList::Z && (Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetWorldToView().M[0][1] != 1.f) )
 		{
 			Render_Axis( View, PDI, EAxisList::Z, AxisMatrix, ZMaterial, ZColor, ZAxisDir, Space.Scale, bDrawWidget );
 		}
@@ -896,7 +896,7 @@ void FWidget::Render_TranslateRotateZ( const FSceneView* View, FPrimitiveDrawInt
 		const float ScaledRadius = (TRANSLATE_ROTATE_AXIS_CIRCLE_RADIUS * Space.UniformScale) + GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
 
 		//ZRotation
-		if( DrawAxis&EAxisList::ZRotation && (Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetViewMatrix().M[0][2] != -1.f) )
+		if( DrawAxis&EAxisList::ZRotation && (Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetWorldToView().M[0][2] != -1.f) )
 		{
 			PDI->SetHitProxy( new HWidgetAxis(EAxisList::ZRotation, bDisabled) );
 			{
@@ -922,7 +922,7 @@ void FWidget::Render_TranslateRotateZ( const FSceneView* View, FPrimitiveDrawInt
 		}
 
 		//XY Plane
-		if( Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetViewMatrix().M[0][1] != 1.f )
+		if( Space.bIsPerspective || Space.bIsLocalSpace || View->ViewMatrices.GetWorldToView().M[0][1] != 1.f )
 		{
 			if( (DrawAxis & EAxisList::XY) == EAxisList::XY ) 
 			{
@@ -982,7 +982,7 @@ void FWidget::Render_2D(const FSceneView* View, FPrimitiveDrawInterface* PDI, FE
 	else if (Space.bIsPerspective)
 	{
 		// Find the best plane to move on
-		const FVector CameraZAxis = View->ViewMatrices.GetViewMatrix().GetColumn(2);
+		const FVector CameraZAxis = View->ViewMatrices.GetWorldToView().GetColumn(2);
 		const FVector LargestAxis = CameraZAxis.GetAbs();
 		if (LargestAxis.X > LargestAxis.Y)
 		{
@@ -1124,7 +1124,7 @@ void FWidget::CacheRotationHUDText(const FSceneView* View, FPrimitiveDrawInterfa
  */
 void FWidget::DrawRotationArc(const FSceneView* View, FPrimitiveDrawInterface* PDI, EAxisList::Type InAxis, const FVector& InLocation, const FVector& Axis0, const FVector& Axis1, const FVector& InDirectionToWidget, const FColor& InColor, const float InScale, FVector2D& OutAxisDir)
 {
-	bool bIsPerspective = ( View->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f );
+	bool bIsPerspective = ( View->ViewMatrices.GetViewToClip().M[3][3] < 1.0f );
 	bool bIsOrtho = !bIsPerspective;
 
 	//if we're in an ortho viewport and the ring is perpendicular to the camera (both Axis0 & Axis1 are perpendicular)
@@ -1267,7 +1267,7 @@ void FWidget::DrawPartialRotationArc(const FSceneView* View, FPrimitiveDrawInter
 	const float InnerRadius = (INNER_AXIS_CIRCLE_RADIUS * InScale) + GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
 	const float OuterRadius = (OUTER_AXIS_CIRCLE_RADIUS * InScale) + GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
 
-	bool bIsPerspective = ( View->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f );
+	bool bIsPerspective = ( View->ViewMatrices.GetViewToClip().M[3][3] < 1.0f );
 	PDI->SetHitProxy( new HWidgetAxis( InAxis ) );
 	{
 		FThickArcParams OuterArcParams(PDI, InLocation, TransparentPlaneMaterialXY, InnerRadius, OuterRadius);

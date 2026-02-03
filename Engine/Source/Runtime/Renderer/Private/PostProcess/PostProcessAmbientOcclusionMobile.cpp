@@ -533,7 +533,7 @@ static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTex
 		const FViewInfo& View = Views[ViewIndex];
 		const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
 		const FIntRect& ViewRect = FIntRect::DivideAndRoundUp(View.ViewRect, DownsampleFactor);
-		FVector4f WorldRadiusAdjSinCosDeltaAngleThickness(FallOffStartEndScaleBias.Y * DepthBufferSize.Y * View.ViewMatrices.GetProjectionMatrix().M[0][0], SinDeltaAngle, CosDeltaAngle, ThicknessBlend);
+		FVector4f WorldRadiusAdjSinCosDeltaAngleThickness(FallOffStartEndScaleBias.Y * DepthBufferSize.Y * View.ViewMatrices.GetViewToClip().M[0][0], SinDeltaAngle, CosDeltaAngle, ThicknessBlend);
 
 		if (ShaderType == EMobileAmbientOcclusionShaderType::ComputeShader)
 		{
@@ -862,7 +862,7 @@ static FMobileSSAOShaderParameters GetMobileSSAOShaderParameters(
 	float Ratio = View.UnscaledViewRect.Width() / (float)View.UnscaledViewRect.Height();
 		
 	// Grab this and pass into shader so we can negate the fov influence of projection on the screen pos.
-	float InvTanHalfFov = View.ViewMatrices.GetProjectionMatrix().M[0][0];
+	float InvTanHalfFov = View.ViewMatrices.GetViewToClip().M[0][0];
 
 	float StaticFraction = FMath::Clamp(Settings.AmbientOcclusionStaticFraction, 0.0f, 1.0f);
 
@@ -919,7 +919,7 @@ static void AddMobileAmbientOcclusionPass(
 	if (bDepthBoundsTestEnabled)
 	{
 		const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
-		const FMatrix& ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+		const FMatrix& ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 		const FVector4f Far = (FVector4f)ProjectionMatrix.TransformFVector4(FVector4(0, 0, Settings.AmbientOcclusionFadeDistance));
 		DepthFar = FMath::Min(1.0f, Far.Z / Far.W);
 
@@ -1094,7 +1094,7 @@ static void AddMobileAmbientOcclusionUpsamplePass(
 	if (bDepthBoundsTestEnabled)
 	{
 		const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
-		const FMatrix& ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+		const FMatrix& ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 		const FVector4f Far = (FVector4f)ProjectionMatrix.TransformFVector4(FVector4(0, 0, Settings.AmbientOcclusionFadeDistance));
 		DepthFar = FMath::Min(1.0f, Far.Z / Far.W);
 

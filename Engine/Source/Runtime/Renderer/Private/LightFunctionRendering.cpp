@@ -104,7 +104,7 @@ void LightFunctionSvPositionToLightTransform(FMatrix44f& OutMatrix, const FViewI
 			FPlane(0, My,   0,  0),
 			FPlane(0,  0,   1,  0),
 			FPlane(Ax, Ay,   0,  1)
-		) * View.ViewMatrices.GetInvViewProjectionMatrix() * WorldToLight;
+		) * View.ViewMatrices.GetClipToWorld() * WorldToLight;
 
 	OutMatrix = FMatrix44f(SvPositionToLightValue);
 }
@@ -221,8 +221,8 @@ float GetLightFunctionFadeFraction(const FViewInfo& View, FSphere LightBounds)
 	int32 SizeX = View.ViewRect.Width();
 	int32 SizeY = View.ViewRect.Height();
 	const float ScreenRadius = FMath::Max(
-		SizeX / 2.0f * View.ViewMatrices.GetProjectionMatrix().M[0][0],
-		SizeY / 2.0f * View.ViewMatrices.GetProjectionMatrix().M[1][1]) *
+		SizeX / 2.0f * View.ViewMatrices.GetViewToClip().M[0][0],
+		SizeY / 2.0f * View.ViewMatrices.GetViewToClip().M[1][1]) *
 		LightBounds.W /
 		FMath::Max(ScreenPosition.W, 1.0f);
 

@@ -894,8 +894,8 @@ FSceneView FBatchedElements::CreateProxySceneView(const FMatrix& ProjectionMatri
 bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, ERHIFeatureLevel::Type FeatureLevel, const FSceneView& View, bool bHitTesting, float Gamma /* = 1.0f */, EBlendModeFilter::Type Filter /* = EBlendModeFilter::All */, uint32 NumInstances /* = 1 */) const
 {
 	const FDFRelativeViewMatrices RelativeMatrices = FDFRelativeViewMatrices::Create(View.ViewMatrices);
-	const FMatrix& WorldToClip = View.ViewMatrices.GetViewProjectionMatrix();
-	const FMatrix& ClipToWorld = View.ViewMatrices.GetInvViewProjectionMatrix();
+	const FMatrix& WorldToClip = View.ViewMatrices.GetWorldToClip();
+	const FMatrix& ClipToWorld = View.ViewMatrices.GetClipToWorld();
 	const uint32 ViewportSizeX = View.UnscaledViewRect.Width();
 	const uint32 ViewportSizeY = View.UnscaledViewRect.Height();
 
@@ -975,10 +975,10 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 			{
 				float OrthoZoomFactor = 1.0f;
 
-				const bool bIsPerspective = View.ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f ? true : false;
+				const bool bIsPerspective = View.ViewMatrices.GetViewToClip().M[3][3] < 1.0f ? true : false;
 				if (!bIsPerspective)
 				{
-					OrthoZoomFactor = 1.0f / View.ViewMatrices.GetProjectionMatrix().M[0][0];
+					OrthoZoomFactor = 1.0f / View.ViewMatrices.GetViewToClip().M[0][0];
 				}
 
 				const double CameraScreenXScale = FVector(WorldToClip.TransformVector(CameraX)).Length();

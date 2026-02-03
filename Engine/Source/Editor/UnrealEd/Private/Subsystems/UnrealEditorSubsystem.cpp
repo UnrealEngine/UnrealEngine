@@ -87,7 +87,7 @@ bool UUnrealEditorSubsystem::ScreenToWorld(const FVector2D& ScreenPosition, FVec
 			LevelVC->GetScene(),
 			LevelVC->EngineShowFlags).SetRealtimeUpdate(LevelVC->IsRealtime()));
 		TSharedPtr<FSceneView> SceneView = MakeShareable<>(LevelVC->CalcSceneView(&ViewFamily));
-		const FMatrix InvViewProjectionMatrix = SceneView->ViewMatrices.GetInvViewProjectionMatrix();		
+		const FMatrix InvViewProjectionMatrix = SceneView->ViewMatrices.GetClipToWorld();
 		FSceneView::DeprojectScreenToWorld(ScreenPosition, FIntRect(FIntPoint(0, 0), LevelVC->Viewport->GetSizeXY()), InvViewProjectionMatrix, WorldPosition, WorldDirection);
 		return true;
 	}
@@ -107,7 +107,7 @@ bool UUnrealEditorSubsystem::WorldToScreen(const FVector& WorldPosition, FVector
 			LevelVC->GetScene(),
 			LevelVC->EngineShowFlags).SetRealtimeUpdate(LevelVC->IsRealtime()));
 		TSharedPtr<FSceneView> SceneView = MakeShareable<>(LevelVC->CalcSceneView(&ViewFamily));
-		return FSceneView::ProjectWorldToScreen(WorldPosition, FIntRect(FIntPoint(0, 0), LevelVC->Viewport->GetSizeXY()), SceneView->ViewMatrices.GetViewProjectionMatrix(), ScreenPosition);		
+		return FSceneView::ProjectWorldToScreen(WorldPosition, FIntRect(FIntPoint(0, 0), LevelVC->Viewport->GetSizeXY()), SceneView->ViewMatrices.GetWorldToClip(), ScreenPosition);
 	}
 
 	ScreenPosition = FVector2D::ZeroVector;

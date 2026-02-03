@@ -257,7 +257,7 @@ void FWidget::ConvertMouseToAxis_Rotate(FVector2D TangentDir, FVector2D DragDir,
 			//If within Arcball do rotate the ball based on angle difference on hit tested sphere 
 			if (Distance < CircleRadius)
 			{
-				const float ScaleInScreen = InView->WorldToScreen(InViewportClient->GetWidgetLocation()).W * (4.0f / InView->UnscaledViewRect.Width() / InView->ViewMatrices.GetProjectionMatrix().M[0][0]);
+				const float ScaleInScreen = InView->WorldToScreen(InViewportClient->GetWidgetLocation()).W * (4.0f / InView->UnscaledViewRect.Width() / InView->ViewMatrices.GetViewToClip().M[0][0]);
 				const float SphereRadius = CircleRadius * ScaleInScreen  + GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
 				FVector OldLocation, NewLocation;
 				FMath::SphereDistToLine(InViewportClient->GetWidgetLocation(), SphereRadius, MouseViewportRay.GetOrigin(), OldCameraToPixelDir, OldLocation);
@@ -272,7 +272,7 @@ void FWidget::ConvertMouseToAxis_Rotate(FVector2D TangentDir, FVector2D DragDir,
 			else if (Distance > CircleRadius && Distance < MaxDiff) //do 
 			{
 				const float Scale = ScreenLocation.W *
-					(4.0f / InView->UnscaledViewRect.Width() / InView->ViewMatrices.GetProjectionMatrix().M[0][0]);
+					(4.0f / InView->UnscaledViewRect.Width() / InView->ViewMatrices.GetViewToClip().M[0][0]);
 				const float Radius = (CircleRadius * Scale) +
 					GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
 				const float LengthOfAdjacent = Length - Radius;
@@ -585,9 +585,9 @@ void FWidget::AbsoluteConvertMouseToAxis_Translate(FSceneView* InView, const FMa
 		GetPlaneNormalAndMask(InOutParams.XAxis, InOutParams.PlaneNormal, InOutParams.NormalToRemove);
 		break;
 	case EAxisList::Screen:
-		InOutParams.XAxis = InView->ViewMatrices.GetViewMatrix().GetColumn(0);
-		InOutParams.YAxis = InView->ViewMatrices.GetViewMatrix().GetColumn(1);
-		InOutParams.ZAxis = InView->ViewMatrices.GetViewMatrix().GetColumn(2);
+		InOutParams.XAxis = InView->ViewMatrices.GetWorldToView().GetColumn(0);
+		InOutParams.YAxis = InView->ViewMatrices.GetWorldToView().GetColumn(1);
+		InOutParams.ZAxis = InView->ViewMatrices.GetWorldToView().GetColumn(2);
 		GetPlaneNormalAndMask(InOutParams.ZAxis, InOutParams.PlaneNormal, InOutParams.NormalToRemove);
 		//do not damp the movement in this case, we also want to snap
 		InOutParams.bMovementLockedToCamera = false;

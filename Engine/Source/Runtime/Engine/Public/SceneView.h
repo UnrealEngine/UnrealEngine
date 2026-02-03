@@ -318,7 +318,7 @@ struct FViewMatrices
 	struct FMinimalInitializer
 	{
 		FMatrix ViewRotationMatrix = FMatrix::Identity;
-		FMatrix ProjectionMatrix = FMatrix::Identity;
+		FMatrix ProjectionMatrix = FMatrix::Identity; // ViewToClip
 		FVector ViewOrigin = FVector::ZeroVector;
 		FIntRect ConstrainedViewRect = FIntRect(0, 0, 0, 0);
 		FVector CameraToViewTarget = FVector::ZeroVector;
@@ -328,23 +328,23 @@ struct FViewMatrices
 
 	FViewMatrices()
 	{
-		ProjectionMatrix.SetIdentity();
-		ProjectionNoAAMatrix.SetIdentity();
-		InvProjectionMatrix.SetIdentity();
-		ViewMatrix.SetIdentity();
-		InvViewMatrix.SetIdentity();
-		ViewProjectionMatrix.SetIdentity();
-		InvViewProjectionMatrix.SetIdentity();
+		ViewToClip.SetIdentity();
+		ViewToClipNoAA.SetIdentity();
+		ClipToView.SetIdentity();
+		WorldToView.SetIdentity();
+		ViewToWorld.SetIdentity();
+		WorldToClip.SetIdentity();
+		ClipToWorld.SetIdentity();
 		HMDViewMatrixNoRoll.SetIdentity();
 		TranslatedViewMatrix.SetIdentity();
 		InvTranslatedViewMatrix.SetIdentity();
 		OverriddenTranslatedViewMatrix.SetIdentity();
 		OverriddenInvTranslatedViewMatrix.SetIdentity();
-		TranslatedViewProjectionMatrix.SetIdentity();
-		InvTranslatedViewProjectionMatrix.SetIdentity();
+		TranslatedWorldToClip.SetIdentity();
+		ClipToTranslatedWorld.SetIdentity();
 		ScreenToClipMatrix.SetIdentity();
-		FirstPersonTransform.SetIdentity();
-		InvFirstPersonTransform.SetIdentity();
+		WorldToFirstPerson.SetIdentity();
+		FirstPersonToWorld.SetIdentity();
 		PreViewTranslation = FVector::ZeroVector;
 		ViewOrigin = FVector::ZeroVector;
 		CameraToViewTarget = FVector::ZeroVector;
@@ -354,26 +354,26 @@ struct FViewMatrices
 	}
 
 	ENGINE_API FViewMatrices(const FMinimalInitializer& Initializer);
+
 	ENGINE_API FViewMatrices(const FSceneViewInitOptions& InitOptions);
 
 private:
-
 	void Init(const FMinimalInitializer& Initializer);
 
-	/** ViewToClip : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
-	FMatrix		ProjectionMatrix;
-	/** ViewToClipNoAA : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. Don't apply any AA jitter */
-	FMatrix		ProjectionNoAAMatrix;
-	/** ClipToView : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
-	FMatrix		InvProjectionMatrix;
-	// WorldToView..
-	FMatrix		ViewMatrix;
-	// ViewToWorld..
-	FMatrix		InvViewMatrix;
-	// WorldToClip : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
-	FMatrix		ViewProjectionMatrix;
-	// ClipToWorld : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
-	FMatrix		InvViewProjectionMatrix;
+	/** ProjectionMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
+	FMatrix		ViewToClip;
+	/** ProjectionNoAAMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. Don't apply any AA jitter */
+	FMatrix		ViewToClipNoAA;
+	/** InvProjectionMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
+	FMatrix		ClipToView;
+	// ViewMatrix..
+	FMatrix		WorldToView;
+	// InvViewMatrix..
+	FMatrix		ViewToWorld;
+	// ViewProjectionMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
+	FMatrix		WorldToClip;
+	// InvViewProjectionMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
+	FMatrix		ClipToWorld;
 	// HMD WorldToView with roll removed
 	FMatrix		HMDViewMatrixNoRoll;
 	/** WorldToView with PreViewTranslation. */
@@ -384,16 +384,16 @@ private:
 	FMatrix		OverriddenTranslatedViewMatrix;
 	/** ViewToWorld with PreViewTranslation. */
 	FMatrix		OverriddenInvTranslatedViewMatrix;
-	/** The view-projection transform, starting from world-space points translated by -ViewOrigin. */
-	FMatrix		TranslatedViewProjectionMatrix;
-	/** The inverse view-projection transform, ending with world-space points translated by -ViewOrigin. */
-	FMatrix		InvTranslatedViewProjectionMatrix;
+	/** TranslatedViewProjectionMatrix: The view-projection transform, starting from world-space points translated by -ViewOrigin. */
+	FMatrix		TranslatedWorldToClip;
+	/** InvTranslatedViewProjectionMatrix: The inverse view-projection transform, ending with world-space points translated by -ViewOrigin. */
+	FMatrix		ClipToTranslatedWorld;
 	/** The screen to clip matrix (defined depending on whether this is a perspective or ortho projection view)*/
 	FMatrix		ScreenToClipMatrix;
 	/** Scale and shear to avoid first person primitives to clip with the scene and to achieve a first person specific FOV. Transforms from world space to first person "space". */
-	FMatrix		FirstPersonTransform;
+	FMatrix		WorldToFirstPerson;
 	/** Inverse FirstPersonTransform. Transforms from first person "space" to world space. */
-	FMatrix		InvFirstPersonTransform;
+	FMatrix		FirstPersonToWorld;
 	/** The translation to apply to the world before TranslatedViewProjectionMatrix. Usually it is -ViewOrigin but with rereflections this can differ */
 	FVector		PreViewTranslation;
 	/** The camera/viewport location in world space */
@@ -433,39 +433,39 @@ public:
 
 	void UpdatePlanarReflectionViewMatrix(const FSceneView& SourceView, const FMirrorMatrix& MirrorMatrix);
 
-	inline const FMatrix& GetProjectionMatrix() const
+	const FMatrix& GetViewToClip() const
 	{
-		return ProjectionMatrix;
+		return ViewToClip;
 	}
 
-	inline const FMatrix& GetProjectionNoAAMatrix() const
+	const FMatrix& GetViewToClipNoAA() const
 	{
-		return ProjectionNoAAMatrix;
+		return ViewToClipNoAA;
 	}
 
-	inline const FMatrix& GetInvProjectionMatrix() const
+	const FMatrix& GetClipToView() const
 	{
-		return InvProjectionMatrix;
+		return ClipToView;
 	}
 
-	inline const FMatrix& GetViewMatrix() const
+	const FMatrix& GetWorldToView() const
 	{
-		return ViewMatrix;
+		return WorldToView;
 	}
 
-	inline const FMatrix& GetInvViewMatrix() const
+	const FMatrix& GetViewToWorld() const
 	{
-		return InvViewMatrix;
+		return ViewToWorld;
 	}
 
-	inline const FMatrix& GetViewProjectionMatrix() const
+	const FMatrix& GetWorldToClip() const
 	{
-		return ViewProjectionMatrix;
+		return WorldToClip;
 	}
 
-	inline const FMatrix& GetInvViewProjectionMatrix() const
+	const FMatrix& GetClipToWorld() const
 	{
-		return InvViewProjectionMatrix;
+		return ClipToWorld;
 	}
 	
 	inline const FMatrix& GetHMDViewMatrixNoRoll() const
@@ -493,14 +493,14 @@ public:
 		return OverriddenInvTranslatedViewMatrix;
 	}
 
-	inline const FMatrix& GetTranslatedViewProjectionMatrix() const
+	const FMatrix& GetTranslatedWorldToClip() const
 	{
-		return TranslatedViewProjectionMatrix;
+		return TranslatedWorldToClip;
 	}
 
-	inline const FMatrix& GetInvTranslatedViewProjectionMatrix() const
+	const FMatrix& GetClipToTranslatedWorld() const
 	{
-		return InvTranslatedViewProjectionMatrix;
+		return ClipToTranslatedWorld;
 	}
 
 	inline const FMatrix& GetScreenToClipMatrix() const
@@ -508,15 +508,29 @@ public:
 		return ScreenToClipMatrix;
 	}
 
-	inline const FMatrix& GetFirstPersonTransform() const
+	const FMatrix& GetWorldToFirstPerson() const
 	{
-		return FirstPersonTransform;
+		return WorldToFirstPerson;
 	}
 
-	inline const FMatrix& GetInvFirstPersonTransform() const
+	const FMatrix& GetFirstPersonToWorld() const
 	{
-		return InvFirstPersonTransform;
+		return FirstPersonToWorld;
 	}
+
+	// Aliased accessors, to be deprecated
+
+	inline const FMatrix& GetProjectionMatrix()						const { return GetViewToClip(); }	
+	inline const FMatrix& GetProjectionNoAAMatrix() 				const { return GetViewToClipNoAA(); }	
+	inline const FMatrix& GetInvProjectionMatrix() 					const { return GetClipToView(); }	
+	inline const FMatrix& GetViewMatrix() 							const { return GetWorldToView(); }	
+	inline const FMatrix& GetInvViewMatrix() 						const { return GetViewToWorld(); }
+	inline const FMatrix& GetViewProjectionMatrix() 				const { return GetWorldToClip(); }
+	inline const FMatrix& GetInvViewProjectionMatrix() 				const { return GetClipToWorld(); }
+	inline const FMatrix& GetTranslatedViewProjectionMatrix() 		const { return GetTranslatedWorldToClip(); }
+	inline const FMatrix& GetInvTranslatedViewProjectionMatrix()	const { return GetClipToTranslatedWorld(); }
+	inline const FMatrix& GetFirstPersonTransform() 				const { return GetWorldToFirstPerson(); }
+	inline const FMatrix& GetInvFirstPersonTransform() 				const { return GetFirstPersonToWorld(); }
 
 	inline float GetFirstPersonScale() const
 	{
@@ -551,7 +565,7 @@ public:
 	/** @return true:perspective, false:orthographic */
 	inline bool IsPerspectiveProjection() const
 	{
-		return ProjectionMatrix.M[3][3] < 1.0f;
+		return ViewToClip.M[3][3] < 1.0f;
 	}
 
 	inline FVector2f GetInvTanHalfFov() const
@@ -559,7 +573,7 @@ public:
 		//No concept of FOV for orthographic projection so only return perspective related values or 1.0f
 		if (IsPerspectiveProjection())
 		{
-			return FVector2f(static_cast<float>(ProjectionMatrix.M[0][0]), static_cast<float>(ProjectionMatrix.M[1][1]));
+			return FVector2f(static_cast<float>(ViewToClip.M[0][0]), static_cast<float>(ViewToClip.M[1][1]));
 		}
 		return  FVector2f(1.0f, 1.0f);
 	}
@@ -569,7 +583,7 @@ public:
 		//No concept of FOV for orthographic projection so only return perspective related values or 1.0f
 		if (IsPerspectiveProjection())
 		{
-			return FVector2f(static_cast<float>(InvProjectionMatrix.M[0][0]), static_cast<float>(InvProjectionMatrix.M[1][1]));
+			return FVector2f(static_cast<float>(ClipToView.M[0][0]), static_cast<float>(ClipToView.M[1][1]));
 		}
 		return  FVector2f(1.0f,1.0f);
 	}
@@ -580,10 +594,10 @@ public:
 		//No concept of FOV for orthographic projection so only return perspective related values or 1.0f
 		if (IsPerspectiveProjection())
 		{
-			return FVector4f(static_cast<float>(InvProjectionMatrix.M[0][0]), //ClipToView[0][0] - X axis
-							 static_cast<float>(InvProjectionMatrix.M[1][1]), //ClipToView[1][1] - Y axis
-							 static_cast<float>(ProjectionMatrix.M[0][0]), //ViewToClip[0][0] - 1/X axis
-							 static_cast<float>(ProjectionMatrix.M[1][1])); //ViewToClip[1][1] - 1/Y axis
+			return FVector4f(static_cast<float>(ClipToView.M[0][0]), //ClipToView[0][0] - X axis
+							 static_cast<float>(ClipToView.M[1][1]), //ClipToView[1][1] - Y axis
+							 static_cast<float>(ViewToClip.M[0][0]), //ViewToClip[0][0] - 1/X axis
+							 static_cast<float>(ViewToClip.M[1][1])); //ViewToClip[1][1] - 1/Y axis
 		}
 		return FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 	}
@@ -599,7 +613,7 @@ public:
 
 	void SaveProjectionNoAAMatrix()
 	{
-		ProjectionNoAAMatrix = ProjectionMatrix;
+		ViewToClipNoAA = ViewToClip;
 	}
 
 	void HackAddTemporalAAProjectionJitter(const FVector2D& InTemporalAAProjectionJitter)
@@ -610,15 +624,15 @@ public:
 
 		if (IsPerspectiveProjection())
 		{
-			ProjectionMatrix.M[2][0] += TemporalAAProjectionJitter.X;
-			ProjectionMatrix.M[2][1] += TemporalAAProjectionJitter.Y;
+			ViewToClip.M[2][0] += TemporalAAProjectionJitter.X;
+			ViewToClip.M[2][1] += TemporalAAProjectionJitter.Y;
 		}
 		else
 		{
-			ProjectionMatrix.M[3][0] += TemporalAAProjectionJitter.X;
-			ProjectionMatrix.M[3][1] += TemporalAAProjectionJitter.Y;
+			ViewToClip.M[3][0] += TemporalAAProjectionJitter.X;
+			ViewToClip.M[3][1] += TemporalAAProjectionJitter.Y;
 		}
-		InvProjectionMatrix = InvertProjectionMatrix(ProjectionMatrix);
+		ClipToView = InvertProjectionMatrix(ViewToClip);
 
 		RecomputeDerivedMatrices();
 	}
@@ -627,15 +641,15 @@ public:
 	{
 		if (IsPerspectiveProjection())
 		{
-			ProjectionMatrix.M[2][0] -= TemporalAAProjectionJitter.X;
-			ProjectionMatrix.M[2][1] -= TemporalAAProjectionJitter.Y;
+			ViewToClip.M[2][0] -= TemporalAAProjectionJitter.X;
+			ViewToClip.M[2][1] -= TemporalAAProjectionJitter.Y;
 		}
 		else
 		{
-			ProjectionMatrix.M[3][0] -= TemporalAAProjectionJitter.X;
-			ProjectionMatrix.M[3][1] -= TemporalAAProjectionJitter.Y;
+			ViewToClip.M[3][0] -= TemporalAAProjectionJitter.X;
+			ViewToClip.M[3][1] -= TemporalAAProjectionJitter.Y;
 		}
-		InvProjectionMatrix = InvertProjectionMatrix(ProjectionMatrix);
+		ClipToView = InvertProjectionMatrix(ViewToClip);
 
 		TemporalAAProjectionJitter = FVector2D::ZeroVector;
 		RecomputeDerivedMatrices();
@@ -643,7 +657,7 @@ public:
 
 	const FMatrix ComputeProjectionNoAAMatrix() const
 	{
-		FMatrix ProjNoAAMatrix = ProjectionMatrix;
+		FMatrix ProjNoAAMatrix = ViewToClip;
 
 		if (IsPerspectiveProjection())
 		{
@@ -666,7 +680,7 @@ public:
 
 	const FMatrix ComputeViewRotationProjectionMatrix() const
 	{
-		return ViewMatrix.RemoveTranslation() * ProjectionMatrix;
+		return WorldToView.RemoveTranslation() * ViewToClip;
 	}
 	
 	const FMatrix ComputeInvProjectionNoAAMatrix() const
@@ -679,11 +693,11 @@ public:
 	{
 		if(IsPerspectiveProjection())
 		{
-			const FMatrix ClipToView = ComputeInvProjectionNoAAMatrix();
+			const FMatrix ClipToViewNoAA = ComputeInvProjectionNoAAMatrix();
 
-			FVector VCenter = FVector(ClipToView.TransformPosition(FVector(0.0, 0.0, 0.0)));
-			FVector VUp = FVector(ClipToView.TransformPosition(FVector(0.0, 1.0, 0.0)));
-			FVector VRight = FVector(ClipToView.TransformPosition(FVector(1.0, 0.0, 0.0)));
+			FVector VCenter = FVector(ClipToViewNoAA.TransformPosition(FVector(0.0, 0.0, 0.0)));
+			FVector VUp = FVector(ClipToViewNoAA.TransformPosition(FVector(0.0, 1.0, 0.0)));
+			FVector VRight = FVector(ClipToViewNoAA.TransformPosition(FVector(1.0, 0.0, 0.0)));
 
 			VCenter.Normalize();
 			VUp.Normalize();
@@ -697,14 +711,14 @@ public:
 
 	FMatrix::FReal ComputeNearPlane() const
 	{
-		return ( ProjectionMatrix.M[3][3] - ProjectionMatrix.M[3][2] ) / ( ProjectionMatrix.M[2][2] - ProjectionMatrix.M[2][3] );
+		return ( ViewToClip.M[3][3] - ViewToClip.M[3][2] ) / ( ViewToClip.M[2][2] - ViewToClip.M[2][3] );
 	}
 
 	FMatrix::FReal ComputeOrthoFarPlane() const
 	{
 		if(!IsPerspectiveProjection())
 		{
-			return ComputeNearPlane() - InvProjectionMatrix.M[2][2];
+			return ComputeNearPlane() - ClipToView.M[2][2];
 		}
 		return 0.0;
 	}
@@ -714,8 +728,8 @@ public:
 		ViewOrigin+= InOffset;
 		PreViewTranslation-= InOffset;
 	
-		ViewMatrix.SetOrigin(ViewMatrix.GetOrigin() + ViewMatrix.TransformVector(-InOffset));
-		InvViewMatrix.SetOrigin(ViewOrigin);
+		WorldToView.SetOrigin(WorldToView.GetOrigin() + WorldToView.TransformVector(-InOffset));
+		ViewToWorld.SetOrigin(ViewOrigin);
 		RecomputeDerivedMatrices();
 	}
 
@@ -723,7 +737,7 @@ public:
 	{
 		if (!IsPerspectiveProjection())
 		{
-			return  FVector2f(static_cast<float>(InvProjectionMatrix.M[0][0]) * 2.0f, static_cast<float>(InvProjectionMatrix.M[1][1]) * 2.0f);
+			return  FVector2f(static_cast<float>(ClipToView.M[0][0]) * 2.0f, static_cast<float>(ClipToView.M[1][1]) * 2.0f);
 		}
 		return FVector2f::ZeroVector;
 	}
@@ -762,12 +776,12 @@ private:
 	inline void RecomputeDerivedMatrices()
 	{
 		// Compute the view projection matrix and its inverse.
-		ViewProjectionMatrix = GetViewMatrix() * GetProjectionMatrix();
-		InvViewProjectionMatrix = GetInvProjectionMatrix() * GetInvViewMatrix();
+		WorldToClip = GetWorldToView() * GetViewToClip();
+		ClipToWorld = GetClipToView() * GetViewToWorld();
 
 		// Compute a transform from view origin centered world-space to clip space.
-		TranslatedViewProjectionMatrix = GetTranslatedViewMatrix() * GetProjectionMatrix();
-		InvTranslatedViewProjectionMatrix = GetInvProjectionMatrix() * GetInvTranslatedViewMatrix();
+		TranslatedWorldToClip = GetTranslatedViewMatrix() * GetViewToClip();
+		ClipToTranslatedWorld = GetClipToView() * GetInvTranslatedViewMatrix();
 	}
 
 	static const FMatrix InvertProjectionMatrix( const FMatrix& M )
@@ -1967,9 +1981,9 @@ public:
 	 */
 	static ENGINE_API bool ProjectWorldToScreen(const FVector& WorldPosition, const FIntRect& ViewRect, const FMatrix& ViewProjectionMatrix, FVector2D& out_ScreenPos, bool bShouldCalcOutsideViewPosition = false);
 
-	inline FVector GetViewRight() const { return ViewMatrices.GetViewMatrix().GetColumn(0); }
-	inline FVector GetViewUp() const { return ViewMatrices.GetViewMatrix().GetColumn(1); }
-	inline FVector GetViewDirection() const { return ViewMatrices.GetViewMatrix().GetColumn(2); }
+	inline FVector GetViewRight() const { return ViewMatrices.GetWorldToView().GetColumn(0); }
+	inline FVector GetViewUp() const { return ViewMatrices.GetWorldToView().GetColumn(1); }
+	inline FVector GetViewDirection() const { return ViewMatrices.GetWorldToView().GetColumn(2); }
 
 	inline const FConvexVolume* GetDynamicMeshElementsShadowCullFrustum() const { return DynamicMeshElementsShadowCullFrustum; }
 	inline void SetDynamicMeshElementsShadowCullFrustum(const FConvexVolume* InDynamicMeshElementsShadowCullFrustum) { DynamicMeshElementsShadowCullFrustum = InDynamicMeshElementsShadowCullFrustum; }

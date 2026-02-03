@@ -1177,10 +1177,10 @@ void USequencerPivotTool::Render(IToolsContextRenderAPI* RenderAPI)
 		//hack for PDI->DrawPoint not scaling perspective keys see FViewElementPDI::DrawPoint
 		if (RenderAPI->GetSceneView())
 		{
-			const bool bIsPerspective = (RenderAPI->GetSceneView()->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f) ? true : false;
+			const bool bIsPerspective = (RenderAPI->GetSceneView()->ViewMatrices.GetViewToClip().M[3][3] < 1.0f) ? true : false;
 			if (bIsPerspective)
 			{
-				const float ZoomFactor = FMath::Min<float>(RenderAPI->GetSceneView()->ViewMatrices.GetProjectionMatrix().M[0][0], RenderAPI->GetSceneView()->ViewMatrices.GetProjectionMatrix().M[1][1]);
+				const float ZoomFactor = FMath::Min<float>(RenderAPI->GetSceneView()->ViewMatrices.GetViewToClip().M[0][0], RenderAPI->GetSceneView()->ViewMatrices.GetViewToClip().M[1][1]);
 				KeySize = KeySize / ZoomFactor;
 			}
 		}

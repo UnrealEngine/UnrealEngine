@@ -241,7 +241,7 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	float StartDepthZ = 0.1;	
 	if (bUseDepthTest && FogStartDistance > 0.f)
 	{
-		const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+		const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 		float HalfHorizontalFOV = FMath::Atan(1.0f / ProjectionMatrix.M[0][0]);
 		float HalfVerticalFOV = FMath::Atan(1.0f / ProjectionMatrix.M[1][1]);
 		float StartDepthViewCm = FMath::Cos(FMath::Max(HalfHorizontalFOV, HalfVerticalFOV)) * FogStartDistance;

@@ -432,8 +432,8 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 			{
 				FViewElementPDI ShadowFrustumPDI(&View, nullptr, nullptr);
 				
-				const FMatrix ViewMatrix = View.ViewMatrices.GetViewMatrix();
-				const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+				const FMatrix ViewMatrix = View.ViewMatrices.GetWorldToView();
+				const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 				const FVector4 ViewOrigin = View.ViewMatrices.GetViewOrigin();
 
 				float AspectRatio = ProjectionMatrix.M[1][1] / ProjectionMatrix.M[0][0];
@@ -459,7 +459,7 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 			{
 
 				FConvexVolume ViewFrustum;
-				GetViewFrustumBounds(ViewFrustum, View.ViewMatrices.GetViewProjectionMatrix(), true);
+				GetViewFrustumBounds(ViewFrustum, View.ViewMatrices.GetWorldToClip(), true);
 				//FConvexVolume& ShadowReceiverFrustum = ProjectedShadowInfo->CascadeSettings.ShadowBoundsAccurate;
 				//FVector PreShadowTranslation = FVector(0, 0, 0);
 				FConvexVolume& ShadowReceiverFrustum = ProjectedShadowInfo->ReceiverInnerFrustum;

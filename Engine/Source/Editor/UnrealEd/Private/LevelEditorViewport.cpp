@@ -3002,7 +3002,7 @@ void FLevelEditorViewportClient::Tick(float DeltaTime)
 			EngineShowFlags)
 			.SetRealtimeUpdate( IsRealtime() ) );
 		FSceneView* View = CalcSceneView(&ViewFamily);
-		GPerspViewMatrix = View->ViewMatrices.GetViewMatrix();
+		GPerspViewMatrix = View->ViewMatrices.GetWorldToView();
 	}
 
 	UpdateViewForLockedActor(DeltaTime);
@@ -3141,7 +3141,7 @@ void FLevelEditorViewportClient::ProjectActorsIntoWorld(const TArray<AActor*>& A
 
 	// Calculate the frustum so we can trim rays to it
 	const FConvexVolume Frustum;
-	GetViewFrustumBounds(const_cast<FConvexVolume&>(Frustum), SceneView->ViewMatrices.GetViewProjectionMatrix(), true);
+	GetViewFrustumBounds(const_cast<FConvexVolume&>(Frustum), SceneView->ViewMatrices.GetWorldToClip(), true);
 
 	const FMatrix InputCoordSystem = GetWidgetCoordSystem();
 	const EAxisList::Type CurrentAxis = GetCurrentWidgetAxis();
@@ -5155,7 +5155,7 @@ void FLevelEditorViewportClient::DrawBrushDetails(const FSceneView* View, FPrimi
 							const FVector WorldLocation = FVector(BrushTransform.TransformPosition((FVector)PolyVertex));
 
 							const float Scale =
-								static_cast<float>(View->WorldToScreen(WorldLocation).W * (4.0f / View->UnscaledViewRect.Width() / View->ViewMatrices.GetProjectionMatrix().M[0][0]));
+								static_cast<float>(View->WorldToScreen(WorldLocation).W * (4.0f / View->UnscaledViewRect.Width() / View->ViewMatrices.GetViewToClip().M[0][0]));
 
 							const FColor Color(Brush->GetWireColor());
 							PDI->SetHitProxy(new HBSPBrushVert(Brush, &poly->Vertices[VertexIndex]));

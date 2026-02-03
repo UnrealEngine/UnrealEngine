@@ -223,7 +223,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		 * at larger scale views. Instead we use the OrthoWidth. This gives a larger area for the shadows to be drawn to and ensures shadows further away/in 
 		 * the corners of the view rect have the correct LOD resolution. We default to the viewport as a minimum.
 		 */	
-		CameraViewportWidth = FMath::Max(FMath::CeilToInt(CameraViewMatrices.GetInvProjectionMatrix().M[0][0] * 2.0f), CameraViewportWidth);
+		CameraViewportWidth = FMath::Max(FMath::CeilToInt(CameraViewMatrices.GetClipToView().M[0][0] * 2.0f), CameraViewportWidth);
 	}
 	CameraViewportWidth = FMath::Max(MinCameraViewportWidth, CameraViewportWidth);
 
@@ -256,7 +256,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		{
 			if (UWorld* World = DependentView->Family->Scene->GetWorld())
 			{
-				FVector ViewForward = CameraViewMatrices.GetViewMatrix().GetColumn(2);
+				FVector ViewForward = CameraViewMatrices.GetWorldToView().GetColumn(2);
 				FCollisionObjectQueryParams ObjectParams = FCollisionObjectQueryParams(FCollisionObjectQueryParams::InitType::AllObjects);
 				
 				FCollisionQueryParams CollisionParams(FName("OrthoCamera_VSMTrace"), true);
@@ -270,7 +270,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 				if (World->LineTraceSingleByObjectType(
 					Hit,		//result
 					WorldOrigin,	//start
-					WorldOrigin + ViewForward * FMath::Abs(CameraViewMatrices.GetInvProjectionMatrix().M[2][2]), //end
+					WorldOrigin + ViewForward * FMath::Abs(CameraViewMatrices.GetClipToView().M[2][2]), //end
 					ObjectParams,//collision channel
 					CollisionParams
 				))
@@ -294,7 +294,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		* half the OrthoWidth in the [0][0] position, and as we are using Log2, we can just use that raw value, rather than multiplying it then
 		* subtracting a level.
 		*/
-		int32 OrthoFirstLevel = FMath::FloorToInt(FMath::Log2(static_cast<float>(CameraViewMatrices.GetInvProjectionMatrix().M[0][0])));
+		int32 OrthoFirstLevel = FMath::FloorToInt(FMath::Log2(static_cast<float>(CameraViewMatrices.GetClipToView().M[0][0])));
 		if (OrthoFirstLevel > FirstLevel)
 		{
 			//Only apply the ortho level if it above the desired minimum first level.

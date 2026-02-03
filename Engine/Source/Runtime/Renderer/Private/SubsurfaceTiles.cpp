@@ -271,7 +271,7 @@ static float GetSubsurfaceSubpixelThreshold()
 //@TODO: remove the duplicate from PostProcessSubsurface.cpp
 FVector4f GetSubsurfaceParams(const FViewInfo& View)
 {
-	const float DistanceToProjectionWindow = View.ViewMatrices.GetProjectionMatrix().M[0][0];
+	const float DistanceToProjectionWindow = View.ViewMatrices.GetViewToClip().M[0][0];
 	const float SSSScaleZ = DistanceToProjectionWindow * GetSubsurfaceRadiusScaleForTiling();
 	const float SSSScaleX = SSSScaleZ / SUBSURFACE_KERNEL_SIZE * 0.5f;
 

@@ -2138,7 +2138,7 @@ void UCanvas::SetView(FSceneView* InView)
 		}
 		else
 		{
-			ViewProjectionMatrix = InView->ViewMatrices.GetViewProjectionMatrix();
+			ViewProjectionMatrix = InView->ViewMatrices.GetWorldToClip();
 		}
 	}
 	else

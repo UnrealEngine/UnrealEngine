@@ -118,7 +118,7 @@ void FFirstPersonSceneExtensionRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 			if (View.PrimitiveVisibilityMap[PrimitiveIndex])
 			{
 				// Materials can lerp between first person and world space, so we compute the union of both bounds.
-				const FBoxSphereBounds ConservativeBounds = Bounds.TransformBy(View.ViewMatrices.GetFirstPersonTransform()) + Bounds;
+				const FBoxSphereBounds ConservativeBounds = Bounds.TransformBy(View.ViewMatrices.GetWorldToFirstPerson()) + Bounds;
 				
 				FFirstPersonViewBounds& ViewBounds = ViewBoundsArray[ViewIndex];
 				ViewBounds.FirstPersonBounds = SafeBoundsUnion(ViewBounds.FirstPersonBounds, ConservativeBounds);

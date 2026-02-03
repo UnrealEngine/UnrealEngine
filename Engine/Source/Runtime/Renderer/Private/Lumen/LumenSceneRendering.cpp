@@ -3119,9 +3119,9 @@ void FLumenViewOrigin::Init(const FViewInfo& View)
 
 	LumenSceneViewOrigin = Lumen::GetLumenSceneViewOrigin(View, Lumen::GetNumGlobalDFClipmaps(View) - 1);
 	WorldCameraOrigin = FVector4f((FVector3f)View.ViewMatrices.GetViewOrigin(), 0.0f); // LUMEN_LWC_TODO
-	ViewToClip = FMatrix44f(View.ViewMatrices.GetViewProjectionMatrix());
+	ViewToClip = FMatrix44f(View.ViewMatrices.GetWorldToClip());
 	PreViewTranslationDF = FDFVector3{ View.ViewMatrices.GetPreViewTranslation() };
-	FrustumTranslatedWorldToClip = FMatrix44f(View.ViewMatrices.GetTranslatedViewProjectionMatrix());
+	FrustumTranslatedWorldToClip = FMatrix44f(View.ViewMatrices.GetTranslatedWorldToClip());
 	OrthoMaxDimension = View.ViewMatrices.GetOrthoDimensions().GetMax();			// Returns zero if not orthographic
 	LastEyeAdaptationExposure = View.GetLastEyeAdaptationExposure();
 	if (LastEyeAdaptationExposure <= 0.f)

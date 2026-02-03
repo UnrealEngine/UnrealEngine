@@ -59,7 +59,7 @@ void HWidgetUtilProxy::CalcVectors(FSceneView* SceneView, const FViewportClick& 
 	}
 
 	// Transform world-space drag dir to screen space.
-	FVector ScreenDir = SceneView->ViewMatrices.GetViewMatrix().TransformVector(WorldDragDir);
+	FVector ScreenDir = SceneView->ViewMatrices.GetWorldToView().TransformVector(WorldDragDir);
 	ScreenDir.Z = 0.0f;
 
 	if( ScreenDir.IsZero() )
@@ -89,7 +89,7 @@ void FUnrealEdUtils::DrawWidget(const FSceneView* View,FPrimitiveDrawInterface* 
 	const FVector WidgetOrigin = WidgetMatrix.GetOrigin();
 
 	// Calculate size to draw widget so it takes up the same screen space.
-	const double ZoomFactor = FMath::Min<double>(View->ViewMatrices.GetProjectionMatrix().M[0][0], View->ViewMatrices.GetProjectionMatrix().M[1][1]);
+	const double ZoomFactor = FMath::Min<double>(View->ViewMatrices.GetViewToClip().M[0][0], View->ViewMatrices.GetViewToClip().M[1][1]);
 	const double WidgetRadius = View->Project(WidgetOrigin).W * (UnrealEd_WidgetSize / ZoomFactor);
 
 	// Choose its color. Highlight manipulated axis in yellow.

@@ -176,7 +176,7 @@ void FUMGViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
 		ViewFamily, GlobalResolutionFraction));
 
-	CachedViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
+	CachedViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
 	//SetupViewForRendering(ViewFamily, *View);
 
 	FSlateRect SafeFrame;

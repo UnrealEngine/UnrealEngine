@@ -243,7 +243,7 @@ public:
 
 			// todo: we could use InvTranslatedViewProjectionMatrix and TranslatedWorldToComponent for better quality
 			FMatrix44f SvPositionToDecalValue = FMatrix44f(										// LWC_TODO: Precision loss
-				SvPositionToDecalBase * View.ViewMatrices.GetInvViewProjectionMatrix() * WorldToDecalMatrix);
+				SvPositionToDecalBase * View.ViewMatrices.GetClipToWorld() * WorldToDecalMatrix);
 			
 			SetShaderValue(BatchedParameters, SvPositionToDecal, SvPositionToDecalValue);
 
@@ -253,7 +253,7 @@ public:
 				if (InstancedView)
 				{
 					FMatrix44f RightEyeSvPositionToDecalValue = FMatrix44f(										// LWC_TODO: Precision loss
-						SvPositionToDecalBase * InstancedView->ViewMatrices.GetInvViewProjectionMatrix() * WorldToDecalMatrix);
+						SvPositionToDecalBase * InstancedView->ViewMatrices.GetClipToWorld() * WorldToDecalMatrix);
 					SetShaderValue(BatchedParameters, RightEyeSvPositionToDecal, RightEyeSvPositionToDecalValue);
 				}
 			}
@@ -413,7 +413,7 @@ namespace DecalRendering
 		// fading coefficient needs to increase with increasing field of view and decrease with increasing resolution
 		// FadeCoeffScale is an empirically determined constant to bring us back roughly to fraction of screen size for FadeScreenSize
 		const float FadeCoeffScale = 600.0f;
-		float FOVFactor = ((2.0f / View.ViewMatrices.GetProjectionMatrix().M[0][0]) / View.ViewRect.Width()) * FadeCoeffScale;
+		float FOVFactor = ((2.0f / View.ViewMatrices.GetViewToClip().M[0][0]) / View.ViewRect.Width()) * FadeCoeffScale;
 		float FadeCoeff = DecalFadeScreenSize * FOVFactor;
 		float FadeRange = FadeCoeff * 0.5f;
 
@@ -568,7 +568,7 @@ namespace DecalRendering
 		else
 		{
 			FMatrix ComponentToWorldMatrixTrans = DecalComponentToWorld.ConcatTranslation(View.ViewMatrices.GetPreViewTranslation());
-			return ComponentToWorldMatrixTrans * View.ViewMatrices.GetTranslatedViewProjectionMatrix();
+			return ComponentToWorldMatrixTrans * View.ViewMatrices.GetTranslatedWorldToClip();
 		}
 	}
 

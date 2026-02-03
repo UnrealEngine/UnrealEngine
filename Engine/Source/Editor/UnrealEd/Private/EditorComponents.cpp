@@ -162,7 +162,7 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 	}
 
 	bool bMSAA = IsEditorCompositingMSAAEnabled(View->GetFeatureLevel());
-	bool bIsPerspective = ( View->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f );
+	bool bIsPerspective = ( View->ViewMatrices.GetViewToClip().M[3][3] < 1.0f );
 
 	// in unreal units
 	float SnapGridSize = GEditor->GetGridSize();
@@ -232,8 +232,8 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 	{
 		// screenspace size looks better in 2d
 
-		float ScaleX = static_cast<float>(View->ViewMatrices.GetProjectionMatrix().M[0][0] * View->UnscaledViewRect.Width());
-		float ScaleY = static_cast<float>(View->ViewMatrices.GetProjectionMatrix().M[1][1] * View->UnscaledViewRect.Height());
+		float ScaleX = static_cast<float>(View->ViewMatrices.GetViewToClip().M[0][0] * View->UnscaledViewRect.Width());
+		float ScaleY = static_cast<float>(View->ViewMatrices.GetViewToClip().M[1][1] * View->UnscaledViewRect.Height());
 
 		float Scale = FMath::Min(ScaleX, ScaleY);
 
@@ -273,11 +273,11 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 	{
 		double FarZ = 100000.0;
 
-		if(View->ViewMatrices.GetViewMatrix().M[1][1] == -1.f )		// Top
+		if(View->ViewMatrices.GetWorldToView().M[1][1] == -1.f )		// Top
 		{
 			ObjectToWorld.SetOrigin(FVector(CameraPos.X, CameraPos.Y, -FarZ));
 		}
-		if(View->ViewMatrices.GetViewMatrix().M[1][2] == -1.f )		// Front
+		if(View->ViewMatrices.GetWorldToView().M[1][2] == -1.f )		// Front
 		{
 			UVCameraPos = FVector(CameraPos.Z, CameraPos.X, 0);
 			ObjectToWorld.SetAxis(0, FVector(0,0,1));
@@ -287,7 +287,7 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 			UAxisColor = AxisColors[0];
 			VAxisColor = AxisColors[2];
 		}
-		else if(View->ViewMatrices.GetViewMatrix().M[1][0] == 1.f )		// Side
+		else if(View->ViewMatrices.GetWorldToView().M[1][0] == 1.f )		// Side
 		{
 			UVCameraPos = FVector(CameraPos.Y, CameraPos.Z, 0);
 			ObjectToWorld.SetAxis(0, FVector(0,1,0));
@@ -315,8 +315,8 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 	}
 	else
 	{
-		double ScaleX = View->ViewMatrices.GetProjectionMatrix().M[0][0];
-		double ScaleY = View->ViewMatrices.GetProjectionMatrix().M[1][1];
+		double ScaleX = View->ViewMatrices.GetViewToClip().M[0][0];
+		double ScaleY = View->ViewMatrices.GetViewToClip().M[1][1];
 
 		double Scale = FMath::Min(ScaleX, ScaleY);
 
@@ -424,7 +424,7 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 {
 	ESceneDepthPriorityGroup eDPG = (ESceneDepthPriorityGroup)DepthPriorityGroup;
 
-	bool bIsPerspective = ( View->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f );
+	bool bIsPerspective = ( View->ViewMatrices.GetViewToClip().M[3][3] < 1.0f );
 
 	static double MaxGridExtent = 8.0 * 1024 * 1024 * 1024;
 
@@ -474,16 +474,16 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 	// Draw ortho grid.
 	else
 	{
-		const bool bIsOrthoXY = ( FMath::Abs(View->ViewMatrices.GetViewMatrix().M[2][2]) > 0 );
-		const bool bIsOrthoXZ = ( FMath::Abs(View->ViewMatrices.GetViewMatrix().M[1][2]) > 0 );
-		const bool bIsOrthoYZ = ( FMath::Abs(View->ViewMatrices.GetViewMatrix().M[0][2]) > 0 );
+		const bool bIsOrthoXY = ( FMath::Abs(View->ViewMatrices.GetWorldToView().M[2][2]) > 0 );
+		const bool bIsOrthoXZ = ( FMath::Abs(View->ViewMatrices.GetWorldToView().M[1][2]) > 0 );
+		const bool bIsOrthoYZ = ( FMath::Abs(View->ViewMatrices.GetWorldToView().M[0][2]) > 0 );
 
 		FLinearColor AxisColors[3];
 		GetAxisColors(AxisColors, bIsPerspective);
 
 		if (bIsOrthoXY)
 		{
-			const bool bNegative = View->ViewMatrices.GetViewMatrix().M[2][2] > 0;
+			const bool bNegative = View->ViewMatrices.GetWorldToView().M[2][2] > 0;
 
 			FVector StartY(0, +MaxGridExtent, bNegative ? MaxGridExtent : -MaxGridExtent);
 			FVector EndY(0, -MaxGridExtent, bNegative ? MaxGridExtent : -MaxGridExtent);
@@ -497,7 +497,7 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 		}
 		else if( bIsOrthoXZ )
 		{
-			const bool bNegative = View->ViewMatrices.GetViewMatrix().M[1][2] > 0;
+			const bool bNegative = View->ViewMatrices.GetWorldToView().M[1][2] > 0;
 
 			FVector StartZ(0, bNegative ? MaxGridExtent : -MaxGridExtent, +MaxGridExtent);
 			FVector EndZ(0, bNegative ? MaxGridExtent : -MaxGridExtent, -MaxGridExtent);
@@ -511,7 +511,7 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 		}
 		else if( bIsOrthoYZ )
 		{
-			const bool bNegative = View->ViewMatrices.GetViewMatrix().M[0][2] < 0;
+			const bool bNegative = View->ViewMatrices.GetWorldToView().M[0][2] < 0;
 
 			FVector StartZ(bNegative ? -MaxGridExtent : MaxGridExtent, 0, +MaxGridExtent);
 			FVector EndZ(bNegative ? -MaxGridExtent : MaxGridExtent, 0, -MaxGridExtent);
@@ -550,7 +550,7 @@ void FEditorCommonDrawHelper::DrawGridSection(double ViewportGridY, double MaxSi
 	}
 
 	const double SizeX = View->UnscaledViewRect.Width();
-	const double Zoom = (1.0 / View->ViewMatrices.GetProjectionMatrix().M[0][0]) * 2.0 / SizeX;
+	const double Zoom = (1.0 / View->ViewMatrices.GetViewToClip().M[0][0]) * 2.0 / SizeX;
 	const double Dist = SizeX * Zoom / ViewportGridY;
 
 	// when the grid fades
@@ -570,7 +570,7 @@ void FEditorCommonDrawHelper::DrawGridSection(double ViewportGridY, double MaxSi
 		return;
 	}
 
-	const FMatrix InvViewProjMatrix = View->ViewMatrices.GetInvViewProjectionMatrix();
+	const FMatrix InvViewProjMatrix = View->ViewMatrices.GetClipToWorld();
 	int64 FirstLine = FMath::TruncToInt(InvViewProjMatrix.TransformPosition(FVector(-1, -1, 0.5f)).Component(Axis) / ViewportGridY);
 	int64 LastLine = FMath::TruncToInt(InvViewProjMatrix.TransformPosition(FVector(+1, +1, 0.5f)).Component(Axis) / ViewportGridY);
 	if (FirstLine > LastLine)
@@ -636,12 +636,12 @@ void FEditorCommonDrawHelper::DrawOriginAxisLine(FVector* A,FVector* B, FVector:
 
 void FEditorCommonDrawHelper::DrawPivot(const FSceneView* View,FPrimitiveDrawInterface* PDI)
 {
-	const FMatrix CameraToWorld = View->ViewMatrices.GetInvViewMatrix();
+	const FMatrix CameraToWorld = View->ViewMatrices.GetViewToWorld();
 
 	const FVector PivLoc = GLevelEditorModeTools().SnappedLocation;
 
-	const FVector::FReal ZoomFactor = FMath::Min<FVector::FReal>(View->ViewMatrices.GetProjectionMatrix().M[0][0], View->ViewMatrices.GetProjectionMatrix().M[1][1]);
-	const FVector::FReal WidgetRadius = View->ViewMatrices.GetViewProjectionMatrix().TransformPosition(PivLoc).W * (PivotSize / ZoomFactor);
+	const FVector::FReal ZoomFactor = FMath::Min<FVector::FReal>(View->ViewMatrices.GetViewToClip().M[0][0], View->ViewMatrices.GetViewToClip().M[1][1]);
+	const FVector::FReal WidgetRadius = View->ViewMatrices.GetWorldToClip().TransformPosition(PivLoc).W * (PivotSize / ZoomFactor);
 
 	const FVector CamX = CameraToWorld.TransformVector( FVector(1,0,0) );
 	const FVector CamY = CameraToWorld.TransformVector( FVector(0,1,0) );

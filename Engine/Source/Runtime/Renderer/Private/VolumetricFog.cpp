@@ -242,7 +242,7 @@ void SetupVolumetricFogIntegrationParameters(
 	Out.UnjitteredClipToTranslatedWorld = UnjitteredInvTranslatedViewProjectionMatrix;
 
 	FMatrix TranslatedWorldToWorld = FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation());
-	FMatrix44f UnjitteredTranslatedViewProjectionMatrix = FMatrix44f(TranslatedWorldToWorld * View.PrevViewInfo.ViewMatrices.GetViewMatrix() * View.PrevViewInfo.ViewMatrices.ComputeProjectionNoAAMatrix());
+	FMatrix44f UnjitteredTranslatedViewProjectionMatrix = FMatrix44f(TranslatedWorldToWorld * View.PrevViewInfo.ViewMatrices.GetWorldToView() * View.PrevViewInfo.ViewMatrices.ComputeProjectionNoAAMatrix());
 	Out.UnjitteredPrevTranslatedWorldToClip = UnjitteredTranslatedViewProjectionMatrix;
 
 	int32 OffsetCount = IntegrationData.FrameJitterOffsetValues.Num();
@@ -701,7 +701,7 @@ FIntPoint CalculateVolumetricFogBoundsForLight(const FSphere& LightBounds, const
 {
 	FIntPoint VolumeZBounds;
 
-	FVector ViewSpaceLightBoundsOrigin = View.ViewMatrices.GetViewMatrix().TransformPosition(LightBounds.Center);
+	FVector ViewSpaceLightBoundsOrigin = View.ViewMatrices.GetWorldToView().TransformPosition(LightBounds.Center);
 
 	int32 FurthestSliceIndexUnclamped = ComputeZSliceFromDepth(ViewSpaceLightBoundsOrigin.Z + LightBounds.W, GridZParams);
 	int32 ClosestSliceIndexUnclamped = ComputeZSliceFromDepth(ViewSpaceLightBoundsOrigin.Z - LightBounds.W, GridZParams);
@@ -922,7 +922,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 
 						FWriteToBoundingSphereVS::FParameters VSPassParameters;
 						VSPassParameters.MinZ = VolumeZBounds.X;
-						VSPassParameters.ViewSpaceBoundingSphere = FVector4f(FVector4f(View.ViewMatrices.GetViewMatrix().TransformPosition(LightBounds.Center)), LightBounds.W); // LWC_TODO: precision loss
+						VSPassParameters.ViewSpaceBoundingSphere = FVector4f(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(LightBounds.Center)), LightBounds.W); // LWC_TODO: precision loss
 						VSPassParameters.ViewToVolumeClip = FMatrix44f(View.ViewMatrices.ComputeProjectionNoAAMatrix());	// LWC_TODO: Precision loss?
 
 						VSPassParameters.ClipRatio = GetVolumetricFogFroxelToScreenSVPosRatio(View);
