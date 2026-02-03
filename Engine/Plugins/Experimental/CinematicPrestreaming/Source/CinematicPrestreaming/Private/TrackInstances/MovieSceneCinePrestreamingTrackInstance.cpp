@@ -2,11 +2,8 @@
 
 #include "TrackInstances/MovieSceneCinePrestreamingTrackInstance.h"
 
-#include "CinePrestreamingLog.h"
-#include "Engine/AssetManager.h"
-#include "Engine/StreamableManager.h"
+#include "CinePrestreamingData.h"
 #include "EngineModule.h"
-#include "EntitySystem/MovieSceneInstanceRegistry.h"
 #include "MovieScene.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
@@ -21,64 +18,31 @@ static TAutoConsoleVariable<int32> CVarCinematicPreStreamQualityLevel(
 	ECVF_ReadOnly
 );
 
+static bool SupportSectionQualityLevel(UMovieSceneCinePrestreamingSection const* InSection)
+{
+	return CVarCinematicPreStreamQualityLevel.GetValueOnGameThread() >= InSection->GetQualityLevel();
+}
+
 void UMovieSceneCinePrestreamingTrackInstance::OnInputAdded(const FMovieSceneTrackInstanceInput& InInput)
 {
-	// Trigger async load for the asset associated with this input.
-	const UMovieSceneCinePrestreamingSection* Section = Cast<const UMovieSceneCinePrestreamingSection>(InInput.Section);
-	if (Section != nullptr)
+	if (UMovieSceneCinePrestreamingSection* Section = Cast<UMovieSceneCinePrestreamingSection>(InInput.Section))
 	{
-		const int32 QualityLevel = Section->GetQualityLevel();
-		if (CVarCinematicPreStreamQualityLevel.GetValueOnGameThread() < QualityLevel)
+		if (SupportSectionQualityLevel(Section))
 		{
-			return;
-		}
-
-		TSoftObjectPtr<UCinePrestreamingData> AssetSoftPtr = Section->GetPrestreamingAsset();
-		if (!AssetSoftPtr.IsNull())
-		{
-			if (PrestreamingAssetMap.Find(InInput) == nullptr)
-			{
-				TWeakObjectPtr<UMovieSceneCinePrestreamingTrackInstance> WeakThis = this;
-				FMovieSceneTrackInstanceInput Input = InInput;
-
-				FStreamableDelegate OnLoadedDelegate;
-				OnLoadedDelegate.BindLambda(
-					[WeakThis, Input, AssetSoftPtr]()
-					{
-						if (UMovieSceneCinePrestreamingTrackInstance* StrongThis = WeakThis.Get())
-						{
-							if (UCinePrestreamingData* AssetPtr = AssetSoftPtr.Get())
-							{
-								StrongThis->PrestreamingAssetMap.Add(Input, AssetPtr);
-								StrongThis->LoadHandleMap.Remove(Input);
-							}
-						}
-					});
-		
-				FStreamableManager& StreamableManager = UAssetManager::GetStreamableManager();
-				TSharedPtr<FStreamableHandle> LoadHandle = StreamableManager.RequestAsyncLoad(AssetSoftPtr.ToSoftObjectPath(), OnLoadedDelegate);
-				LoadHandleMap.Add(InInput, LoadHandle);
-			}
+			// Trigger any required async load for the prestreaming data.
+			Section->AsyncStreamingAddRef();
 		}
 	}
 }
 
 void UMovieSceneCinePrestreamingTrackInstance::OnInputRemoved(const FMovieSceneTrackInstanceInput& InInput)
 {
-	const UMovieSceneCinePrestreamingSection* Section = Cast<const UMovieSceneCinePrestreamingSection>(InInput.Section);
-	if (Section != nullptr)
+	if (UMovieSceneCinePrestreamingSection* Section = Cast<UMovieSceneCinePrestreamingSection>(InInput.Section))
 	{
-		// Remove asset reference should lead to asset unload at some future time.
-		if (PrestreamingAssetMap.Remove(InInput) == 0)
+		if (SupportSectionQualityLevel(Section))
 		{
-			// Didn't remove, so maybe we still have an outstanding load handle.
-			TSharedPtr<FStreamableHandle>* LoadHandlePtr = LoadHandleMap.Find(InInput);
-			if (LoadHandlePtr != nullptr)
-			{
-				FStreamableManager& StreamableManager = UAssetManager::GetStreamableManager();
-				(*LoadHandlePtr)->CancelHandle();
-				LoadHandleMap.Remove(InInput);
-			}
+			// Release any async load for the prestreaming data.
+			Section->AsyncStreamingReleaseRef();
 		}
 	}
 }
@@ -97,6 +61,18 @@ void UMovieSceneCinePrestreamingTrackInstance::OnAnimate()
 
 	for (const FMovieSceneTrackInstanceInput& Input : GetInputs())
 	{
+		UMovieSceneCinePrestreamingSection* Section = Cast<UMovieSceneCinePrestreamingSection>(Input.Section);
+		if (Section == nullptr)
+		{
+			continue;
+		}
+
+		// Early out if this input is stripped by QualityLevel setting.
+		if (!SupportSectionQualityLevel(Section))
+		{
+			continue;
+		}
+
 		const FSequenceInstance& SequenceInstance = InstanceRegistry->GetInstance(Input.InstanceHandle);
 		const FMovieSceneContext& Context = SequenceInstance.GetContext();
 
@@ -123,26 +99,16 @@ void UMovieSceneCinePrestreamingTrackInstance::OnAnimate()
 			continue;
 		}
 
-		// Early out if this input is stripped by QualityLevel setting.
-		const UMovieSceneCinePrestreamingSection* Section = Cast<const UMovieSceneCinePrestreamingSection>(Input.Section);
-		const int32 QualityLevel = Section->GetQualityLevel();
-		if (CVarCinematicPreStreamQualityLevel.GetValueOnGameThread() < QualityLevel)
+		UCinePrestreamingData* PrestreamingData = Section->GetPrestreamingAsset();
+		if (PrestreamingData == nullptr)
 		{
+			// We can get here if there is no prestreaming data asset set or if async loading has not had time to complete.
 			continue;
 		}
 
-		// Get (async loaded) asset data.
-		TObjectPtr<UCinePrestreamingData>* PrestreamingDataPtr = PrestreamingAssetMap.Find(Input);
-		
-		// PreRoll needs to be long enough to cover any async loading before evaluation starts.
-		// In editor this can happen if we are scrubbing the track. But that case is fine.
-		if (!Section->GetPrestreamingAsset().IsNull() && PrestreamingDataPtr == nullptr)
-		{
-			UE_LOG(LogCinePrestreaming, Verbose, TEXT("Prestreaming asset %s didn't load in time. Consider using a longer PreRoll."), *Section->GetPrestreamingAsset().GetAssetName());
-		}
-
-		UCinePrestreamingData const* PrestreamingData = PrestreamingDataPtr != nullptr ? PrestreamingDataPtr->Get() : nullptr;
-		if (PrestreamingData == nullptr || PrestreamingData->Times.Num() == 0)
+		// Early out if there is no prestreaming data content, or if data is invalid.
+		const int32 ItemCount = PrestreamingData->Times.Num();
+		if (ItemCount == 0 || ItemCount != PrestreamingData->VirtualTextureDatas.Num() || ItemCount != PrestreamingData->NaniteDatas.Num())
 		{
 			continue;
 		}

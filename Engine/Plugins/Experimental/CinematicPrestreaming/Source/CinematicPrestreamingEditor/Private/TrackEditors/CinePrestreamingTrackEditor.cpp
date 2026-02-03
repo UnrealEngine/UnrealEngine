@@ -82,9 +82,9 @@ struct FCinePrestreamingSection
 	FText GetVisibilityText() const
 	{
 		UMovieSceneCinePrestreamingSection* Section = WeakSection.Get();
-		if (Section && !Section->GetPrestreamingAsset().IsNull())
+		if (Section && Section->GetPrestreamingAsset())
 		{
-			return FText::FromString(FString::Printf(TEXT("Asset: %s"), *Section->GetPrestreamingAsset().GetAssetName()));
+			return FText::FromString(FString::Printf(TEXT("Asset: %s"), *Section->GetPrestreamingAsset()->GetName()));
 		}
 
 		return LOCTEXT("VisibilityText_NoAsset", "No Asset Specified");
@@ -107,7 +107,7 @@ struct FCinePrestreamingSection
 		UMovieSceneCinePrestreamingSection* Section = WeakSection.Get();
 		if (Section)
 		{
-			if (const UCinePrestreamingData* PrestreamingData = Section->GetPrestreamingAsset().Get())
+			if (const UCinePrestreamingData* PrestreamingData = Section->GetPrestreamingAsset())
 			{
 				FDateTime CurTime = FDateTime::UtcNow();
 				FTimespan DeltaSinceRecording = (CurTime - PrestreamingData->RecordedTime);

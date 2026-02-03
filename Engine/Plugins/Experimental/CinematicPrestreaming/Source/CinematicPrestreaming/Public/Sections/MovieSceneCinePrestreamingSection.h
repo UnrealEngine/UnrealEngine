@@ -8,6 +8,7 @@
 #include "MovieSceneCinePrestreamingSection.generated.h"
 
 class UCinePrestreamingData;
+struct FStreamableHandle;
 
 /** Movie Scene Section representing a Prestreaming asset. */
 UCLASS(MinimalAPI)
@@ -20,12 +21,12 @@ class UMovieSceneCinePrestreamingSection
 public:
 	UMovieSceneCinePrestreamingSection(const FObjectInitializer& ObjInit);
 
-	/** Get the prestreaming asset soft pointer. Use for async loading. */
+	/** Get the prestreaming asset pointer. This may return nullptr in cooked build if we are using async loading. */
 	UFUNCTION(BlueprintPure, Category = "Cinematic Prestreaming")
-	TSoftObjectPtr<UCinePrestreamingData> GetPrestreamingAsset() const { return PrestreamingAsset; }
+	UCinePrestreamingData* GetPrestreamingAsset() const { return PrestreamingAsset; }
 
 	UFUNCTION(BlueprintCallable, Category = "Cinematic Prestreaming")
-	void SetPrestreamingAsset(const UCinePrestreamingData* InData) { PrestreamingAsset = TSoftObjectPtr<UCinePrestreamingData>(const_cast<UCinePrestreamingData*>(InData)); }
+	void SetPrestreamingAsset(UCinePrestreamingData* InData) { PrestreamingAsset = InData; }
 
 	/** If MovieScene.PreStream.QualityLevel is less than this then discard this section at runtime. */
 	UFUNCTION(BlueprintPure, Category = "Cinematic Prestreaming")
@@ -37,18 +38,30 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cinematic Prestreaming")
 	void SetStartFrameOffset(const int32 InOffset) { StartFrameOffset = InOffset; }
 
+	/** Add a reference to the async loader. When the ref count is non-zero the prestreaming asset should be loaded or loading. */
+	void AsyncStreamingAddRef();
+
+	/** Release the reference to the async loader. When the ref count is zero the prestreaming asset can be unloaded. */
+	void AsyncStreamingReleaseRef();
+
 	/** UMovieSceneSection interface */
-	TOptional<FFrameTime> GetOffsetTime() const override { return TOptional<FFrameTime>(StartFrameOffset); }
-	
+	virtual TOptional<FFrameTime> GetOffsetTime() const override { return TOptional<FFrameTime>(StartFrameOffset); }
 
 protected:
+	/** UObject interface */
+	virtual void Serialize(FArchive& Ar) override;
+
 	/** IMovieSceneEntityProvider interface */
-	void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
+	virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 
 protected:
 	/** The asset containing cinematic prestreaming data to use for this section. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Prestreaming)
-	TSoftObjectPtr<UCinePrestreamingData> PrestreamingAsset;
+	TObjectPtr<UCinePrestreamingData> PrestreamingAsset;
+
+	/** Soft ref version of the asset for use by async loading. */
+	UPROPERTY()
+	TSoftObjectPtr<UCinePrestreamingData> SoftPrestreamingAsset;
 
 	/** Number of frames by which to offset the evaluation. Larger values cause prestreaming to happen earlier. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Prestreaming)
@@ -57,15 +70,18 @@ protected:
 	/** If If MovieScene.PreStream.QualityLevel is less than this then discard this section at runtime. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Prestreaming, AdvancedDisplay)
 	int32 QualityLevel = 0;
-};
 
+	/** 
+	 * Set true to enable async loading of the prestreaming data in game.
+	 * This can reduce memory overhead for a long cinematic with multiple prestreaming shots.
+	 * Async loading requires sufficient preroll time to load the asset and still have enough time to run StartFrameOffset frames ahead.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Prestreaming, AdvancedDisplay)
+	bool bUseAsyncLoading= false;
 
-/** Component data for the cinematic prestreaming system. */
-USTRUCT()
-struct FMovieSceneCinePrestreamingComponentData
-{
-	GENERATED_BODY()
+	/** Ref count for async loading of PrestreamingAsset. */
+	uint32 AsyncLoadingRefCount = 0;
 
-	UPROPERTY()
-	TObjectPtr<const UMovieSceneCinePrestreamingSection> Section = nullptr;
+	/** Handle for async loading of PrestreamingAsset. */
+	TSharedPtr<FStreamableHandle> AsyncLoadHandle;
 };

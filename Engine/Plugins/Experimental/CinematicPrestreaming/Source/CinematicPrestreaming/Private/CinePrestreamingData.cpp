@@ -20,5 +20,7 @@ void UCinePrestreamingData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourc
 	{
 		Size += Data.RequestData.GetAllocatedSize();
 	}
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Size);
+	
+	static FName TagName(TEXT("CinePrestreaming Data"));
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(TagName, Size);
 }
