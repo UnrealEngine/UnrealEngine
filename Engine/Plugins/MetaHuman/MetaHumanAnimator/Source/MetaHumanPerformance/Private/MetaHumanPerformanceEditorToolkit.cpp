@@ -257,7 +257,7 @@ FString FMetaHumanPerformanceEditorToolkit::GetReferencerName() const
 	return TEXT("FMetaHumanPerformanceEditorToolkit");
 }
 
-FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameSkeletalMesh() const
+FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameFace() const
 {
 	return TEXT("Face");
 }
@@ -267,9 +267,9 @@ FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameActor() const
 	return Performance->GetName() + TEXT(" Actor");
 }
 
-void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationMesh(USkeletalMesh* InVisualizeMesh)
+void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(USkeletalMesh* InVisualizeObject)
 {
-	USkeletalMesh* Mesh = InVisualizeMesh;
+	USkeletalMesh* Mesh = InVisualizeObject;
 
 	if (!Mesh && Performance->Identity)
 	{
@@ -282,12 +282,12 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationMesh(USkeletalMesh* 
 		}
 	}
 
-	if (Mesh != FaceSkeletalMeshComponent->GetSkeletalMeshAsset())
+	if (Mesh != VisualizationObjectComponent->GetSkeletalMeshAsset())
 	{
 		// Set the mesh in the RigComponent we are visualizing
-		FaceSkeletalMeshComponent->SetSkeletalMesh(Mesh);
+		VisualizationObjectComponent->SetSkeletalMesh(Mesh);
 		FPropertyChangedEvent SkelMeshChangedEvent(USkeletalMeshComponent::StaticClass()->FindPropertyByName(TEXT("SkeletalMeshAsset")));
-		FaceSkeletalMeshComponent->PostEditChangeProperty(SkelMeshChangedEvent);
+		VisualizationObjectComponent->PostEditChangeProperty(SkelMeshChangedEvent);
 
 		if (Mesh)
 		{
@@ -310,13 +310,13 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationMesh(USkeletalMesh* 
 						{
 							// UE editor is going through this route
 							UAnimBlueprint* LoadedAnimBP = Cast<UAnimBlueprint>(AnimBPAsset.GetAsset());
-							FaceSkeletalMeshComponent->SetOverridePostProcessAnimBP(LoadedAnimBP->GetAnimBlueprintGeneratedClass());
+							VisualizationObjectComponent->SetOverridePostProcessAnimBP(LoadedAnimBP->GetAnimBlueprintGeneratedClass());
 						}
 						else if (AnimBPAsset.IsInstanceOf(UAnimBlueprintGeneratedClass::StaticClass()))
 						{
 							// Cooked UEFN seems to be going via this route
 							UAnimBlueprintGeneratedClass* LoadedAnimBP = Cast<UAnimBlueprintGeneratedClass>(AnimBPAsset.GetAsset());
-							FaceSkeletalMeshComponent->SetOverridePostProcessAnimBP(LoadedAnimBP);
+							VisualizationObjectComponent->SetOverridePostProcessAnimBP(LoadedAnimBP);
 						}
 					}
 				}
@@ -324,23 +324,23 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationMesh(USkeletalMesh* 
 			else
 			{
 				// Clear the Override Post Process AnimBP and use the one from the Mesh
-				FaceSkeletalMeshComponent->SetOverridePostProcessAnimBP(nullptr);
+				VisualizationObjectComponent->SetOverridePostProcessAnimBP(nullptr);
 			}
 
 			// Force all materials in the Skeletal Mesh Component to be the ones coming from the Mesh to avoid issues with material slots not updating
 			const TArray<FSkeletalMaterial>& Materials = Mesh->GetMaterials();
 			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)
 			{
-				FaceSkeletalMeshComponent->SetMaterial(MaterialIndex, Materials[MaterialIndex].MaterialInterface);
+				VisualizationObjectComponent->SetMaterial(MaterialIndex, Materials[MaterialIndex].MaterialInterface);
 			}
-			FaceSkeletalMeshComponent->MarkRenderStateDirty();
+			VisualizationObjectComponent->MarkRenderStateDirty();
 		}
 	}
 }
 
 void FMetaHumanPerformanceEditorToolkit::HandleUndoOrRedoTransaction(const FTransaction* InTransaction)
 {
-	UpdateVisualizationMesh(Performance->VisualizationMesh);
+	UpdateVisualizationObject(Performance->VisualizationMesh);
 
 	// Possessable will lose its binding after undo, so we want to reassign it
 	RebindSequencerPossessableObjects();
@@ -449,16 +449,16 @@ void FMetaHumanPerformanceEditorToolkit::RebindSequencerPossessableObjects()
 	// Update face component object binding
 	if (MovieScene->FindPossessable(PerformerFaceBindingId) == nullptr)
 	{
-		const FString SkeletalMeshPossessableName = GetPossessableNameSkeletalMesh();
-		FMovieScenePossessable* FaceComponentPossessable = MovieScene->FindPossessable([SkeletalMeshPossessableName](const FMovieScenePossessable& Possessable)
+		const FString PossessableNameFace = GetPossessableNameFace();
+		FMovieScenePossessable* FaceComponentPossessable = MovieScene->FindPossessable([PossessableNameFace](const FMovieScenePossessable& Possessable)
 		{
-			return Possessable.GetName() == SkeletalMeshPossessableName;
+			return Possessable.GetName() == PossessableNameFace;
 		});
 
 		if (FaceComponentPossessable)
 		{
 			PerformerFaceBindingId = FaceComponentPossessable->GetGuid();
-			Sequence->BindPossessableObject(PerformerFaceBindingId, *FaceSkeletalMeshComponent, PreviewActor);
+			Sequence->BindPossessableObject(PerformerFaceBindingId, *VisualizationObjectComponent, PreviewActor);
 		}
 		else
 		{
@@ -523,7 +523,7 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 	Performance->OnDataInputTypeChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleDataInputTypeChanged);
 	Performance->OnSourceDataChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged);
 	Performance->OnIdentityChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleIdentityChanged);
-	Performance->OnVisualizeMeshChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleVisualizeMeshChanged);
+	Performance->OnVisualizeMeshChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged);
 	Performance->OnControlRigClassChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged);
 	Performance->OnHeadMovementModeChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged);
 	Performance->OnHeadMovementReferenceFrameChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleHeadMovementReferenceFrameChanged);
@@ -560,7 +560,7 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 
 	HandleSourceDataChanged(Performance->FootageCaptureData, Performance->GetAudioForProcessing(), true);
 	HandleFrameRangeChanged(Performance->StartFrameToProcess, Performance->EndFrameToProcess);
-	HandleVisualizeMeshChanged(Performance->VisualizationMesh);
+	HandleVisualizeObjectChanged(Performance->VisualizationMesh);
 	HandleSequencerGlobalTimeChanged();
 
 	ExtendToolBar();
@@ -586,17 +586,17 @@ void FMetaHumanPerformanceEditorToolkit::InitPerformerViewport()
 {
 	check(PreviewActor);
 
-	FaceSkeletalMeshComponent = NewObject<USkeletalMeshComponent>(PreviewActor, *GetPossessableNameSkeletalMesh());
-	PreviewActor->AddInstanceComponent(FaceSkeletalMeshComponent);
-	FaceSkeletalMeshComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+	VisualizationObjectComponent = NewObject<USkeletalMeshComponent>(PreviewActor, *GetPossessableNameFace());
+	PreviewActor->AddInstanceComponent(VisualizationObjectComponent);
+	VisualizationObjectComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
 	// Move skeletal mesh backwards so it can "fit" the screen. Mesh transformation will conform to the footage once we start processing
-	FaceSkeletalMeshComponent->SetRelativeLocation(FVector(85.0, 0.0, 0.0));
-	FaceSkeletalMeshComponent->SetRelativeRotation(FRotator(0.0, 90.0, 0.0));
-	FaceSkeletalMeshComponent->RegisterComponent();
+	VisualizationObjectComponent->SetRelativeLocation(FVector(85.0, 0.0, 0.0));
+	VisualizationObjectComponent->SetRelativeRotation(FRotator(0.0, 90.0, 0.0));
+	VisualizationObjectComponent->RegisterComponent();
 
 	ControlRigComponent = NewObject<UMetaHumanPerformanceControlRigComponent>(PreviewActor, TEXT("Face Control Rig"));
 	PreviewActor->AddInstanceComponent(ControlRigComponent);
-	ControlRigComponent->AttachToComponent(FaceSkeletalMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
+	ControlRigComponent->AttachToComponent(VisualizationObjectComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	ControlRigComponent->RegisterComponent();
 }
 
@@ -607,7 +607,7 @@ TSharedPtr<FEditorViewportClient> FMetaHumanPerformanceEditorToolkit::CreateEdit
 	// Setting the components as attributes allows them to be changed without the need to be reset in the client
 	PerformanceViewportClient->SetRigComponent(TAttribute<USkeletalMeshComponent*>::CreateLambda([this]
 	{
-		return FaceSkeletalMeshComponent;
+		return VisualizationObjectComponent;
 	}));
 
 	PerformanceViewportClient->SetFootageComponent(TAttribute<UMetaHumanFootageComponent*>::CreateLambda([this]
@@ -999,21 +999,21 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 
 void FMetaHumanPerformanceEditorToolkit::HandleIdentityChanged(UMetaHumanIdentity* InIdentity)
 {
-	HandleVisualizeMeshChanged(Performance->VisualizationMesh);
+	HandleVisualizeObjectChanged(Performance->VisualizationMesh);
 
 	HandleSequencerGlobalTimeChanged();
 
 	GetMetaHumanPerformerViewportClient()->ResetABWipePostion();
 }
 
-void FMetaHumanPerformanceEditorToolkit::HandleVisualizeMeshChanged(USkeletalMesh* InVisualizeMesh)
+void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(USkeletalMesh* InVisualizeObject)
 {
 	check(TimelineSequencer.IsValid());
 	check(Sequence);
 
-	UpdateVisualizationMesh(Performance->VisualizationMesh);
+	UpdateVisualizationObject(Performance->VisualizationMesh);
 
-	MeshOffset = FVector::ZeroVector;
+	VisualizationObjectOffset = FVector::ZeroVector;
 
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 
@@ -1033,7 +1033,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeMeshChanged(USkeletalMes
 	// This needs to be called to inform sequencer that something has changed or it will crash
 	TimelineSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemRemoved);
 
-	if (FaceSkeletalMeshComponent->GetSkeletalMeshAsset())
+	if (VisualizationObjectComponent->GetSkeletalMeshAsset())
 	{
 		FVector SolverPosition = FVector::ZeroVector;
 		FVector MeshPosition = FVector::ZeroVector;
@@ -1088,7 +1088,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeMeshChanged(USkeletalMes
 			// Find the Skeletal Mesh component to create a transform track for it
 			FMovieScenePossessable* FaceComponentPossessable = MovieScene->FindPossessable([this](const FMovieScenePossessable& Possessable)
 			{
-				return Possessable.GetName() == FaceSkeletalMeshComponent->GetName();
+				return Possessable.GetName() == VisualizationObjectComponent->GetName();
 			});
 
 			if (FaceComponentPossessable)
@@ -1096,22 +1096,22 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeMeshChanged(USkeletalMes
 				PerformerFaceBindingId = FaceComponentPossessable->GetGuid();
 
 				// Set the name of the possessable that will be reflected in the Sequencer tree view
-				FaceComponentPossessable->SetName(GetPossessableNameSkeletalMesh());
+				FaceComponentPossessable->SetName(GetPossessableNameFace());
 			}
 
 			// An offset to apply to the visualization mesh to attempt to make it appear at the
 			// same position as the solver model would appear. Can only be approximate due to different
 			// geometry between solver model and visualization mesh. But this is enough to largely account
 			// for the any height difference between the two.
-			MeshPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(FaceSkeletalMeshComponent, NoseBoneName);
+			MeshPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(VisualizationObjectComponent, NoseBoneName);
 			
 			if (!SolverPosition.IsZero() && !MeshPosition.IsZero())
 			{
-				MeshOffset = SolverPosition - MeshPosition;
+				VisualizationObjectOffset = SolverPosition - MeshPosition;
 
 				// Better results if you just account for height
-				MeshOffset.X = 0;
-				MeshOffset.Y = 0;
+				VisualizationObjectOffset.X = 0;
+				VisualizationObjectOffset.Y = 0;
 			}
 		}
 
@@ -1165,7 +1165,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassO
 
 				UControlRig* ControlRig = NewObject<UControlRig>(ControlRigTrack, ControlRigClass, FName(*ObjectName), RF_Transactional);
 				ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
-				ControlRig->GetObjectBinding()->BindToObject(FaceSkeletalMeshComponent);
+				ControlRig->GetObjectBinding()->BindToObject(VisualizationObjectComponent);
 				ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, ControlRig->GetObjectBinding()->GetBoundObject());
 				ControlRig->Initialize();
 				ControlRig->Evaluate_AnyThread();
@@ -1190,7 +1190,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassO
 				{
 					if (AnimationData[AnimationFrameIndex].ContainsData())
 					{
-						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), RecordControlRig, MeshOffset);
+						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), RecordControlRig, VisualizationObjectOffset);
 					}
 				}
 
@@ -1231,16 +1231,16 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 	{
 		// Default transform is used at height of nose tip bone
 		FName NoseBoneName = "FACIAL_C_12IPV_NoseTip2";
-		FVector SkelMeshPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(FaceSkeletalMeshComponent, NoseBoneName);
+		FVector SkelMeshPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(VisualizationObjectComponent, NoseBoneName);
 		FTransform DefaultRootTransform;
 		DefaultRootTransform.SetTranslation(FVector(50, 0, -SkelMeshPosition.Z));
 		DefaultRootTransform.SetRotation(FQuat(FRotator(0, 90, 0)));
-		FaceSkeletalMeshComponent->SetWorldTransform(DefaultRootTransform);
+		VisualizationObjectComponent->SetWorldTransform(DefaultRootTransform);
 	}
 	else
 	{
 		// Set transform using reference frame
-		FaceSkeletalMeshComponent->SetWorldTransform(ReferenceFrameTransform);
+		VisualizationObjectComponent->SetWorldTransform(ReferenceFrameTransform);
 	}
 
 	if (PerformerFaceBindingId.IsValid())
@@ -1260,9 +1260,9 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 					TransformSection->Modify();
 					TransformSection->SetMask(FMovieSceneTransformMask{ EMovieSceneTransformChannel::All });
 
-					const FVector Location = FaceSkeletalMeshComponent->GetComponentLocation();
-					const FVector Rotation = FaceSkeletalMeshComponent->GetComponentRotation().Euler();
-					const FVector Scale = FaceSkeletalMeshComponent->GetComponentScale();
+					const FVector Location = VisualizationObjectComponent->GetComponentLocation();
+					const FVector Rotation = VisualizationObjectComponent->GetComponentRotation().Euler();
+					const FVector Scale = VisualizationObjectComponent->GetComponentScale();
 
 					TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
 					DoubleChannels[0]->SetDefault(Location.X);
@@ -1288,7 +1288,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 					{
 						if (AnimationData[AnimationFrameIndex].ContainsData())
 						{
-							UMetaHumanPerformanceExportUtils::BakeTransformAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, TransformSection, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), FTransform::Identity, MeshOffset);
+							UMetaHumanPerformanceExportUtils::BakeTransformAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, TransformSection, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), FTransform::Identity, VisualizationObjectOffset);
 						}
 					}
 
@@ -1476,7 +1476,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateControlRigHeadPose()
 				{
 					if (AnimationData[AnimationFrameIndex].ContainsData())
 					{
-						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), RecordControlRig, MeshOffset);
+						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), RecordControlRig, VisualizationObjectOffset);
 					}
 				}
 
@@ -1496,7 +1496,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdatePostProcessAnimBP()
 	{
 		// The head movement IK global switch is disable by default, enable it here
 		// in case the user selects ControlRig as the active head movement
-		if (UAnimInstance* PostProcessInstance = FaceSkeletalMeshComponent->GetPostProcessInstance())
+		if (UAnimInstance* PostProcessInstance = VisualizationObjectComponent->GetPostProcessInstance())
 		{
 			MetaHumanComponentHelpers::ConnectVariable<FBoolProperty>(PostProcessInstance, TEXT("Enable Head Movement IK"), true);
 		}
@@ -1745,7 +1745,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateSequencerAnimationData(int32 InFr
 			if (UMovieSceneControlRigParameterSection* ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(ControlRigTrack->GetAllSections()[0]))
 			{
 				ControlRigSection->Modify();
-				UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, InFrameNumber, ControlRigSection, ReferenceTransform, GetInterpolationMode(InFrameNumber), RecordControlRig, MeshOffset);
+				UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, InFrameNumber, ControlRigSection, ReferenceTransform, GetInterpolationMode(InFrameNumber), RecordControlRig, VisualizationObjectOffset);
 			}
 		}
 	}
@@ -1760,7 +1760,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateSequencerAnimationData(int32 InFr
 				if (UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->GetAllSections()[0]))
 				{
 					TransformSection->Modify();
-					UMetaHumanPerformanceExportUtils::BakeTransformAnimationData(Performance, Sequence, InFrameNumber, TransformSection, GetInterpolationMode(InFrameNumber), FTransform::Identity, MeshOffset);
+					UMetaHumanPerformanceExportUtils::BakeTransformAnimationData(Performance, Sequence, InFrameNumber, TransformSection, GetInterpolationMode(InFrameNumber), FTransform::Identity, VisualizationObjectOffset);
 				}
 			}
 		}

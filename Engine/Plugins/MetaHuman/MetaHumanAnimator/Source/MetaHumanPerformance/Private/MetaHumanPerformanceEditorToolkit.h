@@ -85,12 +85,12 @@ private:
 
 	FGuid PerformerActorBindingId;
 	FGuid PerformerFaceBindingId;
-	FVector MeshOffset = FVector::ZeroVector;
+	FVector VisualizationObjectOffset = FVector::ZeroVector;
 
 	void HandleDataInputTypeChanged(EDataInputType InDataInputType);
 	void HandleSourceDataChanged(class UFootageCaptureData* InFootageCaptureData, class USoundWave* InAudio, bool bInResetRanges);
 	void HandleIdentityChanged(class UMetaHumanIdentity* InIdentity);
-	void HandleVisualizeMeshChanged(class USkeletalMesh* InVisualizeMesh);
+	void HandleVisualizeObjectChanged(class USkeletalMesh* InVisualizeObject);
 	void HandleControlRigClassChanged(TSubclassOf<class UControlRig> InControlRigClass);
 	void HandleHeadMovementModeChanged(EPerformanceHeadMovementMode InHeadMovementMode);
 	void HandleHeadMovementReferenceFrameChanged(bool bInAutoChooseHeadMovementReferenceFrame, uint32 InHeadMovementReferenceFrame);
@@ -106,10 +106,10 @@ private:
 	void UpdateControlRigHeadPose();
 	void UpdatePostProcessAnimBP();
 
-	FString GetPossessableNameSkeletalMesh() const;
+	FString GetPossessableNameFace() const;
 	FString GetPossessableNameActor() const;
 
-	void UpdateVisualizationMesh(USkeletalMesh* InVisualizeMesh);
+	void UpdateVisualizationObject(USkeletalMesh* InVisualizeObject);
 	bool HasPropertyChanged(const class FTransaction* InTransaction, const FName& InPropertyName) const;
 	void RebindSequencerPossessableObjects();
 
@@ -139,7 +139,7 @@ private:
 	TObjectPtr<class UMetaHumanPerformanceControlRigComponent> ControlRigComponent;
 
 	/** The skeletal mesh component that represents the face */
-	TObjectPtr<class USkeletalMeshComponent> FaceSkeletalMeshComponent;
+	TObjectPtr<class USkeletalMeshComponent> VisualizationObjectComponent;
 
 	/** The component used to display the footage in the AB views */
 	TObjectPtr<class UMetaHumanFootageComponent> FootageComponent;
