@@ -1671,6 +1671,12 @@ bool NeedTSRThinGeometryDetectionPass(const FViewInfo& View)
 		View.Family->EngineShowFlags.PostProcessing;
 }
 
+bool NeedTSRTranslucentClippedDepthPass(const FViewInfo& View)
+{
+	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR &&
+		View.Family->EngineShowFlags.PostProcessing;
+}
+
 bool ShouldAddTSRMainFlickeringLumaPass()
 {
 	return  (CVarTSRFlickeringEnable.GetValueOnRenderThread()!=0 && CVarTSRFlickeringPeriod.GetValueOnRenderThread() != 0.0f) || ShouldApplySkyRelaxation();
