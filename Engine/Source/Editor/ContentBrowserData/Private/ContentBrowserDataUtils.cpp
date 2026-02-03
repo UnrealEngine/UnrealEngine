@@ -18,7 +18,6 @@
 #include "Settings/ContentBrowserSettings.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UObjectGlobals.h"
-#include "VerseVM/VVMNames.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowserAssetDataUtils"
 
@@ -85,7 +84,6 @@ bool ContentBrowserDataUtils::PathPassesAttributeFilter(const FStringView InPath
 	static const FString ExternalActorsFolderName = FPackagePath::GetExternalActorsFolderName();
 	static const FString ExternalObjectsFolderName = FPackagePath::GetExternalObjectsFolderName();
 	static const FString DeveloperPathWithoutSlash = FPackageName::FilenameToLongPackageName(FPaths::GameDevelopersDir()).LeftChop(1);
-	static const FString VerseFolderName = Verse::Names::GetVerseSubPath<TCHAR>();
 	static const int32 DevelopersFolderDepth = ContentBrowserDataUtils::CalculateFolderDepthOfPath(DeveloperPathWithoutSlash);
 	const int32 MaxFolderDepthToCheck = ContentBrowserDataUtils::GetMaxFolderDepthRequiredForAttributeFilter();
 
@@ -198,13 +196,6 @@ bool ContentBrowserDataUtils::PathPassesAttributeFilter(const FStringView InPath
 			{
 				return false;
 			}
-		}
-
-		// NOTE: (yiliang.siew) We don't want to display the implicit `_Verse` folder that only contains cooked `UVerseClass`es
-		// that are of no use to the end-user in the Content Browser.
-		if (InPath.EndsWith(VerseFolderName))
-		{
-			return false;
 		}
 	}
 
