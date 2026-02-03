@@ -71464,6 +71464,8 @@
     <File Name="Engine/Content/Editor/Slate/Starship/Sequencer/CreateCamera.svg" Hash="9d989431d27eef848c717ad5f0a508d64bb74884" />
     <File Name="Engine/Content/Editor/Slate/Starship/Sequencer/EventTrack.svg" Hash="0c7201cfa59cd463e9f876a6f367a7b2fb9c4c7f" />
     <File Name="Engine/Content/Editor/Slate/Starship/Sequencer/FadeTrack.svg" Hash="21ae8e409030aa9162434f97d9787851aaf0e222" />
+    <File Name="Engine/Content/Editor/Slate/Starship/Sequencer/FilteringInstanced_x20.png" Hash="d603d6a1dda3d281a5d6bc2d9cacbb36bf5053e1" />
+    <File Name="Engine/Content/Editor/Slate/Starship/Sequencer/FilteringLinked_x20.png" Hash="261c062b595659b97fd8f10d644d7d49978e85f8" />
     <File Name="Engine/Content/Editor/Slate/Starship/Sequencer/ForceWholeFrames.svg" Hash="68289150df72e27d16c8a4ca3f9df1aaf6134474" />
     <File Name="Engine/Content/Editor/Slate/Starship/Sequencer/KeyAll.svg" Hash="71fa6c695cade8f753a5e798d651f1a66accf51e" />
     <File Name="Engine/Content/Editor/Slate/Starship/Sequencer/KeyChanged.svg" Hash="821715552421d61c873d137c24db664ba4014b7e" />

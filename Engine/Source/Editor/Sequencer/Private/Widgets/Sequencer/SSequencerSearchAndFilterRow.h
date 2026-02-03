@@ -13,6 +13,7 @@ class FSequencerFilterBar;
 
 namespace UE::Sequencer
 {
+class FLinkedFilterViewModel;
 class IOutlinerExtension;
 class SSearchAndFilterWidget;
 
@@ -25,6 +26,12 @@ public:
 		
 		/** Used to generate the subwidgets */
 		SLATE_ARGUMENT(TWeakPtr<FSequencer>, Sequencer)
+
+		/** 
+		 * Determines the filtering widgets displayed. 
+		 * Some widgets are stateful, e.g. the search box keeps a search history that should be different between the modes.
+		 */
+		SLATE_ARGUMENT(TSharedPtr<FLinkedFilterViewModel>, FilterViewModel)
 		
 		/** External extenders for the add button menu. */
 		SLATE_ATTRIBUTE(TSharedPtr<FExtender>, ExtenderForAddMenu)
@@ -43,6 +50,16 @@ private:
 	
 	/** The widget displaying the search bar, and other filter widgets. */
 	TSharedPtr<SSearchAndFilterWidget> FilterRow;
+
+	/** Filter model for Sequencer. */
+	TSharedPtr<FLinkedFilterViewModel> SequencerFilterModel;
+	/** Content displayed when ELinkedFilterMode::Linked */
+	TSharedPtr<SSearchAndFilterWidget> LinkedFilterWidgets;
+	/** Content displayed when ELinkedFilterMode::Instanced */
+	TSharedPtr<SSearchAndFilterWidget> InstancedFilterWidgets;
+	
+	/** @return The filtering widget. */
+	TSharedRef<SWidget> MakeFilterContent(const FArguments& InArgs);
 	
 	/** Propagates changes in the search widget to the filter system */
 	void OnSearchTextChanged(const FText& InSearchText);

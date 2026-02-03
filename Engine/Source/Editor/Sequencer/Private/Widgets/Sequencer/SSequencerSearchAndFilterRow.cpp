@@ -5,14 +5,17 @@
 #include "Filters/Menus/SequencerViewOptionsMenu.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/Utils/HideIsolateViewModelUtils.h"
+#include "Filters/Utils/LinkedFilteringViewUtils.h"
 #include "Filters/ViewModels/HideIsolateShowViewModel.h"
-#include "Filters/Widgets/SFilterBarIsolateHideShow.h"
+#include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
+#include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
+#include "Filters/Widgets/Linking/SFilterLinkStateSwitcher.h"
+#include "Filters/Widgets/Linking/SLinkedFilteringToggleButton.h"
 #include "Filters/Widgets/SSearchAndFilterWidget.h"
 #include "Filters/Widgets/SSequencerSearchBox.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "SSequencer.h"
-#include "Sequencer.h"
 #include "Widgets/Sequencer/SAddToSequencerButton.h"
 #include "Widgets/Sequencer/SSequencerViewOptionsButton.h"
 
@@ -56,15 +59,8 @@ static FOutlinerExtensionsAttr MakeAllTracksAttr(const TSharedRef<FSequencer>& I
 void SSequencerSearchAndFilterRow::Construct(const FArguments& InArgs)
 {
 	WeakSequencer = InArgs._Sequencer;
-	
-	const TSharedRef<FSequencer> SequencerPin = WeakSequencer.Pin().ToSharedRef();
-	
-	const TSharedRef<FSequencerFilterBar> FilterBar = SequencerPin->GetFilterBar();
-	const TSharedRef<FHideIsolateShowViewModel> IsolateViewModel = MakeShared<FHideIsolateShowViewModel>(
-		FilterBar, FilterBar->GetHideIsolateFilter(),
-		FilterRowDetail::MakeSelectedTracksAttr(SequencerPin), FilterRowDetail::MakeAllTracksAttr(SequencerPin)
-		);
-	IsolateViewModel->OnRequestScrollToView().AddSP(this, &SSequencerSearchAndFilterRow::ScrollIntoView);
+	SequencerFilterModel = InArgs._FilterViewModel;
+	check(SequencerFilterModel);
 	
 	ChildSlot
 	[
@@ -80,13 +76,23 @@ void SSequencerSearchAndFilterRow::Construct(const FArguments& InArgs)
 			.ExtenderForAddMenu(InArgs._ExtenderForAddMenu)
 		]
 
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SLinkedFilteringToggleButton, InArgs._FilterViewModel.ToSharedRef())
+			.Visibility_Lambda([]
+			{
+				return IsLinkedFilteringFeatureEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+		]
+
 		// Advanced Search Filter Combo Button
 		+ SHorizontalBox::Slot()
 		.FillWidth(1.f)
 		.VAlign(VAlign_Center)
 		[
-			SAssignNew(FilterRow, SSearchAndFilterWidget, FilterBar, IsolateViewModel)
-			.OnSearchTextChanged(this, &SSequencerSearchAndFilterRow::OnSearchTextChanged)
+			MakeFilterContent(InArgs)
 		]
 		
 		// View Options Combo Button
@@ -103,7 +109,43 @@ void SSequencerSearchAndFilterRow::Construct(const FArguments& InArgs)
 
 TSharedPtr<SSequencerSearchBox> SSequencerSearchAndFilterRow::GetActiveSearchBox() const
 {
-	return FilterRow->GetSearchBox();
+	static_assert(static_cast<int32>(ELinkedFilterMode::Count) == 2, "Update this switch");
+	switch (SequencerFilterModel->GetFilterMode())
+	{
+	case ELinkedFilterMode::Linked: return LinkedFilterWidgets->GetSearchBox();
+	case ELinkedFilterMode::Instanced: return InstancedFilterWidgets->GetSearchBox();
+	default: checkNoEntry(); return nullptr;
+	}
+}
+
+TSharedRef<SWidget> SSequencerSearchAndFilterRow::MakeFilterContent(const FArguments& InArgs)
+{
+	const auto MakeHideIsolateViewModel = [this](const TSharedRef<FSequencerFilterBar>& InFilterBar)
+	{
+		const TSharedRef<FSequencer> SequencerPin = WeakSequencer.Pin().ToSharedRef();
+		const TSharedRef<FHideIsolateShowViewModel> IsolateViewModel = MakeShared<FHideIsolateShowViewModel>(
+			InFilterBar, InFilterBar->GetHideIsolateFilter(),
+			FilterRowDetail::MakeSelectedTracksAttr(SequencerPin), FilterRowDetail::MakeAllTracksAttr(SequencerPin)
+			);
+		IsolateViewModel->OnRequestScrollToView().AddSP(this, &SSequencerSearchAndFilterRow::ScrollIntoView);
+		return IsolateViewModel;
+	};
+	
+	const TSharedPtr<FLinkedFilterViewModel> LinkedFilterViewModel = InArgs._FilterViewModel;
+	TSharedRef<FSequencerFilterBar> LinkedFilterBar = LinkedFilterViewModel->GetLinkedFilterBarImpl();
+	TSharedRef<FSequencerFilterBar> InstancedFilterBar = LinkedFilterViewModel->GetInstancedFilterBarImpl();
+	return SNew(SFilterLinkStateSwitcher)
+		.LinkedFilterViewModel(InArgs._FilterViewModel)
+		.LinkedContent()
+		[
+			SAssignNew(LinkedFilterWidgets, SSearchAndFilterWidget, LinkedFilterBar, MakeHideIsolateViewModel(LinkedFilterBar))
+			.OnSearchTextChanged(this, &SSequencerSearchAndFilterRow::OnSearchTextChanged)
+		]
+		.InstancedContent()
+		[
+			SAssignNew(InstancedFilterWidgets, SSearchAndFilterWidget, InstancedFilterBar, MakeHideIsolateViewModel(InstancedFilterBar))
+			.OnSearchTextChanged(this, &SSequencerSearchAndFilterRow::OnSearchTextChanged)
+		];
 }
 
 void SSequencerSearchAndFilterRow::OnSearchTextChanged(const FText& InSearchText)

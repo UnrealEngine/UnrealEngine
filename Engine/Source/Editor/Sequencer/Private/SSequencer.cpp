@@ -156,6 +156,9 @@
 #include "Widgets/Sidebar/SequencerSelectionDrawer.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
+#include "MVVM/ViewModels/LinkedFilteringMediator.h"
+#include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
@@ -359,10 +362,7 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		SequencerWidgets.CreateTimeRangeSlider(TimeSliderControllerRef)
 	);
 
-	FilterRow = SNew(SSequencerSearchAndFilterRow)
-		.ExtenderForAddMenu_Lambda([this]{ return FExtender::Combine(AddMenuExtenders); })
-		.Sequencer(SequencerPtr);
-
+	// TODO UE-363287
 	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
 	{
 		FilterBar->OnStateChanged().AddSP(this, &SSequencer::OnFilterBarStateChanged);
@@ -370,6 +370,11 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	}
 
 	OutlinerAndTrackAreaContent = ConstructOutlinerAndTrackArea(InArgs, TimeSliderArgs);
+
+	FilterRow = SNew(SSequencerSearchAndFilterRow)
+		.ExtenderForAddMenu_Lambda([this]{ return FExtender::Combine(AddMenuExtenders); })
+		.FilterViewModel(SequencerRef->GetViewModelImpl()->GetLinkedFilterViewModelImpl())
+		.Sequencer(SequencerPtr);
 
 	ChildSlot
 	[
@@ -630,6 +635,8 @@ void SSequencer::RebuildFilterBarContent()
 
 TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 {
+	using namespace UE::Sequencer;
+	
 	RebuildSearchAndFilterRow();
 	
 	if (!IsFilterBarVisible() || GetFilterBarLayout() == EFilterBarLayout::Horizontal)
@@ -637,7 +644,7 @@ TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 		return OutlinerAndTrackAreaContent.ToSharedRef();
 	}
 
-	const TSharedRef<SSequencerFilterBar> FilterBarWidgetRef = FilterBarWidget.ToSharedRef();
+	const TSharedRef<SFilterBarSwitcher> FilterBarWidgetRef = FilterBarWidget.ToSharedRef();
 
 	return SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
@@ -662,8 +669,9 @@ TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 				GetSequencerSettings()->SetLastFilterBarSizeCoefficient(InNewCoefficient, false);
 			})
 		[
-			SFilterBarClippingHorizontalBox::WrapVerticalListWithHeading(FilterBarWidgetRef
-				, FPointerEventHandler::CreateSP(FilterBarWidgetRef, &SSequencerFilterBar::OnMouseButtonUp))
+			SFilterBarClippingHorizontalBox::WrapVerticalListWithHeading(
+				FilterBarWidgetRef, FPointerEventHandler::CreateSP(FilterBarWidgetRef, &SFilterBarSwitcher::OnMouseButtonUp)
+				)
 		]
 		+ SSplitter::Slot()
 		.Value(0.94f)
@@ -2985,13 +2993,19 @@ FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKe
 {
 	// A toolkit tab is active, so direct all command processing to it
 	const TSharedPtr<FSequencer> SequencerPin = SequencerPtr.Pin();
-	if (SequencerPin && SequencerPin->GetCommandBindings()->ProcessCommandBindings(InKeyEvent))
+	if (!SequencerPin)
+	{
+		return FReply::Unhandled();
+	}
+	
+	if (SequencerPin->GetCommandBindings()->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
 	}
 
-	const TSharedPtr<FSequencerFilterBar> FilterBar = FilterBarWidget->GetFilterBar();
-	if (FilterBar && FilterBar->GetCommandList()->ProcessCommandBindings(InKeyEvent))
+	using namespace UE::Sequencer;
+	const TSharedPtr<FLinkedFilteringMediator> FilterMediator = SequencerPin->GetViewModelImpl()->GetFilterMediator();
+	if (FilterMediator && FilterMediator->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
 	}
@@ -4241,6 +4255,8 @@ void SSequencer::OnTrackFiltersChanged(const ESequencerFilterChange InChangeType
 
 void SSequencer::RebuildSearchAndFilterRow()
 {
+	using namespace UE::Sequencer;
+	
 	SearchAndFilterRow->ClearChildren();
 	SearchAndFilterRow->AddSlot()
 		.AutoHeight()
@@ -4248,10 +4264,12 @@ void SSequencer::RebuildSearchAndFilterRow()
 			FilterRow.ToSharedRef()
 		];
 	
-	const TSharedRef<FSequencerFilterBar> FilterBar = GetFilterBar().ToSharedRef();
-	FilterBarWidget = SNew(SSequencerFilterBar, FilterBar)
+	const TSharedPtr<FSequencer> SequencerPin = SequencerPtr.Pin();
+	check(SequencerPin);
+	FilterBarWidget = SNew(SFilterBarSwitcher)
 		.FilterBarLayout(GetFilterBarLayout())
-		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")));
+		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
+		.LinkedFilterViewModel(SequencerPin->GetViewModelImpl()->GetLinkedFilterViewModelImpl());
 
 	if (IsFilterBarVisible() && GetFilterBarLayout() == EFilterBarLayout::Horizontal)
 	{

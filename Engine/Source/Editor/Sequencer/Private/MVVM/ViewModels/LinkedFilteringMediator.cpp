@@ -3,6 +3,8 @@
 #include "LinkedFilteringMediator.h"
 
 #include "Filters/SequencerFilterBar.h"
+#include "Filters/SequencerTrackFilterCommands.h"
+#include "Filters/Utils/LinkedFilteringViewUtils.h"
 #include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
 #include "Filters/ViewModels/Linking/LinkedFilterViewModel.h"
 #include "SequencerNodeTree.h"
@@ -40,13 +42,20 @@ FLinkedFilteringMediator::~FLinkedFilteringMediator()
 	InstancedFilterBar->OnRequestUpdate().RemoveAll(this);
 }
 
-void FLinkedFilteringMediator::BindCommands() const
+void FLinkedFilteringMediator::BindCommands(const TSharedRef<FUICommandList>& InSequencerCommandList) const
 {
 	const TSharedRef<FSequencerFilterBar> SharedFilterBar = SequencerFilterViewModel->GetLinkedFilterBarImpl();
 	SharedFilterBar->BindCommands();
 	
 	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = SequencerFilterViewModel->GetInstancedFilterBarImpl();
 	InstancedFilterBar->BindCommands();
+	
+	InSequencerCommandList->MapAction(
+		FSequencerTrackFilterCommands::Get().ToggleLinkedFiltering ,
+		FExecuteAction::CreateLambda([WeakViewModel = SequencerFilterViewModel.ToWeakPtr()] { ToggleLinkedFiltering(WeakViewModel); }),
+		FCanExecuteAction::CreateLambda([]{ return IsLinkedFilteringFeatureEnabled(); }),
+		FIsActionChecked::CreateLambda([WeakViewModel = SequencerFilterViewModel.ToWeakPtr()] { return IsLinkedFilteringActionChecked(WeakViewModel); })
+		);
 }
 
 bool FLinkedFilteringMediator::ProcessCommandBindings(const FKeyEvent& InKeyEvent) const

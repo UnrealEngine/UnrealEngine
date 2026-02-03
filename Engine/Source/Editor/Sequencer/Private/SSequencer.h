@@ -61,6 +61,7 @@ namespace UE
 {
 namespace Sequencer
 {
+class SFilterBarSwitcher;
 class SSequencerSearchAndFilterRow;
 
 class SOutlinerView;
@@ -900,7 +901,7 @@ private:
 	TSharedPtr<FSequencerSelectionDrawer> SelectionDetailsDrawer;
 
 	/** Displays the filter pills. Placed at different UI locations depending on the layout mode. */
-	TSharedPtr<SSequencerFilterBar> FilterBarWidget;
+	TSharedPtr<UE::Sequencer::SFilterBarSwitcher> FilterBarWidget;
 	
 	/** Contains the filters widgets plus optionally the filter bar when in horizontal layout mode. */
 	TSharedPtr<SVerticalBox> SearchAndFilterRow;

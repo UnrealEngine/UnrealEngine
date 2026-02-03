@@ -5,6 +5,7 @@
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/ViewModels/ViewModel.h"
 
+class FUICommandList;
 class FSequencerNodeTree;
 
 namespace UE::Sequencer
@@ -32,7 +33,7 @@ public:
 	virtual ~FLinkedFilteringMediator() override;
 	
 	/** Binds the filter bar commands. */
-	void BindCommands() const;
+	void BindCommands(const TSharedRef<FUICommandList>& InSequencerCommandList) const;
 	
 	/** Process the commands of the active filter bar. */
 	bool ProcessCommandBindings(const FKeyEvent& InKeyEvent) const;

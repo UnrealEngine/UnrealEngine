@@ -12297,7 +12297,7 @@ void FSequencer::BindCommands()
 	// bind widget specific commands
 	SequencerWidget->BindCommands(SequencerCommandBindings, CurveEditorSharedBindings);
 	
-	ViewModel->GetFilterMediator()->BindCommands();
+	ViewModel->GetFilterMediator()->BindCommands(SequencerCommandBindings);
 }
 
 void FSequencer::BuildAddTrackMenu(class FMenuBuilder& MenuBuilder)
