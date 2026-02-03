@@ -370,17 +370,9 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		if (!bNativeRepresentation && Type.Follow().IsCellOfType<Verse::VPointerType>())
 		{
 			Verse::VValue MeltedValue = Verse::VValue::Melt(Context, Result.Value);
-			if (RestValue.IsUninitialized())
-			{
-				Verse::VRef& NewRef = Verse::VRef::New(Context, {});
-				NewRef.SetNonTransactionally(Context, MeltedValue);
-				RestValue.Set(Context, NewRef);
-			}
-			else
-			{
-				Verse::VRef& Ref = RestValue.Get(Context).StaticCast<Verse::VRef>();
-				Ref.SetNonTransactionally(Context, MeltedValue);
-			}
+			Verse::VRef& NewRef = Verse::VRef::New(Context, {});
+			NewRef.SetNonTransactionally(Context, MeltedValue);
+			RestValue.Set(Context, NewRef);
 		}
 		else
 		{
