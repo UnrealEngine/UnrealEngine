@@ -3,6 +3,7 @@
 #pragma once
 #include "TestDriver.h"
 #include "TestHarness.h"
+#include "OnlineCatchHelper.h"
 #include "OnlineCatchStringMakers.h"
 
 #include "Online/AuthCommon.h"

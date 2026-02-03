@@ -9,6 +9,7 @@
 #include "Algo/IsSorted.h"
 #include "Algo/Transform.h"
 #include "Serialization/CompactBinarySerialization.h"
+#include "Serialization/CompactBinaryWriter.h"
 
 #if WITH_EDITORONLY_DATA
 

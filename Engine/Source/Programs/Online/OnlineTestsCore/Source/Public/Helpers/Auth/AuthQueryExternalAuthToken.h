@@ -5,6 +5,7 @@
 #include "TestDriver.h"
 #include "TestHarness.h"
 
+#include "AsyncTestStep.h"
 #include "Online/AuthCommon.h"
 #include "Online/Auth.h"
 #include "Online/OnlineAsyncOp.h"
