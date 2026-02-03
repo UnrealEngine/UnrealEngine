@@ -631,16 +631,13 @@ namespace SlateIM
 			{
 				FSlateIMManager::Get().NextHAlign = HAlign_Fill;
 			}
+			
 			// Create a vertical stack to act as our cell widget
 			// TODO - Only automatically create a container when one is not created by the user
 
-			if (Row->AreTableRowContentsRequired())
-			{
-				SlateIM::BeginVerticalStack();
-				return true;
-			}
+			SlateIM::BeginVerticalStack();
 
-			SlateIM::Widget(SNullWidget::NullWidget);
+			return Row->AreTableRowContentsRequired();
 		}
 
 		return false;
