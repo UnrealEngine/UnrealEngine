@@ -193,8 +193,8 @@ public:
 	OwnerType* GetOwningComponent(const IPhysicsProxyBase* PhysicsProxy) const
 	{ 
 		UE_CHAOS_ASYNC_INITBODY_READSCOPELOCK(PhysicsProxyComponentMapsLock);
-		auto* CompPtr = PhysicsProxyToComponentMap.Find(PhysicsProxy);
-		return CompPtr ? Cast<OwnerType>(*CompPtr) : nullptr;
+		const TWeakObjectPtr<UPrimitiveComponent>* ComponentWeak = PhysicsProxyToComponentMap.Find(PhysicsProxy);
+		return (ComponentWeak != nullptr && ComponentWeak->IsValid()) ? Cast<OwnerType>(ComponentWeak->Get()) : nullptr;
 	}
 
 	template<>
@@ -497,8 +497,9 @@ private:
 	// Temp Interface
 	TArray<FCollisionNotifyInfo> MNotifies;
 
-	// Maps PhysicsProxy to Component that created the PhysicsProxy
-	TMap<IPhysicsProxyBase*, TObjectPtr<UPrimitiveComponent>> PhysicsProxyToComponentMap;
+	// Maps PhysicsProxy to Component that created the PhysicsProxy.
+	// Keeps a weak ptr so that we can track validity of the primitive.
+	TMap<IPhysicsProxyBase*, TWeakObjectPtr<UPrimitiveComponent>> PhysicsProxyToComponentMap;
 
 	// Maps Component to PhysicsProxy that is created
 	TMap<UPrimitiveComponent*, TArray<IPhysicsProxyBase*>> ComponentToPhysicsProxyMap;
