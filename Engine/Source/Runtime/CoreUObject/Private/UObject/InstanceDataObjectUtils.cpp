@@ -1184,17 +1184,17 @@ namespace UE
 			if (PropertyFlags & CPF_ExperimentalOverridableLogic)
 			{
 				PropertyFlags &= ~CPF_ExperimentalOverridableLogic;
-				if (ensureMsgf(AsArrayProperty->Inner->IsA<FObjectProperty>(), TEXT("Expected array inner type to be an object property (%s: %s)"), *AsArrayProperty->GetPathName(), *AsArrayProperty->Inner->GetClass()->GetName()))
+				if (AsArrayProperty->Inner->IsA<FObjectProperty>())
 				{
 					PropertyFlags |= CPF_InstancedReference | CPF_PersistentInstance;
 				}
 			}
 
-			AsArrayProperty->Inner->SetPropertyFlags(CPF_Edit | CPF_EditConst | PropertyFlags);
+			MarkPropertyAsLoose(AsArrayProperty->Inner, PropertyFlags);
 		}
 		else if (const FSetProperty* AsSetProperty = CastField<FSetProperty>(Property))
 		{
-			AsSetProperty->ElementProp->SetPropertyFlags(CPF_Edit | CPF_EditConst);
+			MarkPropertyAsLoose(AsSetProperty->ElementProp);
 		}
 		else if (const FMapProperty* AsMapProperty = CastField<FMapProperty>(Property))
 		{
@@ -1202,18 +1202,18 @@ namespace UE
 			if (PropertyFlags & CPF_ExperimentalOverridableLogic)
 			{
 				PropertyFlags &= ~CPF_ExperimentalOverridableLogic;
-				if (ensureMsgf(AsMapProperty->KeyProp->IsA<FObjectProperty>(), TEXT("Expected map key type to be an object property (%s: %s)"), *AsMapProperty->GetPathName(), *AsMapProperty->KeyProp->GetClass()->GetName()))
+				if (AsMapProperty->KeyProp->IsA<FObjectProperty>())
 				{
 					PropertyFlags |= CPF_InstancedReference | CPF_PersistentInstance;
 				}
 			}
 
-			AsMapProperty->KeyProp->SetPropertyFlags(CPF_Edit | CPF_EditConst | PropertyFlags);
-			AsMapProperty->ValueProp->SetPropertyFlags(CPF_Edit | CPF_EditConst); // override serialization doesn't require any flags on the value property
+			MarkPropertyAsLoose(AsMapProperty->KeyProp, PropertyFlags);
+			MarkPropertyAsLoose(AsMapProperty->ValueProp);	// override serialization doesn't require any flags on the value property
 		}
 		else if (const FOptionalProperty* AsOptionalProperty = CastField<FOptionalProperty>(Property))
 		{
-			AsOptionalProperty->GetValueProperty()->SetPropertyFlags(CPF_Edit | CPF_EditConst);
+			MarkPropertyAsLoose(AsOptionalProperty->GetValueProperty());
 		}
 		else if (FObjectProperty* AsObjectProperty = CastField<FObjectProperty>(Property))
 		{

@@ -11,6 +11,7 @@
 #include "UObject/PropertyTag.h"
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/CommonFNames.h"
 
 namespace UEMapProperty_Private
 {
@@ -366,7 +367,17 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*>
 								KeyProp->SerializeItem(RemovedArray.EnterElement().EnterRecord().EnterField(TEXT("Key")), TempKeyValueStorage);
 							}
 
-							if (MapHelper.RemovePair(TempKeyValueStorage))
+							bool bPersistOverride = MapHelper.RemovePair(TempKeyValueStorage);
+
+#if WITH_EDITORONLY_DATA
+							// remove operations for unknown properties should be persisted regardless of whether they can be found in the map because it's possible
+							// the lack of CDO constructor is causing an element to be missing that otherwise would've been present
+							if (!bPersistOverride)
+							{
+								bPersistOverride |= this->GetBoolMetaData(UE::NAME_IsLooseMetadata);
+							}
+#endif
+							if (bPersistOverride)
 							{
 								// Need to fetch the MapOverriddenPropertyNode every loop as the previous might have reallocated the node.
 								if (FOverriddenPropertyNode* MapOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, UnderlyingArchive.GetSerializedPropertyChain(), /*Property*/nullptr) : nullptr)
@@ -510,7 +521,7 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*>
 			else
 			{
 				// Container for temporarily tracking some indices
-				TArray<int32> RemovedIndices;
+				TArray<FScopedPropertyValue> RemovedKeys;
 				TArray<int32> AddedIndices;
 				TSet<int32> ModifiedIndices;
 				TSet<int32> ShadowedIndices;
@@ -561,10 +572,9 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*>
 									{
 										case EOverriddenPropertyOperation::Remove:
 										{
-											const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(DefaultsMapHelper);
-											if (InternalIndex != INDEX_NONE)
+											if (FScopedPropertyValue Found = SubNode.GetNodeID().ToMapKey(DefaultsMapHelper))
 											{
-												RemovedIndices.Add(InternalIndex);
+												RemovedKeys.Emplace(MoveTemp(Found));
 											}
 											break;
 										}
@@ -627,14 +637,14 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*>
 					checkf(Defaults, TEXT("Expecting overridable serialization to have defaults to compare to"));
 					FScriptMapHelper DefaultsMapHelper(this, Defaults);
 
-					int32 NumRemoved = bReplaceMap ? INDEX_NONE : RemovedIndices.Num();
+					int32 NumRemoved = bReplaceMap ? INDEX_NONE : RemovedKeys.Num();
 					FStructuredArchive::FArray RemovedArray = Record.EnterArray(TEXT("Removed"), NumRemoved);
-					for (int32 i : RemovedIndices)
+					for (const FScopedPropertyValue& Key : RemovedKeys)
 					{
 						FStructuredArchive::FRecord EntryRecord = RemovedArray.EnterElement().EnterRecord();
 						UE::FSerializedPropertyPathScope SerializedPropertyPath(Context, {UE::NAME_Key});
 						FSerializedPropertyScope SerializedProperty(UnderlyingArchive, KeyProp, this);
-						KeyProp->SerializeItem(EntryRecord.EnterField(TEXT("Key")), DefaultsMapHelper.GetKeyPtr(i));
+						KeyProp->SerializeItem(EntryRecord.EnterField(TEXT("Key")), Key.GetData());
 					}
 
 					int32 NumModified = ModifiedIndices.Num();
@@ -680,7 +690,7 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*>
 		}
 
 		const bool bIsLoadingToUnknownPropertyTree =
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 			FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToUnknownPropertyTree;
 #else
 			false;

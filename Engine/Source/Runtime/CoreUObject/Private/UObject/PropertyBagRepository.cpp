@@ -1029,6 +1029,7 @@ namespace Private
 	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(ReplaceMissingReinstancedTypes);
 	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(ReplaceDeadClassInstanceTypes);
 	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(DoNotRestrictMissingTypeImports);
+	DEFINE_IDO_PLACEHOLDER_FEATURE_FLAG_CVAR(AllowSavingPlaceholderExports);
 #endif
 }
 

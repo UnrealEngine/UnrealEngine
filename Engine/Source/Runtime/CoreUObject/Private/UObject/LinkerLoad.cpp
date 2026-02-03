@@ -4700,13 +4700,11 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 					FName ClassObjectName = Import.ObjectName;
 					EObjectFlags ClassObjectFlags = RF_Public;
 
-					// If it's now a non-native struct type, use a transient placeholder class type so exports can still be serialized.
+					// If it's now a non-native struct type, use a placeholder class type with a unique name so exports can still be serialized.
 					const UScriptStruct* ExistingType = FindObjectFast<UScriptStruct>(ClassObjectPackage, Import.ObjectName, EFindObjectFlags::ExactClass);
 					if (ExistingType)
 					{
-						ClassObjectName = NAME_None;
-						ClassObjectFlags |= RF_Transient;
-						ClassObjectPackage = GetTransientPackage();
+						ClassObjectName = MakeUniqueObjectName(ClassObjectPackage, ImportClass, ClassObjectName);
 					}
 
 					UStruct* SuperStruct = FindKnownSuperStruct(ImportTypeHierarchy);

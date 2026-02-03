@@ -422,6 +422,36 @@ int32 FOverriddenPropertyNodeID::ToMapInternalIndex(FScriptMapHelper& MapHelper)
 	return INDEX_NONE;
 }
 
+FScopedPropertyValue FOverriddenPropertyNodeID::ToMapKey(FScriptMapHelper& MapHelper) const
+{
+	// Special case for object we didn't use the pointer to create the key
+	if (const FObjectPropertyBase* KeyObjectProperty = CastField<FObjectPropertyBase>(MapHelper.KeyProp))
+	{
+		for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
+		{
+			void* KeyPtr = MapHelper.GetKeyPtr(It);
+			if (UObject* CurrentObject = KeyObjectProperty->GetObjectPropertyValue(KeyPtr))
+			{
+				if ((*this) == FOverriddenPropertyNodeID(CurrentObject))
+				{
+					FScopedPropertyValue Result(MapHelper.KeyProp);
+					MapHelper.KeyProp->CopyCompleteValue(Result.GetData(), KeyPtr);
+					return MoveTemp(Result);
+				}
+			}
+		}
+	}
+	else
+	{
+		// Default case, just import the text as key value for comparison
+		FString KeyToFind(ToString());
+		FScopedPropertyValue Result(MapHelper.KeyProp);
+		MapHelper.KeyProp->ImportText_Direct(*KeyToFind, Result.GetData(), nullptr, PPF_None);
+		return MoveTemp(Result);
+	}
+	return FScopedPropertyValue();
+}
+
 bool FOverriddenPropertyNodeID::operator==(const FOverriddenPropertyNodeID& Other) const
 {
 	if (Path == Other.Path)
@@ -1955,4 +1985,58 @@ const FOverriddenPropertyNode* FOverriddenPropertySet::GetOverriddenPropertyNode
 	}
 
 	return OverriddenPropertyNode;
+}
+
+FScopedPropertyValue::FScopedPropertyValue(FProperty* InProperty)
+	: Property(InProperty)
+	, Data(FMemory::Malloc(InProperty->GetSize(), InProperty->GetMinAlignment()))
+{
+	Property->InitializeValue(Data);
+}
+
+FScopedPropertyValue::~FScopedPropertyValue()
+{
+	if (Data)
+	{
+		Property->DestroyAndFreeValue(Data);
+	}
+}
+
+FScopedPropertyValue::FScopedPropertyValue(FScopedPropertyValue&& Other)
+	: Property(Other.Property)
+	, Data(Other.Data)
+{
+	if (this != &Other)
+	{
+		Other.Data = nullptr;
+		Other.Property = nullptr;
+	}
+}
+
+FScopedPropertyValue& FScopedPropertyValue::operator=(FScopedPropertyValue&& Other)
+{
+	if (this != &Other)
+	{
+		if (Data)
+		{
+			Property->DestroyAndFreeValue(Data);
+		}
+
+		Data = Other.Data;
+		Property = Other.Property;
+
+		Other.Data = nullptr;
+		Other.Property = nullptr;
+	}
+	return *this;
+}
+
+FScopedPropertyValue::operator bool() const
+{
+	return !!Data;
+}
+
+void* FScopedPropertyValue::GetData() const
+{
+	return Data;
 }

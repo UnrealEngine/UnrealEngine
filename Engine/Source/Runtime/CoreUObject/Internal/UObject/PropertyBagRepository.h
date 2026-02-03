@@ -150,6 +150,8 @@ public:
 		ReplaceDeadClassInstanceTypes,
 		/** Always replace missing type imports with a placeholder type on load, regardless of the underlying UClass derivative type */
 		DoNotRestrictMissingTypeImports,
+		/** Disable validation check that stops placeholders from being saved */
+		AllowSavingPlaceholderExports,
 	};
 
 	// query for whether or not the given struct/class is a placeholder type

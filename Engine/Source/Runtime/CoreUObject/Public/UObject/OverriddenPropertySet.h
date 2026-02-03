@@ -254,6 +254,24 @@ private:
 	}
 };
 
+// helper struct that allocates space to temporarily store/own the value of a property and free the memory when it destructs
+struct FScopedPropertyValue
+{
+	explicit FScopedPropertyValue() = default;
+	explicit FScopedPropertyValue(FProperty* Property);
+	~FScopedPropertyValue();
+	FScopedPropertyValue(FScopedPropertyValue&& Other);
+	FScopedPropertyValue& operator=(FScopedPropertyValue&& Other);
+	FScopedPropertyValue(const FScopedPropertyValue& Other) = delete;
+	FScopedPropertyValue& operator=(const FScopedPropertyValue& Other) = delete;
+	operator bool() const;
+	void* GetData() const;
+
+private:
+	FProperty* Property = nullptr;
+	void* Data = nullptr;
+};
+
 USTRUCT()
 struct FOverriddenPropertyNodeID
 {
@@ -274,6 +292,7 @@ struct FOverriddenPropertyNodeID
 	// Overridden property node map helpers
 	static COREUOBJECT_API FOverriddenPropertyNodeID FromMapKey(const FProperty* KeyProperty, const void* KeyData);
 	COREUOBJECT_API int32 ToMapInternalIndex(FScriptMapHelper& MapHelper) const;
+	COREUOBJECT_API FScopedPropertyValue ToMapKey(FScriptMapHelper& MapHelper) const;
 
 	COREUOBJECT_API bool operator==(const FOverriddenPropertyNodeID& Other) const;
 
