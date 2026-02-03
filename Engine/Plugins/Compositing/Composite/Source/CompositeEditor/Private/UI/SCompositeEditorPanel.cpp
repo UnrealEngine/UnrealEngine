@@ -431,11 +431,17 @@ void SCompositeEditorPanel::UpdateActivePanelSelection(const TArray<UObject*>& I
 	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 	if (TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
 	{
-		if (TSharedPtr<SDockTab> Tab = LevelEditorTabManager->TryInvokeTab(CompositingEditorPanel::CompositeEditorTabName))
+		if (TSharedPtr<SDockTab> Tab = LevelEditorTabManager->FindExistingLiveTab(CompositingEditorPanel::CompositeEditorTabName))
 		{
 			if (TSharedPtr<SCompositeEditorPanel> CompositePanel = StaticCastSharedPtr<SCompositeEditorPanel>(Tab->GetContent().ToSharedPtr()))
 			{
 				CompositePanel->SelectObjects(InSelection);
+
+				// If the composure panel has a valid selection after selecting the objects, draw attention to the panel so it gets put into view
+				if (CompositePanel->GetSelectedObjects().Num() > 0)
+				{
+					LevelEditorTabManager->DrawAttention(Tab.ToSharedRef());
+				}
 			}
 		}
 	}
@@ -446,7 +452,7 @@ TArray<UObject*> SCompositeEditorPanel::GetActivePanelSelection()
 	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 	if (TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
 	{
-		if (TSharedPtr<SDockTab> Tab = LevelEditorTabManager->TryInvokeTab(CompositingEditorPanel::CompositeEditorTabName))
+		if (TSharedPtr<SDockTab> Tab = LevelEditorTabManager->FindExistingLiveTab(CompositingEditorPanel::CompositeEditorTabName))
 		{
 			if (TSharedPtr<SCompositeEditorPanel> CompositePanel = StaticCastSharedPtr<SCompositeEditorPanel>(Tab->GetContent().ToSharedPtr()))
 			{

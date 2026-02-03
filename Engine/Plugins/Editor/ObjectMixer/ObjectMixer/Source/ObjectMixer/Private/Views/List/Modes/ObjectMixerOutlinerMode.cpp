@@ -2614,6 +2614,26 @@ void FObjectMixerOutlinerMode::SynchronizeComponentAndActorSelection()
 		}
 	}
 
+	Selection.ForEachItem<FObjectMixerEditorListRowUObject>([this, &SelectedActors](FObjectMixerEditorListRowUObject& Item)
+	{
+		if (UObject* Object = Item.ObjectSoftPtr.Get())
+		{
+			if (AActor* Actor = Object->GetTypedOuter<AActor>())
+			{
+				if (!SelectedActors.Contains(Actor))
+				{
+					// If there is a subobject currently selected whose parent is not in the selection being synced, deselect it
+					SceneOutliner->SetItemSelection(Item.AsShared(), false);
+				}
+				else
+				{
+					// Otherwise, don't reselect the parent actor as one of its subobjects is already selected, to avoid multi-select issues
+					SelectedActors.Remove(Actor);
+				}
+			}
+		}
+	});
+	
 	for (AActor* Actor : SelectedActors)
 	{
 		if (FSceneOutlinerTreeItemPtr ActorItem = SceneOutliner->GetTreeItem(Actor))
