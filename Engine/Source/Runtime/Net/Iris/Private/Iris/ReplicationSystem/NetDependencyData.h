@@ -38,6 +38,7 @@ public:
 	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FInternalNetRefIndexArray;
 	typedef TArray<FLifeTimeConditionStorage, TInlineAllocator<8>> FSubObjectConditionalsArray;
 	typedef TArray<FDependentObjectInfo, TInlineAllocator<8>> FDependentObjectInfoArray;
+	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FCreationDependentInfoArray;
 	typedef TArray<FInternalNetRefIndex, TInlineAllocator<2>> FCreationDependencyInfoArray;
 
 	enum EArrayType
@@ -113,6 +114,26 @@ public:
 		return true;
 	}
 
+	FCreationDependentInfoArray& GetOrCreateCreationDependentInfoArray(FInternalNetRefIndex ParentIndex);
+
+	void FreeCreationDependentInfoArray(FInternalNetRefIndex ParentIndex);
+
+	FCreationDependentInfoArray* GetCreationDependentInfoArray(FInternalNetRefIndex ParentIndex)
+	{
+		const FDependencyInfo* Entry = DependencyInfos.Find(ParentIndex);
+		const uint32 ArrayIndex = Entry ? Entry->CreationDependentArrayIndex : FDependencyInfo::InvalidCacheIndex;
+		if (ArrayIndex != FDependencyInfo::InvalidCacheIndex)
+		{
+			return &CreationDependentInfosStorage[ArrayIndex];
+		}
+		return nullptr;
+	}
+
+	const FCreationDependentInfoArray* GetCreationDependentInfoArray(FInternalNetRefIndex ParentIndex) const
+	{
+		return const_cast<FNetDependencyData*>(this)->GetCreationDependentInfoArray(ParentIndex);
+	}
+
 	/** Create or return the creation dependency list of an object */
 	FCreationDependencyInfoArray& GetOrCreateCreationDependencyInfoArray(FInternalNetRefIndex ChildIndex);
 	
@@ -132,13 +153,7 @@ public:
 
 	const FCreationDependencyInfoArray* GetCreationDependencyInfoArray(FInternalNetRefIndex ChildIndex) const
 	{
-		const FDependencyInfo* Entry = DependencyInfos.Find(ChildIndex);
-		const uint32 ArrayIndex = Entry ? Entry->CreationDependencyArrayIndex : FDependencyInfo::InvalidCacheIndex;
-		if (ArrayIndex != FDependencyInfo::InvalidCacheIndex)
-		{
-			return &CreationDependencyInfosStorage[ArrayIndex];
-		}
-		return nullptr;
+		return const_cast<FNetDependencyData*>(this)->GetCreationDependencyInfoArray(ChildIndex);
 	}
 
 	template<EArrayType TypeIndex>
@@ -178,6 +193,7 @@ private:
 		uint32 ArrayIndices[EArrayType::Count] = { InvalidCacheIndex, InvalidCacheIndex, InvalidCacheIndex, InvalidCacheIndex };
 		uint32 SubObjectConditionalArrayIndex = InvalidCacheIndex;
 		uint32 DependentObjectsInfoArrayIndex = InvalidCacheIndex;
+		uint32 CreationDependentArrayIndex = InvalidCacheIndex;
 		uint32 CreationDependencyArrayIndex = InvalidCacheIndex;
 	};
 
@@ -196,6 +212,9 @@ private:
 
 	// Storage for DependentObjects traits and info (bound on the Parent)
 	TSparseArray<FDependentObjectInfoArray> DependentObjectInfosStorage;
+
+	// Storage for creation dependent infos (bound on the Parent)
+	TSparseArray<FCreationDependentInfoArray> CreationDependentInfosStorage;
 
 	// Storage for creation dependency infos (bound on the Child)
 	TSparseArray<FCreationDependencyInfoArray> CreationDependencyInfosStorage;

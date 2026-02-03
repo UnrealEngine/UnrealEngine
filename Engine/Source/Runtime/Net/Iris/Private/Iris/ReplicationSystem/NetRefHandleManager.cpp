@@ -137,6 +137,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 		InitNetBitArray(&AssignedInternalIndices);
 		InitNetBitArray(&SubObjectInternalIndices);
 		InitNetBitArray(&DependentObjectInternalIndices);
+		InitNetBitArray(&ObjectsWithCreationDependents);
 		InitNetBitArray(&ObjectsWithCreationDependencies);
 		InitNetBitArray(&ObjectsWithDependentObjectsInternalIndices);
 		InitNetBitArray(&DestroyedStartupObjectInternalIndices);
@@ -1112,32 +1113,7 @@ bool FNetRefHandleManager::AddCreationDependency(FNetRefHandle Parent, FNetRefHa
 	FInternalNetRefIndex ParentIndex = GetInternalIndex(Parent);
 	FInternalNetRefIndex ChildIndex = GetInternalIndex(Child);
 
-	if (ParentIndex == InvalidInternalIndex || ChildIndex == InvalidInternalIndex)
-	{
-		ensureMsgf(false, TEXT("AddCreationDependency failed due to invalid reference. Parent: %s | Child: %s"), *PrintObjectFromNetRefHandle(Parent), *PrintObjectFromNetRefHandle(Child));
-		return false;
-	}
-
-	if (IsSubObject(ParentIndex) || IsSubObject(ChildIndex))
-	{
-		UE_LOG(LogIris, Error, TEXT("AddCreationDependency only works on RootObjects. Parent: %s | Child: %s"), *PrintObjectFromNetRefHandle(Parent), *PrintObjectFromNetRefHandle(Child));
-		ensureMsgf(false, TEXT("AddCreationDependency not supported on subobjects"));
-		return false;
-	}
-
-	FNetDependencyData::FCreationDependencyInfoArray& CreationDependencyInfo = SubObjects.GetOrCreateCreationDependencyInfoArray(ChildIndex);
-
-	// Make sure the parent isn't already in the list
-	if (CreationDependencyInfo.Find(ParentIndex) != INDEX_NONE)
-	{
-		return true;
-	}
-
-	CreationDependencyInfo.Add(ParentIndex);
-
-	ObjectsWithCreationDependencies.SetBit(ChildIndex);
-
-	return true;
+	return InternalAddCreationDependency(ParentIndex, ChildIndex);
 }
 
 void FNetRefHandleManager::RemoveCreationDependency(FNetRefHandle Parent, FNetRefHandle Child)
@@ -1145,27 +1121,93 @@ void FNetRefHandleManager::RemoveCreationDependency(FNetRefHandle Parent, FNetRe
 	FInternalNetRefIndex ParentIndex = GetInternalIndex(Parent);
 	FInternalNetRefIndex ChildIndex = GetInternalIndex(Child);
 
+	InternalRemoveCreationDependency(ParentIndex, ChildIndex);
+}
+
+bool FNetRefHandleManager::InternalAddCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex)
+{
 	if (ParentIndex == InvalidInternalIndex || ChildIndex == InvalidInternalIndex)
 	{
-		ensureMsgf(false, TEXT("RemoveCreationDependency failed due to invalid reference. Parent: %s | Child: %s"), *PrintObjectFromNetRefHandle(Parent), *PrintObjectFromNetRefHandle(Child));
+		ensureMsgf(false, TEXT("AddCreationDependency failed due to invalid reference. Parent: %s | Child: %s"), *PrintObjectFromIndex(ParentIndex), *PrintObjectFromIndex(ChildIndex));
+		return false;
+	}
+
+	if (IsSubObject(ParentIndex) || IsSubObject(ChildIndex))
+	{
+		UE_LOG(LogIris, Error, TEXT("AddCreationDependency only works on RootObjects. Parent: %s | Child: %s"), *PrintObjectFromIndex(ParentIndex), *PrintObjectFromIndex(ChildIndex));
+		ensureMsgf(false, TEXT("AddCreationDependency not supported on subobjects"));
+		return false;
+	}
+
+	// Add child to parent's list.
+	FNetDependencyData::FCreationDependentInfoArray& CreationDependentInfo = SubObjects.GetOrCreateCreationDependentInfoArray(ParentIndex);
+	// Only add the child to the list if it's not already present.
+	if (CreationDependentInfo.Find(ChildIndex) == INDEX_NONE)
+	{
+		CreationDependentInfo.Add(ChildIndex);
+		ObjectsWithCreationDependents.SetBit(ParentIndex);
+	}
+
+	// Add parent to child's list.
+	FNetDependencyData::FCreationDependencyInfoArray& CreationDependencyInfo = SubObjects.GetOrCreateCreationDependencyInfoArray(ChildIndex);
+	// Only add the parent to the list if it's not already present.
+	if (CreationDependencyInfo.Find(ParentIndex) == INDEX_NONE)
+	{
+		CreationDependencyInfo.Add(ParentIndex);
+		ObjectsWithCreationDependencies.SetBit(ChildIndex);
+	}
+
+	return true;
+}
+
+void FNetRefHandleManager::InternalRemoveCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex)
+{
+	if (ParentIndex == InvalidInternalIndex || ChildIndex == InvalidInternalIndex)
+	{
+		ensureMsgf(false, TEXT("RemoveCreationDependency failed due to invalid reference. Parent: %s | Child: %s"), *PrintObjectFromIndex(ParentIndex), *PrintObjectFromIndex(ChildIndex));
 		return;
 	}
 
+	// Remove child from parent's list.
+	FNetDependencyData::FCreationDependentInfoArray* CreationDependentInfo = SubObjects.GetCreationDependentInfoArray(ParentIndex);
+	if (CreationDependentInfo)
+	{
+		CreationDependentInfo->Remove(ChildIndex);
+		if (CreationDependentInfo->IsEmpty())
+		{
+			ObjectsWithCreationDependents.ClearBit(ParentIndex);
+		}
+	}
+
+	// Remove parent from child's list.
 	FNetDependencyData::FCreationDependencyInfoArray* CreationDependencyInfo = SubObjects.GetCreationDependencyInfoArray(ChildIndex);
-	if (!CreationDependencyInfo)
+	if (CreationDependencyInfo)
 	{
-		// No creation dependencies exist
-		return;
+		CreationDependencyInfo->Remove(ParentIndex);
+
+		if (CreationDependencyInfo->IsEmpty())
+		{
+			ObjectsWithCreationDependencies.ClearBit(ChildIndex);
+			// We don't free the array because we usually add a new dependency right after or the object will stop replicating soon and the array will be freed there.
+		}
+	}
+}
+
+TConstArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetCreationDependents(FInternalNetRefIndex ParentInternalIndex) const
+{
+	if (ObjectsWithCreationDependents.IsBitSet(ParentInternalIndex) == false)
+	{
+		return MakeArrayView<const FInternalNetRefIndex>(nullptr, 0);
 	}
 
-	CreationDependencyInfo->Remove(ParentIndex);
-
-	if (CreationDependencyInfo->IsEmpty())
+	const FNetDependencyData::FCreationDependentInfoArray* CreationDependentArray = SubObjects.GetCreationDependentInfoArray(ParentInternalIndex);
+	
+	if (!CreationDependentArray)
 	{
-		ObjectsWithCreationDependencies.ClearBit(ChildIndex);
-		
-		//We don't free the array because we usually add a new dependency right after or the object will stop replicating soon and the array will be freed there.
+		return MakeArrayView<const FInternalNetRefIndex>(nullptr, 0);
 	}
+	
+	return MakeArrayView(*CreationDependentArray);
 }
 
 TConstArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetCreationDependencies(FInternalNetRefIndex ChildInternalIndex) const
@@ -1246,11 +1288,27 @@ void FNetRefHandleManager::InternalRemoveAllDependencies(FInternalNetRefIndex De
 		DependentObjectArray->Reset();		
 	}
 
+	if (FNetDependencyData::FCreationDependentInfoArray* CreationDependentsArray = SubObjects.GetCreationDependentInfoArray(DependentInternalIndex))
+	{
+		// Remove the creation dependencies between this object and its dependents.
+		for (int32 DependentsArrayIndex = CreationDependentsArray->Num() - 1; DependentsArrayIndex >= 0; --DependentsArrayIndex)
+		{
+			FInternalNetRefIndex ChildIndex = CreationDependentsArray->GetData()[DependentsArrayIndex];
+			InternalRemoveCreationDependency(DependentInternalIndex, ChildIndex);
+		}
+
+		CreationDependentsArray->Reset();
+	}
+
 	if (FNetDependencyData::FCreationDependencyInfoArray* CreationDependenciesArray = SubObjects.GetCreationDependencyInfoArray(DependentInternalIndex))
 	{
-		// TODO: This code currently assumes that the parent cannot be destroyed while the children depending on him are still replicating.
-		
-		// Need to add a parent->child link and decide if it's legal for us to remove the dependency automatically or not.
+		// Remove the creation dependencies between this object and its dependencies.
+		for (int32 DependenciesArrayIndex = CreationDependenciesArray->Num() - 1; DependenciesArrayIndex >= 0; --DependenciesArrayIndex)
+		{
+			FInternalNetRefIndex ParentIndex = CreationDependenciesArray->GetData()[DependenciesArrayIndex];
+			InternalRemoveCreationDependency(ParentIndex, DependentInternalIndex);
+		}
+
 		CreationDependenciesArray->Reset();
 	}
 
@@ -1261,6 +1319,7 @@ void FNetRefHandleManager::InternalRemoveAllDependencies(FInternalNetRefIndex De
 	DependentObjectData.bHasDependentObjects = false;
 	ObjectsWithDependentObjectsInternalIndices.ClearBit(DependentInternalIndex);
 	DependentObjectInternalIndices.ClearBit(DependentInternalIndex);
+	ObjectsWithCreationDependents.ClearBit(DependentInternalIndex);
 	ObjectsWithCreationDependencies.ClearBit(DependentInternalIndex);
 }
 

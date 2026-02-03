@@ -35,6 +35,11 @@ void FNetDependencyData::FreeStoredDependencyDataForObject(FInternalNetRefIndex 
 			DependentObjectInfosStorage.RemoveAt(Entry->DependentObjectsInfoArrayIndex);
 		}
 
+		if (Entry->CreationDependentArrayIndex != FDependencyInfo::InvalidCacheIndex)
+		{
+			CreationDependentInfosStorage.RemoveAt(Entry->CreationDependentArrayIndex);
+		}
+
 		if (Entry->CreationDependencyArrayIndex != FDependencyInfo::InvalidCacheIndex)
 		{
 			CreationDependencyInfosStorage.RemoveAt(Entry->CreationDependencyArrayIndex);
@@ -121,6 +126,36 @@ FNetDependencyData::FInternalNetRefIndexArray& FNetDependencyData::GetOrCreateIn
 	}
 }
 
+FNetDependencyData::FCreationDependentInfoArray& FNetDependencyData::GetOrCreateCreationDependentInfoArray(FInternalNetRefIndex ParentIndex)
+{
+	FDependencyInfo& Entry = GetOrCreateCacheEntry(ParentIndex);
+	
+	if (Entry.CreationDependentArrayIndex == FDependencyInfo::InvalidCacheIndex)
+	{
+		FSparseArrayAllocationInfo AllocInfo = CreationDependentInfosStorage.AddUninitialized();
+		Entry.CreationDependentArrayIndex = AllocInfo.Index;
+
+		FCreationDependentInfoArray* InfoArray = new (AllocInfo.Pointer) FCreationDependentInfoArray();
+		
+		return *InfoArray;
+	}
+	else
+	{
+		return CreationDependentInfosStorage[Entry.CreationDependentArrayIndex];
+	}
+}
+
+void FNetDependencyData::FreeCreationDependentInfoArray(FInternalNetRefIndex ParentIndex)
+{
+	if (FDependencyInfo* Entry = DependencyInfos.Find(ParentIndex))
+	{
+		if (Entry->CreationDependentArrayIndex != FDependencyInfo::InvalidCacheIndex)
+		{
+			CreationDependentInfosStorage.RemoveAt(Entry->CreationDependentArrayIndex);
+			Entry->CreationDependentArrayIndex = FDependencyInfo::InvalidCacheIndex;
+		}
+	}
+}
 
 FNetDependencyData::FCreationDependencyInfoArray& FNetDependencyData::GetOrCreateCreationDependencyInfoArray(FInternalNetRefIndex ChildIndex)
 {

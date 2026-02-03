@@ -136,6 +136,9 @@ public:
 
 	void NotifyAddedDependentObject(FInternalNetRefIndex ObjectIndex);
 	void NotifyRemovedDependentObject(FInternalNetRefIndex ObjectIndex);
+
+	void NotifyAddedCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex);
+	void NotifyRemovedCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex);
 	
 	// SubObjectFilter status
 	void AddSubObjectFilter(FNetObjectGroupHandle GroupHandle);
@@ -161,6 +164,8 @@ private:
 		FNetBitArray ObjectsInScopeBeforeDynamicFiltering;
 		// Group inclusion filtering is assumed to happen seldom. Applied after dynamic filtering, but before dependent objects.
 		FNetBitArray GroupIncludedObjects;
+		// Creation dependents that have been filtered because a dependency has been filtered.
+		FNetBitArray FilteredOutCreationDependents;
 		// Objects in scope after all kinds of filtering, including dynamic filtering, has been applied
 		FNetBitArray ObjectsInScope;
 		// Which objects are filtered out after dynamic filters have been processed.
@@ -237,6 +242,12 @@ private:
 	void FilterNonRelevantObjects();
 
 	bool HasDynamicFilters() const;
+
+	// Mark creation dependents as filtered out.
+	void FilterOutCreationDependents(uint32 ParentIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const;
+
+	// Mark creation dependents as filtered in, if they aren't filtered out by other dependencies.
+	void FilterInCreationDependents(uint32 ParentIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const;
 
 	void UpdateCreationDependentParent(uint32 ChildIndex, const FNetBitArrayView ObjectsWithCreationDependencies, FNetBitArrayView OutConnectionObjectsInScope, FNetBitArrayView ProcessedObjects, bool bIsRecursive) const;
 

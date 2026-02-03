@@ -31,6 +31,9 @@ static FAutoConsoleVariableRef CVarRepFilterCullNonRelevant(TEXT("Net.Iris.CullN
 bool bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject = false;
 static FAutoConsoleVariableRef CVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject(TEXT("Net.Iris.Filtering.ValidateNobSubObjectInScopeWithFilteredOutRootObject"), bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject, TEXT("Validate there are no subobjects in scope with a filtered out root object."), ECVF_Default);
 
+bool bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange = false;
+static FAutoConsoleVariableRef CVarRepFilterUpdateCreationDependenciesOnRelevancyChange(TEXT("Net.Iris.Filtering.UpdateCreationDependenciesOnRelevancyChange"), bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange, TEXT("When enabled, only update filtering of objects in creation dependency trees when they change relevancy."), ECVF_Default);
+
 FName GetStaticFilterName(FNetObjectFilterHandle Filter)
 {
 	switch (Filter)
@@ -841,6 +844,9 @@ void FReplicationFiltering::SetPerConnectionListsSize(FPerConnectionInfo& Connec
 	// The combined result of scoped objects, connection filtering and group exclusion filtering.
 	ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.SetNumBits(NewMaxInternalIndex);
 
+	// Creation dependents that have been filtered out because their parents are filtered.
+	ConnectionInfo.FilteredOutCreationDependents.SetNumBits(NewMaxInternalIndex);
+
 	// The final result of all filtering.
 	ConnectionInfo.ObjectsInScope.SetNumBits(NewMaxInternalIndex);
 
@@ -1272,6 +1278,85 @@ void FReplicationFiltering::PreUpdateDynamicFiltering()
 	}
 }
 
+void FReplicationFiltering::FilterOutCreationDependents(uint32 ParentIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const
+{
+	if (ConnectionInfo.FilteredOutCreationDependents.GetBit(ParentIndex))
+	{
+		// The parent and its descendents have already been filtered out.
+		return;
+	}
+
+	TArray<FInternalNetRefIndex, TInlineAllocator<64>> ObjectsToProcess;
+	ObjectsToProcess.Add(ParentIndex);
+	while (ObjectsToProcess.Num() > 0)
+	{
+		const FInternalNetRefIndex CurrentIndex = ObjectsToProcess.Pop(EAllowShrinking::No);
+		if (ConnectionInfo.FilteredOutCreationDependents.GetBit(CurrentIndex))
+		{
+			// This section of the dependency graph has already been filtered out, so we can skip processing it.
+			continue;
+		}
+
+		ConnectionInfo.FilteredOutCreationDependents.SetBit(CurrentIndex);
+
+		TConstArrayView<const FInternalNetRefIndex> Children = NetRefHandleManager->GetCreationDependents(CurrentIndex);
+		// Add the children to process them and their descendents.
+		ObjectsToProcess.Append(Children);
+	}
+}
+
+void FReplicationFiltering::FilterInCreationDependents(uint32 ParentIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const
+{
+	TArray<FInternalNetRefIndex, TInlineAllocator<64>> ObjectsToProcess;
+	ObjectsToProcess.Add(ParentIndex);
+	while (ObjectsToProcess.Num() > 0)
+	{
+		const FInternalNetRefIndex CurrentIndex = ObjectsToProcess.Pop(EAllowShrinking::No);
+
+		bool bFilteredOutByParent = false;
+		TConstArrayView<const FInternalNetRefIndex> Dependencies = NetRefHandleManager->GetCreationDependencies(CurrentIndex);
+		for (const FInternalNetRefIndex DependencyIndex : Dependencies)
+		{
+			if (ConnectionInfo.FilteredOutCreationDependents.GetBit(DependencyIndex))
+			{
+				// This object has a parent that has been filtered out, so we can't filter it in.
+				//
+				// Note: In the case that an object has N>1 parents that would be filtered in by one call to FilterInCreationDependents,
+				//       that object will be processed N times and only be filtered in the Nth time.
+				// Example: W starts filtered out. X, Y, and Z would be relevant, but creation dependency filters them out.
+				//          W is filtered in. Because of DFS, we process in the order W->Y->Z->X->Z. Z is only filtered in the 2nd time it is processed.
+				//   W
+				//  / \
+				// X   Y
+				//  \ /
+				//   Z
+				bFilteredOutByParent = true;
+				break;
+			}
+		}
+
+		if (bFilteredOutByParent)
+		{
+			// This object has a filtered parent, we can't filter them or their children in.
+			continue;
+		}
+
+		ConnectionInfo.FilteredOutCreationDependents.ClearBit(CurrentIndex);
+
+		TConstArrayView<const FInternalNetRefIndex> Children = NetRefHandleManager->GetCreationDependents(CurrentIndex);
+		for (const FInternalNetRefIndex ChildIndex : Children)
+		{
+			if (ConnectionInfo.DynamicFilteredOutObjectsHysteresisAdjusted.GetBit(ChildIndex))
+			{
+				// This child is filtered out, so don't process their subtree.
+				continue;
+			}
+
+			ObjectsToProcess.Add(ChildIndex);
+		}
+	}
+}
+
 void FReplicationFiltering::UpdateCreationDependentParent(uint32 ChildIndex, const FNetBitArrayView ObjectsWithCreationDependencies, FNetBitArrayView OutConnectionObjectsInScope, FNetBitArrayView ProcessedObjects, bool bRecursive) const
 {
 	const bool bStartedRelevant = OutConnectionObjectsInScope.IsBitSet(ChildIndex);
@@ -1355,6 +1440,8 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 
 	const FNetBitArrayView DependentObjectsView = NetRefHandleManager->GetDependentObjectInternalIndices();
 	const uint32* DependentObjectsData = DependentObjectsView.GetDataChecked(WordCountForObjectBitArrays);
+
+	const FNetBitArrayView ObjectsWithCreationDependents = NetRefHandleManager->GetObjectsWithCreationDependents();
 
 	const FNetBitArrayView ObjectsWithCreationDependencies = NetRefHandleManager->GetObjectsWithCreationDependencies();
 	const uint32* ObjectsWithCreationDependenciesData = ObjectsWithCreationDependencies.GetDataChecked(WordCountForObjectBitArrays);
@@ -1593,6 +1680,73 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 
 		ensure(!bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject || !HasSubObjectInScopeWithFilteredOutRootObject(DynamicFilteredOutObjectsHysteresisAdjusted));
 
+		if (bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange)
+		{
+			IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateCreationDependencies);
+
+			// This will be run on any object that was filtered out in the last frame.
+			auto ProcessFilteredOutObject = [&](const uint32 ObjectIndex)
+			{
+				if (ObjectsWithCreationDependents.IsBitSet(ObjectIndex))
+				{
+					// Filter out this object and all of its descendents
+					FilterOutCreationDependents(ObjectIndex, ConnectionInfo, ObjectsWithCreationDependents);
+				}
+				else if (ObjectsWithCreationDependencies.IsBitSet(ObjectIndex))
+				{
+					// This object is still a part of a dependency graph, so mark as filtered out.
+					ConnectionInfo.FilteredOutCreationDependents.SetBit(ObjectIndex);
+				}
+				else
+				{
+					// This object isn't a part of a dependency graph, so it shouldn't be marked.
+					ConnectionInfo.FilteredOutCreationDependents.ClearBit(ObjectIndex);
+				}
+			};
+
+			// For parents that have been filtered out this frame, filter out their dependents.
+			if (HysteresisState.Mode == EHysteresisProcessingMode::Enabled)
+			{
+				// Only filter creation dependents of objects in FilteredOutObjects if they didn't enter hysteresis.
+				for (const uint32 ObjectIndex : FilteredOutObjects)
+				{
+					if (!ConnectionInfo.HysteresisUpdater.IsObjectUpdated(ObjectIndex))
+					{
+						ProcessFilteredOutObject(ObjectIndex);
+					}
+				}
+
+				// FilteredOutByHysteresisObjects will contain all of the hysteresis objects whose frame timer just expired.
+				for (const uint32 ObjectIndex : FilteredOutByHysteresisObjects)
+				{
+					ProcessFilteredOutObject(ObjectIndex);
+				}
+			}
+			else
+			{
+				// When hysteresis is disabled, FilteredOutObjects will actually contain all of the objects that have been filtered out.
+				for (const uint32 ObjectIndex : FilteredOutObjects)
+				{
+					ProcessFilteredOutObject(ObjectIndex);
+				}
+			}
+
+			// For parents that have been filtered in this frame, filter in their dependents that aren't otherwise filtered out.
+			for (const uint32 ObjectIndex : FilteredInObjects)
+			{
+				if (ObjectsWithCreationDependents.IsBitSet(ObjectIndex) || ObjectsWithCreationDependencies.IsBitSet(ObjectIndex))
+				{
+					// Even if this object doesn't have creation dependents, it might need to be filtered in if a dependency link to a filtered out parent was removed.
+					FilterInCreationDependents(ObjectIndex, ConnectionInfo, ObjectsWithCreationDependents);
+				}
+				else
+				{
+					// This object doesn't have dependents or dependencies.
+					ConnectionInfo.FilteredOutCreationDependents.ClearBit(ObjectIndex);
+				}
+			}
+		}
+
 		// Update the entire scope for the connection.
 		{
 			IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateConnectionScope);
@@ -1600,11 +1754,13 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 			uint32* ObjectsInScopeData = ConnectionInfo.ObjectsInScope.GetDataChecked(WordCountForObjectBitArrays);
 			const uint32* ObjectsInScopeBeforeDynamicFilteringData = ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetDataChecked(WordCountForObjectBitArrays);
 			const uint32* DynamicFilteredOutObjectsHysteresisAdjustedData = DynamicFilteredOutObjectsHysteresisAdjusted.GetDataChecked(WordCountForObjectBitArrays);
+			const uint32* FilteredOutCreationDependentsData = ConnectionInfo.FilteredOutCreationDependents.GetDataChecked(WordCountForObjectBitArrays);
 			for (SIZE_T WordIt = 0, WordEndIt = WordCountForObjectBitArrays; WordIt != WordEndIt; ++WordIt)
 			{
 				const uint32 ObjectsInScopeBeforeWord = ObjectsInScopeBeforeDynamicFilteringData[WordIt];
 				const uint32 DynamicFilteredOutWord = DynamicFilteredOutObjectsHysteresisAdjustedData[WordIt];
-				ObjectsInScopeData[WordIt] = ObjectsInScopeBeforeWord & ~DynamicFilteredOutWord;
+				const uint32 FilteredOutCreationDependentsWord = FilteredOutCreationDependentsData[WordIt];
+				ObjectsInScopeData[WordIt] = ObjectsInScopeBeforeWord & ~DynamicFilteredOutWord & ~FilteredOutCreationDependentsWord;
 			}
 
 			// Unconditionally filter out filtered out dependent objects from ObjectsInScope as GetDependentObjectFilterStatus, called later, requires it. Subobjects are dealt with later.
@@ -1615,6 +1771,7 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 		}
 
 		// Update dependent objects that can only be relevant if their parent also is
+		if (!bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange)
 		{
 			IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateCreationDependencies);
 			if (ObjectsWithCreationDependencies.IsAnyBitSet())
@@ -2583,6 +2740,26 @@ void FReplicationFiltering::NotifyRemovedDependentObject(FInternalNetRefIndex Ob
 	ObjectsRequiringDynamicFilterUpdate.SetBit(ObjectIndex);
 }
 
+void FReplicationFiltering::NotifyAddedCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex)
+{
+	if (bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange)
+	{
+		// This causes the parent and child to be reprocessed in the creation dependency update.
+		ObjectsRequiringDynamicFilterUpdate.SetBit(ParentIndex);
+		ObjectsRequiringDynamicFilterUpdate.SetBit(ChildIndex);
+	}
+}
+
+void FReplicationFiltering::NotifyRemovedCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex)
+{
+	if (bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange)
+	{
+		// This causes the parent and child to be reprocessed in the creation dependency update.
+		ObjectsRequiringDynamicFilterUpdate.SetBit(ParentIndex);
+		ObjectsRequiringDynamicFilterUpdate.SetBit(ChildIndex);
+	}
+}
+
 // Determine whether a dynamically filtered out dependent object should be in scope or not. Note that this function is expected to only be called for dependent objects NOT in scope. The Visited set is expected to be empty when calling this function.
 ENetFilterStatus FReplicationFiltering::GetDependentObjectFilterStatus(uint32 ConnectionId, FInternalNetRefIndex DependentObjectIndex, TSet<FInternalNetRefIndex>& Visited)
 {
@@ -2977,6 +3154,7 @@ void FReplicationFiltering::FPerConnectionInfo::Deinit()
 	GroupExcludedObjects.Empty();
 	ObjectsInScopeBeforeDynamicFiltering.Empty();
 	GroupIncludedObjects.Empty();
+	FilteredOutCreationDependents.Empty();
 	ObjectsInScope.Empty();
 	DynamicFilteredOutObjects.Empty();
 	InProgressDynamicFilteredOutObjects.Empty();

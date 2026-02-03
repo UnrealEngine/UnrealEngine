@@ -342,6 +342,18 @@ public:
 	bool AddCreationDependency(FNetRefHandle Parent, FNetRefHandle Child);
 	void RemoveCreationDependency(FNetRefHandle Parent, FNetRefHandle Child);
 
+private:
+	bool InternalAddCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex);
+	void InternalRemoveCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex);
+
+public:
+	const FNetBitArrayView GetObjectsWithCreationDependents() const
+	{
+		return MakeNetBitArrayView(ObjectsWithCreationDependents);
+	}
+
+	TConstArrayView<const FInternalNetRefIndex> GetCreationDependents(FInternalNetRefIndex ParentInternalIndex) const;
+
 	const FNetBitArrayView GetObjectsWithCreationDependencies() const
 	{
 		return MakeNetBitArrayView(ObjectsWithCreationDependencies);
@@ -566,7 +578,8 @@ private:
 	// Bitset containing all internal indices that are dependentObjects
 	FNetBitArray DependentObjectInternalIndices;
 
-	// Dependent objects that need their parent to be relevant too
+	// Objects who need to exist before their children can be created.
+	FNetBitArray ObjectsWithCreationDependents;
 
 	// Objects that cannot be created until the parents they depend on also exist
 	FNetBitArray ObjectsWithCreationDependencies;

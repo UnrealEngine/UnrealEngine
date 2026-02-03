@@ -3031,6 +3031,97 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectWithHysteresisAddedToE
 	}
 }
 
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, CreationDependentObjectRespectsParentHysteresis)
+{
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UReplicatedTestObject* Parent = Server->CreateObject();
+	UReplicatedTestObject* Child = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(Parent->NetRefHandle, Child->NetRefHandle);
+
+	// Create objects on client.
+	Server->UpdateAndSend({Client});
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Child->NetRefHandle));
+
+	// Filter out the parent, but set hysteresis to five frames.
+	Server->ReplicationSystem->SetFilter(Parent->NetRefHandle, NotRoutedFilterHandle, "FiveFrames");
+
+	// Parent and child should both stay in scope for 5 frames.
+	for (unsigned FrameIt = 0; FrameIt < 5U; ++FrameIt)
+	{
+		Server->UpdateAndSend({Client});
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Child->NetRefHandle));
+	}
+
+	// Parent and child should both go out of scope after 5 frames.
+	Server->UpdateAndSend({Client});
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Child->NetRefHandle));
+}
+
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, CreationDependentObjectHysteresisIgnoredWhenParentIsFilteredOut)
+{
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UReplicatedTestObject* Parent = Server->CreateObject();
+	UReplicatedTestObject* Child = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(Parent->NetRefHandle, Child->NetRefHandle);
+
+	// Create objects on client.
+	Server->UpdateAndSend({Client});
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Child->NetRefHandle));
+
+	// Filter out parent, filter out child with hysteresis.
+	Server->ReplicationSystem->SetFilter(Parent->NetRefHandle, NotRoutedFilterHandle);
+	Server->ReplicationSystem->SetFilter(Child->NetRefHandle, NotRoutedFilterHandle, "FiveFrames");
+
+	// Creation dependency should override child hysteresis, so both objects shouldn't exist on client.
+	Server->UpdateAndSend({Client});
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Child->NetRefHandle));
+}
+
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, CreationDependentObjectInHysteresisFilteredOutWhenParentHysteresisEnds)
+{
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UReplicatedTestObject* Parent = Server->CreateObject();
+	UReplicatedTestObject* Child = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(Parent->NetRefHandle, Child->NetRefHandle);
+
+	// Create objects on client.
+	Server->UpdateAndSend({Client});
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Child->NetRefHandle));
+
+	// Filter out parent after one frame, filter out child after five frames.
+	Server->ReplicationSystem->SetFilter(Parent->NetRefHandle, NotRoutedFilterHandle, "OneFrame");
+	Server->ReplicationSystem->SetFilter(Child->NetRefHandle, NotRoutedFilterHandle, "FiveFrames");
+
+	// Both objects should still exist after one frame.
+	Server->UpdateAndSend({Client});
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Child->NetRefHandle));
+
+	// Parent hysteresis ends after one frame, so child should be pulled out of hysteresis.
+	// Parent and child should remain out of scope for the duration of what would have been the child's hysteresis.
+	for (unsigned FrameIt = 0; FrameIt < 5U; ++FrameIt)
+	{
+		Server->UpdateAndSend( { Client });
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Child->NetRefHandle));
+	}
+}
+
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, OwningConnectionIsSetProperly)
 {
 	FReplicationSystemTestClient* Client = CreateClient();
