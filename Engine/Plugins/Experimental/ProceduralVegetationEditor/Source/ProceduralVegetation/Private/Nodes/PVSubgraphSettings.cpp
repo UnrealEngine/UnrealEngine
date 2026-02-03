@@ -10,6 +10,11 @@
 
 #define LOCTEXT_NAMESPACE "PVSubgraph"
 
+UPCGGraphInterface* UPVSubgraphSettings::GetSubgraphInterface() const
+{
+	return SubgraphInstance->GetGraph();
+}
+
 #if WITH_EDITOR
 void UPVSubgraphSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -20,11 +25,6 @@ void UPVSubgraphSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-UPCGGraphInterface* UPVSubgraphSettings::GetSubgraphInterface() const
-{
-	return SubgraphInstance->GetGraph();
 }
 
 UObject* UPVSubgraphSettings::GetJumpTargetForDoubleClick() const

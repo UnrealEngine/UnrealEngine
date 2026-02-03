@@ -83,9 +83,9 @@ class PROCEDURALVEGETATION_API UProceduralVegetationInstance : public UProcedura
 {
 	GENERATED_BODY()
 
+public:
 	UProceduralVegetationInstance(const FObjectInitializer& InObjectInitializer);
 	
-public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance)
 	TObjectPtr<UProceduralVegetationInterface> ProceduralVegetation;
 
