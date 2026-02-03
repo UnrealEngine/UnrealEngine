@@ -53,7 +53,6 @@ class UGizmoElementGimbal;
 class UGizmoElementGroup;
 class UGizmoElementHitMultiTarget;
 class UGizmoElementRay;
-class UGizmoElementRectangle;
 class UGizmoElementRoot;
 class UGizmoElementRotateAxis;
 class UGizmoElementRotateAxisSet;
@@ -587,12 +586,6 @@ protected:
 
 	/** Updates the given uniform scale handle with the current parameters (ie. size coefficient) */
 	UE_API virtual void UpdatePlanarHandle(UGizmoElementBox* InElement, const FVector& InUpDirection, const FVector& InSideDirection) override;
-
-	/** Construct translate screen space handle */
-	UE_API virtual UGizmoElementRectangle* MakeTranslateScreenSpaceHandle() override;
-
-	/** Updates the given translate screen space handle with the current parameters (ie. size coefficient) */
-	UE_API virtual void UpdateTranslateScreenSpaceHandle(UGizmoElementRectangle* InElement) override;
 
 	/** Construct arcball screen space handle */
 	UE_API virtual UGizmoElementCircle* MakeArcballCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor) override;

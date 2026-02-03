@@ -10,6 +10,7 @@
 
 #include "GizmoElementScaleGroup.generated.h"
 
+class UGizmoElementSphere;
 class IToolkitHost;
 class UGizmoElementScaleAxis;
 class UGizmoElementBox;
@@ -106,6 +107,9 @@ public:
 	* Currently, this is a Toolkit host, but it could be abstracted to an ISlateWidgetHost (see IEditorViewportClientProxy). */
 	void SetWidgetHost(IToolkitHost* const InWidgetHost);
 
+	/** Sets a function that provides the current snapping settings to use during interaction. */
+	void SetGetCurrentSnappingSettingsFunction(const TFunction<FToolContextSnappingConfiguration()>& InFunction);
+
 	/** Enables the elements specified in the provided AxisList and disables those that aren't. */
 	void SetAxisEnabled(const EAxisList::Type InAxisListToEnable);
 
@@ -166,6 +170,9 @@ private:
 
 	void ApplyStyle();
 	void ApplyInteraction();
+
+	// Applies and propagates the current GetCurrentSnappingSettingsFunction, if set
+	void ApplyGetCurrentSnappingSettingsFunction();
 
 private:
 	std::atomic_bool bIsValid = false;
@@ -228,10 +235,16 @@ private:
 	/** Uniform element. */
 	UPROPERTY()
 	TObjectPtr<UGizmoElementBox> UniformElement;
+	
+	/** Uniform element. */
+	UPROPERTY()
+	TObjectPtr<UGizmoElementSphere> UniformElementAlternate;
 
     /** Gizmo view context, needed for screen space interactions */
     UPROPERTY(Setter)
     TObjectPtr<UGizmoViewContext> GizmoViewContext;
+
+	TFunction<FToolContextSnappingConfiguration()> GetCurrentSnappingSettingsFunction = nullptr;
 
 private:
 	struct FState

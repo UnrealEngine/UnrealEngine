@@ -398,6 +398,7 @@ bool UGizmoElementBase::IsVisible(const FSceneView* View, EGizmoElementInteracti
 bool UGizmoElementBase::IsHittable(const UGizmoViewContext* ViewContext, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const
 {
 	return (GetHittableState() &&
+		(!IsHittableFunction.IsSet() || IsHittableFunction(ViewContext, InLocalToWorldTransform, InLocalCenter)) &&
 		GetEnabledForInteractionState(EGizmoElementInteractionState::None) &&
 		GetEnabledForViewProjection(ViewContext->IsPerspectiveProjection()) &&
 		(!GetVisibleState() || GetViewDependentVisibility(ViewContext, InLocalToWorldTransform, InLocalCenter)));
@@ -651,6 +652,12 @@ void UGizmoElementBase::SetIsVisibleFunction(
 	InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsVisibleFunction)
 {
 	IsVisibleFunction = MoveTemp(InIsVisibleFunction);
+}
+
+void UGizmoElementBase::SetIsHittableFunction(
+	TUniqueFunction<bool(const UGizmoViewContext* InViewContext, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsHittableFunction)
+{
+	IsHittableFunction = MoveTemp(InIsHittableFunction);
 }
 
 void UGizmoElementBase::SetPartIdentifier(uint32 InPartIdentifier)

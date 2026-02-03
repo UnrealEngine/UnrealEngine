@@ -83,6 +83,15 @@ TAutoConsoleVariable<bool> CVarScreenspaceOrtho(
 	TEXT("When enabled, orthographic manipulations are always in screen space")
 );
 
+TAutoConsoleVariable<int32> CVarAlternateSnappingElements(
+	TEXT("Editor.Gizmo.AlternateSnappingElements"),
+	0,
+	TEXT("When set, uses alternative gizmo representations when snapping is enabled.\n")
+	  TEXT("0 = Disabled\n")
+	  TEXT("1 = Enabled\n")
+	  TEXT("2 = Enabled, Swapped\n")
+);
+
 }
 
 extern ENGINE_API float GAverageFPS;
@@ -413,6 +422,9 @@ namespace UE::Editor::InteractiveToolsFramework
 				ElementStyle.PlanarStyle.OffsetFromOrigin = InParentStyle.PlanarAxisOffsetFromOrigin;
 				ElementStyle.PlanarStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
 				ElementStyle.UniformStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
+				ElementStyle.UniformStyle.LineColors.Default = InParentStyle.GreyColor;
+				ElementStyle.UniformStyle.Materials.Default = FGizmoMaterialVariant{ InVertexColorMaterial, { } };
+				ElementStyle.UniformStyle.Materials.Subdue = ElementStyle.UniformStyle.Materials.Default;
 				ElementStyle.ShowFlags = GizmoShowFlagsToTranslateShowFlags(static_cast<ETransformGizmoShowFlags>(InParentStyle.ShowFlags));
 
 				return ElementStyle;
@@ -2289,17 +2301,7 @@ void UEditorTRSGizmo::EnableTranslate(EAxisList::Type InAxisListToDraw)
 	if (TranslateGroupElement)
 	{
 		TranslateGroupElement->SetAxisEnabled(InAxisListToDraw);
-	}
-
-	if (bEnableAny && TranslateScreenSpaceElement == nullptr)
-	{
-		TranslateScreenSpaceElement = MakeTranslateScreenSpaceHandle();
-		GizmoElementRoot->Add(TranslateScreenSpaceElement);
-	}
-
-	if (TranslateScreenSpaceElement)
-	{
-		TranslateScreenSpaceElement->SetEnabled(bEnableAny);
+		TranslateGroupElement->SetUniformEnabled(bEnableAny);
 	}
 
 	EnablePlanarObjects(true, bEnableX, bEnableY, bEnableZ);
@@ -2717,7 +2719,18 @@ UGizmoElementTranslateGroup* UEditorTRSGizmo::MakeTranslateGroup(const EAxisList
 		FTransformGizmoAccessorPrivate::MakeTranslateStyle(Style, TransparentVertexColorMaterial, GetSizeCoefficient()),
 		FTransformGizmoAccessorPrivate::MakeTranslateAxisParameters(*this, ETransformGizmoPartIdentifier::TranslateXAxis, EAxis::X),
 		FTransformGizmoAccessorPrivate::MakeTranslateAxisParameters(*this, ETransformGizmoPartIdentifier::TranslateYAxis, EAxis::Y),
-		FTransformGizmoAccessorPrivate::MakeTranslateAxisParameters(*this, ETransformGizmoPartIdentifier::TranslateZAxis, EAxis::Z));
+		FTransformGizmoAccessorPrivate::MakeTranslateAxisParameters(*this, ETransformGizmoPartIdentifier::TranslateZAxis, EAxis::Z),
+		static_cast<uint32>(ETransformGizmoPartIdentifier::TranslateScreenSpace));
+
+	Element->SetGetCurrentSnappingSettingsFunction([QueriesAPI = GetGizmoManager()->GetContextQueriesAPI()]() -> FToolContextSnappingConfiguration
+	{
+		if (QueriesAPI)
+		{
+			return QueriesAPI->GetCurrentSnappingSettings();
+		}
+
+		return { };
+	});
 
 	if (IAssetEditorContextInterface* AssetEditorContext = GetGizmoManager()->GetContextObjectStore()->FindContext<IAssetEditorContextInterface>())
 	{
@@ -2767,6 +2780,16 @@ UGizmoElementScaleGroup* UEditorTRSGizmo::MakeScaleGroup(const EAxisList::Type I
 		FTransformGizmoAccessorPrivate::MakeScalePlanarParameters(*this, ETransformGizmoPartIdentifier::ScaleYZPlanar, EAxisList::YZ, EAxis::X),
 		FTransformGizmoAccessorPrivate::MakeScalePlanarParameters(*this, ETransformGizmoPartIdentifier::ScaleXZPlanar, EAxisList::XZ, EAxis::Y),
 		static_cast<uint32>(ETransformGizmoPartIdentifier::ScaleUniform));
+
+	Element->SetGetCurrentSnappingSettingsFunction([QueriesAPI = GetGizmoManager()->GetContextQueriesAPI()]() -> FToolContextSnappingConfiguration
+	{
+		if (QueriesAPI)
+		{
+			return QueriesAPI->GetCurrentSnappingSettings();
+		}
+
+		return { };
+	});
 
 	if (IAssetEditorContextInterface* AssetEditorContext = GetGizmoManager()->GetContextObjectStore()->FindContext<IAssetEditorContextInterface>())
 	{
@@ -2875,56 +2898,6 @@ void UEditorTRSGizmo::UpdatePlanarHandle(UGizmoElementBox* InElement, const FVec
 
 	InElement->SetHoverVertexColor(Style.HoverColor);
 	InElement->SetInteractVertexColor(Style.InteractColor);
-
-	UpdateElement(InElement, LocalStyle);
-}
-
-UGizmoElementRectangle* UEditorTRSGizmo::MakeTranslateScreenSpaceHandle()
-{
-	using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
-
-	UGizmoElementRectangle* RectangleElement = NewObject<UGizmoElementRectangle>();
-	RectangleElement->SetPartIdentifier(static_cast<uint32>(ETransformGizmoPartIdentifier::TranslateScreenSpace), true);
-	RectangleElement->SetHitPriority(10);
-	RectangleElement->SetUpDirection(FVector::UpVector);
-	RectangleElement->SetSideDirection(FVector::RightVector);
-	RectangleElement->SetCenter(FVector::ZeroVector);
-	RectangleElement->SetViewAlignType(EGizmoElementViewAlignType::PointScreen);
-	RectangleElement->SetViewAlignAxis(FVector::UpVector);
-	RectangleElement->SetViewAlignNormal(-FVector::ForwardVector);
-	RectangleElement->SetHitMesh(true);
-	RectangleElement->SetDrawMesh(false);
-	RectangleElement->SetDrawLine(true);
-	RectangleElement->SetHoverLineThicknessMultiplier(1.5f);
-	RectangleElement->SetInteractLineThicknessMultiplier(1.5f);
-	RectangleElement->SetSelectLineThicknessMultiplier(1.0f);
-
-	UpdateTranslateScreenSpaceHandle(RectangleElement);
-
-	return RectangleElement;
-}
-
-void UEditorTRSGizmo::UpdateTranslateScreenSpaceHandle(UGizmoElementRectangle* InElement)
-{
-	if (!InElement)
-	{
-		return;
-	}
-
-	const float SizeCoeff = GetSizeCoefficient();
-
-	FGizmoElementTranslateUniformStyle LocalStyle = Style.TranslateStyle.UniformStyle;
-	LocalStyle.SizeMultiplier = Style.HandleSizeMultiplier;
-
-	const float Size = LocalStyle.Size * LocalStyle.SizeMultiplier * SizeCoeff;
-	InElement->SetHeight(Size);
-	InElement->SetWidth(Size);
-
-	InElement->SetMaterial(TransparentVertexColorMaterial);
-	InElement->SetSubdueMaterial(TransparentVertexColorMaterial);
-
-	InElement->SetLineColor(LocalStyle.Colors.Default.Get(Style.GreyColor));
-	InElement->SetLineThickness(FMath::Max(Style.MinLineThickness, LocalStyle.LineThickness * Style.LineThicknessMultiplier) * SizeCoeff);
 
 	UpdateElement(InElement, LocalStyle);
 }
@@ -3349,8 +3322,6 @@ void UEditorTRSGizmo::UpdateElements()
 	UpdatePlanarHandle(TranslatePlanarXYElement, XAxis, YAxis);
 	UpdatePlanarHandle(TranslatePlanarYZElement, YAxis, ZAxis);
 	UpdatePlanarHandle(TranslatePlanarXZElement, XAxis, ZAxis);
-
-	UpdateTranslateScreenSpaceHandle(TranslateScreenSpaceElement);
 
 	UpdateTranslateGroup(TranslateGroupElement);
 	UpdateRotateAxisSet(RotateAxisSetElement);

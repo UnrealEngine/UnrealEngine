@@ -3,6 +3,7 @@
 #include "GizmoElementScaleGroup.h"
 
 #include "BaseGizmos/GizmoElementBox.h"
+#include "BaseGizmos/GizmoElementSphere.h"
 #include "EditorGizmos/EditorGizmoElementSharedInternal.h"
 #include "EditorGizmos/EditorGizmoElementSharedInternal.inl"
 #include "GizmoElementScaleAxis.h"
@@ -33,6 +34,47 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 				: Internal::GetAxisVector(InAxis);
 
 			return AxisDeltaParameters;
+		}
+
+		static bool ShouldShowElement(const bool bInIsAlternateElement,	const TFunctionRef<FToolContextSnappingConfiguration()>& InGetCurrentSnappingSettingsFunction)
+		{
+			auto GetCVarValue = []() -> int32
+			{
+				constexpr const TCHAR* CVarName = TEXT("Editor.Gizmo.AlternateSnappingElements");
+				if (const IConsoleVariable* DebugDrawCVar = IConsoleManager::Get().FindConsoleVariable(CVarName, false))
+				{
+					return FMath::Clamp(DebugDrawCVar->GetInt(), 0, 2);
+				}
+
+				constexpr int32 DefaultValue = 0;
+				return DefaultValue;
+			};
+
+			const int32 AlternateSnappingElementsOption = GetCVarValue();
+
+			// Snapping Elements disabled, only show non-alternates
+			if (AlternateSnappingElementsOption == 0)
+			{
+				return !bInIsAlternateElement;
+			}
+
+			const FToolContextSnappingConfiguration& CurrentSnappingSettings = InGetCurrentSnappingSettingsFunction();
+			const bool bIsSnappingEnabled =	CurrentSnappingSettings.bEnableScaleGridSnapping;
+
+			// Only show alternate when snapping on
+			if (AlternateSnappingElementsOption == 1)
+			{
+				return bIsSnappingEnabled == bInIsAlternateElement;
+			}
+
+			// Inverse - only show alternate when snapping off, regular when on
+			if (AlternateSnappingElementsOption == 2)
+			{
+				return bIsSnappingEnabled != bInIsAlternateElement;
+			}
+
+			// We shouldn't even be here
+			return false;
 		}
 	}
 }
@@ -130,6 +172,18 @@ void UGizmoElementScaleGroup::SetWidgetHost(IToolkitHost* const InWidgetHost)
 	});
 }
 
+void UGizmoElementScaleGroup::SetGetCurrentSnappingSettingsFunction(const TFunction<FToolContextSnappingConfiguration()>& InFunction)
+{
+	GetCurrentSnappingSettingsFunction = InFunction;
+
+	if (!bIsValid)
+	{
+		return;
+	}
+
+	ApplyGetCurrentSnappingSettingsFunction();
+}
+
 void UGizmoElementScaleGroup::SetAxisEnabled(const EAxisList::Type InAxisListToEnable)
 {
 	auto SetAxisEnabled = [&](UGizmoElementScaleAxis* InAxisElement, const EAxisList::Type InSingleAxis)
@@ -214,7 +268,15 @@ UE::Geometry::FFrame3d UGizmoElementScaleGroup::MakePlane(const FTransform& InTr
 
 void UGizmoElementScaleGroup::SetUniformEnabled(const bool bInEnable)
 {
-	UniformElement->SetEnabled(bInEnable);
+	if (UniformElement)
+	{
+		UniformElement->SetEnabled(bInEnable);
+	}
+
+	if (UniformElementAlternate)
+	{
+		UniformElementAlternate->SetEnabled(bInEnable);
+	}
 }
 
 void UGizmoElementScaleGroup::Setup(
@@ -297,11 +359,13 @@ void UGizmoElementScaleGroup::Setup(
 		Add(PlanarXZElement);
 	}
 
+	constexpr int32 UniformHitPriority = 10;
+
 	// Uniform Element
 	{
 		UniformElement = NewObject<UGizmoElementBox>();
 		UniformElement->SetPartIdentifier(InUniformPartId, true);
-		UniformElement->SetHitPriority(10);
+		UniformElement->SetHitPriority(UniformHitPriority);
 		UniformElement->SetCenter(FVector::ZeroVector);
 		UniformElement->SetUpDirection(FVector::UpVector);
 		UniformElement->SetSideDirection(FVector::RightVector);
@@ -309,7 +373,19 @@ void UGizmoElementScaleGroup::Setup(
 		Add(UniformElement);
 	}
 
+	// Uniform Element (Alternate)
+	{
+		UniformElementAlternate = NewObject<UGizmoElementSphere>();
+		UniformElementAlternate->SetPartIdentifier(InUniformPartId, true);
+		UniformElementAlternate->SetHitPriority(UniformHitPriority);
+		UniformElementAlternate->SetCenter(FVector::ZeroVector);
+
+		Add(UniformElementAlternate);
+	}
+
 	SetPartIdentifier(InPartId, true);
+
+	ApplyGetCurrentSnappingSettingsFunction();
 
 	bIsValid = true;
 
@@ -561,25 +637,6 @@ void UGizmoElementScaleGroup::ApplyStyle()
 		InPlanarElement->SetPixelHitDistanceThreshold(PlanarStyle.PixelHitDistanceThreshold);
 	};
 
-	auto UpdateUniformElement = [&](UGizmoElementBox* InUniformElement)
-	{
-		if (!ensure(InUniformElement))
-		{
-			return;
-		}
-
-		const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
-
-		UniformElement->SetDimensions(FVector(Style.UniformStyle.Size * Style.UniformStyle.SizeMultiplier) * SizeCoefficient);
-
-		using namespace UE::Editor::InteractiveToolsFramework;
-
-		ApplyMaterialsToElement(InUniformElement, Style.UniformStyle.Materials);
-		ApplyColorsToElement(InUniformElement, Style.UniformStyle.Colors);
-
-		UniformElement->SetPixelHitDistanceThreshold(Style.UniformStyle.PixelHitDistanceThreshold);
-	};
-
 	UpdateAxisElement(AxisXElement, AxisXStyle);
 	UpdateAxisElement(AxisYElement, AxisYStyle);
 	UpdateAxisElement(AxisZElement, AxisZStyle);
@@ -588,7 +645,36 @@ void UGizmoElementScaleGroup::ApplyStyle()
 	UpdatePlanarElement(PlanarYZElement, PlanarYZStyle);
 	UpdatePlanarElement(PlanarXZElement, PlanarXZStyle);
 
-	UpdateUniformElement(UniformElement);
+	auto UpdateUniformElement = [&](UGizmoElementBase* InUniformElement)
+	{
+		if (!ensure(InUniformElement))
+		{
+			return;
+		}
+
+		using namespace UE::Editor::InteractiveToolsFramework;
+
+		ApplyMaterialsToElement(InUniformElement, Style.UniformStyle.Materials);
+		ApplyColorsToElement(InUniformElement, Style.UniformStyle.Colors);
+
+		InUniformElement->SetPixelHitDistanceThreshold(Style.UniformStyle.PixelHitDistanceThreshold);
+	};
+
+	const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
+
+	// Uniform Element
+	if (UniformElement)
+	{
+		UpdateUniformElement(UniformElement);
+		UniformElement->SetDimensions(FVector(Style.UniformStyle.Size * Style.UniformStyle.SizeMultiplier) * SizeCoefficient);	
+	}
+
+	// Uniform Element (Alternate)
+	if (UniformElementAlternate)
+	{
+		UpdateUniformElement(UniformElementAlternate);
+		UniformElementAlternate->SetRadius(Style.UniformStyle.Size * 0.5f * SizeCoefficient);
+	}
 }
 
 void UGizmoElementScaleGroup::ApplyInteraction()
@@ -611,4 +697,49 @@ void UGizmoElementScaleGroup::ApplyInteraction()
 	UpdateAxisElement(AxisXElement, Interaction);
 	UpdateAxisElement(AxisYElement, Interaction);
 	UpdateAxisElement(AxisZElement, Interaction);
+}
+
+void UGizmoElementScaleGroup::ApplyGetCurrentSnappingSettingsFunction()
+{
+	// Only applies if set
+	if (!GetCurrentSnappingSettingsFunction.IsSet())
+	{
+		return;
+	}
+
+	using namespace UE::Editor::InteractiveToolsFramework::Private::GizmoElementScaleAxisSetLocals;
+
+	if (UniformElement)
+	{
+		constexpr bool bIsAlternateElement = false;
+
+		UniformElement->SetIsVisibleFunction([GetCurrentSnappingSettingsFunction = GetCurrentSnappingSettingsFunction](
+			const FSceneView*, EViewInteractionState, EGizmoElementInteractionState, 
+			const FTransform&, const FVector&) -> bool
+		{
+			return ShouldShowElement(bIsAlternateElement, GetCurrentSnappingSettingsFunction);
+		});
+
+		UniformElement->SetIsHittableFunction([GetCurrentSnappingSettingsFunction = GetCurrentSnappingSettingsFunction](const UGizmoViewContext*, const FTransform&, const FVector&) -> bool
+		{
+			return ShouldShowElement(bIsAlternateElement, GetCurrentSnappingSettingsFunction);
+		});
+	}
+
+	if (UniformElementAlternate)
+	{
+		constexpr bool bIsAlternateElement = true;
+
+		UniformElementAlternate->SetIsVisibleFunction([GetCurrentSnappingSettingsFunction = GetCurrentSnappingSettingsFunction](
+			const FSceneView*, EViewInteractionState, EGizmoElementInteractionState, 
+			const FTransform&, const FVector&) -> bool
+		{
+			return ShouldShowElement(bIsAlternateElement, GetCurrentSnappingSettingsFunction);
+		});
+
+		UniformElementAlternate->SetIsHittableFunction([GetCurrentSnappingSettingsFunction = GetCurrentSnappingSettingsFunction](const UGizmoViewContext*, const FTransform&, const FVector&) -> bool
+		{
+			return ShouldShowElement(bIsAlternateElement, GetCurrentSnappingSettingsFunction);
+		});
+	}
 }

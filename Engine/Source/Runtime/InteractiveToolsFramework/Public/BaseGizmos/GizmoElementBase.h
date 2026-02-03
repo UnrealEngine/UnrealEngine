@@ -211,6 +211,10 @@ public:
 			const FSceneView* InView, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, 
 			const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsVisibleFunction);
 
+	// Sets the custom hittability function. Note that this is called in addition to built-in logic rather than as a replacement.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetIsHittableFunction(
+		TUniqueFunction<bool(const UGizmoViewContext* InViewContext, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsHittableFunction);
+
 	// For an element hierarchy representing multiple parts of a single gizmo, the part identifier establishes 
 	// a correspondence between a gizmo part and the elements that represent that part. The recognized
 	// part identifier values should be defined in the gizmo. Gizmo part identifiers must be greater than or 
@@ -527,6 +531,9 @@ protected:
 	TUniqueFunction<bool(
 		const FSceneView* InView, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, 
 		const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)> IsVisibleFunction = nullptr;
+
+	// An optional custom function to determine hittability of the element. Note that this is called in addition to the built-in checks, not in place of it.
+	TUniqueFunction<bool(const UGizmoViewContext* InViewContext, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)> IsHittableFunction = nullptr;
 
 	// Part identifier
 	UPROPERTY()

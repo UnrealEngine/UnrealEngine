@@ -15,6 +15,7 @@ class IToolkitHost;
 class UGizmoElementBox;
 class UGizmoElementCircle;
 class UGizmoElementCylinder;
+class UGizmoElementRectangle;
 class UGizmoElementSphere;
 class UGizmoElementTranslateAxis;
 
@@ -114,8 +115,14 @@ public:
 	* Currently, this is a Toolkit host, but it could be abstracted to an ISlateWidgetHost (see IEditorViewportClientProxy). */
 	void SetWidgetHost(IToolkitHost* const InWidgetHost);
 
+	/** Sets a function that provides the current snapping settings to use during interaction. */
+	void SetGetCurrentSnappingSettingsFunction(const TFunction<FToolContextSnappingConfiguration()>& InFunction);
+
 	/** Enables the elements specified in the provided AxisList, and disables those that aren't.. */
 	void SetAxisEnabled(const EAxisList::Type InAxisListToEnable);
+
+	/** Enables the uniform screen-space element. */
+	void SetUniformEnabled(const bool bInEnable);
 
 	const FGizmoElementTranslateStyle& GetStyle() const;
 
@@ -136,7 +143,8 @@ public:
 		const FGizmoElementTranslateStyle& InStyle,
 		const FAxisParameters& InAxisX,
 		const FAxisParameters& InAxisY,
-		const FAxisParameters& InAxisZ);
+		const FAxisParameters& InAxisZ,
+		const uint32 InUniformPartId);
 
 	void UpdateElements();
 
@@ -158,6 +166,9 @@ private:
 	bool UpdateDeltaRenderState(IToolsContextRenderAPI* RenderAPI, const FVector& InLocalOrigin, FRenderTraversalState& InOutRenderState);
 
 	bool IsInteracting() const;
+
+	// Applies and propagates the current GetCurrentSnappingSettingsFunction, if set
+	void ApplyGetCurrentSnappingSettingsFunction();
 
 private:
 	/** Flag indicating element validity - generally true after Setup is called. */
@@ -217,7 +228,11 @@ private:
 
 	/** Uniform element. */
 	UPROPERTY()
-	TObjectPtr<UGizmoElementBox> UniformElement;
+	TObjectPtr<UGizmoElementRectangle> UniformElement;
+
+	/** Uniform element (alternate). Switches between this and the other Uniform element depending on snap state. */
+	UPROPERTY()
+	TObjectPtr<UGizmoElementCircle> UniformElementAlternate;
 
 	UPROPERTY()
 	TObjectPtr<UGizmoElementCircle> OriginElement;
@@ -231,6 +246,8 @@ private:
     /** Gizmo view context, needed for screen space interactions */
     UPROPERTY(Setter)
     TObjectPtr<UGizmoViewContext> GizmoViewContext;
+
+	TFunction<FToolContextSnappingConfiguration()> GetCurrentSnappingSettingsFunction = nullptr;
 
 private:
 	struct FState
