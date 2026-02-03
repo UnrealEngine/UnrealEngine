@@ -1305,7 +1305,9 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 	}
 
 	if (Request->SourceRequestResults.Num() != Request->RequiredSourceRequestResultsCount)
+	{
 		return;
+	}
 
 	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle %s done waiting for all bundle sources!"), *Request->BundleName.ToString());
 
@@ -1370,6 +1372,7 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 		}
 		else if (Request->Result == EInstallBundleResult::OK)
 		{
+			TArray<TUniquePtr<UE::IoStore::FOnDemandMountArgs>> CreatedOnDemandMountArgs;
 			for (FString& ContentPath : ResultInfo.ContentPaths)
 			{
 				// We only need to keep track of the pak paths for unmounting so 
@@ -1378,8 +1381,25 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 				{
 					BundleInfo.ContentPaths.ContentPaths.Emplace(MoveTemp(ContentPath), ResultInfo.MountOptions);
 				}
+
+				// If the bundle source did not supply OnDemandMountArgs, create them now.
+				// This assumes that the bundle source has already correctly setup ondemand hostgroups.
+				if (ResultInfo.OnDemandMountArgs.IsEmpty() && ContentPath.EndsWith(TEXTVIEW(".uondemandtoc")))
+				{
+					TUniquePtr<UE::IoStore::FOnDemandMountArgs> MountArgs = MakeUnique<UE::IoStore::FOnDemandMountArgs>();
+					MountArgs->MountId = Request->BundleName.ToString();
+					MountArgs->FilePath = ContentPath;
+
+					if (EnumHasAnyFlags(ResultInfo.MountOptions.MountFlags, FPakMountOptions::EMountFlags::WithSoftReferences))
+					{
+						MountArgs->Options |= UE::IoStore::EOnDemandMountOptions::WithSoftReferences;
+					}
+
+					CreatedOnDemandMountArgs.Add(MoveTemp(MountArgs));
+				}
 			}
 
+			Request->OnDemandMountArgs.Append(MoveTemp(CreatedOnDemandMountArgs));
 			Request->OnDemandMountArgs.Append(MoveTemp(ResultInfo.OnDemandMountArgs));
 
 			BundleInfo.ContentPaths.AdditionalRootDirs.Append(MoveTemp(ResultInfo.AdditionalRootDirs));

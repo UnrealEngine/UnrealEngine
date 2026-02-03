@@ -149,16 +149,12 @@ struct FOnDemandRegisterHostGroupResult
 /** Options for controlling the behavior of mounted container(s). */
 enum class EOnDemandMountOptions
 {
-	/** Mount containers with the purpose of streaming the content on-demand. */
-	StreamOnDemand			= 1 << 0,
-	/** Mount containers with the purpose of installing/downloading the content on-demand. */
-	InstallOnDemand			= 1 << 1,
+	/** No additional options. */
+	None					= 0,
 	/** Trigger callback on game thread. */
 	CallbackOnGameThread	= 1 << 2,
 	/** Make soft references available */
-	WithSoftReferences		= 1 << 3,
-	/** Force the use of non-secure HTTP protocol. */
-	ForceNonSecureHttp		= 1 << 4,
+	WithSoftReferences		= 1 << 3
 };
 ENUM_CLASS_FLAGS(EOnDemandMountOptions);
 
@@ -193,7 +189,7 @@ struct FOnDemandMountArgs
 	/** List of URLs from where to download the chunks. */
 	FOnDemandHostGroup HostGroup;
 	/** Mount options. */
-	EOnDemandMountOptions Options = EOnDemandMountOptions::StreamOnDemand;
+	EOnDemandMountOptions Options = EOnDemandMountOptions::None;
 };
 
 /** Holds information about a mount request. */

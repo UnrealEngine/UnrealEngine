@@ -480,8 +480,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 			{
 				.MountId = TEXT("global"),
 				.FilePath = Config.TocFilePath,
-				.HostGroup = HostGroup,
-				.Options = EOnDemandMountOptions::StreamOnDemand
+				.HostGroup = HostGroup
 			});
 		}
 	}
@@ -500,7 +499,6 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 		if (MountArgs)
 		{
 			MountArgs.GetValue().HostGroup = HostGroup.ConsumeValueOrDie(); 
-			MountArgs.GetValue().Options = EOnDemandMountOptions::InstallOnDemand;
 			MountArgs.GetValue().TocRelativeUrl = Config.TocPath;
 
 			static FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(FStringView(TEXT("AllContent")));
@@ -1574,23 +1572,6 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 
 FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs)
 {
-	auto SanitizeHostNames = [MountOptions = MountArgs.Options](TConstArrayView<FAnsiString> HostNames) -> TArray<FAnsiString>
-	{
-		TArray<FAnsiString> OutHostNames;
-		for (const FAnsiString& HostName : HostNames)
-		{
-			FAnsiString Tmp = HostName;
-			Tmp.ToLowerInline();
-			if (EnumHasAnyFlags(MountOptions, EOnDemandMountOptions::ForceNonSecureHttp))
-			{
-				Tmp.ReplaceInline("https", "http");
-			}
-			OutHostNames.Add(Tmp);
-		}
-
-		return OutHostNames;
-	};
-
 	if (Container->HostGroupName.IsNone())
 	{
 		Container->HostGroupName = MountArgs.HostGroupName.IsNone()
@@ -1611,8 +1592,7 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 
 	if (MountArgs.HostGroup.IsEmpty() == false)
 	{
-		TArray<FAnsiString> HostNames = SanitizeHostNames(MountArgs.HostGroup.Hosts());
-		return FHttpIoDispatcher::RegisterHostGroup(Container->HostGroupName, HostNames, Container->GetTestUrl());
+		return FHttpIoDispatcher::RegisterHostGroup(Container->HostGroupName, MountArgs.HostGroup.Hosts(), Container->GetTestUrl());
 	}
 
 	return FIoStatus(EIoErrorCode::PendingHostGroup); 

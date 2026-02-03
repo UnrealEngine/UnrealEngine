@@ -12,7 +12,6 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Containers/Ticker.h"
-#include "IO/IoStoreOnDemand.h"
 #include "IPlatformFilePak.h"
 #include "Stats/Stats.h"
 
@@ -542,30 +541,6 @@ void FInstallBundleSourcePlatformChunkInstall::RequestUpdateContent(FRequestUpda
 			ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
 		}
 
-		// TODO: this no longer needs to happen in the bundle source
-		// Move this into IBM
-		for (const FString& Path : ResultInfo.ContentPaths)
-		{
-			if (Path.EndsWith(TEXTVIEW(".uondemandtoc")))
-			{
-				TUniquePtr<UE::IoStore::FOnDemandMountArgs> MountArgs = MakeUnique<UE::IoStore::FOnDemandMountArgs>();
-				MountArgs->MountId = Context.BundleName.ToString();
-				//GetOnDemandHostGroup(MountArgs->HostGroup);
-				//MountArgs->TocRelativeUrl = GetOnDemandTocRelativeURL();
-				MountArgs->FilePath = Path;
-				MountArgs->Options = UE::IoStore::EOnDemandMountOptions::InstallOnDemand;
-				// IAX content on the BPS CDN's does not require https
-				MountArgs->Options |= UE::IoStore::EOnDemandMountOptions::ForceNonSecureHttp;
-
-				if (ConfigMountOptions.bWithSoftReferences)
-				{
-					MountArgs->Options |= UE::IoStore::EOnDemandMountOptions::WithSoftReferences;
-				}
-
-				ResultInfo.OnDemandMountArgs.Add(MoveTemp(MountArgs));
-			}
-		}
-
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 	}
 	else
@@ -737,30 +712,6 @@ void FInstallBundleSourcePlatformChunkInstall::OnNamedChunkInstall( const FNamed
 			if (ConfigMountOptions.bWithSoftReferences)
 			{
 				ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
-			}
-
-			// TODO: this no longer needs to happen in the bundle source
-			// Move this into IBM
-			for (const FString& Path : ResultInfo.ContentPaths)
-			{
-				if (Path.EndsWith(TEXTVIEW(".uondemandtoc")))
-				{
-					TUniquePtr<UE::IoStore::FOnDemandMountArgs> MountArgs = MakeUnique<UE::IoStore::FOnDemandMountArgs>();
-					MountArgs->MountId = Request->BundleName.ToString();
-					//GetOnDemandHostGroup(MountArgs->HostGroup);
-					//MountArgs->TocRelativeUrl = GetOnDemandTocRelativeURL();
-					MountArgs->FilePath = Path;
-					MountArgs->Options = UE::IoStore::EOnDemandMountOptions::InstallOnDemand;
-					// IAX content on the BPS CDN's does not require https
-					MountArgs->Options |= UE::IoStore::EOnDemandMountOptions::ForceNonSecureHttp;
-
-					if (ConfigMountOptions.bWithSoftReferences)
-					{
-						MountArgs->Options |= UE::IoStore::EOnDemandMountOptions::WithSoftReferences;
-					}
-
-					ResultInfo.OnDemandMountArgs.Add(MoveTemp(MountArgs));
-				}
 			}
 
 			Request->CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));

@@ -174,7 +174,7 @@ static void MountUrl(const TArray<FString>& Args)
 		return;
 	}
 
-	if (Args.Num() < 2)
+	if (Args.Num() < 1)
 	{
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Not enough arguments."));
 		return;
@@ -191,21 +191,14 @@ static void MountUrl(const TArray<FString>& Args)
 		return;
 	}
 
-	EOnDemandMountOptions Options = EOnDemandMountOptions::StreamOnDemand;
-	const FString& Arg = Args[1];
-	if (Arg.ToLower().Contains(TEXT("install")))
-	{
-		Options = EOnDemandMountOptions::InstallOnDemand; 
-	}
-	const FString& MountId = Args.Num() > 2 ? Args[2] : Url; 
+	const FString& MountId = Args.Num() > 1 ? Args[1] : Url; 
 
 	IoStore->Mount(
 		FOnDemandMountArgs
 		{
 			.MountId = MountId,
 			.TocRelativeUrl = FString(TocRelativeUrl),
-			.HostGroup = HostGroup.ConsumeValueOrDie(),
-			.Options = Options
+			.HostGroup = HostGroup.ConsumeValueOrDie()
 		},
 		[](FOnDemandMountResult MountResult)
 		{
@@ -223,7 +216,7 @@ static void MountFile(const TArray<FString>& Args)
 		return;
 	}
 
-	if (Args.Num() < 3)
+	if (Args.Num() < 2)
 	{
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Not enough arguments."));
 		return;
@@ -261,13 +254,7 @@ static void MountFile(const TArray<FString>& Args)
 		return;
 	}
 
-	EOnDemandMountOptions Options = EOnDemandMountOptions::StreamOnDemand;
-	if (Args[1].ToLower().Contains(TEXT("install")))
-	{
-		Options = EOnDemandMountOptions::InstallOnDemand; 
-	}
-
-	FString HostPath = Args[2];
+	FString HostPath = Args[1];
 	HostPath.TrimQuotesInline();
 	FStringView TocRelativeUrl;
 	TIoStatusOr<FOnDemandHostGroup> HostResult = SplitHostAndTocUrl(HostPath, TocRelativeUrl);
@@ -279,7 +266,7 @@ static void MountFile(const TArray<FString>& Args)
 
 	FOnDemandHostGroup HostGroup = HostResult.ConsumeValueOrDie();
 
-	const FString& MountId = Args.Num() > 3 ? Args[3] : FilePaths[0];
+	const FString& MountId = Args.Num() > 2 ? Args[2] : FilePaths[0];
 	for (const FString& FilePath : FilePaths)
 	{
 		FOnDemandMountArgs& MountArgs	= AllMountArgs.AddDefaulted_GetRef();
@@ -297,7 +284,6 @@ static void MountFile(const TArray<FString>& Args)
 
 	for (FOnDemandMountArgs& MountArgs : AllMountArgs)
 	{
-		MountArgs.Options = Options;
 		IoStore->Mount(
 			MoveTemp(MountArgs),
 			[](FOnDemandMountResult MountResult)

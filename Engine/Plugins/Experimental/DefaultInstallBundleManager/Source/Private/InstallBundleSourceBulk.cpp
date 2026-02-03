@@ -6,7 +6,6 @@
 #include "DefaultInstallBundleManagerPrivate.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformFile.h"
-#include "IO/IoStoreOnDemand.h"
 #include "IPlatformFilePak.h"
 #include "InstallBundleManagerInterface.h"
 #include "InstallBundleManagerUtil.h"
@@ -742,23 +741,6 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 	}
 
 	FilterContentBundlePaths(Context, ResultInfo.ContentPaths);
-
-	for (const FString& Path : ResultInfo.ContentPaths)
-	{
-		if (Path.EndsWith(TEXTVIEW(".uondemandtoc")))
-		{
-			TUniquePtr<UE::IoStore::FOnDemandMountArgs> MountArgs = MakeUnique<UE::IoStore::FOnDemandMountArgs>();
-			MountArgs->MountId = Context.BundleName.ToString();
-			MountArgs->FilePath = Path;
-
-			if (OnDemandMountOptions.bWithSoftReferences)
-			{
-				MountArgs->Options |= UE::IoStore::EOnDemandMountOptions::WithSoftReferences;
-			}
-
-			ResultInfo.OnDemandMountArgs.Add(MoveTemp(MountArgs));
-		}
-	}
 
 	if (OnDemandMountOptions.bWithSoftReferences)
 	{
