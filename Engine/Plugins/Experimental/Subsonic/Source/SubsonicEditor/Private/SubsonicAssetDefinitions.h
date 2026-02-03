@@ -7,13 +7,13 @@
 
 
 UCLASS()
-class UAssetDefinition_SubsonicEventHandler : public UAssetDefinitionDefault_AudioDiffable
+class UAssetDefinition_SubsonicEventCollection : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 
 public:
 	// UAssetDefinition Begin
-	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_SubsonicEventHandler", "Subsonic Event Handler"); }
+	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_SubsonicEventCollection", "Subsonic Event Collection"); }
 	virtual FLinearColor GetAssetColor() const override;
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;

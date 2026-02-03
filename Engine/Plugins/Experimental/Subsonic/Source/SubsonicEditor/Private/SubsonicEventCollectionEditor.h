@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "SubsonicEventHandlerEditor.h"
+#include "SubsonicEventCollectionEditor.h"
 
 #include "EditorUndoClient.h"
 #include "Framework/Docking/TabManager.h"
@@ -13,25 +13,25 @@
 
 
 // Forward Declarations
-class USubsonicEventHandler;
+class USubsonicEventCollection;
 
 
 namespace UE::Subsonic::Editor
 {
-	class FEventHandlerEditor : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
+	class FEventCollectionEditor : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
 	{
 	public:
 		static const FName EditorName;
 
-		FEventHandlerEditor() = default;
-		virtual ~FEventHandlerEditor();
+		FEventCollectionEditor() = default;
+		virtual ~FEventCollectionEditor();
 
 		virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 		virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 
-		void Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USubsonicEventHandler& EventHandler);
+		void Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USubsonicEventCollection& EventCollection);
 
-		USubsonicEventHandler* GetEventHandler() const;
+		USubsonicEventCollection* GetEventCollection() const;
 
 		/** IToolkit interface */
 		virtual FName GetToolkitFName() const override;

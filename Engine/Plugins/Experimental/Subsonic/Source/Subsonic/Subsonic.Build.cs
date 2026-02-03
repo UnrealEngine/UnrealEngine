@@ -11,15 +11,18 @@ public class Subsonic : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AudioMixerCore",
 				"Core",
+				"GameplayTags"
 			}
 		);
 			
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AudioExtensions",
 				"CoreUObject",
-				"Engine",
+				"Engine"
 			}
 		);
 	}

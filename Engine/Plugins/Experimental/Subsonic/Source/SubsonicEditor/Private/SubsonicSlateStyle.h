@@ -28,7 +28,7 @@ namespace UE::Subsonic::Editor
 
 			// Subsonic Editor
 			{
-				Set("SubsonicEventHandler.Color", FColor(156, 0, 255));
+				Set("SubsonicEventCollection.Color", FColor(156, 0, 255));
 			}
 
 			FSlateStyleRegistry::RegisterSlateStyle(*this);

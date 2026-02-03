@@ -5,11 +5,11 @@
 #include "Factories/Factory.h"
 #include "UObject/Object.h"
 
-#include "SubsonicEventHandlerFactory.generated.h"
+#include "SubsonicEventCollectionFactory.generated.h"
 
 
 UCLASS()
-class USubsonicEventHandlerFactory : public UFactory
+class USubsonicEventCollectionFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
