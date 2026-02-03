@@ -26,4 +26,15 @@ void USubtitleAssetUserData::PostInitProperties()
 		Subtitle.bCanEditDuration = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
 	}
 }
+
+void USubtitleAssetUserData::PostLoad()
+{
+	// Calling Super:: first: ensures that everything is fully initialized and settled before fiddling with Transient values.
+	Super::PostLoad();
+
+	for (FSubtitleAssetData& Subtitle : Subtitles)
+	{
+		Subtitle.bCanEditDuration = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
+	}
+}
 #endif // WITH_EDITOR
