@@ -638,6 +638,19 @@ namespace UE
 
 	bool IsInstanceDataObjectSupportEnabled()
 	{
+#if UE_EDITOR
+		// Keep IDOs disabled during non-editor runs
+		if (!GIsEditor)
+		{
+			return false;
+		}
+
+		// Keep IDOs disabled during non-cook commandlet runs
+		if (IsRunningCommandlet() && !IsRunningCookCommandlet())
+		{
+			return false;
+		}
+#endif
 		return bEnableIDOSupport;
 	}
 
