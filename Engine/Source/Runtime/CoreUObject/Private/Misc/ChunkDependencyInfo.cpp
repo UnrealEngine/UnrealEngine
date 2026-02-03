@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Commandlets/ChunkDependencyInfo.h"
+#include "Misc/ChunkDependencyInfo.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Containers/Queue.h"
@@ -84,7 +85,8 @@ const FChunkDependencyTreeNode* UChunkDependencyInfo::BuildChunkDependencyGraph(
 		{
 			HighestChunk = Dep.ParentChunkID;
 		}
-		if (Dep.ChunkID == Dep.ParentChunkID)
+		if (Dep.ChunkID == Dep.ParentChunkID ||
+			!ensureMsgf(Dep.ChunkID != 0, TEXT("Primary chunk 0 must not have a parent chunk, but ParentChunkID=%d was specified. This creates a cyclic dependency."), Dep.ParentChunkID))
 		{
 			// Remove cycles
 			DependencyArray.RemoveAtSwap(DepIndex);
@@ -118,6 +120,34 @@ const FChunkDependencyTreeNode* UChunkDependencyInfo::BuildChunkDependencyGraph(
 	AddChildrenRecursive(RootTreeNode, DependencyArray, TSet<int32>());
 	TopologicallySortedChunks = ChunkDependencyInfo::BuildTopologicallySortedArray(&RootTreeNode);
 	return &RootTreeNode;
+}
+
+void UChunkDependencyInfo::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Handle deprecated INI section since this class has moved from UnrealEd into CoreUObject module
+	{
+		TArray<FString> DeprecatedDependencyStrings;
+		if (GConfig->GetArray(TEXT("/Script/UnrealEd.ChunkDependencyInfo"), TEXT("DependencyArray"), DeprecatedDependencyStrings, GEngineIni))
+		{
+			UE_LOG(LogChunkDependencyInfo, Warning, TEXT("Configuration [/Script/UnrealEd.ChunkDependencyInfo]:DependencyArray is deprecated since UE 5.8; Use [/Script/CoreUObject.ChunkDependencyInfo]:DependencyArray instead!"));
+			if (DependencyArray.IsEmpty())
+			{
+				UScriptStruct* StructType = FChunkDependency::StaticStruct();
+				for (const FString& Entry : DeprecatedDependencyStrings)
+				{
+					StructType->ImportText(*Entry, &DependencyArray.AddDefaulted_GetRef(), nullptr, PPF_None, GLog, StructType->GetName());
+				}
+			}
+			else
+			{
+				UE_LOG(LogChunkDependencyInfo, Error,
+					TEXT("Conflict between deprecated config [/Script/UnrealEd.ChunkDependencyInfo]:DependencyArray (Size=%d) and new config [/Script/CoreUObject.ChunkDependencyInfo]:DependencyArray (Size=%d)"),
+					DeprecatedDependencyStrings.Num(), DependencyArray.Num());
+			}
+		}
+	}
 }
 
 void UChunkDependencyInfo::AddChildrenRecursive(FChunkDependencyTreeNode& Node, TArray<FChunkDependency>& DepInfo, TSet<int32> Parents)

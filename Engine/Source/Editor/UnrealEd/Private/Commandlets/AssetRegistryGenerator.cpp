@@ -15,7 +15,6 @@
 #include "Cooker/CookWorkerClient.h"
 #include "Cooker/MPCollector.h"
 #include "CookMetadata.h"
-#include "Commandlets/ChunkDependencyInfo.h"
 #include "Commandlets/IChunkDataGenerator.h"
 #include "Containers/RingBuffer.h"
 #include "Engine/AssetManager.h"
@@ -31,6 +30,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/App.h"
 #include "Misc/AsciiSet.h"
+#include "Misc/ChunkDependencyInfo.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/FileHelper.h"
@@ -2704,7 +2704,31 @@ void FAssetRegistryGenerator::FixupPackageDependenciesForChunks(UE::Cook::FCookS
 	FConfigFile PlatformIniFile;
 	FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Engine"), true, *TargetPlatform->IniPlatformName());
 	bool bSkipResolveChunkDependencyGraph = false;
-	PlatformIniFile.GetBool(TEXT("/Script/UnrealEd.ChunkDependencyInfo"), TEXT("bSkipResolveChunkDependencyGraph"), bSkipResolveChunkDependencyGraph);
+	{
+		const bool bIsSkipResolveChunkDependencyGraphConfigured = PlatformIniFile.GetBool(TEXT("/Script/CoreUObject.ChunkDependencyInfo"), TEXT("bSkipResolveChunkDependencyGraph"), bSkipResolveChunkDependencyGraph);
+
+		// Handle deprecated INI section since this class has moved from UnrealEd into CoreUObject module
+		bool bDeprecatedSkipResolveChunkDependencyGraph = false;
+		if (PlatformIniFile.GetBool(TEXT("/Script/UnrealEd.ChunkDependencyInfo"), TEXT("bSkipResolveChunkDependencyGraph"), bDeprecatedSkipResolveChunkDependencyGraph))
+		{
+			UE_LOG(LogAssetRegistryGenerator, Warning,
+				TEXT("Configuration [/Script/UnrealEd.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph is deprecated since UE 5.8; Use [/Script/CoreUObject.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph instead!"));
+			if (bIsSkipResolveChunkDependencyGraphConfigured)
+			{
+				if (bSkipResolveChunkDependencyGraph != bDeprecatedSkipResolveChunkDependencyGraph)
+				{
+					UE_LOG(LogAssetRegistryGenerator, Error,
+						TEXT("Conflict between deprecated config [/Script/UnrealEd.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph (%s) and new config [/Script/CoreUObject.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph (%s)"),
+						bDeprecatedSkipResolveChunkDependencyGraph ? TEXT("true") : TEXT("false"),
+						bSkipResolveChunkDependencyGraph ? TEXT("true") : TEXT("false"));
+				}
+			}
+			else
+			{
+				bSkipResolveChunkDependencyGraph = bDeprecatedSkipResolveChunkDependencyGraph;
+			}
+		}
+	}
 
 	const FChunkDependencyTreeNode* ChunkDepGraph = DependencyInfo.GetOrBuildChunkDependencyGraph(!bSkipResolveChunkDependencyGraph ? HighestChunkId : 0);
 
