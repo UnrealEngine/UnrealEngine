@@ -962,7 +962,8 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 		return GetTimer(Event.TimerIndex);
 	};
 
-	TMap<const FTimingProfilerTimer*, FAggregatedTimingStats> Aggregation;
+	FTimelineStatistics::TAggregationResult<const FTimingProfilerTimer*, FAggregatedTimingStats> Aggregation;
+
 	if (Params.FrameType == ETraceFrameType::TraceFrameType_Count)
 	{
 		if (Params.IntervalStart <= Session.GetDurationSeconds())
@@ -1015,11 +1016,11 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 				return First.TotalInclusiveTime < Second.TotalInclusiveTime;
 			};
 
-		Aggregation.ValueStableSort(SortLambda);
+		Aggregation.GetMap().ValueStableSort(SortLambda);
 	}
 
 	int EntryLimit = Params.TableEntryLimit;
-	for (const auto& KV : Aggregation)
+	for (const auto& KV : Aggregation.GetMap())
 	{
 		FTimingProfilerAggregatedStats& Row = Table->AddRow();
 		Row.Timer = KV.Key;
