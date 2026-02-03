@@ -1,25 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using AutomationTool;
+using EpicGames.Core;
+using Gauntlet.TestTracking;
+using Google.Protobuf;
+using ImageMagick;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Diagnostics;
-using AutomationTool;
-using System.Threading;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using System.Reflection;
-using ImageMagick;
-using UnrealBuildTool;
-using EpicGames.Core;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Extensions.Logging;
-using Logging = Microsoft.Extensions.Logging;
-
-using static AutomationTool.CommandUtils;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using UnrealBuildBase;
+using UnrealBuildTool;
+using static AutomationTool.CommandUtils;
+using Logging = Microsoft.Extensions.Logging;
 
 namespace Gauntlet
 {
@@ -477,6 +478,140 @@ namespace Gauntlet
 			OutputMessage(Format, EventId, Logging.LogLevel.Critical, false, Args);
 		}
 	}
+
+#nullable enable
+	/// <summary>
+	/// Helper class providing logging methods for test events of various levels.
+	/// Used to clearly display test events on the Horde dashboard, eliminates inconsistent reporting.
+	/// </summary>
+	public class Reporter
+	{
+		private static volatile Reporter? _Instance;
+		private static readonly object _Lock = new object();
+
+		private Reporter()
+		{
+			;
+		}
+
+		public static Reporter Instance
+		{
+			get
+			{
+				if (_Instance == null)
+				{
+					lock (_Lock)
+					{
+						if (_Instance == null)
+						{
+							_Instance = new Reporter();
+						}
+					}
+				}
+				return _Instance;
+			}
+		}
+
+		private PhaseQueue? _Phases;
+		private Action<TestResult>? _SetUnrealTestResult;
+		private BaseTest? _TestNode;
+
+		/// <summary>
+		/// This method is used to switch context when running tests in parallel.
+		/// The method should be called each time TestExecutor switches between test nodes, such as in node loops, etc.
+		/// </summary>
+		/// <param name="Phases">Reference to Phases variable in test node</param>
+		/// <param name="SetUnrealTestResult">Reference to SetUnrealTestResult method from test node</param>
+		/// <param name="TestNode">Reference to test node that is calling this method</param>
+		public void UpdateReferences(PhaseQueue Phases, Action<TestResult> SetUnrealTestResult, BaseTest TestNode)
+		{
+			this._Phases = Phases;
+			this._SetUnrealTestResult = SetUnrealTestResult;
+			this._TestNode = TestNode;
+		}
+
+		/// <summary>
+		/// Report a test-halting error that is NOT directly related to the behavior that is being tested.
+		/// </summary>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		public void Interrupt(string Message, params object[] Args)
+		{
+			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Critical, Message, Args);
+			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Fatal, Message, Args));
+			
+			if (_TestNode == null || !_TestNode.LogWarningsAndErrorsAfterSummary)
+			{
+				Log.Critical(KnownLogEvents.Gauntlet_FatalEvent, Message, Args);
+			}
+
+			if (Instance?._TestNode?.GetTestStatus() == TestStatus.Complete && Instance._TestNode.GetTestResult() == TestResult.Passed)
+			{
+				Instance?._SetUnrealTestResult?.Invoke(TestResult.OperationalException);
+			}
+		}
+
+		/// <summary>
+		/// Report a test failure.  Specifically, the behavior that is targeted by the test case did not function as expected.
+		/// </summary>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		public void Failure(string Message, params object[] Args)
+		{
+			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Error, Message, Args);
+			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Args));
+
+			if (_TestNode == null || !_TestNode.LogWarningsAndErrorsAfterSummary)
+			{
+				Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message, Args);
+			}
+
+			if (Instance?._TestNode?.GetTestStatus() == TestStatus.Complete && Instance._TestNode.GetTestResult() == TestResult.Passed)
+			{
+				Instance?._SetUnrealTestResult?.Invoke(TestResult.Failed);
+			}
+		}
+
+		/// <summary>
+		/// Report a warning with Gauntlet_TestEvent
+		/// </summary>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		public void Warning(string Message, params object[] Args)
+		{
+			Warning(KnownLogEvents.Gauntlet_TestEvent, Message, Args);
+		}
+
+		/// <summary>
+		/// Report a warning with required Log Event type
+		/// </summary>
+		/// <param name="EventId"></param>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		public void Warning(EventId EventId, string Message, params object[] Args)
+		{
+			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Warning, Message, Args);
+			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Message, Args));
+
+			if (_TestNode == null || !_TestNode.LogWarningsAndErrorsAfterSummary)
+			{
+				Log.Warning(EventId, Message, Args);
+			}
+		}
+
+		/// <summary>
+		/// Report information
+		/// </summary>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		public void Info(string Message, params object[] Args)
+		{
+			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Information, Message, Args);
+			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Info, Message, Args));
+			Log.Info(KnownLogEvents.Gauntlet_TestEvent, Message, Args);
+		}
+	}
+#nullable disable
 
 	public class Hasher
 	{

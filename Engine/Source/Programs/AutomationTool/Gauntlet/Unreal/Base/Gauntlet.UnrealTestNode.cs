@@ -10,7 +10,6 @@ using System.Linq;
 using EpicGames.Core;
 using EpicGames.LogMatchers;
 using Microsoft.Extensions.Logging;
-using Logging = Microsoft.Extensions.Logging;
 using static Gauntlet.HordeReport;
 using static Gauntlet.UnrealSessionInstance;
 using Gauntlet.Utils;
@@ -210,65 +209,51 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public virtual void ReportError(string Message, params object[] Args)
 		{
-			// While "ReportError" might logically/syntactically be closer to the "ReportInterrupt" functionality, it historically matches
-			// up with "ReportFailure".  That's why we have all three (for now, at least).
-			ReportFailure(Message, Args);
-		}
-
-        /// <summary>
-        /// Report a test-halting error that is NOT directly related to the behavior that is being tested.
-        /// </summary>
-        /// <param name="Message"></param>
-        /// <param name="Args"></param>
-        public virtual void ReportInterrupt(string Message, params object[] Args)
-        {
-			Phases.Current?.AddEvent(Logging.LogLevel.Critical, Message, Args);
-            AddTestEvent(new UnrealTestEvent(EventSeverity.Fatal, Message, Args));
-            if (!LogWarningsAndErrorsAfterSummary) { Log.Critical(KnownLogEvents.Gauntlet_FatalEvent, Message, Args); }
-            if (GetTestStatus() == TestStatus.Complete && GetTestResult() == TestResult.Passed)
-            {
-                SetUnrealTestResult(TestResult.OperationalException);
-            }
-        }
-
-        /// <summary>
-        /// Report a test failure.  Specifically, the behavior that is targeted by the test case did not function as expected.
-        /// </summary>
-        /// <param name="Message"></param>
-        /// <param name="Args"></param>
-        public virtual void ReportFailure(string Message, params object[] Args)
-        {
-			Phases.Current?.AddEvent(Logging.LogLevel.Error, Message, Args);
-            AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Args));
-            if (!LogWarningsAndErrorsAfterSummary) { Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
-            if (GetTestStatus() == TestStatus.Complete && GetTestResult() == TestResult.Passed)
-            {
-                SetUnrealTestResult(TestResult.Failed);
-            }
-        }
-
-        /// <summary>
-        /// Report a warning
-        /// </summary>
-        /// <param name="Message"></param>
-        /// <param name="Args"></param>
-        public virtual void ReportWarning(string Message, params object[] Args)
-		{
-			Phases.Current?.AddEvent(Logging.LogLevel.Warning, Message, Args);
-			AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Message, Args));
-			if (!LogWarningsAndErrorsAfterSummary) { Log.Warning(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
+			Reporter.Instance.Failure(Message, Args);
 		}
 
 		/// <summary>
-		/// Report information
+		/// Report a test-halting error that is NOT directly related to the behavior that is being tested.
+		/// This method is deprecated. Please use Gauntlet.Reporter.Instance.Interrupt instead of this method.
+		/// </summary>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		public virtual void ReportInterrupt(string Message, params object[] Args)
+        {
+			Reporter.Instance.Interrupt(Message, Args);
+		}
+
+		/// <summary>
+		/// Report a test failure.  Specifically, the behavior that is targeted by the test case did not function as expected.
+		/// This method is deprecated. Please use Gauntlet.Reporter.Instance.Failure instead of this method.
+		/// </summary>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		public virtual void ReportFailure(string Message, params object[] Args)
+        {
+			Reporter.Instance.Failure(Message, Args);
+		}
+
+		/// <summary>
+		/// Report a warning.
+		/// This method is deprecated. Please use Gauntlet.Reporter.Instance.Warning instead of this method.
+		/// </summary>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		public virtual void ReportWarning(string Message, params object[] Args)
+		{
+			Reporter.Instance.Warning(Message, Args);
+		}
+
+		/// <summary>
+		/// Report information.
+		/// This method is deprecated. Please use Gauntlet.Reporter.Instance.Info instead of this method.
 		/// </summary>
 		/// <param name="Message"></param>
 		/// <param name="Args"></param>
 		public virtual void ReportInfo(string Message, params object[] Args)
 		{
-			Phases.Current?.AddEvent(Logging.LogLevel.Information, Message, Args);
-			AddTestEvent(new UnrealTestEvent(EventSeverity.Info, Message, Args));
-			Log.Info(KnownLogEvents.Gauntlet_TestEvent, Message, Args);
+			Reporter.Instance.Info(Message, Args);
 		}
 
 		// Begin UnrealTestNode properties and members
@@ -487,6 +472,7 @@ namespace Gauntlet
 			TestVersion = new Version("1.0.0");
 			ArtifactPath = string.Empty;
 			Phases = new();
+			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
 			PopulateCommandlineInfo();
 			// We format warnings ourselves so don't show these
 			LogWarningsAndErrorsAfterSummary = false;
@@ -848,6 +834,8 @@ namespace Gauntlet
 
 		public override bool IsReadyToStart()
 		{
+			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
+
 			if (UnrealApp == null)
 			{
 				PrepareUnrealApp();
@@ -964,6 +952,8 @@ namespace Gauntlet
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
 			Phases.Clear();
+
+			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
 
 			TConfigClass Config = GetCachedConfiguration();
 
@@ -1154,6 +1144,8 @@ namespace Gauntlet
 		/// <returns></returns>
 		public override void CleanupTest()
 		{
+			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
+
 			if (TestInstance != null)
 			{
 				TestInstance.Dispose();
@@ -1231,6 +1223,8 @@ namespace Gauntlet
 		/// <returns></returns>
 		public override void TickTest()
 		{
+			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
+
 			TickTest(TestInstance);
 
 			// Check status and health after updating logs
