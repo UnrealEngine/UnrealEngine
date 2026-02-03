@@ -399,7 +399,10 @@ void Main(
 				// SUBSTRATE_TODO implmenent that path
 			#else
 				#if SUBSTRATE_ENABLED
-				SSSTransmittanceOrOpticalDepth *= EvaluateToonProfileShadowHatching(ToonProfileId, 0*ScreenUV + 1*PatternUVs, ToonProfileShadowSettings, SSSTransmittanceOrOpticalDepth);
+				if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+				{
+					SSSTransmittanceOrOpticalDepth *= EvaluateToonProfileShadowHatching(ToonProfileId, PatternUVs, ToonProfileShadowSettings, SSSTransmittanceOrOpticalDepth);
+				}
 				#endif
 			#endif
 			}
