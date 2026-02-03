@@ -5,24 +5,27 @@
 #include "MoviePipelineDeferredPasses.h"
 #include "CinePrestreamingDebugRender.generated.h"
 
+enum class EVirtualTextureVisualizationMode : uint8;
+
 UCLASS(BlueprintType)
 class UCinePrestreamingDebugRender : public UMoviePipelineDeferredPassBase
 {
 	GENERATED_BODY()
 
 public:
-	UCinePrestreamingDebugRender() : UMoviePipelineDeferredPassBase()
-	{
-		PassIdentifier = FMoviePipelinePassIdentifier("VirtualTexturePendingMips");
-	}
+	UCinePrestreamingDebugRender();
+
+	virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
+	virtual void TeardownImpl() override;
 #if WITH_EDITOR
-	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "DeferredBasePassSetting_DisplayName_VTPendingMips", "VT Pending Mips (Debug)"); }
+	virtual FText GetDisplayText() const override;
 #endif
-	virtual void GetViewShowFlags(FEngineShowFlags& OutShowFlag, EViewModeIndex& OutViewModeIndex) const override
-	{
-		OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
-		OutShowFlag.SetVisualizeVirtualTexture(true);
-		OutViewModeIndex = EViewModeIndex::VMI_VisualizeVirtualTexture;
-	}
+	virtual void GetViewShowFlags(FEngineShowFlags& OutShowFlag, EViewModeIndex& OutViewModeIndex) const override;
 	virtual int32 GetOutputFileSortingOrder() const override { return 2; }
+
+ 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+ 	EVirtualTextureVisualizationMode VirtualTextureDebugMode;
+
+private:
+	EVirtualTextureVisualizationMode PreviousMode;
 };
