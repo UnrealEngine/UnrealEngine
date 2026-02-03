@@ -110,7 +110,7 @@ namespace UE::Niagara::DataInterfaceAudioSpectrum::Private
 				const uint64 InitialDataSize = InstanceData.DataToUpload.Num() * InstanceData.DataToUpload.GetTypeSize();
 				const uint64 BufferSize = Align(InitialDataSize, 16);
 
-				FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateByteAddressDesc(IntCastChecked<uint32>(BufferSize));
+				FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(float), IntCastChecked<uint32>(BufferSize / sizeof(float)));
 				ResizeBufferIfNeeded(GraphBuilder, InstanceData.PooledBuffer, BufferDesc, TEXT("NiagaraAudioSpectrumBuffer"));
 
 				GraphBuilder.QueueBufferUpload(
