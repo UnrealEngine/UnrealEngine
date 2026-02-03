@@ -4,6 +4,7 @@
 
 #include "Misc/ScopeExit.h"
 #include "HAL/IConsoleManager.h"
+#include "UObject/CoreNetTypes.h"
 
 #include "Iris/IrisConfigInternal.h"
 
