@@ -459,6 +459,13 @@ bool FAssetData::IsUAsset(UObject* InAsset)
 		return false;
 	}
 
+#if WITH_EDITORONLY_DATA
+	if (InAsset->IsPackageExternal())
+	{
+		return false;
+	}
+#endif //WITH_EDITORONLY_DATA
+
 	const UPackage* Package = InAsset->GetPackage();
 
 	TStringBuilder<FName::StringBufferSize> AssetNameStrBuilder;

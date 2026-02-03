@@ -322,6 +322,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return false;
 		}
 
+#if WITH_EDITORONLY_DATA
+		if (!OptionalOuterPath.IsNone())
+		{
+			return false;
+		}
+#endif //WITH_EDITORONLY_DATA
+
 		TStringBuilder<FName::StringBufferSize> AssetNameStrBuilder;
 		AssetName.ToString(AssetNameStrBuilder);
 
@@ -331,7 +338,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Convert to a SoftObjectPath. PackageName.AssetName for ToplevelAssets. OptionalOuterName and AssetName joined by : or . for sub-object assets */
-	COREUOBJECT_API FSoftObjectPath GetSoftObjectPath() const;
+	COREUOBJECT_API FSoftObjectPath GetSoftObjectPath() const; 
 	
 	// TODO: Deprecate in favor of GetSoftObjectPath
 	FSoftObjectPath ToSoftObjectPath() const
