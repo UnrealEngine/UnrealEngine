@@ -243,11 +243,11 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	FSubstrateTranslatorData();
 	virtual ~FSubstrateTranslatorData();
 
-	void Initialize(FMaterial* CompilerMaterial, FMaterialCompilationOutput& FMaterialCompilationOutput, FMaterialCompiler* CompilerLegacy = nullptr, MIR::FEmitter* CompilerNew = nullptr);
+	void Initialize(UMaterialInterface* MaterialInterface, FMaterialCompilationOutput& MaterialCompilationOutput, FMaterialCompiler* CompilerLegacy = nullptr, MIR::FEmitter* CompilerNew = nullptr);
 
 	EShaderPlatform GetShaderPlatform();
 
-	FMaterial* GetMaterialResource() { return MaterialResource; }
+	UMaterialInterface* GetMaterialInterface() { return MaterialInterface; }
 	FMaterialCompilationOutput& GetMaterialCompilationOutput() { return *MaterialCompilationOutput; }
 
 	void ProcessSubstrateTreeAndTopology(
@@ -308,12 +308,18 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	virtual void PushFunction(class FMaterialFunctionCompileState* FunctionState);
 	virtual void PopFunction();
 
+	const FString& GetAssetName() { return AssetName; }
+	const FString& GetAssetPath() { return AssetPath; }
+
 private:
 
-	FMaterial*						MaterialResource;
+	UMaterialInterface*				MaterialInterface;
 	FMaterialCompilationOutput*		MaterialCompilationOutput;
 	FMaterialCompiler*				CompilerLegacy;
 	MIR::FEmitter*					CompilerNew;
+
+	FString							AssetName;
+	FString							AssetPath;
 
 	FMaterialShadingModelField		MaterialShadingModels;
 

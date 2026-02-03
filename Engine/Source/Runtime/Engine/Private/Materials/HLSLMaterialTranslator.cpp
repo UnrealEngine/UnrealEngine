@@ -688,7 +688,7 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 	{
 		SubstrateTranslatorData.SubstrateCompilationConfig = *InSubstrateCompilationConfig;
 	}
-	SubstrateTranslatorData.Initialize(Material, MaterialCompilationOutput, this, nullptr);
+	SubstrateTranslatorData.Initialize(Material->GetMaterialInterface(), MaterialCompilationOutput, this, nullptr);
 
 	EnvironmentDefines.Reset(new FEnvironmentDefines);
 

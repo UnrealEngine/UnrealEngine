@@ -135,6 +135,14 @@ MaterialFloat StoreTexSample(in out FTexCoordScalesParams Params, float4 C, int 
 	return 1.f;
 }
 
+#define SUBSTRATE_INLINE_SHADING 1
+#include "Substrate/Substrate.ush"
+#if SUBSTRATE_MATERIAL_EXPORT_EXECUTED || SUBSTRATE_GBUFFER_FORMAT==0
+#define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
+#define SUBSTRATE_MATERIAL_EXPORT_REQUESTED 1
+#include "/Engine/Private/Substrate/SubstrateExport.ush"
+#endif
+
 #include "/Engine/Generated/Material.ush"
 #include "BasePassCommonFunctions.ush"
 #include "DebugViewModeCommon.ush"

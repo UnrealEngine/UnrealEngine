@@ -140,7 +140,7 @@ struct FMaterialIRModuleBuilderImpl
 		{
 			SubstrateTranslatorData.SubstrateCompilationConfig = *SubstrateCompilationConfig;
 		}
-		SubstrateTranslatorData.Initialize(Builder->MaterialInterface->GetMaterialResource(Module->ShaderPlatform), Module->CompilationOutput, nullptr, &Emitter);
+		SubstrateTranslatorData.Initialize(Builder->MaterialInterface, Module->CompilationOutput, nullptr, &Emitter);
 
 		FMaterialShadingModelField MaterialShadingModels;
 		// If the material gets its shading model from material expressions and we have compiled one or more shading model expressions already, 
@@ -806,10 +806,8 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		MIR::FValue* FrontMaterialPropertyValue = Emitter.SubstrateDefaultSlab();
 
-		FMaterial* CompilerMaterial = SubstrateTranslatorData.GetMaterialResource();
-		if (CompilerMaterial)
 		{
-			UMaterialInterface* MaterialInterface = CompilerMaterial ? CompilerMaterial->GetMaterialInterface() : nullptr;
+			UMaterialInterface* MaterialInterface = SubstrateTranslatorData.GetMaterialInterface();
 			UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
 			UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
 
@@ -827,7 +825,7 @@ struct FMaterialIRModuleBuilderImpl
 				//		bHasSSS, SSSProfile,
 				//		*SubstrateTranslatorData.GetClearCoatNormal(), *SubstrateTranslatorData.GetCustomTangent());
 			}
-			else if ((CompilerMaterial->GetMaterialDomain() == MD_Surface || CompilerMaterial->GetMaterialDomain() == MD_RuntimeVirtualTexture || CompilerMaterial->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
+			else if (BaseMaterial && (BaseMaterial->MaterialDomain == MD_Surface || BaseMaterial->MaterialDomain == MD_RuntimeVirtualTexture || BaseMaterial->MaterialDomain == MD_DeferredDecal) && EditorOnlyData)
 			{
 				USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
 				const bool bHasSSS = SSSProfile != nullptr;
@@ -845,7 +843,7 @@ struct FMaterialIRModuleBuilderImpl
 					bHasSSS, SSSProfile,
 					EditorOnlyData);
 			}
-			else if (CompilerMaterial->GetMaterialDomain() == MD_Volume && EditorOnlyData)
+			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_Volume && EditorOnlyData)
 			{
 				check(false); // SUBSTRATE_TODO
 				return FrontMaterialPropertyValue;
@@ -858,23 +856,28 @@ struct FMaterialIRModuleBuilderImpl
 				//		MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
 				//		EditorOnlyData);
 			}
-			else if (CompilerMaterial->GetMaterialDomain() == MD_LightFunction && EditorOnlyData)
+			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_LightFunction && EditorOnlyData)
 			{
 				check(false); // SUBSTRATE_TODO
 				return FrontMaterialPropertyValue;
 				//	return UMaterialExpressionSubstrateLightFunction::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData);
 			}
-			else if (CompilerMaterial->GetMaterialDomain() == MD_PostProcess && EditorOnlyData)
+			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_PostProcess && EditorOnlyData)
 			{
 				check(false); // SUBSTRATE_TODO
 				return FrontMaterialPropertyValue;
 				//	return UMaterialExpressionSubstratePostProcess::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
 			}
-			else if (CompilerMaterial->GetMaterialDomain() == MD_UI && EditorOnlyData)
+			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_UI && EditorOnlyData)
 			{
 				check(false); // SUBSTRATE_TODO
 				return FrontMaterialPropertyValue;
 				//	return UMaterialExpressionSubstrateUI::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
+			}
+			else
+			{
+				Emitter.Error(TEXT("Substrate could not compile the material."));
+				return FrontMaterialPropertyValue;
 			}
 
 
@@ -884,11 +887,6 @@ struct FMaterialIRModuleBuilderImpl
 			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 			// We also copy the copy the shared local bases structure from within GeneratePixelInputInitializerHLSLCode.
-		}
-		else
-		{
-			check(false); // SUBSTRATE_TODO should not happen
-			return FrontMaterialPropertyValue;
 		}
 
 		return FrontMaterialPropertyValue;

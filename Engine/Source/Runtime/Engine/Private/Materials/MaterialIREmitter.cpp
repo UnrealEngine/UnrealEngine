@@ -346,10 +346,18 @@ void FEmitter::Error(FStringView Message)
 	Error.Expression = Expression;
 
 	// Add the node type to the error message
-	const int32 ChopCount = FCString::Strlen(TEXT("MaterialExpression"));
-	const FString& ErrorClassName = Expression->GetClass()->GetName();
-	
-	Error.Message.Appendf(TEXT("(Node %s) %s"), *ErrorClassName + ChopCount, Message.GetData());
+	if (Expression)
+	{
+		const int32 ChopCount = FCString::Strlen(TEXT("MaterialExpression"));
+		const FString& ErrorClassName = Expression->GetClass()->GetName();
+
+		Error.Message.Appendf(TEXT("(Node %s) %s"), *ErrorClassName + ChopCount, Message.GetData());
+	}
+	else
+	{
+		// Error without any associated expression being built.
+		Error.Message.Appendf(TEXT("%s"), Message.GetData());
+	}
 	
 	Module->Errors.Push(Error);
 	bCurrentExpressionHasErrors = true;
