@@ -88,9 +88,9 @@ static TAutoConsoleVariable<float> GVarMegaLightsDistantScreenTraceLength(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsWorldSpaceTraces(
+static TAutoConsoleVariable<bool> CVarMegaLightsWorldSpaceTraces(
 	TEXT("r.MegaLights.WorldSpaceTraces"),
-	1,
+	true,
 	TEXT("Whether to trace world space shadow rays for samples. Useful for debugging."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -176,9 +176,9 @@ static TAutoConsoleVariable<bool> CVarMegaLightsHardwareRayTracingForceTwoSided(
 	TEXT("Whether to force two-sided on all meshes. This greatly speedups ray tracing, but may cause mismatches with rasterization."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarMegaLightsHardwareRayTracingFarField(
+static TAutoConsoleVariable<bool> CVarMegaLightsHardwareRayTracingFarField(
 	TEXT("r.MegaLights.HardwareRayTracing.FarField"),
-	0,
+	false,
 	TEXT("Determines whether a second trace will be fired for far-field shadowing."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -323,30 +323,49 @@ namespace MegaLights
 		return false;
 	}
 
+	bool UseWorldSpaceTraces(const FEngineShowFlags& EngineShowFlags)
+	{
+		return EngineShowFlags.MegaLightsWorldSpaceTraces
+			&& CVarMegaLightsWorldSpaceTraces.GetValueOnRenderThread();
+	}
+
 	bool UseFarField(const FSceneViewFamily& ViewFamily)
 	{
-		return UseHardwareRayTracing(ViewFamily) && CVarMegaLightsHardwareRayTracingFarField.GetValueOnRenderThread() != 0;
+		return ViewFamily.EngineShowFlags.MegaLightsFarFieldTraces 
+			&& UseHardwareRayTracing(ViewFamily) 
+			&& CVarMegaLightsHardwareRayTracingFarField.GetValueOnRenderThread();
 	}
 
-	bool UseScreenTraces(EMegaLightsInput InputType)
+	bool UseScreenTraces(const FEngineShowFlags& EngineShowFlags, EMegaLightsInput InputType)
 	{
 		const bool bValidMaxDistance = CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread() > 0.0f;
-		switch (InputType)
+
+		if (EngineShowFlags.MegaLightsScreenTraces && bValidMaxDistance)
 		{
-			case EMegaLightsInput::GBuffer: return bValidMaxDistance && CVarMegaLightsScreenTraces.GetValueOnRenderThread() != 0;
-			case EMegaLightsInput::HairStrands: return bValidMaxDistance && CVarMegaLightsScreenTracesHairStrands.GetValueOnRenderThread() != 0;
-			default: checkf(false, TEXT("MegaLight::UseScreenTraces not implemented")); return false;
+			switch (InputType)
+			{
+				case EMegaLightsInput::GBuffer: return CVarMegaLightsScreenTraces.GetValueOnRenderThread() != 0;
+				case EMegaLightsInput::HairStrands: return CVarMegaLightsScreenTracesHairStrands.GetValueOnRenderThread() != 0;
+				default: checkf(false, TEXT("MegaLight::UseScreenTraces not implemented")); return false;
+			}
 		}
+
+		return false;
 	}
 
-	bool UseHairScreenTraces(EMegaLightsInput InputType)
+	bool UseHairScreenTraces(const FEngineShowFlags& EngineShowFlags, EMegaLightsInput InputType)
 	{
-		switch (InputType)
+		if (EngineShowFlags.MegaLightsScreenTraces)
 		{
-			case EMegaLightsInput::GBuffer: return CVarMegaLightsHairScreenTraces.GetValueOnRenderThread();
-			case EMegaLightsInput::HairStrands: return true;
-			default: checkf(false, TEXT("MegaLight::UseHairScreenTraces not implemented")); return false;
+			switch (InputType)
+			{
+				case EMegaLightsInput::GBuffer: return CVarMegaLightsHairScreenTraces.GetValueOnRenderThread();
+				case EMegaLightsInput::HairStrands: return true;
+				default: checkf(false, TEXT("MegaLight::UseHairScreenTraces not implemented")); return false;
+			}
 		}
+
+		return false;
 	}
 
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily)
@@ -358,7 +377,7 @@ namespace MegaLights
 
 		for (int32 InputType = 0; InputType < int32(EMegaLightsInput::Count); ++InputType)
 		{
-			if (UseScreenTraces(EMegaLightsInput(InputType)))
+			if (UseScreenTraces(ViewFamily.EngineShowFlags, EMegaLightsInput(InputType)))
 			{
 				return true;
 			}
@@ -370,7 +389,7 @@ namespace MegaLights
 	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily)
 	{
 		return IsEnabled(ViewFamily)
-			&& CVarMegaLightsWorldSpaceTraces.GetValueOnRenderThread() != 0
+			&& UseWorldSpaceTraces(ViewFamily.EngineShowFlags)
 			&& IsSoftwareRayTracingSupported(ViewFamily)
 			&& !UseHardwareRayTracing(ViewFamily);
 	}
@@ -803,7 +822,7 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
 
-		bool bMegaLightFarField = CVarMegaLightsHardwareRayTracingFarField.GetValueOnAnyThread() != 0;
+		bool bMegaLightFarField = CVarMegaLightsHardwareRayTracingFarField.GetValueOnAnyThread();
 		if (PermutationVector.Get<FEnableFarFieldTracing>() != bMegaLightFarField)
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
@@ -927,7 +946,7 @@ class FVolumeHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShade
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
 		
-		bool bEnableFarField = CVarMegaLightsHardwareRayTracingFarField.GetValueOnAnyThread() != 0;
+		bool bEnableFarField = CVarMegaLightsHardwareRayTracingFarField.GetValueOnAnyThread();
 		if (PermutationVector.Get<FEnableFarFieldTracing>() && !bEnableFarField)
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
@@ -1438,7 +1457,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->LightSampleRays = LightSampleRays;
 		PassParameters->CompactForScreenSpaceTraces = bCompactForScreenSpaceTraces ? 1 : 0;
-		PassParameters->UseHairScreenTraces = UseHairScreenTraces(InputType) ? 1 : 0;
+		PassParameters->UseHairScreenTraces = UseHairScreenTraces(View.Family->EngineShowFlags, InputType) ? 1 : 0;
 
 		const uint32 TraceCompactionThreadGroupSize = FCompactLightSampleTracesCS::GetThreadGroupSize(CVarMegaLightsTraceCompactionThreadGroupSize.GetValueOnRenderThread());
 		const uint32 WaveOpWaveSize = MegaLights::GetTraceCompactionWaveOpSize(View.GetShaderPlatform());
@@ -1670,7 +1689,8 @@ MegaLights::FTraceStats MegaLights::RayTraceVolumeLightSamples(
 	const bool bTranslucencyVolumeDebug = MegaLightsTranslucencyVolume::GetDebugMode() != 0;
 	FTraceStats TraceStats;
 
-	if (CVarMegaLightsWorldSpaceTraces.GetValueOnRenderThread() != 0 && CVarMegaLightsVolumeWorldSpaceTraces.GetValueOnRenderThread() != 0)
+	if (UseWorldSpaceTraces(ViewFamily.EngineShowFlags)
+		&& CVarMegaLightsVolumeWorldSpaceTraces.GetValueOnRenderThread() != 0)
 	{
 		if (CompactedTraceParameters != nullptr)
 		{
@@ -1914,7 +1934,7 @@ void MegaLights::RayTraceLightSamples(
 			(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv64);
 	}
 
-	if (MegaLights::UseScreenTraces(InputType))
+	if (MegaLights::UseScreenTraces(View.Family->EngineShowFlags, InputType))
 	{
 		FCompactedTraceParameters CompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
 			View,
@@ -1978,7 +1998,7 @@ void MegaLights::RayTraceLightSamples(
 		HairVoxelTraceParameters.VirtualVoxel = HairStrands::BindHairStrandsVoxelUniformParameters(View);
 	}
 
-	if (CVarMegaLightsWorldSpaceTraces.GetValueOnRenderThread() != 0)
+	if (MegaLights::UseWorldSpaceTraces(View.Family->EngineShowFlags))
 	{
 		FRDGBufferAccessArray BatchBarrierBuffers;
 

@@ -458,6 +458,13 @@ SHOWFLAG_ALWAYS_ACCESSIBLE(LumenSecondaryBounces, SFG_Lumen, NSLOCTEXT("UnrealEd
 /** Compute screen space directional occlusion in Lumen */
 SHOWFLAG_ALWAYS_ACCESSIBLE(LumenShortRangeAmbientOcclusion, SFG_Lumen, NSLOCTEXT("UnrealEd", "LumenShortRangeAmbientOcclusionSF", "Short Range Ambient Occlusion"))
 
+/** Use screen space traces in MegaLights */
+SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsScreenTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsScreenTracesSF", "Screen Traces"))
+/** Use world space traces in MegaLights */
+SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsWorldSpaceTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsWorldSpaceTracesSF", "World Space Traces"))
+/** Use far field traces in MegaLights */
+SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsFarFieldTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsFarFieldTracesSF", "Far Field Traces"))
+
 /** Draw Nanite meshes */
 SHOWFLAG_ALWAYS_ACCESSIBLE(NaniteMeshes, SFG_Nanite, NSLOCTEXT("UnrealEd", "NaniteMeshesSF", "Meshes"))
 /** Draw Nanite streaming geometry */

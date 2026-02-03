@@ -39,6 +39,7 @@ protected:
 			{SFG_LightingComponents, LOCTEXT("GraphLightingComponentsSF", "Lighting Components")},
 			{SFG_LightingFeatures, LOCTEXT("GraphLightingFeaturesSF", "Lighting Features")},
 			{SFG_Lumen, LOCTEXT("GraphLumenSF", "Lumen")},
+			{SFG_MegaLights, LOCTEXT("GraphMegaLightsSF", "MegaLights")},
 			{SFG_Nanite, LOCTEXT("GraphNaniteSF", "Nanite")},
 			{SFG_Developer, LOCTEXT("GraphDeveloperSF", "Developer")},
 			{SFG_Visualize, LOCTEXT("GraphVisualizeSF", "Visualize")},

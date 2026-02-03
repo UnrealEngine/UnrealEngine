@@ -281,6 +281,7 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 				EShowFlagGroup::SFG_LightingComponents,
 				EShowFlagGroup::SFG_LightingFeatures,
 				EShowFlagGroup::SFG_Lumen,
+				EShowFlagGroup::SFG_MegaLights,
 				EShowFlagGroup::SFG_Nanite,
 				EShowFlagGroup::SFG_Developer,
 				EShowFlagGroup::SFG_Visualize,

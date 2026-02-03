@@ -245,6 +245,9 @@ void FSceneCaptureDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout 
 			case SFG_Lumen:
 				GroupName = LOCTEXT("LumenFeaturesShowFlagsMenu", "Lumen Show Flags");
 				break;
+			case SFG_MegaLights:
+				GroupName = LOCTEXT("MegaLightsFeaturesShowFlagsMenu", "MegaLights Show Flags");
+				break;
 			case SFG_Nanite:
 				GroupName = LOCTEXT("NaniteFeaturesShowFlagsMenu", "Nanite Show Flags");
 				break;
