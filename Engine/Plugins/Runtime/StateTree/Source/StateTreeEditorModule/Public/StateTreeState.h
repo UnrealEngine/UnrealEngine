@@ -298,6 +298,24 @@ public:
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
 
+	template<typename T, typename... TArgs>
+	TStateTreeEditorNode<T>& AddConsideration(TArgs&&... InArgs)
+	{
+		FStateTreeEditorNode& ConsiderationNode = Considerations.AddDefaulted_GetRef();
+		ConsiderationNode.ID = FGuid::NewGuid();
+		ConsiderationNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
+		const FStateTreeNodeBase& Node = ConsiderationNode.Node.GetMutable<FStateTreeNodeBase>();
+		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
+		{
+			ConsiderationNode.Instance.InitializeAs(InstanceType);
+		}
+		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
+		{
+			ConsiderationNode.ExecutionRuntimeData.InitializeAs(InstanceType);
+		}
+		return static_cast<TStateTreeEditorNode<T>&>(ConsiderationNode);
+	}
+	
 	/**
 	 * Adds Task of specified type.
 	 * @return reference to the new Task.

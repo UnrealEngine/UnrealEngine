@@ -239,6 +239,49 @@ namespace UE::StateTree::ExecutionContext::Private
 			}
 		}
 	}
+
+	struct FSelectStartStateInfo
+	{
+		FStateTreeStateHandle StartStateToSelectHandle;
+		FStateTreeStateHandle FrameRootStateHandle;
+	};
+	FSelectStartStateInfo GetSelectStartStateInfo(TNotNull<const UStateTree*> InRootTree, const FStateTreeExecutionContext::FStartParameters& InStartParameters)
+	{
+		FSelectStartStateInfo SelectStartState = { FStateTreeStateHandle::Invalid, FStateTreeStateHandle::Invalid };
+
+		if (const FStateTreeExecutionContext::FStartParameters::FStateToSelectOverrideArgs* SelectStateOverrideArgs = InStartParameters.SelectStateOverrideArgs.GetPtrOrNull())
+		{
+			if (SelectStateOverrideArgs->StateTag.IsValid())
+			{
+				FStateTreeStateHandle OverrideStateToSelectHandle = InRootTree->GetStateHandleFromGameplayTag(SelectStateOverrideArgs->StateTag, SelectStateOverrideArgs->TagQueryMethod);
+				if (OverrideStateToSelectHandle.IsValid())
+				{
+					check(!OverrideStateToSelectHandle.IsCompletionState());
+
+					const FCompactStateTreeState* OverrideStateToSelect = InRootTree->GetStateFromHandle(OverrideStateToSelectHandle);
+					check(OverrideStateToSelect);
+
+					SelectStartState.StartStateToSelectHandle = OverrideStateToSelectHandle;
+					SelectStartState.FrameRootStateHandle = OverrideStateToSelectHandle;
+
+					// A tree could have multiple roots and the selected state could be within a subtree(the subtree will be treated as standalone)
+					FStateTreeStateHandle OverrideParentStateHandle = OverrideStateToSelect->Parent;
+					while (const FCompactStateTreeState* OverrideParentState = InRootTree->GetStateFromHandle(OverrideParentStateHandle))
+					{
+						SelectStartState.FrameRootStateHandle = OverrideParentStateHandle;
+						OverrideParentStateHandle = OverrideParentState->Parent;
+					}
+				}
+			}
+		}
+		else
+		{
+			// No override info is provided, tree will start from root state by default
+			SelectStartState = {FStateTreeStateHandle::Root, FStateTreeStateHandle::Root};
+		}
+
+		return SelectStartState;
+	}
 } // namespace UE::StateTree::ExecutionContext::Private
 
 namespace UE::StateTree::ExecutionContext
@@ -1461,7 +1504,19 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	TGuardValue<TSharedPtr<FSelectStateResult>> TemporaryStorageScope(CurrentlyProcessedTemporaryStorage, SelectStateResult);
 
 	const FActiveFrameID InitFrameID = FActiveFrameID(Storage.GenerateUniqueId());
-	const FExecutionFrameHandle InitFrameHandle = FExecutionFrameHandle(&RootStateTree, FStateTreeStateHandle::Root);
+
+	const FSelectStartStateInfo SelectStartStateInfo = GetSelectStartStateInfo(&RootStateTree, Parameters);
+	if (!SelectStartStateInfo.StartStateToSelectHandle.IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: The start state in tree %s could not be found. "
+			"The overriding state tag is either invalid or no state corresponds to that tag."),
+			__FUNCTION__, *GetFullNameSafe(&RootStateTree));
+
+		return EStateTreeRunStatus::Failed;
+	}
+
+	const FExecutionFrameHandle InitFrameHandle = FExecutionFrameHandle(&RootStateTree, SelectStartStateInfo.FrameRootStateHandle);
+
 	constexpr bool bIsGlobalFrame = true;
 	FStateTreeExecutionFrame& InitFrame = SelectStateResult->MakeAndAddTemporaryFrame(InitFrameID, InitFrameHandle, bIsGlobalFrame);
 	InitFrame.ExecutionRuntimeIndexBase = FStateTreeIndex16(Storage.AddExecutionRuntimeData(GetOwner(), InitFrameHandle));
@@ -1505,8 +1560,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 		Exec.LastTickStatus = EStateTreeRunStatus::Unset;
 
 		FSelectStateArguments SelectStateArgs;
-		SelectStateArgs.SourceState = FActiveState(InitFrameID, FActiveStateID(), InitFrameHandle.GetRootState());
-		SelectStateArgs.TargetState = FStateHandleContext(InitFrameHandle.GetStateTree(), InitFrameHandle.GetRootState());
+		SelectStateArgs.SourceState = FActiveState(InitFrameID, FActiveStateID(), FStateTreeStateHandle());
+		SelectStateArgs.TargetState = FStateHandleContext(InitFrameHandle.GetStateTree(), SelectStartStateInfo.StartStateToSelectHandle);
 		SelectStateArgs.Behavior = ESelectStateBehavior::StateTransition;
 		SelectStateArgs.SelectionRules = InitFrameHandle.GetStateTree()->StateSelectionRules;
 		if (SelectState(SelectStateArgs, SelectStateResult))

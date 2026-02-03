@@ -443,9 +443,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		/** Optional event queue from another instance data. Marks the event queue not owned. */
 		const TSharedPtr<FStateTreeEventQueue> SharedEventQueue;
-
+		
 		/** Optional override of initial seed for RandomStream. By default FPlatformTime::Cycles() will be used. */
 		TOptional<int32> RandomSeed;
+
+		struct FStateToSelectOverrideArgs
+		{
+			/** Optional override of tag of start state to select. */
+			FGameplayTag StateTag;
+			
+			/** Does the tag needs to match exactly when searching the state. */
+			UStateTree::EStateGameplayTagQueryMethod TagQueryMethod = UStateTree::EStateGameplayTagQueryMethod::MatchesExact;
+		};
+
+		/** Optional override of initial state to select. By default, root state will be selected. */
+		TOptional<FStateToSelectOverrideArgs> SelectStateOverrideArgs;
 
 #if WITH_EDITORONLY_DATA
 		UE_DEPRECATED(5.8, "Use InitialGlobalParameters instead.")

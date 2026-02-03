@@ -43,13 +43,19 @@ struct FNativeGameplayTags : public FGameplayTagNativeAdder
 	FGameplayTag TestTag;
 	FGameplayTag TestTag2;
 	FGameplayTag TestTag3;
+	FGameplayTag TestTag4;
+	FGameplayTag TestTag5;
+	FGameplayTag TestTag6;
 
 	virtual void AddTags() override
 	{
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
 		TestTag = Manager.AddNativeGameplayTag(TEXT("Test.StateTree.Tag"));
 		TestTag2 = Manager.AddNativeGameplayTag(TEXT("Test.StateTree.Tag2"));
-		TestTag2 = Manager.AddNativeGameplayTag(TEXT("Test.StateTree.Tag3"));
+		TestTag3 = Manager.AddNativeGameplayTag(TEXT("Test.StateTree.Tag3"));
+		TestTag4 = Manager.AddNativeGameplayTag(TEXT("Test.StateTree.Tag4"));
+		TestTag5 = Manager.AddNativeGameplayTag(TEXT("Test.StateTree.Tag5"));
+		TestTag6 = Manager.AddNativeGameplayTag(TEXT("Test.StateTree.Tag6"));
 	}
 };
 static FNativeGameplayTags GameplayTagStaticInstance;
@@ -67,6 +73,21 @@ FGameplayTag FStateTreeTestBase::GetTestTag2()
 FGameplayTag FStateTreeTestBase::GetTestTag3()
 {
 	return GameplayTagStaticInstance.TestTag3;
+}
+
+FGameplayTag FStateTreeTestBase::GetTestTag4()
+{
+	return GameplayTagStaticInstance.TestTag4;
+}
+
+FGameplayTag FStateTreeTestBase::GetTestTag5()
+{
+	return GameplayTagStaticInstance.TestTag5;
+}
+
+FGameplayTag FStateTreeTestBase::GetTestTag6()
+{
+	return GameplayTagStaticInstance.TestTag6;
 }
 
 FInstancedPropertyBag& FStateTreeTestBase::GetRootPropertyBag(UStateTreeEditorData& EditorData) const

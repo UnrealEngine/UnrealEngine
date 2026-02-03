@@ -22,6 +22,9 @@ protected:
 	static FGameplayTag GetTestTag1();
 	static FGameplayTag GetTestTag2();
 	static FGameplayTag GetTestTag3();
+	static FGameplayTag GetTestTag4();
+	static FGameplayTag GetTestTag5();
+	static FGameplayTag GetTestTag6();
 	FInstancedPropertyBag& GetRootPropertyBag(UStateTreeEditorData& EditorData) const;
 };
 

@@ -119,6 +119,10 @@ struct FStateTreeMemoryUsage
 };
 #endif
 
+namespace UE::StateTree
+{
+	
+}
 
 /**
  * StateTree asset. Contains the StateTree definition in both editor and runtime (baked) formats.
@@ -200,6 +204,26 @@ public:
 
 	/** @return State handle matching a given Id; invalid handle if state not found. */
 	UE_API FStateTreeStateHandle GetStateHandleFromId(const FGuid Id) const;
+
+	/*
+	 * Determines how we match a state gameplay tag
+	 */
+	enum class EStateGameplayTagQueryMethod
+	{
+		// Foo matches both Foo and Foo.Bar. Foo.Bar does not match Foo.
+		Includes,
+
+		// Foo only matches Foo. Foo does not match Foo.Bar. Foo.Bar does not match Foo
+		MatchesExact
+	};
+
+	/**
+	 * Get state handle by gameplay tag. States with same tag are searched in breadth first order.
+	 * @param Tag Gameplay tags to query
+	 * @param QueryMethod how to query tags
+	 * @return State handle matching a given gameplay tag
+	 */
+	UE_API FStateTreeStateHandle GetStateHandleFromGameplayTag(const FGameplayTag Tag, EStateGameplayTagQueryMethod QueryMethod) const;
 
 	/** @return ID of the state matching a given state handle; invalid Id if state not found. */
 	UE_API FGuid GetStateIdFromHandle(const FStateTreeStateHandle Handle) const;

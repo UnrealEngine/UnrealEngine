@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTree.h"
+#include "Containers/RingBuffer.h"
 #include "Misc/PackageName.h"
 #include "StateTreeLinker.h"
 #include "StateTreeTaskBase.h"
@@ -100,6 +101,58 @@ FStateTreeStateHandle UStateTree::GetStateHandleFromId(const FGuid Id) const
 {
 	const FStateTreeStateIdToHandle* Entry = IDToStateMappings.FindByPredicate([Id](const FStateTreeStateIdToHandle& Entry){ return Entry.Id == Id; });
 	return Entry != nullptr ? Entry->Handle : FStateTreeStateHandle::Invalid;
+}
+
+FStateTreeStateHandle UStateTree::GetStateHandleFromGameplayTag(const FGameplayTag Tag, EStateGameplayTagQueryMethod QueryMethod) const
+{
+	TRingBuffer<uint16, TInlineAllocator<32>> HandleBFSQueue;
+
+	auto AddRootStatesIndicesToQueue = [Self = this, &HandleBFSQueue]()
+	{
+		uint16 RootStateIndex = 0;
+		while (RootStateIndex < Self->States.Num())
+		{
+			HandleBFSQueue.Add(RootStateIndex);
+			RootStateIndex = Self->States[RootStateIndex].GetNextSibling();
+		}
+	};
+
+	auto TagMatches = [TagToQuery = Tag, QueryMethod](const FGameplayTag StateTag)
+		{
+			if (QueryMethod == EStateGameplayTagQueryMethod::Includes)
+			{
+				return StateTag.MatchesTag(TagToQuery);
+			}
+
+			if (QueryMethod == EStateGameplayTagQueryMethod::MatchesExact)
+			{
+				return StateTag.MatchesTagExact(TagToQuery);
+			}
+
+			return false;
+		};
+
+	AddRootStatesIndicesToQueue();
+
+	while (!HandleBFSQueue.IsEmpty())
+	{
+		const uint16 CurrentStateHandleIndex = HandleBFSQueue.PopFrontValue();
+		const FCompactStateTreeState& CurrentState = States[CurrentStateHandleIndex];
+
+		if (TagMatches(CurrentState.Tag))
+		{
+			return FStateTreeStateHandle(CurrentStateHandleIndex);
+		}
+		
+		uint16 CurrentStateNextLevelChildIndex = CurrentState.ChildrenBegin;
+		while (CurrentStateNextLevelChildIndex != CurrentState.ChildrenEnd)
+		{
+			HandleBFSQueue.Add(CurrentStateNextLevelChildIndex);
+			CurrentStateNextLevelChildIndex = States[CurrentStateNextLevelChildIndex].GetNextSibling();
+		}
+	}
+
+	return FStateTreeStateHandle::Invalid;
 }
 
 FGuid UStateTree::GetStateIdFromHandle(const FStateTreeStateHandle Handle) const
