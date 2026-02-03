@@ -1577,10 +1577,9 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(USkeleton* InSkeleto
 #if WITH_EDITOR
 	if (!BoneKeys.IsEmpty() && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		if (UObject* Asset = GetHierarchy()->GetOuter())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(Asset->GetFName().ToString(),
 				FString::Printf(TEXT("hierarchy_controller.import_bones_from_asset('%s', '%s', %s, %s, %s)"),
 				(InSkeleton != nullptr) ? *InSkeleton->GetPathName() : TEXT(""),
 				*InNameSpace.ToString(),

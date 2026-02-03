@@ -75,11 +75,15 @@ public:
 			return (UModularRig*)Module.GetModularRig();
 		}
 
-		UControlRigBlueprint* GetBlueprint() const
+		FControlRigAssetInterfacePtr GetAsset() const
 		{
 			if(const UModularRig* ControlRig = GetModularRig())
 			{
-				return Cast<UControlRigBlueprint>(ControlRig->GetClass()->ClassGeneratedBy);
+				FControlRigAssetStrongReference AssetReference = ControlRig->GetAssetReference();
+				if (AssetReference.IsValid())
+				{
+					return AssetReference.GetEditorAsset();
+				}
 			}
 			return nullptr;
 		}
@@ -91,9 +95,9 @@ public:
 
 		const FRigModuleReference* GetReference() const
 		{
-			if(const UControlRigBlueprint* Blueprint = GetBlueprint())
+			if(const FControlRigAssetInterfacePtr Blueprint = GetAsset())
 			{
-				return Blueprint->ModularRigModel.FindModule(ModuleName);
+				return Blueprint->GetModularRigModel().FindModule(ModuleName);
 			}
 			return nullptr;
 		}

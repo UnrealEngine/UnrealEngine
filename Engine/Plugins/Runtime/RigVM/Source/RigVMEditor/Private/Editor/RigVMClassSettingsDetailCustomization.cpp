@@ -5,6 +5,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "RigVMPythonLogDetails.h"
 #include "Editor/RigVMEditor.h"
 #include "Editor/SRigVMDetailsInspector.h"
 
@@ -86,8 +87,6 @@ void FRigVMClassSettingsDetailCustomization::CustomizeSettings(IDetailLayoutBuil
 		UserInterfaceCategory.AddExternalStructure(StructOnScope);
 	}
 
-	// Deprecate (advanced options)
-
 	// VM
 	IDetailCategoryBuilder& VMCategory = DetailLayout.EditCategory("VM", LOCTEXT("VMCategory", "VM"));
 	{
@@ -99,8 +98,15 @@ void FRigVMClassSettingsDetailCustomization::CustomizeSettings(IDetailLayoutBuil
 	}
 
 	// Imports (Default Namespaces, Imported Namespaces)
-	// Interfaces (Inherited Interfaces, Implemented interfaces)
+	
 	// Python Log Settings (Copy Python Script, Run Python Context)
+	IDetailCategoryBuilder& PythonCategory = DetailLayout.EditCategory("Python", LOCTEXT("PythonCategory", "Python"));
+	{
+		PythonCategory.AddCustomRow(LOCTEXT("PythonButtons", "Python"))
+		[
+			SNew(SRigVMPythonLogDetails, Asset)
+		];
+	}
 }
 
 void FRigVMClassSettingsDetailCustomization::CustomizeDefaults(IDetailLayoutBuilder& DetailLayout, TSharedPtr<IRigVMEditor> Editor, FRigVMEditorAssetInterfacePtr Asset)

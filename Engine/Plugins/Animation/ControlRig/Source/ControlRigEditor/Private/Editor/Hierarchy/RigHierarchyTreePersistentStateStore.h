@@ -132,7 +132,7 @@ namespace UE::ControlRigEditor
 		/** Creates a persistent ID for a specific view, consisting in the form of AssetPath.ViewName */
 		TOptional<FName> MakeID(const UControlRig& ControlRig, const FName& ViewName) const
 		{
-			const UObject* AssetObject = ControlRig.GetClass()->ClassGeneratedBy;
+			const UObject* AssetObject = ControlRig.GetAssetReference().GetEditorAsset();
 			if (AssetObject)
 			{
 				return FName(*(FString::Printf(TEXT("%s.%s"), *AssetObject->GetPathName(), *ViewName.ToString())));

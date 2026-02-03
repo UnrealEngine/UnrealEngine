@@ -110,10 +110,6 @@ FReply FRigVMGraphExplorerDragDropOp::DroppedOnPanel(const TSharedRef<SWidget>& 
 		{
 			//  Find the appropriate asset editor where the drop is happening
 			UObject* AssetObj = Blueprint.GetObject();
-			if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = Blueprint->GetRuntimeAssetInterface())
-			{
-				AssetObj = RuntimeAsset.GetObject();
-			}
 			
 			const TArray<IAssetEditorInstance*> AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorsForAsset(AssetObj);
 			IAssetEditorInstance* FocusedAssetEditor = nullptr;
@@ -141,7 +137,7 @@ FReply FRigVMGraphExplorerDragDropOp::DroppedOnPanel(const TSharedRef<SWidget>& 
 
 			if (!FocusedAssetEditor)
 			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetObj);
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint->GetAssetObjectForEditor());
 				FocusedAssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(AssetObj, /*bFocusIfOpen =*/true);
 			}
 			if (FocusedAssetEditor)

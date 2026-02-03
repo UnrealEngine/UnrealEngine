@@ -156,16 +156,24 @@ FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromBPVariableDescription
 	return ExternalVariableFromPinType(InVariableDescription.VarName, InVariableDescription.VarType, bIsPublic, bIsReadOnly);
 }
 
-FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromBPVariableDescription(const FBPVariableDescription& InVariableDescription, void* Container)
+FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromBPVariableDescription(const FBPVariableDescription& InVariableDescription, const UStruct* VariablesStruct, void* Container)
 {
 	const bool bIsPublic = !((InVariableDescription.PropertyFlags & CPF_DisableEditOnInstance) == CPF_DisableEditOnInstance);
 	const bool bIsReadOnly = ((InVariableDescription.PropertyFlags & CPF_BlueprintReadOnly) == CPF_BlueprintReadOnly);
 	
 	FRigVMExternalVariable ExternalVariable = ExternalVariableFromPinType(InVariableDescription.VarName, InVariableDescription.VarType, bIsPublic, bIsReadOnly);
 	
-	if (Container != nullptr && ExternalVariable.GetProperty() != nullptr)
+	if (VariablesStruct)
 	{
-		ExternalVariable.SetMemory(ExternalVariable.GetProperty()->ContainerPtrToValuePtr<uint8>(Container));
+		if (FProperty* Property = VariablesStruct->FindPropertyByName(InVariableDescription.VarName))
+		{
+			ExternalVariable.SetProperty(Property);
+		}
+		
+		if (Container != nullptr && ExternalVariable.GetProperty() != nullptr)
+		{
+			ExternalVariable.SetMemory(ExternalVariable.GetProperty()->ContainerPtrToValuePtr<uint8>(Container));
+		}
 	}
 
 	return ExternalVariable;

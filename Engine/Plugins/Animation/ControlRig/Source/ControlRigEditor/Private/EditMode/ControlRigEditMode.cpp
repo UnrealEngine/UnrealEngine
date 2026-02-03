@@ -1283,6 +1283,10 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 				if (UControlRig* ControlRig = RuntimeRigPtr.Get())
 				{
 					UObject* Blueprint = ControlRig->GetClass()->ClassGeneratedBy;
+					if (!Blueprint)
+					{
+						Blueprint = ControlRig->GetGeneratedByAsset().GetObject();
+					}
 					if (Blueprint)
 					{
 						Blueprint->SetFlags(RF_Transactional);
@@ -2510,6 +2514,10 @@ void FControlRigEditMode::ClearRigElementSelection(uint32 InTypes)
 			else if (FControlRigAssetInterfacePtr Blueprint = InControlRig->GetClass()->ClassGeneratedBy)
 			{
 				return Blueprint->GetHierarchyController();
+			}
+			else if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = InControlRig->GetGeneratedByAsset().GetObject())
+			{
+				return RuntimeAsset->GetHierarchy()->GetController(true);
 			}
 		}
 
@@ -3957,6 +3965,10 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 		{
 			Blueprint->GetHierarchy()->SetLocalTransform(ElementToReset, InitialLocalTransform);
 		}
+		else if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = ControlRig->GetGeneratedByAsset().GetObject())
+		{
+			RuntimeAsset->GetHierarchy()->SetLocalTransform(ElementToReset, InitialLocalTransform);
+		}
 	}
 
 	if (bHasNonDefaultParent == true) //now we have the initial pose setup we need to get the global transforms as specified now then set them in the current parent space
@@ -5139,6 +5151,11 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 					{
 						OnControlRigSelectedDelegate.Broadcast(ControlRig, Key, bSelected);
 					}
+					else
+					{
+						return;
+					}
+					
 					// if it's control
 					if (Key.Type == ERigElementType::Control)
 					{

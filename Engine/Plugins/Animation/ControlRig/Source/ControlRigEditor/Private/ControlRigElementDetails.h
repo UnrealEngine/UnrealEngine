@@ -297,11 +297,37 @@ public:
 
 		FControlRigAssetInterfacePtr GetAsset() const
 		{
+			FControlRigAssetInterfacePtr Asset;
 			if(const UControlRig* ControlRig = GetHierarchy()->GetTypedOuter<UControlRig>())
 			{
-				return FControlRigAssetInterfacePtr(ControlRig->GetClass()->ClassGeneratedBy);
+				Asset = ControlRig->GetClass()->ClassGeneratedBy;
+				if (!Asset)
+				{
+					if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = ControlRig->GetGeneratedByAsset())
+					{
+						Asset = RuntimeAsset->GetEditorOnlyData();
+					}
+				}
 			}
-			return IControlRigEditorAssetInterface::GetInterfaceOuter(GetDefaultHierarchy());
+			if (!Asset)
+			{
+				if (FControlRigAssetInterfacePtr EditorAsset = IControlRigEditorAssetInterface::GetInterfaceOuter(GetDefaultHierarchy()))
+				{
+					Asset = EditorAsset;
+				}
+			}
+			if (!Asset)
+			{
+				if (TScriptInterface<IControlRigRuntimeAssetInterface> CRRuntimeAsset = IControlRigRuntimeAssetInterface::GetInterfaceOuter(GetDefaultHierarchy()))
+				{
+					if (TScriptInterface<IRigVMRuntimeAssetInterface> RigVMRuntimeAsset = CRRuntimeAsset.GetObject())
+					{
+						Asset = RigVMRuntimeAsset->GetEditorOnlyData();
+					}
+				}
+			}
+			ensure(Asset);
+			return Asset;
 		}
 
 		template<typename T = FRigBaseElement>

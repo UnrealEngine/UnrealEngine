@@ -28,7 +28,7 @@ UAnimGraphNode_ControlRig::UAnimGraphNode_ControlRig(const FObjectInitializer& O
 	ControlRigIOMapping->GetOnPinCheckStateChangedDelegate().BindUObject(this, &UAnimGraphNode_ControlRig::OnPropertyExposeCheckboxChanged);
 	ControlRigIOMapping->GetOnVariableMappingChanged().BindUObject(this, &UAnimGraphNode_ControlRig::OnVariableMappingChanged);
 	ControlRigIOMapping->GetOnGetTargetSkeletonDelegate().BindUObject(this, &UAnimGraphNode_ControlRig::GetTargetSkeleton);
-	ControlRigIOMapping->GetOnGetTargetClassDelegate().BindUObject(this, &UAnimGraphNode_ControlRig::GetTargetClass);
+	ControlRigIOMapping->GetOnGetTargetAssetReferenceDelegate().BindUObject(this, &UAnimGraphNode_ControlRig::GetTargetAssetReference);
 }
 
 FText UAnimGraphNode_ControlRig::GetNodeTitle(ENodeTitleType::Type TitleType) const
@@ -69,11 +69,12 @@ void UAnimGraphNode_ControlRig::CreateCustomPins(TArray<UEdGraphPin*>* OldPins)
 #if WITH_EDITOR
 
 	// sustain the current set of custom pins - we'll refrain from changing the node until post load is complete
-	if (URigVMBlueprintGeneratedClass* GeneratedClass = Cast<URigVMBlueprintGeneratedClass>(GetTargetClass()))
+	FControlRigAssetStrongReference AssetReference = GetTargetAssetReference();
+	if (AssetReference.IsValid())
 	{
-		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GeneratedClass->ClassGeneratedBy))
+		if (UObject* ReferencedObj = AssetReference.GetEditorAsset())
 		{
-			if (RigBlueprint->HasAllFlags(RF_NeedPostLoad))
+			if (ReferencedObj->HasAllFlags(RF_NeedPostLoad))
 			{
 				if(OldPins)
 				{
@@ -177,22 +178,21 @@ void UAnimGraphNode_ControlRig::CreateCustomPins(TArray<UEdGraphPin*>* OldPins)
 			// Memory could be null if Control Rig is compiling, so only do it if Memory is not null
 			if (Variable.IsValid(false))
 			{ 
-				if (URigVMBlueprintGeneratedClass* GeneratedClass = Cast<URigVMBlueprintGeneratedClass>(GetTargetClass()))
+				TArray<FRigVMExternalVariable> ExternalVariables = AssetReference.GetExternalVariables();
+				for (FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 				{
-					for (TFieldIterator<FProperty> PropertyIt(GeneratedClass); PropertyIt; ++PropertyIt)
+					const FProperty* Property = ExternalVariable.GetProperty();
+					if (Property->GetFName() == PropertyName)
 					{
-						if (PropertyIt->GetFName() == PropertyName)
-						{
-							FString DefaultValue;
+						FString DefaultValue;
 							
-							// The format the graph pins editor use is different of what property exporter produces, so we use BlueprintEditorUtils to generate the default string
-							// Variable.Memory here points to the corresponding property in the Control Rig BP CDO, it was initialized in UAnimGraphNode_ControlRig::RebuildExposedProperties 
-							FBlueprintEditorUtils::PropertyValueToString_Direct(*PropertyIt, Variable.GetMemory(), DefaultValue, this);
+						// The format the graph pins editor use is different of what property exporter produces, so we use BlueprintEditorUtils to generate the default string
+						// Variable.Memory here points to the corresponding property in the Control Rig BP CDO, it was initialized in UAnimGraphNode_ControlRig::RebuildExposedProperties 
+						FBlueprintEditorUtils::PropertyValueToString_Direct(Property, Variable.GetMemory(), DefaultValue, this);
 
-							if (!DefaultValue.IsEmpty())
-							{
-								AnimGraphDefaultSchema->TrySetDefaultValue(*NewPin, DefaultValue);
-							}
+						if (!DefaultValue.IsEmpty())
+						{
+							AnimGraphDefaultSchema->TrySetDefaultValue(*NewPin, DefaultValue);
 						}
 					}
 				}
@@ -254,11 +254,16 @@ void UAnimGraphNode_ControlRig::CreateCustomPins(TArray<UEdGraphPin*>* OldPins)
 
 void UAnimGraphNode_ControlRig::ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog)
 {
-	if (UClass* TargetClass = GetTargetClass())
+	FControlRigAssetStrongReference AssetReference = GetTargetAssetReference();
+	if (AssetReference.IsValid())
 	{
-		if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(TargetClass->ClassGeneratedBy))
+		URigHierarchy* Hierarchy = nullptr;
+		if (FControlRigAssetInterfacePtr EditorAsset = AssetReference.GetEditorAsset())
 		{
-			URigHierarchy* Hierarchy = Blueprint->Hierarchy;
+			Hierarchy = EditorAsset->GetHierarchy();
+		}
+		if (Hierarchy)
+		{
 			if (ForSkeleton)
 			{
 				const FReferenceSkeleton& ReferenceSkeleton = ForSkeleton->GetReferenceSkeleton();
@@ -320,7 +325,7 @@ void UAnimGraphNode_ControlRig::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 		return;
 	}
 
-	TSharedRef<IPropertyHandle> ClassHandle = DetailBuilder.GetProperty(TEXT("Node.ControlRigClass"), GetClass());
+	TSharedRef<IPropertyHandle> ClassHandle = DetailBuilder.GetProperty(TEXT("Node.ControlRigAssetReference"), GetClass());
 	if (ClassHandle->IsValidHandle())
 	{
 		ClassHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateUObject(this, &UAnimGraphNode_ControlRig::OnInstanceClassChanged, &DetailBuilder));
@@ -367,7 +372,7 @@ void UAnimGraphNode_ControlRig::PostEditChangeProperty(FPropertyChangedEvent& Pr
 
 	if (ChangedProperty)
 	{
-		if (ChangedProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNode_ControlRig, ControlRigClass))
+		if (ChangedProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNode_ControlRig, ControlRigAssetReference))
 		{
 			bRequiresNodeReconstruct = true;
 			ControlRigIOMapping->RebuildExposedProperties();
@@ -464,17 +469,19 @@ void UAnimGraphNode_ControlRig::PostReconstructNode()
 
 						if (RigVMExternalVariable != nullptr && RigVMExternalVariable->IsValid())
 						{
-							if (URigVMBlueprintGeneratedClass* GeneratedClass = Cast<URigVMBlueprintGeneratedClass>(GetTargetClass()))
+							FControlRigAssetStrongReference AssetReference = GetTargetAssetReference();
+							if (AssetReference.IsValid())
 							{
 								const FName& PropertyName = CurrentPin->GetFName();
-
-								for (TFieldIterator<FProperty> PropertyIt(GeneratedClass); PropertyIt; ++PropertyIt)
+								TArray<FRigVMExternalVariable> ExternalVariables = AssetReference.GetExternalVariables();
+								for (FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 								{
-									if (PropertyIt->GetFName() == PropertyName)
+									const FProperty* Property = ExternalVariable.GetProperty();
+									if (Property->GetFName() == PropertyName)
 									{
 										// The format the graph pins editor use is different of what property exporter produces, so we use BlueprintEditorUtils to generate the default string
 										// Variable.Memory here points to the corresponding property in the Control Rig BP CDO, it was initialized in UAnimGraphNode_ControlRig::RebuildExposedProperties 
-										FBlueprintEditorUtils::PropertyValueToString_Direct(*PropertyIt, RigVMExternalVariable->GetMemory(), DefaultValue, this);
+										FBlueprintEditorUtils::PropertyValueToString_Direct(Property, RigVMExternalVariable->GetMemory(), DefaultValue, this);
 										break;
 									}
 								}
@@ -497,18 +504,72 @@ void UAnimGraphNode_ControlRig::PreloadRequiredAssets()
 {
 	Super::PreloadRequiredAssets();
 
-	if (UObject* CDO = Node.ControlRigClass.GetDefaultObject())
+	if (UObject* CDO = Node.ControlRigAssetReference.Get())
 	{
 		PreloadObject(CDO);
-		if (UModularRig* ModularRig = Cast<UModularRig>(CDO))
+		const FModularRigModel& Model = Node.ControlRigAssetReference.GetModularRigModel();
+		Model.ForEachModule([this](const FRigModuleReference* Module) -> bool
 		{
-			ModularRig->GetModularRigModel().ForEachModule([this](const FRigModuleReference* Module) -> bool
+			(void) Module->ControlRigAssetReference.LoadSynchronous();
+			return true;
+		});
+	}
+}
+
+UObject* UAnimGraphNode_ControlRig::GetJumpTargetForDoubleClick() const
+{
+	const FControlRigAssetStrongReference& RigSource = GetTargetAssetReference();
+	if (RigSource.IsValid())
+	{
+		return RigSource.GetEditorAsset();
+	}
+
+	return nullptr;
+}
+
+UStruct* UAnimGraphNode_ControlRig::GetTargetSkeletonStruct() const
+{
+	FControlRigAssetStrongReference RigSource = GetTargetAssetReference();
+	if (RigSource.IsValid())
+	{
+		if (RigSource.GetBlueprintClass())
+		{
+			UClass* GeneratedClass = RigSource.GetBlueprintClass();
+			if(GeneratedClass && GeneratedClass->ClassGeneratedBy)
 			{
-				(void) Module->Class.LoadSynchronous();
-				return true;
-			});
+				UBlueprint* Blueprint = CastChecked<UBlueprint>(GeneratedClass->ClassGeneratedBy);
+				if(Blueprint)
+				{
+					if (Blueprint->SkeletonGeneratedClass)
+					{
+						return Blueprint->SkeletonGeneratedClass;
+					}
+				}
+			}
+		}
+		if (RigSource.GetControlRigAsset())
+		{
+			return RigSource.GetVariablesStruct();
 		}
 	}
+
+	return nullptr;
+}
+
+UStruct* UAnimGraphNode_ControlRig::GetTargetStruct() const
+{
+	const FControlRigAssetStrongReference& RigSource = GetTargetAssetReference();
+	if (RigSource.IsValid())
+	{
+		return RigSource.GetVariablesStruct();
+	}
+
+	return nullptr;
+}
+
+FControlRigAssetStrongReference UAnimGraphNode_ControlRig::GetTargetAssetReference() const
+{
+	return Node.GetControlRigAssetReference();
 }
 
 void UAnimGraphNode_ControlRig::CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex) const

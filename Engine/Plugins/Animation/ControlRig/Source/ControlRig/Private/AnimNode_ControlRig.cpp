@@ -10,6 +10,7 @@
 #include "Animation/NodeMappingContainer.h"
 #include "AnimationRuntime.h"
 #include "ControlRigObjectBinding.h"
+#include "ControlRigRuntimeAsset.h"
 #include "Algo/ForEach.h"
 #include "Animation/AnimCurveUtils.h"
 #include "Animation/AnimStats.h"
@@ -51,9 +52,9 @@ void FAnimNode_ControlRig::OnInitializeAnimInstance(const FAnimInstanceProxy* In
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	ControlRigPerClass.Reset();
-	if(DefaultControlRigClass)
+	if(DefaultControlRigAssetReference.IsValid())
 	{
-		ControlRigClass = nullptr;
+		ControlRigAssetReference = FControlRigAssetStrongReference();
 	}
 	
 	if(UpdateControlRigIfNeeded(InAnimInstance, InAnimInstance->GetRequiredBones()))
@@ -68,7 +69,7 @@ void FAnimNode_ControlRig::OnInitializeAnimInstance(const FAnimInstanceProxy* In
 
 	FAnimNode_ControlRigBase::OnInitializeAnimInstance(InProxy, InAnimInstance);
 
-	InitializeProperties(InAnimInstance, GetTargetClass());
+	InitializeProperties(InAnimInstance, GetTargetAssetReference());
 }
 
 void FAnimNode_ControlRig::GatherDebugData(FNodeDebugData& DebugData)
@@ -76,7 +77,7 @@ void FAnimNode_ControlRig::GatherDebugData(FNodeDebugData& DebugData)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	FString DebugLine = DebugData.GetNodeName(this);
-	DebugLine += FString::Printf(TEXT("(%s)"), *GetNameSafe(ControlRigClass.Get()));
+	DebugLine += FString::Printf(TEXT("(%s)"), *GetNameSafe(ControlRigAssetReference.Get()));
 	DebugData.AddDebugItem(DebugLine);
 	Source.GatherDebugData(DebugData.BranchFlow(1.f));
 }
@@ -123,16 +124,19 @@ void FAnimNode_ControlRig::Update_AnyThread(const FAnimationUpdateContext& Conte
 		(void)UpdateControlRigIfNeeded(AnimInstance, Context.AnimInstanceProxy->GetRequiredBones());
 	}
 
-	ControlRigHierarchyMappings.UpdateControlRigRefPoseIfNeeded(ControlRig
-		, Context.AnimInstanceProxy->GetAnimInstanceObject()
-		, Context.AnimInstanceProxy->GetSkelMeshComponent()
-		, Context.AnimInstanceProxy->GetRequiredBones()
-		, bSetRefPoseFromSkeleton
-		, /*bIncludePoseInHash*/ false);
+	if (ControlRig)
+	{
+		ControlRigHierarchyMappings.UpdateControlRigRefPoseIfNeeded(ControlRig
+		   , Context.AnimInstanceProxy->GetAnimInstanceObject()
+		   , Context.AnimInstanceProxy->GetSkelMeshComponent()
+		   , Context.AnimInstanceProxy->GetRequiredBones()
+		   , bSetRefPoseFromSkeleton
+		   , /*bIncludePoseInHash*/ false);
+	}
 
 	FAnimNode_ControlRigBase::Update_AnyThread(Context);
 
-	TRACE_ANIM_NODE_VALUE(Context, TEXT("Class"), *GetNameSafe(ControlRigClass.Get()));
+	TRACE_ANIM_NODE_VALUE(Context, TEXT("Class"), *GetNameSafe(ControlRigAssetReference.Get()));
 }
 
 void FAnimNode_ControlRig::Initialize_AnyThread(const FAnimationInitializeContext& Context)
@@ -181,7 +185,7 @@ void FAnimNode_ControlRig::CacheBones_AnyThread(const FAnimationCacheBonesContex
 	// In case one of these controls is exposed as public variable, we have to re-initialize variable mappings
 	if (AnimInstance != nullptr && ControlRigVariableMappings.RequiresInitAfterConstruction())
 	{
-		ControlRigVariableMappings.InitializeProperties(AnimInstance->GetClass(), TargetInstance, GetTargetClass(), SourcePropertyNames, DestPropertyNames);
+		ControlRigVariableMappings.InitializeProperties(AnimInstance->GetClass(), TargetInstance, GetTargetAssetReference(), SourcePropertyNames, DestPropertyNames);
 	}
 
 	ControlRigVariableMappings.ResetCurvesInputToControlCache();
@@ -213,15 +217,33 @@ void FAnimNode_ControlRig::Evaluate_AnyThread(FPoseContext & Output)
 void FAnimNode_ControlRig::PostSerialize(const FArchive& Ar)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	
+	if (ControlRigClass_DEPRECATED)
+	{
+		ControlRigAssetReference.Set(ControlRigClass_DEPRECATED);
+		ControlRigClass_DEPRECATED = nullptr;
+	}
+	
+	if (DefaultControlRigClass_DEPRECATED)
+	{
+		DefaultControlRigAssetReference.Set(DefaultControlRigClass_DEPRECATED);
+		DefaultControlRigClass_DEPRECATED = nullptr;
+	}
 }
 
 UClass* FAnimNode_ControlRig::GetTargetClass() const
 {
-	if(ControlRigClass)
+	FControlRigAssetStrongReference RigSource = GetTargetAssetReference();
+	return RigSource.GetRigClass();
+}
+
+FControlRigAssetStrongReference FAnimNode_ControlRig::GetTargetAssetReference() const
+{
+	if(ControlRigAssetReference.IsValid())
 	{
-		return ControlRigClass;
+		return ControlRigAssetReference;
 	}
-	return DefaultControlRigClass;
+	return DefaultControlRigAssetReference;
 }
 
 void FAnimNode_ControlRig::UpdateInput(UControlRig* InControlRig, FPoseContext& InOutput)
@@ -244,48 +266,49 @@ void FAnimNode_ControlRig::UpdateOutput(UControlRig* InControlRig, FPoseContext&
 
 void FAnimNode_ControlRig::SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass)
 {
-	if(DefaultControlRigClass == nullptr)
+	if(DefaultControlRigAssetReference == nullptr)
 	{
-		DefaultControlRigClass = ControlRigClass;
+		DefaultControlRigAssetReference = ControlRigAssetReference;
 	}
 
 	// this may be setting an invalid runtime rig class,
 	// which will be validated during UpdateControlRigIfNeeded
-	ControlRigClass = InControlRigClass;
+	ControlRigAssetReference = InControlRigClass;
 }
 
 bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimInstance, const FBoneContainer& InRequiredBones)
 {
-	if (UClass* ExpectedClass = GetTargetClass())
+	FControlRigAssetStrongReference RigSource = GetTargetAssetReference();
+	if (RigSource.IsValid() && RigSource.Get() != nullptr)
 	{
 		if(ControlRig != nullptr)
 		{
-			if(ControlRig->GetClass() != ExpectedClass)
+			if(!RigSource.IsSourceOf(ControlRig))
 			{
 				UControlRig* NewControlRig = nullptr;
 
-				auto ReportErrorAndSwitchToDefaultRig = [this, InAnimInstance, InRequiredBones, ExpectedClass](const FString& InMessage) -> bool
+				auto ReportErrorAndSwitchToDefaultRig = [this, InAnimInstance, InRequiredBones, RigSource](const FString& InMessage) -> bool
 				{
 					static constexpr TCHAR Format[] =  TEXT("[%s] Cannot switch to runtime rig class '%s' - reverting to default. %s");
-					UE_LOG(LogControlRig, Warning, Format, *InAnimInstance->GetPathName(), *ExpectedClass->GetName(), *InMessage);
+					UE_LOG(LogControlRig, Warning, Format, *InAnimInstance->GetPathName(), *RigSource.GetPathName(), *InMessage);
 
 					// mark the class to be known - and nullptr - indicating that it is not supported.
-					ControlRigPerClass.FindOrAdd(ExpectedClass, nullptr);
+					ControlRigPerClass.FindOrAdd(RigSource, nullptr);
 
 					// fall back to the default control rig and switch to that
-					ControlRigClass = nullptr;
+					ControlRigAssetReference = nullptr;
 					
 					return UpdateControlRigIfNeeded(InAnimInstance, InRequiredBones);
 				};
 
 				// if we are reacting to a programmatic change
 				// we need to perform validation between the two control rigs (old and new)
-				if((ControlRigClass == ExpectedClass) &&
-					DefaultControlRigClass &&
-					(ExpectedClass != DefaultControlRigClass))
+				if((ControlRigAssetReference == RigSource) &&
+					DefaultControlRigAssetReference.IsValid() &&
+					(RigSource != DefaultControlRigAssetReference))
 				{
 					// check if we already created this before
-					if(const TObjectPtr<UControlRig>* ExistingControlRig = ControlRigPerClass.Find(ExpectedClass))
+					if(const TObjectPtr<UControlRig>* ExistingControlRig = ControlRigPerClass.Find(ControlRigAssetReference))
 					{
 						NewControlRig = *ExistingControlRig;
 
@@ -294,50 +317,50 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 						if(NewControlRig == nullptr)
 						{
 							// fall back to the default control rig and switch to that
-							ControlRigClass = nullptr;
+							ControlRigAssetReference = nullptr;
 							return UpdateControlRigIfNeeded(InAnimInstance, InRequiredBones);
 						}
 					}
 					else
 					{
-						if(ExpectedClass->IsNative())
+						if(RigSource.IsNative())
 						{
 							static constexpr TCHAR Format[] = TEXT("Class '%s' is not supported (is it native).");
-							return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *ExpectedClass->GetName()));
+							return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *RigSource.GetPathName()));
 						}
 						
 						// compare the two classes and make sure that the expected class is a super set in terms of
 						// user defined properties.
-						for (TFieldIterator<FProperty> PropertyIt(ControlRigClass); PropertyIt; ++PropertyIt)
-						{
-							const FProperty* OldProperty = *PropertyIt;
-							if(OldProperty->IsNative())
+						ControlRigAssetReference.ForEachVariableProperty([RigSource, ReportErrorAndSwitchToDefaultRig](const FProperty* OldProperty) -> bool
 							{
-								continue;
-							}
+								if(OldProperty->IsNative())
+								{
+									return true;
+								}
 
-							const FProperty* NewProperty = ExpectedClass->FindPropertyByName(OldProperty->GetFName());
-							if(NewProperty == nullptr)
-							{
-								static constexpr TCHAR Format[] = TEXT("Property / Variable '%s' is missing.");
-								return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *OldProperty->GetName()));
-							}
+								const FProperty* NewProperty = RigSource.FindVariablePropertyByName(OldProperty->GetFName());
+								if(NewProperty == nullptr)
+								{
+									static constexpr TCHAR Format[] = TEXT("Property / Variable '%s' is missing.");
+									return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *OldProperty->GetName()));
+								}
 
-							if(!NewProperty->SameType(OldProperty))
-							{
-								const FString OldCPPType = RigVMTypeUtils::GetCPPTypeFromProperty(OldProperty);
-								const FString NewCPPType = RigVMTypeUtils::GetCPPTypeFromProperty(NewProperty);
-								static constexpr TCHAR Format[] = TEXT("Property / Variable '%s' has incorrect type (is '%s', expected '%s').");
-								return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *NewProperty->GetName(), *NewCPPType, *OldCPPType));
-							}
-						}
+								if(!NewProperty->SameType(OldProperty))
+								{
+									const FString OldCPPType = RigVMTypeUtils::GetCPPTypeFromProperty(OldProperty);
+									const FString NewCPPType = RigVMTypeUtils::GetCPPTypeFromProperty(NewProperty);
+									static constexpr TCHAR Format[] = TEXT("Property / Variable '%s' has incorrect type (is '%s', expected '%s').");
+									return ReportErrorAndSwitchToDefaultRig(FString::Printf(Format, *NewProperty->GetName(), *NewCPPType, *OldCPPType));
+								}
+								return true;
+							});
 						
 						// create a new control rig using the new class
 						{
 							// Let's make sure the GC isn't running when we try to create a new Control Rig.
 							FGCScopeGuard GCGuard;
 							
-							NewControlRig = NewObject<UControlRig>(InAnimInstance->GetOwningComponent(), ExpectedClass);
+							NewControlRig = RigSource.CreateInstance(InAnimInstance->GetOwningComponent());
 							
 							// If the object was created on a non-game thread, clear the async flag immediately, so that it can be
 							// garbage collected in the future. 
@@ -409,13 +432,15 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 						}
 
 						// fall through: we have a compatible new control rig, let's just use that.
-						ControlRigPerClass.FindOrAdd(NewControlRig->GetClass(), NewControlRig);
+						FControlRigAssetStrongReference NewSource = NewControlRig->GetAssetReference();
+						ControlRigPerClass.FindOrAdd(NewSource, NewControlRig);
 					}
 				}
 
 				// stop listening to the rig, store it for reuse
 				ControlRig->OnInitialized_AnyThread().RemoveAll(this);
-				ControlRigPerClass.FindOrAdd(ControlRig->GetClass(), ControlRig);
+				FControlRigAssetStrongReference NewSource = ControlRig->GetAssetReference();
+				ControlRigPerClass.FindOrAdd(NewSource, ControlRig);
 				ControlRig = nullptr;
 
 				if(NewControlRig)
@@ -436,7 +461,11 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 			// Let's make sure the GC isn't running when we try to create a new Control Rig.
 			FGCScopeGuard GCGuard;
 			
-			ControlRig = NewObject<UControlRig>(InAnimInstance->GetOwningComponent(), ExpectedClass);
+			ControlRig = RigSource.CreateInstance(InAnimInstance->GetOwningComponent());
+			if (!ControlRig)
+			{
+				return false;
+			}
 			(void)ControlRig->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 			
 			ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
@@ -465,6 +494,12 @@ bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimI
 }
 
 void FAnimNode_ControlRig::InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass)
+{
+	FControlRigAssetStrongReference Reference(InTargetClass);
+	InitializeProperties(InSourceInstance, Reference);
+}
+
+void FAnimNode_ControlRig::InitializeProperties(const UObject* InSourceInstance, FControlRigAssetStrongReference InTargetClass)
 {
 	// Full base override, no Super calling
 

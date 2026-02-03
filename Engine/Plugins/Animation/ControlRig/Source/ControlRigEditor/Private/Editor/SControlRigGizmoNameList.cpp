@@ -26,6 +26,7 @@ void SControlRigShapeNameList::Construct(const FArguments& InArgs, TArray<FRigCo
 		this->ControlKeys.Add(ControlElement->GetKey());
 	}
 	this->Blueprint = InBlueprint;
+	ensure(Blueprint);
 
 	ConstructCommon();
 }
@@ -40,6 +41,7 @@ void SControlRigShapeNameList::Construct(const FArguments& InArgs, TArray<FRigCo
 		this->ControlKeys.Add(ControlElement.GetKey());
 	}
 	this->Blueprint = InBlueprint;
+	ensure(Blueprint);
 
 	ConstructCommon();
 }

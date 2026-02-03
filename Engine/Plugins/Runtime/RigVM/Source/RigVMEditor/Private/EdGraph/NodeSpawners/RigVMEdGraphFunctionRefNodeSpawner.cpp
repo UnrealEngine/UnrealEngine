@@ -350,7 +350,7 @@ bool URigVMEdGraphFunctionRefNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObje
 			{
 				if (IRigVMEditorAssetInterface* Asset = Cast<IRigVMEditorAssetInterface>(Blueprint))
 				{
-					if (Asset->GetRigVMClientHost()->GetRigVMGraphFunctionHost() != ReferencedPublicFunctionHeader.GetFunctionHost())
+					if (Asset->GetRigVMClientHost()->GetRigVMGraphFunctionHost() != ReferencedPublicFunctionHeader.GetFunctionHostObject())
 					{
 						return true;
 					}

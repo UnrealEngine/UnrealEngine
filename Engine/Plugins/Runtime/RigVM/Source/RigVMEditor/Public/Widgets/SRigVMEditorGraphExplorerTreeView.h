@@ -668,7 +668,10 @@ private:
 
 	/** The outer graph explorer widget */
 	TWeakPtr<SRigVMEditorGraphExplorer> WeakGraphExplorer;
-
+	
+	bool bWasAddNewItemClicked = false;
+	bool bEditOnClick = true;
+	
 	friend class SRigVMEditorGraphExplorer;
 	friend class SRigVMEditorGraphExplorerItem;
 };

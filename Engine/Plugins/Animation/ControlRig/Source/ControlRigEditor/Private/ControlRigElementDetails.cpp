@@ -82,13 +82,13 @@ void RigElementKeyDetails_GetCustomizedInfo(TSharedRef<IPropertyHandle> InStruct
 		{
 			continue;
 		}
-		if (Object->IsA<UControlRigBlueprint>())
+		if (Object->Implements<UControlRigEditorAssetInterface>())
 		{
-			OutBlueprint = CastChecked<UControlRigBlueprint>(Object);
+			OutBlueprint = Object;
 			break;
 		}
 
-		OutBlueprint = Object->GetTypedOuter<UControlRigBlueprint>();
+		OutBlueprint = IControlRigEditorAssetInterface::GetInterfaceOuter(Object);
 		if(OutBlueprint)
 		{
 			break;
@@ -96,7 +96,7 @@ void RigElementKeyDetails_GetCustomizedInfo(TSharedRef<IPropertyHandle> InStruct
 
 		if(const UControlRig* ControlRig = Object->GetTypedOuter<UControlRig>())
 		{
-			OutBlueprint = Cast<UControlRigBlueprint>(ControlRig->GetClass()->ClassGeneratedBy);
+			OutBlueprint = ControlRig->GetAssetReference().GetEditorAsset();
 			if(OutBlueprint)
 			{
 				break;
@@ -121,7 +121,7 @@ void RigElementKeyDetails_GetCustomizedInfo(TSharedRef<IPropertyHandle> InStruct
 			{
 				if (UControlRig* Rig = Cast<UControlRig>(SubObject))
 				{
-					FControlRigAssetInterfacePtr Blueprint(Rig->GetClass()->ClassGeneratedBy);
+					FControlRigAssetInterfacePtr Blueprint = Rig->GetAssetReference().GetEditorAsset();
 					if (Blueprint)
 					{
 						if(Blueprint.GetObject()->GetOutermost() == Package)
@@ -176,6 +176,13 @@ FControlRigAssetInterfacePtr RigElementDetails_GetBlueprintFromHierarchy(URigHie
 		{
 			Blueprint = FControlRigAssetInterfacePtr(Rig->GetClass()->ClassGeneratedBy);
         }
+	}
+	if (Blueprint == nullptr)
+	{
+		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = IRigVMRuntimeAssetInterface::GetInterfaceOuter(InHierarchy))
+		{
+			Blueprint = RuntimeAsset->GetEditorOnlyData();
+		}
 	}
 	return Blueprint;
 }

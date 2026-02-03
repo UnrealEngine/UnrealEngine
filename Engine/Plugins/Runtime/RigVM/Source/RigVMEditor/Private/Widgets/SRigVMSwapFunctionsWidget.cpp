@@ -172,7 +172,15 @@ TArray<TSharedRef<FRigVMTreeNode>> FRigVMTreeFunctionRefAssetNode::GetChildrenIm
 		const TSoftObjectPtr<UObject> SoftObject(SoftObjectPath);
 		if(const UObject* AssetObject = SoftObject.Get())
 		{
-			if(const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(AssetObject))
+			const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(AssetObject);
+			if (!ClientHost)
+			{
+				if (TScriptInterface<const IRigVMRuntimeAssetInterface> RuntimeAsset = AssetObject)
+				{
+					ClientHost = Cast<IRigVMClientHost>(RuntimeAsset->GetEditorOnlyData());
+				}
+			}
+			if(ClientHost)
 			{
 				if(const FRigVMClient* Client = ClientHost->GetRigVMClient())
 				{
@@ -218,7 +226,7 @@ TArray<TSharedRef<FRigVMTreeNode>> FRigVMTreeFunctionRefAssetNode::GetChildrenIm
 								}
 							}
 						}
-					}						
+					}
 				}
 				
 				for(const FRigVMReferenceNodeData& ReferenceNodeData : ReferenceNodeDatas)
@@ -418,11 +426,11 @@ bool FRigVMSwapFunctionTask::Execute(const TSharedRef<FRigVMTreePhase>& InPhase)
 	{
 		if(WeakRefNode.IsValid())
 		{
-			if(UBlueprint* Blueprint = WeakRefNode.Get()->GetTypedOuter<UBlueprint>())
+			if (FRigVMEditorAssetInterfacePtr EditorAsset = IRigVMEditorAssetInterface::GetInterfaceOuter(WeakRefNode.Get()))
 			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(EditorAsset->GetAssetObjectForEditor());
 				
-				if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, true))
+				if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(EditorAsset.GetObject(), true))
 				{
 					if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
 					{
@@ -828,11 +836,17 @@ FReply SRigVMSwapFunctionsWidget::OnNodeDoubleClicked(TSharedRef<FRigVMTreeNode>
 			// force load
 			if(UObject* TopLevelObject = AssetData.GetSoftObjectPath().GetWithoutSubPath().TryLoad())
 			{
-				if(TopLevelObject->GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
+				if(TopLevelObject->GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()) || 
+					TopLevelObject->GetClass()->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
 				{
 					if(const UObject* ObjectReference = StaticLoadObject(UObject::StaticClass(), nullptr, *Node->GetPath(), nullptr))
 					{
-						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TopLevelObject);
+						UObject* EditorObject = TopLevelObject;
+						if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = TopLevelObject)
+						{
+							EditorObject = RuntimeAsset->GetEditorOnlyData();
+						}
+						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(EditorObject);
 						if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(TopLevelObject, true))
 						{
 							if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))

@@ -224,11 +224,6 @@ void FRigVMPropertyDescription::SanitizeName(FString& InString, const bool bAllo
 			C = '_';
 		}
 	}
-
-	if (bAllowSpaces)
-	{
-		InString.TrimStartAndEndInline();
-	}
 }
 
 void FRigVMPropertyDescription::SanitizeName(const bool bAllowSpaces)

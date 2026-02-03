@@ -97,6 +97,9 @@ class URigVMBlueprint : public UBlueprint, public IRigVMEditorAssetInterface, pu
 	GENERATED_UCLASS_BODY()
 
 public:
+	virtual TScriptInterface<IRigVMRuntimeAssetInterface> GetRuntimeAssetInterface() const override { return TScriptInterface<IRigVMRuntimeAssetInterface>(GetRigVMGeneratedClass()); }
+	virtual UClass* GetRuntimeAssetClass() const override { return URigVMBlueprintGeneratedClass::StaticClass(); }
+	virtual UObject* GetAssetObjectForEditor() override { return this; }
 	UE_API virtual void BeginDestroy() override;
 	virtual UObject* GetObject() override { return this; }
 	virtual TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() override { return PublicGraphFunctions; }
@@ -115,10 +118,16 @@ public:
 #if WITH_EDITORONLY_DATA
 	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif
+	
+#if WITH_EDITOR
+	UE_API static bool CopyBlueprintToAsset(URigVMBlueprint* InBlueprint, URigVMRuntimeAsset* InAsset);
+#endif
 
 protected:
-	virtual UClass* GetRigVMGeneratedClass() override { return GeneratedClass; }
+	virtual UClass* GetRigVMGeneratedClass() const { return GeneratedClass; }
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariables(bool bFallbackToBlueprint) const override;
+	virtual const UStruct* GetVariablesStruct() override { return GetRigVMBlueprintGeneratedClass(); }
+	virtual uint8* GetVariablesMemory() override { return GetRigVMBlueprintGeneratedClass()->GetVariablesMemory(); }
 	UE_API virtual FString GetVariableDefaultValue(const FName& InName, bool bFromDebuggedObject) const override;
 	UE_API virtual URigVM* GetVM(bool bCreateIfNeeded = true) const override;
 	UE_API virtual FRigVMExtendedExecuteContext* GetRigVMExtendedExecuteContext() override;
@@ -134,7 +143,7 @@ protected:
 	virtual void SetWorldBeingDebugged(UWorld* NewWorld) override { return UBlueprint::SetWorldBeingDebugged(NewWorld); }
 	UE_API virtual FRigVMDebugInfo& GetDebugInfo() override;
 	virtual TObjectPtr<URigVMEdGraph>& GetFunctionLibraryEdGraph() override { return FunctionLibraryEdGraph; }
-	UE_API virtual URigVMHost* CreateRigVMHostSuper(UObject* InOuter) override;
+	UE_API virtual URigVMHost* CreateRigVMHostSuper(UObject* InOuter, FName InName = NAME_None, EObjectFlags InFlags = RF_NoFlags) override;
 	UE_API virtual void MarkAssetAsStructurallyModified(bool bSkipDirtyAssetStatus = false) override;
 	UE_API virtual void MarkAssetAsModified(FPropertyChangedEvent PropertyChangedEvent = FPropertyChangedEvent(nullptr)) override;
 	UE_API virtual void AddUbergraphPage(URigVMEdGraph* RigVMEdGraph) override;
@@ -154,7 +163,7 @@ protected:
 	virtual TArray<TObjectPtr<UEdGraph>>& GetFunctionGraphs() override { return FunctionGraphs; }
 	virtual bool& IsReferencedObjectPathsStored() override { return ReferencedObjectPathsStored; }
 	virtual TArray<FSoftObjectPath>& GetReferencedObjectPaths() override { return ReferencedObjectPaths; }
-	virtual TArray<FName> GetSupportedEventNames() override { return SupportedEventNames; }
+	virtual TArray<FName>& GetSupportedEventNames() override { return SupportedEventNames; }
 	UE_API virtual void UpdateSupportedEventNames() override;
 	virtual TArray<FRigVMReferenceNodeData>& GetFunctionReferenceNodeData() override { return FunctionReferenceNodeData; }
 	virtual void NotifyGraphRenamedSuper(class UEdGraph* Graph, FName OldName, FName NewName) override { UBlueprint::NotifyGraphRenamed(Graph, OldName, NewName); }
@@ -185,8 +194,8 @@ public:
 	UE_API virtual void GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	virtual void SetObjectBeingDebugged(UObject* NewObject) override { IRigVMEditorAssetInterface::SetObjectBeingDebugged(NewObject); }
 	virtual void SetObjectBeingDebuggedSuper(UObject* NewObject) override { UBlueprint::SetObjectBeingDebugged(NewObject); }
-	virtual UObject* GetObjectBeingDebugged() override { return UBlueprint::GetObjectBeingDebugged(); }
-	virtual UObject* GetObjectBeingDebugged() const override { return UBlueprint::GetObjectBeingDebugged(); }
+	UE_API virtual UObject* GetObjectBeingDebugged(bool bEvenIfPendingKill = false) override;
+	virtual UObject* GetObjectBeingDebugged(bool bEvenIfPendingKill = false) const override { return const_cast<URigVMBlueprint*>(this)->GetObjectBeingDebugged(bEvenIfPendingKill); }
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;  
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
@@ -308,9 +317,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	virtual URigVMController* GetOrCreateController(URigVMGraph* InGraph = nullptr) override { return IRigVMEditorAssetInterface::GetOrCreateController(InGraph); }
 	virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph) override { return IRigVMEditorAssetInterface::GetOrCreateController(InGraph); }
-
+	
+	UE_DEPRECATED(5.8, "Use TArray<FString> GeneratePythonCommands() instead.")
+	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return TArray<FString>(); }
+	
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
-	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return IRigVMEditorAssetInterface::GeneratePythonCommands(InNewBlueprintName); }
+	virtual TArray<FString> GeneratePythonCommands() override { return IRigVMEditorAssetInterface::GeneratePythonCommands(); }
+	UE_API virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) override;
 #endif
 
 	virtual TArray<FRigVMExternalDependency> GetExternalDependenciesForCategory(const FName& InCategory) const override { return IRigVMEditorAssetInterface::GetExternalDependenciesForCategory(InCategory); }
@@ -318,6 +331,8 @@ public:
 
 	virtual bool ShouldBeMarkedDirtyUponTransaction() const override { return false; }
 	virtual FRigVMPropertyBag* GetVariablesPropertyBag() override { return nullptr; }
+	
+	virtual FRigVMDrawContainer& GetDrawContainer() override { return DrawContainer; }
 
 	
 #if WITH_EDITORONLY_DATA
@@ -388,6 +403,9 @@ protected:
 	
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Dependencies")
 	TArray<FString> RequiredPlugins;
+	
+	UPROPERTY(EditAnywhere, Category = "Drawing")
+	FRigVMDrawContainer DrawContainer;
 
 public:
 
@@ -467,8 +485,12 @@ protected:
 	UE_API virtual FName AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue = FString()) override;
 public:
 
-	UE_API virtual void OnPreVariableChange(UObject* InObject);
-	UE_API virtual void OnPostVariableChange(UBlueprint* InBlueprint);
+	FOnRigVMPreVariablesChanged OnPreVariablesChangedDelegate;
+	FOnRigVMPostVariablesChanged OnPostVariablesChangedDelegate;
+	virtual FOnRigVMPreVariablesChanged& OnPreVariablesChanged() override { return OnPreVariablesChangedDelegate; }
+	virtual FOnRigVMPostVariablesChanged& OnPostVariablesChanged() override { return OnPostVariablesChangedDelegate; }
+	UE_API virtual void HandlePreVariableChange(UObject* InObject);
+	UE_API virtual void HandlePostVariableChange(UBlueprint* InBlueprint);
 	bool bUpdatingExternalVariables;
 
 	UE_API void OnBlueprintChanged(UBlueprint* InBlueprint);

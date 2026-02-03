@@ -302,8 +302,12 @@ private:
 public:
 
 	/** The class of control rig to instantiate */
+	UPROPERTY(meta = (DeprecatedProperty))
+	TSubclassOf<UControlRig> ControlRigClass_DEPRECATED;
+	
+	/** The type of control rig to instantiate (defined by its class or ControlRigRuntimeAsset) */
 	UPROPERTY(EditAnywhere, Category = "Animation", meta = (DisallowCreateNew))
-	TSubclassOf<UControlRig> ControlRigClass;
+	FControlRigAssetStrongReference ControlRigAssetReference;
 
 	/** Deprecrated, use ControlNameMask*/
 	UPROPERTY()

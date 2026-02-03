@@ -147,7 +147,9 @@ public:
 	virtual URigVMController* GetController(const UEdGraph* InEdGraph) const = 0;
 	virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph) = 0;
 
+	UE_DEPRECATED(5.8, "Use TArray<FString> GeneratePythonCommands() instead.")
 	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName)  = 0;
+	virtual TArray<FString> GeneratePythonCommands()  = 0;
 
 	virtual void SetupPinRedirectorsForBackwardsCompatibility() = 0;
 
@@ -415,6 +417,7 @@ private:
 	friend class URigVMBlueprint;
 	friend class IRigVMEditorAssetInterface;
 	friend class FRigVMExampleAssetActions;
+	friend class FControlRigAssetActions;
 };
 
 template<>

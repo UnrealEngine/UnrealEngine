@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ControlRigAssetReference.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
@@ -63,6 +64,7 @@ namespace UE::ControlRigEditor
 
 		/** Adds a new module to the rig. Returns the name of the new module or NAME_None if the module could not be added */
 		FName AddModule(UClass* InClass, const FName& InParentModuleName);
+		FName AddModule(const FControlRigAssetStrongReference& InSource, const FName& InParentModuleName);
 
 		/** Deletes modules given an array of module names */
 		void DeleteModules(const TArray<FName>& ModuleNames);
@@ -116,7 +118,7 @@ namespace UE::ControlRigEditor
 		const FRigModuleReference* FindModule(const FName& ModuleName) const;
 
 		/** Returns the module class of the module */
-		TSoftClassPtr<UControlRig> GetModuleClass(const FName& ModuleName) const;
+		FControlRigAssetSoftReference GetModuleAssetReference(const FName& ModuleName) const;
 
 	private:
 		/** Gets the name of the module and its children recursively */

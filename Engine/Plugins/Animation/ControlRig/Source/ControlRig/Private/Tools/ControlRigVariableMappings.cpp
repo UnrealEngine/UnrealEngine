@@ -50,11 +50,8 @@ void SetVariableValue(FRigVMExternalVariable& InVariable, const uint8* InValuePt
 } // end namespace AnimNodeLocals
 
 
-void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceClass
-	, UObject* TargetInstance
-	, UClass* InTargetClass
-	, const TArray<FName>& InSourcePropertyNames
-	, TArray<FName>& InDestPropertyNames)
+void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceClass, UObject* TargetInstance,
+	FControlRigAssetStrongReference InTargetClass, const TArray<FName>& InSourcePropertyNames, TArray<FName>& InDestPropertyNames)
 {
 	const bool bUseFunctions = AnimNodeLocals::bUseFunctions;
 
@@ -98,6 +95,17 @@ void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceCla
 			}
 		}
 	}
+}
+
+void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceClass
+                                                       , UObject* TargetInstance
+                                                       , UClass* InTargetClass
+                                                       , const TArray<FName>& InSourcePropertyNames
+                                                       , TArray<FName>& InDestPropertyNames)
+{
+	FControlRigAssetStrongReference TargetSource;
+	TargetSource.Set(TSubclassOf<UControlRig>(InTargetClass));
+	InitializeProperties(InSourceClass, TargetInstance, TargetSource, InSourcePropertyNames, InDestPropertyNames);
 }
 
 bool FControlRigVariableMappings::RequiresInitAfterConstruction() const

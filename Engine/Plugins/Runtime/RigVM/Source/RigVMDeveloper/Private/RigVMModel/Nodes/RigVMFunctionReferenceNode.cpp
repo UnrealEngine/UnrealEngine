@@ -298,7 +298,7 @@ void URigVMFunctionReferenceNode::UpdateFunctionHeaderFromHost()
 
 const FRigVMGraphFunctionData* URigVMFunctionReferenceNode::GetReferencedFunctionData(bool bLoadIfNecessary) const
 {
-	if (IRigVMGraphFunctionHost* Host = ReferencedFunctionHeader.GetFunctionHost(bLoadIfNecessary))
+	if (TScriptInterface<IRigVMGraphFunctionHost> Host = ReferencedFunctionHeader.GetFunctionHostObject(bLoadIfNecessary))
 	{
 		return Host->GetRigVMGraphFunctionStore()->FindFunction(ReferencedFunctionHeader.LibraryPointer);
 	}
@@ -312,6 +312,14 @@ TArray<FRigVMTag> URigVMFunctionReferenceNode::GetVariantTags() const
 		return Data->Header.Variant.Tags;
 	}
 	return GetReferencedFunctionHeader().Variant.Tags;
+}
+
+FRigVMReferenceNodeData URigVMFunctionReferenceNode::GetReferenceNodeData() const
+{
+	FRigVMReferenceNodeData NodeData;
+	NodeData.ReferenceNodePath = TSoftObjectPtr<const URigVMFunctionReferenceNode>(this).ToString();
+	NodeData.ReferencedFunctionIdentifier = GetReferencedFunctionHeader().LibraryPointer;
+	return NodeData;
 }
 
 FString URigVMFunctionReferenceNode::GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const

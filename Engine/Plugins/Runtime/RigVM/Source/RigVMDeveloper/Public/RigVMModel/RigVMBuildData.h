@@ -28,39 +28,6 @@ struct FRigVMFunctionReferenceArray
 	TArray< TSoftObjectPtr<URigVMFunctionReferenceNode> > FunctionReferences;
 };
 
-USTRUCT()
-struct FRigVMReferenceNodeData
-{
-	GENERATED_BODY();
-
-public:
-	
-	FRigVMReferenceNodeData()
-		:ReferenceNodePath(), ReferencedFunctionIdentifier()
-	{}
-
-	UE_API FRigVMReferenceNodeData(URigVMFunctionReferenceNode* InReferenceNode);
-
-	UPROPERTY()
-	FString ReferenceNodePath;
-
-	UPROPERTY(meta=(DeprecatedProperty))
-	FString ReferencedFunctionPath_DEPRECATED;
-	
-	UPROPERTY(meta=(DeprecatedProperty))
-	FRigVMGraphFunctionHeader ReferencedHeader_DEPRECATED;
-
-	UPROPERTY()
-	FRigVMGraphFunctionIdentifier ReferencedFunctionIdentifier;
-
-	UE_API TSoftObjectPtr<URigVMFunctionReferenceNode> GetReferenceNodeObjectPath();
-	UE_API URigVMFunctionReferenceNode* GetReferenceNode();
-
-private:
-
-	TSoftObjectPtr<URigVMFunctionReferenceNode> ReferenceNodePtr;
-};
-
 /**
  * The Build Data is used to store transient / intermediate build information
  * for the RigVM graph to improve the user experience.

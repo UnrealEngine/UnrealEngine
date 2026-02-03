@@ -26,6 +26,10 @@ class UAnimGraphNode_ControlRig : public UAnimGraphNode_CustomProperty
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostReconstructNode() override;
 	virtual void PreloadRequiredAssets() override;
+	virtual UObject* GetJumpTargetForDoubleClick() const override;
+	virtual UStruct* GetTargetSkeletonStruct() const override;
+	virtual UStruct* GetTargetStruct() const override;
+	virtual FControlRigAssetStrongReference GetTargetAssetReference() const;
 
 private:
 	// UEdGraphNode interface

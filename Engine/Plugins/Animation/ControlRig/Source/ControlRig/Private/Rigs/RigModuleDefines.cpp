@@ -16,9 +16,21 @@ FModuleReferenceData::FModuleReferenceData(const FRigModuleReference* InModule)
 	if (InModule)
 	{
 		ModulePath = InModule->GetModulePath();
-		if (InModule->Class.IsValid())
+		if (InModule->ControlRigAssetReference.IsValid())
 		{
-			ReferencedModule = InModule->Class.Get();
+			ReferencedModuleAsset = InModule->ControlRigAssetReference;
+		}
+	}
+}
+
+void FModuleReferenceData::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (ReferencedModule_DEPRECATED.IsValid())
+		{
+			ReferencedModuleAsset.Set(TSoftClassPtr<UControlRig>(ReferencedModule_DEPRECATED));
+			ReferencedModule_DEPRECATED.Reset();
 		}
 	}
 }

@@ -886,9 +886,16 @@ void URigHierarchy::Reset_Impl(bool bResetElements)
 
 void URigHierarchy::ForEachListeningHierarchy(TFunctionRef<void(const FRigHierarchyListener&)> PerListeningHierarchyFunction)
 {
+	CleanupListeningHierarchies();
 	for(int32 Index = 0; Index < ListeningHierarchies.Num(); Index++)
 	{
-		PerListeningHierarchyFunction(ListeningHierarchies[Index]);
+		if (ListeningHierarchies.IsValidIndex(Index))
+		{
+			if (ListeningHierarchies[Index].Hierarchy.IsValid())
+			{
+				PerListeningHierarchyFunction(ListeningHierarchies[Index]);
+			}
+		}
 	}
 }
 
@@ -994,7 +1001,7 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 				int32 StructureSize = 0;
 
 				const int32 Count = InHierarchy->ElementsPerType[ElementTypeIndex].Num();
-				if(Count)
+				if(Count && ElementType != ERigElementType::Connector && ElementType != ERigElementType::Socket)
 				{
 					FRigBaseElement* ElementMemory = MakeElement(ElementType, Count, &StructureSize);
 					verify(StructureSize == StructureSizePerType[ElementTypeIndex]);
@@ -1017,12 +1024,24 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 				const FRigElementKey& Key = Source->Key;
 
 				const int32 ElementTypeIndex = RigElementTypeToFlatIndex(Key.Type);
-		
-				const int32 SubIndex = Num(Key.Type);
+				const ERigElementType ElementType = FlatIndexToRigElementType(ElementTypeIndex);
+				
+				FRigBaseElement* Target = nullptr;
+				if (ElementType == ERigElementType::Connector || ElementType == ERigElementType::Socket)
+				{
+					Target = MakeElement(ElementType, 1);
+					Target->SubIndex = 0;
+				}
+				else
+				{
+					const int32 SubIndex = Num(Key.Type);
 
-				const int32 StructureSize = StructureSizePerType[ElementTypeIndex];
-				check(NewElementsPerType[ElementTypeIndex] != nullptr);
-				FRigBaseElement* Target = reinterpret_cast<FRigBaseElement*>(&NewElementsPerType[ElementTypeIndex][StructureSize * SubIndex]);
+					const int32 StructureSize = StructureSizePerType[ElementTypeIndex];
+					check(NewElementsPerType[ElementTypeIndex] != nullptr);
+					Target = reinterpret_cast<FRigBaseElement*>(&NewElementsPerType[ElementTypeIndex][StructureSize * SubIndex]);
+					Target->SubIndex = SubIndex;
+				}
+		
 
 				Target->InitializeFrom(Source);
 
@@ -1030,7 +1049,6 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 				NumDirtyStates += Target->GetNumTransforms();
 				NumCurves += Target->GetNumCurves();
 
-				Target->SubIndex = SubIndex;
 				Target->Index = Elements.Add(Target);
 				Target->ComponentIndices.Reset();
 
@@ -1452,6 +1470,15 @@ void URigHierarchy::UnregisterListeningHierarchy(URigHierarchy* InHierarchy)
 void URigHierarchy::ClearListeningHierarchy()
 {
 	ListeningHierarchies.Reset();
+}
+
+void URigHierarchy::CleanupListeningHierarchies()
+{
+	ListeningHierarchies = ListeningHierarchies.FilterByPredicate([](const URigHierarchy::FRigHierarchyListener& Listener)
+		{
+			return Listener.Hierarchy.IsValid() && 
+					!Listener.Hierarchy->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_MirroredGarbage);
+		});
 }
 #endif
 
@@ -4941,7 +4968,7 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigNoti
 				ForEachListeningHierarchy([this, InNotifType, InElement](const FRigHierarchyListener& Listener)
 				{
 					if (URigHierarchy* ListeningHierarchy = Listener.Hierarchy.Get())
-					{			
+					{
 						if(const FRigBaseElement* ListeningElement = ListeningHierarchy->Find( InElement->GetKey()))
 						{
 							ListeningHierarchy->Notify(InNotifType, ListeningElement);

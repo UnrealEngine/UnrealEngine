@@ -101,7 +101,7 @@ TArray<FRigVMVariantRef> FRigVMVariantDetailCustomization::GetVariantRefs() cons
 	{
 		const FRigVMVariant& Variant = BlueprintBeingCustomized->GetAssetVariant();
 		TArray<FRigVMVariantRef> Variants = URigVMBuildData::Get()->FindAssetVariantRefs(Variant.Guid);
-		const FRigVMVariantRef MyVariantRef = FRigVMVariantRef(BlueprintBeingCustomized->GetObject()->GetPathName(), BlueprintBeingCustomized->GetAssetVariant());
+		const FRigVMVariantRef MyVariantRef = BlueprintBeingCustomized->GetAssetVariantRef();
 		Variants.RemoveAll([MyVariantRef](const FRigVMVariantRef& VariantRef) -> bool
 		{
 			return VariantRef == MyVariantRef;

@@ -32,7 +32,7 @@ bool FControlRigIOMapping::CreateVariableMappingWidget(IDetailLayoutBuilder& Det
 		return false;
 	}
 	
-	if (GetTargetClass() == nullptr)
+	if (!GetTargetAssetReference().IsValid())
 	{
 		return false;
 	}
@@ -82,20 +82,18 @@ void FControlRigIOMapping::RebuildExposedProperties()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	const URigVMBlueprintGeneratedClass* TargetClass = Cast<URigVMBlueprintGeneratedClass>(GetTargetClass());
-	if (TargetClass)
-	{
-		if (const UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(TargetClass->ClassGeneratedBy))
-		{
-			if (RigBlueprint->HasAllFlags(RF_NeedPostLoad))
-			{
-				return;
-			}
-		}
-	}
-	else
+	const FControlRigAssetStrongReference RigSource = GetTargetAssetReference();
+	if (!RigSource.IsValid())
 	{
 		return;
+	}
+	
+	if (UObject* EditorAsset = RigSource.GetEditorAsset())
+	{
+		if (EditorAsset->HasAllFlags(RF_NeedPostLoad))
+		{
+			return;
+		}
 	}
 
 	TSet<FName> OldOptionalPinNames;
@@ -112,10 +110,10 @@ void FControlRigIOMapping::RebuildExposedProperties()
 	CustomPinProperties.Reset();
 
 	// go through exposed properties, and clean up
-	GetVariables(TargetClass, true, bIgnoreVariablesWithNoMemory, InputVariables);
+	GetVariables(RigSource, true, bIgnoreVariablesWithNoMemory, InputVariables);
 	// we still update OUtputvariables
 	// we don't want output to be exposed
-	GetVariables(TargetClass, false, bIgnoreVariablesWithNoMemory, OutputVariables);
+	GetVariables(RigSource, false, bIgnoreVariablesWithNoMemory, OutputVariables);
 
 	// clear IO variables that don't exist anymore
 	auto ClearInvalidMapping = [](const TMap<FName, FRigVMExternalVariable>& InVariables, TMap<FName, FName>& InOutMapping)
@@ -171,16 +169,19 @@ void FControlRigIOMapping::SetIOMapping(bool bInput, const FName& SourceProperty
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	const UClass* TargetClass = GetTargetClass();
-	if (TargetClass)
+	const FControlRigAssetStrongReference& TargetSource = GetTargetAssetReference();
+	if (TargetSource.IsValid())
 	{
-		const UControlRig* CDO = TargetClass->GetDefaultObject<UControlRig>();
-		if (CDO)
+		TMap<FName, FName>& MappingData = (bInput) ? InputMapping : OutputMapping;
+		TArray<FRigVMExternalVariable> ExternalVariables = TargetSource.GetExternalVariables();
+		FRigVMExternalVariable* Variable = ExternalVariables.FindByPredicate([SourceProperty](const FRigVMExternalVariable& Variable)
+			{
+				return Variable.GetName() == SourceProperty;
+			});
+		if (Variable)
 		{
-			TMap<FName, FName>& MappingData = (bInput) ? InputMapping : OutputMapping;
-
 			// if it's valid as of now, we add it
-			bool bIsReadOnly = CDO->GetPublicVariableByName(SourceProperty).IsReadOnly();
+			bool bIsReadOnly = Variable->IsReadOnly();
 			if (!bInput || !bIsReadOnly)
 			{
 				if (TargetCurve == NAME_None)
@@ -287,25 +288,25 @@ void FControlRigIOMapping::OnPropertyExposeCheckboxChanged(ECheckBoxState NewSta
 
 const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::GetControls() const
 {
-	const UClass* ControlRigClass = GetTargetClass();
+	const FControlRigAssetStrongReference ControlRigAssetReference = GetTargetAssetReference();
 	USkeleton* TargetSkeleton = GetTargetSkeleton();
-	return RigControlsData.GetControls(ControlRigClass, TargetSkeleton);
+	return RigControlsData.GetControls(ControlRigAssetReference, TargetSkeleton);
 }
 
-const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigControlsData::GetControls(const UClass* ControlRigClass, USkeleton* TargetSkeleton) const
+const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigControlsData::GetControls(const FControlRigAssetStrongReference& ControlRigAssetReference, USkeleton* TargetSkeleton) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if (ControlsInfoClass != ControlRigClass)
+	if (ControlsInfoAssetReference != ControlRigAssetReference)
 	{
 		ControlsInfo.Reset();
-		ControlsInfoClass = ControlRigClass;
+		ControlsInfoAssetReference = ControlRigAssetReference;
 
-		if (ControlRigClass)
+		if (ControlRigAssetReference.IsValid())
 		{
 			if (TargetSkeleton != nullptr)
 			{
-				UControlRig* TemplateRig = NewObject<UControlRig>(GetTransientPackage(), ControlRigClass, NAME_None, RF_Transient);
+				UControlRig* TemplateRig = ControlRigAssetReference.CreateInstance(GetTransientPackage(), NAME_None, RF_Transient);
 				TemplateRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
 				TemplateRig->GetObjectBinding()->BindToObject(TargetSkeleton);
 				TemplateRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, TemplateRig->GetObjectBinding()->GetBoundObject());
@@ -344,31 +345,26 @@ const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigCon
 	return ControlsInfo;
 }
 
-void FControlRigIOMapping::GetVariables(const UClass* TargetClass, bool bInput, bool bIgnoreVariablesWithNoMemory, TMap<FName, FRigVMExternalVariable>& OutVariables)
+void FControlRigIOMapping::GetVariables(const FControlRigAssetStrongReference& TargetSource, bool bInput, bool bIgnoreVariablesWithNoMemory, TMap<FName, FRigVMExternalVariable>& OutVariables)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	OutVariables.Reset();
 
-	if (TargetClass != nullptr)
+	if (TargetSource.IsValid())
 	{
-		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(TargetClass->ClassGeneratedBy))
+		TArray<FRigVMExternalVariable> ExternalVariables = TargetSource.GetExternalVariables();
+		for (FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 		{
-			//RigBlueprint->CleanupVariables();
-			UControlRig* ControlRig = TargetClass->GetDefaultObject<UControlRig>();
-			if (ControlRig)
+			if (ExternalVariable.IsPublic())
 			{
-				const TArray<FRigVMExternalVariable>& PublicVariables = ControlRig->GetPublicVariables();
-				for (const FRigVMExternalVariable& PublicVariable : PublicVariables)
+				if (!bInput || !ExternalVariable.IsReadOnly())
 				{
-					if (!bInput || !PublicVariable.IsReadOnly())
+					if (bIgnoreVariablesWithNoMemory && ExternalVariable.GetMemory() == nullptr)
 					{
-						if (bIgnoreVariablesWithNoMemory && PublicVariable.GetMemory() == nullptr)
-						{
-							continue;
-						}
-						OutVariables.Add(PublicVariable.GetName(), PublicVariable);
+						continue;
 					}
+					OutVariables.Add(ExternalVariable.GetName(), ExternalVariable);
 				}
 			}
 		}
@@ -487,7 +483,12 @@ void FControlRigIOMapping::CreateVariableMapping(const FString& FilteredText, TA
 
 const UClass* FControlRigIOMapping::GetTargetClass() const
 {
-	return (OnGetTargetClassDelegate.IsBound()) ? OnGetTargetClassDelegate.Execute() : nullptr;
+	return nullptr;
+}
+
+FControlRigAssetStrongReference FControlRigIOMapping::GetTargetAssetReference() const
+{
+	return (OnGetTargetAssetReferenceDelegate.IsBound()) ? OnGetTargetAssetReferenceDelegate.Execute() : nullptr;
 }
 
 USkeleton* FControlRigIOMapping::GetTargetSkeleton() const

@@ -80,7 +80,6 @@
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "Widgets/SRigVMGraphPinVariableBinding.h"
-#include "ControlRigPythonLogDetails.h"
 #include "Dialog/SCustomDialog.h"
 #include "Sequencer/MovieSceneControlRigSpaceChannel.h"
 #include "SequencerChannelInterface.h"
@@ -109,6 +108,9 @@
 #if WITH_RIGVMLEGACYEDITOR
 #include "Editor/ControlRigLegacyEditor.h"
 #endif
+#include "ControlRigAssetActions.h"
+#include "ControlRigRuntimeAsset.h"
+#include "ControlRigAssetReferenceDetails.h"
 #include "Editor/ControlRigNewEditor.h"
 #include "Graph/ControlRigGraphSchema.h"
 #include "Misc/LevelSequencePlaybackContext.h"
@@ -154,8 +156,6 @@ void FControlRigEditorModule::StartupModule()
 	ClassesToUnregisterOnShutdown.Add(UControlRig::StaticClass()->GetFName());
 	PropertyEditorModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FRigModuleInstanceDetails::MakeInstance));
 
-	ClassesToUnregisterOnShutdown.Add(UControlRig::StaticClass()->GetFName());
-
 	const FName PropertyEditorModuleName("PropertyEditor");
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditorModuleName);
 
@@ -163,9 +163,6 @@ void FControlRigEditorModule::StartupModule()
 	PropertiesToUnregisterOnShutdown.Reset();
 	PropertiesToUnregisterOnShutdown.Add(FRigVMCompileSettings::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRigVMCompileSettingsDetails::MakeInstance));
-
-	PropertiesToUnregisterOnShutdown.Add(FRigVMPythonSettings::StaticStruct()->GetFName());
-	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigPythonLogDetails::MakeInstance));
 
 	PropertiesToUnregisterOnShutdown.Add(FRigVMDrawContainer::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigDrawContainerDetails::MakeInstance));
@@ -195,6 +192,12 @@ void FControlRigEditorModule::StartupModule()
 
 	PropertiesToUnregisterOnShutdown.Add(FRigUnit_HierarchyAddControl_ShapeSettings::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigShapeSettingsDetails::MakeInstance));
+	
+	PropertiesToUnregisterOnShutdown.Add(FControlRigAssetSoftReference::StaticStruct()->GetFName());
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigAssetReferenceDetails::MakeInstance));
+	
+	PropertiesToUnregisterOnShutdown.Add(FControlRigAssetStrongReference::StaticStruct()->GetFName());
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigAssetReferenceDetails::MakeInstance));
 
 
 	// Register asset tools
@@ -206,6 +209,7 @@ void FControlRigEditorModule::StartupModule()
 		};
 
 	RegisterAssetTypeAction(MakeShareable(new FControlRigBlueprintActions()));
+	RegisterAssetTypeAction(MakeShareable(new FControlRigAssetActions()));
 	RegisterAssetTypeAction(MakeShareable(new FControlRigShapeLibraryActions()));
 
 	// Register sequencer track editor
@@ -256,8 +260,15 @@ void FControlRigEditorModule::StartupModule()
 		FGetSkeletalMeshFromAssetDelegate::CreateStatic(&FControlRigBlueprintActions::GetSkeletalMeshFromControlRigBlueprint),
 		FPostSkeletalMeshActorSpawnedDelegate::CreateStatic(&FControlRigBlueprintActions::PostSpawningSkeletalMeshActor)
 	);
+	
+	UActorFactorySkeletalMesh::RegisterDelegatesForAssetClass(
+		UControlRigRuntimeAsset::StaticClass(),
+		FGetSkeletalMeshFromAssetDelegate::CreateStatic(&FControlRigAssetActions::GetSkeletalMeshFromControlRigAsset),
+		FPostSkeletalMeshActorSpawnedDelegate::CreateStatic(&FControlRigAssetActions::PostSpawningSkeletalMeshActor)
+	);
 
 	UThumbnailManager::Get().RegisterCustomRenderer(UControlRigBlueprint::StaticClass(), UControlRigThumbnailRenderer::StaticClass());
+	UThumbnailManager::Get().RegisterCustomRenderer(UControlRigRuntimeAsset::StaticClass(), UControlRigThumbnailRenderer::StaticClass());
 	//UThumbnailManager::Get().RegisterCustomRenderer(UControlRigPoseAsset::StaticClass(), UControlRigPoseThumbnailRenderer::StaticClass());
 
 	bFilterAssetBySkeleton = true;
@@ -299,6 +310,55 @@ void FControlRigEditorModule::StartupModule()
 
 	SpaceCustomChannelGuid = UMovieSceneSectionExtensions::SetGetCustomChannelsFunction(RegisterSpaceChannel);
 	ConstraintCustomChannelGuid = UMovieSceneSectionExtensions::SetGetCustomChannelsFunction(RegisterConstraintChannel);
+	
+	if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu"))
+	{
+		if (FToolMenuSection* Section = Menu->FindSection("CommonAssetActions"))
+		{
+			Section->AddDynamicEntry("CreateControlRigAsset", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+			{
+				if (!CVarRigVMBlueprintIndependentAssets->GetBool())
+				{
+					return;
+				}
+				
+				UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>();
+				if (Context)
+				{
+					TArray<FAssetData> SelectedAssets = Context->SelectedAssets;
+					if (SelectedAssets.Num() != 1)
+					{
+						// We only expect a single asset
+						return;
+					}
+
+					const FAssetData& SelectedAssetData = SelectedAssets[0];
+					if (SelectedAssetData.GetClass() != UControlRigBlueprint::StaticClass())
+					{
+						// We aren't dealing with a URigVMExampleBlueprint 
+						return;
+					}
+
+					
+					FSoftObjectPath SoftObjectPath = SelectedAssetData.GetSoftObjectPath();
+					InSection.AddMenuEntry("CreateAsset", LOCTEXT("CreateAsset", "Create Control Rig asset"), LOCTEXT("CreateAsset_ToolTip", "Create a Control Rig blueprint-independent asset from this blueprint"), FSlateIcon(FRigVMEditorStyle::Get().GetStyleSetName(), "RigVM", "RigVM.Unit"), FExecuteAction::CreateLambda([SoftObjectPath]()
+						{
+							// Perform the load from within our lambda since this can be expensive, and should not be done speculatively
+							UObject* SelectedObject = SoftObjectPath.TryLoad();
+							if (!SelectedObject)
+							{
+								return;
+							}
+
+							if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(SelectedObject))
+							{
+								FControlRigAssetActions::CreateNewControlRigAsset(Blueprint);
+							}
+						}));
+				}
+			}));
+		}
+	}
 
 }
 
@@ -374,6 +434,10 @@ void FControlRigEditorModule::ShutdownModule()
 
 UClass* FControlRigEditorModule::GetRigVMAssetClass() const
 {
+	if (CVarRigVMBlueprintIndependentAssets->GetBool())
+	{
+		return UControlRigRuntimeAsset::StaticClass();
+	}
 	return UControlRigBlueprint::StaticClass();
 }
 
@@ -1582,11 +1646,18 @@ TSharedRef<IControlRigEditor> FControlRigEditorModule::CreateControlRigEditor(co
 	
 }
 
+TSharedRef<IControlRigEditor> FControlRigEditorModule::CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigRuntimeAsset* InAsset)
+{
+	TSharedRef< FControlRigEditor > NewControlRigEditor(new FControlRigEditor());
+	NewControlRigEditor->InitRigVMEditor(Mode, InitToolkitHost, InAsset->GetEditorOnlyData());
+	return NewControlRigEditor;
+}
+
 FControlRigClassFilter::FControlRigClassFilter(bool bInCheckSkeleton, bool bInCheckAnimatable, bool bInCheckInversion, USkeleton* InSkeleton) :	bFilterAssetBySkeleton(bInCheckSkeleton),
-	bFilterExposesAnimatableControls(bInCheckAnimatable),
-	bFilterInversion(bInCheckInversion),
-	Skeleton(InSkeleton),
-	AssetRegistry(FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get())
+                                                                                                                                              bFilterExposesAnimatableControls(bInCheckAnimatable),
+                                                                                                                                              bFilterInversion(bInCheckInversion),
+                                                                                                                                              Skeleton(InSkeleton),
+                                                                                                                                              AssetRegistry(FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get())
 {
 }
 

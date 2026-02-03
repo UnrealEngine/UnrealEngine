@@ -711,7 +711,8 @@ public:
 	template<typename ExecuteContextType = FRigVMExecuteContext>
 	ExecuteContextType& GetPublicData()
 	{
-		check(PublicDataScope.GetStruct()->IsChildOf(ExecuteContextType::StaticStruct()));
+		const UStruct* PublicDataStruct = PublicDataScope.GetStruct();
+		check(PublicDataStruct == ExecuteContextType::StaticStruct() || PublicDataStruct->IsChildOf(ExecuteContextType::StaticStruct()));
 		return *(ExecuteContextType*)PublicDataScope.GetStructMemory();
 	}
 

@@ -143,7 +143,7 @@ void FRigVMEditorBase::UnbindEditor()
 		// the callback finishes, so the open editor action will fail. In that case, let's make sure we
 		// detect a reopen requested, and open the editor again on the next tick.
 		bRequestedReopen = false;
-		FSoftObjectPath AssetToReopen = RigVMBlueprint->GetObject();
+		FSoftObjectPath AssetToReopen = RigVMBlueprint->GetAssetObjectForEditor();
 		GEditor->GetTimerManager()->SetTimerForNextTick([AssetToReopen]()
 		{
 			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetToReopen);
@@ -198,14 +198,7 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 
 	// Build up a list of objects being edited in this asset editor
 	TArray<UObject*> ObjectsBeingEdited;
-	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = InRigVMBlueprint->GetRuntimeAssetInterface())
-	{
-		ObjectsBeingEdited.Add(RuntimeAsset.GetObject());
-	}
-	else
-	{
-		ObjectsBeingEdited.Add(InRigVMBlueprint.GetObject());
-	}
+	ObjectsBeingEdited.Add(InRigVMBlueprint.GetObject());
 
 	// Initialize the asset editor and spawn tabs
 	const bool bCreateDefaultStandaloneMenu = true;
@@ -553,11 +546,6 @@ FRigVMEditorAssetInterfacePtr FRigVMEditorBase::GetRigVMAssetInterface() const
 		if (Obj->Implements<URigVMEditorAssetInterface>()) 
 		{
 			return Obj;
-		}
-		else if (Obj->Implements<URigVMRuntimeAssetInterface>())
-		{
-			TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = Obj;
-			return RuntimeAsset->GetEditorOnlyData();
 		}
 	}
 	return nullptr;
@@ -2626,14 +2614,10 @@ void FRigVMEditorBase::HandleJumpToHyperlink(const UObject* InSubject)
 		{
 			if(OtherAsset != RigBlueprint.GetInterface())
 			{
-				UObject* OtherAssetObject = OtherAsset->GetObject();
-				if (TScriptInterface<IRigVMRuntimeAssetInterface> OtherRuntimeAsset = OtherAsset->GetRuntimeAssetInterface())
-				{
-					OtherAssetObject = OtherRuntimeAsset.GetObject();
-				}
+				UObject* OtherAssetObject = OtherAsset->GetAssetObjectForEditor();
 				if (GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(OtherAssetObject))
 				{
-					IAssetEditorInstance* OtherEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(OtherAssetObject, /*bFocusIfOpen =*/true);
+					IAssetEditorInstance* OtherEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(OtherAsset->GetObject(), /*bFocusIfOpen =*/true);
 					if (FRigVMEditorBase* OtherRigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(OtherEditor))
 					{
 						OtherRigVMEditor->HandleJumpToHyperlink(NodeToJumpTo);
@@ -2689,8 +2673,10 @@ void FRigVMEditorBase::UpdateRigVMHost()
 	FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 
 	{
+		bool bClearedHost = false;
 		if (URigVMHost* CurrentHost = GetRigVMHost())
 		{
+			bClearedHost = true;
 			UpdateRigVMHost_PreClearOldHost(CurrentHost);
 
 			if(!IsValid(CurrentHost))
@@ -2701,7 +2687,7 @@ void FRigVMEditorBase::UpdateRigVMHost()
 			// if this control rig is from a temporary step,
 			// for example the reinstancing class, clear it 
 			// and create a new one!
-			if (CurrentHost->GetClass() != Blueprint->GetRigVMGeneratedClass())
+			if (!Blueprint->GetRuntimeAssetInterface()->IsObjectInstanceOfAsset(CurrentHost))
 			{
 				SetHost(nullptr);
 			}
@@ -2729,6 +2715,7 @@ void FRigVMEditorBase::UpdateRigVMHost()
 
 		if(!bIsCompilingThroughUI)
 		{
+			TGuardValue<bool> UICompilationGuard(bIsCompilingThroughUI, true);
 			Blueprint->GetObject()->SetFlags(RF_Transient);
 			Blueprint->RecompileVM();
 			Blueprint->GetObject()->ClearFlags(RF_Transient);
@@ -4674,7 +4661,7 @@ void FRigVMEditorBase::OnRequestFindNodeReferences(const UE::RigVMEditor::FRigVM
 		return;
 	}
 
-	UClass* GeneratedClass = Params.WeakRigVMAsset.Get()->GetRigVMGeneratedClass();
+	TScriptInterface<IRigVMRuntimeAssetInterface> GeneratedClass = Params.WeakRigVMAsset.Get()->GetRuntimeAssetInterface();
 	const URigVMNode* Node = Params.WeakEdGraphNode.IsValid() ? Params.WeakEdGraphNode->GetModelNode() : nullptr;
 	if (!GeneratedClass ||
 		!Node)

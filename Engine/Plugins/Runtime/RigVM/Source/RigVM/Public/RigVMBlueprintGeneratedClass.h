@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RigVMRuntimeAsset.h"
 #include "UObject/ObjectMacros.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "RigVMCore/RigVM.h"
@@ -13,7 +14,7 @@
 
 
 UCLASS(MinimalAPI)
-class URigVMBlueprintGeneratedClass : public UBlueprintGeneratedClass, public IRigVMGraphFunctionHost
+class URigVMBlueprintGeneratedClass : public UBlueprintGeneratedClass, public IRigVMGraphFunctionHost, public IRigVMRuntimeAssetInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -33,6 +34,37 @@ public:
 	// IRigVMGraphFunctionHost interface
 	virtual const FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() const override { return &GraphFunctionStore; }
 	virtual FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() override { return &GraphFunctionStore; }
+	
+	// IRigVMRuntimeAssetInterface implementation
+#if WITH_EDITORONLY_DATA
+	virtual UObject* GetEditorOnlyData() override { return ClassGeneratedBy; }
+	virtual const UObject* GetEditorOnlyData() const override { return ClassGeneratedBy; }
+#endif
+	UE_API virtual UClass* GetRigVMHostClass() const override;
+	virtual URigVM* GetVM() override { return GetDefaultObject<URigVMHost>()->GetVM(); }
+	virtual TArray<FRigVMExternalVariable> GetExternalVariables() override { return GetDefaultObject<URigVMHost>()->GetExternalVariables(); }
+	virtual const UStruct* GetVariablesStruct() override { return this; }
+	virtual uint8* GetVariablesMemory() override { return reinterpret_cast<uint8*>(GetDefaultObject()); }
+	virtual FProperty* FindGeneratedPropertyByName(const FName& InName) override { return FindPropertyByName(InName); }
+	virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() override { return GetDefaultObject<URigVMHost>()->VMRuntimeSettings;}
+	virtual FRigVMVariant& GetAssetVariant() override { return AssetVariant; }
+	virtual TMap<FString, FSoftObjectPath>& GetUserDefinedStructGuidToPathName() override { return GetDefaultObject<URigVMHost>()->UserDefinedStructGuidToPathName; }
+	virtual TMap<FString, FSoftObjectPath>& GetUserDefinedEnumToPathName() override { return GetDefaultObject<URigVMHost>()->UserDefinedEnumToPathName; }
+	virtual TSet<TObjectPtr<UObject>>& GetUserDefinedTypesInUse() override { return GetDefaultObject<URigVMHost>()->UserDefinedTypesInUse; }
+	virtual TArray<FName>& GetSupportedEventNames() override { return SupportedEventNames; }
+	UE_API virtual void UpdateSupportedEventNames() override;
+	UE_API virtual TArray<UObject*> GetArchetypeInstances(bool bIncludeDerivedClass) const override;
+	virtual FRigVMExtendedExecuteContext* GetRigVMExtendedExecuteContext() override { return &GetDefaultObject<URigVMHost>()->GetRigVMExtendedExecuteContext(); }
+	virtual void RemoveInstance(UObject* InInstance) override {}
+	virtual URigVMHost* InstantiateObject(UObject* InOuter, FName InName, EObjectFlags InFlags) override { return NewObject<URigVMHost>(InOuter, this, InName, InFlags); }
+	virtual bool InitializeInstance(URigVMHost* InInstance) override { return true; }
+	UE_API virtual bool InitializeVariables(URigVMHost* InInstance) override;
+	virtual bool IsObjectInstanceOfAsset(URigVMHost* InInstance) override { return InInstance->IsA(this); }
+	virtual FRigVMDrawContainer& GetDrawContainer() override { return GetDefaultObject<URigVMHost>()->DrawContainer; }
+	virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override { return GetDefaultObject<URigVMHost>()->GetAssetUserDataArray(); }
+#if WITH_EDITOR
+	virtual FRigVMDebugInfo& GetDebugInfo() override { return GetDefaultObject<URigVMHost>()->GetDebugInfo(); }
+#endif
 
 	UPROPERTY()
 	FRigVMGraphFunctionStore GraphFunctionStore;

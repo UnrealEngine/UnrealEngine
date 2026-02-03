@@ -122,13 +122,14 @@
 #include "Editor/Constraints/ConstraintCreationOptions.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
+#include "SControlRigAssetReferencePicker.h"
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
 
 
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
 
 bool FControlRigParameterTrackEditor::bControlRigEditModeWasOpen = false;
-TArray <TPair<UClass*, TArray<FName>>> FControlRigParameterTrackEditor::PreviousSelectedControlRigs;
+TArray <TPair<FControlRigAssetStrongReference, TArray<FName>>> FControlRigParameterTrackEditor::PreviousSelectedControlRigs;
 
 TAutoConsoleVariable<bool> CVarAutoGenerateControlRigTrack(TEXT("ControlRig.Sequencer.AutoGenerateTrack"), true, TEXT("When true automatically create control rig tracks in Sequencer when a control rig is added to a level."));
 
@@ -398,7 +399,7 @@ void FControlRigParameterTrackEditor::OnInitialize()
 							if (NewControlRig)
 							{
 								Track->Modify();
-								Track->ReplaceControlRig(NewControlRig, OldControlRig->GetClass() != NewControlRig->GetClass());
+								Track->ReplaceControlRig(NewControlRig, OldControlRig->GetAssetReference() != NewControlRig->GetAssetReference());
 								BindControlRig(NewControlRig);
 								bRequestEvaluate = true;
 							}
@@ -669,8 +670,8 @@ void FControlRigParameterTrackEditor::OnRelease()
 		{
 			if (ControlRig.IsValid())
 			{
-				TPair<UClass*, TArray<FName>> ClassAndName;
-				ClassAndName.Key = ControlRig->GetClass();
+				TPair<FControlRigAssetStrongReference, TArray<FName>> ClassAndName;
+				ClassAndName.Key = ControlRig->GetAssetReference();
 				ClassAndName.Value = ControlRig->CurrentControlSelection();
 				PreviousSelectedControlRigs.Add(ClassAndName);
 			}
@@ -825,16 +826,17 @@ void FControlRigParameterTrackEditor::BuildObjectBindingContextMenu(FMenuBuilder
 	}
 }
 
-static bool ClassViewerSortPredicate(const FClassViewerSortElementInfo& A, const  FClassViewerSortElementInfo& B)
+static bool AssetReferenceSortPredicate(const TSharedRef<FControlRigAssetSoftReference> A, const  TSharedRef<FControlRigAssetSoftReference> B)
 {
-	if ((A.Class == UFKControlRig::StaticClass() && B.Class == UFKControlRig::StaticClass()) ||
-				(A.Class != UFKControlRig::StaticClass() && B.Class != UFKControlRig::StaticClass()))
+	const bool bAIsFK = A->Get() == UFKControlRig::StaticClass();
+	const bool bBIsFK = B->Get() == UFKControlRig::StaticClass();
+	if ((!bAIsFK && !bBIsFK))
 	{
-		return  (*A.DisplayName).Compare(*B.DisplayName, ESearchCase::IgnoreCase) < 0;
+		return  A->GetName().Compare(B->GetName(), ESearchCase::IgnoreCase) < 0;
 	}
 	else
 	{
-		return A.Class == UFKControlRig::StaticClass();
+		return A->Get() == UFKControlRig::StaticClass();
 	}
 }
 
@@ -880,19 +882,18 @@ void FControlRigParameterTrackEditor::BakeToControlRigSubMenu(FMenuBuilder& Menu
 {
 	if (Skeleton)
 	{
-		FClassViewerInitializationOptions Options;
-		Options.bShowUnloadedBlueprints = true;
-		Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
-		const TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(new FControlRigClassFilter(bFilterAssetBySkeleton, false, true, Skeleton));
-		Options.ClassFilters.Add(ClassFilter.ToSharedRef());
-		Options.bShowNoneOption = false;
-		Options.ExtraPickerCommonClasses.Add(UFKControlRig::StaticClass());
-		Options.ClassViewerSortPredicate = ClassViewerSortPredicate;
+		const TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(new FControlRigClassFilter(bFilterAssetBySkeleton, false, true, Skeleton));		
+		TArray<FControlRigAssetSoftReference> ExtraAssets = {UFKControlRig::StaticClass()};
 
-		FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
-
-		const TSharedRef<SWidget> ClassViewer = ClassViewerModule.CreateClassViewer(Options, FOnClassPicked::CreateRaw(this, &FControlRigParameterTrackEditor::BakeToControlRig, ObjectBinding, BoundObject, SkelMeshComp, Skeleton));
-		MenuBuilder.AddWidget(ClassViewer, FText::GetEmpty(), true);
+		MenuBuilder.AddWidget(SNew(SControlRigAssetReferencePicker)
+			.OnSelectionChanged_Lambda([this, ObjectBinding, BoundObject, SkelMeshComp, Skeleton](FControlRigAssetSoftReference InReference)
+				{
+					BakeToControlRig(InReference.LoadStrongReference(), ObjectBinding, BoundObject, SkelMeshComp, Skeleton);
+				})
+			.Filter(ClassFilter)
+			.ExtraAssets(ExtraAssets)
+			.SortPredicate(AssetReferenceSortPredicate)
+		,FText::GetEmpty());
 	}
 }
 
@@ -1165,13 +1166,13 @@ bool FControlRigParameterTrackEditor::LoadAnimationIntoSection(const TSharedPtr<
 	return false;
 }
 
-void FControlRigParameterTrackEditor::BakeToControlRig(UClass* InClass, FGuid ObjectBinding, UObject* BoundActor, USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton)
+void FControlRigParameterTrackEditor::BakeToControlRig(const FControlRigAssetStrongReference& InAssetReference, FGuid ObjectBinding, UObject* BoundActor, USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton)
 {
 	FSlateApplication::Get().DismissAllMenus();
 	
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
 
-	if (InClass && InClass->IsChildOf(UControlRig::StaticClass()) && Sequencer)
+	if (InAssetReference.IsValid() && Sequencer)
 	{
 		UMovieSceneSequence* OwnerSequence = Sequencer->GetFocusedMovieSceneSequence();
 		UMovieSceneSequence* RootSequence = Sequencer->GetRootMovieSceneSequence();
@@ -1239,7 +1240,7 @@ void FControlRigParameterTrackEditor::BakeToControlRig(UClass* InClass, FGuid Ob
 				UMovieSceneControlRigParameterTrack* Track = OwnerMovieScene->FindTrack<UMovieSceneControlRigParameterTrack>(ObjectBinding);
 				if (Track)
 				{
-					if (Track->GetControlRig() && Track->GetControlRig()->GetClass() == InClass)
+					if (Track->GetControlRig() && Track->GetControlRig()->GetAssetReference() == InAssetReference)
 					{
 						bReuseControlRig = true;
 					}
@@ -1258,10 +1259,10 @@ void FControlRigParameterTrackEditor::BakeToControlRig(UClass* InClass, FGuid Ob
 				if (Track)
 				{
 
-					FString ObjectName = InClass->GetName();
+					FString ObjectName = InAssetReference.GetName();
 					ObjectName.RemoveFromEnd(TEXT("_C"));
-					UControlRig* ControlRig = bReuseControlRig ? Track->GetControlRig() : NewObject<UControlRig>(Track, InClass, FName(*ObjectName), RF_Transactional);
-					if (InClass != UFKControlRig::StaticClass() && !ControlRig->SupportsEvent(FRigUnit_InverseExecution::EventName))
+					UControlRig* ControlRig = bReuseControlRig ? Track->GetControlRig() : InAssetReference.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
+					if (InAssetReference.GetRigClass() != UFKControlRig::StaticClass() && !ControlRig->SupportsEvent(FRigUnit_InverseExecution::EventName))
 					{
 						TempAnimSequence->MarkAsGarbage();
 						AnimSeqExportOption->MarkAsGarbage();
@@ -1715,12 +1716,12 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::RefreshSettingsFromC
 		FRigVMExternalVariable Variable = ControlRig->GetPublicVariableByName(PropertyDesc.Name);
 		if (Variable.IsValid())
 		{
-			const uint8* SourceAddress  = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(ControlRig);
+			const uint8* SourceAddress  = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(ControlRig->GetVariablesMemory());
 			uint8* TargetAddress = SettingsForNewControlRig.GetMutableValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
 			FRigVMMemoryStorageStruct::CopyProperty(
 				PropertyDesc.CachedProperty,
 				TargetAddress,
-				Variable.GetProperty(),	
+				Variable.GetProperty(),
 				SourceAddress
 				);
 		}
@@ -1895,7 +1896,7 @@ void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBu
 
 	if (Skeleton)
 	{
-		TArray<UClass*> ExistingRigs;
+		TArray<FControlRigAssetStrongReference> ExistingRigs;
 		USkeletalMeshComponent* SkeletalMeshComponent = AcquireSkeletalMeshFromObject(BoundObject, ParentSequencer);
 		IterateTracks([&ExistingRigs, SkeletalMeshComponent](UMovieSceneControlRigParameterTrack* Track) -> bool
 		{
@@ -1905,7 +1906,7 @@ void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBu
 				{
 					if (ObjectBinding.IsValid() && ObjectBinding->GetBoundObject() == SkeletalMeshComponent)
 					{
-						ExistingRigs.Add(ControlRig->GetClass());
+						ExistingRigs.Add(ControlRig->GetAssetReference());
 					}
 				}
 			}
@@ -1953,8 +1954,8 @@ void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBu
 			AssetPickerConfig.bAllowNullSelection = false;
 			AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 			AssetPickerConfig.Filter.bRecursiveClasses = true;
-			AssetPickerConfig.Filter.ClassPaths.Add((UControlRigBlueprint::StaticClass())->GetClassPathName());
-			AssetPickerConfig.Filter.ClassPaths.Add((UControlRigBlueprintGeneratedClass::StaticClass())->GetClassPathName());
+			AssetPickerConfig.Filter.ClassPaths.Add((UControlRigEditorAssetInterface::StaticClass())->GetClassPathName());
+			AssetPickerConfig.Filter.ClassPaths.Add((UControlRigRuntimeAssetInterface::StaticClass())->GetClassPathName());
 			AssetPickerConfig.SaveSettingsName = TEXT("SequencerControlRigTrackAssetPicker");
 			TSharedRef<FFrontendFilterCategory>	ControlRigFilterCategory = MakeShared<FFrontendFilterCategory>(LOCTEXT("ControlRigFilterCategoryName", "Control Rig Tags"), LOCTEXT("ControlRigFilterCategoryToolTip", "Filter ControlRigs by variant tags specified in ControlRig Blueprint class settings"));
 			const URigVMProjectSettings* Settings = GetDefault<URigVMProjectSettings>(URigVMProjectSettings::StaticClass());
@@ -2022,7 +2023,7 @@ void FControlRigParameterTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& Men
 	);
 }
 
-bool FControlRigParameterTrackEditor::IsControlRigAllowed(const FAssetData& AssetData, TArray<UClass*> ExistingRigs, USkeleton* Skeleton)
+bool FControlRigParameterTrackEditor::IsControlRigAllowed(const FAssetData& AssetData, TArray<FControlRigAssetStrongReference> ExistingRigs, USkeleton* Skeleton)
 {
 	static const FName RigModuleSettingsPropertyName = GET_MEMBER_NAME_CHECKED(UControlRigBlueprint, RigModuleSettings);
 	const FProperty* RigModuleSettingsProperty = CastField<FProperty>(UControlRigBlueprint::StaticClass()->FindPropertyByName(RigModuleSettingsPropertyName));
@@ -2040,9 +2041,9 @@ bool FControlRigParameterTrackEditor::IsControlRigAllowed(const FAssetData& Asse
 		}
 	}
 	
-	if (UControlRigBlueprint* LoadedControlRig = Cast<UControlRigBlueprint>(AssetData.FastGetAsset()))
+	if (FControlRigAssetInterfacePtr LoadedControlRig = AssetData.FastGetAsset())	
 	{
-		if (ExistingRigs.Contains(LoadedControlRig->GetRigVMBlueprintGeneratedClass()))
+		if (ExistingRigs.Contains(LoadedControlRig->GetControlRigAssetReference()))
 		{
 			if (!AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UControlRigBlueprint, bAllowMultipleInstances)))
 			{
@@ -2050,9 +2051,9 @@ bool FControlRigParameterTrackEditor::IsControlRigAllowed(const FAssetData& Asse
 			}
 		}
 	}
-	else if (UControlRigBlueprintGeneratedClass* LoadedGeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.FastGetAsset()))
+	else if (TScriptInterface<IControlRigRuntimeAssetInterface> LoadedRuntimeAsset = AssetData.FastGetAsset())
 	{
-		if (ExistingRigs.Contains(LoadedGeneratedClass))
+		if (ExistingRigs.Contains(LoadedRuntimeAsset.GetObject()))
 		{
 			if (!AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UControlRigBlueprintGeneratedClass, bAllowMultipleInstances)))
 			{
@@ -2189,10 +2190,10 @@ static TArray<UMovieSceneControlRigParameterTrack*> GetExistingControlRigTracksF
 	return ExistingControlRigTracks;
 }
 
-static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer> SharedSequencer , UMovieSceneSequence* Sequence, const UClass* InClass, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig, TFunction<UMovieSceneControlRigParameterTrack* (FGuid)> InTrackCreationCallback)
+static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer> SharedSequencer , UMovieSceneSequence* Sequence, const FControlRigAssetStrongReference InSource, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig, TFunction<UMovieSceneControlRigParameterTrack* (FGuid)> InTrackCreationCallback)
 {
 	FSlateApplication::Get().DismissAllMenus();
-	if (!InClass || !InClass->IsChildOf(UControlRig::StaticClass()) ||
+	if (!InSource.IsValid() || 
 		!Sequence || !Sequence->GetMovieScene())
 	{
 		return nullptr;
@@ -2207,7 +2208,7 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer>
 	Sequence->Modify();
 	OwnerMovieScene->Modify();
 
-	if (bIsAdditiveControlRig && InClass != UFKControlRig::StaticClass() && !InClass->GetDefaultObject<UControlRig>()->SupportsEvent(FRigUnit_InverseExecution::EventName))
+	if (bIsAdditiveControlRig && InSource.GetRigClass() != UFKControlRig::StaticClass() && !InSource.GetSupportedEvents().Contains(FRigUnit_InverseExecution::EventName))
 	{
 		UE_LOG(LogControlRigEditor, Error, TEXT("Cannot add an additive control rig which does not contain a backwards solve event."));
 		return nullptr;
@@ -2231,14 +2232,14 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer>
 		{
 			if (UControlRig* Rig = RigTrack->GetControlRig())
 			{
-				if (Rig->GetClass() == InClass)
+				if (InSource.IsSourceOf(Rig))
 				{
 					ExistingObjectNames.Add(RigTrack->GetTrackName());
 				}
 			}
 		}
 		
-		FString ObjectName = InClass->GetName(); //GetDisplayNameText().ToString();
+		FString ObjectName = InSource.GetName(); //GetDisplayNameText().ToString();
 		ObjectName.RemoveFromEnd(TEXT("_C"));
 
 		{
@@ -2258,7 +2259,7 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer>
 		UControlRig* ControlRig = InExistingControlRig;
 		if (ControlRig == nullptr)
 		{
-			ControlRig = NewObject<UControlRig>(Track, InClass, FName(*ObjectName), RF_Transactional);
+			ControlRig = InSource.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
 			bSequencerOwnsControlRig = true;
 		}
 
@@ -2339,7 +2340,7 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer>
 	}
 	return nullptr;
 }
-static UMovieSceneTrack* FindOrCreateControlRigTrack(TSharedPtr<ISequencer>& Sequencer, UWorld* World, const UClass* ControlRigClass, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
+static UMovieSceneTrack* FindOrCreateControlRigTrack(TSharedPtr<ISequencer>& Sequencer, UWorld* World, const FControlRigAssetStrongReference ControlRigAssetReference, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
 	UMovieScene* MovieScene = InBinding.Sequence ? InBinding.Sequence->GetMovieScene() : nullptr;
 	UMovieSceneTrack* BaseTrack = nullptr;
@@ -2347,20 +2348,20 @@ static UMovieSceneTrack* FindOrCreateControlRigTrack(TSharedPtr<ISequencer>& Seq
 	{
 		if (const FMovieSceneBinding* Binding = MovieScene->FindBinding(InBinding.BindingID))
 		{
-			if (!DoesControlRigAllowMultipleInstances(ControlRigClass->GetClassPathName()))
+			if (!DoesControlRigAllowMultipleInstances(FTopLevelAssetPath(ControlRigAssetReference.GetPathName())))
 			{
 				TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding->GetObjectGuid(), NAME_None);
 				for (UMovieSceneTrack* AnyOleTrack : Tracks)
 				{
 					UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(AnyOleTrack);
-					if (Track && Track->GetControlRig() && Track->GetControlRig()->GetClass() == ControlRigClass)
+					if (Track && Track->GetControlRig() && ControlRigAssetReference.IsSourceOf(Track->GetControlRig()))
 					{
 						return Track;
 					}
 				}
 			}
 
-			UMovieSceneControlRigParameterTrack* Track = AddControlRig(Sequencer, InBinding.Sequence, ControlRigClass, InBinding.BindingID, nullptr, bIsLayeredControlRig, InTrackCreationCallback);
+			UMovieSceneControlRigParameterTrack* Track = AddControlRig(Sequencer, InBinding.Sequence, ControlRigAssetReference, InBinding.BindingID, nullptr, bIsLayeredControlRig, InTrackCreationCallback);
 
 			if (Track)
 			{
@@ -2371,7 +2372,7 @@ static UMovieSceneTrack* FindOrCreateControlRigTrack(TSharedPtr<ISequencer>& Seq
 	return BaseTrack;
 }
 
-void FControlRigParameterTrackEditor::AddControlRig(const UClass* InClass, UObject* BoundActor, FGuid ObjectBinding, UControlRig* InExistingControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
+void FControlRigParameterTrackEditor::AddControlRig(const FControlRigAssetStrongReference InSource, UObject* BoundActor, FGuid ObjectBinding, UControlRig* InExistingControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
 	TSharedPtr<ISequencer> Sequencer = GetSequencer();
 	if (!Sequencer)
@@ -2385,7 +2386,7 @@ void FControlRigParameterTrackEditor::AddControlRig(const UClass* InClass, UObje
 
 	//UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrack.. in 5.5 we will redo this but for
 	//5.4.4 we can't change headers so for now we just make the change here locally
-	if (UMovieSceneTrack* Track = FindOrCreateControlRigTrack(Sequencer, World, InClass, BindingProxy, bIsLayeredControlRig, InTrackCreationCallback))
+	if (UMovieSceneTrack* Track = FindOrCreateControlRigTrack(Sequencer, World, InSource, BindingProxy, bIsLayeredControlRig, InTrackCreationCallback))
 	{
 		BindControlRig(CastChecked<UMovieSceneControlRigParameterTrack>(Track)->GetControlRig());
 	}
@@ -2393,13 +2394,17 @@ void FControlRigParameterTrackEditor::AddControlRig(const UClass* InClass, UObje
 
 void FControlRigParameterTrackEditor::AddControlRig(const FAssetData& InAsset, UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
-	if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(InAsset.GetAsset()))
+	FControlRigAssetStrongReference RigSource = InAsset.GetAsset();
+	if (!RigSource.IsValid())
 	{
-		AddControlRig(ControlRigBlueprint->GetRigVMBlueprintGeneratedClass(), BoundActor, ObjectBinding, nullptr, InTrackCreationCallback);
+		if (FControlRigAssetInterfacePtr EditorAsset = InAsset.GetAsset())
+		{
+			RigSource = EditorAsset->GetRuntimeAssetInterface().GetObject();
+		}
 	}
-	else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(InAsset.GetAsset()))
+	if (RigSource.IsValid())
 	{
-		AddControlRig(GeneratedClass, BoundActor, ObjectBinding, nullptr, InTrackCreationCallback);
+		AddControlRig(RigSource, BoundActor, ObjectBinding, nullptr, InTrackCreationCallback);
 	}
 }
 
@@ -2416,13 +2421,13 @@ void FControlRigParameterTrackEditor::AddFKControlRig(UObject* BoundActor, FGuid
 	AddControlRig(UFKControlRig::StaticClass(), BoundActor, ObjectBinding, nullptr, InTrackCreationCallback);
 }
 
-void FControlRigParameterTrackEditor::AddControlRig(UClass* InClass, UObject* BoundActor, FGuid ObjectBinding)
+void FControlRigParameterTrackEditor::AddControlRig(FControlRigAssetStrongReference InSource, UObject* BoundActor, FGuid ObjectBinding)
 {
-	if (InClass == UFKControlRig::StaticClass())
+	if (InSource.Get() == UFKControlRig::StaticClass())
 	{
 		AcquireSkeletonFromObjectGuid(ObjectBinding, &BoundActor, GetSequencer());
 	}
-	AddControlRig(InClass, BoundActor, ObjectBinding, nullptr);
+	AddControlRig(InSource, BoundActor, ObjectBinding, nullptr);
 }
 
 //This now adds all of the control rig components, not just the first one
@@ -2808,22 +2813,19 @@ void FControlRigParameterTrackEditor::AddTrackForComponent(USceneComponent* InCo
 						UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(OwnerMovieScene->FindTrack(UMovieSceneControlRigParameterTrack::StaticClass(), Binding, NAME_None));
 						if (Track == nullptr)
 						{
-							URigVMBlueprintGeneratedClass* RigClass = nullptr;
-							if (UControlRigBlueprint* BPControlRig = Cast<UControlRigBlueprint>(Object))
+							FControlRigAssetStrongReference RigSource;
+							if (FControlRigAssetInterfacePtr EditorAsset = Object)
 							{
-								RigClass = BPControlRig->GetRigVMBlueprintGeneratedClass();
+								RigSource = EditorAsset->GetRuntimeAssetInterface().GetObject();
 							}
 							else
 							{
-								RigClass = Cast<URigVMBlueprintGeneratedClass>(Object);
+								RigSource = Object;
 							}
 
-							if (RigClass)
+							if (RigSource.IsValid())
 							{
-								if (UControlRig* CDO = Cast<UControlRig>(RigClass->GetDefaultObject(true /* create if needed */)))
-								{
-									AddControlRig(CDO->GetClass(), InComponent, Binding);
-								}
+								AddControlRig(RigSource, InComponent, Binding);
 							}
 						}
 					}
@@ -2972,7 +2974,7 @@ void FControlRigParameterTrackEditor::OnActivateSequenceChanged(FMovieSceneSeque
 
 								for (int32 Index = 0; Index < PreviousSelectedControlRigs.Num(); ++Index)
 								{
-									if (ControlRig.Get()->GetClass() == PreviousSelectedControlRigs[Index].Key)
+									if (ControlRig.Get()->GetAssetReference() == PreviousSelectedControlRigs[Index].Key)
 									{
 										for (const FName& ControlName : PreviousSelectedControlRigs[Index].Value)
 										{
@@ -5657,22 +5659,17 @@ bool FControlRigParameterTrackEditor::HandleAssetAdded(UObject* Asset, const FGu
 		return false;
 	}
 
+	FControlRigAssetStrongReference RigSource;
 	USkeletalMesh* SkeletalMesh = nullptr;
-	URigVMBlueprintGeneratedClass* RigClass = nullptr;
-	if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(Asset))
+	if (FControlRigAssetInterfacePtr EditorAsset = Asset)
 	{
-		RigClass = ControlRigBlueprint->GetRigVMBlueprintGeneratedClass();
-		if (!RigClass)
-		{
-			return false;
-		}
-		SkeletalMesh = ControlRigBlueprint->GetPreviewMesh();
+		RigSource = EditorAsset->GetControlRigAssetReference();
+		SkeletalMesh = EditorAsset->GetPreviewMesh();
 	}
-	else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(Asset))
+	else if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = Asset)
 	{
-		RigClass = GeneratedClass;
-		const FSoftObjectPath Path(GeneratedClass->PreviewSkeletalMesh);
-		SkeletalMesh = Cast<USkeletalMesh>(Path.TryLoad());
+		RigSource = RuntimeAsset.GetObject();
+		SkeletalMesh = RuntimeAsset->GetPreviewSkeletalMesh().Get();
 	}
 	else
 	{
@@ -5719,10 +5716,7 @@ bool FControlRigParameterTrackEditor::HandleAssetAdded(UObject* Asset, const FGu
 	UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(MovieScene->FindTrack(UMovieSceneControlRigParameterTrack::StaticClass(), NewGuid, NAME_None));
 	if (Track == nullptr)
 	{
-		UControlRig* CDO = Cast<UControlRig>(RigClass->GetDefaultObject(true /* create if needed */));
-		check(CDO);
-
-		AddControlRig(CDO->GetClass(), SpawnedSkeletalMeshActor->GetSkeletalMeshComponent(), NewGuid);
+		AddControlRig(RigSource, SpawnedSkeletalMeshActor->GetSkeletalMeshComponent(), NewGuid);
 	}
 
 	return true;
