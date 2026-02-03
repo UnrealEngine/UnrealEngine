@@ -40,6 +40,13 @@ namespace UE::CommonUI::Private
 		EnableSimulateHoverOnTouchInput,
 		TEXT("Allows buttons to simulate hovering on touch in accordance with the property SimulateHoverOnTouchInput.\n0: Disable, 1: Enable (default), 2: Legacy Mode (Deprecated)\n\nNote on Legacy Mode: This mode was previously the default (CommonButton.EnableSimulateHoverOnTouch=1) and is preserved for retro-compatibility with CommonButton.EnableSimulateHoverOnTouch=2 but will be removed in a future update. In this legacy implementation, the property SimulateHoverOnTouch=true simulates Hover events as expected. However, SimulateHoverOnTouch=false was not blocking all hover events on touch. This implementation was simply preventing the Press & Release functions from simulating more hover events. This implementation was causing inconsistent behaviors for widgets with SimulateHoverOnTouch=false. The new implementation will effectively block all Hover events for UCommonButtonBase if the property SimulateHoverOnTouch is set to false in the editor. This ensures a consistent behavior for touch input so a widget can be built without any Hover events being simulated on a touch screen."),
 		ECVF_Default);
+
+	bool bDisableDimensionValueSetInDesignTime = false;
+	FAutoConsoleVariableRef CVarDisableDimensionValueSetInDesignTime(
+		TEXT("CommonButton.DisableDimensionValueSetInDesignTime"),
+		bDisableDimensionValueSetInDesignTime,
+		TEXT("Block SetMin/MaxDimension to set directly the dimension variable (MinHeight, MaxHeight,MinWidth, MaxWidth) during design time to prevent possible data corruptoion from Mobile value"),
+		ECVF_Default);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1130,35 +1137,40 @@ void UCommonButtonBase::SetSelectedInternal(bool bInSelected, bool bAllowSound /
 
 void UCommonButtonBase::RefreshDimensions()
 {
+	RefreshDimensions(MinWidth, MinHeight, MaxWidth, MaxHeight);
+}
+
+void UCommonButtonBase::RefreshDimensions(const int32 InMinWidth, const int32 InMinHeight, const int32 InMaxWidth, const int32 InMaxHeight)
+{
 	if (RootButton.IsValid())
 	{
 		const UCommonButtonStyle* const StyleCDO = GetStyleCDO();
-		RootButton->SetMinDesiredWidth(FMath::Max(MinWidth, StyleCDO ? StyleCDO->MinWidth : 0));
-		RootButton->SetMinDesiredHeight(FMath::Max(MinHeight, StyleCDO ? StyleCDO->MinHeight : 0));
+		RootButton->SetMinDesiredWidth(FMath::Max(InMinWidth, StyleCDO ? StyleCDO->MinWidth : 0));
+		RootButton->SetMinDesiredHeight(FMath::Max(InMinHeight, StyleCDO ? StyleCDO->MinHeight : 0));
 		
 		if (!StyleCDO)
 		{
-			RootButton->SetMaxDesiredWidth(MaxWidth);
-			RootButton->SetMaxDesiredHeight(MaxHeight);
+			RootButton->SetMaxDesiredWidth(InMaxWidth);
+			RootButton->SetMaxDesiredHeight(InMaxHeight);
 		}
 		else
 		{
-			if (MaxWidth > 0 && StyleCDO->MaxWidth > 0)
+			if (InMaxWidth > 0 && StyleCDO->MaxWidth > 0)
 			{
-				RootButton->SetMaxDesiredWidth(FMath::Min(MaxWidth, StyleCDO->MaxWidth));
+				RootButton->SetMaxDesiredWidth(FMath::Min(InMaxWidth, StyleCDO->MaxWidth));
 			}
 			else
 			{
-				RootButton->SetMaxDesiredWidth(FMath::Max(MaxWidth, StyleCDO->MaxWidth));
+				RootButton->SetMaxDesiredWidth(FMath::Max(InMaxWidth, StyleCDO->MaxWidth));
 			}
 
-			if (MaxHeight > 0 && StyleCDO->MaxHeight > 0)
+			if (InMaxHeight > 0 && StyleCDO->MaxHeight > 0)
 			{
-				RootButton->SetMaxDesiredHeight(FMath::Min(MaxHeight, StyleCDO->MaxHeight));
+				RootButton->SetMaxDesiredHeight(FMath::Min(InMaxHeight, StyleCDO->MaxHeight));
 			}
 			else
 			{
-				RootButton->SetMaxDesiredHeight(FMath::Max(MaxHeight, StyleCDO->MaxHeight));
+				RootButton->SetMaxDesiredHeight(FMath::Max(InMaxHeight, StyleCDO->MaxHeight));
 			}
 		}
 	}
@@ -1314,18 +1326,38 @@ TSubclassOf<UCommonTextStyle> UCommonButtonBase::GetCurrentTextStyleClass() cons
 
 void UCommonButtonBase::SetMinDimensions(int32 InMinWidth, int32 InMinHeight)
 {
-	MinWidth = InMinWidth;
-	MinHeight = InMinHeight;
+	InMinWidth = FMath::Max(InMinWidth, 0);
+	InMinHeight = FMath::Max(InMinHeight, 0);
 
-	RefreshDimensions();
+	if (UE::CommonUI::Private::bDisableDimensionValueSetInDesignTime && IsDesignTime())
+	{
+		RefreshDimensions(InMinWidth, InMinHeight, RootButton->GetMaxWidth(), RootButton->GetMaxHeight());
+	}
+	else
+	{
+		MinWidth = InMinWidth;
+		MinHeight = InMinHeight;
+
+		RefreshDimensions();
+	}
 }
 
 void UCommonButtonBase::SetMaxDimensions(int32 InMaxWidth, int32 InMaxHeight)
 {
-	MaxWidth = InMaxWidth;
-	MaxHeight = InMaxHeight;
-	
-	RefreshDimensions();
+	InMaxWidth = FMath::Max(InMaxWidth, RootButton->GetMinWidth());
+	InMaxHeight = FMath::Max(InMaxHeight, RootButton->GetMinHeight());
+
+	if (UE::CommonUI::Private::bDisableDimensionValueSetInDesignTime && IsDesignTime())
+	{
+		RefreshDimensions(RootButton->GetMinWidth(), RootButton->GetMinHeight(), InMaxWidth, InMaxHeight);
+	}
+	else
+	{
+		MaxWidth = InMaxWidth;
+		MaxHeight = InMaxHeight;
+
+		RefreshDimensions();
+	}
 }
 
 void UCommonButtonBase::SetTriggeredInputAction(const FDataTableRowHandle &InputActionRow)
