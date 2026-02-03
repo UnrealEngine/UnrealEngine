@@ -514,6 +514,7 @@ inline FHDRMetaData HDRGetDefaultMetaData()
 		.MaximumFullFrameLuminanceInNits = bHDRSupported ?
 			static_cast<float>(CVarHDRDisplayMaxLuminance.GetValueOnAnyThread()) :
 			100.f,
+		.HDRPaperWhiteInNits = 203.f,
 		.LimitingColorSpace = bHDRSupported ? UE::Color::FColorSpace::GetP3D65() : UE::Color::FColorSpace::GetSRGB(),
 		.bHDRSupported = bHDRSupported,
 	};
@@ -552,6 +553,7 @@ RENDERCORE_API void HDRAddCustomMetaData(void* OSWindow, EDisplayOutputFormat Di
 	HDRMetaData.MaximumFullFrameLuminanceInNits = bHDREnabled ?
 		CVarHDRDisplayMaxLuminance.GetValueOnAnyThread() :
 		100.f;
+	HDRMetaData.HDRPaperWhiteInNits = 203.f;
 	HDRMetaData.bHDRSupported = bHDREnabled;
 }
 
@@ -643,6 +645,7 @@ RENDERCORE_API void HDRGetMetaDataForWindow(FHDRMetaData& OutHDRMetaData, const 
 	OutHDRMetaData.MinimumLuminanceInNits = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].MinimumLuminanceInNits : 0.f;
 	OutHDRMetaData.MaximumLuminanceInNits = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].MaximumLuminanceInNits : 100.f;
 	OutHDRMetaData.MaximumFullFrameLuminanceInNits = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].MaximumFullFrameLuminanceInNits : 100.f;
+	OutHDRMetaData.HDRPaperWhiteInNits = DisplayList[BestDisplayForWindow].HDRPaperWhiteInNits;
 	OutHDRMetaData.LimitingColorSpace = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].LimitingColorSpace : UE::Color::FColorSpace::GetSRGB();
 
 	if (OutHDRMetaData.bHDRSupported)

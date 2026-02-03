@@ -20,6 +20,7 @@ struct FHDRMetaData
 	float MinimumLuminanceInNits;
 	float MaximumLuminanceInNits;
 	float MaximumFullFrameLuminanceInNits;
+	float HDRPaperWhiteInNits;
 	UE::Color::FColorSpace LimitingColorSpace;
 	bool bHDRSupported;
 };
@@ -42,6 +43,7 @@ struct FDisplayInformation
 	float MinimumLuminanceInNits = 0.f;
 	float MaximumLuminanceInNits = 100.f;
 	float MaximumFullFrameLuminanceInNits = 100.f;
+	float HDRPaperWhiteInNits = 203.f;
 	UE::Color::FColorSpace LimitingColorSpace = UE::Color::FColorSpace::GetSRGB();
 };
 

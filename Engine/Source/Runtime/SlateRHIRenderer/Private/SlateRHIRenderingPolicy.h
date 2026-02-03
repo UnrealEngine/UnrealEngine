@@ -66,6 +66,7 @@ struct FSlateDrawElementsPassInputs
 	FIntPoint CursorPosition = FIntPoint::ZeroValue;
 	FGameTime Time;
 	EDisplayColorGamut HDRDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
+	float HDRPaperWhiteInNits = 203.f;
 	ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
 	float ViewportScaleUI = 1.0f;
 	bool bWireframe = false;

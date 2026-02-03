@@ -31,7 +31,13 @@ float GetSlateHDRUILevel()
 float GetSlateHDRUILuminance()
 {
 	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance"));
-	return CVar ? CVar->GetFloat() : 300.0f;
+	return CVar ? CVar->GetFloat() : 203.f;
+}
+
+bool GetSlateHDRUIUseOSPaperWhite()
+{
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.UseOSPaperWhite"));
+	return CVar ? CVar->GetBool() : false;
 }
 
 int32 GetSlateHDRUICompositeEOTF()
@@ -43,7 +49,7 @@ int32 GetSlateHDRUICompositeEOTF()
 float GetSlateHDRUICompositeEOTFGamma()
 {
 	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeEOTF.Gamma"));
-	return CVar ? CVar->GetFloat() : 2.2f;
+	return CVar ? CVar->GetFloat() : 2.4f;
 }
 
 int32 GetSlateHDRUICompositeBlend()
@@ -55,7 +61,7 @@ int32 GetSlateHDRUICompositeBlend()
 float GetSlateHDRUICompositeBlendGamma()
 {
 	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.CompositeBlend.Gamma"));
-	return CVar ? CVar->GetFloat() : 2.3f;
+	return CVar ? CVar->GetFloat() : 2.4f;
 }
 
 ETextureCreateFlags GetSlateTransientRenderTargetFlags()
@@ -121,6 +127,7 @@ struct FSlateCompositeHDRForBlurPassInputs
 	FRDGTexture* InputCompositeTexture;
 	FRDGTexture* InputTexture;
 	FIntPoint OutputExtent;
+	float HDRPaperWhiteInNits;
 };
 
 FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, const FSlateCompositeHDRForBlurPassInputs& Inputs)
@@ -154,7 +161,7 @@ FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->UISampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	PassParameters->UITextureSize = InputViewport.Extent;
 	PassParameters->UILevel = GetSlateHDRUILevel();
-	PassParameters->UILuminance = GetSlateHDRUILuminance();
+	PassParameters->UILuminance = GetSlateHDRUIUseOSPaperWhite() ? Inputs.HDRPaperWhiteInNits : GetSlateHDRUILuminance();
 	PassParameters->UICompositeEOTF = GetSlateHDRUICompositeEOTF();
 	PassParameters->UICompositeEOTFGamma = GetSlateHDRUICompositeEOTFGamma();
 	PassParameters->UICompositeBlend = GetSlateHDRUICompositeBlend();
@@ -761,6 +768,7 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 		CompositeInputs.InputTexture = Inputs.InputTexture;
 		CompositeInputs.InputCompositeTexture = Inputs.SDRCompositeUITexture;
 		CompositeInputs.OutputExtent = OutputTextureViewport.Extent;
+		CompositeInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 
 		BlurInputTexture = AddSlateCompositeHDRForBlurPass(GraphBuilder, CompositeInputs);
 	}

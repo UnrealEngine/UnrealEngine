@@ -47,7 +47,9 @@ float3x3 GetLimitingXYZToRgb()
 	return float3x3(LimitingXYZToRgb0, LimitingXYZToRgb1, LimitingXYZToRgb2);
 }
 
-uint bUseMobileTonemapper;
+float HDRPaperWhiteRatio;
+float InvHDRPaperWhiteRatio;
+
 uint bIsTemperatureWhiteBalance;
 
 float LUTSize;
@@ -459,7 +461,8 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	// Transform with PQ/2084 encoding, user specified gamut
 	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitST2084)
 	{
-		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, OutputMaxLuminance, AP1_2_Output);
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, OutputMaxLuminance * InvHDRPaperWhiteRatio, AP1_2_Output);
+		OutputGamutColor *= HDRPaperWhiteRatio;
 
 		// Apply conversion to ST-2084 (Dolby PQ)
 		OutDeviceColor = LinearToST2084(OutputGamutColor * LinearToNitsScale);
@@ -468,7 +471,8 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	// Transform to linear ScRGB
 	else BRANCH if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
 	{
-		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, OutputMaxLuminance, AP1_2_Output);
+		float3 OutputGamutColor = ApplyToneCurve(ColorAP1, OutputMaxLuminance * InvHDRPaperWhiteRatio, AP1_2_Output);
+		OutputGamutColor *= HDRPaperWhiteRatio;
 		OutDeviceColor = (LinearToNitsScale / UE_SCRGB_WHITE_NITS) * OutputGamutColor;
 	}
 

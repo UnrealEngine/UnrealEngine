@@ -67,6 +67,7 @@ FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SV
 	, MinimumLuminanceInNits(0.f)
 	, MaximumLuminanceInNits(100.f)
 	, MaximumFullFrameLuminanceInNits(100.f)
+	, HDRPaperWhiteInNits(203.f)
 	, LimitingColorSpace(UE::Color::EColorSpace::sRGB)
 {
 	bIsSlateViewport = true;
@@ -424,6 +425,7 @@ static void ComputeSceneViewportHDRMetaData(FHDRMetaData& OutHDRMetaData, const 
 		OutHDRMetaData.MinimumLuminanceInNits = OutHDRMetaData.bHDRSupported ? .1f : 0.f;
 		OutHDRMetaData.MaximumLuminanceInNits = OutHDRMetaData.bHDRSupported ? 1000.f : 100.f;
 		OutHDRMetaData.MaximumFullFrameLuminanceInNits = OutHDRMetaData.bHDRSupported ? 600.f : 100.f;
+		OutHDRMetaData.HDRPaperWhiteInNits = 203.f;
 		OutHDRMetaData.LimitingColorSpace = OutHDRMetaData.bHDRSupported ? UE::Color::FColorSpace::GetP3D65() : UE::Color::FColorSpace::GetSRGB();
 		return;
 	}
@@ -468,6 +470,7 @@ void FSceneViewport::OnDrawViewport( const FGeometry& AllottedGeometry, const FS
 			bHDRStale |= MinimumLuminanceInNits != OutHDRMetaData.MinimumLuminanceInNits;
 			bHDRStale |= MaximumLuminanceInNits != OutHDRMetaData.MaximumLuminanceInNits;
 			bHDRStale |= MaximumFullFrameLuminanceInNits != OutHDRMetaData.MaximumFullFrameLuminanceInNits;
+			bHDRStale |= HDRPaperWhiteInNits != OutHDRMetaData.HDRPaperWhiteInNits;
 			bHDRStale |= LimitingColorSpace != OutHDRMetaData.LimitingColorSpace;
 			bHDRStale |= bHDRViewport != OutHDRMetaData.bHDRSupported;
 		}
@@ -1392,6 +1395,11 @@ float FSceneViewport::GetMaximumFullFrameLuminanceInNits() const
 	return MaximumFullFrameLuminanceInNits;
 }
 
+float FSceneViewport::GetHDRPaperWhiteInNits() const
+{
+	return HDRPaperWhiteInNits;
+}
+
 const UE::Color::FColorSpace& FSceneViewport::GetLimitingColorSpace() const
 {
 	return LimitingColorSpace;
@@ -1977,6 +1985,7 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 			MinimumLuminanceInNits = OutHDRMetaData.MinimumLuminanceInNits;
 			MaximumLuminanceInNits = OutHDRMetaData.MaximumLuminanceInNits;
 			MaximumFullFrameLuminanceInNits = OutHDRMetaData.MaximumFullFrameLuminanceInNits;
+			HDRPaperWhiteInNits = OutHDRMetaData.HDRPaperWhiteInNits;
 			LimitingColorSpace = OutHDRMetaData.LimitingColorSpace;
 			bHDRViewport = OutHDRMetaData.bHDRSupported;
 

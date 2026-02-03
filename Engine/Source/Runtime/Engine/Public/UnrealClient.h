@@ -76,6 +76,7 @@ public:
 	virtual float GetMinimumLuminanceInNits() const { return 0.f; }
 	virtual float GetMaximumLuminanceInNits() const { return 100.f; }
 	virtual float GetMaximumFullFrameLuminanceInNits() const { return 100.f; }
+	virtual float GetHDRPaperWhiteInNits() const { return 203.f; }
 	virtual const UE::Color::FColorSpace& GetLimitingColorSpace() const { return UE::Color::FColorSpace::GetSRGB(); }
 
 	/**

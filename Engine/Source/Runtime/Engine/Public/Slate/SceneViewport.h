@@ -264,6 +264,7 @@ public:
 	ENGINE_API virtual float GetMinimumLuminanceInNits() const override;
 	ENGINE_API virtual float GetMaximumLuminanceInNits() const override;
 	ENGINE_API virtual float GetMaximumFullFrameLuminanceInNits() const override;
+	ENGINE_API virtual float GetHDRPaperWhiteInNits() const override;
 	ENGINE_API virtual const UE::Color::FColorSpace& GetLimitingColorSpace() const override;
 	ENGINE_API virtual ESlateViewportDynamicRange GetViewportDynamicRange() const override;
 
@@ -482,6 +483,7 @@ private:
 	float MinimumLuminanceInNits;
 	float MaximumLuminanceInNits;
 	float MaximumFullFrameLuminanceInNits;
+	float HDRPaperWhiteInNits;
 	UE::Color::FColorSpace LimitingColorSpace;
 
 	/** The optional gamma value to use for this viewport */

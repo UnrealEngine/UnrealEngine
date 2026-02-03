@@ -1714,6 +1714,7 @@ void AddSlateDrawElementsPass(
 			BlurInputs.Strength = ShaderParams.PixelParams2.Y;
 			BlurInputs.DownsampleAmount = ShaderParams.PixelParams2.Z;
 			BlurInputs.CornerRadius = ShaderParams.PixelParams3;
+			BlurInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 
 			AddSlatePostProcessBlurPass(GraphBuilder, BlurInputs);
 			break;

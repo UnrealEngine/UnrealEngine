@@ -379,8 +379,20 @@ FScreenPassTexture AddSelectionOutlinePass(
 			}
 		}
 
-		static const auto CVarHDRUILuminance = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.HDR.UI.Luminance"));
-		float UILuminance = CVarHDRUILuminance ? CVarHDRUILuminance->GetValueOnRenderThread() : 300.0f;
+		float UILuminance = 203.f;
+		static const auto* const CVarHDRUIUseOSPaperWhite = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.HDR.UI.UseOSPaperWhite"));
+		if (CVarHDRUIUseOSPaperWhite && CVarHDRUIUseOSPaperWhite->GetValueOnRenderThread())
+		{
+			UILuminance = View.Family->RenderTarget->GetHDRPaperWhiteInNits();
+		}
+		else
+		{
+			static const auto* const CVarHDRUILuminance = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.HDR.UI.Luminance"));
+			if (CVarHDRUILuminance)
+			{
+				UILuminance = CVarHDRUILuminance->GetValueOnRenderThread();
+			}
+		}
 		PassParameters->UILuminanceAndIsSCRGB = bIsSCRGB ? UILuminance : -UILuminance;
 
 		FSelectionOutlinePS::FPermutationDomain PermutationVector;

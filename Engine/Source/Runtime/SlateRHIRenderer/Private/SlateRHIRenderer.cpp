@@ -88,6 +88,16 @@ static TAutoConsoleVariable<float> CVarHDRUILuminance(
 	TEXT("Base Luminance in nits for UI elements when compositing into HDR framebuffer. Gets multiplied by r.HDR.UI.Level"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarHDRUIUseOSPaperWhite(
+	TEXT("r.HDR.UI.UseOSPaperWhite"),
+#if PLATFORM_PROVIDES_HDR_PAPER_WHITE
+	true,
+#else
+	false,
+#endif
+	TEXT("Whether to use the paper white value provided by the OS for UI luminance."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarHDRUICompositeEOTF(
 	TEXT("r.HDR.UI.CompositeEOTF"),
 	0,
@@ -211,6 +221,7 @@ struct FSlateViewportInfo : public FRenderResource
 	EPixelFormat PixelFormat = EPixelFormat::PF_Unknown;
 	EDisplayColorGamut HDRDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
 	EDisplayOutputFormat HDRDisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
+	float HDRPaperWhiteInNits = 203.f;
 	bool bDisplayFormatIsHDR = false;
 	bool bFullscreen = false;
 
@@ -404,7 +415,13 @@ void FSlateRHIRenderer::CreateViewport(const TSharedRef<SWindow> Window)
 	ViewInfo->ProjectionMatrix = CreateSlateProjectionMatrix(ExtentToResizeTo.X, ExtentToResizeTo.Y);
 	ViewInfo->Extent = ExtentToResizeTo;
 	ViewInfo->ExtentToResizeTo = ExtentToResizeTo;
-	HDRGetMetaData(ViewInfo->HDRDisplayOutputFormat, ViewInfo->HDRDisplayColorGamut, ViewInfo->bDisplayFormatIsHDR, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), ViewInfo->OSWindow);
+
+	FHDRMetaData OutHDRMetaData;
+	HDRGetMetaDataForWindow(OutHDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), ViewInfo->OSWindow);
+	ViewInfo->HDRDisplayOutputFormat = OutHDRMetaData.DisplayOutputFormat;
+	ViewInfo->HDRDisplayColorGamut = OutHDRMetaData.DisplayColorGamut;
+	ViewInfo->HDRPaperWhiteInNits = OutHDRMetaData.HDRPaperWhiteInNits;
+	ViewInfo->bDisplayFormatIsHDR = OutHDRMetaData.bHDRSupported;
 
 	const bool bFullscreen = IsViewportFullscreen(*Window);
 	ViewInfo->PixelFormat = GetViewportPixelFormat(*Window, ViewInfo->bDisplayFormatIsHDR);
@@ -432,15 +449,21 @@ void FSlateRHIRenderer::ResizeViewportIfNeeded(FSlateViewportInfo* ViewInfo, FIn
 		return;
 	}
 
-	bool bHDREnabled = IsHDREnabled();
-	EDisplayColorGamut HDRColorGamut = HDRGetDefaultDisplayColorGamut();
-	EDisplayOutputFormat HDROutputDevice = HDRGetDefaultDisplayOutputFormat();
-	HDRGetMetaData(HDROutputDevice, HDRColorGamut, bHDREnabled, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), ViewInfo->OSWindow);
+	FHDRMetaData OutHDRMetaData;
+	OutHDRMetaData.DisplayOutputFormat = HDRGetDefaultDisplayOutputFormat();
+	OutHDRMetaData.DisplayColorGamut = HDRGetDefaultDisplayColorGamut();
+	OutHDRMetaData.bHDRSupported = false;
+	HDRGetMetaDataForWindow(OutHDRMetaData, Window->GetPositionInScreen(), Window->GetPositionInScreen() + Window->GetSizeInScreen(), ViewInfo->OSWindow);
+	const EDisplayOutputFormat HDROutputDevice = OutHDRMetaData.DisplayOutputFormat;
+	const EDisplayColorGamut HDRColorGamut = OutHDRMetaData.DisplayColorGamut;
+	const float HDRPaperWhiteInNits = OutHDRMetaData.HDRPaperWhiteInNits;
+	const bool bHDREnabled = OutHDRMetaData.bHDRSupported;
 
 	bool bHDRStale = false;
-	bHDRStale |= HDROutputDevice != ViewInfo->HDRDisplayOutputFormat;
-	bHDRStale |= HDRColorGamut   != ViewInfo->HDRDisplayColorGamut;
-	bHDRStale |= bHDREnabled     != ViewInfo->bDisplayFormatIsHDR;
+	bHDRStale |= HDROutputDevice     != ViewInfo->HDRDisplayOutputFormat;
+	bHDRStale |= HDRColorGamut       != ViewInfo->HDRDisplayColorGamut;
+	bHDRStale |= HDRPaperWhiteInNits != ViewInfo->HDRPaperWhiteInNits;
+	bHDRStale |= bHDREnabled         != ViewInfo->bDisplayFormatIsHDR;
 
 	if (bHDRStale || ViewInfo->Extent != ExtentToResizeTo || ViewInfo->bFullscreen != bFullscreen || !IsValidRef(ViewInfo->ViewportRHI))
 	{
@@ -481,6 +504,7 @@ void FSlateRHIRenderer::ResizeViewportIfNeeded(FSlateViewportInfo* ViewInfo, FIn
 		ViewInfo->bFullscreen = bFullscreen;
 		ViewInfo->HDRDisplayColorGamut = HDRColorGamut;
 		ViewInfo->HDRDisplayOutputFormat = HDROutputDevice;
+		ViewInfo->HDRPaperWhiteInNits = HDRPaperWhiteInNits;
 		ViewInfo->bDisplayFormatIsHDR = bHDREnabled;
 		ViewInfo->PixelFormat = GetViewportPixelFormat(*Window, bHDREnabled);
 
@@ -784,10 +808,11 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(ISlateViewport* SlateVie
 		, .CursorPosition               = Inputs.CursorPosition
 		, .Time                         = Inputs.Time
 		, .HDRDisplayColorGamut         = ViewportInfo.HDRDisplayColorGamut
+		, .HDRPaperWhiteInNits          = ViewportInfo.HDRPaperWhiteInNits
 		, .UsedSlatePostBuffers         = Inputs.UsedSlatePostBuffers
 		, .ViewportScaleUI              = Inputs.ViewportScaleUI
 		, .bWireframe                   = GSlateWireframe
-		, .bElementsTextureIsHDRDisplay =  ViewportInfo.bDisplayFormatIsHDR
+		, .bElementsTextureIsHDRDisplay = ViewportInfo.bDisplayFormatIsHDR
 	};
 	
 	if (ScreenshotState.ViewportToCapture == &ViewportInfo)
@@ -849,7 +874,9 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(ISlateViewport* SlateVie
 		CommonParameters.UITexture = ElementsTexture;
 		CommonParameters.UISampler = TStaticSamplerState<SF_Point>::GetRHI();
 		CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
-		CommonParameters.UILuminance = CVarHDRUILuminance.GetValueOnRenderThread();
+		CommonParameters.UILuminance = CVarHDRUIUseOSPaperWhite.GetValueOnRenderThread()
+			? ViewportInfo.HDRPaperWhiteInNits
+			: CVarHDRUILuminance.GetValueOnRenderThread();
 		CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();
 		CommonParameters.UICompositeEOTFGamma = CVarHDRUICompositeEOTFGamma.GetValueOnRenderThread();
 		CommonParameters.UICompositeBlend = CVarHDRUICompositeBlend.GetValueOnRenderThread();
