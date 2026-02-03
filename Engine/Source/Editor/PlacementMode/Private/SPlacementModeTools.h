@@ -14,6 +14,7 @@
 #include "Widgets/Views/STableRow.h"
 #include "Misc/TextFilter.h"
 
+class ULevel;
 class STextBlock;
 class FCategoryDrivenContentBuilder;
 
@@ -83,6 +84,8 @@ public:
 	TSharedPtr<const FPlaceableItem> Item;
 
 	virtual FSlateColor GetForegroundColor() const override;
+private:
+	bool TryPlacingItemInLevel(TNotNull<ULevel*> DesiredLevel, AActor*& OutPlacedActor);
 
 private:
 	const FSlateBrush* GetBorder() const;

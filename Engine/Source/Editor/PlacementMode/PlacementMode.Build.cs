@@ -31,7 +31,9 @@ public class PlacementMode : ModuleRules
                 "AssetTools",
                 "EditorWidgets",
                 "ToolMenus",
-                "WidgetRegistration"
+				"TypedElementFramework",
+				"TypedElementRuntime",
+				"WidgetRegistration"
             } 
         );
     }
