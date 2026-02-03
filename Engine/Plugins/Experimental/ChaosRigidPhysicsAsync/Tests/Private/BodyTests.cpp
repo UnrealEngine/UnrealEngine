@@ -13,6 +13,8 @@
 #include "RigidPhysics/RigidModifier.h"
 #include "RigidPhysics/RigidScene.h"
 
+#include "RigidTestUtils.h"
+
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace Chaos::LowLevelTest

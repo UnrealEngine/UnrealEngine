@@ -12,6 +12,8 @@
 #include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidContext.h"
 
+#include "RigidTestUtils.h"
+
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace Chaos::LowLevelTest

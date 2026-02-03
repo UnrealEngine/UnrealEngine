@@ -113,13 +113,4 @@ namespace UE::Physics
 	};
 }
 
-namespace UE::Physics
-{
-	// Utility for Unit Tests until the API if more fully implemented
-	extern UE_INTERNAL RIGIDPHYSICS_API FRigidShapeInstancePtr MakeBoxShape(const FVector3f& InSize, const FVector3f& InCenter = FVector3f::Zero(), UPhysicalMaterial* InMaterial = nullptr);
-	extern UE_INTERNAL RIGIDPHYSICS_API FVector3f MakeSolidBoxInertia(float InMass, const FVector3f& InSize);
-
-}
-
-
 #endif
