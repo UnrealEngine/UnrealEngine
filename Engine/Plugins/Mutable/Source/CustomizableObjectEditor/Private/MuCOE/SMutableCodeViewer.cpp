@@ -1573,12 +1573,21 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 			TagCount = InProgram.ConstantUInt32Lists[Args.Tags.ListAddress].Num();
 		}
 
-		int32 ResourceCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasResources) ? 1 : 0;;
+		int32 ResourceCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasResources) ? 1 : 0;
 		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsResourceList) &&
 			ensure(InProgram.ConstantUInt64Lists.IsValidIndex(Args.ResourceIds.ListAddress)))
 		{
 			ResourceCount = InProgram.ConstantUInt64Lists.IsValidIndex(Args.ResourceIds.ListAddress) 
 					? InProgram.ConstantUInt64Lists[Args.ResourceIds.ListAddress].Num() 
+					: 0;
+		}
+
+		int32 RealTimeMorphNamesCount = EnumHasAnyFlags(Args.Flags, OpEnumFlags::HasRealTimeMorphNames) ? 1 : 0;
+		if (EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsRealTimeMorphNamesList) &&
+			ensure(InProgram.ConstantUInt32Lists.IsValidIndex(Args.RealTimeMorphNames.ListAddress)))
+		{
+			RealTimeMorphNamesCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.RealTimeMorphNames.ListAddress) 
+					? InProgram.ConstantUInt32Lists[Args.RealTimeMorphNames.ListAddress].Num() 
 					: 0;
 		}
 
@@ -1592,8 +1601,8 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 			AdditionalPhysicsAssetCount = InProgram.ConstantUInt32Lists[Args.AdditionalPhysicsAssetsIds.ListAddress].Num();
 		}
 
-		FString Caption = FString::Printf(TEXT("add %d Tags, %d Resources, %d Skeleton, %d PhysicsAsset, and %d Additional PhysicsAssets to "),
-			TagCount, ResourceCount, SkeletonCount, PhysicsAssetCount, AdditionalPhysicsAssetCount);
+		FString Caption = FString::Printf(TEXT("add %d Tags, %d Resources, %d Skeleton, %d PhysicsAsset, %d RealTimeMorphs and %d Additional PhysicsAssets to "),
+			TagCount, ResourceCount, SkeletonCount, PhysicsAssetCount, RealTimeMorphNamesCount, AdditionalPhysicsAssetCount);
 		AddOpFunc(Args.Source, Caption);
 
 		break;

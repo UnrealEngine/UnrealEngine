@@ -858,7 +858,6 @@ FString GetDataTypeExtension(UE::Mutable::Private::EStreamableDataType DataType)
 	{
 	case UE::Mutable::Private::EStreamableDataType::None:	return TEXT(".mut");
 	case UE::Mutable::Private::EStreamableDataType::Model: return TEXT("_M.mut");
-	case UE::Mutable::Private::EStreamableDataType::RealTimeMorph: return TEXT("_RTM.mut");
 	default:
 	{
 		unimplemented();
@@ -2123,7 +2122,6 @@ void FModelStreamableBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bCoo
 	MUTABLE_CPUPROFILER_SCOPE(FModelStreamableBulkData::Serialize);
 
 	Ar << ModelStreamables;
-	Ar << RealTimeMorphStreamables;
 
 	if (bCooked)
 	{
@@ -2465,15 +2463,6 @@ namespace UE::Mutable::Private
 			}
 			return;
 		}
-		else if (DataType == EStreamableDataType::RealTimeMorph)
-		{
-			for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
-			{
-				const FBlock& Block = Blocks[BlockIndex];
-				check(Block.Offset + Block.Size <= DestSize);
-				PlatformData->MorphStreamableData.Get(Block.Id, TArrayView64<uint8>(DestData.GetData() + Block.Offset, Block.Size), bDropData);
-			}
-		}
 		else
 		{
 			checkf(false, TEXT("Unknown file DataType found."));
@@ -2588,20 +2577,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		// RealTime Morphs. Iterate RealTimeMorph streamables to accumulate their sizes.
-		{
-			// Add RealTimeMorphs to the Default bucket
-			FFileCategory& RealTimeMorphCategory = DefaultBucket.Categories.AddDefaulted_GetRef();
-			RealTimeMorphCategory.Id.DataType = EStreamableDataType::RealTimeMorph;
-
-			const TMap<uint32, FRealTimeMorphStreamable>& RealTimeMorphStreamables = ModelStreamableBulkData.RealTimeMorphStreamables;
-			for (const TPair<uint32, FRealTimeMorphStreamable>& MorphStreamable : RealTimeMorphStreamables)
-			{
-				RealTimeMorphCategory.DataSize += MorphStreamable.Value.Size;
-			}
-
-			DefaultBucket.DataSize += RealTimeMorphCategory.DataSize;
-		}
 		
 		// Limited number of files in each bucket. Find the ideal file distribution between categories based on the accumulated size of their resources.
 		TArray<FFileCategory> Categories;
@@ -2945,27 +2920,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		{
-			const TMap<uint32, FRealTimeMorphStreamable>& RealTimeMorphStreamables = ModelStreamableBulkData.RealTimeMorphStreamables;
-
-			const FFileCategoryID RealTimeMorphCategory = { EStreamableDataType::RealTimeMorph, uint16(UE::Mutable::Private::EDataType::None), uint16(EMutableFileFlags::None) };
-
-			for (const TPair<uint32, FRealTimeMorphStreamable>& MorphStreamable : RealTimeMorphStreamables)
-			{
-				const uint32 BlockSize = MorphStreamable.Value.Size;
-
-				FBlock CurrentBlock = 
-				{ 
-					.Id = MorphStreamable.Key, 
-					.SourceId = MorphStreamable.Value.SourceId, 
-					.Size = BlockSize,
-					.Offset = 0 
-				};
-
-				AddNode(RootNode, NumRoms, RealTimeMorphCategory, CurrentBlock);
-			}
-		}
-		
 		// Create Files list
 		for (TPair<FFileCategoryID, FClassifyNode>& Node : RootNode)
 		{
@@ -2990,19 +2944,6 @@ namespace UE::Mutable::Private
 					SourceOffset += Block.Size;
 
 					FMutableStreamableBlock& StreamableBlock = ModelStreamableBulkData.ModelStreamables[Block.Id];
-					StreamableBlock.FileId = FileIndex;
-					StreamableBlock.Offset = Block.Offset;
-				}
-				break;
-			}
-			case EStreamableDataType::RealTimeMorph:
-			{
-				for (FBlock& Block : File.Blocks)
-				{
-					Block.Offset = SourceOffset;
-					SourceOffset += Block.Size;
-
-					FMutableStreamableBlock& StreamableBlock = ModelStreamableBulkData.RealTimeMorphStreamables[Block.Id].Block;
 					StreamableBlock.FileId = FileIndex;
 					StreamableBlock.Offset = Block.Offset;
 				}
@@ -3336,7 +3277,6 @@ void UCustomizableObjectPrivate::LogMemory()
 		{
 			const FModelStreamableBulkData& Bulk = *ModelStreamableData->StreamingData;
 			StreamableData += Bulk.ModelStreamables.GetAllocatedSize();
-			StreamableData += Bulk.RealTimeMorphStreamables.GetAllocatedSize();
 			StreamableData += Bulk.StreamableBulkData.GetAllocatedSize();
 		}
 

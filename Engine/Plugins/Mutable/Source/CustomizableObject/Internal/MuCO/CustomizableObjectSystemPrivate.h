@@ -57,44 +57,17 @@ struct FMutableImageReference
 	TArray<int32> ConstantImagesNeededToGenerate;
 };
 
+/** 
+ * Reconstruct the final Morph Targets using the mesh compressed morphs.
+ * @param Mesh Mesh containing the compressed data.
+ * @param OutMorphTargets Resulting Morph Targets LOD models filtered by usage.
+ * @param UsageFilter Usage filter applied to the OutMorphTargets.
+ */
+void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::FMesh& Mesh, TArray<FMorphTargetLODModel>& OutMorphTargets, UE::Mutable::Private::EMorphUsageFlags UsageFilter);
 
-/** Serialized Morph data. */
-struct FMorphTargetMeshData
-{
-	/** Names of the Morph Targets. */
-	TArray<FName> NameResolutionMap;
-
-	/** Vertex data. Each vertex contains an index to the NameResolutionMap. */
-	TArray<FMorphTargetVertexData> Data;
-};
-
-
-/** Mapping of FMorphTargetVertexData local names to global names. */
-struct FMappedMorphTargetMeshData
-{
-	/** Index is the local name. Value is the index to a global name table. */
-	TArray<int32> NameResolutionMap;
-
-	/** Pointer to the original data with indices to local names. */
-	const TArray<FMorphTargetVertexData>* DataView = nullptr;
-};
-
-
-/* Reconstruct the final Morph Targets using the global names.
- * @param Mesh Used to know which MappedMorphTargets vertices must be removed.
- * @param GlobalNames
- * @param OutMorphTargets resulting Morph Targets with the indices pointing to GlobalNames. */
-void ReconstructMorphTargets(const UE::Mutable::Private::FMesh& Mesh, const TArray<FName>& GlobalNames, const TMap<uint32, FMappedMorphTargetMeshData>& MappedMorphTargets, TArray<FMorphTargetLODModel>& OutMorphTargets);
-
-
-/** Request the Mutable Data Streamer to load Morph Target blocks. Does not stream them.
- *  @param MutableDataStreamer Streamer to request the blocks.
- *  @param Mesh Mutable mesh to obtain which blocks to load.
- *  @param StreamingResult Key is the block. Value is the container where the data will be deserialized once streamed. */
-void LoadMorphTargetsData(FMutableStreamRequest& MutableDataStreamer, const UE::Mutable::Private::TManagedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
-
-void LoadMorphTargetsMetadata(const FMutableStreamRequest& MutableDataStreamer, const UE::Mutable::Private::TManagedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
-
+#if !WITH_EDITOR
+void ReconstructMorphTargetsFromMeshCompressedData(const UE::Mutable::Private::FMesh& Mesh, TArray<FMorphTargetCompressedLODModel>& OutMorphTargets, UE::Mutable::Private::EMorphUsageFlags UsageFilter);
+#endif
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
 
@@ -247,7 +220,7 @@ struct FSkeletalMeshMorphTargets
 	TArray<FName> RealTimeMorphTargetNames;
 
 	/** First index is the Morph Target (in sync with RealTimeMorphTargetNames). Second index is the LOD. */
-	TArray<TArray<FMorphTargetLODModel>> RealTimeMorphsLODData; 
+	TArray<TArray<FMorphTargetLODModel>> RealTimeMorphsLODData;
 };
 
 
@@ -389,9 +362,7 @@ struct FInstanceUpdateData
 	TArray<FName> ActiveBones;
 	TArray<FName> BoneMaps;
 	
-	/** Key is the Block Id. Value is the LoadAdditionalAssetsAndData read destination. */
-	TMap<uint32, FMorphTargetMeshData> RealTimeMorphTargetMeshData;
-	
+
 	/** Key is the Component Name. Value is the final Morph Target data to copy into the Skeletal Mesh. */
 	TMap<UE::Mutable::Private::FComponentId, FSkeletalMeshMorphTargets> RealTimeMorphTargets;
 

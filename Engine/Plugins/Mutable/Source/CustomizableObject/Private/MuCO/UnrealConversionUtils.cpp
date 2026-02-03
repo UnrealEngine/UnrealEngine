@@ -900,128 +900,74 @@ namespace UnrealConversionUtils
 		}
 	}
 
-	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex, bool bGenerateCPUMorphTargetsIfNeeded)
+	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, int32 LODIndex, bool bGenerateCPUMorphTargetsIfNeeded)
 	{
 		if (Owner.GetMorphTargets().IsEmpty())
 		{
 			return;
 		}
-		
-		// Get the global names.
+	
+		if (!MutableMesh.HasMorphs())
+		{
+			return;
+		}
+
+		// Get the global names map.
 		const TMap<FName, int32>& IndexMap = Owner.GetMorphTargetIndexMap();
 	
-		int32 MaxIndex = 0;
-		for (const TPair<FName, int32>& Pair : IndexMap)
-		{
-			MaxIndex = FMath::Max(MaxIndex, Pair.Value);
-		}
-
-		TArray<FName> GlobalNames;
-		GlobalNames.SetNum(MaxIndex + 1);
-
-		for (const TPair<FName, int32>& Pair : IndexMap)
-		{
-			GlobalNames[Pair.Value] = Pair.Key;
-		}
-
-		// Map the local names to the global names.
-		TMap<uint32, FMappedMorphTargetMeshData> GlobalMorphTargets; // Key is the block id. Value data needed to reconstruct the Morp Targets.
-		for (const TPair<uint32, FMorphTargetMeshData>& Pair : MorphTargetMeshData)
-		{
-			FMappedMorphTargetMeshData& MappedMorphsData = GlobalMorphTargets.FindOrAdd(Pair.Key);
-
-			// Remapping to global names.
-			MappedMorphsData.NameResolutionMap.SetNum(Pair.Value.NameResolutionMap.Num());
-			for (int32 NameIndex = 0; NameIndex < Pair.Value.NameResolutionMap.Num(); ++NameIndex)
-			{
-				MappedMorphsData.NameResolutionMap[NameIndex] = GlobalNames.Find(Pair.Value.NameResolutionMap[NameIndex]);
-			}
-
-			// Pointer to the serialized data
-			MappedMorphsData.DataView = &Pair.Value.Data;
-		}
-
 		// Reconstruct the final Morph Targets using the global names.
-		TArray<FMorphTargetLODModel> MorphTargetLODs;
-		ReconstructMorphTargets(MutableMesh, GlobalNames, GlobalMorphTargets, MorphTargetLODs); // FMorphTargetLODModel::SectionIndices not initialized here
-
-		TArray<const FMorphTargetLODModel*> MorphsToInit;
-		MorphsToInit.Reserve(MorphTargetLODs.Num());
-		Algo::Transform(MorphTargetLODs, MorphsToInit, [](const FMorphTargetLODModel& Morph) { return &Morph; });
-
-		const float ErrorTolerance = Owner.GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance;
-		const int32 NumVertices = LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices();
 
 		const bool bGenerateCPUMorphTargets = 
 				bGenerateCPUMorphTargetsIfNeeded && !FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(GMaxRHIShaderPlatform);
 
-#if !WITH_EDITOR
+#if WITH_EDITOR
+		TArray<FMorphTargetLODModel> MorphTargetLODs;
+		ReconstructMorphTargetsFromMeshCompressedData(MutableMesh, MorphTargetLODs, UE::Mutable::Private::EMorphUsageFlags::RealTime);
+#else
 		TArray<FMorphTargetCompressedLODModel> CompressedMorphs;
-		CompressedMorphs.SetNum(MorphTargetLODs.Num());
-		
-		TBitArray<> SectionNeedsTangents;
-		SectionNeedsTangents.Init(false, LODResource.RenderSections.Num());
-		for (int32 SectionIndex = 0; SectionIndex < SectionNeedsTangents.Num(); ++SectionIndex)
-		{
-			SectionNeedsTangents[SectionIndex] = FMorphTargetVertexInfoBuffers::NeedsTangents(
-					LODResource.RenderSections[SectionIndex].bRecomputeTangent);
-		}
-
-		const bool bAllRenderSectionsNeedTangents = SectionNeedsTangents.CountSetBits() == SectionNeedsTangents.Num();
-
-		TBitArray<> VertexNeedsTangentsStorage;
-		TBitArray<>* VertexNeedsTangents = nullptr;
-
-		// When generating CPU Morph targets we need to generate tangents.
-		if (!(bGenerateCPUMorphTargets || bAllRenderSectionsNeedTangents))
-		{
-			VertexNeedsTangentsStorage.Init(false, NumVertices);
-			for (int32 SectionIndex = 0; SectionIndex < SectionNeedsTangents.Num(); ++SectionIndex)
-			{
-				const FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
-				if (SectionNeedsTangents[SectionIndex])
-				{
-					VertexNeedsTangentsStorage.SetRange(RenderSection.BaseVertexIndex, RenderSection.NumVertices, true);
-				}
-			}
-
-			VertexNeedsTangents = &VertexNeedsTangentsStorage;
-		}
-
-		for (int32 Index = 0, NumMorphs = MorphTargetLODs.Num(); Index < NumMorphs; ++Index)
-		{
-			using namespace UE::MorphTargetVertexCodec;
-
-			CompressedMorphs[Index].PositionPrecision = ComputePositionPrecision(ErrorTolerance);
-			CompressedMorphs[Index].TangentPrecision = ComputeTangentPrecision();
-
-			Encode(MorphTargetLODs[Index].Vertices, 
-					VertexNeedsTangents,
-					CompressedMorphs[Index].PositionPrecision,
-					CompressedMorphs[Index].TangentPrecision,
-					CompressedMorphs[Index].PackedDeltaHeaders,
-					CompressedMorphs[Index].PackedDeltaData);
-
-			// The uncompressed data for this Morph is no longer needed, free it.
-			MorphTargetLODs[Index].Vertices.Empty();
-		}
+		ReconstructMorphTargetsFromMeshCompressedData(MutableMesh, CompressedMorphs, UE::Mutable::Private::EMorphUsageFlags::RealTime);
 #endif
 		
 #if WITH_EDITOR
+		TArray<FMorphTargetLODModel*> MorphsToInit;
+		MorphsToInit.Init(nullptr, Owner.GetMorphTargets().Num());
+
+		for (int32 MorphIndex = MutableMesh.Morph.Names.Num() - 1; MorphIndex >= 0; --MorphIndex)
+		{
+			const int32* FoundIndex = IndexMap.Find(MutableMesh.Morph.Names[MorphIndex]);
+
+			if (FoundIndex && MorphTargetLODs[MorphIndex].NumVertices)
+			{
+				MorphsToInit[*FoundIndex] = &MorphTargetLODs[MorphIndex];
+			}
+		}
+
+		const float ErrorTolerance = Owner.GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance;
+		const int32 NumVertices = LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices();
+
 		const TBitArray UsesBuiltinMorphTargetCompression(true, MorphTargetLODs.Num());
 		LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, LODResource.RenderSections, MorphsToInit, NumVertices, ErrorTolerance);
 #else
 		TArray<FVector4f> MorphTargetMinimumValues;
 		TArray<FVector4f> MorphTargetMaximumValues;
 
-		MorphTargetMinimumValues.SetNum(MorphTargetLODs.Num());
-		MorphTargetMaximumValues.SetNum(MorphTargetLODs.Num());
+		MorphTargetMinimumValues.SetNum(Owner.GetMorphTargets().Num());
+		MorphTargetMaximumValues.SetNum(Owner.GetMorphTargets().Num());
 	
-		ComputeMorphTargetsMinAndMaxValues(MorphsToInit, MorphTargetMinimumValues, MorphTargetMaximumValues);
+		TArray<FMorphTargetCompressedLODModel*> CompressedMorphsToInit;
+		CompressedMorphsToInit.Init(nullptr, Owner.GetMorphTargets().Num());
 
-		TArray<const FMorphTargetCompressedLODModel*> CompressedMorphsToInit;
-		CompressedMorphsToInit.Reserve(CompressedMorphs.Num());
-		Algo::Transform(CompressedMorphs, CompressedMorphsToInit, [](const FMorphTargetCompressedLODModel& Morph) { return &Morph; });
+		for (int32 MorphIndex = MutableMesh.Morph.Names.Num() - 1; MorphIndex >= 0; --MorphIndex)
+		{
+			const int32* FoundIndex = IndexMap.Find(MutableMesh.Morph.Names[MorphIndex]);
+
+			if (FoundIndex)
+			{
+				CompressedMorphsToInit[*FoundIndex] = &CompressedMorphs[MorphIndex];
+				MorphTargetMinimumValues[*FoundIndex] = MutableMesh.Morph.MinimumValuePerMorph[MorphIndex]; 
+				MorphTargetMaximumValues[*FoundIndex] = MutableMesh.Morph.MaximumValuePerMorph[MorphIndex];
+			}
+		}
 
 		LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, CompressedMorphsToInit, MorphTargetMinimumValues, MorphTargetMaximumValues);
 #endif
@@ -1030,20 +976,411 @@ namespace UnrealConversionUtils
 #if !WITH_EDITOR
 			for (int32 Index = 0, NumMorphs = Owner.GetMorphTargets().Num(); Index < NumMorphs; ++Index)
 			{
-				UMorphTarget* MorphLOD = Owner.GetMorphTargets()[Index];
-				check(MorphLOD->GetCompressedLODModels().IsValidIndex(LODIndex));
-				MorphLOD->GetCompressedLODModels()[LODIndex] = MoveTemp(CompressedMorphs[Index]);
+				if (CompressedMorphsToInit[Index])
+				{
+					UMorphTarget* MorphLOD = Owner.GetMorphTargets()[Index];
+					check(MorphLOD->GetCompressedLODModels().IsValidIndex(LODIndex));
+					MorphLOD->GetCompressedLODModels()[LODIndex] = MoveTemp(*CompressedMorphsToInit[Index]);
+				}
 			}
 #else
 			for (int32 Index = 0, NumMorphs = Owner.GetMorphTargets().Num(); Index < NumMorphs; ++Index)
 			{
-				UMorphTarget* MorphLOD = Owner.GetMorphTargets()[Index];
+				if (MorphsToInit[Index])
+				{
+					UMorphTarget* MorphLOD = Owner.GetMorphTargets()[Index];
 
-				check(MorphLOD->GetMorphLODModels().IsValidIndex(LODIndex));
-				MorphLOD->GetMorphLODModels()[LODIndex].NumVertices = MorphTargetLODs[Index].Vertices.Num();
-				MorphLOD->GetMorphLODModels()[LODIndex].Vertices    = MoveTemp(MorphTargetLODs[Index].Vertices);
+					check(MorphLOD->GetMorphLODModels().IsValidIndex(LODIndex));
+					MorphLOD->GetMorphLODModels()[LODIndex].NumVertices = MorphsToInit[Index]->Vertices.Num();
+					MorphLOD->GetMorphLODModels()[LODIndex].Vertices    = MoveTemp(MorphsToInit[Index]->Vertices);
+				}
 			}
 #endif
+		}
+	}
+
+	void SetMorphData(
+			TNotNull<UE::Mutable::Private::FMesh*> Result, 
+			TNotNull<const USkeletalMesh*> SkeletalMesh, 
+			int32 LODIndex, int32 SectionIndex, 
+			uint32 SourceSectionBaseVertexIndex, uint32 SourceSectionNumVertices, uint32 SourceMeshNumVertices, 
+			FMorphTargetVertexInfoBuffers* OptionalMorphTargetVertexBuffer)
+	{
+		using namespace UE::MorphTargetVertexCodec;
+		const FSkeletalMeshLODInfo* SkeletalMeshLODInfo = SkeletalMesh->GetLODInfo(LODIndex);
+
+		const TArray<TObjectPtr<UMorphTarget>>& MorphTargets = SkeletalMesh->GetMorphTargets();
+		for (UMorphTarget* MorphTarget : MorphTargets)
+		{
+			if (!MorphTarget)
+			{
+				continue;
+			}
+			
+			TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
+
+			if (MorphLODModels.IsValidIndex(LODIndex) && MorphLODModels[LODIndex].SectionIndices.Contains(SectionIndex))
+			{
+				Result->Morph.Names.Add(MorphTarget->GetFName());
+				Result->Morph.UsageFlagsPerMorph.Add(UE::Mutable::Private::EMorphUsageFlags::None);
+			
+				// Init with one surface. 
+				Result->Morph.SurfacesInUsePerMorph.Emplace_GetRef().Init(0, 1);
+			}
+		}
+
+		TArray<uint32> RuntimeCompressedMorphData;
+		if (!OptionalMorphTargetVertexBuffer)
+		{
+			MUTABLE_CPUPROFILER_SCOPE(CompressMorphs)
+
+			// In Editor morph data is not compressed and is located in FMorphTargetLODModel.	
+			TArray<const FMorphTargetLODModel*> MorphTargetLODs;
+			MorphTargetLODs.Reserve(MorphTargets.Num());
+
+			for (UMorphTarget* MorphTarget : MorphTargets)
+			{
+				if (!MorphTarget)
+				{
+					continue;
+				}
+
+				TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
+				if (MorphLODModels.IsValidIndex(LODIndex) && MorphLODModels[LODIndex].SectionIndices.Contains(SectionIndex))
+				{
+					MorphTargetLODs.Add(&MorphLODModels[LODIndex]);
+				}
+			}
+
+			check(MorphTargetLODs.Num() == Result->Morph.Names.Num());
+			
+			Result->Morph.BatchStartOffsetPerMorph.Empty(MorphTargetLODs.Num());
+			Result->Morph.BatchesPerMorph.Empty(MorphTargetLODs.Num());
+			Result->Morph.MaximumValuePerMorph.Empty(MorphTargetLODs.Num());
+			Result->Morph.MinimumValuePerMorph.Empty(MorphTargetLODs.Num());
+
+			// NOTE: Here we are compressing the morphs for all sections. This could be avoided pre-filtering
+			// the morph vertices in the section. This is done this way so the post-compress filtering is applied
+			// in editor to mimic what will happen with cooked data.	
+			
+			const float PositionPrecision = ComputePositionPrecision(SkeletalMeshLODInfo->MorphTargetPositionErrorTolerance);
+			const float TangentZPrecision = ComputeTangentPrecision();
+
+			TArray<FDeltaBatchHeader> BatchHeaders;
+			TArray<uint32> BitstreamData;
+		
+			for (const FMorphTargetLODModel* MorphModel : MorphTargetLODs)
+			{
+				if (!MorphModel)
+				{
+					continue;
+				}
+				
+				uint32 BatchStartOffset = BatchHeaders.Num();
+				
+				FVector4f MinimumValues;
+				FVector4f MaximumValues;
+
+				ComputeMorphTargetsMinAndMaxValues(
+						TConstArrayView<const FMorphTargetLODModel*>(&MorphModel, 1),
+						TArrayView<FVector4f>(&MinimumValues, 1),
+						TArrayView<FVector4f>(&MaximumValues, 1));
+
+				// Encode the actual morph vertex info into the quantized bitstream. NeedsTangents set to null 
+				// as we always need tangents.
+				Encode(MorphModel->Vertices, nullptr, PositionPrecision, TangentZPrecision, BatchHeaders, BitstreamData);
+			
+				const uint32 MorphNumBatches = BatchHeaders.Num() - BatchStartOffset;
+				Result->Morph.BatchStartOffsetPerMorph.Add(BatchStartOffset);
+				Result->Morph.BatchesPerMorph.Add(MorphNumBatches);
+				Result->Morph.MaximumValuePerMorph.Add(MaximumValues);
+				Result->Morph.MinimumValuePerMorph.Add(MinimumValues);
+			}
+		
+			Result->Morph.PositionPrecision = PositionPrecision;
+			Result->Morph.TangentZPrecision = TangentZPrecision;
+			Result->Morph.NumTotalBatches = BatchHeaders.Num();
+			
+			// Fix batch headers and write them packed.
+			for (FDeltaBatchHeader& BatchHeader : BatchHeaders)
+			{
+				BatchHeader.DataOffset += BatchHeaders.Num() * NumBatchHeaderDwords*sizeof(uint32);
+
+				TStaticArray<uint32, NumBatchHeaderDwords> HeaderData;
+				WriteHeader(BatchHeader, HeaderData);
+				RuntimeCompressedMorphData.Append(HeaderData);
+			}
+
+			RuntimeCompressedMorphData.Append(BitstreamData);
+		}
+
+		const TConstArrayView<uint32> SourceMorphDataView = !OptionalMorphTargetVertexBuffer 
+				? TConstArrayView<uint32>(RuntimeCompressedMorphData)
+				: TConstArrayView<uint32>(OptionalMorphTargetVertexBuffer->GetData(), OptionalMorphTargetVertexBuffer->GetMorphDataSizeInBytes()/sizeof(uint32));
+
+		if (SourceMorphDataView.GetData())
+		{	
+			MUTABLE_CPUPROFILER_SCOPE(ExtractSectionMorphs)
+			UE::Mutable::Private::FMeshMorph& Morph = Result->Morph;
+		
+			if (OptionalMorphTargetVertexBuffer)
+			{
+				const int32 NumMorphs = OptionalMorphTargetVertexBuffer->GetNumMorphs();
+				Morph.MaximumValuePerMorph.SetNumUninitialized(NumMorphs);
+				Morph.MinimumValuePerMorph.SetNumUninitialized(NumMorphs);
+				Morph.BatchStartOffsetPerMorph.SetNumUninitialized(NumMorphs);
+				Morph.BatchesPerMorph.SetNumUninitialized(NumMorphs);
+
+				for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
+				{
+					Morph.MaximumValuePerMorph[MorphIndex] = OptionalMorphTargetVertexBuffer->GetMaximumMorphScale(MorphIndex);
+					Morph.MinimumValuePerMorph[MorphIndex] = OptionalMorphTargetVertexBuffer->GetMinimumMorphScale(MorphIndex);
+					Morph.BatchStartOffsetPerMorph[MorphIndex] = OptionalMorphTargetVertexBuffer->GetBatchStartOffset(MorphIndex);
+					Morph.BatchesPerMorph[MorphIndex] = OptionalMorphTargetVertexBuffer->GetNumBatches(MorphIndex);
+					Morph.NumTotalBatches = OptionalMorphTargetVertexBuffer->GetNumBatches();
+					Morph.PositionPrecision = OptionalMorphTargetVertexBuffer->GetPositionPrecision();
+					Morph.TangentZPrecision = OptionalMorphTargetVertexBuffer->GetTangentZPrecision();
+				}
+			}
+
+			// Strip all vertices not in this section.
+			const int32 SectionVertexRangeBegin = SourceSectionBaseVertexIndex;
+			const int32 SectionVertexRangeEnd   = SourceSectionBaseVertexIndex + SourceSectionNumVertices;
+
+			uint32 TotalNumBatches = 0;
+			uint32 CumulativeDataOffsetInDwords = 0;
+
+			int32 NumMorphs = Morph.BatchStartOffsetPerMorph.Num();
+			for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
+			{	
+				const int32 SourceMorphNumBatches = Morph.BatchesPerMorph[MorphIndex];
+				const int32 SourceBatchOffset = Morph.BatchStartOffsetPerMorph[MorphIndex]; 
+
+				if (SourceMorphNumBatches == 0)
+				{
+					continue;
+				}
+
+				int32 BatchIndex = 0;
+				for ( ; BatchIndex < SourceMorphNumBatches; ++BatchIndex)
+				{
+					FDeltaBatchHeader BatchHeader;
+					TConstArrayView<uint32> BatchHeaderDataView(
+							SourceMorphDataView.GetData() + (SourceBatchOffset + BatchIndex) * NumBatchHeaderDwords, 
+							NumBatchHeaderDwords); 
+
+					ReadHeader(BatchHeader, BatchHeaderDataView);
+
+					if (BatchHeader.IndexMin >= (uint32)SectionVertexRangeBegin)
+					{
+						break;
+					}
+				}
+
+				// The previous batch could have deltas in the section range.
+				int32 FirstSectionBatchIndex = FMath::Max(0, BatchIndex - 1);
+
+				for ( ; BatchIndex < SourceMorphNumBatches; ++BatchIndex)
+				{
+					FDeltaBatchHeader BatchHeader;
+					TConstArrayView<uint32> BatchHeaderDataView(
+							SourceMorphDataView.GetData() + (SourceBatchOffset + BatchIndex) * NumBatchHeaderDwords, 
+							NumBatchHeaderDwords); 
+
+					ReadHeader(BatchHeader, BatchHeaderDataView);
+
+					if (BatchHeader.IndexMin >= (uint32)SectionVertexRangeEnd)
+					{
+						break;
+					}
+				}
+				
+				int32 LastSectionBatchIndex = FMath::Max(0, BatchIndex - 1);
+
+				uint32 NumSectionMorphBatches = LastSectionBatchIndex + 1 - FirstSectionBatchIndex;
+				
+				TConstArrayView<uint32> SectionMorphHeadersView(
+							SourceMorphDataView.GetData() + (SourceBatchOffset + FirstSectionBatchIndex) * NumBatchHeaderDwords, 
+							NumSectionMorphBatches * NumBatchHeaderDwords);
+
+				Result->MorphDataBuffer.Append(SectionMorphHeadersView);
+
+				Result->Morph.BatchStartOffsetPerMorph[MorphIndex] = CumulativeDataOffsetInDwords / NumBatchHeaderDwords;
+				Result->Morph.BatchesPerMorph[MorphIndex] = NumSectionMorphBatches;
+				TotalNumBatches += NumSectionMorphBatches;
+				CumulativeDataOffsetInDwords += SectionMorphHeadersView.Num();
+			}
+			
+			Result->Morph.NumTotalBatches = TotalNumBatches;
+
+			auto TrimBatchDeltasNotInRange = [](
+					int32 VertexRangeBegin, int32 VertexRangeEnd,
+					FDeltaBatchHeader& InOutBatchHeader,
+					TConstArrayView<uint32> DeltasData,
+					TArrayView<uint32> OutBatchDeltasData)
+			{
+				TConstArrayView<uint32> BatchDeltasData(
+						DeltasData.GetData() + (InOutBatchHeader.DataOffset / sizeof(uint32)), 
+						CalculateBatchDwords(InOutBatchHeader));
+			
+				TArray<FQuantizedDelta, TInlineAllocator<UE::MorphTargetVertexCodec::BatchSize>> QuantizedDeltas;
+				QuantizedDeltas.SetNumUninitialized(UE::MorphTargetVertexCodec::BatchSize);
+
+				ReadQuantizedDeltas(QuantizedDeltas, InOutBatchHeader, BatchDeltasData);
+
+				int32 NewIndexMin = InOutBatchHeader.IndexMin;
+				uint32 DeltaIndex = 0;
+				for ( ; DeltaIndex < InOutBatchHeader.NumElements; ++DeltaIndex)
+				{
+					int32 DeltaVertexIdx = QuantizedDeltas[DeltaIndex].Index;
+
+					if (DeltaVertexIdx >= VertexRangeBegin)
+					{
+						NewIndexMin = DeltaVertexIdx;
+						break;
+					}
+				}
+
+				int32 DeltaIndexBegin = DeltaIndex;
+
+				for ( ; DeltaIndex < InOutBatchHeader.NumElements; ++DeltaIndex)
+				{
+					int32 DeltaVertexIdx = QuantizedDeltas[DeltaIndex].Index;
+					
+					if (DeltaVertexIdx >= VertexRangeEnd)
+					{
+						break;
+					}
+				}
+
+				InOutBatchHeader.IndexMin    = NewIndexMin;
+				InOutBatchHeader.NumElements = DeltaIndex - DeltaIndexBegin;
+
+				check(InOutBatchHeader.NumElements * sizeof(FQuantizedDelta) <= QuantizedDeltas.NumBytes());
+				FMemory::Memmove(
+						QuantizedDeltas.GetData(), 
+						QuantizedDeltas.GetData() + DeltaIndexBegin,
+						InOutBatchHeader.NumElements * sizeof(FQuantizedDelta));
+				
+				WriteQuantizedDeltas(QuantizedDeltas, InOutBatchHeader, OutBatchDeltasData);
+			};
+
+			for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
+			{
+				const int32 MorphNumBatches = Result->Morph.BatchesPerMorph[MorphIndex];
+				const int32 BatchOffset = Result->Morph.BatchStartOffsetPerMorph[MorphIndex]; 
+		
+				if (MorphNumBatches == 0)
+				{
+					continue;
+				}
+
+				TArrayView<uint32> MorphBatchHeadersView(
+						Result->MorphDataBuffer.GetData() + BatchOffset * NumBatchHeaderDwords,
+						MorphNumBatches * NumBatchHeaderDwords);
+
+				// Batches still point to the source data.
+				FDeltaBatchHeader FirstBatchHeader;
+				TArrayView<uint32> FirstBatchHeaderDataView(
+						MorphBatchHeadersView.GetData(), NumBatchHeaderDwords);
+				ReadHeader(FirstBatchHeader, FirstBatchHeaderDataView);
+
+				FDeltaBatchHeader LastBatchHeader;
+				TArrayView<uint32> LastBatchHeaderDataView(
+						MorphBatchHeadersView.GetData() + (MorphNumBatches - 1)*NumBatchHeaderDwords, NumBatchHeaderDwords);
+				ReadHeader(LastBatchHeader, LastBatchHeaderDataView);
+
+				FDeltaBatchHeader FirstFullBatchHeader;
+				FDeltaBatchHeader LastFullBatchHeader;
+				
+				TConstArrayView<uint32> SourceFullBatchesDataView;
+				if (MorphNumBatches > 2)
+				{
+					TArrayView<uint32> FirstFullBatchHeaderDataView(
+							MorphBatchHeadersView.GetData() + 1*NumBatchHeaderDwords, NumBatchHeaderDwords);
+					ReadHeader(FirstFullBatchHeader, FirstFullBatchHeaderDataView);
+
+					TArrayView<uint32> LastFullBatchHeaderDataView(
+							MorphBatchHeadersView.GetData() + (MorphNumBatches - 2)*NumBatchHeaderDwords, NumBatchHeaderDwords);
+					ReadHeader(LastFullBatchHeader, LastFullBatchHeaderDataView);
+
+					SourceFullBatchesDataView = TConstArrayView<uint32>(
+						SourceMorphDataView.GetData() + (FirstFullBatchHeader.DataOffset / sizeof(uint32)),
+						((LastFullBatchHeader.DataOffset - FirstFullBatchHeader.DataOffset) / sizeof(uint32)) + CalculateBatchDwords(LastFullBatchHeader));
+				}
+
+				TArray<uint32, TInlineAllocator<BatchSize*sizeof(FQuantizedDelta)/sizeof(uint32)>> PartialBatchDeltaStorage;
+				uint32 PartialBatchDeltaStorageDwords = FMath::Max(CalculateBatchDwords(FirstBatchHeader), CalculateBatchDwords(LastBatchHeader));
+				PartialBatchDeltaStorage.SetNumUninitialized(PartialBatchDeltaStorageDwords);
+
+				// We are potentially reallocating, views will be invalidated after the reserve or any append.
+				// TODO: We can know an accurate upper-bound of the final size beforehand only looking at source 
+				// headers, pre-compute the size and only make one allocation.
+				Result->MorphDataBuffer.Reserve(
+						MorphBatchHeadersView.Num() + SourceFullBatchesDataView.Num() + 
+						CalculateBatchDwords(FirstBatchHeader) + CalculateBatchDwords(LastBatchHeader));
+
+				TrimBatchDeltasNotInRange(
+						SectionVertexRangeBegin, SectionVertexRangeEnd, FirstBatchHeader, SourceMorphDataView, PartialBatchDeltaStorage);
+				
+				FirstBatchHeaderDataView = TArrayView<uint32>(
+						Result->MorphDataBuffer.GetData() + BatchOffset*NumBatchHeaderDwords, NumBatchHeaderDwords);
+				WriteHeader(FirstBatchHeader, FirstBatchHeaderDataView);			
+
+				// Batch size may have changed, CalculateBatchDwords value cannot be cached from previous query. 
+				Result->MorphDataBuffer.Append(
+						TArrayView<uint32>(PartialBatchDeltaStorage.GetData(), CalculateBatchDwords(FirstBatchHeader)));
+			
+				// SourceFullBatchesDataView is expected to be empty in some cases.
+				Result->MorphDataBuffer.Append(SourceFullBatchesDataView);
+
+				if (MorphNumBatches > 1)
+				{
+					PartialBatchDeltaStorage.SetNumUninitialized(CalculateBatchDwords(LastBatchHeader), EAllowShrinking::No);
+
+					TrimBatchDeltasNotInRange(
+							SectionVertexRangeBegin, SectionVertexRangeEnd, LastBatchHeader, SourceMorphDataView, PartialBatchDeltaStorage);
+					
+					LastBatchHeaderDataView = TArrayView<uint32>(
+							Result->MorphDataBuffer.GetData() + (BatchOffset + MorphNumBatches - 1)*NumBatchHeaderDwords, NumBatchHeaderDwords);
+					WriteHeader(LastBatchHeader, LastBatchHeaderDataView);					
+
+					// Batch size may have changed, CalculateBatchDwords value cannot be cached from previous query. 
+					Result->MorphDataBuffer.Append(
+							TArrayView<uint32>(PartialBatchDeltaStorage.GetData(), CalculateBatchDwords(LastBatchHeader)));
+				}
+
+				int32 NumMorphBatches = Result->Morph.BatchesPerMorph[MorphIndex]; 
+
+				// Batch header fixup.
+				TArrayView<uint32> BatchHeadersData(
+						Result->MorphDataBuffer.GetData() + Result->Morph.BatchStartOffsetPerMorph[MorphIndex] * NumBatchHeaderDwords, 
+						NumMorphBatches * NumBatchHeaderDwords);
+				
+				for (int32 BatchIndex = 0; BatchIndex < NumMorphBatches; ++BatchIndex)
+				{
+					TArrayView<uint32> BatchHeaderData(
+							BatchHeadersData.GetData() + BatchIndex*NumBatchHeaderDwords, NumBatchHeaderDwords);
+
+					FDeltaBatchHeader BatchHeader;
+					ReadHeader(BatchHeader, BatchHeaderData);
+
+					if (BatchHeader.NumElements != 0)
+					{
+						check(BatchHeader.IndexMin >= (uint32)SectionVertexRangeBegin);
+						BatchHeader.IndexMin = BatchHeader.IndexMin - SectionVertexRangeBegin;
+						BatchHeader.DataOffset = CumulativeDataOffsetInDwords * sizeof(uint32);
+						CumulativeDataOffsetInDwords += CalculateBatchDwords(BatchHeader);
+					}
+					else
+					{
+						BatchHeader.IndexMin   = 0;
+						BatchHeader.DataOffset = CumulativeDataOffsetInDwords * sizeof(uint32);
+					}
+
+					WriteHeader(BatchHeader, BatchHeaderData);
+				}
+			}
 		}
 	}
 
@@ -1477,376 +1814,11 @@ namespace UnrealConversionUtils
 					}
 				}
 
-				// Morphs
-
-				using namespace UE::MorphTargetVertexCodec;
-				const FSkeletalMeshLODInfo* SkeletalMeshLODInfo = SkeletalMesh->GetLODInfo(LODIndex);
-
-				const TArray<TObjectPtr<UMorphTarget>>& MorphTargets = SkeletalMesh->GetMorphTargets();
-				for (UMorphTarget* MorphTarget : MorphTargets)
-				{
-					Result->Morph.Names.Add(MorphTarget->GetFName());
-				}
-
-				const FMorphTargetVertexInfoBuffers& MorphTargetBuffers = Context->DataLOD->MorphTargetVertexInfoBuffers;
-				TArray<uint32> RuntimeCompressedMorphData;
-				if (MorphTargetBuffers.GetMorphDataSizeInBytes() == 0)
-				{
-					MUTABLE_CPUPROFILER_SCOPE(CompressMorphs)
-
-					// In Editor morph data is not compressed and is located in FMorphTargetLODModel.	
-					TArray<const FMorphTargetLODModel*> MorphTargetLODs;
-					MorphTargetLODs.Reserve(MorphTargets.Num());
-	
-					for (UMorphTarget* MorphTarget : MorphTargets)
-					{
-						TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
-	
-						const FMorphTargetLODModel* MorphTargetLOD = MorphLODModels.IsValidIndex(LODIndex) 
-								? &MorphLODModels[LODIndex] 
-								: nullptr;
-						MorphTargetLODs.Add(MorphTargetLOD);
-					}
-
-					check(MorphTargetLODs.Num() == Result->Morph.Names.Num());
-					
-					Result->Morph.BatchStartOffsetPerMorph.Empty(MorphTargetLODs.Num());
-					Result->Morph.BatchesPerMorph.Empty(MorphTargetLODs.Num());
-					Result->Morph.MaximumValuePerMorph.Empty(MorphTargetLODs.Num());
-					Result->Morph.MinimumValuePerMorph.Empty(MorphTargetLODs.Num());
-
-					// NOTE: Here we are compressing the morphs for all sections. This could be avoided pre-filtering
-					// the morph vertices in the section. This is done this way so the post-compress filtering is applied
-					// in editor to mimic what will happen with cooked data.
-
-					const int32 NumOriginalVertices = 
-							Context->OriginalLOD->RenderSections.Last().BaseVertexIndex +
-							Context->OriginalLOD->RenderSections.Last().NumVertices;
-
-					// From the Mutable point of view, all morphs need tangents.
-					TBitArray<> VertexNeedsTangents;
-					VertexNeedsTangents.Init(true, NumOriginalVertices);
-			
-					const float PositionPrecision = ComputePositionPrecision(SkeletalMeshLODInfo->MorphTargetPositionErrorTolerance);
-					const float TangentZPrecision = ComputeTangentPrecision();
-
-					TArray<FDeltaBatchHeader> BatchHeaders;
-					TArray<uint32> BitstreamData;
-				
-					for (const FMorphTargetLODModel* MorphModel : MorphTargetLODs)
-					{
-						if (!MorphModel)
-						{
-							continue;
-						}
-						
-						uint32 BatchStartOffset = BatchHeaders.Num();
-						
-						FVector4f MinimumValues;
-						FVector4f MaximumValues;
-
-						ComputeMorphTargetsMinAndMaxValues(
-								TConstArrayView<const FMorphTargetLODModel*>(&MorphModel, 1),
-								TArrayView<FVector4f>(&MinimumValues, 1),
-								TArrayView<FVector4f>(&MaximumValues, 1));
-
-						// Encode the actual morph vertex info into the quantized bitstream.
-						Encode(MorphModel->Vertices, &VertexNeedsTangents, PositionPrecision, TangentZPrecision, BatchHeaders, BitstreamData);
-					
-						const uint32 MorphNumBatches = BatchHeaders.Num() - BatchStartOffset;
-						Result->Morph.BatchStartOffsetPerMorph.Add(BatchStartOffset);
-						Result->Morph.BatchesPerMorph.Add(MorphNumBatches);
-						Result->Morph.MaximumValuePerMorph.Add(MaximumValues);
-						Result->Morph.MinimumValuePerMorph.Add(MinimumValues);
-					}
-				
-					Result->Morph.PositionPrecision = PositionPrecision;
-					Result->Morph.TangentZPrecision = TangentZPrecision;
-					Result->Morph.NumTotalBatches = BatchHeaders.Num();
-					
-					// Fix batch headers and write them packed.
-					for (FDeltaBatchHeader& BatchHeader : BatchHeaders)
-					{
-						BatchHeader.DataOffset += BatchHeaders.Num() * NumBatchHeaderDwords*sizeof(uint32);
-
-						TStaticArray<uint32, NumBatchHeaderDwords> HeaderData;
-						WriteHeader(BatchHeader, HeaderData);
-						RuntimeCompressedMorphData.Append(HeaderData);
-					}
-
-					RuntimeCompressedMorphData.Append(BitstreamData);
-				}
-
-				const TConstArrayView<uint32> SourceMorphDataView = !RuntimeCompressedMorphData.IsEmpty() 
-						? TConstArrayView<uint32>(RuntimeCompressedMorphData)
-						: TConstArrayView<uint32>(MorphTargetBuffers.GetData(), MorphTargetBuffers.GetMorphDataSizeInBytes()/sizeof(uint32));
-
-				if (SourceMorphDataView.GetData())
-				{	
-					MUTABLE_CPUPROFILER_SCOPE(ExtractSectionMorphs)
-					UE::Mutable::Private::FMeshMorph& Morph = Result->Morph;
-				
-					if (RuntimeCompressedMorphData.IsEmpty())
-					{
-						const int32 NumMorphs = MorphTargetBuffers.GetNumMorphs();
-						Morph.MaximumValuePerMorph.SetNumUninitialized(NumMorphs);
-						Morph.MinimumValuePerMorph.SetNumUninitialized(NumMorphs);
-						Morph.BatchStartOffsetPerMorph.SetNumUninitialized(NumMorphs);
-						Morph.BatchesPerMorph.SetNumUninitialized(NumMorphs);
-
-						for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
-						{
-							Morph.MaximumValuePerMorph[MorphIndex] = MorphTargetBuffers.GetMaximumMorphScale(MorphIndex);
-							Morph.MinimumValuePerMorph[MorphIndex] = MorphTargetBuffers.GetMinimumMorphScale(MorphIndex);
-							Morph.BatchStartOffsetPerMorph[MorphIndex] = MorphTargetBuffers.GetBatchStartOffset(MorphIndex);
-							Morph.BatchesPerMorph[MorphIndex] = MorphTargetBuffers.GetNumBatches(MorphIndex);
-							Morph.NumTotalBatches = MorphTargetBuffers.GetNumBatches();
-							Morph.PositionPrecision = MorphTargetBuffers.GetPositionPrecision();
-							Morph.TangentZPrecision = MorphTargetBuffers.GetTangentZPrecision();
-						}
-					}
-
-					// Strip all vertices not in this section.
-					const int32 SectionVertexRangeBegin = Section.BaseVertexIndex;
-					const int32 SectionVertexRangeEnd   = Section.BaseVertexIndex + Section.NumVertices;
-
-					uint32 CumulativeDataOffsetInDwords = 0;
-
-					int32 NumMorphs = Morph.BatchStartOffsetPerMorph.Num();
-					for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
-					{	
-						const int32 SourceMorphNumBatches = Morph.BatchesPerMorph[MorphIndex];
-						const int32 SourceBatchOffset = Morph.BatchStartOffsetPerMorph[MorphIndex]; 
-
-						if (SourceMorphNumBatches == 0)
-						{
-							continue;
-						}
-
-						int32 BatchIndex = 0;
-						for ( ; BatchIndex < SourceMorphNumBatches; ++BatchIndex)
-						{
-							FDeltaBatchHeader BatchHeader;
-							TConstArrayView<uint32> BatchHeaderDataView(
-									SourceMorphDataView.GetData() + (SourceBatchOffset + BatchIndex) * NumBatchHeaderDwords, 
-									NumBatchHeaderDwords); 
-
-							ReadHeader(BatchHeader, BatchHeaderDataView);
-
-							if (BatchHeader.IndexMin >= (uint32)SectionVertexRangeBegin)
-							{
-								break;
-							}
-						}
-
-						// The previous batch could have deltas in the section range.
-						int32 FirstSectionBatchIndex = FMath::Max(0, BatchIndex - 1);
-
-						for ( ; BatchIndex < SourceMorphNumBatches; ++BatchIndex)
-						{
-							FDeltaBatchHeader BatchHeader;
-							TConstArrayView<uint32> BatchHeaderDataView(
-									SourceMorphDataView.GetData() + (SourceBatchOffset + BatchIndex) * NumBatchHeaderDwords, 
-									NumBatchHeaderDwords); 
-
-							ReadHeader(BatchHeader, BatchHeaderDataView);
-
-							if (BatchHeader.IndexMin >= (uint32)SectionVertexRangeEnd)
-							{
-								break;
-							}
-						}
-						
-						int32 LastSectionBatchIndex = FMath::Max(0, BatchIndex - 1);
-
-						uint32 NumSectionMorphBatches = LastSectionBatchIndex + 1 - FirstSectionBatchIndex;
-						
-						TConstArrayView<uint32> SectionMorphHeadersView(
-									SourceMorphDataView.GetData() + (SourceBatchOffset + FirstSectionBatchIndex) * NumBatchHeaderDwords, 
-									NumSectionMorphBatches * NumBatchHeaderDwords);
-
-						Result->MorphDataBuffer.Append(SectionMorphHeadersView);
-
-						Result->Morph.BatchStartOffsetPerMorph[MorphIndex] = CumulativeDataOffsetInDwords / NumBatchHeaderDwords;
-						Result->Morph.BatchesPerMorph[MorphIndex] = NumSectionMorphBatches;
-						CumulativeDataOffsetInDwords += SectionMorphHeadersView.Num();
-					}
-
-					auto TrimBatchDeltasNotInRange = [](
-							int32 VertexRangeBegin, int32 VertexRangeEnd,
-							FDeltaBatchHeader& InOutBatchHeader,
-							TConstArrayView<uint32> DeltasData,
-							TArrayView<uint32> OutBatchDeltasData)
-					{
-						TConstArrayView<uint32> BatchDeltasData(
-								DeltasData.GetData() + (InOutBatchHeader.DataOffset / sizeof(uint32)), 
-								CalculateBatchDwords(InOutBatchHeader));
-					
-						TArray<FQuantizedDelta, TInlineAllocator<UE::MorphTargetVertexCodec::BatchSize>> QuantizedDeltas;
-						QuantizedDeltas.SetNumUninitialized(UE::MorphTargetVertexCodec::BatchSize);
-
-						ReadQuantizedDeltas(QuantizedDeltas, InOutBatchHeader, BatchDeltasData);
-
-						int32 NewIndexMin = InOutBatchHeader.IndexMin;
-						uint32 DeltaIndex = 0;
-						for ( ; DeltaIndex < InOutBatchHeader.NumElements; ++DeltaIndex)
-						{
-							int32 DeltaVertexIdx = QuantizedDeltas[DeltaIndex].Index;
-
-							if (DeltaVertexIdx >= VertexRangeBegin)
-							{
-								NewIndexMin = DeltaVertexIdx;
-								break;
-							}
-						}
-
-						int32 DeltaIndexBegin = DeltaIndex;
-
-						for ( ; DeltaIndex < InOutBatchHeader.NumElements; ++DeltaIndex)
-						{
-							int32 DeltaVertexIdx = QuantizedDeltas[DeltaIndex].Index;
-							
-							if (DeltaVertexIdx >= VertexRangeEnd)
-							{
-								break;
-							}
-						}
-
-						InOutBatchHeader.IndexMin    = NewIndexMin;
-						InOutBatchHeader.NumElements = DeltaIndex - DeltaIndexBegin;
-
-						check(InOutBatchHeader.NumElements * sizeof(FQuantizedDelta) <= QuantizedDeltas.NumBytes());
-						FMemory::Memmove(
-								QuantizedDeltas.GetData(), 
-								QuantizedDeltas.GetData() + DeltaIndexBegin,
-								InOutBatchHeader.NumElements * sizeof(FQuantizedDelta));
-						
-						WriteQuantizedDeltas(QuantizedDeltas, InOutBatchHeader, OutBatchDeltasData);
-					};
-
-					for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
-					{
-						const int32 MorphNumBatches = Result->Morph.BatchesPerMorph[MorphIndex];
-						const int32 BatchOffset = Result->Morph.BatchStartOffsetPerMorph[MorphIndex]; 
-				
-						if (MorphNumBatches == 0)
-						{
-							continue;
-						}
-
-						TArrayView<uint32> MorphBatchHeadersView(
-								Result->MorphDataBuffer.GetData() + BatchOffset * NumBatchHeaderDwords,
-								MorphNumBatches * NumBatchHeaderDwords);
-
-						// Batches still point to the source data.
-						FDeltaBatchHeader FirstBatchHeader;
-						TArrayView<uint32> FirstBatchHeaderDataView(
-								MorphBatchHeadersView.GetData(), NumBatchHeaderDwords);
-						ReadHeader(FirstBatchHeader, FirstBatchHeaderDataView);
-
-						FDeltaBatchHeader LastBatchHeader;
-						TArrayView<uint32> LastBatchHeaderDataView(
-								MorphBatchHeadersView.GetData() + (MorphNumBatches - 1)*NumBatchHeaderDwords, NumBatchHeaderDwords);
-						ReadHeader(LastBatchHeader, LastBatchHeaderDataView);
-
-						FDeltaBatchHeader FirstFullBatchHeader;
-						FDeltaBatchHeader LastFullBatchHeader;
-						
-						TConstArrayView<uint32> SourceFullBatchesDataView;
-						if (MorphNumBatches > 2)
-						{
-							TArrayView<uint32> FirstFullBatchHeaderDataView(
-									MorphBatchHeadersView.GetData() + 1*NumBatchHeaderDwords, NumBatchHeaderDwords);
-							ReadHeader(FirstFullBatchHeader, FirstFullBatchHeaderDataView);
-
-							TArrayView<uint32> LastFullBatchHeaderDataView(
-									MorphBatchHeadersView.GetData() + (MorphNumBatches - 2)*NumBatchHeaderDwords, NumBatchHeaderDwords);
-							ReadHeader(LastFullBatchHeader, LastFullBatchHeaderDataView);
-
-							SourceFullBatchesDataView = TConstArrayView<uint32>(
-								SourceMorphDataView.GetData() + (FirstFullBatchHeader.DataOffset / sizeof(uint32)),
-								((LastFullBatchHeader.DataOffset - FirstFullBatchHeader.DataOffset) / sizeof(uint32)) + CalculateBatchDwords(LastFullBatchHeader));
-						}
-
-						TArray<uint32, TInlineAllocator<BatchSize*sizeof(FQuantizedDelta)/sizeof(uint32)>> PartialBatchDeltaStorage;
-						uint32 PartialBatchDeltaStorageDwords = FMath::Max(CalculateBatchDwords(FirstBatchHeader), CalculateBatchDwords(LastBatchHeader));
-						PartialBatchDeltaStorage.SetNumUninitialized(PartialBatchDeltaStorageDwords);
-
-						// We are potentially reallocating, views will be invalidated after the reserve or any append.
-						// TODO: We can know an accurate upper-bound of the final size beforehand only looking at source 
-						// headers, pre-compute the size and only make one allocation.
-						Result->MorphDataBuffer.Reserve(
-								MorphBatchHeadersView.Num() + SourceFullBatchesDataView.Num() + 
-								CalculateBatchDwords(FirstBatchHeader) + CalculateBatchDwords(LastBatchHeader));
-
-						TrimBatchDeltasNotInRange(
-								SectionVertexRangeBegin, SectionVertexRangeEnd, FirstBatchHeader, SourceMorphDataView, PartialBatchDeltaStorage);
-						
-						FirstBatchHeaderDataView = TArrayView<uint32>(
-								Result->MorphDataBuffer.GetData() + BatchOffset*NumBatchHeaderDwords, NumBatchHeaderDwords);
-						WriteHeader(FirstBatchHeader, FirstBatchHeaderDataView);			
-	
-						// Batch size may have changed, CalculateBatchDwords value cannot be cached from previous query. 
-						Result->MorphDataBuffer.Append(
-								TArrayView<uint32>(PartialBatchDeltaStorage.GetData(), CalculateBatchDwords(FirstBatchHeader)));
-					
-						// SourceFullBatchesDataView is expected to be empty in some cases.
-						Result->MorphDataBuffer.Append(SourceFullBatchesDataView);
-
-						if (MorphNumBatches > 1)
-						{
-							PartialBatchDeltaStorage.SetNumUninitialized(CalculateBatchDwords(LastBatchHeader), EAllowShrinking::No);
-
-							TrimBatchDeltasNotInRange(
-									SectionVertexRangeBegin, SectionVertexRangeEnd, LastBatchHeader, SourceMorphDataView, PartialBatchDeltaStorage);
-							
-							LastBatchHeaderDataView = TArrayView<uint32>(
-									Result->MorphDataBuffer.GetData() + (BatchOffset + MorphNumBatches - 1)*NumBatchHeaderDwords, NumBatchHeaderDwords);
-							WriteHeader(LastBatchHeader, LastBatchHeaderDataView);					
-	
-							// Batch size may have changed, CalculateBatchDwords value cannot be cached from previous query. 
-							Result->MorphDataBuffer.Append(
-									TArrayView<uint32>(PartialBatchDeltaStorage.GetData(), CalculateBatchDwords(LastBatchHeader)));
-						}
-
-						int32 NumMorphBatches = Result->Morph.BatchesPerMorph[MorphIndex]; 
-
-						// Batch header fixup.
-						TArrayView<uint32> BatchHeadersData(
-								Result->MorphDataBuffer.GetData() + Result->Morph.BatchStartOffsetPerMorph[MorphIndex] * NumBatchHeaderDwords, 
-								NumMorphBatches * NumBatchHeaderDwords);
-						
-						for (int32 BatchIndex = 0; BatchIndex < NumMorphBatches; ++BatchIndex)
-						{
-							TArrayView<uint32> BatchHeaderData(
-									BatchHeadersData.GetData() + BatchIndex*NumBatchHeaderDwords, NumBatchHeaderDwords);
-
-							FDeltaBatchHeader BatchHeader;
-							ReadHeader(BatchHeader, BatchHeaderData);
-
-							if (BatchHeader.NumElements != 0)
-							{
-								check(BatchHeader.IndexMin >= (uint32)SectionVertexRangeBegin);
-								BatchHeader.IndexMin = BatchHeader.IndexMin - SectionVertexRangeBegin;
-								BatchHeader.DataOffset = CumulativeDataOffsetInDwords * sizeof(uint32);
-								CumulativeDataOffsetInDwords += CalculateBatchDwords(BatchHeader);
-							}
-							else
-							{
-								BatchHeader.IndexMin   = 0;
-								BatchHeader.DataOffset = CumulativeDataOffsetInDwords;
-							}
-
-							WriteHeader(BatchHeader, BatchHeaderData);
-						}
-					}
-				}
-	
-				// Make sure data can be loaded 4 Dwords at a time. Probably not needed for Mutable.
-				if (Result->MorphDataBuffer.Num())
-				{
-					Result->MorphDataBuffer.Append({0, 0, 0});
-				}
+				SetMorphData(
+						Result.Get(), SkeletalMesh.Get(), 
+						LODIndex, SectionIndex, 
+						(int32)Section.BaseVertexIndex, (int32)Section.NumVertices, (int32)Context->OriginalLOD->GetNumVertices(), 
+						nullptr);
 					
 				Result->EnsureSurfaceData();
 

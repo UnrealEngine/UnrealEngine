@@ -157,16 +157,6 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 
 	MeshContext.NumBaseBuffers = MutableBufferCount;
 
-	if (bHasRealTimeMorphs)
-	{
-		MutableBufferCount += 2;
-	}
-
-	if (bHasClothing)
-	{
-		MutableBufferCount += 2;
-	}
-
 	if (bHasSkinWeightProfiles)
 	{
 		MutableBufferCount += LODModel.SkinWeightProfiles.Num();
@@ -215,72 +205,7 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 
 	// Optional buffers that might be removed when converting the mesh
 
-	// MorphTarget vertex tracking info buffers
-	if (bHasRealTimeMorphs)
-	{
-		using namespace UE::Mutable::Private;
-		{
-			const int32 ElementSize = sizeof(uint32);
-			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
-			const int32 SemanticIndices[ChannelCount] = { 0 };
-			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
-			const int32 Components[ChannelCount] = { 1 };
-			const int32 Offsets[ChannelCount] = { 0 };
 
-			VertexBuffers.SetBuffer(CurrentVertexBuffer, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-			check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
-			++CurrentVertexBuffer;
-		}
-
-		{
-			const int32 ElementSize = sizeof(uint32);
-			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
-			const int32 SemanticIndices[ChannelCount] = { 1 };
-			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
-			const int32 Components[ChannelCount] = { 1 };
-			const int32 Offsets[ChannelCount] = { 0 };
-
-			VertexBuffers.SetBuffer(CurrentVertexBuffer, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-			check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
-			++CurrentVertexBuffer;
-		}
-	}
-
-	//Clothing Data Buffer.
-	if (bHasClothing)
-	{
-		{
-			using namespace UE::Mutable::Private;
-			const int32 ElementSize = sizeof(int32);
-			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
-			const int32 SemanticIndices[ChannelCount] = { 2 };
-			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Int32 };
-			const int32 Components[ChannelCount] = { 1 };
-			const int32 Offsets[ChannelCount] = { 0 };
-
-			VertexBuffers.SetBuffer(CurrentVertexBuffer, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-			check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
-			++CurrentVertexBuffer;
-		}
-
-		{
-			using namespace UE::Mutable::Private;
-			const int32 ElementSize = sizeof(uint32);
-			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
-			const int32 SemanticIndices[ChannelCount] = { 3 };
-			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
-			const int32 Components[ChannelCount] = { 1 };
-			const int32 Offsets[ChannelCount] = { 0 };
-
-			VertexBuffers.SetBuffer(CurrentVertexBuffer, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-			check(!VertexBuffers.Buffers[CurrentVertexBuffer].HasPadding());
-			++CurrentVertexBuffer;
-		}
-	}
 
 	if (bHasSkinWeightProfiles)
 	{
@@ -663,6 +588,83 @@ bool IsSkeletalMeshCompatibleWithRefSkeleton(FSkeletalMeshComponentInfo& Compone
 	return true;
 }
 
+
+TArray<FName> GetUsedRealTimeMorphsNames(const FMutableSourceMeshData& SourceMeshData, const TArray<FRealTimeMorphSelectionOverride>& Overrides)
+{
+	TArray<FName> Result;
+	
+	if (SourceMeshData.TableReferenceSkeletalMesh.IsNull())
+	{	
+		const USkeletalMesh* SourceSkeletalMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(SourceMeshData.Mesh));
+		
+		if (SourceSkeletalMesh)
+		{
+			if (SourceMeshData.bUseAllRealTimeMorphs)
+			{
+				const TArray<UMorphTarget*>& SkeletalMeshMorphTargets = SourceSkeletalMesh->GetMorphTargets();
+
+				for (const UMorphTarget* MorphTarget : SkeletalMeshMorphTargets)
+				{
+					check(MorphTarget);
+					Result.Add(MorphTarget->GetFName());
+				}
+			}
+			else
+			{
+				for (const FString& MorphName : SourceMeshData.UsedRealTimeMorphTargetNames)
+				{
+					Result.Emplace(*MorphName);
+				}
+			}
+
+			for (const FRealTimeMorphSelectionOverride& MorphTargetOverride : Overrides)
+			{
+				const ECustomizableObjectSelectionOverride OverrideValue = Invoke([&]() -> ECustomizableObjectSelectionOverride
+				{
+					const int32 FoundMeshIndex = MorphTargetOverride.SkeletalMeshes.IndexOfByPredicate(
+					[Name = SourceSkeletalMesh->GetFName()](const FSkeletalMeshMorphTargetOverride& Elem)
+					{
+						return Name == Elem.SkeletalMeshName;
+					});
+
+					if (FoundMeshIndex != INDEX_NONE)
+					{
+						return MorphTargetOverride.SkeletalMeshes[FoundMeshIndex].SelectionOverride;
+					}
+
+					return MorphTargetOverride.SelectionOverride;
+				});
+
+				if (OverrideValue == ECustomizableObjectSelectionOverride::Enable)
+				{
+					Result.AddUnique(MorphTargetOverride.MorphName);
+				}
+				else if (OverrideValue == ECustomizableObjectSelectionOverride::Disable)
+				{
+					Result.Remove(MorphTargetOverride.MorphName);
+				}
+			}
+		}
+	}
+	else
+	{
+		const USkeletalMesh* TableReferenceSkeletalMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(SourceMeshData.TableReferenceSkeletalMesh));
+
+		if (TableReferenceSkeletalMesh)
+		{
+			for (const UMorphTarget* MorphTarget : TableReferenceSkeletalMesh->GetMorphTargets())
+			{
+				if (MorphTarget)
+				{
+					Result.Add(MorphTarget->GetFName());
+				}
+			}
+		}
+	}
+
+
+	return Result;
+}
 
 TArray<TTuple<UPhysicsAsset*, int32>> GetPhysicsAssetsFromAnimInstance(const TSoftClassPtr<UAnimInstance>& AnimInstance)
 {
@@ -1365,310 +1367,12 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 
 	// RealTimeMorphs and Clothing buffers might be removed if unused. Convert them before launching the tasks to convert non-optional buffers.
 
-	// RealTimeMorphs
-	uint32 MorphUniqueHash = 0;
 	if (!bIgnoreMorphs && Context.Options.bRealTimeMorphTargetsEnabled && SkeletalMesh->GetMorphTargets().Num())
 	{
-
-		// This call involves resolving every TObjectPtr<UMorphTarget> to a UMorphTarget*, so
-		// cache the result here to avoid calling it repeatedly.
-		const TArray<UMorphTarget*>& SkeletalMeshMorphTargets = SkeletalMesh->GetMorphTargets();
-
-		// Find real-time MorphTargets to be used.
-		TArray<const UMorphTarget*> UsedMorphTargets;
-		UsedMorphTargets.Reserve(SkeletalMeshMorphTargets.Num());
-
-		// Add SkeletalMesh node used defined real-time morph targets to a temporal array where
-		// the actual to be used real-time morphs names will be placed.        
-		TArray<FName> UsedMorphTargetsNames = Invoke([&]()
-			{
-				TArray<FName> MorphTargetsNames;
-				MorphTargetsNames.Reserve(SkeletalMeshMorphTargets.Num());
-
-				if (!Source.TableReferenceSkeletalMesh)
-				{
-					if (Source.bUseAllRealTimeMorphs)
-					{
-						for (const UMorphTarget* MorphTarget : SkeletalMeshMorphTargets)
-						{
-							check(MorphTarget);
-							MorphTargetsNames.Add(MorphTarget->GetFName());
-						}
-					}
-					else
-					{
-						for (const FString& MorphName : Source.UsedRealTimeMorphTargetNames)
-						{
-							MorphTargetsNames.Emplace(*MorphName);
-						}
-					}
-				}
-				else
-				{
-					const USkeletalMesh* TableReferenceSkeletalMesh = Cast<USkeletalMesh>(Source.TableReferenceSkeletalMesh.Get());
-					check(TableReferenceSkeletalMesh);
-
-					for (const UMorphTarget* MorphTarget : SkeletalMeshMorphTargets)
-					{
-						check(MorphTarget && TableReferenceSkeletalMesh);
-						if (TableReferenceSkeletalMesh->FindMorphTarget(MorphTarget->GetFName()))
-						{
-							MorphTargetsNames.Add(MorphTarget->GetFName());
-						}
-					}
-				}
-
-				return MorphTargetsNames;
-			});
-
-		TArray<FRealTimeMorphSelectionOverride>& RealTimeMorphTargetOverrides = Context.RealTimeMorphTargetsOverrides;
-		for (FRealTimeMorphSelectionOverride& MorphTargetOverride : RealTimeMorphTargetOverrides)
-		{
-			const ECustomizableObjectSelectionOverride OverrideValue =
-				Invoke([&]() -> ECustomizableObjectSelectionOverride
-					{
-						const int32 FoundMeshIndex = MorphTargetOverride.SkeletalMeshes.IndexOfByPredicate(
-							[Name = SkeletalMesh->GetFName()](const FSkeletalMeshMorphTargetOverride& Elem)
-							{
-								return Name == Elem.SkeletalMeshName;
-							});
-
-						if (FoundMeshIndex != INDEX_NONE)
-						{
-							return MorphTargetOverride.SkeletalMeshes[FoundMeshIndex].SelectionOverride;
-						}
-
-						return MorphTargetOverride.SelectionOverride;
-					});
-
-			if (OverrideValue == ECustomizableObjectSelectionOverride::Enable)
-			{
-				UsedMorphTargetsNames.AddUnique(MorphTargetOverride.MorphName);
-			}
-			else if (OverrideValue == ECustomizableObjectSelectionOverride::Disable)
-			{
-				UsedMorphTargetsNames.Remove(MorphTargetOverride.MorphName);
-			}
-		}
-
-
-
-		for (const UMorphTarget* MorphTarget : SkeletalMeshMorphTargets)
-		{
-			if (!MorphTarget)
-			{
-				continue;
-			}
-
-			const bool bHasToBeAdded = UsedMorphTargetsNames.Contains(MorphTarget->GetFName());
-			if (bHasToBeAdded)
-			{
-				UsedMorphTargets.Add(MorphTarget);
-			}
-		}
-
-		if (UsedMorphTargets.Num())
-		{
-			MUTABLE_CPUPROFILER_SCOPE(RealTimeMorphTargetProcessing);
-
-			using namespace UE::Mutable::Private;
-			check(MutableMesh->GetVertexBuffers().GetBufferCount() >= NextBufferIndex + 2);
-
-			// MorphTarget block offset buffer
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex].Channels.Num() == 1);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex].Channels[0].Semantic == EMeshBufferSemantic::Other);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex].Channels[0].SemanticIndex == 0);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex].Channels[0].Format == EMeshBufferFormat::UInt32);
-
-			// MorphTarget vertex morph count.
-
-			// MorphTarget vertex block id.
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex + 1].Channels.Num() == 1);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex + 1].Channels[0].Semantic == EMeshBufferSemantic::Other);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex + 1].Channels[0].SemanticIndex == 1);
-			check(MutableMesh->GetVertexBuffers().Buffers[NextBufferIndex + 1].Channels[0].Format == EMeshBufferFormat::UInt32);
-
-			// Setup MorphTarget reconstruction data.
-			TArrayView<uint32> VertexMorphsOffsetAndCountBufferView(reinterpret_cast<uint32*>(
-				MutableMesh->GetVertexBuffers().GetBufferData(NextBufferIndex)), VertexCount);
-			TArrayView<uint32> VertexMorphsResourceIdBufferView(reinterpret_cast<uint32*>(
-				MutableMesh->GetVertexBuffers().GetBufferData(NextBufferIndex + 1)), VertexCount);
-
-			for (uint32& Elem : VertexMorphsOffsetAndCountBufferView)
-			{
-				Elem = 0;
-			}
-
-			constexpr uint32 InvalidResourceId = 0;
-			for (uint32& Elem : VertexMorphsResourceIdBufferView)
-			{
-				Elem = InvalidResourceId;
-			}
-
-
-			TArray<FMorphTargetVertexData> MorphsMeshData;
-			MorphsMeshData.Reserve(32);
-
-			TArray<FName> NameResolutionMap;
-			NameResolutionMap.Reserve(32);
-
-			TArray<FMorphTargetVertexData> MorphsUsed;
-			for (uint32 VertexIdx = 0; VertexIdx < VertexCount; ++VertexIdx)
-			{
-				MorphsUsed.Reset(UsedMorphTargets.Num());
-
-				for (const UMorphTarget* MorphTarget : UsedMorphTargets)
-				{
-					if (!MorphTarget)
-					{
-						continue;
-					}
-
-					const TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
-
-					if (LODIndex >= MorphLODModels.Num() || !MorphLODModels[LODIndex].SectionIndices.Contains(SectionIndex))
-					{
-						continue;
-					}
-
-					// The vertices should be sorted by SourceIdx
-					check(MorphLODModels[LODIndex].Vertices.Num() < 2 || MorphLODModels[LODIndex].Vertices[0].SourceIdx < MorphLODModels[LODIndex].Vertices.Last().SourceIdx);
-
-					const int32 VertexFoundIndex = Algo::BinarySearchBy(MorphLODModels[LODIndex].Vertices, (uint32)VertexIdx + MeshSection.BaseVertexIndex,
-						[](const FMorphTargetDelta& Element) { return Element.SourceIdx; });
-
-					if (VertexFoundIndex == INDEX_NONE)
-					{
-						continue;
-					}
-
-					const FMorphTargetDelta& VertexFound = MorphLODModels[LODIndex].Vertices[VertexFoundIndex];
-					const FName MorphTargetName = MorphTarget->GetFName();
-
-					int32 MorphTargetNameIndex = NameResolutionMap.Find(MorphTargetName);
-
-					MorphTargetNameIndex = MorphTargetNameIndex != INDEX_NONE
-						? MorphTargetNameIndex
-						: NameResolutionMap.Emplace(MorphTargetName);
-
-					MorphsUsed.Emplace(FMorphTargetVertexData{ VertexFound.PositionDelta, VertexFound.TangentZDelta, (uint32)MorphTargetNameIndex });
-				}
-
-				if (MorphsUsed.Num())
-				{
-					// TODO: Those constants should be stored somewhere accessible to the decoding code.
-					constexpr uint32 Log2MaxNumVerts = 23;
-					constexpr uint32 Log2MaxNumMorphs = 32 - Log2MaxNumVerts;
-
-					checkf(MorphsMeshData.Num() < (1 << Log2MaxNumVerts) - 1, TEXT("Maximum number of vertices with morphs per mesh reached."));
-					checkf(MorphsUsed.Num() < (1 << Log2MaxNumMorphs) - 1, TEXT("Maximum number of morphs per vertex reached."));
-
-					uint32 EncodedVertexOffsetAndCount =
-						(uint32(MorphsMeshData.Num()) & ((1 << Log2MaxNumVerts) - 1)) | (uint32(MorphsUsed.Num()) << Log2MaxNumVerts);
-					VertexMorphsOffsetAndCountBufferView[VertexIdx] = EncodedVertexOffsetAndCount;
-
-					MorphsMeshData.Append(MorphsUsed);
-				}
-			}
-
-			// Only commit the morph if there is data.
-			if (MorphsMeshData.Num())
-			{
-				const uint32 DataHash = CityHash32(
-					reinterpret_cast<const char*>(MorphsMeshData.GetData()), MorphsMeshData.Num() * sizeof(FMorphTargetVertexData));
-
-				MorphUniqueHash = DataHash == InvalidResourceId ? InvalidResourceId + 1 : DataHash;
-
-				const FRealTimeMorphMeshData* FoundHash = Context.RealTimeMorphTargetPerMeshData.Find(MorphUniqueHash);
-
-				bool bIsDataAlreadyCollected = false;
-				if (FoundHash)
-				{
-					bIsDataAlreadyCollected =
-						FoundHash->NameResolutionMap == NameResolutionMap &&
-						FoundHash->Data.Num() == MorphsMeshData.Num() &&
-						FMemory::Memcmp(FoundHash->Data.GetData(), MorphsMeshData.GetData(),
-							MorphsMeshData.Num() * sizeof(FMorphTargetVertexData)) == 0;
-				}
-
-				// NOTE: This way of unique hash generation guarantees all valid values can be used but given its 
-				// sequential nature a cascade of changes can occur if new meshes are added. Not many hash collisions 
-				// are expected so it should not be problematic.
-				if (FoundHash && !bIsDataAlreadyCollected)
-				{
-					uint32 NumTries = 0;
-					for (; NumTries < TNumericLimits<uint32>::Max(); ++NumTries)
-					{
-						FoundHash = Context.RealTimeMorphTargetPerMeshData.Find(MorphUniqueHash);
-
-						if (!FoundHash)
-						{
-							break;
-						}
-
-						bIsDataAlreadyCollected =
-							FoundHash->NameResolutionMap == NameResolutionMap &&
-							FoundHash->Data.Num() == MorphsMeshData.Num() &&
-							FMemory::Memcmp(FoundHash->Data.GetData(), MorphsMeshData.GetData(),
-								MorphsMeshData.Num() * sizeof(FMorphTargetVertexData)) == 0;
-
-						if (bIsDataAlreadyCollected)
-						{
-							break;
-						}
-
-						MorphUniqueHash = MorphUniqueHash + 1 == InvalidResourceId ? InvalidResourceId + 1 : MorphUniqueHash + 1;
-					}
-
-					if (NumTries == TNumericLimits<uint32>::Max())
-					{
-						UE_LOG(LogMutable, Warning, TEXT("Maximum number of meshes with real time morphs reached, some morphs may not work as expected."));
-						MorphUniqueHash = InvalidResourceId;
-					}
-				}
-
-				if (MorphUniqueHash != InvalidResourceId)
-				{
-					// Add the data block reference to the mesh vertices.
-					for (uint32 VertexIdx = 0; VertexIdx < VertexCount; ++VertexIdx)
-					{
-						// Keep as invalid the vertices with no morphs, this way we can check if a vertex has morphs looking at either
-						// count and offset (Notice that if count is 0 then offset must be 0 as well) or the hash.
-						// This is useful because those two buffers are iterated in different phases when reconstructing the data back after
-						// mesh generation, but we need to know if a vertex has morphs in both phases. 
-						if (VertexMorphsOffsetAndCountBufferView[VertexIdx] != 0)
-						{
-							VertexMorphsResourceIdBufferView[VertexIdx] = MorphUniqueHash;
-						}
-					}
-
-					FCustomizableObjectStreameableResourceId StreamedMorphResource;
-					StreamedMorphResource.Id = MorphUniqueHash;
-					StreamedMorphResource.Type = static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::RealTimeMorphTarget);
-
-					MutableMesh->AddStreamedResource(BitCast<uint64>(StreamedMorphResource));
-
-					if (!bIsDataAlreadyCollected)
-					{
-						FRealTimeMorphMeshData& RealTimeMorphMeshData = Context.RealTimeMorphTargetPerMeshData.FindOrAdd(MorphUniqueHash);
-
-						check(RealTimeMorphMeshData.NameResolutionMap.IsEmpty());
-						check(RealTimeMorphMeshData.Data.IsEmpty());
-
-						RealTimeMorphMeshData.NameResolutionMap = MoveTemp(NameResolutionMap);
-						RealTimeMorphMeshData.Data = MoveTemp(MorphsMeshData);
-						RealTimeMorphMeshData.SourceId = MeshId;
-					}
-				}
-			}
-
-			NextBufferIndex += 2;
-		}
-		else
-		{
-			MutableMesh->GetVertexBuffers().RemoveBuffer(NextBufferIndex + 1);
-			MutableMesh->GetVertexBuffers().RemoveBuffer(NextBufferIndex);
-		}
+		UnrealConversionUtils::SetMorphData(
+				MutableMesh.Get(), SkeletalMesh, 
+				LODIndex, SectionIndex, Section.BaseVertexIndex, Section.NumVertices, LODModel.NumVertices,
+				nullptr);
 	}
 
 	if (!bIgnoreSkinning)
@@ -1892,7 +1596,6 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		FMutableMeshMetadata MeshMetadata;
 		FMemory::Memzero(MeshMetadata);
 
-		MeshMetadata.MorphMetadataId = MorphUniqueHash;
 		MeshMetadata.SurfaceMetadataId = AddUniqueSurfaceMetadata(Source.Metadata, Context);
 
 		auto HashMeshMetadataFunc = [](const FMutableMeshMetadata& Data) -> uint32
@@ -2853,129 +2556,40 @@ UE::Mutable::Private::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	// Target
 	UE::Mutable::Private::NodeMeshPtr BaseSourceMesh = SourceNode;
 
-	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MorphedSourceMesh;
-
-	bool bSuccess = false;
-	
-	if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(Pin->GetOwningNode()))
+	if (UCustomizableObjectNodeMeshMorph* TypedMorphNode = Cast<UCustomizableObjectNodeMeshMorph>(TypedNodeMorphs[MorphIndex].OwningNode))
 	{
-		TObjectPtr<UDataTable> Table = UE::Mutable::Private::LoadObject(TypedNodeTable->Table);
-		TObjectPtr<UScriptStruct> Structure = UE::Mutable::Private::LoadObject(TypedNodeTable->Structure);
-		const FString TableName = Table ? GetNameSafe(Table).ToLower() : GetNameSafe(Structure).ToLower();
-		const uint32 TableId = CityHash32(reinterpret_cast<const char*>(*TableName), TableName.Len() * sizeof(FString::ElementType));
-
-		UDataTable* DataTable = GetDataTable(TypedNodeTable, GenerationContext);
-
-		// Generate a new Column for each morph
-		TArray<uint32> RowIds;
-		const TArray<FName>& RowNames = GetRowsToCompile(*DataTable, *TypedNodeTable, GenerationContext, RowIds);
-		int32 NumRows = RowNames.Num();
-
-		// Should exist
-		FGeneratedMutableDataTableKey MutableTableKey(DataTable->GetName(), TypedNodeTable->VersionColumn, TypedNodeTable->CompilationFilterOptions);
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::FTable> GeneratedTable = GenerationContext.GeneratedTables[MutableTableKey].GeneratedTable;
-		check(GeneratedTable);
-
-		FString ColumnName = TableColumnName + TypedNodeMorphs[MorphIndex].MorphTargetName;
-		int32 ColumnIndex = INDEX_NONE;
-
-		for (int32 RowIndex = 0; RowIndex < NumRows; ++RowIndex)
+		Result->bReshapeSkeleton = TypedMorphNode->bReshapeSkeleton;
+		Result->bReshapePhysicsVolumes = TypedMorphNode->bReshapePhysicsVolumes;
 		{
-			const FName RowName = RowNames[RowIndex];
-			const uint32 RowId = RowIds[RowIndex];
+			//const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedMorphNode->MeshPin());
+			const UEdGraphPin* SourceMeshPin = Pin ? FindMeshBaseSource(*Pin, false, GenerationContext.MacroNodesStack) : nullptr;
+			const UEdGraphNode* SkeletalMeshNode = SourceMeshPin ? SourceMeshPin->GetOwningNode() : nullptr;
 
-			ColumnIndex = GeneratedTable->FindColumn(ColumnName);
+			TArray<TTuple<USkeletalMesh*, TSoftClassPtr<UAnimInstance>>> SkeletalMeshesToDeform = 
+					GetSkeletalMeshesInfoForReshapeSelection(SkeletalMeshNode, SourceMeshPin, GenerationContext);
 
-			if (ColumnIndex == INDEX_NONE)
+			bool bWarningFound = false;
+			if (TypedMorphNode->bReshapeSkeleton)
 			{
-				ColumnIndex = GeneratedTable->AddColumn(ColumnName, UE::Mutable::Private::ETableColumnType::Mesh);
+				bWarningFound = GetAndValidateReshapeBonesToDeform(
+					Result->BonesToDeform, TypedMorphNode->BonesToDeform, SkeletalMeshesToDeform, TypedMorphNode, TypedMorphNode->SelectionMethod, GenerationContext);
 			}
 
-			UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MorphedSourceTableMesh = BuildMorphedMutableMesh(Pin, TypedNodeMorphs[MorphIndex].MorphTargetName, GenerationContext, bOnlyConnectedLOD, RowName);
-			GeneratedTable->SetCell(ColumnIndex, RowId, MorphedSourceTableMesh);
-		}
-
-		if (ColumnIndex > INDEX_NONE)
-		{
-			bSuccess = true;
-
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshTable> MorphedSourceMeshNodeTable = new UE::Mutable::Private::NodeMeshTable;
-			MorphedSourceMeshNodeTable->Table = GeneratedTable;
-			MorphedSourceMeshNodeTable->ColumnName = ColumnName;
-			MorphedSourceMeshNodeTable->ParameterName = TypedNodeTable->ParameterName;
-			MorphedSourceMeshNodeTable->SetMessageContext( MorphNode );
-			MorphedSourceMeshNodeTable->SourceDataDescriptor.SourceId = TableId;
-			MorphedSourceMeshNodeTable->SourceDataDescriptor.OptionalMaxLODSize = 0;
-
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshMakeMorph> Morph = new UE::Mutable::Private::NodeMeshMakeMorph;
-			Morph->Base = BaseSourceMesh;
-			Morph->Target = MorphedSourceMeshNodeTable;
-			Morph->bOnlyPositionAndNormal = true;
-			Morph->SetMessageContext(MorphNode);
-
-			Result->Morph = Morph;
-		}
-	}
-	else
-	{
-		MorphedSourceMesh = BuildMorphedMutableMesh(Pin, TypedNodeMorphs[MorphIndex].MorphTargetName, GenerationContext, bOnlyConnectedLOD);
-		bSuccess = true;
-
-		if (MorphedSourceMesh)
-		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConstant> MorphedSourceMeshNode = new UE::Mutable::Private::NodeMeshConstant;
-			MorphedSourceMeshNode->Value = MorphedSourceMesh;
-			MorphedSourceMeshNode->SetMessageContext(MorphNode);
-
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshMakeMorph> Morph = new UE::Mutable::Private::NodeMeshMakeMorph;
-			Morph->Base = BaseSourceMesh;
-			Morph->Target = MorphedSourceMeshNode;
-			Morph->bOnlyPositionAndNormal = true;
-			Morph->SetMessageContext(MorphNode);
-
-			Result->Morph = Morph;
-
-			if (UCustomizableObjectNodeMeshMorph* TypedMorphNode = Cast<UCustomizableObjectNodeMeshMorph>(TypedNodeMorphs[MorphIndex].OwningNode))
+			if (TypedMorphNode->bReshapePhysicsVolumes)
 			{
-				Result->bReshapeSkeleton = TypedMorphNode->bReshapeSkeleton;
-				Result->bReshapePhysicsVolumes = TypedMorphNode->bReshapePhysicsVolumes;
-				{
-					//const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedMorphNode->MeshPin());
-					const UEdGraphPin* SourceMeshPin = Pin ? FindMeshBaseSource(*Pin, false, GenerationContext.MacroNodesStack) : nullptr;
-					const UEdGraphNode* SkeletalMeshNode = SourceMeshPin ? SourceMeshPin->GetOwningNode() : nullptr;
-
-					TArray<TTuple<USkeletalMesh*, TSoftClassPtr<UAnimInstance>>> SkeletalMeshesToDeform = 
-							GetSkeletalMeshesInfoForReshapeSelection(SkeletalMeshNode, SourceMeshPin, GenerationContext);
-
-					bool bWarningFound = false;
-					if (TypedMorphNode->bReshapeSkeleton)
-					{
-						bWarningFound = GetAndValidateReshapeBonesToDeform(
-							Result->BonesToDeform, TypedMorphNode->BonesToDeform, SkeletalMeshesToDeform, TypedMorphNode, TypedMorphNode->SelectionMethod, GenerationContext);
-					}
-
-					if (TypedMorphNode->bReshapePhysicsVolumes)
-					{
-						bWarningFound = bWarningFound || GetAndValidateReshapePhysicsToDeform(
-							Result->PhysicsToDeform, 
-							TypedMorphNode->PhysicsBodiesToDeform, 
-							SkeletalMeshesToDeform,
-							TypedMorphNode->PhysicsSelectionMethod,
-							TypedMorphNode, GenerationContext);
-					}
-						
-					if (bWarningFound)
-					{
-						TypedMorphNode->SetRefreshNodeWarning();
-					}
-				}
+				bWarningFound = bWarningFound || GetAndValidateReshapePhysicsToDeform(
+					Result->PhysicsToDeform, 
+					TypedMorphNode->PhysicsBodiesToDeform, 
+					SkeletalMeshesToDeform,
+					TypedMorphNode->PhysicsSelectionMethod,
+					TypedMorphNode, GenerationContext);
+			}
+				
+			if (bWarningFound)
+			{
+				TypedMorphNode->SetRefreshNodeWarning();
 			}
 		}
-	}
-
-	if(!bSuccess)
-	{
-		GenerationContext.Log(LOCTEXT("MorphGenerationFailed", "Failed to generate morph target."), MorphNode);
 	}
 
 	return Result;
@@ -3163,10 +2777,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			// Layouts
 			// 
 			// Generate Layouts when using manual LODs or when processing the base Automatic LOD (the other automatic LODs will use the base layouts).
-			const bool bGenerateLayouts = GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh
-				|| (GenerationContext.CurrentLOD == GenerationContext.FromLOD || GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent]);
+			const bool bGenerateLayouts = 
+					GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh || 
+					(GenerationContext.CurrentLOD == GenerationContext.FromLOD || GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent]);
 
-			if(bGenerateLayouts)
+			if (bGenerateLayouts)
 			{
 				const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
@@ -3201,8 +2816,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 						MeshNode->Layouts[LayoutIndex] = LayoutNode;
 					}
-				}
+				}	
 			}
+
+			MeshNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides);
 
 			const FString MeshName = TypedNodeSkel->SkeletalMesh.GetLongPackageName().ToLower();
 			MeshNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
@@ -3762,7 +3379,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 							Source.bOnlyConnectedLOD = bOnlyConnectedLOD;
 							GetLODAndSectionForAutomaticLODs(*GenerationContext.CompilationContext, Source, *DefaultSkeletalMesh, LODIndex, SectionIndex);
 
-							MutableColumnName = TypedNodeTable->GenerateSkeletalMeshMutableColumName(ColumnName, LODIndex, SectionIndex);
+							MutableColumnName = TypedNodeTable->GenerateSkeletalMeshMutableColumName(ColumnName, LODIndex, SectionIndex);	
 						}
 						else
 						{
@@ -3779,12 +3396,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 						Source.LODOffset = GenerationContext.CurrentLOD - GenerationContext.FromLOD;
 						Source.bOnlyConnectedLOD = bOnlyConnectedLOD; // True?
 						bSuccess = GenerateTableColumn(TypedNodeTable, Pin, GeneratedTable, ColumnName, Property, Source, GenerationContext);
-
+							
 						if (!bSuccess)
 						{
 							FString Msg = FString::Printf(TEXT("Failed to generate the mutable table column [%s]"), *MutableColumnName);
 							GenerationContext.Log(FText::FromString(Msg), Node);
 						}
+
 					}
 
 					if (bSuccess)
@@ -3844,6 +3462,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 								}
 							}
 
+							// Set real-time morph names.
+							{
+								FMutableSourceMeshData Source;
+								Source.TableReferenceSkeletalMesh = DefaultSkeletalMesh;
+								MeshTableNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, {});
+							}
+
 							// Applying Mesh Morph Nodes
 							if (DefaultSkeletalMesh && GenerationContext.MeshMorphStack.Num())
 							{
@@ -3882,6 +3507,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			BreakNode->bAutomaticLODs = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
 		}
 		
+		TSoftObjectPtr<UStreamableRenderAsset> NodeMesh = TypedNodeParam->GetMesh();
+		FMutableSourceMeshData Source;
+		Source.Mesh = NodeMesh;
 		// Layouts
 		{
 			const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
@@ -3919,8 +3547,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				}
 			}
 
-			TSoftObjectPtr<UStreamableRenderAsset> LayoutMesh = TypedNodeParam->GetMesh();
-			if (!LayoutMesh.IsNull())
+			if (!Source.Mesh.IsNull())
 			{
 				const EMutableMeshConversionFlags ModifiersMeshFlags =
 					EMutableMeshConversionFlags::IgnoreSkinning |
@@ -3931,13 +3558,15 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
 
 				// Get the base mesh
-				FMutableSourceMeshData Source;
-				Source.Mesh = LayoutMesh;
 				BreakNode->ReferenceMesh = ConvertSkeletalMeshToMutable(Source, BaseLODIndex, BaseSectionIndex, GenerationContext, Node);
 
 				GenerationContext.MeshGenerationFlags.Pop();
+
 			}
 		}
+
+		Source.bUseAllRealTimeMorphs = true; // TODO: Remove, this should be selected similarly to the constant case, meanwhile use all morphs from the Reference Mesh.
+		BreakNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides);
 
 		// For constants we also have:
 		// animbp instance?

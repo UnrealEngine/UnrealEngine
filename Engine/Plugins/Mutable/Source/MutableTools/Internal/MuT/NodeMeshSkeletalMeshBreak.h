@@ -19,6 +19,8 @@ namespace UE::Mutable::Private
 
 		TArray<Ptr<NodeLayout>> Layouts;
 
+		TArray<FName> RealTimeMorphNames;
+
 		uint8 LODIndex = 0;
 
 		uint8 SectionIndex = 0;

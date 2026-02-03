@@ -26,6 +26,8 @@ namespace UE::Mutable::Private
 		UE::Mutable::Private::TManagedPtr<FMesh> Value;
 
 		TArray<Ptr<NodeLayout>> Layouts;
+		
+		TArray<FName> RealTimeMorphNames;
 
 	public:
 

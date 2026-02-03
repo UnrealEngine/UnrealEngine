@@ -60,6 +60,23 @@ namespace UE::Mutable::Private
 	MUTABLE_DEFINE_POD_SERIALISABLE(FSurfaceSubMesh);
 	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FSurfaceSubMesh);
 
+	enum class EMorphUsageFlags : uint8
+	{
+		None     = 0,
+
+		Baked    = 1 << 0,
+		RealTime = 1 << 1,
+		External = 1 << 2,
+
+		Merged   = RealTime | External,
+
+		AllFlags = 0xFF,
+	};
+
+	ENUM_CLASS_FLAGS(EMorphUsageFlags);
+	MUTABLE_DEFINE_POD_SERIALISABLE(EMorphUsageFlags);
+	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(EMorphUsageFlags);
+
 	struct FMeshSurface
 	{
 		TArray<FSurfaceSubMesh, TInlineAllocator<1>> SubMeshes; 
@@ -107,9 +124,18 @@ namespace UE::Mutable::Private
 		TArray<uint32> BatchStartOffsetPerMorph;
 		TArray<uint32> BatchesPerMorph;
 		
+		TArray<TArray<int32, TInlineAllocator<1>>> SurfacesInUsePerMorph;
+
+		TArray<EMorphUsageFlags> UsageFlagsPerMorph;
+
 		uint32 NumTotalBatches = 0;
 		float PositionPrecision = 0.0f; // TODO MORPHS Due to merging, this must be per block
 		float TangentZPrecision = 0.0f; // TODO MORPHS Due to merging, this must be per block
+
+		bool operator==(const FMeshMorph&) const = default;
+
+		void Serialise(FOutputArchive&) const;
+		void Unserialise(FInputArchive&);
 	};
 
 	
@@ -194,7 +220,8 @@ namespace UE::Mutable::Private
 		WithAdditionalPhysics = 1 << 15,
 		WithStreamedResources = 1 << 16,
 		WithMorphData = 1 << 17,
-		WithClothData = 1 << 18,
+		WithMorphMetaData = 1 << 18,
+		WithClothData = 1 << 19,
 
 		AllFlags = 0xFFFFFFFF
 	};
@@ -597,8 +624,10 @@ namespace UE::Mutable::Private
 				bEqual &= *AdditionalPhysicsBodies[i] == *Other.AdditionalPhysicsBodies[i];
 			}
 
-			if (bEqual) bEqual = ClothSections == Other.ClothSections;
-			
+			bEqual = bEqual && ClothSections == Other.ClothSections;
+			bEqual = bEqual && Morph == Other.Morph;
+			bEqual = bEqual && MorphDataBuffer == Other.MorphDataBuffer;
+
 			return bEqual;
 		}
 

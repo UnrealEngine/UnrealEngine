@@ -1092,18 +1092,20 @@ namespace UE::Mutable::Private
         {
             enum class EnumFlags : uint16
             {
-                None			= 0,
-                HasTags			= 1 << 0,
-				IsTagList		= 1 << 1,
-                HasResources	= 1 << 2,
-                IsResourceList	= 1 << 3,
+				None = 0,
+				HasTags = 1 << 0,
+				IsTagList = 1 << 1,
+				HasResources = 1 << 2,
+				IsResourceList = 1 << 3,
 				HasAdditionalPhysicsAsset = 1 << 6,
-                IsAdditionalPhysicsAssetList = 1 << 7
+				IsAdditionalPhysicsAssetList = 1 << 7,
+				HasRealTimeMorphNames = 1 << 8,
+				IsRealTimeMorphNamesList = 1 << 9,	
             };
 
-            union TagAddressOrUInt32ListAddress
+            union StringAddressOrUInt32ListAddress
             {
-                ADDRESS TagAddress;
+                ADDRESS StringAddress;
 				LIST_UINT32_ADDRESS ListAddress;
             };
 
@@ -1123,12 +1125,13 @@ namespace UE::Mutable::Private
 			int16 BonePosePriority;
             ADDRESS Source;
             PASSTHROUGH_ID SkeletonId;
-            TagAddressOrUInt32ListAddress Tags;
+            StringAddressOrUInt32ListAddress Tags;
             ResourceIdOrUInt64ListAddress ResourceIds;
 			PASSTHROUGH_ID PhysicsAssetId; // Main Physics Asset of the mesh
 			PassthroughIDOrUInt32ListAddress AdditionalPhysicsAssetsIds; // Physics Assets used by AnimBPs
+            StringAddressOrUInt32ListAddress RealTimeMorphNames;
         };
-        static_assert(sizeof(MeshAddMetadataArgs) == sizeof(uint64)*4, "MeshAddMetadataArgs has an unexpected size.");
+        static_assert(sizeof(MeshAddMetadataArgs) == sizeof(uint64)*5, "MeshAddMetadataArgs has an unexpected size.");
 
 
         struct InstanceAddArgs

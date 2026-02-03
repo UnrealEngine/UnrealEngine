@@ -37,7 +37,8 @@ namespace UE::Mutable::Private
 				SkeletonId == Other->SkeletonId &&
 				BonePosePriority == Other->BonePosePriority &&
 				PhysicsAssetId == Other->PhysicsAssetId &&
-				AdditionalPhysicsAssetIds == Other->AdditionalPhysicsAssetIds;
+				AdditionalPhysicsAssetIds == Other->AdditionalPhysicsAssetIds &&
+				RealTimeMorphNames == Other->RealTimeMorphNames;
 		}
 
 		return false;
@@ -54,6 +55,7 @@ namespace UE::Mutable::Private
 		NewOp->BonePosePriority = BonePosePriority;
 		NewOp->PhysicsAssetId = PhysicsAssetId;
 		NewOp->AdditionalPhysicsAssetIds = AdditionalPhysicsAssetIds;
+		NewOp->RealTimeMorphNames = RealTimeMorphNames;
 		return NewOp;
 	}
 
@@ -101,7 +103,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					Args.Tags.TagAddress = Program.AddConstant(Tags[0]);
+					Args.Tags.StringAddress = Program.AddConstant(Tags[0]);
 				}
 			}
 
@@ -117,6 +119,21 @@ namespace UE::Mutable::Private
 				else
 				{
 					Args.ResourceIds.ResourceId = ResourceIds[0];
+				}
+			}
+
+			if (RealTimeMorphNames.Num())
+			{
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasRealTimeMorphNames);
+
+				if (RealTimeMorphNames.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsRealTimeMorphNamesList);
+					Args.RealTimeMorphNames.ListAddress = Program.AddConstant(RealTimeMorphNames);
+				}
+				else
+				{
+					Args.RealTimeMorphNames.StringAddress = Program.AddConstant(RealTimeMorphNames[0]);
 				}
 			}
 

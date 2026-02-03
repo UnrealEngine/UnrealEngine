@@ -2860,9 +2860,9 @@ namespace UE::Mutable::Private
 						}
 					}
 					else if(EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasTags) &&
-						Program.ConstantStrings.IsValidIndex(OpArgs.Tags.TagAddress))
+						Program.ConstantStrings.IsValidIndex(OpArgs.Tags.StringAddress))
 					{
-						Result->Tags.Add(Program.ConstantStrings[OpArgs.Tags.TagAddress]);
+						Result->Tags.Add(Program.ConstantStrings[OpArgs.Tags.StringAddress]);
 					}
 					else
 					{
@@ -2921,6 +2921,46 @@ namespace UE::Mutable::Private
 					{
 						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList));
 					}
+
+					check(Result->Morph.Names.Num() == Result->Morph.UsageFlagsPerMorph.Num());
+					
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsRealTimeMorphNamesList) &&
+						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.RealTimeMorphNames.ListAddress))
+					{
+						const TArray<uint32>& ConstantRealTimeMorphList = Program.ConstantUInt32Lists[OpArgs.RealTimeMorphNames.ListAddress];
+
+						for (uint32 MorphNameIndex : ConstantRealTimeMorphList)
+						{
+							if (ensureAlways(Program.ConstantStrings.IsValidIndex(MorphNameIndex)))
+							{
+								FName RealTimeMorphName = FName(Program.ConstantStrings[MorphNameIndex]);
+
+								int32 FoundIndex = Result->Morph.Names.IndexOfByKey(RealTimeMorphName);
+								if (FoundIndex != INDEX_NONE)
+								{
+									check(Result->Morph.UsageFlagsPerMorph.IsValidIndex(FoundIndex));
+									EnumAddFlags(Result->Morph.UsageFlagsPerMorph[FoundIndex], EMorphUsageFlags::RealTime);
+								}
+							}
+						}
+					}
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasRealTimeMorphNames) &&
+						Program.ConstantStrings.IsValidIndex(OpArgs.RealTimeMorphNames.StringAddress))
+					{
+						FName RealTimeMorphName = FName(Program.ConstantStrings[OpArgs.RealTimeMorphNames.StringAddress]);
+						int32 FoundIndex = Result->Morph.Names.IndexOfByKey(RealTimeMorphName);
+
+						if (FoundIndex != INDEX_NONE)
+						{
+							check(Result->Morph.UsageFlagsPerMorph.IsValidIndex(FoundIndex));
+							EnumAddFlags(Result->Morph.UsageFlagsPerMorph[FoundIndex], EMorphUsageFlags::RealTime);
+						}
+					}
+					else
+					{
+						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasRealTimeMorphNames | OpEnumFlags::IsRealTimeMorphNamesList));
+					}
+
 				}
 
 				StoreMesh(Item, Result);

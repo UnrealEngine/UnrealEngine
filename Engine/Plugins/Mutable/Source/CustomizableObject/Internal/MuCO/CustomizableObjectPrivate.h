@@ -90,7 +90,6 @@ struct FCustomizableObjectStreameableResourceId
 	{
 		None                  = 0,
 		AssetUserData         = 1,
-		RealTimeMorphTarget   = 2,
 		Socket	              = 4,
 	};
 
@@ -555,47 +554,15 @@ static_assert(sizeof(FMutableStreamableBlock) == 8 * 2);
 
 
 USTRUCT()
-struct FRealTimeMorphStreamable
-{
-	GENERATED_USTRUCT_BODY()
-	
-	UPROPERTY()
-	TArray<FName> NameResolutionMap;
-
-	UPROPERTY()
-	FMutableStreamableBlock Block;
-
-	UPROPERTY()
-	uint32 Size = 0;
-
-	UPROPERTY()
-	uint32 SourceId = 0;
-
-	friend FArchive& operator<<(FArchive& Ar, FRealTimeMorphStreamable& Elem)
-	{
-		Ar << Elem.NameResolutionMap;
-		Ar << Elem.Size;
-		Ar << Elem.Block;
-		Ar << Elem.SourceId;
-
-		return Ar;
-	}
-};
-
-USTRUCT()
 struct FMutableMeshMetadata
 {
 	GENERATED_USTRUCT_BODY()
-	
-	UPROPERTY()
-	uint32 MorphMetadataId = 0;
-	
+
 	UPROPERTY()
 	uint32 SurfaceMetadataId = 0;
 
 	friend FArchive& operator<<(FArchive& Ar, FMutableMeshMetadata& Elem)
 	{
-		Ar << Elem.MorphMetadataId;
 		Ar << Elem.SurfaceMetadataId;
 
 		return Ar;
@@ -624,35 +591,9 @@ struct FMutableSurfaceMetadata
 };
 
 
-USTRUCT()
-struct FMorphTargetVertexData
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY()
-	FVector3f PositionDelta = FVector3f::ZeroVector;
-
-	UPROPERTY()
-	FVector3f TangentZDelta = FVector3f::ZeroVector;
-	
-	UPROPERTY()
-	uint32 MorphNameIndex = 0;
-
-	friend FArchive& operator<<(FArchive& Ar, FMorphTargetVertexData& Data)
-	{
-		Ar << Data.PositionDelta;
-		Ar << Data.TangentZDelta;
-		Ar << Data.MorphNameIndex;
-
-		return Ar;
-	}
-};
-static_assert(sizeof(FMorphTargetVertexData) == sizeof(FVector3f)*2 + sizeof(uint32)); // Make sure no padding is present.
-template<> struct TCanBulkSerialize<FMorphTargetVertexData> { enum { Value = true }; };
-
-
 struct FMutableParameterIndex
 {
+
 	FMutableParameterIndex(int32 InIndex, int32 InTypedIndex)
 	{
 		Index = InIndex;
@@ -778,7 +719,6 @@ namespace UE::Mutable::Private
 	{
 		None = 0,
 		Model,
-		RealTimeMorph,
 		
 		DataTypeCount
 	};
@@ -949,9 +889,6 @@ namespace UE::Mutable::Private
 		/** Struct containing map of RomId to RomBytes. */
 		FModelStreamableData ModelStreamableData;
 
-		/** */
-		FModelStreamableData MorphStreamableData;
-		
 		/** List of files to serialize. Each file has a list of binary blocks to be serialized. */
 		TArray<FFile> BulkDataFiles;
 	};
@@ -1006,8 +943,6 @@ struct FModelStreamableBulkData
 {
 	/** Map of Hash to Streaming blocks, used to stream a block of data representing a resource from the BulkData */
 	TMap<uint32, FMutableStreamableBlock> ModelStreamables;
-	
-	TMap<uint32, FRealTimeMorphStreamable> RealTimeMorphStreamables;
 
 	TArray<FByteBulkData> StreamableBulkData;
 
@@ -1028,7 +963,6 @@ struct FModelStreamableBulkData
 	friend FArchive& operator<<(FArchive& Ar, FModelStreamableBulkData& Data)
 	{
 		Ar << Data.ModelStreamables;
-		Ar << Data.RealTimeMorphStreamables;
 		Ar << Data.DDCValues;
 		// Don't serialize FByteBulkData manually, the data will be skipped.
 		
@@ -1552,11 +1486,11 @@ enum class ECustomizableObjectVersions : int32
 	ClothCore,
 	
 	ConvertBoneIdsToBoneNames,
-
+	
 	AddLayerIndexToMatParamTextures,
-
+	
 	ClothCoreSerializationIssue,
-
+	
 	ClothCoreSerializationIssue2,
 
 	MovePhysicsAssetCore,
@@ -1564,6 +1498,8 @@ enum class ECustomizableObjectVersions : int32
 	ChangedLayerIndexDataType,
 
 	MutableSkeletonToPassthroughObject,
+	
+	UseCompressedMorphsForAllMorphData,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

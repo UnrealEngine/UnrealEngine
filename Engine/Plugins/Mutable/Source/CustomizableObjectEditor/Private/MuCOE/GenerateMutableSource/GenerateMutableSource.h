@@ -366,18 +366,6 @@ struct FPoseBoneData
 	TArray<FTransform> ArrayTransform;
 };
 
-struct FRealTimeMorphMeshData
-{
-	TArray<FName> NameResolutionMap;
-	TArray<FMorphTargetVertexData> Data;
-
-	/* Used to group data when generating bulk data files.
-	 * This property should not be taken into consideration when comparing structs.
-	 */
-	uint32 SourceId = 0;
-};
-
-
 struct FGroupProjectorTempData
 {
 	class UCustomizableObjectNodeGroupProjectorParameter* CustomizableObjectNodeGroupProjectorParameter;
@@ -527,9 +515,6 @@ struct FMutableCompilationContext
 	/** Global morph selection overrides. */
 	TArray<FRealTimeMorphSelectionOverride> RealTimeMorphTargetsOverrides;
 
-	/** Data used for MorphTarget reconstruction. */
-	TMap<uint32, FRealTimeMorphMeshData> RealTimeMorphTargetPerMeshData;
-	
 	/** Stores the physics assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
 	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;
 

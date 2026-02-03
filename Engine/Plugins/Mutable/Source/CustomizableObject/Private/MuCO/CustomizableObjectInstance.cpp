@@ -4472,44 +4472,6 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 		}
 
 		const FName ComponentName = Context->ComponentNames[Component->Id];
-
-		if (bUpdateMeshes)
-		{
-			// Morphs
-			{
-				// Data
-				for (int32 LODIndex = Context->GetFirstRequestedLOD()[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-				{
-					const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-					if (!MutableMesh)
-					{
-						continue;
-					}
-
-					LoadMorphTargetsData(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.RealTimeMorphTargetMeshData);
-				}
-
-				// Metadata
-				const int32 FirstLOD = Context->bStreamMeshLODs ?
-					Context->FirstResidentLOD[ComponentName] :
-					Context->GetFirstRequestedLOD()[ComponentName];
-			
-				for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
-				{
-					const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-					if (!MutableMesh)
-					{
-						continue;
-					}
-
-					LoadMorphTargetsMetadata(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.RealTimeMorphTargetMeshData);
-				}
-			}
-		}
 		
 		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 		{

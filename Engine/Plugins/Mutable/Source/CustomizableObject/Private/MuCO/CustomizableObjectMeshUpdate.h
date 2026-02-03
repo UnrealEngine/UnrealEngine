@@ -41,9 +41,6 @@ struct FMutableUpdateMeshContext
 	// Meshes generated per LOD
 	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>> Meshes;
 
-	/** Serialized data per block. */
-	TMap<uint32, FMorphTargetMeshData> MorphTargetMeshData;
-
 	/** SkeletalMesh */
 	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */ 
 	int32 CurrentFirstLODIdx = INDEX_NONE;

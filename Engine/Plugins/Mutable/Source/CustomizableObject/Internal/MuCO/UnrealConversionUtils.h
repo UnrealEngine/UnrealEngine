@@ -30,11 +30,13 @@ namespace UE::Mutable::Private
 }
 struct FReferenceSkeleton;
 struct FMutableSurfaceMetadata;
+struct FSkelMeshRenderSection;
 class UModelResources;
 class FSkeletalMeshLODRenderData;
 class USkeletalMesh;
 class USkeleton;
 class USkeletalBodySetup;
+class FMorphTargetVertexInfoBuffers;
 
 namespace UnrealConversionUtils
 {
@@ -157,7 +159,15 @@ namespace UnrealConversionUtils
 		FSkeletalMeshLODRenderData& LODResource
 	);
 
-	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex, bool bGenerateCPUMorphTargets);
+	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, int32 LODIndex, bool bGenerateCPUMorphTargets);
+
+
+	CUSTOMIZABLEOBJECT_API void SetMorphData(
+			TNotNull<UE::Mutable::Private::FMesh*> Result, 
+			TNotNull<const USkeletalMesh*> SkeletalMesh,
+			int32 LODIndex, int32 SectionIndex, 
+			uint32 SourceSectionBaseVertexIndex, uint32 SourceSectionNumVertices, uint32 SourceMeshNumVertices, 
+			FMorphTargetVertexInfoBuffers* OptionalMorphTargetVertexBuffer);
 
 	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result);
 

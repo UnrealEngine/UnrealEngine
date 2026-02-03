@@ -12,6 +12,95 @@
 
 namespace UE::Mutable::Private
 {
+
+	void RemoveMorphBatchVertices(
+		UE::MorphTargetVertexCodec::FDeltaBatchHeader& InOutBatchHeader, 
+		TArrayView<uint32> DataView, 
+		//int32 BatchVertexRangeBegin, 
+		//int32 BatchVertexRangeEnd, 
+		TConstArrayView<int32> VertexRemap,
+		int32 NumResultVertices
+	)
+	{
+		UE::MorphTargetVertexCodec::FQuantizedDelta QuantizedDeltasReadBuffer[UE::MorphTargetVertexCodec::BatchSize];
+
+		TArrayView<uint32> BatchDataView = TArrayView<uint32>(
+				DataView.GetData() + (InOutBatchHeader.DataOffset/sizeof(uint32)), 
+				CalculateBatchDwords(InOutBatchHeader)); 
+
+		check(InOutBatchHeader.NumElements <= UE::MorphTargetVertexCodec::BatchSize);
+		TArrayView<UE::MorphTargetVertexCodec::FQuantizedDelta> BatchQuantizedDeltas(
+				QuantizedDeltasReadBuffer, InOutBatchHeader.NumElements);
+
+		ReadQuantizedDeltas(BatchQuantizedDeltas, InOutBatchHeader, BatchDataView); 
+		
+		const int32 NumDeltas = InOutBatchHeader.NumElements;
+
+		check(InOutBatchHeader.NumElements <= UE::MorphTargetVertexCodec::BatchSize);
+
+		InOutBatchHeader.IndexMin = 0;
+		
+		int32 DeltaIndex = 0;
+		for ( ; DeltaIndex < NumDeltas; ++DeltaIndex)
+		{
+			check((int32)BatchQuantizedDeltas[DeltaIndex].Index < VertexRemap.Num());
+			
+			int32 RemappedDeltaVertexIdx = VertexRemap[BatchQuantizedDeltas[DeltaIndex].Index];
+			if (RemappedDeltaVertexIdx >= 0)
+			{
+				check(RemappedDeltaVertexIdx < NumResultVertices);
+				InOutBatchHeader.IndexMin = (uint32)RemappedDeltaVertexIdx;
+				break;
+			}
+		}
+
+		UE::MorphTargetVertexCodec::FQuantizedDelta QuantizedDeltasKeepBuffer[UE::MorphTargetVertexCodec::BatchSize];
+
+		uint32 DestDeltaIndex = 0;
+		for ( ; DeltaIndex < NumDeltas; ++DeltaIndex)
+		{
+			check((int32)BatchQuantizedDeltas[DeltaIndex].Index < VertexRemap.Num());
+
+			int32 RemappedDeltaVertexIdx = VertexRemap[BatchQuantizedDeltas[DeltaIndex].Index];
+			if (RemappedDeltaVertexIdx >= 0)
+			{
+				check(RemappedDeltaVertexIdx < NumResultVertices);
+
+				QuantizedDeltasKeepBuffer[DestDeltaIndex++] = UE::MorphTargetVertexCodec::FQuantizedDelta
+				{
+					.Position = BatchQuantizedDeltas[DeltaIndex].Position,
+					.TangentZ = BatchQuantizedDeltas[DeltaIndex].TangentZ,
+					.Index    = (uint32)RemappedDeltaVertexIdx,
+				};	
+			}
+		}
+		
+		InOutBatchHeader.NumElements = DestDeltaIndex;
+		check(DestDeltaIndex <= UE::MorphTargetVertexCodec::BatchSize);
+		WriteQuantizedDeltas(TArrayView(QuantizedDeltasKeepBuffer, DestDeltaIndex), InOutBatchHeader, BatchDataView);	
+
+#if 0 // Check data integrity.
+		{
+			TArray<UE::MorphTargetVertexCodec::FQuantizedDelta, TInlineAllocator<UE::MorphTargetVertexCodec::BatchSize>> TestQuantizedDeltasStorage;
+			TestQuantizedDeltasStorage.SetNum(UE::MorphTargetVertexCodec::BatchSize);
+
+			check(InOutBatchHeader.NumElements <= UE::MorphTargetVertexCodec::BatchSize); 
+
+			TArrayView<UE::MorphTargetVertexCodec::FQuantizedDelta> TestBatchQuantizedDeltas(
+					TestQuantizedDeltasStorage.GetData(), InOutBatchHeader.NumElements);
+
+			ReadQuantizedDeltas(TestBatchQuantizedDeltas, InOutBatchHeader, BatchDataView); 
+
+			for (int32 TestDeltaIndex = 0; TestDeltaIndex < InOutBatchHeader.NumElements; ++TestDeltaIndex)
+			{
+				check(TestBatchQuantizedDeltas[TestDeltaIndex].Index < NumResultVertices);		
+			}
+		}
+#endif
+
+	}
+
+
 	void MeshRemoveMeshMorphs(FMesh& Result, TConstArrayView<int32> VertexIndexRemap)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CompressedMorphs_MeshRemoveMesh)
@@ -23,131 +112,9 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		auto GetBatchHeader = [](TArrayView<uint32> HeadersDataView, int32 BatchIndex) -> FDeltaBatchHeader
-		{
-			TArrayView<uint32> HeaderDataView = TArrayView<uint32>(
-						HeadersDataView.GetData() + BatchIndex*NumBatchHeaderDwords,
-						NumBatchHeaderDwords);
-
-			FDeltaBatchHeader BatchHeader;
-			ReadHeader(BatchHeader, HeaderDataView);
-
-			return BatchHeader;
-		};
-
-		auto StoreBatchHeader = [](TArrayView<uint32> HeadersDataView, int32 BatchIndex, const FDeltaBatchHeader& BatchHeader) -> void
-		{
-			TArrayView<uint32> HeaderDataView = TArrayView<uint32>(
-						HeadersDataView.GetData() + BatchIndex*NumBatchHeaderDwords,
-						NumBatchHeaderDwords);
-
-			WriteHeader(BatchHeader, HeaderDataView);
-		};
-
 		int32 NumMorphs = Result.Morph.Names.Num();
 		for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
 		{
-			auto ProcessBatchData =
-			[
-				VertexIndexRemap
-			](
-				FDeltaBatchHeader& InOutBatchHeader,
-				TArrayView<uint32> DataView,
-				int32 BatchVertexRangeBegin,
-				int32 BatchVertexRangeEnd
-			)
-			{
-				TArray<FQuantizedDelta, TInlineAllocator<UE::MorphTargetVertexCodec::BatchSize*2>> QuantizedDeltasStorage;
-
-				// Only check the vertices beforehand if the range is within a small range, otherwise 
-				// read the quantized deltas and only check the vertices in the batch.
-				int32 NumRemovedVerticesInRange = -1;
-				constexpr int32 MaxNumVerticesToCheck = 256;
-				if (BatchVertexRangeEnd - BatchVertexRangeBegin < MaxNumVerticesToCheck)
-				{
-					NumRemovedVerticesInRange = 0;
-					for (int32 Index = BatchVertexRangeBegin; Index < BatchVertexRangeEnd; ++Index)
-					{
-						NumRemovedVerticesInRange += static_cast<int32>(VertexIndexRemap[Index] < 0);
-					}
-				}
-
-				if (NumRemovedVerticesInRange == 0)
-				{
-					InOutBatchHeader.IndexMin = VertexIndexRemap[InOutBatchHeader.IndexMin];
-				}
-				else if (NumRemovedVerticesInRange == BatchVertexRangeEnd - BatchVertexRangeBegin)
-				{
-					InOutBatchHeader.IndexMin    = 0;
-					InOutBatchHeader.NumElements = 0;
-				}
-				else
-				{
-					TArrayView<uint32> BatchDataView = TArrayView<uint32>(
-							DataView.GetData() + InOutBatchHeader.DataOffset/sizeof(uint32), 
-							CalculateBatchDwords(InOutBatchHeader)); 
-
-					TArrayView<FQuantizedDelta> BatchQuantizedDeltas(
-							QuantizedDeltasStorage.GetData(), InOutBatchHeader.NumElements);
-
-					ReadQuantizedDeltas(BatchQuantizedDeltas, InOutBatchHeader, BatchDataView); 
-					
-					const int32 NumDeltas = InOutBatchHeader.NumElements;
-		
-					int32 NumDeltaVerticesRemovedInRange = 0;
-					for (int32 DeltaIndex = 0; DeltaIndex < NumDeltas; ++DeltaIndex)
-					{
-						NumDeltaVerticesRemovedInRange += static_cast<int32>(VertexIndexRemap[BatchQuantizedDeltas[DeltaIndex].Index] < 0);
-					}
-
-					if (NumDeltaVerticesRemovedInRange == 0)
-					{
-						InOutBatchHeader.IndexMin = (uint32)VertexIndexRemap[InOutBatchHeader.IndexMin];
-					}
-					else if (NumDeltaVerticesRemovedInRange == BatchVertexRangeEnd - BatchVertexRangeBegin)
-					{
-						InOutBatchHeader.IndexMin	= 0;
-						InOutBatchHeader.NumElements = 0;
-					}
-					else
-					{
-						check(InOutBatchHeader.NumElements <= UE::MorphTargetVertexCodec::BatchSize);
-						TArrayView<FQuantizedDelta> KeptQuantizedDeltas(
-								QuantizedDeltasStorage.GetData() + UE::MorphTargetVertexCodec::BatchSize, 
-								InOutBatchHeader.NumElements);
-
-						int32 DeltaIndex = 0;
-						for ( ; DeltaIndex < NumDeltas; ++DeltaIndex)
-						{
-							int32 RemappedDeltaVertexIdx = VertexIndexRemap[BatchQuantizedDeltas[DeltaIndex].Index];
-							if (RemappedDeltaVertexIdx >= 0)
-							{
-								InOutBatchHeader.IndexMin = (uint32)RemappedDeltaVertexIdx;
-								break;
-							}
-						}
-
-						uint32 DestDeltaIndex = 0;
-						for ( ; DeltaIndex < NumDeltas; ++DeltaIndex)
-						{
-							int32 RemappedDeltaVertexIdx = VertexIndexRemap[BatchQuantizedDeltas[DeltaIndex].Index];
-							if (RemappedDeltaVertexIdx >= 0)
-							{
-								KeptQuantizedDeltas[DestDeltaIndex++] = FQuantizedDelta
-								{
-									.Position = BatchQuantizedDeltas[DeltaIndex].Position,
-									.TangentZ = BatchQuantizedDeltas[DeltaIndex].TangentZ,
-									.Index    = (uint32)RemappedDeltaVertexIdx,
-								};	
-							}
-						}
-
-						InOutBatchHeader.NumElements = DestDeltaIndex;
-						WriteQuantizedDeltas(KeptQuantizedDeltas, InOutBatchHeader, BatchDataView);
-					}
-				}
-			};
-
 			const int32 NumBatches = Result.Morph.BatchesPerMorph[MorphIndex];
 			
 			if (NumBatches == 0)
@@ -157,31 +124,71 @@ namespace UE::Mutable::Private
 
 			int32 BatchStartOffset = Result.Morph.BatchStartOffsetPerMorph[MorphIndex];
 
-			TArrayView<uint32> DataView = MakeArrayView(Result.MorphDataBuffer); 
-
-			FDeltaBatchHeader BatchHeaderStorage[2];
-
-			FDeltaBatchHeader* CurrBatchHeader = &BatchHeaderStorage[0];
-			FDeltaBatchHeader* NextBatchHeader = &BatchHeaderStorage[1];
-			
+			TArrayView<uint32> DataView = Result.MorphDataBuffer; 
 			uint32* MorphDataPtr = DataView.GetData();
 
-			ReadHeader(*CurrBatchHeader, TArrayView<uint32>(MorphDataPtr + (BatchStartOffset + 0) * NumBatchHeaderDwords, NumBatchHeaderDwords));
-
-			for (int32 BatchIndex = 0; BatchIndex < NumBatches - 1; ++BatchIndex)
+			for (int32 BatchIndex = 0; BatchIndex < NumBatches; ++BatchIndex)
 			{
-				ReadHeader(*NextBatchHeader, TArrayView<uint32>(MorphDataPtr + (BatchStartOffset + BatchIndex + 1) * NumBatchHeaderDwords, NumBatchHeaderDwords));
-				
-				ProcessBatchData(*CurrBatchHeader, DataView, CurrBatchHeader->IndexMin, NextBatchHeader->IndexMin);
-				
-				WriteHeader(*CurrBatchHeader, TArrayView<uint32>(MorphDataPtr + (BatchStartOffset + BatchIndex) * NumBatchHeaderDwords, NumBatchHeaderDwords));
-				::Swap(CurrBatchHeader, NextBatchHeader);
+				FDeltaBatchHeader BatchHeader;
+				ReadHeader(BatchHeader, TArrayView<uint32>(MorphDataPtr + ((BatchStartOffset + BatchIndex) * NumBatchHeaderDwords), NumBatchHeaderDwords));
+				RemoveMorphBatchVertices(BatchHeader, DataView, VertexIndexRemap, Result.GetVertexCount());	
+
+				WriteHeader(BatchHeader, TArrayView<uint32>(MorphDataPtr + ((BatchStartOffset + BatchIndex) * NumBatchHeaderDwords), NumBatchHeaderDwords));
 			}
 
-			const int32 NumVertices = VertexIndexRemap.Num();
-			ProcessBatchData(*CurrBatchHeader, DataView, CurrBatchHeader->IndexMin, NumVertices);
-			WriteHeader(*CurrBatchHeader, TArrayView<uint32>(MorphDataPtr + (BatchStartOffset + NumBatches - 1) * NumBatchHeaderDwords, NumBatchHeaderDwords));
-		}
+			// TODO: 
+			// The following implementation is better as it can skip some work by checking the range 
+			// of indices for a batch only looking at 2 consecutive headers. This should allow to remap all
+			// morph vertices indices just changing the batch MinIndex for batches that don't remove vertices 
+			// but this approach does not seam to be working. The code above remaps all batches changing the 
+			// deltas, but it world be worth investigate why the more optimal approach is not working and 
+			// reimplement it.
+			//
+			// Additionally, this code does not remove data from the batches, it only modifies the number of 
+			// valid deltas in the batches. As a memory optimization, the unused data should be removed.
+			
+			//FDeltaBatchHeader BatchHeaderStorage[2];
+
+			//FDeltaBatchHeader* CurrBatchHeader = &BatchHeaderStorage[0];
+			//FDeltaBatchHeader* NextBatchHeader = &BatchHeaderStorage[1];
+			//
+			//int32 CurrBatchIndex = 0;
+			// Find first non empty batch.
+			//for (; CurrBatchIndex < NumBatches; ++CurrBatchIndex)
+			//{
+			//	ReadHeader(*CurrBatchHeader, TArrayView<uint32>(MorphDataPtr + ((BatchStartOffset + CurrBatchIndex) * NumBatchHeaderDwords), NumBatchHeaderDwords));
+
+			//	if (CurrBatchHeader->NumElements)
+			//	{
+			//		break;
+			//	}
+			//}
+
+			//const int32 NumSourceVertices = VertexIndexRemap.Num();
+			//for (int32 NextBatchIndex = CurrBatchIndex + 1; NextBatchIndex < NumBatches; ++NextBatchIndex)
+			//{
+			//	// Find next non empty batch.
+			//	for (; NextBatchIndex < NumBatches; ++NextBatchIndex)
+			//	{
+			//		ReadHeader(*NextBatchHeader, TArrayView<uint32>(MorphDataPtr + ((BatchStartOffset + NextBatchIndex) * NumBatchHeaderDwords), NumBatchHeaderDwords));
+
+			//		if (NextBatchHeader->NumElements)
+			//		{
+			//			break;
+			//		}
+			//	}
+		
+			//	int32 BatchRangeBegin = CurrBatchHeader->IndexMin;
+			//	int32 BatchRangeEnd   = NextBatchIndex < NumBatches ? NextBatchHeader->IndexMin : NumSourceVertices; 	
+
+			//	RemoveMorphBatchVertices(*CurrBatchHeader, DataView, BatchRangeBegin, BatchRangeEnd, VertexIndexRemap);	
+
+			//	WriteHeader(*CurrBatchHeader, TArrayView<uint32>(MorphDataPtr + ((BatchStartOffset + CurrBatchIndex) * NumBatchHeaderDwords), NumBatchHeaderDwords));
+
+			//	::Swap(CurrBatchHeader, NextBatchHeader);
+			//	CurrBatchIndex = NextBatchIndex;
+			//}
+		}	
 	}
 
     void MeshRemoveRecreateSurface(FMesh* Result, const TBitArray<>& UsedVertices, const TBitArray<>& UsedFaces)
@@ -221,16 +228,53 @@ namespace UE::Mutable::Private
                 PrevMeshRangeIndexEnd = MeshRangeIndexEnd;
             }
         }
-		
+
 		// Remove Empty surfaces but always keep the first one. 
 		// The previous step has eliminated empty submeshes, so it is only needed to check if the surface has 
 		// any submesh.
-		for (int32 I = Result->Surfaces.Num() - 1; I >= 1; --I)
+		
+		TArray<int32, TInlineAllocator<16>> SurfaceIndexRemap;
+		SurfaceIndexRemap.Init(-1, Result->Surfaces.Num());
+
+		int32 NumRemovedSurfaces = 0;
+		for (int32 I = 0; I < Result->Surfaces.Num(); ++I)
 		{
-			if (!Result->Surfaces[I].SubMeshes.Num())
+			bool bSurfaceRemoved = !Result->Surfaces[I].SubMeshes.Num();
+			NumRemovedSurfaces += static_cast<int32>(bSurfaceRemoved);
+
+			if (!bSurfaceRemoved)
 			{
-				Result->Surfaces.RemoveAt(I, EAllowShrinking::No);
-				Result->ClothSections.RemoveAt(I, EAllowShrinking::No);
+				SurfaceIndexRemap[I] = I - NumRemovedSurfaces; 
+			}
+		}
+
+		if (NumRemovedSurfaces > 0)
+		{
+			for (int32 I = Result->Surfaces.Num() - 1; I >= 1; --I)
+			{
+				if (SurfaceIndexRemap[I] < 0)
+				{
+					Result->Surfaces.RemoveAt(I, EAllowShrinking::No);
+					Result->ClothSections.RemoveAt(I, EAllowShrinking::No);
+				}
+			}
+
+			// Remove and remap surface indces in use from Morph.
+			for (int32 MorphIndex = Result->Morph.SurfacesInUsePerMorph.Num() - 1; MorphIndex >= 0; --MorphIndex)
+			{
+				for (int32 SurfIndex = SurfaceIndexRemap.Num() - 1; SurfIndex >= 0; --SurfIndex)
+				{
+					if (SurfaceIndexRemap[SurfIndex] < 0)
+					{
+						Result->Morph.SurfacesInUsePerMorph[MorphIndex].Remove(SurfIndex);
+					}
+				}
+
+				for (int32& SurfaceInUseIndex : Result->Morph.SurfacesInUsePerMorph[MorphIndex]) 
+				{
+					check(SurfaceIndexRemap[SurfaceInUseIndex] >= 0);
+					SurfaceInUseIndex = SurfaceIndexRemap[SurfaceInUseIndex];
+				}
 			}
 		}
 
@@ -477,12 +521,7 @@ namespace UE::Mutable::Private
 		}
 
 		TArray<int32> UsedVerticesMap;
-#if DO_CHECK
-        UsedVerticesMap.Init(-1, NumVertices);
-#else
-        // This data will only be accessed by indices that have been mapped, No need to initialize. 
-		UsedVerticesMap.SetNumUninitialized(NumVertices);
-#endif
+		UsedVerticesMap.Init(-1, NumVertices);
     	
 		FMeshBufferSet& VertexBufferSet = Result->GetVertexBuffers();
 

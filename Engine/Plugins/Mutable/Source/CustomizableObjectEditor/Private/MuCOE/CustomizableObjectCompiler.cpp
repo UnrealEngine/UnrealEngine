@@ -7,6 +7,7 @@
 #include "ClothConfig.h"
 #include "HAL/RunnableThread.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+
 #include "MessageLogModule.h"
 #include "GenerateMutableSource/GenerateMutableSourceComponent.h"
 #include "MuCO/CustomizableObject.h"
@@ -1487,14 +1488,6 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 							}
 							break;
 						}
-						case UE::Mutable::Private::EStreamableDataType::RealTimeMorph:
-						{
-							for (const UE::Mutable::Private::FBlock& Block : File->Blocks)
-							{
-								PlatformData->MorphStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
-							}
-							break;
-						}
 
 						default:
 							unimplemented();
@@ -1678,32 +1671,6 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		ModelResources->StreamedResourceDataEditor = MoveTemp(CompilationContext->StreamedResourceData);
 
 		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = PlatformData->ModelStreamableBulkData;
-		ModelStreamableBulkData->RealTimeMorphStreamables.Empty(32);
-
-		uint64 RealTimeMorphDataOffsetInBytes = 0;
-		for (TPair<uint32, FRealTimeMorphMeshData>& MeshData : CompilationContext->RealTimeMorphTargetPerMeshData)
-		{
-			const uint32 DataSizeInBytes = (uint32)MeshData.Value.Data.Num() * sizeof(FMorphTargetVertexData);
-			FRealTimeMorphStreamable& ResourceMeshData = ModelStreamableBulkData->RealTimeMorphStreamables.FindOrAdd(MeshData.Key);
-
-			check(ResourceMeshData.NameResolutionMap.IsEmpty());
-			check(ResourceMeshData.Size == 0);
-
-			ResourceMeshData.NameResolutionMap = MeshData.Value.NameResolutionMap;
-			ResourceMeshData.Size = DataSizeInBytes;
-			EMutableFileFlags Flags = EMutableFileFlags::None;
-			ResourceMeshData.Block = FMutableStreamableBlock{ .FileId = uint32(0), .Flags = uint16(Flags), .Offset = RealTimeMorphDataOffsetInBytes };
-			ResourceMeshData.SourceId = MeshData.Value.SourceId;
-
-			RealTimeMorphDataOffsetInBytes += DataSizeInBytes;
-
-			PlatformData->MorphStreamableData.Set(
-				MeshData.Key,
-				reinterpret_cast<uint8*>(MeshData.Value.Data.GetData()),
-				DataSizeInBytes);
-
-			MeshData.Value.Data.Empty();
-		}
 		
 		ModelResources->SurfaceMetadata = MoveTemp(CompilationContext->SurfaceMetadata);
 		ModelResources->MeshMetadata = MoveTemp(CompilationContext->MeshMetadata);

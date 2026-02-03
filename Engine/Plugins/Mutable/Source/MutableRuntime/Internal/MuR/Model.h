@@ -880,6 +880,7 @@ namespace UE::Mutable::Private
 					Result->Tags = MetaDataMesh->Tags; 
 					Result->SkeletonObjects = MetaDataMesh->SkeletonObjects;
 					Result->StreamedResources = MetaDataMesh->StreamedResources; 
+					Result->Morph = MetaDataMesh->Morph;
 				}
 			}
 

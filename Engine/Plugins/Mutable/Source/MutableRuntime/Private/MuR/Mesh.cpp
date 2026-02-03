@@ -179,9 +179,13 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 		AdditionalPhysicsBodies = From.AdditionalPhysicsBodies;
 	}
 
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithMorphData))
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithMorphMetaData))
 	{
 		Morph = From.Morph;
+	}
+
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithMorphData))
+	{
 		MorphDataBuffer = From.MorphDataBuffer;	
 	}
 	
@@ -200,7 +204,7 @@ uint32 FMesh::GetId() const
 
 bool FMesh::HasMorphs() const
 {
-	return Morph.NumTotalBatches != 0;
+	return MorphDataBuffer.Num() && Morph.NumTotalBatches != 0;
 }
 
 
@@ -908,6 +912,9 @@ void FMesh::ResetBufferIndices()
 MUTABLE_IMPLEMENT_POD_SERIALISABLE(FSurfaceSubMesh);
 MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FSurfaceSubMesh);
 
+MUTABLE_IMPLEMENT_POD_SERIALISABLE(EMorphUsageFlags);
+MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(EMorphUsageFlags);
+
 void FMeshSurface::Serialise(FOutputArchive& Arch) const
 {
 	Arch << SubMeshes;
@@ -925,6 +932,40 @@ void FMeshSurface::Unserialise(FInputArchive& Arch)
 	Arch >> BoneMapIndex;
 	Arch >> BoneMapCount;
 	Arch >> Id;
+}
+
+
+void FMeshMorph::Serialise(FOutputArchive& Arch) const
+{
+	Arch << Names;
+	Arch << MaximumValuePerMorph;
+	Arch << MinimumValuePerMorph;
+	Arch << BatchStartOffsetPerMorph;
+	Arch << BatchesPerMorph;
+
+	Arch << SurfacesInUsePerMorph;
+	Arch << UsageFlagsPerMorph;
+
+	Arch << NumTotalBatches;
+	Arch << PositionPrecision;
+	Arch << TangentZPrecision;
+}
+
+
+void FMeshMorph::Unserialise(FInputArchive& Arch)
+{
+	Arch >> Names;
+	Arch >> MaximumValuePerMorph;
+	Arch >> MinimumValuePerMorph;
+	Arch >> BatchStartOffsetPerMorph;
+	Arch >> BatchesPerMorph;
+
+	Arch >> SurfacesInUsePerMorph;
+	Arch >> UsageFlagsPerMorph;
+
+	Arch >> NumTotalBatches;
+	Arch >> PositionPrecision;
+	Arch >> TangentZPrecision;
 }
 
 
@@ -967,6 +1008,9 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 	Arch << MeshIDPrefix;
 	
 	Arch << ClothSections;
+
+	Arch << Morph;
+	Arch << MorphDataBuffer;
 }
 
 
@@ -993,6 +1037,9 @@ void FMesh::Unserialise(FInputArchive& Arch)
 	Arch >> MeshIDPrefix;
 	
 	Arch >> ClothSections;
+
+	Arch >> Morph;
+	Arch >> MorphDataBuffer;
 }
 
 
@@ -1036,6 +1083,9 @@ bool FMesh::IsSimilar(const FMesh& Other) const
 
 	bEqual = bEqual && (Surfaces == Other.Surfaces);
 	bEqual = bEqual && (Tags == Other.Tags);
+
+	bEqual = bEqual && (Morph == Other.Morph);
+	bEqual = bEqual && (MorphDataBuffer == Other.MorphDataBuffer);
 
 	// Special comparison for vertex buffers
 	if (bEqual)

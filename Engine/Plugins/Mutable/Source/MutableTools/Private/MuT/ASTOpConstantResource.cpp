@@ -114,8 +114,9 @@ namespace UE::Mutable::Private
 						EMeshCopyFlags::WithSurfaces      | 
 						EMeshCopyFlags::WithVertexBuffers |
 						EMeshCopyFlags::WithIndexBuffers  |
-						EMeshCopyFlags::WithLayouts		  |
-						EMeshCopyFlags::WithClothData;
+						EMeshCopyFlags::WithLayouts       |
+						EMeshCopyFlags::WithClothData     |
+						EMeshCopyFlags::WithMorphData     ;
 
 				TManagedPtr<FMesh> MeshGeometryData = MeshData->Clone(GeometryDataCopyFlags);
 
@@ -227,10 +228,11 @@ namespace UE::Mutable::Private
 			// MetadataMesh Mesh
 			{
 				const EMeshCopyFlags MetadataDataCopyFlags = 
-						EMeshCopyFlags::WithSurfaces         |
-						EMeshCopyFlags::WithTags             |
-						EMeshCopyFlags::WithSkeletonIDs      |
-						EMeshCopyFlags::WithStreamedResources;
+						EMeshCopyFlags::WithSurfaces          |
+						EMeshCopyFlags::WithTags              |
+						EMeshCopyFlags::WithSkeletonIDs       |
+						EMeshCopyFlags::WithStreamedResources |
+						EMeshCopyFlags::WithMorphMetaData     ;
 
 				TManagedPtr<FMesh> MeshMetadataData = MeshData->Clone(MetadataDataCopyFlags);
 			

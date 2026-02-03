@@ -470,29 +470,30 @@ namespace UE::Mutable::Private
 	{
 		Ptr<NodeMeshSwitch> SwitchNode;
 		GenerateTableSwitchNode<NodeMeshTable, ETableColumnType::Mesh, NodeMesh, NodeMeshSwitch>(*TableNode, SwitchNode,
-			[this] (const NodeMeshTable& node, int32 colIndex, int32 row, FErrorLog* pErrorLog) -> Ptr<NodeMesh>
+			[this] (const NodeMeshTable& Node, int32 ColIndex, int32 Row, FErrorLog* pErrorLog) -> Ptr<NodeMesh>
 			{
-				const FTableValue& Cell = node.Table->GetPrivate()->Rows[row].Values[colIndex];
-				TManagedPtr<UE::Mutable::Private::FMesh> pMesh = Cell.Mesh;
+				const FTableValue& Cell = Node.Table->GetPrivate()->Rows[Row].Values[ColIndex];
+				TManagedPtr<UE::Mutable::Private::FMesh> MeshValue = Cell.Mesh;
 				
-				if (!pMesh)
+				if (!MeshValue)
 				{
 					return nullptr;
 				}
 
 				Ptr<NodeMeshConstant> CellNode = new NodeMeshConstant();
-				CellNode->Value = pMesh;
+				CellNode->Value = MeshValue;
 
 				// TODO Take into account layout strategy
-				CellNode->Layouts = node.Layouts;
+				CellNode->Layouts = Node.Layouts;
+				CellNode->RealTimeMorphNames = Node.RealTimeMorphNames;
 
 				CellNode->SetMessageContext(Cell.ErrorContext);
-				CellNode->SourceDataDescriptor = node.SourceDataDescriptor;
+				CellNode->SourceDataDescriptor = Node.SourceDataDescriptor;
 
 				// Combine the SourceId of the node with the RowId to generate one shared between all resources from this row.
 				// Hash collisions are allowed, since it is used to group resources, not to differentiate them.
-				const uint32 RowId = node.Table->GetPrivate()->Rows[row].Id;
-				CellNode->SourceDataDescriptor.SourceId = HashCombine(node.SourceDataDescriptor.SourceId, RowId);
+				const uint32 RowId = Node.Table->GetPrivate()->Rows[Row].Id;
+				CellNode->SourceDataDescriptor.SourceId = HashCombine(Node.SourceDataDescriptor.SourceId, RowId);
 
 				return CellNode;
 			});
@@ -932,8 +933,16 @@ namespace UE::Mutable::Private
 
 				Result.BaseMeshOp = LastMeshOp;
 
+	
+				TArray<FString> RealTimeMorphNames;
+				if (NodeCopy->RealTimeMorphNames.Num())
+				{
+					RealTimeMorphNames.Reserve(NodeCopy->RealTimeMorphNames.Num());
+					Algo::Transform(NodeCopy->RealTimeMorphNames, RealTimeMorphNames, [](const FName& Name) {return Name.ToString(); });
+				}
+
 				// Add the metadata operation
-				if (bMeshHasMetadata)
+				if (bMeshHasMetadata || RealTimeMorphNames.Num() > 0)
 				{
 					Ptr<ASTOpMeshAddMetadata> AddMetadataOp = new ASTOpMeshAddMetadata;
 					AddMetadataOp->Source = LastMeshOp;
@@ -941,10 +950,13 @@ namespace UE::Mutable::Private
 					AddMetadataOp->Tags        = MoveTemp(Tags);
 					AddMetadataOp->ResourceIds = MoveTemp(ResourceIds);
 					AddMetadataOp->SkeletonId = SkeletonID;
+
 					AddMetadataOp->BonePosePriority = BonePosePriority;
 
 					AddMetadataOp->PhysicsAssetId = PhysicsAssetId;
 					AddMetadataOp->AdditionalPhysicsAssetIds = MoveTemp(AdditionalPhysicsAssetId);
+
+					AddMetadataOp->RealTimeMorphNames = MoveTemp(RealTimeMorphNames);
 
 					LastMeshOp = AddMetadataOp;
 				}
@@ -1461,7 +1473,21 @@ namespace UE::Mutable::Private
 				int32 LODIndex = StaticOptions.LODIndex;
 
 				FMeshGenerationDynamicOptions DynamicOptions = InOptions.GetResult();
-					
+				
+				TArray<FString> RealTimeMorphNames;
+				RealTimeMorphNames.Reserve(Node->RealTimeMorphNames.Num());
+				Algo::Transform(Node->RealTimeMorphNames, RealTimeMorphNames, [](const FName& Name) { return Name.ToString(); });
+
+				if (RealTimeMorphNames.Num() > 0)
+				{
+					Ptr<ASTOpMeshAddMetadata> AddMetadataOp = new ASTOpMeshAddMetadata;
+
+					AddMetadataOp->RealTimeMorphNames = MoveTemp(RealTimeMorphNames);
+
+					AddMetadataOp->Source = Result.MeshOp;
+					Result.MeshOp = AddMetadataOp;
+				}
+
 				return Result;
 			},
 			Requisites

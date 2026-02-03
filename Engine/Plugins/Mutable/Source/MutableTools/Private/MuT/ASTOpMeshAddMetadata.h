@@ -30,6 +30,8 @@ namespace UE::Mutable::Private
 		/** SkeletonId to add. */
 		PASSTHROUGH_ID SkeletonId = PASSTHROUGH_ID_INVALID;
 
+		TArray<FString> RealTimeMorphNames;
+
 		/** Bone Pose priority when merging two meshes. */
 		int16 BonePosePriority = 0;
 

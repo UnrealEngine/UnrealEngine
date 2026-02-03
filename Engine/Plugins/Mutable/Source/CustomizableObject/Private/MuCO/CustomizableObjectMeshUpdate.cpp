@@ -178,19 +178,7 @@ namespace impl
 		[OperationData]()
 		{
 			FMutableStreamRequest StreamRequest(OperationData->ModelStreamableBulkData);
-	
-			// Get morphs to be streamed.
-			for (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& Mesh : OperationData->Meshes)
-			{
-				if (!Mesh)
-				{
-					continue;
-				}
-	
-				LoadMorphTargetsData(StreamRequest, Mesh.ToStrongRef(), OperationData->MorphTargetMeshData);
-				LoadMorphTargetsMetadata(StreamRequest, Mesh.ToStrongRef(), OperationData->MorphTargetMeshData);
-			}
-	
+
 			// Stream data.
 			UE::Tasks::AddNested(StreamRequest.Stream());
 		},
@@ -201,13 +189,13 @@ namespace impl
 		
 		// Go to next step.
 		UE::Tasks::TTask<void> OnUpdateMeshFinishedTask = UE::Tasks::Launch(TEXT("OnUpdateMeshFinished"),
-			[StreamingTask]()
-				{
-					StreamingTask->OnUpdateMeshFinished();
-				},
-			StreamDataTask,
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
+		[StreamingTask]()
+		{
+			StreamingTask->OnUpdateMeshFinished();
+		},
+		StreamDataTask,
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
 		
 		UE::Tasks::AddNested(OnUpdateMeshFinishedTask);
 		
@@ -423,7 +411,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), bNeedsCPUAccess);
 		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get(), Mesh->SurfaceIDs[LODIndexAbsolute], bOutMarkRenderStateDirty);
 		UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(LODResource, *const_cast<UCustomizableObjectSkeletalMesh*>(Mesh), LODIndexAbsolute, MutableMesh.Get(), Mesh->SkinWeightProfileIDs);
-		UnrealConversionUtils::MorphTargetVertexInfoBuffers(LODResource, *Mesh, *MutableMesh.Get(), OperationData->MorphTargetMeshData, LODIndexAbsolute, bGenerateCPUMorphTargetsIfNeeded);
+		UnrealConversionUtils::MorphTargetVertexInfoBuffers(LODResource, *Mesh, *MutableMesh.Get(), LODIndexAbsolute, bGenerateCPUMorphTargetsIfNeeded);
 		UnrealConversionUtils::ClothVertexBuffers(LODResource, *MutableMesh.Get());
 		
 		UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);

@@ -27,6 +27,7 @@ namespace UE::Mutable::Private
 		FString DefaultRowName;
 
 		TArray<Ptr<NodeLayout>> Layouts;
+		TArray<FName> RealTimeMorphNames;
 
 		/** */
 		FSourceDataDescriptor SourceDataDescriptor;
