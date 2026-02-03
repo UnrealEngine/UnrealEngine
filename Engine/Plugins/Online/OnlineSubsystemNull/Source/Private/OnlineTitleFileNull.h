@@ -43,7 +43,7 @@ class FOnlineTitleFileNull : public IOnlineTitleFile, public TSharedFromThis<FOn
 public:
 
 	FOnlineTitleFileNull();
-	virtual ~FOnlineTitleFileNull() = default;
+	virtual ~FOnlineTitleFileNull();
 
 
 	virtual bool GetFileContents(const FString& FileName, TArray<uint8>& FileContents) override;
@@ -60,6 +60,7 @@ protected:
 	FString LocalPath;
 	TArray<FCloudFileHeader> FileHeaders;
 	TArray<FCloudFile> Files;
+	bool bShouldDeleteLocalPath;
 
 	/** Holds the outstanding task for hitch free loading of local Dev files. */
 	TArray<FAsyncTask<FTitleFileNullAsyncLoadLocalDevFile>* > AsyncLocalDevReads;
@@ -70,6 +71,9 @@ protected:
 	FCloudFile* GetCloudFile(const FString& FileName, bool bCreateIfMissing);
 	/** Completes the async operation for the local dev file read. Similar to above but without any cloud connection. */
 	void FinishReadFileLocalDevFile(FAsyncTask<FTitleFileNullAsyncLoadLocalDevFile>* Task);
+
+	// Special handling for "p4://" title file paths
+	void InitializeLocalFilesFromPerforceIfNeeded();
 };
 
 using FOnlineTitleFileNullPtr = TSharedPtr<FOnlineTitleFileNull, ESPMode::ThreadSafe>;
