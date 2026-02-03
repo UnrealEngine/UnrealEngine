@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -74,6 +74,9 @@ struct FScriptEventInfo
 
 	// The tick group the event runs in
 	ETickingGroup TickGroup = ETickingGroup::TG_PrePhysics;
+
+	// The tick group the event completes in
+	ETickingGroup EndTickGroup = ETickingGroup::TG_PrePhysics;
 
 	// Whether this is a user-authored event, or a compiler-generated event
 	uint8 bUserEvent : 1 = true;

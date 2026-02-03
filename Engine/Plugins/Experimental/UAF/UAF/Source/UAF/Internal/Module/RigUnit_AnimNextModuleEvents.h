@@ -32,6 +32,9 @@ struct FRigUnit_AnimNextModuleEventBase : public FRigUnit_AnimNextBase
 	// Get the tick group for this event
 	virtual ETickingGroup GetTickGroup() const { return TG_PrePhysics; }
 
+	// Get the end tick group for this event
+	virtual ETickingGroup GetEndTickGroup() const { return TG_PrePhysics; }
+
 	// Get the integer sort key for this event (used to sort events in tick groups - smaller values get sorted earlier)
 	virtual int32 GetSortOrder() const { return 0; }
 
@@ -121,6 +124,7 @@ struct FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleEventBase
 	virtual UE::UAF::EScriptEventPhase GetEventPhase() const override final { return UE::UAF::EScriptEventPhase::Execute; }
 	UE_API virtual UE::UAF::FTickFunctionBindingFunction GetBindingFunction() const override final;
 	virtual ETickingGroup GetTickGroup() const override final { return TickGroup; }
+	virtual ETickingGroup GetEndTickGroup() const override final { return EndTickGroup; }
 	virtual int32 GetSortOrder() const override final { return SortOrder; }
 
 	// The name of the event
@@ -134,6 +138,10 @@ struct FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleEventBase
 	// The tick group the event executes in 
 	UPROPERTY()
 	TEnumAsByte<ETickingGroup> TickGroup = ETickingGroup::TG_PrePhysics;
+
+	// The tick group the event completes by 
+	UPROPERTY(EditAnywhere, Category = "Tick", meta = (Input, Constant, DetailsOnly))
+	TEnumAsByte<ETickingGroup> EndTickGroup = ETickingGroup::TG_PrePhysics;
 };
 
 /** Schedule event called before world physics is updated */

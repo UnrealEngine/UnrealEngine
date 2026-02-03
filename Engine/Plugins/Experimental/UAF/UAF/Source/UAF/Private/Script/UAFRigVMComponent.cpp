@@ -137,6 +137,7 @@ TConstArrayView<UE::UAF::FScriptEventInfo> FUAFRigVMComponent::GetScriptEvents()
 			NewEvent.Binding = Event.GetBindingFunction();
 			NewEvent.Phase = Event.GetEventPhase();
 			NewEvent.TickGroup = Event.GetTickGroup();
+			NewEvent.EndTickGroup = Event.GetEndTickGroup();
 			NewEvent.SortOrder = Event.GetSortOrder();
 			NewEvent.bUserEvent = Event.IsUserEvent();
 			NewEvent.bIsTask = Event.IsTask();
@@ -164,6 +165,12 @@ TConstArrayView<UE::UAF::FScriptEventInfo> FUAFRigVMComponent::GetScriptEvents()
 					{
 						check(Operand.GetMemoryType() == ERigVMMemoryType::Literal);
 						NewEvent.SortOrder = *VM->LiteralMemoryStorage.GetData<int32>(Operand.GetRegisterIndex());
+					}
+					else if (OperandName == GET_MEMBER_NAME_CHECKED(FRigUnit_AnimNextUserEvent, EndTickGroup))
+					{
+						check(Operand.GetMemoryType() == ERigVMMemoryType::Literal);
+						NewEvent.EndTickGroup = *VM->LiteralMemoryStorage.GetData<
+							TEnumAsByte<enum ETickingGroup>>(Operand.GetRegisterIndex());
 					}
 				}
 			}

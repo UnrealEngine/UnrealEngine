@@ -141,6 +141,7 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 				TickFunction.ModuleInstance = this;
 				TickFunction.Event = ModuleEvent.Event;
 				TickFunction.TickGroup = ModuleEvent.TickGroup;
+				TickFunction.EndTickGroup = ModuleEvent.EndTickGroup;
 				TickFunction.bUserEvent = ModuleEvent.bUserEvent;
 
 				// Perform custom setup
