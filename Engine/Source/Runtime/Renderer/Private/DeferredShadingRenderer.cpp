@@ -4094,9 +4094,10 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 		|| MegaLights::UseHardwareRayTracing(*View.Family);
 }
 
-static bool ShouldRenderRayTracingEffectInternal(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags)
+static bool ShouldRenderRayTracingEffectInternal(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, EShaderPlatform ShaderPlatform)
 {
-	const bool bAllowPipeline = GRHISupportsRayTracingShaders && 
+	const bool bAllowPipeline = GRHISupportsRayTracingShaders &&
+								ShouldCompileRayTracingShadersForProject(ShaderPlatform) && 
 								CVarRayTracingAllowPipeline.GetValueOnRenderThread() &&
 								EnumHasAnyFlags(CompatibilityFlags, ERayTracingPipelineCompatibilityFlags::FullPipeline);
 
@@ -4122,14 +4123,31 @@ static bool ShouldRenderRayTracingEffectInternal(bool bEffectEnabled, ERayTracin
 	}
 }
 
-bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, const FSceneView& View)
+// Most ray tracing effects can be enabled or disabled per view, but the ray tracing sky light effect specifically requires base pass shaders
+// in the FScene to be configured differently, and thus can't work if ray tracing is disabled.  There is logic in FScene::Update where
+// bCachedShouldRenderSkylightInBasePass is updated based on the result of ShouldRenderSkylightInBasePass(), which is affected by whether sky light
+// ray tracing is enabled.  When this value changes, bScenesPrimitivesNeedStaticMeshElementUpdate is set to true, forcing a rebuild of all static mesh
+// elements in the scene.  This can't be done per frame (never mind per view), which would be required to allow this setting to vary, at least with
+// the current implementation.  Sky light ray tracing is often used for cinematic capture, and not in games, so hopefully this isn't a big limitation.
+
+bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, EShaderPlatform ShaderPlatform)
 {
-	if (!IsRayTracingEnabled(View.GetShaderPlatform()) || !View.IsRayTracingAllowedForView())
+	if (!IsRayTracingEnabled(ShaderPlatform))
 	{
 		return false;
 	}
 
-	return ShouldRenderRayTracingEffectInternal(bEffectEnabled, CompatibilityFlags);
+	return ShouldRenderRayTracingEffectInternal(bEffectEnabled, CompatibilityFlags, ShaderPlatform);
+}
+
+bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, const FSceneView& View)
+{
+	if (!View.IsRayTracingAllowedForView())
+	{
+		return false;
+	}
+
+	return ShouldRenderRayTracingEffect(bEffectEnabled, CompatibilityFlags, View.GetShaderPlatform());
 }
 
 bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, const FSceneViewFamily& ViewFamily)
@@ -4139,20 +4157,6 @@ bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompat
 	// for all views, so we'll just check the first view of given a family, but having it be a separate function lets us reconsider that approach
 	// in the future.
 	return ShouldRenderRayTracingEffect(bEffectEnabled, CompatibilityFlags, *ViewFamily.Views[0]);
-}
-
-// Most ray tracing effects can be enabled or disabled per view, but the ray tracing sky light effect specifically requires base pass shaders
-// in the FScene to be configured differently, and thus can't work if ray tracing is disabled.  There is logic in FScene::Update where
-// bCachedShouldRenderSkylightInBasePass is updated based on the result of ShouldRenderSkylightInBasePass(), which is affected by whether sky light
-// ray tracing is enabled.  When this value changes, bScenesPrimitivesNeedStaticMeshElementUpdate is set to true, forcing a rebuild of all static mesh
-// elements in the scene.  This can't be done per frame (never mind per view), which would be required to allow this setting to vary, at least with
-// the current implementation.  Sky light ray tracing is often used for cinematic capture, and not in games, so hopefully this isn't a big limitation.
-// 
-// This forces ray tracing on, but other ray tracing features are still disabled.  This is its own function to allow ShouldRenderRayTracingEffectInternal
-// to be kept private, as all other effects should provide a view or view family, to allow IsRayTracingAllowedForView to be tested.
-bool ShouldRenderRayTracingSkyLightEffect()
-{
-	return ShouldRenderRayTracingEffectInternal(true, ERayTracingPipelineCompatibilityFlags::FullPipeline);
 }
 
 bool HasRaytracingDebugViewModeRaytracedOverlay(const FSceneViewFamily& ViewFamily);
