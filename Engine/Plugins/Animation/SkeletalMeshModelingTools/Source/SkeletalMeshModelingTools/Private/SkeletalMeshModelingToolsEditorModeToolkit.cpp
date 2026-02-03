@@ -11,6 +11,7 @@
 #include "InteractiveTool.h"
 #include "InteractiveToolsContext.h"
 #include "ISkeletalMeshEditor.h"
+#include "ModelingToolsEditorModeSettings.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -38,6 +39,7 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "ScopedTransaction.h"
+#include "Selection/GeometrySelectionManager.h"
 
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsEditorModeToolkit"
@@ -48,6 +50,11 @@ FSkeletalMeshModelingToolsEditorModeToolkit::~FSkeletalMeshModelingToolsEditorMo
 	{
 		Context->OnToolNotificationMessage.RemoveAll(this);
 		Context->OnToolWarningMessage.RemoveAll(this);
+	}
+
+	if (UModelingToolsModeCustomizationSettings* ModelingCustomizationSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>())
+	{
+		ModelingCustomizationSettings->OnSettingChanged().RemoveAll(this);
 	}
 }
 
@@ -115,6 +122,11 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::Init(
 	
 	EditorMode = CastChecked<USkeletalMeshModelingToolsEditorMode>(InOwningMode.Get());
 	EditorMode->OnInitialized().AddSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized);
+
+	UModelingToolsModeCustomizationSettings* ModelingCustomizationSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+	ModelingCustomizationSettings->OnSettingChanged().AddSP(SharedThis(this),  &FSkeletalMeshModelingToolsEditorModeToolkit::UpdateSelectionColors);
+
+
 }
 
 FName FSkeletalMeshModelingToolsEditorModeToolkit::GetToolkitFName() const
@@ -600,6 +612,15 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 			.Delegates(Delegates);
 	MorphTargetManagerWidget->SetContent(MorphTargetManager.ToSharedRef());
 
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::UpdateSelectionColors(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	if (EditorMode->GetSelectionManager())
+	{
+		const UModelingToolsModeCustomizationSettings* UISettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+		EditorMode->GetSelectionManager()->SetSelectionColors(UISettings->UnselectedColor, UISettings->HoverOverSelectedColor, UISettings->HoverOverUnselectedColor, UISettings->GeometrySelectedColor, UISettings->GeometrySoftSelectedColor);
+	}
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::ShowDynamicMeshSkeletonTree()

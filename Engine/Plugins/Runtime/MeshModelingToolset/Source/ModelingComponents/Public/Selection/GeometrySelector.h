@@ -181,8 +181,24 @@ public:
 	 * The caller provides a VertexTransformFunc callback, which will only be called during
 	 * the call to UpdateTransform to compute new 3D positions for 3D points. 
 	 */
-	virtual void UpdateTransform( TFunctionRef<FVector3d(int VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> VertexTransformFunc ) = 0;
+	UE_DEPRECATED(5.8, "Use the UpdateTransformation function that takes a lambda that includes per-vertex weight instead")
+	virtual void UpdateTransform( TFunctionRef<FVector3d(int VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> VertexTransformFunc )
+	{
+		auto VertexTransformFuncWithUnusedWeight = [&](int32 VertexID, double Weight, const FVector3d& Position, const FTransform& Transform)
+			{
+				return VertexTransformFunc(VertexID, Position, Transform);
+			};
+		UpdateTransform(VertexTransformFuncWithUnusedWeight);
+	};
 
+	/**
+	 * Update the active transform (eg called on each mouse update during 3D gizmo usage).
+	 * The caller provides a VertexTransformFunc callback, which will only be called during
+	 * the call to UpdateTransform to compute new 3D positions for 3D points. 
+	 */
+	UE_EXPERIMENTAL(5.8, "Per-vertex weighted transformation is experiemental while the API is under active development.")
+	virtual void UpdateTransform( TFunctionRef<FVector3d(int VertexID, double Weight, const FVector3d& InitialPosition, const FTransform& WorldTransform)> VertexTransformFunc ) = 0;
+	
 	/**
 	 * Optional function called per-frame to visualize the active Transformation
 	 */
@@ -401,6 +417,32 @@ public:
 		FGeometrySelectionUpdateResult& ResultOut 
 	) = 0;
 
+
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	struct FUpdateSoftSelectionConfig
+	{
+		// When false, this serves as a hint to the call that cached data used to build the selection might be reusable,
+		// since the base selection didn't change
+		bool bBaseSelectionChanged = true;
+		
+		// When false, the update call just clears soft selection.
+		bool bEnabled = false;
+
+		// Geodesic-like distance to expand (currently actually not very even due to reliance on mesh topology)
+		double Radius = 20.0;
+	};
+	
+	/**
+	 * Generate the soft selection based on the input selection.
+	 */
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	virtual void UpdateSoftSelection(FGeometrySelection& InSelection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig) = 0;
+
+	/**
+	 * Converts selection from one type to another type
+	 */
+	UE_EXPERIMENTAL(5.8, "This function is experimental while the API is under active development.")
+	virtual bool ConvertSelection(const FGeometrySelection& FromSelectionIn, FGeometrySelection& ToSelectionOut, const UE::Geometry::EEnumerateSelectionConversionParams ConversionParams) = 0;
 
 	/**
 	 * @return the World transform for the Selector's target object

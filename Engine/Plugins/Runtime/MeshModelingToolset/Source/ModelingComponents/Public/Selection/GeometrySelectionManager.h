@@ -40,8 +40,9 @@ enum class EEnumerateRenderCachesDirtyFlags: uint8
 	SelectionCachesDirty = 1 << 0,
 	UnselectedCachesDirty = 1 << 1, //SelectableRenderCaches
 	PreviewCachesDirty = 1 << 2,
+	SoftSelectionCachesDirty = 1 << 3,
 
-	Default = SelectionCachesDirty | UnselectedCachesDirty | PreviewCachesDirty,
+	Default = SelectionCachesDirty | UnselectedCachesDirty | PreviewCachesDirty | SoftSelectionCachesDirty,
 };
 ENUM_CLASS_FLAGS(EEnumerateRenderCachesDirtyFlags);
 
@@ -387,13 +388,32 @@ public:
 	 * Update the active transformations with the given PositionTransformFunc.
 	 * See IGeometrySelectionTransformer::UpdateTransform for details on this callback
 	 */
+	UE_DEPRECATED(5.8, "Use the UpdateTransformation function that takes a lambda that includes per-vertex weight instead")
 	UE_API virtual void UpdateTransformation( TFunctionRef<FVector3d(int32 VertexID, const FVector3d&, const FTransform&)> PositionTransformFunc );
+	
+	/**
+	 * Update the active transformations with the given PositionTransformFunc.
+	 * See IGeometrySelectionTransformer::UpdateTransform for details on this callback
+	 */
+	UE_EXPERIMENTAL(5.8, "Per-vertex weighted transformation is experiemental while the API is under active development.")
+	UE_API virtual void UpdateTransformation( TFunctionRef<FVector3d(int32 VertexID, double Weight, const FVector3d&, const FTransform&)> PositionTransformFunc );
 
 	/**
 	 * End the current active transformation, and emit changes/transactions
 	 */
 	UE_API virtual void EndTransformation();
 
+	/**
+	 * Update the active transformations with the given transform deltas
+	 */
+	UE_EXPERIMENTAL(5.8, "This function is experiemental while the API is under active development.")
+	UE_API void UpdateTransformation(
+		const FTransform& StartTransform,
+		const FVector& TranslationToApply,
+		const FQuat& RotationToApply,
+		const FVector& ScaleToApply,
+		bool bWorldSpaceScale
+		);
 
 	//
 	// Command Execution
@@ -439,9 +459,9 @@ public:
 	UE_API virtual void DebugRender(IToolsContextRenderAPI* RenderAPI);
 	
 	/** Set the colors to be used during mesh element selection for:
-	 * Unselected elements, Hover over selection, Hover over non-selection, and Selected elements
+	 * Unselected elements, Hover over selection, Hover over non-selection, Selected elements, and Soft selected element
 	 */
-	UE_API void SetSelectionColors(FLinearColor UnselectedCol, FLinearColor HoverOverSelectedCol, FLinearColor HoverOverUnselectedCol, FLinearColor GeometrySelectedCol);
+	UE_API void SetSelectionColors(FLinearColor UnselectedCol, FLinearColor HoverOverSelectedCol, FLinearColor HoverOverUnselectedCol, FLinearColor GeometrySelectedCol, FLinearColor SoftSelectedCol);
 
 	/** Disconnect and cleanup for PreviewGeometry object. */
 	UE_API void DisconnectPreviewGeometry();
@@ -462,6 +482,19 @@ public:
 	// Selection Filters
 	UE_API void SetHitBackFaces(bool bInHitBackFaces);
 	bool GetHitBackFaces() const { return bHitBackFaces; }
+
+	// Soft Selection
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	UE_API void SetSoftSelectionEnabled(bool bEnable);
+
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	bool IsSoftSelectionEnabled() const { return bEnableSoftSelection; };
+
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	UE_API void SetSoftSelectionRadius(double Radius);
+
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	double GetSoftSelectionRadius() const {return SoftSelectionRadius; }
 	
 protected:
 	bool bHitBackFaces = true;
@@ -548,6 +581,7 @@ protected:
 	inline static TStaticArray<FString, 3> HoverOverSelectedSetIds = {  "HoverSelected_Vertices", "HoverSelected_Lines", "HoverSelected_Triangles"};
 	inline static TStaticArray<FString, 3> HoverOverUnselectedSetIds = { "HoverUnselected_Vertices", "HoverUnselected_Lines", "HoverUnselected_Triangles" };
 	inline static TStaticArray<FString, 3> SelectedSetIds = {"Selected_Vertices", "Selected_Lines", "Selected_Triangles"};
+	inline static TStaticArray<FString, 3> SoftSelectedSetIds = {"SoftSelected_Vertices", "SoftSelected_Lines", "SoftSelected_Triangles"};
 
 	UPROPERTY()
 	FMeshElementSelectionParams UnselectedParams {UnselectedSetIds, 5.f, 2.f, 8.f};
@@ -557,7 +591,8 @@ protected:
 	FMeshElementSelectionParams HoverOverUnselectedParams {HoverOverUnselectedSetIds, 10.f, 6.f, 10.f};
 	UPROPERTY()
 	FMeshElementSelectionParams SelectedParams {SelectedSetIds, 6.f, 6.f, 10.f};
-	
+	UPROPERTY()
+	FMeshElementSelectionParams SoftSelectedParams {SoftSelectedSetIds, 5.5f, 2.f, 10.f};
 
 	
 	// various change types need internal access
@@ -591,6 +626,9 @@ private:
 	
 	UE_API void RebuildPreviewRenderCache();
 
+	TArray<FGeometrySelectionElements> CachedSoftSelectionRenderElements;
+	UE_API void RebuildSoftSelectionRenderCache();
+
 	EEnumerateRenderCachesDirtyFlags RenderCachesDirtyFlags = EEnumerateRenderCachesDirtyFlags::None;
 
 	UE_API void RemoveAllSets() const;
@@ -615,6 +653,13 @@ private:
 	};
 	FSavedSelection SavedSelection;
 
+
+	void UpdateSoftSelectionOnSelectionModified();
+
+	// Soft Selection
+	bool bEnableSoftSelection = false;
+
+	double SoftSelectionRadius = 20.0;
 };
 
 

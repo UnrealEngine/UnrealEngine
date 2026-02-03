@@ -21,7 +21,8 @@ class FSkeletalMeshModelingToolsEditorModeToolkit : public FModeToolkit
 public:
 
 	virtual ~FSkeletalMeshModelingToolsEditorModeToolkit() override;
-	
+
+
 	// IToolkit overrides
 	virtual void Init(const TSharedPtr<IToolkitHost>& InToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
 	virtual FName GetToolkitFName() const override;
@@ -60,7 +61,7 @@ private:
 
 
 	void OnEditorModeInitialized();
-
+	void UpdateSelectionColors(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent) const;
 
 	TSharedPtr<SWidget> MakeFooterWidget();
 	bool IsApplyButtonEnabled() const;

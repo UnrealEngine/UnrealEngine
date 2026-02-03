@@ -442,39 +442,9 @@ void UModelingSelectionInteraction::ApplyPendingTransformInteractions()
 		LastRotateDelta = (FVector4d)RotateDelta;
 		LastScaleDelta = CurScaleDelta;
 
-		if (bTransformInWorldFrame)
-		{
-			// For a world frame gizmo, the scaling needs to happen in world aligned gizmo space, but the 
-			// rotation is still encoded in the local gizmo frame change.
-			FQuaterniond RotationToApply = CurFrame.Rotation * InitialGizmoFrame.Rotation.Inverse();
-			SelectionManager->UpdateTransformation( [&](int32 VertexID, const FVector3d& InitialPosition, const FTransform3d& WorldTransform)
-			{
-				FVector3d LocalTranslation = WorldTransform.InverseTransformVector(TranslationDelta);
+		FQuat RotationDelta = FQuat(CurFrame.Rotation * InitialGizmoFrame.Rotation.Inverse());
 
-				FVector3d PosLocal = InitialPosition;
-				FVector3d PosWorld = WorldTransform.TransformPosition(PosLocal);
-				FVector3d PosWorldGizmo = PosWorld - InitialGizmoFrame.Origin;
-
-				FVector3d NewPosWorld = RotationToApply * (PosWorldGizmo * CurScale) + CurFrame.Origin;
-				FVector3d NewPosLocal = WorldTransform.InverseTransformPosition(NewPosWorld);
-				return NewPosLocal;
-			});
-		}
-		else
-		{
-			SelectionManager->UpdateTransformation( [&](int32 VertexID, const FVector3d& InitialPosition, const FTransform3d& WorldTransform)
-			{
-				// For a local gizmo, we just get the coordinates in the original frame, scale in that frame,
-				// then interpret them as coordinates in the new frame.
-				FVector3d PosLocal = InitialPosition;
-				FVector3d PosWorld = WorldTransform.TransformPosition(PosLocal);
-				FVector3d PosGizmo = InitialGizmoFrame.ToFramePoint(PosWorld);
-				PosGizmo = CurScale * PosGizmo;
-				FVector3d NewPosWorld = CurFrame.FromFramePoint(PosGizmo);
-				FVector3d NewPosLocal = WorldTransform.InverseTransformPosition(NewPosWorld);
-				return NewPosLocal;
-			});
-		}
+		SelectionManager->UpdateTransformation(InitialGizmoFrame.ToFTransform(), TranslationDelta, RotationDelta, CurScaleDelta, bTransformInWorldFrame);
 	}
 
 	bGizmoUpdatePending = false;

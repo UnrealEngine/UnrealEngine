@@ -16,7 +16,7 @@ using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "FDynamicMeshPolygroupTransformer"
 
-void FDynamicMeshPolygroupTransformer::BeginTransform(const FGeometrySelection& Selection)
+void FDynamicMeshPolygroupTransformer::BeginTransform(const UE::Geometry::FGeometrySelection& Selection)
 {
 	if (!ensure(Selection.TopologyType == EGeometryTopologyType::Polygroup))
 	{
@@ -42,7 +42,20 @@ void FDynamicMeshPolygroupTransformer::BeginTransform(const FGeometrySelection& 
 		UE::Geometry::EnumeratePolygroupSelectionVertices(Selection, SourceMesh, UseTopology, FTransform::Identity,
 			[&](uint32 VertexID, const FVector3d& Position) { VertexIDs.Add((int32)VertexID); }
 		);
+
+		NumSelectedMeshVertices = VertexIDs.Num();
 		MeshVertices = VertexIDs.Array();
+
+		int32 NumWeightedMeshVertices = NumSelectedMeshVertices + Selection.SoftSelectedVertices.Num();
+		MeshVertices.Reserve(NumWeightedMeshVertices);
+		SoftSelectedVertexWeights.Reserve(Selection.SoftSelectedVertices.Num());
+		
+		for (const TPair<uint64, double>& WeightedVertex : Selection.SoftSelectedVertices)
+		{
+			MeshVertices.Add(FGeoSelectionID(WeightedVertex.Key).GeometryID);
+			SoftSelectedVertexWeights.Add(WeightedVertex.Value);
+		}
+
 		int32 NumVertices = MeshVertices.Num();
 		InitialPositions.SetNum(NumVertices);
 		for (int32 k = 0; k < NumVertices; ++k)
@@ -83,7 +96,7 @@ void FDynamicMeshPolygroupTransformer::BeginTransform(const FGeometrySelection& 
 }
 
 void FDynamicMeshPolygroupTransformer::UpdateTransform( 
-	TFunctionRef<FVector3d(int32 VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc  )
+	TFunctionRef<FVector3d(int32 VertexID, double Weight,const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc  )
 {
 	if (bFallbackToSimpleTransform)
 	{
@@ -97,7 +110,12 @@ void FDynamicMeshPolygroupTransformer::UpdateTransform(
 
 	for (int32 k = 0; k < N; ++k)
 	{
-		UpdatedPositions[k] = PositionTransformFunc(MeshVertices[k], InitialPositions[k], WorldTransform);
+		double Weight = 1.0f;
+		if (k >= NumSelectedMeshVertices)
+		{
+			Weight = SoftSelectedVertexWeights[(k - NumSelectedMeshVertices)];
+		}
+		UpdatedPositions[k] = PositionTransformFunc(MeshVertices[k], Weight, InitialPositions[k], WorldTransform);
 	}
 
 	Selector->GetDynamicMesh()->EditMesh([&](FDynamicMesh3& EditMesh)
@@ -109,7 +127,12 @@ void FDynamicMeshPolygroupTransformer::UpdateTransform(
 		{
 			if ( int32* ArrayIndex = ROIMap.Find(VertIdx) )
 			{
-				return PositionTransformFunc( VertIdx, InitialPositions[*ArrayIndex], WorldTransform );
+				double Weight = 1.0f;
+				if (*ArrayIndex >= NumSelectedMeshVertices)
+				{
+					Weight = SoftSelectedVertexWeights[(*ArrayIndex - NumSelectedMeshVertices)];
+				}
+				return PositionTransformFunc( VertIdx, Weight, InitialPositions[*ArrayIndex], WorldTransform );
 			}
 			else
 			{

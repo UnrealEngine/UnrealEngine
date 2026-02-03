@@ -53,7 +53,7 @@ class UDragToolInteraction : public UViewportInteraction, public IViewportClickD
 	GENERATED_BODY()
 
 public:
-	UDragToolInteraction();
+	UE_API UDragToolInteraction();
 
 	UE_API virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
 
@@ -72,8 +72,8 @@ public:
 		return FInputRayHit();
 	}
 
-	UE_API virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override {}
-	UE_API virtual void OnDrag(const FInputDeviceRay& InDragPos) override {}
+	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override {}
+	virtual void OnDrag(const FInputDeviceRay& InDragPos) override {}
 	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
 	UE_API virtual void OnForceEndCapture() override;
 	UE_API virtual void OnTerminateDragSequence() override;

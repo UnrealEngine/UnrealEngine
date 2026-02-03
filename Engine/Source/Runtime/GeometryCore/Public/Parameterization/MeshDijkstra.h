@@ -311,6 +311,32 @@ public:
 		return true;
 	}
 
+	struct FComputedPoint
+	{
+		int32 PointID = INDEX_NONE;
+		int32 SeedIndex = INDEX_NONE;
+		double GraphDistance = 0;
+		bool bSeedPoint = false;
+	};
+
+	
+	void EnumerateComputedPoint(TFunction<void(FComputedPoint)> InFunction)
+	{
+		for (const FGraphNode& Node : AllocatedNodes)
+		{
+			if (Node.bFrozen)
+			{
+				FComputedPoint PointInfo;
+				PointInfo.PointID = Node.PointID;
+				PointInfo.SeedIndex = Node.SeedPointID;
+				PointInfo.GraphDistance = Node.GraphDistance;
+				PointInfo.bSeedPoint = Node.ParentPointID == INDEX_NONE;
+				
+				InFunction(MoveTemp(PointInfo));
+			}
+		}	
+	}
+	
 private:
 
 	// information about each active/computed point

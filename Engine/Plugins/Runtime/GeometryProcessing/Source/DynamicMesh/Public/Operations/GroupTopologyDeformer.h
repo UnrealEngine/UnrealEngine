@@ -15,6 +15,7 @@ namespace Geometry
 class FDynamicMesh3;
 class FGroupTopology;
 struct FGeometrySelection;
+struct FGeometrySoftSelection;
 
 
 /**
@@ -103,6 +104,12 @@ public:
 	 */
 	UE_API virtual void SetActiveHandleFromSelection(const FGeometrySelection& Selection);
 
+	
+	/**
+	 * Set the active handle to the given Faces, Edges, Corners
+	 */
+	UE_API virtual void SetActiveHandle(const TArray<int>& FaceGroupIDs, const TArray<int>& TopologyEdgeIDs, const TArray<int>& TopologyCornerIDs);
+	
 	//
 	// Solving
 	// 

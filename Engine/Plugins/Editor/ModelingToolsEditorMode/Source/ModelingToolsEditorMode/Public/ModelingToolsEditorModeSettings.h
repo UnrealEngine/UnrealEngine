@@ -381,6 +381,12 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Modeling Mode|Mesh Element Selection Mode")
 	FLinearColor GeometrySelectedColor = FLinearColor(0.982251f, 0.672443f, 0.029557f, .5f); // default yellow
 
+	/**
+	* Custom color for when geometry is a part of the soft selection when using Mesh Element Selection
+	*/
+	UPROPERTY(Config, EditAnywhere, Category = "Mesh Terrain Mode|Mesh Element Selection Mode")
+	FLinearColor GeometrySoftSelectedColor = FLinearColor(0.063f, 0.161f, 0.71f, .5f); // default blue
+
 public:
 
 	// saved-state for various mode settings that are configured via UI toggles/etc, and not exposed in settings dialog

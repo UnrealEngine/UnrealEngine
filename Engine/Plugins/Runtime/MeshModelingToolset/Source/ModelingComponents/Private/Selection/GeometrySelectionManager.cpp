@@ -37,6 +37,8 @@ void UGeometrySelectionManager::Initialize( UInteractiveToolsContext* ToolsConte
 	ToolsContext = ToolsContextIn;
 	TransactionsAPI = TransactionsAPIIn;
 	PreviewGeometry = NewObject<UPreviewGeometry>(this);
+
+	OnSelectionModified.AddUObject(this, &UGeometrySelectionManager::UpdateSoftSelectionOnSelectionModified);
 }
 
 void UGeometrySelectionManager::RegisterSelectorFactory(TUniquePtr<IGeometrySelectorFactory> Factory)
@@ -300,6 +302,26 @@ void UGeometrySelectionManager::RebuildSelectable() const
 	}
 }
 
+void UGeometrySelectionManager::UpdateSoftSelectionOnSelectionModified()
+{
+	if (!HasActiveTargets())
+	{
+		return;
+	}
+	// currently only going to support one object, not sure how to support more yet...
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+	IGeometrySelector::FUpdateSoftSelectionConfig SoftSelectionConfig;
+	SoftSelectionConfig.bBaseSelectionChanged = true;
+	SoftSelectionConfig.bEnabled = bEnableSoftSelection;
+	SoftSelectionConfig.Radius = SoftSelectionRadius;
+	Target->Selector->UpdateSoftSelection(Target->Selection, SoftSelectionConfig);
+	
+	MarkRenderCachesDirty(false);
+}
+
+
+
 
 void UGeometrySelectionManager::SetMeshSelectionTypeAndMode(EGeometryElementType NewElementType, EMeshTopologyMode NewTopologyMode, bool bConvertSelection)
 {
@@ -416,6 +438,52 @@ void UGeometrySelectionManager::SetHitBackFaces(const bool bInHitBackFaces)
 		FGeometrySelectionHitQueryConfig TargetQueryConfig = Target->SelectionEditor->GetQueryConfig();
 		TargetQueryConfig.bHitBackFaces = bHitBackFaces;
 		Target->SelectionEditor->UpdateQueryConfig(TargetQueryConfig, Target->SelectionEditor->GetIsTopologyIDFilteringEnabled());
+	}
+}
+
+void UGeometrySelectionManager::SetSoftSelectionEnabled(bool bEnable)
+{
+	if (bEnableSoftSelection != bEnable)
+	{
+		bEnableSoftSelection = bEnable;
+		if (!HasActiveTargets())
+		{
+			return;
+		}
+		// currently only going to support one object, not sure how to support more yet...
+		FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+		IGeometrySelector::FUpdateSoftSelectionConfig Config;
+		Config.bBaseSelectionChanged = false;
+		Config.bEnabled = bEnableSoftSelection;
+		Config.Radius = SoftSelectionRadius;
+		Target->Selector->UpdateSoftSelection(Target->Selection, Config);
+
+		MarkRenderCachesDirty(false);
+	}
+}
+
+void UGeometrySelectionManager::SetSoftSelectionRadius(double Radius)
+{
+	double ClampedRadius = FMath::Max(Radius, 0);
+	if (SoftSelectionRadius != ClampedRadius)
+	{
+		SoftSelectionRadius = ClampedRadius;
+		
+		if (!HasActiveTargets())
+		{
+			return;
+		}
+		// currently only going to support one object, not sure how to support more yet...
+		FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+		IGeometrySelector::FUpdateSoftSelectionConfig Config;
+		Config.bBaseSelectionChanged = false;
+		Config.bEnabled = bEnableSoftSelection;
+		Config.Radius = SoftSelectionRadius;
+		Target->Selector->UpdateSoftSelection(Target->Selection, Config);
+
+		MarkRenderCachesDirty(false);
 	}
 }
 
@@ -1386,8 +1454,18 @@ bool UGeometrySelectionManager::BeginTransformation()
 	return true;
 }
 
+void UGeometrySelectionManager::UpdateTransformation(
+	TFunctionRef<FVector3d(int32 VertexID, const FVector3d&, const FTransform&)> PositionTransformFunc)
+{
+	auto PositionTransformFuncWithUnusedWeight = [&PositionTransformFunc](int32 VertexID, double Weight, const FVector3d& Position, const FTransform& Transform)
+		{
+			return PositionTransformFunc(VertexID, Position, Transform);
+		};
+	UpdateTransformation(PositionTransformFuncWithUnusedWeight);
+}
+
 void UGeometrySelectionManager::UpdateTransformation( 
-	TFunctionRef<FVector3d(int32 VertexID, const FVector3d&, const FTransform&)> PositionTransformFunc )
+	TFunctionRef<FVector3d(int32 VertexID, double Weight, const FVector3d&, const FTransform&)> PositionTransformFunc )
 {
 	if ( ! ensure(IsInActiveTransformation()) ) return;
 
@@ -1400,6 +1478,7 @@ void UGeometrySelectionManager::UpdateTransformation(
 	}
 
 	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::SelectionCachesDirty;
+	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty;
 }
 
 void UGeometrySelectionManager::EndTransformation()
@@ -1422,9 +1501,48 @@ void UGeometrySelectionManager::EndTransformation()
 	GetTransactionsAPI()->EndUndoTransaction();
 
 	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::SelectionCachesDirty;
+	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty;
 }
 
+void UGeometrySelectionManager::UpdateTransformation(
+	const FTransform& StartTransform,
+	const FVector& TranslationToApply,
+	const FQuat& RotationToApply,
+	const FVector& ScaleToApply,
+	bool bWorldSpaceScale
+	)
+{
+	if (bWorldSpaceScale)
+	{
+		// For a world frame gizmo, the scaling needs to happen in world aligned gizmo space, but the 
+		// rotation is still encoded in the local gizmo frame change.
+		UpdateTransformation([&StartTransform, &TranslationToApply, &RotationToApply, &ScaleToApply](int32 VertexID, double Weight, const FVector3d& InitialPosition, const FTransform3d& WorldTransform)
+			{
+				FVector3d PosLocal = InitialPosition;
+				FVector3d PosWorld = WorldTransform.TransformPosition(PosLocal);
+				FVector3d PosWorldGizmo = PosWorld - StartTransform.GetLocation();
 
+				FVector3d NewPosWorld = FQuat::Slerp(FQuat::Identity, RotationToApply, Weight) * (((ScaleToApply * Weight ) + 1.0f) * PosWorldGizmo) + (StartTransform.GetLocation() + TranslationToApply * Weight);
+				FVector3d NewPosLocal = WorldTransform.InverseTransformPosition(NewPosWorld);
+				return NewPosLocal;
+			});	
+	}
+	else
+	{
+		UpdateTransformation([&StartTransform, &TranslationToApply, &RotationToApply, &ScaleToApply](int32 VertexID, double Weight, const FVector3d& InitialPosition, const FTransform3d& WorldTransform)
+			{
+				// For a local gizmo, we just get the coordinates in the original frame, scale in that frame,
+				// then interpret them as coordinates in the new frame.
+				FVector3d PosLocal = InitialPosition;
+				FVector3d PosWorld = WorldTransform.TransformPosition(PosLocal);
+				FVector3d PosGizmo = StartTransform.InverseTransformPosition(PosWorld);
+				PosGizmo = ((ScaleToApply * Weight ) + 1.0f) * PosGizmo;
+				FVector3d NewPosWorld = FQuat::Slerp(FQuat::Identity, RotationToApply, Weight) * StartTransform.GetRotation() * PosGizmo + (StartTransform.GetLocation() + TranslationToApply * Weight);
+				FVector3d NewPosLocal = WorldTransform.InverseTransformPosition(NewPosWorld);
+				return NewPosLocal;
+			});
+	}	
+}
 
 
 
@@ -1608,10 +1726,16 @@ void UGeometrySelectionManager::RevertChange(IGeometrySelectionChange* Change)
 void UGeometrySelectionManager::OnTargetGeometryModified(IGeometrySelector* Selector)
 {
 	CachedSelectableRenderElements.Reset();
+	CachedSelectionRenderElements.Reset();
+	CachedSoftSelectionRenderElements.Reset();
 	
 	CachedSelectableRenderElements.SetNum(ActiveTargetReferences.Num());
+	CachedSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
+	CachedSoftSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
 
 	RemoveSets(UnselectedParams.Identifiers);
+	RemoveSets(SelectedParams.Identifiers);
+	RemoveSets(SoftSelectedParams.Identifiers);
 	
 	MarkRenderCachesDirty();
 	ClearActivePreview();
@@ -1622,12 +1746,15 @@ void UGeometrySelectionManager::UpdateSelectionRenderCacheOnTargetChange()
 {
 	CachedSelectionRenderElements.Reset();
 	CachedSelectableRenderElements.Reset();
+	CachedSoftSelectionRenderElements.Reset();
 	
 	CachedSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
 	CachedSelectableRenderElements.SetNum(ActiveTargetReferences.Num());
+	CachedSoftSelectionRenderElements.SetNum(ActiveTargetReferences.Num());
 
 	RemoveSets(SelectedParams.Identifiers);
 	RemoveSets(UnselectedParams.Identifiers);
+	RemoveSets(SoftSelectedParams.Identifiers);
 	
 	MarkRenderCachesDirty();
 	ClearActivePreview();
@@ -1639,7 +1766,7 @@ void UGeometrySelectionManager::MarkRenderCachesDirty(bool bMarkSelectableDirty)
 	{
 		RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::UnselectedCachesDirty;
 	}
-	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::PreviewCachesDirty | EEnumerateRenderCachesDirtyFlags::SelectionCachesDirty;
+	RenderCachesDirtyFlags |= EEnumerateRenderCachesDirtyFlags::PreviewCachesDirty | EEnumerateRenderCachesDirtyFlags::SelectionCachesDirty | EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty;
 }
 
 void UGeometrySelectionManager::RebuildSelectionRenderCaches()
@@ -1647,6 +1774,7 @@ void UGeometrySelectionManager::RebuildSelectionRenderCaches()
 	RebuildSelectionRenderCache();
 	RebuildSelectableRenderCache();
 	RebuildPreviewRenderCache();
+	RebuildSoftSelectionRenderCache();
 }
 
 void UGeometrySelectionManager::ClearActivePreview()
@@ -1744,7 +1872,7 @@ void UGeometrySelectionManager::RebuildSelectableRenderCache()
 		return;
 	}
 
-	check(ActiveTargetReferences.Num() == CachedSelectionRenderElements.Num());
+	check(ActiveTargetReferences.Num() == CachedSelectableRenderElements.Num());
 	for (int32 k = 0; k < ActiveTargetReferences.Num(); ++k)
 	{
 		TSharedPtr<FGeometrySelectionTarget> Target = ActiveTargetReferences[k];
@@ -1793,6 +1921,34 @@ void UGeometrySelectionManager::RebuildPreviewRenderCache()
 	RenderCachesDirtyFlags &= ~EEnumerateRenderCachesDirtyFlags::PreviewCachesDirty;
 }
 
+void UGeometrySelectionManager::RebuildSoftSelectionRenderCache()
+{
+	if ((RenderCachesDirtyFlags & EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty) == EEnumerateRenderCachesDirtyFlags::None)
+	{
+		return;
+	}
+
+	check(ActiveTargetReferences.Num() == CachedSoftSelectionRenderElements.Num());
+	for (int32 k = 0; k < ActiveTargetReferences.Num(); ++k)
+	{
+		TSharedPtr<FGeometrySelectionTarget> Target = ActiveTargetReferences[k];
+
+		FGeometrySelection SoftSelectionEdges;
+		SoftSelectionEdges.TopologyType = GetSelectionTopologyType();
+		SoftSelectionEdges.ElementType = EGeometryElementType::Edge;
+		
+		Target->Selector->ConvertSelection(Target->Selection.GetSoftSelectedVertices(), SoftSelectionEdges, EEnumerateSelectionConversionParams::ExpandSelection);
+		
+		FGeometrySelectionElements& SoftSelectionElements = CachedSoftSelectionRenderElements[k];
+		SoftSelectionElements.Reset();
+
+		Target->Selector->AccumulateSelectionElements(SoftSelectionEdges, SoftSelectionElements, true, EEnumerateSelectionMapping::Default);
+
+		CreateOrUpdateAllSets(SoftSelectionElements, SoftSelectedParams);
+	}
+
+	RenderCachesDirtyFlags &= ~EEnumerateRenderCachesDirtyFlags::SoftSelectionCachesDirty;
+}
 
 void UGeometrySelectionManager::DebugPrintSelection()
 {
@@ -1838,12 +1994,18 @@ void UGeometrySelectionManager::DebugRender(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
-void UGeometrySelectionManager::SetSelectionColors(const FLinearColor UnselectedCol, const FLinearColor HoverOverSelectedCol, const FLinearColor HoverOverUnselectedCol, const FLinearColor GeometrySelectedCol)
+void UGeometrySelectionManager::SetSelectionColors(
+	FLinearColor UnselectedCol,
+	FLinearColor HoverOverSelectedCol,
+	FLinearColor HoverOverUnselectedCol,
+	FLinearColor GeometrySelectedCol,
+	FLinearColor SoftSelectedCol)
 {
 	UnselectedParams.Color = UnselectedCol.ToFColor(true);
 	HoverOverSelectedParams.Color = HoverOverSelectedCol.ToFColor(true);
 	HoverOverUnselectedParams.Color = HoverOverUnselectedCol.ToFColor(true);
 	SelectedParams.Color = GeometrySelectedCol.ToFColor(true);
+	SoftSelectedParams.Color = SoftSelectedCol.ToFColor(true);
 
 	// on initial set up of Materials used for selection colors material (typically when entering modeling mode)
 	if (UnselectedParams.SelectionFillColor == nullptr) // if one is null, they all will be
@@ -1857,6 +2019,7 @@ void UGeometrySelectionManager::SetSelectionColors(const FLinearColor Unselected
 		SetMaterial(UnselectedParams, UnselectedCol);
 		SetMaterial(HoverOverUnselectedParams, HoverOverUnselectedCol);
 		SetMaterial(SelectedParams, GeometrySelectedCol);
+		SetMaterial(SoftSelectedParams, SoftSelectedCol);
 
 		// to avoid flickering, this version of GetCustomTwoSidedDeptOffsetMaterial (without opacity parameter) must be called for HoverOverSelected
 		HoverOverSelectedParams.SelectionFillColor =
@@ -1875,6 +2038,7 @@ void UGeometrySelectionManager::SetSelectionColors(const FLinearColor Unselected
 		SetColorAndOpacity(HoverOverSelectedParams, HoverOverSelectedCol);
 		SetColorAndOpacity(HoverOverUnselectedParams, HoverOverUnselectedCol);
 		SetColorAndOpacity(SelectedParams, GeometrySelectedCol);
+		SetColorAndOpacity(SoftSelectedParams, SoftSelectedCol);
 	}
 
 	// ensures that when color is changed in Editor Preferences, colors are immediately updated in the UI
@@ -1892,6 +2056,7 @@ void UGeometrySelectionManager::SetSelectionColors(const FLinearColor Unselected
 	UpdateAllSetsColor(HoverOverSelectedParams);
 	UpdateAllSetsColor(HoverOverUnselectedParams);
 	UpdateAllSetsColor(SelectedParams);
+	UpdateAllSetsColor(SoftSelectedParams);
 }
 
 void UGeometrySelectionManager::DisconnectPreviewGeometry()

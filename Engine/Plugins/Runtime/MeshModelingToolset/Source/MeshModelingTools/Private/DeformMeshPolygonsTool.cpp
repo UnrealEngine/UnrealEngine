@@ -186,6 +186,7 @@ public:
 	void SetActiveHandleFaces(const TArray<int>& FaceGroupIDs) override;
 	void SetActiveHandleEdges(const TArray<int>& TopologyEdgeIDs) override;
 	void SetActiveHandleCorners(const TArray<int>& TopologyCornerIDs) override;
+	void SetActiveHandle(const TArray<int>& FaceGroupIDs, const TArray<int>& TopologyEdgeIDs, const TArray<int>& TopologyCornerIDs) override;
 
 
 	/** Allocates shared storage for use in task synchronization */
@@ -698,6 +699,33 @@ void FGroupTopologyLaplacianDeformer::SetActiveHandleCorners(const TArray<int>& 
 
 	// Save the positions of the selected region.
 	SaveInitialPositions();
+}
+
+void FGroupTopologyLaplacianDeformer::SetActiveHandle(const TArray<int>& FaceGroupIDs, const TArray<int>& TopologyEdgeIDs,
+	const TArray<int>& TopologyCornerIDs)
+{
+	// Currently mixing different types of handles is not yet supported.
+	
+	if (!FaceGroupIDs.IsEmpty())
+	{
+		check(TopologyEdgeIDs.IsEmpty() && TopologyCornerIDs.IsEmpty());
+		SetActiveHandleFaces(FaceGroupIDs);
+		return;
+	}
+	
+	if (!TopologyEdgeIDs.IsEmpty())
+	{
+		check(FaceGroupIDs.IsEmpty() && TopologyCornerIDs.IsEmpty());
+		SetActiveHandleEdges(TopologyEdgeIDs);
+		return;
+	}
+
+	if (!TopologyCornerIDs.IsEmpty())
+	{
+		check(FaceGroupIDs.IsEmpty() && TopologyEdgeIDs.IsEmpty());
+		SetActiveHandleCorners(TopologyCornerIDs);
+		return;
+	}
 }
 
 

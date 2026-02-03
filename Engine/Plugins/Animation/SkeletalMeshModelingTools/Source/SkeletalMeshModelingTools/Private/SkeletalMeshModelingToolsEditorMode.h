@@ -178,7 +178,8 @@ public:
 	
 	FSimpleMulticastDelegate& OnInitialized() { return OnInitializedDelegate; }
 
-
+	UGeometrySelectionManager* GetSelectionManager();
+	
 protected:
 	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	void OnToolPostBuild(UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState);
@@ -267,7 +268,7 @@ private:
 
 	FSimpleMulticastDelegate OnInitializedDelegate;
 
-	UGeometrySelectionManager* GetSelectionManager();
+
 
 	UPROPERTY(NonTransactional)
 	TObjectPtr<UGeometrySelectionManager> SelectionManager;

@@ -208,7 +208,7 @@ public:
 	/**
 	 * Sets current mouse cursor override
 	 */
-	void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
 
 	void ClearMouseCursorOverride();
 

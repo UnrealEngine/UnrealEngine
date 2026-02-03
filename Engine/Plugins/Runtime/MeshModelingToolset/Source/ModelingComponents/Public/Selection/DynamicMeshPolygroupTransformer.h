@@ -20,7 +20,7 @@ class FDynamicMeshPolygroupTransformer : public FBasicDynamicMeshSelectionTransf
 public:
 
 	UE_API virtual void BeginTransform(const UE::Geometry::FGeometrySelection& Selection) override;
-	UE_API virtual void UpdateTransform( TFunctionRef<FVector3d(int32 VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc ) override;
+	UE_API virtual void UpdateTransform( TFunctionRef<FVector3d(int32 VertexID, double Weight, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc ) override;
 	UE_API virtual void EndTransform(IToolsContextTransactionsAPI* TransactionsAPI) override;
 
 	UE_API virtual void PreviewRender(IToolsContextRenderAPI* RenderAPI) override;

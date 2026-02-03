@@ -174,7 +174,7 @@ protected:
 	static FDelegateHandle GlobalModelingWorldTeardownEventHandle;
 private:
 	// add modeling-mode-specific portion of new viewport toolbar
-	static void PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
+	void PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
 	// remove modeling-mode-specific portion of new viewport toolbar
 	static void RemoveModelingModeViewportToolbarExtensions();
 

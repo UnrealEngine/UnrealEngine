@@ -44,7 +44,8 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"MeshConversion",
 				"InterchangeEngine",
 				"GeometryFramework",
-				"EditorWidgets" 
+				"EditorWidgets",
+				"DeveloperSettings"
 			}
 		);
 

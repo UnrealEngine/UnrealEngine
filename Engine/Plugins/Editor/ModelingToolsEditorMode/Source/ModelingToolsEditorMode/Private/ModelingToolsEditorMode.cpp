@@ -145,6 +145,7 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ToolMenus.h"
 #include "Framework/Docking/LayoutExtender.h"
+#include "Widgets/Input/SSpinBox.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelingToolsEditorMode)
 
@@ -948,7 +949,7 @@ void UModelingToolsEditorMode::Enter()
 		ToggleFromGeometryAction( EModelingSelectionInteraction_LocalFrameMode::FromObject));
 
 	// Colors initialized here any time Modeling mode is entered
-	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor);
+	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor, ModelingEditorSettings->GeometrySoftSelectedColor);
 
 	// this function registers and tracks an active UGeometrySelectionEditCommand and it's associated UICommand
 	auto RegisterSelectionCommand = [this, &CommandList](UGeometrySelectionEditCommand* Command, TSharedPtr<FUICommandInfo> UICommand, bool bAlwaysVisible)
@@ -1010,6 +1011,20 @@ void UModelingToolsEditorMode::Enter()
 		}));
 	CommandList->MapAction(ToolManagerCommands.SelectionHitBackFaces, ToggleHitBackFacesAction);
 
+	// Register Soft Selection Toggle
+	FUIAction ToggleSoftSelectionAction = FUIAction(
+		FExecuteAction::CreateLambda([this]
+		{
+			bool bIsSoftSelectionEnabled = SelectionManager->IsSoftSelectionEnabled();
+			SelectionManager->SetSoftSelectionEnabled(!bIsSoftSelectionEnabled);
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]()
+		{
+			return SelectionManager->IsSoftSelectionEnabled();
+		}));
+	CommandList->MapAction(ToolManagerCommands.SelectionEnableSoftSelection, ToggleSoftSelectionAction);
+	
 	// register extensions
 	TArray<IModelingModeToolExtension*> Extensions = IModularFeatures::Get().GetModularFeatureImplementations<IModelingModeToolExtension>(
 		IModelingModeToolExtension::GetModularFeatureName());
@@ -1445,14 +1460,15 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 
 	FToolMenuOwnerScoped ScopeOwner(ModelingModeOwnerName);
 	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu(InMenuName);
-	
+
+	TWeakObjectPtr<UModelingToolsEditorMode> WeakThis(this);
 	
 	FToolMenuSection& MeshElementSelectionMenu = Menu->FindOrAddSection("Left");
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Mesh Element Selection",
 		LOCTEXT("MeshElementSelectionSubmenuLabel", "Mesh Element Selection"),
 		LOCTEXT("MeshElementSelectionSubmenuTooltip", "Mesh Element Selection settings in the viewport"),
-		FNewToolMenuDelegate::CreateLambda([ WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* Submenu) -> void
+		FNewToolMenuDelegate::CreateLambda([WeakThis, WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* Submenu) -> void
 		{
 			FToolMenuSection& MeshElementSelectionOptionsSection =
 			Submenu->FindOrAddSection("Element Selection", LOCTEXT("ElementSelectionLabel", "Element Selection"));
@@ -1544,6 +1560,50 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 					SelectionFilterSection.AddEntry(
 							FToolMenuEntry::InitMenuEntryWithCommandList(
 								FModelingToolsManagerCommands::Get().SelectionHitBackFaces, CommandList));
+				}
+
+				// Section for SoftSelection
+				{
+					FToolMenuSection& SoftSelectionSection =
+						Submenu->FindOrAddSection("Soft Selection", LOCTEXT("SoftSelectionLabel", "Soft Selection"));
+					SoftSelectionSection.AddEntry(
+							FToolMenuEntry::InitMenuEntryWithCommandList(
+								FModelingToolsManagerCommands::Get().SelectionEnableSoftSelection, CommandList));
+
+
+					
+					TSharedRef<SWidget> SoftSelectionRadiusWidget =
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.9f)
+						[
+							SNew(SSpinBox<double>)
+								.MinValue(0.0f)
+								.Value_Lambda(
+									[WeakThis]() -> double 
+									{
+										if (!WeakThis.IsValid())
+										{
+											return 0;
+										}
+										return WeakThis->SelectionManager->GetSoftSelectionRadius();
+									}
+								)
+								.OnValueChanged_Lambda(
+									[WeakThis](double InValue)
+									{
+										if (WeakThis.IsValid())
+										{
+											WeakThis->SelectionManager->SetSoftSelectionRadius(InValue);
+										}
+									}
+								)
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.1f);
+
+						SoftSelectionSection.AddEntry(FToolMenuEntry::InitWidget(
+							"SoftSelectionRadius", SoftSelectionRadiusWidget, LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
 				}
 
 				// Section for locking/unlocking target

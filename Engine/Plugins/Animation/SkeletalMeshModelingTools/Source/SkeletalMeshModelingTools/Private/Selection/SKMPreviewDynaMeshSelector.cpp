@@ -25,7 +25,7 @@ IGeometrySelectionTransformer* FSkeletalMeshPreviewDynamicMeshSelector::Initiali
 		ActiveTransformer = MakeShared<FBasicDynamicMeshSelectionTransformer>();
 	}
 	
-	ActiveTransformer->bEnableSelectionTransformDrawing = true;
+	ActiveTransformer->bEnableSelectionTransformDrawing = false;
 
 	ActiveTransformer->Initialize(this);
 	ActiveTransformer->OnEndTransformFunc = [this](IToolsContextTransactionsAPI* TransactionsAPI) 

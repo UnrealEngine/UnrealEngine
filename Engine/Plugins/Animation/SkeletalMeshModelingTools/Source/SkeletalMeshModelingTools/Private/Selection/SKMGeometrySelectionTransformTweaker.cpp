@@ -65,37 +65,11 @@ void USkeletalMeshGeometrySelectionTransformTweaker::TweakTransform(FVector& InD
 	CachedSelectionFrameTransform.SetRotation(InRot.Quaternion() * CachedSelectionFrameTransform.GetRotation());
 	Scale += InScale;
 
-	if (bInIsWorldSpace)
-	{
-		// For a world frame gizmo, the scaling needs to happen in world aligned gizmo space, but the 
-		// rotation is still encoded in the local gizmo frame change.
-		FQuat RotationToApply = CachedSelectionFrameTransform.GetRotation() * StartSelectionFrameTransform.GetRotation().Inverse();
-		SelectionManager->UpdateTransformation([this, RotationToApply](int32 VertexID, const FVector3d& InitialPosition, const FTransform3d& WorldTransform)
-			{
-				FVector3d PosLocal = InitialPosition;
-				FVector3d PosWorld = WorldTransform.TransformPosition(PosLocal);
-				FVector3d PosWorldGizmo = PosWorld - StartSelectionFrameTransform.GetLocation();
+	FQuat RotationToApply = CachedSelectionFrameTransform.GetRotation() * StartSelectionFrameTransform.GetRotation().Inverse();
+	FVector TranslationToApply = CachedSelectionFrameTransform.GetLocation() - StartSelectionFrameTransform.GetLocation();
+	FVector ScaleToApply = Scale - 1;
 
-				FVector3d NewPosWorld = RotationToApply * (Scale * PosWorldGizmo) + CachedSelectionFrameTransform.GetLocation();
-				FVector3d NewPosLocal = WorldTransform.InverseTransformPosition(NewPosWorld);
-				return NewPosLocal;
-			});	
-	}
-	else
-	{
-		SelectionManager->UpdateTransformation([this](int32 VertexID, const FVector3d& InitialPosition, const FTransform3d& WorldTransform)
-			{
-				// For a local gizmo, we just get the coordinates in the original frame, scale in that frame,
-				// then interpret them as coordinates in the new frame.
-				FVector3d PosLocal = InitialPosition;
-				FVector3d PosWorld = WorldTransform.TransformPosition(PosLocal);
-				FVector3d PosGizmo = StartSelectionFrameTransform.InverseTransformPosition(PosWorld);
-				PosGizmo = Scale * PosGizmo;
-				FVector3d NewPosWorld = CachedSelectionFrameTransform.TransformPosition(PosGizmo);
-				FVector3d NewPosLocal = WorldTransform.InverseTransformPosition(NewPosWorld);
-				return NewPosLocal;
-			});	
-	}
+	SelectionManager->UpdateTransformation(StartSelectionFrameTransform, TranslationToApply, RotationToApply, ScaleToApply, bInIsWorldSpace);
 	
 }
 

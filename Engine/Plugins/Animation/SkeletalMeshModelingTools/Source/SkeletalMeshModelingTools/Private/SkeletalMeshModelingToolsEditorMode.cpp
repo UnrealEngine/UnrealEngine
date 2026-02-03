@@ -23,6 +23,7 @@
 #include "ViewportInteractions/SKMModelingToolsGeometryClickSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryFrustumSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryHoverInteraction.h"
+#include "ViewportInteractions/SKMModelingToolsGeometrySoftSelectRadiusDrag.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
 #include "ViewportInteractions/ViewportMoveYawInteraction.h"
@@ -89,6 +90,7 @@
 #include "SkeletalMeshToolMenuContext.h"
 #include "Commands/ModifyGeometrySelectionCommand.h"
 #include "Selection/SKMPreviewDynaMeshSelector.h"
+#include "Widgets/Input/SSpinBox.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsEditorMode"
 
@@ -396,17 +398,22 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 			Source->AddInteraction<USkeletalMeshModelingToolsClickSelection>();
 				
 			check(WeakThis.IsValid());
-			USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection = Source->AddInteraction<
-				USkeletalMeshModelingToolsGeometryFrustumSelection>();
+			USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection =
+				Source->AddInteraction<USkeletalMeshModelingToolsGeometryFrustumSelection>();
 			GeometryFrustumSelection->BindSelectionManager(WeakThis->SelectionManager);
 
-			USkeletalMeshModelingToolsGeometryClickSelection* GeometryClickSelection = Source->AddInteraction<
-				USkeletalMeshModelingToolsGeometryClickSelection>();
+			USkeletalMeshModelingToolsGeometryClickSelection* GeometryClickSelection =
+				Source->AddInteraction<USkeletalMeshModelingToolsGeometryClickSelection>();
 			GeometryClickSelection->BindSelectionManager(WeakThis->SelectionManager);
 
-			USkeletalMeshModelingToolsGeometryHoverInteraction* GeometryHoverInteraction = Source->AddInteraction<
-				USkeletalMeshModelingToolsGeometryHoverInteraction>();
+			USkeletalMeshModelingToolsGeometryHoverInteraction* GeometryHoverInteraction =
+				Source->AddInteraction<USkeletalMeshModelingToolsGeometryHoverInteraction>();
 			GeometryHoverInteraction->BindSelectionManager(WeakThis->SelectionManager);
+
+			USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction* GeometrySoftSelectDrag =
+				Source->AddInteraction<USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction>();
+			GeometrySoftSelectDrag->BindSelectionManager(WeakThis->SelectionManager);
+				
 				
 			// Since viewport interactions are rebuilt whenever an editor mode is changed (including modes that can coexists like the persona skeleton selection edit mode)
 			// we have to check again to make sure the correct interactions are enabled when that happens
@@ -881,7 +888,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 	const UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetDefault<UModelingToolsModeCustomizationSettings>();
 	
 	// Colors initialized here any time Modeling mode is entered
-	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor);
+	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor, ModelingEditorSettings->GeometrySoftSelectedColor);
 
 	// This function registers and tracks an active UGeometrySelectionEditCommand and it's associated UICommand
 	auto RegisterSelectionCommand = [this, &CommandList](UGeometrySelectionEditCommand* Command, TSharedPtr<FUICommandInfo> UICommand, bool bAlwaysVisible)
@@ -962,6 +969,27 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 		}));
 	CommandList->MapAction(ToolManagerCommands.SelectionHitBackFaces, ToggleHitBackFacesAction);
 
+	// Register Soft Selection Toggle
+	FUIAction ToggleSoftSelectionAction = FUIAction(
+		FExecuteAction::CreateLambda([WeakThis]
+		{
+			if (!WeakThis.IsValid())
+			{
+				return;
+			}
+			bool bIsSoftSelectionEnabled = WeakThis->SelectionManager->IsSoftSelectionEnabled();
+			WeakThis->SelectionManager->SetSoftSelectionEnabled(!bIsSoftSelectionEnabled);
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([WeakThis]()
+		{
+			if (!WeakThis.IsValid())
+			{
+				return false;
+			}
+			return WeakThis->SelectionManager->IsSoftSelectionEnabled();
+		}));
+	CommandList->MapAction(ToolManagerCommands.SelectionEnableSoftSelection, ToggleSoftSelectionAction);
 	
 	// set up selection type toggles
 	auto RegisterSelectionMode = [WeakThis](UGeometrySelectionManager::EMeshTopologyMode TopoMode, UE::Geometry::EGeometryElementType ElementMode, TSharedPtr<FUICommandInfo> UICommand)
@@ -1019,14 +1047,15 @@ void USkeletalMeshModelingToolsEditorMode::PopulateViewportToolbar()
 	using namespace SkeletalMeshModelingToolsEditorModeLocals;
 	FToolMenuOwnerScoped ScopeOwner(ViewportToolbarExtensionOwnerName);
 	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu("AnimationEditor.ViewportToolbar");
-	
+
+	TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakThis(this);
 	
 	FToolMenuSection& MeshElementSelectionMenu = Menu->FindOrAddSection("Left");
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Mesh Element Selection",
 		LOCTEXT("MeshElementSelectionSubmenuLabel", "Mesh Element Selection"),
 		LOCTEXT("MeshElementSelectionSubmenuTooltip", "Mesh Element Selection settings in the viewport"),
-		FNewToolMenuDelegate::CreateLambda([ WeakCommandList = Toolkit->GetToolkitCommands().ToWeakPtr()](UToolMenu* Submenu) -> void
+		FNewToolMenuDelegate::CreateLambda([WeakThis, WeakCommandList = Toolkit->GetToolkitCommands().ToWeakPtr()](UToolMenu* Submenu) -> void
 		{
 			FToolMenuSection& MeshElementSelectionOptionsSection =
 			Submenu->FindOrAddSection("Element Selection", LOCTEXT("ElementSelectionLabel", "Element Selection"));
@@ -1097,6 +1126,49 @@ void USkeletalMeshModelingToolsEditorMode::PopulateViewportToolbar()
 								FModelingToolsManagerCommands::Get().SelectionHitBackFaces, CommandList));
 				}
 
+				// Section for Selection Filters
+				{
+					FToolMenuSection& SoftSelectionSection =
+						Submenu->FindOrAddSection("Soft Selection", LOCTEXT("SoftSelectionLabel", "Soft Selection"));
+					SoftSelectionSection.AddEntry(
+							FToolMenuEntry::InitMenuEntryWithCommandList(
+								FModelingToolsManagerCommands::Get().SelectionEnableSoftSelection, CommandList));
+
+
+					
+					TSharedRef<SWidget> SoftSelectionRadiusWidget =
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.9f)
+						[
+							SNew(SSpinBox<double>)
+								.MinValue(0.0f)
+								.Value_Lambda(
+									[WeakThis]() -> double 
+									{
+										if (!WeakThis.IsValid())
+										{
+											return 0;
+										}
+										return WeakThis->SelectionManager->GetSoftSelectionRadius();
+									}
+								)
+								.OnValueChanged_Lambda(
+									[WeakThis](double InValue)
+									{
+										if (WeakThis.IsValid())
+										{
+											WeakThis->SelectionManager->SetSoftSelectionRadius(InValue);
+										}
+									}
+								)
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.1f);
+
+						SoftSelectionSection.AddEntry(FToolMenuEntry::InitWidget(
+							"SoftSelectionRadius", SoftSelectionRadiusWidget, LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
+				}
 			}
 		})
 	);
@@ -1142,6 +1214,7 @@ void USkeletalMeshModelingToolsEditorMode::ToggleGeometrySelectionViewportIntera
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryFrustumSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryClickSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryHoverInteraction::StaticClass())->SetEnabled(bEnable);
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::StaticClass())->SetEnabled(bEnable);
 				
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsClickSelection::StaticClass())->SetEnabled(!bEnable);
 		BehaviorSource->FindInteraction(UViewportMoveYawInteraction::StaticClass())->SetEnabled(!bEnable);	
