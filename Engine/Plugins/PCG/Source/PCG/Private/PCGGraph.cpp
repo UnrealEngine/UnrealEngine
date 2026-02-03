@@ -2154,14 +2154,22 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 		return;
 	}
 
-	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	const FEditPropertyChain::TDoubleLinkedListNode* MemberPropertyNode = PropertyChangedEvent.PropertyChain.GetHead();
+	const FProperty* MemberProperty = MemberPropertyNode ? MemberPropertyNode->GetValue() : nullptr;
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bLandscapeUsesMetadata) ||
-		PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bHasDefaultConstructedInputs))
+	if (!MemberProperty)
+	{
+		return;
+	}
+
+	const FName MemberPropertyName = MemberProperty->GetFName();
+
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bLandscapeUsesMetadata) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bHasDefaultConstructedInputs))
 	{
 		NotifyGraphChanged(EPCGChangeType::Input);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, UserParameters))
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, UserParameters))
 	{
 		EPCGGraphParameterEvent ChangeType = EPCGGraphParameterEvent::None;
 		const int32 NumberOfUserParametersPreEdit = PreviousPropertyBag ? PreviousPropertyBag->GetPropertyDescs().Num() : 0;
@@ -2229,24 +2237,28 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 			OnGraphParametersChanged(ChangeType, ChangedPropertyName);
 		}
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSize)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseHierarchicalGeneration)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUse2DGrid)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenExponential)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseActorComponentlessGeneration))
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSize)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseHierarchicalGeneration)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUse2DGrid)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenExponential)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseActorComponentlessGeneration))
 	{
 		// The higen settings change the structure of the graph (presence or absence of links between grid levels).
 		NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Title)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Color)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Category)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Description))
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Title)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Color)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Category)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Description))
 	{
 		NotifyGraphChanged(EPCGChangeType::Cosmetic | EPCGChangeType::GraphCustomization);
+	}
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, GenerationRadii))
+	{
+		GenerationRadii.ComputeHash();
 	}
 	else if (VerifyIfGraphCustomizationChanged(PropertyChangedEvent))
 	{

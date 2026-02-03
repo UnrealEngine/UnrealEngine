@@ -205,6 +205,11 @@ namespace PCGHiGenGrid
 	}
 }
 
+void FPCGRuntimeGenerationRadii::PostSerialize(const FArchive& Ar)
+{
+	ComputeHash();
+}
+
 double FPCGRuntimeGenerationRadii::GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
 {
 	const int32 QualityLevel = UPCGSubsystem::GetPCGQualityLevel();
@@ -365,16 +370,24 @@ void FPCGRuntimeGenerationRadii::ApplyDeprecation()
 }
 #endif
 
-uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& InGenerationRadii)
+void FPCGRuntimeGenerationRadii::ComputeHash()
 {
-	uint32 Hash = 0;
+	Hash = 0;
 
 	auto HashQualityFloat = [](const FPerQualityLevelFloat& InQualityFloat)
 	{
 		uint32 Hash = 0;
 
-		for (const auto& [QualityLevel, Value] : InQualityFloat.PerQuality)
+		TArray<int32, TInlineAllocator<4>> QualityLevels;
+		InQualityFloat.PerQuality.GetKeys(QualityLevels);
+
+		// Sort quality levels so that the hash will be stable.
+		QualityLevels.Sort();
+
+		for (const int32 QualityLevel : QualityLevels)
 		{
+			const float Value = InQualityFloat.GetValue(QualityLevel);
+
 			Hash = HashCombine(Hash, HashCombine(QualityLevel, Value));
 		}
 
@@ -383,20 +396,23 @@ uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& InGenerationRadii)
 		return Hash;
 	};
 
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.RadiusUnbounded));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius400));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius800));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius1600));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius3200));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius6400));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius12800));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius25600));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius51200));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius102400));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.Radius204800));
-	Hash = HashCombine(Hash, HashQualityFloat(InGenerationRadii.CleanupRadiusScalar));
+	Hash = HashCombine(Hash, HashQualityFloat(RadiusUnbounded));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius400));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius800));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius1600));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius3200));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius6400));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius12800));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius25600));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius51200));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius102400));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius204800));
+	Hash = HashCombine(Hash, HashQualityFloat(CleanupRadiusScalar));
+}
 
-	return Hash;
+uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& InGenerationRadii)
+{
+	return InGenerationRadii.Hash;
 }
 
 namespace PCGDelegates

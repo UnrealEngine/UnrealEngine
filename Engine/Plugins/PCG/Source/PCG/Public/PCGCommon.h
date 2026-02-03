@@ -587,6 +587,8 @@ struct FPCGRuntimeGenerationRadii
 	GENERATED_BODY()
 
 public:
+	UE_API void PostSerialize(const FArchive& Ar);
+
 	/** Get the runtime generation radius for the given grid size. */
 	UE_API double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
@@ -598,6 +600,9 @@ public:
 #if WITH_EDITOR
 	UE_API void ApplyDeprecation();
 #endif
+
+	/** Recompute the cached hash value. Call this anytime the values are changed. */
+	UE_API void ComputeHash();
 
 	friend UE_API uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& In);
 
@@ -643,6 +648,9 @@ protected:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta = (UIMin = "1.0", ClampMin = "1.0"))
 	FPerQualityLevelFloat CleanupRadiusScalar = DefaultCleanupRadiusMultiplier;
 
+private:
+	uint32 Hash = 0;
+
 	// Deprecated section
 public:
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use RadiusUnbounded instead"))
@@ -680,6 +688,15 @@ public:
 
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use CleanupRadiusScalar instead"))
 	double CleanupRadiusMultiplier = 0.0;
+};
+
+template<>
+struct TStructOpsTypeTraits<FPCGRuntimeGenerationRadii> : public TStructOpsTypeTraitsBase2<FPCGRuntimeGenerationRadii>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 struct FInstancedPropertyBag;
