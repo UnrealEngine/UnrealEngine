@@ -9,10 +9,10 @@
 namespace UE::SceneState::Graph
 {
 
-FStateMachineAction_NewBlueprintTask::FStateMachineAction_NewBlueprintTask(const FAssetData& InTaskAsset, int32 InGrouping)
+FStateMachineAction_NewBlueprintTask::FStateMachineAction_NewBlueprintTask(const FAssetData& InTaskAsset, int32 InSectionId)
 	: BlueprintTaskAsset(InTaskAsset)
 {
-	Grouping = InGrouping;
+	SectionID = InSectionId;
 
 	auto GetTag = [&InTaskAsset](FName InTagKey, const FText& InDefaultValue)
 		{

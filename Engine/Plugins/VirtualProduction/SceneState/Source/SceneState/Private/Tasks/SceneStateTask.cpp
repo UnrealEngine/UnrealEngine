@@ -33,6 +33,11 @@ const UScriptStruct* FSceneStateTask::GetTaskInstanceType() const
 	return OnGetTaskInstanceType();
 }
 
+bool FSceneStateTask::SupportsSchema(const USceneStateSchema* InSchema) const
+{
+	return InSchema && OnSupportsSchema(InSchema);
+}
+
 void FSceneStateTask::BuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const
 {
 	if (InTaskInstance.IsValid())

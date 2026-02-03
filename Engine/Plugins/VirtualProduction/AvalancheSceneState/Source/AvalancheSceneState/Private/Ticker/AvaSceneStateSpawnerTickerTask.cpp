@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Ticker/AvaSceneStateSpawnerTickerTask.h"
+#include "AvaSceneStateSchema.h"
 #include "Framework/Ticker/AvaTickerComponent.h"
 #include "GameFramework/Actor.h"
 
@@ -10,6 +11,11 @@
 const UScriptStruct* FAvaSceneStateSpawnerTickerTask::OnGetTaskInstanceType() const
 {
 	return FInstanceDataType::StaticStruct();
+}
+
+bool FAvaSceneStateSpawnerTickerTask::OnSupportsSchema(TNotNull<const USceneStateSchema*> InSchema) const
+{
+	return Super::OnSupportsSchema(InSchema) && InSchema->IsA<UAvaSceneStateSchema>();
 }
 #endif
 

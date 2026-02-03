@@ -49,7 +49,7 @@ struct FAvaSceneStatePlaySequenceTaskInstance : public FSceneStateTaskInstance
 	FDelegateHandle OnSequenceFinishedHandle;
 };
 
-USTRUCT(DisplayName="Play Sequence", Category="Motion Design", meta=(ToolTip="Plays a Motion Design Sequence"))
+USTRUCT(DisplayName="Play Sequence", Category="Motion Design", meta=(RequiresContextWorld, WithSupportsSchema, ToolTip="Plays a Motion Design Sequence"))
 struct FAvaSceneStatePlaySequenceTask : public FSceneStateTask
 {
 	GENERATED_BODY()
@@ -60,6 +60,7 @@ protected:
 	//~ Begin FSceneStateTask
 #if WITH_EDITOR
 	virtual const UScriptStruct* OnGetTaskInstanceType() const override;
+	virtual bool OnSupportsSchema(TNotNull<const USceneStateSchema*> InSchema) const override;
 #endif
 	virtual void OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const override;
 	virtual void OnStop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const override;

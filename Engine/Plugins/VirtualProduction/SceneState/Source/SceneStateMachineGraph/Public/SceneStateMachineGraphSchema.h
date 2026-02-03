@@ -58,6 +58,13 @@ public:
 		UEdGraphPin* TargetPin;
 	};
 	void CreateConnectionWithTransition(const FTransitionConnectionParams& InParams) const;
+
+private:
+	/** Gathers the core actions for the context menu */
+	void GetGraphContextCoreActions(FGraphContextMenuBuilder& InContextMenuBuilder) const;
+
+	/** Gathers the task actions for the context menu */
+	void GetGraphContextTaskActions(FGraphContextMenuBuilder& InContextMenuBuilder) const;
 };
 
 #undef UE_API

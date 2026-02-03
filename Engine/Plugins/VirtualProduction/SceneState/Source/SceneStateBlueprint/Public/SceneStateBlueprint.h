@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Engine/Blueprint.h"
+#include "ISceneStateSchemaProvider.h"
 #include "SceneStateBindingCollection.h"
 #include "SceneStateBindingCollectionOwner.h"
 #include "SceneStateBlueprint.generated.h"
@@ -14,7 +15,7 @@ class USceneStateMachineGraph;
 class USceneStateMachineStateNode;
 
 UCLASS(MinimalAPI, DisplayName="Motion Design Scene State Blueprint")
-class USceneStateBlueprint : public UBlueprint, public ISceneStateBindingCollectionOwner
+class USceneStateBlueprint : public UBlueprint, public ISceneStateSchemaProvider, public ISceneStateBindingCollectionOwner
 {
 	GENERATED_BODY()
 
@@ -68,6 +69,13 @@ public:
 	UE_API virtual void AppendBindablePropertyFunctionStructs(TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& InOutStructs) const override;
 	//~ End IPropertyBindingBindingCollectionOwner
 
+	/** Sets the scene state schema to use for this blueprint */
+	UE_API void SetSceneStateSchema(TSubclassOf<USceneStateSchema> InSchemaClass);
+
+	//~ Begin ISceneStateSchemaProvider
+	UE_API virtual TSubclassOf<USceneStateSchema> GetSceneStateSchemaClass() const override;
+	//~ End ISceneStateSchemaProvider
+
 	//~ Begin UBlueprint
 	UE_API virtual void SetObjectBeingDebugged(UObject* InNewObject) override;
 	UE_API virtual UClass* GetBlueprintClass() const override;
@@ -78,6 +86,8 @@ public:
 	//~ End UBlueprint
 
 	//~ Begin UObject
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 	UE_API virtual void BeginDestroy() override;
 	//~ End UObject
 
@@ -101,6 +111,10 @@ private:
 
 	/** Called when a state machine graph's parameters have changed. Used to fix the path to parameters that have possibly been renamed */
 	void UpdateGraphParametersBindings(FPropertyBindingPath& InPath, USceneStateMachineGraph* InGraph);
+
+	/** Scene State schema class to use for this blueprint */
+	UPROPERTY(VisibleAnywhere, Category="Scene State", AssetRegistrySearchable)
+	TSubclassOf<USceneStateSchema> SceneStateSchemaClass;
 
 	/** Unique id representing this blueprint / generated class as a bindable struct */
 	UPROPERTY()

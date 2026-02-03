@@ -19,6 +19,8 @@
 #include "SceneStateBlueprintUtils.h"
 #include "SceneStateGeneratedClass.h"
 #include "SceneStateMachineGraph.h"
+#include "SceneStateVersion.h"
+#include "Tasks/SceneStateTaskMetadata.h"
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "SceneStateBlueprint"
@@ -150,7 +152,6 @@ const FSceneStateBindingCollection& USceneStateBlueprint::GetBindingCollection()
 
 bool USceneStateBlueprint::ForEachBindableFunction(TFunctionRef<bool(const FSceneStateBindingDesc&, const UE::SceneState::FBindingFunctionInfo&)> InFunc) const
 {
-	const FName MD_Hidden = TEXT("Hidden");
 	const FName MD_Category = TEXT("Category");
 
 	const FText Section = LOCTEXT("BindingFunctionsSectionLabel", "Functions");
@@ -158,7 +159,7 @@ bool USceneStateBlueprint::ForEachBindableFunction(TFunctionRef<bool(const FScen
 	// Todo: cache functions for faster iteration
 	for (const UScriptStruct* Struct : TObjectRange<UScriptStruct>())
 	{
-		if (!Struct->IsChildOf<FSceneStateFunction>() || Struct->HasMetaData(MD_Hidden))
+		if (!Struct->IsChildOf<FSceneStateFunction>() || Struct->HasMetaData(UE::SceneState::Editor::MD_Hidden))
 		{
 			continue;
 		}
@@ -262,6 +263,16 @@ void USceneStateBlueprint::AppendBindablePropertyFunctionStructs(TArray<TInstanc
 		});
 }
 
+void USceneStateBlueprint::SetSceneStateSchema(TSubclassOf<USceneStateSchema> InSchemaClass)
+{
+	SceneStateSchemaClass = InSchemaClass;
+}
+
+TSubclassOf<USceneStateSchema> USceneStateBlueprint::GetSceneStateSchemaClass() const
+{
+	return SceneStateSchemaClass;
+}
+
 void USceneStateBlueprint::SetObjectBeingDebugged(UObject* InNewObject)
 {
 	using namespace UE::SceneState;
@@ -301,6 +312,31 @@ void USceneStateBlueprint::LoadModulesRequiredForCompilation()
 bool USceneStateBlueprint::IsValidForBytecodeOnlyRecompile() const
 {
 	return false;
+}
+
+void USceneStateBlueprint::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(UE::SceneState::FVersion::Guid);
+}
+
+void USceneStateBlueprint::PostLoad()
+{
+	Super::PostLoad();
+
+	// Default previous versions to the motion design schema.
+	// If motion design isn't enabled, fall back to the gameplay schema.
+	if (GetLinkerCustomVersion(UE::SceneState::FVersion::Guid) < UE::SceneState::FVersion::Schema)
+	{
+		if (UClass* const MotionDesignSchemaClass = FindObject<UClass>(nullptr, TEXT("/Script/AvalancheSceneState.AvaSceneStateSchema")))
+		{
+			SetSceneStateSchema(MotionDesignSchemaClass);
+		}
+		else if (UClass* const GameplaySchemaClass = FindObject<UClass>(nullptr, TEXT("/Script/SceneStateGameplay.SceneStateGameplaySchema")))
+		{
+			SetSceneStateSchema(GameplaySchemaClass);
+		}
+	}
 }
 
 void USceneStateBlueprint::BeginDestroy()

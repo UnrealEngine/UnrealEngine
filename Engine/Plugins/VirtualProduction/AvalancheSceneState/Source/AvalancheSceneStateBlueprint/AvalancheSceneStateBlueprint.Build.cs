@@ -23,6 +23,7 @@ public class AvalancheSceneStateBlueprint : ModuleRules
             {
                 "AvalancheSceneState",
                 "CoreUObject",
+                "SceneState",
             }
         );
     }

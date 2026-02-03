@@ -9,6 +9,7 @@
 
 #define UE_API SCENESTATE_API
 
+class USceneStateSchema;
 struct FSceneStateBindingDesc;
 struct FSceneStateExecutionContext;
 struct FSceneStateTaskBindingExtension;
@@ -32,6 +33,7 @@ namespace UE::SceneState
  * Tasks are immutable in execution time, and so are meant to only hold logic and template read-only data.
  * Each Task has a Task Instance Type that is allocated and used for instance data that the task can then mutate.
  * @see FSceneStateTaskInstance
+ * @see SceneStateTaskMetadata.h for information about metadata that can be used with Tasks
  */
 USTRUCT(meta=(Hidden))
 struct FSceneStateTask
@@ -46,6 +48,12 @@ struct FSceneStateTask
 	 * @return the task instance struct. Must derive from FSceneStateTaskInstance
 	 */
 	UE_API const UScriptStruct* GetTaskInstanceType() const;
+
+	/**
+	 * Determines whether the given schema is supported by this task 
+	 * This is called only when the task struct contains the 'WithSupportsSchema' metadata.
+	 */
+	UE_API bool SupportsSchema(const USceneStateSchema* InSchema) const;
 
 	/**
 	 * Called to init properties (e.g. Guids) or instances objects within the task instance
@@ -127,6 +135,15 @@ protected:
 	}
 
 	/**
+	 * Determines whether the given schema is supported by this task 
+	 * This is called only when the task struct contains the 'WithSupportsSchema' metadata.
+	 */
+	virtual bool OnSupportsSchema(TNotNull<const USceneStateSchema*> InSchema) const
+	{
+		return true;
+	}
+
+	/**
 	 * Called to init properties (e.g. Guids) or instances objects within the task instance
 	 * @see BuildTaskInstance
 	 */
@@ -198,7 +215,7 @@ private:
 	UPROPERTY()
 	FSceneStateRange PrerequisiteRange;
 
-	/** Additional Information about how this Task (e.g. how it Ticks, etc) */
+	/** Additional information about this task (e.g. if it ticks, whether it extends bindings, etc.) */
 	ESceneStateTaskFlags TaskFlags = ESceneStateTaskFlags::None;
 
 	friend UE::SceneState::Editor::FBindingCompiler;

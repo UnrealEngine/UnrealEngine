@@ -54,7 +54,7 @@ struct FAvaSceneStateRCTaskInstance : public FSceneStateTaskInstance
 	FInstancedPropertyBag ControllerValues;
 };
 
-USTRUCT(DisplayName="Set RC Controller Values", Category="Motion Design")
+USTRUCT(DisplayName="Set RC Controller Values", Category="Motion Design", meta=(RequiresContextWorld, WithSupportsSchema))
 struct FAvaSceneStateRCTask : public FSceneStateTask
 {
 	GENERATED_BODY()
@@ -67,6 +67,7 @@ protected:
 	//~ Begin FSceneStateTask
 #if WITH_EDITOR
 	virtual const UScriptStruct* OnGetTaskInstanceType() const override;
+	virtual bool OnSupportsSchema(TNotNull<const USceneStateSchema*> InSchema) const override;
 	virtual void OnBuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const override;
 #endif
 	virtual const FSceneStateTaskBindingExtension* OnGetBindingExtension() const override;

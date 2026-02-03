@@ -15,7 +15,7 @@ struct FStateMachineAction_NewBlueprintTask : public FEdGraphSchemaAction
 {
 	FStateMachineAction_NewBlueprintTask() = default;
 
-	explicit FStateMachineAction_NewBlueprintTask(const FAssetData& InBlueprintTaskAsset, int32 InGrouping);
+	explicit FStateMachineAction_NewBlueprintTask(const FAssetData& InBlueprintTaskAsset, int32 InSectionId);
 
 	//~ Begin FEdGraphSchemaAction
 	virtual UEdGraphNode* PerformAction(UEdGraph* InParentGraph, UEdGraphPin* InSourcePin, const FVector2f& InLocation, bool bInSelectNewNode = true) override;

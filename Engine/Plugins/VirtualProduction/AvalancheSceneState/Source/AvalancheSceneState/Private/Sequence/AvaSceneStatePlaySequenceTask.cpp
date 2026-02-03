@@ -2,6 +2,7 @@
 
 #include "Sequence/AvaSceneStatePlaySequenceTask.h"
 #include "AvaSceneStateLog.h"
+#include "AvaSceneStateSchema.h"
 #include "AvaSceneStateUtils.h"
 #include "AvaSequence.h"
 #include "AvaSequencePlayer.h"
@@ -14,6 +15,11 @@
 const UScriptStruct* FAvaSceneStatePlaySequenceTask::OnGetTaskInstanceType() const
 {
 	return FInstanceDataType::StaticStruct();
+}
+
+bool FAvaSceneStatePlaySequenceTask::OnSupportsSchema(TNotNull<const USceneStateSchema*> InSchema) const
+{
+	return Super::OnSupportsSchema(InSchema) && InSchema->IsA<UAvaSceneStateSchema>();
 }
 #endif
 
