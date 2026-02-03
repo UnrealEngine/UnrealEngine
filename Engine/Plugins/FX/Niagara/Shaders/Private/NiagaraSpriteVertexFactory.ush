@@ -218,16 +218,16 @@ struct FVertexFactoryIntermediates
 	float3 CustomFacingVector;
 	float3 CustomAlignmentVector;
 
-#if (DYNAMIC_PARAMETERS_MASK & 1)
+#if (DYNAMIC_PARAMETERS_MASK & 1) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 	float4 DynamicParameter;
 #endif
-#if (DYNAMIC_PARAMETERS_MASK & 2)
+#if (DYNAMIC_PARAMETERS_MASK & 2) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 	float4 DynamicParameter1;
 #endif
-#if (DYNAMIC_PARAMETERS_MASK & 4)
+#if (DYNAMIC_PARAMETERS_MASK & 4) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 	float4 DynamicParameter2;
 #endif
-#if (DYNAMIC_PARAMETERS_MASK & 8)
+#if (DYNAMIC_PARAMETERS_MASK & 8) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 	float4 DynamicParameter3;
 #endif
 
@@ -853,25 +853,25 @@ float GetNiagaraNormalizedAge(uint InstanceID)
 }
 #endif
 
-#if (DYNAMIC_PARAMETERS_MASK & 1)
+#if (DYNAMIC_PARAMETERS_MASK & 1) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 float4 GetNiagaraParticleDynamicParameters(uint InstanceID)
 {
 	return SafeGetVec4(NiagaraSpriteVF.MaterialParamDataOffset, InstanceID, NiagaraSpriteVF.DefaultDynamicMaterialParameter0);
 }
 #endif
-#if (DYNAMIC_PARAMETERS_MASK & 2)
+#if (DYNAMIC_PARAMETERS_MASK & 2) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 float4 GetNiagaraParticleDynamicParameters1(uint InstanceID)
 {
 	return SafeGetVec4(NiagaraSpriteVF.MaterialParam1DataOffset, InstanceID, NiagaraSpriteVF.DefaultDynamicMaterialParameter1);
 }
 #endif
-#if (DYNAMIC_PARAMETERS_MASK & 4)
+#if (DYNAMIC_PARAMETERS_MASK & 4) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 float4 GetNiagaraParticleDynamicParameters2(uint InstanceID)
 {
 	return SafeGetVec4(NiagaraSpriteVF.MaterialParam2DataOffset, InstanceID, NiagaraSpriteVF.DefaultDynamicMaterialParameter2);
 }
 #endif
-#if (DYNAMIC_PARAMETERS_MASK & 8)
+#if (DYNAMIC_PARAMETERS_MASK & 8) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 float4 GetNiagaraParticleDynamicParameters3(uint InstanceID)
 {
 	return SafeGetVec4(NiagaraSpriteVF.MaterialParam3DataOffset, InstanceID, NiagaraSpriteVF.DefaultDynamicMaterialParameter3);
@@ -938,16 +938,16 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.CustomAlignmentVector = SafeNormalize(GetNiagaraParticleAlignmentVector(ParticleID));
 	Intermediates.UVScale = UVScale;
 
-#if (DYNAMIC_PARAMETERS_MASK & 1)
+#if (DYNAMIC_PARAMETERS_MASK & 1) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 	Intermediates.DynamicParameter = GetNiagaraParticleDynamicParameters(ParticleID);
 #endif
-#if (DYNAMIC_PARAMETERS_MASK & 2)
+#if (DYNAMIC_PARAMETERS_MASK & 2) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 	Intermediates.DynamicParameter1 = GetNiagaraParticleDynamicParameters1(ParticleID);
 #endif
-#if (DYNAMIC_PARAMETERS_MASK & 4)
+#if (DYNAMIC_PARAMETERS_MASK & 4) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 	Intermediates.DynamicParameter2 = GetNiagaraParticleDynamicParameters2(ParticleID);
 #endif
-#if (DYNAMIC_PARAMETERS_MASK & 8)
+#if (DYNAMIC_PARAMETERS_MASK & 8) || WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 	Intermediates.DynamicParameter3 = GetNiagaraParticleDynamicParameters3(ParticleID);
 #endif
 
@@ -1394,6 +1394,39 @@ float3x3 NiagaraVertexFactoryExport_GetTangentBasis(FVertexFactoryInput Input, F
 float2 NiagaraVertexFactoryExport_GetTexCoord(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, uint CoordIndex)
 {
 	return GetUV(Intermediates, CoordIndex);
+}
+
+float4 NiagaraVertexFactoryExport_GetDynamicParameter(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, uint ParameterIndex)
+{
+	float4 Value = 1.0f;
+	if ( ParameterIndex == 0 )
+	{
+		Value = Intermediates.DynamicParameter;
+	}
+	else if ( ParameterIndex == 1 )
+	{
+		Value = Intermediates.DynamicParameter1;
+	}
+	else if ( ParameterIndex == 2 )
+	{
+		Value = Intermediates.DynamicParameter2;
+	}
+	else if ( ParameterIndex == 3 )
+	{
+		Value = Intermediates.DynamicParameter3;
+	}
+	else
+	{
+		return 1.0f;
+	}
+
+	uint MaskBit = ParameterIndex * 4u;
+	for ( int i=0; i < 4; ++i )
+	{
+		Value[i] = ((NiagaraSpriteVF.MaterialParamValidMask & (1u << MaskBit)) != 0u) ? Value[i] : 1.0f;
+		++MaskBit;
+	}
+	return Value;
 }
 #endif //WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 

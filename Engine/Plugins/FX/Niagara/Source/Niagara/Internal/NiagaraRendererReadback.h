@@ -32,6 +32,58 @@ enum class ENiagaraRendererReadbackCoordinateSpace : uint8
 	Local,
 };
 
+// Note: Changing this requires changing NiagaraVertexFactoryExport.usf
+UENUM()
+enum class ENiagaraRendererReadbackAttribute : uint32
+{
+	DynamicParameter0X,
+	DynamicParameter0Y,
+	DynamicParameter0Z,
+	DynamicParameter0W,
+
+	DynamicParameter1X,
+	DynamicParameter1Y,
+	DynamicParameter1Z,
+	DynamicParameter1W,
+
+	DynamicParameter2X,
+	DynamicParameter2Y,
+	DynamicParameter2Z,
+	DynamicParameter2W,
+
+	DynamicParameter3X,
+	DynamicParameter3Y,
+	DynamicParameter3Z,
+	DynamicParameter3W,
+
+	TexCoord0U,
+	TexCoord0V,
+
+	TexCoord1U,
+	TexCoord1V,
+
+	TexCoord2U,
+	TexCoord2V,
+
+	TexCoord3U,
+	TexCoord3V,
+
+	TexCoord4U,
+	TexCoord4V,
+
+	TexCoord5U,
+	TexCoord5V,
+
+	TexCoord6U,
+	TexCoord6V,
+
+	TexCoord7U,
+	TexCoord7V,
+
+	Num UMETA(Hidden)
+};
+
+
 USTRUCT(BlueprintType)
 struct FNiagaraRendererReadbackParameters
 {
@@ -58,6 +110,11 @@ struct FNiagaraRendererReadbackParameters
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(UIMin="0", UIMax="8", ClampMin="0", ClampMax="8"));
 	int32 ExportNumTexCoords = 1;
 
+	// Optional custom bindings for texture coordinate packing from the export process
+	// TexCoord0.X -> TexCoord0.Y, TexCoord1.X -> etc
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	TArray<ENiagaraRendererReadbackAttribute> ExportTexCoordBindings;
+
 	// When enabled we will attempt to export the materials used with each section
 	// When disabled no materials will be assigned, so the default material will be used
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
@@ -83,6 +140,14 @@ struct FNiagaraRendererReadbackResult
 		uint32								NumTriangles = 0;
 	};
 
+	FNiagaraRendererReadbackResult()
+	{
+		for (int i = 0; i < UE_ARRAY_COUNT(VertexTexCoordBindings); ++i)
+		{
+			VertexTexCoordBindings[i] = int(ENiagaraRendererReadbackAttribute::TexCoord0U) + i;
+		}
+	}
+
 	bool HasPosition() const { return VertexPositionOffset != INDEX_NONE; }
 	bool HasColor() const { return VertexColorOffset != INDEX_NONE; }
 	bool HasTangentBasis() const { return VertexTangentBasisOffset != INDEX_NONE; }
@@ -102,6 +167,7 @@ struct FNiagaraRendererReadbackResult
 	uint32				VertexTangentBasisOffset = INDEX_NONE;
 	uint32				VertexTexCoordOffset = INDEX_NONE;
 	uint32				VertexTexCoordNum = 0;
+	uint32				VertexTexCoordBindings[8 * 2];
 	TArray<uint8>		VertexData;
 	TArray<FSection>	Sections;
 

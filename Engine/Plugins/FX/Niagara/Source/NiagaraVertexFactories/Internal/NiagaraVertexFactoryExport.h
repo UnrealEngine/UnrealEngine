@@ -66,6 +66,7 @@ public:
 	LAYOUT_FIELD(FShaderParameter,			VertexTangentBasisOffset);
 	LAYOUT_FIELD(FShaderParameter,			VertexTexCoordOffset);
 	LAYOUT_FIELD(FShaderParameter,			VertexTexCoordNum);
+	LAYOUT_FIELD(FShaderParameter,			VertexTexCoordBindings);
 	LAYOUT_FIELD(FShaderParameter,			VertexOutputOffset);
 	LAYOUT_FIELD(FShaderResourceParameter,	RWVertexData);
 };

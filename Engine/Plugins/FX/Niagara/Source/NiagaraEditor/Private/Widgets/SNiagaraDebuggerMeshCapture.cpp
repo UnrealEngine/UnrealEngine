@@ -51,6 +51,9 @@ namespace NiagaraDebuggerMeshCapturePrivate
 
 void SNiagaraDebuggerMeshCapture::Construct(const FArguments& InArgs)
 {
+	// Setup defaults
+	CaptureSettings.ExportParameters.CoordinateSpace = ENiagaraRendererReadbackCoordinateSpace::Local;
+
 	// Create details view for the export parameters
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 

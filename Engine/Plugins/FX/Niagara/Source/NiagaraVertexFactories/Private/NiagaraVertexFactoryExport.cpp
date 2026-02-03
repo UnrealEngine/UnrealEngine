@@ -31,6 +31,7 @@ FNiagaraVertexFactoryExportCS::FNiagaraVertexFactoryExportCS(const FMeshMaterial
 	VertexTangentBasisOffset.Bind(Initializer.ParameterMap, TEXT("VertexTangentBasisOffset"));
 	VertexTexCoordOffset.Bind(Initializer.ParameterMap, TEXT("VertexTexCoordOffset"));
 	VertexTexCoordNum.Bind(Initializer.ParameterMap, TEXT("VertexTexCoordNum"));
+	VertexTexCoordBindings.Bind(Initializer.ParameterMap, TEXT("VertexTexCoordBindings"));
 	VertexOutputOffset.Bind(Initializer.ParameterMap, TEXT("VertexOutputOffset"));
 	RWVertexData.Bind(Initializer.ParameterMap, TEXT("RWVertexData"));
 }

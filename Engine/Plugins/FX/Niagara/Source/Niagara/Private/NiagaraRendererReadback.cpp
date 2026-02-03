@@ -138,6 +138,7 @@ namespace NiagaraRendererReadback
 			SingleShaderBindings.Add(Shader->VertexTangentBasisOffset,	VertexLayout.VertexTangentBasisOffset);
 			SingleShaderBindings.Add(Shader->VertexTexCoordOffset,		VertexLayout.VertexTexCoordOffset);
 			SingleShaderBindings.Add(Shader->VertexTexCoordNum,			VertexLayout.VertexTexCoordNum);
+			SingleShaderBindings.Add(Shader->VertexTexCoordBindings,	VertexLayout.VertexTexCoordBindings);
 			SingleShaderBindings.Add(Shader->VertexOutputOffset,		ReadbackMeshBatch.OutputVertexOffset);
 			SingleShaderBindings.Add(Shader->SectionInfoOutputOffset,	SectionInfoOffset);
 
@@ -446,6 +447,10 @@ namespace NiagaraRendererReadback
 				Result.VertexTexCoordNum = NumTexCoords;
 				Result.VertexTexCoordOffset = Result.VertexStride;
 				Result.VertexStride += sizeof(FVector2f) * NumTexCoords;
+				for (int32 i=0; i < FMath::Min<int32>(Parameters.ExportTexCoordBindings.Num(), UE_ARRAY_COUNT(Result.VertexTexCoordBindings)); ++i )
+				{
+					Result.VertexTexCoordBindings[i] = uint32(Parameters.ExportTexCoordBindings[i]);
+				}
 			}
 		}
 
